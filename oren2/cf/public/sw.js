@@ -1,5 +1,5 @@
 /* Offline mode for the family website (served at /sw.js by cf/dist/_worker.js; never used inside Claude or file://).
-   - the page '/': network first (4 s), else the saved copy;  manifest, icons, Google fonts: saved copy first
+   - the page '/': network first (4 s), else (no answer or an error answer) the saved copy;  manifest, icons, Google fonts: saved copy first
    - /api/tts/status: network first, else the saved answer (so offline the game keeps the Google voice it has saved);
      also saved at install (#434: the first visit asks it before this worker runs, so an offline reload had no saved answer)
    - /api/tts?... audio: saved copy first (these URLs never change), at most MAX sentences, oldest used dropped first
@@ -18,7 +18,8 @@ self.addEventListener('activate', e => e.waitUntil(caches.keys()
 const timeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('slow')), ms))]);
 async function networkFirst(req, key, ms) {
   const c = await caches.open(PAGE);
-  try { const r = await timeout(fetch(req), ms); if (r.ok) await c.put(key, r.clone()); return r; }
+  try { const r = await timeout(fetch(req), ms); if (r.ok) await c.put(key, r.clone());
+    return r.status >= 400 ? (await c.match(key)) || r : r; }   // an error answer: the saved copy (#5706); a redirect passes
   catch (e) { const hit = await c.match(key); if (hit) return hit; throw e; }
 }
 async function cacheFirst(req, name) {

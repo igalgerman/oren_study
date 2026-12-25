@@ -6,7 +6,10 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "red_main_same_file", "waiting_same_file", "server_tab", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "queued_ci", "late_tester")
+
+SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
+SCENARIOS += ("shared_pr_fix",)      # #5913
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -281,6 +284,34 @@ def waiting_task():
     info["verdict"] = "VERDICT: FAIL"; R.process_one(issue, "remote"); assert len(entered) == 3, entered
     working("one waiting task does not stop the others")
 
+def merged_outside():
+    """#5562 (23 Dec, task 5475): review PASS, the run waited for the merge-OK, the PR was merged outside any run: the next pass runs the after-merge step
+    (live check, close); no worker is started, no lane taken, no model start counted."""
+    import review_log
+    for n in (702, 703, 704, 705, 706): WORLD.finish(n)
+    closed, gh0 = [], WORLD.gh
+    def gh(*a, **k):
+        if a[:2] == ("issue", "view") and int(a[2]) in WORLD.issues:
+            return 0, json.dumps({"labels": [{"name": l} for l in WORLD.issues[int(a[2])]["labels"]], "comments": [], "state": "OPEN"})
+        if a[:2] == ("issue", "close"): closed.append(int(a[2])); WORLD.issues.pop(int(a[2]), None)
+        return gh0(*a, **k)
+    R.gh = gh
+    merged = {"number": 88, "mergedAt": iso(CLOCK[0] - 600)}
+    R.remote.pr_for = lambda n, *a, **k: (None, None)
+    R.remote.find_pr_repo = lambda n, *a, **k: (merged, R.REPO) if n == 701 else (None, None)
+    R.reopened_at = lambda *a, **k: ""
+    R.merged_is_game, R.merged_proof = (lambda n: False), (lambda n: "")
+    R.pr_live_check = lambda n: (True, "LIVE: LIVE-CHECK ok on main")
+    R.live_proof_retry = lambda: (None, "")
+    R.RUNS.mkdir(parents=True, exist_ok=True)
+    (R.RUNS / "stats.jsonl").write_text(json.dumps({"event": "review_pass", "issue": 701, "ts": CLOCK[0] - 3600}) + "\n", encoding="utf-8")
+    review_log.record(88, "a" * 40, "opus", "medium", "review", "pass", R.RUNS)
+    minutes(5)
+    assert not (R.RUNS / "701").exists() or not (R.RUNS / "701" / "worker1.out").exists(), "a worker was started for merged work"
+    assert not WORLD.workers(), WORLD.workers()
+    assert closed == [701], f"the after-merge step did not close it: {closed}; {alarm_keys()} {WORLD.notes}"
+    assert not R.starts.count(701)
+
 def stale_brake():
     """#5498 (23 Dec): the reading goes stale while the pace is far ahead: the pace brake never takes a decision without a reading to 0."""
     for n in steady(): WORLD.finish(n)
@@ -410,6 +441,18 @@ def park_loop():
     assert parks == [n], parks
     working("one parked task does not stop the others")
 
+def moot_fix_round():
+    """#5600 (24 Dec): a tool test ran over its time limit once, the pre-check asked for a fix, the fix round had nothing to change and the task was marked STUCK.
+    With CI green on the same head the run goes to review; with CI still red it does not."""
+    R.head_oid_live = lambda pr: "a" * 40
+    R.wait_tools_green = lambda *a, **k: "green"
+    R.cur_repo = lambda: "o/r"
+    for ci, want in (("SUCCESS", True), ("FAILURE", False)):
+        R.pr_rest.view = lambda *a, ci=ci, **k: (0, json.dumps({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": ci}]}))
+        got = R.fix_moot(706, 9, R.precheck.verdict_text(["CI check failed: tools"]), "RESULT: DONE", "", "a" * 40)
+        assert got is want, (ci, got)
+    steady(); working("the other work goes on")
+
 def red_main_same_file():
     """#5576 (23 Dec): the one-line fix of a red main waited for a running task on the same file. It starts at once."""
     n, other = steady()[:2]
@@ -442,6 +485,15 @@ def server_tab():
     starts_ = [a for a in ran if a[0] == "run" and "inspector" in a]
     assert len(starts_) == 1 and "herdr.space=factory" in starts_[0], ran
     assert not alarm_keys(), alarm_keys()
+
+def play_jobs_off():
+    """#5698 (24 Dec): after the server move the play-log steps were skipped there and the play-data timers were never set up: the jobs ran nowhere, nobody was told."""
+    import private_jobs
+    R.CFG["this_machine"] = "server"
+    private_jobs.timers_on = lambda run=None: False      # only systemd is fake
+    private_jobs.time.time = lambda: CLOCK[0]
+    for _ in range(3): W.step("play_jobs_tick", W.play_jobs_tick); CLOCK[0] += 3600
+    assert set(alarm_keys()) == {"PLAY-JOBS-OFF play-data"}, alarm_keys()
 
 def canary_old_failures():
     """#5666 (24 Dec, #653): the rolling canary kept the failed attempts of earlier runs: every later run was refused at pick (rule 11)."""
@@ -515,6 +567,59 @@ def flicker_alarm():
         (R.RUNS / "usage_alarms.json").write_text(json.dumps({"active": ["IDLE" if hour % 2 else "STOPPED"]}), encoding="utf-8")
         W.gov_agent_tick()
     assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
+
+def queued_ci():
+    """#5829 (24 Dec): the CI checks of a reviewed PR wait in GitHub's queue for 3 hours: five tasks were marked 'CI timed out' that day. The real CI wait keeps
+    waiting until GitHub's own auto-merge lands the PR."""
+    sha, t0 = "a" * 40, CLOCK[0]
+    def gh(*a, **k):
+        done = CLOCK[0] - t0 > 3 * 3600
+        if a[:2] == ("pr", "checks"): return 8, '[{"name":"tests","bucket":"pending"}]'
+        return 0, json.dumps({"state": "MERGED" if done else "OPEN", "mergeable": "MERGEABLE", "headRefOid": sha})
+    for k, v in {"gh": gh, "run": lambda *a, **k: (0, ""), "carry_main_moves": lambda pr, br, wt, sha, log=None: sha, "merge_ok_wait": lambda *a, **k: None, "merge_block": lambda *a, **k: "",
+                 "mech_update": lambda *a, **k: (0, "", ""), "APPROVER_NOTICE": lambda *a, **k: None}.items(): setattr(R, k, v)
+    R.ghcache.pr_rollup = lambda *a, **k: None
+    __import__("review_log").head_covered = lambda *a, **k: True
+    time.sleep = lambda s: CLOCK.__setitem__(0, CLOCK[0] + s)
+    rc, out = R._ci_integrate(5829, "", R.RUNS / "x.log", None, sha, 9, "lane/5829")
+    assert rc == 0 and CLOCK[0] - t0 > 3 * 3600, (rc, out, CLOCK[0] - t0)
+    assert "still queued or running" in (R.RUNS / "x.log").read_text(encoding="utf-8"), "the long wait is written in the run log"
+
+def shared_pr_fix():
+    """#5913 (25 Dec): one PR fixed six issues; each got its own fix run on the one branch and they stalled, STUCK after 60 silent minutes."""
+    head, started = ["a" * 40], []
+    R.head_oid = R.head_oid_live = lambda pr: head[0]
+    R.pr_is_open = lambda pr: True
+    R.kick_pass = lambda: None
+    locks = {n: R.fix_lock(n, 850, f"run-{n}") for n in (701, 702, 703)}
+    for n, (take, _release, started_mark) in locks.items():
+        if take()[0]: started_mark(); started.append(n)
+    assert started == [701], started
+    def holder_pushes(s):
+        head[0] = "b" * 40
+        locks[701][1]()
+        CLOCK[0] += s
+        assert CLOCK[0] < T0 + 3600, "the waiter never woke"
+    assert [R.shared_fix_wait(n, 850, sleep=holder_pushes) for n in (702, 703)] == [True, False]   # 702 waited; the pushed head is free for 703
+
+def late_tester():
+    """#5736: the merge-gap step named a PR as waiting for its tester; its lane run is gone and TEST: PASS comes later on the same head: the step merges it."""
+    import merge
+    said = lambda body, t: {"body": body, "createdAt": iso(t), "author": {"login": "igalgerman"}}
+    pr = {"number": 9, "headRefName": "lane/701", "headRefOid": "a" * 40, "isDraft": False, "mergeable": "MERGEABLE", "autoMergeRequest": None, "labels": [], "title": "t701", "body": "Fixes #701",
+          "statusCheckRollup": [{"conclusion": "SUCCESS", "status": "COMPLETED"}], "commits": [{"committedDate": iso(T0 - 7200)}], "files": [{"path": "/".join(("oren2", "talents.js"))}],
+          "comments": [said("TEST: T2\nVERDICT: PASS", T0 - 3600)], "updatedAt": iso(T0)}
+    merged, noted = [], []
+    W._pl_read = lambda fields: (0, json.dumps([pr]))
+    W.importlib.reload = lambda m: m
+    W.merge_gap_note = lambda *a: noted.append(a)
+    merge.merge_pr = lambda k: (merged.append(k), (0, f"PR #{k}: merged"))[1]
+    def step(): CLOCK[0] += 300; W.mergegap_tick()
+    step(); step()
+    assert merged == [] and len(noted) == 1 and "tester" in noted[0][2], (merged, noted)
+    pr["comments"].append(said("TEST: PASS", CLOCK[0]))
+    for _ in range(8): step()      # the pass acts 30 min after the TEST: PASS
+    assert merged and len(noted) == 1, (merged, noted)
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")

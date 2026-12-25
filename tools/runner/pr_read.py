@@ -8,7 +8,7 @@ from issue_rest import _opts, _repo, _labels
 import pr_rest
 FIELDS = pr_rest.LIGHT | pr_rest.HEAVY      # what a view can answer (#2274 builds every one of them from REST)
 LIST_ONLY = {"autoMergeRequest"}
-LIST_FIELDS = (FIELDS - {"comments", "commits", "files", "statusCheckRollup", "mergeable", "baseRefName", "isCrossRepository"}) | LIST_ONLY      # one REST read per PR: a list keeps those on the old path
+LIST_FIELDS = (FIELDS - {"comments", "commits", "files", "statusCheckRollup", "mergeable", "baseRefName"}) | LIST_ONLY      # one REST read per PR: a list keeps those on the old path
 PAGES = 10
 
 def _state(p): return "MERGED" if p.get("merged_at") else str(p.get("state", "")).upper()
@@ -17,7 +17,7 @@ def _shape(p):
     return {"number": p.get("number"), "title": p.get("title", ""), "body": p.get("body") or "", "state": _state(p), "isDraft": bool(p.get("draft")),
             "labels": _labels(p), "headRefName": (p.get("head") or {}).get("ref", ""), "headRefOid": (p.get("head") or {}).get("sha", ""),
             "createdAt": p.get("created_at") or "", "updatedAt": p.get("updated_at") or "", "mergedAt": p.get("merged_at"), "closedAt": p.get("closed_at"),
-            "url": p.get("html_url", ""), "author": {"login": (p.get("user") or {}).get("login", "")}, "autoMergeRequest": p.get("auto_merge")}
+            "url": p.get("html_url", ""), "author": {"login": (p.get("user") or {}).get("login", "")}, "autoMergeRequest": p.get("auto_merge"), "isCrossRepository": pr_rest.cross(p)}
 
 def _commits(cm):
     return [{"oid": x.get("sha", ""), "committedDate": ((x.get("commit") or {}).get("committer") or {}).get("date", ""),
