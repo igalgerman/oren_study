@@ -91,4 +91,26 @@ with tempfile.TemporaryDirectory() as d:
     ok("hourly: the next hour is a second line", l2 and len(lf.read_text().splitlines()) == 2 and l2.endswith("rows_read=7 rows_written=0"), l2)
     ok("hourly: an unreadable meter writes nothing", T.hourly(now=t1 + 7200, log_file=lf, read=lambda e, w: None) is None and len(lf.read_text().splitlines()) == 2)
     ok("hourly: no token = no line, no error", T.hourly(now=t1 + 7200, log_file=Path(d) / "n.log", token_home=d) is None and not (Path(d) / "n.log").exists())
+# #5789: the daily database size alarm: 80 percent of the 500 MB of one database, the game database and each voice database
+with tempfile.TemporaryDirectory() as d:
+    sent = []; al = lambda rule, subject, text, info=False, every=None: sent.append((rule, subject, text))
+    t0 = 1_796_000_000; sf = Path(d) / "z.json"
+    size = lambda main, *v: (lambda: {"main": main, "voice": list(v), "limit": 500_000_000})
+    r = T.size_tick(now=t0, state_file=sf, alarm=al, read=size(399_000_000, 100, 100)); ok("#5789 under 80 percent: no alarm", r["ok"] and not sent, (r, sent))
+    ok("#5789 once a day after a good read", T.size_tick(now=t0 + 4000, state_file=sf, alarm=al, read=size(499_000_000)).get("skipped") == "gate" and not sent)
+    r = T.size_tick(now=t0 + 86400, state_file=sf, alarm=al, read=size(400_000_000, 100, 460_000_000))
+    ok("#5789 80 percent and more: one alarm per database that is over", [s[:2] for s in sent] == [("D1-SIZE", "d1-size-main"), ("D1-SIZE", "d1-size-voice2")] and "80 percent" in sent[0][2] and "92 percent" in sent[1][2], sent)
+    sent.clear(); un = Path(d) / "n.json"
+    for k in (0, 4000): r = T.size_tick(now=t0 + k, state_file=un, alarm=al, read=lambda: None)
+    ok("#5789 unreadable sizes: a named error, ONE unknown line a day, tried again", r.get("error") == "size unreadable" and len(sent) == 1 and sent[0][0] == "D1-METER-UNKNOWN", (r, sent))
+real = urllib.request.urlopen
+asked = []
+def fake_status(req, timeout=None): asked.append(req.full_url); return io.BytesIO(json.dumps({"ok": True, "size": {"main": 7, "voice": [], "limit": 500_000_000}}).encode())
+urllib.request.urlopen = fake_status
+try: got = T.site_size()
+finally: urllib.request.urlopen = real
+ok("#5789 the sizes come from the site's status?size=1", got["main"] == 7 and asked[0].endswith("/api/tts/status?size=1"), (got, asked))
+import alarm_names as AN
+ok("#5789 D1-SIZE is instant, a console notice and has its Hebrew name", "D1-SIZE" in alerts.INSTANT_RULES and "D1-SIZE" in alerts.NOTICE_RULES and "D1-SIZE" in json.dumps([list(v) for v in vars(AN).values() if isinstance(v, dict)]))
+ok("#5789 the watchdog tick calls it", "DT.size_tick(alarm=alarm)" in (HERE / "watchdog.py").read_text(encoding="utf-8"))
 print("RESULT d1_meter", "FAIL " + ", ".join(fails) if fails else "PASS"); sys.exit(1 if fails else 0)
