@@ -157,7 +157,8 @@ view = lambda pr: {"number": pr, "headRefName": "lane/%d-b" % (pr // 10000), "he
 def hand(n, pr=None):
     """--cloud-review [--pr=<pr>] through cloud_job; the start is the real remote.launch with a fake terminal."""
     start = lambda k, task, cwd, take_as=None, **kw: remote.launch(k, task, cwd, run=fake_run, name=take_as)
-    return R.cloud_job(n, "review", start=start, pr=pr, pr_view=view, pr_for=lambda k: (5865, "lane/%d" % k), prs_of=lambda k: [])
+    try: return R.cloud_job(n, "review", start=start, pr=pr, pr_view=view, pr_for=lambda k: (5865, "lane/%d" % k), prs_of=lambda k: [])
+    finally: __import__("review_claim").release_mine(RUNS, "hand")      # #5578: each review ends before the next start
 def heads(k): return [e["head"] for e in starts._read(k, RUNS).get("log", [])]
 def steps(k): return starts._read(k, RUNS).get("steps", {})
 
