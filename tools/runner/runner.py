@@ -690,7 +690,7 @@ def merge_ok_post_if_green(pr, sha, issues, title="", log=None, why=None):
         if not checks_green(read_checks(pr, log)): return False
         if not title:
             title = json.loads(gh("pr", "view", str(pr), "--json", "title", log=log)[1] or "{}").get("title") or ""
-        pj = json.loads(gh("pr", "view", str(pr), "--json", "number,mergeable,headRefOid,commits,comments", log=log)[1] or "{}")
+        pj = json.loads(gh("pr", "view", str(pr), "--json", "number,mergeable,headRefOid,commits,comments,statusCheckRollup", log=log)[1] or "{}")
         if not isinstance(pj, dict): return False
     except pr_rest.ChecksUnread as e: log_to(log, f"[runner] #5949: no merge-OK card now, the next pass tries again: {e}"); return False
     except (ValueError, AttributeError, TypeError): return False
@@ -710,7 +710,7 @@ def merge_ok_sweep(prs, post=None, issue_labels=None, first=None, limit=SWEEP_CA
     import merge_ok
     default = post is None
     post = post or (lambda pr, sha, issues, title, verdict: "" if merge_ok.recorded(pr, sha) else    # #1816: a head already asked is not asked or reported again (ensure_item hands back the stored card)
-                    merge_ok.ensure_item(pr, issues, sha, title, verdict, cur_repo(), live=lambda: merge_ok.pr_live(pr), conflicting=lambda: merge_ok.pr_conflicting(pr)))
+                    merge_ok.ensure_item(pr, issues, sha, title, verdict, cur_repo(), live=lambda: merge_ok.pr_live(pr), conflicting=lambda: merge_ok.pr_conflicting(pr), why=merge_ok.owner_only_why(pr, sha, issues)))
     if default and limit is not None:       # #3897: the full sweep (not card_now's one PR) keeps the 'last looked' times of the open PRs' current heads only
         live = {(p.get("number"), p.get("headRefOid")) for p in prs or []}
         for k in [k for k in _SWEEP_LOOKED if k not in live]: del _SWEEP_LOOKED[k]
@@ -719,7 +719,7 @@ def merge_ok_sweep(prs, post=None, issue_labels=None, first=None, limit=SWEEP_CA
         if p.get("isDraft") or (p.get("mergeable") or "").upper() == "CONFLICTING": continue
         labels, bad = effective_labels(p, issue_labels or ISSUE_LABELS)
         if bad and unread is not None: unread.append(p["number"])
-        if bad or not merge_ok.owner_labels(labels): continue
+        if bad or not merge_ok.owner_labels(labels := merge_ok.sweep_labels(p, labels, pr_issues(p.get("body")))): continue      # #5680: an owner-only REJECT needs no hand-set label
         if p.get("baseRefName") not in (None, "", BRANCH): continue      # #3615: stacked on another open PR: no card until it is retargeted to main
         if not merge_rules.rollup_green(p.get("statusCheckRollup")): continue   # #2893: the one rule, newest run per check
         info = pr_resume_info(p)
@@ -2815,14 +2815,14 @@ def issue_held(n, now=None, state=None):
     h = (state if state is not None else holds_state()).get(str(n))
     return bool(h) and now - h.get("at", -REFUSE_PAUSE_S) < REFUSE_PAUSE_S
 
-def record_issue_hold(n, error, now=None):
-    """#3372: hold only #n for 1 h and tell the orchestrator once, with the error and the issue number."""
+def record_issue_hold(n, error, now=None, tell=True):
+    """#3372: hold only #n for 1 h and tell the orchestrator once, with the error and the issue number (tell=False: record_refusal told it, #5596)."""
     now = time.time() if now is None else now
     st = holds_state(); first = not issue_held(n, now, st)
     if first: st[str(n)] = {"at": now, "error": error[:300]}      # a hold already on keeps its start: 1 h from the first refusal
     RUNS.mkdir(parents=True, exist_ok=True)
     (RUNS / "issue_held.json").write_text(json.dumps(st), encoding="utf-8")
-    if first: tell_orchestrator(f"cloud start refused for #{n} only: {error[:200]} - #{n} held 1 h; other cloud starts go on")
+    if first and tell: tell_orchestrator(f"cloud start refused for #{n} only: {error[:200]} - #{n} held 1 h; other cloud starts go on")
     return first
 
 def local_lanes_now(is_busy, local=None):
@@ -6117,14 +6117,14 @@ def process_locked(issue, where="local"):
                 set_labels(n, add=["ready-for-agent"], remove=["in-progress"])
                 return f"WAITING: cloud session silent {e.minutes} min, back in the queue (auto-resume {k + 1}/{AUTO_RESUMES})"
             except Refused as e:                         # #137: local lane free -> run here; else give the issue back, it waits
-                if issue_specific(str(e)): record_issue_hold(n, str(e))   # #3372: this issue only, no global pause
+                if (lost := hold_lost(n, str(e))) or issue_specific(str(e)): lost or record_issue_hold(n, str(e))   # #5596: its session may be alive; #3372: this issue only, no global pause
                 elif refusal_pauses(str(e)) and (moved := __import__("provider_run").refused(sys.modules[__name__], issue, wm, eff, log, str(e))): launch["up"] = True; return moved   # #293: not when the PC was the cause; #5061: records the refusal, then another provider takes the task
-                if pcload.busy(RUNS) or not local_lane_free(n):      # #293: no new local work while the PC is overloaded
+                if lost or pcload.busy(RUNS) or not local_lane_free(n):      # #293: no new local work while the PC is overloaded
                     stat(n, lane, "waiting", why="cloud start refused")
                     set_labels(n, remove=["in-progress"])
-                    gh("issue", "comment", str(n), "--body", redact(f"Runner: cloud start refused ({str(e)[:200]}); no local lane free, back in the queue."))   # #247: the 'started' comment above is not left standing
+                    gh("issue", "comment", str(n), "--body", redact(f"Runner: cloud start refused ({str(e)[:200]}); {'the session may have been created all the same: held 1 h' if lost else 'no local lane free'}, back in the queue."))   # #247: the 'started' comment above is not left standing
                     launch["up"] = True                  # #4220: this line already says the launch failed
-                    return f"WAITING: cloud start refused ({str(e)[:200]}), no local lane free"
+                    return f"WAITING: cloud start refused ({str(e)[:200]}), {'held 1 h' if lost else 'no local lane free'}"
                 where = "local"; set_where(n, where)
                 gh("issue", "comment", str(n), "--body", redact(f"Runner: cloud start refused ({str(e)[:200]}); running locally instead."))
         if where == "local" and not step:
