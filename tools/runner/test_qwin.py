@@ -435,6 +435,8 @@ for _say, _unclear, _want, _text in (("עזוב את זה", True, "closed", None
         assert len(_told()) == 1 and ("UNCLEAR ANSWER" in _told()[0]) == _unclear and _say in _told()[0], (_how, _say, _told())
         assert not _unclear or "#62" in _told()[0] and "Unpark" not in _told()[0], _told()
         assert _state57(key) == _want, (_how, _say, BODY(62))
+key, t0 = scenario(__import__("merge_ok").question(7, "a" * 40, "t", "PASS", "o/r")); QW.answer(key, "do not merge", via="console")
+assert "UNCLEAR ANSWER" in _told()[0] and f"chat-answer {key}" in _told()[0] and "--gates" not in _told()[0], ("a merge card: his clear yes goes on the same card", _told())
 # a) an answer tapped on the chat card: one App record per issue (via chat-card), the gate opens; no message of any kind (#896)
 key, t0 = scenario(); pushes.clear()
 done = QW.answer(key, "כן", via="chat-card")

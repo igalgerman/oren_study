@@ -1776,6 +1776,17 @@ for _card in ("", "להמשיך? 1) כן, להמשיך (מומלץ) 2) להשא�
         assert OQ.merge_state(64, [_57r(_a)], [_57q]) == "open" and _57child(_OAP, [_57r(_a)], [_57q]) and _57child(_OAU, [_57r(_a)], [_57q]), ("#5701 a real yes", _card, _a)
     assert OQ.merge_state(64, [_57r("cancel", T1), _57r("כן", T2)], [_57q]) == "open", "#5701: a later yes opens it"
     for _a in ("yes, but not now", "כן? לא הבנתי", "ok wait"): assert OQ.merge_state(64, [_57r(_a)], [_57q]) == "closed", ("#5701 no real yes", _a)
+# review of PR 6064: a yes word and then other words is no real yes, whatever the words are (also with the curly apostrophe of a phone)
+for _a in ("ok, reject it", "ok, tomorrow", "בסדר, מחר", "yes don\u2019t do it", "כן, תסגור את זה", "sure, close the PR"):
+    assert OQ.merge_state(64, [_57r(_a)], [_57q]) == "closed" and not _57child(_OAP, [_57r(_a)], [_57q]), ("#5701 no real yes", _a)
+for _a in ("ok, merge it", "yes please", "כן, למזג", "כן בבקשה", "כן 1a2b3c4d", "yes, approve #64", "👍"): assert OQ.answer_kind(_a) == "yes", ("#5701 a real yes", _a)
+# ... and the declining option of a card without a yes option opens nothing, but the orchestrator hears of it (unclear, not a silent no)
+for _c, _a in (("PR? 1) merge 2) reject", "2"), ("PR? 1) merge 2) leave it", "leave it"), ("PR? 1) למזג 2) להשאיר כמו שזה", "2"), ("PR? 1) למזג 2) לדחות", "לדחות"), ("PR? 1) merge 2) close it", "2")):
+    _57(_57k, _c); assert OQ.merge_state(64, [_57r(_a)], [_57q]) == "closed" and OQ.answer_kind(_a, _c) == "", ("#5701 a declining option", _c)
+    assert OQ.merge_state(64, [_57r("1")], [_57q]) == "open", _c
+_57(_57k, "")
+# the CLOSED reason is about the answer that decided, not a later answer to an ordinary question
+_rc, _o = _57cli("#64", ics=[_57r("לא", T1), _57r("it is in the drawer", T2, _57p)], qcs=[_57q, _57plain]); assert _rc == 1 and "said no" in _o and "unclear" not in _o, _o
 # the CLI says it is unclear, not 'the owner said no'
 _rc, _o = _57cli("#64", ics=[_57r("what is this")], qcs=[_57q]); assert _rc == 1 and _o.startswith("CLOSED") and "unclear" in _o, _o
 _rc, _o = _57cli("#64", ics=[_57r("לא עכשיו")], qcs=[_57q]); assert _rc == 1 and _o.startswith("CLOSED") and "unclear" not in _o, _o

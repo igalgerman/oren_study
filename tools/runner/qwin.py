@@ -201,7 +201,8 @@ def _answer(key, text, records, via):
         done["remote"] = bool(s) and _send_remote(s, f"OWNER ANSWER to your QUESTION on #{n}: {text}\nContinue the issue with this answer.", n=n).get("ok", False)
     _hc("send", "orchestrator", f"OWNER ANSWERED (console or chat, {src or key}{', repo ' + OQ.repo_now() if other else ''}): {info.get('text', '')[:200]} -> {text}\n"
         + ("The runner resumes the cloud session with it (#135). " if resumes else "The cloud session got it (remote.py send). " if done.get("remote") else f"Relay it to {src or 'the asker'} (`msg.py send` / the menu option). ")
-        + (f"UNCLEAR ANSWER (#5701): no yes, no no and no option of the card, so it opens no gate of {', '.join(f'#{g}' for g in info['gates'])}. Never act on it as a yes: ask him ONE clear yes/no card with --gates (docs/agents/flow-owner-questions.md). "
+        + (f"UNCLEAR ANSWER (#5701): no yes, no no and no option of the card, so it opens no gate of {', '.join(f'#{g}' for g in info['gates'])}. Never act on it as a yes: "
+           + (f"ask him in the chat; the inspector records his clear answer on this same card (qwin.py chat-answer {key}). " if is_merge_ok(info) else "ask him ONE clear yes/no card with --gates (docs/agents/flow-owner-questions.md). ")
            if unclear else "Unpark the issue if it was parked."), timeout=30)
     if not other:                                        # remembered for owner_q.answered_elsewhere (an answer in another channel whose record is not on GitHub yet)
         st.setdefault(key, {"name": win_name({**info, "key": key}), "issue": n, "source": src, "text": info.get("text", ""), "gates": info.get("gates", [])})["answered"] = True; save(st)
@@ -478,7 +479,7 @@ def _record(key, text, quote, via, ql=_UNREAD):
         why = MOK.stale_why(info["text"], *live) if live else ""
         if why:
             return 1, f"refused: this merge-OK card is moot ({why}" + (f": {live[1][:7]}" if "new head" in why else "") + "); nothing recorded, the PR gets its own new card"
-        if late and text != MOK.OK: return 1, f"refused: '{MOK.LATER}' is already recorded for this head; only a later '{MOK.OK}' changes it"
+        if late and text != MOK.OK and MOK.declined(mk[0], mk[1], info["gates"]): return 1, f"refused: '{MOK.LATER}' is already recorded for this head; only a later '{MOK.OK}' changes it"
         if late and not MOK.is_rejection(info["text"]) and MOK.approver_rejected(mk[0], mk[1], info["gates"]):
             return 1, "refused: the merge approver rejected this head after the card; a late yes does not override it"
         noted = (MOK, mk)

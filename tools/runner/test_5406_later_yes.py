@@ -116,6 +116,15 @@ for word in (M.LATER, "do not merge"):
     k = fresh(); said(k, M.OK, T1); M.note_answer(7, H, M.OK, k, via="console"); assert gate() == "open"
     M.note_answer(7, H, word, k, via="console"); assert gate() == "closed" and guard() != "", word
     M.note_answer(7, H, M.OK, k, via="console"); assert gate() == "open", "his later yes is noted too"
+# review of PR 6064: after unclear words on the card his clear yes in the chat goes on that same card (as after 'not now'), no new card
+for by_note in (True, False):
+    k = fresh(); said(k, "do not merge", "2020-01-01T00:00:00Z"); cards.append({"body": f"ANSWERED owner-q:{k} do not merge\n{OQ.MARK}", "author": {"login": "oren-study-bot"}})
+    if by_note: M.note_answer(7, H, "do not merge", k, via="console")
+    n = len(cards); ask(); assert gate() == "closed" and len(cards) == n
+    if by_note:
+        rc, msg = QW.chat_answer(k, M.LATER, "no, later"); assert rc == 0 and gate() == "closed" and M.declined(7, H, [5]) is True, ("his clear 'not now' is recorded too", msg)
+    rc, msg = QW.chat_answer("7", M.OK, "yes, merge it"); assert rc == 0 and gate() == "open" and guard() == "" and len(cards) == n, (by_note, msg)
+    rc, msg = QW.chat_answer(k, M.OK, "yes"); assert rc and "no open question" in msg, "an approved card takes no further answer"
 # his standing approval of the task is beaten by a free-text refusal on the card, as by 'not now'
 standing = lambda: OQ.STANDING_STATE.write_text(json.dumps([{"issues": [5], "quote": "merge 5"}]), encoding="utf-8")
 OQ.STANDING_STATE = R.RUNS / "qwin_standing.json"

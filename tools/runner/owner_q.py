@@ -383,25 +383,34 @@ def refusal(a):
 
 # #5701: a gate opens on what he clearly said, never on 'anything that is not a no'
 REAL_YES_RE = re.compile(r"^\s*(?:yes|yep|yeah|ok|okay|sure|approved?|agreed?|go ahead|do it|reaction (?:THUMBS_UP|\+1)|כן|מאשרת?|מאושר|אשר|בסדר|אוקיי?)\b|^\s*👍", re.I)
-NEG_RE = re.compile(r"\?|n't\b|\b(?:no|nope|not|dont|never|cancel|stop|wait|hold|later|but|unless|לא|אל ת\w+|בטל|לבטל|תבטל|ביטול|עזוב|עצור|לעצור|חכה|לחכות|רגע|אחר כך|אין|אבל)\b", re.I)
+# the only words that may follow a yes word: any other word ("ok, reject it", "בסדר, מחר") makes it unclear
+YES_WORDS = frozenset("""yes yep yeah ok okay sure approve approved agree agreed go ahead do it please thanks merge this that the pr now all reaction thumbs up
+כן מאשר מאשרת מאושר אשר בסדר אוקי אוקיי בבקשה תודה למזג תמזג מיזוג להמשיך תמשיך קדימה את זה הכל""".split())
+# an option with one of these is no go-ahead on a card that has no yes option
+DECLINE_RE = re.compile(r"\?|n't\b|\b(?:no|not|dont|never|cancel|stop|wait|hold|later|reject|decline|leave|keep|skip|close|drop|postpone|לא|אל ת\w+|בטל|לבטל|ביטול|לעצור|לחכות|אחר כך|לדחות|להשאיר|לדלג|לסגור|לוותר)\b", re.I)
 LABEL_RE = re.compile(r"^(?:(?:option|אפשרות)\s+)?\(?([1-9A-Ha-hא-ט])(?:\s*[).:]\s*(.*))?$", re.S)      # '2', '2) blue', 'option 2'
 OPENS = ("yes", "choice")
 
+def real_yes(t):
+    """Pure (#5701): a yes word followed only by YES_WORDS, a number or a diff code (wording_gate)."""
+    return bool(REAL_YES_RE.match(t)) and "?" not in t and all(w in YES_WORDS or re.fullmatch(r"\d+|[0-9a-f]{7,40}", w) for w in re.findall(r"[^\W_]+", t.lower()))
+
 def answer_kind(answer, card=""):
     """Pure (#5701): what one answer means for a gate: 'yes' (a real yes, or the card's yes option), 'choice' (an option of a card that has no yes option, e.g. a colour),
-    'no' (a refusal, or another option than the yes option), '' = unclear (any other free text). `card` = the card's text ('' = not known here: only a real yes or a refusal is clear)."""
-    a = re.sub(r" \(inspector chat(?:, local)?\)$", "", answer or "").strip()
+    'no' (a refusal, or another option than the yes option), '' = unclear (any other free text, or a declining option of a card without a yes option). `card` = the card's text ('' = not known here: only a real yes or a refusal is clear)."""
+    a = re.sub(r" \(inspector chat(?:, local)?\)$", "", answer or "").replace("\u2019", "'").strip()
     opts, m = card_options(card), LABEL_RE.match(a)
-    plain = lambda t: " ".join(re.sub(r"[(\[]?(?:מומלץ|recommended)[)\]]?", " ", t, flags=re.I).split()).strip(" ,;.").lower()
+    plain = lambda t: " ".join(re.sub(r"[(\[]?(?:מומלץ|recommended)[)\]]?", " ", t.replace("\u2019", "'"), flags=re.I).split()).strip(" ,;.").lower()
     i, rest = (("123456789".find(m[1]) if m[1].isdigit() else max("abcdefgh".find(m[1].lower()), "אבגדהוזחט".find(m[1]))), (m[2] or "").strip()) if m else (-1, "")
     named = opts[i] if 0 <= i < len(opts) else None                      # the option his number names
     opt = named if named and (not rest or plain(rest) == plain(named)) else next((o for o in opts if plain(o) == plain(a)), None)
     if opt:
         if REAL_YES_RE.match(opt): return "yes"
-        return "no" if NEG_RE.search(opt) or any(REAL_YES_RE.match(o) for o in opts) else "choice"
+        if refusal(opt) or any(REAL_YES_RE.match(o) for o in opts): return "no"
+        return "" if DECLINE_RE.search(opt.replace("\u2019", "'")) else "choice"
     if refusal(a): return "no"
     if named and not REAL_YES_RE.match(named): return ""                 # '2) yes' where option 2 is something else
-    return "yes" if REAL_YES_RE.match(rest or a) and not NEG_RE.search(rest or a) else ""
+    return "yes" if real_yes(rest or a) else ""
 
 def card_options(card):
     """The options of a card's text as the console shows them (qwin.headline), [] when there are none."""
@@ -423,8 +432,12 @@ def card_text(key, shown=""):
 def verdict(n, issue_comments, question_comments, local=None, yes_only=False):
     """#2838, #5701: the owner's LATEST answer decides: 'open' (a yes, or a pick on a choice card), 'closed' (a no, or an unclear answer), '' = no deciding answer.
     An unclear answer to an ordinary question about #n (no `--gates n`, e.g. where a file is) decides nothing. `yes_only`: a pick decides nothing either (owner_apply, owner_auto)."""
-    rows = [k for _t, _a, k, gated in answer_rows(n, issue_comments, question_comments, local) if (k or gated) and not (yes_only and k == "choice")]
-    return "" if not rows else "open" if rows[-1] in OPENS else "closed"
+    k = deciding(answer_rows(n, issue_comments, question_comments, local), yes_only)
+    return "" if k is None else "open" if k in OPENS else "closed"
+
+def deciding(rows, yes_only=False):
+    """Pure (#5701): the answer_kind of the answer that decides (verdict) among answer_rows; None = none does."""
+    return next((k for _t, _a, k, gated in reversed(rows) if (k or gated) and not (yes_only and k == "choice")), None)
 
 def gate_child_cmd(n):
     return [sys.executable, str(HERE / "owner_q.py"), "gate", f"#{n}"]
@@ -1781,8 +1794,9 @@ def main(argv):
         ics, qcs = gate_read(n)                              # #908: retried with a longer timeout
         if qcs is None or ics is None: print("unreadable, retry: could not read GitHub (gh), this is NOT an answer" + (": " + LAST_WHY if LAST_WHY else "")); return 2
         local = local_chat(); rows = answer_rows(n, ics, qcs, local); got = [r[1] for r in rows]
-        if got and verdict(n, ics, qcs, local, yes_only=len(argv) == 3) != "open":     # #2838, #5701
-            why = {"no": "the owner said no / not now", "choice": "the owner picked an option, that is no yes"}.get(rows[-1][2], "the owner's last answer is unclear (no yes, no option of the card): it opens nothing")
+        last = deciding(rows, yes_only=len(argv) == 3)
+        if got and last not in OPENS:     # #2838, #5701
+            why = {"no": "the owner said no / not now", "choice": "the owner picked an option, that is no yes"}.get(rows[-1][2] if last is None else last, "the owner's last answer is unclear (no yes, no option of the card): it opens nothing")
             print(f"CLOSED: {why} for #{n}: " + " | ".join(got)); return 1
         print(("OPEN: " + " | ".join(got)) if got else f"CLOSED: no owner_q answer for #{n} (free comments never count, #608)")
         if got: print(f"(about the task, not a PR head; what may merge: owner_q.py gate '#{n}' --pr <PR>)")

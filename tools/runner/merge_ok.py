@@ -575,8 +575,16 @@ def declined(pr, head, issues, read=None):
         return bool(mine) and any(refused(n, ics[n], mine, ans) for n in issues)
     except Exception: return None
 
+def answered_unclear(pr, head, issues, read=None):
+    """#5701: True when his latest answer to this head's card is neither the merge-OK nor a clear no (any other words): it opened nothing, his clear answer is still wanted."""
+    r = _reads(pr, head, issues, read)
+    if r is None: return False
+    ics, qcs, ans, _local = r
+    last = [a[-1] for n in issues if (a := ans(n, ics[n], cards_of(pr, head, qcs, carry_map())))]
+    return noted_not_ok(pr, head) or any(plain_answer(a) != OK for a in last)
+
 def declined_card(ref, read=None):
-    """#5406: the merge card the owner answered 'no' / 'not now', for a LATER yes of his in the chat (qwin._record): `ref` = its key, or the PR number / url (the PR's newest card).
+    """#5406: the merge card the owner answered 'no' / 'not now' (#5701: or in unclear words), for a LATER yes of his in the chat (qwin._record): `ref` = its key, or the PR number / url (the PR's newest card).
     -> the card as an open-list entry {key, gates, text, window}; None when there is no such card, the head is no longer declined, or it cannot be read. It posts nothing."""
     try:
         import owner_q as OQ
@@ -587,7 +595,7 @@ def declined_card(ref, read=None):
             mk, k = mark_of(body), OQ.KEY_RE.search(body)
             if not (mk and k) or ref not in (k[1], str(mk[0])): continue
             gates = OQ.gates_of(body)
-            if not gates or declined(mk[0], mk[1], gates, read) is not True: return None
+            if not gates or declined(mk[0], mk[1], gates, read) is not True and not answered_unclear(mk[0], mk[1], gates, read): return None
             text = (OQ._state().get("texts", {}).get(k[1]) or {}).get("text") or f"{PREFIX}: PR #{mk[0]}\nmerge-ok PR #{mk[0]} head {mk[1]}"
             return {"key": k[1], "gates": gates, "text": text, "window": f"#{gates[0]}"}
     except Exception: pass
