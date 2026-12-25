@@ -982,11 +982,12 @@ def _batch_of(op):
                 if int(m) != i.get("number") and int(m) not in _blockers(i.get("body")): out[int(m)] = i["number"]
     return out
 
-def _held_cards(runs):
-    """#5056: the issues whose owner card exists and waits for the ONE daily round (owner_q.json pending, held_until_round, #4597)."""
+def _held_cards(runs, now):
+    """#5056: the issues whose owner card exists and waits for the ONE daily round (owner_q.json pending, held_until_round, #4597); #5953: only until its round hour, then a card still not posted is a gap again."""
+    import owner_auto
     try: pend = json.loads((Path(runs) / "owner_q.json").read_text(encoding="utf-8")).get("pending") or []
     except (OSError, ValueError, AttributeError): return set()
-    held = [p for p in pend if isinstance(p, dict) and p.get("held_until_round")]
+    held = [p for p in pend if isinstance(p, dict) and owner_auto.round_held(p, now)]
     return {_window_n(p.get("window")) for p in held} | {g for p in held for g in p.get("gates") or [] if isinstance(g, int)}
 
 GROUP_HE = (("מחכה לאצווה", "חלק מקבוצת משימות"), ("נדחתה בכוונה", "סומנו לאחר כך"), ("עוד לא מוכנה", "עוד לא מוינו"), ("מחכה שמשימת ליבה", "מעל מגבלת העבודה על הליבה"),
@@ -1473,7 +1474,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
               "extra": None if working_n is None or running is None else sum(not r["waits"] for r in running) - working_n}   # #5068, #5272: busy rows outside the lane count (owner workers, hand-started runs): working + extra = the rows that use a worker
     cards = None if ny is None else {_window_n(i["q"].get("window")) for i in ny + not_yet if i["kind"] != "todo"} | {g for i in ny + not_yet if i["kind"] != "todo" for g in i["q"].get("gates") or [] if isinstance(g, int)} | {i["issue"] for i in ny + not_yet if i["kind"] == "todo" and isinstance(i.get("issue"), int)}   # #3933: a card also covers every issue it gates    # #3727: the issues that have an open question or merge card (the console's list); #4408: an open to-do step of the issue is its card too
     wk, part_of = _work(gh, set((lanes or {}).get("issues") or []) | {r["n"] for r in own}, ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, reg, cards, running, runs)
-    if wk: wk["no_card"] = [n for n in wk.get("no_card") or [] if n not in _approver_retrying(runs) | _held_cards(runs)]     # #4672: an issue whose approver step is mid-retry is no WAITS-NO-CARD gap; #5056: nor one whose card waits for the daily round
+    if wk: wk["no_card"] = [n for n in wk.get("no_card") or [] if n not in _approver_retrying(runs) | _held_cards(runs, now)]     # #4672: an issue whose approver step is mid-retry is no WAITS-NO-CARD gap; #5056: nor one whose card waits for the daily round
     if wk: wk["tree"] = _tree(runs, now)      # #5068 h: the work line also says how many tasks stand in the tree and how many are outside it
     yours = part_of if wk is None else yours_now(wk, part_of, asked_issues(ny, base))
     est_note = " (ספירה לפי הנתיבים והמנעולים: שורת הנתיבים לא התעדכנה)" if working_est else ""

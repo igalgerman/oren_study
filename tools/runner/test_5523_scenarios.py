@@ -8,6 +8,7 @@ from pathlib import Path
 
 SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "late_tester")
 
+SCENARIOS += ("held_cards",)      # #5953
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
@@ -566,6 +567,20 @@ def flicker_alarm():
         (R.RUNS / "usage_alarms.json").write_text(json.dumps({"active": ["IDLE" if hour % 2 else "STOPPED"]}), encoding="utf-8")
         W.gov_agent_tick()
     assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
+
+def held_cards():
+    """#5953 (25 Dec 04:07): three merge cards made by the WAITS-NO-CARD step were held for the 09:00 round, and the alarm still called them missing."""
+    import owner_q as OQ, owner_auto, nocard_fix as NF
+    OQ.AUTO_HOME = Path(tempfile.mkdtemp()); owner_auto.approve(home=OQ.AUTO_HOME, gate_open=True)
+    CLOCK[0] = calendar.timegm((2026, 12, 25, 2, 7, 0))
+    def card(n): assert isinstance(OQ.post(f"#{n}", f"QUESTION: merge OK for PR {n}?", gates=(n,)), OQ.Held); return f"PR #{n}: merge-OK card asked"
+    NF._real = lambda: dict(read=None, find_pr=lambda n: n, ask_pr=card, give_back=None, asked_about=None)
+    text = "WAITS-NO-CARD (board): 3 issue(s) wait for the owner but have no open question or merge card for 16 min: #5668, #5770, #5818. Action: create the card or correct the label/reason."
+    W.names_alarm_send(text); W.join_bg()
+    assert OQ.held_issues() == {5668, 5770, 5818} and not alarm_keys(), (OQ.held_issues(), WORLD.alarms)
+    CLOCK[0] += 6 * 3600      # 10:07: the round never posted them
+    W.names_alarm_send(text); W.join_bg()
+    assert alarm_keys() == ["WAITS-NO-CARD board"], WORLD.alarms
 
 def late_tester():
     """#5736: the merge-gap step named a PR as waiting for its tester; its lane run is gone and TEST: PASS comes later on the same head: the step merges it."""

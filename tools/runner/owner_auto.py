@@ -8,6 +8,7 @@ a card already forwarded is never forwarded again (orchestrator and watchdog ask
 #4601: process() = the caller (evidence -> decide -> apply -> log_applied).
 CLI: owner_auto.py digest | round (prints the keys released now, reads cards as JSON on stdin) | approve (needs the gate OPEN)."""
 import hashlib, json, re, subprocess, sys
+from datetime import timedelta
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
@@ -195,6 +196,15 @@ def process(cards, apply, gather=gather_evidence, home=None, now=None):
 
 # ---------- ONE round a day ----------
 def round_time(): return ROUND_HOUR
+
+def round_held(p, now):
+    """Pure (#5953): True while the pending owner_q entry `p` waits for its daily round: held, and no round hour passed since it was held (`held_at`).
+    An entry with no `held_at` (queued before #5953) counts only before today's round hour."""
+    if not p.get("held_until_round"): return False
+    il = israel_time.now_il(now); last = il.replace(hour=ROUND_HOUR, minute=0, second=0, microsecond=0)
+    if il < last: last -= timedelta(days=1)
+    at = p.get("held_at")
+    return israel_time.now_il(at) >= last if isinstance(at, (int, float)) else il.hour < ROUND_HOUR
 
 def _state(home):
     try: return json.loads((_dir(home) / "round.json").read_text())
