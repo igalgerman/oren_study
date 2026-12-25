@@ -8,7 +8,9 @@ from pathlib import Path
 
 SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "busy_ci_queue", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "queued_ci", "late_tester", "overloaded")
 
+SCENARIOS += ("no_p_label",)      # #5711
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
+SCENARIOS += ("repeated_picks",)  # #5687, own line for the same reason
 SCENARIOS += ("private_report",)      # #5945
 SCENARIOS += ("create_timeout",)      # #5596
 SCENARIOS += ("lost_timer",)      # #5858
@@ -524,6 +526,19 @@ def server_tab():
     assert len(starts_) == 1 and "herdr.space=factory" in starts_[0], ran
     assert not alarm_keys(), alarm_keys()
 
+def no_p_label():
+    """#5711 (24 Dec): 7 open tasks had no P label: nothing added one at filing, and the observer backstop skipped `hand` / `manual` ones."""
+    import observer as ob
+    added = []
+    R.set_labels = lambda n, add=(), remove=(): added.append((n, list(add), list(remove)))
+    R.gh = lambda *a, **k: (0, "")
+    iss = lambda n, *l: {"number": n, "title": f"t{n}", "labels": list(l), "body": "", "label_times": {}, "touched_min_ago": 99, "no_run_min": 99}
+    sn = {"issues": [iss(901, "hand", "in-progress"), iss(902, "manual", "ready-for-human"), iss(903, "bug")], "orchestrator": "busy",
+          "orchestrator_idle_min": 0, "open_prs": [], "integrating": False, "terminals": []}
+    ob.snapshot = lambda now=None, st=None: sn
+    ob.run_once(now=CLOCK[0])
+    assert sorted(added) == [(901, ["P2"], []), (902, ["P2"], []), (903, ["P1"], [])], added
+
 def play_jobs_off():
     """#5698 (24 Dec): after the server move the play-log steps were skipped there and the play-data timers were never set up: the jobs ran nowhere, nobody was told."""
     import private_jobs
@@ -572,6 +587,7 @@ def rebuilt_from_main():
     for n in WORLD.workers(): WORLD.finish(n)
     minutes(5)
     assert 791 in WORLD.workers() and 792 not in WORLD.workers(), WORLD.workers()
+
 
 def cut_prompt():
     """#5686 (24 Dec): on the Linux server every worker prompt lost its middle (Acceptance proofs, LIVE-CHECK) to the Windows line limit."""
@@ -626,6 +642,14 @@ def flicker_alarm():
         (R.RUNS / "usage_alarms.json").write_text(json.dumps({"active": ["IDLE" if hour % 2 else "STOPPED"]}), encoding="utf-8")
         W.gov_agent_tick()
     assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
+
+def repeated_picks():
+    """#5687 (24 Dec): the passes took ever longer: every pick round of a fill refused the same heads again (the same lines about 30 times in 46 minutes)."""
+    with R.FileLock("issue-701"):
+        WORLD.usage()
+        with contextlib.redirect_stdout(io.StringIO()): R.run_pass()
+    log = (R.RUNS / "runner.log").read_text(encoding="utf-8").splitlines()
+    working("a locked head does not stop the fill"); assert sum("pick #701 refused" in l for l in log) == 1, log
 
 def review_guard():
     """#5889 (24 Dec): a lane A review worker stopped with nothing done: it joined its two reads, and the guard refused the token count the stop hook asks for."""
