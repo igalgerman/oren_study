@@ -86,6 +86,7 @@ alarms = []
 alerts.raise_alarm = lambda rule, subject, text, *a, **k: alarms.append((rule, subject, text)) or "told"
 card_push.tick = lambda *a, **k: None
 answered = []
+real_answer = QW.answer                          # the #5929 cases below use the real one
 QW.answer = lambda k, a, **kw: answered.append((k, a)) or {}
 CM.tap_hard_stop = lambda *a: None
 
@@ -167,4 +168,83 @@ check("a name across character 200 leaves no part", rec("a" * 194 + " Zzkidname 
 check("only the mark: left out", rec("(recommended)"), None)
 assert "recommended" not in CM.question_payload(card("rec", "which one? 1) (recommended) 2) no"), "alpha")
 assert not fails, "\n".join(map(repr, fails))
+
+# ---- #5929: a question typed back on a card is relayed once and its card is opened again; the real qwin.answer, a fake D1 ----
+import merge_ok as MOK
+QW.answer = real_answer
+QW._app_post = lambda *a, **k: True
+QW.is_note = lambda q: False
+H = "c" * 40
+MERGE = MOK.question(7, H, "a change", "VERDICT: PASS", R.REPO)
+local = {}                                         # the questions open on this PC: key -> text
+OQ.open_list = lambda gh=None: [card(k, t) for k, t in local.items()]
+OQ.mark_answered = lambda key, text="", gh=None: local.pop(key, None) is not None
+CM.pr_now = lambda repo, n: ("OPEN", H)
+real_receipts, receipt_runs = CM.receipts, []
+CM.receipts = lambda c, st: receipt_runs.append(1) or real_receipts(c, st)
+
+class D1:
+    """The console fake: it refuses what the real reopen route refuses (the key, the body), and reopens only the row with that answered_at."""
+    def __init__(s, key, text):
+        local.clear(); local[key] = text; reset(); alarms.clear(); receipt_runs.clear(); OQ._save({})
+        s.key, s.row, s.codes, s.reopens, s.receipts, s.listed = key, {"repo": R.REPO, "key": key, "text_he": "q", "answer": None, "answered_at": None, "via": None}, [], [], [], True
+        s.now = NOW; CM.http = s.http
+    def type(s, answer, at): s.row.update(answer=answer, answered_at=at, via="console"); s.listed = True
+    def http(s, method, url, key, body=None):
+        path = url.split("?")[0].rsplit("/", 1)[-1]
+        if method == "GET":
+            assert key == "r", (path, key)
+            if "state=answered" in url: return 200, {"questions": [dict(s.row)] if s.row["answered_at"] and s.listed else []}
+            if "state=open" in url: return 200, {"questions": [] if s.row["answered_at"] else [dict(s.row)]}
+            return 200, {"later": []}
+        assert key == "p", (path, key)
+        if path == "merge-receipt": s.receipts.append(body)
+        if path == "question-reopen":
+            s.reopens.append(body); code = s.codes.pop(0) if s.codes else 200
+            if code != 200: return code, {}
+            assert set(body) == {"repo", "key", "answered_at"} and isinstance(body["answered_at"], int), body
+            hit = (body["repo"], body["key"], body["answered_at"]) == (s.row["repo"], s.row["key"], s.row["answered_at"])
+            if hit: s.row.update(answer=None, answered_at=None, via=None)
+            return 200, {"ok": True, "changed": hit}
+        return 200, {}
+    def passes(s, n=1):
+        out = []
+        for _ in range(n): s.now += 60; out.append(CM.tick(now=s.now, answers=True))
+        return out
+
+def relays(): return [a[1] for a in told if "OWNER FOLLOW-UP QUESTION" in a[2]]
+def answers(): return [a[2].split("-> ")[1].split("\n")[0] for a in told if "OWNER ANSWERED" in a[2]]
+BOTH = ["orchestrator", "inspector"]
+
+# one typed question over 3 passes: one relay to each role, no failed pass, one reopen of exactly that answer
+d = D1("k1", "which colour? 1) red 2) blue"); d.type("why do you ask?", 111)
+assert d.passes(3) == [False] * 3 and relays() == BOTH, (told, logs)
+assert d.reopens == [{"repo": R.REPO, "key": "k1", "answered_at": 111}] and d.row["answered_at"] is None and not alarms, (d.reopens, d.row)
+assert "k1" in local and "k1" not in CM._load().get("pulled", []), "the question stays open"
+# after the reopen: a second, new question is relayed once, then a real answer is pulled and relayed once
+d.type("and what happens then?", 222)
+assert d.passes(3) == [False] * 3 and relays() == BOTH * 2 and len(d.reopens) == 2, (told, d.reopens)
+d.type("red", 333)
+assert d.passes(3) == [False] * 3 and answers() == ["red"] and relays() == BOTH * 2 and len(d.reopens) == 2, (told, d.reopens)
+
+# a merge card, also a question that starts with 'no': nothing noted for the head, no receipt, not declined, the receipts step runs
+for key, text in (("m1", "what does it change?"), ("m2", "לא הבנתי, מה זה משנה?")):      # a new key each: an answered one stays answered on this PC
+    d = D1(key, MERGE); d.type(text, 111)
+    assert d.passes(3) == [False] * 3 and relays() == BOTH and len(d.reopens) == 1, (text, told, d.reopens, logs)
+    assert MOK.noted(7, H) is None and not CM.declined_set(CM._load()) and not d.receipts and len(receipt_runs) == 3, (text, OQ._state(), d.receipts, receipt_runs)
+    assert [q["key"] for q in CM._load()["listed"]] == [key], "still on the needs-you list"
+    d.type(MOK.OK, 222)
+    assert d.passes(2) == [False] * 2 and answers() == [MOK.OK] and relays() == BOTH and MOK.noted(7, H)["answer"] == MOK.OK, (told, OQ._state())
+# the same question on a merge card that is already gone here is no answer to the head either
+d = D1("m3", MERGE); d.passes(); local.clear(); d.type("לא הבנתי, מה זה משנה?", 111)
+assert d.passes(2) == [False] * 2 and MOK.noted(7, H) is None and not d.reopens and not relays(), (told, OQ._state())
+
+# a reopen the console does not take is tried again until it works, also when the row is no longer in the answered list: no second relay; a 4xx does not fail the pass
+for key, text in (("k4", "which colour? 1) red 2) blue"), ("m4", MERGE)):
+    d = D1(key, text); d.type("why do you ask?", 111); d.codes = [404, 500, 200]
+    assert d.passes() == [False] and len(d.reopens) == 1, (d.reopens, logs)
+    d.listed = False
+    assert d.passes(4) == [True, False, False, False] and len(d.reopens) == 3 and d.row["answered_at"] is None and relays() == BOTH, (d.reopens, told, logs)
+    assert len({str(b) for b in d.reopens}) == 1, d.reopens
+CM.receipts = real_receipts
 print("ok")

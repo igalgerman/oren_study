@@ -166,6 +166,13 @@ async function consoleApi(req,env,u){
   if(!conRepo(o.repo)||!conKey(o.key))return J({error:'bad request'},400);
   const r=await env.DB.prepare("UPDATE questions SET answer='',answered_at=?,via='closed-local' WHERE repo=? AND key=? AND answered_at IS NULL").bind(Date.now(),o.repo,o.key).run();
   return J({ok:true,changed:!!(r&&r.meta&&r.meta.changes)});}
+ /* #5929 the owner typed a question back, not an answer: the push key opens exactly that row again (the same answered_at: a newer answer is never wiped; a row closed locally stays closed). No phone push. */
+ if(p==='/api/console/question-reopen'){
+  if(!post)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
+  if(!conRepo(o.repo)||!conKey(o.key)||!Number.isInteger(o.answered_at))return J({error:'bad request'},400);
+  const r=await env.DB.prepare("UPDATE questions SET answer=NULL,answered_at=NULL,via=NULL WHERE repo=? AND key=? AND answered_at=? AND COALESCE(via,'')<>'closed-local'").bind(o.repo,o.key,o.answered_at).run();
+  return J({ok:true,changed:!!(r&&r.meta&&r.meta.changes)});}
  /* #895 owner to-do list: push key writes (upsert; a done row is never reopened), read key lists, same key closes */
  if(p==='/api/console/todo'||p==='/api/console/todo-done'){
   if(!post)return J({error:'method'},405);
