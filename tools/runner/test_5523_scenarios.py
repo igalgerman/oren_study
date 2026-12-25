@@ -13,6 +13,8 @@ SCENARIOS += ("lost_timer",)      # #5858
 SCENARIOS += ("two_prs",)
 SCENARIOS += ("old_gh_checks",)
 SCENARIOS += ("shared_pr_fix",)      # #5913
+SCENARIOS += ("review_guard",)      # #5889
+SCENARIOS += ("answered_no",)      # #5685
 SCENARIOS += ("owner_merge_approver",)      # #5937
 SCENARIOS += ("approved_head",)      # #5892
 SCENARIOS += ("empty_branch_read",)      # #5851
@@ -567,6 +569,27 @@ def cut_prompt():
     task = next(c for c in sent if "run" in c)[-1]
     assert remote.one_line(prompt.replace('"', "'")) in task and "left out" not in task, task[:200]
 
+def answered_no():
+    """#5685 (24 Dec): the owner said 'no: only record it' to a design question, the fix round did that and the approver approved the new head: the gate stayed closed
+    on his old 'no' and no card was asked. The sweep asks ONE card for the new head."""
+    import merge_ok as M, owner_q as OQ
+    old, new, me, asked = "a" * 40, "b" * 40, {"login": "igalgerman"}, []
+    q = "QUESTION: delete the folders? 1) no: only record it 2) yes"; key = OQ.key_of("#701", q)
+    qcs = [{"body": OQ.body(key, "#701", q, gates=[701]), "author": me, "createdAt": "2026-12-24T00:56:00Z"}]
+    ics = [{"body": OQ.answer_body(key, "לא: רק לרשום ביומן"), "author": {"login": "oren-study-bot"}, "createdAt": "2026-12-24T05:33:18Z"}]
+    pr = {"number": 7, "title": "t", "labels": [{"name": "owner-merge"}], "isDraft": False, "mergeable": "MERGEABLE", "headRefOid": new, "baseRefName": "main", "body": "Fixes #701",
+          "statusCheckRollup": [{"name": "tests", "status": "COMPLETED", "conclusion": "SUCCESS", "workflowName": "tests", "startedAt": "2026-12-24T06:00:00Z"}], "files": [{"path": "tools/runner/x.py"}],
+          "commits": [{"oid": old, "committedDate": "2026-12-23T16:00:00Z"}, {"oid": new, "committedDate": "2026-12-24T05:43:14Z"}],
+          "comments": [{"body": "VERDICT: PASS", "createdAt": "2026-12-24T06:01:00Z", "author": me}]}
+    R.gh = lambda *a, **k: (0, json.dumps(pr))
+    R._pr_git = lambda *a, **k: (lambda args: (0, ""))
+    OQ.gate_read = lambda n, *a, **k: (ics, qcs)
+    R._approved_for = lambda *a: True; R._approver_code = lambda *a: "c0de"; R.APPROVER_STUCK = lambda *a: ""; R._approver_rerun = lambda *a, **k: None
+    sweep = lambda: R.merge_ok_sweep([pr], post=lambda p, sha, *a: asked.append((p, sha)) or "url", issue_labels=lambda n: [], first=lambda *a: "merge-system")
+    assert sweep() == [7] and asked == [(7, new)], asked
+    pr["commits"].pop(); pr["headRefOid"] = old      # no work since his 'no': nothing to ask
+    assert sweep() == [] and len(asked) == 1 and not alarm_keys(), (asked, alarm_keys())
+
 def broken_merge():
     """#5689: a merged file that does not import: the running watchdog keeps ticking (and beating); it used to skip every tick."""
     stamp, ticks = iter([{"a.py": 1}, {"a.py": 2}]), []
@@ -590,6 +613,17 @@ def flicker_alarm():
         (R.RUNS / "usage_alarms.json").write_text(json.dumps({"active": ["IDLE" if hour % 2 else "STOPPED"]}), encoding="utf-8")
         W.gov_agent_tick()
     assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
+
+def review_guard():
+    """#5889 (24 Dec): a lane A review worker stopped with nothing done: it joined its two reads, and the guard refused the token count the stop hook asks for."""
+    import owner_order as O
+    task = R.remote_worker_prompt(701, "review", labels=["owner-order", "review"])
+    assert "each prescribed read as its own command, one per call" in task, task
+    refused = lambda c: O.hook_refuses("Bash", {"command": c}, O.own_order(task))
+    reads = ["python3 tools/runner/view.py issue 701", f"gh api repos/{R.REPO}/issues/701/comments"]
+    assert not any(map(refused, reads + [O.RUN_TOKENS])), "one read per call and the token count pass"
+    assert refused("; ".join(reads)) and refused(O.RUN_TOKENS + " && rm f"), "nothing joined passes"
+
 
 def two_prs():
     """#5885 (24 Dec, #5857): two open PRs on one issue: the review of #5875 was refused by the runs counted on the head of #5865."""
