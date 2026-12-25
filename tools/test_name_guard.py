@@ -14,24 +14,6 @@ def run(*a, **kw):
     with contextlib.redirect_stdout(b): rc = G.main(list(a), **kw)
     return rc, b.getvalue()
 
-# #6054: Git prefixes the physical diff line once, even when its content has a CR.
-def test_lone_cr():
-    def subprocess_run(command, **kwargs):
-        output = "COMMIT abc\nmessage\ndiff --git a/cr.txt b/cr.txt\n@@ -0,0 +1 @@\n+first\rZivo\n"
-        if kwargs.get("text") or kwargs.get("encoding"):
-            output = output.replace("\r", "\n")
-        else:
-            output = output.encode("utf-8")
-        return subprocess.CompletedProcess(command, 0, stdout=output)
-
-    with patch("subprocess.run", side_effect=subprocess_run):
-        rc, out = run("--strict", "main..HEAD", names=NAMES, env={}, project_names=[],
-                      count=lambda text, he, en: text.count(en[0]))
-    assert rc == 1 and "cr.txt: 1" in out and "Zivo" not in out, (rc, out)
-
-
-test_lone_cr()
-
 def test_log_error_message():
     for version, expected in (("2.35.8.windows.1", "requires Git 2.36 or newer"),
                               ("2.36.0", "git log failed")):
@@ -65,6 +47,10 @@ with tempfile.TemporaryDirectory() as d:
     commit(d, "x.js", "// זִיבוֹ\n", "hebrew with nikud")
     rc, out = run("main..lane", names=NAMES, env={}, cwd=d)
     assert rc == 1 and "x.js: 1" in out and "זיבו" not in out, out
+    (Path(d) / "cr.txt").write_bytes(b"first\rZivo\n")
+    git(d, "add", "cr.txt"); git(d, "commit", "-qm", "lone carriage return")
+    rc, out = run("main..lane", names=NAMES, env={}, cwd=d)
+    assert rc == 1 and "cr.txt: 1" in out and "Zivo" not in out, (rc, out)
     git(d, "checkout", "-q", "main"); git(d, "checkout", "-q", "-b", "clean"); commit(d, "sw.js", "var a = 2;\n", "clean change")
     rc, out = run("main..clean", names=NAMES, env={}, cwd=d)
     assert rc == 0 and "ok" in out, (rc, out)                                    # passes without the name
@@ -107,6 +93,7 @@ with tempfile.TemporaryDirectory() as d:
 # #5254: like the pre-push hook, a finding on a commit GitHub already has on this branch does not block the next push
 with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as origin:
     git(origin, "init", "-q", "--bare"); git(d, "init", "-q", "-b", "main"); git(d, "remote", "add", "origin", origin); git(d, "config", "user.email", "t@t"); git(d, "config", "user.name", "t")
+    git(d, "config", "push.default", "current")
     commit(d, "sw.js", "var a = 1;\n", "base")
     git(d, "checkout", "-q", "-b", "lane/9")
     commit(d, "old.md", "Zivo\n", "already pushed")
@@ -114,6 +101,8 @@ with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as origin
     commit(d, "new.md", "clean\n", "not pushed yet")
     rc, out = run("main..HEAD", names=NAMES, env={}, cwd=d)
     assert rc == 0 and "old.md: 1" in out and "already on GitHub" in out and "Zivo" not in out, (rc, out)
+    rc, out = run("--target=new-name", "main..HEAD", names=NAMES, env={}, cwd=d)
+    assert rc == 1 and "old.md: 1" in out and "already on GitHub" not in out, (rc, out)
     with contextlib.redirect_stdout(io.StringIO()):
         assert G.main(["--strict", "main..HEAD"], names=NAMES, env={}, cwd=d) == 1      # CI still checks the whole branch
     commit(d, "new.md", "Zivo\n", "a new leak")
