@@ -70,9 +70,10 @@ def has_it(n, runs=None):
 def others(c): return {k for k in c.get("providers") or {} if k in RUN}
 def claude_side(c): return {k for k in c.get("providers") or {} if k not in RUN}
 
-def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time.time, run=None, usage=None, after=None, only="", begin=None):
+def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time.time, run=None, usage=None, after=None, only="", begin=None, own=None):
     """only (#5098): "claude" = a normal pick while Claude may start: no other provider ({'claude': None} = the runner's own model); "extra" = the extra slot: never
     Claude; "" = Claude cannot start now: any provider. begin(n) = called before another provider starts.
+    own(e) (#5857) = Claude's entry -> the one that really starts (the smart window); the record names that one.
     -> {'claude': entry} the runner starts it | {'done': text} another provider opened the PR | {'wait': text}. Every try is one provider: a failed one is
     noted as blocked (or skipped for this task only) and the next pick goes past it, so this always ends."""
     run, log, skip = run or RUN, log or (lambda t: None), others(c) if only == "claude" else claude_side(c) if only == "extra" else set()
@@ -82,6 +83,7 @@ def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time
         if e is None: return {"wait": "WAITING: no provider can take this task now; it starts by itself when one is free (#5061)"}
         log(f"provider pick: {P.label(e)}, {e['mode']} (needs {e['need']:g}, has {e['grade']:g}" + (", one step weaker)" if e["weaker"] else ")"))
         if e["provider"] not in run:
+            if own and (k := own(e)) != e: log(f"smart window (smart_until, #5758): starts as {P.label(k)}"); e = k
             P.note_record(n, "worker", e, runs, now())
             return {"claude": e}
         if begin: begin(n)
@@ -179,8 +181,10 @@ def hook(R, issue, model, effort, stepped, log, refused=""):
             if not extra: begin_extra(k, R.RUNS); R.set_labels(k, add=[NL.HAND], remove=["in-progress"])      # Claude cannot start: its lane is free while the other provider works
         def unlabel(k):
             if not extra: end_extra(k, R.RUNS); R.set_labels(k, add=["in-progress"], remove=[NL.HAND])
+        def own(e):      # #5857: until smart_until Claude starts at least on Opus, also after this pick (its lowest good enough grade was Sonnet): then the runner's own rung
+            return e if R.smart_start(e["model"]) == e["model"] else {**e, "model": R.smart_start(model), "effort": effort}
         got = worker(n, fresh_labels(labels, model, effort) if stepped or refused else labels, R.CFG, alarm=R.tell_orchestrator, log=lambda t: R.log_to(log, f"[runner] #{n}: {t}"),
-                     unlabel=unlabel, runs=R.RUNS, after=old, only=only, begin=begin)
+                     unlabel=unlabel, runs=R.RUNS, after=old, only=only, begin=begin, own=own)
         if "claude" in got: return {"model": got["claude"]["model"], "effort": got["claude"]["effort"]} if got["claude"] else {}
         if "done" in got: end_extra(n, R.RUNS); R.set_labels(n, remove=["in-progress"])
         elif extra: give_back(R, n)
