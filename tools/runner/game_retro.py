@@ -12,7 +12,7 @@ Helpers:
   due / run_once / tick                the watchdog step: start the run when the slot is due, write the drop, idle alarm; old-issue checks
 """
 import re, subprocess, sys
-import model_pins
+import model_pins, testguard
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -30,7 +30,7 @@ RULE = "GAME-RETRO"
 REC = re.compile(r"^GAME-RETRO:\s*(.*?)\s*(?:\|\s*EVIDENCE:\s*(.*?))?\s*(?:\|\s*ANSWER:\s*(.*?))?\s*$", re.M)
 
 PROMPT = """You are the GAME RETRO of the study game ({date}): how the game plays and where it fails. Read-only: you change nothing.
-Use the play-review skill: read the last 24 h of private play summaries with `python3 tools/playlog.py day {date}` (and the game checks if they exist).
+Use the play-review skill: read the last 24 h of private play summaries with `python3 tools/playlog.py day {date} --by retro` (and the game checks if they exist).
 Output the report, in English, then ONE short paragraph in plain Hebrew for the owner (findings, recommendation). The report stays private, so details are allowed
 there, but never copy the kid's real name. Say 'the kid'.
 End with at most 3 action lines, each on its own line, ids only, exactly this form:
@@ -55,6 +55,7 @@ def command(model="opus", effort="medium"):
 
 def ask_claude(prompt, cwd=None):
     """-> (ok, text). One headless read-only run on the PC (the subscription, like nightly.py)."""
+    if testguard.real_claude(RUN): return False, "BLOCKED (#5974): a test started a real claude"
     import runner as R
     import usage_entities as UE; UE.log_start("game_retro", "opus")   # #1482
     try:

@@ -22,6 +22,19 @@ for what, fn in (("credit_jobs.spawn", lambda: CJ.spawn({}, "x")), ("health_act.
     except Exception as e: raise AssertionError(f"{what}: not refused: {e!r}")
     else: raise AssertionError(f"{what}: a real detached start was not refused")
 
+# 1b. #5974: a test tick started the two REAL headless claude runs that read the play log (they outlive the test): refused, nothing started
+import subprocess, game_retro as GR, game_health_weekly as GW
+for M in (GR, GW):
+    started = []; real = subprocess.Popen.__init__
+    def spy(self, *a, **k): started.append(a or k); raise OSError("a real start")
+    subprocess.Popen.__init__ = spy
+    try: got = M.ask_claude("x")
+    finally: subprocess.Popen.__init__ = real
+    assert got[0] is False and "#5974" in got[1] and not started, (M.__name__, got, started)
+    keep, M.RUN = M.RUN, lambda *a, **k: subprocess.CompletedProcess(a, 0, "report", "")
+    try: assert M.ask_claude("x") == (True, "report"), M.__name__       # a fake claude still works
+    finally: M.RUN = keep
+
 # 2. a fake still works: the guard only stops the real thing
 calls = []
 CM.http = lambda *a, **k: calls.append(a) or (200, {})
