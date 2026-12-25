@@ -59,11 +59,13 @@ for job in JOBS:
     for must in (f"User={U}", "UMask=0077", "NoNewPrivileges=true", "PrivateTmp=true", f"EnvironmentFile=-{D.KEY}", f"data_jobs.py {job}", "TZ=Asia/Jerusalem", f"OREN_HOME={D.PRIVATE}"):
         assert must in unit, (job, must, unit)
     assert "OnCalendar=" in s.p(f"/etc/systemd/system/play-data-{job}.timer").read_text() and f"play-data-{job}.timer" in s.enabled
-assert f"MISSING" in out and D.KEY in out and "login" in out, out
+PARENT = D.PRIVATE + "/diag.key"      # #5698: without it the game health page on the site is not updated
+assert f"MISSING" in out and D.KEY in out and "login" in out and PARENT in out, out
 # 3. with the key and the login there: ready, the key is closed to all but its user, a second run changes nothing
-s.put(D.KEY, "LOG_READ_KEY=abc\n", 0o644); s.put(D.HOME + "/.claude/.credentials.json", "{}", 0o600)
+s.put(D.KEY, "LOG_READ_KEY=abc\n", 0o644); s.put(PARENT, "parent-xyz", 0o644); s.put(D.HOME + "/.claude/.credentials.json", "{}", 0o600)
 out = s.setup()
 assert s.mode(D.KEY) == 0o600 and s.owner[D.KEY] == U and "abc" not in out, out
+assert s.mode(PARENT) == 0o600 and s.owner[PARENT] == U and "parent-xyz" not in out, out
 before = (s.files(), list(s.changes))
 assert "nothing to change" in s.setup() and (s.files(), s.changes) == before
 # 4. every way the factory user could read it: refused, nothing changed
@@ -104,6 +106,13 @@ def job(name, rc=0):
 # 6. no key: the job fails in one line and runs nothing
 got, out = job("archive"); assert got == 1 and "no read key" in out and calls == [], (got, out)
 os.environ["LOG_READ_KEY"] = "read-only-key"
+# 7a. #5698: the hourly health job runs, but counts as failed while the parent key or the Claude login is missing, so the owner's card stays open
+os.environ["HOME"] = str(HOME)
+for path, what in ((HOME / "diag.key", "no parent key"), (HOME / ".claude" / ".credentials.json", "no Claude login")):
+    del calls[:]; got, out = job("health")
+    assert got == 1 and what in out and len(out.splitlines()) == 1 and len(calls) == 1 and "Zorblat" not in out, (got, out)
+    assert job("archive")[0] == 0, "the other jobs do not depend on it"
+    path.parent.mkdir(exist_ok=True); path.write_text("secret-value", encoding="utf-8")
 # 7. every job: its command; what it printed stays in the private folder; its own output is one line with no play data and no key
 for name in JOBS:
     del calls[:]; got, out = job(name)

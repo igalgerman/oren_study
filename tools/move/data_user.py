@@ -19,6 +19,7 @@ HOME = f"/home/{USER}"
 CODE = f"{HOME}/code"                       # its own clone: the factory user cannot change what runs with the data
 PRIVATE = f"{HOME}/private"                 # the private data folder of tools/playlog.py for that user (its OREN_HOME)
 KEY = f"{PRIVATE}/read.env"                 # one line: LOG_READ_KEY=...
+PARENT = f"{PRIVATE}/diag.key"              # the parent key: only it can write the health page (tools/game_health.put_page)
 ROOT = Path(__file__).resolve().parents[2]
 UNITS = "/etc/systemd/system"
 JOBS = {"archive": "*-*-* 06:10 Asia/Jerusalem", "digest": "*-*-* 06:25 Asia/Jerusalem", "health": "hourly",
@@ -115,14 +116,21 @@ class Setup:
             name = f"play-data-{j}.timer"
             if self._run(["systemctl", "is-enabled", name])[0] != 0: self.do(f"timer {name} on", ["systemctl", "enable", "--now", name])
 
+    def close_key(self, path, name):
+        key = self.at(path)
+        if stat.S_IMODE(key.stat().st_mode) == 0o600: return
+        if not self.check: key.chmod(0o600)
+        self.do(f"the {name} key: only {USER} can read it", ["chown", f"{USER}:{USER}", path])
+
     def missing(self):
         """What is not ready and only a person can put in. -> the lines."""
         out, key = [], self.at(KEY)
         if not key.is_file():
             out.append(f"MISSING the read key: run `sudo -u {USER} sh -c 'umask 077; cat > {KEY}'`, type LOG_READ_KEY=<the read key>, press Enter, then Ctrl-D")
-        elif stat.S_IMODE(key.stat().st_mode) != 0o600:
-            if not self.check: key.chmod(0o600)
-            self.do(f"the read key: only {USER} can read it", ["chown", f"{USER}:{USER}", KEY])
+        else: self.close_key(KEY, "read")
+        if not self.at(PARENT).is_file():      # #5698
+            out.append(f"MISSING the parent key (the game health page on the site): run `sudo -u {USER} sh -c 'umask 077; cat > {PARENT}'`, type the parent key, press Enter, then Ctrl-D")
+        else: self.close_key(PARENT, "parent")
         if self._run(["runuser", "-u", USER, "--", "sh", "-c", "command -v claude"])[0] != 0:
             out.append(f"MISSING claude for {USER} (the review jobs): install it where every user finds it (/usr/local/bin)")
         if not self.at(f"{HOME}/.claude/.credentials.json").is_file():
