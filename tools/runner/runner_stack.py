@@ -75,12 +75,12 @@ def stack_pr_merged(b, v):
 def _pr_commits(pr):
     """#5425, read live: (pull, {its commit shas}) of a PR to main, or None when a read fails or the list is not whole (GitHub cuts it at 250) or misses the head."""
     import pr_read
-    path = f"repos/{_R().cur_repo()}/pulls/{pr}"; gh = lambda cmd: _R().gh(*cmd[1:])
-    rc, d = pr_read._get(gh, path)
+    repo = _R().cur_repo(); gh = lambda cmd: _R().gh(*cmd[1:])
+    rc, d = pr_read._get(gh, f"repos/{repo}/pulls/{pr}")
     if rc or not isinstance(d, dict) or (d.get("base") or {}).get("ref") != _R().BRANCH: return None      # another base: its list leaves out the commits below that base
-    rc, cs = pr_read._pages(gh, path + "/commits")
+    rc, cs = pr_read.commits(gh, repo, pr)      # always asks GitHub, never the kept list (#5777)
     if rc: return None
-    shas = {c.get("sha") for c in cs if isinstance(c, dict)}
+    shas = {c["oid"] for c in cs} - {""}
     return (d, shas) if len(shas) == d.get("commits") and (d.get("head") or {}).get("sha") in shas else None
 
 def stack_rebuilt(b, v, pr, sha):

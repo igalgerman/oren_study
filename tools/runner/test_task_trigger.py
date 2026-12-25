@@ -180,6 +180,10 @@ got = inspector_queue.read(R3); assert len(got) == 1 and words in got[0], got
 assert inspector_notes.count(json.dumps({"type": "user", "message": {"content": got[0]}})) == (1, 0), "an asked-for report is not an untagged note"
 extra[:] = []
 
+# a private report the owner also asked for: both lines, the OWNER REPORT first
+both = T._report_how({"number": 43, "title": "Private report: x", "body": "Report-to: owner"}, "hand:43", {})
+assert 0 <= both.find("send inspector RESULT") < both.find("send orchestrator RESULT"), both
+
 # --- the alarm has a Hebrew name ---
 import alarm_names as AN
 assert AN.name_he("TASK-TRIGGER-MISSED") != AN.GENERIC and AN.name_he("TASK-TRIGGER-PASS-FAILED") != AN.GENERIC

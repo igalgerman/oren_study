@@ -148,6 +148,29 @@ DIFFS[1] = (124, "skipped: quick budget spent")                                 
 acts, calls, alarms, _ = run_tick([pr(1, level="T1", files=GAME)]); assert calls == [] and alarms == [], (calls, alarms)
 DIFFS.clear()
 print("ok #5691 the diff decides the tester level before a merge")
+# ---- #5736: named as held by 'tester', then TEST: PASS on the SAME head: a later pass merges it (told only blocks a repeat of the alarm) ----
+REFUSED = {1: (1, "REFUSED: PR #1: touches a merge-gate path")}
+for lv, diff in (("T2", None), ("T1", SYNC)):                                            # held by the reviewer's level, and held by the diff (#5691 'thead')
+    def one(test=None, state=True, labels=(), **k): return run_tick([pr(1, level=lv, files=GAME, test=test, labels=labels)], state=state, **k)
+    def named():                                                                         # pass 1 names it, a pass without a TEST: PASS stays silent
+        DIFFS.clear(); DIFFS.update({1: diff} if diff else {})
+        acts, calls, alarms, _ = one(state=None); assert calls == [] and len(alarms) == 1 and "tester" in alarms[0][2], (lv, calls, alarms)
+        for t in (None, "TEST: FAIL no sound"):
+            acts, calls, alarms, _ = one(t); assert calls == [] and alarms == [], (lv, t, calls, alarms)
+    named(); acts, calls, alarms, _ = one("TEST: PASS"); assert calls == ["1"] and alarms == [], (lv, calls, alarms)
+    # the guard refuses it after the TEST: PASS: the refusal (not the tester) is named once for the head, then not asked or named again
+    named(); acts, calls, alarms, path = one("TEST: PASS", merge_rc=REFUSED)
+    assert calls == ["1"] and len(alarms) == 1 and "merge-gate path" in alarms[0][2], (lv, calls, alarms)
+    assert reasons(path)[1].startswith("merge refused: "), reasons(path)
+    acts, calls, alarms, _ = one("TEST: PASS", merge_rc=REFUSED); assert calls == [] and alarms == [], (lv, calls, alarms)
+    # a failed GitHub read on that merge is no refusal: nothing named, the next pass merges (#5852 finding 1, the tester case)
+    named(); acts, calls, alarms, _ = one("TEST: PASS", merge_rc={1: (1, "REFUSED: PR #1: cannot read PR body/labels")}); assert calls == ["1"] and alarms == [], (lv, calls, alarms)
+    acts, calls, alarms, _ = one("TEST: PASS"); assert calls == ["1"] and alarms == [], (lv, calls, alarms)
+    # a `blocked` label in between adds no second alarm and does not lose the merge
+    named(); acts, calls, alarms, _ = one("TEST: PASS", labels=["blocked"]); assert calls == [] and alarms == [], (lv, calls, alarms)
+    acts, calls, alarms, _ = one("TEST: PASS"); assert calls == ["1"] and alarms == [], (lv, calls, alarms)
+DIFFS.clear()
+print("ok #5736 a PR named as waiting for its tester merges after TEST: PASS on the same head")
 # ---- #2132: Tier R step: card, gate, merge, 2 h alarm ----
 MERGE_RES = [(0, "merged")]
 MG._default_rejected = lambda r: False; MG._default_card_open = lambda r: True   # #3060: test PRs now name an issue, so the default would read the real gh
@@ -515,3 +538,22 @@ MG.carry_not_now([pr(87, head=H_MAIN)], _st)
 assert ST.declined_prs([pr(87, head=H_OLD)], _st) == set(), "a later yes clears the recorded 'not now'"
 MG.R._pr_git = _pr_git_was
 print("ok #3952 'not now' survives a merge of main")
+
+# ---- #5927: a PR named for a TEMPORARY reason is tried again on the same head once the reason clears ----
+MG.R._approved_for = lambda pr, sha, issues: False
+def again(first, second, merge_first=(0, "merged"), issues2=()):
+    """Two passes on one head -> the merges of each pass."""
+    a1, c1, al1, path = run_tick([first], merge_rc={first["number"]: merge_first})
+    a2, c2, al2, path = run_tick([second], issues=issues2, state=True)
+    return c1, al1, c2, al2
+c1, al1, c2, al2 = again(pr(300, labels=["blocked"]), pr(300))
+assert c1 == [] and len(al1) == 1 and c2 == ["300"] and al2 == [], ("blocked label removed", c1, al1, c2, al2)
+c1, al1, c2, al2 = again(pr(301, auto=True), pr(301))
+assert c1 == [] and len(al1) == 1 and c2 == ["301"], ("auto-merge taken off", c1, al1, c2)
+c1, al1, c2, al2 = again(pr(302), pr(302), merge_first=(1, "REFUSED: cannot read PR body/labels of #302 (gh exit 1)"))
+assert c1 == ["302"] and len(al1) == 1 and c2 == ["302"] and al2 == [], ("failed read then good read", c1, al1, c2, al2)
+c1, al1, c2, al2 = again(pr(303, labels=["blocked"]), pr(303, labels=["blocked"]))
+assert c2 == [] and al2 == [], "the same reason still holds: named once"
+c1, al1, c2, al2 = again(pr(304), pr(304), merge_first=(1, "REFUSED: PR #304: touches a merge-gate path"))
+assert c1 == ["304"] and len(al1) == 1 and c2 == [] and al2 == [], "a real refusal stays named once, no retry"
+print("ok #5927 merge gap retries after a temporary reason")

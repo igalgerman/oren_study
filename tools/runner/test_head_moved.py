@@ -166,6 +166,7 @@ print("ok #594 prompts say rebuild after merging main")
 # and start->merge minutes are logged
 import json, time
 def flow(verdict, ci_rc=0, labels=("P0", "pack"), path="tools/runner/runner.py", n=1137):
+    __import__("shutil").rmtree(r.RUNS / "fixlock", ignore_errors=True)      # #5913: every flow is its own world, all on PR 9
     seen = []
     class Tester:
         def gate(self, *a, **k): return "merge", "T0", ""
@@ -220,7 +221,8 @@ print("ok #1137 parallel review, merge needs both, start->merge logged")
 
 # #1219: the real flow (process -> process_locked) with fakes: a run past review PASS holds no lane (off_lane), it stays off the lane
 # through a conflict resolve and the tester wait, a review FIX / TEST: FAIL takes the lane back, and the marker is gone when the run ends
-def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), push=True, stale=False, premark=False, edit=None, redo=None, prs=None, meta0=None, pc=False):
+def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), push=True, stale=False, premark=False, edit=None, redo=None, prs=None, meta0=None, pc=False, premerge=None, gh=None, bounce=0, ci=None, fixres="RESULT: DONE", resume=None, live=None):
+    __import__("shutil").rmtree(r.RUNS / "fixlock", ignore_errors=True)      # #5913: every flow is its own world, all on PR 9
     seen = []
     open_prs = {9, 10} if redo else {9}      # #4686: redo = "review" / "fix": PR 9 is closed (name-check redo) during that step and PR 10 is its replacement
     cur = lambda: 10 if redo and 9 not in open_prs else 9
@@ -247,11 +249,16 @@ def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), 
         if edit == "label": meta[1] = "pack,reviewed"                 # a fix round that only changes a PR label
         if edit == "link": meta[0] = f"Summary\nFixes #{n}"           # #4275: the fix round adds the missing closing line
         if edit == "unblock": meta[1] = "pack"                        # #4275: the fix round removes the `blocked` label
-        return "RESULT: DONE"
+        return fixres
+    mechs = []
+    def fake_mech(*a, **k):                                   # #5829: call 1 = before the review, call 2 = the script merge of main before the fix round
+        mechs.append(1)
+        if premerge != "merged" or len(mechs) != 2: return 0, "", ""
+        head[0] = "b" * 40; return 0, "", head[0]
     def fake_state(pr): return crap.pr_state(head[0], meta[0], meta[1].split(","))      # #4032: a real fix round pushes a new commit (push=False: it pushed nothing)
     def fake_resolve(*a, **k): mark("resolve"); return "RESULT: DONE"
-    fakes = {"gh": lambda *a, **k: (0, "{}"), "run": lambda *a, **k: (0, ""), "set_labels": lambda *a, **k: None, "ensure_pr_ready": lambda n, line="": cur(), "pr_is_open": lambda pr: int(pr) in open_prs,
-             "mech_update": lambda *a, **k: (0, "", ""), "precheck_text": lambda *a, **k: None, "head_oid": (lambda pr: "a" * 40) if stale else (lambda pr: head[0]), "head_oid_live": lambda pr: head[0], "pr_state_live": fake_state, "branch_of": lambda n: f"lane/{n}",   # stale: the cached read never sees the push (#4032)
+    fakes = {"gh": gh or (lambda *a, **k: (0, "{}")), "run": lambda *a, **k: (0, ""), "set_labels": lambda *a, **k: None, "ensure_pr_ready": lambda n, line="": cur(), "pr_is_open": lambda pr: int(pr) in open_prs,
+             "mech_update": fake_mech, "precheck_text": lambda *a, **k: None, "head_oid": (lambda pr: "a" * 40) if stale else (lambda pr: head[0]), "head_oid_live": lambda pr: head[0], "pr_state_live": fake_state, "branch_of": lambda n: f"lane/{n}",   # stale: the cached read never sees the push (#4032)
              "remote_worker": lambda *a, **k: "RESULT: DONE", "remote_review": fake_review, "remote_fix": fake_fix, "remote_task": fake_resolve,
              "fresh_tester": Tester, "pr_diff": lambda pr: "", "find_pr": lambda n: cur(), "live": lambda name: False, "ci_integrate": fake_ci,
              "block": lambda *a: seen.append(("blocked", None)), "find_pr_merged": lambda n, s=None: True, "deploy_main": lambda log: "deployed",
@@ -265,6 +272,17 @@ def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), 
         pr_now = lambda: {"body": meta[0], "labels": [{"name": x} for x in meta[1].split(",") if x], "files": [{"path": "tools/runner/x.py", "additions": 3}, {"path": "tools/runner/test_x.py", "additions": 3}], "statusCheckRollup": [], "state": "OPEN", "mergeable": "MERGEABLE"}
         fakes.update(gh=prfake.gh(pr_now, stale=pr_now()), wait_tools_green=lambda *a, **k: "green")
         del fakes["precheck_text"]
+    if bounce:      # #5600: the pre-check sends the head back `bounce` times (a CI check failed); `ci` = the conclusion of the `tools` check of the head read later
+        left = [bounce]
+        def fake_precheck(*a, **k):
+            if not left[0]: return None
+            left[0] -= 1
+            return r.precheck.verdict_text(["CI check failed: tools"])
+        fakes.update(precheck_text=fake_precheck, wait_tools_green=lambda *a, **k: "green")
+    view = r.pr_rest.view
+    if ci: r.pr_rest.view = lambda *a, **k: (0, json.dumps({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": ci}]}))
+    if live: r.pr_rest.view = lambda *a, **k: live(head[0], seen)      # #5892: the PR as GitHub has it now
+    if resume: r.set_resume(n, *(resume if isinstance(resume, tuple) else ("fix", resume, "0" * 40)))      # #5892: a resume at fix with this stored verdict, or (step, verdict, head)
     saved = {k: getattr(r, k) for k in fakes}; rsaved = {k: getattr(r.remote, k) for k in rfakes}
     set_email = r.gitid.set_email
     for k, v in fakes.items(): setattr(r, k, v)
@@ -272,8 +290,11 @@ def flow1219(verdicts, tests=("merge",), ci_rcs=(0,), n=1219, labels=("pack",), 
     r.gitid.set_email = lambda *a, **k: None
     (r.RUNS / "review_log.jsonl").unlink(missing_ok=True)   # #4356: no PASS row of an earlier flow on the same head
     if premark: r.run_cap.fix_pushed(n, "a" * 40, "a" * 40)          # #4032: an earlier fix round on this head pushed nothing
+    real_sleep = r.remote._sleep; r.remote._sleep = lambda s: None   # #5829: no real waits, as in flow() (#4758)
     try: out = r.process({"number": n, "labels": list(labels), "createdAt": "", "body": ""}, "remote")
     finally:
+        r.remote._sleep = real_sleep
+        r.pr_rest.view = view
         for k, v in saved.items(): setattr(r, k, v)
         for k, v in rsaved.items(): setattr(r.remote, k, v)
         r.gitid.set_email = set_email
@@ -355,6 +376,15 @@ for what, nn in (("body", 4180), ("label", 4181)):
 # the same round with NOTHING changed (no commit, same body, same labels) is still STUCK
 out, seen = flow1219([FIX], push=False, n=4182)
 assert out.startswith("BLOCKED") and "pushed no new commit" in out and r.run_cap.fix_repeats(4182, "a" * 40), out
+# #5600: the pre-check asked for a fix for a red CI check, the fix round found nothing to change and CI on the head is green now: to review, not STUCK
+for res, nn in (("RESULT: DONE", 5600), ("RESULT: STUCK nothing to change, the check passes", 5601)):
+    out, seen = flow1219([PASS], push=False, bounce=1, ci="SUCCESS", fixres=res, n=nn)
+    assert out.startswith("DONE") and [t for t, _ in seen][:2] == ["fix", "review"] and not [1 for t, _ in seen if t == "blocked"], (res, out, seen)
+    assert not r.run_cap.fix_repeats(nn, "a" * 40), "no no-push mark: a later review FIX may still start a round"
+# ... but with CI still red on the head, or for reviewer points, nothing changes
+for kw, nn in (({"bounce": 1, "ci": "FAILURE"}, 5602), ({"ci": "SUCCESS"}, 5603)):
+    out, seen = flow1219([FIX], push=False, n=nn, **kw)
+    assert out.startswith("BLOCKED") and "pushed no new commit" in out, (kw, out, seen)
 # pr_state: pure; a head, body or label change shows, the order of labels does not
 s0 = crap.pr_state("a" * 40, "b", ["x", "y"])
 assert s0 == crap.pr_state("a" * 40, "b", ["y", "x"]) and len({s0, crap.pr_state("c" * 40, "b", ["x", "y"]), crap.pr_state("a" * 40, "B", ["x", "y"]), crap.pr_state("a" * 40, "b", ["x"])}) == 4
@@ -368,3 +398,75 @@ for what, m0, nn in (("link", ["body0", "pack"], 4275), ("unblock", ["Summary\nF
 print("ok #4275: after a body/label-only fix round the pre-check judges the live PR, not the cached old one")
 print("ok #4180: a fix round that only edits the PR body or a label is progress; no change at all stays STUCK")
 print("ok #4032: Blocked branches (no push, marked head) and the uncached head read")
+# #5851: the head-branch read before the fix round answers nothing (exit 0): the run ends as 'retry next pass', the issue is not blocked and no fix starts; no such PR = blocked as before
+_nobr = lambda ans: lambda *a, **k: ans if a[:1] == ("api",) and str(a[1]).endswith("/pulls/9") else (0, "{}")
+out, seen = flow1219([FIX], n=5851, gh=_nobr((0, "")))
+assert out.startswith("RETRY next pass") and seen == [("review", True)], (out, seen)
+out, seen = flow1219([FIX], n=5852, gh=_nobr((1, "gh: Not Found (HTTP 404)")))
+assert out.startswith("BLOCKED") and "unreadable" in out and seen == [("review", True), ("blocked", None)], (out, seen)
+print("ok #5851: an empty head-branch read never blocks")
+# #5982: modules out of step in that read (#2591): the run does one full reload and tries again next pass; the second time it blocks
+def _mix(*a, **k):
+    if a[:1] == ("api",) and str(a[1]).endswith("/pulls/9"): raise TypeError("gh() got an unexpected keyword argument 'log'")
+    return 0, "{}"
+_fr, _loads = r.fresh_remote, []; r.fresh_remote = lambda force=False: _loads.append(force); r._MISMATCH_RETRIED.discard(5982)
+try: _runs = [flow1219([FIX], n=5982, gh=_mix)[0] for _ in range(2)]
+finally: r.fresh_remote = _fr; r._MISMATCH_RETRIED.discard(5982)
+assert _runs[0].startswith("RETRY next pass") and "TypeError" in _runs[0] and True in _loads and _runs[1].startswith("BLOCKED"), (_runs, _loads)
+print("ok #5982: a code mismatch in the head-branch read reaches the full reload")
+# #5829: a FIX whose only point is a conflict with main, and main is already merged into the PR (by the script right before the round, or earlier): no fix model, no BLOCKED, the review goes on
+CONFLICT = "VERDICT: FIX the PR conflicts with main: merge origin/main and push"
+def mergeable(yes): return lambda *a, **k: (0, json.dumps({"number": 9, "mergeable": yes, "head": {"sha": "a" * 40, "ref": "lane/x"}})) if a[0] == "api" and a[1].endswith("pulls/9") and "--jq" not in a else (0, "{}")
+for how, g_, nn in (("merged", None, 5829), ("current", mergeable(True), 5830)):
+    out, seen = flow1219([CONFLICT, PASS], push=False, premerge=how, gh=g_, n=nn)
+    assert out.startswith("DONE") and [t for t, _ in seen] == ["review", "review", "test", "ci"], (how, out, seen)
+    assert not r.run_cap.fix_repeats(nn, "a" * 40) and not r.run_cap.fix_repeats(nn, "b" * 40), "no no-push mark"
+# the other half: another point next to the conflict, or a conflict that is still there, needs the fix round; no push there is still STUCK
+for v, how, g_, nn in ((CONFLICT + "; add a test for x", "merged", None, 5831), (CONFLICT, "current", mergeable(False), 5832), (FIX, "merged", None, 5833)):
+    out, seen = flow1219([v], push=False, premerge=how, gh=g_, n=nn)
+    assert out.startswith("BLOCKED") and "pushed no new commit" in out and [t for t, _ in seen if t != "blocked"] == ["review", "fix"], (v, how, out, seen)
+# a fix round whose head-branch read is refused by the budget guard: retried next pass, not blocked, no fix started on a guessed branch
+out, seen = flow1219([FIX], n=5834, gh=lambda *a, **k: (1, "GitHub budget guard: under 40% left, retry in 12 s") if ".head.ref" in a else (0, "{}"))
+assert out.startswith("RETRY next pass") and [t for t, _ in seen] == ["review"], (out, seen)
+print("ok #5829: a merge-only fix round and a refused branch read are not STUCK")
+# #5892: a head that already has its PASS gets no fix round. The run was resumed at fix with the pre-check verdict of an older head (PRs 5779, 5743, 5467 on 24 Dec);
+# the PR as GitHub has it now holds a newer PASS and the approver's APPROVE
+OLD_CI = r.precheck.verdict_text(["CI check failed: tools"])
+OLD_CONFLICT = r.precheck.verdict_text(["the PR conflicts with main: merge origin/main, push"])
+def said(body, at): return {"body": body, "createdAt": at, "author": {"login": "igalgerman"}}
+def pr_now(*comments, ci="SUCCESS", during=()):
+    """The live PR: its head was committed at 20:51; `during` = comments that are there only once the fix round ran."""
+    return lambda head, seen: (0, json.dumps({"number": 9, "headRefOid": head, "mergeable": "MERGEABLE", "commits": [{"committedDate": "2026-12-24T20:51:36Z"}],
+        "comments": [*comments, *(during if "fix" in [t for t, _ in seen] else ())], "statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": ci}]}))
+steps = lambda seen: [t for t, _ in seen]
+before, passed = "2026-12-24T18:44:15Z", "2026-12-24T20:58:24Z"
+approve = said("approver PR #9 head " + "a" * 40 + " APPROVE 0123456789abcdef", "2026-12-24T21:05:49Z")
+for old, body, nn in ((OLD_CI, "TEST: T0\nVERDICT: PASS", 5892), (OLD_CONFLICT, "TEST: T0\nVERDICT: PASS-NOTES a small note", 5893)):
+    out, seen = flow1219([], push=False, resume=old, live=pr_now(said(old, before), said(body, passed), approve), n=nn)
+    assert out.startswith("DONE") and steps(seen) == ["test", "ci"], (out, seen)      # no fix, no second review: tester gate, CI, merge
+    assert not r.run_cap.fix_repeats(nn, "a" * 40)
+# red CI on such a head is the CI round's work (with the real failing checks), and it still blocks when it does not help
+out, seen = flow1219([], push=False, resume=OLD_CI, live=pr_now(said("VERDICT: PASS", passed), ci="FAILURE"), ci_rcs=(6, 6, 6), n=5894)
+assert out.startswith("BLOCKED") and steps(seen) == ["test", "ci", "resolve", "ci", "resolve", "ci"], (out, seen)
+# the PASS arrives while the fix round runs, and the round pushes nothing: no STUCK, no no-push mark, no second review
+late = said("TEST: T0\nVERDICT: PASS", "2099-01-01T00:00:00Z")
+for res, nn in (("RESULT: DONE", 5895), ("RESULT: STUCK nothing to fix", 5896)):
+    for kw in ({"resume": FIX}, {}):
+        out, seen = flow1219([] if kw else [FIX], push=False, fixres=res, live=pr_now(said(OLD_CONFLICT, before), during=[late]), n=nn, **kw)
+        assert out.startswith("DONE") and steps(seen) == ([] if kw else ["review"]) + ["fix", "test", "ci"], (res, kw, out, seen)
+        assert not r.run_cap.fix_repeats(nn, "a" * 40)
+# the other half: no PASS on this head (none, one of an older head, a newer FIX, a failed test, an unreadable PR, a PASS older than this run's own FIX) = the fix round as before, and STUCK when it pushes nothing
+fix_after = said("VERDICT: FIX change y", "2026-12-24T21:10:00Z")
+for what, lv, vs, res0, nn in (("no verdict", pr_now(said(OLD_CI, before)), [], FIX, 5900), ("old PASS", pr_now(said("VERDICT: PASS", before)), [], FIX, 5901),
+                               ("newer FIX", pr_now(said("VERDICT: PASS", passed), fix_after), [], FIX, 5902), ("CI red after the PASS", pr_now(said("VERDICT: PASS", passed), said(OLD_CI, "2026-12-24T21:10:00Z"), ci="FAILURE"), [], OLD_CI, 5903),
+                               ("TEST: FAIL", pr_now(said("TEST: T2\nVERDICT: PASS", passed), said("TEST: FAIL the button does nothing", "2026-12-24T21:10:00Z")), [], FIX, 5904),
+                               ("unreadable", lambda head, seen: (1, "HTTP 502"), [], FIX, 5905), ("no commit read", lambda head, seen: (0, json.dumps({"number": 9, "headRefOid": head, "commits": [], "comments": [said("VERDICT: PASS", before)]})), [], FIX, 5906),
+                               ("this run's FIX is newer", pr_now(said("VERDICT: PASS", passed)), [FIX], None, 5907)):
+    for name in ("resume", "resume_verdict", "resume_sha"): r._resume_file(nn, name).unlink(missing_ok=True)
+    out, seen = flow1219(vs, push=False, resume=res0, live=lv, n=nn)
+    assert out.startswith("BLOCKED") and "pushed no new commit" in out and steps(seen) == ["review"] * len(vs) + ["fix", "blocked"], (what, out, seen)
+    assert r.run_cap.fix_repeats(nn, "a" * 40), what
+# the tester failed the passed head in this very run (its comment is not read yet): the fix round runs, the PASS does not cancel it
+out, seen = flow1219([PASS], tests=("fix", "merge"), resume=("merge", PASS, "a" * 40), live=pr_now(said("TEST: T2\nVERDICT: PASS", passed)), n=5908)
+assert out.startswith("DONE") and steps(seen) == ["test", "fix", "review", "test", "ci"], (out, seen)
+print("ok #5892: a passed head gets no fix round and no STUCK; without a PASS on the head nothing changes")

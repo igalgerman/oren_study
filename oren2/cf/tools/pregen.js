@@ -11,6 +11,7 @@
       Resumable: state in ~/.cache/oren-pregen/ (done texts + today's count). Run it again tomorrow to continue.
    #5350 ends at once (no collect, no calls) when this build's sentences are all done, or the voice cap stopped a run of this build today.
    #5307 the collect is saved per screen size (collect.json): a cancelled or repeated run of the same build does not redo a finished part.
+   #5760 the author's nikud text of every collected sentence is kept next to it (nikud.js), on this machine only: never uploaded.
    Usage:  node oren2/cf/tools/pregen.js              collect + upload to https://oren-game.pages.dev
            node oren2/cf/tools/pregen.js --collect    collect only (prints count)      --upload  upload last list only
            SITE=https://... node oren2/cf/tools/pregen.js                                                           */
@@ -24,7 +25,11 @@ const ROOT = path.resolve(__dirname, '..', '..');                  // oren2/
 const SITE = (process.env.SITE || 'https://oren-game.pages.dev').replace(/\/$/, '');
 const DIR = path.join(os.homedir(), '.cache', 'oren-pregen'); if (require.main === module) fs.mkdirSync(DIR, { recursive: true });
 const LIST = path.join(DIR, 'said.json'), STATE = path.join(DIR, 'state.json'), KIND = path.join(DIR, 'said.kind');   // #791 said.kind: 'real' | 'dummy' (the name in said.json)
-const KN = require('./kidname.js');
+const KN = require('./kidname.js'), NK = require('./nikud.js');
+const { sid, errLine } = require('./shortid.js');
+/* #5770 CI output holds counts and short ids only: of a site answer just its numbers, of a per-sentence result just its known codes */
+const nums = o => JSON.stringify(Object.fromEntries(Object.entries(o || {}).filter(([, v]) => typeof v === 'number')));
+const CODE = /^(budget|bad voice|cap|counter|full|google \d{3})$/;
 const DAY_MAX = 400, PER_MIN = 15, BATCH = 15;
 /* a sentence: plain text = game voice (Kore 0.9), else {t,v,r} (e.g. English: Despina 0.85) */
 const GV = 'he-IL-Chirp3-HD-Kore', GR = 0.9;
@@ -45,7 +50,7 @@ function literal(file, name) {
   for (let k = j; k < s.length; k++) { const c = s[k];
     if (q) { if (c === '\\') k++; else if (c === q) q = null; continue; }
     if (c === "'" || c === '"' || c === '`') q = c; else if (c === '[') d++; else if (c === ']' && --d === 0) {
-      try { return new Function('return ' + s.slice(j, k + 1))(); } catch (e) { console.log('skip', name, e.message); return []; } } }
+      try { return new Function('return ' + s.slice(j, k + 1))(); } catch (e) { console.log('skip', name, e.name); return []; } } }
   return [];
 }
 
@@ -61,13 +66,14 @@ const data = (env = process.env) => { const f = KN.forms(env).forms;
 /* #791: an upload only from a real-name build with the secret (a dummy build would fill the voice store with the dummy name) */
 const realOk = (env = process.env) => { try { return KN.buildKind() === 'real' && KN.forms(env).kind === 'real'; } catch (e) { return false; } };
 const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], sp = s => String(s).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-  const add = s => { if (s && /[א-ת]/.test(s)) out.push(...window.__ttsParts(window.__fullSpell(s))); };   // #401: the same parts the game asks for
+  const log = (s, v = 'he-IL-Chirp3-HD-Kore', r = 0.9, en = false) => window.__nikLog && window.__nikLog(s, en, v, r);   // #5760 the text before it is spelled
+  const add = s => { if (s && /[א-ת]/.test(s)) { log(s); out.push(...window.__ttsParts(window.__fullSpell(s))); } };   // #401: the same parts the game asks for
   (D.INTRO || []).forEach(x => add(x[1])); add((D.NAMED || [])[0]);
   O.WORLDS.forEach(w => { (w.intro || []).forEach(add); (w.outro || []).forEach(add); add(w.say); });
   (T.TOG || []).forEach(a => add(sp(typeof a.kid === 'function' ? a.kid('') : a.kid))); Object.values(T.RW || {}).forEach(r => add(sp(r.t))); (T.ASK || []).forEach(a => add(sp(a.t)));
   (T.WORDS || []).forEach(w => add(sp(w.w)));
   /* English words and letters (eng-word, eng-listen, eng-letter) in the English game voice */
-  (T.WORDS || []).filter(w => w.en).forEach(w => [w.en, w.en[0].toUpperCase() + '. ' + w.en].forEach(t => window.__ttsParts(sp(t)).forEach(t => out.push({ t, v: 'en-US-Chirp3-HD-Despina', r: 0.85 }))));
+  (T.WORDS || []).filter(w => w.en).forEach(w => [w.en, w.en[0].toUpperCase() + '. ' + w.en].forEach(t => log(sp(t), 'en-US-Chirp3-HD-Despina', 0.85, true) || window.__ttsParts(sp(t)).forEach(t => out.push({ t, v: 'en-US-Chirp3-HD-Despina', r: 0.85 }))));
   [(D.NAMED || [])[1], (D.NAMED || [])[2], 'עוד דקה אחת לסיום היום', 'עָצַרְנוּ לְרֶגַע.', 'עָצַרְנוּ לְרֶגַע. אַבָּא אוֹ אִמָּא יַמְשִׁיכוּ אִתְּךָ.', ...[2, 3, 4, 5].map(n => `עוד ${n} דקות לסיום היום`)].forEach(add);
   (D.SENT || []).forEach(s => { add(s[0]); add(s[1]); });
   (D.STORIES || []).forEach(st => { add(st.t); st.s.forEach(add); st.q.forEach(q => add(q[0])); });
@@ -80,11 +86,11 @@ const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], sp = s =>
   tryf(() => W.CHESS.speakList().forEach(s => add(sp(s))));   /* #2466 the start line of a game against the friend */
   tryf(() => W.EXPLORE2.kidTexts().forEach(s => add(sp(s))));
   tryf(() => { const fv = new Set(W.FRIEND.voiceList ? W.FRIEND.voiceList() : []); W.FRIEND.speakList().filter(s => !fv.has(s)).forEach(s => add(sp(s))); });   /* #53 the friend's own lines: below, in his voice */
-  tryf(() => W.FRIEND.voiceList().forEach(s => { s = sp(s); if (/[א-ת]/.test(s)) window.__ttsParts(window.__fullSpell(s)).forEach(t => out.push({ t, v: W.FRIEND.VOICE, r: 0.9 })); }));   /* #53 the friend's own voice */
+  tryf(() => W.FRIEND.voiceList().forEach(s => { s = sp(s); if (/[א-ת]/.test(s)) { log(s, W.FRIEND.VOICE); window.__ttsParts(window.__fullSpell(s)).forEach(t => out.push({ t, v: W.FRIEND.VOICE, r: 0.9 })); } }));   /* #53 the friend's own voice */
   tryf(() => W.OREN.WARD_SAY.forEach(s => add(sp(s))));   /* the wardrobe lines (#662) */
   tryf(() => (window.OREN.friendTexts()).forEach(s => add(sp(s))));   /* #661 the friend's names, ages and lock hints */
   tryf(() => window.OREN.FNAME.forEach(n => window.OREN.FAGE.forEach(a => add(sp(n + ', גִּיל ' + a[1])))));
-  tryf(() => W.TRIO.lines().forEach(({ t, v }) => { const s = sp(t); if (/[א-ת]/.test(s)) window.__ttsParts(window.__fullSpell(s)).forEach(x => out.push({ t: x, v, r: 0.9 })); }));   /* #1558 the block trio: each in its own voice */
+  tryf(() => W.TRIO.lines().forEach(({ t, v }) => { const s = sp(t); if (/[א-ת]/.test(s)) { log(s, v); window.__ttsParts(window.__fullSpell(s)).forEach(x => out.push({ t: x, v, r: 0.9 })); } }));   /* #1558 the block trio: each in its own voice */
   tryf(() => W.BW.speakList().forEach(s => add(sp(s))));   /* the building world (#64) */
   tryf(() => W.HELP.allTexts().forEach(s => add(sp(s))));
   tryf(() => W.LESSONS.speakList().forEach(s => add(sp(s))));
@@ -92,7 +98,7 @@ const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], sp = s =>
   tryf(() => W.PDAY.speakList().forEach(add));   /* the parent's skip / new day (#648) */
   tryf(() => T.hideList().forEach(add));   /* #1008 'What is hiding?': the name of each hidden picture, said when it is whole */
   tryf(() => T.choiceList().forEach(add));   /* #266 choice screens: each opening and each choice is its own clip */
-  tryf(() => W.ENGLISH2.speakList().forEach(t => { t = sp(t); if (/[א-ת]/.test(t)) add(t); else if (t) window.__ttsParts(t).forEach(t => out.push({ t, v: 'en-US-Chirp3-HD-Despina', r: 0.85 }, { t, v: 'en-US-Chirp3-HD-Despina', r: 0.7 })); }));   /* r 0.7: the slow replay, a second tap on the speaker (#425) */
+  tryf(() => W.ENGLISH2.speakList().forEach(t => { t = sp(t); if (/[א-ת]/.test(t)) add(t); else if (t) [0.85, 0.7].forEach(r => log(t, 'en-US-Chirp3-HD-Despina', r, true)), window.__ttsParts(t).forEach(t => out.push({ t, v: 'en-US-Chirp3-HD-Despina', r: 0.85 }, { t, v: 'en-US-Chirp3-HD-Despina', r: 0.7 })); }));   /* r 0.7: the slow replay, a second tap on the speaker (#425) */
   return out; };
 
 /* #5307 run(name) for each part, saved as soon as it ends: a run of the same key takes the saved parts. No key (--collect alone) = nothing kept. */
@@ -106,6 +112,17 @@ async function collectParts(key, names, run) {
   return names.map(n => saved.parts[n]);
 }
 
+/* the last step of one collected part. #402 the math sentence set: every question of the small math units, through the same text path (kept past the random filter).
+   #5760 then the nikud pairs (not in collect.json: that folder is uploaded): an extra, so a failure there only warns (counts and error type, no text) and the collect goes on */
+async function mathsAndPairs(p, key) {
+  const maths = await p.evaluate(() => window.OREN.mathSpeechList().flatMap(s => { window.__nikLog(s, false, 'he-IL-Chirp3-HD-Kore', 0.9); return window.__ttsParts(window.__fullSpell(s)); }));
+  try { const pairs = await p.evaluate(() => window.__nikPairs());
+    if (pairs.length) NK.keep(NK.DIR, key || buildKey(), pairs, x => idOf(norm(x) || ''));
+    else console.log('warning: nikud pairs: 0 found, none kept for this part');
+  } catch (e) { console.log('warning: nikud pairs not kept for this part:', [e && e.name || 'error', e && e.code].filter(Boolean).join(' ')); }
+  return maths;
+}
+
 const VIEWS = { desktop: { viewport: { width: 1366, height: 768 } }, phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } };
 async function collect(key) {
   const { chromium } = require('playwright');
@@ -116,6 +133,7 @@ async function collect(key) {
   const parts = await collectParts(key, Object.keys(VIEWS), async name => {
     b = b || await chromium.launch(); const vp = VIEWS[name], tier = [[], [], [], []];
     const ctx = await b.newContext(vp);
+    await ctx.addInitScript(NK.PAGE);
     await ctx.addInitScript(() => { window.__noFamily = true; try { localStorage.clear(); } catch (e) {} window.__said = [];
       window.Audio = function (u) { if (u && u.startsWith('/api/tts?')) { const q = new URLSearchParams(u.split('?')[1]); window.__said.push({ t: q.get('t'), v: q.get('v'), r: +q.get('r') }); }
         const a = { play: () => { setTimeout(() => { a.onplaying && a.onplaying(); a.onended && a.onended(); }, 5); return Promise.resolve(); }, pause() {}, addEventListener() {} }; return a; };
@@ -164,8 +182,7 @@ async function collect(key) {
     await ev(`window.TAL.callParents('כְּדֵי לִקְרֹא בְּקוֹל צָרִיךְ אִשּׁוּר שֶׁל הוֹרֶה לַמִּיקְרוֹפוֹן.')`); await ev(`window.TAL.breakTime&&window.TAL.breakTime()`);
     await ev(`(()=>{window.TAL.parentPanel('voice');const b=[...document.querySelectorAll('#sPar button')].find(x=>/השמיעו|דוגמה/.test(x.textContent));b&&b.click();})()`, 300);
     const stat = await p.evaluate(STATIC, DATA); tier[2] = await p.evaluate(() => window.__said); tier[3] = stat;
-    /* #402 the math sentence set: every question of the small math units, through the same text path (kept past the random filter) */
-    const maths = await p.evaluate(() => window.OREN.mathSpeechList().flatMap(s => window.__ttsParts(window.__fullSpell(s))));
+    const maths = await mathsAndPairs(p, key);
     await ctx.close(); return { tier, maths }; });
   for (const { tier, maths } of parts) { tier.forEach((t, i) => TIER[i].push(...t));
     tier[2].concat(tier[3]).forEach(x => { const c = norm(x); if (c) SAID.set(idOf(c), c); });
@@ -209,23 +226,24 @@ async function upload(L, key) {
   const today = new Date().toISOString().slice(0, 10); if (st.day !== today) { st.day = today; st.newToday = 0; } st.done = st.done || {};
   const save = () => fs.writeFileSync(STATE, JSON.stringify(st));
   const todo = L.filter(x => !st.done[idOf(x)]); let made = 0, chars = 0, hits = 0, used = '?';
-  try { console.log('download list:', JSON.stringify(await post('/api/tts/list', L))); } catch (e) { console.log('list upload failed:', e.message); }
+  try { console.log('download list:', nums(await post('/api/tts/list', L))); } catch (e) { console.log('list upload failed:', e.name); }
   console.log(`site ${SITE} · to check ${todo.length} of ${L.length} · new today so far ${st.newToday}/${DAY_MAX}`);
   for (let i = 0; i < todo.length;) {
     if (st.newToday + BATCH > DAY_MAX) { save(); const rest = todo.slice(i); let q = {};
-      try { q = await post('/api/tts/queue', rest); } catch (e) { q = { error: e.message }; }
-      console.log(`daily limit reached (${st.newToday} new today). ${rest.length} left: handed to the site's queue (made automatically while the game is used): ${JSON.stringify(q)}`); return; }
-    const part = todo.slice(i, i + BATCH); let j;
+      try { q = await post('/api/tts/queue', rest); } catch (e) { console.log('queue hand-off failed:', e.name); }
+      console.log(`daily limit reached (${st.newToday} new today). ${rest.length} left: handed to the site's queue (made automatically while the game is used): ${nums(q)}`); return; }
+    const part = todo.slice(i, i + BATCH); let j, status = 0;
     try { const r = await fetch(SITE + '/api/tts/pregen', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ texts: part }) });
-      j = await r.json(); if (!r.ok || !j.ok) throw new Error(r.status + ' ' + JSON.stringify(j)); }
-    catch (e) { console.log('call failed:', e.message, '— waiting a minute'); await sleep(60000); continue; }
+      status = r.status; j = await r.json(); if (!r.ok || !j.ok) throw new Error(); }
+    catch (e) { console.log('call failed:', status || e.name, '— waiting a minute'); await sleep(60000); continue; }
     let n = 0; j.res.forEach((x, k) => { if (x === 'hit' || x === 'new' || x === 'empty') st.done[idOf(part[k])] = 1; if (x === 'new') { n++; chars += txt(part[k]).length; } if (x === 'hit') hits++; });
-    made += n; st.newToday += n; used = j.used; i += BATCH; save();
+    made += n; st.newToday += n; used = +j.used; i += BATCH; save();
     const bad = j.res.filter(x => !['hit', 'new', 'empty'].includes(x));
-    console.log(`${Math.min(i, todo.length)}/${todo.length} checked · new ${made} (${chars} chars) · cached ${hits} · month ${used}/${j.cap}${bad.length ? ' · problems: ' + bad.join(',') : ''}`);
-    if (bad.includes('google 403')) { console.log('google 403 (API off); stopping.'); capAlarm(st, save, used, j.cap, '403', key); return; }   // #4295 a 403 is a stop like the cap (no sleep loop), one alarm a month
+    console.log(`${Math.min(i, todo.length)}/${todo.length} checked · new ${made} (${chars} chars) · cached ${hits} · month ${used}/${+j.cap}${bad.length ? ` · problems ${bad.length}: ` + j.res.map((x, k) => bad.includes(x) ? sid(txt(part[k])) + ' ' + (CODE.test(x) ? x : 'other') : '').filter(Boolean).join(', ') : ''}`);
+    if (bad.includes('full')) { console.log('the voice store is full (#5789): no new sentences; stopping.'); return; }
+    if (bad.includes('google 403')) { console.log('google 403 (API off); stopping.'); capAlarm(st, save, used, +j.cap, '403', key); return; }   // #4295 a 403 is a stop like the cap (no sleep loop), one alarm a month
     if (bad.includes('cap') || bad.includes('counter')) { console.log('monthly cap reached; stopping.');   // 'counter' (#3870): the site cannot read its character counter, so it makes nothing: same stop
-      capAlarm(st, save, used, j.cap, bad.includes('cap') ? 'cap' : 'counter', key); return; }
+      capAlarm(st, save, used, +j.cap, bad.includes('cap') ? 'cap' : 'counter', key); return; }
     if (n || bad.length) await sleep(Math.ceil((n + bad.length) * 60000 / PER_MIN));   // ≤15 Google requests a minute
   }
   if (key && L.every(x => st.done[idOf(x)])) { st.complete = key; save(); }
@@ -240,9 +258,9 @@ async function main(collectFn = collect) {
   if (!arg('--collect')) await upload(L, key);
 }
 
-module.exports = { main, buildKey, collectParts, prioritise, STATIC, RANDOM, literal, norm, idOf, txt, GV, GR, NAMED, data, realOk, KIND, upload, STATE, earlyEnd };
+module.exports = { main, buildKey, collectParts, mathsAndPairs, prioritise, STATIC, RANDOM, literal, norm, idOf, txt, GV, GR, NAMED, data, realOk, KIND, upload, STATE, earlyEnd };
 if (require.main === module) (async () => {
   /* #791: a dummy build (or no secret) never uploads: one line, before any network call; --collect alone stays allowed */
   if (!arg('--collect') && (!realOk() || (arg('--upload') && (fs.existsSync(KIND) ? fs.readFileSync(KIND, 'utf8') : '') !== 'real'))) { console.log('pregen ' + KN.REFUSE); process.exit(1); }
   await main();
-})().catch(e => { console.error(e); process.exit(1); });
+})().catch(e => { console.error(errLine(e)); process.exit(1); });

@@ -48,7 +48,7 @@ def given(n, at_h, eta_h): eta.log_eta({"issue": n, "ts": NOW + eta_h * H, "ahea
 given(1, -10, -5); given(1, -1, +3)      # a later re-estimate does not hide the missed promise
 given(2, -10, +2); given(4, -10, -1); given(5, -10, -1); given(6, -10, -1)
 orch, owner, down = [], [], [True]
-ghcache.load = lambda: cache
+ghcache.load = ghcache.view = lambda: cache
 W.log = lambda *a: None
 W._send_to = lambda who, text: orch.append((who, text))
 def send(text, **k):
