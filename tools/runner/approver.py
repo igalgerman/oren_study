@@ -20,7 +20,7 @@ import re, secrets
 # (every *_gate.py, pc_setting.py, owner_run.py: what agents may run or edit for him). Settings, permissions, merge_rules.py, tester.py: merge_rules.RULE_PATHS.
 APPROVAL_PATHS = ("tools/runner/trust.py", "tools/runner/ghauth.py", "tools/runner/pc_setting.py", "tools/owner_run.py", "CLAUDE.md", ".claude/hooks/")  # FLOW.md left the list (#1753)
 MERGE_SYSTEM = ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/test_approver.py", "tools/runner/test_merge_ok.py",
-                "tools/runner/owner_q.py", "tools/runner/qwin.py", "tools/runner/console_mirror.py", "tools/console/console_part.js", "tools/runner/runner.py",
+                "tools/runner/owner_q.py", "tools/runner/qwin.py", "tools/runner/console_mirror.py", "tools/console/console_part.js", "tools/runner/runner.py", "tools/runner/runner_ownerok.py",
                 "tools/runner/config.toml", "tools/split/game_runner_config.toml", "tools/test_no_gh_bypass.py", "tools/split/guards.py")
 # #3295 (owner, 10 Dec 2026): the owner's merge OK stays only for money / paid limits, secrets / keys / logins, irreversible deletes and the merge system itself
 # (the approval rules, the gate, this approver and their workflows). Everything else, the kid's privacy files, FLOW.md and the owner areas (stable release, hardware,
