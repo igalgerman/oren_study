@@ -48,7 +48,7 @@ got, r, said, *_ = go((1, "RESULT: FAILED another Codex run is going: one at a t
 check("wait" in got and not said and {x["name"]: x["state"] for x in P.view(ON, r, NOW, USE)["rows"]}["codex"] == "working", "busy with another task is no alarm and no block on the panel")
 
 # the pass, off and with Claude stopped (#5061)
-def iss(n, *l): return {"number": n, "labels": ["ready-for-agent", *(l or OPUS)], "title": "t", "body": "## Acceptance\n1. it works", "createdAt": f"2026-01-01T00:00:{n:02d}Z"}
+def iss(n, *l): return {"number": n, "author": {"login": "igalgerman"}, "labels": ["ready-for-agent", *(l or OPUS)], "title": "t", "body": "## Acceptance\n1. it works", "createdAt": f"2026-01-01T00:00:{n:02d}Z"}
 I = [iss(5)]
 asked = []
 def one(issues, g): asked.append(g); return [(i, "remote") for i in issues if "ready-for-agent" in i["labels"] and "in-progress" not in i["labels"]][:1]
