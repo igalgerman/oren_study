@@ -190,7 +190,11 @@ WRITES = [("Write", {"file_path": "x.txt", "content": "x"}), ("Edit", {"file_pat
           ("Bash", {"command": "git push origin lane/1860"}), ("Bash", {"command": "git commit -am x"}), ("Bash", {"command": "echo x > f.txt"}),
           ("Bash", {"command": "python3 -c 'open(\"f\",\"w\")'"}), ("Bash", {"command": "gh pr create --title x"}), ("Bash", {"command": "gh issue edit 5 --body x"})]
 READS = [("Read", {"file_path": "CLAUDE.md"}), ("Bash", {"command": "git log -3"}), ("Bash", {"command": "gh issue view 1860"}),
-         ("Bash", {"command": "gh issue comment 1860 --repo a/b --body 'findings: the queue is fine'"})]
+         ("Bash", {"command": f"gh issue comment 1860 --repo {r.REPO} --body 'findings: the queue is fine'"})]
+# #5924: lane A comments on its own order only
+own = ("a/b", 1860)
+assert not O.refuses_write("Bash(gh issue comment 1860 --repo a/b --body x)", own)
+assert O.refuses_write("Bash(gh issue comment 5 --repo a/b --body x)", own) and O.refuses_write("Bash(gh issue comment 1860 --repo other/repo --body x)", own)
 # a normal session (no mark): the guard lets writes through as before
 for tool, inp in WRITES[:3] + [("Bash", {"command": "git push origin lane/1860"})]: assert pre("normal-1", tool, inp)[0] == 0, (tool, inp)
 assert hook({"hook_event_name": "UserPromptSubmit", "session_id": "normal-1", "prompt": "Fix round. " + "x" * 900 + O.LANE_A_MARK})[0] == 0
@@ -285,9 +289,9 @@ assert O.reportable(_cache("b" * 40), NOW, asked=asked) == {5316: "in review"}
 # the watchdog tick passes the card record
 import watchdog as W, ghcache, merge_ok
 sent5369, W._send_to = [], lambda w, t: sent5369.append(t)
-_load, _rec, _al = ghcache.load, merge_ok.recorded, W._allowed_or_none
-ghcache.load = lambda *a, **k: _cache("a" * 40); merge_ok.recorded = lambda pr, head, cs=None: asked(pr, head); W._allowed_or_none = lambda: 2
+_view = ghcache.view; _load, _rec, _al = ghcache.load, merge_ok.recorded, W._allowed_or_none
+ghcache.load = ghcache.view = lambda *a, **k: _cache("a" * 40); merge_ok.recorded = lambda pr, head, cs=None: asked(pr, head); W._allowed_or_none = lambda: 2
 W.owner_order_tick(); assert sent5369 == [], sent5369
-ghcache.load = lambda *a, **k: _cache("b" * 40); W.owner_order_tick(); assert len(sent5369) == 1 and "#5316 in review" in sent5369[0], sent5369
-ghcache.load, merge_ok.recorded, W._allowed_or_none = _load, _rec, _al
+ghcache.load = ghcache.view = lambda *a, **k: _cache("b" * 40); W.owner_order_tick(); assert len(sent5369) == 1 and "#5316 in review" in sent5369[0], sent5369
+ghcache.load, merge_ok.recorded, W._allowed_or_none = _load, _rec, _al; ghcache.view = _view
 print("test_owner_order: OK")
