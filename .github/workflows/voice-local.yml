@@ -12,7 +12,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: ${{ github.ref == 'refs/heads/main' && 'voicecheck-main' || 'voice-local-branch' }}   # main: one queue with the voicecheck job of deploy.yml, both write the same state
+  group: ${{ github.ref == 'refs/heads/main' && 'voicecheck-main' || github.run_id }}   # main: one queue with the voicecheck job of deploy.yml, both write the same state
   cancel-in-progress: false
 jobs:
   local:
@@ -37,6 +37,9 @@ jobs:
       - name: Install the phoneme tool and the speech engine
         if: steps.game.outputs.here
         run: timeout 300 pip install -q phonikud==0.4.1 faster-whisper==1.2.1
+      - name: Load the speech model (a wrong or missing model fails here, before the long collect)
+        if: steps.game.outputs.here
+        run: cd oren2/cf/tools && timeout 900 python3 -c "import voicelocal as v; v.load(); print('model ready')"
       - name: Build
         if: steps.game.outputs.here
         working-directory: oren2

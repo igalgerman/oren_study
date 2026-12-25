@@ -20,12 +20,16 @@ def target(words):
     return [phonemize(w, use_expander=False) for w in words]
 
 
-def hear(clip):
+def load():
     global _ear
     if _ear is None:
         from faster_whisper import WhisperModel
         _ear = WhisperModel(EAR, device="cpu", compute_type="int8")
-    parts, _ = _ear.transcribe(io.BytesIO(clip), language="he", beam_size=5, temperature=0.0, condition_on_previous_text=False)
+    return _ear
+
+
+def hear(clip):
+    parts, _ = load().transcribe(io.BytesIO(clip), language="he", beam_size=5, temperature=0.0, condition_on_previous_text=False)
     return " ".join(p.text.strip() for p in parts)
 
 
