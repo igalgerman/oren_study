@@ -54,8 +54,11 @@ assert not (runs / "pass.lock").exists(), "the pass lock is given back"
 out = go("watchdog tick", "watchdog.py", "--once")
 assert (runs / "watchdog.beat").exists() and not (runs / "watchdog.lock").exists(), "the tick wrote its beat and gave the lock back"
 pc = json.loads((runs / "pc.json").read_text()); assert pc["text"].startswith("PC: CPU ") and pc["counts"]["python"] >= 1, pc
-said = [l for l in out.splitlines() if "codex" in l.lower() and " reloaded " not in l]
-assert not said and not (runs / "codex" / "auto.lock").exists() and not any("codex" in " ".join(c).lower() for c in map(json.loads, calls.read_text().splitlines())), said
+# #5755: Codex enabled in the config and not set up here = the one alarm; nothing else about Codex, and nothing of it is started
+alarm = "PROVIDERS: Codex is enabled but not set up"
+assert alarm in out, out[-1500:]
+said = [l for l in out.splitlines() if "codex" in l.lower() and " reloaded " not in l and alarm not in l]
+assert not said and not (runs / "codex" / "auto.lock").exists() and not any("codex" in " ".join(c).lower() for c in map(json.loads, calls.read_text().splitlines()) if alarm not in " ".join(c)), said
 seen = [json.loads(l) for l in calls.read_text().splitlines()]
 assert [i["number"] for i in json.loads((runs / "gh_cache.json").read_text())["open"]] == [7], "the tick read GitHub"
 assert {"gh", "hc"} <= {c[0] for c in seen}, "both fakes were really asked"

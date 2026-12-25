@@ -11,7 +11,9 @@ on the other. Both limited -> a short BOTH_WAIT, then retry. quick(s): every wai
 (owner questions: 10 s). Each real call is logged with its identity and caller: `python ghcache.py top [minutes]` = calls per minute per caller.
 #1102: a repeated plain REST read (`gh api repos/...`, also --jq and --paginate) is a CONDITIONAL request: the ETag and the answer of each page are kept per
 identity in .runs/gh_etag/, the next read sends If-None-Match, and a 304 (free: it does not count against the rate limit) returns the stored answer. Anything
-that is not a clean 200 or a valid 304 is read again without the condition. `python ghcache.py saved [minutes]` = counted and saved (304) calls per reader."""
+that is not a clean 200 or a valid 304 is read again without the condition. `python ghcache.py saved [minutes]` = counted and saved (304) calls per reader.
+#5704: beside the cache, .runs/gh_closed.json keeps number, title and state of EVERY closed task (closed_index(); filled one page per refresh). Only the filing warning
+(tools/file.py) reads it: it answers no gh read."""
 import atomic_io as AW
 import pr_rest, pr_read, issue_rest, datetime, hashlib, json, os, re, sys, threading, time
 from contextlib import contextmanager
@@ -29,7 +31,9 @@ MISS_LOG = RUNS / "gh_miss.log"   # #1248: one line per PR read that went to Git
 ETAGS = RUNS / "gh_etag"   # #1102: one small file per (identity, command line, page): {etag, out, ts}
 ETAG_MAX_AGE = 86400       # s: a stored answer older than this is never sent a condition for
 ETAG_MAX_BODY = 2_000_000  # chars: a bigger answer is not stored
-ETAG_KEEP = 400            # files kept (oldest dropped when a new one is written)
+ETAG_KEEP = 5000           # files kept, the least recently USED dropped first (~55 KB each). #5758: 400 lasted 70 s with 24 lanes, shorter than one pass, so unchanged data was paid for again
+ETAG_PRUNE_S = 60          # s: the store is counted at most this often, not at every write
+ETAG_ERR_MAX = 20_000      # bytes: rl_error() takes at most 2000 characters, at most 12 bytes each as JSON
 ETAG_PAGES = 30            # pages of one paged read (a runaway Link chain ends here)
 MAX_AGE = 180              # s; the watchdog refreshes every ~60 s
 CLOSED_KEEP = 300          # closed issues kept across refreshes (the panel's/cleanup's 300)
@@ -147,6 +151,20 @@ def carry(fn):
         prev = getattr(_TICK, "waits", None); _TICK.waits = w
         try: return fn(*a, **k)
         finally: _TICK.waits = prev
+    return run
+
+def in_thread(fn):
+    """#5785: fn for a worker thread the caller waits for. The caller's whole tick state holds there (tick cap, quick deadline, no-wait, memo,
+    call count, waits, merge path), and a gh timeout seen there reaches the caller (#365)."""
+    home, state, merge = _TICK.__dict__, dict(_TICK.__dict__), in_merge_reads()
+    def run(*a, **k):
+        mine = _TICK.__dict__
+        prev, prev_merge = dict(mine), getattr(_MERGE, "n", 0)
+        mine.update(state); _MERGE.n = merge
+        try: return fn(*a, **k)
+        finally:
+            if mine.get("gh_down"): home["gh_down"] = True
+            mine.clear(); mine.update(prev); _MERGE.n = prev_merge
     return run
 
 def slow_text(w, now=None, took=None):
@@ -875,6 +893,41 @@ def merge_closed(prev, new, open_nums, keep=CLOSED_KEEP):
     by.update({i["number"]: i for i in new if i["number"] not in open_nums})
     return sorted(by.values(), key=lambda i: i.get("closedAt") or "", reverse=True)[:keep]
 
+# ---------- #5704: the index of every closed task ----------
+INDEX_RETRY_S = 3600       # short of GitHub's total after a full pass (closed while the watchdog was down): fill again, at most once an hour
+_IDX_Q = ("query($o:String!,$r:String!,$cc:String){repository(owner:$o,name:$r){closedIndex:issues(states:CLOSED,first:100,after:$cc,orderBy:{field:CREATED_AT,direction:ASC})"
+          "{pageInfo{hasNextPage endCursor} nodes{number title}}} rateLimit{cost remaining limit resetAt}}")      # oldest first: a close or reopen never shifts the pages still to come
+
+def closed_index_path(): return CACHE.with_name("gh_closed.json")
+
+def _index_load():
+    try:
+        d = json.loads(closed_index_path().read_text(encoding="utf-8"))
+        return d if isinstance(d, dict) and isinstance(d.get("items"), dict) else {"items": {}}
+    except (OSError, ValueError): return {"items": {}}
+
+def closed_index():
+    """-> [{number, title, state}] of every closed task known ([] when there is no index). It may be partly filled."""
+    return [{"number": int(n), "title": t, "state": "CLOSED"} for n, t in _index_load()["items"].items()]
+
+def _index_step(run, closed, open_nums, total, now):
+    """One refresh of the index: the closed tasks this refresh saw go in, the open ones out, and while it is short of GitHub's total ONE more page is read."""
+    old = _index_load(); items = {k: v for k, v in old["items"].items() if int(k) not in open_nums}
+    items.update({str(i["number"]): i.get("title") or "" for i in closed})
+    cur, done, err = old.get("cursor"), old.get("done_at"), ""
+    if len(items) >= total:
+        if cur: cur, done = None, now
+    elif cur or done is None or now - done > INDEX_RETRY_S:
+        o, r = REPO.split("/", 1)
+        try:
+            page = _gql(run, ["gh", "api", "graphql", "-f", f"query={_IDX_Q}", "-f", f"o={o}", "-f", f"r={r}", *(["-f", f"cc={cur}"] if cur else [])], label="closed-index")["repository"]["closedIndex"]
+            items.update({str(i["number"]): i.get("title") or "" for i in _nn(page) if i["number"] not in open_nums})
+            info = page["pageInfo"]
+            cur, done = (info["endCursor"], done) if info.get("hasNextPage") else (None, now)
+        except (RuntimeError, KeyError, TypeError) as e: err = str(e)[:200]      # kept in the index file, never over the refresh's own last error; the same page again at the next refresh
+    new = {"items": items, "cursor": cur, "done_at": done, "error": err}
+    if new != old: AW.write_text(closed_index_path(), json.dumps(new, ensure_ascii=False), retries=4)
+
 def _rate(run):
     rc, out = run(["gh", "api", "rate_limit"])                         # free: does not count against the limit
     try:
@@ -898,7 +951,7 @@ def read_allowed(cmd, who="app", now=None):
     if is_write(cmd) or _refreshing or cmd[1:3] == ["api", "rate_limit"]: return True, ""
     if getattr(_TICK, "use_it", False): return True, ""      # #2282: the launch read of the use-it window is never held by the budget guard (the window is the last hours before the budget is lost)
     if resource_of(cmd) == "core" and is_limited(who, now, "graphql") and not is_limited(who, now, "core"): return True, ""   # #2270: an empty GraphQL budget never holds a REST read
-    return budget.allow(caller_of(cmd).split(":")[0], who, now, merge_path=in_merge_reads())
+    return budget.allow(caller_of(cmd).split(":")[0], who, now, merge_path=in_merge_reads(), path="graphql" if resource_of(cmd) == "graphql" else endpoint_of(cmd))   # #5758: the budget group of this address
 _refreshing = False     # #1104: refresh() is the only source of a fresh budget reading: the guard never refuses it
 
 def refresh(run, now=None, run_owner=None, clock=None):
@@ -973,6 +1026,8 @@ def _refresh(run, now=None, run_owner=None):
     if run_owner: c["rate_owner"] = _rate(run_owner) or dict(prev.get("rate_owner") or {})
     if run_owner: budget.observe_rate(c["rate_owner"], "owner", now)
     _save(c)
+    try: _index_step(run, closed, open_nums, total, now)                 # #5704: never fails the refresh
+    except Exception: pass
     write_main_ci(repo, now)
     keep = [l for l in _lines(CALLS) if _ts_ok(l, now - KEEP_CALLS)]     # trim the logs (#726: garbage lines are dropped)
     try:
@@ -1279,7 +1334,9 @@ def purge_rate_limited():
     try: files = list(ETAGS.glob("*.json"))
     except OSError: return 0
     for f in files:
-        try: d = json.loads(f.read_text(encoding="utf-8"))
+        try:
+            if f.stat().st_size > ETAG_ERR_MAX: continue                # #5758: too big to be an error answer; the store holds thousands of files
+            d = json.loads(f.read_text(encoding="utf-8"))
         except (OSError, ValueError): continue
         if isinstance(d, dict) and rl_error(d.get("out")): _etag_drop(f); n += 1
     return n
@@ -1290,8 +1347,25 @@ def _etag_store(f, etag, out, now=None, nxt=False):
     try:
         ETAGS.mkdir(parents=True, exist_ok=True)
         AW.write_text(f, json.dumps({"etag": etag, "out": out, "next": bool(nxt), "ts": time.time() if now is None else now}))
-        files = sorted(ETAGS.glob("*.json"), key=lambda x: x.stat().st_mtime)
-        for old in files[:-ETAG_KEEP]: old.unlink(missing_ok=True)
+        _etag_prune()
+    except OSError: pass
+
+def _etag_prune():
+    """#5758: drop the least recently used files above ETAG_KEEP; at most once per ETAG_PRUNE_S for all processes (the stamp file)."""
+    stamp = ETAGS / "pruned"
+    try:
+        if 0 <= time.time() - stamp.stat().st_mtime < ETAG_PRUNE_S: return
+    except OSError: pass
+    stamp.touch()
+    ages = []
+    for f in ETAGS.glob("*.json"):
+        try: ages.append((f.stat().st_mtime, f))
+        except OSError: pass                                            # another process dropped it
+    for _, old in sorted(ages)[:-ETAG_KEEP]: _etag_drop(old)
+
+def _etag_used(f):
+    """#5758: a 304 keeps the file: its mtime is its last use (its age limit reads the `ts` inside)."""
+    try: os.utime(f)
     except OSError: pass
 
 def _etag_drop(f):
@@ -1329,11 +1403,11 @@ def cond_run(cmd, plan, who, fn, now=None, caller=None):
                 sp = split_headers(out)
                 st, hs, body = sp if sp else (0, {}, out)
                 hd = budget.parse_headers(out) if sp else None                # #1104: the headers of every answer carry the free budget reading
-                if hd: budget.observe(who, *hd, now=now, reset=budget.header_reset(out))
+                if hd: budget.observe(who, *hd, now=now, reset=budget.header_reset(out), path=ep)
                 if st == 304 and use:
                     again = _etag_load(f, now)                                # the stored copy must still be there and whole
                     if again and again["etag"] == use["etag"]:
-                        note_call(now, who, caller, ep, "304")
+                        note_call(now, who, caller, ep, "304"); _etag_used(f)
                         got = (0, again["out"], {"link": 'rel="next"' if again.get("next") else ""}); break
                     note_call(now, who, caller, ep); continue                 # gone / broken: read again, plain
                 note_call(now, who, caller, ep)
@@ -1429,7 +1503,8 @@ def memo_drop_for(cmd):
 
 def _tick_count(kind):
     c = getattr(_TICK, "count", None)
-    if c is not None: c[kind] = c.get(kind, 0) + 1
+    if c is not None:
+        with _WAITS_LOCK: c[kind] = c.get(kind, 0) + 1      # #5785: worker threads share one count
 
 def call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     """#3949: the memo around _call (see MEMO_S)."""
@@ -1500,7 +1575,7 @@ def _call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
             if plan: rc, out = cond_run(cmd, plan, name, fn, now, caller)
             else: note_call(now, name, caller, endpoint_of(cmd)); rc, out = fn()
             hd = budget.parse_headers(out) if out[:5] == "HTTP/" else None   # #1104: `gh api -i` answers carry the headers
-            if hd: budget.observe(name, *hd, now=now, reset=budget.header_reset(out))
+            if hd: budget.observe(name, *hd, now=now, reset=budget.header_reset(out), path=endpoint_of(cmd))
             if rc == 0 or not refused(out): break
             mark_limited(name, out, now, res, caller)
             if j + 1 == len(ids) and late and name == "app" and (owner_pct() is None or owner_pct() > OWNER_MIN_PCT) and not is_limited("owner", now, res):

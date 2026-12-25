@@ -241,14 +241,15 @@ def idle_cause(allowed, busy, total, refusal=""):
     return "no refusal and the governor allows more lanes: the pass is not starting it (check pass.lock, the start guard and fresh-work probe)"
 
 def owner_line_cached(cache="load", runner=None):
-    """#3118: owner_line() from the gh cache (no gh call), '' when unreadable. For the governor status and the IDLE alarm text."""
+    """#3118: owner_line() from the gh cache, '' when unreadable. For the governor status and the IDLE alarm text. No GitHub call at all (#5758: answers_from_cache; a stacked PR and a task over its run cap too, #5857)."""
     try:
         if cache == "load": import ghcache; cache = ghcache.load()
         if not cache: return ""
         R = runner or __import__("runner")
         issues = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in cache.get("open") or []]
         prs = cache.get("prs")
-        return owner_line(R.lane_issues(issues) if hasattr(R, "lane_issues") else issues, prs, R.core_limit_now(), R.core_held(), runner=R, game_prs=game_prs(cache))
+        with __import__("runner").answers_from_cache(issues, (prs or []) + (game_prs(cache) or [])):
+            return owner_line(R.lane_issues(issues) if hasattr(R, "lane_issues") else issues, prs, R.core_limit_now(), R.core_held(), runner=R, game_prs=game_prs(cache))
     except Exception: return ""
 
 if __name__ == "__main__":      # #3118: python3 tools/runner/ready_hold.py -> one line + a reason per ready issue (live, read-only)

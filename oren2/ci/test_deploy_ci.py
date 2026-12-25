@@ -301,6 +301,8 @@ class C(BaseHTTPRequestHandler):
             db = self.path.split("/d1/database/")[1].split("/")[0]
             CF.setdefault("sqls", []).append((b["sql"], b["params"]))        # #3419: the count is filtered by at as well as sid (the evlog_at index, no full scan)
             return self._send({"success": True, "result": [{"success": True, "results": [{"n": CF.setdefault("d1", {}).get(db, []).count(b["params"][0])}]}]})
+        if self.path.endswith("/d1/database"):              # #5789: create a D1 database
+            x = {"uuid": "new-" + b["name"], "name": b["name"]}; CF["dbs"].append(x); return self._send({"success": True, "result": x})
         CF["kvpost"] += 1; x = {"id": "kv-new-%d" % CF["kvpost"], "title": b["title"]}; CF["kv"].append(x)
         self._send({"success": True, "result": x})
     def do_PATCH(self):
@@ -568,3 +570,37 @@ pvw = open(os.path.join(WFDIR, "preview.yml")).read()
 line = pvw.split("deploy_ci.py isolation")[1].split("\n")[0]
 assert "deploy.log" in line and "https://oren-game.pages.dev" in line and "LOG_READ_KEY" not in pvw, "preview.yml checks the deployment URL from deploy.log, with the Cloudflare token only"
 print("ok pr previews use their own database, guard + isolation check (#1682)")
+
+# #5789: the voice clip databases: created once, bound with DB, a bound one kept; never on a preview, never the game database
+def bound3(**more): return {"deployment_configs": {"production": {"d1_databases": dict({"DB": {"id": "id1"}}, **{k: {"id": v} for k, v in more.items()})}}}
+CF.update(dbs=[{"name": "oren-game", "uuid": "id1"}, {"name": "oren-game-voice1-old", "uuid": "idX"}], patch=[], projects={"oren-game": bound3()})
+ok_, line = d.voice(env, "id1"); assert ok_ and "new-" not in line and "id1" not in line, line
+assert CF["patch"] == [("oren-game", {"deployment_configs": {"production": {"d1_databases": {"DB": {"id": "id1"}, "VOICE1": {"id": "new-oren-game-voice1"}, "VOICE2": {"id": "new-oren-game-voice2"}}}}})], CF["patch"]
+CF["patch"] = []; assert d.voice(env, "id1")[0] and len(CF["dbs"]) == 4 and CF["patch"][-1][1]["deployment_configs"]["production"]["d1_databases"]["VOICE1"] == {"id": "new-oren-game-voice1"}   # found by name, not made again
+CF["projects"] = {"oren-game": bound3(VOICE1="kept1", VOICE2="kept2")}; CF["patch"] = []
+assert d.voice(env, "id1")[0] and not CF["patch"] and len(CF["dbs"]) == 4                  # bound = kept, nothing sent
+CF["projects"] = {"oren-game": bound3(VOICE1="id1")}; assert d.voice(env, "id1")[0] is False and not CF["patch"]   # the game database is never a voice database
+for no in (dict(env, DEPLOY_BRANCH="pr-5"), dict(env, PREVIEW="1")):
+    assert d.voice(no, "id1")[0] and not CF["patch"]
+assert d.voice(dict(env, CF_API="http://127.0.0.1:1/x"), "id1")[0] is False
+both = {"production": {"d1_databases": {"DB": {"id": "a"}, "VOICE1": {"id": "v"}}, "kv_namespaces": {"SAVES": {"namespace_id": "k"}}},
+        "preview": {"d1_databases": {"DB": {"id": "b"}, "VOICE1": {"id": "v"}}, "kv_namespaces": {"SAVES": {"namespace_id": "j"}}}}
+assert d.preview_bound(both)[0] is False, "a preview bound to a production voice database is refused"
+dsh = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cf", "tools", "deploy.sh"), encoding="utf-8").read()
+assert dsh.index('deploy_ci.py voice "$DBID"') < dsh.index("/pages/projects/$PROJECT/deployments"), "deploy.sh binds the voice databases before the deployment"
+# voicemove: calls until done; a failing call is retried with smaller batches; an unverified clip = failed
+def mover(answers, seen):
+    def req(method, url): seen.append((method, url)); a = answers.pop(0); return (a, "") if isinstance(a, int) else (200, json.dumps(a))
+    return req
+seen = []; ok_, line = d.voicemove("https://x/", mover([{"ok": True, "moved": 8, "bad": 0, "last": "tts:a", "more": True}, 503, {"ok": True, "moved": 2, "bad": 0, "last": "tts:b", "more": False}], seen), sleep=lambda s: None)
+assert ok_ and "10 moved" in line and "done" in line and seen[0] == ("POST", "https://x/api/tts/move?n=8&after=") and seen[2] == ("POST", "https://x/api/tts/move?n=2&after=tts%3Aa"), (line, seen)
+ok_, line = d.voicemove("https://x", mover([{"ok": True, "moved": 0, "bad": 0, "more": False, "why": "daily"}], []), sleep=lambda s: None); assert ok_ and "daily limit" in line, line
+assert d.voicemove("https://x", mover([{"ok": True, "moved": 1, "bad": 1, "more": False}], []))[0] is False
+assert d.voicemove("https://x", mover([503] * 5, []), sleep=lambda s: None)[0] is False
+assert d.voicemove("https://x", mover([{"ok": False, "why": "no voice databases"}], []))[0] is False
+ok_, line = d.voicemove("https://x", mover([401], [])); assert not ok_ and "voice key" in line, line   # #5772 refused = stop at once
+wfy = open(os.path.join(WFDIR, "deploy.yml"), encoding="utf-8").read()
+vm = wfy.split("  voice-move:")[1].split("  preview-main:")[0]
+assert vm.index("voicekey.js") < vm.index("deploy_ci.py voicemove") and "oren2/cf/tools" in vm, "#5772 the move job makes a voice key first"
+assert "deploy_ci.py voicemove https://oren-game.pages.dev" in wfy and "needs.deploy.outputs.deployed == 'true'" in wfy.split("  voice-move:")[1].split("  preview-main:")[0]
+print("ok voice clip databases + move (#5789)")

@@ -267,7 +267,7 @@ c = G.refresh(fake_gh, now=NOW + 61, run_owner=owner_gh)
 assert owner_seen == [["gh", "api", "rate_limit"]] and c["rate_owner"] == {"graphql": [3000, 5000], "core": [4000, 5000]}, c.get("rate_owner")
 assert c["rate"] == {"graphql": [900, 5000], "core": [4900, 5000]}, "the bots' own budget"
 assert "rate_owner" not in G.refresh(fake_gh, now=NOW + 62), "no App: one identity, no owner line"
-import budget; real_level = budget.level; budget.level = lambda who=None, now=None: "normal"   # #1104: the fixtures read 18% left; the guard is off for the older tests, my section turns it on
+import budget; real_level = budget.level; budget.level = lambda who=None, now=None, path=None: "normal"   # #1104: the fixtures read 18% left; the guard is off for the older tests, my section turns it on
 print("ok #363 budget per identity (app / owner)")
 # ---------- runner.run: the real entry point, with a fake gh ----------
 import subprocess, runner as RN, ghauth
@@ -1068,7 +1068,7 @@ print("ok #1610 merge guard reads are never slowed")
 # The fake gh applies the real guard (G.read_allowed, the one ghcache.call uses) before it answers.
 import contextlib
 def _slow_ci(labels, exempt=True):
-    B.STATE.unlink(missing_ok=True); B.observe("app", 1500, 5000)                     # 30% left: slow
+    B.STATE.unlink(missing_ok=True); B.observe_rate({"core": [1500, 5000], "graphql": [1500, 5000]}, "app")   # 30% left in both: slow (#5758: `gh pr view` is held by the GraphQL budget only)
     d = B._load(); d["_last"] = {"runner": time.time()}; B._save(d)                   # the runner read a moment ago
     assert B.level() == "slow"
     calls, posted = [], []
@@ -1404,7 +1404,7 @@ assert G.refused(_body + "\ngh: API rate limit already exceeded for installation
 assert G.refused(RLB + "\ngh: API rate limit exceeded (HTTP 403)"), "a message-only refusal with trailing stderr counts"
 assert G.refused("GraphQL: API rate limit already exceeded") and not G.refused("") and not G.refused("HTTP 404: Not Found")
 # end to end: rc 1 + data with the words in a body does not mark the identity; a real refusal does
-import budget as _B34; _lvl34 = _B34.level; _B34.level = lambda who=None, now=None: "normal"
+import budget as _B34; _lvl34 = _B34.level; _B34.level = lambda who=None, now=None, path=None: "normal"
 G.LIMITED.unlink(missing_ok=True)
 G.call(["gh", "api", "graphql", "-f", "query=x"], lambda: (1, _body + "\ngh: Resource limits for this query exceeded."), now=NOW + 50, alt=None, who="app")
 assert not G.is_limited("app", NOW + 51), "no marker from an issue body"
@@ -1511,3 +1511,46 @@ for _red in ("FAILURE", "ERROR"):
     assert G.pr_rollup(41, now=_n + 1) == _red, "the panel's cached rollup is untouched"
 _red_cache("PENDING"); assert G.answer(["gh", "pr", "view", "41", "--json", "statusCheckRollup"], now=_n + 1) is not None
 print("ok #4359 red rollup is read for real (named checks), green stays cached")
+
+# ---------- #5704: number, title and state of EVERY closed task, filled one page per refresh, kept across refreshes ----------
+def _cl(n, title=None): return {"number": n, "title": title or f"closed {n}", "state": "CLOSED", "url": "u", "createdAt": "2026-11-01T00:00:00Z", "updatedAt": "2026-11-02T00:00:00Z",
+                                "closedAt": f"2026-11-02T{n // 60 % 24:02d}:{n % 60:02d}:00Z", "labels": {"nodes": []}}
+class ClosedHub:
+    """GitHub with `n` closed issues: the refresh query answers the newest 100, the index query pages of 100, oldest first; it refuses a query without its variables."""
+    def __init__(s, n): s.closed = {k: _cl(k) for k in range(1, n + 1)}; s.open = []; s.pages = 0; s.fail = False
+    def __call__(s, cmd):
+        if cmd[:3] == ["gh", "api", "rate_limit"]: return fake_gh(cmd)
+        if cmd[:3] != ["gh", "api", "graphql"]: return 1, "unexpected"
+        v = dict(a.split("=", 1) for a in cmd[4::2]); nums = sorted(s.closed)
+        if "closedIndex:" in v["query"]:
+            assert "$o" in v["query"] and v["o"] and v["r"], v
+            s.pages += 1
+            if s.fail: return 1, "HTTP 404: boom"
+            at = int(v.get("cc") or 0); page = [k for k in nums if k > at][:100]
+            return 0, json.dumps({"data": {"repository": {"closedIndex": {"pageInfo": {"hasNextPage": bool(page) and page[-1] < nums[-1], "endCursor": str(page[-1]) if page else None},
+                                  "nodes": [None] + [{"number": k, "title": s.closed[k]["title"]} for k in page]}}, "rateLimit": {"cost": 1}}})
+        if "game:repository" in v["query"]: return 0, json.dumps({"data": {"game": None}})
+        after = int(v["cc"]) if v.get("cc") else None; page = [k for k in reversed(nums) if after is None or k < after][:100]
+        return 0, json.dumps({"data": {"repository": {"open": conn(s.open), "closed": conn([s.closed[k] for k in page], page[-1] > nums[0], str(page[-1]), len(nums)), "prs": {"nodes": []}, "refs": conn([])}}})
+for _f in (G.CACHE, G.closed_index_path()): _f.unlink(missing_ok=True)
+_hub, _t = ClosedHub(950), NOW + 50_000
+_c = G.refresh(_hub, now=_t)
+assert _hub.pages == 1 and len(_c["closed"]) == G.CLOSED_KEEP and 5 in {i["number"] for i in G.closed_index()} and 600 not in {i["number"] for i in G.closed_index()}, "one page of the index per refresh"
+_hub.fail = True; _e0 = G.last_error(); assert G.refresh(_hub, now=_t + 60)["ts"] == _t + 60 and G.last_error() == _e0, "a failed index page never fails the refresh nor hides its last error"
+assert "boom" in json.loads(G.closed_index_path().read_text(encoding="utf-8"))["error"]
+_hub.fail = False
+for k in range(2, 14): G.refresh(_hub, now=_t + 60 * k)
+_ix = {i["number"]: i for i in G.closed_index()}
+assert sorted(_ix) == list(range(1, 951)) and _ix[3] == {"number": 3, "title": "closed 3", "state": "CLOSED"}, len(_ix)
+_n0 = _hub.pages; assert _n0 <= 11, _n0
+_hub.closed[951] = _cl(951); _hub.closed[940]["title"] = "renamed"; _hub.open = [{**OPEN[1], "number": 7}]; del _hub.closed[7]
+G.refresh(_hub, now=_t + 60 * 20); _ix = {i["number"]: i["title"] for i in G.closed_index()}
+assert _hub.pages == _n0 and _ix[951] == "closed 951" and _ix[940] == "renamed" and 7 not in _ix and _ix[3] == "closed 3", "full: no more pages; new, renamed and reopened tasks follow the normal refresh"
+# a gap (the watchdog was down while many closed): short of GitHub's total -> filled again, not more than once an hour
+_p = G.closed_index_path(); _d = json.loads(_p.read_text(encoding="utf-8")); _d["items"].pop("50"); _p.write_text(json.dumps(_d), encoding="utf-8")
+G.refresh(_hub, now=_t + 60 * 21); assert _hub.pages == _n0, "not at once after a full pass"
+for k in range(12): G.refresh(_hub, now=_t + 8000 + 60 * k)
+assert 50 in {i["number"] for i in G.closed_index()} and _hub.pages <= _n0 + 11, _hub.pages
+_p.write_text("{broken", encoding="utf-8"); assert G.closed_index() == []; G.refresh(_hub, now=_t + 20000); assert len(G.closed_index()) >= 300, "a broken file starts again"
+assert G.answer(["gh", "issue", "view", "3", "--json", "state"], now=_t + 20001) is None, "the index answers no gh read"
+print("ok #5704 the index of every closed task")

@@ -262,6 +262,25 @@ const path = require('path');
   const handled = (u, method = 'GET') => { let r = false; H.fetch({ request: new Request('https://oren.test' + u, { method }), respondWith: () => { r = true; }, waitUntil() {} }); return r; };
   ok('sw: /api/save never cached, POST ignored', !handled('/api/save/' + id) && !handled('/api/tts/pregen', 'POST') && !handled('/api/tts/queue'));
   ok('sw: page, audio, status and icons handled', handled('/') && handled('/api/tts?t=x&v=he-IL-Chirp3-HD-Kore&r=0.9') && handled('/api/tts/status') && handled('/icon-192.png'));
+  // #5706 an error answer (server or deploy hiccup) must not hide a good saved copy
+  {
+    const store = new Map(); let answer;
+    const cache = { match: async k => { const r = store.get(k.url || k); return r && r.clone(); }, put: async (k, r) => { store.set(k.url || k, r); } };
+    const HS = {}; const me = { addEventListener: (n, fn) => { HS[n] = fn; }, clients: {}, skipWaiting() {} };
+    new Function('self', 'location', 'caches', 'fetch', swt)(me, new URL('https://oren.test/'), { open: async () => cache }, async () => answer());
+    const get = async u => { let p; HS.fetch({ request: new Request('https://oren.test' + u), respondWith: x => { p = x; }, waitUntil() {} }); const r = await p; return r.status + ' ' + await r.text(); };
+    const says = (status, body) => { answer = () => new Response(body, { status }); };
+    for (const [u, key] of [['/', '/'], ['/api/tts/status', '/api/tts/status']]) {
+      store.clear();
+      says(503, 'down'); ok('sw: 503 without a saved copy is passed on ' + u, await get(u) === '503 down' && !store.size);
+      says(200, 'v1'); await get(u);
+      says(503, 'down'); ok('sw: 503 serves the saved copy ' + u, await get(u) === '200 v1');
+      says(404, 'gone'); ok('sw: 404 serves the saved copy ' + u, await get(u) === '200 v1');
+      says(200, 'v2'); ok('sw: a good answer replaces the saved copy ' + u, await get(u) === '200 v2' && await store.get(key).clone().text() === 'v2');
+    }
+    answer = () => ({ ok: false, status: 0, type: 'opaqueredirect', text: async () => 'moved' });   // a navigation's redirect is no error
+    ok('sw: a redirect is passed on, not replaced by the saved copy', await get('/') === '0 moved');
+  }
   // D1 storage (#71): writes go to D1 only, reads fall back to KV and copy lazily
   {
     globalThis.fetch = async (u, o) => { const b = JSON.parse(o.body); calls.push(b); return new Response(JSON.stringify({ audioContent: Buffer.from('MP3' + b.input.text).toString('base64') })); };
