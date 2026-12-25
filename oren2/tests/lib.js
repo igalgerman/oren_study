@@ -5,6 +5,9 @@ const path = require('path'), fs = require('fs');
 if (process.env.CI !== 'true' && process.env.ALLOW_LOCAL_TESTS !== '1' && process.env.CLAUDE_CODE_REMOTE !== 'true') {
   console.error("game suites run in CI only (#284): see the PR's 'tests' check (ALLOW_LOCAL_TESTS=1 to override)"); process.exit(3); }
 require('./mute.js');                               // every test browser is silent
+/* #2293 a test server never closes an idle connection: after 5 idle seconds (node's default) it did, and when the test process was busy just then the suite's
+   next fetch() went out on the dead connection: 'fetch failed' (ECONNRESET), only on a loaded machine. Every suite loads this file, so every server is covered */
+{ const http = require('http'), make = http.createServer; http.createServer = function (...a) { const s = make.apply(this, a); s.keepAliveTimeout = 0; return s; }; }
 /* #791 ROOT CAUSE FIX: part sources (oren2/*.js, *.css, core.html) hold {{KID_NAME*}} tokens; the build fills them. Every suite loads this file, so
    here every text read of a file under oren2/ (readFileSync, fs.promises.readFile, readFile; Playwright's addScriptTag({path}) too) gets the dummy name
    filled in. A suite added later needs no change. A real name never comes in: only KN.dummy(). tests/kidtokens.test.js fails if a raw token gets through. */

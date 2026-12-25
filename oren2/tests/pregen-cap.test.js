@@ -78,5 +78,20 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
     ok(!/RAN desktop/.test(a2) && /RAN phone/.test(a2) && /PARTS desktop,phone/.test(a2), '#5307 the next run of the same build collects only the missing part', a2);
     ok(!/RAN/.test(a3) && /PARTS desktop,phone/.test(a3), '#5307 a finished collect of the same build is not redone', a3);
     ok(/RAN desktop/.test(a4) && /RAN phone/.test(a4), '#5307 a changed build is collected anew', a4); }
+  // 12. #5760 a failing nikud pairing step never ends the collect: the collected list is still returned and saved, with a warning that holds no sentence text
+  { const part = (h, pairs) => new Promise(res => cp.execFile(process.execPath, ['-e', `const P=require(${JSON.stringify(PRE)});let n=0;
+        const page={evaluate:async()=>{if(!n++)return ['MATHS'];${pairs}}};
+        P.collectParts('b1',['desktop'],async()=>({maths:await P.mathsAndPairs(page,'b1')})).then(r=>console.log('PARTS '+JSON.stringify(r)))`],
+      { env: { ...process.env, HOME: h } }, (e, so, se) => res({ code: e ? e.code : 0, log: so + se })));
+    const saved = h => { try { return fs.readFileSync(path.join(h, '.cache', 'oren-pregen', 'collect.json'), 'utf8'); } catch (e) { return ''; } };
+    const kept = h => fs.existsSync(path.join(h, '.cache', 'oren-pregen-nikud', 'pairs.json'));
+    const good = "return [{t:'SECRET',v:'v',r:1,n:'SECRET'}];";
+    const goesOn = (r, h) => r.code === 0 && /PARTS .*MATHS/.test(r.log) && /MATHS/.test(saved(h)) && /warning: nikud pairs/.test(r.log) && !/SECRET/.test(r.log);
+    const h6 = tmp(), t1 = await part(h6, "throw new TypeError('SECRET is not iterable');");
+    ok(goesOn(t1, h6) && /TypeError/.test(t1.log), '#5760 the page throws while pairing: the collected list is returned and saved, a warning without text', t1.code + ' ' + t1.log.slice(0, 300));
+    const h7 = tmp(); fs.mkdirSync(path.join(h7, '.cache')); fs.writeFileSync(path.join(h7, '.cache', 'oren-pregen-nikud'), '');   // a file where the folder should be
+    const t2 = await part(h7, good); ok(goesOn(t2, h7), '#5760 the pair file cannot be written: the same', t2.code + ' ' + t2.log.slice(0, 300));
+    const h8 = tmp(), t3 = await part(h8, 'return [];'); ok(goesOn(t3, h8) && !kept(h8), '#5760 an empty pair list warns too', t3.code + ' ' + t3.log.slice(0, 300));
+    const h9 = tmp(), t4 = await part(h9, good); ok(t4.code === 0 && kept(h9) && !/warning/.test(t4.log), '#5760 a working pairing step keeps the pairs, no warning', t4.code + ' ' + t4.log.slice(0, 300)); }
   srv.close(); L.finish('pregen-cap', out);
 })().catch(e => { ok(false, 'crash ' + e.stack); L.finish('pregen-cap', out); });
