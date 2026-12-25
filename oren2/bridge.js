@@ -44,8 +44,8 @@ function run(back){const LN=window.LEARN;let lv=1;
     say.textContent=first?INTRO:ORD[i].say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;misses=0;
     if(window.HELP&&HELP.button)HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check; #3180 hp:1 = not a wrong attempt for the topic rank */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0,hp:1}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}setVal(widths[i]);}return `<b class="hq-a">${widths[i]}</b>`;}});
     O.sayNow=(first?INTRO+SEP:'')+ORD[i].say+SEP+HOW;};
-  const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();say.textContent=DONE;O.say(T.spk(DONE));
-    setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
+  const finish=result=>{say.textContent=DONE;O.say(T.spk(DONE));
+    T.stay(wrap,result,O.D(1500));};
   q('.brminus').onclick=()=>{if(!lock)setVal(val-1);};q('.brplus').onclick=()=>{if(!lock)setVal(val+1);};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const w=widths[i];
     if(val!==w){if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(e){}}
@@ -57,7 +57,9 @@ function run(back){const LN=window.LEARN;let lv=1;
     gap.querySelectorAll('.brcell').forEach((c,k)=>{c.style.transitionDelay=(k*60)+'ms';c.classList.add('plank');});
     gap.classList.add('built');hero.classList.add('over');if(marks[i])marks[i].classList.add('full');
     say.textContent=OK;O.say(T.spk(OK));
-    setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i>=N)finish();else show(false);},O.D(2400));};
+    let result;
+    if(i===N-1){if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();result=T.settleCard(ID,err,N,gems,back,()=>run(back),TITLE);}
+    T.stay(wrap,()=>{i++;if(result)finish(result);else show(false);},O.D(2400));};
   show(true);}
 const act={id:ID,name:'הַגְּשָׁרִים הַשְּׁבוּרִים',icon:()=>'<span style="font-size:34px">🌉</span>',run};
 const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};
