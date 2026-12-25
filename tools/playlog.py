@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """#641 play log for debugging: download every game event of one day and print a short summary.
 
-  python3 tools/playlog.py day 2026-11-27 [--all]
+  python3 tools/playlog.py day 2026-11-27 [--all] [--by worker|review|tester|retro|other]
+
+#5974 --by (or the environment variable OREN_READ_BY) says what started the read; the site counts reads per starter. A test never reads (runner/testguard.py).
 
 #1455 automated sessions (session start has auto:1: tour, preview, desktop checks) are left out of the summary unless --all; the day file keeps every event.
 
@@ -18,11 +20,14 @@ the repo (the repo is public, never commit or post raw events). The day is the P
 """
 import json, os, re, sys, time, urllib.parse, urllib.request
 from pathlib import Path
+sys.path.append(str(Path(__file__).resolve().parent / "runner"))
+import testguard
 
 SITE = os.environ.get("OREN_SITE", "https://oren-game.pages.dev")
 HOME = Path(os.environ.get("OREN_HOME") or Path.home() / ".oren")
 ENV = Path(os.environ.get("OREN_ENV") or Path(__file__).resolve().parents[1] / ".env")
 PAGE, MAX_PAGES = 5000, 400
+STARTERS = ("worker", "review", "tester", "retro", "other")   # #5974 what started a read; the same list as rawCaller in oren2/cf/tools/make_worker.py
 
 
 LABEL_FROM = "2026-12-02"   # #1677 rows before this date keep their old stored label; the class below is computed on read, no row is rewritten
@@ -101,9 +106,16 @@ def fetch_new(get, frm, to, since):
     raise RuntimeError(f"more than {MAX_PAGES} pages")
 
 
-def http_get(key, who="playlog"):
-    ua = f"game-{who}/{'pc' if key else 'cloud'}"   # #5391 the server counts raw log reads per caller: which script, with a local key (pc) or not (cloud)
+def starter(by=None):
+    """#5974 what started this read, only ever a name of STARTERS."""
+    by = by or os.environ.get("OREN_READ_BY", "")
+    return by if by in STARTERS else "other"
+
+
+def http_get(key, who="playlog", by=None):
+    ua = f"game-{who}/{'pc' if key else 'cloud'}/{starter(by)}"   # #5391 the server counts raw log reads per caller: which script, with a local key (pc) or not (cloud)
     def get(q):
+        testguard.play_read()   # #5974
         req = urllib.request.Request(SITE + "/api/log/raw?" + urllib.parse.urlencode(q),
                                      headers=({"x-admin-key": key} if key else {}) | {"user-agent": ua})   # #1567 no key: the cloud proxy adds the network-secret header
         with urllib.request.urlopen(req, timeout=60) as r: return json.loads(r.read().decode("utf-8"))
@@ -344,21 +356,26 @@ def fetch_day(get, day):
 
 
 def main(argv, get=None):
-    inc = "--all" in argv; argv = [a for a in argv if a != "--all"]
+    inc = "--all" in argv; argv = [a for a in argv if a != "--all"]; by = None
+    if "--by" in argv:
+        i = argv.index("--by"); by = "".join(argv[i + 1:i + 2]); del argv[i:i + 2]
+        if by not in STARTERS: print("--by takes one of: " + ", ".join(STARTERS)); return 2
     if len(argv) != 2 or argv[0] != "day":
-        print("usage: playlog.py day YYYY-MM-DD [--all]   (--all: also the automated sessions, #1455)"); return 2
+        print("usage: playlog.py day YYYY-MM-DD [--all] [--by " + "|".join(STARTERS) + "]   (--all: also the automated sessions, #1455; --by: what started the read, #5974)"); return 2
     day = argv[1]
     try: day_range(day)
     except ValueError: print("bad day, use YYYY-MM-DD"); return 2
     if get is None:
         key, kf = read_token(), HOME / "diag.key"
         if not key and kf.is_file(): key = kf.read_text(encoding="utf-8").strip()
-        get = http_get(key)   # #1567 no local key: send none, the cloud proxy adds the read key (network secret for oren-game.pages.dev)
+        get = http_get(key, by=by)   # #1567 no local key: send none, the cloud proxy adds the read key (network secret for oren-game.pages.dev)
     else: key = "x"
     try: p, merged, n_new, n_old, whole = fetch_day(get, day)
     except (OSError, ValueError, RuntimeError) as e:   # HTTPError/URLError are OSErrors; the URL and key are not printed
         if getattr(e, "code", 0) == 401 and not key:
             print(f"cloud log key missing (no network secret for oren-game.pages.dev; on the PC: put LOG_READ_KEY in {ENV} or the admin key in {kf})"); return 2
+        if getattr(e, "code", 0) == 429: print("download failed: 429, the daily limit of cloud reads of days over 3 days old is used up (#5974); do not try again today"); return 1
+        if "#5974" in str(e): print(e); return 1
         print(f"download failed: {getattr(e, 'code', '') or type(e).__name__}"); return 1
     for line in summary(merged, inc): print(line)
     if whole and n_new < n_old:
