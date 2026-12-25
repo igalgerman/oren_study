@@ -251,12 +251,25 @@ def chat_states(issue_comments):
         for k in UNDO_RE.findall(b): out.setdefault(k, blank())["undo"] = True
     return {k: v for k, v in out.items() if v["answer"]}
 
+ANSWERED_AT_RE = re.compile(r"\n<!-- answered-at:(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) -->\s*\Z")      # #5685: the last line of a record that was posted late (flush_answers)
+
+def late_text(p):
+    """Pure (#5685): the text to post of a queued record `p` ({text, at}): a plain answer record also says when he answered (the queue time), so a late post never looks like a later answer."""
+    t = p.get("text") or ""
+    if not record_answer(t) or ANSWERED_AT_RE.search(t) or not p.get("at"): return t
+    return t + time.strftime("\n<!-- answered-at:%Y-%m-%dT%H:%M:%SZ -->", time.gmtime(p["at"]))
+
+def record_time(c):
+    """Pure (#5685): when the owner gave the answer of record comment `c`: its answered-at line when it is earlier than the post, else the time of the post."""
+    m, at = ANSWERED_AT_RE.search(c.get("body") or ""), c.get("createdAt")
+    return m[1] if m and 0 < _iso(m[1]) and (not _iso(at) or _iso(m[1]) < _iso(at)) else at
+
 def record_answer(body):
     """Pure (#608): (key, answer text) of an owner_q answer record, else None. Free comment text never is one."""
     m = ANSWER_RE.search(body or "")
     a = re.match(r"^OWNER ANSWER \(question window, owner-q:([0-9a-f]{12})(?: via [\w-]+)?\):\s*(.*)", (body or "").strip(), re.S)
     if not (m and a and a[1] == m[1]): return None
-    return m[1], ANSWER_RE.sub("", a[2]).strip()
+    return m[1], ANSWER_RE.sub("", ANSWERED_AT_RE.sub("", a[2])).strip()
 
 def local_chat():
     """#2634: the inspector's local chat-answer record ({key: {answer, final, undo, ...}}), the owner's answer as the watchdog holds it
@@ -295,6 +308,10 @@ def gate(n, issue_comments, question_comments, local=None):
     chat, local chat and reactions); [] = the owner gate is closed.
     A #n question = asked from #n's window, or one that gates #n (#630, any window).
     Counts only an answer record on issue n with the key of a #n question in the questions issue, or a reaction on that question."""
+    return [a for _, a in gate_timed(n, issue_comments, question_comments, local)]
+
+def gate_timed(n, issue_comments, question_comments, local=None):
+    """Pure (#5685): gate() with the time of each answer: [(epoch seconds, 0 = no readable time; answer)], oldest first."""
     keys, items = {}, []                              # items: (time, answer, is_reaction) in source order
     ng = notgate_keys(question_comments)              # #3607: a card marked not-a-gate is no card of any gate
     for c in trust.only(question_comments):
@@ -303,7 +320,7 @@ def gate(n, issue_comments, question_comments, local=None):
     for c in issue_comments or []:                   # #800: an answer record counts only from the App bot (or the owner login before trust_since)
         if not trust.answer_ok(c): continue
         r = record_answer(c.get("body"))
-        if r and r[0] in keys: items.append((c.get("createdAt"), r[1], False))
+        if r and r[0] in keys: items.append((record_time(c), r[1], False))
     chat = {k: v for k, v in chat_states(issue_comments).items() if k in keys and v["final"]}   # #803/#1360: a chat answer counts with the bot's final marker (written at once, no undo wait)
     extra = []
     for k, v in (local or {}).items():                  # #2634: the local chat record opens the gate at once; the GitHub post may wait for the App token
@@ -316,7 +333,7 @@ def gate(n, issue_comments, question_comments, local=None):
         if trust.is_bot(c) and (m := ARCH_REACT_RE.search(c.get("body") or "")) and m[1] in ANSWER_REACTIONS: items.append((m[2], f"reaction {m[1]}", True))   # #912: the owner's reaction, copied when the question moved to an archive issue (#2965: with its time)
         times = reaction_times(c)
         items += [(times.get(g.get("content")), f"reaction {g.get('content', '')}", True) for g in c.get("reactionGroups") or [] if g.get("content") in ANSWER_REACTIONS and trust.OWNER in {u.get('login') for u in (g.get('users') or {}).get('nodes') or []}]   # #800: owner login only; #2980: only thumbs-up / thumbs-down are answers
-    return [a for _, a in sorted(((_answer_order(t, a, i), a) for i, (t, a, _r) in enumerate(items)), key=lambda x: x[0])]
+    return [(k[1], a) for k, a in sorted(((_answer_order(t, a, i), a) for i, (t, a, _r) in enumerate(items)), key=lambda x: x[0])]
 
 def reaction_times(c):
     """#2965: {content: time of the owner's latest such reaction} on a question comment, from the `reactions` nodes (owner login only); missing = no time read."""
@@ -1062,7 +1079,7 @@ def flush_answers(gh=None, keys=None):
     done = 0
     for p in list(_state().get("pending_answers", [])):
         if keys is not None and not set(keys) & record_keys(p.get("text") or ""): continue     # #4973: by the marker, never a substring
-        if post_app(p["n"], p["text"], gh):
+        if post_app(p["n"], late_text(p), gh):
             s = _state(); s["pending_answers"] = [x for x in s.get("pending_answers", []) if x != p]; _save(s); done += 1
     return done
 
