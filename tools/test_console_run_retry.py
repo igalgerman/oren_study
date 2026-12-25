@@ -24,7 +24,7 @@ def run(**suites):
             (t / f"{s}.test.js").write_text(
                 f"const fs = require('fs'), f = __dirname + '/{s}' + (process.argv[2] || '') + '.n'; const n = fs.existsSync(f) ? +fs.readFileSync(f, 'utf8') : 0; fs.writeFileSync(f, String(n + 1));\n"
                 f"if (n === 0) {{ {js[0]} }} else {{ {js[1]} }}\n")
-        p = subprocess.run(["bash", str(t / "run.sh")], capture_output=True, text=True, encoding="utf-8", env={**os.environ, "CI": "true"}, timeout=60)
+        p = subprocess.run([shutil.which("bash") or "bash", str(t / "run.sh")], capture_output=True, text=True, encoding="utf-8", env={**os.environ, "CI": "true"}, timeout=60)
         return p.returncode, p.stdout + p.stderr, {f.stem: int(f.read_text()) for f in t.glob("*.n")}
 
 
