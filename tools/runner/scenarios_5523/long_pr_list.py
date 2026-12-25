@@ -1,6 +1,7 @@
 # Run by ../test_5523_scenarios.py, inside its namespace (R, W, WORLD, steady, minutes, ...).
 def scenario():
     """#5930 (25 Dec): 30 unchanged open PRs, all re-read in one pass once older than 300 s: the merge step's 60 s ran out reading them, 4 passes merged nothing."""
+    global CLOCK, W, ghcache, json
     import pr_list
     ghcache._clock = lambda: CLOCK[0]
     def gh(*a, **k):
