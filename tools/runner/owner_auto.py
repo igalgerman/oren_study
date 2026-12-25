@@ -11,6 +11,7 @@ import hashlib, json, re, subprocess, sys
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
+import approver
 import israel_time
 import owner_why
 
@@ -33,7 +34,7 @@ EXCLUDED = (        # (name, regex over the card text/title) ; the order is the 
 )
 # every KEEP kind of owner_why (secret, delete, account-click, money, merge-system, ...) is always asked; only `judgment` may be auto
 EXCLUDED_KEEP = frozenset(k for k in owner_why.KEEP if k != "judgment")
-EXCLUDED_PATHS = re.compile(r"(^|/)(CLAUDE\.md|FLOW\.md|HOWTO\.md)$|(^|/)\.claude/|merge_rules\.py|owner_apply_allow\.json|(^|/)config\.toml$")
+EXCLUDED_PATHS = re.compile(r"(^|/)(CLAUDE\.md|FLOW\.md|HOWTO\.md)$|(^|/)\.claude/|merge_rules\.py|(^|/)\.githooks/|(^|/)\.github/|(^|/)ghauth\.py|owner_apply_allow\.json|(^|/)config\.toml$")
 
 def excluded(text):
     """-> the name of the first excluded thing the text is about, else None."""
@@ -62,7 +63,8 @@ def decide(card, evidence, enabled):
     ex = excluded(f"{card.get('title') or ''} {card.get('text') or ''}")
     if ex: return ask(f"excluded: {ex}")
     if card.get("keep") in EXCLUDED_KEEP: return ask(f"excluded: keep kind {card['keep']}")
-    if any(EXCLUDED_PATHS.search(p) for p in card.get("paths") or []): return ask("excluded: touches an instruction, settings or approval file")
+    # #5924: also the files that decide who may approve (approver.approval_path)
+    if any(EXCLUDED_PATHS.search(p) or approver.approval_path(p) for p in card.get("paths") or []): return ask("excluded: touches an instruction, settings or approval file")
     if cls not in CLASSES: return ask("not in the class list")
     if not (card.get("reco") or "").strip(): return ask("no recommendation")
     p = evidence_problem(evidence)
