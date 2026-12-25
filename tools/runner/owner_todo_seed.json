@@ -530,7 +530,8 @@
    "אין צורך ללחוץ: הכרטיס נסגר לבד כשהטיימרים פעילים ובדיקת הבריאות השעתית מצליחה"
   ],
   "check": "play-timers",
-  "kind": "step"
+  "kind": "step",
+  "keep": "secret"
  },
  {
   "slug": "codex-server-5755",
