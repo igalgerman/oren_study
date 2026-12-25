@@ -5,7 +5,8 @@ const L = require('./lib');
 const { chromium } = require('playwright');
 (async () => {
   const res = [], errs = [];
-  const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1366, height: 768 } });
+  // each walk has its own page (own storage), so the three run at the same time
+  const b = await chromium.launch(); const open = async () => { const ctx = await b.newContext({ viewport: { width: 1366, height: 768 } });
   await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true;
     // a microphone that only this suite has: __mic(text) = he read the word and the listening ended
     let fin, st; const d = { onFinal: f => { fin = f; }, onPartial: () => {}, onState: f => { st = f; }, start: async () => {}, stop: () => {} };
@@ -58,11 +59,14 @@ const { chromium } = require('playwright');
       if (a.same) { const t = $('#sTal').innerHTML, s0 = says.length; await until(() => $('#sTal').innerHTML !== t || says.length > s0 || document.querySelector('.coach')); return true; }
       for (let k = 1; k <= r; k++) { const f = $('#sTal').firstElementChild; await a.step(() => {}); await until(() => moved(f)); if (k < r && !$('#ov').hidden) return 'the result card came after round ' + k; }
       if (a.rounds && $('#ov').hidden) return 'no result card'; if (!a.rounds && !$('#ov').hidden) return 'a card instead of the next screen'; const got = a.id ? n(a.id) - n0 : 1; $('#ov').hidden = true; return got === 1 || 'recorded ' + got + ' times'; }; });
+  return p; };
+  const [p, p2, p3] = await Promise.all([open(), open(), open()]);
   const names = await p.evaluate(() => window.__names);
-  const walk = (f, l) => W.walkScreens(names, async () => {}, id => p.evaluate(([f, id, l]) => window[f](id, l), [f, id, l]));
-  res.push(W.walkLine('he goes home while a delayed step waits: no screen, card or voice comes over home', await walk('__leave', 0)));
-  res.push(W.walkLine('he goes home right after the last round: no card over home, the activity is recorded', await walk('__leave', 1)));
-  res.push(W.walkLine('he stays: the next round, the next screen or the result card still comes, recorded once', await walk('__stay')));
+  const walk = (pg, f, l) => W.walkScreens(names, async () => {}, id => pg.evaluate(([f, id, l]) => window[f](id, l), [f, id, l]));
+  const [w1, w2, w3] = await Promise.all([walk(p, '__leave', 0), walk(p2, '__leave', 1), walk(p3, '__stay')]);
+  res.push(W.walkLine('he goes home while a delayed step waits: no screen, card or voice comes over home', w1));
+  res.push(W.walkLine('he goes home right after the last round: no card over home, the activity is recorded', w2));
+  res.push(W.walkLine('he stays: the next round, the next screen or the result card still comes, recorded once', w3));
   // the same rule in the parents' panel: 'save the template' reopens the panel 0.9 s later, not after he left it
   const pan = await p.evaluate(async () => { const O = window.OREN, T = window.TAL; T.parentPanel('tmpl'); document.querySelectorAll('#sPar details').forEach(d => { d.open = true; });
     [...document.querySelectorAll('#sPar button')].find(x => /שמירת התבנית/.test(x.textContent)).click(); O.showMap(); await new Promise(r => setTimeout(r, 1200)); return [document.querySelector('#sHome').hidden, document.querySelector('#sPar').hidden, !!document.querySelector('#pw1')].join(); });
