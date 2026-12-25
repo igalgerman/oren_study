@@ -65,7 +65,11 @@ put(20, title="A cloud worker cannot deliver its private report: it stays in the
     body="Problem: a task that asks for a private report ends in a cloud session.\n## Acceptance\n- [ ] A task that needs a private report runs where it can deliver it, or a cloud worker has a private way to hand it over that writes nothing to GitHub.\n")
 put(21, title="Report: slow tests", body="## Acceptance\n- [ ] the owner has the report on the reports page\n")
 put(25, title="Check the console", body="## Acceptance\n- [ ] the report to the orchestrator names each file\n- [ ] a private report is never posted\n- [ ] the orchestrator has a report\n")
-for n in (20, 21, 25): res, sent = run(n); assert (res, CLOUD, sent) == ("DONE", [n], []), (n, res, sent)
+# #5982: a review-finding line (`fp:`) of a rolling list only quotes the words
+FP = '- [3/medium] @tools/runner/no_lane.py:43 "report privately to the orchestrator" and "the orchestrator got a private report" do not match (PR #5952) fp:3f5be9b1 d:2026-12-25\n'
+put(26, title="Follow-up (runner): rolling list of leftover findings", body="## Acceptance\n- Each line below is fixed or dropped.\n\n" + FP)
+put(27, title="Check the console", body=ACC + FP); delivered(27)      # its own sign beside such a line still counts
+for n in (20, 21, 25, 26): res, sent = run(n); assert (res, CLOUD, sent) == ("DONE", [n], []), (n, res, sent)
 put(22); PRS[22] = {"number": 90}; res, sent = run(22); assert (res, CLOUD) == ("DONE", [22]), "a task with an open PR resumes (review, merge)"
 put(23, body=ACC + "Blocked by: #21\n"); res, sent = run(23); assert res.startswith("WAITING") and "#21" in res and sent == [] and NL.HAND not in GH[23]["labels"], (res, sent)
 GH[21]["state"] = "CLOSED"; put(23, body=ACC + "Blocked by: #21\n"); R._resume_file(23, "start_refused").unlink(missing_ok=True); delivered(23)
