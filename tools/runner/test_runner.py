@@ -438,7 +438,7 @@ print("ok remove-worktree")
 
 # CI merge decisions (#74)
 def _ck(*b): return [{"name": f"c{i}", "bucket": x} for i, x in enumerate(b)]
-assert r.ci_verdict([]) == "none" and r.ci_verdict(None) == "none"
+assert r.ci_verdict([]) == "none" and r.ci_verdict(None) == "unread"
 assert r.ci_verdict(_ck("pass", "pass")) == "green" and r.ci_verdict(_ck("pass", "skipping")) == "green"
 assert r.ci_verdict(_ck("pass", "pending")) == "pending"             # a pending check is never green
 assert r.ci_verdict(_ck("pending", "fail")) == "red" and r.ci_verdict(_ck("cancel")) == "red"
