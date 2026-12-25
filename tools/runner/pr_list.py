@@ -28,10 +28,12 @@ FLIGHT_WAIT_S = 60
 WAITED_REUSE_S = 1800      # #5068 (review of PR 5075): the wait for the other reader ran out: an unchanged PR read up to this long ago is good enough, only changed PRs are read (60 s wait + a full refill of ~100 s passed the 120 s step limit)
 _heavy = {}    # #3949: (repo, number) -> Entry
 _pass = globals().get("_pass") or {"at": float("inf")}   # #4587: when the watchdog's current pass started (inf = no pass: only reuse_s counts)
+REFILL_MAX = 8    # #5930: unchanged PRs past reuse_s that ONE pass reads again (per repo), oldest first; the others keep their fields up to WAITED_REUSE_S (all of them at once passed a 60 s step budget)
 def new_pass(now=None):
     """#4587: the watchdog starts a pass. A loop takes longer than reuse_s, so late steps re-read every unchanged PR the early steps of the SAME pass had read: an entry
     read since the pass started stays good (at most WAITED_REUSE_S, a stuck main loop must not keep it for ever). The merge path reads live (reuse_s 0)."""
     _pass["at"] = time.time() if now is None else now
+    _pass["spent"] = {}    # #5930: repo -> stale PRs read again in this pass
 
 WORKERS = 4    # #4587: the per-PR reads of one refill that are open at once (few: GitHub limits many calls at the same moment)
 
@@ -75,9 +77,11 @@ def read(gh, fields, limit=100, now=None, repo="", reuse_s=None):
     if prs is None and "mergeStateStatus" in extra: prs = _list(gh, [f for f in ask if f != "mergeStateStatus"], limit, repo)[0]      # #5068: only GraphQL has the merge state; refused there = the same list without it goes over REST, as before the reuse
     if prs is None: return None
     # #5068: ONE reader at a time fills the heavy fields (reuse_s > 0): the tail steps used to start together, each found the reuse stale and each read EVERY PR (~5 REST calls a PR, 22 PRs
-    # = ~100 s, nine steps abandoned at 120 s); the second reader now waits for the first and finds the PRs fresh. A wait past FLIGHT_WAIT_S goes on without the lock and reads only the changed PRs (a stuck reader never blocks a step for good).
+    # = ~100 s, nine steps abandoned at 120 s); the second reader now waits for the first and finds the PRs fresh. A wait that runs out goes on without the lock and reads only the changed PRs (a stuck reader never blocks a step for good).
     flight = _flights[repo]
-    with __import__("ghcache").waiting("lock pr-list", "lock" if reuse_s > 0 and flight.locked() else ""): held = flight.acquire(timeout=FLIGHT_WAIT_S) if reuse_s > 0 else False
+    left = __import__("ghcache").quick_left()      # #5930: inside a step budget the wait takes at most a third of what is left, so the reads after it still fit
+    wait = FLIGHT_WAIT_S if left is None else min(FLIGHT_WAIT_S, left / 3)
+    with __import__("ghcache").waiting("lock pr-list", "lock" if reuse_s > 0 and flight.locked() else ""): held = flight.acquire(timeout=wait) if reuse_s > 0 else False
     try: prs = _fill_heavy(gh, prs, heavy, reuse_s if held or reuse_s <= 0 else max(reuse_s, WAITED_REUSE_S), now, repo, own_clock)
     finally:
         if held: flight.release()
@@ -89,15 +93,22 @@ def _fill_heavy(gh, prs, heavy, reuse_s, now, repo, own_clock=False):
     """The per-PR heavy reads of read() (see there); -> prs, or None when one PR cannot be read.
     #5068: an entry is stamped with the time its OWN read ended (own clock), not the start of the whole refill: a refill of 22 PRs takes ~100 s, so the first PRs' entries were already older than reuse_s (90 s) when it ended.
     #4587: the reads run WORKERS at a time (they were one after another: ~25 PRs = over 100 s of one watchdog step); after the first unreadable PR no new read starts."""
-    todo = []
+    todo, stale = [], []
     for p in prs:
         if own_clock: now = time.time()
         k = (repo, p["number"]); sig = tuple(p.get(f) for f in SIGN)   # #5068: the merge state flips when the checks finish or fail, or main conflicts: a change = read again
         old = _heavy.get(k); old = old if hasattr(old, "at") else None      # #5068: a step still running the code from before a reload can leave an entry in the old form: read again, never fail on it
         same = old and all(a == b for f, a, b in zip(SIGN, old, sig) if f != "mergeStateStatus" or b is not None)      # a list read without the merge state (REST) compares the other two
-        if reuse_s > 0 and sig[0] and sig[1] and same and 0 <= now - old.at < (WAITED_REUSE_S if old.at >= _pass["at"] else reuse_s) and all(f in old.data for f in heavy):
-            p.update({f: old.data[f] for f in heavy}); continue
+        if reuse_s > 0 and sig[0] and sig[1] and same and 0 <= now - old.at < WAITED_REUSE_S and all(f in old.data for f in heavy):
+            if now - old.at < reuse_s or old.at >= _pass["at"]: p.update({f: old.data[f] for f in heavy})
+            else: stale.append((old.at, (p, k, sig), old))
+            continue
         todo.append((p, k, sig))
+    spent = _pass.get("spent", {}) if _pass["at"] != float("inf") else {}      # no watchdog pass = the part is per read
+    part = sorted(stale, key=lambda s: s[0])[:max(0, REFILL_MAX - spent.get(repo, 0))]      # #5930
+    spent[repo] = spent.get(repo, 0) + len(part)
+    todo += [item for _, item, _ in part]
+    for _, (p, _, _), old in stale: p.update({f: old.data[f] for f in heavy})      # the part is read again below and overwrites this
     failed = threading.Event()
     def fill(item):
         if failed.is_set(): return

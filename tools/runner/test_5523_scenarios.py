@@ -8,6 +8,7 @@ from pathlib import Path
 
 SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "busy_ci_queue", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "queued_ci", "late_tester", "overloaded")
 
+SCENARIOS += ("long_pr_list",)        # #5930
 SCENARIOS += ("no_p_label",)      # #5711
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
 SCENARIOS += ("hot_reload",)          # #5690
@@ -656,6 +657,26 @@ def flicker_alarm():
         W.gov_agent_tick()
     assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
 
+def long_pr_list():
+    """#5930 (25 Dec): 30 unchanged open PRs, all re-read in one pass once older than 300 s: the merge step's 60 s ran out reading them, 4 passes merged nothing."""
+    import pr_list
+    ghcache._clock = lambda: CLOCK[0]
+    def gh(*a, **k):
+        left = ghcache.quick_left()
+        if left is not None and left < 1: return 124, "skipped: no time left for GitHub (quick budget spent)"      # as runner.run
+        if a[:2] == ("pr", "list"):
+            if "comments" in a[-1]: return 1, "exceeds the node limit"
+            CLOCK[0] += 2
+            return 0, json.dumps([{"number": n, "updatedAt": "u", "headRefOid": f"h{n}", "mergeStateStatus": "CLEAN"} for n in range(1, 31)])
+        CLOCK[0] += 2      # one PR's heavy fields go over REST, about 5 calls
+        return 0, json.dumps({f: [] for f in pr_list.HEAVY})
+    def loop(budget):
+        CLOCK[0] += 360; pr_list.new_pass()
+        with ghcache.quick(budget), pr_list.reusing(W.PR_HEAVY_REUSE_S): return pr_list.read(gh, "number,comments")
+    assert loop(600), "the first read (empty cache)"
+    for i in range(8): assert len(loop(W.budget_of("mergegap_tick")) or []) == 30, f"pass {i + 1}: the merge step got no PR list"
+
+
 def repeated_picks():
     """#5687 (24 Dec): the passes took ever longer: every pick round of a fill refused the same heads again (the same lines about 30 times in 46 minutes)."""
     with R.FileLock("issue-701"):
@@ -686,7 +707,6 @@ def two_prs():
     with starts.for_pr(5875): remote.launch(701, "t", ".", run=lambda c, env=None: (0, ""), name="review-701")
     assert starts._read(701, R.RUNS)["steps"].get("review@" + "9" * 12) == 1, starts._read(701, R.RUNS)
 
-
 def overloaded():
     """#5847 (24 Dec): 1.67 GB and 33 threads: hung steps do not pile up, and a watchdog over its memory limit restarts with exactly one alarm."""
     import procs
@@ -695,9 +715,11 @@ def overloaded():
     W.alarm = lambda rule, subject, text, **k: raised.append(rule)
     for i in range(12): W.step(f"hang{i}", lambda: threading.Event().wait() if hang.is_set() else hang.wait(), limit=0.05)
     assert W.live_steps() == W.MAX_LIVE_STEPS, W.live_steps()
+    beats = []; W.bg_step("health_tick", beats.append, 1); W.join_bg(); assert beats == [1]      # #6045 (25 Dec): the health job ran on, no HEALTH JOB SILENT
     W.memory_tick(); assert exits == []
     W.memory_tick(); assert exits == [3] and raised == ["OVERLOAD"], (exits, raised)
     hang.set()
+
 
 def queued_ci():
     """#5829 (24 Dec): the CI checks of a reviewed PR wait in GitHub's queue for 3 hours: five tasks were marked 'CI timed out' that day. The real CI wait keeps
