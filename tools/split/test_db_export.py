@@ -76,4 +76,20 @@ assert (rc, out.getvalue()) == (1, "FAILED api\n")
 # 7. nothing is posted anywhere: the tool never calls gh or git, and imports no runner / GitHub module
 src = (Path(X.__file__)).read_text()
 for bad in ("import runner", "\"gh\"", "'gh'", "subprocess", "gh api"): assert bad not in src, bad
+# 8. #5789: the clips moved to the voice databases bound as VOICE1 / VOICE2 are still counted as tts_audio: a moved clip is not a lost row
+class Voices(Fake):
+    def __init__(self, tables, v1, v2):
+        super().__init__(tables); self.voices = {"v-1": v1, "v-2": v2}
+    def __call__(self, method, path, body=None):
+        if method == "GET" and path.startswith("/pages/projects/"):
+            return {"result": {"deployment_configs": {"production": {"d1_databases": {"DB": {"id": self.bound}, "VOICE1": {"id": "v-1"}, "VOICE2": {"id": "v-2"}}}}}}
+        v = self.voices.get(path.split("/")[3]) if path.startswith("/d1/database/") else None
+        if v is not None and path.endswith("/query"):
+            sql = body["sql"]; assert sql.lstrip().upper().startswith("SELECT"), sql
+            return {"result": [{"results": [{"name": "tts_audio"}] if "sqlite_master" in sql else [{"n": v}]}]}
+        return super().__call__(method, path, body)
+vh = tmp / "voices"
+assert run(Fake(T), vh)[0] == 0
+rc, out = run(Voices(dict(T, tts_audio=0), 60, 40), vh); assert (rc, out) == (0, "OK\n"), (rc, out)
+rc, out = run(Voices(dict(T, tts_audio=0), 60, 39), vh); assert (rc, out) == (1, "FAILED tts_audio\n"), (rc, out)
 print("test_db_export ok")

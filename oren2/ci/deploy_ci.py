@@ -13,13 +13,15 @@
   python3 oren2/ci/deploy_ci.py dbguard               #3 #815: deploy.sh's database check; prints '<ok|create|rebind> <id>' or one line (no id) and exit 1
   python3 oren2/ci/deploy_ci.py bind <db id>          #815: deploy.sh's Pages binding PATCH: DB; PREVIEW=1 also its own KV '<project>-saves' as SAVES
                                                       (found by exact title or created, never production's); one line (no id), exit 1 on a failure
+  python3 oren2/ci/deploy_ci.py voice <db id>         #5789: deploy.sh, production: the voice clip databases, created once and bound as VOICE1 / VOICE2
+  python3 oren2/ci/deploy_ci.py voicemove <url>       #5789: move the old voice clips into them (POST <url>/api/tts/move until done or the daily limit)
   python3 oren2/ci/deploy_ci.py previewguard          #1682: deploy.sh's last check before a pr-<n> deployment: the Pages project's PREVIEW config has its own
                                                       database + KV, never the production ones (empty / unreadable = refused); exit 1 = stop
   python3 oren2/ci/deploy_ci.py isolation <deploy.log|preview url> <live>  #1682: after a preview deploy (the deployment URL from deploy.log, writes retried
                                                       ~90 s): a save (then deleted) must not be on the live site, a log write must be in the preview D1 and not in
                                                       the production D1 (counted with env CLOUDFLARE_API_TOKEN); exit 1 = leak or no proof
   python3 oren2/ci/deploy_ci.py plan                  which sha to deploy (env EVENT, RUN_SHA, MAIN_SHA, GREEN_SHA) -> output sha ("" = skip)"""
-import json, os, secrets, subprocess, sys, time, urllib.error, urllib.request
+import json, os, secrets, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 UA = {"user-agent": "oren-deploy-smoke"}
 
@@ -241,6 +243,54 @@ def bind(env, db_id):
     if not d.get("success"): return False, "binding PATCH refused by Cloudflare: no deploy"
     return True, "bound: DB" + (" + its own KV as SAVES (" + ("pr preview config only" if branch else "preview") + ")" if kv else "")
 
+VOICE_BINDINGS = ("VOICE1", "VOICE2")   # #5789 the worker's voice clip databases, '<database name>-voice1' / '-voice2'
+
+def voice(env, db_id):
+    """#5789 deploy.sh, production only: both voice databases bound to the Pages project. A bound one is KEPT (the clips live there); else it is found
+    by exact name or created, then bound together with DB. Never the game database, never twice the same one. -> (ok, one line; never an id)."""
+    tok, proj, name = env.get("CLOUDFLARE_API_TOKEN", ""), env.get("PAGES_PROJECT", "oren-game"), env.get("DB_NAME", "oren-game")
+    if env.get("PREVIEW") == "1" or branch_mode(env): return True, "a preview has no voice databases"
+    if not db_id: return False, "no database id: voice binding refused, no deploy"
+    try:
+        cfg = ((_cf("/pages/projects/" + proj, tok, env=env).get("result") or {}).get("deployment_configs") or {}).get("production") or {}
+        have = {b: (((cfg.get("d1_databases") or {}).get(b) or {}).get("id", "")) for b in VOICE_BINDINGS}
+        ids = {}
+        for i, b in enumerate(VOICE_BINDINGS, 1):
+            uid = have[b]
+            if not uid:
+                n = "%s-voice%d" % (name, i)
+                r = _cf("/d1/database?name=" + n, tok, env=env).get("result") or []
+                uid = next((x.get("uuid", "") for x in r if x.get("name") == n), "") or ((_cf("/d1/database", tok, "POST", {"name": n}, env).get("result") or {}).get("uuid") or "")
+            if not uid or uid == db_id or uid in ids.values(): return False, "voice database %d not found, not created or not a database of its own: refused, no deploy" % i
+            ids[b] = uid
+        if ids == have: return True, "voice databases: bound already"
+        d1 = dict({"DB": {"id": db_id}}, **{b: {"id": u} for b, u in ids.items()})
+        d = _cf("/pages/projects/" + proj, tok, "PATCH", {"deployment_configs": {"production": {"d1_databases": d1}}}, env)
+    except Exception as e:
+        return False, "Cloudflare API unreadable (%s): voice binding failed, no deploy" % type(e).__name__
+    if not d.get("success"): return False, "voice binding PATCH refused by Cloudflare: no deploy"
+    return True, "bound: VOICE1 + VOICE2"
+
+def voicemove(base, req=None, sleep=time.sleep, max_calls=3000):
+    """#5789 the deploy's voice-move job: POST /api/tts/move until nothing is left or the worker's daily limit -> (ok, one line: clip counts only).
+    A failed call is tried again with smaller batches (the free plan's CPU limit per call); 5 in a row = failed."""
+    req = req or _req
+    after, n, moved, bad, fails, why = "", 8, 0, 0, 0, "call limit"
+    for _ in range(max_calls):
+        try:
+            s, t = req("POST", "%s/api/tts/move?n=%d&after=%s" % (base.rstrip("/"), n, urllib.parse.quote(after)))
+            j = json.loads(t) if s == 200 else {}
+        except Exception: j = {}
+        if j.get("why") == "no voice databases": why = "the site has no voice databases"; break
+        if not j.get("ok"):
+            fails += 1; n = 2
+            if fails >= 5: why = "the move call failed 5 times"; break
+            sleep(5); continue
+        fails = 0; moved += j.get("moved", 0); bad += j.get("bad", 0); after = j.get("last") or after
+        if not j.get("more"): why = "daily limit, the rest on the next deploy" if j.get("why") == "daily" else "done"; break
+    ok = not bad and why in ("done", "daily limit, the rest on the next deploy", "call limit")
+    return ok, "voice move: %d moved, %d not verified (kept in the game database): %s" % (moved, bad, why)
+
 def preview_bound(cfgs):
     """#1682: pure -> (ok, one line; never an id). cfgs = the Pages project's deployment_configs. A pr-<n> preview runs on the `preview` config:
     it must have its own DB and its own KV (SAVES), neither the production one. Missing or equal = refused (a failed PATCH never deploys on a guess)."""
@@ -250,6 +300,8 @@ def preview_bound(cfgs):
     if not vkv: return False, "preview config has no KV (SAVES): refused, no deploy"
     if vdb == pdb: return False, "preview config is bound to the production database: refused, no deploy"
     if vkv == pkv: return False, "preview config is bound to the production KV: refused, no deploy"
+    def all_d1(c): return {(v or {}).get("id") for v in (((cfgs or {}).get(c) or {}).get("d1_databases") or {}).values() if (v or {}).get("id")}
+    if all_d1("production") & all_d1("preview"): return False, "preview config is bound to a production database: refused, no deploy"   # #5789 also the voice databases
     return True, "preview config has its own database + KV"
 
 def previewguard(env):
@@ -520,6 +572,10 @@ def main(argv, attempted=attempted_cache):
         print(a, i); return 0
     if len(argv) == 2 and argv[0] == "bind":
         ok, line = bind(os.environ, argv[1]); print(line, file=sys.stderr); return 0 if ok else 1
+    if len(argv) == 2 and argv[0] == "voice":
+        ok, line = voice(os.environ, argv[1]); print(line, file=sys.stderr if ok else sys.stdout); return 0 if ok else 1
+    if len(argv) == 2 and argv[0] == "voicemove":
+        ok, line = voicemove(argv[1]); _append("GITHUB_STEP_SUMMARY", line + "\n"); print(line); return 0 if ok else 1
     if argv == ["plan"]:
         e = os.environ.get
         sha, why = plan(e("EVENT", ""), e("RUN_SHA", ""), e("MAIN_SHA", ""), e("GREEN_SHA", ""), attempted)
