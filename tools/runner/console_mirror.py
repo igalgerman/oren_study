@@ -274,7 +274,7 @@ def moot_keys(cards, now, cache=None):
     """#4980 -> {key} of the merge cards in `cards` that the shared gh cache (local file, no call) shows moot: the PR merged or closed, or a new head (merge_ok.stale_why).
     Only the main repo's PRs (the cache holds them); an old cache, a PR the cache does not hold, or a card of another repo is never called moot (the mirror's live check decides)."""
     import merge_ok as MOK, ghcache
-    c = ghcache.load() if cache is None else cache
+    c = ghcache.view() if cache is None else cache
     if not isinstance(c, dict) or now - (c.get("ts") or 0) > PRS_FRESH_S: return set()
     prs = {p.get("number"): p for p in c.get("prs") or [] if isinstance(p, dict)}
     out = set()
