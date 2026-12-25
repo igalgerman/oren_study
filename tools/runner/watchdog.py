@@ -503,6 +503,7 @@ def check_lanes(ts):
     ready = [i for i, _ in R.pass_now(issues, refuse=refuse_unreadable(waits, budget_s=LANE_READ_BUDGET_S, unknown_ok=True))]   # #3949: slow or refused GitHub reads never stop a pass from starting     # #2001: an issue whose PR waits (merge-OK hold, no step) is no candidate and takes no slot; #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
     if not ready: note_all_refused(issues)          # #5056: before the extra slot's check (it runs pass_choice again)
     ready = ready or __import__("provider_run").extra_ready(R, issues, refuse_unreadable(lambda n: R.pr_waits(n), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))      # #5098: nothing for Claude, maybe one for the extra slot
+    ready = ready + R.after_pending(issues)      # #5562: a merge outside a run needs a pass for its closing step, with no start
     if not ready: return
     key, now = tuple(sorted(i["number"] for i in ready)), time.time()
     last = last_pass_start()
@@ -1091,6 +1092,7 @@ def nightly_tick():
     import tool_update; tool_update.tick(time.time(), tool_update.Sys(), alarm, log)   # #4144: daily Claude Code + Codex update
     import starts_per_pr; starts_per_pr.tick(log)   # #1825: once a day, usage line + starts per merged PR on the daily retro issue
     import usage_review; usage_review.tick(tell, log, alarm)   # #1483: weekly usage review (one Opus agent), first run 3 Dec
+    import reviewer_eval; reviewer_eval.tick(alarm, log)   # #5905: the reviewer eval set, only after its prompt, model or effort changed
 
 def parked_tick():
     """#282, once an hour: orphaned batch members / due polish lists get ready-for-agent; parked later/manual -> the orchestrator."""
@@ -3602,6 +3604,8 @@ def d1_meter_tick():
     import d1_meter_tick as DT; importlib.reload(DT)
     r = DT.tick(alarm=alarm)
     if not r.get("ok") and not r.get("skipped"): log(f"d1_meter_tick: {r.get('error', 'failed')}")
+    try: DT.size_tick(alarm=alarm)      # #5789: once a day, 80 percent of one database's 500 MB
+    except Exception as e: log(f"d1_size: {type(e).__name__}")
     try: DT.hourly()      # #3419: one rows_read line per hour in the private data folder
     except Exception as e: log(f"d1_hourly: {type(e).__name__}")
 
