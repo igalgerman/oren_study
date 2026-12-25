@@ -38,11 +38,13 @@ function listed(w, prev, next, say) {   // prev, next: the neighbour with only a
   if (w === 'שמונה' && next === 'עשרה') return ['שְׁמוֹנֶה'];
   return Object.hasOwn(say, w) ? say[w].split('|') : null;
 }
+/* the same word in full and in short spelling: one only leaves letters out (שלש = שלוש, but שליש is another word) */
+const within = (a, b) => { let i = 0; for (const c of b) if (c === a[i]) i++; return i === a.length; }, spelling = (a, b) => within(a, b) || within(b, a);
 function reading(t, n, words) {
   const say = words.say, nfd = Object.fromEntries(Object.entries(say).map(([k, v]) => [k.normalize('NFD'), v]));
   const said = heNum(t), W = [...said.matchAll(/[\u05D0-\u05EA]+/g)], A = tokens(n); let j = 0;
   return W.map((m, i) => { const w = m[0], joined = k => W[k] && W[k + 1] && said.slice(W[k].index + W[k][0].length, W[k + 1].index) === ' ';
-    const k = mat(w) ? A.slice(j, j + 4).findIndex(a => mat(a) === mat(w) && (plain(a).endsWith('ו') || !w.endsWith('ו'))) : A.slice(j, j + 2).findIndex(a => plain(a) === w);
+    const k = mat(w) ? A.slice(j, j + 4).findIndex(a => mat(a) === mat(w) && spelling(plain(a), w) && (plain(a).endsWith('ו') || !w.endsWith('ו'))) : A.slice(j, j + 2).findIndex(a => plain(a) === w);
     if (k >= 0) { const a = A[j + k]; j += k + 1; if (/[\u05B0-\u05BC\u05C7]/.test(a)) return { w, n: (nfd[a.normalize('NFD')] || a).split('|') }; }
     const prev = joined(i - 1) ? W[i - 1][0] : '', next = joined(i) ? W[i + 1][0] : '';
     const own = listed(w, prev, next, say); if (own) return { w, n: own };
@@ -65,9 +67,11 @@ const sub = (a, b) => a === b ? 0 : VOWEL.includes(a) !== VOWEL.includes(b) ? 1.
 function align(P, H) {   // P = one list of sounds a word (null = no reading: takes any sounds)
   const T = P.flatMap((p, w) => p === null ? [{ w, any: 1 }] : [...p].map((c, i) => ({ w, c, first: i === 0 }))), n = T.length, m = H.length;
   const insc = (i, c) => T[i - 1] && T[i - 1].any ? 0.01 : c === 'e' || c === 'j' ? 0.25 : 1;                 // a shva may be said as e
+  /* a sound left out: free when the word before ends in it ("shita achadot" is said, and written by sounds(), as one a) */
+  const delc = i => { const t = T[i - 1], q = T[i - 2]; return t.any ? 0 : t.first && q && !q.any && q.c === t.c ? 0.01 : 1; };
   const D = Array.from({ length: n + 1 }, () => new Float64Array(m + 1));
   for (let i = 0; i <= n; i++) for (let j = 0; j <= m; j++) { if (!i && !j) continue; let b = Infinity;
-    if (i) b = D[i - 1][j] + (T[i - 1].any ? 0 : 1);
+    if (i) b = D[i - 1][j] + delc(i);
     if (j) b = Math.min(b, D[i][j - 1] + insc(i, H[j - 1]));
     if (i && j && !T[i - 1].any) b = Math.min(b, D[i - 1][j - 1] + sub(T[i - 1].c, H[j - 1]));
     D[i][j] = b; }
@@ -76,7 +80,7 @@ function align(P, H) {   // P = one list of sounds a word (null = no reading: ta
     if (i && j && !t.any && eq(D[i][j], D[i - 1][j - 1] + sub(t.c, H[j - 1]))) { const s = sub(t.c, H[j - 1]); err[t.w] += s; i--; j--; }
     else if (j && eq(D[i][j], D[i][j - 1] + insc(i, H[j - 1]))) { const inside = i && i < n && T[i].w === t.w, c = insc(i, H[j - 1]);
       if (inside) err[t.w] += c; else if (!(t && t.any) && !(T[i] && T[i].any)) gap.set(i, (gap.get(i) || 0) + 1); j--; }
-    else { if (!t.any) err[t.w] += 1; i--; } }
+    else { err[t.w] += delc(i); i--; } }
   return { cost: D[n][m], err, gap: [...gap.values()] };
 }
 function judge(words, heard, limit = LIMIT) {
@@ -94,13 +98,17 @@ function judge(words, heard, limit = LIMIT) {
 /* ---- 3. the measurement against the parent's marks: rows {good, passed} ---- */
 function measure(rows) {
   const B = rows.filter(r => !r.good), G = rows.filter(r => r.good), caught = B.filter(r => !r.passed).length, alarms = G.filter(r => !r.passed).length;
-  return { bad: B.length, caught, good: G.length, alarms, pass: B.length > 0 && G.length > 0 && caught >= 0.9 * B.length && alarms <= 0.1 * G.length };
+  const few = B.length < 10 || G.length < 10;   // "9 of 10" needs ten
+  return { bad: B.length, caught, good: G.length, alarms, few, pass: !few && caught >= 0.9 * B.length && alarms <= 0.1 * G.length };
 }
 
 /* the parent's marks as evidence: the newest mark of each Hebrew clip; remade(x) = the clip was made again after the mark, so it is not what he heard */
 function marked(marks, remade = () => false) { const by = new Map();
   for (const x of [...marks].sort((a, b) => (a.at || 0) - (b.at || 0))) if (x.v.startsWith('he-')) by.set(x.v + '|' + x.r + '|' + x.t, x);
   return [...by.values()].filter(x => !remade(x)).map(x => ({ t: x.t, v: x.v, r: x.r, good: !!x.ok })); }
+
+/* was the clip of this bad mark probably made again since? a word he flagged is in the site's dictionary now, or he chose a spelling for a word of it later */
+const repaired = (x, dict, votes) => !x.ok && ((x.w || []).some(w => Object.hasOwn(dict, w)) || Object.entries(votes).some(([k, v]) => ((v && v.at) || 0) > (x.at || 0) && tokens(x.t).map(plain).includes(plain(k.split('#')[0]))));
 
 /* the author's nikud of a sent text, from the pairs pregen keeps on this machine (nikud.js): the pair itself, or the same sentence with other numbers */
 function nikudOf(pairs) { const by = new Map(), shape = new Map(), num = s => s.replace(/\d+/g, '#');
@@ -140,4 +148,4 @@ function ear({ python = process.env.VOICE_PY || 'python3', env = process.env } =
   return { target: L => ask({ target: L }), hear: b => ask({ hear: b.toString('base64') }), close: () => p.stdin.end() };
 }
 
-module.exports = { plain, tokens, mat, variants, heNum, reading, missingSay, sounds, targets, judge, measure, marked, nikudOf, checkClip, ear };
+module.exports = { plain, tokens, mat, variants, heNum, reading, missingSay, sounds, targets, judge, measure, marked, repaired, nikudOf, checkClip, ear };

@@ -9,6 +9,7 @@ const say = (t, n) => V.reading(t, n, WORDS), forms = (t, n) => say(t, n).map(x 
   ok('each spoken word takes the author\'s nikud, also in full spelling', forms('חילוק עים שארית', 'חִלּוּק עִם שְׁאֵרִית') === 'חִלּוּק עִם שְׁאֵרִית', forms('חילוק עים שארית', 'חִלּוּק עִם שְׁאֵרִית'));
   ok('a command said in the plural takes the word list, not the author\'s singular', forms('לחצו על הכפתור', 'לְחַץ עַל הַכַּפְתּוֹר') === 'לַחֲצוּ עַל הַכַּפְתּוֹר', forms('לחצו על הכפתור', 'לְחַץ עַל הַכַּפְתּוֹר'));
   ok('numbers: digits get their reading, with a joined prefix', forms('יש 4 עשרות ו- 2 אחדות', 'יֵשׁ 4 עֲשָׂרוֹת וְ- 2 אֲחָדוֹת') === 'יֵשׁ אַרְבַּע עֲשָׂרוֹת וּשְׁתֵּי אֲחָדוֹת', forms('יש 4 עשרות ו- 2 אחדות', 'יֵשׁ 4 עֲשָׂרוֹת וְ- 2 אֲחָדוֹת'));
+  ok('a number word never takes the nikud of another word with the same consonants', forms('חצי, 3 ← שליש', 'חֲצִי, 3 ← שְׁלִישׁ') === 'חֲצִי שָׁלוֹשׁ שְׁלִישׁ', forms('חצי, 3 ← שליש', 'חֲצִי, 3 ← שְׁלִישׁ'));
   ok('ten alone, and ten inside eleven, are read differently', forms('עשר ועוד אחד עשר', 'x') === 'עֶשֶׂר וְעוֹד אֶחָד עָשָׂר', forms('עשר ועוד אחד עשר', 'x'));
   ok('every number 0-1000 and every plural command has a reading', !V.missingSay(WORDS).length, V.missingSay(WORDS).join(' '));
   ok('a word with no nikud and no entry has no reading (never guessed)', say('גלגל', 'גלגל')[0].n === null);
@@ -21,6 +22,8 @@ const say = (t, n) => V.reading(t, n, WORDS), forms = (t, n) => say(t, n).map(x 
   ok('a missing word fails', (r => !r.ok && r.missing.join() === '1')(j('sifʁat')), JSON.stringify(j('sifʁat')));
   ok('an extra word fails', (r => !r.ok && r.extra === 1 && !r.wrong.length)(j('sifʁat ʃaloʃ haʔaχadot')), JSON.stringify(j('sifʁat ʃaloʃ haʔaχadot')));
   ok('silence fails', !j('').ok);
+  const J = V.targets([{ w: 'שיטה', n: ['a'] }, { w: 'אחדות', n: ['b'] }], [['ʃitˈa'], ['ʔaχadˈot']]);
+  ok('two words that meet in the same sound are said as one: right; a sound missing elsewhere is still wrong', V.judge(J, 'ʃitˈa ʔaχadˈot').ok && V.judge(J, 'ʃitaχadot').ok && !V.judge(J, 'ʃita ʔaχdot').ok && !V.judge(J, 'ʃit ʔχadot').ok);
   const P = V.targets([{ w: 'פעמה', n: ['x'] }], [['pʔamˈa']]);
   ok('a shva said as e is not an error, another vowel is', V.judge(P, 'peʔama').ok && !V.judge(P, 'poʔama').ok);
   const U = V.targets([{ w: 'גלגל', n: null }, { w: 'גדול', n: ['x'] }], [null, ['ɡadˈol']]);
@@ -34,7 +37,7 @@ const say = (t, n) => V.reading(t, n, WORDS), forms = (t, n) => say(t, n).map(x 
   ok('9 of 10 bad caught and 1 of 10 good flagged is a pass', m.pass && m.caught === 9 && m.bad === 10 && m.alarms === 1 && m.good === 10, JSON.stringify(m));
   ok('8 of 10 caught is a fail', !V.measure([...many(8, row(false, false)), ...many(2, row(false, true)), ...many(10, row(true, true))]).pass);
   ok('2 of 10 false alarms is a fail', !V.measure([...many(10, row(false, false)), ...many(8, row(true, true)), ...many(2, row(true, false))]).pass);
-  ok('no marks is never a pass', !V.measure([]).pass && !V.measure(many(5, row(false, false))).pass);
+  ok('fewer than 10 bad or 10 good marks is never a pass, and says so', [[], many(5, row(false, false)), [...many(9, row(false, false)), ...many(30, row(true, true))], [...many(30, row(false, false)), ...many(9, row(true, true))]].every(L => (m => !m.pass && m.few)(V.measure(L))) && !m.few);
 
   /* 4. one clip: heard, made again in another input form, or listed for a person. The clip is fake: its bytes are the sounds it says */
   const IPA = { 'סִפְרַת': 'sifʁˈat', 'הָאֲחָדוֹת': 'haʔaχadˈot' }, BAD = 'sifʁat haʔaχdut', GOOD = 'sifʁat haʔaχadot';
@@ -60,6 +63,10 @@ const say = (t, n) => V.reading(t, n, WORDS), forms = (t, n) => say(t, n).map(x 
   const M = V.marked([{ t: 'א', v: 'he-x', r: 0.9, ok: false, at: 1 }, { t: 'א', v: 'he-x', r: 0.9, ok: true, at: 2 }, { t: 'ב', v: 'he-x', r: 0.9, ok: false, at: 3 }, { t: 'cat', v: 'en-x', r: 0.85, ok: true, at: 4 }], x => x.t === 'ב');
   ok('marks: newest per clip, Hebrew only, remade clips left out', M.length === 1 && M[0].t === 'א' && M[0].good === true, JSON.stringify(M));
 
+  ok('marks: a bad mark whose word was corrected later is no evidence (the clip was made again), a good one stays', V.repaired({ t: 'ספרת האחדות', w: ['האחדות'], ok: false, at: 5 }, { 'האחדות': 'x' }, {}) && V.repaired({ t: 'ספרת האחדות', w: [], ok: false, at: 5 }, {}, { 'ספרת#1': { v: 'y', at: 9 } })
+    && !V.repaired({ t: 'ספרת האחדות', w: [], ok: false, at: 5 }, { 'שלום': 'x' }, { 'ספרת': { v: 'y', at: 3 } }) && !V.repaired({ t: 'ספרת האחדות', w: [], ok: true, at: 5 }, { 'האחדות': 'x' }, {}));
+  ok('every older marked sentence has a reading for its words, and its nikud gives the same consonants', Object.entries(require('../voice-marked.json').nikud).every(([t, n]) => V.mat(t) === V.mat(n) && say(t, n).filter(x => !x.n).length <= 1));
+
   /* 7. the python side: one JSON line in, one out; its errors carry no text */
   const D = fs.mkdtempSync(path.join(os.tmpdir(), 'vl-')); fs.mkdirSync(path.join(D, 'phonikud'));
   fs.writeFileSync(path.join(D, 'phonikud', '__init__.py'), 'def phonemize(t, **k):\n    if t == "boom": raise ValueError("secret " + t)\n    return "<" + t + ">"\n');
@@ -83,19 +90,20 @@ class WhisperModel:
   /* 8. the real command on a fake site: measure first, then check, store and list; the output holds counts and short ids only */
   const http = require('http'), cp = require('child_process'), GOODMARK = 'שלום', V0 = 'he-IL-Chirp3-HD-Kore';
   const cli = async (badHeard, args) => { const H = fs.mkdtempSync(path.join(os.tmpdir(), 'vlh-')), seen = { try: [], fix: [], review: null, other: [] };
-    const clips = { [T1]: BAD, [GOODMARK]: 'ʃalom', 'ספרת': badHeard }, SAID = [T1, GOODMARK].map(t => ({ t, v: V0, r: 0.9 }));
+    const G10 = [...'אבגדהוזחטי'].map(c => 'שלום ' + c), B10 = [...'אבגדהוזחטי'].map(c => 'ספרת ' + c), clips = { [T1]: BAD, [GOODMARK]: 'ʃalom' }; G10.forEach(t => clips[t] = 'ʃalom'); B10.forEach(t => clips[t] = badHeard); const SAID = [T1, GOODMARK].map(t => ({ t, v: V0, r: 0.9 }));
     const srv = http.createServer((q, a) => { const u = new URL(q.url, 'http://x'), t = u.searchParams.get('t'); let b = ''; q.on('data', d => b += d).on('end', () => {
       const J = o => { a.setHeader('content-type', 'application/json'); a.end(JSON.stringify(o)); }, A = x => { a.setHeader('content-type', 'audio/mpeg'); a.end(x); };
       if (u.pathname === '/api/tts') { if (!q.headers['x-cache-only'] || !clips[t]) { a.statusCode = 404; return J({ ok: false }); } return A(clips[t]); }
       if (u.pathname === '/api/tts/try') { seen.try.push(t); return A(GOOD); }
       if (u.pathname === '/api/tts/fix' && q.method === 'POST') { const o = JSON.parse(b); seen.fix.push(o); clips[o.t] = GOOD; return J({ ok: true, changed: 1 }); }
-      if (u.pathname === '/api/tts/listen/data') return J({ votes: {}, choose: [], marks: [{ t: GOODMARK, v: V0, r: 0.9, ok: true, at: 1 }, { t: 'ספרת', v: V0, r: 0.9, ok: false, at: 1 }] });
+      if (u.pathname === '/api/tts/listen/data') return J({ votes: {}, choose: [], marks: [...G10.map(t => ({ t, v: V0, r: 0.9, ok: true, at: 1 })), ...B10.map(t => ({ t, v: V0, r: 0.9, ok: false, at: 1 }))] });
+      if (u.pathname === '/api/tts/fix') return J({});
       if (u.pathname === '/api/tts/review' && q.method === 'POST') { seen.review = JSON.parse(b); return J({ ok: true }); }
       seen.other.push(u.pathname); J({ ok: true }); }); });
     await new Promise(r => srv.listen(0, '127.0.0.1', r));
     const w = (f, o) => { f = path.join(H, f); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof o === 'string' ? o : JSON.stringify(o)); };
     w('.cache/oren-pregen/said.json', SAID); w('.cache/oren-pregen/said.kind', 'real');
-    w('.cache/oren-pregen-nikud/pairs.json', { key: 'k', pairs: [{ t: T1, v: V0, r: 0.9, n: N1 }, { t: GOODMARK, v: V0, r: 0.9, n: 'שָׁלוֹם' }, { t: 'ספרת', v: V0, r: 0.9, n: 'סִפְרַת' }] });
+    w('.cache/oren-pregen-nikud/pairs.json', { key: 'k', pairs: [{ t: T1, v: V0, r: 0.9, n: N1 }, { t: GOODMARK, v: V0, r: 0.9, n: 'שָׁלוֹם' }, ...G10.map(t => ({ t, v: V0, r: 0.9, n: 'שָׁלוֹם ' + t.slice(-1) })), ...B10.map(t => ({ t, v: V0, r: 0.9, n: 'סִפְרַת ' + t.slice(-1) }))] });
     w('py/phonikud/__init__.py', 'M = ' + JSON.stringify({ ...IPA, 'שָׁלוֹם': 'ʃalˈom' }) + '\ndef phonemize(t, **k): return M[t]\n');
     w('py/faster_whisper.py', 'class S:\n    def __init__(s, t): s.text = t\nclass WhisperModel:\n    def __init__(s, *a, **k): pass\n    def transcribe(s, f, **k): return [S(f.read().decode())], None\n');
     const env = { ...process.env, HOME: H, USERPROFILE: H, PYTHONPATH: path.join(H, 'py'), SITE: 'http://127.0.0.1:' + srv.address().port, VOICE_PY: 'python3' };
@@ -105,9 +113,9 @@ class WhisperModel:
     fs.rmSync(H, { recursive: true, force: true }); return { out, code, seen, priv }; };
   const [run1, run2, run3] = await Promise.all([cli('sifʁut', ['--local']), cli('sifʁat', ['--local']), cli('sifʁut', ['--local', '--measure'])]);
   ok('--local: the measurement passes, the wrong clip is made again in another form and stored', run1.code === 0 && /measure: PASS/.test(run1.out) && run1.seen.try[0] === 'ספרת הָאֲחָדוֹת' && run1.seen.fix.length === 1 && run1.seen.fix[0].only['האחדות'] === 'הָאֲחָדוֹת', run1.out + JSON.stringify(run1.seen));
-  ok('--local: both numbers are the first line of the parent\'s review page', run1.seen.review && /1 מתוך 1/.test(run1.seen.review[0].n) && /0 מתוך 1/.test(run1.seen.review[0].n) && run1.seen.review[0].st === 'ok', JSON.stringify(run1.seen.review));
+  ok('--local: both numbers are the first line of the parent\'s review page', run1.seen.review && /10 מתוך 10/.test(run1.seen.review[0].n) && /0 מתוך 10/.test(run1.seen.review[0].n) && run1.seen.review[0].st === 'ok', JSON.stringify(run1.seen.review));
   ok('--local: a measurement that fails changes no clip and lists none, only its numbers are shown', run2.code === 1 && /measure: FAIL/.test(run2.out) && !run2.seen.try.length && !run2.seen.fix.length && run2.seen.review && run2.seen.review.length === 1 && run2.seen.review[0].st === 'bad', run2.out + JSON.stringify(run2.seen));
-  ok('--measure: numbers in the private file, nothing written to the site', run3.code === 0 && run3.priv && run3.priv.bad === 1 && run3.priv.caught === 1 && run3.priv.good === 1 && run3.priv.alarms === 0 && !run3.seen.fix.length && !run3.seen.review, run3.out + JSON.stringify(run3.priv));
+  ok('--measure: numbers in the private file, nothing written to the site', run3.code === 0 && run3.priv && run3.priv.bad === 10 && run3.priv.caught === 10 && run3.priv.good === 10 && run3.priv.alarms === 0 && !run3.seen.fix.length && !run3.seen.review, run3.out + JSON.stringify(run3.priv));
   ok('output: counts and short ids only, no Hebrew and no sounds', [run1, run2, run3].every(r => r.out && !/[\u0590-\u05FF]|ʃ|ʁ|sif/.test(r.out)), run1.out + run2.out + run3.out);
   for (const x of res) console.log(x);
   const f = res.filter(x => x.startsWith('FAIL')).length; console.log(`RESULT voicelocal ${res.length - f} ${f}`); process.exit(f ? 1 : 0);

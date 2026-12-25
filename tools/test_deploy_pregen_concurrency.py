@@ -61,5 +61,8 @@ assert not re.search(r"upload-artifact|oren-pregen-nikud", w), "the nikud pairs 
 names, by = steps_of(w)
 save = if_of(by["Save voice check state"])
 assert "steps.vcstate.outcome == 'success'" in save and "github.ref == 'refs/heads/main'" in save, save
-assert "github.ref == 'refs/heads/main'" in if_of(by["Local pronunciation check"]) and by["Measure only (a branch never writes to the site)"].rstrip().endswith("--local --measure")
+m = "Measure against the parent's marks (reads the site only)"
+assert by[m].rstrip().endswith("--local --measure") and names.index("Restore voice check state (#405)") < names.index(m)
+for name in ("Build", "Collect the sentences and their nikud", "Local pronunciation check"):   # only after a pass, only from main (a branch never writes to the site)
+    assert names.index(m) < names.index(name) and if_of(by[name]) == "steps.measure.outcome == 'success' && github.ref == 'refs/heads/main'", name
 print("ok")

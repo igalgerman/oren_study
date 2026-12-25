@@ -265,7 +265,7 @@ async function review() {
   const L = Object.values(S.items).filter(x => ['ok', 'fix', 'bad'].includes(x.st)).map(x => { const f = found(x), note = (x.note || '').split(MARK)[0];
     return { t: x.t, n: x.n || x.t, st: x.st, note: f ? note + MARK + f : note, v: x.v, r: x.r }; });
   const order = { bad: 0, fix: 1, ok: 2 }; L.sort((a, b) => order[a.st] - order[b.st]);
-  const m = S.measure; if (m) L.unshift({ t: '', n: `הבודק המקומי מול הסימונים שלך: ${m.pass ? 'עבר' : 'לא עבר'}. תפס ${m.caught} מתוך ${m.bad} שגויים, אזעקות שווא ${m.alarms} מתוך ${m.good} תקינים`, st: m.pass ? 'ok' : 'bad', note: '' });   // #5761
+  const m = S.measure; if (m) L.unshift({ t: '', n: `הבודק המקומי מול הסימונים שלך: ${m.pass ? 'עבר' : m.few ? 'אין עדיין מספיק סימונים (צריך 10 שגויים ו-10 תקינים)' : 'לא עבר'}. תפס ${m.caught} מתוך ${m.bad} שגויים, אזעקות שווא ${m.alarms} מתוך ${m.good} תקינים`, st: m.pass ? 'ok' : 'bad', note: '' });   // #5761
   const { status, j } = await call('/api/tts/review', L); S.writes++; save();
   log(`review: ${L.length - (m ? 1 : 0)} sentences (${status} ${j && j.ok ? 'ok' : 'failed'}) → ${SITE}/api/tts/review`);
 }
@@ -338,12 +338,13 @@ const localIo = (ear, it, make) => ({ target: L => ear.target(L), hear: b => ear
 const WORDLIST = require('../../voice-words.json'), TRIES = +process.env.TRIES || 60;   // TRIES: clips made to try another input form, a run
 async function local() {
   const NK = require('./nikud.js'); let pairs = []; try { pairs = JSON.parse(fs.readFileSync(path.join(NK.DIR, NK.FILE), 'utf8')).pairs; } catch (e) {}
-  if (!pairs.length) { log('local check: no nikud pairs on this machine: run pregen.js --collect first'); process.exitCode = 1; return; }
-  const nik = VL.nikudOf(pairs), ear = VL.ear(), T0 = Date.now(), late = () => MAX_MIN && Date.now() - T0 > MAX_MIN * 60000; S.local = S.local || {};
+  if (!pairs.length && !arg('--measure')) { log('local check: no nikud pairs on this machine: run pregen.js --collect first'); process.exitCode = 1; return; }
+  const nik = VL.nikudOf(pairs.concat(Object.entries(require('../../voice-marked.json').nikud).map(([t, n]) => ({ t, n })))), ear = VL.ear(), T0 = Date.now(), late = () => MAX_MIN && Date.now() - T0 > MAX_MIN * 60000; S.local = S.local || {};
   try {
-    if (arg('--measure')) { await measureLocal(nik, ear); return; }
     /* only a checker that passed against the parent's marks may change or list clips; its pass holds until the checker changes (the clips it mends are no evidence any more) */
-    if (!(S.measure && S.measure.pass && S.measure.by === checker())) { S.measure = await measureLocal(nik, ear); save(); if (!S.measure || !S.measure.pass) { await review(); return; } }
+    const stands = S.measure && S.measure.pass && S.measure.by === checker();
+    if (!stands) { S.measure = await measureLocal(nik, ear); save(); } else if (arg('--measure')) log('measure: PASS (an earlier run, same checker)');
+    if (arg('--measure')) return; if (!S.measure || !S.measure.pass) { await review(); return; }
     const he = SAID.filter(x => x.v.startsWith('he-') && nik(x.t)), sig = x => sid(nik(x.t)), C = {}; let tries = 0, n = 0;
     const Q = he.filter(x => { const o = S.local[id(x)]; return arg('--again') || !o || o.n !== sig(x) || o.st === 'wait'; });
     log(`local check: ${Q.length} to hear of ${he.length}`);
@@ -361,11 +362,12 @@ const checker = () => sid(['voicelocal.js', 'voicelocal.py'].map(f => fs.readFil
 /* the parent's marks against the local check: the numbers and the clips go to a private file only */
 async function measureLocal(nik, ear) {
   const { j } = await call('/api/tts/listen/data?marks'); if (!j) { log('measure: the site did not answer'); process.exitCode = 1; return; }
-  const L = VL.marked(j.marks || [], x => ['fix'].includes((S.items[id(x)] || {}).st)), rows = [];
+  const dict = (await call('/api/tts/fix')).j; if (!dict) { log('measure: the site did not answer'); process.exitCode = 1; return; }
+  const L = VL.marked(j.marks || [], x => (S.items[id(x)] || {}).st === 'fix' || !x.ok && !!(S.regen || {})[x.t] || VL.repaired(x, dict, j.votes || {})), rows = [];
   for (const x of L) { const n = nik(x.t); if (!n) continue; const r = await VL.checkClip(x.t, n, WORDLIST, localIo(ear, x, false)); if (r.st !== 'none') rows.push({ id: sid(x.t), good: x.good, passed: r.st === 'ok', words: r.words, extra: r.extra, unknown: r.unknown }); }
   const m = VL.measure(rows), dir = '~/.oren/'.replace('~', os.homedir()), file = path.join(dir, 'voicecheck-local.json'); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...m, marks: L.length, judged: rows.length, rows }, null, 1));
-  log(`measure: ${m.pass ? 'PASS' : 'FAIL'} (the numbers: ${arg('--measure') ? file : 'the review page'})`); if (!m.pass) process.exitCode = 1;
+  log(`measure: ${m.pass ? 'PASS' : 'FAIL'}${m.few ? ', too few marks to judge' : ''} (the numbers: ${arg('--measure') ? file : 'the review page'})`); if (!m.pass) process.exitCode = 1;
   return { ...m, by: checker() };
 }
 if (!MAIN) module.exports = { clipOf, localIo, voteScope, variants, diff, todo, lint, report, sweepDue, mayCall, countCall, sweepNote, qday, sigOf, reviewData, seed, bump, S };
