@@ -16,7 +16,7 @@ This replaces any older rule that says otherwise, in any file.
 - Per role:
   - Orchestrator: every turn, scan for green PRs to review/merge, cloud `RESULT:` lines to review, blocked issues to unblock; never end a turn while such work waits.
   - Inbox: give every new issue a P-level, an Acceptance list and a lane yourself; batch small issues (`/batch`); set the model label.
-  - Workers: try at least two approaches before a `QUESTION:`; split independent parts to sub-agents; leave the build green.
+  - Workers: try at least two approaches before a `QUESTION:`; split independent parts to sub-agents when each is big enough to repay its start-up reading; leave the build green.
   - Reviewers: GREEN/BLUE/PURPLE/RED (#149); every RED comes with the concrete fix.
   - Inspector: watch trends and the checkers themselves; fix the system end to end, verify it in real runs.
 
@@ -33,7 +33,6 @@ This replaces any older rule that says otherwise, in any file.
 ## Estimates (ETA) (#951)
 - Any time you write (handoff, state file, reply, comment): run `python3 tools/runner/israel_time.py` and copy its `YYYY-MM-DD HH:MM`. Never `TZ=Asia/Jerusalem date` and never UTC-to-Israel math by hand (#1092).
 - Never guess a time. Run `python3 tools/runner/eta.py <issue...>`: it prints the ETA with its basis and logs it.
-- ETA = now + (ready issues ahead / merges per hour, last 6 h) + (open "Blocked by" chain + itself) x median cycle of the last 20 merged issues of its kind.
 - Always say the basis in a few words ("3 ahead, ~4 merges/h, 1 cycle ~2 h -> today ~21:00"). No numbers = no estimate.
 - Owner OKs and preview days are named separately, never hidden inside a guess.
 
@@ -42,7 +41,7 @@ This replaces any older rule that says otherwise, in any file.
 - Do not add a feature, option, button or setting unless it was asked for or is clearly needed. No features "just to add".
 - Prefer removing over adding. Fewer buttons, fewer choices, uncluttered screens.
 - One clear main action per screen for the kid (age 6-7, new to computers, very smart).
-- When unsure whether something is needed — ask, or leave it out.
+- When unsure whether something is needed, leave it out.
 
 ## Rules that hold on every screen (#745)
 - An issue about something that must hold on every screen (voice, back/forward, help) gets this Acceptance point: "an automatic test walks every screen and fails with the list of screens that break the rule". Use the helper `oren2/tests/walk.js`.
@@ -51,14 +50,14 @@ This replaces any older rule that says otherwise, in any file.
 - Play data never goes to GitHub: the play log, play numbers, the kid's answers or words, session recordings and per-day summaries are written ONLY to the private data folder of `tools/playlog.py` (its `HOME`), never to an issue, PR, comment, label, commit or file in this repo. A finding posted to GitHub is a conclusion about the game, as a task or proposal ('make mission X easier'), with no raw numbers, answers, minutes per day or quoted words of the kid. Cloud sessions post only the conclusion line. CI: `tools/test_no_playdata_to_github.py` (#786).
 
 ## Language
-- Talk to the user in English.
+- Talk to the user in English (question cards are in Hebrew).
 - Kid-facing text in Hebrew with correct nikud; parent-facing text can be without nikud.
 
 ## Content
 - Original characters and art only (no copyrighted characters/brands, even if the kid likes them).
 
 ## Project layout
-- `oren2/` — the main game. Edit `talents.js`, `talents.css`, `arcade.js`, `arcade.css` and the core in `core.html` (#791: `index.html` is a build output now, never edit it), then run `python3 build_talents.py`.
+- `oren2/` — the main game. Edit `talents.js`, `talents.css`, `arcade.js`, `arcade.css` and the core in `core.html` (#791: `index.html` is a build output now, never edit it), then run `python3 oren2/build_talents.py`.
 - The kid's name is never written in the game source (#791): write the token `{{KID_NAME}}` (Hebrew), `{{KID_NAME_NIKUD}}` (with nikud) or `{{KID_NAME_EN}}`, a prefix inside it (`{{KID_NAME|ל}}`, `{{KID_NAME_NIKUD|לְ}}`; the list: `oren2/kidname.json`); tests use the dummy name the build fills in. CI (`kidname` workflow) fails on the real name.
 - Tests: `oren2/tests/run.sh` runs in CI (GitHub Actions) and cloud sessions only, never on the owner's PC (#284: it refuses there).
 - Publish: the committed built copies (`oren2/index.html`, `oren2/cf/public/`) hold the DUMMY build (#791); the deploy job builds the real one from the `KID_NAME` secret. The Claude artifact from `oren2/index.html` (dummy name); the website via `oren2/cf/tools/deploy.sh` (Cloudflare Pages, project `oren-game`).
@@ -76,7 +75,7 @@ Several Claude sessions may work at once. Read `FLOW.md` (rules) — the owner's
 
 ## One backlog, no duplicates (every session: orchestrator, intake/grill-me, workers)
 - The only source of truth for work is GitHub issues in igalgerman/oren_study (open AND closed). Before creating any issue or starting any work:
-  `gh issue list -R igalgerman/oren_study --state all --limit 200 --json number,title,state,labels` and read the related ones.
+  `gh issue list -R igalgerman/oren_study --state all --limit 200 --json number,title,state,labels` and read the related ones. For older ones add `--search "<key word>"`, one word at a time.
 - Already exists (open or done)? Don't create it again — add a comment to that issue instead, or reopen it.
 - `Blocked by: #n` is only for a real dependency, never for a shared screen or file (the start rule keeps two runs on one file apart, #5268); `tools/file.py issue` only notes the overlap.
 - Everything that touches the core gets the `core` label (core limit: FLOW.md 'Lanes').
