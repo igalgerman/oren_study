@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "queued_ci", "late_tester", "slow_budget_gate")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "queued_ci", "late_tester", "slow_budget_gate", "overloaded")
 
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
 SCENARIOS += ("shared_pr_fix",)      # #5913
@@ -585,6 +585,17 @@ def slow_budget_gate():
     ghcache.budget.observe("owner", 1500, 5000)      # 30% left: slow
     assert R.tests_gate(7, 5, sleep=slept.append, max_wait_s=1200) is None and len(slept) == 1, slept
 
+def overloaded():
+    """#5847 (24 Dec): 1.67 GB and 33 threads: hung steps do not pile up, and a watchdog over its memory limit restarts with exactly one alarm."""
+    import procs
+    exits, hang, raised = [], threading.Event(), []
+    W._exit, procs.rss_mb = exits.append, lambda pid=None: 1670
+    W.alarm = lambda rule, subject, text, **k: raised.append(rule)
+    for i in range(12): W.step(f"hang{i}", lambda: threading.Event().wait() if hang.is_set() else hang.wait(), limit=0.05)
+    assert W.live_steps() == W.MAX_LIVE_STEPS, W.live_steps()
+    W.memory_tick(); assert exits == []
+    W.memory_tick(); assert exits == [3] and raised == ["OVERLOAD"], (exits, raised)
+    hang.set()
 
 def queued_ci():
     """#5829 (24 Dec): the CI checks of a reviewed PR wait in GitHub's queue for 3 hours: five tasks were marked 'CI timed out' that day. The real CI wait keeps

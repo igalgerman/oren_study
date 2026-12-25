@@ -260,6 +260,7 @@ STATE_FILES = {
     "pass_start.json": _last_pass,
     "sweep_seen.json": _sweep,
     "watchdog_self_restart.json": _self_restart,
+    "mem_restarts.json": lambda: m("watchdog").restarts_today(NOW),      # #5847
     "model_starts.json": _starts,
     "gh_budget.json": call("budget", "_load"),
     "gh_budget_watch.json": lambda: m("budget_watch")._load(RUNS),
