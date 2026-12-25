@@ -1,6 +1,7 @@
 def scenario():
     """#5892 (24 Dec): GitHub refused the PR comments and commits in the cache refresh; the kept comments ended with the FIX of an older head, so an approved head got a
     fix round with nothing to push and ended STUCK. The cache leaves such a PR to GitHub, and the run reads the verdict of the head from GitHub before a fix round."""
+    global R, T0, ghcache, iso, json
     said = lambda body, t: {"body": body, "createdAt": iso(t), "author": {"login": "igalgerman"}}
     old = said(R.precheck.verdict_text(["CI check failed: tools"]), T0 - 9000)
     pr = {"number": 9, "headRefOid": "a" * 40, "mergeable": "MERGEABLE", "updatedAt": iso(T0)}

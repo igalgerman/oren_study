@@ -1,5 +1,6 @@
 def scenario():
     """#5937 (25 Dec): reviewed, green owner-merge PRs with no owner-only reason got an owner card and no approver. The merge-gap pass starts ONE approver per head."""
+    global CLOCK, R, T0, W, alarm_keys, iso, steady
     import mergegap, review_log
     steady()
     head, started, cards = "a" * 40, [], []

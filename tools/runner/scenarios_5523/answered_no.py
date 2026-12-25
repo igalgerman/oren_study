@@ -2,6 +2,7 @@
 def scenario():
     """#5685 (24 Dec): the owner said 'no: only record it' to a design question, the fix round did that and the approver approved the new head: the gate stayed closed
     on his old 'no' and no card was asked. The sweep asks ONE card for the new head."""
+    global R, alarm_keys, json
     import merge_ok as M, owner_q as OQ
     old, new, me, asked = "a" * 40, "b" * 40, {"login": "igalgerman"}, []
     q = "QUESTION: delete the folders? 1) no: only record it 2) yes"; key = OQ.key_of("#701", q)

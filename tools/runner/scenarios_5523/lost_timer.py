@@ -1,6 +1,7 @@
 def scenario():
     """#5858 (24 Dec): a restart deleted the one-off timer that was to end a temporary override. Now the end time is a file: a watchdog
     that starts long after it (nothing in memory) puts the value back in the file and in its own settings, once."""
+    global CLOCK, Path, R, W, WORLD, alarm_keys, sys, tempfile
     import localcfg, tomllib
     h = Path(tempfile.mkdtemp(prefix="tmpo-"))
     (h / "config.toml").write_text("budget_zero = true\n", encoding="utf-8")

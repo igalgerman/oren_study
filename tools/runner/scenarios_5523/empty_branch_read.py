@@ -1,6 +1,7 @@
 def scenario():
     """#5851 (25 Dec): two tasks were blocked at the fix round with 'the head branch of PR #n is unreadable'; a read a moment later worked. GitHub answers once with an empty body:
     the retry must reach GitHub, not the empty answer kept by the pass memo or the ETag store."""
+    global R, REAL_GH, REAL_RUN, ghcache, subprocess
     asked, healthy = [], []
     def fake(argv, *a, **k):
         a_, done = [str(x) for x in argv], lambda rc, out="", err="": subprocess.CompletedProcess(argv, rc, out, err)
