@@ -1029,6 +1029,18 @@ def merge_reads():
     try: yield
     finally: _MERGE.n -= 1
 
+_FAIL = threading.local()      # #5685: .last = (rc, text) of this thread's last failed gh call since the caller set it to None
+
+def note_fail(is_gh, rc, out):
+    """#5685: remember a failed gh call, so a tool can name the real reason of its failed read (card_now). -> out, unchanged."""
+    if is_gh and rc: _FAIL.last = (rc, out)
+    return out
+
+def last_fail(clear=False):
+    got = getattr(_FAIL, "last", None)
+    if clear: _FAIL.last = None
+    return got
+
 def read_allowed(cmd, who="app", now=None):
     """#1104/#1610: the budget guard of one gh call: (True, '') or (False, why). Writes, the cache refresh and the free rate_limit
     read are never slowed; a merge-path read (merge_reads) only by the critical rule."""
