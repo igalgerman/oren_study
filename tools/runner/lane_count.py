@@ -87,6 +87,9 @@ def sweep_fix_locks(runs, now, comments_of):
                 since = datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                 if any(c.get("createdAt", "") >= since and any(l.strip().startswith("RESULT:") for l in (c.get("body") or "").splitlines()) for c in cs):
                     f.unlink(missing_ok=True); gone.add(n)
+                    for c in (Path(runs) / "fixlock" / "pr").glob("*.json"):      # #5913: its shared-PR claim is no running round any more
+                        cd = json.loads(c.read_text(encoding="utf-8"))
+                        if cd.get("n") == n: c.write_text(json.dumps({**cd, "open": False}), encoding="utf-8")
             except Exception: continue
     except Exception: pass
     return sorted(gone)
