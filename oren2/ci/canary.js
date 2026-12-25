@@ -40,7 +40,7 @@ async function runCanary(chromium, base, opts = {}) {
     try {
       const ctx = await b.newContext({ ...prof, serviceWorkers: 'block' });
       await ctx.route('**/api/**', r => { const u = r.request().url();
-        if (/\/api\/tts(\?|\/status)/.test(u)) return r.continue();              // the clips themselves: the real thing
+        if (/\/api\/tts(\?|\/status)/.test(u)) return r.continue({ headers: { ...r.request().headers(), 'x-walk': '1' } });   // the clips themselves: the real thing; #5789 recorded ones only, a walk adds none (429 = a note)
         return r.fulfill({ status: /\/api\/save\//.test(u) && r.request().method() === 'GET' ? 404 : 200, contentType: 'application/json', body: '{"ok":true}' }); });
       if (opts.setup) await opts.setup(ctx);
       await ctx.addInitScript(() => {
@@ -60,7 +60,7 @@ async function runCanary(chromium, base, opts = {}) {
           try { rec.bytes = (await r.body()).length; } catch (e) {}
           // #3805: a 429 is asked again with growing waits (the budget may be a short burst limit); the clip counts as loaded if a retry gets it
           if (rec.status === 429) rec.was429 = true;
-          for (let i = 0; rec.status === 429 && i < retryMs.length && !p.isClosed(); i++) { await sleep(retryMs[i]);
+          for (let i = 0; rec.status === 429 && r.headers()['x-voice'] !== 'walk' && i < retryMs.length && !p.isClosed(); i++) { await sleep(retryMs[i]);
             try { const n = await p.evaluate(async u => { const x = await fetch(u, { headers: { 'x-canary-retry': '1' } }); return { status: x.status, type: x.headers.get('content-type') || '', bytes: (await x.arrayBuffer()).byteLength }; }, u); Object.assign(rec, n); } catch (e) { break; } }
           loads.push(rec); })()); });
       await p.goto(base + '/?auto=1'); await p.waitForFunction(() => window.OREN && window.TAL && window.TAL.S, null, { timeout: 20000 });
