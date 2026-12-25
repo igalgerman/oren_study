@@ -483,6 +483,12 @@ check(go(env, 31, "fix") == 0 and " resume " not in env.codex.lines[0] and env.s
 (TMP / "runs" / "sessions" / "32.json").write_text(json.dumps({"thread": "x; calc", "task": str(WORK / "ws" / "t32")}), encoding="utf-8")
 (TMP / "runs" / "sessions" / "33.json").write_text(json.dumps({"thread": "ok-1", "task": str(TMP / "elsewhere")}), encoding="utf-8")
 check(T.load_session(env, CFG, 32) == (None, None) and T.load_session(env, CFG, 33) == (None, None), "a bad record is ignored")
+# #5949: checks that could not be read are not "no failing check"; the tester's points still start the fix
+def unread(pr): raise T.pr_rest.ChecksUnread(f"cannot read the checks of PR #{pr}: gh exit 1")
+env = Env(Codex({"b.txt": "fix\n"}), pr=77); env.points = unread
+check(go(env, 20, "fix") == 1 and "cannot read the checks of PR #77" in env.said[-1] and not env.codex.lines, f"a failed check read is said: {env.said}")
+env = Env(Codex({"b.txt": "fix\n"}), pr=77); env.points, env.tester = unread, "the button is red"
+check(go(env, 20, "fix") == 0 and "the button is red" in env.codex.prompt, f"tester points still count: {env.said}")
 # a fix still needs the owner's words and the model/effort
 env = Env(Codex({}), pr=77)
 check(go(env, 20, "fix", quote="") == 1 and "not the owner's start" in env.said[-1] and not env.codex.lines, "a fix without owner words does not start")
