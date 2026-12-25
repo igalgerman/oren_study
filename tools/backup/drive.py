@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#5321 (part of #5303) the daily encrypted backup of tools/backup/backup.py on the owner's Google Drive; the last 14 days are kept (#5490).
   python3 tools/backup/drive.py connect                 once: shows the backup size, asks, then signs in to Drive (a code typed on Google's page). Nothing is uploaded before this
-  python3 tools/backup/drive.py upload                  makes, uploads and checks a backup now (the watchdog does this once a day by itself)
+  python3 tools/backup/drive.py upload                  makes, uploads and checks a backup now (the watchdog starts this once a day, as its own process, #6017)
   python3 tools/backup/drive.py restore --key PRIVATE_KEY [--to DIR] [--overwrite]
         fetches the newest checked backup and restores it as `backup.py restore` does. On a fresh machine this one command also signs in (--to DIR: no settings file yet)
   python3 tools/backup/drive.py test-restore --key PRIVATE_KEY     restores the newest backup to a temp folder, compares it with this machine, prints one line, removes the folder
@@ -9,14 +9,18 @@ A new archive is uploaded, read back, compared and only then marked as checked; 
 removes nothing. Only files named the way this tool names them are removed.
 A run whose file count or bytes are more than 30 % below the last checked run that was not held removes nothing and raises the BACKUP alarm with the counts (#5697).
 The login (OAuth client id + secret from the owner's Google Cloud project, device flow, scope drive.file = only files this tool made) stays in the private folder.
-No checked backup for over 26 h = one alarm (`tick`, run by the watchdog). The secrets are typed, never on a command line, never printed."""
+No checked backup for over 26 h = one alarm (`tick`, run by the watchdog). Every upload, daily or by hand, writes a start line and a result line to watchdog.log, and only
+one runs at a time. The secrets are typed, never on a command line, never printed."""
 import argparse, contextlib, getpass, io, json, os, re, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime
 from pathlib import Path
+try: import fcntl
+except ImportError: fcntl = None            # Windows PC: msvcrt lock below
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import backup
 from backup import Refused, scrub
+import procs
 
 TOKEN, STATE, PREFIX = "drive_token.json", "backup_drive.json", "factory-backup-"
 MADE = re.compile(re.escape(PREFIX) + r"\d{8}T\d{6}Z\.bin")      # exactly the names `upload` gives
@@ -27,6 +31,8 @@ API = "https://www.googleapis.com/drive/v3/files"
 UPLOAD = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable"
 EVERY_S, RETRY_S, LATE_S = 24 * 3600, 3600, 26 * 3600
 HTTP_S = 600
+GUARD, RUNNING, OUT = "backup_drive.guard", "backup_drive.running", "backup_drive.out"      # beside the state file. Not *.lock: recover.py removes those that hold no pid
+WAIT_S, START_S = 5, 600          # an upload waits this long for the tick's short look at RUNNING; a started process has this long to take it
 NOT_SENT = (None, "deferred")     # alerts.raise_alarm: could not be sent / planned refresh, raise again
 ask, ask_secret, sleep = input, getpass.getpass, time.sleep      # replaced in tests
 
@@ -186,8 +192,73 @@ def note(st, now, counts, held):
     else:
         st["counts"] = counts; st.pop("held", None); st.pop("held_alarmed", None)
 
-def checked(path, now, counts, held):
-    st = _load(path); note(st, now, counts, held); _save(path, st)
+@contextlib.contextmanager
+def locked(path, wait):
+    """-> True when this process got the lock within `wait` seconds. The system drops it when the process ends, however it ends."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "a+b") as fh:
+        def take():
+            try:
+                if fcntl: fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                else:
+                    import msvcrt
+                    fh.seek(1 << 30); msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)      # far past the end: the backup itself reads this file
+                return True
+            except OSError: return False
+        end = time.monotonic() + wait
+        while not (got := take()) and time.monotonic() < end: time.sleep(0.05)
+        yield got
+
+def update(path, change):
+    """The one way to write the state (#6017): `change(state)` on the newest state, read and written under one lock. -> the new state."""
+    path = Path(path)
+    with locked(path.with_name(GUARD), 30) as got:
+        if not got: raise Refused(f"{path} is locked by another process")
+        st = _load(path); change(st); _save(path, st)
+    return st
+
+def write_log(state, line):
+    """One line in the watchdog's log, beside the state file."""
+    with open(Path(state).with_name("watchdog.log"), "a", encoding="utf-8") as f: f.write(time.strftime("%Y-%m-%d %H:%M:%S ") + line + "\n")
+
+def cost(seconds, mb): return f"({max(0, seconds):.0f} s, peak memory {f'{mb:.0f} MB' if mb else 'not known'})"
+
+def failed(state, error, log, seconds, mb):
+    """The end of an attempt without a checked backup: the reason in the state and in the log."""
+    update(state, lambda st: (st.update(error=error), st.pop("attempt", None)))
+    log(f"backup to Drive failed: {error} {cost(seconds, mb)}")
+
+def attempt(state, now=None, by="by hand"):
+    """One upload, daily or by hand, with its start line, its result line and its result in the state (#6017). Never two at a time. -> what `upload` gives."""
+    state, t0 = Path(state), time.monotonic(); now = time.time() if now is None else now
+    log = lambda line: write_log(state, line)
+    with locked(state.with_name(RUNNING), WAIT_S) as mine:
+        if not mine: raise Refused("another upload is running: nothing was started")
+        last = update(state, lambda st: st.update(tried_at=now, attempt={"at": now, "pid": os.getpid()})).get("counts")
+        log(f"backup to Drive started ({by}, process {os.getpid()})")
+        try: n, counts, held = upload(now, last)
+        except BaseException as e:
+            failed(state, str(e) if isinstance(e, Refused) else type(e).__name__, log, time.monotonic() - t0, procs.peak_mb()); raise
+        update(state, lambda st: (note(st, now, counts, held), st.pop("attempt", None)))
+        log(f"backup on Drive checked ({by}): {n / 1e6:.1f} MB {cost(time.monotonic() - t0, procs.peak_mb())}" + (", much smaller: nothing was pruned" if held else ""))
+    return n, counts, held
+
+def start_upload(state):
+    """The daily upload as its own process: it goes on when the watchdog exits, and its memory is not the watchdog's (#6017). -> its pid."""
+    import slack_io
+    with open(Path(state).with_name(OUT), "wb") as out: return slack_io.spawn_detached([sys.executable, str(Path(__file__).resolve()), "upload", "--state", str(state)], out).pid
+
+def settle(state, now, log):
+    """An attempt that died without a result gets one. One that still runs: its peak memory is noted, for when it dies."""
+    with locked(state.with_name(RUNNING), 0) as free:
+        a = _load(state).get("attempt")
+        if not a: return
+        pid, seconds = a.get("pid"), now - a["at"]
+        if not free or (pid and seconds < START_S and procs.alive(pid)):
+            mb = procs.peak_mb(pid) if pid else None
+            if mb: update(state, lambda st: st["attempt"].update(peak_mb=mb) if (st.get("attempt") or {}).get("pid") == pid else None)
+            return
+        failed(state, f"the upload process died without a result (its output: {OUT})", log, seconds, a.get("peak_mb"))      # still under the lock: no attempt starts or ends here
 
 def held_line(last, now):
     """Pure: the two runs in numbers. No file name: the left-out reasons are the fixed ones of backup.py."""
@@ -212,44 +283,51 @@ def card(mb):
     c = CM.conf()
     return bool(c) and OT.add(c, card_item(mb), OT.Ctx()) in ("added", "exists", "done")
 
-def tick(alarm, state=None, now=None, card=card, log=print):
-    """The watchdog's step: the daily upload once `connect` turned it on, else the one to-do item; one alarm when no checked backup for over 26 h.
+def tick(alarm, state=None, now=None, card=card, log=print, start=start_upload):
+    """The watchdog's step: starts the daily upload once `connect` turned it on, else the one to-do item; one alarm when no checked backup for over 26 h.
+    It never waits for the upload; `start(state)` -> the pid of the process it runs in.
     alarm(rule, subject, text) -> None or "deferred" when it was not sent (tried again on the next tick)."""
-    now, state = time.time() if now is None else now, state or state_file()
+    now, state = time.time() if now is None else now, Path(state or state_file())
+    settle(state, now, log)
     st = _load(state)
     if connected():
-        st.setdefault("connected_at", now)
-        if now - st.get("checked_at", 0) >= EVERY_S and now - st.get("tried_at", 0) >= RETRY_S:
-            st["tried_at"] = now; _save(state, st)
-            try: n, counts, held = upload(now, st.get("counts"))
-            except Exception as e:
-                st["error"] = str(e) if isinstance(e, Refused) else type(e).__name__; log(f"backup to Drive failed: {st['error']}")
-            else:
-                note(st, now, counts, held); log(f"backup on Drive checked: {n / 1e6:.1f} MB" + (", much smaller: nothing was pruned" if held else ""))
+        due = []
+        def claim(st):
+            st.setdefault("connected_at", now)
+            if "attempt" not in st and now - st.get("checked_at", 0) >= EVERY_S and now - st.get("tried_at", 0) >= RETRY_S:
+                st.update(tried_at=now, attempt={"at": now}); due.append(1)
+        update(state, claim)
+        if due:
+            try: pid = start(state)
+            except Exception as e: failed(state, f"the upload process could not be started ({type(e).__name__})", log, 0, None)
+            else: update(state, lambda st: st["attempt"].update(pid=pid) if st.get("attempt") == {"at": now} else None)
+        st = _load(state)
     elif not st.get("carded") and now - st.get("card_at", 0) >= RETRY_S:
-        st["card_at"] = now
-        try: st["carded"] = bool(card(size_mb()))
+        mine = {"card_at": now}
+        try: mine["carded"] = bool(card(size_mb()))
         except Refused as e:       # the settings or the names list are missing: an agent's step, not the owner's
             if not st.get("setup_said") and alarm("BACKUP", "setup", f"BACKUP (#5321): the backup cannot be set up: {e}. Who must act: the orchestrator: copy tools/backup/backup.example.toml to the private folder and set this machine's paths.") not in NOT_SENT:
-                st["setup_said"] = True
+                mine["setup_said"] = True
         except Exception as e: log(f"backup to-do item failed: {type(e).__name__}")
+        st = update(state, lambda st: st.update(mine))
     if st.get("held") and not st.get("held_alarmed"):
         text = (f"BACKUP (#5697): the backup on Google Drive shrank by more than 30 %, so no old copy is removed. {held_line(st['counts'], st['held'])}. Who must act: the orchestrator: "
                 "run `python3 tools/backup/backup.py size` to see what is left out and fix the list, the rights or the names list. Only if the smaller size is meant, "
                 f"remove `counts` and `held` from {state}.")
-        if alarm("BACKUP", "shrunk", text) not in NOT_SENT: st["held_alarmed"] = True
+        if alarm("BACKUP", "shrunk", text) not in NOT_SENT: update(state, lambda st: st.update(held_alarmed=True) if st.get("held") else None)
     since = st.get("checked_at") or st.get("connected_at")
-    if since and now - since > LATE_S and not st.get("alarmed"):
+    runs_s = now - st["attempt"]["at"] if st.get("attempt") else None       # a fresh attempt gets an hour to end the outage; a hung one does not
+    if since and now - since > LATE_S and not st.get("alarmed") and (runs_s is None or runs_s >= RETRY_S):
         last = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(st["checked_at"])) if st.get("checked_at") else "never"
-        text = (f"BACKUP (#5321): no checked backup on Google Drive for over 26 h (last: {last}; last error: {st.get('error') or 'none'}). Who must act: the orchestrator: "
+        text = (f"BACKUP (#5321): no checked backup on Google Drive for over 26 h (last: {last}; last error: {st.get('error') or 'none'}{'; an upload is still running' if runs_s else ''}). Who must act: the orchestrator: "
                 "run `python tools/backup/drive.py upload` to see the error; if Google refused the login, put `python tools/backup/drive.py connect` on the owner to-do list.")
-        if alarm("BACKUP", "drive", text) not in NOT_SENT: st["alarmed"] = True
-    _save(state, st)
+        if alarm("BACKUP", "drive", text) not in NOT_SENT:
+            update(state, lambda new: new.update(alarmed=True) if new.get("checked_at") == st.get("checked_at") else None)      # a backup checked meanwhile ended this outage
 
 
 def main(argv):
     ap = argparse.ArgumentParser(prog="drive.py"); sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("connect"); sub.add_parser("upload")
+    sub.add_parser("connect"); sub.add_parser("upload").add_argument("--state", type=Path, help="the state file to write (the watchdog passes its own)")
     for name in ("restore", "test-restore"):
         r = sub.add_parser(name); r.add_argument("--key", type=Path, required=True, help="the private key file made by backup.py new-key")
         if name == "restore": r.add_argument("--to", type=Path); r.add_argument("--overwrite", action="store_true")
@@ -265,9 +343,9 @@ def main(argv):
             if ask("connect Google Drive and upload it daily? [y/N] ").strip().lower() != "y": raise Refused("not connected: nothing was sent")
             login(daily=True)
         elif a.cmd == "upload":
-            now = time.time(); last = _load(state_file()).get("counts"); n, counts, held = upload(now, last); checked(state_file(), now, counts, held)
+            state = a.state or state_file(); n, counts, held = attempt(state, by="daily" if a.state else "by hand")
             print(f"on Drive and checked: {n / 1e6:.1f} MB")
-            if held: print(f"much smaller, nothing was pruned. {held_line(last, counts)}")
+            if held: print(f"much smaller, nothing was pruned. {held_line(_load(state)['counts'], counts)}")
         elif a.cmd == "restore": print(f"from {restore(a.key, a.to, a.overwrite)}")
         else:
             ok, line = test_restore(a.key); print(line); return 0 if ok else 1

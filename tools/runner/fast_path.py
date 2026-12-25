@@ -84,8 +84,9 @@ def label_refused(label, texts, src, owner_id):
     return ""
 
 def trusted_texts(d):
-    """#5924: the issue body and the comments of trusted authors only (a `Reason:` line of anyone else counts for nothing)."""
-    return [d.get("body", "")] + [c.get("body", "") for c in trust.only(d.get("comments", []))]
+    """Return issue and comment bodies from trusted authors."""
+    texts = [d.get("body", "")] if trust.ok(d) else []
+    return texts + [c.get("body", "") for c in trust.only(d.get("comments", []))]
 
 def log_use(n, path_, why, files, outcome, path=None, now=None):
     """ONE line per use, appended to .runs/fast_path.log: time | issue | path | why | files | outcome. Returns the line."""
@@ -168,7 +169,7 @@ def main(argv=None):
         try: o = ap.parse_args(a[1:])
         except SystemExit: return 2
         import runner as R
-        rc, out = R.gh("issue", "view", o.issue, "--json", "body,comments")
+        rc, out = R.gh("issue", "view", o.issue, "--json", "author,body,comments")
         d = json.loads(out) if rc == 0 else {}
         texts = trusted_texts(d)
         src = {"via": o.via, "quote": o.quote, "user": o.user, "thread": o.thread, "order_thread": o.order_thread, "from_owner": o.from_owner, "unsure": o.unsure, "confirmed": o.confirmed}

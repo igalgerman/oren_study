@@ -89,6 +89,13 @@ def rss_mb(pid=None):
     r = row(pid or os.getpid())
     return r["rss"] / 1024 ** 2 if r else None
 
+def peak_mb(pid=None):
+    """#6017: the most resident memory a process (ours) ever held, in MB; None where there is no /proc. (Not getrusage: that starts at the peak of the parent.)"""
+    try: text = (PROC / str(pid or os.getpid()) / "status").read_text(encoding="utf-8", errors="replace")
+    except OSError: return None
+    kb = next((l.split()[1] for l in text.splitlines() if l.startswith("VmHWM:")), None)
+    return int(kb) / 1024 if kb else None
+
 def limit_arenas(n=2, libc=None):
     """#5847: at most n malloc arenas (glibc M_ARENA_MAX, the same limit as MALLOC_ARENA_MAX=n, set from inside: every way of starting the
     process gets it). Call before the threads start. -> True when glibc took it."""
