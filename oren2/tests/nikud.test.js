@@ -6,6 +6,7 @@
    The parent's own words are never in a pair, the baseline or this output.
    Usage (CI / cloud session): node tests/nikud.test.js [--update] */
 const L = require('./lib');
+process.env.TEST_REAL_CLOCK = '1';   // this suite installs its own page clock; a shifted Date under it made the run depend on the time of day
 const W = require('./walk');
 const NK = require('../cf/tools/nikud.js');
 const PG = require('../cf/tools/pregen.js');

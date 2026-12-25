@@ -20,6 +20,10 @@ for k in ["sessions and flow", "went well", "went badly", "repetition", "new fea
     need(k.lower() in t.lower(), f"section/term missing: {k}")
 need("tools/file.py" in t, "issues must be filed through tools/file.py")
 need("--state all" in t, "duplicate check must cover open and closed")
+# #5793: the skill names the real CLAUDE.md section, an English summary and a key-word duplicate search
+need("CLAUDE.md 'Play data never goes to GitHub'" in t and "Privacy rules" not in t, "must name the CLAUDE.md section 'Play data never goes to GitHub'")
+need("short summary** in plain English" in t and "plain Hebrew" not in t, "the owner summary is in plain English")
+need('--search "<key word>"' in t, "duplicate check must also search by key word")
 if fails:
     print("FAIL:"); [print(" -", f) for f in fails]; sys.exit(1)
 print("ok")
