@@ -83,6 +83,9 @@ def load_settings(path=None, linux=False):
 TINY = 'python -c "import sys, json, ctypes; print(6*7 if not (sys.flags.isolated or sys.flags.safe_path) else 0)"'
 TINY_ARGS = ["-c", TINY.split('"')[1]]
 TINY_OUT = "42"
+# #5997 Linux: Codex starts this second program of the same release from the folder it lies in itself; without it no tool of a run works
+MODE_HOST, HOST_CHECK = "codex-code-mode-host", "code mode host"
+HOST_OK = '[ -f "$1" ] && [ -r "$1" ] && [ -x "$1" ] || exit 3'      # 3 = missing or closed; any other failure is the start itself
 BAD_CHARS = '%&^|<>"!'      # cmd.exe would parse these in a path that goes through the cmd line
 
 def with_python(cfg, line):
@@ -110,6 +113,17 @@ def home_cmd(cfg, windows, script, *args):
 def direct(cfg, argv):
     """-> (line, app) that starts `argv` itself, no shell."""
     return (argv if cfg.get("linux") else subprocess.list2cmdline(argv)), argv[0]
+
+def host_line(codex):
+    """#5997 the command that asks, as the Codex user, whether the host next to that `codex` is there and can be run."""
+    return sh(HOST_OK, Path(codex).with_name(MODE_HOST))
+
+def need_host(cfg, system):
+    """#5997 Linux: refuses when the host is missing. Called before every model call, also the small ones (ping, dry)."""
+    if not cfg.get("linux"): return
+    line = host_line(cfg["codex"])
+    rc, _, _, late = launch(cfg, system, line, line[0], timeout=CHECK_S)
+    if rc != 0 or late: raise Refused(f"the Codex user check fails: {HOST_CHECK} (not found next to codex, or closed to the Codex user)")
 
 def off_features(cfg):
     return list(OFF) + [x for x in cfg.get("disable") or [] if x not in OFF]
@@ -236,6 +250,7 @@ def linux_checks(cfg, system):
     go("runs as the Codex user", sh("id -un; id -Gn"), plain)
     go("its processes can be ended", [PKILL, "--version"], lambda rc, so: rc == 0)
     go("codex login", [cfg["codex"], "login", "status", *AUTH_FILE], lambda rc, so: rc == 0)
+    go(HOST_CHECK, host_line(cfg["codex"]), lambda rc, so: rc == 0)
     for i, p in enumerate(cfg["deny"]):
         if system.exists(p): go(f"closed {i + 1}", sh(READABLE, p), lambda rc, so: rc == 1); out[-1] = (*out[-1][:2], f"{p}: {out[-1][2]}")
         else: out.append((f"closed {i + 1}", False, f"{p}: not found, so nothing was proven"))
