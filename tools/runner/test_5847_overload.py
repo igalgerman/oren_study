@@ -70,6 +70,22 @@ for name in sorted(W.LIVE_PR_STEPS | W.FEED_STEPS): fake(name)                  
 assert ran == sorted(W.LIVE_PR_STEPS | W.FEED_STEPS), ran
 ran.clear(); t = threading.Thread(target=fake, args=("lane_count_tick",), name=W.FAST_THREAD); t.start(); t.join()
 assert ran == ["lane_count_tick"], ran                                           # the fast pass is never skipped
+# #6045: health_tick is never left out for the limit (health.beat went stale), and never runs twice at once
+ran.clear(); done = threading.Event()
+def health(): ran.append("health_tick"); done.wait(30)
+def until(ok):
+    end = time.monotonic() + 10
+    while not ok() and time.monotonic() < end: time.sleep(0.01)
+    assert ok(), (ran, logs)
+assert W.live_steps() == W.MAX_LIVE_STEPS
+W.bg_step("health_tick", health, limit=1); until(lambda: ran)                    # it starts at the first ask
+assert not [l for l in logs if "health_tick" in l and "skipped" in l], logs
+W.bg_step("health_tick", health, limit=1); assert W._bg_alive("health_tick") and ran == ["health_tick"], ran      # still going: no second one
+W.join_bg(); assert "health_tick" in W._abandoned and W.live_steps() == W.MAX_LIVE_STEPS + 1                      # abandoned at its limit, still going
+W.bg_step("health_tick", health, limit=1); W.join_bg(); assert ran == ["health_tick"], ran                        # still no second one
+done.set(); W._abandoned["health_tick"][0].join(5)
+W.bg_step("health_tick", health, limit=1); W.join_bg(); assert ran == ["health_tick"] * 2, ran                    # it ended: the next ask runs, the limit still reached
+assert W.live_steps() == W.MAX_LIVE_STEPS
 gate.set()
 for t, _ in list(W._abandoned.values()): t.join(5)
 ran.clear(); fake("after"); assert ran == ["after"] and W.live_steps() == 0
@@ -135,7 +151,7 @@ with W.R.FileLock("integrate", note="test"):                                    
 assert W.memory_tick(900) is True and exits == [3]                                   # two in a row (lock free now): exit 3
 assert W.restarts_today() == 1 and alarms[-1][:2] == ("OVERLOAD", 60) and "1 today" in alarms[-1][2], alarms
 assert any("900 MB" in l and "exit" in l for l in logs)
-assert "W.memory_tick()" in (src / "watchdog.py").read_text(encoding="utf-8").split("W.tick()", 1)[1][:200]   # between ticks
+assert "W.memory_tick()" in (src / "watchdog.py").read_text(encoding="utf-8").split("W.turn()", 1)[1][:200]   # between ticks
 
 # ---------- 6b. a heavy poller takes no new pick ----------
 def heavy_drive(retired_others):

@@ -161,8 +161,18 @@ def _harden():
                    state=RUNS / "harden_watch.json", now=NOW) == 0
     assert sent == [], sent
 
+def _placement():
+    """#5323: `split` keeps settings that broke from looking like one machine, and `alarmed` keeps a told fault quiet."""
+    P = m("placement"); old, sent = P.local_error, []; P.local_error = lambda: "torn"
+    try: assert "torn" in P.why_not("control", RUNS, {}, alarm=lambda g, t: sent.append(g)) and not sent
+    finally: P.local_error = old
+
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
+def _temp_overrides():
+    L = m("localcfg"); assert L.temp_tick(NOW, RUNS / "no-config", RUNS, lambda t: None) == ["budget_zero"]      # #5858: a record before its end: read, nothing done
+
 STATE_FILES = {
+    "temp_overrides.json": _temp_overrides,      # #5858
     "lean_start.json": lambda: (m("lean_start").unused("inbox", runs=RUNS, now=1700000100), m("lean_start").report_tick(lambda *a: (0, ""), now=1700000100, runs=RUNS, root=RUNS)),      # #5717
     "value_gate.json": lambda: m("value_gate").weekly_line(1797000200.0, RUNS),      # #5716
     "owner_count.json": lambda: m("owner_count").report(path=RUNS / "owner_count.json", limit=5),
@@ -291,6 +301,7 @@ STATE_FILES = {
     "ci_signals.json": _read_json("ci_signals.json"),
     "control_sessions.json": _ctl_sessions,
     "moved_away.json": lambda: m("freeze").moved(RUNS) == "server" or 1 / 0,      # #5326
+    "placement.json": _placement,      # #5323
     "freeze_spans.json": lambda: m("freeze").frozen_seconds(RUNS, 0, NOW),
     "freeze.json": _usage_mon("freeze.json"),
     "plan.json": _usage_mon("plan.json"),
@@ -375,7 +386,7 @@ OTHER["api_credit.json"] = "#5489: not runner state: a private-folder file of th
 OTHER["board_topics.json"] = "#5489: not runner state: the board topics in the private folder; switch.py only copies its bytes to the other machine (board_topics.py owns the format)"
 OTHER[".credentials.json"] = "#5722: not runner state: the Claude CLI's own login file; login_watch reads only the refresh token's expiry time; a missing or changed file means 'expiry cannot be read'"
 OTHER["drive_token.json"] = "#5321: not runner state: the backup's Google Drive login in the private folder, written by tools/backup/drive.py connect; owner_todo only reads its `daily` flag; a missing or bad file means Drive is not connected (run connect again)"
-OTHER["backup_drive.json"] = "#5321: {connected_at, checked_at, tried_at, error, alarmed, carded, card_at, setup_said, counts, held, held_alarmed} read with a {} default; a missing or bad file means one more upload now, a fresh 26 h clock, no earlier counts to compare with (#5697) and at worst one repeated alarm"
+OTHER["backup_drive.json"] = "#5321: {connected_at, checked_at, tried_at, error, alarmed, carded, card_at, setup_said, counts, held, held_alarmed, attempt: {at, pid, peak_mb} while an upload runs (#6017)} read with a {} default; a missing or bad file means one more upload now, a fresh 26 h clock, no earlier counts to compare with (#5697) and at worst one repeated alarm"
 OTHER["filed.json"] = "#5283: [{repo, number, title, body, at}] filed in the last hour, read with a [] default; a missing or bad file means a duplicate is judged by the gh cache alone"
 OTHER["jobq.beat"] = "#5283: one epoch in plain text; a missing or bad file means writes are posted by the caller, as before"
 OTHER["unblock_priority.json"] = "#5068: {at, raised: {number: {from, to, blocks, why}}, cards: [numbers]} rewritten on a change; read by runner_rungs.order_key via cards_seen; a missing or bad file means at worst one repeated log line and no card skip in the pick order"
@@ -421,6 +432,7 @@ OTHER["fix_narrow_guard.json"] = "#4338: {off, why, ts, since}, read with a {} d
 OTHER["hygiene_summary.json"] = "#4343: {day sent, numbering per day}, read with a default; a missing or bad file means the summary may be sent again once"
 OTHER["cap_skip.json"] = "#4786: {issue: run-cap reason} already logged as skipped, read with a {} default; a missing or bad file means each capped task is logged once more (the skip itself reads run_cap live)"
 OTHER["due_skip.json"] = "#5455: {issue: why} of the merged tasks already logged as waiting for their Due time, read with a {} default; a missing or bad file means each is logged once more and the governor's status line counts them as startable until the next pass writes it (#5758; a start itself reads the body and GitHub live)"
+OTHER["auto_wait_pr.json"] = "#5830: {issue: [checked at, held]} of the last pr_waits read, read with a {} default; a missing or bad file means each held task is read once more"
 OTHER["intake_cap.json"] = "#4343: {cap step, alarm days}, read with a default; a missing or bad file means the built-in cap and file as today"
 OTHER["world_map_fail.json"] = "#4343: {since}: when the map builds started failing, read with a default"
 OTHER["alarm_text.json"] = "#4343: {counts, passes} of the alarm-text still-true check, read with a default; a missing or bad file means no history (the alarm is held until it passes twice again)"

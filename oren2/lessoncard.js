@@ -29,8 +29,8 @@ function run(ids,back,then){ids=ids.slice();if(!ids.length)return then();const i
     window.__quiz={ans:0,get i(){return i;},wrap};O.sayNow=T.spk?T.spk(c.t):c.t;
     T.setKey(e=>{if(e.key==='Enter'||e.key===' ')go.click();});
     if(window.FRIEND&&window.FRIEND.mount)window.FRIEND.mount();
-    setTimeout(async()=>{const se=card.querySelector('.sent');if(!card.isConnected||!se)return;
-      if(T.readEl)await T.readEl(se);else O.say(T.spk?T.spk(c.t):c.t);if(card.isConnected&&c.after)c.after(card);},D(400));};
+    const here=O.sameScr();T.stay(card,async()=>{const se=card.querySelector('.sent');if(!se)return;
+      if(T.readEl)await T.readEl(se);else O.say(T.spk?T.spk(c.t):c.t);if(here()&&card.isConnected&&c.after)c.after(card);},D(400));};
   show();}
 /* window.__lessons === false (set by the test browsers, tests/mute.js): no lessons, straight to the activity */
 api.first=(ids,back,then)=>window.__lessons===false?then():run(list(ids).filter(id=>!api.seen(id)),back,then);

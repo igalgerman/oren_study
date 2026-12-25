@@ -8,7 +8,7 @@ logs = []; W.log = logs.append
 # 1. ghcache: a tick read repeats from memory for MEMO_S; a write clears; nomemo and no-tick always read live
 n = {"c": 0}
 def raw(): n["c"] += 1; return 0, '[{"number":1}]'
-cmd = ["gh", "pr", "list", "--json", "number"]
+cmd = ["gh", "pr", "list", "--state", "closed", "--json", "number"]      # not an open list: that one is also shared on disk (#5777, test_repeat_reads.py)
 G._TICK.cap = 30; G._TICK.nomemo = False; G.memo_clear()
 for i in range(5): assert G.call(cmd, raw, now=1000.0 + i)[0] == 0
 assert n["c"] == 1, f"5 identical tick reads must start ONE gh, started {n['c']}"
@@ -40,7 +40,7 @@ calls.clear(); r2 = PL.read(gh, F, now=130.0, reuse_s=90)
 assert sum(1 for c in calls if c[1] == "view") == 0 and all("comments" in p for p in r2), "unchanged PRs: no view"
 PRS[3] = {**PRS[3], "updatedAt": "T2"}; calls.clear(); PL.read(gh, F, now=140.0, reuse_s=90)
 assert [c[2] for c in calls if c[1] == "view"] == ["4"], "only the changed PR is read again"
-calls.clear(); PL.read(gh, F, now=400.0, reuse_s=90); assert sum(1 for c in calls if c[1] == "view") == 20, "older than reuse_s: all read again"
+calls.clear(); PL.read(gh, F, now=400.0, reuse_s=90); assert sum(1 for c in calls if c[1] == "view") == PL.REFILL_MAX, "older than reuse_s: a bounded part is read again (#5930)"
 calls.clear(); PL.read(gh, F, now=401.0); assert sum(1 for c in calls if c[1] == "view") == 20, "reuse_s=0 (merge path): always live"
 
 # 3. a step counts its real gh calls and memo hits, and logs them when slow

@@ -72,8 +72,8 @@ function run(back){const LN=window.LEARN;let lv=1;
     O.sayNow=(first?INTRO+SEP:'')+sayN(c.a)+SEP+(c.op==='×'?ROWS+SEP+sayN(c.b)+SEP+EACHROW:SHARE+SEP+sayN(c.b)+SEP+GROUPS)+SEP+ask+SEP+HOW;};
   const stage=n=>{const z=st();show.dataset.stage=String(n);show.dataset.kind=z.kind;show.innerHTML=picture(z);};
   const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>cur().op==='×'?HNM:HNS,answer:()=>{const z=st();if(!lock){note(false);setV(z.kind==='array'?z.res:z.each,z.left);}return `<b class="hq-a">${z.res}</b>`;}});}};
-  const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();sayLine(DONE);
-    setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
+  const finish=result=>{sayLine(DONE);
+    T.stay(wrap,result,O.D(1500));};
   wrap.querySelectorAll('.arstep').forEach(x=>{const d=x.dataset.k==='t'?(a=>setV(tv+a,ov)):(a=>setV(tv,ov+a));x.querySelector('.arminus').onclick=()=>{if(!lock)d(-1);};x.querySelector('.arplus').onclick=()=>{if(!lock)d(1);};});
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const z=st(),c=cur();
     const right=c.op==='×'?tv===z.res:tv===z.each&&(!needLeft()||ov===z.left);
@@ -82,8 +82,10 @@ function run(back){const LN=window.LEARN;let lv=1;
     lock=true;chk.disabled=true;note(true);
     const g=missed?1:2;gems+=g;O.addGems(g,chk);O.sfx.ok(i);
     stage(1);sayLine((c.op==='×'?OKM:OKS)+(z.left?' '+OKL:''));
-    setTimeout(()=>{if(!wrap.isConnected)return;stage(2);},O.D(1300));
-    setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i>=N)finish();else showQ(false);},O.D(3200));};
+    T.stay(wrap,()=>stage(2),O.D(1300));
+    let result;
+    if(i===N-1){if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();result=T.settleCard(ID,err,N,gems,back,()=>run(back),TITLE);}
+    T.stay(wrap,()=>{i++;if(result)finish(result);else showQ(false);},O.D(3200));};
   showQ(true);}
 const act={id:ID,name:TITLE,icon:()=>'<span style="font-size:34px">🔢</span>',run};
 const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};

@@ -126,11 +126,17 @@ def routed_start(n, task, labels, start=None, both=False, **kw):
     if err: return {"ok": False, "session": "", "url": "", "error": err, "alarm": True}
     return (start or globals()["start"])(n, (sibling_line(repo, sib, cwd) if both else "") + task, cwd, **kw)
 
+# #6034: these commands open a permission card even in bypassPermissions mode, and an unattended session then hangs until the owner taps it (docs/agents/remote.md).
+NO_CARDS = ("No permission cards (#6034): nobody is there to answer a permission card, it hangs this run. Make a fresh output folder for every run (`mktemp -d`) and never delete files to clean up. "
+            "Read a saved tool output (a file under tool-results) only with the Read tool, never with sed or another shell command. "
+            "Never call an environment tool (get_environment, update_environment, create_environment): a missing host, key or setting is a `QUESTION:` comment.")
+
 def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None, take_as=None):
     """#289: start a cloud session in a short-lived herdr terminal and return at once (no 180 s wait for its URL), so a
     watchdog tick can start one. -> {ok, error}. name: window name (default remote-<n>); desk (#306): label role=desk."""
     if not owner_order.is_lane_a_task(task):                     # #5134: lane A commits nothing and its guard refuses `git config`
         task = gitid.prompt_prefix() + task                      # #889: every other cloud session sets the noreply e-mail first
+    task = f"{task}\n{NO_CARDS}"                                  # #6034: last, so cap_prompt keeps it and every head (lane A's mark, the usage reader's first words) stays
     labels = ["--label", "role=desk"] if desk else ["--label", f"issue={n}", "--label", "role=remote"]
     name = name or f"remote-{n}"
     fixed = [TA.CMD, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), *labels, BASH, "-c", start_command(model, effort), CLAUDE]
@@ -488,12 +494,16 @@ def _find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName
         ok = p.get("createdAt", "") >= since
         if "createdAt" not in fields.split(","): p.pop("createdAt", None)
         return ok
-    def no_lane_pr(rp):     # #5417: the `--head` list is part of the open list, which a pass reads once for all issues: complete and no lane/<n> in it = no own read
-        if state != "open" or not ghcache.memo_on(): return False
-        rc, out = rest1(run, "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", "headRefName")
-        prs = _json(rc, out, None) if rc == 0 else None
-        return isinstance(prs, list) and len(prs) < 100 and not any(p.get("headRefName") == f"lane/{n}" for p in prs)
-    hits = [(p, rp) for rp in where if not no_lane_pr(rp) for p in [next((p for p in listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--head", f"lane/{n}", "--state", state, "--json", fl), []) if fresh(p)), None)] if p]
+    def head_list(rp):     # #5417, #5777: the `--head` list is part of the open list, which a pass reads once for all issues: a complete one answers, no own read
+        if state == "open" and ghcache.memo_on():
+            rc, out = rest1(run, "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", ",".join(dict.fromkeys(fl.split(",") + ["headRefName", "isCrossRepository"])))
+            prs = _json(rc, out, None) if rc == 0 else None
+            if isinstance(prs, list) and len(prs) < 100:
+                named = [p for p in prs if p.get("headRefName") == f"lane/{n}"]
+                own = [p for p in named if p.get("isCrossRepository") is False]     # a fork's branch of the same name is not this task's PR
+                if own or not named: return [{k: v for k, v in p.items() if k in fl.split(",")} for p in own]
+        return listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--head", f"lane/{n}", "--state", state, "--json", fl), [])
+    hits = [(p, rp) for rp in where for p in [next((p for p in head_list(rp) if fresh(p)), None)] if p]
     if len(hits) > 1: raise ValueError(f"lane/{n} has a PR in both repos: {', '.join(rp for _, rp in hits)}")
     if hits: return hits[0]
     for rp in where:                                  # #1811: a second PR of a multi-PR issue is lane/<n>-<k>, a name-check redo lane/<n>-redo (#4686); two open = the newest, logged

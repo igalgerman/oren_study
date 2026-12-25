@@ -120,7 +120,16 @@ def send(frm, to, kind, text, re=None, runs=None, hc=None, now=None, mid=None, c
             elif len(pair) > 1: out["open"] = pair
         if ch: save(st, runs)
     except Exception: pass
+    if rc == 0 and kind in OPENS + ("ALARM",) and not origin and str(text).lstrip().upper().startswith(OWNER_WAIT): _count_chat(mid, str(text), runs, now)      # #5723
     return out
+
+def _count_chat(mid, text, runs, now):
+    """#5723: a chat line that needs the owner is one of his asks (owner_count.py). Only the id, the owner-only kind and the issue number are kept, never the text."""
+    try:
+        import re, owner_count
+        m = re.search(r"#(\d+)", text)
+        owner_count.note("chat", mid, now, path=Path(_runs(runs)) / "owner_count.json", keep=owner_count.keep_of_text(text), issue=int(m[1]) if m else None)
+    except Exception: pass
 
 def _away(to, frm, re, runs, cfg=None):
     """#5322: the other machine `to` lives on, "" = this one (also when the settings cannot be read: as before)."""

@@ -105,7 +105,7 @@ assert R.approver_first_stuck(1690, H7, [5]) == "not started" and mk.exists()   
 assert R.approver_first_stuck(1690, H7, [5], {"labels": [], "title": ""}) == "not started" and not mk.exists()   # the asking caller clears it
 R.APPROVER_STUCK = real_stuck
 # the approver PASSED this head: the sweep's no-approver-card rule no longer holds it (stuck == '' with APPROVER_OK is the merge path; a card only for rejected / silent)
-assert "not started" not in R.CARD_STUCK and set(R.CARD_STUCK) == {"rejected", "no answer", "refused"}
+assert "not started" not in R.CARD_STUCK and set(R.CARD_STUCK) == {"rejected", "no answer", "refused", "approved after his no"}      # #5685: the last one
 # a PR stacked on another open PR gets no card
 cards.clear(); sp = sweep_pr(H1); sp["baseRefName"] = "lane/9"
 assert R.merge_ok_sweep([sp], post=post, issue_labels=nolab, first=lambda pr, labels: "") == [] and cards == []

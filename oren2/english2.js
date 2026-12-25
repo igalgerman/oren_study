@@ -428,8 +428,8 @@ function round(lv,back,sc){hush();const save=O.save,d=E2.day();let P,steps,id;co
     const card=h('div','prq tqc e2teach',`<div class="e2head">${v.head}</div>${v.body}`);
     const pb=h('button','hintbtn',ICON.say+'<span>שׁוּב</span>');pb.onclick=twice(()=>speakTeach(c,card,v));card.appendChild(pb);wrap.appendChild(card);
     const row=h('div','chs');const go=h('button','chb e2go',v.honor?'🗣️ <span>אָמַרְתִּי!</span>':ICON.play+'<span>הַמְשֵׁךְ</span>');
-    go.onclick=()=>{if(go.disabled)return;go.disabled=true;sfx.pop(2);if(v.honor){O.floatText(go,'⭐');O.addGems(1,go);gems+=1;}setTimeout(next,D(v.honor?700:250));};row.appendChild(go);wrap.appendChild(row);
-    O.sayNow=T.plainHe(v.head);card.classList.add('flashin');setTimeout(()=>{if(card.isConnected)speakTeach(c,card,v);},D(350));}
+    go.onclick=()=>{if(go.disabled)return;go.disabled=true;sfx.pop(2);if(v.honor){O.floatText(go,'⭐');O.addGems(1,go);gems+=1;}advance(D(v.honor?700:250));};row.appendChild(go);wrap.appendChild(row);
+    O.sayNow=T.plainHe(v.head);card.classList.add('flashin');T.stay(card,()=>speakTeach(c,card,v),D(350));}
   async function speakTeach(c,card,v){const tok=++TOK;
     if(v.tiles){const ts=[...card.querySelectorAll('.e2t')];for(const t of ts){if(tok!==TOK)return;ts.forEach(x=>x.classList.remove('on'));t.classList.add('on');await sleep(D(450));}if(tok!==TOK)return;ts.forEach(x=>x.classList.add('on'));}
     en(c.say);await waitSay(c.say,'en',tok);if(tok===TOK)card.querySelectorAll('.e2t').forEach(x=>x.classList.remove('on'));}
@@ -447,7 +447,7 @@ function round(lv,back,sc){hush();const save=O.save,d=E2.day();let P,steps,id;co
       for(let k=0;k<q.opts.length;k++){if(tok!==TOK||lock)break;bs.forEach(b=>b.classList.remove('e2on'));bs[k].classList.add('e2on');en(q.opts[k].v);if(!(await waitSay(q.opts[k].v,'en',tok)))break;await sleep(D(300));}
       bs.forEach(b=>b.classList.remove('e2on'));}
     const first=!asked.has(q.type);asked.add(q.type);
-    if(!v.noAuto)setTimeout(async()=>{if(!card.isConnected)return;if(first&&v.ask){await talk([['he',v.ask]]);if(!card.isConnected)return;}playIt();},D(350));
+    if(!v.noAuto){const here=O.sameScr();T.stay(card,async()=>{if(first&&v.ask){await talk([['he',v.ask]]);if(!here()||!card.isConnected)return;}playIt();},D(350));}
     else if(first&&v.ask)O.later(D(350),()=>{if(card.isConnected)talk([['he',v.ask]]);},'q');
     const settle=r=>{const k=q.k;const p=res[k];res[k]=p==='bad'||r==='bad'?'bad':p==='hint'||r==='hint'?'hint':'ok';E2.mark(save,k,res[k],b0[k]|0,d);O.persist();};
     const sayAfter=()=>{if(v.afterK){const tok=++TOK;karaoke(card.querySelector('.e2sent'),q.s,tok);}else if(v.after)talk(v.after);};
@@ -455,16 +455,17 @@ function round(lv,back,sc){hush();const save=O.save,d=E2.day();let P,steps,id;co
     /* #54 the one help button: tap 1 = the spoken clue + a short Hebrew clue, tap 2 = the answer + its explanation (the question ends like after two mistakes) */
     const HB=window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans:q.ans,before:ex,explain:v.explain?`<div class="e2ex">${v.explain}</div>`:'',
       clue:()=>{hinted=true;if(v.hint){if(v.karaoke){const tok=++TOK;karaoke(card.querySelector('.e2sent'),v.hint,tok);}else talk([['en',v.hint]]);}else playIt();return clueOf(q);},
-      reveal:()=>{if(lock)return;lock=true;hush();if(!fin)err++;settle('bad');nq++;sayAfter();setTimeout(next,D(4200));}}):null;
+      reveal:()=>{if(lock)return;lock=true;hush();if(!fin)err++;settle('bad');nq++;sayAfter();advance(D(4200));}}):null;
     const sk=NAMES[steps[i].lv!=null?steps[i].lv:lv];
     function pick(k,b){if(lock||b.disabled)return;if(O.evAns)O.evAns(k===q.ans,{m:id,lv:lvE,tr:tries});
       if(k===q.ans){lock=true;hush();b.classList.add('ok');sfx.ok(i);const g=tries||hinted?1:2;gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);
-        if(!tries&&T.skHit)T.skHit(sk,!hinted);if(!tries&&KN)KN.hit(sk,!hinted);settle(tries?'bad':hinted?'hint':'ok');nq++;reveal();setTimeout(next,D(v.after||v.afterK?2600:1700));return;}
+        if(!tries&&T.skHit)T.skHit(sk,!hinted);if(!tries&&KN)KN.hit(sk,!hinted);settle(tries?'bad':hinted?'hint':'ok');nq++;reveal();advance(D(v.after||v.afterK?2600:1700));return;}
       if(!tries&&T.skHit)T.skHit(sk,false);if(!tries&&KN)KN.hit(sk,false);tries++;err++;b.classList.add('bad');b.disabled=true;sfx.no();
-      if(tries>=2){if(HB&&HB.el.isConnected){fin=true;HB.answer();return;}lock=true;hush();settle('bad');nq++;row.children[q.ans].classList.add('show');reveal();setTimeout(next,D(3000));}}
+      if(tries>=2){if(HB&&HB.el.isConnected){fin=true;HB.answer();return;}lock=true;hush();settle('bad');nq++;row.children[q.ans].classList.add('show');reveal();advance(D(3000));}}
     }
   /* #592 the round's screen is gone (home, another screen): a pending step/finish timer does nothing */
-  function next(){if(!wrap.isConnected||$('#sTal').hidden)return;i++;if(i>=steps.length){T.setKey(null);const t=doneTitle(before,snapshot());T.finishAct(id,err,Math.max(1,nq),gems,back,()=>round(lv,back,sc),t);}else render();}
+  function advance(ms){const result=i===steps.length-1?T.settleCard(id,err,Math.max(1,nq),gems,back,()=>round(lv,back,sc),doneTitle(before,snapshot())):null;
+    T.stay(wrap,()=>{i++;if(result){T.setKey(null);result();}else render();},ms);}
   T.setKey(e=>{if(/^[1-9]$/.test(e.key)){const r=wrap.querySelector('.chs');const b=r&&r.children[+e.key-1];if(b)b.click();}});
   window.__quiz={get ans(){return cur&&cur.ans;},get i(){return i;},get wrap(){return wrap;}};
   window.__e2={get step(){return steps[i];},steps,P};
