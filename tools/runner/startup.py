@@ -122,7 +122,7 @@ CACHE_MAX_AGE = 3600     # #2270: the live state reads the shared cache up to th
 def _cache():
     try:
         import ghcache
-        return ghcache.load() if ghcache.freshness(max_age=CACHE_MAX_AGE)[0] == "ok" else None
+        return ghcache.view() if ghcache.freshness(max_age=CACHE_MAX_AGE)[0] == "ok" else None
     except Exception: return None
 
 def _gh(*a):

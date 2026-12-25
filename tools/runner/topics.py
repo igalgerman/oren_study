@@ -252,7 +252,7 @@ def tick(now=None, run=None, c=None, cache=None, events=None, reg=None, repos_=N
     c = c or CM.conf()
     if not c: return False
     try:
-        cc = cache if cache is not None else ghcache.load()
+        cc = cache if cache is not None else ghcache.view()
         if not cc or now - cc.get("ts", 0) > 600: return False        # no fresh cache: nothing to rebuild from (the next minute does)
         reg = reg or P.load()
         repos_ = repos_ if repos_ is not None else sorted({p["repo"] for p in reg["project"].values() if p.get("repo")})
