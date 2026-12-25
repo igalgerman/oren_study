@@ -88,8 +88,10 @@ def probe(now, check, clear, f=None):
 def resume(runs=None):
     """End the pause now: drop the refusal record so cloud starts resume on the next pass."""
     runs = Path(runs or RUNS)
-    try: (runs / "remote_refused.json").unlink()
-    except OSError: pass
+    from runner import FileLock
+    with FileLock("remote_refused", wait=True, runs=runs):
+        try: (runs / "remote_refused.json").unlink()
+        except OSError: pass
     f = runs / "login_revoked.json"; _write(_kept(_read(f)), f)
 
 def default_card(item):

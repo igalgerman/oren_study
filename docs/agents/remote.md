@@ -55,9 +55,9 @@ Script: `tools/runner/remote.py start|status|send` (test: `python tools/runner/t
 ## When a cloud start fails
 `remote.py start` reports a failed start as `{"ok": false, "error": "<cause>"}` with exit 1.
 - A refusal pauses cloud starts for 1 h (`record_refusal`). Local terminal errors and the issue's own start limit do not trigger this pause (#293/#1425).
-- A network error gives the start back to the issue's run cap and daily count (#6058). The note reports a network error and includes its cause. Cloud starts pause for 3 min, doubling on repeated errors up to 1 h. A successful worker start resets the failure streak. Both updates to `.runs/remote_refused.json` use the same lock.
-- If the request went out and its answer was lost, the cloud may have created the session. The runner holds that issue for 1 h before it can run again. Other issues can start after the cloud pause.
-- If the error allows fallback, the runner can use another provider or a free local lane. When fallback is unavailable, the runner reports the cause and returns `WAITING` so the issue can go back into the queue.
+- A network error gives the start back to the issue's run cap and daily count (#6058). The note reports a network error and includes its cause. Cloud starts pause for 3 min, doubling on repeated errors up to 1 h. A successful worker start resets the failure streak. Pause updates and login recovery use the same lock for `.runs/remote_refused.json`.
+- If the request went out and its answer was lost, the cloud may have created the session. The runner holds that issue for 1 h and skips fallback to both local lanes and other providers. Other issues can start after the cloud pause.
+- If the start never connected, the runner can use another provider or a free local lane. When fallback is unavailable, the runner reports the cause and returns `WAITING` so the issue can go back into the queue.
 - Retry once: a start refused only because of the `--effort` flag is tried once more without it (logged, #1453). Any other error is not retried. A cloud worker silent too long gets one auto-resume (#841).
 
 ## Reviewer and fix rounds for cloud issues (#134)

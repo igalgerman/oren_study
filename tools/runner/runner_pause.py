@@ -7,7 +7,7 @@ import json, re, sys
 def _R(): return sys.modules["runner"]
 
 __all__ = ['REFUSE_PAUSE_S', 'TRANSIENT_FIRST_S', 'TRANSIENT_RE', 'refusal_state', 'pause_end', 'remote_paused', 'pause_why', 'note_due',
-           'write_refusal', 'record_refusal', 'note_started', 'answer_lost', 'hold_lost', 'blip_until']
+           'write_refusal', 'record_refusal', 'fail_status', 'note_started', 'answer_lost', 'hold_lost', 'blip_until']
 
 REFUSE_PAUSE_S = 3600   # #137: after a refused cloud start: no new cloud start, and at most one orchestrator note, per hour
 TRANSIENT_FIRST_S = 180  # #5596: a network error is no refusal by the cloud: 3 min, doubled while it repeats, up to REFUSE_PAUSE_S
@@ -38,6 +38,9 @@ def write_refusal(st):
     _R().RUNS.mkdir(parents=True, exist_ok=True)
     (_R().RUNS / "remote_refused.json").write_text(json.dumps(st), encoding="utf-8")
 
+def fail_status(error):
+    return "cloud start network error" if TRANSIENT_RE.search(error) else "cloud start refused"
+
 def record_refusal(n, error, now=None):
     """Remember the refusal (pauses cloud starts: 1 h; a network error far shorter, #5596); one orchestrator note + watchdog.log line per hour. -> True when noted."""
     now = _R().time.time() if now is None else now
@@ -59,8 +62,7 @@ def record_refusal(n, error, now=None):
     try: _R().login_watch.on_refusal(error, now, _R().login_watch.default_card, _R().owner_push_send)   # #2749: a revoked login = one owner card + one push per 3 h
     except Exception: pass
     if due:
-        status = "cloud start network error" if network else "cloud start refused"
-        msg = f"{status} for #{n}: {error[:200]} - cloud starts paused {pause // 60} min; issues run locally if a local lane is free, else wait"
+        msg = f"{fail_status(error)} for #{n}: {error[:200]} - cloud starts paused {pause // 60} min; issues run locally if a local lane is free, else wait"
         with open(_R().RUNS / "watchdog.log", "a", encoding="utf-8") as f:
             f.write(_R().time.strftime("%Y-%m-%d %H:%M:%S ", _R().time.localtime(now)) + msg + chr(10))
         _R().tell_orchestrator(msg)

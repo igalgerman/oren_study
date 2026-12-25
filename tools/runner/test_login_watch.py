@@ -63,7 +63,16 @@ R.RUNS = Path(tempfile.mkdtemp()); L.STATE = R.RUNS / "login_revoked.json"; L.RU
 R.record_refusal(5, "Error: login revoked, run claude login", T0)
 (R.RUNS / "login_revoked.json").write_text(json.dumps({"at": T0, "noted": T0, "probe": T0}))
 assert "login-revoked" in R.refusal_code(T0 + 60), R.refusal_code(T0 + 60)
-L.resume(R.RUNS)
+from unittest.mock import patch
+_refusal_file = R.RUNS / "remote_refused.json"
+_unlink = Path.unlink
+def _check_resume_unlink(path, *args, **kwargs):
+    if path == _refusal_file:
+        assert R.FileLock("remote_refused").info()[0] == os.getpid()
+    return _unlink(path, *args, **kwargs)
+with patch.object(Path, "unlink", _check_resume_unlink):
+    L.resume(R.RUNS)
+assert not _refusal_file.exists()
 assert not R.remote_paused(R.refusal_state(), T0 + 60) and "login" not in R.refusal_code(T0 + 60)
 # 7. #5722 days left per login: one line each, "cannot be read" when unknown, no token in any line or stored file. Fakes only.
 NOW, DAY = 1_800_000_000, 86400
