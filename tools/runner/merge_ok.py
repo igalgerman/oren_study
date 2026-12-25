@@ -289,7 +289,9 @@ def auto_carry_live(pr, head, qcs):
     _TRIED.add(tried)
     pending = []       # #4719: the approver or CI is not ready yet: a later check must try again (the head is not marked as tried)
     def _ready(f):
-        r = f(); (r or pending.append(1)); return r
+        try: r = f()
+        except R.pr_rest.ChecksUnread as e: R.log_line(f"[merge-ok] PR #{pr}: the owner's yes is not carried now, the next check tries again: {e}"); r = False   # #5949
+        (r or pending.append(1)); return r
     try:
         import runner as R
         root, err = R.mech_root()
@@ -302,7 +304,7 @@ def auto_carry_live(pr, head, qcs):
         if not auto_carry(pr, head, qcs, git, main):
             issues = R.pr_issues(R.pr_field(R.gh("pr", "view", str(pr), "--json", "body")[1], "body"))      # #4719: tests / docs only + approver same scope + green CI
             if not soft_carry(pr, head, qcs, git, main, lambda: _ready(lambda: R._approved_for(pr, head, issues)),
-                              lambda: _ready(lambda: R.checks_green(json.loads(R.gh("pr", "checks", str(pr), "--json", "name,bucket")[1] or "[]")))):
+                              lambda: _ready(lambda: R.checks_green(R.read_checks(pr)))):
                 if pending: _TRIED.discard(tried)
                 return False
         old = chain(pr, head, carry_map())[1]
