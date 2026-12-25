@@ -1,7 +1,7 @@
 """#2035 make the two dot channels PUBLIC through the bridge's own topic command (run by the inspector, never an owner script).
 For each dot channel: a non-public channel with that name is renamed (so the name is free) and then archived (Slack cannot rename an archived channel, so the rename comes first),
 a PUBLIC channel with the final name is created, the owner and the dot are invited, and the new id is written to the private id file (dot_channel / dot_from_channel)
-after a backup of the private folder (path printed; tokens and ids are never printed). --check = dry run: only reads the channel list.
+after a backup of those two id files (path printed; tokens and ids are never printed). --check = dry run: only reads the channel list.
 Only names that start with factory- AND are the dot names of slack_allow.json are accepted."""
 import json, re, shutil, time
 from pathlib import Path
@@ -39,10 +39,13 @@ def run(api, home, names, owner, dot, apply=False):
         out.append(f"  {n}: {'public, id file ok' if done else ('exists, not public' if c else 'missing')}")
         if not done: todo.append((n, f, c))
     if not todo: return 0, out + ["Already done. Nothing changed."]
-    if not apply: return 0, out + [f"CHECK: would back up {home}, rename+archive the old channel(s), create PUBLIC channel(s), invite the owner and the dot, write the id file(s). Nothing changed."]
+    if not apply: return 0, out + [f"CHECK: would back up the id files in {home}, rename+archive the old channel(s), create PUBLIC channel(s), invite the owner and the dot, write the id file(s). Nothing changed."]
     bak = None
-    if home.is_dir() and any(home.iterdir()):
-        bak = home.with_name(f"{home.name}.bak-{time.strftime('%Y%m%d-%H%M%S')}"); shutil.copytree(home, bak); out.append(f"Backup: {bak}")
+    keep = [f for f in FILES if (home / f).is_file()]      # #5925 only what this run rewrites: the private folder also holds keys and private data
+    if keep:
+        bak = home.with_name(f"{home.name}.bak-{time.strftime('%Y%m%d-%H%M%S')}"); bak.mkdir(mode=0o700)
+        for f in keep: shutil.copy2(home / f, bak / f)
+        out.append(f"Backup: {bak}")
     stamp = time.strftime("%m%d%H%M"); saved = []
     for n, f, c in todo:
         try:
@@ -58,6 +61,6 @@ def run(api, home, names, owner, dot, apply=False):
             except OSError: pass
             saved.append(f); out.append(f"  {n}: public, ready")
         except Exception as e:
-            out.append(f"Stopped half-way at {n}: {type(e).__name__}: {str(e)[:120]}. Undo: " + (f"restore {bak}" if bak else "delete " + (", ".join(saved) or "nothing was saved")) + "; archive any channel it made in Slack.")
+            out.append(f"Stopped half-way at {n}: {type(e).__name__}: {str(e)[:120]}. Undo: " + (f"copy the files in {bak} back to {home}" if bak else "delete " + (", ".join(saved) or "nothing was saved")) + "; archive any channel it made in Slack.")
             return 3, out
-    out.append("Done. Undo: " + (f"restore {bak}" if bak else "delete " + ", ".join(saved)) + " and archive the new channels in Slack. Then restart the bridge by pid."); return 0, out
+    out.append("Done. Undo: " + (f"copy the files in {bak} back to {home}" if bak else "delete " + ", ".join(saved)) + " and archive the new channels in Slack. Then restart the bridge by pid."); return 0, out
