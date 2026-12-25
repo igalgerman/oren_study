@@ -20,6 +20,7 @@ SCENARIOS += ("owner_merge_approver",)      # #5937
 SCENARIOS += ("approved_head",)      # #5892
 SCENARIOS += ("empty_branch_read",)      # #5851
 SCENARIOS += ("held_pr_file_taken",)      # #5830
+SCENARIOS += ("budget_brake_lifted",)      # #5995
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -856,6 +857,15 @@ def held_pr_file_taken():
     del by[703]
     assert one("error") == held, "one unread gate ends no wait"
     assert one("open") == {"ready-for-agent"}, by
+
+def budget_brake_lifted():
+    """#5995 (25 Dec 12:33): the 1 h budget-0 brake was used up, the forecast had room again, and one worker ran until midnight while 6 to 7 tasks were startable."""
+    R.measured_rates = lambda hist, now: {"base_h": 0.1, "cost": 0.3, "busy": 1.0, "source": "measured"}
+    brake = lambda: (R.RUNS / "governor.json").write_text(json.dumps({"at": CLOCK[0] - 20 * 60, "lanes": 1, "stop": False, "why": "w", "budget_zero_capped": CLOCK[0] - 1800}), encoding="utf-8")
+    WORLD.week = 85.0; brake(); minutes(30)
+    assert len(WORLD.workers()) == 1, f"no room in the week: the floor worker only: {WORLD.workers()}"
+    WORLD.week = 20.0; minutes(30)
+    assert len(WORLD.workers()) > 1, f"the forecast has room: {WORLD.workers()} {(R.RUNS / 'governor.json').read_text(encoding='utf-8')[:600]}"
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")
