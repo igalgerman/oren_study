@@ -1863,7 +1863,7 @@ function fullSpell(str,keep){
       if(has(a,'\u05BB'))r+='ו';                       /* kubutz -> vav */
       else if(has(a,'\u05B9')&&c!=='ו'&&!(n&&n.c==='ו')&&!['לא','כל','ראש','ראשי','זאת','צאן','ראשון','ראשונה'].includes(w.replace(/[^\u05D0-\u05EA]/g,'')))r+='ו'; /* holam -> vav */
       else if(has(a,'\u05B4')&&a.c!=='י'&&isL(n)&&n.c!=='י'){      /* hiriq -> yod in an open syllable */
-        const nShva=has(n,'\u05B0'),nDag=has(n,'\u05BC');const prefixMin=i===0&&a.c==='מ'&&nDag&&L.filter(o=>!o.x).length>=4;
+        const nShva=has(n,'\u05B0'),nDag=has(n,'\u05BC');const prefixMin=(i===0||(i===1&&L[0].c==='ו'&&pre))&&a.c==='מ'&&nDag&&L.slice(i).filter(o=>!o.x).length>=4;
         if(!prefixMin&&(!nShva||nDag))r+='י';}}
     out+=r;}
   out=out.replace(/[\u0591-\u05C7]/g,'').replace(/\s+/g,' ').trim();
