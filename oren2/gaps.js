@@ -91,7 +91,7 @@ function nikMixQ(i){const cur=level('nik',RUNG.length)-1,r=Math.floor(Math.rando
     play:()=>sayW(w),playLbl:'שְׁמַע',reveal:()=>sayW(w),explain:`<span class="bigw">${hi(w)}</span>`,bank:'gp-nik',bkey:w.w,key:'ms'+w.s1.s,chk:{t:'start',syl:w.s1.s,w:w.w}};}
 function nikMixRound(back){T.quiz({id:'nik-mix',title:'חוֹזְרִים עַל הַנִּקּוּד',bg:'city',back,n:5,gen:nikMixQ,doneTitle:'כָּל הַכָּבוֹד!'});}
 function nikIntro(r,back){O.setScreen('sTal','city',back);T.hudT('סֻלַּם הַנִּקּוּד');const R=RUNG[r];const s=$('#sTal');s.innerHTML='';
-  const ex=shuffle(focusAt(r).filter(w=>w.s1)).slice(0,3);O.sayNow=R.n+'. כמו במילים: '+ex.map(w=>plainHe(w.w)).join(', ');
+  const ex=shuffle(focusAt(r).filter(w=>w.s1)).slice(0,3);O.sayNow=R.n+'. כְּמוֹ בַּמִּלִּים: '+ex.map(w=>plainHe(w.w)).join(', ');
   const card=h('div','prq tqc gp-intro',`<div class="gp-new">חָדָשׁ!</div><div class="gp-sign">${R.ex}</div><div class="qq">${R.say}</div>`);
   const row=h('div','gp-exs');ex.forEach(w=>row.appendChild(h('span','gp-ex',`${pic(w)}<span>${hi(w)}</span>`)));card.appendChild(row);s.appendChild(card);
   const br=h('div','btnrow');const go=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=()=>nikRound(r,back);br.appendChild(go);s.appendChild(br);
