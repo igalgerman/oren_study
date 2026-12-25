@@ -25,7 +25,6 @@ check("system marker", NL.system_item(["standing"]) and NL.system_item([{"name":
 
 # ---- 2. no bare literal outside the module (the list of files fails) ----
 ALLOWED = {      # file (relative to tools/) -> why the word there is not a label test
-    "privacy_cleanup.py": "a dict key / tally name of the privacy plan (GitHub UI step), not a label",
     "runner/dashboard.py": "the dashboard's own bucket names (state names of the page), not a label test",
     "runner/remote.py": "the cloud lane row key `manual` (started by hand), not a label",
     "split/game_settings.py": "the list of labels a repo must have (creates them; `hand` stands next to it)",
