@@ -14,7 +14,7 @@ At the limit: no start, the issue is parked (blocked + manual, so no restart pat
 Config: model_start_limit in config.toml (0 = off). After a look by hand: `python3 tools/runner/starts.py reset <n>`.
 """
 from __future__ import annotations
-import json, os, re, sys, time
+import contextlib, json, os, re, sys, threading, time
 from pathlib import Path
 import localcfg   # #1837: config.toml + the owner's config.local.toml
 from typing import TYPE_CHECKING
@@ -29,6 +29,30 @@ FREE = ("plan-",)          # #4311: a planner run is logged, never counted (a pa
 STEP_MAX = 2               # #5279: starts of one PR step on one head
 HEAD_OF = None             # runner.py sets it: head_of(n, what) -> the head sha of the PR the step works on ('' = unknown: no brake)
 ON_STEP = None             # runner.py sets it: on_step(n, step, head, first) blocks the task; first = tell the orchestrator (once per step and head)
+_RUN = threading.local()
+
+@contextlib.contextmanager
+def for_pr(pr, repo=None):
+    """#5885: the starts of this thread inside the block are for PR `pr` (in `repo`; None = the thread's PR repo): HEAD_OF reads that PR's head,
+    never the issue's default PR's (an issue may have two open PRs). pr None = no PR named: as outside the block."""
+    prev = run_pr()
+    if pr: _RUN.pr = (int(pr), repo)
+    try: yield
+    finally: _RUN.pr = prev
+
+def run_pr():
+    """(pr, repo) of the for_pr block this thread is in, else (None, None)."""
+    return getattr(_RUN, "pr", (None, None))
+
+def step_head(R, n, what):
+    """#5279 (HEAD_OF; R = the runner module): the head of the PR a resolve / review / approver / test start works on ('' = unreadable)."""
+    if os.environ.get("OREN_TEST") == "1": return ""      # a test never reads GitHub for this
+    named, repo = run_pr()                                 # #5885: the PR the run is for, before the issue's default PR
+    try: pr = step_pr(what) or named or R.find_pr(n)              # #5857: else the PR the step name carries
+    except SystemExit: return ""
+    import repos
+    with repos.in_repo(repo or repos.pr_repo()):
+        return R.head_oid(pr) if pr else ""                # unreadable: '' = no brake, never another PR's head
 
 def limit() -> int:
     """The cap of agent runs per task: config model_start_limit (6), tightened by the governor when over pace (#3674: governor.json run_cap, <= 3 h old)."""
