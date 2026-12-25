@@ -2094,7 +2094,7 @@ def behind_step(gv, hist, now, ready):
         w, reset = gv.get("week_pct"), gv.get("week_reset")
         if w is None or reset is None or reset <= now: return gv
         burn = usage_alarms.burn_3h(hist, now, w, reset, usage_alarms.CFG)
-        out, note = behind_fix.apply(gv, burn, ready, budget.level(now=now), budget.pool(now=now), CFG)
+        out, note = behind_fix.apply(gv, burn, ready, budget.level(now=now), budget.low_pool(now=now), CFG)
         if note and not DRY:
             st = _read_json("behind_fix.json")
             if behind_fix.once("guard", st, now):
