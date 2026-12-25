@@ -3,7 +3,7 @@
    heard  = the clip -> sounds, by a local open speech model (voicelocal.py);
    judge()  compares the two word by word: a wrong word, a missing word or an extra word fails the clip.
    Used by voicecheck.js --local (every clip) and --local --measure (against the parent's marks). Test: tests/voicelocal.test.js */
-const fs = require('fs'), path = require('path'), { spawn } = require('child_process');
+const path = require('path'), { spawn } = require('child_process');
 
 /* ---- Hebrew text (also used by voicecheck.js) ---- */
 const plain = s => s.replace(/[֑-ׇ]/g, '');
@@ -24,9 +24,8 @@ function variants(word, want) {
   return [...new Set(L)].slice(0, 4);
 }
 
-/* the numbers the site says in words: the same code, read from the worker's source */
-const heNum = (() => { let f; return t => { if (!f) { const s = fs.readFileSync(path.join(__dirname, 'make_worker.py'), 'utf8');
-  f = new Function(s.match(/NUMJS=r'''([\s\S]*?)'''/)[1] + ';return heNum')(); } return f(t); }; })();
+/* the numbers the site says in words: the one place (#5765), plain spelling, as the page sends them */
+const heNum = require('../../numbers.js').text;
 
 /* ---- 1. how each spoken word should sound, in nikud: [{w, n: [reading, ...] | null}] (null = nothing says how it sounds) ---- */
 const UNIT = new Set('אחד שנים שניים שלושה ארבעה חמישה שישה שבעה שמונה תשעה'.split(' '));
