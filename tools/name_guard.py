@@ -53,23 +53,30 @@ def scan_log(log, hes, ens, count=None):
     if count is None:
         sys.path.insert(0, str(ROOT / "oren2" / "ci")); sys.path.insert(0, str(ROOT / "oren2"))   # game-tree-ok: only when counter_available() (main checks)
         from kidname_check import count_forms as count
-    out, commit, path, buf = [], "", "<message>", []
+    out, commit, path, shown, buf, body = [], "", "<message>", "<message>", [], False
     def flush():
         n = count("\n".join(buf), hes, ens) if buf else 0
-        if n: out.append((commit, path, n))
+        if n: out.append((commit, shown, n))
         buf.clear()
     msg = False
     for line in log.split("\n"):
-        if line.startswith("\0COMMIT "): flush(); commit, path, msg = line[8:].strip(), "<message>", True
+        if line.startswith("\0COMMIT "): flush(); commit, path, shown, body, msg = line[8:].strip(), "<message>", "<message>", False, True
         elif msg: buf.append(line.rstrip("\0")); msg = not line.endswith("\0")
-        elif line.startswith("diff --git "): flush(); path = line.split(" b/", 1)[-1]
-        elif line.startswith("+++ ") or line.startswith("--- "): continue
-        elif line.startswith("+"): buf.append(line[1:])
+        elif line.startswith("diff --git "):
+            flush(); path, body = line.split(" b/", 1)[-1], False
+            shown = "<file name>" if count(path, hes, ens) else path      # #5926: a path that holds a name is never printed
+        elif line.startswith("@@"): body = True
+        elif not body and path != "<message>":                             # #5926: header lines; a file that appears here is named here
+            if line.startswith(("new file mode", "rename to ", "copy to ")):
+                n = count(path, hes, ens)
+                if n: out.append((commit, "<file name>", n))
+        elif line.startswith("+"): buf.append(line[1:])                    # #5926: also a line that itself starts with "++"
     flush()
     return out
 
 def git_log(rng, cwd=ROOT):
-    r = subprocess.run(["git", "log", "-p", "-U0", "--no-color", "--format=%x00COMMIT %h%n%B%x00", rng], cwd=cwd,
+    # #5926: remerge = what a merge commit adds by itself (a plain log -p shows no diff for a merge); quotepath off = a Hebrew path stays readable
+    r = subprocess.run(["git", "-c", "core.quotepath=false", "log", "-p", "-U0", "--no-color", "--diff-merges=remerge", "--format=%x00COMMIT %h%n%B%x00", rng], cwd=cwd,
                        capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=(0x08000000 if os.name == "nt" else 0))
     if r.returncode: raise RuntimeError("git log failed for " + rng)
     return r.stdout
