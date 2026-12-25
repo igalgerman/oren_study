@@ -28,6 +28,10 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   const g=await NK(t);ok('#5765 nikud '+t,g===want.normalize('NFC')||g.normalize('NFC')===want.normalize('NFC'),g);}
  const diff=await p.evaluate(()=>{const o=[];for(let n=0;n<=12000;n=n<1200?n+1:n+37)for(const m of [true,false]){const k=window.__num.words(n,m,false,true),pl=window.__num.words(n,m);if(window.__fullSpell(k)!==pl||/[֑-ׇ]/.test(pl)||k.split(' ').some(w=>!/[ְ-ׇ]/.test(w)))o.push(n+':'+k+'/'+pl);}return o;});
  ok('#5765 every number has full nikud, and spells to the plain words',!diff.length,diff.slice(0,5).join(' | '));
+ // מִ- before a number: מֵ before א ה ח ע ר, else a dagesh in the next letter, so the voice never gets an extra yod (מישבע)
+ for(const [t,want] of [['מִ-7','מִשֶּׁבַע'],['מִ-100','מִמֵּאָה'],['מִ-15','מֵחֲמֵשׁ עֶשְׂרֵה'],['מִ-10','מֵעֶשֶׂר'],['וּמִ-3','וּמִשָּׁלוֹשׁ']]){const g=await NK(t);ok('#5765 nikud '+t,g.normalize('NFC')===want.normalize('NFC'),g);}
+ const mi=await p.evaluate(()=>{const o=[];for(let n=0;n<=120;n++){const g=window.__fullSpell('מִ-'+n),w='מ'+window.__num.words(n,false);if(g!==w)o.push(n+':'+g+'/'+w);}return o;});
+ ok('#5765 מִ- before every number 0-120 is spelled מ + the word',!mi.length,mi.slice(0,5).join(' | '));
  // one place: the page, the help and the site's worker use numbers.js, no second table of number words
  const src=f=>fs.readFileSync(path.join(L.ROOT,f),'utf8');
  const tables=['core.html','help.js','talents.js','cf/tools/make_worker.py'].filter(f=>/['"]שלושים['"]|['"]שְׁלוֹשִׁים['"]/.test(src(f)));

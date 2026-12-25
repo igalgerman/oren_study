@@ -612,11 +612,12 @@ const [ASF,ASM,TWOF,TWOM,HUND,HUND2,HUNDS,ELEF,ELEF2,ELEFS,HALF,QUART,POINT]=W('
 /* the plain spelling: the word without its nikud, except these */
 const PL={};[['שְׁתַּיִם','שתיים'],['שְׁנַיִם','שניים'],['חֲמִשָּׁה','חמישה'],['שִׁשָּׁה','שישה'],['חֲמִשִּׁים','חמישים'],['שִׁשִּׁים','שישים'],['מָאתַיִם','מאתיים'],['אַלְפַּיִם','אלפיים'],['נְקֻדָּה','נקודה'],['שָׁוֶה','שווה']].forEach(([k,v])=>{PL[k.normalize('NFC')]=v;});
 const plain=s=>s.split(' ').map(w=>PL[w]||w.replace(NIK,'')).join(' ');
-/* a prefix before a word with nikud: וּשְׁתַּיִם, וַחֲמִשָּׁה, בִּשְׁמוֹנֶה, לַעֲשָׂרָה; other prefixes stay as written (הַ, מִ, שֶׁ, and בַּ with its own vowel) */
+/* a prefix before a word with nikud: וּשְׁתַּיִם, וַחֲמִשָּׁה, בִּשְׁמוֹנֶה, לַעֲשָׂרָה, מֵחָמֵשׁ, מִשֶּׁבַע; other prefixes stay as written (הַ, שֶׁ, and בַּ with its own vowel) */
 function pre(p,w){const m=/^(.*?)([א-ת])([֑-ׇ]*)$/.exec(p.normalize('NFC'));if(!m)return p+w;const [,head,L,own]=m,v=(/^.([֑-ׇ]*)/.exec(w)||[])[1]||'',haf=v.includes('ֱ')?'ֶ':v.includes('ֲ')?'ַ':'',sh=v.includes('ְ');
  const soft=()=>/^[בגדכפת]/.test(w)?w[0]+v.replace('ּ','')+w.slice(1+v.length):w;
  if(L==='ו')return head+(sh||/^[במפ]/.test(w)?'וּ':'ו'+(haf||'ְ'))+soft();
  if('בכל'.includes(L)&&/^[ְּ]*$/.test(own))return head+L+(sh?'ִ':haf||'ְ')+(own.includes('ּ')?'ּ':'')+soft();
+ if(L==='מ'&&own==='ִ')return /^[אהחער]/.test(w)?head+'מֵ'+w:head+L+own+(v.includes('ּ')?w:(w[0]+'ּ'+w.slice(1)).normalize('NFC'));
  return p+w;}
 /* n in words, or null (not a whole number from 0 to 999,999). m = masculine, before = right before its noun, nk = with nikud */
 function words(n,m,before,nk){n=+n;if(!isFinite(n)||n<0||n>=1e6||n!==Math.floor(n))return null;
@@ -1983,7 +1984,7 @@ function fullSpell(str,keep){
       const s=String(str).replace(/<[^>]+>/g,' ').normalize('NFC').replace(new RegExp('(^|[^\\u05D0-\\u05EA\\u0591-\\u05C7])('+K.map(esc).join('|')+')(?![\\u05D0-\\u05EA\\u0591-\\u05C7])','g'),(m,p,w)=>{kept.push(w);return p+String.fromCharCode(0xE000+kept.length-1);});
       return kept.length?fullSpell(s).replace(/[-]/g,c=>kept[c.charCodeAt(0)-0xE000]||c):fullSpell(s);}}
   /* words the rules cannot know (Israeli spelling), also after a prefix ו/ה/ב/כ/ל/מ/ש */
-  const SPELL_RX=fullSpell.X||(fullSpell.X=Object.entries({"בְּרֵכָה":"בריכה","בְּרֵכוֹת":"בריכות","אִמָּא":"אמא","מַיִם":"מים","מַּיִם":"מים","מִכָּל":"מכל","מִשָּׁם":"משם","מִפֹּה":"מפה","אַרְיֵה":"אריה","מִרְיָם":"מרים","מַרְיָם":"מרים","יְרוּשָׁלַיִם":"ירושלים","לִוְיָתָן":"לווייתן","לִּוְיָתָן":"לווייתן","לִוְיָתָנִים":"לווייתנים","יְרוּשָׁלַםִ":"ירושלים","שָׁוֶה":"שווה","שָׁוִים":"שווים","מִדַּי":"מדי","מִלִּים":"מילים","מִּלִּים":"מילים"}).map(([k,v])=>[new RegExp('(^|[^\u05D0-\u05EA\u0591-\u05C7])((?:[ובכל][\u05B0\u05B4\u05B7\u05B8\u05BC]{0,2}|ה[\u05B6\u05B7\u05B8]|מ[\u05B4\u05B5]|ש[\u05B6\u05C1]{2}){0,3})'+k.normalize('NFC')+'(?![\u05D0-\u05EA\u0591-\u05C7])','g'),v]));
+  const SPELL_RX=fullSpell.X||(fullSpell.X=Object.entries({"בְּרֵכָה":"בריכה","בְּרֵכוֹת":"בריכות","אִמָּא":"אמא","מַיִם":"מים","מַּיִם":"מים","מִכָּל":"מכל","מִשֵּׁשׁ":"משש","מִשָּׁם":"משם","מִפֹּה":"מפה","אַרְיֵה":"אריה","מִרְיָם":"מרים","מַרְיָם":"מרים","יְרוּשָׁלַיִם":"ירושלים","לִוְיָתָן":"לווייתן","לִּוְיָתָן":"לווייתן","לִוְיָתָנִים":"לווייתנים","יְרוּשָׁלַםִ":"ירושלים","שָׁוֶה":"שווה","שָׁוִים":"שווים","מִדַּי":"מדי","מִלִּים":"מילים","מִּלִּים":"מילים"}).map(([k,v])=>[new RegExp('(^|[^\u05D0-\u05EA\u0591-\u05C7])((?:[ובכל][\u05B0\u05B4\u05B7\u05B8\u05BC]{0,2}|ה[\u05B6\u05B7\u05B8]|מ[\u05B4\u05B5]|ש[\u05B6\u05C1]{2}){0,3})'+k.normalize('NFC')+'(?![\u05D0-\u05EA\u0591-\u05C7])','g'),v]));
   let t=NUM.text(String(str).replace(/<[^>]+>/g,' ').normalize('NFC'),true,x=>fullSpell(x));/* #122 #5765 numbers are said as words (digits stay on screen), with nikud, then spelled below like any word */const NIK=/[\u0591-\u05C7]/;let out='';
   for(const [rx,v] of SPELL_RX)t=t.replace(rx,(m,a,pre)=>a+pre.replace(/[\u0591-\u05C7]/g,'')+v);
   const words=t.split(/([\s\u2063]+)/);/* \u2063 joins the lines of one speech (question, then each answer): it ends a word too */for(const w of words){if(!NIK.test(w)){out+=w;continue;}

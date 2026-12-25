@@ -20,11 +20,12 @@ const [ASF,ASM,TWOF,TWOM,HUND,HUND2,HUNDS,ELEF,ELEF2,ELEFS,HALF,QUART,POINT]=W('
 /* the plain spelling: the word without its nikud, except these */
 const PL={};[['שְׁתַּיִם','שתיים'],['שְׁנַיִם','שניים'],['חֲמִשָּׁה','חמישה'],['שִׁשָּׁה','שישה'],['חֲמִשִּׁים','חמישים'],['שִׁשִּׁים','שישים'],['מָאתַיִם','מאתיים'],['אַלְפַּיִם','אלפיים'],['נְקֻדָּה','נקודה'],['שָׁוֶה','שווה']].forEach(([k,v])=>{PL[k.normalize('NFC')]=v;});
 const plain=s=>s.split(' ').map(w=>PL[w]||w.replace(NIK,'')).join(' ');
-/* a prefix before a word with nikud: וּשְׁתַּיִם, וַחֲמִשָּׁה, בִּשְׁמוֹנֶה, לַעֲשָׂרָה; other prefixes stay as written (הַ, מִ, שֶׁ, and בַּ with its own vowel) */
+/* a prefix before a word with nikud: וּשְׁתַּיִם, וַחֲמִשָּׁה, בִּשְׁמוֹנֶה, לַעֲשָׂרָה, מֵחָמֵשׁ, מִשֶּׁבַע; other prefixes stay as written (הַ, שֶׁ, and בַּ with its own vowel) */
 function pre(p,w){const m=/^(.*?)([א-ת])([֑-ׇ]*)$/.exec(p.normalize('NFC'));if(!m)return p+w;const [,head,L,own]=m,v=(/^.([֑-ׇ]*)/.exec(w)||[])[1]||'',haf=v.includes('ֱ')?'ֶ':v.includes('ֲ')?'ַ':'',sh=v.includes('ְ');
  const soft=()=>/^[בגדכפת]/.test(w)?w[0]+v.replace('ּ','')+w.slice(1+v.length):w;
  if(L==='ו')return head+(sh||/^[במפ]/.test(w)?'וּ':'ו'+(haf||'ְ'))+soft();
  if('בכל'.includes(L)&&/^[ְּ]*$/.test(own))return head+L+(sh?'ִ':haf||'ְ')+(own.includes('ּ')?'ּ':'')+soft();
+ if(L==='מ'&&own==='ִ')return /^[אהחער]/.test(w)?head+'מֵ'+w:head+L+own+(v.includes('ּ')?w:(w[0]+'ּ'+w.slice(1)).normalize('NFC'));
  return p+w;}
 /* n in words, or null (not a whole number from 0 to 999,999). m = masculine, before = right before its noun, nk = with nikud */
 function words(n,m,before,nk){n=+n;if(!isFinite(n)||n<0||n>=1e6||n!==Math.floor(n))return null;
