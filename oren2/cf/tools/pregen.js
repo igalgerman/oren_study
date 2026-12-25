@@ -112,6 +112,17 @@ async function collectParts(key, names, run) {
   return names.map(n => saved.parts[n]);
 }
 
+/* the last step of one collected part. #402 the math sentence set: every question of the small math units, through the same text path (kept past the random filter).
+   #5760 then the nikud pairs (not in collect.json: that folder is uploaded): an extra, so a failure there only warns (counts and error type, no text) and the collect goes on */
+async function mathsAndPairs(p, key) {
+  const maths = await p.evaluate(() => window.OREN.mathSpeechList().flatMap(s => { window.__nikLog(s, false, 'he-IL-Chirp3-HD-Kore', 0.9); return window.__ttsParts(window.__fullSpell(s)); }));
+  try { const pairs = await p.evaluate(() => window.__nikPairs());
+    if (pairs.length) NK.keep(NK.DIR, key || buildKey(), pairs, x => idOf(norm(x) || ''));
+    else console.log('warning: nikud pairs: 0 found, none kept for this part');
+  } catch (e) { console.log('warning: nikud pairs not kept for this part:', [e && e.name || 'error', e && e.code].filter(Boolean).join(' ')); }
+  return maths;
+}
+
 const VIEWS = { desktop: { viewport: { width: 1366, height: 768 } }, phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } };
 async function collect(key) {
   const { chromium } = require('playwright');
@@ -171,9 +182,7 @@ async function collect(key) {
     await ev(`window.TAL.callParents('כְּדֵי לִקְרֹא בְּקוֹל צָרִיךְ אִשּׁוּר שֶׁל הוֹרֶה לַמִּיקְרוֹפוֹן.')`); await ev(`window.TAL.breakTime&&window.TAL.breakTime()`);
     await ev(`(()=>{window.TAL.parentPanel('voice');const b=[...document.querySelectorAll('#sPar button')].find(x=>/השמיעו|דוגמה/.test(x.textContent));b&&b.click();})()`, 300);
     const stat = await p.evaluate(STATIC, DATA); tier[2] = await p.evaluate(() => window.__said); tier[3] = stat;
-    /* #402 the math sentence set: every question of the small math units, through the same text path (kept past the random filter) */
-    const maths = await p.evaluate(() => window.OREN.mathSpeechList().flatMap(s => { window.__nikLog(s, false, 'he-IL-Chirp3-HD-Kore', 0.9); return window.__ttsParts(window.__fullSpell(s)); }));
-    NK.keep(NK.DIR, key || buildKey(), await p.evaluate(() => window.__nikPairs()), x => idOf(norm(x) || ''));   // #5760 not in collect.json: that folder is uploaded
+    const maths = await mathsAndPairs(p, key);
     await ctx.close(); return { tier, maths }; });
   for (const { tier, maths } of parts) { tier.forEach((t, i) => TIER[i].push(...t));
     tier[2].concat(tier[3]).forEach(x => { const c = norm(x); if (c) SAID.set(idOf(c), c); });
@@ -249,7 +258,7 @@ async function main(collectFn = collect) {
   if (!arg('--collect')) await upload(L, key);
 }
 
-module.exports = { main, buildKey, collectParts, prioritise, STATIC, RANDOM, literal, norm, idOf, txt, GV, GR, NAMED, data, realOk, KIND, upload, STATE, earlyEnd };
+module.exports = { main, buildKey, collectParts, mathsAndPairs, prioritise, STATIC, RANDOM, literal, norm, idOf, txt, GV, GR, NAMED, data, realOk, KIND, upload, STATE, earlyEnd };
 if (require.main === module) (async () => {
   /* #791: a dummy build (or no secret) never uploads: one line, before any network call; --collect alone stays allowed */
   if (!arg('--collect') && (!realOk() || (arg('--upload') && (fs.existsSync(KIND) ? fs.readFileSync(KIND, 'utf8') : '') !== 'real'))) { console.log('pregen ' + KN.REFUSE); process.exit(1); }
