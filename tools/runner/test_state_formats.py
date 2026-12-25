@@ -410,6 +410,7 @@ OTHER["conflict_skips.json"] = "#3808: {pr key: why it got no resolve run}, rewr
 OTHER["console.json"] = PRIVATE_FOLDER   # #4886 ev_cache.json: game_health_tick reads it with a {} default; a bad file = one full 24 h read
 OTHER["console_fastclose.json"] = "#4980: {closed: {repo|key: time}} the cards closed at once after a local answer, read with a {} default (a non-dict counts as {}); a missing or bad file means an answered card is closed once more (an idempotent close)"
 OTHER["console_fresh.json"] = "#5060: {read, cards} the merge-OK cards the fast pass saw that the mirror list did not hold yet; a missing, old or bad file means no extra cards (the mirror pass lists them by itself)"
+OTHER["console_key_store.json"] = "#5728: not runner state: {url, token} in the private folder, written by the owner script 5728 and read by console_key.load_token; a missing or bad file means the agent command changes nothing and names the owner command"
 OTHER["control_usage.jsonl"] = "#5674: append-only, one row a day {at, roles: {role: counts}}; control_usage.compare skips a bad line; a missing file means nothing to compare yet"
 OTHER["coverage.json"] = STATIC_DATA
 OTHER["creator_score.json"] = "#4315: {day}, read with a default; a missing or bad file means the daily creator score runs again once"
