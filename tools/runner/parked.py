@@ -89,7 +89,7 @@ def unblockable(issues):
     out = []
     for i in _open(issues):
         L = set(i["labels"])
-        if "blocked" not in L or ({"ready-for-human", "later", "in-progress"} | NL.NO_LANE) & L: continue
+        if "blocked" not in L or ({"ready-for-human", "later", "in-progress", "auto-wait"} | NL.NO_LANE) & L: continue      # #5830: auto_wait lifts its own mark
         bl = [b for b in R.blockers(i.get("body")) if b != i["number"]]
         if bl and all(state.get(b) == "CLOSED" for b in bl): out.append((i["number"], bl))
     return out

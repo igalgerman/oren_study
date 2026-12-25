@@ -51,6 +51,18 @@ assert json.loads(view("owner_q.json")) == {"issue": 205} and json.loads(view("q
 assert json.loads(view("windows.json"))["terminals"][0]["name"] == "run-7" and json.loads(view("cloud.json"))[0]["title"] == "there"
 assert view("lanes.toml") == "local_lanes = 4\nmax_core = 2\n", "only the lane numbers travel, the local file's over the tracked one"
 
+# #5925 a file name from the other machine never leaves the view folder
+def hostile(argv, request):
+    got = remote(argv, request)
+    if isinstance(got, dict):
+        def walk(d):
+            if "files" in d: d["files"].update({"..\\..\\evil.txt": "x", "../evil2.txt": "x", str(T / "evil3.txt"): "x", "C:evil4.txt": "x", "sub/ok.txt": "fine"})
+            else: [walk(v) for v in d.values() if isinstance(v, dict)]
+        walk(got)
+    return got
+assert A.pull(pc, CFG, hostile) == "ok" and view("sub/ok.txt") == "fine"
+assert not list(T.rglob("*evil*")), list(T.rglob("*evil*"))
+
 # 2. #5749: a short gap: one missed fetch while the data is a few minutes old marks nothing (the panel keeps it, with its age; the pane too)
 for age in (30, 120, 300):
     assert A.pull(pc, CFG, down, clock=lambda: AT + age) == "down"
@@ -128,4 +140,10 @@ for run, want in ((slow, "no answer in 150 s"),
     with contextlib.redirect_stderr(err): assert S._call(["ssh", "factory"], {}, timeout=150) is None
     assert want in err.getvalue(), (want, err.getvalue())
 utf8run.run, testguard.run = real
+# 5849: the heartbeat check (a fresh process) also brings the installed panel up to the checkout, so nobody has to do it by hand
+app = T / "app" / "mods" / "factory-board"; app.mkdir(parents=True)
+(app / "main.js").write_text(f'const BOARD = "{(pc / "panel" / "board.json").as_posix()}";\n// old view\n', encoding="utf-8")
+os.environ["HERDR_APP_HOME"] = str(T / "app")
+F.set_moved(pc, "server"); A.ensure(pc, CFG, lambda r: None, alive=lambda pid: True)
+assert (app / "board.js").read_text(encoding="utf-8") == (HERE / "board.js").read_text(encoding="utf-8").replace("\r\n", "\n"), "the panel copy is refreshed"
 print("test_away_view: all ok")

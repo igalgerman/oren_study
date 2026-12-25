@@ -32,7 +32,7 @@ this file from `main`. If this file is not on main: stop at once.
 
 ## PC silence alarm (#866)
 The PC pushes its state to the owner console (D1 `console_state`) at least every 10 min while the factory works, so the newest push time is its beat. The console worker answers
-`GET|POST https://sw-factory.pages.dev/api/console/pc-watch` (header `x-console-key` = the console WATCH key `CONSOLE_WATCH_KEY`, no body; the READ key gets 403 here; the owner makes the key with `tools/owner_scripts/3503_console_watch_key.py`, never printed, #3503): it reads that beat and returns `{"action":"send"|"back"|"no","age_min":N}`.
+`GET|POST https://sw-factory.pages.dev/api/console/pc-watch` (header `x-console-key` = the console WATCH key `CONSOLE_WATCH_KEY`, no body; the READ key gets 403 here; an agent makes the key with `python3 tools/console_key.py CONSOLE_WATCH_KEY`, never printed, #5728; if the site already has it as a secret of its own, that one wins, #3503): it reads that beat and returns `{"action":"send"|"back"|"no","age_min":N}`.
 - `send`: the PC pushed nothing for 30 min -> ONE `pcwatch-silent` notice on the console page and one web push per device (the push has no text; the notice says it). Nothing more inside the episode, however long it lasts.
 - `back`: the PC pushed again after a `send` -> ONE `pcwatch-back` notice and one push. Then it is quiet until the next 30 min silence.
 - `no`: fresh beat, no push ever seen yet, or already told. Never an owner question (#899); it only tells him.
@@ -46,7 +46,7 @@ Test: `tools/console/tests/api.test.js` ('pc-watch'); the push line the phone sh
 
 ## Play log (#715, #1567)
 Run `python3 tools/runner/logkey_check.py` first. The read-only log key is a network secret of the cloud environment (see docs/agents/remote.md): the proxy adds it, so send no key header. Read the log with
-`python3 tools/playlog.py day <date>` or `curl https://oren-game.pages.dev/api/log/summary?days=1`. Never ask for the key. If the check prints
+`python3 tools/playlog.py day <date> --by <worker|review|tester|retro|other>` (what started the read, #5974; the retro says `--by retro`) or `curl https://oren-game.pages.dev/api/log/summary?days=1`. Never ask for the key. If the check prints
 `cloud log key missing`, go on without the log. Post aggregates only (counts, ids, times), never raw events or kid answers.
 
 ## AI observer
@@ -95,7 +95,7 @@ HANDOFF-ORCHESTRATOR:
 ## Game retro
 (#2434, owner decision 5 Dec: A) NOT a claude.ai scheduled task: a session cannot create one (the API refuses with 401) and the cloud has no play-log key. The watchdog
 (`tools/runner/game_retro.py`, step `game_retro_tick`) starts ONE headless read-only Opus run (effort medium) on the PC at 23:30 Asia/Jerusalem, after the Factory retro.
-The run reads the private play summaries (`python3 tools/playlog.py day <date>`, play-review skill) and the FULL report goes ONLY to the private drop `game-retro-<date>`
+The run reads the private play summaries (`python3 tools/playlog.py day <date> --by retro`, play-review skill) and the FULL report goes ONLY to the private drop `game-retro-<date>`
 (`tools/runner/dot_drop.py`, needs DROP_WRITE_KEY in the watchdog's environment), readable by the inspector with the Dot read key; the same report is saved under the private `HOME/reports/` (outside the repo). No GitHub issue for the report itself, no Slack with data (play data never goes to GitHub, #786).
 The report ends with at most 3 closed-form lines `ACTION: <check id> | <area id> | <kind>`; Python (`game_health_file.file_report`, #3305) files each valid line as a neutral task through `tools/file.py` (duplicate check, at most 3 new issues a day shared with the game-health red filer); a line that does not fit the closed lists is dropped and never reaches GitHub; no ACTION line = nothing filed. A failed run is retried every 6 h.
 No report in the drop 26 h after the last report's 23:30 slot (or after the watchdog first saw the step; never while a run is going) = a watchdog alarm `GAME-RETRO-IDLE` to the orchestrator/inspector (never the owner).
@@ -110,7 +110,7 @@ A failed run is retried every 6 h. No report in the drop by Monday 12:00 = ONE a
 Evidence of a run: the watchdog.log line `game health weekly <week>: the report is in the private drop game-health-<date>` and the runner state file `game_health_weekly.json` in `.runs` (`last_drop`, `last_date`).
 You are the WEEKLY GAME-HEALTH VERIFIER of the study game. Read-only: never edit, merge, label, close or open anything. Say 'the kid', never the real name.
 1. Read the weekly page json the health step wrote on this PC: `~/.oren/game_health/page.json` (the Read tool; the private folder, outside the repo). Take every red or yellow check and every flagged session in it.
-2. For each flag read its raw events (`python3 tools/playlog.py day <date> --all`, the private play log) and answer ONE question per flag: is this a real problem in the game,
+2. For each flag read its raw events (`python3 tools/playlog.py day <date> --all --by retro`, the private play log) and answer ONE question per flag: is this a real problem in the game,
    or an artefact (a test device, a parent playing, a sleeping tab)? Answer `confirmed` or `dismissed`.
 3. Your output is the report: English, with details allowed (it goes only to the private drop), and ONE paragraph of Hebrew for the owner with no numbers (the #1172 / #784 shape: findings,
    recommendation).
@@ -130,4 +130,4 @@ File issues, PRs and questions with `python3 tools/file.py issue|pr|question` (t
 Started by the watchdog (`tools/runner/usage_review.py`, no scheduled task to create): ONE Opus-medium cloud agent, first run 2026-12-03 09:00, then every 7 days (config `usage_review*`). The agent files at most one owner question with `tools/file.py question` (Hebrew), opens the issue `Usage review <date>` with `tools/file.py issue` (label P2; SUMMARY lines, one COST line, at most one `QUESTION: #n`) and posts a plain-Hebrew owner report comment (#784). The watchdog relays the summary once and sends the report to the inspector. No issue 6 h after a launch = a watchdog alarm (#844) and ONE retry launch; after that only an alarm until the next run. Files nothing else without the owner's yes: the prompt says so with the self-managed switch off and on (`owner-asks.md`), though by CLAUDE.md 'Self-managed' filing is the agents' decision.
 
 ## Console push keys (#3424)
-Adding a web-push subscription (`POST /api/console/push-subscribe`) takes its OWN door: the owner's login session (his phone) or the dedicated `CONSOLE_SUBSCRIBE_KEY` (header `x-console-key`, a Pages secret of the console site; the owner makes it with `tools/owner_scripts/3424_console_subscribe_key.py`, never printed). The console READ key is refused. A push goes to at most 20 subscriptions: the owner's session ones first (newest first), key-made ones after, so junk can never push him out of the limit. Test: `tools/console/tests/api.test.js` ('push #3424'), `tools/test_owner_script_3424.py`.
+Adding a web-push subscription (`POST /api/console/push-subscribe`) takes its OWN door: the owner's login session (his phone) or the dedicated `CONSOLE_SUBSCRIBE_KEY` (header `x-console-key`, an agent makes it with `python3 tools/console_key.py CONSOLE_SUBSCRIBE_KEY`, never printed, #5728; a Pages secret of the same name wins). The console READ key is refused. A push goes to at most 20 subscriptions: the owner's session ones first (newest first), key-made ones after, so junk can never push him out of the limit. Test: `tools/console/tests/api.test.js` ('push #3424'), `tools/test_owner_script_3424.py`.

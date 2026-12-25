@@ -1395,6 +1395,13 @@ class Snapshot3397(unittest.TestCase):
         self.assertIn("סומנו לאחר כך", {r["why"] for r in p["parked"]["groups"]})
         self.assertNotIn("groups", p["can_start"])
 
+    def test_5830_a_file_wait_names_the_holder(self):
+        gh = {"open_complete": True, "open": [
+            {"number": 1, "title": "holder task", "labels": ["in-progress"], "body": ""},
+            {"number": 2, "title": "waits", "labels": ["blocked", "auto-wait"], "body": "x\n\nWaits for #1: same file tools/a.py (auto)"}]}
+        item = B._work(gh, {1}, None, {})[0]["parts"]["blocked"]["items"][0]
+        self.assertIn("#1 holder task", item["why"]); self.assertIn("tools/a.py", item["why"])
+
     def cards(self, d, qs):
         """#3727: rewrite the console's open cards of the fixture."""
         f = d / "inspector_mod.json"; m = json.loads(f.read_text(encoding="utf-8")); m["console_qs"] = qs; m["owner_q"] = len(qs)
@@ -2256,6 +2263,9 @@ class FakeProbe(SS.Probe):
     def cores(self): return 4
     def mem(self): return self._mem
     def disk(self): return (100 * SS.GB, 200 * SS.GB)
+    def rss(self, pid):
+        if pid != 4242: raise OSError("no such process")
+        return 300 * 1024 ** 2
     def run(self, argv):
         if "list-timers" in argv: return 0, json.dumps([{"unit": "factory-beatcheck.timer", "last": (NOW - 60) * 1000000}])
         if "is-enabled" in argv: return 0, "enabled\n"
@@ -2268,6 +2278,8 @@ class ServerSection(unittest.TestCase):
         d = mk({"backup_drive.json": {"checked_at": NOW - 100, "connected_at": NOW - 100, "error": ""}, "harden_watch.json": {"fails": 0}, "pass.json": {}})
         for n in ("watchdog.beat", "jobq.beat"): (d / n).write_text(str(NOW - 5), encoding="utf-8")
         for n in ("harden_watch.json", "pass.json"): os.utime(d / n, (NOW - 5, NOW - 5))
+        (d / "watchdog.lock").write_text(f"4242\nwatchdog loop\n{NOW - 100}", encoding="utf-8")
+        (d / "watchdog.log").write_text("", encoding="utf-8")
         return d
     WINDOWS = [{"name": n, "state": "live", "status": "working"} for n in ("orchestrator", "inbox", "inspector", "executor", "owner-task-7")]
     WORKERS = [{"issue": 7, "title": "Owner task: the thing", "where": "local", "state": "running"}, {"issue": 8, "title": "old", "state": "closed"}]
@@ -2319,7 +2331,29 @@ class ServerSection(unittest.TestCase):
             def uptime(self): raise OSError("x")
         snap = SS.snapshot(mk({}), NOW, None, None, None, Dead())
         r = self.rows(snap)
-        for key in ("up", "watchdog", "lanes", "hc", "beatcheck", "backup", "logins", "failed"): self.assertTrue(r[key]["bad"], key)
+        for key in ("up", "wd-mem", "wd-gaveup", "watchdog", "lanes", "hc", "beatcheck", "backup", "logins", "failed"): self.assertTrue(r[key]["bad"], key)
+    def test_watchdog_memory_row_turns_red_over_its_limit(self):
+        r = self.rows(SS.snapshot(self.runs(), NOW, self.WINDOWS, None, None, FakeProbe()))["wd-mem"]
+        self.assertEqual((r["value"], r["bad"]), ("300 MB", False))
+        class Fat(FakeProbe):
+            def rss(self, pid): return 900 * 1024 ** 2
+        r = self.rows(SS.snapshot(self.runs(), NOW, self.WINDOWS, None, None, Fat()))["wd-mem"]
+        self.assertEqual((r["value"], r["bad"]), ("900 MB", True))
+        d = self.runs(); (d / "watchdog.lock").unlink()
+        self.assertTrue(self.rows(SS.snapshot(d, NOW, self.WINDOWS, None, None, FakeProbe()))["wd-mem"]["bad"])
+    def test_steps_given_up_in_the_last_hour_are_counted_from_the_watchdog_log(self):
+        def line(ago, text): return time.strftime("%Y-%m-%d %H:%M:%S ", time.localtime(NOW - ago)) + text + "\n"
+        gave = "step sos_tick abandoned after 240 s (gh calls 3, memo hits 0; still running; the loop goes on)"
+        other = line(10, "WATCHDOG (#3855): step sos_tick was abandoned at its 240 s limit 3 runs in a row") + line(10, "step sos_tick took 90 s")
+        def row(n):
+            d = self.runs()
+            (d / "watchdog.log").write_text(line(4000, gave) * 9 + "".join(line(60 + i, gave) for i in range(n)) + other, encoding="utf-8")
+            return self.rows(SS.snapshot(d, NOW, self.WINDOWS, None, None, FakeProbe()))["wd-gaveup"]
+        self.assertEqual((row(0)["value"], row(0)["bad"]), ("0", False))
+        self.assertEqual((row(5)["value"], row(5)["bad"]), ("5", False))
+        self.assertEqual((row(6)["value"], row(6)["bad"]), ("6", True))
+        d = self.runs(); (d / "watchdog.log").unlink()
+        self.assertTrue(self.rows(SS.snapshot(d, NOW, self.WINDOWS, None, None, FakeProbe()))["wd-gaveup"]["bad"])
     def test_only_a_server_writes_the_section(self):
         d = mk({}); B.write(d, d / "board.json", NOW)
         self.assertNotIn("server", json.loads((d / "board.json").read_text(encoding="utf-8")), "a runs folder with no settings next to it")

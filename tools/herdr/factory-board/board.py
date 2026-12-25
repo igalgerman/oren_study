@@ -1040,6 +1040,18 @@ def _real_holds(n, open_blk, gh, runs):
     stacked = runner_stack.stack_holders(n, gh.get("prs"), open_, Path(runs), released=False)
     return [b for b in open_blk if b not in stacked and not waits_owner(b)]
 
+def _auto_wait_why(body, carded, waits_on, by):
+    """#5830: (part, why) of the runner's wait line in the body (auto_wait.py), None = no line of a kind said here (an open 'Blocked by' is named by its own rule)."""
+    body = body or ""
+    if m := re.search(r"(?m)^Waits for #(\d+): same file (\S+) \(auto\)", body):
+        b = int(m[1])
+        return "blocked", (waits_on([b]) if b in by else f"מחכה ל-#{b}") + f" (אותו קובץ: {m[2]})"
+    if "Waits for a core slot (auto)" in body: return "blocked", "מחכה שמשימת ליבה אחרת תסתיים"
+    if "Waits for room under a run cap (auto)" in body: return "blocked", "מחכה למקום במכסת ההרצות"
+    if "Waits for: the merge OK of its open PR (auto)" in body: return ("waits_for_you", "ה-PR שלה מחכה לאישור מיזוג שלך") if carded else ("blocked", "ה-PR שלה מחכה לאישור מיזוג")
+    if "Waits for: its open PR (auto)" in body: return "blocked", "ה-PR שלה מחכה"
+    return None
+
 def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=None):
     """#3397: the ONE work breakdown. Every open issue is in exactly one of five parts, so they sum to the open count:
     working (the lane line's working lanes), can start (its can-start list), waits for you (ready-for-human, or its PR waits for a merge OK), blocked (an open 'Blocked by'
@@ -1071,6 +1083,7 @@ def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=No
         elif n in set(held.get("refused") or []): k, why = "parked", "ענית ״לא עכשיו״ על המיזוג, אין מה לשאול"      # #4408
         elif rung == 5 and not L & {"in-progress", "blocked", "later"}: k, why = "parked", "נחמד שיהיה: אף עובד לא מתחיל אותה"
         elif ready is not None and n in ready or (ready is None and "ready-for-agent" in L and not L & ({"in-progress", "blocked"} | NL.NO_LANE)): k, why = "can_start", "מוכנה, מחכה לנתיב פנוי"   # the lane line's ready rule first: a ready batch member still counts as can start (the one number)
+        elif BH.AUTO in L and (w := _auto_wait_why(i.get("body"), cards is None or n in cards, waits_on, by)): k, why = w      # #5830: the wait line names what it waits for
         elif n in batch and not L & {"in-progress"}: k, why = "blocked", f"מחכה לאצווה #{batch[n]}, שהיא חלק ממנה"
         elif open_blk or "blocked" in L:
             k = "blocked"

@@ -1720,7 +1720,8 @@ function ownScrub(t){t=String(t==null?'':t);const L=ownList();if(!L.length)retur
 const DIAG={k:'oren4-diag',sent:0};
 function syncWhy(st,j){return !navigator.onLine?'off':j&&j.error==='store'?'full':st?'http '+st:'net';}
 function diagLog(ep,st,e){try{let L=[];try{L=JSON.parse(localStorage.getItem(DIAG.k))||[];}catch(x){}L.push({t:Date.now(),ep,st:st|0,rt:cloud.fail|0,e:String(e||'').slice(0,200)});localStorage.setItem(DIAG.k,JSON.stringify(L.slice(-30)));}catch(x){}}
-function diagSnap(){try{return ownScrub((document.body.innerText||'').replace(/\s+/g,' ').trim());}catch(e){return '';}}
+/* #5926 the screenshots' privacy rule (shots.js allowed) also holds for the report's text: a kid screen only, never the parent panel, a login or typed text */
+function diagSnap(){try{if(!(window.SHOTS&&SHOTS.allowed()))return '';return ownScrub((document.body.innerText||'').replace(/\s+/g,' ').trim());}catch(e){return '';}}
 /* the whole POST body must fit the server cap (18000 chars): keep the start of the visible screen text, drop the rest */
 function diagBody(fam,log,snap){let b=JSON.stringify({fam,log,snap});while(b.length>18000&&snap.length){snap=snap.slice(0,Math.floor(snap.length*Math.min(0.9,18000/b.length)));b=JSON.stringify({fam,log,snap});}
   while(b.length>18000&&log.length){log=log.slice(1);b=JSON.stringify({fam,log,snap});}return b;}
@@ -3023,14 +3024,14 @@ function showTable(back){setScreen('sTable','mount',back||showMap);const c=maste
   s.append(g,h('div','tlegend',`<span><i></i>כֶּפֶל בְּלִי רֶמֶז</span><span><i class="d"></i>חִלּוּק בְּלִי רֶמֶז</span>`));}
 function showFinal(){setScreen('sFinal','final',showMap);$('#hudMid').innerHTML=`<div class="starcount">${SPR.star}<span>${totalStars()}</span></div>`;
   const date=new Date().toLocaleDateString('he-IL');
-  $('#sFinal').innerHTML=`<div class="final"><div class="t1">תְּעוּדָה</div><div class="nm">נוֹעַם גֶּרְמָן</div><div class="rl">אַלּוּף הַחֶשְׁבּוֹן שֶׁל אֶרֶץ הַבְּלוֹקִים</div><div class="fr">${AV()}${PET().s()}${WORLDS.filter(freed).map(w=>GUARD[w.gd]).join('')}</div><div class="cs">${castle(revealedFor(pts()))}</div>
+  $('#sFinal').innerHTML=`<div class="final"><div class="t1">תְּעוּדָה</div><div class="nm">נוֹעַם</div><div class="rl">אַלּוּף הַחֶשְׁבּוֹן שֶׁל אֶרֶץ הַבְּלוֹקִים</div><div class="fr">${AV()}${PET().s()}${WORLDS.filter(freed).map(w=>GUARD[w.gd]).join('')}</div><div class="cs">${castle(revealedFor(pts()))}</div>
     <div class="statline"><span>${SPR.star}<b>${totalStars()}</b></span><span>${ICON.grid.replace('currentColor','#3a8fc4')}<bdi dir="ltr"><b>${masteredCount()}</b>/100</bdi></span><span>${ICON.cal}<b>${save.days.length}</b> יְמֵי אִמּוּן</span></div>
     <div style="font-size:15px;color:#4a5a66">+ − × : · ${date}</div></div><div class="note">לשמירה: צלמו את המסך</div>`;
-  sfx.win();rain();sayNow='נועם גרמן, אלוף החשבון של ארץ הבלוקים!';}
+  sfx.win();rain();sayNow='נועם, אלוף החשבון של ארץ הבלוקים!';}
 
 updateGems();cloudInit();
 const BUS={};function emit(e,...a){(BUS[e]||[]).forEach(f=>{try{f(...a);}catch(x){console.error(x);}});}
-window.OREN={restoreTake:o=>restoreTake(o),/* #4492 the backup import replaces the whole save */evPz,/* #3946 total pause-button time, for round seconds */freed,backTo:()=>{if(backTo){hushSoft();backTo();}},/* #2794 the parent skip chip moves on in a path (the ‹ button goes home) */MERGE,quiet,later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,adultOn,adultSet,evFlush,evBuf:()=>EV.buf.slice(),evAttOf:m=>EV.attOf[m]||'',evAttClaim,evSyncOut,evCoach,evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid,st:evStat(),ss:EV.ssOk,landed:EV.landed,err:EV.err};},famNow,paResumeNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,musicLow,say,hush,hushSoft,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famNeed:()=>!!(FAM.need||FAM.dev==='0'),famPull,famHist,famRestore,famReady:()=>!!(FAM.on&&!kidSave&&!FAM.need),dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
+window.OREN={restoreTake:o=>restoreTake(o),/* #4492 the backup import replaces the whole save */evPz,/* #3946 total pause-button time, for round seconds */freed,backTo:()=>{if(backTo){hushSoft();backTo();}},/* #2794 the parent skip chip moves on in a path (the ‹ button goes home) */MERGE,quiet,later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,diagSnap,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,adultOn,adultSet,evFlush,evBuf:()=>EV.buf.slice(),evAttOf:m=>EV.attOf[m]||'',evAttClaim,evSyncOut,evCoach,evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid,st:evStat(),ss:EV.ssOk,landed:EV.landed,err:EV.err};},famNow,paResumeNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,musicLow,say,hush,hushSoft,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famNeed:()=>!!(FAM.need||FAM.dev==='0'),famPull,famHist,famRestore,famReady:()=>!!(FAM.on&&!kidSave&&!FAM.need),dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
   autoAgain:()=>{AUTO.wait=!!sayNow;AUTO.at=Date.now()-300;},/* #1528 the screen's auto-read check runs again (the friend gave up his claim) */get navBack(){return navBack;},set sayNow(v){sayNow=v;AUTO.gen++;},get sayNow(){return sayNow;},hud:html=>{$('#hudMid').innerHTML=html;document.body.classList.toggle('act',!document.body.classList.contains('inpar')&&/class="chip"/.test(html));},resetAll:keep=>{const snd=save.snd,rst=save.rst;save=blank();save.snd=snd;if(rst)save.rst=Math.max(Date.now(),rst+1);/* #4492 a save that was restored keeps a restore stamp, a higher one: the family copy (older stamp) is ignored at the next sync and the other devices take the reset; without a stamp the restored family copy would take the old save back */Object.assign(save,keep||{});persist();renderStart();},on:(e,f)=>{(BUS[e]=BUS[e]||[]).push(f);},emit,blank};
 window.__oren4={entryWorld,amb,ambSync,MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,questionHTML,PVB,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,startTraining,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
 /* #44 a finished task is not reopened */
@@ -5000,6 +5001,8 @@ svg.tl{width:60px;height:60px;display:block}
 /* #3184 rows and groups: an array of equal rows, fair sharing into equal groups, the left over beside */
 .arr{display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 10px 12px;width:100%;max-width:640px;box-sizing:border-box;margin:0 auto}
 .arr .arq{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;font-weight:800;font-size:18px}
+/* #5966 core.html has another .arr with direction:ltr: the sentences here read right to left (the sum is .ltr) */
+.arr .arq,.arr .arsay{direction:rtl}
 .arr .arn{font-size:28px;font-weight:900}
 .arr .areq{font-size:22px;font-weight:900}
 .arr .arshow,.arr .armine{display:flex;align-items:flex-end;justify-content:center;gap:12px;direction:ltr;flex-wrap:wrap;min-height:72px;padding:8px 14px;border-radius:14px}
@@ -13044,7 +13047,7 @@ const TEXT={
   miss:'כִּמְעַט! חַפְּשׂוּ אֶת הָעַמּוּדָה הַמּוֹאֶרֶת.',
   menu:'עִם מִי מְשַׂחֲקִים?',
   friend:'עִם הֶחָבֵר',
-  two:'שְׁנַיִם עַל מָכְשִׁיר אֶחָד',
+  two:'שְׁנַיִם עַל מַכְשִׁיר אֶחָד',
   mine:'תּוֹרְךָ! לִחְצוּ עַל עַמּוּדָה.',
   wait:'הֶחָבֵר חוֹשֵׁב…',
   sunTurn:'תּוֹר הַשֶּׁמֶשׁ',
@@ -13588,11 +13591,11 @@ function builder(o){let r=0,err=0,gems=0;O.setScreen('sTal','city',o.back);const
     const grid=h('div','e2bgrid'+(o.mirror?' mirror':''));grid.style.gridTemplateColumns=`repeat(${C},var(--bc))`;
     const draw=()=>{grid.innerHTML='';for(let y=0;y<R;y++)for(let x=0;x<C;x++){const c=cur[y][x];const b=h('button','e2bc'+(c!=='.'?' on':'')+(o.mirror&&x>=half?' lock':''));b.style.direction='ltr';if(c!=='.')b.style.setProperty('--c',BC[c]);b.dataset.x=x;b.dataset.y=y;b.setAttribute('aria-label',c!=='.'?BN[c]:'ריק');grid.appendChild(b);}};
     grid.style.direction='ltr';grid.onclick=e=>{const b=e.target.closest('.e2bc');if(!b||b.classList.contains('lock'))return;const x=+b.dataset.x,y=+b.dataset.y;
-      if(cur[y][x]===sel)cur[y][x]='.';else{cur[y][x]=sel;if(tg[y][x]!==sel){err++;we++;if(O.evAns)O.evAns(0,{m:o.id,lv:o.lv|0,tr:we});sfx.no();}else sfx.pop(2);}draw();check();};
+      if(cur[y][x]===sel)cur[y][x]='.';else{cur[y][x]=sel;if(tg[y][x]!==sel){err++;if(!we++&&O.evAns)O.evAns(0,{m:o.id,lv:o.lv|0,tr:0});/* #5962 a round is one answer: the first wrong cell records it, the finish only a clean round */sfx.no();}else sfx.pop(2);}draw();check();};
     wrap.appendChild(grid);card.appendChild(wrap);
     const pal=h('div','e2pal');const pb=()=>{pal.innerHTML='';if(cols.length<2)return;cols.forEach(c=>{const b=h('button','e2pc'+(c===sel?' on':''),'');b.style.setProperty('--c',BC[c]);b.setAttribute('aria-label',BN[c]);b.onclick=()=>{sel=c;sfx.pop(1);pb();};pal.appendChild(b);});};pb();
     s.append(card,pal);draw();
-    const check=()=>{if(cur.every((row,y)=>row.every((c,x)=>c===tg[y][x]))){grid.onclick=null;if(O.evAns)O.evAns(!we,{m:o.id,lv:o.lv|0,tr:we});const g=3;gems+=g;O.addGems(g,card);sfx.ok(r);O.floatText(card,'+3');grid.classList.add('flash');setStep(null);
+    const check=()=>{if(cur.every((row,y)=>row.every((c,x)=>c===tg[y][x]))){grid.onclick=null;if(!we&&O.evAns)O.evAns(1,{m:o.id,lv:o.lv|0,tr:0});const g=3;gems+=g;O.addGems(g,card);sfx.ok(r);O.floatText(card,'+3');grid.classList.add('flash');setStep(null);
       setTimeout(()=>{if(!card.isConnected)return;r++;if(r<o.rounds.length)play();else T.finishAct(o.id,err,o.rounds.reduce((a,t)=>a+t.join('').replace(/\./g,'').length,0)/3,gems,o.back,()=>o.again());},D(1300));}};
     setStep(()=>{for(let y=0;y<R;y++)for(let x=0;x<C;x++)if(cur[y][x]!==tg[y][x]){if(tg[y][x]!=='.'&&sel!==tg[y][x]){sel=tg[y][x];pb();}if(tg[y][x]==='.'){sel=cur[y][x];}grid.querySelector(`[data-x="${x}"][data-y="${y}"]`).click();return;}});};
   play();}
@@ -16210,7 +16213,7 @@ window.PLACE={says,gen,stages,blocks,LEVELS};
 (()=>{'use strict';const O=window.OREN,T=window.TAL;if(!O||!T)return;const {h,$}=O;
 const ID='array-share',SK='a:'+ID,N=3,SEP='⁣',LEVELS=5;
 const INTRO='בּוֹא נְסַדֵּר בְּשׁוּרוֹת, וּנְחַלֵּק בְּשָׁוֶה!';
-const ROWS='שׁוּרוֹת',EACHROW='בְּכָל שׁוּרָה',SHARE='כּוֹכָבִים, מְחַלְּקִים בְּשָׁוֶה לִקְבוּצוֹת',GROUPS='קְבוּצוֹת';
+const ROWS='שׁוּרוֹת',EACHROW='בְּכָל שׁוּרָה',SHARE='כּוֹכָבִים, מְחַלְּקִים בְּשָׁוֶה בֵּין',GROUPS='קְבוּצוֹת';
 const ASKM='כַּמָּה נְקֻדּוֹת יֵשׁ בְּסַךְ הַכֹּל?',ASKS='כַּמָּה כּוֹכָבִים בְּכָל קְבוּצָה?',ASKL='כַּמָּה כּוֹכָבִים בְּכָל קְבוּצָה, וְכַמָּה נִשְׁאֲרוּ בַּצַּד?',HOW='בְּחַר, וְאַחַר כָּךְ בְּדֹק.';
 const LOOKM='כִּמְעַט! נִסְפֹּר שׁוּרָה אַחַר שׁוּרָה, וּנְנַסֶּה שׁוּב.',LOOKS='כִּמְעַט! נַחֲלֹק כּוֹכָב לְכָל קְבוּצָה, וּנְנַסֶּה שׁוּב.';
 const OKM='יָפֶה! כָּל הַשּׁוּרוֹת שָׁווֹת.',OKS='יָפֶה! כָּל הַקְּבוּצוֹת שָׁווֹת.',OKL='מַה שֶּׁנִּשְׁאַר בַּצַּד, זֶה בְּסֵדֶר גָּמוּר!';
@@ -17639,7 +17642,7 @@ const KID=['sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTable','sFinal'
 const S={n:0,cap:30,max:8,q:[],w:480,kb:40,jank:150,lastLong:0,lastT:0,wrong:0,idleT:0,idleQ:null,skip:{},pend:0};
 const vis=el=>!!el&&!el.hidden&&el.getClientRects().length>0&&getComputedStyle(el).visibility!=='hidden';
 const curScreen=()=>{const x=[...document.querySelectorAll('#screens > .screen')].find(s=>!s.hidden);return x?x.id:'';};
-/* the privacy rule: a kid screen, no parent anything, no typed text on screen */
+/* the privacy rule: a kid screen, no parent anything, no typed text on screen (also the problem report's text, core.html diagSnap, #5926) */
 function allowed(){try{if(O.isParentPlay)return false;const b=document.body;if(!b||b.classList.contains('inpar'))return false;
   if(KID.indexOf(curScreen())<0)return false;const par=document.getElementById('sPar');if(vis(par))return false;
   for(const el of document.querySelectorAll('.plog,input:not([type=hidden]):not([type=range]):not([type=checkbox]):not([type=radio]),textarea,select,[contenteditable]:not([contenteditable=false])'))if(vis(el))return false;

@@ -59,6 +59,7 @@ def _lookup(n):
     pr = R.find_pr(n)
     if not pr: return None
     rc, out = R.gh("pr", "view", str(pr), "--json", "number,state,isDraft,mergeable,headRefOid,commits,comments,headRefName,baseRefName,statusCheckRollup")    # #3492: statusCheckRollup: a held head whose checks turned red
-    try: pj = json.loads(out) if rc == 0 else {}
-    except ValueError: return None
+    if rc: raise R.remote.ReadRefused("GitHub read refused: %s" % (out or "no answer").strip()[:200])      # #5857: the PR is there but unread: not a PR without a number, and not 'no open PR'
+    try: pj = json.loads(out)
+    except ValueError: raise R.remote.ReadRefused(f"unreadable answer for PR #{pr}")
     return R.resume_info(n, pj)

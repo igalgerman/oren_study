@@ -565,6 +565,20 @@
   "kind": "step"
  },
  {"slug": "self-managed-5487", "project": "infra", "issue": 5487, "title_he": "להפעיל את כללי הניהול העצמי: פחות שאלות, סבב אחד ביום", "steps_he": ["להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 5487", "בסוף כתוב ALL PASSED; הכרטיס נסגר לבד"], "check": "script-done:5487_self_managed.py", "kind": "step"},
+ {"slug": "console-key-store-5728", "project": "infra", "issue": 5728, "title_he": "מפתח צר לאתר הקונסולה: סוכנים ישמרו בו מפתחות לבד, בלי סקריפט חדש לכל מפתח", "steps_he": ["ONE_COMMAND:5728", "המפתח לא מוצג. הפקודה מגבה לפני, בודקת באתר בסוף ומדפיסה איך מבטלים", "הכרטיס נסגר לבד אחרי שהמפתח מוגדר באתר"], "check": "pages-secret:CONSOLE_STORE_TOKEN", "kind": "step"},
+ {
+  "slug": "play-data-setup-5698",
+  "project": "infra",
+  "issue": 5698,
+  "title_he": "להקים בשרת את משימות יומן המשחק (מפתחות והתחברות)",
+  "steps_he": [
+   "להדביק ב-PowerShell וללחוץ Enter (בדיקה בלבד, לא משנה כלום): ssh -t -o User=root factory python3 -B ~factory/factory/a/tools/move/data_user.py --factory factory --check",
+   "להריץ את אותה שורה בלי --check, להתחבר עם ssh -o User=root factory ולהריץ את הפקודות שבשורות MISSING; בסוף שוב השורה עם --check, עד שכתוב רק nothing to change",
+   "אין צורך ללחוץ: הכרטיס נסגר לבד כשהטיימרים פעילים ובדיקת הבריאות השעתית מצליחה"
+  ],
+  "check": "play-timers",
+  "kind": "step"
+ },
  {
   "slug": "codex-server-5755",
   "project": "infra",

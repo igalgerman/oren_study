@@ -167,7 +167,7 @@ def tick(now=None, run=None, c=None, cache=None, reg=None, gov=None, own=None):
     c = c or CM.conf()
     if not c: return False
     try:
-        cc = cache if cache is not None else ghcache.load()
+        cc = cache if cache is not None else ghcache.view()
         if not cc or now - cc.get("ts", 0) > 600: return False        # no fresh cache: nothing to rebuild from (the next minute does)
         SC.require()                                                  # #876: no names list, nothing is sent
         reg = reg or P.load()

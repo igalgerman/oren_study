@@ -6,6 +6,8 @@
 const path = require('path');
 try { require(path.join(__dirname, '../tests/mute.js')); } catch (e) {}
 const W = require('../tests/walk');
+const { hush } = require('./hush');
+const tag = t => 'clip ' + require('crypto').createHash('sha256').update(String(t)).digest('hex').slice(0, 8);   // #5924: never the spoken text
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const EDGE_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0';
 const PROFILES = {
@@ -19,8 +21,8 @@ const PROFILES = {
 const clipLimited = loads => [...new Set(loads.filter(l => l.status === 429).map(l => l.text))];
 function clipVerdict(loads, plays) {
   const bad = [], lim = new Set(loads.filter(l => l.status === 429 || l.was429).map(l => l.text)); loads = loads.filter(l => l.status !== 429);   // a clip that got 429 at first (even if a retry got it) was refused to the game's own player: its failed play is the browser-voice fallback
-  loads.forEach(l => { if (l.status !== 200) bad.push('http ' + l.status + ': ' + l.text); else if (!/^audio\//.test(l.type || '')) bad.push('not audio (' + l.type + '): ' + l.text); else if (!(l.bytes > 0)) bad.push('empty: ' + l.text); });
-  plays.forEach(p => { if (p.ok !== true && p.ok !== 'aborted' && !lim.has(p.text)) bad.push(p.ok + ': ' + p.text); });   // 'aborted' = the game stopped its own clip (screen moved on): normal
+  loads.forEach(l => { if (l.status !== 200) bad.push('http ' + l.status + ': ' + tag(l.text)); else if (!/^audio\//.test(l.type || '')) bad.push('not audio (' + l.type + '): ' + tag(l.text)); else if (!(l.bytes > 0)) bad.push('empty: ' + tag(l.text)); });
+  plays.forEach(p => { if (p.ok !== true && p.ok !== 'aborted' && !lim.has(p.text)) bad.push(p.ok + ': ' + tag(p.text)); });   // 'aborted' = the game stopped its own clip (screen moved on): normal
   if (!loads.length && !lim.size) bad.push('no clip requested in the whole walk');
   else if (!plays.some(p => p.ok === true)) bad.push('no clip played in the whole walk');
   return [...new Set(bad)];
@@ -38,7 +40,7 @@ async function runCanary(chromium, base, opts = {}) {
     try {
       const ctx = await b.newContext({ ...prof, serviceWorkers: 'block' });
       await ctx.route('**/api/**', r => { const u = r.request().url();
-        if (/\/api\/tts(\?|\/status)/.test(u)) return r.continue();              // the clips themselves: the real thing
+        if (/\/api\/tts(\?|\/status)/.test(u)) return r.continue({ headers: { ...r.request().headers(), 'x-walk': '1' } });   // the clips themselves: the real thing; #5789 recorded ones only, a walk adds none (429 = a note)
         return r.fulfill({ status: /\/api\/save\//.test(u) && r.request().method() === 'GET' ? 404 : 200, contentType: 'application/json', body: '{"ok":true}' }); });
       if (opts.setup) await opts.setup(ctx);
       await ctx.addInitScript(() => {
@@ -58,7 +60,7 @@ async function runCanary(chromium, base, opts = {}) {
           try { rec.bytes = (await r.body()).length; } catch (e) {}
           // #3805: a 429 is asked again with growing waits (the budget may be a short burst limit); the clip counts as loaded if a retry gets it
           if (rec.status === 429) rec.was429 = true;
-          for (let i = 0; rec.status === 429 && i < retryMs.length && !p.isClosed(); i++) { await sleep(retryMs[i]);
+          for (let i = 0; rec.status === 429 && r.headers()['x-voice'] !== 'walk' && i < retryMs.length && !p.isClosed(); i++) { await sleep(retryMs[i]);
             try { const n = await p.evaluate(async u => { const x = await fetch(u, { headers: { 'x-canary-retry': '1' } }); return { status: x.status, type: x.headers.get('content-type') || '', bytes: (await x.arrayBuffer()).byteLength }; }, u); Object.assign(rec, n); } catch (e) { break; } }
           loads.push(rec); })()); });
       await p.goto(base + '/?auto=1'); await p.waitForFunction(() => window.OREN && window.TAL && window.TAL.S, null, { timeout: 20000 });
@@ -86,7 +88,7 @@ module.exports = { clipVerdict, clipLimited, runCanary, PROFILES, EDGE_UA };
 if (require.main === module) (async () => {
   const base = (process.argv[2] || 'https://oren-game.pages.dev').replace(/\/+$/, '');
   let r; try { r = await runCanary(require('playwright').chromium, base, { requireEdge: !!process.env.CI }); } catch (e) { r = { lines: [], fails: ['canary: ' + String(e.message || e).split('\n')[0].slice(0, 120)] }; }
-  r.lines.forEach(l => console.log(l));
-  console.log(r.fails.length ? ('CANARY: FAIL ' + r.fails.join('; ')).slice(0, 399) : 'CANARY: PASS');
+  r.lines.forEach(l => console.log(hush(l)));
+  console.log(r.fails.length ? hush('CANARY: FAIL ' + r.fails.join('; ')).slice(0, 399) : 'CANARY: PASS');
   process.exit(r.fails.length ? 1 : 0);
 })();

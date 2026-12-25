@@ -9,7 +9,7 @@ read-only run on Sunday 20:30 Israel; the FULL report goes ONLY to the private d
 This replaces the old 'silent' note: a week with a report sends no note at all.
 """
 import re, subprocess, sys
-import model_pins
+import model_pins, testguard
 from datetime import timedelta
 from pathlib import Path
 
@@ -84,6 +84,7 @@ def command():
 
 def ask_claude(prompt, cwd=None):
     """-> (ok, text). One headless read-only run on the PC (the subscription, like game_retro.py)."""
+    if testguard.real_claude(RUN): return False, "BLOCKED (#5974): a test started a real claude"
     import runner as R
     import usage_entities as UE; UE.log_start("game_health_weekly", "opus")   # #1482
     try:
