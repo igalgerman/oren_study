@@ -60,6 +60,7 @@ from runner_groom import *   # #5182: groom_comments, groom_close_why; #5349: wr
 from runner_rerun import *   # #5487: _approver_rerun; skip_stat (#4444)
 from runner_noread import *   # #5498: no_reading, pace_step
 from runner_house import *   # #5527: housekeeping, DUE_FILE
+from runner_holder import *   # #5323: not_here, merge_block, unreadable_gate
 import passlog as PL   # #5527: .runs/pass_steps.log
 from runner_ahead import *   # #5504: reads_start, read_timed, reads_summary, lookups_once, resume_lookup(_safe)
 
@@ -315,10 +316,6 @@ GATE = _gate          # tests swap in a fake
 def _gate_approved(n, pr=None, head=None):
     import owner_q; return owner_q.merge_gate(n, approver_ok=True, pr=pr, head=head)   # #3520
 GATE_APPROVED = _gate_approved          # tests swap in a fake
-
-def unreadable_gate(why):
-    """Pure (#908): True when merge_block's refusal only means 'the gate could not be read' (never a reason to BLOCK)."""
-    return why.startswith(("cannot read the owner gate", "cannot read PR", "cannot read the PR"))   # #932: also the PR labels/body/commits reads (rate limit or timeout)
 
 def _split_guards():
     sys.path.insert(0, str(HERE.parent / "split"))
@@ -642,9 +639,6 @@ def owner_question_open_or_answered(issues):
     """#2837: True when any issue of the PR has an owner question that gates it (owner_q.merge_state: open, closed or unreadable). The no-card rule
     then does not apply: such an answer may belong to another question (a reviewer's, a design choice), so only the merge-OK card of this head merges the PR."""
     return any(GATE(n) != "none" for n in issues)
-
-def merge_block(pr, log=None, repo=None, sha=""):
-    with ghcache.merge_reads(): return _merge_block(pr, log, repo, sha)     # #1610: slow mode never holds the guard's reads
 
 def _merge_block(pr, log=None, repo=None, sha=""):
     """#636: the one guard before any merge (runner and tools/runner/merge.py): draft, blocked / no-automerge / owner-merge, owner gate.
@@ -1763,7 +1757,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     slots = min(local_lanes + remote_lanes, max(int(gv.get("lanes") or 0), 1)) if gv.get("lanes") is not None else local_lanes + remote_lanes      # #3422: the cap is the governor's allowed number (the one the lane line and both alarms compare with), not allowed + the local lane on top; floor 1 (rule 1516)
     out, dropped = [], set()
     hold = None
-    PICK_WHY.clear(); PICK_REFUSED.clear(); PICK_DROPPED.clear()    # #4098: the step that emptied the picks (the 'starts nothing' reason and the idle alarm name it)
+    PICK_WHY.clear(); PICK_REFUSED.clear(); PICK_DROPPED.clear(); dropped |= recall_refused()      # #4098: the step that emptied the picks (the 'starts nothing' reason and the idle alarm name it)
     if refuse: refuse = checked_once(refuse, lambda: {i["number"] for i in ready_issues(issues, pending_nums(full))})      # #3739: at most once per pass; #2294: last pass's unread picks first
     if gv.get("pace_far"):                    # #1337: far ahead of the daily pace: normal ready work takes no slot, so P0 / express / main-red start
         import pace
@@ -1780,10 +1774,10 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
             picks = select(pool, k, core_limit_now(), EXPRESS, core_held_n, BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, CANARY_SLOT, FAST_LANES,
                            open_nums=pending_nums(full), due=due, order=pick_order)   # #4786: a capped blocker is still open; #3492: due = a task whose open PR is red / conflicting starts past its open blocker; #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
             bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or run_cap.refused(c["number"], c.get("labels", [])) or __import__("loops").retry_stopped(c["number"]) or severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
-            clash = pick_clashes(picks, going, lambda n: n in bad or bool(tester and tester(n)), due, waiting_orders(ready_issues(issues, pending_nums(full), due) + [i for i in issues if auto_wait.file_marked(i)], bad | skip, hold))      # #5268: two picks of ONE pass never name the same file either; #5597: a waiting owner order keeps its files
+            clash = pick_clashes(picks, going, lambda n: n in bad or bool(tester and tester(n)), due, waiting_orders(ready_issues(issues, pending_nums(full), due) + [i for i in issues if auto_wait.file_marked(i)], bad | skip | recalled_bad(), hold))      # #5268: two picks of ONE pass never name the same file either; #5597: a waiting owner order keeps its files
             if not bad and not clash: return picks
             for c in picks:      # #3873: every refused pick is logged once with its number and the reason
-                if c["number"] in bad | set(clash) and c["number"] not in dropped: PICK_REFUSED[c["number"]] = w = clash.get(c["number"]) or _refuse_why(c, locked, refuse, gv); count_only() or log_line(f"{now()} pick #{c['number']} refused: " + w)      # #5056: the refusing rule per pick (the step text, pass.json, the all-refused alarm)
+                if c["number"] in bad | set(clash) and c["number"] not in dropped: note_refused(c, clash.get(c["number"]) or _refuse_why(c, locked, refuse, gv), bad, going)      # #5056: the refusing rule per pick (the step text, pass.json, the all-refused alarm)
             bad |= set(clash)
             dropped |= bad
         return []
@@ -2039,7 +2033,7 @@ def budget_zero_step(gv, now, prev_zero=False, mem=None):
         import gov_rules
         target = float(CFG.get("auto_week_goal", 99)) - gov_rules.param("reserve", float(CFG.get("auto_week_reserve", 3)), now, runs=RUNS)
         on, off = gov_rules.shares(float(CFG.get("budget_on_share", budget_zero.ON_SHARE)), float(CFG.get("budget_off_share", budget_zero.OFF_SHARE)), now, runs=RUNS)      # #3543: the agent's two dials, else the config
-        return budget_zero.apply(gv, now, target, prev_zero, GOV["floor"], on, off, mem)
+        return budget_zero.apply(gv, now, target, prev_zero, GOV["floor"], on, off, mem, gov_rules.owner_boost(now, RUNS))
     except Exception: return gv
 
 def _open_prs():
@@ -2101,7 +2095,7 @@ def behind_step(gv, hist, now, ready):
         w, reset = gv.get("week_pct"), gv.get("week_reset")
         if w is None or reset is None or reset <= now: return gv
         burn = usage_alarms.burn_3h(hist, now, w, reset, usage_alarms.CFG)
-        out, note = behind_fix.apply(gv, burn, ready, budget.level(now=now), budget.pool(now=now), CFG)
+        out, note = behind_fix.apply(gv, burn, ready, budget.level(now=now), budget.low_pool(now=now), CFG)
         if note and not DRY:
             st = _read_json("behind_fix.json")
             if behind_fix.once("guard", st, now):
@@ -2417,7 +2411,7 @@ NO_MERGE = remote.NO_MERGE   # #636: in every session prompt
 # #784: report/analysis/retro/research issues end with a plain Hebrew owner report; privacy step 0 for all GitHub text
 PRIVACY0 = "Privacy step 0: no play data and never the kid's name in GitHub text (issues, PRs, comments, committed docs); numbers go only in the orchestrator message.\n"
 REPORT = ("Report issues (#784): for a report, analysis, retro or research issue, finish with a short plain-HEBREW report for the owner "
-          "(findings, recommendation, proposals NOT filed). Save it as an issue comment and send the same text to the orchestrator with `python3 tools/runner/msg.py send orchestrator RESULT \"REPORT #<issue number>: <report>\" --from issue-<issue number>` (the message head `[from>to KIND id]` marks it as automatic, #3310) "
+          "(findings, recommendation, proposals NOT filed). Save it as an issue comment and send the same text to the orchestrator with `python3 tools/runner/msg.py send orchestrator RESULT \"REPORT #<issue number>: <report>\" --from issue-<issue number> --re report-<issue number>` (`--re` names this report, so it closes no open task of yours, #5982; the message head `[from>to KIND id]` marks it as automatic, #3310) "
           "(by name; it forwards it to the owner's reports page). A cloud session that cannot run hc says so in its RESULT line ('RESULT: DONE <url> (hc not available)') and the runner relays it. "
           + PRIVACY0)
 # reviewers do not write a second report: they check the worker's
@@ -3294,7 +3288,7 @@ def _stall_counts(issues, refuse=None):
     held = {n: ("owner merge-OK (Tier R)" if OWNER_HOLD_LABELS & set(i["labels"]) else "PR wait or live cloud session" if refuse and refuse(n) else "PR waits for the owner merge-OK")
             for n in sp["owner"] for i in issues if i["number"] == n}
     held.update({n: "core limit full" for n in sp["core"]})
-    held.update({n: "factory start cap (#3766)" for n in sp.get("factory", ())} | {n: "run cap / token ceiling" for n in sp.get("run_cap", ())})      # #3873 #5222      # #2746: who holds each ready issue the alarm does not count
+    held.update({n: "factory start cap (#3766)" for n in sp.get("factory", ())} | {n: "run cap / token ceiling" for n in sp.get("run_cap", ())} | {n: "rule 11 (3 failed worker attempts)" for n in sp.get("stopped", ())})      # #3873 #5222 #1832      # #2746: who holds each ready issue the alarm does not count
     held.update(__import__("ready_hold").blocked(issues, sys.modules[__name__]))   # #3047: ready work blocked behind another issue is named too (never just 'PC load')
     return {"raw": raw, "ready": ready, "refusal": code, "held": held}
 
@@ -4480,7 +4474,7 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, 
     try:
         if pr is not None:                            # #4033: the PR is named: branch, lock and review points come from it; one that is not this issue's is refused
             v = (pr_view or remote.pr_view)(pr)
-            if not v or not remote.belongs(n, v.get("headRefName"), v.get("body")): return f"refused: PR #{pr} does not belong to #{n} (its head is not lane/{n}[-x] and its body does not close or ref #{n})"
+            if not v or not remote.belongs(n, v.get("headRefName"), v.get("body")): return f"refused: PR #{pr} could not be read from GitHub now; try again" if v is None else f"refused: PR #{pr} does not belong to #{n} (its head is not lane/{n}[-x] and its body does not close or ref #{n})"      # #5857: a refused read is not 'not yours'
             pr, br = int(pr), v["headRefName"]
             hv = v
         else:
@@ -5566,6 +5560,7 @@ def ci_integrate(n, wt, log, over=None, sha="", since=None):
     """CI-based integrate (#74): update the lane with main, push, wait for the PR checks, `gh pr merge --squash`. -> (rc, out) like integrate.sh:
     0 merged (or already merged), 2 conflict, 4 no PR, 5 push failed, 6 CI red after one rerun, 7 CI timeout / merge failed (blocked, real reason in out),
     8 the head moved after the review with more than merges of main (#344: process() re-reviews the new head)."""
+    if why := not_here(): raise GateUnreadable(why)              # #5323: before anything of the PR is touched (its auto-merge may be the holder's)
     try: pr, br, prrepo = remote.pr_where(n, run=run)            # #246: the head may be a cloud worker's claude/* branch; #792: the PR may be in GAME
     except remote.ReadRefused as e: raise GateUnreadable(str(e))   # #2075: 3 refused reads = retry next pass, not 'no open PR', not BLOCKED
     if not pr:
@@ -5908,6 +5903,7 @@ def start_waits(issue):
     bl = open_uncovered_blockers(n, body)
     why = "" if bl else same_file_wait(n, body)      # #5268
     if d := due_hold(n, body): set_labels(n, remove=["in-progress"]); log_line(f"{now()} #{n}: not started: {d}"); return "WAITING: " + d      # #5455: no refusal memory: it is no refused start
+    if not (bl or why) and NL.private_report(issue.get("title"), body) and not find_pr(n): return __import__("provider_run").to_executor(sys.modules[__name__], n)      # #5945
     if not (bl or why) or find_pr(n):
         _resume_file(n, "start_refused").unlink(missing_ok=True)      # #3109: the blockers are gone: no refusal memory
         if not bl:                    # #3109: every start path writes stacked_on (merge guard, worker prompt), not only the pass
@@ -5916,8 +5912,7 @@ def start_waits(issue):
         return ""
     set_labels(n, remove=["in-progress"])
     txt = why or "waits for " + ", ".join(f"#{b}" for b in bl) + " (open blocker)"
-    log_line(f"{now()} #{n} {txt}: not started, back to ready (#2839)")
-    note_guard_refusal(n, txt)
+    log_line(f"{now()} #{n} {txt}: not started, back to ready (#2839)"); note_guard_refusal(n, txt)
     return "WAITING: " + txt
 
 def process(issue, where="local"):
@@ -6637,6 +6632,7 @@ def main():
     if "--freeze" in sys.argv or "--unfreeze" in sys.argv: return do_freeze()
     import freeze
     if freeze.why_off(RUNS) and not DRY: print(freeze.why_off(RUNS)); return 0      # frozen, or the factory moved away (#5326)
+    if not DRY and (why := not_here()): print(why); return 0      # #5323: another machine holds the runner
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if args and ("--cloud-review" in sys.argv or any(a.startswith("--cloud-fix=") for a in sys.argv)):   # #289: orchestrator review/fix in the cloud
         fix = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--cloud-fix=")), None)

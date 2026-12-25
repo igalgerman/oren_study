@@ -66,6 +66,7 @@ if "exec" in a:
 sys.exit(2)
 ''')
 CODEX.chmod(0o755)
+MODE_HOST = CODEX.with_name("codex-code-mode-host"); MODE_HOST.write_text("#!/bin/sh\n"); MODE_HOST.chmod(0o755)
 def mode(**kw): (WORK / "bin" / "mode.json").write_text(json.dumps(kw)); (WORK / "bin" / "seen.jsonl").write_text("")
 def seen(): return [json.loads(l) for l in (WORK / "bin" / "seen.jsonl").read_text().splitlines()]
 mode()
@@ -157,6 +158,10 @@ for sysm, m, word in ((Sys(who="someoneelse\nx\n"), {}, "runs as the Codex user"
                       (Sys(), {"sandbox_broken": True}, "sandbox writes in its folder"), (Sys(), {"sandbox_off": True}, "sandbox closes the rest")):
     rc, said, log = cli("check", sysm, **m)
     check(rc == 1 and said == ["FAIL"] and word in log, f"check fails and names it ({word}): {said} {log}")
+# #5997 Codex's tools need the host program next to it, readable and runnable by the Codex user
+for spoil in (lambda: MODE_HOST.unlink(), lambda: MODE_HOST.mkdir()):
+    spoil(); rc, said, log = cli("check"); check(rc == 1 and said == ["FAIL"] and [l.split(":")[0] for l in log.splitlines()[1:]] == ["code mode host"], f"check fails for the host only, and names it: {said} {log}")
+MODE_HOST.rmdir(); MODE_HOST.write_text("#!/bin/sh\n"); MODE_HOST.chmod(0o755)
 check(not (CXHOME / ".sbx-probe").exists() and not (WORK / "ws" / "probe").exists(), "the check leaves nothing behind")
 shutil.rmtree(CLOSED); rc, _, log = cli("check"); check(rc == 1 and "not found" in log, "a closed path that is not there proves nothing"); CLOSED.mkdir()
 rc, said, _ = cli("login"); check(rc == 0 and said == ["open https://example.invalid/device", "code ABCD"], f"login shows the code only: {said}")
@@ -252,6 +257,11 @@ check(PRIVATE.read_text() == "private\n" and not (TMP / "x.txt").exists(), "noth
 rc, env = go(2, write={"CLAUDE.md": "mine\n"}); check(rc == 1 and "a push check refused" not in env.said[-1] and "may not change" in env.said[-1] and not on_origin("lane/2"), f"protected files: {env.said[-1]}")
 rc, env = go(3, write={"a.txt": "k = 'eyJdummyAccessToken0123456789'\n"}); check(rc == 1 and "secret" in env.said[-1] and not on_origin("lane/3"), f"a known secret is not pushed: {env.said[-1]}")
 rc, env = go(4, login=1, write={"a.txt": "x\n"}); check(rc == 1 and "codex login" in env.said[-1] and not any("exec" in x["argv"] for x in seen()), f"a failed check starts nothing: {env.said[-1]}")
+MODE_HOST.rename(TMP / "host-aside"); shutil.rmtree(CXHOME / ".codex" / "sessions" / "2026")      # #5997: no plan reading either: that ping is a model call too
+for n, what, pr in ((6, "run", None), (1, "fix", 77)):
+    rc, env = go(n, what, pr, write={"a.txt": "x\n"}); check(rc == 1 and "user check fails: code mode host" in env.said[-1] and not any("exec" in x["argv"] for x in seen()), f"no host: refused before any model call ({what}): {env.said[-1]}")
+mode(); env = Env(); rc = T.main(["dry", "--model", "some-model"], env=env, settings=settings()); check(rc == 1 and "code mode host" in env.said[-1] and not any("exec" in x["argv"] for x in seen()), f"the dry run too: {env.said}")
+(TMP / "host-aside").rename(MODE_HOST); reading(12.0)
 class Quota(Sys):      # the fake pkill -u: ends the one fake codex of this test
     def popen(self, argv, cwd):
         if argv[-4:] == [L.PKILL, "-KILL", "-u", USER] and (WORK / "bin" / "pid").exists():
@@ -268,7 +278,7 @@ import codex_auto, providers as P
 conf = {"providers": {"codex": {"enabled": True}, "claude": {"enabled": True}}}
 settings(); check(P.for_machine(conf, "posix") == conf and L.set_up("posix"), "a Linux machine with the Codex settings uses Codex")
 runs = TMP / "auto"; (runs / ".runs" / "codex").mkdir(parents=True); (runs / ".runs" / "codex" / "approved-5.json").write_text("{}")
-started = []; keep = codex_auto.HERE; codex_auto.HERE = runs; subprocess.Popen = lambda cmd, **kw: started.append(cmd)
+started = []; keep = codex_auto.HERE; codex_auto.HERE = runs; subprocess.Popen = lambda cmd, *a, **kw: started.append(cmd) if cmd[-1] == "pass" else _popen(cmd, *a, **kw)      # #5323: the settings read asks git
 try:
     check(codex_auto.run_tick() == ["started"] and started[0][-1] == "pass", "the automatic fix pass starts there")
     (runs / ".runs" / "codex" / "auto.lock").unlink(); (TMP / "codex.json").unlink()

@@ -906,6 +906,13 @@ OQ.post("#50", "QUESTION: צבע? 1) כחול 2) ירוק (מומלץ)", keep="j
 [qk] = OQ.open_list(g); assert qk["keep"] == "money" and qk["urgent"] and "כסף" in qk["why_you"] and len(qk["more"]) == 2, qk
 # no button can answer only the first of several questions; the choices stay in the text
 pk = CM57.question_payload(qk, "game"); assert pk["options"] == [] and "recommended" not in pk and all(x in pk["text_he"] for x in ("1) כחול", "2) ירוק", "1) כן")), pk
+# #5723: a question added to an open card is an ask too: counted once, with its own keep kind (both paths: post, and held for the round)
+import owner_count as OC57
+_note, asks = OC57.note, []; OC57.note = lambda kind, key, **k: asks.append((kind, k["keep"], k["issue"]))
+g = FakeGH(); OQ.STATE = tmp / "owner_q_5723.json"; OQ.GH = g
+OQ.post("#50", "QUESTION: לשלם? 1) כן 2) לא", keep="money"); OQ.post("#50", "QUESTION: צבע?", keep="judgment"); OQ.post("intake-50", "QUESTION: צבע?", keep="judgment")
+OQ._round_on = lambda: True; OQ.post("#50", "QUESTION: גודל?", keep="judgment"); OQ._round_on = _ro; OC57.note = _note
+assert len(posts(g)) == 1 and asks == [("question", "money", 50), ("question", "judgment", 50), ("question", "judgment", 50)], asks
 print("ok owner_q #5721 one card per topic, no whether-to-ask card")
 
 # #905: a test-prefixed question is not posted to #205, is never open, and goes nowhere near the owner (Telegram is gone, #896: the local state is the test target)

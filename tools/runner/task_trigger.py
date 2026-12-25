@@ -13,6 +13,7 @@ Runs from watchdog.due_tick (the PC watchdog, also while the cloud runner is fre
 import atomic_io as AW
 import json, os, re, sys, time
 import no_lane as NL
+import trust
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -56,6 +57,14 @@ def _how(key, cfg):
             "Then close this task: python3 tools/runner/msg.py send watchdog RESULT \"done\" --re <this task id>. "
             "Do not message the inspector, and do not ask anyone to relay it, unless the owner himself must act or answer.")
 
+def _private_how(i):
+    """#5945: how the executor hands over a private report; '' for a task that needs none."""
+    if not NL.private_report(i.get("title"), i.get("body")): return ""
+    import playlog
+    n = i["number"]
+    return (f" It needs a private report: write it to {playlog.HOME / 'reports' / f'private-{n}.md'}, nothing of it on GitHub, and tell the orchestrator where it is: "
+            f"python3 tools/runner/msg.py send orchestrator RESULT \"REPORT #{n}: <the file>\" --re <this task id>. A code fix it needs is an issue of its own, with no private detail in it.")
+
 def _events(issues, cfg, now, done=(), open_only=False):
     """-> [(key, ready_epoch, text)] for every event that has happened (sent or not). done = keys already sent; text None = nothing new to report.
     open_only (#4971): `issues` are the open ones only (the watchdog's shared read): a group number not among them is closed."""
@@ -75,12 +84,12 @@ def _events(issues, cfg, now, done=(), open_only=False):
         ev.append(("final", None, "FINAL report: every watched group is closed. Per task one plain line, merged or closed, any quality issue." + _how("final", cfg)))
     import due
     for i in issues:
-        if i.get("state", "OPEN") != "OPEN" or not (DUE_TASK_RE.search(i.get("body") or "") or NL.is_hand_work(i.get("labels"))): continue      # #5068: a `hand` issue with a Due line needs no Due-task line
+        if i.get("state", "OPEN") != "OPEN" or not trust.ok(i) or not (DUE_TASK_RE.search(i.get("body") or "") or NL.is_hand_work(i.get("labels"))): continue      # #5068: a `hand` issue with a Due line needs no Due-task line
         d = due.due_of(i.get("body"))
         if d and d[1] <= now:
             key = f"due:{i['number']}:{d[0]}"
             why = "the label hand" if NL.is_hand_work(i.get("labels")) else "Due-task: executor"
-            ev.append((key, d[1], f"Due time {d[0]} of #{i['number']} ({i.get('title', '')}) has passed and it is executor work ({why}). Do what the issue says." + _how(key, cfg)))
+            ev.append((key, d[1], f"Due time {d[0]} of #{i['number']} ({i.get('title', '')}) has passed and it is executor work ({why}). Do what the issue says." + _private_how(i) + _how(key, cfg)))
     return ev
 
 def _live_workers(runs=None):
@@ -108,12 +117,14 @@ def hand_pick(issues, st, now, workers=()):
     for i in issues:
         L = {l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []}
         n = i["number"]
-        if i.get("state", "OPEN") != "OPEN" or NL.HAND not in L or "ready-for-agent" not in L or L & HAND_STOP or str(n) in sent or n in set(workers): continue
+        stop = HAND_STOP - {"owner-now"} if NL.private_report(i.get("title"), i.get("body")) else HAND_STOP      # #5945: owner-now does not keep a private report from the executor
+        if i.get("state", "OPEN") != "OPEN" or not trust.ok(i) or NL.HAND not in L or "ready-for-agent" not in L or L & stop or str(n) in sent or n in set(workers): continue
         if DUE_ANY.search(i.get("body") or "") or any(state.get(b) == "OPEN" for b in BH.in_line(i.get("body")) if b != n): continue
-        ok.append((pri(L), n, i.get("title", "")))
+        ok.append((pri(L), n, i.get("title", ""), _private_how(i)))
     if not ok: return None
-    _, n, title = min(ok)
+    _, n, title, private = min(ok)
     return n, (f"HAND task #{n} ({title}): it is labelled hand (an agent outside the lanes works on it) and nobody has it. Do what the issue says, then post the RESULT on the issue and close it when its Acceptance is met. "
+               + private.lstrip() + " " * bool(private) +
                "One at a time: the next hand task is sent when this one is closed.")
 
 def _pass_failed(st, alarm, now, reason):
@@ -143,7 +154,7 @@ def _pass(gh, send, alarm, now, cfg, st, issues=False):
     if issues is None: st["_why"] = "shared open-issue list unreadable"; return None
     shared = issues is not False      # #4971: the watchdog's open issues (with labels); else one list of every issue
     if not shared:
-        rc, out = gh("issue", "list", "--state", "all", "--limit", "5000", "--json", "number,state,title,body,labels")
+        rc, out = gh("issue", "list", "--state", "all", "--limit", "5000", "--json", "number,state,title,body,labels,author")
         if rc: st["_why"] = f"gh issue list rc={rc}: {str(out)[:120]}"; return None
         issues = json.loads(out or "[]")
     sent, seen, done, ch = [], st.setdefault("seen", {}), st.setdefault("sent", {}), False
