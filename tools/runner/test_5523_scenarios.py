@@ -6,7 +6,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "late_tester")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "late_tester")
 
 SCENARIOS += ("long_pr_list",)        # #5930
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
@@ -485,6 +485,15 @@ def server_tab():
     starts_ = [a for a in ran if a[0] == "run" and "inspector" in a]
     assert len(starts_) == 1 and "herdr.space=factory" in starts_[0], ran
     assert not alarm_keys(), alarm_keys()
+
+def play_jobs_off():
+    """#5698 (24 Dec): after the server move the play-log steps were skipped there and the play-data timers were never set up: the jobs ran nowhere, nobody was told."""
+    import private_jobs
+    R.CFG["this_machine"] = "server"
+    private_jobs.timers_on = lambda run=None: False      # only systemd is fake
+    private_jobs.time.time = lambda: CLOCK[0]
+    for _ in range(3): W.step("play_jobs_tick", W.play_jobs_tick); CLOCK[0] += 3600
+    assert set(alarm_keys()) == {"PLAY-JOBS-OFF play-data"}, alarm_keys()
 
 def canary_old_failures():
     """#5666 (24 Dec, #653): the rolling canary kept the failed attempts of earlier runs: every later run was refused at pick (rule 11)."""

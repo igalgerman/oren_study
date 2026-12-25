@@ -373,7 +373,7 @@ CM.tick(now=1000, answers=False)
 posts = [c for c in net.calls if c[0] == "POST"]
 q = next(c for c in posts if c[1] == "/api/console/question")
 assert q[2] == "pk" and q[3]["key"] == Q1["key"] and q[3]["repo"] == R.REPO and q[3]["issue"] == 5 and q[3]["gates"] == [5]
-assert q[3]["options"] == ["כן (מומלץ)", "לא"] and q[3]["recommended"] == "כן" and q[3]["text_he"] and q[3]["asked_at"] > 0, q
+assert q[3]["options"] == ["כן (מומלץ)", "לא"] and q[3]["recommended"] == "כן (מומלץ)" and q[3]["text_he"] and q[3]["asked_at"] > 0, q
 assert [c for c in posts if c[1] == "/api/console/notice"][0][3]["text_he"].startswith("PR #7"), posts
 # shadow: no pull; unchanged within 10 min: no push; notice never twice
 net.calls.clear(); net.rows = [{"repo": R.REPO, "key": Q1["key"], "answer": "כן", "via": "console"}]
