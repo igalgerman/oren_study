@@ -779,7 +779,7 @@ def _approver_ask(pr, sha, issues, d, log=None):
         if approver.lost_answered(sys.modules[__name__], pr, sha, issues, log): return False      # #5114: the run whose start "failed" was alive: no second run on this head
         files, pt = _approver_files(pr, log)
         why = approver.needs_owner(files, d.get("labels"), pt)
-        if (why_ := skip_model_run(pr, sha, log, opus_only=True)) and not (files is not None and not why and approver.approver_first(files, d.get("labels"), pt)):      # #4611: only main moved on an Opus-PASSed head: its PASS is carried, no approver run; #4649: NOT for an approver-first PR (a carried Opus PASS is no approver APPROVE for this head)
+        if (why_ := skip_model_run(pr, sha, log, opus_only=True)) and not (files is not None and not why and (_MO.owner_labels(d.get("labels")) or approver.approver_first(files, d.get("labels"), pt))):      # #4611: only main moved on an Opus-PASSed head: its PASS is carried, no approver run; #4649 / #5937: NOT for an approver-first or owner-labelled PR (a carried Opus PASS is no approver APPROVE for this head)
             log_to(log, f"[runner] #4611 #{pr}: head {sha[:7]}: {why_}: no approver run, the Opus review carries")
             _approver_note(pr, sha, issues, log, f"{why_}: only main moved on an Opus-PASSed head, the Opus review carries"); return False
         if files is None: _approver_note(pr, sha, issues, log, "the file list could not be read (retried next pass)")
@@ -808,12 +808,12 @@ def _approver_ask(pr, sha, issues, d, log=None):
 APPROVER_ASK = _approver_ask          # tests swap in a fake (#1607)
 
 def _approver_first_kind(pr, labels, log=None):
-    """#3049: the kind ('' = none) when this PR is no owner card only because it is one of the three approver-first kinds. '' = none, None = the file list could not be read now (#4242), '' when GitHub cuts the list (the old path)."""
+    """#3049: the kind ('' = none) when this PR is no owner card only because it is one of the three approver-first kinds; #5937: 'owner-label' = a Tier R label and no owner-only reason. '' = none, None = the file list could not be read now (#4242), '' when GitHub cuts the list (the old path)."""
     import approver
     try:
         files, pt, state = _approver_files_read(pr, log)
         if state == "failed": return None                      # #4242: unreadable is not 'no kind': the caller tries again next pass (None is falsy like '')
-        return approver.approver_first(files, labels, pt) if files is not None else ""
+        return (approver.approver_first(files, labels, pt) or ("owner-label" if _MO.owner_labels(labels) and not approver.needs_owner(files, labels, pt) else "")) if files is not None else ""
     except Exception: return None
 APPROVER_FIRST = _approver_first_kind          # tests swap in a fake (#3049)
 

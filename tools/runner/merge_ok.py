@@ -824,7 +824,8 @@ def approver_working(pr, head, issues=None, repo=None):
             if rc != 0: return False
             d = json.loads(out or "{}")
         if not issues: issues = R.pr_issues(d.get("body") or "")
-        if not R.APPROVER_FIRST(pr, d.get("labels") or []): return False
+        kind = R.APPROVER_FIRST(pr, d.get("labels") or [])
+        if not kind or (kind == "owner-label" and not R._approver_code(pr, head, [int(n) for n in issues])): return False      # #5937: the PR's own labels miss a keep-owner on the issue: moot only while a run of ours works
         return R.approver_first_stuck(pr, head, [int(n) for n in issues]) in ("", "not started")   # #3615: no approver PASS on this head and not rejected / silent: the card is moot (the sweep starts the approver)
     except Exception: return False
 
