@@ -141,12 +141,13 @@ function lesson(key,qs,back){const [id,title,max]=ALL[key];const lvl=ST()[key];l
   const sk=skAt(key,lvl);if(KN)KN.begin('music',()=>wrap.isConnected&&!s.hidden);
   const show=()=>{const q=qs[i];if(O.evQ)O.evQ(id+'|'+i+':'+q.k,{m:id,lv:lvl});/* #1924 question event: ids and numbers only */T.hudT(title,T.progressBar(i,qs.length));wrap.innerHTML='';T.setKey(null);CUR=KIND[q.k](q,wrap,(e,first,el)=>{if(KN&&(q.rv||sk))KN.hit(q.rv||sk.id,!!first);done(e,first,el);});};
   function done(e,first,el){if(O.evAns)O.evAns(!!first,{m:id,lv:lvl,tr:e|0});err+=e;const g=first?2:e>=2&&!el?0:1;if(g){gems+=g;O.addGems(g,el||wrap);O.floatText(el||wrap,'+'+g);}
-    setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i<qs.length)show();else finish();},D(e>=2?2200:1300));}
-  function finish(){CUR=null;T.setKey(null);const st=err<=Math.max(1,items*.1)?3:err<=Math.max(3,items*.3)?2:1;const up=st>=2&&lvl<max;const m2=ST();if(up)m2[key]=lvl+1;if(KN)KN.end('music');
+    const result=i===qs.length-1?settle():null;
+    T.stay(wrap,()=>{i++;if(result){CUR=null;T.setKey(null);result();}else show();},D(e>=2?2200:1300));}
+  function settle(){const st=err<=Math.max(1,items*.1)?3:err<=Math.max(3,items*.3)?2:1;const up=st>=2&&lvl<max;const m2=ST();if(up)m2[key]=lvl+1;if(KN)KN.end('music');
     /* #615 a good play round (not free play) counts toward the theory; the round that opens it says so */
     let opened=false;if(PLAY[key]&&key!=='song'&&st>=2){opened=m2.good===GOOD-1;m2.good++;O.persist();}
     const bonus=5+st*2;O.addGems(bonus);T.record(id,st);
-    T.result({title:{read:'קוֹרֵא תָּוִים אַלּוּף!',ear:'אֹזֶן מְצֻיֶּנֶת!',rhy:'מְתוֹפֵף אַלּוּף!',mel:'נִגַּנְתָּ מֵהַתָּוִים!',hl:'אֹזֶן מְצֻיֶּנֶת!',cp:'מְתוֹפֵף אַלּוּף!',mem:'זִכָּרוֹן מְצֻיָּן!',song:'אֵיזֶה שִׁיר יָפֶה!'}[key],
+    return ()=>T.result({title:{read:'קוֹרֵא תָּוִים אַלּוּף!',ear:'אֹזֶן מְצֻיֶּנֶת!',rhy:'מְתוֹפֵף אַלּוּף!',mel:'נִגַּנְתָּ מֵהַתָּוִים!',hl:'אֹזֶן מְצֻיֶּנֶת!',cp:'מְתוֹפֵף אַלּוּף!',mem:'זִכָּרוֹן מְצֻיָּן!',song:'אֵיזֶה שִׁיר יָפֶה!'}[key],
       sub:opened?'פָּתַחְתָּ מִשְׂחֲקֵי תָּוִים חֲדָשִׁים!':key==='song'?'':m2[key]>lvl?`עָלִיתָ לְשָׁלָב ${m2[key]}!`:st>=2&&lvl===max?'סִיַּמְתָּ אֶת כָּל הַשְּׁלָבִים!':'',stars:st,gems:gems+bonus,back,again:()=>START[key](back)});}
   window.__quiz={get ans(){return CUR&&CUR.ans?CUR.ans():undefined;},get i(){return i;},get wrap(){return wrap;}};
   show();}
@@ -170,7 +171,7 @@ const KIND={
     const target=midiOf(q.i);let HB=null;const kb=keyboard(q.clef==='bass'?48:60,q.names,(m,k)=>{play(m);if(lock)return;
       if(m===target){lock=true;flash(k,'ok');sfx.ok(tries);done(tries,!tries&&!(HB&&HB.step),k);return;}
       tries++;flash(k,'bad');if(tries>=2)end();});
-    const end=()=>{lock=true;const c=kb.children[kb.idx(target)];c.classList.add('show');setTimeout(()=>play(target),D(500));if(HB)HB.answer();done(2,false,null);};
+    const end=()=>{lock=true;const c=kb.children[kb.idx(target)];c.classList.add('show');T.stay(wrap,()=>play(target),D(500));if(HB)HB.answer();done(2,false,null);};
     wrap.appendChild(kb);keyMap(kb);
     /* #1561 the help ladder: 1-2 the generic hints, 3 ANOTHER note solved together (never this one), 4 its key glows, counted up from דּוֹ */
     if(window.HELP&&HELP.button)HB=HELP.button(wrap,{topic:'know',get ans(){return kb.idx(target);},example:()=>simNote(q.i,q.clef),
@@ -207,7 +208,7 @@ const KIND={
     const lit=j=>{const g=card.querySelector(`.m2n[data-k="${j}"]`);if(g){g.classList.add('now');setTimeout(()=>g.classList.remove('now'),D(beat*BEATS[pat[j]]*.8));}};
     const hit=()=>{dr.classList.remove('hit');void dr.offsetWidth;dr.classList.add('hit');drum();if(phase==='tap')taps.push(performance.now());};
     dr.onclick=hit;T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();hit();}});
-    const here=O.sameScr(),later=(f,ms)=>setTimeout(()=>{if(wrap.isConnected&&here())f();},D(ms));/* #1444 the beats stop when he leaves the screen */
+    const later=(f,ms)=>T.stay(wrap,f,D(ms));/* #1444 the beats stop when he leaves the screen */
     const judge=()=>{phase='idle';const tol=window.__fast?60:200;const used=new Set();let hits=0;
       on.forEach(o=>{const at=t0+o*D(beat);const k=taps.findIndex((t,j)=>!used.has(j)&&Math.abs(t-at)<tol);if(k>=0){used.add(k);hits++;}});
       const extra=taps.length-used.size;return hits===on.length&&extra===0;};
@@ -225,7 +226,7 @@ const KIND={
     const again=h('button','hintbtn',ICON.redo+'<span>שׁוּב</span>');card.appendChild(again);
     const dots=h('div','m2dots',on.map(()=>'<i></i>').join(''));const msg=h('div','lcap m2msg','');const dr=h('button','drum m2drum m2big','🥁');
     wrap.append(card,dots,msg,dr);O.sayNow='הקשב לקצב, ותופף אותו בדיוק כך.';
-    const here=O.sameScr(),later=(f,ms)=>setTimeout(()=>{if(wrap.isConnected&&here())f();},D(ms));/* #1444 the beats stop when he leaves the screen */
+    const later=(f,ms)=>T.stay(wrap,f,D(ms));/* #1444 the beats stop when he leaves the screen */
     const bump=()=>{dr.classList.remove('hit');void dr.offsetWidth;dr.classList.add('hit');drum();};
     const dot=(j,c)=>{const d=dots.children[j];if(d)d.className=c||'';};
     const demo=()=>{phase='demo';taps=[];clearTimeout(idle);again.disabled=true;[...dots.children].forEach(d=>d.className='');msg.textContent='הַקְשֵׁב...';
@@ -237,7 +238,7 @@ const KIND={
       msg.textContent='כִּמְעַט! '+(feel==='early'?'הָיָה קְצָת מֻקְדָּם. ':feel==='late'?'הָיָה קְצָת מְאֻחָּר. ':'')+'הַקְשֵׁב שׁוּב.';later(demo,1200);};
     /* t: the tap time (ms), for the tests; a real tap uses the clock */
     const hit=t=>{bump();if(phase!=='tap')return;taps.push(t==null?performance.now():t);dot(taps.length-1,'ok');clearTimeout(idle);
-      if(taps.length>=on.length)judge();else if(t==null)idle=setTimeout(()=>{if(wrap.isConnected)judge();},D(3*beat));};
+      if(taps.length>=on.length)judge();else if(t==null)idle=T.stay(wrap,judge,D(3*beat));};
     dr.onclick=()=>hit();again.onclick=()=>{if(phase==='tap')demo();};T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();hit();}});
     later(demo,700);
     return {on,beat:D(beat),hit,get phase(){return phase;},solve:()=>{if(phase==='judge')return;phase='judge';clearTimeout(idle);msg.textContent='מְעֻלֶּה! בְּדִיּוּק בַּקֶּצֶב.';done(tries,!tries,dr);}};},
@@ -245,7 +246,7 @@ const KIND={
   mem(q,wrap,done){const seq=q.seq,gap=650;let taps=[],err=0,phase='show';
     const card=h('div','prq tqc',`<div class="qq">הִסְתַּכֵּל וְהַקְשֵׁב, וְאָז לְחַץ בְּאוֹתוֹ סֵדֶר.</div>`);wrap.appendChild(card);O.sayNow='הסתכל והקשב, ואז לחץ באותו סדר.';
     const pads=h('div','chs m2pads');MEMKEYS.forEach((st,k)=>{const b=h('button','m2pad','');b.style.background=NCOL[st];b.onclick=()=>press(k);pads.appendChild(b);});wrap.appendChild(pads);
-    const here=O.sameScr(),later=(f,ms)=>setTimeout(()=>{if(wrap.isConnected&&here())f();},D(ms));/* #1444 the beats stop when he leaves the screen */
+    const later=(f,ms)=>T.stay(wrap,f,D(ms));/* #1444 the beats stop when he leaves the screen */
     const light=k=>{const b=pads.children[k];b.classList.remove('lit');void b.offsetWidth;b.classList.add('lit');play(midiOf(MEMKEYS[k]),.45);setTimeout(()=>b.classList.remove('lit'),D(400));};
     const show=()=>{phase='show';taps=[];seq.forEach((k,j)=>later(()=>light(k),400+j*gap));later(()=>{phase='tap';},400+seq.length*gap);};
     function press(k){if(phase!=='tap')return;light(k);taps.push(k);const r=memCheck(seq,taps);if(r==='more')return;
@@ -261,8 +262,8 @@ const KIND={
     const light=k=>{const b=pads.children[k];b.classList.remove('lit');void b.offsetWidth;b.classList.add('lit');setTimeout(()=>b.classList.remove('lit'),D(300));};
     function tap(k){if(lock)return;light(k);const m=midiOf(KS[k]);play(m,.5);notes.push({m,t:performance.now(),k});if(notes.length>=4)go.hidden=false;if(notes.length>=16)listen();}
     function listen(){if(lock||!notes.length)return;lock=true;go.hidden=true;const pl=songPlan(notes),sp=window.__fast?1/15:1;ST().mine=rhythmOf(notes);O.persist();
-      pl.forEach((x,j)=>{play(x.m,.5,1,x.at*sp);setTimeout(()=>{if(wrap.isConnected)light(notes[j].k);},x.at*sp*1000);});
-      setTimeout(()=>{if(wrap.isConnected){sfx.ok(2);done(0,true,go);}},(pl[pl.length-1].at*sp+.6*sp)*1000);}
+      pl.forEach((x,j)=>T.stay(wrap,()=>{play(x.m,.5);light(notes[j].k);},x.at*sp*1000));
+      T.stay(wrap,()=>{sfx.ok(2);done(0,true,go);},(pl[pl.length-1].at*sp+.6*sp)*1000);}
     go.onclick=listen;T.setKey(e=>{const k='ASDFG'.indexOf((e.code||'').replace('Key',''));if(k>=0&&!e.repeat){e.preventDefault();tap(k);}});
     return {notes,solve:()=>{while(notes.length<4)tap(notes.length%KS.length);listen();}};}};
 /* computer keyboard: A S D F G H J K = white keys from the lowest */
@@ -317,7 +318,7 @@ function melQs(){const L=MEL[ST().mel-1];return L.songs.map(song=>({k:'melody',s
 const LN=window.LESSONS;
 /* after the line is read: the note sounds for its length while one dot per beat lights up */
 const beats=card=>{const ds=[...card.querySelectorAll('.lcbeats i')];const q=D(600);play(60,ds.length*.6*.95);
-  ds.forEach((x,k)=>setTimeout(()=>{if(!card.isConnected)return;ds.forEach(y=>y.classList.remove('on'));x.classList.add('on');click(k===0);},k*q));
+  ds.forEach((x,k)=>T.stay(card,()=>{ds.forEach(y=>y.classList.remove('on'));x.classList.add('on');click(k===0);},k*q));
   setTimeout(()=>ds.forEach(y=>y.classList.remove('on')),ds.length*q+D(300));};
 const lenCard=(d,t)=>({art:()=>`${staffSVG([{i:0,d}],{one:true,minW:160})}<div class="lcbeats">${'<i></i>'.repeat(BEATS[d])}</div>`,t,after:beats});
 if(LN){LN.add('mus-len',{title:'כַּמָּה זְמַן נִמְשָׁךְ תָּו?',bg:'final',cards:[
@@ -369,7 +370,7 @@ function instrument(back){O.setScreen('sTal','final',back);const s=$('#sTal');s.
   const bump=()=>{view.classList.remove('hit');void view.offsetWidth;view.classList.add('hit');};
   go.onclick=()=>{if(busy)return;busy=true;go.disabled=true;const pl=instrPlan(ST().mine,pick),mine=window.__instr;window.__instr.plan=pl;
     pl.forEach(x=>setTimeout(()=>{if(!wrap.isConnected||!here())return;hit(x.voice);bump();mine.played.push(x.at);},x.at*sp*1000));
-    setTimeout(()=>{if(!wrap.isConnected)return;busy=false;go.disabled=false;sfx.ok(2);if(!played){played=true;T.record('mus3-inst',3);}},(pl[pl.length-1].at*sp+.7*sp)*1000);};
+    T.stay(wrap,()=>{busy=false;go.disabled=false;sfx.ok(2);if(!played){played=true;T.record('mus3-inst',3);}},(pl[pl.length-1].at*sp+.7*sp)*1000);};
   draw();window.__instr={pick,plan:null,played:[],go:()=>go.click()};}
 /* ---------- registration + parent info ---------- */
 const INST_ACT=['mus3-inst','בּוֹנִים כְּלִי נִגּוּן'];
