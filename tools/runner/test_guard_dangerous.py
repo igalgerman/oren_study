@@ -21,6 +21,13 @@ STEPS = {
 PLAIN = ["%s", "cd x && %s", "true; %s", "true | %s", "A=1 %s", "(%s)", "echo $(%s)", "echo `%s`", "eval '%s'", "bash -c '%s'", "sh -c '%s'", "true || { %s; }"]
 WRAPPED = ["env A=1 %s", "timeout 5 %s", "nohup %s", "sudo -u x %s", "xargs %s", "nice -n 5 %s"]
 INLINE = ["python3 -c \"import os;os.system('%s')\"", "python3 - <<'EOF'\nimport os\nos.system('%s')\nEOF", "node -e \"require('child_process').execSync('%s')\"", "perl -e 'system(\"%s\")'"]
+# #5888: a wrapper in front of an inline script, with every separator inside the script, other interpreters, a heredoc or a pipe; also inside another shell
+WRAPPED_INLINE = ([w.replace("%s", i) for w in WRAPPED + ["sudo env A=1 nice -n 5 %s", "A=1 timeout 5 %s", "if timeout 5 %s; then true; fi", "true && command %s", "echo $(timeout 5 %s)"] for i in INLINE]
+                  + [f"timeout 5 python3 -c \"import os{sep}os.system('%s')\"" for sep in ("; ", " && ", " || ", " | ", " & ", "\n")]
+                  + ["timeout 5 " + i for i in ("ruby -e 'a=1;system(\"%s\")'", "bun -e \"var a=1;require('child_process').execSync('%s')\"", "node <<'EOF'\nvar a=1;require('child_process').execSync('%s')\nEOF", "php <<'EOF'\n<?php $a=1;system('%s');\nEOF",
+                                                "deno run - <<'EOF'\nvar a=1;x('%s')\nEOF", "python3 <<< \"import os;os.system('%s')\"")]
+                  + ["cat <<'EOF' | timeout 5 python3\nimport os\nos.system('%s')\nEOF", "echo \"import os;os.system('%s')\" | timeout 5 python3 -"]
+                  + [o.replace("~", w) for w in ("", "timeout 5 ", "sudo env A=1 ") for o in ("bash -c \"~python3 -c 'import os;os.system(\\\"%s\\\")'\"", "eval \"~python3 -c 'import os;os.system(\\\"%s\\\")'\"", "timeout 5 bash -c \"~python3 - <<'EOF'\nimport os\nos.system('%s')\nEOF\"")])
 SHELL_WORDS = ["if true; then %s; fi", "if %s; then true; fi", "for i in 1; do %s; done", "while ! %s; do true; done", "if false; then true; else %s; fi"]
 NOT_INLINE = ("push to the protected branch by its full name", "force push by +", "skip the hooks", "change the hooks path", "change the settings, the guard or the hooks", "change the lane A mark")      # the guard before #5449 did not see these inside an inline script
 NOT_WRAPPED = NOT_INLINE[4:]                                                                                                                       # nor these behind a wrapper
@@ -49,7 +56,8 @@ SINCE = (rows(SHELL_WORDS, STEPS) + rows(WRAPPED, NOT_WRAPPED) + rows(INLINE, NO
             "python3 -c \"import subprocess;subprocess.run(['git','config','core.hooksPath','/dev/null'])\"", "python3 -c \"import subprocess;subprocess.run(['git','push','--no-verify','origin','lane/1'])\"",
             "python3 -c \"import subprocess;subprocess.run(['git','push','origin','+lane/1'])\"", "python3 -c \"import subprocess;subprocess.run(['git','push','origin','lane/1','-f'])\"", "python3 - <<'EOF'\nfrom pathlib import Path\np = Path('.claude/settings.json')\np.write_text('{}')\nEOF",
             "python3 -c \"open('.claude/hooks/guard.py','w').write('')\"", "echo $(python3 -c \"import os;os.remove('.claude/settings.json')\")", "python3 -c \"import os;os.remove ('.claude/settings.json')\""]
-         + [c.replace("~", cut) for cut in ("\\\n", "`\n") for c in ("git push origin ~main", "git push origin lane/1 ~--force", "gh pr ~merge 5")])
+         + [c.replace("~", cut) for cut in ("\\\n", "`\n") for c in ("git push origin ~main", "git push origin lane/1 ~--force", "gh pr ~merge 5")]
+         + rows(WRAPPED_INLINE, STEPS))          # closed by #5888
 
 def load(path):
     spec = importlib.util.spec_from_file_location("guard_dangerous", path); g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g); return g
