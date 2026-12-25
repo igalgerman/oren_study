@@ -348,7 +348,8 @@ async function diag(req,env,u){
    (#641; on a summary read, and on a batch at most once an hour). #5379 summary and digest answers may be up to 5 minutes old (evCached).
    #641 GET /api/log/raw (a key): every raw event, paged. from/to (ms, event time), sid, k (kind), n (per page, max 5000).
    With from: oldest first, the next page is &after=<next>; without: newest first, the next page is &before=<next>. next = null on the last page.
-   #5391 each first page (no after / before) is counted in meta: raw:<UTC day>:<caller>:<old|new> (old = `to` over 3 days ago); caller = a closed list from the user-agent; kept 14 days. */
+   #5391 each first page (no after / before) is counted in meta: raw:<UTC day>:<caller>:<old|new> (old = `to` over 3 days ago); caller = a closed list from the user-agent; kept 14 days.
+   #5974 the caller ends with what started the read (-worker, -review, -tester, -retro, -other) when the user-agent says it; a cloud playlog.py gets 429 after EV_OLD_PAGES pages a UTC day (per caller, every page counts: meta raw:<UTC day>:<caller>:oldpages) of ranges that ended over 3 days ago. */
 const EVMAX=400,EVKEEP=365;let evPruneAt=0;
 function evClean(e){if(!e||typeof e!=='object'||Array.isArray(e)||typeof e.k!=='string'||!/^[a-z]{1,12}$/.test(e.k))return null;const o={};let n=0;
  for(const [k,v] of Object.entries(e)){if(n>=30||!/^[a-z]{1,8}$/i.test(k))continue;
@@ -391,14 +392,17 @@ function evSummary(rows,days,now,all){const tz0=rows.length?+rows[rows.length-1]
  return Object.values(D).sort((a,b)=>a.day<b.day?1:-1).map(d=>{d.sessions=Object.keys(d._s).length;delete d._s;d.min=Math.round(d.min*10)/10;
   const v=d.voice,n=v.google+v.browser+v.claude;v.share=n?Math.round(v.google/n*100)/100:null;
   for(const x of Object.values(d.missions)){x.ms=x._n?Math.round(x._ms/x._n):0;delete x._ms;delete x._n;}return d;});}
-/* #5391 who reads the raw log: never the user-agent text itself, only one of these names. Our scripts send game-<script>/<pc|cloud> (tools/playlog.py http_get). */
-function rawCaller(ua){const m=/^game-(playlog|digest|health-tick)\\/(pc|cloud)$/.exec(ua);if(m)return m[1]==='health-tick'?m[1]:m[1]+'-'+m[2];
+/* #5391 who reads the raw log: never the user-agent text itself, only one of these names. Our scripts send game-<script>/<pc|cloud>/<what started it> (tools/playlog.py http_get, STARTERS). */
+/* #5974 pages of old ranges a cloud playlog.py may read a UTC day, per caller: a day is a few pages (a page looks at up to 3000 rows), so a review of two weeks fits several times over, and all callers together stay under half of the daily read limit (5 million rows). */
+const EV_OLD_PAGES=100;
+function rawCaller(ua){const m=/^game-(playlog|digest|health-tick)\\/(pc|cloud)(?:\\/(worker|review|tester|retro|other))?$/.exec(ua);if(m)return(m[1]==='health-tick'?m[1]:m[1]+'-'+m[2])+(m[3]?'-'+m[3]:'');
  return /^Mozilla\\//.test(ua)?'browser':/^curl\\//i.test(ua)?'curl':/^python/i.test(ua)?'python':/^(node|undici)/i.test(ua)?'node':'other';}
 async function evRaw(req,env,u){if(!(await evAuth(req,u,env)))return J({error:'unauthorized'},401);
  if(!env.DB)return J({error:'no db'},503);await evInit(env);
  const q=u.searchParams,num=k=>{const v=q.get(k);return v!=null&&v!==''&&isFinite(+v)?+v:null;};
- if(!q.get('after')&&!q.get('before'))try{const now=Date.now(),end=num('to'),k='raw:'+new Date(now).toISOString().slice(0,10)+':'+rawCaller(req.headers.get('user-agent')||'')+':'+(end!=null&&end<now-3*864e5?'old':'new');
-  await env.DB.prepare("INSERT INTO meta(k,v) VALUES(?,'1') ON CONFLICT(k) DO UPDATE SET v=CAST(meta.v AS INTEGER)+1").bind(k).run();}catch(e){}
+ const now=Date.now(),end=num('to'),old=end!=null&&end<now-3*864e5,who=rawCaller(req.headers.get('user-agent')||''),mk='raw:'+new Date(now).toISOString().slice(0,10)+':'+who+':',INC="INSERT INTO meta(k,v) VALUES(?,'1') ON CONFLICT(k) DO UPDATE SET v=CAST(meta.v AS INTEGER)+1";
+ if(!q.get('after')&&!q.get('before'))try{await env.DB.prepare(INC).bind(mk+(old?'old':'new')).run();}catch(e){}
+ if(old&&who.startsWith('playlog-cloud'))try{const c=await env.DB.prepare(INC+' RETURNING v').bind(mk+'oldpages').first();if(c&&+c.v>EV_OLD_PAGES)return J({error:'daily limit of old days'},429);}catch(e){}/* a failed count does not fail the read */
  const from=num('from'),to=num('to'),sid=q.get('sid')||'',kk=q.get('k')||'',n=Math.max(1,Math.min(5000,Math.round(num('n')||5000))),asc=from!=null;
  /* #4886 since=<row id>: only rows that arrived after that row (game_health_tick reads only what is new each hour, not the whole 24 h again); the answer then carries top = the newest row id read (since when none) */
  const sv=q.get('since');if(sv!=null&&!/^\\d{1,15}$/.test(sv))return J({error:'bad request'},400);const since=sv!=null?+sv:null;let top=since;
@@ -430,10 +434,11 @@ async function evlog(req,env,u){const now=Date.now();
   try{o=JSON.parse(t);if(!o||!isId(String(o.fam))||!/^[a-z0-9]{4,16}$/.test(String(o.sid))||!Array.isArray(o.ev)||(!o.ev.length&&!(Array.isArray(o.sh)&&o.sh.length))||o.ev.length>EVMAX)throw 0;}catch(e){return J({error:'bad request'},400);}
   if(JSON.stringify(o.ev).length>64000)return J({error:'too big'},413);const sh=shotClean(o.sh);/* #462 screenshots ride in this row */
   let ev=o.ev.map(evClean).filter(Boolean);if(!ev.length&&!sh.length)return J({error:'bad request'},400);/* #1602 a screenshot may come alone (ev:[]) */
+  for(const e of ev)if(e.osid!==undefined&&!/^[a-z0-9]{4,16}$/.test(e.osid))delete e.osid;/* #5926 an older session's id has the shape of a session id */
   if(!env.DB)return J({error:'no db'},503);await evInit(env);
   if(o.dup&&ev.length){/* #1602 dup:1 = some of these events may have been stored by a page-hide beacon: skip the ones already there (same session, same event id) */
    const own=e=>String(e.osid||o.sid),want=new Set(ev.map(own)),have=new Set();
-   for(const sd of want){const R=((await env.DB.prepare(sd===String(o.sid)?'SELECT sid,ev FROM evlog WHERE at>=? AND sid=?':'SELECT sid,ev FROM evlog WHERE at>=? AND (sid=? OR ev LIKE ?)').bind(now-3*864e5,sd,...(sd===String(o.sid)?[]:['%%"osid":"'+sd+'"%%'])).all()).results)||[];/* only the last 3 days are looked at (the index on at) */
+   for(const sd of [...want].slice(0,8)){/* #5926 one read per session: at most 8 of them */const R=((await env.DB.prepare(sd===String(o.sid)?'SELECT sid,ev FROM evlog WHERE at>=? AND sid=?':'SELECT sid,ev FROM evlog WHERE at>=? AND (sid=? OR ev LIKE ?)').bind(now-3*864e5,sd,...(sd===String(o.sid)?[]:['%%"osid":"'+sd+'"%%'])).all()).results)||[];/* only the last 3 days are looked at (the index on at) */
     for(const r of R){let a=[];try{a=JSON.parse(r.ev);}catch(x){}for(const e of a)if((e.osid||r.sid)===sd)have.add(sd+':'+e.i);}}
    ev=ev.filter(e=>!have.has(own(e)+':'+e.i));if(!ev.length&&!sh.length)return J({ok:true,n:0,dup:1});}
   const fam=(await sha(String(o.fam))).slice(0,6),tz=Math.max(-900,Math.min(900,Math.round(+o.tz||0)));/* only a short hash of the family id, as in /api/diag */

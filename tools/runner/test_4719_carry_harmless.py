@@ -74,7 +74,7 @@ import types, sys
 state = {"green": False}
 fr = types.SimpleNamespace(mech_root=lambda: (str(dev), ""), run=lambda c, cwd=None: run(c, cwd=cwd), REMOTE="origin", BRANCH="main", RUNS=Path(os.environ["RUNNER_RUNS"]),
     gh=lambda *a: (0, "{}" if a[1:2] == ("view",) else "[]"), pr_field=lambda js, n: "", pr_issues=lambda b: [1],
-    _approved_for=lambda pr, h, i: True, checks_green=lambda c: state["green"])
+    _approved_for=lambda pr, h, i: True, read_checks=lambda pr: [], pr_rest=__import__("pr_rest"), checks_green=lambda c: state["green"])
 sys.modules["runner"] = fr; M._TRIED.clear(); _MAP.clear()
 M.card_heads = lambda pr, qcs: [old]
 G(dev, "update-ref", "refs/remotes/origin/main", "main")

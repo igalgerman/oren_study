@@ -6,11 +6,14 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "queued_ci", "late_tester")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "busy_ci_queue", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "queued_ci", "late_tester", "overloaded")
 
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
+SCENARIOS += ("two_prs",)
+SCENARIOS += ("old_gh_checks",)
 SCENARIOS += ("shared_pr_fix",)      # #5913
 SCENARIOS += ("answered_no",)      # #5685
+SCENARIOS += ("empty_branch_read",)      # #5851
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -252,6 +255,23 @@ def slow_checks():
     d = json.loads((R.RUNS / "pass.json").read_text(encoding="utf-8"))
     assert d.get("code") == "TIME-LIMIT", d
     assert any(r == "STARVE" and "TIME-LIMIT" in t for r, _, t in WORLD.alarms), f"{alarm_keys()} {WORLD.alarms}"
+
+def busy_ci_queue():
+    """#5544 (24 Dec, #5529 and #5507): a busy CI queue: a review waits for its tests. Nothing is blocked, the other work runs, a long wait raises ONE line with
+    the queue length, and the review is due again by itself once the checks finish."""
+    steady()
+    n, sha, told, state = 706, "a" * 40, [], {"status": "QUEUED"}
+    R.tell_orchestrator, R.head_oid_live = told.append, lambda pr: sha
+    R.resume_lookup = lambda k: {"pr": 7, "sha": sha, "verdict": "", "mergeable": "MERGEABLE"} if k == n else None
+    R.pr_rest.view = lambda *a, **k: (0, json.dumps({"statusCheckRollup": [{"name": "tools", "status": state["status"]}]}))
+    R.tests_wait(n, "pack", R.TestsPending("pending", 7), None)
+    held = lambda: R.held_tests(n, R.resume_lookup(n))      # what open_pr_resumes / pr_waits ask (both stubbed in this harness; test_5544 runs them)
+    for _ in range(5):
+        CLOCK[0] += 3600; assert held()
+    assert len(told) == 1 and "CI queue" in told[0], told
+    working("one held review does not stop the others")
+    state["status"] = "COMPLETED"; CLOCK[0] += 120
+    assert not held() and not R._resume_file(n, "tests_hold").exists()
 
 def slow_starts():
     """#5527 (24 Dec): on a loaded PC each pick and start took minutes, the picks together passed the 10 min pass.lock limit, so no pass finished. A pass stops
@@ -590,6 +610,30 @@ def flicker_alarm():
         W.gov_agent_tick()
     assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
 
+def two_prs():
+    """#5885 (24 Dec, #5857): two open PRs on one issue: the review of #5875 was refused by the runs counted on the head of #5865."""
+    import remote
+    heads = {5865: "8" * 40, 5875: "9" * 40}
+    R.gh = lambda *a, **k: (0, json.dumps({"headRefOid": heads[int(a[2])]})) if a[:2] == ("pr", "view") else (1, "")
+    R.find_pr = lambda n: 5865
+    starts._write(701, {"steps": {"review@" + "8" * 12: starts.STEP_MAX}}, R.RUNS)
+    os.environ["OREN_TEST"] = "0"      # step_head reads no head in a test run; the reads above are stubs
+    with starts.for_pr(5875): remote.launch(701, "t", ".", run=lambda c, env=None: (0, ""), name="review-701")
+    assert starts._read(701, R.RUNS)["steps"].get("review@" + "9" * 12) == 1, starts._read(701, R.RUNS)
+
+
+def overloaded():
+    """#5847 (24 Dec): 1.67 GB and 33 threads: hung steps do not pile up, and a watchdog over its memory limit restarts with exactly one alarm."""
+    import procs
+    exits, hang, raised = [], threading.Event(), []
+    W._exit, procs.rss_mb = exits.append, lambda pid=None: 1670
+    W.alarm = lambda rule, subject, text, **k: raised.append(rule)
+    for i in range(12): W.step(f"hang{i}", lambda: threading.Event().wait() if hang.is_set() else hang.wait(), limit=0.05)
+    assert W.live_steps() == W.MAX_LIVE_STEPS, W.live_steps()
+    W.memory_tick(); assert exits == []
+    W.memory_tick(); assert exits == [3] and raised == ["OVERLOAD"], (exits, raised)
+    hang.set()
+
 def queued_ci():
     """#5829 (24 Dec): the CI checks of a reviewed PR wait in GitHub's queue for 3 hours: five tasks were marked 'CI timed out' that day. The real CI wait keeps
     waiting until GitHub's own auto-merge lands the PR."""
@@ -642,6 +686,60 @@ def late_tester():
     pr["comments"].append(said("TEST: PASS", CLOCK[0]))
     for _ in range(8): step()      # the pass acts 30 min after the TEST: PASS
     assert merged and len(noted) == 1, (merged, noted)
+
+def old_gh_checks():
+    """#5949 (25 Dec): the server's gh 2.45.0 has no --json on `pr checks`: a finished test run was read as 'no checks' and the task ended STUCK with 'CI timed out'.
+    Finished tests are acted on; a read that fails to the end of the wait is said as that."""
+    import budget, review_log
+    sha, tests = "a" * 40, {}
+    def old_gh(argv, *a, **k):
+        a_, done = [str(x) for x in argv], lambda rc, out="", err="": subprocess.CompletedProcess(argv, rc, out, err)
+        if a_[0] != "gh": return done(1, "", "no processes in tests")
+        if a_[1:3] == ["pr", "checks"]: return done(1, "", "unknown flag: --json")
+        path = next((x for x in a_ if x.startswith("repos/")), "")
+        if "/check-runs" in path:
+            if tests["conclusion"] == "unreadable": return done(1, "", "gh: Server Error (HTTP 500)")
+            return done(0, json.dumps({"check_runs": [{"name": "tools", "status": tests["status"], "conclusion": tests["conclusion"], "started_at": iso(T0), "check_suite": {"id": 1}}]}))
+        if "/actions/runs" in path: return done(0, json.dumps({"workflow_runs": [{"check_suite_id": 1, "name": "tests"}]}))
+        if path.endswith("/pulls/9"): return done(0, json.dumps({"number": 9, "state": "open", "head": {"sha": sha, "ref": "lane/701"}, "mergeable": True}))
+        return done(1, "", "gh: Not Found (HTTP 404)")
+    subprocess.run, R.gh, R.run = old_gh, REAL_GH, REAL_RUN
+    budget.graphql_room = lambda *a, **k: False
+    ghcache.pr_rollup = lambda *a, **k: None
+    review_log.head_covered = lambda *a, **k: True
+    R.remote.pr_where = lambda *a, **k: (9, "lane/701", R.REPO)
+    R.carry_main_moves = lambda pr, br, wt, sha, log: sha
+    R.merge_ok_wait = R.disable_auto = lambda *a, **k: None
+    R.merge_block, R.mech_update = lambda *a, **k: "", lambda *a, **k: (0, "", "")
+    log = R.RUNS / "old_gh.log"
+    def ends(status, conclusion):
+        tests.update(status=status, conclusion=conclusion); log.write_text("", encoding="utf-8")
+        return R.ci_integrate(701, tempfile.gettempdir(), str(log), None, sha)
+    assert ends("completed", "failure") == (6, "CI RED\ntools")
+    rc, out = ends("completed", "success"); assert rc == 7 and out.startswith("CI green"), (rc, out)      # seen as green; this GitHub takes no merge
+    rc, out = ends("completed", "unreadable")
+    assert rc == 7 and out.startswith("CI checks could not be read") and "HTTP 500" in R.integrate_failure(rc, out), (rc, out)
+    assert "cannot read the checks of PR #9" in log.read_text(encoding="utf-8")
+
+def empty_branch_read():
+    """#5851 (25 Dec): two tasks were blocked at the fix round with 'the head branch of PR #n is unreadable'; a read a moment later worked. GitHub answers once with an empty body:
+    the retry must reach GitHub, not the empty answer kept by the pass memo or the ETag store."""
+    asked, healthy = [], []
+    def fake(argv, *a, **k):
+        a_, done = [str(x) for x in argv], lambda rc, out="", err="": subprocess.CompletedProcess(argv, rc, out, err)
+        if a_[0] != "gh" or not any(x.endswith("/pulls/9") for x in a_): return done(1, "", "no processes in tests")
+        asked.append(a_); head = "" if "-i" not in a_ else 'HTTP/2.0 200 OK\nEtag: W/"x"\r\n\r\n'
+        if any(x.startswith("If-None-Match") for x in a_): return done(1, 'HTTP/2.0 304 Not Modified\nEtag: W/"x"\r\n\r\n', "gh: HTTP 304\n")
+        return done(0, head + ("lane/701\n" if len(asked) > 1 and healthy else ""))
+    subprocess.run, R.gh, R.run = fake, REAL_GH, REAL_RUN
+    R.remote._sleep = lambda s: None
+    with ghcache.pass_memo():
+        try: R.run_branch(701, 9); assert False, "no branch was read"
+        except R.remote.ReadRefused as e: assert R.is_transient(e)
+        assert len(asked) == R.remote.RETRIES, asked
+        asked.clear(); healthy.append(1)
+        assert R.run_branch(701, 9) == "lane/701", asked
+    assert "PR #9" in (R.RUNS / "runner.log").read_text(encoding="utf-8")
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")
