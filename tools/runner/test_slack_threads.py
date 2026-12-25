@@ -41,6 +41,9 @@ while bl.queue:
 assert max(per) <= T.allow()["dot"]["rate_max"] and sum(per) == 40 and len(set(ids)) == 40 and len(bp.posts) == 40, "burst: limit holds, none lost"
 bl2 = T.DotLink(bp, DOT, BOT, {}, clock=lambda: 1.0, channel="CD"); a = [bl2.request("z") for _ in range(2)]; bl2.flush(); assert len(bl2.sent) == 2
 assert bl2.request("pass" "word: hunter2hunter2") is None, "a secret never goes to the dot"
+# #5925 the filter reads the whole text that is posted, not only the first MAXLEN characters
+assert bl2.request("word " * 300 + "pass" "word: hunter2hunter2") is None, "a secret behind the first 1000 characters never goes to the dot"
+assert bl2.request("word " * 300), "a long clean text is still queued"
 # the dot through the bridge loop: queue -> top-level post -> same-thread answer to the inspector -> no-answer alarm to the inspector
 sent = []; dp2 = P(); clk4 = [2000.0]
 db = B.Bridge(OWNER, send=lambda r, t: sent.append((r, t)) or 0, flag=lambda w: None, names=["דמיון"], clock=lambda: clk4[0], post=dp2, api_topics=type("A", (), {"ensure": lambda s, t: "CQ"})())

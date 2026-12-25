@@ -458,7 +458,20 @@ _mr = iter([(2, "CONFLICTS"), (7, "x"), (0, "ok")])
 assert r.integrate_with_resolve(lambda: next(_mr), lambda f: True, 2)[0] == "failed"
 _mr = iter([(2, "CONFLICTS"), (0, "ok")])
 assert r.integrate_with_resolve(lambda: next(_mr), lambda f: True, 2)[0] == "merged"            # merge conflict -> resolve round -> retry -> merged
-assert _cm([_ck("pending")] * 99, timeout_s=60, poll_s=30)[0] == ("timeout",)
+# #5829: checks still queued or running past the limit are no timeout: it keeps waiting (one note per limit); only a PR with no checks at all times out
+_notes = []
+assert _cm([_ck("pending")] * 9 + [_ck("pass")], timeout_s=60, poll_s=30, note=_notes.append)[0] == ("merged",) and _notes == [60, 120, 180, 240], _notes
+assert _cm([_ck("pending")] * 9 + [_ck("fail")] * 2, timeout_s=60, poll_s=30)[0] == ("red", ["c0"])      # a real failure after the long wait still goes back
+assert _cm([[]] * 99, timeout_s=60, poll_s=30)[0] == ("timeout",)
+# the read of the checks: refused = not known yet (pending); no checks reported = none; a GAME PR whose `tests` job is not created yet while others run = pending
+assert r.ci_verdict(r.parse_checks("GitHub budget guard: under 40% left, runner reads at most every 15 s, retry in 9 s", r.REPO)) == "pending"
+assert r.ci_verdict(r.parse_checks("no checks reported on the 'lane/7' branch", r.REPO)) == "none" and r.ci_verdict(r.parse_checks("", r.REPO)) == "none"
+assert r.parse_checks('[{"name":"a","bucket":"pass"}]', r.REPO) == [{"name": "a", "bucket": "pass"}]
+_sg = r.repos.GAME; r.repos.GAME = "o/game"
+try:
+    assert r.ci_verdict(r.parse_checks('[{"name":"build","bucket":"pending"}]', "o/game")) == "pending"
+    assert r.ci_verdict(r.parse_checks('[{"name":"build","bucket":"pass"}]', "o/game")) == "none"      # never green without the gate check
+finally: r.repos.GAME = _sg
 # #911: the CI wait polls the cache's rollup; `gh pr checks` only at a final state, when unknown, or every 120 s as a safety net
 _t, _real, _st = [1000.0], [], ["PENDING"]
 def _real_checks(): _real.append(_t[0]); return [{"name": "tests", "bucket": "pending"}]
@@ -1049,7 +1062,8 @@ assert _am([_ck("pending")], ["conflict"])[0] == ("conflict",)                  
 assert _am([_ck("fail"), _ck("fail")], ["open", "open"])[0] == ("red", ["c0"])                # red after one rerun: back to the worker
 assert _am([_ck("pass")] * 9, ["open"] * 9, grace=2)[1] == ["mark", "sleep", "sleep", "merge"] # auto set but GitHub idle: direct merge after a grace
 assert _am([_ck("pass")], ["open"], mark_res=False)[1] == ["mark", "merge"]                   # mark failed: merge on green (old way)
-assert _am([_ck("pending")] * 99, ["open"] * 99, timeout_s=60, poll_s=30)[0] == ("timeout",)
+assert _am([_ck("pending")] * 99, ["open"] * 9 + ["merged"], timeout_s=60, poll_s=30)[0] == ("merged",)      # #5829: still running = still waiting
+assert _am([[]] * 99, ["open"] * 99, timeout_s=60, poll_s=30)[0] == ("timeout",)
 # order: --auto only after the review passed; a FIX verdict disables it; no lock around merging; failure disables auto
 _src = (r.HERE / "runner.py").read_text(encoding="utf-8")
 _ci = _src.split("def ci_integrate", 1)[1].split("def find_pr_merged", 1)[0]

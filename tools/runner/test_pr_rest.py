@@ -40,6 +40,13 @@ assert d["comments"] == [{"author": {"login": "u"}, "body": "VERDICT: PASS", "cr
 assert d["files"] == [{"path": "a/b.py", "additions": 1, "deletions": 2}], d["files"]
 assert d["statusCheckRollup"] == [{"__typename": "CheckRun", "name": "tools", "workflowName": "ci", "status": "COMPLETED", "conclusion": "SUCCESS",
                                    "startedAt": "2026-12-05T10:01:00Z", "detailsUrl": "https://github.com/o/r/actions/runs/70/job/1"}], d["statusCheckRollup"]
+# #5924: an edited comment is marked, so approver.py never counts it
+def edited(argv):
+    if "/issues/5/comments" in argv[2]: return 0, json.dumps([{"user": {"login": "u"}, "body": "x", "created_at": "2026-12-05T10:05:00Z", "updated_at": "2026-12-05T11:00:00Z"}])
+    return fake(argv)
+import approver
+assert approver._edited(json.loads(pr_rest.view("5", None, ["comments"], edited)[1])["comments"][0])
+assert not approver._edited(d["comments"][0])
 # the merge rules read it like a gh answer
 import merge_rules
 assert merge_rules.green(d)

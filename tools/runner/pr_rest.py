@@ -97,7 +97,9 @@ def view(n, repo, fields, call, default_repo=None):
                                "messageHeadline": ((c.get("commit") or {}).get("message") or "").split("\n")[0]} for c in _pages(call, f"repos/{repo}/pulls/{n}/commits")]
         if "comments" in fields:
             out["comments"] = [{"author": {"login": (c.get("user") or {}).get("login", "")}, "body": c.get("body") or "", "createdAt": c.get("created_at", ""),
-                                "url": c.get("html_url", "")} for c in _pages(call, f"repos/{repo}/issues/{n}/comments")]
+                                "url": c.get("html_url", ""),
+                                **({"includesCreatedEdit": True} if c.get("updated_at") not in (None, c.get("created_at")) else {})}      # #5924: approver._edited
+                               for c in _pages(call, f"repos/{repo}/issues/{n}/comments")]
         if "files" in fields:
             out["files"] = [{"path": f.get("filename", ""), "additions": f.get("additions", 0), "deletions": f.get("deletions", 0)} for f in _pages(call, f"repos/{repo}/pulls/{n}/files")]
         if "statusCheckRollup" in fields: out["statusCheckRollup"] = _checks(call, repo, sha) if sha else []
