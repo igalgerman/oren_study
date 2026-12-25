@@ -11,6 +11,7 @@ SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_do
 SCENARIOS += ("long_pr_list",)        # #5930
 SCENARIOS += ("no_p_label",)      # #5711
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
+SCENARIOS += ("repeated_picks",)  # #5687, own line for the same reason
 SCENARIOS += ("private_report",)      # #5945
 SCENARIOS += ("lost_timer",)      # #5858
 SCENARIOS += ("two_prs",)
@@ -24,6 +25,7 @@ SCENARIOS += ("empty_branch_read",)      # #5851
 SCENARIOS += ("held_pr_file_taken",)      # #5830
 SCENARIOS += ("budget_brake_lifted",)      # #5995
 SCENARIOS += ("codex_no_host",)      # #5997
+SCENARIOS += ("permission_cards",)      # #6034
 SCENARIOS += ("backup_dies",)      # #6017
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
@@ -655,6 +657,15 @@ def long_pr_list():
     assert loop(600), "the first read (empty cache)"
     for i in range(8): assert len(loop(W.budget_of("mergegap_tick")) or []) == 30, f"pass {i + 1}: the merge step got no PR list"
 
+
+def repeated_picks():
+    """#5687 (24 Dec): the passes took ever longer: every pick round of a fill refused the same heads again (the same lines about 30 times in 46 minutes)."""
+    with R.FileLock("issue-701"):
+        WORLD.usage()
+        with contextlib.redirect_stdout(io.StringIO()): R.run_pass()
+    log = (R.RUNS / "runner.log").read_text(encoding="utf-8").splitlines()
+    working("a locked head does not stop the fill"); assert sum("pick #701 refused" in l for l in log) == 1, log
+
 def review_guard():
     """#5889 (24 Dec): a lane A review worker stopped with nothing done: it joined its two reads, and the guard refused the token count the stop hook asks for."""
     import owner_order as O
@@ -918,6 +929,22 @@ def codex_no_host():
     for n in (701, 702): assert "wait" in X.worker(n, ["pack", "model:opus", "effort:medium"], c, runs=R.RUNS, now=lambda: now, run={"codex": run}, usage=use, only="extra"), n
     assert ran == [701], f"a second task started on the broken Codex: {ran}"
     assert [b["kind"] for b in P.state(R.RUNS)["blocks"].values()] == ["error"], P.state(R.RUNS)
+
+def permission_cards():
+    """#6034 (25 Dec): five cloud sessions hung about 9 to 13 h on a permission card: `rm -f shots/*` and `rm ../../../r3.py` after a `cd`, and `sed -n` on a saved tool output.
+    The real start of every kind of cloud session (worker, reviewer, tester, approver, fix, lane A) through a fake hc: its prompt forbids what opened the cards."""
+    import approver, owner_order, tester
+    lane_a = owner_order.LANE_A_MARK + " " + owner_order.lane_a_prompt(716, R.REPO, cloud=True)
+    kinds = {"worker": R.remote_worker_prompt(711, "pack"), "reviewer": R.remote_review_prompt(712, 9), "tester": tester.prompt(713, 9, "T3", "https://x"),
+             "approver": approver.prompt(714, 9, "a" * 40, R.REPO, "c0de"), "fix": R.remote_fix_prompt(715, "VERDICT: FIX x", "lane/715", 9), "lane A": lane_a, "long": "x" * 200_000}
+    for i, (kind, task) in enumerate(kinds.items()):
+        calls = []
+        assert R.remote.launch(711 + i, task, ".", run=lambda c, env=None: (calls.append(c), (0, ""))[1])["ok"], kind
+        sent = calls[-1][-1]
+        for must in ("permission card", "fresh output folder", "never delete files to clean up", "tool-results", "Read tool", "never with sed", "update_environment", "QUESTION:"):
+            assert must in sent, f"{kind}: {must!r} is not in the prompt"
+        assert owner_order.is_lane_a_task(sent) == (kind == "lane A"), kind
+        assert "--permission-mode bypassPermissions" in " ".join(calls[-1]), "the permission mode stays as it was"
 
 def backup_dies():
     """#6017 (25 Dec 17:35-19:38): the Drive upload ran inside the watchdog, passed its memory limit and died with it every hour, with no error. Now the watchdog only starts
