@@ -44,12 +44,8 @@ def load_events(runs=None, tail=30000):
     except OSError: return []
     key = (str(f), st.st_mtime_ns, st.st_size)
     if _cache.get("k") == key: return _cache["v"]
-    out = []
-    try:
-        for l in f.read_text(encoding="utf-8").splitlines()[-tail:]:
-            try: out.append(json.loads(l))
-            except ValueError: pass
-    except OSError: pass
+    import stats
+    out = stats.read_events(f)[-tail:]      # #5687: a start appends a line: only that line is parsed again
     _cache.update(k=key, v=out)
     return out
 
@@ -98,13 +94,22 @@ def _firsts(events):
         f.setdefault(e["issue"], e)
     return f
 
+_agg = {}
+
+def _totals(events):
+    """(tokens by issue, first starts, merged areas). #5687: the pick step asks once per ready issue, so for the list load_events holds they are added up once."""
+    if _agg.get("ev") is events: return _agg["v"]
+    v = (_tokens_by_issue(events), _firsts(events), {e["issue"]: e.get("area") for e in events if isinstance(e, dict) and e.get("event") == "merged" and e.get("area")})
+    if events is _cache.get("v"): _agg.update(ev=events, v=v)
+    return v
+
 def _key(first, area=""):
     first = first or {}
     return (first.get("effort") or "medium", first.get("model") or "sonnet", area or first.get("area") or "")
 
 def task_key(events, n):
     """(effort, model, area) of task n: from its first start event ('' area = unknown)."""
-    return _key(_firsts(events).get(n))
+    return _key(_totals(events)[1].get(n))
 
 def percentile(xs, q):
     xs = sorted(xs)
@@ -118,8 +123,7 @@ def ceiling_info(events, now, mult, min_tasks=3, key=None, scale=1.0):
     group = tasks merged in the last 7 days with the same (effort, model, area) as `key`; fewer than MIN_GROUP: (effort, model), then (effort), then all.
     effort/model/area come from the task's first start event; the area of a merged task = by the files of its PR (merged event)."""
     if not mult or mult <= 0: return 0, "", 0
-    tok, first = _tokens_by_issue(events), _firsts(events)
-    area = {e["issue"]: e.get("area") for e in events if isinstance(e, dict) and e.get("event") == "merged" and e.get("area")}
+    tok, first, area = _totals(events)
     merged = {e["issue"] for e in events if isinstance(e, dict) and e.get("event") == "merged" and e.get("issue") is not None and e.get("ts", 0) >= now - 7 * DAY}
     rows = [(_key(first.get(n), area.get(n)), tok[n]) for n in merged if tok.get(n, 0) > 0]
     if len(rows) < min_tasks: return 0, "", 0

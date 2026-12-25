@@ -620,9 +620,50 @@ OQ.post = _fake_post
 try:
     _pend("issue-901", "issue-902", "issue-903", "issue-904", "issue-905"); OQ.flush_pending(St({}))
 finally: _GC2._clock, OQ.post = _c0, _post0
-assert _lefts and _lefts[0] <= OQ.QUICK_S and all(b <= a for a, b in zip(_lefts, _lefts[1:])) and _lefts[:4] == [10.0, 7.0, 4.0, 1.0], _lefts
+assert _lefts == [10.0, 7.0, 4.0, 1.0], _lefts
 _pend("orchestrator")
 print("ok owner_q #2633 flush_pending shares one budget")
+
+# #5993: slow merge checks at the front of the queue cannot block a worker's question.
+class SlowMergeQueue(FakeGH):
+    def __call__(self, *a, **kw):
+        if a[:2] == ("pr", "view"):
+            _clk[0] += min(6, _GC2.quick_left())
+            return 1, "PR read timed out"
+        if a[:2] == ("issue", "view"): return 0, '{"state": "OPEN"}'
+        if a[:2] == ("issue", "comment"):
+            if not _GC2.quick_left(): return 1, "GitHub deadline exhausted"
+            if self.fail_post: return 1, "HTTP 403: permission denied"
+        return super().__call__(*a, **kw)
+
+slow = SlowMergeQueue()
+slow.fail_post = False
+slow.issues[205] = {"title": OQ.TITLE, "comments": []}
+worker = "QUESTION: PR #905: renew the login? (recommend: yes)"
+merge_cards = [f"אישור מיזוג\n<!-- merge-ok PR #{n} head {'a' * 40} -->" for n in (901, 902)]
+pending = [{"window": w, "question": q, "he": None}
+           for w, q in zip(("#901", "#902", "issue-905"), (*merge_cards, worker))]
+_gh0 = R.gh
+_GC2._clock, R.gh = lambda: _clk[0], lambda *a, **kw: slow(*a, **kw)
+try:
+    OQ._save({"issue": 205, "pending": pending})
+    started = _clk[0]
+    OQ.flush_pending(slow)
+    worker_key = OQ.key_of("issue-905", worker)
+    assert any(worker_key in c["body"] for c in posts(slow)), "worker question must be posted"
+    assert _left() == ["#901", "#902"] and _clk[0] - started <= OQ.QUICK_S
+
+    slow.fail_post = True
+    OQ._save({"issue": 205, "pending": [dict(pending[-1], window="issue-906")]})
+    OQ.flush_pending(slow)
+    assert _left() == ["issue-906"]
+    refusal_log = OQ.LOG.read_text(encoding="utf-8").splitlines()[-1]
+    assert OQ.key_of("issue-906", worker) in refusal_log and "HTTP 403: permission denied" in refusal_log, refusal_log
+finally:
+    _GC2._clock, R.gh = _c0, _gh0
+_pend("orchestrator")
+print("ok owner_q #5993 worker question posts first and refusals log the cause")
+
 # drop KEY reason
 s = OQ._state(); s["pending_answers"] = [{"n": 5, "text": "x <!-- owner-answer:abcdef012345 -->", "at": 1}]; s["posted"] = ["abcdef012345"]; OQ._save(s)
 before = {k: v for k, v in OQ._state().items() if k != "pending"}
@@ -906,6 +947,13 @@ OQ.post("#50", "QUESTION: צבע? 1) כחול 2) ירוק (מומלץ)", keep="j
 [qk] = OQ.open_list(g); assert qk["keep"] == "money" and qk["urgent"] and "כסף" in qk["why_you"] and len(qk["more"]) == 2, qk
 # no button can answer only the first of several questions; the choices stay in the text
 pk = CM57.question_payload(qk, "game"); assert pk["options"] == [] and "recommended" not in pk and all(x in pk["text_he"] for x in ("1) כחול", "2) ירוק", "1) כן")), pk
+# #5723: a question added to an open card is an ask too: counted once, with its own keep kind (both paths: post, and held for the round)
+import owner_count as OC57
+_note, asks = OC57.note, []; OC57.note = lambda kind, key, **k: asks.append((kind, k["keep"], k["issue"]))
+g = FakeGH(); OQ.STATE = tmp / "owner_q_5723.json"; OQ.GH = g
+OQ.post("#50", "QUESTION: לשלם? 1) כן 2) לא", keep="money"); OQ.post("#50", "QUESTION: צבע?", keep="judgment"); OQ.post("intake-50", "QUESTION: צבע?", keep="judgment")
+OQ._round_on = lambda: True; OQ.post("#50", "QUESTION: גודל?", keep="judgment"); OQ._round_on = _ro; OC57.note = _note
+assert len(posts(g)) == 1 and asks == [("question", "money", 50), ("question", "judgment", 50), ("question", "judgment", 50)], asks
 print("ok owner_q #5721 one card per topic, no whether-to-ask card")
 
 # #905: a test-prefixed question is not posted to #205, is never open, and goes nowhere near the owner (Telegram is gone, #896: the local state is the test target)
