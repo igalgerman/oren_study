@@ -1781,10 +1781,10 @@ _main_times = {}   # #3949: the steps the MAIN loop ran (not the tail groups, bg
 _abandoned = {}    # step name -> (its still running thread, start epoch) (a step is never started twice at once)
 _exit = os._exit   # tests inject a fake
 # #5847: abandoned steps keep running and slow the next ones: with MAX_LIVE_STEPS step threads live, a step is left out of this tick.
-# Never LIVE_PR_STEPS or the fast pass; a step left out MAX_STEP_SKIPS times in a row runs the next time, whatever the count.
+# Never LIVE_PR_STEPS, FEED_STEPS or the fast pass; a step left out MAX_STEP_SKIPS times in a row runs the next time, whatever the count.
 MAX_LIVE_STEPS = int(R.CFG.get("watchdog_max_live_steps", 4))
 MAX_STEP_SKIPS = 5
-FEED_STEPS = frozenset(("windows", "all_windows", "run_rows", "ghcache_tick", "pc_down_tick"))   # never left out: later steps read their answer (no windows = every run looks gone), the one GitHub reader, the PC-off heartbeat
+FEED_STEPS = frozenset(("windows", "all_windows", "run_rows", "ghcache_tick", "pc_down_tick", "health_tick"))   # never left out: later steps read their answer (no windows = every run looks gone), the one GitHub reader, the PC-off heartbeat; #6045: the health job (5 skips outlast beatcheck's 15 min HEALTH JOB SILENT line)
 _skips = {}
 _start_lock = globals().get("_start_lock") or threading.Lock()   # count and start as one: the threads of the tail groups ask at once
 _abandon_times = globals().get("_abandon_times") or []           # #5847: when a step was abandoned (the overload alarm)
