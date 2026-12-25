@@ -3,8 +3,9 @@
   python3 tools/backup/drive.py connect                 once: shows the backup size, asks, then signs in to Drive (a code typed on Google's page). Nothing is uploaded before this
   python3 tools/backup/drive.py upload                  makes, uploads and checks a backup now (the watchdog starts this once a day, as its own process, #6017)
   python3 tools/backup/drive.py restore --key PRIVATE_KEY [--to DIR] [--overwrite]
-        fetches the newest checked backup and restores it as `backup.py restore` does. On a fresh machine this one command also signs in (--to DIR: no settings file yet)
-  python3 tools/backup/drive.py test-restore --key PRIVATE_KEY     restores the newest backup to a temp folder, compares it with this machine, prints one line, removes the folder
+        restores the newest checked backup eligible for restore. Held copies are skipped. A copy without a held mark produces a warning.
+        On a fresh machine this one command also signs in (--to DIR: no settings file yet).
+  python3 tools/backup/drive.py test-restore --key PRIVATE_KEY     uses the same selection, restores to a temp folder, compares with this machine, and removes the folder
 A new archive is uploaded, read back, compared and only then marked as checked; only after that are the copies more than 14 days older than it removed, so any failure
 removes nothing. Only files named the way this tool names them are removed.
 A run whose file count or bytes are more than 30 % below the last checked run that was not held removes nothing and raises the BACKUP alarm with the counts (#5697).
@@ -13,6 +14,7 @@ No checked backup for over 26 h = one alarm (`tick`, run by the watchdog). Every
 one runs at a time. The secrets are typed, never on a command line, never printed."""
 import argparse, contextlib, getpass, io, json, os, re, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime
+from http.client import HTTPException
 from pathlib import Path
 try: import fcntl
 except ImportError: fcntl = None            # Windows PC: msvcrt lock below
@@ -42,9 +44,12 @@ def http(method, url, headers=None, data=None):
     if os.environ.get("OREN_TEST"): raise Refused("no network in a test")
     req = urllib.request.Request(url, method=method, data=data, headers=headers or {})
     try:
-        with urllib.request.urlopen(req, timeout=HTTP_S) as r: return r.status, {k.lower(): v for k, v in r.headers.items()}, r.read()
-    except urllib.error.HTTPError as e: return e.code, {k.lower(): v for k, v in e.headers.items()}, e.read()
-    except OSError as e: raise Refused(f"Google could not be reached ({type(e).__name__})")
+        try:
+            with urllib.request.urlopen(req, timeout=HTTP_S) as r: return r.status, {k.lower(): v for k, v in r.headers.items()}, r.read()
+        except urllib.error.HTTPError as e:
+            with e: return e.code, {k.lower(): v for k, v in e.headers.items()}, e.read()
+    except (OSError, HTTPException) as e:
+        raise Refused(f"Google could not be reached ({type(e).__name__})") from None
 
 def _json(body):
     try: d = json.loads(body.decode("utf-8") or "{}")
@@ -126,13 +131,15 @@ def upload(now, last=None):
     if not headers.get("location"): raise Refused("Drive gave no upload address")
     fid = _json(_call("upload the backup", "PUT", headers["location"], auth, blob, "application/octet-stream")[1]).get("id")
     if not fid: raise Refused("Drive did not say which file it made")
+    held = shrunk(counts, last)
     try:
         if download(auth, fid) != blob: raise Refused("the copy read back from Drive differs from the one sent")
-        _call("mark the backup as checked", "PATCH", f"{API}/{fid}", auth, json.dumps({"appProperties": {"checked": "1"}}).encode())
+        properties = {"checked": "1", "held": "1" if held else "0"}
+        _call("mark the backup as checked", "PATCH", f"{API}/{fid}", auth, json.dumps({"appProperties": properties}).encode())
     except Refused:
         with contextlib.suppress(Refused): delete(auth, fid)
         raise
-    if shrunk(counts, last): return len(blob), counts, True
+    if held: return len(blob), counts, True
     with contextlib.suppress(Refused):          # the new one counts already; a left-over goes with the next good one
         found = backups(auth)
         mine = next((_created(f) for f in found if f["id"] == fid), 0)      # not in the list: nothing is old enough
@@ -147,8 +154,14 @@ def restore(key, to=None, overwrite=False):
         if to is None: raise
         public, pack = scrub.HOME / backup.PUBLIC, {}
     auth = access()
-    newest = next((f for f in backups(auth) if (f.get("appProperties") or {}).get("checked") == "1"), None)
-    if not newest: raise Refused("no checked backup on Drive")
+    for newest in backups(auth):
+        properties = newest.get("appProperties") or {}
+        if properties.get("checked") == "1" and properties.get("held") != "1":
+            break
+    else:
+        raise Refused("no checked backup on Drive eligible for restore (held copies are skipped)")
+    if properties.get("held") != "0":
+        print("backup: the selected Drive copy has no held mark and may be incomplete", file=sys.stderr)
     with tempfile.TemporaryDirectory() as tmp:
         src = Path(tmp) / "newest"; src.write_bytes(download(auth, newest["id"]))
         backup.restore(src, pack, key, to, overwrite, (scrub.HOME / backup.SETTINGS, public, scrub.names_file(), token_file()))
