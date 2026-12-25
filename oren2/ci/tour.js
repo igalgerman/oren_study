@@ -5,7 +5,6 @@
 // event logs and diagnostics are answered locally.
 const path = require('path'), fs = require('fs'), crypto = require('crypto');
 try { require(path.join(__dirname, '../tests/mute.js')); } catch (e) {}   // silent browser + daytime clock + no teach/lesson/listen holds
-const { chromium } = require('playwright');
 const { hush } = require('./hush');
 const BASE = (process.argv[2] || 'https://oren-game.pages.dev').replace(/\/+$/, '');
 const FAMILY = 'a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0', SHOTS = process.env.SHOTS;
@@ -34,7 +33,7 @@ async function open(b, vp, tid, parent) {
       Object.defineProperty(q, 'cur', { configurable: true, enumerable: true, get: () => cur, set: v => { cur = v; rec(v); } }); } });
     setInterval(() => { if (sq) sq.list.forEach(rec); }, 30); });
   const p = await ctx.newPage(); p.setDefaultTimeout(8000); p.errs = []; p.on('pageerror', e => p.errs.push(e.message));
-  p.tts = []; p.on('request', q => { if (/\/api\/tts\?t=/.test(q.url())) p.tts.push(decodeURIComponent((/[?&]t=([^&]*)/.exec(q.url()) || [])[1] || '')); });
+  p.tts = []; p.on('request', q => { if (/\/api\/tts\?t=/.test(q.url())) p.tts.push(true); });
   p.ttsBad = []; p.on('response', r => { if (/\/api\/tts\?t=/.test(r.url()) && r.status() >= 400) p.ttsBad.push(r.status()); });   // #1588 a clip the server did not give
   await p.goto(BASE + '/?auto=1'); await p.waitForFunction(() => window.OREN && window.OREN.family && window.TAL && window.TAL.S, null, { timeout: 20000 });
   await p.evaluate(() => { window.TAL.S().coach = { home: 99, hub: 99, group: 99, map: 99, tour: 1, 'i-city': 1, 'i-map': 1, 'i-king': 1, 'i-arc': 1 };
@@ -44,7 +43,7 @@ async function open(b, vp, tid, parent) {
 }
 // run one check: fn returns true, or a short reason (string/false) / throws; `steps` = how to repeat it by hand
 async function check(id, vp, page, steps, fn) {
-  let r; try { r = await Promise.race([fn(), sleep(90000).then(() => 'timeout')]); } catch (e) { r = String(e.message || e).split('\n')[0].slice(0, 80); }
+  let r; try { r = await Promise.race([fn(), sleep(90000).then(() => 'timeout')]); } catch (e) { r = e; }
   if (SHOTS && page) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${id}-${vp}.png`) }).catch(() => {}); }
   if (r === true) lines.push(`PASS ${id} ${vp}`);
   else { const rep = steps + (r ? ` (${hush(r)})` : ''); lines.push(`FAIL ${id} ${vp} ${rep}`); fails.push(`${id}: ${rep}`); }
@@ -130,14 +129,16 @@ async function tour(b, vp) {
     if (!await until(P, () => { window.OREN.famPull(); const l = window.TAL.S().set.lim; return l && l.daily === 5; }, null, 15000)) return 'parent did not get the limit';
     await P.evaluate(() => window.TAL.parentPanel('time')); await P.locator('#sPar .pbig .bigbtn', { hasText: /עו?ֹ?ד/ }).first().click();
     return await until(K, () => !document.querySelector('.tlock:not(.tyay)'), null, 20000) || 'kid still locked after the grant'; });
-  const errs = [...K.errs, ...P.errs]; if (errs.length) console.log(`note ${vp}: page errors: ${errs.slice(0, 2).join(' | ').slice(0, 200)}`);
+  const errs = [...K.errs, ...P.errs]; if (errs.length) console.log(`note ${vp}: page errors (${errs.length}): ${hush(errs)}`);
   await K.context().close(); await P.context().close();
 }
 
 (async () => {
-  const t0 = Date.now(), b = await chromium.launch();
-  try { for (const vp of Object.keys(VPS)) await tour(b, vp); }
-  catch (e) { fails.push('tour: ' + String(e.message || e).split('\n')[0].slice(0, 120)); }
+  const t0 = Date.now(), b = await require('playwright').chromium.launch();
+  for (const vp of Object.keys(VPS)) {
+    try { await tour(b, vp); }
+    catch (e) { fails.push(`tour ${vp}: ${hush(e)}`); break; }
+  }
   // clean up the throwaway saves (the site deletes only saves marked smoke)
   let gone = 0; try { const c = await b.newContext(); const p = await c.newPage(); await p.goto(BASE + '/api/tts/status').catch(() => {});
     for (const t of tids) gone += await p.evaluate(t => fetch('/api/save/' + t, { method: 'DELETE' }).then(r => r.status === 200 || r.status === 404), t).catch(() => false); } catch (e) {}
@@ -145,4 +146,7 @@ async function tour(b, vp) {
   console.log(fails.length ? ('TOUR: FAIL ' + fails.join('; ')).slice(0, 399) : 'TOUR: PASS');
   console.error(`tour took ${Math.round((Date.now() - t0) / 1000)} s; test saves deleted ${gone}/${tids.size}`);
   process.exit(fails.length ? 1 : 0);
-})();
+})().catch(e => {
+  console.log(`TOUR: FAIL browser setup or shutdown: ${hush(e)}`);
+  process.exit(1);
+});
