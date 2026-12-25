@@ -131,7 +131,7 @@ def _journal(io, fn, *a, **kw):
 def _cause(io, st, now, acts, why):
     """#3082: WHAT ended the stall: restart (a poller restart/kill since it opened), merge (a PR merged since), lane_freed (a lane runs and an issue started), else no_ready_work."""
     since = st.get("since") or now
-    if acts or (st.get("killed_at") or 0) >= since: return "restart"
+    if acts or max(st.get("killed_at") or 0, st.get("asked_at") or 0) >= since: return "restart"      # asked_at: poller_tick asked a busy one earlier in this same tick (#5857)
     try:
         import factory_journal as J
         if any(J.read(since=since, until=now + 1, event=e, runs=getattr(io, "runs", None), limit=1) for e in ("pr_merged", "work_merged")): return "merge"
@@ -156,7 +156,7 @@ def poller_step(now, io, st):
                 if errs:
                     st["err_restart_at"] = io.starts[-1].get("at")
                     io.log(f"sos: lanes poller (pid {pid}) runs old code and the same start error came twice within 15 min; asking it to restart again (#2753)")
-                st["restart_pid"] = pid
+                st["restart_pid"], st["asked_at"] = pid, now
                 acts.append("poller_restart_requested"); _journal(io, "on_restart", "poller", f"pid-{pid}", None, "asked to exit when its lanes finish")      # #2895
                 io.log(f"sos: lanes poller (pid {pid}) is older than the runner code on disk; it has {busy} running lane(s), so it is asked to exit once they finish (no kill, no new pick; the next pass starts it on the new code), no owner needed (#2595)")
                 try: io.restart(pid)

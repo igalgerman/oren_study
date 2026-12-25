@@ -28,7 +28,7 @@ const KN = require('./kidname.js');
 const { sid, errLine } = require('./shortid.js');
 /* #5770 CI output holds counts and short ids only: of a site answer just its numbers, of a per-sentence result just its known codes */
 const nums = o => JSON.stringify(Object.fromEntries(Object.entries(o || {}).filter(([, v]) => typeof v === 'number')));
-const CODE = /^(budget|bad voice|cap|counter|google \d{3})$/;
+const CODE = /^(budget|bad voice|cap|counter|full|google \d{3})$/;
 const DAY_MAX = 400, PER_MIN = 15, BATCH = 15;
 /* a sentence: plain text = game voice (Kore 0.9), else {t,v,r} (e.g. English: Despina 0.85) */
 const GV = 'he-IL-Chirp3-HD-Kore', GR = 0.9;
@@ -227,6 +227,7 @@ async function upload(L, key) {
     made += n; st.newToday += n; used = +j.used; i += BATCH; save();
     const bad = j.res.filter(x => !['hit', 'new', 'empty'].includes(x));
     console.log(`${Math.min(i, todo.length)}/${todo.length} checked · new ${made} (${chars} chars) · cached ${hits} · month ${used}/${+j.cap}${bad.length ? ` · problems ${bad.length}: ` + j.res.map((x, k) => bad.includes(x) ? sid(txt(part[k])) + ' ' + (CODE.test(x) ? x : 'other') : '').filter(Boolean).join(', ') : ''}`);
+    if (bad.includes('full')) { console.log('the voice store is full (#5789): no new sentences; stopping.'); return; }
     if (bad.includes('google 403')) { console.log('google 403 (API off); stopping.'); capAlarm(st, save, used, +j.cap, '403', key); return; }   // #4295 a 403 is a stop like the cap (no sleep loop), one alarm a month
     if (bad.includes('cap') || bad.includes('counter')) { console.log('monthly cap reached; stopping.');   // 'counter' (#3870): the site cannot read its character counter, so it makes nothing: same stop
       capAlarm(st, save, used, +j.cap, bad.includes('cap') ? 'cap' : 'counter', key); return; }
