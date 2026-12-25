@@ -14,6 +14,7 @@ SCENARIOS += ("two_prs",)
 SCENARIOS += ("old_gh_checks",)
 SCENARIOS += ("shared_pr_fix",)      # #5913
 SCENARIOS += ("double_review",)      # #5578
+SCENARIOS += ("owner_merge_approver",)      # #5937
 SCENARIOS += ("approved_head",)      # #5892
 SCENARIOS += ("empty_branch_read",)      # #5851
 
@@ -691,6 +692,26 @@ def late_tester():
     pr["comments"].append(said("TEST: PASS", CLOCK[0]))
     for _ in range(8): step()      # the pass acts 30 min after the TEST: PASS
     assert merged and len(noted) == 1, (merged, noted)
+
+def owner_merge_approver():
+    """#5937 (25 Dec): reviewed, green owner-merge PRs with no owner-only reason got an owner card and no approver. The merge-gap pass starts ONE approver per head."""
+    import mergegap, review_log
+    steady()
+    head, started, cards = "a" * 40, [], []
+    R._approver_files = lambda pr, log=None: ([{"path": "tools/runner/stats.py", "status": "modified"}], {})
+    R._approver_files_read = lambda pr, log=None: (*R._approver_files(pr), "ok")
+    R.remote.start = lambda *a, **k: started.append(k.get("name")) or {"ok": True}
+    review_log.record(31, head, "opus", "medium", "review", "pass", R.RUNS)
+    pr = {"number": 31, "title": "t", "body": "Fixes #701", "headRefOid": head, "headRefName": "lane/701", "isDraft": False, "mergeable": "MERGEABLE",
+          "labels": [{"name": "owner-merge"}], "files": [{"path": "tools/runner/stats.py"}], "autoMergeRequest": None,
+          "statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "SUCCESS"}], "commits": [{"committedDate": iso(T0)}],
+          "comments": [{"body": "VERDICT: PASS", "createdAt": iso(T0 + 60), "author": {"login": "igalgerman"}}]}
+    for _ in range(3):
+        CLOCK[0] += 300
+        mergegap.tick(R.gh, lambda k: (1, "PR has label owner-merge"), W.merge_gap_note, R.RUNS / "mergegap.json", now=CLOCK[0], read_prs=lambda: [pr],
+                      card=cards.append, gate=lambda r: "closed", declined=lambda r: "")
+    assert started == ["approver-31"] and cards == [], (started, cards)
+    assert not alarm_keys(), alarm_keys()
 
 def lost_timer():
     """#5858 (24 Dec): a restart deleted the one-off timer that was to end a temporary override. Now the end time is a file: a watchdog
