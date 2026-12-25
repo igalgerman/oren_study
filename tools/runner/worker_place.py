@@ -2,20 +2,22 @@
 """#5325 (part of #5303) Owner-task workers on the other machines of the settings ([machines], link.py). Default: none (`worker_machines = []`), everything as before.
 - The machine that holds the owner-task workers (placement.py) decides everything: start, follow-up, close, move. The other machine only does what it is told: an ORDER over the link
   (its `open` command, `link.py serve`), and refuses one from a machine that does not hold the group.
-- .runs/owner_task_places.json on the holder: {issue: machine} of the workers that are elsewhere. .runs/owner_task_homes.json on the other side: {issue: the machine that ordered it};
-  link.where sends that worker's messages there.
+- .runs/owner_task_places.json on the holder: {issue: machine} of the workers that are elsewhere. .runs/owner_task_homes.json on the other side: {issue: {from: the machine that ordered it,
+  asker: the role that asked, move: the hand-over it was started from}}; link.where sends that worker's messages there.
+- .runs/owner_task_moves.json on the holder: {issue: hand-over {id, progress, model, effort, asker}} of a move whose start is not confirmed yet. The machine it went to answers and never got it =
+  the worker starts from this copy, never from an older progress file there.
 - look_all() (watchdog, inside handoff_tick, off the main loop) asks each such machine once a minute for its worker tabs -> .runs/owner_task_looks.json; the same call does the ~120k context
   notice and restart there, with that machine's own transcripts and progress files. The watchdog's owner_task_tick reads only the file.
 - No answer = nothing is known: the worker keeps running there, shows as unreachable, and nothing is closed, restarted or started for it. An order whose answer was lost is never
   repeated on another machine.
 Not tried with a real second machine yet (there is none): test_workers_5325.py starts each machine as its own process with a fake terminal tool."""
-import json, sys, time
+import json, os, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import atomic_io as AW, link, term_adapter as TA
 
-PLACES, HOMES, LOOKS = "owner_task_places.json", "owner_task_homes.json", "owner_task_looks.json"
+PLACES, HOMES, LOOKS, MOVES = "owner_task_places.json", "owner_task_homes.json", "owner_task_looks.json", "owner_task_moves.json"
 ORDER_S = 90                      # one order: the terminal tool may take 30 s and the tab 10 s to show
 LOOK_EVERY_S, DOWN_WAIT_S, FRESH_S = 50, 120, 300      # look once a minute; a machine that gave no answer is asked again after 2 min; an older look is no knowledge
 ALARM_S = 600                     # unreachable this long = one alarm
@@ -36,19 +38,29 @@ def _put(name, issue, value, runs):
     else: d[key] = value
     p = link.M._runs(runs) / name; p.parent.mkdir(parents=True, exist_ok=True); AW.write_text(p, json.dumps(d))
 
-def _other(name, issue, runs, cfg):
-    got = _read(name, runs).get(str(issue))
+def _entry(name, issue, runs):
+    d = _read(name, runs).get(str(issue))
+    return d if isinstance(d, dict) else {}
+
+def _other(got, cfg):
     if not got: return ""
     me, all_ = link.machines(link.load_cfg() if cfg is None else cfg)
     return got if got in all_ and got != me else ""
 
 def place(issue, runs=None, cfg=None):
     """The other machine the worker of `issue` runs on, '' = here (or in the cloud)."""
-    return _other(PLACES, issue, runs, cfg)
+    return _other(_read(PLACES, runs).get(str(issue)), cfg)
 def home(issue, runs=None, cfg=None):
     """The machine that ordered the worker of `issue` that runs here, '' = none."""
-    return _other(HOMES, issue, runs, cfg)
-def forget(issue, runs=None): _put(PLACES, issue, None, runs)
+    return _other(_entry(HOMES, issue, runs).get("from"), cfg)
+def forget(issue, runs=None):
+    """The worker of `issue` has ended."""
+    _put(PLACES, issue, None, runs); _put(MOVES, issue, None, runs)
+def tell_line(issue, runs=None):
+    """What every start of a worker that another machine ordered adds to its first message: which role to tell the result. '' = ordered here."""
+    h = _entry(HOMES, issue, runs)
+    return (f" You run on another machine than the role that asked. At RESULT: DONE also tell it in one line: "
+            f"python3 tools/runner/msg.py send {h.get('asker') or 'inspector'} RESULT '<one line>' --from owner-task-{issue}") if h.get("from") else ""
 
 # ---------- the holder's side ----------
 def known(name, cfg=None): return name in link.machines(link.load_cfg() if cfg is None else cfg)[1]
@@ -83,7 +95,7 @@ def start(name, issue, runs=None, cfg=None, **args):
     _put(PLACES, issue, name, runs)      # first: a start whose answer is lost must not look like 'not started'
     a = order(name, "start", cfg, issue=int(issue), **args)
     if a is None: return None, f"machine {name} gave no answer"
-    if not a["ok"]: forget(issue, runs)
+    if not a["ok"]: _put(PLACES, issue, None, runs)
     return a["ok"], a.get("why", "")
 
 def close(name, issue, runs=None, cfg=None):
@@ -94,48 +106,59 @@ def close(name, issue, runs=None, cfg=None):
 
 def move(issue, to, runs=None, cfg=None):
     """Stop the worker where it is and start it fresh from its progress file on `to` ('' = here; the same place = a fresh start there) -> (ok, one line).
-    Nothing is stopped before the new place answered; nothing is started before the old one said the worker is gone."""
-    frm = place(issue, runs, cfg); called = lambda n: n or "this machine"
+    Nothing is stopped before the new place answered; nothing is started before the old one said the worker is gone.
+    What the old one handed over stays here (MOVES) until the start is confirmed; the next move uses it when that start never arrived."""
+    frm, kept = place(issue, runs, cfg), _entry(MOVES, issue, runs); called = lambda n: n or "this machine"
     if to and (why := cannot(to, cfg)): return False, f"not moved: {why}"
-    a = ask(frm, "leave", cfg, runs, issue=int(issue))
+    a = ask(frm, "leave", cfg, runs, issue=int(issue), **({"move": kept["id"]} if kept else {}))
     if a is None: return False, f"not moved: machine {frm} does not answer; the worker may still run there, so nothing was started"
     if not a["ok"]: return False, f"not moved: {a.get('why')}"
     import owner_task as OT
-    model, effort = (a["model"], a["effort"]) if a.get("model") else OT.label_pick(issue)
+    if a.get("never_came"): a = kept
+    model, effort = next(((d["model"], d["effort"]) for d in (a, kept) if d.get("model")), None) or OT.label_pick(issue)
+    asker = a.get("asker") or kept.get("asker") or os.environ.get("OREN_ROLE") or "inspector"
+    hand = {"id": f"{time.time():.6f}", "progress": a["progress"], "model": model, "effort": effort, "asker": asker}
     def begin(where):
-        args = dict(task=OT.resume_task(issue) + (f" You were moved here from {called(frm)}: fetch your branch first" if where != frm else ""), model=model, effort=effort, progress=a["progress"])
-        if where: return start(where, issue, runs, cfg, **args)
-        forget(issue, runs); got = do_order({"do": "start", "issue": int(issue), **args}, "", runs); return got["ok"], got.get("why", "")
+        _put(MOVES, issue, hand, runs)
+        args = dict(task=OT.resume_task(issue) + (f" You were moved here from {called(frm)}: fetch your branch first" if where != frm else ""), model=model, effort=effort, progress=hand["progress"], asker=asker, move=hand["id"])
+        if where: ok, why = start(where, issue, runs, cfg, **args)
+        else: _put(PLACES, issue, None, runs); got = do_order({"do": "start", "issue": int(issue), **args}, "", runs); ok, why = got["ok"], got.get("why", "")
+        if ok: _put(MOVES, issue, None, runs)
+        return ok, why
     ok, why = begin(to)
     if ok: return True, f"owner worker #{issue} runs on {called(to)} (before: {called(frm)}), fresh from its progress file"
-    if ok is None: return False, f"stopped on {called(frm)}; {why} to the start, so it is not known whether it runs there. Nothing was started elsewhere; try `move-to` again when it answers"
+    if ok is None: return False, f"stopped on {called(frm)}; {why} to the start, so it is not known whether it runs there. Its progress is kept here and nothing was started elsewhere; try `move-to` again when it answers"
     if to == frm: return False, f"stopped, but the fresh start failed: {why}"
     back, why2 = begin(frm)
-    return False, f"not moved: {why}. " + (f"It runs on {called(frm)} again" if back else f"It was stopped and does NOT run now ({called(frm)}: {why2}): run move-to again")
+    return False, f"not moved: {why}. " + (f"It runs on {called(frm)} again" if back else f"It was stopped; {why2} to the start there, so it is not known whether it runs. Try move-to again when it answers" if back is None else f"It was stopped and does NOT run now ({called(frm)}: {why2}): run move-to again")
 
 def look_all(runs, now, cfg=None):
     """Ask every machine that has a worker of ours. No place recorded = no call, no file. Only the holder calls this, so no other machine orders its workers any more: old homes go."""
-    if _read(HOMES, runs): AW.write_text(link.M._runs(runs) / HOMES, "{}")
+    homes = _read(HOMES, runs); own = {n: h for n, h in homes.items() if isinstance(h, dict) and not h.get("from")}      # own: who asked for a worker that was moved to here
+    if own != homes: AW.write_text(link.M._runs(runs) / HOMES, json.dumps(own))
     by = {}
     for n in _read(PLACES, runs):
         if where := place(n, runs, cfg): by.setdefault(where, []).append(int(n))
-    old, new = _read(LOOKS, runs), {}
+    old, new, sent = _read(LOOKS, runs), {}, _read(MOVES, runs)
     if not by and not old: return
     for name, issues in by.items():
         was = old.get(name) if isinstance(old.get(name), dict) else {}
         if now - was.get("tried", 0) < (DOWN_WAIT_S if was.get("why") else LOOK_EVERY_S): new[name] = was; continue
         a = order(name, "look", cfg, issues=sorted(issues))
-        if a and a["ok"]: new[name] = {"tried": now, "at": now, "why": "", "tabs": a.get("tabs") or {}}
+        if a and a["ok"]:
+            new[name] = {"tried": now, "at": now, "why": "", "asked": sorted(issues), "tabs": a.get("tabs") or {}}
+            for n in issues:      # its tab is there: the start of its move is confirmed (unless a newer move began meanwhile)
+                if str(n) in sent and f"owner-task-{n}" in new[name]["tabs"] and _read(MOVES, runs).get(str(n)) == sent[str(n)]: _put(MOVES, n, None, runs)
         else: new[name] = {**was, "tried": now, "at": was.get("at") or now, "why": str(a.get("why")) if a else "no answer"}      # `at` = the last good look, or the first try
     AW.write_text(link.M._runs(runs) / LOOKS, json.dumps(new))
 
 def looks(runs, now):
-    """-> {machine: {"tabs": {name: row} | None = not known, "why": '' or why not, "down_s": seconds without an answer}} from the last look_all."""
+    """-> {machine: {"tabs": {name: row} | None = not known, "why": '' or why not, "down_s": seconds without an answer, "asked": the issues it was asked about}} from the last look_all."""
     out = {}
     for name, d in _read(LOOKS, runs).items():
         if not isinstance(d, dict): continue
         age = max(0, now - d.get("at", 0)); why = d.get("why") or ("" if age <= FRESH_S else "not asked lately")
-        out[name] = {"tabs": None if why else d.get("tabs") or {}, "why": why, "down_s": age if why else 0}
+        out[name] = {"tabs": None if why else d.get("tabs") or {}, "why": why, "down_s": age if why else 0, "asked": d.get("asked") or []}
     return out
 
 # ---------- the machine the worker runs on ----------
@@ -169,16 +192,15 @@ def _tabs():
     if not isinstance(rows, list): raise Refused("the terminal tool there does not answer")
     return {t["name"]: t for t in rows if isinstance(t, dict) and t.get("state") == "live" and t.get("name")}
 
-def _start(peer, runs, issue, task, model, effort, progress=None, asker=""):
+def _start(peer, runs, issue, task, model, effort, progress=None, asker="", move=""):
     import owner_task as OT, recover, runner as R
     issue = int(issue)
     if OT.term_name(issue) in _tabs(): return      # the answer of an earlier start was lost: never a second one
     if progress is not None:
         p = Path(OT.progress_path(issue)); p.parent.mkdir(parents=True, exist_ok=True); AW.write_text(p, progress)
-    if peer: _put(HOMES, issue, peer, runs)
+    _put(HOMES, issue, {"from": peer, "asker": asker, "move": move}, runs)      # after the progress file: a hand-over noted here is one that arrived
     cmd = OT.spawn_cmd(TA.CMD, issue, task, "local", HERE.parent.parent, recover.pick_space(recover.spaces(R), recover.control_space(R)), model, effort)
-    if peer: cmd[-1] += (f" You run on another machine than the role that asked. At RESULT: DONE also tell it in one line: "
-                         f"python3 tools/runner/msg.py send {asker or 'inspector'} RESULT '<one line>' --from {OT.term_name(issue)}")
+    cmd[-1] += tell_line(issue, runs)
     rc, out = R.hc(*cmd[1:], timeout=30)
     if rc == 0 and OT.wait_visible(issue, lambda: R.hc("ls", timeout=30)[1]): OT.note_who(issue, model, effort); return
     _close(peer, runs, issue)      # refused must mean: it does not run
@@ -195,10 +217,12 @@ def _close(peer, runs, issue):
     if OT.term_name(int(issue)) in _tabs(): raise Refused("its tab did not close")
     _put(HOMES, issue, None, runs)
 
-def _leave(peer, runs, issue):
-    """Before a move: end the worker here only when nothing of it would be lost."""
+def _leave(peer, runs, issue, move=""):
+    """Before a move: end the worker here only when nothing of it would be lost. move = the hand-over the last start was sent with, when its answer was lost:
+    no tab and that hand-over is not known here = it never came, and a progress file here is an older one."""
     import owner_task as OT, recover, runner as R
-    issue = int(issue); t = _tabs().get(OT.term_name(issue)); text = OT._progress_text(issue)
+    issue = int(issue); t = _tabs().get(OT.term_name(issue)); text, h = OT._progress_text(issue), _entry(HOMES, issue, runs)
+    if move and not t and move != h.get("move"): return {"never_came": True}
     how = f" Tell it (owner_task.py follow-up {issue} --same-task ...) to push its branch, save its progress file and end its turn, then try again."
     if t and t.get("status") not in ("idle", "done"): raise Refused("it is in the middle of a turn." + how)
     if text is None: raise Refused("it has no progress file, so a fresh worker would start from nothing." + how)
@@ -209,7 +233,8 @@ def _leave(peer, runs, issue):
         row = R.hc_json("get", t.get("address") or t["name"], "--json") or {}; row = row.get("terminal") if isinstance(row.get("terminal"), dict) else row
         argv = recover._argv(row); model, effort = model_pins.short(OT._flag(argv, "--model")), OT._flag(argv, "--effort")
     _close(peer, runs, issue)
-    return {"progress": text, "model": model, "effort": effort}
+    if move and h.get("move") == move: _put(HOMES, issue, {"move": move}, runs)      # if this answer is lost too, the file here still counts
+    return {"progress": text, "model": model, "effort": effort, "asker": h.get("asker", "")}
 
 def unsaved(issue, repo=None):
     """'' or what exists only on this machine: commits of the worker's branches (lane/<n>, lane/<n>-*) that are on no remote branch, or changes in a work folder of one."""
@@ -235,7 +260,7 @@ def _look(peer, runs, issues):
     terms, tabs = OT.idle_terms(live, link.M._runs(runs), now), {}
     for name, n in names.items():
         if name not in live: continue
-        if peer: _put(HOMES, n, peer, runs)      # the one that asks is the one that holds it now
+        if peer: _put(HOMES, n, {**_entry(HOMES, n, runs), "from": peer}, runs)      # the one that asks is the one that holds it now
         w = OT.window(n, now)
         tabs[name] = {**terms[name], "open": len(OT.open_items(OT._progress_text(n))), "window": w and {**w, "owner_s": None if w["owner_s"] == float("inf") else w["owner_s"]}}
     def alarm(text):

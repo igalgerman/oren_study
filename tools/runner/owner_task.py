@@ -294,9 +294,10 @@ def mark_resumed(workers):
     return [by[w["issue"]] for w in workers]
 
 def tabs_for(w, terminals, looks=None):
-    """#5325: the tabs of the machine this worker is on: here `terminals`, else that machine's last look. None = not known (also: cloud, no tabs)."""
+    """#5325: the tabs of the machine this worker is on: here `terminals`, else that machine's last look. None = not known (also: cloud, no tabs; a worker that look did not ask about)."""
     if not _away(w): return terminals if w.get("where") != "cloud" else None
-    return ((looks or {}).get(w["where"]) or {}).get("tabs")
+    d = (looks or {}).get(w["where"]) or {}
+    return d.get("tabs") if w["issue"] in (d.get("asked") or ()) else None
 
 def mark_gone(workers, terminals, before=(), looks=None):
     """#5068: a local worker with no herdr tab is not running, whatever its issue says. terminals None (herdr unknown) = the last known answer stays (`before` = the saved workers); a tab that is back = running."""
@@ -569,6 +570,7 @@ def restart_tab(hc, issue, row, run, cwd=None, now=None, logpath=None):
     if why := not_here(issue): return False, why      # #5323: before the old tab is closed
     cmd = resume_cmd(hc, issue, row, cwd or HERE.parent.parent)
     if not cmd: return False, "model of the old terminal unknown"
+    import worker_place; cmd[-1] += worker_place.tell_line(issue, RUNS)      # #5325
     for c in close_cmds(hc, issue): run(c)
     rc = run(cmd)
     if rc == 0: note_who(issue, model_pins.short(_flag(cmd, "--model")), _flag(cmd, "--effort"), logpath)

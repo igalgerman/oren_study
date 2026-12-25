@@ -1,1 +1,1 @@
-{"server": {"tried": 1700000050, "at": 1700000050, "why": "", "tabs": {"owner-task-5": {"status": "idle", "idle_s": 700, "open": 0, "window": {"owner_s": null, "done": true}}}}}
+{"server": {"tried": 1700000050, "at": 1700000050, "why": "", "asked": [5], "tabs": {"owner-task-5": {"status": "idle", "idle_s": 700, "open": 0, "window": {"owner_s": null, "done": true}}}}}

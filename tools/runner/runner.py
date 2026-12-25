@@ -6171,7 +6171,7 @@ def process_locked(issue, where="local"):
         if not res.startswith("RESULT: DONE"):
             raise Blocked(res or "worker gave no RESULT line")
         relay_report(n, res)                             # #784: a cloud worker without hc: the runner sends its Hebrew report to the inspector
-        stat(n, lane, "worker_done", where=where)
+        stat(n, lane, "worker_done", where=where, **({"machine": CFG.get("this_machine", "")} if where == "local" else {}))      # #5325: a refused cloud start ends local
         if lane == "review":
             gh("issue", "close", str(n), "--comment", "Review report posted above (runner).")
             set_labels(n, remove=["in-progress"]); close_windows(n); return "DONE report posted"

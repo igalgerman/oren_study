@@ -209,20 +209,23 @@ def models_lists(data):
 PLACE_DAYS = 30
 
 def places_table(events, now=None, days=PLACE_DAYS):
-    """One line per place (cloud, or the machine a local run was started on): runs started, first review that passed, median minutes from start to the worker's end,
+    """One line per place (cloud, or the machine a local run was on; a cloud start that was refused and ran local counts as local): runs started, first review that passed, median minutes from start to the worker's end,
     average tokens of the worker and its fix rounds (input + output, no cache reads) over the runs that reported them. A number nobody recorded is '-', never 0."""
     now = time.time() if now is None else now
-    rows, cur = {}, {}
+    rows, runs, cur = {}, [], {}
+    local = lambda e: e.get("machine") or "local (no machine name)"
     for e in sorted(events, key=lambda e: e.get("ts", 0)):
         n, ev = e.get("issue"), e.get("event")
         if ev == "start":
-            place = "not recorded" if not e.get("where") else "cloud" if e["where"] != "local" else e.get("machine") or "local (no machine name)"
-            cur[n] = {"start": e["ts"], "work": None, "first": None, "tokens": 0}
-            if e["ts"] > now - days * 86400: rows.setdefault(place, []).append(cur[n])
+            place = "not recorded" if not e.get("where") else "cloud" if e["where"] != "local" else local(e)
+            cur[n] = {"place": place, "start": e["ts"], "work": None, "first": None, "tokens": 0}
+            if e["ts"] > now - days * 86400: runs.append(cur[n])
         elif r := cur.get(n):
+            if ev == "worker_done" and e.get("where") == "local" and r["place"] == "cloud": r["place"] = local(e)
             if ev == "worker_done" and r["work"] is None: r["work"] = e["ts"] - r["start"]
             if ev in ("review_pass", "review_fix") and r["first"] is None: r["first"] = ev == "review_pass"
             if ev in ("worker_done", "fix_done"): r["tokens"] += (e.get("input") or 0) + (e.get("output") or 0)
+    for r in runs: rows.setdefault(r["place"], []).append(r)
     lines = [f"lane runs of the last {days} days", f"{'place':<24} {'runs':>5}  {'first review passed':>20}  {'minutes':>8}  tokens per run"]
     for place in sorted(rows, key=lambda p: (p != "cloud", p)):
         rs = rows[place]; seen = [r["first"] for r in rs if r["first"] is not None]; tk = [r["tokens"] for r in rs if r["tokens"]]; work = _median([r["work"] for r in rs if r["work"] is not None])

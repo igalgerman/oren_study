@@ -50,12 +50,13 @@ OT.TAB_SECONDS = 1
 if CHILD: sys.exit(L.main(["serve"]))
 
 # ---------- pc ----------
-real_run, down, lose = subprocess.run, set(), []
+real_run, down, lose, drop = subprocess.run, set(), [], []
 def run(cmd, **k):
-    """The link: a machine that is off gives no answer; `lose`: it did the order, but the answer was lost."""
+    """The link: a machine that is off gives no answer; `lose`: it did the order, but the answer was lost; `drop`: the order never reached it."""
     if "--machine" in cmd:
         name = cmd[cmd.index("--machine") + 1]; asked.append((name, (json.loads(k["input"]).get("order") or {}).get("do", "messages")))
         if name in down: return subprocess.CompletedProcess(cmd, 255, "", "ssh: no route")
+        if drop and drop[0] == asked[-1][1]: drop.pop(); return subprocess.CompletedProcess(cmd, 255, "", "connection lost")
         p = real_run(cmd, **k); assert p.returncode == 0, p.stderr
         if lose and lose[0] == asked[-1][1]: lose.pop(); return subprocess.CompletedProcess(cmd, 255, "", "connection lost")
         return p
@@ -157,6 +158,33 @@ assert progress(n, "pc").endswith("on pc") and progress(n, "server").endswith("o
 (ROOT / "vps" / "broken").write_text("run"); rc, out = cli("move-to", "101", "vps"); (ROOT / "vps" / "broken").unlink()
 assert rc == 2 and "again" in out and runs_on(n) == ["pc"] and not WP.place(n), out
 
+# the start request never arrives: the hand-over stays on the pc, and the next move starts from it, not from the older file on that machine
+def pick(n, me): argv = terms(me)[f"owner-task-{n}"]["argv"]; return argv[argv.index("--model") + 1], argv[argv.index("--effort") + 1]
+kept = lambda n: WP._read(WP.MOVES, R.RUNS).get(str(n))
+def lost(n, frm, to, text):
+    """Move the worker with the newest progress `text`; the start is dropped."""
+    tab(n, frm, status="idle"); progress(n, frm, text); was = pick(n, frm); drop.append("start")
+    rc, out = cli("move-to", str(n), to); assert rc == 2 and "not known" in out and "kept here" in out and not runs_on(n) and not drop, out
+    assert (kept(n)["progress"], WP.place(n)) == (text, to); return was
+def landed(n, to, text, was):
+    rc, out = cli("move-to", str(n), to); there = "pc" if to == "local" else to
+    assert rc == 0 and runs_on(n) == [there] and progress(n, there) == text and pick(n, there) == was and not kept(n), (out, progress(n, there))
+assert progress(n, "server") != "newest 1"; landed(n, "local", "newest 1", lost(n, "pc", "server", "newest 1"))      # the server has an old file
+landed(n, "server", "newest 2", lost(n, "pc", "server", "newest 2"))
+was = lost(n, "server", "vps", "newest 3"); drop.append("start"); assert cli("move-to", "101", "server")[0] == 2 and kept(n)["progress"] == "newest 3"; landed(n, "local", "newest 3", was)      # lost twice
+(ROOT / "vps" / "reports" / "owner-task-101-progress.md").unlink(); landed(n, "local", "newest 4", lost(n, "pc", "vps", "newest 4"))      # the vps never had a file
+# only the answer was lost: the worker ran there, so its own newer file counts, also when its tab is gone and when the answer to `leave` is lost too
+tab(n, "pc", status="idle"); progress(n, "pc", "older"); was = pick(n, "pc"); lose.append("start"); assert cli("move-to", "101", "vps")[0] == 2 and runs_on(n) == ["vps"] and kept(n)
+progress(n, "vps", "newer there"); save({}, "vps"); lose.append("leave"); assert cli("move-to", "101", "local")[0] == 2 and not runs_on(n)
+landed(n, "local", "newer there", was)
+# a look that finds the tab confirms the start; a move that is refused everywhere keeps the hand-over
+tab(n, "pc", status="idle"); lose.append("start"); assert cli("move-to", "101", "server")[0] == 2 and kept(n); tick(500); assert not kept(n) and runs_on(n) == ["server"]
+tab(n, "server", status="idle"); progress(n, "server", "newest 5"); was = pick(n, "server")
+for me in ("server", "vps"): (ROOT / me / "broken").write_text("run")
+rc, out = cli("move-to", "101", "vps"); assert rc == 2 and "does NOT run" in out and not runs_on(n), out
+for me in ("server", "vps"): (ROOT / me / "broken").unlink()
+landed(n, "local", "newest 5", was)
+
 # 5. the link goes down: the worker keeps running, the pc shows it as unreachable, closes / restarts / starts nothing for it
 tab(n, "pc", status="idle"); assert cli("move-to", "101", "server")[0] == 0
 w = tick(1000)[101]; assert w["where"] == "server" and w["state"] == "running" and "unreachable" not in w, w
@@ -180,8 +208,12 @@ assert SS._tasks(R.RUNS, T0 + 2100, [], OT._load(R.RUNS)["panel_rows"], {})[0]["
 lose.append("start"); ok, line = start("vps"); m = 100 + len(issues)
 assert not ok and "not known" in line and OT.NL.HAND in labels[m] and WP.place(m) == "vps" and runs_on(m) == ["vps"], line
 assert WP.start("vps", m, task="t", model="opus", effort="low") == (True, "") and runs_on(m) == ["vps"] and sum('"run"' in x and f"owner-task-{m}" in x for x in said("vps")) == 1
+# a worker started between two looks is not judged by the look that did not ask about it
+gh(n101="OPEN"); tick(2110); alarms.clear(); ok, line = start("server"); k = 100 + len(issues); assert ok, line
+gh(n101="OPEN", **{f"n{k}": "OPEN"}); w = tick(2115); assert w[k]["state"] == "running" and not alarms, (w[k], alarms)
+w = tick(2170); assert w[k]["state"] == "running" and not alarms; assert WP.close("server", k, R.RUNS)
 # a tab that is gone there (that machine restarted): said, not started again by itself
-save({}, "vps"); alarms.clear(); gh(n101="OPEN", **{f"n{m}": "OPEN"}); w = tick(2200); assert w[m]["state"] == "gone" and ("OWNER-WORKER-STALE", f"#{m}") in alarms and not runs_on(m)
+save({}, "vps"); alarms.clear(); gh(n101="OPEN", **{f"n{m}": "OPEN"}); w = tick(2230); assert w[m]["state"] == "gone" and ("OWNER-WORKER-STALE", f"#{m}") in alarms and not runs_on(m)
 
 # 3. auto-close there: only a finished, quiet worker with no open items; its idle clock runs on its own machine
 def transcript(n, me, tokens, *texts):
@@ -204,6 +236,14 @@ tick(3100); assert starts() == 1, "the file was not saved after the notice: no r
 progress(n, "server", "saved now"); os.utime(ROOT / "server" / "reports" / f"owner-task-{n}-progress.md", (time.time() + 5,) * 2)
 tick(3200); argv = terms("server")[f"owner-task-{n}"]["argv"]; assert starts() == 2 and "restarted at about 120k" in argv[-1] and runs_on(n) == ["server"], argv
 assert WP.home(n, ROOT / "server" / "runs", cfg("server")) == "pc", "the restarted worker still answers the pc"
+assert f"msg.py send inspector RESULT '<one line>' --from owner-task-{n}" in argv[-1], "the restarted worker still tells the role that asked"
+# the role that asked stays the same over every move, also through the pc; on the pc itself no line is needed
+os.environ["OREN_ROLE"] = "orchestrator"; ok, line = start("server"); q = 100 + len(issues); assert ok, line
+os.environ["OREN_ROLE"] = "executor"; first = lambda me: terms(me)[f"owner-task-{q}"]["argv"][-1]
+for frm, to in (("server", "vps"), ("vps", "local"), ("pc", "server")):
+    tab(q, frm, status="idle"); progress(q, frm, "x"); assert cli("move-to", str(q), to)[0] == 0; WP.look_all(R.RUNS, T0 + 3210)
+    assert ("msg.py send" not in first("pc")) if to == "local" else f"msg.py send orchestrator RESULT '<one line>' --from owner-task-{q}" in first(to), first("pc" if to == "local" else to)
+del os.environ["OREN_ROLE"]; assert WP.close("server", q, R.RUNS)
 
 # 4. its result reaches the role that asked, though no list of the server names that role; the text goes only over the link
 assert f"msg.py send inspector RESULT '<one line>' --from owner-task-{m}" in " ".join(json.loads(next(x for x in said("vps") if '"run"' in x and f"owner-task-{m}" in x)))
@@ -247,9 +287,11 @@ def lane(i, where, minutes, review, tokens, machine=None, t=T0 - day):
     E.extend({"ts": t + i + minutes * 60 + 60 + k, "issue": i, "event": ev} for k, ev in enumerate(review))
 lane(1, "remote", 30, ["review_pass"], 1000); lane(2, "remote", 50, ["review_fix", "review_pass"], 3000); lane(3, "remote", 40, ["review_pass"], 0)
 lane(4, "local", 20, ["review_fix"], 0, "server"); lane(5, "local", 10, ["review_pass"], 700, "vps"); lane(6, "remote", 5, ["review_pass"], 5, t=T0 - 40 * day)
+lane(7, "remote", 15, ["review_pass"], 0); E[-2].update(where="local", machine="pc")      # refused by the cloud, ran here
 (R.RUNS / "stats.jsonl").write_text("\n".join(map(json.dumps, E)))
 out = real_run([sys.executable, str(HERE / "stats.py"), "--machines"], capture_output=True, text=True, check=True).stdout
 got = {ln.split()[0]: ln.split()[1:] for ln in out.splitlines()[2:]}
-assert got == {"cloud": "3 66% (2 of 3) 40 2000 (2 of 3 runs)".split(), "server": "1 0% (0 of 1) 20 -".split(), "vps": "1 100% (1 of 1) 10 700 (1 of 1 runs)".split()}, out
+assert got == {"cloud": "3 66% (2 of 3) 40 2000 (2 of 3 runs)".split(), "server": "1 0% (0 of 1) 20 -".split(), "vps": "1 100% (1 of 1) 10 700 (1 of 1 runs)".split(), "pc": "1 100% (1 of 1) 15 -".split()}, out
 src = (HERE / "runner.py").read_text(encoding="utf-8"); assert 'where=where, **({"machine": CFG.get("this_machine", "")} if where == "local" else {})' in src, "the start line names the machine"
+assert src.count('**({"machine": CFG.get("this_machine", "")} if where == "local" else {})') == 2, "... and the end line: a refused cloud start ran here"
 print("test_workers_5325: all ok")
