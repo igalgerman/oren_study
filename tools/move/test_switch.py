@@ -447,13 +447,13 @@ assert "view: cloud.json: timed out" in err.getvalue() and "banner" not in err.g
 STAYS = {
     "this machine's own: its checkout, disk, load, processes, terminals, sessions, logins and installed tools": """alive.json away_care.json beatcheck.json
         control_health.json control_sessions.json control_state.json disk.json disk_check.json freeze.json freeze.recovered.json gh_app_token.json gitid_alarm.json handoff.json
-        harden_watch.json selfcheck.json login_days.json login_revoked.json mainsync.json moved_away.json orphans_seen.json owner_task_idle.json owner_task_orphans.json
+        harden_watch.json selfcheck.json login_days.json login_revoked.json mainsync.json moved_away.json orphans_seen.json owner_task_idle.json owner_task_orphans.json owner_task_homes.json
         pc.json pc_alarm.json pc_down.json pc_fail.json refresh_defer.json refresh_pending.json refreshing.json role_answer.json slack_bridge_watch.json sos_starts.json
         tool_update.json tool_update_installs.json watchdog_self_restart.json mem_restarts.json placement.json temp_overrides.json push_no_tool.json push_has_tool.json codex.json installed_plugins.json .claude.json .credentials.json""",
     "the backup of this machine: its own login, archive list and file counts": "backup_drive.json drive_token.json",
     "a cache, or written new at every pass or reload": """actions_health.json ci_signals.json cloud.json conflict_skips.json console_fresh.json desks.json due_skip.json fable_guard_cache.json
         filler_facts.json gh_budget.json gh_cache.json gh_cache_error.json gh_closed.json guess_files_would.json held_prs.json journal_view.json mergegap_prs.json mergegap_why.json
-        owner_q_comments.json pr_conflicts.json pr_numbers.json questions.json state_packet.json stuck_lanes.json tree_state.json unread_picks.json usage_by_entity.json
+        owner_q_comments.json owner_task_looks.json pr_conflicts.json pr_numbers.json questions.json state_packet.json stuck_lanes.json tree_state.json unread_picks.json usage_by_entity.json
         windows.json working.json card.json board.json meta.json area_done.json queue.json todos.json mod.json inspector_mod.json lanes.json main_ci.json pass.json pass_start.json""",
     "history and logs, no guard reads them": """churn.jsonl control_usage.jsonl disk_stops.jsonl doublework.jsonl headless_starts.jsonl idle_lanes.jsonl loop_gate_log.jsonl metrics.jsonl
         pc_mem.jsonl prestart_rules_log.jsonl refreshes.jsonl script_gate.jsonl silence.jsonl skill_usage.jsonl slack_delivery.jsonl sos_ticks.jsonl spam_dropped.jsonl
