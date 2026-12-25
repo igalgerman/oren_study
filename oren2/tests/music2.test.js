@@ -309,9 +309,14 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
   await L.sleep(400);
   ok('rhythm: no taps -> "almost, try again"', await p.evaluate(() => document.querySelector('#sTal .m2msg').textContent.includes('נַסֵּה')));
   // simpler: use the hook to finish taps (timing logic is checked above)
-  await p.evaluate(() => window.MUSIC2.solve());
+  const rhythmBefore = await p.evaluate(() => {
+    const n = (window.TAL.S().tl['mus2-rhythm'] || {}).n || 0;
+    window.MUSIC2.solve();
+    window.MUSIC2.solve(); // The same question can report completion again before it advances.
+    return n;
+  });
   ok('rhythm lesson finishes', await playThrough('rhy', 'mus2-rhythm', solveAny));
-  ok('rhythm recorded', await p.evaluate(() => (window.TAL.S().tl['mus2-rhythm'] || {}).n >= 1));
+  ok('rhythm recorded once', await p.evaluate(n => (window.TAL.S().tl['mus2-rhythm'] || {}).n === n + 1, rhythmBefore));
   // real tapping on the onsets is judged correct
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.MUSIC2.setLevel('rhy', 2); window.TAL.ACT['mus2-rhythm'].run(() => {}); }); await L.sleep(150);
   for (let k = 0; k < 10; k++) { const t = await p.evaluate(() => !!document.querySelector('#sTal .m2drum')); if (t) break; await p.evaluate(() => { const q = window.__quiz; q.wrap.querySelector('.chs').children[q.ans].click(); }); await L.sleep(150); }
