@@ -98,7 +98,7 @@ class WhisperModel:
   ok('voicelocal.py: the second listen hears the clip slower (longer), as float32', (await ear2.hear(Buffer.from('x'.repeat(92)), true)) === 'n100 float32'); ear2.close(); fs.rmSync(D, { recursive: true, force: true });
   /* 8. the real command on a fake site: measure first, then check, store and list; the output holds counts and short ids only */
   const http = require('http'), cp = require('child_process'), GOODMARK = 'שלום', V0 = 'he-IL-Chirp3-HD-Kore';
-  const cli = async (badHeard, args) => { const H = fs.mkdtempSync(path.join(os.tmpdir(), 'vlh-')), seen = { try: [], fix: [], review: null, other: [] };
+  const cli = async (badHeard, args, state) => { const H = fs.mkdtempSync(path.join(os.tmpdir(), 'vlh-')), seen = { try: [], fix: [], review: null, other: [] };
     const G10 = [...'אבגדהוזחטי'].map(c => 'שלום ' + c), B10 = [...'אבגדהוזחטי'].map(c => 'ספרת ' + c), clips = { [T1]: BAD, [GOODMARK]: 'ʃalom' }; G10.forEach(t => clips[t] = '~ʃalom'); B10.forEach(t => clips[t] = badHeard || 'x'); const SAID = [T1, GOODMARK].map(t => ({ t, v: V0, r: 0.9 }));
     const srv = http.createServer((q, a) => { const u = new URL(q.url, 'http://x'), t = u.searchParams.get('t'); let b = ''; q.on('data', d => b += d).on('end', () => {
       const J = o => { a.setHeader('content-type', 'application/json'); a.end(JSON.stringify(o)); }, A = x => { a.setHeader('content-type', 'audio/mpeg'); a.end(x); };
@@ -118,19 +118,22 @@ class WhisperModel:
     w('py/numpy.py', 'class A:\n    def __init__(s, d=None): s.d = d\n    def astype(s, k): return s.d\ndef arange(*a): return None\ndef interp(x, xp, fp): return A(fp)\n');
     w('py/faster_whisper/audio.py', 'def decode_audio(f): return f.read().decode()\n');
     w('py/faster_whisper/__init__.py', 'class S:\n    def __init__(s, t): s.text = t\nclass WhisperModel:\n    def __init__(s, *a, **k): pass\n    def transcribe(s, f, **k):\n        if isinstance(f, str): return [S(f.lstrip("~"))], None\n        t = f.read().decode(); return [S("Sulum" if t[0] == "~" else t)], None\n');
+    if (state) w('.cache/oren-voicecheck/state.json', state);
     const env = { ...process.env, HOME: H, USERPROFILE: H, PYTHONPATH: path.join(H, 'py'), SITE: 'http://127.0.0.1:' + srv.address().port, VOICE_PY: 'python3' };
     for (const k of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'CLOUDFLARE_API_TOKEN', 'GITHUB_STEP_SUMMARY', 'GITHUB_OUTPUT']) delete env[k];
     if (args.includes('--measure')) { env.GITHUB_OUTPUT = path.join(H, 'gh-out'); w('gh-out', ''); if (badHeard === null) w('py/faster_whisper/__init__.py', 'raise OSError("secret")\n'); }
     const c = cp.spawn(process.execPath, [path.join(L.ROOT, 'cf', 'tools', 'voicecheck.js'), ...args], { env }); let out = ''; c.stdout.on('data', d => out += d); c.stderr.on('data', d => out += d);
-    const code = await new Promise(r => c.on('exit', r)); srv.close(); let priv = null; try { priv = JSON.parse(fs.readFileSync(path.join('~/.oren/'.replace('~', H), 'voicecheck-local.json'), 'utf8')); } catch (e) {}
+    const code = await new Promise(r => c.on('exit', r)); srv.close(); let priv = null, st = null; try { st = fs.readFileSync(path.join(H, '.cache/oren-voicecheck/state.json'), 'utf8'); } catch (e) {} try { priv = JSON.parse(fs.readFileSync(path.join('~/.oren/'.replace('~', H), 'voicecheck-local.json'), 'utf8')); } catch (e) {}
     let step = ''; try { step = fs.readFileSync(path.join(H, 'gh-out'), 'utf8').trim(); } catch (e) {}
-    fs.rmSync(H, { recursive: true, force: true }); return { out, code, seen, priv, step }; };
+    fs.rmSync(H, { recursive: true, force: true }); return { out, code, seen, priv, step, st }; };
   const [run1, run2, run3, run4, run5] = await Promise.all([cli('sifʁut', ['--local']), cli('sifʁat', ['--local']), cli('sifʁut', ['--local', '--measure']), cli('sifʁat', ['--local', '--measure']), cli(null, ['--local', '--measure'])]);
   ok('--measure in CI: a pass opens the next steps, a finished fail does not but is no error, a crash is one', run3.step === 'pass=1' && run4.code === 0 && run4.step === '' && /measure: FAIL/.test(run4.out) && run5.code !== 0 && run5.step === '' && !/secret/.test(run5.out), JSON.stringify([run4.code, run4.step, run5.code, run5.out]));
   ok('--local: the measurement passes, the wrong clip is made again in another form and stored', run1.code === 0 && /measure: PASS \(bad caught: pass, false alarms: pass;/.test(run1.out) && run1.seen.try[0] === 'ספרת הָאֲחָדוֹת' && run1.seen.fix.length === 1 && run1.seen.fix[0].only['האחדות'] === 'הָאֲחָדוֹת', run1.out + JSON.stringify(run1.seen));
   ok('--local: both numbers are the first line of the parent\'s review page', run1.seen.review && /10 מתוך 10/.test(run1.seen.review[0].n) && /0 מתוך 10/.test(run1.seen.review[0].n) && run1.seen.review[0].st === 'ok', JSON.stringify(run1.seen.review));
   ok('--local: a measurement that fails changes no clip and lists none, only its numbers are shown', run2.code === 1 && /measure: FAIL \(bad caught: fail, false alarms: pass;/.test(run2.out) && !run2.seen.try.length && !run2.seen.fix.length && run2.seen.review && run2.seen.review.length === 1 && run2.seen.review[0].st === 'bad', run2.out + JSON.stringify(run2.seen));
   ok('--measure: numbers in the private file, nothing written to the site', run3.code === 0 && run3.priv && run3.priv.bad === 10 && run3.priv.caught === 10 && run3.priv.good === 10 && run3.priv.alarms === 0 && !run3.seen.fix.length && !run3.seen.review, run3.out + JSON.stringify(run3.priv));
+  const run6 = await cli('sifʁat', ['--local', '--measure'], run4.st);
+  ok('--measure: same checker and same marks = nothing is heard again', run6.code === 0 && /measure: FAIL \(an earlier run/.test(run6.out) && !run6.priv && run6.step === '', run6.out);
   ok('output: counts and short ids only, no Hebrew and no sounds', [run1, run2, run3, run4, run5].every(r => r.out && !/[\u0590-\u05FF]|ʃ|ʁ|sif/.test(r.out)), run1.out + run2.out + run3.out);
   for (const x of res) console.log(x);
   const f = res.filter(x => x.startsWith('FAIL')).length; console.log(`RESULT voicelocal ${res.length - f} ${f}`); process.exit(f ? 1 : 0);

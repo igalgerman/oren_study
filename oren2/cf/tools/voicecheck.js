@@ -365,11 +365,12 @@ async function measureLocal(nik, ear) {
   const { j } = await call('/api/tts/listen/data?marks'); if (!j) { log('measure: the site did not answer'); process.exitCode = 1; return; }
   const dict = (await call('/api/tts/fix')).j; if (!dict) { log('measure: the site did not answer'); process.exitCode = 1; return; }
   const L = VL.marked(j.marks || [], x => (S.items[id(x)] || {}).st === 'fix' || !x.ok && !!(S.regen || {})[x.t] || VL.repaired(x, dict, j.votes || {})), rows = [];
-  for (const x of L) { const n = nik(x.t); if (!n) continue; const r = await VL.checkClip(x.t, n, WORDLIST, localIo(ear, x, false)); if (r.dbg && r.st !== 'ok') log(`dbg ${sid(x.t)} wrong ${r.dbg.wrong.map(i => i + ':' + r.dbg.err[i].toFixed(2))} missing ${r.dbg.missing} gaps ${r.dbg.gaps} len ${r.dbg.lens}`); if (r.st !== 'none') rows.push({ id: sid(x.t), good: x.good, passed: r.st === 'ok', words: r.words, extra: r.extra, unknown: r.unknown }); }
+  const sig = sid(JSON.stringify([checker(), L])); if (S.measure && S.measure.sig === sig) { log(`measure: ${S.measure.pass ? 'PASS' : 'FAIL'} (an earlier run: same checker, same marks)`); if (!S.measure.pass) process.exitCode = 1; return S.measure; }
+  for (const x of L) { const n = nik(x.t); if (!n) continue; const r = await VL.checkClip(x.t, n, WORDLIST, localIo(ear, x, false)); if (r.st !== 'none') rows.push({ id: sid(x.t), good: x.good, passed: r.st === 'ok', words: r.words, extra: r.extra, unknown: r.unknown }); }
   const m = VL.measure(rows), dir = '~/.oren/'.replace('~', os.homedir()), file = path.join(dir, 'voicecheck-local.json'); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...m, marks: L.length, judged: rows.length, rows }, null, 1));
   log(`measure: ${m.pass ? 'PASS' : 'FAIL'}${m.few ? ', too few marks to judge' : ''} (bad caught: ${m.sharp ? 'pass' : 'fail'}, false alarms: ${m.calm ? 'pass' : 'fail'}; the numbers: ${arg('--measure') ? file : 'the review page'})`); if (!m.pass) process.exitCode = 1;
-  return { ...m, by: checker() };
+  return { ...m, by: checker(), sig };
 }
 if (!MAIN) module.exports = { clipOf, localIo, voteScope, variants, diff, todo, lint, report, sweepDue, mayCall, countCall, sweepNote, qday, sigOf, reviewData, seed, bump, S };
 else (async () => {
