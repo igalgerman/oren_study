@@ -31,7 +31,7 @@ def net(c):
 
 R.DRY, R.USE_HERDR, R.TERM, R.CANARY_SLOT, R.FACTORY_MAX = False, True, "t", 0, 100
 R.run = fake_run
-R.stats.read_events = lambda *a, **k: []
+real_events, R.stats.read_events = R.stats.read_events, lambda *a, **k: []
 R.governor_pass = lambda *a, **k: dict(GV)
 R.governor_now = lambda *a, **k: dict(GV)
 for name in ("ensure_labels", "tell_orchestrator", "set_labels"): setattr(R, name, lambda *a, **k: None)
@@ -198,7 +198,7 @@ print("ok the fill ends before the pass lock limit")
 R.start_chosen = lambda chosen, wmap, **k: [(EVENTS.append(("start", c["number"])) or c["number"], "started") for c in chosen]
 (R.RUNS / "unread_picks.json").unlink(missing_ok=True)
 # 9. #5687: one pass parses each stats.jsonl line once (the selection and the run cap, also after a start appended to it)
-stats_file = R.RUNS / "stats.jsonl"
+stats_file, R.stats.read_events = R.RUNS / "stats.jsonl", real_events
 stats_file.write_text("".join(json.dumps({"ts": 1, "issue": 1, "event": "old", "mark": "seen-once"}) + "\n" for _ in range(3)), encoding="utf-8")
 parsed, real_loads = [], json.loads
 json.loads = lambda s, *a, **k: (parsed.append(1) if "seen-once" in str(s) else None, real_loads(s, *a, **k))[1]
