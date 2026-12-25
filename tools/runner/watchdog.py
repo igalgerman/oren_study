@@ -68,7 +68,7 @@ _pr_snap_lock = threading.Lock()   # guards the dict only; NEVER held during a n
 _pr_snap_last = {}     # #4172: repo key -> (epoch, prs) of the newest GOOD read (kept across loops): the stall alarm's tail thread takes it instead of its own heavy read
 SNAP_KEEP_S = 240      # #4172: how old that kept snapshot may be for the stall alarm (it runs every 2 min; branch heads are kept 5 min)
 SNAP_WAIT_S = 30
-PR_HEAVY_REUSE_S = 300   # #3949: unchanged PRs keep their comments/commits/files/checks between loops (the list call still sees every change: updatedAt, head, merge state). #5068: 90 -> 300 s: a loop takes 120-200 s, so 90 s re-read every PR every loop (22 PRs x ~5 REST calls = ~100 s)
+PR_HEAVY_REUSE_S = 300   # #3949: unchanged PRs keep their comments/commits/files/checks between loops (the list call still sees every change: updatedAt, head, merge state). #5068: 90 -> 300 s: a loop takes 120-200 s, so 90 s re-read every PR every loop (22 PRs x ~5 REST calls = ~100 s). #5930: past it only pr_list.REFILL_MAX per pass are read again, the rest up to pr_list.WAITED_REUSE_S
 LIVE_PR_STEPS = frozenset(("merge_ok_sweep_tick", "review_gap_tick", "ci_gate_tick"))   # #5068: every other step reads the open-PR list with the PR_HEAVY_REUSE_S reuse (pr_list.reusing, set in step()); these decide on a head (a merge-OK card, a review start, the CI merge) and read it live
 NOMEMO_STEPS = frozenset(("ghcache_tick", "merge_ok_sweep_tick", "ci_gate_tick"))   # #3949: the cache refresh and the merge path always read live (#4422: mergegap_tick reuses its reads; only its merge call reads live)
 
@@ -1656,13 +1656,21 @@ def _mtime(m):
     try: return Path(m.__file__).stat().st_mtime
     except (OSError, TypeError, AttributeError): return None
 
+# #5690: the time of the previous fresh() pass (before the first: when this process first loaded the watchdog). On `sys`, so it survives reload_self
+# (also the first one, where a __main__ loop imports a new 'watchdog' module).
+_fresh_at = sys.__dict__.setdefault("_runner_fresh_at", {"t": time.time()})
+
 def fresh(log, here=None, keep=KEEP):
-    """#300 (reopened): at the start of EVERY tick: a loaded tools/runner module older than its file (or never stamped)
-    -> reload_all. In the tick, not only in loop(): a running loop() never picks up its own new code, so a watchdog
-    started before a fix kept stale stats/remote forever. -> the names reloaded."""
-    if all(getattr(sys.modules[n], "_loaded_mtime", None) == _mtime(sys.modules[n])
-           for n in local_modules(here) if n not in keep): return []
-    return reload_all(log, here, keep)
+    """#300 (reopened): at the start of EVERY tick: a loaded tools/runner module older than its file -> reload_all. In the tick, not only in loop(): a running loop()
+    never picks up its own new code, so a watchdog started before a fix kept stale stats/remote forever. #5690: a module seen for the first time is only stamped,
+    unless its file changed after the previous pass (then it may hold the old code). -> the names reloaded."""
+    prev, _fresh_at["t"], stale = _fresh_at["t"], time.time(), False
+    for n in local_modules(here):
+        if n in keep: continue
+        m = sys.modules[n]; t = _mtime(m)
+        if not hasattr(m, "_loaded_mtime"): m._loaded_mtime = None if (t or 0) > prev else t   # None stays stale until a reload works
+        stale |= m._loaded_mtime != t
+    return reload_all(log, here, keep) if stale else []
 
 def stamps(here=None):
     """#300: mtime of every .py in tools/runner (a merge touches several at once)."""
@@ -1773,10 +1781,10 @@ _main_times = {}   # #3949: the steps the MAIN loop ran (not the tail groups, bg
 _abandoned = {}    # step name -> (its still running thread, start epoch) (a step is never started twice at once)
 _exit = os._exit   # tests inject a fake
 # #5847: abandoned steps keep running and slow the next ones: with MAX_LIVE_STEPS step threads live, a step is left out of this tick.
-# Never LIVE_PR_STEPS or the fast pass; a step left out MAX_STEP_SKIPS times in a row runs the next time, whatever the count.
+# Never LIVE_PR_STEPS, FEED_STEPS or the fast pass; a step left out MAX_STEP_SKIPS times in a row runs the next time, whatever the count.
 MAX_LIVE_STEPS = int(R.CFG.get("watchdog_max_live_steps", 4))
 MAX_STEP_SKIPS = 5
-FEED_STEPS = frozenset(("windows", "all_windows", "run_rows", "ghcache_tick", "pc_down_tick"))   # never left out: later steps read their answer (no windows = every run looks gone), the one GitHub reader, the PC-off heartbeat
+FEED_STEPS = frozenset(("windows", "all_windows", "run_rows", "ghcache_tick", "pc_down_tick", "health_tick"))   # never left out: later steps read their answer (no windows = every run looks gone), the one GitHub reader, the PC-off heartbeat; #6045: the health job (5 skips outlast beatcheck's 15 min HEALTH JOB SILENT line)
 _skips = {}
 _start_lock = globals().get("_start_lock") or threading.Lock()   # count and start as one: the threads of the tail groups ask at once
 _abandon_times = globals().get("_abandon_times") or []           # #5847: when a step was abandoned (the overload alarm)
