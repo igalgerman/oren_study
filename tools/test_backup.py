@@ -160,7 +160,17 @@ noq.ok("restore", qa, "--key", ok.key, "--to", noq.dir / "there"); assert (noq.d
 queue.unlink(); ok.ok("size")                                             # no queue yet: the backup still works
 put(noq.dir / "checkout/config.toml", f"executor_queue = {json.dumps((noq.dir / 'new_queue.md').as_posix())}\n")
 noq.ok("restore", qa, "--key", ok.key); assert (noq.dir / "new_queue.md").is_file(), "the queue of the runner's settings has its place also before the file is there"
-ok.settings(places={**ok.places, "executor_queue": ok.dir / "typo.md"}); ok.refused("make", ok.dir / "typo.backup", says="executor_queue"); ok.settings()      # a line written in the settings is not skipped (#5260)
+ok.settings(places={**ok.places, "executor_queue": queue})
+without_queue = ok.dir / "without-queue.backup"
+rc, out, err = ok.run("make", without_queue)
+assert rc == 0 and "executor_queue: missing file, skipped" in err, (rc, out, err)
+assert "executor_queue" not in packed(ok, without_queue)
+
+ok.settings(places={**ok.places, "public_key": ok.dir / "old-key.pub"})
+rc, out, err = ok.run("size")
+assert rc == 0 and "ignoring public_key under [pack]" in err, (rc, out, err)
+ok.settings()
+
 
 # 3. size: file count and size, nothing written
 before = tree(pc.dir); out = pc.ok("size")
@@ -302,7 +312,7 @@ was = (bare.home / "backup.pub").read_bytes(); put(bare.home / "backup.pub", "ju
 # 8. the example settings file is valid and names every group of the list
 import tomllib
 ex = tomllib.loads((TOOL.parent / "backup.example.toml").read_text(encoding="utf-8"))
-assert set(ex["pack"]) == {"runs", "private", "config", "handoff", "reports", "executor_queue", "claude"}, ex
+assert set(ex["pack"]) == {"runs", "private", "config", "handoff", "reports", "claude"}, ex
 said = "".join("".join(OUTPUTS).split()); assert not [x for x in lines if x in said], "the private key was printed"
 
 print("test_backup: ok")

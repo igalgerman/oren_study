@@ -98,12 +98,12 @@ function turnCtl(ui,st0,dice,o){const C={cands:turns(st0,dice),seq:[],cur:st0,se
   C.hint=null;
   C.tap=x=>{if(C.done)return;const ns=nexts();
     if(C.sel!=null){const m=ns.find(q=>q.f===C.sel&&q.t===x);if(m){C.seq.push(m);C.cur=apply(C.cur,m);C.sel=null;C.hint=null;sfx.pop&&sfx.pop(2);repaint();
-      if(!nexts().length){C.done=true;setTimeout(()=>o.done(C.cur,C.seq),D(400));}return;}}
+      if(!nexts().length){C.done=true;o.done(C.cur,C.seq,400);}return;}}
     if(ns.some(m=>m.f===x)){C.sel=x;sfx.pop&&sfx.pop(1);}else C.sel=null;repaint();};
   C.auto=()=>{const t=C.cands[0]||[];let k=0;for(const m of t.slice(C.seq.length)){C.tap(m.f);C.tap(m.t);k++;}return k;};
   C.setHint=m=>{C.hint=m?m.f:null;repaint();};
   ui.onTap(C.tap);repaint();
-  if(!C.cands[0].length){C.done=true;setTimeout(()=>o.done(C.cur,[]),D(900));}
+  if(!C.cands[0].length){C.done=true;T.stay(ui.wrap,()=>o.done(C.cur,[],0),D(900));}
   return C;}
 const CUR={};window.BGM.cur=CUR;
 const setCur=(o)=>{for(const k of Object.keys(CUR))delete CUR[k];Object.defineProperties(CUR,Object.getOwnPropertyDescriptors(o));};
@@ -111,11 +111,11 @@ const setCur=(o)=>{for(const k of Object.keys(CUR))delete CUR[k];Object.definePr
 function lesson(i,back){const S=STEPS[i];let tries=0,C=null,gone=false;
   const ui=screen(back,S.cap);say(S.cap);
   const next=()=>i<STEPS.length-1?lesson(i+1,back):play(back);
-  function start(){ui.msg.textContent='';C=turnCtl(ui,S.pos,S.dice,{star:S.star,done:(st)=>{if(!ui.wrap.isConnected)return;
+  function start(){ui.msg.textContent='';C=turnCtl(ui,S.pos,S.dice,{star:S.star,done:(st,seq,delay)=>{if(!ui.wrap.isConnected)return;
       if(S.goal(st)){gone=true;sfx.build&&sfx.build();const g=ST();g.n=Math.max(g.n,i+1);O.persist();
-        setTimeout(()=>ui.wrap.isConnected&&T.finishAct('bg-'+S.id,tries,1,2,next,()=>lesson(i,back),S.win),D(700));}
+        T.stay(ui.wrap,T.settleCard('bg-'+S.id,tries,1,2,next,()=>lesson(i,back),S.win),D(delay)+D(700));}
       else{tries++;sfx.hit&&sfx.hit();ui.msg.textContent='כִּמְעַט! נְנַסֶּה עוֹד פַּעַם.';
-        setTimeout(()=>{if(!ui.wrap.isConnected||gone)return;start();if(tries>=2){C.setHint(hintMove(S));ui.msg.textContent='הַכְּלִי הַמְּהַבְהֵב יָכוֹל לְהַתְחִיל.';}else ui.msg.textContent='כִּמְעַט! נְנַסֶּה עוֹד פַּעַם.';},D(800));}}});}
+        T.stay(ui.wrap,()=>{if(gone)return;start();if(tries>=2){C.setHint(hintMove(S));ui.msg.textContent='הַכְּלִי הַמְּהַבְהֵב יָכוֹל לְהַתְחִיל.';}else ui.msg.textContent='כִּמְעַט! נְנַסֶּה עוֹד פַּעַם.';},D(delay)+D(800));}}});}
   start();
   setCur({id:S.id,get tries(){return tries;},get seq(){return C.seq;},tap:x=>C.tap(x),kidTurn:true,auto:()=>C.auto(),restart:()=>lesson(i,back)});}
 /* ---------- the short play: the kid is white, the bot is black; dice are random (tests queue synthetic ones in window.__bgmDice) ---------- */
@@ -130,16 +130,16 @@ function gameLog(md,el,isOver,mv){const t0=Date.now(),sec=()=>Math.round((Date.n
 function play(back){const cap='מִשְׂחָק קָצָר! מִי שֶׁמּוֹצִיא אֶת כָּל הַכֵּלִים שֶׁלּוֹ רִאשׁוֹן, מְנַצֵּחַ.';
   const ui=screen(back,cap);say(cap);let st=SHORT,C=null,kid=false,over=false,kmv=0;
   const alive=()=>ui.wrap.isConnected&&!over;
-  function finish(w){over=true;kid=false;glog(w==='w'?'win':'lose');const g=ST();if(w==='w'){g.w++;O.persist();}
-    setTimeout(()=>ui.wrap.isConnected&&(w==='w'?T.finishAct('bg-play',0,1,3,back,()=>play(back),'נִצַּחְתָּ!'):T.finishAct('bg-play',5,1,1,back,()=>play(back),'מִשְׂחָק יָפֶה!')),D(700));}
+  function finish(w,delay=0){over=true;kid=false;glog(w==='w'?'win':'lose');const g=ST();if(w==='w'){g.w++;O.persist();}
+    T.stay(ui.wrap,w==='w'?T.settleCard('bg-play',0,1,3,back,()=>play(back),'נִצַּחְתָּ!'):T.settleCard('bg-play',5,1,1,back,()=>play(back),'מִשְׂחָק יָפֶה!'),D(delay)+D(700));}
   function kidTurn(){if(!alive())return;const dice=roll();ui.msg.textContent='עַכְשָׁו אַתָּה!';
-    kid=true;C=turnCtl(ui,Object.assign(clone(st),{t:'w'}),dice,{done:(s2)=>{if(!alive())return;kid=false;if(!C.seq.length)ui.msg.textContent='אֵין מַהֲלָךְ שֶׁאֶפְשָׁר לַעֲשׂוֹת. עוֹבְרִים הָלְאָה.';
-      kmv++;st=endTurn(s2);const w=won(s2);if(w)return finish(w);setTimeout(botTurn,D(600));}});}
+    kid=true;C=turnCtl(ui,Object.assign(clone(st),{t:'w'}),dice,{done:(s2,seq,delay)=>{if(!alive())return;kid=false;if(!C.seq.length)ui.msg.textContent='אֵין מַהֲלָךְ שֶׁאֶפְשָׁר לַעֲשׂוֹת. עוֹבְרִים הָלְאָה.';
+      kmv++;st=endTurn(s2);const w=won(s2);if(w)return finish(w,delay);T.stay(ui.wrap,botTurn,D(delay)+D(600));}});}
   function botTurn(){if(!alive())return;const dice=roll();ui.msg.textContent='הַתּוֹר שֶׁל הַשָּׁחֹר';ui.dice.innerHTML=diceEl(dice,[],'b');
     let s2=Object.assign(clone(st),{t:'b'});const t=botPick(s2,dice,Math.random);let k=0;const used=[];
-    const step=()=>{if(!alive())return;if(k<t.length){const m=t[k++];s2=apply(s2,m);used.push(m.d);paint(ui.el,s2,{});ui.dice.innerHTML=diceEl(dice,used,'b');sfx.pop&&sfx.pop(1);setTimeout(step,D(450));return;}
-      const w=won(s2);st=endTurn(s2);if(w)return finish(w);setTimeout(kidTurn,D(500));};
-    setTimeout(step,D(500));}
+    const step=()=>{if(!alive())return;if(k<t.length){const m=t[k++];s2=apply(s2,m);used.push(m.d);paint(ui.el,s2,{});ui.dice.innerHTML=diceEl(dice,used,'b');sfx.pop&&sfx.pop(1);const w=won(s2);if(w)return finish(w,450);T.stay(ui.wrap,step,D(450));return;}
+      const w=won(s2);st=endTurn(s2);if(w)return finish(w);T.stay(ui.wrap,kidTurn,D(500));};
+    T.stay(ui.wrap,step,D(500));}
   paint(ui.el,st,{});const glog=gameLog('backgammon',ui.wrap,()=>over,()=>kmv);kidTurn();
   setCur({id:'play',get tries(){return 0;},get seq(){return C?C.seq:[];},tap:x=>C&&C.tap(x),get kidTurn(){return kid;},auto:()=>C?C.auto():0,restart:()=>play(back)});}
 /* ---------- entry: the hub tile opens the next lesson straight away; after the four lessons, the short play ---------- */

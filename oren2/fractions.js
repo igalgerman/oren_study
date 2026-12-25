@@ -74,8 +74,8 @@ function run(back){const LN=window.LEARN;let lv=1;
     setV(0);say.textContent=first?INTRO:eq()?SAME:ASK;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;helpBtn();
     O.sayNow=(first?INTRO+SEP:'')+(nm?nm:sayN(c.n)+SEP+OF+SEP+sayN(c.d)+SEP+PARTS)+SEP+(eq()?SAME:ASK);};
   const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>eq()?HCE:HC,narrow:()=>eq()?HNE:HN,answer:()=>{if(!lock){note(false);setV(cur().n2);}return `<b class="hq-a">${cur().n2}</b>`;}});}};
-  const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();sayLine(DONE);
-    setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
+  const finish=result=>{sayLine(DONE);
+    T.stay(wrap,result,O.D(1500));};
   /* the same amount in all three pictures, side by side */
   const allThree=()=>{const c=cur();ref.style.display='';ref.innerHTML=`<span class="frall">${FORMS.map(f=>picture(f,c.n2,c.d2)).join('')}</span>`;};
   sw.onclick=()=>{if(lock)return;form=FORMS[(FORMS.indexOf(form)+1)%3];if(window.__fr)window.__fr.form=form;paint();};
@@ -86,7 +86,9 @@ function run(back){const LN=window.LEARN;let lv=1;
     lock=true;chk.disabled=true;note(true);
     const g=missed?1:2;gems+=g;O.addGems(g,chk);O.sfx.ok(i);
     allThree();sayLine(OK);
-    setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i>=N)finish();else showQ(false);},O.D(3200));};
+    let result;
+    if(i===N-1){if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();result=T.settleCard(ID,err,N,gems,back,()=>run(back),TITLE);}
+    T.stay(wrap,()=>{i++;if(result)finish(result);else showQ(false);},O.D(3200));};
   showQ(true);}
 const act={id:ID,name:TITLE,icon:()=>'<span style="font-size:34px">🍰</span>',run};
 const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};
@@ -121,11 +123,11 @@ function runB(back){const GB=genB();window.__fb={sol:GB.sol};let tray=GB.tray,pl
   const sum=()=>placed.reduce((a,x)=>a+units(x),0);
   const tap=i=>{if(lock)return;const x=tray[i];
     if(sum()+units(x)>WHOLE){lock=true;miss++;const b=tr.children[i];b.classList.add('fbx');sayLine(miss>1?FBACK:FNO);/* shown, then swapped back: no failure sound */
-      setTimeout(()=>{if(!wrap.isConnected)return;lock=false;paint();},O.D(900));return;}
+      T.stay(wrap,()=>{lock=false;paint();},O.D(900));return;}
     placed.push(tray.splice(i,1)[0]);paint();if(sum()===WHOLE)built();};
   const built=()=>{lock=true;wrap.classList.add('built');O.sfx.ok(0);const g=miss?1:2;O.addGems(g,gap);if(O.evAns)O.evAns(miss?0:1,{m:FID,lv:1,tr:0});
     const nm=T.openNextArea?T.openNextArea():null;sayLine(FOK+(nm?' '+FOPEN:''));
-    setTimeout(()=>{if(!wrap.isConnected)return;if(O.persist)O.persist();T.finishAct(FID,miss?1:0,1,g,back,()=>runB(back),FTITLE);},O.D(2500));};
+    if(O.persist)O.persist();T.stay(wrap,T.settleCard(FID,miss?1:0,1,g,back,()=>runB(back),FTITLE),O.D(2500));};
   window.__fbSet=a=>{tray=a;placed=[];lock=false;wrap.classList.remove('built');paint();};
   if(O.evQ)O.evQ(FID+'|0:'+GB.sol.map(x=>x.n+'/'+x.d).join('+'),{m:FID,lv:1});
   paint();sayLine(FINTRO);O.sayNow=FINTRO;T.hudT(FTITLE,'');}

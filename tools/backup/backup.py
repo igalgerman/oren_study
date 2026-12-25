@@ -41,6 +41,9 @@ def settings(restoring=False):
     except OSError: raise Refused(f"no settings file {p}: copy tools/backup/backup.example.toml there and edit it")
     except ValueError as e: raise Refused(f"{p} is not valid TOML ({e})")
     pack = d.get("pack")
+    if isinstance(pack, dict) and "public_key" in pack:
+        del pack["public_key"]
+        print(f"backup: ignoring public_key under [pack]: the public key is always {scrub.HOME / PUBLIC}", file=sys.stderr)
     if not isinstance(pack, dict) or not pack or not all(isinstance(v, str) and v and re.fullmatch(r"[\w-]+", k) for k, v in pack.items()):
         raise Refused(f"{p} needs a [pack] table of name = \"path\" lines")
     pack = {k: Path(v).expanduser() for k, v in pack.items()}
@@ -248,7 +251,11 @@ def listing(top, found):
 def walk(pack, names, found=lambda n: None):
     """-> (archive name, file, why its path is never packed, or '') for every file of the list; no file is opened."""
     for name, top in pack.items():
-        if not top.exists(): raise Refused(f"{name}: {top} does not exist (see {scrub.HOME / SETTINGS})")
+        if not top.exists():
+            if name == QUEUE:
+                print(f"backup: {QUEUE}: missing file, skipped", file=sys.stderr)
+                continue
+            raise Refused(f"{name}: {top} does not exist (see {scrub.HOME / SETTINGS})")
         real = top.resolve()
         for f in [top] if top.is_file() else listing(top, found):
             rel = "" if f == top else f.relative_to(top).as_posix()

@@ -1885,7 +1885,7 @@ const RAW={
   win(){const t=now();const mel=[[72,0,.11],[76,.12,.11],[79,.24,.11],[84,.36,.4],[83,.8,.11],[84,.92,.75]];
     mel.forEach(([n,d,l])=>{tone(NT(n),t+d,l,{vol:.055,lp:4000,vib:l>.3});tone(NT(n-5),t+d,l,{type:'triangle',vol:.04});tone(NT(n-24),t+d,l,{type:'triangle',vol:.07});});
     [60,64,67,72,76].forEach(n=>tone(NT(n),t+.92,1,{type:'triangle',vol:.025,at:.05}));noise(t+.92,.9,{ft:'highpass',f:7000,vol:.05});noise(t,.12,{ft:'lowpass',f:300,vol:.15});},
-  star(i){const t=now();const f=NT(84+i*4);tone(f,t,.6,{type:'sine',vol:.08});tone(f*2.01,t,.35,{type:'sine',vol:.025});tone(f*3.02,t,.18,{type:'sine',vol:.012});},
+  star(i=0){const t=now();const f=NT(84+i*4);tone(f,t,.6,{type:'sine',vol:.08});tone(f*2.01,t,.35,{type:'sine',vol:.025});tone(f*3.02,t,.18,{type:'sine',vol:.012});},
   build(){const t=now();for(let i=0;i<6;i++){tone(NT(60+i*2),t+i*.07,.05,{vol:.035,lp:2500});noise(t+i*.07,.04,{f:2600,vol:.035});}},
   carry(){const t=now();tone(NT(86),t,.07,{type:'triangle',vol:.06});tone(NT(91),t+.07,.12,{type:'triangle',vol:.06});},
   crack(){const t=now();noise(t,.12,{f:800,q:2,vol:.5});noise(t+.05,.2,{f:280,q:1,vol:.4});tone(110,t,.1,{vol:.05,slide:55,lp:900});},
@@ -1895,7 +1895,19 @@ const RAW={
   buy(){const t=now();tone(NT(83),t,.07,{vol:.06,lp:5000});tone(NT(88),t+.08,.28,{vol:.06,lp:5000});noise(t+.08,.25,{ft:'highpass',f:6500,vol:.05});},
   blip(p=520){const t=now();tone(p,t,.04,{vol:.12,lp:2600});}
 };
-const sfx={};for(const k of Object.keys(RAW))sfx[k]=(...a)=>{if((save.snd|0)<1||!audio())return;try{RAW[k](...a);}catch(e){}};
+/* #5766 the six feedback sounds are produced files (cf/public/sfx, made by cf/tools/make_sfx.py), served by the website only: call -> [file, level, pitch in semitones].
+   A file that is not there (not loaded, another copy of the game) or the parent's pick 'old' (save.set.sfx) = the tone of RAW. */
+const SFILE={ok:['right',.41,(i=0)=>POPN[Math.min(Math.max(i|0,0),7)]],no:['wrong',.22,()=>0],pop:['tap',.22,(i=1)=>12*Math.log2((360+i*28)/388)],yes:['confirm',.41,(s=0)=>Math.min(s,7)],star:['star',.38,(i=0)=>i*4],win:['win',.59,()=>0]};
+const SF={buf:{},done:false,file:0,err:0,why:''};
+async function sfLoad(){if(window.__site)await Promise.all(Object.values(SFILE).map(async([f])=>{try{const r=await fetch('/sfx/'+f+'.mp3');if(!r.ok)return;const b=await new OfflineAudioContext(1,1,44100).decodeAudioData(await r.arrayBuffer());
+  const d=b.getChannelData(0);let i=0;while(i<d.length&&Math.abs(d[i])<.01)i++;/* the silence some decoders leave at the start of an mp3 */SF.buf[f]={b,at:i/b.sampleRate};}catch(e){}}));SF.done=true;}
+sfLoad();
+function sfFile(k,a,t){const F=SFILE[k],s=F&&SF.buf[F[0]];if(!s||(save.set||{}).sfx==='old')return false;
+  const c=A.ctx,n=c.createBufferSource(),g=c.createGain();n.buffer=s.b;n.playbackRate.value=Math.pow(2,F[2](...a)/12);g.gain.value=F[1];n.connect(g).connect(A.sfxBus);n.start(t||0,s.at);SF.file++;return true;}
+function sfPlay(k,a){try{if(sfFile(k,a))return;}catch(e){}try{RAW[k](...a);}catch(e){SF.err++;SF.why=k+': '+e.message;}}
+/* the parent's old / new pick: the six sounds one after the other, also when the kid turned the sound off */
+let sfDemoT=[];function sfDemo(){sfDemoT.forEach(clearTimeout);if(!audio())return;sfDemoT=['pop','yes','ok','no','star','win'].map((k,i)=>setTimeout(()=>sfPlay(k,k==='star'?[0]:[]),i*900));}
+const sfx={};for(const k of Object.keys(RAW))sfx[k]=(...a)=>{if((save.snd|0)<1||!audio())return;sfPlay(k,a);};
 /* #1007 a right answer = a small "pop" in every activity (all of them play sfx.ok): a short confetti burst where the kid tapped (unless the activity bursts itself), a light vibration,
    and a note that rises with each right answer in a row; sfx.no or a new screen starts again (#3223: an activity that skips sfx.no on a miss keeps the note until the next screen; accepted). Plain confirmations (parent panel, starting a step) use sfx.yes. Nothing waits for it. */
 const POP={n:0,streak:0,conf:0,vib:0,note:0};window.__pop=POP;
@@ -1907,7 +1919,7 @@ sfx.ok=(...a)=>{const i=Math.min(POP.streak,7);POP.n++;POP.streak++;POP.note=i;
   if(!document.body.classList.contains('inpar')){
     queueMicrotask(()=>{if(performance.now()-lastBurst<50)return;POP.conf++;try{const c=cv.getBoundingClientRect(),near=popAt.x>=0&&Date.now()-popAt.t<2500;burst(near?(popAt.x-c.left)/__uz:c.width/2,near?(popAt.y-c.top)/__uz:c.height*.45,10,.7);}catch(e){}});
     if(!RM()&&navigator.vibrate)try{POP.vib++;navigator.vibrate(18);}catch(e){}}
-  if((save.snd|0)<1||!audio())return;try{RAW.ok(i);}catch(e){}};
+  if((save.snd|0)<1||!audio())return;sfPlay('ok',[i]);};
 /* music: each world has its own key, chords, groove and a 4-bar melody that repeats (A A B A) */
 const SC={maj:[0,2,4,5,7,9,11],min:[0,2,3,5,7,8,10],dor:[0,2,3,5,7,9,10],lyd:[0,2,4,6,7,9,11]};
 const THEMES={map:{bpm:92,root:60,sc:'maj',prog:[0,5,3,4],lead:'square',dr:1},valley:{bpm:96,root:62,sc:'maj',prog:[0,3,4,0],lead:'triangle',dr:1},
@@ -3090,9 +3102,9 @@ function showFinal(){setScreen('sFinal','final',showMap);$('#hudMid').innerHTML=
 
 updateGems();cloudInit();
 const BUS={};function emit(e,...a){(BUS[e]||[]).forEach(f=>{try{f(...a);}catch(x){console.error(x);}});}
-window.OREN={partReset,restoreTake:o=>restoreTake(o),/* #4492 the backup import replaces the whole save */evPz,/* #3946 total pause-button time, for round seconds */freed,backTo:()=>{if(backTo){hushSoft();backTo();}},/* #2794 the parent skip chip moves on in a path (the ‹ button goes home) */MERGE,quiet,later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,diagSnap,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,adultOn,adultSet,evFlush,evBuf:()=>EV.buf.slice(),evAttOf:m=>EV.attOf[m]||'',evAttClaim,evSyncOut,evCoach,evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid,st:evStat(),ss:EV.ssOk,landed:EV.landed,err:EV.err};},famNow,paResumeNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,musicLow,say,hush,hushSoft,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famNeed:()=>!!(FAM.need||FAM.dev==='0'),famPull,famHist,famRestore,famReady:()=>!!(FAM.on&&!kidSave&&!FAM.need),dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
+window.OREN={sfFiles:()=>Object.keys(SF.buf).length>0,sfDemo,partReset,restoreTake:o=>restoreTake(o),/* #4492 the backup import replaces the whole save */evPz,/* #3946 total pause-button time, for round seconds */freed,backTo:()=>{if(backTo){hushSoft();backTo();}},/* #2794 the parent skip chip moves on in a path (the ‹ button goes home) */MERGE,quiet,later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,diagSnap,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,adultOn,adultSet,evFlush,evBuf:()=>EV.buf.slice(),evAttOf:m=>EV.attOf[m]||'',evAttClaim,evSyncOut,evCoach,evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid,st:evStat(),ss:EV.ssOk,landed:EV.landed,err:EV.err};},famNow,paResumeNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,musicLow,say,hush,hushSoft,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famNeed:()=>!!(FAM.need||FAM.dev==='0'),famPull,famHist,famRestore,famReady:()=>!!(FAM.on&&!kidSave&&!FAM.need),dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
   autoAgain:()=>{AUTO.wait=!!sayNow;AUTO.at=Date.now()-300;},/* #1528 the screen's auto-read check runs again (the friend gave up his claim) */get navBack(){return navBack;},set sayNow(v){sayNow=v;AUTO.gen++;},get sayNow(){return sayNow;},hud:html=>{$('#hudMid').innerHTML=html;document.body.classList.toggle('act',!document.body.classList.contains('inpar')&&/class="chip"/.test(html));},resetAll:keep=>{const snd=save.snd,rst=save.rst;save=blank();save.snd=snd;if(rst)save.rst=Math.max(Date.now(),rst+1);/* #4492 a save that was restored keeps a restore stamp, a higher one: the family copy (older stamp) is ignored at the next sync and the other devices take the reset; without a stamp the restored family copy would take the old save back */Object.assign(save,keep||{});persist();renderStart();},on:(e,f)=>{(BUS[e]=BUS[e]||[]).push(f);},emit,blank};
-window.__oren4={entryWorld,amb,ambSync,MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,questionHTML,PVB,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,startTraining,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
+window.__oren4={entryWorld,amb,ambSync,MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,SF,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,questionHTML,PVB,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,startTraining,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
 /* #44 a finished task is not reopened */
 window.OREN.on('tlDone',()=>herePut(null));window.OREN.on('levelDone',()=>herePut(null));
 })();
@@ -6911,6 +6923,7 @@ function partsTab(box){const st=SET();const g=st.grad;
   const ws=sec(box,'עולמות החשבון','<div class="pnote">עולם כבוי לא מופיע במפה, וגם לא נדרש כדי להגיע לקרב האחרון.</div>');const wr=h('div','popt');
   O.WORLDS.filter(w=>w.id!=='fin').forEach(w=>{const on=!st.offW[w.id];wr.appendChild(toggle(on,w.name,()=>{if(on)st.offW[w.id]=1;else delete st.offW[w.id];}));});ws.appendChild(wr);
   const os=sec(box,'עוד');const r4=h('div','popt','<span>משימות היום:</span>');r4.appendChild(toggle(!st.noDaily,st.noDaily?'כבוי':'פועל',()=>{st.noDaily=st.noDaily?0:1;}));os.appendChild(r4);const r4b=h('div','popt','<span>ביקורים של החברים:</span>');r4b.appendChild(toggle(!st.noTrio,st.noTrio?'כבוי':'פועל',()=>{st.noTrio=st.noTrio?0:1;}));os.appendChild(r4b);/* #1558 */
+  if(O.sfFiles()){const r=h('div','popt sfxab','<span>צלילי המשחק (לחיצה משמיעה ובוחרת):</span>');[['old','▶ ישנים'],['new','▶ חדשים']].forEach(([v,l])=>r.appendChild(toggle((st.sfx||'new')===v,l,()=>{st.sfx=v;O.sfDemo();})));os.appendChild(r);}/* #5766 */
   const r5=h('div','popt','<span>כל השלבים פתוחים (בלי לחכות לכוכבים):</span>');r5.appendChild(toggle(!!st.all,st.all?'פתוח':'כבוי',()=>{st.all=!st.all;}));os.appendChild(r5);}
 /* --- progress: skip / reset / gems --- */
 function armBtn(lbl,cls,fn,tab){const b=h('button','pchip '+(cls||''),lbl);let arm=0;b.onclick=()=>{if(Date.now()-arm>3000){arm=Date.now();b.textContent='בטוחים? לחצו שוב';b.classList.add('arm');return;}fn();O.persist();sfx.ok(1);panel(tab||'prog');};return b;}
@@ -8466,8 +8479,8 @@ function showTopic(dm){const r=day(),d=DOM(dm);r.sug[dm]=1;O.persist();
   return chooser('',dm,topicHead(d),TOPSUB);}
 const TOPSUB='רוֹצֶה לְנַסּוֹת גַּם מַשֶּׁהוּ אַחֵר?';
 function topicHead(d){return d.id==='arcade'?'שִׂחַקְנוּ הַמּוֹן בָּאַרְקֵייד הַיּוֹם!':`עָשִׂינוּ הַמּוֹן ${d.w} הַיּוֹם!`;}
-/* #266 the chooser's fixed clips, for pregen */
-T.addChoices&&T.addChoices(DOMS.map(d=>d.n).concat(['לְהַמְשִׁיךְ לְשַׂחֵק']));T.addSay&&T.addSay(DOMS.map(d=>topicHead(d)+' '+TOPSUB));
+/* #266 the chooser's fixed clips, for pregen; #6013 a free topic is never suggested (topicDue), so it has no line */
+T.addChoices&&T.addChoices(DOMS.map(d=>d.n).concat(['לְהַמְשִׁיךְ לְשַׂחֵק']));T.addSay&&T.addSay(DOMS.filter(d=>!d.free).map(d=>topicHead(d)+' '+TOPSUB));
 H.showTopic=showTopic;
 
 /* ---------- #1727 the game never locks by itself: it asks the parent (a phone notification: לנעול / לא לנעול / לנדנד); no answer = no lock ----------
@@ -9882,8 +9895,8 @@ function run(ids,back,then){ids=ids.slice();if(!ids.length)return then();const i
     window.__quiz={ans:0,get i(){return i;},wrap};O.sayNow=T.spk?T.spk(c.t):c.t;
     T.setKey(e=>{if(e.key==='Enter'||e.key===' ')go.click();});
     if(window.FRIEND&&window.FRIEND.mount)window.FRIEND.mount();
-    setTimeout(async()=>{const se=card.querySelector('.sent');if(!card.isConnected||!se)return;
-      if(T.readEl)await T.readEl(se);else O.say(T.spk?T.spk(c.t):c.t);if(card.isConnected&&c.after)c.after(card);},D(400));};
+    const here=O.sameScr();T.stay(card,async()=>{const se=card.querySelector('.sent');if(!se)return;
+      if(T.readEl)await T.readEl(se);else O.say(T.spk?T.spk(c.t):c.t);if(here()&&card.isConnected&&c.after)c.after(card);},D(400));};
   show();}
 /* window.__lessons === false (set by the test browsers, tests/mute.js): no lessons, straight to the activity */
 api.first=(ids,back,then)=>window.__lessons===false?then():run(list(ids).filter(id=>!api.seen(id)),back,then);
@@ -10145,7 +10158,8 @@ function spell(back,L0){const L=L0||level('spell',3);const pool=shuffle(WD.filte
       else wrong(b);}
     const nextT=()=>k<need.length?[...row.children].find(x=>!x.disabled&&x.dataset.c===need[k]):null;
     function complete(g){gems+=g;if(g){O.addGems(g,card);O.floatText(card,'+'+g);}sfx.ok(i);card.querySelector('.slots').outerHTML=`<div class="bigw gp-done">${w.w}</div>`;sayW(w);
-      setTimeout(()=>{if(!card.isConnected)return;i++;if(i<pool.length)run();else{T.setKey(null);T.finishAct('spell-'+L,err,lets,gems,back,()=>spell(back,L));}},D(g?1500:4200));}
+      const result=i===pool.length-1?T.settleCard('spell-'+L,err,lets,gems,back,()=>spell(back,L)):null;
+      T.stay(card,()=>{i++;if(result){T.setKey(null);result();}else run();},D(g?1500:4200));}
     function wrong(b){err++;miss++;sfx.no();if(b){b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');
         if(k===need.length-1&&FINAL[need[k]]===b.dataset.c)fb.innerHTML=`בְּסוֹף מִלָּה כּוֹתְבִים <b>${need[k]}</b> (אוֹת סוֹפִית)`;}
       if(miss>=2){if(HB&&!HB.step)HB.offer();else if(!HB||HB.step>=3){const t=nextT();if(t)t.classList.add('show');}}}
@@ -11335,7 +11349,7 @@ function pw(back){const L=level('word');T.quiz({adj:adjOf('word','read-pw',L,()=
 function wp(back){const L=level('word');T.quiz({adj:adjOf('word','read-wp',L,()=>wp(back)),id:'rb2-wp-'+L,title:'אֵיזוֹ תְּמוּנָה?',bg:'city',back,n:5,gen:withAsked(()=>{const w=lvPick(withPic,L,null,'rb-word',wk);const ds=[];
   for(const x of shuffle(withPic)){if(ds.length>=3)break;if(x!==w&&x.pic!==w.pic&&!R.near(x,w)&&!ds.some(d=>R.near(d,x)))ds.push(x);}const opts=shuffle([w,...ds]);
   return {pr:`<div class="bigw">${w.w}</div><div class="qq">${UI.wp}</div>`,opts:opts.map(x=>pic(x.pic)),ans:opts.indexOf(w),cls:'picb',reveal:()=>say(w.w),key:w.w,bank:'rb-word'};})});}
-/* tap tiles in order (syllables, letters or words); calls done(errors, gems). o.unit = 'syl'|'let'|'word', o.whole = the word/sentence.
+/* tap tiles in order (syllables, letters or words); done(errors, gems) returns the delayed step. o.unit = 'syl'|'let'|'word', o.whole = the word/sentence.
    #1561 the help ladder: 1-2 the generic hints, 3 the next tile glows, 4 the whole answer with a short explanation (counts as a mistake, no gems). */
 /* G4: o.tip = one short instruction line at the top of the card, spoken with the word (no 🔊 of its own); G3: letter tiles in balanced rows (4 = 2x2, 7 = 4+3) */
 function tiles(s,o,done){let k=0,err=0,miss=0,HB=null;s.innerHTML='';if(o.tip)O.sayNow=T.spk(o.tip)+'. '+(O.sayNow||'');const card=h('div','prq tqc',`${o.tip?`<div class="qq tqi">${o.tip}</div>`:''}${o.head||''}<div class="slots">${o.need.map(()=>'<span class="slot2"></span>').join('')}</div>`);
@@ -11347,7 +11361,7 @@ function tiles(s,o,done){let k=0,err=0,miss=0,HB=null;s.innerHTML='';if(o.tip)O.
   if(O.evQ)O.evQ(o.whole||o.need.join(' '),{m:o.m||'',lv:o.lv|0});
   const nextT=()=>k<o.need.length?[...row.children].find(y=>!y.disabled&&y.dataset.t===o.need[k]):null;
   const fill=(j,x)=>{const sl=card.querySelectorAll('.slot2')[j];sl.textContent=x;sl.classList.add('on');};
-  const complete=g=>{if(O.evAns)O.evAns(!err,{m:o.m||'',lv:o.lv|0,x:err});sfx.ok(1);card.querySelector('.slots').classList.add('flash');if(g){O.addGems(g,card);O.floatText(card,'+'+g);}if(o.end)o.end(card);setTimeout(()=>{if(card.isConnected)done(err,g);},D(g?1400:4200));};
+  const complete=g=>{if(O.evAns)O.evAns(!err,{m:o.m||'',lv:o.lv|0,x:err});sfx.ok(1);card.querySelector('.slots').classList.add('flash');if(g){O.addGems(g,card);O.floatText(card,'+'+g);}if(o.end)o.end(card);T.stay(card,done(err,g),D(g?1400:4200));};
   function tap(b){if(b.disabled||k>=o.need.length)return;const x=b.dataset.t;
     if(x===o.need[k]){fill(k,x);b.disabled=true;b.classList.add('ok');k++;miss=0;sfx.pop(k);fb.textContent='';row.querySelectorAll('.show').forEach(y=>y.classList.remove('show'));
       if(k===o.need.length)complete(HB&&HB.step?1:2);}
@@ -11368,7 +11382,7 @@ function build(back){const L=level('word');const pool=[],nW=6;for(let t=0;pool.l
   const band=()=>{if(!window.LEARN||!LEARN.bandRound||!rd.length)return;try{const r=LEARN.bandRound('rb2-word',{n:rd.length,ok:rd.filter(x=>x[0]).length,ms:rd.map(x=>x[1]),max:MAX.word,base0:L,base1:baseLevel('word'),lv:L});
     if(r&&r.to!==r.from){const D2=window.DAYLOG,d=new Date();if(D2&&D2.add)D2.add(O.today(),[d.getHours()*60+d.getMinutes(),'read-build',0,0,0,0,'l',{lc:r.to>r.from?'u':'d',lv:r.to}]);O.persist();}}catch(x){}};
   const run=()=>{const w=pool[i];T.hudT('בּוֹנִים מִלָּה',T.progressBar(i,pool.length));O.sayNow=T.spk(w.w);t0=Date.now();
-    tiles(s,{m:'rb2-build-'+L,need:w.syl,tiles:w.syl,unit:'syl',whole:w.w,head:w.pic?pic(w.pic,1):'',play:()=>say(w.w),tip:UI.build,end:()=>say(w.w)},(e,g)=>{err+=e;gems+=g|0;rd.push([!e,Date.now()-t0]);if(window.LEARN)try{LEARN.seen('rb-word',w.w,!e,false);}catch(x){}i++;if(i<pool.length)run();else{T.finishAct('rb2-build-'+L,err,pool.length,gems,back,()=>build(back));band();}});
+    tiles(s,{m:'rb2-build-'+L,need:w.syl,tiles:w.syl,unit:'syl',whole:w.w,head:w.pic?pic(w.pic,1):'',play:()=>say(w.w),tip:UI.build,end:()=>say(w.w)},(e,g)=>{err+=e;gems+=g|0;rd.push([!e,Date.now()-t0]);if(window.LEARN)try{LEARN.seen('rb-word',w.w,!e,false);}catch(x){}i++;if(i<pool.length)return run;const result=T.settleCard('rb2-build-'+L,err,pool.length,gems,back,()=>build(back));band();return result;});
     if(!w.pic)O.later(D(300),()=>say(w.w),'word');};run();}
 function sent(back){const L=level('sent');const mine=shuffle(R.ownSents(T.ownWords?T.ownWords():null));/* #1000 questions 2 and 4 of the round are the parent's own words, once each, when there are any */
   T.quiz({adj:adjOf('sent','read-sent',L,()=>sent(back)),id:'rb2-sent-'+L,title:'קוֹרְאִים מִשְׁפָּט',bg:'city',back,n:5,gen:i=>{const o=i===1?mine[0]:i===3?mine[1]:null;/* pick, never consume: the quiz may call gen() several times per question and skip keys asked today */if(o){const opts=shuffle([o.a,...o.ds]);
@@ -11397,16 +11411,16 @@ const DIST='בגדזלמנרתפסקשצ'.split('');
 function extraLetters(need,n){const out=[];const last=need[need.length-1];if(R.FINAL[last]&&!need.includes(R.FINAL[last]))out.push(R.FINAL[last]);
   for(const c of shuffle(DIST)){if(out.length>=n)break;if(!need.some(x=>R.sameSound(x,c))&&!out.some(x=>R.sameSound(x,c)))out.push(c);}return out;}
 function mix(back){const L=level('mix');const plan=mixPlan(L);let i=0,err=0,gems=0;O.setScreen('sTal','meadow',back);const s=$('#sTal');
-  const next=(e,g)=>{gems+=g|0;const [kind,it]=plan[i];if(kind!=='order'&&window.LEARN)try{LEARN.seen('rb-write',mixKey(kind,it),!e,false);}catch(x){}err+=e;i++;if(i<plan.length)run();else{T.setKey(null);T.finishAct('rb2-mix-'+L,err,plan.length*2,gems,back,()=>mix(back));}};
+  const next=(e,g)=>{gems+=g|0;const [kind,it]=plan[i];if(kind!=='order'&&window.LEARN)try{LEARN.seen('rb-write',mixKey(kind,it),!e,false);}catch(x){}err+=e;i++;if(i<plan.length)return run;const result=T.settleCard('rb2-mix-'+L,err,plan.length*2,gems,back,()=>mix(back));return ()=>{T.setKey(null);result();};};
   const run=()=>{const [kind,it]=plan[i];T.hudT('כּוֹתְבִים',T.progressBar(i,plan.length));
     if(kind==='copy'){O.sayNow=T.spk(it.w);tiles(s,{need:it.letters,whole:it.w,tiles:[...it.letters,...extraLetters(it.letters,L<3?1:2)],head:`${pic(it.pic)}<div class="bigw">${it.w}</div>`,tip:UI.copy,big:1,fin:1,end:()=>say(it.w)},next);}
     else if(kind==='dict'){O.sayNow=T.spk(it.w);tiles(s,{need:it.letters,whole:it.w,tiles:[...it.letters,...extraLetters(it.letters,2)],head:`${pic(it.pic)}<div class="gp-ear" style="font-size:44px">👂</div>`,play:()=>say(it.w),tip:UI.dict,big:1,fin:1,
-      end:c=>{c.querySelector('.slots').outerHTML=`<div class="bigw">${it.w}</div>`;say(it.w);}},next);O.later(D(350),()=>{if(s.isConnected)say(it.w);},'word');}
+      end:c=>{c.querySelector('.slots').outerHTML=`<div class="bigw">${it.w}</div>`;say(it.w);}},next);const card=s.firstElementChild;O.later(D(350),()=>{if(card.isConnected)say(it.w);},'word');}
     else if(kind==='order'){O.sayNow=T.spk(UI.order);tiles(s,{need:it.words,tiles:it.words,unit:'word',whole:it.t,head:`<div class="qq">${UI.order}</div>`,end:()=>say(it.t)},next);}
     else{O.sayNow=T.spk(UI.miss);s.innerHTML='';let tries=0;const card=h('div','prq tqc',`${pic(it.pic)}<div class="bigw">${it.show}</div><div class="qq">${UI.miss}</div>`);
       const pb=h('button','hintbtn',ICON.say+'<span>הַשְׁמַע</span>');pb.onclick=()=>say(it.w);card.appendChild(pb);s.appendChild(card);
       const row=h('div','chs');const fb=h('div','lcap','');const ops=shuffle(it.opts.slice());let lock=false,HB=null;
-      const win=g=>{lock=true;card.querySelector('.bigw').textContent=it.w;say(it.w);[...row.children].forEach(x=>x.disabled=true);setTimeout(()=>{if(card.isConnected)next(tries,g);},D(g?1500:4200));};
+      const win=g=>{lock=true;card.querySelector('.bigw').textContent=it.w;say(it.w);[...row.children].forEach(x=>x.disabled=true);T.stay(card,next(tries,g),D(g?1500:4200));};
       ops.forEach(c=>{const b=h('button','chb tx big2',c);b.onclick=()=>{if(b.disabled||lock)return;
         if(c===it.ans){b.classList.add('ok');sfx.ok(1);const g=tries||(HB&&HB.step)?1:2;O.addGems(g,b);O.floatText(b,'+'+g);win(g);}
         else{tries++;b.classList.add('bad');b.disabled=true;sfx.no();if(R.FINAL[it.ans]===c)fb.innerHTML=`${UI.finHint}: <b>${it.ans}</b>`;if(tries>=2&&HB)HB.offer();}};row.appendChild(b);});
@@ -11419,7 +11433,7 @@ function mix(back){const L=level('mix');const plan=mixPlan(L);let i=0,err=0,gems
 function nextPaper(){const L=level('paper');const at=R.writing.paper.filter(p=>p.lv===L);return at.find(p=>!st('rb2-pp-'+p.id))||pick(at);}
 function paperTask(back,k){const p=k!=null?R.writing.paper[k]:nextPaper();O.setScreen('sTal','meadow',back);T.hudT(UI.paperTake);const s=$('#sTal');
   const step1=()=>{s.innerHTML='';O.sayNow=T.spk(p.t);s.appendChild(h('div','prq tqc',`<div style="font-size:64px">📝✏️</div><div class="sent">${p.t}</div>`));
-    const row=h('div','btnrow');const go=h('button','bigbtn',SPR.star+`<span>${UI.paperGo}</span>`);go.onclick=step2;row.appendChild(go);s.appendChild(row);O.later(D(300),()=>{if(s.isConnected)say(p.t);},'q');};
+    const row=h('div','btnrow');const go=h('button','bigbtn',SPR.star+`<span>${UI.paperGo}</span>`);go.onclick=step2;row.appendChild(go);s.appendChild(row);const card=s.firstElementChild;O.later(D(300),()=>{if(card.isConnected)say(p.t);},'q');};
   const step2=()=>{s.innerHTML='';const ex=R.examples(p.ex,4);O.sayNow=T.spk(UI.paperChk+' '+p.chk.join('. '));
     s.appendChild(h('div','prq tqc',`<div class="lsent">${p.t}</div><div class="qq">${UI.paperChk}</div>${p.chk.map(c=>`<div class="sent">✔️ ${c}</div>`).join('')}${ex.length?`<div class="lsent">${UI.paperEx} ${ex.join(' · ')}</div>`:''}${p.par?`<div class="qq">👨‍👩‍👦 ${UI.paperPar}</div>`:''}`));
     const row=h('div','btnrow');const ok=h('button','bigbtn',SPR.star+`<span>${p.par?UI.paperParOk:UI.paperOk}</span>`);
@@ -11586,19 +11600,20 @@ const flash=(k,c)=>{k.classList.remove('ok','bad');void k.offsetWidth;k.classLis
 
 /* ---------- one runner for all four activities ---------- */
 let CUR=null;
-function lesson(key,qs,back){const [id,title,max]=ALL[key];const lvl=ST()[key];let i=0,err=0,gems=0,items=0;qs.forEach(q=>{items+=q.items||1;});
+function lesson(key,qs,back){const [id,title,max]=ALL[key];const lvl=ST()[key];let i=0,err=0,gems=0,items=0,busy=false;qs.forEach(q=>{items+=q.items||1;});
   O.setScreen('sTal','final',back);const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq m2');s.appendChild(wrap);
   if(key==='rhy'&&window.LESSONS)s.appendChild(window.LESSONS.againBtn(rhyLessons(),back,()=>rhyRun(back)));
   if(key==='read'&&window.LESSONS)s.appendChild(window.LESSONS.againBtn('mus-staff',back,()=>readRun(back)));
   const sk=skAt(key,lvl);if(KN)KN.begin('music',()=>wrap.isConnected&&!s.hidden);
-  const show=()=>{const q=qs[i];if(O.evQ)O.evQ(id+'|'+i+':'+q.k,{m:id,lv:lvl});/* #1924 question event: ids and numbers only */T.hudT(title,T.progressBar(i,qs.length));wrap.innerHTML='';T.setKey(null);CUR=KIND[q.k](q,wrap,(e,first,el)=>{if(KN&&(q.rv||sk))KN.hit(q.rv||sk.id,!!first);done(e,first,el);});};
-  function done(e,first,el){if(O.evAns)O.evAns(!!first,{m:id,lv:lvl,tr:e|0});err+=e;const g=first?2:e>=2&&!el?0:1;if(g){gems+=g;O.addGems(g,el||wrap);O.floatText(el||wrap,'+'+g);}
-    setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i<qs.length)show();else finish();},D(e>=2?2200:1300));}
-  function finish(){CUR=null;T.setKey(null);const st=err<=Math.max(1,items*.1)?3:err<=Math.max(3,items*.3)?2:1;const up=st>=2&&lvl<max;const m2=ST();if(up)m2[key]=lvl+1;if(KN)KN.end('music');
+  const show=()=>{busy=false;const q=qs[i];if(O.evQ)O.evQ(id+'|'+i+':'+q.k,{m:id,lv:lvl});/* #1924 question event: ids and numbers only */T.hudT(title,T.progressBar(i,qs.length));wrap.innerHTML='';T.setKey(null);CUR=KIND[q.k](q,wrap,done);};
+  function done(e,first,el){if(busy)return;busy=true;const q=qs[i];if(KN&&(q.rv||sk))KN.hit(q.rv||sk.id,!!first);if(O.evAns)O.evAns(!!first,{m:id,lv:lvl,tr:e|0});err+=e;const g=first?2:e>=2&&!el?0:1;if(g){gems+=g;O.addGems(g,el||wrap);O.floatText(el||wrap,'+'+g);}
+    const result=i===qs.length-1?settle():null;
+    T.stay(wrap,()=>{i++;if(result){CUR=null;T.setKey(null);result();}else show();},D(e>=2?2200:1300));}
+  function settle(){const st=err<=Math.max(1,items*.1)?3:err<=Math.max(3,items*.3)?2:1;const up=st>=2&&lvl<max;const m2=ST();if(up)m2[key]=lvl+1;if(KN)KN.end('music');
     /* #615 a good play round (not free play) counts toward the theory; the round that opens it says so */
     let opened=false;if(PLAY[key]&&key!=='song'&&st>=2){opened=m2.good===GOOD-1;m2.good++;O.persist();}
     const bonus=5+st*2;O.addGems(bonus);T.record(id,st);
-    T.result({title:{read:'קוֹרֵא תָּוִים אַלּוּף!',ear:'אֹזֶן מְצֻיֶּנֶת!',rhy:'מְתוֹפֵף אַלּוּף!',mel:'נִגַּנְתָּ מֵהַתָּוִים!',hl:'אֹזֶן מְצֻיֶּנֶת!',cp:'מְתוֹפֵף אַלּוּף!',mem:'זִכָּרוֹן מְצֻיָּן!',song:'אֵיזֶה שִׁיר יָפֶה!'}[key],
+    return ()=>T.result({title:{read:'קוֹרֵא תָּוִים אַלּוּף!',ear:'אֹזֶן מְצֻיֶּנֶת!',rhy:'מְתוֹפֵף אַלּוּף!',mel:'נִגַּנְתָּ מֵהַתָּוִים!',hl:'אֹזֶן מְצֻיֶּנֶת!',cp:'מְתוֹפֵף אַלּוּף!',mem:'זִכָּרוֹן מְצֻיָּן!',song:'אֵיזֶה שִׁיר יָפֶה!'}[key],
       sub:opened?'פָּתַחְתָּ מִשְׂחֲקֵי תָּוִים חֲדָשִׁים!':key==='song'?'':m2[key]>lvl?`עָלִיתָ לְשָׁלָב ${m2[key]}!`:st>=2&&lvl===max?'סִיַּמְתָּ אֶת כָּל הַשְּׁלָבִים!':'',stars:st,gems:gems+bonus,back,again:()=>START[key](back)});}
   window.__quiz={get ans(){return CUR&&CUR.ans?CUR.ans():undefined;},get i(){return i;},get wrap(){return wrap;}};
   show();}
@@ -11622,7 +11637,7 @@ const KIND={
     const target=midiOf(q.i);let HB=null;const kb=keyboard(q.clef==='bass'?48:60,q.names,(m,k)=>{play(m);if(lock)return;
       if(m===target){lock=true;flash(k,'ok');sfx.ok(tries);done(tries,!tries&&!(HB&&HB.step),k);return;}
       tries++;flash(k,'bad');if(tries>=2)end();});
-    const end=()=>{lock=true;const c=kb.children[kb.idx(target)];c.classList.add('show');setTimeout(()=>play(target),D(500));if(HB)HB.answer();done(2,false,null);};
+    const end=()=>{lock=true;const c=kb.children[kb.idx(target)];c.classList.add('show');T.stay(wrap,()=>play(target),D(500));if(HB)HB.answer();done(2,false,null);};
     wrap.appendChild(kb);keyMap(kb);
     /* #1561 the help ladder: 1-2 the generic hints, 3 ANOTHER note solved together (never this one), 4 its key glows, counted up from דּוֹ */
     if(window.HELP&&HELP.button)HB=HELP.button(wrap,{topic:'know',get ans(){return kb.idx(target);},example:()=>simNote(q.i,q.clef),
@@ -11659,7 +11674,7 @@ const KIND={
     const lit=j=>{const g=card.querySelector(`.m2n[data-k="${j}"]`);if(g){g.classList.add('now');setTimeout(()=>g.classList.remove('now'),D(beat*BEATS[pat[j]]*.8));}};
     const hit=()=>{dr.classList.remove('hit');void dr.offsetWidth;dr.classList.add('hit');drum();if(phase==='tap')taps.push(performance.now());};
     dr.onclick=hit;T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();hit();}});
-    const here=O.sameScr(),later=(f,ms)=>setTimeout(()=>{if(wrap.isConnected&&here())f();},D(ms));/* #1444 the beats stop when he leaves the screen */
+    const later=(f,ms)=>T.stay(wrap,f,D(ms));/* #1444 the beats stop when he leaves the screen */
     const judge=()=>{phase='idle';const tol=window.__fast?60:200;const used=new Set();let hits=0;
       on.forEach(o=>{const at=t0+o*D(beat);const k=taps.findIndex((t,j)=>!used.has(j)&&Math.abs(t-at)<tol);if(k>=0){used.add(k);hits++;}});
       const extra=taps.length-used.size;return hits===on.length&&extra===0;};
@@ -11677,7 +11692,7 @@ const KIND={
     const again=h('button','hintbtn',ICON.redo+'<span>שׁוּב</span>');card.appendChild(again);
     const dots=h('div','m2dots',on.map(()=>'<i></i>').join(''));const msg=h('div','lcap m2msg','');const dr=h('button','drum m2drum m2big','🥁');
     wrap.append(card,dots,msg,dr);O.sayNow='הקשב לקצב, ותופף אותו בדיוק כך.';
-    const here=O.sameScr(),later=(f,ms)=>setTimeout(()=>{if(wrap.isConnected&&here())f();},D(ms));/* #1444 the beats stop when he leaves the screen */
+    const later=(f,ms)=>T.stay(wrap,f,D(ms));/* #1444 the beats stop when he leaves the screen */
     const bump=()=>{dr.classList.remove('hit');void dr.offsetWidth;dr.classList.add('hit');drum();};
     const dot=(j,c)=>{const d=dots.children[j];if(d)d.className=c||'';};
     const demo=()=>{phase='demo';taps=[];clearTimeout(idle);again.disabled=true;[...dots.children].forEach(d=>d.className='');msg.textContent='הַקְשֵׁב...';
@@ -11689,7 +11704,7 @@ const KIND={
       msg.textContent='כִּמְעַט! '+(feel==='early'?'הָיָה קְצָת מֻקְדָּם. ':feel==='late'?'הָיָה קְצָת מְאֻחָּר. ':'')+'הַקְשֵׁב שׁוּב.';later(demo,1200);};
     /* t: the tap time (ms), for the tests; a real tap uses the clock */
     const hit=t=>{bump();if(phase!=='tap')return;taps.push(t==null?performance.now():t);dot(taps.length-1,'ok');clearTimeout(idle);
-      if(taps.length>=on.length)judge();else if(t==null)idle=setTimeout(()=>{if(wrap.isConnected)judge();},D(3*beat));};
+      if(taps.length>=on.length)judge();else if(t==null)idle=T.stay(wrap,judge,D(3*beat));};
     dr.onclick=()=>hit();again.onclick=()=>{if(phase==='tap')demo();};T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();hit();}});
     later(demo,700);
     return {on,beat:D(beat),hit,get phase(){return phase;},solve:()=>{if(phase==='judge')return;phase='judge';clearTimeout(idle);msg.textContent='מְעֻלֶּה! בְּדִיּוּק בַּקֶּצֶב.';done(tries,!tries,dr);}};},
@@ -11697,7 +11712,7 @@ const KIND={
   mem(q,wrap,done){const seq=q.seq,gap=650;let taps=[],err=0,phase='show';
     const card=h('div','prq tqc',`<div class="qq">הִסְתַּכֵּל וְהַקְשֵׁב, וְאָז לְחַץ בְּאוֹתוֹ סֵדֶר.</div>`);wrap.appendChild(card);O.sayNow='הסתכל והקשב, ואז לחץ באותו סדר.';
     const pads=h('div','chs m2pads');MEMKEYS.forEach((st,k)=>{const b=h('button','m2pad','');b.style.background=NCOL[st];b.onclick=()=>press(k);pads.appendChild(b);});wrap.appendChild(pads);
-    const here=O.sameScr(),later=(f,ms)=>setTimeout(()=>{if(wrap.isConnected&&here())f();},D(ms));/* #1444 the beats stop when he leaves the screen */
+    const later=(f,ms)=>T.stay(wrap,f,D(ms));/* #1444 the beats stop when he leaves the screen */
     const light=k=>{const b=pads.children[k];b.classList.remove('lit');void b.offsetWidth;b.classList.add('lit');play(midiOf(MEMKEYS[k]),.45);setTimeout(()=>b.classList.remove('lit'),D(400));};
     const show=()=>{phase='show';taps=[];seq.forEach((k,j)=>later(()=>light(k),400+j*gap));later(()=>{phase='tap';},400+seq.length*gap);};
     function press(k){if(phase!=='tap')return;light(k);taps.push(k);const r=memCheck(seq,taps);if(r==='more')return;
@@ -11713,8 +11728,8 @@ const KIND={
     const light=k=>{const b=pads.children[k];b.classList.remove('lit');void b.offsetWidth;b.classList.add('lit');setTimeout(()=>b.classList.remove('lit'),D(300));};
     function tap(k){if(lock)return;light(k);const m=midiOf(KS[k]);play(m,.5);notes.push({m,t:performance.now(),k});if(notes.length>=4)go.hidden=false;if(notes.length>=16)listen();}
     function listen(){if(lock||!notes.length)return;lock=true;go.hidden=true;const pl=songPlan(notes),sp=window.__fast?1/15:1;ST().mine=rhythmOf(notes);O.persist();
-      pl.forEach((x,j)=>{play(x.m,.5,1,x.at*sp);setTimeout(()=>{if(wrap.isConnected)light(notes[j].k);},x.at*sp*1000);});
-      setTimeout(()=>{if(wrap.isConnected){sfx.ok(2);done(0,true,go);}},(pl[pl.length-1].at*sp+.6*sp)*1000);}
+      pl.forEach((x,j)=>T.stay(wrap,()=>{play(x.m,.5);light(notes[j].k);},x.at*sp*1000));
+      T.stay(wrap,()=>{sfx.ok(2);done(0,true,go);},(pl[pl.length-1].at*sp+.6*sp)*1000);}
     go.onclick=listen;T.setKey(e=>{const k='ASDFG'.indexOf((e.code||'').replace('Key',''));if(k>=0&&!e.repeat){e.preventDefault();tap(k);}});
     return {notes,solve:()=>{while(notes.length<4)tap(notes.length%KS.length);listen();}};}};
 /* computer keyboard: A S D F G H J K = white keys from the lowest */
@@ -11769,7 +11784,7 @@ function melQs(){const L=MEL[ST().mel-1];return L.songs.map(song=>({k:'melody',s
 const LN=window.LESSONS;
 /* after the line is read: the note sounds for its length while one dot per beat lights up */
 const beats=card=>{const ds=[...card.querySelectorAll('.lcbeats i')];const q=D(600);play(60,ds.length*.6*.95);
-  ds.forEach((x,k)=>setTimeout(()=>{if(!card.isConnected)return;ds.forEach(y=>y.classList.remove('on'));x.classList.add('on');click(k===0);},k*q));
+  ds.forEach((x,k)=>T.stay(card,()=>{ds.forEach(y=>y.classList.remove('on'));x.classList.add('on');click(k===0);},k*q));
   setTimeout(()=>ds.forEach(y=>y.classList.remove('on')),ds.length*q+D(300));};
 const lenCard=(d,t)=>({art:()=>`${staffSVG([{i:0,d}],{one:true,minW:160})}<div class="lcbeats">${'<i></i>'.repeat(BEATS[d])}</div>`,t,after:beats});
 if(LN){LN.add('mus-len',{title:'כַּמָּה זְמַן נִמְשָׁךְ תָּו?',bg:'final',cards:[
@@ -11821,7 +11836,7 @@ function instrument(back){O.setScreen('sTal','final',back);const s=$('#sTal');s.
   const bump=()=>{view.classList.remove('hit');void view.offsetWidth;view.classList.add('hit');};
   go.onclick=()=>{if(busy)return;busy=true;go.disabled=true;const pl=instrPlan(ST().mine,pick),mine=window.__instr;window.__instr.plan=pl;
     pl.forEach(x=>setTimeout(()=>{if(!wrap.isConnected||!here())return;hit(x.voice);bump();mine.played.push(x.at);},x.at*sp*1000));
-    setTimeout(()=>{if(!wrap.isConnected)return;busy=false;go.disabled=false;sfx.ok(2);if(!played){played=true;T.record('mus3-inst',3);}},(pl[pl.length-1].at*sp+.7*sp)*1000);};
+    T.stay(wrap,()=>{busy=false;go.disabled=false;sfx.ok(2);if(!played){played=true;T.record('mus3-inst',3);}},(pl[pl.length-1].at*sp+.7*sp)*1000);};
   draw();window.__instr={pick,plan:null,played:[],go:()=>go.click()};}
 /* ---------- registration + parent info ---------- */
 const INST_ACT=['mus3-inst','בּוֹנִים כְּלִי נִגּוּן'];
@@ -12090,23 +12105,24 @@ const SHOW={n:0,shown:0,said:false,hold:0,quiet:false,id:0};
 /* #1765 the screen's auto-read (#398) must not cut the coach's story: while he talks the auto-read is held (__autoSaid in the future); the hold ends with the show, or on a tap (then the show ends quietly, no "now you") */
 function holdAuto(ms,wrap){const id=++SHOW.id;SHOW.quiet=false;SHOW.hold=Date.now()+ms;window.__autoSaid=SHOW.hold;
   const rel=()=>{if(SHOW.id===id&&SHOW.hold){SHOW.hold=0;window.__autoSaid=Date.now();}};
-  SHOW.release=rel;setTimeout(rel,ms);
+  SHOW.release=rel;T.stay(wrap,rel,ms);
   if(wrap)wrap.addEventListener('pointerdown',()=>{if(SHOW.hold){SHOW.quiet=true;rel();}},{once:true});}
 function litShow(el,sqs,then){SHOW.n=sqs.length;SHOW.shown=0;SHOW.said=false;let k=0;const id=SHOW.id;
   const last=()=>{SHOW.said=true;if(SHOW.id!==id||SHOW.quiet){if(then)then();return;}if(SHOW.release)SHOW.release();coachSay(NOW);if(then)then();setTimeout(()=>el.querySelectorAll('.cq.lit').forEach(c=>c.classList.remove('lit')),D(1200));};
-  const step=()=>{if(!el.isConnected||SHOW.quiet||SHOW.id!==id)return;if(k>=sqs.length)return last();const c=el.querySelector(`.cq[data-s="${sqs[k++]}"]`);if(c)c.classList.add('lit');SHOW.shown=k;setTimeout(step,D(450));};
-  setTimeout(step,D(600));}
+  const step=()=>{if(SHOW.quiet||SHOW.id!==id)return;if(k>=sqs.length)return last();const c=el.querySelector(`.cq[data-s="${sqs[k++]}"]`);if(c)c.classList.add('lit');SHOW.shown=k;T.stay(el,step,D(450));};
+  T.stay(el,step,D(600));}
 
 /* ---------- a short lesson = a few tasks; each task calls done(errors) once ---------- */
 let CUR=null;
 function lesson(id,title,tasks,back,opts={}){let i=0,err=0,gems=0;EVM.md='lesson';EVM.ls=id;O.setScreen('sTal','valley',back);const s=$('#sTal');s.innerHTML='';const wrap=h('div','tq cz');s.appendChild(wrap);if(opts.coach)coach(opts.coach);
   const show=()=>{T.hudT(title,T.progressBar(i,tasks.length));wrap.innerHTML='';EVM.po='';EVM.t0=Date.now();CUR=tasks[i](wrap,done);};
   function done(e,el){err+=e;if(e>0)ev('cwrong',{q:i,n:e});const g=e?(e>=2?0:1):2;if(g){gems+=g;O.addGems(g,el||wrap);O.floatText(el||wrap,'+'+g);}
-    setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i<tasks.length)show();else finish();},D(e>=2?2200:1400));}
-  function finish(){CUR=null;const n=tasks.length;const st=err<=Math.max(1,n*.1)?3:err<=Math.max(3,n*.3)?2:1;const bonus=5+st*2;O.addGems(bonus);
+    const result=i===tasks.length-1?settle():null;
+    T.stay(wrap,()=>{i++;if(result){CUR=null;result();}else show();},D(e>=2?2200:1400));}
+  function settle(){const n=tasks.length;const st=err<=Math.max(1,n*.1)?3:err<=Math.max(3,n*.3)?2:1;const bonus=5+st*2;O.addGems(bonus);
     const was=fin0(id);let sub=opts.onEnd?opts.onEnd(st)||'':'';T.record(id,st);if(id!=='chess-moves'&&ACTS.some(a=>a.id===id&&!a.long))tryNote(ST(),id,st,O.today());
     if(!was&&STICK[id]&&fin0(id)){const sl=stickLine(id);sub=sub?sub+' '+sl:sl;}   /* #1750 a new sticker the first time a chapter is done */
-    T.result({title:opts.done||'כָּל הַכָּבוֹד!',sub,stars:st,gems:gems+bonus,back,again:opts.again});}
+    return ()=>T.result({title:opts.done||'כָּל הַכָּבוֹד!',sub,stars:st,gems:gems+bonus,back,again:opts.again});}
   window.__quiz={get ans(){return CUR&&CUR.ans?CUR.ans():undefined;},get i(){return i;},get wrap(){return wrap;}};
   show();if(opts.coach){if(CUR&&CUR.el&&CUR.lit&&CUR.lit.length){holdAuto(8000+CUR.lit.length*D(450)+D(1200),wrap);litShow(CUR.el,CUR.lit);}else{holdAuto(8000,wrap);SHOW.n=0;SHOW.said=true;coachSay(NOW);}}}
 const prompt=(wrap,html,sub)=>{const c=h('div','prq tqc czq',`<div class="qq">${html}</div>${sub?`<div class="czsub">${sub}</div>`:''}`);wrap.appendChild(c);say(html+(sub?' '+sub:''));return c;};
@@ -12209,8 +12225,8 @@ function demo(u,back,go){O.setScreen('sTal','valley',back);T.hudT(NM[u][0]);cons
   const b=empty();const sq=u==='P'?sqOf('d2'):sqOf('d4');b[sq]=u;const card=h('div','prq tqc czq',`<div class="czhead">${piece(u)}<b>${NM[u][1]}</b></div><div class="qq">${RULE[u]}</div>`);wrap.appendChild(card);
   const el=boardEl(null);el.classList.add('sm');paint(el,b,{sel:sq});wrap.appendChild(el);say(RULE[u]);coach(COACH[u]);
   /* the move is shown on the board: the squares light up one after the other, then the friend says "now you" */
-  const sqs=[...reach(b,sq)];const shown=new Set();let k=0;const step=()=>{if(!el.isConnected)return;if(k<sqs.length){shown.add(sqs[k++]);paint(el,b,{sel:sq,dots:shown});O.later?O.later(D(220),step,'czdemo'):setTimeout(step,D(220));}else coachSay(NOW);};
-  paint(el,b,{sel:sq});setTimeout(step,D(500));
+  const sqs=[...reach(b,sq)];const shown=new Set();let k=0;const step=()=>{if(!el.isConnected)return;if(k<sqs.length){shown.add(sqs[k++]);paint(el,b,{sel:sq,dots:shown});T.stay(el,step,D(220));}else coachSay(NOW);};
+  paint(el,b,{sel:sq});T.stay(el,step,D(500));
   const bt=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');bt.onclick=()=>{sfx.pop(2);go();};wrap.appendChild(bt);CUR={solve:()=>bt.click(),shown:()=>shown,total:sqs.length};}
 function runMoves(back){const cz=ST();const k=Math.min(cz.mv,ORDER.length-1);const u=ORDER[k];
   demo(u,back,()=>lesson('chess-moves',`אֵיךְ ${NM[u][1]} ${NM[u][2]?'זָזָה':'זָז'}`,[0,1,2,3].map(j=>moveTask(u,j)),back,{done:`עַכְשָׁו אַתָּה מַכִּיר אֶת ${NM[u][1]}!`,again:()=>runMoves(back),
@@ -12372,12 +12388,12 @@ function runGame(back,o={}){const cz0=ST(),sv=!o.fen&&!o.fresh?loadSave(cz0.rs):
     if(!prac){Object.assign(cz,levelAfter(cz,res));countGame(cz,res);clearSave(cz);}O.persist();   /* #2382 finished: the save is gone (on every device); a practice game never moves the level */
     const lv=cz.gl>lvl?LVL_UP:cz.gl<lvl?LVL_DOWN:'';
     const result=()=>T.result({title:res==='win'?'מָט! נִצַּחְתָּ!':res==='draw'?'תֵּיקוּ!':'הֶחָבֵר נִצֵּחַ הַפַּעַם.',sub:lv||(res==='lose'?'נְשַׂחֵק שׁוּב?':''),stars:st,gems:g,back,again:()=>prac?runPractice(back):runGame(back,{fresh:1,go:1})});
-    const rv=gameReview(rec);const tp=teachOf(rv);if(tp){cz.tp=tp;O.persist();}setTimeout(()=>{if(rv.best)showBest(back,rv,result);else result();},D(900));};
+    const rv=gameReview(rec);const tp=teachOf(rv);if(tp){cz.tp=tp;O.persist();}T.stay(wrap,()=>{if(rv.best)showBest(back,rv,result);else result();},D(900));};
   const after=()=>{const st=status(p);if(st==='mate')return end(p.t==='b'?'win':'lose'),true;if(st==='stale'||(p.ply|0)>=(prac?PRAC_MAX_PLY:GAME_MAX_PLY)||onlyKings(p.b))return end('draw',st==='stale'?'st':onlyKings(p.b)?'fp':'ml'),true;return false;};
   const mv=mover(el,()=>p,{dots:true,locked:()=>lock||p.t!=='w',last:()=>last,hint:()=>hs,onMove:(m)=>{if(!m){sfx.no();mv.draw();return;}
     const p0=p,kind=goodKind(p0,m);rec.push({p:p0,m});hs=null;
     p=make(p,m);last=[m.f,m.t];arrow.remove();sfx.pop(m.cap?4:2);mv.draw();if(kind)coachSay(PRAISE[kind]);if(after())return;lock=true;msg.textContent='הֶחָבֵר חוֹשֵׁב…';
-    setTimeout(()=>{if(!el.isConnected||over)return;const b=botMove(p,lvl);p=make(p,b);last=[b.f,b.t];sfx.pop(b.cap?1:0);lock=false;ev('cmove',{ok:1,by:'f',pc:b.pc.toLowerCase(),fr:sqName(b.f),to:sqName(b.t),po:''});EVM.t0=Date.now();mv.draw();if(after())return;msg.textContent=inCheck(p)?'שַׁח! הַצֵּל אֶת הַמֶּלֶךְ.':'תּוֹרְךָ.';if(!prac){cz.rs=toSave(p);O.persist();}},D(700));}});   /* #2382 saved after every full move: FEN + move count only */
+    T.stay(el,()=>{if(over)return;const b=botMove(p,lvl);p=make(p,b);last=[b.f,b.t];sfx.pop(b.cap?1:0);lock=false;ev('cmove',{ok:1,by:'f',pc:b.pc.toLowerCase(),fr:sqName(b.f),to:sqName(b.t),po:''});EVM.t0=Date.now();mv.draw();if(after())return;msg.textContent=inCheck(p)?'שַׁח! הַצֵּל אֶת הַמֶּלֶךְ.':'תּוֹרְךָ.';if(!prac){cz.rs=toSave(p);O.persist();}},D(700));}});   /* #2382 saved after every full move: FEN + move count only */
   /* the hint: the friend points at ONE of the kid's pieces ("maybe look at your knight?"); it never plays the move */
   const giveHint=()=>{if(lock||over||p.t!=='w')return null;const m=suggest(p);if(!m)return null;hints++;ev('chint',{hk:'g',sec:evSec(),n:hints});hs=m.f;arrow.remove();mv.draw();coachSay(hintLine(m.pc));return m;};
   hb.onclick=()=>{sfx.pop(1);giveHint();};
@@ -12473,7 +12489,7 @@ function tdemo(ch,back,go){O.setScreen('sTal','valley',back);T.hudT(ch.name);con
   wrap.appendChild(h('div','prq tqc czq',`<div class="qq">${ch.story}</div>`));coach(ch.story);
   const el=boardEl(null);el.classList.add('sm');paint(el,p.b);wrap.appendChild(el);
   const sqs=ch.demo.lit?ch.demo.lit.map(sqOf):litFor(p,m);
-  litShow(el,sqs,()=>setTimeout(()=>{if(!el.isConnected)return;const a=make(p,m);paint(el,a.b,{last:[m.f,m.t],chk:inCheck(a)?kingSq(a.b,a.t):null});},D(300)));
+  litShow(el,sqs,()=>T.stay(el,()=>{const a=make(p,m);paint(el,a.b,{last:[m.f,m.t],chk:inCheck(a)?kingSq(a.b,a.t):null});},D(300)));
   const bt=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');bt.onclick=()=>{sfx.pop(2);go();};wrap.appendChild(bt);CUR={solve:()=>bt.click(),demo:{p,m,sqs},coached:ch.id};}
 /* #2465 the hidden line of a discovered attack: a white rook/bishop/queen behind the moving piece (mv.f) that, once it moves, looks at a black piece. Returns [from,to] squares or null. */
 function hiddenLine(b,f){const D=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
@@ -12564,12 +12580,12 @@ function endTask(ch,pz){return (wrap,done)=>{evShow(pz.fen);const p0=fromFEN(pz.
     tried++;if(!m){errs++;sfx.no();msg.textContent='הַכְּלִי לֹא זָז כָּכָה.';mv.draw();helpAfter(hb,errs,4,end);return;}
     const a=make(p,m);
     if(status(a)==='stale'){errs++;nst++;lock=true;sfx.no();hs=null;paint(el,a.b,{last:[m.f,m.t]});msg.textContent=STALE_MSG;ev('cstale',{po:EVM.po,n:nst});if(!ch.once)coachSay(STALE_MSG);else if(!STALE_SAID){STALE_SAID=1;coach(STALE_MSG);}
-      setTimeout(()=>{if(!el.isConnected)return;lock=false;mv.draw();helpAfter(hb,errs,4,end);},D(2200));return;}
+      T.stay(el,()=>{lock=false;mv.draw();helpAfter(hb,errs,4,end);},D(2200));return;}
     if(!good().some(g=>g.f===m.f&&g.t===m.t)){errs++;sfx.no();msg.textContent='כִּמְעַט! נַסֵּה מַהֲלָךְ אַחֵר.';mv.draw();helpAfter(hb,errs,4,end);return;}
     hs=null;const was=p;p=a;moves++;lastM=[m.f,m.t];sfx.pop(m.cap?4:2);
     if(goalMet(was,m,a,goal)){lock=true;paint(el,p.b,{last:lastM,chk:inCheck(p)?kingSq(p.b,p.t):null});msg.textContent=ch.right;sfx.ok(errs);done(Math.max(errs>2?2:errs,helped(hb)),el);return;}
     lock=true;mv.draw();msg.textContent='הַמֶּלֶךְ הַשָּׁחֹר חוֹשֵׁב…';
-    setTimeout(()=>{if(!el.isConnected)return;const b=defend(p,goal,left());if(!b)return;p=make(p,b);lastM=[b.f,b.t];sfx.pop(b.cap?1:0);lock=false;mv.draw();msg.textContent=inCheck(p)?'שַׁח! הַמֶּלֶךְ שֶׁלְּךָ בְּסַכָּנָה, הַצֵּל אוֹתוֹ.':'תּוֹרְךָ.';},D(600));}});
+    T.stay(el,()=>{const b=defend(p,goal,left());if(!b)return;p=make(p,b);lastM=[b.f,b.t];sfx.pop(b.cap?1:0);lock=false;mv.draw();msg.textContent=inCheck(p)?'שַׁח! הַמֶּלֶךְ שֶׁלְּךָ בְּסַכָּנָה, הַצֵּל אוֹתוֹ.':'תּוֹרְךָ.';},D(600));}});
   mv.draw();wrap.appendChild(el);msg.textContent='תּוֹרְךָ.';
   const hb=boardHelp(wrap,{clue:()=>{const g=hintM();hs=g.f;mv.draw();const [,def,fem]=NM[g.pc.toUpperCase()];return pz.tip||ch.clue(def,fem);},answer:()=>{const g=hintM();const [,def,fem]=NM[g.pc.toUpperCase()];end();return ch.ans(def,fem);},wrong:()=>{if(!lock){if(ch.id!=='chess-rmate'||tried)errs++;/* #3128 no automatic exact move before a try of his own */msg.textContent='כִּמְעַט! נַסֵּה מַהֲלָךְ אַחֵר.';helpAfter(hb,errs,4,end);}}});
   return {el,pz,hb,K,goal,lit:[],get pos(){return p;},get hs(){return hs;},get moves(){return moves;},get stales(){return nst;},
@@ -12638,7 +12654,7 @@ function runDuo(back){O.setScreen('sTal','valley',back);T.hudT('מְשַׂחֲק
   const msg=h('div','lcap czmsg','');const el=boardEl(null);const hb=h('button','bigbtn plain sm czhint','רֶמֶז');wrap.append(msg,el,hb);
   const turn=()=>{hb.hidden=p.t!=='w';msg.textContent=(inCheck(p)?'שַׁח! ':'')+(p.t==='w'?'תּוֹרְךָ! אַתָּה הַלְּבָנִים.':'עַכְשָׁו תּוֹר אַבָּא אוֹ אִמָּא.');say(msg.textContent);};
   const end=(res,why)=>{if(over)return;over=true;ev('cgame',Object.assign({a:'end',res},gd(),res==='draw'&&why?{dr:why}:{}));hb.hidden=true;const st=res==='w'?3:2;const g=res==='w'?6:4;O.addGems(g);T.record('chess-duo',st);O.persist();
-    setTimeout(()=>{CUR=null;T.result({title:res==='w'?'מָט! נִצַּחְתָּ!':res==='b'?'מָט! הַפַּעַם אַבָּא אוֹ אִמָּא נִצְּחוּ.':'תֵּיקוּ!',sub:'מִשְׂחָק יָפֶה! נְשַׂחֵק שׁוּב?',stars:st,gems:g,back,again:()=>runDuo(back)});},D(900));};
+    T.stay(wrap,()=>{CUR=null;T.result({title:res==='w'?'מָט! נִצַּחְתָּ!':res==='b'?'מָט! הַפַּעַם אַבָּא אוֹ אִמָּא נִצְּחוּ.':'תֵּיקוּ!',sub:'מִשְׂחָק יָפֶה! נְשַׂחֵק שׁוּב?',stars:st,gems:g,back,again:()=>runDuo(back)});},D(900));};
   const mv=mover(el,()=>p,{dots:true,locked:()=>over,last:()=>last,hint:()=>hs,onMove:m=>{if(!m){sfx.no();mv.draw();return;}
     if(p.t==='w')kmv++;p=make(p,m);last=[m.f,m.t];hs=null;sfx.pop(m.cap?4:2);mv.draw();const st=status(p);
     if(st==='mate')return end(p.t==='b'?'w':'b');if(st==='stale'||(p.ply|0)>=DUO_MAX_PLY||onlyKings(p.b))return end('draw',st==='stale'?'st':onlyKings(p.b)?'fp':'ml');turn();}});
@@ -12711,9 +12727,9 @@ function safeGameTask(){return (wrap,done)=>{SAFE_TRACE.push('game');safeN=0;let
     rec.push({p,m});const ex=explain;clear();p=make(p,m);safeN++;last=[m.f,m.t];sfx.pop(m.cap?4:2);mv.draw();
     if(ex){const th=threatened(p,'w');if(th.length){hs=th[0];mv.draw();tell(SAFE_TXT.risk);}else tell(SAFE_TXT.safe);}
     if(after())return;lock=true;if(!ex)msg.textContent='הֶחָבֵר חוֹשֵׁב…';
-    setTimeout(()=>{if(!el.isConnected||over)return;const b=botMove(p,lvl);if(!b)return finish();hs=null;p=make(p,b);last=[b.f,b.t];sfx.pop(b.cap?1:0);lock=false;mv.draw();const st=status(p);if(st==='mate'||st==='stale'||onlyKings(p.b))return finish();if(!ex)msg.textContent=inCheck(p)?'שַׁח! הַצֵּל אֶת הַמֶּלֶךְ.':'תּוֹרְךָ.';},D(700));}});
+    T.stay(el,()=>{if(over)return;const b=botMove(p,lvl);if(!b)return finish();hs=null;p=make(p,b);last=[b.f,b.t];sfx.pop(b.cap?1:0);lock=false;mv.draw();const st=status(p);if(st==='mate'||st==='stale'||onlyKings(p.b))return finish();if(!ex)msg.textContent=inCheck(p)?'שַׁח! הַצֵּל אֶת הַמֶּלֶךְ.':'תּוֹרְךָ.';},D(700));}});
   function finish(){if(over)return;over=true;lock=true;clear();hb.hidden=true;const rv=gameReview(rec);msg.textContent=SAFE_TXT.end;
-    setTimeout(()=>{if(!wrap.isConnected)return;if(!rv.best){done(0);return;}SAFE_TRACE.push('review');wrap.innerHTML='';const r=rv.best,tip=TIP[rv.tip]||TIP.dev,t=bestLine(r.m.pc);
+    T.stay(wrap,()=>{if(!rv.best){done(0);return;}SAFE_TRACE.push('review');wrap.innerHTML='';const r=rv.best,tip=TIP[rv.tip]||TIP.dev,t=bestLine(r.m.pc);
       prompt(wrap,t,tip);coach(t+' '+tip);const b=boardEl(null);paint(b,r.p.b,{sel:r.m.f,good:new Set([r.m.t])});wrap.appendChild(b);
       const bt=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');bt.onclick=()=>{sfx.pop(2);done(0,b);};wrap.appendChild(bt);Object.assign(api,{safe:'review',best:r,tip,solve:()=>bt.click()});},D(900));}
   const giveHint=()=>{if(lock||over||p.t!=='w'||rung>=3)return null;rung++;hints++;const r=safeHint(p,rung,'bot');
@@ -12881,19 +12897,19 @@ function run(back,screen){
       if(guided){err++;setText(TEXT.nope);}else if(mustSet().size){err++;setText(TEXT.must);}else setText(TEXT.blocked);}}
   function doMove(m){st.busy=true;p=make(p,m);show({last:[m.f,m.t]});sfx.pop&&sfx.pop(2);if(m.caps.length)sfx.ok&&sfx.ok(0);
     if(p.t==='b')kidMoves++;
-    setTimeout(()=>{st.busy=false;after(m);},D(450));}
-  function after(m){if(!bd.isConnected)return;
-    if(guided){if(id==='cap1'){return setTimeout(()=>bd.isConnected&&run(back,'cap2'),D(500));}
-      return setTimeout(()=>bd.isConnected&&run(back,'game'),D(500));}
+    if(!guided&&id!=='demo'){const stuck=status(p)==='stuck';if(stuck||kidMoves>=24)return finish(stuck&&p.t==='b',D(450));}
+    T.stay(bd,()=>{st.busy=false;after();},D(450));}
+  function after(){
+    if(guided){if(id==='cap1'){return T.stay(bd,()=>run(back,'cap2'),D(500));}
+      return T.stay(bd,()=>run(back,'game'),D(500));}
     if(id==='demo')return;
-    if(status(p)==='stuck'||kidMoves>=24)return finish(status(p)==='stuck'&&p.t==='b');
-    if(p.t==='b'){setText(TEXT.wait);st.busy=true;setTimeout(()=>{st.busy=false;if(!bd.isConnected)return;const bm=botPick(p);if(!bm)return finish(true);doMove(bm);},D(700));}
+    if(p.t==='b'){setText(TEXT.wait);st.busy=true;T.stay(bd,()=>{st.busy=false;const bm=botPick(p);if(!bm)return finish(true);doMove(bm);},D(700));}
     else{setText(mustSet().size?TEXT.must:TEXT.game);}}
-  function finish(won){if(over)return;over=true;ST().done=1;if(glog)glog(won?'win':'lose');sfx.build&&sfx.build();
-    setTimeout(()=>bd.isConnected&&T.finishAct(GAME_ID,err,10,3,back,()=>run(back,'game'),won?TEXT.win:TEXT.end),D(600));}
+  function finish(won,delay=0){if(over)return;over=true;ST().done=1;if(glog)glog(won?'win':'lose');sfx.build&&sfx.build();
+    T.stay(bd,T.settleCard(GAME_ID,err,10,3,back,()=>run(back,'game'),won?TEXT.win:TEXT.end),delay+D(600));}
   if(id==='demo'){const P=POS.demo;p=fromRows(P.rows,'w');Object.assign(st,P);show();setText(TEXT.demo);
     const btn=h('button','ckn','הַמְשֵׁךְ');btn.hidden=true;btn.onclick=()=>run(back,'cap1');wrap.appendChild(btn);
-    setTimeout(()=>{if(!bd.isConnected)return;const m=moves(p)[0];p=make(p,m);show({last:[m.f,m.t]});sfx.ok&&sfx.ok(0);setText(TEXT.demo2);btn.hidden=false;},D(1800));}
+    T.stay(bd,()=>{const m=moves(p)[0];p=make(p,m);show({last:[m.f,m.t]});sfx.ok&&sfx.ok(0);setText(TEXT.demo2);btn.hidden=false;},D(1800));}
   else if(guided){const P=POS[id];p=fromRows(P.rows,'w');Object.assign(st,P);show();setText(id==='cap1'?TEXT.cap1:TEXT.cap2);}
   else{p=fromRows(START_ROWS,'w');show();setText(TEXT.game);glog=gameLog('checkers',bd,()=>over,()=>kidMoves);}
 }
@@ -13009,12 +13025,12 @@ function turnCtl(ui,st0,dice,o){const C={cands:turns(st0,dice),seq:[],cur:st0,se
   C.hint=null;
   C.tap=x=>{if(C.done)return;const ns=nexts();
     if(C.sel!=null){const m=ns.find(q=>q.f===C.sel&&q.t===x);if(m){C.seq.push(m);C.cur=apply(C.cur,m);C.sel=null;C.hint=null;sfx.pop&&sfx.pop(2);repaint();
-      if(!nexts().length){C.done=true;setTimeout(()=>o.done(C.cur,C.seq),D(400));}return;}}
+      if(!nexts().length){C.done=true;o.done(C.cur,C.seq,400);}return;}}
     if(ns.some(m=>m.f===x)){C.sel=x;sfx.pop&&sfx.pop(1);}else C.sel=null;repaint();};
   C.auto=()=>{const t=C.cands[0]||[];let k=0;for(const m of t.slice(C.seq.length)){C.tap(m.f);C.tap(m.t);k++;}return k;};
   C.setHint=m=>{C.hint=m?m.f:null;repaint();};
   ui.onTap(C.tap);repaint();
-  if(!C.cands[0].length){C.done=true;setTimeout(()=>o.done(C.cur,[]),D(900));}
+  if(!C.cands[0].length){C.done=true;T.stay(ui.wrap,()=>o.done(C.cur,[],0),D(900));}
   return C;}
 const CUR={};window.BGM.cur=CUR;
 const setCur=(o)=>{for(const k of Object.keys(CUR))delete CUR[k];Object.defineProperties(CUR,Object.getOwnPropertyDescriptors(o));};
@@ -13022,11 +13038,11 @@ const setCur=(o)=>{for(const k of Object.keys(CUR))delete CUR[k];Object.definePr
 function lesson(i,back){const S=STEPS[i];let tries=0,C=null,gone=false;
   const ui=screen(back,S.cap);say(S.cap);
   const next=()=>i<STEPS.length-1?lesson(i+1,back):play(back);
-  function start(){ui.msg.textContent='';C=turnCtl(ui,S.pos,S.dice,{star:S.star,done:(st)=>{if(!ui.wrap.isConnected)return;
+  function start(){ui.msg.textContent='';C=turnCtl(ui,S.pos,S.dice,{star:S.star,done:(st,seq,delay)=>{if(!ui.wrap.isConnected)return;
       if(S.goal(st)){gone=true;sfx.build&&sfx.build();const g=ST();g.n=Math.max(g.n,i+1);O.persist();
-        setTimeout(()=>ui.wrap.isConnected&&T.finishAct('bg-'+S.id,tries,1,2,next,()=>lesson(i,back),S.win),D(700));}
+        T.stay(ui.wrap,T.settleCard('bg-'+S.id,tries,1,2,next,()=>lesson(i,back),S.win),D(delay)+D(700));}
       else{tries++;sfx.hit&&sfx.hit();ui.msg.textContent='כִּמְעַט! נְנַסֶּה עוֹד פַּעַם.';
-        setTimeout(()=>{if(!ui.wrap.isConnected||gone)return;start();if(tries>=2){C.setHint(hintMove(S));ui.msg.textContent='הַכְּלִי הַמְּהַבְהֵב יָכוֹל לְהַתְחִיל.';}else ui.msg.textContent='כִּמְעַט! נְנַסֶּה עוֹד פַּעַם.';},D(800));}}});}
+        T.stay(ui.wrap,()=>{if(gone)return;start();if(tries>=2){C.setHint(hintMove(S));ui.msg.textContent='הַכְּלִי הַמְּהַבְהֵב יָכוֹל לְהַתְחִיל.';}else ui.msg.textContent='כִּמְעַט! נְנַסֶּה עוֹד פַּעַם.';},D(delay)+D(800));}}});}
   start();
   setCur({id:S.id,get tries(){return tries;},get seq(){return C.seq;},tap:x=>C.tap(x),kidTurn:true,auto:()=>C.auto(),restart:()=>lesson(i,back)});}
 /* ---------- the short play: the kid is white, the bot is black; dice are random (tests queue synthetic ones in window.__bgmDice) ---------- */
@@ -13041,16 +13057,16 @@ function gameLog(md,el,isOver,mv){const t0=Date.now(),sec=()=>Math.round((Date.n
 function play(back){const cap='מִשְׂחָק קָצָר! מִי שֶׁמּוֹצִיא אֶת כָּל הַכֵּלִים שֶׁלּוֹ רִאשׁוֹן, מְנַצֵּחַ.';
   const ui=screen(back,cap);say(cap);let st=SHORT,C=null,kid=false,over=false,kmv=0;
   const alive=()=>ui.wrap.isConnected&&!over;
-  function finish(w){over=true;kid=false;glog(w==='w'?'win':'lose');const g=ST();if(w==='w'){g.w++;O.persist();}
-    setTimeout(()=>ui.wrap.isConnected&&(w==='w'?T.finishAct('bg-play',0,1,3,back,()=>play(back),'נִצַּחְתָּ!'):T.finishAct('bg-play',5,1,1,back,()=>play(back),'מִשְׂחָק יָפֶה!')),D(700));}
+  function finish(w,delay=0){over=true;kid=false;glog(w==='w'?'win':'lose');const g=ST();if(w==='w'){g.w++;O.persist();}
+    T.stay(ui.wrap,w==='w'?T.settleCard('bg-play',0,1,3,back,()=>play(back),'נִצַּחְתָּ!'):T.settleCard('bg-play',5,1,1,back,()=>play(back),'מִשְׂחָק יָפֶה!'),D(delay)+D(700));}
   function kidTurn(){if(!alive())return;const dice=roll();ui.msg.textContent='עַכְשָׁו אַתָּה!';
-    kid=true;C=turnCtl(ui,Object.assign(clone(st),{t:'w'}),dice,{done:(s2)=>{if(!alive())return;kid=false;if(!C.seq.length)ui.msg.textContent='אֵין מַהֲלָךְ שֶׁאֶפְשָׁר לַעֲשׂוֹת. עוֹבְרִים הָלְאָה.';
-      kmv++;st=endTurn(s2);const w=won(s2);if(w)return finish(w);setTimeout(botTurn,D(600));}});}
+    kid=true;C=turnCtl(ui,Object.assign(clone(st),{t:'w'}),dice,{done:(s2,seq,delay)=>{if(!alive())return;kid=false;if(!C.seq.length)ui.msg.textContent='אֵין מַהֲלָךְ שֶׁאֶפְשָׁר לַעֲשׂוֹת. עוֹבְרִים הָלְאָה.';
+      kmv++;st=endTurn(s2);const w=won(s2);if(w)return finish(w,delay);T.stay(ui.wrap,botTurn,D(delay)+D(600));}});}
   function botTurn(){if(!alive())return;const dice=roll();ui.msg.textContent='הַתּוֹר שֶׁל הַשָּׁחֹר';ui.dice.innerHTML=diceEl(dice,[],'b');
     let s2=Object.assign(clone(st),{t:'b'});const t=botPick(s2,dice,Math.random);let k=0;const used=[];
-    const step=()=>{if(!alive())return;if(k<t.length){const m=t[k++];s2=apply(s2,m);used.push(m.d);paint(ui.el,s2,{});ui.dice.innerHTML=diceEl(dice,used,'b');sfx.pop&&sfx.pop(1);setTimeout(step,D(450));return;}
-      const w=won(s2);st=endTurn(s2);if(w)return finish(w);setTimeout(kidTurn,D(500));};
-    setTimeout(step,D(500));}
+    const step=()=>{if(!alive())return;if(k<t.length){const m=t[k++];s2=apply(s2,m);used.push(m.d);paint(ui.el,s2,{});ui.dice.innerHTML=diceEl(dice,used,'b');sfx.pop&&sfx.pop(1);const w=won(s2);if(w)return finish(w,450);T.stay(ui.wrap,step,D(450));return;}
+      const w=won(s2);st=endTurn(s2);if(w)return finish(w);T.stay(ui.wrap,kidTurn,D(500));};
+    T.stay(ui.wrap,step,D(500));}
   paint(ui.el,st,{});const glog=gameLog('backgammon',ui.wrap,()=>over,()=>kmv);kidTurn();
   setCur({id:'play',get tries(){return 0;},get seq(){return C?C.seq:[];},tap:x=>C&&C.tap(x),get kidTurn(){return kid;},auto:()=>C?C.auto():0,restart:()=>play(back)});}
 /* ---------- entry: the hub tile opens the next lesson straight away; after the four lessons, the short play ---------- */
@@ -13179,35 +13195,39 @@ function run(back,screen,opt){opt=opt||{};
   const st={screen:id,mode,turn:()=>p.t,tapCol,hints:()=>hints,hintCol:()=>hintCol(p),pos:()=>({b:p.b.slice(),t:p.t}),errs:()=>0,busy:()=>busy};CUR=st;
   function hint(){if(over||busy||hintUsed||!human())return;hintUsed=true;hints++;showHint(hintCol(p));setText(TEXT.hinted);sfx.pop&&sfx.pop(1);upd();}
   function tapCol(c){if(over||busy||!human())return;
-    if(id==='step1'){const n=drop(p,c);if(!n)return;return place(n,()=>{setText(TEXT.s1ok);setTimeout(()=>bd.isConnected&&run(back,'step2'),D(900));});}
+    if(id==='step1'){const n=drop(p,c);if(!n)return;return place(n,()=>{setText(TEXT.s1ok);T.stay(bd,()=>run(back,'step2'),D(900));});}
     if(step){const want=TUTOR[id].col;if(c!==want){showHint(want);setText(TEXT.miss);return;}
+      if(id==='step3'){ST().taught=1;O.persist&&O.persist();}
       return place(drop(p,c),()=>{const w=winner(p.b);markWin(w);sfx.build&&sfx.build();setText(id==='step2'?TEXT.s2ok:TEXT.s3ok);
-        setTimeout(()=>{if(!bd.isConnected)return;if(id==='step2')run(back,'step3');else{ST().taught=1;O.persist&&O.persist();run(back,'menu');}},D(1500));});}
+        T.stay(bd,()=>run(back,id==='step2'?'step3':'menu'),D(1500));});}
     const n=drop(p,c);if(!n){setText(TEXT.full);const cs=cells(c);cs.forEach(q=>q.classList.add('bad'));setTimeout(()=>cs.forEach(q=>q.classList.remove('bad')),D(600));return;}
     clearHint();kidMoves++;place(n,after);}
   function markWin(w){if(w)w.cells.forEach(i=>{const q=bd.querySelector(`.fq[data-s="${i}"]`);q&&q.classList.add('win');});}
   /* put the piece in its square (it falls from the top), then continue */
   function place(n,next){busy=true;moves++;const t=p.t;p=n;const q=bd.querySelector(`.fq[data-s="${n.s}"]`);q.innerHTML=piece(t);
     const pc=q.firstChild;pc.style.setProperty('--fall',n.r+1);pc.style.animationDuration=D(120+n.r*70)+'ms';sfx.pop&&sfx.pop(2);upd();
-    setTimeout(()=>{busy=false;if(!bd.isConnected)return;next();},D(260+n.r*70));}
-  function after(){const w=winner(p.b);if(w){markWin(w);return finish(w.t);}if(full(p.b))return finish('d');
+    const delay=D(260+n.r*70);
+    if(!step&&id!=='step1'){const w=winner(p.b);if(w||full(p.b))return finish(w?w.t:'d',delay,w);}
+    T.stay(bd,()=>{busy=false;next();},delay);}
+  function after(){
     hintUsed=false;clearHint();upd();setText(turnText());
-    if(friend&&p.t==='m'){busy=true;upd();setTimeout(()=>{busy=false;if(!bd.isConnected||over)return;const c=botPick(p,LV());if(c<0)return finish('d');const n=drop(p,c);place(n,after);},D(700));}}
+    if(friend&&p.t==='m'){busy=true;upd();T.stay(bd,()=>{busy=false;if(over)return;const c=botPick(p,LV());if(c<0)return finish('d');const n=drop(p,c);place(n,after);},D(700));}}
   /* the end: a kind card for a win, a loss and a draw; no timer, no sad sound; the friend gets one step stronger only after the kid wins */
-  function finish(who){if(over)return;over=true;upd();const kidWon=friend&&who==='s';
+  function finish(who,delay=0,w=null){if(over)return;over=true;upd();const kidWon=friend&&who==='s';
     const res=who==='d'?'draw':friend?(who==='s'?'win':'lose'):(who==='s'?'p1':'p2');
     if(glog)glog(res);
     const up=kidWon&&LV()<2;if(kidWon){ST().lv=Math.min(2,LV()+1);}O.persist&&O.persist();
     const title=who==='d'?TEXT.draw:friend?(kidWon?(up?TEXT.winUp:TEXT.win):TEXT.lose):(who==='s'?TEXT.sunWins:TEXT.moonWins);
     const err=who==='d'?2:friend&&!kidWon?4:0;
     if(who!=='d'&&(kidWon||!friend))sfx.build&&sfx.build();else sfx.pop&&sfx.pop(2);
-    setTimeout(()=>bd.isConnected&&T.finishAct(GAME_ID,err,10,3,back,()=>run(back,'game',{mode}),title),D(1100));}
+    if(w)T.stay(bd,()=>markWin(w),delay);
+    T.stay(bd,T.settleCard(GAME_ID,err,10,3,back,()=>run(back,'game',{mode}),title),delay+D(1100));}
   if(id==='step1'){setText(TEXT.s1);}
   else if(step){paintAll();setText(id==='step2'?TEXT.s2:TEXT.s3);}
   else{paintAll();setText(turnText());
     glog=gameLog(friend?'four':'four2',bd,()=>over,()=>Object.assign({mv:kidMoves,hn:hints},friend?{lv:LV()}:{}));
     upd();
-    if(friend&&p.t==='m'&&!winner(p.b)){busy=true;upd();setTimeout(()=>{busy=false;if(!bd.isConnected||over)return;const c=botPick(p,LV());if(c<0)return finish('d');place(drop(p,c),after);},D(700));}}
+    if(friend&&p.t==='m'&&!winner(p.b)){busy=true;upd();T.stay(bd,()=>{busy=false;if(over)return;const c=botPick(p,LV());if(c<0)return finish('d');place(drop(p,c),after);},D(700));}}
 }
 /* ---------- test hook: plays the right next move ---------- */
 function solve(){const c=CUR;if(!c)return;
@@ -13434,7 +13454,8 @@ function orderGame(o){let r=0,err=0,gems=0;O.setScreen('sTal',o.bg,o.back);const
     const row=h('div','e2items');const ex=h('div','hintbox');ex.hidden=true;
     const tap=(it,b)=>{if(b.disabled)return;if(it===R.items[k]){const sl=card.querySelectorAll('.e2slot')[k];sl.innerHTML=`${it.html}<b>${it.lbl}</b>`;sl.classList.add('on');b.disabled=true;b.classList.add('ok','used');k++;sfx.pop(k);O.say(spk(it.lbl));
         if(k===R.items.length){if(O.evAns)O.evAns(!we,{m:o.id,lv:o.lv|0,tr:we});const g=2;gems+=g;O.addGems(g,card);sfx.ok(r);O.floatText(card,'+2');if(R.ex){ex.hidden=false;ex.innerHTML=`<div class="cap">${R.ex}</div>`;}setStep(null);
-          setTimeout(()=>{if(!card.isConnected)return;r++;if(r<o.rounds.length)play();else T.finishAct(o.id,err,o.rounds.reduce((a,x)=>a+x.items.length,0),gems,o.back,()=>o.again(),o.doneTitle);},D(R.ex?2600:1500));}}
+          const result=r===o.rounds.length-1?T.settleCard(o.id,err,o.rounds.reduce((a,x)=>a+x.items.length,0),gems,o.back,()=>o.again(),o.doneTitle):null;
+          T.stay(card,()=>{r++;if(result)result();else play();},D(R.ex?2600:1500));}}
       else{err++;we++;sfx.no();b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');}};
     const btns=new Map();shuffle(R.items.slice()).forEach(it=>{const b=h('button','chb e2it',`${it.html}<b>${it.lbl}</b>`);b.onclick=()=>tap(it,b);btns.set(it,b);row.appendChild(b);});
     const n=R.items.length;row.style.setProperty('--cols',n<=3?n:n===4?2:Math.ceil(n/2));s.append(row,ex);setStep(()=>{const it=R.items[k];if(it)btns.get(it).click();});};
@@ -13442,13 +13463,13 @@ function orderGame(o){let r=0,err=0,gems=0;O.setScreen('sTal',o.bg,o.back);const
 
 /* tap the right place on a map; items = [{q, map(html), k, ex}] or plain multiple-choice items {mc:Q} */
 function mapQuiz(o){const items=o.items.slice();let i=0,err=0,gems=0,tries=0,lock=false;O.setScreen('sTal',o.bg,o.back);const s=$('#sTal');
-  const next=()=>{if(!s.isConnected)return;i++;if(i>=items.length){STEP=null;T.finishAct(o.id,err,items.length,gems,o.back,()=>o.again());}else show();};
   const show=()=>{const it=items[i];tries=0;lock=false;if(O.evQ)O.evQ(o.id+'|'+(it.k!=null?it.k:i),{m:o.id,lv:o.lv|0});T.hudT(o.title,T.progressBar(i,items.length));O.sayNow=spk(it.q);s.innerHTML='';
     const card=h('div','prq tqc e2mapq',`${it.top||''}<div class="qq">${it.q}</div><div class="e2mapw">${it.map}</div>`);s.appendChild(card);card.classList.add('flashin');
     const ex=h('div','hintbox');ex.hidden=true;s.appendChild(ex);if(T.rdQ)T.rdQ({},card);
     const els=k=>[...card.querySelectorAll(`[data-k="${k}"]`)];
     const done=(good)=>{lock=true;els(it.k).forEach(e=>e.classList.add(good?'e2ok':'e2show'));if(it.reveal){const w=card.querySelector('.e2mapw');w.innerHTML=it.reveal;els(it.k).forEach(e=>e.classList.add(good?'e2ok':'e2show'));}
-      if(it.ex){ex.hidden=false;ex.innerHTML=`<div class="cap">${it.ex}</div>`;}setTimeout(next,D(it.ex?2600:1500));};
+      if(it.ex){ex.hidden=false;ex.innerHTML=`<div class="cap">${it.ex}</div>`;}const result=i===items.length-1?T.settleCard(o.id,err,items.length,gems,o.back,()=>o.again()):null;
+      T.stay(card,()=>{i++;if(result){STEP=null;result();}else show();},D(it.ex?2600:1500));};
     card.querySelector('.e2mapw').addEventListener('click',e=>{if(lock)return;const t=e.target.closest('[data-k]');if(!t||!t.classList.contains('e2hit'))return;const k=t.dataset.k;
       if(k===it.k){if(O.evAns)O.evAns(1,{m:o.id,lv:o.lv|0,tr:tries});const g=tries?1:2;gems+=g;O.addGems(g,card);O.floatText(card,'+'+g);sfx.ok(i);done(true);}
       else{if(O.evAns)O.evAns(0,{m:o.id,lv:o.lv|0,tr:tries});tries++;err++;sfx.no();els(k).forEach(x=>{x.classList.remove('e2bad');void x.getBBox;x.classList.add('e2bad');setTimeout(()=>x.classList.remove('e2bad'),700);});if(tries>=2)done(false);}});
@@ -13672,7 +13693,8 @@ function builder(o){let r=0,err=0,gems=0;O.setScreen('sTal','city',o.back);const
     const pal=h('div','e2pal');const pb=()=>{pal.innerHTML='';if(cols.length<2)return;cols.forEach(c=>{const b=h('button','e2pc'+(c===sel?' on':''),'');b.style.setProperty('--c',BC[c]);b.setAttribute('aria-label',BN[c]);b.onclick=()=>{sel=c;sfx.pop(1);pb();};pal.appendChild(b);});};pb();
     s.append(card,pal);draw();
     const check=()=>{if(cur.every((row,y)=>row.every((c,x)=>c===tg[y][x]))){grid.onclick=null;if(!we&&O.evAns)O.evAns(1,{m:o.id,lv:o.lv|0,tr:0});const g=3;gems+=g;O.addGems(g,card);sfx.ok(r);O.floatText(card,'+3');grid.classList.add('flash');setStep(null);
-      setTimeout(()=>{if(!card.isConnected)return;r++;if(r<o.rounds.length)play();else T.finishAct(o.id,err,o.rounds.reduce((a,t)=>a+t.join('').replace(/\./g,'').length,0)/3,gems,o.back,()=>o.again());},D(1300));}};
+      const result=r===o.rounds.length-1?T.settleCard(o.id,err,o.rounds.reduce((a,t)=>a+t.join('').replace(/\./g,'').length,0)/3,gems,o.back,()=>o.again()):null;
+      T.stay(card,()=>{r++;if(result)result();else play();},D(1300));}};
     setStep(()=>{for(let y=0;y<R;y++)for(let x=0;x<C;x++)if(cur[y][x]!==tg[y][x]){if(tg[y][x]!=='.'&&sel!==tg[y][x]){sel=tg[y][x];pb();}if(tg[y][x]==='.'){sel=cur[y][x];}grid.querySelector(`[data-x="${x}"][data-y="${y}"]`).click();return;}});};
   play();}
 const BLK_PLAN={id:'blk-plan',name:'בּוֹנִים לְפִי תָּכְנִית',icon:()=>cab([['RB','Y']].map(r=>r),{s:20}),skill:'חשיבה מרחבית: בנייה לפי תוכנית',run:function run(back){const L=lvl('blk-plan');
@@ -14350,8 +14372,8 @@ function round(lv,back,sc){hush();const save=O.save,d=E2.day();let P,steps,id;co
     const card=h('div','prq tqc e2teach',`<div class="e2head">${v.head}</div>${v.body}`);
     const pb=h('button','hintbtn',ICON.say+'<span>שׁוּב</span>');pb.onclick=twice(()=>speakTeach(c,card,v));card.appendChild(pb);wrap.appendChild(card);
     const row=h('div','chs');const go=h('button','chb e2go',v.honor?'🗣️ <span>אָמַרְתִּי!</span>':ICON.play+'<span>הַמְשֵׁךְ</span>');
-    go.onclick=()=>{if(go.disabled)return;go.disabled=true;sfx.pop(2);if(v.honor){O.floatText(go,'⭐');O.addGems(1,go);gems+=1;}setTimeout(next,D(v.honor?700:250));};row.appendChild(go);wrap.appendChild(row);
-    O.sayNow=T.plainHe(v.head);card.classList.add('flashin');setTimeout(()=>{if(card.isConnected)speakTeach(c,card,v);},D(350));}
+    go.onclick=()=>{if(go.disabled)return;go.disabled=true;sfx.pop(2);if(v.honor){O.floatText(go,'⭐');O.addGems(1,go);gems+=1;}advance(D(v.honor?700:250));};row.appendChild(go);wrap.appendChild(row);
+    O.sayNow=T.plainHe(v.head);card.classList.add('flashin');T.stay(card,()=>speakTeach(c,card,v),D(350));}
   async function speakTeach(c,card,v){const tok=++TOK;
     if(v.tiles){const ts=[...card.querySelectorAll('.e2t')];for(const t of ts){if(tok!==TOK)return;ts.forEach(x=>x.classList.remove('on'));t.classList.add('on');await sleep(D(450));}if(tok!==TOK)return;ts.forEach(x=>x.classList.add('on'));}
     en(c.say);await waitSay(c.say,'en',tok);if(tok===TOK)card.querySelectorAll('.e2t').forEach(x=>x.classList.remove('on'));}
@@ -14369,7 +14391,7 @@ function round(lv,back,sc){hush();const save=O.save,d=E2.day();let P,steps,id;co
       for(let k=0;k<q.opts.length;k++){if(tok!==TOK||lock)break;bs.forEach(b=>b.classList.remove('e2on'));bs[k].classList.add('e2on');en(q.opts[k].v);if(!(await waitSay(q.opts[k].v,'en',tok)))break;await sleep(D(300));}
       bs.forEach(b=>b.classList.remove('e2on'));}
     const first=!asked.has(q.type);asked.add(q.type);
-    if(!v.noAuto)setTimeout(async()=>{if(!card.isConnected)return;if(first&&v.ask){await talk([['he',v.ask]]);if(!card.isConnected)return;}playIt();},D(350));
+    if(!v.noAuto){const here=O.sameScr();T.stay(card,async()=>{if(first&&v.ask){await talk([['he',v.ask]]);if(!here()||!card.isConnected)return;}playIt();},D(350));}
     else if(first&&v.ask)O.later(D(350),()=>{if(card.isConnected)talk([['he',v.ask]]);},'q');
     const settle=r=>{const k=q.k;const p=res[k];res[k]=p==='bad'||r==='bad'?'bad':p==='hint'||r==='hint'?'hint':'ok';E2.mark(save,k,res[k],b0[k]|0,d);O.persist();};
     const sayAfter=()=>{if(v.afterK){const tok=++TOK;karaoke(card.querySelector('.e2sent'),q.s,tok);}else if(v.after)talk(v.after);};
@@ -14377,16 +14399,17 @@ function round(lv,back,sc){hush();const save=O.save,d=E2.day();let P,steps,id;co
     /* #54 the one help button: tap 1 = the spoken clue + a short Hebrew clue, tap 2 = the answer + its explanation (the question ends like after two mistakes) */
     const HB=window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans:q.ans,before:ex,explain:v.explain?`<div class="e2ex">${v.explain}</div>`:'',
       clue:()=>{hinted=true;if(v.hint){if(v.karaoke){const tok=++TOK;karaoke(card.querySelector('.e2sent'),v.hint,tok);}else talk([['en',v.hint]]);}else playIt();return clueOf(q);},
-      reveal:()=>{if(lock)return;lock=true;hush();if(!fin)err++;settle('bad');nq++;sayAfter();setTimeout(next,D(4200));}}):null;
+      reveal:()=>{if(lock)return;lock=true;hush();if(!fin)err++;settle('bad');nq++;sayAfter();advance(D(4200));}}):null;
     const sk=NAMES[steps[i].lv!=null?steps[i].lv:lv];
     function pick(k,b){if(lock||b.disabled)return;if(O.evAns)O.evAns(k===q.ans,{m:id,lv:lvE,tr:tries});
       if(k===q.ans){lock=true;hush();b.classList.add('ok');sfx.ok(i);const g=tries||hinted?1:2;gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);
-        if(!tries&&T.skHit)T.skHit(sk,!hinted);if(!tries&&KN)KN.hit(sk,!hinted);settle(tries?'bad':hinted?'hint':'ok');nq++;reveal();setTimeout(next,D(v.after||v.afterK?2600:1700));return;}
+        if(!tries&&T.skHit)T.skHit(sk,!hinted);if(!tries&&KN)KN.hit(sk,!hinted);settle(tries?'bad':hinted?'hint':'ok');nq++;reveal();advance(D(v.after||v.afterK?2600:1700));return;}
       if(!tries&&T.skHit)T.skHit(sk,false);if(!tries&&KN)KN.hit(sk,false);tries++;err++;b.classList.add('bad');b.disabled=true;sfx.no();
-      if(tries>=2){if(HB&&HB.el.isConnected){fin=true;HB.answer();return;}lock=true;hush();settle('bad');nq++;row.children[q.ans].classList.add('show');reveal();setTimeout(next,D(3000));}}
+      if(tries>=2){if(HB&&HB.el.isConnected){fin=true;HB.answer();return;}lock=true;hush();settle('bad');nq++;row.children[q.ans].classList.add('show');reveal();advance(D(3000));}}
     }
   /* #592 the round's screen is gone (home, another screen): a pending step/finish timer does nothing */
-  function next(){if(!wrap.isConnected||$('#sTal').hidden)return;i++;if(i>=steps.length){T.setKey(null);const t=doneTitle(before,snapshot());T.finishAct(id,err,Math.max(1,nq),gems,back,()=>round(lv,back,sc),t);}else render();}
+  function advance(ms){const result=i===steps.length-1?T.settleCard(id,err,Math.max(1,nq),gems,back,()=>round(lv,back,sc),doneTitle(before,snapshot())):null;
+    T.stay(wrap,()=>{i++;if(result){T.setKey(null);result();}else render();},ms);}
   T.setKey(e=>{if(/^[1-9]$/.test(e.key)){const r=wrap.querySelector('.chs');const b=r&&r.children[+e.key-1];if(b)b.click();}});
   window.__quiz={get ans(){return cur&&cur.ans;},get i(){return i;},get wrap(){return wrap;}};
   window.__e2={get step(){return steps[i];},steps,P};
@@ -15074,18 +15097,19 @@ function round(o){/* o: {id, sk, title, bg, back, n, next(i) → q, again} */
     const done=(ok)=>{if(!first)return;first=false;if(O.evAns)O.evAns(ok,{m:o.id,lv:lvE,tr:tries});if(q.bank&&window.LEARN)try{window.LEARN.seen(q.bank,q.bkey,ok,false);}catch(e){}const ch=C.answer(TH(),o.sk,ok);hit(o.sk,ok);O.persist();if(ch===1)O.floatText(card,'🎉 עָלִיתָ שָׁלָב!');};
     const ruleHTML=()=>`<div>${sprTok(q.rule)}</div>${q.ruleItems?`<div class="thser sm">${q.ruleItems.map(x=>`<span class="thi">${optHTML(x)}</span>`).join('')}</div>`:''}`;
     /* only: the help box already shows the answer with the rule, so the explanation box holds just 'continue' */
-    const explain=(only)=>{ex.hidden=false;ex.innerHTML=only?'':`<div class="cap">${ruleHTML()}</div>`;
+    const explain=(only)=>{const next=advance();ex.hidden=false;ex.innerHTML=only?'':`<div class="cap">${ruleHTML()}</div>`;
       const nb=h('button','bigbtn sm',O.ICON.play+'<span>הַמְשֵׁךְ</span>');nb.onclick=()=>{sfx.pop(1);next();};ex.appendChild(nb);setTimeout(()=>nb.focus(),50);T.setKey(e=>{if(e.key==='Enter'||e.key===' ')nb.click();});};
     /* #54 one help button: clue (elimination), then the answer with the rule (the question ends like after two mistakes) */
     const HB=window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans:q.ans,explain:ruleHTML,before:ex,reveal:()=>{if(lock)return;lock=true;err++;done(false);explain(true);}}):null;
     function pickA(k,b){if(lock||b.disabled)return;
       if(k===q.ans){lock=true;done(tries===0);if(T.rdA)T.rdA(q,tries,b);b.classList.add('ok');sfx.ok(i);const g=tries||(HB&&HB.step)?1:2;gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);
-        if(tries)explain();else setTimeout(next,D(900));return;}
+        if(tries)explain();else T.stay(card,advance(),D(900));return;}
       tries++;err++;done(false);b.classList.add('bad');b.disabled=true;sfx.no();
       if(tries>=2||q.opts.length<=2){lock=true;row.children[q.ans].classList.add('show');if(HB&&HB.el.isConnected&&tries>=2){HB.answer();explain(true);}else explain();/* #1734 the help pops up by itself only after 2 wrong answers */}}
     T.setKey(e=>{if(/^[1-9]$/.test(e.key)){const b=row.children[+e.key-1];if(b)b.click();}});
     window.__think={q,get ans(){return q.ans;},wrap,i};};
-  function next(){if(!wrap.isConnected)return;i++;if(i>=o.n){T.setKey(null);T.finishAct(o.id,err,o.n,gems,o.back,o.again);}else render();}
+  function advance(){const result=i===o.n-1?T.settleCard(o.id,err,o.n,gems,o.back,o.again):null;
+    return ()=>{i++;if(result){T.setKey(null);result();}else render();};}
   render();}
 /* lesson cards before the first analogy / matrix questions (#258) */
 const TLS={ana:'think-ana',mat:'think-mat'};
@@ -15104,9 +15128,9 @@ if(window.LESSONS){const LS=window.LESSONS,SPI=(v,n)=>`<span class="thi">${sprHT
 
 /* ---------- reading comprehension ---------- */
 function readRC(back){const th=TH();th.rcR=th.rcR||[];let lv=C.level(th,'rc');let pi=0,err=0,gems=0;const NP=lv<=2?3:2;O.setScreen('sTal','city',back);const s=$('#sTal');
-  let wrapNow=null;const passage=()=>{lv=C.level(TH(),'rc');const pick=C.rcPick(lv,th.rcR);th.rcR=[...th.rcR,pick.i].slice(-12);let qi=0,perr=0;
+  const passage=()=>{lv=C.level(TH(),'rc');const pick=C.rcPick(lv,th.rcR);th.rcR=[...th.rcR,pick.i].slice(-12);let qi=0,perr=0;
     const ask=()=>{const q=pick.qs[qi];const nk=TH().nk|0;let tries=0,lock=false,first=true;if(O.evQ)O.evQ('read-rc|'+pick.i+':'+qi,{m:'read-rc',lv:lv|0});
-      T.hudT('קוֹרְאִים וּמְבִינִים',T.progressBar(pi,NP));s.innerHTML='';const wrap=h('div','tq thq rcq');wrapNow=wrap;s.appendChild(wrap);
+      T.hudT('קוֹרְאִים וּמְבִינִים',T.progressBar(pi,NP));s.innerHTML='';const wrap=h('div','tq thq rcq');s.appendChild(wrap);
       const card=h('div','prq tqc');const ps=h('div','thp'+(nk?' nk':''),T.nikudText(pick.P.t,pick.P.p));
       /* one audio control, the top 🔊: it reads the story and the question at levels 1–2 (level 3: after a mistake), above that it repeats the instruction */
       const INSTR='קְרָא אֶת הַסִּפּוּר וּבְחַר תְּשׁוּבָה';const addSay=()=>{O.sayNow=T.plainHe(pick.P.t+' '+q.text);};O.sayNow=T.plainHe(INSTR);
@@ -15114,16 +15138,19 @@ function readRC(back){const th=TH();th.rcR=th.rcR||[];let lv=C.level(th,'rc');le
       const qq=h('div','rcqq',T.nikudText(q.text,q.textP,true));card.append(ps,qq);if(lv<=2)addSay();wrap.appendChild(card);
       if(!qi)O.later(D(400),()=>{if(wrap.isConnected)O.say(INSTR);},'q');
       const row=h('div','chs n'+q.opts.length);q.opts.forEach((op,k)=>{const b=h('button','chb '+optCls(op),optHTML(op));b.onclick=()=>pickA(k,b);row.appendChild(b);});wrap.appendChild(row);
+      const advance=ms=>{const last=qi===pick.qs.length-1;
+        if(last&&window.LEARN)try{window.LEARN.seen('rc',pick.P.p,!perr,false);}catch(e){}
+        const result=last&&pi===NP-1?T.settleCard('read-rc',err,NP*3,gems,back,()=>readRC(back)):null;
+        T.stay(wrap,()=>{qi++;if(!last)ask();else if(result){T.setKey(null);result();}else{pi++;passage();}},ms);};
       const done=ok=>{if(!first)return;first=false;if(O.evAns)O.evAns(ok,{m:'read-rc',lv:lv|0,tr:tries});const ch=C.answer(TH(),'rc',ok);hit('rc',ok);if(nk||ch.nk)hit('nk',ok);O.persist();if(ch.lv===1)O.floatText(card,'🎉 עָלִיתָ שָׁלָב!');else if(ch.nk===1)O.floatText(card,'🎉 קוֹרֵא גַּם בְּלִי נִקּוּד!');};
       /* #54 one help button: clue (elimination), then the answer (the question ends like after two mistakes) */
-      const HB=window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans:q.ans,reveal:()=>{if(lock)return;lock=true;err++;perr++;done(false);setTimeout(nextQ,D(4200));}}):null;
+      const HB=window.HELP&&HELP.mc?HELP.mc(wrap,{row,ans:q.ans,reveal:()=>{if(lock)return;lock=true;err++;perr++;done(false);advance(D(4200));}}):null;
       function pickA(k,b){if(lock||b.disabled)return;
-        if(k===q.ans){lock=true;done(tries===0);b.classList.add('ok');sfx.ok(qi);const g=tries||(HB&&HB.step)?1:2;gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);setTimeout(nextQ,D(tries?1600:900));return;}
+        if(k===q.ans){lock=true;done(tries===0);b.classList.add('ok');sfx.ok(qi);const g=tries||(HB&&HB.step)?1:2;gems+=g;O.addGems(g,b);O.floatText(b,'+'+g);advance(D(tries?1600:900));return;}
         tries++;err++;perr++;done(false);b.classList.add('bad');b.disabled=true;sfx.no();if(lv===3)addSay();
-        if(tries>=2){lock=true;row.children[q.ans].classList.add('show');if(HB&&HB.el.isConnected)HB.answer();setTimeout(nextQ,D(HB?4200:2400));}}
+        if(tries>=2){lock=true;row.children[q.ans].classList.add('show');if(HB&&HB.el.isConnected)HB.answer();advance(D(HB?4200:2400));}}
       T.setKey(e=>{if(/^[1-9]$/.test(e.key)){const b=row.children[+e.key-1];if(b)b.click();}});
       window.__think={q,get ans(){return q.ans;},wrap,i:qi};};
-    const nextQ=()=>{if(!wrapNow||!wrapNow.isConnected)return;qi++;if(qi<pick.qs.length)ask();else{if(window.LEARN)try{window.LEARN.seen('rc',pick.P.p,!perr,false);}catch(e){}pi++;if(pi<NP)passage();else{T.setKey(null);T.finishAct('read-rc',err,NP*3,gems,back,()=>readRC(back));}}};
     ask();};
   passage();}
 
@@ -15140,25 +15167,26 @@ function challenge(back){const tl=testLv();if(!tl)return back();const plan=C.tes
     const got=qs.map(()=>null);let i=0,left=ch.sec;const t0=Date.now();O.setScreen('sTal','final',()=>{clearInterval(iv);back();});
     const wrap=h('div','tq thq');s.innerHTML='';const bar=h('div','thtime','<i></i><span></span>');s.appendChild(bar);s.appendChild(wrap);
     const tick=()=>{left=Math.max(0,ch.sec-Math.round((Date.now()-t0)/1000));bar.firstChild.style.width=(left/ch.sec*100)+'%';bar.lastChild.textContent='⏳';bar.classList.toggle('low',left<=30);if(left<=0)finish();};
-    const iv=setInterval(()=>{if(!wrap.isConnected){clearInterval(iv);return;}tick();},1000);
+    const here=O.sameScr();const iv=setInterval(()=>{if(!here()||!wrap.isConnected){clearInterval(iv);return;}tick();},1000);
     const render=()=>{const q=qs[i];T.hudT('אֶתְגַּר הָאַלּוּפִים',T.progressBar(i,qs.length));wrap.innerHTML='';
       const card=h('div','prq tqc',`${q.pt?`<div class="thp${TH().nk?' nk':''}">${T.nikudText(q.pt,q.pp)}</div>`:''}${promptHTML(q)}${q.text?`<div class="qq">${q.pt?T.nikudText(q.text,q.textP,true):q.text}</div>`:''}`);wrap.appendChild(card);
-      const row=h('div','chs n'+q.opts.length+(q.opts[0].t==='num'?' ltr':''));q.opts.forEach((op,k)=>{const b=h('button','chb '+optCls(op)+(got[i]===k?' pick':''),optHTML(op));b.onclick=()=>{if(got[i]===-1)return;sfx.pop(1);got[i]=k;b.classList.add('pick');setTimeout(()=>step(1),D(250));};row.appendChild(b);});wrap.appendChild(row);
+      const row=h('div','chs n'+q.opts.length+(q.opts[0].t==='num'?' ltr':''));q.opts.forEach((op,k)=>{const b=h('button','chb '+optCls(op)+(got[i]===k?' pick':''),optHTML(op));b.onclick=()=>{if(got[i]===-1)return;sfx.pop(1);got[i]=k;b.classList.add('pick');advance(card,D(250));};row.appendChild(b);});wrap.appendChild(row);
       const nav=h('div','thnav');const skip=h('button','plink',got[i]==null?'דַּלֵּג ←':'הַבָּא ←');skip.onclick=()=>step(1);nav.appendChild(skip);wrap.appendChild(nav);
       /* #54 one help button: clue (elimination), then the answer — that question counts as not solved, and the test moves on */
-      if(window.HELP&&HELP.mc)HELP.mc(wrap,{row,ans:q.ans,before:nav,reveal:()=>{got[i]=-1;setTimeout(()=>{if(wrap.isConnected&&!ended&&qs[i]===q)step(1);},D(4200));}});
+      if(window.HELP&&HELP.mc)HELP.mc(wrap,{row,ans:q.ans,before:nav,reveal:()=>{got[i]=-1;advance(card,D(4200));}});
       T.setKey(e=>{if(/^[1-9]$/.test(e.key)){const b=row.children[+e.key-1];if(b)b.click();}});window.__think={q,get ans(){return q.ans;},wrap,i,test:true};};
     /* after the last question, go back to the ones that were skipped; finish when all are answered */
     const step=()=>{const open=qs.map((_,k)=>k).filter(k=>got[k]==null);if(!open.length)return finish();const nx=open.find(k=>k>i);i=nx!=null?nx:open[0];render();};
-    let ended=false;function finish(){if(ended)return;ended=true;clearInterval(iv);T.setKey(null);
+    function advance(card,ms){if(ended)return;if(got.every(x=>x!=null))finish(card,ms);else T.stay(card,()=>{if(!ended)step();},ms);}
+    let ended=false;function finish(card,ms){if(ended)return;ended=true;clearInterval(iv);T.setKey(null);
       qs.forEach((q,k)=>{const good=got[k]===q.ans;tot++;if(good)ok++;if(got[k]!=null){hit(q.sk,good);if(q.bank&&window.LEARN)try{window.LEARN.seen(q.bank,q.bkey,good,false);}catch(e){}}hit('tst',good);});O.persist();
-      ci++;if(ci<plan.length)return pause();end();}
+      ci++;const show=ci<plan.length?pause:settle();if(card)T.stay(card,show,ms);else show();}
     tick();render();}
   const pause=()=>{s.innerHTML='';O.setScreen('sTal','final',back);s.appendChild(h('div','whead',`<span class="gd">⭐</span><h1>סִיַּמְתָּ פֶּרֶק!</h1>`));s.appendChild(h('div','lsent','נְשִׁימָה עֲמֻקָּה, מִתְמַתְּחִים... וּמַמְשִׁיכִים.'));
     const row=h('div','btnrow');const go=h('button','bigbtn',O.ICON.play+'<span>הַמְשֵׁךְ</span>');go.onclick=intro;row.appendChild(go);s.appendChild(row);};
-  const end=()=>{const pct=tot?Math.round(ok/tot*100):0;const th=TH();th.best=th.best||{};th.best[tl]=Math.max(th.best[tl]|0,pct);th.tn=(th.tn|0)+1;
+  const settle=()=>{const pct=tot?Math.round(ok/tot*100):0;const th=TH();th.best=th.best||{};th.best[tl]=Math.max(th.best[tl]|0,pct);th.tn=(th.tn|0)+1;
     const st=pct>=90?3:pct>=60?2:1;T.record('think-test',st);O.addGems(5+st*3);
-    T.result({title:'כָּל הַכָּבוֹד עַל הָאֶתְגָּר!',sub:`עָנִיתָ נָכוֹן עַל ${ok} מִתּוֹךְ ${tot}`,stars:st,gems:5+st*3,back,again:()=>challenge(back)});};
+    return ()=>T.result({title:'כָּל הַכָּבוֹד עַל הָאֶתְגָּר!',sub:`עָנִיתָ נָכוֹן עַל ${ok} מִתּוֹךְ ${tot}`,stars:st,gems:5+st*3,back,again:()=>challenge(back)});};
   intro();}
 
 /* ---------- activities in the buildings ---------- */
@@ -16008,7 +16036,7 @@ function run(back){const LN=window.LEARN;let lv=1;
     if(window.HELP&&HELP.button)HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check; #3180 hp:1 = not a wrong attempt for the topic rank */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0,hp:1}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}O.coinPut(coins,O.COIN.make(prices[i]));}return HELPSAY;}});/* #3157 the one help ladder; its last step puts the right coins on the tray (#2969) */
     O.sayNow=(intro?INTRO+SEP:'')+it.say+SEP+priceSay(p)+SEP+PAY;};
   let res=null;const finish=()=>{stall.innerHTML='';/* #3053 the stall is empty: no price tag of the last item */say.textContent=DONE;O.say(T.spk(DONE));
-    setTimeout(()=>{if(!wrap.isConnected)return;T.result({title:TITLE,stars:res.st,gems:gems+res.bonus,back,again:()=>run(back)});},O.D(1500));};
+    T.stay(wrap,()=>{T.result({title:TITLE,stars:res.st,gems:gems+res.bonus,back,again:()=>run(back)});},O.D(1500));};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const it=ITEMS[i],p=prices[i],sum=O.coinSum(coins);
     if(!sum){say.textContent=PAY;O.say(T.spk(PAY));return;}/* #2969 an empty tray is not a miss */
     if(sum!==p){misses++;if(misses>=2&&HB&&HB.offer)HB.offer();if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(e){}}
@@ -16022,7 +16050,7 @@ function run(back){const LN=window.LEARN;let lv=1;
     if(from)from.classList.add('go');
     if(i===N-1){if(LN&&LN.done)try{LN.done(SK);}catch(e){}res=T.settleAct(ID,err,N);O.persist();}/* #2969 the mission counts at the last right answer, even if he leaves before the card */
     say.textContent=it.ok;O.say(T.spk(it.ok));
-    setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i>=N)finish();else show(false);},O.D(2200));};
+    T.stay(wrap,()=>{i++;if(i>=N)finish();else show(false);},O.D(2200));};
   show(true);}
 const act={id:ID,name:'הַחֲנוּת בַּנָּמָל',icon:()=>'<span style="font-size:34px">⚓</span>',run};
 const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};
@@ -16078,8 +16106,8 @@ function run(back){const LN=window.LEARN;let lv=1;
     say.textContent=first?INTRO:ORD[i].say;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;misses=0;
     if(window.HELP&&HELP.button)HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check; #3180 hp:1 = not a wrong attempt for the topic rank */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0,hp:1}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}setVal(widths[i]);}return `<b class="hq-a">${widths[i]}</b>`;}});
     O.sayNow=(first?INTRO+SEP:'')+ORD[i].say+SEP+HOW;};
-  const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();say.textContent=DONE;O.say(T.spk(DONE));
-    setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
+  const finish=result=>{say.textContent=DONE;O.say(T.spk(DONE));
+    T.stay(wrap,result,O.D(1500));};
   q('.brminus').onclick=()=>{if(!lock)setVal(val-1);};q('.brplus').onclick=()=>{if(!lock)setVal(val+1);};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const w=widths[i];
     if(val!==w){if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(e){}}
@@ -16091,7 +16119,9 @@ function run(back){const LN=window.LEARN;let lv=1;
     gap.querySelectorAll('.brcell').forEach((c,k)=>{c.style.transitionDelay=(k*60)+'ms';c.classList.add('plank');});
     gap.classList.add('built');hero.classList.add('over');if(marks[i])marks[i].classList.add('full');
     say.textContent=OK;O.say(T.spk(OK));
-    setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i>=N)finish();else show(false);},O.D(2400));};
+    let result;
+    if(i===N-1){if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();result=T.settleCard(ID,err,N,gems,back,()=>run(back),TITLE);}
+    T.stay(wrap,()=>{i++;if(result)finish(result);else show(false);},O.D(2400));};
   show(true);}
 const act={id:ID,name:'הַגְּשָׁרִים הַשְּׁבוּרִים',icon:()=>'<span style="font-size:34px">🌉</span>',run};
 const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};
@@ -16160,8 +16190,8 @@ function run(back){const LN=window.LEARN;let lv=1;
     setVal(0);say.textContent=first?INTRO:sayT(t)+' '+sayF(f);T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;helpBtn();
     O.sayNow=(first?INTRO+SEP:'')+sayT(t)+SEP+sayF(f)+SEP+ASK+SEP+HOW;};
   const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check; #3180 hp:1 = not a wrong attempt for the topic rank */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0,hp:1}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}setVal(cur().e);}return `<b class="hq-a">${cur().e}</b>`;}});}};
-  const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();say.textContent=DONE;O.say(T.spk(DONE));
-    setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
+  const finish=result=>{say.textContent=DONE;O.say(T.spk(DONE));
+    T.stay(wrap,result,O.D(1500));};
   q('.pzminus').onclick=()=>{if(!lock)setVal(val-1);};q('.pzplus').onclick=()=>{if(!lock)setVal(val+1);};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const {f,e}=cur();
     if(val!==e){if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}
@@ -16174,7 +16204,9 @@ function run(back){const LN=window.LEARN;let lv=1;
     for(let k=0;k<f;k++){party.insertAdjacentHTML('beforeend',`<span class="pzguest">${faceSVG(joined+k).replace('class="pzface"','class="pzface happy"')}</span>`);}
     joined+=f;
     say.textContent=OK;O.say(T.spk(OK));
-    setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i>=N)finish();else show(false);},O.D(2400));};
+    let result;
+    if(i===N-1){if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();result=T.settleCard(ID,err,N,gems,back,()=>run(back),TITLE);}
+    T.stay(wrap,()=>{i++;if(result)finish(result);else show(false);},O.D(2400));};
   show(true);}
 const act={id:ID,name:'מְסִבַּת פִּיצָה',icon:()=>'<span style="font-size:34px">🍕</span>',run};
 const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};
@@ -16257,8 +16289,8 @@ function run(back){const LN=window.LEARN;let lv=1;
   const stage=n=>{const st=stages(cur().op,cur().a,cur().b),d=n===1?st.s1:st.s2;show.dataset.stage=String(n);show.dataset.kind=st.kind;
     show.innerHTML=blocks(d.rods,d.cubes,d);};
   const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>cur().op==='+'?HNA:HNS,answer:()=>{if(!lock){note(false);setV(T10(res()),O10(res()));}return `<b class="hq-a">${res()}</b>`;}});}};
-  const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();sayLine(DONE);
-    setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
+  const finish=result=>{sayLine(DONE);
+    T.stay(wrap,result,O.D(1500));};
   wrap.querySelectorAll('.plstep').forEach(x=>{const d=x.dataset.k==='t'?(a=>setV(tv+a,ov)):(a=>setV(tv,ov+a));x.querySelector('.plminus').onclick=()=>{if(!lock)d(-1);};x.querySelector('.plplus').onclick=()=>{if(!lock)d(1);};});
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const st=stages(cur().op,cur().a,cur().b);
     if(tv*10+ov!==st.res){note(false);O.sfx.pop&&O.sfx.pop(1);/* #3183 a wrong answer shows the blocks, never a failure sound */
@@ -16266,8 +16298,10 @@ function run(back){const LN=window.LEARN;let lv=1;
     lock=true;chk.disabled=true;note(true);
     const g=missed?1:2;gems+=g;O.addGems(g,chk);O.sfx.ok(i);
     stage(1);sayLine(OK+(st.kind==='form'?' '+OKF:st.kind==='break'?' '+OKB:''));
-    setTimeout(()=>{if(!wrap.isConnected)return;stage(2);},O.D(1300));
-    setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i>=N)finish();else showQ(false);},O.D(3200));};
+    T.stay(wrap,()=>stage(2),O.D(1300));
+    let result;
+    if(i===N-1){if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();result=T.settleCard(ID,err,N,gems,back,()=>run(back),TITLE);}
+    T.stay(wrap,()=>{i++;if(result)finish(result);else showQ(false);},O.D(3200));};
   showQ(true);}
 const act={id:ID,name:TITLE,icon:()=>'<span style="font-size:34px">🧱</span>',run};
 const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};
@@ -16350,8 +16384,8 @@ function run(back){const LN=window.LEARN;let lv=1;
     O.sayNow=(first?INTRO+SEP:'')+sayN(c.a)+SEP+(c.op==='×'?ROWS+SEP+sayN(c.b)+SEP+EACHROW:SHARE+SEP+sayN(c.b)+SEP+GROUPS)+SEP+ask+SEP+HOW;};
   const stage=n=>{const z=st();show.dataset.stage=String(n);show.dataset.kind=z.kind;show.innerHTML=picture(z);};
   const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>cur().op==='×'?HNM:HNS,answer:()=>{const z=st();if(!lock){note(false);setV(z.kind==='array'?z.res:z.each,z.left);}return `<b class="hq-a">${z.res}</b>`;}});}};
-  const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();sayLine(DONE);
-    setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
+  const finish=result=>{sayLine(DONE);
+    T.stay(wrap,result,O.D(1500));};
   wrap.querySelectorAll('.arstep').forEach(x=>{const d=x.dataset.k==='t'?(a=>setV(tv+a,ov)):(a=>setV(tv,ov+a));x.querySelector('.arminus').onclick=()=>{if(!lock)d(-1);};x.querySelector('.arplus').onclick=()=>{if(!lock)d(1);};});
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const z=st(),c=cur();
     const right=c.op==='×'?tv===z.res:tv===z.each&&(!needLeft()||ov===z.left);
@@ -16360,8 +16394,10 @@ function run(back){const LN=window.LEARN;let lv=1;
     lock=true;chk.disabled=true;note(true);
     const g=missed?1:2;gems+=g;O.addGems(g,chk);O.sfx.ok(i);
     stage(1);sayLine((c.op==='×'?OKM:OKS)+(z.left?' '+OKL:''));
-    setTimeout(()=>{if(!wrap.isConnected)return;stage(2);},O.D(1300));
-    setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i>=N)finish();else showQ(false);},O.D(3200));};
+    T.stay(wrap,()=>stage(2),O.D(1300));
+    let result;
+    if(i===N-1){if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();result=T.settleCard(ID,err,N,gems,back,()=>run(back),TITLE);}
+    T.stay(wrap,()=>{i++;if(result)finish(result);else showQ(false);},O.D(3200));};
   showQ(true);}
 const act={id:ID,name:TITLE,icon:()=>'<span style="font-size:34px">🔢</span>',run};
 const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};
@@ -16446,8 +16482,8 @@ function run(back){const LN=window.LEARN;let lv=1;
     setV(0);say.textContent=first?INTRO:eq()?SAME:ASK;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;helpBtn();
     O.sayNow=(first?INTRO+SEP:'')+(nm?nm:sayN(c.n)+SEP+OF+SEP+sayN(c.d)+SEP+PARTS)+SEP+(eq()?SAME:ASK);};
   const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>eq()?HCE:HC,narrow:()=>eq()?HNE:HN,answer:()=>{if(!lock){note(false);setV(cur().n2);}return `<b class="hq-a">${cur().n2}</b>`;}});}};
-  const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();sayLine(DONE);
-    setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
+  const finish=result=>{sayLine(DONE);
+    T.stay(wrap,result,O.D(1500));};
   /* the same amount in all three pictures, side by side */
   const allThree=()=>{const c=cur();ref.style.display='';ref.innerHTML=`<span class="frall">${FORMS.map(f=>picture(f,c.n2,c.d2)).join('')}</span>`;};
   sw.onclick=()=>{if(lock)return;form=FORMS[(FORMS.indexOf(form)+1)%3];if(window.__fr)window.__fr.form=form;paint();};
@@ -16458,7 +16494,9 @@ function run(back){const LN=window.LEARN;let lv=1;
     lock=true;chk.disabled=true;note(true);
     const g=missed?1:2;gems+=g;O.addGems(g,chk);O.sfx.ok(i);
     allThree();sayLine(OK);
-    setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i>=N)finish();else showQ(false);},O.D(3200));};
+    let result;
+    if(i===N-1){if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();result=T.settleCard(ID,err,N,gems,back,()=>run(back),TITLE);}
+    T.stay(wrap,()=>{i++;if(result)finish(result);else showQ(false);},O.D(3200));};
   showQ(true);}
 const act={id:ID,name:TITLE,icon:()=>'<span style="font-size:34px">🍰</span>',run};
 const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};
@@ -16493,11 +16531,11 @@ function runB(back){const GB=genB();window.__fb={sol:GB.sol};let tray=GB.tray,pl
   const sum=()=>placed.reduce((a,x)=>a+units(x),0);
   const tap=i=>{if(lock)return;const x=tray[i];
     if(sum()+units(x)>WHOLE){lock=true;miss++;const b=tr.children[i];b.classList.add('fbx');sayLine(miss>1?FBACK:FNO);/* shown, then swapped back: no failure sound */
-      setTimeout(()=>{if(!wrap.isConnected)return;lock=false;paint();},O.D(900));return;}
+      T.stay(wrap,()=>{lock=false;paint();},O.D(900));return;}
     placed.push(tray.splice(i,1)[0]);paint();if(sum()===WHOLE)built();};
   const built=()=>{lock=true;wrap.classList.add('built');O.sfx.ok(0);const g=miss?1:2;O.addGems(g,gap);if(O.evAns)O.evAns(miss?0:1,{m:FID,lv:1,tr:0});
     const nm=T.openNextArea?T.openNextArea():null;sayLine(FOK+(nm?' '+FOPEN:''));
-    setTimeout(()=>{if(!wrap.isConnected)return;if(O.persist)O.persist();T.finishAct(FID,miss?1:0,1,g,back,()=>runB(back),FTITLE);},O.D(2500));};
+    if(O.persist)O.persist();T.stay(wrap,T.settleCard(FID,miss?1:0,1,g,back,()=>runB(back),FTITLE),O.D(2500));};
   window.__fbSet=a=>{tray=a;placed=[];lock=false;wrap.classList.remove('built');paint();};
   if(O.evQ)O.evQ(FID+'|0:'+GB.sol.map(x=>x.n+'/'+x.d).join('+'),{m:FID,lv:1});
   paint();sayLine(FINTRO);O.sayNow=FINTRO;T.hudT(FTITLE,'');}
