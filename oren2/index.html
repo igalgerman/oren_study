@@ -11119,6 +11119,7 @@ function speakList(){const out=new Set();const add=s=>{if(s)out.add(String(s).re
   words.forEach(w=>add(w.w));sentences.forEach(s=>{add(s.t);add(s.q);if(s.a[0]!=='@')add(s.a);s.ds.forEach(d=>{if(d[0]!=='@')add(d);});});
   stories.forEach(st=>{add(st.t);st.s.forEach(add);st.q.forEach(q=>{add(q[1]);add(q[3]);q[4].forEach(add);});(st.hw||[]).forEach(x=>add(x[0]));});
   order.forEach(o=>add(o.t));paper.forEach(p=>{add(p.t);p.chk.forEach(add);});Object.values(UI).forEach(add);[...OWN_FOODS,...OWN_PETS,...OWN_PEOPLE,...OWN_Q].forEach(add);/* #1000 the fixed lines of the parent's-words questions (the words themselves are never pregenerated) */
+  R.detective.cases.forEach(c=>c.clues.forEach(x=>add(x.t)));/* #5961 the detective says a clue after a wrong guess */
   return [...out];}
 /* fixed kid-facing lines of the activities */
 const UI={detQ:'מִי הַחַיָּה הַסּוֹדִית?',detName:'הַבַּלָּשׁ הַקּוֹרֵא',ladDec:'אֵיזוֹ הֲבָרָה מַתְחִילָה אֶת הַמִּלָּה?',ladSent:'אֵיזוֹ מִלָּה חֲסֵרָה?',ladName:'סֻלַּם הַקְּרִיאָה',first:'בְּאֵיזוֹ אוֹת מַתְחִילָה הַמִּלָּה?',pw:'אֵיזוֹ מִלָּה מַתְאִימָה לַתְּמוּנָה?',wp:'אֵיזוֹ תְּמוּנָה מַתְאִימָה לַמִּלָּה?',build:'סַדֵּר אֶת הַהֲבָרוֹת',
@@ -11189,7 +11190,7 @@ R.ladder=(()=>{const RUNGS=['decode','word','sentence','comprehension'],UPN=3,DN
 R.detective=(()=>{const C=(id,opts,ans,cl)=>({id,opts,ans,clues:cl.map(([t,p,out])=>({t,p,out}))});
   const cases=[
    C('d1',['dog','bird','fish'],0,[['הוּא לֹא גָּר בַּמַּיִם.','הוא לא גר במים.',[2]],['יֵשׁ לוֹ אַרְבַּע רַגְלַיִם.','יש לו ארבע רגלים.',[1]],['הוּא אוֹמֵר הַב הַב.','הוא אומר הב הב.',[]]]),
-   C('d2',['cat','owl','whale'],1,[['הוּא עֵר בַּלַּיְלָה.','הוא ער בלילה.',[2]],['יֵשׁ לוֹ כְּנָפַיִם.','יש לו כנפיים.',[0]],['הוּא אוֹמֵר הוּ הוּ.','הוא אומר הו הו.',[]]]),
+   C('d2',['cat','owl','whale'],1,[['הוּא לֹא גָּר בַּיָּם.','הוא לא גר בים.',[2]],['יֵשׁ לוֹ כְּנָפַיִם.','יש לו כנפיים.',[0]],['הוּא אוֹמֵר הוּ הוּ.','הוא אומר הו הו.',[]]]),
    C('d3',['bird','cat','turtle'],1,[['הוּא רָץ מַהֵר.','הוא רץ מהר.',[2]],['אֵין לוֹ כְּנָפַיִם.','אין לו כנפיים.',[0]],['הוּא אוֹמֵר מְיָאוּ.','הוא אומר מיאו.',[]]]),
    C('d4',['fish','turtle','owl'],2,[['הוּא לֹא שׁוֹחֶה.','הוא לא שוחה.',[0]],['הוּא לֹא הוֹלֵךְ לְאַט.','הוא לא הולך לאט.',[1]],['הוּא טָס בַּשָּׁמַיִם.','הוא טס בשמים.',[]]])];
   const clueAfter=(it,n)=>{const c=it.c.clues;return c[Math.max(0,Math.min(c.length-1,n|0))].t;};
