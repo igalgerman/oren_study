@@ -3106,6 +3106,7 @@ def merge_ok_hold(n, e):
     if e.unreadable or not e.sha or not CFG.get("merge_ok_hold", True): return False
     (RUNS / str(n)).mkdir(parents=True, exist_ok=True)
     _resume_file(n, "merge_ok_hold").write_text(json.dumps({"pr": e.pr, "sha": e.sha, "issues": e.issues or [n], "model": bool(getattr(e, "model", False)), "kind": getattr(e, "kind", "")}), encoding="utf-8")
+    __import__("hygiene_flags").acted("merge_ok_hold", key=e.sha)
     return True
 
 def settle_waiting(n, base, resumed, fixed, why="waiting"):
@@ -3801,6 +3802,7 @@ def precheck_text(n, pr, log=None):
         d = json.loads(out)
         if str(d.get("state", "OPEN")).upper() != "OPEN": log_to(log, f"[runner] #2303 #{pr}: PR is {d.get('state')}, no pre-check, no fix round"); return None   # a merged/closed PR cannot be fixed by the worker
         if CFG.get("flaky_rerun", True) and (names := precheck.failed_names(d)):       # #3676: a failed check that passes on ONE rerun is flaky: quarantined, no fix round
+            __import__("hygiene_flags").acted("flaky_rerun", key=f"{pr}-{n}")
             try: res = flaky_rerun(n, pr, names, log)
             except Exception as e: log_to(log, f"[runner] #3676 #{pr}: flaky rerun skipped: {e!r}"); res = {}
             if res.get("flaky"):
@@ -5903,7 +5905,9 @@ def mark_pass(n, kick=None):
     new = not _pass_file(n).exists()
     try: _pass_file(n).parent.mkdir(parents=True, exist_ok=True); _pass_file(n).write_text(str(os.getpid()))
     except OSError: return
-    if new: (kick or kick_pass)()
+    if new:
+        if FREE_AT_PASS: __import__("hygiene_flags").acted("free_lane_at_pass")
+        (kick or kick_pass)()
 
 def lane_freed_since(ts, runs=None):
     """#3371: True when a run went past review PASS (gave up its lane) after time ts: some .runs/<n>/post_pass is newer. The watchdog's same-issues backoff never holds a start after this."""
@@ -6487,6 +6491,7 @@ def process_locked(issue, where="local"):
             fix_info = {}                          # #3349: remote_fix says whether the round was fresh or resumed
             _fx_pts, _narrow, _sd = rv, narrow_on(), None      # #4338: narrow rounds: script points first (no model), then only the points + the PR diff
             if _narrow:
+                __import__("hygiene_flags").acted("fix_narrow")
                 __import__("narrow_fix").mark_since(RUNS)
                 _rest, _sd = narrow_script(n, pr, _pbr, rv or verdict, log)
                 if _sd is not None: _fx_pts = _rest

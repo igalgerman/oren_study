@@ -24,13 +24,25 @@ put(d, "groom_log.jsonl", [{"ts": NOW - DAY, "source": "parked", "why": "batch: 
 put(d, "stats.jsonl", [{"ts": NOW - DAY, "event": "review_skip", "issue": 1}])
 HF.acted("measured", now=NOW - DAY, runs=d)
 rows = {r["name"]: r for r in T.listing(d, NOW, {"review_cut": True, "pregen": False, "credit_cap": {"enabled": True}, "poll": 5})}
-assert set(HF.FLAGS) <= set(rows), "every hygiene flag is listed"
-assert {"review_cut", "pregen", "credit_cap.enabled"} <= set(rows) and "poll" not in rows, "config switches (true/false) are listed, numbers are not"
+assert set(HF.FLAGS) - set(T.UNWIRED) <= set(rows), "every hygiene flag is listed"
+assert {"review_cut", "credit_cap.enabled"} <= set(rows) and "poll" not in rows, "config switches (true/false) are listed, numbers are not"
 assert (rows["batch"]["acted"], rows["polish"]["acted"], rows["bug-reports"]["acted"]) == (2, 1, 0), rows
 assert rows["measured"]["acted"] == 1 and rows["review_cut"]["acted"] == 1, rows
-assert rows["pregen"]["acted"] == 0 and rows["pregen"]["state"] == "off", "a switch that is off did not act"
-assert rows["credit_cap.enabled"]["acted"] is None, "no trace = not recorded, never 0"
+assert "pregen" not in rows and "marking" not in rows, "a plain setting and a flag no code reads are not rules"
+rows["x.new"] = {r["name"]: r for r in T.listing(d, NOW, {"x": {"new": False}})}["x.new"]
+assert rows["x.new"]["acted"] is None, "no trace = not recorded, never 0, also when off"
 assert "not recorded" in T.text(rows.values()) and "batch" in T.text(rows.values())
+
+# 1b. the real config: every listed rule has a count (on or off), and every name counted through rule_acts.jsonl is really recorded by some code
+import localcfg, re
+missing = [r["name"] for r in T.listing(tmp(), NOW, localcfg.load()) if r["acted"] is None]
+assert not missing, f"not recorded (call hygiene_flags.acted() where the rule acts, or name a plain setting in rule_trial.SETTINGS): {missing}"
+code = "".join(p.read_text(encoding="utf-8") for p in [*HERE.glob("*.py"), HERE.parent / "file.py"] if not p.name.startswith("test_") and p.name != "rule_trial.py")
+called = set(re.findall(r"""acted(?:['"]\))?\(['"]([\w.-]+)['"]""", code))
+for rules in re.findall(r"for rule, \w+ in \((.*)\):", code): called |= set(re.findall(r'"([\w-]+)"', rules))
+assert set(T.RECORDED) <= called, f"listed as recorded, but no code records it: {sorted(set(T.RECORDED) - called)}"
+d = tmp(); HF.acted("canary", runs=d, key=1); HF.acted("canary", runs=d, key=1); HF.acted("canary", runs=d, key=2)
+assert len((d / HF.ACTS).read_text(encoding="utf-8").splitlines()) == 2, "one case counts once"
 
 # ---- 2. never on trial: only the named low-risk rules; nothing of privacy, secrets, money, merge gate, guard, kid safety
 assert set(T.LOW_RISK) == {"batch", "polish", "diagnosis", "bug-reports"}, "a new candidate needs a review of the never-on-trial rule"
@@ -80,6 +92,12 @@ assert st("bug-reports", d, NOW + 30 * DAY) == "off" and "delete" in said[0].low
 assert not run(d, NOW + 8 * DAY, good, filed) and len(filed) == 1, "the same month: no second trial"
 said = run(d, NOW + 40 * DAY, ev(NOW + 33 * DAY, NOW + 40 * DAY, 70))
 assert said and st("batch", d, NOW + 40 * DAY + H) == "off", ("the next month takes another rule", said, flags(d))
+
+# 3a2. a switch somebody sets while the task is being filed is kept
+d = tmp(); run(d, NOW, base); put(d, "stats.jsonl", good)
+def slow(title, body): (d / "hygiene_flags.json").write_text(json.dumps({**flags(d), "groom": "shadow"}), encoding="utf-8"); return True
+T.tick(NOW + 7 * DAY, d, slow, lambda s: None)
+assert flags(d).get("groom") == "shadow" and "_trial" not in flags(d), flags(d)
 
 # 3b. each measure on its own puts the rule back
 for name, after in (("fix rate", dict(merges=70, fixes=5, passes=5)), ("escapes", dict(merges=70, fixes=2, passes=8, escapes=20)),

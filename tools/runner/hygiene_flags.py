@@ -39,12 +39,15 @@ def _runs():
 
 ACTS = "rule_acts.jsonl"     # #5907: one line each time a rule that leaves no other trace acted (rule_trial.py counts them)
 
-def acted(name, now=None, runs=None):
-    """Never raises. A test (OREN_TEST) that names no folder writes nothing."""
+def acted(name, now=None, runs=None, key=None):
+    """Never raises. A test (OREN_TEST) that names no folder writes nothing. `key` = the case (a task, a day): a rule asked again and again about one case counts once."""
     try:
         if runs is None and os.environ.get("OREN_TEST"): return
         p = Path(runs or _runs()) / ACTS; p.parent.mkdir(parents=True, exist_ok=True)
-        with open(p, "a", encoding="utf-8") as f: f.write(json.dumps({"ts": time.time() if now is None else now, "rule": name}) + "\n")
+        row = {"rule": name, **({} if key is None else {"key": str(key)})}
+        tail = json.dumps(row)[1:]
+        if key is not None and p.exists() and tail in p.read_text(encoding="utf-8"): return
+        with open(p, "a", encoding="utf-8") as f: f.write(json.dumps({"ts": time.time() if now is None else now, **row}) + "\n")
     except Exception: pass
 
 def state(name, path=None, now=None):

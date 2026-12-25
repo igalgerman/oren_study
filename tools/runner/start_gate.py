@@ -35,7 +35,7 @@ def hold(issue, now, *, line=None, startable=None, lanes=1, skeptic_on=False, gr
             if now < until: return {"held": True, "why": "waits for its skeptic line (5 min at most)", "until": until}
         if groomer_live and line and line.get("result") == "FLAG" and line.get("ts"):
             until = line["ts"] + HOLD_FLAG_S
-            if now < until: return {"held": True, "why": "flagged: waits for the groomer (30 min at most)", "until": until}
+            if now < until: __import__("hygiene_flags").acted("flag-holds", key=line["ts"]); return {"held": True, "why": "flagged: waits for the groomer (30 min at most)", "until": until}
     except Exception: return free
     return free
 

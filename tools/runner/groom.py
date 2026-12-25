@@ -756,6 +756,8 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
         props += [p for p in bprops if p["issue"] not in {q["issue"] for q in props}]
         props += [p for p in sbprops if p["issue"] not in {q["issue"] for q in props}]
         props += [p for p in gprops if p["issue"] not in {q["issue"] for q in props}]
+        for rule, found in (("board-rules", bprops), ("split-blocked", sbprops), ("guess-files", gprops)):      # #5907
+            for p in found: HF.acted(rule, runs=runs, key=p["issue"])
         gids = {id(p) for p in gprops}
         proven = {p["issue"] for p in props if id(p) not in gids}      # review of 5093: a guessed file line never skips the normal judging of its task
         rest = [n for n in scope if n not in proven] + [n for n in moved if n not in scope and n not in proven]      # rule 32: what is left of a task whose due date moved 3 times

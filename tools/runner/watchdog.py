@@ -247,6 +247,7 @@ def _tell(text):
         try: import health_score; health_score.event("tell", "orchestrator")
         except Exception: pass
     queued = rc == 0 and not notes.urgent(text) and bool(R.CFG.get("orch_notes_batch", True))
+    if queued: __import__("hygiene_flags").acted("orch_notes_batch")
     log(("queued for orchestrator: " if queued else "told orchestrator: " if rc == 0 else "could not tell orchestrator: ") + text[:200])
     return rc
 
@@ -756,7 +757,7 @@ def check_control(ts, now=None, sleep=None, reread=None, recheck=False):
     except OSError: pass
     import control_health as CH
     for name, addrs, why in plan:
-        if R.CFG.get("control_health", True) and not CH.restart_gate(name, time.time(), lambda t: _tg(t)): continue   # #890: 3 restarts in 30 min -> one message, pause 30 min
+        if R.CFG.get("control_health", True) and not CH.restart_gate(name, time.time(), lambda t: _tg(t)): __import__("hygiene_flags").acted("control_health", key=f"pause-{name}-{int(time.time() // 1800)}"); continue   # #890: 3 restarts in 30 min -> one message, pause 30 min
         old = recover._try(lambda: recover._outgoing(R, name, next((t for t in rows if t.get("address") in addrs), None)), log, f"archive: {name}")      # #3572: the dead session, read before the start
         stuck, alive = [], []
         for a in addrs:

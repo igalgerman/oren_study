@@ -1,12 +1,13 @@
 """#5907 "is this factory rule still needed": once a month ONE low-risk rule is switched off for 7 days (the pattern of effort_trial.py, no model).
-Run: python3 tools/runner/rule_trial.py  -> every switchable rule (hygiene flags, true/false switches of config.toml) with how often it acted in 30 days.
+Run: python3 tools/runner/rule_trial.py  -> every switchable rule (hygiene flags, rule switches of config.toml; SETTINGS are not rules) with how often it acted in 30 days.
+Counts start when the rule's trace started (rule_acts.jsonl: with #5907).
 "not recorded" = the rule leaves no trace; it is never shown as 0.
 The trial (tick(), from watchdog.rule_trial_tick): only a rule of LOW_RISK (never privacy, secrets, money, the merge gate, the guard, kid safety: a rule
 is added there only after that check), not set by hand; the one that acted least, not tried yet first. It is off through `_trial` {rule, until} in
 .runs/hygiene_flags.json, which hygiene_flags.state() lets expire: the rule goes back on by itself even if nothing runs. After 7 days: fix rate, escapes
 and merges per hour against the 7 days before. Worse, or too little data = it stays on. Not worse = a task to delete its code; off until then.
 State: .runs/rule_trial.json {month, trial: {rule, start, until, before, reasons}, done: {rule: ts}}."""
-import json, os, sys, time
+import fnmatch, json, os, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -23,7 +24,17 @@ STATE = "rule_trial.json"
 SOURCES = {"alarm_text": "alarm-text", "crash_issue": "bug-reports", "diagnosis_rule": "diagnosis", "health_act": "health", "intake_cap": "intake-cap",
            "start_gate": "start-gate", "loop_gate": "loop-gate", "groomer": "groom", "skeptic": "skeptic"}      # hygiene_log source -> flag (`parked`: batch or polish, by its text)
 OWN_LOGS = {"unblock-priority": "unblock_priority.jsonl", "prestart-rules": "prestart_rules_log.jsonl"}
-RECORDED = ("owner-summary", "still-true", "main-red", "auto-batch", "measured", "value-gate", "intake-rules")      # they call hygiene_flags.acted()
+RECORDED = ("owner-summary", "still-true", "main-red", "auto-batch", "measured", "value-gate", "intake-rules",      # they call hygiene_flags.acted()
+            "canary", "flag-holds", "done-lines", "severity-levels", "owner-rules", "repair", "learning", "split-blocked", "guess-files", "board-rules",
+            "free_lane_at_pass", "flaky_rerun", "merge_ok_hold", "fix_narrow", "orch_notes_batch", "control_health", "handoff_auto", "handoff_owner_task_restart",
+            "handoff_overdue_force", "handoff_never_idle", "stuck.act", "budget_zero", "credit_cap.enabled")
+# Not rules, so not listed: a plain setting = which feature, report, tool, formula or machine is used; it holds back, forces or changes no single action.
+# A new true/false key is listed until it is named here or in RECORDED (test_rule_trial.py fails on it). `marking` is a flag no code reads.
+UNWIRED = ("marking",)
+SETTINGS = ("route_to_game", "governor_inputs_fix", "freeze_usage_sample", "auto_lanes", "usage_review", "usage_report", "usage_cuts_3", "cloud_archive", "pregen",
+            "deploy_in_ci", "ci_merge", "review_one_context", "console_answers", "ask_page", "console_msgs", "usage_attribution", "health_card_push", "owner_weekly_push",
+            "review_effort.tiered", "credit_review.*", "credit_cap.pace_to_expiry", "credit_cap.plan_first", "credit_jobs.*", "governor_agent.enabled",
+            "owner_margin.enabled", "credit_cap_normal.*", "mission.*", "providers.*")
 STAT_RULES = {"review_cut": lambda e: e.get("event") == "review_skip", "fix_fresh_session": lambda e: e.get("event") == "fix_done" and e.get("fix_session") == "fresh"}
 
 def acts(runs, now):
@@ -52,9 +63,9 @@ def switches(cfg, head=""):
 def listing(runs, now, cfg):
     """-> [{kind, name, state, acted (int | None = not recorded)}]."""
     n = acts(runs, now)
-    out = [{"kind": "flag", "name": f, "state": HF.state(f, Path(runs) / "hygiene_flags.json", now=now)} for f in HF.FLAGS]
-    out += [{"kind": "config", "name": k, "state": "on" if v else "off"} for k, v in switches(cfg)]
-    for r in out: r["acted"] = n[r["name"]] if r["name"] in n else 0 if r["state"] == "off" else None
+    out = [{"kind": "flag", "name": f, "state": HF.state(f, Path(runs) / "hygiene_flags.json", now=now)} for f in HF.FLAGS if f not in UNWIRED]
+    out += [{"kind": "config", "name": k, "state": "on" if v else "off"} for k, v in switches(cfg) if not any(fnmatch.fnmatchcase(k, s) for s in SETTINGS)]
+    for r in out: r["acted"] = n.get(r["name"])      # None = no trace; never 0, off or on
     return out
 
 def text(rows):
@@ -109,9 +120,11 @@ def tick(now, runs, file_task, say):
 
     def end(line, off=False):
         rule = tr["rule"]
-        flags.pop("_trial", None)
-        if off: flags[rule] = "off"
-        _write(flags_path, flags)
+        cur = _load(flags_path)                                # read again: the filing takes up to 2 minutes and somebody may set a switch meanwhile
+        if cur is not None:
+            cur.pop("_trial", None)
+            if off: cur.setdefault(rule, "off")
+            _write(flags_path, cur)
         done[rule] = now; st.pop("trial"); _write(state_path, st)
         say(f"RULE-TRIAL (#5907) {rule}: {line}")
 
