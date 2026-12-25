@@ -376,7 +376,7 @@ SAFE_DEFAULT = "read back with a safe default: an unreadable file counts as empt
 RESULT_KEY = "not a file: a result key in a test, not a state file"
 PRIVATE_FOLDER = "not read from .runs: a file in a private folder outside the repo, or in the temp dir of one check"
 WRITE_ONLY = "write-only or only renamed, nobody reads it back"
-OTHER_TOOL = "another tool's file (skill_eval, game_health, privacy_cleanup, owner_run, vapid_secrets) or a name in a comment: the runner and watchdog do not read it"
+OTHER_TOOL = "another tool's file (skill_eval, game_health, owner_run, vapid_secrets) or a name in a comment: the runner and watchdog do not read it"
 # sorted-list: start (#5281: one entry per line, sorted; tools/runner/test_list_files.py)
 OTHER[".claude.json"] = "#5605: not runner state: Claude Code's own file of answered dialogs; harden.py only reads its remoteDialogSeen flag; a missing or bad file is named as a missing step"
 OTHER[".credentials.json"] = "#5722: not runner state: the Claude CLI's own login file; login_watch reads only the refresh token's expiry time; a missing or changed file means 'expiry cannot be read'"
@@ -509,7 +509,6 @@ OTHER["pr_numbers.json"] = "#5196: {prs: [numbers read as PRs]}, a cache read wi
 OTHER["presence.json"] = OTHER_TOOL
 OTHER["prestart_rules.json"] = "#4485: {issue: {fp, ts, action, why}} of task_hygiene.py, read with a {} default; a missing or bad file means each pick is checked once more (the groomer queue is deduplicated)"
 OTHER["prestart_rules_log.jsonl"] = "#4485: append-only log of what the pick check would do or did, never read by code"
-OTHER["privacy_cleanup_plan.json"] = OTHER_TOOL
 OTHER["q.answers.json"] = PRIVATE_FOLDER   # #4886 ev_cache.json: game_health_tick reads it with a {} default; a bad file = one full 24 h read
 OTHER["q.json"] = PRIVATE_FOLDER   # #4886 ev_cache.json: game_health_tick reads it with a {} default; a bad file = one full 24 h read
 OTHER["questions.json"] = "#5327: what the other machine's commands said, sent to the PC's lanes pane (switch.op_view, away_view.py) and rewritten every minute; the pane reads each in a try, a missing or bad file shows 'unavailable' until the next round"

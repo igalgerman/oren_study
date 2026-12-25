@@ -95,6 +95,13 @@ const RND = seeded(11);
   const KT = await p.evaluate(() => Object.values(window.FOUR.TEXT).concat([window.FOUR.NAME]));
   ok('kid text: Hebrew with full nikud, no digits, kind (no blame words)', KT.length >= 12 && KT.every(t => !/\d/.test(t) && !hebBad(t) && !/לא נכון|טעית|שגיאה|נכשלת|הפסדת|הפסד/.test(t)), KT.filter(t => /\d/.test(t) || hebBad(t)).join('|'));
 
+  // #5954: the word for "device" has a patah under its first letter, not a kamatz: the two-player line, and every game source and built page
+  const twoLine = await p.evaluate(() => window.FOUR.TEXT.two);
+  ok('the two-player line has the right nikud (#5954)', twoLine === 'שְׁנַיִם עַל מַכְשִׁיר אֶחָד', twoLine);
+  const src = require('fs').readdirSync(L.ROOT).filter(f => /\.(js|json|html|css)$/.test(f)).concat(['cf/public/index.html']);
+  const old = src.filter(f => require('fs').readFileSync(L.ROOT + '/' + f, 'utf8').includes('מָכְשִׁיר'));
+  ok('no game source or built page has the old nikud of that word (#5954)', src.includes('four.js') && !old.length, old.join());
+
   // ---- B3. walk every screen on this viewport ----
   const SC = ['step1', 'step2', 'step3', 'menu', 'friend', 'two'];
   const openScr = async id => { await p.evaluate(id => { document.querySelector('#ov').hidden = true; const F = window.FOUR; if (id === 'friend' || id === 'two') F.run(() => {}, 'game', { mode: id }); else F.run(() => {}, id); }, id); await L.sleep(250); };
