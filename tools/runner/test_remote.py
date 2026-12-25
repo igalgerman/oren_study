@@ -58,6 +58,21 @@ f = Fake(("run", 1, "hc: no server"))
 s = r.start(143, "do it", cwd="C:/x", run=f)
 assert not s["ok"] and "no server" in s["error"], s
 
+# #6058: a long outage preserves prior starts and leaves room for a healthy launch.
+outage = Fake(("read", 0, "Error: Cloud session create failed\nCaused by: read ECONNRESET\n"))
+issue = 6058
+starts.take(issue, "worker")
+for _ in range(starts.limit() + 1):
+    failed = r.start(issue, "do it", cwd="C:/x", run=outage)
+    assert not failed["ok"] and not failed.get("limit"), failed
+    assert starts.count(issue) == starts.day_count(issue) == 1, failed
+    assert "read ECONNRESET" in failed["error"], failed
+assert r.start(issue, "do it", cwd="C:/x", run=Fake(("read", 0, CREATED)))["ok"]
+assert starts.count(issue) == starts.day_count(issue) == 2
+refusal = Fake(("read", 0, "Error: Cloud session create failed: Request failed with status code 403"))
+assert not r.start(issue, "do it", cwd="C:/x", run=refusal)["ok"]
+assert starts.count(issue) == starts.day_count(issue) == 3
+
 # send: claude -p --cloud <id> <text>, no TTY needed, token removed from env
 f = Fake(("--cloud", 0, json.dumps({"ok": True, "session_id": "session_A", "url": "u"}) + "\nSessionEnd hook ... failed\n"))
 assert r.send("session_A", "hello", run=f) == {"ok": True, "error": ""}

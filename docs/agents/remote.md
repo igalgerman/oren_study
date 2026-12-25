@@ -52,13 +52,12 @@ Script: `tools/runner/remote.py start|status|send` (test: `python tools/runner/t
 `claude -p --cloud <session> --output-format json "<text>"` — no terminal needed, returns at once with
 `{"ok":true,"session_id":...,"url":...}` and the session acts on it (works on a finished session too). `remote.py send` wraps this.
 
-## When a start is refused
-Any failed start (no `Created cloud session` line, non-zero exit) prints `Error: Cloud session create failed: ...`;
-`remote.py start` returns `{"ok": false, "error": "<that line>"}` with exit 1 -> the runner runs the issue locally (#137).
-Seen: 403 (wrong token). **Not seen:** a usage-limit refusal (cannot be forced on purpose); assumed to take the same path.
-- A refusal pauses cloud starts for 1 h (`record_refusal`; not when the PC was the cause or the issue's own start limit, #293/#1425). One orchestrator note per hour.
-- A network error is no refusal (#5596, `runner_pause.TRANSIENT_RE`: reset, timeout, `timeout of 15000ms exceeded`, no connection): 3 min, doubled while it repeats, up to 1 h. When the answer was lost (`answer_lost`: a timeout or a reset after the request went out) the session may exist all the same: that one issue is held 1 h and is not run locally or by another provider; the others start after the pause.
-- No local lane free (or the PC overloaded): the issue is not blocked. The runner posts `Runner: cloud start refused ..., back in the queue` and returns `WAITING`; the issue goes back to `ready-for-agent`.
+## When a cloud start fails
+`remote.py start` reports a failed start as `{"ok": false, "error": "<cause>"}` with exit 1.
+- A refusal pauses cloud starts for 1 h (`record_refusal`). Local terminal errors and the issue's own start limit do not trigger this pause (#293/#1425).
+- A network error gives the start back to the issue's run cap and daily count (#6058). The note reports a network error and includes its cause. Cloud starts pause for 3 min, doubling on repeated errors up to 1 h. A successful worker start resets the failure streak. Both updates to `.runs/remote_refused.json` use the same lock.
+- If the request went out and its answer was lost, the cloud may have created the session. The runner holds that issue for 1 h before it can run again. Other issues can start after the cloud pause.
+- If the error allows fallback, the runner can use another provider or a free local lane. When fallback is unavailable, the runner reports the cause and returns `WAITING` so the issue can go back into the queue.
 - Retry once: a start refused only because of the `--effort` flag is tried once more without it (logged, #1453). Any other error is not retried. A cloud worker silent too long gets one auto-resume (#841).
 
 ## Reviewer and fix rounds for cloud issues (#134)
