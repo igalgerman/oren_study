@@ -83,6 +83,7 @@ RULE_HE = {
     "P0-NO-WORKER": "משימה דחופה בלי עובד שעתיים",
     "PANEL-VIEW-OLD": "תצוגת הלוח ישנה",
     "PARKED": "משימה בהמתנה",
+    "PLAY-JOBS-OFF": "משימות יומן המשחק כבויות",
     "POOL-WAIT": "המתנה למחשבי הענן",
     "REPORT-MISSING": "דוח חסר",
     "REPORT-UNREAD": "דוח שלא נקרא",
