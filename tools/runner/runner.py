@@ -4627,7 +4627,7 @@ def cloud_job(n, kind, text="", pr_for=None, start=None, fix_cap=None, pr=None, 
         ok, why = lk[0]()
         if not ok: return f"refused: {why}"
     rv_ = (hand_review_plan(pr, hv, pr_view) if kind == "review" else {}) or dict(zip(("model", "effort"), floors("reviewer", None) if kind == "review" else read_rung(n) or label_pick(n)))      # #3647: a hand review starts with the model + effort it will be logged with; #5108: a start always names its model; #5130: a fix of a blocked task keeps its saved rung
-    try: s = (start or remote.start)(n, task, CFG.get("main_checkout", "."), model=rv_["model"], effort=rv_["effort"], **({"take_as": f"review-{n}"} if kind == "review" else {}))
+    try: s = (start or remote.start)(n, task, CFG.get("main_checkout", "."), model=rv_["model"], effort=rv_["effort"], **({"take_as": f"review-{n}-pr{pr}"} if kind == "review" else {}))
     except BaseException:
         if lk: lk[1]()                                # #3137: a start that raised leaves no lock
         raise
@@ -5380,8 +5380,7 @@ starts.ON_DAY = day_park
 def step_head(n, what):
     """#5279 (starts.HEAD_OF): the head of the PR a resolve / review / approver / test start works on ('' = unreadable)."""
     if os.environ.get("OREN_TEST") == "1": return ""      # a test never reads GitHub for this
-    m = re.match(r"approver-(\d+)$", what)
-    try: pr = int(m[1]) if m else find_pr(n)
+    try: pr = starts.step_pr(what) or find_pr(n)
     except SystemExit: return ""
     return head_oid(pr) if pr else ""
 starts.HEAD_OF = step_head
@@ -6387,7 +6386,7 @@ def process_locked(issue, where="local"):
                 if joined: log_to(log, f"[runner] #3494 #{pr}: head {reviewed['sha'][:7]}: a review of this head is already running: waiting for its verdict, no second review")
                 def _remote_once():
                     sinces.append(utc()); _s = sinces[-1]
-                    _start = with_effort(remote.start, plan["effort"], plan["model"], take_as=f"review-{n}")
+                    _start = with_effort(remote.start, plan["effort"], plan["model"], take_as=f"review-{n}-pr{pr}")
                     if joined and len(sinces) == 1: _start = lambda *a, **k: {"ok": True}     # first attempt only; an unknown verdict asks again with a real start
                     return remote_review(n, pr, rred, _start, lambda: fresh_remote().review_status(pr, since=_s), poll_sleep, time.time, 3600, 60, ended=over,
                                          task=remote_review_prompt(n, pr, rred, plan), backoff=time.sleep)
@@ -6403,7 +6402,7 @@ def process_locked(issue, where="local"):
                 def side_review(tag, prompt):
                     if where == "remote":
                         since_ = utc()
-                        return remote_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"], take_as=f"review-{n}-sec"), lambda: fresh_remote().review_status(pr, since=since_), poll_sleep, time.time, 3600, 60, ended=over, task=prompt, backoff=time.sleep)[0]
+                        return remote_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"], take_as=f"review-{n}-sec-pr{pr}"), lambda: fresh_remote().review_status(pr, since=since_), poll_sleep, time.time, 3600, 60, ended=over, task=prompt, backoff=time.sleep)[0]
                     return agent(f"review-{n}-{tag}{rnd}", prompt, lane_cwd(n, wt, log), READ_TOOLS, d / f"{tag}{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)[0]
                 sv = severity_round(n, pr, rnd, rv, verdict, side=side_review, title=issue.get("title") or "", labels=issue["labels"], poster=post_followup, striker=strike_followups,
                                     last_head=model_sha, head=reviewed["sha"], delta_patch=plan.get("delta_patch"),
@@ -6565,7 +6564,7 @@ def process_locked(issue, where="local"):
                 since = utc()
                 plan = __import__("provider_run").review(sys.modules[__name__], n, review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0))   # #1478
                 base = rereview_base(n, pr, reviewed["sha"])            # #4127: a baseline with no PASS of its own (a FIX head) is a FULL review, never a delta
-                rv, verdict = remote_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"], take_as=f"review-{n}"), lambda: fresh_remote().review_status(pr, since=since), poll_sleep, time.time, 3600, 60,
+                rv, verdict = remote_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"], take_as=f"review-{n}-pr{pr}"), lambda: fresh_remote().review_status(pr, since=since), poll_sleep, time.time, 3600, 60,
                                           ended=over, task=rereview_prompt(n, pr, base, new, plan), backoff=time.sleep)
                 (d / "rereview.out").write_text(redact(rv), encoding="utf-8")
                 kind_, text_, extra_ = parse_verdict(verdict)
