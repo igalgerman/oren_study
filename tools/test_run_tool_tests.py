@@ -24,6 +24,21 @@ R.files, R.run_one, R.FILE_BUDGET_S = (lambda *a: ["slow.py"]), (lambda f: (f, 0
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf): rc = R.main([])
 assert rc == 1 and "OVER BUDGET: slow.py" in buf.getvalue(), buf.getvalue()
+# #5600: a file that fails only by its time limit is run once more; a real assertion failure is not retried
+def attempts(results, budget=90):
+    seen = []
+    def one(f): seen.append(f); return (f, *results[min(len(seen), len(results)) - 1])
+    R.files, R.run_one, R.FILE_BUDGET_S = (lambda *a: ["x.py"]), one, budget
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf): rc = R.main([])
+    return rc, len(seen), buf.getvalue()
+slow, fast, killed = (0, 91.0, ""), (0, 48.0, ""), (1, 300.0, "\nstopped: over the 300s limit per test file\n")
+rc, k, out = attempts([slow, fast]); assert (rc, k) == (0, 2) and "OVER BUDGET" not in out and "0 failed" in out, out
+rc, k, out = attempts([killed, fast]); assert (rc, k) == (0, 2) and "FAILED: x.py" not in out, out
+rc, k, out = attempts([slow, slow, fast]); assert (rc, k) == (1, 2) and "OVER BUDGET: x.py" in out, out
+rc, k, out = attempts([killed, killed, fast]); assert (rc, k) == (1, 2) and "FAILED: x.py" in out, out
+rc, k, out = attempts([(1, 5.0, "AssertionError"), fast]); assert (rc, k) == (1, 1) and "FAILED: x.py" in out, out
+rc, k, out = attempts([(1, 95.0, "AssertionError"), fast]); assert (rc, k) == (1, 1), out
 # #2540: one hung file took CI from 8 to 17 minutes and stayed green. The child of the hung test holds the output open, like a hung `gh` call.
 with tempfile.TemporaryDirectory() as tmp:
     (Path(tmp) / "tools").mkdir()
