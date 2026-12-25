@@ -206,10 +206,10 @@ for rel, text in {"CLAUDE.md": "# rules\nkeep it simple\n", "sub/CLAUDE.md": "su
                   ".claude/skills/mp-tdd/SKILL.md": "tdd\n", ".github/workflows/w.yml": "on: push\n", ".git": "gitdir: x\n"}.items():
     T._put(SRC / rel, text.encode())
 files = ["CLAUDE.md", "sub/CLAUDE.md", "a.txt", "gone.txt", ".claude/skills/mp-tdd/SKILL.md", ".github/workflows/w.yml", ".git"]
-def fresh():
+def fresh(extra=()):
     task, dest = Path(tempfile.mkdtemp(dir=TMP)), Path(tempfile.mkdtemp(dir=TMP))
     shutil.copytree(SRC, dest, dirs_exist_ok=True)
-    m = T.hand_in(SRC, task, files)
+    m = T.hand_in(SRC, task, [*files, *extra])
     return task, dest, m, set(T.generated(SRC, m))
 task, dest, m, made = fresh()
 check(not (task / ".git").exists() and ".git" not in m, "copy in leaves out .git")
@@ -252,7 +252,8 @@ try:
         T._put(task / f"{where}tmpm8tzk6hk" / "x.txt", b"x"); (task / "a.txt").write_text("two\n")
         T._scandir = closed("tmpm8tzk6hk"); skipped = []
         got = T.hand_back(Sys(), task, dest, m, made, skipped)
-        check("a.txt" in got and skipped == [f"{where}tmpm8tzk6hk"] and (dest / "a.txt").read_text() == "two\n", f"an unreadable temp folder {where!r} is skipped and named: {got} {skipped}")
+        check("a.txt" in got and set(skipped) == {".codex-tmp", f"{where}tmpm8tzk6hk"} and (dest / "a.txt").read_text() == "two\n",
+              f"an unreadable temp folder {where!r} is skipped and named: {got} {skipped}")
     task, dest, m, made = fresh()
     T._put(task / "tmpm8tzk6hk" / "x.txt", b"x"); T._scandir = closed("tmpm8tzk6hk")
     refused(lambda: T.hand_back(Sys(), task, dest, {**m, "tmpm8tzk6hk/x.txt": "0" * 64}, made), "cannot be read", "an unreadable folder holding a manifest file refuses")
@@ -269,9 +270,73 @@ try:
     finally: Path.read_bytes = orig
 finally: T._scandir = _scan
 
-# #4669: the prompt tells the worker about its temp folders
-pt = T.prompt(5, "issue text")
-check("temp" in pt.lower() and "delete" in pt.lower() and "TMP" in pt, f"the prompt covers temp folders: {pt[:80]}")
+# #5472: skipped folders are opaque even when they can be opened.
+task, dest, m, made = fresh()
+(task / "a.txt").write_text("two\n")
+for folder in (".codex-tmp", ".backup-snapshot", "sub/.tmp-cache", "tmpabcd1234"):
+    T._put(task / folder / ".git" / "config", b"temporary repository")
+    os.link(task / folder / ".git" / "config", task / folder / "second-name")
+attempted = []
+def no_temp_scan(path):
+    if Path(path).name == ".codex-tmp":
+        attempted.append(path)
+        raise PermissionError(13, "denied", str(path))
+    if Path(path).name in {".backup-snapshot", ".tmp-cache", "tmpabcd1234"}:
+        raise AssertionError(f"opened a stray temporary folder: {path}")
+    return _scan(path)
+T._scandir = no_temp_scan
+try:
+    skipped = []
+    try: got = T.hand_back(Sys(), task, dest, m, made, skipped)
+    except L.Refused as e: got = str(e)
+    check(got == ["a.txt"] and not attempted and (dest / "a.txt").read_text() == "two\n", f"only the real change comes back: {got}")
+    check(set(skipped) >= {".backup-snapshot", "sub/.tmp-cache", "tmpabcd1234"}, f"stray folders are named: {skipped}")
+finally: T._scandir = _scan
+
+class LinkedTemp(Sys):
+    def is_link(self, p):
+        return Path(p).name == ".codex-tmp" or super().is_link(p)
+refused(lambda: T.hand_back(LinkedTemp(), task, dest, m, made), "a link", "the reserved folder itself cannot be a link")
+
+tracked_temp = ".backup-tracked/nested/file.txt"
+T._put(SRC / tracked_temp, b"before")
+task, dest, m, made = fresh([tracked_temp])
+T._put(task / tracked_temp, b"after")
+T._put(task / "sub/.codex-tmp/file.txt", b"ordinary nested file")
+got = T.hand_back(Sys(), task, dest, m, made)
+check(got == [tracked_temp, "sub/.codex-tmp/file.txt"] and (dest / tracked_temp).read_bytes() == b"after",
+      "a temp-like folder holding tracked files and a nested .codex-tmp are handled normally")
+
+# The factory's first delete removed the branch files, but the OS refused two temp files.
+_rmtree = T._rmtree
+def leave_temp(path, ignore_errors=False):
+    remaining = Path(path)
+    if remaining != task: return  # the factory still cannot delete the worker-only file after the move
+    _rmtree(task)
+    T._put(task / ".codex-tmp" / "read-only.txt", b"leftover")
+    (task / ".codex-tmp" / "read-only.txt").chmod(0o400)
+    T._put(task / "sub/.tmp-stray" / "worker-only.txt", b"leftover")
+T._rmtree = leave_temp
+said = []
+try:
+    try: T.clear_folder(task, Sys(), m, said.append)
+    except L.Refused as e: check(False, f"temp files alone must allow a clean fix workspace: {e}")
+    check(not task.exists(), "a fix can hand in fresh files at the original session path")
+    check(len(said) == 1 and "temp files left" in said[0], "the factory reports where any undeletable temp files went")
+finally:
+    T._rmtree = _rmtree
+    for read_only in TMP.glob(f"{task.name}-temp-*/workspace/.codex-tmp/read-only.txt"):
+        read_only.chmod(0o600)
+
+# #5472: fresh and fix runs give the worker the same temp-file instructions
+for points in ("", "fix the review point"):
+    pt = T.prompt(5, "issue text", points)
+    check(all(word in pt for word in (".codex-tmp/", "temp and backup files", "TMP", "TEMP")),
+          "the prompt reserves the same folder for all temp and backup files")
+    check("never delete temp files" in pt and "delete every temp folder" not in pt and "delete it before you finish" not in pt,
+          "the prompt leaves temp cleanup to the factory")
+    check("Leftover temp files or a refused cleanup are never a reason for `RESULT: FAILED`." in pt,
+          "leftover temp files and refused cleanup are no reason for a failed result")
 
 # ---------------------------------------------------------------- known secrets, words that go to GitHub
 vals = T.secret_values(["KEY=abcdefgh12345678XYZ\npath=C:\\Users\\x\\very-long-folder\nshort=abc\n", AUTH])
@@ -366,10 +431,17 @@ def go(env, n, mode="run", quote="run it with codex"):
     except L.Refused as e: env.said.append(f"RESULT: FAILED {e}"); return 1
 def remote(br): return sh_real(["git", "--git-dir", str(ORIGIN), "show", f"{br}:a.txt"], TMP)
 
-env = Env(Codex({"a.txt": "codex\n"}))
+temp_outputs = {".codex-tmp/.git/config": "scratch repo", ".backup-snapshot/file.txt": "backup", "sub/.tmp-cache/file.txt": "cache"}
+def temps_uncommitted(branch):
+    rc, paths = sh_real(["git", "--git-dir", str(ORIGIN), "ls-tree", "-r", "--name-only", branch], TMP)
+    return rc == 0 and not set(paths.splitlines()) & temp_outputs.keys()
+
+env = Env(Codex({"a.txt": "codex\n", **temp_outputs}))
 rc = go(env, 1)
 check(rc == 0 and env.said[-1] == "RESULT: DONE https://github.com/o/r/pull/77", f"run: {env.said}")
 check(remote("lane/1")[1] == "codex\n" and remote("main")[1] == "one\n", "pushed to lane/1 only")
+check(temps_uncommitted("lane/1") and any(".backup-snapshot" in t and "sub/.tmp-cache" in t for t in env.said),
+      "a fresh run leaves all temp output out of its commit and reports stray temp folders")
 check(any("--cloud-review" in c for c in env.ran), "the same cloud review is started")
 check(any("hand" in c for c in env.gh if c[1:3] == ["issue", "edit"]), "no lane takes the issue too")
 check("Fixes #1" in env.body and "999" not in env.body and "did it" not in env.body, f"no word of Codex's on GitHub: {env.body}")
@@ -396,7 +468,8 @@ env = Env(Codex({}))
 env.runs.mkdir(parents=True, exist_ok=True)
 ws = WORK / "ws" / "t77-0101-000000"
 tracked = [f for f in sh_real(["git", "ls-files", "-z"], MAIN)[1].split("\0") if f]
-T.hand_in(MAIN, ws, tracked); (ws / "a.txt").write_text("finished\n"); T._put(ws / "tmpabcd1234" / "t.txt", b"x")
+T.hand_in(MAIN, ws, tracked); (ws / "a.txt").write_text("finished\n")
+for path, value in temp_outputs.items(): T._put(ws / path, value.encode())
 def head(): return sh_real(["git", "rev-parse", "HEAD"], MAIN)[1].strip()
 def move_main(name, text):      # the temp origin's main moves on, as the real main does while a workspace is out (#4669)
     (MAIN / name).write_text(text)
@@ -409,6 +482,8 @@ def hb(w, n=40):
 check(hb(ws) == 0 and env.said[-1] == "RESULT: DONE https://github.com/o/r/pull/77" and remote("lane/40")[1] == "finished\n", f"hand back only: {env.said}")
 check(not any(" exec " in c[0] for c in env.system.calls if isinstance(c[0], str)) and not env.codex.lines, "no Codex run is started")
 def show(br, f): return sh_real(["git", "--git-dir", str(ORIGIN), "show", f"{br}:{f}"], TMP)[1]
+check(temps_uncommitted("lane/40"), "hand-back leaves all temp output out of the commit")
+check(any(".backup-snapshot" in t and "sub/.tmp-cache" in t for t in env.said), "hand-back reports the stray temp folders")
 check(show("lane/40", "m.txt") == "new on main\n" and show("lane/40", "gone.txt") == "changed on main\n" and show("lane/40", "a.txt") == "finished\n",
       "what main added or changed since the workspace was made is kept, not deleted or reverted; the workspace's own change is there")
 check(not ws.exists(), "the handed-back workspace is removed")
@@ -430,7 +505,20 @@ check(not any("abc-123" in str(c) for c in env.gh), "the session id never goes t
 check(" resume " not in env.codex.lines[0], "a first run starts a new session")
 first_folder = env.codex.folder
 env.codex.write, env.pr = {"a.txt": "second\n"}, 77
-check(go(env, 20, "fix") == 0 and env.said[-1] == "RESULT: DONE #77", f"fix: {env.said}")
+T._put(first_folder / ".codex-tmp" / "read-only.txt", b"leftover")
+T._put(first_folder / ".tmp-worker" / "worker-only.txt", b"leftover")
+def refuse_temp_delete(path, ignore_errors=False):
+    if path == first_folder: return  # the previous run left only the temp folders that the factory could not delete
+    for read_only in path.glob("workspace/.codex-tmp/read-only.txt"): read_only.chmod(0o600)
+    return _rmtree(path, ignore_errors=ignore_errors)
+(first_folder / ".codex-tmp" / "read-only.txt").chmod(0o400)
+T._rmtree = refuse_temp_delete
+try:
+    check(go(env, 20, "fix") == 0 and env.said[-1] == "RESULT: DONE #77", f"fix with read-only and worker-only leftovers: {env.said}")
+finally:
+    T._rmtree = _rmtree
+    read_only = first_folder / ".codex-tmp" / "read-only.txt"
+    if read_only.exists(): read_only.chmod(0o600)
 fl = env.codex.lines[-1]
 check("exec" in fl and "resume abc-123 -" in fl, f"a fix resumes the stored session: {fl}")
 check(env.codex.folders[-1] == first_folder, "the resume works in the same folder path")
@@ -515,12 +603,15 @@ for n, name, codex, word in (
         (4, "the kid's name", Codex({"a.txt": "Zzdummykid\n"}), "name guard"),
         (5, "a known secret", Codex({"a.txt": "x eyJdummyAccessToken0123456789\n"}), "known secret"),
         (6, "a workflow change", Codex({".github/workflows/w.yml": "evil\n"}), "may not change"),
-        (7, "a limit", Codex({"a.txt": "half\n"}, "", rc=1, done=False, extra=[{"type": "error", "message": "usage limit reached"}]), "RESULT: LIMIT"),
+        (7, "a limit", Codex({"a.txt": "half\n", **temp_outputs}, "", rc=1, done=False, extra=[{"type": "error", "message": "usage limit reached"}]), "RESULT: LIMIT"),
         (8, "a question", Codex({"a.txt": "half\n"}, "QUESTION: which one? (recommend: a)"), "QUESTION: which one?")):
     env = Env(codex)
     check(go(env, n) == 1 and word in env.said[-1], f"{name}: {env.said[-2:]}")
     made = [c for c in env.gh if c[1:3] == ["pr", "create"]]
-    if n == 7: check(remote("lane/7")[1] == "half\n" and len(made) == 1 and "--draft" in made[0], "a limit: the unfinished work is saved in a draft PR (#5061)")
+    if n == 7:
+        check(remote("lane/7")[1] == "half\n" and len(made) == 1 and "--draft" in made[0], "a limit: the unfinished work is saved in a draft PR (#5061)")
+        check(temps_uncommitted("lane/7") and any(".backup-snapshot" in t and "sub/.tmp-cache" in t for t in env.said),
+              "the plan-limit save leaves temp files out of the commit and reports the stray folders")
     else: check(remote(f"lane/{n}")[0] != 0 and not made, f"{name}: nothing is pushed, no PR")
     check(env.stats and env.codex.folder.exists(), f"{name}: usage recorded, Codex's files kept")
 env = Env(Codex({"a.txt": "leak gho_dummyOwnerToken0123456789\n"}))

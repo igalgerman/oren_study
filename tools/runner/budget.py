@@ -139,6 +139,10 @@ def level(who=None, now=None, path=None):
     p = _paced(who, time.time() if now is None else now, path)[0]
     return "normal" if p is None or p >= SLOW_PCT else "slow" if p >= CRITICAL_PCT else "critical"
 
+def low_pool(who=None, now=None, path=None):
+    """#5758: the pool that decided level() ('app:core'), '' when unknown. pool() is the one with the lowest raw count: late in the hour that can be another one."""
+    return _paced(who, time.time() if now is None else now, path)[1]
+
 def graphql_room(who="app", now=None):
     """#5758: True when a fresh reading says GraphQL still has GQL_ROOM_PCT or more: then a single PR is read there. Unknown = False (REST as before)."""
     now = time.time() if now is None else now
@@ -173,7 +177,7 @@ def allow(reader, who=None, now=None, merge_path=False, path=None):
     now = time.time() if now is None else now
     lv = level(who, now, path)
     if lv == "normal" or reader in CRITICAL_OK or (merge_path and lv == "slow"): return True, ""
-    pl = _paced(who, now, path)[1]                                  # the pool that refused, not the one with the lowest raw count
+    pl = low_pool(who, now, path)                             # the pool that refused, not the one with the lowest raw count
     if lv == "critical": return False, f"GitHub budget guard: under {CRITICAL_PCT}% left for the time to the reset ({pl}), only the merger and canary read until the reset"
     d = _load(); last = d.get("_last") or {}
     wait = gap(reader) - (now - last.get(reader, 0))
