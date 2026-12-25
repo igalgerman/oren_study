@@ -611,6 +611,10 @@ def _load_shared():
         _SHARED["key"], _SHARED["c"] = (key if c is not None else None), c
         return c
 
+def view():
+    """#5847: the ONE public read-only reader: the shared parsed copy (_load_shared). Never change what it returns; a caller that changes the dict uses load()."""
+    return _load_shared()
+
 def _usable(now, max_age=None):
     """The shared status dict when fresh enough, else None. Read only: it is the one parsed copy every reader shares (file.py, hygiene_summary.py too);
     a caller that changes it corrupts it for all readers until the next refresh, so copy it first (#4870)."""
@@ -620,7 +624,7 @@ def _usable(now, max_age=None):
 def freshness(now=None, max_age=None):
     """#1106: ('ok'|'stale'|'missing', age in s) of the shared status file."""
     now = time.time() if now is None else now
-    c = load()
+    c = view()
     if not c: return "missing", None
     age = int(now - c.get("ts", 0))
     return ("ok" if age <= (MAX_AGE if max_age is None else max_age) else "stale"), age
