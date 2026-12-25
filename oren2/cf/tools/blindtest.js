@@ -7,6 +7,7 @@
            node oren2/cf/tools/blindtest.js --pick      pick the 40 sentences again from the game's text into blindset.json (needs the built game;
                                                         a new sentence gets an empty "ipa", to be written by hand: --go refuses until it is)
    A vendor takes part when its key is in the environment: GEMINI_API_KEY, AZURE_SPEECH_KEY + AZURE_SPEECH_REGION, ELEVENLABS_API_KEY.
+   All clips use 0.9×. Gemini needs FFmpeg on PATH to set the tempo without changing the pitch.
    Google goes through our own site, so its characters count in the monthly voice cap (#3870). The site's parent key: DIAG_KEY or ~/.oren/diag.key.
    Private (#786): clips, which clip is whose, money spent and results stay in ~/.oren/blindtest/, never in GitHub. A new test = delete that folder.
    HARD CAP: the cost of a call is written down BEFORE the call (a failed one stays counted); a call that would pass CAP_USD is not made.
@@ -14,10 +15,11 @@
 
    THE DECISION RULE (fixed before anyone listens; decide() below):
    1. All 40 sentences are done on the page; before that nothing is chosen.
-   2. The best = the most sentences with no wrong word. Candidates at most 1 sentence behind it count as equal: then fewer wrong words,
-      then picked nicest more often, then the cheaper one.
-   3. The winner replaces today's voice only when it has at least 3 more sentences with no wrong word; otherwise today's voice stays. */
+   2. Only candidates with at least 3 more sentences with no wrong word than today's voice can replace it.
+   3. Among those, candidates at most 1 clean sentence behind the best count as equal: then fewer wrong words,
+      then picked nicest more often, then the cheaper one. If none qualify, today's voice stays. */
 const path = require('path'), fs = require('fs'), os = require('os'), crypto = require('crypto');
+const { spawn, spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..', '..');                  // oren2/
 const SETF = path.join(__dirname, 'blindset.json');
 
@@ -25,7 +27,8 @@ const SETF = path.join(__dirname, 'blindset.json');
 const bare = s => s.normalize('NFD').replace(/[\u0591-\u05C7]/g, '');
 const words = s => s.normalize('NFD').match(/[\u05D0-\u05EA][\u0591-\u05C7\u05D0-\u05EA]*/g) || [];
 /* hard words and numbers the voice got wrong before (voicecheck.js RISKY), and one spelling with several readings: one sentence for each */
-const HARD = ['שְׁתֵּי', 'סִפְרַת', 'שְׁאֵרִית', 'כָּפוּל', 'רֶבַע', 'עֲשָׂרוֹת', 'חֲמִשִּׁים', 'עָשָׂר', '10', '3'];
+// Pick a standalone 10 so baseline spelling uses the counting form without guessing a noun's gender.
+const HARD = ['שְׁתֵּי', 'סִפְרַת', 'שְׁאֵרִית', 'כָּפוּל', 'רֶבַע', 'עֲשָׂרוֹת', 'חֲמִשִּׁים', 'עָשָׂר', /\b10[.!?]?$/, /\b3\b/];
 const READ = ['סֵפֶר', 'סָפַר', 'סִפֵּר', 'סְפֹר', 'יָשֵׁן', 'יָשָׁן', 'פֶּתַח', 'פָּתַח', 'שָׂמָה', 'אֹכֶל'];
 /* every fully vocalized Hebrew text in the game's own source: no kid-name token, no markup, no Latin letters */
 function pool() {
@@ -39,7 +42,7 @@ function pick(L = pool()) {
   const out = [], used = new Set(), add = (g, t) => { if (!t) throw new Error('no sentence left for ' + g); used.add(t); out.push({ g, t }); };
   const n = t => t.split(/\s+/).length, line = L.filter(t => n(t) >= 4 && n(t) <= 9 && /[.!?]$/.test(t));
   /* a command at the start is said in the plural by the game (fullSpell), so the parent would hear another word than he reads */
-  const has = w => { const free = L.filter(t => !used.has(t) && n(t) >= 3 && n(t) <= 9); const f = /\d/.test(w) ? t => new RegExp('(^|[^0-9])' + w + '([^0-9]|$)').test(t) : t => words(t).some(x => x.endsWith(w.normalize('NFD')));
+  const has = w => { const free = L.filter(t => !used.has(t) && n(t) >= 3 && n(t) <= 9); const f = w instanceof RegExp ? t => w.test(t) : t => words(t).some(x => x.endsWith(w.normalize('NFD')));
     return free.find(t => f(t) && /[.!?]$/.test(t)) || free.find(f) || L.find(t => !used.has(t) && n(t) >= 2 && f(t)); };
   for (const w of HARD) add('hard', has(w)); for (const w of READ) add('readings', has(w));
   const spread = (g, P) => { for (let i = 0; i < 10; i++) add(g, P.slice(Math.floor(i * P.length / 10)).find(t => !used.has(t))); };
@@ -50,12 +53,14 @@ function pick(L = pool()) {
 /* ---- the candidates: voice + input form ---- */
 const env = process.env, SITE = (env.SITE || 'https://oren-game.pages.dev').replace(/\/$/, '');
 const CAP_USD = 2;
+const RATE = 0.9;
+const RATE_PERCENT = Math.round((RATE - 1) * 100) + '%';
 /* a text with every word replaced by f(its IPA), the punctuation kept; x.ipa has one entry for each word of the spoken text */
 const said = x => x.say || x.t;
 const byIpa = (x, f) => { const P = x.ipa.split(' '); let i = 0; return said(x).normalize('NFC').replace(/[\u05D0-\u05EA][\u0591-\u05C7\u05D0-\u05EA]*/g, w => f(P[i++], w)); };
 const FORMS = { plain: x => x.sent, nikud: x => said(x).normalize('NFC') };
 const google = { voice: 'Google Chirp3-HD Kore', site: true, usd: s => s.length * 30 / 1e6,     // cloud.google.com/text-to-speech/pricing: $30 per 1M characters
-  call: s => ({ url: SITE + '/api/tts/try?t=' + encodeURIComponent(s) + '&v=he-IL-Chirp3-HD-Kore&r=0.9', headers: { 'x-admin-key': siteKey() } }) };
+  call: s => ({ url: SITE + '/api/tts/try?t=' + encodeURIComponent(s) + '&v=he-IL-Chirp3-HD-Kore&r=' + RATE, headers: { 'x-admin-key': siteKey() } }) };
 /* $1 per 1M text tokens in, $18 per 1M audio tokens out (from 2027-01-01); counted high: a token a character, 32 audio tokens a second, 6 characters a second */
 const gemini = { voice: 'Gemini 3.8 Flash TTS Kore', keys: ['GEMINI_API_KEY'], usd: s => s.length / 1e6 + (2 + s.length / 6) * 32 * 18 / 1e6,
   call: s => ({ url: 'https://generativelanguage.googleapis.com/v1beta/interactions', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
@@ -63,10 +68,10 @@ const gemini = { voice: 'Gemini 3.8 Flash TTS Kore', keys: ['GEMINI_API_KEY'], u
 const azure = { voice: 'Azure he-IL-HilaNeural', keys: ['AZURE_SPEECH_KEY', 'AZURE_SPEECH_REGION'], usd: s => s.length * 16 / 1e6,   // $16 per 1M characters, markup counted
   call: s => ({ url: 'https://' + env.AZURE_SPEECH_REGION + '.tts.speech.microsoft.com/cognitiveservices/v1',
     headers: { 'content-type': 'application/ssml+xml', 'Ocp-Apim-Subscription-Key': env.AZURE_SPEECH_KEY, 'X-Microsoft-OutputFormat': 'audio-24khz-96kbitrate-mono-mp3', 'user-agent': 'blindtest' },
-    body: '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="he-IL"><voice name="he-IL-HilaNeural"><prosody rate="-10%">' + s + '</prosody></voice></speak>' }) };
+    body: '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="he-IL"><voice name="he-IL-HilaNeural"><prosody rate="' + RATE_PERCENT + '">' + s + '</prosody></voice></speak>' }) };
 const eleven = { voice: 'ElevenLabs v4', keys: ['ELEVENLABS_API_KEY'], usd: s => s.length * 80 / 1e6,                        // $80 per 1M characters
   call: s => ({ url: 'https://api.elevenlabs.io/v1/text-to-speech/JBFqnCBsd6RMkjVDRZzb?output_format=mp3_44100_128', headers: { 'content-type': 'application/json', 'xi-api-key': env.ELEVENLABS_API_KEY },
-    body: JSON.stringify({ text: s, model_id: 'eleven_v4' }) }) };
+    body: JSON.stringify({ text: s, model_id: 'eleven_v4', voice_settings: { speed: RATE } }) }) };
 const TODAY = 'google-plain';                                       // what the game does now
 const CANDS = [
   { id: TODAY, v: google, form: 'plain letters (today)', text: FORMS.plain },
@@ -101,6 +106,13 @@ function plan(set, log) {
 /* ---- making the clips ---- */
 const wav = pcm => { const h = Buffer.alloc(44); h.write('RIFF', 0); h.writeUInt32LE(36 + pcm.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
   h.writeUInt32LE(24000, 24); h.writeUInt32LE(48000, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(pcm.length, 40); return Buffer.concat([h, pcm]); };
+function geminiTempo(clip) {
+  const r = spawnSync('ffmpeg', ['-v', 'error', '-i', 'pipe:0', '-af', 'atempo=' + RATE,
+    '-ar', '24000', '-ac', '1', '-f', 's16le', 'pipe:1'], { input: clip, maxBuffer: 1500000 - 44, timeout: 10000 });
+  if (r.error) throw r.error;
+  if (r.status !== 0 || !r.stdout.length) throw new Error('Gemini tempo conversion failed: ' + r.stderr.toString().trim());
+  return wav(r.stdout);
+}
 const audioIn = o => { if (!o || typeof o !== 'object') return ''; if (typeof o.data === 'string' && o.data.length > 100) return o.data; for (const v of Object.values(o)) { const d = audioIn(v); if (d) return d; } return ''; };
 async function audio(r) {
   if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 200));
@@ -118,7 +130,10 @@ async function make(c, set, st, log, gap) {
     if (st.spent + usd > CAP_USD) throw new Cap(`HARD CAP: $${st.spent.toFixed(3)} spent, the next clip would pass $${CAP_USD.toFixed(2)}. Stopped.`);
     st.spent += usd; save(st);
     const q = c.v.call(s);
-    try { fs.writeFileSync(clipFile(c, i), await audio(await fetch(q.url, { method: q.body ? 'POST' : 'GET', headers: q.headers, body: q.body }))); fails = 0; }
+    try {
+      const clip = await audio(await fetch(q.url, { method: q.body ? 'POST' : 'GET', headers: q.headers, body: q.body }));
+      fs.writeFileSync(clipFile(c, i), c.v === gemini ? geminiTempo(clip) : clip); fails = 0;
+    }
     catch (e) { log(`  ${c.id} sentence ${i + 1}: ${String(e.message || e)}`); if (++fails >= 2) { log(`  ${c.id}: two failures in a row, stopped`); return; } }
     await new Promise(r => setTimeout(r, gap));
   }
@@ -135,6 +150,12 @@ async function go(set, log, gap = 4000) {                              // 15 cal
   if (st.spent + need > CAP_USD) throw new Cap(`HARD CAP: $${st.spent.toFixed(3)} spent and $${need.toFixed(3)} to go is over $${CAP_USD.toFixed(2)}. Nothing was made.`);
   const sig = crypto.createHash('sha256').update(JSON.stringify(set)).digest('hex');
   if (st.sig && st.sig !== sig) throw new Error('the 40 sentences changed since the first clips were made: delete ' + DIR + ' to start again');
+  if (C.some(c => c.v === gemini && set.some((x, i) => !fs.existsSync(clipFile(c, i))))) {
+    const ffmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore', timeout: 10000 });
+    if (ffmpeg.error || ffmpeg.status !== 0) {
+      throw new Error('FFmpeg is required on PATH to set the Gemini playback tempo. Nothing was made.');
+    }
+  }
   st.sig = sig; save(st);
   for (const c of C) await make(c, set, st, log, gap);
   const full = C.filter(c => set.every((x, i) => fs.existsSync(clipFile(c, i))));
@@ -157,9 +178,11 @@ function table(map, marks) {
 /* the decision rule of the head comment; usd(id) = the price of the candidate */
 function decide(T, done, usd) {
   if (done < 40) return { id: null, why: `not finished: ${done} of 40 sentences` };
-  const top = Math.max(...T.map(r => r.clean)), today = T.find(r => r.id === TODAY);
-  const w = T.filter(r => r.clean >= top - 1).sort((a, b) => a.wrong - b.wrong || b.nicest - a.nicest || usd(a.id) - usd(b.id))[0];
-  if (w.id === TODAY || w.clean - today.clean < 3) return { id: TODAY, why: `today's voice stays: the best other one is not at least 3 sentences better` };
+  const today = T.find(r => r.id === TODAY);
+  const eligible = T.filter(r => r.clean >= today.clean + 3);
+  if (!eligible.length) return { id: TODAY, why: `today's voice stays: the best other one is not at least 3 sentences better` };
+  const top = Math.max(...eligible.map(r => r.clean));
+  const w = eligible.filter(r => r.clean >= top - 1).sort((a, b) => a.wrong - b.wrong || b.nicest - a.nicest || usd(a.id) - usd(b.id))[0];
   return { id: w.id, why: `${w.clean} of 40 sentences with no wrong word, today's voice ${today.clean}` };
 }
 async function results(set, log) {
@@ -184,7 +207,16 @@ module.exports = { pick, pool, bare, words, CANDS, TODAY, CAP_USD, costOf, readS
 if (require.main === module) (async () => {
   const a = process.argv.slice(2); if (a.length > 1 || (a[0] && !['--go', '--results', '--pick'].includes(a[0]))) { console.error('usage: blindtest.js [--go | --results | --pick]'); process.exitCode = 2; return; }
   if (a[0] && a[0] !== '--pick' && env.HTTPS_PROXY && !env.NODE_USE_ENV_PROXY) {   // Node's fetch reads the proxy only with this flag
-    require('child_process').spawn(process.execPath, process.argv.slice(1), { stdio: 'inherit', env: { ...env, NODE_USE_ENV_PROXY: '1' } }).on('exit', c => { process.exitCode = c == null ? 1 : c; }); return; }
+    spawn(process.execPath, process.argv.slice(1), { stdio: ['inherit', 'inherit', 'inherit', 'ipc'], env: { ...env, NODE_USE_ENV_PROXY: '1' } })
+      .on('exit', c => { process.exitCode = c == null ? 1 : c; })
+      .on('error', e => { console.error(e.message); process.exitCode = 1; });
+    return;
+  }
+  // The IPC channel closes even if the proxy parent is forcibly killed.
+  if (process.channel) {
+    process.once('disconnect', () => process.exit(1));
+    process.channel.unref();
+  }
   const log = m => console.log(m);
   if (a[0] === '--pick') return pickFile(log);
   const set = readSet(); if (a[0] === '--results') return void await results(set, log);
