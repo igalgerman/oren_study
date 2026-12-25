@@ -5,7 +5,7 @@ def scenario():
     import merge
     said = lambda body, t: {"body": body, "createdAt": iso(t), "author": {"login": "igalgerman"}}
     pr = {"number": 9, "headRefName": "lane/701", "headRefOid": "a" * 40, "isDraft": False, "mergeable": "MERGEABLE", "autoMergeRequest": None, "labels": [], "title": "t701", "body": "Fixes #701",
-          "statusCheckRollup": [{"conclusion": "SUCCESS", "status": "COMPLETED"}], "commits": [{"committedDate": iso(T0 - 7200)}], "files": [{"path": "/".join(("oren2", "talents.js"))}],
+          "statusCheckRollup": [{"conclusion": "SUCCESS", "status": "COMPLETED"}], "commits": [{"committedDate": iso(T0 - 7200)}], "files": [{"path": "/".join(("oren2", "talents.js"))}],      # game-tree-ok: a path string in a fake PR, nothing is read
           "comments": [said("TEST: T2\nVERDICT: PASS", T0 - 3600)], "updatedAt": iso(T0)}
     merged, noted = [], []
     W._pl_read = lambda fields: (0, json.dumps([pr]))
