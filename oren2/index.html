@@ -589,12 +589,65 @@ const tens=n=>n-n%10;
 const mm=p=>Math.random()<p;
 
 /* ---------- words for speech ---------- */
-const F=['אפס','אחת','שתיים','שלוש','ארבע','חמש','שש','שבע','שמונה','תשע','עשר','אחת עשרה','שתים עשרה','שלוש עשרה','ארבע עשרה','חמש עשרה','שש עשרה','שבע עשרה','שמונה עשרה','תשע עשרה','עשרים'];
-const TENS=['','','עשרים','שלושים','ארבעים','חמישים','שישים','שבעים','שמונים','תשעים'];
-const HUN=['','מאה','מאתיים','שלוש מאות','ארבע מאות','חמש מאות','שש מאות','שבע מאות','שמונה מאות','תשע מאות'];
-function nw(n){if(typeof n!=='number')return String(n);if(n<=20)return F[n];const parts=[];const hh=n/100|0,rest=n%100;if(hh)parts.push(HUN[hh]);
-  if(rest){if(rest<=20)parts.push(F[rest]);else{parts.push(TENS[rest/10|0]);if(rest%10)parts.push(F[rest%10]);}}
-  if(parts.length>1)parts[parts.length-1]='ו'+parts[parts.length-1];return parts.join(' ');}
+/*NUMBERS*/
+/* #5765 the ONE place that turns numbers in a Hebrew text into words, with nikud and the right gender. Built into the page core
+   (build_talents.py, between the NUMBERS markers) and into the site's worker (cf/tools/make_worker.py); tests and voicecheck.js require() it.
+   A number before a noun agrees with it (ng: m/f, else by its ending), "2" before a noun is שני/שתי; a bare number, a list or arithmetic uses
+   the counting (feminine) form; 1:30 → אחת וחצי; + − × : = between numbers → ועוד פחות כפול חלקי שווה; ו-7 → ושבע. */
+const NUM=(()=>{
+const ng=(()=>{const g={},add=(s,v)=>s.split(' ').forEach(w=>{g[w]=v;});
+ add('נוסעים עמודים שקלים דברים בלוקים גלגלים תפוחים עפרונות עיפרונות ספרים כדורים ילדים צדפים ימים שבועות חלקים צעצועים אפסים כוכבים זוגות מספרים פרחים עצים חתולים כלבים דגים בלונים מטבעות יהלומים צעדים ריבועים משולשים עיגולים כיסאות כסאות סוסים כבשים חודשים לילות תותים ענבים אגסים תפוזים גזרים צבעים קלפים עלים פרפרים צבים ארנבים דובים אריות פילים קופים שירים סיפורים חדרים חלונות מזלגות מטרים ליטרים סנטימטרים קילומטרים תרגילים שלבים שיעורים ציורים ניסויים בניינים תווים ילד ספר כדור תפוח גלגל צעצוע יום שבוע חודש עמוד שקל בלוק מטר דבר כוכב צעד יהלום בנים אנשים גברים מכתבים פעמונים שולחנות קירות בתים מגדלים אוטובוסים מטוסים קרונות טורים','m');
+ add('שמות מקומות קולות נרות פירות שטרות סולמות ארונות רחובות זנבות מקלות לוחות חלומות רעיונות פתרונות אורות מלפפונים נסיונות ניסיונות ס״מ ק״מ ק״ג','m');
+ add('עשרות אחדות מאות דקות מדבקות עוגיות אצבעות קבוצות מכוניות שעות חבילות גולות ערמות שניות מילים מלים אותיות משימות נקודות קפיצות פעמים שורות צורות רגליים רגלים ידיים עיניים כנפיים אוזניים נעליים שיניים כפיים ברכיים חיות פרות תרנגולות ביצים סוכריות בננות מחברות קוביות אבנים שלוליות נמלים דבורים ג׳ירפות תמונות דלתות קומות מדרגות כפות צלחות כוסות פיצות פרוסות חתיכות ספרות שנים ילדות בנות נשים ציפורים צפורים בובות עגבניות שאלות נשימות תקלות רכבות ערים דרכים עשרת דקה שעה שנייה מילה אות משימה מכונית עוגייה עוגיה אצבע קבוצה שנה ילדה ספרה נקודה תחנות תחנה לחמניות לביבות','f');
+ /* after a number, but not a noun */
+ add('פחות לפחות מוסיפים מורידים סופרים קופצים נותנים מתחלקים כופלים מחלקים מקבלים מתחילים שווים נשארים','');
+ return g;})();
+const NIK=/[֑-ׇ]/g,W=s=>s.normalize('NFC').split('|');
+/* 1-10 feminine, masculine; the first word of 11-19; tens; hundreds; thousands */
+const UF=W('אֶפֶס|אַחַת|שְׁתַּיִם|שָׁלוֹשׁ|אַרְבַּע|חָמֵשׁ|שֵׁשׁ|שֶׁבַע|שְׁמוֹנֶה|תֵּשַׁע|עֶשֶׂר'),UM=W('אֶפֶס|אֶחָד|שְׁנַיִם|שְׁלוֹשָׁה|אַרְבָּעָה|חֲמִשָּׁה|שִׁשָּׁה|שִׁבְעָה|שְׁמוֹנָה|תִּשְׁעָה|עֲשָׂרָה');
+const TF=W('|אַחַת|שְׁתֵּים|שְׁלוֹשׁ|אַרְבַּע|חֲמֵשׁ|שֵׁשׁ|שְׁבַע|שְׁמוֹנֶה|תְּשַׁע'),TM=W('|אַחַד|שְׁנֵים|שְׁלוֹשָׁה|אַרְבָּעָה|חֲמִשָּׁה|שִׁשָּׁה|שִׁבְעָה|שְׁמוֹנָה|תִּשְׁעָה');
+const TENS=W('||עֶשְׂרִים|שְׁלוֹשִׁים|אַרְבָּעִים|חֲמִשִּׁים|שִׁשִּׁים|שִׁבְעִים|שְׁמוֹנִים|תִּשְׁעִים');
+const TC=W('|||שְׁלוֹשֶׁת|אַרְבַּעַת|חֲמֵשֶׁת|שֵׁשֶׁת|שִׁבְעַת|שְׁמוֹנַת|תִּשְׁעַת|עֲשֶׂרֶת');
+const [ASF,ASM,TWOF,TWOM,HUND,HUND2,HUNDS,ELEF,ELEF2,ELEFS,HALF,QUART,POINT]=W('עֶשְׂרֵה|עָשָׂר|שְׁתֵּי|שְׁנֵי|מֵאָה|מָאתַיִם|מֵאוֹת|אֶלֶף|אַלְפַּיִם|אֲלָפִים|חֵצִי|רֶבַע|נְקֻדָּה');
+/* the plain spelling: the word without its nikud, except these */
+const PL={};[['שְׁתַּיִם','שתיים'],['שְׁנַיִם','שניים'],['חֲמִשָּׁה','חמישה'],['שִׁשָּׁה','שישה'],['חֲמִשִּׁים','חמישים'],['שִׁשִּׁים','שישים'],['מָאתַיִם','מאתיים'],['אַלְפַּיִם','אלפיים'],['נְקֻדָּה','נקודה'],['שָׁוֶה','שווה']].forEach(([k,v])=>{PL[k.normalize('NFC')]=v;});
+const plain=s=>s.split(' ').map(w=>PL[w]||w.replace(NIK,'')).join(' ');
+/* a prefix before a word with nikud: וּשְׁתַּיִם, וַחֲמִשָּׁה, בִּשְׁמוֹנֶה, לַעֲשָׂרָה, מֵחָמֵשׁ, מִשֶּׁבַע; other prefixes stay as written (הַ, שֶׁ, and בַּ with its own vowel) */
+function pre(p,w){const m=/^(.*?)([א-ת])([֑-ׇ]*)$/.exec(p.normalize('NFC'));if(!m)return p+w;const [,head,L,own]=m,v=(/^.([֑-ׇ]*)/.exec(w)||[])[1]||'',haf=v.includes('ֱ')?'ֶ':v.includes('ֲ')?'ַ':'',sh=v.includes('ְ');
+ const soft=()=>/^[בגדכפת]/.test(w)?w[0]+v.replace('ּ','')+w.slice(1+v.length):w;
+ if(L==='ו')return head+(sh||/^[במפ]/.test(w)?'וּ':'ו'+(haf||'ְ'))+soft();
+ if('בכל'.includes(L)&&/^[ְּ]*$/.test(own))return head+L+(sh?'ִ':haf||'ְ')+(own.includes('ּ')?'ּ':'')+soft();
+ if(L==='מ'&&own==='ִ')return /^[אהחער]/.test(w)?head+'מֵ'+w:head+L+own+(v.includes('ּ')?w:(w[0]+'ּ'+w.slice(1)).normalize('NFC'));
+ return p+w;}
+/* n in words, or null (not a whole number from 0 to 999,999). m = masculine, before = right before its noun, nk = with nikud */
+function words(n,m,before,nk){n=+n;if(!isFinite(n)||n<0||n>=1e6||n!==Math.floor(n))return null;
+ const out=s=>nk?s:plain(s);if(n===2&&before)return out(m?TWOM:TWOF);if(n===0)return out(UF[0]);
+ const P=[],U=m?UM:UF,th=Math.floor(n/1000),h=Math.floor(n%1000/100),r=n%100;
+ if(th)P.push(th===1?ELEF:th===2?ELEF2:th<=10?TC[th]+' '+ELEFS:words(th,true,false,nk)+' '+out(ELEF));
+ if(h)P.push(h===1?HUND:h===2?HUND2:TF[h]+' '+HUNDS);
+ if(r&&r<=10)P.push(U[r]);else if(r&&r<20)P.push((m?TM:TF)[r-10]+' '+(m?ASM:ASF));else if(r){P.push(TENS[Math.floor(r/10)]);if(r%10)P.push(U[r%10]);}
+ const last=P.pop(),and=P.length?(nk?pre('ו',last):'ו'+plain(last)):out(last);return P.map(out).concat(and).join(' ');}
+const END='\uE7FF';/* after a number that no noun belongs to (the hour, a decimal), removed at the end */
+const OPS={'+':'וְעוֹד','−':'פָּחוֹת','-':'פָּחוֹת','×':'כָּפוּל','x':'כָּפוּל','*':'כָּפוּל',':':'חֶלְקֵי','÷':'חֶלְקֵי','=':'שָׁוֶה'};for(const k in OPS)OPS[k]=OPS[k].normalize('NFC');
+/* every number of a text in words. nk = with nikud; spell = the full spelling of a noun with nikud (the page's fullSpell), to find it in ng */
+function text(t,nk,spell){t=String(t);if(!/\d/.test(t))return t;
+ const out=s=>nk?s:plain(s),and=s=>nk?pre('ו',s):'ו'+plain(s);
+ t=t.replace(/[\u200e\u200f]/g,'').replace(/\d{1,3}(?:,\d{3})+(?!\d)/g,x=>x.replace(/,/g,''));
+ t=t.replace(/(^|[^\d:])(\d{1,2}):(\d{2})(?![\d:])/g,(x,p,h,mi)=>{h=+h;mi=+mi;if(h>24||mi>59)return x;
+  return p+h+END+(mi===0?'':mi===30?' '+(nk?'וָ'+HALF:'ו'+plain(HALF)):mi===15?' '+(nk?'וָ'+QUART:'ו'+plain(QUART)):' '+and(words(mi,false,false,true)));});
+ for(let i=0;i<3;i++)t=t.replace(/(\d)\s*([+−×÷=*])\s*(?=\d)/g,(x,a,o)=>a+' '+out(OPS[o])+' ').replace(/(\d)\s+([-:x])\s+(?=\d)/g,(x,a,o)=>a+' '+out(OPS[o])+' ');
+ t=t.replace(/(\d)[ ]+(?=\d)/g,'$1, ');/* a list of numbers: a short pause between them */
+ t=t.replace(/(\d+)\.(\d+)/g,(x,a,b)=>a+END+' '+out(POINT)+' '+b.split('').join(END+' ')+END);
+ return t.replace(/(?<![\dA-Za-zא-ת֑-ׇ])((?:ו[֑-ׇ]*)?[ובלמהכש][֑-ׇ]*-\s?)?(\d+)/g,(x,p,d,off,all)=>{
+  const nx=/^\s+([א-ת][א-ת֑-ׇ׳״'"]*)/.exec(all.slice(off+x.length)),noun=nx?String(/[֑-ׇ]/.test(nx[1])&&spell?spell(nx[1]):nx[1]).replace(NIK,'').replace(/['"״׳]+$/,''):'';
+  /* a word that is not in ng: by its ending, but not "and ..." or an infinitive (לקנות) */
+  const g=noun in ng?ng[noun]:noun.length<4||/^ו/.test(noun)||/^ל.*ות$/.test(noun)?'':/ים$/.test(noun)?'m':/ות$/.test(noun)?'f':'';
+  const w=words(d,g==='m',!!g,nk);if(w==null)return x;const q=(p||'').replace(/-\s?$/,'');return q&&nk?pre(q,w):q+w;}).split(END).join('');}
+return {ng,words,text};})();
+if(typeof module!=='undefined'&&module.exports)module.exports=NUM;
+/*/NUMBERS*/
+window.__num=NUM;
+const nw=n=>(typeof n==='number'?NUM.words(n,false):null)??String(n);/* a number in the counting form, for the math questions (#5765: from numbers.js) */
 const OPW={'+':'ועוד','−':'פחות','×':'כפול',':':'חלקי','=':'שווה',',':','};
 /* #5760 the author's nikud, for pregen and tests only (they set window.__nikLog; nothing is kept in the game): a caller that strips the nikud before say()
    notes what it stripped (how: \u2062 stripped, \u2064 spelled), so the sent text can be traced back to the author's (cf/tools/nikud.js). The voice gets the same text. */
@@ -1936,22 +1989,6 @@ const TTS={ns:null,he:false,en:false,ok:false,blocked:false};
   if(!TTS.ns)return;let L;try{L=TTS.ns.languages?await TTS.ns.languages().catch(()=>undefined):undefined;}catch(e){}
   TTS.langs=L;TTS.he=!!(L&&L.some(x=>/^(he|iw)/i.test(x)));TTS.en=true;TTS.ok=true;try{TTS.ns.onState(({state,reason})=>{duck(state!=='idle');if(reason==='not_granted'||reason==='unavailable')TTS.blocked=true;});}catch(e){}pickVoice();})();
 const useClaude=lang=>!!TTS.ns&&!TTS.blocked&&(lang==='en'?TTS.en:TTS.he);
-/* #122: numbers are spoken as Hebrew words (digits stay on screen). Gender and construct by the next word; a prefix ל/ו/ב/כ/מ/ש/ה before "-10" joins the word. */
-function numWords(n,fem){n=Math.floor(+n);const F=['אפס','אחת','שתיים','שלוש','ארבע','חמש','שש','שבע','שמונה','תשע'],M=['אפס','אחד','שניים','שלושה','ארבעה','חמישה','שישה','שבעה','שמונה','תשעה'],T=['','','עשרים','שלושים','ארבעים','חמישים','שישים','שבעים','שמונים','תשעים'];
-  const u=(k,f)=>f?F[k]:M[k];
-  const b100=(k,f)=>{if(k<10)return u(k,f);if(k===10)return f?'עשר':'עשרה';
-    if(k<20){const x=k-10;return (x===1?(f?'אחת':'אחד'):x===2?(f?'שתים':'שנים'):u(x,f))+' '+(f?'עשרה':'עשר');}
-    const t=T[Math.floor(k/10)],r=k%10;return r?t+' ו'+u(r,f):t;};
-  if(n<100)return b100(n,fem);
-  if(n<1000){const h=Math.floor(n/100),r=n%100,hw=h===1?'מאה':h===2?'מאתיים':F[h]+' מאות';return r?hw+' ו'+b100(r,fem):hw;}
-  const th=Math.floor(n/1000),r=n%1000,tw=th===1?'אלף':th===2?'אלפיים':(th<10?M[th]:b100(th,false))+' אלפים';
-  return r?tw+(r<100||r%100===0?' ו':' ')+numWords(r,fem):tw;}
-function digitsToWords(t){return t.replace(/(^|[^א-ת֑-ׇ\d])(?:([ולבכמשה])[֑-ׇ]*-)?(\d+)(?!\d|[.,:\/]\d)/g,(m,p1,pf,d,off,s)=>{
-    if(d.length>4||(/[.,:\/]/.test(p1)&&/\d/.test(s[off-1]||'')))return m;
-    const nx=(s.slice(off+m.length).match(/^\s*([א-ת֑-ׇ]+)/)||[])[1],w=nx?nx.replace(/[֑-ׇ]/g,''):'';
-    const pl=/(ים|ות)$/.test(w)&&w.length>3,fem=!(pl&&/ים$/.test(w)),n=+d;
-    const x=n===2&&pl?(fem?'שתי':'שני'):numWords(n,fem);return p1+(pf||'')+x;});}
-window.__numWords=numWords;
 /* nikud text -> full spelling (ktiv male), so a voice that ignores nikud still reads it right */
 /* #1000 keep = the parent's own words (ownKeep): each stays exactly as he typed it, with his nikud, so a nikud fix changes what the voice gets
    (else סֵפֶר and סַפָּר both became ספר). Whole words only; without keep (pregen, every other caller) nothing changes. */
@@ -1961,8 +1998,8 @@ function fullSpell(str,keep){
       const s=String(str).replace(/<[^>]+>/g,' ').normalize('NFC').replace(new RegExp('(^|[^\\u05D0-\\u05EA\\u0591-\\u05C7])('+K.map(esc).join('|')+')(?![\\u05D0-\\u05EA\\u0591-\\u05C7])','g'),(m,p,w)=>{kept.push(w);return p+String.fromCharCode(0xE000+kept.length-1);});
       return kept.length?fullSpell(s).replace(/[-]/g,c=>kept[c.charCodeAt(0)-0xE000]||c):fullSpell(s);}}
   /* words the rules cannot know (Israeli spelling), also after a prefix ו/ה/ב/כ/ל/מ/ש */
-  const SPELL_RX=fullSpell.X||(fullSpell.X=Object.entries({"בְּרֵכָה":"בריכה","בְּרֵכוֹת":"בריכות","אִמָּא":"אמא","מַיִם":"מים","מַּיִם":"מים","מִכָּל":"מכל","מִשָּׁם":"משם","מִפֹּה":"מפה","אַרְיֵה":"אריה","מִרְיָם":"מרים","מַרְיָם":"מרים","יְרוּשָׁלַיִם":"ירושלים","לִוְיָתָן":"לווייתן","לִּוְיָתָן":"לווייתן","לִוְיָתָנִים":"לווייתנים","יְרוּשָׁלַםִ":"ירושלים","שָׁוֶה":"שווה","שָׁוִים":"שווים","מִדַּי":"מדי","מִלִּים":"מילים","מִּלִּים":"מילים"}).map(([k,v])=>[new RegExp('(^|[^\u05D0-\u05EA\u0591-\u05C7])((?:[ובכל][\u05B0\u05B4\u05B7\u05B8\u05BC]{0,2}|ה[\u05B6\u05B7\u05B8]|מ[\u05B4\u05B5]|ש[\u05B6\u05C1]{2}){0,3})'+k.normalize('NFC')+'(?![\u05D0-\u05EA\u0591-\u05C7])','g'),v]));
-  let t=digitsToWords(String(str).replace(/<[^>]+>/g,' ').normalize('NFC'));const NIK=/[\u0591-\u05C7]/;let out='';
+  const SPELL_RX=fullSpell.X||(fullSpell.X=Object.entries({"בְּרֵכָה":"בריכה","בְּרֵכוֹת":"בריכות","אִמָּא":"אמא","מַיִם":"מים","מַּיִם":"מים","מִכָּל":"מכל","מִשֵּׁשׁ":"משש","מִשָּׁם":"משם","מִפֹּה":"מפה","אַרְיֵה":"אריה","מִרְיָם":"מרים","מַרְיָם":"מרים","יְרוּשָׁלַיִם":"ירושלים","לִוְיָתָן":"לווייתן","לִּוְיָתָן":"לווייתן","לִוְיָתָנִים":"לווייתנים","יְרוּשָׁלַםִ":"ירושלים","שָׁוֶה":"שווה","שָׁוִים":"שווים","מִדַּי":"מדי","מִלִּים":"מילים","מִּלִּים":"מילים"}).map(([k,v])=>[new RegExp('(^|[^\u05D0-\u05EA\u0591-\u05C7])((?:[ובכל][\u05B0\u05B4\u05B7\u05B8\u05BC]{0,2}|ה[\u05B6\u05B7\u05B8]|מ[\u05B4\u05B5]|ש[\u05B6\u05C1]{2}){0,3})'+k.normalize('NFC')+'(?![\u05D0-\u05EA\u0591-\u05C7])','g'),v]));
+  let t=NUM.text(String(str).replace(/<[^>]+>/g,' ').normalize('NFC'),true,x=>fullSpell(x));/* #122 #5765 numbers are said as words (digits stay on screen), with nikud, then spelled below like any word */const NIK=/[\u0591-\u05C7]/;let out='';
   for(const [rx,v] of SPELL_RX)t=t.replace(rx,(m,a,pre)=>a+pre.replace(/[\u0591-\u05C7]/g,'')+v);
   const words=t.split(/([\s\u2063]+)/);/* \u2063 joins the lines of one speech (question, then each answer): it ends a word too */for(const w of words){if(!NIK.test(w)){out+=w;continue;}
     const L=[];for(const ch of w){if(/[\u05D0-\u05EA]/.test(ch))L.push({c:ch,m:''});else if(L.length&&NIK.test(ch))L[L.length-1].m+=ch;else L.push({c:ch,m:'',x:1});}
@@ -2033,7 +2070,10 @@ const useGoogle=lang=>(lang==='he'||lang==='en')&&GV.ok;
    of at most 400, spoken one after the other. pregen.js uses this same function, so every part's audio exists in advance. */
 /* #266 U+2063 (invisible separator) marks separate clips: an opening and then each choice, every one a fixed text that pregen makes in advance */
 /* #2793 whitespace is collapsed in short texts too: a runtime text with a double space gets a new audio key (0 of 215 static texts have one) */
-function ttsParts(s,max=400){s=String(s);if(s.includes('\u2063'))return s.split('\u2063').map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean).flatMap(x=>ttsParts(x,max));
+/* #5765 a Latin word inside a Hebrew text is its own clip, said by the English voice (partEn); its punctuation goes, the pause between clips stays. A tag is not a word. */
+const latCut=s=>!/[א-ת]/.test(s)?s:s.replace(/<[^>]+>|[A-Za-z]+(?:[ '’,-]+[A-Za-z]+)*[.!?,:;]*/g,m=>m[0]==='<'?m:'\u2063'+m.replace(/[.!?,:;]+$/,'')+'\u2063');
+const partEn=x=>/[A-Za-z]/.test(x)&&!/[א-ת]/.test(x);window.__partEn=partEn;window.__latCut=latCut;
+function ttsParts(s,max=400){s=String(s);const cut=latCut(s);if(cut!==s)return cut.split('\u2063').filter(x=>/[\p{L}\p{N}]/u.test(x.replace(/<[^>]+>/g,''))).flatMap(x=>ttsParts(x,max));if(s.includes('\u2063'))return s.split('\u2063').map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean).flatMap(x=>ttsParts(x,max));
   s=s.replace(/\s+/g,' ').trim();if(s.length<=max)return [s];
   const out=[];let cur='';const put=x=>{if(!cur)cur=x;else if(cur.length+1+x.length<=max)cur+=' '+x;else{out.push(cur);cur=x;}};
   for(const sen of s.match(/.+?(?:[.!?]+(?=\s|$)|$)/g).map(x=>x.trim()).filter(Boolean)){/* a sentence ends at . ! ? followed by a space or the end: 3.5 stays whole, leading punctuation stays */
@@ -2046,7 +2086,7 @@ const ttsUrl=(x,en,slow,voice)=>'/api/tts?t='+encodeURIComponent(x)+'&v='+(en?GE
    browser's cache (and the site's) when it is said. Google voice only; each URL once. */
 const PF=new Set();
 function ttsPrefetch(t,lang){if(!t||window.__fast)return;lang=lang||'he';if(GV.pending){GV.wait.then(()=>ttsPrefetch(t,lang));return;}if(!useGoogle(lang))return;const en=lang==='en';
-  for(const x of ttsParts(en?plain(t):fullSpell(t,ownKeep()))){const u=ttsUrl(x,en,false);if(PF.has(u))continue;if(PF.size>200)PF.clear();PF.add(u);try{fetch(u).catch(()=>{});}catch(e){}}}
+  for(const x of ttsParts(en?plain(t):fullSpell(t,ownKeep()))){const u=ttsUrl(x,en||partEn(x),false);if(PF.has(u))continue;if(PF.size>200)PF.clear();PF.add(u);try{fetch(u).catch(()=>{});}catch(e){}}}
 /* #635 audio URLs still missing after their one retry (url -> when); a tap on a 🔊 (any speaker button) forgets them, so it always tries */
 const MISS=new Map();MISS.ms=60000;window.__miss=MISS;
 /* #1074 per clip: how it went (expected and real length, replays, wait before it started) and the last clip, for the parent's 'bad voice' button */
@@ -2059,7 +2099,7 @@ function clipLog(a,cut,by){const k=a&&a.__c;if(!k)return;a.__c=null;const o={sn:
 function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();done=done||(()=>{});const it=done.it;const en=lang==='en';part=part|0;if(!part){try{if(GV.audio){clipLog(GV.audio,1,'newer');GV.audio.pause();GV.audio=null;}}catch(e){}try{speechSynthesis.cancel();}catch(e){}}
   const parts=ttsParts(en?plain(t):fullSpell(t,ownKeep(it))),last=part>=parts.length-1,raw=ttsParts(t),rp=raw.length===parts.length?raw[part]:t;
   if(!part&&window.__nikLog&&!(it&&it.keep)&&ownScrub(t)===t)window.__nikLog(t,en,en?GEN.v:it&&it.voice||GVOICE,en?(slow?GEN.slow:GEN.r):GRATE);/* #5760 never the parent's words */
-  const url=ttsUrl(parts[part],en,slow,it&&it.voice);/* #53 a friend line carries the friend's own voice (friend.js), else the game voice */
+  const ep=en||partEn(parts[part]),url=ttsUrl(parts[part],ep,slow,it&&it.voice);/* #53 a friend line carries the friend's own voice (friend.js), else the game voice */
   const sn=evHash(rp);/* #641 sentence id = hash of its text */
   const miss=(why,o)=>{/* #404 one rule: the browser voice only when the whole session is offline; online the text lights up with a 🔊 that tries again */
     if(navigator.onLine===false){const rest=raw.length===parts.length?raw.slice(part).join(' '):t;/* #2793 the parts before this one already played: the browser voice reads only the rest */browserSay(rest,en?'en':'he',why,slow,done);if(why!=='blocked')logIssue('voice',why);return;}
@@ -2083,7 +2123,7 @@ function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();do
   /* #399 a slow fetch that arrives after the screen changed (or after hush) is not played: the line belongs to an old screen */
   const stale=()=>GV.audio!==a||sqOld(it);const drop=()=>{clearTimeout(tm);if(a.__c)track('au',Object.assign({ev:'cut',why:'old',sn},sqTag(it)));clipLog(a,1,'old');try{a.pause();}catch(e){}if(GV.audio===a)GV.audio=null;vo(0,a,1);done();};
   a.onplaying=()=>{if(stale())return drop();auHint(false);if(!go){vmOff(rp);try{emit('vpart',rp,a);}catch(e){}if(!part)voiceLog('google','',t,lang);if(again)track('rec',{what:'voice',bid:BUILD});if(!part)track('au',Object.assign({ev:'play',src:'google',ms:Date.now()-t0,sn},sqTag(it)));/* once per say (part 0), as voiceLog: long texts do not inflate the #348 voice share */if(Object.keys(CLIP.rep).length>500)CLIP.rep={};const n=CLIP.rep[sn]=(CLIP.rep[sn]|0)+1;
-      CLIP.last={t:rp,sn,v:it&&it.voice||(en?GEN.v:GVOICE),r:en?GEN.r:GRATE};a.__c={sn,wait:Date.now()-t0,p0:Date.now(),rep:n-1,exp:isFinite(a.duration)?Math.round(a.duration*1000):-1};sayGuard(parts[part],done);}go=true;clearTimeout(tm);};a.onplay=()=>{if(stale())return drop();duck(true);vo(1,a);};a.onended=()=>{clipLog(a);if(GV.audio===a&&!last){track('au',{ev:'end',src:'google',ms:Date.now()-t0,sn,pt:part});googleSay(t,lang,0,part+1,slow,done);return;}duck(false);track('au',{ev:'end',src:'google',ms:Date.now()-t0,sn,pt:part});if(GV.audio===a)GV.audio=null;vo(0,a);done();};/* the next part; stopped (hush) or replaced: the rest is not spoken */
+      CLIP.last={t:rp,sn,v:ep?GEN.v:it&&it.voice||GVOICE,r:ep?(slow?GEN.slow:GEN.r):GRATE};a.__c={sn,wait:Date.now()-t0,p0:Date.now(),rep:n-1,exp:isFinite(a.duration)?Math.round(a.duration*1000):-1};sayGuard(parts[part],done);}go=true;clearTimeout(tm);};a.onplay=()=>{if(stale())return drop();duck(true);vo(1,a);};a.onended=()=>{clipLog(a);if(GV.audio===a&&!last){track('au',{ev:'end',src:'google',ms:Date.now()-t0,sn,pt:part});googleSay(t,lang,0,part+1,slow,done);return;}duck(false);track('au',{ev:'end',src:'google',ms:Date.now()-t0,sn,pt:part});if(GV.audio===a)GV.audio=null;vo(0,a);done();};/* the next part; stopped (hush) or replaced: the rest is not spoken */
   a.onerror=()=>fall(a.error&&a.error.code===4?'no-audio':'audio-error');/* 4: not audio, e.g. the server answered 429/502 (not made yet) */
   a.play().catch(e=>{if(e&&e.name==='NotAllowedError')auHint(true);fall(e&&e.name==='NotAllowedError'?'blocked':e&&e.name==='NotSupportedError'?'no-audio':'audio-error');});}
 /* #435 emit('vpart',text,audio) when each clip (part) of a Google sentence starts, with its text as given to say() (the audio tells the clip's length, #421); emit('vpart','') on hush().
@@ -2127,7 +2167,7 @@ function sayGuard(t,done){const it=SQ.cur;if(!it||it.done!==done)return;clearTim
 function sayOne(it,done){const {t,lang,slow}=it;
   if(!GV.ok&&GV.site&&Date.now()-GV.at>=GV.again)GV.wait=GV.check(1);/* the status failed earlier: check again in the background, the next sentences get Google back */
   if(useGoogle(lang)||(GV.site&&navigator.onLine!==false&&(lang==='he'||lang==='en'))){googleSay(t,lang,0,0,slow,done);return;}/* #404 online the recording is tried even when the status check failed (the browser voice is only for offline) */
-  if(useClaude(lang)){try{speechSynthesis.cancel();}catch(e){}const t1=String(t).replace(/\u2063/g,' '),txt=(lang==='he'?withNikud(t1):plain(t1)).slice(0,1900);
+  if(useClaude(lang)){try{speechSynthesis.cancel();}catch(e){}const t1=String(t).replace(/\u2063/g,' '),txt=(lang==='he'?NUM.text(withNikud(t1),true,x=>fullSpell(x)):plain(t1)).slice(0,1900);
     const k={};vo(1,k);sayGuard(txt,done);TTS.ns.speak(txt,{language:lang,rate:lang==='en'?(slow?.7:.9):.95}).then(()=>{vo(0,k);voiceLog('claude','',t,lang);done();}).catch(e=>{vo(0,k);const c=e&&(e.code||e.reason);if(c==='not_granted'||c==='unavailable'){TTS.blocked=true;done();return;}if(c==='stopped'){done();return;}browserSay(t,lang,'',slow,done);});return;}
   browserSay(t,lang,'',slow,done);}
 window.__tts=TTS;
@@ -2540,7 +2580,7 @@ function learnMul(lv){const u=lv.u,k=u.table;setScreen('sLearn',u.w.bg,()=>showW
     capE.innerHTML=`<span class="ltr">${n}</span> ${n===1?'קְבוּצָה':'קְבוּצוֹת'} שֶׁל <span class="ltr">${k}</span> = <b class="ltr">${n*k}</b>`;
     skipEl.innerHTML=Array.from({length:n},(_,i)=>`<b>${k*(i+1)}</b>`).join('');
     if(n>=10){go.className='bigbtn';go.innerHTML=ICON.play+'<span>עַכְשָׁו תּוֹרְךָ!</span>';}}
-  arrP.onclick=step;step();sayNow='לוח הכפל של '+F[k]+'. הקש על הריבועים, ותבוא עוד קבוצה.';}
+  arrP.onclick=step;step();sayNow='לוח הכפל של '+nw(k)+'. הקש על הריבועים, ותבוא עוד קבוצה.';}
 function learnDiv(lv){const u=lv.u,k=u.div,n=rand(3,5),p=k*n;setScreen('sLearn',u.w.bg,()=>showWorld(u.w));
   $('#hudMid').innerHTML=`<div class="chip">לִמּוּד</div>`;const s=$('#sLearn');s.innerHTML='';const wrap=h('div','learn');
   wrap.innerHTML=`<h1>${u.name}</h1>`+(u.lesson?`<div class="lsent">${u.lesson}</div>`:'');
@@ -3039,7 +3079,7 @@ function familySolve(i){const c=save.tc[i];setScreen('sTeach','city',()=>teacher
 function showTable(back){setScreen('sTable','mount',back||showMap);const c=masteredCount();
   $('#hudMid').innerHTML=`<div class="chip">לוּחַ הַכֶּפֶל שֶׁלִּי</div><div class="starcount"><span>${c} / 100</span></div>`;sayNow='כל משבצת נדלקת כשאתה עונה עליה נכון בלי רמז.';
   const s=$('#sTable');s.innerHTML='';const g=h('div','tgrid');g.appendChild(h('div','hd','×'));for(let b=1;b<=10;b++)g.appendChild(h('div','hd',String(b)));
-  for(let a=1;a<=10;a++){g.appendChild(h('div','hd',String(a)));for(let b=1;b<=10;b++){const v=save.m[a+'x'+b]|0;const cell=h('button','tcell'+(v&1?' m':''),String(a*b)+(v&2?'<i class="dv"></i>':''));cell.style.setProperty('--c',COLORS[a-1]);cell.setAttribute('aria-label',`${a} × ${b}`);cell.onclick=()=>{sfx.pop(a);say(F[a]+' כפול '+F[b]+' שווה '+nw(a*b));};g.appendChild(cell);}}
+  for(let a=1;a<=10;a++){g.appendChild(h('div','hd',String(a)));for(let b=1;b<=10;b++){const v=save.m[a+'x'+b]|0;const cell=h('button','tcell'+(v&1?' m':''),String(a*b)+(v&2?'<i class="dv"></i>':''));cell.style.setProperty('--c',COLORS[a-1]);cell.setAttribute('aria-label',`${a} × ${b}`);cell.onclick=()=>{sfx.pop(a);say(nw(a)+' כפול '+nw(b)+' שווה '+nw(a*b));};g.appendChild(cell);}}
   s.append(g,h('div','tlegend',`<span><i></i>כֶּפֶל בְּלִי רֶמֶז</span><span><i class="d"></i>חִלּוּק בְּלִי רֶמֶז</span>`));}
 function showFinal(){setScreen('sFinal','final',showMap);$('#hudMid').innerHTML=`<div class="starcount">${SPR.star}<span>${totalStars()}</span></div>`;
   const date=new Date().toLocaleDateString('he-IL');
@@ -6789,7 +6829,6 @@ function limCheck(){const left=T.limLeft(),bed=bedNow();const timeOver=!!(left&&
 let tEnd0=0;
 /* spoken, calm (#361): every 10 minutes what is left (as words), a heads-up at 5 and at 1; said at a safe point:
    right away outside an activity, else after his next answer (or when the activity ends), never in the middle of a question */
-const TENS=['','עֶשֶׂר','עֶשְׂרִים','שְׁלוֹשִׁים','אַרְבָּעִים','חֲמִשִּׁים','שִׁשִּׁים','שִׁבְעִים','שְׁמוֹנִים','תִּשְׁעִים'];
 const HEADS={5:'עוֹד חָמֵשׁ דַּקּוֹת נִגְמֹר. בּוֹא נְסַיֵּם אֶת מָה שֶׁהִתְחַלְנוּ.',1:'עוֹד דַּקָּה אַחַת נִגְמֹר. בּוֹא נְסַיֵּם אֶת מָה שֶׁהִתְחַלְנוּ.'};
 let tlPend='';
 const inQ=()=>inAct()||!$('#sTal').hidden;
@@ -6798,7 +6837,7 @@ const tlSafe=()=>{if(!tlPend||lockEl)return;const t=tlPend;tlPend='';O.say(T.spk
 O.on('ans',tlSafe);O.on('tq',tlSafe);O.on('screen',()=>setTimeout(()=>{if(tlPend&&!inQ())tlSafe();},0));
 function warn(left){const d=O.today(),m=left.min;const once=(k,f)=>{if(warned[d+k])return;warned[d+k]=1;f();};
   if(m>=4&&m<=5)once('h5',()=>tlSay(HEADS[5]));else if(m===1)once('h1',()=>tlSay(HEADS[1]));
-  else if(m>=10&&m%10===0&&TENS[m/10])once('l'+m,()=>tlSay(`נִשְׁאֲרוּ לָנוּ עוֹד ${TENS[m/10]} דַּקּוֹת`));}
+  else if(m>=10&&m<=90&&m%10===0)once('l'+m,()=>tlSay(`נִשְׁאֲרוּ לָנוּ עוֹד ${window.__num.words(m,false,true,true)} דַּקּוֹת`));}
 /* what is left, small, in the top bar on every screen */
 let pillEl=null;
 function pillText(left){return left.min<=0?'⏱️ 0':left.min===1?'⏱️ דַּקָּה אַחַת':`⏱️ ${left.min} דַּקּוֹת`;}
@@ -7083,7 +7122,7 @@ function startDay(){const d=T.dailyEnsure(),n0=d.t.length;choose((wpick(doms(),1
 /* #657 a pick in "something else" opens that topic at once; it is put first among the open missions, so closing it leaves it as the next step of the path */
 function pickOther(dm){const d=T.dailyEnsure(),n0=d.t.length;choose(dm,null,1);if(d.t.length<=n0){home();return;}
   const mine=id=>dm==='math'?id==='math':dm==='tog'?/^tog:/.test(id):ACT[id]&&(String(dm).startsWith('b:')?ACT[id].b.id===dm.slice(2):domOf(id)===dm);
-  let k=d.t.findIndex((x,i)=>i>=n0&&mine(x));if(k<0)k=n0;const at=Math.max(d.bs|0,d.done.findIndex(x=>!x));
+  let k=d.t.findIndex((x,i)=>i>=n0&&mine(x));if(k<0&&dm==='math'&&nextLevel()){d.t.splice(n0,0,'math');d.done.splice(n0,0,0);}/* #2293 the variety rule had dropped the level from the new steps: the math tile opened a story or music instead */if(k<0)k=n0;const at=Math.max(d.bs|0,d.done.findIndex(x=>!x));
   if(at>=0&&at<k){const id=d.t.splice(k,1)[0];d.done.splice(k,1);d.t.splice(at,0,id);d.done.splice(at,0,0);k=at;}
   O.persist();sfx.yes(2);runStep(k,1);}
 /* #834 a mission picked on the topic-switch screen: put first among the open steps of today's path and run it as a path step */
@@ -8159,7 +8198,16 @@ function clearQ(){if(Q){Q.timers.forEach(clearTimeout);Q.timers=[];}}
 T.rdQ=(q,card,o)=>{clearQ();decorateAll();const target=o&&o.read&&!q.play?card.querySelector('.sent')||card.querySelector('.bigw'):null;
   Q={q,card,heard:false,answered:false,timers:[],target};if(!Q.target)return;const m=RH().m;
   if(m==='read'){const t=T.spk(target.textContent.replace(/🔊/g,' '));if(t&&!T.plainHe(O.sayNow||'').includes(T.plainHe(t)))O.sayNow=t+' '+(O.sayNow||'');return;}
-  const tt=T.plainHe(target.textContent.replace(/🔊/g,'')).replace(/\s+/g,' ').trim();if(tt&&O.sayNow){const ns=T.plainHe(O.sayNow).replace(/\s+/g,' ').split(tt).join(' ').trim();O.sayNow=/[א-ת]/.test(ns)?ns:'';}
+  const text=target.textContent.replace(/🔊/g,'');
+  const tt=T.plainHe(text).replace(/\s+/g,' ').trim();
+  if(tt&&O.sayNow){
+    let ns=T.plainHe(O.sayNow).replace(/\s+/g,' ');
+    // The quiz can already have converted its prompt to full spelling.
+    const full=fs(text).trim();
+    if(full&&full!==tt)ns=ns.split(full).join(' ');
+    ns=ns.split(tt).join(' ').trim();
+    O.sayNow=/[א-ת]/.test(ns)?ns:'';
+  }
   if(m==='alone'){Q.target.classList.add('rdhide');return;}
   const lv=level(),btn=Q.target.querySelector('.rdb');if(lv===3)return;
   if(lv===2&&btn)btn.classList.add('pulse');
@@ -16494,15 +16542,10 @@ const track=d=>{try{O().track&&O().track('help',d);}catch(e){}};/* #348 event lo
 const cfg={idle:25000,teachP:.5,keep:40};/* #347: teach-back only after a helped question, at most once a day (DB().tday) */
 
 /* ---------- speech: numbers and signs as words (voice only) ---------- */
-const F=['אפס','אחת','שתיים','שלוש','ארבע','חמש','שש','שבע','שמונה','תשע','עשר','אחת עשרה','שתים עשרה','שלוש עשרה','ארבע עשרה','חמש עשרה','שש עשרה','שבע עשרה','שמונה עשרה','תשע עשרה','עשרים'];
-const TN=['','','עשרים','שלושים','ארבעים','חמישים','שישים','שבעים','שמונים','תשעים'];
-const HN=['','מאה','מאתיים','שלוש מאות','ארבע מאות','חמש מאות','שש מאות','שבע מאות','שמונה מאות','תשע מאות'];
-function nw(n){n=+n;if(n<=20)return F[n];const p=[];const hh=n/100|0,r=n%100;if(hh)p.push(HN[hh]);if(r){if(r<=20)p.push(F[r]);else{p.push(TN[r/10|0]);if(r%10)p.push(F[r%10]);}}if(p.length>1)p[p.length-1]='ו'+p[p.length-1];return p.join(' ');}
 function speech(html){let t=strip(html).replace(EMO,' ');
-  t=t.replace(/\b(\d{1,2}):(\d{2})\b/g,(m,h,mm)=>{mm=+mm;return nw(h)+(mm===0?'':mm===30?' וחצי':mm===15?' ורבע':' ו'+nw(mm));});
   t=t.replace(/\s*\+\s*/g,' ועוד ').replace(/\s*−\s*/g,' פחות ').replace(/\s*×\s*/g,' כפול ').replace(/(\d)\s+:\s+(\d)/g,'$1 חלקי $2')
      .replace(/\s*=\s*\?/g,' שווה כמה?').replace(/\s*=\s*/g,' שווה ').replace(/\s*<\s*/g,' קטן מ ').replace(/\s*>\s*/g,' גדול מ ').replace(/←/g,',').replace(/·/g,',');
-  return t.replace(/\d+/g,m=>nw(m)).replace(/-/g,' ').replace(/\s+/g,' ').replace(/\s*:\s*$/,'').trim();}
+  return window.__num.text(t,true,window.__fullSpell).replace(/-/g,' ').replace(/\s+/g,' ').replace(/\s*:\s*$/,'').trim();}
 const say=t=>{try{const o=O();o.sayNow=speech(t);if(o.say)o.say(speech(t));}catch(e){}};
 
 /* ---------- animated pictures: elements carry data-t (ms) + data-to (transform) / data-op (opacity) / data-dash ---------- */
