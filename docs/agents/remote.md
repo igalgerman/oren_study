@@ -97,6 +97,8 @@ qwin does not send the answer itself for these issues (no double send); a cloud 
   cloud lane's flow (`runner.remote_task`). Local `run-<n>` lanes (`local_lanes`) keep their local worker.
 - The orchestrator's reviews and fixes: `runner.py <n> --cloud-review` / `runner.py <n> --cloud-fix="<points>"` (ORCHESTRATOR.md). A hand fix of a blocked task starts on its saved rung, else on the issue's labels (#5130). `--cloud-review` answers `refused:` while a review of the same PR diff runs, or once that diff has a PASS (#5578).
 
+Poller limits (#5847): a poller older than the code is not asked to restart while 2 or more retired pollers live, nor within 30 min of the last request (it keeps taking picks; asked later). A retired poller loops every 30 s. A poller over `poller_max_rss_mb` (600) takes no new pick and ends once its lanes finish.
+
 ## Play log key for cloud sessions (#715, #1567)
 - Cloud sessions read logs with `curl https://oren-game.pages.dev/api/log/summary?days=N` (the proxy adds the key); also `/api/log/raw`, `/api/log/review?day=`, `/api/log/digest?days=`, or `python3 tools/playlog.py day YYYY-MM-DD`. `summary` and `digest` answers are kept 5 minutes per query string (#5379), so they may be that old; `/api/log/raw` is always current. Send no key header yourself, never ask for the key.
 - The key is the **read-only** `LOG_READ_KEY` saved by the owner as a **network secret** of the cloud environment (host `oren-game.pages.dev`, header `x-admin-key`). Never in the repo, an environment variable or a setup script; never the parent `DIAG_KEY`. Same value as the Cloudflare Pages secret `LOG_READ_KEY` (project oren-game). No session ever sees or writes the value.

@@ -119,11 +119,11 @@ out = r.cloud_job(A, "fix", "FIX y", pr_for=lambda k: (PR, "owner/x"), start=lam
 assert out.startswith("cloud start failed"), out
 assert r.cloud_job(B, "fix", "FIX y", pr_for=lambda k: (PR, "owner/x"), start=cloud).startswith("started") and starts_ == [B]
 # the watchdog sees the holder's RESULT (#4704): its round is over, the pushed head is free
-import datetime, lane_count as L, trust
+import datetime, lane_count as L
 head[0] = "6" * 40
 assert not r.fix_lock(C, PR, "run-c")[0]()[0]                         # B's hand round still counts as running
 later = datetime.datetime.fromtimestamp(__import__("time").time() + 60, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-assert B in L.sweep_fix_locks(r.RUNS, 0, lambda n: [{"body": "RESULT: DONE x", "createdAt": later, "author": {"login": trust.OWNER}}] if n == B else [])   # #5924: trusted authors only
+assert B in L.sweep_fix_locks(r.RUNS, 0, lambda n: [{"body": "RESULT: DONE x", "createdAt": later, "author": {"login": r.trust.OWNER}}] if n == B else [])
 assert r.fix_lock(C, PR, "run-c")[0]()[0]
 # the run's review-fix and CI-red rounds both wait first
 import inspect
