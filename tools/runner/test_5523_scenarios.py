@@ -14,6 +14,8 @@ SCENARIOS += ("lost_timer",)      # #5858
 SCENARIOS += ("two_prs",)
 SCENARIOS += ("old_gh_checks",)
 SCENARIOS += ("shared_pr_fix",)      # #5913
+SCENARIOS += ("owner_merge_approver",)      # #5937
+SCENARIOS += ("approved_head",)      # #5892
 SCENARIOS += ("empty_branch_read",)      # #5851
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
@@ -648,6 +650,18 @@ def shared_pr_fix():
         assert CLOCK[0] < T0 + 3600, "the waiter never woke"
     assert [R.shared_fix_wait(n, 850, sleep=holder_pushes) for n in (702, 703)] == [True, False]   # 702 waited; the pushed head is free for 703
 
+def approved_head():
+    """#5892 (24 Dec): GitHub refused the PR comments and commits in the cache refresh; the kept comments ended with the FIX of an older head, so an approved head got a
+    fix round with nothing to push and ended STUCK. The cache leaves such a PR to GitHub, and the run reads the verdict of the head from GitHub before a fix round."""
+    said = lambda body, t: {"body": body, "createdAt": iso(t), "author": {"login": "igalgerman"}}
+    old = said(R.precheck.verdict_text(["CI check failed: tools"]), T0 - 9000)
+    pr = {"number": 9, "headRefOid": "a" * 40, "mergeable": "MERGEABLE", "updatedAt": iso(T0)}
+    cached = ghcache._heal([ghcache._flat({**pr, "comments": None, "commits": None})], [{"number": 9, "updatedAt": iso(T0 - 8000), "comments": [old]}])
+    assert R.resume_of(R.pr_resume_info(cached[0]))[0] == "fix", "the copy that misled the runner"
+    for f in ("comments", "commits"): assert ghcache._pick(cached, ["number", f]) is None, f
+    R.pr_rest.view = lambda *a, **k: (0, json.dumps({**pr, "commits": [{"committedDate": iso(T0 - 7200)}], "comments": [old, said("TEST: T0\nVERDICT: PASS", T0 - 3600)]}))
+    assert R.head_pass(9) == ("a" * 40, "TEST: T0\nVERDICT: PASS")
+
 def late_tester():
     """#5736: the merge-gap step named a PR as waiting for its tester; its lane run is gone and TEST: PASS comes later on the same head: the step merges it."""
     import merge
@@ -684,6 +698,26 @@ def private_report():
     assert 706 not in started and started, f"the private report task started in a lane: {started}"
     assert [to for to, t in sent if "#706" in t] == ["executor"], (i["labels"], sent)
     working("the other tasks run")
+
+def owner_merge_approver():
+    """#5937 (25 Dec): reviewed, green owner-merge PRs with no owner-only reason got an owner card and no approver. The merge-gap pass starts ONE approver per head."""
+    import mergegap, review_log
+    steady()
+    head, started, cards = "a" * 40, [], []
+    R._approver_files = lambda pr, log=None: ([{"path": "tools/runner/stats.py", "status": "modified"}], {})
+    R._approver_files_read = lambda pr, log=None: (*R._approver_files(pr), "ok")
+    R.remote.start = lambda *a, **k: started.append(k.get("name")) or {"ok": True}
+    review_log.record(31, head, "opus", "medium", "review", "pass", R.RUNS)
+    pr = {"number": 31, "title": "t", "body": "Fixes #701", "headRefOid": head, "headRefName": "lane/701", "isDraft": False, "mergeable": "MERGEABLE",
+          "labels": [{"name": "owner-merge"}], "files": [{"path": "tools/runner/stats.py"}], "autoMergeRequest": None,
+          "statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "SUCCESS"}], "commits": [{"committedDate": iso(T0)}],
+          "comments": [{"body": "VERDICT: PASS", "createdAt": iso(T0 + 60), "author": {"login": "igalgerman"}}]}
+    for _ in range(3):
+        CLOCK[0] += 300
+        mergegap.tick(R.gh, lambda k: (1, "PR has label owner-merge"), W.merge_gap_note, R.RUNS / "mergegap.json", now=CLOCK[0], read_prs=lambda: [pr],
+                      card=cards.append, gate=lambda r: "closed", declined=lambda r: "")
+    assert started == ["approver-31"] and cards == [], (started, cards)
+    assert not alarm_keys(), alarm_keys()
 
 def lost_timer():
     """#5858 (24 Dec): a restart deleted the one-off timer that was to end a temporary override. Now the end time is a file: a watchdog
