@@ -52,4 +52,23 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "FAILED: tools/test_hang.py" in p.stdout and "over the 3s limit" in p.stdout and "started" in p.stdout, p.stdout
     assert "FAILED: tools/test_fine.py" not in p.stdout and "1 failed" in p.stdout, p.stdout
     assert time.time() - t0 < 30, "the hung file's child was not stopped"
+# #6053: the test imports only stdlib. Use an unsupported URL scheme so a
+# regression fails locally without accessing a server.
+with tempfile.TemporaryDirectory() as tmp:
+    fixture = Path(tmp)
+    (fixture / "tools").mkdir()
+    playlog = ROOT / "tools" / "playlog.py"
+    (fixture / "tools" / "test_child.py").write_text(
+        "import subprocess, sys\n"
+        f"r = subprocess.run([sys.executable, {str(playlog)!r}, 'day', '2026-11-27'], "
+        "capture_output=True, text=True)\n"
+        'assert r.returncode == 1 and "BLOCKED (#5974)" in r.stdout, r.stdout + r.stderr\n',
+        encoding="utf-8",
+    )
+    env = dict(os.environ, OREN_SITE="no-network://playlog", OREN_HOME=tmp, OREN_ENV=str(fixture / "no.env"))
+    for name in ("OREN_TEST", "OREN_TEST_RUN", "LOG_READ_KEY"):
+        env.pop(name, None)
+    p = subprocess.run([sys.executable, str(ROOT / "tools" / "run_tool_tests.py")],
+                       cwd=tmp, env=env, capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert p.returncode == 0 and "1 files, 0 failed" in p.stdout, p.stdout + p.stderr
 print("test_run_tool_tests: ok")
