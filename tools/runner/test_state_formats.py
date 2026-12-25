@@ -161,6 +161,11 @@ def _harden():
                    state=RUNS / "harden_watch.json", now=NOW) == 0
     assert sent == [], sent
 
+def _worker_place():
+    """#5325: where a worker runs, who ordered it, and the last look at its tab."""
+    W, two = m("worker_place"), lambda me: {"this_machine": me, "machines": {"pc": {}, "server": {}}}
+    assert W.place(5, RUNS, two("pc")) == "server" and W.home(5, RUNS, two("server")) == "pc"
+    assert W.looks(RUNS, NOW)["server"]["tabs"]["owner-task-5"]["window"]["done"] and W.looks(RUNS, NOW + 900)["server"]["tabs"] is None
 def _placement():
     """#5323: `split` keeps settings that broke from looking like one machine, and `alarmed` keeps a told fault quiet."""
     P = m("placement"); old, sent = P.local_error, []; P.local_error = lambda: "torn"
@@ -302,6 +307,7 @@ STATE_FILES = {
     "control_sessions.json": _ctl_sessions,
     "moved_away.json": lambda: m("freeze").moved(RUNS) == "server" or 1 / 0,      # #5326
     "placement.json": _placement,      # #5323
+    **{f: _worker_place for f in ("owner_task_places.json", "owner_task_homes.json", "owner_task_looks.json")},      # #5325
     "freeze_spans.json": lambda: m("freeze").frozen_seconds(RUNS, 0, NOW),
     "freeze.json": _usage_mon("freeze.json"),
     "plan.json": _usage_mon("plan.json"),

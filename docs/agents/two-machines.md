@@ -70,8 +70,18 @@ When the factory is back on the PC, its watchdog runs the jobs there as before; 
 - **Codex** (#5324): the code runs on Linux, but it was never tried on a real machine, and it stays off there (`providers.for_machine`) until the owner's setup made the Codex user and its settings file (`codex.md`, "On Linux"). Until then: no Codex worker, reviewer, tester, automatic Codex pass or Codex owner task.
 - **Messages between the two machines** (#5322, #5510): built, never tried on a real link.
 - **Jobs that need one of these:** every job above marked Codex; any hand-off from a session on the PC that needs one of them.
-- **Running two machines side by side** (#5323, #5325): not built.
+- **Running two machines side by side** (#5323, #5325): built, never tried on a real second machine ("Workers on another machine" below; docs/setup.md, "Split the factory over machines").
 - **The PC's installed board view is not updated** while away (the checkout is, above). After a change to the board: `sh tools/herdr/factory-board/install.sh`. `switch.py back` also updates the checkout first (fast-forward to origin/main; if that fails it changes nothing and says why).
+
+## Workers on another machine (#5325)
+The factory stays where it is and gives another machine single owner-task workers. Default: none. Code: `tools/runner/worker_place.py`; never tried on a real second machine.
+- **On:** in `config.local.toml` of the machine that holds the owner-task workers: `worker_machines = ["server"]` (names of `[machines]`; that machine needs an `open` command here). The other machine needs the same machine names and its own `this_machine`. A third machine = one more name.
+- **Use:** `owner_task.py start --where server ...`; `follow-up`, auto-close and `keep-open` as always. `owner_task.py move-to <issue> server|local` stops the worker and starts it fresh there from its progress file; its own place = only a fresh start. It refuses while the worker is in a turn, has no progress file, or has commits or changes that are not pushed.
+- **There:** once a minute the holder asks for the tabs. The same call gives the ~120k notice and the restart there. The stuck ladder does not type into a tab there; an idle one raises the normal idle alarm.
+- **Results:** the worker's `msg.py` line goes back to the machine that ordered it. `card_now.py` there asks nothing: it hands the PR to the orchestrator where merging is.
+- **No answer:** the worker runs on and shows as `[server: unreachable]`; after 10 min one `OWNER-WORKER-UNREACHABLE` alarm. Nothing is closed, restarted or started for it. A start whose answer was lost counts as started until that machine says otherwise.
+- **Back as before:** `worker_machines = []`: no new worker goes there. One that is still there is looked after until it ends, or `move-to <issue> local`.
+- **Lane workers:** the default stays cloud. `local_lanes` in `config.local.toml` of the machine that runs the runner is the number of lane workers on that machine. Compare: `python3 tools/runner/stats.py --machines` (runs, first review passed, minutes, tokens; local runs report no tokens, so `-`).
 
 ## Owner questions and one-command owner actions after the move
 - **Questions** are asked by the factory on the other machine: the pinned GitHub issue as today, and the console card **only if `~/.oren/console.json` is set up there** (the move copies no key). The board's question rows and dialog open the console from the PC's browser as today.
