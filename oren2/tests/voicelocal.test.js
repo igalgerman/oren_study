@@ -73,13 +73,13 @@ class Seg:
     def __init__(s, t): s.text = t
 class WhisperModel:
     n = 0
-    def __init__(s, name, *, device="auto", compute_type="default", cpu_threads=0): WhisperModel.n += 1; assert "/" in name
+    def __init__(s, name, *, device="auto", compute_type="default", cpu_threads=0): WhisperModel.n += 1; assert name == "/ear"
     def transcribe(s, audio, *, language=None, task="transcribe", beam_size=5, temperature=0.0, condition_on_previous_text=True):
         assert isinstance(audio, io.BytesIO) and language == "he" and WhisperModel.n == 1
         return iter([Seg(" " + w) for w in audio.read().decode().split()]), None
 `);
-  const ear2 = V.ear({ python: 'python3', env: { ...process.env, PYTHONPATH: D } });
-  ok('voicelocal.py: a clip gives the sounds of all its parts, the model is loaded once', (await ear2.hear(Buffer.from('sifʁat gadol'))) === 'sifʁat gadol' && (await ear2.hear(Buffer.from('ken'))) === 'ken'); ear2.close(); fs.rmSync(D, { recursive: true, force: true });
+  const ear2 = V.ear({ python: 'python3', env: { ...process.env, PYTHONPATH: D, VOICE_EAR: '/ear' } });
+  ok('voicelocal.py: a clip gives the sounds of all its parts in IPA (the example of the model card), the model is loaded once', (await ear2.hear(Buffer.from("Sal'om qol'am"))) === 'ʃalˈom ʔolˈam' && (await ear2.hear(Buffer.from('dZirafa')) ) === 'dʒiʁafa'); ear2.close(); fs.rmSync(D, { recursive: true, force: true });
   /* 8. the real command on a fake site: measure first, then check, store and list; the output holds counts and short ids only */
   const http = require('http'), cp = require('child_process'), GOODMARK = 'שלום', V0 = 'he-IL-Chirp3-HD-Kore';
   const cli = async (badHeard, args) => { const H = fs.mkdtempSync(path.join(os.tmpdir(), 'vlh-')), seen = { try: [], fix: [], review: null, other: [] };
