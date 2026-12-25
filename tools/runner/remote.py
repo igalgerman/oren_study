@@ -424,9 +424,9 @@ def open_prs(n, run=sh):
     """#4033: every open PR of issue n (dicts number, headRefName, body) in the repos it may live in; ReadRefused when a read fails."""
     out = []
     for rp in repos.both(REPO):
-        rc, txt = rest1(run, "pr", "list", "--repo", rp, "--state", "open", "--limit", "100", "--json", "number,headRefName,body")
+        rc, txt = rest1(run, "pr", "list", "--repo", rp, "--state", "open", "--limit", "100", "--json", "number,headRefName,body,isCrossRepository")
         if rc != 0: raise ReadRefused("GitHub read refused: %s" % (txt or "no answer").strip()[:200])
-        out += [p for p in _json(rc, txt, []) if belongs(n, p.get("headRefName"), p.get("body"), rp)]
+        out += [p for p in _json(rc, txt, []) if not p.pop("isCrossRepository", False) and belongs(n, p.get("headRefName"), p.get("body"), rp)]
     return out
 
 def pr_view(pr, run=sh):
@@ -480,8 +480,9 @@ def _find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName
         if rc != 0: failed.append(out)
         return _json(rc, out, default)
     if merged_since and "mergedAt" not in fields.split(","): fields += ",mergedAt"
-    fl = fields + (",createdAt" if since and "createdAt" not in fields.split(",") else "")
+    fl = fields + (",createdAt" if since and "createdAt" not in fields.split(",") else "") + ",isCrossRepository"
     def fresh(p):
+        if p.pop("isCrossRepository", False): return False      # #5883: only a PR from the repo's own branches is an issue's PR
         if merged_since and (p.get("mergedAt") or "") < merged_since: return False       # #2245: merged before this run = an earlier run's PR
         if not since: return True
         ok = p.get("createdAt", "") >= since
@@ -496,7 +497,7 @@ def _find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName
     if len(hits) > 1: raise ValueError(f"lane/{n} has a PR in both repos: {', '.join(rp for _, rp in hits)}")
     if hits: return hits[0]
     for rp in where:                                  # #1811: a second PR of a multi-PR issue is lane/<n>-<k>, a name-check redo lane/<n>-redo (#4686); two open = the newest, logged
-        prs = listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", ",".join(dict.fromkeys(fields.split(",") + ["headRefName", "createdAt"]))), [])
+        prs = listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", ",".join(dict.fromkeys(fields.split(",") + ["headRefName", "createdAt", "isCrossRepository"]))), [])
         more = sorted((p for p in prs if re.fullmatch(rf"lane/{n}-(?:\d+|redo\d*)", p.get("headRefName") or "") and fresh({**p, "createdAt": p.get("createdAt", "")})),
                       key=lambda p: p.get("createdAt", ""), reverse=True)
         if more:
@@ -524,7 +525,7 @@ def _find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName
             rc, out = rest1(run, "pr", "view", num, "--repo", rp, "--json", fl + ("" if "state" in fields.split(",") else ",state"))
             return (0, "{}") if rc != 0 and re.search(r"HTTP 404|Not Found|no pull requests found", out or "") else (rc, out)
         p = listed(view_read, {})   # #381: a refused view is a failed read, not an absent PR
-        if p.get("number") and (state == "all" or p.get("state", "").lower() == state) and (p.get("createdAt") is None or fresh(p)):   # #989: an old RESULT line is an earlier run's PR
+        if not p.pop("isCrossRepository", False) and p.get("number") and (state == "all" or p.get("state", "").lower() == state) and (p.get("createdAt") is None or fresh(p)):   # #989: an old RESULT line is an earlier run's PR
             if "state" not in fields.split(","): p.pop("state", None)
             return p, rp
     for rp in where:

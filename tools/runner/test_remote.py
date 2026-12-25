@@ -679,3 +679,35 @@ class _Down(Rest):
 _G._TICK.gh_down = False; r.cloud(run=_Down(**_fx), now=NOW5785)
 assert _G._TICK.gh_down is True; _G._TICK.gh_down = False
 print("ok #5785 side by side")
+
+# #5883: a PR whose head is not in the repo itself (or whose head repo is gone) is never an issue's PR. Real REST shape.
+def _rest(num, ref, body, head_repo):
+    return {"number": num, "title": "", "body": body, "state": "open", "draft": False, "merged_at": None, "created_at": "2026-12-01T00:00:00Z",
+            "head": {"ref": ref, "sha": "s", "repo": None if head_repo is None else {"full_name": head_repo}}, "base": {"ref": "main", "repo": {"full_name": r.REPO}},
+            "labels": [], "user": {"login": "someone"}}
+def _api(*prs):
+    def run(cmd, env=None):
+        path = __import__("urllib.parse").parse.unquote(str(cmd[-1]))
+        if "/pulls?" in path: return 0, json.dumps([p for p in prs if "head=" not in path or path.split("head=")[1].split("&")[0].endswith(":" + p["head"]["ref"]) and p["head"]["repo"] == {"full_name": r.REPO}])
+        if "/comments" in path: return 0, "[]"
+        if "/issues/" in path: return 0, json.dumps({"number": 7, "state": "open", "title": "", "labels": [], "user": {"login": ""}})
+        return 0, ""
+    return run
+for _ref, _body in (("patch-1", f"Fixes {r.REPO}#7"), ("lane/7-2", ""), ("lane/7", "")):
+    for _from in ("stranger/fork", None):
+        assert r.find_pr(7, run=_api(_rest(90, _ref, _body, _from))) is None, (_ref, _from)
+        assert r.open_prs(7, run=_api(_rest(90, _ref, _body, _from))) == [], (_ref, _from)
+    assert r.find_pr(7, run=_api(_rest(91, _ref, _body, r.REPO)))["number"] == 91, _ref      # the repo's own PR still counts
+    assert [p["number"] for p in r.open_prs(7, run=_api(_rest(91, _ref, _body, r.REPO)))] == [91], _ref
+assert r.find_pr(7, run=_api(_rest(92, "lane/7-2", "", "stranger/fork"), _rest(91, "lane/7", "", r.REPO)))["number"] == 91
+# ... and the one merge guard refuses it, in both repo paths
+import runner as _R
+_fork = json.dumps({"isDraft": False, "labels": [], "body": "", "files": [], "isCrossRepository": True})
+_gh, _rr = _R.gh, _R.remote.rest
+try:
+    _R.gh = lambda *a, **k: (0, _fork); _R.remote.rest = lambda *a, **k: (0, _fork)
+    for _rp in (None, "other/game"):
+        assert "fork" in _R.merge_block(90, repo=_rp), _rp
+finally: _R.gh, _R.remote.rest = _gh, _rr
+assert _R.bulk_find_pr(7, {r.REPO: [{"number": 90, "headRefName": "lane/7", "body": "", "isCrossRepository": True}]}, []) is None
+print("ok #5883 PR origin")
