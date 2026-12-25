@@ -98,8 +98,8 @@ function judge(words, heard, limit = LIMIT) {
 /* ---- 3. the measurement against the parent's marks: rows {good, passed} ---- */
 function measure(rows) {
   const B = rows.filter(r => !r.good), G = rows.filter(r => r.good), caught = B.filter(r => !r.passed).length, alarms = G.filter(r => !r.passed).length;
-  const few = B.length < 10 || G.length < 10;   // "9 of 10" needs ten
-  return { bad: B.length, caught, good: G.length, alarms, few, pass: !few && caught >= 0.9 * B.length && alarms <= 0.1 * G.length };
+  const few = B.length < 10 || G.length < 10, sharp = caught >= 0.9 * B.length, calm = alarms <= 0.1 * G.length;   // "9 of 10" needs ten
+  return { bad: B.length, caught, good: G.length, alarms, few, sharp, calm, pass: !few && sharp && calm };
 }
 
 /* the parent's marks as evidence: the newest mark of each Hebrew clip; remade(x) = the clip was made again after the mark, so it is not what he heard */

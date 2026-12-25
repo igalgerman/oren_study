@@ -35,8 +35,8 @@ const say = (t, n) => V.reading(t, n, WORDS), forms = (t, n) => say(t, n).map(x 
   const row = (good, passed) => ({ good, passed }), many = (n, x) => Array(n).fill(x);
   const m = V.measure([...many(9, row(false, false)), row(false, true), ...many(9, row(true, true)), row(true, false)]);
   ok('9 of 10 bad caught and 1 of 10 good flagged is a pass', m.pass && m.caught === 9 && m.bad === 10 && m.alarms === 1 && m.good === 10, JSON.stringify(m));
-  ok('8 of 10 caught is a fail', !V.measure([...many(8, row(false, false)), ...many(2, row(false, true)), ...many(10, row(true, true))]).pass);
-  ok('2 of 10 false alarms is a fail', !V.measure([...many(10, row(false, false)), ...many(8, row(true, true)), ...many(2, row(true, false))]).pass);
+  ok('8 of 10 caught is a fail, of that half only', (m => !m.pass && !m.sharp && m.calm)(V.measure([...many(8, row(false, false)), ...many(2, row(false, true)), ...many(10, row(true, true))])));
+  ok('2 of 10 false alarms is a fail, of that half only', (m => !m.pass && m.sharp && !m.calm)(V.measure([...many(10, row(false, false)), ...many(8, row(true, true)), ...many(2, row(true, false))])));
   ok('fewer than 10 bad or 10 good marks is never a pass, and says so', [[], many(5, row(false, false)), [...many(9, row(false, false)), ...many(30, row(true, true))], [...many(30, row(false, false)), ...many(9, row(true, true))]].every(L => (m => !m.pass && m.few)(V.measure(L))) && !m.few);
 
   /* 4. one clip: heard, made again in another input form, or listed for a person. The clip is fake: its bytes are the sounds it says */
@@ -112,9 +112,9 @@ class WhisperModel:
     const code = await new Promise(r => c.on('exit', r)); srv.close(); let priv = null; try { priv = JSON.parse(fs.readFileSync(path.join('~/.oren/'.replace('~', H), 'voicecheck-local.json'), 'utf8')); } catch (e) {}
     fs.rmSync(H, { recursive: true, force: true }); return { out, code, seen, priv }; };
   const [run1, run2, run3] = await Promise.all([cli('sifʁut', ['--local']), cli('sifʁat', ['--local']), cli('sifʁut', ['--local', '--measure'])]);
-  ok('--local: the measurement passes, the wrong clip is made again in another form and stored', run1.code === 0 && /measure: PASS/.test(run1.out) && run1.seen.try[0] === 'ספרת הָאֲחָדוֹת' && run1.seen.fix.length === 1 && run1.seen.fix[0].only['האחדות'] === 'הָאֲחָדוֹת', run1.out + JSON.stringify(run1.seen));
+  ok('--local: the measurement passes, the wrong clip is made again in another form and stored', run1.code === 0 && /measure: PASS \(bad caught: pass, false alarms: pass;/.test(run1.out) && run1.seen.try[0] === 'ספרת הָאֲחָדוֹת' && run1.seen.fix.length === 1 && run1.seen.fix[0].only['האחדות'] === 'הָאֲחָדוֹת', run1.out + JSON.stringify(run1.seen));
   ok('--local: both numbers are the first line of the parent\'s review page', run1.seen.review && /10 מתוך 10/.test(run1.seen.review[0].n) && /0 מתוך 10/.test(run1.seen.review[0].n) && run1.seen.review[0].st === 'ok', JSON.stringify(run1.seen.review));
-  ok('--local: a measurement that fails changes no clip and lists none, only its numbers are shown', run2.code === 1 && /measure: FAIL/.test(run2.out) && !run2.seen.try.length && !run2.seen.fix.length && run2.seen.review && run2.seen.review.length === 1 && run2.seen.review[0].st === 'bad', run2.out + JSON.stringify(run2.seen));
+  ok('--local: a measurement that fails changes no clip and lists none, only its numbers are shown', run2.code === 1 && /measure: FAIL \(bad caught: fail, false alarms: pass;/.test(run2.out) && !run2.seen.try.length && !run2.seen.fix.length && run2.seen.review && run2.seen.review.length === 1 && run2.seen.review[0].st === 'bad', run2.out + JSON.stringify(run2.seen));
   ok('--measure: numbers in the private file, nothing written to the site', run3.code === 0 && run3.priv && run3.priv.bad === 10 && run3.priv.caught === 10 && run3.priv.good === 10 && run3.priv.alarms === 0 && !run3.seen.fix.length && !run3.seen.review, run3.out + JSON.stringify(run3.priv));
   ok('output: counts and short ids only, no Hebrew and no sounds', [run1, run2, run3].every(r => r.out && !/[\u0590-\u05FF]|ʃ|ʁ|sif/.test(r.out)), run1.out + run2.out + run3.out);
   for (const x of res) console.log(x);
