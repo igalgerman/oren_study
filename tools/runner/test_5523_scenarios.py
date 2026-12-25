@@ -8,11 +8,16 @@ from pathlib import Path
 
 SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "busy_ci_queue", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "queued_ci", "late_tester", "overloaded")
 
+SCENARIOS += ("no_p_label",)      # #5711
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
+SCENARIOS += ("hot_reload",)          # #5690
+SCENARIOS += ("repeated_picks",)  # #5687, own line for the same reason
 SCENARIOS += ("private_report",)      # #5945
+SCENARIOS += ("create_timeout",)      # #5596
 SCENARIOS += ("lost_timer",)      # #5858
 SCENARIOS += ("two_prs",)
 SCENARIOS += ("old_gh_checks",)
+SCENARIOS += ("owner_only_card",)      # #5680
 SCENARIOS += ("shared_pr_fix",)      # #5913
 SCENARIOS += ("review_guard",)      # #5889
 SCENARIOS += ("answered_no",)      # #5685
@@ -22,6 +27,8 @@ SCENARIOS += ("empty_branch_read",)      # #5851
 SCENARIOS += ("held_pr_file_taken",)      # #5830
 SCENARIOS += ("budget_brake_lifted",)      # #5995
 SCENARIOS += ("codex_no_host",)      # #5997
+SCENARIOS += ("permission_cards",)      # #6034
+SCENARIOS += ("backup_dies",)      # #6017
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -436,6 +443,12 @@ def net_blip():
     R.record_refusal(701, "read ECONNRESET")
     minutes(6); working("after one network reset")
 
+def create_timeout():
+    """#5596 (25 Dec): one cloud create fails with 'timeout of 15000ms exceeded': the other ready work runs again within minutes; the issue whose session may be alive is not started again."""
+    err = "Error: Cloud session create failed: timeout of 15000ms exceeded"
+    assert R.hold_lost(701, err)
+    minutes(6); working("after one timed-out create"); assert 701 not in WORLD.workers(), WORLD.workers()
+
 def locked_state_file():
     """#3613 (24 Dec): Windows locks state files. owner_q's save waits out a lock past 5 tries; a lock that never goes on the inspector's read
     position does not kill its waiter, and the queued line is still handed out."""
@@ -516,6 +529,29 @@ def server_tab():
     assert len(starts_) == 1 and "herdr.space=factory" in starts_[0], ran
     assert not alarm_keys(), alarm_keys()
 
+def hot_reload():
+    """#5690 (24 Dec): a step that imports a module for the first time made the next tick reload every module (20 full reloads in 45 min, one more gap-check thread each)."""
+    steady(); logs = []
+    W._fresh_at["t"] = max(p.stat().st_mtime for p in Path(W.HERE).glob("*.py")) + 1      # every file is older than the last pass
+    for n in W.local_modules(): sys.modules[n]._loaded_mtime = W._mtime(sys.modules[n])
+    sys.modules.pop("journal_merges", None); import journal_merges
+    assert W.fresh(logs.append) == [] and not logs, logs
+    minutes(5); working("after a first-time import")
+
+
+def no_p_label():
+    """#5711 (24 Dec): 7 open tasks had no P label: nothing added one at filing, and the observer backstop skipped `hand` / `manual` ones."""
+    import observer as ob
+    added = []
+    R.set_labels = lambda n, add=(), remove=(): added.append((n, list(add), list(remove)))
+    R.gh = lambda *a, **k: (0, "")
+    iss = lambda n, *l: {"number": n, "title": f"t{n}", "labels": list(l), "body": "", "label_times": {}, "touched_min_ago": 99, "no_run_min": 99}
+    sn = {"issues": [iss(901, "hand", "in-progress"), iss(902, "manual", "ready-for-human"), iss(903, "bug")], "orchestrator": "busy",
+          "orchestrator_idle_min": 0, "open_prs": [], "integrating": False, "terminals": []}
+    ob.snapshot = lambda now=None, st=None: sn
+    ob.run_once(now=CLOCK[0])
+    assert sorted(added) == [(901, ["P2"], []), (902, ["P2"], []), (903, ["P1"], [])], added
+
 def play_jobs_off():
     """#5698 (24 Dec): after the server move the play-log steps were skipped there and the play-data timers were never set up: the jobs ran nowhere, nobody was told."""
     import private_jobs
@@ -564,6 +600,7 @@ def rebuilt_from_main():
     for n in WORLD.workers(): WORLD.finish(n)
     minutes(5)
     assert 791 in WORLD.workers() and 792 not in WORLD.workers(), WORLD.workers()
+
 
 def cut_prompt():
     """#5686 (24 Dec): on the Linux server every worker prompt lost its middle (Acceptance proofs, LIVE-CHECK) to the Windows line limit."""
@@ -619,6 +656,14 @@ def flicker_alarm():
         W.gov_agent_tick()
     assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
 
+def repeated_picks():
+    """#5687 (24 Dec): the passes took ever longer: every pick round of a fill refused the same heads again (the same lines about 30 times in 46 minutes)."""
+    with R.FileLock("issue-701"):
+        WORLD.usage()
+        with contextlib.redirect_stdout(io.StringIO()): R.run_pass()
+    log = (R.RUNS / "runner.log").read_text(encoding="utf-8").splitlines()
+    working("a locked head does not stop the fill"); assert sum("pick #701 refused" in l for l in log) == 1, log
+
 def review_guard():
     """#5889 (24 Dec): a lane A review worker stopped with nothing done: it joined its two reads, and the guard refused the token count the stop hook asks for."""
     import owner_order as O
@@ -670,6 +715,62 @@ def queued_ci():
     rc, out = R._ci_integrate(5829, "", R.RUNS / "x.log", None, sha, 9, "lane/5829")
     assert rc == 0 and CLOCK[0] - t0 > 3 * 3600, (rc, out, CLOCK[0] - t0)
     assert "still queued or running" in (R.RUNS / "x.log").read_text(encoding="utf-8"), "the long wait is written in the run log"
+
+
+def owner_only_card():
+    """#5680 (24 Dec, PR 5560): the approver rejected the head as owner-only, the PR had no owner label, the card sweep skipped it: no card, no way to say yes.
+    Also: an older 'FIX pre-check: CI failed' line on a head whose checks are now green does not block the card."""
+    import merge_ok as M, owner_q as OQ
+    K, H = "0123456789abcdef", "a" * 40
+    cm = lambda body, at: {"body": body, "createdAt": at, "author": {"login": "igalgerman"}}
+    passed = cm(f"review head {H[:7]}\nTEST: T0\nVERDICT: PASS", "2030-01-02T00:00:00Z")
+    bounce = lambda pts: cm(f"VERDICT: FIX pre-check (no review was started): {pts}\nFix these points.", "2030-01-03T00:00:00Z")
+    ci = bounce("CI check failed: tools (reproduce: python3 tools/run_tool_tests.py)")
+    reject = lambda n, flag: cm(f"It changes who may say yes.\nOWNER-ONLY: {flag}\napprover PR #{n} head {H} REJECT {K}", "2030-01-04T00:00:00Z")
+    prs, cards, added = {}, [], []
+    def pr(n, *comments, rejected="", red=False):
+        if rejected:
+            comments += (reject(n, rejected),)
+            mark = R._approver_mark(n, H, [n + 100]); mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text(K, encoding="utf-8")
+        prs[n] = {"number": n, "title": "t", "labels": [], "isDraft": False, "mergeable": "MERGEABLE", "headRefOid": H, "body": f"Fixes #{n + 100}", "state": "OPEN", "baseRefName": "main",
+                  "statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE" if red else "SUCCESS"}], "files": [{"path": "tools/x.py"}],
+                  "commits": [{"committedDate": "2030-01-01T00:00:00Z"}], "comments": list(comments)}
+        return prs[n]
+    def gh(*a, **k):
+        if a[:2] == ("pr", "view"): return 0, json.dumps({f: prs[int(a[2])].get(f) for f in a[a.index("--json") + 1].split(",")})
+        if a[:3] == ("api", "-X", "POST") and a[3].endswith("/labels"): added.append((int(a[3].split("/")[-2]), a[-1])); return 0, "[]"
+        return 1, "not faked"
+    R.gh, R.APPROVER_FIRST = gh, lambda *a, **k: ""
+    OQ.post = lambda target, text, **k: cards.append(text) or f"url-{len(cards)}"
+    OQ.question_comments = lambda *a, **k: []
+    M.auto_carry_live = lambda *a, **k: False
+    M.card_info = lambda n: ("ok", "tools", "")      # the file list read (R.run) is outside this scenario
+    sweep = lambda p: R.merge_ok_sweep([p], issue_labels=lambda n: [])
+    # rejected as owner-only, no owner label: the label is added and the card says who rejected
+    assert sweep(pr(1, passed, rejected="yes")) == [1], cards
+    assert added == [(1, "labels[]=owner-merge")] and len(cards) == 1 and M.is_rejection(cards[0]), (added, cards)
+    # the same for an approver-first kind (its approver run is in the review log)
+    import review_log
+    added.clear(); cards.clear(); R.APPROVER_FIRST = lambda *a, **k: "merge-system"
+    p = pr(8, passed, rejected="yes"); review_log.record(8, H, "opus", "medium", "approver", "", R.RUNS)
+    assert sweep(p) == [8] and len(added) == 1 and M.is_rejection(cards[0]), (added, cards)
+    R.APPROVER_FIRST = lambda *a, **k: ""
+    # a fixable rejection (OWNER-ONLY: no) is the worker's: no label, no card
+    added.clear(); cards.clear()
+    assert sweep(pr(2, passed, rejected="no")) == [] and not added and not cards, (added, cards)
+    # an older 'CI failed' pre-check on a head that is green now: the card is posted, with and without the rejection
+    assert sweep(pr(3, passed, ci, rejected="yes")) == [3] and len(cards) == 1, cards
+    cards.clear(); p = pr(4, passed, ci); p["labels"] = [{"name": "owner-merge"}]
+    assert sweep(p) == [4] and len(cards) == 1, cards
+    cards.clear(); p = pr(5, passed, ci); p["labels"] = [{"name": "owner-merge"}]      # the held head's ask (no rollup in its own read)
+    real, R.gh = R.gh, lambda *a, **k: (0, json.dumps([{"name": "tools", "bucket": "pass"}])) if a[:2] == ("pr", "checks") else real(*a, **k)
+    R.merge_ok_post_if_green(5, H, [105]); R.gh = real
+    assert len(cards) == 1, cards
+    # the other half: still red, or a pre-check with another point, blocks as before
+    cards.clear()
+    for n, p in ((6, pr(6, passed, ci, red=True)), (7, pr(7, passed, bounce("CI check failed: tools; the PR body has no `Fixes #107` line")))):
+        p["labels"] = [{"name": "owner-merge"}]
+        assert sweep(p) == [] and not cards, (n, cards)
 
 def shared_pr_fix():
     """#5913 (25 Dec): one PR fixed six issues; each got its own fix run on the one branch and they stalled, STUCK after 60 silent minutes."""
@@ -882,6 +983,38 @@ def codex_no_host():
     for n in (701, 702): assert "wait" in X.worker(n, ["pack", "model:opus", "effort:medium"], c, runs=R.RUNS, now=lambda: now, run={"codex": run}, usage=use, only="extra"), n
     assert ran == [701], f"a second task started on the broken Codex: {ran}"
     assert [b["kind"] for b in P.state(R.RUNS)["blocks"].values()] == ["error"], P.state(R.RUNS)
+
+def permission_cards():
+    """#6034 (25 Dec): five cloud sessions hung about 9 to 13 h on a permission card: `rm -f shots/*` and `rm ../../../r3.py` after a `cd`, and `sed -n` on a saved tool output.
+    The real start of every kind of cloud session (worker, reviewer, tester, approver, fix, lane A) through a fake hc: its prompt forbids what opened the cards."""
+    import approver, owner_order, tester
+    lane_a = owner_order.LANE_A_MARK + " " + owner_order.lane_a_prompt(716, R.REPO, cloud=True)
+    kinds = {"worker": R.remote_worker_prompt(711, "pack"), "reviewer": R.remote_review_prompt(712, 9), "tester": tester.prompt(713, 9, "T3", "https://x"),
+             "approver": approver.prompt(714, 9, "a" * 40, R.REPO, "c0de"), "fix": R.remote_fix_prompt(715, "VERDICT: FIX x", "lane/715", 9), "lane A": lane_a, "long": "x" * 200_000}
+    for i, (kind, task) in enumerate(kinds.items()):
+        calls = []
+        assert R.remote.launch(711 + i, task, ".", run=lambda c, env=None: (calls.append(c), (0, ""))[1])["ok"], kind
+        sent = calls[-1][-1]
+        for must in ("permission card", "fresh output folder", "never delete files to clean up", "tool-results", "Read tool", "never with sed", "update_environment", "QUESTION:"):
+            assert must in sent, f"{kind}: {must!r} is not in the prompt"
+        assert owner_order.is_lane_a_task(sent) == (kind == "lane A"), kind
+        assert "--permission-mode bypassPermissions" in " ".join(calls[-1]), "the permission mode stays as it was"
+
+def backup_dies():
+    """#6017 (25 Dec 17:35-19:38): the Drive upload ran inside the watchdog, passed its memory limit and died with it every hour, with no error. Now the watchdog only starts
+    a process; one that dies each time is started again every hour, and the outage is exactly one alarm that says why."""
+    begun = []
+    class Dies:      # started, then killed before it could say anything
+        def __init__(self, cmd, *a, **k): begun.append((CLOCK[0], cmd[2:], k.get("start_new_session"))); self.pid = 1 << 30
+    subprocess.Popen = Dies
+    home = Path(os.environ["OREN_HOME"]); (home / "drive_token.json").write_text('{"daily": true}', encoding="utf-8"); R.RUNS.mkdir(parents=True, exist_ok=True)
+    raised, lines = [], []; W.alarm = lambda rule, subject, text, **k: raised.append(text) or "told"; W.log = lines.append
+    for _ in range(28 * 12): CLOCK[0] += 300; W.backup_tick()
+    state = R.RUNS / "backup_drive.json"
+    assert all(c == ["upload", "--state", str(state)] and (own or os.name == "nt") for _, c, own in begun), begun[:2]
+    assert len(begun) == 28 and all(b[0] - a[0] == 3600 for a, b in zip(begun, begun[1:])), begun
+    assert len(raised) == 1 and "BACKUP" in raised[0] and "died without a result" in raised[0], raised
+    assert sum(x.startswith("backup to Drive failed: ") for x in lines) == 28, lines
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")
