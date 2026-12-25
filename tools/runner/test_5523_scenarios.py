@@ -6,10 +6,11 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "queued_ci", "late_tester", "overloaded")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "busy_ci_queue", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "queued_ci", "late_tester", "overloaded")
 
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
 SCENARIOS += ("repeated_picks",)  # #5687, own line for the same reason
+SCENARIOS += ("two_prs",)
 SCENARIOS += ("old_gh_checks",)
 SCENARIOS += ("shared_pr_fix",)      # #5913
 
@@ -253,6 +254,23 @@ def slow_checks():
     d = json.loads((R.RUNS / "pass.json").read_text(encoding="utf-8"))
     assert d.get("code") == "TIME-LIMIT", d
     assert any(r == "STARVE" and "TIME-LIMIT" in t for r, _, t in WORLD.alarms), f"{alarm_keys()} {WORLD.alarms}"
+
+def busy_ci_queue():
+    """#5544 (24 Dec, #5529 and #5507): a busy CI queue: a review waits for its tests. Nothing is blocked, the other work runs, a long wait raises ONE line with
+    the queue length, and the review is due again by itself once the checks finish."""
+    steady()
+    n, sha, told, state = 706, "a" * 40, [], {"status": "QUEUED"}
+    R.tell_orchestrator, R.head_oid_live = told.append, lambda pr: sha
+    R.resume_lookup = lambda k: {"pr": 7, "sha": sha, "verdict": "", "mergeable": "MERGEABLE"} if k == n else None
+    R.pr_rest.view = lambda *a, **k: (0, json.dumps({"statusCheckRollup": [{"name": "tools", "status": state["status"]}]}))
+    R.tests_wait(n, "pack", R.TestsPending("pending", 7), None)
+    held = lambda: R.held_tests(n, R.resume_lookup(n))      # what open_pr_resumes / pr_waits ask (both stubbed in this harness; test_5544 runs them)
+    for _ in range(5):
+        CLOCK[0] += 3600; assert held()
+    assert len(told) == 1 and "CI queue" in told[0], told
+    working("one held review does not stop the others")
+    state["status"] = "COMPLETED"; CLOCK[0] += 120
+    assert not held() and not R._resume_file(n, "tests_hold").exists()
 
 def slow_starts():
     """#5527 (24 Dec): on a loaded PC each pick and start took minutes, the picks together passed the 10 min pass.lock limit, so no pass finished. A pass stops
@@ -577,6 +595,18 @@ def repeated_picks():
         with contextlib.redirect_stdout(io.StringIO()): R.run_pass()
     log = (R.RUNS / "runner.log").read_text(encoding="utf-8").splitlines()
     working("a locked head does not stop the fill"); assert sum("pick #701 refused" in l for l in log) == 1, log
+
+def two_prs():
+    """#5885 (24 Dec, #5857): two open PRs on one issue: the review of #5875 was refused by the runs counted on the head of #5865."""
+    import remote
+    heads = {5865: "8" * 40, 5875: "9" * 40}
+    R.gh = lambda *a, **k: (0, json.dumps({"headRefOid": heads[int(a[2])]})) if a[:2] == ("pr", "view") else (1, "")
+    R.find_pr = lambda n: 5865
+    starts._write(701, {"steps": {"review@" + "8" * 12: starts.STEP_MAX}}, R.RUNS)
+    os.environ["OREN_TEST"] = "0"      # step_head reads no head in a test run; the reads above are stubs
+    with starts.for_pr(5875): remote.launch(701, "t", ".", run=lambda c, env=None: (0, ""), name="review-701")
+    assert starts._read(701, R.RUNS)["steps"].get("review@" + "9" * 12) == 1, starts._read(701, R.RUNS)
+
 
 def overloaded():
     """#5847 (24 Dec): 1.67 GB and 33 threads: hung steps do not pile up, and a watchdog over its memory limit restarts with exactly one alarm."""
