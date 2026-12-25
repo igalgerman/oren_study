@@ -2,7 +2,8 @@
    1. pairs: every clip the game asks for on any screen, and every static list, has a pair whose nikud text gives exactly the sent text;
    2. the sent texts are the same as on main (the count of differences is printed; it must be 0 in the change that moved the word list);
    3. #5765 no clip in a Hebrew voice has a digit or a Latin letter: numbers.js says every number, the English voice says every Latin word;
-   4. a sentence with a word without nikud (also one letter) and no word-list entry must be in tests/nikud-baseline.txt:
+   4. #6013 no clip in any voice says a bug value (undefined, null, NaN), also when it was cut into its own English clip;
+   5. a sentence with a word without nikud (also one letter) and no word-list entry must be in tests/nikud-baseline.txt:
       a new one fails, and a baseline line that no longer fails fails too. node tests/nikud.test.js --update rewrites the file.
    The parent's own words are never in a pair, the baseline or this output.
    Usage (CI / cloud session): node tests/nikud.test.js [--update] */
@@ -17,6 +18,8 @@ const sleep = L.sleep, ORIGIN = 'https://oren.test', BASE = path.join(__dirname,
 const PARENT = 'גְּזַרְזַרוֹן';   // a made-up word as the parent's saved word
 const WORDS = require('../voice-words.json');
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
+/* #6013 the clips that say a bug value, in any voice (the baseline audit below skips the English clips) */
+const bugs = clips => [...new Set(clips.filter(x => /\b(undefined|null|NaN)\b/.test(x.t)).map(x => `${x.v}: ${x.t}` + (x.n ? ` (${NK.unmark(x.n)})` : '')))];
 const INIT = () => {
   try { localStorage.clear(); } catch (e) {}
   window.__noFamily = true; window.__clips = [];
@@ -123,6 +126,10 @@ function mainPage() {
   const he = x => /^he-/.test(x.v || PG.GV), num = pairs.filter(x => /\d/.test(NK.unmark(x.n))).length, eng = pairs.filter(x => !he(x)).length;
   const mute = [...new Set(pairs.concat(clips).filter(x => he(x) && NK.unspoken(x.t)).map(x => x.t))];
   ok(`every number and Latin word has a spoken form (${num} clips with a number, ${eng} English clips)`, num > 50 && eng > 100 && !mute.length, `${mute.length} with no spoken form:\n  ` + mute.join('\n  '));
+  const said = bugs(pairs.concat(clips));
+  ok('#6013 no clip says undefined, null or NaN, in any voice', !said.length, `${said.length}:\n  ` + said.join('\n  '));
+  const cutBug = await p.evaluate(() => { window.__nikRaw.length = 0; window.__nikLog('עָשִׂינוּ הַמּוֹן undefined הַיּוֹם!', false, 'he-IL-Chirp3-HD-Kore', 0.9); return window.__nikPairs(); });
+  ok('self-check #6013: a bug value cut out of a Hebrew line into an English clip is found', bugs(cutBug.filter(x => !he(x))).length === 1 && !bugs(cutBug.filter(he)).length, JSON.stringify(cutBug));
   const kept = await p.evaluate(() => { window.__nikRaw.length = 0; const q = 'שְׁנֵי ספרים'; const src = 'סְפָרִים אֲדֻמִּים'; window.__nikKeep('ספרים אדומים', src, '\u2064');
     window.__nikLog(q + '. ספרים אדומים', false, 'he-IL-Chirp3-HD-Kore', 0.9); return window.__nikPairs()[0]; });
   ok('a caller that stripped the nikud early still gives a pair with it', /[\u05B0-\u05BC]/.test(NK.unmark(kept.n).split('.')[1] || ''), NK.unmark(kept.n));
