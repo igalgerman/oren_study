@@ -80,7 +80,7 @@ async function openPage(b, base, vp, tid, family) {
   const ctx = await b.newContext({ ...VPS[vp], serviceWorkers: 'block' });
   await ctx.route('**/api/**', r => { const q = r.request(), u = q.url();
     if (/\/api\/(log|diag|tts\/stats)/.test(u)) return r.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
-    const m = /\/api\/save\/([a-f0-9]{32})/.exec(u); if (!m) return r.continue();
+    const m = /\/api\/save\/([a-f0-9]{32})/.exec(u); if (!m) return r.continue(/\/api\/tts/.test(u) ? { headers: { ...q.headers(), 'x-walk': '1' } } : {});   // #5789 a walk adds no voice clip
     if (m[1] !== family && m[1] !== tid) return r.abort();   // never another family
     const o = { url: u.replace(family, tid) };
     if (q.method() === 'PUT') { try { const j = JSON.parse(q.postData()); j.smoke = 'screens'; o.postData = JSON.stringify(j); } catch (e) {} }
