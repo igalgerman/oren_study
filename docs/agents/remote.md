@@ -20,6 +20,11 @@ Script: `tools/runner/remote.py start|status|send` (test: `python tools/runner/t
   Resume with: claude --teleport session_01...
   ```
 - Permission mode (#778): `remote.start_command()` always passes `--permission-mode bypassPermissions`. Without it the CLI forwards the owner's settings default (`auto`) to the cloud session and the auto classifier's approval asks go to the owner's phone (16 lanes = many asks). The hook `.claude/hooks/guard.py` and the prompt rules still apply.
+- Permission cards in spite of that mode (#6034, read in the session records of 25 Dec 2026). The session waits until the owner taps; nothing times out. Three kinds were seen:
+  1. a delete the CLI cannot place: `rm -f shots/*` or `rm ../../../x.py` after a `cd` in the same command ("Dangerous rm operation");
+  2. `sed` on a saved tool output (`~/.claude/projects/.../tool-results/*.txt`), also a plain read with `sed -n`: the CLI takes it for an edit of a sensitive file. The Read tool opens no card;
+  3. the environment tools of the cloud session (`get_environment`, `update_environment`): they ask by design.
+  `remote.launch` ends every cloud prompt with `NO_CARDS`, which forbids all three. No permission setting or guard was changed.
 - It needs a real terminal: piped output gives `--cloud requires an interactive terminal`; `--bg --cloud` and
   `-p --cloud "<new task>"` are refused. `remote.py start` therefore runs it in a herdr terminal (`remote-<n>`) and reads the screen.
 - The session starts from the **current commit of the cwd checkout** (it must be on GitHub). Start from the main checkout,
@@ -31,6 +36,8 @@ Script: `tools/runner/remote.py start|status|send` (test: `python tools/runner/t
 ## Session id and state
 - The id (`session_...`) and URL come only from the start output. `claude agents --json [--all]` and `claude logs <id>`
   do **not** know cloud sessions (`No session matching ...`).
+- A session that waits on a permission card (#6034) looks the same to the runner as a silent one. The service has the state (`SESSION_STATUS_REQUIRES_ACTION`), but only the session tools inside a cloud session show it;
+  the CLI the runner uses does not (checked again with 2.1.358). So there is no card alarm: the silence rules replace the run (a worker after `nudge_minutes` + `nudge_grace_minutes`, a review after 60 min, a tester after 90 min at most), and the old session keeps its card.
 - So the state comes from GitHub: `remote.py status <n>` reads the issue's comments (last `RESULT: DONE|STUCK` or
   `QUESTION:` line wins; none = `working`) and the PR on `lane/<n>`.
   Only comments from the latest `Runner: started` comment on count (the runner also passes its start time), so a reopened
