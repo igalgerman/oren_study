@@ -57,6 +57,9 @@ assert not back_of(forged), "only the App bot's record is his answer (#800)"
 KQ = OQ.key_of("#4726", QL)
 assert back_of(thread(QL, PARK), answered=lambda: {KQ}) and not back_of(thread(QL, PARK), answered=lambda: {"f" * 12}) and not back_of(thread(QL, PARK, "QUESTION: c?"), answered=lambda: {KQ})
 assert "failed" in make([4726], read=lambda n: thread(QL), find_pr=lambda n: None, answered=lambda: (_ for _ in ()).throw(OSError("unreadable")))[4726], "an unreadable channel changes nothing"
+# the reviewer's PURPLE question too: its card was posted from window review-<n> with the text after the header (runner.ask_owner)
+KP = OQ.key_of("review-4726", "QUESTION: x?")
+assert back_of(thread(PURPLE), answered=lambda: {KP}) and back_of(thread(PURPLE, PARK), answered=lambda: {KP}) and not back_of(thread(PURPLE, "QUESTION: c?"), answered=lambda: {KP})
 returned.clear()
 # the real give-back: the orchestrator's labels, one comment, never a card; a refused label write says so
 import runner as RR
@@ -65,6 +68,12 @@ RR.gh = lambda *a, **k: (writes.append(a) or (0, "")); RR.set_labels = lambda n,
 assert NF.give_back(4726, issue(["question", "ready-for-human"])) == NF.RETURNED
 assert writes[0] == (4726, ["blocked", "needs-orchestrator"], ["question", "ready-for-human"]) and writes[1][:3] == ("issue", "comment", "4726") and len(writes) == 2, writes
 assert not NF.owner_record(4726, issue(["ready-for-human"], comments=[writes[1][-1]]), set), "its own comment records no question"
+# #6060: his question is answered: the note says to go on with the answer, never to ask again
+for bodies in ((QL, ANS), (QL, PARK), (PURPLE,), (ANS,)):
+    writes.clear(); assert NF.give_back(4726, thread(*bodies)) == NF.RETURNED_ANSWERED
+    note = writes[1][-1]; assert "already answered" in note and "do not ask again" in note and "gate '#4726'" in note and "ask one precise question" not in note, note
+    assert not NF.owner_record(4726, issue(["ready-for-human"], comments=[note]), set), "its own comment records no question"
+writes.clear(); assert NF.give_back(4726, thread("Runner: started (pack lane)")) == NF.RETURNED
 writes.clear(); RR.set_labels = lambda *a, **k: False
 assert "write failed" in NF.give_back(4726, issue(["ready-for-human"])) and writes == []
 RR.gh, RR.set_labels = _gh, _set
@@ -103,8 +112,9 @@ assert OQ.has_question(4726) and OQ.has_question(4727) and not OQ.has_question(4
 # #6060: once he answered it (his thumbs-up on the card; an ANSWERED line; a record still queued) the channel holds no question of the task any more
 k47 = OQ.open_list(g)[0]["key"]; card47 = next(iter(g.issues.values()))["comments"][0]; cards = lambda: next(iter(g.issues.values()))["comments"]
 OQ.post("remote-4726", "QUESTION: גודל?", gates=(4727, 4726)); OQ.post("#4726", "QUESTION: צבע?", gates=(4727,))      # the second one is added to the first card
-assert OQ.owner_done() == set() and OQ._state()["added"] == {OQ.key_of("#4726", "QUESTION: צבע?"): k47}
+assert OQ.owner_done() == set() and {k: e[0] for k, e in OQ._state()["added"].items()} == {OQ.key_of("#4726", "QUESTION: צבע?"): k47}
 card47["reactionGroups"] = [{"content": "THUMBS_UP", "users": {"nodes": [{"login": "igalgerman"}]}}]
+import time; card47["reactions"] = {"nodes": [{"content": "THUMBS_UP", "createdAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "user": {"login": "igalgerman"}}]}
 assert OQ.owner_done() == {k47, OQ.key_of("#4726", "QUESTION: צבע?")}, "the added question is answered with its card"
 assert OQ.has_question(4726), "his other question is still open"
 cards().append({"body": f"ANSWERED owner-q:{OQ.key_of('remote-4726', 'QUESTION: גודל?')} 5\n{OQ.MARK}", "author": {"login": "oren-study-bot"}, "reactionGroups": []})

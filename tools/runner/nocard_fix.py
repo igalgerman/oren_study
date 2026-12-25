@@ -13,12 +13,16 @@ import trust
 
 NOTHING = "nothing to ask now"      # card_now.outcome: no merge card is due for this head
 RETURNED = "no question recorded: returned to the agents, no card"
+RETURNED_ANSWERED = "its question is already answered: returned to the agents, no card"      # #6060
 OWNER_LABELS = NL.NO_LANE | {"owner-action", "owner-merge", "keep-owner", "owner-worker", "owner-now", "needs-info"}
 OWNER_STEP_RE = re.compile(r"(?m)^\s*OWNER-ACTION:\s*\S")
 QUESTION_RE = re.compile(r"(?m)^\s*(QUESTION:.*)")
+PURPLE_RE = re.compile(r"\AReviewer PURPLE question for the owner \([^)]*\): (.*)", re.S)      # runner.ask_owner
 PURPLE, PARKED, ANSWER = "Reviewer PURPLE question", ("Parked: window", "Parked (cloud)"), "<!-- owner-answer:"
 NOTE = ("Runner: this task was marked as waiting for the owner, but no question and no owner step is recorded. It goes back to the agents (no card, nothing is approved). "
         "Whoever takes it: find what is missing; if only the owner can do a part, record it as an `OWNER-ACTION:` line or ask one precise question.")
+NOTE_ANSWERED = ("Runner: this task was marked as waiting for the owner, but its question is already answered. It goes back to the agents (no card, nothing is approved). "
+                 "Whoever takes it: do not ask again; continue with the recorded answer (the last answer comment here, or `python3 tools/runner/owner_q.py gate '#{n}'` for an answer on the card).")
 
 def unanswered(n, comments, answered):
     """Pure (#6060): True when a question in the trusted comments of task n still waits for the owner. An answer record (the App bot's) answers everything asked before it; `answered()` -> the keys
@@ -28,7 +32,8 @@ def unanswered(n, comments, answered):
     for c in trust.only(comments):
         b = str(c.get("body") or "")
         if ANSWER in b and trust.answer_ok(c): asked, other = [], False; continue
-        lines = [x.strip() for x in QUESTION_RE.findall(b)]
+        p = PURPLE_RE.match(b)
+        lines = ["QUESTION: " + p[1]] if p else [x.strip() for x in QUESTION_RE.findall(b)]
         asked += lines
         if not lines and (b.startswith(PURPLE) or b.startswith(PARKED) and not asked): other = True
     return other or bool(asked) and not {OQ.key_of(f"#{n}", q) for q in asked} <= answered()
@@ -43,13 +48,18 @@ def owner_record(n, issue, answered):
     if unanswered(n, issue.get("comments") or [], answered): return "a recorded question"
     return ""
 
+def had_question(issue):
+    """Pure (#6060): a question or an answer record is in the trusted comments (owner_record found nothing that still waits: it is answered)."""
+    return any(QUESTION_RE.search(b := str(c.get("body") or "")) or b.startswith((PURPLE, *PARKED)) or ANSWER in b and trust.answer_ok(c) for c in trust.only(issue.get("comments") or []))
+
 def give_back(n, issue):
     """The task returns to the orchestrator. -> one line of what was done."""
     import runner as R
     have = {l.get("name") if isinstance(l, dict) else l for l in issue.get("labels") or []}
     if not R.set_labels(n, add=R.stuck_labels(), remove=[x for x in ("question", "ready-for-human") if x in have]): return "label write failed, tried again"
-    R.gh("issue", "comment", str(n), "--body", NOTE)
-    return RETURNED
+    done = had_question(issue)
+    R.gh("issue", "comment", str(n), "--body", NOTE_ANSWERED.replace("{n}", str(n)) if done else NOTE)
+    return RETURNED_ANSWERED if done else RETURNED
 
 def make_cards(issues, read, find_pr, ask_pr, give_back, asked_about, answered):
     """-> {issue: one line of what was done}. Pure: every read and write is injected. read(n) -> {labels, title, body, comments}, raises when it cannot be read;
