@@ -6,9 +6,10 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "owner_merge_approver")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "late_tester")
 
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
+SCENARIOS += ("owner_merge_approver",)
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -557,6 +558,25 @@ def flicker_alarm():
         (R.RUNS / "usage_alarms.json").write_text(json.dumps({"active": ["IDLE" if hour % 2 else "STOPPED"]}), encoding="utf-8")
         W.gov_agent_tick()
     assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
+
+def late_tester():
+    """#5736: the merge-gap step named a PR as waiting for its tester; its lane run is gone and TEST: PASS comes later on the same head: the step merges it."""
+    import merge
+    said = lambda body, t: {"body": body, "createdAt": iso(t), "author": {"login": "igalgerman"}}
+    pr = {"number": 9, "headRefName": "lane/701", "headRefOid": "a" * 40, "isDraft": False, "mergeable": "MERGEABLE", "autoMergeRequest": None, "labels": [], "title": "t701", "body": "Fixes #701",
+          "statusCheckRollup": [{"conclusion": "SUCCESS", "status": "COMPLETED"}], "commits": [{"committedDate": iso(T0 - 7200)}], "files": [{"path": "/".join(("oren2", "talents.js"))}],
+          "comments": [said("TEST: T2\nVERDICT: PASS", T0 - 3600)], "updatedAt": iso(T0)}
+    merged, noted = [], []
+    W._pl_read = lambda fields: (0, json.dumps([pr]))
+    W.importlib.reload = lambda m: m
+    W.merge_gap_note = lambda *a: noted.append(a)
+    merge.merge_pr = lambda k: (merged.append(k), (0, f"PR #{k}: merged"))[1]
+    def step(): CLOCK[0] += 300; W.mergegap_tick()
+    step(); step()
+    assert merged == [] and len(noted) == 1 and "tester" in noted[0][2], (merged, noted)
+    pr["comments"].append(said("TEST: PASS", CLOCK[0]))
+    for _ in range(8): step()      # the pass acts 30 min after the TEST: PASS
+    assert merged and len(noted) == 1, (merged, noted)
 
 def owner_merge_approver():
     """#5937 (25 Dec): reviewed, green owner-merge PRs with no owner-only reason got an owner card and no approver. The merge-gap pass starts ONE approver per head."""
