@@ -66,7 +66,7 @@ with tempfile.TemporaryDirectory() as tmp:
         encoding="utf-8",
     )
     env = dict(os.environ, OREN_SITE="no-network://playlog", OREN_HOME=tmp, OREN_ENV=str(fixture / "no.env"))
-    for name in ("OREN_TEST", "OREN_TEST_RUN", "LOG_READ_KEY"):
+    for name in ("OREN_TEST", R.CHILD, "LOG_READ_KEY"):
         env.pop(name, None)
     p = subprocess.run([sys.executable, str(ROOT / "tools" / "run_tool_tests.py")],
                        cwd=tmp, env=env, capture_output=True, text=True, encoding="utf-8", timeout=30)

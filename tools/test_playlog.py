@@ -383,11 +383,12 @@ for w in ("worker", "review", "tester", "retro", "other"):
 ok("#6053 the old starter override is ignored", ua_of(["day", "2026-11-27", "--all"], "tester") == (0, ["other"]), str(sent))
 ok("#5974 a wrong or missing --by is refused before any read", ua_of(["day", "2026-11-27", "--by", "me"]) == (2, []) and ua_of(["day", "2026-11-27", "--by"]) == (2, []), str(sent))
 
-worker = Path(__file__).resolve().parents[1] / "oren2" / "cf" / "tools" / "make_worker.py"
-caller = re.search(r"^function rawCaller\(ua\).*?\(\?:\\\\/\(([^()]*)\)\)\?", worker.read_text(encoding="utf-8"), re.M)
-ok("#6053 the site worker and playlog accept the same starters",
-   caller is not None and set(caller[1].split("|")) == set(P.STARTERS),
-   f"rawCaller starters: {caller[1] if caller else 'missing'}, playlog: {P.STARTERS}")
+worker = Path(__file__).resolve().parents[1] / "oren2" / "cf" / "tools" / "make_worker.py"  # game-tree-ok: guarded, skipped without the game tree
+if worker.is_file():
+    caller = re.search(r"^function rawCaller\(ua\).*?\(\?:\\\\/\(([^()]*)\)\)\?", worker.read_text(encoding="utf-8"), re.M)
+    ok("#6053 the site worker and playlog accept the same starters",
+       caller is not None and set(caller[1].split("|")) == set(P.STARTERS),
+       f"rawCaller starters: {caller[1] if caller else 'missing'}, playlog: {P.STARTERS}")
 
 with contextlib.redirect_stdout(io.StringIO()) as out:
     rc = P.main(["day", "2026-11-27"])
