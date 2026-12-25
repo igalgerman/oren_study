@@ -98,7 +98,7 @@ check((TT.hand_pick(hands, {}, NOW, TT.taken(hands, r)) or [0])[0] == 3, "the ex
 def fake(cfg, **k):
     f = types.SimpleNamespace(CFG=cfg, RUNS=tmp(), said=[], labels=[], refusals=[], now=lambda: "now", log_line=lambda t: f.said.append(t), log_to=lambda *a: None, tell_orchestrator=lambda t: f.said.append(t),
                               lane_of=lambda l: "review" if "review" in l else "pack", fast_ok=lambda l: False, pending_answer=lambda n: False, find_pr=lambda n: None, lane_fix_state=lambda i: ((), None),
-                              set_labels=lambda n, add=(), remove=(): f.labels.append((n, tuple(add), tuple(remove))), record_refusal=lambda n, e: f.refusals.append(n))
+                              set_labels=lambda n, add=(), remove=(): f.labels.append((n, tuple(add), tuple(remove))), record_refusal=lambda n, e: f.refusals.append(n), smart_start=lambda m: m)
     f.__dict__.update(k); return f
 issue = {"number": 9, "labels": OPUS}
 real_usage, P.usage_now = P.usage_now, lambda *a, **k: {"claude": {"pct": 30}, "codex": {"pct": 0}}
@@ -111,6 +111,14 @@ for k, lab in (({"find_pr": lambda n: 5}, OPUS), ({"pending_answer": lambda n: T
 DONE, LIMIT = (0, "RESULT: DONE https://g/pull/7"), (1, "RESULT: LIMIT x")
 f = fake(ON); check(X.hook(f, issue, "opus", "medium", False, None) == {"model": "sonnet", "effort": "medium"} and not f.labels, "#5098: a normal pick while Claude may start: Claude, Codex is not called")
 f = fake(ON); check(X.hook(f, {"number": 9, "labels": ["model:sonnet"]}, "opus", "high", True, None) == {"model": "opus", "effort": "high"} and P.record(9, f.RUNS)["implementer"]["model"] == "opus", "a stepped-up retry keeps its step up, also when a lower model has a high enough grade (#5112)")
+# #5857: in the smart window (until smart_until every worker starts at least on Opus) the router's cheaper Sonnet pick is lifted too, with the runner's own effort; the record says Opus
+import runner_rungs
+def window(model): return runner_rungs.smart_start(model, now=1, until="2099-01-01T00:00:00Z")
+_old_R, runner_rungs._R = runner_rungs._R, lambda: types.SimpleNamespace(_ts=lambda t: 2.0)
+for lab, eff in ((["model:sonnet"], "medium"), (["model:opus", "effort:high"], "high")):
+    f = fake(ON, smart_start=window); got = X.hook(f, {"number": 9, "labels": lab}, "opus", eff, False, None); rec = P.record(9, f.RUNS)
+    check(got == {"model": "opus", "effort": eff} and rec["implementer"]["model"] == "opus" and not rec.get("moves") and not f.said, f"the smart window holds over the router's pick: {lab} -> {got}, {rec}")
+runner_rungs._R = _old_R
 f = fake({**ON, "grades": {**ON["grades"], "need": {**ON["grades"]["need"], "strong": 95}}}); check(X.hook(f, {"number": 9, "labels": ["model:opus", "effort:xhigh"]}, "opus", "xhigh", False, None) == {} and not f.said, "no Claude grade is enough: the runner's own model, no alarm, not Codex")
 def extra(answer, **k):
     f = fake(ON, **k); X.begin_extra(9, f.RUNS); X.RUN["codex"] = lambda *a: answer; return f, X.hook(f, issue, "opus", "medium", False, None)
