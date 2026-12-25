@@ -1138,7 +1138,14 @@ def privacy_tick(now=None, cache=None, gh=None):
     def title(kind, n, text): return gh(kind, "edit", str(n), "--title", text)[0] == 0
     def comment(cid, text): return gh("api", "-X", "PATCH", f"repos/{R.REPO}/issues/comments/{cid}", "-f", f"body={text}")[0] == 0
     def body(kind, n, text): return gh(kind, "edit", str(n), "--body", text)[0] == 0      # #1568
-    n = scrub.sweep(cache if cache is not None else ghcache.load(), title, comment, now, edit_body=body)
+    cache = cache if cache is not None else ghcache.load()
+    n = scrub.sweep(cache, title, comment, now, edit_body=body)
+    game = (cache or {}).get("game") if ghcache.GAME else None
+    if game:      # #5925: the game repo's PRs are swept too, edited in that repo
+        def g_title(kind, num, text): return gh("api", "-X", "PATCH", f"repos/{ghcache.GAME}/issues/{num}", "-f", f"title={text}")[0] == 0
+        def g_comment(cid, text): return gh("api", "-X", "PATCH", f"repos/{ghcache.GAME}/issues/comments/{cid}", "-f", f"body={text}")[0] == 0
+        def g_body(kind, num, text): return gh("api", "-X", "PATCH", f"repos/{ghcache.GAME}/issues/{num}", "-f", f"body={text}")[0] == 0
+        n += scrub.sweep(game, g_title, g_comment, now, edit_body=g_body)
     scrub.add_fixes(n)
     if n: log(f"privacy sweep: fixed {n} title/body/comment(s)")
     return n
