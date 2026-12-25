@@ -9,9 +9,12 @@ from pathlib import Path
 SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "busy_ci_queue", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "queued_ci", "late_tester", "overloaded")
 
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
+SCENARIOS += ("lost_timer",)      # #5858
 SCENARIOS += ("two_prs",)
 SCENARIOS += ("old_gh_checks",)
 SCENARIOS += ("shared_pr_fix",)      # #5913
+SCENARIOS += ("approved_head",)      # #5892
+SCENARIOS += ("empty_branch_read",)      # #5851
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -645,6 +648,18 @@ def shared_pr_fix():
         assert CLOCK[0] < T0 + 3600, "the waiter never woke"
     assert [R.shared_fix_wait(n, 850, sleep=holder_pushes) for n in (702, 703)] == [True, False]   # 702 waited; the pushed head is free for 703
 
+def approved_head():
+    """#5892 (24 Dec): GitHub refused the PR comments and commits in the cache refresh; the kept comments ended with the FIX of an older head, so an approved head got a
+    fix round with nothing to push and ended STUCK. The cache leaves such a PR to GitHub, and the run reads the verdict of the head from GitHub before a fix round."""
+    said = lambda body, t: {"body": body, "createdAt": iso(t), "author": {"login": "igalgerman"}}
+    old = said(R.precheck.verdict_text(["CI check failed: tools"]), T0 - 9000)
+    pr = {"number": 9, "headRefOid": "a" * 40, "mergeable": "MERGEABLE", "updatedAt": iso(T0)}
+    cached = ghcache._heal([ghcache._flat({**pr, "comments": None, "commits": None})], [{"number": 9, "updatedAt": iso(T0 - 8000), "comments": [old]}])
+    assert R.resume_of(R.pr_resume_info(cached[0]))[0] == "fix", "the copy that misled the runner"
+    for f in ("comments", "commits"): assert ghcache._pick(cached, ["number", f]) is None, f
+    R.pr_rest.view = lambda *a, **k: (0, json.dumps({**pr, "commits": [{"committedDate": iso(T0 - 7200)}], "comments": [old, said("TEST: T0\nVERDICT: PASS", T0 - 3600)]}))
+    assert R.head_pass(9) == ("a" * 40, "TEST: T0\nVERDICT: PASS")
+
 def late_tester():
     """#5736: the merge-gap step named a PR as waiting for its tester; its lane run is gone and TEST: PASS comes later on the same head: the step merges it."""
     import merge
@@ -663,6 +678,24 @@ def late_tester():
     pr["comments"].append(said("TEST: PASS", CLOCK[0]))
     for _ in range(8): step()      # the pass acts 30 min after the TEST: PASS
     assert merged and len(noted) == 1, (merged, noted)
+
+def lost_timer():
+    """#5858 (24 Dec): a restart deleted the one-off timer that was to end a temporary override. Now the end time is a file: a watchdog
+    that starts long after it (nothing in memory) puts the value back in the file and in its own settings, once."""
+    import localcfg, tomllib
+    h = Path(tempfile.mkdtemp(prefix="tmpo-"))
+    (h / "config.toml").write_text("budget_zero = true\n", encoding="utf-8")
+    localcfg.temp_set("budget_zero", False, CLOCK[0] + 600, h, R.RUNS, now=CLOCK[0])
+    W.temp_override_tick(CLOCK[0], here=h)
+    assert R.CFG["budget_zero"] is False, "a new override must reach the running watchdog"
+    CLOCK[0] += 7200
+    W.temp_override_tick(CLOCK[0], here=h)
+    assert tomllib.loads((h / "config.local.toml").read_text(encoding="utf-8")) == {} and R.CFG["budget_zero"] is True, R.CFG.get("budget_zero")
+    W.temp_override_tick(CLOCK[0] + 60, here=h)
+    assert len([n for n in WORLD.notes if "#5858" in n]) == 1 and not alarm_keys(), (WORLD.notes, alarm_keys())
+    import inspect
+    assert 'step("temp_override_tick", temp_override_tick)' in inspect.getsource(sys.modules["watchdog"].tick)
+
 
 def old_gh_checks():
     """#5949 (25 Dec): the server's gh 2.45.0 has no --json on `pr checks`: a finished test run was read as 'no checks' and the task ended STUCK with 'CI timed out'.
@@ -697,6 +730,26 @@ def old_gh_checks():
     rc, out = ends("completed", "unreadable")
     assert rc == 7 and out.startswith("CI checks could not be read") and "HTTP 500" in R.integrate_failure(rc, out), (rc, out)
     assert "cannot read the checks of PR #9" in log.read_text(encoding="utf-8")
+
+def empty_branch_read():
+    """#5851 (25 Dec): two tasks were blocked at the fix round with 'the head branch of PR #n is unreadable'; a read a moment later worked. GitHub answers once with an empty body:
+    the retry must reach GitHub, not the empty answer kept by the pass memo or the ETag store."""
+    asked, healthy = [], []
+    def fake(argv, *a, **k):
+        a_, done = [str(x) for x in argv], lambda rc, out="", err="": subprocess.CompletedProcess(argv, rc, out, err)
+        if a_[0] != "gh" or not any(x.endswith("/pulls/9") for x in a_): return done(1, "", "no processes in tests")
+        asked.append(a_); head = "" if "-i" not in a_ else 'HTTP/2.0 200 OK\nEtag: W/"x"\r\n\r\n'
+        if any(x.startswith("If-None-Match") for x in a_): return done(1, 'HTTP/2.0 304 Not Modified\nEtag: W/"x"\r\n\r\n', "gh: HTTP 304\n")
+        return done(0, head + ("lane/701\n" if len(asked) > 1 and healthy else ""))
+    subprocess.run, R.gh, R.run = fake, REAL_GH, REAL_RUN
+    R.remote._sleep = lambda s: None
+    with ghcache.pass_memo():
+        try: R.run_branch(701, 9); assert False, "no branch was read"
+        except R.remote.ReadRefused as e: assert R.is_transient(e)
+        assert len(asked) == R.remote.RETRIES, asked
+        asked.clear(); healthy.append(1)
+        assert R.run_branch(701, 9) == "lane/701", asked
+    assert "PR #9" in (R.RUNS / "runner.log").read_text(encoding="utf-8")
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")

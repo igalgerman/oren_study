@@ -3024,10 +3024,10 @@ function showTable(back){setScreen('sTable','mount',back||showMap);const c=maste
   s.append(g,h('div','tlegend',`<span><i></i>כֶּפֶל בְּלִי רֶמֶז</span><span><i class="d"></i>חִלּוּק בְּלִי רֶמֶז</span>`));}
 function showFinal(){setScreen('sFinal','final',showMap);$('#hudMid').innerHTML=`<div class="starcount">${SPR.star}<span>${totalStars()}</span></div>`;
   const date=new Date().toLocaleDateString('he-IL');
-  $('#sFinal').innerHTML=`<div class="final"><div class="t1">תְּעוּדָה</div><div class="nm">נוֹעַם גֶּרְמָן</div><div class="rl">אַלּוּף הַחֶשְׁבּוֹן שֶׁל אֶרֶץ הַבְּלוֹקִים</div><div class="fr">${AV()}${PET().s()}${WORLDS.filter(freed).map(w=>GUARD[w.gd]).join('')}</div><div class="cs">${castle(revealedFor(pts()))}</div>
+  $('#sFinal').innerHTML=`<div class="final"><div class="t1">תְּעוּדָה</div><div class="nm">נוֹעַם</div><div class="rl">אַלּוּף הַחֶשְׁבּוֹן שֶׁל אֶרֶץ הַבְּלוֹקִים</div><div class="fr">${AV()}${PET().s()}${WORLDS.filter(freed).map(w=>GUARD[w.gd]).join('')}</div><div class="cs">${castle(revealedFor(pts()))}</div>
     <div class="statline"><span>${SPR.star}<b>${totalStars()}</b></span><span>${ICON.grid.replace('currentColor','#3a8fc4')}<bdi dir="ltr"><b>${masteredCount()}</b>/100</bdi></span><span>${ICON.cal}<b>${save.days.length}</b> יְמֵי אִמּוּן</span></div>
     <div style="font-size:15px;color:#4a5a66">+ − × : · ${date}</div></div><div class="note">לשמירה: צלמו את המסך</div>`;
-  sfx.win();rain();sayNow='נועם גרמן, אלוף החשבון של ארץ הבלוקים!';}
+  sfx.win();rain();sayNow='נועם, אלוף החשבון של ארץ הבלוקים!';}
 
 updateGems();cloudInit();
 const BUS={};function emit(e,...a){(BUS[e]||[]).forEach(f=>{try{f(...a);}catch(x){console.error(x);}});}
@@ -5001,6 +5001,8 @@ svg.tl{width:60px;height:60px;display:block}
 /* #3184 rows and groups: an array of equal rows, fair sharing into equal groups, the left over beside */
 .arr{display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 10px 12px;width:100%;max-width:640px;box-sizing:border-box;margin:0 auto}
 .arr .arq{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;font-weight:800;font-size:18px}
+/* #5966 core.html has another .arr with direction:ltr: the sentences here read right to left (the sum is .ltr) */
+.arr .arq,.arr .arsay{direction:rtl}
 .arr .arn{font-size:28px;font-weight:900}
 .arr .areq{font-size:22px;font-weight:900}
 .arr .arshow,.arr .armine{display:flex;align-items:flex-end;justify-content:center;gap:12px;direction:ltr;flex-wrap:wrap;min-height:72px;padding:8px 14px;border-radius:14px}
