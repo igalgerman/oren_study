@@ -233,6 +233,35 @@ class WatchdogCoreHold(unittest.TestCase):
                 watchdog.auto_wait_pass({"open": [dict(by[2], labels=list(by[2]["labels"]))], "prs": []}, by.get, lambda t: None)
             self.assertEqual(set(by[2]["labels"]), want)
 
+class AutoResumeLeavesTheMark(unittest.TestCase):
+    """auto_wait_pass and auto_resume in turn on a reviewed PR held for a merge OK: the mark stays, no comment, no alarm, no auto-resume used."""
+    def test_merge_ok_hold_is_not_resumed(self):
+        import json, watchdog
+        from unittest import mock
+        R, n = watchdog.R, 7
+        by = {n: {"number": n, "state": "OPEN", "labels": ["ready-for-agent"], "body": "## Acceptance\n- [ ] x"}}
+        def gh(*a):
+            if a[0] == "label": return 0, ""
+            i = by[int(a[2])]
+            for flag, val in zip(a[3::2], a[4::2]):
+                if flag == "--add-label": i["labels"].append(val)
+                elif flag == "--remove-label": i["labels"].remove(val)
+                else: i["body"] = Path(val).read_text(encoding="utf-8")
+            return 0, ""
+        info = {"pr": 9, "mergeable": "MERGEABLE", "verdict": "VERDICT: PASS", "sha": "a" * 40, "review": "", "test": "", "ci_red": []}
+        def set_labels(k, add=(), remove=()): by[k]["labels"] = [l for l in by[k]["labels"] if l not in remove] + list(add)
+        said = []
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(R, "RUNS", Path(d)), mock.patch.object(R, "gh", gh), mock.patch.object(R, "pr_waits", lambda k: True):
+            (Path(d) / str(n)).mkdir()
+            (Path(d) / str(n) / "merge_ok_hold").write_text(json.dumps({"pr": 9, "sha": "a" * 40}), encoding="utf-8")
+            for _ in range(3):
+                watchdog.auto_wait_pass({"open": [dict(by[n], labels=list(by[n]["labels"]))], "prs": []}, by.get, lambda t: None)
+                self.assertEqual(set(by[n]["labels"]), {"blocked", AW.MARK})
+                got = R.auto_resume([dict(by[n], labels=list(by[n]["labels"]))], lambda k: info, set_labels, lambda k, t: said.append(t), said.append)
+                self.assertEqual((got, said), ([], []))
+            self.assertEqual(R._count(n, "resumes"), 0)
+        self.assertIn(AW.MERGE, by[n]["body"])
+
 class CoreLimitStillRises(unittest.TestCase):
     def test_a_marked_core_task_counts_as_waiting_and_raises_the_limit(self):
         import json
