@@ -50,7 +50,7 @@ from runner_spent import *   # #5047: spent_fresh, local_refuse, live_elsewhere,
 from runner_ci import *   # #5829: ci_verdict, ci_merge, parse_checks, pr_branch, run_branch, merge_only_done
 from runner_followup import *   # #5340: body_file, followup_write, followup_create
 from runner_samefile import *   # #5268: overlap_probe, files_going, pick_clashes, same_file_wait
-from runner_fixround import *   # #5600: fix_moot; #5892: head_pass, fix_passed; #4033: fix_no_push_msg; #5913: shared_fix_wait
+from runner_fixround import *   # #5600: fix_moot; #5892: head_pass, fix_passed; #4355: fix_premerge; #4033: fix_no_push_msg; #5913: shared_fix_wait
 from runner_fill import *   # #5402, #5527: the filler (once, fill_pass ...)
 from runner_groom import *   # #5182: groom_comments, groom_close_why; #5349: write_refs
 from runner_rerun import *   # #5487: _approver_rerun; skip_stat (#4444)
@@ -4715,16 +4715,6 @@ FIX_WARM_S = 300                                       # #4355: a second round w
 def fix_warm(last_end, now):
     """Pure (#4355): True when the last fix round of this issue ended less than FIX_WARM_S ago."""
     return last_end is not None and 0 <= now - last_end < FIX_WARM_S
-
-def fix_premerge(n, pr, br, update=None, log=None):
-    """#4355: a clean merge of main is done by script (mech_update, no model) BEFORE any fix model run, so no fix round is spent only for it.
-    -> 'merged' | 'current' | 'conflict' (the fix run resolves it, with its points) | 'failed'. Never raises."""
-    try:
-        rc, _out, new = (update or mech_update)(pr, br, log)
-        return "merged" if new and not rc else "conflict" if rc == 2 else "failed" if rc else "current"
-    except Exception as e:
-        log_line(f"{now()} #{n}: fix pre-merge of main failed ({e!r}); the fix round goes on")
-        return "failed"
 
 def fix_fresh_on(cfg=None):
     """#3349: the one-line switch `fix_fresh_session` in config.toml. On (default): a cloud fix round starts a NEW short session with a brief; off: the points go to the saved worker session (#134)."""

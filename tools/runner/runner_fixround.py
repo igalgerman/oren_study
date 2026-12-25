@@ -4,12 +4,22 @@ import precheck
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['fix_no_push_msg', 'fix_moot', 'head_pass', 'fix_passed', 'shared_fix_wait']
+__all__ = ['fix_no_push_msg', 'fix_premerge', 'fix_moot', 'head_pass', 'fix_passed', 'shared_fix_wait']
 
 def fix_no_push_msg(pr, br, sha):
     """#4033: the BLOCKED text when a fix round said DONE but the PR's head did not move: names the PR and its head branch."""
     return (f"the fix round said DONE, but PR #{pr} (head branch {br}, head {(sha or '')[:7]}): the fix round pushed no new commit and changed neither the PR description nor a label: "
             "the fix may have gone to another branch; not repeated, no new review (#4032, #4180, #4033)")
+
+def fix_premerge(n, pr, br, update=None, log=None):
+    """#4355: a clean merge of main is done by script (mech_update, no model) BEFORE any fix model run, so no fix round is spent only for it.
+    -> 'merged' | 'current' | 'conflict' (the fix run resolves it, with its points) | 'failed'. Never raises."""
+    try:
+        rc, _out, new = (update or _R().mech_update)(pr, br, log)
+        return "merged" if new and not rc else "conflict" if rc == 2 else "failed" if rc else "current"
+    except Exception as e:
+        _R().log_line(f"{_R().now()} #{n}: fix pre-merge of main failed ({e!r}); the fix round goes on")
+        return "failed"
 
 def fix_moot(n, pr, verdict, res, before, sha, log=None):
     """#5600: True when a fix round for a pre-check "CI check failed" found nothing to change and CI on the current head is green now: the points are gone, so the run
