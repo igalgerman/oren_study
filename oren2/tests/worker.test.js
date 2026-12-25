@@ -438,7 +438,7 @@ const path = require('path');
     ok('#3733 a failing database never breaks the answer', (await h('/api/console/now', {}, { ...env, DB: { prepare: () => { throw new Error('d1 down'); } } })).status === 410); }
   globalThis.fetch = realFetch;
   // #1727 the parent's lock-request push: subscribe / unsubscribe / ask / pending (KV only; no VAPID secrets = nothing is sent)
-  { const fam = 'f1'.repeat(16), ep = 'https://push.example/abcdef123456', post = (p, b) => f('/api/pp/' + fam + '/' + p, { method: 'POST', body: JSON.stringify(b) });
+  { const fam = 'f1'.repeat(16), ep = 'https://fcm.googleapis.com/fcm/send/abcdef123456', post = (p, b) => f('/api/pp/' + fam + '/' + p, { method: 'POST', body: JSON.stringify(b) });
     ok('#1727 key: null while the VAPID secrets are not set', (await (await f('/api/pp/key')).json()).key === null);
     ok('#1727 subscribe stores the endpoint (https only)', (await (await post('sub', { endpoint: ep })).json()).n === 1 && (await post('sub', { endpoint: 'http://x' })).status === 400);
     ok('#1727 nothing pending before a request', JSON.stringify(await (await f('/api/pp/pending?ep=' + encodeURIComponent(ep))).json()) === '{}');
