@@ -1,6 +1,8 @@
 /* #3184 rows and groups: an array of equal rows, fair sharing into equal groups, the left over beside */
 .arr{display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 10px 12px;width:100%;max-width:640px;box-sizing:border-box;margin:0 auto}
 .arr .arq{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;font-weight:800;font-size:18px}
+/* #5966 core.html has another .arr with direction:ltr: the sentences here read right to left (the sum is .ltr) */
+.arr .arq,.arr .arsay{direction:rtl}
 .arr .arn{font-size:28px;font-weight:900}
 .arr .areq{font-size:22px;font-weight:900}
 .arr .arshow,.arr .armine{display:flex;align-items:flex-end;justify-content:center;gap:12px;direction:ltr;flex-wrap:wrap;min-height:72px;padding:8px 14px;border-radius:14px}

@@ -600,11 +600,33 @@ def mover(answers, seen):
     def req(method, url): seen.append((method, url)); a = answers.pop(0); return (a, "") if isinstance(a, int) else (200, json.dumps(a))
     return req
 seen = []; ok_, line = d.voicemove("https://x/", mover([{"ok": True, "moved": 8, "bad": 0, "last": "tts:a", "more": True}, 503, {"ok": True, "moved": 2, "bad": 0, "last": "tts:b", "more": False}], seen), sleep=lambda s: None)
-assert ok_ and "10 moved" in line and "done" in line and seen[0] == ("POST", "https://x/api/tts/move?n=8&after=") and seen[2] == ("POST", "https://x/api/tts/move?n=2&after=tts%3Aa"), (line, seen)
+assert ok_ and "10 moved" in line and "done" in line and seen[0] == ("POST", "https://x/api/tts/move?n=8&after=&left=1") and seen[2] == ("POST", "https://x/api/tts/move?n=2&after=tts%3Aa&left=1"), (line, seen)
 ok_, line = d.voicemove("https://x", mover([{"ok": True, "moved": 0, "bad": 0, "more": False, "why": "daily"}], []), sleep=lambda s: None); assert ok_ and "daily limit" in line, line
 assert d.voicemove("https://x", mover([{"ok": True, "moved": 1, "bad": 1, "more": False}], []))[0] is False
 assert d.voicemove("https://x", mover([503] * 5, []), sleep=lambda s: None)[0] is False
 assert d.voicemove("https://x", mover([{"ok": False, "why": "no voice databases"}], []))[0] is False
 wfy = open(os.path.join(WFDIR, "deploy.yml"), encoding="utf-8").read()
 assert "deploy_ci.py voicemove https://oren-game.pages.dev" in wfy and "needs.deploy.outputs.deployed == 'true'" in wfy.split("  voice-move:")[1].split("  preview-main:")[0]
+# the move stops by itself before the job's timeout, and prints (moved, left) after each batch
+import contextlib, io, re
+def run_move(answers, **k):
+    seen, out = [], io.StringIO()
+    with contextlib.redirect_stdout(out): r = d.voicemove("https://x", mover(answers, seen), sleep=lambda s: None, **k)
+    return r, out.getvalue().splitlines(), seen
+more = lambda **k: dict({"ok": True, "moved": 8, "bad": 0, "last": "tts:a", "more": True}, **k)
+now = [0]
+def clock(): now[0] += 600; return now[0]             # every look at the clock is 10 minutes later
+(ok_, line), prog, seen = run_move([more(left=92)] + [more() for _ in range(50)], clock=clock)
+assert ok_ and "time limit, the rest on the next run" in line and len(seen) == 3 and "24 moved, 76 left" in line, (line, len(seen))
+assert prog == ["voice move: 8 moved, 92 left", "voice move: 16 moved, 84 left", "voice move: 24 moved, 76 left"], prog
+assert [u.endswith("&left=1") for _, u in seen] == [True, False, False], "the clips are counted once, not on every call (a count reads every row)"
+(ok_, line), prog, seen = run_move([more(left=92), 503, more(moved=2, left=82, more=False)])      # the failed call may have moved clips: count again
+assert ok_ and prog == ["voice move: 8 moved, 92 left", "voice move: 10 moved, 82 left"] and line.endswith("done"), (line, prog)
+(ok_, line), prog, _ = run_move([more(moved=0, more=False)]); assert ok_ and prog == ["voice move: 0 moved, ? left"], prog      # a live worker from before this change
+vm = wfy.split("  voice-move:")[1].split("  preview-main:")[0]
+job_s = int(re.search(r"timeout-minutes: (\d+)", vm)[1]) * 60
+assert d.MOVE_S + 5 * (30 + 5) + 120 <= job_s, "the move must end before the job's timeout (room for the checkout and slow last calls)"
+# it also runs once a day without a game deploy: its cron is in the workflow's schedule, and a skipped deploy job does not skip it
+cron = re.search(r"github\.event\.schedule == '([^']+)'", vm)[1]
+assert "- cron: '%s'" % cron in wfy.split("jobs:")[0] and re.fullmatch(r"\d+ \d+ \* \* \*", cron) and "!cancelled()" in vm and "vars.DEPLOY_ENABLED == '1'" in vm, cron
 print("ok voice clip databases + move (#5789)")

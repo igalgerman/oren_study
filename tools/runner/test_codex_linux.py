@@ -268,7 +268,7 @@ import codex_auto, providers as P
 conf = {"providers": {"codex": {"enabled": True}, "claude": {"enabled": True}}}
 settings(); check(P.for_machine(conf, "posix") == conf and L.set_up("posix"), "a Linux machine with the Codex settings uses Codex")
 runs = TMP / "auto"; (runs / ".runs" / "codex").mkdir(parents=True); (runs / ".runs" / "codex" / "approved-5.json").write_text("{}")
-started = []; keep = codex_auto.HERE; codex_auto.HERE = runs; subprocess.Popen = lambda cmd, **kw: started.append(cmd)
+started = []; keep = codex_auto.HERE; codex_auto.HERE = runs; subprocess.Popen = lambda cmd, *a, **kw: started.append(cmd) if cmd[-1] == "pass" else _popen(cmd, *a, **kw)      # #5323: the settings read asks git
 try:
     check(codex_auto.run_tick() == ["started"] and started[0][-1] == "pass", "the automatic fix pass starts there")
     (runs / ".runs" / "codex" / "auto.lock").unlink(); (TMP / "codex.json").unlink()

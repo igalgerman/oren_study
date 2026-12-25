@@ -1395,6 +1395,13 @@ class Snapshot3397(unittest.TestCase):
         self.assertIn("סומנו לאחר כך", {r["why"] for r in p["parked"]["groups"]})
         self.assertNotIn("groups", p["can_start"])
 
+    def test_5830_a_file_wait_names_the_holder(self):
+        gh = {"open_complete": True, "open": [
+            {"number": 1, "title": "holder task", "labels": ["in-progress"], "body": ""},
+            {"number": 2, "title": "waits", "labels": ["blocked", "auto-wait"], "body": "x\n\nWaits for #1: same file tools/a.py (auto)"}]}
+        item = B._work(gh, {1}, None, {})[0]["parts"]["blocked"]["items"][0]
+        self.assertIn("#1 holder task", item["why"]); self.assertIn("tools/a.py", item["why"])
+
     def cards(self, d, qs):
         """#3727: rewrite the console's open cards of the fixture."""
         f = d / "inspector_mod.json"; m = json.loads(f.read_text(encoding="utf-8")); m["console_qs"] = qs; m["owner_q"] = len(qs)
