@@ -10,6 +10,7 @@ SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_do
 
 SCENARIOS += ("no_p_label",)      # #5711
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
+SCENARIOS += ("repeated_picks",)  # #5687, own line for the same reason
 SCENARIOS += ("private_report",)      # #5945
 SCENARIOS += ("lost_timer",)      # #5858
 SCENARIOS += ("two_prs",)
@@ -634,6 +635,14 @@ def flicker_alarm():
         (R.RUNS / "usage_alarms.json").write_text(json.dumps({"active": ["IDLE" if hour % 2 else "STOPPED"]}), encoding="utf-8")
         W.gov_agent_tick()
     assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
+
+def repeated_picks():
+    """#5687 (24 Dec): the passes took ever longer: every pick round of a fill refused the same heads again (the same lines about 30 times in 46 minutes)."""
+    with R.FileLock("issue-701"):
+        WORLD.usage()
+        with contextlib.redirect_stdout(io.StringIO()): R.run_pass()
+    log = (R.RUNS / "runner.log").read_text(encoding="utf-8").splitlines()
+    working("a locked head does not stop the fill"); assert sum("pick #701 refused" in l for l in log) == 1, log
 
 def review_guard():
     """#5889 (24 Dec): a lane A review worker stopped with nothing done: it joined its two reads, and the guard refused the token count the stop hook asks for."""
