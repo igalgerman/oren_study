@@ -4,7 +4,7 @@ pass_pick(...)  the extra slot (#5098): one ready task past the ones Claude take
 #5098 The other providers only ADD: while Claude may start, a normal pick runs on Claude. An extra run holds the label `hand`, never `in-progress`, so no count of
 the Claude lanes sees it; .runs/<n>/extra_lane marks it. When it does not work out the task goes back to the queue, never to Claude above the governor's number.
 Off ([role_routing] worker = "claude") nothing here runs."""
-import re, subprocess, sys, time
+import os, re, subprocess, sys, time
 from pathlib import Path
 import no_lane as NL, providers as P
 
@@ -29,7 +29,7 @@ def kind_of(rc, out):
 def codex(n, e, c, timeout=CODEX_S):
     model = (c["providers"]["codex"].get("ids") or {}).get(e["model"], e["model"])
     try: p = subprocess.run([sys.executable, str(HERE / "codex_task.py"), "run", str(n), "--model", model, "--effort", e["effort"], "--standing"], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                            stdin=subprocess.DEVNULL, timeout=timeout, env={**__import__("os").environ, "PYTHONUTF8": "1"}, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                            stdin=subprocess.DEVNULL, timeout=timeout, env={**os.environ, "PYTHONUTF8": "1"}, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except subprocess.TimeoutExpired: return None, ""
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
@@ -70,9 +70,10 @@ def has_it(n, runs=None):
 def others(c): return {k for k in c.get("providers") or {} if k in RUN}
 def claude_side(c): return {k for k in c.get("providers") or {} if k not in RUN}
 
-def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time.time, run=None, usage=None, after=None, only="", begin=None):
+def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time.time, run=None, usage=None, after=None, only="", begin=None, own=None):
     """only (#5098): "claude" = a normal pick while Claude may start: no other provider ({'claude': None} = the runner's own model); "extra" = the extra slot: never
     Claude; "" = Claude cannot start now: any provider. begin(n) = called before another provider starts.
+    own(e) (#5857) = Claude's entry -> the one that really starts (the smart window); the record names that one.
     -> {'claude': entry} the runner starts it | {'done': text} another provider opened the PR | {'wait': text}. Every try is one provider: a failed one is
     noted as blocked (or skipped for this task only) and the next pick goes past it, so this always ends."""
     run, log, skip = run or RUN, log or (lambda t: None), others(c) if only == "claude" else claude_side(c) if only == "extra" else set()
@@ -82,6 +83,7 @@ def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time
         if e is None: return {"wait": "WAITING: no provider can take this task now; it starts by itself when one is free (#5061)"}
         log(f"provider pick: {P.label(e)}, {e['mode']} (needs {e['need']:g}, has {e['grade']:g}" + (", one step weaker)" if e["weaker"] else ")"))
         if e["provider"] not in run:
+            if own and (k := own(e)) != e: log(f"smart window (smart_until, #5758): starts as {P.label(k)}"); e = k
             P.note_record(n, "worker", e, runs, now())
             return {"claude": e}
         if begin: begin(n)
@@ -179,8 +181,10 @@ def hook(R, issue, model, effort, stepped, log, refused=""):
             if not extra: begin_extra(k, R.RUNS); R.set_labels(k, add=[NL.HAND], remove=["in-progress"])      # Claude cannot start: its lane is free while the other provider works
         def unlabel(k):
             if not extra: end_extra(k, R.RUNS); R.set_labels(k, add=["in-progress"], remove=[NL.HAND])
+        def own(e):      # #5857: until smart_until Claude starts at least on Opus, also after this pick (its lowest good enough grade was Sonnet): then the runner's own rung
+            return e if R.smart_start(e["model"]) == e["model"] else {**e, "model": R.smart_start(model), "effort": effort}
         got = worker(n, fresh_labels(labels, model, effort) if stepped or refused else labels, R.CFG, alarm=R.tell_orchestrator, log=lambda t: R.log_to(log, f"[runner] #{n}: {t}"),
-                     unlabel=unlabel, runs=R.RUNS, after=old, only=only, begin=begin)
+                     unlabel=unlabel, runs=R.RUNS, after=old, only=only, begin=begin, own=own)
         if "claude" in got: return {"model": got["claude"]["model"], "effort": got["claude"]["effort"]} if got["claude"] else {}
         if "done" in got: end_extra(n, R.RUNS); R.set_labels(n, remove=["in-progress"])
         elif extra: give_back(R, n)
@@ -230,7 +234,7 @@ def _choose(R, refuse):
 
 def after_pass(R, issues, pairs, gv, paused, refuse):
     try:
-        if (R.CFG.get("providers") or {}).get("codex", {}).get("enabled") and not __import__("os").environ.get("OREN_TEST"): P.usage_now(R.RUNS)      # the panel's Codex row, also with the router off
+        if (R.CFG.get("providers") or {}).get("codex", {}).get("enabled") and not os.environ.get("OREN_TEST"): P.usage_now(R.RUNS)      # the panel's Codex row, also with the router off
         sweep(R)
         return pass_pick(issues, pairs, gv, paused, R.CFG, _choose(R, refuse), R.RUNS, fits=lambda i: suits(R, i["labels"]), again=lambda i, g: R.pass_now(i, g, refuse))
     except Exception as e: _err(R, 0, "pass pick", e); return pairs
@@ -262,6 +266,32 @@ def refusal_watch(R, issues, alarm, now=None, usage=None):
         else: st.pop("refused", None)
         if st != P.state(R.RUNS): P.save_state(st, R.RUNS)
     except Exception as e: _err(R, 0, "refusal watch", e)
+
+def not_set_up(os_name=None):
+    """#5755 -> why Codex cannot run on this machine ('' = it can, or this is the PC, where its setup is as before): the settings file or its user."""
+    if (os_name or os.name) == "nt": return ""
+    import codex_launch
+    try: user = codex_launch.load_settings(linux=True)["user"]
+    except codex_launch.Refused as e: return str(e)
+    import pwd
+    try: pwd.getpwnam(user)
+    except KeyError: return f"the Codex user {user} does not exist"
+    return ""
+
+def setup_watch(R, alarm, why=not_set_up, raw=None):
+    """#5755: every watchdog lane check: Codex is enabled in the config but not set up on this machine -> ONE alarm per episode, never a quiet nothing.
+    Reads the config as written (`raw`), not R.CFG: providers.for_machine has Codex off there exactly when it is not set up."""
+    try:
+        if raw is None:
+            import localcfg
+            raw = localcfg.load()
+        if not ((raw.get("providers") or {}).get("codex") or {}).get("enabled"): return
+        said, st = why(), P.state(R.RUNS)
+        if said and not st.get("not_set_up"):
+            st["not_set_up"] = said; P.save_state(st, R.RUNS)
+            alarm(f"PROVIDERS: Codex is enabled but not set up on this machine, so it runs nothing: {said}. The owner's to-do card codex-server-5755 holds the one command (#5755).")
+        elif not said and st.pop("not_set_up", None): P.save_state(st, R.RUNS)
+    except Exception as e: _err(R, 0, "setup watch", e)
 
 def extra_ready(R, issues, refuse):
     """The watchdog's lane check when Claude has nothing to start: the extra slot's candidate -> [issue] or []. Starts nothing."""

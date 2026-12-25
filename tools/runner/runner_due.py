@@ -1,14 +1,14 @@
 """A task whose PR is merged and whose `Due:` time is still ahead waits for a dated live check: nothing to build, so no new worker until that time (#5455).
 To build more earlier, remove or change the `Due:` line. A `Due:` line with no merged PR is a plain reminder and holds nothing; an open PR resumes.
 New code beside runner.py (#4912), which re-exports every name here (`from runner_due import *`); runner's names are read through _R() at call time."""
-import contextlib, json, sys
+import contextlib, json, sys, threading
 from time import time as _clock
 
 import due
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['DUE_HOLDS', 'due_hold', 'due_skip', 'due_once']
+__all__ = ['DUE_HOLDS', 'due_hold', 'due_skip', 'due_once', 'answers_from_cache', 'cached_prs']
 
 DUE_HOLDS = {}      # {(n, due epoch): (read at, why)}: the watchdog asks every tick, the answer costs several GitHub reads
 HOLD_TTL_S, FREE_TTL_S = 600, 60      # a hold lasts days (a reopen is seen within 10 min); 'not held' can turn into a hold at any merge
@@ -20,12 +20,34 @@ def due_once():
     try: yield
     finally: _ONCE[0] = None
 
+_SAVED = threading.local()      # #5758: while this thread may not ask GitHub: .v = the last pass's holds, .prs = the cached open PRs (#5857)
+
+@contextlib.contextmanager
+def answers_from_cache(issues, prs=None):
+    """#5758: inside it this thread asks GitHub nothing: due_hold answers from due_skip.json (the holds the last pass and the watchdog wrote), blocker_open from
+    `issues` (the cached open list), a stacked PR and the run cap's open-PR question from `prs` (the cached PR list, #5857). For a status line: its reads ran one after another, and each refused one waited and tried again (106-200 s)."""
+    R = _R(); was = getattr(R._OPEN_LIST, "v", None)
+    _SAVED.v, _SAVED.prs = _saved(R), [p for p in prs or [] if p.get("state", "OPEN") == "OPEN"]; R._OPEN_LIST.v = {i["number"] for i in issues if not R.BH.never_blocks(i)}
+    try: yield
+    finally: _SAVED.v = _SAVED.prs = None; R._OPEN_LIST.v = was
+
+def cached_prs():
+    """#5857: the cached open PRs while this thread may not ask GitHub (inside answers_from_cache), else None: ask GitHub."""
+    return getattr(_SAVED, "prs", None)
+
+def _saved(R):
+    try: d = json.loads((R.RUNS / "due_skip.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): return {}
+    return d if isinstance(d, dict) else {}
+
 def due_hold(n, body, now=None):
     """-> '' (may start) or why issue n waits for its `Due:` time. 'Merged' = merged since the latest reopen (reopened_at: the runner's own reopen after a
     merge close is none). An unreadable GitHub answer is unknown: not started this time, never kept."""
     d = due.due_of(body)
     now = _clock() if now is None else now
     if not d or d[1] <= now: return ""
+    saved = getattr(_SAVED, "v", None)
+    if saved is not None: return saved.get(str(n), "")
     once = _ONCE[0]
     if once is None: return _hold(n, d, now)
     if n not in once: once[n] = _hold(n, d, now)
@@ -51,8 +73,7 @@ def due_skip(issues):
     if R.count_only(): return out      # #4220: a count logs nothing and leaves the state to the real pass
     try:
         p = R.RUNS / "due_skip.json"
-        try: seen = json.loads(p.read_text(encoding="utf-8"))
-        except (OSError, ValueError): seen = {}
+        seen = _saved(R)
         new = {str(n): w for n, w in out.items()}
         for n, w in new.items():
             if seen.get(n) != w: R.log_line(f"{R.now()} #{n}: not started: {w}")

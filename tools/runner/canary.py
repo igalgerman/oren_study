@@ -247,6 +247,7 @@ def _open(run, st, now, why, log):
         import starts
         try: starts.reset(n); starts.clear_day(n)      # #3866: the rolling issue's start counter is per run; the cap still stops one run that loops. #4957: its day count and wait throttle are per run too
         except OSError as e: log(f"canary #{n} start counter not reset: {e}")
+        __import__("loops").mark_decided(n, now=now, event="unblocked")   # #5666: rules 11/31 count per run: the earlier runs' failed attempts never refuse this one or raise its model
         run(["gh", "issue", "comment", str(n), "--repo", R.REPO, "--body", f"Canary run {stamp} ({why}): append `canary {stamp}` to `{FILE}` (see the body)."])
     else:
         creator.ensure(lambda a: run([*a, "--repo", R.REPO]), "canary")
