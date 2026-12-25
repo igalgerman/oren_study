@@ -1,6 +1,6 @@
 """#5321 tools/backup/drive.py on a fake Google (sign-in + Drive) and made-up folders only; no network, no real private folder.
 Run: python3 tools/test_backup_drive.py"""
-import calendar, contextlib, io, json, os, sys, tempfile, time, urllib.parse
+import calendar, contextlib, io, json, os, re, signal, subprocess, sys, tempfile, time, urllib.parse
 from pathlib import Path
 
 TMP = Path(tempfile.mkdtemp(prefix="backup-drive-test-"))
@@ -91,8 +91,14 @@ except backup.Refused: pass
 pc = machine("pc"); fill(pc); key = TMP / "usb/pc.pem"
 STATE = TMP / "state.json"
 alarms, cards = [], []
+def here(now):
+    """The attempt of a tick, run in this process at the tick's time (section 10 starts the real one)."""
+    def start(state):
+        with contextlib.suppress(backup.Refused): drive.attempt(state, now)
+        return os.getpid()
+    return start
 def tick(now, card_ok=True):
-    drive.tick(state=STATE, now=now, alarm=lambda *a: alarms.append(a) or "told", card=lambda mb: cards.append(mb) or card_ok, log=lambda m: None)
+    drive.tick(state=STATE, now=now, start=here(now), alarm=lambda *a: alarms.append(a) or "told", card=lambda mb: cards.append(mb) or card_ok, log=lambda m: None)
     return json.loads(STATE.read_text(encoding="utf-8"))
 
 # 1. not connected: nothing goes to Google; ONE owner to-do item that carries the size; a failed card is tried again
@@ -190,7 +196,7 @@ put(drive.token_file(), token)
 def deferred_once(first, second):
     answers = iter(["deferred", "told", "told"]); got = []
     for t in (first, second, second + H):
-        drive.tick(state=STATE, now=t, alarm=lambda *a: got.append(a) or next(answers), card=lambda mb: True, log=lambda m: None)
+        drive.tick(state=STATE, now=t, start=here(t), alarm=lambda *a: got.append(a) or next(answers), card=lambda mb: True, log=lambda m: None)
     return got
 STATE.unlink(); g.fail = {"upload"}; tick(NOW)
 assert len(deferred_once(NOW + 27 * H, NOW + 28 * H)) == 2
@@ -254,9 +260,10 @@ STATE.unlink(); alarms.clear(); cards.clear(); g.log.clear()
 tick(NOW); tick(NOW + 30 * H)
 assert len(alarms) == 1 and "backup.example.toml" in alarms[0][2] and cards == [] and g.log == [], (alarms, cards)
 
-# 8. the watchdog runs the step in its own thread
+# 8. the watchdog runs the step in its own thread, with the real start of the upload (no `start` passed)
 src = (ROOT / "tools/runner/watchdog.py").read_text(encoding="utf-8")
 assert 'bg_run("backup_tick", backup_tick)' in src and "def backup_tick" in src and "drive.tick(" in src
+assert "start=" not in src[src.index("drive.tick("):].split("\n", 1)[0]
 # #5260: a changed backup.py works from the next tick on, not after the watchdog's next restart
 import ast, importlib, types
 body = next(ast.get_source_segment(src, f) for f in ast.parse(src).body if isinstance(f, ast.FunctionDef) and f.name == "backup_tick"); fresh, lines = [], []
@@ -334,9 +341,101 @@ put(shr["runs"] / "big.txt", "x" * 100_000); st = tick(T + 120 * H)
 for i in range(10): (shr["runs"] / f"secretname{i}.txt").unlink(missing_ok=True)
 old_copy(22); answers = iter(["deferred", "told"]); got = []
 for t in (T + 144 * H, T + 144 * H + 300, T + 144 * H + 600):
-    drive.tick(state=STATE, now=t, alarm=lambda *a: got.append(a) or next(answers), card=lambda mb: True, log=lambda m: None)
+    drive.tick(state=STATE, now=t, start=here(t), alarm=lambda *a: got.append(a) or next(answers), card=lambda mb: True, log=lambda m: None)
 assert len(got) == 2 and "old22" in g.files, got
 drive._save(drive.state_file(), json.loads(STATE.read_text()))
 rc, out, err = cli("upload"); assert rc == 0 and "nothing was pruned" in out and "old22" in g.files, (out, err)
+
+# 10. #6017: the upload is its own process. PROC is a real child process: `tick` = a watchdog that ticks and exits, else the upload it starts, held at Google until a `go` file
+import procs
+PROC, GO = put(TMP / "proc.py", f"""
+import os, subprocess, sys, time
+from pathlib import Path
+sys.path[:0] = [{str(ROOT / "tools/backup")!r}, {str(ROOT / "tools/runner")!r}]
+import drive
+STATE, GO = Path(sys.argv[2]), Path(sys.argv[3])
+Real = subprocess.Popen
+def popen(cmd, **kw):
+    assert Path(cmd[1]) == Path(drive.__file__) and cmd[2:] == ["upload", "--state", str(STATE)], cmd
+    return Real([cmd[0], __file__, "upload", str(STATE), str(GO)], **kw)
+if sys.argv[1] == "tick":
+    subprocess.Popen = popen
+    t0 = time.time(); drive.tick(state=STATE, alarm=lambda *a: "told")
+    print(os.getpid(), time.time() - t0, flush=True); os._exit(3)
+def google(*a):
+    while not GO.exists(): time.sleep(0.02)
+    raise drive.Refused("no network")
+drive.http = google
+sys.exit(drive.main(["upload", "--state", str(STATE)]))
+"""), TMP / "go"
+D = TMP / "proc-runs"; PST = D / "backup_drive.json"; LOG = D / "watchdog.log"
+def state(): return json.loads(PST.read_text(encoding="utf-8")) if PST.exists() else {}
+def log_lines(): return [x.split(" ", 2)[2] for x in LOG.read_text(encoding="utf-8").splitlines()] if LOG.exists() else []
+def until(what, ok):
+    end = time.time() + 60
+    while not ok():
+        assert time.time() < end, (what, state(), log_lines(), [f.read_text() for f in D.glob("*.out")]); time.sleep(0.02)
+def watchdog():
+    p = subprocess.run([sys.executable, str(PROC), "tick", str(PST), str(GO)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert p.returncode == 3, p.stderr
+    return int(p.stdout.split()[0])
+def started(): return [x for x in log_lines() if "started" in x]
+no_start = lambda s: (_ for _ in ()).throw(AssertionError("a second upload was started"))
+def look(now, start=no_start):
+    got = []; drive.tick(state=PST, now=now, start=start, alarm=lambda *a: got.append(a[2]) or "told", log=lambda m: drive.write_log(PST, m)); return got
+RESULT = re.compile(r"backup to Drive failed: .+ \(\d+ s, peak memory \d+ MB\)")
+
+# 10a. the step returns while the upload is held, the watchdog exits, the upload goes on and says how it ended: a start line and a result line
+dog = watchdog(); until("the start line", started)
+child = state()["attempt"]["pid"]
+assert "(daily, " in started()[0] and child != dog and procs.alive(child) and not procs.alive(dog) and "error" not in state(), state()
+if os.name != "nt": assert os.getsid(child) == child != os.getsid(0), "in the watchdog's session it would die with it"
+# 10b. no second one while it runs: after a restart, past the hourly wait, by hand; the late alarm still comes for an upload that hangs
+t = time.time()
+watchdog(); assert look(t + H + 60) == [] and look(t + 27 * H), "an hour without a result is late"
+assert procs.alive(child) and len(started()) == 1, log_lines()
+real_wait, drive.WAIT_S = drive.WAIT_S, 0
+try: drive.attempt(PST); raise SystemExit("a second upload by hand ran")
+except backup.Refused as e: assert "running" in str(e), e
+finally: drive.WAIT_S = real_wait
+GO.write_text(""); until("the result", lambda: "attempt" not in state())
+until("the result line", lambda: len(log_lines()) == 2)
+assert state()["error"] == "no network" and RESULT.fullmatch(log_lines()[1]), (state(), log_lines())
+
+# 10c. killed midway: the next tick names it, the 26 h alarm carries it, and it is tried again after the hourly wait, not before
+GO.unlink(); PST.unlink(); LOG.unlink(); watchdog(); until("the start line", started)
+child = state()["attempt"]["pid"]; t = time.time(); look(t)
+os.kill(child, getattr(signal, "SIGKILL", signal.SIGTERM)); until("the end", lambda: not procs.alive(child))
+assert look(t + 60) == [] and "died" in state()["error"] and "attempt" not in state(), state()
+assert len(log_lines()) == 2 and RESULT.fullmatch(log_lines()[1]), log_lines()
+text = look(t + 27 * H, start=lambda s: 1 << 30)       # tried again: this start dies before it says anything
+assert text == [] and state()["attempt"]["pid"] == 1 << 30, (text, state())
+(text,) = look(t + 27 * H + 60); assert "died" in text and "none" not in text, text
+
+# 10d. a start that fails is an error too, and so is a watchdog that ended before it could note the process
+PST.unlink(); LOG.unlink()
+def no_process(s): raise OSError("no processes")
+look(t, start=no_process); assert "OSError" in state()["error"] and "attempt" not in state() and "failed" in log_lines()[-1], (state(), log_lines())
+PST.write_text(json.dumps({"connected_at": t, "tried_at": t, "attempt": {"at": t}})); look(t + 60); assert "died" in state()["error"], state()
+
+# 10e. the lines of a good attempt; the watchdog log has nothing of the packed files
+g.fail = set(); PST.unlink(); LOG.unlink(); look(t, start=here(t))
+a, b = log_lines(); assert "started" in a and re.fullmatch(r"backup on Drive checked \(by hand\): \d+\.\d MB \(\d+ s, peak memory \d+ MB\)", b), (a, b)
+assert state()["checked_at"] == t and state()["error"] == ""
+
+# 10f. a result that lands while the step works (here: while it sends the alarm) is kept, and does not switch the next alarm off
+def by_hand(rule, subject, text): drive.attempt(PST, t + 28 * H); return "told"
+g.fail = {"upload"}; look(t + 25 * H, start=here(t + 25 * H)); g.fail = set()
+drive.tick(state=PST, now=t + 27 * H - 1, start=lambda s: None, alarm=lambda *a: None, log=lambda m: None)
+drive.update(PST, lambda s: s.pop("attempt", None))
+drive.tick(state=PST, now=t + 27 * H, start=no_start, alarm=by_hand, log=lambda m: None)
+st = state(); assert st["checked_at"] == t + 28 * H and st["error"] == "" and st["tried_at"] == t + 28 * H and not st["alarmed"], st
+# ... and one that lands between the read and the write of the step's own change waits for it: the write is one locked step
+import threading
+order, inside = [], threading.Event()
+def slow(s): inside.set(); time.sleep(0.3); order.append("step"); s["carded"] = True
+th = threading.Thread(target=drive.update, args=(PST, slow)); th.start(); inside.wait()
+drive.attempt(PST, t + 60 * H); order.append("result"); th.join()
+st = state(); assert order == ["step", "result"] and st["checked_at"] == t + 60 * H and st["carded"] is True, (order, st)
 
 print("test_backup_drive: ok")

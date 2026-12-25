@@ -94,6 +94,7 @@ never += [put(P["runs"] / "codex/77-1201-101500/events.jsonl", CODEX), put(P["no
 put(P["runs"] / "journal/events.jsonl", '{"id": "1", "kind": "merge", "type": "pr.merged"}\n'); put(P["runs"] / "codex/sessions/77.json", '{"thread": "t"}')      # factory state with a like name
 never += [put(P["claude"] / f, TALK) for f in ("projects/c-work/0a1b.jsonl", "projects/c-work/0a1b/subagents/x.jsonl", "history.jsonl", "todos/a.json")]
 never += [put(P["claude"] / ".credentials.json", '{"t": 1}')]
+never += [put(P["runs"] / "gh_etag/0a1b.json", '{"etag": "x", "out": "[]"}')]      # #5758: a cache of GitHub answers, thousands of files
 # Claude names a memory folder after the checkout path, so it can carry the project's name; the files in it are still checked
 SLUGS = [f"C--work-{KID}-study-a", f"-home-user-{KID.lower()}-study", f"C--Users-{KID}-work-x"]
 memory = [f"claude/projects/{s}/memory/{f}" for s in SLUGS for f in ("MEMORY.md", "sub/lanes.md")]
@@ -113,6 +114,7 @@ assert set(memory) <= set(got) and "claude/projects/*/memory/said.md" in out and
 left = {n: next(f"{k}/{f.relative_to(v).as_posix()}" for k, v in P.items() if v in f.parents) for n, f in enumerate(never)}
 assert not set(left.values()) & set(got), f"packed but must never be: {sorted(set(left.values()) & set(got))}"
 assert sorted(got) == sorted(set(got) - {"private/private_names.txt"}) and not [k for k in got if "innocent" in k], sorted(got)
+assert "left out, a cache of GitHub answers" in out, out
 assert "roles/a.md" in out and "photo.png" in out and KID not in out and KID_HEB not in out and (os.name == "nt" or "notes/innocent\n" in out), "what is left out is said, never with the name: " + out
 direct = {"one": P["private"] / "playlog", "two": P["private"] / "playlog/2026-12-01.json", "three": P["claude"] / "projects/c-work/0a1b.jsonl", "fine": P["config"]}
 bad.settings(places=direct); bad.ok("make", bad.dir / "direct.backup"); assert list(packed(bad, bad.dir / "direct.backup")) == ["fine"]

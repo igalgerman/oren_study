@@ -14,7 +14,7 @@ extra = []          # more issues (body) for Due-task
 def mk_gh():
     def gh(*a):
         if a[:2] == ("issue", "list"):
-            return 0, json.dumps([{"number": n, "state": s, "title": f"t{n}", "body": ""} for n, s in issues.items()] + extra)
+            return 0, json.dumps([{"number": n, "state": s, "author": {"login": "igalgerman"}, "title": f"t{n}", "body": ""} for n, s in issues.items()] + extra)
         return 1, "bad"
     return gh
 sent, alarms, fail = [], [], [False]
@@ -47,9 +47,9 @@ n = len(sent); T.tick(gh=mk_gh(), send=send, alarm=alarm, now=now + 400, cfg=CFG
 # --- Due-task: executor ---
 issues.update({1: "OPEN", 2: "OPEN", 3: "OPEN"})
 sent.clear(); st = {}
-extra[:] = [{"number": 9, "state": "OPEN", "title": "re-measure", "body": "x\nDue: 2026-12-20 09:00\nDue-task: executor\n"},
-            {"number": 10, "state": "OPEN", "title": "plain", "body": "Due: 2026-12-18 09:00\n"},                 # no Due-task -> nothing
-            {"number": 11, "state": "OPEN", "title": "future", "body": "Due: 2026-12-30 09:00\nDue-task: executor"}]
+extra[:] = [{"author": {"login": "igalgerman"}, "number": 9, "state": "OPEN", "title": "re-measure", "body": "x\nDue: 2026-12-20 09:00\nDue-task: executor\n"},
+            {"author": {"login": "igalgerman"}, "number": 10, "state": "OPEN", "title": "plain", "body": "Due: 2026-12-18 09:00\n"},                 # no Due-task -> nothing
+            {"author": {"login": "igalgerman"}, "number": 11, "state": "OPEN", "title": "future", "body": "Due: 2026-12-30 09:00\nDue-task: executor"}]
 assert run(local("2026-12-19 10:00"), st) == [] and sent == []                   # time not passed
 assert run(local("2026-12-20 09:05"), st) == ["due:9:2026-12-20 09:00"] and len(sent) == 1 and "#9" in sent[0][1]
 assert run(local("2026-12-20 10:00"), st) == [] and len(sent) == 1               # once
@@ -88,12 +88,12 @@ assert [a[0] for a in alarms] == ["TASK-TRIGGER-PASS-FAILED"] and "kaboom" in al
 
 # --- #5068: `hand` issues. With a Due line = waiting before it, the executor at it (the existing due key, no second message); without = ONE at a time ---
 sent.clear(); alarms.clear(); st = {}; extra[:] = [
-    {"number": 20, "state": "OPEN", "title": "hand with a due time", "body": "x\nDue: 2026-12-24 10:00\n", "labels": ["hand", "ready-for-agent"]},
-    {"number": 21, "state": "OPEN", "title": "hand p2", "body": "plain", "labels": ["hand", "ready-for-agent", "P2"]},
-    {"number": 22, "state": "OPEN", "title": "hand p1", "body": "plain", "labels": ["hand", "ready-for-agent", "P1"]},
-    {"number": 23, "state": "OPEN", "title": "owner step", "body": "plain", "labels": ["manual", "ready-for-agent"]},
-    {"number": 24, "state": "OPEN", "title": "hand blocked", "body": "Blocked by: #22", "labels": ["hand", "ready-for-agent"]},
-    {"number": 25, "state": "OPEN", "title": "hand not ready", "body": "plain", "labels": ["hand"]}]
+    {"author": {"login": "igalgerman"}, "number": 20, "state": "OPEN", "title": "hand with a due time", "body": "x\nDue: 2026-12-24 10:00\n", "labels": ["hand", "ready-for-agent"]},
+    {"author": {"login": "igalgerman"}, "number": 21, "state": "OPEN", "title": "hand p2", "body": "plain", "labels": ["hand", "ready-for-agent", "P2"]},
+    {"author": {"login": "igalgerman"}, "number": 22, "state": "OPEN", "title": "hand p1", "body": "plain", "labels": ["hand", "ready-for-agent", "P1"]},
+    {"author": {"login": "igalgerman"}, "number": 23, "state": "OPEN", "title": "owner step", "body": "plain", "labels": ["manual", "ready-for-agent"]},
+    {"author": {"login": "igalgerman"}, "number": 24, "state": "OPEN", "title": "hand blocked", "body": "Blocked by: #22", "labels": ["hand", "ready-for-agent"]},
+    {"author": {"login": "igalgerman"}, "number": 25, "state": "OPEN", "title": "hand not ready", "body": "plain", "labels": ["hand"]}]
 h0 = local("2026-12-23 10:00")
 assert run(h0, st) == ["hand:22"] and len(sent) == 1 and "#22" in sent[0][1] and sent[0][0] == "executor", (sent, st)      # P1 first; manual, blocked, not ready, Due: never
 assert run(h0 + 60, st) == [] and len(sent) == 1, "one at a time: 22 is still open"
@@ -110,7 +110,7 @@ assert run(local("2026-12-24 11:30"), st) == [] and len(sent) == 4
 # an owner worker with a live tab gets nothing
 import json as _j, os as _o
 _o.makedirs(RUNS, exist_ok=True); open(_o.path.join(RUNS, "owner_task.json"), "w", encoding="utf-8").write(_j.dumps({"workers": [{"issue": 30, "state": "live"}]}))
-extra[:] = [{"number": 30, "state": "OPEN", "title": "owner worker", "body": "plain", "labels": ["hand", "ready-for-agent"]}]
+extra[:] = [{"author": {"login": "igalgerman"}, "number": 30, "state": "OPEN", "title": "owner worker", "body": "plain", "labels": ["hand", "ready-for-agent"]}]
 sent.clear(); st = {}
 assert run(local("2026-12-25 10:00"), st) == [] and sent == [], "a live owner worker has it"
 extra[:] = []
@@ -119,7 +119,7 @@ extra[:] = []
 issues.update({1: "OPEN", 2: "OPEN", 3: "OPEN"}); sent.clear(); st = {}
 def run_d(t): return T.tick(gh=mk_gh(), send=send, alarm=alarm, now=t, cfg=CFG, st=st)
 d0 = local("2026-12-26 10:00")
-extra[:] = [{"number": 9, "state": "OPEN", "title": "re-measure", "body": "Due: 2026-12-26 09:00\nDue-task: executor"}]
+extra[:] = [{"author": {"login": "igalgerman"}, "number": 9, "state": "OPEN", "title": "re-measure", "body": "Due: 2026-12-26 09:00\nDue-task: executor"}]
 issues[1] = issues[2] = "CLOSED"
 assert run_d(d0) == ["group:a", "due:9:2026-12-26 09:00"], sent
 for _, t in sent:
@@ -156,4 +156,16 @@ import alarm_names as AN
 assert AN.name_he("TASK-TRIGGER-MISSED") != AN.GENERIC and AN.name_he("TASK-TRIGGER-PASS-FAILED") != AN.GENERIC
 # --- the shipped list file parses and names the owner's groups ---
 cfg = T.load_cfg(); assert cfg["groups"]["re-measure"] == [4358] and len(cfg["groups"]) == 5
+# --- review 5859 finding 1 ---
+issues.update({1: "OPEN", 2: "OPEN", 3: "OPEN"})
+W = lambda login, n, body, labels=(): {"number": n, "state": "OPEN", "title": f"a{n}", "body": body, "labels": list(labels), **({"author": {"login": login}} if login else {})}
+for login, good in (("someone-else", False), (None, False), ("app/other-app", False), ("igalgerman", True), ("app/oren-study-bot", True)):
+    for case in (W(login, 40, "Due: 2026-12-27 09:00\nDue-task: executor"), W(login, 41, "plain", ["hand", "ready-for-agent"])):
+        extra[:] = [case]; sent.clear()
+        got = run(local("2026-12-27 10:00"), {})
+        assert bool(got) == good and bool(sent) == good, (login, case["number"], got, sent)
+extra[:] = []
+fields = []
+T.tick(gh=lambda *a: fields.append(a[-1]) or (0, "[]"), send=send, alarm=alarm, now=now, cfg=CFG, st={})
+assert "author" in fields[0].split(","), fields
 print("task_trigger tests OK")
