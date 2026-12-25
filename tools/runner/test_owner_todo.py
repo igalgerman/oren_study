@@ -360,7 +360,8 @@ assert not _bad, ("seed steps name scripts that are not in the tree", _bad)
 
 # #5255: a removed seed entry leaves its card on the console: an OPEN one closes as retired, with no '✓' notice
 _h5255 = Fake(); _old_http = CM.http; CM.http = _h5255.http; _sd = T.SEED; T.SEED = Path(tempfile.mkdtemp(prefix="seed5255-")) / "s.json"; T.SEED.write_text("[]", encoding="utf-8"); T._save({})
-_gone_cards = {"claude-md-approver-1607": "main-has:CLAUDE.md=approver.py", "merge-app-secrets": "secret:MERGE_APP_KEY", "slack-factory-prefix": "slack-prefix"}
+_gone_cards = {"claude-md-approver-1607": "main-has:CLAUDE.md=approver.py", "merge-app-secrets": "secret:MERGE_APP_KEY", "slack-factory-prefix": "slack-prefix",
+               "console-watch-key-3503": "pages-secret:CONSOLE_WATCH_KEY"}   # #5798: an agent stores this key (tools/console_key.py), never as a Pages secret, so its check could not pass
 for _slug, _chk in _gone_cards.items(): T.push(C, _B("infra", "o/i", 1, _slug, "x", _chk, "step", _slug))
 _sent = []
 T.tick(now=NOW, send=_sent.append, ctx=ctx(), c=C, notices=[])
@@ -368,6 +369,8 @@ for _slug in _gone_cards:
     _row = _h5255.rows[T.make_key("infra", "o/i", _slug)]; assert _row["status"] == "done" and _row["done_by"] == "retired", _row
 assert not [m for m in _sent if m.startswith("✓")], _sent
 CM.http = _old_http; T.SEED = _sd; T._save({})
+assert "console-watch-key-3503" not in {x["slug"] for x in _json.loads(REAL_SEED.read_text(encoding="utf-8"))}, "#5798: the seed no longer makes the watch key card"
+for _id in ("3503", "3424"): assert "tools/console_key.py" in next(e for e in _reg if e["id"] == _id).get("note", ""), ("#5798: the registry note names the agent command", _id)
 
 # #1899/#5224: slack-dot-ids = the flag dot:ids-missing is gone: dot_id + dot_channel, and a bot id (file, else auth.test) that differs from dot_id
 _h = Path(tempfile.mkdtemp()); _old = os.environ.get("OREN_HOME"); os.environ["OREN_HOME"] = str(_h)

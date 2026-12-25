@@ -9,11 +9,13 @@ from pathlib import Path
 SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "busy_ci_queue", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "queued_ci", "late_tester", "overloaded")
 
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
+SCENARIOS += ("private_report",)      # #5945
 SCENARIOS += ("lost_timer",)      # #5858
 SCENARIOS += ("two_prs",)
 SCENARIOS += ("old_gh_checks",)
 SCENARIOS += ("owner_only_card",)      # #5680
 SCENARIOS += ("shared_pr_fix",)      # #5913
+SCENARIOS += ("review_guard",)      # #5889
 SCENARIOS += ("answered_no",)      # #5685
 SCENARIOS += ("owner_merge_approver",)      # #5937
 SCENARIOS += ("approved_head",)      # #5892
@@ -614,6 +616,17 @@ def flicker_alarm():
         W.gov_agent_tick()
     assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
 
+def review_guard():
+    """#5889 (24 Dec): a lane A review worker stopped with nothing done: it joined its two reads, and the guard refused the token count the stop hook asks for."""
+    import owner_order as O
+    task = R.remote_worker_prompt(701, "review", labels=["owner-order", "review"])
+    assert "each prescribed read as its own command, one per call" in task, task
+    refused = lambda c: O.hook_refuses("Bash", {"command": c}, O.own_order(task))
+    reads = ["python3 tools/runner/view.py issue 701", f"gh api repos/{R.REPO}/issues/701/comments"]
+    assert not any(map(refused, reads + [O.RUN_TOKENS])), "one read per call and the token count pass"
+    assert refused("; ".join(reads)) and refused(O.RUN_TOKENS + " && rm f"), "nothing joined passes"
+
+
 def two_prs():
     """#5885 (24 Dec, #5857): two open PRs on one issue: the review of #5875 was refused by the runs counted on the head of #5865."""
     import remote
@@ -758,6 +771,24 @@ def late_tester():
     pr["comments"].append(said("TEST: PASS", CLOCK[0]))
     for _ in range(8): step()      # the pass acts 30 min after the TEST: PASS
     assert merged and len(noted) == 1, (merged, noted)
+
+def private_report():
+    """#5945 (25 Dec, tasks 5924-5926): a picked task that needs a private report starts no cloud worker (it could not send the report); the trigger hands it to the executor, once."""
+    import task_trigger as TT
+    WORLD.issues[706].update(title="Private report: code reviews, factory and server points (18)", labels=["ready-for-agent", "pack", "P0"])
+    started, sent, i = [], [], WORLD.issues[706]
+    def labels(n, add=(), remove=()): L = WORLD.issues[n]["labels"]; L[:] = [l for l in L if l not in {*add, *remove}] + list(add); return True
+    def start(chosen, wmap, **k):      # the poller: every pick goes through the real process()
+        for c in chosen: labels(c["number"], add=["in-progress"], remove=["ready-for-agent"]); R.process(c, wmap[c["number"]])
+        return [(c["number"], "started") for c in chosen]
+    R.set_labels, R.start_chosen, R.find_pr, R.fast_ok = labels, start, lambda n, *a, **k: None, lambda l: False
+    R.process_one = lambda issue, where="local": started.append(issue["number"]) or WORLD.add_run(issue["number"]) or "DONE"
+    state = {}
+    def trigger(): TT.tick(send=lambda to, text: sent.append((to, text)) or 0, alarm=lambda *a: None, now=CLOCK[0], cfg={"groups": {}}, st=state, issues=WORLD.open())
+    for _ in range(12): minutes(10); trigger()
+    assert 706 not in started and started, f"the private report task started in a lane: {started}"
+    assert [to for to, t in sent if "#706" in t] == ["executor"], (i["labels"], sent)
+    working("the other tasks run")
 
 def owner_merge_approver():
     """#5937 (25 Dec): reviewed, green owner-merge PRs with no owner-only reason got an owner card and no approver. The merge-gap pass starts ONE approver per head."""
