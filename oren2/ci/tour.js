@@ -70,7 +70,9 @@ async function tour(b, vp) {
     /* #1922: the one live miss had the line waiting (sayNow set) but never started: ask the screen's auto-read check once more (as #1528), then judge */
     let said = await until(K, () => window.__spk.length > 0, null, 12000);
     if (!said) { await K.evaluate(() => { if (window.OREN.autoAgain) window.OREN.autoAgain(); }); said = await until(K, () => window.__spk.length > 0, null, 20000); }
-    if (!said) return 'question not spoken';
+    if (!said) return 'question not spoken ' + await K.evaluate(() => { const O = window.OREN, q = window.__sq, st = O.save.set || {};   /* #1588 name the cause; flags and counts only, no page text (#6030) */
+      return JSON.stringify({ sayNow: O.sayNow ? 1 : 0, noAuto: Number(window.__noAuto) || 0, hud: document.querySelector('#hud').hidden ? 'hidden' : 'shown', autoRead: st.autoRead === 0 ? 0 : 1, fast: !!window.__fast,
+        autoSaid: window.__autoSaid ? Date.now() - window.__autoSaid : null, sq: q ? (q.cur ? 1 : 0) + q.list.length : -1, gv: window.__gv ? (Number(window.__gv.ok) || 0) + '/' + (Number(window.__gv.pending) || 0) : '' }); });
     for (let i = 0; i < 100 && !K.tts.length; i++) await sleep(200);   /* #1540: just after a deploy the clips may still be generating on demand: wait for them */
     if (!K.tts.length) return 'no /api/tts request for the question';
     if (K.ttsBad.length) console.log(`note voice-question ${vp}: the site gave no clip (HTTP ${[...new Set(K.ttsBad)].join(',')}): the game asked for it, so not a game fail`);
