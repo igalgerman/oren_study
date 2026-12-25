@@ -68,7 +68,7 @@ _pr_snap_lock = threading.Lock()   # guards the dict only; NEVER held during a n
 _pr_snap_last = {}     # #4172: repo key -> (epoch, prs) of the newest GOOD read (kept across loops): the stall alarm's tail thread takes it instead of its own heavy read
 SNAP_KEEP_S = 240      # #4172: how old that kept snapshot may be for the stall alarm (it runs every 2 min; branch heads are kept 5 min)
 SNAP_WAIT_S = 30
-PR_HEAVY_REUSE_S = 300   # #3949: unchanged PRs keep their comments/commits/files/checks between loops (the list call still sees every change: updatedAt, head, merge state). #5068: 90 -> 300 s: a loop takes 120-200 s, so 90 s re-read every PR every loop (22 PRs x ~5 REST calls = ~100 s)
+PR_HEAVY_REUSE_S = 300   # #3949: unchanged PRs keep their comments/commits/files/checks between loops (the list call still sees every change: updatedAt, head, merge state). #5068: 90 -> 300 s: a loop takes 120-200 s, so 90 s re-read every PR every loop (22 PRs x ~5 REST calls = ~100 s). #5930: past it only pr_list.REFILL_MAX per pass are read again, the rest up to pr_list.WAITED_REUSE_S
 LIVE_PR_STEPS = frozenset(("merge_ok_sweep_tick", "review_gap_tick", "ci_gate_tick"))   # #5068: every other step reads the open-PR list with the PR_HEAVY_REUSE_S reuse (pr_list.reusing, set in step()); these decide on a head (a merge-OK card, a review start, the CI merge) and read it live
 NOMEMO_STEPS = frozenset(("ghcache_tick", "merge_ok_sweep_tick", "ci_gate_tick"))   # #3949: the cache refresh and the merge path always read live (#4422: mergegap_tick reuses its reads; only its merge call reads live)
 
