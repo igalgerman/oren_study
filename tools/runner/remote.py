@@ -24,7 +24,6 @@ CFG = localcfg.load(HERE)   # #1837: config.toml + the owner's config.local.toml
 HC = CFG.get("hc", "hc")
 BASH = CFG.get("bash", "bash")
 REPO = repos.INFRA   # #792: INFRA (backlog); GAME PRs: repos.GAME. Names live only in config.toml
-CLAUDE = shutil.which("claude") or "claude"
 TOKEN_VAR = "CLAUDE_CODE_OAUTH_TOKEN"
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # same as runner.py: .runs/<n>/where says local|remote
 
@@ -36,6 +35,12 @@ def cfg():
     global _CFG
     if _CFG is None: _CFG = localcfg.load(HERE)
     return _CFG
+
+def claude():
+    """Resolve after runner initializes PATH, including when invoked from the standalone CLI."""
+    import runner
+    return shutil.which("claude") or "claude"
+
 
 def sh(cmd, env=None):
     if cmd[:1] == [TA.CMD]: return __import__("runner").hc(*cmd[1:])      # #4997: terminal calls go through the seam (#4647)
@@ -139,7 +144,7 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None,
     task = f"{task}\n{NO_CARDS}"                                  # #6034: last, so cap_prompt keeps it and every head (lane A's mark, the usage reader's first words) stays
     labels = ["--label", "role=desk"] if desk else ["--label", f"issue={n}", "--label", "role=remote"]
     name = name or f"remote-{n}"
-    fixed = [TA.CMD, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), *labels, BASH, "-c", start_command(model, effort), CLAUDE]
+    fixed = [TA.CMD, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), *labels, BASH, "-c", start_command(model, effort), claude()]
     task = cap_prompt(task, task_budget([*fixed, HC]))           # HC: the real line starts with the hc path; #2570: a long prompt is capped to what is left of the whole command line, never refused
     task = one_line(task.replace('"', "'"))                      # #390: cmd.exe cuts argv at a newline; double quotes break the Windows argv to bash ('file not found')
     try: starts.take(n, take_as or name)                                    # #1259: every issue start counts, a named one too (fix-/resolve-/review-...: #3674); approver-<pr> and test-<n> are logged but NOT counted (#4032); take() skips a desk (n is no issue number)
@@ -222,7 +227,7 @@ def start(n, task, cwd, run=sh, name=None, model=None, effort=None, sleep=None, 
 def send(session, text, run=sh, n=None):
     """n = the issue the session works on (#1259: a message to a session starts the model again: it counts; LimitHit at the limit)."""
     if n is not None: starts.take(n, "send")
-    fixed = [CLAUDE, "-p", "--cloud", session, "--output-format", "json"]
+    fixed = [claude(), "-p", "--cloud", session, "--output-format", "json"]
     text = one_line(cap_prompt(text, task_budget(fixed)).replace('"', "'"))   # #2832: like launch (#390, #2570): one line, capped; a newline cut the argv after the header, so a running worker got a fix round with no points
     rc, out = run([*fixed, text], env=clean_env())
     for line in out.splitlines():

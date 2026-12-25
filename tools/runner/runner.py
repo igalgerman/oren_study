@@ -9,6 +9,11 @@ import testguard
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+if os.name != "nt":   # #6062: non-login SSH and child tools must find the factory user's Claude first
+    user_bin = str(Path.home() / ".local" / "bin")
+    inherited_path = os.environ.get("PATH", os.defpath).split(os.pathsep)
+    os.environ["PATH"] = os.pathsep.join([user_bin, *(entry for entry in inherited_path if entry != user_bin)])
+
 import no_lane as NL, auto_wait, blocker_hygiene as BH, gate_backoff, review_cut, login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, hold_rules, severity, creator, reviewed_head, model_pins   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
@@ -4041,17 +4046,8 @@ class FileLock:
     def __exit__(self, *a):
         self.path.unlink(missing_ok=True)
 
-def claude_command():
-    """Prefer the updater's user-local Claude even in a non-login SSH shell."""
-    if os.name != "nt":
-        local = shutil.which(str(Path.home() / ".local" / "bin" / "claude"))
-        if local:
-            return local
-    return shutil.which("claude") or "claude"
-
-
 def claude_hidden(prompt, cwd, tools, log, model=MODEL, effort=None):
-    cmd = model_pins.pin([claude_command(), "-p", "--model", model, *(["--effort", effort] if effort else []), "--permission-mode", "auto", "--output-format", "json",
+    cmd = model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", model, *(["--effort", effort] if effort else []), "--permission-mode", "auto", "--output-format", "json",
            "--disallowedTools", *DENY_TOOLS, *lane_a_cli(tools), "--allowedTools", *tools])
     # prompt goes via stdin; "--allowedTools" is variadic so keep it last
     import usage_entities as UE; UE.log_start("local-run", model)   # #1482
@@ -4180,7 +4176,7 @@ def agent(name, prompt, cwd, tools, log, marker, n, role, model=MODEL, over=None
         cmd = model_pins.pin([*worker_run_cmd(name, cwd, n, role),
                BASH, "-c", 'export PATH="$1:$PATH"; shift; "$@"', "_", CFG["extra_path"],
                *(["env", "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1"] if code_mode(n) else []),   # Code Mode trial (owner, 26 Nov)
-               claude_command(), "--model", model, *(["--effort", effort] if effort else []), "--permission-mode", "auto",
+               shutil.which("claude") or "claude", "--model", model, *(["--effort", effort] if effort else []), "--permission-mode", "auto",
                "--disallowedTools", *DENY_TOOLS, *lane_a_cli(tools), "--allowedTools", *tools, "--", argv_prompt(name, prompt + INTERACTIVE_NOTE)])
         rc, out = run(cmd, log=log)
         if rc: raise Blocked(f"cannot start terminal {name}: {out.strip()[:200]}")

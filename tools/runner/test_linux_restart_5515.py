@@ -90,21 +90,46 @@ finally: os.environ["HOME"], os.environ["PATH"] = old
 assert st["owner-claude"]["result"] == "updated 1.0.0 -> 1.1.0" and not alarms, (st, alarms)
 print("ok claude update")
 
-# ---- 5. the switch invokes recover in a short SSH environment
+# ---- 5. the switch invokes recovery from a fresh process with a short SSH environment
+SSH = r"""
+import json, sys
+from pathlib import Path
 from unittest.mock import patch
-import gitid, runner as R
+sys.path.insert(0, sys.argv[1])
+import remote  # may already be loaded when runner initializes PATH
+import gitid, recover, runner as R, watchdog as W
 
-def launched(path):
-    calls = []
-    with patch.dict(os.environ, {"HOME": str(home), "PATH": path}), \
-         patch.object(gitid, "set_email"), patch.object(recover, "not_here", return_value=""), \
-         patch.object(recover, "write_start_pack", return_value=None), \
-         patch.object(R, "hc", side_effect=lambda *a, **k: (calls.append(a) or 0, "")):
-        assert recover.start_control(R, "orchestrator", "") == 0
-    return calls[0]
+local = str(Path.home() / ".local/bin/claude")
+calls = []
+def terminal(*args, **kwargs):
+    calls.append(args)
+    return 0, ""
 
-local = home / ".local/bin/claude"
-assert str(local) in launched("/usr/bin:/bin"), "short SSH PATH missed the user's Claude"
-assert str(local) in launched(f"{system}:{local.parent}:/usr/bin:/bin"), "system Claude shadowed the updated copy"
-assert subprocess.check_output([local, "--version"], text=True).strip() == "1.1.0"
-print("ok SSH Claude launch")
+with patch.object(gitid, "set_email"), patch.object(recover, "not_here", return_value=""), \
+     patch.object(recover, "write_start_pack", return_value=None), patch.object(R, "hc", terminal):
+    assert recover.start_control(R, "orchestrator", "") == 0
+assert local in calls.pop(), "recovery missed the updated Claude"
+
+issues = [{"number": 7, "labels": [{"name": "needs-triage"}]}]
+with patch.object(W, "_gh_read", return_value=(0, json.dumps(issues))), \
+     patch.object(W, "INTAKE_TRIED", R.RUNS / "test-intake.json"), \
+     patch.object(R.TERMS, "run", terminal):
+    W.check_intake([])
+assert local in calls.pop(), "intake missed the updated Claude"
+
+with patch.object(remote.starts, "take"):
+    assert remote.launch(7, "test", ".", run=lambda args: terminal(*args))["ok"]
+assert local in calls.pop(), "cloud launch missed the updated Claude"
+
+def send(args, env):
+    calls.append(args)
+    return 0, '{"ok": true}'
+
+with patch.object(remote, "mark_sent"):
+    assert remote.send("test-session", "test", run=send)["ok"]
+assert calls.pop()[0] == local, "cloud message missed the updated Claude"
+"""
+for path in ("/usr/bin:/bin", f"{system}:{home / '.local/bin'}:/usr/bin:/bin"):
+    env = {**os.environ, "HOME": str(home), "PATH": path, "RUNNER_RUNS": tempfile.mkdtemp(prefix="ssh-6062-")}
+    subprocess.run([sys.executable, "-c", SSH, str(HERE)], env=env, check=True)
+print("ok SSH Claude launches")

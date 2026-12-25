@@ -12,7 +12,7 @@ Also (#27, also with --open): herdr's sound setting from sounds.py (blocked and 
 Usage: python recover.py [--install [--write-only] | --remove | --open]   (--open = tools/orchestrator.cmd / .sh, #25: steps 1-4 + watchdog only;
   Linux only: --write-only writes the timer without switching it on, --remove takes it away)"""
 import no_lane as NL
-import fnmatch, json, os, re, sys, time, uuid
+import fnmatch, json, os, re, shutil, sys, time, uuid
 import repos, localcfg, linux_units as LU   # #1837, #5317
 import model_pins
 import lean_start   # #5717
@@ -545,8 +545,7 @@ def start_control(R, name, space_id=None):
     sid = str(uuid.uuid4()) if name in CONTROL else None
     models = control_models(R)
     pack = write_start_pack(R, name, mc) if name in CONTROL else None      # #4810: one file with the handoff, packet and live state; None = the old prompt
-    from runner import claude_command
-    cwd, argv = control_argv(name, mc, Path(mc) / "tools" / "mods" / "oren-lanes", claude_command(),
+    cwd, argv = control_argv(name, mc, Path(mc) / "tools" / "mods" / "oren-lanes", shutil.which("claude") or "claude",
                              R.pythonw(), R.HERE / "watchdog.py", Path(mc) / "tools" / "mods" / "oren-model", session_id=sid, models=models,
                              subagent_model=str(R.CFG.get("control_subagent_model", "") or ""), no_tab=True, role_env=True, pack=pack,
                              lean=lean_start.lean(name) if name in CONTROL else None)      # #5717
