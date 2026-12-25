@@ -2032,7 +2032,7 @@ def budget_zero_step(gv, now, prev_zero=False, mem=None):
         import gov_rules
         target = float(CFG.get("auto_week_goal", 99)) - gov_rules.param("reserve", float(CFG.get("auto_week_reserve", 3)), now, runs=RUNS)
         on, off = gov_rules.shares(float(CFG.get("budget_on_share", budget_zero.ON_SHARE)), float(CFG.get("budget_off_share", budget_zero.OFF_SHARE)), now, runs=RUNS)      # #3543: the agent's two dials, else the config
-        return budget_zero.apply(gv, now, target, prev_zero, GOV["floor"], on, off, mem)
+        return budget_zero.apply(gv, now, target, prev_zero, GOV["floor"], on, off, mem, gov_rules.owner_boost(now, RUNS))
     except Exception: return gv
 
 def _open_prs():

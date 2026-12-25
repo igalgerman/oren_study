@@ -21,7 +21,7 @@ The hourly lanes line (watchdog log, `governor hourly:`) is built from this log:
 ## One forecast, rules, and the governor agent (#2875)
 **Forecast** (`forecast.py`): the week meter says how much the last 24 h burned, the usage table says by whom (work, review, control sessions, owner workers, background, other). `base` (burns also with 0 lanes) and `cost` (one busy lane-hour, reviews included) give both the daily lanes and the week end, so the two views agree. A young week keeps the last good numbers up to 7 days.
 
-**Time-limited rules** (`gov_rules.py`, the last step of the pass): `cap` = at most N lanes, `boost` = at least N lanes. Each has a start, an end (at most `governor_cap_max_h`), a reason and an author, and shows in `governor.py status`. A boost never lifts a stop, the pace brake, the ready-work limit or the owner's cap. Only new starts are gated: running work, express slots and the queue order are untouched; no model or effort ever changes.
+**Time-limited rules** (`gov_rules.py`, the last step of the pass): `cap` = at most N lanes, `boost` = at least N lanes. Each has a start, an end (at most `governor_cap_max_h`), a reason and an author, and shows in `governor.py status`. A boost never lifts a stop, the pace brake, the ready-work limit or the owner's cap. After the 1 h budget 0 brake an owner boost lifts the floor of 1 up to its number, a governor boost does not (#5995, `docs/agents/flow-runner.md` 'Budget 0'). Only new starts are gated: running work, express slots and the queue order are untouched; no model or effort ever changes.
 ```
 python3 tools/runner/governor.py rule cap 1 --for 6 --reason "..." [--quote "<owner words>"]
 python3 tools/runner/governor.py rule remove <id> [--quote "<owner words>"]
