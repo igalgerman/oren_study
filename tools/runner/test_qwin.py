@@ -423,6 +423,18 @@ QW.is_inspector = QW.is_inspector_real; chain[0] = [10]; QW._chain = lambda: cha
 OQ.open_list = lambda gh=None: [dict(q) for q in opened]
 QW._gh = g3; OQ.GH = g3; QW._hc, QW._run = h7.hc, h7.run
 
+# #5701: a free-text answer to a gate card goes to the orchestrator as an unclear answer and opens nothing; a yes, a no and a card option are clear
+_told = lambda: [x[1] for x in h7.sent if "OWNER ANSWERED" in x[1]]
+_rec = lambda i: [{"body": b, "author": {"login": "oren-study-bot"}} for b in BODY(i)]
+_state57 = lambda key: OQ.merge_state(62, _rec(62), [{"body": OQ.body(key, "#61", "q", gates=[62]), "author": {"login": "igalgerman"}}])
+for _say, _unclear, _want, _text in (("עזוב את זה", True, "closed", None), ("what about later", True, "closed", None), ("do not merge", True, "closed", None), ("כן", False, "open", None), ("לא", False, "closed", None),
+                                     ("כחול", False, "open", "איזה צבע? 1) אדום 2) כחול"), ("ירוק", True, "closed", "איזה צבע? 1) אדום 2) כחול")):
+    for _how in ("console", "chat"):
+        key, t0 = scenario(_text) if _text else scenario()
+        QW.answer(key, _say, via="console") if _how == "console" else ca(key, _say, "his words")
+        assert len(_told()) == 1 and ("UNCLEAR ANSWER" in _told()[0]) == _unclear and _say in _told()[0], (_how, _say, _told())
+        assert not _unclear or "#62" in _told()[0] and "Unpark" not in _told()[0], _told()
+        assert _state57(key) == _want, (_how, _say, BODY(62))
 # a) an answer tapped on the chat card: one App record per issue (via chat-card), the gate opens; no message of any kind (#896)
 key, t0 = scenario(); pushes.clear()
 done = QW.answer(key, "כן", via="chat-card")

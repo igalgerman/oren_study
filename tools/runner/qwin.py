@@ -184,12 +184,14 @@ def _answer(key, text, records, via):
                                       "gates": q.get("gates", [])}
                                      for q in OQ.open_list() or [] if q["key"] == key), {})
     n, src, done = info.get("issue", 0), info.get("source", ""), {}
+    card = OQ.card_text(key, info.get("text", "") or qt)                             # #5701: read before the entry changes
+    unclear = bool(info.get("gates")) and not OQ.answer_kind(text, card)
     if records:                                          # #3399: every recorded answer is ONE owner_answer journal event: key + channel only (never the text)
         try: import journal_events; journal_events.on_owner_answer(R.RUNS, key, via)
         except Exception: pass
-    if n and records: done["issue"] = _app_post(n, OQ.answer_body(key, text, via))      # #800: the record is written only by the App bot; queued when it cannot
+    if n and records: done["issue"] = _app_post(n, OQ.answer_body(key, text, via, card))      # #800: the record is written only by the App bot; queued when it cannot
     for g in [g for g in info.get("gates", []) if g != n and records]:     # #630: the record also on each issue the question gates
-        done.setdefault("gates", {})[g] = _app_post(g, OQ.answer_body(key, text, via))
+        done.setdefault("gates", {})[g] = _app_post(g, OQ.answer_body(key, text, via, card))
     twins = [] if other else _twins(key)                 # #2096: read BEFORE the mark: open_list drops an answered key and then no twin is found
     done["answered"] = OQ.mark_answered(key, text)
     for d in twins: OQ.mark_answered(d, text)            # one record per gate decision: its duplicates (same gate, same text) are closed with it
@@ -199,7 +201,8 @@ def _answer(key, text, records, via):
         done["remote"] = bool(s) and _send_remote(s, f"OWNER ANSWER to your QUESTION on #{n}: {text}\nContinue the issue with this answer.", n=n).get("ok", False)
     _hc("send", "orchestrator", f"OWNER ANSWERED (console or chat, {src or key}{', repo ' + OQ.repo_now() if other else ''}): {info.get('text', '')[:200]} -> {text}\n"
         + ("The runner resumes the cloud session with it (#135). " if resumes else "The cloud session got it (remote.py send). " if done.get("remote") else f"Relay it to {src or 'the asker'} (`msg.py send` / the menu option). ")
-        + "Unpark the issue if it was parked.", timeout=30)
+        + (f"UNCLEAR ANSWER (#5701): no yes, no no and no option of the card, so it opens no gate of {', '.join(f'#{g}' for g in info['gates'])}. Never act on it as a yes: ask him ONE clear yes/no card (owner_q.py ask ... --gates). "
+           if unclear else "Unpark the issue if it was parked."), timeout=30)
     if not other:                                        # remembered for owner_q.answered_elsewhere (an answer in another channel whose record is not on GitHub yet)
         st.setdefault(key, {"name": win_name({**info, "key": key}), "issue": n, "source": src, "text": info.get("text", ""), "gates": info.get("gates", [])})["answered"] = True; save(st)
     return done
@@ -480,7 +483,7 @@ def _record(key, text, quote, via, ql=_UNREAD):
             return 1, "refused: the merge approver rejected this head after the card; a late yes does not override it"
         noted = (MOK, mk)
     elif question_back(text, info["text"]): relay_question_back(key, info["text"], text); return 1, "that is a question back, not an answer: relayed, the question stays open"
-    body = OQ.chat_answer_body(key, text, quote)
+    body = OQ.chat_answer_body(key, text, quote, card=OQ.card_text(key, info["text"]))
     for n in _issues_of(info): OQ.queue_answer(n, body)    # #4959: queued, never posted here: the watchdog's flush_pending (or qwin.chat_flush) posts it
     cs = load_chat(); c = cs[key] = {"answer": text, "quote": quote, "seen": 0, "name": f"question-{info['issue']}" if info["issue"] else f"question-{key[:6]}", "issue": info["issue"],
                                      "gates": info["gates"], "merge_ok": is_merge_ok(info), "text": info["text"],

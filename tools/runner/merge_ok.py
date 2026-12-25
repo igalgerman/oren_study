@@ -339,12 +339,12 @@ def auto_carry_live(pr, head, qcs):
     except Exception: return False
 
 def gate_open(pr, head, issues, ics_by_issue, qcs, answers, carried=None):
-    """Pure: True when EVERY issue of the PR has the owner's answer 'מאשר מיזוג' to a merge-ok question of exactly this head.
+    """Pure: True when on EVERY issue of the PR the owner's LATEST answer to the merge-ok questions of exactly this head is 'מאשר מיזוג' (#5701: a yes and then 'not now', or any other words, is closed).
     ics_by_issue {n: comments of issue n}; qcs = the question comments; answers(n, ics, qcs) -> owner_q.gate (the answers to the questions about n)."""
     if not issues or not re.fullmatch(r"[0-9a-f]{40}", head or ""): return False
     mine = cards_of(pr, head, qcs, carried)
     if not mine: return False
-    return all(OK in [plain_answer(a) for a in answers(n, ics_by_issue.get(n), mine)] for n in issues)
+    return all([plain_answer(a) for a in answers(n, ics_by_issue.get(n), mine)][-1:] == [OK] for n in issues)
 
 def cards_of(pr, head, qcs, carried=None):
     """Pure: the merge-ok question comments of exactly this head (#1784: or of the head it was carried forward from)."""
@@ -368,6 +368,11 @@ def noted(pr, head, skip=""):
         r = m.get(f"{pr}:{h}")
         if isinstance(r, dict) and r.get("answer") and not (skip and r.get("key") == skip): return r
     return None
+
+def noted_not_ok(pr, head):
+    """#5701: True when the owner's noted answer to this head (his latest one, in any channel) is not the merge-OK: its GitHub record may still be queued behind an older yes."""
+    n = noted(pr, head)
+    return bool(n) and plain_option(plain_answer(n["answer"])) != OK
 
 def last_refusal(pr):
     """#3952: the head of the owner's LATEST noted answer on PR `pr` when it is a 'no' / 'not now'; "" when that answer is another one; None with no noted answer."""
@@ -442,10 +447,11 @@ def standing_open(pr, head, issues, ics_by_issue, qcs, answers, records, carried
     return not any(refused(n, ics_by_issue.get(n), mine, answers) for n in issues)
 
 def refused(n, ics, qs, answers):
-    """Pure (#4523): True when the owner's LATEST answer on ANY ONE of the questions qs is a 'no' / 'not now' (owner_q.refusal), each question read on its own:
+    """Pure (#4523): True when the owner's LATEST answer on ANY ONE of the questions qs is a 'no' / 'not now' (owner_q.answer_kind; #5701: also a picked option that means no), each question read on its own:
     a later yes on another question never hides it. answers(n, ics, qcs) -> owner_q.gate."""
     import owner_q as OQ
-    return any((a := answers(n, ics, [c])) and OQ.refusal(a[-1]) for c in qs)
+    key = lambda c: m[1] if (m := OQ.KEY_RE.search(c.get("body") or "")) else ""
+    return any((a := answers(n, ics, [c])) and OQ.answer_kind(a[-1], OQ.card_text(key(c))) == "no" for c in qs)
 
 def pr_card(pr, c):
     """Pure: True for a merge-ok card of PR pr (any head)."""
@@ -473,11 +479,11 @@ def _reads(pr, head, issues, read):
 def _standing(pr, head, issues, ics, qcs, ans, local):
     """#4523: the ONE standing decision of gate_state and standing_state (runner.merge_block): standing_open (every issue named, the head's card exists), no owner
     'no' / 'not now' as the latest answer of ANY question gated on an issue (the head's card, an older head's card of this PR, carried or not, another `--gates n`
-    question; each read on its own), and owner_q.merge_state over the questions other than this PR's merge cards is none/open (an unanswered other question still waits)."""
+    question; each read on its own; #5701: nor any other words that are no approval), and owner_q.merge_state over the questions other than this PR's merge cards is none/open (an unanswered other question still waits)."""
     import owner_q as OQ
     if not standing_open(pr, head, issues, ics, qcs, ans, OQ.local_standing(), carry_map()): return False
     for n in issues:
-        if refused(n, ics[n], gated_on(n, pr, qcs), ans): return False
+        if any(OQ.verdict(n, ics[n], [c], local) == "closed" for c in gated_on(n, pr, qcs)): return False
         if OQ.merge_state(n, ics[n], [c for c in qcs if not pr_card(pr, c)], local) not in ("none", "open"): return False
     return True
 
@@ -486,6 +492,7 @@ def gate_state(pr, head, issues, read=None):
     r = _reads(pr, head, issues, read)
     if r is None: return "error"
     ics, qcs, ans, local = r
+    if noted_not_ok(pr, head): return "closed"      # #5701
     if gate_open(pr, head, issues, ics, qcs, ans, carry_map()): return "open"
     return "open" if _standing(pr, head, issues, ics, qcs, ans, local) else "closed"      # #4488: his standing chat approval for these named tasks
 
@@ -504,8 +511,8 @@ def changed_after_no(pr, head, issues, read=None):
         times = []
         for n in issues:
             if OQ.merge_state(n, ics[n], qcs, local, approver_ok=True, pr=pr, head=head) != "closed": continue
-            got = OQ.gate_timed(n, ics[n], qcs, local)
-            if not got or not OQ.refusal(got[-1][1]) or refused(n, ics[n], cards_of(pr, head, qcs, carry_map()), ans): return False
+            got = OQ.answer_rows(n, ics[n], qcs, local)
+            if not got or got[-1][2] != "no" or refused(n, ics[n], cards_of(pr, head, qcs, carry_map()), ans): return False
             waiting = {q["key"] for q in OQ.open_questions(qcs) if n in q["gates"] and not q.get("mark")}
             if any(OQ.KEY_RE.search(c.get("body") or "")[1] in waiting and not ans(n, ics[n], [c]) for c in gated_on(n, pr, qcs)): return False
             times.append(got[-1][0])
@@ -607,7 +614,7 @@ def standing_state(pr, head, issues, read=None):
     The merge guard (runner.merge_block) asks this where owner_q.merge_state says CLOSED: ONE decision with gate_state."""
     r = _reads(pr, head, issues, read)
     if r is None: return "error"
-    return "open" if _standing(pr, head, issues, *r) else "closed"
+    return "open" if not noted_not_ok(pr, head) and _standing(pr, head, issues, *r) else "closed"
 
 PR_URL_RE = re.compile(r"github\.com/([\w.-]+/[\w.-]+)/pull/(\d+)")
 CLOSED_BY_RUNNER = "closed by the runner: PR merged/closed/new head (#1619)"   # the ANSWERED text: never an owner answer
