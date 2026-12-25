@@ -13,6 +13,7 @@ man=(pub/'manifest.webmanifest').read_text(encoding='utf-8')
 i192=base64.b64encode((pub/'icon-192.png').read_bytes()).decode()
 i512=base64.b64encode((pub/'icon-512.png').read_bytes()).decode()
 sw=(pub/'sw.js').read_text(encoding='utf-8')
+sfx={'/sfx/'+f.name:base64.b64encode(f.read_bytes()).decode() for f in sorted((pub/'sfx').glob('*.mp3'))}   # #5766 the feedback sounds
 # offline mode on the website only: register the service worker (this copy of the page is never used in Claude or file://)
 REG="<script>if('serviceWorker' in navigator&&location.protocol==='https:')addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));</script>"
 k=html.rindex('</body>');html=html[:k]+REG+html[k:]
@@ -274,7 +275,7 @@ async function ghHealth(req,env,u){const week=u.searchParams.get('week');
  if(u.searchParams.get('fmt')==='json')return J(stale?Object.assign({},o,{stale:true}):o);
  return new Response(healthHtml(o,stale),{headers:Object.assign(evHd(u),{'content-security-policy':"default-src 'none'; style-src 'unsafe-inline'"})});}
 '''
-js='''const HTML=%s;const LISTEN=%s;%s%sconst MAN=%s;const SW=%s;const IC={'/icon-192.png':'%s','/icon-512.png':'%s'};
+js='''const HTML=%s;const LISTEN=%s;%s%sconst MAN=%s;const SW=%s;const IC={'/icon-192.png':'%s','/icon-512.png':'%s'};const SFX=%s;
 const JH={'content-type':'application/json','cache-control':'no-store'};
 /* Storage (#71): Cloudflare D1 (free ~100k row writes a day) instead of Workers KV (1k writes a day). Reads: D1 first, then the old KV
    data (copied to D1 on read); writes: D1 only. No D1 binding (tests, old deploys) = plain KV. Tables: saves(id,data,updated),
@@ -843,10 +844,11 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  if(p==='/api/pair')return famPair(req,env,u).catch(()=>J({error:'pair'},503));/* #1614 */
  if(p==='/pair')return new Response(PAIR,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','referrer-policy':'no-referrer'}});
  if(p==='/manifest.webmanifest')return new Response(MAN,{headers:{'content-type':'application/manifest+json'}});
+ if(Object.hasOwn(SFX,p))return new Response(b64(SFX[p]),{headers:{'content-type':'audio/mpeg','cache-control':'public, max-age=86400'}});/* #5766 */
  if(IC[p])return new Response(b64(IC[p]),{headers:{'content-type':'image/png','cache-control':'public, max-age=86400'}});
  if(p==='/'||p==='/index.html')return new Response(HTML,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-cache','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
  return new Response('Not found',{status:404});}};
-'''%(json.dumps(html,ensure_ascii=False),json.dumps(LISTEN,ensure_ascii=False),NUMJS,SHOTSJS,json.dumps(man,ensure_ascii=False),json.dumps(sw,ensure_ascii=False),i192,i512)
+'''%(json.dumps(html,ensure_ascii=False),json.dumps(LISTEN,ensure_ascii=False),NUMJS,SHOTSJS,json.dumps(man,ensure_ascii=False),json.dumps(sw,ensure_ascii=False),i192,i512,json.dumps(sfx))
 js=js.replace('/*FAM_PART*/',(d/'tools'/'fam_part.js').read_text(encoding='utf-8'))
 # #2397 tools/list = the typed catalog (oren2/parent_actions.json), built in oren2/pa_catalog.py
 import pa_catalog

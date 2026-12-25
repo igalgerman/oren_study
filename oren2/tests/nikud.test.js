@@ -86,20 +86,11 @@ function mainPage() {
 
   // walk every screen, on a stopped clock: each screen gets the same game time on a fast and on a loaded machine, so the same lines every run
   await p.clock.pauseAt(new Date('2026-03-02T11:00:00'));
-  const ids = await p.evaluate(() => Object.keys(window.TAL.ACT));
-  const worlds = await p.evaluate(() => window.OREN.WORLDS.length), levels = await p.evaluate(() => window.OREN.ALLLV.length);
-  const range = (n, k) => Array.from({ length: n }, (_, i) => k + i);
-  const screens = ['home', 'other-day', 'hub', ...[0, 1, 2, 3].map(g => 'group-' + g), ...ids.map(i => 'act:' + i), ...range(worlds, 'world-'), ...range(levels, 'level-'),
-    'journey', 'kingdom', 'arcade', ...['balloon', 'soccer', 'basket', 'swim', 'mole', 'frog'].map(g => 'arc-' + g)];
+  const screens = await W.gameScreens(p);
   let seed = 0;
   const w = await W.walkScreens(screens, async s => {
     await p.evaluate(n => { window.OREN.hush(); document.querySelector('#ov').hidden = true; document.querySelector('#dlg').hidden = true; window.__seed(n); }, ++seed);
-    const i = +s.split('-')[1];
-    const f = { home: 'window.OREN.showMap()', 'other-day': 'window.TAL.otherDay()', hub: 'window.TAL.openHub()', journey: 'window.OREN.showJourney()', kingdom: 'window.OREN.kingdom()', arcade: 'window.TAL_arcade(()=>{})' }[s]
-      || (s.startsWith('group-') ? `window.TAL.openGroup(window.TAL.GROUPS[${i}])` : s.startsWith('world-') ? `window.OREN.showWorld(window.OREN.WORLDS[${i}])`
-        : s.startsWith('level-') ? `(()=>{const O=window.OREN,l=O.ALLLV[${i}];if(l.type==='learn'){delete O.save.seen[l.u.id];O.startLevel(l);}else window.__oren4.playLevel(l);})()`
-          : s.startsWith('arc-') ? `(()=>{window.TAL_arcade(()=>{});window.__arc.start('${s.slice(4)}');})()` : `window.TAL.ACT['${s.slice(4)}'].run(()=>{})`);
-    await p.evaluate(f); await p.clock.runFor(s.startsWith("level-") ? 500 : 900);
+    await W.openGameScreen(p, s); await p.clock.runFor(s.startsWith("level-") ? 500 : 900);
   }, async () => {
     await p.evaluate(() => { for (const s of ['#btnSay', '#dSay']) { const x = document.querySelector(s); if (x && x.offsetParent) x.click(); }
       document.querySelectorAll('.rdb').forEach(x => { if (x.offsetParent) x.click(); }); });
