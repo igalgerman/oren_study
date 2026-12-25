@@ -130,6 +130,12 @@ const JPG = 'data:image/jpeg;base64,' + Buffer.alloc(900, 7).toString('base64');
       const inp = document.createElement('input'); document.getElementById('sWorld').appendChild(inp); out.typed = S.allowed(); inp.remove();
       window.OREN.parentPlay(true); out.pplay = S.allowed(); window.OREN.parentPlay(false); O.showMap(); out.back = S.allowed(); return out; });
     ok('privacy: kid screens allowed; parent panel, PIN/login, typed text and parent play never', r.map && !r.par && r.parSkip && !r.pin && !r.typed && !r.pplay && r.back, JSON.stringify(r)); }
+  // #5926 the problem report's screen text follows the same privacy rule
+  { const r = await p.evaluate(() => { const O = window.OREN, out = {}; O.showMap(); out.map = O.diagSnap().length;
+      O.setScreen('sPar', 'valley', () => {}); document.getElementById('sPar').textContent = 'parent only words'; out.par = O.diagSnap();
+      O.showMap(); const ov = document.getElementById('ov'); ov.hidden = false; ov.innerHTML = '<div class="card plog"><h2>PIN</h2><input type="password"></div>'; out.pin = O.diagSnap(); ov.hidden = true; ov.innerHTML = '';
+      return out; });
+    ok('privacy: the problem report takes the text of a kid screen only, never the parent panel or login', r.map > 20 && r.par === '' && r.pin === '', JSON.stringify(r)); }
   // the six moments, each linked to its event
   { await p.evaluate(() => { const O = window.__oren4; O.save.story.intro = 1; O.playLevel(O.ALLLV[0]); }); await sleep(3500);
     await p.evaluate(() => window.SHOTS._set({ q: [] }));
