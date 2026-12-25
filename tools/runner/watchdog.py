@@ -266,30 +266,40 @@ def _save_pending_alarms(path, pending):
 def _pending_alarm_path():
     return R.RUNS / "pending_alarms.json"
 
-def _keep_alarm(key, args):
+def _alarm_cause(rule, text):
     import alerts
+    # The login check stamps each attempt, so the timestamp is not part of its cause.
+    if rule == "SERVER-LOGIN":
+        text = re.sub(r" \(expiry #\d+\)$", "", text)
+    return alerts.fingerprint(text)
+
+def _matches_alarm_receipt(entry, rule, text):
+    import alerts
+    return (time.time() - entry.get("sent_at", 0) < alerts.REFRESH_MAX_S
+            and entry.get("cause") == _alarm_cause(rule, text))
+
+def _keep_alarm(key, args):
     path = _pending_alarm_path()
     with _pending_alarm_lock:
         pending = read_state(path)
         # A caller that timed out while a queued send finished can acknowledge
         # that delivery on its next try, just like a caller arriving after it.
-        sent_at = pending.get(key, {}).get("sent_at")
-        if sent_at and time.time() - sent_at < alerts.REFRESH_MAX_S: return
+        rule, _, text, _, _ = args
+        if _matches_alarm_receipt(pending.get(key, {}), rule, text): return
         pending[key] = {"args": args}
         _save_pending_alarms(path, pending)
 
-def _finish_pending_alarm(key, receipt=False):
+def _finish_pending_alarm(key, cause=None):
     path = _pending_alarm_path()
     with _pending_alarm_lock:
         pending = read_state(path)
         if key in pending:
-            if receipt: pending[key] = {"sent_at": time.time()}
+            if cause is not None: pending[key] = {"sent_at": time.time(), "cause": cause}
             else: del pending[key]
             _save_pending_alarms(path, pending)
 
 def alarm(rule, subject, text, info=False, every=None):
     """Raise through the normal route, retaining alarms blocked by the lock or a refresh."""
-    import alerts
     key = f"{rule}|{subject}"
     args = (rule, subject, text, info, every)
     with _alarm_locked() as ok:
@@ -298,10 +308,10 @@ def alarm(rule, subject, text, info=False, every=None):
             log(f"alarm lock busy: alarm {rule} {subject} queued")
             return None
         with _pending_alarm_lock:
-            sent_at = read_state(_pending_alarm_path()).get(key, {}).get("sent_at")
-        if sent_at:
+            receipt = read_state(_pending_alarm_path()).get(key, {})
+        if receipt.get("sent_at"):
             _finish_pending_alarm(key)
-            if time.time() - sent_at < alerts.REFRESH_MAX_S: return "suppressed"
+            if _matches_alarm_receipt(receipt, rule, text): return "suppressed"
         out = _alarm_send(*args)
         if out in (None, "deferred"): _keep_alarm(key, args)
         else: _finish_pending_alarm(key)
@@ -330,7 +340,7 @@ def alarm_digest_flush():
             if _alarm_send(*args) not in (None, "deferred"):
                 # every=0 bypasses the normal repeat interval. Let a caller that
                 # is still retrying acknowledge this send once.
-                _finish_pending_alarm(key, receipt=args[-1] == 0)
+                _finish_pending_alarm(key, cause=_alarm_cause(args[0], args[2]) if args[-1] == 0 else None)
     with _alarm_locked() as ok:
         if ok: alerts.flush_digest(_send_orch)
 
@@ -642,7 +652,7 @@ def stale_triage(issues, ts, now, min_age=INTAKE_STALE_MIN):
         if "needs-triage" not in i["labels"] or {"ready-for-agent", "followup"} & set(i["labels"]) or f"intake-{i['number']}" in have: continue   # #3652: already triaged; #3988: a follow-up never goes to intake
         try: t0 = calendar.timegm(time.strptime((i.get("createdAt") or "")[:19], "%Y-%m-%dT%H:%M:%S"))
         except ValueError: continue
-        if now - t0 >= age * 60: out.append(i)
+        if now - t0 >= min_age * 60: out.append(i)
     return out
 
 def mark_waiting(ts):

@@ -93,8 +93,21 @@ def test_lock_busy_and_caller_retry():
     assert len(sent) == 2 and "recovered" in sent[0] and "outage" in sent[1], sent
 
 
+def test_receipt_allows_new_cause():
+    sent = []
+    A.mark_refreshing("orchestrator", W.R.RUNS, time.time())
+    assert W.alarm("LANES-COUNT", "test-lanes", "Over capacity", every=0) == "deferred"
+    A.clear_refreshing("orchestrator", W.R.RUNS)
+    with patch.object(W, "_send_orch", side_effect=lambda text: sent.append(text) or 0), \
+         patch.object(A, "state_of", return_value="live"):
+        W.alarm_digest_flush()
+        assert W.alarm("LANES-COUNT", "test-lanes", "Capacity fell", every=0) == "told"
+    assert len(sent) == 2, sent
+
+
 if __name__ == "__main__":
     test_sweep()
     test_abandon_reload()
     test_lock_busy_and_caller_retry()
+    test_receipt_allows_new_cause()
     print("test_5693_batch OK")
