@@ -29,6 +29,11 @@ def _run(argv, stdin=None, timeout=600):
 
 def has_key(): return bool(playlog.read_token()) or (playlog.HOME / "diag.key").is_file()
 
+def setup_gap():
+    """#5698: what the owner still has to put in, or "". The health job fails on it, so the factory's done check (private_jobs.ready) sees it in systemd."""
+    if not (playlog.HOME / "diag.key").is_file(): return "no parent key"
+    return "" if (Path.home() / ".claude" / ".credentials.json").is_file() else "no Claude login"
+
 def command(job, now):
     """-> (argv, stdin, name of the report file its output is, or "")."""
     day = lambda t: time.strftime("%Y-%m-%d", time.localtime(t))
@@ -63,6 +68,8 @@ def main(argv, run=_run, now=None):
         if rc == 0 and report: private(playlog.HOME / "reports", f"{report}.md", out)
     except Exception as e:      # the type only: a message could hold a word from play
         say(f"failed ({type(e).__name__})"); return 1
+    gap = setup_gap() if rc == 0 and job == "health" else ""
+    if gap: say(f"failed ({gap}, see tools/move/data_user.py)"); return 1
     say("ok" if rc == 0 else f"failed (exit {rc})")
     return 0 if rc == 0 else 1
 
