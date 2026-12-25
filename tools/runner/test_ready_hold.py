@@ -313,3 +313,45 @@ assert _src5.count("ready_hold.split(") + _src5.count('__import__("ready_hold").
 assert "baseRefName" in _GC._PRS and "baseRefName" in _GC._prs(5, 5, 5)
 _RN.stack_refusal, _RN.run_cap.refused, _RN.trust.only = _old5
 print("ok #5222")
+
+# #1832: a task rule 11 stopped (3 failed worker attempts, loops.retry_stopped: the pick refuses it) is not startable and does not age in F1
+import loops as _L, stats as _S6, copy as _cp
+_log6 = Path(_S6.LOG); _old6 = _log6.read_text(encoding="utf-8") if _log6.exists() else None
+assert str(_log6).startswith(os.environ["RUNNER_RUNS"]), _log6      # the test's own log, never the live one
+def _fails(n, k): return [{"ts": int(now) - 9000 + i, "issue": n, "lane": "pack", "event": "blocked", "why": "stuck"} for i in range(k)]
+def _log(evs): _log6.write_text("".join(_j3.dumps(e) + "\n" for e in evs), encoding="utf-8")
+_env6 = {k: os.environ.get(k) for k in ("HYGIENE_GROOM", "HYGIENE_OWNER_RULES")}
+os.environ["HYGIENE_GROOM"] = "on"; os.environ["HYGIENE_OWNER_RULES"] = "on"
+try:
+    _log(_fails(71, 3) + _fails(72, 2))      # 71 stopped, 72 one attempt left, 73 never failed
+    r = RH.split([iss(71, "pack"), iss(72, "pack"), iss(73, "pack")], [], max_core=1)
+    assert r["startable"] == [72, 73] and r["stopped"] == [71], r
+    assert "#71 stopped" in RH.text(r) and "1 held" in RH.text(r), RH.text(r)
+    why = RH.reasons([iss(71, "pack"), iss(73, "pack")], [], 1)
+    assert "rule 11" in why[71] and why[73].startswith("startable"), why
+    assert RH.owner_line([iss(71, "pack"), iss(73, "pack")], [], 1).startswith("1 issue can run now of 2")
+    r = RH.split([iss(71, "core"), iss(74, "core")], [], max_core=1)      # a stopped core task takes no core slot from the next one
+    assert r["startable"] == [74] and r["core"] == [] and r["stopped"] == [71], r
+    assert RH.split([iss(71, "pack")], [pr(71, "owner-merge")], max_core=1)["owner"] == [71], "a merge-OK hold keeps its own name"
+    _sc = _RN.stall_counts([{**iss(71, "pack", body="do x\n\n## Acceptance\n- done\n"), "title": "t", "updatedAt": "2026-12-07T00:00:00Z", "author": {"login": "oren-study-bot", "is_bot": True}}])
+    assert "rule 11" in _sc["held"].get(71, "") and _sc["raw"] == 0, ("the stall alarm names the holder", _sc)
+    # F1 over two hours with free lanes: the stopped task has no clock, the normal one ages
+    _c6 = {"open": [{"number": n, "labels": [{"name": "ready-for-agent"}, {"name": "pack"}], "body": ""} for n in (71, 73)], "prs": []}
+    _only = {**_c6, "open": _c6["open"][:1]}
+    def _f1(cache, st, t): return H.SPECS["F1"]["fn"](H.snapshot(t, _rn2, st, cache=_cp.deepcopy(cache), conf={}, R=FreeR))
+    _s6, _s7 = {}, {}
+    _f1(_c6, _s6, now - 7200); assert abs(_f1(_c6, _s6, now) - 120) < .01 and set(_s6["ready_free"]) == {"73"}, _s6["ready_free"]
+    _f1(_only, _s7, now - 7200); assert _f1(_only, _s7, now) == 0.0, "only a stopped task = no ready wait"
+    # it counts again once rule 11 no longer stops it: the groomer off, or its attempts cleared; the clock starts then
+    os.environ["HYGIENE_GROOM"] = "off"
+    r = RH.split([iss(71, "pack")], [], max_core=1); assert r["startable"] == [71] and "stopped" not in r, r
+    assert _f1(_only, _s7, now + 600) == 0.0 and abs(_f1(_only, _s7, now + 1800) - 20) < .01, "ages from the moment it can start"
+    os.environ["HYGIENE_GROOM"] = "on"
+    assert _f1(_only, _s7, now + 2400) == 0.0, "stopped again: the clock is dropped"
+    _L.mark_decided(71, _log6.parent, now)      # the groomer's decision clears the attempts
+    r = RH.split([iss(71, "pack")], [], max_core=1); assert r["startable"] == [71] and "stopped" not in r, r
+    assert _f1(_only, _s7, now + 3000) == 0.0 and abs(_f1(_only, _s7, now + 3600) - 10) < .01
+finally:
+    for k, v in _env6.items(): os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    _log6.unlink(missing_ok=True) if _old6 is None else _log6.write_text(_old6, encoding="utf-8")
+print("ok #1832")
