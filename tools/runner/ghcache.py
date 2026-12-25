@@ -713,14 +713,15 @@ def _heal(new, prev):
         if o and "comments" in o: d["comments"] = o["comments"]; d.pop("comments_cut", None); o.get("comments_cut") and d.update(comments_cut=True)
     return new
 
-def _flat(node):
+def _flat(node, issue=False):
+    """issue=True (#5802, the open issues): a comment list with null entries, or empty with a count, is refused too; a PR keeps what it got, marked cut."""
     d = dict(node)
     if isinstance(d.get("labels"), dict): d["labels"] = [{"name": l["name"]} for l in _nn(d["labels"])]
     if "comments" in d and (d["comments"] is None or (isinstance(d["comments"], dict) and d["comments"].get("nodes") is None)):
         d["comments"] = {"nodes": [], "totalCount": 1}; d["_nocomments"] = True      # refused part: cut, healed from the cache
     if isinstance(d.get("comments"), dict):
         cs = d["comments"]; d["comments"] = _nn(cs)             # #3643: a null entry inside the list is dropped too
-        if len(d["comments"]) < len(cs.get("nodes") or []) or (cs.get("totalCount", 0) and not d["comments"]): d["_nocomments"] = True   # #5802: null entries, or a count without entries: refused too
+        if issue and (len(d["comments"]) < len(cs.get("nodes") or []) or (cs.get("totalCount", 0) and not d["comments"])): d["_nocomments"] = True   # #5802: null entries, or a count without entries: refused too
         if cs.get("totalCount", 0) > len(d["comments"]): d["comments_cut"] = True   # #637: only the last ones cached -> reads of comments go to gh
     if isinstance(d.get("commits"), dict):
         nodes = _nn(d["commits"])
@@ -903,7 +904,7 @@ def _gated_comments(run, nums):
         observe_gql(data)
         log_cost("refresh", cost); _SEEN["cost"] += cost or 0
         repo = data["repository"]
-        return {n: _flat({"comments": repo[f"i{n}"]["comments"]}) for n in nums if repo.get(f"i{n}")}
+        return {n: _flat({"comments": repo[f"i{n}"]["comments"]}, issue=True) for n in nums if repo.get(f"i{n}")}
     except (ValueError, KeyError, TypeError): return {}
 
 def _refetch_comments(run, opn, prev):
@@ -928,7 +929,7 @@ def _refetch_comments(run, opn, prev):
                 q = "query($o:String!,$r:String!){repository(owner:$o,name:$r){" + " ".join(f"i{x}:issue(number:{x}){{{_COMMENTS}}}" for x in part) + "} rateLimit{cost remaining limit resetAt}}"
                 got = _gql(run, ["gh", "api", "graphql", "-f", f"query={q}", "-f", f"o={o}", "-f", f"r={r}"], label="refresh-comments")["repository"]
                 for x in part:
-                    f = _flat({"comments": (got.get(f"i{x}") or {}).get("comments")})
+                    f = _flat({"comments": (got.get(f"i{x}") or {}).get("comments")}, issue=True)
                     if f.get("_nocomments"): continue
                     d = ask.pop(x); d.pop("_nocomments"); d.pop("comments_cut", None); d.update(f)
     except RuntimeError as e: note_error(f"comments query: {e}")         # GitHub fails now: the rest waits for the next refresh
@@ -1060,11 +1061,11 @@ def _refresh(run, now=None, run_owner=None):
     _SEEN.update(parts={}, cost=0, extra=0)
     repo = _query(run, True)
     prev = load() or {}
-    opn, cur = [_flat(i) for i in _nn(repo["open"])], repo["open"]["pageInfo"]
+    opn, cur = [_flat(i, issue=True) for i in _nn(repo["open"])], repo["open"]["pageInfo"]
     for _ in range(4):                                                  # > 100 open issues: next pages (issues only)
         if not cur.get("hasNextPage"): break
         page = _query(run, False, open_cur=cur["endCursor"], want_closed=False)["open"]
-        opn += [_flat(i) for i in _nn(page)]; cur = page["pageInfo"]
+        opn += [_flat(i, issue=True) for i in _nn(page)]; cur = page["pageInfo"]
     open_nums = {i["number"] for i in opn}
     gated = gated_issues(opn)
     if gated:                                                           # #911: reaction users only where an owner gate reads them

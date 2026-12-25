@@ -1634,5 +1634,8 @@ try:
     # the pinned questions issue keeps its own read (with reactions); refused there too -> asked again like the rest
     G.RUNS.joinpath("owner_q.json").write_text(json.dumps({"issue": 7}), encoding="utf-8")
     gh = _Refusing([7]); c = _r58(gh, _t58, fresh=True); assert gh.asked == [[7]] and c[7]["comments"] == _C58(7) and "comments_cut" not in c[7], gh.asked
+    # a PR whose comment list came back with a null entry keeps what it got, marked cut: never an older copy that hides a new verdict
+    _pp = G._heal([G._flat({**PRS[0], "comments": {"totalCount": 2, "nodes": [None, *_C58(20)]}})], [{"number": 20, "comments": _C58(1)}])[0]
+    assert _pp["comments"] == _C58(20) and _pp["comments_cut"], _pp
 finally: G.GAME = _g58; G.RUNS.joinpath("owner_q.json").unlink(missing_ok=True)
 print("ok #5802 refused comments are fetched again or counted")
