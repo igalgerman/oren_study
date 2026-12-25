@@ -53,4 +53,13 @@ assert names.index("Restore voice check state (#405)") < names.index("Voice chec
 for name in ("Voice check (#405)", "Save voice check state"):   # never an unrestored (empty) cache, never an empty state saved over a good one
     assert "steps.vcstate.outcome == 'success'" in if_of(by[name]), name
 assert "!cancelled()" in if_of(by["Voice check (#405)"])
+# #5761: the local check writes the same state, so it waits in the same queue, only from main, and never over a state that was not restored
+w = (pathlib.Path(__file__).resolve().parent.parent / ".github/workflows/voice-local.yml").read_text(encoding="utf-8")
+assert "github.ref == 'refs/heads/main' && 'voicecheck-main'" in w and "cancel-in-progress: false" in w
+assert "\n  push:" not in w and "pull_request" not in w, "only the daily run and a manual one"
+assert not re.search(r"upload-artifact|oren-pregen-nikud", w), "the nikud pairs of the real build never leave the machine (#5760)"
+names, by = steps_of(w)
+save = if_of(by["Save voice check state"])
+assert "steps.vcstate.outcome == 'success'" in save and "github.ref == 'refs/heads/main'" in save, save
+assert "github.ref == 'refs/heads/main'" in if_of(by["Local pronunciation check"]) and by["Measure only (a branch never writes to the site)"].rstrip().endswith("--local --measure")
 print("ok")

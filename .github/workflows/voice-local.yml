@@ -6,13 +6,11 @@ on:
   schedule:
     - cron: '23 1 * * *'
   workflow_dispatch:
-  push:
-    branches: [lane/5761]     # TEMPORARY: the first real measurement, removed before the PR is ready
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: ${{ github.ref == 'refs/heads/main' && 'voicecheck-main' || github.run_id }}   # main: one queue with the voicecheck job of deploy.yml, both write the same state
+  group: ${{ github.ref == 'refs/heads/main' && 'voicecheck-main' || 'voice-local-branch' }}   # main: one queue with the voicecheck job of deploy.yml, both write the same state
   cancel-in-progress: false
 jobs:
   local:
