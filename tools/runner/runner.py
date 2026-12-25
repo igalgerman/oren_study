@@ -50,7 +50,7 @@ from runner_spent import *   # #5047: spent_fresh, local_refuse, live_elsewhere,
 from runner_ci import *   # #5829: ci_verdict, ci_merge, parse_checks, pr_branch, run_branch, merge_only_done
 from runner_followup import *   # #5340: body_file, followup_write, followup_create
 from runner_samefile import *   # #5268: overlap_probe, files_going, pick_clashes, same_file_wait
-from runner_fixround import *   # #5600: fix_moot; #4033: fix_no_push_msg; #5913: shared_fix_wait
+from runner_fixround import *   # #5600: fix_moot; #5892: head_pass, fix_passed; #4033: fix_no_push_msg; #5913: shared_fix_wait
 from runner_fill import *   # #5402, #5527: the filler (once, fill_pass ...)
 from runner_groom import *   # #5182: groom_comments, groom_close_why; #5349: write_refs
 from runner_rerun import *   # #5487: _approver_rerun; skip_stat (#4444)
@@ -6226,6 +6226,7 @@ def process_locked(issue, where="local"):
         reviews = []
         plan = review_plan(issue["labels"], issue.get("title"), "", reff0)     # #1478: default (full review); the cloud review below re-plans from the diff
         if step == "merge" and polish0 and not plan["polish"]: post_polish(n, lane, pr, polish0)   # #1467: BLUE notes of the newer PASS-NOTES, once
+        passed = None                        # #5892: (head, review text) of a head that already has its PASS: no fix round, no second review
         rnd = free_bounces = 0               # #3230: rnd counts real fix rounds; a pre-check bounce ("no review was started") is no round (precheck.count_fix)
         _rounds = __import__("loops").fix_rounds(n, FIX_ROUNDS, RUNS)      # #4347 4A: after a REPAIR exactly ONE more fix round, then after_two_rounds parks
         while rnd < _rounds + 1:
@@ -6250,7 +6251,7 @@ def process_locked(issue, where="local"):
                 set_labels(n, remove=["in-progress"]); close_windows(n); return "DONE no change needed, no PR"
             if not pr: raise Blocked("worker said DONE but no open PR for #%d (lane/%d, the RESULT line's PR, or a PR body 'Fixes #%d')" % (n, n, n))
             mark_pass(n)                         # #2329: the PR is open: the lane is free at once (review, CI, tester and merge wait hold none); a FIX takes it back (clear_pass below)
-            if rnd == 1 and step != "fix":                   # #840: the review sees the up-to-date head (a main merge counts as reviewed, #344); a conflict is for the resolver
+            if rnd == 1 and step != "fix" and not passed:    # #840: the review sees the up-to-date head (a main merge counts as reviewed, #344); a conflict is for the resolver
                 try:
                     _p, _br, _repo = remote.pr_where(n, run=run)
                     with in_repo(_repo): mech_update(pr, _br or branch_of(n), log)
@@ -6273,11 +6274,15 @@ def process_locked(issue, where="local"):
                     plan = {**plan, "delta": __import__("rereview").delta_text(model_sha, reviewed["sha"], _dp, rred), "delta_patch": _dp}      # #3675: the patch also freezes the scope of the findings
                 except Exception as e: log_to(log, f"[runner] #2879 #{pr}: delta not read ({e!r}): full review"); plan = {**plan, "delta": __import__("rereview").delta_text(model_sha, reviewed["sha"], None)}
                 ran = plan
+            if rnd == 1 and step == "fix" and not tfail and (passed := head_pass(pr, log=log)): step = "review"      # #5892: the stored verdict is of an older head
             if rnd == 1 and step == "fix" and not has_points(red0):     # #2682: a fix round needs a VERDICT with points for the CURRENT head; none -> the review starts
                 if hp := head_fix_points(pr): red0 = hp
                 else: step = "review"; log_to(log, f"[runner] #2682 #{pr}: no review points for the current head: no fix round, the review starts")
             if rnd == 1 and step == "fix":         # #264: the head's red VERDICT is known: fix first, then review
                 rv = verdict = red0
+            elif passed:                           # #5892
+                reviewed["sha"], rv = passed; verdict = remote.verdict_from([rv])[0]; ran = {}; passed = None
+                skip_stat(n, lane, "same-head")
             elif step != "fix" and (same := skip_model_run(pr, reviewed["sha"], log, git_factory=lambda: loop_gate_git(n, pr, wt, log))):   # #4356: this exact head already has a review PASS in the log: no second review (the merge gate reads the same row); #4611: or it is only clean merges of main on an Opus-PASSed head (carried)
                 log_to(log, f"[runner] #4356 #{pr}: head {reviewed['sha'][:7]}: {same}: no new review" + (" (#4611: only main moved on the reviewed head)" if same == "main-merge" else ""))
                 skip_stat(n, lane, same)      # #4444
@@ -6371,6 +6376,7 @@ def process_locked(issue, where="local"):
             _pbr = run_branch(n, pr)   # #4033: the head branch of THIS run's PR, read by PR number
             _pm = fix_premerge(n, pr, _pbr, log=log); log_to(log, f"[runner] #4355 #{n}: main merged by script before the fix run: {_pm}")      # #4355: no model for a clean merge; the head moves here, so state_before is read after it
             _mdone = not tfail and merge_only_done(pr, _pm, rv or verdict, log)      # #5829: the only point was the conflict and main is already in: no fix model, no 'pushed no new commit'
+            _red_at = "" if rnd == 1 and step == "fix" else utc()      # #5892: a verdict of this run is newer than any PASS before it; a resumed one is not
             state_before = pr_state_live(pr)          # #4180: head + PR description + labels before the fix round (a body-only or label-only fix is progress)
             stat(n, lane, "review_fix", cause=fcause, sent=causes.sent_cause(verdict, main_red_checks()), tags=causes.point_tags(verdict), **me, review_model=plan["model"], **({"ci_rule": True} if precheck.ci_rule_fix(verdict) else {}))     # #2061: the FIX-SHARE line
             fm, fe = fix_rung(rnd, wm, eff, concrete=not tfail and concrete_fix(rv)); up = (fm, fe) != (wm, eff)     # #1654         # #716: one rung up per failed review/test
@@ -6406,6 +6412,9 @@ def process_locked(issue, where="local"):
             else:
                 out, res = staged_call("fix", n, agent, f"issue-{n}-fix" + ("" if rnd == 1 else str(rnd)), (narrow_brief(n, _fx_pts, _pbr, pr, pr_diff(pr), local=True) if _narrow else worker_prompt(n, lane, rv, bug="bug" in issue["labels"])), lane_cwd(n, wt, log, review=False), WORKER_TOOLS, d / f"worker{rnd + 1}.log", "RESULT:", n, "worker", fm, over=over, effort=fe)      # #2668: the local fix holds its lane: stage-<n> = fix
             if fix_moot(n, pr, verdict, res, state_before, reviewed["sha"], log):      # #5600: review, not STUCK (no no-push mark, no no-progress count)
+                stat(n, lane, "fix_done", cause=fcause, **{**me, "model": rung_name(fm, fe).rsplit("-", 1)[0], "effort": fe}, upgraded=up, **fix_info)
+                rnd -= bounced; step, tfail0 = "review", False; continue
+            if not tfail and (passed := fix_passed(pr, res, state_before, reviewed["sha"], _red_at, log)):      # #5892: nothing to push on a passed head: CI and merge, not STUCK
                 stat(n, lane, "fix_done", cause=fcause, **{**me, "model": rung_name(fm, fe).rsplit("-", 1)[0], "effort": fe}, upgraded=up, **fix_info)
                 rnd -= bounced; step, tfail0 = "review", False; continue
             if not res.startswith("RESULT: DONE"):

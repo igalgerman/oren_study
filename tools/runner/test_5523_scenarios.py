@@ -10,6 +10,7 @@ SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_do
 
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
 SCENARIOS += ("shared_pr_fix",)      # #5913
+SCENARIOS += ("approved_head",)      # #5892
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -601,6 +602,18 @@ def shared_pr_fix():
         CLOCK[0] += s
         assert CLOCK[0] < T0 + 3600, "the waiter never woke"
     assert [R.shared_fix_wait(n, 850, sleep=holder_pushes) for n in (702, 703)] == [True, False]   # 702 waited; the pushed head is free for 703
+
+def approved_head():
+    """#5892 (24 Dec): GitHub refused the PR comments and commits in the cache refresh; the kept comments ended with the FIX of an older head, so an approved head got a
+    fix round with nothing to push and ended STUCK. The cache leaves such a PR to GitHub, and the run reads the verdict of the head from GitHub before a fix round."""
+    said = lambda body, t: {"body": body, "createdAt": iso(t), "author": {"login": "igalgerman"}}
+    old = said(R.precheck.verdict_text(["CI check failed: tools"]), T0 - 9000)
+    pr = {"number": 9, "headRefOid": "a" * 40, "mergeable": "MERGEABLE", "updatedAt": iso(T0)}
+    cached = ghcache._heal([ghcache._flat({**pr, "comments": None, "commits": None})], [{"number": 9, "updatedAt": iso(T0 - 8000), "comments": [old]}])
+    assert R.resume_of(R.pr_resume_info(cached[0]))[0] == "fix", "the copy that misled the runner"
+    for f in ("comments", "commits"): assert ghcache._pick(cached, ["number", f]) is None, f
+    R.pr_rest.view = lambda *a, **k: (0, json.dumps({**pr, "commits": [{"committedDate": iso(T0 - 7200)}], "comments": [old, said("TEST: T0\nVERDICT: PASS", T0 - 3600)]}))
+    assert R.head_pass(9) == ("a" * 40, "TEST: T0\nVERDICT: PASS")
 
 def late_tester():
     """#5736: the merge-gap step named a PR as waiting for its tester; its lane run is gone and TEST: PASS comes later on the same head: the step merges it."""
