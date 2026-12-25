@@ -8,7 +8,7 @@ logs = []; W.log = logs.append
 # 1. ghcache: a tick read repeats from memory for MEMO_S; a write clears; nomemo and no-tick always read live
 n = {"c": 0}
 def raw(): n["c"] += 1; return 0, '[{"number":1}]'
-cmd = ["gh", "pr", "list", "--json", "number"]
+cmd = ["gh", "pr", "list", "--state", "closed", "--json", "number"]      # not an open list: that one is also shared on disk (#5777, test_repeat_reads.py)
 G._TICK.cap = 30; G._TICK.nomemo = False; G.memo_clear()
 for i in range(5): assert G.call(cmd, raw, now=1000.0 + i)[0] == 0
 assert n["c"] == 1, f"5 identical tick reads must start ONE gh, started {n['c']}"
