@@ -445,7 +445,8 @@
    "kind": "owner-only",
    "reason": "secret",
    "added": "2026-12-13T00:30:00Z",
-   "retired": "#3503: the owner said to skip this key (13 Dec); the console card is dropped"
+   "retired": "#3503: the owner said to skip this key (13 Dec); the console card is dropped",
+   "note": "a new key is made by an agent with tools/console_key.py CONSOLE_SUBSCRIBE_KEY (#5728), not with this script"
   },
   {
    "id": "3586",
@@ -525,7 +526,7 @@
    "reason": "secret",
    "secret": true,
    "added": "2026-12-13T17:30:00Z",
-   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script)"
+   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script); a new key is made by an agent with tools/console_key.py CONSOLE_WATCH_KEY (#5728), not with this script"
   },
   {
    "id": "3972",
