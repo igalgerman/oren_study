@@ -232,9 +232,37 @@ rc, out = give("1", clip_ok=False); assert rc == 0 and "Not copied" in out and g
 n = len(got)
 rc, out = give("3"); assert rc == 1 and "script_gate.py" in out and len(got) == n, out            # agent-kind: not the owner's, nothing copied
 assert give("4")[0] == 1 and give("nope")[0] == 1 and len(got) == n
-R.mark_gate_refused("3_x.py", "approver DENY: x", t / "bak"); rc, out = give("3"); assert rc == 0 and got[-1].endswith("--only 3 --yes"), out   # refused by the gate = his
+R.mark_gate_refused("3_x.py", "approver DENY: x", t / "bak"); rc, out = give("3"); assert rc == 0 and got[-1].endswith("--only 3"), out   # refused by the gate = his, and it keeps its own question (#5968)
 # a script that is not pending or not registered: the script itself
 assert R.one_command("4_x.py", registry=sd / "registry.json", cfg=cfg) == "P:/py.exe M:/repo/tools/owner_scripts/4_x.py"
 assert R.one_command("new.py", registry=sd / "registry.json", cfg=cfg) == "P:/py.exe M:/repo/tools/owner_scripts/new.py"
 assert subprocess.run([sys.executable, str(Path(R.__file__)), "--cmd"], capture_output=True).returncode == 2
 print("#3972 ok")
+
+# ---- #5968: --yes never answers for a money / privacy / gate-refused / waits (or secret / delete) script: its own question is still asked ----
+E8 = lambda i, **k: dict({"id": i, "file": f"{i}_x.py", "status": "pending", "kind": "owner-only", "reason": "settings", "added": "2026-12-06T00:00:00Z"}, **k)
+KINDS = {"money": dict(reason="money"), "privacy": dict(reason="privacy"), "delete": dict(reason="delete"), "gate": dict(reason="gate", gate_reason="never: test reason"),
+         "waits": dict(waits="a device first"), "secret": dict(reason="secret", secret=True), "gate at run time": dict(kind="agent", reason=None)}
+def one(reg, sid, yes=False, answer="n", refuse=None):
+    """One --only run on a fake registry -> (exit code, questions asked, scripts applied, printed text, the ready command)."""
+    t, sd, root, home = setup6(reg); asked = []; ran = []
+    if refuse: R.mark_gate_refused(refuse, "approver DENY: x", t / "bak")
+    def run(p, flags, cwd, env=None, interactive=False): ran.append((p.name, tuple(flags))); return R.run_script(p, flags, cwd, env)
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        rc = R.main(root=root, scripts_dir=sd, home=home, backup_root=t / "bak", ask=lambda q: asked.append(q) or answer, run=run, only=sid, yes=yes, cfg=cfg)
+    return rc, asked, [n for n, f in ran if not f], out.getvalue(), R.one_command(sid, registry=sd / "registry.json", cfg=cfg)
+for kind, extra in KINDS.items():
+    ref = "1_x.py" if kind == "gate at run time" else None
+    for reg8, sid in (([E8("1", **extra)], "1"), ([E8("1", **extra), E8("2", needs="1")], "2")):      # the script itself, and a plain one that needs it
+        rc, asked, ran, out, cmd = one(reg8, sid, yes=True, refuse=ref)
+        assert rc == 1 and ran == [] and "terminal" in out and "--yes" not in cmd and f"owner_run.py --only {sid}\n" in out, (kind, sid, rc, ran, out, cmd)
+        rc, asked, ran, out, cmd = one(reg8, sid, refuse=ref)
+        assert len(asked) == 1 and "1" in asked[0] and "[y/N]" in asked[0] and ran == [], (kind, sid, asked, ran)      # asked; n = not run
+        rc, asked, ran, out, cmd = one(reg8, sid, answer="y", refuse=ref)
+        assert rc == 0 and len(asked) == len(reg8) and "1_x.py" in ran, (kind, sid, asked, ran, out)
+# a plain settings script still takes --yes, with no question to the owner
+rc, asked, ran, out, cmd = one([E8("1")], "1", yes=True); assert rc == 0 and asked == [] and ran == ["1_x.py"] and cmd.endswith("--only 1 --yes"), (rc, asked, ran, out, cmd)
+# the gate's to-do card is written BEFORE the refusal is recorded (script_gate.py): the command of an agent-kind script has no --yes even then
+t, sd, root, home = setup6([E8("1", kind="agent", reason=None), E8("2", kind="pc-setting")])
+assert not any("--yes" in R.one_command(i, registry=sd / "registry.json", cfg=cfg) for i in "12")
+print("#5968 ok")
