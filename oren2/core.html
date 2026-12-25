@@ -1071,11 +1071,11 @@ const WORLDS=[
   {id:'add-5',lbl:'30+40',name:'עֲשָׂרוֹת',lesson:'3 עֲשָׂרוֹת וְעוֹד 4 עֲשָׂרוֹת הֵן 7 עֲשָׂרוֹת: ‎30 + 40 = 70.',gen:GA.tens},
   {id:'add-6',lbl:'34+5',name:'עֲשָׂרוֹת וַאֲחָדוֹת',lesson:'מוֹסִיפִים אֲחָדוֹת לָאֲחָדוֹת. הָעֲשָׂרוֹת נִשְׁאָרוֹת.',gen:GA.a21},
   {id:'add-7',lbl:'34+20',name:'מוֹסִיפִים עֲשָׂרוֹת',lesson:'מוֹסִיפִים עֲשָׂרוֹת לָעֲשָׂרוֹת. הָאֲחָדוֹת נִשְׁאָרוֹת.',gen:GA.a2t},
-  {id:'add-8',lbl:'37+5',name:'מַעֲבָר עֶשֶׂרֶת',lesson:'מַשְׁלִימִים לָעֶשֶׂרֶת הַבָּאָה, וּמוֹסִיפִים אֶת הַשְּׁאָר.',gen:GA.carry1},
+  {id:'add-8',lbl:'37+5',name:'מַעֲבָר עֲשֶׂרֶת',lesson:'מַשְׁלִימִים לָעֲשֶׂרֶת הַבָּאָה, וּמוֹסִיפִים אֶת הַשְּׁאָר.',gen:GA.carry1},
   {id:'add-9',lbl:'47+9',name:'הַטְּרִיק שֶׁל 9',lesson:'9 זֶה 10 פָּחוֹת 1. מוֹסִיפִים 10, וּמוֹרִידִים 1.',gen:GA.plus9},
   {id:'add-10',lbl:'23+45',name:'שְׁנֵי מִסְפָּרִים גְּדוֹלִים',lesson:'עֲשָׂרוֹת עִם עֲשָׂרוֹת, אֲחָדוֹת עִם אֲחָדוֹת.',gen:GA.a22},
-  {id:'add-11',lbl:'38+27',name:'גְּדוֹלִים עִם מַעֲבָר',lesson:'כְּשֶׁהָאֲחָדוֹת מַגִּיעוֹת ל-10 אוֹ יוֹתֵר, נוֹצֶרֶת עוֹד עֶשֶׂרֶת.',gen:GA.a22c},
-  {id:'add-12',lbl:'63+?=100',name:'הַשְׁלָמָה לְ-100',lesson:'מַשְׁלִימִים קֹדֶם לָעֶשֶׂרֶת הַבָּאָה, וְאַחַר כָּךְ עַד 100.',gen:GA.c100},
+  {id:'add-11',lbl:'38+27',name:'גְּדוֹלִים עִם מַעֲבָר',lesson:'כְּשֶׁהָאֲחָדוֹת מַגִּיעוֹת ל-10 אוֹ יוֹתֵר, נוֹצֶרֶת עוֹד עֲשֶׂרֶת.',gen:GA.a22c},
+  {id:'add-12',lbl:'63+?=100',name:'הַשְׁלָמָה לְ-100',lesson:'מַשְׁלִימִים קֹדֶם לָעֲשֶׂרֶת הַבָּאָה, וְאַחַר כָּךְ עַד 100.',gen:GA.c100},
   {id:'add-13',lbl:'38↓27',name:'חִבּוּר בִּמְאֻנָּךְ',lesson:'כּוֹתְבִים מִסְפָּר מֵעַל מִסְפָּר. מַתְחִילִים מֵהָאֲחָדוֹת, מִיָּמִין. אִם יוֹצֵא 10 אוֹ יוֹתֵר, כּוֹתְבִים אֶת הָאֲחָדוֹת וּמַעֲבִירִים 1 לָעֲשָׂרוֹת.',gen:GA.col2,col:1},
   {id:'add-14',lbl:'300+400',name:'מֵאוֹת',lesson:'3 מֵאוֹת וְעוֹד 4 מֵאוֹת הֵן 7 מֵאוֹת.',gen:GA.hund},
   {id:'add-15',lbl:'245↓138',name:'חִבּוּר בִּמְאֻנָּךְ עַד 1000',lesson:'אוֹתָהּ שִׁיטָה: אֲחָדוֹת, עֲשָׂרוֹת, מֵאוֹת. לֹא שׁוֹכְחִים לְהַעֲבִיר!',gen:GA.col3,col:1},
@@ -1083,18 +1083,18 @@ const WORLDS=[
  {id:'sub',in:'בִּמְעָרַת הַחִסּוּר',name:'מְעָרַת הַחִסּוּר',say:'מערת החיסור',bg:'cave',color:'#7a6fa8',op:'−',icon:()=>SPR.crystal,gd:'dwarf',gname:'גִּילִי הַכּוֹרֶה',
   intro:['אֲנִי גִּילִי הַכּוֹרֶה. הַמְּבַלְבֵּל כִּבָּה אֶת כָּל הַפָּנָסִים בַּמְּעָרָה.','כָּל חִסּוּר נָכוֹן מַדְלִיק פָּנָס!'],outro:['הַמְּעָרָה מוּאֶרֶת! אַתָּה כּוֹרֶה אֲמִיתִּי!'],units:[
   {id:'sub-0',lbl:'9−4',name:'חִסּוּר עַד 10',lesson:'מְחַסְּרִים = מוֹרִידִים. סוֹפְרִים כַּמָּה נִשְׁאֲרוּ.',gen:GS.to10},
-  {id:'sub-1',lbl:'17−5',name:'חִסּוּר עַד 20',lesson:'מוֹרִידִים רַק מֵהָאֲחָדוֹת. הָעֶשֶׂרֶת נִשְׁאֶרֶת.',gen:GS.nb20},
+  {id:'sub-1',lbl:'17−5',name:'חִסּוּר עַד 20',lesson:'מוֹרִידִים רַק מֵהָאֲחָדוֹת. הָעֲשֶׂרֶת נִשְׁאֶרֶת.',gen:GS.nb20},
   {id:'sub-2',lbl:'13−5',name:'חִסּוּר דֶּרֶךְ 10',lesson:'קֹדֶם יוֹרְדִים עַד 10, וְאַחַר כָּךְ מוֹרִידִים אֶת הַשְּׁאָר.',gen:GS.thru10},
   {id:'sub-3',lbl:'15−?=8',name:'מִשְׁפַּחַת תַּרְגִּילִים',lesson:'חִבּוּר וְחִסּוּר הֵם מִשְׁפָּחָה: ‎8 + 7 = 15, אָז ‎15 − 7 = 8.',gen:GS.s20},
   {id:'sub-4',lbl:'70−30',name:'חִסּוּר עֲשָׂרוֹת',lesson:'7 עֲשָׂרוֹת פָּחוֹת 3 עֲשָׂרוֹת הֵן 4 עֲשָׂרוֹת.',gen:GS.tens},
   {id:'sub-5',lbl:'48−5',name:'עֲשָׂרוֹת וַאֲחָדוֹת',lesson:'מוֹרִידִים אֲחָדוֹת מֵהָאֲחָדוֹת. הָעֲשָׂרוֹת נִשְׁאָרוֹת.',gen:GS.s21},
   {id:'sub-6',lbl:'76−30',name:'מוֹרִידִים עֲשָׂרוֹת',lesson:'מוֹרִידִים עֲשָׂרוֹת מֵהָעֲשָׂרוֹת. הָאֲחָדוֹת נִשְׁאָרוֹת.',gen:GS.s2t},
-  {id:'sub-7',lbl:'52−7',name:'חִסּוּר עִם מַעֲבָר',lesson:'יוֹרְדִים קֹדֶם עַד הָעֶשֶׂרֶת, וְאַחַר כָּךְ מוֹרִידִים אֶת הַשְּׁאָר.',gen:GS.borrow1},
+  {id:'sub-7',lbl:'52−7',name:'חִסּוּר עִם מַעֲבָר',lesson:'יוֹרְדִים קֹדֶם עַד הָעֲשֶׂרֶת, וְאַחַר כָּךְ מוֹרִידִים אֶת הַשְּׁאָר.',gen:GS.borrow1},
   {id:'sub-8',lbl:'63−9',name:'הַטְּרִיק שֶׁל 9',lesson:'מוֹרִידִים 10, וּמוֹסִיפִים 1 בַּחֲזָרָה.',gen:GS.minus9},
   {id:'sub-9',lbl:'76−34',name:'שְׁנֵי מִסְפָּרִים גְּדוֹלִים',lesson:'עֲשָׂרוֹת מֵעֲשָׂרוֹת, אֲחָדוֹת מֵאֲחָדוֹת.',gen:GS.s22},
   {id:'sub-10',lbl:'52−17',name:'גְּדוֹלִים עִם מַעֲבָר',lesson:'מוֹרִידִים קֹדֶם אֶת הָעֲשָׂרוֹת, וְאַחַר כָּךְ אֶת הָאֲחָדוֹת.',gen:GS.s22b},
   {id:'sub-11',lbl:'100−37',name:'חִסּוּר מִ-100',lesson:'מִ-100 מוֹרִידִים קֹדֶם עֲשָׂרוֹת, וְאַחַר כָּךְ אֲחָדוֹת.',gen:GS.from100},
-  {id:'sub-12',lbl:'52↓17',name:'חִסּוּר בִּמְאֻנָּךְ',lesson:'מַתְחִילִים מֵהָאֲחָדוֹת. אִם הַסִּפְרָה לְמַעְלָה קְטַנָּה מִדַּי, פּוֹרְטִים עֶשֶׂרֶת אַחַת לְ-10 אֲחָדוֹת.',gen:GS.col2,col:1},
+  {id:'sub-12',lbl:'52↓17',name:'חִסּוּר בִּמְאֻנָּךְ',lesson:'מַתְחִילִים מֵהָאֲחָדוֹת. אִם הַסִּפְרָה לְמַעְלָה קְטַנָּה מִדַּי, פּוֹרְטִים עֲשֶׂרֶת אַחַת לְ-10 אֲחָדוֹת.',gen:GS.col2,col:1},
   {id:'sub-13',lbl:'700−300',name:'מֵאוֹת',lesson:'7 מֵאוֹת פָּחוֹת 3 מֵאוֹת הֵן 4 מֵאוֹת.',gen:GS.hund},
   {id:'sub-14',lbl:'523↓186',name:'חִסּוּר בִּמְאֻנָּךְ עַד 1000',lesson:'אוֹתָהּ שִׁיטָה עִם מֵאוֹת. לִפְעָמִים פּוֹרְטִים פַּעֲמַיִם!',gen:GS.col3,col:1},
   {boss:true,id:'sub-boss',gen:mix([GS.thru10,GS.s22b,GS.minus9,GS.from100,GS.hund,GS.s22b])}]},
@@ -2321,7 +2321,7 @@ function hintData(q){
     if(res>=100&&l%100===0&&r%100===0)return {v:cap('מֵאוֹת וְעוֹד מֵאוֹת')+`<div class="bt">${baseTen(l,'#e8873a')}${baseTen(r,'#3a8fc4')}</div>`,s:[`${l/100} + ${r/100} = ${res/100}`,`${l} + ${r} = ?`]};
     if(res>=100){const H=(l-l%100)+(r-r%100),rest=l%100+r%100;return {v:cap('מֵאוֹת עִם מֵאוֹת')+`<div class="bt">${baseTen(l,'#e8873a')}${baseTen(r,'#3a8fc4')}</div>`,s:[`${l-l%100} + ${r-r%100} = ${H}`,`${H} + ${rest} = ?`]};}
     const small=Math.min(l,r),big=Math.max(l,r);
-    if(small<10&&big%10+small>=10){const up=tens(big)+10;return {v:cap('מַשְׁלִימִים לָעֶשֶׂרֶת הַבָּאָה')+`<div class="bt">${baseTen(big,'#e8873a')}${baseTen(small,'#3a8fc4')}</div>`,s:[`${big} + ${up-big} = ${up}`,`${up} + ${small-(up-big)} = ?`]};}
+    if(small<10&&big%10+small>=10){const up=tens(big)+10;return {v:cap('מַשְׁלִימִים לָעֲשֶׂרֶת הַבָּאָה')+`<div class="bt">${baseTen(big,'#e8873a')}${baseTen(small,'#3a8fc4')}</div>`,s:[`${big} + ${up-big} = ${up}`,`${up} + ${small-(up-big)} = ?`]};}
     const T=tens(l)+tens(r),O=l%10+r%10;let s;
     if(small>=10&&small%10===0)s=big%10?[`${tens(big)} + ${small} = ${tens(big)+small}`,`${tens(big)+small} + ${big%10} = ?`]:[`${big} + ${small} = ?`];
     else if(tens(l)&&tens(r))s=O?[`${tens(l)} + ${tens(r)} = ${T}`,`${l%10} + ${r%10} = ${O}`,`${T} + ${O} = ?`]:[`${tens(l)} + ${tens(r)} = ?`];
@@ -2398,7 +2398,7 @@ function colBorrow(st,c){st.tops[c]+=10;st.marks[c]=st.tops[c];let j=c+1;while(s
 function colHint(q,st){const c=st.c;
   if(q.op==='+'){const a=st.A[c]|0,b=st.B[c]|0,ci=st.carries[c]|0;if(c>=st.A.length&&c>=st.B.length)return cap('מוֹרִידִים אֶת הַ-1 לְמַטָּה');
     const s=a+b+ci;return steps([`${a} + ${b}${ci?' + 1':''} = ${s}`])+cap(s>=10?`כּוֹתְבִים ${L_(s%10)} וּמַעֲבִירִים 1`:`כּוֹתְבִים ${L_(s)}`);}
-  if(colNeedBorrow(st,c)){const old=st.tops[c];colBorrow(st,c);renderCol(q,st);return cap(`${L_(old)} קָטָן מ-${L_(st.B[c])} ← פּוֹרְטִים ${c===0?'עֶשֶׂרֶת':'מֵאָה'}`)+steps([`${st.tops[c]} − ${st.B[c]|0} = ?`]);}
+  if(colNeedBorrow(st,c)){const old=st.tops[c];colBorrow(st,c);renderCol(q,st);return cap(`${L_(old)} קָטָן מ-${L_(st.B[c])} ← פּוֹרְטִים ${c===0?'עֲשֶׂרֶת':'מֵאָה'}`)+steps([`${st.tops[c]} − ${st.B[c]|0} = ?`]);}
   return steps([`${st.tops[c]} − ${st.B[c]|0} = ?`]);}
 function renderCol(q,st){const box=$('#colw');if(!box)return;const W2=st.W;box.style.gridTemplateColumns=`repeat(${W2+1},var(--cw))`;let s='';const cell=(c2,cls='')=>`<div class="cc ${cls}">${c2}</div>`;
   s+=cell('','mk');for(let g=1;g<=W2;g++){const c=W2-g;const m=q.op==='+'?(st.carries[c]?'1':''):(st.marks[c]!=null?st.marks[c]:'');s+=cell(m,'mk'+(q.op==='+'?' cr':''));}
@@ -2538,7 +2538,7 @@ function lesson(lv){const u=lv.u;setScreen('sLearn',u.w.bg,()=>showWorld(u.w));
   for(let k=0;k<30&&(ex.hand||(ex.chk&&ex.chk.t==='pzleft'));k++)ex=u.gen(5);
   if(ex.k==='col'){btns.appendChild(next);stage.innerHTML=`<div class="lcap">דֻּגְמָה:</div><div class="colwrap" id="colw"></div><div class="hintbox" id="hint" hidden></div>`;const st=colInit(ex);renderCol(ex,st);
     next.onclick=()=>{if(st.c>=st.R.length)return start();const hb=$('#hint');hb.hidden=false;
-      if(ex.op==='−'&&colNeedBorrow(st,st.c)){const old=st.tops[st.c];colBorrow(st,st.c);hb.innerHTML=cap(`${L_(old)} קָטָן מ-${L_(st.B[st.c])} ← פּוֹרְטִים ${st.c===0?'עֶשֶׂרֶת':'מֵאָה'}`)+steps([`${st.tops[st.c]} − ${st.B[st.c]|0} = ${st.R[st.c]}`]);}
+      if(ex.op==='−'&&colNeedBorrow(st,st.c)){const old=st.tops[st.c];colBorrow(st,st.c);hb.innerHTML=cap(`${L_(old)} קָטָן מ-${L_(st.B[st.c])} ← פּוֹרְטִים ${st.c===0?'עֲשֶׂרֶת':'מֵאָה'}`)+steps([`${st.tops[st.c]} − ${st.B[st.c]|0} = ${st.R[st.c]}`]);}
       else hb.innerHTML=colHint(ex,st).replace('<b>?</b>',st.R[st.c]);
       colAdvance(ex,st,st.R[st.c],false);renderCol(ex,st);sfx.pop(st.c);tell(hb);
       if(st.c>=st.R.length){turn();burst(...center($('#colw')),24);}};return;}
