@@ -1,3 +1,4 @@
+// #5767 the produced music loops and background sounds, and the parent's pick between them and the quieter generated music, are checked here too.
 // #5766 the six produced feedback sounds (right, wrong, tap, confirm, star, win), on the real website (cf/dist/_worker.js + /sw.js):
 // the files (licence, size), the climbing scale, the old tone when a file fails, offline, the parent's old / new pick, and a walk of every screen.
 const L = require('./lib');
@@ -8,11 +9,13 @@ const { chromium } = require('playwright');
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i && !c ? ' — ' + i : ''));
 const DIR = path.join(L.ROOT, 'cf', 'public', 'sfx');
 const FILES = ['confirm', 'right', 'star', 'tap', 'win', 'wrong'].map(x => x + '.mp3');
+const LOOPS = ['music-boss', 'music-day', 'music-deep'].map(x => x + '.mp3'), BACK = ['birds', 'crickets', 'drip', 'hum', 'tick', 'waves', 'wind'].map(x => 'back-' + x + '.mp3');   // #5767
+const WAS = { map: .0324, valley: .0336, forest: .0325, cave: .0227, mount: .0345, sea: .0269, city: .0353, clock: .034, final: .035, boss: .0394 };   // #5767 rms of the generated music before it was made quieter
 const CALLS = { ok: 'right', no: 'wrong', pop: 'tap', yes: 'confirm', star: 'star', win: 'win' };   // the game's call -> its file
 (async () => {
   // ---- the files ----
   const on = fs.readdirSync(DIR).filter(f => f !== 'LICENSE.md').sort();
-  ok('the six sounds are files', on.join() === FILES.join(), on.join());
+  ok('the six sounds, the three music loops and the seven background sounds are files', on.join() === [...FILES, ...LOOPS, ...BACK].sort().join(), on.join());
   const size = on.reduce((a, f) => a + fs.statSync(path.join(DIR, f)).size, 0);
   ok('all sound files together are under 500 KB', size > 0 && size < 500 * 1024, size + ' bytes');
   const rows = fs.readFileSync(path.join(DIR, 'LICENSE.md'), 'utf8').split('\n').filter(x => x.startsWith('|')).map(x => x.split('|').map(y => y.trim()));
@@ -30,9 +33,9 @@ const CALLS = { ok: 'right', no: 'wrong', pop: 'tap', yes: 'confirm', star: 'sta
   const errs = [];
   const open = async (o = {}) => {
     const ctx = await b.newContext({ ...L.VIEWPORT, serviceWorkers: o.sw ? 'allow' : 'block' });
-    await ctx.addInitScript(() => { window.__noFamily = true; window.TAL_noHome = true; window.__started = [];
+    await ctx.addInitScript(() => { window.__noFamily = true; window.TAL_noHome = true; window.__started = []; const bufs = [], id = b => { if (!bufs.includes(b)) bufs.push(b); return bufs.indexOf(b); };
       // what really plays: every sample started and every tone, with its pitch
-      const P = AudioBufferSourceNode.prototype, s = P.start; P.start = function (...a) { if (this.buffer && this.buffer !== (window.OREN && OREN.A || {}).noise) window.__started.push({ secs: this.buffer.duration, rate: this.playbackRate.value }); return s.apply(this, a); };
+      const P = AudioBufferSourceNode.prototype, s = P.start; P.start = function (...a) { if (this.buffer && this.buffer !== (window.OREN && OREN.A || {}).noise) window.__started.push({ id: id(this.buffer), secs: this.buffer.duration, rate: this.playbackRate.value, loop: this.loop, ls: this.loopStart, le: this.loopEnd }); return s.apply(this, a); };
       const Q = OscillatorNode.prototype, t = Q.start; Q.start = function (...a) { window.__started.push({ osc: this.frequency.value }); return t.apply(this, a); }; });
     if (o.fail) await ctx.route('**/sfx/*', r => o.fail === 'junk' ? r.fulfill({ status: 200, contentType: 'audio/mpeg', body: 'not a sound' }) : r.fulfill({ status: 503, body: '' }));
     const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.dismiss());
@@ -77,7 +80,62 @@ const CALLS = { ok: 'right', no: 'wrong', pop: 'tap', yes: 'confirm', star: 'sta
     const nw = await press(1);
     ok('new: the six files are heard, and the game plays them again', nw.filter(x => x.secs).length === 6 && nw.length === 6 && isFile(await hear(p, 'win')), JSON.stringify(nw));
     await p.context().close(); }
-  { const p = await open({ fail: '503' }); await p.evaluate(() => TAL.parentPanel('parts')); ok('no files: no pick to offer', await p.locator('.sfxab').count() === 0); await p.context().close(); }
+  { const p = await open({ fail: '503' }); await p.evaluate(() => TAL.parentPanel('parts')); ok('no files: no pick to offer', await p.locator('.sfxab, .bgmab').count() === 0); await p.context().close(); }
+
+  // ---- #5767 music and background ----
+  const heard = (p, ms) => p.evaluate(async ms => { window.__started.length = 0; await new Promise(r => setTimeout(r, ms)); return window.__started.slice(); }, ms);
+  const world = (p, w) => p.evaluate(w => window.OREN.setScreen('sWorld', w, () => {}), w);
+  // (the background: its own switch; Chromium does not update the gain value of a bus on which nothing plays)
+  const level = p => p.evaluate(() => ({ mus: window.OREN.A.musicBus.gain.value, amb: window.__oren4.amb.on }));
+  const button = async (p, want) => { for (let i = 0; i < 3 && await p.evaluate(() => window.OREN.save.snd) !== want; i++) await p.evaluate(() => document.querySelector('#btnMusic').click()); };
+  const loops = x => x.filter(y => y.loop), oscs = x => x.filter(y => y.osc);
+  // the sound button's three states and the lowering under speech, the same for both picks
+  const states = async (p, what, isMusic) => {
+    await world(p, 'forest'); await button(p, 0); await button(p, 2); const on = await heard(p, 1500), a = await level(p);
+    await p.evaluate(() => window.OREN.duck(true)); await p.waitForTimeout(1500); const low = await level(p); await p.evaluate(() => window.OREN.duck(false)); await p.waitForTimeout(1500); const back = await level(p);
+    ok(what + ': music under speech goes down to about a third, the background is silent, both come back', a.mus > .1 && Math.abs(low.mus / back.mus - .35) < .03 && !low.amb && back.amb, JSON.stringify([a, low, back]));
+    await button(p, 1); await p.waitForTimeout(1500); const fx = await level(p), left = await p.evaluate(() => !!window.__oren4.mus.src || !!window.__oren4.mus.timer);
+    await button(p, 0); await p.waitForTimeout(900); const off = await level(p), none = await heard(p, 1500);
+    ok(what + ': the sound button is music and sounds, sounds only (with the background), quiet', isMusic(on) && fx.mus < .01 && !left && fx.amb && off.mus < .01 && !off.amb && !none.length, JSON.stringify([on.length, fx, left, off, none.length])); };
+
+  await Promise.all([   // independent pages, side by side
+  async () => { const p = await open();
+    await states(p, 'produced', x => loops(x).length === 1);
+    await button(p, 1); const kinds = {}; for (const w of ['meadow', 'valley', 'cave', 'mount', 'sea', 'city', 'clock']) { await p.evaluate(() => { window.__started.length = 0; }); await world(p, w); await p.waitForTimeout(1200); kinds[w] = await p.evaluate(() => window.__started.slice()); }
+    ok('the background of every world is a sound file, seven different ones', Object.values(kinds).every(x => x.some(y => y.secs) && !oscs(x).length) && new Set(Object.values(kinds).map(x => x[0] && x[0].id)).size === 7, JSON.stringify(kinds));
+    await button(p, 0); await world(p, 'meadow'); await button(p, 2); const seen = [loops(await heard(p, 900))[0] || await p.evaluate(() => window.__oren4.mus.src.what)];
+    for (const w of ['sea', 'valley']) { await world(p, w); await p.waitForTimeout(1000); }
+    const used = await p.evaluate(() => window.__started.filter(x => x.loop).map(x => [x.secs.toFixed(2), x.rate.toFixed(2)].join('@')));
+    ok('another world plays another loop or key, and only one loop is on', new Set(used).size === used.length && used.length >= 2 && !!seen.length, used.join());
+    const seam = await p.evaluate(async files => { const out = {}; for (const f of files) { const b = await new OfflineAudioContext(1, 1, 44100).decodeAudioData(await (await fetch('/sfx/' + f)).arrayBuffer()), d = b.getChannelData(0), S = window.__oren4.LOOP[f.replace('.mp3', '')];
+        const i = Math.round(S.from * 44100), j = Math.round((S.from + S.secs) * 44100), n = 4000; let ab = 0, aa = 0, bb = 0; for (let k = 0; k < n; k++) { const x = d[i + k], y = d[j + k]; ab += x * y; aa += x * x; bb += y * y; } out[f] = +(ab / Math.sqrt(aa * bb)).toFixed(3); } return out; }, LOOPS);
+    ok('a loop has no seam: the sound after its end is the sound at its start', Object.values(seam).every(x => x > .95), JSON.stringify(seam));
+    await p.context().close(); },
+
+  ...['pick', '503', 'junk'].map(how => async () => { const p = await open(how === 'pick' ? {} : { fail: how }); if (how === 'pick') await p.evaluate(() => { TAL.S().set.bgm = 'quiet'; });
+    const name = how === 'pick' ? 'quieter generated' : `the files do not load (${how}), generated`; await states(p, name, x => !loops(x).length && oscs(x).length > 3);
+    if (how === 'pick') { const l = await p.evaluate(async () => { const v = []; for (const t of Object.keys(window.__oren4.THEMES)) v.push([t, (await window.__oren4.renderAudio('music', t, 8)).rms]); return v; });
+      // the loudness of every theme before #5767, measured with the same call
+      ok('the generated music is clearly quieter than it was (at most 60%)', l.every(([t, x]) => x > 0 && x <= .6 * WAS[t]), JSON.stringify(l)); }
+    await p.context().close(); }),
+
+  async () => { const p = await open({ sw: true });
+    await p.evaluate(async () => { await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready; for (let i = 0; i < 50 && !navigator.serviceWorker.controller; i++) await new Promise(r => setTimeout(r, 100)); });
+    await p.context().setOffline(true); await p.reload(); await L.noCoach(p); await p.waitForFunction(() => window.__oren4.SF.done, null, { timeout: 20000 });
+    const got = await p.evaluate(async fs => { const bad = []; for (const f of fs) { try { const r = await fetch('/sfx/' + f); if (!r.ok) bad.push(f); } catch (e) { bad.push(f); } } return bad; }, on);
+    await p.evaluate(() => { window.OREN.save.snd = 0; }); await world(p, 'sea'); await button(p, 2); const x = await heard(p, 2500);
+    ok('offline after a reload: every sound file is there, the loop and the background play', !got.length && loops(x).length === 1 && x.some(y => y.secs && !y.loop) && !oscs(x).length, got.join() + JSON.stringify(x)); await p.context().close(); },
+
+  async () => { const p = await open(); await p.evaluate(() => { window.OREN.save.snd = 0; TAL.parentPanel('parts'); });
+    const row = p.locator('.popt.bgmab'), B = row.locator('button');
+    ok('the parent panel has the quiet / produced music pick, produced is chosen', await B.count() === 2 && /on/.test(await B.nth(1).getAttribute('class')) && !/on/.test(await B.nth(0).getAttribute('class')), '');
+    const press = async i => { await p.evaluate(() => { window.__started.length = 0; }); await B.nth(i).click(); await p.waitForTimeout(2500); return p.evaluate(() => window.__started.slice()); };
+    const q = await press(0); ok('quiet: the generated music is heard with the sound off, and saved as a setting', !loops(q).length && oscs(q).length > 5 && await p.evaluate(() => JSON.parse(localStorage.getItem('oren4-v1')).set.bgm) === 'quiet' && /on/.test(await B.nth(0).getAttribute('class')), JSON.stringify(q.length));
+    const n = await press(1); ok('produced: the loop and a background sound are heard', loops(n).length === 1 && n.some(y => y.secs && !y.loop), JSON.stringify(n));
+    await p.waitForTimeout(7000); const end = await p.evaluate(() => [!!window.__oren4.mus.src, window.__oren4.amb.on, window.OREN.save.snd]);
+    ok('the sample ends by itself and the kid\'s sound button is as it was', end.join() === 'false,false,0', end.join());
+    await press(1); await p.evaluate(() => window.OREN.showMap()); await p.waitForTimeout(1300); const lv = await level(p);
+    ok('leaving the panel ends the sample', !(await p.evaluate(() => !!window.__oren4.mus.src)) && lv.mus < .01 && !lv.amb, JSON.stringify(lv)); await p.context().close(); }].map(f => f()));
 
   ok('no page errors', !errs.length, errs.slice(0, 3).join(' | '));
 

@@ -13,7 +13,7 @@ man=(pub/'manifest.webmanifest').read_text(encoding='utf-8')
 i192=base64.b64encode((pub/'icon-192.png').read_bytes()).decode()
 i512=base64.b64encode((pub/'icon-512.png').read_bytes()).decode()
 sw=(pub/'sw.js').read_text(encoding='utf-8')
-sfx={'/sfx/'+f.name:base64.b64encode(f.read_bytes()).decode() for f in sorted((pub/'sfx').glob('*.mp3'))}   # #5766 the feedback sounds
+sfx={'/sfx/'+f.name:base64.b64encode(f.read_bytes()).decode() for f in sorted((pub/'sfx').glob('*.mp3'))}   # #5766 the feedback sounds, #5767 music and background
 # offline mode on the website only: register the service worker (this copy of the page is never used in Claude or file://)
 REG="<script>if('serviceWorker' in navigator&&location.protocol==='https:')addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));</script>"
 k=html.rindex('</body>');html=html[:k]+REG+html[k:]
