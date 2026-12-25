@@ -6,11 +6,11 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "late_tester")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "queued_ci", "late_tester")
 
-SCENARIOS += ("held_cards",)      # #5953
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
 SCENARIOS += ("shared_pr_fix",)      # #5913
+SCENARIOS = ("held_cards",) + SCENARIOS      # #5953
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -177,6 +177,20 @@ def pc_sleep():
     found = [(r, "t", False) for r in ("STALE", "BEHIND", "PACE", "UNDERUSE")]
     rules = lambda since: [r for r, _, _ in UA.after_sleep(found, CLOCK[0] - since, CLOCK[0])]
     assert rules(60) == ["UNDERUSE"] and rules(3600) == ["STALE", "UNDERUSE"] and rules(86400) == ["STALE", "BEHIND", "PACE", "UNDERUSE"], [rules(60), rules(3600), rules(86400)]
+
+def held_cards():
+    """#5953 (25 Dec 04:07): three merge cards made by the WAITS-NO-CARD step were held for the 09:00 round, and the alarm still called them missing."""
+    import owner_q as OQ, owner_auto, nocard_fix as NF
+    OQ.AUTO_HOME = Path(tempfile.mkdtemp()); owner_auto.approve(home=OQ.AUTO_HOME, gate_open=True)
+    CLOCK[0] = calendar.timegm((2026, 12, 25, 2, 7, 0))
+    def card(n): assert isinstance(OQ.post(f"#{n}", f"QUESTION: merge OK for PR {n}?", gates=(n,)), OQ.Held); return f"PR #{n}: merge-OK card asked"
+    NF._real = lambda: dict(read=None, find_pr=lambda n: n, ask_pr=card, give_back=None, asked_about=None)
+    text = "WAITS-NO-CARD (board): 3 issue(s) wait for the owner but have no open question or merge card for 16 min: #5668, #5770, #5818. Action: create the card or correct the label/reason."
+    W.names_alarm_send(text); W.join_bg()
+    assert OQ.held_issues() == {5668, 5770, 5818} and not alarm_keys(), (OQ.held_issues(), WORLD.alarms)
+    CLOCK[0] += 6 * 3600      # 10:07: the round never posted them
+    W.names_alarm_send(text); W.join_bg()
+    assert alarm_keys() == ["WAITS-NO-CARD board"], WORLD.alarms
 
 def usage_reset():
     WORLD.week = 99.5; WORLD.week_reset = CLOCK[0] + 1800
@@ -569,19 +583,22 @@ def flicker_alarm():
         W.gov_agent_tick()
     assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
 
-def held_cards():
-    """#5953 (25 Dec 04:07): three merge cards made by the WAITS-NO-CARD step were held for the 09:00 round, and the alarm still called them missing."""
-    import owner_q as OQ, owner_auto, nocard_fix as NF
-    OQ.AUTO_HOME = Path(tempfile.mkdtemp()); owner_auto.approve(home=OQ.AUTO_HOME, gate_open=True)
-    CLOCK[0] = calendar.timegm((2026, 12, 25, 2, 7, 0))
-    def card(n): assert isinstance(OQ.post(f"#{n}", f"QUESTION: merge OK for PR {n}?", gates=(n,)), OQ.Held); return f"PR #{n}: merge-OK card asked"
-    NF._real = lambda: dict(read=None, find_pr=lambda n: n, ask_pr=card, give_back=None, asked_about=None)
-    text = "WAITS-NO-CARD (board): 3 issue(s) wait for the owner but have no open question or merge card for 16 min: #5668, #5770, #5818. Action: create the card or correct the label/reason."
-    W.names_alarm_send(text); W.join_bg()
-    assert OQ.held_issues() == {5668, 5770, 5818} and not alarm_keys(), (OQ.held_issues(), WORLD.alarms)
-    CLOCK[0] += 6 * 3600      # 10:07: the round never posted them
-    W.names_alarm_send(text); W.join_bg()
-    assert alarm_keys() == ["WAITS-NO-CARD board"], WORLD.alarms
+def queued_ci():
+    """#5829 (24 Dec): the CI checks of a reviewed PR wait in GitHub's queue for 3 hours: five tasks were marked 'CI timed out' that day. The real CI wait keeps
+    waiting until GitHub's own auto-merge lands the PR."""
+    sha, t0 = "a" * 40, CLOCK[0]
+    def gh(*a, **k):
+        done = CLOCK[0] - t0 > 3 * 3600
+        if a[:2] == ("pr", "checks"): return 8, '[{"name":"tests","bucket":"pending"}]'
+        return 0, json.dumps({"state": "MERGED" if done else "OPEN", "mergeable": "MERGEABLE", "headRefOid": sha})
+    for k, v in {"gh": gh, "run": lambda *a, **k: (0, ""), "carry_main_moves": lambda pr, br, wt, sha, log=None: sha, "merge_ok_wait": lambda *a, **k: None, "merge_block": lambda *a, **k: "",
+                 "mech_update": lambda *a, **k: (0, "", ""), "APPROVER_NOTICE": lambda *a, **k: None}.items(): setattr(R, k, v)
+    R.ghcache.pr_rollup = lambda *a, **k: None
+    __import__("review_log").head_covered = lambda *a, **k: True
+    time.sleep = lambda s: CLOCK.__setitem__(0, CLOCK[0] + s)
+    rc, out = R._ci_integrate(5829, "", R.RUNS / "x.log", None, sha, 9, "lane/5829")
+    assert rc == 0 and CLOCK[0] - t0 > 3 * 3600, (rc, out, CLOCK[0] - t0)
+    assert "still queued or running" in (R.RUNS / "x.log").read_text(encoding="utf-8"), "the long wait is written in the run log"
 
 def shared_pr_fix():
     """#5913 (25 Dec): one PR fixed six issues; each got its own fix run on the one branch and they stalled, STUCK after 60 silent minutes."""
