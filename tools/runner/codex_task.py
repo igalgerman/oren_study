@@ -721,6 +721,7 @@ def main(argv=None, env=None, settings=None):
                 for what, ok in rows: env.say(("PASS " if ok else "FAIL ") + what)
                 return 0 if all(ok for _, ok in rows) else 1
             if a.mode == "handback": return handback_only(env, cfg, a.issue, a.model, a.effort, a.workspace)
+            if why := __import__("placement").why_not("codex", HERE / ".runs"): raise Refused(why)      # #5323
             return run_task(env, cfg, a.issue, a.mode, a.model, a.effort, STANDING if a.standing else a.quote, a.minutes)
     except (Refused, OSError, ValueError) as e:
         env.say(f"RESULT: FAILED {e}")
