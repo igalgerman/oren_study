@@ -82,7 +82,9 @@ function mainPage() {
     console.log(`sent texts vs main: ${before.size} before, ${now.size} now, ${gone} gone, ${added} new`);
     // later changes may change what is sent on purpose; the change that moved the words into the list may not
     if (!main.listOnMain) ok('the sent-text list is identical to main (static lists and math set)', before.size > 500 && !gone && !added, `${gone} gone, ${added} new`);
-  } else ok('main is readable for the before/after comparison', process.env.GITHUB_ACTIONS !== 'true', 'no origin/main');
+  } else {   // the exported game-only tree has no repository at all (.github/workflows/game-only.yml): nothing to compare with; a checkout in CI must reach main
+    const repo = fs.existsSync(path.join(L.ROOT, '..', '.git'));
+    ok('main is readable for the before/after comparison', !repo || process.env.GITHUB_ACTIONS !== 'true', 'no origin/main'); }
 
   // walk every screen, on a stopped clock: each screen gets the same game time on a fast and on a loaded machine, so the same lines every run
   await p.clock.pauseAt(new Date('2026-03-02T11:00:00'));
