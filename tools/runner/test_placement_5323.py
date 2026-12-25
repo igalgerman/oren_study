@@ -185,7 +185,7 @@ for kw in (dict(me="server"), dict(me="server", down=True)):
     assert not hc_calls, "nothing is asked, killed or started"
 # owner workers of another machine: no tab here is no news (never stale, never gone)
 seen = []; real = OT.reconcile; W.importlib = types.SimpleNamespace(reload=lambda m: m)
-OT.reconcile = lambda ws, terms, now: seen.append(terms) or []; OT.governor_tick = lambda *a, **k: None
+OT.reconcile = lambda ws, terms, now, **k: seen.append(terms) or []; OT.governor_tick = lambda *a, **k: None
 import startup; startup._cache = lambda *a: {"open": [], "closed": [], "prs": []}
 W.windows = lambda: rows; W.OQ = types.SimpleNamespace(open_list=lambda: [])
 for me, known in (("pc", False), ("server", True)):
