@@ -66,7 +66,49 @@ const say = (t, n) => V.reading(t, n, WORDS), forms = (t, n) => say(t, n).map(x 
   const ear = V.ear({ python: 'python3', env: { ...process.env, PYTHONPATH: D } });
   ok('voicelocal.py: the sounds of each reading, in order', (await ear.target(['אָ', 'בָּ'])).join() === '<אָ>,<בָּ>');
   const err = await ear.target(['boom']).then(() => '', e => e.message); ok('voicelocal.py: an error says its type only', /ValueError/.test(err) && !/secret|boom/.test(err), err);
-  ok('voicelocal.py: goes on after an error', (await ear.target(['ג'])).join() === '<ג>'); ear.close(); fs.rmSync(D, { recursive: true, force: true });
+  ok('voicelocal.py: goes on after an error', (await ear.target(['ג'])).join() === '<ג>'); ear.close();
+  /* the speech model: a fake faster_whisper that takes only what the real one takes; it hears the clip's own bytes */
+  fs.writeFileSync(path.join(D, 'faster_whisper.py'), `import io
+class Seg:
+    def __init__(s, t): s.text = t
+class WhisperModel:
+    n = 0
+    def __init__(s, name, *, device="auto", compute_type="default", cpu_threads=0): WhisperModel.n += 1; assert "/" in name
+    def transcribe(s, audio, *, language=None, task="transcribe", beam_size=5, temperature=0.0, condition_on_previous_text=True):
+        assert isinstance(audio, io.BytesIO) and language == "he" and WhisperModel.n == 1
+        return iter([Seg(" " + w) for w in audio.read().decode().split()]), None
+`);
+  const ear2 = V.ear({ python: 'python3', env: { ...process.env, PYTHONPATH: D } });
+  ok('voicelocal.py: a clip gives the sounds of all its parts, the model is loaded once', (await ear2.hear(Buffer.from('sifʁat gadol'))) === 'sifʁat gadol' && (await ear2.hear(Buffer.from('ken'))) === 'ken'); ear2.close(); fs.rmSync(D, { recursive: true, force: true });
+  /* 8. the real command on a fake site: measure first, then check, store and list; the output holds counts and short ids only */
+  const http = require('http'), cp = require('child_process'), GOODMARK = 'שלום', V0 = 'he-IL-Chirp3-HD-Kore';
+  const cli = async (badHeard, args) => { const H = fs.mkdtempSync(path.join(os.tmpdir(), 'vlh-')), seen = { try: [], fix: [], review: null, other: [] };
+    const clips = { [T1]: BAD, [GOODMARK]: 'ʃalom', 'ספרת': badHeard }, SAID = [T1, GOODMARK].map(t => ({ t, v: V0, r: 0.9 }));
+    const srv = http.createServer((q, a) => { const u = new URL(q.url, 'http://x'), t = u.searchParams.get('t'); let b = ''; q.on('data', d => b += d).on('end', () => {
+      const J = o => { a.setHeader('content-type', 'application/json'); a.end(JSON.stringify(o)); }, A = x => { a.setHeader('content-type', 'audio/mpeg'); a.end(x); };
+      if (u.pathname === '/api/tts') { if (!q.headers['x-cache-only'] || !clips[t]) { a.statusCode = 404; return J({ ok: false }); } return A(clips[t]); }
+      if (u.pathname === '/api/tts/try') { seen.try.push(t); return A(GOOD); }
+      if (u.pathname === '/api/tts/fix' && q.method === 'POST') { const o = JSON.parse(b); seen.fix.push(o); clips[o.t] = GOOD; return J({ ok: true, changed: 1 }); }
+      if (u.pathname === '/api/tts/listen/data') return J({ votes: {}, choose: [], marks: [{ t: GOODMARK, v: V0, r: 0.9, ok: true, at: 1 }, { t: 'ספרת', v: V0, r: 0.9, ok: false, at: 1 }] });
+      if (u.pathname === '/api/tts/review' && q.method === 'POST') { seen.review = JSON.parse(b); return J({ ok: true }); }
+      seen.other.push(u.pathname); J({ ok: true }); }); });
+    await new Promise(r => srv.listen(0, '127.0.0.1', r));
+    const w = (f, o) => { f = path.join(H, f); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof o === 'string' ? o : JSON.stringify(o)); };
+    w('.cache/oren-pregen/said.json', SAID); w('.cache/oren-pregen/said.kind', 'real');
+    w('.cache/oren-pregen-nikud/pairs.json', { key: 'k', pairs: [{ t: T1, v: V0, r: 0.9, n: N1 }, { t: GOODMARK, v: V0, r: 0.9, n: 'שָׁלוֹם' }, { t: 'ספרת', v: V0, r: 0.9, n: 'סִפְרַת' }] });
+    w('py/phonikud/__init__.py', 'M = ' + JSON.stringify({ ...IPA, 'שָׁלוֹם': 'ʃalˈom' }) + '\ndef phonemize(t, **k): return M[t]\n');
+    w('py/faster_whisper.py', 'class S:\n    def __init__(s, t): s.text = t\nclass WhisperModel:\n    def __init__(s, *a, **k): pass\n    def transcribe(s, f, **k): return [S(f.read().decode())], None\n');
+    const env = { ...process.env, HOME: H, USERPROFILE: H, PYTHONPATH: path.join(H, 'py'), SITE: 'http://127.0.0.1:' + srv.address().port, VOICE_PY: 'python3' };
+    for (const k of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'CLOUDFLARE_API_TOKEN', 'GITHUB_STEP_SUMMARY']) delete env[k];
+    const c = cp.spawn(process.execPath, [path.join(L.ROOT, 'cf', 'tools', 'voicecheck.js'), ...args], { env }); let out = ''; c.stdout.on('data', d => out += d); c.stderr.on('data', d => out += d);
+    const code = await new Promise(r => c.on('exit', r)); srv.close(); let priv = null; try { priv = JSON.parse(fs.readFileSync(path.join('~/.oren/'.replace('~', H), 'voicecheck-local.json'), 'utf8')); } catch (e) {}
+    fs.rmSync(H, { recursive: true, force: true }); return { out, code, seen, priv }; };
+  const [run1, run2, run3] = await Promise.all([cli('sifʁut', ['--local']), cli('sifʁat', ['--local']), cli('sifʁut', ['--local', '--measure'])]);
+  ok('--local: the measurement passes, the wrong clip is made again in another form and stored', run1.code === 0 && /measure: PASS/.test(run1.out) && run1.seen.try[0] === 'ספרת הָאֲחָדוֹת' && run1.seen.fix.length === 1 && run1.seen.fix[0].only['האחדות'] === 'הָאֲחָדוֹת', run1.out + JSON.stringify(run1.seen));
+  ok('--local: both numbers are the first line of the parent\'s review page', run1.seen.review && /1 מתוך 1/.test(run1.seen.review[0].n) && /0 מתוך 1/.test(run1.seen.review[0].n) && run1.seen.review[0].st === 'ok', JSON.stringify(run1.seen.review));
+  ok('--local: a measurement that fails changes no clip and lists none, only its numbers are shown', run2.code === 1 && /measure: FAIL/.test(run2.out) && !run2.seen.try.length && !run2.seen.fix.length && run2.seen.review && run2.seen.review.length === 1 && run2.seen.review[0].st === 'bad', run2.out + JSON.stringify(run2.seen));
+  ok('--measure: numbers in the private file, nothing written to the site', run3.code === 0 && run3.priv && run3.priv.bad === 1 && run3.priv.caught === 1 && run3.priv.good === 1 && run3.priv.alarms === 0 && !run3.seen.fix.length && !run3.seen.review, run3.out + JSON.stringify(run3.priv));
+  ok('output: counts and short ids only, no Hebrew and no sounds', [run1, run2, run3].every(r => r.out && !/[\u0590-\u05FF]|ʃ|ʁ|sif/.test(r.out)), run1.out + run2.out + run3.out);
   for (const x of res) console.log(x);
   const f = res.filter(x => x.startsWith('FAIL')).length; console.log(`RESULT voicelocal ${res.length - f} ${f}`); process.exit(f ? 1 : 0);
 })().catch(e => { console.log('FAIL crashed ' + e.stack); console.log('RESULT voicelocal 0 1'); process.exit(1); });

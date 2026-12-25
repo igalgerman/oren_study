@@ -1,16 +1,32 @@
 #!/usr/bin/env python3
 """#5761 the two local tools of the pronunciation checker (started by voicelocal.js), one JSON line in, one out:
   {"target": [nikud, ...]} -> {"out": [IPA, ...]}   phonikud (open, rules only, no model)
-  {"hear": <clip, base64>} -> {"out": IPA}          a local open speech model
+  {"hear": <clip, base64>} -> {"out": IPA}          faster-whisper with an open Hebrew speech-to-IPA model (VOICE_EAR = another one, or a folder)
+The model files are downloaded once; after that nothing is fetched.
+Needs: python 3.12 (phonikud), pip install phonikud==0.4.1 faster-whisper==1.2.1
 Nothing leaves this machine. An error answers {"err": <its type>}, never a text."""
 import base64
+import io
 import json
+import os
 import sys
+
+EAR = os.environ.get("VOICE_EAR") or "thewh1teagle/whisper-heb-ipa-large-v3-turbo-ct2"
+_ear = None
 
 
 def target(words):
     from phonikud import phonemize
     return [phonemize(w, use_expander=False) for w in words]
+
+
+def hear(clip):
+    global _ear
+    if _ear is None:
+        from faster_whisper import WhisperModel
+        _ear = WhisperModel(EAR, device="cpu", compute_type="int8")
+    parts, _ = _ear.transcribe(io.BytesIO(clip), language="he", beam_size=5, temperature=0.0, condition_on_previous_text=False)
+    return " ".join(p.text.strip() for p in parts)
 
 
 def main():

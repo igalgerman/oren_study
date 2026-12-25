@@ -17,7 +17,7 @@
            node oren2/cf/tools/voicecheck.js --pages   only apply choices + update the listening page and the review
            node oren2/cf/tools/voicecheck.js --again   check every sentence again
            node oren2/cf/tools/voicecheck.js --report  no network: coverage + static findings over every sentence (#405)
-           node oren2/cf/tools/voicecheck.js --local            #5761 every Hebrew clip against the author's nikud, by local models only (voicelocal.js)
+           node oren2/cf/tools/voicecheck.js --local            #5761 every Hebrew clip against the author's nikud, by local models only (voicelocal.js); acts only after --measure passed
            node oren2/cf/tools/voicecheck.js --local --measure  the same check on the clips the parent marked: PASS or FAIL here, the numbers in ~/.oren/voicecheck-local.json
    Runs in CI after pregen (deploy.yml, #405), state kept in the Actions cache: every sentence gets checked over the days.
    #570: the full check runs once a day (a second run that day only applies choices + updates the pages) and stops
@@ -265,8 +265,9 @@ async function review() {
   const L = Object.values(S.items).filter(x => ['ok', 'fix', 'bad'].includes(x.st)).map(x => { const f = found(x), note = (x.note || '').split(MARK)[0];
     return { t: x.t, n: x.n || x.t, st: x.st, note: f ? note + MARK + f : note, v: x.v, r: x.r }; });
   const order = { bad: 0, fix: 1, ok: 2 }; L.sort((a, b) => order[a.st] - order[b.st]);
+  const m = S.measure; if (m) L.unshift({ t: '', n: `הבודק המקומי מול הסימונים שלך: ${m.pass ? 'עבר' : 'לא עבר'}. תפס ${m.caught} מתוך ${m.bad} שגויים, אזעקות שווא ${m.alarms} מתוך ${m.good} תקינים`, st: m.pass ? 'ok' : 'bad', note: '' });   // #5761
   const { status, j } = await call('/api/tts/review', L); S.writes++; save();
-  log(`review: ${L.length} sentences (${status} ${j && j.ok ? 'ok' : 'failed'}) → ${SITE}/api/tts/review`);
+  log(`review: ${L.length - (m ? 1 : 0)} sentences (${status} ${j && j.ok ? 'ok' : 'failed'}) → ${SITE}/api/tts/review`);
 }
 
 /* one sentence: blind listen (twice when something differs), compare with the intended reading */
@@ -340,7 +341,9 @@ async function local() {
   if (!pairs.length) { log('local check: no nikud pairs on this machine: run pregen.js --collect first'); process.exitCode = 1; return; }
   const nik = VL.nikudOf(pairs), ear = VL.ear(), T0 = Date.now(), late = () => MAX_MIN && Date.now() - T0 > MAX_MIN * 60000; S.local = S.local || {};
   try {
-    if (arg('--measure')) return await measureLocal(nik, ear);
+    if (arg('--measure')) { await measureLocal(nik, ear); return; }
+    /* only a checker that passed against the parent's marks may change or list clips; its pass holds until the checker changes (the clips it mends are no evidence any more) */
+    if (!(S.measure && S.measure.pass && S.measure.by === checker())) { S.measure = await measureLocal(nik, ear); save(); if (!S.measure || !S.measure.pass) { await review(); return; } }
     const he = SAID.filter(x => x.v.startsWith('he-') && nik(x.t)), sig = x => sid(nik(x.t)), C = {}; let tries = 0, n = 0;
     const Q = he.filter(x => { const o = S.local[id(x)]; return arg('--again') || !o || o.n !== sig(x) || o.st === 'wait'; });
     log(`local check: ${Q.length} to hear of ${he.length}`);
@@ -354,6 +357,7 @@ async function local() {
     const { j } = await call('/api/tts/listen/data?marks'); if (j) await pages(j.votes || {}, j.marks || []); await review();   // the failed ones: on the parent's pages
   } finally { ear.close(); }
 }
+const checker = () => sid(['voicelocal.js', 'voicelocal.py'].map(f => fs.readFileSync(path.join(__dirname, f), 'utf8')).join() + (process.env.VOICE_EAR || ''));
 /* the parent's marks against the local check: the numbers and the clips go to a private file only */
 async function measureLocal(nik, ear) {
   const { j } = await call('/api/tts/listen/data?marks'); if (!j) { log('measure: the site did not answer'); process.exitCode = 1; return; }
@@ -361,7 +365,8 @@ async function measureLocal(nik, ear) {
   for (const x of L) { const n = nik(x.t); if (!n) continue; const r = await VL.checkClip(x.t, n, WORDLIST, localIo(ear, x, false)); if (r.st !== 'none') rows.push({ id: sid(x.t), good: x.good, passed: r.st === 'ok', words: r.words, extra: r.extra, unknown: r.unknown }); }
   const m = VL.measure(rows), dir = '~/.oren/'.replace('~', os.homedir()), file = path.join(dir, 'voicecheck-local.json'); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...m, marks: L.length, judged: rows.length, rows }, null, 1));
-  log(`measure: ${m.pass ? 'PASS' : 'FAIL'} (the numbers: ${file})`); if (!m.pass) process.exitCode = 1;
+  log(`measure: ${m.pass ? 'PASS' : 'FAIL'} (the numbers: ${arg('--measure') ? file : 'the review page'})`); if (!m.pass) process.exitCode = 1;
+  return { ...m, by: checker() };
 }
 if (!MAIN) module.exports = { clipOf, localIo, voteScope, variants, diff, todo, lint, report, sweepDue, mayCall, countCall, sweepNote, qday, sigOf, reviewData, seed, bump, S };
 else (async () => {
