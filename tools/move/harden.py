@@ -83,7 +83,7 @@ class Hardening:
 
     def read(self, rel):
         try: return (self.root / rel).read_text(encoding="utf-8")
-        except FileNotFoundError: return None
+        except (FileNotFoundError, NotADirectoryError): return None      # a home of /dev/null holds no files (#5260)
 
     def write(self, rel, text):
         p = self.root / rel; p.parent.mkdir(parents=True, exist_ok=True)
@@ -197,7 +197,9 @@ class Hardening:
             new = [l for l in have if l not in known and l.split()[0] in admins and l.split()[1] in trusted]
             undo = f"sudo sed -i '{len(known) + 1},$d' /{EXPECTED}"      # the added lines are the last ones
             for l in have:
-                if l not in known and l not in new: print("NOTE unexpected SSH key in authorized_keys of {}: {}".format(*l.split()))
+                if l not in known and l not in new:
+                    print("NOTE unexpected SSH key in authorized_keys of {}: {}. ".format(*l.split())
+                          + f"Next: check the key; if it is right, delete /{EXPECTED} and run this again (else its login raises the alarm)")
         if text is None or new:
             self.file(EXPECTED, "".join(f"{l}\n" for l in known + new), "expected logins: " + ", ".join(new), undo)
 

@@ -314,10 +314,19 @@ out = s.harden()
 assert s.files()["etc/factory-harden/expected_logins"] == before + f"adam {ROOT_FP}\n", out
 assert f"NOTE unexpected SSH key in authorized_keys of adam: {NEW_FP}" in out and "UNDO: sudo sed -i '3,$d'" in out, out
 assert alarms(s, ("adam", ROOT_FP)) == [] and alarms(s, ("adam", NEW_FP)) == ["adam"]
-assert "nothing to change" in s.harden()
+out = s.harden(); assert "nothing to change" in out
+assert "check the key; if it is right, delete /etc/factory-harden/expected_logins and run this again" in out, "#5260: the NOTE names the way out"
+(s.root / "etc/factory-harden/expected_logins").unlink()
+assert "NOTE unexpected" not in s.harden() and alarms(s, ("adam", NEW_FP)) == [], "the way out works"
 
 # a group member with no account does not stop the run
 s = Server(); s.admins = ["gone"]; base = s.run
 s.run = lambda a: (2, "") if a == ["getent", "passwd", "gone"] else base(a)
 s.harden()
+
+# #5260: an admin whose home is /dev/null has no keys; the run goes on and installs the login watch
+s = Server(); s.admins = ["svc"]; s.put("dev/null", ""); base2 = s.run
+s.run = lambda a: (0, "svc:x:1001:1001::/dev/null:/bin/sh\n") if a == ["getent", "passwd", "svc"] else base2(a)
+s.harden()
+assert "etc/cron.d/factory-login-watch" in s.files() and "svc" not in s.files()["etc/factory-harden/expected_logins"]
 print("ok")
