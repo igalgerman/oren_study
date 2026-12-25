@@ -226,6 +226,7 @@ STATE_FILES = {
     "topics.json": call("topics", "_load"),
     "trends.state.json": call("trends", "_load"),
     "usage_review.json": call("usage_review", "load"),
+    "reviewer_eval.json": call("reviewer_eval", "load_state"),   # #5905
     "usage_by_entity.json": _usage_by_entity,
     "mission.json": call("mission", "load_state"),
     "goals.json": call("goal", "load_state"),
@@ -462,6 +463,7 @@ OTHER["codex.json"] = "#4087: the Codex user's settings, written by the owner's 
 OTHER[".claude.json"] = "#5605: not runner state: Claude Code's own file of answered dialogs; harden.py only reads its remoteDialogSeen flag; a missing or bad file is named as a missing step"
 OTHER["gate_refused_hash.json"] = "#4119: {script file: sha256 its refusal mark was made for}, read with a default; a bad file means the marks stay (never dropped); a missing file or entry drops only the old mark of a pinned pc-setting script (#4196)"
 OTHER["task_trigger.json"] = "#4352: {seen, sent, alarmed: event key -> epoch; fail_since, fail_alarmed: the pass-failed clock (#4370); hand: {issue: epoch it was handed to the executor, #5068, one at a time}}, read with a default; a missing or bad file means each event may send its task one more time"
+OTHER["reviewer_eval_cases.json"] = "#5905: the fixed eval cases, a committed repo file (not under .runs), checked by test_reviewer_eval.py"
 OTHER["p0_watch.json"] = "#4371: {issue number: {since, reason, alerted}}, read with a default; a missing or bad file restarts each P0 two-hour clock"
 OTHER["task_watch.json"] = "#4352: the watched groups, owner-edited list in the repo (not a run state), read by task_trigger.load_cfg; a bad file stops the trigger step with one log line"
 OTHER["codex.lock"] = "#4087: a lock file (one Codex start at a time), no content to read"

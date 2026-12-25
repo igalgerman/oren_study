@@ -6,8 +6,9 @@ On the server, as root (the factory user is in no admin group), with the factory
     python3 -B ~factory/factory/a/tools/move/harden.py --user factory              does it, prints what it changed; a second run prints `nothing to change`
 It turns off password logins over SSH (root gets in by key only), closes incoming ports but SSH (older ufw allow rules stay and are listed),
 turns on automatic security updates (prints how to undo) and starts the login watch (cron, every minute: `harden.py --watch`).
-Expected logins = this user and root, each with the SSH keys it has at the FIRST run, kept in /etc/factory-harden/expected_logins (root's file,
-so the factory user cannot add to it). After you add a key on purpose: delete that file and run again.
+Expected logins = this user, root and the admin users (#5652: the members of the groups sudo / admin), each with the SSH keys it has at the FIRST run,
+kept in /etc/factory-harden/expected_logins (root's file, so the factory user cannot add to it). A later run adds an admin user only with a key
+that is already on the list, never a new key. After you add a key on purpose: delete that file and run again.
 Root with no key in authorized_keys: the run says MISSING (nobody gets in as root over SSH); add the key, delete that file, run again.
 #5605 The alarm reaches the owner with the PC off: the server itself pushes it (owner_push.py: the phone push through a local session, and the console
 card). The run says MISSING when the factory user's Claude settings lack the phone push or remote control. When the push cannot go from here (the factory
@@ -98,6 +99,14 @@ class Hardening:
     def home(self, user): return self.ok(["getent", "passwd", user]).strip().split(":")[5].lstrip("/")
 
     def keys(self, user): return fingerprints(self.read(f"{self.home(user)}/.ssh/authorized_keys") or "")
+
+    def admins(self):
+        """#5652: the members of the admin (sudo) groups that have an account, without the factory user and root."""
+        found = []
+        for group in ("sudo", "admin"):
+            rc, out = self._run(["getent", "group", group])
+            if rc == 0: found += out.strip().split(":")[3].split(",")
+        return [u for u in dict.fromkeys(found) if u and u not in (self.user, "root") and self._run(["getent", "passwd", u])[0] == 0]
 
     def push_missing(self):
         """#5605: what the server's own phone push needs from the factory user's Claude Code -> the missing steps."""
@@ -203,6 +212,24 @@ class Hardening:
             undo = f"sudo cp /{BACKUP} /{AUTO}"
         self.file(AUTO, UPDATES, "unattended-upgrades: security updates install by themselves", undo)
 
+    def expected_logins(self, keys):
+        """Written at the first run: a key added later is a stranger until the owner says otherwise. A later run only adds an admin
+        user's login with a key that is already on the list (#5652: a server hardened before admin users were listed)."""
+        text = self.read(EXPECTED)
+        known = (text or "").splitlines()
+        admins = self.admins()
+        have = list(dict.fromkeys([f"{self.user} {k}" for k in keys] + [f"root {k}" for k in self.root_keys]
+                                  + [f"{u} {k}" for u in admins for k in self.keys(u)]))
+        if text is None: new, undo = have, None
+        else:
+            trusted = {l.split()[-1] for l in known if l.split()}
+            new = [l for l in have if l not in known and l.split()[0] in admins and l.split()[1] in trusted]
+            undo = f"sudo sed -i '{len(known) + 1},$d' /{EXPECTED}"      # the added lines are the last ones
+            for l in have:
+                if l not in known and l not in new: print("NOTE unexpected SSH key in authorized_keys of {}: {}".format(*l.split()))
+        if text is None or new:
+            self.file(EXPECTED, "".join(f"{l}\n" for l in known + new), "expected logins: " + ", ".join(new), undo)
+
     def apply(self):
         keys = self.keys(self.user)
         if not keys: raise Failed(f"{self.user} has no SSH key in authorized_keys: passwords off would lock you out. Nothing changed.")
@@ -216,12 +243,7 @@ class Hardening:
         self.firewall()
         self.auto_upgrades()
         self.root_keys = self.keys("root")
-        known = (self.read(EXPECTED) or "").splitlines()
-        for user, k in [(self.user, k) for k in keys] + [("root", k) for k in self.root_keys] if known else []:
-            if f"{user} {k}" not in known: print(f"NOTE unexpected SSH key in authorized_keys of {user}: {k}")
-        if self.read(EXPECTED) is None:      # written once: a key added later is a stranger until the owner says otherwise
-            known = [(self.user, k) for k in keys] + [("root", k) for k in self.root_keys]
-            self.file(EXPECTED, "".join(f"{u} {k}\n" for u, k in known), "expected logins: " + ", ".join(f"{u} {k}" for u, k in known))
+        self.expected_logins(keys)
         if "systemd-journal" not in self.ok(["id", "-nG", self.user]).split():
             self.do(f"{self.user} may read the login log", ["usermod", "-aG", "systemd-journal", self.user])
             self.undo.append(f"sudo gpasswd -d {self.user} systemd-journal")
