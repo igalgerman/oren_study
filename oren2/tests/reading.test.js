@@ -90,6 +90,26 @@ const STUB = () => {
   await p.evaluate(() => window.OREN.showMap()); await L.sleep(400);
   ok('🔊 on the home bubble', await p.locator('#sHome .hbub2 .rdb').count() === 1);
   // 8. the parent's reading setting is "עזרה בקריאה" (#613, tests/readhelp.test.js); the sentence level still moves by itself
+  const wordPrompts = await p.evaluate(() => {
+    const O = window.OREN, T = window.TAL;
+    T.S().rd.lvl = 3;
+    const results = [];
+    for (const mode of ['try', 'alone', 'read']) {
+      O.save.set.rh = { m: mode };
+      for (const [word, full] of [['צִפּוֹר', 'ציפור'], ['מִטָּה', 'מיטה']]) {
+        T.quiz({ id: 'read-wp', title: 'אֵיזוֹ תְּמוּנָה?', bg: 'city', back: () => {}, n: 1, gen: () => ({
+          pr: `<div class="bigw">${word}</div><div class="qq">אֵיזוֹ תְּמוּנָה מַתְאִימָה לַמִּלָּה?</div>`,
+          opts: ['🐦', '🛏️'], ans: word === 'צִפּוֹר' ? 0 : 1, cls: 'picb', key: word
+        }) });
+        results.push({ mode, full, bare: T.plainHe(word), said: window.__fullSpell(O.sayNow) });
+      }
+    }
+    return results;
+  });
+  for (const { mode, full, bare, said } of wordPrompts) {
+    ok(`#6026 ${mode}: initial prompt for ${full}`, said.includes('איזו תמונה מתאימה למילה?') &&
+      (mode === 'read' ? said.includes(full) : !said.includes(full) && !said.includes(bare)), said);
+  }
   ok('no JS errors', !errs.length, errs.slice(0, 3).join(' | '));
   await stories(b);
   await ownWords(b);
