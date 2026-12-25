@@ -4346,7 +4346,7 @@ def remote_review_prompt(n, pr, round1="", plan=None):
             f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Then post ONE comment on the PR (`gh pr comment {pr} --repo {cur_repo()} --body-file <file>`, "
             "file in your scratch dir). The runner reads ONLY that comment: put the verdict on its own line starting with VERDICT: (no backticks). "
             + SKILL_NOTE_CLOUD + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1, n, pr)
-            + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else "") + plan.get("delta", "") + one_context_block(n, pr, plan) + TOKEN_NOTE)
+            + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else "") + plan.get("delta", "") + TOKEN_NOTE + one_context_block(n, pr, plan))
 
 def one_context_block(n, pr, plan):
     """#4858 A/B (config review_one_context, default off): '' = today's prompt. On: one context, the Acceptance list + diff pasted (a delta review: no full diff). Never raises."""
@@ -4560,9 +4560,9 @@ def hand_review_note(pr, head, n, plan, how, since=None):
 
 @staged("review")
 def remote_review(n, pr, round1, start, get_verdict, sleep, clock, timeout_s=3600, poll_s=60, ended=None, task=None, backoff=None):
-    """#134: the reviewer as a cloud session; get_verdict() = remote.review_status of this round. -> (comment, VERDICT line) like agent(); '' line = none.
-    backoff (#289): the sleep for the start retries (default sleep; the poll sleep is aligned to the minute)."""
-    task = (task or remote_review_prompt(n, pr, round1)).removesuffix(TOKEN_NOTE) + TOKEN_NOTE
+    """Wait for this cloud review's verdict. Return (comment, verdict line); backoff defaults to the poll sleep."""
+    task = task or remote_review_prompt(n, pr, round1)
+    if TOKEN_NOTE not in task: task += TOKEN_NOTE
     with starts.for_pr(pr):                        # #5885: the starts count on this PR's head
         s = start(n, task, CFG.get("main_checkout", "."))
         for wait in REVIEW_START_RETRY_S:          # #322: a transient start failure (timeout) is retried, never a local reviewer
