@@ -92,7 +92,7 @@ function judge(words, heard, limit = LIMIT) {
     if (best.cost - r.cost >= 0.75 * p.length) { best = r; missing.push(i); } else gone[i] = false; });
   P.forEach((p, i) => { if (p !== null && !gone[i] && best.err[i] >= limit) wrong.push(i); });
   const extra = best.gap.filter(n => n >= 3).length, unknown = P.filter(p => p === null).length;
-  return { ok: !missing.length && !wrong.length && !extra && !!H.length, wrong, missing, extra, unknown };
+  return { ok: !missing.length && !wrong.length && !extra && !!H.length, err: best.err, gaps: best.gap, lens: [P.reduce((n, p) => n + (p || '').length, 0), H.length], wrong, missing, extra, unknown };
 }
 
 /* ---- 3. the measurement against the parent's marks: rows {good, passed} ---- */
@@ -129,7 +129,7 @@ async function checkClip(t, n, dict, io) {
   const words = reading(t, n, dict), flat = await io.target(words.flatMap(x => x.n || [])); let k = 0;
   const T = targets(words, words.map(x => x.n && x.n.map(() => flat[k++]))), test = async b => judge(T, await io.hear(b));
   const live = await io.clip(); if (!live) return { st: 'none', words: [] };
-  const r = await test(live), out = st => ({ st, words: [...new Set([...r.wrong, ...r.missing])].sort((a, b) => a - b).map(i => words[i].w), extra: r.extra, unknown: r.unknown });
+  const r = await test(live), out = st => ({ st, words: [...new Set([...r.wrong, ...r.missing])].sort((a, b) => a - b).map(i => words[i].w), extra: r.extra, unknown: r.unknown, dbg: r });
   if (r.ok) return out('ok'); if (!io.make) return out('wait');
   for (const only of retryForms(words, r)) { const b = await io.make(put(t, only)); if (!b) return out('wait');
     if (!(await test(b)).ok) continue;
