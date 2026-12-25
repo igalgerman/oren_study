@@ -371,6 +371,7 @@ async function evCached(env,u,now,make){const q=new URLSearchParams(u.search);q.
    each run the full prune (1.65M rows_read a day). The upsert claims the slot only when the stored time is over an hour old; no row back = another isolate has it. */
 async function evPrune(env,now){evPruneAt=now;try{if(!(await env.DB.prepare("INSERT INTO meta(k,v) VALUES('evprune',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(meta.v AS INTEGER)<=? RETURNING v").bind(String(now),now-36e5).first()))return;}catch(e){return;}
  try{await env.DB.prepare("DELETE FROM meta WHERE k>='raw:' AND k<?").bind('raw:'+new Date(now-14*864e5).toISOString().slice(0,10)).run();}catch(e){}/* #5391 */
+ try{await env.DB.prepare("DELETE FROM meta WHERE k>='lq:' AND k<?").bind('lq:'+new Date(now).toISOString().slice(0,13)).run();}catch(e){}/* #6019 */
  try{await env.DB.prepare('DELETE FROM evlog WHERE at<?').bind(now-EVKEEP*864e5).run();}catch(e){}try{await shotPrune(env,now);}catch(e){}}
 const evDay=(t,tz)=>new Date(t-tz*6e4).toISOString().slice(0,10);
 function evSummary(rows,days,now,all){const tz0=rows.length?+rows[rows.length-1].tz||0:0,from=evDay(now-(days-1)*864e5,tz0),D={},S={};
@@ -428,14 +429,19 @@ async function evRaw(req,env,u){if(!(await evAuth(req,u,env)))return J({error:'u
    if(full)break;}}
  if(!full&&scanned<3000)next=null;else if(!full)next=last+'.'+(asc?999999:0);/* scan cap: go on after the last row read */
  return J(since!=null?{ev:R,next,top}:{ev:R,next});}
+/* #6019 devices that are not connected share one hourly budget of log uploads, in characters (each request counts as at least LOGQ_MIN); a full one answers 429 and the game
+   keeps its events and sends them later. One statement counts and takes, and writes nothing when the budget is full. A connected device has no such limit. */
+const LOGQ=5e6,LOGQ_MIN=1e4;
+async function logQuota(env,n,now){const c=Math.max(LOGQ_MIN,n),lim=+env.LOG_QUOTA||LOGQ;
+ return !!(await env.DB.prepare("INSERT INTO meta(k,v) VALUES('lq:'||?1,?2) ON CONFLICT(k) DO UPDATE SET v=CAST(meta.v AS INTEGER)+?2 WHERE CAST(meta.v AS INTEGER)+?2<=?3 RETURNING v").bind(new Date(now).toISOString().slice(0,13),c,lim).first());}
 async function evlog(req,env,u){const now=Date.now();
  if(req.method==='GET'&&!(await evAuth(req,u,env)))return J({error:'unauthorized'},401);/* #675 no read of the play log without a key */
- if(u.pathname==='/api/log'){if(req.method!=='POST')return J({error:'method'},405);if(!(await famOk(req,env)))return J({error:'device'},401);const t=await req.text();if(t.length>600000)return J({error:'too big'},413);let o;
+ if(u.pathname==='/api/log'){if(req.method!=='POST')return J({error:'method'},405);const dev=await famDev(req,env);if(!dev&&await famEnforced(env))return J({error:'device'},401);const t=await req.text();if(t.length>600000)return J({error:'too big'},413);let o;
   try{o=JSON.parse(t);if(!o||!isId(String(o.fam))||!/^[a-z0-9]{4,16}$/.test(String(o.sid))||!Array.isArray(o.ev)||(!o.ev.length&&!(Array.isArray(o.sh)&&o.sh.length))||o.ev.length>EVMAX)throw 0;}catch(e){return J({error:'bad request'},400);}
   if(JSON.stringify(o.ev).length>64000)return J({error:'too big'},413);const sh=shotClean(o.sh);/* #462 screenshots ride in this row */
   let ev=o.ev.map(evClean).filter(Boolean);if(!ev.length&&!sh.length)return J({error:'bad request'},400);/* #1602 a screenshot may come alone (ev:[]) */
   for(const e of ev)if(e.osid!==undefined&&!/^[a-z0-9]{4,16}$/.test(e.osid))delete e.osid;/* #5926 an older session's id has the shape of a session id */
-  if(!env.DB)return J({error:'no db'},503);await evInit(env);
+  if(!env.DB)return J({error:'no db'},503);await evInit(env);if(!dev&&!(await logQuota(env,t.length,now)))return J({error:'later'},429);
   if(o.dup&&ev.length){/* #1602 dup:1 = some of these events may have been stored by a page-hide beacon: skip the ones already there (same session, same event id) */
    const own=e=>String(e.osid||o.sid),want=new Set(ev.map(own)),have=new Set();
    for(const sd of [...want].slice(0,8)){/* #5926 one read per session: at most 8 of them */const R=((await env.DB.prepare(sd===String(o.sid)?'SELECT sid,ev FROM evlog WHERE at>=? AND sid=?':'SELECT sid,ev FROM evlog WHERE at>=? AND (sid=? OR ev LIKE ?)').bind(now-3*864e5,sd,...(sd===String(o.sid)?[]:['%%"osid":"'+sd+'"%%'])).all()).results)||[];/* only the last 3 days are looked at (the index on at) */

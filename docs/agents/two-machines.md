@@ -64,6 +64,7 @@ Setup, once, on the server from the factory's checkout: `sudo python3 tools/move
 It refuses, changing nothing, when the factory user could read the data anyway (in the `play-data`, `root` or `disk` group, or sudo without a password).
 
 Not done on the server: no tasks or red alarms are filed from the health check or the reviews (that user has no GitHub login), and nothing tells anyone when a job fails (`systemctl list-timers 'play-data-*'`, `journalctl -u 'play-data-*'`).
+**Its code does not update by itself** (#6019): the jobs run the version put there at setup. To move it to the newest main, the owner runs the setup command with `--update` (`--check --update` first: it says from which version to which).
 When the factory is back on the PC, its watchdog runs the jobs there as before; the server's timers keep running until switched off (`sudo systemctl disable --now play-data-{archive,digest,health,review,weekly}.timer`).
 
 ## What does not work after the first move

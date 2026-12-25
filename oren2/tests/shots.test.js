@@ -18,7 +18,7 @@ function fakeD1() {
     async first() { log.push(sql); return db.prepare(sql).get(...a) || null; } }; };
   return { db, log, prepare: st, exec: async sql => { db.exec(sql); } };
 }
-const WR = /^\s*(INSERT|UPDATE|DELETE|REPLACE)/i;
+const WR = { test: s => /^\s*(INSERT|UPDATE|DELETE|REPLACE)/i.test(s) && !/meta(\(k,v\) VALUES\('| WHERE k>=')lq:/.test(s) };   // #6019 the hourly upload budget and its clean-up are not the batch's write
 const JPG = 'data:image/jpeg;base64,' + Buffer.alloc(900, 7).toString('base64');
 (async () => {
   const m = await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href);

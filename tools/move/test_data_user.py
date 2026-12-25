@@ -17,7 +17,7 @@ JOBS = ("archive", "digest", "health", "review", "weekly")
 class Server:
     def __init__(self):
         self.root = Path(tempfile.mkdtemp(prefix="server-")); self.users = {"factory": {"factory"}}; self.sudo = ""; self.claude = True
-        self.changes, self.owner, self.enabled = [], {}, set()
+        self.changes, self.owner, self.enabled = [], {}, set(); self.main, self.head = "a" * 40, ""
     def p(self, path): return self.root / str(path).lstrip("/")
     def put(self, path, text, mode=0o644):
         p = self.p(path); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8"); p.chmod(mode); return p
@@ -33,7 +33,12 @@ class Server:
         if argv[0] == "chown": self.owner[argv[-1]] = argv[1].split(":")[0]; return 0, ""
         if argv[:3] == ["runuser", "-u", U]:
             rest = argv[4:]
-            if rest[:2] == ["git", "clone"]: self.put(rest[-1] + "/.git/HEAD", "ref"); self.changes.append(line); return 0, ""
+            if rest[:2] == ["git", "clone"]: self.put(rest[-1] + "/.git/HEAD", "ref"); self.head = self.main; self.changes.append(line); return 0, ""
+            if rest[:3] == ["git", "-C", D.CODE]:
+                if rest[3] == "ls-remote": return 0, self.main and f"{self.main}\trefs/heads/main\n"
+                if rest[3] == "rev-parse": return 0, self.head + "\n"
+                if rest[3] == "fetch": self.changes.append(line); return 0, ""
+                if rest[3] == "checkout": self.head = rest[-1]; self.changes.append(line); return 0, ""
             if rest[0] == "sh": return (0, "/usr/local/bin/claude") if self.claude else (1, "")
         if argv[:2] == ["systemctl", "daemon-reload"]: return 0, ""
         if argv[:2] == ["systemctl", "is-enabled"]: return (0, "enabled") if argv[2] in self.enabled else (1, "disabled")
@@ -68,6 +73,19 @@ assert s.mode(D.KEY) == 0o600 and s.owner[D.KEY] == U and "abc" not in out, out
 assert s.mode(PARENT) == 0o600 and s.owner[PARENT] == U and "parent-xyz" not in out, out
 before = (s.files(), list(s.changes))
 assert "nothing to change" in s.setup() and (s.files(), s.changes) == before
+# 3b. #6019: the jobs run the version put there by this command: no unit fetches code, a newer main changes nothing until --update
+for job in JOBS:
+    unit = s.p(f"/etc/systemd/system/play-data-{job}.service").read_text(); assert "git" not in unit and "ExecStartPre" not in unit, unit
+s.main = "b" * 40
+assert "nothing to change" in s.setup() and s.head == "a" * 40
+done = list(s.changes); out = s.setup("--check", "--update", code=1)
+assert "WOULD code aaaaaaaaaa -> bbbbbbbbbb" in out and s.head == "a" * 40 and s.changes == done, out
+out = s.setup("--update"); assert "CHANGED code aaaaaaaaaa -> bbbbbbbbbb" in out and s.head == "b" * 40, out
+assert "nothing to change" in s.setup("--update")
+s.main = ""; out = s.setup("--update", code=1); assert "FAILED" in out and s.head == "b" * 40, out
+# an older unit that still fetches code is replaced
+s.main = "b" * 40; u = "/etc/systemd/system/play-data-archive.service"; s.put(u, s.p(u).read_text().replace("ExecStart=", "ExecStartPre=-/usr/bin/git pull\nExecStart="))
+assert "CHANGED unit play-data-archive.service" in s.setup() and "ExecStartPre" not in s.p(u).read_text()
 # 4. every way the factory user could read it: refused, nothing changed
 for spoil, word in ((lambda s: s.users.__setitem__("factory", {"factory", U}), "group"),
                     (lambda s: setattr(s, "sudo", "(ALL) NOPASSWD: ALL"), "sudo"),

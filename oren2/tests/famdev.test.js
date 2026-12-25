@@ -113,6 +113,23 @@ function fakeD1() {
     const stored = JSON.parse(DB.prepare("SELECT ev FROM evlog WHERE sid='sess5926'").get().ev);
     ok('#5926 a session id of another shape is not stored', stored.length === 200 && stored.every(e => e.osid === undefined || /^[a-z0-9]{4,16}$/.test(e.osid)) && stored.some(e => e.osid === 'old00001'), stored.length); }
 
+  // #6019 devices that are not connected share an hourly budget of log uploads; a connected device is never held back by it
+  { const E = Object.assign({}, env, { LOG_QUOTA: '35000' }), at = "SELECT v FROM meta WHERE k>='lq:' AND k<'lq;'", n = () => DB.prepare("SELECT count(*) AS n FROM evlog WHERE sid='sess6019'").get().n;
+    const send = (h = {}, ev = [{ i: 1, t: Date.now(), k: 'tap' }]) => f('/api/log', { method: 'POST', headers: h, body: JSON.stringify({ fam: FAM, sid: 'sess6019', tz: 0, ev }) }, E);
+    DB.prepare("DELETE FROM meta WHERE k>='lq:' AND k<'lq;'").run(); DB.prepare("INSERT INTO meta(k,v) VALUES('lq:2020-01-01T00','9')").run();
+    const s = []; for (let i = 0; i < 3; i++) s.push((await send()).status);
+    ok('#6019 not connected: uploads inside the hourly budget are stored', s.join() === '200,200,200' && n() === 3, s.join());
+    const used = DB.prepare(at + " ORDER BY k DESC").get().v, late = await send();
+    ok('#6019 not connected: over the budget is 429 (the game keeps those events), nothing stored or counted', late.status === 429 && n() === 3 && DB.prepare(at + " ORDER BY k DESC").get().v === used, late.status + ' ' + used);
+    ok('#6019 a connected device is stored even then', (await send(C)).status === 200 && n() === 4);
+    ok('#6019 a cookie with a wrong signature counts as not connected', (await send({ cookie: '__Host-fam=v1.' + 'a'.repeat(32) + '.' + 'b'.repeat(64) })).status === 429);
+    DB.prepare("DELETE FROM meta WHERE k>='lq:2021' AND k<'lq;'").run();
+    const big = [...Array(300)].map((_, i) => ({ i, t: Date.now(), k: 'tap', s: 'x'.repeat(60) }));
+    ok('#6019 a big upload takes its size from the budget', (await send({}, big)).status === 200 && (await send()).status === 429);
+    DB.prepare("DELETE FROM meta WHERE k='evprune'").run(); const m2 = await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href + '?iso6019');
+    await m2.default.fetch(new Request('https://oren.test/api/log', { method: 'POST', headers: C, body: JSON.stringify({ fam: FAM, sid: 'sess6019', tz: 0, ev: [{ i: 1, t: Date.now(), k: 'tap' }] }) }), E);
+    ok('#6019 budgets of past hours are removed', !DB.prepare("SELECT 1 FROM meta WHERE k='lq:2020-01-01T00'").get()); }
+
   // ---------- the page and the built files ----------
   const pg = await f('/pair'); const ph = await pg.text();
   ok('/pair page: parent form, not kept in caches', pg.status === 200 && /text\/html/.test(pg.headers.get('content-type')) && pg.headers.get('cache-control') === 'no-store' && /id="c"/.test(ph) && /\/api\/pair/.test(ph) && !ph.includes(CODE));

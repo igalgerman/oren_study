@@ -5,6 +5,8 @@ of the code and its own timers; the factory user, the roles and the workers cann
 On the server, from the factory's checkout:
     sudo python3 tools/move/data_user.py --check      dry run: changes nothing, prints what a run would do and what is missing
     sudo python3 tools/move/data_user.py              does it; a second run prints `nothing to change`
+    sudo python3 tools/move/data_user.py --update     also moves its copy of the code to the newest main (with --check: only says from which version to which)
+Its copy of the code never updates by itself (#6019): the jobs run the version put there by the last run of this command.
 It never writes a key or a login: it prints the command for what only the owner can put in.
 Test with fakes: tools/move/test_data_user.py"""
 import argparse, os, re, stat, subprocess, sys
@@ -15,7 +17,7 @@ import playlog
 
 USER = "play-data"
 HOME = f"/home/{USER}"
-CODE = f"{HOME}/code"                       # its own clone: the factory user cannot change what runs with the data
+CODE = f"{HOME}/code"                       # its own clone, moved only by --update
 PRIVATE = f"{HOME}/private"                 # the private data folder of tools/playlog.py for that user (its OREN_HOME)
 KEY = f"{PRIVATE}/read.env"                 # one line: LOG_READ_KEY=...
 PARENT = f"{PRIVATE}/diag.key"              # the parent key: only it can write the health page (tools/game_health.put_page)
@@ -38,7 +40,6 @@ PrivateTmp=true
 TimeoutStartSec=3900
 Environment=TZ=Asia/Jerusalem OREN_HOME={PRIVATE} PATH={HOME}/.local/bin:/usr/local/bin:/usr/bin:/bin
 EnvironmentFile=-{KEY}
-ExecStartPre=-/usr/bin/git -C {CODE} pull --ff-only -q
 ExecStart=/usr/bin/python3 {CODE}/tools/move/data_jobs.py {job}
 """
 
@@ -64,8 +65,8 @@ def _run(argv):
 class Failed(Exception): pass
 
 class Setup:
-    def __init__(self, factory, check, run, root, url):
-        self.factory, self.check, self._run, self.root, self.url, self.changed = factory, check, run, Path(root), url, 0
+    def __init__(self, factory, check, run, root, url, update=False):
+        self.factory, self.check, self._run, self.root, self.url, self.update, self.changed = factory, check, run, Path(root), url, update, 0
 
     def at(self, path): return self.root / path.lstrip("/")
 
@@ -93,6 +94,16 @@ class Setup:
         if p.is_dir() and stat.S_IMODE(p.stat().st_mode) == 0o700: return
         self.do(f"folder {path}: only {USER} can open it", ["install", "-d", "-o", USER, "-g", USER, "-m", "0700", path])
 
+    def git(self, *args): return ["runuser", "-u", USER, "--", "git", "-C", CODE, *args]
+
+    def code(self):
+        if not self.at(f"{CODE}/.git").exists(): self.do(f"its own copy of the code from {self.url}", ["runuser", "-u", USER, "--", "git", "clone", "-q", self.url, CODE]); return
+        if not self.update: return
+        new = self.ok(self.git("ls-remote", self.url, "refs/heads/main")).split()
+        if not new or not re.fullmatch(r"[0-9a-f]{40}", new[0]): raise Failed("the newest version of the code was not found. The code was not changed.")
+        old = self.ok(self.git("rev-parse", "HEAD")).strip()
+        if old != new[0]: self.do(f"code {old[:10]} -> {new[0][:10]}", self.git("fetch", "-q", self.url, "refs/heads/main"), self.git("checkout", "-q", "--detach", new[0]))
+
     def unit(self, name, text):
         p = self.at(f"{UNITS}/{name}")
         if p.exists() and p.read_text(encoding="utf-8") == text: return False
@@ -104,7 +115,7 @@ class Setup:
         if not re.fullmatch(r"https://[^@\s]+", self.url): raise Failed("the code address must be a plain https:// address with no login in it. Nothing changed.")
         if self._run(["id", "-nG", USER])[0] != 0: self.do(f"user {USER}", ["useradd", "--system", "--create-home", "--home-dir", HOME, "--shell", "/usr/sbin/nologin", USER])
         self.folder(HOME); self.folder(PRIVATE)
-        if not self.at(f"{CODE}/.git").exists(): self.do(f"its own copy of the code from {self.url}", ["runuser", "-u", USER, "--", "git", "clone", "-q", self.url, CODE])
+        self.code()
         written = [self.unit(f"play-data-{j}.{kind}", text) for j, when in JOBS.items() for kind, text in (("service", service(j)), ("timer", timer(j, when)))]
         if any(written) and not self.check: self.ok(["systemctl", "daemon-reload"])
         for j in JOBS:
@@ -143,12 +154,13 @@ def address(run):
 def main(argv, run=_run, root="/", euid=None, url=None):
     ap = argparse.ArgumentParser(prog="data_user.py", allow_abbrev=False, description="the play log's own user on a server")
     ap.add_argument("--check", action="store_true", help="dry run: change nothing, print what would be done")
+    ap.add_argument("--update", action="store_true", help="move the jobs' copy of the code to the newest main")
     ap.add_argument("--factory", default=os.environ.get("SUDO_USER"), help="the factory user (default: who ran sudo)")
     try: a = ap.parse_args(argv)
     except SystemExit as e: return e.code
     if (os.geteuid() if euid is None else euid) != 0: print("run it with sudo (also --check: it reads closed folders)"); return 1
     if not a.factory or not re.fullmatch(r"[a-z_][a-z0-9_-]*", a.factory): print("which user is the factory? run with sudo from that user, or add --factory NAME"); return 1
-    s = Setup(a.factory, a.check, run, root, address(run) if url is None else url)
+    s = Setup(a.factory, a.check, run, root, address(run) if url is None else url, a.update)
     try: s.apply(); missing = s.missing()
     except Failed as e: print(f"FAILED {e}"); return 1
     if not s.changed: print("nothing to change")
