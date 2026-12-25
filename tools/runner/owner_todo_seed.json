@@ -520,6 +520,20 @@
   "keep": "settings"
  },
  {
+  "slug": "console-key-store-5728",
+  "project": "infra",
+  "issue": 5728,
+  "title_he": "מפתח צר לאתר הקונסולה: סוכנים ישמרו בו מפתחות לבד, בלי סקריפט חדש לכל מפתח",
+  "steps_he": [
+   "ONE_COMMAND:5728",
+   "המפתח לא מוצג. הפקודה מגבה לפני, בודקת באתר בסוף ומדפיסה איך מבטלים",
+   "הכרטיס נסגר לבד אחרי שהמפתח מוגדר באתר"
+  ],
+  "check": "pages-secret:CONSOLE_STORE_TOKEN",
+  "kind": "step",
+  "keep": "secret"
+ },
+ {
   "slug": "play-data-setup-5698",
   "project": "infra",
   "issue": 5698,

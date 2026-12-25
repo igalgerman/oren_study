@@ -877,8 +877,10 @@ def _steady(rows):
     """The list without the basis of each estimate: the counts inside it move all the time and are not a change worth a send."""
     return [(r["repo"], r["key"], r["on"], re.sub(r" \([^()]*\)$", "", r["when"])) for r in rows]
 
+WAITS_WHEN_S = 1800      # #5818 a list where only an estimate moved is sent at most this often: every send writes D1 rows (the free plan has 100,000 a day for the whole account)
+
 def waits_pass(c, items, now, st, ctx=None):
-    """(#3954) compute what waits (to-dos and cards), save it and give the console the whole list when it changed (and once an hour). -> {key: {repo, on, when}}.
+    """(#3954) compute what waits (to-dos and cards), save it and give the console the whole list when it changed (only an estimate moved: at most every WAITS_WHEN_S) and once an hour. -> {key: {repo, on, when}}.
     A failure returns the last saved list: a waiting item never turns "new" (a ping) just because something could not be read."""
     try:
         import owner_wait as OW
@@ -890,7 +892,9 @@ def waits_pass(c, items, now, st, ctx=None):
     try:        # sending never stops the pass: a lost send is made again next tick
         body = [{"repo": v["repo"], "key": k, "on": v["on"], "when": v["when"]} for k, v in sorted(rows.items())]
         last = st.get("waits_sent") or {}
-        if _steady(body) != _steady(last.get("rows") or []) or "rows" not in last or now - last.get("at", 0) >= SEED_EVERY_S:
+        old, age = last.get("rows") or [], now - last.get("at", 0)
+        who = lambda rows: [r[:3] for r in _steady(rows)]
+        if who(body) != who(old) or (_steady(body) != _steady(old) and age >= WAITS_WHEN_S) or "rows" not in last or age >= SEED_EVERY_S:
             code = CM.http("POST", _u(c, "/api/console/waits"), c["push_key"], {"waits": body})[0]
             if code == 200: st["waits_sent"] = {"rows": body, "at": now}
             else: log(f"waits not taken: HTTP {code}, {len(body)} rows")   # #5017 tried again next tick; a lasting refusal (a list over the console's 400 cap) shows in the log

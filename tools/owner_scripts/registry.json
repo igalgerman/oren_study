@@ -684,6 +684,16 @@
    "note": "updates the installed herdr panel on the PC with the server section (backup, --check, --undo); run after git pull"
   },
   {
+   "id": "5728",
+   "file": "5728_console_key_store.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "added": "2026-12-24T17:40:00Z",
+   "note": "makes the console's key-store token (one write-only door, allow-listed names); after it agents store console-site keys with tools/console_key.py, no owner script per key (backup, --check, --undo)"
+  },
+  {
    "id": "5755",
    "file": "5755_codex_server.py",
    "status": "standing",
