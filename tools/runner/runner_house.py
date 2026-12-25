@@ -84,4 +84,5 @@ def housekeeping(issues, gv, refused, stuck):
         step("filler facts", lambda: save_facts(issues))
         step("duplicate PRs", R.dedupe_open_prs)      # #843: two PRs for one issue: keep one, draft the other
         step("stuck sweep", sweep)
+        step("after merge", lambda: R.after_merge_step(issues))      # #5562: last: a game's live check may wait minutes
     finally: lock.__exit__()
