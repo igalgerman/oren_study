@@ -293,7 +293,7 @@ const noNikud = s => String(s).replace(/<[^>]+>/g, ' ').split(/[\s\-–.,:;!?()"
       evRes.push(qs.length >= 1 && as.length >= 1 && as.every(e => (e.ok === 0 || e.ok === 1) && e.ms >= 0) && qs.every(e => e.lv != null) && as.every(e => e.lv != null) && !bad.length ? '' : `${id}: q ${qs.length} ans ${as.length} ${JSON.stringify((as[0] || qs[0] || {}))}`);
     }
     ok(evRes.every(x => !x), '#1924 pack games: a question event and an answer event (ok, ms, lv), no free text, in every map/order/builder/science/quiz game ' + evRes.filter(Boolean).join(' | ')); }
-  // #5962 block builders: a round is one answer. Clean = one right; wrong cells (one or two) = one wrong, not one more at the finish
+  // #5962 block builders: a round is one answer. Clean = one right; wrong taps (one or two) = one wrong, not one more at the finish
   { const bad = [];
     for (const id of ['blk-plan', 'blk-mirror']) for (const wrong of [0, 1, 2]) {
       const got = await p.evaluate(async ([id, wrong]) => {
@@ -305,12 +305,13 @@ const noNikud = s => String(s).replace(/<[^>]+>/g, ' ').split(/[\s\-–.,:;!?()"
         // a wrong cell = one the target leaves empty: in the plan picture, or (mirror) opposite an empty built cell
         const cols = 1 + Math.max(...[...grid.children].map(c => +c.dataset.x));
         const plan = document.querySelector('#sTal .e2bp svg'), filled = (x, y) => plan ? plan.querySelectorAll('rect')[y * cols + x].getAttribute('fill') !== '#fff' : grid.querySelector(`[data-x="${cols - 1 - x}"][data-y="${y}"]`).classList.contains('on');
-        const empty = [...grid.querySelectorAll('.e2bc:not(.lock)')].map(c => [+c.dataset.x, +c.dataset.y]).filter(([x, y]) => !filled(x, y)).slice(0, wrong);
-        if (empty.length < wrong) return 'no empty cell';
-        for (const [x, y] of empty) grid.querySelector(`[data-x="${x}"][data-y="${y}"]`).click();
+        const empty = [...grid.querySelectorAll('.e2bc:not(.lock)')].map(c => [+c.dataset.x, +c.dataset.y]).find(([x, y]) => !filled(x, y));
+        if (!empty) return 'no empty cell';
+        // one cell is enough (a plan can have a single empty one): on, off, on = two wrong taps
+        for (let i = 0; i < 2 * wrong - 1; i++) grid.querySelector(`[data-x="${empty[0]}"][data-y="${empty[1]}"]`).click();
         for (let i = 0; i < 60 && !grid.classList.contains('flash'); i++) E.step();
         return grid.classList.contains('flash') ? as() : 'not finished'; }, [id, wrong]);
-      if (got !== (wrong ? '0' : '1')) bad.push(`${id} with ${wrong} wrong cells: answers [${got}]`);
+      if (got !== (wrong ? '0' : '1')) bad.push(`${id} with ${wrong} wrong taps: answers [${got}]`);
     }
     ok(!bad.length, '#5962 block builders: a clean round records one right, a round with wrong cells records one wrong ' + bad.join(' | ')); }
   await b.close(); L.finish('explore2-' + L.variant, res);
