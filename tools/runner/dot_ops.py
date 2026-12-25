@@ -10,7 +10,7 @@ Rules (all code, not text):
  - gate labels (GATE_LABELS: owner-merge, no-automerge, owner-order, in-progress, blocked, manual, ...) can never be added or removed by the dot (Tier R hard stop).
  - add_task goes through tools/file.py (duplicate check, label needs-triage); never owner-order.
  - every call logs one line (op, args hash, result) to <private folder>/audit/dot_ops.jsonl, never GitHub, never the text."""
-import hashlib, json, re, subprocess, sys, time
+import hashlib, json, re, subprocess, sys, time, unicodedata
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
@@ -32,7 +32,17 @@ DENY = {
     "hardware": r"(?i)(\bflash(ing)? firmware\b|\bgpio\b|\bserial port\b|\bshutdown\b|\breboot\b)",
 }
 GATE_LABELS = {"owner-merge", "no-automerge", "owner-order", "in-progress", "blocked", *NL.NO_LANE, "ready-for-human", "needs-orchestrator", "express", "owner-reported"}
+# #5925 the same stops in Hebrew (with the one-letter prefixes), and the short merge forms
+_HE = r"(?<![א-ת])[ובלהשכמ]{0,3}"
+for _kind, _more in (("money", _HE + r"(?:תשלום|לשלם|חשבונית|רכישה|לקנות|כרטיס אשראי)"), ("secret", _HE + r"(?:סיסמ|טוקן|מפתח ?api|מפתח סודי)"),
+                     ("settings", _HE + r"(?:הרשאות|הרשאה)"), ("force_push", _HE + r"דחיפה בכוח"),
+                     ("merge", _HE + r"(?:מיזוג|למזג|למרג|מרג'|מרג(?![א-ת]))"), ("merge", r"(?i)\bmerge\s+(?:the\s+)?(?:pr\s*#?\d+|#\d+|pull request)")):
+    DENY[_kind] += "|" + _more.removeprefix("(?i)")
 DENY_RE = {k: re.compile(v) for k, v in DENY.items()}
+
+def _plain(text):
+    """#5925 what a person reads: wide letters folded, hidden characters and nikud removed."""
+    return "".join(c for c in unicodedata.normalize("NFKC", text) if unicodedata.category(c) not in ("Cf", "Mn"))
 
 STATUS_OPS = {"status", "owner_todo_list", "handoff_show", "notes_board"}      # the T0 read ops (tiers.json dot_ops)
 def _hash(args): return hashlib.sha256(json.dumps(args, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
@@ -46,7 +56,7 @@ def hard_stop(op, args):
     if op in ("issue_label", "issue_unlabel") and str(args.get("label", "")).strip().lower() in GATE_LABELS: return "gate_label"
     for text in [str(op), *[v for v in args.values() if isinstance(v, str)]]:
         for kind, rx in DENY_RE.items():
-            if rx.search(text): return kind
+            if rx.search(_plain(text)): return kind
     return None
 
 DEADLINE = {"status": 20}      # #2279 seconds: the legacy status op may fall back to live GitHub, so it gets a short deadline

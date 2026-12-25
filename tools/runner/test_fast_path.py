@@ -52,6 +52,9 @@ assert F.label_refused("fast-path", "intro\nReason: factory stalled", None, OWN)
 # --- scope: runner and tooling files only, never the game
 assert F.scope_ok(["tools/runner/runner.py", "docs/agents/flow-runner.md"]) == ""
 assert "game" in F.scope_ok(["tools/runner/x.py", "oren2/core.html"])
+assert "out of scope" in F.scope_ok(["tools/../.claude/settings.json"]) and "out of scope" in F.scope_ok(["docs/agents/../../oren2/core.html"])   # #5924
+d = {"body": "no reason", "comments": [{"author": {"login": "someone-else"}, "body": "Reason: x"}, {"author": {"login": F.trust.OWNER}, "body": "hello"}]}
+assert F.trusted_texts(d) == ["no reason", "hello"]
 assert F.scope_ok([]) != ""
 assert "out of scope" in F.scope_ok([".claude/settings.json"]) and "out of scope" in F.scope_ok([".claude/hooks/guard.py"])   # settings and permissions are a hard stop
 
