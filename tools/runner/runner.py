@@ -51,6 +51,7 @@ from runner_ci import *   # #5829: ci_verdict, ci_merge, parse_checks, pr_branch
 from runner_followup import *   # #5340: body_file, followup_write, followup_create
 from runner_samefile import *   # #5268: overlap_probe, files_going, pick_clashes, same_file_wait
 from runner_fixround import *   # #5600: fix_moot; #4033: fix_no_push_msg; #5913: shared_fix_wait
+from runner_checks import *   # #5949: read_checks; failing_check_points (#1997)
 from runner_fill import *   # #5402, #5527: the filler (once, fill_pass ...)
 from runner_groom import *   # #5182: groom_comments, groom_close_why; #5349: write_refs
 from runner_rerun import *   # #5487: _approver_rerun; skip_stat (#4444)
@@ -696,20 +697,20 @@ def _merge_block(pr, log=None, repo=None, sha=""):
     return gate_message(n, st)
 
 def checks_green(checks):
-    """Pure (#904): `gh pr checks --json name,bucket` -> True when there are checks and every one passed (or was skipped)."""
+    """Pure (#904): read_checks() list -> True when there are checks and every one passed (or was skipped)."""
     return bool(checks) and all((c.get("bucket") or "") in ("pass", "skipping") for c in checks)
 
 def merge_ok_post_if_green(pr, sha, issues, title="", log=None, why=None):
     """#1349: with green checks post the merge-OK question for this head (owner_q.post de-dups: once per head). Called when the wait starts
-    AND on every pass while the head is held, so checks that turn green later still get their question. Never raises (a failed read = no post now)."""
+    AND on every pass while the head is held, so checks that turn green later still get their question. Never raises (a failed read = no post now, said in the log)."""
     import merge_ok
     try:
-        checks = json.loads(gh("pr", "checks", str(pr), "--json", "name,bucket", log=log)[1] or "[]")
-        if not checks_green(checks): return False
+        if not checks_green(read_checks(pr, log)): return False
         if not title:
             title = json.loads(gh("pr", "view", str(pr), "--json", "title", log=log)[1] or "{}").get("title") or ""
         pj = json.loads(gh("pr", "view", str(pr), "--json", "number,mergeable,headRefOid,commits,comments", log=log)[1] or "{}")
         if not isinstance(pj, dict): return False
+    except pr_rest.ChecksUnread as e: log_to(log, f"[runner] #5949: no merge-OK card now, the next pass tries again: {e}"); return False
     except (ValueError, AttributeError, TypeError): return False
     verdict = pr_resume_info(pj)["verdict"] or merge_ok.log_verdict(pr, sha, RUNS)      # #2943: a head that only merged main has its PASS in the review log (carry), not in a comment; never invented
     # #3015: the latest verdict of THIS head (the sweep's rule), never the last one of any head and never an invented PASS: ensure_item posts only on PASS / PASS-NOTES
@@ -3588,6 +3589,9 @@ def run(cmd, cwd=None, env=None, input=None, log=None, timeout=None):
         if is_gh and (rest := pr_rest.parse(cmd)):         # #2274: gh's own GraphQL for commits/comments/files/checks asks for >500,000 nodes: REST instead
             rc_, out_ = pr_rest.view(*rest, _cond_rest, default_repo=cur_repo())   # #2289: the REST pages are conditional reads (ETag: a 304 is free)
             return rc_, redact(out_)
+        if is_gh and (rest := pr_rest.parse_checks(cmd)):  # #5949: gh 2.45.0 has no --json on `pr checks`
+            rc_, out_ = pr_rest.checks(*rest, _cond_rest, default_repo=cur_repo())
+            return rc_, redact(out_)
         return one(cmd)
     if is_gh: ghcache.FRESH = lambda c_: run(c_, cwd=cwd, env=env, timeout=timeout)   # #2289: a written PR is re-read one by one, the rest of the PR list comes from the shared snapshot
     rc, out = ghcache.call(cmd if is_gh else list(map(str, cmd)), raw,     # #329: gh reads from the shared cache, rate limits retried
@@ -4682,18 +4686,6 @@ def head_fix_points(pr, log=None):
     if parse_verdict(v)[0] != "fix" or not has_points(info.get("review", "") or v): return ""
     return redact(scrub.scrub(info.get("review") or v))
 
-def failing_check_points(pr, log=None):
-    """#1997: [(check name, log tail text)] of the failing checks of PR `pr` (`gh pr checks`, `gh run view --log-failed`); [] on any read problem."""
-    try: checks = json.loads(gh("pr", "checks", str(pr), "--json", "name,bucket,link", log=log)[1] or "[]")
-    except (ValueError, TypeError): return []
-    out, seen = [], {}
-    for c in checks:
-        if c.get("bucket") not in ("fail", "cancel"): continue
-        m = re.search(r"/runs/(\d+)", c.get("link") or "")
-        if m and m[1] not in seen: seen[m[1]] = (gh("run", "view", m[1], "--log-failed", log=log)[1] or "")[-20000:]
-        out.append((c.get("name", "?"), seen.get(m[1], "") if m else ""))
-    return out
-
 MISSING_LIST_RE = re.compile(r"(no|empty|missing|without|blank)\b.{0,40}\b(points?|list)\b|\b(points?|list)\b.{0,30}\b(empty|missing|blank)", re.I)
 def missing_list_question(line):
     """#1997: a worker QUESTION that is about a missing fix point list: a runner defect for the orchestrator, never an owner card."""
@@ -5666,9 +5658,15 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
     if new:
         sha = new                                                # #185: the runner's own merge-main commit is the new head to match
         time.sleep(20)                                           # let GitHub start the new run
-    why = {"merge": ""}
+    why = {"merge": "", "unread": ""}
     def real_checks():
-        return parse_checks(gh("pr", "checks", str(pr), "--json", "name,bucket", log=log)[1], cur_repo())   # #792: GAME gate = `tests`
+        try: got = parse_checks(json.dumps(read_checks(pr, log)), cur_repo())   # #792: GAME gate = `tests`
+        except pr_rest.ChecksUnread as e:                        # #5949: None = 'unread': waits and reads again, never 'no checks'
+            if why["unread"] != str(e): log_to(log, f"[runner] #5949: {e}")
+            why["unread"] = str(e)
+            if read_refused(getattr(e, "rc", 1), getattr(e, "out", str(e))): return [{"name": "(checks not readable)", "bucket": "pending"}]   # #5829: refused for now = waited for
+            return None
+        why["unread"] = ""; return got
     _cached, _noted = cached_checks(pr, real_checks, lambda p: ghcache.pr_rollup(p, repo=cur_repo())), [0]     # #911: the cache's rollup first, `gh pr checks` only at a final state / every 120 s
     def get_checks():
         c = _cached()
@@ -5728,6 +5726,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
     disable_auto(pr, log)                                        # #185: not merged -> a later (unreviewed) push must not auto-merge
     if res[0] == "red": return 6, "CI RED\n" + "\n".join(res[1])
     if res[0] == "conflict": return 2, "CONFLICT: main moved after green CI (gh pr merge reports merge conflicts)"
+    if res[0] == "timeout" and why["unread"]: return 7, "CI checks could not be read: " + why["unread"]      # #5949: the wait ended on failed reads, not on slow tests
     return 7, "CI " + ("timed out" if res[0] == "timeout" else "green but `gh pr merge` failed" + (": " + why["merge"] if why["merge"] else ""))
 
 def merged_elsewhere(n, line="", state=None, since=None):
