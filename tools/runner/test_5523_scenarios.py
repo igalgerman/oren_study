@@ -13,6 +13,7 @@ SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a
 SCENARIOS += ("hot_reload",)          # #5690
 SCENARIOS += ("repeated_picks",)  # #5687, own line for the same reason
 SCENARIOS += ("private_report",)      # #5945
+SCENARIOS += ("create_timeout",)      # #5596
 SCENARIOS += ("lost_timer",)      # #5858
 SCENARIOS += ("two_prs",)
 SCENARIOS += ("old_gh_checks",)
@@ -441,6 +442,12 @@ def net_blip():
     """#5596 (24 Dec): one cloud start fails with 'read ECONNRESET': work is ready and lanes are free, so workers run again within minutes, not after 1 h."""
     R.record_refusal(701, "read ECONNRESET")
     minutes(6); working("after one network reset")
+
+def create_timeout():
+    """#5596 (25 Dec): one cloud create fails with 'timeout of 15000ms exceeded': the other ready work runs again within minutes; the issue whose session may be alive is not started again."""
+    err = "Error: Cloud session create failed: timeout of 15000ms exceeded"
+    assert R.hold_lost(701, err)
+    minutes(6); working("after one timed-out create"); assert 701 not in WORLD.workers(), WORLD.workers()
 
 def locked_state_file():
     """#3613 (24 Dec): Windows locks state files. owner_q's save waits out a lock past 5 tries; a lock that never goes on the inspector's read
