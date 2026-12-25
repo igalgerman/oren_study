@@ -8,7 +8,7 @@ import testreg, add_project as A, projects as P
 
 # the files that read the registry through runner code and count or name the repos
 FILES = ("repos", "remote", "add_project", "canary", "console", "live_cmd", "journal_view", "4587_main_loop",
-         "5036_pass_snapshot", "5523_scenarios", "watchdog_gh_budget")
+         "5036_pass_snapshot", "5523_scenarios", "watchdog_gh_budget", "repeat_reads")
 o = type("O", (), dict(repo="acme/demo", path="demo/", test="npm test", checkout=""))
 reg = Path(tempfile.mkdtemp(prefix="withproj-")) / "projects.toml"
 reg.write_text(testreg.REG.read_text(encoding="utf-8") + A.block("demo", o, True, []), encoding="utf-8")
