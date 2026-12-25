@@ -1,5 +1,5 @@
 // #5759 the blind listening test, end to end: cf/tools/blindtest.js (pick, plan, --go, --results) against the real worker bundle and the real
-// listening page; only the vendors and the site's storage are fakes. No call leaves this machine: any other address fails the test.
+// listening page, with fake vendors and storage. No call leaves this machine: any other address fails the test.
 const fs = require('fs'), path = require('path'), os = require('os'), http = require('http'), cp = require('child_process'); const L = require('./lib');
 const HOME = fs.mkdtempSync(path.join(os.tmpdir(), 'blind-')); process.env.OREN_HOME = HOME; const DIR = path.join(HOME, 'blindtest');
 process.on('exit', () => fs.rmSync(HOME, { recursive: true, force: true }));
@@ -9,6 +9,26 @@ const PORT = 20000 + process.pid % 20000; process.env.SITE = 'http://127.0.0.1:'
 const B = require('../cf/tools/blindtest.js'); const TOOL = path.join(L.ROOT, 'cf/tools/blindtest.js');
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
 const thrown = async f => { try { await f(); return ''; } catch (e) { return String(e.message); } };
+const pcm = Buffer.alloc(48000);  // one second of mono 16-bit audio at 24 kHz
+const wave = Buffer.concat([Buffer.from(
+  '52494646a4bb000057415645666d74201000000001000100c05d000080bb0000020010006461746180bb0000', 'hex'), pcm]);
+const ffmpeg = cp.spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' });
+if (ffmpeg.error || ffmpeg.status !== 0) {
+  // CI can exercise the FFmpeg command and the saved WAV without a system FFmpeg.
+  fs.writeFileSync(path.join(HOME, 'ffmpeg'), `#!/usr/bin/env node
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (args.length === 1 && args[0] === '-version') process.exit(0);
+assert.deepEqual(args, ['-v', 'error', '-i', 'pipe:0', '-af', 'atempo=0.9',
+  '-ar', '24000', '-ac', '1', '-f', 's16le', 'pipe:1']);
+const input = fs.readFileSync(0);
+assert.equal(input.toString('ascii', 0, 4), 'RIFF');
+assert.equal(input.readUInt32LE(40), 48000);
+process.stdout.write(Buffer.alloc(53334));
+`, { mode: 0o755 });
+  process.env.PATH = HOME + path.delimiter + process.env.PATH;
+}
 (async () => {
   // ---- the sentences
   const G = ['hard', 'readings', 'everyday', 'short'], groups = S => G.map(g => S.filter(x => x.g === g).length).join();
@@ -38,11 +58,15 @@ const thrown = async f => { try { await f(); return ''; } catch (e) { return Str
     if (u === 'https://texttospeech.googleapis.com/v1/text:synthesize') { calls.google++; return new Response(JSON.stringify({ audioContent: Buffer.from('MP3 google ' + J.input.text).toString('base64') })); }
     spentAtCall.push(spent());
     if (u === 'https://generativelanguage.googleapis.com/v1beta/interactions') { calls.gemini++; if (h.get('x-goog-api-key') !== 'gk' || J.model !== 'gemini-3.8-flash-tts' || !J.input || J.response_format.type !== 'audio') return no(400);
-      return new Response(JSON.stringify({ outputs: [{ type: 'audio', mime_type: 'audio/wav', data: Buffer.alloc(48000).toString('base64') }] }), { headers: { 'content-type': 'application/json' } }); }
+      return new Response(JSON.stringify({ outputs: [{ type: 'audio', mime_type: 'audio/wav', data: pcm.toString('base64') }] }), { headers: { 'content-type': 'application/json' } }); }
     if (u === 'https://testregion.tts.speech.microsoft.com/cognitiveservices/v1') { calls.azure++; if (azureDown) return no(503);
       if (h.get('ocp-apim-subscription-key') !== 'ak' || h.get('content-type') !== 'application/ssml+xml' || !h.get('x-microsoft-outputformat') || !h.get('user-agent') || !/^<speak version="1.0" xmlns="[^"]+" xml:lang="he-IL"><voice name="he-IL-HilaNeural"><prosody rate="-10%">.+<\/prosody><\/voice><\/speak>$/.test(o.body)) return no(400);
       return new Response('MP3 azure ' + o.body, { headers: { 'content-type': 'audio/mpeg' } }); }
-    if (u.startsWith('https://api.elevenlabs.io/v1/text-to-speech/')) { calls.eleven++; if (h.get('xi-api-key') !== 'ek' || J.model_id !== 'eleven_v4' || !J.text || J.voice_settings?.speed !== 0.9) return no(400); return new Response('MP3 eleven ' + J.text, { headers: { 'content-type': 'audio/mpeg' } }); }
+    if (u.startsWith('https://api.elevenlabs.io/v1/text-to-speech/')) {
+      calls.eleven++;
+      if (h.get('xi-api-key') !== 'ek' || J.model_id !== 'eleven_v4' || !J.text || J.voice_settings?.speed !== undefined) return no(400);
+      return new Response(wave, { headers: { 'content-type': 'audio/wav' } });
+    }
     calls.other.push(u); return no(599); };
   const srv = http.createServer(async (q, r) => { const b = []; for await (const c of q) b.push(c); const x = await m.default.fetch(new Request(process.env.SITE + q.url, { method: q.method, headers: q.headers, body: /GET|HEAD/.test(q.method) ? undefined : Buffer.concat(b) }), env);
     r.writeHead(x.status, Object.fromEntries(x.headers)); r.end(Buffer.from(await x.arrayBuffer())); }); await new Promise(r => srv.listen(PORT, '127.0.0.1', r));
@@ -122,9 +146,14 @@ const thrown = async f => { try { await f(); return ''; } catch (e) { return Str
   function kvClip(n) { return kv.get('tts:' + require('crypto').createHash('sha256').update('blind|' + n).digest('hex')); }
   const n1 = D.s[0].c[0], wavN = Object.keys(st.map).find(n => st.map[n] === 'gemini-nikud'), mpN = Object.keys(st.map).find(n => st.map[n] === 'azure-ipa');
   ok('clips play as wav or mp3', (await get('/clip?k=' + st.k + '&n=' + wavN)).headers.get('content-type') === 'audio/wav' && (await get('/clip?k=' + st.k + '&n=' + mpN)).headers.get('content-type') === 'audio/mpeg');
-  const geminiClip = Buffer.from(await (await get('/clip?k=' + st.k + '&n=' + wavN)).arrayBuffer());
-  ok('Gemini also plays at 0.9×, with the original sample rate', geminiClip.readUInt32LE(24) === 24000 &&
-    Math.abs(geminiClip.readUInt32LE(40) / 48000 - 1 / 0.9) < 0.05);
+  for (const id of ['gemini-plain', 'gemini-nikud', 'eleven-nikud', 'eleven-ipa']) {
+    const n = D.s[0].c.find(n => st.map[n] === id);
+    const r = await get('/clip?k=' + st.k + '&n=' + n);
+    const clip = Buffer.from(await r.arrayBuffer());
+    ok(id + ' plays at 0.9×, with the original sample rate', r.headers.get('content-type') === 'audio/wav' &&
+      clip.length >= 44 && clip.readUInt32LE(24) === 24000 && clip.readUInt32LE(40) === clip.length - 44 &&
+      Math.abs((clip.length - 44) / 48000 - 1 / 0.9) < 0.05);
+  }
   ok('no key or a wrong key: no sentences, no clip, no mark', (await get('')).status === 404 && (await get('?k=' + 'a'.repeat(32))).status === 404 && (await get('/clip?n=' + n1)).status === 404 && (await get('/mark', { method: 'POST', body: JSON.stringify({ k: 'x', i: 0, c: [], best: null }) })).status === 404);
   const st401 = async h => [(await get('/results', { headers: h })).status, (await get('/set', { method: 'POST', body: '{}', headers: h })).status, (await get('/clip?n=1', { method: 'POST', body: 'x', headers: h })).status].join();
   ok('results and uploads are refused without the parent key', await st401({}) === '401,401,401' && await st401({ 'x-admin-key': 'no' }) === '401,401,401');

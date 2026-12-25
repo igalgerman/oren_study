@@ -7,7 +7,7 @@
            node oren2/cf/tools/blindtest.js --pick      pick the 40 sentences again from the game's text into blindset.json (needs the built game;
                                                         a new sentence gets an empty "ipa", to be written by hand: --go refuses until it is)
    A vendor takes part when its key is in the environment: GEMINI_API_KEY, AZURE_SPEECH_KEY + AZURE_SPEECH_REGION, ELEVENLABS_API_KEY.
-   All clips use 0.9×. Gemini needs FFmpeg on PATH to set the tempo without changing the pitch.
+   All clips use 0.9×. Gemini and ElevenLabs need FFmpeg on PATH to set the tempo without changing the pitch.
    Google goes through our own site, so its characters count in the monthly voice cap (#3870). The site's parent key: DIAG_KEY or ~/.oren/diag.key.
    Private (#786): clips, which clip is whose, money spent and results stay in ~/.oren/blindtest/, never in GitHub. A new test = delete that folder.
    HARD CAP: the cost of a call is written down BEFORE the call (a failed one stays counted); a call that would pass CAP_USD is not made.
@@ -62,16 +62,16 @@ const FORMS = { plain: x => x.sent, nikud: x => said(x).normalize('NFC') };
 const google = { voice: 'Google Chirp3-HD Kore', site: true, usd: s => s.length * 30 / 1e6,     // cloud.google.com/text-to-speech/pricing: $30 per 1M characters
   call: s => ({ url: SITE + '/api/tts/try?t=' + encodeURIComponent(s) + '&v=he-IL-Chirp3-HD-Kore&r=' + RATE, headers: { 'x-admin-key': siteKey() } }) };
 /* $1 per 1M text tokens in, $18 per 1M audio tokens out (from 2027-01-01); counted high: a token a character, 32 audio tokens a second, 6 characters a second */
-const gemini = { voice: 'Gemini 3.8 Flash TTS Kore', keys: ['GEMINI_API_KEY'], usd: s => s.length / 1e6 + (2 + s.length / 6) * 32 * 18 / 1e6,
+const gemini = { voice: 'Gemini 3.8 Flash TTS Kore', needsTempoAdjustment: true, keys: ['GEMINI_API_KEY'], usd: s => s.length / 1e6 + (2 + s.length / 6) * 32 * 18 / 1e6,
   call: s => ({ url: 'https://generativelanguage.googleapis.com/v1beta/interactions', headers: { 'content-type': 'application/json', 'x-goog-api-key': env.GEMINI_API_KEY },
     body: JSON.stringify({ model: 'gemini-3.8-flash-tts', input: s, response_format: { type: 'audio' }, generation_config: { speech_config: [{ voice: 'Kore' }] } }) }) };
 const azure = { voice: 'Azure he-IL-HilaNeural', keys: ['AZURE_SPEECH_KEY', 'AZURE_SPEECH_REGION'], usd: s => s.length * 16 / 1e6,   // $16 per 1M characters, markup counted
   call: s => ({ url: 'https://' + env.AZURE_SPEECH_REGION + '.tts.speech.microsoft.com/cognitiveservices/v1',
     headers: { 'content-type': 'application/ssml+xml', 'Ocp-Apim-Subscription-Key': env.AZURE_SPEECH_KEY, 'X-Microsoft-OutputFormat': 'audio-24khz-96kbitrate-mono-mp3', 'user-agent': 'blindtest' },
     body: '<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="he-IL"><voice name="he-IL-HilaNeural"><prosody rate="' + RATE_PERCENT + '">' + s + '</prosody></voice></speak>' }) };
-const eleven = { voice: 'ElevenLabs v4', keys: ['ELEVENLABS_API_KEY'], usd: s => s.length * 80 / 1e6,                        // $80 per 1M characters
+const eleven = { voice: 'ElevenLabs v4', needsTempoAdjustment: true, keys: ['ELEVENLABS_API_KEY'], usd: s => s.length * 80 / 1e6,    // $80 per 1M characters
   call: s => ({ url: 'https://api.elevenlabs.io/v1/text-to-speech/JBFqnCBsd6RMkjVDRZzb?output_format=mp3_44100_128', headers: { 'content-type': 'application/json', 'xi-api-key': env.ELEVENLABS_API_KEY },
-    body: JSON.stringify({ text: s, model_id: 'eleven_v4', voice_settings: { speed: RATE } }) }) };
+    body: JSON.stringify({ text: s, model_id: 'eleven_v4' }) }) };
 const TODAY = 'google-plain';                                       // what the game does now
 const CANDS = [
   { id: TODAY, v: google, form: 'plain letters (today)', text: FORMS.plain },
@@ -106,11 +106,11 @@ function plan(set, log) {
 /* ---- making the clips ---- */
 const wav = pcm => { const h = Buffer.alloc(44); h.write('RIFF', 0); h.writeUInt32LE(36 + pcm.length, 4); h.write('WAVEfmt ', 8); h.writeUInt32LE(16, 16); h.writeUInt16LE(1, 20); h.writeUInt16LE(1, 22);
   h.writeUInt32LE(24000, 24); h.writeUInt32LE(48000, 28); h.writeUInt16LE(2, 32); h.writeUInt16LE(16, 34); h.write('data', 36); h.writeUInt32LE(pcm.length, 40); return Buffer.concat([h, pcm]); };
-function geminiTempo(clip) {
+function adjustTempo(clip) {
   const r = spawnSync('ffmpeg', ['-v', 'error', '-i', 'pipe:0', '-af', 'atempo=' + RATE,
     '-ar', '24000', '-ac', '1', '-f', 's16le', 'pipe:1'], { input: clip, maxBuffer: 1500000 - 44, timeout: 10000 });
   if (r.error) throw r.error;
-  if (r.status !== 0 || !r.stdout.length) throw new Error('Gemini tempo conversion failed: ' + r.stderr.toString().trim());
+  if (r.status !== 0 || !r.stdout.length) throw new Error('FFmpeg tempo conversion failed: ' + r.stderr.toString().trim());
   return wav(r.stdout);
 }
 const audioIn = o => { if (!o || typeof o !== 'object') return ''; if (typeof o.data === 'string' && o.data.length > 100) return o.data; for (const v of Object.values(o)) { const d = audioIn(v); if (d) return d; } return ''; };
@@ -132,7 +132,7 @@ async function make(c, set, st, log, gap) {
     const q = c.v.call(s);
     try {
       const clip = await audio(await fetch(q.url, { method: q.body ? 'POST' : 'GET', headers: q.headers, body: q.body }));
-      fs.writeFileSync(clipFile(c, i), c.v === gemini ? geminiTempo(clip) : clip); fails = 0;
+      fs.writeFileSync(clipFile(c, i), c.v.needsTempoAdjustment ? adjustTempo(clip) : clip); fails = 0;
     }
     catch (e) { log(`  ${c.id} sentence ${i + 1}: ${String(e.message || e)}`); if (++fails >= 2) { log(`  ${c.id}: two failures in a row, stopped`); return; } }
     await new Promise(r => setTimeout(r, gap));
@@ -150,10 +150,10 @@ async function go(set, log, gap = 4000) {                              // 15 cal
   if (st.spent + need > CAP_USD) throw new Cap(`HARD CAP: $${st.spent.toFixed(3)} spent and $${need.toFixed(3)} to go is over $${CAP_USD.toFixed(2)}. Nothing was made.`);
   const sig = crypto.createHash('sha256').update(JSON.stringify(set)).digest('hex');
   if (st.sig && st.sig !== sig) throw new Error('the 40 sentences changed since the first clips were made: delete ' + DIR + ' to start again');
-  if (C.some(c => c.v === gemini && set.some((x, i) => !fs.existsSync(clipFile(c, i))))) {
+  if (C.some(c => c.v.needsTempoAdjustment && set.some((x, i) => !fs.existsSync(clipFile(c, i))))) {
     const ffmpeg = spawnSync('ffmpeg', ['-version'], { stdio: 'ignore', timeout: 10000 });
     if (ffmpeg.error || ffmpeg.status !== 0) {
-      throw new Error('FFmpeg is required on PATH to set the Gemini playback tempo. Nothing was made.');
+      throw new Error('FFmpeg is required on PATH to set the Gemini and ElevenLabs playback tempo. Nothing was made.');
     }
   }
   st.sig = sig; save(st);
