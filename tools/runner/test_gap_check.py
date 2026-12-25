@@ -255,7 +255,7 @@ runs = Path(os.environ["RUNNER_RUNS"]); now = time.time()
 ACC = "\n## Acceptance\n- [ ] a\n- [ ] b\n- [ ] c\n"
 mk = lambda n, labels, body="x": {"number": n, "labels": [{"name": l} for l in labels], "body": body + ACC, "state": "OPEN"}
 ghcache._save({"ts": now, "prs": [{"number": 90, "state": "OPEN", "headRefName": "lane/11", "body": "Fixes #11", "labels": []}],
-               "open": [mk(10, ["ready-for-agent"], "edit tools/runner/aa.py"), mk(11, ["ready-for-agent"]), mk(13, ["ready-for-agent"]), mk(12, ["in-progress"], "edit tools/runner/aa.py")]})
+               "open": [mk(10, ["ready-for-agent"], "edit tools/runner/aa.py"), mk(11, ["ready-for-agent"]), mk(13, ["ready-for-agent", "P0", "main-red"], "edit tools/runner/aa.py"), mk(12, ["in-progress"], "edit tools/runner/aa.py")]})
 (runs / "governor.json").write_text(json.dumps({"lanes": 4, "stop": False, "gap_uncapped": 6, "at": now}))
 _fm = R.FACTORY_MAX; R.FACTORY_MAX = 100      # #4349: restored below; #3873: the factory cap also holds infra issues in ready_hold.split; this test is about the gap, so no cap
 c = G.collect(R, now, runs)

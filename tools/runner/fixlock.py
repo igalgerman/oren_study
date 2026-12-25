@@ -95,6 +95,22 @@ def take(n, head, who, now=None, pr=None):
             p.unlink(missing_ok=True)                                   # past the limit: the round is dead, take over
     return False, f"fix lock for #{n} busy"
 
+def running(n, head, pr=None, now=None):
+    """Read whether a lock refusal is backed by a round that can still produce a result."""
+    now = time.time() if now is None else now
+    other = holder(pr, head, n, now) if pr else None
+    if other is not None:
+        return any(c.get("n") == other and c.get("open") and now - c.get("at", 0) <= LIMIT_S
+                   for _, c in _claims(pr))
+    try:
+        current = json.loads(_path(n, head).read_text(encoding="utf-8"))
+        return now - float(current["at"]) <= LIMIT_S
+    except FileNotFoundError:
+        return False
+    except (OSError, ValueError, KeyError, TypeError):
+        return True  # A failed read does not prove that the holder has left.
+
+
 def release(n, head, who, pr=None):
     """Frees the lock, only for the one who holds it."""
     p = _path(n, head)

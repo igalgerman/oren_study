@@ -2647,7 +2647,7 @@ def fresh_self():
     """#364: this runner's own helpers (issue_over) as runner.py is on disk now."""
     return fresh(sys.modules[__name__], log_line)
 
-def wait_remote(get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=None, life=None, dead_s=None, nudge=None, nudge_s=None, warn=None, warn_s=None):
+def wait_remote(get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=None, life=None, dead_s=None, nudge=None, nudge_s=None, warn=None, warn_s=None, waiting_on=None):
     """Pure loop (#133): poll the GitHub-based status until it is done/stuck/question. Returns that status dict, or {'state': 'timeout'}.
     ended() True (#234: issue closed / lane PR merged elsewhere) -> {'state': 'ended'}.
     #841: life() = a signature of the session's signs of life (comments, branch heads); it and the status unchanged for dead_s -> {'state': 'dead', 'minutes': n}.
@@ -2662,7 +2662,9 @@ def wait_remote(get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=N
             return st
         if ended and ended():
             return {"state": "ended", "line": "", "pr": st.get("pr")}
-        if clock() - start >= timeout_s:
+        if waiting_on is not None and not waiting_on():
+            return {"state": "lock_released"}
+        if timeout_s is not None and clock() - start >= timeout_s:
             return {"state": "timeout", "line": "", "pr": st.get("pr")}
         if warn and warn_s and not warned and clock() - start >= warn_s:
             warned = True
@@ -2698,7 +2700,13 @@ def _tools_issue(n):
 TOKEN_GRACE_CAP_S = 300                                      # #4976: the by-PR end never blocks the worker thread longer than this, whatever the setting
 TOKEN_GRACE_S = int(CFG.get("token_grace_min", 5)) * 60      # #4884: how long a worker ended "by PR" may still post its TOKENS line (token_grace caps it, #4976)
 
-def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, comment=None, has_draft=None, life=None, dead_s=None, cwd=None, prefix="", nudge=None, nudge_s=None, labels=(), pr_open=None, pr_info=None):
+def stop_silent_fix(n, session, minutes, clock, stop):
+    """Record the first silence even when stopping and replacing the session fails."""
+    record_silence(n, minutes, now=clock())
+    return bool(session and (stop or remote.stop)(session))
+
+
+def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, comment=None, has_draft=None, life=None, dead_s=None, cwd=None, prefix="", nudge=None, nudge_s=None, labels=(), pr_open=None, pr_info=None, stop=None):
     """Start the cloud worker and wait for its comment. Returns the marker line (`RESULT: ...` / `QUESTION: ...`) like agent() does.
     on_start(start result) keeps the session id (#134: FIX points are sent back to this session).
     #747: has_draft() true (lane/<n> already has a draft PR but no RESULT) = resume at worker: the new session continues on that branch.
@@ -2722,6 +2730,8 @@ def remote_worker(n, lane, bug, start, get_status, sleep, clock, timeout_s=3 * 3
         if st["state"] == "ended": raise Ended("cloud worker")
         if st["state"] == "dead":
             again = red and attempt == 1      # #5576: a red main does not wait for the next pass (fresh-branch hold, dead-lane pause)
+            if again and not stop_silent_fix(n, s.get("session"), st["minutes"], clock, stop):
+                return "RESULT: STUCK remote worker could not stop the previous cloud session"
             if comment: comment(f"Runner: the cloud session {urls[-1]} showed no sign of life for {st['minutes']} min (no comment, commit, branch or status change); {'main is red: restarting now' if again else 'back in the queue'}.")
             if again: continue
             raise Dead(urls[-1], st["minutes"])
@@ -3233,6 +3243,7 @@ def stall_refuse_bulk(issues, prs_by_repo, heads, branch_date=None, now=None):
         if doublework.fresh_branch(dated, n, now, remote._epoch): return "fresh branch"
         i = by.get(n) or {}
         if FileLock(f"issue-{n}").held_by_other() or doublework.live_session(i.get("comments") or [], now, remote.current_run, remote.state_from, remote._epoch): return "a cloud session works on it"
+        if doublework.red_p0(i.get("labels")): return ""
         return doublework.overlap_why(n, i.get("body", ""), busy_list())
     def waits(n):
         # #4172: a merge-OK hold is counted read-only: an open PR = waits. held_merge_ok's owner gate read (retries, 5+15 s backoff, rate-limit waits), approver reads,
@@ -4472,16 +4483,22 @@ def staged_call(kind, n, fn, *a, **k):
     return staged(kind)(lambda _n, *x, **y: fn(*x, **y))(n, *a, **k)
 
 @staged("fix")
-def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=None, cwd=None, life=None, dead_s=None, labels=()):
+def remote_task(n, text, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=None, cwd=None, life=None, dead_s=None, labels=(), stop=None):
     """#289: one cloud session for a step of a cloud lane (resolve / red CI fix); waits for its RESULT line on the issue. -> marker line.
     cwd (#1376): the checkout it starts in (a GAME PR: the GAME checkout); default the INFRA main checkout."""
     red = doublework.red_p0(labels)
     if red and dead_s: dead_s = RED_DEAD_S
     for attempt in (1, 2):
         s = start(n, text, cwd or CFG.get("main_checkout", "."))
-        if not s.get("ok"): no_call(n, "resolver"); return f"RESULT: STUCK cloud start failed: {s.get('error', '?')}"      # #4884: no session ran
+        if not s.get("ok"):
+            if attempt == 1:
+                no_call(n, "resolver")       # #4884: no session ran
+                return f"RESULT: STUCK cloud start failed: {s.get('error', '?')}"
+            return starts.unless_limit(s, f"RESULT: STUCK cloud restart failed: {s.get('error', '?')}")
         st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s, warn=long_run_warn(n, "resolve"), warn_s=long_run_warn_s())
-        if not (red and st["state"] == "dead"): break      # #5576: one new session at once
+        if not (red and st["state"] == "dead" and attempt == 1): break
+        if not stop_silent_fix(n, s.get("session"), st["minutes"], clock, stop):
+            return "RESULT: STUCK cloud resolve could not stop the previous cloud session"
     if st["state"] not in ("dead", "timeout"): note_tokens(n, "resolver", (st := token_grace(st, get_status, sleep, clock)).get("comments") or [])      # #4337 TOKENS -> resolve_done line; #2051 late ones too
     if st["state"] == "ended": raise Ended("cloud resolve")
     if st["state"] == "dead": return f"RESULT: STUCK cloud resolve silent for {st.get('minutes')} min (stopped, #1756)"
@@ -4797,11 +4814,11 @@ def remote_fix_prompt(n, review_text, br=None, pr=None):
             f" Budget (#4355): at most {FIX_MAX_TURNS} turns; run /compact early (when about half the context is used) and never re-read what you already read; at the cap post `RESULT: STUCK <what is left>`." + TOKEN_NOTE)
 
 @staged("fix")
-def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None, lock=None, life=None, dead_s=None, failing=None, warm=False, fresh=None, info=None, pr=None, labels=()):
+def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, br=None, model=None, lock=None, life=None, dead_s=None, failing=None, warm=False, fresh=None, info=None, pr=None, labels=(), stop=None):
     """#134: FIX for a cloud worker: the points go to its session (send); no session or send failed -> a new cloud fix session. -> marker line.
     model (#303, the Opus round): always a new session with that model (a running session keeps its model); refused -> one more try (the start itself names the model, #5108).
-    lock (#1473) = (take, release): one fix round per PR head. take() -> (ok, why); refused = another round for this head is running, so no
-    session is started and nothing is sent: this call only waits for that round's RESULT. release() runs when the wait ends, whatever way.
+    lock (#1473) supplies take, release, mark_started and a live-holder check. A refused take waits for the holder's result or release.
+    stop(session) confirms that the old cloud session stopped before a red-main replacement starts.
     fresh (#3349) = a function that builds the short brief: the round then always starts a NEW session with it (the saved session is not used).
     info = a dict that gets fix_session = "fresh" | "resumed" (whether the points went to the saved worker session)."""
     review_text, why = fix_points(review_text, failing() if failing and not has_points(review_text) else None)    # #1997: never an empty list
@@ -4815,7 +4832,12 @@ def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, t
         mine, why = lock[0]()
         if not mine: log_line(f"{now()} #{n}: {why}; not starting a second fix session, waiting for it")
     try:
-        if not lock or mine:
+        if lock and not mine:
+            waiting_on = lock[3] if len(lock) > 3 else None
+            st = wait_remote(get_status, sleep, clock, None if waiting_on else FIX_WALL_S, poll_s, ended, waiting_on=waiting_on)
+            if st["state"] in ("lock_released", "timeout"):
+                return f"RESULT: STUCK fix lock unavailable without a result: {why}"
+        else:
             text = remote_fix_prompt(n, review_text, br, pr)
             if fresh:
                 try: text = fresh() or text           # #3349: the short brief; a failure falls back to the full prompt
@@ -4827,12 +4849,16 @@ def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, t
                 if model and not s.get("ok") and not s.get("limit"): s = start(n, text, CFG.get("main_checkout", "."))
                 if not s.get("ok"):
                     return starts.unless_limit(s, f"RESULT: STUCK remote fix start failed: {s.get('error', '?')}")
+                session = s.get("session")
                 if on_start: on_start(s)
             if lock and mine and len(lock) > 2: lock[2]()          # #3137: the session started (or got the points): the lock is a real round
-        st = wait_remote(get_status, sleep, clock, min(timeout_s, FIX_WALL_S), poll_s, ended, life, dead_s)      # #4355: wall cap
-        if st["state"] == "dead" and red and (not lock or mine):      # #5576: one new fix session at once
-            s = start(n, text, CFG.get("main_checkout", "."), model=model) if model else start(n, text, CFG.get("main_checkout", "."))
-            if s.get("ok"):
+            st = wait_remote(get_status, sleep, clock, min(timeout_s, FIX_WALL_S), poll_s, ended, life, dead_s)
+            if st["state"] == "dead" and red:
+                if not stop_silent_fix(n, session, st["minutes"], clock, stop):
+                    return "RESULT: STUCK remote fix could not stop the previous cloud session"
+                s = start(n, text, CFG.get("main_checkout", "."), model=model) if model else start(n, text, CFG.get("main_checkout", "."))
+                if not s.get("ok"):
+                    return starts.unless_limit(s, f"RESULT: STUCK remote fix restart failed: {s.get('error', '?')}")
                 if on_start: on_start(s)
                 st = wait_remote(get_status, sleep, clock, min(timeout_s, FIX_WALL_S), poll_s, ended, life, dead_s)
         if st["state"] == "ended": raise Ended("cloud fix")
@@ -4845,13 +4871,15 @@ def remote_fix(n, session, review_text, send, start, get_status, sleep, clock, t
         if mine: lock[1]()
 
 def fix_lock(n, pr, who):
-    """#1473: (take, release) of the fix lock for issue n and the CURRENT head of its PR; the head is read once, at take()."""
+    """#1473: fix-lock operations for issue n, bound to the PR head read at take()."""
     import fixlock
     head = []
     def take():
         head[:] = [head_oid(pr) if pr else ""]
         return fixlock.take(n, head[0], who, pr=pr)
-    return take, lambda: fixlock.release(n, head[0] if head else "", who, pr=pr), lambda: fixlock.mark_started(n, head[0] if head else "", who)
+    return (take, lambda: fixlock.release(n, head[0] if head else "", who, pr=pr),
+            lambda: fixlock.mark_started(n, head[0] if head else "", who),
+            lambda: fixlock.running(n, head[0], pr))
 
 def remote_resume(n, lane, bug, session, answer, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None):
     """#135: the owner answered the cloud worker's QUESTION: the answer goes to the same session (send); no session or send failed ->
@@ -6377,7 +6405,7 @@ def process_locked(issue, where="local"):
                 fix_info = {"fix_session": "script"}; res = "RESULT: DONE fix round by script, no model (#4338)"
             elif where == "remote":                  # #134: FIX goes back to the cloud worker session (or a new cloud fix session)
                 since = utc()
-                res = remote_fix(n, saved_session(), _fx_pts, lambda s_, t_: remote.send(s_, t_, n=n), with_effort(remote.start, fe, fm), lambda: fresh_remote().status(n, since=since), poll_sleep, time.time,
+                res = remote_fix(n, saved_session(), _fx_pts, lambda s_, t_: remote.send(s_, t_, n=n), with_effort(remote.start, fe, fm), lambda: fresh_remote().status(n, since=since, quiet_pr=not doublework.red_p0(issue["labels"])), poll_sleep, time.time,
                                  3 * 3600, 60, on_start=save_session, ended=over, br=_pbr, pr=pr, model=fm if up else None, lock=fix_lock(n, pr, f"run-{n} round {rnd}"),
                                  life=lambda: remote.life(n), dead_s=stuck_dead_s(), labels=issue["labels"], warm=fix_warm(_fix_end.get(n), time.time()),
                                  fresh=((lambda: narrow_brief(n, _fx_pts, _pbr, pr, pr_diff(pr))) if _narrow else (lambda: fresh_fix_prompt(n, rv, _pbr, issue.get("body"), pr_files(pr), pr))) if fix_fresh_on() else None, info=fix_info)      # #3349: a fresh short session unless fix_fresh_session = false (#4870: a narrow round too)      # #1756: a fix session silent 60 min is stopped; #2682: no failing-check rounds without review points
@@ -6437,7 +6465,7 @@ def process_locked(issue, where="local"):
                 rcwd, rerr = resolve_cwd(prrepo if prrepo != REPO else "")
                 if rerr: no_call(n, "resolver"); return False      # #4884: no session started: the resolve_done line made no model call
                 with starts.for_pr(pr): r_ = remote_task(n, remote_resolve_prompt(n, files, run_branch(n, pr), ci=kind["ci"], repo=prrepo), with_effort(remote.start, resolver(rounds[0])[1], resolver(rounds[0])[0], take_as=None if kind["ci"] else f"resolve-{n}-{rounds[0]}"),   # #4311: a merge-main resolve is free, a red-CI fix counts
-                                 lambda: fresh_remote().status(n, since=since), poll_sleep, time.time, 3 * 3600, 60, ended=over, cwd=rcwd,
+                                 lambda: fresh_remote().status(n, since=since, quiet_pr=not doublework.red_p0(issue["labels"])), poll_sleep, time.time, 3 * 3600, 60, ended=over, cwd=rcwd,
                                   life=lambda: remote.life(n), dead_s=stuck_dead_s(), labels=issue["labels"])      # #1756: a resolve session silent 60 min is stopped
                 return r_.startswith("RESULT: DONE")
             with starts.for_pr(pr): o, r_ = agent(f"issue-{n}-resolve{rounds[0]}", ci_fix_prompt(n, files, run_branch(n, pr)) if kind["ci"] else resolve_prompt(n, files, run_branch(n, pr)), wt, WORKER_TOOLS, d / f"resolve{rounds[0]}.log", "RESULT:", n, "worker", resolver(rounds[0])[0], over=over, effort=resolver(rounds[0])[1], take_as=None if kind["ci"] else f"resolve-{n}-{rounds[0]}")   # #4311: a merge-main resolve is free

@@ -5,6 +5,8 @@ import re, trust   # #800: old fixtures have no author: default them to the owne
 _login = trust.login
 trust.login = lambda c: _login(c) or (("oren-study-bot" if re.match(r"\s*(OWNER ANSWER|ANSWERED)", c.get("body") or "") or "owner-answer:" in (c.get("body") or "") else "igalgerman") if isinstance(c, dict) else "")
 import json
+from pathlib import Path
+from unittest.mock import patch
 import remote as r
 import starts; starts.day_limit = lambda: 0      # #4957: this suite starts one issue many times; the day rule has its own test (test_4957_day_rule.py)
 import repos, restfake
@@ -36,6 +38,23 @@ assert s == {"ok": True, "session": "session_01USAbYNsMTEcs7c4DnnSVnm",
 s = r.parse_start("Error: Cloud session create failed: Request failed with status code 403\n")
 assert s["ok"] is False and s["session"] == "" and "403" in s["error"], s
 assert r.parse_start("")["error"] == "no output"
+
+# Stopping a cloud run uses only its session ID. An unconfirmed archive cannot
+# authorize a replacement.
+credentials = Path(os.environ["RUNNER_RUNS"]) / ".credentials.json"
+credentials.write_text(json.dumps({"claudeAiOauth": {"accessToken": "fake-token"}}), encoding="utf-8")
+with patch.dict(os.environ, {"OREN_TEST": "", "CLAUDE_CONFIG_DIR": str(credentials.parent)}):
+    with patch("urllib.request.urlopen") as open_archive:
+        response = open_archive.return_value.__enter__.return_value
+        response.status = 200
+        assert r.stop("session_example")
+        request = open_archive.call_args.args[0]
+        assert request.full_url == "https://api.anthropic.com/v1/sessions/session_example/archive"
+        assert request.get_method() == "POST"
+        response.status = 409
+        assert not r.stop("session_example")
+        open_archive.side_effect = TimeoutError
+        assert not r.stop("session_example")
 
 # start runs claude --cloud in a herdr terminal (needs a TTY) without the inference-only token
 f = Fake(("read", 0, CREATED))
@@ -235,6 +254,7 @@ pr297 = lambda at, state="OPEN": {"number": 270, "url": "https://github.com/igal
 started = {"comments": [c("Runner: started (pack lane, remote)", "2026-11-26T14:10:00Z")]}
 f = Fake(("issue view", 0, json.dumps(started)), ("--head lane/269", 0, "[]"), ("pr list", 0, json.dumps([{**pr297("2026-11-26T14:24:00Z"), "body": "Fixes #269"}])))
 st = r.status(269, run=f, now=NOW297)
+assert r.status(269, run=f, now=NOW297, quiet_pr=False)["state"] == "working"
 assert st["state"] == "done" and st["line"].startswith("RESULT: DONE https://github.com/igalgerman/oren_study/pull/270"), st
 assert "done by PR (no RESULT line)" in st["line"] and st["pr"]["number"] == 270, st
 assert "done by PR (no RESULT line)" in (r.RUNS / "runner.log").read_text(encoding="utf-8")

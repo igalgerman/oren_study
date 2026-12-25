@@ -15,6 +15,8 @@ RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 MIN_S = 30 * 60
 MIN_GAP_S = 120
 TITLE = "Main red for 30+ minutes"
+STREAK_COMMENT = "Main is still red (same streak), now at commit "
+GREEN_COMMENT = "Main is green again: "
 LABELS = ("P0", "bug", "main-red", "ready-for-agent", "pack")     # P0 + a lane + ready-for-agent: the runner starts it (P0 needs no Acceptance list, #186)
 IO = namedtuple("IO", "read find_open file close log comment reopen rerun", defaults=(None, None, None))     # comment(n, text) / reopen(n): #3227, one issue per red streak; rerun(runs) -> bool: #4343 row 7, one re-run of the failed checks before filing (None = file at once, as before)
 RED_CONCLUSIONS = ("failure", "timed_out")
@@ -73,7 +75,7 @@ def tick(now, io, state_file, min_s=MIN_S):
         if found is None: return "unreadable"                                # retried next tick, state kept
         ok = True
         for n in found:
-            if io.close(n, f"Main is green again: {link}"): io.log(f"main_red: main green again, closed #{n}")
+            if io.close(n, f"{GREEN_COMMENT}{link}"): io.log(f"main_red: main green again, closed #{n}")
             else: ok = False; io.log(f"main_red: closing #{n} failed, retried next tick")
         if not ok: return "unreadable"                                       # state kept: the next green tick closes it
         _save(state_file, {})
@@ -92,14 +94,14 @@ def tick(now, io, state_file, min_s=MIN_S):
     if not found and not ST.ready_after("main-red", {"kind": kind, "failed": sum(1 for r in d.get("runs") or [] if r.get("conclusion") in RED_CONCLUSIONS)}, key="main-red"): return "waiting"   # #4343: the shared still-true check
     if not found and st.get("issue") and io.reopen and io.comment:       # #3227: the streak's issue was closed (its fix merged) but main is still red: the same issue again, never a second one
         n = st["issue"]
-        if io.reopen(n) and io.comment(n, f"Main is still red (same streak), now at commit {sha}: {link}"):
+        if io.reopen(n) and io.comment(n, f"{STREAK_COMMENT}{sha}: {link}"):
             st["sha"] = sha; _save(state_file, st); io.log(f"main_red: streak issue #{n} was closed, main still red: reopened")
             return "exists"
         io.log(f"main_red: reopening #{n} failed, retried next tick"); return "unreadable"
     if found:
         if st.get("issue") not in found: st["issue"] = found[0]; _save(state_file, st)
         if io.comment and sha and st.get("sha") != sha:                    # #3227: a new red commit of the same streak is a comment on the open issue, once per commit
-            if io.comment(st["issue"], f"Main is still red (same streak), now at commit {sha}: {link}"): st["sha"] = sha; _save(state_file, st)
+            if io.comment(st["issue"], f"{STREAK_COMMENT}{sha}: {link}"): st["sha"] = sha; _save(state_file, st)
         return "exists"
     title = f"{TITLE}: {', '.join(names)} ({sha}, since {time.strftime('%Y-%m-%d %H:%M', time.localtime(st['since']))})"   # the start time: a second red episode on the same sha is a new title (file.py refuses exact duplicates)
     runs = [r for r in d.get("runs") or [] if r.get("conclusion") in RED_CONCLUSIONS]
