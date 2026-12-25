@@ -517,6 +517,9 @@ class S(BaseHTTPRequestHandler):
     def cold(self):
         if self.server.name == "prev" and SHARE["cold"] > 0:
             SHARE["cold"] -= 1; self._send(404, '{"error":"not found"}'); return True
+        if self.server.name == "prev" and SHARE.get("d1err") and self.command in ("PUT", "POST"):      # the worker's own answer when D1 refuses a write (fam_part.js, make_worker.py: why = the first 200 characters)
+            self.rfile.read(int(self.headers["content-length"])); SHARE["tries"] = SHARE.get("tries", 0) + 1
+            self._send(503, json.dumps({"error": "store" if self.command == "PUT" else "log", "why": SHARE["d1err"][:200]})); return True
     def do_GET(self):
         if self.cold(): return
         st = self.st()
@@ -548,6 +551,14 @@ SHARE["cold"] = 3; ok_, lines = d.isolation(PU, LU, env, budget=5, step=0.01); a
 # ... but a preview that keeps answering 404 past the budget is a FAIL (it proves nothing)
 SHARE["cold"] = 10 ** 6; ok_, lines = d.isolation(PU, LU, env, budget=0.3, step=0.05); assert not ok_ and sum("FAIL" in l for l in lines) == 2, lines
 SHARE["cold"] = 0
+# #5818 the account's free daily D1 write limit is used up (the text of 24 Dec 2026): both legs name it, still red, and no 90 s of retries (it holds until 00:00 UTC)
+SHARE["d1err"] = "D1_ERROR: Your account has exceeded D1's free tier daily row write limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue writing."
+ok_, lines = d.isolation(PU, LU, env, budget=5, step=0.01)
+assert not ok_ and [l[:9] for l in lines] == ["FAIL save", "FAIL log:"] and all("the daily write limit is used up" in l and "00:00 UTC" in l for l in lines) and SHARE["tries"] == 2, (lines, SHARE)
+# ... any other refusal, the read limit too, keeps the old words and the retries
+SHARE.update(d1err="D1_ERROR: Your account has exceeded D1's free tier daily row read limit.", tries=0)
+ok_, lines = d.isolation(PU, LU, env, budget=0.3, step=0.05); assert not ok_ and any("did not take its own test save" in l for l in lines) and not any("write limit" in l for l in lines) and SHARE["tries"] > 2, (lines, SHARE)
+SHARE["d1err"] = ""
 # the log row lands nowhere (preview config points elsewhere): no proof = FAIL; unreadable config = FAIL; no token = skipped (the save leg still decides)
 CF["projects"] = {"oren-game": cfg("id1", "kvprod", "idX", "kvB")}; ok_, lines = d.isolation(PU, LU, env, budget=2, step=0); assert not ok_ and any("proves nothing" in l for l in lines), lines
 CF["projects"] = {}; ok_, lines = d.isolation(PU, LU, env, budget=2, step=0); assert not ok_, lines
