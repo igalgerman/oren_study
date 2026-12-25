@@ -3595,6 +3595,8 @@ def d1_meter_tick():
     import d1_meter_tick as DT; importlib.reload(DT)
     r = DT.tick(alarm=alarm)
     if not r.get("ok") and not r.get("skipped"): log(f"d1_meter_tick: {r.get('error', 'failed')}")
+    try: DT.size_tick(alarm=alarm)      # #5789: once a day, 80 percent of one database's 500 MB
+    except Exception as e: log(f"d1_size: {type(e).__name__}")
     try: DT.hourly()      # #3419: one rows_read line per hour in the private data folder
     except Exception as e: log(f"d1_hourly: {type(e).__name__}")
 
