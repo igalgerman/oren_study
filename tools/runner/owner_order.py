@@ -25,10 +25,12 @@ def lane(labels):
     return "A" if "review" in l else "B" if NL.no_lane(l) else "C"
 
 # ---------- lane A: read-only ----------
+RUN_TOKENS = "python3 tools/runner/run_tokens.py"    # #5889: the stop hook (.claude/hooks/tokens_gate.py) asks for it; only this exact text passes
 LANE_A_MARK = "[OWNER-ORDER LANE-A READ-ONLY]"   # the FIRST line of a lane A task; the repo hook (.claude/hooks/guard.py) then refuses every write
 LANE_A_TOOLS = ["Read", "Glob", "Grep",
                 "Bash(gh issue view:*)", "Bash(gh issue list:*)", "Bash(gh issue comment:*)", "Bash(gh pr view:*)", "Bash(gh pr list:*)", "Bash(gh pr diff:*)",
-                "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)", "Bash(python3 tools/runner/view.py:*)"]
+                "Bash(git diff:*)", "Bash(git log:*)", "Bash(git show:*)", "Bash(git status:*)", "Bash(python3 tools/runner/view.py:*)",
+                f"Bash({RUN_TOKENS})"]
 
 # the local claude command line: only these tools exist, the write tools are denied (an --allowedTools list alone only pre-approves)
 LANE_A_CLI = ["Edit", "Write", "NotebookEdit", "Agent", "--tools", "Read,Grep,Glob,Bash"]   # goes right after `--disallowedTools *DENY_TOOLS`
@@ -107,12 +109,13 @@ def _is_api(words, own):
 def refuses_write(call, own=None, shell="Bash"):
     """True when lane A must refuse this tool call: a write tool, a git/gh command that changes something, a script, a redirect.
     A call is `Tool` or `Bash(<command>)`. Reads (Read, Grep, git log/diff/show/status, gh issue view/list, gh pr view/list/diff,
-    with own = (repo, issue): a `gh api` GET of an issue) and the report comment are allowed."""
+    with own = (repo, issue): a `gh api` GET of an issue), the report comment and the plain token count (RUN_TOKENS) are allowed."""
     call = (call or "").strip()
     if call in _WRITE_TOOLS: return True
     m = re.match(r"Bash\((.*)\)$", call, re.S)
     if not m: return False
     cmd = m.group(1).strip()
+    if cmd == RUN_TOKENS: return False
     words = _words(cmd)
     if shell != "Bash" and re.search(r"[;&|<>`$\n\r\u2018-\u201f]", cmd): words = None     # PowerShell quotes differently: no such character at all
     if words and (_is_comment(words, own) or (shell == "Bash" and _is_api(words, own))): return False
@@ -143,7 +146,8 @@ def hook_refuses(tool_name, tool_input, own=None):
 
 def lane_a_prompt(n, repo, cloud=False):
     head = (f"This is an OWNER ORDER, lane A (read-only investigation) for issue #{n} in {repo}: change NO files, make no commits, push nothing, open no PR; "
-            "any write is refused. You have no editor and no scripts, only reading. Post your findings as ONE issue comment with ")
+            "any write is refused. You have no editor and no scripts, only reading. Run each prescribed read as its own command, one per call "
+            "(a joined command can be refused). Post your findings as ONE issue comment with ")
     tail = "Be quick: the owner is waiting. Privacy: no play data and never the kid's name. "
     if not cloud:
         return (head + f"`gh issue comment {n} --repo {repo} --body \"<text>\"` (the text inline with --body, no file). " + tail

@@ -61,6 +61,7 @@ def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), c
         if not NL.is_task({"title": title, "labels": [l for l in lab if l != "ready-for-agent" or l in labels]}):      # #5344: not work: the one mark, never picked by a lane
             lab = [l for l in lab if l != "ready-for-agent"] + [NL.NOT_TASK]
     if kind != "pr": lab = mission.with_tags(lab, title, paths, project); lab = [l for l in lab if not l.startswith(creator.PREFIX)] + [creator.label(creator_name)]   # #3957: one `area:` and (when that project has them) one `sub:` tag on every new issue; #4315: exactly one `creator:` tag
+    if kind != "pr": import task_hygiene as TH; lab += TH.priority_for(title, lab)   # #5711: a P on every new issue, whatever `intake-rules` says; after the creator: tag, which the rule reads
     if kind == "pr":
         cmd = ["api", "-X", "POST", f"repos/{repo}/pulls", *_fields(title=title, body=body, base="main", head=head or current_branch())]
     else:
