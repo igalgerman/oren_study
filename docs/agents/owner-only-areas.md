@@ -102,7 +102,7 @@ one check `runner.approver_first_stuck`: a head with no approver code of this ru
 it counts as "never started" (the card and the 2 h alarm), never a silent wait. Tests: `test_approver_first_wait.py`, `test_mergegap.py`.
 These stayed owner cards in #3049 (the list is narrower since #3295, see the last section): money, secrets, the kid's privacy, irreversible deletes, settings and permissions, instruction files, real changes to the approval rules, hardware, stable release, force push
 or bypassing checks, workflow permissions, the repo cutover, `keep-owner`, anything unreadable. A keyword-named file (a script called `..._secret...`) is still a card.
-Approver-first: for these kinds a review alone (the no-card rule) never merges; only the approver's APPROVE for the exact head does. Its task carries the kind's own rule (`approver.KIND_RULES`) and says REJECT when unsure;
+Approver-first: for these kinds a review alone (the no-card rule) never merges; only the approver's APPROVE for the exact head does. Its task carries the kind's own rule (`approver.KIND_RULES`) and says REJECT when unsure, and such a REJECT stands even with every CHECKS line ok (#5927);
 REJECT, no start or no answer = the usual one owner card. The notice names the kind (`approver.notice_text`). The floor is a patch-text check, so a doubtful change falls back to the owner, never the other way.
 
 ## What the owner sees
