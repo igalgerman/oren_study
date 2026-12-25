@@ -1,6 +1,6 @@
 # Dot protocol, Factory side (#2076)
 
-**No waste rule (owner 19 Dec, #4788):** the Dot works only on the owner's own messages. The factory pushes nothing to it unasked (no cards, `roy_push.py` is idle while `CARDS_TO_DOT` is off); the owner approves by his own `APPROVE <PR|key|all> "words"` (`dot_exec.approve`, needs no registration); a request with no answer after 10 min gets the ETA line and one board count line per hour, never an inspector wake.
+**No waste rule (owner 19 Dec, #4788):** the Dot works only on the owner's own messages. The factory pushes nothing to it unasked (no cards, `roy_push.py` is idle while `CARDS_TO_DOT` is off); the owner approves by his own `APPROVE <PR|key|all> "words"` (`dot_exec.approve`, needs no registration; the quoted words must be a yes and name the PR number, the card key or `all` / `הכל`, and approve that once, #5925); a request with no answer after 10 min gets the ETA line and one board count line per hour, never an inspector wake.
 
 One page for how the factory and the dot (Roy) talk in Slack. Code: `tools/runner/dot_protocol.py` (rules), wired in `slack_bridge.py` and `slack_io.py`. Test: `tools/runner/test_dot_protocol.py`. Channels, line formats and bridge rules: `slack-bridge.md` (the one Slack doc, #3370); the repo move: `.claude/skills/three-repos/SKILL.md`. Neutral text only.
 

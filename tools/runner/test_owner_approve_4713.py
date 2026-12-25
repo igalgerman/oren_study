@@ -1,6 +1,6 @@
 """#4713 one owner-answer function for the inspector chat, the Dot, the Claude app and the console. Fakes only (no gh, no Slack, no D1).
 Run: python3 tools/runner/test_owner_approve_4713.py"""
-import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"; os.environ["OREN_HOME"] = tempfile.mkdtemp(prefix="home-test-")
 import fakegh; fakegh.install()
 import json, sys
 sys.argv.append("--dry-run")
@@ -64,6 +64,14 @@ fresh(); r = X.execute('APPROVE 101 "approve 101"', owner_said=lambda q: True, a
 fresh(); r = X.execute('APPROVE 101 "approve 101"', owner_said=lambda q: False, alarm=lambda m: None); assert r[0] == "no" and not recorded
 fresh(); r = X.execute('APPROVE 101 "approve 101"', owner_said=None, alarm=lambda m: None); assert r[0] == "no" and not recorded
 fresh(); r = X.execute('APPROVE 103 "approve הרשאה"', owner_said=lambda q: True, alarm=lambda m: None); assert r[0] == "no" and not recorded
+
+# #5925 the Dot's approval is bound to what the owner typed: it names the thing approved, says yes, and counts once
+def dot(ref, quote): fresh(); return X.execute(f'APPROVE {ref} "{quote}"', owner_said=lambda q: True, alarm=lambda m: None)[0]
+for ref, quote in (("101", "yes please do it"), ("101", "approve 1015"), ("all", "approve 101"), ("102", "look at 102"), ("102", "do not approve 102"), ("102", "לא לאשר 102"), ("kB", "approve it now")):
+    assert dot(ref, quote) == "no" and not recorded, (ref, quote)
+assert dot("102", "אשר את 102") == "ok" and recorded[0][0] == "kB"
+assert dot("102", "אשר את 102") == "no" and not recorded, "the same words approve once"
+assert dot("all", "approve all") == "ok" and [r[0] for r in recorded] == ["kA", "kB"]
 
 # app + console path: the queued `approve` command of the answer-key door runs the same function
 fresh(); arg = json.dumps({"ref": "102", "quote": "approve 102", "channel": "app"})

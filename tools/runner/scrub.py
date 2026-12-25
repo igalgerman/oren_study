@@ -110,15 +110,29 @@ def scrub_all(text, ns=None, pns=None):
     return scrub_projects(scrub(text, ns), pns)
 
 # ---------- the gh command ----------
-_TEXT_FLAGS = {"--title", "-t", "--body", "-b", "--comment", "--description", "-d", "--message", "-m"}
-_KEYS = {"title", "body", "description", "message"}
+_TEXT_FLAGS = {"--title", "-t", "--body", "-b", "--comment", "--description", "-d", "--message", "-m", "--subject"}
+_FILE_FLAGS = {"--body-file", "--input"}
+_KEYS = {"title", "body", "description", "message", "commit_title", "commit_message"}
 _FIELD = ("-f", "-F", "--field", "--raw-field")
+
+def _content(text, ns, pns=None):
+    """A file or stdin body. #5925: JSON with \\u escapes hides a Hebrew name from the text match, so its strings are read and scrubbed."""
+    s = scrub_all(text, ns, pns)
+    if "\\u" not in s: return s
+    def walk(v):
+        if isinstance(v, str): return scrub_all(v, ns, pns)
+        if isinstance(v, list): return [walk(x) for x in v]
+        return {k: walk(x) for k, x in v.items()} if isinstance(v, dict) else v
+    try: d = json.loads(s)
+    except ValueError: return s
+    w = walk(d)
+    return s if w == d else json.dumps(w, ensure_ascii=False)
 
 def _file(path, ns, tmpdir, pns=None):
     """--body-file / -F body=@file: scrub the file's text into a temp copy; -> its path (the original when unreadable or clean)."""
     try: t = Path(path).read_text(encoding="utf-8")
-    except OSError: return path
-    s = scrub_all(t, ns, pns)
+    except (OSError, UnicodeDecodeError): return path
+    s = _content(t, ns, pns)
     if s == t: return path
     tmpdir.mkdir(parents=True, exist_ok=True)
     p = tmpdir / f"scrub-{os.getpid()}-{time.time_ns()}.txt"
@@ -138,28 +152,31 @@ def scrub_cmd(cmd, input=None, ns=None, tmpdir=None, pns=None):
     pns = project_names() if pns is None else pns       # #3710: the private project names, a separate list
     if not ns and not pns: return cmd, input
     tmpdir = tmpdir or RUNS / "scrub_tmp"
+    api = cmd[1] == "api"
+    files = _FILE_FLAGS if api else _FILE_FLAGS | {"-F"}      # #5925: outside `gh api`, -F is --body-file
+    def body_file(path):
+        nonlocal input
+        if path != "-": return _file(path, ns, tmpdir, pns)
+        if isinstance(input, str): input = _content(input, ns, pns)
+        return path
+    def field(flag, kv):
+        k, sep, v = kv.partition("=")
+        if not sep or re.sub(r".*\[(\w+)\]$", r"\1", k) not in _KEYS: return kv      # #5925: comments[][body] too
+        if flag in ("-F", "--field") and v.startswith("@"): return f"{k}=@{body_file(v[1:])}"
+        return f"{k}={scrub_all(v, ns, pns)}"
     out, i = [], 0
     while i < len(cmd):
         a = cmd[i]
         nxt = cmd[i + 1] if i + 1 < len(cmd) else None
-        if a in _TEXT_FLAGS and nxt is not None:
-            out += [a, scrub_all(nxt, ns, pns)]; i += 2; continue
-        m = re.match(r"(--(?:title|body|comment|description|message))=(.*)$", a, re.S)
-        if m: out.append(m[1] + "=" + scrub_all(m[2], ns, pns)); i += 1; continue
-        if a in ("--body-file", "--input") and nxt is not None:
-            if nxt == "-":
-                if isinstance(input, str): input = scrub_all(input, ns, pns)
-                out += [a, nxt]
-            else: out += [a, _file(nxt, ns, tmpdir, pns)]
-            i += 2; continue
-        if a in _FIELD and nxt is not None:
-            k, sep, v = nxt.partition("=")
-            if sep and k in _KEYS:
-                v = ("@" + _file(v[1:], ns, tmpdir, pns)) if a in ("-F", "--field") and v.startswith("@") and v != "@-" else scrub_all(v, ns, pns)
-                out += [a, f"{k}={v}"]
-            else: out += [a, nxt]
-            i += 2; continue
-        out.append(a); i += 1
+        flag, eq, val = a.partition("=")
+        if a in _TEXT_FLAGS and nxt is not None: out += [a, scrub_all(nxt, ns, pns)]; i += 2
+        elif a in files and nxt is not None: out += [a, body_file(nxt)]; i += 2
+        elif api and a in _FIELD and nxt is not None: out += [a, field(a, nxt)]; i += 2
+        elif eq and a.startswith("--") and flag in _TEXT_FLAGS: out.append(f"{flag}={scrub_all(val, ns, pns)}"); i += 1
+        elif eq and flag in _FILE_FLAGS: out.append(f"{flag}={body_file(val)}"); i += 1
+        elif eq and api and flag in ("--field", "--raw-field"): out.append(f"{flag}={field(flag, val)}"); i += 1
+        elif api and a[:2] in ("-f", "-F") and "=" in a: out.append(a[:2] + field(a[:2], a[2:])); i += 1
+        else: out.append(a); i += 1
     return out, input
 
 # ---------- state, warning, dashboard ----------

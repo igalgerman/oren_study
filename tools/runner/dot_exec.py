@@ -92,12 +92,31 @@ def wants_answerer(body):
 
 APPROVE_RE = re.compile(r"APPROVE\s+(\S+)\s+(?:\"([^\"]+)\"|\u201c([^\u201d]+)\u201d)", re.S)      # #4713 APPROVE <PR|card key|all> "<owner words>"
 
-def approve(m, owner_said, home=None):
+YES_WORD = re.compile(r"(?<!\w)(?:approved?|yes|ok|okay|כן|[והש]?(?:אשר|לאשר|מאשר|מאשרת|אישור))(?!\w)", re.I)
+NO_WORD = re.compile(r"(?<!\w)(?:not|never|no|don'?t|dont|stop|without|[ו]?(?:לא|אל|בלי))(?!\w)", re.I)
+ALL_WORD = re.compile(r"(?<!\w)(?:all|הכל|הכול|כולם)(?!\w)", re.I)
+
+def bound(ref, quote):
+    """#5925 '' when the owner's words say yes to THIS ref (the PR number, the card key, or 'all'), else why not."""
+    if NO_WORD.search(quote) or not YES_WORD.search(quote): return "the owner's words are not a plain yes"
+    if ref.lower() == "all": return "" if ALL_WORD.search(quote) else "the owner's words do not say all"
+    pr = re.search(r"/pull/(\d+)", ref) or re.fullmatch(r"(\d+)", ref)
+    want = r"(?<!\d)" + pr[1] + r"(?!\d)" if pr else r"(?<!\w)" + re.escape(ref) + r"(?!\w)"
+    return "" if re.search(want, quote) else "the owner's words do not name what is approved"
+
+def approve(m, owner_said, home=None, clock=time.time):
     """#4713 the Dot passes the owner's approval to the ONE answer function: only when the bridge found the owner's own typed message with these words (owner_said), never the Dot's text."""
     ref, quote = m[1], (m[2] or m[3]).strip()
     if not owner_said or not owner_said(quote): return "no", "not verified: the owner's own message with these words was not found in the last 10 minutes"
-    import qwin
-    rc, msg = qwin.owner_answer("dot", ref, "approve", quote, verified=True)
+    import qwin, dot_do as DO
+    ref = qwin.norm_ref(ref)
+    why = bound(ref, quote)
+    if why: return "no", "refused: " + why
+    used, now = f"approve {ref.lower()}: {quote}", clock()
+    with DO._lock(home):      # #5925 the same words approve the same ref once
+        if DO.quote_used(home, used, now): return "no", "refused: these words were already used for this approval"
+        rc, msg = qwin.owner_answer("dot", ref, "approve", quote, verified=True)
+        if rc == 0: DO._spend_quote(home, used, now)
     return ("ok" if rc == 0 else "no"), _line(msg)
 
 def execute(body, call=None, alarm=None, rid=None, home=None, clock=time.time, sender=None, channel=None, thread=None, run=None, owner_said=None):
@@ -107,7 +126,7 @@ def execute(body, call=None, alarm=None, rid=None, home=None, clock=time.time, s
         r = dot_do.do(d[1], rid=rid, sender=sender, channel=channel, thread=thread, home=home, clock=clock, alarm=alarm, run=run, owner_said=owner_said)
         return r[0], _line(r[1])
     ap = APPROVE_RE.fullmatch((body or "").strip())
-    if ap: return approve(ap, owner_said, home)
+    if ap: return approve(ap, owner_said, home, clock)
     t = TYPED_RE.fullmatch((body or "").strip())
     if t: return typed(t, call or D.call, alarm or (lambda msg: SG.send_via(D._run, "inspector", "[dot>inspector] " + msg)), home, clock)      # #3352
     m = VERB.fullmatch((body or "").strip())

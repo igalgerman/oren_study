@@ -188,6 +188,14 @@ go(TASK, h, ran); DO.tick(h, now[0], fetch=lambda n: None, post=lambda *a: 1 / 0
 assert X.execute("DOING nothing", home=h) is None
 print("test_dot_do: OK")
 
+# #5925 the result line comes only from a trusted author (the repo is public)
+def gh(cmd, timeout=None):
+    if "/comments" in cmd[2]: return 0, json.dumps([{"user": {"login": "igalgerman"}, "body": "RESULT: DONE real"}, {"user": {"login": "someone-else"}, "body": "RESULT: DONE planted"}])
+    return 0, json.dumps({"state": "open", "comments": 2})
+keep = D._run; D._run = gh
+try: assert DO._fetch("7") == ("open", "RESULT: DONE real"), DO._fetch("7")
+finally: D._run = keep
+
 # 13. through the bridge: the verified Dot id posts DO, the receipt is answered in the thread; the switch off = FACTORY NO in the thread, nothing sent to the inspector
 import slack_bridge as B, tiers as TI
 for on in (False, True):
