@@ -15,7 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(ROOT / "tools")); sys.path.insert(0, str(ROOT / ".claude" / "hooks"))
-import no_lane as NL
+import no_lane as NL, pr_rest
 import codex_launch as L, gitid, guard, run_facts, scrub
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
@@ -598,12 +598,16 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     bad = [name for name, ok, _ in L.checks(cfg, env.system) if not ok]
     if bad: raise Refused("the Codex user check fails: " + ", ".join(bad))
     wt, pr = prepare(env.sh, env.main, n, mode, env.repo)
-    points = (env.points(pr) or env.tester_points(n)) if mode == "fix" else ""
+    points = unread = ""
+    if mode == "fix":
+        try: points = env.points(pr)
+        except pr_rest.ChecksUnread as e: unread = str(e)      # #5949
+        points = points or env.tester_points(n)
     conflict = mode == "fix" and env.mergeable(pr) == "CONFLICTING"
     if conflict:      # #4156: a conflict is a fix round too: main is merged into the branch (markers left in the files), Codex resolves them
         env.sh([*NO_HOOKS, "merge", "--no-commit", "--no-ff", "origin/main"], cwd=wt)
         points += "\nThe branch conflicts with main. main is merged into the files already: resolve every conflict marker (<<<<<<<, =======, >>>>>>>), keep both sides' intent.\n"
-    if mode == "fix" and not points.strip(): raise Refused(f"PR #{pr} has no review points, no failing check, no tester failure and no conflict for its current head")
+    if mode == "fix" and not points.strip(): raise Refused(unread or f"PR #{pr} has no review points, no failing check, no tester failure and no conflict for its current head")
     if not NL.no_lane(labels): _sh(env.sh, ["gh", "issue", "edit", n, "--repo", env.repo, "--add-label", NL.HAND])      # no lane takes it too (#5068: hand = an agent outside the lanes works on it)
     text = _sh(env.sh, [sys.executable, env.main / "tools" / "runner" / "view.py", "issue", n])
     stamp = time.strftime("%m%d-%H%M%S")
