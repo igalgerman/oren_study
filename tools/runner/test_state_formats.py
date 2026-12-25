@@ -314,6 +314,7 @@ STATE_FILES = {
     "report_registry.json": _wd("report_registry.json"),
     "review_gap.json": _wd("review_gap.json"),
     "review_log.jsonl": _review_log,
+    "reviewer_eval.json": call("reviewer_eval", "load_state"),   # #5905
     "role_answer.json": lambda: (m("role_answer").late(m("role_answer").load(RUNS).get("open", {}), NOW), m("role_answer").slow(m("role_answer").load(RUNS).get("lat", [])), m("role_answer").tick(RUNS, {"orchestrator": None}, lambda *a: None, now=NOW)),      # #3205
     "roy_push.json": lambda: m("roy_push").load_state(RUNS / "roy_push.json"),
     "script_gate_pending.json": lambda: m("script_gate")._pending(RUNS),
@@ -523,6 +524,7 @@ OTHER["rename_backup.json"] = OTHER_TOOL
 OTHER["repair_gate.json"] = "#4347: {verdict, at, stats} of the text repair split test, read with a {} default; a missing or bad file means the test is still running (odd issues repaired, even ones logged)"
 OTHER["result.json"] = "#4087: the record of one Codex run, written once in its own folder and never read back"
 OTHER["review_effort_guard.json"] = "#4339: {off, why, ts, since}, read with a {} default and .get per key; a missing or bad file means the new review effort rule on (config [review_effort] decides) and the switch time is written again at the next review"
+OTHER["reviewer_eval_cases.json"] = "#5905: the fixed eval cases, a committed repo file (not under .runs), checked by test_reviewer_eval.py"
 OTHER["rollup.jsonl"] = APPEND_LOG
 OTHER["round.json"] = "#4594: {round_day, forwarded}, read with a {} default; a missing or bad file means the daily round may go out once more"
 OTHER["rung.blocked"] = LOCK_BEAT
