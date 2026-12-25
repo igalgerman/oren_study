@@ -214,3 +214,12 @@ with contextlib.redirect_stdout(io.StringIO()) as _o: rc = P.main(["--pr", "5", 
 assert rc == 1 and "too big" in _o.getvalue(), _o.getvalue()
 assert "import runner" not in open(P.__file__, encoding="utf-8").read().split("def _gh")[1]
 print("ok #4427 precheck --pr cap from config")
+
+# #5829: is the conflict with main the only point? (the real pre-check line, a reviewer's line) and the other half: any second point keeps the fix round
+_cf = lambda **k: P.verdict_text(bad(mergeable="CONFLICTING", **k))
+assert P.conflict_only(_cf()), _cf()
+assert not P.conflict_only(_cf(labels=[{"name": "blocked"}])) and not P.conflict_only(REAL) and not P.conflict_only("") and not P.conflict_only("VERDICT: PASS") and not P.conflict_only("VERDICT: FIX")
+assert P.conflict_only("VERDICT: FIX merge conflict in tools/x.py")
+for t in ("merge conflict in x.py; add a test", "it conflicts with main and add a test for y", "conflicts with main. The parser drops a line", "two lanes conflict in the scheduler"): assert not P.conflict_only("VERDICT: FIX " + t), t
+assert not P.conflict_only("FINDING: 1 @a.py:3 the parser drops a line\nVERDICT: FIX merge conflict with main") and P.conflict_only("FINDING: 1 @a.py:3 merge conflict\nVERDICT: FIX merge conflict with main")
+print("ok #5829 conflict_only")
