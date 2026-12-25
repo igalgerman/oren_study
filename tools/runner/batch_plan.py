@@ -2,7 +2,7 @@
 inbox `batch` skill should create (nothing is changed). Rules = .claude/skills/batch/SKILL.md: ready-for-agent, P2/P3,
 no cloud/in-progress/blocked/manual/spec label, has an Acceptance list, no 'Blocked by', never a Batch issue itself; area =
 the title prefix before ':'; no open PR on it, not named in another open issue's 'Blocked by' and not listed by an open Batch issue (#5435); 3-8 members per batch
-(the skill aims at 5-8 and says fewer than 3 = no batch; this script is the source for the exact bounds 3-8, more -> several
+(the skill says the same; fewer than 3 = no batch; this script is the source for the exact bounds 3-8, more -> several
 batches). Review of the batch PR is unchanged (the normal review: Opus medium or higher). Pure function plan(); main() only
 reads gh. The repo comes from projects.toml (#956).
 #4917 (owner, #4788): the area is the `area:` + `sub:` labels (title prefix only when there is no area label); small also means no
