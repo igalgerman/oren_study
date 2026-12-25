@@ -2,6 +2,7 @@
    Used by pregen.js (keeps the pairs on this machine only) and tests/nikud.test.js. The page hooks are in core.html (window.__nikLog, window.__nikSrc).
    In n, a part the caller stripped before say() is wrapped per word in \u2062 (nikud only removed) or \u2064 (spelled in full), invisible: gives(n) === t. */
 const fs = require('fs'), path = require('path'), os = require('os');
+const NUM = require('../../numbers.js');
 /* NOT inside ~/.cache/oren-pregen: the deploy workflow uploads that folder to the Actions cache, and the pair file of the real build stays here */
 const DIR = path.join(os.homedir(), '.cache', 'oren-pregen-nikud'), FILE = 'pairs.json';
 
@@ -28,14 +29,16 @@ const PAGE = () => {
     for (const [t, en, v, r] of window.__nikRaw) { const id = en + '|' + v + '|' + r + '|' + t; if (seen.has(id)) continue; seen.add(id);
       const parts = window.__ttsParts(sent(t, en)); let n = restore(t, stripped);
       if (window.__nikGives(n, en) !== window.__nikGives(t, en)) n = t;   // never a pair that gives another text
+      if (!en) n = window.__latCut(n.replace(/[\u2062\u2064]([A-Za-z'’-]+[.!?,:;]*)[\u2062\u2064]/g, '$1'));   // #5765 cut where the game cuts: a Latin word is its own English clip
+      const pair = (t, n) => out.push(!en && window.__partEn(t) ? { t, v: 'en-US-Chirp3-HD-Despina', r: 0.85, n } : { t, v, r, n });
       const fit = (x, part) => ['', '\u2063'].map(p => p + x.trim()).find(y => window.__nikGives(y, en) === part);
       let k = 0;
       for (const seg of n.split('\u2063')) { if (!window.__nikGives(seg, en)) continue;
         const whole = k < parts.length && fit(seg, parts[k]);
-        if (whole) { out.push({ t: parts[k++], v, r, n: whole }); continue; }
+        if (whole) { pair(parts[k++], whole); continue; }
         const tok = seg.split(/(\s+)/); let i = 0;
         while (i < tok.length && k < parts.length) { let acc = '', y; while (i < tok.length && !(y = fit(acc, parts[k]))) acc += tok[i++];
-          out.push({ t: parts[k++], v, r, n: y || fit(acc, parts[k - 1]) || acc.trim() }); } } }
+          pair(parts[k++], y || fit(acc, parts[k - 1]) || acc.trim()); } } }
     return out; };
 };
 
@@ -51,10 +54,14 @@ function keep(dir, key, pairs, idOf) {
 const unmark = n => String(n).replace(/[\u2062\u2064]/g, '');
 /* every word of the one word list, without nikud: a sentence word found here has a pronunciation entry */
 const listed = words => new Set(['spell', 'cmd', 'check', 'site'].flatMap(k => Object.keys(words[k] || {})).map(w => w.replace(/[\u0591-\u05C7]/g, '')));
-/* true = a sentence the voice has to guess: a Hebrew word (also one letter) with no nikud, a number or a Latin word, and no word-list entry */
+/* #5765 true = the Hebrew voice gets a digit or a Latin letter: no spoken form (sent = the text of one clip in a Hebrew voice) */
+const unspoken = sent => /[\dA-Za-z]/.test(sent);
+/* true = a sentence the voice has to guess: a Hebrew word (also one letter) with no nikud and no word-list entry, a number that numbers.js cannot say, or a bug value (undefined).
+   #5765 other numbers are words with nikud (numbers.js) and a Latin word is said by the English voice. */
 function guessed(n, list) {
   const t = unmark(n).replace(/<[^>]+>/g, ' ');
-  for (const [w] of t.matchAll(/[א-ת][א-ת\u0591-\u05BD\u05BF\u05C1\u05C2\u05C7]*|\d+|[A-Za-z]+/g)) {
+  if (/\b(undefined|null|NaN)\b/.test(t) || /\d/.test(NUM.text(t))) return true;
+  for (const [w] of t.matchAll(/[א-ת][א-ת\u0591-\u05BD\u05BF\u05C1\u05C2\u05C7]*/g)) {
     if (/[\u05B0-\u05BC\u05C7]/.test(w)) continue;
     if (!list.has(w.replace(/[\u0591-\u05C7]/g, ''))) return true; }
   return false;
@@ -62,4 +69,4 @@ function guessed(n, list) {
 /* one baseline line: numbers become # (random questions give new numbers every time) */
 const line = n => unmark(n).replace(/<[^>]+>/g, ' ').replace(/\d+/g, '#').replace(/[\s\u2063]+/g, ' ').trim();
 
-module.exports = { PAGE, keep, DIR, FILE, unmark, listed, guessed, line };
+module.exports = { PAGE, keep, DIR, FILE, unmark, listed, guessed, unspoken, line };
