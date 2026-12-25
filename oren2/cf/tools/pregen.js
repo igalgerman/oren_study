@@ -25,6 +25,10 @@ const SITE = (process.env.SITE || 'https://oren-game.pages.dev').replace(/\/$/, 
 const DIR = path.join(os.homedir(), '.cache', 'oren-pregen'); if (require.main === module) fs.mkdirSync(DIR, { recursive: true });
 const LIST = path.join(DIR, 'said.json'), STATE = path.join(DIR, 'state.json'), KIND = path.join(DIR, 'said.kind');   // #791 said.kind: 'real' | 'dummy' (the name in said.json)
 const KN = require('./kidname.js');
+const { sid, errLine } = require('./shortid.js');
+/* #5770 CI output holds counts and short ids only: of a site answer just its numbers, of a per-sentence result just its known codes */
+const nums = o => JSON.stringify(Object.fromEntries(Object.entries(o || {}).filter(([, v]) => typeof v === 'number')));
+const CODE = /^(budget|bad voice|cap|counter|full|google \d{3})$/;
 const DAY_MAX = 400, PER_MIN = 15, BATCH = 15;
 /* a sentence: plain text = game voice (Kore 0.9), else {t,v,r} (e.g. English: Despina 0.85) */
 const GV = 'he-IL-Chirp3-HD-Kore', GR = 0.9;
@@ -45,7 +49,7 @@ function literal(file, name) {
   for (let k = j; k < s.length; k++) { const c = s[k];
     if (q) { if (c === '\\') k++; else if (c === q) q = null; continue; }
     if (c === "'" || c === '"' || c === '`') q = c; else if (c === '[') d++; else if (c === ']' && --d === 0) {
-      try { return new Function('return ' + s.slice(j, k + 1))(); } catch (e) { console.log('skip', name, e.message); return []; } } }
+      try { return new Function('return ' + s.slice(j, k + 1))(); } catch (e) { console.log('skip', name, e.name); return []; } } }
   return [];
 }
 
@@ -209,23 +213,24 @@ async function upload(L, key) {
   const today = new Date().toISOString().slice(0, 10); if (st.day !== today) { st.day = today; st.newToday = 0; } st.done = st.done || {};
   const save = () => fs.writeFileSync(STATE, JSON.stringify(st));
   const todo = L.filter(x => !st.done[idOf(x)]); let made = 0, chars = 0, hits = 0, used = '?';
-  try { console.log('download list:', JSON.stringify(await post('/api/tts/list', L))); } catch (e) { console.log('list upload failed:', e.message); }
+  try { console.log('download list:', nums(await post('/api/tts/list', L))); } catch (e) { console.log('list upload failed:', e.name); }
   console.log(`site ${SITE} · to check ${todo.length} of ${L.length} · new today so far ${st.newToday}/${DAY_MAX}`);
   for (let i = 0; i < todo.length;) {
     if (st.newToday + BATCH > DAY_MAX) { save(); const rest = todo.slice(i); let q = {};
-      try { q = await post('/api/tts/queue', rest); } catch (e) { q = { error: e.message }; }
-      console.log(`daily limit reached (${st.newToday} new today). ${rest.length} left: handed to the site's queue (made automatically while the game is used): ${JSON.stringify(q)}`); return; }
-    const part = todo.slice(i, i + BATCH); let j;
+      try { q = await post('/api/tts/queue', rest); } catch (e) { console.log('queue hand-off failed:', e.name); }
+      console.log(`daily limit reached (${st.newToday} new today). ${rest.length} left: handed to the site's queue (made automatically while the game is used): ${nums(q)}`); return; }
+    const part = todo.slice(i, i + BATCH); let j, status = 0;
     try { const r = await fetch(SITE + '/api/tts/pregen', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ texts: part }) });
-      j = await r.json(); if (!r.ok || !j.ok) throw new Error(r.status + ' ' + JSON.stringify(j)); }
-    catch (e) { console.log('call failed:', e.message, '— waiting a minute'); await sleep(60000); continue; }
+      status = r.status; j = await r.json(); if (!r.ok || !j.ok) throw new Error(); }
+    catch (e) { console.log('call failed:', status || e.name, '— waiting a minute'); await sleep(60000); continue; }
     let n = 0; j.res.forEach((x, k) => { if (x === 'hit' || x === 'new' || x === 'empty') st.done[idOf(part[k])] = 1; if (x === 'new') { n++; chars += txt(part[k]).length; } if (x === 'hit') hits++; });
-    made += n; st.newToday += n; used = j.used; i += BATCH; save();
+    made += n; st.newToday += n; used = +j.used; i += BATCH; save();
     const bad = j.res.filter(x => !['hit', 'new', 'empty'].includes(x));
-    console.log(`${Math.min(i, todo.length)}/${todo.length} checked · new ${made} (${chars} chars) · cached ${hits} · month ${used}/${j.cap}${bad.length ? ' · problems: ' + bad.join(',') : ''}`);
-    if (bad.includes('google 403')) { console.log('google 403 (API off); stopping.'); capAlarm(st, save, used, j.cap, '403', key); return; }   // #4295 a 403 is a stop like the cap (no sleep loop), one alarm a month
+    console.log(`${Math.min(i, todo.length)}/${todo.length} checked · new ${made} (${chars} chars) · cached ${hits} · month ${used}/${+j.cap}${bad.length ? ` · problems ${bad.length}: ` + j.res.map((x, k) => bad.includes(x) ? sid(txt(part[k])) + ' ' + (CODE.test(x) ? x : 'other') : '').filter(Boolean).join(', ') : ''}`);
+    if (bad.includes('full')) { console.log('the voice store is full (#5789): no new sentences; stopping.'); return; }
+    if (bad.includes('google 403')) { console.log('google 403 (API off); stopping.'); capAlarm(st, save, used, +j.cap, '403', key); return; }   // #4295 a 403 is a stop like the cap (no sleep loop), one alarm a month
     if (bad.includes('cap') || bad.includes('counter')) { console.log('monthly cap reached; stopping.');   // 'counter' (#3870): the site cannot read its character counter, so it makes nothing: same stop
-      capAlarm(st, save, used, j.cap, bad.includes('cap') ? 'cap' : 'counter', key); return; }
+      capAlarm(st, save, used, +j.cap, bad.includes('cap') ? 'cap' : 'counter', key); return; }
     if (n || bad.length) await sleep(Math.ceil((n + bad.length) * 60000 / PER_MIN));   // ≤15 Google requests a minute
   }
   if (key && L.every(x => st.done[idOf(x)])) { st.complete = key; save(); }
@@ -245,4 +250,4 @@ if (require.main === module) (async () => {
   /* #791: a dummy build (or no secret) never uploads: one line, before any network call; --collect alone stays allowed */
   if (!arg('--collect') && (!realOk() || (arg('--upload') && (fs.existsSync(KIND) ? fs.readFileSync(KIND, 'utf8') : '') !== 'real'))) { console.log('pregen ' + KN.REFUSE); process.exit(1); }
   await main();
-})().catch(e => { console.error(e); process.exit(1); });
+})().catch(e => { console.error(errLine(e)); process.exit(1); });
