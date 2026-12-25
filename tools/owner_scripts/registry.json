@@ -445,7 +445,8 @@
    "kind": "owner-only",
    "reason": "secret",
    "added": "2026-12-13T00:30:00Z",
-   "retired": "#3503: the owner said to skip this key (13 Dec); the console card is dropped"
+   "retired": "#3503: the owner said to skip this key (13 Dec); the console card is dropped",
+   "note": "a new key is made by an agent with tools/console_key.py CONSOLE_SUBSCRIBE_KEY (#5728), not with this script"
   },
   {
    "id": "3586",
@@ -525,7 +526,7 @@
    "reason": "secret",
    "secret": true,
    "added": "2026-12-13T17:30:00Z",
-   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script)"
+   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script); a new key is made by an agent with tools/console_key.py CONSOLE_WATCH_KEY (#5728), not with this script"
   },
   {
    "id": "3972",
@@ -682,6 +683,16 @@
    "reason": "settings",
    "added": "2026-12-24T15:00:00Z",
    "note": "updates the installed herdr panel on the PC with the server section (backup, --check, --undo); run after git pull"
+  },
+  {
+   "id": "5728",
+   "file": "5728_console_key_store.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "added": "2026-12-24T17:40:00Z",
+   "note": "makes the console's key-store token (one write-only door, allow-listed names); after it agents store console-site keys with tools/console_key.py, no owner script per key (backup, --check, --undo)"
   },
   {
    "id": "5755",

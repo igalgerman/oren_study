@@ -68,3 +68,19 @@ Run `to` from a plain terminal on the machine that runs the factory now, and `ba
 - Not copied, and said by the move and its `--check`: a `[role_routing]` of the machine's own `config.local.toml`.
 - Copied: the allow list in `tools/move/switch.py`, and from outside the checkout: private role notes and reports under `~/.oren/`, Claude memory of the work folder, the work folder's `*.md` notes and the reports folder. These are only added to: a newer file replaces an older one, nothing is deleted. Play data, secrets, keys and transcripts stay, and so do uncommitted changes in work folders. What a copy replaced is kept once, in `.runs/before_move`.
 - While it is away, the PC's board and lanes pane show the other machine. What stays on the PC, what does not work yet and the first-day checklist: `docs/agents/two-machines.md`.
+
+## Split the factory over machines (#5323)
+
+The role groups are the control block (the four roles, runner, merges, watchdog), the owner-task workers and Codex. Each has one machine; only that one starts, restarts and merges its work.
+
+1. Stop the group's work on the machine that has it.
+2. In `config.local.toml` of every machine, the same names under `[groups]` (all three; see `tools/runner/config.toml`), and each machine's own `this_machine`. From here on nobody starts the group.
+3. On the new holder: `python3 tools/runner/placement.py record` writes the shared record (branch `factory-placement`: group and machine names only).
+4. `python3 tools/runner/placement.py` on each machine shows what it holds, and why not.
+
+- If the record cannot be read or is not the same as the settings, the machine starts and merges nothing for that group and raises one alarm.
+- Also with the three names empty: a machine whose names are empty starts nothing while the record names a holder.
+- `switch.py` moves a factory that is not split. Back to not split:
+  1. On every machine but the one that keeps the factory: `python3 tools/runner/runner.py --freeze`, and close its owner-task tabs. The record no longer keeps them off after step 3.
+  2. Empty the three names in `config.local.toml` of every machine.
+  3. On the one that keeps it: `python3 tools/runner/placement.py clear`.
