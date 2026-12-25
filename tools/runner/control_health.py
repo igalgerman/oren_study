@@ -44,13 +44,15 @@ def surface(lines):
     return [l for l in keep[-3:] if not PROSE.match(l)]
 
 ACTIVE = re.compile(r"esc to interrupt|^\s*[✻✶✳✢·*✽⏺●]\s*\S.*…|\(\d+s\b.*tokens", re.I)
-EMPTY_PROMPT = re.compile(r"^\s*│?\s*[❯>]\s*│?\s*$")
+INPUT_PROMPT = re.compile(r"^\s*│?\s*[❯>](?:\s.*|│)?$")
 
 def idle_prompt(lines):
-    """#2123: True = the tail is a finished turn sitting at an empty prompt (no spinner / 'esc to interrupt' line). A background
-    shell or monitor in the status line ('1 shell') keeps hc state 'working' but is not a frozen session."""
+    """#2123, #6009: A prompt with optional input text and no spinner indicates an idle turn.
+
+    A background shell or monitor can keep hc state 'working' after the turn finishes.
+    """
     tail = lines[-8:]
-    return any(EMPTY_PROMPT.match(l) for l in tail) and not any(ACTIVE.search(l) for l in tail)
+    return any(INPUT_PROMPT.match(l) for l in tail) and not any(ACTIVE.search(l) for l in tail)
 
 def _status(d):
     s = d.get("status")
@@ -106,7 +108,7 @@ def _one(role, addr, io, now, r, sent, pats, dlg, appr_s, frozen_s):
             if now - r["appr"] >= appr_s: bad = "approval"
         if not (dialog and TRUST not in screen.lower()): r.pop("appr", None)
         if not bad and state == "working" and age >= frozen_s and now - r["hsince"] >= frozen_s:
-            if idle_prompt(tail): io.log(f"control_health: {role} no alarm, rule idle-prompt (empty prompt, no spinner; background shell only)")
+            if idle_prompt(tail): io.log(f"control_health: {role} no alarm, rule idle-prompt (input prompt, no spinner)")
             else: bad = "frozen"; io.log(f"control_health: {role} frozen, rule active-screen-unchanged (spinner/tool line, screen unchanged {int((now - r['hsince']) // 60)} min)")
     if typing: return                          # the owner is at the keyboard: no alarm, no recovery message
     ep = r.get("ep")
