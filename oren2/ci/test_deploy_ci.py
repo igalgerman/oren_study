@@ -606,7 +606,7 @@ assert d.voicemove("https://x", mover([{"ok": True, "moved": 1, "bad": 1, "more"
 assert d.voicemove("https://x", mover([503] * 5, []), sleep=lambda s: None)[0] is False
 assert d.voicemove("https://x", mover([{"ok": False, "why": "no voice databases"}], []))[0] is False
 wfy = open(os.path.join(WFDIR, "deploy.yml"), encoding="utf-8").read()
-assert "deploy_ci.py voicemove https://oren-game.pages.dev" in wfy and "needs.deploy.outputs.deployed == 'true'" in wfy.split("  voice-move:")[1].split("  preview-main:")[0]
+assert "deploy_ci.py voicemove https://oren-game.pages.dev" in wfy
 # the move stops by itself before the job's timeout, and prints (moved, left) after each batch
 import contextlib, io, re
 def run_move(answers, **k):
@@ -621,7 +621,11 @@ assert ok_ and "time limit, the rest on the next run" in line and len(seen) == 3
 assert prog == ["voice move: 8 moved, 92 left", "voice move: 16 moved, 84 left", "voice move: 24 moved, 76 left"], prog
 assert [u.endswith("&left=1") for _, u in seen] == [True, False, False], "the clips are counted once, not on every call (a count reads every row)"
 (ok_, line), prog, seen = run_move([more(left=92), 503, more(moved=2, left=82, more=False)])      # the failed call may have moved clips: count again
-assert ok_ and prog == ["voice move: 8 moved, 92 left", "voice move: 10 moved, 82 left"] and line.endswith("done"), (line, prog)
+assert ok_ and prog == ["voice move: 8 moved, 92 left", "voice move: 18 moved, 82 left"] and line.endswith("done"), (line, prog)      # #6052 92 -> 82 = 10 clips: 2 by this call, 8 by the failed one
+(ok_, line), prog, _ = run_move([more(left=92), 503, more(moved=2, left=90, more=False)]); assert ok_ and "voice move: 10 moved, 90 left" in line, line      # the failed call moved nothing
+(ok_, line), prog, _ = run_move([more(left=92), 503, more(moved=2, left=82), 503, more(moved=1, left=80), more(moved=1, more=False)]); assert ok_ and "voice move: 21 moved, 79 left" in line, line      # two failed calls
+(ok_, line), _, _ = run_move([503, more(left=50, more=False)]); assert ok_ and "at least 8 moved, 50 left" in line, line      # failed before the first count: the total cannot be known, and says so
+(ok_, line), _, _ = run_move([more(left=92)] + [503] * 5); assert not ok_ and "at least 8 moved, ? left" in line, line
 (ok_, line), prog, _ = run_move([more(moved=0, more=False)]); assert ok_ and prog == ["voice move: 0 moved, ? left"], prog      # a live worker from before this change
 vm = wfy.split("  voice-move:")[1].split("  preview-main:")[0]
 job_s = int(re.search(r"timeout-minutes: (\d+)", vm)[1]) * 60
@@ -629,4 +633,15 @@ assert d.MOVE_S + 5 * (30 + 5) + 120 <= job_s, "the move must end before the job
 # it also runs once a day without a game deploy: its cron is in the workflow's schedule, and a skipped deploy job does not skip it
 cron = re.search(r"github\.event\.schedule == '([^']+)'", vm)[1]
 assert "- cron: '%s'" % cron in wfy.split("jobs:")[0] and re.fullmatch(r"\d+ \d+ \* \* \*", cron) and "!cancelled()" in vm and "vars.DEPLOY_ENABLED == '1'" in vm, cron
+# #6052 the job's own `if`, evaluated: no move after a deploy whose smoke check failed, on the daily run too
+def runs(deployed, smoke, daily=False, on="1", cancelled=False):
+    e = re.search(r"^    if: \$\{\{ (.+?) \}\}", vm, re.M)[1]
+    for a, b in (("!cancelled()", str(not cancelled)), ("needs.deploy.outputs.deployed", repr(deployed)), ("needs.deploy.outputs.smoke", repr(smoke)), ("github.event.schedule", repr(cron if daily else "")), ("vars.DEPLOY_ENABLED", repr(on)), ("&&", "and"), ("||", "or")): e = e.replace(a, b)
+    return eval(e)
+assert runs("true", "true") and runs("", "", daily=True) and runs("true", "true", daily=True), "after a good deploy, and on the daily run"
+assert not runs("true", "false") and not runs("true", "false", daily=True), "the smoke check failed"
+assert not runs("true", "") and not runs("true", "", daily=True), "the smoke check never finished"
+assert not runs("", "") and not runs("", "", daily=True, on="0") and not runs("true", "true", cancelled=True)
+dep = wfy.split("\n  deploy:")[1].split("  voice-move:")[0]
+assert "smoke: ${{ steps.smoke.outputs.smoke }}" in dep.split("    steps:")[0] and "id: smoke" in dep.split("- name: Live smoke check")[1].split("- name:")[0], "the deploy job hands the smoke result on"
 print("ok voice clip databases + move (#5789)")
