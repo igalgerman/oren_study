@@ -16,6 +16,14 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  const a=await S('כְּשֶׁהָאֲחָדוֹת מַגִּיעוֹת לְ-10 אוֹ יוֹתֵר, נוֹצֶרֶת עוֹד עֶשֶׂרֶת.');ok('ל-10 joined',a.includes('ללעשר')===false&&a.includes('לעשר או יותר')&&!/\d/.test(a),a);
  const a2=await S('טִיפּ: כְּשֶׁיֵּשׁ 10 אֲחָדוֹת אוֹ יוֹתֵר, נוֹצֶרֶת עוֹד עֶשֶׂרֶת');ok('#86: the real help.js hint (add-cross) has no digits in the voice',a2.includes('עשר אחדות')&&!/\d/.test(a2),a2);
  const c=await S('כָּל מִסְפָּר דּוּ-סִפְרָתִי בָּנוּי מֵעֲשָׂרוֹת וַאֲחָדוֹת: 47 הוּא 4 עֲשָׂרוֹת וְ-7 אֲחָדוֹת.');ok('47 / 4 עשרות / ו-7',c.includes('ארבעים ושבע הוא ארבע עשרות ושבע אחדות')&&!/\d/.test(c),c);
+ // #6048: the standalone formatter agrees with construct days and masculine plurals ending in ות.
+ const NUM=require('../numbers');
+ for(const [noun,want] of [['ימי משחק','שלושה ימי משחק'],['עולמות','שלושה עולמות'],['ארמונות','שלושה ארמונות'],['מפתחות','שלושה מפתחות'],['טירות','שלוש טירות']]){
+  const g=NUM.text('3 '+noun);ok('#6048 '+want,g===want,g);}
+ const days=await S('נִפְתָּח בְּעוֹד 3 יְמֵי מִשְׂחָק');
+ ok('#6048 lock hint uses masculine days',days==='נפתח בעוד שלושה ימי משחק',days);
+ const joined=await S('וּמִ-3');
+ ok('#6048 joined from prefix has no extra yod',joined==='ומשלוש',joined);
  const d=await S('יֵשׁ 2 כַּדּוּרִים וְ-8 עֲשָׂרוֹת. הַשְׁלָמָה לְ-100');ok('masc/fem by next word, prefix',d.includes('שני כדורים')&&d.includes('ושמונה עשרות')&&d.endsWith('למאה'),d);
  const e=await S('הַשָּׁעָה 3:45 וְ-1.5');ok('#5765 times and decimals are words too',e==='השעה שלוש וארבעים וחמש ואחת נקודה חמש',e);
  // #5765 gender by the noun, not by its ending; signs between numbers; big numbers

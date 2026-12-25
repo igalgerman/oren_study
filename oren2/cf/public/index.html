@@ -596,8 +596,8 @@ const mm=p=>Math.random()<p;
    the counting (feminine) form; 1:30 → אחת וחצי; + − × : = between numbers → ועוד פחות כפול חלקי שווה; ו-7 → ושבע. */
 const NUM=(()=>{
 const ng=(()=>{const g={},add=(s,v)=>s.split(' ').forEach(w=>{g[w]=v;});
- add('נוסעים עמודים שקלים דברים בלוקים גלגלים תפוחים עפרונות עיפרונות ספרים כדורים ילדים צדפים ימים שבועות חלקים צעצועים אפסים כוכבים זוגות מספרים פרחים עצים חתולים כלבים דגים בלונים מטבעות יהלומים צעדים ריבועים משולשים עיגולים כיסאות כסאות סוסים כבשים חודשים לילות תותים ענבים אגסים תפוזים גזרים צבעים קלפים עלים פרפרים צבים ארנבים דובים אריות פילים קופים שירים סיפורים חדרים חלונות מזלגות מטרים ליטרים סנטימטרים קילומטרים תרגילים שלבים שיעורים ציורים ניסויים בניינים תווים ילד ספר כדור תפוח גלגל צעצוע יום שבוע חודש עמוד שקל בלוק מטר דבר כוכב צעד יהלום בנים אנשים גברים מכתבים פעמונים שולחנות קירות בתים מגדלים אוטובוסים מטוסים קרונות טורים','m');
- add('שמות מקומות קולות נרות פירות שטרות סולמות ארונות רחובות זנבות מקלות לוחות חלומות רעיונות פתרונות אורות מלפפונים נסיונות ניסיונות ס״מ ק״מ ק״ג','m');
+ add('נוסעים עמודים שקלים דברים בלוקים גלגלים תפוחים עפרונות עיפרונות ספרים כדורים ילדים צדפים ימים ימי שבועות חלקים צעצועים אפסים כוכבים זוגות מספרים פרחים עצים חתולים כלבים דגים בלונים מטבעות יהלומים צעדים ריבועים משולשים עיגולים כיסאות כסאות סוסים כבשים חודשים לילות תותים ענבים אגסים תפוזים גזרים צבעים קלפים עלים פרפרים צבים ארנבים דובים אריות פילים קופים שירים סיפורים חדרים חלונות מזלגות מטרים ליטרים סנטימטרים קילומטרים תרגילים שלבים שיעורים ציורים ניסויים בניינים תווים ילד ספר כדור תפוח גלגל צעצוע יום שבוע חודש עמוד שקל בלוק מטר דבר כוכב צעד יהלום בנים אנשים גברים מכתבים פעמונים שולחנות קירות בתים מגדלים אוטובוסים מטוסים קרונות טורים','m');
+ add('שמות מקומות קולות נרות פירות שטרות סולמות ארונות עולמות ארמונות מפתחות רחובות זנבות מקלות לוחות חלומות רעיונות פתרונות אורות מלפפונים נסיונות ניסיונות ס״מ ק״מ ק״ג','m');
  add('עשרות אחדות מאות דקות מדבקות עוגיות אצבעות קבוצות מכוניות שעות חבילות גולות ערמות שניות מילים מלים אותיות משימות נקודות קפיצות פעמים שורות צורות רגליים רגלים ידיים עיניים כנפיים אוזניים נעליים שיניים כפיים ברכיים חיות פרות תרנגולות ביצים סוכריות בננות מחברות קוביות אבנים שלוליות נמלים דבורים ג׳ירפות תמונות דלתות קומות מדרגות כפות צלחות כוסות פיצות פרוסות חתיכות ספרות שנים ילדות בנות נשים ציפורים צפורים בובות עגבניות שאלות נשימות תקלות רכבות ערים דרכים עשרת דקה שעה שנייה מילה אות משימה מכונית עוגייה עוגיה אצבע קבוצה שנה ילדה ספרה נקודה תחנות תחנה לחמניות לביבות','f');
  /* after a number, but not a noun */
  add('פחות לפחות מוסיפים מורידים סופרים קופצים נותנים מתחלקים כופלים מחלקים מקבלים מתחילים שווים נשארים','');
@@ -1885,7 +1885,7 @@ const RAW={
   win(){const t=now();const mel=[[72,0,.11],[76,.12,.11],[79,.24,.11],[84,.36,.4],[83,.8,.11],[84,.92,.75]];
     mel.forEach(([n,d,l])=>{tone(NT(n),t+d,l,{vol:.055,lp:4000,vib:l>.3});tone(NT(n-5),t+d,l,{type:'triangle',vol:.04});tone(NT(n-24),t+d,l,{type:'triangle',vol:.07});});
     [60,64,67,72,76].forEach(n=>tone(NT(n),t+.92,1,{type:'triangle',vol:.025,at:.05}));noise(t+.92,.9,{ft:'highpass',f:7000,vol:.05});noise(t,.12,{ft:'lowpass',f:300,vol:.15});},
-  star(i){const t=now();const f=NT(84+i*4);tone(f,t,.6,{type:'sine',vol:.08});tone(f*2.01,t,.35,{type:'sine',vol:.025});tone(f*3.02,t,.18,{type:'sine',vol:.012});},
+  star(i=0){const t=now();const f=NT(84+i*4);tone(f,t,.6,{type:'sine',vol:.08});tone(f*2.01,t,.35,{type:'sine',vol:.025});tone(f*3.02,t,.18,{type:'sine',vol:.012});},
   build(){const t=now();for(let i=0;i<6;i++){tone(NT(60+i*2),t+i*.07,.05,{vol:.035,lp:2500});noise(t+i*.07,.04,{f:2600,vol:.035});}},
   carry(){const t=now();tone(NT(86),t,.07,{type:'triangle',vol:.06});tone(NT(91),t+.07,.12,{type:'triangle',vol:.06});},
   crack(){const t=now();noise(t,.12,{f:800,q:2,vol:.5});noise(t+.05,.2,{f:280,q:1,vol:.4});tone(110,t,.1,{vol:.05,slide:55,lp:900});},
@@ -1895,7 +1895,19 @@ const RAW={
   buy(){const t=now();tone(NT(83),t,.07,{vol:.06,lp:5000});tone(NT(88),t+.08,.28,{vol:.06,lp:5000});noise(t+.08,.25,{ft:'highpass',f:6500,vol:.05});},
   blip(p=520){const t=now();tone(p,t,.04,{vol:.12,lp:2600});}
 };
-const sfx={};for(const k of Object.keys(RAW))sfx[k]=(...a)=>{if((save.snd|0)<1||!audio())return;try{RAW[k](...a);}catch(e){}};
+/* #5766 the six feedback sounds are produced files (cf/public/sfx, made by cf/tools/make_sfx.py), served by the website only: call -> [file, level, pitch in semitones].
+   A file that is not there (not loaded, another copy of the game) or the parent's pick 'old' (save.set.sfx) = the tone of RAW. */
+const SFILE={ok:['right',.41,(i=0)=>POPN[Math.min(Math.max(i|0,0),7)]],no:['wrong',.22,()=>0],pop:['tap',.22,(i=1)=>12*Math.log2((360+i*28)/388)],yes:['confirm',.41,(s=0)=>Math.min(s,7)],star:['star',.38,(i=0)=>i*4],win:['win',.59,()=>0]};
+const SF={buf:{},done:false,file:0,err:0,why:''};
+async function sfLoad(){if(window.__site)await Promise.all(Object.values(SFILE).map(async([f])=>{try{const r=await fetch('/sfx/'+f+'.mp3');if(!r.ok)return;const b=await new OfflineAudioContext(1,1,44100).decodeAudioData(await r.arrayBuffer());
+  const d=b.getChannelData(0);let i=0;while(i<d.length&&Math.abs(d[i])<.01)i++;/* the silence some decoders leave at the start of an mp3 */SF.buf[f]={b,at:i/b.sampleRate};}catch(e){}}));SF.done=true;}
+sfLoad();
+function sfFile(k,a,t){const F=SFILE[k],s=F&&SF.buf[F[0]];if(!s||(save.set||{}).sfx==='old')return false;
+  const c=A.ctx,n=c.createBufferSource(),g=c.createGain();n.buffer=s.b;n.playbackRate.value=Math.pow(2,F[2](...a)/12);g.gain.value=F[1];n.connect(g).connect(A.sfxBus);n.start(t||0,s.at);SF.file++;return true;}
+function sfPlay(k,a){try{if(sfFile(k,a))return;}catch(e){}try{RAW[k](...a);}catch(e){SF.err++;SF.why=k+': '+e.message;}}
+/* the parent's old / new pick: the six sounds one after the other, also when the kid turned the sound off */
+let sfDemoT=[];function sfDemo(){sfDemoT.forEach(clearTimeout);if(!audio())return;sfDemoT=['pop','yes','ok','no','star','win'].map((k,i)=>setTimeout(()=>sfPlay(k,k==='star'?[0]:[]),i*900));}
+const sfx={};for(const k of Object.keys(RAW))sfx[k]=(...a)=>{if((save.snd|0)<1||!audio())return;sfPlay(k,a);};
 /* #1007 a right answer = a small "pop" in every activity (all of them play sfx.ok): a short confetti burst where the kid tapped (unless the activity bursts itself), a light vibration,
    and a note that rises with each right answer in a row; sfx.no or a new screen starts again (#3223: an activity that skips sfx.no on a miss keeps the note until the next screen; accepted). Plain confirmations (parent panel, starting a step) use sfx.yes. Nothing waits for it. */
 const POP={n:0,streak:0,conf:0,vib:0,note:0};window.__pop=POP;
@@ -1907,7 +1919,7 @@ sfx.ok=(...a)=>{const i=Math.min(POP.streak,7);POP.n++;POP.streak++;POP.note=i;
   if(!document.body.classList.contains('inpar')){
     queueMicrotask(()=>{if(performance.now()-lastBurst<50)return;POP.conf++;try{const c=cv.getBoundingClientRect(),near=popAt.x>=0&&Date.now()-popAt.t<2500;burst(near?(popAt.x-c.left)/__uz:c.width/2,near?(popAt.y-c.top)/__uz:c.height*.45,10,.7);}catch(e){}});
     if(!RM()&&navigator.vibrate)try{POP.vib++;navigator.vibrate(18);}catch(e){}}
-  if((save.snd|0)<1||!audio())return;try{RAW.ok(i);}catch(e){}};
+  if((save.snd|0)<1||!audio())return;sfPlay('ok',[i]);};
 /* music: each world has its own key, chords, groove and a 4-bar melody that repeats (A A B A) */
 const SC={maj:[0,2,4,5,7,9,11],min:[0,2,3,5,7,8,10],dor:[0,2,3,5,7,9,10],lyd:[0,2,4,6,7,9,11]};
 const THEMES={map:{bpm:92,root:60,sc:'maj',prog:[0,5,3,4],lead:'square',dr:1},valley:{bpm:96,root:62,sc:'maj',prog:[0,3,4,0],lead:'triangle',dr:1},
@@ -2014,7 +2026,7 @@ function fullSpell(str,keep){
       if(has(a,'\u05BB'))r+='ו';                       /* kubutz -> vav */
       else if(has(a,'\u05B9')&&c!=='ו'&&!(n&&n.c==='ו')&&!['לא','כל','ראש','ראשי','זאת','צאן','ראשון','ראשונה'].includes(w.replace(/[^\u05D0-\u05EA]/g,'')))r+='ו'; /* holam -> vav */
       else if(has(a,'\u05B4')&&a.c!=='י'&&isL(n)&&n.c!=='י'){      /* hiriq -> yod in an open syllable */
-        const nShva=has(n,'\u05B0'),nDag=has(n,'\u05BC');const prefixMin=i===0&&a.c==='מ'&&nDag&&L.filter(o=>!o.x).length>=4;
+        const nShva=has(n,'\u05B0'),nDag=has(n,'\u05BC');const prefixMin=(i===0||(i===1&&L[0].c==='ו'&&pre))&&a.c==='מ'&&nDag&&L.slice(i).filter(o=>!o.x).length>=4;
         if(!prefixMin&&(!nShva||nDag))r+='י';}}
     out+=r;}
   out=out.replace(/[\u0591-\u05C7]/g,'').replace(/\s+/g,' ').trim();
@@ -3090,9 +3102,9 @@ function showFinal(){setScreen('sFinal','final',showMap);$('#hudMid').innerHTML=
 
 updateGems();cloudInit();
 const BUS={};function emit(e,...a){(BUS[e]||[]).forEach(f=>{try{f(...a);}catch(x){console.error(x);}});}
-window.OREN={partReset,restoreTake:o=>restoreTake(o),/* #4492 the backup import replaces the whole save */evPz,/* #3946 total pause-button time, for round seconds */freed,backTo:()=>{if(backTo){hushSoft();backTo();}},/* #2794 the parent skip chip moves on in a path (the ‹ button goes home) */MERGE,quiet,later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,diagSnap,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,adultOn,adultSet,evFlush,evBuf:()=>EV.buf.slice(),evAttOf:m=>EV.attOf[m]||'',evAttClaim,evSyncOut,evCoach,evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid,st:evStat(),ss:EV.ssOk,landed:EV.landed,err:EV.err};},famNow,paResumeNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,musicLow,say,hush,hushSoft,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famNeed:()=>!!(FAM.need||FAM.dev==='0'),famPull,famHist,famRestore,famReady:()=>!!(FAM.on&&!kidSave&&!FAM.need),dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
+window.OREN={sfFiles:()=>Object.keys(SF.buf).length>0,sfDemo,partReset,restoreTake:o=>restoreTake(o),/* #4492 the backup import replaces the whole save */evPz,/* #3946 total pause-button time, for round seconds */freed,backTo:()=>{if(backTo){hushSoft();backTo();}},/* #2794 the parent skip chip moves on in a path (the ‹ button goes home) */MERGE,quiet,later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,diagSnap,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,adultOn,adultSet,evFlush,evBuf:()=>EV.buf.slice(),evAttOf:m=>EV.attOf[m]||'',evAttClaim,evSyncOut,evCoach,evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid,st:evStat(),ss:EV.ssOk,landed:EV.landed,err:EV.err};},famNow,paResumeNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,musicLow,say,hush,hushSoft,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famNeed:()=>!!(FAM.need||FAM.dev==='0'),famPull,famHist,famRestore,famReady:()=>!!(FAM.on&&!kidSave&&!FAM.need),dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
   autoAgain:()=>{AUTO.wait=!!sayNow;AUTO.at=Date.now()-300;},/* #1528 the screen's auto-read check runs again (the friend gave up his claim) */get navBack(){return navBack;},set sayNow(v){sayNow=v;AUTO.gen++;},get sayNow(){return sayNow;},hud:html=>{$('#hudMid').innerHTML=html;document.body.classList.toggle('act',!document.body.classList.contains('inpar')&&/class="chip"/.test(html));},resetAll:keep=>{const snd=save.snd,rst=save.rst;save=blank();save.snd=snd;if(rst)save.rst=Math.max(Date.now(),rst+1);/* #4492 a save that was restored keeps a restore stamp, a higher one: the family copy (older stamp) is ignored at the next sync and the other devices take the reset; without a stamp the restored family copy would take the old save back */Object.assign(save,keep||{});persist();renderStart();},on:(e,f)=>{(BUS[e]=BUS[e]||[]).push(f);},emit,blank};
-window.__oren4={entryWorld,amb,ambSync,MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,questionHTML,PVB,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,startTraining,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
+window.__oren4={entryWorld,amb,ambSync,MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,SF,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,questionHTML,PVB,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,startTraining,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
 /* #44 a finished task is not reopened */
 window.OREN.on('tlDone',()=>herePut(null));window.OREN.on('levelDone',()=>herePut(null));
 })();
@@ -6911,6 +6923,7 @@ function partsTab(box){const st=SET();const g=st.grad;
   const ws=sec(box,'עולמות החשבון','<div class="pnote">עולם כבוי לא מופיע במפה, וגם לא נדרש כדי להגיע לקרב האחרון.</div>');const wr=h('div','popt');
   O.WORLDS.filter(w=>w.id!=='fin').forEach(w=>{const on=!st.offW[w.id];wr.appendChild(toggle(on,w.name,()=>{if(on)st.offW[w.id]=1;else delete st.offW[w.id];}));});ws.appendChild(wr);
   const os=sec(box,'עוד');const r4=h('div','popt','<span>משימות היום:</span>');r4.appendChild(toggle(!st.noDaily,st.noDaily?'כבוי':'פועל',()=>{st.noDaily=st.noDaily?0:1;}));os.appendChild(r4);const r4b=h('div','popt','<span>ביקורים של החברים:</span>');r4b.appendChild(toggle(!st.noTrio,st.noTrio?'כבוי':'פועל',()=>{st.noTrio=st.noTrio?0:1;}));os.appendChild(r4b);/* #1558 */
+  if(O.sfFiles()){const r=h('div','popt sfxab','<span>צלילי המשחק (לחיצה משמיעה ובוחרת):</span>');[['old','▶ ישנים'],['new','▶ חדשים']].forEach(([v,l])=>r.appendChild(toggle((st.sfx||'new')===v,l,()=>{st.sfx=v;O.sfDemo();})));os.appendChild(r);}/* #5766 */
   const r5=h('div','popt','<span>כל השלבים פתוחים (בלי לחכות לכוכבים):</span>');r5.appendChild(toggle(!!st.all,st.all?'פתוח':'כבוי',()=>{st.all=!st.all;}));os.appendChild(r5);}
 /* --- progress: skip / reset / gems --- */
 function armBtn(lbl,cls,fn,tab){const b=h('button','pchip '+(cls||''),lbl);let arm=0;b.onclick=()=>{if(Date.now()-arm>3000){arm=Date.now();b.textContent='בטוחים? לחצו שוב';b.classList.add('arm');return;}fn();O.persist();sfx.ok(1);panel(tab||'prog');};return b;}
@@ -8466,8 +8479,8 @@ function showTopic(dm){const r=day(),d=DOM(dm);r.sug[dm]=1;O.persist();
   return chooser('',dm,topicHead(d),TOPSUB);}
 const TOPSUB='רוֹצֶה לְנַסּוֹת גַּם מַשֶּׁהוּ אַחֵר?';
 function topicHead(d){return d.id==='arcade'?'שִׂחַקְנוּ הַמּוֹן בָּאַרְקֵייד הַיּוֹם!':`עָשִׂינוּ הַמּוֹן ${d.w} הַיּוֹם!`;}
-/* #266 the chooser's fixed clips, for pregen */
-T.addChoices&&T.addChoices(DOMS.map(d=>d.n).concat(['לְהַמְשִׁיךְ לְשַׂחֵק']));T.addSay&&T.addSay(DOMS.map(d=>topicHead(d)+' '+TOPSUB));
+/* #266 the chooser's fixed clips, for pregen; #6013 a free topic is never suggested (topicDue), so it has no line */
+T.addChoices&&T.addChoices(DOMS.map(d=>d.n).concat(['לְהַמְשִׁיךְ לְשַׂחֵק']));T.addSay&&T.addSay(DOMS.filter(d=>!d.free).map(d=>topicHead(d)+' '+TOPSUB));
 H.showTopic=showTopic;
 
 /* ---------- #1727 the game never locks by itself: it asks the parent (a phone notification: לנעול / לא לנעול / לנדנד); no answer = no lock ----------
