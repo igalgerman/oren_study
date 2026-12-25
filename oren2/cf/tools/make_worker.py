@@ -430,10 +430,11 @@ async function evlog(req,env,u){const now=Date.now();
   try{o=JSON.parse(t);if(!o||!isId(String(o.fam))||!/^[a-z0-9]{4,16}$/.test(String(o.sid))||!Array.isArray(o.ev)||(!o.ev.length&&!(Array.isArray(o.sh)&&o.sh.length))||o.ev.length>EVMAX)throw 0;}catch(e){return J({error:'bad request'},400);}
   if(JSON.stringify(o.ev).length>64000)return J({error:'too big'},413);const sh=shotClean(o.sh);/* #462 screenshots ride in this row */
   let ev=o.ev.map(evClean).filter(Boolean);if(!ev.length&&!sh.length)return J({error:'bad request'},400);/* #1602 a screenshot may come alone (ev:[]) */
+  for(const e of ev)if(e.osid!==undefined&&!/^[a-z0-9]{4,16}$/.test(e.osid))delete e.osid;/* #5926 an older session's id has the shape of a session id */
   if(!env.DB)return J({error:'no db'},503);await evInit(env);
   if(o.dup&&ev.length){/* #1602 dup:1 = some of these events may have been stored by a page-hide beacon: skip the ones already there (same session, same event id) */
    const own=e=>String(e.osid||o.sid),want=new Set(ev.map(own)),have=new Set();
-   for(const sd of want){const R=((await env.DB.prepare(sd===String(o.sid)?'SELECT sid,ev FROM evlog WHERE at>=? AND sid=?':'SELECT sid,ev FROM evlog WHERE at>=? AND (sid=? OR ev LIKE ?)').bind(now-3*864e5,sd,...(sd===String(o.sid)?[]:['%%"osid":"'+sd+'"%%'])).all()).results)||[];/* only the last 3 days are looked at (the index on at) */
+   for(const sd of [...want].slice(0,8)){/* #5926 one read per session: at most 8 of them */const R=((await env.DB.prepare(sd===String(o.sid)?'SELECT sid,ev FROM evlog WHERE at>=? AND sid=?':'SELECT sid,ev FROM evlog WHERE at>=? AND (sid=? OR ev LIKE ?)').bind(now-3*864e5,sd,...(sd===String(o.sid)?[]:['%%"osid":"'+sd+'"%%'])).all()).results)||[];/* only the last 3 days are looked at (the index on at) */
     for(const r of R){let a=[];try{a=JSON.parse(r.ev);}catch(x){}for(const e of a)if((e.osid||r.sid)===sd)have.add(sd+':'+e.i);}}
    ev=ev.filter(e=>!have.has(own(e)+':'+e.i));if(!ev.length&&!sh.length)return J({ok:true,n:0,dup:1});}
   const fam=(await sha(String(o.fam))).slice(0,6),tz=Math.max(-900,Math.min(900,Math.round(+o.tz||0)));/* only a short hash of the family id, as in /api/diag */

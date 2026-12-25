@@ -87,6 +87,32 @@ function fakeD1() {
   ok('family save with field stamps is stored', (await put({ v: 4, gems: 61, ft: { gems: 9 } })).status === 200 && row('famsave').gems === 61);
   { const r = await put({ v: 4, gems: 62 }); ok('family save without field stamps over one with them: refused, nothing lost', r.status === 409 && (await r.json()).error === 'old build' && row('famsave').gems === 61 && row('famsave').ft.gems === 9); }
 
+  // #5926 the parent's notification routes: under the switch only a connected device writes, and only a browser push service is ever called
+  { const FCM = 'https://fcm.googleapis.com/fcm/send/abcdef123456', EVIL = 'https://elsewhere.test/hook-12345678';
+    const pp = (p, b, h = {}) => f('/api/pp/' + FAM + '/' + p, { method: 'POST', headers: Object.assign({ origin: SITE }, h), body: JSON.stringify(b) });   // #5772 from the family's own page
+    for (const ep of [EVIL, 'https://fcm.googleapis.com.elsewhere.test/x1234567', 'https://fcm.googleapis.com@elsewhere.test/x1234567', 'https://fcm.googleapis.com:8443/x1234567'])
+      ok('#5926 an address that is no push service is refused: ' + ep, (await pp('sub', { endpoint: ep })).status === 400);
+    for (const ep of [FCM, 'https://web.push.apple.com/QGabcdefgh', 'https://updates.push.services.mozilla.com/wpush/v2/gAAAA', 'https://wns2-db5p.notify.windows.com/w/?token=abcd'])
+      ok('#5926 the browsers\' push services are taken: ' + new URL(ep).hostname, (await pp('sub', { endpoint: ep })).status === 200);
+    // a stored address from before the check is not called; a good one is
+    const key = [...kv.keys()].find(k => k.startsWith('pp:')); kv.set(key, JSON.stringify({ subs: [{ endpoint: EVIL }, { endpoint: FCM }] }));
+    const pair2 = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']), jwk = await crypto.subtle.exportKey('jwk', pair2.privateKey);
+    const pub = Buffer.from(await crypto.subtle.exportKey('raw', pair2.publicKey)).toString('base64url'), V = Object.assign({ VAPID_PUBLIC_KEY: pub, VAPID_PRIVATE_KEY: jwk.d }, env);
+    const called = [], real = globalThis.fetch; globalThis.fetch = async u => { called.push(String(u)); return new Response('', { status: 201 }); };
+    try { await f('/api/pp/' + FAM + '/ask', { method: 'POST', headers: { origin: SITE }, body: JSON.stringify({ i: 'q1', x: 'x' }) }, V); } finally { globalThis.fetch = real; }
+    ok('#5926 only the push service is called', called.length === 1 && called[0] === FCM, JSON.stringify(called));
+    DB.prepare("UPDATE meta SET v='1' WHERE k='fam_enforce'").run();
+    ok('#5926 switch on: a device that is not connected cannot subscribe, unsubscribe or ask', (await pp('sub', { endpoint: FCM })).status === 401 && (await pp('unsub', { endpoint: FCM })).status === 401 && (await pp('ask', { i: 'q2', x: 'x' })).status === 401);
+    ok('#5926 switch on: a connected device still can', (await pp('sub', { endpoint: FCM }, C)).status === 200);
+    DB.prepare("UPDATE meta SET v='0' WHERE k='fam_enforce'").run(); }
+  // #5926 the play log: the re-send check reads the log a bounded number of times, whatever session ids a batch names
+  { let n = 0; const CD = Object.assign({}, D1, { prepare: q => { if (/SELECT sid,ev FROM evlog/.test(q)) n++; return D1.prepare(q); } }), E = Object.assign({}, env, { DB: CD });
+    const ev = []; for (let i = 0; i < 200; i++) ev.push({ i: i + 1, t: Date.now(), k: 'tap', osid: i % 2 ? 'old' + String(i).padStart(5, '0') : 'not a session %_ ' + i });
+    const r = await f('/api/log', { method: 'POST', body: JSON.stringify({ fam: FAM, sid: 'sess5926', tz: 0, dup: 1, ev }) }, E);
+    ok('#5926 a batch naming many sessions is stored with at most 9 reads', r.status === 200 && n > 0 && n <= 9, r.status + ' reads ' + n);
+    const stored = JSON.parse(DB.prepare("SELECT ev FROM evlog WHERE sid='sess5926'").get().ev);
+    ok('#5926 a session id of another shape is not stored', stored.length === 200 && stored.every(e => e.osid === undefined || /^[a-z0-9]{4,16}$/.test(e.osid)) && stored.some(e => e.osid === 'old00001'), stored.length); }
+
   // ---------- the page and the built files ----------
   const pg = await f('/pair'); const ph = await pg.text();
   ok('/pair page: parent form, not kept in caches', pg.status === 200 && /text\/html/.test(pg.headers.get('content-type')) && pg.headers.get('cache-control') === 'no-store' && /id="c"/.test(ph) && /\/api\/pair/.test(ph) && !ph.includes(CODE));
