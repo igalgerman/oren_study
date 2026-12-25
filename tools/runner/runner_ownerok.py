@@ -45,11 +45,12 @@ def pr_owner_gate(n, pr):
     """#5429: the owner gate of issue n for the CURRENT head of PR `pr`, decided as the merge guard decides it -> ('open'|'closed'|'error', head, why)."""
     import owner_q as OQ
     R = _R()
-    rc, js = R.gh("pr", "view", str(pr), "--json", "isDraft,labels,body,files,headRefName,headRefOid")
+    rc, js = R.gh("pr", "view", str(pr), "--json", "isDraft,labels,body,files,headRefName,headRefOid,isCrossRepository")
     try: d = json.loads(js) if not rc and (js or "").strip() else None
     except ValueError: d = None
     if not isinstance(d, dict) or not d.get("headRefOid"): return "error", "", "cannot read PR body/labels (%s)" % R.unreadable_cause(js, rc)
     body, head = d.get("body") or "", d["headRefOid"]
+    if d.get("isCrossRepository"): return "closed", head, R.merge_refusal(js)      # #5883: the guard never merges a fork PR
     eff, bad = R.effective_labels(R.with_patches(pr, d, None), lambda k: R.ISSUE_LABELS(k, None), None)
     if bad: return "error", head, bad
     d["labels"] = eff; plain = not R.merge_ok_labels(eff); by_approver = False
