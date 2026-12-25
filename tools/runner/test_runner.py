@@ -472,6 +472,9 @@ try:
     assert r.ci_verdict(r.parse_checks('[{"name":"build","bucket":"pending"}]', "o/game")) == "pending"
     assert r.ci_verdict(r.parse_checks('[{"name":"build","bucket":"pass"}]', "o/game")) == "none"      # never green without the gate check
 finally: r.repos.GAME = _sg
+# #5949: only failed reads in a row end the wait; one failed read after a long queue does not
+assert _cm([None] * 99, timeout_s=60, poll_s=30)[0] == ("timeout",)
+assert _cm([_ck("pending")] * 9 + [None, _ck("pass")], timeout_s=60, poll_s=30)[0] == ("merged",)
 # #911: the CI wait polls the cache's rollup; `gh pr checks` only at a final state, when unknown, or every 120 s as a safety net
 _t, _real, _st = [1000.0], [], ["PENDING"]
 def _real_checks(): _real.append(_t[0]); return [{"name": "tests", "bucket": "pending"}]
