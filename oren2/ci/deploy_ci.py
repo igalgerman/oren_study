@@ -276,12 +276,11 @@ MOVE_COUNTS = 20      # `left=1` reads every clip row (5M rows read a day are fr
 def voicemove(base, req=None, sleep=time.sleep, max_calls=3000, clock=time.monotonic):
     """#5789 the voice-move job (after a deploy, and daily): POST /api/tts/move until nothing is left, the worker's daily limit or MOVE_S -> (ok, one line:
     clip counts only). Prints "moved, left" after each batch.
-    A failed call is tried again with smaller batches (the free plan's CPU limit per call); 5 in a row = failed. #6052 it may have moved clips before it
-    failed: the next count tells how many, and they are added to the total ("at least" when no count could tell)."""
+    A failed call is tried again with smaller batches (the free plan's CPU limit per call); 5 in a row = failed."""
     req = req or _req
     after, n, moved, bad, fails, why = "", 8, 0, 0, 0, "call limit"
     left, counts, end = None, 0, clock() + MOVE_S
-    known, unsure = None, False      # the last count of clips left; a failed call since then
+    known, unsure = None, False      # #6052 the last count of clips left; a call failed since then: the next count tells how many it moved, they join the total ("at least" when no count could tell)
     for _ in range(max_calls):
         if clock() >= end: why = "time limit, the rest on the next run"; break
         ask = left is None and counts < MOVE_COUNTS; counts += ask

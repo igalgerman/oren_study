@@ -26,7 +26,7 @@ function d1() {
   const m = await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href);
   const calls = []; const realFetch = globalThis.fetch;
   globalThis.fetch = async (u, o) => { const b = JSON.parse(o.body); calls.push(b.input.text); return new Response(JSON.stringify({ audioContent: Buffer.from('MP3' + b.input.text).toString('base64') })); };
-  const mk = extra => { const kv = new Map(); return { GOOGLE_TTS_KEY: 'k', DIAG_KEY: 'sekret', SAVES: { get: async k => kv.get(k) || null, put: async (k, v) => { kv.set(k, v); } }, ...extra }; };
+  const mk = extra => { const kv = new Map(); return { GOOGLE_TTS_KEY: 'k', SAVES: { get: async k => kv.get(k) || null, put: async (k, v) => { kv.set(k, v); } }, ...extra }; };
   const req = (env, u, o) => m.default.fetch(new Request('https://oren.test' + u, o), env);
   const say = (env, t, h) => req(env, '/api/tts?t=' + encodeURIComponent(t) + '&r=0.9', h && { headers: h });
   const text = async r => Buffer.from(await r.arrayBuffer()).toString();

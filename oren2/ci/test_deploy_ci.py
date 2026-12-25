@@ -606,7 +606,7 @@ assert d.voicemove("https://x", mover([{"ok": True, "moved": 1, "bad": 1, "more"
 assert d.voicemove("https://x", mover([503] * 5, []), sleep=lambda s: None)[0] is False
 assert d.voicemove("https://x", mover([{"ok": False, "why": "no voice databases"}], []))[0] is False
 wfy = open(os.path.join(WFDIR, "deploy.yml"), encoding="utf-8").read()
-assert "deploy_ci.py voicemove https://oren-game.pages.dev" in wfy
+assert "deploy_ci.py voicemove https://oren-game.pages.dev" in wfy and "needs.deploy.outputs.deployed == 'true'" in wfy.split("  voice-move:")[1].split("  preview-main:")[0]
 # the move stops by itself before the job's timeout, and prints (moved, left) after each batch
 import contextlib, io, re
 def run_move(answers, **k):
