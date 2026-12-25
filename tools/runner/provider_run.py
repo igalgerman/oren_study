@@ -183,7 +183,7 @@ def hook(R, issue, model, effort, stepped, log, refused=""):
             if extra: give_back(R, n, time.time() + SKIP_S); return not_for
             return {}
         old = _claude(model, effort) if refused else None
-        if refused: P.note_block("claude", "online", "outage", refused, R.RUNS)
+        if refused: P.note_block("claude", "online", "outage", refused, R.RUNS, until=R.blip_until(refused))      # #5596: a network error: no longer than its own pause
         only = "extra" if extra else "" if P.blocked(P.state(R.RUNS), "claude", "online", "", time.time()) else "claude"
         if stepped and only == "claude": return {"model": model, "effort": effort}      # #5112: a lower model may have a high enough grade; the step up stays
         def begin(k):
