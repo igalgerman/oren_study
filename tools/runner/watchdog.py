@@ -215,11 +215,13 @@ def windows():
 def _seam_run(timeout):
     """#4998: a run(argv)->rc for owner_task, whose argv starts with term_adapter.CMD: the rest goes to runner.hc."""
     return lambda c: R.hc(*c[1:], timeout=timeout)[0]
-def _send_orch(text): return R.hc("send", "orchestrator", text, timeout=30)[0]
+def _send_orch(text):
+    if _place.get("here") is False: import msg; return msg.send("watchdog", "orchestrator", "ALARM", text)["rc"]      # #5323: it is on another machine: over the link
+    return R.hc("send", "orchestrator", text, timeout=30)[0]
 
 def _send_to(who, text):
     """#1860: one message to a control session; a failed send raises (the caller retries it next tick)."""
-    rc = R.hc("send", who, text, timeout=30)[0]
+    rc = _send_orch(text) if who == "orchestrator" else R.hc("send", who, text, timeout=30)[0]
     if rc != 0: raise OSError(f"send to {who} failed ({rc})")
 
 _alarm_lock = threading.RLock()   # #2803: tail groups alarm/tell from several threads; alerts.json is read-changed-saved with no lock of its own
@@ -261,7 +263,7 @@ def _alarm_send(rule, subject, text, info, every):
     import alerts, notes
     if rule in alerts.REMOVED_RULES: return "dropped"      # #3374: no action in 7 days: the alarm is gone, and so is its log line
     if info and notes.info_only(text): notes.board(text); log(f"board (info-only) {rule} {subject}: " + text[:160]); return "board"   # #1759
-    out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: _send_orch(t + __import__("alarm_do").hint(rule, subject)), every=every)   # #1216: alarms never wait in the notes batch (alerts.py dedupes them and needs the send result for its inspector fallback)
+    out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: _send_orch(t + __import__("alarm_do").hint(rule, subject)), every=every, **({"orch_state": "live", "health": {}, "digest_h": 0} if _place.get("here") is False else {}))   # #1216: alarms never wait in the notes batch (alerts.py dedupes them and needs the send result for its inspector fallback)
     log(f"alarm {rule} {subject}: {out}: " + text[:160])
     return out
 
@@ -741,7 +743,7 @@ def check_control(ts, now=None, sleep=None, reread=None, recheck=False):
     just started counts as present for 10 min. Nothing starts while recover runs, while frozen, or when `hc ls` gave no rows (stale view)."""
     import recover, freeze
     now = now or time.time()
-    if not ts or freeze.is_frozen(R.RUNS): return
+    if not ts or freeze.is_frozen(R.RUNS) or not _here("control"): return      # #5323: a role that another machine holds is not missing here
     try:
         if R.FileLock("recover").held_by_other(): return
     except Exception: pass
@@ -839,6 +841,8 @@ _handoff_mem = {}
 def handoff_tick(ts):
     """#924: refresh a control session whose context is long (transcript tokens), only when idle and the owner is quiet. One role per tick."""
     import handoff, recover, usage_entities as UE, freeze
+    if not _here("control"): ts = [t for t in ts if not recover.control_role(t)]      # #5323: no restart is decided for a session whose log is on the machine that holds it
+    if any(handoff.owner_task_tabs(ts)) and not _here("owner_tasks"): ts = [t for t in ts if not str(t.get("name")).startswith("owner-task-")]
     live = {}
     for t in ts:
         r = recover.control_role(t) if t.get("state") == "live" else None
@@ -1026,7 +1030,7 @@ def alive_tick():
     alive.tick(R.CFG, alarm=lambda rule, subject, text: alarm(rule, subject, text, every=0), state=R.RUNS / alive.STATE)
 
 def backup_tick():
-    """#5321: the daily encrypted backup to Google Drive, its ONE owner to-do item while not connected, and the alarm when none was checked for 26 h."""
+    """#5321: starts the daily encrypted backup to Google Drive (its own process, #6017), its ONE owner to-do item while not connected, and the alarm when none was checked for 26 h."""
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backup"))
     try:
         import drive; importlib.reload(drive)
@@ -1727,7 +1731,7 @@ def loop(once):
                     st = now                      # only after a clean reload: a failed one is retried next tick
                 except Exception as e:            # #5689: a broken merged file never stops the ticks (and the beat): the old code goes on
                     if repr(e) not in seen: seen.add(repr(e)); log(f"reload failed, the old code goes on: {e!r}")
-            W.tick()
+            W.turn()
             if not once: W.memory_tick()      # #5847: between ticks
             _net["tick"] = 0
         except AttributeError as e:           # #345: log once; no forced reload (that looped every tick); a real file change reloads
@@ -1895,8 +1899,10 @@ _fast = globals().get("_fast") or {"thread": None, "stop": threading.Event()}   
 
 def fast_pass():
     """#3747: run the fast steps once, each through step() (its own limit; an error is logged once per hour and the next one still runs)."""
-    start_pass_lock()      # #5374: from here, so a watchdog that only reloaded its code gets the thread too, and a dead one comes back
-    for name, fn in globals()["FAST_STEPS"]: step(name, fn)
+    if "here" not in _place: _place["here"] = _here("control")
+    if _place["here"]: start_pass_lock()      # #5374: from here, so a watchdog that only reloaded its code gets the thread too, and a dead one comes back
+    for name, fn in globals()["FAST_STEPS"]:
+        if _place["here"] or name == "jobq_kick": step(name, fn)      # #5323: without the control block only the messages
 
 def _fast_module():
     """#3747: the module whose code the fast pass runs. The watchdog boots as __main__; reload_self loads a separate 'watchdog' module, so once it exists it is the newer code."""
@@ -2007,6 +2013,28 @@ def _step_failed(name, e, now):
     except Exception: pass
     return None
 
+def _here(group):
+    """#5323: does this machine hold the role group (placement.py)? With one machine always."""
+    import placement; return not placement.why_not(group, R.RUNS)
+
+_place = globals().get("_place") or {}      # {"here": this machine holds the control block}; kept across a reload
+def turn():
+    """#5323: a full tick only on the machine that holds the control block. Any other one looks at no role and no task: it carries the messages (fast_pass),
+    starts its Codex fixes, if it holds Codex, and looks after the owner-task workers (their check and context restart), if it holds them."""
+    here = _here("control")
+    if _place.get("here") is not here:
+        if not here: log("the control block is not held here (python3 tools/runner/placement.py says why): messages only")
+        elif "here" in _place: log("this machine holds the control block again: full ticks")
+        _place["here"] = here
+    if here: return tick()
+    with R.tick_mode():
+        _beat_write("")
+        step("codex_fix_tick", lambda: __import__("codex_auto").run_tick())
+        if not _here("owner_tasks"): return
+        step("ghcache_tick", ghcache_tick)      # owner_task_tick reads the workers from the cache
+        step("owner_task_tick", owner_task_tick)
+        bg_step("handoff_tick", handoff_tick, step("windows", windows) or [])      # it leaves the control roles out by itself
+
 def tick():
     """One watchdog pass (main() calls it on the newest loaded copy of this file). #365: every call inside is bounded (R.tick_mode).
     #445: every step runs through step(), so one failing step never skips the later ones.
@@ -2040,7 +2068,7 @@ def tick():
         step("console_probe_tick", console_probe_tick)   # #2642
         bg_step("check_lanes", check_lanes, ts)   # #2803
         bg_step("alive_tick", alive_tick)   # #5336: own thread every loop (an ssh can wait 60 s)
-        bg_run("backup_tick", backup_tick)   # #5321: own thread, no step limit (an upload can take minutes); once a day inside
+        bg_run("backup_tick", backup_tick)   # #5321: own thread, no step limit (the size of the to-do item walks all files); #6017: the daily upload is its own process
         bg_step("health_tick", health_tick)   # #4783: own thread every loop (5 min gate inside); in a tail group it ran once per 18-23 min pass and health.beat went stale
         step("check_intake", check_intake, ts)
         step("lean_start_report", lambda: __import__("lean_start").report_tick(R.gh))   # #5717: one comment 48 h after
@@ -2924,7 +2952,7 @@ def owner_task_tick():
     if not isinstance(saved, dict): saved = {}
     idle = {n: saved.get(n, now) for n, t in live.items() if t.get("status") in ("idle", "done")} if ts else saved      # herdr unreadable: keep it
     if idle != saved: idf.write_text(json.dumps(idle), encoding="utf-8")
-    terms = {n: {"status": t.get("status"), "idle_s": now - idle[n] if n in idle else 0} for n, t in live.items()} if ts else None
+    terms = {n: {"status": t.get("status"), "idle_s": now - idle[n] if n in idle else 0} for n, t in live.items()} if ts and _here("owner_tasks") else None      # #5323: held by another machine: their tabs are not here, so nothing is said about them
     import startup; gh = startup._cache()      # the shared fresh gh cache (None when stale: the last known workers stay)
     before = OT._load(R.RUNS).get("workers") or []
     ws = OT.mark_resumed(OT.workers_of(gh, R.RUNS)) if gh else before
