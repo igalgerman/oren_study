@@ -82,12 +82,16 @@ def pr_rows(W, gh, now, mem=None, terms=None):
                      "approved": ap, "card": card(p), "gate": " ".join(str(gate_text(why, n, since) or snap.get(str(n)) or "").split())[:240]})
     try:      # a review start that was refused or failed (token ceiling, lane cap): the head was tried (review_gap.json), nothing logged, nothing pending, no review window
         import hand_review, review_log, merge_rules
-        seen = json.loads((R.RUNS / "review_gap.json").read_text(encoding="utf-8")); pend = {s["pr"] for s in hand_review.pending(R.RUNS)}
+        try: seen = json.loads((R.RUNS / "review_gap.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError): seen = {}
+        pend, gone = hand_review.live(R.RUNS, now), hand_review.dead(R.RUNS, now)      # #5927: by PR AND head; a start past the timeout is no longer pending
+        judged = {(r.get("pr"), r.get("head")) for r in review_log.rows(R.RUNS) if r.get("kind") in ("gate", "carry") or r.get("verdict") in review_log.COVERED + ("fix",)}
         live = {t.get("name") for t in terms or [] if t.get("state") == "live"}
         for p in gh.get("prs") or []:
             n, h = p["number"], p.get("headRefOid") or ""
-            if p.get("state") != "OPEN" or p.get("isDraft") or seen.get(str(n)) != h or n in pend or not merge_rules.green(p) or set(labels(p)) & {"owner-merge", "no-automerge", "keep-owner"}: continue
-            if review_log.logged(n, h, R.RUNS) or f"review-{conflicts.issue_of(p)}" in live: continue
+            timed_out = (n, h) in gone
+            if p.get("state") != "OPEN" or p.get("isDraft") or not (timed_out or seen.get(str(n)) == h) or (n, h) in pend or not merge_rules.green(p) or set(labels(p)) & {"owner-merge", "no-automerge", "keep-owner"}: continue
+            if ((n, h) in judged if timed_out else review_log.logged(n, h, R.RUNS)) or f"review-{conflicts.issue_of(p)}" in live: continue
             rows.append({"n": n, "kind": "refused", "since": None, "labels": labels(p), "issue": conflicts.issue_of(p), "head": h, "owner_no": n in held})
     except Exception: pass
     for p in gh.get("prs") or []:
