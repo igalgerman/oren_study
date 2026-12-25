@@ -696,6 +696,7 @@ def overloaded():
     W.alarm = lambda rule, subject, text, **k: raised.append(rule)
     for i in range(12): W.step(f"hang{i}", lambda: threading.Event().wait() if hang.is_set() else hang.wait(), limit=0.05)
     assert W.live_steps() == W.MAX_LIVE_STEPS, W.live_steps()
+    beats = []; W.bg_step("health_tick", beats.append, 1); W.join_bg(); assert beats == [1]      # #6045 (25 Dec): the health job ran on, no HEALTH JOB SILENT
     W.memory_tick(); assert exits == []
     W.memory_tick(); assert exits == [3] and raised == ["OVERLOAD"], (exits, raised)
     hang.set()
