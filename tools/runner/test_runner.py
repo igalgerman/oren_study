@@ -1732,16 +1732,23 @@ def _paused_s(at):
     """How long after `at` cloud starts stay paused (s, to the second)."""
     return next(s for s in range(0, 2 * 3600) if not r.remote_paused(r.refusal_state(), at + s))
 try:
-    for _net in ("read ECONNRESET", "connect ETIMEDOUT 1.2.3.4:443", "Error: socket hang up"):
+    for _net in ("read ECONNRESET", "connect ETIMEDOUT 1.2.3.4:443", "Error: socket hang up", "Error: Cloud session create failed: timeout of 15000ms exceeded",      # the last one: 25 Dec, #5519
+                 "Error: Cloud session create failed: connect ECONNREFUSED 1.2.3.4:443", "getaddrinfo ENOTFOUND api.example.com", "getaddrinfo EAI_AGAIN api.example.com", "Error: Cloud session create failed: Network Error"):
         _blip_runs(); r.record_refusal(7, _net, now=1000)
         assert 120 <= _paused_s(1000) <= 300, (_net, _paused_s(1000))
     # several lanes hit by the same blip = one blip: no longer pause
     r.record_refusal(8, "read ECONNRESET", now=1001); assert _paused_s(1000) <= 300, _paused_s(1000)
-    _blip_runs(); _told.clear(); _t5, _lens = 1000, []
-    for _ in range(8):                                            # it fails again as soon as each pause ends
-        r.record_refusal(7, "read ECONNRESET", now=_t5); _lens.append(_paused_s(_t5)); _t5 += _lens[-1] + 60
-    assert _lens[0] <= 300 and _lens[1] > _lens[0] and _lens == sorted(_lens) and _lens[-1] == _lens[-2] == 3600, _lens
-    assert "paused 3 min" in _told[0], _told
+    for _net in ("Error: Cloud session create failed: timeout of 15000ms exceeded", "read ECONNRESET"):
+        _blip_runs(); _told.clear(); _t5, _lens = 1000, []
+        for _ in range(8):                                        # it fails again as soon as each pause ends
+            r.record_refusal(7, _net, now=_t5); _lens.append(_paused_s(_t5)); _t5 += _lens[-1] + 60
+        assert _lens[0] <= 300 and _lens[1] > _lens[0] and _lens == sorted(_lens) and _lens[-1] == _lens[-2] == 3600, (_net, _lens)
+        assert "paused 3 min" in _told[0], _told
+    for _real in ("Error: login revoked", "Error: Cloud session create failed: Request failed with status code 403", "Error: Cloud session create failed: limit"):
+        _blip_runs(); r.record_refusal(7, _real, now=1000); assert _paused_s(1000) == 3600 and not r.answer_lost(_real), _real
+    # a create whose answer was lost may have made a session; one that never connected did not
+    assert r.answer_lost("Error: Cloud session create failed: timeout of 15000ms exceeded") and r.answer_lost("read ECONNRESET") and r.answer_lost("socket hang up")
+    assert not r.answer_lost("connect ETIMEDOUT 1.2.3.4:443") and not r.answer_lost("connect ECONNREFUSED 1.2.3.4:443") and not r.answer_lost("getaddrinfo ENOTFOUND x")
     r.note_started(); r.record_refusal(7, "read ECONNRESET", now=_t5)        # a start that worked ends the row
     assert _paused_s(_t5) <= 300, _paused_s(_t5)
     _blip_runs(); r.record_refusal(7, "read ECONNRESET", now=1000); r.record_refusal(7, "read ECONNRESET", now=1000 + 86400)
@@ -1775,6 +1782,24 @@ try:
     _res = r.process_locked({"number": 7, "labels": ["pack"]}, "remote")
     assert "agent" in _did and _wh[-1] == "local", (_res, _did, _wh)       # ran in the local lane (agent stub then stops it)
     assert any(c[0] == "gh" and "comment" in c and any("locally" in str(x) for x in c) for c in _did if isinstance(c, tuple))
+    # #5596: a timed-out create may have made a session after all: no second worker for #7 (no local lane, no other provider), only #7 is held
+    import provider_run as _pr5596; _sv5596 = (r.RUNS, r.tell_orchestrator, _pr5596.refused)
+    r.RUNS = _pl.Path(_tf.mkdtemp(prefix="runs5596-")); r.tell_orchestrator = lambda *a, **k: None
+    _pr5596.refused = lambda *a: _did.append("other provider") or ""
+    r.remote.start = lambda *a, **k: {"ok": False, "error": "Error: Cloud session create failed: timeout of 15000ms exceeded"}
+    try:
+        _did.clear()
+        _res = r.process_locked({"number": 7, "labels": ["pack"]}, "remote")
+        assert _res.startswith("WAITING: cloud start refused") and "agent" not in _did and "other provider" not in _did, (_res, _did)
+        assert ("refused", "Error: Cloud session create failed: timeout of 15000ms exceeded") in _did and _lab[-1] == ((), ("in-progress",)), (_did, _lab)
+        assert r.issue_held(7) and not r.issue_held(8), r.holds_state()
+        _said = [str(c[-1]) for c in _did if c[:2] == ("gh", "issue") and "Runner: cloud start refused" in str(c[-1])]
+        assert len(_said) == 1 and "held 1 h" in _said[0] and "back in the queue" in _said[0], _said
+        _did.clear(); r.remote.start = lambda *a, **k: {"ok": False, "error": "connect ECONNREFUSED 1.2.3.4:443"}      # never reached the cloud: no session, the old way
+        r.process_locked({"number": 8, "labels": ["pack"]}, "remote")
+        assert "other provider" in _did and "agent" in _did and not r.issue_held(8), _did
+    finally:
+        r.RUNS, r.tell_orchestrator, _pr5596.refused = _sv5596
     # #1343: the wait ended because GitHub closed the issue at merge (`Fixes #n`): the Ended branch runs the LIVE gate (merged) or skips it (not merged)
     _fin = []; _sv1343 = {k: getattr(r, k) for k in ("find_pr_merged", "finish_issue", "live_proof_retry", "log_runner_fix", "deploy_text", "merged_proof")}
     def _ended(*a, **k): raise r.Ended("CI merge")
