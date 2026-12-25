@@ -258,6 +258,7 @@ print("ok #2910 store numbers are whole numbers")
 
 # ---- #3738 every stretch with no data says why (PC off / the sampler was silent while the PC was up / unknown), and the timeline has per-project bands
 import pc_down as PD, journal_items as JI
+PD.IS_PC = True  # simulate a Windows PC
 reset()
 T8 = NOW + 400; B8 = T8 // 900 * 900                     # the newest quarter starts at B8; quarter k = B8 - k * 900
 def _smp(k): JE.record_sample(__import__("pathlib").Path(TMP), B8 - k * 900 + 60, why="governor", workers=1, allowed=2, can_start=1, waits_you=0, blocked=0, prs=0, merged=0, problems=0)

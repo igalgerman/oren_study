@@ -443,6 +443,7 @@ OTHER["round.json"] = "#4594: {round_day, forwarded}, read with a {} default; a 
 OTHER["dot_exec_alarm.json"] = "#3352: {refusal kind: epoch of its last inspector alarm}, read with a default; a missing or bad file means the alarm may fire again"
 OTHER["tool_update.json"] = "#4144: {install name: row, _last_run}, read with a default; a missing or bad file means no check yet (a new row is made at the next run)"
 OTHER["tool_update_installs.json"] = "#4144: owner-written list of installs, read with a fallback to the built-in list; a missing or bad file means the defaults"
+OTHER["pending_alarms.json"] = "#5693: {rule|subject: {args} or {sent_at}} for deferred alarms and one-time delivery receipts; a missing file means an empty queue"
 OTHER["pc_down.json"] = "#3564: {gaps:[{start,end}]}, read with a default; a missing or bad file means no gaps"
 OTHER["pc_heartbeat"] = "#3564: one epoch number; a missing or bad file means no heartbeat yet"
 OTHER["conflict_skips.json"] = "#3808: {pr key: why it got no resolve run}, rewritten whole every tick and read with a default; a missing or bad file only repeats one log line"

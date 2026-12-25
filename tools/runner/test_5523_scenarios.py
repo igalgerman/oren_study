@@ -140,6 +140,7 @@ R.hold_fresh = lambda chosen, *a, **k: chosen
 provider_run.refusal_watch = lambda *a: None
 provider_run.extra_ready = lambda *a: []
 ghcache.refresh = WORLD.refresh
+pc_down.IS_PC = True  # simulate a Windows PC
 pc_down.start_beater = lambda *a, **k: None      # the beater thread is what a sleeping PC stops
 W.log = lambda *a: None
 W.tell = lambda text: WORLD.notes.append(str(text))
