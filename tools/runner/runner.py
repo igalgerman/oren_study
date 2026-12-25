@@ -5960,6 +5960,7 @@ def start_waits(issue):
     bl = open_uncovered_blockers(n, body)
     why = "" if bl else same_file_wait(n, body)      # #5268
     if d := due_hold(n, body): set_labels(n, remove=["in-progress"]); log_line(f"{now()} #{n}: not started: {d}"); return "WAITING: " + d      # #5455: no refusal memory: it is no refused start
+    if not (bl or why) and NL.private_report(issue.get("title"), body) and not find_pr(n): return __import__("provider_run").to_executor(sys.modules[__name__], n)      # #5945
     if not (bl or why) or find_pr(n):
         _resume_file(n, "start_refused").unlink(missing_ok=True)      # #3109: the blockers are gone: no refusal memory
         if not bl:                    # #3109: every start path writes stacked_on (merge guard, worker prompt), not only the pass
@@ -5968,8 +5969,7 @@ def start_waits(issue):
         return ""
     set_labels(n, remove=["in-progress"])
     txt = why or "waits for " + ", ".join(f"#{b}" for b in bl) + " (open blocker)"
-    log_line(f"{now()} #{n} {txt}: not started, back to ready (#2839)")
-    note_guard_refusal(n, txt)
+    log_line(f"{now()} #{n} {txt}: not started, back to ready (#2839)"); note_guard_refusal(n, txt)
     return "WAITING: " + txt
 
 def process(issue, where="local"):

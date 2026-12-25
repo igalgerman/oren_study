@@ -56,6 +56,14 @@ def _how(key, cfg):
             "Then close this task: python3 tools/runner/msg.py send watchdog RESULT \"done\" --re <this task id>. "
             "Do not message the inspector, and do not ask anyone to relay it, unless the owner himself must act or answer.")
 
+def _private_how(i):
+    """#5945: how the executor hands over a private report; '' for a task that needs none."""
+    if not NL.private_report(i.get("title"), i.get("body")): return ""
+    import playlog
+    n = i["number"]
+    return (f" It needs a private report: write it to {playlog.HOME / 'reports' / f'private-{n}.md'}, nothing of it on GitHub, and tell the orchestrator where it is: "
+            f"python3 tools/runner/msg.py send orchestrator RESULT \"REPORT #{n}: <the file>\". A code fix it needs is an issue of its own, with no private detail in it.")
+
 def _events(issues, cfg, now, done=(), open_only=False):
     """-> [(key, ready_epoch, text)] for every event that has happened (sent or not). done = keys already sent; text None = nothing new to report.
     open_only (#4971): `issues` are the open ones only (the watchdog's shared read): a group number not among them is closed."""
@@ -80,7 +88,7 @@ def _events(issues, cfg, now, done=(), open_only=False):
         if d and d[1] <= now:
             key = f"due:{i['number']}:{d[0]}"
             why = "the label hand" if NL.is_hand_work(i.get("labels")) else "Due-task: executor"
-            ev.append((key, d[1], f"Due time {d[0]} of #{i['number']} ({i.get('title', '')}) has passed and it is executor work ({why}). Do what the issue says." + _how(key, cfg)))
+            ev.append((key, d[1], f"Due time {d[0]} of #{i['number']} ({i.get('title', '')}) has passed and it is executor work ({why}). Do what the issue says." + _private_how(i) + _how(key, cfg)))
     return ev
 
 def _live_workers(runs=None):
@@ -108,12 +116,13 @@ def hand_pick(issues, st, now, workers=()):
     for i in issues:
         L = {l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []}
         n = i["number"]
-        if i.get("state", "OPEN") != "OPEN" or NL.HAND not in L or "ready-for-agent" not in L or L & HAND_STOP or str(n) in sent or n in set(workers): continue
+        if i.get("state", "OPEN") != "OPEN" or NL.HAND not in L or "ready-for-agent" not in L or L & (HAND_STOP - {"owner-now"} if NL.private_report(i.get("title"), i.get("body")) else HAND_STOP) or str(n) in sent or n in set(workers): continue
         if DUE_ANY.search(i.get("body") or "") or any(state.get(b) == "OPEN" for b in BH.in_line(i.get("body")) if b != n): continue
-        ok.append((pri(L), n, i.get("title", "")))
+        ok.append((pri(L), n, i.get("title", ""), _private_how(i)))
     if not ok: return None
-    _, n, title = min(ok)
+    _, n, title, private = min(ok)
     return n, (f"HAND task #{n} ({title}): it is labelled hand (an agent outside the lanes works on it) and nobody has it. Do what the issue says, then post the RESULT on the issue and close it when its Acceptance is met. "
+               + private.lstrip() + " " * bool(private) +
                "One at a time: the next hand task is sent when this one is closed.")
 
 def _pass_failed(st, alarm, now, reason):
