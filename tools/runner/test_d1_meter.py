@@ -91,6 +91,21 @@ with tempfile.TemporaryDirectory() as d:
     ok("hourly: the next hour is a second line", l2 and len(lf.read_text().splitlines()) == 2 and l2.endswith("rows_read=7 rows_written=0"), l2)
     ok("hourly: an unreadable meter writes nothing", T.hourly(now=t1 + 7200, log_file=lf, read=lambda e, w: None) is None and len(lf.read_text().splitlines()) == 2)
     ok("hourly: no token = no line, no error", T.hourly(now=t1 + 7200, log_file=Path(d) / "n.log", token_home=d) is None and not (Path(d) / "n.log").exists())
+# #5818: rows WRITTEN since the reset against the 100,000 a day write limit, at the same levels, apart from the reads
+with tempfile.TemporaryDirectory() as d:
+    (Path(d) / "cf_read.token").write_text("FAKE-token-" + "x" * 20)
+    sent = []; al = lambda rule, subject, text, info=False, every=None: sent.append((rule, subject, text)); t0 = 1_796_083_200 + 3600
+    def run(dt, rd, wr, w=lambda: []): return T.tick(now=t0 + dt, state_file=Path(d) / "w.json", alarm=al, read=lambda: (rd, wr), token_home=d, writers=w)
+    r = run(0, 1000, 49_999); ok("#5818 under 50 percent of the write limit: no alarm", r["ok"] and not sent, (r, sent))
+    r = run(3700, 1000, 50_000); ok("#5818 50 percent written, reads low: ONE write alarm", r["alarmed_written"] == 50 and r["alarmed"] is None and [s[:2] for s in sent] == [("D1-ROWS-WRITTEN", "d1w-50")], (r, sent))
+    run(7400, 1000, 60_000); ok("#5818 same write level once a day", len(sent) == 1, sent)
+    run(11100, 1000, 76_000, lambda: [("INSERT events", 60), ("DELETE con_waits", 20)]); ok("#5818 75 percent: its own alarm, and it names the top writers", len(sent) == 2 and sent[1][1] == "d1w-75" and "INSERT events 60%" in sent[1][2] and "DELETE con_waits 20%" in sent[1][2], sent)
+    ok("#5818 the alarm never tells to stop the family saves, and the reset hour is right in summer too", "Never stop family saves" in sent[1][2] and "03:00 in summer" in sent[1][2], sent[1][2])
+    def broken(): raise RuntimeError("x")
+    run(14800, 4_600_000, 100_000, broken); ok("#5818 90 percent of both: two alarms, one each; unreadable writers never stop the alarm", [s[:2] for s in sent[2:]] == [("D1-ROWS-READ", "d1-90"), ("D1-ROWS-WRITTEN", "d1w-90")] and "100 percent" in sent[3][2] and "02:00" in sent[3][2], sent[2:])
+    run(86400 + 3600, 1000, 90_000); ok("#5818 a new day alarms again", sent[-1][1] == "d1w-90" and len(sent) == 5, sent)
+import alarm_names as AN
+ok("#5818 D1-ROWS-WRITTEN is instant, a console notice and has its Hebrew name", "D1-ROWS-WRITTEN" in alerts.INSTANT_RULES and "D1-ROWS-WRITTEN" in alerts.NOTICE_RULES and "D1-ROWS-WRITTEN" in json.dumps([list(v) for v in vars(AN).values() if isinstance(v, dict)]))
 # #5789: the daily database size alarm: 80 percent of the 500 MB of one database, the game database and each voice database
 with tempfile.TemporaryDirectory() as d:
     sent = []; al = lambda rule, subject, text, info=False, every=None: sent.append((rule, subject, text))
@@ -110,7 +125,6 @@ urllib.request.urlopen = fake_status
 try: got = T.site_size()
 finally: urllib.request.urlopen = real
 ok("#5789 the sizes come from the site's status?size=1", got["main"] == 7 and asked[0].endswith("/api/tts/status?size=1"), (got, asked))
-import alarm_names as AN
 ok("#5789 D1-SIZE is instant, a console notice and has its Hebrew name", "D1-SIZE" in alerts.INSTANT_RULES and "D1-SIZE" in alerts.NOTICE_RULES and "D1-SIZE" in json.dumps([list(v) for v in vars(AN).values() if isinstance(v, dict)]))
 ok("#5789 the watchdog tick calls it", "DT.size_tick(alarm=alarm)" in (HERE / "watchdog.py").read_text(encoding="utf-8"))
 print("RESULT d1_meter", "FAIL " + ", ".join(fails) if fails else "PASS"); sys.exit(1 if fails else 0)
