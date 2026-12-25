@@ -94,9 +94,32 @@ assert G(dev, "rev-parse", "HEAD") == head and G(dev, "status", "--porcelain") =
 assert G(dev, "rev-parse", "origin/lane/1") == head
 print("ok #840 other conflict -> resolver")
 
-# the runner uses it: before the review, before the merge, with a log line + one PR comment
+# 5. #5547: the EARLY sync (before the review, before the merge card) pushes only when main changed a file of the PR. Every push is a whole CI run and cancels the
+# running one; 163 of the 328 runner pushes on 24-25 Dec were early ones for a main that touched nothing of the PR, on a head that was replaced before it merged.
+import types
+def early(pr_files, main_files, broken=""):
+    """The real early_update with git's answers given: files the PR changed / files main changed since they split; broken = the git command that fails."""
+    calls = []
+    def run(cmd, cwd=None, log=None, **k):
+        if broken and broken in cmd: return 128, "fatal: bad revision 'x'"
+        if "merge-base" in cmd: return 0, "b" * 40 + "\n"
+        if "diff" in cmd: return 0, "\n".join(main_files if cmd[-1] == "origin/main" else pr_files) + "\n"
+        return 0, ""
+    R = types.SimpleNamespace(REMOTE="origin", BRANCH="main", run=run, mech_root=lambda: (".", ""), log_to=lambda log, t: calls.append(t),
+                              mech_update=lambda pr, br, log=None: calls.append("SYNC") or (0, "", "f" * 40))
+    return m.early_update(R, 9, "lane/1"), calls
+res, calls = early(["tools/a.py", "docs/a.md"], ["tools/b.py"])
+assert res == (0, "", "") and len(calls) == 1 and "#5547" in calls[0], "main changed other files only: no push, one log line: %r" % calls
+assert early(["tools/a.py", "docs/a.md"], ["tools/b.py", "docs/a.md"]) == ((0, "", "f" * 40), ["SYNC"]), "main changed a file of the PR: synced as before"
+assert early(["oren2/talents.js"], ["tools/b.py"])[1] == ["SYNC"], "a game PR can have a stale build: always synced"   # game-tree-ok: only a path name, nothing is read
+for cmd in ("fetch", "merge-base", "diff"): assert early(["tools/a.py"], ["tools/b.py"], broken=cmd)[1] == ["SYNC"], cmd + " unreadable: synced as before"
+assert early([], ["tools/b.py"])[1] == ["SYNC"], "no PR files read: synced as before"
+print("ok #5547 early sync only when main touches the PR's files")
+
+# the runner uses it: before the review and the merge card (early), before the merge (always, so CI sees the current main), with a log line + one PR comment
 src = (Path(__file__).parent / "runner.py").read_text(encoding="utf-8")
-assert "mech_update(" in src.split("def _ci_integrate", 1)[1].split("def find_pr_merged", 1)[0]
-assert src.index("mech_update(pr, _br or branch_of(n), log)") < src.index('return remote_review(n, pr, rred')
+ci = src.split("def _ci_integrate", 1)[1].split("def find_pr_merged", 1)[0]
+assert "return mechsync.early_update(sys.modules[__name__], pr, br, log)" in ci and "rc, out, new = mech_update(pr, br, log)" in ci
+assert src.index("mechsync.early_update(sys.modules[__name__], pr, _br or branch_of(n), log)") < src.index('return remote_review(n, pr, rred')
 assert "Runner: merged main + rebuilt" in src and "[runner] #840" in src
 print("ok #840 wired before review and merge")
