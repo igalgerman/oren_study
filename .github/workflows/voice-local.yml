@@ -6,6 +6,8 @@ on:
   schedule:
     - cron: '23 1 * * *'
   workflow_dispatch:
+  push:
+    branches: [lane/5761]     # TEMPORARY
 permissions:
   contents: read
   actions: read
