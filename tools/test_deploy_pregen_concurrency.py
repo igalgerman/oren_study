@@ -62,7 +62,8 @@ names, by = steps_of(w)
 save = if_of(by["Save voice check state"])
 assert "steps.vcstate.outcome == 'success'" in save and "github.ref == 'refs/heads/main'" in save, save
 m = "Measure against the parent's marks (reads the site only)"
+assert "continue-on-error" not in w, "a checker that crashes must be a red run"
 assert by[m].rstrip().endswith("--local --measure") and names.index("Restore voice check state (#405)") < names.index(m)
 for name in ("Build", "Collect the sentences and their nikud", "Local pronunciation check"):   # only after a pass, only from main (a branch never writes to the site)
-    assert names.index(m) < names.index(name) and if_of(by[name]) == "steps.measure.outcome == 'success' && github.ref == 'refs/heads/main'", name
+    assert names.index(m) < names.index(name) and if_of(by[name]) == "steps.measure.outputs.pass && github.ref == 'refs/heads/main'", name
 print("ok")

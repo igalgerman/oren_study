@@ -3,7 +3,7 @@
   {"target": [nikud, ...]} -> {"out": [IPA, ...]}   phonikud (open, rules only, no model)
   {"hear": <clip, base64>} -> {"out": IPA}          faster-whisper with an open Hebrew speech-to-IPA model (Apache-2.0)
 Nothing is fetched while it hears. Once before that: python3 voicelocal.py --get-model (download + make it small, ~1.6 GB)
-Needs: python 3.12 (phonikud), pip install phonikud==0.4.1 faster-whisper==1.2.1; for --get-model also torch and transformers
+Needs: python 3.12 (phonikud), pip install phonikud==0.4.1 faster-whisper==1.2.1 av==17.1.0; for --get-model also torch and transformers
 Nothing leaves this machine. An error answers {"err": <its type and code line>}, never a text."""
 import base64
 import io

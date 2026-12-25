@@ -36,12 +36,12 @@ jobs:
         uses: ./.github/actions/playwright
       - name: Install the phoneme tool and the speech engine
         if: steps.game.outputs.here
-        run: timeout 300 pip install -q phonikud==0.4.1 faster-whisper==1.2.1
+        run: timeout 300 pip install -q phonikud==0.4.1 faster-whisper==1.2.1 av==17.1.0      # av 19 drops an option faster-whisper uses
       - name: Get the speech model (a missing model fails here, before the long collect)
         if: steps.game.outputs.here
         run: |
           timeout 600 pip install -q torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
-          timeout 300 pip install -q transformers
+          timeout 300 pip install -q transformers==5.27.1
           timeout 1200 python3 oren2/cf/tools/voicelocal.py --get-model
           python3 -c "import wave; w = wave.open('/tmp/quiet.wav', 'wb'); w.setparams((1, 2, 16000, 0, 'NONE', '')); w.writeframes(bytes(32000)); w.close()"
           cd oren2/cf/tools && python3 -c "import voicelocal as v; v.hear(open('/tmp/quiet.wav', 'rb').read()); print('model ready')"
@@ -56,22 +56,22 @@ jobs:
       - name: Measure against the parent's marks (reads the site only)
         id: measure
         if: steps.game.outputs.here
-        continue-on-error: true       # no pass = nothing below runs; the numbers go to the review page with the next voicecheck job
+        # a finished measurement without a pass is green and nothing below runs (its numbers go to the review page with the next voicecheck job); a crash is red
         run: node oren2/cf/tools/voicecheck.js --local --measure
       - name: Build
-        if: steps.measure.outcome == 'success' && github.ref == 'refs/heads/main'
+        if: steps.measure.outputs.pass && github.ref == 'refs/heads/main'
         working-directory: oren2
         env:
           KID_NAME: ${{ secrets.KID_NAME }}          # #791: the check needs the real-name build; no secret = the build stops
           KID_NAME_REQUIRED: '1'
         run: python3 build_talents.py
       - name: Collect the sentences and their nikud
-        if: steps.measure.outcome == 'success' && github.ref == 'refs/heads/main'
+        if: steps.measure.outputs.pass && github.ref == 'refs/heads/main'
         env:
           KID_NAME: ${{ secrets.KID_NAME }}
         run: node oren2/cf/tools/pregen.js --collect
       - name: Local pronunciation check
-        if: steps.measure.outcome == 'success' && github.ref == 'refs/heads/main'
+        if: steps.measure.outputs.pass && github.ref == 'refs/heads/main'
         env:
           MAX_MIN: 90
           WRITES: 150

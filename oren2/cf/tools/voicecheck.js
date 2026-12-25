@@ -344,7 +344,8 @@ async function local() {
     /* only a checker that passed against the parent's marks may change or list clips; its pass holds until the checker changes (the clips it mends are no evidence any more) */
     const stands = S.measure && S.measure.pass && S.measure.by === checker();
     if (!stands) { S.measure = await measureLocal(nik, ear); save(); } else if (arg('--measure')) log('measure: PASS (an earlier run, same checker)');
-    if (arg('--measure')) return; if (!S.measure || !S.measure.pass) { await review(); return; }
+    if (arg('--measure')) { if (S.measure && process.env.GITHUB_OUTPUT) { process.exitCode = 0; if (S.measure.pass) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'pass=1\n'); } return; }   // CI: a finished fail only closes the next steps
+    if (!S.measure || !S.measure.pass) { await review(); return; }
     const he = SAID.filter(x => x.v.startsWith('he-') && nik(x.t)), sig = x => sid(nik(x.t)), C = {}; let tries = 0, n = 0;
     const Q = he.filter(x => { const o = S.local[id(x)]; return arg('--again') || !o || o.n !== sig(x) || o.st === 'wait'; });
     log(`local check: ${Q.length} to hear of ${he.length}`);
