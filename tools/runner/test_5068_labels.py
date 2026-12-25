@@ -100,7 +100,7 @@ check("first_seen keeps the first time and drops gone labels", st == {"1|manual"
 # ---- 5. hand_pick (the executor gets a ready hand issue nobody has) ----
 import task_trigger as TT
 H0 = NOW
-def HI(n, labels, body="plain", state="OPEN"): return {"number": n, "state": state, "title": f"h{n}", "body": body, "labels": labels}
+def HI(n, labels, body="plain", state="OPEN"): return {"number": n, "author": {"login": "igalgerman"}, "state": state, "title": f"h{n}", "body": body, "labels": labels}
 base = [HI(20, ["hand", "ready-for-agent"], "Due: 2026-12-24 10:00\n"), HI(21, ["hand", "ready-for-agent", "P2"]), HI(22, ["hand", "ready-for-agent", "P1"]),
         HI(23, ["manual", "ready-for-agent"]), HI(24, ["hand", "ready-for-agent"], "Blocked by: #22"), HI(25, ["hand"]), HI(26, ["hand", "ready-for-agent", "in-progress"]),
         HI(27, ["hand", "ready-for-agent", "blocked"]), HI(28, ["hand", "ready-for-agent"]), HI(29, ["hand", "ready-for-agent", "owner-worker"])]
