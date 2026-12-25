@@ -228,6 +228,11 @@ def is_bounce(verdict):
     """#3230: is `verdict` a pre-check FIX (no review was started)? It is no review, so it never counts as a fix round."""
     return bool(re.match(r"\s*(?:VERDICT:\s*)?FIX pre-check \(no review was started\)", verdict or ""))
 
+def only_ci_failed(verdict):
+    """#5680: is `verdict` a pre-check FIX whose every point is a failed CI check? Once the checks of that head are green it says nothing any more."""
+    m = re.match(r"\s*(?:VERDICT:\s*)?FIX pre-check \(no review was started\):[ \t]*([^\n]*)", verdict or "")
+    return bool(m and m[1].strip()) and all(p.startswith("CI check failed:") for p in m[1].strip().split("; "))
+
 def count_fix(rnd, free, verdict, cap=BOUNCE_FREE):
     """#3230: pure. The fix round count after one more FIX `verdict`: (rnd, free) -> (rnd', free'). A pre-check bounce is free while fewer than `cap` are used."""
     if is_bounce(verdict) and free < cap: return rnd, free + 1

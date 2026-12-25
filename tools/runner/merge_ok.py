@@ -30,6 +30,32 @@ def owner_labels(labels):
     names = [l.get("name") if isinstance(l, dict) else l for l in labels or []]
     return [n for n in names if n in OWNER_LABELS]
 
+def owner_only_rejected(pr, head, issues, cs=None):
+    """#5680: True when this runner's approver rejected exactly this head as the owner's decision (or such a REJECT carries to it, #4962). No GitHub
+    read without an approver run for the head. Never raises (unreadable = False)."""
+    try:
+        import runner as R, approver, severity
+        if R._approver_rcarry_of(pr, head, issues): return True
+        codes = R._head_codes(pr, head, issues)
+        if codes and cs is None: cs = R._pr_comments(pr)
+        return any(approver.approval_state(pr, head, cs, c, R._trusted) == "rejected" and severity.owner_only_reject((approver.approver_comment(c, cs, R._trusted) or {}).get("body"))
+                   for c in (codes if cs else ()))
+    except Exception: return False
+
+def owner_only_why(pr, head, issues):
+    """#5680: the card's why for a head rejected as owner-only, else None. ensure_item refuses a rejected head that comes without this reason."""
+    import runner as R
+    return R.approver_why(pr, head, issues, "rejected") if owner_only_rejected(pr, head, issues) else None
+
+def sweep_labels(p, labels, issues):
+    """#5680: the labels merge_ok_sweep judges PR `p` (a `gh pr list` row) by: when the approver rejected its head as owner-only and no owner label is
+    there, `owner-merge` is added on GitHub, so the whole owner flow holds (card, wait, his yes merges). A failed add is tried again next pass."""
+    if owner_labels(labels) or not owner_only_rejected(p["number"], p.get("headRefOid"), issues, p.get("comments")): return labels
+    import runner as R
+    if R.gh("api", "-X", "POST", f"repos/{R.cur_repo()}/issues/{p['number']}/labels", "-f", "labels[]=owner-merge")[0]:
+        R.log_line(f"#5680: PR #{p['number']}: label owner-merge not added (tried again next pass)"); return labels
+    return list(labels) + [{"name": "owner-merge"}]
+
 WHERE = " - answer the merge-OK question on the console card, or in the chat with the inspector, console up or down (#875, #4488)"
 
 def refusal_hint(why):

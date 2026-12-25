@@ -32,15 +32,10 @@ const track=d=>{try{O().track&&O().track('help',d);}catch(e){}};/* #348 event lo
 const cfg={idle:25000,teachP:.5,keep:40};/* #347: teach-back only after a helped question, at most once a day (DB().tday) */
 
 /* ---------- speech: numbers and signs as words (voice only) ---------- */
-const F=['אפס','אחת','שתיים','שלוש','ארבע','חמש','שש','שבע','שמונה','תשע','עשר','אחת עשרה','שתים עשרה','שלוש עשרה','ארבע עשרה','חמש עשרה','שש עשרה','שבע עשרה','שמונה עשרה','תשע עשרה','עשרים'];
-const TN=['','','עשרים','שלושים','ארבעים','חמישים','שישים','שבעים','שמונים','תשעים'];
-const HN=['','מאה','מאתיים','שלוש מאות','ארבע מאות','חמש מאות','שש מאות','שבע מאות','שמונה מאות','תשע מאות'];
-function nw(n){n=+n;if(n<=20)return F[n];const p=[];const hh=n/100|0,r=n%100;if(hh)p.push(HN[hh]);if(r){if(r<=20)p.push(F[r]);else{p.push(TN[r/10|0]);if(r%10)p.push(F[r%10]);}}if(p.length>1)p[p.length-1]='ו'+p[p.length-1];return p.join(' ');}
 function speech(html){let t=strip(html).replace(EMO,' ');
-  t=t.replace(/\b(\d{1,2}):(\d{2})\b/g,(m,h,mm)=>{mm=+mm;return nw(h)+(mm===0?'':mm===30?' וחצי':mm===15?' ורבע':' ו'+nw(mm));});
   t=t.replace(/\s*\+\s*/g,' ועוד ').replace(/\s*−\s*/g,' פחות ').replace(/\s*×\s*/g,' כפול ').replace(/(\d)\s+:\s+(\d)/g,'$1 חלקי $2')
      .replace(/\s*=\s*\?/g,' שווה כמה?').replace(/\s*=\s*/g,' שווה ').replace(/\s*<\s*/g,' קטן מ ').replace(/\s*>\s*/g,' גדול מ ').replace(/←/g,',').replace(/·/g,',');
-  return t.replace(/\d+/g,m=>nw(m)).replace(/-/g,' ').replace(/\s+/g,' ').replace(/\s*:\s*$/,'').trim();}
+  return window.__num.text(t,true,window.__fullSpell).replace(/-/g,' ').replace(/\s+/g,' ').replace(/\s*:\s*$/,'').trim();}
 const say=t=>{try{const o=O();o.sayNow=speech(t);if(o.say)o.say(speech(t));}catch(e){}};
 
 /* ---------- animated pictures: elements carry data-t (ms) + data-to (transform) / data-op (opacity) / data-dash ---------- */
