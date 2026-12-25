@@ -21,15 +21,18 @@ A copied file that names the kid stays on its machine. Exception, the owner's de
 ## Who updates what (#5715)
 | What | Server (the factory) | PC (the factory moved away) |
 |---|---|---|
-| The factory's code | the watchdog, every minute | `away_care.py`, at most once an hour: one `git fetch` + fast-forward; local changes are never overwritten; it cannot update = one alarm to the orchestrator |
+| The factory's code | the watchdog, every minute | `away_care.py`, at most once an hour: `git ls-remote` for main only; when main moved, `git fetch` + fast-forward; local changes are never overwritten; it cannot update = one alarm to the orchestrator |
 | Claude Code | `tool_update.py` daily, from the watchdog. Role sessions always run, so the new version is installed beside the old one (`~/.local/share/factory-claude/<version>`) and only `~/.local/bin/claude` moves; running sessions keep the old files, the next start takes the new | `tool_update.py` daily, from `away_care.py`; skipped while Claude Code runs |
 | Codex | `tool_update.py` (only the Codex user's program) | `tool_update.py`; skipped while it runs |
-| herdr-core (`hc`) | `tool_update.py`: `hc update` only when no local terminal runs. The role sessions always run there, so expect one `HERDR-NOT-UPDATED` alarm per release. Action (orchestrator): run `hc update` at the next planned factory restart, from a plain shell with no terminal running | the same rule |
+| herdr-core (`hc`) | `tool_update.py`: `hc update`; with `herdr_update_live = false` (config.toml) only when no local terminal runs. The role sessions always run there, so while it is false expect one `HERDR-NOT-UPDATED` alarm per release. Action (orchestrator): run `hc update` at the next planned factory restart, from a plain shell with no terminal running | the same rule |
 | git, gh and other system packages | unattended-upgrades (Ubuntu) | the owner's Windows, not the factory |
 
-`hc update` has not been tried with running terminals, so it is never run while one runs. The latest herdr-core version is read from the releases of `herdrdev/herdr-core` (not tried live; if unreadable, `TOOL-UNREADABLE` after 3 days).
+`hc update` has not been tried with running terminals, so `herdr_update_live` is false and it is never run while one runs. Its own help says "terminals keep running". The live test, once, on the PC (never first on the server): start a throwaway terminal that writes the time to a file every second (`hc run --bg --name upd-test ...`), run `hc update --version <an older release>` and then `hc update`; after each, `hc --version` must have changed, `hc ls --all --json` must still show `upd-test` running and the file must still grow. Passed: note it on #5715 and set `herdr_update_live = true` in config.toml by PR. Failed: leave it false; the hold and the alarm stay. The latest herdr-core version is the field `version` of `https://releases.herdr.dev/core/latest.json` (no login; if unreadable, `TOOL-UNREADABLE` after 3 days). A tool that was never checked on a machine is checked at the next watchdog tick, not a day later.
 
 On the PC the beatcheck timer (every 5 min) starts `away_care.py`; no watchdog, runner, model or staying loop. Each check is one child process: hidden, below-normal priority, never two at once, a hard limit (code 3 min, tools 30 min) that also ends its child processes. Log with run time and CPU seconds: `.runs/away_care.log`; by hand: `python3 tools/runner/away_care.py measure`. Tool status: `python3 tools/runner/tool_update.py status` on each machine.
+
+## Later actions
+No `systemd-run` for something that must happen later (a restart deletes it): use `python3 tools/runner/localcfg.py temp KEY VALUE --until "YYYY-MM-DD HH:MM"` (Israel time; the watchdog ends it), or a unit file with `Persistent=true`.
 
 ## PC off
 The runner, watchdog, role sessions, workers, their timers and the daily backup run on the server and need nothing from the PC. While the PC is off:

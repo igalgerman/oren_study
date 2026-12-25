@@ -9,6 +9,7 @@ on:
     branches: [main]
   schedule:
     - cron: '*/15 * * * *'    # deploys the newest green main if it never went live (a cancelled or skipped run, #192)
+    - cron: '41 2 * * *'      # #5789: the daily voice-move run (its `if` names this cron), just after the free row writes reset at 00:00 UTC
   workflow_dispatch:          # manual run (e.g. right after the secret was added): deploys the newest main
 permissions:
   contents: read
@@ -184,19 +185,19 @@ jobs:
         run: python3 oren2/ci/deploy_ci.py status
 
   voice-move:
-    # #5789: after a deploy, the old voice clips move from the game database to their own two (POST /api/tts/move: copy, read back, then remove), a few a call,
-    # until done or the worker's daily limit (the rest on the next deploy). Once all are moved it is one empty call.
+    # #5789: after a deploy and once a day, the old voice clips move from the game database to their own two (POST /api/tts/move: copy, read back, then remove), a few a call,
+    # until done or the worker's daily limit or 38 minutes (the rest on the next run). No secret to set (#5772: the job makes a short-lived key); once all are moved it is one empty call.
     needs: [plan, deploy]
-    if: needs.deploy.outputs.deployed == 'true'
+    if: ${{ !cancelled() && (needs.deploy.outputs.deployed == 'true' || (github.event.schedule == '41 2 * * *' && vars.DEPLOY_ENABLED == '1')) }}   # !cancelled(): the daily run mostly has no deploy, a skipped `deploy` must not skip this
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 45      # more than MOVE_S in deploy_ci.py: the move stops itself first and prints its result
     concurrency:
       group: voice-move
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4   # game-tree-ok (#1378): runs only after a game deploy
+      - uses: actions/checkout@v4   # game-tree-ok (#1378): a sparse checkout of a folder that may be absent is empty, not an error
         with:
-          ref: ${{ needs.plan.outputs.sha }}
+          ref: ${{ needs.plan.outputs.sha }}   # empty on the daily run = main
           sparse-checkout: |
             oren2/ci
             oren2/cf/tools

@@ -52,8 +52,9 @@ function d1() {
   VOICE1.spoil = VOICE2.spoil = true; const b = await moveAll(env);
   ok('a copy that differs is not removed from the game database', b.moved === 0 && b.bad === words.length && DB.n() === words.length, JSON.stringify(b));
   VOICE1.spoil = VOICE2.spoil = false;
+  { const j = await move(env, '?left=1&n=3'); ok('move?left=1 also gives how many clips are left', j.moved === 3 && j.left === words.length - 3 && !('left' in await move(env, '?n=1')), JSON.stringify(j)); }
   const r = await moveAll(env);
-  ok('move: every clip copied, checked, then removed from the game database', r.moved === words.length && r.bad === 0 && DB.n() === 0 && VOICE1.n() + VOICE2.n() === words.length + 1, JSON.stringify(r));
+  ok('move: every clip copied, checked, then removed from the game database', r.moved === words.length - 4 && r.bad === 0 && DB.n() === 0 && VOICE1.n() + VOICE2.n() === words.length + 1, JSON.stringify(r));
   ok('both voice databases get a share', VOICE1.n() > 0 && VOICE2.n() > 0);
   ok('saves and event log untouched', DB.n('saves') === 1 && DB.n('evlog') === 1);
   c = calls.length; let all = true; for (const w of words) all = all && (await text(await say(env, w))).startsWith('MP3' );
@@ -62,7 +63,7 @@ function d1() {
   // the daily limit of the move (the free plan allows 100k row writes a day, shared with the saves)
   { const D = d1(), e = mk({ DB: D }); await say(e, 'אבא'); const two = { ...e, VOICE1: d1(), VOICE2: d1() };
     D.s.prepare('INSERT INTO meta(k,v) VALUES(?,?)').run('voicemove:' + new Date().toISOString().slice(0, 10), '15000');
-    const j = await move(two); ok('move stops at its daily limit', j.ok && j.moved === 0 && j.why === 'daily' && D.n() === 1, JSON.stringify(j)); }
+    const j = await move(two, '?left=1'); ok('move stops at its daily limit', j.ok && j.left === 1 && j.moved === 0 && j.why === 'daily' && D.n() === 1, JSON.stringify(j)); }
 
   // a clip made again after the change (a voice fix) is newer than the old row: the move keeps the new one
   { const D = d1(), e = mk({ DB: D }); await say(e, 'אבא'); const two = { ...e, VOICE1: d1(), VOICE2: d1() };
