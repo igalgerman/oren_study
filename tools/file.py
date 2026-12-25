@@ -333,7 +333,7 @@ def main(argv=None):
     return gh(label_args(pl["repo"], n, pl["labels"]), capture_output=True, text=True).returncode
 
 def value_gate_step(o, pl, items):
-    """#5716 (value_gate.py, flag `value-gate`). -> None = file it (an accepted one gets its `value:` label), else the exit code: 2 dropped, 0 parked on the creator's rolling list
+    """#5716 (value_gate.py, flag `value-gate`). -> None = file it (an accepted one gets its `value:` label and the priority of its rung, #5712), else the exit code: 2 dropped, 0 parked on the creator's rolling list
     (no worker starts a list). A parked line that cannot be written is filed as a task that is not ready, never lost. Any fault in the gate = file as today."""
     try:
         import hygiene_flags, value_gate as VG, intake_cap
@@ -341,15 +341,19 @@ def value_gate_step(o, pl, items):
         v = VG.judge(o.title, o.body, pl["labels"], o.creator, used=VG.used_today(items))
         if v is None: return None
         record = (lambda *a: None) if o.dry_run else VG.record
+        def relabel(labels):                                  # o.label and o.body too: a later re-plan keeps them
+            o.label, o.body = labels, VG.with_reason(o.body, labels)
+            pl.clear(); pl.update(plan(o.kind, resolve(o.project, o.path)[0], o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator))
         if v["verdict"] == "accepted":
-            o.vg_tier = v["tier"]; lab = VG.LABEL + v["tier"]
-            o.label = [*o.label, lab]; pl["labels"].append(lab); pl["cmd"] += ["-f", f"labels[]={lab}"]      # o.label too: a later re-plan keeps it
+            o.vg_tier = v["tier"]
+            relabel([*VG.rung_labels(o.label, v["tier"], o.title), VG.LABEL + v["tier"]])      # #5712: the verdict sets the rung of the ladder
             return None
         if v["verdict"] == "dropped":
             record("dropped", "")
             print(f"refused, nothing filed: {v['why']} (#5716; an owner order: --owner-order A|B|C --quote)", file=sys.stderr); return 2
         record("parked", v["tier"])
         print(f"parked, no task filed: {v['why']} (#5716)", file=sys.stderr)
+        relabel(VG.rung_labels(o.label, v["tier"], o.title))
         if o.dry_run: return None                            # the dry run report still follows
         ref = intake_cap.gh_append_line(pl["repo"], gh)(o.creator, intake_cap.list_line(o.creator, o.title, o.body, __import__("time").time()))
         if ref: print(ref); return 0

@@ -2,7 +2,7 @@
 No gh, no model, no owner channel (OREN_TEST); fixture data only."""
 import contextlib, io, json, os, subprocess, sys, tempfile
 from pathlib import Path
-os.environ["OREN_TEST"] = "1"
+os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 TMP = Path(tempfile.mkdtemp(prefix="vg-"))
@@ -126,6 +126,60 @@ intake_cap.gh_append_line = lambda repo, run: (lambda creator, line: None)
 rc, posts, txt = run_file(BASE, title="List is unwritable", extra=("--label", "ready-for-agent"))
 intake_cap.gh_append_line = _real
 check("file.py: a parked task whose list cannot be written is filed not ready, never lost", rc == 0 and len(posts) == 1 and "title=List is unwritable" in posts[0] and "labels[]=ready-for-agent" not in posts[0], (rc, posts, txt))
+
+# #5712: the verdict sets the rung of the ladder (#5720) with the labels that exist
+import express_cap, prio_ladder as PL, runner as R
+VG.runs_dir = lambda: TMP / "rungs"      # its own day count
+def filed(body, title, *extra, unwritable=False):
+    """File one task on the real path -> (labels, body) of the created issue."""
+    if unwritable: intake_cap.gh_append_line = lambda repo, run: (lambda creator, line: None)
+    try: rc, posts, txt = run_file(body, title=title, extra=extra)
+    finally: intake_cap.gh_append_line = _real
+    post = next((c for c in posts if f"title={title}" in c), [])
+    if not post: print(txt)
+    return [x[9:] for x in post if x.startswith("labels[]=")], next((x[5:] for x in post if x.startswith("body=")), "")
+P_OF = lambda labels: [l for l in labels if l in ("P0", "P1", "P2", "P3")]
+READY = ("--label", "ready-for-agent")
+STOP = BASE + "Stopper: no lane can start\n"
+stop, stop_body = filed(STOP, "Lanes cannot start", *READY)
+check("rung: a stopper gets showstopper and the Reason line the express cap needs", "showstopper" in stop and PL.rung_of(stop) == 1 and express_cap.reason_of(stop_body) == "no lane can start", (stop, stop_body))
+got, body = filed(STOP + "Reason: my own words\n", "Lanes cannot start again", *READY)
+check("rung: a Reason line the filer wrote is kept, not doubled", express_cap.reason_of(body) == "my own words" and body.count("Reason:") == 1, body)
+got, body = filed(BASE, "Main is broken", "--label", "P0")
+check("rung: a P0 stopper is on rung 1 already: no second mark", PL.rung_of(got) == 1 and "P0" in got and "showstopper" not in got and "Reason:" not in body, (got, body))
+gain, _ = filed(GAIN, "Lanes restart too often", *READY)
+check("rung: a proven gain keeps its P2", P_OF(gain) == ["P2"] and PL.rung_of(gain) == 4, gain)
+nice, _ = filed(BASE, "A nicer log line", *READY, unwritable=True)
+check("rung: no measurable target = P3, never P1 / P2", P_OF(nice) == ["P3"] and PL.rung_of(nice) == 5, nice)
+got, _ = filed(BASE, "A nicer page", "--label", "showstopper", "--label", "P1", unwritable=True)
+check("rung: a showstopper or P1 the filer gave to a nice to have is taken off", P_OF(got) == ["P3"] and PL.rung_of(got) == 5, got)
+for given, want in ((["P1"], ["P1"]), (["P2"], ["P2"]), (["P3"], ["P2"]), ([], ["P2"]), (["showstopper", "P1"], ["P1"])):
+    check(f"rung: a gain filed with {given} ends with {want}", VG.rung_labels([*given, "pack"], "gain", "Slow lanes") == ["pack", *want], VG.rung_labels([*given, "pack"], "gain", "Slow lanes"))
+check("rung: a gain with no P-level that is a bug = P1", "P1" in VG.rung_labels(["bug"], "gain", "Slow lanes"))
+os.environ["HYGIENE_INTAKE_RULES"] = "on"
+got, body = filed(STOP + "If never done: nothing runs at night, and every order of the evening waits until the morning pass, when someone looks\n", "No lane starts at night", *READY)
+check("rung: showstopper and Reason survive the stage 1 re-plan", "showstopper" in got and express_cap.reason_of(body) == "no lane can start", (got, body))
+os.environ["HYGIENE_INTAKE_RULES"] = "off"
+
+# the docs say the same rung per kind, and FLOW.md names the real factory cap
+import re, localcfg
+ROOT = HERE.parents[1]
+triage = (ROOT / "docs/agents/triage-labels.md").read_text(encoding="utf-8"); flow = (ROOT / "FLOW.md").read_text(encoding="utf-8")
+for kind, words in (("Stopper", ("rung 1", "`showstopper`", "`Reason:`")), ("Proven gain", ("rung 4", "`P1`", "`P2`")), ("Nice to have", ("rung 5", "`P3`"))):
+    line = next((l for l in triage.split("\n") if l.startswith(f"- **{kind}**")), "")
+    check(f"triage doc: {kind} names its rung", all(w in line for w in words), line)
+check("FLOW.md: the rung of each kind of agent-opened factory task", "stopper = rung 1, proven gain = rung 4, nice to have = rung 5" in flow)
+cap = re.search(r"`factory_max_pct` % \(config\.toml, (\d+)", flow)
+check("FLOW.md: the real factory cap", bool(cap) and int(cap[1]) == localcfg.load(HERE)["factory_max_pct"], cap)
+
+# one task of each kind against an owner order; the nice one is made ready by hand, so only its rung keeps it back
+order, _ = filed("no value here", "The owner asks", "--owner-order", "C", "--quote", "do it")
+def issue(n, labels): return {"number": n, "title": f"t{n}", "body": "", "state": "OPEN", "createdAt": f"2026-12-0{n}T00:00:00Z", "labels": sorted({*labels, "ready-for-agent"})}
+R.RUNS = TMP / "runs"
+pool = [issue(1, nice), issue(2, gain), issue(3, order), issue(4, stop)]       # the oldest has the lowest rung, so age cannot fake the order
+check("start order: stopper, owner order, proven gain; nice to have never starts", R.queue_order(pool) == [4, 3, 2], R.queue_order(pool))
+VG.runs_dir = lambda: TMP / "file"
+
 n = len(VG._events(TMP / "file"))
 os.environ["HYGIENE_INTAKE_RULES"] = "on"
 rc, posts, txt = run_file(GAIN, title="Refused by stage one")

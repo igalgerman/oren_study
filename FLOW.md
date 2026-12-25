@@ -16,11 +16,11 @@ Everything after the issue is automatic (`tools/runner`): a runner pass starts r
 
 Hand work by the orchestrator/inspector (an agent outside the lanes) carries the label `hand`, never `in-progress` and no `core` on tooling: the runner ignores it (no lane, never started) (#177, #5068). `manual` is ONLY a step the owner himself does and always has an open owner card; see `docs/agents/triage-labels.md`.
 
-Priority: `P0` (urgent)..`P3` (low), `P2` default. One ladder (#5720, `tools/runner/prio_ladder.py`): show stopper (`P0`, `showstopper`, `main-red`) > owner order (`owner-order`, `owner-now`, `express`) > project (`projects.toml`, not infra) > high (factory `P1`/`P2`) > nice to have (factory `P3`: no worker starts it unless it blocks more urgent work).
+Priority: `P0` (urgent)..`P3` (low), `P2` default. One ladder (#5720, `tools/runner/prio_ladder.py`): show stopper (`P0`, `showstopper`, `main-red`) > owner order (`owner-order`, `owner-now`, `express`) > project (`projects.toml`, not infra) > high (factory `P1`/`P2`) > nice to have (factory `P3`: no worker starts it unless it blocks more urgent work). Factory tasks agents open (value gate): stopper = rung 1, proven gain = rung 4, nice to have = rung 5.
 Inside a rung: `owner-now`, `owner-order` (no brake bypass, `docs/agents/flow-runner.md`, #1860), `express`, bugs, `P0`→`P3`, oldest.
-Game first (#3766, replaces the split #1228): at most `factory_max_pct` % (config.toml, 40) of the NEWLY STARTED normal work (real starts, 7 days) is factory (infra) work; over the share a factory issue waits while a game issue can take the lane; a lane left free with no game issue startable goes to the factory issue (#4458, owner 16 Dec). Owner order, express, P0, canary, fast path: at once, not counted. 100 = no cap.
+Game first (#3766): at most `factory_max_pct` % (config.toml, 100 = no cap) of the NEWLY STARTED normal work (real starts, 7 days) is factory (infra) work; over the share a factory issue waits while a game issue can take the lane; a lane left free with no game issue startable goes to the factory issue (#4458, owner 16 Dec). Owner order, express, P0, canary, fast path: at once, not counted.
 
-**Watchdog self-restart (#2031):** the watchdog restarts itself at most once per 30 min when runner code changes on main; a `bug-fix` commit waits too (#2270: it used to restart at once, which allowed 66 a day). Every restart logs its reason.
+**Watchdog self-restart (#2031):** the watchdog restarts itself at most once per 30 min when runner code changes on main; a `bug-fix` commit waits too (#2270). Every restart logs its reason.
 
 ## If you are a WORKER (window `issue-<n>`, in worktree `wt-<n>`, branch `lane/<n>`)
 Do the WHOLE job yourself, then report. Nobody merges for you by hand.
