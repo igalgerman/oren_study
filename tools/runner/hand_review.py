@@ -2,12 +2,13 @@
 whose wait ended before its comment came) is written to review_log too, so merge_ok / merge.py see the head as reviewed and no second review is paid for.
 How: every such start writes a row to RUNS/hand_reviews.jsonl (PR, head, model, effort, when). `settle` reads the PR's comments and, for each start,
 logs the first TRUSTED `VERDICT:` comment made after that start (any time later: a late comment counts) with the start's model + effort.
+#5927: a start with no verdict after review_claim.TTL_S is dead: the stuck ladder shows its PR (`dead`), and settle_pending looks once more and then stops reading it.
 Only a start this runner noted counts; a comment with no such start, from an untrusted author, older than the start or naming another head never does.
 Plain functions; never raise on I/O."""
 import hashlib, json, os, re, time
 from datetime import datetime, timezone
 from pathlib import Path
-import review_log, trust
+import review_claim, review_log, trust
 from reviewed_head import reviewed_head
 
 _KINDS = {"PASS-NOTES": "notes", "PASS": "pass", "PURPLE": "purple", "FIX": "fix"}
@@ -52,6 +53,19 @@ def pending(runs=None):
     done = {r.get("done") for r in rs if r.get("done")}
     return [r for r in rs if r.get("id") and r["id"] not in done]
 
+def _too_old(st, now=None): return (time.time() if now is None else now) - _epoch(st.get("since")) >= review_claim.TTL_S
+
+def live(runs=None, now=None):
+    """#5927: {(pr, head)} of the starts still inside the review timeout with no verdict logged."""
+    return {(s["pr"], s["head"]) for s in pending(runs) if not _too_old(s, now)}
+
+def dead(runs=None, now=None):
+    """#5927: {(pr, head)} whose started review gave no verdict within the timeout and has no newer start still running."""
+    rs = _rows(runs)
+    done = {r["done"]: r for r in rs if r.get("done")}
+    old = {(r["pr"], r["head"]) for r in rs if r.get("id") and (done[r["id"]].get("expired") if r["id"] in done else _too_old(r, now))}
+    return old - live(runs, now)
+
 def _verdict_kind(line):
     m = re.match(r"VERDICT:\s*(PASS-NOTES|PASS|PURPLE|FIX)\b", (line or "").strip())
     return _KINDS[m.group(1)] if m else ""
@@ -89,13 +103,16 @@ def settle(pr, comments, head_now="", runs=None):
             break
     return wrote
 
-def settle_pending(read, runs=None):
+def settle_pending(read, runs=None, now=None):
     """#4720: settle only the PRs that have a pending start, each from its own small read `read(pr) -> (comments, head)` (None = unreadable, skipped).
-    No whole PR-list read is needed, so a slow list read can never keep a finished hand review out of review_log. -> rows written. Never raises."""
+    No whole PR-list read is needed, so a slow list read can never keep a finished hand review out of review_log. #5927: a start past the timeout that this last read did not settle is closed. -> rows written. Never raises."""
     wrote = 0
     for pr in sorted({s["pr"] for s in pending(runs)}):
         try:
             got = read(pr)
-            if got: wrote += settle(pr, got[0] or [], head_now=got[1] or "", runs=runs)
+            if not got: continue
+            wrote += settle(pr, got[0] or [], head_now=got[1] or "", runs=runs)
+            for st in pending(runs):
+                if st["pr"] == pr and _too_old(st, now): _append({"done": st["id"], "pr": pr, "logged": False, "expired": "no verdict within the review timeout"}, runs)
         except Exception: continue
     return wrote

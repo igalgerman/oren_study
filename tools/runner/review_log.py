@@ -86,14 +86,16 @@ def head_covered(pr, head, runs=None):
     return bool(mine) and mine[-1].get("verdict") in COVERED
 
 def opus_pass(pr, head, runs=None):
-    """True when the log holds a qualifying Opus medium+ review (not an approver line) with PASS / PASS-NOTES on EXACTLY this head.
+    """True when the log holds a qualifying Opus medium+ review (not an approver line) with PASS / PASS-NOTES on EXACTLY this head,
+    and no later FIX on that head (#5927: a FIX by any model cancels the earlier PASS; a `none` row changes nothing).
     #2901: a narrowed (delta) PASS counts only when a full (not narrowed) model review of the PR was logged before it."""
     if not head: return False
-    rs = rows(runs)
+    rs, ok = rows(runs), False
     for i, r in enumerate(rs):
-        if (_review_rows(pr, [r], head, passes=True)
-                and qualifies(r.get("model"), r.get("effort")) and (not r.get("narrow") or _full_before(pr, rs[:i]))): return True
-    return False
+        if not _review_rows(pr, [r], head): continue
+        if r.get("verdict") == "fix": ok = False
+        elif r.get("verdict") in PASSES and qualifies(r.get("model"), r.get("effort")) and (not r.get("narrow") or _full_before(pr, rs[:i])): ok = True
+    return ok
 
 def last_opus_pass_head(pr, runs=None):
     """#4611: the newest head of this PR that has a qualifying Opus medium+ review PASS (a carried row counts), '' when none."""
@@ -108,6 +110,7 @@ def carry(pr, old, new, runs=None):
     """A head that is ONLY a merge of main on top of a reviewed head counts as reviewed (#344): copy the old head's qualifying PASS row to the new head
     (kind review, same model + effort, `carried_from`). Only when the old head has one; the caller proves the move is main-only. -> True when a row was written."""
     if not old or not new or old == new or opus_pass(pr, new, runs) or not opus_pass(pr, old, runs): return False
+    if any(r.get("verdict") == "fix" for r in _review_rows(pr, rows(runs), new)[-1:]): return False      # #5927: a copy never cancels the new head's own FIX
     src = [r for r in _review_rows(pr, rows(runs), old, passes=True) if qualifies(r.get("model"), r.get("effort"))][-1]
     return record(pr, new, src["model"], src["effort"], "review", src["verdict"], runs, level=src.get("level", "")) and _mark_carried(pr, new, old, runs)
 
