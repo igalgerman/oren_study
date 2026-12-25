@@ -45,6 +45,10 @@ if [ "$ACTION" != ok ] || [ "${PREVIEW:-}" = 1 ] || [ "$BRANCH" = 1 ]; then   # 
   # #815: PREVIEW=1 also binds its own KV '<project>-saves' as SAVES (the worker's save DELETE needs it), never production's KV or DB
   python3 ci/deploy_ci.py bind "$DBID" || { echo "STOPPED: binding failed, nothing deployed"; exit 1; }
 fi
+# #5789: production only: the voice clips' own databases '<name>-voice1/2' (free plan), created once and bound as VOICE1 / VOICE2; a preview never gets them
+if [ "$BRANCH" = 0 ] && [ "${PREVIEW:-}" != 1 ]; then
+  python3 ci/deploy_ci.py voice "$DBID" || { echo "STOPPED: voice databases failed, nothing deployed"; exit 1; }
+fi
 # #1682: a pr-<n> preview is never deployed while the project's preview config is the production database / KV (or has none)
 [ "$BRANCH" = 0 ] || python3 ci/deploy_ci.py previewguard || { echo "STOPPED: preview config check failed, nothing deployed"; exit 1; }
 curl -sS -X POST "https://api.cloudflare.com/client/v4/accounts/$ACC/pages/projects/$PROJECT/deployments" \
