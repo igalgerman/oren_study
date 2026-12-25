@@ -42,8 +42,9 @@ function listed(w, prev, next, say) {   // prev, next: the neighbour with only a
 const within = (a, b) => { let i = 0; for (const c of b) if (c === a[i]) i++; return i === a.length; }, spelling = (a, b) => within(a, b) || within(b, a);
 function reading(t, n, words) {
   const say = words.say, nfd = Object.fromEntries(Object.entries(say).map(([k, v]) => [k.normalize('NFD'), v]));
-  const said = heNum(t), W = [...said.matchAll(/[\u05D0-\u05EA]+/g)], A = tokens(n); let j = 0;
-  return W.map((m, i) => { const w = m[0], joined = k => W[k] && W[k + 1] && said.slice(W[k].index + W[k][0].length, W[k + 1].index) === ' ';
+  const said = heNum(t), W = [...said.matchAll(/[\u05D0-\u05EA]+|=/g)], A = tokens(n); let j = 0;
+  const and = L => [...new Set(L.flatMap(v => { const e = v.normalize('NFD').replace(/^ו[\u05B7\u05B8\u05BC](?=[א-ת])/, 'וְ'); return e === v.normalize('NFD') ? [v] : [v, e.normalize('NFC')]; }))];   // "and": ve is said for u and va too
+  const out = W.map((m, i) => { const w = m[0]; if (w === '=') return { w, n: null }; const joined = k => W[k] && W[k + 1] && said.slice(W[k].index + W[k][0].length, W[k + 1].index) === ' ';
     const k = mat(w) ? A.slice(j, j + 4).findIndex(a => mat(a) === mat(w) && spelling(plain(a), w) && (plain(a).endsWith('ו') || !w.endsWith('ו'))) : A.slice(j, j + 2).findIndex(a => plain(a) === w);
     if (k >= 0) { const a = A[j + k]; j += k + 1; if (/[\u05B0-\u05BC\u05C7]/.test(a)) return { w, n: (nfd[a.normalize('NFD')] || a).split('|') }; }
     const prev = joined(i - 1) ? W[i - 1][0] : '', next = joined(i) ? W[i + 1][0] : '';
@@ -51,6 +52,7 @@ function reading(t, n, words) {
     const rest = PRE[w[0]] && listed(w.slice(1), prev, next, say);
     const pre = w[0] === 'ו' && rest && /^([בומפ]|.[\u05C1\u05C2\u05BC]*\u05B0)/.test(rest[0].normalize('NFD')) ? ['וּ', 'וְ'] : PRE[w[0]];   // וּשְׁתֵּי, וְאַרְבַּע
     return { w, n: rest ? pre.flatMap(p => rest.map(r => p + r)) : null }; });
+  return out.map(x => x.n ? { ...x, n: and(x.n) } : x);
 }
 /* the test's list: number words (0-1000, both genders) and plural commands that have no reading */
 const missingSay = words => { const S = new Set(Object.values(words.cmd));
@@ -92,7 +94,7 @@ function judge(words, heard, limit = LIMIT) {
     if (best.cost - r.cost >= 0.75 * p.length) { best = r; missing.push(i); } else gone[i] = false; });
   P.forEach((p, i) => { if (p !== null && !gone[i] && best.err[i] >= limit) wrong.push(i); });
   const extra = best.gap.filter(n => n >= 3).length, unknown = P.filter(p => p === null).length;
-  return { ok: !missing.length && !wrong.length && !extra && !!H.length, err: best.err, gaps: best.gap, lens: [P.reduce((n, p) => n + (p || '').length, 0), H.length], wrong, missing, extra, unknown };
+  return { ok: !missing.length && !wrong.length && !extra && !!H.length, err: best.err, gaps: best.gap, lens: [P.reduce((n, p) => n + (p || '').length, 0), H.length], wrong, missing, extra, unknown, heard: H.length };
 }
 
 /* ---- 3. the measurement against the parent's marks: rows {good, passed} ---- */
@@ -127,7 +129,10 @@ function retryForms(words, r) {   // other input forms of the words that failed 
 }
 async function checkClip(t, n, dict, io) {
   const words = reading(t, n, dict), flat = await io.target(words.flatMap(x => x.n || [])); let k = 0;
-  const T = targets(words, words.map(x => x.n && x.n.map(() => flat[k++]))), test = async b => judge(T, await io.hear(b));
+  const T = targets(words, words.map(x => x.n && x.n.map(() => flat[k++]))), test = async b => { const r = judge(T, await io.hear(b)); if (r.ok) return r;
+    const q = judge(T, await io.hear(b, true)), at = new Set([...q.wrong, ...q.missing]), both = L => L.filter(i => at.has(i));   // a second listen: the model mishears a sound here and there, a real error is there again
+    const wrong = both(r.wrong), missing = both(r.missing), extra = Math.min(r.extra, q.extra);
+    return { ...r, wrong, missing, extra, ok: !wrong.length && !missing.length && !extra && !!(r.heard || q.heard) }; };
   const live = await io.clip(); if (!live) return { st: 'none', words: [] };
   const r = await test(live), out = st => ({ st, words: [...new Set([...r.wrong, ...r.missing])].sort((a, b) => a - b).map(i => words[i].w), extra: r.extra, unknown: r.unknown, dbg: r });
   if (r.ok) return out('ok'); if (!io.make) return out('wait');
@@ -145,7 +150,7 @@ function ear({ python = process.env.VOICE_PY || 'python3', env = process.env } =
   p.on('error', e => end('voicelocal.py: ' + e.code)); p.on('exit', c => end('voicelocal.py stopped: ' + c)); p.stdin.on('error', () => {});
   p.stdout.setEncoding('utf8').on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const o = JSON.parse(buf.slice(0, i)), w = wait.shift(); buf = buf.slice(i + 1); if (w) o.err ? w[1](Object.assign(new Error('voicelocal.py: ' + o.err), { code: o.err })) : w[0](o.out); } });
   const ask = o => dead ? Promise.reject(dead) : new Promise((y, n) => { wait.push([y, n]); p.stdin.write(JSON.stringify(o) + '\n'); });
-  return { target: L => ask({ target: L }), hear: b => ask({ hear: b.toString('base64') }), close: () => p.stdin.end() };
+  return { target: L => ask({ target: L }), hear: (b, again) => ask({ hear: b.toString('base64'), again: !!again }), close: () => p.stdin.end() };
 }
 
 module.exports = { plain, tokens, mat, variants, heNum, reading, missingSay, sounds, targets, judge, measure, marked, repaired, nikudOf, checkClip, ear };

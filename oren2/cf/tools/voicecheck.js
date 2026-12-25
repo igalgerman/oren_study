@@ -333,7 +333,7 @@ function report(said, items, ng) {
 const clipOf = async (it, p = '/api/tts') => { for (let i = 0; i < 3; i++) { try {
   const r = await fetch(SITE + p + '?t=' + encodeURIComponent(it.t) + '&v=' + it.v + '&r=' + it.r, { headers: p === '/api/tts' ? { 'x-cache-only': '1' } : {} });
   if (r.ok && /audio/.test(r.headers.get('content-type') || '')) return Buffer.from(await r.arrayBuffer()); if (r.status < 500) return null; } catch (e) {} await sleep(3000); } return null; };
-const localIo = (ear, it, make) => ({ target: L => ear.target(L), hear: b => ear.hear(b), clip: () => clipOf(it),
+const localIo = (ear, it, make) => ({ target: L => ear.target(L), hear: (b, again) => ear.hear(b, again), clip: () => clipOf(it),
   make: make && (t => clipOf({ ...it, t }, '/api/tts/try')), store: (t, only) => S.writes + 1 <= WRITES ? fix(t, {}, only) : null });
 const WORDLIST = require('../../voice-words.json'), TRIES = +process.env.TRIES || 60;   // TRIES: clips made to try another input form, a run
 async function local() {

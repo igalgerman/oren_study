@@ -12,6 +12,8 @@ const say = (t, n) => V.reading(t, n, WORDS), forms = (t, n) => say(t, n).map(x 
   ok('a number word never takes the nikud of another word with the same consonants', forms('חצי, 3 ← שליש', 'חֲצִי, 3 ← שְׁלִישׁ') === 'חֲצִי שָׁלוֹשׁ שְׁלִישׁ', forms('חצי, 3 ← שליש', 'חֲצִי, 3 ← שְׁלִישׁ'));
   ok('ten alone, and ten inside eleven, are read differently', forms('עשר ועוד אחד עשר', 'x') === 'עֶשֶׂר וְעוֹד אֶחָד עָשָׂר', forms('עשר ועוד אחד עשר', 'x'));
   ok('every number 0-1000 and every plural command has a reading', !V.missingSay(WORDS).length, V.missingSay(WORDS).join(' '));
+  ok('"and" may be said ve, also where the book says u or va', say('ומורידים ויום', 'וּמוֹרִידִים וָיוֹם').map(x => x.n[1]).join(' ') === 'וְמוֹרִידִים וְיוֹם' && say('שלום', 'שָׁלוֹם')[0].n.length === 1, JSON.stringify(say('ומורידים ויום', 'וּמוֹרִידִים וָיוֹם')));
+  ok('a sign the voice may read aloud (=) is a place for any word, not an extra word', say('זוגי = אפשר', 'זוּגִי = אֶפְשָׁר').map(x => x.n ? 1 : 0).join('') === '101', JSON.stringify(say('זוגי = אפשר', 'זוּגִי = אֶפְשָׁר')));
   ok('a word with no nikud and no entry has no reading (never guessed)', say('גלגל', 'גלגל')[0].n === null);
 
   /* 2. heard against target */
@@ -46,6 +48,8 @@ const say = (t, n) => V.reading(t, n, WORDS), forms = (t, n) => say(t, n).map(x 
       make: async t => { w.tried.push(t); return Buffer.from(tries(t)); }, store: async (t, only) => { w.stored.push(only); w.live = tries(t); return true; } }; return w; };
   const T1 = 'ספרת האחדות', N1 = 'סִפְרַת הָאֲחָדוֹת', run = w => V.checkClip(T1, N1, WORDS, w.io);
   { const w = world(GOOD, () => GOOD), r = await run(w); ok('a good clip passes and nothing is made', r.st === 'ok' && !w.tried.length && !w.stored.length, JSON.stringify(r)); }
+  { const w = world(BAD, () => GOOD); w.io.hear = async (b, again) => again ? 'sifʁut haʔaχadot' : String(b); const r = await run(w); ok('an error counts only when both listens have it at the same word', r.st === 'ok' && !w.tried.length, JSON.stringify(r)); }
+  { const w = world(BAD, () => BAD); w.io.hear = async (b, again) => again ? 'sifʁut haʔaχdut' : String(b); const r = await run(w); ok('two listens: only the word that is wrong in both is named', r.st === 'bad' && r.words.join() === 'האחדות', JSON.stringify(r)); }
   { const w = world(BAD, () => GOOD), r = await run(w); ok('a failed clip is made again with nikud on the wrong word only, and stored when it is right', r.st === 'fix' && w.tried[0] === 'ספרת הָאֲחָדוֹת' && w.stored.length === 1 && w.stored[0]['האחדות'] === 'הָאֲחָדוֹת', JSON.stringify([r, w.tried, w.stored])); }
   { const w = world(BAD, t => /[\u05B0-\u05BC]/.test(t) ? BAD : GOOD), r = await run(w); ok('nikud did not help: the next form is a respelling', r.st === 'fix' && w.tried.length === 2 && !/[\u05B0-\u05BC]/.test(w.tried[1]) && w.tried[1] !== T1, JSON.stringify(w.tried)); }
   { const w = world(BAD, () => BAD), r = await run(w); ok('still wrong in every form: listed with its word, the live clip is not touched', r.st === 'bad' && r.words.join() === 'האחדות' && w.tried.length >= 2 && w.tried.length <= 3 && !w.stored.length, JSON.stringify([r, w.tried])); }
@@ -82,15 +86,20 @@ class WhisperModel:
     n = 0
     def __init__(s, name, *, device="auto", compute_type="default", cpu_threads=0): WhisperModel.n += 1; assert name == "/ear"
     def transcribe(s, audio, *, language=None, task="transcribe", beam_size=5, temperature=0.0, condition_on_previous_text=True):
-        assert isinstance(audio, io.BytesIO) and language == "he" and WhisperModel.n == 1
+        assert language == "he" and WhisperModel.n == 1
+        if not isinstance(audio, io.BytesIO): return iter([Seg('n%d %s' % (audio.n, audio.kind))]), None
         return iter([Seg(" " + w) for w in audio.read().decode().split()]), None
 `);
+  fs.writeFileSync(path.join(D, 'numpy.py'), 'class A:\n    def __init__(s, n): s.n = n; s.kind = ""\n    def astype(s, k): s.kind = k; return s\ndef arange(a, b=None, step=1): return A(int(((a if b is None else b)) / step + 0.999))\ndef interp(x, xp, fp): return A(x.n)\n');
+  fs.rmSync(path.join(D, 'faster_whisper'), { recursive: true, force: true }); fs.mkdirSync(path.join(D, 'faster_whisper')); fs.renameSync(path.join(D, 'faster_whisper.py'), path.join(D, 'faster_whisper', '__init__.py'));
+  fs.writeFileSync(path.join(D, 'faster_whisper', 'audio.py'), 'def decode_audio(f): return [0.0] * len(f.read())\n');
   const ear2 = V.ear({ python: 'python3', env: { ...process.env, PYTHONPATH: D, VOICE_EAR: '/ear' } });
-  ok('voicelocal.py: a clip gives the sounds of all its parts in IPA (the example of the model card), the model is loaded once', (await ear2.hear(Buffer.from("Sal'om qol'am"))) === 'ʃalˈom ʔolˈam' && (await ear2.hear(Buffer.from('dZirafa')) ) === 'dʒiʁafa'); ear2.close(); fs.rmSync(D, { recursive: true, force: true });
+  ok('voicelocal.py: a clip gives the sounds of all its parts in IPA (the example of the model card), the model is loaded once', (await ear2.hear(Buffer.from("Sal'om qol'am"))) === 'ʃalˈom ʔolˈam' && (await ear2.hear(Buffer.from('dZirafa')) ) === 'dʒiʁafa');
+  ok('voicelocal.py: the second listen hears the clip slower (longer), as float32', (await ear2.hear(Buffer.from('x'.repeat(92)), true)) === 'n100 float32'); ear2.close(); fs.rmSync(D, { recursive: true, force: true });
   /* 8. the real command on a fake site: measure first, then check, store and list; the output holds counts and short ids only */
   const http = require('http'), cp = require('child_process'), GOODMARK = 'שלום', V0 = 'he-IL-Chirp3-HD-Kore';
   const cli = async (badHeard, args) => { const H = fs.mkdtempSync(path.join(os.tmpdir(), 'vlh-')), seen = { try: [], fix: [], review: null, other: [] };
-    const G10 = [...'אבגדהוזחטי'].map(c => 'שלום ' + c), B10 = [...'אבגדהוזחטי'].map(c => 'ספרת ' + c), clips = { [T1]: BAD, [GOODMARK]: 'ʃalom' }; G10.forEach(t => clips[t] = 'ʃalom'); B10.forEach(t => clips[t] = badHeard || 'x'); const SAID = [T1, GOODMARK].map(t => ({ t, v: V0, r: 0.9 }));
+    const G10 = [...'אבגדהוזחטי'].map(c => 'שלום ' + c), B10 = [...'אבגדהוזחטי'].map(c => 'ספרת ' + c), clips = { [T1]: BAD, [GOODMARK]: 'ʃalom' }; G10.forEach(t => clips[t] = '~ʃalom'); B10.forEach(t => clips[t] = badHeard || 'x'); const SAID = [T1, GOODMARK].map(t => ({ t, v: V0, r: 0.9 }));
     const srv = http.createServer((q, a) => { const u = new URL(q.url, 'http://x'), t = u.searchParams.get('t'); let b = ''; q.on('data', d => b += d).on('end', () => {
       const J = o => { a.setHeader('content-type', 'application/json'); a.end(JSON.stringify(o)); }, A = x => { a.setHeader('content-type', 'audio/mpeg'); a.end(x); };
       if (u.pathname === '/api/tts') { if (!q.headers['x-cache-only'] || !clips[t]) { a.statusCode = 404; return J({ ok: false }); } return A(clips[t]); }
@@ -105,10 +114,13 @@ class WhisperModel:
     w('.cache/oren-pregen/said.json', SAID); w('.cache/oren-pregen/said.kind', 'real');
     w('.cache/oren-pregen-nikud/pairs.json', { key: 'k', pairs: [{ t: T1, v: V0, r: 0.9, n: N1 }, { t: GOODMARK, v: V0, r: 0.9, n: 'שָׁלוֹם' }, ...G10.map(t => ({ t, v: V0, r: 0.9, n: 'שָׁלוֹם ' + t.slice(-1) })), ...B10.map(t => ({ t, v: V0, r: 0.9, n: 'סִפְרַת ' + t.slice(-1) }))] });
     w('py/phonikud/__init__.py', 'M = ' + JSON.stringify({ ...IPA, 'שָׁלוֹם': 'ʃalˈom' }) + '\ndef phonemize(t, **k): return M[t]\n');
-    w('py/faster_whisper.py', 'class S:\n    def __init__(s, t): s.text = t\nclass WhisperModel:\n    def __init__(s, *a, **k): pass\n    def transcribe(s, f, **k): return [S(f.read().decode())], None\n');
+    /* the second listen gets the clip through decode_audio and numpy (fakes); a clip that starts with ~ is misheard the first time only */
+    w('py/numpy.py', 'class A:\n    def __init__(s, d=None): s.d = d\n    def astype(s, k): return s.d\ndef arange(*a): return None\ndef interp(x, xp, fp): return A(fp)\n');
+    w('py/faster_whisper/audio.py', 'def decode_audio(f): return f.read().decode()\n');
+    w('py/faster_whisper/__init__.py', 'class S:\n    def __init__(s, t): s.text = t\nclass WhisperModel:\n    def __init__(s, *a, **k): pass\n    def transcribe(s, f, **k):\n        if isinstance(f, str): return [S(f.lstrip("~"))], None\n        t = f.read().decode(); return [S("Sulum" if t[0] == "~" else t)], None\n');
     const env = { ...process.env, HOME: H, USERPROFILE: H, PYTHONPATH: path.join(H, 'py'), SITE: 'http://127.0.0.1:' + srv.address().port, VOICE_PY: 'python3' };
     for (const k of ['HTTPS_PROXY', 'https_proxy', 'HTTP_PROXY', 'http_proxy', 'CLOUDFLARE_API_TOKEN', 'GITHUB_STEP_SUMMARY', 'GITHUB_OUTPUT']) delete env[k];
-    if (args.includes('--measure')) { env.GITHUB_OUTPUT = path.join(H, 'gh-out'); w('gh-out', ''); if (badHeard === null) w('py/faster_whisper.py', 'raise OSError("secret")\n'); }
+    if (args.includes('--measure')) { env.GITHUB_OUTPUT = path.join(H, 'gh-out'); w('gh-out', ''); if (badHeard === null) w('py/faster_whisper/__init__.py', 'raise OSError("secret")\n'); }
     const c = cp.spawn(process.execPath, [path.join(L.ROOT, 'cf', 'tools', 'voicecheck.js'), ...args], { env }); let out = ''; c.stdout.on('data', d => out += d); c.stderr.on('data', d => out += d);
     const code = await new Promise(r => c.on('exit', r)); srv.close(); let priv = null; try { priv = JSON.parse(fs.readFileSync(path.join('~/.oren/'.replace('~', H), 'voicecheck-local.json'), 'utf8')); } catch (e) {}
     let step = ''; try { step = fs.readFileSync(path.join(H, 'gh-out'), 'utf8').trim(); } catch (e) {}

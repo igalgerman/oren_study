@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#5761 the two local tools of the pronunciation checker (started by voicelocal.js), one JSON line in, one out:
   {"target": [nikud, ...]} -> {"out": [IPA, ...]}   phonikud (open, rules only, no model)
-  {"hear": <clip, base64>} -> {"out": IPA}          faster-whisper with an open Hebrew speech-to-IPA model (Apache-2.0)
+  {"hear": <clip, base64>, "again": true for the second listen} -> {"out": IPA}   faster-whisper with an open Hebrew speech-to-IPA model (Apache-2.0)
 Nothing is fetched while it hears. Once before that: python3 voicelocal.py --get-model (download + make it small, ~1.6 GB)
 Needs: python 3.12 (phonikud), pip install phonikud==0.4.1 faster-whisper==1.2.1 av==17.1.0; for --get-model also torch and transformers
 Nothing leaves this machine. An error answers {"err": <its type and code line>}, never a text."""
@@ -41,8 +41,16 @@ def load():
     return _ear
 
 
-def hear(clip):
-    parts, _ = load().transcribe(io.BytesIO(clip), language="he", beam_size=5, temperature=0.0, condition_on_previous_text=False)
+def slower(clip, speed=0.92):
+    """The same clip a little slower: another view of it for the second listen."""
+    import numpy as np
+    from faster_whisper.audio import decode_audio
+    a = decode_audio(io.BytesIO(clip))
+    return np.interp(np.arange(0, len(a), speed), np.arange(len(a)), a).astype("float32")
+
+
+def hear(clip, again=False):
+    parts, _ = load().transcribe(slower(clip) if again else io.BytesIO(clip), language="he", beam_size=5, temperature=0.0, condition_on_previous_text=False)
     text = " ".join(p.text.strip() for p in parts)
     for a, b in ASCII:
         text = text.replace(a, b)
@@ -53,7 +61,7 @@ def main():
     for line in sys.stdin:
         try:
             q = json.loads(line)
-            out = {"out": target(q["target"]) if "target" in q else hear(base64.b64decode(q["hear"]))}
+            out = {"out": target(q["target"]) if "target" in q else hear(base64.b64decode(q["hear"]), q.get("again"))}
         except Exception as e:  # noqa: BLE001  the type only: a message can hold the sentence
             at = traceback.extract_tb(e.__traceback__)[-1]
             out = {"err": "%s %s:%d" % (type(e).__name__, os.path.basename(at.filename), at.lineno)}
