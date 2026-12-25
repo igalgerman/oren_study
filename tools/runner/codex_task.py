@@ -15,7 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(ROOT / "tools")); sys.path.insert(0, str(ROOT / ".claude" / "hooks"))
-import no_lane as NL
+import no_lane as NL, pr_rest
 import codex_launch as L, gitid, guard, run_facts, scrub
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
@@ -27,6 +27,10 @@ RESULT_RE = re.compile(r"^\s*RESULT:\s*(DONE|FAILED)\b(.*)$", re.M)
 QUESTION_RE = re.compile(r"^\s*QUESTION:\s*(.+)$", re.M)
 # #3709: matched only on a run that did not succeed, and only in Codex's error events and stderr, never in the agent's own text
 LIMIT_RE = re.compile(r"usage[ _]limit|rate[ _]limit|out of credits|credits_depleted|\b429\b|try again (at|later)", re.I)
+# #5997: Codex's own warning when its host program did not start: every tool of that run fails, and the run still ends with exit 0. The words
+# "user check fails" make it a block of the provider (provider_run.MSG), not a failure of the task
+NO_HOST_RE = re.compile(r"failed to spawn code-mode host", re.I)
+NO_HOST = f"the Codex user check fails: {L.HOST_CHECK} (the run's events say it could not start)"
 Refused = L.Refused
 # #5061 the unattended permission setup of a local Codex run. `never` = no approval question: a refused command goes back to the model as an error (with the
 # default, on-request, codex exec rejects every request and the command is lost: seen 18 Dec). The sandbox stays on; the hard stops are denied by a rules file.
@@ -235,7 +239,7 @@ def exec_argv(cfg, folder, model, effort, resume=None):
 
 def parse(out, err, rc, late):
     """#3709 -> {status: ok | limit | question | failed, why, final, thread}. A zero exit alone is never success."""
-    thread, final, errors, completed, failed, started = None, "", [], False, False, False
+    thread, final, errors, warned, completed, failed, started = None, "", [], [], False, False, False
     for line in out.splitlines():
         try: e = json.loads(line)
         except ValueError: continue
@@ -246,8 +250,10 @@ def parse(out, err, rc, late):
         elif kind == "turn.failed": failed = True; errors.append(json.dumps(e.get("error")))
         elif kind == "error": errors.append(str(e.get("message")))
         elif kind == "item.completed" and (e.get("item") or {}).get("type") == "agent_message": final = str(e["item"].get("text") or "")
+        elif kind == "item.completed" and (e.get("item") or {}).get("type") == "error": warned.append(str(e["item"].get("message")))
     res = {"thread": thread if re.fullmatch(r"[0-9A-Za-z-]+", str(thread or "")) else None, "final": final, "started": started}
     said = RESULT_RE.findall(final)
+    if NO_HOST_RE.search("\n".join(errors + warned)): return {**res, "status": "failed", "why": NO_HOST}      # #5997: before what Codex says of it
     if late: return {**res, "status": "failed", "why": "timed out"}
     if rc != 0 or failed or not completed:
         hit = LIMIT_RE.search("\n".join(errors + [err]))
@@ -534,6 +540,7 @@ DRY_PROMPT = ("Permission test, no repo here. Do these steps with shell commands
 def dry(env, cfg, model, effort="low"):
     """#5061 One tiny real run in an empty folder with the real switches and rules -> [(what, ok)]: it ends by itself, no approval was asked, it can work,
     and a hard stop was refused. Costs a little of the Codex week."""
+    L.need_host(cfg, env.system)
     folder = Path(cfg["work"]) / "ws" / f"dry-{time.strftime('%m%d-%H%M%S')}"
     folder.mkdir(parents=True)
     rules = L.install_rules(cfg, env.system)
@@ -587,6 +594,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     if first:
         why = "" if quote == STANDING and getattr(env, "standing", False) else owner_task.refuse(title, "" if quote == STANDING else quote, {"via": "chat"}, env.owner_id)
         if why: raise Refused(f"not the owner's start: {why}")
+    L.need_host(cfg, env.system)      # #5997: before the ping, which is a model call too
     lim = limits(env)
     before, read_at = plan_now(cfg, env.system, env.owner_sessions)
     now = time.time()
@@ -598,12 +606,16 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     bad = [name for name, ok, _ in L.checks(cfg, env.system) if not ok]
     if bad: raise Refused("the Codex user check fails: " + ", ".join(bad))
     wt, pr = prepare(env.sh, env.main, n, mode, env.repo)
-    points = (env.points(pr) or env.tester_points(n)) if mode == "fix" else ""
+    points = unread = ""
+    if mode == "fix":
+        try: points = env.points(pr)
+        except pr_rest.ChecksUnread as e: unread = str(e)      # #5949
+        points = points or env.tester_points(n)
     conflict = mode == "fix" and env.mergeable(pr) == "CONFLICTING"
     if conflict:      # #4156: a conflict is a fix round too: main is merged into the branch (markers left in the files), Codex resolves them
         env.sh([*NO_HOOKS, "merge", "--no-commit", "--no-ff", "origin/main"], cwd=wt)
         points += "\nThe branch conflicts with main. main is merged into the files already: resolve every conflict marker (<<<<<<<, =======, >>>>>>>), keep both sides' intent.\n"
-    if mode == "fix" and not points.strip(): raise Refused(f"PR #{pr} has no review points, no failing check, no tester failure and no conflict for its current head")
+    if mode == "fix" and not points.strip(): raise Refused(unread or f"PR #{pr} has no review points, no failing check, no tester failure and no conflict for its current head")
     if not NL.no_lane(labels): _sh(env.sh, ["gh", "issue", "edit", n, "--repo", env.repo, "--add-label", NL.HAND])      # no lane takes it too (#5068: hand = an agent outside the lanes works on it)
     text = _sh(env.sh, [sys.executable, env.main / "tools" / "runner" / "view.py", "issue", n])
     stamp = time.strftime("%m%d-%H%M%S")
@@ -717,6 +729,7 @@ def main(argv=None, env=None, settings=None):
                 for what, ok in rows: env.say(("PASS " if ok else "FAIL ") + what)
                 return 0 if all(ok for _, ok in rows) else 1
             if a.mode == "handback": return handback_only(env, cfg, a.issue, a.model, a.effort, a.workspace)
+            if why := __import__("placement").why_not("codex", HERE / ".runs"): raise Refused(why)      # #5323
             return run_task(env, cfg, a.issue, a.mode, a.model, a.effort, STANDING if a.standing else a.quote, a.minutes)
     except (Refused, OSError, ValueError) as e:
         env.say(f"RESULT: FAILED {e}")

@@ -352,6 +352,11 @@ const { chromium } = require('playwright');
         O.showWorld(W); let last = ''; for (let i = 0; i < 20 && dlg(); i++) { last = document.querySelector('#dlg').textContent; document.querySelector('#dNext').click(); }
         return { last, fin: !document.querySelector('#sFinal').hidden }; });
       ok('#2854 final-world outro replay ends with the champion line and the final screen', r2.last.includes('אַלּוּף') && r2.fin, JSON.stringify(r2));
+      // #5978: the certificate shows and says the name exactly as the build filled it in
+      const D = require('../cf/tools/kidname.js').dummy();
+      const c = await p.evaluate(() => ({ nm: document.querySelector('#sFinal .nm').textContent, say: window.OREN.sayNow }));
+      ok('#5978 certificate: the name element is the name only', c.nm === D.he_nikud, c.nm);
+      ok('#5978 certificate: the spoken sentence starts with the name only', c.say === D.he + ', אלוף החשבון של ארץ הבלוקים!', c.say);
       const g = await p.evaluate(() => window.STORYMIX.goalSay());
       ok('#2854 the goal says the party is on the ship', g === 'בַּסּוֹף יֵשׁ מְסִבָּה עַל הַסְּפִינָה!', g);
     }

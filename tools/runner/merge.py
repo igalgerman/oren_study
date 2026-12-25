@@ -95,6 +95,7 @@ def merge_where(): return MR.where(R.CFG)
 def merge_pr(pr, gh=None, block=None, direct=False, sha=None, armed=None):
     """#1036: returns (rc, line). Head pinned (--match-head-commit); GitHub refuses --auto for a PR already clean -> merge directly."""
     gh = gh or R.gh
+    if why := R.not_here(): return 1, f"REFUSED: PR #{pr}: {why}"      # #5323: before refuse(): the auto-merge may be armed by the machine that holds the merges
     if block and (why := block(pr)):          # injected guard: refuse before any gh call
         return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh, armed)
     sha = sha or R.pr_field(gh("pr", "view", pr, "--json", "headRefOid")[1], "headRefOid")   # #904: merge exactly the head the gate was checked for
