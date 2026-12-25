@@ -3,19 +3,20 @@
 const L = require('./lib');
 const http = require('http'), fs = require('fs'), path = require('path'); const { chromium } = require('playwright'); const sleep = L.sleep;
 const PUB = path.join(L.ROOT, 'cf', 'public'), FIX = 'a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
-let KV = null, puts = 0;
+let KV = null, puts = 0, late = 0;
 const srv = http.createServer((q, r) => {
   if (/^\/api\/save\/[a-f0-9]{32}$/.test(q.url)) {
     if (q.method === 'GET') { const v = q.url.endsWith(FIX) ? KV : null; r.writeHead(v ? 200 : 404, { 'content-type': 'application/json' }); return r.end(v || '{}'); }
     if (q.method === 'PUT') { let b = ''; q.on('data', c => b += c); q.on('end', () => { puts++; KV = b; r.end('{"ok":true}'); }); return; } }
-  const f = path.join(PUB, q.url === '/' ? 'index.html' : q.url.split('?')[0]); if (fs.existsSync(f)) r.end(fs.readFileSync(f)); else { r.writeHead(404); r.end(); }
+  const f = path.join(PUB, q.url === '/' ? 'index.html' : q.url.split('?')[0]); if (late && f.endsWith('index.html')) { const h = fs.readFileSync(f, 'utf8'), i = h.lastIndexOf('<script>', h.indexOf('window.TAL={')); r.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); r.write(h.slice(0, i)); return setTimeout(() => r.end(h.slice(i)), late); }
+  if (fs.existsSync(f)) r.end(fs.readFileSync(f)); else { r.writeHead(404); r.end(); }
 }).listen(0);
 const res = [], ok = (n, c, i) => res.push((c ? 'PASS ' : 'FAIL ') + n + (c || !i ? '' : ' — ' + (typeof i === 'string' ? i : JSON.stringify(i))));
 // the progress both devices hold before the reset: world add + the buildings think, write, type are reset; world sub, building read must stay (and the robot levels save.code: no reset button deletes them today)
 const SEED = { s: { 'add-0-0': 3, 'sub-0-0': 2 }, story: { intro: 1, 'add-in': 1, 'add-out': 1, 'sub-in': 1 }, st: {}, tl: { 'code-maze': { s: 3, n: 4, b: 5 }, 'write-trace': { s: 2, n: 2, b: 0 }, 'type-workshop': { s: 3, n: 1, b: 0 }, 'read-build': { s: 2, n: 3, b: 0 } }, code: { 0: 3, 1: 2 }, wr: { 'א': 3 }, typ: { best: { 3: 90 }, wpm: 9, c: { 1: 3 } } };
 (async () => {
   const b = await chromium.launch(), errs = [];
-  const dev = async () => { const p = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage(); p.on('pageerror', e => errs.push(e.message));
+  const dev = async () => { const p = await (await b.newContext({ viewport: { width: 1366, height: 768 }, serviceWorkers: 'block' /* the late-script case needs the page from the server */ })).newPage(); p.on('pageerror', e => errs.push(e.message));
     await p.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.__famVerify = 1e9; window.__famTick = 1e9; });
     await p.goto('http://localhost:' + srv.address().port + '/'); await p.waitForFunction(() => window.OREN && window.OREN.family, null, { timeout: 20000 }); await L.noCoach(p); return p; };
   const quiet = async () => { for (let n = puts, t = Date.now(), i = 0; i < 100 && Date.now() - t < 700; i++) { await sleep(50); if (puts !== n) { n = puts; t = Date.now(); } } };
@@ -61,6 +62,15 @@ const SEED = { s: { 'add-0-0': 3, 'sub-0-0': 2 }, story: { intro: 1, 'add-in': 1
     // an old save arrives as the family copy itself
     KV = JSON.stringify(Object.assign(JSON.parse(KV), JSON.parse(JSON.stringify(SEED)), { rsp: undefined, st: {}, ft: Object.assign({}, JSON.parse(KV).ft, { typ: 9e12 }) })); { const o = JSON.parse(KV); o.st = await A.evaluate(() => window.OREN.save.st); KV = JSON.stringify(o); }
     await pull(A); await up(A); await pull(B); r = await all(A, B); ok('an old family copy with no reset stamp cannot bring it back', r.good, r.v);
+    await A.context().close(); await B.context().close(); }
+
+  { // the page arrives in two parts: the family copy answers while the second script (window.TAL, the list of what a building reset deletes) is still on its way
+    const reload = async p => { late = 1500; await p.reload(); late = 0; await p.waitForFunction(() => window.OREN && window.OREN.family && window.TAL, null, { timeout: 20000 }); await quiet(); };
+    let [A, B] = await start(); await reset(A, IDS); await up(A); await reload(B); await up(B); await pull(A);
+    let r = await all(A, B); ok('late second script, the family copy holds the reset: a device with old progress takes it', r.good, r.v);
+    await A.context().close(); await B.context().close();
+    [A, B] = await start(); const old = KV; await reset(A, IDS); await up(A); KV = old; await reload(A); await up(A); await pull(B);
+    r = await all(A, B); ok('late second script, this device holds the reset: an old family copy cannot bring it back', r.good, r.v);
     await A.context().close(); await B.context().close(); }
 
   { // two uploads at the same moment: the old copy lands last; the check after the upload sends the reset again with nobody playing on A
