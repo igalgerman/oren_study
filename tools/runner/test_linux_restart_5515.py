@@ -20,7 +20,7 @@ print("ok boot time")
 # ---- 2. watchdog self-restart from a process that owns a pseudo terminal: the new one survives the old one's exit
 import pty, signal
 d = Path(tempfile.mkdtemp(prefix="pty-5515-")); seen = d / "new-alive"
-(d / "watchdog.py").write_text(f"import time\nif __name__ == '__main__':      # #5689: the old one imports this first\n    time.sleep(1.5)\n    print('new watchdog', flush=True)\n    open({str(seen)!r}, 'w').write('alive')\n")
+(d / "watchdog.py").write_text(f"import sys, time\nif __name__ == '__main__':      # #5689: the old one imports this first\n    time.sleep(1.5)\n    print('new watchdog', file=sys.stderr, flush=True)\n    open({str(seen)!r}, 'w').write('alive')\n")
 (d / "mainsync.py").write_text("")
 OLD = f"""import os, signal, sys
 from pathlib import Path
@@ -30,6 +30,8 @@ import testguard, watchdog as W, runner as R
 testguard.popen = lambda what: None      # the watchdog.py started here is the fake in {str(d)!r}
 W.log = lambda m: None
 R.HERE = Path({str(d)!r}); R.RUNS = Path({str(d / 'runs')!r}); R.MAIN_CHECKOUT = {str(d)!r}; R.RUNS.mkdir()
+err = R.RUNS / "watchdog_restart.err"
+err.write_bytes(b"old error\\n" * 200_000 + b"recent error\\n")
 import journal_events; journal_events.on_restart = lambda *a: None
 assert W.restart_self() is True
 """
@@ -47,6 +49,9 @@ assert status == 0, said.decode("utf-8", "replace")
 end = time.time() + 15
 while not seen.exists() and time.time() < end: time.sleep(0.05)
 assert seen.exists(), "the new watchdog ended with the old one's terminal"
+err = (d / "runs" / "watchdog_restart.err").read_bytes()
+assert len(err) == 1024 ** 2 + len(b"new watchdog\n"), len(err)
+assert err.endswith(b"recent error\nnew watchdog\n"), err[-60:]
 print("ok watchdog restart")
 
 # ---- 3. units written from a short PATH (ssh) still find claude, gh and hc
@@ -84,3 +89,22 @@ try:
 finally: os.environ["HOME"], os.environ["PATH"] = old
 assert st["owner-claude"]["result"] == "updated 1.0.0 -> 1.1.0" and not alarms, (st, alarms)
 print("ok claude update")
+
+# ---- 5. the switch invokes recover in a short SSH environment
+from unittest.mock import patch
+import gitid, runner as R
+
+def launched(path):
+    calls = []
+    with patch.dict(os.environ, {"HOME": str(home), "PATH": path}), \
+         patch.object(gitid, "set_email"), patch.object(recover, "not_here", return_value=""), \
+         patch.object(recover, "write_start_pack", return_value=None), \
+         patch.object(R, "hc", side_effect=lambda *a, **k: (calls.append(a) or 0, "")):
+        assert recover.start_control(R, "orchestrator", "") == 0
+    return calls[0]
+
+local = home / ".local/bin/claude"
+assert str(local) in launched("/usr/bin:/bin"), "short SSH PATH missed the user's Claude"
+assert str(local) in launched(f"{system}:{local.parent}:/usr/bin:/bin"), "system Claude shadowed the updated copy"
+assert subprocess.check_output([local, "--version"], text=True).strip() == "1.1.0"
+print("ok SSH Claude launch")

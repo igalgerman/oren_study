@@ -4041,8 +4041,17 @@ class FileLock:
     def __exit__(self, *a):
         self.path.unlink(missing_ok=True)
 
+def claude_command():
+    """Prefer the updater's user-local Claude even in a non-login SSH shell."""
+    if os.name != "nt":
+        local = shutil.which(str(Path.home() / ".local" / "bin" / "claude"))
+        if local:
+            return local
+    return shutil.which("claude") or "claude"
+
+
 def claude_hidden(prompt, cwd, tools, log, model=MODEL, effort=None):
-    cmd = model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", model, *(["--effort", effort] if effort else []), "--permission-mode", "auto", "--output-format", "json",
+    cmd = model_pins.pin([claude_command(), "-p", "--model", model, *(["--effort", effort] if effort else []), "--permission-mode", "auto", "--output-format", "json",
            "--disallowedTools", *DENY_TOOLS, *lane_a_cli(tools), "--allowedTools", *tools])
     # prompt goes via stdin; "--allowedTools" is variadic so keep it last
     import usage_entities as UE; UE.log_start("local-run", model)   # #1482
@@ -4171,7 +4180,7 @@ def agent(name, prompt, cwd, tools, log, marker, n, role, model=MODEL, over=None
         cmd = model_pins.pin([*worker_run_cmd(name, cwd, n, role),
                BASH, "-c", 'export PATH="$1:$PATH"; shift; "$@"', "_", CFG["extra_path"],
                *(["env", "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=1"] if code_mode(n) else []),   # Code Mode trial (owner, 26 Nov)
-               shutil.which("claude") or "claude", "--model", model, *(["--effort", effort] if effort else []), "--permission-mode", "auto",
+               claude_command(), "--model", model, *(["--effort", effort] if effort else []), "--permission-mode", "auto",
                "--disallowedTools", *DENY_TOOLS, *lane_a_cli(tools), "--allowedTools", *tools, "--", argv_prompt(name, prompt + INTERACTIVE_NOTE)])
         rc, out = run(cmd, log=log)
         if rc: raise Blocked(f"cannot start terminal {name}: {out.strip()[:200]}")
