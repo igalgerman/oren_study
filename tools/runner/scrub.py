@@ -129,9 +129,10 @@ def _content(text, ns, pns=None):
     return s if w == d else json.dumps(w, ensure_ascii=False)
 
 def _file(path, ns, tmpdir, pns=None):
-    """--body-file / -F body=@file: scrub the file's text into a temp copy; -> its path (the original when unreadable or clean)."""
+    """--body-file / -F body=@file: scrub the file's text into a temp copy; -> its path (the original when missing or clean).
+    A file that is not UTF-8 raises (#5925): the names in it cannot be found, so nothing is posted."""
     try: t = Path(path).read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError): return path
+    except OSError: return path
     s = _content(t, ns, pns)
     if s == t: return path
     tmpdir.mkdir(parents=True, exist_ok=True)

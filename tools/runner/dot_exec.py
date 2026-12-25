@@ -92,17 +92,16 @@ def wants_answerer(body):
 
 APPROVE_RE = re.compile(r"APPROVE\s+(\S+)\s+(?:\"([^\"]+)\"|\u201c([^\u201d]+)\u201d)", re.S)      # #4713 APPROVE <PR|card key|all> "<owner words>"
 
-YES_WORD = re.compile(r"(?<!\w)(?:approved?|yes|ok|okay|כן|[והש]?(?:אשר|לאשר|מאשר|מאשרת|אישור))(?!\w)", re.I)
-NO_WORD = re.compile(r"(?<!\w)(?:not|never|no|don'?t|dont|stop|without|[ו]?(?:לא|אל|בלי))(?!\w)", re.I)
-ALL_WORD = re.compile(r"(?<!\w)(?:all|הכל|הכול|כולם)(?!\w)", re.I)
+_YES = r"(?:approved?|yes|ok|okay|כן|אשר|אשרי|תאשר|תאשרי|מאשר|מאשרת|מאושר|אישור)"
+_ALL = r"(?:all|everything|הכל|הכול|כולם)"
 
 def bound(ref, quote):
-    """#5925 '' when the owner's words say yes to THIS ref (the PR number, the card key, or 'all'), else why not."""
-    if NO_WORD.search(quote) or not YES_WORD.search(quote): return "the owner's words are not a plain yes"
-    if ref.lower() == "all": return "" if ALL_WORD.search(quote) else "the owner's words do not say all"
+    """#5925 '' when the owner's words are, as a whole, a yes to THIS ref: yes word(s), an optional את / PR / #, then the PR number, the card key or 'all'. An allow list: any other word
+    (a negation in any spelling, a condition, a question) is not a yes. Else why not."""
     pr = re.search(r"/pull/(\d+)", ref) or re.fullmatch(r"(\d+)", ref)
-    want = r"(?<!\d)" + pr[1] + r"(?!\d)" if pr else r"(?<!\w)" + re.escape(ref) + r"(?!\w)"
-    return "" if re.search(want, quote) else "the owner's words do not name what is approved"
+    want = _ALL if ref.lower() == "all" else r"(?:https://\S+/pull/)?" + pr[1] if pr else "(?-i:" + re.escape(ref) + ")"
+    ok = re.fullmatch(_YES + r"(?:[\s,]+" + _YES + r")*[\s,]+(?:את\s+)?(?:ה-?)?(?:PR\s*)?#?\s*" + want + r"\s*[.!]*", D._plain(quote).strip(), re.I)
+    return "" if ok else "the owner's words are not a plain yes that names what is approved (like: approve " + ref + ")"
 
 def approve(m, owner_said, home=None, clock=time.time):
     """#4713 the Dot passes the owner's approval to the ONE answer function: only when the bridge found the owner's own typed message with these words (owner_said), never the Dot's text."""

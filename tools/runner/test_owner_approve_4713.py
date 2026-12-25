@@ -69,6 +69,12 @@ fresh(); r = X.execute('APPROVE 103 "approve הרשאה"', owner_said=lambda q: 
 def dot(ref, quote): fresh(); return X.execute(f'APPROVE {ref} "{quote}"', owner_said=lambda q: True, alarm=lambda m: None)[0]
 for ref, quote in (("101", "yes please do it"), ("101", "approve 1015"), ("all", "approve 101"), ("102", "look at 102"), ("102", "do not approve 102"), ("102", "לא לאשר 102"), ("kB", "approve it now")):
     assert dot(ref, quote) == "no" and not recorded, (ref, quote)
+for ref, quote in (("102", "don’t approve 102"), ("102", "don't approve 102"), ("102", "can't approve 102 yet"), ("102", "can’t approve 102"), ("102", "is 102 ok?"), ("102", "approve 102?"), ("102", "approve 102 later"),
+                   ("102", "ok but not 102"), ("102", "approve 101 102"), ("102", "אל תאשר את 102"), ("102", "כן? 102"), ("all", "all tests are ok"), ("all", "approve all?"), ("all", "approve all but 102")):
+    assert dot(ref, quote) == "no" and not recorded, (ref, quote)
+for ref, quote in (("102", "approve 102"), ("#102", "OK, approve PR #102."), ("102", "Yes 102!"), ("102", "תאשר את 102"), ("102", "מאושר 102"), ("102", "כן, מאשר את ה-PR 102"), ("kB", "approve kB"),
+                   ("https://github.com/o/r/pull/102", "approve https://github.com/o/r/pull/102"), ("all", "תאשר הכל"), ("all", "אשר את כולם")):
+    assert X.bound(QW.norm_ref(ref), quote) == "", (ref, quote)
 assert dot("102", "אשר את 102") == "ok" and recorded[0][0] == "kB"
 assert dot("102", "אשר את 102") == "no" and not recorded, "the same words approve once"
 assert dot("all", "approve all") == "ok" and [r[0] for r in recorded] == ["kA", "kB"]

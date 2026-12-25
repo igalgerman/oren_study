@@ -107,6 +107,12 @@ _, out = cmd_of("api", "repos/o/r/issues", "--input", "-", input=esc)
 assert json.loads(out) == {"body": "הילד שיחק", "labels": ["P1"]}, "escaped JSON is read as text"
 jf = T / "in5925.json"; jf.write_text(esc, encoding="utf-8")
 assert json.loads(body_of(cmd_of("api", "repos/o/r/issues", f"--input={jf}")[0][-1].split("=", 1)[1]))["body"] == "הילד שיחק"
+# a body file that is not UTF-8 is never posted unscrubbed: the write stops
+for raw in (f"{LAT} won ".encode() + b"\xff", f"{LAT} won".encode("utf-16")):
+    bf.write_bytes(raw)
+    for a in (("issue", "comment", "1", "--body-file", str(bf)), ("issue", "comment", "1", "-F", str(bf)), ("api", "repos/o/r/issues", "--input", str(bf)), ("api", "repos/o/r/issues", "-F", f"body=@{bf}")):
+        try: cmd_of(*a); assert False, a
+        except UnicodeDecodeError: pass
 assert cmd_of("api", "repos/o/r/issues/1", "-XGET")[0][-1] == "-XGET"
 
 # #5925 the sweep also reads the game repo's PRs, and edits them there

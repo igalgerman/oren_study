@@ -214,6 +214,13 @@ def mk(hist):
     b = B.Bridge(OWNER, send=lambda r_, m: 0, flag=lambda *a: None, names=["Dummy"], clock=lambda: 1700000000.5, roy_id=DOT); b.history = lambda ch, limit=200: hist; b.dot_channel = CH; return b
 m0 = {"user": OWNER, "ts": "1699999999.000100", "client_msg_id": "c", "text": "Please make the start button bigger"}
 assert mk([m0]).owner_said("make the start button bigger", CH) and not mk([{**m0, "user": DOT}]).owner_said("make the start button bigger", CH)
+# 13c. #5925 an APPROVE relayed by the Dot is checked against the owner's WHOLE message, on the real bridge path
+for text, want in (("don’t approve 102", False), ("approve 102", True)):
+    h = home(); ids(h); seen = []; br = mk([{**m0, "text": text}])
+    br.roy_channels = lambda: {CH}; br.tiers = TI.Tiers(h, {"owner": OWNER, "dot": DOT, "roy": DOT}, alarm=lambda m: None, clock=lambda: 1000.0)
+    br.dot_run = lambda body, rid=None, **kw: seen.append(kw["owner_said"]("approve 102")) or ("no", "test")
+    br.handle({"envelope_id": "E2", "type": "events_api", "payload": {"event": {"type": "message", "user": DOT, "text": 'ROY REQUEST ap0001 APPROVE 102 "approve 102"', "channel": CH, "ts": TS}}})
+    assert seen == [want], (text, seen)
 print("test_dot_do bridge: OK")
 
 # 14. #3715 the result line is not refused once 50+ newer dot threads pushed the DO thread out of the bridge's last-50 list
