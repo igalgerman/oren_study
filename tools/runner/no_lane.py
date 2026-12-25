@@ -38,6 +38,15 @@ def system_item(labels):
 
 def is_owner_step(labels): return OWNER_STEP in _set(labels)
 
+# #5945: the signs of a task that ends in a private report: the title `Private report: ...`, or a sentence that hands the report over privately
+PRIVATE_TITLE = re.compile(r"(?i)^\s*private report\b")
+PRIVATE_TEXT = re.compile(r"(?i)\breport to the (orchestrator|inspector|owner) privately\b|\b(orchestrator|inspector|owner) (has|gets|got|receives) the private report\b")
+
+def private_report(title, body):
+    """#5945: True when the task needs a private report. No lane takes it: a cloud worker cannot send it (no msg.py window, no private folder) and it may not go to GitHub.
+    runner.start_waits labels it `hand`, task_trigger.py sends it to the executor on the PC."""
+    return bool(PRIVATE_TITLE.search(title or "") or PRIVATE_TEXT.search(body or ""))
+
 def is_hand_work(labels):
     """Agent work outside the lanes: the label `hand` only. A `manual` issue always reads as an owner step; label_rules.findings names the ones with no open owner card."""
     return HAND in _set(labels)
