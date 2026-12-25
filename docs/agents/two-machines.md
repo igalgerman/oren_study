@@ -127,7 +127,6 @@ Right after the switch:
 - [ ] One phone push arrives: ask the orchestrator to send one test push, and see it on the phone.
 - [ ] The board and the oren-lanes pane on the PC show the other machine; the header age moves.
 - [ ] `hc machine ls` on the PC shows the server, and the PC herdr shows its live sessions: type into the inspector and see it answer. (The `hc machine` commands follow herdr 0.1.23's schema and were never tried on a real server: if they differ, fix `tools/move/window.py`.)
-- [ ] Which sessions show on the PC and the phone herdr: after the inspector's next automatic restart on the server, `hc get inspector` there shows `herdr.space=factory`, and the PC and the phone list it (above). `hc attach <name>` opens a background one.
 - [ ] `hc ls --all --json` on the PC: note whether it lists the server's terminals, and that such a row has a `machine` field (the factory leaves those out by it).
 - [ ] After the switch, and again after a restart of the server, the roles and watchdog run without anyone logging in (`loginctl enable-linger` done).
 - [ ] `msg.py`: one message role to role on the server; one from a PC session to a server role, and its reply arrives.
