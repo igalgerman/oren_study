@@ -467,7 +467,7 @@ ISSUE_EVERY_S, ISSUES_PER_TICK = 6 * 3600, 2      # the issue of a card is read 
 def _dropped_issue(it, ctx):
     try: rc, d = ctx.gh(f"repos/{it['repo']}/issues/{it['issue']}")
     except Exception as e: log(f"issue of {it['key']} not read: {type(e).__name__}"); return False      # unreadable = the card stays
-    return not rc and isinstance(d, dict) and d.get("state") == "closed" and d.get("state_reason") in ("not_planned", "duplicate")
+    return not rc and isinstance(d, dict) and d.get("state") == "closed" and d.get("state_reason") == "not_planned"      # closed as a duplicate: the step lives on in the other issue, the card stays
 
 def retire_pass(c, items, st, now, ctx):
     """Close (dropped, by 'retired') every open card that is not the owner's any more; the orchestrator gets ONE line per card, so nothing is lost. -> True when a close failed."""
