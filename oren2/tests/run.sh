@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Run all test suites in parallel.  Usage: tests/run.sh   (FULL=1 adds the slow play-through, SHOTS=1 saves screenshots, JOBS=n sets parallelism)
 # #187 time budget: every suite is timed (tests/.tmp/times.tsv); a suite slower than its tests/budget.txt line (default 60 s) FAILS;
-# RUN_BUDGET=s fails the whole run when it takes longer (CI: 480 per shard). SUITES_LIST (one per line) / BUDGET_FILE: for tests/budget.test.sh.
+# RUN_BUDGET=s fails the whole run when it takes longer, rerun-alone time not counted (CI: 480 per shard). SUITES_LIST (one per line) / BUDGET_FILE: for tests/budget.test.sh.
 set -uo pipefail
 cd "$(dirname "$0")/.."                       # oren2/
 T0=$(date +%s)
@@ -74,7 +74,7 @@ check(){ local k; k=$(key "$1"); local log="tests/.tmp/logs/$k.log" line code; l
   if [ -z "$line" ] || [ "$code" != 0 ] || [ "$f" != 0 ]; then st=FAILED; elif [ "$secs" -gt "$bud" ]; then st=SLOW; fi; }
 why(){ local k; k=$(key "$1"); if [ "$st" = SLOW ]; then echo "    over budget: $k ${secs}s > budget ${bud}s (tests/budget.txt)"
   else grep -E '^FAIL|Error' "tests/.tmp/logs/$k.log" | head -5 | sed 's/^/    /'; fi; }
-FAILED=0
+FAILED=0; RERUN=0
 printf '\n%-24s %5s %5s %5s  %s\n' suite pass fail secs status
 for s in "${SUITES[@]}"; do check "$s"
   [ "$st" != ok ] && FAILED=1
@@ -83,7 +83,7 @@ for s in "${SUITES[@]}"; do check "$s"
 done
 # RETRY_ALONE=1 (CI, tools/integrate.sh): a suite that failed (or was too slow) under parallel load is rerun ALONE once; ok alone = flaky, not a failure (#60, #40)
 if [ "$FAILED" = 1 ] && [ "${RETRY_ALONE:-}" = 1 ]; then
-  FAILED=0; FLAKY=""; QUAR=""
+  FAILED=0; FLAKY=""; QUAR=""; R0=$(date +%s)
   for s in "${SUITES[@]}"; do check "$s"; [ "$st" = ok ] && continue
     run_one "$s"; check "$s"
     if [ "$st" != ok ]; then
@@ -91,6 +91,7 @@ if [ "$FAILED" = 1 ] && [ "${RETRY_ALONE:-}" = 1 ]; then
       echo "FAILED again alone: $(key "$s")"; why "$s"
     else FLAKY="$FLAKY $(key "$s")"; fi
   done
+  RERUN=$(( $(date +%s) - R0 ))
   [ -n "$FLAKY" ] && echo "FLAKY (failed under load, passed alone):$FLAKY"
   [ -n "$QUAR" ] && echo "QUARANTINED (fails, does not block; see tests/quarantine.txt):$QUAR"
 fi
@@ -102,6 +103,8 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     tail -n +2 tests/.tmp/times.tsv | sort -t$'\t' -k2,2nr | awk -F'\t' '{print "| "$1" | "$2" | "$3" | "$4" |"}'; } >>"$GITHUB_STEP_SUMMARY"
 fi
 [ -n "$TIMED_OUT" ] && FAILED=1
-if [ -n "${RUN_BUDGET:-}" ] && [ "$TOTAL" -gt "$RUN_BUDGET" ]; then echo "run over budget: ${TOTAL}s > ${RUN_BUDGET}s (RUN_BUDGET)"; FAILED=1; fi
-echo "time: ${TOTAL}s   logs: tests/.tmp/logs/  times: tests/.tmp/times.tsv"
+# #2293: the rerun-alone seconds do not count: a shard whose suite passed alone went red only because the rerun took it over 480 s
+FIRST=$(( TOTAL - RERUN ))
+if [ -n "${RUN_BUDGET:-}" ] && [ "$FIRST" -gt "$RUN_BUDGET" ]; then echo "run over budget: ${FIRST}s > ${RUN_BUDGET}s (RUN_BUDGET)"; FAILED=1; fi
+echo "time: ${TOTAL}s (rerun alone: ${RERUN}s)   logs: tests/.tmp/logs/  times: tests/.tmp/times.tsv"
 exit $FAILED
