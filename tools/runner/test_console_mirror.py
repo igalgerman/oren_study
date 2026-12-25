@@ -144,4 +144,33 @@ assert len(p["text_he"]) == 2000 and p["options"] == [f"o{i}" for i in range(1, 
 QW.headline = real
 p = CM.question_payload(card("emoji", "\U0001F600" * 1500), "alpha")
 assert len(p["text_he"].encode("utf-16-le")) // 2 == 2000, len(p["text_he"])
+
+# ---- #5734: `recommended` is scrubbed, then cut to 200 as the server counts, and left out when empty ----
+fails = []
+def rec(option):
+    """The payload of a real card whose first option is `option`; -> its `recommended` (None = not in the payload)."""
+    p = CM.question_payload(card("rec", f"which one? 1) {option} 2) no"), "alpha")
+    assert p["options"][1:] == ["no"], p
+    return p.get("recommended")
+
+def check(what, got, want):
+    if got != want: fails.append((what, got, want))
+
+# #5759: `recommended` is the marked option exactly as sent (the console stars the option that is equal to it); the option texts keep their marker
+for mark in ("(מומלץ)", "(recommended)"):
+    p = CM.question_payload(card("rec", f"which one? 1) blue 2) green {mark}"), "alpha")
+    check(f"options unchanged {mark}", p["options"], ["blue", f"green {mark}"])
+    check(f"recommended is a sent option {mark}", p.get("recommended"), f"green {mark}")
+check("the name is scrubbed", rec("ask Zzkidname first (recommended)"), "ask the kid first (recommended)")
+p = CM.question_payload(card("rec", "which one? 1) ask Zzkidname-recommended 2) no"), "alpha")
+check("a mark glued by a hyphen: still the sent option", p.get("recommended"), p["options"][0])   # #5748: what scrub.py makes of a glued name is the same in both fields
+check("200 characters stay whole", rec("a" * 186 + " (recommended)"), "a" * 186 + " (recommended)")
+check("201 characters are cut", rec("a" * 201 + " (recommended)"), "a" * 200)
+check("an emoji counts as 2", rec("\U0001F600" * 150 + " (recommended)"), "\U0001F600" * 100)
+check("no half pair at the cut", rec("a" + "\U0001F600" * 150 + " (recommended)"), "a" + "\U0001F600" * 99)
+check("a name across character 200 leaves no part", rec("a" * 194 + " Zzkidname (recommended)"), "a" * 194 + " the k")
+check("only the mark: left out", rec("(recommended)"), None)
+check("only the Hebrew mark: left out", rec("(מומלץ)"), None)
+assert "recommended" not in CM.question_payload(card("rec", "which one? 1) (recommended) 2) no"), "alpha")
+assert not fails, "\n".join(map(repr, fails))
 print("ok")
