@@ -1880,7 +1880,7 @@ def lane_fix_state(issues=None):
     start gate and the over-cap alarm count the same lanes. A read that fails = nothing extra (the gate stays as it was)."""
     try:
         import lane_count, ghcache
-        c = ghcache.load() if ghcache.freshness(max_age=600)[0] == "ok" else None
+        c = ghcache.view() if ghcache.freshness(max_age=600)[0] == "ok" else None
         heads = lane_count.pr_heads((c or {}).get("prs")) if c else None
         return lane_count.fix_rounds(RUNS, time.time(), heads=heads, issues=issues), (lambda n: lane_count.finished(RUNS, n))
     except Exception: return (), None
@@ -2055,7 +2055,7 @@ def budget_zero_step(gv, now, prev_zero=False, mem=None):
 
 def _open_prs():
     """#1868: open PRs per the cache (a rough count of reviews that could use the credit), None when unreadable."""
-    try: return int((ghcache.load() or {}).get("open_prs"))
+    try: return int((ghcache.view() or {}).get("open_prs"))
     except Exception: return None
 
 def credit_step(gv, plan_busy, now):
@@ -6683,7 +6683,7 @@ def main():
     if USE_HERDR and not TERM:        # started from run.cmd / a shell: re-launch inside a herdr terminal and return at once
         return launch_self()
     if "--lanes" in sys.argv:         # #289: the ONE poller for every cloud lane (window `lanes`)
-        import lanes
+        import lanes, procs; procs.long_running(RUNS)      # #5847: before the lane threads
         def done(n, res):
             log_line(f"{now()} #{n}: {res}")
             try:
@@ -6692,7 +6692,7 @@ def main():
             except Exception: pass
             if USE_HERDR and TERM: spawn([])            # keep the lanes full
         log_line(f"{now()} lanes: poller started (pid {os.getpid()})")
-        served = lanes.serve(RUNS, lambda i: process(i, "remote"), done, on_retire=retire_start, post_pass=lambda n: remote.waiting_core(n, RUNS, "post_pass"), hand_over=hand_over_run, log=lambda t: log_line(f"{now()} {t}"))    # #2878: a drain over its limit hands the queue to a poller on the new code
+        served = lanes.serve(RUNS, lambda i: process(i, "remote"), done, on_retire=retire_start, post_pass=lambda n: remote.waiting_core(n, RUNS, "post_pass"), hand_over=hand_over_run, log=lambda t: log_line(f"{now()} {t}"), heavy=lambda: (procs.rss_mb() or 0) > int(CFG.get("poller_max_rss_mb", 600)))    # #5847; #2878: a drain over its limit hands the queue to a poller on the new code
         log_line(f"{now()} lanes: poller idle, exits ({served} lane(s) served)"); return 0
     if args and "--resolve-pr" in sys.argv:   # #262: the watchdog's resolve run for a conflicting PR (terminal resolve-<n>)
         n, k = int(args[0].lstrip("#")), int(next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--round=")), "1"))
