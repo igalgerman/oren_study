@@ -72,7 +72,7 @@ const say = (t, n) => V.reading(t, n, WORDS), forms = (t, n) => say(t, n).map(x 
   fs.writeFileSync(path.join(D, 'phonikud', '__init__.py'), 'def phonemize(t, **k):\n    if t == "boom": raise ValueError("secret " + t)\n    return "<" + t + ">"\n');
   const ear = V.ear({ python: 'python3', env: { ...process.env, PYTHONPATH: D } });
   ok('voicelocal.py: the sounds of each reading, in order', (await ear.target(['אָ', 'בָּ'])).join() === '<אָ>,<בָּ>');
-  const err = await ear.target(['boom']).then(() => '', e => e.message); ok('voicelocal.py: an error says its type only', /ValueError/.test(err) && !/secret|boom/.test(err), err);
+  const err = await ear.target(['boom']).then(() => '', e => require('../cf/tools/shortid.js').errLine(e)); ok('voicelocal.py: an error says its type and code line only, also in the output', /ValueError __init__\.py:\d+/.test(err) && !/secret|boom/.test(err), err);
   ok('voicelocal.py: goes on after an error', (await ear.target(['ג'])).join() === '<ג>'); ear.close();
   /* the speech model: a fake faster_whisper that takes only what the real one takes; it hears the clip's own bytes */
   fs.writeFileSync(path.join(D, 'faster_whisper.py'), `import io

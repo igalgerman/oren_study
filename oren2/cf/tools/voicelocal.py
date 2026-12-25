@@ -4,12 +4,13 @@
   {"hear": <clip, base64>} -> {"out": IPA}          faster-whisper with an open Hebrew speech-to-IPA model (Apache-2.0)
 Nothing is fetched while it hears. Once before that: python3 voicelocal.py --get-model (download + make it small, ~1.6 GB)
 Needs: python 3.12 (phonikud), pip install phonikud==0.4.1 faster-whisper==1.2.1; for --get-model also torch and transformers
-Nothing leaves this machine. An error answers {"err": <its type>}, never a text."""
+Nothing leaves this machine. An error answers {"err": <its type and code line>}, never a text."""
 import base64
 import io
 import json
 import os
 import sys
+import traceback
 
 MODEL, REVISION = "notmax123/whisper-heb-ipa", "6f7c493615d163a99ed6ea09b2cb7241760d868b"
 EAR = os.environ.get("VOICE_EAR") or os.path.join(os.path.expanduser("~"), ".cache", "voice-ear")   # the folder of the ready model
@@ -54,7 +55,8 @@ def main():
             q = json.loads(line)
             out = {"out": target(q["target"]) if "target" in q else hear(base64.b64decode(q["hear"]))}
         except Exception as e:  # noqa: BLE001  the type only: a message can hold the sentence
-            out = {"err": type(e).__name__}
+            at = traceback.extract_tb(e.__traceback__)[-1]
+            out = {"err": "%s %s:%d" % (type(e).__name__, os.path.basename(at.filename), at.lineno)}
         sys.__stdout__.write(json.dumps(out) + "\n")
         sys.__stdout__.flush()
 

@@ -143,7 +143,7 @@ function ear({ python = process.env.VOICE_PY || 'python3', env = process.env } =
   const p = spawn(python, [path.join(__dirname, 'voicelocal.py')], { stdio: ['pipe', 'pipe', 'ignore'], env }), wait = []; let buf = '', dead = null;
   const end = why => { dead = dead || new Error(why); wait.splice(0).forEach(w => w[1](dead)); };
   p.on('error', e => end('voicelocal.py: ' + e.code)); p.on('exit', c => end('voicelocal.py stopped: ' + c)); p.stdin.on('error', () => {});
-  p.stdout.setEncoding('utf8').on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const o = JSON.parse(buf.slice(0, i)), w = wait.shift(); buf = buf.slice(i + 1); if (w) o.err ? w[1](new Error('voicelocal.py: ' + o.err)) : w[0](o.out); } });
+  p.stdout.setEncoding('utf8').on('data', d => { buf += d; let i; while ((i = buf.indexOf('\n')) >= 0) { const o = JSON.parse(buf.slice(0, i)), w = wait.shift(); buf = buf.slice(i + 1); if (w) o.err ? w[1](Object.assign(new Error('voicelocal.py: ' + o.err), { code: o.err })) : w[0](o.out); } });
   const ask = o => dead ? Promise.reject(dead) : new Promise((y, n) => { wait.push([y, n]); p.stdin.write(JSON.stringify(o) + '\n'); });
   return { target: L => ask({ target: L }), hear: b => ask({ hear: b.toString('base64') }), close: () => p.stdin.end() };
 }

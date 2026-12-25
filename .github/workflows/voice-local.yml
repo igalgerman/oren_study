@@ -43,7 +43,8 @@ jobs:
           timeout 600 pip install -q torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
           timeout 300 pip install -q transformers
           timeout 1200 python3 oren2/cf/tools/voicelocal.py --get-model
-          cd oren2/cf/tools && python3 -c "import voicelocal as v; v.load(); print('model ready')"
+          python3 -c "import wave; w = wave.open('/tmp/quiet.wav', 'wb'); w.setparams((1, 2, 16000, 0, 'NONE', '')); w.writeframes(bytes(32000)); w.close()"
+          cd oren2/cf/tools && python3 -c "import voicelocal as v; v.hear(open('/tmp/quiet.wav', 'rb').read()); print('model ready')"
       - name: Restore voice check state (#405)
         id: vcstate
         if: steps.game.outputs.here
