@@ -473,7 +473,7 @@ _other("append-only log (a line per event; readers skip a bad line)",
        "stats.jsonl usage_cuts.jsonl usage_headless.jsonl usage_hist.jsonl usage_sessions.jsonl task_requests.jsonl disk_stops.jsonl")
 OTHER["control_usage.jsonl"] = "#5674: append-only, one row a day {at, roles: {role: counts}}; control_usage.compare skips a bad line; a missing file means nothing to compare yet"
 OTHER["rule_trial.json"] = "#5907: {month, trial, done}, read with a {} default; a missing or bad file means this month starts again, a rule left off by `_trial` goes back on by its time"
-OTHER["rule_acts.jsonl"] = "#5907: append-only {ts, rule}; readers skip a bad line; a missing file counts 0"
+OTHER["rule_acts.jsonl"] = "#5907: append-only {ts, rule}; readers skip a bad line; a missing file or one younger than 30 days shows unknown, not 0"
 _other("rebuilt each pass from the live warnings; an unreadable file means a warning is routed to the governor once more (#3311)", "gov_route.json")
 _other("one date a day; an unreadable file means the canary is sent once more (#3151)", "game_canary_day.json")
 _other("rotation memory (issue -> last intake open time); unreadable = empty, every issue counts as never tried (#3296)", "intake_tried.json")

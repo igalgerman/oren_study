@@ -1,7 +1,7 @@
 """#5907 "is this factory rule still needed": once a month ONE low-risk rule is switched off for 7 days (the pattern of effort_trial.py, no model).
 Run: python3 tools/runner/rule_trial.py  -> every switchable rule (hygiene flags, rule switches of config.toml; SETTINGS are not rules) with how often it acted in 30 days.
 Counts start when the rule's trace started (rule_acts.jsonl: with #5907).
-"not recorded" = the rule leaves no trace; it is never shown as 0.
+"not recorded" = the rule leaves no trace; "unknown" = no act yet and rule_acts.jsonl is younger than 30 days. Neither is shown as 0.
 The trial (tick(), from watchdog.rule_trial_tick): only a rule of LOW_RISK (never privacy, secrets, money, the merge gate, the guard, kid safety: a rule
 is added there only after that check), not set by hand; the one that acted least, not tried yet first. It is off through `_trial` {rule, until} in
 .runs/hygiene_flags.json, which hygiene_flags.state() lets expire: the rule goes back on by itself even if nothing runs. After 7 days: fix rate, escapes
@@ -14,7 +14,7 @@ sys.path.insert(0, str(HERE))
 import atomic_io as AW
 import causes, eta, hygiene_flags as HF, hygiene_log, localcfg, rundir, stats
 
-LOW_RISK = ("batch", "polish", "diagnosis", "bug-reports")     # tidying of the backlog only: with one off, the factory does what it did before #4343
+LOW_RISK = ("batch", "polish", "bug-reports")     # tidying of the backlog only: with one off, the factory does what it did before #4343
 DAY = 86400
 TRIAL_S, ACTS_S = 7 * DAY, 30 * DAY
 FIX_POINTS = 5            # fix rate up by more than this many points = worse (the margin of review_effort.guard)
@@ -61,11 +61,15 @@ def switches(cfg, head=""):
         elif isinstance(v, dict): yield from switches(v, head + k + ".")
 
 def listing(runs, now, cfg):
-    """-> [{kind, name, state, acted (int | None = not recorded)}]."""
+    """-> [{kind, name, state, acted (int | "unknown" | None = not recorded)}]."""
     n = acts(runs, now)
     out = [{"kind": "flag", "name": f, "state": HF.state(f, Path(runs) / "hygiene_flags.json", now=now)} for f in HF.FLAGS if f not in UNWIRED]
     out += [{"kind": "config", "name": k, "state": "on" if v else "off"} for k, v in switches(cfg) if not any(fnmatch.fnmatchcase(k, s) for s in SETTINGS)]
-    for r in out: r["acted"] = n.get(r["name"])      # None = no trace; never 0, off or on
+    first = min((r["ts"] for r in stats.read_events(Path(runs) / HF.ACTS) if isinstance(r, dict) and "ts" in r), default=now)
+    young = first > now - ACTS_S      # the trace does not cover the 30 days: 0 would claim "never acted"
+    for r in out:
+        r["acted"] = n.get(r["name"])      # None = no trace; never 0, off or on
+        if young and r["acted"] == 0 and r["name"] in RECORDED: r["acted"] = "unknown"
     return out
 
 def text(rows):

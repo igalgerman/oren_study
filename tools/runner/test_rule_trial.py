@@ -33,6 +33,15 @@ rows["x.new"] = {r["name"]: r for r in T.listing(d, NOW, {"x": {"new": False}})}
 assert rows["x.new"]["acted"] is None, "no trace = not recorded, never 0, also when off"
 assert "not recorded" in T.text(rows.values()) and "batch" in T.text(rows.values())
 
+# 1a. a rule counted through rule_acts.jsonl: unknown (not 0) until the trace covers the 30 days
+def one(d, name): return {r["name"]: r for r in T.listing(d, NOW, {})}[name]["acted"]
+d = tmp()
+assert one(d, "canary") == "unknown", "no trace file yet"
+HF.acted("measured", now=NOW - DAY, runs=d)
+assert (one(d, "canary"), one(d, "measured")) == ("unknown", 1) and "| unknown |" in T.text(T.listing(d, NOW, {}))
+d = tmp(); HF.acted("measured", now=NOW - 31 * DAY, runs=d)
+assert (one(d, "canary"), one(d, "measured")) == (0, 0), "the trace covers the 30 days: 0 is a real count"
+
 # 1b. the real config: every listed rule has a count (on or off), and every name counted through rule_acts.jsonl is really recorded by some code
 import localcfg, re
 missing = [r["name"] for r in T.listing(tmp(), NOW, localcfg.load()) if r["acted"] is None]
@@ -45,9 +54,9 @@ d = tmp(); HF.acted("canary", runs=d, key=1); HF.acted("canary", runs=d, key=1);
 assert len((d / HF.ACTS).read_text(encoding="utf-8").splitlines()) == 2, "one case counts once"
 
 # ---- 2. never on trial: only the named low-risk rules; nothing of privacy, secrets, money, merge gate, guard, kid safety
-assert set(T.LOW_RISK) == {"batch", "polish", "diagnosis", "bug-reports"}, "a new candidate needs a review of the never-on-trial rule"
+assert set(T.LOW_RISK) == {"batch", "polish", "bug-reports"}, "a new candidate needs a review of the never-on-trial rule"
 assert set(T.LOW_RISK) <= set(HF.FLAGS) and all(HF.FLAGS[n] == "on" for n in T.LOW_RISK)
-assert not set(T.LOW_RISK) & {"main-red", "canary", "loop-gate", "measured", "value-gate", "intake-cap", "start-gate", "marking", "owner-rules", "groom", "health"}
+assert not set(T.LOW_RISK) & {"main-red", "canary", "loop-gate", "measured", "value-gate", "intake-cap", "start-gate", "marking", "owner-rules", "groom", "health", "diagnosis"}
 
 # ---- 3. the trial: one low-risk rule off for 7 days, the least acting one first; once a month
 def ev(lo, hi, merges, fixes=0, passes=10, escapes=0):
