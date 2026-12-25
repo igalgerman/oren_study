@@ -65,6 +65,9 @@ const sounds = ipa => ipa.normalize('NFD').replace(/tʃ/g, 'C').replace(/dʒ/g, 
 const targets = (words, ipa) => words.map((x, i) => ({ w: x.w, alts: ipa[i] ? [...new Set(ipa[i].map(sounds))].filter(Boolean) : null }));
 const VOWEL = 'aeiou', LIMIT = 1;   // LIMIT: the sound errors that make a word wrong
 const sub = (a, b) => a === b ? 0 : VOWEL.includes(a) !== VOWEL.includes(b) ? 1.5 : 1;
+/* sounds between words that are a word of their own: three of them, or a short syllable ("lo", "ze", "im"): an added "lo" turns a sentence around.
+   Not caught: one sound alone ("a", also what is left of "ha"), and a short word that melts into its neighbour ("lo or" is heard as "lor") */
+const isExtra = g => g.length >= 3 || /[^aeiouj]/.test(g) && /[aeiou]/.test(g);
 /* the cheapest way from the target sounds to the heard ones; each error counts for its word, whole extra words apart */
 function align(P, H) {   // P = one list of sounds a word (null = no reading: takes any sounds)
   const T = P.flatMap((p, w) => p === null ? [{ w, any: 1 }] : [...p].map((c, i) => ({ w, c, first: i === 0 }))), n = T.length, m = H.length;
@@ -81,7 +84,7 @@ function align(P, H) {   // P = one list of sounds a word (null = no reading: ta
   while (i || j) { const t = T[i - 1];
     if (i && j && !t.any && eq(D[i][j], D[i - 1][j - 1] + sub(t.c, H[j - 1]))) { const s = sub(t.c, H[j - 1]); err[t.w] += s; i--; j--; }
     else if (j && eq(D[i][j], D[i][j - 1] + insc(i, H[j - 1]))) { const inside = i && i < n && T[i].w === t.w, c = insc(i, H[j - 1]);
-      if (inside) err[t.w] += c; else if (!(t && t.any) && !(T[i] && T[i].any)) gap.set(i, (gap.get(i) || 0) + 1); j--; }
+      if (inside) err[t.w] += c; else if (!(t && t.any) && !(T[i] && T[i].any)) gap.set(i, (gap.get(i) || '') + H[j - 1]); j--; }
     else { err[t.w] += delc(i); i--; } }
   return { cost: D[n][m], err, gap: [...gap.values()] };
 }
@@ -93,7 +96,7 @@ function judge(words, heard, limit = LIMIT) {
   P.forEach((p, i) => { if (!p || p.length < 2 || best.err[i] < limit) return; gone[i] = true; const r = align(left(), H);
     if (best.cost - r.cost >= 0.75 * p.length) { best = r; missing.push(i); } else gone[i] = false; });
   P.forEach((p, i) => { if (p !== null && !gone[i] && best.err[i] >= limit) wrong.push(i); });
-  const extra = best.gap.filter(n => n >= 3).length, unknown = P.filter(p => p === null).length;
+  const extra = best.gap.filter(isExtra).length, unknown = P.filter(p => p === null).length;
   return { ok: !missing.length && !wrong.length && !extra && !!H.length, wrong, missing, extra, unknown, heard: H.length };
 }
 

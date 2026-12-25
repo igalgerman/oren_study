@@ -265,7 +265,7 @@ async function review() {
   const L = Object.values(S.items).filter(x => ['ok', 'fix', 'bad'].includes(x.st)).map(x => { const f = found(x), note = (x.note || '').split(MARK)[0];
     return { t: x.t, n: x.n || x.t, st: x.st, note: f ? note + MARK + f : note, v: x.v, r: x.r }; });
   const order = { bad: 0, fix: 1, ok: 2 }; L.sort((a, b) => order[a.st] - order[b.st]);
-  const m = S.measure; if (m) L.unshift({ t: '', n: `הבודק המקומי מול הסימונים שלך: ${m.pass ? 'עבר' : m.few ? 'אין עדיין מספיק סימונים (צריך 10 שגויים ו-10 תקינים)' : 'לא עבר'}. תפס ${m.caught} מתוך ${m.bad} שגויים, אזעקות שווא ${m.alarms} מתוך ${m.good} תקינים`, st: m.pass ? 'ok' : 'bad', note: '' });   // #5761
+  const m = S.measure; if (m) L.unshift({ t: '', n: `הבודק המקומי מול הסימונים שלך: ${m.pass ? 'עבר' : m.few ? 'אין עדיין מספיק סימונים' : 'לא עבר'}`, st: m.pass ? 'ok' : 'bad', note: '' });   // #5761 this page has no login: the verdict only, the numbers stay in the private file
   const { status, j } = await call('/api/tts/review', L); S.writes++; save();
   log(`review: ${L.length - (m ? 1 : 0)} sentences (${status} ${j && j.ok ? 'ok' : 'failed'}) → ${SITE}/api/tts/review`);
 }
@@ -369,7 +369,7 @@ async function measureLocal(nik, ear) {
   for (const x of L) { const n = nik(x.t); if (!n) continue; const r = await VL.checkClip(x.t, n, WORDLIST, localIo(ear, x, false)); if (r.st !== 'none') rows.push({ id: sid(x.t), good: x.good, passed: r.st === 'ok', words: r.words, extra: r.extra, unknown: r.unknown }); }
   const m = VL.measure(rows), dir = '~/.oren/'.replace('~', os.homedir()), file = path.join(dir, 'voicecheck-local.json'); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...m, marks: L.length, judged: rows.length, rows }, null, 1));
-  log(`measure: ${m.pass ? 'PASS' : 'FAIL'}${m.few ? ', too few marks to judge' : ''} (bad caught: ${m.sharp ? 'pass' : 'fail'}, false alarms: ${m.calm ? 'pass' : 'fail'}; the numbers: ${arg('--measure') ? file : 'the review page'})`); if (!m.pass) process.exitCode = 1;
+  log(`measure: ${m.pass ? 'PASS' : 'FAIL'}${m.few ? ', too few marks to judge' : ''} (bad caught: ${m.sharp ? 'pass' : 'fail'}, false alarms: ${m.calm ? 'pass' : 'fail'}; the numbers: ${file})`); if (!m.pass) process.exitCode = 1;
   return { ...m, by: checker(), sig };
 }
 if (!MAIN) module.exports = { clipOf, localIo, voteScope, variants, diff, todo, lint, report, sweepDue, mayCall, countCall, sweepNote, qday, sigOf, reviewData, seed, bump, S };
