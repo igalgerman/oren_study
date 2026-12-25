@@ -29,10 +29,10 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  const open=lv=>p.evaluate(lv=>{document.querySelector('#ov').hidden=true;window.LEARN.setLevel('a:array-share',lv);window.TAL.ACT['array-share'].run(()=>{});},lv);
  // #5963 the sharing question, shown and spoken, says "groups" once (every level that shares)
  for(const lv of [3,4]){await open(lv);await sleep(250);
-  const Q=await p.evaluate(()=>{const n=s=>(s.match(/קְ?בוּצוֹת/g)||[]).length,t=document.querySelector('#sTal .arr .arq').textContent,v=window.OREN.sayNow;return {shown:n(t),spoken:n(v),phrase:v.split('\u2063').map(x=>x.trim()).join(' ').includes('כּוֹכָבִים, מְחַלְּקִים בְּשָׁוֶה בֵּין '+window.__arr.b+'. קְבוּצוֹת'),t,v};});
+  const Q=await p.evaluate(()=>{const n=s=>(s.match(/קְ?בוּצוֹת/g)||[]).length,t=document.querySelector('#sTal .arscr .arq').textContent,v=window.OREN.sayNow;return {shown:n(t),spoken:n(v),phrase:v.split('\u2063').map(x=>x.trim()).join(' ').includes('כּוֹכָבִים, מְחַלְּקִים בְּשָׁוֶה בֵּין '+window.__arr.b+'. קְבוּצוֹת'),t,v};});
   ok('level '+lv+': the sharing question says "groups" once on screen and once in the voice, with nikud',Q.shown===1&&Q.spoken===1&&Q.phrase,JSON.stringify(Q));}
  // #5966 the parts of the question and the message line read right to left, the sum stays left to right (phone and desktop)
- const order=()=>p.evaluate(()=>{const w=document.querySelector('#sTal .arr'),bad=[];
+ const order=()=>p.evaluate(()=>{const w=document.querySelector('#sTal .arscr'),bad=[];
   const ch=(el,i)=>{const r=document.createRange(),t=el.firstChild;r.setStart(t,i);r.setEnd(t,i+1);return r.getBoundingClientRect();};
   const after=(a,b)=>b.top>=a.bottom-1||b.right<=a.left+1;/* the next part: on a lower line, or to the left */
   const parts=[...w.querySelectorAll('.arq > *')],R=parts.map(x=>x.getBoundingClientRect());
@@ -48,28 +48,28 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
   for(const lv of [2,3]){await open(lv);await sleep(250);const B=await order();
    ok(width+'x'+height+' level '+lv+': the question and the message line read right to left, the sum left to right',!B.length,B.join('; '));}}
  await p.setViewportSize(vp0);
- const setT=(k,n)=>p.evaluate(([k,n])=>{const st=document.querySelector('#sTal .arr [data-k='+k+']');let c=+st.querySelector('.arnum').textContent;while(c<n){st.querySelector('.arplus').click();c++;}while(c>n){st.querySelector('.arminus').click();c--;}},[k,n]);
+ const setT=(k,n)=>p.evaluate(([k,n])=>{const st=document.querySelector('#sTal .arscr [data-k='+k+']');let c=+st.querySelector('.arnum').textContent;while(c<n){st.querySelector('.arplus').click();c++;}while(c>n){st.querySelector('.arminus').click();c--;}},[k,n]);
  const answer=z=>setT('t',z.op==='×'?z.res:z.res).then(()=>z.needLeft?setT('o',z.left):0);
  await open(4);await sleep(250);
- const A=await p.evaluate(()=>{const w=document.querySelector('#sTal .arr'),z=window.__arr;return {z,checks:w.querySelectorAll('.archeck').length,pile:w.querySelectorAll('.arpile .ardot').length,groups:w.querySelectorAll('.arshow .argroup').length,timer:!!w.querySelector('.timer,[class*=timer]'),left:getComputedStyle(w.querySelector('[data-k=o]')).display};});
+ const A=await p.evaluate(()=>{const w=document.querySelector('#sTal .arscr'),z=window.__arr;return {z,checks:w.querySelectorAll('.archeck').length,pile:w.querySelectorAll('.arpile .ardot').length,groups:w.querySelectorAll('.arshow .argroup').length,timer:!!w.querySelector('.timer,[class*=timer]'),left:getComputedStyle(w.querySelector('[data-k=o]')).display};});
  ok('level 4 opens: a pile of stars and empty groups, a left-over counter, one check button, no timer',A.z.op==='÷'&&A.z.needLeft&&A.checks===1&&A.pile===A.z.a&&A.groups===A.z.b&&A.left!=='none'&&!A.timer,JSON.stringify(A));
  await p.evaluate(()=>{window.__no=0;const s=window.OREN.sfx;const n=s.no;s.no=function(){window.__no++;return n&&n.apply(this,arguments);};});
  const w0=await p.evaluate(()=>window.__arr);
  await setT('t',w0.res+1);await setT('o',w0.left);
- await p.evaluate(()=>document.querySelector('#sTal .arr .archeck').click());
- const W=await p.evaluate(()=>{const w=document.querySelector('#sTal .arr'),sh=w.querySelector('.arshow');return {no:window.__no,stage:sh.dataset.stage,groups:sh.querySelectorAll('.argroup').length,dots:sh.querySelectorAll('.ardot').length,h:window.LEARN.state().k['a:array-share'].h,dis:w.querySelector('.archeck').disabled,ov:!document.querySelector('#ov').hidden};});
+ await p.evaluate(()=>document.querySelector('#sTal .arscr .archeck').click());
+ const W=await p.evaluate(()=>{const w=document.querySelector('#sTal .arscr'),sh=w.querySelector('.arshow');return {no:window.__no,stage:sh.dataset.stage,groups:sh.querySelectorAll('.argroup').length,dots:sh.querySelectorAll('.ardot').length,h:window.LEARN.state().k['a:array-share'].h,dis:w.querySelector('.archeck').disabled,ov:!document.querySelector('#ov').hidden};});
  ok('a wrong answer: no failure sound, the shared picture shows, a miss is noted, he can try again',W.no===0&&W.stage==='1'&&W.groups===w0.b&&W.dots===w0.a&&/0$/.test(W.h)&&!W.dis&&!W.ov,JSON.stringify(W));
  await setT('t',w0.res);await setT('o',w0.left+1<9?(w0.left+1):0);
- await p.evaluate(()=>document.querySelector('#sTal .arr .archeck').click());
- const W2=await p.evaluate(()=>document.querySelector('#sTal .arr .archeck').disabled);
+ await p.evaluate(()=>document.querySelector('#sTal .arscr .archeck').click());
+ const W2=await p.evaluate(()=>document.querySelector('#sTal .arscr .archeck').disabled);
  ok('the right each but a wrong left over is not accepted',W2===false);
  await setT('o',w0.left);
- await p.evaluate(()=>document.querySelector('#sTal .arr .archeck').click());
- const R1=await p.evaluate(()=>{const w=document.querySelector('#sTal .arr'),sh=w.querySelector('.arshow');return {left:sh.querySelectorAll('.ardot.left').length,dis:w.querySelector('.archeck').disabled,txt:w.querySelector('.arsay').textContent.replace(/[֑-ׇ]/g,'')};});
+ await p.evaluate(()=>document.querySelector('#sTal .arscr .archeck').click());
+ const R1=await p.evaluate(()=>{const w=document.querySelector('#sTal .arscr'),sh=w.querySelector('.arshow');return {left:sh.querySelectorAll('.ardot.left').length,dis:w.querySelector('.archeck').disabled,txt:w.querySelector('.arsay').textContent.replace(/[֑-ׇ]/g,'')};});
  ok('the right answer locks the check, shows the left-over stars beside the groups and says it is fine',R1.left===w0.left&&R1.dis&&/בסדר גמור/.test(R1.txt),JSON.stringify(R1));
  // (d) multiply shows the filled array
  await open(2);await sleep(250);const m0=await p.evaluate(()=>window.__arr);await answer(m0);
- const M=await p.evaluate(()=>{document.querySelector('#sTal .arr .archeck').click();const sh=document.querySelector('#sTal .arr .arshow');return {rows:sh.querySelectorAll('.arline').length,dots:sh.querySelectorAll('.ardot:not(.empty)').length,steps:getComputedStyle(document.querySelector('#sTal .arr [data-k=o]')).display};});
+ const M=await p.evaluate(()=>{document.querySelector('#sTal .arscr .archeck').click();const sh=document.querySelector('#sTal .arscr .arshow');return {rows:sh.querySelectorAll('.arline').length,dots:sh.querySelectorAll('.ardot:not(.empty)').length,steps:getComputedStyle(document.querySelector('#sTal .arscr [data-k=o]')).display};});
  ok('multiply: a right answer shows the full array of equal rows, no left-over counter',M.rows===m0.a&&M.dots===m0.res&&M.steps==='none',JSON.stringify(M));
  // #6049 the first help clue fits the sum on the screen: rows for multiplying, equal groups for sharing
  const clue=async lv=>{await open(lv);await sleep(250);return p.evaluate(()=>{const said=[],O=window.OREN,s0=O.say;O.say=t=>said.push(String(t));document.querySelector('#sTal .arr .helpbtn').click();O.say=s0;
@@ -79,9 +79,16 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  ok('#6049 sharing (nothing left, and with a left over): the first help clue is about equal groups, never about rows',[cS,cL].every(c=>c.op==='÷'&&/בכל קבוצה/.test(c.t)&&!/שורה/.test(c.t)),JSON.stringify([cS,cL]));
  // (e) adaptive: a perfect round levels up through learn.js
  await open(2);await sleep(250);
- for(let r=0;r<3;r++){const z=await p.evaluate(()=>window.__arr);await answer(z);await p.evaluate(()=>document.querySelector('#sTal .arr .archeck').click());await sleep(3500);}
+ for(let r=0;r<3;r++){const z=await p.evaluate(()=>window.__arr);await answer(z);await p.evaluate(()=>document.querySelector('#sTal .arscr .archeck').click());await sleep(3500);}
  const E=await p.evaluate(()=>{const k=window.LEARN.state().k['a:array-share'];return {h:k.h,l:k.l};});
  ok('the round is recorded by the adaptive engine and a perfect round levels up',/1{3}$/.test(E.h)&&E.l>=3,JSON.stringify(E));
+ // #6029 the core block-array picture (times lesson) has the core look: no rows-screen width, padding, gap or centring on it. The expected values are the core's own.
+ await p.evaluate(()=>{const O=window.OREN;document.querySelector('#ov').hidden=true;delete O.save.seen['mul-5'];O.startLevel(O.ALLLV.find(l=>l.id==='mul-5-0'));});await sleep(250);
+ const K=await p.evaluate(()=>{const a=document.querySelector('#sLearn .lpanel .arr'),s=a&&getComputedStyle(a);return s&&{blocks:a.querySelectorAll('.r i').length,display:s.display,dir:s.flexDirection,direction:s.direction,gap:s.rowGap,padding:s.padding,align:s.alignItems,max:s.maxWidth};});
+ const WANT={display:'flex',dir:'column',direction:'ltr',gap:'3px',padding:'0px',align:'normal',max:'none'};
+ ok('#6029 the core block-array picture keeps the core style, the rows-screen rules do not apply to it',K&&K.blocks>0&&Object.keys(WANT).every(k=>K[k]===WANT[k]),JSON.stringify(K));
+ const bare=require('fs').readFileSync(require('path').join(L.ROOT,'arrays.css'),'utf8').replace(/\/\*[\s\S]*?\*\//g,'').match(/\.arr(?![\w-])[^{]*/g)||[];
+ ok('#6029 arrays.css has no rule on the bare .arr class of the core',!bare.length,bare.slice(0,3).join(' | '));
  // (f) nikud, errors
  const S=await p.evaluate(()=>window.ARR.says().filter(x=>/[א-ת]/.test(x)&&!/[֑-ׇ]/.test(x)));
  ok('every Hebrew sentence carries nikud',S.length===0,S.join('|'));

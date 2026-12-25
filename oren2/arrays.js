@@ -49,7 +49,7 @@ function run(back){const LN=window.LEARN;let lv=1;
   if(LN&&LN.start)try{LN.setMax(SK,LEVELS);lv=LN.start(SK,1)|0||1;}catch(e){lv=1;}
   let HB=null;const sums=gen(lv);let i=0,err=0,gems=0,lock=false,missed=false,misses=0,t0=Date.now(),tv=0,ov=0;
   O.setScreen('sTal','sea',back);const s=$('#sTal');s.innerHTML='';
-  const wrap=h('div','arr');s.appendChild(wrap);
+  const wrap=h('div','arscr');s.appendChild(wrap);
   const stepper=(k,lab)=>`<div class="arstep" data-k="${k}"><span class="arlab">${lab}</span><button class="bigbtn arminus" aria-label="-">−</button><b class="arnum ltr">0</b><button class="bigbtn arplus" aria-label="+">+</button></div>`;
   wrap.innerHTML=`<div class="arq"></div><div class="arshow" data-stage="0"></div><div class="arsay"></div><div class="armine"></div><div class="arsteps">${stepper('t','')}${stepper('o',LEFT)}</div><button class="bigbtn archeck">${BTN}</button>`;
   const q=c=>wrap.querySelector(c),qq=q('.arq'),show=q('.arshow'),say=q('.arsay'),mine=q('.armine'),chk=q('.archeck');
