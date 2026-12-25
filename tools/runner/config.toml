@@ -237,13 +237,20 @@ owner_weekly_push = true
 
 # #5322 the machines of the factory, by name (tools/runner/link.py). One machine = everything is local. To add one, on every machine (config.local.toml; a new server: tools/owner_scripts/5605_machines.py writes it):
 #   [machines.server]
-#   sessions = ["executor", "owner-task-*"]      # the sessions that live there (names or patterns), the same lists on every machine; move one = move its name
+#   sessions = ["owner-task-*"]                  # the sessions that live there (names or patterns), the same lists on every machine; the four control roles only together (#5323)
 #   open = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "factory", "python3", "CHECKOUT/tools/runner/link.py", "serve"]      # only where this machine can connect to it
 #   switch = ["ssh", "-o", "BatchMode=yes", "factory", "python3", "CHECKOUT/tools/move/switch.py", "serve"]      # #5326: to move the whole factory there and back
 #   herdr = "factory"                            # #5510, on the PC: the server's ssh host, added to the herdr app (tools/move/window.py)
 #   via = "pc"                                   # only where neither side can connect to the other: the machine that carries
 [machines.pc]
 sessions = []
+
+# #5323 the machine that holds each role group (tools/runner/placement.py); only the holder starts, restarts and merges its work. All empty (and the shared
+# record names nobody) = not split: the whole factory is on one machine. To split it: the name of a machine above for ALL three, the same in config.local.toml of every machine, then `python3 tools/runner/placement.py record` on the holder.
+[groups]
+control = ""                   # orchestrator, inbox, inspector, executor, runner, merges, watchdog: only as a whole
+owner_tasks = ""               # the owner-task workers
+codex = ""
 
 # #5336 the PC asks each factory server if it reports and its logins work (tools/move/alive.py). Machines: one line each under [alive.machines],
 # in the PC's config.local.toml (CHECKOUT = its folder there): server = ["ssh", "factory", "python3", "CHECKOUT/tools/move/alive.py", "--report"]; none = off.
