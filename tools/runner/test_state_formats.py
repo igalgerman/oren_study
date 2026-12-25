@@ -161,6 +161,10 @@ def _harden():
                    state=RUNS / "harden_watch.json", now=NOW) == 0
     assert sent == [], sent
 
+def _worker_place(check):
+    """#5325: where a worker runs, who ordered it, and the last look at its tab."""
+    def run(): assert check(m("worker_place"), lambda me: {"this_machine": me, "machines": {"pc": {}, "server": {}}})
+    return run
 def _placement():
     """#5323: `split` keeps settings that broke from looking like one machine, and `alarmed` keeps a told fault quiet."""
     P = m("placement"); old, sent = P.local_error, []; P.local_error = lambda: "torn"
@@ -297,6 +301,10 @@ STATE_FILES = {
     "owner_q_comments.json": lambda: m("owner_q")._cache_load(),
     "owner_round.json": lambda: m("owner_round").spent(NOW),
     "owner_task.json": _owner_task,
+    "owner_task_homes.json": _worker_place(lambda W, on: W.home(5, RUNS, on("server")) == "pc"),
+    "owner_task_looks.json": _worker_place(lambda W, on: W.looks(RUNS, NOW)["server"]["tabs"]["owner-task-5"]["window"]["done"] and W.looks(RUNS, NOW + 900)["server"]["tabs"] is None),
+    "owner_task_moves.json": _worker_place(lambda W, on: W._entry(W.MOVES, 5, RUNS)["progress"] == "step 1 done"),
+    "owner_task_places.json": _worker_place(lambda W, on: W.place(5, RUNS, on("pc")) == "server"),      # #5325
     "owner_todo.json": _usage_mon("owner_todo.json"),
     "owner_waiting.json": lambda: m("owner_todo").waiting_now(),                                                       # #3954: the computed list
     "owner_waits.json": lambda: m("owner_wait").update([{"key": "k", "repo": "o/i"}], [], "o/i", RUNS, NOW),        # #3954: the explicit waits (CLI)

@@ -1,5 +1,5 @@
 /* Offline mode for the family website (served at /sw.js by cf/dist/_worker.js; never used inside Claude or file://).
-   - the page '/': network first (4 s), else (no answer or an error answer) the saved copy;  manifest, icons, Google fonts: saved copy first
+   - the page '/': network first (4 s), else (no answer or an error answer) the saved copy;  manifest, icons, feedback sounds (/sfx), Google fonts: saved copy first
    - /api/tts/status: network first, else the saved answer (so offline the game keeps the Google voice it has saved);
      also saved at install (#434: the first visit asks it before this worker runs, so an offline reload had no saved answer)
    - /api/tts?... audio: saved copy first (these URLs never change), at most MAX sentences, oldest used dropped first
@@ -10,7 +10,8 @@
      The /console page registers this same worker (navigator.serviceWorker.register('/sw.js')) when the owner taps its notifications button;
      the worker needs the Pages secrets VAPID_PUBLIC_KEY + VAPID_PRIVATE_KEY (owner script: tools/vapid_secrets.py). */
 const PAGE = 'oren-page-v1', AUDIO = 'oren-audio-v2', MAX = 1500;
-const SHELL = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png'];
+const SHELL = ['/', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png',
+  ...['right', 'wrong', 'tap', 'confirm', 'star', 'win'].map(f => '/sfx/' + f + '.mp3')];   // #5766 the feedback sounds
 self.addEventListener('install', e => e.waitUntil(caches.open(PAGE).then(c => c.addAll(SHELL).then(() => c.add('/api/tts/status').catch(() => {}))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys()
   .then(ks => Promise.all(ks.filter(k => k !== PAGE && k !== AUDIO).map(k => caches.delete(k)))).then(() => self.clients.claim())));
