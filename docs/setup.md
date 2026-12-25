@@ -82,6 +82,7 @@ The role groups are the control block (the four roles, runner, merges, watchdog)
 
 - If the record cannot be read or is not the same as the settings, the machine starts and merges nothing for that group and raises one alarm.
 - Also with the three names empty: a machine whose names are empty starts nothing while the record names a holder.
+- Single owner-task workers on another machine, without a split: `docs/agents/two-machines.md`, "Workers on another machine".
 - `switch.py` moves a factory that is not split. Back to not split:
   1. On every machine but the one that keeps the factory: `python3 tools/runner/runner.py --freeze`, and close its owner-task tabs. The record no longer keeps them off after step 3.
   2. Empty the three names in `config.local.toml` of every machine.
