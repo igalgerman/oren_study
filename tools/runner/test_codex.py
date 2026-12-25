@@ -191,6 +191,14 @@ check(P(events(done=False, extra=[{"type": "turn.failed", "error": {"code": "usa
 check(P(events("the rate limit code", done=False), "boom", 1, False)["status"] == "failed", "the agent's text is never a limit")
 check(P("", "Your workspace is out of credits", 1, False)["status"] == "limit", "out of credits on stderr")
 check(P("", "", 0, True)["why"] == "timed out", "a timeout")
+# #5997: the line codex 0.180.0 really writes when its host is not next to it (exit 0, the turn completes)
+HOSTLESS = {"type": "item.completed", "item": {"id": "item_1", "type": "error", "severity": "warning", "message": "Code Mode is unavailable because failed to spawn code-mode host /opt/codex/codex-code-mode-host: host executable was not found. "
+            "Code mode will fail closed; enable `features.code_mode_host` and install `codex-code-mode-host`."}}
+for said, rc in (("RESULT: DONE", 0), ("RESULT: FAILED no tool works here", 0), ("QUESTION: which login?", 0), ("", 0), ("RESULT: FAILED rate limit", 1)):
+    got = P(events(said, extra=[HOSTLESS]), "", rc, False)
+    check((got["status"], got["why"]) == ("failed", T.NO_HOST), f"no code mode host = one fixed reason, whatever Codex wrote ({said!r}): {got}")
+quoted = [{"type": "item.completed", "item": {"type": "command_execution", "aggregated_output": HOSTLESS["item"]["message"]}}, {"type": "item.completed", "item": {"type": "error", "message": "Under-development features enabled: code_mode."}}]
+check(P(events("I read: " + HOSTLESS["item"]["message"] + "\nRESULT: DONE", extra=quoted), "", 0, False)["status"] == "ok", "the same words in a file Codex read or in its own text, and another warning, are no failure")
 
 # ---------------------------------------------------------------- the hand-off
 SRC = TMP / "src"
@@ -483,6 +491,12 @@ check(go(env, 31, "fix") == 0 and " resume " not in env.codex.lines[0] and env.s
 (TMP / "runs" / "sessions" / "32.json").write_text(json.dumps({"thread": "x; calc", "task": str(WORK / "ws" / "t32")}), encoding="utf-8")
 (TMP / "runs" / "sessions" / "33.json").write_text(json.dumps({"thread": "ok-1", "task": str(TMP / "elsewhere")}), encoding="utf-8")
 check(T.load_session(env, CFG, 32) == (None, None) and T.load_session(env, CFG, 33) == (None, None), "a bad record is ignored")
+# #5949: checks that could not be read are not "no failing check"; the tester's points still start the fix
+def unread(pr): raise T.pr_rest.ChecksUnread(f"cannot read the checks of PR #{pr}: gh exit 1")
+env = Env(Codex({"b.txt": "fix\n"}), pr=77); env.points = unread
+check(go(env, 20, "fix") == 1 and "cannot read the checks of PR #77" in env.said[-1] and not env.codex.lines, f"a failed check read is said: {env.said}")
+env = Env(Codex({"b.txt": "fix\n"}), pr=77); env.points, env.tester = unread, "the button is red"
+check(go(env, 20, "fix") == 0 and "the button is red" in env.codex.prompt, f"tester points still count: {env.said}")
 # a fix still needs the owner's words and the model/effort
 env = Env(Codex({}), pr=77)
 check(go(env, 20, "fix", quote="") == 1 and "not the owner's start" in env.said[-1] and not env.codex.lines, "a fix without owner words does not start")

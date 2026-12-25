@@ -88,8 +88,8 @@ import sys; sys.argv.append("--dry-run")
 import watchdog as W, ghcache, ramp_check, use_it, findwork, idle_kind
 fake = {"ts": __import__("time").time(), "open": [{"number": 7, "labels": [{"name": "ready-for-agent"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"},
                  {"number": 8, "labels": [{"name": "ready-for-agent"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"}], "prs": [pr(8, "owner-merge")]}
-_load, _gate, _lim, _held, _tot = ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes
-ghcache.load = lambda *a, **k: fake; W.R.gate = lambda i: (i, []); W.R.core_limit_now = lambda: 1; W.R.core_held = lambda: 0; W.R.total_lanes = lambda: 4
+_view = ghcache.view; _load, _gate, _lim, _held, _tot = ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes
+ghcache.load = ghcache.view = lambda *a, **k: fake; W.R.gate = lambda i: (i, []); W.R.core_limit_now = lambda: 1; W.R.core_held = lambda: 0; W.R.total_lanes = lambda: 4
 try:
     live, full = W.live_idle_data(), W.live_idle_full()
     assert live == (1, 0, 4), live
@@ -110,7 +110,7 @@ try:
     finally: _UA.tick, W.importlib.reload, W._ualarm["last"] = _tick, _reload, _last
     assert got and len(got[0]) == 4 and got[0][3]["owner"] == 1, got                       # IDLE-HELD still gets the held counts
 finally:
-    ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
+    ghcache.view = _view; ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
 print("ok4")
 
 # #2730: an issue whose PR waits for the owner's merge-OK is owner-held with NO label on the PR (the runner's hold file)
@@ -121,7 +121,7 @@ import runner as _RN
 assert RH.split([iss(22)], [pr(22)], max_core=1, runner=_RN)["owner"] == [22]       # the default rule reads the real hold file
 # #2730: LANES IDLE counts only startable work: owner-held and core-held issues are not 'ready'
 fake2 = {"ts": __import__("time").time(), "open": [{"number": n, "labels": [{"name": "ready-for-agent"}] + [{"name": "core" if n == 31 else "pack"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"} for n in (30, 31, 32)], "prs": [pr(30)]}
-ghcache.load = lambda *a, **k: fake2; W.R.gate = lambda i: (i, []); W.R.total_lanes = lambda: 4; W.R.core_held = lambda: 1; W.R.core_limit_now = lambda: 1
+ghcache.load = ghcache.view = lambda *a, **k: fake2; W.R.gate = lambda i: (i, []); W.R.total_lanes = lambda: 4; W.R.core_held = lambda: 1; W.R.core_limit_now = lambda: 1
 _rs = W.R._resume_file; W.R._resume_file = lambda n, name: (_RN.RUNS / "22" / "merge_ok_hold") if (n == 30 and name == "merge_ok_hold") else _rs(n, name)
 try:
     assert W.live_idle_data() == (1, 0, 4), W.live_idle_data()        # 30 owner-held (no label), 31 core-held, only 32 is ready
@@ -129,7 +129,7 @@ try:
     W.idle_tick(now); assert seen == [1], seen
 finally:
     W.R._resume_file = _rs; idle_kind.check = _starve_check
-    ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
+    ghcache.view = _view; ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
 print("ok5")
 
 # #2712: F1 (ready wait) also counts only startable work: an owner-held ready issue (open Tier R PR) never starts, so its age is not a wait
@@ -195,12 +195,12 @@ print("ok6")
 # #3643: a stale cache is not a silent STARVE: one alarm that names the last error and says the check is blind
 _al = []; _alarm, _lerr = W.alarm, ghcache.last_error
 W.alarm = lambda *a: _al.append(a); ghcache.last_error = lambda: "boom text"; W._ghstale.clear()
-ghcache.load = lambda *a, **k: {"ts": 1.0, "open": []}
+ghcache.load = ghcache.view = lambda *a, **k: {"ts": 1.0, "open": []}
 try:
     assert W.gh_stale_tick(__import__("time").time()) is True and len(_al) == 1 and "boom text" in _al[0][2] and "cache stale" in _al[0][2], _al
     W.gh_stale_tick(__import__("time").time()); assert len(_al) == 1, "one per episode"
 finally:
-    W.alarm, ghcache.last_error, ghcache.load = _alarm, _lerr, _load; W._ghstale.clear()
+    W.alarm, ghcache.last_error, ghcache.load = _alarm, _lerr, _load; ghcache.view = _view; W._ghstale.clear()
 print("ok #3643 stale alarm")
 
 # #4408: an approver hold (model: true) is the Opus approver's, not the owner's; a refused ('not now') head is not waiting for a card; both are held, not startable
@@ -302,14 +302,56 @@ assert "token ceiling" in RH.reasons([iss(64)], [], 1, runner=_RN)[64]
 assert "#64 run_cap" in RH.text(r)
 # (d) the start counters read the cached open PRs, never an empty or missing list
 import ghcache as _GC
-_old_load = _GC.load
-_GC.load = lambda: {"prs": [_done(62, "lane/60")]}
+_old_load, _old_view = _GC.load, _GC.view
+_GC.load = _GC.view = lambda: {"prs": [_done(62, "lane/60")]}
 try:
     assert RH.startable_now([iss(62), iss(65)], 1, 0, runner=_RN) == 1
     assert _RN.ready_count([iss(62), iss(65)]) == 1
-finally: _GC.load = _old_load
+finally: _GC.load, _GC.view = _old_load, _old_view
 _src5 = open(_o.path.join(_D, "runner.py"), encoding="utf-8").read()
 assert _src5.count("ready_hold.split(") + _src5.count('__import__("ready_hold").split(') == 1, "only _stall_counts splits by itself; the counters go through startable_now"
 assert "baseRefName" in _GC._PRS and "baseRefName" in _GC._prs(5, 5, 5)
 _RN.stack_refusal, _RN.run_cap.refused, _RN.trust.only = _old5
 print("ok #5222")
+
+# #1832: a task rule 11 stopped (3 failed worker attempts, loops.retry_stopped: the pick refuses it) is not startable and does not age in F1
+import loops as _L, stats as _S6, copy as _cp
+_log6 = Path(_S6.LOG); _old6 = _log6.read_text(encoding="utf-8") if _log6.exists() else None
+assert str(_log6).startswith(os.environ["RUNNER_RUNS"]), _log6      # the test's own log, never the live one
+def _fails(n, k): return [{"ts": int(now) - 9000 + i, "issue": n, "lane": "pack", "event": "blocked", "why": "stuck"} for i in range(k)]
+def _log(evs): _log6.write_text("".join(_j3.dumps(e) + "\n" for e in evs), encoding="utf-8")
+_env6 = {k: os.environ.get(k) for k in ("HYGIENE_GROOM", "HYGIENE_OWNER_RULES")}
+os.environ["HYGIENE_GROOM"] = "on"; os.environ["HYGIENE_OWNER_RULES"] = "on"
+try:
+    _log(_fails(71, 3) + _fails(72, 2))      # 71 stopped, 72 one attempt left, 73 never failed
+    r = RH.split([iss(71, "pack"), iss(72, "pack"), iss(73, "pack")], [], max_core=1)
+    assert r["startable"] == [72, 73] and r["stopped"] == [71], r
+    assert "#71 stopped" in RH.text(r) and "1 held" in RH.text(r), RH.text(r)
+    why = RH.reasons([iss(71, "pack"), iss(73, "pack")], [], 1)
+    assert "rule 11" in why[71] and why[73].startswith("startable"), why
+    assert RH.owner_line([iss(71, "pack"), iss(73, "pack")], [], 1).startswith("1 issue can run now of 2")
+    r = RH.split([iss(71, "core"), iss(74, "core")], [], max_core=1)      # a stopped core task takes no core slot from the next one
+    assert r["startable"] == [74] and r["core"] == [] and r["stopped"] == [71], r
+    assert RH.split([iss(71, "pack")], [pr(71, "owner-merge")], max_core=1)["owner"] == [71], "a merge-OK hold keeps its own name"
+    _sc = _RN.stall_counts([{**iss(71, "pack", body="do x\n\n## Acceptance\n- done\n"), "title": "t", "updatedAt": "2026-12-07T00:00:00Z", "author": {"login": "oren-study-bot", "is_bot": True}}])
+    assert "rule 11" in _sc["held"].get(71, "") and _sc["raw"] == 0, ("the stall alarm names the holder", _sc)
+    # F1 over two hours with free lanes: the stopped task has no clock, the normal one ages
+    _c6 = {"open": [{"number": n, "labels": [{"name": "ready-for-agent"}, {"name": "pack"}], "body": ""} for n in (71, 73)], "prs": []}
+    _only = {**_c6, "open": _c6["open"][:1]}
+    def _f1(cache, st, t): return H.SPECS["F1"]["fn"](H.snapshot(t, _rn2, st, cache=_cp.deepcopy(cache), conf={}, R=FreeR))
+    _s6, _s7 = {}, {}
+    _f1(_c6, _s6, now - 7200); assert abs(_f1(_c6, _s6, now) - 120) < .01 and set(_s6["ready_free"]) == {"73"}, _s6["ready_free"]
+    _f1(_only, _s7, now - 7200); assert _f1(_only, _s7, now) == 0.0, "only a stopped task = no ready wait"
+    # it counts again once rule 11 no longer stops it: the groomer off, or its attempts cleared; the clock starts then
+    os.environ["HYGIENE_GROOM"] = "off"
+    r = RH.split([iss(71, "pack")], [], max_core=1); assert r["startable"] == [71] and "stopped" not in r, r
+    assert _f1(_only, _s7, now + 600) == 0.0 and abs(_f1(_only, _s7, now + 1800) - 20) < .01, "ages from the moment it can start"
+    os.environ["HYGIENE_GROOM"] = "on"
+    assert _f1(_only, _s7, now + 2400) == 0.0, "stopped again: the clock is dropped"
+    _L.mark_decided(71, _log6.parent, now)      # the groomer's decision clears the attempts
+    r = RH.split([iss(71, "pack")], [], max_core=1); assert r["startable"] == [71] and "stopped" not in r, r
+    assert _f1(_only, _s7, now + 3000) == 0.0 and abs(_f1(_only, _s7, now + 3600) - 10) < .01
+finally:
+    for k, v in _env6.items(): os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    _log6.unlink(missing_ok=True) if _old6 is None else _log6.write_text(_old6, encoding="utf-8")
+print("ok #1832")

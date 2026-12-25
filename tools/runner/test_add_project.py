@@ -1,9 +1,10 @@
 # #5832: one command adds a project; the factory files, starts and merges its tasks: python3 tools/runner/test_add_project.py
 import os, shutil, tempfile
 from pathlib import Path
+import sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg
 ROOT = Path(__file__).resolve().parents[2]
 TMP = Path(tempfile.mkdtemp(prefix="addproj-"))
-REG = TMP / "projects.toml"; shutil.copy(ROOT / "projects.toml", REG)          # the real registry, a throw-away copy
+REG = TMP / "projects.toml"; shutil.copy(testreg.REG, REG)                     # the real registry without added projects, a throw-away copy
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 os.environ["OREN_TEST"] = "1"
 os.environ["PROJECTS_TOML"] = str(REG)

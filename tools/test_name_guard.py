@@ -52,6 +52,23 @@ with tempfile.TemporaryDirectory() as d:
     commit(d, "docs/a.md", "זיבו\n", "docs file")
     rc, out = run("main..paths", names=NAMES, env={}, cwd=d)
     assert all(x in out for x in ("tools/helper.py: 1", ".github/workflows/w.yml: 1", "docs/a.md: 1")) and "Zivo" not in out and "זיבו" not in out, out
+    # #5926: what a merge commit itself adds, a file name, and an added line that starts with "++" are read too
+    git(d, "checkout", "-q", "main"); git(d, "checkout", "-q", "-b", "gaps"); commit(d, "a.txt", "a\n", "a")
+    git(d, "checkout", "-q", "main"); git(d, "checkout", "-q", "-b", "side"); commit(d, "b.txt", "b\n", "b")
+    git(d, "checkout", "-q", "gaps"); git(d, "merge", "-q", "--no-commit", "side")
+    commit(d, "a.txt", "a\nZivo\n", "merge side")
+    rc, out = run("main..gaps", names=NAMES, env={}, cwd=d)
+    assert rc == 1 and "a.txt: 1" in out and "Zivo" not in out, (rc, out)
+    git(d, "checkout", "-q", "main"); git(d, "checkout", "-q", "-b", "plus"); commit(d, "p.txt", "++ Zivo\n", "plus line")
+    rc, out = run("main..plus", names=NAMES, env={}, cwd=d)
+    assert rc == 1 and "p.txt: 1" in out, (rc, out)
+    for i, fname in enumerate(("Zivo.txt", "זיבו.md")):                             # an empty file: the name is only in the path
+        git(d, "checkout", "-q", "main"); git(d, "checkout", "-q", "-b", f"fname{i}"); commit(d, fname, "", "empty file")
+        rc, out = run(f"main..fname{i}", names=NAMES, env={}, cwd=d)
+        assert rc == 1 and "<file name>: 1" in out and "Zivo" not in out and "זיבו" not in out, (rc, out)
+        git(d, "checkout", "-q", "-b", f"gone{i}"); git(d, "rm", "-q", fname); git(d, "commit", "-qm", "remove it")
+        rc, out = run(f"fname{i}..gone{i}", names=NAMES, env={}, cwd=d)
+        assert rc == 0, (rc, out)                                                 # taking the file away is not blocked
 # #5254: like the pre-push hook, a finding on a commit GitHub already has on this branch does not block the next push
 with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as origin:
     git(origin, "init", "-q", "--bare"); git(d, "init", "-q", "-b", "main"); git(d, "remote", "add", "origin", origin); git(d, "config", "user.email", "t@t"); git(d, "config", "user.name", "t")
