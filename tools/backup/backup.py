@@ -14,6 +14,7 @@ the HMAC; it is stored only locked to the public key (RSA-OAEP). All of it is th
 The HMAC is checked before anything is decrypted, so a wrong key or a damaged file writes nothing. It does not say who made the archive (anyone with the public key can
 make one), so restore refuses paths that leave their place. No plain copy ever touches the disk; no key is ever on a command line or printed."""
 import argparse, base64, contextlib, hashlib, hmac, io, os, re, secrets, subprocess, sys, tarfile, time, tomllib
+from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runner"))
@@ -186,8 +187,13 @@ def named_lines(text, names):
     list of files they take minutes (#5493), and none of them goes over a line end. A name of two words counts by its first."""
     bare = text if text.isascii() else NIKUD.sub("", text)
     at = re.compile("|".join(re.escape(n.split()[0]) for n in names), re.I)
-    if not at.search(bare): return ""
-    return "\n".join(line for line, b in zip(text.split("\n"), bare.split("\n")) if at.search(b))
+    hit, n, pos = [], 0, 0
+    for m in at.finditer(bare):                  # one pass over the text, not a search per line
+        n += bare.count("\n", pos, m.start()); pos = m.start()
+        if not hit or hit[-1] != n: hit.append(n)
+    if not hit: return ""
+    lines = text.split("\n")
+    return "\n".join(lines[i] for i in hit)
 
 def names_child(text, names):
     if not names: return False
@@ -314,6 +320,7 @@ def report(files, left):
     make_again()
 
 def make(out, pack, public):
+    """-> {"files": n, "bytes": before packing, "left": {why left out: n}}: numbers only, no file name."""
     if out.exists(): raise Refused(f"{out} is already there: choose a new file name")
     buf = io.BytesIO(); stats = {}; files, left = collect(pack, private_mark(public), stats)
     if not files: raise Refused("every file of the list is left out, so there is nothing to pack: `size` shows why")
@@ -325,6 +332,7 @@ def make(out, pack, public):
     try: tmp.write_bytes(blob); atomic_io.replace(tmp, out)
     except OSError as e: atomic_io.replace_failed(tmp); raise Refused(f"cannot write {out} ({e.strerror})")
     print(f"made {out}: {len(blob) / 1e6:.1f} MB"); report([(a, *summary(d)) for a, _, d in files], left)
+    return {"files": len(files), "bytes": sum(len(d) for _, _, d in files), "left": dict(Counter(why for why, _ in left))}
 
 
 # ---------- restore ----------

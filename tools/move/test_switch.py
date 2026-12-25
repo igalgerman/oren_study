@@ -20,7 +20,6 @@ class Fake:
         self.world, self.name, self.runs = world, name, T / f"w{world.n}" / name / "runs"; self.runs.mkdir(parents=True)
         self.files = {"inspector_handoff": self.runs.parent / f"handoff-{name}.md"}
         self.terms, self.pids, self.bad, self.deaf, self.sick = [], set(), [], (), False
-        self.note = []
     def put(self, **files):
         for rel, text in files.items():
             p = self.runs / rel.replace("__", "/"); p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8")
@@ -43,7 +42,6 @@ class Fake:
         if not F.moved(self.runs) and self.name not in self.world.dead_on_start: self.boot()
         return ""
     def missing(self): return list(self.bad)
-    def notes(self): return list(self.note)
     def mirror(self): self.mirrored = True
     def hc(self, *a): self.world.hc.append((self.name, a)); return 0, '{"machines": []}' if a == ("machine", "ls") else ""
 
@@ -120,18 +118,6 @@ w.m["server"].bad = []; assert w.to("server", check=True) == 0 and "ready" in w.
 assert w.tree() == was and w.on() == ["pc"]
 assert w.to("server") == 0; was = w.tree(); assert w.back(check=True) == 0 and w.tree() == was and w.on() == ["server"]
 w.cut = {"server"}; assert w.back(check=True) == 1 and "--target-is-off" in w.text() and w.tree() == was
-
-# ---- 3b. #5510: what the target cannot do is reported as missing, in the dry run and in the move, and does not stop the move
-w = World(); w.m["server"].note = ["show_sessions has no effect"]; line = "MISSING (the move does not wait for it): server: show_sessions has no effect"
-assert w.to("server", check=True) == 0 and line in w.said, w.text()
-assert w.to("server") == 0 and line in w.said and w.on() == ["server"], w.text()
-class Herdr:
-    HERDR_APP = "herdr-app"
-    def __init__(self, out): self.out = out
-    def run(self, argv, timeout=0): return 0, self.out
-note = S.Machine.notes(type("M", (), {"R": Herdr("")})())
-assert len(note) == 1 and "show_sessions" in note[0]
-assert S.Machine.notes(type("M", (), {"R": Herdr('{"spaces": [{"name": "main", "id": "1"}]}')})()) == []
 
 # ---- 4. refused before anything is touched
 for spoil, word in ((lambda w: w.m["server"].bad.append("no hc"), "no hc"), (lambda w: w.cut.add("server"), "does not answer"), (lambda w: w.cfgs["pc"]["machines"].update(server={}), "`switch` command"),
@@ -385,4 +371,14 @@ assert A.approved(allow, home=srv.home) and A.last_notice(srv.home / "owner_appl
 (srv.home / "owner_apply/approved.json").unlink()      # the machine that ran decides: no approval there, none left here (#5551)
 assert w.back() == 0, w.text()
 assert not A.ever_approved(home=pc.home) and (pc.runs / "before_move/home/owner_apply/approved.json").exists()
+# ---- 18. #5755: the Codex task records go along; the machine's own provider routing does not, and the dry run and the move say so
+w = World(); pc, srv = w.m["pc"], w.m["server"]; pc.conf_dir = pc.runs.parent / "conf"; pc.conf_dir.mkdir()
+(pc.conf_dir / "config.local.toml").write_text('[role_routing]\nworker = "router"\n', encoding="utf-8")
+records = ("approved-7.json", "fixrounds-7.json", "fixstop-7.json", "fixwait-7.json", "tested-7-abc.json", "sessions/7.json")
+for rel in (*records, "7-0101-000000/events.json"): pc.put(**{"codex__" + rel.replace("/", "__"): "{}"})
+assert w.to("server", check=True) == 0 and 'worker="router"' in w.text() and "[role_routing]" in w.text(), w.text()
+assert w.to("server") == 0 and 'worker="router"' in w.text(), w.text()
+for rel in records: assert (srv.runs / "codex" / rel).exists(), rel
+assert not (srv.runs / "codex/7-0101-000000").exists() and not S.allowed("runs/codex/auto.lock")
+assert w.back() == 0 and "[role_routing]" not in w.text(), "the server has none of its own"
 print("test_switch: all ok")

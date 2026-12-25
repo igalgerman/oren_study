@@ -136,10 +136,11 @@ def _parked_fn(R):
 def _same_file_fn(issues):
     """#3626: issue -> True when an in-progress issue names the same file (doublework.overlap_why, the rule the start uses: only one of them runs).
     #5597: or, for a task that is no owner order, a ready owner order names it (the order goes first)."""
-    import doublework
-    others = [(i["number"], i.get("body") or "") for i in issues if "in-progress" in i["labels"]]
+    import doublework, runner, runner_samefile      # #5758: runner first: runner_samefile reads it
+    others = runner_samefile.working_only(issues)      # #5670/#5758: a run that only waits holds no files here either
     orders = doublework.ready_orders(issues)
-    return (lambda i: bool(doublework.overlap_why(i["number"], i.get("body") or "", others + ([] if "owner-order" in i["labels"] else orders))))
+    return (lambda i: not doublework.red_p0(i["labels"]) and bool(doublework.overlap_why(i["number"], i.get("body") or "", others)
+            or ("owner-order" not in i["labels"] and doublework.overlap_why(i["number"], i.get("body") or "", orders, one=True))))
 
 def _factory(out, issues, R):
     """#3873: the factory start cap (#3766) also holds startable issues: move them to out['factory'], same rule as select() (first start of the week counts, exempt labels do not)."""
@@ -240,14 +241,15 @@ def idle_cause(allowed, busy, total, refusal=""):
     return "no refusal and the governor allows more lanes: the pass is not starting it (check pass.lock, the start guard and fresh-work probe)"
 
 def owner_line_cached(cache="load", runner=None):
-    """#3118: owner_line() from the gh cache (no gh call), '' when unreadable. For the governor status and the IDLE alarm text."""
+    """#3118: owner_line() from the gh cache, '' when unreadable. For the governor status and the IDLE alarm text. No GitHub call at all (#5758: answers_from_cache; a stacked PR and a task over its run cap too, #5857)."""
     try:
         if cache == "load": import ghcache; cache = ghcache.load()
         if not cache: return ""
         R = runner or __import__("runner")
         issues = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in cache.get("open") or []]
         prs = cache.get("prs")
-        return owner_line(R.lane_issues(issues) if hasattr(R, "lane_issues") else issues, prs, R.core_limit_now(), R.core_held(), runner=R, game_prs=game_prs(cache))
+        with __import__("runner").answers_from_cache(issues, (prs or []) + (game_prs(cache) or [])):
+            return owner_line(R.lane_issues(issues) if hasattr(R, "lane_issues") else issues, prs, R.core_limit_now(), R.core_held(), runner=R, game_prs=game_prs(cache))
     except Exception: return ""
 
 if __name__ == "__main__":      # #3118: python3 tools/runner/ready_hold.py -> one line + a reason per ready issue (live, read-only)

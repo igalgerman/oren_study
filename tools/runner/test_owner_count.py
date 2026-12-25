@@ -18,4 +18,11 @@ rep = C.report(now=T + 86400, path=f, limit=3)
 assert "2026-12-23: 5 (1 merge-ok, 1 question, 3 step) OVER LIMIT 3" in rep and "2026-12-24: 1 (1 step)" in rep, rep
 # never raises: a state folder that cannot be written
 assert C.note("step", "x", now=T, path=Path(__file__) / "no" / "c.json", limit=3) == 0
+# #5654: the alarm never falls back to a push to the owner
+import alerts
+pushed = []
+for rule in ("OWNER-ASKS-HIGH",):
+    alerts._raise_alarm(rule, "d", "OWNER ASKS: 9 today", now=T, path=Path(tempfile.mkdtemp()) / "a.json", orch_state="dead", health={}, tell=lambda t: 1,
+                        inspector=lambda t: 0, push=lambda *a: pushed.append(a), inspector_state="dead", refresh_runs=tempfile.mkdtemp())
+assert rule in alerts.NO_PUSH and not pushed, pushed
 print("test_owner_count: ok")

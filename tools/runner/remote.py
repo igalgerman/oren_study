@@ -13,6 +13,7 @@ The herdr server's env has CLAUDE_CODE_OAUTH_TOKEN (inference-only scope -> 403 
 it is removed so claude uses the stored claude.ai login.
 State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
 import json, os, re, shutil, subprocess, sys, time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard, model_pins, owner_order
 import term_adapter as TA
@@ -146,8 +147,13 @@ def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None,
 
 # #2570: the WHOLE `hc run ... bash -c <start> claude <prompt>` line must fit cmd.exe's limit (8191 chars; #2354 was refused with
 # 'The command line is too long'). The prompt gets what is left after the fixed part and a margin for the quotes Windows adds.
-# `cloud_prompt_max` in config.toml overrides the line limit.
-MAX_CMD_CHARS = int(CFG.get("cloud_prompt_max", 8191))
+# #5686: only Windows has that limit. Elsewhere the default is far above the standing prompts (~12,000 chars, up to ~27,000), and the
+# kernel's limit for ONE argument (131072 bytes, MAX_ARG_STRLEN) is kept by cap_prompt. `cloud_prompt_max` in config.toml overrides it.
+def default_cmd_chars(os_name):
+    return 8191 if os_name == "nt" else 60000
+
+MAX_CMD_CHARS = int(CFG.get("cloud_prompt_max", default_cmd_chars(os.name)))
+MAX_ARG_BYTES = 131000
 CMD_MARGIN = 200
 MIN_TASK_CHARS = 1000
 
@@ -157,17 +163,23 @@ def task_budget(fixed):
 
 def cap_prompt(task, limit):
     """#2570: a prompt over `limit` chars keeps its head (the rules), its newest tail (the newest comments, the last steps) and the
-    RESULT:/VERDICT:/QUESTION: lines of the middle; ONE line says how many chars were left out. len(result) <= limit (limit >= 1000).
+    RESULT:/VERDICT:/QUESTION: lines of the middle; ONE line says how many chars were left out. len(result) <= limit (limit >= 1000),
+    and never over MAX_ARG_BYTES bytes.
     The real `claude --cloud` accepts the prompt only as its argument (stdin: '--cloud requires a description', #2575): shortened, not moved."""
-    if len(task) <= limit: return task
+    if len(task) <= limit:
+        size = len(task.encode("utf-8", "replace"))
+        if size <= MAX_ARG_BYTES: return task
+        limit = len(task) * MAX_ARG_BYTES // size                  # #5686: Hebrew and symbols are 2-3 bytes a char: cap by bytes too
     keep_head, keep_tail, room = limit // 4, limit // 2, limit // 8
     mid = task[keep_head:len(task) - keep_tail]
     marks, used = [], 0
     for l in (l.strip()[:300] for l in mid.splitlines() if re.match(r"\s*(RESULT|VERDICT|QUESTION):", l)):
         if used + len(l) + 1 > room: break
         marks.append(l); used += len(l) + 1
-    return (f"{task[:keep_head]}\n[#2570: {len(mid)} chars left out of the middle; kept: its RESULT/VERDICT/QUESTION lines]\n"
-            + "\n".join(marks) + "\n" + task[len(task) - keep_tail:])
+    out = (f"{task[:keep_head]}\n[#2570: {len(mid)} chars left out of the middle; kept: its RESULT/VERDICT/QUESTION lines]\n"
+           + "\n".join(marks) + "\n" + task[len(task) - keep_tail:])
+    size = len(out.encode("utf-8", "replace"))
+    return out if size <= MAX_ARG_BYTES else cap_prompt(task, limit * MAX_ARG_BYTES // size * 9 // 10)
 
 START_WAIT_S = 180      # #1237: how long the window may stay empty after `hc wait` before a start counts as failed
 START_POLL_S = 5
@@ -655,8 +667,21 @@ def lane_dates(nums, run=sh):
         if d: out[n] = d
     return out
 
+LANE_READS = 4   # #5785: lanes read side by side; 8 were no faster
+
+def _direct(read):
+    """rest()'s one retry for a direct list read. -> the list, [] when unreadable; a read that raises (a timeout outside a tick) is unreadable too."""
+    for k in range(2):
+        try: got = read()
+        except (OSError, subprocess.TimeoutExpired) as e:
+            log_line(f"cloud lane read failed: {e}"); break
+        if got and got[0] == 0: return got[1]
+        if k == 0: _sleep(RETRY_S)
+    return []
+
 def cloud(run=sh, now=None):
-    """All open issues labelled cloud, plus in-progress ones whose run is remote (.runs/<n>/where, #236)."""
+    """All open issues labelled cloud, plus in-progress ones whose run is remote (.runs/<n>/where, #236).
+    #5785: 3 list reads, then per lane the comments and one more read (its PR's commits, or the lane/<n> date), LANE_READS lanes at a time."""
     import time
     now = time.time() if now is None else now
     def listed(label):
@@ -667,26 +692,22 @@ def cloud(run=sh, now=None):
     issues = {i["number"]: i for i in listed("cloud")}
     for i in listed("in-progress"):
         if i["number"] not in issues and where(i["number"]) == "remote": issues[i["number"]] = i
-    issues = list(issues.values())
-    for i in issues:                                                  # #2438: the comments, one REST read per cloud issue (ETag: a repeat is free)
-        rc_, o_ = rest(run, "issue", "view", i["number"], "--repo", REPO, "--json", "comments")
-        i["comments"] = _json(rc_, o_, {}).get("comments", [])
     rc, out = rest(run, "pr", "list", "--repo", REPO, "--state", "all", "--limit", "100", "--json", "number,url,headRefName,body,mergedAt,state")   # #329: what the cache holds; #2438: commits by REST per matched PR below
     allp = json.loads(out) if rc == 0 and out.strip() else []
     prs = {p["headRefName"]: p for p in allp}
-    rows = []
-    prof = {i["number"]: prs.get(f"lane/{i['number']}") or next((p for p in allp if fixes(p.get("body"), i["number"])), None) for i in issues}   # #246: claude/* head
-    dates = lane_dates([n for n, p in prof.items() if not p], run)       # #911: one call for all lanes without a PR
-    for i in sorted(issues, key=lambda i: i["number"]):
-        pr = prof[i["number"]]
-        if pr and "commits" not in pr:                      # #2438: the list no longer carries commits (GraphQL); one REST read for this lane's PR
-            rc_, o_ = rest(run, "pr", "view", pr["number"], "--repo", REPO, "--json", "commits")
-            pr = {**pr, "commits": _json(rc_, o_, {}).get("commits", [])}
-        commit = max((c.get("committedDate", "") for c in (pr or {}).get("commits") or []), default="")
-        if not pr: commit = dates.get(i["number"], "")
-        rows.append(cloud_lane(i, pr, commit, now, manual=not (RUNS / str(i["number"])).is_dir(),
-                               waiting=waiting_core(i["number"]), since=run_since(i["number"])))
-    return rows
+    def lane(i):
+        n = i["number"]
+        pr = prs.get(f"lane/{n}") or next((p for p in allp if fixes(p.get("body"), n)), None)   # #246: claude/* head
+        i["comments"] = _direct(lambda: issue_rest.comments(run, REPO, n))
+        if pr:                                              # #2438: the list carries no commits (GraphQL); one REST read for this lane's PR
+            commit = last_commit({"commits": _direct(lambda: pr_read.commits(run, REPO, pr["number"]))})
+        else:
+            try: commit = lane_dates([n], run).get(n, "")
+            except (OSError, subprocess.TimeoutExpired) as e:
+                commit = ""; log_line(f"cloud lane read failed: {e}")
+        return cloud_lane(i, pr, commit, now, manual=not (RUNS / str(n)).is_dir(), waiting=waiting_core(n), since=run_since(n))
+    with ThreadPoolExecutor(max_workers=LANE_READS) as ex:
+        return list(ex.map(ghcache.in_thread(lane), sorted(issues.values(), key=lambda i: i["number"])))
 
 def main(argv):
     if len(argv) == 3 and argv[0] == "start":

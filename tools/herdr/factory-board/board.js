@@ -1,6 +1,6 @@
 // factory board (#1119, #1233, #3954): read-only. layout(board, now, ui) is PURE: `panel` is the approved mockup, section by section, as data (text + a tone);
 // main.js (the herdr-app view) only draws it. Reads board.json (local file, written by board.py).
-// Screen (top to bottom): header, six numbers, workers now with the 24 h strip, Needs you, the folded health / all tasks / budget lines, today hour by hour, the sub-project table.
+// Screen (top to bottom): header, six numbers, the server line (a server's board only), workers now with the 24 h strip, Needs you, the folded health / all tasks / budget lines, today hour by hour, the sub-project table.
 // null / missing / older than STALE_S = unknown: said in WORDS, never green or red; a stale board shows no old numbers.
 // Links (#1233): `url` only when it is an https address; main.js draws it as a Link. Nothing here raises a toast, a sound or a window.
 // Tones: need (amber) | run (blue) | done (green) | stuck / bad (red) | quiet (grey pill) | unknown | text | mute | dim.
@@ -622,11 +622,35 @@ function tableSec(b, ui, showTopics) {
   return { title, hint, head, legend, rows, total, note: A.partial ? `ספירת 7 הימים חלקית: יש נתונים רק מ-${dayOfTs(A.since)}` : '', extra: topics.filter(t => !used.has(t)).map(topicRow) }
 }
 
+// #5665: the SERVER section (only a server writes b.server): every entry has a heartbeat, "last seen" + how old, computed at draw time,
+// so a board that stops arriving turns red by itself. `dead` = the server itself does not answer / stopped writing.
+const seenHe = (now, at) => { if (!isN(at)) return 'מעולם לא נראה'
+  const s = Math.max(0, now - at); return s < 90 ? 'נראה לפני דקה' : s < 5400 ? `נראה לפני ${Math.round(s / 60)} דקות` : s < 129600 ? `נראה לפני ${Math.round(s / 3600)} שעות` : `נראה לפני ${Math.round(s / 86400)} ימים` }
+const WHERE_HE = { local: 'בשרת', cloud: 'בענן' }
+// #5849: what is wrong, in words, for the closed line (a row not listed here says its name)
+const FAULT_HE = { load: 'עומס גבוה', mem: 'מעט זיכרון פנוי', disk: 'מעט מקום בדיסק', 'wd-mem': 'כלב השמירה צורך הרבה זיכרון', 'wd-gaveup': 'הרבה צעדים ננטשו',
+  watchdog: 'כלב השמירה שקט', lanes: 'מריץ המסלולים שקט', jobq: 'תור הכתיבות שקט', hc: 'מנהל החלונות לא עונה', failed: 'שירותים נכשלו', backup: 'תקלה בגיבוי' }
+const faultHe = x => x.key == null ? `משימה ${x.ref} לא נראית` : x.value === 'לא נקרא' ? `${x.name} לא נקרא` : FAULT_HE[x.key]
+  || (x.key.startsWith('svc-') ? `${x.name} לא פועל` : x.key.startsWith('role-') ? `${x.name}: אין חלון` : `תקלה: ${x.name}`)
+export function serverSec(b, now, open, dead = false) {
+  const S = b && b.server
+  if (!S || !Array.isArray(S.rows)) return null
+  const beat = x => { const red = dead || !!x.bad || !isN(x.at) || now - x.at > x.max_s; return { red, seen: seenHe(now, x.at), pill: red ? { text: 'תקלה', tone: 'bad' } : { text: 'תקין', tone: 'ok' } } }
+  const rows = S.rows.filter(r => r && r.key).map(r => ({ key: r.key, name: String(r.name), value: String(r.value), ...beat(r) }))
+  const tasks = (Array.isArray(S.tasks) ? S.tasks : []).filter(t => t && isN(t.n)).map(t => ({ title: String(t.title || 'שם לא שמור'), ref: `(#${t.n})`, where: WHERE_HE[t.where] || '', value: String(t.value || ''), url: issueUrl(b, t.n), ...beat(t) }))
+  const bad = [...rows, ...tasks].filter(x => x.red), more = bad.length - 2
+  const up = S.rows.find(r => r && r.key === 'up')
+  const summary = dead ? [{ t: `השרת לא עונה · ${seenHe(now, up && up.at)}`, tone: 'bad' }]
+    : bad.length ? [{ t: `${bad.slice(0, 2).map(faultHe).join(', ')}${more > 0 ? ` ועוד ${plh(more, 'תקלה אחת', 'תקלות')}` : ''}`, tone: 'bad' }, { t: ` · ${seenHe(now, up && up.at)}`, tone: 'bad' }]
+    : [{ t: 'הכול תקין', tone: 'done' }, { t: ` · ${seenHe(now, up && up.at)}`, tone: 'mute' }]
+  return { id: 'server', title: 'שרת', open: !!open.server, summary, rows, tasksTitle: `המשימות שלך שרצות (${tasks.length})`, tasks }
+}
+
 function panelOf(b, now, ui) {
   const hidden = (ui && ui.hidden) || {}, open = (ui && ui.open) || {}
   const health = healthFold(b), needs = needsSec(b, now)
   const folds = [{ id: 'health', title: 'בריאות', ...health }, { id: 'tasks', title: 'כל המשימות', ...tasksFold(b) }, { id: 'budget', title: 'תקציב', ...budgetFold(b, !hidden.credit, now) }].map(f => ({ ...f, open: !!open[f.id] }))
-  return { head: headOf(b, now), tiles: tileRow(b, tilesOf(b, now), needs, health), workers: workersSec(b, now), needs, laterOpen: !!open.later, folds, day: daySec(b, (ui && ui.hours) || {}), table: tableSec(b, ui, !hidden.topics) }
+  return { head: headOf(b, now), tiles: tileRow(b, tilesOf(b, now), needs, health), server: serverSec(b, now, open), workers: workersSec(b, now), needs, laterOpen: !!open.later, folds, day: daySec(b, (ui && ui.hours) || {}), table: tableSec(b, ui, !hidden.topics) }
 }
 
 const ageMin = (now, at) => Math.round((now - at) / 60)
@@ -638,13 +662,14 @@ export function layout(board, now = Date.now() / 1000, ui = null) {
   const sections = SWITCHES.map(([id, title]) => ({ id, title, shown: !hidden[id], mark: hidden[id] ? '' : '✓' }))   // the menu
   const base = { header: { title: 'המפעל' }, sections, headline: null, footer: null, dialog: null, panel: null }
   const b = board && typeof board === 'object' && !Array.isArray(board) && isN(board.at) ? board : null
+  const open = (ui && ui.open) || {}
   if (b && b.link_down) {   // #5327: the factory is on another machine that does not answer: its last data is never shown as current
-    return { ...base, view: 'stale', headline: { text: 'אין קשר למחשב שאליו עבר המפעל', tone: 'unknown' },
+    return { ...base, view: 'stale', server: serverSec(b, now, open, true), headline: { text: 'אין קשר למחשב שאליו עבר המפעל', tone: 'unknown' },
       footer: { text: b.at ? `נתונים אחרונים${typeof b.at_local === 'string' ? ` מ-${b.at_local}` : ''}, בני ${ageMin(now, b.at)} דקות` : 'עדיין לא התקבלו נתונים ממנו', tone: 'need' } }
   }
   if (!b || !b.at) return { ...base, view: 'missing', headline: { text: 'עדיין אין נתוני לוח', tone: 'unknown' }, footer: { text: 'אין קובץ נתונים' + previewHint(ui), tone: 'mute' } }
   if (now - b.at > STALE_S) {
-    return { ...base, view: 'stale', headline: { text: 'נתוני הלוח ישנים', tone: 'unknown' },
+    return { ...base, view: 'stale', server: serverSec(b, now, open, true), headline: { text: 'נתוני הלוח ישנים', tone: 'unknown' },
       footer: { text: `${typeof b.at_local === 'string' ? `נתונים מ-${b.at_local}` : 'זמן הנתונים לא ידוע'}, בני ${ageMin(now, b.at)} דקות${previewHint(ui)}`, tone: 'need' } }
   }
   return { ...base, view: 'fresh', panel: panelOf(b, now, ui), dialog: dialogOf(b, now, ui ? ui.dialog : null) }

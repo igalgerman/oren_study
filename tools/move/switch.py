@@ -34,7 +34,7 @@ WAIT_MIN = 180           # default time for the running work to end
 
 # What goes to the other machine: the factory's own state, so that work goes on there. Everything else in .runs stays: logs, caches, locks, process ids, what sessions printed.
 ALLOW = tuple("runs/" + p for p in """
-roles/*-state.md inspector_queue.jsonl inspector_notes.json msg_open.json asks.json ask_ledger.json intake_trace.json intake_tried.json intake_cap.json
+roles/*-state.md inspector_queue.jsonl inspector_queue.pos inspector_notes.json msg_open.json asks.json ask_ledger.json intake_trace.json intake_tried.json intake_cap.json
 jobq/[0-9]*.json jobq/filed.json jobq/done.log lanes/[0-9]*.json
 owner_q.json owner_action.json owner_days.json owner_issues.json owner_round.json owner_task.json owner_task.log owner_todo.json owner_waiting.json owner_waits.json
 owner_weekly.json owner_order_alarm.json qwin.json qwin_chat.json qwin_standing.json orch_*.json away.json
@@ -48,7 +48,8 @@ prestart_rules.json unblock_priority.json blocker_hygiene.json label_first_seen.
 nightly.state.json trends.state.json observer.state.json ai_observer.state.json goals.json mission.json topics.json three_repos.json starts_per_pr.json
 [0-9]*/where [0-9]*/remote.json [0-9]*/record.json [0-9]*/answer.json [0-9]*/rung [0-9]*/rung.blocked [0-9]*/resume [0-9]*/stacked_on [0-9]*/tester_wait
 [0-9]*/post_pass [0-9]*/gate_wait_head [0-9]*/merge_ok_hold [0-9]*/core_wait [0-9]*/net_head [0-9]*/next_try.json [0-9]*/day_starts.json [0-9]*/model_starts.json
-[0-9]*/wait_checkpoint.json""".split())
+[0-9]*/wait_checkpoint.json
+codex/approved-[0-9]*.json codex/fix*-[0-9]*.json codex/tested-[0-9]*.json codex/sessions/[0-9]*.json""".split())
 FILES = ("inspector_handoff", "executor_queue")         # single files outside .runs, by their settings key (their place differs per machine)
 # #5489: what lives only on a machine, outside .runs. Names under the private folder (~/.oren/); no key, no play data, not the list of the child's names.
 PRIVATE_HOME = ("roles/*.md", "relay/records.jsonl", "asks.json", "dot_tasks.json", "board_topics.json", "credit_budget.json", "api_credit.json",
@@ -130,12 +131,6 @@ class Machine:
         rc, out = self.R.run([sys.executable, str(TOOLS / "runner" / script), *args], timeout=30)
         return out if rc == 0 else None
 
-    def notes(self):
-        """#5510: what does not work on this machine but must not stop a move (nothing in the settings can fix it). Reads only."""
-        if recover.spaces(self.R): return []
-        return ["`show_sessions` has no effect on a machine without the herdr app (it has no spaces): every session, the inspector too, starts with no space label. "
-                "A way to mark the shown ones needs a real `hc` (docs/agents/two-machines.md, first day)"]
-
     def mirror(self):
         """#5327: this side's board and panel show the machine the factory is on now."""
         sys.path.insert(0, str(TOOLS / "herdr" / "factory-board")); import away_view
@@ -197,7 +192,7 @@ class Side:
 
     def op_state(self): return {**F.moved_mark(self.runs), "active": bool(self._ours()) or any(not recover.shell_only(t) for t in self._factory())}
 
-    def op_check(self): return {"missing": self.io.missing() + ([] if scrub.names() else ["the private names list is empty: files about the child cannot be told apart"]), "notes": self.io.notes()}
+    def op_check(self): return {"missing": self.io.missing() + ([] if scrub.names() else ["the private names list is empty: files about the child cannot be told apart"])}
 
     def op_freeze(self): self.runs.mkdir(parents=True, exist_ok=True); (self.runs / "frozen").touch()
     def op_unfreeze(self): F.unfreeze(self.runs)
@@ -296,7 +291,16 @@ class Side:
             if not why and SECRET.search(backup.decode(data)): why = "looks like a secret"
             if why: left[key] = why
             else: files[key] = [base64.b64encode(data).decode(), at]
-        return {"files": files, "left": left}
+        return {"files": files, "left": left, "notes": self._own_settings()}
+
+    def _own_settings(self):
+        """#5755: the provider routing of this machine's own config.local.toml stays here, so say it: else the workers change provider unnoticed."""
+        import tomllib
+        conf = getattr(self.io, "conf_dir", None)
+        try: table = tomllib.loads((Path(conf) / localcfg.LOCAL).read_text(encoding="utf-8")).get("role_routing") if conf else None
+        except (OSError, ValueError): return []
+        if not isinstance(table, dict) or not table: return []
+        return [f"does not move: [role_routing] of {self.name}'s own {localcfg.LOCAL} (" + ", ".join(f'{k}="{v}"' for k, v in sorted(table.items())) + "); set it on the other machine too if wanted"]
 
     def op_write(self, files, frm):
         """The other side's state replaces ours: a file that ended there must not live on here. A file that we leave out of
@@ -339,8 +343,14 @@ class Side:
 
 
     def op_view(self):
-        """#5327, read only: what the board and the oren-lanes pane of the PC show while the factory is here. -> {board: text|None, files: {name: text}}"""
-        files = {}
+        """#5327, read only: what the board and the oren-lanes pane of the PC show while the factory is here. -> {board: text|None, files: {name: text}, missing: [name]}
+        `missing` (#5749): files whose side command was slow or failed; the caller keeps its last copy of them."""
+        files, missing = {}, []
+        def side(name, read):
+            try: got = read()
+            except (Failed, subprocess.TimeoutExpired) as e: got = None; print(f"view: {name}: {e}", file=sys.stderr)
+            if got is None: missing.append(name)
+            return got
         def text(p):
             try: return p.read_text(encoding="utf-8", errors="replace")
             except OSError: return None
@@ -355,12 +365,12 @@ class Side:
             cfg = localcfg.load(self.io.conf_dir)
             files["lanes.toml"] = "".join(f"{k} = {cfg[k]}\n" for k in ("local_lanes", "remote_lanes", "express_lanes", "max_core", "governor_target") if k in cfg)
         except (OSError, ValueError): pass
-        files["cloud.json"] = self.io.cli("remote.py", "cloud")
-        asked = self.io.cli("owner_q.py", "open")
+        files["cloud.json"] = side("cloud.json", lambda: self.io.cli("remote.py", "cloud"))
+        asked = side("questions.json", lambda: self.io.cli("owner_q.py", "open"))
         if asked is not None: files["questions.json"] = str(len(re.findall(r"(?m)^[0-9a-f]{12}\s", asked)))
-        try: files["windows.json"] = json.dumps({"terminals": self.io.terminals()})
-        except Failed: pass
-        return {"board": text(self.runs / "board.json"), "files": {k: v for k, v in files.items() if v is not None}}
+        terms = side("windows.json", self.io.terminals)
+        if terms is not None: files["windows.json"] = json.dumps({"terminals": terms})
+        return {"board": text(self.runs / "board.json"), "files": {k: v for k, v in files.items() if v is not None}, "missing": missing}
 
 
 # ---------- the other side ----------
@@ -375,12 +385,17 @@ def serve(request, cfg, side):
     except Exception as e: return {"failed": f"{me}: {r['op']}: {e!r}"[:300]}
 
 def _call(argv, request, timeout=CALL_S):
-    """Run the settings' command with the request on its stdin -> its answer, or None."""
+    """Run the settings' command with the request on its stdin -> its answer, or None (stderr then says why, #5749)."""
     import term_adapter, testguard, utf8run
     testguard.run("switch " + str(argv[0]))
+    def none(why): print(f"switch: {request.get('op')}: {why}", file=sys.stderr, flush=True)
     try: p = utf8run.run(list(map(str, argv)), input=json.dumps(request), capture_output=True, timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired): return None
-    return term_adapter.parse_json(p.stdout) if p.returncode == 0 else None
+    except subprocess.TimeoutExpired: return none(f"no answer in {timeout} s")
+    except OSError as e: return none(f"cannot start: {e}")
+    if p.returncode: return none(f"exit {p.returncode}: {((p.stderr or '').strip().splitlines() or [''])[-1][:200]}")
+    answer = term_adapter.parse_json(p.stdout)
+    if not isinstance(answer, dict) or not {"ok", "failed"} & set(answer): return none("the answer is not readable")
+    return answer
 
 class Remote:
     def __init__(self, name, me, argv, call=_call): self.name, self.me, self.argv, self.call = name, me, argv, call
@@ -421,6 +436,7 @@ def move(src, dst, say, clock, sleep, wait_s, stopped=False):
             step(4); stopped = True; src.do("stop", to=dst.name, phase="leaving")
         step(5); got = src.do("read")
         for k, why in got["left"].items(): say(f"   left out, {why}: {backup.shown(k, scrub.names())}")
+        for n in got.get("notes", []): say(f"   {n}")      # an older checkout on the other side sends none
         say(f"   {dst.do('write', files=got['files'], frm=src.name)} files copied")
         step(6); src.do("leave"); asked = True; note = dst.do("start")
         if note: say(f"   {dst.name}: {note}")
@@ -445,8 +461,8 @@ def _put_back(src, dst, stopped, asked, clock, sleep):
 
 
 # ---------- the commands ----------
-def problems(here, target, cfg, remote, notes=None):
-    """Why the factory cannot move to `target` now. Reads only. notes: gets what is missing there but does not stop the move."""
+def problems(here, target, cfg, remote):
+    """Why the factory cannot move to `target` now. Reads only."""
     me, all_ = link.machines(cfg)
     if not me: return ["the settings name no second machine, or this_machine is not in [machines] (tools/runner/config.local.toml)"]
     if target == me or target not in all_: return [f"{target!r} is not another machine of the settings; there are: " + ", ".join(n for n in all_ if n != me)]
@@ -461,7 +477,6 @@ def problems(here, target, cfg, remote, notes=None):
         there = remote(target)
         if there.do("state")["active"]: bad.append(f"{target}: a factory runs there already")      # its mark may name a machine the factory left since: it only says `off`
         got = there.do("check"); bad += [f"{target}: {m}" for m in got["missing"]]
-        if notes is not None: notes += [f"{target}: {m}" for m in got.get("notes", [])]
     except Failed as e: bad.append(str(e))
     return bad
 
@@ -469,19 +484,19 @@ def _steps(src, dst, say, first=1):
     for n, s in enumerate(STEPS[first - 1:], first): say(f"{n}. " + s.format(src=src, dst=dst))
 
 def to(here, target, cfg, remote, check=False, say=print, clock=time.time, sleep=time.sleep, wait_min=WAIT_MIN):
-    notes = []; bad = problems(here, target, cfg, remote, notes)
+    bad = problems(here, target, cfg, remote)
     if check:
         _steps(here.name, target, say)
         try:
             say("running here now: " + (", ".join(here.do("running")) or "nothing")); got = here.do("read")
             say(f"to copy: {len(got['files'])} files, {sum(len(t) for t, _ in got['files'].values()) * 3 / 4e6:.1f} MB")
             for k, why in got["left"].items(): say(f"left out, {why}: {backup.shown(k, scrub.names())}")
+            for n in got.get("notes", []): say(n)
         except Failed as e: say(str(e))
         will = []; bad += window.register(cfg, here.io.hc, say, check=True, only=target, will=will)      # #5604: a list that fails is not `ready`
         for todo in will: say(f"the move will do it: {todo}")
     if not bad and not check: bad = window.register(cfg, here.io.hc, say, only=target)      # #5510: before the move: never a factory the owner cannot drive
     for b in bad: say(f"MISSING: {b}")
-    for t in notes: say(f"MISSING (the move does not wait for it): {t}")
     if bad: say("not ready; nothing was changed"); return 1
     if check: say("ready; nothing was changed"); return 0
     say("1. " + STEPS[0].format(src=here.name, dst=target) + ": ok")

@@ -80,4 +80,91 @@ reset(); reads([]); CM.tick(now=NOW, answers=False); assert not told
 reads("HTTP 502 Bad Gateway"); CM.tick(now=NOW + CM.SYNC_ALARM_S, answers=False)
 assert len(told) == 1 and "alpha" in told[0][2] and "HTTP 502 Bad Gateway" in told[0][2], (told, logs)
 assert any("ALARM" in l and "alpha" in l and "HTTP 502" in l for l in logs), logs
+# ---- #5695: one card the console refuses does not stop the sync ----
+import alerts, card_push
+alarms = []
+alerts.raise_alarm = lambda rule, subject, text, *a, **k: alarms.append((rule, subject, text)) or "told"
+card_push.tick = lambda *a, **k: None
+answered = []
+QW.answer = lambda k, a, **kw: answered.append((k, a)) or {}
+CM.tap_hard_stop = lambda *a: None
+
+def card(key, text="which colour? 1) red 2) blue"): return {"key": key, "text": text, "gates": []}
+
+def server(codes, rows=()):
+    """The console fake: codes = {(path, key or note text): HTTP status}; `rows` = the answered D1 rows of a pull. -> the POSTs made (path, key)."""
+    posts = []
+    def http(method, url, key, body=None):
+        path = url.split("?")[0].rsplit("/", 1)[-1]
+        if method == "GET":
+            if "state=answered" in url: return 200, {"questions": list(rows)}
+            if "state=open" in url: return 200, {"questions": [{"repo": R.REPO, "key": "gone1", "answered_at": None}, {"repo": R.REPO, "key": "gone2", "answered_at": None}]}
+            return 200, {"later": []}
+        k = (body or {}).get("key") or (body or {}).get("text_he")
+        posts.append((path, k))
+        return codes.get((path, k), 200), {}
+    CM.http = http
+    return posts
+
+CM.conf = lambda: {"url": "https://x.test", "push_key": "p", "read_key": "r"}
+row = {"repo": R.REPO, "key": "good", "answer": "red", "via": "console"}
+# a refused card, then a good one, then an answer pull
+reset(); alarms.clear()
+OQ.open_list = lambda gh=None: [card("bad"), card("good")]
+posts = server({("question", "bad"): 400, ("question-close", "gone1"): 400}, [row])
+assert CM.tick(now=NOW, answers=True) is False, logs
+assert [k for p, k in posts if p == "question"] == ["bad", "good"], posts
+assert [k for p, k in posts if p == "question-close"] == ["gone1", "gone2"], posts
+assert answered == [("good", "red")], (answered, logs)
+assert any("bad" in l and "HTTP 400" in l for l in logs), logs
+assert [(r, s) for r, s, _ in alarms] == [("CONSOLE-CARD-REFUSED", "bad"), ("CONSOLE-CARD-REFUSED", "gone1")], alarms
+assert [q["key"] for q in CM._load()["listed"]] == ["good"], "a refused card is not on the console, so not counted"
+# the next full push: still logged, the alarm is not raised again
+assert CM.tick(now=NOW + CM.EVERY_S, answers=True) is False and len(alarms) == 2, alarms
+
+# a 5xx or no answer for a card still fails the pass, and no answer is pulled
+for code in (500, 503, 0):
+    reset(); alarms.clear(); answered.clear()
+    posts = server({("question", "bad"): code}, [row])
+    assert CM.tick(now=NOW, answers=True) is True and not answered and not alarms, (code, posts, alarms)
+
+# a refused notice does not stop the next notice or the pull
+reset(); alarms.clear(); answered.clear()
+OQ.open_list = lambda gh=None: [card("n1", "NOTE: first"), card("n2", "NOTE: second"), card("good")]
+QW.is_note = lambda q: q["key"].startswith("n")
+posts = server({("notice", "NOTE: first"): 400}, [row])
+assert CM.tick(now=NOW, answers=True) is False and answered == [("good", "red")], (posts, logs)
+assert [k for p, k in posts if p == "notice"] == ["NOTE: first", "NOTE: second"] and len(alarms) == 1, (posts, alarms)
+
+# the text is cut to 2000 characters (as the server counts them: an emoji is 2) and the options to 10
+real = QW.headline
+QW.headline = lambda q: ("א" * 2500, [f"o{i}" for i in range(1, 13)], "")      # the card parser stops at 9 options today: the cap is tested past it
+p = CM.question_payload(card("long"), "alpha")
+assert len(p["text_he"]) == 2000 and p["options"] == [f"o{i}" for i in range(1, 11)], (len(p["text_he"]), p["options"])
+QW.headline = real
+p = CM.question_payload(card("emoji", "\U0001F600" * 1500), "alpha")
+assert len(p["text_he"].encode("utf-16-le")) // 2 == 2000, len(p["text_he"])
+
+# ---- #5734: `recommended` is scrubbed, then cut to 200 as the server counts, and left out when empty ----
+fails = []
+def rec(option):
+    """The payload of a real card whose first option is `option`; -> its `recommended` (None = not in the payload)."""
+    p = CM.question_payload(card("rec", f"which one? 1) {option} 2) no"), "alpha")
+    assert p["options"][1:] == ["no"], p
+    return p.get("recommended")
+
+def check(what, got, want):
+    if got != want: fails.append((what, got, want))
+
+check("a clean option is unchanged", rec("blue (recommended)"), "blue")
+check("the name is scrubbed", rec("ask Zzkidname first (recommended)"), "ask the kid first")
+check("the name glued to the mark is scrubbed", rec("ask Zzkidname-recommended"), "ask the kid-")
+check("200 characters stay whole", rec("a" * 200 + " (recommended)"), "a" * 200)
+check("201 characters are cut", rec("a" * 201 + " (recommended)"), "a" * 200)
+check("an emoji counts as 2", rec("\U0001F600" * 150 + " (recommended)"), "\U0001F600" * 100)
+check("no half pair at the cut", rec("a" + "\U0001F600" * 150 + " (recommended)"), "a" + "\U0001F600" * 99)
+check("a name across character 200 leaves no part", rec("a" * 194 + " Zzkidname (recommended)"), "a" * 194 + " the k")
+check("only the mark: left out", rec("(recommended)"), None)
+assert "recommended" not in CM.question_payload(card("rec", "which one? 1) (recommended) 2) no"), "alpha")
+assert not fails, "\n".join(map(repr, fails))
 print("ok")

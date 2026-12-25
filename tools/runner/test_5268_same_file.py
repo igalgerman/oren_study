@@ -1,6 +1,6 @@
 """#5268: a shared file or title word adds no `Blocked by` line at filing; two issues that name the same file still never run at the same time.
 Run: python3 tools/runner/test_5268_same_file.py"""
-import os, sys, json, tempfile; os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+import os, sys, json, tempfile; os.environ["OREN_TEST"] = "1"; os.environ["HYGIENE_VALUE_GATE"] = "off"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 sys.argv.append("--dry-run"); HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, HERE); sys.path.insert(0, os.path.dirname(HERE))
 import runner as R, file as F, lanes
 R.log_line = lambda m: None; R.FACTORY_MAX = 100

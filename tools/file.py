@@ -168,6 +168,18 @@ def files_warning(title, body, labels=(), project_kind="infra"):
     if churn.paths_in(f"{title}\n{body}") - set(churn.BUILT) or any(churn.FILES_ANY.match(l) for l in str(body or "").split("\n")): return ""
     return FILES_WARN
 
+SIMILAR_SHOWN = 8
+def similar_warning(repo, title, items):
+    """#5704: '' or ONE line naming the tasks whose title is the same or 0.8 similar: open and closed, also the closed ones older than the cache's last 300
+    (ghcache.closed_index; none in a cloud session). Only a warning, whatever the intake-rules mode: a match found only in that index never refuses."""
+    import ghcache, task_hygiene as TH
+    have = {i["number"] for i in items}
+    near = TH.similar(title, [*items, *(i for i in (ghcache.closed_index() if repo == ghcache.REPO else []) if i["number"] not in have)])
+    if not near: return ""
+    name = lambda i: f"{'#' if isinstance(i['number'], int) else 'queued '}{i['number']} ({str(i['state']).lower()})"
+    more = len(near) - SIMILAR_SHOWN
+    return "warning: similar tasks exist: " + ", ".join(name(i) for i in near[:SIMILAR_SHOWN]) + (f" and {more} more" if more > 0 else "") + "; if one is the same work, comment there or reopen it"
+
 def stage1(o, pl, items):
     """#4485 stage 1 of the task hygiene, for a new issue. Mutates o.title / o.body / o.label (tidy text, the card, a priority). -> 2 = refused (reason printed), a new plan, or None (off, or any failure: file as today)."""
     try:
@@ -260,7 +272,13 @@ def main(argv=None):
         except DuplicateCheckError as e:
             if o.dry_run: print(json.dumps({**dry_report(o.kind, pl, o.title, o.body, o.head, [], src), "duplicates_check": {"error": str(e)[:200]}}, ensure_ascii=False)); return 0
             print(f"duplicate check failed, nothing filed: {e}", file=sys.stderr); return 3
+        if o.kind == "issue" and not d and not o.owner_order:
+            done = value_gate_step(o, pl, items)                 # #5716: a factory task an agent opens shows its value, else parked or dropped
+            if done is not None: return done
         if o.kind == "issue" and not d:
+            try: w = similar_warning(pl["repo"], o.title, items)      # #5704: a failure never stops a filing
+            except Exception: w = ""
+            if w: print(w, file=sys.stderr)
             import task_hygiene as TH                    # #4916: an agent's factory issue names its measured problem (flag `measured`)
             why = TH.measured_refusal(pl["labels"], o.creator, o.body, o.title)
             if why: print(why, file=sys.stderr); return 2
@@ -298,8 +316,9 @@ def main(argv=None):
         if near: print(f"note: overlaps open {', '.join(f'#{n}' for n in near)}; no Blocked by added (Blocked by is only for a real dependency)", file=sys.stderr)
     if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, []), ensure_ascii=False)); return 0
     if o.kind != "question" and not o.owner_order:      # owner questions and owner orders (their triage line needs the number) are never queued
-        if queue({"args": pl["cmd"], "repo": pl["repo"], "title": o.title, "labels": pl["labels"], **({"pr": True} if o.kind == "pr" else {"body": o.body})}, o.wait): return 0
+        if queue({"args": pl["cmd"], "repo": pl["repo"], "title": o.title, "labels": pl["labels"], **({"pr": True} if o.kind == "pr" else {"body": o.body})}, o.wait): value_gate_count(o); return 0
     r = gh(pl["cmd"], capture_output=True, text=True)
+    if not r.returncode: value_gate_count(o)
     if r.stdout: print(_url(r.stdout))
     if r.stderr: print(r.stderr, file=sys.stderr, end="")
     if o.kind == "issue" and not r.returncode:
@@ -311,6 +330,43 @@ def main(argv=None):
     try: n = json.loads(r.stdout)["number"]
     except (ValueError, KeyError, TypeError): print("PR created but its number is unreadable: labels not added", file=sys.stderr); return 4
     return gh(label_args(pl["repo"], n, pl["labels"]), capture_output=True, text=True).returncode
+
+def value_gate_step(o, pl, items):
+    """#5716 (value_gate.py, flag `value-gate`). -> None = file it (an accepted one gets its `value:` label), else the exit code: 2 dropped, 0 parked on the creator's rolling list
+    (no worker starts a list). A parked line that cannot be written is filed as a task that is not ready, never lost. Any fault in the gate = file as today."""
+    try:
+        import hygiene_flags, value_gate as VG, intake_cap
+        if not hygiene_flags.on("value-gate"): return None
+        v = VG.judge(o.title, o.body, pl["labels"], o.creator, used=VG.used_today(items))
+        if v is None: return None
+        record = (lambda *a: None) if o.dry_run else VG.record
+        if v["verdict"] == "accepted":
+            o.vg_tier = v["tier"]; lab = VG.LABEL + v["tier"]
+            o.label = [*o.label, lab]; pl["labels"].append(lab); pl["cmd"] += ["-f", f"labels[]={lab}"]      # o.label too: a later re-plan keeps it
+            return None
+        if v["verdict"] == "dropped":
+            record("dropped", "")
+            print(f"refused, nothing filed: {v['why']} (#5716; an owner order: --owner-order A|B|C --quote)", file=sys.stderr); return 2
+        record("parked", v["tier"])
+        print(f"parked, no task filed: {v['why']} (#5716)", file=sys.stderr)
+        if o.dry_run: return None                            # the dry run report still follows
+        ref = intake_cap.gh_append_line(pl["repo"], gh)(o.creator, intake_cap.list_line(o.creator, o.title, o.body, __import__("time").time()))
+        if ref: print(ref); return 0
+        if "labels[]=ready-for-agent" in pl["cmd"]:
+            i = pl["cmd"].index("labels[]=ready-for-agent"); del pl["cmd"][i - 1:i + 1]; pl["labels"].remove("ready-for-agent")
+        o.label = [l for l in o.label if l != "ready-for-agent"]
+        return None
+    except Exception as e:
+        print(f"value gate failed ({e!r}): filed without it (#5716)", file=sys.stderr); return None
+
+def value_gate_count(o):
+    """#5716: an accepted task is counted (weekly number, daily cap) only after it was queued or created."""
+    tier = getattr(o, "vg_tier", "")
+    if not tier: return
+    try:
+        import value_gate
+        value_gate.record("accepted", tier)
+    except Exception as e: print(f"value gate count failed ({e!r}) (#5716)", file=sys.stderr)
 
 def queue(payload, wait):
     """#5283: -> the job id when the write was queued (and printed), '' when the caller must post it now (--wait, or no watchdog drains)."""

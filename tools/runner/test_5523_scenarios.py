@@ -6,7 +6,9 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "locked_state_file", "park_loop")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge")
+
+SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -98,6 +100,7 @@ def run(cmd, *a, **k):
     return 0, "[]" if "--json" in cmd else ""
 
 R.DRY, R.USE_HERDR, R.TERM, R.CANARY_SLOT, R.FACTORY_MAX = False, True, "t", 0, 100
+REAL_GH, REAL_RUN = R.gh, R.run
 R.gh, R.run = WORLD.gh, run
 R.hc = lambda *a, **k: (0, "")
 R.hc_json = lambda *a, **k: {"terminals": WORLD.terms()} if a[:1] == ("ls",) else {}
@@ -280,6 +283,34 @@ def waiting_task():
     info["verdict"] = "VERDICT: FAIL"; R.process_one(issue, "remote"); assert len(entered) == 3, entered
     working("one waiting task does not stop the others")
 
+def merged_outside():
+    """#5562 (23 Dec, task 5475): review PASS, the run waited for the merge-OK, the PR was merged outside any run: the next pass runs the after-merge step
+    (live check, close); no worker is started, no lane taken, no model start counted."""
+    import review_log
+    for n in (702, 703, 704, 705, 706): WORLD.finish(n)
+    closed, gh0 = [], WORLD.gh
+    def gh(*a, **k):
+        if a[:2] == ("issue", "view") and int(a[2]) in WORLD.issues:
+            return 0, json.dumps({"labels": [{"name": l} for l in WORLD.issues[int(a[2])]["labels"]], "comments": [], "state": "OPEN"})
+        if a[:2] == ("issue", "close"): closed.append(int(a[2])); WORLD.issues.pop(int(a[2]), None)
+        return gh0(*a, **k)
+    R.gh = gh
+    merged = {"number": 88, "mergedAt": iso(CLOCK[0] - 600)}
+    R.remote.pr_for = lambda n, *a, **k: (None, None)
+    R.remote.find_pr_repo = lambda n, *a, **k: (merged, R.REPO) if n == 701 else (None, None)
+    R.reopened_at = lambda *a, **k: ""
+    R.merged_is_game, R.merged_proof = (lambda n: False), (lambda n: "")
+    R.pr_live_check = lambda n: (True, "LIVE: LIVE-CHECK ok on main")
+    R.live_proof_retry = lambda: (None, "")
+    R.RUNS.mkdir(parents=True, exist_ok=True)
+    (R.RUNS / "stats.jsonl").write_text(json.dumps({"event": "review_pass", "issue": 701, "ts": CLOCK[0] - 3600}) + "\n", encoding="utf-8")
+    review_log.record(88, "a" * 40, "opus", "medium", "review", "pass", R.RUNS)
+    minutes(5)
+    assert not (R.RUNS / "701").exists() or not (R.RUNS / "701" / "worker1.out").exists(), "a worker was started for merged work"
+    assert not WORLD.workers(), WORLD.workers()
+    assert closed == [701], f"the after-merge step did not close it: {closed}; {alarm_keys()} {WORLD.notes}"
+    assert not R.starts.count(701)
+
 def stale_brake():
     """#5498 (23 Dec): the reading goes stale while the pace is far ahead: the pace brake never takes a decision without a reading to 0."""
     for n in steady(): WORLD.finish(n)
@@ -360,6 +391,20 @@ def groom_waits():
     hours(25); assert not idle(), f"the 26 h did not start over when the wait ended: {idle()}"
     hours(3); assert len(idle()) == 1, f"a job that stopped must still alarm once: {idle()}"
 
+def groom_comment():
+    """#5570 (24 Dec, task 5565): a cloud groom worker posts its list and says DONE a minute later; the close check reads the list, not the watchdog's older snapshot."""
+    WORLD.issues[707] = {"number": 707, "labels": ["manual", "pack"], "title": "Find work: groom the backlog", "body": "", "comments": []}
+    minutes(1)                                                   # the watchdog's snapshot: no worker comment yet
+    said = "Made ready-for-agent: #2540 #5356"                    # posted now, by no write of this PC: nothing marks the issue dirty
+    subprocess.run = lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, 0, json.dumps([{"body": said}]), "")   # GitHub (REST)
+    R.gh, R.run = REAL_GH, REAL_RUN
+    assert __import__("findwork").groom_close_ok(R.groom_comments(707)), "the close check read an old comment list"
+
+def net_blip():
+    """#5596 (24 Dec): one cloud start fails with 'read ECONNRESET': work is ready and lanes are free, so workers run again within minutes, not after 1 h."""
+    R.record_refusal(701, "read ECONNRESET")
+    minutes(6); working("after one network reset")
+
 def locked_state_file():
     """#3613 (24 Dec): Windows locks state files. owner_q's save waits out a lock past 5 tries; a lock that never goes on the inspector's read
     position does not kill its waiter, and the queued line is still handed out."""
@@ -373,7 +418,8 @@ def locked_state_file():
     try:
         OQ._save({"issue": 7, "posted": []})
         Q.read(R.RUNS); assert Q.hold("inspector", "[watchdog>inspector ALARM m1] one", R.RUNS)
-        assert len(Q.wait(R.RUNS, timeout_s=60, sleep=lambda s: None)) == 1
+        got = Q.wait(R.RUNS, timeout_s=60, sleep=lambda s: None); Q.ack(got.pos, R.RUNS)
+        assert len(got) == 1 and Q.read(R.RUNS) == got, got
     finally: os.replace = real
     assert OQ._state()["issue"] == 7 and not WORLD.alarms, (OQ._state(), WORLD.alarms)
 
@@ -394,6 +440,123 @@ def park_loop():
     assert parks == [n], parks
     working("one parked task does not stop the others")
 
+def moot_fix_round():
+    """#5600 (24 Dec): a tool test ran over its time limit once, the pre-check asked for a fix, the fix round had nothing to change and the task was marked STUCK.
+    With CI green on the same head the run goes to review; with CI still red it does not."""
+    R.head_oid_live = lambda pr: "a" * 40
+    R.wait_tools_green = lambda *a, **k: "green"
+    R.cur_repo = lambda: "o/r"
+    for ci, want in (("SUCCESS", True), ("FAILURE", False)):
+        R.pr_rest.view = lambda *a, ci=ci, **k: (0, json.dumps({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": ci}]}))
+        got = R.fix_moot(706, 9, R.precheck.verdict_text(["CI check failed: tools"]), "RESULT: DONE", "", "a" * 40)
+        assert got is want, (ci, got)
+    steady(); working("the other work goes on")
+
+def red_main_same_file():
+    """#5576 (23 Dec): the one-line fix of a red main waited for a running task on the same file. It starts at once."""
+    n, other = steady()[:2]
+    body = WORLD.issues[n]["body"] = "edit tools/x.py\n\n## Acceptance\n- [ ] `x` ends with y\n"
+    WORLD.issues[799] = {**WORLD.issues[n], "number": 799, "labels": ["ready-for-agent", "pack", "P0", "main-red"], "body": body}
+    WORLD.finish(other)      # one lane is free; the task on the same file still runs
+    minutes(3)
+    assert 799 in WORLD.workers() and n in WORLD.workers(), f"the red-main fix waits: {WORLD.workers()}"
+
+
+def waiting_same_file():
+    """#5670 (24 Dec): 1 lane coded of 7-9 while ready tasks waited for the files of finished runs that only waited for review / merge."""
+    n, other = steady()[:2]
+    body = WORLD.issues[n]["body"] = "edit tools/x.py\n\n## Acceptance\n- [ ] `x` ends with y\n"
+    WORLD.issues[799] = {**WORLD.issues[n], "number": 799, "labels": ["ready-for-agent", "pack", "P0"], "body": body}
+    WORLD.finish(other); minutes(3)
+    assert 799 not in WORLD.workers(), f"a coding run keeps its files: {WORLD.workers()}"
+    R.mark_pass(n, kick=lambda: None); minutes(3)
+    assert 799 in WORLD.workers(), f"the waiting run still holds its file: {WORLD.workers()}"
+
+
+def server_tab():
+    """#5660 (24 Dec): on a server without the herdr app the watchdog restarted the inspector with no herdr.space label: the owner lost its tab on the PC."""
+    import quiet
+    quiet.has_desktop, ran = (lambda *a, **k: False), []
+    R.hc = lambda *a, **k: (ran.append(a), (0, ""))[1]
+    R.CFG.update(herdr_app="/no/such/herdr-app", main_checkout=tempfile.mkdtemp(prefix="main-test-"), inspector_handoff=str(Path(tempfile.mkdtemp(prefix="hand-test-")) / "h.md"), show_sessions=["inspector"])
+    with contextlib.redirect_stdout(io.StringIO()):
+        W.check_control([{"name": "inspector", "state": "finished", "address": "s/1"}])
+    starts_ = [a for a in ran if a[0] == "run" and "inspector" in a]
+    assert len(starts_) == 1 and "herdr.space=factory" in starts_[0], ran
+    assert not alarm_keys(), alarm_keys()
+
+def canary_old_failures():
+    """#5666 (24 Dec, #653): the rolling canary kept the failed attempts of earlier runs: every later run was refused at pick (rule 11)."""
+    import canary as C
+    os.environ["HYGIENE_GROOM"] = "on"
+    R.CANARY_SLOT = 1                        # as config.toml: the canary has its own slot, not a normal lane (#910)
+    steady()
+    with open(R.RUNS / "stats.jsonl", "a", encoding="utf-8") as f:
+        for k in (3, 2, 1): f.write(json.dumps({"event": "blocked", "why": "stuck", "issue": 799, "ts": CLOCK[0] - k * 3600}) + "\n")
+    canary = {**WORLD.issues[701], "number": 799, "title": C.TITLE, "labels": C.LABELS.split(",")}
+    WORLD.issues[799] = canary
+    minutes(3); assert 799 not in WORLD.workers(), "rule 11 refuses the pick"
+    def gh(cmd, env=None):
+        if cmd[:3] == ["gh", "issue", "list"]: return 0, json.dumps([{"number": 799, "title": C.TITLE, "state": "CLOSED", "labels": canary["labels"]}])
+        return 0, ""
+    assert C._open(gh, {}, CLOCK[0], "test", lambda m: None), "the new run opens"
+    minutes(5); assert 799 in WORLD.workers(), f"the new canary run is still refused: {WORLD.workers()}"
+    assert not alarm_keys(), alarm_keys()
+
+def rebuilt_from_main():
+    """#5425 (23 Dec): a reviewed PR rebuilt from main waited for the unmerged parent of its first try, until someone noticed. It takes its merge step; a really stacked one waits."""
+    steady()
+    parent, shas = "a" * 40, {31: ["c" * 40], 32: ["a" * 40, "d" * 40], 30: ["a" * 40]}
+    def gh(*a, **k):
+        if a[:2] == ("issue", "view"): return 0, json.dumps({"state": "OPEN", "labels": []})
+        if a[:2] == ("pr", "view"): return 0, json.dumps({"state": "OPEN", "headRefName": "lane/790", "body": ""})
+        path = a[1].partition("?")[0] if a[0] == "api" else ""
+        if "/compare/" in path: return 0, "diverged" if path.endswith("c" * 40) else "ahead"
+        if "/pulls/" not in path: return WORLD.gh(*a, **k)
+        pr = int(path.split("/pulls/")[1].split("/")[0])
+        if path.endswith("/commits"): return 0, json.dumps([{"sha": s} for s in shas[pr]])
+        return 0, json.dumps({"body": "", "commits": len(shas[pr]), "head": {"ref": f"lane/{pr + 760}", "sha": shas[pr][-1]}, "base": {"ref": "main"}})
+    prs = {n: {"pr": pr, "sha": shas[pr][-1], "mergeable": "MERGEABLE", "verdict": "VERDICT: PASS", "test": "TEST: PASS"} for n, pr in ((791, 31), (792, 32))}
+    R.gh, R.resume_lookup, R.pr_waits = gh, prs.get, lambda n, *a, **k: R.stack_waits(n, prs.get(n))
+    for n in prs:
+        WORLD.issues[n] = {**WORLD.issues[701], "number": n, "labels": ["ready-for-agent", "pack", "P0"]}
+        (R.RUNS / str(n)).mkdir(exist_ok=True); (R.RUNS / str(n) / "stacked_on").write_text(json.dumps({"790": {"pr": 30, "sha": parent}}), encoding="utf-8")
+    for n in WORLD.workers(): WORLD.finish(n)
+    minutes(5)
+    assert 791 in WORLD.workers() and 792 not in WORLD.workers(), WORLD.workers()
+
+def cut_prompt():
+    """#5686 (24 Dec): on the Linux server every worker prompt lost its middle (Acceptance proofs, LIVE-CHECK) to the Windows line limit."""
+    import remote
+    prompt, sent = R.remote_worker_prompt(701, "pack"), []
+    remote.MAX_CMD_CHARS = remote.default_cmd_chars("posix")
+    remote.launch(701, prompt, ".", run=lambda c, env=None: (sent.append(c), (0, ""))[1])
+    task = next(c for c in sent if "run" in c)[-1]
+    assert remote.one_line(prompt.replace('"', "'")) in task and "left out" not in task, task[:200]
+
+def broken_merge():
+    """#5689: a merged file that does not import: the running watchdog keeps ticking (and beating); it used to skip every tick."""
+    stamp, ticks = iter([{"a.py": 1}, {"a.py": 2}]), []
+    def broken(*a, **k): raise ImportError("no module named x")
+    W.stamps, W.reload_all, W.tick = lambda *a: next(stamp), broken, lambda: ticks.append(1)
+    W.loop(True)
+    assert ticks == [1], "the reload failed and the tick was skipped: the beat stops"
+
+def flicker_alarm():
+    """#5700 (24 Dec): STOPPED and IDLE go off and on in turns all day: the watchdog's governor-agent step wakes the model once for each, not at every return."""
+    import gov_agent as A
+    woken = []
+    def spawn(why):      # the real run, with a fake model, in this process
+        woken.append(why)
+        A.run(why, R.RUNS, R.CFG, CLOCK[0], asker=lambda t, c: (True, '{"actions": [], "expect": {}}'), tell=lambda t: None)
+    A._spawn = spawn
+    W.importlib.reload = lambda m: m      # the step reloads gov_agent, which would drop the fake model
+    steady()
+    for hour in range(12):
+        CLOCK[0] += 3600; WORLD.usage()
+        (R.RUNS / "usage_alarms.json").write_text(json.dumps({"active": ["IDLE" if hour % 2 else "STOPPED"]}), encoding="utf-8")
+        W.gov_agent_tick()
+    assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")

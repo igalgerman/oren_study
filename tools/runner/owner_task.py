@@ -6,6 +6,7 @@ Scope and revert rules are the fast path's (fast_path.py, docs/agents/flow-runne
 Pure functions with injected effects (test_owner_task.py); log: .runs/owner_task.log (one line per run, usage unknown = 'unknown', never 0)."""
 import localcfg, no_lane as NL
 import model_pins
+import lean_start   # #5717
 import term_adapter as TA
 import json, os, re, sys, time
 from pathlib import Path
@@ -60,14 +61,15 @@ def note_who(issue, model, effort, logpath=None):
     try: import providers; providers.note_record(issue, "worker", {"provider": "claude", "mode": "local", "model": model, "effort": effort}, runs=Path(logpath).parent if logpath else RUNS)
     except Exception: pass
 
-def spawn_cmd(hc, issue, task, where, cwd, space="", model="sonnet", effort="medium"):
+def spawn_cmd(hc, issue, task, where, cwd, space="", model="sonnet", effort="medium", lean=None):
     """The herdr command: a named terminal running an interactive Claude whose first message is the task. Cloud: no terminal (a link instead).
     space = Herdr space id: without the herdr.space label the terminal is only in `hc ls`, not in the owner's window (#2791).
+    lean = the #5717 launch flags (lean_start.flags), None = read them now.
     Only flags of `hc run` (hc_run_help.txt, test_owner_task.py)."""
     if where != "local": return None
     first = first_line(task) + f" (issue #{issue}; branch lane/{issue}; commit with 'Fast-path: #{issue}' only for runner/tooling; open a PR, never merge; once its review PASS and CI are green run 'python3 tools/runner/card_now.py <pr>' once: merge card or approver now, #4865)" + KEEP_GOING + progress_note(issue)
     return model_pins.pin([hc, "run", "--bg", "--outlive-parent", "--no-parent", "--name", term_name(issue), "--cwd", str(cwd), "--label", "role=owner-worker",
-            *(["--label", f"herdr.space={space}"] if space else []), "claude", "--model", model, *(["--effort", effort] if effort else []), first])      # #4513: the exact model + effort of the request; #5108: always named
+            *(["--label", f"herdr.space={space}"] if space else []), "claude", "--model", model, *(["--effort", effort] if effort else []), *(lean_start.flags("owner-task") if lean is None else lean), first])      # #4513: the exact model + effort of the request; #5108: always named
 
 def _run(cmd, timeout=30):
     """#4996: the default command runner: a seam argv (term_adapter.CMD) goes to runner.hc, anything else (herdr-app) to runner.run. -> (rc, out)."""
@@ -641,7 +643,7 @@ def main(argv=None):
         run = _run
         space = recover.pick_space(recover.spaces(R), recover.control_space(R))     # #2791: the main space, where the owner is
         ok, line = start(o.task, o.quote, o.where, src, F._owner_id(), mk, run, request=request_from_args(o.model, o.effort, o.urgency, o.task),
-                      ls=lambda: run([TA.CMD, "ls"])[1], space=space, show=lambda n: show_tab(n, R.HERDR_APP, run), tab=not o.no_tab,
+                      ls=lambda: run([TA.CMD, "ls"])[1], space=space, show=lambda n: show_tab(n, R.HERDR_APP, run), tab=not o.no_tab and Path(R.HERDR_APP).exists(),      # #5660: a server has no herdr app, so no tab to name
                       label=lambda n, add: R.gh("issue", "edit", str(n), "--add-label", ",".join(add)))
         print(line); return 0 if ok else 2
     print(main.__doc__); return 2

@@ -259,16 +259,30 @@ const JH={'content-type':'application/json','cache-control':'no-store'};
    data (copied to D1 on read); writes: D1 only. No D1 binding (tests, old deploys) = plain KV. Tables: saves(id,data,updated),
    tts_audio(key,bin,created), meta(k,v) for counters and settings. */
 const isId=k=>/^[a-f0-9]{32}$/.test(k);const tbl=k=>isId(k)?'saves':/^tts:/.test(k)?'tts_audio':'meta';
-const TC={saves:['id','data'],tts_audio:['key','bin'],meta:['k','v']};let dbReady=false;
-async function dbInit(env){if(dbReady||!env.DB.exec)return;await env.DB.exec("CREATE TABLE IF NOT EXISTS tts_audio(key TEXT PRIMARY KEY,bin BLOB,created INTEGER);CREATE TABLE IF NOT EXISTS saves(id TEXT PRIMARY KEY,data TEXT,updated INTEGER);CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT);");dbReady=true;}
+const TC={saves:['id','data'],tts_audio:['key','bin'],meta:['k','v']};
+const CLIPS="CREATE TABLE IF NOT EXISTS tts_audio(key TEXT PRIMARY KEY,bin BLOB,created INTEGER);";
+const dbReady=new WeakSet();
+async function dbInit(env){if(dbReady.has(env.DB)||!env.DB.exec)return;await env.DB.exec(CLIPS+"CREATE TABLE IF NOT EXISTS saves(id TEXT PRIMARY KEY,data TEXT,updated INTEGER);CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT);");dbReady.add(env.DB);}
+/* #5789 the recorded clips live in their own D1 databases (bindings VOICE1, VOICE2; the game database was almost at the free 500 MB). A clip goes to the database
+   its key picks; a read falls back to the game database until /api/tts/move has moved it. No bindings (previews, tests, old deploys) = the game database, as before.
+   VOICE_FULL: a voice database this big gets no new clip. */
+const VOICE_LIMIT=500e6,VOICE_FULL=450e6;
+const voiceDbs=env=>env.DB&&env.VOICE1&&env.VOICE2?[env.VOICE1,env.VOICE2]:null;
+const voiceOf=(env,k)=>{const v=voiceDbs(env);return v?v[parseInt(k.slice(4,6),16)&1]:null;};
+const voiceReady=new WeakSet();
+async function voiceInit(db){if(voiceReady.has(db)||!db.exec)return;await db.exec(CLIPS);voiceReady.add(db);}
+const dbSize=async db=>+((await db.prepare('SELECT 1 AS x').all()).meta||{}).size_after||0;
+const storeFull=async(env,k)=>{const v=voiceOf(env,k);return !!v&&await dbSize(v)>=VOICE_FULL;};
 const toAB=b=>b instanceof ArrayBuffer?b:Array.isArray(b)?new Uint8Array(b).buffer:ArrayBuffer.isView(b)?b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength):b;
-async function dbPut(env,k,v){await dbInit(env);const t=tbl(k),c=TC[t];
- await env.DB.prepare('INSERT INTO '+t+'('+c[0]+','+c[1]+(t==='meta'?'':','+(t==='saves'?'updated':'created'))+') VALUES(?,?'+(t==='meta'?'':',?')+') ON CONFLICT('+c[0]+') DO UPDATE SET '+c[1]+'=excluded.'+c[1])
+async function dbPut(env,k,v){await dbInit(env);const t=tbl(k),c=TC[t];let db=env.DB;
+ const vdb=t==='tts_audio'?voiceOf(env,k):null;if(vdb){await voiceInit(vdb);db=vdb;}
+ await db.prepare('INSERT INTO '+t+'('+c[0]+','+c[1]+(t==='meta'?'':','+(t==='saves'?'updated':'created'))+') VALUES(?,?'+(t==='meta'?'':',?')+') ON CONFLICT('+c[0]+') DO UPDATE SET '+c[1]+'=excluded.'+c[1])
   .bind(...(t==='meta'?[k,String(v)]:[k,t==='tts_audio'?toAB(v):String(v),Date.now()])).run();}
 async function kvGet(env,k,type){
  if(!env.DB)return env.SAVES.get(k,type);
  await dbInit(env);const t=tbl(k),c=TC[t];
- const r=await env.DB.prepare('SELECT '+c[1]+' FROM '+t+' WHERE '+c[0]+'=?').bind(k).first();
+ const vdb=t==='tts_audio'?voiceOf(env,k):null;if(vdb)await voiceInit(vdb);
+ let r=null;for(const db of vdb?[vdb,env.DB]:[env.DB]){r=await db.prepare('SELECT '+c[1]+' FROM '+t+' WHERE '+c[0]+'=?').bind(k).first();if(r&&r[c[1]]!=null)break;}
  if(r&&r[c[1]]!=null){const x=r[c[1]];return type==='arrayBuffer'?toAB(x):type==='json'?JSON.parse(x):x;}
  const o=await env.SAVES.get(k,type==='arrayBuffer'?'arrayBuffer':undefined);
  if(o!=null){try{await dbPut(env,k,o);}catch(e){}return type==='json'?JSON.parse(o):o;}
@@ -429,7 +443,7 @@ async function evlog(req,env,u){const now=Date.now();
 const TTS_CAP=950000;const TTS_FREE=1000000,TTS_MARGIN=50000,TTS_STOP=Math.min(TTS_CAP,TTS_FREE-TTS_MARGIN);const GAME_VOICE='he-IL-Chirp3-HD-Kore',GAME_RATE=0.9;const VOICES=/^(he-IL-((Standard|Wavenet)-[A-D]|Chirp3-HD-[A-Za-z]+)|en-US-Chirp3-HD-[A-Za-z]+)$/;
 async function sha(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
 async function tts(req,env,u){if(u.pathname==='/api/tts/stats')return vstats(req,env,u);if(!env.GOOGLE_TTS_KEY)return new Response('{"ok":false,"why":"no key"}',{status:503,headers:JH});
- if(u.pathname==='/api/tts/status')return J({ok:true,ver:await ttsVer(env),d1:!!env.DB});/* the game adds &k=ver to its audio URLs: a bump = fresh audio everywhere */
+ if(u.pathname==='/api/tts/status')return J({ok:true,ver:await ttsVer(env),d1:!!env.DB,size:u.searchParams.has('size')&&env.DB?await sizes(env):undefined});/* #5789 size: the daily 80 percent alarm (tools/runner/d1_meter_tick.py) *//* the game adds &k=ver to its audio URLs: a bump = fresh audio everywhere */
  if(u.pathname==='/api/tts/ver'&&req.method==='POST'){/* #2088 header only: x-admin-key = DIAG_KEY (like /api/diag); unset or wrong = 401, the version stays */if(!env.DIAG_KEY||(await sha(req.headers.get('x-admin-key')||''))!==(await sha(env.DIAG_KEY)))return J({error:'unauthorized'},401);const v=(await ttsVer(env,true))+1;await kvPut(env,'ttsver',String(v));verV=v;verAt=Date.now();return J({ok:true,ver:v});}
  if(u.pathname==='/api/tts/gm'){if(!env.GEMINI_KEY)return new Response('{"ok":false,"why":"no GEMINI_KEY"}',{status:503,headers:JH});const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=200',{headers:{'x-goog-api-key':env.GEMINI_KEY}});const j=await r.json();return new Response(JSON.stringify((j.models||[]).map(m=>m.name).filter(n=>/gemini/.test(n))),{status:r.status,headers:JH});}
  if(u.pathname==='/api/tts/verify'&&req.method==='POST'){/* Gemini listens to the stored audio and reports pronunciation */
@@ -516,6 +530,7 @@ step();</script></html>`;
  if(u.pathname.startsWith('/api/tts/listen'))return listen(req,env,u);
  if(u.pathname==='/api/tts/try'){const t=(u.searchParams.get('t')||'').slice(0,400).trim(),v=u.searchParams.get('v')||GAME_VOICE,rt=Math.min(1.3,Math.max(.7,+u.searchParams.get('r')||GAME_RATE));if(!t||!VOICES.test(v))return J({error:'bad request'},400);return tryTts(env,t,v,rt);}
  if(u.pathname==='/api/tts/pregen')return pregen(req,env);
+ if(u.pathname==='/api/tts/move')return move(req,env,u);
  if(u.pathname==='/api/tts/queue')return queue(req,env);
  if(u.pathname==='/api/tts/list')return list(req,env);
  if(u.pathname==='/api/tts/en')return enPage();
@@ -524,6 +539,8 @@ step();</script></html>`;
  const key=await ttsKey(voice,rate,text);
  const hit=await kvGet(env,key,'arrayBuffer');if(hit)return new Response(hit,{headers:AH});
  if(req.headers.get('x-cache-only'))return new Response('{"ok":false,"why":"not made yet"}',{status:404,headers:JH});/* "download all voices" never creates new sentences */
+ if(req.headers.get('x-walk'))return noClip('walk');/* #5789 the automatic walks (ci/tour.js, screens.js, canary.js) meet new random sentences after every deploy: they add none */
+ if(await storeFull(env,key))return noClip('full');
  const du=await dayUsed(env);if(du>=dayBudget(env))return overBudget();
  const bin=await synth(env,voice,rate,text);if(!bin.length)return synthFail(bin);
  await kvPut(env,key,bin);
@@ -599,6 +616,7 @@ async function fix(req,env){if(req.method==='GET')return J(await fixWords(env,tr
  for(const k in words){if(words[k]===null){if(k in W){delete W[k];changed=true;}}else if(W[k]!==words[k]){W[k]=words[k];changed=true;}}
  if(changed){await kvPut(env,'ttsfixw',JSON.stringify(W));fxW=W;fxAt=Date.now();}
  const sent=v.startsWith('he-')?await fixText(env,heNum(noEmoji(t)),only):noEmoji(t);
+ if(await storeFull(env,await ttsKey(v,rate,t)))return noClip('full');
  const bin=await synth(env,v,rate,t,only);if(!bin.length)return synthFail(bin);
  await kvPut(env,await ttsKey(v,rate,t),bin);await dayPut(env,du+1);
  return J({ok:true,sent,changed,words:Object.keys(W).length});}
@@ -641,12 +659,38 @@ async function pregen(req,env){if(req.method!=='POST')return new Response('{"err
  for(const x of L){const c=qClean(x);if(c==null){out.push(typeof x==='string'||!x.t.trim()?'empty':'bad voice');continue;}const i=qItem(c),text=i[0],voice=i[1],rate=+i[2];
   const key=await ttsKey(voice,rate,text);
   if(await kvGet(env,key,'arrayBuffer')){out.push('hit');continue;}
+  if(await storeFull(env,key)){out.push('full');continue;}
   if(du+made>=bgBudget(env)){out.push('budget');continue;}
   const bin=await synth(env,voice,rate,text);if(!bin.length){out.push(bin.why?(bin.why==='monthly cap'?'cap':'counter'):'google '+bin.status);if(!bin.why&&bin.status>=500)break;continue;}/* #4077 a Google 5xx (or a throw = 502) stays counted: stop the batch, no later text is sent or listed */
   await kvPut(env,key,bin);made++;out.push('new');}
  if(made)await dayPut(env,du+made);
  return new Response(JSON.stringify({ok:true,res:out,used:await ttsUsed(env),cap:TTS_CAP}),{headers:JH});}
 const J=(o,s)=>new Response(JSON.stringify(o),{status:s||200,headers:JH});
+/* no new clip (a walk, or a full store): 429, the game uses the browser voice */
+const noClip=why=>new Response('{"ok":false,"why":"'+(why==='walk'?'walk':'voice store full')+'"}',{status:429,headers:{...JH,'x-voice':why}});
+async function sizes(env){const v=voiceDbs(env)||[];return {main:await dbSize(env.DB),voice:await Promise.all(v.map(dbSize)),limit:VOICE_LIMIT};}
+/* #5789 POST /api/tts/move?after=<key>: a few clips of the game database are copied to their voice database, the copy is read back, and only a matching one
+   is removed from the game database (a copy that differs is removed from the voice database instead). A newer clip already there (made after the change)
+   is kept and replaces the old one, as a new recording always did. Only tts_audio, no COUNT. Small batches: D1 allows 50 queries a call and the free plan
+   10 ms CPU; MOVE_DAY a day, the 100k row writes a day are shared with the saves. Caller: ci/deploy_ci.py voicemove. */
+const MOVE_N=8,MOVE_DAY=4000;
+const sameBytes=(a,b)=>{const x=new Uint8Array(a),y=new Uint8Array(b);return x.length===y.length&&x.every((n,i)=>n===y[i]);};
+async function move(req,env,u){if(req.method!=='POST')return J({error:'method'},405);
+ const v=voiceDbs(env);if(!v)return J({ok:false,why:'no voice databases'});
+ await dbInit(env);for(const d of v)await voiceInit(d);
+ const day='voicemove:'+today(),used=+((await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind(day).first())||{}).v||0;
+ const n=Math.min(MOVE_N,Math.max(1,+u.searchParams.get('n')||MOVE_N),MOVE_DAY-used);
+ if(n<=0)return J({ok:true,moved:0,bad:0,more:false,why:'daily'});
+ const rows=(await env.DB.prepare('SELECT key,bin,created FROM tts_audio WHERE key>? ORDER BY key LIMIT ?').bind(u.searchParams.get('after')||'',n).all()).results;
+ let moved=0,bad=0;
+ for(const r of rows){if(r.bin==null){bad++;continue;}
+  const to=voiceOf(env,r.key),src=toAB(r.bin);
+  await to.prepare('INSERT INTO tts_audio(key,bin,created) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET bin=excluded.bin,created=excluded.created WHERE COALESCE(excluded.created,0)>=COALESCE(tts_audio.created,0)').bind(r.key,src,r.created).run();
+  const c=await to.prepare('SELECT bin,created FROM tts_audio WHERE key=?').bind(r.key).first();
+  if(c&&c.bin!=null&&(c.created>r.created||sameBytes(toAB(c.bin),src))){await env.DB.prepare('DELETE FROM tts_audio WHERE key=?').bind(r.key).run();moved++;}
+  else{bad++;await to.prepare('DELETE FROM tts_audio WHERE key=? AND created IS ?').bind(r.key,r.created).run();}}
+ if(rows.length)await env.DB.prepare('INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=CAST(CAST(v AS INTEGER)+CAST(excluded.v AS INTEGER) AS TEXT)').bind(day,String(rows.length)).run();
+ return J({ok:true,moved,bad,last:rows.length?rows[rows.length-1].key:'',more:rows.length===n});}
 /* #36 voice stats: the game counts every spoken sentence per day by voice (google / claude / browser) and records each use of the
    browser voice with its reason; it POSTs them in one batch (a beacon, text/plain, also from the Claude artifact) about once a minute.
    Kept per day in 'vstat:YYYY-MM-DD' = {n:{google,claude,browser},r:{reason:n},ev:[last 50]}. GET = the parent's page, ?json = data. */
@@ -700,7 +744,7 @@ async function qRun(env){if(!env.GOOGLE_TTS_KEY)return;const now=Date.now();if(n
  for(const x of s.q){if(made>=QN||s.n>=QDAY||looked>=4*QN)break;looked++;const i=qItem(x),t=i[0],v=i[1],r=+i[2];
   const key=await ttsKey(v,r,t);
   if(await kvGet(env,key,'arrayBuffer')){done.add(qId(x));continue;}
-  if(du+made>=bgBudget(env))break;
+  if(du+made>=bgBudget(env)||await storeFull(env,key))break;
   const bin=await synth(env,v,r,t);if(!bin.length){if(bin.why)break;if(bin.status===400)done.add(qId(x));else break;continue;}/* cap or counter: stop; 400: Google will never make it */
   await kvPut(env,key,bin);made++;s.n++;done.add(qId(x));}
  if(made)await dayPut(env,du+made);

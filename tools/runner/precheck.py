@@ -10,6 +10,7 @@ Checks (all from `gh pr view --json isDraft,labels,body,files,statusCheckRollup`
   6. (#5282) at most 10 changed files (tests, docs and built files not counted), else a `Cannot split: <why>` line in the PR body
   7. (#5282) a proof line in the PR body for each `## Acceptance` point of the issue (`new_fails`; LIVE points are proven after the merge)
   6 and 7 follow config `precheck_new`: "log" (default: the would-be refusal is only recorded, stats event precheck_would), "on" (refused) or "off".
+#5349: when the only finding is a closing word where `Refs` is needed (rule 4), the runner rewrites the word itself (`refs_rewrite`) and reviews; no fix round.
 Config: `precheck = false` switches it off. `python3 tools/runner/precheck.py <pr-json-file> <issue>` or `--pr <n> <issue>` (#2455, the worker's own check) prints the result (exit 0 pass, 1 fail)."""
 import json, re, sys
 from pathlib import Path
@@ -33,6 +34,11 @@ def tests_pending(pr):
     for c in pr.get("statusCheckRollup") or []:
         if (c.get("name") or c.get("context")) in TEST_CHECKS and (c.get("status") or c.get("state") or "").upper() not in DONE: return True
     return False
+
+def ci_green(pr):
+    """Pure (#5600): True when a test check of the head (TEST_CHECKS) succeeded, none is still running and no check failed. No check read = not green."""
+    ran = any((c.get("name") or c.get("context")) in TEST_CHECKS and (c.get("conclusion") or c.get("state") or "").upper() == "SUCCESS" for c in pr.get("statusCheckRollup") or [])
+    return ran and not tests_pending(pr) and not failed_names(pr)
 
 def review_gate(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log"):
     """Pure (#3676, cheap gates first): may a reviewer start on this head? -> ('fix', FIX text) a red check or a failed rule goes to the worker, no reviewer;
@@ -164,6 +170,15 @@ def check(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log"):
     if any((l.get("name") if isinstance(l, dict) else l) == "blocked" for l in pr.get("labels") or []): out.append("the PR has the `blocked` label")
     if new == "on": out += new_fails(pr, info)
     return out
+
+def refs_rewrite(pr, issue, info, max_lines=DEFAULT_MAX_LINES, new="log"):
+    """Pure (#5349): the PR body with the closing word(s) of `issue` turned into `Refs`, only when that fixes the ONLY finding of check(); else None.
+    Only a word standing right before the reference is rewritten, so another issue's `Fixes` is never touched."""
+    if len(check(pr, issue, max_lines, info, new)) != 1: return None
+    old = pr.get("body") or ""
+    ref = r"(?:[\w.-]+/[\w.-]+)?#%d\b|https://github\.com/[\w.-]+/[\w.-]+/issues/%d\b" % (int(issue), int(issue))
+    body = re.sub(r"(?i)\b(?:fix(?:es|ed)?|close[sd]?|resolve[sd]?)\b[ \t]*:?[ \t]*(?=%s)" % ref, "Refs ", old)
+    return body if body != old and not check({**pr, "body": body}, issue, max_lines, info, new) else None
 
 def verdict_text(fails):
     """The text that goes back to the worker in place of a review (same shape as a RED review, so the normal FIX loop runs)."""

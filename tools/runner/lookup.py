@@ -1,5 +1,5 @@
-"""#4801 One look-up step: `python tools/runner/lookup.py <n> [--json]` (repo = the current checkout's).
-Prints in ONE step: the issue (title, state, labels, Acceptance list, last 3 comments' first lines), its open PR (number, short head sha, draft,
+"""#4801 One look-up step: `python tools/runner/lookup.py <n> [--full | --json]` (repo = the current checkout's).
+Prints in ONE step: the issue (title, state, labels, the Acceptance list as a count, the last comment's first line; #5674: --full = the whole list and the last 3 comments), its open PR (number, short head sha, draft,
 mergeable, CI checks green/red/pending with failed names, the last VERDICT line) and the issue's last 5 runner events (.runs/stats.jsonl).
 Read-only, REST only (gh api, no GraphQL): 2 calls for an issue, 4 more when it has an open PR. `n` may also be a PR number.
 Comments of untrusted authors are hidden (counted). Replaces many `gh issue view` / `gh pr view` calls (control-cut-4780 item 4)."""
@@ -77,7 +77,7 @@ def events(n, path=None, k=5):
 def collect(n, api=gh_api, log=None):
     iss = api("repos/{owner}/{repo}/issues/%d" % n)
     com = api("repos/{owner}/{repo}/issues/%d/comments?per_page=100" % n)
-    d = {"number": n, "title": iss.get("title", ""), "state": iss.get("state", ""), "is_pr": "pull_request" in iss,
+    d = {"number": n, "title": iss.get("title", "") if trust.ok(iss) else "[title hidden]", "state": iss.get("state", ""), "is_pr": "pull_request" in iss,
          "labels": [l.get("name", "") if isinstance(l, dict) else l for l in iss.get("labels", [])],
          "acceptance": acceptance(iss.get("body")) if trust.ok(iss) else ["[body hidden: written by an untrusted author]"], "comments": last_comments(com), "hidden_comments": trust.hidden(com), "pr": None, "events": events(n, log)}
     pr = None
@@ -94,10 +94,14 @@ def collect(n, api=gh_api, log=None):
                    "checks": checks_summary(runs), "verdict": last_verdict(pcom)}
     return d
 
-def render(d):
+def render(d, full=False):
+    """#5674: short by default (the Acceptance list as a count, the newest comment); full = the whole list and the last comments."""
     L = ["#%d %s [%s]%s" % (d["number"], d["title"], d["state"], " (a PR)" if d["is_pr"] else ""), "labels: " + ", ".join(d["labels"])]
-    if d["acceptance"]: L += ["Acceptance:"] + ["  " + a for a in d["acceptance"]]
-    if d["comments"]: L += ["Last comments:"] + ["  %s: %s" % (c["user"], c["first"]) for c in d["comments"]]
+    acc, com = d["acceptance"], d["comments"]
+    pts = [a for a in acc if re.match(r"[-*]\s|\d+[.)]\s", a)]
+    if acc and (full or not pts): L += ["Acceptance:"] + ["  " + (a if full else first_line(a)) for a in (acc if full else acc[:1])]
+    elif acc: L.append("Acceptance: %d points, %d open (--full)" % (len(pts), sum(not re.match(r"[-*]\s+\[[xX]\]", a) for a in pts)))
+    if com: L += ["Last comments:" if full else "Last comment:"] + ["  %s: %s" % (c["user"], first_line(c["first"])) for c in (com if full else com[-1:])]
     p = d["pr"]
     if p:
         c = p["checks"]
@@ -111,10 +115,10 @@ def render(d):
 
 def main(argv):
     nums = [a for a in argv if a.isdigit()]
-    if len(nums) != 1 or any(a != "--json" and not a.isdigit() for a in argv):
-        print("usage: lookup.py <n> [--json]"); return 2
+    if len(nums) != 1 or any(a not in ("--json", "--full") and not a.isdigit() for a in argv):
+        print("usage: lookup.py <n> [--full | --json]"); return 2
     d = collect(int(nums[0]))
-    _emit(json.dumps(d, ensure_ascii=False, indent=1) if "--json" in argv else render(d))
+    _emit(json.dumps(d, ensure_ascii=False, indent=1) if "--json" in argv else render(d, "--full" in argv))
     return 0
 
 if __name__ == "__main__":
