@@ -2,8 +2,9 @@
 """#5321 (part of #5303) the daily encrypted backup of tools/backup/backup.py on the owner's Google Drive; the last 14 days are kept (#5490).
   python3 tools/backup/drive.py connect                 once: shows the backup size, asks, then signs in to Drive (a code typed on Google's page). Nothing is uploaded before this
   python3 tools/backup/drive.py upload                  makes, uploads and checks a backup now (the watchdog does this once a day by itself)
-  python3 tools/backup/drive.py restore --key PRIVATE_KEY [--to DIR] [--overwrite]
+  python3 tools/backup/drive.py restore --key PRIVATE_KEY [--to DIR] [--overwrite] [--copy NAME]
         fetches the newest checked backup and restores it as `backup.py restore` does. On a fresh machine this one command also signs in (--to DIR: no settings file yet)
+        When the newest copy is a held one (much smaller, see below) it stops and names both: --copy NAME takes the one you mean
   python3 tools/backup/drive.py test-restore --key PRIVATE_KEY     restores the newest backup to a temp folder, compares it with this machine, prints one line, removes the folder
 A new archive is uploaded, read back, compared and only then marked as checked; only after that are the copies more than 14 days older than it removed, so any failure
 removes nothing. Only files named the way this tool names them are removed.
@@ -15,12 +16,13 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import backup
+import backup, israel_time
 from backup import Refused, scrub
 
 TOKEN, STATE, PREFIX = "drive_token.json", "backup_drive.json", "factory-backup-"
 MADE = re.compile(re.escape(PREFIX) + r"\d{8}T\d{6}Z\.bin")      # exactly the names `upload` gives
 KEEP_S = 14 * 24 * 3600
+HOLD_PCT = 70      # files or bytes below this part of the last run that was not held = nothing is pruned
 SCOPE = "https://www.googleapis.com/auth/drive.file"
 OAUTH = "https://oauth2.googleapis.com"
 API = "https://www.googleapis.com/drive/v3/files"
@@ -96,18 +98,23 @@ def _call(what, method, url, auth, data=None, kind="application/json"):
 
 def backups(auth):
     """-> the backups on Drive, newest first."""
-    q = urllib.parse.urlencode({"q": f"name contains '{PREFIX}' and trashed = false", "orderBy": "createdTime desc", "pageSize": 100, "fields": "files(id,name,createdTime,appProperties)"})
+    q = urllib.parse.urlencode({"q": f"name contains '{PREFIX}' and trashed = false", "orderBy": "createdTime desc", "pageSize": 1000, "fields": "files(id,name,createdTime,appProperties)"})
     return [f for f in _json(_call("list the backups", "GET", f"{API}?{q}", auth)[1]).get("files", []) if f.get("name", "").startswith(PREFIX)]
 
 def download(auth, fid): return _call("read the backup", "GET", f"{API}/{fid}?alt=media", auth)[1]
 
 def delete(auth, fid): _call("remove a backup", "DELETE", f"{API}/{fid}", auth)
 
-def _created(f): return datetime.fromisoformat(f["createdTime"]).timestamp()     # Drive's clock, not this machine's
+def _created(f):
+    """Drive's clock, not this machine's. None = Drive did not say: such a copy is not old, and the new one of that kind makes nothing old."""
+    try: return datetime.fromisoformat(f["createdTime"]).timestamp()
+    except (KeyError, TypeError, ValueError): return None
+
+def checked_copies(auth): return [f for f in backups(auth) if (f.get("appProperties") or {}).get("checked") == "1"]
 
 def shrunk(counts, last):
-    """Pure: True when files or bytes are more than 30 % below the last checked run."""
-    return bool(last) and any(counts[k] * 10 < last[k] * 7 for k in ("files", "bytes"))
+    """Pure: True when files or bytes are more than 30 % below `last`."""
+    return bool(last) and any(counts[k] * 100 < last[k] * HOLD_PCT for k in ("files", "bytes"))
 
 def upload(now, last=None):
     """A new archive: made, uploaded, read back, marked checked; only then the copies more than 14 days older are removed, unless it shrank against `last`
@@ -120,33 +127,46 @@ def upload(now, last=None):
     if not headers.get("location"): raise Refused("Drive gave no upload address")
     fid = _json(_call("upload the backup", "PUT", headers["location"], auth, blob, "application/octet-stream")[1]).get("id")
     if not fid: raise Refused("Drive did not say which file it made")
+    held = shrunk(counts, last)
     try:
         if download(auth, fid) != blob: raise Refused("the copy read back from Drive differs from the one sent")
-        _call("mark the backup as checked", "PATCH", f"{API}/{fid}", auth, json.dumps({"appProperties": {"checked": "1"}}).encode())
+        _call("mark the backup as checked", "PATCH", f"{API}/{fid}", auth, json.dumps({"appProperties": {"checked": "1", **({"held": "1"} if held else {})}}).encode())
     except Refused:
         with contextlib.suppress(Refused): delete(auth, fid)
         raise
-    if shrunk(counts, last): return len(blob), counts, True
+    if held: return len(blob), counts, True
     with contextlib.suppress(Refused):          # the new one counts already; a left-over goes with the next good one
         found = backups(auth)
-        mine = next((_created(f) for f in found if f["id"] == fid), 0)      # not in the list: nothing is old enough
+        mine = next((_created(f) for f in found if f["id"] == fid), None) or 0      # not in the list: nothing is old enough
         for f in found:
-            if MADE.fullmatch(f["name"]) and _created(f) < mine - KEEP_S: delete(auth, f["id"])
+            if MADE.fullmatch(f["name"]) and (at := _created(f)) is not None and at < mine - KEEP_S: delete(auth, f["id"])
     return len(blob), counts, False
 
-def restore(key, to=None, overwrite=False):
+def pick(found, copy=None):
+    """Pure: the copy to restore. A held newest one (much smaller than the ones before it) is never taken without being named (#5260)."""
+    if not found: raise Refused("no checked backup on Drive")
+    if copy:
+        f = next((f for f in found if f["name"] == copy), None)
+        if not f: raise Refused(f"no checked backup {copy} on Drive; there are: {', '.join(f['name'] for f in found)}")
+        return f
+    full = next((f for f in found if not f["appProperties"].get("held")), None)
+    if full and full is not found[0]:
+        raise Refused(f"the newest backup {found[0]['name']} is much smaller than the last full one, {full['name']}: nothing was written; run again with --copy and the name of the one you mean")
+    return found[0]
+
+def restore(key, to=None, overwrite=False, copy=None, newest=False):
+    """newest: the newest checked copy, also a held one (the test restore)."""
     if not token_file().exists(): login()
-    try: public, pack = backup.settings()
+    try: public, pack = backup.settings(True)
     except Refused:
         if to is None: raise
         public, pack = scrub.HOME / backup.PUBLIC, {}
     auth = access()
-    newest = next((f for f in backups(auth) if (f.get("appProperties") or {}).get("checked") == "1"), None)
-    if not newest: raise Refused("no checked backup on Drive")
+    found = checked_copies(auth); one = pick(found[:1] if newest else found, copy)
     with tempfile.TemporaryDirectory() as tmp:
-        src = Path(tmp) / "newest"; src.write_bytes(download(auth, newest["id"]))
+        src = Path(tmp) / "newest"; src.write_bytes(download(auth, one["id"]))
         backup.restore(src, pack, key, to, overwrite, (scrub.HOME / backup.SETTINGS, public, scrub.names_file(), token_file()))
-    return newest["name"]
+    return one["name"]
 
 def test_restore(key):
     """-> (ok, the one line). A file with the packed time but other bytes is a mismatch; one written since the backup is not."""
@@ -155,7 +175,7 @@ def test_restore(key):
     if not token_file().exists(): login()       # before the output is hidden: the owner has to see Google's address and code
     with tempfile.TemporaryDirectory(prefix="test-restore-") as tmp:
         top = Path(tmp) / "r"
-        with contextlib.redirect_stdout(io.StringIO()): name = restore(key, top)
+        with contextlib.redirect_stdout(io.StringIO()): name = restore(key, top, newest=True)
         same = changed = gone = bad = 0
         for f in (p for p in top.rglob("*") if p.is_file()):
             entry, *rest = f.relative_to(top).parts
@@ -165,6 +185,7 @@ def test_restore(key):
             elif int(live.stat().st_mtime) == int(f.stat().st_mtime): bad += 1
             else: changed += 1
     n = same + changed + gone + bad; ok = bool(n) and not bad
+    if n == gone: return False, f"test restore: {name} opened with this key ({n} files), but this machine has none of its files: nothing to compare with"
     return ok, (f"test restore {'ok' if ok else 'FAILED'}: {n} files from {name}; {same} same as here, {changed} changed since, {gone} not here"
                 + (f", {bad} DIFFER although not written since" if bad else ""))
 
@@ -189,10 +210,10 @@ def note(st, now, counts, held):
 def checked(path, now, counts, held):
     st = _load(path); note(st, now, counts, held); _save(path, st)
 
-def held_line(last, now):
+def held_line(last, this):
     """Pure: the two runs in numbers. No file name: the left-out reasons are the fixed ones of backup.py."""
     def one(c): return f"{c['files']} files, {c['bytes']} bytes, left out: " + (", ".join(f"{w}: {n}" for w, n in c["left"].items()) or "none")
-    return f"last checked run: {one(last)}. This run: {one(now)}"
+    return f"last run that was not held: {one(last)}. This run: {one(this)}"
 
 def size_mb(say=lambda line: None):
     """-> MB of the listed files before packing, at most: from file sizes only, no file is read."""
@@ -200,7 +221,7 @@ def size_mb(say=lambda line: None):
 
 def card_item(mb, repo=None):
     import owner_todo as OT
-    return OT.build("infra", repo or OT.repo_of("infra"), 5321, f"לחבר את Google Drive לגיבוי היומי (גודל הגיבוי: עד {mb:.1f} MB)", [
+    return OT.build("infra", repo or OT.repo_of("infra"), 5321, f"לחבר את Google Drive לגיבוי היומי (גודל הגיבוי: עד {mb:.1f} MB; את הפקודות מריצים מתיקיית ה-checkout)", [
         "ב-Google Cloud Console: להפעיל Drive API, להעביר את מסך ההסכמה ל-In production וליצור OAuth client מסוג TVs and Limited Input devices",
         "אם עוד אין מפתח: python tools/backup/backup.py new-key <קובץ חדש על דיסק-און-קי>",
         "להריץ python tools/backup/drive.py connect, להדביק client id ו-secret ולאשר בדף של Google"],
@@ -218,7 +239,7 @@ def tick(alarm, state=None, now=None, card=card, log=print):
     now, state = time.time() if now is None else now, state or state_file()
     st = _load(state)
     if connected():
-        st.setdefault("connected_at", now)
+        if st.get("carded", 0) >= st.get("connected_at", 0): st["connected_at"] = now      # since when; again after a new to-do item
         if now - st.get("checked_at", 0) >= EVERY_S and now - st.get("tried_at", 0) >= RETRY_S:
             st["tried_at"] = now; _save(state, st)
             try: n, counts, held = upload(now, st.get("counts"))
@@ -226,23 +247,26 @@ def tick(alarm, state=None, now=None, card=card, log=print):
                 st["error"] = str(e) if isinstance(e, Refused) else type(e).__name__; log(f"backup to Drive failed: {st['error']}")
             else:
                 note(st, now, counts, held); log(f"backup on Drive checked: {n / 1e6:.1f} MB" + (", much smaller: nothing was pruned" if held else ""))
-    elif not st.get("carded") and now - st.get("card_at", 0) >= RETRY_S:
+    elif st.get("carded", 0) <= st.get("connected_at", 0) and now - st.get("card_at", 0) >= RETRY_S:
         st["card_at"] = now
-        try: st["carded"] = bool(card(size_mb()))
+        try: st["carded"] = now if card(size_mb()) else 0      # an item older than the last connect is used up: a restored machine gets its own (#5260)
         except Refused as e:       # the settings or the names list are missing: an agent's step, not the owner's
             if not st.get("setup_said") and alarm("BACKUP", "setup", f"BACKUP (#5321): the backup cannot be set up: {e}. Who must act: the orchestrator: copy tools/backup/backup.example.toml to the private folder and set this machine's paths.") not in NOT_SENT:
                 st["setup_said"] = True
         except Exception as e: log(f"backup to-do item failed: {type(e).__name__}")
-    if st.get("held") and not st.get("held_alarmed"):
+    told = st.get("held_alarmed")                   # the counts of the last alarm of this hold; True = said by an older version
+    if told is True: told = st["held_alarmed"] = st.get("held")
+    if st.get("held") and st.get("counts") and (not told or shrunk(st["held"], told)):      # again when it falls much further
         text = (f"BACKUP (#5697): the backup on Google Drive shrank by more than 30 %, so no old copy is removed. {held_line(st['counts'], st['held'])}. Who must act: the orchestrator: "
                 "run `python3 tools/backup/backup.py size` to see what is left out and fix the list, the rights or the names list. Only if the smaller size is meant, "
                 f"remove `counts` and `held` from {state}.")
-        if alarm("BACKUP", "shrunk", text) not in NOT_SENT: st["held_alarmed"] = True
+        if alarm("BACKUP", "shrunk", text) not in NOT_SENT: st["held_alarmed"] = st["held"]
     since = st.get("checked_at") or st.get("connected_at")
     if since and now - since > LATE_S and not st.get("alarmed"):
-        last = time.strftime("%Y-%m-%d %H:%M UTC", time.gmtime(st["checked_at"])) if st.get("checked_at") else "never"
-        text = (f"BACKUP (#5321): no checked backup on Google Drive for over 26 h (last: {last}; last error: {st.get('error') or 'none'}). Who must act: the orchestrator: "
-                "run `python tools/backup/drive.py upload` to see the error; if Google refused the login, put `python tools/backup/drive.py connect` on the owner to-do list.")
+        last = israel_time.fmt(st["checked_at"]) + " Israel time" if st.get("checked_at") else "never"
+        do = ("run `python tools/backup/drive.py upload` to see the error; if Google refused the login, put `python tools/backup/drive.py connect` on the owner to-do list." if connected() else
+              "the daily upload is not connected on this machine: put `python tools/backup/drive.py connect` on the owner to-do list.")
+        text = (f"BACKUP (#5321): no checked backup on Google Drive for over 26 h (last: {last}; last error: {st.get('error') or 'none'}). Who must act: the orchestrator: {do}")
         if alarm("BACKUP", "drive", text) not in NOT_SENT: st["alarmed"] = True
     _save(state, st)
 
@@ -252,7 +276,7 @@ def main(argv):
     sub.add_parser("connect"); sub.add_parser("upload")
     for name in ("restore", "test-restore"):
         r = sub.add_parser(name); r.add_argument("--key", type=Path, required=True, help="the private key file made by backup.py new-key")
-        if name == "restore": r.add_argument("--to", type=Path); r.add_argument("--overwrite", action="store_true")
+        if name == "restore": r.add_argument("--to", type=Path); r.add_argument("--overwrite", action="store_true"); r.add_argument("--copy", metavar="NAME", help="this backup on Drive, not the newest one")
     a = ap.parse_args(argv)
     os.umask(0o077)
     try:
@@ -268,7 +292,7 @@ def main(argv):
             now = time.time(); last = _load(state_file()).get("counts"); n, counts, held = upload(now, last); checked(state_file(), now, counts, held)
             print(f"on Drive and checked: {n / 1e6:.1f} MB")
             if held: print(f"much smaller, nothing was pruned. {held_line(last, counts)}")
-        elif a.cmd == "restore": print(f"from {restore(a.key, a.to, a.overwrite)}")
+        elif a.cmd == "restore": print(f"from {restore(a.key, a.to, a.overwrite, a.copy)}")
         else:
             ok, line = test_restore(a.key); print(line); return 0 if ok else 1
     except Refused as e: print(f"backup: {e}", file=sys.stderr); return 1

@@ -70,7 +70,6 @@ PRIVATE_HOME = ("roles/*.md", "relay/records.jsonl", "asks.json", "dot_tasks.jso
 OWNER_WORD = ("owner_auto/approved.json", "owner_auto/self_managed.json", "owner_apply/approved.json")
 NAME_OK = backup.NAME_OK      # #5604: the one list of the exact keys that skip the name check, here both ways; the backup uses it too
 NOTES = (".md", ".txt", ".json", ".jsonl", ".csv")      # what counts as a report
-SECRET = backup.SECRET
 
 STEPS = ("check the setup of {dst}: programs, logins, terminal tool; no factory runs there; add it to the herdr app here",
          "freeze {src}: no new work starts, and wait for the running work to end",
@@ -316,8 +315,8 @@ class Side:
             got = self._fetch(p)
             if got is None: continue      # nothing to copy
             at, data = got
-            why = backup.by_path(p.resolve(), top.resolve()) or backup.by_content(data, b"", [] if key in NAME_OK else names)
-            if not why and SECRET.search(backup.decode(data)): why = "looks like a secret"
+            why = backup.by_path(p.resolve(), top.resolve()) or backup.by_rules(data, b"", names, key in NAME_OK)
+            if not why and backup.SECRET.search(backup.decode(data)): why = "looks like a secret"
             if why: left[key] = why
             else: files[key] = [base64.b64encode(data).decode(), at]
         return {"files": files, "left": left, "notes": self._own_settings()}
