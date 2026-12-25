@@ -2,7 +2,7 @@
 def scenario():
     """#5830 (25 Dec): a task whose PR waited for the merge OK read ready, blocked, ready four times in 90 min: a run that took one of its files, or one unread gate, ended its mark.
     The real watchdog pass, pick rules and pr_waits: the mark stays through both and goes when the gate opens."""
-    global R, REAL_WAITS, json
+    global R, REAL_WAITS, json, Path
     import watchdog as W
     sha, gate, by = "a" * 40, ["closed"], {702: {"number": 702, "state": "OPEN", "labels": ["ready-for-agent"], "body": "Files: tools/a.py\n## Acceptance\n- [ ] x"}}
     pr = {"number": 9, "state": "OPEN", "headRefName": "lane/702", "labels": [], "body": ""}
