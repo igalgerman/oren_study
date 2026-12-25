@@ -420,6 +420,30 @@ def note_start(R, res, pr, sha, log=None):
     if res.get("pending"): R.log_to(log, f"[runner] #5114: PR #{pr} head {sha[:7]}: the approver start is slow (no answer from the window yet): counted as started")
     return started
 
+def pending_equivalent(R, pr, head, issues, log=None):
+    """#4611: find an equivalent older head with a recorded start and no verdict within the usual answer window."""
+    import time, mechsync, review_log
+    try:
+        cutoff = time.time() - R.APPROVER_ANSWER_MIN * 60
+        candidates = {}
+        for row in review_log.rows(R.RUNS):
+            old = row.get("head") or ""
+            if (row.get("pr") == int(pr) and row.get("kind") == "approver" and row.get("ts", 0) >= int(cutoff)
+                    and old != head and re.fullmatch(r"[0-9a-f]{40}", old)):
+                if code := R._approver_code(pr, old, issues):
+                    candidates[old] = code
+        if not candidates: return ""
+        cs = R._pr_comments(pr, log)
+        git = None
+        for old, code in reversed(candidates.items()):
+            state = approval_state(pr, old, cs, code, R._trusted)
+            if state != "none": continue
+            if git is None: git = R._pr_git(pr, log)
+            if mechsync.only_main_moved(git, old, head, f"{R.REMOTE}/{R.BRANCH}"): return old
+    except Exception: pass
+    return ""
+
+
 def approver_comment(code, comments, trusted=lambda c: True):
     """Pure: the FIRST comment that shows the one-time code (only the approver session knew it before), or None. Untrusted or edited -> None."""
     if not re.fullmatch(r"[0-9a-f]{16}", code or ""): return None
