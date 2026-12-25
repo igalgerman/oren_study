@@ -98,9 +98,19 @@ def pr_gone(rc, out):
     """Pure (#5851): did GitHub say 'PR not found' (404) or 'no access' (403 that is no rate limit)? Only these two are final; every other failed read may work a moment later."""
     return bool(rc) and not read_refused(rc, out) and bool(_NO_PR_RE.search(out or ""))
 
+READ_FAILS, READ_ALARM_AT = {}, 3      # (repo, PR) -> runs in a row whose head-branch read failed; from the 3rd one the alarm goes out (alerts holds the repeats). Kept in memory: a restart counts again
+
+def _read_failed(pr, why):
+    """#5982: one more run ended because the head branch of PR `pr` could not be read. A read that never recovers (a lasting HTTP 401) is retried for ever: say so. Never raises."""
+    key = (_R().cur_repo(), pr); READ_FAILS[key] = READ_FAILS.get(key, 0) + 1
+    if READ_FAILS[key] < READ_ALARM_AT: return
+    try: __import__("alerts").raise_alarm("HEAD-READ", f"#{pr}", f"the head branch of PR #{pr} could not be read in {READ_FAILS[key]} runs in a row ({why}): its fix round waits until the read works")
+    except Exception: pass
+
 def pr_branch(pr, fallback=None):
     """#4033: the head branch of PR `pr`, read by the PR number (never by the issue number: a second PR of the issue must not change it). Not found / no access -> fallback.
     #5829, #5851: any other failed read (an empty answer with exit 0 too) is tried remote.RETRIES times, then remote.ReadRefused (transient: the run is retried next pass).
+    A TypeError / AttributeError is no failed read: old and new modules are mixed, it goes up to the full reload of #2591 (#5982).
     Every failed read is logged with its exit code and output. The read never comes from the pass memo, and after a failure not from the ETag store: both can hold the empty answer."""
     tick = _R().ghcache._TICK
     prev = getattr(tick, "nomemo", False); tick.nomemo = True
@@ -109,15 +119,17 @@ def pr_branch(pr, fallback=None):
         for left in reversed(range(_R().remote.RETRIES)):
             try: rc, out = _R().gh("api", f"repos/{_R().cur_repo()}/pulls/{pr}", "--jq", ".head.ref", *live)
             except _R().subprocess.TimeoutExpired as e: rc, out = 124, repr(e)
-            except (ValueError, TypeError, AttributeError, OSError) as e: rc, out = 1, repr(e)
+            except (ValueError, OSError) as e: rc, out = 1, repr(e)
             out = out or ""
-            if not rc and out.strip(): return out.strip()
+            if not rc and out.strip(): READ_FAILS.pop((_R().cur_repo(), pr), None); return out.strip()
             _R().log_line(f"head branch of PR #{pr}: read failed, exit {rc}, output {out[-300:]!r} (#5851)")
-            if pr_gone(rc, out): return fallback
+            if pr_gone(rc, out): READ_FAILS.pop((_R().cur_repo(), pr), None); return fallback
             live = ("-H", "Cache-Control: no-cache")      # a read with a header is no conditional read (ghcache.cond_plan)
             if left: _R().remote._sleep(_R().remote.retry_in(out))
     finally: tick.nomemo = prev
-    raise _R().remote.ReadRefused(f"GitHub read refused: head branch of PR #{pr}: exit {rc}: {out.strip()[:200] or 'empty answer'}")
+    why = f"exit {rc}: {out.strip()[:200] or 'empty answer'}"
+    _read_failed(pr, why)
+    raise _R().remote.ReadRefused(f"GitHub read refused: head branch of PR #{pr}: {why}")
 
 def run_branch(n, pr):
     """#4033: the head branch of THIS run's PR for every fix / resolve round (review FIX, red CI, conflict): read by PR number; no such PR or no access = blocked, never the

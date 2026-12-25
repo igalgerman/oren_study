@@ -945,7 +945,8 @@ TILE_KEYS = ("needs_you", "workers", "can_start", "done_today", "health", "week"
 PARTS = ("working", "can_start", "waits_for_you", "blocked", "parked")
 # #5344: the hold rules of ready_hold.split that have no line of their own in _work, in words
 HOLD_HE = {"factory": "תקרת עבודת התשתית", "run_cap": "תקרת הריצות או הטוקנים", "guard": "שומר ההתחלה סירב לה", "parked": "הגיעה לתקרת ההתחלות",
-           "same_file": "משימה רצה נוגעת באותו קובץ", "stacked": "ה-PR שלה נשען על PR שלא מוזג", "pr_wait": "ה-PR הפתוח שלה מחכה", "day": "מגבלת היום"}
+           "same_file": "משימה רצה נוגעת באותו קובץ", "stacked": "ה-PR שלה נשען על PR שלא מוזג", "pr_wait": "ה-PR הפתוח שלה מחכה", "day": "מגבלת היום",
+           "stopped": "נעצרה אחרי 3 ניסיונות שנכשלו, מחכה להחלטה"}
 ITEMS_MAX, REASONS_MAX = 10, 4
 
 def _lane_line(runs, now):
