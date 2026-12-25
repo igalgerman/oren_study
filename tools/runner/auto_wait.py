@@ -49,7 +49,8 @@ def own_slot(core, seen, R, limit, used):
 def holds(issues, R, prs, game_prs=None, resumes=lambda n: False, now=None):
     """-> {n: wait line} of the ready (or marked) tasks the pick cannot start for the core limit, a run cap, a merge-OK or their own PR: ready_hold.split's buckets.
     Core and factory only when NO such task can start (else the pick chooses which one). A PR hold counts only while R.pr_waits, the pick's own refusal, says so:
-    that call also ends it (it drops the hold file), which no pick does for a marked task."""
+    that call also ends it (it drops the hold file), which no pick does for a marked task. split() names one bucket per task and asks the start guard and the files first:
+    a task with its own PR in one of those two is asked for its PR hold here all the same, else a run that takes one of its files would end the mark."""
     import ready_hold
     now = time.time() if now is None else now
     seen = view(issues); by = {i["number"]: i for i in seen}
@@ -69,11 +70,19 @@ def holds(issues, R, prs, game_prs=None, resumes=lambda n: False, now=None):
     except (OSError, ValueError): old = {}
     if not isinstance(old, dict): old = {}
     new = {}
-    for k, line in (("owner", MERGE), ("approver", OWN_PR), ("refused", MERGE), ("pr_wait", OWN_PR), ("stacked", OWN_PR)):
-        for n in sp.get(k, []):
+    owner, with_pr = ready_hold.owner_held(prs), ready_hold.open_pr_issues(prs) | ready_hold.open_pr_issues(game_prs)
+    hidden = {MERGE: [], OWN_PR: []}
+    for n in sp.get("same_file", []) + sp.get("guard", []):
+        h = ready_hold._hold_file(R, n)
+        if h is not None or n in with_pr: hidden[MERGE if (h or n in owner) and not (h or {}).get("model") else OWN_PR].append(n)
+    for ns, line in ((sp.get("owner", []) + sp.get("refused", []) + hidden[MERGE], MERGE),
+                     (sp.get("approver", []) + sp.get("pr_wait", []) + sp.get("stacked", []) + hidden[OWN_PR], OWN_PR)):
+        for n in ns:
             at, held = old.get(str(n), (0, False))
             if now - at >= PR_CHECK_S:
-                try: at, held = now, bool(R.pr_waits(n))
+                try:
+                    at, held = now, bool(R.pr_waits(n))
+                    if not held and ready_hold._hold_file(R, n): held = n in mine      # "no" with the hold file still there = the gate could not be read (a real end drops the file)
                 except Exception: held = n in mine      # unreadable: nothing changes
             new[str(n)] = [at, held]
             if held: out[n] = line
@@ -114,7 +123,7 @@ def plan(i, going, orders, with_pr, pending, resumes, blockers, held=None, owned
         elif L & HOLD and _who(L): line = _who(L)
         else:      # free, or put aside (later / manual / hand): no bare `blocked`; those labels keep it from starting, and it is ready when they go
             add, remove = {"ready-for-agent"}, remove | {"blocked"}
-    elif "blocked" in L and not BH.has_reason({**i, "body": body}) and not i.get("comments_cut"):
+    elif "blocked" in L and not BH.has_reason({**i, "body": body}):      # also when the cache cut the comments: the label alone says whose step it is
         line = _who(L)
     new = (body.rstrip() + "\n\n" + line).lstrip("\n") if line else body
     return sorted(add - L), sorted(remove & L), None if new == old else new
