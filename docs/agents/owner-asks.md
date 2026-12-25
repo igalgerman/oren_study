@@ -26,7 +26,9 @@ While the switch is on (#5654): a merged owner step sends no push of its own; an
 
 The plain wording of the rules is #5488.
 
-## Daily count and alarm
-`tools/runner/owner_count.py` counts, per Israel day, each new question card, merge card and to-do step once (on without the switch). Above `owner_asks_day_max` (config, default 5) one `OWNER-ASKS-HIGH` alarm a day goes to the agents, never to the owner. See the counts: `python3 tools/runner/owner_count.py`.
+## Daily count and alarm (#5487, #5723)
+`tools/runner/owner_count.py` keeps ONE number per Israel day (on without the switch). Each ask counts once: a question card, a question added to an open card (#5721), a merge card, a to-do step, an owner script (the card or `owner_run.py --cmd`), a login request, and a chat line that needs him (a role's `NEEDS OWNER` / `NEEDS YOU` ask, task or alarm through `msg.py`). A chat line and a card or step about the same issue on the same day are one ask. Words a session types straight into its own chat are not seen by code and are not counted.
 
-Target: at most one round a day. Chat asks typed by a session are not counted here (`ask_ledger.py` tracks his own asks).
+Above `owner_asks_day_max` (config, 1) one `OWNER-ASKS-HIGH` alarm a day goes to the agents, never to the owner. It lists each ask outside the owner-only kinds (money, secret or login, privacy, irreversible delete, account click, settings or permissions) as a fault to fix; a fault that comes later the same day repeats that alarm with the longer list. Counting only: no ask is blocked or allowed differently. See the counts: `python3 tools/runner/owner_count.py`.
+
+Target: at most one ask a day. `ask_ledger.py` tracks the opposite direction (his own asks).
