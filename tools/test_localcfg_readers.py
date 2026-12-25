@@ -47,7 +47,7 @@ def offenders(root=TOOLS):
     bad = []
     for p in sorted(root.rglob("*.py")):
         rel = p.relative_to(root).as_posix()
-        if p.name.startswith("test_") or "/node_modules/" in f"/{rel}" or rel in ALLOWED: continue
+        if p.name.startswith("test_") or rel.startswith("runner/scenarios_5523/") or "/node_modules/" in f"/{rel}" or rel in ALLOWED: continue      # #3557: scenario files are test code
         try: tree = ast.parse(p.read_text(encoding="utf-8"))
         except (SyntaxError, UnicodeDecodeError): continue
         bad += [f"tools/{rel}:{ln}" for ln in sorted({n.lineno for n in ast.walk(tree)
