@@ -441,18 +441,6 @@
   "keep": "account-click"
  },
  {
-  "slug": "console-watch-key-3503",
-  "project": "infra",
-  "issue": 3503,
-  "title_he": "מפתח ייעודי להתראת 'המחשב שתק': להריץ סקריפט אחד (המפתח לא מוצג)",
-  "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 3503"
-  ],
-  "check": "pages-secret:CONSOLE_WATCH_KEY",
-  "kind": "step",
-  "keep": "secret"
- },
- {
   "slug": "dot-do-on",
   "project": "infra",
   "issue": 3321,
@@ -520,6 +508,20 @@
   "keep": "settings"
  },
  {
+  "slug": "console-key-store-5728",
+  "project": "infra",
+  "issue": 5728,
+  "title_he": "מפתח צר לאתר הקונסולה: סוכנים ישמרו בו מפתחות לבד, בלי סקריפט חדש לכל מפתח",
+  "steps_he": [
+   "ONE_COMMAND:5728",
+   "המפתח לא מוצג. הפקודה מגבה לפני, בודקת באתר בסוף ומדפיסה איך מבטלים",
+   "הכרטיס נסגר לבד אחרי שהמפתח מוגדר באתר"
+  ],
+  "check": "pages-secret:CONSOLE_STORE_TOKEN",
+  "kind": "step",
+  "keep": "secret"
+ },
+ {
   "slug": "play-data-setup-5698",
   "project": "infra",
   "issue": 5698,
@@ -530,7 +532,8 @@
    "אין צורך ללחוץ: הכרטיס נסגר לבד כשהטיימרים פעילים ובדיקת הבריאות השעתית מצליחה"
   ],
   "check": "play-timers",
-  "kind": "step"
+  "kind": "step",
+  "keep": "secret"
  },
  {
   "slug": "codex-server-5755",

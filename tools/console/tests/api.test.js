@@ -277,7 +277,11 @@ const path = require('path');
         // #5017 the list is replaced in ONE D1 batch (a failure partway leaves the old list, never half a list); a waiting question card leaves the chat card too and is marked on the page's read
         { const calls = [], benv = { ...tenv, DB: { ...tenv.DB, batch: async ss => { calls.push(ss.length); sq.exec('BEGIN'); try { const out = []; for (const x of ss) out.push(await x.run()); sq.exec('COMMIT'); return out; } catch (e) { sq.exec('ROLLBACK'); throw e; } } } };
           const wb = o => w('/api/console/waits', { method: 'POST', headers: { 'x-console-key': 'pk' }, body: JSON.stringify(o) }, benv);
-          ok('#5017 waits: the delete and the inserts go in one batch', (await wb({ waits: [{ repo: R, key: 'wt1' }, { repo: R, key: 'wt2' }] })).status === 200 && calls.join() === '3' && sq.prepare('SELECT COUNT(*) n FROM con_waits').get().n === 2, calls.join());
+          ok('#5017 waits: the delete and the inserts go in one batch', (await wb({ waits: [{ repo: R, key: 'wt0' }] })).status === 200 && (await wb({ waits: [{ repo: R, key: 'wt1' }, { repo: R, key: 'wt2' }] })).status === 200 && calls.join() === '1,3' && sq.prepare('SELECT COUNT(*) n FROM con_waits').get().n === 2, calls.join());
+          { const tot = () => Number(sq.prepare('SELECT total_changes() n').get().n), L = Array.from({ length: 30 }, (_, i) => ({ repo: R, key: 'wn' + i, on: '#1', when: 'היום' })); await wb({ waits: L });
+            const t1 = tot(), c1 = calls.length; await wb({ waits: L }); const t2 = tot(); L[3].when = 'מחר'; await wb({ waits: L }); const t3 = tot(); L.pop(); await wb({ waits: L });
+            ok('#5818 waits: the same list again writes nothing, one changed row writes one row, one gone row deletes one', t2 === t1 && calls.length === c1 + 2 && t3 === t2 + 1 && tot() === t3 + 1 && sq.prepare("SELECT until_when w FROM con_waits WHERE key='wn3'").get().w === 'מחר' && sq.prepare('SELECT COUNT(*) n FROM con_waits').get().n === 29, [t1, t2, t3, tot(), calls.length - c1].join());
+            await wb({ waits: [{ repo: R, key: 'wt1' }, { repo: R, key: 'wt2' }] }); }
           await td('question', { repo: R, project: 'infra', key: 'wq1', text_he: 'שאלה שמחכה', options: ['כן', 'לא'] });
           const q0 = await card(); await wt({ waits: [{ repo: R, key: 'wt1' }, { repo: R, key: 'wt2' }, { repo: R, key: 'wq1', on: '#1', when: 'x' }] }); const q1 = await card();
           ok('#5017 waits: a waiting question card leaves the chat card and its count', q0.questions.some(q => q.key === 'wq1') && !q1.questions.some(q => q.key === 'wq1') && q1.count === q0.count - 1, JSON.stringify([q0.count, q1.count]));
@@ -1207,7 +1211,10 @@ const path = require('path');
     ok('webhook: nothing stored by a refused call', (await (await evs(0)).json()).events.length === 0);
     ok('webhook: good signature stored', (await hook(pay)).status === 200);
     await hook(pay);   /* same delivery id again (GitHub redelivery) */
-    await hook({ action: 'closed', pull_request: { number: 9 }, repository: { full_name: 'o/r' } }, { ev: 'pull_request', dl: 'd-2' });
+    const pr9 = { action: 'closed', pull_request: { number: 9 }, repository: { full_name: 'o/r' } }, tot = () => Number(sq.prepare('SELECT total_changes() n').get().n), t9 = tot();
+    ok('#5818 webhook: an event less than a minute after the last stored one is taken (200) and writes no row', (await hook(pr9, { ev: 'pull_request', dl: 'd-2' })).status === 200 && tot() === t9 && sq.prepare('SELECT COUNT(*) n FROM gh_events').get().n === 1);
+    sq.exec('UPDATE gh_events SET at=at-61000');
+    await hook(pr9, { ev: 'pull_request', dl: 'd-2' });   /* a minute later the next one is stored */
     const got = (await (await evs(0)).json()).events;
     ok('webhook: redelivery stored once; fields event/repo/action/number', got.length === 2 && got[0].event === 'issues' && got[0].repo === 'o/r' && got[0].action === 'opened' && got[0].num === 7 && got[1].num === 9, JSON.stringify(got));
     ok('webhook: the payload text is never stored', !JSON.stringify(sq.prepare('SELECT * FROM gh_events').all()).includes('private words'));
@@ -1246,5 +1253,44 @@ const path = require('path');
     ok('push-count: 0 on a new site', (await (await pc('rk')).json()).n === 0);
     sq.prepare("INSERT INTO push_subs(endpoint,p256dh,auth,at) VALUES('https://push.example/secret-endpoint','k','a',1)").run();
     const j = await (await pc('rk')).text(); ok('push-count: counts one subscription and shows no endpoint or key', JSON.parse(j).n === 1 && !/secret-endpoint/.test(j)); }
+  // ----- #5728 key store: a write-only door with its own token; allow-listed names only, encrypted in the database, no route gives a value back -----
+  { const { DatabaseSync } = require('node:sqlite'); const sq = new DatabaseSync(':memory:');
+    const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = sq.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: sq.prepare(sql).all(...a) }; }, async first() { return sq.prepare(sql).get(...a) || null; } }; };
+    const TOKEN = 'cst_' + 't'.repeat(40), V1 = 'ck_' + 'a'.repeat(40), V2 = 'ck_' + 'b'.repeat(40), SEAL = 'seal-secret-1';
+    const kenv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_STORE_TOKEN: TOKEN, CONSOLE_STORE_SEAL: SEAL, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk', CONSOLE_ANSWER_KEY: 'ak', CONSOLE_SIGN_KEY: 'sk', FACTORY_READ_KEY: 'fk', JOURNAL_READ_KEY: 'jr', JOURNAL_ADD_KEY: 'ja' };
+    const seen = [];   // the text of every answer in this block: no key value may ever be in one
+    const go = async (p, k, o, e, mt) => { const r = await m.default.fetch(new Request('https://sw.test' + p, { method: mt || 'POST', headers: { ...(k ? { 'x-console-key': k } : {}) }, ...(mt === 'GET' ? {} : { body: JSON.stringify(o || {}) }) }), e || kenv); const t = await r.text(); seen.push(t); let j = null; try { j = JSON.parse(t); } catch (x) {} return { status: r.status, j }; };
+    const put = (o, k, e) => go('/api/console/key-store', k === undefined ? TOKEN : k, o, e), W = 'CONSOLE_WATCH_KEY', S = 'CONSOLE_SUBSCRIBE_KEY';
+    const rows = () => sq.prepare('SELECT * FROM site_keys ORDER BY name').all();
+    const watch = async (k, e) => (await go('/api/console/pc-watch', k, null, e)).status;
+    ok('key-store: before anything is stored the watch door is shut', (await watch(V1)) === 403);
+    { const st1 = []; for (const k of ['', 'wrong', 'pk', 'rk', 'ak', 'sk', 'fk']) st1.push((await put({ name: W, value: V1 }, k)).status);
+      ok('key-store: only its own token opens it (no key, a wrong one and every other site key -> 403), nothing written', st1.every(x => x === 403) && rows().length === 0, st1.join()); }
+    { const a = await put({ name: W, value: V1 }, TOKEN, { ...kenv, CONSOLE_STORE_TOKEN: undefined }), b = await put({ name: W, value: V1 }, TOKEN, { ...kenv, CONSOLE_STORE_SEAL: undefined });
+      ok('key-store: without the token or the sealing secret on the site -> 503 "not set up", nothing written', a.status === 503 && b.status === 503 && /not set up/.test(a.j.error) && rows().length === 0); }
+    { const names = ['CONSOLE_ANSWER_KEY', 'CONSOLE_SIGN_KEY', 'CONSOLE_STORE_TOKEN', 'CONSOLE_STORE_SEAL', 'CONSOLE_PUSH_KEY', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'OWNER_EMAIL', 'CONSOLE_OWNER_EMAIL', 'CONSOLE_MAIL_KEY', 'GH_WEBHOOK_SECRET', 'VAPID_PRIVATE_KEY', 'DB', 'ANYTHING_ELSE', 'constructor', '', null, 7, [W]], bad = [];
+      for (const e of [kenv, { ...kenv, CONSOLE_ANSWER_KEY: undefined, CONSOLE_SIGN_KEY: undefined }]) for (const n of names) { const r = await put({ name: n, value: V1, replace: true }, TOKEN, e); if (r.status !== 400 || r.j.error !== 'name not allowed') bad.push(n + ':' + r.status); }
+      ok('key-store: a name outside the allow list is refused; the answer key, the sign key, the sign-in secrets and the store\'s own two can never be stored or replaced', bad.length === 0 && rows().length === 0, bad.join()); }
+    { const bad = []; for (const v of ['short', '', null, 5, 'x'.repeat(201), 'a b'.repeat(20), TOKEN]) { const r = await put({ name: W, value: v }); if (r.status !== 400) bad.push(String(v).slice(0, 5)); }
+      ok('key-store: a weak or odd value, or the store token itself as a value (it would open another door), is refused', bad.length === 0 && rows().length === 0, bad.join()); }
+    { const r = await put({ name: W, value: V1 }); ok('key-store: an allowed name is stored; the answer holds the name only', r.status === 200 && JSON.stringify(r.j) === JSON.stringify({ ok: true, name: W }), JSON.stringify(r.j)); }
+    ok('key-store: the stored key opens its own door, another value does not, and it opens no other door', (await watch(V1)) === 200 && (await watch(V2)) === 403 && (await go('/api/console/questions', V1, null, null, 'GET')).status === 403 && (await go('/api/console/push-subscribe', V1, {})).status === 403);
+    { const d = JSON.stringify(rows()), one = rows()[0]; ok('key-store: the database holds no readable value (encrypted with the site secret)', rows().length === 1 && one.name === W && !d.includes(V1) && !d.includes(Buffer.from(V1).toString('base64').slice(0, 30)), d); }
+    ok('key-store: with another sealing secret (or none) the stored key opens nothing', (await watch(V1, { ...kenv, CONSOLE_STORE_SEAL: 'other' })) === 403 && (await watch(V1, { ...kenv, CONSOLE_STORE_SEAL: undefined })) === 403);
+    { const sealed = rows()[0].sealed; sq.prepare('INSERT INTO site_keys(name,sealed,at) VALUES(?,?,1)').run(S, sealed);
+      ok('key-store: a row copied to another name does not decrypt there', (await go('/api/console/push-subscribe', V1, {})).status === 403); sq.prepare('DELETE FROM site_keys WHERE name=?').run(S); }
+    { const r = await put({ name: W, value: V2 }); ok('key-store: a stored key is never replaced by accident (409), only with replace:true', r.status === 409 && (await watch(V1)) === 200 && (await put({ name: W, value: V2, replace: true })).status === 200 && (await watch(V2)) === 200 && (await watch(V1)) === 403); }
+    { const e = { ...kenv, CONSOLE_WATCH_KEY: 'site-watch' }, r = await put({ name: W, value: V1, replace: true }, TOKEN, e);
+      ok('key-store: a site secret wins: the store refuses its name (409) and the door takes the site secret, not the stored key', r.status === 409 && (await watch('site-watch', e)) === 200 && (await watch(V2, e)) === 403); }
+    { await put({ name: S, value: V1 }); const sub = { endpoint: 'https://push.example/1', keys: { p256dh: 'p', auth: 'a' } };
+      ok('key-store: the subscribe key works from the store too', (await go('/api/console/push-subscribe', V1, sub)).status === 200 && (await go('/api/console/push-subscribe', V2, sub)).status === 403); }
+    { const src = require('fs').readFileSync(L.WORKER, 'utf8'), paths = [...new Set(src.match(/\/api\/(?:console|gh)[\w-]*(?:\/[\w-]+)*/g))].filter(p => p !== '/api/console/key-store' && p !== '/api/console'), opened = [];
+      for (const p of [...paths, '/mcp', '/oauth/token']) for (const mt of ['GET', 'POST']) { if (/\/auth\//.test(p)) continue; const r = await go(p, TOKEN, {}, null, mt); if (r.status === 200 || r.status === 201) opened.push(mt + ' ' + p); }
+      ok('key-store: the token opens no other route of the site (' + paths.length + ' routes tried)', paths.length > 25 && opened.length === 0, opened.join());
+      const leaks = []; for (const k of ['pk', 'rk', 'ak', 'fk', 'jr', 'ja']) for (const p of paths) for (const mt of ['GET', 'POST']) await go(p, k, {}, null, mt);
+      for (const v of [V1, V2, TOKEN, SEAL, ...rows().map(r => r.sealed)]) if (seen.some(t => t.includes(v))) leaks.push(v.slice(0, 4));
+      ok('key-store: no answer of any route, with any key, holds a value (' + seen.length + ' answers read); GET on the store -> 405', leaks.length === 0 && (await go('/api/console/key-store', TOKEN, null, null, 'GET')).status === 405, leaks.join()); }
+    { const mg = require('fs').readFileSync(path.join(L.CON, 'migrations', '0021_site_keys.sql'), 'utf8'), d = new DatabaseSync(':memory:'); d.exec(mg); d.exec(mg);
+      ok('key-store migration 0021: runs twice, the same columns as the worker makes', JSON.stringify(d.prepare('PRAGMA table_info(site_keys)').all()) === JSON.stringify(sq.prepare('PRAGMA table_info(site_keys)').all())); } }
   L.finish('api', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT api 0 1'); process.exit(1); });
