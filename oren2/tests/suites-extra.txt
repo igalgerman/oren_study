@@ -44,3 +44,4 @@ clockday
 voice-move
 leave
 resetsync
+blindtest
