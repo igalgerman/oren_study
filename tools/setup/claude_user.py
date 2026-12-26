@@ -10,7 +10,7 @@ from pathlib import Path
 KEYS = ("agentPushNotifEnabled", "inputNeededNotifEnabled", "skipDangerousModePermissionPrompt", "skipAutoPermissionPrompt")   # phone push; the accepted mode warnings
 PERMS = ("defaultMode", "allow", "deny", "ask")          # not additionalDirectories: those are paths of the old machine
 ACCEPT = {"bypassPermissions": "skipDangerousModePermissionPrompt", "auto": "skipAutoPermissionPrompt"}   # a mode that asks once
-APPLY = "on the old machine run python3 tools/owner_scripts/5514_claude_user.py"
+APPLY = "on the old machine run python tools/owner_scripts/5514_claude_user.py"
 
 def claude_dir(): return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 def state_file():
