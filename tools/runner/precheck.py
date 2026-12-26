@@ -99,13 +99,19 @@ _LIVE_ADVERB = r"\b(?:goes|went|shown|works|proven|seen|tested)\s+live\b|\b(?:is
 _PERSON = r"owner[- ](?:key )?(?:step|action)|(?<![-\w])phone(?![-\w])|real (?:card|device)"                 # an owner or phone step (#4222: never 'console-phone')
 STEP_RE = re.compile(rf"\blive(?:[- ]{_LIVE_NOUN}\b|:|{_LIVE_END})|{_LIVE_ADVERB}|\bproduction\b|{_PERSON}", re.I)   # never the adjective alone (`live tab`)
 
+SUITE_NAME = re.compile(r"`\w+(?:-\w+)* phone`")       # #6217: a CI suite name of oren2/tests/run.sh (`flow phone`): one word, hyphens allowed, only in backticks   # game-tree-ok: comment only
+
+def has_step(text):
+    """Pure: does the Acceptance text name a live, owner or phone step (STEP_RE)? A suite name in backticks (SUITE_NAME) is a name, never a step (#6217)."""
+    return bool(STEP_RE.search(SUITE_NAME.sub("`suite`", text or "")))
+
 def needs_refs(labels, body):
     """Pure (#4037): why the PR must say `Refs` (not Fixes/Closes) for this issue: '' = no reason. A `main-red` issue, or a point in its `## Acceptance` section
     that needs a live read or an owner/phone step: the merge must not close it, the runner closes it after that step (main_red.py for main-red)."""
     if "main-red" in (labels or []): return "the issue is main-red (main_red.py closes it when main is green)"
     m = re.search(r"(?ims)^##\s*Acceptance\b(.*?)(?=^##\s|\Z)", body or "")
     points = "\n".join(l for l in m[1].split("\n") if not FP_TOKEN.search(l)) if m else ""   # #5173: a rolling list keeps its review findings (fp: lines) here; a quoted word there is no step
-    return "an Acceptance point needs a live or owner step" if STEP_RE.search(points) else ""
+    return "an Acceptance point needs a live or owner step" if has_step(points) else ""
 
 # #5282: the size and proof rules. Pure text rules, no model.
 MAX_FILES = 10
@@ -177,7 +183,7 @@ def new_rules(pr, info=None):
     if n > MAX_FILES and not CANNOT_SPLIT.search(body):
         out.append(("files", f"PR changes {n} files (cap {MAX_FILES}; tests, docs and built files not counted): split it, or add one line `Cannot split: <why>` to the PR body"))
     points = {i: t for i, t in enumerate(acceptance_points((info or {}).get("body")), 1)
-              if not RELATED.match(t) and not t.lstrip("*_ ").startswith("LIVE") and not STEP_RE.search(t)}
+              if not RELATED.match(t) and not t.lstrip("*_ ").startswith("LIVE") and not has_step(t)}
     have = proven(body, points)
     missing = [f"{i} ({t[:60].rstrip()})" for i, t in points.items() if i not in have]
     if missing: out.append(("proof", f"no proof line (a test or a file) for Acceptance point {', '.join(missing)}: {PROOF_HOW}"))

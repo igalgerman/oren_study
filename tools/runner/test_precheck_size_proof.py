@@ -100,6 +100,11 @@ assert P.new_fails({**PR, "body": "Acceptance 2: box.txt"}, related) == []
 assert P.new_fails({**PR, "body": "Acceptance 1: same test/file\nAcceptance 2: same test"}, ISSUE)
 assert P.new_fails({**PR, "body": "Acceptance 1: red\nLIVE-PROOF:"}, ISSUE)
 
+phone_suite = {"body": "## Acceptance\n- [ ] Related: #42\n- [ ] The `flow phone` suite passes.\n- [ ] Verify on the phone."}
+failures = P.new_fails({**PR, "body": ""}, phone_suite)
+assert len(failures) == 1 and "2 (The `flow phone` suite passes." in failures[0] and "1 (" not in failures[0] and "3 (" not in failures[0], failures
+assert P.new_fails({**PR, "body": "LIVE-PROOF: observed in CI"}, phone_suite) == []
+
 for enforced, logged in (("files", "proof"), ("proof", "files")):
     recorded = []
     cfg = {"precheck_new": "off", f"precheck_{enforced}": "on", f"precheck_{logged}": "log"}
