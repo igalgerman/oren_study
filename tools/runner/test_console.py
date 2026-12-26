@@ -63,10 +63,10 @@ class GH:
 def world(cfg=CFG):
     d, h, g, alarms = D1(), HC(), GH(), []
     CM.http = d.http
-    for f in Path(TMP).glob("console_msgs.json"): f.unlink()
+    C.STATE = Path(tempfile.mkdtemp(dir=TMP)) / "console_msgs.json"
     def tick(now=NOW, **k):
         d.now = now
-        return C.tick(now=now, alarm=lambda *a: alarms.append(a), hc=h, run=g, c=CONF, cfg=k.get("cfg", cfg), reg=REG)
+        return C.tick(now=now, alarm=lambda *a: alarms.append(a), hc=h, run=g, c=CONF, cfg=k.get("cfg", cfg), reg=REG, msgs=k.get("msgs"))
     return d, h, g, alarms, tick
 
 # ---------- the projects list: registry + config + console.json, nothing in the code ----------
@@ -186,15 +186,24 @@ assert got and json.loads(got[1])[0]["author"]["login"] == "igalgerman", got
 cfg = tomllib.loads((Path(C.__file__).parent / "config.toml").read_text(encoding="utf-8"))
 assert isinstance(cfg.get("console_msgs"), bool) and cfg["projects"]["infra"]["inbox"] and cfg["projects"]["game"]["inbox"]
 assert not cfg["projects"]["data"].get("inbox")
-assert 'step("console_msgs_tick", console_msgs_tick)' in (Path(C.__file__).parent / "watchdog.py").read_text(encoding="utf-8")
+# A snapshot from the joined pull goes through normal delivery without a second GET.
+d, h, g, al, tick = world()
+message = d.add(50)
+assert tick(msgs=[message.copy()]) is False
+assert len(h.sent) == 1 and d.rows[50]["status"] == "sent"
+assert tick(NOW + 60, msgs=[]) is False
+assert all(path != "msgs" for path, _, _ in d.calls)
 # a failed send is retried on the very NEXT tick (no backoff wait), with one alert while it keeps failing
 import importlib, watchdog as W
 ran, told = [], []
 importlib.reload, real_reload = (lambda m: m), importlib.reload
 C.tick, W.tell, W.log = (lambda **k: ran.append(k) or True), told.append, (lambda m: None)
 for _ in range(3): W.console_msgs_tick()
-importlib.reload = real_reload
 assert len(ran) == 3 and ran[0]["alarm"] is W.alarm and len(told) == 1, (len(ran), told)
+W.console_messages_read(CONF, [])
+W.join_bg()
+importlib.reload = real_reload
+assert len(ran) == 4 and ran[-1]["c"] == CONF and ran[-1]["msgs"] == [], ran
 print("console tests ok")
 
 # ---------- #1323: Cloudflare refuses the default Python-urllib User-Agent (error 1010): every call names itself ----------

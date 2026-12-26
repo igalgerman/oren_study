@@ -7,7 +7,7 @@ only a source time is no change. The old dashboard model is still read every BUI
 COMMANDS: the owner's taps on 'שליטה' are queued in D1 (the answer key only). The watchdog PULLS them here (GET /api/console/cmds, read key; nothing
 connects into the PC; `?queued=1` = the queued rows only), runs each ONCE (the ids run are kept on disk, so a lost ack never runs it twice) and acknowledges
 (POST /cmd-done, push key; ok:false = looked at, nothing done, the page shows 'לא בוצעה'). An undo the orchestrator did not get stays queued and is tried
-again next tick; a command older than MAX_AGE_S (the PC was off) does nothing.
+again on the next pull; a command older than MAX_AGE_S (the PC was off) does nothing. Pulls run once a minute and can include queued messages in the same GET.
   mode fast|normal|save  -> .runs/override.json (the same record `runner.py --lanes-mode` writes, 3 h)
   freeze / unfreeze      -> `runner.py --freeze` (started windowless, once) / freeze.unfreeze
   undo                   -> ONE line to the orchestrator: the owner confirmed twice on the page, run /undo (last merge on main) now
@@ -24,6 +24,7 @@ import scrub as SC
 PROJECT = "now"               # the console_state row of this push (like `health`)
 PUSH_EVERY_S = 300            # #3397: at least every 5 min, even when nothing changed (the console says 'old' after that)
 MIN_GAP_S = 60                # #3397: and on a change at most once a minute (the watchdog ticks every minute; a flapping number never pushes faster)
+PULL_EVERY_S = 60
 BUILD_EVERY_S = 600
 MAX_BYTES = CS.MAX_BYTES      # 10240: the API refuses more with 413
 MAX_TASKS, MAX_RUNNING, MAX_BLOCKED = 30, 12, 10
@@ -268,12 +269,15 @@ def run_cmd(c, ctl, now):
         return (True, "undo sent") if rc == 0 else NOT_SENT       # orchestrator unreachable: stays queued, tried again next tick (until too old)
     return False, "unknown command, nothing done"
 
-def pull(c, st, now, http, ctl):
+def pull(c, st, now, http, ctl, on_messages=None):
     """GET the queued commands, run each once, acknowledge. -> True when something failed (the caller's backoff counts it).
     Only QUEUED rows count: the plain list also holds done ones (the page shows them), so `?queued=1` and the filter below."""
     base = c["url"].rstrip("/") + "/api/console/"
-    code, d = http("GET", base + "cmds?queued=1", c.get("read_key") or "")
+    path = "cmds?queued=1&msgs=1" if on_messages else "cmds?queued=1"
+    code, d = http("GET", base + path, c.get("read_key") or "")
     if code != 200: log(f"commands not read (HTTP {code})"); return True
+    if on_messages:
+        on_messages(c, d.get("msgs"))
     failed = False
     for cmd in [x for x in (d.get("cmds") or []) if x.get("status") == "queued"][:5]:
         key = f"{cmd.get('id')}:{cmd.get('created_at')}"
@@ -293,7 +297,7 @@ def providers_now():
     except Exception as e:
         log(f"providers not read: {type(e).__name__}"); return None, None
 
-def tick(now=None, c=None, http=None, model_fn=None, gov_fn=None, repo=None, ctl=None, board_fn=None):
+def tick(now=None, c=None, http=None, model_fn=None, gov_fn=None, repo=None, ctl=None, board_fn=None, on_messages=None):
     """One watchdog pass. -> True when something failed. Never raises, never calls a model."""
     now = time.time() if now is None else now
     c = c or CM.conf()
@@ -317,8 +321,14 @@ def tick(now=None, c=None, http=None, model_fn=None, gov_fn=None, repo=None, ctl
             code, _ = http("POST", c["url"].rstrip("/") + CS.STATE_PATH, c["push_key"], body)
             if code == 200: st["digest"], st["pushed"] = digest, now
             else: log(f"state not pushed (HTTP {code}); retried next tick"); failed = True
-        _save(st)
-        return bool(pull(c, st, now, http, ctl) or failed)
+        last_pull = st.get("pulled")
+        try:
+            if last_pull is None or not 0 <= now - last_pull < PULL_EVERY_S:
+                st["pulled"], st["pull_failed"] = now, True
+                st["pull_failed"] = pull(c, st, now, http, ctl, on_messages)
+        finally:
+            _save(st)
+        return bool(st.get("pull_failed") or failed)
     except Exception as e:
         log(f"tick failed: {type(e).__name__}: {e}"); return True
 
