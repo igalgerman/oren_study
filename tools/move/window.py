@@ -28,12 +28,12 @@ def listed(out):
     try: d = json.loads(out or "")
     except ValueError: d = TA.parse_json(out)      # a warning line before it
     rows = d.get("machines") if isinstance(d, dict) else None
-    return [r.get("name") for r in rows if isinstance(r, dict)] if isinstance(rows, list) else None
+    names = [r.get("name") if isinstance(r, dict) else None for r in rows] if isinstance(rows, list) else [None]
+    return names if all(isinstance(n, str) and n for n in names) else None      # a row with no name: not the list we know (#5260)
 
-def register(cfg, hc, say, check=False, only=None, will=None):
-    """hc(*args) -> (rc, out). -> what is (still) not done; empty = every server is in the herdr app.
-    will (with check): gets what a run without check would add; the return then holds only what failed."""
-    bad = []
+def register(cfg, hc, say, check=False, only=None):
+    """hc(*args) -> (rc, out). -> (what failed, what a run without check would add); both empty = every server is in the herdr app."""
+    bad, todo = [], []
     for n, s in servers(cfg).items():
         if only not in (None, n) or not s.get("herdr"): continue
         add = ("machine", "add", str(s["herdr"]), "--name", n)
@@ -41,11 +41,11 @@ def register(cfg, hc, say, check=False, only=None, will=None):
         names = listed(out) if rc == 0 else None
         if names is None: bad.append(f"{n}: `hc machine ls` failed (rc {rc}): {(out or '').strip()[:200]}"); continue
         if n in names: say(f"{n} is in the herdr app already"); continue
-        if check: (bad if will is None else will).append(f"{n}: not in the herdr app yet: hc {' '.join(add)}"); continue
+        if check: todo.append(f"{n}: not in the herdr app yet: hc {' '.join(add)}"); continue
         rc, out = hc(*add)
         if rc: bad.append(f"{n}: `hc {' '.join(add)}` failed (rc {rc}): {(out or '').strip()[:200]}")
         else: say(f"{n} added to the herdr app")
-    return bad
+    return bad, todo
 
 def deliver(runs, hc=None):
     """link.tick's hand-over on a machine with no watchdog: type the message at once -> True when it arrived."""
@@ -89,7 +89,7 @@ def main(argv):
     if argv not in ([], ["--check"]): print("usage: python3 tools/move/window.py [--check]", file=sys.stderr); return 2
     cfg = link.load_cfg()
     if not servers(cfg): return 0
-    bad = missing(cfg) + register(cfg, _hc, lambda t: print(f"OK      {t}"), check=bool(argv))
+    failed, todo = register(cfg, _hc, lambda t: print(f"OK      {t}"), check=bool(argv)); bad = missing(cfg) + failed + todo
     for b in bad: print(f"MISSING {b}")
     return 1 if bad else 0
 
