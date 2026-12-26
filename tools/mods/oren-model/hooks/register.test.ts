@@ -60,6 +60,8 @@ test('#5315 the .runs folder is the one of main_checkout in the settings, config
   const toml = { [`${CONF}.toml`]: 'main_checkout = "D:/main"   # note\n' }
   expect(await last({ ...toml, 'D:/main/tools/runner/.runs/usage_by_entity.json': share })).toMatch('3% of week')
   expect(await last({ ...toml, [`${CONF}.local.toml`]: 'main_checkout = "/srv/factory/a"', '/srv/factory/a/tools/runner/.runs/usage_by_entity.json': share })).toMatch('3% of week')
+  // (#5260) only a top-level key counts: the same name inside a table is another setting
+  expect(await last({ ...toml, [`${CONF}.local.toml`]: '[machines.x]\nmain_checkout = "D:/other"\n', 'D:/main/tools/runner/.runs/usage_by_entity.json': share })).toMatch('3% of week')
 })
 
 test('nothing readable: n/a everywhere, no throw', async () => {

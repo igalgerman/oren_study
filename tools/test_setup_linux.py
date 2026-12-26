@@ -226,10 +226,11 @@ assert all(c.endswith("--install --write-only") for c in m.calls() if c.startswi
 # every private file a tool needs: the missing ones are named, no value is printed; the PC-only ones are not asked for
 NEEDS = ("console.json", "slack/bot_token", "slack/app_token", "slack/owner_id", "slack/dot_id", "slack/dot_channel",
          "slack/dot_from_channel", "slack/owner_channel", "backup.toml", "backup.pub", "drive_token.json", "anthropic_key", "cf_read.token",
-         "vapid_backup.json", "projects.local.toml", "private_projects.txt")
+         "vapid_backup.json", "projects.local.toml", "private_projects.txt", "slack/roy_id", "slack/bot_id", "codex.json")
 out = m.run(code=1)
 for name in (*NEEDS, "CLOUDFLARE_API_TOKEN"): assert name in out, name
 assert "diag.key" not in out and "playlog" not in out
+for name in ("projects.local.toml", "private_projects.txt"): assert re.search(rf"(?m)^  optional {re.escape(name)}: .*comes with the move", out), out      # #5260: switch.py copies them
 for f in ("app.pem", "private_names.txt", *NEEDS):
     p = m.home / PRIVATE / f; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(SECRET, encoding="utf-8")
 (m.root / "a" / ".env").write_text(f"CLOUDFLARE_API_TOKEN={SECRET}\n", encoding="utf-8")
@@ -248,6 +249,17 @@ m.add("sudo", "exit 1")
 out = m.run("--install", code=1)
 assert "FIXED   claude (npm)" in out and not [c for c in m.calls() if c.startswith("sudo ") and "claude" in c], (out, m.calls())
 assert "OK      claude" in m.run("--check", code=1)
+
+# #5260: a fresh machine has no package lists: they are read once, before the first install; an install that fails says why
+m = Machine(without=("openssl",)); m.add("sudo", '[ "$1" = -n ] && shift; exec "$@"')
+(m.fake / "no-psutil").touch()
+m.add("apt-get", r'''[ "$1" = update ] && { : > "$FAKE/lists"; exit 0; }
+[ -e "$FAKE/lists" ] || { echo "E: Unable to locate package $3" >&2; exit 100; }
+[ "$3" = openssl ] && { echo "E: openssl is held back" >&2; exit 100; }
+: > "$FAKE/psutil-installed"''')
+out = m.run("--install", code=1)
+assert "FIXED   python psutil (apt python3-psutil)" in out and "E: openssl is held back" in out and re.search(r"(?m)^MISSING openssl", out), out
+assert [c for c in m.calls() if c.startswith("apt-get")].count("apt-get update") == 1, m.calls()
 
 print("setup.sh OK")
 

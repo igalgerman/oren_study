@@ -95,9 +95,10 @@ import task_trigger as TT
 hands = [{**iss(n), "labels": ["ready-for-agent", "hand"], "state": "OPEN"} for n in (1, 2, 3)]
 check((TT.hand_pick(hands, {}, NOW, TT.taken(hands, r)) or [0])[0] == 3, "the executor gets only the hand task nobody has")
 
+import inspect, runner as _runner; check('tier=__import__("providers").need_of(issue["labels"], CFG)[0]' in inspect.getsource(_runner), "#6188: the runner's own start line carries the tier")
 # the hooks, on a fake runner
 def fake(cfg, **k):
-    f = types.SimpleNamespace(CFG=cfg, RUNS=tmp(), said=[], labels=[], refusals=[], now=lambda: "now", log_line=lambda t: f.said.append(t), log_to=lambda *a: None, tell_orchestrator=lambda t: f.said.append(t),
+    f = types.SimpleNamespace(CFG=cfg, RUNS=tmp(), stats=[], stat=lambda n, lane, ev, **k: f.stats.append((n, ev, k)), said=[], labels=[], refusals=[], now=lambda: "now", log_line=lambda t: f.said.append(t), log_to=lambda *a: None, tell_orchestrator=lambda t: f.said.append(t),
                               lane_of=lambda l: "review" if "review" in l else "pack", fast_ok=lambda l: False, pending_answer=lambda n: False, find_pr=lambda n: None, lane_fix_state=lambda i: ((), None),
                               set_labels=lambda n, add=(), remove=(): f.labels.append((n, tuple(add), tuple(remove))), record_refusal=lambda n, e: f.refusals.append(n), blip_until=lambda e: None, smart_start=lambda m: m, issue_by_number=lambda n: {"body": ""})
     f.__dict__.update(k); return f
@@ -124,6 +125,7 @@ f = fake({**ON, "grades": {**ON["grades"], "need": {**ON["grades"]["need"], "str
 def extra(answer, **k):
     f = fake(ON, **k); X.begin_extra(9, f.RUNS); X.RUN["codex"] = lambda *a: answer; return f, X.hook(f, issue, "opus", "medium", False, None)
 f, g = extra(DONE); check(g.get("text", "").startswith("WAITING: Codex opened") and not X.extras(f.RUNS) and ("hand",) not in [x[2] for x in f.labels], f"the extra run opened a PR; `hand` stays for codex_auto: {g}")
+check([(n, e, k["tier"]) for n, e, k in f.stats] == [(9, "routed", P.need_of(OPUS, ON)[0])], f"#6188: its tier is on record, so its cost counts on that tier: {f.stats}")
 for ans, why in ((LIMIT, "its limit"), ((1, "RESULT: FAILED Codex reported DONE but changed nothing"), "the task itself")):
     f, g = extra(ans); check(g.get("text", "").startswith("WAITING") and (9, (), ("hand",)) in f.labels and not X.extras(f.RUNS) and not f.said, f"an extra run that failed ({why}) goes back to the queue, never to Claude, no alarm: {g}")
     check(X.skipped(9, f.RUNS, __import__("time").time()) == (why != "its limit"), f"{why}: Codex tries it again only after its own limit")
