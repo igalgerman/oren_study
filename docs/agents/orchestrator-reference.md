@@ -17,7 +17,7 @@
 
 ## Testing details (#618)
 - A tester run by hand: start a cloud session with `python -c "import sys;sys.path.insert(0,'tools/runner');import tester;print(tester.prompt(<n>,<pr>,'T2',tester.preview_url(<pr>)))"` as its task.
-- PR preview (where the Tester runs): `https://pr-<pr>.oren-game.pages.dev`.
+- PR preview (where the Tester runs, #6163): local, `node oren2/ci/local_preview.js --pr <pr>` in a cloud session (`http://localhost:8788`), never on the owner's PC or the factory server; nothing on Cloudflare.
 - The dashboard line `Bugs found by the tester · reported by the owner` shows if it works: report it when the owner asks about quality.
 
 ## Flow details
