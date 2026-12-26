@@ -132,8 +132,8 @@ FR.reset=()=>{streak=0;missN=0;hintN=0;};
 /* #409 the first hint of the help button (#54) is said by the friend in his bubble (no popup), in his voice (#53; sp = the spoken text).
    false = no friend on this screen (the caller shows its own box). */
 const friendHere=()=>petOnScreen()||FR.shown();
-FR.hint=(html,sp)=>{if(!friendHere()&&ACTS.some(id=>{const e=$('#'+id);return e&&!e.hidden;}))FR.mount();if(!friendHere())return false;
-  FR.hinted=html;talk(html,{ms:7000,hint:1,sp:sp||T.spk(html)});hintAt=Date.now();return true;};
+FR.hint=(html,sp,ms)=>{if(!friendHere()&&ACTS.some(id=>{const e=$('#'+id);return e&&!e.hidden;}))FR.mount();if(!friendHere())return false;
+  FR.hinted=html;talk(html,{ms:Math.max(7000,ms||0)/* #6114 a long clue picture needs more */,hint:1,sp:sp||T.spk(html)});hintAt=Date.now();return true;};
 /* a story opens: try to read alone first (#355). Bubble only: the screen's own instruction (sayNow) says it */
 const READFIRST='קוֹדֶם נְנַסֶּה לִקְרֹא לְבַד!';FR.READFIRST=READFIRST;FR.readFirst=()=>talk(READFIRST,{quiet:1,ms:4000});
 
