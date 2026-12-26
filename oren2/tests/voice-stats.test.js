@@ -223,6 +223,14 @@ const INIT = () => {
     { const c = await p.evaluate(() => { const d = document.createElement('div'); d.className = 'whead'; d.innerHTML = '<h1 class="vmiss">x</h1>'; document.body.append(d);
         const s = getComputedStyle(d.firstChild), v = { color: s.color, stroke: s.webkitTextStrokeColor }; d.remove(); return v; });
       ok('#5414 a lit outlined heading stays white inside its dark outline', c.color === 'rgb(255, 255, 255)' && c.stroke === 'rgb(35, 48, 59)', JSON.stringify(c)); }
+    // #6050 the 🔊 added inside a lit outlined heading (white text) has a dark icon on its light button, on every outlined heading of the game
+    await show('חסרסר כּוֹתֶרֶת', 'h1'); await speak(p, 'חסרסר כּוֹתֶרֶת'); await p.waitForFunction(() => document.querySelector('.t404 .vmissb'), null, { timeout: 3000 }).catch(() => {});
+    { const c = await p.evaluate(() => { const e = document.querySelector('.t404'), b = e.querySelector('.vmissb'); if (!b) return [];
+        const lum = s => { const [r, g, bl] = s.match(/[\d.]+/g).map(v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * bl; };
+        return [['title'], ['', 'whead'], ['', 'learn'], ['hgt'], ['whot'], ['agt', 'aghead']].map(([k, par]) => { e.className = 't404 vmiss ' + k; const box = document.createElement('div'); box.className = par || ''; e.before(box); box.append(e);
+          const text = getComputedStyle(e).color, icon = getComputedStyle(b.querySelector('svg')).stroke, bg = getComputedStyle(b).backgroundColor, l = [lum(icon), lum(bg)].sort((x, y) => y - x);
+          box.replaceWith(e); return { h: k || par, text, icon, bg, ratio: +((l[0] + .05) / (l[1] + .05)).toFixed(1) }; }); });
+      ok('#6050 the 🔊 in a lit outlined heading: dark icon on the light button (contrast 4.5 or more), the heading text stays white', c.length === 6 && c.every(x => x.text === 'rgb(255, 255, 255)' && x.ratio >= 4.5), JSON.stringify(c)); }
     // #635 the log says why the server had no audio (status + its reason); a missing line counts one failed try and one retry;
     //      the same line said again by itself within a minute makes no request (it lights up at once); a 🔊 tap tries again;
     //      a timeout is not retried
