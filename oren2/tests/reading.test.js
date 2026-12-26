@@ -108,7 +108,7 @@ const STUB = () => {
   });
   for (const { mode, full, bare, said } of wordPrompts) {
     ok(`#6026 ${mode}: initial prompt for ${full}`, said.includes('איזו תמונה מתאימה למילה?') &&
-      (mode === 'read' ? said.includes(full) : !said.includes(full) && !said.includes(bare)), said);
+      (mode === 'read' ? said === full + ' איזו תמונה מתאימה למילה?' : !said.includes(full) && !said.includes(bare)), said);   /* #6112 read to him: the word exactly once, then the question */
   }
   // #6105 every bank word, sentence and story question through the real quiz: the text to read is not said, the rest of the question is said whole
   const cut = await p.evaluate(() => {
@@ -129,8 +129,25 @@ const STUB = () => {
     const named = ['try', 'alone'].flatMap(m => { O.save.set.rh = { m }; return ['אִי', 'תְּמוּנָה'].map(w => [m, w, window.__fullSpell(said('read-wp', { pr: `<div class="bigw">${w}</div><div class="qq">אֵיזוֹ תְּמוּנָה מַתְאִימָה לַמִּלָּה?</div>` }))]); });
     /* the story line before the question keeps its own words too */
     O.save.set.rh = { m: 'alone' }; window.FRIEND.goal('נִמְצָא אִי בַּיָּם.'); const lead = window.__fullSpell(said('read-wp', { pr: '<div class="bigw">אִי</div><div class="qq">אֵיזוֹ תְּמוּנָה מַתְאִימָה לַמִּלָּה?</div>' }));
-    window.__fast = false; return { ASK, bad, named, lead, n: [words.length, S.length, st.length, old.length] };
+    /* #6112 read to him: the same walk; the text to read is said exactly once, before its question (with and without the question's own say), a story question once.
+       At every step of taking the nikud away (0 = full nikud, last = the bank's own plain spelling) */
+    const twice = [], stP = R.stories.flatMap(x => x.q.map(q => [q[1], q[2]])), th = T.S().th = T.S().th || window.THINK.blankTh(), nk0 = th.nk, shown = [];
+    /* compare without the vowel letters: the plain spelling on the screen and the full spelling of the voice may differ in them */
+    const bone = s => flat(s).replace(/[וי]/g, ''), once = (what, s, want) => { if (bone(s) !== bone(want)) twice.push(what + ' -> ' + flat(s)); };
+    O.save.set.rh = { m: 'read' };
+    for (const w of words) { const s = window.__fullSpell(said('rb2-wp-1', { pr: real.pr.replace(/(<div class="bigw">)[^<]*/, (m, a) => a + w) })); if (s !== window.__fullSpell(w) + ' ' + ASK) twice.push(w + ' -> ' + s); }
+    for (const nik of [0, 1, 2, 3]) { th.nk = nik; const N = T.nikudText; shown.push(N(S[0].t, S[0].p));
+      for (const x of S) { const pr = `<div class="sent">${N(x.t, x.p)}</div><div class="qq">${N(x.q, x.qp, 1)}</div>`;
+        once(x.t + ' (say, nikud step ' + nik + ')', said('rb2-sent-1', { pr, say: T.spk(x.q) }), x.t + ' ' + x.q); once(x.t + ' (nikud step ' + nik + ')', said('read-sent', { pr }), x.t + ' ' + x.q); }
+      for (const [q, qp] of stP) once(q + ' (story, nikud step ' + nik + ')', said('rb2-st-1', { pr: `<div class="sent">${N(q, qp, 1)}</div>`, say: T.spk(q) }), q); }
+    th.nk = nk0;
+    for (const x of old) once(x + ' (story)', said('story-0', { pr: `<div class="sent">${x}</div>` }), x);
+    /* a spoken line that holds only the instruction: letters or a word of it are not the word to read */
+    const own = ['אִי', 'תְּמוּנָה'].map(w => [window.__fullSpell(w), window.__fullSpell(said('read-wp', { pr: `<div class="bigw">${w}</div><div class="qq">אֵיזוֹ תְּמוּנָה מַתְאִימָה לַמִּלָּה?</div>`, say: 'אֵיזוֹ תְּמוּנָה מַתְאִימָה לַמִּלָּה?' }))]);
+    window.__fast = false; return { ASK, bad, named, lead, twice, own, shown, n: [words.length, S.length, st.length, old.length] };
   });
+  for (const [w, s] of cut.own) ok(`#6112 read: with a spoken line that holds only the instruction, ${w} is still said, once`, s === w + ' ' + cut.ASK, s);
+  ok('#6112 read: every bank word, sentence and story question is said exactly once, before its question', new Set(cut.shown).size > 2 && !cut.twice.length, JSON.stringify(cut.shown) + ' | ' + cut.twice.length + ' broken: ' + cut.twice.join(' | '));
   for (const [m, w, s] of cut.named) ok(`#6105 ${m}: the word ${w} is not said and the question is whole`, s === cut.ASK, s);
   ok('#6105 every bank word and sentence: not said, the rest of the question whole', cut.n.every(x => x > 20) && !cut.bad.length, cut.n + ' | ' + cut.bad.length + ' broken: ' + cut.bad.join(' | '));
   ok('#6105 a story line before the question keeps its words', cut.lead.includes('נמצא אי בים') && cut.lead.endsWith(cut.ASK), cut.lead);
