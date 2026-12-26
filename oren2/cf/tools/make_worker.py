@@ -286,8 +286,10 @@ async function kvPut(env,k,v,o){if(!env.DB)return env.SAVES.put(k,v,o);return db
 /* #612: the newest save failure the kid's device reported in its event log (meta sf:<family>, written only when a save fails);
    GET /api/save sends it as x-sync-fail, so the parent's panel can say "no update from the game since HH:MM" (save.upT is older) */
 async function sfGet(env,id){if(!env.DB)return 0;try{await dbInit(env);const r=await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind('sf:'+id).first();return r?+r.v||0:0;}catch(e){return 0;}}
-/* #6121 a device clock set ahead: never a time later than the server's (and a later one already stored is replaced) */
-async function sfPut(env,id,ev){const now=Date.now(),t=Math.min(now,Math.max(0,...ev.filter(e=>e.k==='sync'&&e.kid===1).map(e=>+e.t||0)));if(!t)return;
+/* #6121 a device clock set ahead (the batch's newest event is later than the server's time): the failure moves back by that much, so it stays before an upload that
+   worked after it; never a time later than the server's (and a later one already stored is replaced) */
+async function sfPut(env,id,ev){const now=Date.now(),f=Math.max(0,...ev.filter(e=>e.k==='sync'&&e.kid===1).map(e=>+e.t||0));if(!f)return;
+ const t=f-Math.max(0,Math.max(...ev.map(e=>+e.t||0))-now);
  try{const old=await sfGet(env,id);if(t>old||old>now)await dbPut(env,'sf:'+id,t);}catch(e){}}
 const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 /* /api/diag (#129): when all save retries fail, the game posts {fam,log,snap} (rolling sync log + DOM snapshot) for the orchestrator.

@@ -50,7 +50,8 @@ async function api(req,env,id,u){if(!/^[a-f0-9]{32}$/.test(id))return J({error:'
   const hd=Object.assign({},JH);if(env.FAMILY_SIGN&&env.DB)hd['x-fam-dev']=dev?'1':'0';if(dev)hd['set-cookie']=await famCookie(env,dev);
   if(req.method==='GET'){const v=await famRead(env,enf);const sf=await sfGet(env,MCP_FAM);if(sf)hd['x-sync-fail']=String(sf);return new Response(v||'{}',{status:v?200:404,headers:hd});}
   if(req.method==='PUT'){if(req.headers.get('origin')!==u.origin)return J({error:'origin'},403);
-   const t=await req.text(),o=famBody(t);if(o instanceof Response)return o;
+   let t=await req.text();const o=famBody(t),now=Date.now();if(o instanceof Response)return o;
+   if(+o.upT>now){o.upT=now;t=JSON.stringify(o);}/* #6121 the upload time of a device clock set ahead: server time, like the failure time (sfPut) it is compared with */
    try{const cur=await famRead(env,enf);if(famRestored(o,cur))return famGone();if(famStale(o,cur))return famOld();await famWrite(env,t,enf);}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}/* e.g. the daily write limit: the game shows the real reason (#129) */
    if(!dev&&env.DB)try{await dbPut(env,'fam_anon',Date.now());}catch(e){}
    return new Response('{"ok":true}',{headers:hd});}

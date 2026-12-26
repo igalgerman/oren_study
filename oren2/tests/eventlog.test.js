@@ -279,6 +279,17 @@ function fakeD1() {
       const r = await sf(Date.now() + 864e5); ok('#6121 a failure stamped one day ahead is stored as server time', r.v >= r.a && r.v <= r.b, JSON.stringify(r));
       D1.db.prepare('UPDATE meta SET v=? WHERE k=?').run(String(Date.now() + 864e5), 'sf:' + fam); const real = Date.now() - 1000, r2 = await sf(real);
       ok('#6121 a future time already stored does not block the next real failure', r2.v === real, JSON.stringify({ r2, real })); }
+    // #6121 both times come from a clock one day ahead: the upload time is stored as server time too, so the panel (failure later than upload = warning) sees a real outage and no false one
+    { const DAY = 864e5, up = async t => { const r = await f('/api/save/' + fam, { method: 'PUT', headers: { origin: 'https://oren.test' }, body: JSON.stringify({ v: 4, upT: t, gems: 7 }) }); return r.status; };
+      const see = async () => { const r = await f('/api/save/' + fam), s = await r.json(); return { sf: +r.headers.get('x-sync-fail'), upT: s.upT, gems: s.gems }; };
+      const fail = (i, t, next) => post({ fam, sid: 'kid00002', tz: -120, ev: [{ i, t, k: 'sync', why: 'net', n: 1, kid: 1 }, { i: i + 1, t: next, k: 'tap' }] });
+      const a = Date.now(), st = await up(a + DAY), b = Date.now(), s1 = await see();
+      ok('#6121 an upload stamped one day ahead is stored as server time, the rest of the save unchanged', st === 200 && s1.upT >= a && s1.upT <= b && s1.gems === 7, JSON.stringify({ a, b, s1 }));
+      await sleep(20); await fail(1, Date.now() + DAY, Date.now() + DAY); const s2 = await see();
+      ok('#6121 clock ahead, then uploads fail: the failure is later than the last upload (warning)', s2.sf > s2.upT, JSON.stringify(s2));
+      await sleep(20); const t = Date.now() + DAY; await up(t); await sleep(20); await fail(3, t - 10, Date.now() + DAY); const s3 = await see();
+      ok('#6121 clock ahead, the upload works again and the log arrives after it: no warning', s3.sf > s2.sf && s3.sf < s3.upT, JSON.stringify(s3));
+      const past = Date.now() - 5000; await up(past); ok('#6121 an upload time that is not in the future is kept as sent', (await see()).upT === past); }
     D1.db.exec('DELETE FROM evlog'); }
   // (after the summary checks: it adds an event to the shared in-memory log)
     // #1080 a parent watch-along mark is an ordinary private event: stored in the same D1 row kind, read only with a key
