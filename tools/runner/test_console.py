@@ -1,6 +1,7 @@
 """#887 console messages: a queued row -> ONE `hc send` (marker, scrubbed), retried and never twice, the issue number comes back, one alarm
 after 30 min, a project without an inbox gets its issue created, an inspector message is never an answer, `console.py reply` rings once.
 Fake console API (D1), fake hc, fake gh. Run: python3 tools/runner/test_console.py"""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg   # #5832: no added projects
 import os, tempfile
 TMP = tempfile.mkdtemp(prefix="runs-test-"); os.environ["RUNNER_RUNS"] = TMP; os.environ["OREN_TEST"] = "1"
 os.environ["OREN_HOME"] = TMP; os.environ["PRIVATE_NAMES_FILE"] = os.path.join(TMP, "none.txt"); os.environ["PRIVATE_NAMES"] = "Zzkidname"
