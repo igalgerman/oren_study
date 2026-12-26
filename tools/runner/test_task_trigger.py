@@ -157,9 +157,9 @@ import inspector_notes, inspector_queue, msg
 ASKED = _re.compile(r'msg\.py send inspector RESULT "(OWNER REPORT: [^"]+)" --re <this task id>')
 issues.update({1: "CLOSED", 2: "CLOSED", 3: "OPEN"}); sent.clear(); st = {}
 r0 = local("2026-12-27 10:00")
-extra[:] = [{"author": {"login": "igalgerman"}, "number": 40, "state": "OPEN", "title": "asked", "body": "x\nDue: 2026-12-27 09:00\nDue-task: executor\nReport-to: owner\n"},
-            {"author": {"login": "igalgerman"}, "number": 41, "state": "OPEN", "title": "quiet", "body": "Due: 2026-12-27 09:00\nDue-task: executor\nthe report to: owner is not a line of its own"},
-            {"author": {"login": "igalgerman"}, "number": 42, "state": "OPEN", "title": "hand asked", "body": "Report-to: owner", "labels": ["hand", "ready-for-agent"]}]
+extra[:] = [{"number": 40, "author": {"login": "igalgerman"}, "state": "OPEN", "title": "asked", "body": "x\nDue: 2026-12-27 09:00\nDue-task: executor\nReport-to: owner\n"},
+            {"number": 41, "author": {"login": "igalgerman"}, "state": "OPEN", "title": "quiet", "body": "Due: 2026-12-27 09:00\nDue-task: executor\nthe report to: owner is not a line of its own"},
+            {"number": 42, "author": {"login": "igalgerman"}, "state": "OPEN", "title": "hand asked", "body": "Report-to: owner", "labels": ["hand", "ready-for-agent"]}]
 assert run(r0, st) == ["group:a", "due:40:2026-12-27 09:00", "due:41:2026-12-27 09:00", "hand:42"], sent
 partial, asked, quiet, hand = [t for _, t in sent]
 issues[3] = "CLOSED"; extra[2]["state"] = "CLOSED"; assert run(r0 + 60, st) == ["final"], sent
