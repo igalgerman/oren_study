@@ -43,7 +43,7 @@ if len(sys.argv) < 2:      # the watchdog and the runner keep state in module gl
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
     assert "live factory failure" in sheet and f"`tools/runner/{DIR.name}/<name>.py`" in sheet, "the worker sheet no longer says: a fix for a live factory failure adds its scenario file"
     # side by side: one after another they passed the 90 s per-file budget of run_tool_tests.py (#5547)
-    with ThreadPoolExecutor(4) as ex: done = list(ex.map(lambda s: subprocess.run([sys.executable, __file__, s], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600), SCENARIOS))
+    with ThreadPoolExecutor(4) as ex: done = list(ex.map(lambda s: subprocess.run([sys.executable, __file__, s], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, env={**os.environ, "PYTHONIOENCODING": "utf-8"}), SCENARIOS))
     for p in done: print(p.stdout + p.stderr, end="")
     bad = [s for s, p in zip(SCENARIOS, done) if p.returncode]
     assert not bad, f"failed scenarios: {bad}"
