@@ -39,6 +39,9 @@ def settings():
     except OSError: raise Refused(f"no settings file {p}: copy tools/backup/backup.example.toml there and edit it")
     except ValueError as e: raise Refused(f"{p} is not valid TOML ({e})")
     pack = d.get("pack")
+    if isinstance(pack, dict) and "public_key" in pack:
+        del pack["public_key"]
+        print("backup: ignoring public_key under [pack]; put it before [pack] to override the default", file=sys.stderr)
     if not isinstance(pack, dict) or not pack or not all(isinstance(v, str) and v and re.fullmatch(r"[\w-]+", k) for k, v in pack.items()):
         raise Refused(f"{p} needs a [pack] table of name = \"path\" lines")
     pack = {k: Path(v).expanduser() for k, v in pack.items()}
@@ -148,6 +151,7 @@ CODEX_TALK = re.compile(r'"type"\s*:\s*"(session_meta|response_item|thread\.star
 NIKUD = re.compile(r"[\u0591-\u05c7]")
 KID_WORD = re.compile(r"\b(?:the|my|our) (?:kid|child)\b|(?<!\w)[ולבכמש]{0,2}ה?ילד(?!\w)", re.I)      # sessions write this and not the name: only a person can tell
 ABOUT_CHILD, TALK, NOT_TEXT = "play data or about the child", "session transcripts and session data", "not text, so it cannot be checked"
+CACHE = "a cache of GitHub answers, it fills itself again"      # #5758: .runs/gh_etag, up to 5000 files (~275 MB)
 # left out on purpose: how to get each one on a new machine (the rest: docs/setup-secrets.he.md)
 MAKE_NEW = ("private_names.txt: write the names again by hand (the factory's own privacy checks need it)", "diag.key: the read key, from the Pages secrets",
             ".env of the checkout, unless the list has it: the tokens named in it",
@@ -164,6 +168,7 @@ def by_path(f, top):
     parts = f.parts[1:] if f.anchor else f.parts
     if any(CHILD.search(x) for x in own_parts(f, top)): return ABOUT_CHILD
     if any(TRANSCRIPT.search(x) for x in parts) or SESSION_LOG.search(f.as_posix()) or (".codex" in parts and "sessions" in parts): return TALK
+    if ".runs" in parts and "gh_etag" in parts: return CACHE
     if ".claude" in parts:
         tail = "/".join(parts[len(parts) - parts[::-1].index(".claude"):])
         if tail == ".credentials.json": return "Claude login"
@@ -240,8 +245,11 @@ def listing(top, found):
 def walk(pack, names, found=lambda n: None):
     """-> (archive name, file, why its path is never packed, or '') for every file of the list; no file is opened."""
     for name, top in pack.items():
-        if name == QUEUE and not top.exists(): continue      # no queue yet: nothing to pack
-        if not top.exists(): raise Refused(f"{name}: {top} does not exist (see {scrub.HOME / SETTINGS})")
+        if not top.exists():
+            if name == QUEUE:
+                print(f"backup: {QUEUE}: missing file, skipped", file=sys.stderr)
+                continue
+            raise Refused(f"{name}: {top} does not exist (see {scrub.HOME / SETTINGS})")
         real = top.resolve()
         for f in [top] if top.is_file() else listing(top, found):
             rel = "" if f == top else f.relative_to(top).as_posix()

@@ -4,6 +4,7 @@ The watchdog calls tick() every minute: ONE log line (N, M, limiting factor, rea
 the cap (at once; #3373: the under-use warning is folded into the one idle alarm, idle_kind.check); it raises ONE standing alarm to the orchestrator (LANES-COUNT, which owns it until N == M or it names the blocker) and writes one log line; #3374: told once per change of state (kind or limiting factor), no repeat;
 N == M (or no ready work left) clears it with one log line. Pure functions apart from tick(); never raise."""
 import no_lane as NL
+import trust
 import json, os
 from pathlib import Path
 import idle_kind
@@ -66,6 +67,7 @@ def sweep_hand_sends(runs, now, comments_of):
         try:
             cs = comments_of(n)
             if cs is None: continue
+            cs = trust.only(cs)                                                        # #5924: the repo is public
             since = datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
             if any(c.get("createdAt", "") >= since and any(l.strip().startswith("RESULT:") for l in (c.get("body") or "").splitlines()) for c in cs):
                 (Path(runs) / "handsend" / f"{n}.json").unlink(missing_ok=True); gone.append(n)
@@ -84,9 +86,13 @@ def sweep_fix_locks(runs, now, comments_of):
                 if d.get("started") is not True: continue
                 cs = comments_of(n)
                 if cs is None: continue
+                cs = trust.only(cs)                                                    # #5924
                 since = datetime.datetime.fromtimestamp(at, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
                 if any(c.get("createdAt", "") >= since and any(l.strip().startswith("RESULT:") for l in (c.get("body") or "").splitlines()) for c in cs):
                     f.unlink(missing_ok=True); gone.add(n)
+                    for c in (Path(runs) / "fixlock" / "pr").glob("*.json"):      # #5913: its shared-PR claim is no running round any more
+                        cd = json.loads(c.read_text(encoding="utf-8"))
+                        if cd.get("n") == n: c.write_text(json.dumps({**cd, "open": False}), encoding="utf-8")
             except Exception: continue
     except Exception: pass
     return sorted(gone)
@@ -126,8 +132,10 @@ def run_alive(runs, n):
 def finished(runs, n):
     """#2668: True when issue n's worker output (.runs/<n>/worker1.out) ends in a RESULT: DONE / STUCK line and the run is in no fix / review stage (.runs/stage-<n>):
     the lane is over, the label may lag behind (merged PR, runner waiting). #2977: but never while the run's process is alive (run_alive): between two stages
-    (review over, fix round not yet started) there is no stage file, yet the run still has a stage to run and keeps its lane. Never raises."""
+    (review over, fix round not yet started) there is no stage file, yet the run still has a stage to run and keeps its lane. Never raises.
+    #3574: nor while a new pick of n waits in the poller's queue: the RESULT line is the earlier run's (the new run deletes it only when it begins)."""
     runs = Path(runs)
+    if __import__("lanes").is_queued(runs, n): return False
     try:
         if (runs / f"stage-{n}").read_text(encoding="utf-8").strip() in ("review", "fix"): return False
     except OSError: pass
@@ -152,6 +160,46 @@ def hand_started(issues, stale=()):
     st = set(stale or ())
     return sorted(i["number"] for i in issues or [] if NL.no_lane(i["labels"]) and "in-progress" in i["labels"] and "blocked" not in i["labels"]      # #3655: a parked run (blocked + manual, e.g. at its start limit) runs nothing: it is not counted as running
                   and i["number"] not in st)
+
+def holders(issues, runs, now, off=None, canary_slot=False, fx=(), fin=None):
+    """#3574: THE issues that hold a lane, for the pass (what it starts, what it logs as busy and free) and for health C1: the working count (working(): off-lane and finished
+    runs hold none, a live fix round `fx` does) plus the hand-started runs, which fill the cap too (#3655). -> sorted numbers."""
+    fx, off, fin = set(fx or ()), off or (lambda n: False), fin or (lambda n: False)
+    gone = lambda n: n not in fx and (off(n) or fin(n))
+    return sorted(set(working(issues, gone, canary_slot, fx)) | {n for n in hand_started(issues, stale_owner(runs, now)) if not gone(n)})
+
+START_TRACK_S = 1800              # #3574: a started run is followed this long; after that it has really worked
+
+def note_started(runs, n, now):
+    """#3574: a pass starts issue n (.runs/passstart/<n>.json): until it is named by started_gone or START_TRACK_S old, the pass log says when it holds no lane. Never raises."""
+    try:
+        p = Path(runs) / "passstart" / f"{int(n)}.json"; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps({"at": now}), encoding="utf-8")
+    except OSError: pass
+
+def note_end(runs, n, res):
+    """#3574: the run of issue n ended with `res` (runner.process): kept beside its start mark, when a pass started it. A second start refused by the live first run
+    (SKIPPED) is no end. -> res. Never raises."""
+    try:
+        p = Path(runs) / "passstart" / f"{int(n)}.json"
+        if res and not str(res).startswith("SKIPPED") and p.exists():
+            p.write_text(json.dumps({**json.loads(p.read_text(encoding="utf-8")), "end": " ".join(str(res).split())[:160]}), encoding="utf-8")
+    except (OSError, ValueError, TypeError): pass
+    return res
+
+def started_gone(runs, issues, now, off=None):
+    """#3574: {issue: why} of the runs a pass started that hold no lane now: 'ended (<result>)', 'off lane ...' or 'no end on record ...' (label gone, not queued, no live
+    process). Each is told once (its mark is deleted). `issues` = open issues with label names, this pass's own starts labelled in-progress. Never raises."""
+    out, off = {}, off or (lambda n: False)
+    lab = {i["number"]: i["labels"] for i in issues or []}
+    for f in sorted((Path(runs) / "passstart").glob("*.json")):
+        try:
+            n, d = int(f.stem), json.loads(f.read_text(encoding="utf-8"))
+            if d.get("end"): out[n] = f"ended ({d['end']})"
+            elif off(n): out[n] = "off lane (waits past review PASS or for a core slot)"
+            elif "in-progress" not in lab.get(n, ()) and not __import__("lanes").is_queued(runs, n) and not run_alive(runs, n): out[n] = "no end on record (label gone, not queued, no live process)"
+            if n in out or now - float(d.get("at") or 0) > START_TRACK_S: f.unlink(missing_ok=True)
+        except (OSError, ValueError, TypeError, AttributeError): continue
+    return out
 
 STALE_MAX_AGE_S = 600
 
@@ -412,6 +460,10 @@ def counted(issues, runs, now, prs=None, off_lane=None, canary_slot=None):
         except Exception: off_lane, canary_slot = None, False
     return running(issues, runs, now, off_lane, bool(canary_slot), pr_heads(prs))
 
+def held(issues, runs, now, prs=None, off_lane=None, canary_slot=False):
+    """#3574: holders() from the files and the gh cache's PR list, for a caller outside the runner (health C1)."""
+    return holders(issues, runs, now, off_lane, canary_slot, fix_rounds(runs, now, heads=pr_heads(prs), issues=issues), lambda n: finished(runs, n))
+
 def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0, heads=None, fast_limit=0, ready_split=None, paused=None, open_prs=None):
     """The minute step. open_prs = the count of open PRs (#3402, None = not read). ready_split(issues) -> ready_hold split or None (#2752: ready = startable only). issues = open issues with label names, or None when GitHub cannot be read (poller down: logged, no warning)."""
     runs = Path(runs); sp = runs / "lane_count.json"
@@ -539,12 +591,13 @@ def wait_for_fix_lane(runs, n, labels, gv, clock, sleep, poll_s=60, max_wait_s=7
     """#2977: the fix round after a review FIX waits for a free lane (the run sits past review PASS = holds none, #2329; taking it back with no room check made
     working 2, allowed 1). Polls fix_room (P0 and a stale or unknown count go at once). -> True = go (lane claimed), False = the run ended while waiting.
     After max_wait_s it goes anyway (a lane never blocks the fix for ever); the wait is said once in the log.
+    #5758: gv may be a function: the decision is read again at every poll (one read before the wait kept a lifted stop alive for up to 2 h).
     #4694: while it waits it is a fix-wait marker (mark_fix_wait), so the start pass gives it the next free lane before a new issue (fix_first)."""
     log = log or (lambda m: None); t0 = clock(); said = False
     try:
         while True:
             if ended and ended(): return False
-            ok, why = fix_room(runs, n, clock(), labels, gv, own=False, stale_ok=clock() - t0 >= STALE_WAIT_S)
+            ok, why = fix_room(runs, n, clock(), labels, gv() if callable(gv) else gv, own=False, stale_ok=clock() - t0 >= STALE_WAIT_S)
             if ok or clock() - t0 >= max_wait_s:
                 if not ok: log(f"#{n}: no lane free after {int((clock() - t0) / 60)} min: the fix round goes anyway (#2977)")
                 claim(runs, n, clock()); return True

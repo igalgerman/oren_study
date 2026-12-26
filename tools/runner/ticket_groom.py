@@ -1,6 +1,6 @@
 """#2783 daily ticket cleanup: once a day (watchdog `ticket_groom_tick`, no model, no manual start) every open ticket is checked and the reversible
 problems are fixed. It reuses the grooming rules of the parked tick (#1708 unblock, #282 night report) and the Due reminders (#241); no new service.
-Checks: duplicates, outdated text (a Blocked-by line naming a closed issue, 30+ days untouched), blocked label with no Blocked-by line, blocked label whose
+Checks: duplicates, outdated text (a Blocked-by line naming a closed issue, 30+ days untouched), blocked label with no Blocked-by line (not on a needs-orchestrator / parked-final one, #5703), blocked label whose
 blockers are all closed, missing Acceptance / lane label, an overdue live proof (a Due line a day past on a live-proof issue), and a failed
 run (last stats event `blocked` / `red_escalated`) with no open ticket naming it.
 Fixes are only a label change + ONE short comment (marker `(#2783)`); the same issue + kind is not commented again for 7 days. Nothing is merged, closed, deleted
@@ -63,10 +63,10 @@ def analyze(issues, events, now):
     for i in live:
         n, L, body = i["number"], set(i["labels"]), i.get("body") or ""
         bl = [b for b in blockers(body) if b != n]
-        # blocked label: no line / every blocker closed
-        if "blocked" in L:
-            if not bl: fixes.append(_fix(n, "blocked-no-line", "Labelled blocked but no 'Blocked by: #n' line names a blocker: blocked removed (put the label back with the line if it really waits).", remove=["blocked"]))
-            elif all(state.get(b) == "CLOSED" for b in bl):
+        # blocked label: no line / every blocker closed. #5703: with needs-orchestrator or parked-final, no line is the runner's own stuck / held state (auto-resume needs `blocked`)
+        if "blocked" in L and "auto-wait" not in L:      # #5830: auto_wait sets and removes its own mark
+            if not bl and not L & {"needs-orchestrator", "parked-final"}: fixes.append(_fix(n, "blocked-no-line", "Labelled blocked but no 'Blocked by: #n' line names a blocker: blocked removed (put the label back with the line if it really waits).", remove=["blocked"]))
+            elif bl and all(state.get(b) == "CLOSED" for b in bl):
                 fixes.append(_fix(n, "blocker-closed", f"Blocked by {', '.join(f'#{b}' for b in bl)}: all closed, so blocked is removed and ready-for-agent set.", add=["ready-for-agent"], remove=["blocked"]))
         elif bl and all(state.get(b) == "CLOSED" for b in bl):
             fixes.append(_fix(n, "outdated-line", f"The 'Blocked by' line names {', '.join(f'#{b}' for b in bl)}, all closed: that line is outdated, nothing blocks this issue."))

@@ -46,6 +46,22 @@ const { chromium } = require('playwright');
     ok('problem log counts and merges', iss.e === 2 && iss.v === 2, JSON.stringify(iss));
     await ctx.close();
   }
+  // #6050: the first division lesson spells the word for box one way, in what it shows and in what it says
+  {
+    const ctx = await b.newContext(L.VIEWPORT);
+    await ctx.addInitScript(() => { window.__fast = true; window.__noFamily = true; });
+    const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+    await p.goto(L.URL); await L.noCoach(p);
+    await p.evaluate(() => { const O = window.__oren4; O.save.story.intro = 1; O.startLevel(O.ALLLV.find(l => l.u.div && l.type === 'learn')); });
+    const deal = p.locator('#sLearn .btnrow .bigbtn').first(); await deal.waitFor({ timeout: 5000 }).catch(() => {});
+    const said = await p.evaluate(() => window.OREN.sayNow);
+    for (let i = 0; i < 9 && !await p.locator('#sLearn .bigeq').count(); i++) await deal.click();
+    const shown = await p.evaluate(() => document.querySelector('#sLearn').textContent);
+    const boxes = s => (s.replace(/[\u0591-\u05C7]/g, '').match(/תי?ב(ה|ות)(?![א-ת])/g) || []);
+    ok('#6050 division lesson: the word for box has one spelling on the screen and in the voice', boxes(shown).length === 2 && boxes(said).length === 1 && [...boxes(shown), ...boxes(said)].every(w => /^תב/.test(w)), JSON.stringify([boxes(shown), boxes(said)]));
+    ok('no page errors (division lesson)', !errs.length, errs.join(' | '));
+    await ctx.close();
+  }
   // #662: the wardrobe: 6 groups with 4+ options, some won with stars, the same hero on every screen, saved + synced
   {
     const W = require('./walk');
@@ -352,6 +368,11 @@ const { chromium } = require('playwright');
         O.showWorld(W); let last = ''; for (let i = 0; i < 20 && dlg(); i++) { last = document.querySelector('#dlg').textContent; document.querySelector('#dNext').click(); }
         return { last, fin: !document.querySelector('#sFinal').hidden }; });
       ok('#2854 final-world outro replay ends with the champion line and the final screen', r2.last.includes('אַלּוּף') && r2.fin, JSON.stringify(r2));
+      // #5978: the certificate shows and says the name exactly as the build filled it in
+      const D = require('../cf/tools/kidname.js').dummy();
+      const c = await p.evaluate(() => ({ nm: document.querySelector('#sFinal .nm').textContent, say: window.OREN.sayNow }));
+      ok('#5978 certificate: the name element is the name only', c.nm === D.he_nikud, c.nm);
+      ok('#5978 certificate: the spoken sentence starts with the name only', c.say === D.he_nikud + ', אַלּוּף הַחֶשְׁבּוֹן שֶׁל אֶרֶץ הַבְּלוֹקִים!', c.say);
       const g = await p.evaluate(() => window.STORYMIX.goalSay());
       ok('#2854 the goal says the party is on the ship', g === 'בַּסּוֹף יֵשׁ מְסִבָּה עַל הַסְּפִינָה!', g);
     }

@@ -1,4 +1,5 @@
 # Unit test for remote.py with a fake CLI: python tools/runner/test_remote.py
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg   # #5832: no added projects
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # #229: tests never write to the live .runs
 os.environ["OREN_TEST"] = "1"   # #325: start_pregen never launches a real pregen.js under tests
 import re, trust   # #800: old fixtures have no author: default them to the owner (explicit authors still count; test_trust.py covers the real rules)
@@ -45,7 +46,7 @@ start_cmd = next(c[0] for c in f.calls if c[0][1] == "run")
 first = " ".join(start_cmd)
 assert " run " in f"{first} " and "--name remote-143" in first and "--cloud" in first, first
 assert "unset CLAUDE_CODE_OAUTH_TOKEN" in first, first
-assert start_cmd[-1].endswith("do it") and "user.email" in start_cmd[-1], "task passed as its own argument"
+assert start_cmd[-1].endswith("do it " + r.NO_CARDS) and "user.email" in start_cmd[-1], "task passed as its own argument"
 assert any("wait" in c[0] for c in f.calls), "waits for the start command to end"
 # #778: every cloud start has an explicit permission mode (else the owner's 'auto' default sends approval asks to his phone)
 bash_line = start_cmd[start_cmd.index("-c") + 1]
@@ -530,6 +531,7 @@ print("ok #2185 retry-in wait, shared slot")
 
 # #2570: a 60000-char prompt is capped (never refused as TOOLONG); the cap keeps the head, the newest part and the RESULT/VERDICT/QUESTION lines
 _calls = []
+_line_max = r.MAX_CMD_CHARS; r.MAX_CMD_CHARS = r.default_cmd_chars("nt")   # #5686: the #2570 cases are the Windows line limit, on any machine
 _old = "".join(f"old comment {i} " + "x" * 190 + "\n" for i in range(400))
 _big = "HEAD instructions\n" + _old + "QUESTION: keep me old\n" + "".join(f"new comment {i} " + "y" * 190 + "\n" for i in range(40)) + "LAST STEP post RESULT: DONE"
 assert len(_big) > 60000
@@ -550,3 +552,163 @@ for _lim in (1000, 7000, 9000):                                                 
     assert len(r.cap_prompt(_many, _lim)) <= _lim, _lim
 assert r.cap_prompt("short", 1000) == "short"
 print("ok #2570 capped long prompt")
+
+# #5686: off Windows the standing worker and reviewer prompts reach the session whole; Windows keeps 8191; a truly oversized one is still capped
+assert r.default_cmd_chars("nt") == 8191 and r.default_cmd_chars("posix") == 60000
+import runner as _R
+_standing = {"worker": _R.remote_worker_prompt(5686, "pack"), "reviewer": _R.remote_review_prompt(5686, 1)}
+assert all(len(p) > 7000 for p in _standing.values()), {k: len(p) for k, p in _standing.items()}   # real prompts, not stubs
+_nums = iter(range(568600, 568700))                        # a fresh issue number per start: the #1259 start brake is per issue
+def _sent(prompt, os_name):
+    r.MAX_CMD_CHARS = r.default_cmd_chars(os_name); calls = []
+    r.launch(next(_nums), prompt, ".", run=lambda c, env=None: (calls.append(c), (0, ""))[1], model="opus", effort="high")
+    return next(c for c in calls if "run" in c)[-1]
+for _who, _p in _standing.items():
+    assert "left out" not in _sent(_p, "posix") and r.one_line(_p.replace('"', "'")) in _sent(_p, "posix"), _who
+assert "left out" in _sent(_standing["worker"], "nt")
+for _ch in ("x", "\u05d0", "\u2192"):                                                 # 1, 2, 3 bytes a char: Linux caps ONE argument at 131072 BYTES
+    _cut = _sent("HEAD " + _ch * 200000 + " LAST STEP", "posix")
+    assert len(_cut.encode()) < 131072 and "left out" in _cut and "HEAD" in _cut and "LAST STEP" in _cut, (_ch, len(_cut.encode()))
+    if os.name != "nt": assert __import__("subprocess").run(["true", _cut]).returncode == 0, _ch      # the real kernel takes it
+r.MAX_CMD_CHARS = _line_max
+print("ok #5686 full prompts off Windows")
+
+# ---------- #5785: cloud() reads the lanes side by side and never re-reads what a list gave ----------
+import re as _re, threading as _th, time, ghcache as _G
+_R5 = r.REPO; NOW5785 = calendar.timegm((2026, 11, 26, 12, 0, 0, 0, 0, 0))
+
+def _ic(body, at): return {"user": {"login": "igalgerman"}, "body": body, "created_at": at}
+
+class Rest:
+    """Fake GitHub at the real request shape: only `gh api repos/<repo>/...` GETs; anything else is refused. Counts calls and calls in flight."""
+    def __init__(self, issues=(), prs=(), comments=None, commits=None, branches=None, delay=0, fail=()):
+        self.issues, self.prs, self.comments, self.commits, self.branches = issues, prs, comments or {}, commits or {}, branches or {}
+        self.delay, self.fail, self.calls, self.seen = delay, fail, [], []
+        self.live, self.peak, self.lock = 0, 0, _th.Lock()
+    def __call__(self, cmd, env=None):
+        c = [str(x) for x in cmd]
+        with self.lock:
+            self.calls.append(c); self.live += 1; self.peak = max(self.peak, self.live)
+            self.seen.append((_G.tick_cap(), _G.quick_left(), _G.waiting_allowed()))
+        try:
+            if self.delay: time.sleep(self.delay)
+            assert c[:2] == ["gh", "api"] and len(c) == 3 and c[2].startswith(f"repos/{_R5}/"), c
+            _G._tick_count("gh")
+            path = c[2][len(f"repos/{_R5}/"):]
+            if any(path.startswith(f) for f in self.fail): return 1, "HTTP 502: Bad Gateway"
+            if path.startswith("issues?"):
+                lab = _re.search(r"labels=([\w-]+)", path)[1]
+                return 0, json.dumps([{"number": i["n"], "title": i["title"], "created_at": i["at"], "state": "open", "labels": []} for i in self.issues if i["label"] == lab])
+            if path.startswith("pulls?"):
+                return 0, json.dumps([{"number": p["n"], "html_url": p["url"], "body": p.get("body", ""), "state": "closed" if p.get("merged") else "open",
+                                       "merged_at": p.get("merged"), "head": {"ref": p["head"]}} for p in self.prs])
+            if m := _re.fullmatch(r"issues/(\d+)/comments\?per_page=100&page=1", path): return 0, json.dumps(self.comments.get(int(m[1]), []))
+            if m := _re.fullmatch(r"pulls/(\d+)/commits\?per_page=100&page=1", path):
+                return 0, json.dumps([{"sha": "a", "commit": {"committer": {"date": d}, "message": "m"}} for d in self.commits.get(int(m[1]), [])])
+            if m := _re.fullmatch(r"branches/lane/(\d+)", path):
+                d = self.branches.get(int(m[1]))
+                return (0, json.dumps({"commit": {"commit": {"committer": {"date": d}}}})) if d else (1, "HTTP 404: Not Found")
+            raise AssertionError(f"a read the budget does not allow: {path}")
+        finally:
+            with self.lock: self.live -= 1
+
+def _iss(n, label="cloud"): return {"n": n, "title": f"t{n}", "at": "2026-11-26T08:00:00Z", "label": label}
+_PR = lambda n, head, **k: {"n": n, "head": head, "url": f"https://github.com/x/y/pull/{n}", **k}
+_fx = dict(
+    issues=[_iss(906), _iss(901), _iss(902), _iss(903), _iss(904), _iss(905)],
+    prs=[_PR(11, "lane/901", merged="2026-11-26T11:00:00Z"), _PR(13, "lane/903"), _PR(16, "claude/github-issue-906-x", body="Fixes #906")],
+    comments={901: [_ic("RESULT: DONE https://github.com/x/y/pull/11", "2026-11-26T11:00:00Z")],
+              902: [_ic("QUESTION: a or b?", "2026-11-26T11:50:00Z")],
+              903: [_ic("Runner: started (pack lane, remote)", "2026-11-26T11:00:00Z")],
+              905: [_ic("working on it https://claude.ai/code/session_01ABC", "2026-11-26T11:55:00Z")]},
+    commits={11: ["2026-11-26T10:00:00Z"], 13: ["2026-11-26T11:30:00Z"], 16: ["2026-11-26T11:59:00Z"]},
+    branches={904: "2026-11-26T11:40:00Z", 905: "2026-11-26T11:45:00Z"})
+for n in (901, 902, 903, 904, 906):
+    (r.RUNS / str(n)).mkdir(parents=True, exist_ok=True)                      # 905 has no run dir: started by hand
+(r.RUNS / "904" / "core_wait").write_text(str(os.getpid()))
+
+def _row(n, state, last, line="", stale=False, pr="", session="", manual=False):
+    return {"n": n, "title": f"t{n}", "state": state, "line": line, "last": last, "stale": stale,
+            "pr": pr and f"https://github.com/x/y/pull/{pr}", "session": session, "manual": manual}
+_want = [_row(901, "done", "2026-11-26T11:00:00Z", "RESULT: DONE https://github.com/x/y/pull/11", pr=11),
+         _row(902, "question", "2026-11-26T11:50:00Z", "QUESTION: a or b?"),
+         _row(903, "waiting review", "2026-11-26T11:30:00Z", pr=13),
+         _row(904, r.WAIT_CORE, "2026-11-26T11:40:00Z"),
+         _row(905, "working", "2026-11-26T11:55:00Z", session="https://claude.ai/code/session_01ABC", manual=True),
+         _row(906, "working", "2026-11-26T11:59:00Z", pr=16)]
+f = Rest(**_fx)
+rows = r.cloud(run=f, now=NOW5785)
+assert rows == _want and [list(x) for x in rows] == [list(x) for x in _want], rows
+
+# side by side: more than one, never more than 4
+f = Rest(**_fx, delay=0.05); assert r.cloud(run=f, now=NOW5785) == _want
+assert 2 <= f.peak <= 4, f.peak
+
+# call budget: 3 list reads, then per row one comments read and one more read (PR commits or the lane branch); no issue / PR re-read
+_got = sorted(c[2].split(f"repos/{_R5}/", 1)[1].split("?")[0] for c in f.calls)
+assert _got == sorted(["issues", "issues", "pulls"] + [f"issues/{n}/comments" for n in range(901, 907)]
+                      + [f"pulls/{n}/commits" for n in (11, 13, 16)] + [f"branches/lane/{n}" for n in (902, 904, 905)]), _got
+
+# a failed read touches only its own row
+_s0 = r._sleep; r._sleep = lambda s: None
+rows = r.cloud(run=Rest(**_fx, fail=("issues/902/comments", "pulls/13/commits")), now=NOW5785)
+assert [x for x in rows if x["n"] not in (902, 903)] == [x for x in _want if x["n"] not in (902, 903)], rows
+assert [x["n"] for x in rows] == [901, 902, 903, 904, 905, 906] and rows[1]["state"] == "working" and rows[2]["state"] == "working", rows
+
+class _Slow(Rest):                                                            # a read that raises (a timeout outside a tick) is a failed read too
+    def __call__(self, cmd, env=None):
+        if "issues/902/comments" in str(cmd[-1]): raise __import__("subprocess").TimeoutExpired("gh", 600)
+        return super().__call__(cmd, env)
+rows = r.cloud(run=_Slow(**_fx), now=NOW5785)
+assert [x["n"] for x in rows] == [901, 902, 903, 904, 905, 906] and rows[1]["state"] == "working" and rows[0] == _want[0], rows
+r._sleep = _s0
+
+# the caller's limits and counts hold in the worker threads
+f = Rest(**_fx, delay=0.02); _counts = {}
+_G._TICK.cap, _G._TICK.count = 7, _counts
+try:
+    with _G.quick(100), _G.no_wait(): r.cloud(run=f, now=NOW5785)
+finally: _G._TICK.cap, _G._TICK.count = None, None
+assert f.peak >= 2 and all(cap == 7 and left is not None and left <= 100 and not wait for cap, left, wait in f.seen), f.seen
+assert _counts == {"gh": len(f.calls)}, (_counts, len(f.calls))
+assert _G.tick_cap() is None and _G.quick_left() is None and _G.waiting_allowed()
+# a gh timeout seen in a worker reaches the caller's tick (#365)
+class _Down(Rest):
+    def __call__(self, cmd, env=None):
+        if "issues/902/comments" in str(cmd[-1]): _G._TICK.gh_down = True
+        return super().__call__(cmd, env)
+_G._TICK.gh_down = False; r.cloud(run=_Down(**_fx), now=NOW5785)
+assert _G._TICK.gh_down is True; _G._TICK.gh_down = False
+print("ok #5785 side by side")
+
+# #5883: a PR whose head is not in the repo itself (or whose head repo is gone) is never an issue's PR. Real REST shape.
+def _rest(num, ref, body, head_repo):
+    return {"number": num, "title": "", "body": body, "state": "open", "draft": False, "merged_at": None, "created_at": "2026-12-01T00:00:00Z",
+            "head": {"ref": ref, "sha": "s", "repo": None if head_repo is None else {"full_name": head_repo}}, "base": {"ref": "main", "repo": {"full_name": r.REPO}},
+            "labels": [], "user": {"login": "someone"}}
+def _api(*prs):
+    def run(cmd, env=None):
+        path = __import__("urllib.parse").parse.unquote(str(cmd[-1]))
+        if "/pulls?" in path: return 0, json.dumps([p for p in prs if "head=" not in path or path.split("head=")[1].split("&")[0].endswith(":" + p["head"]["ref"]) and p["head"]["repo"] == {"full_name": r.REPO}])
+        if "/comments" in path: return 0, "[]"
+        if "/issues/" in path: return 0, json.dumps({"number": 7, "state": "open", "title": "", "labels": [], "user": {"login": ""}})
+        return 0, ""
+    return run
+for _ref, _body in (("patch-1", f"Fixes {r.REPO}#7"), ("lane/7-2", ""), ("lane/7", "")):
+    for _from in ("stranger/fork", None):
+        assert r.find_pr(7, run=_api(_rest(90, _ref, _body, _from))) is None, (_ref, _from)
+        assert r.open_prs(7, run=_api(_rest(90, _ref, _body, _from))) == [], (_ref, _from)
+    assert r.find_pr(7, run=_api(_rest(91, _ref, _body, r.REPO)))["number"] == 91, _ref      # the repo's own PR still counts
+    assert [p["number"] for p in r.open_prs(7, run=_api(_rest(91, _ref, _body, r.REPO)))] == [91], _ref
+assert r.find_pr(7, run=_api(_rest(92, "lane/7-2", "", "stranger/fork"), _rest(91, "lane/7", "", r.REPO)))["number"] == 91
+# ... and the one merge guard refuses it, in both repo paths
+import runner as _R
+_fork = json.dumps({"isDraft": False, "labels": [], "body": "", "files": [], "isCrossRepository": True})
+_gh, _rr = _R.gh, _R.remote.rest
+try:
+    _R.gh = lambda *a, **k: (0, _fork); _R.remote.rest = lambda *a, **k: (0, _fork)
+    for _rp in (None, "other/game"):
+        assert "fork" in _R.merge_block(90, repo=_rp), _rp
+finally: _R.gh, _R.remote.rest = _gh, _rr
+assert _R.bulk_find_pr(7, {r.REPO: [{"number": 90, "headRefName": "lane/7", "body": "", "isCrossRepository": True}]}, []) is None
+print("ok #5883 PR origin")

@@ -62,7 +62,7 @@ const TEXT={
   miss:'כִּמְעַט! חַפְּשׂוּ אֶת הָעַמּוּדָה הַמּוֹאֶרֶת.',
   menu:'עִם מִי מְשַׂחֲקִים?',
   friend:'עִם הֶחָבֵר',
-  two:'שְׁנַיִם עַל מָכְשִׁיר אֶחָד',
+  two:'שְׁנַיִם עַל מַכְשִׁיר אֶחָד',
   mine:'תּוֹרְךָ! לִחְצוּ עַל עַמּוּדָה.',
   wait:'הֶחָבֵר חוֹשֵׁב…',
   sunTurn:'תּוֹר הַשֶּׁמֶשׁ',
@@ -118,35 +118,39 @@ function run(back,screen,opt){opt=opt||{};
   const st={screen:id,mode,turn:()=>p.t,tapCol,hints:()=>hints,hintCol:()=>hintCol(p),pos:()=>({b:p.b.slice(),t:p.t}),errs:()=>0,busy:()=>busy};CUR=st;
   function hint(){if(over||busy||hintUsed||!human())return;hintUsed=true;hints++;showHint(hintCol(p));setText(TEXT.hinted);sfx.pop&&sfx.pop(1);upd();}
   function tapCol(c){if(over||busy||!human())return;
-    if(id==='step1'){const n=drop(p,c);if(!n)return;return place(n,()=>{setText(TEXT.s1ok);setTimeout(()=>bd.isConnected&&run(back,'step2'),D(900));});}
+    if(id==='step1'){const n=drop(p,c);if(!n)return;return place(n,()=>{setText(TEXT.s1ok);T.stay(bd,()=>run(back,'step2'),D(900));});}
     if(step){const want=TUTOR[id].col;if(c!==want){showHint(want);setText(TEXT.miss);return;}
+      if(id==='step3'){ST().taught=1;O.persist&&O.persist();}
       return place(drop(p,c),()=>{const w=winner(p.b);markWin(w);sfx.build&&sfx.build();setText(id==='step2'?TEXT.s2ok:TEXT.s3ok);
-        setTimeout(()=>{if(!bd.isConnected)return;if(id==='step2')run(back,'step3');else{ST().taught=1;O.persist&&O.persist();run(back,'menu');}},D(1500));});}
+        T.stay(bd,()=>run(back,id==='step2'?'step3':'menu'),D(1500));});}
     const n=drop(p,c);if(!n){setText(TEXT.full);const cs=cells(c);cs.forEach(q=>q.classList.add('bad'));setTimeout(()=>cs.forEach(q=>q.classList.remove('bad')),D(600));return;}
     clearHint();kidMoves++;place(n,after);}
   function markWin(w){if(w)w.cells.forEach(i=>{const q=bd.querySelector(`.fq[data-s="${i}"]`);q&&q.classList.add('win');});}
   /* put the piece in its square (it falls from the top), then continue */
   function place(n,next){busy=true;moves++;const t=p.t;p=n;const q=bd.querySelector(`.fq[data-s="${n.s}"]`);q.innerHTML=piece(t);
     const pc=q.firstChild;pc.style.setProperty('--fall',n.r+1);pc.style.animationDuration=D(120+n.r*70)+'ms';sfx.pop&&sfx.pop(2);upd();
-    setTimeout(()=>{busy=false;if(!bd.isConnected)return;next();},D(260+n.r*70));}
-  function after(){const w=winner(p.b);if(w){markWin(w);return finish(w.t);}if(full(p.b))return finish('d');
+    const delay=D(260+n.r*70);
+    if(!step&&id!=='step1'){const w=winner(p.b);if(w||full(p.b))return finish(w?w.t:'d',delay,w);}
+    T.stay(bd,()=>{busy=false;next();},delay);}
+  function after(){
     hintUsed=false;clearHint();upd();setText(turnText());
-    if(friend&&p.t==='m'){busy=true;upd();setTimeout(()=>{busy=false;if(!bd.isConnected||over)return;const c=botPick(p,LV());if(c<0)return finish('d');const n=drop(p,c);place(n,after);},D(700));}}
+    if(friend&&p.t==='m'){busy=true;upd();T.stay(bd,()=>{busy=false;if(over)return;const c=botPick(p,LV());if(c<0)return finish('d');const n=drop(p,c);place(n,after);},D(700));}}
   /* the end: a kind card for a win, a loss and a draw; no timer, no sad sound; the friend gets one step stronger only after the kid wins */
-  function finish(who){if(over)return;over=true;upd();const kidWon=friend&&who==='s';
+  function finish(who,delay=0,w=null){if(over)return;over=true;upd();const kidWon=friend&&who==='s';
     const res=who==='d'?'draw':friend?(who==='s'?'win':'lose'):(who==='s'?'p1':'p2');
     if(glog)glog(res);
     const up=kidWon&&LV()<2;if(kidWon){ST().lv=Math.min(2,LV()+1);}O.persist&&O.persist();
     const title=who==='d'?TEXT.draw:friend?(kidWon?(up?TEXT.winUp:TEXT.win):TEXT.lose):(who==='s'?TEXT.sunWins:TEXT.moonWins);
     const err=who==='d'?2:friend&&!kidWon?4:0;
     if(who!=='d'&&(kidWon||!friend))sfx.build&&sfx.build();else sfx.pop&&sfx.pop(2);
-    setTimeout(()=>bd.isConnected&&T.finishAct(GAME_ID,err,10,3,back,()=>run(back,'game',{mode}),title),D(1100));}
+    if(w)T.stay(bd,()=>markWin(w),delay);
+    T.stay(bd,T.settleCard(GAME_ID,err,10,3,back,()=>run(back,'game',{mode}),title),delay+D(1100));}
   if(id==='step1'){setText(TEXT.s1);}
   else if(step){paintAll();setText(id==='step2'?TEXT.s2:TEXT.s3);}
   else{paintAll();setText(turnText());
     glog=gameLog(friend?'four':'four2',bd,()=>over,()=>Object.assign({mv:kidMoves,hn:hints},friend?{lv:LV()}:{}));
     upd();
-    if(friend&&p.t==='m'&&!winner(p.b)){busy=true;upd();setTimeout(()=>{busy=false;if(!bd.isConnected||over)return;const c=botPick(p,LV());if(c<0)return finish('d');place(drop(p,c),after);},D(700));}}
+    if(friend&&p.t==='m'&&!winner(p.b)){busy=true;upd();T.stay(bd,()=>{busy=false;if(over)return;const c=botPick(p,LV());if(c<0)return finish('d');place(drop(p,c),after);},D(700));}}
 }
 /* ---------- test hook: plays the right next move ---------- */
 function solve(){const c=CUR;if(!c)return;

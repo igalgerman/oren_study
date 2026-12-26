@@ -26,11 +26,13 @@ elif a[:2] == ["api", "graphql"]:      # the watchdog's one read of GitHub: one 
     print(json.dumps({{"data": {{"rateLimit": {{"cost": 1}}, "repository": {{"open": page(iss), "closed": page(), "prs": page(), "openPrs": {{"totalCount": 0}}, "refs": page()}}}}}}))
 elif a[:1] == ["api"] or "--json" in a: print("[]")
 """
+# watchdog_max_live_steps: on a loaded machine the cap (#5847, tested in test_5847_overload.py) skips steps, also the one that sends the alarm checked below
 for name in ("gh", "hc", "claude"): f = b / name; f.write_text(FAKE); f.chmod(f.stat().st_mode | stat.S_IEXEC)
 (repo / "tools/runner/config.local.toml").write_text("\n".join(f"{k} = {json.dumps(v)}" for k, v in {
     "hc": str(b / "hc"), "herdr_app": str(b / "no-app"), "bash": "/bin/bash", "extra_path": str(b), "main_checkout": str(repo), "worktree_prefix": str(T / "wt-"),
     "shots_dir": str(T / "shots"), "reports_dir": str(T / "reports"), "owner_python": sys.executable,
-    "executor_queue": str(T / "executor_queue.md"), "inspector_handoff": str(T / "INSPECTOR_HANDOFF.md"), "github_app_key": ""}.items()) + "\n")
+    "executor_queue": str(T / "executor_queue.md"), "inspector_handoff": str(T / "INSPECTOR_HANDOFF.md"), "github_app_key": "",
+    "watchdog_max_live_steps": 99}.items()) + "\n")
 env = {"PATH": f"{b}:/usr/local/bin:/usr/bin:/bin", "HOME": str(T / "home"), "OREN_HOME": str(T / "home/private"), "LANG": "C.UTF-8", "PYTHONUTF8": "1", "GIT_TERMINAL_PROMPT": "0",
        "GIT_CONFIG_GLOBAL": str(T / "gitconfig"), **{k: "http://127.0.0.1:9" for k in ("HTTPS_PROXY", "HTTP_PROXY", "https_proxy", "http_proxy")}}
 (T / "gitconfig").write_text("[user]\n\tname = t\n\temail = t@example.com\n[init]\n\tdefaultBranch = main\n")
@@ -54,8 +56,11 @@ assert not (runs / "pass.lock").exists(), "the pass lock is given back"
 out = go("watchdog tick", "watchdog.py", "--once")
 assert (runs / "watchdog.beat").exists() and not (runs / "watchdog.lock").exists(), "the tick wrote its beat and gave the lock back"
 pc = json.loads((runs / "pc.json").read_text()); assert pc["text"].startswith("PC: CPU ") and pc["counts"]["python"] >= 1, pc
-said = [l for l in out.splitlines() if "codex" in l.lower() and " reloaded " not in l]
-assert not said and not (runs / "codex" / "auto.lock").exists() and not any("codex" in " ".join(c).lower() for c in map(json.loads, calls.read_text().splitlines())), said
+# #5755: Codex enabled in the config and not set up here = the one alarm; nothing else about Codex, and nothing of it is started
+alarm = "PROVIDERS: Codex is enabled but not set up"
+assert alarm in out, out[-1500:]
+said = [l for l in out.splitlines() if "codex" in l.lower() and " reloaded " not in l and alarm not in l]
+assert not said and not (runs / "codex" / "auto.lock").exists() and not any("codex" in " ".join(c).lower() for c in map(json.loads, calls.read_text().splitlines()) if alarm not in " ".join(c)), said
 seen = [json.loads(l) for l in calls.read_text().splitlines()]
 assert [i["number"] for i in json.loads((runs / "gh_cache.json").read_text())["open"]] == [7], "the tick read GitHub"
 assert {"gh", "hc"} <= {c[0] for c in seen}, "both fakes were really asked"

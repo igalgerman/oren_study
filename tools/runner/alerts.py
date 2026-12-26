@@ -56,7 +56,7 @@ def digest_hours():
     """#1334: `alarm_digest_h` (3): non-urgent alarms to the orchestrator go in ONE message per this many hours; 0 = off (each at once)."""
     return float(R.CFG.get("alarm_digest_h", 3))
 
-INSTANT_RULES = ("STARVE", "LANES-COUNT", "IDLE-FREE", "STUCK", "WAITING", "CONTROL-START-FAILED", "CONTROL-MISMATCH", "CANARY", "MERGE-GAP", "D1-ROWS-READ", "MIRROR-PAUSED", "ALL-PICKS-REFUSED", "ZERO-LANES", "SERVER-DOWN", "SERVER-UP", "SERVER-LOGIN")      # #5056: no pick can start for 30 min: an action line at once; #3780: a paused mirror (and the lag of a paused mirror) is an action line at once, never only the digest; a stuck run, a window waiting for the owner, a control session that will not start, a broken flow step (canary files it as P0)
+INSTANT_RULES = ("STARVE", "LANES-COUNT", "IDLE-FREE", "STUCK", "WAITING", "CONTROL-START-FAILED", "CONTROL-MISMATCH", "CANARY", "MERGE-GAP", "D1-ROWS-READ", "D1-ROWS-WRITTEN", "D1-SIZE", "D1-MOVE", "MIRROR-PAUSED", "ALL-PICKS-REFUSED", "ZERO-LANES", "SERVER-DOWN", "SERVER-UP", "SERVER-LOGIN", "PLACEMENT")      # #5056: no pick can start for 30 min: an action line at once; #3780: a paused mirror (and the lag of a paused mirror) is an action line at once, never only the digest; a stuck run, a window waiting for the owner, a control session that will not start, a broken flow step (canary files it as P0)
 INSTANT_RE = re.compile(r"\bP0\b|main[ -]?(?:is )?red|OWNER|NEEDS YOU|PHONE PUSH|DUE REACHED", re.I)
 
 DIGEST_RULES = ("STUCK-LIST",)      # #2885: the list of stuck issues is read from the digest, never a wake
@@ -197,10 +197,16 @@ def flush_digest(tell, now=None, path=None, digest_h=None):
 
 DIGEST_MAX_CHARS = 6000      # #4794: one digest message stays far below the Windows command line limit (WinError 206, 32767 with hc's path and the handoff marker)
 
+def _hint(e):
+    """#5674: the `Do:` line of a held alarm. A rule that is normally instant is held only when its text needs no action (LANES-COUNT CLEARED): none."""
+    rule, _, subject = e["key"].partition("|")
+    return "" if rule in INSTANT_RULES else __import__("alarm_do").hint(rule, subject)
+
 def digest_text(entries, extra=""):
     """#4794/#5232: -> the digest message of merged entries, at most DIGEST_MAX_CHARS: the newest in full, the rest counted by kind; one huge alarm is cut."""
     room = DIGEST_MAX_CHARS - 200 - len(extra[:1000])     # 200: the head line
     lines = [e["s"] + (f" x{e['n']}" + (f" since {e['since']}" if e["since"] else "") if e["n"] > 1 else "") for e in entries]
+    lines = [l + _hint(e) for l, e in zip(lines, entries)]
     lines = [l if len(l) <= room - 1200 else l[:room - 1220] + " ... (cut, #4794)" for l in lines]
     if sum(len(l) + 3 for l in lines) > room: room -= 1200     # keep space for the by-kind summary
     shown = len(lines)
@@ -369,7 +375,7 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
     _save(st, path)
     return out
 
-NOTICE_RULES = ("USAGE-IDLE", "PASS-LOCK", "HEALTH", "MERGE-GAP", "D1-ROWS-READ")   # #1067; #1223: a health red is ONE console notice
+NOTICE_RULES = ("USAGE-IDLE", "PASS-LOCK", "HEALTH", "MERGE-GAP", "D1-ROWS-READ", "D1-ROWS-WRITTEN", "D1-SIZE", "D1-MOVE")   # #1067; #1223: a health red is ONE console notice
 
 def _console_notice(text):
     """POST one notice to the console (owner_push.py); False when the console is not set up or refuses."""

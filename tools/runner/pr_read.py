@@ -8,7 +8,7 @@ from issue_rest import _opts, _repo, _labels
 import pr_rest
 FIELDS = pr_rest.LIGHT | pr_rest.HEAVY      # what a view can answer (#2274 builds every one of them from REST)
 LIST_ONLY = {"autoMergeRequest"}
-LIST_FIELDS = (FIELDS - {"comments", "commits", "files", "statusCheckRollup", "mergeable", "baseRefName", "isCrossRepository"}) | LIST_ONLY      # one REST read per PR: a list keeps those on the old path
+LIST_FIELDS = (FIELDS - {"comments", "commits", "files", "statusCheckRollup", "mergeable", "baseRefName"}) | LIST_ONLY      # one REST read per PR: a list keeps those on the old path
 PAGES = 10
 
 def _state(p): return "MERGED" if p.get("merged_at") else str(p.get("state", "")).upper()
@@ -17,11 +17,7 @@ def _shape(p):
     return {"number": p.get("number"), "title": p.get("title", ""), "body": p.get("body") or "", "state": _state(p), "isDraft": bool(p.get("draft")),
             "labels": _labels(p), "headRefName": (p.get("head") or {}).get("ref", ""), "headRefOid": (p.get("head") or {}).get("sha", ""),
             "createdAt": p.get("created_at") or "", "updatedAt": p.get("updated_at") or "", "mergedAt": p.get("merged_at"), "closedAt": p.get("closed_at"),
-            "url": p.get("html_url", ""), "author": {"login": (p.get("user") or {}).get("login", "")}, "autoMergeRequest": p.get("auto_merge")}
-
-def _commits(cm):
-    return [{"oid": x.get("sha", ""), "committedDate": ((x.get("commit") or {}).get("committer") or {}).get("date", ""),
-             "messageHeadline": ((x.get("commit") or {}).get("message") or "").split("\n")[0]} for x in cm]
+            "url": p.get("html_url", ""), "author": {"login": (p.get("user") or {}).get("login", "")}, "autoMergeRequest": p.get("auto_merge"), "isCrossRepository": pr_rest.cross(p)}
 
 def _get(gh, path):
     rc, out = gh(["gh", "api", path])
@@ -30,15 +26,10 @@ def _get(gh, path):
     try: return 0, json.loads(out)
     except ValueError: return 2, f"pr_read: not JSON from {path}"
 
-def _pages(gh, path):
-    got = []
-    for pg in range(1, PAGES * 3 + 1):
-        rc, part = _get(gh, f"{path}{'&' if '?' in path else '?'}per_page=100&page={pg}")
-        if rc: return rc, part
-        if not isinstance(part, list): return 2, "pr_read: list expected"
-        got += part
-        if len(part) < 100: break
-    return 0, got
+def commits(gh, repo, n):
+    """The commits of PR n in the shape gh prints, without reading the PR itself (#5785). -> (0, list) | (rc, error text)."""
+    try: return 0, pr_rest.commit_rows(gh, repo, n)
+    except (OSError, ValueError, TypeError, AttributeError, KeyError) as e: return 1, f"pr_read: {e}"
 
 def read(cmd, gh, default_repo):
     """-> (rc, json text), or None (REST cannot answer it, or answered with something that is not JSON: the old gh call then runs)."""
@@ -66,19 +57,19 @@ def _read(cmd, gh, default_repo):
     q = f"repos/{repo}/pulls?state={'open' if state == 'open' else 'all' if state in ('all', 'merged') else 'closed'}"
     head = (o.get("--head") or o.get("-H") or [""])[0]
     if head: q += "&head=" + urllib.parse.quote(head if ":" in head else f"{repo.split('/')[0]}:{head}", safe=":")
-    got = []
+    got, ends = [], {}
     for pg in range(1, PAGES + 1):
         rc, d = _get(gh, f"{q}&per_page=100&page={pg}&sort=created&direction=desc")
         if rc: return rc, d
         if not isinstance(d, list): return None
         got += [_shape(x) for x in d]
+        ends.update({x.get("number"): x for x in d})
         if len(d) < 100 or len(got) >= limit * (3 if state == "merged" else 1): break
     if state == "merged": got = [x for x in got if x["state"] == "MERGED"]
     elif state == "closed": got = [x for x in got if x["state"] != "OPEN"]
     got = got[:limit]
     if "commits" in fields:
         for x in got:
-            rc, cm = _pages(gh, f"repos/{repo}/pulls/{x['number']}/commits")
-            if rc: return rc, cm
-            x["commits"] = _commits(cm)
+            try: x["commits"] = pr_rest.kept_commits(gh, repo, ends[x["number"]])      # #5777: kept while head and base are the same
+            except (OSError, ValueError, TypeError, AttributeError, KeyError) as e: return 1, f"pr_read: {e}"
     return 0, json.dumps([{k: x[k] for k in fields} for x in got], ensure_ascii=False)

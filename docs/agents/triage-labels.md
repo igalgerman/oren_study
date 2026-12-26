@@ -40,17 +40,18 @@ Every issue gets exactly one project label `area:<key>` and, when that project h
 | Label | Who acts | Set when |
 |---|---|---|
 | `blocked` + `needs-orchestrator` | the orchestrator (unblocks, splits, or asks the owner only if it is truly his decision) | worker `RESULT: STUCK`, runner error, reviewer asked for fixes twice |
-| `blocked` + `ready-for-human` | the owner | a real owner question parked after `park_minutes`; or a task a human must do by hand |
+| `blocked` + `ready-for-human` | the owner | a real owner question parked after `park_minutes`; or a task a human must do by hand (recorded as an `OWNER-ACTION:` line or the label `manual`; with no recorded question or step, or only answered questions, the watchdog returns it to the agents, #5721, #6060) |
+| `blocked` + `auto-wait` | nobody: it ends by itself | #5830: a ready task whose file running work (or a waiting owner order) holds, or with an open `Blocked by` task, or the pick holds it (core limit, run cap, merge-OK, its own waiting PR). `auto_wait.py` (watchdog, each minute) swaps `ready-for-agent` for the pair, writes `Waits for #n ... (auto)` in the body, and swaps back when the wait ends. A `blocked` task held for the owner or the orchestrator with no written reason gets the same kind of line; never add or remove `auto-wait` by hand |
 
 The owner's lane (panel "YOUR LANE") shows only `ready-for-human` and `needs-triage`. The observer (`tools/runner/observer.py`) checks this every `observer_minutes`.
 
 ## Route labels (#793)
 
-One rule picks the repo a cloud session works in (`repos.route`): `core` is always GAME; otherwise one label decides: `game` -> GAME, `infra` (or none) -> INFRA. Triage sets it at intake. A session that finds no files to change ends with `RESULT: STUCK wrong repo`; the runner flips the label once (`route-flipped`) and restarts; a second time goes to the orchestrator. Game starts use `game_checkout` (config.toml) as cwd.
+One rule picks the repo a cloud session works in (`repos.route`): `project:<name>` (an added project with its own repo, `docs/add-project.md`) -> that repo, before every other label; else `core` is always GAME; otherwise one label decides: `game` -> GAME, `infra` (or none) -> INFRA. Triage sets it at intake. A session that finds no files to change ends with `RESULT: STUCK wrong repo`; the runner flips the label once (`route-flipped`) and restarts; a second time goes to the orchestrator. Game starts use `game_checkout` (config.toml) as cwd.
 
 ## Priority labels
 
-`P0` urgent, `P1` high, `P2` normal (default when missing), `P3` low.
+`P0` urgent, `P1` high, `P2` normal (default when missing), `P3` low. A missing one is added at filing and by the observer (`task_hygiene.priority_for`: bug or main-red `P1`, polish `P3`, else `P2`; on `hand` / `manual` issues the observer adds only this label, #5711).
 Inbox P-level rule (#1827): the inbox sets the P-level itself, so "P2 default when missing" above only covers an issue with no label; a feature issue is `P1` by default. `P0` only for a broken live game, a leak (privacy or secrets) or a safety issue for the kid; everything else is never `P0`. (The inbox prompt in `tools/runner/desks.py` says the same.)
 Tiers (#437): `tier-1` (default, no label), `tier-2`, `tier-3` — a later round of work; the owner's 26 Nov game picks are `tier-2`.
 The inbox picks the tier of every new issue (like the P-level): `tier-1` (no label) = fixes / anything that blocks or breaks current work, the system or the kid's play today; `tier-2` = new features and improvements the owner adds; `tier-3` = nice-to-have, polish, later ideas; unsure -> `tier-2`. Its reply to the owner states the tier and a one-line reason.
@@ -65,12 +66,24 @@ The inbox adds the label `owner-reported` to a bug the owner reported himself. I
 ## Labels that keep a lane away (#5068, owner 21 Dec 2026)
 One source: `tools/runner/no_lane.py`. Before it, `manual` meant four things and an issue with it looked handled while nobody owned it.
 - `manual` = ONLY a step only the owner can do. It MUST have an open owner card (owner to-do item) or owner question at once; no card = it is not manual. `label_rules.findings` lists every `manual` issue with no open card, except one held on purpose (#5195): a `Due:` line still in the future, or a `Blocked by:` line naming an open issue.
-- `hand` = an agent outside the lanes works on it: an owner worker tab, the executor, codex, the orchestrator's parked run. Never the owner. A ready `hand` issue that nobody has goes to the executor by the existing task route (`task_trigger.py`: one TASK at a time; with a `Due:` line it waits and goes at the Due time, the same message as `Due-task: executor`).
+- `hand` = an agent outside the lanes works on it: an owner worker tab, the executor, codex, the orchestrator's parked run. Never the owner. A ready `hand` issue that nobody has goes to the executor by the existing task route (`task_trigger.py`: one TASK at a time; with a `Due:` line it waits and goes at the Due time, the same message as `Due-task: executor`). When the owner asked for the report of such a task, write the line `Report-to: owner` in the issue body: its result then goes to the inspector for his chat (#5203); without it the report is only a private file.
+- A task that needs a private report (#5945; title `Private report: ...`, or a line that hands the report to the orchestrator, inspector or owner privately, in any of the word orders of `PRIVATE_TEXT`; `no_lane.private_report`) is never started in a lane: a cloud worker cannot deliver it. The start guard (`runner.start_waits`) labels it `hand` and the executor gets it. A task with an open PR resumes as before.
 - A lane never takes either: `no_lane.no_lane(labels)`. Everything else is a regular ready task (`ready-for-agent` + lane label).
 - `rolling-list` = a rolling list that collects notes (polish backlog, follow-ups, health readings, intake lists); `standing` = a pinned system mailbox (owner questions, desk links, observer feed). Both are outside every task count, never startable, never a blocker, never a finding.
 - `not-a-task` (#5344) = the ONE mark of an issue that is not work: standing list, epic, mailbox, record. `tools/file.py` sets it on a new one and the watchdog's tree pass on an open one; `rolling-list` / `standing` stay as the kind of list. The rule is `no_lane.is_task`: every number the owner sees counts tasks only, in five groups that add up: running, can start now, waits for another task, waits for you, later.
 - `later` is gone: no shelved work. Over the intake cap a task gets `P3`; a collecting list gets `rolling-list`. Only a true future plan stays on `later`, with a date ("Parked until YYYY-MM-DD") or a `Trigger:` line, outside the counts; `later` over 7 days with neither is a finding.
 - Check: `label_rules.findings(open_issues, open_cards, now, since)` (pure; the stuck-item pass calls it). `tools/runner/test_5068_labels.py` fails with the list of files that still test the bare literal `manual`.
+
+## Value gate for agent-opened factory tasks (#5716, owner 24 Dec)
+A factory task (no `core`/`game`/`area:game` label) that an agent opens (`tools/file.py issue`, creator `agent`, `retro` or `followup`) shows its value or it does not enter the queue. Code: `tools/runner/value_gate.py`; switch: hygiene flag `value-gate`. This changes the all-tasks-equal order for these tasks only.
+- Every such body has `Problem:`, `Gain:` (quality or speed) and `Measured:` (a log, a count or an incident, with its number). One missing = **dropped**: nothing is filed.
+- **Stopper** (starts): a `Stopper: <what stands still>` line, or `P0` / `main-red`. `Stopper: none` / `no` / `n/a` is no stopper line.
+- **Proven gain** (starts): `Repeated: 3+ times` (the number followed by `times` or `x`), `Target: <number>`, `Check date: YYYY-MM-DD`. Filed with `value:gain` (a stopper: `value:stopper`).
+- **Nice to have** (does not start): anything else is one line on the creator's rolling list. The script places the tier; a tier the filer writes is not read.
+- At most 5 accepted a day; a stopper is counted and the cap never parks it.
+- A new alarm, step or setting, or a repair of one, also needs `Why not remove: <reason>`: remove a broken extra before repairing it. This holds for a `Stopper:` line too (not for `P0` / `main-red`); `none` is no reason.
+- Not gated: owner orders (`--owner-order`) and owner tasks, game tasks, `needs-triage`, money / privacy / security, script alarms, parts filed with `--creator groomer`.
+- The nightly report shows `VALUE GATE (7 days): accepted, parked, dropped` (this machine's filings).
 
 ## Evidence rule for new factory issues (#3337, epic #3309)
 A new factory (infra) issue names the evidence it fixes: an incident issue, an alarm, or a number from the SCOREBOARD line (#3334). Factory = no `core`/`game` label, the same split as SCOREBOARD.

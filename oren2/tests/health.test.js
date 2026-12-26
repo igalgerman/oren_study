@@ -267,6 +267,13 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   const rd = await p.evaluate(() => { const R = window.HEALTH.readyMsgs(), L = new Set(window.TAL.choiceList()), sp = window.TAL.spk; return { R, nik: R.every(x => /[ְ-ּ]/.test(x)), pre: R.filter(x => !L.has(sp(x))) }; });
   ok('#413 six ready messages, Hebrew with nikud', rd.R.length === 6 && rd.nik && rd.R.includes('אַבָּא גֵּאֶה בְּךָ!') && rd.R.includes('עוֹד מְעַט אוֹכֶל!'), JSON.stringify(rd.R));
   ok('#413 every ready message is in the pregen list (audio made in advance)', !rd.pre.length, JSON.stringify(rd.pre));
+  // ---------- #6013: the topic suggestions in the pregen list: one line per topic that can be suggested, none for a free topic (calm) ----------
+  const LINES = ['עָשִׂינוּ הַמּוֹן חֶשְׁבּוֹן הַיּוֹם!', 'עָשִׂינוּ הַמּוֹן קְרִיאָה הַיּוֹם!', 'עָשִׂינוּ הַמּוֹן אַנְגְּלִית הַיּוֹם!', 'עָשִׂינוּ הַמּוֹן חֲשִׁיבָה הַיּוֹם!',
+    'עָשִׂינוּ הַמּוֹן מַדָּע הַיּוֹם!', 'עָשִׂינוּ הַמּוֹן יְצִירָה הַיּוֹם!', 'עָשִׂינוּ הַמּוֹן מוּזִיקָה הַיּוֹם!', 'שִׂחַקְנוּ הַמּוֹן בָּאַרְקֵייד הַיּוֹם!'].map(x => x + ' רוֹצֶה לְנַסּוֹת גַּם מַשֶּׁהוּ אַחֵר?');
+  const tl = await p.evaluate(X => { const T = window.TAL, D = window.HEALTH.DOMS, want = X.map(T.spk), sub = T.spk('רוֹצֶה לְנַסּוֹת גַּם מַשֶּׁהוּ אַחֵר?'), got = T.choiceList().filter(x => x.endsWith(sub) && x !== sub);
+    return { free: D.filter(d => d.free).map(d => d.id), can: D.filter(d => !d.free).length, lost: want.filter(x => !got.includes(x)), extra: got.filter(x => !want.includes(x)) }; }, LINES);
+  ok('#6013 the voice list has no topic suggestion for a free topic (calm)', tl.free.includes('calm') && !tl.extra.length, JSON.stringify(tl));
+  ok('#6013 every topic that can be suggested has its line in the voice list, same text', tl.can === LINES.length && !tl.lost.length, JSON.stringify(tl));
   if (BUILT) {
     await p.evaluate(() => { window.TAL.S().set.rem = null; window.TAL.parentPanel('rem'); }); await sleep(300);
     const ms = () => p.locator('#sPar .psec', { hasText: 'תזכורת לנועם' });
@@ -389,5 +396,57 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   // #3166 the world screen is a menu: a meal that just became due shows at once there (not only after 5 min)
   await setClock('2026-11-25T13:02:00'); await p.evaluate(() => { document.querySelectorAll('.hlock').forEach(e => e.remove()); window.HEALTH.setCfg('off', {}); window.HEALTH.setCfg('meals', { l: '13:00' }); window.HEALTH.onActivityEnd('read', 'x');/* a fresh activity end: not "at a level end" yet */ delete window.HEALTH.day().meals.l; const O = window.OREN, W = window.__oren4.WORLDS[0]; O.save.story[W.id + '-in'] = 1; O.showWorld(W); }); await setClock('2026-11-25T13:02:00'); await sleep(200); await p.evaluate(() => window.HEALTH.check()); await sleep(300); await sleep(200); await p.evaluate(() => window.HEALTH.check()); await sleep(300);
   { const l = await lock(); ok('#3166 a due meal shows at once on the world screen', l && /hmeal/.test(l.cls), JSON.stringify(l)); }
+  // ---------- #6093: parent notifications are "on" only when the server accepted the device ----------
+  {
+    await p.evaluate(() => { document.querySelectorAll('.hlock').forEach(e => e.remove()); document.body.classList.remove('hlocked');
+      window.HEALTH.setCfg('meals', { l: '' }); // Clear the previous test's lunch before the panel exit returns to the map.
+      const reg = { pushManager: { getSubscription: async () => null, subscribe: async () => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/abcdef123456' }) } };
+      Object.defineProperty(navigator, 'serviceWorker', { value: { register: async () => reg, ready: Promise.resolve(reg) }, configurable: true });
+      window.PushManager = window.PushManager || function () { }; window.Notification = { permission: 'granted', requestPermission: async () => 'granted' };
+      const real = window.fetch; window.__pp = 'refused'; window.__ppSubs = 0;
+      window.fetch = async (u, o) => { const J = (b, s) => new Response(JSON.stringify(b), { status: s });
+        if (u === '/api/pp/key') return J({ key: 'QUJDREVGR0g' }, 200);
+        if (/^\/api\/pp\/[a-f0-9]{32}\/sub$/.test(u)) { window.__ppSubs++; if (window.__pp === 'down') throw new TypeError('Failed to fetch'); if (window.__pp === 'delayed') await window.__ppReply; return window.__pp === 'refused' ? J({ error: 'device' }, 401) : J({ ok: true, n: 1 }, 200); }
+        return real(u, o); };
+      Object.defineProperty(window.OREN, 'family', { value: 'f1'.repeat(16), configurable: true }); localStorage.removeItem('oren4-pp'); window.TAL.parentPanel('day'); });
+    const btn = p.locator('#sPar .hppbtn'); await btn.waitFor();
+    const tap = async mode => { const n = await p.evaluate(m => { window.__pp = m; return window.__ppSubs; }, mode); await btn.click();
+      await p.waitForFunction(n => { const b = document.querySelector('#sPar .hppbtn'); return window.__ppSubs > n && b && !b.disabled; }, n);
+      return p.evaluate(() => { const b = document.querySelector('#sPar .hppbtn'), e = document.querySelector('#sPar .hpperr'); return { flag: localStorage.getItem('oren4-pp'), on: b.classList.contains('on'), txt: b.textContent, err: e && e.getClientRects().length ? e.textContent : '' }; }); };
+    const FAIL = 'ההתראות לא הופעלו. אפשר לנסות שוב.';
+    ok('#6093 no failure line before a try', await p.locator('#sPar .hpperr').count() === 0);
+    let r = await tap('refused'); await btn.scrollIntoViewIfNeeded(); await shot('push-refused');
+    ok('#6093 the server refused the device: the button stays off and the parent sees it failed', r.flag === null && !r.on && r.txt === '🔔 לקבל התראות' && r.err === FAIL, JSON.stringify(r));
+    await p.getByRole('button', { name: 'יציאה מלוח ההורים' }).click();
+    await p.evaluate(() => window.TAL.parentPanel('day'));
+    await btn.waitFor();
+    ok('#6101 reopening the parent panel clears the previous failure', await p.locator('#sPar .hpperr').count() === 0);
+    r = await tap('down');
+    ok('#6093 no reply from the server: the same', r.flag === null && !r.on && r.err === FAIL, JSON.stringify(r));
+    const before = await p.evaluate(() => {
+      window.__pp = 'delayed';
+      window.__ppReply = new Promise(resolve => { window.__ppRelease = resolve; });
+      return window.__ppSubs;
+    });
+    await btn.click();
+    await p.waitForFunction(n => window.__ppSubs > n, before);
+    await p.evaluate(() => window.TAL.parPull());
+    const disabled = await btn.isDisabled();
+    await btn.evaluate(b => b.click());
+    const sent = await p.evaluate(() => window.__ppSubs);
+    ok('#6101 a refresh keeps the pending button disabled and a second tap sends no request', disabled && sent === before + 1);
+    await p.getByRole('button', { name: 'יציאה מלוח ההורים' }).click();
+    await p.evaluate(() => window.TAL.parentPanel('day'));
+    await btn.waitFor();
+    const reopenedDisabled = await btn.isDisabled();
+    await p.evaluate(() => { window.__pp = 'refused'; window.__ppRelease(); });
+    await p.waitForFunction(() => document.querySelector('#sPar .hppbtn:not(:disabled)'));
+    ok('#6101 a refusal that arrives after reopening shows the failure',
+      reopenedDisabled && await p.locator('#sPar .hpperr').isVisible() && await p.locator('#sPar .hpperr').textContent() === FAIL);
+    await tap('accepted');
+    await p.waitForFunction(() => document.querySelector('#sPar .hppbtn.on:not(:disabled)'));
+    ok('#6093 the server accepted: the button is on, the failure line is gone',
+      await p.evaluate(() => localStorage.getItem('oren4-pp') === '1' && !document.querySelector('#sPar .hpperr')));
+  }
   await b.close(); L.finish('health-' + L.variant, res);
 })().catch(e => { console.error(e); L.finish('health', res.concat(['FAIL crashed: ' + e.message])); });

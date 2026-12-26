@@ -94,6 +94,7 @@ never += [put(P["runs"] / "codex/77-1201-101500/events.jsonl", CODEX), put(P["no
 put(P["runs"] / "journal/events.jsonl", '{"id": "1", "kind": "merge", "type": "pr.merged"}\n'); put(P["runs"] / "codex/sessions/77.json", '{"thread": "t"}')      # factory state with a like name
 never += [put(P["claude"] / f, TALK) for f in ("projects/c-work/0a1b.jsonl", "projects/c-work/0a1b/subagents/x.jsonl", "history.jsonl", "todos/a.json")]
 never += [put(P["claude"] / ".credentials.json", '{"t": 1}')]
+never += [put(P["runs"] / "gh_etag/0a1b.json", '{"etag": "x", "out": "[]"}')]      # #5758: a cache of GitHub answers, thousands of files
 # Claude names a memory folder after the checkout path, so it can carry the project's name; the files in it are still checked
 SLUGS = [f"C--work-{KID}-study-a", f"-home-user-{KID.lower()}-study", f"C--Users-{KID}-work-x"]
 memory = [f"claude/projects/{s}/memory/{f}" for s in SLUGS for f in ("MEMORY.md", "sub/lanes.md")]
@@ -113,6 +114,7 @@ assert set(memory) <= set(got) and "claude/projects/*/memory/said.md" in out and
 left = {n: next(f"{k}/{f.relative_to(v).as_posix()}" for k, v in P.items() if v in f.parents) for n, f in enumerate(never)}
 assert not set(left.values()) & set(got), f"packed but must never be: {sorted(set(left.values()) & set(got))}"
 assert sorted(got) == sorted(set(got) - {"private/private_names.txt"}) and not [k for k in got if "innocent" in k], sorted(got)
+assert "left out, a cache of GitHub answers" in out, out
 assert "roles/a.md" in out and "photo.png" in out and KID not in out and KID_HEB not in out and (os.name == "nt" or "notes/innocent\n" in out), "what is left out is said, never with the name: " + out
 direct = {"one": P["private"] / "playlog", "two": P["private"] / "playlog/2026-12-01.json", "three": P["claude"] / "projects/c-work/0a1b.jsonl", "fine": P["config"]}
 bad.settings(places=direct); bad.ok("make", bad.dir / "direct.backup"); assert list(packed(bad, bad.dir / "direct.backup")) == ["fine"]
@@ -150,7 +152,17 @@ got = look(f"{KID} was here")
 assert set(listed) <= got and not set(unlisted) & got, got                # a listed file with the name is packed; an unlisted one stays out
 assert not set(listed) & look(f"{KID}: ghp_{'x' * 30}"), "a listed file with a secret shape stays out"
 assert not set(listed) & look('{"k": "ans", "sid": "s1", "t": 1}'), "play data in a listed file stays out"
-queue.unlink(); ok.ok("size")                                             # no queue yet: the backup still works
+queue.unlink()
+ok.settings(places={**ok.places, "executor_queue": queue})
+without_queue = ok.dir / "without-queue.backup"
+rc, out, err = ok.run("make", without_queue)
+assert rc == 0 and "executor_queue: missing file, skipped" in err, (rc, out, err)
+assert "executor_queue" not in packed(ok, without_queue)
+
+ok.settings(places={**ok.places, "public_key": ok.dir / "old-key.pub"})
+rc, out, err = ok.run("size")
+assert rc == 0 and "ignoring public_key under [pack]" in err, (rc, out, err)
+
 
 # 3. size: file count and size, nothing written
 before = tree(pc.dir); out = pc.ok("size")
@@ -268,7 +280,7 @@ was = (bare.home / "backup.pub").read_bytes(); put(bare.home / "backup.pub", "ju
 # 8. the example settings file is valid and names every group of the list
 import tomllib
 ex = tomllib.loads((TOOL.parent / "backup.example.toml").read_text(encoding="utf-8"))
-assert set(ex["pack"]) == {"runs", "private", "config", "handoff", "reports", "executor_queue", "claude"}, ex
+assert set(ex["pack"]) == {"runs", "private", "config", "handoff", "reports", "claude"}, ex
 said = "".join("".join(OUTPUTS).split()); assert not [x for x in lines if x in said], "the private key was printed"
 
 print("test_backup: ok")

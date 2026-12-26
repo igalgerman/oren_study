@@ -93,7 +93,7 @@ rev_ = {"pr": 4627, "mergeable": "MERGEABLE", "verdict": "", "sha": "s1"}
 mrg_ = {**rev_, "verdict": "VERDICT: PASS"}
 _sv = (r.blocker_open, r.stack_refusal)
 open_ = {4882}
-r.blocker_open, r.stack_refusal = (lambda m: m in open_), (lambda ns: "")     # stack_refusal (#5066) reads the parent PR on gh: here it is merged
+r.blocker_open, r.stack_refusal = (lambda m: m in open_), (lambda ns, **k: "")     # stack_refusal (#5066) reads the parent PR on gh: here it is merged
 try:
     for n, info in ((3913, rev_), (3914, mrg_)):
         for _ in range(3):                                       # more passes than AUTO_RESUMES: nothing is counted
@@ -195,6 +195,7 @@ _saved = {k: getattr(r, k) for k in _names}
 def e2e(n, step, verdicts, integ, where="remote", stored="", real_review=False, tests=None, sha="", prview=None):
     calls = {"agent": [], "cloud": [], "review": 0, "fix": 0, "worker": 0, "labels": [], "comments": [], "test": [], "fixtext": [], "ci": 0, "stat": []}
     ts = list(tests or [])
+    __import__("shutil").rmtree(r.RUNS / "fixlock", ignore_errors=True)      # #5913: every run is its own world, all on PR 99
     r.remote_tester = lambda n, pr, level, *a, **k: calls["test"].append(level) or ("shots", ts.pop(0) if ts else "TEST: PASS")   # #618
     def _gh(*a, **k):
         if a[:2] == ("issue", "comment"): calls["comments"].append(a[3])

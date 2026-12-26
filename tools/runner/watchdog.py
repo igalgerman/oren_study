@@ -68,7 +68,7 @@ _pr_snap_lock = threading.Lock()   # guards the dict only; NEVER held during a n
 _pr_snap_last = {}     # #4172: repo key -> (epoch, prs) of the newest GOOD read (kept across loops): the stall alarm's tail thread takes it instead of its own heavy read
 SNAP_KEEP_S = 240      # #4172: how old that kept snapshot may be for the stall alarm (it runs every 2 min; branch heads are kept 5 min)
 SNAP_WAIT_S = 30
-PR_HEAVY_REUSE_S = 300   # #3949: unchanged PRs keep their comments/commits/files/checks between loops (the list call still sees every change: updatedAt, head, merge state). #5068: 90 -> 300 s: a loop takes 120-200 s, so 90 s re-read every PR every loop (22 PRs x ~5 REST calls = ~100 s)
+PR_HEAVY_REUSE_S = 300   # #3949: unchanged PRs keep their comments/commits/files/checks between loops (the list call still sees every change: updatedAt, head, merge state). #5068: 90 -> 300 s: a loop takes 120-200 s, so 90 s re-read every PR every loop (22 PRs x ~5 REST calls = ~100 s). #5930: past it only pr_list.REFILL_MAX per pass are read again, the rest up to pr_list.WAITED_REUSE_S
 LIVE_PR_STEPS = frozenset(("merge_ok_sweep_tick", "review_gap_tick", "ci_gate_tick"))   # #5068: every other step reads the open-PR list with the PR_HEAVY_REUSE_S reuse (pr_list.reusing, set in step()); these decide on a head (a merge-OK card, a review start, the CI merge) and read it live
 NOMEMO_STEPS = frozenset(("ghcache_tick", "merge_ok_sweep_tick", "ci_gate_tick"))   # #3949: the cache refresh and the merge path always read live (#4422: mergegap_tick reuses its reads; only its merge call reads live)
 
@@ -215,11 +215,13 @@ def windows():
 def _seam_run(timeout):
     """#4998: a run(argv)->rc for owner_task, whose argv starts with term_adapter.CMD: the rest goes to runner.hc."""
     return lambda c: R.hc(*c[1:], timeout=timeout)[0]
-def _send_orch(text): return R.hc("send", "orchestrator", text, timeout=30)[0]
+def _send_orch(text):
+    if _place.get("here") is False: import msg; return msg.send("watchdog", "orchestrator", "ALARM", text)["rc"]      # #5323: it is on another machine: over the link
+    return R.hc("send", "orchestrator", text, timeout=30)[0]
 
 def _send_to(who, text):
     """#1860: one message to a control session; a failed send raises (the caller retries it next tick)."""
-    rc = R.hc("send", who, text, timeout=30)[0]
+    rc = _send_orch(text) if who == "orchestrator" else R.hc("send", who, text, timeout=30)[0]
     if rc != 0: raise OSError(f"send to {who} failed ({rc})")
 
 _alarm_lock = threading.RLock()   # #2803: tail groups alarm/tell from several threads; alerts.json is read-changed-saved with no lock of its own
@@ -261,7 +263,7 @@ def _alarm_send(rule, subject, text, info, every):
     import alerts, notes
     if rule in alerts.REMOVED_RULES: return "dropped"      # #3374: no action in 7 days: the alarm is gone, and so is its log line
     if info and notes.info_only(text): notes.board(text); log(f"board (info-only) {rule} {subject}: " + text[:160]); return "board"   # #1759
-    out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: _send_orch(t), every=every)   # #1216: alarms never wait in the notes batch (alerts.py dedupes them and needs the send result for its inspector fallback)
+    out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: _send_orch(t + __import__("alarm_do").hint(rule, subject)), every=every, **({"orch_state": "live", "health": {}, "digest_h": 0} if _place.get("here") is False else {}))   # #1216: alarms never wait in the notes batch (alerts.py dedupes them and needs the send result for its inspector fallback)
     log(f"alarm {rule} {subject}: {out}: " + text[:160])
     return out
 
@@ -492,6 +494,7 @@ def check_lanes(ts):
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     __import__("provider_run").refusal_watch(R, issues, tell)      # #5346: Codex refused over 30 min with ready work = one alarm
+    if not os.environ.get("OREN_TEST"): __import__("provider_run").setup_watch(R, tell)      # #5755: Codex enabled but not set up here = one alarm
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
     zero_lanes_tick(issues)                         # #5498: still 0 with ready work = an alarm with the reason
     def waits(n):      # #5056: name a PR-wait pick's rule for ALL-PICKS-REFUSED, as run_pass does (REFUSED)
@@ -502,6 +505,7 @@ def check_lanes(ts):
     ready = [i for i, _ in R.pass_now(issues, refuse=refuse_unreadable(waits, budget_s=LANE_READ_BUDGET_S, unknown_ok=True))]   # #3949: slow or refused GitHub reads never stop a pass from starting     # #2001: an issue whose PR waits (merge-OK hold, no step) is no candidate and takes no slot; #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
     if not ready: note_all_refused(issues)          # #5056: before the extra slot's check (it runs pass_choice again)
     ready = ready or __import__("provider_run").extra_ready(R, issues, refuse_unreadable(lambda n: R.pr_waits(n), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))      # #5098: nothing for Claude, maybe one for the extra slot
+    ready = ready + R.after_pending(issues)      # #5562: a merge outside a run needs a pass for its closing step, with no start
     if not ready: return
     key, now = tuple(sorted(i["number"] for i in ready)), time.time()
     last = last_pass_start()
@@ -592,7 +596,7 @@ def check_intake(ts):
     try: INTAKE_TRIED.parent.mkdir(parents=True, exist_ok=True); INTAKE_TRIED.write_text(json.dumps(tried), encoding="utf-8")
     except OSError: pass
     n, name = i["number"], f"intake-{i['number']}"
-    import recover
+    import recover, lean_start
     prompt = (f"/grill-me issue #{n} (python3 tools/runner/view.py issue {n}: trusted authors only), then write the result into #{n} (#5438): "
               f"#{n}'s body gets the '## Acceptance' section (3-7 checkable points + the tests that prove them) and 'Out of scope' (#186), #{n} stays open "
               f"and becomes ready-for-agent. One piece of work = no new ticket. If there are really separate parts, #{n} keeps the first part and /to-tickets "
@@ -602,7 +606,7 @@ def check_intake(ts):
               f"skip the grilling: just write that section. " + recover.TRIAGE_STEPS)
     model, effort = recover.inbox_pick(R)      # #5108
     args = model_pins.pin(["--bg", "--outlive-parent", *R.space_args(name), "--name", name, "--cwd", R.CFG.get("main_checkout", str(R.ROOT)),
-           "--label", f"issue={n}", "--label", "role=intake", shutil.which("claude") or "claude", "--model", model, "--effort", effort, R.argv_prompt(name, prompt)])
+           "--label", f"issue={n}", "--label", "role=intake", shutil.which("claude") or "claude", "--model", model, "--effort", effort, *lean_start.flags("intake"), R.argv_prompt(name, prompt)])
     rc, out = R.TERMS.run(*args, timeout=60)
     log(f"owner lane: opened {name} (rc {rc})")
     # #3521: no NEEDS YOU just because the window opened; check_windows tells once per question when it really waits
@@ -739,7 +743,7 @@ def check_control(ts, now=None, sleep=None, reread=None, recheck=False):
     just started counts as present for 10 min. Nothing starts while recover runs, while frozen, or when `hc ls` gave no rows (stale view)."""
     import recover, freeze
     now = now or time.time()
-    if not ts or freeze.is_frozen(R.RUNS): return
+    if not ts or freeze.is_frozen(R.RUNS) or not _here("control"): return      # #5323: a role that another machine holds is not missing here
     try:
         if R.FileLock("recover").held_by_other(): return
     except Exception: pass
@@ -790,7 +794,7 @@ def orphan_tick(rts):
     import ghcache, freeze
     if freeze.is_frozen(R.RUNS) or time.time() - _orphan["last"] < 120: return
     _orphan["last"] = time.time()
-    c = ghcache.load()
+    c = ghcache.view()
     if not c: return
     issues = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels", [])]} for i in c.get("open") or []]
     if not any("in-progress" in i["labels"] for i in issues): return
@@ -801,13 +805,18 @@ def orphan_tick(rts):
     comments = {i["number"]: i.get("comments") for i in issues}
     unreadable = False
     whole = {i["number"]: i["comments"] for i in issues if "comments" in i and not i.get("comments_cut")}
+    refused = None
+    def live_lookup(n):               # #5857: GitHub refuses (budget): the other issues do not each wait for their own three tries; they are asked in the next run
+        nonlocal refused
+        if refused: raise refused
+        try: return R.resume_lookup(n)
+        except R.remote.ReadRefused as e: refused = e; raise
     def lookup(n):                    # #4172: the PR from the loop's snapshot (was find_pr + pr view per issue, 46-66 s a run); unreadable snapshot = the old live lookup
         nonlocal unreadable
         pj = _SNAP_UNKNOWN if unreadable else _orphan_pr(n, comments.get(n))
         if pj is _SNAP_UNKNOWN:
             unreadable = True         # #4587: a failed read is never kept, so asking again read the whole list once more for EVERY in-progress issue
-            return R.resume_lookup(n)
-        if pj is _PR_UNREAD: return R.resume_lookup(n)
+        if pj is _SNAP_UNKNOWN or pj is _PR_UNREAD: return live_lookup(n)
         return R.resume_info(n, pj, issue_comments=whole.get(n)) if pj else None
     got = R.orphan_resumes(issues, live, lookup, lambda i: lanes.queue(R.RUNS, i), lambda m: (log(m), R.log_line(f"{R.now()} {m}")), seen, time.time(),
                            locked=lambda n: R.FileLock(f"issue-{n}").held_by_other(), tell=tell)
@@ -832,6 +841,8 @@ _handoff_mem = {}
 def handoff_tick(ts):
     """#924: refresh a control session whose context is long (transcript tokens), only when idle and the owner is quiet. One role per tick."""
     import handoff, recover, usage_entities as UE, freeze
+    if not _here("control"): ts = [t for t in ts if not recover.control_role(t)]      # #5323: no restart is decided for a session whose log is on the machine that holds it
+    if any(handoff.owner_task_tabs(ts)) and not _here("owner_tasks"): ts = [t for t in ts if not str(t.get("name")).startswith("owner-task-")]
     live = {}
     for t in ts:
         r = recover.control_role(t) if t.get("state") == "live" else None
@@ -859,19 +870,9 @@ def handoff_tick(ts):
         locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False, **kw: recover.refresh_role(R, role, force=force, nowait=True, **kw), pending=lambda: recover.pending_roles(R.RUNS / "handoff.json", time.time()), tell=tell_role, orch_alarm=lambda role, t: alarm("HANDOFF", role, t), tg=_tg,
         send=send_enter, handoff_now=lambda role: recover.handoff_now_text(role, str(R.HERE / "handoff.py"), str(R.RUNS / "roles")),   # #1383
         log=logboth, state_file=R.RUNS / "handoff.json", mem=_handoff_mem))
-    now, known = time.time(), UE.known_prompts()      # #4839: owner-task workers: ONE progress-file notice at ~120k; #4964: then the restart fresh from the progress file
-    import owner_task as OT
-    def ot_restart(name, addr, issue):
-        row = R.hc_json("get", addr, "--json") or {}
-        row = row.get("terminal") if isinstance(row.get("terminal"), dict) else row
-        return OT.restart_tab(term_adapter.CMD, issue, row, _seam_run(60))
-    def ot_saved(issue):
-        try: return os.path.getmtime(OT.progress_path(issue))
-        except OSError: return None
-    status = {t.get("name"): t.get("status") for t in ts if t.get("state") == "live"}
-    handoff.owner_task_tick(dict(tabs=handoff.owner_task_tabs(ts), cfg=R.CFG, now=now, send=send_enter, log=logboth, state_file=R.RUNS / "handoff.json",
-        find=lambda name: handoff.find_transcript(name, {}, UE.projects_root(), mc, now, known, UE.classify),
-        restart=ot_restart, saved=ot_saved, status=lambda name: status.get(name), alarm=lambda t: _send_to("orchestrator", t)))      # #5015: a failed restart: ONE alarm, agents only
+    import owner_task as OT, worker_place
+    OT.context_pass(ts, time.time(), send_enter, logboth, lambda t: _send_to("orchestrator", t))      # #5015: a failed restart: ONE alarm, agents only
+    if _here("owner_tasks"): worker_place.look_all(R.RUNS, time.time())      # #5325: the workers on other machines (none: no call)
 
 def wakeup_tick(ts):
     """#1751: log the orchestrator wake-ups that ended with no tool call (wakeups.py); the daily usage line shows the last 24 h. Read-only."""
@@ -1010,7 +1011,7 @@ def journal_merges_tick():
 def login_probe_tick():
     """#2749: a revoked cloud login: probe every 5 min, the first success ends the cloud pause."""
     import login_watch; importlib.reload(login_watch)
-    login_watch.tick()
+    login_watch.tick(log=log)
 
 def alive_tick():
     """#5336: ask each server of [alive.machines] (PC settings) if it reports and its logins work; ONE alarm per change. No machine = nothing."""
@@ -1019,7 +1020,7 @@ def alive_tick():
     alive.tick(R.CFG, alarm=lambda rule, subject, text: alarm(rule, subject, text, every=0), state=R.RUNS / alive.STATE)
 
 def backup_tick():
-    """#5321: the daily encrypted backup to Google Drive, its ONE owner to-do item while not connected, and the alarm when none was checked for 26 h."""
+    """#5321: starts the daily encrypted backup to Google Drive (its own process, #6017), its ONE owner to-do item while not connected, and the alarm when none was checked for 26 h."""
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backup"))
     try:
         import drive; importlib.reload(drive)
@@ -1085,6 +1086,7 @@ def nightly_tick():
     import tool_update; tool_update.tick(time.time(), tool_update.Sys(), alarm, log)   # #4144: daily Claude Code + Codex update
     import starts_per_pr; starts_per_pr.tick(log)   # #1825: once a day, usage line + starts per merged PR on the daily retro issue
     import usage_review; usage_review.tick(tell, log, alarm)   # #1483: weekly usage review (one Opus agent), first run 3 Dec
+    import reviewer_eval; reviewer_eval.tick(alarm, log)   # #5905: the reviewer eval set, only after its prompt, model or effort changed
 
 def parked_tick():
     """#282, once an hour: orphaned batch members / due polish lists get ready-for-agent; parked later/manual -> the orchestrator."""
@@ -1126,7 +1128,14 @@ def privacy_tick(now=None, cache=None, gh=None):
     def title(kind, n, text): return gh(kind, "edit", str(n), "--title", text)[0] == 0
     def comment(cid, text): return gh("api", "-X", "PATCH", f"repos/{R.REPO}/issues/comments/{cid}", "-f", f"body={text}")[0] == 0
     def body(kind, n, text): return gh(kind, "edit", str(n), "--body", text)[0] == 0      # #1568
-    n = scrub.sweep(cache if cache is not None else ghcache.load(), title, comment, now, edit_body=body)
+    cache = cache if cache is not None else ghcache.view()
+    n = scrub.sweep(cache, title, comment, now, edit_body=body)
+    game = (cache or {}).get("game") if ghcache.GAME else None
+    if game:      # #5925: the game repo's PRs are swept too, edited in that repo
+        def g_title(kind, num, text): return gh("api", "-X", "PATCH", f"repos/{ghcache.GAME}/issues/{num}", "-f", f"title={text}")[0] == 0
+        def g_comment(cid, text): return gh("api", "-X", "PATCH", f"repos/{ghcache.GAME}/issues/comments/{cid}", "-f", f"body={text}")[0] == 0
+        def g_body(kind, num, text): return gh("api", "-X", "PATCH", f"repos/{ghcache.GAME}/issues/{num}", "-f", f"body={text}")[0] == 0
+        n += scrub.sweep(game, g_title, g_comment, now, edit_body=g_body)
     scrub.add_fixes(n)
     if n: log(f"privacy sweep: fixed {n} title/body/comment(s)")
     return n
@@ -1166,10 +1175,52 @@ def canary_tick():
     import canary; canary.tick(say=lambda t: alarm("CANARY", "", t), log=lambda m: log("canary: " + m))   # #330
 
 def pc_tick(ts):
-    import pcload, alerts; pcload.tick(ts, log=log, notify=alerts._console_notice)   # #293/#1144: console only, never a session, never kills
+    import pcload, alerts; pcload.tick(ts, log=log, notify=alerts._console_notice,   # #293/#1144: console only, never a session, never kills
+                                       watch=lambda s, now: overload_watch(s, now, pcload.term_pids(ts)))
 
 def desks_tick():
     import desks; desks.run_if_due(log)   # #306: cloud inbox + ask sessions, pinned links + live status (thread; its never-two lock survives a reload)
+
+# ---------- #5847: the memory safeguard and the overload alarm ----------
+MAX_RSS_MB = int(R.CFG.get("watchdog_max_rss_mb", 800))
+POLLER_MAX_RSS_MB = int(R.CFG.get("poller_max_rss_mb", 600))
+HEAVY_TICKS = 2
+_heavy = globals().get("_heavy") or {"ticks": 0}
+_over_st = globals().get("_over_st") or {}
+
+def _restart_times():
+    try: return [float(t) for t in json.loads((R.RUNS / "mem_restarts.json").read_text(encoding="utf-8"))]
+    except (OSError, ValueError, TypeError): return []
+
+def restarts_today(now=None):
+    day = lambda t: time.strftime("%Y-%m-%d", time.localtime(t))
+    return sum(day(t) == day(now or time.time()) for t in _restart_times())
+
+def overload_watch(sample, now, terms=None):
+    """One pcload sample -> at most one OVERLOAD alarm an hour."""
+    import pcload
+    _abandon_times[:] = [t for t in _abandon_times if t > now - 3600]
+    load = os.getloadavg()[0] if hasattr(os, "getloadavg") else None
+    text = pcload.overload(sample.get("procs") or [], _over_st, now, load, os.cpu_count() or 1, len(_abandon_times), restarts_today(now),
+                           os.getpid(), {"watchdog": MAX_RSS_MB, "poller": POLLER_MAX_RSS_MB}, terms)
+    if text: alarm("OVERLOAD", "server", text, every=60)
+
+def memory_tick(rss=None):
+    """Between two ticks: over MAX_RSS_MB HEAVY_TICKS times in a row, and nobody holds the merge lock -> exit 3 (beatcheck restarts the loop,
+    the same way as for a hung step). -> True when it exits."""
+    import procs
+    rss = procs.rss_mb() if rss is None else rss
+    if not rss or rss <= MAX_RSS_MB: _heavy["ticks"] = 0; return False
+    _heavy["ticks"] += 1
+    if _heavy["ticks"] < HEAVY_TICKS or lock_state()[2]: return False
+    now = time.time()
+    try: AW.write_text(R.RUNS / "mem_restarts.json", json.dumps([t for t in _restart_times() if t > now - 2 * 86400] + [now]))
+    except OSError: pass
+    log(f"watchdog holds {rss:.0f} MB (limit {MAX_RSS_MB} MB) for {_heavy['ticks']} ticks: exit, beatcheck restarts it (#5847)")
+    try: alarm("OVERLOAD", "server", f"WATCHDOG (#5847): the watchdog restarts itself: {rss:.0f} MB (limit {MAX_RSS_MB} MB). Watchdog memory restarts: {restarts_today(now)} today. Who must act: the orchestrator.", every=60)
+    except Exception as e: log(f"overload alarm failed: {e!r}")
+    _exit(3)
+    return True
 
 # ---------- #304: network errors retry next tick, alarm only after NET_ALARM in a row ----------
 NET_ALARM = 3
@@ -1193,11 +1244,21 @@ def net_alarm(what, msg):
 SYNC_MIN = int(R.CFG.get("sync_minutes", 1))     # #1877: every tick
 _sync = {"last": 0.0, "msg": ""}
 
+def import_check():
+    """#5689: import the code now in the checkout in a child process, as a new watchdog would -> "" or the last error line."""
+    rc, out = R.run([sys.executable, "-c", "import sys; sys.path.insert(0, sys.argv[1]); import watchdog, mainsync", str(R.HERE)], cwd=str(R.MAIN_CHECKOUT), timeout=60)
+    return "" if rc == 0 else (out.strip().splitlines() or [f"rc {rc}"])[-1][:200]
+
 def restart_self():
     """#1877: start the new watchdog on the code now in the checkout, after freeing the lock; True when it was started (the caller exits).
+    #5689: new code that does not import is not started: one alarm, this process stays.
     The child gets no BOOT_ENV (it would keep the OLD boot head and restart every 5 min); the lock is taken back if the spawn fails."""
     import mainsync
     __import__("testguard").popen("watchdog.restart_self")   # #2802: before the lock is freed
+    if err := import_check():
+        log(f"restart (#1877) refused, the new code does not import: {err}")
+        alarm("SYNC", "restart-import", f"WATCHDOG (#5689): the new code on main does not import ({err}). No restart: the old watchdog keeps running. Fix main.")
+        return False
     lock = R.FileLock("watchdog", note="watchdog loop")
     try:
         lock.__exit__()
@@ -1278,7 +1339,7 @@ def idle_alarms(issues, prs, now, free_since, max_parallel, finish=(0, 0), off=(
         if m >= PR_QUIET_MIN: out.append((f"pr{p['number']}", f"PR #{p['number']} has not moved for {int(m)} min ({p.get('title', '')[:50]})"))
     for i in issues:
         h = _age_min(i.get("updatedAt"), now) / 60
-        if "blocked" in i["labels"] and "later" not in i["labels"] and h >= BLOCKED_HOURS and i["number"] not in parked:   # #1410: parked on purpose
+        if "blocked" in i["labels"] and not {"later", "auto-wait"} & set(i["labels"]) and h >= BLOCKED_HOURS and i["number"] not in parked:   # #1410: parked on purpose
             out.append((f"bl{i['number']}", f"#{i['number']} blocked for {h:.1f} h" + (" (waits for the owner)" if "ready-for-human" in i["labels"] else "")))
     return out
 
@@ -1390,7 +1451,7 @@ def with_hand(live, now=None):
     if not live: return live
     try:
         import ghcache, lane_count
-        issues = [{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in (ghcache.load() or {}).get("open") or []]
+        issues = [{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in (ghcache.view() or {}).get("open") or []]
         n = len(lane_count.hand_started(issues, lane_count.stale_owner(R.RUNS, time.time() if now is None else now)))
     except Exception as e:
         log(f"hand runs unreadable: {e!r}"); return live
@@ -1400,7 +1461,7 @@ def gh_stale_tick(now=None):
     """#3643: gh cache older than 15 min while the watchdog is alive -> ONE alarm per episode naming the last refresh error; it also says the STARVE check is blind meanwhile. True when stale. Never raises."""
     try:
         import ghcache; now = time.time() if now is None else now
-        c = ghcache.load()
+        c = ghcache.view()
         if not c: return False      # no cache file at all: nothing to be stale (fresh install / tests)
         msg = ghcache.stale_alarm(_ghstale, c.get("ts", 0), now, ghcache.last_error())
         if msg:
@@ -1585,13 +1646,21 @@ def _mtime(m):
     try: return Path(m.__file__).stat().st_mtime
     except (OSError, TypeError, AttributeError): return None
 
+# #5690: the time of the previous fresh() pass (before the first: when this process first loaded the watchdog). On `sys`, so it survives reload_self
+# (also the first one, where a __main__ loop imports a new 'watchdog' module).
+_fresh_at = sys.__dict__.setdefault("_runner_fresh_at", {"t": time.time()})
+
 def fresh(log, here=None, keep=KEEP):
-    """#300 (reopened): at the start of EVERY tick: a loaded tools/runner module older than its file (or never stamped)
-    -> reload_all. In the tick, not only in loop(): a running loop() never picks up its own new code, so a watchdog
-    started before a fix kept stale stats/remote forever. -> the names reloaded."""
-    if all(getattr(sys.modules[n], "_loaded_mtime", None) == _mtime(sys.modules[n])
-           for n in local_modules(here) if n not in keep): return []
-    return reload_all(log, here, keep)
+    """#300 (reopened): at the start of EVERY tick: a loaded tools/runner module older than its file -> reload_all. In the tick, not only in loop(): a running loop()
+    never picks up its own new code, so a watchdog started before a fix kept stale stats/remote forever. #5690: a module seen for the first time is only stamped,
+    unless its file changed after the previous pass (then it may hold the old code). -> the names reloaded."""
+    prev, _fresh_at["t"], stale = _fresh_at["t"], time.time(), False
+    for n in local_modules(here):
+        if n in keep: continue
+        m = sys.modules[n]; t = _mtime(m)
+        if not hasattr(m, "_loaded_mtime"): m._loaded_mtime = None if (t or 0) > prev else t   # None stays stale until a reload works
+        stale |= m._loaded_mtime != t
+    return reload_all(log, here, keep) if stale else []
 
 def stamps(here=None):
     """#300: mtime of every .py in tools/runner (a merge touches several at once)."""
@@ -1633,6 +1702,8 @@ def main():
     try: lock = R.FileLock("watchdog", note="watchdog loop").__enter__()   # #229: one live loop only
     except R.Blocked:
         print(f"watchdog already running (pid {(R.FileLock('watchdog').info() or ('?',))[0]}); not starting a second loop", file=sys.stderr); sys.exit(1)
+    import procs
+    procs.long_running(R.RUNS)      # #5847: before any thread
     try: loop(a.once)
     finally: lock.__exit__()
 
@@ -1648,14 +1719,18 @@ def loop(once):
         try:
             now = stamps()
             if now != st:                     # #300: a merged fix (any tools/runner file): reload ALL, in dependency order, then watchdog.py
-                parts = []                    # #1974: one log line for the whole reload (the modules + watchdog.py)
-                reload_all(parts.append)
-                old = getattr(W, "SRC_HASH", None)
-                W = reload_self(W)
-                if getattr(W, "SRC_HASH", None) != old: parts.append("reloaded watchdog.py")   # #127: only when its own functions really changed
-                if parts: log("reloaded " + ", ".join(x.removeprefix("reloaded ") for x in parts))
-                st = now                      # only after a clean reload: a failed one is retried next tick
-            W.tick()
+                try:
+                    parts = []                    # #1974: one log line for the whole reload (the modules + watchdog.py)
+                    reload_all(parts.append)
+                    old = getattr(W, "SRC_HASH", None)
+                    W = reload_self(W)
+                    if getattr(W, "SRC_HASH", None) != old: parts.append("reloaded watchdog.py")   # #127: only when its own functions really changed
+                    if parts: log("reloaded " + ", ".join(x.removeprefix("reloaded ") for x in parts))
+                    st = now                      # only after a clean reload: a failed one is retried next tick
+                except Exception as e:            # #5689: a broken merged file never stops the ticks (and the beat): the old code goes on
+                    if repr(e) not in seen: seen.add(repr(e)); log(f"reload failed, the old code goes on: {e!r}")
+            W.turn()
+            if not once: W.memory_tick()      # #5847: between ticks
             _net["tick"] = 0
         except AttributeError as e:           # #345: log once; no forced reload (that looped every tick); a real file change reloads
             if repr(e) not in seen: seen.add(repr(e)); log(f"error: {e!r}")
@@ -1695,6 +1770,17 @@ _gh_counts = {}   # #3949: step name -> {'gh': real gh calls, 'memo': memo hits}
 _main_times = {}   # #3949: the steps the MAIN loop ran (not the tail groups, bg or fast threads: the loop does not wait for those)
 _abandoned = {}    # step name -> (its still running thread, start epoch) (a step is never started twice at once)
 _exit = os._exit   # tests inject a fake
+# #5847: abandoned steps keep running and slow the next ones: with MAX_LIVE_STEPS step threads live, a step is left out of this tick.
+# Never LIVE_PR_STEPS, FEED_STEPS or the fast pass; a step left out MAX_STEP_SKIPS times in a row runs the next time, whatever the count.
+MAX_LIVE_STEPS = int(R.CFG.get("watchdog_max_live_steps", 4))
+MAX_STEP_SKIPS = 5
+FEED_STEPS = frozenset(("windows", "all_windows", "run_rows", "ghcache_tick", "pc_down_tick", "health_tick"))   # never left out: later steps read their answer (no windows = every run looks gone), the one GitHub reader, the PC-off heartbeat; #6045: the health job (5 skips outlast beatcheck's 15 min HEALTH JOB SILENT line)
+_skips = {}
+_start_lock = globals().get("_start_lock") or threading.Lock()   # count and start as one: the threads of the tail groups ask at once
+_abandon_times = globals().get("_abandon_times") or []           # #5847: when a step was abandoned (the overload alarm)
+
+def live_steps():
+    return sum(1 for t in threading.enumerate() if t.name.startswith("tick-step-") and t.is_alive())
 
 def _beat_write(text=None):
     """liveness: the beat (an int, read by the dashboard, health and beatcheck) + the running step's name in watchdog.step. Never raises."""
@@ -1764,11 +1850,23 @@ def step(name, fn, *a, now=None, limit=None, **k):
             except BaseException as e: box["e"] = e
             finally: box["down"] = bool(getattr(R.ghcache._TICK, "gh_down", False))
     t0, started = time.monotonic(), time.time(); beat(f"{name} {int(started)}")
-    t = threading.Thread(target=work, name=f"tick-step-{name}", daemon=True); t.start(); t.join(limit)
+    t = threading.Thread(target=work, name=f"tick-step-{name}", daemon=True)
+    with _start_lock:
+        full = not (fast or name in LIVE_PR_STEPS or name in FEED_STEPS) and _skips.get(name, 0) < MAX_STEP_SKIPS and live_steps() >= MAX_LIVE_STEPS
+        if not full: _skips.pop(name, None); t.start()
+    if full:
+        _skips[name] = _skips.get(name, 0) + 1
+        key = (name, "too many live")
+        if now - _step_err.get(key, -STEP_ERR_EVERY_S) >= STEP_ERR_EVERY_S:
+            _step_err[key] = now; log(f"step {name} skipped: {live_steps()} step threads are still running (limit {MAX_LIVE_STEPS}, #5847)")
+        beat("")
+        return None
+    t.join(limit)
     took = time.monotonic() - t0
     if t.is_alive():
         cancel.set()
         _abandoned[name] = (t, started)
+        _abandon_times.append(time.time())
         _record_time(name, float(limit))       # #3153: an abandoned step costs its whole limit (the old duration went stale)
         _gh_counts[name] = dict(counts)
         log(f"step {name} abandoned after {limit} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)}; still running; the loop goes on); {R.ghcache.slow_text(waits, took=took)}")
@@ -1799,8 +1897,10 @@ _fast = globals().get("_fast") or {"thread": None, "stop": threading.Event()}   
 
 def fast_pass():
     """#3747: run the fast steps once, each through step() (its own limit; an error is logged once per hour and the next one still runs)."""
-    start_pass_lock()      # #5374: from here, so a watchdog that only reloaded its code gets the thread too, and a dead one comes back
-    for name, fn in globals()["FAST_STEPS"]: step(name, fn)
+    if "here" not in _place: _place["here"] = _here("control")
+    if _place["here"]: start_pass_lock()      # #5374: from here, so a watchdog that only reloaded its code gets the thread too, and a dead one comes back
+    for name, fn in globals()["FAST_STEPS"]:
+        if _place["here"] or name == "jobq_kick": step(name, fn)      # #5323: without the control block only the messages
 
 def _fast_module():
     """#3747: the module whose code the fast pass runs. The watchdog boots as __main__; reload_self loads a separate 'watchdog' module, so once it exists it is the newer code."""
@@ -1839,6 +1939,18 @@ def start_pass_lock():
     """#5374: start the pass-lock thread. Found by its name, not a module global: __main__ and the reloaded 'watchdog' module must not start one each."""
     if any(t.name == PASS_LOCK_THREAD for t in threading.enumerate()): return
     threading.Thread(target=_pass_lock_loop, name=PASS_LOCK_THREAD, daemon=True).start()
+
+def temp_override_tick(now=None, here=None):
+    """#5858: end the temporary config.local.toml overrides that are past their end time (localcfg.temp_tick; a file under .runs, so a restart loses nothing).
+    The keys with a record are read again into this process's settings, so a new or an ended override counts without a restart."""
+    import localcfg
+    here = here or HERE
+    keys = localcfg.temp_tick(now or time.time(), here, R.RUNS, tell, alarm=lambda subject, text: alarm("TEMP-OVERRIDE", subject, text))
+    if not keys: return
+    new = __import__("providers").for_machine(localcfg.load(here))
+    for k in keys:
+        if k in new: R.CFG[k] = new[k]
+        else: R.CFG.pop(k, None)
 
 def owner_q_steps(ts):
     """#4587: the two owner-question steps on ONE background thread, one after the other: they work on the same state and must never run beside each other. Each keeps its own step() limit, log line and alarms."""
@@ -1899,6 +2011,28 @@ def _step_failed(name, e, now):
     except Exception: pass
     return None
 
+def _here(group):
+    """#5323: does this machine hold the role group (placement.py)? With one machine always."""
+    import placement; return not placement.why_not(group, R.RUNS)
+
+_place = globals().get("_place") or {}      # {"here": this machine holds the control block}; kept across a reload
+def turn():
+    """#5323: a full tick only on the machine that holds the control block. Any other one looks at no role and no task: it carries the messages (fast_pass),
+    starts its Codex fixes, if it holds Codex, and looks after the owner-task workers (their check and context restart), if it holds them."""
+    here = _here("control")
+    if _place.get("here") is not here:
+        if not here: log("the control block is not held here (python3 tools/runner/placement.py says why): messages only")
+        elif "here" in _place: log("this machine holds the control block again: full ticks")
+        _place["here"] = here
+    if here: return tick()
+    with R.tick_mode():
+        _beat_write("")
+        step("codex_fix_tick", lambda: __import__("codex_auto").run_tick())
+        if not _here("owner_tasks"): return
+        step("ghcache_tick", ghcache_tick)      # owner_task_tick reads the workers from the cache
+        step("owner_task_tick", owner_task_tick)
+        bg_step("handoff_tick", handoff_tick, step("windows", windows) or [])      # it leaves the control roles out by itself
+
 def tick():
     """One watchdog pass (main() calls it on the newest loaded copy of this file). #365: every call inside is bounded (R.tick_mode).
     #445: every step runs through step(), so one failing step never skips the later ones.
@@ -1912,6 +2046,7 @@ def tick():
         step("codex_fix_tick", lambda: __import__("codex_auto").run_tick())   # #4156: a Codex PR with a review FIX, failed check, tester FAIL or conflict is fixed by itself (within the plan limits)
         try: fresh(log)                      # #300: never run a step against a module older than its file (main thread, as in loop())
         except Exception as e: _step_failed("fresh", e, time.time())
+        step("temp_override_tick", temp_override_tick)   # #5858: before every step that reads the settings
         step("ghcache_tick", ghcache_tick)   # #329: the ONE GitHub reader (every reader below uses its cache)
         ts = step("windows", windows) or []
         step("check_windows", check_windows, ts)
@@ -1931,9 +2066,10 @@ def tick():
         step("console_probe_tick", console_probe_tick)   # #2642
         bg_step("check_lanes", check_lanes, ts)   # #2803
         bg_step("alive_tick", alive_tick)   # #5336: own thread every loop (an ssh can wait 60 s)
-        bg_run("backup_tick", backup_tick)   # #5321: own thread, no step limit (an upload can take minutes); once a day inside
+        bg_run("backup_tick", backup_tick)   # #5321: own thread, no step limit (the size of the to-do item walks all files); #6017: the daily upload is its own process
         bg_step("health_tick", health_tick)   # #4783: own thread every loop (5 min gate inside); in a tail group it ran once per 18-23 min pass and health.beat went stale
         step("check_intake", check_intake, ts)
+        step("lean_start_report", lambda: __import__("lean_start").report_tick(R.gh))   # #5717: one comment 48 h after
         all_ts = (step("all_windows", R.hc_json, "ls", "--all", "--json") or {}).get("terminals", []) or ts
         step("check_control", check_control, all_ts, recheck=True)
         step("control_mismatch_tick", control_mismatch_tick, all_ts)  # #1208
@@ -1972,7 +2108,8 @@ def resolve_start(a, launch=None):
         a["why"] = err
         return False
     model, effort = R.resolver_pick(a["round"])      # #5108
-    s = launch(a["n"], R.remote_resolve_prompt(a["n"], [], a["branch"], repo=repo), cwd, name=f"resolve-{a['n']}", model=model, effort=effort)
+    with R.starts.for_pr(a.get("pr"), repo or R.REPO):      # #5885: counted on the head of the PR it resolves
+        s = launch(a["n"], R.remote_resolve_prompt(a["n"], [], a["branch"], repo=repo), cwd, name=f"resolve-{a['n']}", model=model, effort=effort)
     if s.get("ok"): R.stat(a["n"], "", "resolve", by="watchdog", cause="conflict", round=a["round"], where="remote", model=model, effort=effort)
     else: a["why"] = s.get("error") or "no error text"    # #3808: conflicts.tick names it in one line, once
     return bool(s.get("ok"))
@@ -2597,7 +2734,8 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
             log(f"#3494 review gap: PR #{pr} head {sha[:7]}: a review of this head is already claimed: no second review"); continue
         if n:
             plan = {k: v for k, v in R.review_plan(_labels(by_pr.get(pr, {})), "", R.pr_diff(pr)).items() if k in ("model", "effort")}      # #3647: the start passes model + effort (the log row says what ran); #4339: the review effort rule
-            s = launch(n, R.remote_review_prompt(n, pr), R.CFG.get("main_checkout", "."), name=f"review-{n}", model=plan["model"], effort=plan["effort"])
+            with R.starts.for_pr(pr, R.REPO):                # #5885: counted on the head of the PR under review
+                s = launch(n, R.remote_review_prompt(n, pr), R.CFG.get("main_checkout", "."), name=f"review-{n}", model=plan["model"], effort=plan["effort"], take_as=f"review-{n}-pr{pr}")
             if s.get("ok"): R.hand_review_note(pr, sha, n, plan, "gap")
             else: __import__("review_claim").release(R.RUNS, pr, sha, "gap")      # #3494: nothing started: the claim is free
             res = f"started (window review-{n})" if s.get("ok") else f"cloud start failed: {s.get('error', '?')}"
@@ -2731,7 +2869,7 @@ def ghcache_tick(start=None, now=None):
     now = time.time() if now is None else now
     try: ghcache.purge_rate_limited()                                   # #1240: heals sessions that call gh directly
     except Exception as e: log(f"gh cache purge: {e!r}"[:200])
-    c = ghcache.load()
+    c = ghcache.view()
     if _GH_BUSY.is_set():
         busy = now - _GH_RUN["at"]
         if busy < GH_SLOW_S: return False
@@ -2749,7 +2887,7 @@ def ghcache_tick(start=None, now=None):
             import ghwebhook
             try: ghwebhook.pull()                                       # #1110: events from our own receiver; never raises
             except Exception as e: log(f"gh webhook pull: {e!r}"[:200])
-            cc = ghcache.load()
+            cc = ghcache.view()
             if not ghwebhook.should_refresh(time.time() - (cc or {}).get("ts", 0)): BO.ok("gh-cache", alert=gh_alert, quiet_min=_gh_quiet()); return   # live feed, nothing new
             ghcache.refresh(lambda cmd: R.run(cmd, timeout=120), run_owner=owner); ghwebhook.refreshed(); BO.ok("gh-cache", alert=gh_alert, quiet_min=_gh_quiet())
         except Exception as e: gh_refresh_failed(e)
@@ -2806,13 +2944,10 @@ def owner_task_tick():
     import owner_task as OT, usage_monitor, usage_entities; importlib.reload(OT)
     ts = windows()
     live = {t["name"]: t for t in ts if t.get("state") == "live" and t.get("name")}
-    idf = R.RUNS / "owner_task_idle.json"      # #5200: {tab: idle since}, on disk so a watchdog restart does not start the clock again
-    try: saved = json.loads(idf.read_text(encoding="utf-8"))
-    except (OSError, ValueError): saved = {}
-    if not isinstance(saved, dict): saved = {}
-    idle = {n: saved.get(n, now) for n, t in live.items() if t.get("status") in ("idle", "done")} if ts else saved      # herdr unreadable: keep it
-    if idle != saved: idf.write_text(json.dumps(idle), encoding="utf-8")
-    terms = {n: {"status": t.get("status"), "idle_s": now - idle[n] if n in idle else 0} for n, t in live.items()} if ts else None
+    held = _here("owner_tasks")
+    terms = OT.idle_terms(live, R.RUNS, now) if ts else None      # herdr unreadable: the idle clocks stay
+    if not held: terms = None      # #5323: held by another machine: their tabs are not here, so nothing is said about them
+    import worker_place as WP; looks = WP.looks(R.RUNS, now) if held else {}      # #5325: what the other machines said about our workers there
     import startup; gh = startup._cache()      # the shared fresh gh cache (None when stale: the last known workers stay)
     before = OT._load(R.RUNS).get("workers") or []
     ws = OT.mark_resumed(OT.workers_of(gh, R.RUNS)) if gh else before
@@ -2822,14 +2957,11 @@ def owner_task_tick():
     except (OSError, ValueError): usage = None
     try: ws = OT.mark_waiting(ws, asked_issues(OQ.open_list()))      # #3022: an open owner question = waiting for the owner, no idle alarm
     except Exception as e: log(f"owner_task asked: {e!r}")
-    al = OT.reconcile(ws, terms, now) if gh else []
-    ws = OT.mark_gone(ws, terms, before)      # #5068: after reconcile (its stale alarm stays): no screen shows a worker without a tab as running
-    if gh and terms:      # #2887: finished workers close their own tab (no PR, or `manual`: the runner never ends them)
-        def window(n):      # #5200: the worker's transcript: the owner talking, RESULT: DONE
-            import handoff, usage_entities as UE
-            tp = handoff.find_transcript(OT.term_name(n), {}, UE.projects_root(), R.CFG.get("main_checkout", str(R.ROOT)), now, UE.known_prompts(), UE.classify, window_s=86400)
-            return handoff.owner_window(tp, now, OT.KEEP_S)
-        try: OT.close_finished(ws, terms, _seam_run(30), term_adapter.CMD, time.strftime("%Y-%m-%d %H:%M"), window=window)
+    ws = OT.mark_away(ws, looks, now)
+    al = OT.reconcile(ws, terms, now, looks=looks) if gh else []
+    ws = OT.mark_gone(ws, terms, before, looks)      # #5068: after reconcile (its stale alarm stays): no screen shows a worker without a tab as running
+    if gh and (terms or looks):      # #2887: finished workers close their own tab (no PR, or `manual`: the runner never ends them)
+        try: OT.close_finished(ws, terms, _seam_run(30), term_adapter.CMD, time.strftime("%Y-%m-%d %H:%M"), window=lambda n: OT.window(n, now), looks=looks, close_away=lambda name, n: WP.close(name, n, R.RUNS))
         except Exception as e: log(f"owner_task close: {e!r}")
         try: orphan_alarm(ws, terms, R.RUNS, alarm)      # #4031: a finished owner-task tab outside the registry: close_finished never sees it (PC load); named ONCE
         except Exception as e: log(f"owner_task orphans: {e!r}")
@@ -2860,7 +2992,7 @@ def usage_tick():
 def _open_issues():
     """#3273: open issues (label names) from a fresh gh cache, None when unreadable: the in-progress fallback of the lane count."""
     try:
-        import ghcache; c = ghcache.load()
+        import ghcache; c = ghcache.view()
         if not c or ghcache.freshness(max_age=600)[0] != "ok": return None
         return [{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []]
     except Exception: return None
@@ -2875,7 +3007,7 @@ def live_idle_full():
     """#2724: live_idle_data + a 4th value {owner, core}: ready issues that cannot start, by holder. Only usage_alarms (IDLE-HELD) reads the 4th value."""
     try:
         import ghcache
-        c = ghcache.load()
+        c = ghcache.view()
         if not c or ghcache.freshness(max_age=600)[0] != "ok": return None      # #3273: a stale cache (same 600 s limit as lane_count_tick) is no reading: stay quiet
         issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
         import lane_count; busy = len(lane_count.counted(issues, R.RUNS, time.time(), c.get("prs")))      # #3422: the one count (same as the lane line, startup state and the start gate)
@@ -2923,7 +3055,7 @@ def lane_count_tick():
     """#2597: every minute: ONE log line (working N, allowed M, limiting factor, ready) and the under-use / over-cap warning + clear (lane_count.py). Own step (#445)."""
     import lane_count; importlib.reload(lane_count)
     try:
-        import ghcache; c = ghcache.load() if ghcache.freshness(max_age=600)[0] == "ok" else None
+        import ghcache; c = ghcache.view() if ghcache.freshness(max_age=600)[0] == "ok" else None
         issues = [{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []] if c else None
     except Exception: issues = None
     _hand_sweep(lane_count); _fix_lock_sweep(lane_count)
@@ -3134,9 +3266,36 @@ def blockers_tick():
     r = BH.tick(time.time(), R.RUNS, c["open"] if full else None, named - {i["number"] for i in c["open"]} if full else (), w,
                 alarm, read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
     if r is not None: tree_pass(c, log)
+    if r is not None and full and not R.DRY:
+        try: auto_wait_pass(c, read, log)
+        except Exception as e: log(f"auto-wait: failed: {type(e).__name__}: {e}")
     if full:                                                  # #5068 (i): what is raised in the queue because other tasks wait on it: one log line per change
         try: import unblock_priority as UP; importlib.reload(UP); UP.tick(time.time(), R.RUNS, c["open"], log, cards=asked_issues(OQ.open_list()))      # review of 5086: a task with an open owner question waits on the owner: never raised
         except Exception as e: log(f"priority raise log failed: {e!r:.160}")      # it is a log only: the blockers rule above must not go into back-off with it
+
+def auto_wait_pass(c, read, log):
+    """#5830: a ready task that cannot start (its file is taken, or an open 'Blocked by') reads as blocked and names what it waits for; auto_wait.py marks and unmarks it."""
+    import auto_wait as AW, ready_hold, runner_samefile, tempfile; importlib.reload(AW)
+    issues = [{**i, "labels": sorted({l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []})} for i in c["open"]]
+    prs, game = c.get("prs"), ready_hold.game_prs(c)
+    def edit(n, add, remove, body):
+        if R.starts.releases_confirmed(n, add, remove): return False      # #5575: a confirmed park is never lifted
+        args = ["issue", "edit", str(n)] + [x for a in add for x in ("--add-label", a)] + [x for a in remove for x in ("--remove-label", a)]
+        if AW.MARK in add: R.gh("label", "create", AW.MARK, "--color", "F9D0C4", "--description", "waits by itself: the runner sets and removes it (#5830)", "--force")
+        if body is None: return R.gh(*args)[0] == 0
+        with tempfile.TemporaryDirectory(prefix="autowait-") as d:
+            f = Path(d) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
+            return R.gh(*args, "--body-file", str(f))[0] == 0
+    held = AW.holds(issues, R, prs, game, resumes=runner_samefile._resumes)
+    # #5597: the pick's own owner-order list: only orders that can start (Acceptance, ready_issues, no start check against them) keep their files
+    seen, pace_far = AW.view(issues), R.starts.governor(R.RUNS).get("pace_far")
+    ready = R.ready_issues(R.gate(seen)[0], R.pending_nums(seen))
+    no_start = {n for n, line in held.items() if line != AW.CORE} | {i["number"] for i in ready if R.run_cap.refused(i["number"], i["labels"])}
+    import pace, fast_path
+    hold = (lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))) if pace_far else None
+    AW.tick(issues, read, edit, going=R.files_going(issues), with_pr=None if prs is None else ready_hold.open_pr_issues(prs) | ready_hold.open_pr_issues(game),
+            pending=R.pending_nums(issues), resumes=runner_samefile._resumes, blockers=R.blockers, log=log,
+            orders=runner_samefile.waiting_orders(ready, no_start, hold), held=held, owned=R.starts.hit)
 
 def tree_pass(c, log):
     """#5068 h: the same pass judges the whole task tree (tree_check.py, one classifier; blocker_hygiene's reading and clean() are reused): every open issue in exactly one class, the faults, the state file the
@@ -3183,7 +3342,7 @@ def findwork_tick():
         import credit_lane
         return credit_jobs.tick(R.CFG, R.RUNS, time.time(), pace_status="behind", prs_waiting=0, lane_state=credit_lane.sample(R.CFG, R.RUNS, time.time()).get("state"))
     import ghcache
-    groom_open = any(str(i.get("title", "")).startswith("Find work: groom") for i in (ghcache.load() or {}).get("open") or [])
+    groom_open = any(str(i.get("title", "")).startswith("Find work: groom") for i in (ghcache.view() or {}).get("open") or [])
     full = live_idle_full()      # #3294: the 4th value says how many ready issues the owner cards hold (0 startable because of them = refill the backlog)
     r = FW.tick(time.time(), R.RUNS, R.CFG, owner_push.send, file_issue, alarms, full[:3] if full else None, credit_pace.compute(R.CFG, R.RUNS, time.time()), start_credit_job, log=log, groom_open=groom_open,
                 owner_held=int(full[3].get("owner", 0)) if full else 0)
@@ -3210,7 +3369,7 @@ def budget_watch_tick():
     if time.time() - _bwatch["last"] < 300: return
     _bwatch["last"] = time.time()
     import ghcache, budget_watch as BW, owner_push; importlib.reload(BW)
-    c = ghcache.load() or {}
+    c = ghcache.view() or {}
     def file_issue(title, body):
         rc, out = R.run([sys.executable, str(Path(R.__file__).resolve().parents[1] / "file.py"), "issue", "--wait", "--project", "infra", "--title", title, "--body", body + ("" if "## Acceptance" in body else "\n\n## Acceptance\n- The cause is found and fixed, and the alarm is quiet on the next check."),
                          "--label", "P1", "--label", "ready-for-agent", "--creator", "health"], timeout=120)      # #4655: no --creator alarm (that path files not-ready and folds repeats; this P1 is ready at once); #4916: health, a script filer names its creator
@@ -3256,7 +3415,7 @@ def progress_alarm_tick():
     if time.time() - _palarm["last"] < 300: return
     _palarm["last"] = time.time()
     import ghcache, progress_alarm as PA, stats, owner_push; importlib.reload(PA)
-    c = ghcache.load()
+    c = ghcache.view()
     if not c: return
     issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
     ready, busy = PA.startable_count(issues, c.get("prs"), R, R.core_limit_now(), R.core_held()), len(__import__("lane_count").working(issues))      # #3062
@@ -3270,7 +3429,7 @@ def stall_alarm_tick():
     if time.time() - _stall["last"] < 300: return
     _stall["last"] = time.time()
     import ghcache, stall_alarm as SA, merge_ok, owner_q; importlib.reload(SA)
-    c = ghcache.load()
+    c = ghcache.view()
     if not c: return
     try: cards = [merge_ok.mark_of(q.get("text")) or merge_ok.mark_of(q.get("en")) for q in owner_q.open_list() or [] if isinstance(q, dict)]
     except Exception: cards = []
@@ -3291,7 +3450,7 @@ def week_fill_tick():
     if time.time() - _wfill["last"] < 300: return
     _wfill["last"] = time.time()
     import ghcache, forecast, gov_rules, progress_alarm as PA, week_fill as WF; importlib.reload(WF)
-    c = ghcache.load()
+    c = ghcache.view()
     if not c: return
     now = time.time()
     try: gv = json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8"))
@@ -3315,7 +3474,7 @@ def mission_tick():
     if time.time() - _mission["last"] < 300: return
     _mission["last"] = time.time()
     import ghcache, mission as MI, owner_push, owner_todo as OT, console_mirror as CM2, eta as ETA, stats, credit_pace; importlib.reload(MI)
-    c = ghcache.load()
+    c = ghcache.view()
     if not c: return
     now = time.time()
     def todo(key, text):
@@ -3341,7 +3500,7 @@ def goal_tick():
     if time.time() - _goal["last"] < 300: return
     _goal["last"] = time.time()
     import ghcache, goal as GL, owner_push; importlib.reload(GL)
-    c = ghcache.load()
+    c = ghcache.view()
     if not c: return
     f = str(R.RUNS / "goals.json"); st = GL.load_state(f)
     close, tell_owner = GL.callbacks(R.gh, owner_push.send)             # they raise on a failed close / unsent message, so tick retries
@@ -3357,7 +3516,7 @@ def owner_order_tick():
     """#1860: an owner order (label owner-order) open over 2 h and not in a normal wait (#3237) -> ONE batched message to the orchestrator (never the owner); state in .runs/owner_order_alarm.json.
     #5597: an order past the ETA given to the owner (.runs/eta.jsonl) -> the orchestrator AND one short note to the owner. Own step (#445)."""
     import ghcache, owner_order as OO; importlib.reload(OO)
-    c = ghcache.load()
+    c = ghcache.view()
     if not c: return
     f = str(R.RUNS / OO.STATE); st = OO.load_state(f)
     now = time.time()
@@ -3373,7 +3532,7 @@ def owner_order_tick():
 def startable_tick():
     """#4687: an open P0/P1 issue that the runner would never pick (no ready-for-agent) with no blocker, no manual label and no open PR for over 2 h -> ONE line to the orchestrator per issue per day (never the owner); state .runs/startable_alarm.json. Own step (#445)."""
     import ghcache, startable as ST; importlib.reload(ST)
-    c = ghcache.load()
+    c = ghcache.view()
     if not c: return
     f = str(R.RUNS / ST.STATE); st = ST.load_state(f)
     done = ST.alarm_tick(ST.invisible(c, time.time()), time.time(), st, lambda t: _send_to("orchestrator", t))
@@ -3492,7 +3651,7 @@ def _bulk_refuse(issues):
     return R.stall_refuse_bulk(issues, prs, heads, lambda sha: _sos_dates.get(sha, ""))
 
 def ghcache_load():
-    import ghcache; return ghcache.load()
+    import ghcache; return ghcache.view()
 
 def _sos_issues():
     """#4638: the open issues (with their last comments) for the stall alarm, from the gh cache the ghcache_tick keeps fresh. The old live `gh issue list --limit 5000 ... comments`
@@ -3510,6 +3669,8 @@ def sos_tick(rts, now=None):
     if freeze.is_frozen(R.RUNS) or now - _sos["last"] < 120: return
     _sos["last"] = now
     import sos; importlib.reload(sos)
+    sf = R.RUNS / "sos.json"
+    sos.poller_tick(now, sos.World(0, 0, R.RUNS, R.pid_alive, _send_orch, log), sf)      # #5758: first, it needs no GitHub read
     ex = {f"run-{n}" for n in __import__("provider_run").extras(R.RUNS)}      # #5098: a run of another provider does not hide an idle Claude lane
     tabs = [t["name"] for t in rts if (t.get("name") or "").startswith("run-") and t.get("state") == "live" and not t["name"].startswith("run-pass") and t["name"] not in ex]
     import lane_count; wk = lane_count.read_working(R.RUNS, now)       # #2750: the one working count (None = stale / unknown)
@@ -3524,7 +3685,6 @@ def sos_tick(rts, now=None):
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in issues]
     c = R.stall_counts(issues, refuse_unreadable(_bulk_refuse(issues)))     # #3153: PRs, branches and sessions read ONCE (not per ready issue); #2729: the same start filters as run_pass (PR waits, fresh work); #2740: raw ready + the runner's own refusal
     c["refusal"] = __import__("reason").refine(R.RUNS, c["refusal"])      # #2747: no live code -> the reason the last pass saved
-    sf = R.RUNS / "sos.json"
     _gv = _gov_file()
     c = R.budget_zero.quiet_counts(c, R.budget_zero.held(_gv, now) or bool(sos.day_limit_hold(_gv)))      # #3501: the workers wait on purpose (week budget): no stall, no SOS; #4031: the day limit (0 lanes, room used) too
     r = sos.tick(now, sos.World(lanes, c["ready"], R.RUNS, R.pid_alive, _send_orch, log, c["raw"], c["refusal"]), sf)
@@ -3543,7 +3703,7 @@ def pool_wait_tick():
 def live_check_tick():
     """#1827 (2): the live build equals the build the last deploy made, and the voice step reported (live_check.py; reads the cached deploy statuses + one page GET per 10 min; one LIVE-BUILD alarm per problem+sha)."""
     import live_check, ghcache; importlib.reload(live_check)
-    live_check.tick(ghcache.load(), live_check.fetch_live, alarm, R.RUNS / "live_check.json", log=log, note=retain_event)     # #3513: one journal record per mismatch
+    live_check.tick(ghcache.view(), live_check.fetch_live, alarm, R.RUNS / "live_check.json", log=log, note=retain_event)     # #3513: one journal record per mismatch
 
 def automerge_check_tick():
     """#1827 (6 + b): merge-in-Actions is on, its workflow runs and it merges green reviewed PRs (automerge_check.py; every 30 min, a daily line, MERGE-ACTIONS alarms)."""
@@ -3575,20 +3735,27 @@ def health_tick():
     health_act.run(alarm=alarm)
 
 def d1_meter_tick():
-    """#2623: D1 rows_read meter (read-only token, hourly gate inside, one alarm per level per day through alarm()); no token = one named `unknown` line a day. ZERO tokens."""
+    """#2623: D1 rows_read meter, #5818 rows written too (read-only token, hourly gate inside, one alarm per level per day through alarm()); no token = one named `unknown` line a day. ZERO tokens."""
     import d1_meter_tick as DT; importlib.reload(DT)
     r = DT.tick(alarm=alarm)
     if not r.get("ok") and not r.get("skipped"): log(f"d1_meter_tick: {r.get('error', 'failed')}")
+    try: DT.size_tick(alarm=alarm)      # #5789: once a day, 80 percent of one database's 500 MB
+    except Exception as e: log(f"d1_size: {type(e).__name__}")
     try: DT.hourly()      # #3419: one rows_read line per hour in the private data folder
     except Exception as e: log(f"d1_hourly: {type(e).__name__}")
 
 def game_health_canary_tick():
     """#3151: one automated canary session a day from the fixed test device (the probes-arriving signal of the P1 check). Once a day inside; no cookie = ONE log line a day."""
+    if os.environ.get("OREN_TEST") == "1": return                  # a test run never posts to the live site (a failed send also turned the tools CI red)
     import game_canary as CA; importlib.reload(CA)
     msgs = []
     rc = CA.run(out=msgs.append)
     if rc == 3: log("game_health_canary: no test-device cookie")
     elif rc: log("game_health_canary: send failed")
+
+def play_jobs_tick():
+    """#5698: a server whose play-data timers are not on = one alarm a day (the play-log steps above are skipped there)."""
+    private_jobs.tick(R.CFG, alarm)
 
 def game_health_tick():
     """#1069 (G3, G6, G11): game health, 5 min gate inside. The engine reads play data and writes only the private folder + the weekly page row; the ladder (game_health_act) then files neutral issues from ids only. Own step (#445)."""
@@ -3724,7 +3891,7 @@ def inspector_mod_tick():
     if time.time() - _imod["last"] < 120: return
     _imod["last"] = time.time()
     import ghcache, modcache, owner_q
-    c = ghcache.load()
+    c = ghcache.view()
     if not c: return
     try: qs = owner_q.open_list()
     except Exception: qs = None
@@ -3743,7 +3910,7 @@ def nocard_send(text):
     import nocard_fix
     said = nocard_fix.handle(text)
     R.ghcache._TICK.cancel = None      # #5300: past its step limit this step may run no command: the card reads stay cut off, the alarm itself must still go
-    alarm("WAITS-NO-CARD", "board", said)
+    if said: alarm("WAITS-NO-CARD", "board", said)      # #5953: '' = every card is held for the daily round
 
 def names_alarm_send(text):
     """#2413: issue/PR titles missing from the board snapshot for over 30 min: the normal alarm path (deduped)."""
@@ -3768,7 +3935,7 @@ def merges_tick():
     if time.time() - _merges["last"] < 300: return
     _merges["last"] = time.time()
     import stats, ghcache; importlib.reload(stats)
-    c = ghcache.load()
+    c = ghcache.view()
     if not c: return
     new = stats.record_merges(c.get("prs") or [], days=7)
     if new: log(f"stats: {len(new)} merged event(s) recorded for PRs the runner did not merge: " + ", ".join(f"#{e['issue']} ({e['by']})" for e in new))
@@ -3833,7 +4000,7 @@ def credit_watch_tick():
     _credw["last"] = time.time()
     import credit_watch, ghcache, owner_push, calendar; importlib.reload(credit_watch)
     def reviewed(since):
-        closed = (ghcache.load() or {}).get("closed") or []
+        closed = (ghcache.view() or {}).get("closed") or []
         return sum(1 for i in closed if (i.get("closedAt") or "")[:19] >= time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(since)))
     def behind():
         import credit_pace; return credit_pace.compute(R.CFG, R.RUNS, time.time()).get("status") == "behind"
@@ -3858,7 +4025,7 @@ def _tail_steps():
     return list((("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("run_cap_tick", run_cap_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("effort_trial_tick", effort_trial_tick), ("move_check_tick", move_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("diag_close_tick", diag_close_tick), ("ticket_groom_tick", ticket_groom_tick), ("blockers_tick", blockers_tick), ("stuck_ladder_tick", stuck_ladder_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("startable_tick", startable_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("gap_check_tick", gap_check_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("effort_trial_tick", effort_trial_tick), ("move_check_tick", move_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("diag_close_tick", diag_close_tick), ("ticket_groom_tick", ticket_groom_tick), ("blockers_tick", blockers_tick), ("stuck_ladder_tick", stuck_ladder_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("startable_tick", startable_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("gap_check_tick", gap_check_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("play_jobs_tick", play_jobs_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("review_gap_tick", review_gap_tick), ("main_only_carry_tick", main_only_carry_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
                          ("stall_alarm_tick", stall_alarm_tick), ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick), ("skeptic_tick", skeptic_tick), ("groom_tick", groom_tick)))
 
@@ -3882,4 +4049,5 @@ def over_budget(): return sorted(((n, v) for n, v in _times.items() if v > budge
 FAST_STEPS = (("lane_count_tick", lane_count_tick), ("needs_you_tick", needs_you_tick), ("board_tick", board_tick), ("tile_age_tick", tile_age_tick), ("board_check_tick", board_check_tick), ("console_views_kick", console_views_kick), ("jobq_kick", jobq_kick))   # #3747, #3748; #4980: needs_you before the board reads it
 
 if __name__ == "__main__":
+    __import__("israel_time").use_il_clock()      # #5688
     main()

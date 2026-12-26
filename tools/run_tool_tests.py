@@ -8,6 +8,7 @@ with `== <file> (<n>s)`. Failed files print `FAILED<label>: <file>`; the exit co
 At the end the 8 slowest files are listed.
 #2540: a file still running after FILE_TIMEOUT seconds is stopped with its child processes and counts as failed (one hung file once doubled the CI time and stayed green).
 #5547: a file over FILE_BUDGET_S seconds fails the run.
+#5600: a file that fails only by one of these two time limits is run once more (alone); the second run counts. A real failure is not retried.
 #2453: a PR run leaves out NIGHTLY_ONLY (tools/runner/test_bench.py: its own bench.yml gates runner PRs); `--all` (the nightly and weekly runs) runs every file.
 `--game-readers` runs only the files that name the game tree (the second run with the tree removed: the others cannot read it); the weekly run does the full second run.
 """
@@ -26,6 +27,12 @@ FILE_BUDGET_S = 90
 
 def over_budget(times):
     return [path for secs, path in times if secs > FILE_BUDGET_S]
+
+
+def timed_out_only(rc, secs, out):
+    """#5600: True when the run failed by its time limit and nothing else: it was stopped at FILE_TIMEOUT, or it passed but took over FILE_BUDGET_S."""
+    if rc: return STOPPED % FILE_TIMEOUT in out
+    return secs > FILE_BUDGET_S
 
 
 def files(all_files=False, game_readers=False):
@@ -52,6 +59,9 @@ def stop(p):
     p.wait()
 
 
+STOPPED = "\nstopped: over the %ds limit per test file\n"
+
+
 def run_one(path):
     t0 = time.time()
     # output goes to a file, not a pipe: a child that outlives the test must not keep the runner waiting
@@ -63,13 +73,18 @@ def run_one(path):
             rc = p.wait(FILE_TIMEOUT)
         except subprocess.TimeoutExpired:
             stop(p)
-            rc, note = 1, "\nstopped: over the %ds limit per test file\n" % FILE_TIMEOUT
+            rc, note = 1, STOPPED % FILE_TIMEOUT
         except BaseException:
             stop(p)
             raise
         f.seek(0)
         out = f.read().decode("utf-8", "replace")
     return path, rc, time.time() - t0, out + note
+
+
+def show(path, secs, out):
+    print("== %s (%.1fs)" % (path, secs))
+    print(out, end="" if out.endswith("\n") or not out else "\n")
 
 
 def main(argv):
@@ -86,15 +101,24 @@ def main(argv):
             return 2
     if list_only: print("\n".join(files(all_files, readers))); return 0
     t0 = time.time()
-    fails, times = [], []
+    fails, times, done = [], [], []
     with ThreadPoolExecutor(JOBS) as ex:
-        for path, rc, secs, out in ex.map(run_one, files(all_files, readers)):
-            print("== %s (%.1fs)" % (path, secs))
-            print(out, end="" if out.endswith("\n") or not out else "\n")
-            times.append((secs, path))
-            if rc:
-                fails.append(path)
-                print("FAILED%s: %s" % (label, path))
+        results = ex.map(run_one, files(all_files, readers))
+        slow = []
+        for path, rc, secs, out in results:
+            show(path, secs, out)
+            if timed_out_only(rc, secs, out): slow.append(path)
+            else: done.append((path, rc, secs))
+    for path in slow:      # #5600: once more, alone (the pool is done): a busy CI machine is not a failed test
+        print("RETRY%s: %s failed only by its time limit, running it once more" % (label, path))
+        path, rc, secs, out = run_one(path)
+        show(path, secs, out)
+        done.append((path, rc, secs))
+    for path, rc, secs in done:
+        times.append((secs, path))
+        if rc:
+            fails.append(path)
+            print("FAILED%s: %s" % (label, path))
     print("slowest files:")
     for secs, path in sorted(times, reverse=True)[:8]:
         print("  %6.1fs %s" % (secs, path))

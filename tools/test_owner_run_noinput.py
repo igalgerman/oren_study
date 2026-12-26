@@ -1,5 +1,5 @@
 """#5296: owner_run.py with no keyboard input (the command pasted in the chat with `!`): no traceback, says nothing was changed and how to confirm;
-the ready command carries --yes and works with closed stdin. Secret and irreversible-delete steps still need a terminal.
+the ready command carries --yes and works with closed stdin. Secret, money and own-step scripts still need a terminal (each kind: test_owner_run.py, #5968).
 Run: python3 tools/test_owner_run_noinput.py"""
 import json, subprocess, sys, tempfile
 from pathlib import Path

@@ -15,11 +15,13 @@ so the receiver tells an agent's text from the owner's typing (the owner-ask rec
 State: .runs/msg_open.json = {"open": {id: {"from", "to", "kind", "at", "alarmed", "waits_owner"?, "done_at"?, "machine"?, "origin"?}}}. Only ids, role and machine names, times and that flag, never text."""
 import atomic_io as AW
 import json, os, sys, time, secrets
+import re as re_mod
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1])); import utf8run      # #1111: the one UTF-8 subprocess helper
 
 KINDS = ("ASK", "ANSWER", "TASK", "RESULT", "ALARM")
 OPENS, CLOSES = ("ASK", "TASK"), ("ANSWER", "RESULT")
+NAME_RE = re_mod.compile(r"\w[\w.:#/-]{0,63}")      # #5925 a role name or message id in the header: nothing that can close it early
 ALARM_S = 30 * 60
 OWNER_WAIT = ("NEEDS OWNER", "NEEDS YOU")      # #4549: an ASK that starts so waits on the owner, not on the receiver
 DROP_S = 24 * 3600
@@ -84,6 +86,7 @@ def send(frm, to, kind, text, re=None, runs=None, hc=None, now=None, mid=None, c
     """-> {"id", "rc", "header", "skipped"?, "waiting"? (#5322: the other machine it is stored for)}. origin: the machine a message that is delivered here came from. Delivered (rc 0) ASK/TASK opens an ask; ANSWER/RESULT with re closes that ask. Never raises on bookkeeping."""
     kind = str(kind).upper()
     if kind not in KINDS: raise ValueError(f"unknown kind {kind}")
+    if not all(NAME_RE.fullmatch(str(x)) for x in (frm, to, re) if x is not None): raise ValueError("bad role name or message id")
     now = time.time() if now is None else now
     away = "" if origin or (hc is None and os.environ.get("OREN_TEST") == "1") else _away(to, frm, re, runs, cfg)
     pair = _pair(load(runs)["open"], frm, to) if away and kind in CLOSES and not re else []
@@ -117,7 +120,16 @@ def send(frm, to, kind, text, re=None, runs=None, hc=None, now=None, mid=None, c
             elif len(pair) > 1: out["open"] = pair
         if ch: save(st, runs)
     except Exception: pass
+    if rc == 0 and kind in OPENS + ("ALARM",) and not origin and str(text).lstrip().upper().startswith(OWNER_WAIT): _count_chat(mid, str(text), runs, now)      # #5723
     return out
+
+def _count_chat(mid, text, runs, now):
+    """#5723: a chat line that needs the owner is one of his asks (owner_count.py). Only the id, the owner-only kind and the issue number are kept, never the text."""
+    try:
+        import re, owner_count
+        m = re.search(r"#(\d+)", text)
+        owner_count.note("chat", mid, now, path=Path(_runs(runs)) / "owner_count.json", keep=owner_count.keep_of_text(text), issue=int(m[1]) if m else None)
+    except Exception: pass
 
 def _away(to, frm, re, runs, cfg=None):
     """#5322: the other machine `to` lives on, "" = this one (also when the settings cannot be read: as before)."""
@@ -205,6 +217,7 @@ def main(argv):
         opts[rest[i]] = rest[i + 1]; i += 2
     if not opts["--from"].strip():      # #3344: no sender = no way to alarm it; OREN_ROLE is set at role start (recover.control_argv)
         print("msg.py: no sender: OREN_ROLE is not set; pass --from <role>", file=sys.stderr); return 2
+    if not all(NAME_RE.fullmatch(x) for x in (to, opts["--from"], opts["--re"]) if x is not None): print("msg.py: bad role name or message id", file=sys.stderr); return 2
     why = inspector_refused(opts["--from"], to, kind, text)
     if why: print(why, file=sys.stderr); return 2
     import jobq      # #5283: queued while the watchdog drains, sent at once with --wait or without a watchdog

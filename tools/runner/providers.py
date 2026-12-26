@@ -205,17 +205,22 @@ def journal(runs, event, sev, n, detail):
         JE.note(Path(runs or RUNS), "providers", event, sev, task=n, detail={k: v for k, v in detail.items() if v})      # an empty value would read as the next word in the one-line detail
     except Exception: pass
 
+def elsewhere(runs=None):
+    """#5323: '' or why Codex is not this machine's to start (another one holds it)."""
+    import placement; return placement.why_not("codex", runs or RUNS)
+
 def gated(c, runs=None, now=None):
     """#5346: {provider: why} of the local providers this PC refuses to start now (pcload.codex_block): no try and no block while it lasts."""
     if not ((c.get("providers") or {}).get("codex") or {}).get("enabled"): return {}
     import pcload
-    why = pcload.codex_block(runs or RUNS, now, (c.get("codex_limits") or {}).get("ram_min_pct"))
+    why = pcload.codex_block(runs or RUNS, now, (c.get("codex_limits") or {}).get("ram_min_pct")) or elsewhere(runs)
     return {"codex": why} if why else {}
 
 WHY_HE = {"limit": "מגבלת שימוש", "error": "שגיאה", "outage": "תקלה בשירות", "login": "צריך להתחבר מחדש", "timeout": "ריצה לא הסתיימה", "pc": "המחשב עמוס"}
 
 def refusal(c, st, name, now, runs=None):
     """#5346: why provider `name` is refused now ('' = it is not): the PC gate, else an active block ('busy' = its own other task is running: work, not a refusal)."""
+    if name == "codex" and elsewhere(runs): return ""      # #5323: held by another machine: no fault here
     if why := gated(c, runs, now).get(name): return why
     for m in modes(c["providers"][name]):
         b = blocked(st, name, m, "", now)

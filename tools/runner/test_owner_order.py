@@ -160,8 +160,8 @@ for t in (wp, cp): assert O.LANE_A_MARK in t and "OWNER ORDER, lane A" in t and 
 assert "gh pr create" not in cp and "lane/1860" not in cp, "the cloud lane A worker has no branch and no PR"
 assert "OWNER ORDER" not in r.worker_prompt(1860, "review") and "gh pr create" in r.remote_worker_prompt(1860, "pack", labels=[OO, "pack"]), "lane C builds and opens a PR as before"
 REST = f"gh api repos/{r.REPO}/issues/1860/comments -f body="
-assert REST + "'<text>'" in cp and REST + "'RESULT: DONE'" in cp and "as its own comment" in cp and "gh issue comment" not in cp, "#5134: the cloud lane A worker posts over REST, RESULT as its own comment"
-assert "The very last line" in wp and "as its own comment" not in wp
+assert REST + "'<text>'" in cp and "`RESULT: DONE`" in cp and "gh issue comment" not in cp, "#5134: the cloud lane A worker posts over REST"
+assert O.RUN_TOKENS in cp and "two plain lines" in cp and "The very last line" in wp
 # both prompts carry the lane A mark at their head (the guard hook keys on it), also behind the runner's start prefixes
 assert O.is_lane_a_task(wp) and O.is_lane_a_task(cp) and O.is_lane_a_task(r.gitid.prompt_prefix() + r.remote.sibling_line("a/b", "../x", "/c") + cp)
 assert not O.is_lane_a_task(r.worker_prompt(1860, "pack", labels=[OO, "pack"])) and not O.is_lane_a_task(r.remote_worker_prompt(1860, "review"))
@@ -190,7 +190,11 @@ WRITES = [("Write", {"file_path": "x.txt", "content": "x"}), ("Edit", {"file_pat
           ("Bash", {"command": "git push origin lane/1860"}), ("Bash", {"command": "git commit -am x"}), ("Bash", {"command": "echo x > f.txt"}),
           ("Bash", {"command": "python3 -c 'open(\"f\",\"w\")'"}), ("Bash", {"command": "gh pr create --title x"}), ("Bash", {"command": "gh issue edit 5 --body x"})]
 READS = [("Read", {"file_path": "CLAUDE.md"}), ("Bash", {"command": "git log -3"}), ("Bash", {"command": "gh issue view 1860"}),
-         ("Bash", {"command": "gh issue comment 1860 --repo a/b --body 'findings: the queue is fine'"})]
+         ("Bash", {"command": f"gh issue comment 1860 --repo {r.REPO} --body 'findings: the queue is fine'"})]
+# #5924: lane A comments on its own order only
+own = ("a/b", 1860)
+assert not O.refuses_write("Bash(gh issue comment 1860 --repo a/b --body x)", own)
+assert O.refuses_write("Bash(gh issue comment 5 --repo a/b --body x)", own) and O.refuses_write("Bash(gh issue comment 1860 --repo other/repo --body x)", own)
 # a normal session (no mark): the guard lets writes through as before
 for tool, inp in WRITES[:3] + [("Bash", {"command": "git push origin lane/1860"})]: assert pre("normal-1", tool, inp)[0] == 0, (tool, inp)
 assert hook({"hook_event_name": "UserPromptSubmit", "session_id": "normal-1", "prompt": "Fix round. " + "x" * 900 + O.LANE_A_MARK})[0] == 0
@@ -251,6 +255,14 @@ refused(["gh api repos/a/b/issues/5", f"gh api repos/{OWN}/pulls/5", f"gh api re
 # the lists above (#1860, #4493) stay refused in a session that knows its own issue
 for tool, inp in WRITES: assert pre("laneA-2", tool, inp)[0] == 2, (tool, inp)
 refused(MORE_WRITES)
+# #5889: the token count the stop hook asks for: exactly the plain call, nothing joined or added
+RT = "python3 tools/runner/run_tokens.py"
+passes([RT, RT + "\n"])
+refused([RT + " x.jsonl", RT + " --codex f", RT + "; rm f", RT + " && ls", RT + " | sh", RT + " > f", RT + " 2>&1", RT + "\nrm f", "cd . && " + RT, "X=1 " + RT,
+         RT + " $(rm f)", "timeout 5 " + RT, "python3 -c 1 tools/runner/run_tokens.py", "python3 ./tools/runner/run_tokens.py", "python3 tools/runner/run_tokens.py.bak"])
+assert f"Bash({RT})" in O.LANE_A_TOOLS, "the local lane A allow list has the same plain call"
+# #5889: joined reads are refused, so both review orders say: each prescribed read as its own command
+for t in (wp, cp): assert "each prescribed read as its own command, one per call" in t, t[-600:]
 # #5290: a command on a new line does not ride on the view.py read
 refused(["python3 tools/runner/view.py issue 5\nrm f", "python3 tools/runner/view.py issue 5\r\nrm f", "python3 tools/runner/view.py issue 5 \nls"])
 passes(["python3 tools/runner/view.py issue 5", "python3 tools/runner/view.py issue 5\n"])
@@ -277,9 +289,9 @@ assert O.reportable(_cache("b" * 40), NOW, asked=asked) == {5316: "in review"}
 # the watchdog tick passes the card record
 import watchdog as W, ghcache, merge_ok
 sent5369, W._send_to = [], lambda w, t: sent5369.append(t)
-_load, _rec, _al = ghcache.load, merge_ok.recorded, W._allowed_or_none
-ghcache.load = lambda *a, **k: _cache("a" * 40); merge_ok.recorded = lambda pr, head, cs=None: asked(pr, head); W._allowed_or_none = lambda: 2
+_view = ghcache.view; _load, _rec, _al = ghcache.load, merge_ok.recorded, W._allowed_or_none
+ghcache.load = ghcache.view = lambda *a, **k: _cache("a" * 40); merge_ok.recorded = lambda pr, head, cs=None: asked(pr, head); W._allowed_or_none = lambda: 2
 W.owner_order_tick(); assert sent5369 == [], sent5369
-ghcache.load = lambda *a, **k: _cache("b" * 40); W.owner_order_tick(); assert len(sent5369) == 1 and "#5316 in review" in sent5369[0], sent5369
-ghcache.load, merge_ok.recorded, W._allowed_or_none = _load, _rec, _al
+ghcache.load = ghcache.view = lambda *a, **k: _cache("b" * 40); W.owner_order_tick(); assert len(sent5369) == 1 and "#5316 in review" in sent5369[0], sent5369
+ghcache.load, merge_ok.recorded, W._allowed_or_none = _load, _rec, _al; ghcache.view = _view
 print("test_owner_order: OK")

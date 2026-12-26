@@ -108,13 +108,13 @@ _f = H.snapshot(T0 + 610 * M, _rn, _fs, cache=_fc, conf={}, R=_R(2))
 assert _f["ready_free_seen"][7] == T0 + 610 * M, "brake time between two free stretches not counted in F4"
 _f = H.snapshot(T0 + 620 * M, _rn, _fs, cache={"open": []}, conf={}, R=_R(2))   # issue started: no longer ready
 assert _f["ready_free_seen"][7] == T0 + 610 * M, "entry kept after the start"
-# C1 busy = the ONE lane count (#3422, lane_count.counted): an in-progress issue that holds no lane (off_lane) is not busy, as for the IDLE alarm
+# C1 busy = the ONE lane count (#3422, #3574: lane_count.held, the pass's own; a hand-started run fills the cap too): an in-progress issue that holds no lane (off_lane) is not busy, as for the IDLE alarm
 class _RO(_R):
     def off_lane(s, n): return n == 8
     CANARY_SLOT = 0
 _oc = {"open": [{"number": 7, "labels": ["in-progress"]}, {"number": 8, "labels": ["in-progress"]}, {"number": 9, "labels": ["in-progress", "manual"]}]}
 _o = H.snapshot(T0, _rn, {}, cache=_oc, conf={}, R=_RO(1))
-assert (_o["lanes_busy"], _o["lanes_allowed"]) == (1, 1), ("C1 busy must equal lane_count.counted, not the raw in-progress count", _o["lanes_busy"])
+assert (_o["lanes_busy"], _o["lanes_allowed"]) == (2, 1), ("C1 busy must equal lane_count.held, not the raw in-progress count", _o["lanes_busy"])
 # #1832 (24 Dec): only the tasks the free lanes can take wait on the runner (queue order); the rest wait their turn, so their age is not a ready wait
 class _RQ(_R):
     def ready_issues(s, o): return [i for i in o if "in-progress" not in i["labels"]]
@@ -485,6 +485,15 @@ assert val('S2', {**base, 'cache': {**three, 'prs': [third, {**top, 'state': 'CL
 assert val("S1", {**base, "cache": two}) == (0.0, "g"), "#5191: only waiting on the chain"
 for more in ({"isDraft": True}, {"mergeable": "CONFLICTING"}, {"statusCheckRollup": [{"conclusion": "FAILURE"}]}, {"body": "Fixes o/r#33"}):
     assert val("S1", {**base, "cache": {**two, "prs": [{**top, **more}]}})[1] == "r", f"#5191: still counted: {more}"
+# #5425: a PR rebuilt from main is released by the merge guard for exactly this PR head: it no longer waits for the owner. A chain is released by the PR that names the record
+def rec5425(n, free): (Path(os.environ["RUNNER_RUNS"]) / str(n) / "stacked_on").write_text(json.dumps({"30": {"pr": 8, "sha": "abc", **({"free": free} if free else {})}}), encoding="utf-8")
+one5425 = {"open": [{"number": 31, "labels": lab("blocked")}, {"number": 30, "labels": lab("P2")}], "prs": [{**sk, "headRefOid": "c" * 40}]}
+for free, want in ({"9": "c" * 40}, "r"), ({"9": "d" * 40}, "g"), ({"7": "c" * 40}, "g"), (None, "g"):
+    rec5425(31, free); assert val("S2", {**base, "cache": one5425})[1] == want, f"#5425: release {free}"
+chain5425 = {**two, "prs": [{**top, "headRefOid": "c" * 40}]}
+rec5425(32, {"10": "c" * 40}); assert val("S2", {**base, "cache": chain5425})[1] == "r", "#5425: the PR that names task 32 is released from its record"
+rec5425(32, {"12": "c" * 40}); assert val("S2", {**base, "cache": chain5425}) == (0.0, "g"), "#5425: another PR's release does not count"
+rec5425(31, None); rec5425(32, None)
 # S3 conflicting PRs, minutes since first seen
 dirty = {"prs": [{"number": 5, "state": "OPEN", "mergeable": "CONFLICTING"}]}
 assert val("S3", {**base, "cache": dirty, "dirty_seen": {5: T0 - 10 * M}}) == (10.0, "y") and val("S3", {**base, "cache": dirty, "dirty_seen": {5: T0 - 40 * M}})[1] == "r"

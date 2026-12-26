@@ -274,11 +274,13 @@
   },
   {
    "id": "2456",
+   "pc_only": true,
    "file": "2456_skill_build_session.py",
    "status": "pending",
    "kind": "owner-only",
    "reason": "settings",
-   "added": "2026-12-07T05:50:00Z"
+   "added": "2026-12-07T05:50:00Z",
+   "note": "obsolete on the server (#5667): it writes a Windows .cmd launcher and names a Windows python; still usable on the PC"
   },
   {
    "id": "2634",
@@ -339,10 +341,11 @@
   {
    "id": "reviews_to_plan",
    "file": "reviews_to_plan.py",
-   "status": "pending",
+   "status": "retired",
    "kind": "owner-only",
    "reason": "settings",
-   "added": "2026-12-09T22:00:00Z"
+   "added": "2026-12-09T22:00:00Z",
+   "note": "retired (#5667): [credit_review] is already enabled = false, nothing to switch; the file stays"
   },
   {
    "id": "talk_rule",
@@ -442,7 +445,8 @@
    "kind": "owner-only",
    "reason": "secret",
    "added": "2026-12-13T00:30:00Z",
-   "retired": "#3503: the owner said to skip this key (13 Dec); the console card is dropped"
+   "retired": "#3503: the owner said to skip this key (13 Dec); the console card is dropped",
+   "note": "a new key is made by an agent with tools/console_key.py CONSOLE_SUBSCRIBE_KEY (#5728), not with this script"
   },
   {
    "id": "3586",
@@ -522,7 +526,7 @@
    "reason": "secret",
    "secret": true,
    "added": "2026-12-13T17:30:00Z",
-   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script)"
+   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script); a new key is made by an agent with tools/console_key.py CONSOLE_WATCH_KEY (#5728), not with this script"
   },
   {
    "id": "3972",
@@ -591,11 +595,11 @@
   {
    "id": "3381",
    "file": "3381_delete_trigger_secrets.py",
-   "status": "pending",
+   "status": "retired",
    "kind": "owner-only",
    "reason": "delete",
    "added": "2026-12-19T08:40:00Z",
-   "note": "deletes the two unused cloud-trigger repo secrets (cannot be undone, no backup possible); --check lists names only; refuses while the workflow is on main or a file names them"
+   "note": "retired (#5667): neither cloud-trigger secret is in the repo secret list, nothing to delete; the file stays"
   },
   {
    "id": "4788",
@@ -609,11 +613,11 @@
   {
    "id": "5044",
    "file": "install_tokens_stop_hook.py",
-   "status": "pending",
+   "status": "retired",
    "kind": "owner-only",
    "reason": "settings",
    "added": "2026-12-21T14:00:00Z",
-   "note": "adds the tokens Stop hook (.claude/hooks/tokens_gate.py + one Stop entry in .claude/settings.json) on main via branch + PR (#2051); --check changes nothing; idempotent"
+   "note": "retired (#5667): the tokens Stop hook (.claude/hooks/tokens_gate.py and its Stop entry) is already on main, nothing to apply; the file stays"
   },
   {
    "id": "5061",
@@ -623,6 +627,15 @@
    "reason": "settings",
    "added": "2026-12-21T16:15:00Z",
    "note": "#5061: workers go to the provider router (Claude + Codex, with fallback); --off = Claude only, as before; writes [role_routing] in config.local.toml; --check changes nothing"
+  },
+  {
+   "id": "5449",
+   "file": "5449_guard_fixes.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-23T14:30:00Z",
+   "note": "#5449 (owner yes 23 Dec): the command guard fixes of PR 5400 (#5076 #5118 #5135 #5175 #5311) without its two holes, on main via branch + PR; agents never run it; --check changes nothing"
   },
   {
    "id": "5487",
@@ -669,6 +682,25 @@
    "reason": "settings",
    "added": "2026-12-24T15:00:00Z",
    "note": "updates the installed herdr panel on the PC with the server section (backup, --check, --undo); run after git pull"
+  },
+  {
+   "id": "5728",
+   "file": "5728_console_key_store.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "added": "2026-12-24T17:40:00Z",
+   "note": "makes the console's key-store token (one write-only door, allow-listed names); after it agents store console-site keys with tools/console_key.py, no owner script per key (backup, --check, --undo)"
+  },
+  {
+   "id": "5755",
+   "file": "5755_codex_server.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-24T16:30:00Z",
+   "note": "#5755: sets up the Codex user on the server, run once as root over ssh (its to-do card has the command; --check, --undo); not run by agents or by owner_run"
   }
  ]
 }

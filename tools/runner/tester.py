@@ -1,8 +1,8 @@
 """#618: test levels and the Tester role (FLOW.md, Reviewer + Tester sections).
 
 The reviewer ends its comment with `TEST: T0|T1|T2|T3` (missing = T2). After a review PASS, T2+ gets a cloud Tester session
-`test-<n>` (Sonnet; Opus for T3) that plays the changed flows + the regression tour on the PR's Cloudflare Pages preview
-and posts `TEST: PASS` or `TEST: FAIL <repro>` on the PR. FAIL goes back to the worker like a RED review (#303 loop).
+`test-<n>` (Sonnet; Opus for T3) that first writes 3-5 scenarios from the Acceptance list alone (#5906), then plays them, the changed flows
++ the regression tour on the PR's Cloudflare Pages preview and posts `TEST: PASS` or `TEST: FAIL <repro>` on the PR. FAIL goes back to the worker like a RED review (#303 loop).
 After deploy the scripted tour (oren2/ci/tour.js) runs on production; a fail -> the commit status `deploy-tour`, and the watchdog
 (deploy_watch.py, #815) opens a P0 bug in INFRA (tour_fail_actions)."""
 import json, os, re, sys
@@ -105,10 +105,14 @@ def prompt(n, pr, level, url, repo=None):
            "same test family, and play every kid <-> parent step across them. " if level == "T3" else "")
     tour = "".join(f"\n  {i}. {t}" for i, t in enumerate(TOUR, 1))
     return (f"You are the Tester (#618) for PR #{pr} (issue #{n}) in {repo}, unattended in a cloud session. Change NO files in the repo, "
-            f"push nothing. Read CLAUDE.md, the issue (`python3 tools/runner/view.py issue {n}` (trusted authors only)) and the diff (`gh pr diff {pr} --repo {repo}`). "
-            f"Test level {level}. The PR's preview site is {url} (wait up to 10 min for it to answer with this PR's build). Always open the game as {url}/?auto=1 (#1604: the mark that keeps tester sessions out of the play log numbers). "
+            f"push nothing. Read CLAUDE.md. Test level {level}. "
+            f"Scenarios first (#5906): from the issue (`python3 tools/runner/view.py issue {n}` (trusted authors only)) read only the issue's `## Acceptance` list "
+            "(plus Acceptance points the owner added in the issue comments) and write 3-5 scenarios (steps + expected result) to a file in your scratch dir. "
+            "At least one scenario is a case the Acceptance list does not name. Until they are written do not open the PR: no diff, PR body, comments, branch or preview. "
+            f"Only after that, open the PR: the rest of the issue and the diff (`gh pr diff {pr} --repo {repo}`). Do not drop or soften a scenario because of the code. "
+            f"The PR's preview site is {url} (wait up to 10 min for it to answer with this PR's build). Always open the game as {url}/?auto=1 (#1604: the mark that keeps tester sessions out of the play log numbers). "
             "With Playwright (require('playwright'), chromium.launch()) in a real browser, at desktop 1366x768 AND phone 390x844: "
-            "play the changed flows like the kid (6-7, taps, no reading) and like the parent. " + two +
+            "play your scenarios and the changed flows like the kid (6-7, taps, no reading) and like the parent. " + two +
             "Use a throwaway test family code, never a real family. Then the fixed regression tour of the core experience: first the scripted "
             f"part, `node oren2/ci/tour.js {url}` (the same tour runs on production after deploy), then play it yourself:" + tour +   # game-tree-ok (#1378): prompt text for a session that starts in the GAME checkout
             "\nFit check (on the changed screens and the tour): " + "; ".join(FIT) + " (list the open PRs with "
@@ -116,7 +120,7 @@ def prompt(n, pr, level, url, repo=None):
             "polish goes as a note to the rolling 'Polish backlog' issue of the lane. "
             f"Right when you start playing, post a one-line PR comment `STATUS: <what you are testing>` (`gh pr comment {pr} --repo {repo} --body \"STATUS: ...\"`), and another if the runner asks for one: it is how the runner sees you are alive (#1396). "
             f"Post ONE result comment on the PR (`gh pr comment {pr} --repo {repo} --body-file <file>`, file in your scratch dir) with the "
-            "screenshots (attach or link them) and, on its own last line, `TEST: PASS` or `TEST: FAIL <exact repro steps>` (no backticks). "
+            "screenshots (attach or link them), each scenario with pass or fail (`SCENARIO 1: <steps> -> pass|fail`; wrong behaviour in one is FAIL) and, on its own last line, `TEST: PASS` or `TEST: FAIL <exact repro steps>` (no backticks). "
             + remote.NO_MERGE)
 
 def parse_result(line):
@@ -136,7 +140,7 @@ def status(pr, run=remote.sh, since=None):
     try: comments = [c.get("body", "") for c in trust.only(json.loads(out).get("comments", [])) if not since or c.get("createdAt", "") >= since] if rc == 0 else []
     except ValueError: comments = []
     line, body = result_from(comments)
-    return {"state": "done" if line else "working", "line": line, "body": body}
+    return {"state": "done" if line else "working", "line": line, "body": body, "comments": comments}
 
 def fail_red(line, body="", level=""):
     """A `TEST: FAIL <repro>` -> the red text the #303 FIX loop takes (like a reviewer's VERDICT: FIX)."""

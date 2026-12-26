@@ -79,7 +79,7 @@ check("a polish task gets P3, a bug P1", TH.intake("Polish: tidy the border", GO
 
 # ---------- tools/file.py: the one filing tool runs stage 1
 def run_file(argv, flag="on", pool="[]", measured="off"):
-    os.environ["HYGIENE_INTAKE_RULES"] = flag; os.environ["HYGIENE_MEASURED"] = measured
+    os.environ["HYGIENE_INTAKE_RULES"] = flag; os.environ["HYGIENE_MEASURED"] = measured; os.environ["HYGIENE_VALUE_GATE"] = "off"   # #5716 has its own test
     calls = []
     def g(args, **kw):
         calls.append(list(args)); a = " ".join(args)

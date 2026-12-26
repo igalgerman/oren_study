@@ -183,10 +183,26 @@ function fakeD1() {
     const two = counts(); ok('#5391 raw: first pages from two callers give two counters (window of today = new, ended over 3 days ago = old)', JSON.stringify(two) === JSON.stringify({ [key('curl', 'old')]: 1, [key('playlog-pc', 'new')]: 2 }), JSON.stringify(two));
     await read(NEW + '&after=1.0', 'game-playlog/pc'); await read('before=1.0', 'curl/8.5.0'); await read('n=1', 'curl/8.5.0', { ...env, LOG_READ_KEY: 'other' });
     ok('#5391 raw: a later page (after / before) and a refused read add nothing', JSON.stringify(counts()) === JSON.stringify(two), JSON.stringify(counts()));
-    wipe(); const UA = { 'game-playlog/cloud': 'playlog-cloud', 'game-digest/pc': 'digest-pc', 'game-digest/cloud': 'digest-cloud', 'game-health-tick/pc': 'health-tick', 'Mozilla/5.0 (Windows NT 10.0) Chrome/130': 'browser', 'Python-urllib/3.12': 'python', 'python-requests/2.32': 'python', 'node': 'node', 'undici': 'node', 'Wget/1.21 private-words': 'other', '': 'other' };
+    wipe(); const UA = { 'game-playlog/cloud': 'playlog-cloud', 'game-digest/pc': 'digest-pc', 'game-digest/cloud': 'digest-cloud', 'game-health-tick/pc': 'health-tick', 'game-playlog/cloud/worker': 'playlog-cloud-worker', 'game-playlog/cloud/review': 'playlog-cloud-review', 'game-playlog/cloud/tester': 'playlog-cloud-tester', 'game-playlog/pc/retro': 'playlog-pc-retro', 'game-digest/pc/other': 'digest-pc-other', 'game-health-tick/pc/other': 'health-tick-other', 'game-playlog/cloud/private-words': 'other', 'Mozilla/5.0 (Windows NT 10.0) Chrome/130': 'browser', 'Python-urllib/3.12': 'python', 'python-requests/2.32': 'python', 'node': 'node', 'undici': 'node', 'Wget/1.21 private-words': 'other', '': 'other' };
     for (const ua of Object.keys(UA)) await read('n=1', ua);
     const want = {}; for (const who of Object.values(UA)) want[key(who, 'new')] = (want[key(who, 'new')] || 0) + 1;
     ok('#5391 raw: the caller name comes from the closed list, never the user-agent text', JSON.stringify(Object.entries(counts()).sort()) === JSON.stringify(Object.entries(want).sort()), JSON.stringify(counts()));
+    // #5974 a cloud playlog.py reads at most 100 pages of old ranges (ended over 3 days ago) a UTC day per caller; every page counts, also a later one (after / before)
+    { const MAX = 100, W1 = 'game-playlog/cloud/worker', many = async (q, ua, n) => { const st = []; for (let i = 0; i < n; i++) st.push((await read(q, ua)).status); return st; };
+      wipe(); const st = [...await many(OLD, W1, 1), ...await many(OLD + '&after=1.0', W1, 60), ...await many('to=' + (now - 8 * 864e5) + '&before=9.0', W1, MAX - 61)];
+      ok('#5974 raw: 100 old pages of a cloud playlog.py are answered', st.length === MAX && st.every(x => x === 200), JSON.stringify(st));
+      const over = [await read(OLD, W1), await read(OLD + '&after=1.0', W1), await read('to=' + (now - 8 * 864e5) + '&before=9.0', W1)];
+      ok('#5974 raw: then 429 on every page (first, after, before) and no event in the answer', over.every(r => r.status === 429) && !(await over[1].json()).ev, JSON.stringify(over.map(r => r.status)));
+      const free = { retro: await read(OLD, 'game-playlog/cloud/retro'), review: await read(OLD, 'game-playlog/cloud/review'), owner: await read(OLD, 'game-playlog/pc/other'), digest: await read(OLD, 'game-digest/cloud/other'), browser: await read(OLD, 'Mozilla/5.0 (X)'), 'new day': await read(NEW, W1), 'ended 2 days ago': await read('from=' + (now - 3 * 864e5) + '&to=' + (now - 2 * 864e5), W1) };
+      ok('#5974 raw: the retro, a review, a local key, other readers and newer days are not blocked by it', Object.values(free).every(r => r.status === 200), JSON.stringify(Object.fromEntries(Object.entries(free).map(([k, r]) => [k, r.status]))));
+      ok('#5974 raw: a local key has no limit', (await many(OLD, 'game-playlog/pc/retro', MAX + 5)).every(x => x === 200));
+      ok('#5974 raw: a script older than the starter names has the limit too', (await many(OLD, 'game-playlog/cloud', MAX + 1)).join() === [...Array(MAX).fill(200), 429].join());
+      { const real = Date.now; Date.now = () => real() + 864e5; let r; try { r = await read(OLD, W1); } finally { Date.now = real; } ok('#5974 raw: the next UTC day starts from zero', r.status === 200, String(r.status)); }
+      wipe(); const ins = D1.db.prepare('INSERT INTO evlog(fam,sid,at,tz,n,ev) VALUES(?,?,?,?,?,?)'), B = JSON.stringify(Array.from({ length: 5 }, (_, i) => ({ i, k: 'tap' })));
+      D1.db.exec('BEGIN'); for (let d = 18; d > 4; d--) for (let i = 0; i < 1500; i++) ins.run('f', 'sess5974', now - d * 864e5 + i * 1000, 0, 5, B); D1.db.exec('COMMIT');
+      let pages = 0, bad = 0, got = 0; for (let d = 18; d > 4; d--) for (let next = ''; next != null;) { const r = await read('from=' + (now - d * 864e5) + '&to=' + (now - (d - 1) * 864e5) + '&n=5000' + (next && '&after=' + next), 'game-playlog/cloud/review'); pages++; if (r.status !== 200) { bad++; break; } const j = await r.json(); got += j.ev.length; next = j.next; }
+      ok('#5974 raw: a review of 14 busy old days (7500 events each) is read whole, at half of the limit or less', !bad && got === 14 * 7500 && pages <= MAX / 2, JSON.stringify({ pages, bad, got }));
+      D1.db.exec('DELETE FROM evlog'); wipe(); }
     const broken = { prepare: q => { if (/VALUES\(\?,'1'\)/.test(q)) throw new Error('count fails'); return D1.prepare(q); }, exec: D1.exec };
     ok('#5391 raw: a failed count does not fail the read', (await read('n=1', 'curl/8', { ...env, DB: broken })).status === 200);
     const later = Date.now() + 3 * 36e5, dayAgo = d => new Date(later - d * 864e5).toISOString().slice(0, 10); // days count from the prune's clock, also across UTC midnight
@@ -431,6 +447,15 @@ function fakeD1() {
       const SRCS = ['first', 'engine', 'random', 'surprise', 'review', 'vary', 'english', 'parent'];
       ok('#839 a built path -> one path event: domain, steps in order, each with a known source', r.n === 1 && r.dm === 'math' && r.cnt === r.len && r.ps.length === r.len && r.ps.every(x => SRCS.includes(x.split(':').pop())) && r.ps.some(x => /:(engine|random)$/.test(x)), JSON.stringify(r));
       ok('#839 a story opened from the list -> a mission begin with via stories-list', r.card && r.mis.length === 1 && /^story-/.test(r.mis[0][0]) && r.mis[0][1] === 'stories-list', JSON.stringify(r)); }
+    // #6047 "something else" -> math, and the variety rule dropped the level: the level put back is in the path event too, in the order of the path
+    { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); const cnt = k => O.evBuf().filter(e => e.k === k), out = [];
+        for (const drop of [1, 0]) { const d = T.dailyEnsure(); d.t = []; d.done = []; d.q = []; d.cr = []; d.ch = null; d.bs = 0; d.en = 1; d.ask = { k: 'x', st: 'o' };
+          const vary = T.vary; T.vary = function (...a) { const v = vary.apply(this, a).filter(x => x !== 'math'); return drop ? v : ['math', ...v]; };
+          const n0 = cnt('path').length; T.otherDay(); const b = document.querySelector('#sTal [data-act="o:math"]'); if (b) b.click(); T.vary = vary; await sl(200);
+          const pe = cnt('path').slice(n0), e = pe[0] || {}, ps = []; for (let i = 0; i < 12; i++) if (e['p' + i]) ps.push(e['p' + i]);
+          out.push({ drop, tile: !!b, n: pe.length, cnt: e.n, ps, t: d.t.slice() }); O.showMap(); }
+        return out; });
+      ok('#6047 the level put back by the other-level pick is in the path event: same steps as the path, the level once and first (also when the rule kept it)', r.every(x => x.tile && x.n === 1 && x.cnt === x.t.length && x.ps.map(y => y.replace(/:[^:]*$/, '')).join() === x.t.join() && x.t[0] === 'math' && x.t.filter(y => y === 'math').length === 1 && x.ps.every(y => /:(first|engine|random|surprise|review|vary|english|parent)$/.test(y))), JSON.stringify(r)); }
     // #1926 own page without the family (the quiz answers stamp save.frt, and the family sync would hand it to the later #1681 page)
     const cq = await b.newContext(L.VIEWPORT); await cq.addInitScript(() => { window.__fast = true; window.__noFamily = true; window.TAL_noHome = true; window.__ssWait = 100; });
     const pq = await cq.newPage(); await pq.goto(BASE + '/'); await pq.waitForFunction(() => window.OREN && window.OREN.evlog, null, { timeout: 20000 }); await L.noCoach(pq);

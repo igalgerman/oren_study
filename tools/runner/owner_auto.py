@@ -1,5 +1,5 @@
 """#4594 owner questions to almost zero: his recommendation applies by itself when it is safe.
-Written class list (docs/agents/owner-auto.md; the owner approves THIS list once, `owner_q.py gate #4594` OPEN, then `approve`):
+Written class list (docs/agents/owner-auto.md; the owner approves THIS list once, `owner_q.py gate '#4594' --yes` OPEN, then `approve`):
   CLASSES: design (reversible kid-facing choice), tuning (lanes, max_core, governor numbers inside the config bounds), groom (close/merge/re-prioritise proposals of the groomer; closing an issue is reversible).
   A card in a class is applied WITHOUT a question only when: it has a recommendation, the review is PASS by an Opus approver, CI is green, the head is unchanged since the review, and nothing in EXCLUDED matches.
   EXCLUDED (always asked): settings/permissions, CLAUDE.md/FLOW.md/HOWTO.md, secrets/keys/logins, money, irreversible deletes, force pushes, stable release, hardware, external sends (+ the kid's privacy).
@@ -8,9 +8,11 @@ a card already forwarded is never forwarded again (orchestrator and watchdog ask
 #4601: process() = the caller (evidence -> decide -> apply -> log_applied).
 CLI: owner_auto.py digest | round (prints the keys released now, reads cards as JSON on stdin) | approve (needs the gate OPEN)."""
 import hashlib, json, re, subprocess, sys
+from datetime import timedelta
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
+import approver
 import israel_time
 import owner_why
 
@@ -33,7 +35,7 @@ EXCLUDED = (        # (name, regex over the card text/title) ; the order is the 
 )
 # every KEEP kind of owner_why (secret, delete, account-click, money, merge-system, ...) is always asked; only `judgment` may be auto
 EXCLUDED_KEEP = frozenset(k for k in owner_why.KEEP if k != "judgment")
-EXCLUDED_PATHS = re.compile(r"(^|/)(CLAUDE\.md|FLOW\.md|HOWTO\.md)$|(^|/)\.claude/|merge_rules\.py|owner_apply_allow\.json|(^|/)config\.toml$")
+EXCLUDED_PATHS = re.compile(r"(^|/)(CLAUDE\.md|FLOW\.md|HOWTO\.md)$|(^|/)\.claude/|merge_rules\.py|(^|/)\.githooks/|(^|/)\.github/|(^|/)ghauth\.py|owner_apply_allow\.json|(^|/)config\.toml$")
 
 def excluded(text):
     """-> the name of the first excluded thing the text is about, else None."""
@@ -62,7 +64,8 @@ def decide(card, evidence, enabled):
     ex = excluded(f"{card.get('title') or ''} {card.get('text') or ''}")
     if ex: return ask(f"excluded: {ex}")
     if card.get("keep") in EXCLUDED_KEEP: return ask(f"excluded: keep kind {card['keep']}")
-    if any(EXCLUDED_PATHS.search(p) for p in card.get("paths") or []): return ask("excluded: touches an instruction, settings or approval file")
+    # #5924: also the files that decide who may approve (approver.approval_path)
+    if any(EXCLUDED_PATHS.search(p) or approver.approval_path(p) for p in card.get("paths") or []): return ask("excluded: touches an instruction, settings or approval file")
     if cls not in CLASSES: return ask("not in the class list")
     if not (card.get("reco") or "").strip(): return ask("no recommendation")
     p = evidence_problem(evidence)
@@ -115,7 +118,7 @@ def turn_off(home=None):
     for name in ("self_managed.json", "approved.json"): (_dir(home) / name).unlink(missing_ok=True)
 
 def gate_open():
-    try: return subprocess.run([sys.executable, str(HERE / "owner_q.py"), "gate", f"#{ISSUE}"], capture_output=True, timeout=60, creationflags=(0x08000000 if __import__("os").name == "nt" else 0)).returncode == 0
+    try: return subprocess.run([sys.executable, str(HERE / "owner_q.py"), "gate", f"#{ISSUE}", "--yes"], capture_output=True, timeout=60, creationflags=(0x08000000 if __import__("os").name == "nt" else 0)).returncode == 0
     except (OSError, subprocess.SubprocessError): return False
 
 def log_applied(home, key, cls, what, why, undo, now):
@@ -142,8 +145,7 @@ def _read_live(pr):
 
 def _read_checks(pr):
     import runner as R
-    rc, out = R.gh("pr", "checks", str(pr), "--json", "name,bucket")
-    return json.loads(out or "[]") if rc == 0 else []
+    return R.read_checks(pr)
 
 def gather_evidence(card, runs=None, live=None, checks=None):
     """The evidence decide() needs for a card about a PR (card {pr, head}; head = the head the review judged): review PASS (strict: PASS-NOTES is not PASS) by an Opus
@@ -160,7 +162,8 @@ def gather_evidence(card, runs=None, live=None, checks=None):
     except Exception: pass
     try:
         import runner as R
-        ev["ci"] = "green" if R.checks_green((checks or (lambda: _read_checks(pr)))()) else "not green"
+        try: ev["ci"] = "green" if R.checks_green((checks or (lambda: _read_checks(pr)))()) else "not green"
+        except R.pr_rest.ChecksUnread: ev["ci"] = "unreadable"      # #5949
     except Exception: pass
     try:
         got = (live or (lambda: _read_live(pr)))()
@@ -195,6 +198,15 @@ def process(cards, apply, gather=gather_evidence, home=None, now=None):
 
 # ---------- ONE round a day ----------
 def round_time(): return ROUND_HOUR
+
+def round_held(p, now):
+    """Pure (#5953): True while the pending owner_q entry `p` waits for its daily round: held, and no round hour passed since it was held (`held_at`).
+    An entry with no `held_at` (queued before #5953) counts only before today's round hour."""
+    if not p.get("held_until_round"): return False
+    il = israel_time.now_il(now); last = il.replace(hour=ROUND_HOUR, minute=0, second=0, microsecond=0)
+    if il < last: last -= timedelta(days=1)
+    at = p.get("held_at")
+    return israel_time.now_il(at) >= last if isinstance(at, (int, float)) else il.hour < ROUND_HOUR
 
 def _state(home):
     try: return json.loads((_dir(home) / "round.json").read_text())

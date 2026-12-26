@@ -29,6 +29,19 @@ def pr(num, n=None, ago=45, verdict="VERDICT: PASS", test=None, level="T0", gree
 
 def ids(rows): return [(r["pr"], r["held"]) for r in rows]
 
+# #5691: the pass reads `gh pr diff` before it merges. The fakes below answer it from the PR's own file list, unless a test gives its own diff in DIFFS {pr: (rc, text)}.
+DIFFS, DIFF_READS = {}, []
+def diff_text(files, line="+x"): return "".join(f"diff --git a/{f} b/{f}\n--- a/{f}\n+++ b/{f}\n@@ -1 +1 @@\n{line}\n" for f in files)
+_real_tick = MG.tick
+def _tick_with_diffs(gh, *a, **k):
+    def g(*c, **kw):
+        if c[:2] != ("pr", "diff"): return gh(*c, **kw)
+        n = int(c[2]); DIFF_READS.append(n)
+        if n in DIFFS: return DIFFS[n]
+        return 0, diff_text([f["path"] for p in json.loads(gh("pr", "list")[1]) if p["number"] == n for f in p["files"]])
+    return _real_tick(g, *a, **k)
+MG.tick = _tick_with_diffs
+
 # mergeable: PASS + green + clean + not Tier R, 30+ min -> due, no hold
 assert ids(MG.stalled([pr(1)], NOW)) == [(1, "")], MG.stalled([pr(1)], NOW)
 assert ids(MG.stalled([pr(1, verdict="VERDICT: PASS-NOTES polish")], NOW)) == [(1, "")]      # blue merges too
@@ -52,6 +65,12 @@ assert ids(MG.stalled([pr(1, level="T2", files=("oren2/talents.js",), test="TEST
 assert ids(MG.stalled([pr(1, level="T2", files=("oren2/talents.js",), test="TEST: FAIL x")], NOW)) == [(1, "tester")]
 assert ids(MG.stalled([pr(1, level="T3", files=("docs/a.md",))], NOW)) == [(1, "")]      # #1478: no oren2/ file = T0, the runner skips the tester too
 assert ids(MG.stalled([pr(1, level="T2", files=())], NOW)) == [(1, "tester")]            # files unknown: keep the reviewer's level
+# #5691: the owner console has a UI: a console-only PR keeps its tester, the same path list as the runner (tester.GAME_PATHS)
+CON = ("tools/console/console_sw.js",)
+_r = MG.stalled([pr(1, level="T2", files=("tools/console/console_part.js",))], NOW)[0]; assert (_r["held"], _r["untested"]) == ("tier-r", True), _r   # a Tier R console file: untested, so its step leaves it
+assert ids(MG.stalled([pr(1, level="T2", files=CON)], NOW)) == [(1, "tester")]
+assert ids(MG.stalled([pr(1, level="T2", files=CON, test="TEST: PASS")], NOW)) == [(1, "")]
+assert ids(MG.stalled([pr(1, level="T1", files=CON)], NOW)) == [(1, "")]                 # T1 = CI only, as in the runner
 # P0 first (PR label or issue label), then the oldest wait
 rows = MG.stalled([pr(1, ago=90), pr(2, ago=40, labels=["P0"]), pr(3, ago=50), pr(4, ago=35)], NOW, issue_labels={4: {"P0"}})
 assert [r["pr"] for r in rows] == [2, 4, 1, 3] and [r["p0"] for r in rows] == [True, True, False, False], rows
@@ -106,6 +125,52 @@ import merge as M, inspect
 assert "R.merge_block" in inspect.getsource(M.merge_pr)
 src = Path(__file__).with_name("watchdog.py").read_text(encoding="utf-8")
 assert "mergegap_tick" in src and src.count("mergegap_tick") >= 3
+# ---- #5691: the diff decides the tester level before a merge (tester.effective_level, the runner's rule) ----
+GAME = ("oren2/talents.js",)
+SYNC = (0, diff_text(GAME, "+  O.emit('synced', d);"))
+def reasons(path): return {r["pr"]: r["reason"] for r in json.loads((path.parent / MG.SNAP).read_text(encoding="utf-8"))["rows"]}
+for lv in ("T0", "T1"):                                                                  # the reviewer marked sync code T0 / T1: T3, held as 'tester', never merged
+    DIFFS[1] = SYNC; acts, calls, alarms, path = run_tick([pr(1, level=lv, files=GAME)])
+    assert calls == [] and ids(acts) == [(1, "tester")] and len(alarms) == 1 and "tester" in alarms[0][2], (lv, calls, acts, alarms)
+    assert reasons(path) == {1: "waits for tester"}, reasons(path)
+    DIFF_READS.clear(); acts, calls, alarms, path = run_tick([pr(1, level=lv, files=GAME)], state=True)      # next pass, same head: still held and listed so, not read or named again
+    assert calls == [] and ids(acts) == [(1, "tester")] and alarms == [] and DIFF_READS == [] and reasons(path) == {1: "waits for tester"}, (calls, acts, alarms, DIFF_READS)
+acts, calls, alarms, _ = run_tick([pr(1, level="T1", files=GAME, test="TEST: FAIL no sound")]); assert calls == [] and ids(acts) == [(1, "tester")], calls
+acts, calls, alarms, _ = run_tick([pr(1, level="T1", files=GAME, test="TEST: PASS")]); assert calls == ["1"] and alarms == [], (calls, alarms)
+DIFFS.clear()
+acts, calls, alarms, _ = run_tick([pr(1, level="T1", files=GAME)]); assert calls == ["1"] and alarms == [], (calls, alarms)      # an ordinary T1 game change still merges
+# an unreadable diff is never a merge: named once, tried again on every pass (not 'told'), merged when it can be read
+DIFFS[1] = (1, "HTTP 406: diff too large")
+acts, calls, alarms, _ = run_tick([pr(1, level="T1", files=GAME)]); assert calls == [] and len(alarms) == 1 and "diff" in alarms[0][2], (calls, alarms)
+acts, calls, alarms, _ = run_tick([pr(1, level="T1", files=GAME)], state=True); assert calls == [] and alarms == [], (calls, alarms)
+DIFFS.clear(); acts, calls, alarms, _ = run_tick([pr(1, level="T1", files=GAME)], state=True); assert calls == ["1"] and alarms == [], (calls, alarms)
+DIFFS[1] = (124, "skipped: quick budget spent")                                          # the step's time ran out: no alarm at all
+acts, calls, alarms, _ = run_tick([pr(1, level="T1", files=GAME)]); assert calls == [] and alarms == [], (calls, alarms)
+DIFFS.clear()
+print("ok #5691 the diff decides the tester level before a merge")
+# ---- #5736: named as held by 'tester', then TEST: PASS on the SAME head: a later pass merges it (told only blocks a repeat of the alarm) ----
+REFUSED = {1: (1, "REFUSED: PR #1: touches a merge-gate path")}
+for lv, diff in (("T2", None), ("T1", SYNC)):                                            # held by the reviewer's level, and held by the diff (#5691 'thead')
+    def one(test=None, state=True, labels=(), **k): return run_tick([pr(1, level=lv, files=GAME, test=test, labels=labels)], state=state, **k)
+    def named():                                                                         # pass 1 names it, a pass without a TEST: PASS stays silent
+        DIFFS.clear(); DIFFS.update({1: diff} if diff else {})
+        acts, calls, alarms, _ = one(state=None); assert calls == [] and len(alarms) == 1 and "tester" in alarms[0][2], (lv, calls, alarms)
+        for t in (None, "TEST: FAIL no sound"):
+            acts, calls, alarms, _ = one(t); assert calls == [] and alarms == [], (lv, t, calls, alarms)
+    named(); acts, calls, alarms, _ = one("TEST: PASS"); assert calls == ["1"] and alarms == [], (lv, calls, alarms)
+    # the guard refuses it after the TEST: PASS: the refusal (not the tester) is named once for the head, then not asked or named again
+    named(); acts, calls, alarms, path = one("TEST: PASS", merge_rc=REFUSED)
+    assert calls == ["1"] and len(alarms) == 1 and "merge-gate path" in alarms[0][2], (lv, calls, alarms)
+    assert reasons(path)[1].startswith("merge refused: "), reasons(path)
+    acts, calls, alarms, _ = one("TEST: PASS", merge_rc=REFUSED); assert calls == [] and alarms == [], (lv, calls, alarms)
+    # a failed GitHub read on that merge is no refusal: nothing named, the next pass merges (#5852 finding 1, the tester case)
+    named(); acts, calls, alarms, _ = one("TEST: PASS", merge_rc={1: (1, "REFUSED: PR #1: cannot read PR body/labels")}); assert calls == ["1"] and alarms == [], (lv, calls, alarms)
+    acts, calls, alarms, _ = one("TEST: PASS"); assert calls == ["1"] and alarms == [], (lv, calls, alarms)
+    # a `blocked` label in between adds no second alarm and does not lose the merge
+    named(); acts, calls, alarms, _ = one("TEST: PASS", labels=["blocked"]); assert calls == [] and alarms == [], (lv, calls, alarms)
+    acts, calls, alarms, _ = one("TEST: PASS"); assert calls == ["1"] and alarms == [], (lv, calls, alarms)
+DIFFS.clear()
+print("ok #5736 a PR named as waiting for its tester merges after TEST: PASS on the same head")
 # ---- #2132: Tier R step: card, gate, merge, 2 h alarm ----
 MERGE_RES = [(0, "merged")]
 MG._default_rejected = lambda r: False; MG._default_card_open = lambda r: True   # #3060: test PRs now name an issue, so the default would read the real gh
@@ -127,6 +192,11 @@ assert cards == [] and calls == [], cards
 g[0] = "open"                                                                   # owner OK recorded -> merge called once, within the tick
 cards, calls, alarms = tr_tick([tp(5)], g)
 assert calls == ["9"] and cards == [], (calls, cards)
+DIFFS[9] = (0, diff_text(("oren2/talents.js",), "+  O.emit('synced', d);"))             # #5691: also with the owner's OK a sync PR marked T1 waits for its tester; named once
+for keep in (False, True):
+    cards, calls, alarms = tr_tick([tp(5, level="T1", files=("oren2/talents.js",))], g, keep); assert calls == [] and len(alarms) == (0 if keep else 1), (keep, calls, alarms)
+cards, calls, alarms = tr_tick([tp(5, level="T1", files=("oren2/talents.js",), test="TEST: PASS")], g, True); assert calls == ["9"], calls
+DIFFS.clear()
 g[0] = "error"; cards, calls, alarms = tr_tick([tp(5)], g); assert calls == []   # unreadable: no merge
 g[0] = "closed"                                                                  # waiting 3 h: ONE alarm, a second tick adds none, a new head adds one
 cards, calls, alarms = tr_tick([tp(180)], g)
@@ -468,3 +538,22 @@ MG.carry_not_now([pr(87, head=H_MAIN)], _st)
 assert ST.declined_prs([pr(87, head=H_OLD)], _st) == set(), "a later yes clears the recorded 'not now'"
 MG.R._pr_git = _pr_git_was
 print("ok #3952 'not now' survives a merge of main")
+
+# ---- #5927: a PR named for a TEMPORARY reason is tried again on the same head once the reason clears ----
+MG.R._approved_for = lambda pr, sha, issues: False
+def again(first, second, merge_first=(0, "merged"), issues2=()):
+    """Two passes on one head -> the merges of each pass."""
+    a1, c1, al1, path = run_tick([first], merge_rc={first["number"]: merge_first})
+    a2, c2, al2, path = run_tick([second], issues=issues2, state=True)
+    return c1, al1, c2, al2
+c1, al1, c2, al2 = again(pr(300, labels=["blocked"]), pr(300))
+assert c1 == [] and len(al1) == 1 and c2 == ["300"] and al2 == [], ("blocked label removed", c1, al1, c2, al2)
+c1, al1, c2, al2 = again(pr(301, auto=True), pr(301))
+assert c1 == [] and len(al1) == 1 and c2 == ["301"], ("auto-merge taken off", c1, al1, c2)
+c1, al1, c2, al2 = again(pr(302), pr(302), merge_first=(1, "REFUSED: cannot read PR body/labels of #302 (gh exit 1)"))
+assert c1 == ["302"] and len(al1) == 1 and c2 == ["302"] and al2 == [], ("failed read then good read", c1, al1, c2, al2)
+c1, al1, c2, al2 = again(pr(303, labels=["blocked"]), pr(303, labels=["blocked"]))
+assert c2 == [] and al2 == [], "the same reason still holds: named once"
+c1, al1, c2, al2 = again(pr(304), pr(304), merge_first=(1, "REFUSED: PR #304: touches a merge-gate path"))
+assert c1 == ["304"] and len(al1) == 1 and c2 == [] and al2 == [], "a real refusal stays named once, no retry"
+print("ok #5927 merge gap retries after a temporary reason")

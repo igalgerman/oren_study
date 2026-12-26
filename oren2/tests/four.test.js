@@ -95,6 +95,13 @@ const RND = seeded(11);
   const KT = await p.evaluate(() => Object.values(window.FOUR.TEXT).concat([window.FOUR.NAME]));
   ok('kid text: Hebrew with full nikud, no digits, kind (no blame words)', KT.length >= 12 && KT.every(t => !/\d/.test(t) && !hebBad(t) && !/לא נכון|טעית|שגיאה|נכשלת|הפסדת|הפסד/.test(t)), KT.filter(t => /\d/.test(t) || hebBad(t)).join('|'));
 
+  // #5954: the word for "device" has a patah under its first letter, not a kamatz: the two-player line, and every game source and built page
+  const twoLine = await p.evaluate(() => window.FOUR.TEXT.two);
+  ok('the two-player line has the right nikud (#5954)', twoLine === 'שְׁנַיִם עַל מַכְשִׁיר אֶחָד', twoLine);
+  const src = require('fs').readdirSync(L.ROOT).filter(f => /\.(js|json|html|css)$/.test(f)).concat(['cf/public/index.html']);
+  const old = src.filter(f => require('fs').readFileSync(L.ROOT + '/' + f, 'utf8').includes('מָכְשִׁיר'));
+  ok('no game source or built page has the old nikud of that word (#5954)', src.includes('four.js') && !old.length, old.join());
+
   // ---- B3. walk every screen on this viewport ----
   const SC = ['step1', 'step2', 'step3', 'menu', 'friend', 'two'];
   const openScr = async id => { await p.evaluate(id => { document.querySelector('#ov').hidden = true; const F = window.FOUR; if (id === 'friend' || id === 'two') F.run(() => {}, 'game', { mode: id }); else F.run(() => {}, id); }, id); await L.sleep(250); };
@@ -183,10 +190,21 @@ const RND = seeded(11);
   ok('the end event of a win says win, and carries the strength', ev3.some(e => e.a === 'end' && e.res === 'win' && e.lv === 2), JSON.stringify(ev3));
   // loss: the friend (moon) has an open win; the strength is 1 so it takes it. The strength does not change.
   const moonWin = ['.......', '.......', '.......', '.......', 'ss.....', 'mmm....'];
-  await startAt(moonWin, 's', 1); await p.evaluate(() => window.FOUR.cur.tapCol(6)); await L.sleep(2200);
-  ok('loss: a kind card (no blame, no sad sound), "again" is offered, and the strength stays', await ovOpen() && await cardText() === await p.evaluate(() => window.FOUR.TEXT.lose) && await lvNow() === 1 && await p.evaluate(() => !!document.querySelector('#ov [data-act="again"]')), await cardText());
+  await startAt(moonWin, 's', 1);
+  await p.evaluate(() => {
+    // The local game plays synthesized effects. Record them through the last moves and the result card.
+    const raw = window.OREN.RAW;
+    const originals = Object.entries(raw);
+    const played = [];
+    for (const [name, effect] of originals) raw[name] = (...args) => { played.push(name); return effect(...args); };
+    window.__stopFourSounds = () => { Object.assign(raw, Object.fromEntries(originals)); return played; };
+    window.FOUR.cur.tapCol(6);
+  });
+  await L.sleep(2200);
+  const lossSounds = await p.evaluate(() => window.__stopFourSounds());
+  ok('loss: a kind card (no blame), "again" is offered, and the strength stays', await ovOpen() && await cardText() === await p.evaluate(() => window.FOUR.TEXT.lose) && await lvNow() === 1 && await p.evaluate(() => !!document.querySelector('#ov [data-act="again"]')), await cardText());
   ok('the loss is logged as lose', (await p.evaluate(() => window.__evs.slice())).some(e => e.a === 'end' && e.res === 'lose'));
-  ok('no sad sound: the result code plays none of the sad sounds', await p.evaluate(() => { const S = window.OREN.sfx; return !S.sad && !S.fail && !S.lose; }));
+  ok('no sad sound: the loss plays only pops and the calm chime', lossSounds.includes('pop') && lossSounds.every(name => name === 'pop' || name === 'calm'), lossSounds.join(', '));
   // draw: a full board but one square; the friend (moon) plays the last piece
   const drawRows = await (async () => { // the node side builds a seeded drawn board and returns the rows before its last piece
     const rnd = seeded(7); let last = null, tries = 0;
