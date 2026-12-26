@@ -280,6 +280,7 @@ def voicemove(base, req=None, sleep=time.sleep, max_calls=3000, clock=time.monot
     req = req or _req
     after, n, moved, bad, fails, why = "", 8, 0, 0, 0, "call limit"
     left, counts, end = None, 0, clock() + MOVE_S
+    known, unsure = None, False      # #6052 the last count of clips left; a call failed since then: the next count tells how many it moved, they join the total ("at least" when no count could tell)
     for _ in range(max_calls):
         if clock() >= end: why = "time limit, the rest on the next run"; break
         ask = left is None and counts < MOVE_COUNTS; counts += ask
@@ -289,15 +290,19 @@ def voicemove(base, req=None, sleep=time.sleep, max_calls=3000, clock=time.monot
         except Exception: j = {}
         if j.get("why") == "no voice databases": why = "the site has no voice databases"; break
         if not j.get("ok"):
-            fails += 1; n = 2; left = None      # it may have moved clips before it failed: count again
+            fails += 1; n = 2; left = None; unsure = True      # it may have moved clips before it failed: count again
             if fails >= 5: why = "the move call failed 5 times"; break
             sleep(5); continue
         fails = 0; moved += j.get("moved", 0); bad += j.get("bad", 0); after = j.get("last") or after
-        left = j["left"] if "left" in j else None if left is None else left - j.get("moved", 0)
+        known = None if known is None else known - j.get("moved", 0)      # what must be left if the failed calls moved nothing
+        left = j["left"] if "left" in j else None if left is None else known
+        if left is not None:
+            if unsure and known is not None: moved += max(0, known - left); unsure = False
+            known = left
         print("voice move: %d moved, %s left" % (moved, "?" if left is None else left), flush=True)
         if not j.get("more"): why = "daily limit, the rest on the next run" if j.get("why") == "daily" else "done"; break
     ok = not bad and why in ("done", "daily limit, the rest on the next run", "time limit, the rest on the next run", "call limit")
-    return ok, "voice move: %d moved, %s left, %d not verified (kept in the game database): %s" % (moved, "?" if left is None else left, bad, why)
+    return ok, "voice move: %s%d moved, %s left, %d not verified (kept in the game database): %s" % ("at least " if unsure else "", moved, "?" if left is None else left, bad, why)
 
 def preview_bound(cfgs):
     """#1682: pure -> (ok, one line; never an id). cfgs = the Pages project's deployment_configs. A pr-<n> preview runs on the `preview` config:
