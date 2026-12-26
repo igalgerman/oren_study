@@ -6,7 +6,9 @@ const path = require('path');
   const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
   const m = await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href);
   const kv = new Map(); const env = { DIAG_KEY: 'sekret', SAVES: { get: async k => kv.get(k) || null, put: async (k, v) => { kv.set(k, v); }, delete: async k => { kv.delete(k); }, list: async o => ({ keys: [...kv.keys()].filter(k => k.startsWith(o.prefix)).map(name => ({ name })) }) } };
-  const f = (u, o) => m.default.fetch(new Request('https://oren.test' + u, o), env);
+  // #5772 the voice routes need the parent key: these checks are about what they do, so they send it (who is refused: oren2/ci/test_site_routes.py); a header given by the check wins
+  const withKey = (u, o) => /^\/api\/tts(\/(?!ver)|\?)/.test(u) ? { ...o, headers: { 'x-admin-key': 'sekret', ...((o || {}).headers || {}) } } : o;
+  const f = (u, o) => m.default.fetch(new Request('https://oren.test' + u, withKey(u, o)), env);
   const id = 'a0'.repeat(16), O = { origin: 'https://oren.test' };   // #1614 the family save; its writes come from the site's own page
   const home = await f('/'); const html = await home.text();
   ok('home page served as html', home.status === 200 && /text\/html/.test(home.headers.get('content-type')) && html.includes('window.OREN'));
@@ -81,8 +83,7 @@ const path = require('path');
   const ae = await f('/api/tts?t=cat&v=en-US-Chirp3-HD-Kore&r=0.85');
   ok('en-US Chirp3-HD voice accepted, sent as en-US', ae.status === 200 && calls.at(-1).voice.languageCode === 'en-US' && calls.at(-1).audioConfig.speakingRate === 0.85);
   ok('other English voices rejected', (await f('/api/tts?t=cat&v=en-GB-Chirp3-HD-Kore')).status === 400 && (await f('/api/tts?t=cat&v=en-US-Wavenet-A')).status === 400);
-  const en = await f('/api/tts/en'); const enh = await en.text();
-  ok('English listening page', en.status === 200 && /text\/html/.test(en.headers.get('content-type')) && enh.includes('en-US-Chirp3-HD-') && enh.includes('"Kore","Leda"') && enh.includes('r=0.85') && enh.includes('width:100%'));
+  ok('#5772 the old voice-choice pages are gone', (await f('/api/tts/en')).status === 404 && (await f('/api/tts/top3')).status === 404);
   const nc = calls.length; const co = await f('/api/tts?t=' + encodeURIComponent('לֹא קַיָּם') + '&r=0.9', { headers: { 'x-cache-only': '1' } });
   ok('cache-only request never creates a sentence', co.status === 404 && calls.length === nc);
   // full sentence list for the offline download: URLs exactly as the game builds them
@@ -326,8 +327,8 @@ const path = require('path');
   // D1 storage (#71): writes go to D1 only, reads fall back to KV and copy lazily
   {
     globalThis.fetch = async (u, o) => { const b = JSON.parse(o.body); calls.push(b); return new Response(JSON.stringify({ audioContent: Buffer.from('MP3' + b.input.text).toString('base64') })); };
-    const T = { tts_audio: new Map(), saves: new Map(), meta: new Map() }; const kv2 = new Map();
-    const tb = q => /tts_audio/.test(q) ? 'tts_audio' : /saves/.test(q) ? 'saves' : 'meta'; const DG = [];
+    const T = { tts_audio: new Map(), saves: new Map(), meta: new Map(), hist: new Map() }; const kv2 = new Map();
+    const tb = q => /save_hist/.test(q) ? 'hist' : /tts_audio/.test(q) ? 'tts_audio' : /saves/.test(q) ? 'saves' : 'meta'; const DG = [];
     const DB = { prepare: q => /diag/.test(q) ? { bind: (...a) => ({
       run: async () => { if (/^DELETE.*NOT IN/.test(q)) DG.splice(0, Math.max(0, DG.length - 200)); if (/^INSERT/.test(q)) DG.push({ id: DG.length + 1, fam: a[0], at: a[1], log: a[2], snap: a[3] }); return { meta: { last_row_id: DG.length } }; },
       first: async () => DG.find(x => x.id === +a[0]) || null,
@@ -337,7 +338,7 @@ const path = require('path');
         if (/ON CONFLICT\(k\) DO UPDATE SET v=CAST\(CAST\(v AS INTEGER\)\+CAST/.test(q)) { const cur = T.meta.get(a[0]), u = cur ? +cur.v : 0, n = +a[1]; if (u + n > a[2]) return { meta: { changes: 0 } }; T.meta.set(a[0], { v: String(u + n) }); return { meta: { changes: 1 } }; }   // #3870 the month counter's one atomic statement (the real SQL runs in the tts-cap suite)
         T[t].set(a[0], t === 'tts_audio' ? { bin: a[1] } : t === 'saves' ? { data: a[1] } : { v: a[1] }); return {}; } }) }) };
     const env2 = { DB, SAVES: { get: async (k, t) => kv2.get(k) || null, put: async (k, v) => { kv2.set(k, v); } }, GOOGLE_TTS_KEY: 'k', DIAG_KEY: 'sekret' };
-    const g = (u, o) => m.default.fetch(new Request('https://oren.test' + u, o), env2);
+    const g = (u, o) => m.default.fetch(new Request('https://oren.test' + u, withKey(u, o)), env2);
     const id2 = 'cd'.repeat(16);
     ok('D1: save goes to D1, not KV', (await g('/api/save/' + id2, { method: 'PUT', body: JSON.stringify({ v: 4, gems: 3, smoke: '1' }) })).status === 200 && JSON.parse(T.saves.get(id2).data).gems === 3 && kv2.size === 0);
     ok('D1: save read back from D1', (await (await g('/api/save/' + id2)).json()).gems === 3);
@@ -422,7 +423,7 @@ const path = require('path');
     ok('voicecheck #815: no sweep on the first run with an empty cache', !vc.sweepDue({}, D, false) && vc.sweepDue({}, D, true));
     ok('voicecheck #815: the summary line says the first run starts from the site', vc.sweepNote('first') === "sweep skipped: first run with an empty cache (starts from the site's marks)");
     const rv = [{ t: 'שלום', n: 'שָׁלוֹם', st: 'ok', note: '', v: K, r: 0.9 }, { t: 'יש 3 עפרונות', n: 'יֵשׁ', st: 'fix', note: 'תוקן', v: K, r: 0.9 }, { t: 'רבע', n: 'רֶבַע', st: 'bad', note: 'x', v: K, r: 0.9 }];
-    const envJ = { ...env, SAVES: { ...env.SAVES, get: async (k, t) => { const v = kv.get(k); return v == null ? null : t === 'json' ? JSON.parse(v) : v; } } }, fj = (u, o) => m.default.fetch(new Request('https://oren.test' + u, o), envJ);   // a KV that reads json
+    const envJ = { ...env, SAVES: { ...env.SAVES, get: async (k, t) => { const v = kv.get(k); return v == null ? null : t === 'json' ? JSON.parse(v) : v; } } }, fj = (u, o) => m.default.fetch(new Request('https://oren.test' + u, withKey(u, o)), envJ);   // a KV that reads json
     await fj('/api/tts/review', { method: 'POST', body: JSON.stringify(rv) }); const back = vc.reviewData(await (await fj('/api/tts/review')).text());
     ok('voicecheck #815: the review page on the site is read back', back.length === 3 && back[1].st === 'fix', JSON.stringify(back));
     // the voice review page shows the stored text as plain text: markup in a sentence, a note or a mark stays text, and the tools still read it back
@@ -512,7 +513,7 @@ const path = require('path');
     const now = await g(m, '/api/tts/listen'), nt = await now.text();   // the worker as it is: the page (open) or the line (closed), never an error object
     ok('#6052 the built worker answers the listening page with a Hebrew page', /text\/html/.test(now.headers.get('content-type')) && (now.status === 200 ? /טוען/ : /מפתח ההורה/).test(nt), now.status); }
   // #1727 the parent's lock-request push: subscribe / unsubscribe / ask / pending (KV only; no VAPID secrets = nothing is sent)
-  { const fam = 'f1'.repeat(16), ep = 'https://fcm.googleapis.com/fcm/send/abcdef123456', post = (p, b) => f('/api/pp/' + fam + '/' + p, { method: 'POST', body: JSON.stringify(b) });
+  { const ep = 'https://fcm.googleapis.com/fcm/send/abcdef123456', post = (p, b) => f('/api/pp/' + id + '/' + p, { method: 'POST', headers: O, body: JSON.stringify(b) });   // #5772 the family's own page and id, a real push service
     ok('#1727 key: null while the VAPID secrets are not set', (await (await f('/api/pp/key')).json()).key === null);
     ok('#1727 subscribe stores the endpoint (https only)', (await (await post('sub', { endpoint: ep })).json()).n === 1 && (await post('sub', { endpoint: 'http://x' })).status === 400);
     ok('#1727 nothing pending before a request', JSON.stringify(await (await f('/api/pp/pending?ep=' + encodeURIComponent(ep))).json()) === '{}');

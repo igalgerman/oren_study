@@ -72,14 +72,24 @@ function fakeD1() {
   const lower = await put({ v: 4, gems: 70, rst: j1.rst - 1, ft: { gems: Date.now() } });
   ok('an upload with an older stamp is refused too', lower.status === 409 && row('famsave').gems === 21);
   const newer = await put({ v: 4, gems: 70, rst: j1.rst + 1000, ft: { gems: Date.now() } });
-  ok('a newer stamp (a later restore taken by a device) is accepted', newer.status === 200 && row('famsave').gems === 70);
-  DB.prepare('UPDATE famsave SET data=? WHERE id=?').run(JSON.stringify({ v: 4, gems: 21, rst: j1.rst }), FAM);
+  ok('#5772 an upload cannot raise the restore stamp: refused, nothing changes (only the restore route raises it)', newer.status === 409 && row('famsave').gems === 21 && row('famsave').rst === j1.rst);
 
   // ---------- undo: restore the kept current save ----------
   const keptH = l1.find(x => JSON.parse(DB.prepare('SELECT data FROM save_hist WHERE hid=?').get(x.h).data).gems === 10).h;
   const r2 = await post('/api/savehist/restore', { hid: keptH }); const j2 = await r2.json();
   ok('undo: the save from before the restore is back, with a newer stamp than the first restore', r2.status === 200 && row('famsave').gems === 10 && j2.rst > j1.rst, JSON.stringify(j2));
   ok('undo: the save from after the first restore is kept too (it can be restored again)', hist().some(h => JSON.parse(h.data).gems === 21));
+
+  // ---------- #5772 a device's own save (a backup import, a full reset) goes through the same route ----------
+  { const was = row('famsave'), n = hist().length, far = now + 9e12;
+    const r = await post('/api/savehist/restore', { save: { v: 4, gems: 5, rst: far, ft: { gems: 1 } } }), j = await r.json();
+    ok('own save: it is the family save now; the server gives the stamp, not the device', r.status === 200 && row('famsave').gems === 5 && row('famsave').rst === j.rst && j.rst > was.rst && j.rst < far, JSON.stringify(j));
+    ok('own save: the save from before is kept first', hist().length === n + 1 && hist().some(h => JSON.parse(h.data).rst === was.rst && JSON.parse(h.data).gems === was.gems));
+    const cur = JSON.stringify(row('famsave'));
+    ok('own save: refused from another page address, not a save, or too big; nothing changes',
+      (await post('/api/savehist/restore', { save: { v: 4, gems: 6 } }, { origin: 'https://elsewhere.test' })).status === 403 && (await post('/api/savehist/restore', { save: { gems: 6 } })).status === 400 &&
+      (await post('/api/savehist/restore', { save: { v: 4, x: 'a'.repeat(300001) } })).status === 413 && JSON.stringify(row('famsave')) === cur);
+    ok('own save: undone from the same list', (await post('/api/savehist/restore', { hid: hist().find(h => JSON.parse(h.data).rst === was.rst && JSON.parse(h.data).gems === was.gems).hid })).status === 200 && row('famsave').gems === was.gems); }
 
   // ---------- the switch on: only connected devices ----------
   DB.prepare("INSERT INTO meta(k,v) VALUES('fam_enforce','1') ON CONFLICT(k) DO UPDATE SET v=excluded.v").run();

@@ -49,12 +49,24 @@ const famOld=()=>J({error:'old build',why:'upload without field stamps over a co
 /* #4474 a restored save carries a restore stamp (rst, ms). An upload with an older stamp (a device that still holds the newer save) never replaces it:
    409, the device pulls (the game adopts the restored save) and uploads again */
 function famRestored(o,cur){let c=null;try{c=JSON.parse(cur);}catch(e){}return !!c&&(+c.rst||0)>(+o.rst||0);}
+/* #5772 only the restore route raises the stamp, and it picks the value itself: an upload with a higher one is refused and changes nothing, so no upload can shut the other
+   devices out. A device that replaced its save (a backup import, a full reset) sends it to that route: famRef.set in core.html */
+const famRst=cur=>{try{return +JSON.parse(cur).rst||0;}catch(e){return 0;}};
+const famRaise=()=>J({error:'stamp',why:'only a restore raises the restore stamp'},409);
 const famGone=()=>J({error:'restored',why:'upload older than a restore of the family save'},409);
 /* #6120 an upload whose settings are older than the stored ones was made before a newer settings change (a pause or message of the connector): 409, the device
    pulls, merges and uploads again. A copy with a newer restore stamp (a backup import, #4492) replaces the whole save, its settings too. */
 function famOldSet(o,cur){let c=null;try{c=JSON.parse(cur);}catch(e){}return !!(c&&c.set)&&(+c.setT||0)>(+o.setT||0)&&(+c.rst||0)>=(+o.rst||0);}
 const famChanged=()=>J({error:'changed',why:'the family save changed after this device read it'},409);
 function famBody(t){if(t.length>300000)return J({error:'too big'},413);try{const o=JSON.parse(t);if(!o||typeof o!=='object'||o.v!==4)throw 0;return o;}catch(e){return J({error:'bad json'},400);}}
+/* #5772 test saves are small and do not stay: at most SMOKE_MAX characters each, the newest SMOKE_KEEP, for a day; no earlier versions of them are kept (save_hist is for
+   the family save). Any other row of saves is never touched here. */
+const SMOKE_MAX=40000,SMOKE_KEEP=200;let smokeAt=0;
+async function smokeTidy(env,id){if(!env.DB)return;try{await env.DB.prepare("DELETE FROM save_hist WHERE src='saves' AND id=?").bind(id).run();
+ const n=await env.DB.prepare('SELECT count(*) AS n FROM saves').first(),now=Date.now();if((+n.n||0)<=SMOKE_KEEP&&now-smokeAt<36e5)return;smokeAt=now;
+ const is="id NOT IN (?1,?2) AND CASE WHEN json_valid(data) THEN json_extract(data,'$.smoke') END IS NOT NULL";
+ const gone=((await env.DB.prepare('DELETE FROM saves WHERE '+is+' AND (updated<?3 OR id NOT IN (SELECT id FROM saves WHERE '+is+' ORDER BY updated DESC,id LIMIT ?4)) RETURNING id').bind(MCP_FAM,MCP_TEST_FAM,now-864e5,SMOKE_KEEP).all()).results||[]).map(x=>x.id);
+ if(gone.length)await env.DB.prepare("DELETE FROM save_hist WHERE src='saves' AND id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(gone)).run();}catch(e){}}
 /* /api/save/<id>: the family save (MCP_FAM) by the rules above; any other id is a test save of the live checks and the tour (marked smoke),
    or an old per-device save that a device reads once to merge it */
 async function api(req,env,id,u){if(!/^[a-f0-9]{32}$/.test(id))return J({error:'bad id'},400);
@@ -65,18 +77,18 @@ async function api(req,env,id,u){if(!/^[a-f0-9]{32}$/.test(id))return J({error:'
   if(req.method==='PUT'){if(req.headers.get('origin')!==u.origin)return J({error:'origin'},403);
    let t=await req.text();const o=famBody(t),now=Date.now();if(o instanceof Response)return o;
    if(+o.upT>now){o.upT=now;t=JSON.stringify(o);}/* #6121 the upload time of a device clock set ahead: server time, like the failure time (sfPut) it is compared with */
-   try{const cur=await famRead(env,enf);if(famRestored(o,cur))return famGone();if(famStale(o,cur))return famOld();if(famOldSet(o,cur)||!(await famSwap(env,cur,t,enf)))return famChanged();}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}/* e.g. the daily write limit: the game shows the real reason (#129) */
+   try{const cur=await famRead(env,enf);if(famRestored(o,cur))return famGone();if(famStale(o,cur))return famOld();if(cur!=null&&(+o.rst||0)>famRst(cur))return famRaise();if(famOldSet(o,cur)||!(await famSwap(env,cur,t,enf)))return famChanged();}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}/* e.g. the daily write limit: the game shows the real reason (#129) */
    if(!dev&&env.DB)try{await dbPut(env,'fam_anon',Date.now());}catch(e){}
    return new Response('{"ok":true}',{headers:hd});}
   if(req.method==='DELETE')return J({error:'only smoke saves'},403);
   return J({error:'method'},405);}
  if(req.method==='GET'){const v=await kvGet(env,id);let o=null;try{o=JSON.parse(v);}catch(e){}
   if(v!=null&&enf&&!dev&&!(o&&o.smoke))return J({error:'device'},401);return new Response(v||'{}',{status:v!=null?200:404,headers:JH});}
- if(req.method==='PUT'){const t=await req.text(),o=famBody(t);if(o instanceof Response)return o;if(!o.smoke)return J({error:'only smoke saves'},403);
-  try{if(famStale(o,await kvGet(env,id)))return famOld();await kvPut(env,id,t);}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}return new Response('{"ok":true}',{headers:JH});}
+ if(req.method==='PUT'){const t=await req.text(),o=famBody(t);if(o instanceof Response)return o;if(!o.smoke)return J({error:'only smoke saves'},403);if(t.length>SMOKE_MAX)return J({error:'too big'},413);
+  try{if(famStale(o,await kvGet(env,id)))return famOld();await kvPut(env,id,t);await smokeTidy(env,id);}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}return new Response('{"ok":true}',{headers:JH});}
  if(req.method==='DELETE'){/* live smoke check (#150) cleans up its test save; only a save marked smoke can be removed */
   let o=null;try{o=JSON.parse(await kvGet(env,id));}catch(e){}if(!o||!o.smoke)return J({error:'only smoke saves'},403);
-  if(env.DB){await dbInit(env);await env.DB.prepare('DELETE FROM saves WHERE id=?').bind(id).run();}if(env.SAVES.delete)await env.SAVES.delete(id);
+  if(env.DB){await dbInit(env);await env.DB.prepare('DELETE FROM saves WHERE id=?').bind(id).run();await smokeTidy(env,id);}if(env.SAVES.delete)await env.SAVES.delete(id);
   return J({ok:true});}
  return J({error:'method'},405);}
 /* POST /api/pair {code,label}: the right family code connects this browser (new device row + cookie). At most 10 wrong codes an hour per
@@ -87,11 +99,13 @@ async function famPair(req,env,u){if(req.method!=='POST')return J({error:'method
  let o=null;try{o=await req.json();}catch(e){}
  const code=String(o&&o.code||'').replace(/\D/g,''),label=String(o&&o.label||'').replace(/[\u0000-\u001f<>&"']/g,'').trim().slice(0,24)||'device';
  await famInit(env);const now=Date.now(),who=(await sha('pair|'+(req.headers.get('cf-connecting-ip')||''))).slice(0,16);
- const tries=async k=>{const r=await env.DB.prepare('SELECT count(*) AS n FROM famtry WHERE at>?'+(k?' AND k=?':'')).bind(...(k?[now-36e5,k]:[now-36e5])).first();return r?+r.n||0:0;};
- if((await tries(who))>=10||(await tries(''))>=100)return J({error:'later'},429);
+ /* #5772 one statement counts and takes the try before the code is compared, so tries sent at the same moment cannot pass the limit together; a right code gives its try back */
+ const T=await env.DB.prepare('INSERT INTO famtry(k,at) SELECT ?1,?2 WHERE (SELECT count(*) FROM famtry WHERE at>?3 AND k=?1)<10 AND (SELECT count(*) FROM famtry WHERE at>?3)<100').bind(who,now,now-36e5).run();
+ if(!(T&&T.meta&&T.meta.changes>0))return J({error:'later'},429);
  if(!code||(await sha(code))!==(await sha(String(env.FAMILY_CODE).replace(/\D/g,'')))){
-  await env.DB.prepare('INSERT INTO famtry(k,at) VALUES(?,?)').bind(who,now).run();await env.DB.prepare('DELETE FROM famtry WHERE at<?').bind(now-36e5).run();
+  await env.DB.prepare('DELETE FROM famtry WHERE at<?').bind(now-36e5).run();
   return J({error:'code'},403);}
+ await env.DB.prepare('DELETE FROM famtry WHERE rowid=(SELECT rowid FROM famtry WHERE k=? AND at=? LIMIT 1)').bind(who,now).run();
  const dev=famHex(crypto.getRandomValues(new Uint8Array(16)));
  await env.DB.prepare('INSERT INTO famdev(dev,label,paired,seen) VALUES(?,?,?,?)').bind(dev,label,now,now).run();
  return new Response('{"ok":true}',{headers:Object.assign({'set-cookie':await famCookie(env,dev)},JH)});}
@@ -109,18 +123,24 @@ else m.textContent=!r?'אין חיבור לאינטרנט. נסו שוב.':r.sta
 
 /* #4474 Earlier versions of the family save (save_hist, src famsave: 0010): GET /api/savehist lists them by date (a number and a time only, never content);
    POST /api/savehist/restore {hid} keeps the current save first (a new history entry, so the restore can be undone from the same list), then makes the chosen
-   version the family save with a restore stamp rst (the largest so far + at least now). Same device rule as the family save itself. The parents' panel is the only caller. */
+   version the family save with a restore stamp rst (the largest so far + at least now). Same device rule as the family save itself. {save} instead of {hid} (#5772): the
+   device's own save after a backup import or a full reset, by the same steps; rstBy keeps the stamp that device had given it, so if the answer is lost the device knows its
+   own save in the family copy (mergeIn in core.html). At most HIST_DAY kept versions a day (the hourly history makes 24), so restores in a loop cannot fill the database. */
+const HIST_DAY=60;
 async function famHist(req,env,u){if(!env.DB)return J({error:'no database'},503);if(!(await famOk(req,env)))return J({error:'device'},401);await famInit(env);
  if(u.pathname==='/api/savehist'){if(req.method!=='GET')return J({error:'method'},405);
   const r=await env.DB.prepare("SELECT hid,at FROM save_hist WHERE src='famsave' AND id=? ORDER BY at DESC,hid DESC LIMIT 60").bind(MCP_FAM).all();
   return J({list:(r.results||[]).map(x=>({h:x.hid,at:x.at}))});}
  if(u.pathname!=='/api/savehist/restore')return J({error:'not found'},404);if(req.method!=='POST')return J({error:'method'},405);
  if(req.headers.get('origin')!==u.origin)return J({error:'origin'},403);
- let b=null;try{b=await req.json();}catch(e){}const hid=b&&Number.isInteger(b.hid)?b.hid:0;if(!hid)return J({error:'hid'},400);
+ let b=null,o=null;try{b=await req.json();}catch(e){}
+ if(b&&b.save){o=famBody(JSON.stringify(b.save));if(o instanceof Response)return o;o.rstBy=+o.rst||0;}else{
+ const hid=b&&Number.isInteger(b.hid)?b.hid:0;if(!hid)return J({error:'hid'},400);
  const h=await env.DB.prepare("SELECT data FROM save_hist WHERE hid=? AND src='famsave' AND id=?").bind(hid,MCP_FAM).first();if(!h)return J({error:'not found'},404);
- let o=null;try{o=JSON.parse(h.data);}catch(e){}if(!o||typeof o!=='object'||o.v!==4)return J({error:'unreadable'},422);
- const enf=await famEnforced(env),cur=await famRead(env,enf);let cr=0;try{cr=+JSON.parse(cur).rst||0;}catch(e){}
- const now=Date.now(),rst=Math.max(now,cr+1);o.rst=rst;
- try{if(cur!=null)await env.DB.prepare("INSERT INTO save_hist(src,id,data,at) VALUES('famsave',?,?,?)").bind(MCP_FAM,cur,now).run();/* the current save first */
+ try{o=JSON.parse(h.data);}catch(e){}if(!o||typeof o!=='object'||o.v!==4)return J({error:'unreadable'},422);delete o.rstBy;}
+ const now=Date.now();let rst=0;
+ try{const enf=await famEnforced(env),cur=await famRead(env,enf);o.rst=rst=Math.max(now,famRst(cur)+1);if(+o.upT>now)o.upT=now;/* #6121 as in the plain upload */
+  if(cur!=null){/* the current save first; one statement counts and keeps it */const K=await env.DB.prepare("INSERT INTO save_hist(src,id,data,at) SELECT 'famsave',?1,?2,?3 WHERE (SELECT count(*) FROM save_hist WHERE src='famsave' AND id=?1 AND at>?4)<?5").bind(MCP_FAM,cur,now,now-864e5,HIST_DAY).run();
+   if(!(K&&K.meta&&K.meta.changes>0))return J({error:'later'},429);}
   await famWrite(env,JSON.stringify(o),enf);}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}
  return J({ok:true,rst});}

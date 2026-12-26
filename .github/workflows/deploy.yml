@@ -188,7 +188,7 @@ jobs:
 
   voice-move:
     # #5789: after a deploy and once a day, the old voice clips move from the game database to their own two (POST /api/tts/move: copy, read back, then remove), a few a call,
-    # until done or the worker's daily limit or 38 minutes (the rest on the next run). No secret; once all are moved it is one empty call.
+    # until done or the worker's daily limit or 38 minutes (the rest on the next run). No secret to set (#5772: the job makes a short-lived key); once all are moved it is one empty call.
     needs: [plan, deploy]
     if: ${{ !cancelled() && ((needs.deploy.outputs.deployed == 'true' && needs.deploy.outputs.smoke == 'true') || (github.event.schedule == '41 2 * * *' && vars.DEPLOY_ENABLED == '1' && needs.deploy.outputs.deployed != 'true')) }}   # !cancelled(): the daily run mostly has no deploy, a skipped `deploy` must not skip this; #6052 a deploy that failed its smoke check moves nothing
     runs-on: ubuntu-latest
@@ -200,7 +200,14 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0   # game-tree-ok (#1378): a sparse checkout of a folder that may be absent is empty, not an error
         with:
           ref: ${{ needs.plan.outputs.sha }}   # empty on the daily run = main
-          sparse-checkout: oren2/ci
+          sparse-checkout: |
+            oren2/ci
+            oren2/cf/tools
+      - name: Voice key (#5772, the voice routes of the site need it; works for 3 hours)
+        if: hashFiles('oren2/cf/tools/voicekey.js') != ''
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node oren2/cf/tools/voicekey.js
       - name: Move the voice clips
         if: hashFiles('oren2/ci/deploy_ci.py') != ''
         run: python3 oren2/ci/deploy_ci.py voicemove https://oren-game.pages.dev
@@ -303,6 +310,10 @@ jobs:
           path: ~/.cache/oren-pregen
           key: pregen-state-${{ github.run_id }}
           restore-keys: pregen-state-
+      - name: Voice key (#5772, the voice routes of the site need it; works for 3 hours)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node oren2/cf/tools/voicekey.js
       - name: Voice pregen
         env:
           KID_NAME: ${{ secrets.KID_NAME }}          # #791: pregen's own sentences with the name; it refuses a dummy build
@@ -368,6 +379,12 @@ jobs:
           path: ~/.cache/oren-voicecheck
           key: voicecheck-state-${{ github.run_id }}
           restore-keys: voicecheck-state-
+      - name: Voice key (#5772, the voice routes of the site need it; works for 3 hours)
+        if: ${{ !cancelled() && steps.vcstate.outcome == 'success' }}
+        continue-on-error: true        # the check never fails the job; without a key it stops by itself with one line
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node oren2/cf/tools/voicekey.js
       - name: Voice check (#405)
         # pronunciation + nikud check over ALL kid sentences of the pregen list, resumable: each run checks the next ones
         # (Gemini via the site, no Gemini key here); job summary = counts + short ids (#5770), full findings on the review page; never fails the job

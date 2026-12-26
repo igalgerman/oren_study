@@ -10,19 +10,23 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const PUB = path.join(L.ROOT, 'cf', 'public');
 const FIX = 'a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
-let KV = null, RST = 0, PUTS = 0, REFUSED = 0; const HIST = []; const HIDREQ = []; let NEXTH = 1;
+let LOSE = 0, DOWN = 0;   // #5772 LOSE: the next own-save restore is stored but its answer never arrives, and the server stays away (DOWN) until the test brings it back
+let KV = null, RST = 0, PUTS = 0, REFUSED = 0, RAISED = 0; const HIST = []; const HIDREQ = []; let NEXTH = 1;
 const kv = () => KV ? JSON.parse(KV) : null;
 const srv = http.createServer((q, r) => {
   const J = (o, st = 200) => { r.writeHead(st, { 'content-type': 'application/json' }); r.end(JSON.stringify(o)); };
   let b = ''; q.on('data', c => b += c); q.on('end', () => {
+    if (DOWN && q.url.startsWith('/api/save')) return q.socket.destroy();
     if (q.url === '/api/savehist' && q.method === 'GET') { HIDREQ.push('list'); return J({ list: HIST.slice().reverse().map(x => ({ h: x.h, at: x.at })) }); }
     if (q.url === '/api/savehist/restore' && q.method === 'POST') { HIDREQ.push('restore');
-      const h = HIST.find(x => x.h === JSON.parse(b).hid); if (!h) return J({ error: 'not found' }, 404);
+      const own = JSON.parse(b).save;   // #5772 a device's own save (a backup import, a full reset)
+      const h = own ? { data: JSON.stringify(own) } : HIST.find(x => x.h === JSON.parse(b).hid); if (!h) return J({ error: 'not found' }, 404);
       if (KV) HIST.push({ h: NEXTH++, at: Date.now(), data: KV });   // the current save first
-      const o = JSON.parse(h.data); RST = Math.max(Date.now(), RST + 1); o.rst = RST; KV = JSON.stringify(o); return J({ ok: true, rst: RST }); }
+      const o = JSON.parse(h.data); if (own) o.rstBy = +own.rst || 0; else delete o.rstBy; RST = Math.max(Date.now(), RST + 1); o.rst = RST; KV = JSON.stringify(o);
+      if (own && LOSE) { LOSE = 0; DOWN = 1; return q.socket.destroy(); } return J({ ok: true, rst: RST }); }
     if (q.url === '/api/save/' + FIX) {
       if (q.method === 'GET') { r.writeHead(KV ? 200 : 404, { 'content-type': 'application/json' }); return r.end(KV || '{}'); }
-      if (q.method === 'PUT') { const o = JSON.parse(b); if ((+o.rst || 0) < RST) { REFUSED++; return J({ error: 'restored' }, 409); } PUTS++; KV = b; return J({ ok: true }); } }
+      if (q.method === 'PUT') { const o = JSON.parse(b); if ((+o.rst || 0) < RST) { REFUSED++; return J({ error: 'restored' }, 409); } if (KV && (+o.rst || 0) > RST) { RAISED++; return J({ error: 'stamp' }, 409); } PUTS++; KV = b; return J({ ok: true }); } }
     if (q.url === '/api/diag' && q.method === 'POST') return J({ ok: true });
     const f = path.join(PUB, q.url === '/' ? 'index.html' : q.url.split('?')[0].split('#')[0]);
     if (fs.existsSync(f)) return r.end(fs.readFileSync(f)); r.writeHead(404); r.end(); });
@@ -96,6 +100,33 @@ const until = async (f, ms = 8000) => { for (let i = 0; i < ms / 100; i++) { if 
   await A.click('#sPar .pbk[data-h="' + keptH + '"]'); await A.click('#sPar .pbkyes');
   ok('undo: the save from before the restore is back (same place, same steps)', await until(() => kv().gems === 50 && kv().rst === RST), JSON.stringify([kv().gems, keptIdx]));
   ok('undo reaches the other device too', await until(() => B.evaluate(() => window.OREN.save.gems === 50)));
+
+  // ---------- #5772 a backup import on one device reaches the other, and what is played there afterwards is kept (then the same for a full reset) ----------
+  const sync = p => p.evaluate(() => window.OREN.famNow());
+  const same = n => until(async () => kv().gems === n && kv().rst === RST && (await Promise.all([A, B].map(p => p.evaluate(() => [window.OREN.save.gems, window.OREN.save.rst])))).every(x => x[0] === n && x[1] === RST));
+  const see = async () => JSON.stringify([kv().gems, await A.evaluate(() => window.OREN.save.gems), await B.evaluate(() => window.OREN.save.gems), RAISED]);
+  // each page has its own test clock (it starts when the page loads): a change counts as newer only once that page's clock has passed the last stored change
+  const late = p => until(async () => (await p.evaluate(() => [Date.now(), +(window.OREN.save.ft || {}).gems || 0])).every((x, i, a) => a[0] > Math.max(a[1], +((kv().ft || {}).gems) || 0)), 60000);
+  const play = async (p, n) => { await late(p); await p.evaluate(n => { window.OREN.save.gems = n; window.OREN.persist(); }, n); await until(() => kv().gems === n); };
+  await sync(A); await sync(B); const nH = HIST.length;
+  await A.evaluate(() => window.TAL.parentPanel('set')); await A.waitForSelector('#sPar .pta', { state: 'attached' });
+  await A.evaluate(() => { const o = JSON.parse(JSON.stringify(window.OREN.save)); o.gems = 7; o.s = {}; document.querySelector('#sPar .pta').value = JSON.stringify(o); [...document.querySelectorAll('#sPar button')].find(b => b.textContent.includes('שחזור מגיבוי')).click(); });
+  ok('import: the backup is the family save, the one from before is kept in the list', await until(() => kv().gems === 7 && !kv().s['add-0-0']) && HIST.length === nH + 1 && JSON.parse(HIST[nH].data).gems === 50, await see());
+  await sync(B); ok('import: the other device takes it', await same(7), await see());
+  await play(B, 14); await sync(A); ok('import: what is played on the other device afterwards is kept, both are equal', await same(14), await see());
+  await play(A, 15); await sync(B); ok('import: the importing device saves on as usual', await same(15), await see());
+  await A.evaluate(() => window.OREN.resetAll({})); await until(() => kv().gems === 0); await sync(B); ok('full reset: the other device takes it', await same(0), await see());
+  await play(B, 3); await sync(A); ok('full reset: what is played on the other device afterwards is kept, both are equal', await same(3), await see());
+  // twice: with the page clock as it is, then with this device's clock a day ahead (its own stamp is then higher than the one the server gives)
+  for (const [clock, ahead, n] of [['page clock as it is', 0, 9], ['clock ahead of the server', 86400000, 11]]) {
+    if (ahead) await A.evaluate(ms => { const now = Date.now.bind(Date); Date.now = () => now() + ms; }, ahead);
+    LOSE = 1; await A.evaluate(() => window.OREN.resetAll({})); await until(() => DOWN === 1);
+    ok('a reset whose answer is lost (' + clock + '): it is stored, this device does not know it yet', kv().gems === 0 && await A.evaluate(r => window.OREN.save.rst !== r, RST), await see());
+    const lateA = await late(A); await A.evaluate(n => { window.OREN.save.gems = n; window.OREN.persist(); }, n); await sleep(200);
+    const R0 = RST; DOWN = 0; await until(async () => { await sync(A); return kv().gems === n; }); await sync(B);
+    ok('a reset whose answer is lost (' + clock + '): what was played before the next sync is kept, it is not stored twice, both are equal', lateA && await same(n) && RST === R0, await see());
+  }
+  ok('no upload tried to raise the stamp by itself', RAISED === 0, String(RAISED));
 
   ok('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
   console.log(res.join('\n')); const bad = res.filter(x => x.startsWith('FAIL')).length; console.log('RESULT restoreui ' + (res.length - bad) + ' ' + bad);

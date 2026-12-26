@@ -32,7 +32,10 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/" and "page" not in H.broken: return self._send(200, "<html><body><div id=app>game</div></body></html>", "text/html")
         if self.path.startswith("/api/save/") and self.path in STORE and "save" not in H.broken: return self._send(200, STORE[self.path])
         if self.path == "/api/tts/status": return self._send(200, json.dumps({"ok": "tts" not in H.broken, "ver": 3, "d1": "d1" not in H.broken}))
+        if ("GET", self.path) in d.CLOSED: return self._closed()
         self._send(404, "{}")
+    def _closed(self): self._send(200 if "open " + self.path in H.broken else 401, "{}")
+    def do_POST(self): self._closed()
     def do_PUT(self):
         t = self.rfile.read(int(self.headers["content-length"])).decode()
         STORE[self.path] = t; self._send(200, '{"ok":true}')
@@ -42,10 +45,10 @@ class H(BaseHTTPRequestHandler):
 srv = ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
 URL = f"http://127.0.0.1:{srv.server_address[1]}"
 res = d.smoke(URL, tries=1)
-assert all(r[1] for r in res) and [r[0] for r in res] == ["page loads", "save round trip", "D1 bound", "/api/tts/status"], res
+assert all(r[1] for r in res) and [r[0] for r in res] == ["page loads", "save round trip", "D1 bound", "/api/tts/status", "closed routes refuse"], res
 assert STORE == {}, STORE                                    # no test data left behind
 STORE["/api/save/" + "ab" * 16] = json.dumps({"v": 4, "gems": 7})      # a family save is never touched
-for part, name in (("page", "page loads"), ("save", "save round trip"), ("delete", "save round trip"), ("d1", "D1 bound"), ("tts", "/api/tts/status")):
+for part, name in (("page", "page loads"), ("save", "save round trip"), ("delete", "save round trip"), ("d1", "D1 bound"), ("tts", "/api/tts/status"), *(("open " + p, "closed routes refuse") for _, p in d.CLOSED)):   # #5772 any one route that answers an unknown caller fails the smoke
     H.broken = {part}; [STORE.pop(k) for k in list(STORE) if "smoke" in STORE[k]]
     res = dict(d.smoke(URL, tries=1)); assert res[name] is False and sum(not v for v in res.values()) == 1, (part, res)
     assert ("delete" in H.broken) or list(STORE) == ["/api/save/" + "ab" * 16], (part, STORE)   # cleaned up even when a check fails
@@ -58,7 +61,7 @@ def _spy(m, u, b=None):
 d._req = _spy; d.smoke(URL, tries=1); d.smoke(URL, tries=1); d._req = _orig
 assert len(ids) == 2 and all(len(i) == 32 for i in ids), ids    # a fresh random test id each run
 H.broken = set()
-assert [n for n, _ in d.smoke(URL, tries=1, skip=("/api/tts/status",))] == ["page loads", "save round trip", "D1 bound"]
+assert [n for n, _ in d.smoke(URL, tries=1, skip=("/api/tts/status",))] == ["page loads", "save round trip", "D1 bound", "closed routes refuse"]
 print("ok smoke")
 # #2675: reasons, 90 s of retries, no sleep when healthy
 _rs, _rq = d.time.sleep, d._req
@@ -80,7 +83,7 @@ def _seq_req(codes):
         d.LAST[0] = f"HTTP {c}"; return c, "secret-body-xyz"
     return f
 for codes, want in (([404] * 3, "HTTP 404"), ([500] * 3, "HTTP 500"), (["refused"] * 3, "ConnectionRefusedError")):
-    d._req = _seq_req(codes); why = {}; d.smoke(URL, tries=3, wait=0, skip=("save round trip", "D1 bound", "/api/tts/status"), why=why)
+    d._req = _seq_req(codes); why = {}; d.smoke(URL, tries=3, wait=0, skip=("save round trip", "D1 bound", "/api/tts/status", "closed routes refuse"), why=why)
     assert why == {"page loads": want}, (why, want)
 d._req = _rq; d.time.sleep = _rs
 print("ok smoke reasons")
@@ -434,6 +437,7 @@ def _fake(save_ok):
             if method == "PUT": store[url] = body; return 200, "{}"
             if method == "GET": return (200, store[url]) if url in store else (404, "")
             store.pop(url, None); return 200, "{}"
+        if (method, url[1:]) in d.CLOSED: return 401, "{}"
         return 200, "<html>"
     return req
 _real_req, _real_sleep = d._req, d.time.sleep
@@ -527,7 +531,10 @@ ok_, line = d.voicemove("https://x", mover([{"ok": True, "moved": 0, "bad": 0, "
 assert d.voicemove("https://x", mover([{"ok": True, "moved": 1, "bad": 1, "more": False}], []))[0] is False
 assert d.voicemove("https://x", mover([503] * 5, []), sleep=lambda s: None)[0] is False
 assert d.voicemove("https://x", mover([{"ok": False, "why": "no voice databases"}], []))[0] is False
+ok_, line = d.voicemove("https://x", mover([401], [])); assert not ok_ and "voice key" in line, line   # #5772 refused = stop at once
 wfy = open(os.path.join(WFDIR, "deploy.yml"), encoding="utf-8").read()
+vm = wfy.split("  voice-move:")[1].split("  preview-main:")[0]
+assert vm.index("voicekey.js") < vm.index("deploy_ci.py voicemove") and "oren2/cf/tools" in vm, "#5772 the move job makes a voice key first"
 assert "deploy_ci.py voicemove https://oren-game.pages.dev" in wfy and "needs.deploy.outputs.deployed == 'true'" in wfy.split("  voice-move:")[1].split("  preview-main:")[0]
 # the move stops by itself before the job's timeout, and prints (moved, left) after each batch
 import contextlib, io, re
