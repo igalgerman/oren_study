@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""#5605 (server move, #5303): the first step on a new server (Debian / Ubuntu): the server users and the base programs.
+"""#5605 (server move, #5303): the first step on a new server (Debian 13 / Ubuntu 24.04 or newer: python 3.12): the server users and the base programs.
 
 As root. It needs no checkout (and only the standard library), so copy it over from the PC first:
     scp tools/setup/server_users.py root@SERVER:server_users.py
@@ -10,7 +10,7 @@ both in the shared group `factory-codex` and in no admin group. Programs: git, g
 node and gh come from their makers' apt repositories. Not here: Claude Code and the clone (tools/setup/setup.sh, next), herdr core (by hand),
 the play-data user (#5516), the Codex work folder, sudo rule and settings (codex.md), and no key or login.
 Test with fakes: tools/test_server_users.py"""
-import argparse, os, subprocess, sys
+import argparse, os, re, subprocess, sys
 from pathlib import Path
 
 FACTORY, CODEX, SHARED = "factory", "codex", "factory-codex"
@@ -59,6 +59,9 @@ class Setup:
 
     def look(self):
         """Read only, before any change."""
+        m = re.search(r"Python 3\.(\d+)", self._run(["python3", "--version"])[1])
+        if m and int(m[1]) < 12:      # #5260: setup.sh, the next step, needs 3.12
+            raise Failed(f"{m[0]} is too old: the factory needs python 3.12. Take a server with Debian 13 or Ubuntu 24.04 (or newer). Nothing changed.")
         for u in (FACTORY, CODEX):
             if self.home(u) and self.groups(u) & ADMIN:
                 raise Failed(f"the user {u} is in an admin group ({', '.join(sorted(self.groups(u) & ADMIN))}): take it out first. Nothing changed.")
