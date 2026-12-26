@@ -49,12 +49,14 @@ Code: areas 1-3 and 5 `approver.needs_owner` + `merge_rules.owner_reason`; 6-10 
 
 ## The narrower rule (#2781)
 Areas 1-5 and 6-9 are decided by file path, which sent harmless edits to the owner (PR 2716: one character in a comment of a file named `budget.txt`).
-Two cases no longer reach the owner (`approver.comment_only`, `approver.KEEP_WORD_SAFE`; a PR that is not the owner's still gets the Opus approver, #1607):
+Three cases no longer reach the owner (`approver.comment_only`, `approver.KEEP_WORD_SAFE`; a PR that is not the owner's still gets the Opus approver, #1607):
 - A plain modification (no rename, delete or new file) of a keyword-named file (secrets, money) or an area 6-9 file whose patch changes ONLY comments or
   blank lines: full-line comments (`#` in `.py .sh .toml .yml .yaml .txt .cfg .ini`, `//` or one single `/* */` in `.js .mjs .cjs .ts`), and a trailing comment
   (only `.py .sh .toml .yml .yaml`, `//` in JS) whose code part stays the same. Code lines are compared block by block, in order: a moved or reordered line never
   passes. Text that looks like a secret in the new comment (keys, tokens, `password: ...`, 32+ character strings) keeps it with the owner.
 - `oren2/tests/budget.*` is the game tests' time budget, not money.
+- #6000 / #6193: a test, scenario or document whose file NAME alone has a money or secret word (`approver._sensitive_file_name_only`; PR 5620: `test_credit_review.py`) goes to the Opus approver.
+  No patch, a secret-looking added line, a keyword directory or the real credit / billing code keeps it with the owner.
 `tools/runner/runner.py` is NOT narrowed: it holds the merge gate, so every change to it stays an approval-rule change (the review showed gate logic in neutral-named functions).
 Never narrowed here: the approval-rule files (merge.py, merge_ok.py, approver.py, owner_q.py, qwin.py, trust.py, ghauth.py, guards.py, console_mirror.py, runner.py, config.toml,
 CLAUDE.md, `.claude/hooks/`); since #3596 a purely ADDED, non-loosening change of merge.py, merge_ok.py, approver.py, owner_q.py, qwin.py and console_mirror.py goes to the approver (section below), the rule and settings files (FLOW.md, `.claude/settings`, merge_rules.py, tester.py), workflows (`workflow_sensitive` decides), deletes, renames,

@@ -51,6 +51,20 @@ for p in ("tools/playlog.py", "tools/runner/scrub.py", "tools/runner/test_scrub.
     assert A.needs_owner(F(p)) == "" and A.approver_first(F(p)) == "privacy", p
 assert A.needs_owner([{"path": "tools/x.py", "status": "removed"}]) and A.needs_owner([]) and A.needs_owner(None) and A.needs_owner([{"path": ""}])
 assert A.needs_owner(F("tools/x.py"), [{"name": "keep-owner"}]) == "labelled keep-owner"
+# #6000 (and #6193): a money word in the NAME of a test file is no money change (PR 5620: one line of test_credit_review.py); the real credit / billing code stays the owner's
+TC = "tools/runner/test_credit_review.py"
+ONE = "@@ -259,1 +259,1 @@\n-assert src.index('api_review(n') < src.index('elif where == \"remote\":')\n+assert src.index('api_review(n') < src.index('elif where == \"remote\" or held:')\n"
+for p in (TC, "tools/herdr/factory-board/test_credit_figures.py", "oren2/tests/billing.test.js"):
+    assert A.needs_owner(F(p), (), {p: ONE}) == "", (p, A.needs_owner(F(p), (), {p: ONE}))
+assert A.needs_owner([{"path": TC, "status": "added"}], (), {TC: ONE}) == ""
+for p in ("tools/runner/credit_review.py", "tools/billing.py", "tools/runner/api_credit.py", "tools/runner/testdata/state/credit_cap.json", "tools/runner/credit_jobs/test_gap.md",
+          "tools/runner/login_watch.py"):      # real code, state, a job text in a keyword directory
+    assert "secrets, keys, logins or money" in A.needs_owner(F(p), (), {p: ONE}), p
+    assert "secrets, keys, logins or money" in A.needs_owner(F(TC, p), (), {TC: ONE, p: ONE}), p      # next to the test change
+KEYISH = ONE + "+KEY = 'sk-" + "a1" * 12 + "'\n"
+assert A.needs_owner(F(TC)) and A.needs_owner(F(TC), (), {TC: KEYISH}) and A.needs_owner(F(TC), (), {TC: ONE}, narrow=False), "no patch, a key-looking string, the audit rule: as before"
+for st, old in (("removed", ""), ("renamed", "tools/runner/credit_review.py")):
+    assert A.needs_owner([{"path": TC, "previous": old, "status": st}], (), {TC: ONE}), (st, old)
 # a rename counts by its OLD path too: moving a rule file away is still the owner's
 mv = lambda old, new: [{"path": new, "previous": old, "status": "renamed"}]
 assert A.needs_owner(mv("tools/runner/merge_ok.py", "tools/runner/old/m.py")) == "" and A.approver_first(mv("tools/runner/merge_ok.py", "tools/runner/old/m.py")) == "merge-system"   # #4806

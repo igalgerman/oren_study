@@ -304,11 +304,16 @@ SWITCH_KINDS = {"instruction-wording", "instruction-script"}
 RE_INSTRUCTION_NAME = re.compile(r"\bCLAUDE\.md\b")
 KIND_HE.update({"instruction-wording": "ניסוח בקובצי ההוראות", "instruction-script": "סקריפט לשינוי ניסוח בהוראות"})
 
+RE_NO_BYPASS = re.compile(r"\bno brake bypass\b", re.I)      # #6000: the queue-order rule says orders do NOT bypass the brakes
+
 def _owner_words(patch):
-    """#5655: True when a changed line (old or new text) of one file patch hits wording_gate's owner-only word check (permission, spending, key, privacy, delete...)."""
+    """#5655: True when a changed line (old or new text) of one file patch hits wording_gate's owner-only word check (permission, spending, key, privacy, delete...).
+    #6000: the phrase "no brake bypass" is no hit when the old and the new lines have it equally often (the rule stays); dropped, added or without its "no" it is."""
     from wording_gate import OWNER_ONLY
     ch = _changed(patch)
-    return ch is not None and any(OWNER_ONLY.search(x) for x in ch[0] + ch[1])
+    if ch is None: return False
+    new, old = (sum(len(RE_NO_BYPASS.findall(x)) for x in side) for side in ch[:2])
+    return any(OWNER_ONLY.search(RE_NO_BYPASS.sub("", x) if new == old else x) for x in ch[0] + ch[1])
 
 def instruction_kinds(files, patches=None):
     """Pure (#5487): {path: kind} of the instruction-wording files of a PR, {} while the switch is off. No patch, a new name, a delete, or an owner-only word on a changed line of CLAUDE.md / FLOW.md (#5655) = no kind."""
