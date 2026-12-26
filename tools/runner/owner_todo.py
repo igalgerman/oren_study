@@ -26,6 +26,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   script-done:<file or id> (#4083: the owner script's registry entry is done / retired, or the runner's done mark exists: the script's own record closes its card)
   play-timers (#5698: on a server, the five play-data timers are enabled and the last hourly health job has ended and succeeded: it fails while a key or the Claude login is missing)
   codex-set-up (#5755: on the server, 5755_codex_server.py finished every step and its settings file is there; on Windows = cannot tell)
+  agy-set-up (#6183: the same for 6183_agy_server.py, the Antigravity CLI)
   none (#4083: no automatic check is possible; the reason is the item's `no_check_why`; the owner's 'done' tap closes it)
 #5668 only what is really the owner's: a card needs a KEEP kind (`keep`, owner_why.KEEP without the kinds the agents decide; a registered owner-only script brings its own), is not optional and
 no agent can do it (`not_his`); build refuses anything else (NotOwners) and the tick retires an open card that breaks it, or whose issue was closed as not planned, with ONE line to the orchestrator.
@@ -161,6 +162,9 @@ def run_check(check, repo, ctx):
     try:
         if check in RETIRED: return True    # #875: not needed any more: the card closes
         if name == "none": return None      # #4083: no automatic check (the reason follows the colon): see run_item
+        if name == "saves-copy":
+            import private_jobs as PJ
+            return PJ.saves_ready(ctx.cfg, ctx.run or PJ._run)
         if name == "play-timers":      # #5698: the play-data timers of this server are on and the health job passed
             import private_jobs as PJ
             return PJ.ready(ctx.cfg, ctx.run or PJ._run)
@@ -294,6 +298,12 @@ def run_check(check, repo, ctx):
             if not a: return False
             try: return Path(a[2]).expanduser().read_text(encoding="utf-8", errors="replace").lstrip().startswith(("-----BEGIN RSA PRIVATE KEY-----", "-----BEGIN PRIVATE KEY-----"))
             except OSError: return False
+        if name == "agy-set-up":  # #6183: the same for the Antigravity CLI
+            import agy_launch
+            if os.name == "nt": return None
+            try: done = json.loads(Path("/etc/factory-agy-setup.json").read_text(encoding="utf-8")).get("done")
+            except (OSError, ValueError): done = False
+            return bool(done) and agy_launch.set_up()
         if name == "codex-set-up":  # #5755: the server's Codex settings file is there (the owner script writes it only after the launcher's check passed)
             import codex_launch
             if os.name == "nt": return None

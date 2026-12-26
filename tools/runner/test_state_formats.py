@@ -96,6 +96,10 @@ def _providers():
     P = m("providers"); st = P.state(RUNS); assert P.blocked(st, "codex", "local", "sol", NOW) and P.view(P.cfg(), RUNS, NOW)["rows"]      # #5061: a block, a kept usage reading, the last move
 def _grades(): P = m("providers"); assert P.grade_of(P.cfg(), "sol.low", P._load(RUNS / "grades.json", {})) == 88.0
 def _grades_proposal(): assert len(m("providers").approve(RUNS, NOW)) == 1 and m("providers").approve(RUNS, NOW) == []
+def _site_grades():      # #6188
+    P = m("providers"); c = {**P.cfg(), "site_grades": {"author_ok": "2026-12-30"}}
+    c["grades"] = {**c["grades"], "start": {**c["grades"]["start"], "sol.low": 86.0}}
+    assert P.live_grades(c, RUNS)["sol.low"]["grade"] == 87.0 and P.measured(c, RUNS, NOW)["guess"] == {"sol.low": 3} and m("site_grades").undo(c, RUNS)
 def _record(): _sub("record.json", "1"); assert m("providers").record(1, RUNS)["implementer"]["model"] == "sol"
 def _waitcp(): _sub("wait_checkpoint.json", "1"); assert m("waitcp")._take(1, RUNS)
 def _ctl_sessions(): m("recover").record_session(RUNS, "orchestrator", "s2", "/x"); m("usage_entities").control_session_map(RUNS)
@@ -304,6 +308,7 @@ STATE_FILES = {
     "ci_gate.json": _read_json("ci_gate.json"),
     "ci_signals.json": _read_json("ci_signals.json"),
     "control_sessions.json": _ctl_sessions,
+    "codex_role.json": lambda: m("codex_role")._proof(RUNS)["missing"] == ["x"] or 1 / 0,      # #6177
     "moved_away.json": lambda: m("freeze").moved(RUNS) == "server" or 1 / 0,      # #5326
     "placement.json": _placement,      # #5323
     "owner_task_places.json": _worker_place(lambda W, on: W.place(5, RUNS, on("pc")) == "server"),      # #5325
@@ -339,6 +344,7 @@ STATE_FILES = {
     "providers.json": _providers,                                             # #5061
     "grades.json": _grades,
     "grades_proposal.json": _grades_proposal,
+    "site_grades.json": _site_grades,
     "record.json": _record,
     "gh_cache.json": lambda: m("ghcache").load(),
     "owner_q_comments.json": lambda: m("owner_q")._cache_load(),
@@ -425,6 +431,7 @@ OTHER["msg_line.json"] = "#3347: {day number: {sent, missing, raw}} (7 rows), re
 OTHER["groom_review.json"] = "#4345: {verdicts, decoy_log, decoys}, read with a {} default; a missing or bad file means no review history (the ladder moves nothing)"
 OTHER["groom_pending.json"] = "#4345: {issue:action: ts} of reviews that could not run, read with a {} default; a missing or bad file means nothing pending"
 OTHER["effort_trial.json"] = "#4913: {start, before, counts, acted, done}, read with a {} default; a missing or bad file means the 48 h trial starts again from the next tick"
+OTHER["review_trial.json"] = "#5615: {start, noted, text, off, done}, read with a {} default; a missing or bad file means the 48 h review trial starts again from the next tick, switched on (config decides)"
 OTHER["move_check.json"] = "#5111: {sent: [who got the 48 h message]}, read with an empty list default; a missing or bad file means the message is sent once more"
 OTHER["groom_questions.json"] = "#4345: {waiting, asked, today, owner_undos}, read with a {} default; a missing or bad file may ask one question again (no answer = keep)"
 OTHER["groom_week_allow.json"] = "#4589: {ts, by} one-shot owner allowance for one groom run past the week-budget skip, only its existence is read; a missing or bad file means no allowance (old behaviour)"
@@ -434,6 +441,8 @@ OTHER["prestart_rules_log.jsonl"] = "#4485: append-only log of what the pick che
 OTHER["date_checks.json"] = "#4486 rule 33: {issue: {date, cmd, judge, result, ts, detail}} of date_check.py, read with a {} default; a missing or bad file means the dated checks are recorded again from the task texts (a check that already ran may run once more)"
 OTHER["status_comment_log.jsonl"] = "#4486 rule 35: append-only history of status comments (status_comment.py), never read by code"
 OTHER["hygiene_history.json"] = "#4343: {day: waste numbers} for the 7-days-before value, read with a default; a missing or bad file prints no data"
+OTHER["push_no_tool.json"] = "#1419: [session names] that reported no PushNotification tool, read with a [] default; a missing or bad file means every session may be tried again for a push"
+OTHER["push_has_tool.json"] = "#1419: [session names] that confirmed a sent PushNotification, read with a [] default; a missing or bad file means no session is known to have the tool (a push then counts as not sent)"
 OTHER["actions_told.json"] = "#4349: [[PR, head sha]] already alarmed for one head with no check suite, read with a set() default; a missing or bad file means each such head may alarm once more after a restart (the old in-memory behaviour)"
 OTHER["review_effort_guard.json"] = "#4339: {off, why, ts, since}, read with a {} default and .get per key; a missing or bad file means the new review effort rule on (config [review_effort] decides) and the switch time is written again at the next review"
 OTHER["fix_narrow_guard.json"] = "#4338: {off, why, ts, since}, read with a {} default and .get per key; a missing or bad file means narrow fix rounds on (config fix_narrow decides) and the switch time is written again at the next round"
@@ -451,6 +460,7 @@ OTHER["round.json"] = "#4594: {round_day, forwarded}, read with a {} default; a 
 OTHER["dot_exec_alarm.json"] = "#3352: {refusal kind: epoch of its last inspector alarm}, read with a default; a missing or bad file means the alarm may fire again"
 OTHER["tool_update.json"] = "#4144: {install name: row, _last_run}, read with a default; a missing or bad file means no check yet (a new row is made at the next run)"
 OTHER["tool_update_installs.json"] = "#4144: owner-written list of installs, read with a fallback to the built-in list; a missing or bad file means the defaults"
+OTHER["pending_alarms.json"] = "#5693: {rule|subject: {args} or {sent_at, cause}} for deferred alarms and one-time delivery receipts; a missing file means an empty queue"
 OTHER["pc_down.json"] = "#3564: {gaps:[{start,end}]}, read with a default; a missing or bad file means no gaps"
 OTHER["pc_heartbeat"] = "#3564: one epoch number; a missing or bad file means no heartbeat yet"
 OTHER["conflict_skips.json"] = "#3808: {pr key: why it got no resolve run}, rewritten whole every tick and read with a default; a missing or bad file only repeats one log line"
@@ -474,6 +484,9 @@ OTHER["refreshing.json"] = "#3695: {role: epoch} marker of a planned refresh, re
 OTHER["orch_full_scan.json"] = "#4353: {last: epoch of the last full scan}, read with a default; a missing or bad file means one extra full scan"
 OTHER["state_packet.json"] = "#4357: {at, data}, read with a default; a missing, bad or older-than-10-min file means the role looks up itself"
 OTHER["codex.json"] = "#4087: the Codex user's settings, written by the owner's setup command and read with .get; missing or incomplete = refused, nothing starts"
+OTHER["agy.json"] = "#6183: the Antigravity CLI's settings {user, agy}, written by the owner script and the daily update, read with .get; missing or bad = refused, nothing starts"
+OTHER["agy_login.json"] = "#6183: {boot} = the machine's boot number at the last agy login, read with a default; a missing or bad file means 'restart since the login: unknown'"
+OTHER["agy.lock"] = "#6183: a lock file (one agy start at a time), no content to read"
 OTHER[".claude.json"] = "#5605: not runner state: Claude Code's own file of answered dialogs; harden.py only reads its remoteDialogSeen flag; a missing or bad file is named as a missing step"
 OTHER["gate_refused_hash.json"] = "#4119: {script file: sha256 its refusal mark was made for}, read with a default; a bad file means the marks stay (never dropped); a missing file or entry drops only the old mark of a pinned pc-setting script (#4196)"
 OTHER["task_trigger.json"] = "#4352: {seen, sent, alarmed: event key -> epoch; fail_since, fail_alarmed: the pass-failed clock (#4370); hand: {issue: epoch it was handed to the executor, #5068, one at a time}}, read with a default; a missing or bad file means each event may send its task one more time"

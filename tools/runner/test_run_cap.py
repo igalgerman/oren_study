@@ -64,7 +64,7 @@ try: R._approver_ask(777, "a" * 40, [310], {"labels": []})
 except Exception: pass
 check(len(starts._read(310, RUNS).get("log", [])) == logged + 1 and starts.count(310, RUNS) == 0, "the approver start (remote.start name=approver-<pr>) goes through take() and takes no start (#4032)")
 logged = len(starts._read(311, RUNS).get("log", []))
-try: R.remote_tester(311, 778, "T2", remote.start, lambda: {}, lambda s_: None, time.time)
+try: R.remote_tester(311, 778, "T2", remote.start, lambda: {}, lambda s_: None, lambda: 0)
 except Exception: pass
 check(len(starts._read(311, RUNS).get("log", [])) == logged + 1 and starts.count(311, RUNS) == 0, f"the tester start (remote.start name={tester.session_name(311)}) goes through take() and takes no start (#4032)")
 remote.start = _ostart

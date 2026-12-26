@@ -23,22 +23,23 @@ assert T.model_for("T2") == "sonnet" and T.model_for("T3") == "opus"
 import runner as _R
 assert _R.floors("tester", T.model_for("T3"), "low") == ("opus", "medium") and _R.floors("tester", T.model_for("T2")) == ("sonnet", "medium")   # #714
 assert T.session_name(618) == "test-618"
-assert T.preview_url(640) == "https://pr-640.oren-game.pages.dev"
+assert T.preview_url(640) == "http://localhost:8788"   # #6163: never a Cloudflare address
 print("ok roles")
 
 # the tester's prompt: preview URL, both viewports, the regression tour, the fit check, the result line
 p = T.prompt(618, 640, "T2", T.preview_url(640))
-assert "https://pr-640.oren-game.pages.dev/?auto=1" in p   # #1604 the tester opens the game with auto=1
-for s in ("https://pr-640.oren-game.pages.dev", "1366x768", "390x844", "TEST: PASS", "TEST: FAIL",
+assert "http://localhost:8788/?auto=1" in p   # #1604 the tester opens the game with auto=1
+for s in ("node oren2/ci/local_preview.js --pr 640", "PREVIEW READY http://localhost:8788", "never deploy", "1366x768", "390x844", "TEST: PASS", "TEST: FAIL",
           "3 missions", "help", "music", "story", "parent panel", "parent message", "time limit", "+minutes",
-          "duplicate", "one main action", "node oren2/ci/tour.js https://pr-640.oren-game.pages.dev", "nikud", "open PR", "Polish backlog", "gh pr comment 640"):
+          "duplicate", "one main action", "node oren2/ci/tour.js http://localhost:8788", "nikud", "open PR", "Polish backlog", "gh pr comment 640"):
     assert s in p, s
 assert "two browsers" not in p                                  # only T3 plays kid + parent at once
 assert "two browsers" in T.prompt(618, 640, "T3", T.preview_url(640))
+assert "pages.dev" not in p and "pages.dev" not in T.prompt(618, 640, "T3", T.preview_url(640))   # #6163: no PR test on a Cloudflare site or database
 assert len(T.TOUR) == 7
 # #5906: scenarios from the Acceptance list alone, written before the PR is opened; one is a case the list does not name; each reported pass/fail
 assert "## Acceptance" in p and "3-5 scenarios" in p and "added in the issue comments" in p
-assert p.index("3-5 scenarios") < p.index("gh pr diff") and p.index("3-5 scenarios") < p.index("https://pr-640.oren-game.pages.dev"), "scenarios come before the code and the preview"
+assert p.index("3-5 scenarios") < p.index("gh pr diff") and p.index("3-5 scenarios") < p.index("local_preview.js") and p.index("gh pr diff") < p.index("local_preview.js"), "scenarios come before the code and the preview"
 assert "Only after" in p and "do not open the PR" in p and "At least one scenario is a case the Acceptance list does not name" in p
 assert "each scenario" in p and "pass or fail" in p
 assert "read only the issue's `## Acceptance` list" in T.prompt(618, 640, "T3", T.preview_url(640))
@@ -61,8 +62,12 @@ class Fake:
     def _raw(self, cmd, env=None): self.calls.append(cmd); return 0, self.out
 import json, restfake
 f = Fake(json.dumps({"comments": [{"body": "TEST: FAIL old", "createdAt": "2026-11-27T09:00:00Z"},
-                                  {"body": "TEST: PASS", "createdAt": "2026-11-27T10:00:00Z"}]}))
-assert T.status(640, run=f, since="2026-11-27T09:30:00Z") == {"state": "done", "line": "TEST: PASS", "body": "TEST: PASS"}
+                                  {"body": "TEST: PASS", "createdAt": "2026-11-27T10:00:00Z"},
+                                  {"body": "TOKENS: input=7 output=2 cache_read=30", "createdAt": "2026-11-27T10:01:00Z"}]}))
+assert T.status(640, run=f, since="2026-11-27T09:30:00Z") == {
+    "state": "done", "line": "TEST: PASS", "body": "TEST: PASS",
+    "comments": ["TEST: PASS", "TOKENS: input=7 output=2 cache_read=30"],
+}
 assert T.status(640, run=f, since="2026-11-27T11:00:00Z")["state"] == "working"
 print("ok status")
 

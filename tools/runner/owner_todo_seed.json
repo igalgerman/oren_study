@@ -1,5 +1,18 @@
 [
  {
+  "slug": "family-saves-copy-6165",
+  "project": "infra",
+  "issue": 6165,
+  "title_he": "להגדיר גיבוי יומי פרטי לשמירות המשפחה",
+  "steps_he": [
+   "להדביק ב-PowerShell: ssh -t root@factory python3 -B ~factory/factory/a/tools/move/data_user.py --factory factory --saves-copy",
+   "כשתופיע בקשה למפתח, להדביק את מפתח Cloudflare לקריאת D1 מהקובץ הפרטי ~/.oren/cf_read.token במחשב, או מפתח חדש לקריאת D1 בלבד. הכרטיס נסגר אחרי גיבוי מוצלח."
+  ],
+  "check": "saves-copy",
+  "kind": "step",
+  "keep": "secret"
+ },
+ {
   "slug": "app-all",
   "project": "infra",
   "issue": 795,
@@ -33,7 +46,7 @@
   "issue": 791,
   "title_he": "להוסיף את הסוד KID_NAME למאגר הנוכחי (לפני המיזוג של #791)",
   "steps_he": [
-   "לפתוח PowerShell",
+   "לפתוח טרמינל במכונה שבה המפעל רץ (במחשב: PowerShell)",
    "להריץ: {{PYTHON}} {{MAIN}}/tools/kid_name_secret.py --set",
    "לראות \"KID_NAME set\" (השם לא מודפס)"
   ],
@@ -47,7 +60,7 @@
   "issue": 791,
   "title_he": "להוסיף את הסוד KID_NAME למאגר המשחק (במעבר, #796)",
   "steps_he": [
-   "לפתוח PowerShell",
+   "לפתוח טרמינל במכונה שבה המפעל רץ (במחשב: PowerShell)",
    "להריץ: {{PYTHON}} {{MAIN}}/tools/kid_name_secret.py --set --game",
    "לראות \"KID_NAME set\" (השם לא מודפס)"
   ],
@@ -233,7 +246,7 @@
   "issue": 1586,
   "title_he": "להפעיל התראות קונסולה: שני מפתחות הדחיפה (#879)",
   "steps_he": [
-   "לפתוח PowerShell ולהריץ: {{PYTHON}} {{MAIN}}/tools/vapid_secrets.py --set (מגבה קודם, לא מדפיס מפתח; ביטול: --undo)",
+   "לפתוח טרמינל במכונה שבה המפעל רץ (במחשב: PowerShell) ולהריץ: {{PYTHON}} {{MAIN}}/tools/vapid_secrets.py --set (מגבה קודם, לא מדפיס מפתח; ביטול: --undo)",
    "בטלפון (אפליקציה על מסך הבית): לפתוח את /console ולהקיש על כפתור ההתראות",
    "לוודא שמגיעה התראה על שאלה חדשה, ואז ללחוץ 'עשיתי'"
   ],
@@ -522,6 +535,18 @@
   "keep": "secret"
  },
  {
+  "slug": "credit-key-5699",
+  "project": "infra",
+  "issue": 5699,
+  "title_he": "לשלוח את מפתח ה-API לשרת כדי שמסלול הקרדיט יחזור (מפתח)",
+  "steps_he": [
+   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 5699"
+  ],
+  "check": "script-done:5699_credit_key.py",
+  "kind": "step",
+  "keep": "secret"
+ },
+  {
   "slug": "play-data-setup-5698",
   "project": "infra",
   "issue": 5698,
@@ -546,6 +571,20 @@
    "בסוף כתוב ALL PASSED; המפעל מופעל מחדש לדקה והכרטיס נסגר לבד"
   ],
   "check": "codex-set-up",
+  "kind": "step",
+  "keep": "account-click"
+ },
+ {
+  "slug": "agy-server-6183",
+  "project": "infra",
+  "issue": 6183,
+  "title_he": "להתקין את Antigravity בשרת ולהתחבר (כשיש לך מנוי)",
+  "steps_he": [
+   "להדביק ב-PowerShell וללחוץ Enter: ssh -t root@factory python3 -B ~factory/factory/a/tools/owner_scripts/6183_agy_server.py",
+   "באמצע תוצג כתובת: לפתוח בדפדפן, להתחבר לחשבון Google של המנוי ולהדביק את הקוד בחלון",
+   "בסוף כתוב ALL PASSED והכרטיס נסגר לבד. שום משימה לא רצה על Antigravity בגלל זה"
+  ],
+  "check": "agy-set-up",
   "kind": "step",
   "keep": "account-click"
  }

@@ -4,6 +4,7 @@ Checks (all from `gh pr view --json isDraft,labels,body,files,statusCheckRollup`
   1. no CI check of the PR has failed already (#2061: the runner waits for a pending `tools` check before this, runner.wait_tools_green; red = FIX at once)
   2. size cap: added+deleted lines, built index.html copies left out (config `precheck_max_lines`, default 6000; 0 = off)
   3. file rules: no node_modules / package*.json / tests/.tmp, and the two built index.html copies change together
+     In an added project's PR (#5832, pr["project"], set by runner.precheck_text) package*.json is allowed and `__tests__/`, `*.spec.*`, `*.test.*` are tests too
   4. the PR body names its issue (`Fixes #n` / `Closes #n` / `Refs #n`); an issue with a live or owner step in its Acceptance, or a `main-red` issue,
      must be named with `Refs`, never a closing word (#4037: only the runner, or main_red.py, closes it after that step)
   5. the PR carries no `blocked` label
@@ -11,7 +12,7 @@ Checks (all from `gh pr view --json isDraft,labels,body,files,statusCheckRollup`
   7. (#5282) a proof line in the PR body for each `## Acceptance` point of the issue (`new_fails`; LIVE points are proven after the merge)
   8. (#5904) the PR does not quietly test less (weakened.py: a deleted test file, a net loss of checks, a new skip), else a `Tests removed: <why>` line in the PR body,
      which the reviewer judges. Follows config `precheck_tests`: "log" (default: only recorded, stats event precheck_weak), "on" or "off".
-  6 and 7 follow config `precheck_new`: "log" (default: the would-be refusal is only recorded, stats event precheck_would), "on" (refused) or "off".
+  6 and 7 follow `precheck_files` and `precheck_proof`, each falling back to `precheck_new`: "log" (default: the would-be refusal is only recorded, stats event precheck_would), "on" (refused) or "off".
 #5349: when the only finding is a closing word where `Refs` is needed (rule 4), the runner rewrites the word itself (`refs_rewrite`) and reviews; no fix round.
 Config: `precheck = false` switches it off. `python3 tools/runner/precheck.py <pr-json-file> <issue>` or `--pr <n> <issue>` (#2455, the worker's own check) prints the result (exit 0 pass, 1 fail)."""
 import json, re, sys
@@ -24,6 +25,7 @@ from severity import FP_TOKEN
 
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names matched against a PR file list, nothing is read
 FORBIDDEN = re.compile(r"(^|/)node_modules/|(^|/)package(-lock)?\.json$|(^|/)tests/\.tmp/")
+FORBIDDEN_PROJECT = re.compile(r"(^|/)node_modules/|(^|/)tests/\.tmp/")      # #5832: an added project owns its package.json and lock file
 # #4359: a nameless STARTUP_FAILURE / CANCELLED entry is no red the worker can fix or even name (a run cancelled by the concurrency group): the fix round found
 # nothing to push and BLOCKED the issue ("pushed no new commit", #4291 #4331 #4336)
 NAMELESS_SKIP = {"STARTUP_FAILURE", "CANCELLED"}
@@ -54,11 +56,12 @@ def review_gate(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log", te
 
 def gate_logged(pr, issue, cfg, info, record, record_weak=None):
     """#5282: review_gate with the config's size cap and `precheck_new`; in log mode `record(rule names, text)` gets the would-be refusal of a head that is not waiting."""
-    new = cfg.get("precheck_new", "log")
+    new = cfg_new_mode(cfg)
     tests = cfg.get("precheck_tests", "log")
     gate, text = review_gate(pr, issue, cfg_max_lines(cfg), info=info, new=new, tests=tests)
     if tests == "log" and gate != "wait" and record_weak and (weak := weak_fails(pr)): record_weak(weak[0])
-    if new == "log" and gate != "wait" and (would := new_rules(pr, info)): record([k for k, _ in would], "; ".join(t for _, t in would))
+    if gate != "wait" and (would := findings_in_mode(pr, info, new, "log")):
+        record([k for k, _ in would], "; ".join(t for _, t in would))
     return gate, text
 
 def failed_names(pr):
@@ -96,23 +99,39 @@ _LIVE_ADVERB = r"\b(?:goes|went|shown|works|proven|seen|tested)\s+live\b|\b(?:is
 _PERSON = r"owner[- ](?:key )?(?:step|action)|(?<![-\w])phone(?![-\w])|real (?:card|device)"                 # an owner or phone step (#4222: never 'console-phone')
 STEP_RE = re.compile(rf"\blive(?:[- ]{_LIVE_NOUN}\b|:|{_LIVE_END})|{_LIVE_ADVERB}|\bproduction\b|{_PERSON}", re.I)   # never the adjective alone (`live tab`)
 
+SUITE_NAME = re.compile(r"`\w+(?:-\w+)* phone`")       # #6217: a CI suite name of oren2/tests/run.sh (`flow phone`): one word, hyphens allowed, only in backticks   # game-tree-ok: comment only
+
+def has_step(text):
+    """Pure: does the Acceptance text name a live, owner or phone step (STEP_RE)? A suite name in backticks (SUITE_NAME) is a name, never a step (#6217)."""
+    return bool(STEP_RE.search(SUITE_NAME.sub("`suite`", text or "")))
+
 def needs_refs(labels, body):
     """Pure (#4037): why the PR must say `Refs` (not Fixes/Closes) for this issue: '' = no reason. A `main-red` issue, or a point in its `## Acceptance` section
     that needs a live read or an owner/phone step: the merge must not close it, the runner closes it after that step (main_red.py for main-red)."""
     if "main-red" in (labels or []): return "the issue is main-red (main_red.py closes it when main is green)"
     m = re.search(r"(?ims)^##\s*Acceptance\b(.*?)(?=^##\s|\Z)", body or "")
     points = "\n".join(l for l in m[1].split("\n") if not FP_TOKEN.search(l)) if m else ""   # #5173: a rolling list keeps its review findings (fp: lines) here; a quoted word there is no step
-    return "an Acceptance point needs a live or owner step" if STEP_RE.search(points) else ""
+    return "an Acceptance point needs a live or owner step" if has_step(points) else ""
 
 # #5282: the size and proof rules. Pure text rules, no model.
 MAX_FILES = 10
 TEST_PATH = re.compile(r"(^|/)(tests?/|test_[^/]*$|[^/]*\.test\.m?js$)")
+PROJECT_TEST = re.compile(r"(^|/)(tests?/|__tests__/|test_[^/]*$|[^/]*[._](test|spec)\.\w+$)")      # #5832: the test names of an added project
 DOC_PATH = re.compile(r"(^|/)(docs|reports)/|\.md$")
 CANNOT_SPLIT = re.compile(r"(?im)^[ \t>*-]*Cannot split:\**[ \t]*[^\s*]")
-PROOF = re.compile(r"[\w./-]+\.(?:py|m?js|sh|md|toml|json|ya?ml|html|css|ps1)\b|\btest_\w+|LIVE-PROOF:")   # a test or a file
+PROOF = re.compile(
+    r"[\w./-]+\.(?:py|m?js|sh|md|toml|json|ya?ml|html|css|ps1|png|txt)\b|\btest_\w+"
+    r"|`(?:[\w.-]+/)+(?:[\w.-]+)?`"
+    r"|(?<![\w./-])(?:tools|oren2|docs|\.github|\.claude)/(?:[\w.-]+/)*[\w.-]+"
+)
 POINT = re.compile(r"^(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]*)?(.*\S)")                                  # a top-level item of the issue's Acceptance
 NUMBERED = re.compile(r"^[ \t]*(?:[-*|][ \t]*)?\**(?:(?:Acceptance|point)[ \t]*)?(\d+)\**[ \t]*[.):|]", re.I)   # `1. x`, `- 1) x`, `| 1 | x |`
 NAMED = re.compile(r"^[ \t]*(?:[-*][ \t]*)?\**Acceptance[ \t]+(\d+)\b", re.I)                                  # `Acceptance 1: x`, anywhere in the body
+ACCEPTANCE_HEADING = re.compile(r"^[ \t]*(?:#+[ \t]*)?\**Acceptance\b(?![ \t]+\d)", re.I)
+LIVE_PROOF = re.compile(r"\bLIVE-PROOF:[ \t]*\S", re.I)
+STANDALONE_LIVE_PROOF = re.compile(r"^[ \t]*(?:[-*][ \t]+)?\**LIVE-PROOF:[ \t]*[^\s*]", re.I)
+SAME_PROOF = re.compile(r"\bsame[ \t]+(?:test(?:[ \t]*/[ \t]*file)?|file)\b", re.I)
+RELATED = re.compile(r"^[*_ \t]*Related(?:[*_ \t]*:|[ \t]+(?:issues?\b|#))", re.I)
 PROOF_HOW = "write under an `Acceptance:` heading one numbered line per point (`1. <test or file>`)"
 
 def acceptance_points(body):
@@ -120,30 +139,62 @@ def acceptance_points(body):
     m = re.search(r"(?ims)^##\s*Acceptance\b[^\n]*$(.*?)(?=^##\s|\Z)", body or "")
     return [p[1] for l in (m[1].split("\n") if m else []) if not FP_TOKEN.search(l) and (p := POINT.match(l))]
 
-def proven(pr_body):
+def proven(pr_body, point_numbers=()):
     """Pure: the point numbers that have a proof (a test or a file) in the PR body."""
     out, inside, num = set(), False, None
-    for line in (pr_body or "").split("\n"):
-        if re.match(r"[ \t]*(?:#+[ \t]*)?\**Acceptance\b(?![ \t]+\d)", line, re.I): inside, num = True, None; continue
-        if line.startswith("#"): inside, num = False, None; continue
+    standalone_live = 0
+    for line in (pr_body or "").splitlines():
+        if STANDALONE_LIVE_PROOF.match(line):
+            standalone_live += 1
+            num = None
+            continue
+        if heading := ACCEPTANCE_HEADING.match(line):
+            inside, num = True, None
+            if PROOF.search(SAME_PROOF.sub("", line[heading.end():])):
+                out.update(point_numbers)
+            continue
+        if line.lstrip().startswith("#"):
+            inside, num = False, None
+            continue
         m = NAMED.match(line) or (NUMBERED.match(line) if inside else None)
-        if m: num = int(m[1])
-        elif not line[:1].isspace(): num = None          # only an indented line continues its point
-        if num is not None and PROOF.search(line): out.add(num)
+        live = LIVE_PROOF.search(line)
+        if m:
+            num = int(m[1])
+            evidence = line[m.end():]
+        elif not line.strip():
+            continue
+        elif num is not None and (line[:1].isspace() or live):
+            evidence = line
+        else:
+            num = None
+            continue
+        same = SAME_PROOF.search(evidence)
+        if PROOF.search(SAME_PROOF.sub("", evidence)) or live or (same and any(i < num for i in out)):
+            out.add(num)
+    out.update([i for i in point_numbers if i not in out][:standalone_live])
     return out
 
 def new_rules(pr, info=None):
     """Pure (#5282): [(rule name, failure line)] of the size and proof rules; [] = pass. No issue info = no proof rule."""
     out, body = [], pr.get("body") or ""
     paths = [f.get("path") or "" for f in pr.get("files") or [] if isinstance(f, dict)]
-    n = sum(1 for p in paths if p not in BUILT and not TEST_PATH.search(p) and not DOC_PATH.search(p))
+    test_path = PROJECT_TEST if pr.get("project") else TEST_PATH
+    n = sum(1 for p in paths if p not in BUILT and not test_path.search(p) and not DOC_PATH.search(p))
     if n > MAX_FILES and not CANNOT_SPLIT.search(body):
         out.append(("files", f"PR changes {n} files (cap {MAX_FILES}; tests, docs and built files not counted): split it, or add one line `Cannot split: <why>` to the PR body"))
-    have = proven(body)
-    missing = [f"{i} ({t[:60].rstrip()})" for i, t in enumerate(acceptance_points((info or {}).get("body")), 1)
-               if i not in have and not t.lstrip("*_ ").startswith("LIVE") and not STEP_RE.search(t)]
+    points = {i: t for i, t in enumerate(acceptance_points((info or {}).get("body")), 1)
+              if not RELATED.match(t) and not t.lstrip("*_ ").startswith("LIVE") and not has_step(t)}
+    have = proven(body, points)
+    missing = [f"{i} ({t[:60].rstrip()})" for i, t in points.items() if i not in have]
     if missing: out.append(("proof", f"no proof line (a test or a file) for Acceptance point {', '.join(missing)}: {PROOF_HOW}"))
     return out
+
+NEW_RULES = ("files", "proof")
+
+def findings_in_mode(pr, info, modes, mode):
+    """Select findings for a single mode. A legacy string applies to both rules."""
+    active = {rule for rule in NEW_RULES if (modes if isinstance(modes, str) else modes[rule]) == mode}
+    return [(rule, line) for rule, line in new_rules(pr, info) if rule in active] if active else []
 
 def new_fails(pr, info=None): return [line for _, line in new_rules(pr, info)]
 
@@ -166,10 +217,10 @@ def with_test_files(n, pr, repo, call, cfg=None):
     try: return {**pr, "test_files": pr_rest._pages(call, f"repos/{repo}/pulls/{n}/files")}
     except (OSError, ValueError, TypeError): return pr
 
-def would_counts(events, since):
+def would_counts(events, since, rules=NEW_RULES):
     """Pure (#5282): the log-mode record since `since` -> (PRs with a would-be refusal, {rule: PRs}); each PR counts once per rule."""
-    seen = {(e.get("pr"), r) for e in events if e.get("event") == "precheck_would" and e.get("ts", 0) >= since for r in e.get("rules") or []}
-    return len({p for p, _ in seen}), {r: sum(1 for _, x in seen if x == r) for r in ("files", "proof")}
+    seen = {(e.get("pr"), r) for e in events if e.get("event") == "precheck_would" and e.get("ts", 0) >= since for r in e.get("rules") or [] if r in rules}
+    return len({p for p, _ in seen}), {r: sum(1 for _, x in seen if x == r) for r in rules}
 
 def check(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log", tests="log"):
     """Pure: pr = `gh pr view --json ...` dict -> list of one-line failures ([] = pass). info (#4037) = {labels: [names], body} of the issue, or None (unknown)."""
@@ -181,7 +232,8 @@ def check(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log", tests="l
     lines = sum(f.get("additions", 0) + f.get("deletions", 0) for f in files if f.get("path") not in BUILT)
     if max_lines and lines > max_lines: out.append(f"PR too big: {lines} changed lines (cap {max_lines}); split it")
     paths = [f.get("path") or "" for f in files]
-    nope = [p for p in paths if FORBIDDEN.search(p)]
+    project = pr.get("project")          # #5832
+    nope = [p for p in paths if (FORBIDDEN_PROJECT if project else FORBIDDEN).search(p)]
     if nope: out.append("files that must not be committed: " + ", ".join(nope[:5]))
     if sum(p in BUILT for p in paths) == 1: out.append("only one of oren2/index.html and oren2/cf/public/index.html changed: run build_talents.py and commit both")   # game-tree-ok: message text only
     if issue is not None:
@@ -189,11 +241,12 @@ def check(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log", tests="l
         why = needs_refs(info.get("labels"), info.get("body")) if info else ""
         if not link(r"fix(?:es)?|close[sd]?|resolve[sd]?|refs?|part\s+of"): out.append(f"the PR body has no `Fixes #{issue}` line")
         elif why and link(r"fix(?:es|ed)?|close[sd]?|resolve[sd]?"): out.append(f"the PR body closes #{issue} but {why}: write `Refs #{issue}` (no Fixes / Closes / Resolves); the runner closes it after that step (#4037)")
-    code = [p for p in paths if re.search(r"\.(py|js)$", p) and p not in BUILT and not re.search(r"(^|/)(tests?/|test_[^/]*$|[^/]*\.test\.js$)", p)]
-    if code and not any(re.search(r"(^|/)(tests?/|test_[^/]*$|[^/]*\.test\.js$)", p) for p in paths):
+    is_test = (PROJECT_TEST if project else re.compile(r"(^|/)(tests?/|test_[^/]*$|[^/]*\.test\.js$)")).search
+    code = [p for p in paths if re.search(r"\.(py|js)$", p) and p not in BUILT and not is_test(p)]
+    if code and not any(is_test(p) for p in paths):
         out.append("no test in the PR: code changed (" + ", ".join(code[:3]) + ") and no test file; add the test that fails without the change (#2879)")   # the commonest first-FIX reason is a missing test
     if any((l.get("name") if isinstance(l, dict) else l) == "blocked" for l in pr.get("labels") or []): out.append("the PR has the `blocked` label")
-    if new == "on": out += new_fails(pr, info)
+    out += [line for _, line in findings_in_mode(pr, info, new, "on")]
     if tests == "on": out += weak_fails(pr)
     return out
 
@@ -245,7 +298,7 @@ def run(pr, issue, cfg=None, info=None):
     """-> None when the pre-check passes or is off (the review starts as before), else the FIX text."""
     cfg = cfg or {}
     if cfg.get("precheck", True) is False: return None
-    fails = check(pr, issue, int(cfg.get("precheck_max_lines", DEFAULT_MAX_LINES)), info, cfg.get("precheck_new", "log"), cfg.get("precheck_tests", "log"))
+    fails = check(pr, issue, int(cfg.get("precheck_max_lines", DEFAULT_MAX_LINES)), info, cfg_new_mode(cfg), cfg.get("precheck_tests", "log"))
     return verdict_text(fails) if fails else None
 
 def cfg_max_lines(cfg=None):
@@ -254,9 +307,10 @@ def cfg_max_lines(cfg=None):
     except Exception: return DEFAULT_MAX_LINES
 
 def cfg_new_mode(cfg=None):
-    """#5282: `precheck_new` of the CLI; unreadable config = log."""
-    try: return _cfg(cfg).get("precheck_new", "log")
-    except Exception: return "log"
+    """#5282: independent modes, with the original switch as the fallback."""
+    try: cfg = _cfg(cfg)
+    except Exception: cfg = {}
+    return {rule: cfg.get(f"precheck_{rule}", cfg.get("precheck_new", "log")) for rule in NEW_RULES}
 
 def cfg_tests_mode(cfg=None):
     """#5904: `precheck_tests` of the CLI; unreadable config = log."""
@@ -284,7 +338,7 @@ def main(argv):
     mode, tests = cfg_new_mode(), cfg_tests_mode()
     f = check(pr, issue, cfg_max_lines(), info=info, new=mode, tests=tests)
     if tests == "log": print("".join(f"log mode, not refused yet (#5904): {x}\n" for x in weak_fails(pr)), end="")
-    if mode == "log": print("".join(f"log mode, not refused yet (#5282): {x}\n" for x in new_fails(pr, info)), end="")
+    print("".join(f"log mode, not refused yet (#5282): {line}\n" for _, line in findings_in_mode(pr, info, mode, "log")), end="")
     print("pre-check: pass" if not f else "pre-check: FAIL\n- " + "\n- ".join(f)); return 1 if f else 0
 
 def issue_info(issue, gh=None, repo=""):

@@ -87,16 +87,16 @@ function clearQ(){if(Q){Q.timers.forEach(clearTimeout);Q.timers=[];}}
    reads alone = the text's 🔊 shows only after a wrong answer, never read by itself */
 T.rdQ=(q,card,o)=>{clearQ();decorateAll();const target=o&&o.read&&!q.play?card.querySelector('.sent')||card.querySelector('.bigw'):null;
   Q={q,card,heard:false,answered:false,timers:[],target};if(!Q.target)return;const m=RH().m;
-  if(m==='read'){const t=T.spk(target.textContent.replace(/🔊/g,' '));if(t&&!T.plainHe(O.sayNow||'').includes(T.plainHe(t)))O.sayNow=t+' '+(O.sayNow||'');return;}
-  const text=target.textContent.replace(/🔊/g,'');
-  const tt=T.plainHe(text).replace(/\s+/g,' ').trim();
-  if(tt&&O.sayNow){
-    let ns=T.plainHe(O.sayNow).replace(/\s+/g,' ');
-    // The quiz can already have converted its prompt to full spelling.
-    const full=fs(text).trim();
-    if(full&&full!==tt)ns=ns.split(full).join(' ');
-    ns=ns.split(tt).join(' ').trim();
-    O.sayNow=/[א-ת]/.test(ns)?ns:'';
+  /* #6112 read to him: the text to read is said once, before its question. With no q.say the line is the card itself and holds it already. The author's own q.say holds it only
+     when the whole line is that text (a story question): compared without ו/י, the plain spelling on the screen may differ in them from the voice's; never searched by its letters. */
+  if(m==='read'){const bone=s=>nw(s).join(' ').replace(/[וי]/g,'');if(q.say&&bone(q.say)!==bone(target.textContent))O.sayNow=T.spk(target.textContent.replace(/🔊/g,' '))+' '+(O.sayNow||'');return;}
+  /* #6105 the text to read is taken out where it stands, never by searching its letters (אִי is also inside אֵיזוֹ): with no q.say the line is the card itself, said again
+     without that element; the author's own q.say never holds it, except when the question itself is the text to read (a story question): then nothing of it is said.
+     Whatever is before and after the question's line (a story line, the answers) stays as it is. */
+  if(O.sayNow){const line=q.say||fs(q.pr),k=O.sayNow.indexOf(line);let rest=q.say;
+    if(!q.say){const c=document.createElement('template');c.innerHTML=q.pr;c.content.querySelector(target.matches('.sent')?'.sent':'.bigw').remove();rest=fs(c.innerHTML);if(window.__nikKeep)window.__nikKeep(rest,c.innerHTML,'\u2064');}
+    else if(nw(q.say).join(' ')===nw(target.textContent).join(' '))rest='';
+    if(k>=0){const ns=(O.sayNow.slice(0,k)+rest+O.sayNow.slice(k+line.length)).replace(/\s+/g,' ').trim();O.sayNow=/[א-ת]/.test(ns)?ns:'';}
   }
   if(m==='alone'){Q.target.classList.add('rdhide');return;}
   const lv=level(),btn=Q.target.querySelector('.rdb');if(lv===3)return;
