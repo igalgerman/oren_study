@@ -110,6 +110,30 @@ const STUB = () => {
     ok(`#6026 ${mode}: initial prompt for ${full}`, said.includes('איזו תמונה מתאימה למילה?') &&
       (mode === 'read' ? said.includes(full) : !said.includes(full) && !said.includes(bare)), said);
   }
+  // #6105 every bank word, sentence and story question through the real quiz: the text to read is not said, the rest of the question is said whole
+  const cut = await p.evaluate(() => {
+    const O = window.OREN, T = window.TAL, R = window.READBANK2, ASK = 'איזו תמונה מתאימה למילה?', q0 = T.quiz;
+    window.__fast = true; let key = 0;   /* no screen-change animation: 600 questions in ~2 s */
+    const flat = s => window.__fullSpell(s).replace(/[^א-ת0-9]+/g, ' ').trim();
+    /* one question; its answers are pictures, so sayNow is the question alone */
+    const said = (id, q) => { T.quiz({ id, title: 'x', bg: 'city', back: () => {}, n: 1, gen: () => Object.assign({ opts: ['🐦', '🛏️'], ans: 0, cls: 'picb', key: 'w' + key++ }, q) }); return O.sayNow; };
+    /* the real "picture for the word" question, with its word swapped for each word of the bank */
+    let real = null; T.quiz = o => { for (let i = 0; i < 20 && !(real && /class="bigw"/.test(real.pr)); i++) real = o.gen(9); }; try { window.TAL.ACT['read-wp'].run(() => {}); } finally { T.quiz = q0; }
+    const words = [...new Set([...R.words, ...T.WORDS].map(w => w.w))], bad = [], S = R.sentences, st = R.stories.flatMap(x => x.q.map(q => q[1])), old = T.STORIES.flatMap(x => x.q.map(q => q[0]));
+    O.save.set.rh = { m: 'alone' }; said('read-wp', { pr: real.pr });   /* takes the goal line of the mission opened above */
+    for (const w of words) { const s = window.__fullSpell(said('rb2-wp-1', { pr: real.pr.replace(/(<div class="bigw">)[^<]*/, (m, a) => a + w) })); if (s !== ASK) bad.push(w + ' -> ' + s); }
+    for (const x of S) { const s = flat(said('rb2-sent-1', { pr: `<div class="sent">${x.t}</div><div class="qq">${x.q}</div>`, say: T.spk(x.q) })); if (s !== flat(x.q)) bad.push(x.t + ' -> ' + s); }
+    /* in a story the question itself is the text to read: nothing of it is said */
+    for (const x of st) { const s = flat(said('rb2-st-1', { pr: `<div class="sent">${x}</div>`, say: T.spk(x) })); if (s) bad.push(x + ' (story) -> ' + s); }
+    for (const x of old) { const s = flat(said('story-0', { pr: `<div class="sent">${x}</div>` })); if (s) bad.push(x + ' (story) -> ' + s); }
+    const named = ['try', 'alone'].flatMap(m => { O.save.set.rh = { m }; return ['אִי', 'תְּמוּנָה'].map(w => [m, w, window.__fullSpell(said('read-wp', { pr: `<div class="bigw">${w}</div><div class="qq">אֵיזוֹ תְּמוּנָה מַתְאִימָה לַמִּלָּה?</div>` }))]); });
+    /* the story line before the question keeps its own words too */
+    O.save.set.rh = { m: 'alone' }; window.FRIEND.goal('נִמְצָא אִי בַּיָּם.'); const lead = window.__fullSpell(said('read-wp', { pr: '<div class="bigw">אִי</div><div class="qq">אֵיזוֹ תְּמוּנָה מַתְאִימָה לַמִּלָּה?</div>' }));
+    window.__fast = false; return { ASK, bad, named, lead, n: [words.length, S.length, st.length, old.length] };
+  });
+  for (const [m, w, s] of cut.named) ok(`#6105 ${m}: the word ${w} is not said and the question is whole`, s === cut.ASK, s);
+  ok('#6105 every bank word and sentence: not said, the rest of the question whole', cut.n.every(x => x > 20) && !cut.bad.length, cut.n + ' | ' + cut.bad.length + ' broken: ' + cut.bad.join(' | '));
+  ok('#6105 a story line before the question keeps its words', cut.lead.includes('נמצא אי בים') && cut.lead.endsWith(cut.ASK), cut.lead);
   ok('no JS errors', !errs.length, errs.slice(0, 3).join(' | '));
   await stories(b);
   await ownWords(b);
