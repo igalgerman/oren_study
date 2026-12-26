@@ -457,6 +457,14 @@ function fakeD1() {
       DL.begin(id); const c = DL.cur(); c.t = Date.now() - 600000; vis('hidden'); c.h0 -= 500000; vis('visible'); const d = c.d; DL.end('c', 3); delete document.visibilityState;
       const e = DL.rows(d).filter(x => x[1] === id && x[6] === 'c')[0]; return { sc: e && e[7] && e[7].sc, e }; });
     ok('#1528 time in a mission leaves out the time the tab was hidden', r.sc >= 95 && r.sc <= 110, JSON.stringify(r)); }
+  // #6115 the end event of a mission says the same seconds as its log line: hidden time is left out of both (finished, left, skipped; also ended while still hidden)
+  { const r = await p.evaluate(() => { const DL = window.DAYLOG, O = window.OREN, id = window.TAL.dailyPool()[0], out = []; if (DL.cur()) DL.end('b');
+      const vis = v => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); };
+      const tr = O.track; let got = []; O.track = (k, d) => { got.push({ k, ...d }); return tr.call(O, k, d); };
+      for (const [o, still] of [['c', 0], ['q', 0], ['k', 0], ['q', 1]]) { got = []; DL.begin(id); const c = DL.cur(); c.t = Date.now() - 600000; vis('hidden'); c.h0 -= 500000; if (!still) vis('visible'); DL.end(o, 0);
+        const ev = got.filter(e => /^(mdone|mleft|mskip)$/.test(e.k) && e.m === id), ln = O.save.alog[c.d].e.slice(-1)[0]; out.push({ o, still, n: ev.length, ev: ev[0] && ev[0].sec, line: ln[7] && ln[7].sc }); }
+      O.track = tr; delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')); return out; });
+    ok('#6115 the end event (mdone, mleft, mskip) has the same seconds as the log line, without the hidden time', r.length === 4 && r.every(x => x.n === 1 && x.ev === x.line && x.ev >= 95 && x.ev <= 110), JSON.stringify(r)); }
   // #838 end screens: finale -> one pathend, time-up -> one timeup (each once per showing)
   { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); const cnt = k => O.evBuf().filter(e => e.k === k);
       T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; const d = T.dailyEnsure(); d.t = T.dailyPool().slice(0, 3); d.done = d.t.map(() => 1); d.claimed = 0; d.bs = 0; d.ch = 'math'; T.home(); await sl(300);
