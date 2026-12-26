@@ -719,7 +719,7 @@
    "kind": "owner-only",
    "reason": "settings",
    "added": "2026-12-26T09:20:00Z",
-   "note": "#6183: sets up the Antigravity CLI on the server under its own user and logs it in, run as root over ssh (its to-do card has the command; --check, --undo); not run by agents or by owner_run"
+   "note": "#6183: sets up the Antigravity CLI on the server under its own user and logs it in, #6184: and locks its rules and hook, run as root over ssh (its to-do card has the command; --check, --undo); not run by agents or by owner_run"
   },
   {
    "id": "6177",

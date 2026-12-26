@@ -1,5 +1,5 @@
 """#6183: the Antigravity setup owner script with a fake machine: --check changes nothing and shows the AI credit state, a run makes every piece in
-order (settings only after the check passes), a second run does nothing, a login lost or not on disk is asked again, --undo takes back (also a stopped run), no root / unknown flag = nothing."""
+order (settings only after the check passes), a second run does nothing, a login lost or not on disk is asked again, --undo takes back (also a stopped run); #6184 the rules are locked last; no root / unknown flag = nothing."""
 import contextlib, hashlib, importlib.util, io, json, os, sys, tarfile, tempfile
 from pathlib import Path
 
@@ -26,7 +26,7 @@ class Box:
         self.calls.append(a)
         if a[:2] == ["getent", "passwd"]: return (0, f"{a[2]}:x:1:1::{self.users[a[2]]}:/bin/bash\n") if a[2] in self.users else (2, "")
         if a[0] == "id": return 0, self.groups
-        if a[0] == "useradd": self.users[a[-1]] = f"/home/{a[-1]}"
+        if a[0] == "useradd": self.users[a[-1]] = f"/home/{a[-1]}"; (self.root / "home" / a[-1]).mkdir()
         if a[0] == "install": Path(a[-1]).mkdir(parents=True, exist_ok=True)
         if a[0] == "runuser":
             assert a[1:4] == ["-u", "factory", "--"] and a[-2].endswith("agy_launch.py"), a
@@ -52,7 +52,7 @@ class Box:
 
 CHANGES = ("useradd", "usermod", "install", "chown", "chmod", "visudo")
 b = Box(); rc, out = b.go("--check")
-assert rc == 0 and out.count("WOULD") == 4 and "CHECK only" in out and not b.files() and not any(c[0] in CHANGES or c[0] == "runuser" for c in b.calls), out
+assert rc == 0 and out.count("WOULD") == 5 and "CHECK only" in out and not b.files() and not any(c[0] in CHANGES or c[0] == "runuser" for c in b.calls), out
 
 # a failing check: no agy.json, so agy stays off
 b = Box(passes=False); rc, out = b.go(); assert rc == 1 and "FAIL" in out and not (b.priv / "agy.json").exists(), out
@@ -77,7 +77,11 @@ for kept, asked in ((False, True), (True, False)):
     rc, out = b.go(); assert rc == 0 and ("login" in b.modes()) == asked, (kept, b.modes(), out)
 
 b = Box(); rc, out = b.go(); assert rc == 0 and "ALL PASSED" in out and "AI credit overages off" in out, out
-assert b.modes() == ["credits-off", "status", "login", "check"], b.modes()
+assert b.modes() == ["credits-off", "status", "login", "check", "check"], b.modes()
+# #6184 the rules, the hook and the settings are written and locked last, and agy is checked again with them (that no other user can change them: test_agy_safety.py)
+g = b.root / "home/agy/.gemini"; rules = {f: (g / f).read_text() for f in ("config/hooks.json", "config/config.json", "antigravity-cli/settings.json")}
+assert "/opt/agy/guard/hook" in rules["config/hooks.json"] and "command(sudo)" in rules["antigravity-cli/settings.json"] and "read_file(/home/agy/.ssh)" in rules["antigravity-cli/settings.json"]
+assert ["chown", "-h", "root:agy", str(g / "config")] in b.calls and all(d.stat().st_mode & 0o7777 == 0o1770 for d in (g.parent, g, g / "config", g / "antigravity-cli")) and json.loads((b.root / S.STATE).read_text())["locked"]
 exe = b.root / "opt/agy/1.9.0/agy"; assert exe.read_bytes() == b"PROG" and exe.stat().st_mode & 0o777 == 0o755
 assert ["chown", "-R", "factory:factory", str(exe.parent)] in b.calls and ["useradd", "-m", "-s", "/bin/bash", "agy"] in b.calls
 assert (b.root / S.SUDOERS).read_text() == "factory ALL=(agy) NOPASSWD: ALL\n" and json.loads((b.priv / "agy.json").read_text())["user"] == "agy"
@@ -90,9 +94,24 @@ for argv in ((), ("--check",)):
 b.credits = "on"; rc, out = b.go("--check"); assert "AI credit overages on" in out and "WOULD" in out and b.credits == "on", out
 rc, out = b.go(); assert rc == 0 and b.credits == "off" and "login" not in b.modes(), out
 b.logged = False; rc, out = b.go(); assert rc == 0 and "login" in b.modes(), out
+# other rules in a newer version: a run writes them again
+(g / "config/hooks.json").write_text("old"); rc, out = b.go("--check"); assert "WOULD" in out and "locked" in out and (g / "config/hooks.json").read_text() == "old", out
+rc, out = b.go(); assert rc == 0 and (g / "config/hooks.json").read_text() == rules["config/hooks.json"], out
+# agy does not work with the locked files: they are taken back, the ones from before are there again
+c = Box(); fake2, seen = c.run, []
+def second_fails(a, show=False):
+    if a[-1] == "check": seen.append(1)
+    return (1, "FAIL agy") if a[-1] == "check" and len(seen) == 2 else fake2(a, show)
+def with_old(a, show=False):
+    r = second_fails(a, show)
+    if a[0] == "useradd": (c.root / "home/agy/.gemini/config").mkdir(parents=True); (c.root / "home/agy/.gemini/config/config.json").write_text("mine")
+    return r
+c.run = with_old; rc, out = c.go(); assert rc == 1 and "taken back" in out and (c.root / "home/agy/.gemini/config/config.json").read_text() == "mine" and not (c.root / "home/agy/.gemini/config/hooks.json").exists(), out
+assert "locked" not in json.loads((c.root / S.STATE).read_text())
 b.busy = True; was = b.files(); rc, out = b.go(); assert rc == 1 and "run is going" in out and b.files() == was; b.busy = False
 
 rc, out = b.go("--undo"); assert rc == 0 and "Undone" in out and "logged out" in out and not b.logged, out
+assert "lock is taken back" in out and not any((g / f).exists() for f in rules) and g.stat().st_mode & 0o7777 == 0o750
 assert not (b.root / S.SUDOERS).exists() and not (b.priv / "agy.json").exists() and (b.priv / "agy.json.off").exists() and exe.exists()
 rc, out = b.go("--undo"); assert rc == 0 and "Nothing changed" in out, out
 
