@@ -20,6 +20,7 @@ IDLE_S = 300
 STEP_S = 10
 RETIRED_STEP_S = 30               # #5847: a retired poller takes no pick, so it loops slower (its lane threads keep their own grid)
 PASS_END_S = 60                   # #3144: a retired poller whose every run is past review PASS (holds no lane) ends after this long, so it frees its window name, but only when every run is handed over (head has PASS and TEST: PASS: only the merge wait left; re-queued at step merge)
+AWAY_ASK_S = 60                   # #6061: a poller whose machine does not hold the control block asks again this often while its last lanes run
 RETIRE_RETRY_S = 60               # #3000: a retired poller with a queued pick and no live primary poller tries the replacement start again this often
 DRAIN_MAX_S = 180                 # #2878: a poller asked to restart takes no new pick for at most this long; then it retires and a poller on the new code takes the queue
 MISMATCH = (TypeError, AttributeError, ImportError, NameError)   # #1195: what a half-reloaded code base throws
@@ -151,12 +152,13 @@ def aligned_sleep(s, clock=time.time, sleep=time.sleep):
     """Sleep up to the next multiple of s on the wall clock: every lane thread wakes at the same moment (one shared poll)."""
     sleep(s - clock() % s or s)
 
-def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle_s=IDLE_S, step_s=STEP_S, start=None, alive=None, on_retire=None, log=None, post_pass=None, hand_over=None, heavy=None):
+def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle_s=IDLE_S, step_s=STEP_S, start=None, alive=None, on_retire=None, log=None, post_pass=None, hand_over=None, heavy=None, placed=None):
     """The poller loop. process(issue) -> result text (runs the whole cloud lane); done(n, result) logs it and starts a pass.
     start(fn) runs fn in the background (a thread; tests run it inline). -> number of lanes served.
     #2878: asked to restart, it drains (no new pick) for DRAIN_MAX_S; with a pick still queued after that it RETIRES: its state moves to lanes.<pid>.json,
     on_retire() starts the poller on the new code (which takes the queue), and it only finishes its running lanes. Never two pollers on one issue.
-    #5847: heavy() True asks for a restart when fewer than two retired pollers are alive. With both retirement slots occupied, keep taking picks."""
+    #5847: heavy() True asks for a restart when fewer than two retired pollers are alive. With both retirement slots occupied, keep taking picks.
+    #6061: placed() -> '' or why this machine does not hold the control block (runner.not_here), asked before every pick: away = no new pick and no replacement poller; it ends once its running lanes finish, the picks stay queued."""
     pid = pid or os.getpid()
     alive = alive or _alive
     start = start or (lambda fn: threading.Thread(target=fn, daemon=True).start())
@@ -180,6 +182,17 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
         if why and log:
             try: log(f"lanes: poller {pid} retired, replacement poller NOT started ({why}); retrying in {RETIRE_RETRY_S} s")
             except Exception: pass
+    away_at, away_why = [None], [""]
+    def away():
+        """#6061: '' or why this machine may not take a pick now. A yes is never kept: the block may move between two picks."""
+        if not placed: return ""
+        if away_why[0] and clock() - away_at[0] < AWAY_ASK_S: return away_why[0]
+        why, was = placed(), away_why[0]
+        away_at[0], away_why[0] = clock(), why
+        if bool(why) != bool(was) and log:
+            try: log(f"lanes: poller {pid} takes no new pick: {why}" if why else f"lanes: poller {pid} takes picks again: this machine holds the control block")
+            except Exception: pass
+        return why
     said_heavy = [False]
     def too_heavy():
         if not heavy or not heavy() or retired_count(runs, alive) >= 2: return False
@@ -214,16 +227,17 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
             request_restart(runs, pid, clock())
         if draining and not retired[0] and queued(runs):            # #2878: ...but not longer than DRAIN_MAX_S for a waiting pick
             info = restart_info(runs)
-            if info and info[0] == pid and clock() - info[1] >= DRAIN_MAX_S:
+            if info and info[0] == pid and clock() - info[1] >= DRAIN_MAX_S and not away():
                 retired[0] = True; save()
                 if on_retire: try_retire()
-        elif retired[0] and on_retire and queued(runs) and not primary_alive(runs, alive) and last_try[0] is not None and clock() - last_try[0] >= RETIRE_RETRY_S:
+        elif retired[0] and on_retire and queued(runs) and not primary_alive(runs, alive) and last_try[0] is not None and clock() - last_try[0] >= RETIRE_RETRY_S and not away():
             if last_ans[0] is not None and log:                     # #3000: the start answered ok but no poller came up: one line per retry
                 try: log(f"lanes: poller {pid}: previous replacement start answered {last_ans[0]} but no primary poller is live after {RETIRE_RETRY_S} s; retrying")
                 except Exception: pass
             try_retire()                                            # #3000: nobody took the queue: try the start again
         others = running_of(runs, alive, exclude=pid)               # #2878: an issue another (retired) poller still runs is never started a second time
-        for issue in ([] if draining else queued(runs)):
+        moved = "" if draining or not queued(runs) else away()          # #6061
+        for issue in ([] if draining or moved else queued(runs)):
             n = int(issue["number"])
             with lock:
                 if n in running or n in others: continue    # its earlier run is still ending (a #364 stop): start it after that
@@ -251,10 +265,10 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
                         try: log(f"lanes: retired poller {pid} ends: its {len(mine)} run(s) are past review PASS and hold no lane; handed over (PASS + TEST: PASS, re-queued at step merge) (#3144)")
                         except Exception: pass
                     jr("exit", "retired: only post-PASS runs left"); clear_state(runs, pid); return served
-        if draining and not busy:                   # the queued picks stay queued: the next pass starts a poller on the new code
+        if (draining or moved) and not busy:                   # the queued picks stay queued: the next pass starts a poller on the new code
             info = restart_info(runs)
             if not info or info[0] == pid: _restart(runs).unlink(missing_ok=True)
-            jr("exit", "over its memory limit (#5847), lanes finished" if said_heavy[0] else "restart: asked to exit on old code, lanes finished"); clear_state(runs, pid); return served
+            jr("exit", "over its memory limit (#5847), lanes finished" if said_heavy[0] else f"moved: {moved}" if moved else "restart: asked to exit on old code, lanes finished"); clear_state(runs, pid); return served
         if busy or queued(runs): idle_since = clock()
         elif clock() - idle_since >= idle_s:
             jr("exit", "idle: nothing to do"); clear_state(runs, pid)

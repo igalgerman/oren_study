@@ -79,6 +79,7 @@ The role groups are the control block (the four roles, runner, merges, watchdog)
 4. `python3 tools/runner/placement.py` on each machine shows what it holds, and why not.
 
 - If the record cannot be read or is not the same as the settings, the machine starts and merges nothing for that group and raises one alarm.
+- A lanes poller that runs when the control block moves takes no new pick there; it ends after its running lanes (#6061). The board shows Codex as held by another machine.
 - Also with the three names empty: a machine whose names are empty starts nothing while the record names a holder.
 - Single owner-task workers on another machine, without a split: `docs/agents/two-machines.md`, "Workers on another machine".
 - `switch.py` moves a factory that is not split. Back to not split:

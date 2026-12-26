@@ -200,12 +200,35 @@ P.load_cfg, P.read_record = (lambda: cfg("server", moved)), (lambda: json.dumps(
 W.turn(); W.fast_pass(); assert ticks and "board_tick" in steps
 # a machine that holds only the owner-task workers looks after them: their check and their context restart; its alarms go over the link to the orchestrator
 ticks.clear(); steps.clear(); real_bg, W.bg_step = W.bg_step, lambda name, fn, *a, **k: steps.append(name)
-on("server", split); W.turn(); assert not ticks and steps == ["codex_fix_tick", "ghcache_tick", "owner_task_tick", "windows", "handoff_tick"], steps
+on("server", split); W.turn(); assert not ticks and steps == ["codex_fix_tick", "ghcache_tick", "owner_task_tick", "stuck_ladder_tick", "windows", "handoff_tick"], steps
 over, real_send = [], msg.send; msg.send = lambda frm, to, kind, text, **k: over.append((to, kind)) or {"rc": 0}
 real_raise, alerts.raise_alarm = alerts.raise_alarm, lambda *a, **k: over.append(k["orch_state"]) or k["tell"]("x")
 hc_calls.clear(); W.alarm("OWNER-WORKER-IDLE", "#9", "idle"); W._send_to("orchestrator", "a failed restart")
 assert over == ["live", ("orchestrator", "ALARM"), ("orchestrator", "ALARM")] and not hc_calls, (over, hc_calls)
 msg.send, alerts.raise_alarm, W.bg_step = real_send, real_raise, real_bg
+# #6061: its stuck ladder is the real one, for its workers only: the first action on an idle worker's tab; what belongs to the control block (PRs, labels, cards, roles, passes) is not even read
+import stuck_wire as SW, stuck_ladder as SL
+kept_sw, kept_dry = (SW.acts, SW.note_on_item, SW.pr_rows, SW.label_state), R.DRY; R.DRY = False
+def ladder():
+    """One pass of the real turn's ladder step for an idle worker with open items -> what it read and did."""
+    on("server", split); now = __import__("time").time(); did = []
+    (R.RUNS / "owner_task.json").write_text(json.dumps({"workers": [{"issue": 9, "where": "local", "state": "running"}]}), encoding="utf-8")
+    (R.RUNS / "working.json").write_text(json.dumps({"at": now, "n": 0, "ready": 5, "ready_nums": [], "held": {}}), encoding="utf-8")
+    OT.PROGRESS_DIR = str(R.RUNS); Path(OT.progress_path(9)).write_text(PROGRESS, encoding="utf-8")
+    startup._cache = lambda *a: {"open": [{"number": 9, "title": "t", "body": "", "labels": [{"name": "owner-worker"}]}], "closed": [], "prs": [], "lanes": {}, "open_complete": True}
+    terms = [{"name": "owner-task-9", "state": "live", "status": "idle", "address": "b"}, {"name": "inbox", "state": "live", "status": "blocked", "address": "a", "labels": {"role": "inbox"}}]
+    R.hc = lambda *a, **k: (did.append("role read"), (0, "x"))[1] if a[0] == "read" else (0, json.dumps({"terminals": terms}))
+    SW.pr_rows = lambda *a, **k: did.append("prs") or []; SW.label_state = lambda *a, **k: did.append("labels")
+    SW.acts = lambda W_, now_: {r: (lambda f, r=r: did.append((r, f["item"])) or (True, "ok")) for rungs in SL.LADDER.values() for r in rungs}
+    SW.note_on_item = lambda W_: lambda f, line: None
+    W._stuckl.update(last=0.0, idle={"owner-task-9": now - 3600}); W.step = lambda name, fn, *a, **k: fn(*a, **k) if name == "stuck_ladder_tick" else None
+    W.turn(); return did
+PROGRESS = "## Open\n- [ ] a step\n"; assert OT.open_items(PROGRESS)
+import owner_q; real_open, owner_q.open_list = owner_q.open_list, lambda *a, **k: []
+got = ladder(); assert got == [("continue", "owner-task-9")], got
+SW.acts, SW.note_on_item, SW.pr_rows, SW.label_state = kept_sw; owner_q.open_list = real_open; R.DRY = kept_dry
+R.hc = lambda *a, **k: (hc_calls.append(a), (0, '{"terminals": []}'))[1]
+W.step = lambda name, fn, *a, **k: steps.append(name); startup._cache = lambda *a: {"open": [], "closed": [], "prs": []}
 # the heartbeat check: the orchestrator of the other machine is not gone, a hung watchdog is still restarted
 said = []
 def beat(**kw):
@@ -235,6 +258,37 @@ for kw in (dict(me="pc"), dict(me="vps", groups=moved_vps, names=names)):
     assert asked and P.REFUSED not in R.merge_block("7") + integrate(), kw
 R.run = real_run
 
+# #6061: a running lanes poller asks again before it takes a pick: moved away = no new pick and no replacement poller, its running lane ends, then it exits and the picks stay queued
+import lanes as LN
+class Away:
+    """One poller run: lane #1 starts, then the block moves and #2 is queued; at `back` (seconds, None = never) it is held here again; lane #1 ends at 300 s."""
+    def __init__(self, back=None, restart=False):
+        self.runs, self.t, self.asks, self.ran, self.retired, lane1 = Path(tempfile.mkdtemp(prefix="lanes-away-")), 0, [], [], [], []
+        LN.queue(self.runs, {"number": 1})
+        def start(fn): lane1.append(fn) if self.t == 0 else fn()
+        def nap(s):
+            self.t += s
+            if self.t == 10:
+                on("server"); LN.queue(self.runs, {"number": 2})
+                if restart: LN.request_restart(self.runs, 77, now=1_000_000 + self.t)
+            if back and self.t == back: on("pc")
+            if self.t == 300: lane1.pop()()
+            assert self.t < 2000, "the poller never ended"
+        def placed(): self.asks.append(self.t); return R.not_here()
+        on("pc")
+        self.served = LN.serve(self.runs, lambda i: self.ran.append((i["number"], self.t)) or "ok", lambda n, r: None, pid=77, alive=lambda p: p == 77, clock=lambda: 1_000_000 + self.t, sleep=nap,
+                               start=start, on_retire=lambda: self.retired.append(self.t), placed=placed)
+a = Away(); assert a.ran == [(1, 300)] and a.served == 1 and [i["number"] for i in LN.queued(a.runs)] == [2] and a.t <= 310, (a.ran, a.t)
+assert len(a.asks) <= 8, ("away: asked once a minute, not at every step", a.asks)
+a = Away(back=100); assert [n for n, _ in a.ran] == [2, 1] and not LN.queued(a.runs), a.ran
+a = Away(restart=True); assert a.ran == [(1, 300)] and not a.retired and not (a.runs / "lanes_restart").exists(), (a.ran, a.retired)
+# ... and the real poller start hands the question over
+import procs
+kept, given = (LN.serve, sys.argv, R.TERM, R.log_line, procs.long_running, R.DRY), []
+LN.serve = lambda *a, **k: given.append(k["placed"]) or 0; sys.argv, R.TERM, R.log_line, procs.long_running, R.DRY = ["runner.py", "--lanes"], "t", lambda *a, **k: None, lambda *a, **k: None, False
+on("pc"); assert R.main() == 0 and given[0]() == ""; on("server"); assert "pc" in given[0]()
+LN.serve, sys.argv, R.TERM, R.log_line, procs.long_running, R.DRY = kept
+
 # 5. no context restart is decided for a session whose log is on the other machine
 decided = []; H.tick = lambda d: decided.append(sorted(d["live"])); H.owner_task_tick = lambda d: decided.append(sorted(d["tabs"]))
 both = [{"name": "inbox", "state": "live", "address": "a", "labels": {"role": "inbox"}}, {"name": "owner-task-9", "state": "live", "address": "b", "status": "idle"}]
@@ -249,6 +303,16 @@ assert "refused" in out.getvalue() and "server" in out.getvalue()
 # Codex: neither a run nor the router's pick on a machine that does not hold it
 away = {**ALL, "codex": "server"}; codex = {"providers": {"codex": {"enabled": True}}}
 on("pc", away); assert "server" in PV.gated(codex, R.RUNS)["codex"] and PV.refusal(codex, {}, "codex", 0, R.RUNS) == ""
+# #6061: the board says that, also when this machine is short of memory; a holder that is not sure is not called 'busy' either; the machine that holds it still says why it is busy
+import pcload
+shown = lambda: {x["name"]: x for x in PV.view({"providers": {"codex": {"enabled": True, "local": True}}}, R.RUNS, 1000, {"codex": {}})["rows"]}["codex"]
+real_block = pcload.codex_block
+for low in ("", "RAM 8% free", "CPU 95% for 6 min"):
+    pcload.codex_block = lambda *a, **k: low
+    on("pc", away); assert shown()["state"] == "blocked" and shown()["why"] == "מוחזק במחשב אחר", (low, shown())
+    on("pc", away, down=True); assert shown()["state"] == "blocked" and shown()["why"] == "לא ידוע איזה מחשב מחזיק", (low, shown())
+    on("server", away); assert shown()["why"] == {"": "", "RAM 8% free": "זיכרון פנוי 8% בלבד"}.get(low, "המחשב עמוס"), (low, shown())
+pcload.codex_block = real_block; on("pc", away)
 import codex_launch as L; L.load_settings = lambda *a: {}; L.one_at_a_time = lambda s: contextlib.nullcontext(); CT.run_task = lambda *a, **k: ran.append("codex") or 0
 env = types.SimpleNamespace(system=types.SimpleNamespace(linux=True), said=[]); env.say = env.said.append
 assert CT.main(["run", "5", "--model", "m", "--effort", "low"], env=env) == 1 and "server" in env.said[-1] and not ran

@@ -2115,7 +2115,7 @@ def _here(group):
 _place = globals().get("_place") or {}      # {"here": this machine holds the control block}; kept across a reload
 def turn():
     """#5323: a full tick only on the machine that holds the control block. Any other one looks at no role and no task: it carries the messages (fast_pass),
-    starts its Codex fixes, if it holds Codex, and looks after the owner-task workers (their check and context restart), if it holds them."""
+    starts its Codex fixes, if it holds Codex, and looks after the owner-task workers (their check, stuck ladder and context restart), if it holds them."""
     here = _here("control")
     if _place.get("here") is not here:
         if not here: log("the control block is not held here (python3 tools/runner/placement.py says why): messages only")
@@ -2128,6 +2128,7 @@ def turn():
         if not _here("owner_tasks"): return
         step("ghcache_tick", ghcache_tick)      # owner_task_tick reads the workers from the cache
         step("owner_task_tick", owner_task_tick)
+        step("stuck_ladder_tick", lambda: stuck_ladder_tick(workers_only=True))      # #6061: after owner_task_tick, whose worker list it reads
         bg_step("handoff_tick", handoff_tick, step("windows", windows) or [])      # it leaves the control roles out by itself
 
 def tick():
@@ -3424,9 +3425,10 @@ def tree_pass(c, log):
         except Exception as e: log(f"tree: marking failed: {type(e).__name__}: {e}")
 
 _stuckl = {"last": 0.0, "idle": {}}
-def stuck_ladder_tick():
+def stuck_ladder_tick(workers_only=False):
     """#5068 area f: every minute ONE deterministic check of the [stuck] table of config.toml (stuck_ladder.py): an item stuck longer than its limit is unblocked by an automatic action first (at most
-    2 per item, one line on the item), and only when that did not help ONE alarm STUCK-ITEM to the inspector. Facts from the gh cache and state files (stuck_wire.py), no model call. Own step (#445)."""
+    2 per item, one line on the item), and only when that did not help ONE alarm STUCK-ITEM to the inspector. Facts from the gh cache and state files (stuck_wire.py), no model call. Own step (#445).
+    workers_only (#6061): this machine holds the owner-task workers but not the control block: only the rules about its worker tabs; every other rule is the control machine's."""
     now = time.time()
     if R.DRY or now - _stuckl["last"] < 60: return
     _stuckl["last"] = now
@@ -3435,7 +3437,7 @@ def stuck_ladder_tick():
     def resolve(key):
         try: import journal_events as E; E.incident_resolve(None, f"STUCK-ITEM|{key}", "solved", now)
         except Exception: pass
-    SL.tick(now, R.RUNS, SL.build_facts(SW.sources(W, now, _stuckl), now), SL.rules_of(R.CFG), SW.acts(W, now), lambda key, text: alarm("STUCK-ITEM", key, text), resolve,
+    SL.tick(now, R.RUNS, SL.build_facts(SW.sources(W, now, _stuckl, workers_only), now), SL.rules_of(R.CFG), SW.acts(W, now), lambda key, text: alarm("STUCK-ITEM", key, text), resolve,
             SW.note_on_item(W), lambda f, text: _send_orch(text), log, stop=R.step_cancelled)
 
 _fwatch = {"last": 0.0}
