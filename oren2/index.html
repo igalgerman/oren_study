@@ -5492,10 +5492,18 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
   const restored=savedKey&&o.restore?o.restore(savedKey):null;
   if(restored&&!seen.has(roundKey(restored))){seen.add(roundKey(restored));qs.push(fit(restored));}
   const asked=new Set(dayQ(o.id));/* #732 the engine's due item is not asked again today while the bank has others */
-  const gen=()=>{const q=o.gen(qs.length);if(!pb||q.bank||q.key==null)return q;const c=[q];/* #1736 draw until 60 draws in a row bring nothing new (a fixed 24 draws missed a flag of a 10+ bank now and then, so another one was repeated early) */for(let j=0,m=0;j<400&&m<60;j++){const x=o.gen(qs.length);if(x.key!=null&&!c.some(y=>y.key===x.key)){c.push(x);m=0;}else m++;}
+  const gen=index=>{const q=o.gen(index);if(!pb||q.bank||q.key==null)return q;const c=[q];/* #1736 draw until 60 draws in a row bring nothing new (a fixed 24 draws missed a flag of a 10+ bank now and then, so another one was repeated early) */for(let j=0,m=0;j<400&&m<60;j++){const x=o.gen(index);if(x.key!=null&&!c.some(y=>y.key===x.key)){c.push(x);m=0;}else m++;}
     try{const fr=c.filter(x=>!seen.has(x.key)),nw=fr.filter(x=>!asked.has(x.key));const r=LN.pickItem(pb,(nw.length?nw:fr).map(x=>({k:x.key})));const x=r&&c.find(y=>y.key===r.item.k);if(x)return Object.assign(x,{bank:pb});}catch(e){}return q;};
   /* #1000 the parent's-words questions (keys own-*) come back every round: they are never skipped as 'asked today', so they do not use up the tries of the others */
-  const nQ=bk&&bk.answered&&bk.last?i:o.n;while(qs.length<nQ&&t++<400){const q=gen();const k=roundKey(q);if(seen.has(k)||(asked.has(k)&&t<300&&!/^own-/.test(k)))continue;seen.add(k);qs.push(fit(q));}
+  const nQ=bk&&bk.answered&&bk.last?i:o.n;
+  let retry=0;
+  while(qs.length<nQ&&t++<400){
+    /* A shuffled list can put a completed question at this position after reopening. */
+    const index=bk?(qs.length+retry)%o.n:qs.length;
+    const q=gen(index),k=roundKey(q);
+    if(seen.has(k)||(asked.has(k)&&t<300&&!/^own-/.test(k))){retry++;continue;}
+    seen.add(k);qs.push(fit(q));retry=0;
+  }
   /* #1601 "again" only when a new round would draw other questions: a probe draw of the whole round; a fixed set (a story's questions, a lesson's list) gives the same ones, so no "again" is offered on it */
   const replayKey=q=>q.key!=null?String(q.key):plainHe(String(q.pr));
   const otherQs=()=>{try{const mine=new Set(Array.from(qs,(q,j)=>q?replayKey(q):shown[j]));for(let j=0;j<o.n*6;j++){const q=o.gen(j%o.n);if(q&&!mine.has(replayKey(q)))return true;}return false;/* #1618 6 probe rounds (a fixed set repeats itself): with n draws from a small random bank all could hit this round by chance and the button vanished */}catch(e){return true;}};

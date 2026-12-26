@@ -139,6 +139,37 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
     }
   }
 
+  // #6049 A shuffled, position-based quiz must still have its last three questions after a reload.
+  if (L.variant === 'desktop') {
+    for (let run = 0; run < 3; run++) {
+      const fresh = await b.newContext(L.VIEWPORT);
+      try {
+        await fresh.addInitScript(() => { window.__fast = true; window.__noFamily = true; });
+        const page = await fresh.newPage();
+        await page.goto(L.URL); await L.noCoach(page);
+        await page.evaluate(() => {
+          const O = window.OREN;
+          O.save.story.intro = 1; window.TAL.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.persist();
+          window.DAYLOG.begin('yr-gk'); window.TAL.ACT['yr-gk'].run(O.showMap);
+        });
+        for (let i = 0; i < 3; i++) {
+          await page.waitForFunction(i => window.__quiz?.i === i && !window.OREN.tapTooSoon(), i);
+          await page.evaluate(() => { const q = window.__quiz; q.wrap.querySelector('.chs').children[q.ans].click(); });
+        }
+        await page.waitForFunction(() => window.__quiz.i === 3);
+        await page.reload(); await L.noCoach(page); await page.click('#btnStart');
+        await page.waitForFunction(() => window.__quiz || !document.querySelector('#ov').hidden);
+        const state = await page.evaluate(() => {
+          const q = window.__quiz;
+          return { i: q?.i, count: q?.keys.length, distinct: q && new Set(q.keys).size,
+            question: !!q?.wrap.querySelector('.chs'), result: !document.querySelector('#ov').hidden };
+        });
+        ok('#6049 yr-gk: reload keeps the last three questions (run ' + (run + 1) + ')',
+          state.i === 3 && state.count === 6 && state.distinct === 6 && state.question && !state.result, JSON.stringify(state));
+      } finally { await fresh.close(); }
+    }
+  }
+
   // --- timed rounds stand still while paused (review of #532): the clock, the falling letters, no result behind the card ---
   const ovUp = () => p.evaluate(() => !document.querySelector('#ov').hidden);
   await p.evaluate(() => window.TAL.ACT['type-rain'].run(window.OREN.showMap)); await sleep(1500);
