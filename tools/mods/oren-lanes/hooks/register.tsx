@@ -68,11 +68,10 @@ export const register: Register = on => {
             const r = await quietRun($, m, [m.hc, 'ls', '--json'], { timeoutMs: 10000 })
             if (r.exitCode !== 0) throw new Error(`hc exit ${r.exitCode}`)
             windows = parseWindows(r.stdout)
-            // guard: the watchdog must always run — start it again if its window is gone
-            // (`hc ls` lists live terminals only)
-            if (watchdogMissing(r.stdout, await readText(`${RUNS}/moved_away.json`))) {
-              await quietRun($, m, watchdogArgv(m), { timeoutMs: 15000 })
-              $.ui.toast('watchdog restarted')
+            const heartbeat = await readText(`${RUNS}/pc_heartbeat`)
+            if (watchdogMissing(r.stdout, await readText(`${RUNS}/moved_away.json`), heartbeat, await $.clock.now())) {
+              const start = await quietRun($, m, watchdogArgv(m), { timeoutMs: 15000 })
+              if (start.exitCode === 0) $.ui.toast('watchdog restarted')
             }
           }
         } catch (err) {

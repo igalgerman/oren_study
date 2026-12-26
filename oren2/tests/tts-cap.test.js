@@ -132,5 +132,26 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
     const Dd = ['פְּרֶגֶן אַרְבַּע אֶחָד', 'פְּרֶגֶן אַרְבַּע שְׁנַיִם']; setUsed(0); googleDown = 400; c0 = calls.length; j = await P(Dd); googleDown = false;
     ok('#4077 Google 4xx does not stop the batch: 2 calls, month counter unchanged', calls.length - c0 === 2 && used() === 0 && j.res.join() === 'google 400,google 400', JSON.stringify(j.res) + ' used ' + used()); }
 
+  // 10. #6123 a sentence that always fails does not hold the background queue: the next one is still made, and the bad one reaches Google at most 3 times, then it is dropped
+  { const Date0 = Date.now; let now = Date0() + 48 * 3600e3; Date.now = () => now; const gf = globalThis.fetch;
+    const left = async () => (await (await f('/api/tts/queue')).json()).left, visit = async () => { now += 31000; await f('/'); await Promise.all(pend.splice(0)); };
+    const run = async (name, bad, answer, stop) => { const good = bad + ' טוֹב'; let nb = 0, ng = 0; setUsed(0); D1.down = stop || null;
+      globalThis.fetch = async (u, o) => { const t = JSON.parse(o.body).input.text; if (t === bad) { nb++; return answer(u, o); } if (t === good) ng++; return gf(u, o); };
+      await f('/api/tts/queue', { method: 'POST', body: JSON.stringify([bad, good]) });
+      for (let i = 0; i < 8; i++) await visit(); D1.down = null; globalThis.fetch = gf; return { name, nb, ng, left: await left() }; };
+    const js = o => () => new Response(JSON.stringify(o)), good = (u, o) => gf(u, o);
+    for (const [name, bad, answer, stop] of [['empty audio', 'תּוֹר רֵיק', js({ audioContent: '' })], ['an answer without audio', 'תּוֹר בְּלִי קוֹל', js({})], ['an answer that is not json', 'תּוֹר שָׁבוּר', () => new Response('oops')],
+      ['Google 500', 'תּוֹר חָמֵשׁ מֵאוֹת', () => new Response('{}', { status: 500 })], ['a thrown fetch', 'תּוֹר זוֹרֵק', () => { throw new Error('network'); }],
+      ['a clip the store refuses', 'תּוֹר לֹא נִשְׁמָר', good, (sql, a) => { if (/INSERT INTO tts_audio/.test(sql) && Buffer.from(a[1]).toString().endsWith('לֹא נִשְׁמָר')) throw new Error('too big'); }]]) {
+      const r = await run(name, bad, answer, stop); ok('#6123 queue, ' + name + ': the second sentence is made, the first tried 3 times and dropped', r.ng === 1 && r.nb === 3 && r.left === 0, JSON.stringify(r)); }
+    { let r = await run('403', 'תּוֹר סָגוּר', () => new Response('{}', { status: 403 })); ok('#6123 queue, Google 403 (key or quota, not the sentence): nothing is dropped and the month is not used', r.left === 2 && r.ng === 0 && used() === 0, JSON.stringify(r) + ' used ' + used());
+      await visit(); ok('#6123 queue: both are made once Google answers again', (await left()) === 0); }
+    { let n = 0; globalThis.fetch = async () => { n++; return new Response('{}', { status: 500 }); }; await f('/api/tts/queue', { method: 'POST', body: JSON.stringify(['תּוֹר זְמַן']) }); await visit();
+      const w2 = (await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href + '?iso6123')).default; now += 5000; await w2.fetch(new Request('https://oren.test/'), env, ctx); await Promise.all(pend.splice(0));
+      ok('#6123 queue: the time of a failed try is stored, another worker instance waits the 30 seconds too', n === 1, 'calls ' + n); globalThis.fetch = gf; await visit(); }
+    { globalThis.fetch = async (u, o) => /שֵׁנִי רֵיק/.test(o.body) ? js({ audioContent: '' })() : gf(u, o); const j = await (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: ['פְּרֶגֶן שֵׁנִי רֵיק', 'פְּרֶגֶן אַחֲרָיו'] }) })).json(); globalThis.fetch = gf;
+      ok('#6123 pregen: empty audio is reported and the next text is still made', j.res.join() === 'google 204,new', JSON.stringify(j.res)); }
+    Date.now = Date0; }
+
   globalThis.fetch = realFetch; L.finish('tts-cap', res);
 })().catch(e => { ok('crash', false, e.stack); L.finish('tts-cap', res); });

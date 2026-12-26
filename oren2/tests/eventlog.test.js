@@ -228,6 +228,27 @@ function fakeD1() {
     { const real = Date.now; Date.now = () => later; try { await f('/api/log/summary?days=1', H); } finally { Date.now = real; } }
     const left = Object.keys(counts()).map(k => k.slice(4, 14)).sort(); ok('#5391 prune: raw: counters older than 14 days are deleted', JSON.stringify(left) === JSON.stringify([dayAgo(14), dayAgo(1)]), JSON.stringify(left));
     wipe(); D1.db.exec("DELETE FROM meta WHERE k='evprune' OR k LIKE 'rc:%'"); }
+  // #6123 the table setup runs once per worker instance; a table that has all the columns gets no ALTER, an old one gets them
+  { const setup = async (n, old) => { const D = fakeD1(), ran = []; if (old) D.db.exec('CREATE TABLE evlog(id INTEGER PRIMARY KEY AUTOINCREMENT, fam TEXT, sid TEXT, at INTEGER, tz INTEGER, n INTEGER, ev TEXT)');
+      let down = !old && n === 3; const DB = { prepare: q => { if (/ALTER TABLE evlog|INDEX IF NOT EXISTS evlog_(ns|late)/.test(q)) ran.push(q); return D.prepare(q); }, exec: async q => { if (/evlog/.test(q)) { ran.push(q); if (down) { down = false; throw new Error('D1 down'); } } return D.exec(q); } };
+      const w = (await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href + '?iso6123=' + n)).default;
+      const send = async () => (await w.fetch(new Request('https://oren.test/api/log', { method: 'POST', body: JSON.stringify({ fam, sid: 'setup001', tz: 0, ev: [{ i: 1, t: t0, k: 'tap' }] }) }), { ...env, DB })).status;
+      const s1 = await send(), n1 = ran.length, s2 = await send(); return { s1, s2, n1, n2: ran.length, alters: ran.filter(q => /ALTER/.test(q)).length, stored: D.db.prepare('SELECT COUNT(*) AS n FROM evlog WHERE ns=0').get().n }; };
+    const a = await setup(1, false), b = await setup(2, true), c = await setup(3, false);
+    ok('#6123 setup: two batches in one worker instance run the table setup once', a.s1 === 200 && a.s2 === 200 && a.n1 > 0 && a.n2 === a.n1 && a.stored === 2, JSON.stringify(a));
+    ok('#6123 setup: no column addition when the table has the columns', a.alters === 0, JSON.stringify(a));
+    ok('#6123 setup: an old table still gets the four columns (#462, and t0 of #6121), once', b.s1 === 200 && b.s2 === 200 && b.alters === 4 && b.n2 === b.n1 && b.stored === 2, JSON.stringify(b));
+    ok('#6123 setup: a setup that failed runs again on the next batch', c.s1 === 503 && c.s2 === 200 && c.n2 > c.n1 && c.stored === 1, JSON.stringify(c)); }
+  // #6123 the hourly prune also deletes the daily voice statistics (90 days) and the daily counters (2 days); everything else in meta stays
+  { const at = Date.now() + 6 * 36e5, day = d => new Date(at - d * 864e5).toISOString().slice(0, 10), put = k => D1.db.prepare('INSERT INTO meta(k,v) VALUES(?,?)').run(k, '1');
+    D1.db.exec("DELETE FROM meta WHERE k='evprune' OR k LIKE 'rc:%' OR k LIKE 'vstat:%' OR k LIKE 'ttsday:%' OR k LIKE 'voicemove:%'");
+    const keep = ['vstat:' + day(90), 'vstat:' + day(1), 'vstat:' + day(0), 'ttsday:' + day(2), 'ttsday:' + day(0), 'voicemove:' + day(2), 'voicemove:' + day(0), 'ttsuse:2020-01', 'ttsver', 'zz6123', 'aa6123'];
+    for (const k of [...keep, 'vstat:' + day(91), 'vstat:2020-01-01', 'ttsday:' + day(3), 'ttsday:2020-01-01', 'voicemove:' + day(3)]) put(k);
+    const all = () => D1.db.prepare('SELECT k FROM meta').all().map(r => r.k), before = all(), real = Date.now; Date.now = () => at;
+    try { await post({ fam, sid: 'prune001', tz: 0, ev: [{ i: 1, t: at, k: 'tap' }] }); } finally { Date.now = real; }
+    const gone = before.filter(k => !all().includes(k)).sort();
+    ok('#6123 prune: only vstat rows older than 90 days and daily counters older than 2 days are deleted', JSON.stringify(gone) === JSON.stringify(['ttsday:' + day(3), 'ttsday:2020-01-01', 'voicemove:' + day(3), 'vstat:' + day(91), 'vstat:2020-01-01'].sort()), JSON.stringify(gone));
+    D1.db.exec("DELETE FROM evlog WHERE sid='prune001'"); D1.db.exec("DELETE FROM meta WHERE k IN ('evprune','ttsuse:2020-01','ttsver','zz6123','aa6123') OR k LIKE 'rc:%' OR k LIKE 'vstat:%' OR k LIKE 'ttsday:%' OR k LIKE 'voicemove:%'"); }
   // #1683 a retry (dup:1) stores each (session, i) once; the prv row lives in the new session; raw shows the batch arrival time and the sending session
   { const E = (i, k, x) => ({ i, t: t0 + i * 1000, k, ...(x || {}) }), cnt = async sid => ((await (await f('/api/log/raw?sid=' + sid, H)).json()).ev || []);
     await post({ fam, sid: 'retry001', tz: 0, ev: [E(1, 'ss'), E(2, 'tap'), E(3, 'tap')] });
@@ -461,6 +482,14 @@ function fakeD1() {
       DL.begin(id); const c = DL.cur(); c.t = Date.now() - 600000; vis('hidden'); c.h0 -= 500000; vis('visible'); const d = c.d; DL.end('c', 3); delete document.visibilityState;
       const e = DL.rows(d).filter(x => x[1] === id && x[6] === 'c')[0]; return { sc: e && e[7] && e[7].sc, e }; });
     ok('#1528 time in a mission leaves out the time the tab was hidden', r.sc >= 95 && r.sc <= 110, JSON.stringify(r)); }
+  // #6115 the end event of a mission says the same seconds as its log line: hidden time is left out of both (finished, left, skipped; also ended while still hidden)
+  { const r = await p.evaluate(() => { const DL = window.DAYLOG, O = window.OREN, id = window.TAL.dailyPool()[0], out = []; if (DL.cur()) DL.end('b');
+      const vis = v => { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => v }); document.dispatchEvent(new Event('visibilitychange')); };
+      const tr = O.track; let got = []; O.track = (k, d) => { got.push({ k, ...d }); return tr.call(O, k, d); };
+      for (const [o, still] of [['c', 0], ['q', 0], ['k', 0], ['q', 1]]) { got = []; DL.begin(id); const c = DL.cur(); c.t = Date.now() - 600000; vis('hidden'); c.h0 -= 500000; if (!still) vis('visible'); DL.end(o, 0);
+        const ev = got.filter(e => /^(mdone|mleft|mskip)$/.test(e.k) && e.m === id), ln = O.save.alog[c.d].e.slice(-1)[0]; out.push({ o, still, n: ev.length, ev: ev[0] && ev[0].sec, line: ln[7] && ln[7].sc }); }
+      O.track = tr; delete document.visibilityState; document.dispatchEvent(new Event('visibilitychange')); return out; });
+    ok('#6115 the end event (mdone, mleft, mskip) has the same seconds as the log line, without the hidden time', r.length === 4 && r.every(x => x.n === 1 && x.ev === x.line && x.ev >= 95 && x.ev <= 110), JSON.stringify(r)); }
   // #838 end screens: finale -> one pathend, time-up -> one timeup (each once per showing)
   { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); const cnt = k => O.evBuf().filter(e => e.k === k);
       T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; const d = T.dailyEnsure(); d.t = T.dailyPool().slice(0, 3); d.done = d.t.map(() => 1); d.claimed = 0; d.bs = 0; d.ch = 'math'; T.home(); await sl(300);
