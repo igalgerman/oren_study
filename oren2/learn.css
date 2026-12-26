@@ -38,10 +38,22 @@
 }
 /* #6049 a laptop-height screen: lower chart rows, so the skip button under the help button stays above the ground strip */
 @media (min-width:761px) and (max-height:800px){.lnhc span{padding:1px 0}}
-/* A short desktop viewport has room for the equation beside the board. */
-@media (min-width:1000px) and (max-height:740px){
+/* A short desktop window has room for the equation beside the board, and (#6102) for the four answers in one row, so the skip button stays above the ground strip. */
+@media (min-width:761px) and (max-height:760px){
  .lnq:has(>.lnhc){flex-direction:row;gap:22px}
  .lnq>.lnhc{flex-shrink:0}
+ .lnr:has(.lnhc) .chs{grid-template-columns:repeat(4,minmax(96px,auto))}
+}
+/* #6102 a maths level on a phone: the title, the progress and the gems get their own row under the buttons, and the keypad stays at the bottom of the screen while the help above it scrolls */
+@media (max-width:440px){
+ body:has(:is(#sPlay,#sLearn):not([hidden])) .hud{flex-wrap:wrap;row-gap:4px}
+ body:has(:is(#sPlay,#sLearn):not([hidden])) .hud-mid{order:1;flex:1 1 calc(100% - 120px)}
+ body:has(:is(#sPlay,#sLearn):not([hidden])) .hud-side.end{display:contents}
+ body:has(:is(#sPlay,#sLearn):not([hidden])) #gemc{order:2}
+ body:has(:is(#sPlay,#sLearn):not([hidden])) #btnSay{margin-inline-start:auto}
+ body.pzon:has(:is(#sPlay,#sLearn):not([hidden])) .hud-mid .chip{display:block}
+ #sPlay .pad{position:sticky;bottom:0;z-index:2}
+ body.pplay:has(#sPlay:not([hidden])) #screens{padding-bottom:104px} /* the parent's try-out bar is two rows here */
 }
 /* answer options: a row of 2–3, or 2×2 — never 3+1 */
 .lnr .chs{display:grid;grid-template-columns:repeat(2,minmax(96px,auto));justify-content:center}
