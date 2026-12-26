@@ -16,7 +16,7 @@ TIER_OF = {"haiku": "small", "sonnet": "standard", "opus": "strong", "fable": "s
 TIERS = ("small", "standard", "strong")
 EFFORT_ADD = {"high": 5, "xhigh": 8, "max": 8}
 TIE_POINTS = 3.0
-BLOCK_MIN = {"limit": 60, "error": 30, "outage": 15, "login": 60, "timeout": 30, "busy": 10, "pc": 10}
+BLOCK_MIN = {"limit": 60, "error": 30, "outage": 15, "login": 60, "timeout": 30, "busy": 10, "pc": 10, "unsafe": 60}
 ROLES = ("worker", "reviewer", "tester")
 OWNER_ONLY = {"fable"}                                    # never picked by code
 # what each launcher really passes, per provider + mode, from its adapter (test_providers.py compares it with the launchers); a mode that is not here cannot run unattended
@@ -225,7 +225,7 @@ def gated(c, runs=None, now=None):
     why = pcload.codex_block(runs or RUNS, now, (c.get("codex_limits") or {}).get("ram_min_pct")) or elsewhere(runs)
     return {"codex": why} if why else {}
 
-WHY_HE = {"limit": "מגבלת שימוש", "error": "שגיאה", "outage": "תקלה בשירות", "login": "צריך להתחבר מחדש", "timeout": "ריצה לא הסתיימה", "pc": "המחשב עמוס"}
+WHY_HE = {"limit": "מגבלת שימוש", "error": "שגיאה", "outage": "תקלה בשירות", "login": "צריך להתחבר מחדש", "timeout": "ריצה לא הסתיימה", "pc": "המחשב עמוס", "unsafe": "בדיקת הבטיחות נכשלה"}
 
 def refusal(c, st, name, now, runs=None):
     """#5346: why provider `name` is refused now ('' = it is not): the PC gate, else an active block ('busy' = its own other task is running: work, not a refusal)."""
