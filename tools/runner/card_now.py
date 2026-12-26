@@ -8,7 +8,7 @@ import json, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
-FIELDS = "number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files,baseRefName"
+FIELDS = "headRefName,number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files,baseRefName"
 
 def fail_why(rc, out):
     """#5685: the real reason of a failed gh read in one line: the budget guard or rate limit in its own words, else the exit code and the first line gh wrote."""
@@ -41,10 +41,21 @@ def ask(pr):
     try: p = json.loads(out) if rc == 0 else None
     except ValueError: p = None
     if not isinstance(p, dict): return 1, f"PR #{pr}: could not be read now ({fail_why(rc, out)}); run it again"
+    if (got := hand_over(p)) is not None: return got
     unread = []; R.ghcache.last_fail(clear=True); owner_q.LAST_WHY = ""
     asked = R.merge_ok_sweep([p], limit=None, unread=unread)
     sha, issues = p.get("headRefOid") or "", R.pr_issues(p.get("body"))
     return 0, outcome(p["number"], sha, bool(asked), bool(R._approver_code(p["number"], sha, issues)), merge_ok.recorded(p["number"], sha) if not asked else False, bool(unread), _late_why() if unread else "")
+
+def hand_over(p):
+    """#5325: on a machine that does not hold merging nothing is asked or started here: the orchestrator where merging is gets one line. -> (rc, line), None = this machine asks."""
+    import re, msg, placement, runner as R, worker_place as WP
+    of = [int(n) for n in re.findall(r"^lane/(\d+)", p.get("headRefName") or "")] + [int(n) for n in R.pr_issues(p.get("body")) or []]
+    n = next((n for n in of if WP.home(n, R.RUNS)), None)
+    if n is None and not placement.why_not("control", R.RUNS): return None
+    r = msg.send(f"owner-task-{n or (of or ['worker'])[0]}", "orchestrator", "RESULT", f"PR #{p['number']} of an owner task is ready. This machine holds merging: run python3 tools/runner/card_now.py {p['number']} here.", runs=R.RUNS)
+    where = r.get("waiting") or "that holds merging"
+    return (0, f"PR #{p['number']}: handed to the orchestrator on machine {where}") if r["rc"] == 0 else (1, f"PR #{p['number']}: merging is not on this machine and the message was not stored; run it again")
 
 def main(argv):
     if len(argv) != 1 or not argv[0].isdigit(): print("usage: card_now.py <pr>"); return 2

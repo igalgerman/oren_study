@@ -44,11 +44,6 @@ def log_drops(dropped, log):
     if dropped: log("pass dropped picks: " + "; ".join(f"#{n} {w}" for n, w in sorted(dropped.items())))
     return dropped
 
-def lane_busy(busy, off=None):
-    """#4098: the busy lanes by the lane state's rule: a run off lane (waits for a core slot, sits past review PASS) holds none. The pass counted them,
-    so it said 'no free lane' while the lane state showed 0 working."""
-    return [n for n in busy or [] if not (off and off(n))]
-
 def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full, busy=None, picked=None, dropped=None, results=None, busy_list=None, step="", startable=None, timed=(), started=0):
     """-> {code, text, issues}. refused = {issue: 'pr-wait'|'stale-session'|'same-file'|...} (issues dropped by the start checks).
     #5417: timed = the skipped steps that hit their time limit (only those: code TIME-LIMIT, never 'read refused').

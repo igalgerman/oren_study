@@ -19,10 +19,16 @@ R.tell_orchestrator = told.append
 R.stat = lambda *a, **k: None
 R.head_oid_live = lambda pr: H1
 R.pending_answer = lambda n: False
-state = {"pj": RUNNING}
+state = {"pj": RUNNING, "sha": H1}
 def gh(*a, **k):
     if a and a[0] == "api" and "actions/runs" in a[1]:
         return 0, json.dumps({"total_count": 22 if "queued" in a[1] else 11})
+    if a[:2] == ("api", f"repos/{R.cur_repo()}/pulls/5"):
+        if state["sha"] is None: return 1, "read failed"
+        rc, out = prfake.answer(a[1], state["pj"])
+        pr = json.loads(out)
+        pr["head"]["sha"] = state["sha"]
+        return rc, json.dumps(pr)
     return prfake.gh(state["pj"])(*a, **k)
 R.gh = gh
 INFO = {"pr": 5, "sha": H1, "mergeable": "MERGEABLE", "verdict": "", "test": ""}
@@ -58,11 +64,34 @@ assert R.pr_waits(7, lookup=lookup) is False
 assert not hold.exists()
 assert R.open_pr_resumes(C, lookup) == C and R.take_resume(7) == "review"
 
-# 5. a moved head or a gone PR drops the hold at once
+# 5. A failed lookup or an empty sha cannot start a worker or restart the alarm.
 state["pj"] = RUNNING
-for info in ({**INFO, "sha": H2}, None):
-    R.tests_wait(7, "pack", R.TestsPending("pending (#3676)", 5), None)
-    assert R.held_tests(7, info) is False and not hold.exists(), info
+for incomplete, live_sha in ((None, None), ({**INFO, "sha": ""}, H1), (INFO, "")):
+    told.clear()
+    R.tests_wait(7, "pack", err, None)
+    h = json.loads(hold.read_text())
+    since = h["since"] - R.TESTS_HOLD_ALARM_S - 60
+    hold.write_text(json.dumps({**h, "since": since}))
+    state["sha"] = live_sha
+    assert R.open_pr_resumes(C, lambda n: incomplete) == []
+    assert R.pr_waits(7, lookup=lambda n: incomplete)
+    assert json.loads(hold.read_text())["since"] == since
+    assert len(told) == 1 and "22 queued" in told[0], told
+    assert R.take_resume(7) == ""
+    state["pj"] = GREEN
+    state["sha"] = H1
+    h = json.loads(hold.read_text())
+    hold.write_text(json.dumps({**h, "checked": 0}))
+    assert R.open_pr_resumes(C, lookup) == C and R.take_resume(7) == "review"
+    state["pj"] = RUNNING
+
+# A confirmed moved head or closed PR still releases the hold.
+R.tests_wait(7, "pack", err, None)
+assert not R.held_tests(7, {**INFO, "sha": H2}) and not hold.exists()
+R.tests_wait(7, "pack", err, None)
+state["pj"] = {**RUNNING, "state": "CLOSED"}
+assert not R.held_tests(7, None) and not hold.exists()
+state["pj"] = RUNNING
 
 # 6. the pre-check's own "still running" answer (#3906) is the same wait, not a block
 try: R.precheck_text(7, 5); raise AssertionError("pending")

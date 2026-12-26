@@ -4,6 +4,7 @@ Checks (all from `gh pr view --json isDraft,labels,body,files,statusCheckRollup`
   1. no CI check of the PR has failed already (#2061: the runner waits for a pending `tools` check before this, runner.wait_tools_green; red = FIX at once)
   2. size cap: added+deleted lines, built index.html copies left out (config `precheck_max_lines`, default 6000; 0 = off)
   3. file rules: no node_modules / package*.json / tests/.tmp, and the two built index.html copies change together
+     In an added project's PR (#5832, pr["project"], set by runner.precheck_text) package*.json is allowed and `__tests__/`, `*.spec.*`, `*.test.*` are tests too
   4. the PR body names its issue (`Fixes #n` / `Closes #n` / `Refs #n`); an issue with a live or owner step in its Acceptance, or a `main-red` issue,
      must be named with `Refs`, never a closing word (#4037: only the runner, or main_red.py, closes it after that step)
   5. the PR carries no `blocked` label
@@ -24,6 +25,7 @@ from severity import FP_TOKEN
 
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names matched against a PR file list, nothing is read
 FORBIDDEN = re.compile(r"(^|/)node_modules/|(^|/)package(-lock)?\.json$|(^|/)tests/\.tmp/")
+FORBIDDEN_PROJECT = re.compile(r"(^|/)node_modules/|(^|/)tests/\.tmp/")      # #5832: an added project owns its package.json and lock file
 # #4359: a nameless STARTUP_FAILURE / CANCELLED entry is no red the worker can fix or even name (a run cancelled by the concurrency group): the fix round found
 # nothing to push and BLOCKED the issue ("pushed no new commit", #4291 #4331 #4336)
 NAMELESS_SKIP = {"STARTUP_FAILURE", "CANCELLED"}
@@ -31,6 +33,7 @@ FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIR
 DEFAULT_MAX_LINES = 6000
 TEST_CHECKS = ("tools", "tests", "check")       # #2061/#3676: the CI jobs that are the tests (.github/workflows/tests.yml: python tool tests, game suites, build check); no review starts while one is pending
 DONE = {"COMPLETED", "SUCCESS", "FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "SKIPPED", "NEUTRAL", "STALE", "STARTUP_FAILURE", "ACTION_REQUIRED"}
+CONFLICT_POINT = "the PR conflicts with main: merge origin/main (keep main's side of files you did not change), run build_talents.py in oren2/, push"   # game-tree-ok: message text only
 
 def tests_pending(pr):
     """Pure (#2061, #3676): True while any test check of the head (TEST_CHECKS) has not finished (queued or running). A red one is not pending: review_gate sends it back at once."""
@@ -106,6 +109,7 @@ def needs_refs(labels, body):
 # #5282: the size and proof rules. Pure text rules, no model.
 MAX_FILES = 10
 TEST_PATH = re.compile(r"(^|/)(tests?/|test_[^/]*$|[^/]*\.test\.m?js$)")
+PROJECT_TEST = re.compile(r"(^|/)(tests?/|__tests__/|test_[^/]*$|[^/]*[._](test|spec)\.\w+$)")      # #5832: the test names of an added project
 DOC_PATH = re.compile(r"(^|/)(docs|reports)/|\.md$")
 CANNOT_SPLIT = re.compile(r"(?im)^[ \t>*-]*Cannot split:\**[ \t]*[^\s*]")
 PROOF = re.compile(r"[\w./-]+\.(?:py|m?js|sh|md|toml|json|ya?ml|html|css|ps1)\b|\btest_\w+|LIVE-PROOF:")   # a test or a file
@@ -135,7 +139,8 @@ def new_rules(pr, info=None):
     """Pure (#5282): [(rule name, failure line)] of the size and proof rules; [] = pass. No issue info = no proof rule."""
     out, body = [], pr.get("body") or ""
     paths = [f.get("path") or "" for f in pr.get("files") or [] if isinstance(f, dict)]
-    n = sum(1 for p in paths if p not in BUILT and not TEST_PATH.search(p) and not DOC_PATH.search(p))
+    test_path = PROJECT_TEST if pr.get("project") else TEST_PATH
+    n = sum(1 for p in paths if p not in BUILT and not test_path.search(p) and not DOC_PATH.search(p))
     if n > MAX_FILES and not CANNOT_SPLIT.search(body):
         out.append(("files", f"PR changes {n} files (cap {MAX_FILES}; tests, docs and built files not counted): split it, or add one line `Cannot split: <why>` to the PR body"))
     have = proven(body)
@@ -175,12 +180,13 @@ def check(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log", tests="l
     out = []
     bad = failed_names(pr)
     if bad: out.append("CI check failed: " + ", ".join(bad[:5]) + "".join(f" (reproduce: {REPRODUCE.get(b.split(' (')[0], GENERIC_HINT)})" for b in bad[:5]))   # #2771: every failed check names a way to reproduce it
-    if pr.get("mergeable") == "CONFLICTING": out.append("the PR conflicts with main: merge origin/main (keep main's side of files you did not change), run build_talents.py in oren2/, push")   # game-tree-ok: message text only
+    if pr.get("mergeable") == "CONFLICTING": out.append(CONFLICT_POINT)
     files = [f for f in pr.get("files") or [] if isinstance(f, dict)]
     lines = sum(f.get("additions", 0) + f.get("deletions", 0) for f in files if f.get("path") not in BUILT)
     if max_lines and lines > max_lines: out.append(f"PR too big: {lines} changed lines (cap {max_lines}); split it")
     paths = [f.get("path") or "" for f in files]
-    nope = [p for p in paths if FORBIDDEN.search(p)]
+    project = pr.get("project")          # #5832
+    nope = [p for p in paths if (FORBIDDEN_PROJECT if project else FORBIDDEN).search(p)]
     if nope: out.append("files that must not be committed: " + ", ".join(nope[:5]))
     if sum(p in BUILT for p in paths) == 1: out.append("only one of oren2/index.html and oren2/cf/public/index.html changed: run build_talents.py and commit both")   # game-tree-ok: message text only
     if issue is not None:
@@ -188,8 +194,9 @@ def check(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log", tests="l
         why = needs_refs(info.get("labels"), info.get("body")) if info else ""
         if not link(r"fix(?:es)?|close[sd]?|resolve[sd]?|refs?|part\s+of"): out.append(f"the PR body has no `Fixes #{issue}` line")
         elif why and link(r"fix(?:es|ed)?|close[sd]?|resolve[sd]?"): out.append(f"the PR body closes #{issue} but {why}: write `Refs #{issue}` (no Fixes / Closes / Resolves); the runner closes it after that step (#4037)")
-    code = [p for p in paths if re.search(r"\.(py|js)$", p) and p not in BUILT and not re.search(r"(^|/)(tests?/|test_[^/]*$|[^/]*\.test\.js$)", p)]
-    if code and not any(re.search(r"(^|/)(tests?/|test_[^/]*$|[^/]*\.test\.js$)", p) for p in paths):
+    is_test = (PROJECT_TEST if project else re.compile(r"(^|/)(tests?/|test_[^/]*$|[^/]*\.test\.js$)")).search
+    code = [p for p in paths if re.search(r"\.(py|js)$", p) and p not in BUILT and not is_test(p)]
+    if code and not any(is_test(p) for p in paths):
         out.append("no test in the PR: code changed (" + ", ".join(code[:3]) + ") and no test file; add the test that fails without the change (#2879)")   # the commonest first-FIX reason is a missing test
     if any((l.get("name") if isinstance(l, dict) else l) == "blocked" for l in pr.get("labels") or []): out.append("the PR has the `blocked` label")
     if new == "on": out += new_fails(pr, info)
@@ -215,11 +222,13 @@ def verdict_text(fails):
 CONFLICT_RE = re.compile(r"conflicts? with (?:origin/)?main|merge conflict|\bmerge (?:origin/)?main\b", re.I)
 
 def conflict_only(text):
-    """Pure (#5829): is a conflict with main the ONLY point of this FIX (a pre-check or a reviewer)? Every `;` / sentence part of its VERDICT line and every blocking finding must name it."""
+    """Pure (#5829, #6056): every point in the FIX verdict and its blocking findings must name a conflict with main."""
     line = next((l.strip() for l in (text or "").splitlines() if re.match(r"\s*(?:VERDICT:\s*)?FIX\b", l)), "")
     pts = re.sub(r"^(?:VERDICT:\s*)?FIX\b(?: pre-check \(no review was started\))?[:\s-]*", "", line)
-    parts = [p for p in re.split(r";\s*|\.\s+|,?\s+(?:and|also) (?=(?:add|fix|remove|change|write|test|update)\b)", pts) if p.strip()]
-    parts += [f["text"] for f in severity.blockers(severity.parse_findings(text or ""))]
+    points = [pts.replace(CONFLICT_POINT, "the PR conflicts with main")]
+    points.extend(f["text"] for f in severity.blockers(severity.parse_findings(text or "")))
+    separators = r"[,;]|:(?!\d|//)|\.\s+|\s+(?:and|also) (?=(?:add|fix|remove|change|write|test|update)\b)"
+    parts = [p for point in points for p in re.split(separators, point) if p.strip()]
     return bool(parts) and all(CONFLICT_RE.search(p) for p in parts)
 
 BOUNCE_FREE = 5     # #3230: pre-check bounces per run that do not count as fix rounds (a pre-check that never passes still ends in the BLOCKED line)
