@@ -51,7 +51,10 @@ const KNOWN = {};   // route id -> issue that fixes it (A1 findings)
     'the teacher': async () => { await tool('הַמּוֹרֶה'); return (await here()) === 'sTeach' || 'no teacher: ' + (await here()); },
     'the times table': async () => { await tool('לוּחַ הַכֶּפֶל'); return (await here()) === 'sTable' || 'no table: ' + (await here()); },
     'the arcade hall': async () => { await more(); await tap('#sTal [data-act="o:arcade"]'); return (await vis('#sTal .cab')) || 'no cabinets'; },
-    'playing with a parent (together)': async () => { await more(); await tap('#sTal [data-act="o:tog"]'); return (await here()) !== 'sHome' && ((await ran()).length > 0 || (await here()) !== 'sTal' || (await vis('#sTal'))) || 'nothing started'; },
+    'playing with a parent (together)': async () => {
+      await more(); await tap('#sTal [data-act="o:tog"]');
+      return await p.locator('#sTal .tspec.tog').isVisible() || 'together screen did not open: ' + (await here());
+    },
     'three minutes': async () => { await more(); await tap('#sTal [data-act="o:three"]'); return (await ran()).length > 0 || 'no mission started'; },
     // #3241 the art tile and the blocks tile open their own menu: free drawing, the gallery and free build (not in the daily pool) are in it
     [HUBONLY]: async () => { const miss = [];

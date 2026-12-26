@@ -29,7 +29,6 @@ class Site(http.server.BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers.get("content-length") or 0)) or b"null"); p = self.path
         if p == "/api/tts/pregen":
             n = len(body["texts"]); m = MODE["pregen"]
-            if m == "fail": MODE["pregen"] = "hit"; return self.send({"ok": False, "err": ECHO}, 500)
             return self.send({"ok": True, "res": ([ECHO] if m == "odd" else ["hit"]) + ["hit"] * (n - 1), "used": 2, "cap": 9})
         if p in ("/api/tts/list", "/api/tts/queue"): return self.send({"ok": True, "n": 6, "echo": ECHO})
         if p == "/api/tts/fix": return self.send({"ok": True, "changed": 1, "sent": ECHO}) if "רבע" in body["t"] else self.send({"ok": False, "why": ECHO}, 400)
@@ -68,6 +67,8 @@ try:
     for mode in ("odd", "hit"):
         (pre / "state.json").write_text("{}"); MODE["pregen"] = mode
         out = run("pregen " + mode, "-e", up, pg, json.dumps(L, ensure_ascii=False)); assert "6/6 checked" in out, out
+        if mode == "odd":
+            assert f"problems 1: {sid(S[0])} other" in out, out
     (pre / "state.json").write_text(json.dumps({"day": time.strftime("%Y-%m-%d", time.gmtime()), "newToday": 400}))
     out = run("pregen daily limit", "-e", up, pg, json.dumps(L, ensure_ascii=False)); assert "daily limit reached" in out, out
 

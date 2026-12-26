@@ -18,10 +18,15 @@ most) are kept in .runs/gh_lists/, and one open PR list answers every reader for
 (tools/file.py) reads it: it answers no gh read.
 #5802: comments GitHub refused in the big refresh query (RESOURCE_LIMITS_EXCEEDED) are asked again in small queries (_refetch_comments); .runs/gh_refused.log
 says per refresh what was refused, what is left and the points: `python ghcache.py refused [minutes]`."""
+from __future__ import annotations
 import atomic_io as AW
 import pr_rest, pr_read, issue_rest, datetime, hashlib, json, os, re, sys, threading, time
 from contextlib import contextmanager
 from pathlib import Path
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from typing import Any
+    from shapes import Deploy, GhCache, PullRequest, RepoCache, Task
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
@@ -30,7 +35,7 @@ REFRESH_LOG = RUNS / "gh_refresh.log"   # #3459: one line per successful cache r
 KEEP_REFRESH = 3 * 86400
 SLOW_S = 120                            # #3459: a refresh that takes longer than this is logged with its cause
 REFUSED_LOG = RUNS / "gh_refused.log"   # #5802: one line per refresh: the parts GitHub refused, what was done about the issue comments among them, the points without / with that; kept KEEP_REFRESH s
-LIVE = {}                               # #3459: the call a running refresh is in right now ({"call": "api graphql", "at": time}); the watchdog names it when it cuts a stuck refresh
+LIVE: dict[str, Any] = {}                               # #3459: the call a running refresh is in right now ({"call": "api graphql", "at": time}); the watchdog names it when it cuts a stuck refresh
 STALE_LOG = RUNS / "gh_stale.log"   # #1106: one line per read that fell back to plain gh because the status file was stale or missing
 MISS_LOG = RUNS / "gh_miss.log"   # #1248: one line per PR read that went to GitHub: "<ts> <reason> <caller>"
 ETAGS = RUNS / "gh_etag"   # #1102: one small file per (identity, command line, page): {etag, out, ts}
@@ -308,7 +313,7 @@ def _who_called():
 
 RATE_PROBE = None          # #2249: tests put a fake here: who -> {"graphql": [remaining, limit], "core": [...]}
 PROBE_AGE, PROBE_MIN_PCT = 20, 10
-_PROBE = {}
+_PROBE: dict[str, Any] = {}
 def _real_rate(who, now):
     """The real remaining counts from `gh api rate_limit` (free), cached PROBE_AGE s; {} when unknown."""
     if RATE_PROBE: return RATE_PROBE(who) or {}
@@ -594,17 +599,18 @@ def _dirty_since(ts):
     return out
 
 # ---------- the cache ----------
-def load():
+def load() -> GhCache | None:
     try: return json.loads(CACHE.read_text(encoding="utf-8"))
     except Exception: return None
 
-def _save(c):
+def _save(c: GhCache) -> None:
     RUNS.mkdir(parents=True, exist_ok=True)
     AW.write_text(CACHE, json.dumps(c, ensure_ascii=False), retries=4)   # #726: Windows WinError 5 while a reader holds the file
 
+_SHARED: dict[str, Any]
 _SHARED, _SHARED_LOCK = {"key": None, "c": None}, threading.Lock()
 
-def _load_shared():
+def _load_shared() -> GhCache | None:
     """#4587: the parsed cache for the READ-ONLY readers here (answer, pr_rollup, ...): parsed once per file version (path, mtime, size, inode),
     not once per gh call (every gh call of every watchdog step asks answer() first: hundreds of multi-MB json.loads per loop, each holding the GIL).
     A refresh writes a new file (atomic replace), so the next call parses it again. Callers must not change it; load() still gives a private copy."""
@@ -617,11 +623,11 @@ def _load_shared():
         _SHARED["key"], _SHARED["c"] = (key if c is not None else None), c
         return c
 
-def view():
+def view() -> GhCache | None:
     """#5847: the ONE public read-only reader: the shared parsed copy (_load_shared). Never change what it returns; a caller that changes the dict uses load()."""
     return _load_shared()
 
-def _usable(now, max_age=None):
+def _usable(now, max_age=None) -> GhCache | None:
     """The shared status dict when fresh enough, else None. Read only: it is the one parsed copy every reader shares (file.py, hygiene_summary.py too);
     a caller that changes it corrupts it for all readers until the next refresh, so copy it first (#4870)."""
     c = _load_shared()
@@ -823,7 +829,7 @@ def _query(run, full, open_cur=None, closed_cur=None, want_open=True, want_close
         except RuntimeError as e: note_error(f"game query: {e}")
     return repo
 
-def deploys_of(node):
+def deploys_of(node) -> list[Deploy]:
     """#815, pure: a repository node -> [{oid, title, ctx: {context: {state, description, url}}}] of the last main commits, newest first."""
     hist = _nn(((((node or {}).get("deploys") or {}).get("target") or {}).get("history")))      # #3643: null history nodes dropped
     return [{"oid": c.get("oid", ""), "title": c.get("messageHeadline", ""),
@@ -889,7 +895,7 @@ def pr_reads(t0, t1):
 
 _GATED_C = "comments(last:100){totalCount nodes{body createdAt url author{login} reactionGroups{content users(first:20){totalCount nodes{login}}}}}"   # #637: reactions (owner_q)
 
-def gated_issues(opn):
+def gated_issues(opn: list[Task]) -> list[int]:
     """#911: the open issues whose cached comments need the reacting users: ONLY the owner_q pinned questions issue (the gate reads the
     owner's thumbs-up from it). #1029: not the archive issues that hold moved owner-q comments: an archived question carries its reaction
     as a marker, so fetching their reaction users every minute (~9 points each) was pure waste. Everything else is cached without reactions."""
@@ -971,7 +977,7 @@ def refused_report(t0, t1):
                       f"cost per refresh: {tot[6] / n:.1f} before, {(tot[6] + tot[7]) / n:.1f} after; in all {tot[6] + tot[7]} points"]
                      + [f"{a[1]:6d} in {a[0]} refreshes  {k}" for k, a in sorted(parts.items(), key=lambda x: (-x[1][1], x[0]))])
 
-def merge_closed(prev, new, open_nums, keep=CLOSED_KEEP):
+def merge_closed(prev: list[Task], new: list[Task], open_nums, keep=CLOSED_KEEP) -> list[Task]:
     """Pure: closed issues = this refresh's page + the ones kept from before, minus issues open again; newest closedAt first."""
     by = {i["number"]: i for i in prev if i["number"] not in open_nums}
     by.update({i["number"]: i for i in new if i["number"] not in open_nums})
@@ -1050,7 +1056,7 @@ def read_allowed(cmd, who="app", now=None):
     return budget.allow(caller_of(cmd).split(":")[0], who, now, merge_path=in_merge_reads(), path="graphql" if resource_of(cmd) == "graphql" else endpoint_of(cmd))   # #5758: the budget group of this address
 _refreshing = False     # #1104: refresh() is the only source of a fresh budget reading: the guard never refuses it
 
-def refresh(run, now=None, run_owner=None, clock=None):
+def refresh(run, now=None, run_owner=None, clock=None) -> GhCache:
     """#3459: also times every call (LIVE names the call in progress; the slowest one is the cause when the refresh was slow) and logs the refresh in gh_refresh.log."""
     global _refreshing
     clock = clock or time.monotonic
@@ -1074,7 +1080,7 @@ def refresh(run, now=None, run_owner=None, clock=None):
         return c
     finally: _refreshing = False; LIVE.clear()
 
-def _refresh(run, now=None, run_owner=None):
+def _refresh(run, now=None, run_owner=None) -> GhCache:
     """The ONE reader (watchdog, once a minute). run(cmd) -> (rc, out). Writes and returns the cache; raises on a gh error (old cache stays).
     #363: run_owner (set when the GitHub App is on) reads the owner's own budget too -> c['rate_owner']."""
     now = time.time() if now is None else now
@@ -1104,7 +1110,7 @@ def _refresh(run, now=None, run_owner=None):
         page = _query(run, False, closed_cur=ccur["endCursor"], want_open=False)["closed"]
         closed = merge_closed(closed, [_flat(i) for i in _nn(page)], open_nums); ccur = page["pageInfo"]
     refs = repo.get("refs") or {}
-    c = {"ts": now, "open": opn, "open_complete": not cur.get("hasNextPage"), "closed": closed, "closed_total": total,
+    c: GhCache = {"ts": now, "open": opn, "open_complete": not cur.get("hasNextPage"), "closed": closed, "closed_total": total,
          "prs": _heal([_flat(p) for p in _nn(repo.get("prs"))], prev.get("prs")), "open_prs": (repo.get("openPrs") or {}).get("totalCount", 0),
          "prs_complete": len((repo.get("prs") or {}).get("nodes") or []) < 100,
          "lanes": {n["name"]: (n.get("target") or {}).get("committedDate", "") for n in _nn(refs)},
@@ -1162,7 +1168,7 @@ def _pick(items, fields):
         out.append({f: it[f] for f in fields})
     return out
 
-def _issue_list(c, o):
+def _issue_list(c: RepoCache, o) -> list[Task] | None:
     state, limit = o.get("state", "open").lower(), int(o.get("limit", 30))
     if state not in ("open", "closed", "all"): return None
     items = (c["open"] if state != "closed" else []) + (c["closed"] if state != "open" else [])
@@ -1170,7 +1176,7 @@ def _issue_list(c, o):
     complete = (state == "closed" or c.get("open_complete")) and (state == "open" or len(c["closed"]) >= c.get("closed_total", 0))
     return items[:limit] if complete or len(items) >= limit else None
 
-def _pr_list(c, o):
+def _pr_list(c: RepoCache, o) -> list[PullRequest] | None:
     state, limit = o.get("state", "open").lower(), int(o.get("limit", 30))
     if state not in ("open", "closed", "merged", "all"): return None
     items = [p for p in c["prs"] if (state == "all" or p.get("state", "").lower() == state)
@@ -1179,7 +1185,7 @@ def _pr_list(c, o):
     complete = c.get("prs_complete") or (state == "open" and sum(p.get("state") == "OPEN" for p in c["prs"]) >= c.get("open_prs", 0))
     return items[:limit] if complete or o.get("head") or len(items) >= limit else None   # --head lane/<n>: its PR is recent
 
-def _section(c, repo):
+def _section(c: GhCache, repo) -> RepoCache | None:
     """#792: the cached data of one repo: INFRA = the top level, GAME = c['game'] (PRs and lane refs only; no issues). None = not cached."""
     if repo == REPO: return c
     if GAME and repo == GAME and c.get("game"): return {**c["game"], "open": [], "closed": [], "open_complete": True, "closed_total": 0}
@@ -1358,7 +1364,7 @@ def pr_miss_report(t0, t1):
         except ValueError: pass
     return ", ".join(f"{k} {v}" for k, v in sorted(n.items(), key=lambda x: (-x[1], x[0])))
 
-def pr_rollup(n, now=None, repo=None):
+def pr_rollup(n, now=None, repo=None) -> str | None:
     """#911: the cached check rollup of PR n: 'SUCCESS'|'FAILURE'|'ERROR'|'PENDING'|'EXPECTED'|'' (no checks yet), None when the cache cannot tell
     (stale, PR missing, or a write touched it since the last refresh)."""
     now = time.time() if now is None else now
@@ -1370,7 +1376,7 @@ def pr_rollup(n, now=None, repo=None):
     r = p.get("statusCheckRollup") or []
     return (r[0].get("state") or "") if r else ""
 
-def issue_over_cached(n, since, now=None):
+def issue_over_cached(n, since, now=None) -> bool | None:
     """#234 from the cache: True/False when known, None when the cache cannot tell (-> the GraphQL check)."""
     now = time.time() if now is None else now
     c = _usable(now)
@@ -1562,6 +1568,7 @@ def rest_pr_read(cmd, raw, now=None, sleep=None, alt=None, who="app"):
 # except inside pass_memo (#5417): one runner pass asked the same PR lists about 195 times in 150 s and its start checks ran out of time.
 MEMO_S = 90
 MEMO_MAX = 5000     # #4587: a pass reads hundreds of items; the old 500 cap wiped the fresh reads of the same pass
+_MEMO: dict[Any, Any]
 _MEMO, _MEMO_LOCK = {}, threading.Lock()
 
 def memo_clear():

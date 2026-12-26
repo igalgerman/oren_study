@@ -39,15 +39,21 @@ def machines(cfg):
 def where(to, frm, re_, asks, cfg=None, runs=None):
     """-> the other machine the session `to` lives on, or "" = here. The `sessions` lists decide (an exact name before a pattern); a session in no list is answered
     on the machine its open ask came from. A control role in no list lives where the factory is: after a move (switch.py) that is the machine of this
-    machine's moved mark (#5510). asks: the open asks of msg_open.json."""
+    machine's moved mark (#5510), or the holder of the control block; what a worker that another machine ordered (#5325) sends goes to that machine. asks: the open asks of msg_open.json."""
     me, all_ = machines(load_cfg() if cfg is None else cfg)
     if not me: return ""
+    import recover, worker_place as WP
+    of = lambda name: name[11:] if re.fullmatch(r"owner-task-\d+", str(name)) else ""
+    if of(to) and WP.home(of(to), runs, cfg): return ""      # #5325: one worker's own record decides before the lists
+    if of(to) and (there := WP.place(of(to), runs, cfg)): return there
     for hit in (lambda pat: pat == to, lambda pat: fnmatch.fnmatchcase(to, pat)):
         for n, s in all_.items():
             if any(hit(p) for p in s.get("sessions", [])): return "" if n == me else n
-    import recover
     gone = F.moved(M._runs(runs)) if to in recover.CONTROL else ""
     if gone in all_ and gone != me: return gone
+    held = ((load_cfg() if cfg is None else cfg).get("groups") or {}).get("control") if to in recover.CONTROL else ""      # #5325: a control role is where the control block is
+    if held in all_: return "" if held == me else held
+    if of(frm) and (asked := WP.home(of(frm), runs, cfg)): return asked      # the worker answers the machine that ordered it
     ask = asks.get(re_) or max((a for a in asks.values() if a.get("from") == to and a.get("to") == frm), key=lambda a: a.get("at", 0), default={})
     got = ask.get("origin", "") if ask.get("from") == to else ""
     return got if got in all_ and got != me else ""
@@ -130,14 +136,15 @@ def serve(request, runs=None, cfg=None, now=None):
     peer = request.get("from") if isinstance(request, dict) else None
     if not me or request.get("to") != me or not isinstance(peer, str) or peer not in all_ or peer == me:
         return {"error": f"this is machine {cfg.get('this_machine')}; check this_machine and [machines] on both sides"}
+    if "order" in request: import worker_place; return worker_place.serve(request, runs, cfg)      # #5325: about an owner-task worker, no message
     _confirmed(request.get("got") or [], peer, runs, all_, now)
     return {"stored": store(request.get("give"), peer, runs, cfg, now), "give": _outgoing(peer, runs, all_, now)}
 
-def _call(argv, request):
+def _call(argv, request, timeout=CALL_S):
     """The real link: run the settings' command, the request on its stdin -> its answer, or None."""
     import subprocess, term_adapter, testguard, utf8run
     testguard.run("link " + str(argv[0]))      # #2802
-    try: p = utf8run.run(list(map(str, argv)), input=json.dumps(request), capture_output=True, timeout=CALL_S)
+    try: p = utf8run.run(list(map(str, argv)), input=json.dumps(request), capture_output=True, timeout=timeout)
     except (OSError, subprocess.TimeoutExpired): return None
     got = term_adapter.parse_json(p.stdout) if p.returncode == 0 else None
     return got if isinstance(got, dict) else None

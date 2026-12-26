@@ -1021,7 +1021,7 @@ const otherWords=(w,n,f)=>shuffle(W.filter(x=>x!==w&&x.w!==w.w&&!R.near(x,w)&&(!
 /* ---- library: the same activity ids, bigger graded pools ---- */
 function first(back){const L=level('word');T.quiz({adj:adjOf('word','read-first',L,()=>first(back)),id:'rb2-first-'+L,title:'אוֹת רִאשׁוֹנָה',bg:'city',back,n:5,gen:withAsked(()=>{const w=lvPick(withPic,L,null,'rb-word',wk);const f=w.f;
   const pool=shuffle([...new Set(W.map(x=>x.f))].filter(c=>!R.sameSound(c,f)));const opts=shuffle([f,pool[0],pool.find(c=>!R.sameSound(c,pool[0]))]);
-  return {pr:`${pic(w.pic,1)}<div class="qq">${UI.first}</div>`,opts,ans:opts.indexOf(f),cls:'tx big2',say:'באיזו אות מתחילה המילה?',word:w.w,explain:`<span class="bigw">${w.w}</span>`,key:w.w,bank:'rb-word'};})});}
+  return {pr:`${pic(w.pic,1)}<div class="qq">${UI.first}</div>`,opts,ans:opts.indexOf(f),cls:'tx big2',say:'בְּאֵיזוֹ אוֹת מַתְחִילָה הַמִּלָּה?',word:w.w,explain:`<span class="bigw">${w.w}</span>`,key:w.w,bank:'rb-word'};})});}
 function pw(back){const L=level('word');T.quiz({adj:adjOf('word','read-pw',L,()=>pw(back)),id:'rb2-pw-'+L,title:'אֵיזוֹ מִלָּה?',bg:'city',back,n:5,gen:withAsked(()=>{const w=lvPick(withPic,L,null,'rb-word',wk);
   const like=otherWords(w,2,x=>x.lv<=L&&(x.f===w.f||x.plain.length===w.plain.length));const ds=like.length>=2?like:otherWords(w,2,x=>x.lv<=L);const opts=shuffle([w,...ds]);
   return {pr:`${pic(w.pic,1)}<div class="qq">${UI.pw}</div>`,opts:opts.map(x=>x.w),ans:opts.indexOf(w),cls:'tx',reveal:()=>say(w.w),key:w.w,bank:'rb-word'};})});}
@@ -1131,7 +1131,9 @@ function ladder(back){const r=LAD().r,wl=level('word'),sl=level('sent');
 addAct('read',{id:'read-ladder',name:UI.ladName,icon:()=>pic('bookS'),run:ladder});
 /* #3197 the detective: the quiz shows clue 1; each wrong guess (o.onWrong) adds the next clue to the card; no timer */
 function detective(back){const cur=()=>{const q=window.__quiz;return q&&R.detective.cases.find(c=>'dt:'+c.id===q.keys[q.i]);};
-  T.quiz({id:'rl-det',readAns:false,title:UI.detName,bg:'city',back,n:3,gen:()=>R.detective.item(null,{ans:ansHTML,nk}),again:()=>detective(back),
+  const item=i=>R.detective.item(i,{ans:ansHTML,nk});
+  T.quiz({id:'rl-det',readAns:false,title:UI.detName,bg:'city',back,n:3,gen:()=>item(null),again:()=>detective(back),
+    restore:key=>{const i=R.detective.cases.findIndex(c=>'dt:'+c.id===key);return i<0?null:item(i);},
     onWrong:()=>{const c=cur(),q=window.__quiz;if(!c||!q)return;const card=q.wrap.querySelector('.tqc');if(!card)return;const n=card.querySelectorAll('.sent').length;
       if(n<c.clues.length){const x=c.clues[n];card.appendChild(h('div','sent',nk(x.t,x.p)));say(x.t);}}});}
 addAct('read',{id:'read-detective',name:UI.detName,icon:()=>pic('owl'),run:detective});

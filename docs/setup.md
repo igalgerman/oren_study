@@ -14,7 +14,7 @@ One command on a new or formatted Windows PC (PowerShell 5.1 or 7, from a checko
 
 ## Linux (#5317)
 
-The launchers have `.sh` twins with the same arguments: `tools/recover.sh`, `tools/orchestrator.sh`, `tools/freeze.sh`, `tools/runner/run.sh`. Machine paths come from `tools/runner/config.local.toml`; the scripts need `python3` 3.11 or newer.
+The launchers have `.sh` twins with the same arguments: `tools/recover.sh`, `tools/orchestrator.sh`, `tools/freeze.sh`, `tools/runner/run.sh`. Machine paths come from `tools/runner/config.local.toml`. The scripts need `python3` 3.12 or newer.
 
 - Start by itself: `tools/recover.sh --install` writes the user timer `factory-recover` (1 minute after the machine starts) in `~/.config/systemd/user`; `python3 tools/runner/beatcheck.py --install` writes `factory-beatcheck` (every 5 minutes; a full recover also installs it).
 - Add `--write-only` to write the files without switching them on; run `--install` again to switch on.
@@ -80,6 +80,7 @@ The role groups are the control block (the four roles, runner, merges, watchdog)
 
 - If the record cannot be read or is not the same as the settings, the machine starts and merges nothing for that group and raises one alarm.
 - Also with the three names empty: a machine whose names are empty starts nothing while the record names a holder.
+- Single owner-task workers on another machine, without a split: `docs/agents/two-machines.md`, "Workers on another machine".
 - `switch.py` moves a factory that is not split. Back to not split:
   1. On every machine but the one that keeps the factory: `python3 tools/runner/runner.py --freeze`, and close its owner-task tabs. The record no longer keeps them off after step 3.
   2. Empty the three names in `config.local.toml` of every machine.

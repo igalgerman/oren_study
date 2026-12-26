@@ -13,7 +13,7 @@ man=(pub/'manifest.webmanifest').read_text(encoding='utf-8')
 i192=base64.b64encode((pub/'icon-192.png').read_bytes()).decode()
 i512=base64.b64encode((pub/'icon-512.png').read_bytes()).decode()
 sw=(pub/'sw.js').read_text(encoding='utf-8')
-sfx={'/sfx/'+f.name:base64.b64encode(f.read_bytes()).decode() for f in sorted((pub/'sfx').glob('*.mp3'))}   # #5766 the feedback sounds
+sfx={'/sfx/'+f.name:base64.b64encode(f.read_bytes()).decode() for f in sorted((pub/'sfx').glob('*.mp3'))}   # #5766 the feedback sounds, #5767 music and background
 # offline mode on the website only: register the service worker (this copy of the page is never used in Claude or file://)
 REG="<script>if('serviceWorker' in navigator&&location.protocol==='https:')addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));</script>"
 k=html.rindex('</body>');html=html[:k]+REG+html[k:]
@@ -257,7 +257,8 @@ const isId=k=>/^[a-f0-9]{32}$/.test(k);const tbl=k=>isId(k)?'saves':/^tts:/.test
 const TC={saves:['id','data'],tts_audio:['key','bin'],meta:['k','v']};
 const CLIPS="CREATE TABLE IF NOT EXISTS tts_audio(key TEXT PRIMARY KEY,bin BLOB,created INTEGER);";
 const dbReady=new WeakSet();
-async function dbInit(env){if(dbReady.has(env.DB)||!env.DB.exec)return;await env.DB.exec(CLIPS+"CREATE TABLE IF NOT EXISTS saves(id TEXT PRIMARY KEY,data TEXT,updated INTEGER);CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT);");dbReady.add(env.DB);}
+/* #6120 a database that refuses writes also refuses this setup; the tables are there already, so reads go on (really missing tables fail the query itself) */
+async function dbInit(env){if(dbReady.has(env.DB)||!env.DB.exec)return;try{await env.DB.exec(CLIPS+"CREATE TABLE IF NOT EXISTS saves(id TEXT PRIMARY KEY,data TEXT,updated INTEGER);CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT);");}catch(e){return;}dbReady.add(env.DB);}
 /* #5789 the recorded clips live in their own D1 databases (bindings VOICE1, VOICE2; the game database was almost at the free 500 MB). A clip goes to the database
    its key picks; a read falls back to the game database until /api/tts/move has moved it. No bindings (previews, tests, old deploys) = the game database, as before.
    VOICE_FULL: a voice database this big gets no new clip. */
@@ -604,7 +605,7 @@ function fxMap(o){if(o==null)return {};if(typeof o!=='object'||Array.isArray(o))
  for(const k in o){const v=o[k];if(!FX_KEY.test(k)||(v!==null&&(typeof v!=='string'||!FX_VAL.test(v))))return null;m[k]=v;}return m;}
 /* POST /api/tts/fix {t,v?,r?,words:{plain:fixed|null},only?:{plain:fixed}}: words are merged into the dictionary (null removes one;
    one write, only if it changed), "only" applies to this sentence alone; t is made again and stored under its ORIGINAL key,
-   so the game's URL now plays the fixed audio (one write). GET gives the dictionary. */
+   so the game's URL now plays the fixed audio (one write). GET gives the dictionary. #6052 a full store still takes a replacement (it hardly grows), only a sentence with no clip is refused. */
 async function fix(req,env){if(req.method==='GET')return J(await fixWords(env,true));
  if(req.method!=='POST')return J({error:'method'},405);
  let b;try{b=await req.json();}catch(e){return J({error:'bad json'},400);}
@@ -616,9 +617,9 @@ async function fix(req,env){if(req.method==='GET')return J(await fixWords(env,tr
  for(const k in words){if(words[k]===null){if(k in W){delete W[k];changed=true;}}else if(W[k]!==words[k]){W[k]=words[k];changed=true;}}
  if(changed){await kvPut(env,'ttsfixw',JSON.stringify(W));fxW=W;fxAt=Date.now();}
  const sent=v.startsWith('he-')?await fixText(env,heNum(noEmoji(t)),only):noEmoji(t);
- if(await storeFull(env,await ttsKey(v,rate,t)))return noClip('full');
+ const key=await ttsKey(v,rate,t);if(await storeFull(env,key)&&!(await kvGet(env,key,'arrayBuffer')))return noClip('full');
  const bin=await synth(env,v,rate,t,only);if(!bin.length)return synthFail(bin);
- await kvPut(env,await ttsKey(v,rate,t),bin);await dayPut(env,du+1);
+ await kvPut(env,key,bin);await dayPut(env,du+1);
  return J({ok:true,sent,changed,words:Object.keys(W).length});}
 /* a sentence made fresh (with the dictionary) and NOT stored: variants to choose from, checks of a respelling */
 async function tryTts(env,t,v,rt){
@@ -644,6 +645,9 @@ async function blind(req,env,u,p){const post=req.method==='POST',n=+(u.searchPar
  if(b){const x=S.s[b.i],c=b.c,w=x?x.t.split(' ').length:0;if(!x||!Array.isArray(c)||c.length!==x.c.length||!c.every((y,j)=>y&&y.n===x.c[j]&&Array.isArray(y.w)&&y.w.length<=w&&y.w.every(q=>Number.isInteger(q)&&q>=0&&q<w))||!(b.best===null||x.c.includes(b.best)))return bad();
   await kvPut(env,'ttsblind:'+b.i,JSON.stringify({k:S.k,i:b.i,c:c.map(y=>({n:y.n,w:y.w})),best:b.best}));return J({ok:true});}
  return J({error:'not found'},404);}
+/* #6052 the listening page opened without the parent key: one short Hebrew line how to open it, not the json error (still 401; every other route keeps its json) */
+const listenShut=(req,u,r)=>r.status!==401||req.method!=='GET'||u.pathname!=='/api/tts/listen'?r:
+ new Response('<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>האזנה לקול</title><body style="font:21px system-ui,Arial;background:#f6f2e8;color:#222;text-align:center;padding:40px 16px">כדי לפתוח את הדף, מוסיפים בסוף הכתובת <bdi dir="ltr">?key=</bdi> ואחריו את מפתח ההורה.</body></html>',{status:401,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}});
 /* /api/tts/listen: the parent's page. 'ttslisten' = {choose:[{w,s,vars}],sample:[{t,v,r}],sid} (voicecheck.js posts it),
    'ttsvote' = {word: chosen spelling ('' = none is right)}, 'ttsmarks' = [{t,v,r,ok,w:[words],at}] (sent in batches of 5) */
 async function listen(req,env,u){const p=u.pathname;if(p.startsWith('/api/tts/listen/blind'))return blind(req,env,u,p.slice(21));
@@ -688,7 +692,9 @@ async function pregen(req,env){if(req.method!=='POST')return new Response('{"err
 const J=(o,s)=>new Response(JSON.stringify(o),{status:s||200,headers:JH});
 /* no new clip (a walk, or a full store): 429, the game uses the browser voice */
 const noClip=why=>new Response('{"ok":false,"why":"'+(why==='walk'?'walk':'voice store full')+'"}',{status:429,headers:{...JH,'x-voice':why}});
-async function sizes(env){const v=voiceDbs(env)||[];return {main:await dbSize(env.DB),voice:await Promise.all(v.map(dbSize)),limit:VOICE_LIMIT};}
+/* #6052 next: the first clip that still waits in the game database (the move goes in key order; one row read), null = nothing more can move */
+async function sizes(env){const v=voiceDbs(env)||[];let next;if(v.length){await dbInit(env);next=((await env.DB.prepare('SELECT key FROM tts_audio ORDER BY key LIMIT 1').first())||{key:null}).key;}
+ return {main:await dbSize(env.DB),voice:await Promise.all(v.map(dbSize)),limit:VOICE_LIMIT,next};}
 /* #5789 POST /api/tts/move?after=<key>: a few clips of the game database are copied to their voice database, the copy is read back, and only a matching one
    is removed from the game database (a copy that differs is removed from the voice database instead). A newer clip already there (made after the change)
    is kept and replaces the old one, as a new recording always did. Only tts_audio. ?left=1 also counts the clips left: it reads every row, so the caller asks once, not on every call. Small batches: D1 allows 50 queries a call and the free plan
@@ -804,7 +810,7 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  if(p==='/api/dot/act')return dotAct(req,env).catch(e=>J({error:'dot'},503));/* #2807 */
  if(p.startsWith('/api/drop/'))return dropReq(req,u,env).catch(e=>new Response('drop error',{status:503,headers:dropH}));/* #2240 */
  if(p==='/sw.js')return new Response(SW,{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-cache'}});
- if(p.startsWith('/api/tts'))return tts(req,env,u).catch(e=>J({ok:false,why:String(e&&e.message||e).slice(0,200)},503));/* a failing KV write (daily limit) used to be Cloudflare error 1101 */
+ if(p.startsWith('/api/tts'))return tts(req,env,u).then(r=>listenShut(req,u,r)).catch(e=>J({ok:false,why:String(e&&e.message||e).slice(0,200)},503));/* a failing KV write (daily limit) used to be Cloudflare error 1101 */
  if(p==='/api/log'&&req.method==='OPTIONS')return new Response(null,{status:204,headers:{'access-control-allow-origin':'*','access-control-allow-methods':'POST','access-control-allow-headers':'content-type','access-control-max-age':'86400'}});/* #1602 a copy of the game on another address (the Claude artifact, a local file) logs to the family site */
  /* #1650 guard: keep this route BEFORE any later catch-all; a catch-all must itself answer prod /api/log (POST and OPTIONS), or the game's event log is lost */
  if(p==='/api/log'||p.startsWith('/api/log/')){const r=await evlog(req,env,u).catch(e=>J({error:'log',why:String(e&&e.message||e).slice(0,200)},503));if(p==='/api/log'&&req.method==='POST'){const h=new Headers(r.headers);h.set('access-control-allow-origin','*');return new Response(r.body,{status:r.status,headers:h});}return r;}
@@ -812,7 +818,7 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  if(p.startsWith('/api/pp/'))return parentPush(req,env,u).catch(e=>J({error:'pp'},503));/* #1727 */
  if(p==='/api/mcp')return mcp(req,env).catch(e=>J({error:'mcp'},503));
  if(p==='/api/diag')return diag(req,env,u).catch(e=>J({error:'diag',why:String(e&&e.message||e).slice(0,200)},503));
- const m=/^\\/api\\/save\\/([^/]+)$/.exec(p);if(m)return api(req,env,m[1],u);
+ const m=/^\\/api\\/save\\/([^/]+)$/.exec(p);if(m)return api(req,env,m[1],u).catch(e=>J({error:'save',why:String(e&&e.message||e).slice(0,200)},503));/* #6120 a database error: the game tries again */
  if(p==='/api/savehist'||p==='/api/savehist/restore')return famHist(req,env,u).catch(e=>J({error:'hist',why:String(e&&e.message||e).slice(0,200)},503));/* #4474 */
  if(p==='/api/pair')return famPair(req,env,u).catch(()=>J({error:'pair'},503));/* #1614 */
  if(p==='/pair')return new Response(PAIR,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','referrer-policy':'no-referrer'}});
