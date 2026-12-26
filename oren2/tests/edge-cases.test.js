@@ -59,12 +59,13 @@ async function finishLevel(p,maxMs=60000){const t0=Date.now();while(Date.now()-t
   // #6115 a held key is one press: keyboard.down again without an up = an auto-repeat event (e.repeat), all inside the 600 ms the wrong answer is shown
   const quiz=async qs=>{await p.evaluate(qs=>{const O=window.__oren4;O.playLevel(O.WORLDS[1].levels[0],qs);},qs);await sleep(700);};
   const errs=()=>p.evaluate(()=>{const P=window.__oren4.play;if(!P)return {out:1};/* thrown out of the level (before the fix a held Enter ended on the ‹ button) */return {e:P.errors,t:P.tries,i:P.i,rv:!!P.revealed,v:(P.boxes||[]).map(b=>b.val).join(',')};});
+  const cleared=()=>p.waitForFunction(()=>{const P=window.__oren4.play;return !P||!(P.boxes||[]).some(b=>b.val);},null,{timeout:5000});   /* the wrong answer is gone: he can type again */
   const bin=[{k:'bin',l:2,op:'+',r:3,res:5,miss:'res',ans:5},{k:'bin',l:3,op:'+',r:3,res:6,miss:'res',ans:6}];
   await quiz(bin);await p.keyboard.press('9');for(let k=0;k<6;k++){await p.keyboard.down('Enter');await sleep(40);}await p.keyboard.up('Enter');
   const h1=await errs();ok('#6115 one wrong answer + 5 repeated (held) Enter events = 1 error, the answer is not shown',h1.e===1&&h1.t===1&&!h1.rv,JSON.stringify(h1));
-  await sleep(700);await p.keyboard.press('8');for(let k=0;k<6;k++)await p.keyboard.press('Enter');
+  await cleared();await p.keyboard.press('8');for(let k=0;k<6;k++)await p.keyboard.press('Enter');
   const h2=await errs();ok('#6115 6 separate Enter presses on the same wrong answer = 1 more error',h2.e===2&&!h2.rv,JSON.stringify(h2));
-  await sleep(700);await p.keyboard.press('1');await p.keyboard.press('2');for(let k=0;k<4;k++)await p.keyboard.down('Backspace');await p.keyboard.up('Backspace');const h3=await errs();
+  await cleared();await p.keyboard.press('1');await p.keyboard.press('2');for(let k=0;k<4;k++)await p.keyboard.down('Backspace');await p.keyboard.up('Backspace');const h3=await errs();
   await p.keyboard.press('5');await p.keyboard.press('Enter');await sleep(100);const h4=await errs();
   ok('#6115 a held Backspace still deletes, and the right answer after it counts',h3.v===''&&h4.i===1&&h4.e===2,JSON.stringify([h3,h4]));
   await quiz([{k:'col',a:47,b:21,op:'+',res:68}]);for(let k=0;k<5;k++)await p.keyboard.down('1');await p.keyboard.up('1');
