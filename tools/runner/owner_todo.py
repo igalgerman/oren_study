@@ -159,6 +159,9 @@ def run_check(check, repo, ctx):
     try:
         if check in RETIRED: return True    # #875: not needed any more: the card closes
         if name == "none": return None      # #4083: no automatic check (the reason follows the colon): see run_item
+        if name == "saves-copy":
+            import private_jobs as PJ
+            return PJ.saves_ready(ctx.cfg, ctx.run or PJ._run)
         if name == "play-timers":      # #5698: the play-data timers of this server are on and the health job passed
             import private_jobs as PJ
             return PJ.ready(ctx.cfg, ctx.run or PJ._run)
