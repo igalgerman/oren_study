@@ -43,7 +43,7 @@ def read_meter(home=None, call=None, now=None, window=86400):
     except Exception: return None
 
 def read_daily_usage(home=None, call=None, now=None):
-    """Return (Workers requests by script, KV requests by action) since UTC midnight.
+    """Return (Workers and Pages requests by script, KV requests by action) since UTC midnight.
 
     An unavailable dataset is None. A successful dataset with no activity is {}.
     """
@@ -74,7 +74,14 @@ def read_daily_usage(home=None, call=None, now=None):
         except (KeyError, IndexError, TypeError):
             return None
 
-    return counts("workersInvocationsAdaptive", "scriptName"), counts("kvOperationsAdaptiveGroups", "actionType")
+    workers = counts("workersInvocationsAdaptive", "scriptName")
+    pages = counts("pagesFunctionsInvocationsAdaptiveGroups", "scriptName")
+    if workers is None or pages is None:
+        workers = None
+    else:
+        for name, count in pages.items():
+            workers[name] = workers.get(name, 0) + count
+    return workers, counts("kvOperationsAdaptiveGroups", "actionType")
 
 
 def top_writers(home=None, call=None, now=None, window=86400, n=5):

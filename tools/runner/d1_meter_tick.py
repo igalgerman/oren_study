@@ -37,13 +37,15 @@ def usage_alarms(now, day, state, alarm, token_home, call):
             meters.append((f"kv-{action}", f"KV {action} operations", kv.get(action, 0), limit, ""))
     for key, label, count, limit, detail in meters:
         percent = pct(count, limit)
-        for threshold in (60, 80):
-            subject = f"{key}-{threshold}-{day}"
-            if percent >= threshold and subject not in sent:
-                alarm("CF-DAILY-USAGE", subject,
-                      f"Cloudflare {label} crossed {threshold} percent of the account's daily limit "
-                      f"({count:,}/{limit:,}, now {percent} percent). The limit resets at 00:00 UTC.{detail}")
-                sent[subject] = now
+        if percent < 60 or f"{key}-80-{day}" in sent:
+            continue
+        threshold = 80 if percent >= 80 else 60
+        subject = f"{key}-{threshold}-{day}"
+        if subject not in sent:
+            alarm("CF-DAILY-USAGE", subject,
+                  f"Cloudflare {label} crossed {threshold} percent of the account's daily limit "
+                  f"({count:,}/{limit:,}, now {percent} percent). The limit resets at 00:00 UTC.{detail}")
+            sent[subject] = now
     for name, counts in (("Workers requests", workers), ("KV operations", kv)):
         if counts is None and name not in sent:
             alarm("D1-METER-UNKNOWN", f"cf-{name.lower().replace(' ', '-')}",

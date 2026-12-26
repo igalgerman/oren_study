@@ -156,7 +156,10 @@ with tempfile.TemporaryDirectory() as d:
         def cloudflare(body, token):
             if "workersInvocationsAdaptive" in body["query"]:
                 dataset, dimension = "workersInvocationsAdaptive", "scriptName"
-                counts = {"game": requests - 20000, "console": 20000}
+                counts = {"console": 20000}
+            elif "pagesFunctionsInvocationsAdaptiveGroups" in body["query"]:
+                dataset, dimension = "pagesFunctionsInvocationsAdaptiveGroups", "scriptName"
+                counts = {"game": requests - 20000}
             else:
                 dataset, dimension = "kvOperationsAdaptiveGroups", "actionType"
                 counts = {"read": reads, "write": writes, "delete": deletes, "list": lists}
@@ -169,7 +172,7 @@ with tempfile.TemporaryDirectory() as d:
     run_usage(1, 59999, 59999, 599, 599, 599)
     ok("#6243 all counts below 60 percent are quiet", not notices, notices)
     run_usage(2, 60000, 60000, 600, 600, 600)
-    ok("#6243 the account total triggers at 60 percent and shows the split",
+    ok("#6243 Pages and Workers together trigger at 60 percent and show the split",
        len(notices) == 5 and all("60 percent" in t for t in notices)
        and "game 40,000" in notices[0] and "console 20,000" in notices[0], notices)
     run_usage(3, 80000, 80000, 800, 800, 800)
@@ -178,6 +181,8 @@ with tempfile.TemporaryDirectory() as d:
     run_usage(4, 85000, 85000, 850, 850, 850)
     ok("#6243 each threshold is sent once per UTC day", len(notices) == 10, notices)
     run_usage(24, 80000, 80000, 800, 800, 800)
-    ok("#6243 after reset a jump to 80 percent delivers both crossed thresholds",
-       len(notices) == 20, notices)
+    ok("#6243 after reset a jump to 80 percent sends only the highest threshold",
+       len(notices) == 15 and all("crossed 80 percent" in t for t in notices[10:]), notices)
+    run_usage(25, 79000, 79000, 790, 790, 790)
+    ok("#6243 a lower reading after the 80 percent notice stays quiet", len(notices) == 15, notices)
 print("RESULT d1_meter", "FAIL " + ", ".join(fails) if fails else "PASS"); sys.exit(1 if fails else 0)

@@ -50,6 +50,7 @@ with tempfile.TemporaryDirectory() as d:
         assert body["variables"]["e"] == "2026-12-24T01:00:00Z"
         for dataset, dimension, counts in (
             ("workersInvocationsAdaptive", "scriptName", [("game", 30000), ("console", 22000), ("game", 10000)]),
+            ("pagesFunctionsInvocationsAdaptiveGroups", "scriptName", [("pages-game", 10000), ("console", 2000)]),
             ("kvOperationsAdaptiveGroups", "actionType", [("read", 70000), ("write", 500)]),
         ):
             if dataset in body["query"]:
@@ -63,12 +64,18 @@ with tempfile.TemporaryDirectory() as d:
         raise AssertionError(body)
     now = M.calendar.timegm((2026, 12, 24, 1, 0, 0))
     assert M.read_daily_usage(d, usage, now) == (
-        {"game": 40000, "console": 22000}, {"read": 70000, "write": 500}
+        {"game": 40000, "console": 24000, "pages-game": 10000}, {"read": 70000, "write": 500}
     )
     assert M.read_daily_usage(d, lambda *_: (403, None), now) == (None, None)
     def workers_only(body, token):
         if "kvOperationsAdaptiveGroups" in body["query"]:
             return 200, {"errors": [{"message": "dataset unavailable"}]}
         return usage(body, token)
-    assert M.read_daily_usage(d, workers_only, now) == ({"game": 40000, "console": 22000}, None)
+    assert M.read_daily_usage(d, workers_only, now) == ({"game": 40000, "console": 24000, "pages-game": 10000}, None)
+    for missing in ("workersInvocationsAdaptive", "pagesFunctionsInvocationsAdaptiveGroups"):
+        def incomplete(body, token):
+            if missing in body["query"]:
+                return 200, {"errors": [{"message": "dataset unavailable"}]}
+            return usage(body, token)
+        assert M.read_daily_usage(d, incomplete, now) == (None, {"read": 70000, "write": 500})
 print("ok daily usage")
