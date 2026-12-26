@@ -160,7 +160,8 @@ for task in (issue, {**issue, "labels": ["model:sonnet", "pack"]}):
 check(tried == [9, 9], "100% takes both suitable starts")
 import lanes
 queue_attempts = len(tried)
-for body in ("Files: .github/workflows/tests.yml", "Files: oren2/core.html", "Files: CLAUDE.md", None, ""):
+for body in ("Files: .github/workflows/tests.yml", "Files: oren2/core.html", "Files: CLAUDE.md", "Update the rule in CLAUDE.md.",
+             "Files: CLAUDE.md/FLOW.md", None, ""):
     f = fake(share, issue_by_number=lambda n: {"body": body})
     lanes.queue(f.RUNS, issue)
     queued, = lanes.queued(f.RUNS)
@@ -174,6 +175,11 @@ for task in ({**issue, "labels": ["core", *OPUS]}, *(
          "AGENTS.md", "tools/CLAUDE.md", "oren2/core.html"))):
     f = fake(share)
     check("text" not in X.hook(f, task, "opus", "medium", False, None), f"excluded task starts on Claude: {task}")
+f = fake(share)
+P.note_block("claude", "online", "governor", "stop", f.RUNS)
+result = X.hook(f, {**issue, "body": "Files: CLAUDE.md"}, "opus", "medium", False, None)
+check(result.get("text", "").startswith("WAITING: no provider") and tried == [9, 9]
+      and (9, (), ("in-progress",)) in f.labels, "a protected task waits while Claude is blocked")
 row = C["providers"]["codex"]
 check(row["stop_pct"] == 50 and row["limit_pct"] == 60, "the configured stop and running limit stay at 50% and 60%")
 lim = codex_task.limits(types.SimpleNamespace(limits={"start_pct": row["stop_pct"], "max_pct": row["limit_pct"]}))
