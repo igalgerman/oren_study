@@ -15,7 +15,7 @@ RULE_HE = {
     "LANES-COUNT": "מספר הנתיבים לא תואם", "LIVE-BUILD": "הגרסה החיה", "LOCK": "נעילת מיזוג", "LOOP-SLOW": "הסבב איטי", "MAIN-IDLE": "הענף הראשי עומד", "OVERLOAD": "השרת עמוס מדי",
     "MERGE-ACTIONS": "מיזוג בבדיקות", "MERGE-GAP": "אישור שלא מוזג", "MIRROR": "שיקוף המשחק", "MIRROR-PAUSED": "שיקוף המשחק נעצר", "MISSION": "משימת בעלים", "NET": "בעיית רשת",
     "NIGHTLY-CI": "בדיקות הלילה", "OVERLAP": "שני חלונות על אותו תפקיד", "OWNER-ANSWER": "תשובת בעלים", "OWNER-CARD-NOT-PUSHED": "כרטיס לבעלים לא נשלח",
-    "OWNER-CARD-UNSEEN": "כרטיס לבעלים לא נראה", "OWNER-Q-NO-RECORD": "שאלה בלי רשומת תשובה", "OWNER-Q-NON-DECISION": "תשובה שאינה החלטה",
+    "OWNER-CARD-RETIRED": "כרטיס שלא שייך לבעלים", "OWNER-CARD-UNSEEN": "כרטיס לבעלים לא נראה", "OWNER-Q-NO-RECORD": "שאלה בלי רשומת תשובה", "OWNER-Q-NON-DECISION": "תשובה שאינה החלטה",
     "OWNER-Q-STATE-UNREADABLE": "מצב השאלות לא נקרא", "OWNER-RUN-PENDING": "סקריפט בעלים מחכה", "OWNER-WORKER-": "עובד של הבעלים", "OWNER-WORKER-BURN": "עובד של הבעלים שורף שימוש",
     "PARKED": "משימה בהמתנה", "PLAY-JOBS-OFF": "משימות יומן המשחק כבויות", "SAVES-COPY": "גיבוי שמירות המשפחה נכשל או חסר", "POOL-WAIT": "המתנה למחשבי הענן", "RESTARTED": "הפעלה מחדש", "REVIEW-GAP": "סקירה שלא התחילה", "REVIEW-TRIAL": "ניסוי הסקירה הזולה נכבה", "REVIEWER-EVAL": "מבחן סוקר הקוד ירד", "ROLE-SILENT": "תפקיד שותק",
     "BACKUP": "הגיבוי היומי לא הצליח", "PLACEMENT": "לא ברור איזה מחשב מחזיק בתפקיד", "SCRIPT-GATE-CARD": "סקריפט מחכה לאישור", "SERVER-DOWN": "השרת הפסיק לדווח", "SERVER-LOGIN": "פג תוקף ההתחברות בשרת", "SERVER-UP": "השרת חזר לדווח", "SHOWSTOPPER": "תקלה שעוצרת הכול", "SLOW-THING": "פעולה איטית", "STARVE": "אין עבודה שמתחילה", "STEP-ABANDON": "שלב הופסק",

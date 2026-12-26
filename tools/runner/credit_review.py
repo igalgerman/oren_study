@@ -140,6 +140,7 @@ STOP = {"limit": ("", "סבב הקרדיט נעצר: הגעת למגבלת הש�
         "credit": ("CREDIT LANE stopped: the API credit is used up. Reviews run on the plan until the monthly credit renews (the renewal day, credit_day in config.toml); nothing to do. The lane retries by itself.",
                    "סבב הקרדיט נעצר: הקרדיט ב-API נגמר. הביקורות ממשיכות על התוכנית עד שהקרדיט החודשי מתחדש. אין מה לעשות.", ""),
         "key": ("", "סבב הקרדיט נעצר: מפתח ה-API פג, בוטל או לא תקין. הביקורות ממשיכות על התוכנית.", "לחדש את המפתח ולשמור אותו בקובץ המפתח")}
+STOP_KEEP = {"limit": "money", "key": "secret"}      # #5668: the KEEP kind of each stop that has an owner step
 ALARM = CARD = CLOSE = None      # hooks (tests set them); None = the real one, and under OREN_TEST nothing
 
 def _real(fn):
@@ -152,7 +153,7 @@ def _card(cause, he):
     import owner_todo as OT, console_mirror as CM
     c = CM.conf()
     if not c: return False
-    it = OT.build("infra", OT.repo_of("infra"), 3447, he.split(":")[0].split(".")[0], [STOP[cause][2]], "", "step", f"credit-stop-{cause}", no_check_why="the credit review closes this card itself when the stop is over")
+    it = OT.build("infra", OT.repo_of("infra"), 3447, he.split(":")[0].split(".")[0], [STOP[cause][2]], "", "step", f"credit-stop-{cause}", no_check_why="the credit review closes this card itself when the stop is over", keep=STOP_KEEP.get(cause, ""))
     return OT.add(c, it, OT.Ctx()) in ("added", "exists")
 
 def _close_card(cause, now, runs):

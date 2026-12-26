@@ -658,6 +658,7 @@
   {
    "id": "5273",
    "file": "5273_blocked_by_wording.py",
+   "optional": true,
    "status": "pending",
    "kind": "owner-only",
    "reason": "settings",

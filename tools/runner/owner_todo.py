@@ -28,9 +28,11 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   codex-set-up (#5755: on the server, 5755_codex_server.py finished every step and its settings file is there; on Windows = cannot tell)
   agy-set-up (#6183: the same for 6183_agy_server.py, the Antigravity CLI)
   none (#4083: no automatic check is possible; the reason is the item's `no_check_why`; the owner's 'done' tap closes it)
+#5668 only what is really the owner's: a card needs a KEEP kind (`keep`, owner_why.KEEP without the kinds the agents decide; a registered owner-only script brings its own), is not optional and
+no agent can do it (`not_his`); build refuses anything else (NotOwners) and the tick retires an open card that breaks it, or whose issue was closed as not planned, with ONE line to the orchestrator.
 Every item has a done check or `none` + a `no_check_why` (build refuses anything else); the same step asked twice is ONE item (same_step / add).
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
-CLI: python tools/runner/owner_todo.py add --project P --repo R --issue N --title "..." --steps "a|b|c" [--check secret:NAME]
+CLI: python tools/runner/owner_todo.py add --project P --repo R --issue N --title "..." --steps "a|b|c" --keep KIND [--check secret:NAME]
      python tools/runner/owner_todo.py list | seed | tick
      python tools/runner/owner_todo.py notice --issue N --text "<one Hebrew line>"   (#4074 a decision notice for the weekly round; no console = queued in owner_notice_seed.json)
      python tools/runner/owner_todo.py check   (#4562 dry run: every open card with its check result true / false / could not tell (and why); sends nothing)
@@ -55,7 +57,8 @@ KEEP_KINDS = ("question", "step", "merge-ok")
 RETIRED = ("ask-page-off", "secret:DIAG_KEY",        # #875 #3967 (the deploy bumps the audio version itself): whole checks of cards that are not needed any more: they pass at once and the card closes with no '✓' notice
            "pages-secret:FACTORY_READ_KEY")          # #3969: the first factory-read-key card (it looked at the game site); factory-read-key-3969 replaces it
 RETIRED_SLUGS = ("claude-md-approver-1607", "merge-app-secrets", "slack-factory-prefix",   # #5255: seed entries removed (their scripts left the tree): a card still open on the console closes the same way
-                 "console-watch-key-3503")   # #5798: an agent makes this key now (tools/console_key.py)
+                 "console-watch-key-3503",   # #5798: an agent makes this key now (tools/console_key.py)
+                 "branch-rule", "restart-all", "week-stop-99", "claude-md-owner-merge-3295", "claude-md-privacy-merge-3290", "claude-md-owner-scripts-3972", "console-answer-key-3589", "trigger-secrets-delete-3381")   # #5668: a duplicate, over, or the agents' own work
 def retired(it): return it.get("check") in RETIRED or (it.get("key") or "").rsplit(":", 1)[-1] in RETIRED_SLUGS
 
 NONE = "none"         # #4083: the check of an item that has no automatic check; the reason is the separate field `no_check_why` (the console check pattern is ^[\w:.-]{0,80}$, so the check stays a short token)
@@ -411,9 +414,90 @@ def relabel(c, items, scripts_dir=None):
         if t != it.get("title_he") and push(c, dict(it, title_he=t)): it["title_he"] = t; n += 1
     return n
 
+# ---------- #5668: is it really his? ----------
+class NotOwners(ValueError):
+    """The step is not the owner's (no KEEP kind, optional, obsolete, or the agents can do it): the orchestrator handles it."""
+
+OPTIONAL = re.compile(r"\boptional\b|nice to have|אופציונלי|לא חובה", re.I)
+SCRIPT_REF = re.compile(r"owner_run\.py (?:--only|--cmd) ([\w-]+)|ONE_COMMAND:([\w.-]+)|owner_scripts/([\w-]+\.py)")
+SCRIPT_KEEP = {"force-push": "delete", "gate": "settings"}      # registry reasons that are not KEEP words: a force push cannot be undone; a script the gate refused needs his permission
+CHECK_KEEP = {**dict.fromkeys(("secret", "pages-secret", "cf-read-token", "app-key-present", "drop-key-stored", "factory-key-shown"), "secret"),
+              **dict.fromkeys(("cloud-login", "login-days", "console-login", "console-own-site", "drive-connected", "app-all", "repo-exists", "slack-prefix", "slack-dot-ids", "slack-owner-channel", "slack-dot-channels"), "account-click"),
+              **dict.fromkeys(("branch-rule", "interaction-limit", "variable", "local-config", "origin", "repo-frozen", "dot-do-on", "dot-powers-on"), "settings")}      # only for a card made before the kind was asked for
+
+def script_entry(it):
+    """The registry entry of the owner script a card runs (its check, else its steps), with the done marks and gate refusals of this machine; None when it runs none."""
+    m = SCRIPT_REF.search(" ".join(str(s) for s in it.get("steps_he") or []))
+    ref = script_of(it.get("check")) or next((g for g in (m.groups() if m else ()) if g), "")
+    if not ref: return None
+    try:
+        import owner_run as OR
+        hd = OR.home_dir()
+        return next((e for e in OR.effective(OR.load_registry(), OR.read_state(hd), OR.read_refused(hd)) if ref in (e.get("file"), e.get("id"))), None)
+    except Exception: return None
+
+def script_keep(e):
+    r = (e or {}).get("reason") if (e or {}).get("kind") == "owner-only" else ""
+    return SCRIPT_KEEP.get(r, r) or ""
+
+def keep_of(it):
+    """The KEEP kind of a card. A card made before #5668 has none: read from its text, its script, its seed entry, else its check."""
+    import owner_why as OW
+    w = it.get("why") or {}
+    if w.get("keep"): return w["keep"]
+    k = next((k for k, t in OW.KEEP.items() if t in (w.get("why_you") or "")), "") or script_keep(script_entry(it))
+    if k: return k
+    slug = (it.get("key") or "").rsplit(":", 1)[-1]
+    try: k = next((s.get("keep") for s in json.loads(SEED.read_text(encoding="utf-8")) if s.get("slug") == slug), "")
+    except (OSError, ValueError): k = ""
+    return k or CHECK_KEEP.get((it.get("check") or "").partition(":")[0], "")
+
+def not_his(it, his_script=False):
+    """-> why this card is not the owner's, '' when it is. his_script = the script gate refused the script, so the agents cannot run it."""
+    import owner_why as OW
+    if it.get("kind") == "notice": return ""
+    e = script_entry(it) or {}
+    if e.get("optional") or OPTIONAL.search(" ".join([it.get("title_he") or "", *map(str, it.get("steps_he") or [])])): return "optional: nothing waits for it"
+    if e.get("status") == "retired": return f"obsolete: owner script {e['id']} is retired"
+    if e.get("status") == "done" and no_check(it.get("check")): return f"done: owner script {e['id']} has run"
+    if e and e.get("kind", "agent") != "owner-only" and e.get("status") != "done" and not his_script: return f"the agents run owner script {e['id']} (script_gate.py)"
+    k = keep_of(it)
+    return OW.check(k) or (OW.REFUSAL if k in OW.DECIDED else "")
+
+def _tell(key, text):
+    import alerts; alerts.raise_alarm("OWNER-CARD-RETIRED", key, text, every=1440)
+TELL = None      # tests set it; None = the real alarm, and under OREN_TEST nothing
+def tell_orchestrator(key, text):
+    try:
+        fn = TELL or (None if os.environ.get("OREN_TEST") else _tell)
+        if fn: fn(key, text)
+    except Exception as e: log(f"orchestrator not told: {type(e).__name__}")
+
+ISSUE_EVERY_S, ISSUES_PER_TICK = 6 * 3600, 2      # the issue of a card is read at most every 6 h, two reads per tick
+def _dropped_issue(it, ctx):
+    try: rc, d = ctx.gh(f"repos/{it['repo']}/issues/{it['issue']}")
+    except Exception as e: log(f"issue of {it['key']} not read: {type(e).__name__}"); return False      # unreadable = the card stays
+    return not rc and isinstance(d, dict) and d.get("state") == "closed" and d.get("state_reason") == "not_planned"      # closed as a duplicate: the step lives on in the other issue, the card stays
+
+def retire_pass(c, items, st, now, ctx):
+    """Close (dropped, by 'retired') every open card that is not the owner's any more; the orchestrator gets ONE line per card, so nothing is lost. -> True when a close failed."""
+    failed, at = False, st.get("issue_at") if isinstance(st.get("issue_at"), dict) else {}
+    ops = [i for i in items if i.get("status", "open") == "open" and i.get("kind") != "notice" and not (i.get("tap_at") and no_check(i.get("check"))) and not retired(i)]      # tapped with no check: his 'done' closes it
+    due = sorted((i for i in ops if i.get("issue") and now - at.get(i["key"], 0) >= ISSUE_EVERY_S), key=lambda i: at.get(i["key"], 0))[:ISSUES_PER_TICK]
+    st["issue_at"] = {**{k: v for k, v in at.items() if k in {i["key"] for i in ops}}, **{i["key"]: now for i in due}}
+    for it in ops:
+        why = not_his(it, his_script=bool((it.get("why") or {}).get("keep"))) or (f"obsolete: #{it['issue']} was closed as not planned" if it in due and _dropped_issue(it, ctx) else "")
+        if not why: continue
+        if not close(c, it, "retired", "dropped"):
+            failed = True; st["issue_at"].pop(it["key"], None); continue
+        it["status"] = "dropped"; log(f"retired {it['key']}: {why}")
+        tell_orchestrator(it["key"], f"Owner card retired ({why}): {it.get('title_he') or it['key']}. If it is still needed, do it yourself, or add a card with a new title and its --keep kind (a closed key never opens again).")
+    return failed
+
 # ---------- add / seed ----------
-def build(project, repo, issue, title, steps, check="", kind="step", slug=None, why="", why_you="", no_check_why=""):
-    """#4083: an item has a done check, or `no_check_why` (stored as the check `none:<why>`): the reason no automatic check is possible. Neither = ValueError."""
+def build(project, repo, issue, title, steps, check="", kind="step", slug=None, why="", why_you="", no_check_why="", keep="", gate_refused=False):
+    """#4083: an item has a done check, or `no_check_why` (stored as the check `none:<why>`): the reason no automatic check is possible. Neither = ValueError.
+    #5668: `keep` = the KEEP kind that makes it his (an owner-only script of the registry brings its own); not his = NotOwners. gate_refused = the script gate refused this script."""
     reason = " ".join((no_check_why or "").split())[:120]
     if no_check(check) and not reason: reason = " ".join(check.strip()[len(NONE) + 1:].split())[:120]      # #4431: `none:<reason>` is the written form; the console gets only `none` (its check rule has no spaces), the reason travels apart
     if (check or "").strip().startswith(NONE + ":") and reason: check = NONE
@@ -427,8 +511,10 @@ def build(project, repo, issue, title, steps, check="", kind="step", slug=None, 
           "title_he": title, "steps_he": steps, "check": check or ""}
     if no_check(check) and reason: it["no_check_why"] = reason      # not sent as the check: the console would answer 400 on spaces / length
     import owner_why as OW                                  # #3399: the same why / why-you fields as a question card; an item without them says 'אין סיבה רשומה' on the console
-    w = {k: OW.plain(v) for k, v in (("why", why), ("why_you", why_you)) if OW.plain(v)}
-    if w: it["why"] = w
+    keep = keep or script_keep(script_entry(it)) or ("settings" if gate_refused else "")
+    if kind != "notice": it["why"] = {k: OW.plain(v) for k, v in (("why", why), ("keep", keep), ("why_you", why_you or OW.KEEP.get(keep, ""))) if OW.plain(v)}
+    bad = OW.REFUSAL if kind != "notice" and not keep else not_his(it, his_script=gate_refused)
+    if bad: raise NotOwners(bad)
     return it
 
 def _norm_title(t):
@@ -440,6 +526,7 @@ def same_step(a, b):
     if a.get("project") != b.get("project"): return False
     ca, cb = a.get("check") or "", b.get("check") or ""
     if ca.startswith("script-done:") or cb.startswith("script-done:"): return ca == cb
+    if ca and ca == cb and not no_check(ca) and ca != "local-config": return a.get("repo") == b.get("repo")      # #5668: one real check = one step, whatever the words (two repo-settings cards); `local-config` is the end state of two different scripts
     if ca and cb and not no_check(ca) and not no_check(cb) and ca != cb: return False      # #4091: two different real checks = two different steps, even with the same title words
     return bool(_norm_title(a.get("title_he"))) and _norm_title(a.get("title_he")) == _norm_title(b.get("title_he"))
 
@@ -493,7 +580,7 @@ def closed_record(rows):
 
 def seed_item(s, repo):
     """#4431 the item a seed entry becomes (ValueError when it has no done check): the same build the seed pushes, so a test can run every entry through the console's rules."""
-    return build(s["project"], repo, s.get("issue"), s["title_he"], expand_steps(s.get("steps_he", [])), s.get("check", ""), s.get("kind", "step"), s["slug"])
+    return build(s["project"], repo, s.get("issue"), s["title_he"], expand_steps(s.get("steps_he", [])), s.get("check", ""), s.get("kind", "step"), s["slug"], keep=s.get("keep", ""))
 
 def held_script(s):
     """#4431 pure-ish: True when the seed entry's owner script (`... owner_run.py --only <id>` in a step) is HELD in the registry (status blocked): no card for a step he cannot take yet."""
@@ -528,10 +615,11 @@ def seed(c, ctx, cfg=None):
         try: repo = repo_of(s["project"], cfg)
         except KeyError as e: log(f"seed skipped: {e}"); n["failed"] += 1; continue
         try: it = seed_item(s, repo)
-
+        except NotOwners as e: log(f"seed: {s.get('slug')} is not the owner's: {e}"); n["held"] += 1; continue      # #5668: e.g. its script was retired since
         except ValueError as e: log(f"seed skipped {s.get('slug')}: {e}"); n["failed"] += 1; continue      # #4083: a seed entry with no done check is refused (the test names it)
         old = have.get(it["key"])
         if not old and it["key"] in closed: n["exists"] += 1; continue      # #4562: the console had this card closed (it is missing from the list now): never open it again
+        if not old and not no_check(it["check"]) and any(r.get("status") == "dropped" and same_step(r, it) for r in rows): n["exists"] += 1; continue      # #5668: the same step under another key was dropped: not again
         if held_script(s) and not old: n["held"] += 1; continue      # #4431: its owner script is held: no card until the registry releases it
         if old and old.get("status") == "open" and ((old.get("title_he"), old.get("steps_he")) != (it["title_he"], it["steps_he"])
                                                     or (it["check"] and not old.get("check"))):   # new text (#3972) or a check the seed got later: it reaches the open card
@@ -629,6 +717,8 @@ def merge_pass(now=None, c=None, ctx=None, send=None):
             if run_item(it, ctx) is not True or not close(c, it, "retired" if retired(it) else "check"): continue
             drop_open(it["key"]); n += 1
             if retired(it): continue                   # #5255: a removed seed entry closes with no '✓' notice, as in tick
+            if _round_hour_managed() is not None:      # #5668: told in the one daily round
+                s2 = _st(); s2["done_fast"] = s2.get("done_fast", []) + [it["title_he"]]; _save(s2); continue
             if send is None:
                 import owner_push; send = owner_push.send
             send("✓ " + it["title_he"])
@@ -652,6 +742,10 @@ def daily_text(items, now, min_age=DAY):
     per = {}
     for i in old: per[i["project"]] = per.get(i["project"], 0) + 1
     return "⏳ מחכה לך: " + " · ".join(f"{p} {n}" for p, n in sorted(per.items())) + f" (סה״כ {len(old)})"
+
+def with_done(text, st):
+    """#5668 self-managed: the round's text plus what closed since the last one."""
+    return "\n".join([x for x in [text] if x] + ["✓ " + t for t in (st.get("done_lines") or [])[-20:]])
 
 def weekly_text(items, notices, unseen="", merge="", questions=0):
     """Sunday round: decisions the agents made by rule (each with 'לשנות') + the open KEEP items + (#3390) ONE idle line "N changes still unseen in play" (`unseen`, from tools/seen_in_play.py)."""
@@ -768,6 +862,7 @@ def audit(todos, ctx=None, questions=(), declined=()):
     to-do steps: no-check (neither a done check nor a reason), duplicate (the same step open twice), done (its check passes now). questions and merge cards: answered / declined / duplicate (console_mirror.unlisted)."""
     out = [f"step {i['key']}: no-check" for i in todos if i.get("status", "open") == "open" and not (i.get("check") or "").strip()]
     out += [f"step {k}: duplicate" for k in extra_duplicates(todos)]
+    out += [f"step {i['key']}: {w}" for i in todos if i.get("status", "open") == "open" for w in [not_his(i, his_script=bool((i.get("why") or {}).get("keep")))] if w]      # #5668
     if ctx is not None:
         out += [f"step {i['key']}: done" for i in todos if i.get("status", "open") == "open" and (i.get("check") or "").strip() and run_item(dict(i, tap_at=None), ctx) is True]
     out += [f"question {k}: {why}" for k, why in CM.unlisted(list(questions), declined).items()]
@@ -829,6 +924,8 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         if send is None:
             import owner_push; send = owner_push.send
         ctx = ctx or Ctx(now=now)
+        rh = _round_hour_managed()      # #5487: self-managed = everything he is told leaves in the one daily round
+        done_line = (lambda t: send("✓ " + t)) if rh is None else (lambda t: st.setdefault("done_lines", []).append(t))      # #5668: the done lines too
         st0 = _st()
         if 0 <= now - st0.get("poll_at", 0) < POLL_MIN_S: return False   # #2628: never read the console list more often than once a minute
         st0["poll_at"] = now; st0.pop("dropped", None); _save(st0)
@@ -845,6 +942,8 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         items = fetch(c, "open")
         if items is None: return True
         st, failed = _st(), seed_failed
+        failed = retire_pass(c, items, st, now, ctx) or failed         # #5668: only what is really his stays
+        items = [i for i in items if i.get("status", "open") == "open"]
         try: relabel(c, items)                                         # #3453: an open script card takes its label from the current registry
         except Exception as e: log(f"relabel failed: {type(e).__name__}: {e}")
         for it in items:                                               # #4083: an old item with no check at all gets the written reason (the owner's tap closes it)
@@ -872,7 +971,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         for it, r in zip(todo, results):
             if r is True:
                 if close(c, it, "retired" if retired(it) else "owner" if no_check(it.get("check")) else "check"):
-                    if not retired(it) and it["key"] not in _st().get("dropped", []): send("✓ " + it["title_he"])      # #5060: merge_pass told it already
+                    if not retired(it) and it["key"] not in _st().get("dropped", []): done_line(it["title_he"])      # #5060: merge_pass told it already
                     it["status"] = "done"
                 else: failed = True
             elif r is None: failed = blind_note(st, it, now) or failed                   # #3538: a check nobody can read is told, never silently open
@@ -893,7 +992,6 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         act = [i for i in items if i["key"] not in waits]              # #3954: only what he can act on now counts, pings and reaches the dot
         seen = set(st.get("seen", []))
         new = [i for i in act if i["key"] not in seen]                 # an item that stops waiting is new to him: it pings then
-        rh = _round_hour_managed()      # #5487: self-managed = everything he is told leaves in the one daily round
         if new and "seen" in st:
             import owner_count
             for i in new:
@@ -918,7 +1016,8 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         asked = [q for q in question_items(now) if q["key"] not in waits] if rh is not None and (daily_due or weekly_due) else []      # #5654
         if daily_due:
             t = daily_text(told + asked + [m for m in merge_ok_items() if m.get("key") not in waits], now, DAY if rh is None else 0)             # #904: the merge-ok questions count in the daily reminder (the only nag for them)
-            if t: send(t); st["daily"], st["daily_day"] = now, today
+            t = with_done(t, st) if rh is not None else t
+            if t: send(t); st.pop("done_lines", None); st["daily"], st["daily_day"] = now, today
         merge_ok_batch(now, send, st)                                  # #2469
         try: failed = post_notice_seed(c, st, now) or failed          # #4074: queued decision notices reach the console before the weekly round reads it
         except Exception as e: log(f"notice seed failed: {type(e).__name__}: {e}"); failed = True
@@ -930,10 +1029,13 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
                 try: import seen_in_play; unseen = seen_in_play.weekly_line(now)
                 except Exception as e: log(f"unseen line failed: {type(e).__name__}"); unseen = ""
             t = weekly_text(told, notices, unseen, "" if rh is None else merge_ok_list_text(merge_ok_cards_now()), len(asked))
-            if t: send(t)
+            if rh is not None: t = with_done(t, st)
+            if t: send(t); st.pop("done_lines", None)
             if rh is None: st["weekly"] = week
             elif t: st["weekly"], st["daily"], st["daily_day"] = week, now, today      # #5654: nothing sent = the day is not done
-        gone = set(_st().get("dropped", []))
+        fresh = _st(); gone = set(fresh.get("dropped", []))
+        if fresh.get("done_fast"): st["done_lines"] = st.get("done_lines", []) + fresh["done_fast"]      # #5668: closed by merge_pass, for the next round
+        st.pop("done_fast", None)
         st.update(dropped=sorted(gone), open=[i for i in st["open"] if i["key"] not in gone], merge_steps=[i for i in st["merge_steps"] if i["key"] not in gone])
         _save(st)
         return failed
@@ -949,6 +1051,8 @@ def main(argv=None, conf=None):
     a.add_argument("--issue", type=int); a.add_argument("--steps", default=""); a.add_argument("--check", default=""); a.add_argument("--kind", default="step")
     a.add_argument("--no-check-why", default="")   # #4083: no automatic check is possible: the reason (an item has a --check or this)
     a.add_argument("--why", default=""); a.add_argument("--why-you", default="")   # #3399: why this is on the list, and why it is his
+    a.add_argument("--keep", default="", help="the KEEP kind that makes it his: money|secret|privacy|delete|account-click|settings (#5668); none = refused, unless its owner script is registered owner-only")
+    a.add_argument("--gate-refused", action="store_true", help="#5668: the script gate refused this script, so the agents cannot run it")
     a.add_argument("--script", default="")   # #2422: an owner script -> the title says "auto-run if approved" or "needs you"
     sub.add_parser("list"); sub.add_parser("seed"); sub.add_parser("tick")
     nt = sub.add_parser("notice", help="#4074 record a decision notice (ONE Hebrew line + issue) for the weekly owner round; no console here = queued in owner_notice_seed.json (commit it)")
@@ -1024,7 +1128,7 @@ def main(argv=None, conf=None):
     if args.cmd == "seed": print(seed(c, Ctx())); return 0
     if args.cmd == "tick": return 1 if tick(c=c) else 0
     if args.script: import script_gate as SG; args.title = SG.todo_title(args.script, args.title)
-    try: it = build(args.project, args.repo or repo_of(args.project), args.issue, args.title, args.steps, args.check, args.kind, why=args.why, why_you=args.why_you, no_check_why=args.no_check_why)
+    try: it = build(args.project, args.repo or repo_of(args.project), args.issue, args.title, args.steps, args.check, args.kind, why=args.why, why_you=args.why_you, no_check_why=args.no_check_why, keep=args.keep, gate_refused=args.gate_refused)
     except ValueError as e: print(f"not added: {e}", file=sys.stderr); return 2
     r = add(c, it, Ctx()); print(r, it["key"]); return 0 if r != "failed" else 1
 
