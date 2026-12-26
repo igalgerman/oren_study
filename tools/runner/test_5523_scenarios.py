@@ -28,6 +28,7 @@ SCENARIOS += ("review_guard",)      # #5889
 SCENARIOS += ("answered_no",)      # #5685
 SCENARIOS += ("owner_merge_approver",)      # #5937
 SCENARIOS += ("approved_head",)      # #5892
+SCENARIOS += ("stale_bounce",)      # #6217
 SCENARIOS += ("empty_branch_read",)      # #5851
 SCENARIOS += ("held_pr_file_taken",)      # #5830
 SCENARIOS += ("budget_brake_lifted",)      # #5995
@@ -914,6 +915,27 @@ def approved_head():
     for f in ("comments", "commits"): assert ghcache._pick(cached, ["number", f]) is None, f
     R.pr_rest.view = lambda *a, **k: (0, json.dumps({**pr, "commits": [{"committedDate": iso(T0 - 7200)}], "comments": [old, said("TEST: T0\nVERDICT: PASS", T0 - 3600)]}))
     assert R.head_pass(9) == ("a" * 40, "TEST: T0\nVERDICT: PASS")
+
+def stale_bounce():
+    """#6217 (26 Dec): a finished PR was bounced for a suite name (`flow phone` read as an owner step); its body was corrected, but the resume still started a fix round on the
+    old text, with nothing left to change, and the task ended blocked. The name is no owner step, and a resume on a bounce runs the pre-check again on the PR as it is now."""
+    import prfake
+    pr = {"body": "no link", "labels": [], "files": [], "state": "OPEN", "mergeable": "MERGEABLE", "statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "SUCCESS"}]}
+    issue = {"labels": [], "body": "## Acceptance\n- [ ] the suites `flow desktop` and `flow phone` pass\n"}
+    said, read = [], prfake.gh(lambda: pr)
+    def gh(*a, **k):
+        if a[:2] == ("issue", "view"): return 0, json.dumps(issue)
+        if a[:2] == ("pr", "comment"): said.append(a[a.index("--body") + 1]); return 0, ""
+        return read(*a, **k)
+    R.gh, R.wait_tools_green = gh, lambda *a, **k: "green"
+    bounce = R.tests_gate(701, 9)
+    assert R.precheck.is_bounce(bounce) and len(said) == 1, (bounce, said)
+    info = R.pr_resume_info({"number": 9, "headRefOid": "a" * 40, "mergeable": "MERGEABLE", "commits": [{"committedDate": iso(T0 - 7200)}],
+                             "comments": [{"body": said[0], "createdAt": iso(T0 - 3600), "author": {"login": "igalgerman"}}]})
+    step, red = R.resume_of(info)
+    assert (step, R.fix_resume(red, info)[0]) == ("fix", "review"), "the stored bounce starts no fix round by itself"
+    pr["body"] = "Fixes o/r#701"      # corrected by hand: no new head
+    assert R.tests_gate(701, 9) is None and len(said) == 1, said
 
 def late_tester():
     """#5736: the merge-gap step named a PR as waiting for its tester; its lane run is gone and TEST: PASS comes later on the same head: the step merges it."""
