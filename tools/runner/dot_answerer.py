@@ -7,7 +7,7 @@ KEEP (owner only): this gives an automatic run its own tool permissions, so the 
   dot/answerer_profile.json  {"tools": [...], "model": "sonnet", "timeout_s": 600}   the permissions of the run; checked here again on every start (profile_problems)
   start(rid, body, ...) -> (True, '') the run is going | (False, reason): switch off, no / bad profile, too many runs, could not start. The caller then sends the request to the inspector WITH the reason.
   A run that fails, times out or ends with no answer: fallback(reason) is called once (the caller sends the request to the inspector with the reason).
-The run's usage is logged under the entity `dot_answerer` (usage_entities.unwrap), so the usage table and the governor's burn_by_role show it under its own name."""
+The run's usage is logged under the entity `dot_answerer` (claude_call.py), so the usage table and the governor's burn_by_role show it under its own name."""
 import json, re, sys, threading, time
 from pathlib import Path
 
