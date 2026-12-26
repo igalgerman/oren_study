@@ -406,11 +406,11 @@ def _sustained(c, key, bad):
 def c1(c):
     """The colour is READ from .runs/usage_alarms.json (#710/#1067, no second computation): IDLE active = red, its idle clock running
     (state.idle_since) = yellow, else green; no file = grey. busy / allowed is the shown value; at >= 1 (no free lane now, so no IDLE) the stored decision is
-    out of date (written by an earlier tick) and the colour is green."""
+    out of date (written by an earlier tick) and the colour is green. #3574: so too when no ready task can start now (`lanes_held` names the holders)."""
     allowed, busy, ua = c.get("lanes_allowed"), c.get("lanes_busy"), c.get("usage_alarms")
     v = busy / allowed if allowed and busy is not None else None
     if ua is None: return None if v is None else (v, "n")
-    if v is not None and v >= 1: return v, "g"
+    if v is not None and (v >= 1 or c.get("lanes_held")): return v, "g"
     col = "r" if "IDLE" in (ua.get("active") or []) else "y" if (ua.get("state") or {}).get("idle_since") else "g"
     return (0.0 if v is None else v), col
 
@@ -810,8 +810,8 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         Rr = R or __import__("runner")
         cache = ctx.get("cache") or {}
         iss = [{**i, "labels": labels(i)} for i in cache.get("open") or []]
-        import lane_count      # #3574: the ONE lane count (#3422) the IDLE alarm uses; the raw in-progress count showed 2 of 1 lanes while IDLE (counted < lanes) was red
-        busy = len(lane_count.counted(iss, runs, now, cache.get("prs"), off_lane=getattr(Rr, "off_lane", None), canary_slot=getattr(Rr, "CANARY_SLOT", 0) > 0))
+        import lane_count      # #3574: the ONE lane count, the runner pass's own (what it starts, what it logs as busy): lane_count.holders
+        busy = len(lane_count.held(iss, runs, now, cache.get("prs"), off_lane=getattr(Rr, "off_lane", None), canary_slot=getattr(Rr, "CANARY_SLOT", 0) > 0))
         allowed = Rr.total_lanes()
         ctx["lanes_allowed"], ctx["lanes_busy"] = allowed, busy
         _dh = []
@@ -824,7 +824,9 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         rf = {int(k): v for k, v in (st.get("ready_free") or {}).items()}
         rdy = set(ctx.get("ready") or [])
         sp = ready_split(ctx.get("cache"), R) if rdy and free else None      # #2712: F1 clock only for work that can really start (owner / core held ready issues are not a wait)
-        if sp is not None: rdy = set(sp["startable"])
+        if sp is not None:
+            if not sp["startable"]: ctx["lanes_held"] = __import__("ready_hold").text(sp)      # #3574: C1 names who holds the ready work
+            rdy = set(sp["startable"])
         if rdy and free:
             if day_held(): rdy = set()      # #2712 (19 Dec step): the daily budget stops the start (C2 rule #4429): not a wait, the clock restarts
             else: rdy = set(queue_head(rdy, iss, allowed - busy, Rr))      # #1832: only as many tasks as there are free lanes wait on the runner; the rest wait their turn
@@ -952,6 +954,7 @@ def tick(now=None, runs=None, snap=None, **kw):
         if prev_beat is not None: ctx.setdefault("beat_age", {})["health"] = now - prev_beat
         rows, errs = collect(ctx)
         if ctx.get("idle_ticks") is not None: st["idle_split"] = idle_split(ctx)      # #2724: C2 minutes by cause + the main cause, in state.json
+        st["lanes_held"] = ctx.get("lanes_held", "")      # #3574: text() prints it on the C1 line
         if "sust" in ctx and snap is None: trk["sust"] = ctx["sust"]
         first = not (d / "rollup.jsonl").exists() and not st.get("backfilled")
         if first:
@@ -984,7 +987,7 @@ def text(runs=None):
     for g in GROUPS:
         for id, spec in SPECS.items():
             if spec["group"] == g and id in ms:
-                m = ms[id]; lines.append(f"{id:3} [{m['c']}] {'-' if m['v'] is None else m['v']} {spec['unit']}  {spec['label']}")
+                m = ms[id]; lines.append(f"{id:3} [{m['c']}] {'-' if m['v'] is None else m['v']} {spec['unit']}  {spec['label']}" + (f"; no ready task can start: {st['lanes_held']}" if id == "C1" and st.get("lanes_held") else ""))
     fx = flaky_text(st)
     if fx: lines.append(fx)
     return "\n".join(lines)
