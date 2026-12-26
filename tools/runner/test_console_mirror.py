@@ -233,8 +233,8 @@ assert d.passes(3) == [False] * 3 and relays() == BOTH * 2 and len(d.reopens) ==
 d.type("red", 333)
 assert d.passes(3) == [False] * 3 and answers() == ["red"] and relays() == BOTH * 2 and len(d.reopens) == 2, (told, d.reopens)
 
-# a merge card, also a question that starts with 'no': nothing noted for the head, no receipt, not declined, the receipts step runs
-for key, text in (("m1", "what does it change?"), ("m2", "לא הבנתי, מה זה משנה?")):      # a new key each: an answered one stays answered on this PC
+# a merge card, also a question that starts with 'no' or names the 'not now' option: nothing noted for the head, no receipt, not declined, the receipts step runs
+for key, text in (("m1", "what does it change?"), ("m2", "לא הבנתי, מה זה משנה?"), ("m5", "לא עכשיו?"), ("m6", "למה לא עכשיו?")):      # a new key each: an answered one stays answered on this PC
     d = D1(key, MERGE); d.type(text, 111)
     assert d.passes(3) == [False] * 3 and relays() == BOTH and len(d.reopens) == 1, (text, told, d.reopens, logs)
     assert MOK.noted(7, H) is None and not CM.declined_set(CM._load()) and not d.receipts and len(receipt_runs) == 3, (text, OQ._state(), d.receipts, receipt_runs)

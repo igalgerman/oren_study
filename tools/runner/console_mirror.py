@@ -353,7 +353,7 @@ def merge_card_answer(c, st, r, mk, opens):
     #5929: a question typed back is checked first: it is no answer to the head, so nothing is noted and no receipt is sent."""
     import merge_ok as MOK
     repo, k, ans = r["repo"], r["key"], r["answer"]
-    asks = r.get("via") in MOK.CONSOLE_VIA and QW.question_back(ans, f"1) {MOK.OK} 2) {MOK.LATER}")      # the options of every merge card (MOK.question)
+    asks = r.get("via") in MOK.CONSOLE_VIA and QW.question_back(ans, "")      # no options passed: a tap never ends with '?', so a question that names one ('not now?') is still a question
     if asks and k in opens.get(repo, ()):
         QW.relay_question_back(k, r.get("text_he") or "", ans, f"merge card of PR #{mk['pr']}")
         asked_back(st, r); return True
