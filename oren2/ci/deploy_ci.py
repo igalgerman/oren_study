@@ -296,6 +296,7 @@ def voicemove(base, req=None, sleep=time.sleep, max_calls=3000, clock=time.monot
     req = req or (lambda m, u: _req(m, u, headers={"x-voice-key": key} if key else None))
     after, n, moved, bad, fails, why = "", 8, 0, 0, 0, "call limit"
     left, counts, end = None, 0, clock() + MOVE_S
+    known, unsure = None, False      # #6052 the last count of clips left; a call failed since then: the next count tells how many it moved, they join the total ("at least" when no count could tell)
     for _ in range(max_calls):
         if clock() >= end: why = "time limit, the rest on the next run"; break
         ask = left is None and counts < MOVE_COUNTS; counts += ask
@@ -306,15 +307,19 @@ def voicemove(base, req=None, sleep=time.sleep, max_calls=3000, clock=time.monot
         if s == 401: why = "the site refused the voice key (VOICE_KEY, made by cf/tools/voicekey.js)"; break
         if j.get("why") == "no voice databases": why = "the site has no voice databases"; break
         if not j.get("ok"):
-            fails += 1; n = 2; left = None      # it may have moved clips before it failed: count again
+            fails += 1; n = 2; left = None; unsure = True      # it may have moved clips before it failed: count again
             if fails >= 5: why = "the move call failed 5 times"; break
             sleep(5); continue
         fails = 0; moved += j.get("moved", 0); bad += j.get("bad", 0); after = j.get("last") or after
-        left = j["left"] if "left" in j else None if left is None else left - j.get("moved", 0)
+        known = None if known is None else known - j.get("moved", 0)      # what must be left if the failed calls moved nothing
+        left = j["left"] if "left" in j else None if left is None else known
+        if left is not None:
+            if unsure and known is not None: moved += max(0, known - left); unsure = False
+            known = left
         print("voice move: %d moved, %s left" % (moved, "?" if left is None else left), flush=True)
         if not j.get("more"): why = "daily limit, the rest on the next run" if j.get("why") == "daily" else "done"; break
     ok = not bad and why in ("done", "daily limit, the rest on the next run", "time limit, the rest on the next run", "call limit")
-    return ok, "voice move: %d moved, %s left, %d not verified (kept in the game database): %s" % (moved, "?" if left is None else left, bad, why)
+    return ok, "voice move: %s%d moved, %s left, %d not verified (kept in the game database): %s" % ("at least " if unsure else "", moved, "?" if left is None else left, bad, why)
 
 def preview_bound(cfgs):
     """#1682: pure -> (ok, one line; never an id). cfgs = the Pages project's deployment_configs. A pr-<n> preview runs on the `preview` config:
@@ -410,12 +415,17 @@ def isolation(preview, live, env=None, budget=90, step=5):
         elif not took: ok = False; lines.append("FAIL log: the preview did not take its own test log batch (tried %d s)" % budget)
         elif not tok: lines.append("skipped log: no Cloudflare token, the databases were not read")
         else:
-            cfgs = (_cf("/pages/projects/" + env.get("PROD_PROJECT", "oren-game"), tok, env=env).get("result") or {}).get("deployment_configs") or {}
-            db = lambda c: (((cfgs.get(c) or {}).get("d1_databases") or {}).get("DB") or {}).get("id", "")
-            pdb, vdb = db("production"), db("preview")
-            if not pdb or not vdb: ok = False; lines.append("FAIL log: the production or preview database id could not be read")
-            elif _d1_count(env, tok, pdb, sid): ok = False; lines.append("FAIL log: a log batch written on the preview is in the live log")
-            elif not _d1_count(env, tok, vdb, sid): ok = False; lines.append("FAIL log: the preview's test log batch is not in the preview database either (the check proves nothing)")
+            def bound_databases():
+                # As in previewguard, another PR's PATCH can briefly leave the config incomplete.
+                cfgs = (_cf("/pages/projects/" + env.get("PROD_PROJECT", "oren-game"), tok, env=env).get("result") or {}).get("deployment_configs") or {}
+                def db(config):
+                    return (((cfgs.get(config) or {}).get("d1_databases") or {}).get("DB") or {}).get("id", "")
+                prod_db, preview_db = db("production"), db("preview")
+                return (prod_db, preview_db) if prod_db and preview_db else None
+            databases = _retry(bound_databases, budget, step)
+            if not databases: ok = False; lines.append("FAIL log: the production or preview database id could not be read")
+            elif _d1_count(env, tok, databases[0], sid): ok = False; lines.append("FAIL log: a log batch written on the preview is in the live log")
+            elif not _d1_count(env, tok, databases[1], sid): ok = False; lines.append("FAIL log: the preview's test log batch is not in the preview database either (the check proves nothing)")
             else: lines.append("ok log: in the preview database, not in the live log")
     except Exception as e: ok = False; lines.append("FAIL log: check could not run (%s)" % type(e).__name__)
     return ok, lines

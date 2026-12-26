@@ -88,8 +88,22 @@ function d1() {
   const pg = await (await req(env, '/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: ['עוד משפט'] }) })).json();
   ok('pregen stores nothing into a full store', pg.res.join() === 'full' && calls.length === c, JSON.stringify(pg));
 
+  // #6052 a voice fix replaces a clip the full store already has (a replacement hardly grows it); a sentence with no clip is still refused
+  { const fix = async t => req(env, '/api/tts/fix', { method: 'POST', headers: { 'x-admin-key': 'sekret' }, body: JSON.stringify({ t, only: { [t]: t + 'א' } }) });
+    c = calls.length; const f = await fix(words[3]), after = await text(await say(env, words[3]));
+    ok('#6052 full store: the fix replaces the existing clip', f.status === 200 && calls.length === c + 1 && after === 'MP3' + words[3] + 'א' && VOICE1.n() + VOICE2.n() === n1, f.status + ' ' + after);
+    c = calls.length; const g = await fix('שלג');
+    ok('#6052 full store: a fix of a sentence with no clip adds none', g.status === 429 && calls.length === c && VOICE1.n() + VOICE2.n() === n1, g.status); }
+
   const st = await (await req(env, '/api/tts/status?size=1')).json();
   ok('status?size=1 gives each database size and the limit', st.size && st.size.main === 1000 && st.size.voice.join() === '460000000,460000000' && st.size.limit === 500e6, JSON.stringify(st));
+  // #6052 the first clip still waiting in the game database (one row read): the PC sees a stalled move, and that nothing more can move
+  ok('#6052 status?size=1: next is null once no clip is left to move', st.size.next === null, JSON.stringify(st));
+  { const D = d1(), e = mk({ DB: D }); for (const w of words.slice(0, 3)) await say(e, w); const two = { ...e, VOICE1: d1(), VOICE2: d1() };
+    const first = D.s.prepare('SELECT MIN(key) AS k FROM tts_audio').get().k, next = async x => (await (await req(x, '/api/tts/status?size=1')).json()).size.next, a = await next(two);
+    await move(two, '?n=1'); const b2 = await next(two);
+    ok('#6052 status?size=1: next names the first waiting clip and changes when it moves', a === first && b2 && b2 > a, a + ' ' + b2);
+    ok('#6052 status?size=1: no voice databases = no next', (await next(e)) === undefined); }
   globalThis.fetch = realFetch;
   L.finish('voice-move', res);
 })().catch(e => { console.log('FAIL ' + e.stack); process.exit(1); });

@@ -132,8 +132,10 @@ def run_alive(runs, n):
 def finished(runs, n):
     """#2668: True when issue n's worker output (.runs/<n>/worker1.out) ends in a RESULT: DONE / STUCK line and the run is in no fix / review stage (.runs/stage-<n>):
     the lane is over, the label may lag behind (merged PR, runner waiting). #2977: but never while the run's process is alive (run_alive): between two stages
-    (review over, fix round not yet started) there is no stage file, yet the run still has a stage to run and keeps its lane. Never raises."""
+    (review over, fix round not yet started) there is no stage file, yet the run still has a stage to run and keeps its lane. Never raises.
+    #3574: nor while a new pick of n waits in the poller's queue: the RESULT line is the earlier run's (the new run deletes it only when it begins)."""
     runs = Path(runs)
+    if __import__("lanes").is_queued(runs, n): return False
     try:
         if (runs / f"stage-{n}").read_text(encoding="utf-8").strip() in ("review", "fix"): return False
     except OSError: pass
@@ -158,6 +160,46 @@ def hand_started(issues, stale=()):
     st = set(stale or ())
     return sorted(i["number"] for i in issues or [] if NL.no_lane(i["labels"]) and "in-progress" in i["labels"] and "blocked" not in i["labels"]      # #3655: a parked run (blocked + manual, e.g. at its start limit) runs nothing: it is not counted as running
                   and i["number"] not in st)
+
+def holders(issues, runs, now, off=None, canary_slot=False, fx=(), fin=None):
+    """#3574: THE issues that hold a lane, for the pass (what it starts, what it logs as busy and free) and for health C1: the working count (working(): off-lane and finished
+    runs hold none, a live fix round `fx` does) plus the hand-started runs, which fill the cap too (#3655). -> sorted numbers."""
+    fx, off, fin = set(fx or ()), off or (lambda n: False), fin or (lambda n: False)
+    gone = lambda n: n not in fx and (off(n) or fin(n))
+    return sorted(set(working(issues, gone, canary_slot, fx)) | {n for n in hand_started(issues, stale_owner(runs, now)) if not gone(n)})
+
+START_TRACK_S = 1800              # #3574: a started run is followed this long; after that it has really worked
+
+def note_started(runs, n, now):
+    """#3574: a pass starts issue n (.runs/passstart/<n>.json): until it is named by started_gone or START_TRACK_S old, the pass log says when it holds no lane. Never raises."""
+    try:
+        p = Path(runs) / "passstart" / f"{int(n)}.json"; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps({"at": now}), encoding="utf-8")
+    except OSError: pass
+
+def note_end(runs, n, res):
+    """#3574: the run of issue n ended with `res` (runner.process): kept beside its start mark, when a pass started it. A second start refused by the live first run
+    (SKIPPED) is no end. -> res. Never raises."""
+    try:
+        p = Path(runs) / "passstart" / f"{int(n)}.json"
+        if res and not str(res).startswith("SKIPPED") and p.exists():
+            p.write_text(json.dumps({**json.loads(p.read_text(encoding="utf-8")), "end": " ".join(str(res).split())[:160]}), encoding="utf-8")
+    except (OSError, ValueError, TypeError): pass
+    return res
+
+def started_gone(runs, issues, now, off=None):
+    """#3574: {issue: why} of the runs a pass started that hold no lane now: 'ended (<result>)', 'off lane ...' or 'no end on record ...' (label gone, not queued, no live
+    process). Each is told once (its mark is deleted). `issues` = open issues with label names, this pass's own starts labelled in-progress. Never raises."""
+    out, off = {}, off or (lambda n: False)
+    lab = {i["number"]: i["labels"] for i in issues or []}
+    for f in sorted((Path(runs) / "passstart").glob("*.json")):
+        try:
+            n, d = int(f.stem), json.loads(f.read_text(encoding="utf-8"))
+            if d.get("end"): out[n] = f"ended ({d['end']})"
+            elif off(n): out[n] = "off lane (waits past review PASS or for a core slot)"
+            elif "in-progress" not in lab.get(n, ()) and not __import__("lanes").is_queued(runs, n) and not run_alive(runs, n): out[n] = "no end on record (label gone, not queued, no live process)"
+            if n in out or now - float(d.get("at") or 0) > START_TRACK_S: f.unlink(missing_ok=True)
+        except (OSError, ValueError, TypeError, AttributeError): continue
+    return out
 
 STALE_MAX_AGE_S = 600
 
@@ -417,6 +459,10 @@ def counted(issues, runs, now, prs=None, off_lane=None, canary_slot=None):
         try: import runner as R; off_lane, canary_slot = R.off_lane, R.CANARY_SLOT > 0
         except Exception: off_lane, canary_slot = None, False
     return running(issues, runs, now, off_lane, bool(canary_slot), pr_heads(prs))
+
+def held(issues, runs, now, prs=None, off_lane=None, canary_slot=False):
+    """#3574: holders() from the files and the gh cache's PR list, for a caller outside the runner (health C1)."""
+    return holders(issues, runs, now, off_lane, canary_slot, fix_rounds(runs, now, heads=pr_heads(prs), issues=issues), lambda n: finished(runs, n))
 
 def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, express_limit=0, heads=None, fast_limit=0, ready_split=None, paused=None, open_prs=None):
     """The minute step. open_prs = the count of open PRs (#3402, None = not read). ready_split(issues) -> ready_hold split or None (#2752: ready = startable only). issues = open issues with label names, or None when GitHub cannot be read (poller down: logged, no warning)."""
