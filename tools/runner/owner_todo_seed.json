@@ -6,7 +6,7 @@
   "title_he": "להגדיר גיבוי יומי פרטי לשמירות המשפחה",
   "steps_he": [
    "להדביק ב-PowerShell: ssh -t root@factory python3 -B ~factory/factory/a/tools/move/data_user.py --factory factory --saves-copy",
-   "כשתופיע בקשה למפתח, להדביק את מפתח Cloudflare הקיים לקריאת D1 בלבד. הכרטיס נסגר אחרי הגיבוי הראשון שהצליח."
+   "כשתופיע בקשה למפתח, להדביק את מפתח Cloudflare לקריאת D1 מהקובץ הפרטי ~/.oren/cf_read.token במחשב, או מפתח חדש לקריאת D1 בלבד. הכרטיס נסגר אחרי גיבוי מוצלח."
   ],
   "check": "saves-copy",
   "kind": "step"

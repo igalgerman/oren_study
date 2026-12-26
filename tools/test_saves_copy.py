@@ -86,3 +86,9 @@ with contextlib.redirect_stdout(io.StringIO()), patch.object(S, "open_request") 
     request.assert_not_called()
 copy.parent.chmod(0o700)
 print("ok: daily private saves copy")
+
+# A local write failure must leave neither a partial backup nor a temp file.
+with contextlib.redirect_stdout(io.StringIO()):
+    with patch.object(S, "open_request", cloudflare), patch.object(S.os, "replace", side_effect=OSError):
+        assert S.run(home, "2026-12-27") == 1
+assert list(copy.parent.iterdir()) == [copy]

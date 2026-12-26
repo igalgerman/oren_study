@@ -123,15 +123,22 @@ clock[0] = today
 sent.clear()
 
 
-def saves_units(result="success", finished=None, enabled=True):
+def saves_units(result="success", finished=None, enabled=True, active="inactive"):
     def run(argv):
         if argv == ["systemctl", "is-enabled", "play-data-saves-copy.timer"]:
             return (0, "enabled") if enabled else (1, "disabled")
         assert argv[:4] == ["systemctl", "--timestamp=unix", "show", "play-data-saves-copy.service"], argv
         stamp = f"@{int(finished)}" if finished is not None else ""
-        return 0, f"Result={result}\nExecMainExitTimestamp={stamp}\n"
+        return 0, f"Result={result}\nActiveState={active}\nExecMainExitTimestamp={stamp}\n"
     return run
 
+
+from unittest.mock import patch
+
+with patch.object(PJ.time, "clock_gettime", return_value=60):
+    PJ.saves_tick(server, alarm, run=saves_units(), now=today)
+assert not sent, sent
+assert PJ.saves_ready(server, saves_units("exit-code", active="activating"), today) is None
 
 for i, system in enumerate((saves_units("exit-code", today), saves_units(),
                             saves_units(finished=today - 86400), saves_units(enabled=False))):

@@ -17,7 +17,8 @@ from zoneinfo import ZoneInfo
 
 from d1_meter import ACC, TOKEN_FILE
 
-PRIVATE = Path("/home/play-data/private")
+USER = "play-data"
+PRIVATE = Path(f"/home/{USER}/private")
 ZONE = "Asia/Jerusalem"
 HOUR, MINUTE = 6, 40
 CALENDAR = f"*-*-* {HOUR:02d}:{MINUTE:02d} {ZONE}"
@@ -88,12 +89,16 @@ def run(home, day):
         if not token:
             raise ValueError("missing read token")
         rows = read_rows(token)
-        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder, delete=False) as copy:
-            json.dump(rows, copy, ensure_ascii=False)
-            copy.write("\n")
-            copy.flush()
-            os.fsync(copy.fileno())
-        os.replace(copy.name, target)
+        copy = tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=folder, delete=False)
+        try:
+            with copy:
+                json.dump(rows, copy, ensure_ascii=False)
+                copy.write("\n")
+                copy.flush()
+                os.fsync(copy.fileno())
+            os.replace(copy.name, target)
+        finally:
+            Path(copy.name).unlink(missing_ok=True)
     except Exception:
         print("Family saves copy failed.")
         return 1
@@ -105,7 +110,7 @@ def main():
     import pwd
 
     repo = Path(__file__).resolve().parents[1]
-    if (pwd.getpwuid(os.geteuid()).pw_name != "play-data"
+    if (pwd.getpwuid(os.geteuid()).pw_name != USER
             or PRIVATE.resolve() != PRIVATE or PRIVATE.is_relative_to(repo)
             or any((parent / ".git").exists() for parent in (PRIVATE, *PRIVATE.parents))):
         print("Family saves copy requires the private play-data account.")

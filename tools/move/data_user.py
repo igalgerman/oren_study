@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import playlog
 import saves_copy
 
-USER = "play-data"
+USER = saves_copy.USER
 HOME = f"/home/{USER}"
 CODE = f"{HOME}/code"                       # its own clone: the factory user cannot change what runs with the data
 PRIVATE = f"{HOME}/private"                 # the private data folder of tools/playlog.py for that user (its OREN_HOME)
@@ -33,6 +33,8 @@ def service(job):
 Description=Daily private family saves copy
 Wants=network-online.target
 After=network-online.target
+StartLimitIntervalSec=15min
+StartLimitBurst=3
 
 [Service]
 Type=oneshot
@@ -41,6 +43,8 @@ UMask=0077
 NoNewPrivileges=true
 PrivateTmp=true
 TimeoutStartSec=180
+Restart=on-failure
+RestartSec=45s
 ExecStartPre=-/usr/bin/git -C {CODE} pull --ff-only -q
 ExecStart=/usr/bin/python3 -B {CODE}/tools/saves_copy.py
 """

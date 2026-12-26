@@ -131,6 +131,8 @@ service = s.p("/etc/systemd/system/play-data-saves-copy.service").read_text()
 assert "User=play-data\n" in service and "UMask=0077\n" in service
 assert "ExecStart=/usr/bin/python3 -B /home/play-data/code/tools/saves_copy.py\n" in service
 assert "EnvironmentFile=" not in service
+assert all(line in service.splitlines() for line in ("Restart=on-failure", "RestartSec=45s",
+                                                     "StartLimitIntervalSec=15min", "StartLimitBurst=3"))
 timer = s.p("/etc/systemd/system/play-data-saves-copy.timer").read_text()
 assert "OnCalendar=*-*-* 06:40 Asia/Jerusalem\nPersistent=true\nOnBootSec=2min" in timer
 print("ok: daily saves timer")
