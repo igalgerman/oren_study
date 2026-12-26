@@ -112,6 +112,23 @@ const CALLS = { ok: 'right', no: 'wrong', pop: 'tap', yes: 'confirm', star: 'sta
     ok('a loop has no seam: the sound after its end is the sound at its start', Object.values(seam).every(x => x > .95), JSON.stringify(seam));
     await p.context().close(); },
 
+  // #6146 whatever sets the music level respects a speaking line (duck) and an overlay (musicLow): a theme change, the sound button, a direct musicStart
+  ...['theme', 'button', 'start'].map(how => async () => { const p = await open(); await world(p, 'forest'); await button(p, 0); await button(p, 2); await p.waitForTimeout(2500); const full = (await level(p)).mus;
+    // the highest music level from the change until it has settled, and the level then (a part of the full level)
+    const settle = () => p.evaluate(async full => { const g = window.OREN.A.musicBus.gain; let top = 0; for (let i = 0; i < 50; i++) { await new Promise(r => setTimeout(r, 50)); top = Math.max(top, g.value); } return { top: top / full, end: g.value / full }; }, full);
+    let n = 0;
+    const change = async hold => { if (how !== 'theme') { await button(p, 1); await p.waitForTimeout(1200); }   // the music is off before it starts again
+      if (hold) { await p.evaluate(h => window.OREN[h](true), hold); if (how === 'theme') await p.waitForTimeout(1500); }
+      if (how === 'theme') await p.evaluate(t => window.__oren4.setTheme(t), ['sea', 'valley', 'cave'][n++]);
+      else if (how === 'button') await button(p, 2); else await p.evaluate(() => { window.OREN.save.snd = 2; window.OREN.musicStart(); });
+      return settle(); };
+    const is = (x, v) => Math.abs(x - v) < .03, name = { theme: 'a theme change', button: 'the sound button', start: 'a music start' }[how];
+    for (const [hold, what] of [['duck', 'a line speaks'], ['musicLow', 'an overlay holds the music low']]) { const low = await change(hold); await p.evaluate(h => window.OREN[h](false), hold); const back = await settle();
+      ok(`${name} while ${what}: the music stays low`, full > .1 && is(low.end, .35) && low.top < .4, JSON.stringify([full, low]));
+      ok(`${name} while ${what}: full again after it`, is(back.end, 1), JSON.stringify([full, back])); }
+    const plain = await change(''); ok(`${name} with nothing speaking: the music reaches full level`, is(plain.end, 1), JSON.stringify([full, plain]));
+    await p.context().close(); }),
+
   ...['pick', '503', 'junk'].map(how => async () => { const p = await open(how === 'pick' ? {} : { fail: how }); if (how === 'pick') await p.evaluate(() => { TAL.S().set.bgm = 'quiet'; });
     const name = how === 'pick' ? 'quieter generated' : `the files do not load (${how}), generated`; await states(p, name, x => !loops(x).length && oscs(x).length > 3);
     if (how === 'pick') { const l = await p.evaluate(async () => { const v = []; for (const t of Object.keys(window.__oren4.THEMES)) v.push([t, (await window.__oren4.renderAudio('music', t, 8)).rms]); return v; });

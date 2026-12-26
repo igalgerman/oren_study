@@ -192,11 +192,20 @@ idle = [n for n in ("agy", "opencode") if not CFG["providers"][n]["enabled"]]
 assert idle == ["agy", "opencode"], "a provider that is switched off today stays switched off"
 m = Machine()
 out = m.run(code=1)
-for n in idle: assert re.search(rf"(?m)^SKIP +provider {n}: .*no launcher.*program {n} not found", out), (n, out)
+assert re.search(r"(?m)^SKIP +provider opencode: .*no launcher.*program opencode not found", out), out
+assert re.search(r"(?m)^SKIP +provider agy: not set up .*6183_agy_server.py", out), out
 for n in idle: m.add(n, "exit 0")
 out = m.run(code=1)
-for n in idle: assert re.search(rf"(?m)^SKIP +provider {n}: .*program {n} found", out), (n, out)
+assert re.search(r"(?m)^SKIP +provider opencode: .*program opencode found", out), out
 assert not [c for c in m.calls() if c.split()[0] in idle], m.calls()
+
+# #6183: once agy is set up, the check of its launcher (version + `agy login --status`, as its own user) is the setup line; also in a dry run
+(m.home / PRIVATE).mkdir(exist_ok=True); (m.home / PRIVATE / "agy.json").write_text(json.dumps({"user": "agy", "agy": "/opt/agy/1.9.0/agy"}), encoding="utf-8")
+for args in ((), ("--check",)):
+    for rc, said, want in ((0, "PASS agy 1.9.0: signed in", r"^OK +provider agy: PASS agy 1\.9\.0: signed in"), (1, "FAIL agy 1.9.0: login: signed out", r"^MISSING provider agy: FAIL.*signed out.*6183_agy_server"),
+                           (3, "agy: busy", r"^SKIP +provider agy: an agy run is going")):
+        m.add("python3", FAKES["python3"].replace("-B) case", f'-B) case "$2 $3" in */agy_launch.py" check") echo "{said}"; exit {rc} ;; esac; case', 1))
+        out = m.run(*args, code=1); assert re.search("(?m)" + want, out), (args, rc, out)
 
 # #5489: what else lived only on the PC
 m = Machine(); before = m.snapshot()

@@ -1761,12 +1761,15 @@ const LOAD_T=Date.now();
 function famFresh(){if(kidSave)return;let f=null;try{f=localStorage.getItem('oren4-family');}catch(e){}if(f===FAMILY)return;save.t=0;if((+save.setT||0)<=LOAD_T)save.setT=0;if((+save.avT||0)<=LOAD_T)save.avT=0;save.ft={};for(const k of FT)ftBase[k]=JSON.stringify(save[k]===undefined?null:save[k]);}
 /* an older version gave each device family its own random id; that save is merged in once */
 function oldFamId(){if(FAMILY!=='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0')return null;/* #3133 a test profile never merges the real family id into the TEST save */let o=null;try{o=localStorage.getItem('oren4-family');}catch(e){}return o&&o!==FAMILY&&/^[a-f0-9]{32}$/.test(o)?o:null;}
+/* #6246 "no family save yet" is the server's own answer: 404 with a JSON body. A 404 page (the server is down: static files answer /api/*, #6242) is a
+   failed read, else a new device marks itself synced and later uploads its empty save over the family's */
+const famNone=async r=>r.status===404&&await r.json().then(j=>!!j&&typeof j==='object',()=>false);
 function famRef(id){const url='/api/save/'+id;return {
-  get:async()=>{let r;try{r=await famFetch(url,{cache:'no-store'});}catch(e){fsLog('pull','fail',0);throw e;}if(id===FAMILY)famSeen(r);else if(r.status===401)famNeed();if(r.status===404){fsLog('pull','nf',404);return {exists:false};}if(!r.ok){fsLog('pull','fail',r.status);throw Object.assign(new Error('http '+r.status),{st:r.status});}const sf=+r.headers.get('x-sync-fail')||0;let d;try{d=await r.json();}catch(e){fsLog('pull','fail',r.status);throw e;}fsLog('pull','ok',r.status);return {exists:true,data:()=>d,sf};},
+  get:async()=>{let r;try{r=await famFetch(url,{cache:'no-store'});}catch(e){fsLog('pull','fail',0);throw e;}if(id===FAMILY)famSeen(r);else if(r.status===401)famNeed();if(await famNone(r)){fsLog('pull','nf',404);return {exists:false};}if(!r.ok){fsLog('pull','fail',r.status);throw Object.assign(new Error('http '+r.status),{st:r.status});}const sf=+r.headers.get('x-sync-fail')||0;let d;try{d=await r.json();}catch(e){fsLog('pull','fail',r.status);throw e;}fsLog('pull','ok',r.status);return {exists:true,data:()=>d,sf};},
   set:async body=>{const GAP=window.__famGap!=null?window.__famGap:25000;if(Date.now()-FAM.last<GAP&&!FAM.force){cloud.dirty=true;clearTimeout(FAM.tm);FAM.tm=setTimeout(()=>{FAM.force=true;cloudFlush().finally(()=>{FAM.force=false;});},GAP-(Date.now()-FAM.last));return 'later';}
     /* #1613 never upload before a successful pull: a failed read (network, server error, unreadable answer) stops this upload (it is retried with the usual backoff);
        only a clean "no family copy yet" (404) uploads without a merge */
-    let upT=FAM.upT;try{const cur=await famFetch(url,{cache:'no-store'});famSeen(cur);if(!cur.ok)fsLog('pull',cur.status===404?'nf':'fail',cur.status,1);if(cur.ok){const cj=await cur.json();fsLog('pull','ok',cur.status,1);/* #1073 ok only once the answer reads: an unreadable one logs one fail row, not ok then fail */upT=+(cj&&cj.upT)||0;mergeIn(cj);famKeep();body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;}else if(cur.status!==404)throw Object.assign(new Error('http '+cur.status),{st:cur.status});}catch(e){if(!e||!e.st)fsLog('pull','fail',0,1);const x=new Error('pull: '+(e&&e.message||'network'));x.st=e&&e.st||0;x.why=syncWhy(e&&e.st||0);diagLog('GET /api/save (before upload)',e&&e.st||0,x.message);throw x;}
+    let upT=FAM.upT;try{const cur=await famFetch(url,{cache:'no-store'});famSeen(cur);const none=await famNone(cur);if(!cur.ok)fsLog('pull',none?'nf':'fail',cur.status,1);if(cur.ok){const cj=await cur.json();fsLog('pull','ok',cur.status,1);/* #1073 ok only once the answer reads: an unreadable one logs one fail row, not ok then fail */upT=+(cj&&cj.upT)||0;mergeIn(cj);famKeep();body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;}else if(!none)throw Object.assign(new Error('http '+cur.status),{st:cur.status});}catch(e){if(!e||!e.st)fsLog('pull','fail',0,1);const x=new Error('pull: '+(e&&e.message||'network'));x.st=e&&e.st||0;x.why=syncWhy(e&&e.st||0);diagLog('GET /api/save (before upload)',e&&e.st||0,x.message);throw x;}
     /* upT: when the kid's device last uploaded (the panel compares it with the newest failure); another device (the parent's phone) keeps
        the server's value, so its own saves never hide the "no update since" line (#612 review); keepalive only while the page hides (#612: the
        browser allows 64 KB of keepalive requests at once, shared with the event log, so an everyday save could fail at random) */
@@ -1954,7 +1957,7 @@ function mkPhrase(th,seed){let r=seed;const rnd=()=>{r=(r*9301+49297)%233280;ret
   for(let bar=0;bar<4;bar++){const rh=RH[Math.floor(rnd()*RH.length)];const ch=th.prog[bar];rh.forEach((st,k)=>{const last=k===rh.length-1;deg=last?ch+[0,2,4][Math.floor(rnd()*3)]:Math.max(0,Math.min(9,deg+Math.floor(rnd()*5)-2));out.push({s:bar*16+st,d:deg,len:last?16-st:rh[k+1]-st});});}
   return out;}
 const degNote=(th,deg,oct)=>{const sc=SC[th.sc];const o=Math.floor(deg/7),i=((deg%7)+7)%7;return th.root+12*(oct+o)+sc[i];};
-const musVol=on=>on||mus.low?MV*.35:MV;   /* low: under a speaking voice, or held low by an overlay (musicLow) */
+const musVol=()=>amb.hushed||mus.low?MV*.35:MV;   /* the one music level (#6146): low under a speaking voice (duck), or held low by an overlay (musicLow) */
 const mus={play:'map',src:null,wait:0,tried:false,demo:false,demoT:0,name:'',th:THEMES.map,step:0,next:0,timer:0,phrA:mkPhrase(THEMES.map,7),phrB:mkPhrase(THEMES.map,13)};
 function kick(t,b){tone(130,t,.16,{type:'sine',vol:.2,slide:42,bus:b});}
 function schedStep(th,step,t,spb){const b=A.musicBus,bar=Math.floor(step/16)%4,s=step%16,ph=Math.floor(step/64)%4,ch=th.prog[bar];
@@ -1972,8 +1975,8 @@ function setTheme(name){if(!THEMES[name])name='map';if(mus.name===name)return;mu
   if(!A||!musOn()){swap();return;}A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.12);setTimeout(swap,D(450));}
 function musicStart(){if(!musOn()||!audio())return;if(produced())loopLoad();clearInterval(mus.timer);mus.timer=setInterval(musicTick,50);A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.4);}
 function musicStop(){clearInterval(mus.timer);mus.timer=0;loopEnd();if(A)A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.15);}
-function duck(on){amb.hushed=!!on;ambSync();/* #1016 the ambience is silent while anything speaks */if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(on),A.ctx.currentTime,.2);}
-function musicLow(on){mus.low=!!on;if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(amb.hushed/* a line may still be playing */),A.ctx.currentTime,.2);}
+function duck(on){amb.hushed=!!on;ambSync();/* #1016 the ambience is silent while anything speaks */if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.2);}
+function musicLow(on){mus.low=!!on;if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.2);}
 /* #1016 quiet background sounds per world (idea 19 of #673): short, sparse, soft; birds in the forest, waves at sea.
    They follow the existing sound button (quiet = off, no new button), stop when the kid leaves the world (start screen,
    parent panel, another world) and are silent while anything speaks (duck). Original sounds only: files made by cf/tools/make_sfx.py (#5767), the tones below when a file is missing or the parent picked 'quiet'. */
@@ -13202,10 +13205,14 @@ function play(back){const cap=TEXT.play;
   const alive=()=>ui.wrap.isConnected&&!over;
   function finish(w,delay=0){over=true;kid=false;glog(w==='w'?'win':'lose');const g=ST();if(w==='w'){g.w++;O.persist();}
     T.stay(ui.wrap,w==='w'?T.settleCard('bg-play',0,1,3,back,()=>play(back),TEXT.win):T.settleCard('bg-play',5,1,1,back,()=>play(back),TEXT.lose),D(delay)+D(700));}
-  function kidTurn(){if(!alive())return;const dice=roll();ui.msg.textContent=TEXT.turn;if(!first)say(TEXT.turn);first=false;   /* the first turn: the game's opening sentence is being read */
+  function kidTurn(){if(!alive())return;const dice=roll();
     kid=true;C=turnCtl(ui,Object.assign(clone(st),{t:'w'}),dice,{done:(s2,seq,delay)=>{if(!alive())return;kid=false;kmv++;
       if(!seq.length){ui.msg.textContent=TEXT.noMove;say(TEXT.noMove);st=endTurn(s2);return heard(ui.wrap,TEXT.noMove,botTurn);}
-      st=endTurn(s2);const w=won(s2);if(w)return finish(w,delay);T.stay(ui.wrap,botTurn,D(delay)+D(600));}});}
+      st=endTurn(s2);const w=won(s2);if(w)return finish(w,delay);T.stay(ui.wrap,botTurn,D(delay)+D(600));}});
+    const canMove=C.cands[0].length>0;
+    ui.msg.textContent=canMove?TEXT.turn:'';
+    if(canMove&&!first)say(TEXT.turn);   /* the first turn: the game's opening sentence is being read */
+    first=false;}
   function botTurn(){if(!alive())return;const dice=roll();ui.msg.textContent=TEXT.black;ui.dice.innerHTML=diceEl(dice,[],'b');
     let s2=Object.assign(clone(st),{t:'b'});const t=botPick(s2,dice,Math.random);let k=0;const used=[];
     const step=()=>{if(!alive())return;if(k<t.length){const m=t[k++];s2=apply(s2,m);used.push(m.d);paint(ui.el,s2,{});ui.dice.innerHTML=diceEl(dice,used,'b');sfx.pop&&sfx.pop(1);const w=won(s2);if(w)return finish(w,450);T.stay(ui.wrap,step,D(450));return;}
@@ -16566,6 +16573,7 @@ window.ARR={says,gen,stages,arrayH,shareH,LEVELS};
    (no limit, only the first check is marked). Three fractions = one mission (a mission of the thinking tower). Skill 'a:fraction-forms', levels 1-5. No timer.
      FR.gen(l,rand)       three tasks {n,d,n2,d2,form} of level l (rand(min,max) injectable: synthetic tests); n2/d2 is what he colours
      FR.picture(form,n,d) the html of one picture; forms: 'circle' | 'bar' | 'line'
+     FR.EQ                the list of equivalence pairs [n,d,n2,d2]
      FR.says()            every kid sentence (registered with T.addSay for the voice pregen) */
 (()=>{'use strict';const O=window.OREN,T=window.TAL;if(!O||!T)return;const {h,$}=O;
 const ID='fraction-forms',SK='a:'+ID,N=3,SEP='⁣',LEVELS=5,FORMS=['circle','bar','line'];
@@ -16578,7 +16586,9 @@ const OK='יָפֶה! אוֹתָהּ כַּמּוּת, בְּשָׁלוֹשׁ צ
 const DONE='כָּל הַשְּׁבָרִים צְבוּעִים! אוֹתָהּ כַּמּוּת, בְּכָל צוּרָה.';
 const HC='סְפֹר כַּמָּה חֲלָקִים יֵשׁ בַּצּוּרָה, וּצְבַע כַּמָּה שֶׁאוֹמֵר הַמִּסְפָּר שֶׁלְּמַעְלָה.',HN='הַמִּסְפָּר שֶׁלְּמַטָּה אוֹמֵר כַּמָּה חֲלָקִים שָׁוִים יֵשׁ. הַמִּסְפָּר שֶׁלְּמַעְלָה אוֹמֵר כַּמָּה לִצְבֹּעַ.';
 const HCE='הַחֲלָקִים לְמַטָּה קְטַנִּים יוֹתֵר. צְבַע עַד שֶׁהַצֶּבַע יַגִּיעַ לְאוֹתוֹ מָקוֹם כְּמוֹ לְמַעְלָה.',HNE='בַּצּוּרָה שֶׁלְּמַטָּה יֵשׁ יוֹתֵר חֲלָקִים. הַמִּסְפָּר לִצְבֹּעַ לֹא כְּמוֹ לְמַעְלָה, אֲבָל הַכַּמּוּת אוֹתָהּ כַּמּוּת.';
-window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HN,HCE,HNE]);
+/* #6145 the same two lines when the picture below has fewer parts (two quarters as one half) */
+const HCF='הַחֲלָקִים לְמַטָּה גְּדוֹלִים יוֹתֵר. צְבַע עַד שֶׁהַצֶּבַע יַגִּיעַ לְאוֹתוֹ מָקוֹם כְּמוֹ לְמַעְלָה.',HNF='בַּצּוּרָה שֶׁלְּמַטָּה יֵשׁ פָּחוֹת חֲלָקִים. הַמִּסְפָּר לִצְבֹּעַ לֹא כְּמוֹ לְמַעְלָה, אֲבָל הַכַּמּוּת אוֹתָהּ כַּמּוּת.';
+window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HN,HCE,HNE,HCF,HNF]);
 /* the written fraction and its name: one half, two quarters ... (only the ones a child meets; the rest are read as numbers) */
 const NAME={'1/2':'חֲצִי','1/3':'שְׁלִישׁ','2/3':'שְׁנֵי שְׁלִישִׁים','1/4':'רֶבַע','2/4':'שְׁנֵי רְבָעִים','3/4':'שְׁלוֹשָׁה רְבָעִים'};
 const nameOf=(n,d)=>NAME[n+'/'+d]||'';
@@ -16611,7 +16621,7 @@ function line(n,d){const X=k=>(14+192*k/d).toFixed(1);let s=`<line class="frfill
   return `<svg class="frsvg frline" viewBox="0 0 220 60" aria-hidden="true">${s}</svg>`;}
 const picture=(form,n,d)=>form==='bar'?bar(n,d):form==='line'?line(n,d):circle(n,d);
 const symH=(n,d)=>`<span class="frsym ltr"><b>${n}</b><i></i><b>${d}</b></span>`;
-const says=()=>[INTRO,TITLE,BTN,OF,PARTS,SAME,ASK,LOOK,LOOKE,OK,DONE,HC,HN,HCE,HNE,...Object.values(NAMEF),...Object.values(NAME),...Array.from({length:10},(_,k)=>sayN(k))];
+const says=()=>[INTRO,TITLE,BTN,OF,PARTS,SAME,ASK,LOOK,LOOKE,OK,DONE,HC,HN,HCE,HNE,HCF,HNF,...Object.values(NAMEF),...Object.values(NAME),...Array.from({length:10},(_,k)=>sayN(k))];
 function run(back){const LN=window.LEARN;let lv=1;
   if(LN&&LN.start)try{LN.setMax(SK,LEVELS);lv=LN.start(SK,1)|0||1;}catch(e){lv=1;}
   let HB=null;const tasks=gen(lv);let i=0,err=0,gems=0,lock=false,missed=false,misses=0,t0=Date.now(),val=0,form=tasks[0].form;
@@ -16630,7 +16640,8 @@ function run(back){const LN=window.LEARN;let lv=1;
     qq.innerHTML=symH(c.n,c.d)+`<span class="frname">${nm||c.n+' '+OF+' '+c.d+' '+PARTS}</span>`;
     setV(0);say.textContent=first?INTRO:eq()?SAME:ASK;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;helpBtn();
     O.sayNow=(first?INTRO+SEP:'')+(nm?nm:sayN(c.n)+SEP+OF+SEP+sayN(c.d)+SEP+PARTS)+SEP+(eq()?SAME:ASK);};
-  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>eq()?HCE:HC,narrow:()=>eq()?HNE:HN,answer:()=>{if(!lock){note(false);setV(cur().n2);}return `<b class="hq-a">${cur().n2}</b>`;}});}};
+  const fewer=()=>cur().d2<cur().d;
+  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>eq()?fewer()?HCF:HCE:HC,narrow:()=>eq()?fewer()?HNF:HNE:HN,answer:()=>{if(!lock){note(false);setV(cur().n2);}return `<b class="hq-a">${cur().n2}</b>`;}});}};
   const finish=result=>{sayLine(DONE);
     T.stay(wrap,result,O.D(1500));};
   /* the same amount in all three pictures, side by side */
@@ -16692,7 +16703,7 @@ const actB={id:FID,name:FTITLE,icon:()=>'<span style="font-size:34px">🌉</span
 addAct('think',actB);
 T.addSay&&T.addSay(fsays());T.addChoices&&T.addChoices([FTITLE]);
 window.FB={says:fsays,gen:genB,units,WHOLE};
-window.FR={says,gen,picture,LEVELS,FORMS};
+window.FR={says,gen,picture,LEVELS,FORMS,EQ};
 })();
 
 /* ===== HELP LADDER — automatic help when the kid is stuck (no help button) =====
@@ -16728,10 +16739,10 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const track=d=>{try{O().track&&O().track('help',d);}catch(e){}};/* #348 event log */
 const cfg={idle:25000,teachP:.5,keep:40};/* #347: teach-back only after a helped question, at most once a day (DB().tday) */
 
-/* ---------- speech: numbers and signs as words (voice only) ---------- */
+/* ---------- speech: numbers and signs as words with nikud (voice only, #6107) ---------- */
 function speech(html){let t=strip(html).replace(EMO,' ');
-  t=t.replace(/\s*\+\s*/g,' ועוד ').replace(/\s*−\s*/g,' פחות ').replace(/\s*×\s*/g,' כפול ').replace(/(\d)\s+:\s+(\d)/g,'$1 חלקי $2')
-     .replace(/\s*=\s*\?/g,' שווה כמה?').replace(/\s*=\s*/g,' שווה ').replace(/\s*<\s*/g,' קטן מ ').replace(/\s*>\s*/g,' גדול מ ').replace(/←/g,',').replace(/·/g,',');
+  t=t.replace(/\s*\+\s*/g,' וְעוֹד ').replace(/\s*−\s*/g,' פָּחוֹת ').replace(/\s*×\s*/g,' כָּפוּל ').replace(/(\d)\s+:\s+(\d)/g,'$1 חֶלְקֵי $2')
+     .replace(/\s*=\s*\?/g,' שָׁוֶה כַּמָּה?').replace(/\s*=\s*/g,' שָׁוֶה ').replace(/\s*<\s*/g,' קָטָן מִ-').replace(/\s*>\s*/g,' גָּדוֹל מִ-').replace(/←/g,',').replace(/·/g,',');
   return window.__num.text(t,true,window.__fullSpell).replace(/-/g,' ').replace(/\s+/g,' ').replace(/\s*:\s*$/,'').trim();}
 const say=t=>{try{const o=O();o.sayNow=speech(t);if(o.say)o.say(speech(t));}catch(e){}};
 

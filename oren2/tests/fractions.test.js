@@ -51,6 +51,24 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  await setV(E.z.n2);await p.evaluate(()=>document.querySelector('#sTal .fr .frcheck').click());
  const E2=await p.evaluate(()=>({dis:document.querySelector('#sTal .fr .frcheck').disabled,all:document.querySelectorAll('#sTal .fr .frall svg').length}));
  ok('equivalence: a different amount is not accepted; the same amount (n2 of d2) is, and all three pictures show it',E1===false&&E2.dis&&E2.all===3,JSON.stringify([E1,E2]));
+ // (d2) #6145 the two help lines match the pictures: every pair of the list itself (O.rand is steered so that pair k is the first task), through the help button
+ const HL=await p.evaluate(async()=>{const O=window.OREN,F=window.FR,T=window.TAL,bad=[],more=new Set(),fewer=new Set(),r0=O.rand,sl=ms=>new Promise(r=>setTimeout(r,ms));
+   const list=F.EQ||[],flat=t=>String(t||'').replace(/<b>.*?<\/b>\s*/,''),bare=t=>t.replace(/[\u0591-\u05c7]/g,'');
+   const help=async(lv,k)=>{document.querySelector('#ov').hidden=true;window.LEARN.setLevel('a:fraction-forms',lv);let j=k;
+     if(k!=null)O.rand=(a,b)=>a===0&&b===list.length-1?j++%list.length:r0(a,b);
+     try{T.ACT['fraction-forms'].run(()=>{});}finally{O.rand=r0;}
+     const w=document.querySelector('#sTal .fr'),out=[];for(let i=0;i<2;i++){window.FRIEND.hinted='';w.querySelector('.helpbtn').click();await sl(30);out.push(flat(window.FRIEND.hinted));}
+     return {z:window.__fr,up:w.querySelectorAll('.frref .frpart').length,down:w.querySelectorAll('.frmine .frpart').length,out};};
+   for(let k=0;k<list.length;k++){const x=list[k],q=x.join('/'),{z,up,down,out}=await help(5,k);
+     if([z.n,z.d,z.n2,z.d2].join('/')!==q||up!==x[1]||down!==x[3]){bad.push(q+' not on screen');continue;}
+     const [c,n]=out.map(bare),less=down<up;(less?fewer:more).add(out.join('|'));
+     if(!(less?/גדולים יותר/:/קטנים יותר/).test(c)||!(less?/פחות חלקים/:/יותר חלקים/).test(n)||(less?/קטנים|יותר חלקים/:/גדולים|פחות/).test(c+' '+n))bad.push(q+': '+c+' | '+n);}
+   const said=[...fewer,...more].flatMap(t=>t.split('|')),unlisted=said.filter(t=>!F.says().includes(t)||!(window.HELP_TEXTS||[]).includes(t));
+   return {count:list.length,bad,more:[...more],fewer:[...fewer],unlisted,plain:(await help(2)).out.join('|')};});
+ ok('#6145 every equivalence pair: both help lines match the pictures (fewer parts below = bigger and fewer, more parts below = smaller and more)',HL.count>0&&!HL.bad.length&&HL.fewer.length===1,HL.count+' pairs; wrong: '+HL.bad.join(' ; '));
+ ok('#6145 the help lines for more parts below and for a plain fraction are unchanged',HL.more.length===1&&HL.more[0]==='הַחֲלָקִים לְמַטָּה קְטַנִּים יוֹתֵר. צְבַע עַד שֶׁהַצֶּבַע יַגִּיעַ לְאוֹתוֹ מָקוֹם כְּמוֹ לְמַעְלָה.|בַּצּוּרָה שֶׁלְּמַטָּה יֵשׁ יוֹתֵר חֲלָקִים. הַמִּסְפָּר לִצְבֹּעַ לֹא כְּמוֹ לְמַעְלָה, אֲבָל הַכַּמּוּת אוֹתָהּ כַּמּוּת.'
+   &&HL.plain==='סְפֹר כַּמָּה חֲלָקִים יֵשׁ בַּצּוּרָה, וּצְבַע כַּמָּה שֶׁאוֹמֵר הַמִּסְפָּר שֶׁלְּמַעְלָה.|הַמִּסְפָּר שֶׁלְּמַטָּה אוֹמֵר כַּמָּה חֲלָקִים שָׁוִים יֵשׁ. הַמִּסְפָּר שֶׁלְּמַעְלָה אוֹמֵר כַּמָּה לִצְבֹּעַ.',JSON.stringify([HL.more,HL.plain]));
+ ok('#6145 the equivalence help lines are in FR.says() and HELP_TEXTS (voice made in advance)',HL.fewer.length>0&&!HL.unlisted.length,HL.unlisted.join(' ; '));
  // (e) adaptive: a perfect round levels up
  await open(2);await sleep(250);
  for(let r=0;r<3;r++){const z=await p.evaluate(()=>window.__fr);await setV(z.n2);await p.evaluate(()=>document.querySelector('#sTal .fr .frcheck').click());await sleep(3500);}
