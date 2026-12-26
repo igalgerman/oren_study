@@ -250,7 +250,8 @@ T.addSay&&T.addSay([NUDGE]);T.addChoices&&T.addChoices(['לְהַמְשִׁיך�
 const PPK='oren4-pp';
 const ppOn=()=>{try{return localStorage.getItem(PPK)==='1';}catch(e){return false;}};
 const ppCan=()=>!!(O.family&&navigator.serviceWorker&&window.PushManager&&window.Notification);
-let ppFail=false;   /* #6093 the last try to turn them on failed: the panel says so */
+let ppBusy=false,ppFail=false,ppPanelOpen=false;
+O.on('screen',id=>{ppPanelOpen=id==='sPar';if(!ppPanelOpen)ppFail=false;});
 H.pushSub=async on=>{if(!ppCan())return false;const fam=O.family,post=(p,b)=>fetch('/api/pp/'+fam+'/'+p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});
   const reg=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;
   if(on){const k=(await(await fetch('/api/pp/key')).json()).key;if(!k)return false;if(await Notification.requestPermission()!=='granted')return false;
@@ -259,7 +260,11 @@ H.pushSub=async on=>{if(!ppCan())return false;const fam=O.family,post=(p,b)=>fet
   const sub=await reg.pushManager.getSubscription();if(sub){await post('unsub',{endpoint:sub.endpoint});await sub.unsubscribe();}try{localStorage.removeItem(PPK);}catch(e){}return true;};
 H.lqView=(box,d,sec,re)=>{const L=H.lq().filter(x=>x.d===d).sort((a,b)=>b.t-a.t),can=ppCan();if(!L.length&&!can)return;
   const s=sec(box,'🔔 בקשות נעילה','<div class="pnote">המשחק אף פעם לא נועל לבד: הוא שואל אתכם. בלי תשובה — לא ננעל.</div>');
-  if(can&&d===O.today()){const b=h('button','pchip hppbtn'+(ppOn()?' on':''),ppOn()?'🔔 התראות פועלות · לבטל':'🔔 לקבל התראות');b.onclick=()=>{const on=!ppOn();b.disabled=true;H.pushSub(on).catch(()=>false).then(done=>{ppFail=on&&!done;re&&re();});};s.appendChild(b);
+  if(can&&d===O.today()){const b=h('button','pchip hppbtn'+(ppOn()?' on':''),ppOn()?'🔔 התראות פועלות · לבטל':'🔔 לקבל התראות');
+    b.disabled=ppBusy;
+    b.onclick=()=>{if(ppBusy)return;const on=!ppOn();ppBusy=b.disabled=true;
+      H.pushSub(on).catch(()=>false).then(done=>{ppBusy=false;ppFail=ppPanelOpen&&on&&!done;re&&re();});};
+    s.appendChild(b);
     if(ppFail)s.appendChild(h('div','pnote hpperr','ההתראות לא הופעלו. אפשר לנסות שוב.'));}
   L.forEach(x=>{const r=h('div','hlqrow'),hh=new Date(x.t),tm=String(hh.getHours()).padStart(2,'0')+':'+String(hh.getMinutes()).padStart(2,'0');
     r.appendChild(h('div','hlqx',tm+' · '+x.x));
