@@ -14,6 +14,7 @@ At the end the 8 slowest files are listed.
 """
 import glob, os, signal, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
+from runner.testguard import CHILD
 
 PATTERNS = ["tools/runner/test_*.py", "tools/split/test_*.py", "tools/move/test_*.py", "tools/test_*.py"]
 NIGHTLY_ONLY = ("tools/runner/test_bench.py",)
@@ -67,6 +68,7 @@ def run_one(path):
     # output goes to a file, not a pipe: a child that outlives the test must not keep the runner waiting
     with tempfile.TemporaryFile() as f:
         p = subprocess.Popen([sys.executable, path], stdout=f, stderr=subprocess.STDOUT, start_new_session=True,
+                             env=dict(os.environ, **{CHILD: "1"}),
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         note = ""
         try:

@@ -1265,10 +1265,20 @@ def restart_self():
         try: (R.RUNS / "watchdog_self_restart.json").write_text(json.dumps({"at": time.time()}), encoding="utf-8")   # #2047: the bridge watch does not count the bridge's death from this as a crash
         except OSError: pass
         env = {k: v for k, v in os.environ.items() if k != mainsync.BOOT_ENV}
-        kw = {}
-        if os.name != "nt":      # #5515: our exit hangs up the terminal: an own session, and nothing written to that terminal
-            kw = dict(start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=(R.RUNS / "watchdog_restart.err").open("ab"))
-        subprocess.Popen([R.pythonw(), str(R.HERE / "watchdog.py")], cwd=str(R.MAIN_CHECKOUT), close_fds=True, env=env, creationflags=R.no_window(), **kw)
+        posix = os.name != "nt"
+        restarts = (R.RUNS / "watchdog_restart.err").open("a+b") if posix else contextlib.nullcontext()
+        with restarts as err_log:
+            kw = {}
+            if posix:      # #5515: survive the terminal hangup and keep only the recent restart diagnostics
+                keep = 1024 ** 2
+                if err_log.tell() > keep:
+                    err_log.seek(-keep, os.SEEK_END)
+                    tail = err_log.read(keep)
+                    err_log.truncate(0)
+                    err_log.write(tail)
+                    err_log.flush()
+                kw = dict(start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err_log)
+            subprocess.Popen([R.pythonw(), str(R.HERE / "watchdog.py")], cwd=str(R.MAIN_CHECKOUT), close_fds=True, env=env, creationflags=R.no_window(), **kw)
         try: import journal_events; journal_events.on_restart(R.RUNS, "watchdog", "watchdog", 0, "new code on main")      # #2895
         except Exception: pass
         return True
