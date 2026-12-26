@@ -125,6 +125,47 @@ rd = lambda: n.append(1) or {"pct": 7, "at": NOW}
 P.usage_now(r, NOW, rd); P.usage_now(r, NOW + 100, rd); check(len(n) == 1 and P.usage_now(r, NOW + 400, rd)["codex"]["pct"] == 7 and len(n) == 2, "the Codex reading is cached")
 P.codex_usage = lambda: n.append(1); P.view(C, tmp(), NOW); check(len(n) == 2 and P.view(C, tmp(), NOW)["rows"][1]["week"] is None, "a screen never starts a Codex read; no reading = unknown, not 0")
 
+# #6188 the choice among good-enough models: measured cost per merged task, week pace as the tie break, never the lowest grade
+def task(n, key, cost, ok=True, tier="standard", more=(), merged=True, at=NOW - 86400):
+    m, e = key.split("."); m = cx["ids"].get(m, m)
+    run = lambda ev, tok, mm=m: {"issue": n, "event": ev, "model": mm, "effort": e, "ts": at, "input": tok, "output": 0, "cache_read": 0}
+    return [{"issue": n, "event": "start", "model": m, "effort": e, "tier": tier, "ts": at - 9}, run("worker_done", cost), *(run(*x) for x in more), run("review_pass" if ok else "review_fix", 1), *([{"issue": n, "event": "merged", "ts": at + 1}] if merged else [])]
+def many(k0, key, cost, k=10, good=None, **kw): return [e for i in range(k) for e in task(k0 + i, key, cost, ok=good is None or i < good, **kw)]
+EV = many(100, "sol.low", 900) + many(200, "astra.high", 300) + many(300, "sonnet.medium", 800)
+ms = P.costs(EV, C, NOW)
+check(ms["standard"]["astra.high"]["n"] == 10 and ms["standard"]["astra.high"]["cost"] == 301 and ms["standard"]["sol.low"]["cost"] == 901, f"cost per merged task, every run counted: {ms}")
+cm = {"tiers": ms, "guess": {}}
+check(who(pk(["tier:standard"], costs=cm))[2:] == ("astra", "high"), "the cheapest per merged task wins over the lowest grade")
+check(who(pk(["tier:strong"], costs=cm))[2:] == ("sol", "low"), "measured per tier: standard numbers say nothing about strong")
+near = {"tiers": P.costs(many(100, "sol.low", 1000) + many(300, "sonnet.medium", 980), C, NOW), "guess": {}}
+only = {**C, "providers": {"claude": {**cl, "models": {"sonnet": ["medium"]}}, "codex": {**cx, "models": {"sol": ["low"]}}}}
+check([P.pick(only, "worker", ["tier:standard"], {}, u, NOW, costs=near)["provider"] for u in (USE, {**USE, "codex": {"pct": 45, "reset": NOW + 6 * 86400}})] == ["codex", "claude"], "a cost tie goes to the provider behind its week pace")
+retry = P.costs(many(1, "sonnet.medium", 100, more=[("fix_done", 400), ("worker_done", 200, "opus")]), C, NOW)["standard"]
+check(set(retry) == {"sonnet.medium"} and retry["sonnet.medium"]["cost"] == 901, f"all attempts, fixes and the step up to a 2x model are the first model's cost: {retry}")      # 100 + 400 + 200*2 + 1
+gone = P.costs(many(1, "sol.low", 100) + task(50, "sol.low", 500, merged=False, at=NOW - 5 * 86400) + task(51, "sol.low", 999, merged=False), C, NOW)["standard"]["sol.low"]
+check(gone["n"] == 10 and gone["cost"] == 151.1, f"a task given up on costs too, one still running does not: {gone}")
+blind = [{**e, "input": 0} if e["issue"] == 1 else e for e in many(1, "sol.low", 101)]
+check(P.costs(blind, C, NOW)["standard"]["sol.low"]["cost"] > 90, "a run that reported no usage counts as an average one, never as free")
+check(P.costs(many(1, "sol.low", 100, at=NOW - 40 * 86400), C, NOW) == {}, "old tasks age out")
+# the site's usage: a first guess only
+g = {"tiers": {}, "guess": {"sol.low": 9, "astra.medium": 2, "sonnet.medium": 8}}
+check(who(pk(["tier:standard"], costs=g))[2:] == ("astra", "medium"), "nothing measured: the site's usage is the first guess")
+nine, ten = ({"tiers": P.costs(many(1, "astra.medium", 5000, k=k) + many(100, "sol.low", 900), C, NOW), "guess": g["guess"]} for k in (9, 10))
+check(who(pk(["tier:standard"], costs=nine))[2:] == ("astra", "medium") and who(pk(["tier:standard"], costs=ten))[2:] != ("astra", "medium"), "the guess holds until 10 merged tasks, then the measured cost")
+# Google's share (agy) follows measured cost and first-pass rate, tier by tier
+import harness as HN
+from unittest import mock
+G = {**C, "providers": {**C["providers"], "agy": {"enabled": True, "local": True, "models": {"gem": ["high"]}, "permissions": {"local": "x"}, "roles": ["worker"]}}, "grades": {**C["grades"], "start": {**C["grades"]["start"], "gem.high": 88.0}}}
+with mock.patch.dict(HN.ADAPTERS, {"agy": {**HN.ADAPTERS["codex"], "permissions": {"local": "x"}}}):
+    def goog(cost, good, k=10, tier="standard", use=USE):
+        e = P.pick(G, "worker", [f"tier:{tier}"], {}, use, NOW, costs={"tiers": P.costs(many(1, "gem.high", cost, k=k, good=good) + many(100, "sol.low", 1000), G, NOW), "guess": {}}); return e["provider"]
+    late = {**USE, "agy": {"pct": 90, "reset": NOW + 6 * 86400}}
+    check(goog(950, 9, use=late) == "agy", "10 merged, cheaper (also inside the tie), first pass within 10 points: first, whatever its pace")
+    check(goog(100, 8, use=late) != "agy", "cheap but over 10 points worse in the first review: it leaves the tier")
+    check(goog(1050, 10, use={**late, "agy": {"pct": 0, "reset": NOW}}) != "agy", "dearer: it leaves the tier, whatever its pace")
+    check(goog(950, 9, k=9, use=late) != "agy", "under 10 merged tasks: no head start")
+    check(goog(100, 8, tier="strong", use={**late, "agy": {"pct": 0, "reset": NOW}}) == "agy", "another tier is not touched")
+
 # adaptive grades
 row = lambda m, e, ok, k: [{"model": m, "effort": e, "tier": "strong", "first_pass": ok, "fix_rounds": 0 if ok else 2}] * k
 out = row("opus", "medium", False, 10) + row("sol", "low", True, 10)
