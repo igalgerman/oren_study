@@ -140,4 +140,49 @@ finally: urllib.request.urlopen = real
 ok("#5789 the sizes come from the site's status?size=1", got["main"] == 7 and asked[0].endswith("/api/tts/status?size=1"), (got, asked))
 ok("#5789 D1-SIZE is instant, a console notice and has its Hebrew name", "D1-SIZE" in alerts.INSTANT_RULES and "D1-SIZE" in alerts.NOTICE_RULES and "D1-SIZE" in json.dumps([list(v) for v in vars(AN).values() if isinstance(v, dict)]))
 ok("#5789 the watchdog tick calls it", "DT.size_tick(alarm=alarm)" in (HERE / "watchdog.py").read_text(encoding="utf-8"))
+# #6243: each account quota warns once at each threshold, even if D1 is unreadable.
+with tempfile.TemporaryDirectory() as d:
+    (Path(d) / "cf_read.token").write_text("FAKE")
+    sf = Path(d) / "usage.json"
+    midnight = calendar.timegm((2026, 12, 24, 0, 0, 0))
+    notices = []
+    def send(rule, subject, text, **kw):
+        return alerts.raise_alarm(rule, subject, text, **kw, path=Path(d) / "alerts.json",
+                                  now=now, orch_state="live", health={}, tell=lambda _: 0,
+                                  console=lambda text: notices.append(text) or True)
+    def run_usage(hour, requests, reads, writes, deletes, lists):
+        global now
+        now = midnight + hour * 3600
+        def cloudflare(body, token):
+            if "workersInvocationsAdaptive" in body["query"]:
+                dataset, dimension = "workersInvocationsAdaptive", "scriptName"
+                counts = {"console": 20000}
+            elif "pagesFunctionsInvocationsAdaptiveGroups" in body["query"]:
+                dataset, dimension = "pagesFunctionsInvocationsAdaptiveGroups", "scriptName"
+                counts = {"game": requests - 20000}
+            else:
+                dataset, dimension = "kvOperationsAdaptiveGroups", "actionType"
+                counts = {"read": reads, "write": writes, "delete": deletes, "list": lists}
+            return 200, {"data": {"viewer": {"accounts": [{dataset: [
+                {"dimensions": {dimension: name}, "sum": {"requests": count}}
+                for name, count in counts.items()
+            ]}]}}}
+        T.tick(now=now, state_file=sf, alarm=send, token_home=d, read=lambda: None,
+               usage_call=cloudflare)
+    run_usage(1, 59999, 59999, 599, 599, 599)
+    ok("#6243 all counts below 60 percent are quiet", not notices, notices)
+    run_usage(2, 60000, 60000, 600, 600, 600)
+    ok("#6243 Pages and Workers together trigger at 60 percent and show the split",
+       len(notices) == 5 and all("60 percent" in t for t in notices)
+       and "game 40,000" in notices[0] and "console 20,000" in notices[0], notices)
+    run_usage(3, 80000, 80000, 800, 800, 800)
+    ok("#6243 all five quotas warn again at 80 percent",
+       len(notices) == 10 and all("80 percent" in t for t in notices[5:]), notices)
+    run_usage(4, 85000, 85000, 850, 850, 850)
+    ok("#6243 each threshold is sent once per UTC day", len(notices) == 10, notices)
+    run_usage(24, 80000, 80000, 800, 800, 800)
+    ok("#6243 after reset a jump to 80 percent sends only the highest threshold",
+       len(notices) == 15 and all("crossed 80 percent" in t for t in notices[10:]), notices)
+    run_usage(25, 79000, 79000, 790, 790, 790)
+    ok("#6243 a lower reading after the 80 percent notice stays quiet", len(notices) == 15, notices)
 print("RESULT d1_meter", "FAIL " + ", ".join(fails) if fails else "PASS"); sys.exit(1 if fails else 0)
