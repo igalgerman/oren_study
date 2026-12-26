@@ -14,6 +14,7 @@ the HMAC; it is stored only locked to the public key (RSA-OAEP). All of it is th
 The HMAC is checked before anything is decrypted, so a wrong key or a damaged file writes nothing. It does not say who made the archive (anyone with the public key can
 make one), so restore refuses paths that leave their place. No plain copy ever touches the disk; no key is ever on a command line or printed."""
 import argparse, base64, contextlib, hashlib, hmac, io, os, re, secrets, subprocess, sys, tarfile, time, tomllib
+from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "runner"))
@@ -38,6 +39,9 @@ def settings():
     except OSError: raise Refused(f"no settings file {p}: copy tools/backup/backup.example.toml there and edit it")
     except ValueError as e: raise Refused(f"{p} is not valid TOML ({e})")
     pack = d.get("pack")
+    if isinstance(pack, dict) and "public_key" in pack:
+        del pack["public_key"]
+        print("backup: ignoring public_key under [pack]; put it before [pack] to override the default", file=sys.stderr)
     if not isinstance(pack, dict) or not pack or not all(isinstance(v, str) and v and re.fullmatch(r"[\w-]+", k) for k, v in pack.items()):
         raise Refused(f"{p} needs a [pack] table of name = \"path\" lines")
     pack = {k: Path(v).expanduser() for k, v in pack.items()}
@@ -147,6 +151,7 @@ CODEX_TALK = re.compile(r'"type"\s*:\s*"(session_meta|response_item|thread\.star
 NIKUD = re.compile(r"[\u0591-\u05c7]")
 KID_WORD = re.compile(r"\b(?:the|my|our) (?:kid|child)\b|(?<!\w)[ולבכמש]{0,2}ה?ילד(?!\w)", re.I)      # sessions write this and not the name: only a person can tell
 ABOUT_CHILD, TALK, NOT_TEXT = "play data or about the child", "session transcripts and session data", "not text, so it cannot be checked"
+CACHE = "a cache of GitHub answers, it fills itself again"      # #5758: .runs/gh_etag, up to 5000 files (~275 MB)
 # left out on purpose: how to get each one on a new machine (the rest: docs/setup-secrets.he.md)
 MAKE_NEW = ("private_names.txt: write the names again by hand (the factory's own privacy checks need it)", "diag.key: the read key, from the Pages secrets",
             ".env of the checkout, unless the list has it: the tokens named in it",
@@ -163,6 +168,7 @@ def by_path(f, top):
     parts = f.parts[1:] if f.anchor else f.parts
     if any(CHILD.search(x) for x in own_parts(f, top)): return ABOUT_CHILD
     if any(TRANSCRIPT.search(x) for x in parts) or SESSION_LOG.search(f.as_posix()) or (".codex" in parts and "sessions" in parts): return TALK
+    if ".runs" in parts and "gh_etag" in parts: return CACHE
     if ".claude" in parts:
         tail = "/".join(parts[len(parts) - parts[::-1].index(".claude"):])
         if tail == ".credentials.json": return "Claude login"
@@ -186,8 +192,13 @@ def named_lines(text, names):
     list of files they take minutes (#5493), and none of them goes over a line end. A name of two words counts by its first."""
     bare = text if text.isascii() else NIKUD.sub("", text)
     at = re.compile("|".join(re.escape(n.split()[0]) for n in names), re.I)
-    if not at.search(bare): return ""
-    return "\n".join(line for line, b in zip(text.split("\n"), bare.split("\n")) if at.search(b))
+    hit, n, pos = [], 0, 0
+    for m in at.finditer(bare):                  # one pass over the text, not a search per line
+        n += bare.count("\n", pos, m.start()); pos = m.start()
+        if not hit or hit[-1] != n: hit.append(n)
+    if not hit: return ""
+    lines = text.split("\n")
+    return "\n".join(lines[i] for i in hit)
 
 def names_child(text, names):
     if not names: return False
@@ -234,8 +245,11 @@ def listing(top, found):
 def walk(pack, names, found=lambda n: None):
     """-> (archive name, file, why its path is never packed, or '') for every file of the list; no file is opened."""
     for name, top in pack.items():
-        if name == QUEUE and not top.exists(): continue      # no queue yet: nothing to pack
-        if not top.exists(): raise Refused(f"{name}: {top} does not exist (see {scrub.HOME / SETTINGS})")
+        if not top.exists():
+            if name == QUEUE:
+                print(f"backup: {QUEUE}: missing file, skipped", file=sys.stderr)
+                continue
+            raise Refused(f"{name}: {top} does not exist (see {scrub.HOME / SETTINGS})")
         real = top.resolve()
         for f in [top] if top.is_file() else listing(top, found):
             rel = "" if f == top else f.relative_to(top).as_posix()
@@ -314,6 +328,7 @@ def report(files, left):
     make_again()
 
 def make(out, pack, public):
+    """-> {"files": n, "bytes": before packing, "left": {why left out: n}}: numbers only, no file name."""
     if out.exists(): raise Refused(f"{out} is already there: choose a new file name")
     buf = io.BytesIO(); stats = {}; files, left = collect(pack, private_mark(public), stats)
     if not files: raise Refused("every file of the list is left out, so there is nothing to pack: `size` shows why")
@@ -325,6 +340,7 @@ def make(out, pack, public):
     try: tmp.write_bytes(blob); atomic_io.replace(tmp, out)
     except OSError as e: atomic_io.replace_failed(tmp); raise Refused(f"cannot write {out} ({e.strerror})")
     print(f"made {out}: {len(blob) / 1e6:.1f} MB"); report([(a, *summary(d)) for a, _, d in files], left)
+    return {"files": len(files), "bytes": sum(len(d) for _, _, d in files), "left": dict(Counter(why for why, _ in left))}
 
 
 # ---------- restore ----------

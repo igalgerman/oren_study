@@ -10,7 +10,7 @@ REQUIRED = {   # role -> (prompt text, skills it must name)
     "worker bug": (R.remote_worker_prompt(1, "pack", bug=True), ["diagnosing-bugs"]),
     "reviewer local": (R.review_prompt(1, 2), ["mp-code-review"]),
     "reviewer cloud": (R.remote_review_prompt(1, 2), ["mp-code-review"]),
-    "inbox": (C.INBOX_PROMPT, ["mattpocock-skills:triage", "writing-for-agents"]),
+    "inbox": (C.INBOX_PROMPT, ["mp-triage", "writing-for-agents"]),
     "orchestrator": (C.ORCH_PROMPT, ["mp-code-review", "batch"]),
     "inspector": (C.INSPECTOR_PROMPT, ["owner-round", "batch"]),
 }
@@ -33,6 +33,22 @@ for name, text in (("remote_worker_prompt", R.remote_worker_prompt(1, "pack")), 
 assert "mp-tdd" in R.remote_worker_prompt(1, "pack") and "mp-pr" in R.remote_worker_prompt(1, "pack")
 assert "SKILL-LOAD-FAILED" in R.SKILL_NOTE_CLOUD and "mattpocock-skills:" not in R.SKILL_NOTE_CLOUD
 assert "mattpocock-skills:tdd" in R.worker_prompt(1, "pack")   # local sessions keep the plugin name first
+# #5793: skills and /status state only what is so
+def doc(p): return open(os.path.join(ROOT, ".claude", p), encoding="utf-8").read()
+_o = doc("skills/owner-round/SKILL.md")
+assert "While self-managed is on" in _o and "take the recommended option" in _o and "as a notice" in _o and "Telegram" not in _o
+assert "owner_q.py ask <window>" in _o, "self-managed off: judgment items are still filed"
+assert "one screen" in doc("commands/status.md").split("Collect", 1)[1] and "8 lines" not in doc("commands/status.md")
+_w = doc("skills/owner-task/SKILL.md")
+assert "`handoff_owner_task_tokens`" in _w and "handoff_restart_tokens" not in _w
+_t = doc("skills/three-repos/SKILL.md")
+assert "inbox and workers only when an issue touches the move" in _t.split("---")[1] and "every role" not in _t
+for _h in ("(6 Dec)", "part F cancelled", "REPLACED", "4 Dec", "28 Nov"):
+    assert _h not in _t, "history note in three-repos: " + _h
+assert "No rename" in _t and "FRESH public `sw-factory`" in _t
+for _s in ("flow-upkeep", "flow-inspector", "flow-tester"):
+    _x = doc(f"skills/{_s}/SKILL.md")
+    assert "moved" not in _x.lower() and "text unchanged" not in _x, "history note in " + _s
 print("OK role skills")
 # #4354: a tools task loads only what it names; the full prompt stays the default
 _t = R.remote_worker_prompt(1, "pack", tools=True); _f = R.remote_worker_prompt(1, "pack")
@@ -42,3 +58,20 @@ assert "three-repos" in _f and "implement-spec.md" in _f and "worker-sheet.md" i
 assert "by function" not in _t and "never read them whole" in _t and "never read them whole" in _f
 assert "mp-tdd" in _t and "mp-pr" in _t and "FLOW.md" in _t
 print("OK #4354 prompt")
+# #5796: the project skill copies: no dead link, no wait for a person who is not there, no vague line
+def _doc(p): return open(os.path.join(ROOT, *p.split("/")), encoding="utf-8").read()
+_S = {n: _doc(f".claude/skills/{n}/SKILL.md") for n in ("mp-tdd", "mp-triage", "mp-diagnosing-bugs", "mp-code-review")}
+_D = "docs/agents/skills/diagnosing-bugs.md"
+for p in (".claude/skills/mp-tdd/SKILL.md", ".claude/skills/mp-triage/SKILL.md", ".claude/skills/mp-diagnosing-bugs/SKILL.md", _D):
+    body = re.sub(r"<!--.*?-->", "", _doc(p), flags=re.S)
+    for ln in re.findall(r"\]\(([^)#\s]+)[^)]*\)", body) + re.findall(r"`(scripts/[\w./-]+)`", body):
+        assert ln.startswith("http") or os.path.exists(os.path.join(ROOT, os.path.dirname(p), ln)), f"{p}: link to a missing file: {ln}"
+assert all(w in _S["mp-triage"] for w in ("behaviour wanted", "acceptance points", "out of scope")), "mp-triage must say what an agent brief holds"
+assert "`/mp-triage`" in _S["mp-triage"] and "`/triage`" not in _S["mp-triage"]
+_t = _S["mp-tdd"]
+assert "With a person in the chat, confirm them" in _t and "unattended, take them from the issue's Acceptance and name them in the PR" in _t
+assert "With a person in the chat, ask:" in _t and "`mp-code-review` skill" in _t and "`code-review` skill" not in _t
+for text in (_S["mp-diagnosing-bugs"], _doc(_D)):
+    assert "if one kind of loop does not work, try the next on the list" in text.lower() and "Be aggressive" not in text
+assert _S["mp-code-review"].count("Report every finding, each in a line or two.") == 2 and "400 words" not in _S["mp-code-review"]
+print("OK #5796 skill copies")

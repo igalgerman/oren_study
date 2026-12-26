@@ -6,10 +6,11 @@ orchestrator owns it) and OWNER (the owner said do it now). Labels: `fast-path` 
 secrets, force push, merging without green CI, a used-up week.
 Pure functions; runner.select() gives a ready fast issue one extra slot (config `fast_lanes`, default 1) and queue_key puts owner-now first.
 `settle` reverts the live local change when review or CI fails; `log_use` writes the one log line per use (time, why, files, outcome)."""
-import json, os, re, sys, time
+import json, os, posixpath, re, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE)); import trust
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 FAST, NOW = "fast-path", "owner-now"
 LOG = "fast_path.log"
@@ -34,7 +35,7 @@ def scope_ok(files):
     """'' when every file is runner/tooling/docs, else why not. The game folder and anything else is never a fast-path change."""
     files = list(files or ())
     if not files: return "no files named: a fast-path change lists its files"
-    bad = [f for f in files if not str(f).startswith(SCOPE_OK)]
+    bad = [f for f in files if not posixpath.normpath(str(f).replace("\\", "/")).startswith(SCOPE_OK)]      # #5924: "tools/../x" is x
     return f"out of scope (the game and other files never use the fast path): {', '.join(bad)}" if bad else ""
 
 def kind_label(kind):
@@ -81,6 +82,11 @@ def label_refused(label, texts, src, owner_id):
         why = owner_order_ok(src, owner_id)
         return f"label 'owner-now' refused: {why}" if why else ""
     return ""
+
+def trusted_texts(d):
+    """Return issue and comment bodies from trusted authors."""
+    texts = [d.get("body", "")] if trust.ok(d) else []
+    return texts + [c.get("body", "") for c in trust.only(d.get("comments", []))]
 
 def log_use(n, path_, why, files, outcome, path=None, now=None):
     """ONE line per use, appended to .runs/fast_path.log: time | issue | path | why | files | outcome. Returns the line."""
@@ -163,9 +169,9 @@ def main(argv=None):
         try: o = ap.parse_args(a[1:])
         except SystemExit: return 2
         import runner as R
-        rc, out = R.gh("issue", "view", o.issue, "--json", "body,comments")
+        rc, out = R.gh("issue", "view", o.issue, "--json", "author,body,comments")
         d = json.loads(out) if rc == 0 else {}
-        texts = [d.get("body", "")] + [c.get("body", "") for c in d.get("comments", [])]
+        texts = trusted_texts(d)
         src = {"via": o.via, "quote": o.quote, "user": o.user, "thread": o.thread, "order_thread": o.order_thread, "from_owner": o.from_owner, "unsure": o.unsure, "confirmed": o.confirmed}
         why = label_refused(o.label, texts, src, _owner_id()) if o.label in (FAST, NOW) else "only fast-path or owner-now"
         if not why and o.label == FAST and not kind_label(o.kind): why = "label 'fast-path' needs --kind sos|warning (the log names the path)"

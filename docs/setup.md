@@ -10,11 +10,11 @@ One command on a new or formatted Windows PC (PowerShell 5.1 or 7, from a checko
 - Safe to run again ("nothing to do"); `-DryRun` only prints the plan (CI runs it with mocks, #868); the repo name comes from `repo` in `tools/runner/config.toml` (or `-Repo owner/name`).
 - Stays manual: `gh auth login`, the two herdr spaces (`control_space`, `herdr_space`), secrets (checked by a separate `-Check`), Claude Code settings and plugins.
 - `-Check` (#867): lists every secret as present / missing / empty (key names only, never a value); the Hebrew checklist is `docs/setup-secrets.he.md`.
-- Backup of what GitHub does not hold (#5316): `python3 tools/backup/backup.py new-key PRIVATE_KEY | size | make FILE | restore FILE --key PRIVATE_KEY`, one encrypted file. The list (example: `tools/backup/backup.example.toml`) and the public key (`backup.pub`, it only locks) live in the private folder. The private key is the only thing that opens an archive: `new-key` writes it to a path off the machine (a USB stick), and it stays off. Read what `size` lists before the first backup; stop the runner and watchdog before a restore. Daily copy on the owner's Google Drive (#5321, `tools/backup/drive.py`): `connect` once (the owner to-do card says how), then the watchdog uploads a checked copy every day, keeps the newest one and alarms after 26 h without it. On a fresh machine `drive.py restore --key PRIVATE_KEY --to DIR` signs in, fetches and restores it (same OAuth client); `drive.py test-restore --key PRIVATE_KEY` proves it restores.
+- Backup of what GitHub does not hold (#5316): `python3 tools/backup/backup.py new-key PRIVATE_KEY | size | make FILE | restore FILE --key PRIVATE_KEY`, one encrypted file. The list (example: `tools/backup/backup.example.toml`) and the public key (`backup.pub`, it only locks) live in the private folder. The private key is the only thing that opens an archive: `new-key` writes it to a path off the machine (a USB stick), and it stays off. Read what `size` lists before the first backup; stop the runner and watchdog before a restore. Daily copy on the owner's Google Drive (#5321, `tools/backup/drive.py`): `connect` once (the owner to-do card says how), then the watchdog uploads a checked copy every day, keeps the copies of the last 14 days and alarms after 26 h without it; a copy with over 30 % fewer files or bytes than the last one removes no old copy and alarms (#5697). On a fresh machine `drive.py restore --key PRIVATE_KEY --to DIR` signs in, fetches and restores it (same OAuth client); `drive.py test-restore --key PRIVATE_KEY` proves it restores.
 
 ## Linux (#5317)
 
-The launchers have `.sh` twins with the same arguments: `tools/recover.sh`, `tools/orchestrator.sh`, `tools/freeze.sh`, `tools/runner/run.sh`. Machine paths come from `tools/runner/config.local.toml`; the scripts need `python3` 3.11 or newer.
+The launchers have `.sh` twins with the same arguments: `tools/recover.sh`, `tools/orchestrator.sh`, `tools/freeze.sh`, `tools/runner/run.sh`. Machine paths come from `tools/runner/config.local.toml`. The scripts need `python3` 3.12 or newer.
 
 - Start by itself: `tools/recover.sh --install` writes the user timer `factory-recover` (1 minute after the machine starts) in `~/.config/systemd/user`; `python3 tools/runner/beatcheck.py --install` writes `factory-beatcheck` (every 5 minutes; a full recover also installs it).
 - Add `--write-only` to write the files without switching them on; run `--install` again to switch on.
@@ -65,5 +65,23 @@ Run `to` from a plain terminal on the machine that runs the factory now, and `ba
 - It waits up to 3 hours for running work to end (`--wait-min`). If a step fails, the factory runs again where it was.
 - While the factory is away, nothing starts it here, also after a restart (the mark `tools/runner/.runs/moved_away.json`).
 - If the other machine does not answer, `back` starts nothing. Switch that machine off first, then `back --target-is-off`: work goes on with the state from before the move, and that machine must stay off.
+- Not copied, and said by the move and its `--check`: a `[role_routing]` of the machine's own `config.local.toml`.
 - Copied: the allow list in `tools/move/switch.py`, and from outside the checkout: private role notes and reports under `~/.oren/`, Claude memory of the work folder, the work folder's `*.md` notes and the reports folder. These are only added to: a newer file replaces an older one, nothing is deleted. Play data, secrets, keys and transcripts stay, and so do uncommitted changes in work folders. What a copy replaced is kept once, in `.runs/before_move`.
 - While it is away, the PC's board and lanes pane show the other machine. What stays on the PC, what does not work yet and the first-day checklist: `docs/agents/two-machines.md`.
+
+## Split the factory over machines (#5323)
+
+The role groups are the control block (the four roles, runner, merges, watchdog), the owner-task workers and Codex. Each has one machine; only that one starts, restarts and merges its work.
+
+1. Stop the group's work on the machine that has it.
+2. In `config.local.toml` of every machine, the same names under `[groups]` (all three; see `tools/runner/config.toml`), and each machine's own `this_machine`. From here on nobody starts the group.
+3. On the new holder: `python3 tools/runner/placement.py record` writes the shared record (branch `factory-placement`: group and machine names only).
+4. `python3 tools/runner/placement.py` on each machine shows what it holds, and why not.
+
+- If the record cannot be read or is not the same as the settings, the machine starts and merges nothing for that group and raises one alarm.
+- Also with the three names empty: a machine whose names are empty starts nothing while the record names a holder.
+- Single owner-task workers on another machine, without a split: `docs/agents/two-machines.md`, "Workers on another machine".
+- `switch.py` moves a factory that is not split. Back to not split:
+  1. On every machine but the one that keeps the factory: `python3 tools/runner/runner.py --freeze`, and close its owner-task tabs. The record no longer keeps them off after step 3.
+  2. Empty the three names in `config.local.toml` of every machine.
+  3. On the one that keeps it: `python3 tools/runner/placement.py clear`.

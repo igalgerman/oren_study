@@ -86,6 +86,15 @@ for p in agy opencode; do
   echo "SKIP    provider $p: the factory has no launcher for it yet, so there is no login to check ($state)"
 done
 
+# 1b #5688: the factory's processes set Israel time themselves; every other tool on this machine reads the machine's own zone
+if have python3; then
+  il=$(python3 "$(dirname "${BASH_SOURCE[0]}")/../runner/israel_time.py" --offset 2>/dev/null)
+  here=$(unset TZ; date +%z)
+  if [ -n "$il" ] && [ "$here" = "$il" ]; then ok "local time is Israel time"
+  else missing "local time is not Israel time (this machine $here, Israel ${il:-unknown}): sudo timedatectl set-timezone Asia/Jerusalem"
+  fi
+fi
+
 # 2 folders
 folder() {   # <path> [mode]
   if [ -d "$1" ]; then ok "folder $1"

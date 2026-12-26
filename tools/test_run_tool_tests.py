@@ -24,6 +24,21 @@ R.files, R.run_one, R.FILE_BUDGET_S = (lambda *a: ["slow.py"]), (lambda f: (f, 0
 buf = io.StringIO()
 with contextlib.redirect_stdout(buf): rc = R.main([])
 assert rc == 1 and "OVER BUDGET: slow.py" in buf.getvalue(), buf.getvalue()
+# #5600: a file that fails only by its time limit is run once more; a real assertion failure is not retried
+def attempts(results, budget=90):
+    seen = []
+    def one(f): seen.append(f); return (f, *results[min(len(seen), len(results)) - 1])
+    R.files, R.run_one, R.FILE_BUDGET_S = (lambda *a: ["x.py"]), one, budget
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf): rc = R.main([])
+    return rc, len(seen), buf.getvalue()
+slow, fast, killed = (0, 91.0, ""), (0, 48.0, ""), (1, 300.0, "\nstopped: over the 300s limit per test file\n")
+rc, k, out = attempts([slow, fast]); assert (rc, k) == (0, 2) and "OVER BUDGET" not in out and "0 failed" in out, out
+rc, k, out = attempts([killed, fast]); assert (rc, k) == (0, 2) and "FAILED: x.py" not in out, out
+rc, k, out = attempts([slow, slow, fast]); assert (rc, k) == (1, 2) and "OVER BUDGET: x.py" in out, out
+rc, k, out = attempts([killed, killed, fast]); assert (rc, k) == (1, 2) and "FAILED: x.py" in out, out
+rc, k, out = attempts([(1, 5.0, "AssertionError"), fast]); assert (rc, k) == (1, 1) and "FAILED: x.py" in out, out
+rc, k, out = attempts([(1, 95.0, "AssertionError"), fast]); assert (rc, k) == (1, 1), out
 # #2540: one hung file took CI from 8 to 17 minutes and stayed green. The child of the hung test holds the output open, like a hung `gh` call.
 with tempfile.TemporaryDirectory() as tmp:
     (Path(tmp) / "tools").mkdir()
@@ -37,4 +52,23 @@ with tempfile.TemporaryDirectory() as tmp:
     assert "FAILED: tools/test_hang.py" in p.stdout and "over the 3s limit" in p.stdout and "started" in p.stdout, p.stdout
     assert "FAILED: tools/test_fine.py" not in p.stdout and "1 failed" in p.stdout, p.stdout
     assert time.time() - t0 < 30, "the hung file's child was not stopped"
+# #6053: the test imports only stdlib. Use an unsupported URL scheme so a
+# regression fails locally without accessing a server.
+with tempfile.TemporaryDirectory() as tmp:
+    fixture = Path(tmp)
+    (fixture / "tools").mkdir()
+    playlog = ROOT / "tools" / "playlog.py"
+    (fixture / "tools" / "test_child.py").write_text(
+        "import subprocess, sys\n"
+        f"r = subprocess.run([sys.executable, {str(playlog)!r}, 'day', '2026-11-27'], "
+        "capture_output=True, text=True)\n"
+        'assert r.returncode == 1 and "BLOCKED (#5974)" in r.stdout, r.stdout + r.stderr\n',
+        encoding="utf-8",
+    )
+    env = dict(os.environ, OREN_SITE="no-network://playlog", OREN_HOME=tmp, OREN_ENV=str(fixture / "no.env"))
+    for name in ("OREN_TEST", R.CHILD, "LOG_READ_KEY"):
+        env.pop(name, None)
+    p = subprocess.run([sys.executable, str(ROOT / "tools" / "run_tool_tests.py")],
+                       cwd=tmp, env=env, capture_output=True, text=True, encoding="utf-8", timeout=30)
+    assert p.returncode == 0 and "1 files, 0 failed" in p.stdout, p.stdout + p.stderr
 print("test_run_tool_tests: ok")

@@ -14,7 +14,7 @@ extra = []          # more issues (body) for Due-task
 def mk_gh():
     def gh(*a):
         if a[:2] == ("issue", "list"):
-            return 0, json.dumps([{"number": n, "state": s, "title": f"t{n}", "body": ""} for n, s in issues.items()] + extra)
+            return 0, json.dumps([{"number": n, "state": s, "author": {"login": "igalgerman"}, "title": f"t{n}", "body": ""} for n, s in issues.items()] + extra)
         return 1, "bad"
     return gh
 sent, alarms, fail = [], [], [False]
@@ -47,9 +47,9 @@ n = len(sent); T.tick(gh=mk_gh(), send=send, alarm=alarm, now=now + 400, cfg=CFG
 # --- Due-task: executor ---
 issues.update({1: "OPEN", 2: "OPEN", 3: "OPEN"})
 sent.clear(); st = {}
-extra[:] = [{"number": 9, "state": "OPEN", "title": "re-measure", "body": "x\nDue: 2026-12-20 09:00\nDue-task: executor\n"},
-            {"number": 10, "state": "OPEN", "title": "plain", "body": "Due: 2026-12-18 09:00\n"},                 # no Due-task -> nothing
-            {"number": 11, "state": "OPEN", "title": "future", "body": "Due: 2026-12-30 09:00\nDue-task: executor"}]
+extra[:] = [{"author": {"login": "igalgerman"}, "number": 9, "state": "OPEN", "title": "re-measure", "body": "x\nDue: 2026-12-20 09:00\nDue-task: executor\n"},
+            {"author": {"login": "igalgerman"}, "number": 10, "state": "OPEN", "title": "plain", "body": "Due: 2026-12-18 09:00\n"},                 # no Due-task -> nothing
+            {"author": {"login": "igalgerman"}, "number": 11, "state": "OPEN", "title": "future", "body": "Due: 2026-12-30 09:00\nDue-task: executor"}]
 assert run(local("2026-12-19 10:00"), st) == [] and sent == []                   # time not passed
 assert run(local("2026-12-20 09:05"), st) == ["due:9:2026-12-20 09:00"] and len(sent) == 1 and "#9" in sent[0][1]
 assert run(local("2026-12-20 10:00"), st) == [] and len(sent) == 1               # once
@@ -88,12 +88,12 @@ assert [a[0] for a in alarms] == ["TASK-TRIGGER-PASS-FAILED"] and "kaboom" in al
 
 # --- #5068: `hand` issues. With a Due line = waiting before it, the executor at it (the existing due key, no second message); without = ONE at a time ---
 sent.clear(); alarms.clear(); st = {}; extra[:] = [
-    {"number": 20, "state": "OPEN", "title": "hand with a due time", "body": "x\nDue: 2026-12-24 10:00\n", "labels": ["hand", "ready-for-agent"]},
-    {"number": 21, "state": "OPEN", "title": "hand p2", "body": "plain", "labels": ["hand", "ready-for-agent", "P2"]},
-    {"number": 22, "state": "OPEN", "title": "hand p1", "body": "plain", "labels": ["hand", "ready-for-agent", "P1"]},
-    {"number": 23, "state": "OPEN", "title": "owner step", "body": "plain", "labels": ["manual", "ready-for-agent"]},
-    {"number": 24, "state": "OPEN", "title": "hand blocked", "body": "Blocked by: #22", "labels": ["hand", "ready-for-agent"]},
-    {"number": 25, "state": "OPEN", "title": "hand not ready", "body": "plain", "labels": ["hand"]}]
+    {"author": {"login": "igalgerman"}, "number": 20, "state": "OPEN", "title": "hand with a due time", "body": "x\nDue: 2026-12-24 10:00\n", "labels": ["hand", "ready-for-agent"]},
+    {"author": {"login": "igalgerman"}, "number": 21, "state": "OPEN", "title": "hand p2", "body": "plain", "labels": ["hand", "ready-for-agent", "P2"]},
+    {"author": {"login": "igalgerman"}, "number": 22, "state": "OPEN", "title": "hand p1", "body": "plain", "labels": ["hand", "ready-for-agent", "P1"]},
+    {"author": {"login": "igalgerman"}, "number": 23, "state": "OPEN", "title": "owner step", "body": "plain", "labels": ["manual", "ready-for-agent"]},
+    {"author": {"login": "igalgerman"}, "number": 24, "state": "OPEN", "title": "hand blocked", "body": "Blocked by: #22", "labels": ["hand", "ready-for-agent"]},
+    {"author": {"login": "igalgerman"}, "number": 25, "state": "OPEN", "title": "hand not ready", "body": "plain", "labels": ["hand"]}]
 h0 = local("2026-12-23 10:00")
 assert run(h0, st) == ["hand:22"] and len(sent) == 1 and "#22" in sent[0][1] and sent[0][0] == "executor", (sent, st)      # P1 first; manual, blocked, not ready, Due: never
 assert run(h0 + 60, st) == [] and len(sent) == 1, "one at a time: 22 is still open"
@@ -110,7 +110,7 @@ assert run(local("2026-12-24 11:30"), st) == [] and len(sent) == 4
 # an owner worker with a live tab gets nothing
 import json as _j, os as _o
 _o.makedirs(RUNS, exist_ok=True); open(_o.path.join(RUNS, "owner_task.json"), "w", encoding="utf-8").write(_j.dumps({"workers": [{"issue": 30, "state": "live"}]}))
-extra[:] = [{"number": 30, "state": "OPEN", "title": "owner worker", "body": "plain", "labels": ["hand", "ready-for-agent"]}]
+extra[:] = [{"author": {"login": "igalgerman"}, "number": 30, "state": "OPEN", "title": "owner worker", "body": "plain", "labels": ["hand", "ready-for-agent"]}]
 sent.clear(); st = {}
 assert run(local("2026-12-25 10:00"), st) == [] and sent == [], "a live owner worker has it"
 extra[:] = []
@@ -119,7 +119,7 @@ extra[:] = []
 issues.update({1: "OPEN", 2: "OPEN", 3: "OPEN"}); sent.clear(); st = {}
 def run_d(t): return T.tick(gh=mk_gh(), send=send, alarm=alarm, now=t, cfg=CFG, st=st)
 d0 = local("2026-12-26 10:00")
-extra[:] = [{"number": 9, "state": "OPEN", "title": "re-measure", "body": "Due: 2026-12-26 09:00\nDue-task: executor"}]
+extra[:] = [{"author": {"login": "igalgerman"}, "number": 9, "state": "OPEN", "title": "re-measure", "body": "Due: 2026-12-26 09:00\nDue-task: executor"}]
 issues[1] = issues[2] = "CLOSED"
 assert run_d(d0) == ["group:a", "due:9:2026-12-26 09:00"], sent
 for _, t in sent:
@@ -151,9 +151,54 @@ try:
 finally: time.time = real_time
 assert sorted(i["text"] for i in SIO._outbox()) == ["one", "two"]
 
+# --- #5203 Acceptance 3: a report the owner asked for (the final one, or an issue with the line 'Report-to: owner') reaches the inspector for his chat; every other report stays quiet ---
+import re as _re
+import inspector_notes, inspector_queue, msg
+ASKED = _re.compile(r'msg\.py send inspector RESULT "(OWNER REPORT: [^"]+)" --re <this task id>')
+issues.update({1: "CLOSED", 2: "CLOSED", 3: "OPEN"}); sent.clear(); st = {}
+r0 = local("2026-12-27 10:00")
+extra[:] = [{"number": 40, "author": {"login": "igalgerman"}, "state": "OPEN", "title": "asked", "body": "x\nDue: 2026-12-27 09:00\nDue-task: executor\nReport-to: owner\n"},
+            {"number": 41, "author": {"login": "igalgerman"}, "state": "OPEN", "title": "quiet", "body": "Due: 2026-12-27 09:00\nDue-task: executor\nthe report to: owner is not a line of its own"},
+            {"number": 42, "author": {"login": "igalgerman"}, "state": "OPEN", "title": "hand asked", "body": "Report-to: owner", "labels": ["hand", "ready-for-agent"]}]
+assert run(r0, st) == ["group:a", "due:40:2026-12-27 09:00", "due:41:2026-12-27 09:00", "hand:42"], sent
+partial, asked, quiet, hand = [t for _, t in sent]
+issues[3] = "CLOSED"; extra[2]["state"] = "CLOSED"; assert run(r0 + 60, st) == ["final"], sent
+final = sent[-1][1]
+for t in (asked, hand, final):
+    assert ASKED.search(t) and "send watchdog" not in t and "Do not message the inspector" not in t, t      # one closing message, to the inspector
+    assert "never to Slack" in t and "NEEDS YOU:" not in t and "NEEDS OWNER:" not in t, t
+for t in (partial, quiet): assert not ASKED.search(t) and "send inspector" not in t and "Do not message the inspector" in t, t
+assert os.path.join(HOME, "reports", "hand-42.md") in hand and os.path.join(HOME, "reports", "owner-done-1216.md") in final
+# the message as the task words it: really arrives in the inspector's queue, counts as tagged, and closes the task; not delivered = the task stays open (its 30-minute alarm)
+R3 = tempfile.mkdtemp(prefix="runs-5203-"); inspector_queue.read(R3)
+hc = lambda op, to, text, timeout=0: (0 if inspector_queue.hold(to, text, R3) else 1, "")
+task = msg.send("watchdog", "executor", "TASK", final, runs=R3, hc=lambda *a, **k: (0, ""))["id"]
+words = ASKED.search(final).group(1)
+assert msg.send("executor", "inspector", "RESULT", words, re=task, runs=R3, hc=lambda *a, **k: (1, "down"))["rc"] == 1 and task in msg.load(R3)["open"]
+assert msg.send("executor", "inspector", "RESULT", words, re=task, runs=R3, hc=hc)["rc"] == 0 and msg.load(R3)["open"] == {}
+got = inspector_queue.read(R3); assert len(got) == 1 and words in got[0], got
+assert inspector_notes.count(json.dumps({"type": "user", "message": {"content": got[0]}})) == (1, 0), "an asked-for report is not an untagged note"
+extra[:] = []
+
+# a private report the owner also asked for: both lines, the OWNER REPORT first
+both = T._report_how({"number": 43, "title": "Private report: x", "body": "Report-to: owner"}, "hand:43", {})
+assert 0 <= both.find("send inspector RESULT") < both.find("send orchestrator RESULT"), both
+
 # --- the alarm has a Hebrew name ---
 import alarm_names as AN
 assert AN.name_he("TASK-TRIGGER-MISSED") != AN.GENERIC and AN.name_he("TASK-TRIGGER-PASS-FAILED") != AN.GENERIC
 # --- the shipped list file parses and names the owner's groups ---
 cfg = T.load_cfg(); assert cfg["groups"]["re-measure"] == [4358] and len(cfg["groups"]) == 5
+# --- review 5859 finding 1 ---
+issues.update({1: "OPEN", 2: "OPEN", 3: "OPEN"})
+W = lambda login, n, body, labels=(): {"number": n, "state": "OPEN", "title": f"a{n}", "body": body, "labels": list(labels), **({"author": {"login": login}} if login else {})}
+for login, good in (("someone-else", False), (None, False), ("app/other-app", False), ("igalgerman", True), ("app/oren-study-bot", True)):
+    for case in (W(login, 40, "Due: 2026-12-27 09:00\nDue-task: executor"), W(login, 41, "plain", ["hand", "ready-for-agent"])):
+        extra[:] = [case]; sent.clear()
+        got = run(local("2026-12-27 10:00"), {})
+        assert bool(got) == good and bool(sent) == good, (login, case["number"], got, sent)
+extra[:] = []
+fields = []
+T.tick(gh=lambda *a: fields.append(a[-1]) or (0, "[]"), send=send, alarm=alarm, now=now, cfg=CFG, st={})
+assert "author" in fields[0].split(","), fields
 print("task_trigger tests OK")

@@ -50,6 +50,10 @@ assert "tests" in rr(pj(checks=red)) and "tests" in rr(pj(checks=pend)) and "tes
 mine = {"name": "merge", "workflowName": "merge", "conclusion": "", "status": "IN_PROGRESS"}   # the merge job itself is running: it never counts
 assert rr(pj(checks=[pj()["statusCheckRollup"][0], mine])) == ""
 assert "tests" in rr(pj(checks=[mine]))                                      # only itself = no tests yet
+import tester as _T5691                                                                    # #5691: with no diff the level uses the runner's own path list
+for _f in _T5691.GAME_PATHS: assert MR.level_of({"files": [{"path": _f + "a.js"}]}, "TEST: T2") == "T2", _f
+assert MR.level_of({"files": [{"path": "tools/x.py"}]}, "TEST: T2") == "T0"
+assert "never merges itself" not in MR.level_of.__doc__
 assert MR.green is mergegap.green and MR.level_of is mergegap.level_of, "mergegap uses the same rule functions (no copy)"
 assert MR.where({}) == "pc" and MR.where({"merge_where": "actions"}) == "actions" and MR.where({"merge_where": "x"}) == "pc"
 
@@ -170,7 +174,7 @@ assert mergegap.tick(fake_gh, lambda pr: 1 / 0, lambda *a: 1 / 0, os.path.join(o
 from pathlib import Path
 wf = (Path(__file__).resolve().parents[2] / ".github/workflows/merge.yml").read_text(encoding="utf-8")
 assert "schedule:" in wf and "--all" in wf, "a backstop trigger: a check that finishes after `tests` (kidname, preview, game-only) or a gate that opens later re-runs the sweep"
-for need in ("workflow_run:", "workflows: [tests]", "issue_comment:", "actions/create-github-app-token@v1.11.0", "MERGE_APP_ID", "MERGE_APP_KEY",
+for need in ("workflow_run:", "workflows: [tests]", "issue_comment:", "actions/create-github-app-token@5d869da34e18e7287c1daad50e0b8ea0f506ce69 # v1.11.0", "MERGE_APP_ID", "MERGE_APP_KEY",
              "tools/runner/merge.py", "default_branch", "merge_where", "OREN_NO_APP_MINT"):
     assert need in wf, need
 assert "github.event.pull_request.head" not in wf and "pull_request_target" not in wf, "never runs the PR's own code"

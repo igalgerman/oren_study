@@ -266,8 +266,8 @@ def collect(R, now=None, runs=None):
     started = just_started(stats.read_events(runs / "stats.jsonl"), now)      # #3893: a worker started a few minutes ago counts as running
     run = running_set(open_, started, runs, now, c.get("prs"), R.off_lane, R.CANARY_SLOT > 0)
     running = len(run)
-    progress = [(i["number"], i.get("body", "")) for i in open_ if "in-progress" in i["labels"]]
-    import doublework
+    import doublework, runner, runner_samefile
+    progress = runner_samefile.working_only(open_)      # #5758: the start rule: a run that only waits holds no files
     orders = doublework.ready_orders([{**i, "labels": [x["name"] if isinstance(x, dict) else x for x in i.get("labels") or []]} for i in open_])      # #5597
     labs = {i.get("number"): str(i.get("labels")) for i in open_}
     tasks = {}
@@ -275,7 +275,7 @@ def collect(R, now=None, runs=None):
         body = next((i.get("body", "") for i in open_ if i["number"] == n), "")
         f = {}
         try:
-            if doublework.overlap_why(n, body, progress + ([] if "owner-order" in labs.get(n, "") else orders)): f["same_file"] = True
+            if doublework.overlap_why(n, body, progress) or ("owner-order" not in labs.get(n, "") and doublework.overlap_why(n, body, orders, one=True)): f["same_file"] = True
         except Exception: pass
         try:
             if blocked_fact(body, open_): f["blocked_by"] = True              # #3893: a named reason, not UNKNOWN
@@ -331,7 +331,7 @@ def default_remedies(R, runs=None):
     return {"backoff_retry": backoff_retry, "restart_poller": spawn_pass, "requeue_once": requeue_once, "refresh_usage": spawn_pass}
 
 # ---------- own thread / process ----------
-_thread = {"t": None}
+_thread = globals().get("_thread") or {"t": None}      # #5690: survives a reload (else a second endless thread starts)
 
 def run_once(R, log, alert, now=None, runs=None, settle=None):
     runs = Path(runs or R.RUNS); now = time.time() if now is None else now

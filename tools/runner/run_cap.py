@@ -44,12 +44,8 @@ def load_events(runs=None, tail=30000):
     except OSError: return []
     key = (str(f), st.st_mtime_ns, st.st_size)
     if _cache.get("k") == key: return _cache["v"]
-    out = []
-    try:
-        for l in f.read_text(encoding="utf-8").splitlines()[-tail:]:
-            try: out.append(json.loads(l))
-            except ValueError: pass
-    except OSError: pass
+    import stats
+    out = stats.read_events(f)[-tail:]      # #5687: a start appends a line: only that line is parsed again
     _cache.update(k=key, v=out)
     return out
 
@@ -98,13 +94,22 @@ def _firsts(events):
         f.setdefault(e["issue"], e)
     return f
 
+_agg = {}
+
+def _totals(events):
+    """(tokens by issue, first starts, merged areas). #5687: the pick step asks once per ready issue, so for the list load_events holds they are added up once."""
+    if _agg.get("ev") is events: return _agg["v"]
+    v = (_tokens_by_issue(events), _firsts(events), {e["issue"]: e.get("area") for e in events if isinstance(e, dict) and e.get("event") == "merged" and e.get("area")})
+    if events is _cache.get("v"): _agg.update(ev=events, v=v)
+    return v
+
 def _key(first, area=""):
     first = first or {}
     return (first.get("effort") or "medium", first.get("model") or "sonnet", area or first.get("area") or "")
 
 def task_key(events, n):
     """(effort, model, area) of task n: from its first start event ('' area = unknown)."""
-    return _key(_firsts(events).get(n))
+    return _key(_totals(events)[1].get(n))
 
 def percentile(xs, q):
     xs = sorted(xs)
@@ -118,8 +123,7 @@ def ceiling_info(events, now, mult, min_tasks=3, key=None, scale=1.0):
     group = tasks merged in the last 7 days with the same (effort, model, area) as `key`; fewer than MIN_GROUP: (effort, model), then (effort), then all.
     effort/model/area come from the task's first start event; the area of a merged task = by the files of its PR (merged event)."""
     if not mult or mult <= 0: return 0, "", 0
-    tok, first = _tokens_by_issue(events), _firsts(events)
-    area = {e["issue"]: e.get("area") for e in events if isinstance(e, dict) and e.get("event") == "merged" and e.get("area")}
+    tok, first, area = _totals(events)
     merged = {e["issue"] for e in events if isinstance(e, dict) and e.get("event") == "merged" and e.get("issue") is not None and e.get("ts", 0) >= now - 7 * DAY}
     rows = [(_key(first.get(n), area.get(n)), tok[n]) for n in merged if tok.get(n, 0) > 0]
     if len(rows) < min_tasks: return 0, "", 0
@@ -235,7 +239,7 @@ def _prompt(n, diag, why):
     where = "The diagnosis is the comment above on this issue." if diag == n else f"Diagnosis issue: #{diag}."   # #4343: the diagnosis is a comment on the task itself
     held = " and ".join(sorted({"blocked"} | NL.NO_LANE))                                  # #5173: every label the hold adds, from no_lane, never a second list
     return (f"Planner run (#3674) for issue #{n}: its agent runs hit the cap ({why}) and it is labelled blocked. {where} "
-            f"Read issue #{n} and its PR/comments, find why the runs did not finish, then do ONE of: (a) split what is left into smaller issues (`python3 tools/file.py issue ...`, `Blocked by` only where one part needs another one) and close #{n} with a comment, or (b) rewrite its Acceptance list smaller and clearer. "
+            f"Read issue #{n} and its PR/comments, find why the runs did not finish, then do ONE of: (a) split what is left into smaller issues (`python3 tools/file.py issue --creator groomer ...`, `Blocked by` only where one part needs another one) and close #{n} with a comment, or (b) rewrite its Acceptance list smaller and clearer. "
             f"If you re-spec, remove the labels {held} from #{n} and add ready-for-agent. Do not change code. "
             f"Post `RESULT: DONE <what you did>` on #{diag}. No play data, never the kid's name.")
 
@@ -389,7 +393,7 @@ def watchdog_tick(issues, now, *, set_labels, file_issue, start_planner, comment
             if "blocked" in labels and d.get("decide_by") and now >= d["decide_by"]: hold_rules.third_hit(n, d, d.get("why", ""), now, runs, late=True)
             if "blocked" not in labels and not d.get("rereview_out"): set_labels(n, add=["blocked", "parked-final"], remove=["in-progress", "ready-for-agent"]); done.append(n)
             continue
-        if "blocked" in labels or labels & SKIP: continue
+        if ("blocked" in labels and "auto-wait" not in labels) or labels & SKIP: continue      # #5830: a wait mark is no hold: a task at the cap is still parked
         if d.get("ready_noted") and not stage: continue                                    # #4311: its PR is green and reviewed, the merge is pending: no cap flow again
         why = ""
         if d.get("parked"): why = d.get("limit_why") or "the park flag was set but the blocked label was missing"

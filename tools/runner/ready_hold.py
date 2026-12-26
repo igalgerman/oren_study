@@ -6,6 +6,8 @@ A ready issue (runner.ready_issues: label ready-for-agent, no blocked / manual /
   stacked - its open PR is stacked on an unmerged one or sits inside a held PR (the pass's stack_why, #5222),
   due     - its PR is merged and its `Due:` time is ahead (runner.due_hold, #5455),
   run_cap - the run cap or token ceiling refuses it (run_cap.refused, as the pass, #5222),
+  stopped - rule 11 stopped it after 3 failed worker attempts (loops.retry_stopped, as the pass, #1832): it waits for the groomer's decision,
+  locked  - a live run holds its lock, or it is held for 1 h after its own refused cloud start (the pass's `locked` check, #3574),
   startable - the rest. Only startable work makes a free lane an idle minute; the alarm names the holder, not the governor."""
 import no_lane as NL
 import re
@@ -87,6 +89,16 @@ def _cap_why(n, labels, R):
     try: return cap.refused(n, labels) if cap else ""
     except Exception: return ""
 
+def _stopped(n):
+    """#1832: True when rule 11 stops n (loops.retry_stopped, the pick's own check): the pick refuses it, so it is not startable work."""
+    try: return bool(__import__("loops").retry_stopped(n))
+    except Exception: return False
+
+def _locked(n, R):
+    """#3574: True when the pass refuses n by its lock check (runner.pass_now): a live run holds issue-<n>.lock, or n is held after its own refused cloud start."""
+    try: return bool(R.FileLock(f"issue-{n}").held_by_other() or R.issue_held(n))
+    except Exception: return False
+
 def startable_now(issues, max_core, core_held=0, runner=None):
     """#5222: the start counters' number: split() over the CACHED open PRs (None when there is no cache: unknown, never an empty list)."""
     try: import ghcache; cache = ghcache.load() or {}
@@ -118,6 +130,8 @@ def split(issues, prs, max_core, core_held=0, runner=None, waits=None, game_prs=
             h = {} if custom else (_hold_file(R, i["number"]) or {})      # #4408: who holds it
             out.setdefault("approver" if h.get("model") else "refused" if h.get("refused") else "owner", []).append(i["number"])
         elif pr_wait(i["number"]): out.setdefault("pr_wait", []).append(i["number"])      # #4707: its open PR has no resume step: pr_waits refuses it, so not startable
+        elif _stopped(i["number"]): out.setdefault("stopped", []).append(i["number"])      # #1832: after the PR holds (they keep their own name), before core: it takes no core slot
+        elif _locked(i["number"], R): out.setdefault("locked", []).append(i["number"])      # #3574
         elif R.lane_of(i["labels"]) == "core":
             if core >= max_core: out["core"].append(i["number"])
             else: core += 1; out["startable"].append(i["number"])
@@ -136,10 +150,11 @@ def _parked_fn(R):
 def _same_file_fn(issues):
     """#3626: issue -> True when an in-progress issue names the same file (doublework.overlap_why, the rule the start uses: only one of them runs).
     #5597: or, for a task that is no owner order, a ready owner order names it (the order goes first)."""
-    import doublework
-    others = [(i["number"], i.get("body") or "") for i in issues if "in-progress" in i["labels"]]
+    import doublework, runner, runner_samefile      # #5758: runner first: runner_samefile reads it
+    others = runner_samefile.working_only(issues)      # #5670/#5758: a run that only waits holds no files here either
     orders = doublework.ready_orders(issues)
-    return (lambda i: not doublework.red_p0(i["labels"]) and bool(doublework.overlap_why(i["number"], i.get("body") or "", others + ([] if "owner-order" in i["labels"] else orders))))
+    return (lambda i: not doublework.red_p0(i["labels"]) and bool(doublework.overlap_why(i["number"], i.get("body") or "", others)
+            or ("owner-order" not in i["labels"] and doublework.overlap_why(i["number"], i.get("body") or "", orders, one=True))))
 
 def _factory(out, issues, R):
     """#3873: the factory start cap (#3766) also holds startable issues: move them to out['factory'], same rule as select() (first start of the week counts, exempt labels do not)."""
@@ -173,7 +188,7 @@ def main_cause(counts):
 
 def text(sp):
     """#2752: the one reading of a split for lane texts: '0 startable, 2 held (#5 owner, #7 core)'."""
-    held = [(n, k) for k in ("owner", "approver", "refused", "core", "factory", "same_file", "parked", "pr_wait", "stacked", "run_cap", "due") for n in (sp or {}).get(k, [])]
+    held = [(n, k) for k in ("owner", "approver", "refused", "core", "factory", "same_file", "parked", "pr_wait", "stacked", "run_cap", "due", "stopped", "locked", "guard") for n in (sp or {}).get(k, [])]
     return f"{len((sp or {}).get('startable', []))} startable, {len(held)} held" + (" (" + ", ".join(f"#{n} {k}" for n, k in sorted(held)) + ")" if held else "")
 
 def blocked(issues, runner=None):
@@ -215,6 +230,8 @@ def reasons(issues, prs, max_core, core_held=0, runner=None, waits=None, game_pr
         elif n in sp.get("stacked", []): out[n] = "held: " + _stack_fn(prs, R, game_prs)(n)
         elif n in sp.get("due", []): out[n] = R.due_hold(n, i.get("body"))
         elif n in sp.get("run_cap", []): out[n] = "held by the run cap: " + _cap_why(n, i["labels"], R)
+        elif n in sp.get("stopped", []): out[n] = "stopped by rule 11 (3 failed worker attempts: waits for the groomer's decision)"
+        elif n in sp.get("locked", []): out[n] = "locked (a live run holds it, or its own cloud start was refused under 1 h ago)"
         elif n in sp["core"]: out[n] = "core limit full"
         else: out[n] = "startable (the next pass starts it when a lane is free)"
     return out
@@ -240,14 +257,15 @@ def idle_cause(allowed, busy, total, refusal=""):
     return "no refusal and the governor allows more lanes: the pass is not starting it (check pass.lock, the start guard and fresh-work probe)"
 
 def owner_line_cached(cache="load", runner=None):
-    """#3118: owner_line() from the gh cache (no gh call), '' when unreadable. For the governor status and the IDLE alarm text."""
+    """#3118: owner_line() from the gh cache, '' when unreadable. For the governor status and the IDLE alarm text. No GitHub call at all (#5758: answers_from_cache; a stacked PR and a task over its run cap too, #5857)."""
     try:
         if cache == "load": import ghcache; cache = ghcache.load()
         if not cache: return ""
         R = runner or __import__("runner")
         issues = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in cache.get("open") or []]
         prs = cache.get("prs")
-        return owner_line(R.lane_issues(issues) if hasattr(R, "lane_issues") else issues, prs, R.core_limit_now(), R.core_held(), runner=R, game_prs=game_prs(cache))
+        with __import__("runner").answers_from_cache(issues, (prs or []) + (game_prs(cache) or [])):
+            return owner_line(R.lane_issues(issues) if hasattr(R, "lane_issues") else issues, prs, R.core_limit_now(), R.core_held(), runner=R, game_prs=game_prs(cache))
     except Exception: return ""
 
 if __name__ == "__main__":      # #3118: python3 tools/runner/ready_hold.py -> one line + a reason per ready issue (live, read-only)

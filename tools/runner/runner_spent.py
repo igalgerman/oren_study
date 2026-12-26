@@ -130,7 +130,7 @@ def local_refuse(n, issues=(), hh=None, lg=None):
     if safe(lambda k: _R().FileLock(f"issue-{k}").held_by_other()): return "stale-session"
     try:
         me = next((i for i in issues if i.get("number") == n), None)
-        why = "" if _R().doublework.red_p0((me or {}).get("labels")) else _R().doublework.overlap_why(n, (me or {}).get("body") or "", [(i["number"], i.get("body") or "") for i in issues if "in-progress" in (i.get("labels") or [])])
+        why = "" if _R().doublework.red_p0((me or {}).get("labels")) else _R().doublework.overlap_why(n, (me or {}).get("body") or "", __import__("runner_samefile").working_only(issues))
     except Exception: why = "overlap unknown"
     if why.startswith("#"): return "same-file"      # #5047
     if why or me is None: return "stale-session"
@@ -154,7 +154,7 @@ def cache_fresh(n, now=None):
     branches, has no open PR of n (lane/<n> head or a Fixes line) and no lane/<n> branch in any repo, no write to n since it was read, and n has no local
     resume step, merge-OK hold or pending owner answer. Anything unknown -> False (a spent budget still refuses it, #4643)."""
     try:
-        if any(_R()._resume_file(n, k).exists() for k in ("resume", "merge_ok_hold")) or _R().pending_answer(n): return False
+        if any(_R()._resume_file(n, k).exists() for k in ("resume", "merge_ok_hold", "tests_hold")) or _R().pending_answer(n): return False
         c = _R().ghcache._usable(_R().time.time() if now is None else now)
         if not c or {str(n), f"g:{n}", "*", "?", "new", "g:new", "@pr", "g:@pr"} & _R().ghcache._dirty_since(c["ts"]): return False      # a PR created since the read
         for repo, sec in [(_R().REPO, c)] + ([(_R().remote.repos.GAME, c["game"])] if c.get("game") and _R().remote.repos.GAME else []):

@@ -19,10 +19,13 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   local-config (#1837: on the PC, the main checkout has tools/runner/config.local.toml and a clean tools/runner/config.toml)
   drive-connected (#5321: `drive.py connect` turned the daily backup on; only the login file's `daily` flag is used)
   cloud-login (#2749: the revoked-login record is cleared by the login probe)
+  login-days:<tool> (#5722: the Claude / GitHub / Drive login has more than 7 days left again, or no expiry; no push when such an item appears)
   week-stop (#2251: the PC's tools/runner/config.local.toml sets governor_week_stop = 99)
   ask-page-off (#875: retired, the PC question page is gone: always passes, so a card still open from #3303 closes with no notice)
   secret:DIAG_KEY (#3967: retired, no owner step is needed for the audio version: passes and closes the card from #2088 the same way)
   script-done:<file or id> (#4083: the owner script's registry entry is done / retired, or the runner's done mark exists: the script's own record closes its card)
+  play-timers (#5698: on a server, the five play-data timers are enabled and the last hourly health job has ended and succeeded: it fails while a key or the Claude login is missing)
+  codex-set-up (#5755: on the server, 5755_codex_server.py finished every step and its settings file is there; on Windows = cannot tell)
   none (#4083: no automatic check is possible; the reason is the item's `no_check_why`; the owner's 'done' tap closes it)
 Every item has a done check or `none` + a `no_check_why` (build refuses anything else); the same step asked twice is ONE item (same_step / add).
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
@@ -50,7 +53,8 @@ KINDS = ("question", "step", "merge-ok", "notice")
 KEEP_KINDS = ("question", "step", "merge-ok")
 RETIRED = ("ask-page-off", "secret:DIAG_KEY",        # #875 #3967 (the deploy bumps the audio version itself): whole checks of cards that are not needed any more: they pass at once and the card closes with no '✓' notice
            "pages-secret:FACTORY_READ_KEY")          # #3969: the first factory-read-key card (it looked at the game site); factory-read-key-3969 replaces it
-RETIRED_SLUGS = ("claude-md-approver-1607", "merge-app-secrets", "slack-factory-prefix")   # #5255: seed entries removed (their scripts left the tree): a card still open on the console closes the same way
+RETIRED_SLUGS = ("claude-md-approver-1607", "merge-app-secrets", "slack-factory-prefix",   # #5255: seed entries removed (their scripts left the tree): a card still open on the console closes the same way
+                 "console-watch-key-3503")   # #5798: an agent makes this key now (tools/console_key.py)
 def retired(it): return it.get("check") in RETIRED or (it.get("key") or "").rsplit(":", 1)[-1] in RETIRED_SLUGS
 
 NONE = "none"         # #4083: the check of an item that has no automatic check; the reason is the separate field `no_check_why` (the console check pattern is ^[\w:.-]{0,80}$, so the check stays a short token)
@@ -107,7 +111,8 @@ def _once(fn):
 
 class Ctx:
     """gh(path) -> (rc, parsed json or None); cf(path) -> same for the Cloudflare API. Both replaced by fakes in tests."""
-    def __init__(self, gh=None, cf=None, now=None, cfg=None, main=None):
+    def __init__(self, gh=None, cf=None, now=None, cfg=None, main=None, run=None):
+        self.run = run      # #5698: systemctl for play-timers; a fake in tests
         self.gh, self.cf, self.now, self.cfg = _once(gh or _gh), cf or _cf, now or time.time(), CM.R.CFG if cfg is None else cfg   # #4724: one Ctx = one tick: a path is read once, not once per card
         self.main = Path(main or CM.R.MAIN_CHECKOUT)   # #1837: the PC's main checkout (local-config check)
 
@@ -153,6 +158,9 @@ def run_check(check, repo, ctx):
     try:
         if check in RETIRED: return True    # #875: not needed any more: the card closes
         if name == "none": return None      # #4083: no automatic check (the reason follows the colon): see run_item
+        if name == "play-timers":      # #5698: the play-data timers of this server are on and the health job passed
+            import private_jobs as PJ
+            return PJ.ready(ctx.cfg, ctx.run or PJ._run)
         if name == "secret":
             rc, d = ctx.gh(f"repos/{repo}/actions/secrets?per_page=100")
             return None if rc or not isinstance(d, dict) else arg in [s.get("name") for s in d.get("secrets", [])]
@@ -202,6 +210,9 @@ def run_check(check, repo, ctx):
         if name == "cloud-login":   # #2749: done when the 5 min login probe has cleared the revoke (nothing stored = no revoke on record)
             import login_watch
             return not login_watch.active()
+        if name == "login-days":    # #5722: the login <arg> has more than 7 days left again (login_watch's hourly reading); not read = stays open
+            import login_watch
+            return login_watch.days_ok(arg)
         if name == "week-stop":     # #2251: config.local.toml in the PC's main checkout sets governor_week_stop to 99 or 100 (the owner script ran, #3765); unreadable = stays open
             try: import tomllib; return tomllib.loads((ctx.main / "tools" / "runner" / "config.local.toml").read_text(encoding="utf-8")).get("governor_week_stop", 0) >= 99
             except (OSError, ValueError): return None
@@ -280,6 +291,12 @@ def run_check(check, repo, ctx):
             if not a: return False
             try: return Path(a[2]).expanduser().read_text(encoding="utf-8", errors="replace").lstrip().startswith(("-----BEGIN RSA PRIVATE KEY-----", "-----BEGIN PRIVATE KEY-----"))
             except OSError: return False
+        if name == "codex-set-up":  # #5755: the server's Codex settings file is there (the owner script writes it only after the launcher's check passed)
+            import codex_launch
+            if os.name == "nt": return None
+            try: done = json.loads(Path("/etc/factory-codex-setup.json").read_text(encoding="utf-8")).get("done")   # written after the restart, the last step
+            except (OSError, ValueError): done = False
+            return bool(done) and codex_launch.set_up()
         if name == "script-done":   # #4083: an owner script is done when its registry entry says so (done / retired) or the runner's done mark for it exists; no such script = stays open
             import owner_run as OR
             hd = OR.home_dir()
@@ -293,6 +310,10 @@ def run_check(check, repo, ctx):
     except Exception as e:
         log(f"check {check} on {repo} failed: {type(e).__name__}"); return None
     return "unknown"
+
+def pings_at_once(it):
+    """#5722: an early warning about a login waits for the daily round; no '➕' push when it appears."""
+    return not (it.get("check") or "").startswith("login-days:")
 
 def run_item(it, ctx):
     if retired(it): return True
@@ -762,8 +783,10 @@ def _steady(rows):
     """The list without the basis of each estimate: the counts inside it move all the time and are not a change worth a send."""
     return [(r["repo"], r["key"], r["on"], re.sub(r" \([^()]*\)$", "", r["when"])) for r in rows]
 
+WAITS_WHEN_S = 1800      # #5818 a list where only an estimate moved is sent at most this often: every send writes D1 rows (the free plan has 100,000 a day for the whole account)
+
 def waits_pass(c, items, now, st, ctx=None):
-    """(#3954) compute what waits (to-dos and cards), save it and give the console the whole list when it changed (and once an hour). -> {key: {repo, on, when}}.
+    """(#3954) compute what waits (to-dos and cards), save it and give the console the whole list when it changed (only an estimate moved: at most every WAITS_WHEN_S) and once an hour. -> {key: {repo, on, when}}.
     A failure returns the last saved list: a waiting item never turns "new" (a ping) just because something could not be read."""
     try:
         import owner_wait as OW
@@ -775,7 +798,9 @@ def waits_pass(c, items, now, st, ctx=None):
     try:        # sending never stops the pass: a lost send is made again next tick
         body = [{"repo": v["repo"], "key": k, "on": v["on"], "when": v["when"]} for k, v in sorted(rows.items())]
         last = st.get("waits_sent") or {}
-        if _steady(body) != _steady(last.get("rows") or []) or "rows" not in last or now - last.get("at", 0) >= SEED_EVERY_S:
+        old, age = last.get("rows") or [], now - last.get("at", 0)
+        who = lambda rows: [r[:3] for r in _steady(rows)]
+        if who(body) != who(old) or (_steady(body) != _steady(old) and age >= WAITS_WHEN_S) or "rows" not in last or age >= SEED_EVERY_S:
             code = CM.http("POST", _u(c, "/api/console/waits"), c["push_key"], {"waits": body})[0]
             if code == 200: st["waits_sent"] = {"rows": body, "at": now}
             else: log(f"waits not taken: HTTP {code}, {len(body)} rows")   # #5017 tried again next tick; a lasting refusal (a list over the console's 400 cap) shows in the log
@@ -862,8 +887,10 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         if new and "seen" in st:
             import owner_count
             for i in new:
-                if i.get("kind") == "step": owner_count.note("step", i["key"], now)
-            if rh is None: send(f"➕ מחכה לך ({len(act)})")
+                if i.get("kind") == "step":
+                    kind, key, keep = owner_count.of_step(i)      # #5723: a script or a login request is named as such
+                    owner_count.note(kind, key, now, keep=keep, issue=i.get("issue"))
+            if rh is None and any(pings_at_once(i) for i in new): send(f"➕ מחכה לך ({len(act)})")
         st["seen"] = sorted({i["key"] for i in act})
         st["later"], st["later_at"] = _later_of(items, waits, now), now      # #3954: the folded Later list of the panel
         st["merge_steps"] = [{k: i.get(k) for k in ("key", "repo", "check", "title_he")} for i in items if (i.get("check") or "").startswith("main-has:")]

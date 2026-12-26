@@ -298,6 +298,8 @@ class C(BaseHTTPRequestHandler):
             db = self.path.split("/d1/database/")[1].split("/")[0]
             CF.setdefault("sqls", []).append((b["sql"], b["params"]))        # #3419: the count is filtered by at as well as sid (the evlog_at index, no full scan)
             return self._send({"success": True, "result": [{"success": True, "results": [{"n": CF.setdefault("d1", {}).get(db, []).count(b["params"][0])}]}]})
+        if self.path.endswith("/d1/database"):              # #5789: create a D1 database
+            x = {"uuid": "new-" + b["name"], "name": b["name"]}; CF["dbs"].append(x); return self._send({"success": True, "result": x})
         CF["kvpost"] += 1; x = {"id": "kv-new-%d" % CF["kvpost"], "title": b["title"]}; CF["kv"].append(x)
         self._send({"success": True, "result": x})
     def do_PATCH(self):
@@ -515,6 +517,9 @@ class S(BaseHTTPRequestHandler):
     def cold(self):
         if self.server.name == "prev" and SHARE["cold"] > 0:
             SHARE["cold"] -= 1; self._send(404, '{"error":"not found"}'); return True
+        if self.server.name == "prev" and SHARE.get("d1err") and self.command in ("PUT", "POST"):      # the worker's own answer when D1 refuses a write (fam_part.js, make_worker.py: why = the first 200 characters)
+            self.rfile.read(int(self.headers["content-length"])); SHARE["tries"] = SHARE.get("tries", 0) + 1
+            self._send(503, json.dumps({"error": "store" if self.command == "PUT" else "log", "why": SHARE["d1err"][:200]})); return True
     def do_GET(self):
         if self.cold(): return
         st = self.st()
@@ -537,6 +542,19 @@ ok_, lines = d.isolation(PU, LU, env, budget=2, step=0); assert ok_ and all("FAI
 assert CF.get("sqls") and all("at>=?" in q and "sid=?" in q and len(p) == 2 and p[1] > 10 ** 12 for q, p in CF["sqls"]), CF.get("sqls")   # #3419: counted with an index (at as well as sid)
 assert not LIVE["saves"] and not PREV["saves"], "the test save is removed again from the preview"
 assert not CF["d1"].get("id1") and CF["d1"].get("idB"), "the log write reached only the preview database"
+# The shared preview config can briefly lose its DB binding during another PR's PATCH.
+_real_cf = d._cf
+_configs = iter([cfg("id1", "kvprod", "", "kvB"), cfg("id1", "kvprod", "idB", "kvB")])
+def _cf_during_preview_patch(path, *args, **kwargs):
+    if path == "/pages/projects/oren-game":
+        return {"result": next(_configs)}
+    return _real_cf(path, *args, **kwargs)
+try:
+    d._cf = _cf_during_preview_patch
+    ok_, lines = d.isolation(PU, LU, env, budget=2, step=0)
+    assert ok_ and any(l.startswith("ok log") for l in lines), lines
+finally:
+    d._cf = _real_cf
 SHARE["same"] = True                                                         # the preview wrote to the live database
 ok_, lines = d.isolation(PU, LU, env, budget=2, step=0); assert not ok_ and any("save" in l and "FAIL" in l for l in lines) and any("log" in l and "live log" in l and "FAIL" in l for l in lines), lines
 assert not any("id1" in l or "idB" in l for l in lines), "no database id in the output"
@@ -546,9 +564,17 @@ SHARE["cold"] = 3; ok_, lines = d.isolation(PU, LU, env, budget=5, step=0.01); a
 # ... but a preview that keeps answering 404 past the budget is a FAIL (it proves nothing)
 SHARE["cold"] = 10 ** 6; ok_, lines = d.isolation(PU, LU, env, budget=0.3, step=0.05); assert not ok_ and sum("FAIL" in l for l in lines) == 2, lines
 SHARE["cold"] = 0
+# #5818 the account's free daily D1 write limit is used up (the text of 24 Dec 2026): both legs name it, still red, and no 90 s of retries (it holds until 00:00 UTC)
+SHARE["d1err"] = "D1_ERROR: Your account has exceeded D1's free tier daily row write limit. Upgrade to a paid plan or wait until tomorrow (midnight UTC) to continue writing."
+ok_, lines = d.isolation(PU, LU, env, budget=5, step=0.01)
+assert not ok_ and [l[:9] for l in lines] == ["FAIL save", "FAIL log:"] and all("the daily write limit is used up" in l and "00:00 UTC" in l for l in lines) and SHARE["tries"] == 2, (lines, SHARE)
+# ... any other refusal, the read limit too, keeps the old words and the retries
+SHARE.update(d1err="D1_ERROR: Your account has exceeded D1's free tier daily row read limit.", tries=0)
+ok_, lines = d.isolation(PU, LU, env, budget=0.3, step=0.05); assert not ok_ and any("did not take its own test save" in l for l in lines) and not any("write limit" in l for l in lines) and SHARE["tries"] > 2, (lines, SHARE)
+SHARE["d1err"] = ""
 # the log row lands nowhere (preview config points elsewhere): no proof = FAIL; unreadable config = FAIL; no token = skipped (the save leg still decides)
 CF["projects"] = {"oren-game": cfg("id1", "kvprod", "idX", "kvB")}; ok_, lines = d.isolation(PU, LU, env, budget=2, step=0); assert not ok_ and any("proves nothing" in l for l in lines), lines
-CF["projects"] = {}; ok_, lines = d.isolation(PU, LU, env, budget=2, step=0); assert not ok_, lines
+CF["projects"] = {}; ok_, lines = d.isolation(PU, LU, env, budget=0, step=0.01); assert not ok_ and any("database id could not be read" in l for l in lines), lines
 CF["projects"] = {"oren-game": cfg("id1", "kvprod", "idB", "kvB")}
 ok_, lines = d.isolation(PU, LU, dict(env, CLOUDFLARE_API_TOKEN=""), budget=2, step=0); assert ok_ and any("log" in l and "skipped" in l for l in lines), lines
 ok_, lines = d.isolation("http://127.0.0.1:1", LU, env, budget=0.2, step=0.05); assert not ok_, lines   # a preview that cannot be reached proves nothing: fail
@@ -564,3 +590,71 @@ pvw = open(os.path.join(WFDIR, "preview.yml")).read()
 line = pvw.split("deploy_ci.py isolation")[1].split("\n")[0]
 assert "deploy.log" in line and "https://oren-game.pages.dev" in line and "LOG_READ_KEY" not in pvw, "preview.yml checks the deployment URL from deploy.log, with the Cloudflare token only"
 print("ok pr previews use their own database, guard + isolation check (#1682)")
+
+# #5789: the voice clip databases: created once, bound with DB, a bound one kept; never on a preview, never the game database
+def bound3(**more): return {"deployment_configs": {"production": {"d1_databases": dict({"DB": {"id": "id1"}}, **{k: {"id": v} for k, v in more.items()})}}}
+CF.update(dbs=[{"name": "oren-game", "uuid": "id1"}, {"name": "oren-game-voice1-old", "uuid": "idX"}], patch=[], projects={"oren-game": bound3()})
+ok_, line = d.voice(env, "id1"); assert ok_ and "new-" not in line and "id1" not in line, line
+assert CF["patch"] == [("oren-game", {"deployment_configs": {"production": {"d1_databases": {"DB": {"id": "id1"}, "VOICE1": {"id": "new-oren-game-voice1"}, "VOICE2": {"id": "new-oren-game-voice2"}}}}})], CF["patch"]
+CF["patch"] = []; assert d.voice(env, "id1")[0] and len(CF["dbs"]) == 4 and CF["patch"][-1][1]["deployment_configs"]["production"]["d1_databases"]["VOICE1"] == {"id": "new-oren-game-voice1"}   # found by name, not made again
+CF["projects"] = {"oren-game": bound3(VOICE1="kept1", VOICE2="kept2")}; CF["patch"] = []
+assert d.voice(env, "id1")[0] and not CF["patch"] and len(CF["dbs"]) == 4                  # bound = kept, nothing sent
+CF["projects"] = {"oren-game": bound3(VOICE1="id1")}; assert d.voice(env, "id1")[0] is False and not CF["patch"]   # the game database is never a voice database
+for no in (dict(env, DEPLOY_BRANCH="pr-5"), dict(env, PREVIEW="1")):
+    assert d.voice(no, "id1")[0] and not CF["patch"]
+assert d.voice(dict(env, CF_API="http://127.0.0.1:1/x"), "id1")[0] is False
+both = {"production": {"d1_databases": {"DB": {"id": "a"}, "VOICE1": {"id": "v"}}, "kv_namespaces": {"SAVES": {"namespace_id": "k"}}},
+        "preview": {"d1_databases": {"DB": {"id": "b"}, "VOICE1": {"id": "v"}}, "kv_namespaces": {"SAVES": {"namespace_id": "j"}}}}
+assert d.preview_bound(both)[0] is False, "a preview bound to a production voice database is refused"
+dsh = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cf", "tools", "deploy.sh"), encoding="utf-8").read()
+assert dsh.index('deploy_ci.py voice "$DBID"') < dsh.index("/pages/projects/$PROJECT/deployments"), "deploy.sh binds the voice databases before the deployment"
+# voicemove: calls until done; a failing call is retried with smaller batches; an unverified clip = failed
+def mover(answers, seen):
+    def req(method, url): seen.append((method, url)); a = answers.pop(0); return (a, "") if isinstance(a, int) else (200, json.dumps(a))
+    return req
+seen = []; ok_, line = d.voicemove("https://x/", mover([{"ok": True, "moved": 8, "bad": 0, "last": "tts:a", "more": True}, 503, {"ok": True, "moved": 2, "bad": 0, "last": "tts:b", "more": False}], seen), sleep=lambda s: None)
+assert ok_ and "10 moved" in line and "done" in line and seen[0] == ("POST", "https://x/api/tts/move?n=8&after=&left=1") and seen[2] == ("POST", "https://x/api/tts/move?n=2&after=tts%3Aa&left=1"), (line, seen)
+ok_, line = d.voicemove("https://x", mover([{"ok": True, "moved": 0, "bad": 0, "more": False, "why": "daily"}], []), sleep=lambda s: None); assert ok_ and "daily limit" in line, line
+assert d.voicemove("https://x", mover([{"ok": True, "moved": 1, "bad": 1, "more": False}], []))[0] is False
+assert d.voicemove("https://x", mover([503] * 5, []), sleep=lambda s: None)[0] is False
+assert d.voicemove("https://x", mover([{"ok": False, "why": "no voice databases"}], []))[0] is False
+wfy = open(os.path.join(WFDIR, "deploy.yml"), encoding="utf-8").read()
+assert "deploy_ci.py voicemove https://oren-game.pages.dev" in wfy and "needs.deploy.outputs.deployed == 'true'" in wfy.split("  voice-move:")[1].split("  preview-main:")[0]
+# the move stops by itself before the job's timeout, and prints (moved, left) after each batch
+import contextlib, io, re
+def run_move(answers, **k):
+    seen, out = [], io.StringIO()
+    with contextlib.redirect_stdout(out): r = d.voicemove("https://x", mover(answers, seen), sleep=lambda s: None, **k)
+    return r, out.getvalue().splitlines(), seen
+more = lambda **k: dict({"ok": True, "moved": 8, "bad": 0, "last": "tts:a", "more": True}, **k)
+now = [0]
+def clock(): now[0] += 600; return now[0]             # every look at the clock is 10 minutes later
+(ok_, line), prog, seen = run_move([more(left=92)] + [more() for _ in range(50)], clock=clock)
+assert ok_ and "time limit, the rest on the next run" in line and len(seen) == 3 and "24 moved, 76 left" in line, (line, len(seen))
+assert prog == ["voice move: 8 moved, 92 left", "voice move: 16 moved, 84 left", "voice move: 24 moved, 76 left"], prog
+assert [u.endswith("&left=1") for _, u in seen] == [True, False, False], "the clips are counted once, not on every call (a count reads every row)"
+(ok_, line), prog, seen = run_move([more(left=92), 503, more(moved=2, left=82, more=False)])      # the failed call may have moved clips: count again
+assert ok_ and prog == ["voice move: 8 moved, 92 left", "voice move: 18 moved, 82 left"] and line.endswith("done"), (line, prog)      # #6052 92 -> 82 = 10 clips: 2 by this call, 8 by the failed one
+(ok_, line), prog, _ = run_move([more(left=92), 503, more(moved=2, left=90, more=False)]); assert ok_ and "voice move: 10 moved, 90 left" in line, line      # the failed call moved nothing
+(ok_, line), prog, _ = run_move([more(left=92), 503, more(moved=2, left=82), 503, more(moved=1, left=80), more(moved=1, more=False)]); assert ok_ and "voice move: 21 moved, 79 left" in line, line      # two failed calls
+(ok_, line), _, _ = run_move([503, more(left=50, more=False)]); assert ok_ and "at least 8 moved, 50 left" in line, line      # failed before the first count: the total cannot be known, and says so
+(ok_, line), _, _ = run_move([more(left=92)] + [503] * 5); assert not ok_ and "at least 8 moved, ? left" in line, line
+(ok_, line), prog, _ = run_move([more(moved=0, more=False)]); assert ok_ and prog == ["voice move: 0 moved, ? left"], prog      # a live worker from before this change
+vm = wfy.split("  voice-move:")[1].split("  preview-main:")[0]
+job_s = int(re.search(r"timeout-minutes: (\d+)", vm)[1]) * 60
+assert d.MOVE_S + 5 * (30 + 5) + 120 <= job_s, "the move must end before the job's timeout (room for the checkout and slow last calls)"
+# it also runs once a day without a game deploy: its cron is in the workflow's schedule, and a skipped deploy job does not skip it
+cron = re.search(r"github\.event\.schedule == '([^']+)'", vm)[1]
+assert "- cron: '%s'" % cron in wfy.split("jobs:")[0] and re.fullmatch(r"\d+ \d+ \* \* \*", cron) and "!cancelled()" in vm and "vars.DEPLOY_ENABLED == '1'" in vm, cron
+# #6052 the job's own `if`, evaluated: no move after a deploy whose smoke check failed, on the daily run too
+def runs(deployed, smoke, daily=False, on="1", cancelled=False):
+    e = re.search(r"^    if: \$\{\{ (.+?) \}\}", vm, re.M)[1]
+    for a, b in (("!cancelled()", str(not cancelled)), ("needs.deploy.outputs.deployed", repr(deployed)), ("needs.deploy.outputs.smoke", repr(smoke)), ("github.event.schedule", repr(cron if daily else "")), ("vars.DEPLOY_ENABLED", repr(on)), ("&&", "and"), ("||", "or")): e = e.replace(a, b)
+    return eval(e)
+assert runs("true", "true") and runs("", "", daily=True) and runs("true", "true", daily=True), "after a good deploy, and on the daily run"
+assert not runs("true", "false") and not runs("true", "false", daily=True), "the smoke check failed"
+assert not runs("true", "") and not runs("true", "", daily=True), "the smoke check never finished"
+assert not runs("", "") and not runs("", "", daily=True, on="0") and not runs("true", "true", cancelled=True)
+dep = wfy.split("\n  deploy:")[1].split("  voice-move:")[0]
+assert "smoke: ${{ steps.smoke.outputs.smoke }}" in dep.split("    steps:")[0] and "id: smoke" in dep.split("- name: Live smoke check")[1].split("- name:")[0], "the deploy job hands the smoke result on"
+print("ok voice clip databases + move (#5789)")

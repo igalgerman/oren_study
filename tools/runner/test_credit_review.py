@@ -1,7 +1,7 @@
 """#1460 API credit review lane: off switch, used-up fallback, restart, key handling, budget, ledger. Run: python3 tools/runner/test_credit_review.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-apicredit-"); os.environ["OREN_TEST"] = "1"
 import fakegh; fakegh.install()                       # #1161: never the real gh
-import json, re, asyncio
+import json, re, asyncio, time
 from pathlib import Path
 from types import SimpleNamespace as NS
 try: import claude_agent_sdk                       # CI's tools job has no SDK: a stand-in with the same option names keeps the options test running
@@ -290,6 +290,12 @@ res = A.compare([(1460, 5), (1461, 6)], runner.CFG, env=ENV, runs=runs(), query_
                 old_verdict=lambda p: {5: "VERDICT: PASS", 6: "VERDICT: FIX a"}[p])
 assert [o.split("| ")[-1] for o in out] == ["SAME", "DIFFERENT"] and "api=VERDICT: PASS | current=VERDICT: FIX a" in out[1] and not posted, out
 out.clear(); assert A.compare([(1, 2)], {}, env=ENV, out=out.append) == [] and "lane off" in out[0]
+# #5699 compare goes through credit_cap.reserve: over the approved monthly amount it starts no run and writes no ledger line; a run's reservation is released
+r = runs(); Path(r, "credit_review_ledger.jsonl").write_text(json.dumps({"ts": int(time.time()), "status": "ok", "cost_usd": 199.0}) + "\n", encoding="utf-8")
+out.clear(); assert A.compare([(1460, 5)], runner.CFG, env=ENV, runs=r, query_fn=stream(boom=AssertionError("no run may start")), out=out.append) == []
+assert "monthly" in out[0] and len(rows(r)) == 1, out
+r = runs(); A.compare([(1460, 5)], runner.CFG, env=ENV, runs=r, query_fn=stream(AssistantMessage("x"), ResultMessage(GOOD)), out=out.append, old_verdict=lambda p: "VERDICT: PASS")
+assert not json.loads(Path(r, "credit_cap.json").read_text(encoding="utf-8"))["reserved"]
 
 # #1952 the real error text of an 'error' run reaches the ledger and the credit error log (key masked, one line, cut), so the cause is visible
 r = runs(); go(stream(boom=RuntimeError(f"Command failed with exit code 1\nboom {KEY} bad flag")), r)

@@ -1,10 +1,11 @@
 """#4345 apply and undo of the groomer's confirmed actions (design 4.7, rules 15 and 23). Script only, no model.
-apply(p, ctx, run, now, runs): reads the issue LIVE first and skips it when it is closed, running (D6, `in-progress`), has an open PR it did not have, was touched by a
-role session in the last 2 hours (a comment without the `(groomer)` marker), or its fingerprint changed. Then ONE comment per changed issue (marker, the evidence, how to
+apply(p, ctx, run, now, runs): reads the issue LIVE first and skips it when it is closed, running (D6, `in-progress`), has an open PR it did not have (or the open PRs cannot
+be read), was touched by a role session in the last 2 hours (a comment without the `(groomer)` marker), or its fingerprint changed. The target of a merge, fold or move is
+checked for a new open PR too, and a text that replaces the target's is skipped ("target changed") when the live text is not the one that was judged (#5704). Then ONE comment per changed issue (marker, the evidence, how to
 undo) and ONE line in the action log (`.runs/groom_log.jsonl`, hygiene_log) with a snapshot of every issue it touches (state, body, labels) and the parts it filed, so the
 next daily summary lists it with its undo. Closing a task releases the tasks that waited on it (rule 23: its number leaves their Blocked-by lines; the line goes when empty).
 Undo (rule 15): `groom_apply.py undo <issue> | --run <id> | --day <YYYY-MM-DD> [--check]` restores state, body, labels, hold lines and closes the parts exactly, and makes
-the issue immune; each run also leaves a ready restore script `.runs/groom_restore/<run>.sh`. The owner's "undo <number>" reply reaches undo_entry() (owner_classes.reply).
+the issue immune. It refuses, naming them, when a later action that is not undone touched an issue it would restore (#5704: undo that one first); each run also leaves a ready restore script `.runs/groom_restore/<run>.sh`. The owner's "undo <number>" reply reaches undo_entry() (owner_classes.reply).
 gh(argv, input=None) -> (rc, out) is injected in tests; the real one goes through runner.run (the name scrub)."""
 import json, re, sys, time
 from pathlib import Path
@@ -16,11 +17,12 @@ import hygiene_log as HL
 TOUCH_S = 2 * 3600
 RELEASE_SKIP = ("protected", "running", "shelf", "alone", "owner", "owner-game")      # rule 23 never edits these
 OWNER_WORDS = "## Owner's words"
+SOURCES = ("groomer", "upkeep")      # whose log lines carry a snapshot this file can undo (#5704: the daily backlog upkeep too)
 
 def _gh():
     if "gh" in G.IO: return G.IO["gh"]
     import runner as R
-    return lambda argv, input=None: R.run(["gh", *argv, "--repo", R.REPO], input=input, timeout=60)
+    return lambda argv, input=None: R.run(["gh", *argv, *([] if "--repo" in argv else ["--repo", R.REPO])], input=input, timeout=60)
 
 def live(n, gh=None):
     """-> the live issue {state, labels [names], body, comments [{body, createdAt, author}], title} or None."""
@@ -30,7 +32,20 @@ def live(n, gh=None):
         d = json.loads(out); d["labels"] = G.names(d.get("labels")); return d
     except (ValueError, TypeError): return None
 
-def skip_reason(p, cur, ctx, now):
+def new_pr(n, ctx, gh):
+    """#5704: '' or why not: issue n has an open PR (backlog or game repo) it did not have when the proposal was made. Unreadable = not touched."""
+    import repos
+    had = (ctx.get("prs_named") or {}).get(n) or set()
+    for kind, repo in zip(("infra", "game"), repos.both(repos.INFRA, repos.GAME)):
+        rc, out = gh(["pr", "list", "--repo", repo, "--state", "open", "--limit", "200", "--json", "number,title,body,headRefName,closingIssuesReferences"])
+        try: prs = json.loads(out) if rc == 0 else None
+        except (ValueError, TypeError): prs = None
+        if not isinstance(prs, list): return "cannot read the open PRs live"
+        for p in prs:
+            if n in G.pr_names(p) and (kind, p.get("number")) not in had: return f"PR #{p.get('number')} was opened for #{n} since the proposal"
+    return ""
+
+def skip_reason(p, cur, ctx, now, gh):
     if not cur: return "cannot read it live"
     if cur.get("state") != "OPEN": return "no longer open"
     if "in-progress" in cur.get("labels", []) or p["issue"] in ctx.get("running", set()): return "running (D6)"
@@ -38,7 +53,7 @@ def skip_reason(p, cur, ctx, now):
         if now - G._ep(c.get("createdAt")) < TOUCH_S and G.MARK not in str(c.get("body") or ""): return "a role session touched it in the last 2 hours"
     old = ctx["issues"].get(p["issue"]) or {}
     if p.get("fp") and ctx["fp"]({**old, "body": cur.get("body"), "labels": cur.get("labels")}) != p["fp"]: return "its facts changed since the proposal"
-    return ""
+    return new_pr(p["issue"], ctx, gh)
 
 def _snap(cur): return {"state": cur.get("state"), "body": cur.get("body") or "", "labels": list(cur.get("labels") or [])}
 
@@ -75,7 +90,7 @@ def apply(p, ctx, run, now, runs, gh=None):
     try:
         if a == "TELL": return _tell(p, now, runs)
         if a == "ROOTCAUSE": return _rootcause(p, run, now, runs)
-        cur = live(n, gh); why = skip_reason(p, cur, ctx, now)
+        cur = live(n, gh); why = skip_reason(p, cur, ctx, now, gh)
         if why: return {"ok": False, "why": why}
         snap, children, why_line = {n: _snap(cur)}, [], f"{G.RULES.get(p.get('rule'), a.lower())}" + (f": {p['reason']}" if p.get("reason") else "")
         undo_hint = f"Undo: reopen it, or `python3 tools/runner/groom_apply.py undo {n}`; the issue is then never acted on again without new evidence."
@@ -88,6 +103,10 @@ def apply(p, ctx, run, now, runs, gh=None):
             if not tc or tc.get("state") != "OPEN": return {"ok": False, "why": "the target is not open"}
             tg = G.group_of({**(ctx["issues"].get(t) or {}), **tc}, ctx["issues"], running=t in ctx.get("running", set()))
             if tg not in ("ordinary", "careful"): return {"ok": False, "why": f"the target #{t} is {tg} live: its text is never rewritten by itself (D4-D6, rule 18)"}
+            why = new_pr(t, ctx, gh)
+            if why: return {"ok": False, "why": why}
+            if not p.get("append") and (tc.get("body") or "") != ((ctx["issues"].get(t) or {}).get("body") or ""):      # #5704: new_text was built from the judged text: an edit made since would be lost
+                return {"ok": False, "why": f"target changed: the text of #{t} is not the one that was judged"}
             snap[t] = _snap(tc)
             new_body = p["new_text"]
             if p.get("append"):                                            # #4486 rules 28, 9, 20: several members into one survivor: each adds its own section to the LIVE body
@@ -194,7 +213,7 @@ def _apply_move(p, cur, ctx, run, now, runs, gh, snap, head):
     live texts, every line must be in exactly one of the two afterwards; a failed second edit puts the first back."""
     import split_blocked as SB
     n, b = p["issue"], p["pull"]; tc = live(b, gh)
-    why = (skip_reason({"issue": b}, tc, ctx, now) if tc else "cannot read it live") or SB.target_live(b, tc, ctx)
+    why = (skip_reason({"issue": b}, tc, ctx, now, gh) if tc else "cannot read it live") or SB.target_live(b, tc, ctx)
     if why: return {"ok": False, "why": f"the blocker #{b}: {why}"}
     na, nb, why = SB.reverse_bodies(cur.get("body") or "", tc.get("body") or "", n, b)
     if na is None or SB._count(G.points(cur.get("body")) + G.points(tc.get("body"))) != SB._count(G.points(na) + G.points(nb)): return {"ok": False, "why": why or "a line would be lost"}
@@ -213,7 +232,7 @@ def _apply_first(p, cur, ctx, run, now, runs, gh, snap, head):
     import split_blocked as SB, world_map as WM
     n, f, xs, k = p["issue"], p["first"], {}, None
     for x in p["swap"]:
-        xc = live(x, gh); why = (skip_reason({"issue": x}, xc, ctx, now) if xc else "cannot read it live") or SB.target_live(x, xc, ctx) or ("" if WM.blockers(xc.get("body")) == [n] else "its Blocked-by changed")
+        xc = live(x, gh); why = (skip_reason({"issue": x}, xc, ctx, now, gh) if xc else "cannot read it live") or SB.target_live(x, xc, ctx) or ("" if WM.blockers(xc.get("body")) == [n] else "its Blocked-by changed")
         if why: return {"ok": False, "why": f"the waiting task #{x}: {why}"}
         xs[x] = xc; snap[x] = _snap(xc)
     nt, nb = SB.first_bodies(cur.get("body") or "", set(p["shared"]), 0)
@@ -240,7 +259,7 @@ def _apply_blocked(p, cur, ctx, run, now, runs, gh, snap, head, undo_hint):
         if not _restore(gh, snap, children, n)[0]: log("only partly rolled back: " + why)
         return {"ok": False, "why": why, "children": children}
     for t in sorted({d["n"] for d in dest if d.get("n")}):
-        tc = live(t, gh); why = (skip_reason({"issue": t}, tc, ctx, now) if tc else "cannot read it live") or SB.target_live(t, tc, ctx, sum(1 for d in dest if d.get("n") == t))
+        tc = live(t, gh); why = (skip_reason({"issue": t}, tc, ctx, now, gh) if tc else "cannot read it live") or SB.target_live(t, tc, ctx, sum(1 for d in dest if d.get("n") == t))
         if why: return {"ok": False, "why": f"the target #{t}: {why}"}
         live_t[t] = tc; snap[t] = _snap(tc)
     for i, (c, d) in enumerate(zip(ch, dest)):
@@ -325,11 +344,24 @@ def end_hold(n, h, runs, gh=None):
         _edit_body(gh, n, (cur.get("body") or "").replace(h["line"] + "\n\n", "").replace(h["line"], ""))
 
 # ---------- undo (rule 15) ----------
+def blocked_by(entry, entries, undone=()):
+    """#5704, pure: the later log entries, not undone, that touched an issue this entry's snapshot would put back (a restore of the whole old body would wipe them)."""
+    undone = {d.get("undone") for d in entries if d.get("undone")} | set(undone)
+    at = max((k for k, e in enumerate(entries) if e.get("kind") and e.get("id") == entry.get("id")), default=len(entries))
+    mine = {str(k) for k in (entry.get("undo") or {}).get("snap") or {}}
+    touched = lambda e: {str(e.get("issue"))} | {str(k) for k in (e["undo"].get("snap") if isinstance(e.get("undo"), dict) else None) or {}}
+    return [e for e in entries[at + 1:] if e.get("kind") and e.get("id") not in undone and touched(e) & mine]
+
+def _refusal(entry, later):
+    return f"undo of {entry.get('kind')} #{entry.get('issue')} refused: a later action touched the same task: " + ", ".join(f"{e['kind']} of #{e['issue']} ({e['id']})" for e in later) + "; undo that first"
+
 def undo_entry(entry, gh=None, runs=None, now=None):
     """Restore every issue in the snapshot exactly (state, body, labels) and close the parts it filed. -> (ok, plain text). The issue becomes immune."""
     gh = gh or _gh(); runs = Path(runs) if runs else G._runs()
     u = entry.get("undo") or {}; n = int(entry["issue"])
     try:
+        later = blocked_by(entry, HL.read(0, runs / HL.NAME))
+        if later: return False, _refusal(entry, later)
         ok, why = _restore(gh, u.get("snap"), u.get("children") or [], n)
         if not ok: return False, why
         _comment(gh, n, f"{G.MARK} undo: the {u.get('action', entry.get('kind'))} of this task was undone; it is not acted on again without new evidence.")
@@ -339,16 +371,19 @@ def undo_entry(entry, gh=None, runs=None, now=None):
 
 def select(entries, issue=None, run=None, day=None):
     undone = {d.get("undone") for d in entries if d.get("undone")}
-    out = [e for e in entries if e.get("source") == "groomer" and e.get("kind") and e.get("id") not in undone
+    out = [e for e in entries if e.get("source") in SOURCES and e.get("kind") and e.get("id") not in undone
            and (issue is None or e.get("issue") == issue) and (run is None or (e.get("undo") or {}).get("run") == run) and (day is None or G.day(e.get("ts", 0)) == day)]
     return [e for _, e in sorted(enumerate(out), key=lambda ie: (-ie[1].get("ts", 0), -ie[0]))]      # newest first: a later action is undone before an earlier one (same second: the later line of the log first, #4486: several members into one survivor)
 
 def undo(issue=None, run=None, day=None, check=False, gh=None, runs=None):
     """-> list of (entry id, ok, text)."""
     runs = Path(runs) if runs else G._runs()
-    out = []
-    for e in select(HL.read(0, runs / HL.NAME), issue, run, day):
-        if check: out.append((e["id"], True, f"would undo {e['kind']} of #{e['issue']}")); continue
+    out, entries, would = [], HL.read(0, runs / HL.NAME), set()
+    for e in select(entries, issue, run, day):
+        if check:
+            later = blocked_by(e, entries, would)
+            if not later: would.add(e["id"])
+            out.append((e["id"], not later, _refusal(e, later) if later else f"would undo {e['kind']} of #{e['issue']}")); continue
         ok, t = undo_entry(e, gh, runs); out.append((e["id"], ok, t))
     return out
 

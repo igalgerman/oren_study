@@ -1,6 +1,6 @@
 """#4356 token cut 4: reviewer packet = diff + Acceptance; same head skipped; clean main merge skipped; a changed head reviewed; flag restores today.
 Run: python3 tools/runner/test_review_cut.py"""
-import json, os, tempfile, subprocess, sys
+import os, tempfile, subprocess, sys
 os.environ["RUNNER_RUNS"] = RUNS = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 sys.argv.append("--dry-run")
@@ -56,36 +56,33 @@ print("OK")
 
 # #4858: A/B switch review_one_context (default OFF): one context, Acceptance list + diff pasted in, built files dropped, over the cap not pasted
 assert RC.one_context({}) is False and RC.one_context({"review_one_context": True}) is True
-t1 = RC.one_context_text("ACC-LIST", 9, 3, "o/r")
-assert "ONE CONTEXT" in t1 and "sub-agent" in t1 and "Standards" in t1 and "Spec" in t1 and "ACC-LIST" in t1 and "gh pr diff 3 --repo o/r" in t1, t1
-t2 = RC.one_context_text("A" * 100, 9, 3, "o/r", cap=50)
-assert "A" * 50 in t2 and "A" * 51 not in t2 and "view.py acceptance 9" in t2, "a long list is cut, the reviewer reads the rest"
+D = ("diff --git a/tools/x.py b/tools/x.py\n+NEWLINE-X\n"
+     "diff --git a/oren2/index.html b/oren2/index.html\n+BUILT-LINE\n"
+     "diff --git a/oren2/cf/public/index.html b/oren2/cf/public/index.html\n+BUILT-2\n")
+t1 = RC.one_context_text("ACC-LIST", D)
+assert "ONE CONTEXT" in t1 and "sub-agent" in t1 and "Standards" in t1 and "Spec" in t1 and "ACC-LIST" in t1 and "NEWLINE-X" in t1, t1
+assert "BUILT-LINE" not in t1 and "BUILT-2" not in t1, "built files dropped"
+t2 = RC.one_context_text("ACC-LIST", "diff --git a/a b/a\n+" + "x" * 100, cap=50)
+assert "ACC-LIST" in t2 and "xxxx" not in t2 and "gh pr diff" in t2, "over the cap: not pasted, the reviewer reads it itself"
+t3 = RC.one_context_text("ACC-LIST", None)
+assert "ACC-LIST" in t3 and "DIFF ===" not in t3, "a delta re-review (diff None): no full diff"
 # the prompt: off = byte-for-byte today; on = the block is added; a light review is unchanged
 R.pr_diff = lambda pr: D
 R.gh = lambda *a, **k: (0, '{"number": 9, "title": "T", "body": "## Acceptance\\n- ACC-ONE\\n", "author": {"login": "igalgerman"}}') if a[:2] == ("issue", "view") else (0, "")
 _cfg = dict(R.CFG)
 R.CFG.pop("review_one_context", None); off = R.remote_review_prompt(9, 3, "", {})
 R.CFG["review_one_context"] = True; on = R.remote_review_prompt(9, 3, "", {})
-assert "ONE CONTEXT" not in off and on.startswith(off) and "ONE CONTEXT" in on and "ACC-ONE" in on and "NEWLINE-X" not in on, on[-800:]
+assert "ONE CONTEXT" not in off and on.startswith(off) and "ONE CONTEXT" in on and "ACC-ONE" in on and "NEWLINE-X" in on, on[-800:]
+sent = []
+def start(n, task, cwd):
+    sent.append(task)
+    return {"ok": True}
+def verdict():
+    return {"state": "done", "line": "VERDICT: PASS", "body": "VERDICT: PASS\nTOKENS: input=7 output=2 cache_read=30"}
+R.remote_review(9, 3, "", start, verdict, lambda _: None, lambda: 0, task=on)
+assert sent == [on] and on.count(R.TOKEN_NOTE) == 1, "launch preserves the context suffix and sends the token instruction once"
 assert "ONE CONTEXT" not in R.remote_review_prompt(9, 3, "", {"light": True})
 dl = R.remote_review_prompt(9, 3, "pts", {"delta": "\nDELTA-TEXT"})
-assert "ONE CONTEXT" in dl and "DELTA-TEXT" in dl, "delta re-review"
-# #5615: through the real launch cap, with a small and a huge diff and a long Acceptance list: the block, the list and the rubric arrive
-import remote
-remote.starts.take = lambda *a, **k: None
-def launched(prompt):
-    got = []
-    remote.launch(9, prompt, ".", run=lambda a, **k: (got.append(a[-1]) if "--bg" in a else None, (0, ""))[1], name="review-9", model="opus", effort="medium")
-    return got[0]
-for acc_len in (10, 1500, 5000):
-    body = "## Acceptance\n- ACC-ONE " + "a" * acc_len
-    R.gh = lambda *a, _b=body, **k: (0, json.dumps({"number": 9, "title": "T", "body": _b, "author": {"login": "igalgerman"}})) if a[:2] == ("issue", "view") else (0, "")
-    for size in (4000, 30000):
-        R.pr_diff = lambda pr, _s=size: "diff --git a/tools/x.py b/tools/x.py\n+" + "x" * _s
-        for delta in ({}, {"delta": "\nDELTA-TEXT"}):
-            sent = launched(R.remote_review_prompt(9, 3, "", delta))
-            for need in ("ONE CONTEXT", "ACC-ONE", "=== END ACCEPTANCE ===", "FINDING: <1-5>", "Only levels 1 and 2", "VERDICT: FIX <points>", "PR #3"):
-                assert need in sent, (acc_len, size, delta, need)
-            assert "x" * 100 not in sent, "the diff is not in the cloud prompt"
+assert "ONE CONTEXT" in dl and "NEWLINE-X" not in dl and "DELTA-TEXT" in dl, "delta re-review: no full diff"
 R.CFG.clear(); R.CFG.update(_cfg)
 print("OK #4858 one-context A/B switch")

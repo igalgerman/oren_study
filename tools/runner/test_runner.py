@@ -438,7 +438,7 @@ print("ok remove-worktree")
 
 # CI merge decisions (#74)
 def _ck(*b): return [{"name": f"c{i}", "bucket": x} for i, x in enumerate(b)]
-assert r.ci_verdict([]) == "none" and r.ci_verdict(None) == "none"
+assert r.ci_verdict([]) == "none" and r.ci_verdict(None) == "unread"
 assert r.ci_verdict(_ck("pass", "pass")) == "green" and r.ci_verdict(_ck("pass", "skipping")) == "green"
 assert r.ci_verdict(_ck("pass", "pending")) == "pending"             # a pending check is never green
 assert r.ci_verdict(_ck("pending", "fail")) == "red" and r.ci_verdict(_ck("cancel")) == "red"
@@ -458,7 +458,23 @@ _mr = iter([(2, "CONFLICTS"), (7, "x"), (0, "ok")])
 assert r.integrate_with_resolve(lambda: next(_mr), lambda f: True, 2)[0] == "failed"
 _mr = iter([(2, "CONFLICTS"), (0, "ok")])
 assert r.integrate_with_resolve(lambda: next(_mr), lambda f: True, 2)[0] == "merged"            # merge conflict -> resolve round -> retry -> merged
-assert _cm([_ck("pending")] * 99, timeout_s=60, poll_s=30)[0] == ("timeout",)
+# #5829: checks still queued or running past the limit are no timeout: it keeps waiting (one note per limit); only a PR with no checks at all times out
+_notes = []
+assert _cm([_ck("pending")] * 9 + [_ck("pass")], timeout_s=60, poll_s=30, note=_notes.append)[0] == ("merged",) and _notes == [60, 120, 180, 240], _notes
+assert _cm([_ck("pending")] * 9 + [_ck("fail")] * 2, timeout_s=60, poll_s=30)[0] == ("red", ["c0"])      # a real failure after the long wait still goes back
+assert _cm([[]] * 99, timeout_s=60, poll_s=30)[0] == ("timeout",)
+# the read of the checks: refused = not known yet (pending); no checks reported = none; a GAME PR whose `tests` job is not created yet while others run = pending
+assert r.ci_verdict(r.parse_checks("GitHub budget guard: under 40% left, runner reads at most every 15 s, retry in 9 s", r.REPO)) == "pending"
+assert r.ci_verdict(r.parse_checks("no checks reported on the 'lane/7' branch", r.REPO)) == "none" and r.ci_verdict(r.parse_checks("", r.REPO)) == "none"
+assert r.parse_checks('[{"name":"a","bucket":"pass"}]', r.REPO) == [{"name": "a", "bucket": "pass"}]
+_sg = r.repos.GAME; r.repos.GAME = "o/game"
+try:
+    assert r.ci_verdict(r.parse_checks('[{"name":"build","bucket":"pending"}]', "o/game")) == "pending"
+    assert r.ci_verdict(r.parse_checks('[{"name":"build","bucket":"pass"}]', "o/game")) == "none"      # never green without the gate check
+finally: r.repos.GAME = _sg
+# #5949: only failed reads in a row end the wait; one failed read after a long queue does not
+assert _cm([None] * 99, timeout_s=60, poll_s=30)[0] == ("timeout",)
+assert _cm([_ck("pending")] * 9 + [None, _ck("pass")], timeout_s=60, poll_s=30)[0] == ("merged",)
 # #911: the CI wait polls the cache's rollup; `gh pr checks` only at a final state, when unknown, or every 120 s as a safety net
 _t, _real, _st = [1000.0], [], ["PENDING"]
 def _real_checks(): _real.append(_t[0]); return [{"name": "tests", "bucket": "pending"}]
@@ -599,6 +615,7 @@ assert "RESULT: DONE" in p and "QUESTION:" in p and "diagnosing-bugs" in p
 assert "diagnosing-bugs" not in r.remote_worker_prompt(7, "core")
 # #297: the cloud prompt ENDS with the mandatory RESULT comment step
 assert "LAST STEP (mandatory)" in p and p.rstrip().endswith("not finished until that comment is on the issue.") and p.rindex("RESULT: DONE <PR url>") > p.rindex("gh pr create"), p
+assert p.index(r.TOKEN_NOTE) < p.index("LAST STEP (mandatory)")
 # #219: Batch:/spec issues follow implement-spec (local and cloud prompts)
 assert "implement-spec.md" in r.remote_worker_prompt(7, "core") and "Batch:" in r.remote_worker_prompt(7, "core") and "spec" in r.worker_prompt(7, "core")
 assert "implement-spec.md" in r.worker_prompt(7, "core")
@@ -670,7 +687,7 @@ _sl, _n = [], [0]
 def _flaky(n, t, c):
     _n[0] += 1
     return {"ok": False, "error": "Cloud session create failed: timeout of 15000ms exceeded"} if _n[0] == 1 else _st(n, t, c)
-rv, v = r.remote_review(7, 9, "", _flaky, lambda: {"state": "done", "line": "VERDICT: PASS", "body": ""}, _sl.append, lambda: 0, 60, 30)
+rv, v = r.remote_review(7, 9, "", _flaky, lambda: {"state": "done", "line": "VERDICT: PASS", "body": "VERDICT: PASS\nTOKENS: input=7 output=2 cache_read=30"}, _sl.append, lambda: 0, 60, 30)
 assert v == "VERDICT: PASS" and _n[0] == 2 and _sl == [60], (rv, v, _n, _sl)     # fails once, then succeeds -> review runs
 _sl, _n = [], [0]
 def _dead(n, t, c): _n[0] += 1; return {"ok": False, "error": "timeout of 15000ms exceeded"}
@@ -1049,13 +1066,14 @@ assert _am([_ck("pending")], ["conflict"])[0] == ("conflict",)                  
 assert _am([_ck("fail"), _ck("fail")], ["open", "open"])[0] == ("red", ["c0"])                # red after one rerun: back to the worker
 assert _am([_ck("pass")] * 9, ["open"] * 9, grace=2)[1] == ["mark", "sleep", "sleep", "merge"] # auto set but GitHub idle: direct merge after a grace
 assert _am([_ck("pass")], ["open"], mark_res=False)[1] == ["mark", "merge"]                   # mark failed: merge on green (old way)
-assert _am([_ck("pending")] * 99, ["open"] * 99, timeout_s=60, poll_s=30)[0] == ("timeout",)
+assert _am([_ck("pending")] * 99, ["open"] * 9 + ["merged"], timeout_s=60, poll_s=30)[0] == ("merged",)      # #5829: still running = still waiting
+assert _am([[]] * 99, ["open"] * 99, timeout_s=60, poll_s=30)[0] == ("timeout",)
 # order: --auto only after the review passed; a FIX verdict disables it; no lock around merging; failure disables auto
 _src = (r.HERE / "runner.py").read_text(encoding="utf-8")
 _ci = _src.split("def ci_integrate", 1)[1].split("def find_pr_merged", 1)[0]
 assert '"--auto"' in _ci and "auto_refused_clean" in _ci and "disable_auto(pr, log)" in _ci and "FileLock" not in _ci
 _proc = _src.split("verdict = \"\"; red = \"\"", 1)[1]
-assert _proc.index('stat(n, lane, "review_pass", **me, review_model=plan["model"])') < _proc.index("ci_integrate(")
+assert _proc.index('stat(n, lane, "review_pass", **me, review_model=plan["model"], where=where)') < _proc.index("ci_integrate(")
 _fix = _proc.split('stat(n, lane, "review_fix", **me, review_model=plan["model"])', 1)[0].rsplit("if kind != \"fix\":", 1)[1]
 assert "disable_auto(pr, log)" in _fix
 assert '"--auto"' not in _src.split("def ci_integrate", 1)[0]                                 # nothing marks a PR before the review
@@ -1717,16 +1735,23 @@ def _paused_s(at):
     """How long after `at` cloud starts stay paused (s, to the second)."""
     return next(s for s in range(0, 2 * 3600) if not r.remote_paused(r.refusal_state(), at + s))
 try:
-    for _net in ("read ECONNRESET", "connect ETIMEDOUT 1.2.3.4:443", "Error: socket hang up"):
+    for _net in ("read ECONNRESET", "connect ETIMEDOUT 1.2.3.4:443", "Error: socket hang up", "Error: Cloud session create failed: timeout of 15000ms exceeded",      # the last one: 25 Dec, #5519
+                 "Error: Cloud session create failed: connect ECONNREFUSED 1.2.3.4:443", "getaddrinfo ENOTFOUND api.example.com", "getaddrinfo EAI_AGAIN api.example.com", "Error: Cloud session create failed: Network Error"):
         _blip_runs(); r.record_refusal(7, _net, now=1000)
         assert 120 <= _paused_s(1000) <= 300, (_net, _paused_s(1000))
     # several lanes hit by the same blip = one blip: no longer pause
     r.record_refusal(8, "read ECONNRESET", now=1001); assert _paused_s(1000) <= 300, _paused_s(1000)
-    _blip_runs(); _told.clear(); _t5, _lens = 1000, []
-    for _ in range(8):                                            # it fails again as soon as each pause ends
-        r.record_refusal(7, "read ECONNRESET", now=_t5); _lens.append(_paused_s(_t5)); _t5 += _lens[-1] + 60
-    assert _lens[0] <= 300 and _lens[1] > _lens[0] and _lens == sorted(_lens) and _lens[-1] == _lens[-2] == 3600, _lens
-    assert "paused 3 min" in _told[0], _told
+    for _net in ("Error: Cloud session create failed: timeout of 15000ms exceeded", "read ECONNRESET"):
+        _blip_runs(); _told.clear(); _t5, _lens = 1000, []
+        for _ in range(8):                                        # it fails again as soon as each pause ends
+            r.record_refusal(7, _net, now=_t5); _lens.append(_paused_s(_t5)); _t5 += _lens[-1] + 60
+        assert _lens[0] <= 300 and _lens[1] > _lens[0] and _lens == sorted(_lens) and _lens[-1] == _lens[-2] == 3600, (_net, _lens)
+        assert "paused 3 min" in _told[0], _told
+    for _real in ("Error: login revoked", "Error: Cloud session create failed: Request failed with status code 403", "Error: Cloud session create failed: limit"):
+        _blip_runs(); r.record_refusal(7, _real, now=1000); assert _paused_s(1000) == 3600 and not r.answer_lost(_real), _real
+    # a create whose answer was lost may have made a session; one that never connected did not
+    assert r.answer_lost("Error: Cloud session create failed: timeout of 15000ms exceeded") and r.answer_lost("read ECONNRESET") and r.answer_lost("socket hang up")
+    assert not r.answer_lost("connect ETIMEDOUT 1.2.3.4:443") and not r.answer_lost("connect ECONNREFUSED 1.2.3.4:443") and not r.answer_lost("getaddrinfo ENOTFOUND x")
     r.note_started(); r.record_refusal(7, "read ECONNRESET", now=_t5)        # a start that worked ends the row
     assert _paused_s(_t5) <= 300, _paused_s(_t5)
     _blip_runs(); r.record_refusal(7, "read ECONNRESET", now=1000); r.record_refusal(7, "read ECONNRESET", now=1000 + 86400)
@@ -1760,6 +1785,24 @@ try:
     _res = r.process_locked({"number": 7, "labels": ["pack"]}, "remote")
     assert "agent" in _did and _wh[-1] == "local", (_res, _did, _wh)       # ran in the local lane (agent stub then stops it)
     assert any(c[0] == "gh" and "comment" in c and any("locally" in str(x) for x in c) for c in _did if isinstance(c, tuple))
+    # #5596: a timed-out create may have made a session after all: no second worker for #7 (no local lane, no other provider), only #7 is held
+    import provider_run as _pr5596; _sv5596 = (r.RUNS, r.tell_orchestrator, _pr5596.refused)
+    r.RUNS = _pl.Path(_tf.mkdtemp(prefix="runs5596-")); r.tell_orchestrator = lambda *a, **k: None
+    _pr5596.refused = lambda *a: _did.append("other provider") or ""
+    r.remote.start = lambda *a, **k: {"ok": False, "error": "Error: Cloud session create failed: timeout of 15000ms exceeded"}
+    try:
+        _did.clear()
+        _res = r.process_locked({"number": 7, "labels": ["pack"]}, "remote")
+        assert _res.startswith("WAITING: cloud start refused") and "agent" not in _did and "other provider" not in _did, (_res, _did)
+        assert ("refused", "Error: Cloud session create failed: timeout of 15000ms exceeded") in _did and _lab[-1] == ((), ("in-progress",)), (_did, _lab)
+        assert r.issue_held(7) and not r.issue_held(8), r.holds_state()
+        _said = [str(c[-1]) for c in _did if c[:2] == ("gh", "issue") and "Runner: cloud start refused" in str(c[-1])]
+        assert len(_said) == 1 and "held 1 h" in _said[0] and "back in the queue" in _said[0], _said
+        _did.clear(); r.remote.start = lambda *a, **k: {"ok": False, "error": "connect ECONNREFUSED 1.2.3.4:443"}      # never reached the cloud: no session, the old way
+        r.process_locked({"number": 8, "labels": ["pack"]}, "remote")
+        assert "other provider" in _did and "agent" in _did and not r.issue_held(8), _did
+    finally:
+        r.RUNS, r.tell_orchestrator, _pr5596.refused = _sv5596
     # #1343: the wait ended because GitHub closed the issue at merge (`Fixes #n`): the Ended branch runs the LIVE gate (merged) or skips it (not merged)
     _fin = []; _sv1343 = {k: getattr(r, k) for k in ("find_pr_merged", "finish_issue", "live_proof_retry", "log_runner_fix", "deploy_text", "merged_proof")}
     def _ended(*a, **k): raise r.Ended("CI merge")
@@ -2380,7 +2423,7 @@ _old_log = r.log_line; r.log_line = lambda l: _lg.append(l)
 def _tstart2(n, t, c, name=None, model=None): _ts2.append((n, name, model)); return {"ok": True, "url": f"https://x/session_{len(_ts2)}", "session": f"session_{len(_ts2)}"}
 _seen = []
 def _poll():                                  # called every poll: the waiting marker must exist while the tester runs
-    _seen.append(r.remote.waiting_core(7, r.RUNS, "tester_wait")); return {"state": "done", "line": "TEST: PASS", "body": "TEST: PASS"} if len(_seen) > 2 else {"state": "working"}
+    _seen.append(r.remote.waiting_core(7, r.RUNS, "tester_wait")); return {"state": "done", "line": "TEST: PASS", "body": "TEST: PASS\nTOKENS: input=7 output=2 cache_read=30"} if len(_seen) > 2 else {"state": "working"}
 rv, v = r.remote_tester(7, 9, "T2", _tstart2, _poll, lambda s: None, lambda: 0, 60, 30, comment=_cm.append)
 assert v == "TEST: PASS" and len(_seen) == 3 and all(_seen), _seen
 assert not r.remote.waiting_core(7, r.RUNS, "tester_wait"), "the marker is removed when the wait ends"
@@ -2479,7 +2522,7 @@ try:
 finally: r.stat = _old_stat
 assert _ev713 == [("parked", {"model": "sonnet", "effort": "medium", "colour": "purple"}),
                   ("review_pass", {"model": "sonnet", "effort": "medium", "colour": "purple"})], _ev713
-assert "stat_purple(n, lane, extra, {**me, \"review_model\": plan[\"model\"]})" in inspect.getsource(r.process_locked)
+assert 'stat_purple(n, lane, extra, {**me, "review_model": plan["model"], "where": where})' in inspect.getsource(r.process_locked)
 
 # #747: draft PR early; a draft PR without RESULT = resume at worker; DONE without PR -> the runner opens it
 _p = r.remote_worker_prompt(7, "pack")
@@ -2967,7 +3010,8 @@ assert _pl(["pack"], _docs + _d(".github/workflows/a.yml"))["model"] == "opus"
 assert _pl(["pack"], _code, "Polish backlog (pack)")["polish"] and not _pl(["pack"], _code)["polish"]
 assert "lighter review" in r.remote_review_prompt(7, 9, "", _pl(["pack"], _docs)) and "lighter review" not in r.remote_review_prompt(7, 9)
 assert "no new polish notes" in r.remote_review_prompt(7, 9, "", _pl([], _code, "Polish backlog (core)")) and "no new polish notes" not in r.remote_review_prompt(7, 9)
-assert r.remote_review_prompt(7, 9, "red1") .endswith("---") and r.remote_review_prompt(7, 9, "", None) == r.remote_review_prompt(7, 9)
+assert r.remote_review_prompt(7, 9, "red1").endswith("---" + r.TOKEN_NOTE)
+assert r.remote_review_prompt(7, 9, "", None) == r.remote_review_prompt(7, 9)
 # the run loop takes the plan for every cloud review and never posts polish notes from a polish PR
 _proc2 = _src2 = Path(r.__file__).read_text(encoding="utf-8").split("def process_locked", 1)[1].split("def close_windows", 1)[0]
 assert _proc2.count("review_plan(") == 3 and "remote_review_prompt(n, pr, rred, plan)" in _proc2 and "rereview_prompt(n, pr, base, new, plan)" in _proc2

@@ -135,7 +135,7 @@ def refused(cmd, *a, **k):
 R.run = refused
 def orphan_reads(count):
     issues = [{"number": n, "labels": [{"name": "in-progress"}], "title": "t", "createdAt": "2030-01-01T00:00:00Z", "comments": []} for n in range(200, 200 + count)]
-    ghcache.load = lambda *a, **k: {"open": issues}
+    ghcache.load = ghcache.view = lambda *a, **k: {"open": issues}
     for n in range(200, 200 + count): (R.RUNS / str(n)).mkdir(parents=True, exist_ok=True); (R.RUNS / str(n) / "where").write_text("remote")
     looked = []; R.resume_lookup = lambda n: looked.append(n)
     W._pr_snap_reset(); W._in_tick["on"] = True; W._orphan["last"] = 0; listed.clear()

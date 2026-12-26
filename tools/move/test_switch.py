@@ -11,6 +11,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / "runner"))
 import freeze as F, recover, switch as S
 
+S.placement.read_record = lambda *a: json.dumps({"groups": {}})      # #5323: not split; no GitHub here
 ROLES = ("orchestrator", "inbox", "inspector", "executor")
 KEY = "ghp_" + "a1B2" * 9
 
@@ -371,4 +372,14 @@ assert A.approved(allow, home=srv.home) and A.last_notice(srv.home / "owner_appl
 (srv.home / "owner_apply/approved.json").unlink()      # the machine that ran decides: no approval there, none left here (#5551)
 assert w.back() == 0, w.text()
 assert not A.ever_approved(home=pc.home) and (pc.runs / "before_move/home/owner_apply/approved.json").exists()
+# ---- 18. #5755: the Codex task records go along; the machine's own provider routing does not, and the dry run and the move say so
+w = World(); pc, srv = w.m["pc"], w.m["server"]; pc.conf_dir = pc.runs.parent / "conf"; pc.conf_dir.mkdir()
+(pc.conf_dir / "config.local.toml").write_text('[role_routing]\nworker = "router"\n', encoding="utf-8")
+records = ("approved-7.json", "fixrounds-7.json", "fixstop-7.json", "fixwait-7.json", "tested-7-abc.json", "sessions/7.json")
+for rel in (*records, "7-0101-000000/events.json"): pc.put(**{"codex__" + rel.replace("/", "__"): "{}"})
+assert w.to("server", check=True) == 0 and 'worker="router"' in w.text() and "[role_routing]" in w.text(), w.text()
+assert w.to("server") == 0 and 'worker="router"' in w.text(), w.text()
+for rel in records: assert (srv.runs / "codex" / rel).exists(), rel
+assert not (srv.runs / "codex/7-0101-000000").exists() and not S.allowed("runs/codex/auto.lock")
+assert w.back() == 0 and "[role_routing]" not in w.text(), "the server has none of its own"
 print("test_switch: all ok")

@@ -1,7 +1,8 @@
 """#5321 tools/backup/drive.py on a fake Google (sign-in + Drive) and made-up folders only; no network, no real private folder.
 Run: python3 tools/test_backup_drive.py"""
-import calendar, contextlib, io, json, os, sys, tempfile, time, urllib.parse
+import calendar, contextlib, http.client, io, json, os, re, signal, subprocess, sys, tempfile, time, urllib.parse
 from pathlib import Path
+from unittest.mock import patch
 
 TMP = Path(tempfile.mkdtemp(prefix="backup-drive-test-"))
 os.environ.update(OREN_TEST="1", RUNNER_RUNS=str(TMP / "runs-guard"), OREN_HOME=str(TMP / "pc/private"))
@@ -91,8 +92,14 @@ except backup.Refused: pass
 pc = machine("pc"); fill(pc); key = TMP / "usb/pc.pem"
 STATE = TMP / "state.json"
 alarms, cards = [], []
+def here(now):
+    """The attempt of a tick, run in this process at the tick's time (section 10 starts the real one)."""
+    def start(state):
+        with contextlib.suppress(backup.Refused): drive.attempt(state, now)
+        return os.getpid()
+    return start
 def tick(now, card_ok=True):
-    drive.tick(state=STATE, now=now, alarm=lambda *a: alarms.append(a) or "told", card=lambda mb: cards.append(mb) or card_ok, log=lambda m: None)
+    drive.tick(state=STATE, now=now, start=here(now), alarm=lambda *a: alarms.append(a) or "told", card=lambda mb: cards.append(mb) or card_ok, log=lambda m: None)
     return json.loads(STATE.read_text(encoding="utf-8"))
 
 # 1. not connected: nothing goes to Google; ONE owner to-do item that carries the size; a failed card is tried again
@@ -134,7 +141,27 @@ if os.name != "nt": assert drive.token_file().stat().st_mode & 0o077 == 0
 g.log.clear(); st = tick(NOW)
 assert st["checked_at"] == NOW and len(g.files) == 1 and alarms == [], (st, g.files, alarms)
 (first,) = g.files; f = g.files[first]
-assert f["appProperties"] == {"checked": "1"} and f["data"].startswith(backup.MAGIC) and b"owner_q" not in f["data"]
+assert f["appProperties"] == {"checked": "1", "held": "0"} and f["data"].startswith(backup.MAGIC) and b"owner_q" not in f["data"]
+# A client exception while starting the upload produces a CLI error and a failure record.
+class TokenResponse(io.BytesIO):
+    status, headers = 200, {}
+
+def broken_upload(req, **kwargs):
+    if req.full_url.endswith("/token"):
+        return TokenResponse(b'{"access_token": "at"}')
+    assert req.full_url == drive.UPLOAD
+    raise http.client.IncompleteRead(b"partial response")
+
+error_state = TMP / "http-error.json"
+with (patch.dict(os.environ, {"OREN_TEST": ""}),
+      patch.object(drive, "http", real_http),
+      patch.object(urllib.request, "urlopen", broken_upload)):
+    rc, out, err = cli("upload", "--state", error_state)
+error = "Google could not be reached (IncompleteRead)"
+assert rc == 1 and error in err, (rc, out, err)
+assert json.loads(error_state.read_text())["error"] == error
+assert f"backup to Drive failed: {error}" in (TMP / "watchdog.log").read_text()
+
 n = len(g.log); tick(NOW + 23 * H); assert len(g.log) == n, "once a day"
 g.log.clear(); tick(NOW + 24 * H)
 assert len(g.files) == 2 and first in g.files, "the copy of yesterday stays (#5490)"
@@ -157,7 +184,7 @@ assert order.index("GET") < order.index("PATCH") < order.index("DELETE"), g.log
 g.before_list = lambda: drive.upload(NOW + 16 * 24 * H + 60)
 drive.upload(NOW + 16 * 24 * H + 30)
 both = {"factory-backup-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(NOW + 16 * 24 * H + t)) + ".bin" for t in (30, 60)}
-assert both <= {f["name"] for f in g.files.values()} and all(f["appProperties"] == {"checked": "1"} for f in g.files.values()), sorted(f["name"] for f in g.files.values())
+assert both <= {f["name"] for f in g.files.values()} and all(f["appProperties"] == {"checked": "1", "held": "0"} for f in g.files.values()), sorted(f["name"] for f in g.files.values())
 
 # 4. a failed or partial upload removes nothing, also when the copies are older than 14 days; ONE alarm with a named action after 26 h; success ends it
 base = NOW + 17 * 24 * H; tick(base); late = base + 30 * 24 * H; good = dict(g.files)
@@ -189,7 +216,7 @@ put(drive.token_file(), token)
 def deferred_once(first, second):
     answers = iter(["deferred", "told", "told"]); got = []
     for t in (first, second, second + H):
-        drive.tick(state=STATE, now=t, alarm=lambda *a: got.append(a) or next(answers), card=lambda mb: True, log=lambda m: None)
+        drive.tick(state=STATE, now=t, start=here(t), alarm=lambda *a: got.append(a) or next(answers), card=lambda mb: True, log=lambda m: None)
     return got
 STATE.unlink(); g.fail = {"upload"}; tick(NOW)
 assert len(deferred_once(NOW + 27 * H, NOW + 28 * H)) == 2
@@ -240,8 +267,153 @@ STATE.unlink(); alarms.clear(); cards.clear(); g.log.clear()
 tick(NOW); tick(NOW + 30 * H)
 assert len(alarms) == 1 and "backup.example.toml" in alarms[0][2] and cards == [] and g.log == [], (alarms, cards)
 
-# 8. the watchdog runs the step in its own thread
+# 8. the watchdog runs the step in its own thread, with the real start of the upload (no `start` passed)
 src = (ROOT / "tools/runner/watchdog.py").read_text(encoding="utf-8")
 assert 'bg_run("backup_tick", backup_tick)' in src and "def backup_tick" in src and "drive.tick(" in src
+assert "start=" not in src[src.index("drive.tick("):].split("\n", 1)[0]
+
+# 9. #5697: the counts of a run are kept; files or bytes down by more than 30 % against the last checked run = nothing is pruned, ONE alarm with the counts
+shr = machine("shrink"); fill(shr); STATE.unlink(missing_ok=True); g.files.clear(); g.fail = set(); alarms.clear()
+assert backup.main(["new-key", str(TMP / "usb/shrink.pem")]) == 0
+put(drive.token_file(), json.dumps({"client_id": "cid", "client_secret": "csecret", "refresh_token": "rt-secret", "daily": True}))
+for i in range(10): put(shr["runs"] / f"secretname{i}.txt", "x" * 1000)
+put(shr["runs"] / "77/worker1.log", "printed")
+with contextlib.redirect_stdout(io.StringIO()): made = backup.make(TMP / "made.bin", backup.settings()[1], backup.settings()[0])
+# runs: owner_q.json (11 bytes) + 10 x 1000; private: notes.md (16), backup.toml, backup.pub, the Drive login; left out: the session log and the names list
+own = sum((shr["private"] / n).stat().st_size for n in ("backup.toml", "backup.pub", drive.TOKEN))
+assert made == {"files": 15, "bytes": 11 + 10_000 + 16 + own, "left": {backup.TALK: 1, backup.ABOUT_CHILD: 1}}, made
+T = NOW + 100 * 24 * H
+assert tick(T)["counts"] == made
+def old_copy(days): g.files[f"old{days}"] = {"name": "factory-backup-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(T - days * 24 * H)) + ".bin", "appProperties": {"checked": "1"}, "data": b"full", "createdTime": rfc(T - days * 24 * H)}
+# a fall of less than 30 % prunes as before
+for i in range(2): (shr["runs"] / f"secretname{i}.txt").unlink()
+old_copy(20); st = tick(T + 24 * H)
+assert "old20" not in g.files and st["counts"]["files"] == 13 and alarms == [], (st, alarms)
+# bytes down by more than 30 % (the file count is not): held
+for i in range(2, 6): put(shr["runs"] / f"secretname{i}.txt", "x")
+old_copy(21); full = st["counts"]; st = tick(T + 48 * H)
+assert "old21" in g.files and st["counts"] == full and st["held"]["files"] == 13 and st["checked_at"] == T + 48 * H, (st, g.files)
+assert len(alarms) == 1 and alarms[0][0] == "BACKUP", alarms
+text = alarms[0][2]
+assert all(str(n) in text for n in (full["bytes"], st["held"]["bytes"], 13)) and f"{backup.TALK}: 1" in text and "secretname" not in text and "Who must act" in text, text
+# A marked held copy is skipped. A legacy copy without the mark is reported.
+latest = max(g.files.values(), key=lambda f: f["createdTime"])
+assert latest["appProperties"] == {"checked": "1", "held": "1"}
+restore_key = TMP / "usb/shrink.pem"
+rc, out, err = cli("restore", "--key", restore_key, "--to", TMP / "before-hold")
+assert rc == 0 and latest["name"] not in out, (rc, out, err)
+assert (TMP / "before-hold/runs/secretname2.txt").read_text() == "x" * 1000
+del latest["appProperties"]["held"]
+rc, out, err = cli("restore", "--key", restore_key, "--to", TMP / "legacy-hold")
+assert rc == 0 and latest["name"] in out and "no held mark" in err, (rc, out, err)
+latest["appProperties"]["held"] = "1"
+# the next day is still held (the shrunk run is not the new measure), by the CLI too; no second alarm
+st = tick(T + 72 * H); assert "old21" in g.files and len(alarms) == 1, (alarms, g.files)
+drive._save(drive.state_file(), json.loads(STATE.read_text()))
+rc, out, err = cli("upload"); assert rc == 0 and "nothing was pruned" in out and "old21" in g.files, (out, err)
+# the files are back: pruned again, the hold is gone
+for i in range(6): put(shr["runs"] / f"secretname{i}.txt", "x" * 1000)
+st = tick(T + 96 * H); assert "old21" not in g.files and "held" not in st and not st.get("held_alarmed"), st
+# the file count down by more than 30 % (the bytes are not): held; a deferred alarm is raised again; the CLI says so
+put(shr["runs"] / "big.txt", "x" * 100_000); st = tick(T + 120 * H)
+for i in range(10): (shr["runs"] / f"secretname{i}.txt").unlink(missing_ok=True)
+old_copy(22); answers = iter(["deferred", "told"]); got = []
+for t in (T + 144 * H, T + 144 * H + 300, T + 144 * H + 600):
+    drive.tick(state=STATE, now=t, start=here(t), alarm=lambda *a: got.append(a) or next(answers), card=lambda mb: True, log=lambda m: None)
+assert len(got) == 2 and "old22" in g.files, got
+drive._save(drive.state_file(), json.loads(STATE.read_text()))
+rc, out, err = cli("upload"); assert rc == 0 and "nothing was pruned" in out and "old22" in g.files, (out, err)
+
+# 10. #6017: the upload is its own process. PROC is a real child process: `tick` = a watchdog that ticks and exits, else the upload it starts, held at Google until a `go` file
+import procs
+PROC, GO = put(TMP / "proc.py", f"""
+import os, subprocess, sys, time
+from pathlib import Path
+sys.path[:0] = [{str(ROOT / "tools/backup")!r}, {str(ROOT / "tools/runner")!r}]
+import drive
+STATE, GO = Path(sys.argv[2]), Path(sys.argv[3])
+Real = subprocess.Popen
+def popen(cmd, **kw):
+    assert Path(cmd[1]) == Path(drive.__file__) and cmd[2:] == ["upload", "--state", str(STATE)], cmd
+    return Real([cmd[0], __file__, "upload", str(STATE), str(GO)], **kw)
+if sys.argv[1] == "tick":
+    subprocess.Popen = popen
+    t0 = time.time(); drive.tick(state=STATE, alarm=lambda *a: "told")
+    print(os.getpid(), time.time() - t0, flush=True); os._exit(3)
+def google(*a):
+    while not GO.exists(): time.sleep(0.02)
+    raise drive.Refused("no network")
+drive.http = google
+sys.exit(drive.main(["upload", "--state", str(STATE)]))
+"""), TMP / "go"
+D = TMP / "proc-runs"; PST = D / "backup_drive.json"; LOG = D / "watchdog.log"
+def state(): return json.loads(PST.read_text(encoding="utf-8")) if PST.exists() else {}
+def log_lines(): return [x.split(" ", 2)[2] for x in LOG.read_text(encoding="utf-8").splitlines()] if LOG.exists() else []
+def until(what, ok):
+    end = time.time() + 60
+    while not ok():
+        assert time.time() < end, (what, state(), log_lines(), [f.read_text() for f in D.glob("*.out")]); time.sleep(0.02)
+def watchdog():
+    p = subprocess.run([sys.executable, str(PROC), "tick", str(PST), str(GO)], capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert p.returncode == 3, p.stderr
+    return int(p.stdout.split()[0])
+def started(): return [x for x in log_lines() if "started" in x]
+no_start = lambda s: (_ for _ in ()).throw(AssertionError("a second upload was started"))
+def look(now, start=no_start):
+    got = []; drive.tick(state=PST, now=now, start=start, alarm=lambda *a: got.append(a[2]) or "told", log=lambda m: drive.write_log(PST, m)); return got
+RESULT = re.compile(r"backup to Drive failed: .+ \(\d+ s, peak memory \d+ MB\)")
+
+# 10a. the step returns while the upload is held, the watchdog exits, the upload goes on and says how it ended: a start line and a result line
+dog = watchdog(); until("the start line", started)
+child = state()["attempt"]["pid"]
+assert "(daily, " in started()[0] and child != dog and procs.alive(child) and not procs.alive(dog) and "error" not in state(), state()
+if os.name != "nt": assert os.getsid(child) == child != os.getsid(0), "in the watchdog's session it would die with it"
+# 10b. no second one while it runs: after a restart, past the hourly wait, by hand; the late alarm still comes for an upload that hangs
+t = time.time()
+watchdog(); assert look(t + H + 60) == [] and look(t + 27 * H), "an hour without a result is late"
+assert procs.alive(child) and len(started()) == 1, log_lines()
+real_wait, drive.WAIT_S = drive.WAIT_S, 0
+try: drive.attempt(PST); raise SystemExit("a second upload by hand ran")
+except backup.Refused as e: assert "running" in str(e), e
+finally: drive.WAIT_S = real_wait
+GO.write_text(""); until("the result", lambda: "attempt" not in state())
+until("the result line", lambda: len(log_lines()) == 2)
+assert state()["error"] == "no network" and RESULT.fullmatch(log_lines()[1]), (state(), log_lines())
+
+# 10c. killed midway: the next tick names it, the 26 h alarm carries it, and it is tried again after the hourly wait, not before
+GO.unlink(); PST.unlink(); LOG.unlink(); watchdog(); until("the start line", started)
+child = state()["attempt"]["pid"]; t = time.time(); look(t)
+os.kill(child, getattr(signal, "SIGKILL", signal.SIGTERM)); until("the end", lambda: not procs.alive(child))
+assert look(t + 60) == [] and "died" in state()["error"] and "attempt" not in state(), state()
+assert len(log_lines()) == 2 and RESULT.fullmatch(log_lines()[1]), log_lines()
+text = look(t + 27 * H, start=lambda s: 1 << 30)       # tried again: this start dies before it says anything
+assert text == [] and state()["attempt"]["pid"] == 1 << 30, (text, state())
+(text,) = look(t + 27 * H + 60); assert "died" in text and "none" not in text, text
+
+# 10d. a start that fails is an error too, and so is a watchdog that ended before it could note the process
+PST.unlink(); LOG.unlink()
+def no_process(s): raise OSError("no processes")
+look(t, start=no_process); assert "OSError" in state()["error"] and "attempt" not in state() and "failed" in log_lines()[-1], (state(), log_lines())
+PST.write_text(json.dumps({"connected_at": t, "tried_at": t, "attempt": {"at": t}})); look(t + 60); assert "died" in state()["error"], state()
+
+# 10e. the lines of a good attempt; the watchdog log has nothing of the packed files
+g.fail = set(); PST.unlink(); LOG.unlink(); look(t, start=here(t))
+a, b = log_lines(); assert "started" in a and re.fullmatch(r"backup on Drive checked \(by hand\): \d+\.\d MB \(\d+ s, peak memory \d+ MB\)", b), (a, b)
+assert state()["checked_at"] == t and state()["error"] == ""
+
+# 10f. a result that lands while the step works (here: while it sends the alarm) is kept, and does not switch the next alarm off
+def by_hand(rule, subject, text): drive.attempt(PST, t + 28 * H); return "told"
+g.fail = {"upload"}; look(t + 25 * H, start=here(t + 25 * H)); g.fail = set()
+drive.tick(state=PST, now=t + 27 * H - 1, start=lambda s: None, alarm=lambda *a: None, log=lambda m: None)
+drive.update(PST, lambda s: s.pop("attempt", None))
+drive.tick(state=PST, now=t + 27 * H, start=no_start, alarm=by_hand, log=lambda m: None)
+st = state(); assert st["checked_at"] == t + 28 * H and st["error"] == "" and st["tried_at"] == t + 28 * H and not st["alarmed"], st
+# ... and one that lands between the read and the write of the step's own change waits for it: the write is one locked step
+import threading
+order, inside = [], threading.Event()
+def slow(s): inside.set(); time.sleep(0.3); order.append("step"); s["carded"] = True
+th = threading.Thread(target=drive.update, args=(PST, slow)); th.start(); inside.wait()
+drive.attempt(PST, t + 60 * H); order.append("result"); th.join()
+st = state(); assert order == ["step", "result"] and st["checked_at"] == t + 60 * H and st["carded"] is True, (order, st)
 
 print("test_backup_drive: ok")

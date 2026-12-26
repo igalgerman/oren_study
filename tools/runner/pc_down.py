@@ -6,6 +6,7 @@
   up_hours(a, b, gaps)      hours the PC was up (the governor's pace counts only these; the hours left to the weekly reset stay wall-clock)
   missed_due(epoch, gaps)   a Due time that fell inside a gap ("missed during PC off")
   (the console gets the gaps as `pc_off` from journal_view and draws them as 'PC off')
+On other machines a gap is journaled as `watchdog_outage` and wall-clock timers keep counting.
 Pure functions take `gaps` = [(start, end)]; only load/check/beat touch files. No play data, no model, no network."""
 import atomic_io as AW
 import json, os, time
@@ -13,6 +14,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
+IS_PC = os.name == "nt"
 MIN_DOWN_S = 600
 KEEP_S = 8 * 86400
 
@@ -22,11 +24,16 @@ def _il(t):
         return IT.now_il(t).strftime("%Y-%m-%d %H:%M")
     except Exception: return time.strftime("%Y-%m-%d %H:%M", time.gmtime(t))
 
+def gap_event():
+    return "pc_down" if IS_PC else "watchdog_outage"
+
 def line(start, end):
-    return f"PC asleep from {_il(start)} to {_il(end)} (Israel time), {int((end - start) / 60)} min"
+    label = "PC asleep" if IS_PC else "Watchdog outage"
+    return f"{label} from {_il(start)} to {_il(end)} (Israel time), {int((end - start) / 60)} min"
 
 def load(runs=None):
-    """-> [(start, end)] of the known gaps, oldest first. Never raises."""
+    """-> [(start, end)] of Windows PC sleep gaps, oldest first. Never raises."""
+    if not IS_PC: return []
     try:
         d = json.loads((Path(runs or RUNS) / "pc_down.json").read_text(encoding="utf-8"))
         return sorted((float(g["start"]), float(g["end"])) for g in d.get("gaps", []))
@@ -71,7 +78,7 @@ def beat_guarded(now=None, runs=None):
     if last is not None and now - last > MIN_DOWN_S: return False
     beat(now, runs); return True
 
-_beater = None
+_beater = globals().get("_beater")      # #5690: survives a reload (else a second endless thread starts)
 def start_beater(interval=30, runs=None):
     """#3651: a daemon thread beats every `interval` s, so a slow watchdog step (up to 778 s) cannot age the stamp; a real sleep stops it too.
     Idempotent. -> the thread."""
@@ -101,19 +108,21 @@ def check(now=None, runs=None, journal=True):
     except (OSError, ValueError): last = None
     beat(now, runs)
     if last is None or now - last <= MIN_DOWN_S: return None
-    gaps = load(runs)
-    if any(abs(s - last) < 120 for s, _ in gaps): return None
-    _save([g for g in gaps if g[1] > now - KEEP_S] + [(last, now)], runs)
+    if IS_PC:
+        gaps = load(runs)
+        if any(abs(s - last) < 120 for s, _ in gaps): return None
+        _save([g for g in gaps if g[1] > now - KEEP_S] + [(last, now)], runs)
     if journal:
         try:
             import factory_journal as J
-            J.append(source="watchdog", event="pc_down", severity="warn", runs=runs, ts=now,
+            J.append(source="watchdog", event=gap_event(), severity="warn", runs=runs, ts=now,
                      detail={"start": _il(last), "end": _il(now), "minutes": int((now - last) / 60), "line": line(last, now)})
         except Exception: pass
     return (last, now)
 
 def note(gap):
     s, e = gap
+    if not IS_PC: return line(s, e)
     return f"PC was off {int((e - s) / 60)} min ({line(s, e)}), timers and budget adjusted."
 
 if __name__ == "__main__":

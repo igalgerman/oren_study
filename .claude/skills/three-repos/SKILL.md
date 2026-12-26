@@ -1,13 +1,13 @@
 ---
 name: three-repos
-description: The move to three repos (infra, the game, private data): what each repo is, the owner's rules, the ordered steps T1-T5 with their issues, live status by script, what waits for the owner. Read at the start of every role (orchestrator, inspector, executor, inbox, workers) and before touching anything about repos, the cutover, the fresh sw-factory repo or the old archive.
+description: The move to three repos (infra, the game, private data): what each repo is, the owner's rules, the ordered steps T1-T5 with their issues, live status by script, what waits for the owner. Read at the start of the orchestrator, inspector and executor roles, by inbox and workers only when an issue touches the move, and by any role before touching anything about repos, the cutover, the fresh sw-factory repo or the old archive.
 ---
 
 # Three repos: infra, game, data (#2011)
 
 Slack talk with the dot (Roy) during the move follows `docs/agents/dot-protocol.md` (receipt, ETA, nudge, read-back, numbered parts).
 
-Owner, 4 Dec 2026, exact words: "infra, the game and private data. this is the repos". The game is meant to LEAVE this repo. The move must be finished, never dropped. It is paused (6 Dec) and starts on the GO line plus the owner's one time answer, not on a date.
+Owner, exact words: "infra, the game and private data. this is the repos". The game is meant to LEAVE this repo. The move must be finished, never dropped. It starts only on the GO line plus the owner's one time answer, not on a date.
 
 ## Live status (script, never notes)
 Run `python3 tools/runner/three_repos.py` (every step, its issue, status; `unknown` where no tool shows it). `python3 tools/runner/startup.py state` prints one `three repos:` line of it. Do not copy a status into notes or a comment: it is old at once. Not an issue state, so read it yourself: proof run and mirror lag `python3 tools/split/mirror.py --status`, the watch day `python3 tools/runner/cutover_watch.py`, access `python3 tools/runner/repo_access.py`, owner gate `python3 tools/runner/owner_q.py gate #n`.
@@ -29,14 +29,14 @@ Not in any repo: the play log (the PC; on a server its own user, #5516) and ever
 - One backlog, in INFRA. Issues are off in GAME and DATA.
 - The kid's saves and progress stay in Cloudflare (D1) and must not change.
 - NO freeze: INFRA keeps working as today; GAME follows through a mirror, proves itself on a preview site, then ONE deploy switch flips (minutes; only game-tree merges wait, target 5 min, limit 15).
-- Stays on the free GitHub plan. INFRA public, DATA private. The "INFRA stays public" and "rename to sw-factory" points of 28 Nov were REPLACED on 1 Dec (decision j, #1606): no rename; at the end a FRESH public `sw-factory` takes tools and backlog, the old repo becomes a frozen private archive (point of no return = the visibility change, last, one day after everything is green).
+- Stays on the free GitHub plan. INFRA public, DATA private. No rename (#1606): at the end a FRESH public `sw-factory` takes tools and backlog, the old repo becomes a frozen private archive (point of no return = the visibility change, last, one day after everything is green).
 - Owner steps come as ready scripts with `--check` and an undo (#1486), never manual lists. The owner's time is about 45 min in four sittings.
 
 ## Steps in order (issue of each; status live from the script)
 | step | what | issue |
 |---|---|---|
 | earlier | hardening, privacy, repos created, runner knows 2 repos, cloud sessions, access check, CI to the game tree, placeholder, DATA move, deploy switch, mirror, plan | #687 #789 #790 #791 #792 #793 #794 #795 #814 #815 #854 #1606 |
-| cutover | mirror + 24 h preview proof, ONE deploy flip to GAME (owner sitting, part F cancelled) | #796 |
+| cutover | mirror + 24 h preview proof, ONE deploy flip to GAME (owner sitting) | #796 |
 | watch | one day watch, then the clean-up PR (game tree leaves INFRA; sets `game_checkout`) | #797 |
 | T1 | access + settings check for the fresh repo, archive check | #1633 |
 | T2 | `tools/split/refile.py`: re-file open issues (scrub, number map, Blocked-by, labels) | #1634 (after T1) |
@@ -49,7 +49,7 @@ T4 must NOT start during the watch day (`cutover_watch.py` would count it as a f
 - The cutover sitting (#796): new Cloudflare token, the flip commands.
 - The merge OK of every `no-automerge` PR: #796, #797 clean-up, #1636, #1637 (`owner_q.py gate #n` must print OPEN).
 - The #797 old-token deletion; the cloud-environment re-select for the new repo (#1636); phone bookmarks.
-- The privatise click of T5 (old repo to private) is owner-only. The T3 scripts (create repo, remote switch) agents run only via `tools/runner/script_gate.py` after an independent Opus approver approves (#2422, owner order 4 Dec, #3644); script_gate's never-auto-run list is unchanged, and a script it refuses stays an owner to-do card.
+- The privatise click of T5 (old repo to private) is owner-only. The T3 scripts (create repo, remote switch) agents run only via `tools/runner/script_gate.py` after an independent Opus approver approves (#2422, #3644); script_gate's approver denies a script that really does a hard stop (#5726: judged by what it does, not by words), and a script it refuses stays an owner to-do card.
 Everything else the roles decide and say what they decided. A role that finds the move idle starts or unblocks it at once (CLAUDE.md "Be proactive").
 
 ## Rules for roles

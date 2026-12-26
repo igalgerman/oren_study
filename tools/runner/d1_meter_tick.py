@@ -1,24 +1,25 @@
 #!/usr/bin/env python3
-"""#2623 daily D1 rows_read alarm. Uses the read-only meter reader tools/d1_meter.py (#2635, read-only token on this PC). Hourly gate; counts the reads since the last 00:00 UTC reset (#5258); at 50 / 75 / 90 percent of the
-5,000,000 a day limit ONE alarm per level per day through watchdog.alarm (orchestrator), before the provider mail. No token = ONE named `unknown` line a day. Counts only, no play data.
+"""#2623 daily D1 rows_read alarm, #5818 and the rows written alarm. Uses the read-only meter reader tools/d1_meter.py (#2635, read-only token on this PC). Hourly gate; counts the reads and the writes since the last 00:00 UTC reset (#5258); at 50 / 75 / 90 percent of the
+5,000,000 rows read or the 100,000 rows written a day limit (both are the account's, all databases together) ONE alarm per level per day through watchdog.alarm (orchestrator), before the provider mail. No token = ONE named `unknown` line a day. Counts only, no play data.
 Usage: python3 tools/runner/d1_meter_tick.py [--check]"""
-import json, sys, time
+import json, os, sys, time, urllib.request
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 import d1_meter as M
 
 LIMIT = 5_000_000
+WRITE_LIMIT = 100_000      # #5818 the free plan's rows written a day; over it every write of the account fails, the family save too
 LEVELS = (50, 75, 90)
 
-def pct(n): return int(n * 100 / LIMIT)
-def level(n): return max([l for l in LEVELS if pct(n) >= l] or [0])
+def pct(n, limit=LIMIT): return int(n * 100 / limit)
+def level(n, limit=LIMIT): return max([l for l in LEVELS if pct(n, limit) >= l] or [0])
 
 def home():
     import playlog; return playlog.HOME   # the private data folder, never the repo
 
-def tick(now=None, state_file=None, alarm=None, read=None, token_home=None):
-    """-> {ok, skipped?, error?, rows?, pct?, alarmed?}. `read` returns (rows_read, rows_written) or None."""
+def tick(now=None, state_file=None, alarm=None, read=None, token_home=None, writers=None):
+    """-> {ok, skipped?, error?, rows?, pct?, alarmed?, written?, alarmed_written?}. `read` returns (rows_read, rows_written) or None; `writers` the top writers (d1_meter.top_writers), asked only for a write alarm."""
     now = time.time() if now is None else now
     sf = Path(state_file) if state_file else home() / "d1_meter_tick.json"
     try: st = json.loads(sf.read_text(encoding="utf-8"))
@@ -42,10 +43,67 @@ def tick(now=None, state_file=None, alarm=None, read=None, token_home=None):
     n = int(r[0]); lv = level(n); sent = st.get("sent", {}) if st.get("sent_day") == day else {}
     st["sent_day"] = day; alarmed = None
     if lv and str(lv) not in sent and alarm:
-        alarm("D1-ROWS-READ", f"d1-{lv}", f"D1 rows_read since the 00:00 UTC reset is {pct(n)} percent of the 5,000,000 daily limit ({n}). At 100 percent saves, the event log and new voice audio fail until the reset at 02:00 Israel. Find the top reader (D1 Query Insights).")
+        alarm("D1-ROWS-READ", f"d1-{lv}", f"D1 rows_read since the 00:00 UTC reset is {pct(n)} percent of the 5,000,000 daily limit ({n}). At 100 percent saves, the event log and new voice audio fail until the reset at 02:00 Israel (03:00 in summer). Find the top reader (D1 Query Insights).")
         sent[str(lv)] = now; alarmed = lv
+    w = int(r[1]); wl = level(w, WRITE_LIMIT); alarmed_w = None
+    if wl and f"w{wl}" not in sent and alarm:
+        try: top = M.writers_text((writers or (lambda: M.top_writers(token_home, now=int(now) - int(now) % 86400 + since, window=since)))() or [])
+        except Exception: top = ""      # the names are a help, never a reason to miss the alarm
+        alarm("D1-ROWS-WRITTEN", f"d1w-{wl}", f"D1 rows written since the 00:00 UTC reset are {pct(w, WRITE_LIMIT)} percent of the 100,000 daily limit ({w}). At 100 percent family saves, the event log and previews fail until the reset at 02:00 Israel (03:00 in summer). "
+              + (f"Top writers: {top}. Check the first one; stop it only if it is a tool or a test. Never stop family saves." if top else "Find the top writer: python3 tools/d1_meter.py --writers " + day + "."))
+        sent[f"w{wl}"] = now; alarmed_w = wl
     st["sent"] = sent; save()
-    return {"ok": True, "rows": n, "pct": pct(n), "alarmed": alarmed}
+    return {"ok": True, "rows": n, "pct": pct(n), "alarmed": alarmed, "written": w, "alarmed_written": alarmed_w}
+
+SIZE_STEP = 5      # #6052: a database nothing more can leave speaks again only when it grew by this many points
+MOVE_WAIT = 2 * 86400 - 3600      # #6052: the same first clip still waits after two daily move runs (an hour less: this check runs hourly)
+SIZE_PCT = 80      # #5789: at this share of one database's limit (free plan: 500 MB) writes, the family save among them, are close to failing
+
+def site_size():
+    """The live worker's own database sizes (GET /api/tts/status?size=1, no token) -> {main, voice: [..], limit, next} or None."""
+    try:
+        from game_canary import SITE      # the one live address of the game
+        with urllib.request.urlopen(urllib.request.Request(SITE +"/api/tts/status?size=1", headers={"user-agent": "game-d1-size"}), timeout=30) as r:
+            s = json.loads(r.read().decode()).get("size")
+        return s if s and s.get("limit") and s.get("main") else None
+    except Exception: return None
+
+def size_tick(now=None, state_file=None, alarm=None, read=None):
+    """#5789 daily: one alarm per database at SIZE_PCT percent of its limit or more. Unreadable = one named `unknown` line a day, tried again the next hour.
+    #6052 `next` = the first clip that waits to leave `main` (None = nothing more can move): the alarm of a database nothing can leave (a voice one, or `main` with next None) is not
+    repeated daily, only when it grew by SIZE_STEP points or was under SIZE_PCT in between; the same `next` for two days = the move stands still, a D1-MOVE warning each day until it moves.
+    -> {ok, skipped?, error?, alarmed?}."""
+    now = time.time() if now is None else now
+    if read is None and os.environ.get("OREN_TEST"): return {"ok": False, "skipped": "test"}      # a test never reads the live site
+    sf = Path(state_file) if state_file else home() / "d1_size_tick.json"
+    try: st = json.loads(sf.read_text(encoding="utf-8"))
+    except (OSError, ValueError): st = {}
+    day = time.strftime("%Y-%m-%d", time.gmtime(now))
+    if st.get("ok_day") == day or now - st.get("last", 0) < 3600: return {"ok": False, "skipped": "gate"}
+    st["last"] = now
+    def save():
+        try: sf.parent.mkdir(parents=True, exist_ok=True); sf.write_text(json.dumps(st), encoding="utf-8")
+        except OSError: pass
+    s = (read or site_size)()
+    if not s:
+        first = st.get("unknown_day") != day; st["unknown_day"] = day; save()
+        if first and alarm: alarm("D1-METER-UNKNOWN", "d1-size-unreadable", "D1 database size unreadable (the site's /api/tts/status?size=1 gave none): the 80 percent size alarm is blind until it answers.", info=True)
+        return {"ok": False, "error": "size unreadable"}
+    alarmed, told, nxt = [], st.get("told", {}), s.get("next")
+    for name, n in [("main", s["main"])] + [(f"voice{i}", v) for i, v in enumerate(s.get("voice") or [], 1)]:
+        p = int(n * 100 / s["limit"])
+        if p < SIZE_PCT: told.pop(name, None); continue
+        if "next" in s and (name != "main" or nxt is None) and p < told.get(name, 0) + SIZE_STEP: continue
+        if alarm:
+            alarm("D1-SIZE", f"d1-size-{name}", f"D1 database '{name}' of the game is at {p} percent of its {s['limit'] // 1_000_000} MB limit. When it is full, writes fail (the family save is in 'main'). Make room before that (#5789).")
+            alarmed.append(name); told[name] = p
+    if not nxt: st.pop("move", None)
+    elif (st.get("move") or {}).get("next") != nxt: st["move"] = {"next": nxt, "since": now}
+    elif now - st["move"]["since"] >= MOVE_WAIT and alarm:
+        alarm("D1-MOVE", "voice-move", "The voice clips stopped moving out of the game database: the same first clip has waited 2 days or more. Read the last `voice-move` job of deploy.yml (its last line says why) and fix it; until then the game database keeps the clips (#5789).")
+        alarmed.append("move")
+    st["told"] = told; st["ok_day"] = day; save()
+    return {"ok": True, "alarmed": alarmed}
 
 def hourly(now=None, log_file=None, read=None, token_home=None):
     """#3419: ONE line per full hour, `YYYY-MM-DDTHH:00Z rows_read=N rows_written=M`, appended to d1_hourly.log in the private data folder (counts only, never in the repo).

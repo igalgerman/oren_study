@@ -29,7 +29,7 @@ rc, out = ask("Judge 1? Recommend: yes", "judgment"); assert rc == 0 and len(car
 OA.turn_on(HOME)
 for k in ("judgment", "merge-system"):
     rc, out = ask(f"Judge {k}? Recommend: yes", k); assert rc == 2 and "not an owner question" in out and len(cards()) == 1, (k, rc, out)
-rc, out = ask("Settings? Recommend: yes", "settings"); assert rc == 0 and "held for the 09:00 round" in out and len(cards()) == 1, out
+rc, out = ask("Settings? Recommend: yes", "settings", w="intake-7"); assert rc == 0 and "held for the 09:00 round" in out and len(cards()) == 1, out      # #5721: another topic (on #5 it would join its open card)
 rc, out = ask("Money stops now? Recommend: yes", "money", "--urgent", w="intake-6"); assert rc == 0 and len(cards()) == 2, ("urgent does not wait", out)
 assert "2 question" in C.report(limit=99), C.report(limit=99)
 # #5654: --urgent is remembered with the card (card_push reads it); another card is not marked
@@ -99,7 +99,7 @@ OA.self_managed = lambda home=None: False; OA.turned_on_at = lambda home=None: 0
 assert not R._approver_rerun(5496, H, [5488]) and mark.exists(), "off: the old verdict stands"
 OA.self_managed = on; OA.turned_on_at = lambda home=None: time.time() - 60
 R.APPROVER_FIRST = lambda pr, labels, log=None: A.approver_first(md, labels, mdp)
-R.gh = lambda *a, **k: (0, json.dumps({"body": "Fixes #5488", "labels": []}))
+R.gh = lambda *a, **k: (0, json.dumps({"body": "Fixes #5488", "labels": [], "comments": []}))
 assert MO.approver_working(5496, H, [5488]), "the card is moot: retired as rerouted"
 assert not mark.exists() and mark.with_name("before5487_" + mark.name).read_text() == "c" * 16, "set aside, not deleted"
 asked = []; R.APPROVER_ASK = lambda pr, sha, issues, d, log=None: asked.append(sha) or mark.write_text("d" * 16)

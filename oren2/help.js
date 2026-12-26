@@ -26,21 +26,16 @@ const range=(a,b,s=1)=>{const o=[];if(s>0)for(let v=a;v<=b;v+=s)o.push(v);else f
 const E=t=>/^\d+$/.test(String(t))?String(t):`<span class="ltr">${t}</span>`;   /* equations stay left-to-right inside Hebrew */
 const EMO=/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\u{1F3FB}-\u{1F3FF}\uFE0F\u200D\u20E3]/gu;/* #622 a picture (emoji) is never sent to the voice */
 const strip=s=>String(s==null?'':s).replace(/<svg[\s\S]*?<\/svg>/g,' ').replace(/<[^>]+>/g,' ').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"').replace(/&amp;/g,'&').replace(/\s+/g,' ').trim();
-const plain=s=>strip(s).replace(/[֑-ׇ]/g,'');
+const plain=s=>(window.__nikKeep||(x=>x))(strip(s).replace(/[֑-ׇ]/g,''),strip(s),'\u2062');
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const track=d=>{try{O().track&&O().track('help',d);}catch(e){}};/* #348 event log */
 const cfg={idle:25000,teachP:.5,keep:40};/* #347: teach-back only after a helped question, at most once a day (DB().tday) */
 
 /* ---------- speech: numbers and signs as words (voice only) ---------- */
-const F=['אפס','אחת','שתיים','שלוש','ארבע','חמש','שש','שבע','שמונה','תשע','עשר','אחת עשרה','שתים עשרה','שלוש עשרה','ארבע עשרה','חמש עשרה','שש עשרה','שבע עשרה','שמונה עשרה','תשע עשרה','עשרים'];
-const TN=['','','עשרים','שלושים','ארבעים','חמישים','שישים','שבעים','שמונים','תשעים'];
-const HN=['','מאה','מאתיים','שלוש מאות','ארבע מאות','חמש מאות','שש מאות','שבע מאות','שמונה מאות','תשע מאות'];
-function nw(n){n=+n;if(n<=20)return F[n];const p=[];const hh=n/100|0,r=n%100;if(hh)p.push(HN[hh]);if(r){if(r<=20)p.push(F[r]);else{p.push(TN[r/10|0]);if(r%10)p.push(F[r%10]);}}if(p.length>1)p[p.length-1]='ו'+p[p.length-1];return p.join(' ');}
 function speech(html){let t=strip(html).replace(EMO,' ');
-  t=t.replace(/\b(\d{1,2}):(\d{2})\b/g,(m,h,mm)=>{mm=+mm;return nw(h)+(mm===0?'':mm===30?' וחצי':mm===15?' ורבע':' ו'+nw(mm));});
   t=t.replace(/\s*\+\s*/g,' ועוד ').replace(/\s*−\s*/g,' פחות ').replace(/\s*×\s*/g,' כפול ').replace(/(\d)\s+:\s+(\d)/g,'$1 חלקי $2')
      .replace(/\s*=\s*\?/g,' שווה כמה?').replace(/\s*=\s*/g,' שווה ').replace(/\s*<\s*/g,' קטן מ ').replace(/\s*>\s*/g,' גדול מ ').replace(/←/g,',').replace(/·/g,',');
-  return t.replace(/\d+/g,m=>nw(m)).replace(/-/g,' ').replace(/\s+/g,' ').replace(/\s*:\s*$/,'').trim();}
+  return window.__num.text(t,true,window.__fullSpell).replace(/-/g,' ').replace(/\s+/g,' ').replace(/\s*:\s*$/,'').trim();}
 const say=t=>{try{const o=O();o.sayNow=speech(t);if(o.say)o.say(speech(t));}catch(e){}};
 
 /* ---------- animated pictures: elements carry data-t (ms) + data-to (transform) / data-op (opacity) / data-dash ---------- */
@@ -197,7 +192,7 @@ register('add-make10',binX({topic:()=>'חיבור עם מעבר עשרת (השל
 const tensOnesSteps=(d,sign)=>{const ta=tens(d.l),tb=tens(d.r),oa=d.l%10,ob=d.r%10,add=sign==='+';const T=add?ta+tb:ta-tb,Ox=add?oa+ob:oa-ob,out=[];
   if(tb)out.push(`קֹדֶם הָעֲשָׂרוֹת: ${E(`${ta} ${sign} ${tb} = ${T}`)}`);
   if(ob)out.push(`${tb?'אַחַר כָּךְ':'קֹדֶם'} הָאֲחָדוֹת: ${E(`${oa} ${sign} ${ob} = ${Ox}`)}`);
-  if(add&&Ox>=10)out.push(`${E(Ox)} אֲחָדוֹת ← עוֹד עֶשֶׂרֶת!`);
+  if(add&&Ox>=10)out.push(`${E(Ox)} אֲחָדוֹת ← עוֹד עֲשֶׂרֶת!`);
   if(T&&Ox&&(tb||ob))out.push(`בְּיַחַד: ${E(`${T} + ${Ox} = ${d.res}`)}`);
   out.push(E(eqFull(d)));return out;};
 register('add-2d',binX({topic:()=>'חיבור עשרות ואחדות',tip:()=>'עשרות עם עשרות, אחדות עם אחדות. אפשר עם חבילות של 10 קשיות',
@@ -210,15 +205,15 @@ register('add-2d',binX({topic:()=>'חיבור עשרות ואחדות',tip:()=>'
 
 register('add-cross',binX({topic:()=>'חיבור עם מעבר עשרת',
   tip:d=>{const b=Math.max(d.l,d.r),s=Math.min(d.l,d.r);if(s<10){const up=tens(b)+10;return `להשלים לעשרת הבאה: ${b} + ${up-b} = ${up}, ואז עוד ${s-(up-b)}`;}return 'לחבר עשרות, לחבר אחדות. אם האחדות 10 או יותר - הן עוד עשרת';},
-  hint:d=>{const b=Math.max(d.l,d.r),s=Math.min(d.l,d.r);return s<10?`טִיפּ: כַּמָּה חָסֵר לְ-${E(b)} עַד ${E(tens(b)+10)}?`:'טִיפּ: כְּשֶׁיֵּשׁ 10 אֲחָדוֹת אוֹ יוֹתֵר, נוֹצֶרֶת עוֹד עֶשֶׂרֶת';},
+  hint:d=>{const b=Math.max(d.l,d.r),s=Math.min(d.l,d.r);return s<10?`טִיפּ: כַּמָּה חָסֵר לְ-${E(b)} עַד ${E(tens(b)+10)}?`:'טִיפּ: כְּשֶׁיֵּשׁ 10 אֲחָדוֹת אוֹ יוֹתֵר, נוֹצֶרֶת עוֹד עֲשֶׂרֶת';},
   visual:d=>{const b=Math.max(d.l,d.r),s=Math.min(d.l,d.r);if(s<10){const up=tens(b)+10,n=up-b,hops=[{a:b,b:up,lbl:'+'+n}];if(s>n)hops.push({a:up,b:d.res,lbl:'+'+(s-n)});
       return {cap:`קוֹפְצִים קֹדֶם עַד ${E(up)}`,svg:vLine(tens(b),Math.max(d.res,up)+ (d.res%10?10-d.res%10:0),hops,d.res)};}
-    return {cap:'עֶשֶׂר אֲחָדוֹת הוֹפְכוֹת לְעֶשֶׂרֶת',svg:vBundle(d.l,d.r)};},
+    return {cap:'עֶשֶׂר אֲחָדוֹת הוֹפְכוֹת לַעֲשֶׂרֶת',svg:vBundle(d.l,d.r)};},
   similar:d=>differ(()=>{if(Math.min(d.l,d.r)<10){let b;do{b=R(12,88);}while(b%10<2);const s=R(10-b%10,Math.min(9,99-b));return Math.random()<.5?bin(b,'+',s):bin(s,'+',b);}
     const a1=R(2,9),b1=R(10-a1,9),at=R(1,7),bt=R(1,8-at);return bin(at*10+a1,'+',bt*10+b1);},d),
   steps:d=>{const b=Math.max(d.l,d.r),s=Math.min(d.l,d.r);if(s>=10)return tensOnesSteps(d,'+');const up=tens(b)+10,n=up-b,rest=s-n,out=[`מַתְחִילִים בְּ-${E(b)}`,`עַד ${E(up)} חָסֵר ${E(n)}: ${E(`${b} + ${n} = ${up}`)}`];
     if(rest>0)out.push(`${left(rest)} ${E(rest)}: ${E(`${up} + ${rest} = ${d.res}`)}`);out.push(E(eqFull(d)));return out;},
-  teach:d=>[Math.min(d.l,d.r)<10?'הִשְׁלַמְתִּי לָעֶשֶׂרֶת הַבָּאָה':'חִבַּרְתִּי עֲשָׂרוֹת וַאֲחָדוֹת','קָפַצְתִּי עַל הַקַּו','זָכַרְתִּי בְּעַל פֶּה']}));
+  teach:d=>[Math.min(d.l,d.r)<10?'הִשְׁלַמְתִּי לָעֲשֶׂרֶת הַבָּאָה':'חִבַּרְתִּי עֲשָׂרוֹת וַאֲחָדוֹת','קָפַצְתִּי עַל הַקַּו','זָכַרְתִּי בְּעַל פֶּה']}));
 
 register('add-missing',binX({topic:()=>'מספר חסר בחיבור',tip:d=>{const k=d.miss==='r'?d.l:d.r;return `לשאול "כמה חסר מ-${k} עד ${d.res}?" ולספור קדימה יחד`;},
   hint:d=>`טִיפּ: כַּמָּה חָסֵר מִ-${E(d.miss==='r'?d.l:d.r)} עַד ${E(d.res)}?`,
@@ -262,7 +257,7 @@ register('sub-cross',binX({topic:()=>'חיסור עם פריטה (מעבר עש�
   steps:d=>{const tr=tens(d.r),o=d.r%10,m=d.l-tr,mo=m%10,out=[];if(tr)out.push(`קֹדֶם מוֹרִידִים עֲשָׂרוֹת: ${E(`${d.l} − ${tr} = ${m}`)}`);
     if(mo){out.push(`יוֹרְדִים עַד ${E(tens(m))}: ${E(`${m} − ${mo} = ${tens(m)}`)}`);out.push(`וְעוֹד ${E(o-mo)}: ${E(`${tens(m)} − ${o-mo} = ${d.res}`)}`);}
     else out.push(`מוֹרִידִים אֶת הָאֲחָדוֹת: ${E(`${m} − ${o} = ${d.res}`)}`);out.push(E(eqFull(d)));return out;},
-  teach:()=>['יָרַדְתִּי קֹדֶם עַד הָעֶשֶׂרֶת','קָפַצְתִּי אָחוֹרָה עַל הַקַּו','זָכַרְתִּי בְּעַל פֶּה']}));
+  teach:()=>['יָרַדְתִּי קֹדֶם עַד הָעֲשֶׂרֶת','קָפַצְתִּי אָחוֹרָה עַל הַקַּו','זָכַרְתִּי בְּעַל פֶּה']}));
 
 register('sub-missing',binX({topic:()=>'מספר חסר בחיסור',tip:d=>`לשאול "כמה צריך להוריד מ-${d.l} כדי שיישאר ${d.res}?" או לספור מ-${d.res} עד ${d.l}`,
   hint:d=>`טִיפּ: כַּמָּה צָרִיךְ לְהוֹרִיד מִ-${E(d.l)} כְּדֵי לְהַגִּיעַ לְ-${E(d.res)}?`,
@@ -523,16 +518,18 @@ function button(host,o){if(!host)return null;o=o||{};(host.isConnected?document:
   const w=el('helpq'),box=el('helpbox');const b=btn('helpbtn','<span class="hq-i" aria-hidden="true">?</span><span>'+BT.lbl+'</span>',()=>tap(false));
   box.hidden=true;w.append(b,box);/* #616 the kid's small skip, under help (pday.js decides if it shows: the parent's setting and the day's limit) */
   const PD=window.PDAY,sk=PD&&PD.skipBtn?PD.skipBtn({skip:o.skip,first:o.first}):null;if(sk)w.insertBefore(sk,box);if(o.before&&o.before.parentNode===host)host.insertBefore(w,o.before);else host.appendChild(w);
-  let n=0;const show=(html,voice)=>{box.hidden=false;box.innerHTML=html;box.classList.remove('in');void box.offsetWidth;box.classList.add('in');say(voice||html);};
+  let n=0;const show=(html,voice)=>{box.hidden=false;box.innerHTML=html;box.classList.remove('in');void box.offsetWidth;box.classList.add('in');draw('.helpbox');say(voice||html);};
+  /* #6114 a help picture starts hidden: play it where it landed (only .hlp-svg: other drawings, like the clock, use data-t for something else) */
+  const draw=sel=>document.querySelectorAll(sel.split(',').map(x=>x+' .hlp-svg').join(',')).forEach(play);
+  const lastPart=t=>Math.max(0,...[...t.matchAll(/data-t="(\d+)"/g)].map(x=>+x[1]));
+  /* #409 the hint: in the friend's bubble, said by the friend (#53), no box. #6114 the bubble stays 2 s after the picture's last part */
+  const hint=t=>{const F=window.FRIEND;if(F&&F.hint&&F.hint(t,speech(t),/hlp-svg/.test(t)?lastPart(t)+2000:0)){box.hidden=true;draw('.frb,#bText');}else show(t);};
   const lbl=()=>{try{return o.ansText?o.ansText():'';}catch(e){return '';}};
   const safe=(f,g,free)=>{let c='';try{c=f?f():'';}catch(e){}return c&&!/undefined|null|NaN/.test(plain(c))&&(free||!leaks(c,lbl()))?c:g;};/* a step never shows the answer: fall back to the generic one */
   const S=o.steps===3?3:4;/* #2464 chess: 3 taps (look, idea, the exact move last and once) */
   function tap(auto){if(n>=S||!w.isConnected)return;n++;track({h:'btn',n,auto:auto?1:0});try{o.onStep&&o.onStep(n,auto);}catch(e){}
-    const F=window.FRIEND;
-    if(n===1){const c=safe(o.clue,gen(o,'think')),head=auto?BT.offer:BT.clue,t=`<b>${head}:</b> ${c}`;
-      /* #409 the hint: in the friend's bubble, said by the friend (#53), no box */
-      if(F&&F.hint&&F.hint(t,speech(t))){box.hidden=true;}else show(t);}
-    else if(n===2){const c=safe(o.narrow,gen(o,'narrow')),t=`<b>${o.head2||BT.narrow}:</b> ${c}`;if(F&&F.hint&&F.hint(t,speech(t))){box.hidden=true;}else show(t);}
+    if(n===1){const c=safe(o.clue,gen(o,'think')),head=auto?BT.offer:BT.clue,t=`<b>${head}:</b> ${c}`;hint(t);}
+    else if(n===2){const c=safe(o.narrow,gen(o,'narrow')),t=`<b>${o.head2||BT.narrow}:</b> ${c}`;hint(t);}
     else if(n===3&&S>3){const c=safe(o.example,gen(o,'same'),true);show(`<b>${o.exHead||BT.same}:</b> ${c}<div class="hq-x">${BT.try}</div>`);}
     else{let e='';try{e=o.answer?o.answer():'';}catch(x){}b.disabled=true;w.classList.remove('offer');w.classList.add('done');show(e||BT.ans);}}
   const api={el:w,box,btn:b,o,tap:()=>tap(false),offer(){if(n===0&&w.isConnected){w.classList.add('offer');tap(true);}},answer(){if(n<S&&w.isConnected){n=S-1;tap(true);}},get step(){return n;},get ans(){return o.ans;}};
