@@ -125,6 +125,16 @@ rd = lambda: n.append(1) or {"pct": 7, "at": NOW}
 P.usage_now(r, NOW, rd); P.usage_now(r, NOW + 100, rd); check(len(n) == 1 and P.usage_now(r, NOW + 400, rd)["codex"]["pct"] == 7 and len(n) == 2, "the Codex reading is cached")
 P.codex_usage = lambda: n.append(1); P.view(C, tmp(), NOW); check(len(n) == 2 and P.view(C, tmp(), NOW)["rows"][1]["week"] is None, "a screen never starts a Codex read; no reading = unknown, not 0")
 
+# #6176 the 5-hour window keeps a provider from new tasks until its reset
+import copy
+FIVE = copy.deepcopy(C); FIVE["providers"]["codex"]["five_hour_limit"] = 80
+def use5(pct, reset): return {**USE, "codex": {**USE["codex"], "five_h_pct": pct, "five_h_reset": reset}}
+def takes(u, cfg=FIVE): return any(e["provider"] == "codex" for e in P.usable(cfg, {}, u, "worker", NOW))
+check(not takes(use5(80, NOW + 60)) and takes(use5(79, NOW + 60)) and takes(use5(95, NOW - 1)), "5-hour line: no new task from 80%, a reset window does not count")
+check(P.word(FIVE, {}, use5(80, NOW + 60), "codex", NOW) == "no new tasks" and C["providers"]["codex"]["five_hour_limit"] == 80, "the panel says it; config is 80")
+off = copy.deepcopy(FIVE); off["providers"]["codex"]["five_hour_limit"] = 0
+check(takes(use5(99, NOW + 60), off), "0 = off")
+
 # adaptive grades
 row = lambda m, e, ok, k: [{"model": m, "effort": e, "tier": "strong", "first_pass": ok, "fix_rounds": 0 if ok else 2}] * k
 out = row("opus", "medium", False, 10) + row("sol", "low", True, 10)

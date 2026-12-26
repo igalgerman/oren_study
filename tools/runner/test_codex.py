@@ -721,6 +721,22 @@ c = Codex({"a.txt": "fine\n"}, hang=True); c.hang_s = 0.6; env = Env(c); seen = 
 env.plan = lambda cfg: (seen.append(1), (None, 0.0) if len(seen) % 2 else (50.0, time.time()))[1]
 check(go(env, 37) == 0 and len(seen) >= 2, f"#4160: one missing reading between good ones does not stop the run: {env.said[-1]} {len(seen)}")
 
+# #6176 the 5-hour window: its own line, for new tasks and running ones
+NOWT = time.time()
+def five(pct, reset, at=NOWT): return {"five_h_pct": pct, "five_h_reset": reset, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))}
+check(T.newest_five([five(10, NOWT + 99, NOWT - 50), five(85, NOWT + 99)], NOWT) == (85, NOWT + 99), "the newest 5-hour reading, re-read from the files")
+check(T.newest_five([five(95, NOWT - 1)], NOWT) == (None, None) and T.newest_five([], NOWT) == (None, None), "a window past its reset does not count")
+env = Env(Codex({"a.txt": "h\n"})); env.limits = {**env.limits, "five_h_max": 80}; env.five = lambda cfg: 80.0
+check(go(env, 40) == 1 and "5-hour" in env.said[-1] and "no new task from 80%" in env.said[-1] and not env.codex.prompt and not env.codex.pings, f"no new task at the 5-hour line: {env.said[-1]}")
+env = Env(Codex({"a.txt": "h\n"})); env.limits = {**env.limits, "five_h_max": 80}; env.five = lambda cfg: 79.0
+check(go(env, 41) == 0, f"below the 5-hour line it starts: {env.said[-1]}")
+env = Env(Codex({"a.txt": "h\n"})); env.five = lambda cfg: 99.0
+check(go(env, 42) == 0, f"0 = the 5-hour line is off: {env.said[-1]}")
+c = Codex({"a.txt": "half\n"}, hang=True); env = Env(c); env.limits = {**env.limits, "five_h_max": 80}; seen = []
+env.five = lambda cfg: (seen.append(1), 80.0 if c.folder else 10.0)[1]
+check(go(env, 43) == 1 and "RESULT: LIMIT" in env.said[-1] and "5-hour window reached 80%" in env.said[-1], f"a running task stops at the 5-hour line, percent re-read: {env.said[-1]}")
+check(len(seen) >= 2 and remote("lane/43")[0] == 0 and any("--draft" in x for x in env.gh), "its work is saved to a draft PR, as at the week limit")
+
 # ---------------------------------------------------------------- one source for the rules
 ROOT = HERE.parent.parent
 tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True).stdout.split()

@@ -328,6 +328,13 @@ def newest_reading(readings, now):
     at, r = max(got, key=lambda x: x[0])
     return (None, 0.0, None) if r.get("week_reset") and r["week_reset"] <= now else (r["week_pct"], at, r.get("week_reset"))
 
+def newest_five(readings, now):
+    """pure: -> (5-hour percent, its reset) of the newest reading that has one; (None, None) when none, or that window has reset since."""
+    got = [(_epoch(r.get("at")), r) for r in readings if r.get("five_h_pct") is not None]
+    if not got: return None, None
+    r = max(got, key=lambda x: x[0])[1]
+    return (None, None) if r.get("five_h_reset") and r["five_h_reset"] <= now else (r["five_h_pct"], r.get("five_h_reset"))
+
 def newest_plan(readings, now): return newest_reading(readings, now)[:2]
 
 def plan_now(cfg, system, owner_root=None, now=None): return plan_reading(cfg, system, owner_root, now)[:2]
@@ -335,19 +342,30 @@ def plan_now(cfg, system, owner_root=None, now=None): return plan_reading(cfg, s
 def plan_reading(cfg, system, owner_root=None, now=None):
     """The same plan serves the owner's own Codex and the worker: the newest reading of both -> (percent, time, week reset)."""
     now = time.time() if now is None else now
+    return newest_reading(readings(cfg, system, owner_root, now), now)
+
+def five_now(cfg, system, owner_root=None, now=None):
+    """-> the 5-hour window's percent now, None when unknown or reset."""
+    now = time.time() if now is None else now
+    return newest_five(readings(cfg, system, owner_root, now), now)[0]
+
+def readings(cfg, system, owner_root=None, now=None):
+    """The rollout readings of the owner's own Codex and of the worker."""
+    now = time.time() if now is None else now
     mine = []
     for f in Path(owner_root or Path.home() / ".codex" / "sessions").rglob("rollout-*.jsonl"):
         with contextlib.suppress(OSError):
             if f.stat().st_mtime >= now - 8 * 86400: mine.append(run_facts.codex_run(f))
     theirs = [run_facts.codex_lines([l]) for l in worker_lines(cfg, system)]
-    return newest_reading(mine + theirs, now)
+    return mine + theirs
 
 # ---------------------------------------------------------------- plan limits (#4152): config.toml [providers.codex] stop_pct / limit_pct (#5061) + [codex_limits]
 PING_S = 120      # the refresh ping is one tiny call
-LIMIT_DEFAULTS = {"start_pct": 50, "max_pct": 60, "max_age_min": 180, "poll_s": 60}
+LIMIT_DEFAULTS = {"start_pct": 50, "max_pct": 60, "five_h_max": 0, "max_age_min": 180, "poll_s": 60}
 
 def limits(env):
-    """start_pct: no new task from here; max_pct: a task in the middle (fix runs too) stops here; max_age_min: the oldest usable reading."""
+    """start_pct: no new task from here; max_pct: a task in the middle (fix runs too) stops here; max_age_min: the oldest usable reading;
+    five_h_max: the 5-hour window's line, for new tasks and running ones (0 = off)."""
     return {**LIMIT_DEFAULTS, **(getattr(env, "limits", None) or {})}
 
 def check_plan(mode, pct, at, now, lim):
@@ -359,6 +377,13 @@ def check_plan(mode, pct, at, now, lim):
     if mode == "run" and pct >= lim["start_pct"]: return f"the Codex plan week is at {pct:g}% (no new task from {lim['start_pct']}%): refused"
     if mode == "fix" and pct >= lim["max_pct"]: return f"the Codex plan week is at {pct:g}% (a task stops at {lim['max_pct']}%): fix refused"
     return ""
+
+def check_five(mode, five, lim):
+    """pure -> '' when the 5-hour window lets a run start, else why not (an unknown window does not refuse)."""
+    line = lim["five_h_max"]
+    if not line or five is None or five < line: return ""
+    what = f"no new task from {line}%" if mode == "run" else f"a task stops at {line}%"
+    return f"the Codex 5-hour window is at {five:g}% ({what}): refused"
 
 def approval_file(env, n): return Path(env.runs) / f"approved-{n}.json"
 
@@ -389,7 +414,7 @@ def note_round(env, n):
     f.write_text(json.dumps({"issue": n, "rounds": rounds(env, n) + 1, "at": time.time()}), encoding="utf-8")
 
 def watch(env, cfg, n, run, lim):
-    """Run `run()` (the Codex start, blocking) while polling the plan: at max_pct, or with no fresh reading on two polls in a row (#4160),
+    """Run `run()` (the Codex start, blocking) while polling the plan: at max_pct, at five_h_max of the 5-hour window, or with no fresh reading on two polls in a row (#4160),
     every process of the Codex user is ended -> (run's result, (status, why) of the stop or None). The result of a stopped run is never used.
     One bad poll is no stop: a single failed read of the Codex user's files, or the first model call of the run not written yet."""
     box, stop, bad = {}, [], 0
@@ -400,8 +425,11 @@ def watch(env, cfg, n, run, lim):
         pct, at = env.plan(cfg)
         age = (time.time() - at) / 60 if at else float("inf")      # no time = no fresh reading
         bad = 0 if pct is not None and age <= lim["max_age_min"] else bad + 1
+        five = env.five(cfg) if lim["five_h_max"] else None
         if pct is not None and pct >= lim["max_pct"]:
             stop.append(("limit", f"stopped: the plan week reached {pct:g}% (a task stops at {lim['max_pct']}%)"))
+        elif check_five("fix", five, lim):
+            stop.append(("limit", f"stopped: the 5-hour window reached {five:g}% (a task stops at {lim['five_h_max']}%)"))
         elif bad >= 2:
             what = "unknown (no reading)" if pct is None else f"{age:.0f} min old (limit {lim['max_age_min']} min)"
             stop.append(("failed", f"stopped: the Codex plan usage reading is {what} on two polls in a row, so the {lim['max_pct']}% stop cannot work"))
@@ -514,9 +542,10 @@ class Env:
         if self.system.linux: self.gh_hosts = Path(os.environ.get("GH_CONFIG_DIR") or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "gh") / "hosts.yml"
         self.say = lambda t: print(t, flush=True)
         p = (R.CFG.get("providers") or {}).get("codex") or {}
-        self.limits = {**(R.CFG.get("codex_limits") or {}), **{k: p[v] or 1000 for k, v in (("start_pct", "stop_pct"), ("max_pct", "limit_pct")) if v in p}}      # 0 = no line, as in providers.over()
+        self.limits = {**(R.CFG.get("codex_limits") or {}), **{k: p[v] or 1000 for k, v in (("start_pct", "stop_pct"), ("max_pct", "limit_pct")) if v in p}, "five_h_max": p.get("five_hour_limit") or 0}      # 0 = no line, as in providers.over()
         self.standing = p.get("enabled") is True and p.get("local") is True and (R.CFG.get("role_routing") or {}).get("worker") == "router"
     def plan(self, cfg): return plan_now(cfg, self.system, self.owner_sessions)
+    def five(self, cfg): return five_now(cfg, self.system, self.owner_sessions)
     def sh(self, cmd, cwd=None): return self.R.run(cmd, cwd=str(cwd or self.main), timeout=600, env={"PYTHONUTF8": "1"})
     def stat(self, n, event, **fields): self.R.stat(n, "codex", event, **fields)
     def points(self, pr):
@@ -622,6 +651,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
         if why: raise Refused(f"not the owner's start: {why}")
     L.need_host(cfg, env.system)      # #5997: before the ping, which is a model call too
     lim = limits(env)
+    if lim["five_h_max"] and (why := check_five(mode, env.five(cfg), lim)): raise Refused(why)      # before the ping: no model call past the line
     before, read_at = plan_now(cfg, env.system, env.owner_sessions)
     now = time.time()
     if before is None or (now - read_at) / 60 > lim["max_age_min"]:      # #4613: refresh once before refusing for age

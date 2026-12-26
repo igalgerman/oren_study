@@ -84,6 +84,11 @@ def over(p, pct, key):
     line = p.get(key) or 0
     return bool(line) and pct is not None and pct >= line
 
+def five_over(p, row, now):
+    """True when the 5-hour window is at the provider's five_hour_limit (0 = off). A window whose reset time has passed, or unknown usage, does not count."""
+    line, pct, reset = p.get("five_hour_limit") or 0, row.get("five_h_pct"), row.get("five_h_reset")
+    return bool(line) and pct is not None and pct >= line and not (reset and reset <= now)
+
 def grade_of(c, key, live=None):
     """The current grade of 'model.effort': the approved adaptive value, else the start value of config.toml."""
     start = ((c.get("grades") or {}).get("start") or {}).get(key)
@@ -112,15 +117,16 @@ def need_of(labels, c=None):
     return tier, base + max([EFFORT_ADD.get(x[7:], 0) for x in l if x.startswith("effort:")] or [0])
 
 def usable(c, st, usage, role, now, live=None, skip=()):
-    """The entries that can take a NEW step of this role now: the role is in the provider's `roles`, no block, week under stop_pct and limit_pct."""
+    """The entries that can take a NEW step of this role now: the role is in the provider's `roles`, no block, week under stop_pct and limit_pct,
+    5-hour window under five_hour_limit."""
     out = []
     for e in entries(c, live):
         p = c["providers"][e["provider"]]
         if role not in p.get("roles", ROLES) or not allowed(e["provider"], p, e["mode"]): continue
         if e["provider"] in skip or e["model"] == "haiku": continue                 # haiku: the owner's floor (#714)
         if role == "reviewer" and e["model"] not in p.get("review_models", p["models"]): continue
-        pct = (usage.get(e["provider"]) or {}).get("pct")
-        if over(p, pct, "stop_pct") or over(p, pct, "limit_pct") or blocked(st, e["provider"], e["mode"], e["model"], now): continue
+        row = usage.get(e["provider"]) or {}; pct = row.get("pct")
+        if five_over(p, row, now) or over(p, pct, "stop_pct") or over(p, pct, "limit_pct") or blocked(st, e["provider"], e["mode"], e["model"], now): continue
         out.append(e)
     return out
 
@@ -162,8 +168,9 @@ def claude_usage(runs=None):
 def codex_usage():
     try:
         import codex_task as T, codex_launch as L
-        system = L.here(); pct, at, reset = T.plan_reading(L.load_settings(None, system.linux), system)
-        return {"pct": pct, "at": at, "reset": reset}
+        system = L.here(); got, now = T.readings(L.load_settings(None, system.linux), system), time.time()
+        (pct, at, reset), (five, five_reset) = T.newest_reading(got, now), T.newest_five(got, now)
+        return {"pct": pct, "at": at, "reset": reset, "five_h_pct": five, "five_h_reset": five_reset}
     except Exception as e: return {"pct": None, "at": None, "why": type(e).__name__}
 
 def usage_now(runs=None, now=None, read=codex_usage, max_age=300):
@@ -273,7 +280,7 @@ def word(c, st, usage, name, now):
     if not p.get("enabled") or not modes(p): return "off"
     st = {"blocks": {k: b for k, b in (st.get("blocks") or {}).items() if b.get("kind") != "busy"}}      # busy with a task = working
     if over(p, pct, "limit_pct") or (usage.get(name) or {}).get("limit") or all(blocked(st, name, m, "", now) or not allowed(name, p, m) for m in modes(p)): return "blocked"
-    return "no new tasks" if over(p, pct, "stop_pct") else "working"
+    return "no new tasks" if over(p, pct, "stop_pct") or five_over(p, usage.get(name) or {}, now) else "working"
 
 SHOWN_MAX_S = 1800      # a reading we last looked at longer ago than this is unknown on every screen, never a number that looks current
 def shown(usage, now):
