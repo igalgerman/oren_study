@@ -167,7 +167,7 @@ const KIND={
       if(tries>=2||q.opts.length<=2){lock=true;row.children[q.ans].classList.add('show');if(q.after)q.after();/* #1734 the help pops up by itself only after 2 wrong answers; a 2-option question ends on the first, so its right card just lights up */if(HB&&tries>=2)HB.answer();done(Math.max(tries,2),false,null);}}
     return {q,ans:()=>q.ans,solve:()=>row.children[q.ans].click()};},
   /* see the note -> press it on the piano */
-  piano(q,wrap,done){let tries=0,lock=false;const card=h('div','prq tqc',`${staffSVG([{i:q.i,d:'q',col:colOf(q.i)}],{clef:q.clef,minW:200})}<div class="qq">נַגֵּן אֶת הַתָּו הַזֶּה בַּפְּסַנְתֵּר.</div>`);wrap.appendChild(card);O.sayNow='נגן את התו הזה בפסנתר.';
+  piano(q,wrap,done){let tries=0,lock=false;const card=h('div','prq tqc',`${staffSVG([{i:q.i,d:'q',col:colOf(q.i)}],{clef:q.clef,minW:200})}<div class="qq">נַגֵּן אֶת הַתָּו הַזֶּה בַּפְּסַנְתֵּר.</div>`);wrap.appendChild(card);O.sayNow='נַגֵּן אֶת הַתָּו הַזֶּה בַּפְּסַנְתֵּר.';
     const target=midiOf(q.i);let HB=null;const kb=keyboard(q.clef==='bass'?48:60,q.names,(m,k)=>{play(m);if(lock)return;
       if(m===target){lock=true;flash(k,'ok');sfx.ok(tries);done(tries,!tries&&!(HB&&HB.step),k);return;}
       tries++;flash(k,'bad');if(tries>=2)end();});
@@ -185,7 +185,7 @@ const KIND={
       const svg=(r,ri,minW)=>staffSVG(r.map((n,j)=>Object.assign({},n,{bar:j<r.length-1?n.bar:0})),{time:ri===0,end:ri===rows.length-1,minW,fill:1});
       const maxW=Math.max(...rows.map((r,ri)=>+svg(r,ri).match(/data-w="([\d.]+)"/)[1]));
       card.innerHTML=rows.map((r,ri)=>svg(r,ri,maxW)).join('')+`<div class="qq">נַגֵּן אֶת הַתָּוִים לְפִי הַסֵּדֶר, מִשְּׂמֹאל לְיָמִין ➡️</div>`;};
-    draw();O.sayNow='נגן את התווים לפי הסדר, משמאל לימין.';let HB=null;
+    draw();O.sayNow='נַגֵּן אֶת הַתָּוִים לְפִי הַסֵּדֶר, מִשְּׂמֹאל לְיָמִין.';let HB=null;
     const tune=()=>{let t0=.5;notes.forEach(n=>{play(midiOf(n.i),.4*BEATS[n.d],.8,t0);t0+=.42*BEATS[n.d];});};
     const kb=keyboard(60,q.names,(m,k)=>{play(m,.45);if(lock)return;const t=midiOf(notes[pos].i);
       if(m===t){flash(k,'ok');pos++;miss=0;kb.querySelectorAll('.show').forEach(x=>x.classList.remove('show'));
@@ -204,10 +204,10 @@ const KIND={
     const notes=pat.map((d,j)=>({i:0,d,k:j,beam:d==='e'?(on[j]%1===0&&pat[j+1]==='e'?'s':on[j]%1?'e':0):0}));
     const card=h('div','prq tqc',`${staffSVG(notes,{one:true,time:true,end:true,cls:'m2rhy'})}<div class="qq">לְחַץ "הַתְחֵל". קֹדֶם תִּשְׁמַע אֶת הַקֶּצֶב, אַחַר כָּךְ תּוֹפֵף אוֹתוֹ.</div>`);
     const msg=h('div','lcap m2msg','');const dr=h('button','drum m2drum','🥁');const go=h('button','bigbtn',ICON.play+'<span>הַתְחֵל</span>');
-    wrap.append(card,msg,dr,go);O.sayNow='לחץ התחל. קודם תשמע את הקצב, אחר כך תופף אותו.';
+    wrap.append(card,msg,dr,go);O.sayNow='לְחַץ הַתְחֵל. קֹדֶם תִּשְׁמַע אֶת הַקֶּצֶב, אַחַר כָּךְ תּוֹפֵף אוֹתוֹ.';
     const lit=j=>{const g=card.querySelector(`.m2n[data-k="${j}"]`);if(g){g.classList.add('now');setTimeout(()=>g.classList.remove('now'),D(beat*BEATS[pat[j]]*.8));}};
     const hit=()=>{dr.classList.remove('hit');void dr.offsetWidth;dr.classList.add('hit');drum();if(phase==='tap')taps.push(performance.now());};
-    dr.onclick=hit;T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();hit();}});
+    dr.onclick=hit;T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();if(!e.repeat)hit();}});
     const later=(f,ms)=>T.stay(wrap,f,D(ms));/* #1444 the beats stop when he leaves the screen */
     const judge=()=>{phase='idle';const tol=window.__fast?60:200;const used=new Set();let hits=0;
       on.forEach(o=>{const at=t0+o*D(beat);const k=taps.findIndex((t,j)=>!used.has(j)&&Math.abs(t-at)<tol);if(k>=0){used.add(k);hits++;}});
@@ -225,7 +225,7 @@ const KIND={
     const card=h('div','prq tqc',`<div class="m2ear">👏</div><div class="qq">הַקְשֵׁב לַקֶּצֶב, וְתוֹפֵף אוֹתוֹ בְּדִיּוּק כָּךְ.</div>`);
     const again=h('button','hintbtn',ICON.redo+'<span>שׁוּב</span>');card.appendChild(again);
     const dots=h('div','m2dots',on.map(()=>'<i></i>').join(''));const msg=h('div','lcap m2msg','');const dr=h('button','drum m2drum m2big','🥁');
-    wrap.append(card,dots,msg,dr);O.sayNow='הקשב לקצב, ותופף אותו בדיוק כך.';
+    wrap.append(card,dots,msg,dr);O.sayNow='הַקְשֵׁב לַקֶּצֶב, וְתוֹפֵף אוֹתוֹ בְּדִיּוּק כָּךְ.';
     const later=(f,ms)=>T.stay(wrap,f,D(ms));/* #1444 the beats stop when he leaves the screen */
     const bump=()=>{dr.classList.remove('hit');void dr.offsetWidth;dr.classList.add('hit');drum();};
     const dot=(j,c)=>{const d=dots.children[j];if(d)d.className=c||'';};
@@ -239,12 +239,12 @@ const KIND={
     /* t: the tap time (ms), for the tests; a real tap uses the clock */
     const hit=t=>{bump();if(phase!=='tap')return;taps.push(t==null?performance.now():t);dot(taps.length-1,'ok');clearTimeout(idle);
       if(taps.length>=on.length)judge();else if(t==null)idle=T.stay(wrap,judge,D(3*beat));};
-    dr.onclick=()=>hit();again.onclick=()=>{if(phase==='tap')demo();};T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();hit();}});
+    dr.onclick=()=>hit();again.onclick=()=>{if(phase==='tap')demo();};T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();if(!e.repeat)hit();}});
     later(demo,700);
     return {on,beat:D(beat),hit,get phase(){return phase;},solve:()=>{if(phase==='judge')return;phase='judge';clearTimeout(idle);msg.textContent='מְעֻלֶּה! בְּדִיּוּק בַּקֶּצֶב.';done(tries,!tries,dr);}};},
   /* #615 color memory: the colored keys light up and play a melody, the kid presses them in the same order */
   mem(q,wrap,done){const seq=q.seq,gap=650;let taps=[],err=0,phase='show';
-    const card=h('div','prq tqc',`<div class="qq">הִסְתַּכֵּל וְהַקְשֵׁב, וְאָז לְחַץ בְּאוֹתוֹ סֵדֶר.</div>`);wrap.appendChild(card);O.sayNow='הסתכל והקשב, ואז לחץ באותו סדר.';
+    const card=h('div','prq tqc',`<div class="qq">הִסְתַּכֵּל וְהַקְשֵׁב, וְאָז לְחַץ בְּאוֹתוֹ סֵדֶר.</div>`);wrap.appendChild(card);O.sayNow='הִסְתַּכֵּל וְהַקְשֵׁב, וְאָז לְחַץ בְּאוֹתוֹ סֵדֶר.';
     const pads=h('div','chs m2pads');MEMKEYS.forEach((st,k)=>{const b=h('button','m2pad','');b.style.background=NCOL[st];b.onclick=()=>press(k);pads.appendChild(b);});wrap.appendChild(pads);
     const later=(f,ms)=>T.stay(wrap,f,D(ms));/* #1444 the beats stop when he leaves the screen */
     const light=k=>{const b=pads.children[k];b.classList.remove('lit');void b.offsetWidth;b.classList.add('lit');play(midiOf(MEMKEYS[k]),.45);setTimeout(()=>b.classList.remove('lit'),D(400));};
@@ -256,7 +256,7 @@ const KIND={
     return {seq,get phase(){return phase;},get err(){return err;},ans:()=>phase==='tap'?seq[taps.length]:undefined,solve:()=>{if(phase!=='tap')return;while(phase==='tap')press(seq[taps.length]);}};},
   /* #615 my song: free play on big colored keys; after a few notes "listen" plays his song back, the keys lighting up */
   song(q,wrap,done){const KS=[0,1,2,4,5],notes=[];let lock=false;
-    const card=h('div','prq tqc',`<div class="qq">נַגֵּן מָה שֶׁבָּא לְךָ, וְאָז תִּשְׁמַע אֶת הַשִּׁיר שֶׁלְּךָ.</div>`);wrap.appendChild(card);O.sayNow='נגן מה שבא לך, ואז תשמע את השיר שלך.';
+    const card=h('div','prq tqc',`<div class="qq">נַגֵּן מָה שֶׁבָּא לְךָ, וְאָז תִּשְׁמַע אֶת הַשִּׁיר שֶׁלְּךָ.</div>`);wrap.appendChild(card);O.sayNow='נַגֵּן מָה שֶׁבָּא לְךָ, וְאָז תִּשְׁמַע אֶת הַשִּׁיר שֶׁלְּךָ.';
     const pads=h('div','m2pads m2song');KS.forEach((st,k)=>{const b=h('button','m2pad','');b.style.background=NCOL[st];b.onclick=()=>tap(k);pads.appendChild(b);});
     const go=h('button','bigbtn m2listen',ICON.play+'<span>הַשִּׁיר שֶׁלִּי</span>');go.hidden=true;wrap.append(pads,go);
     const light=k=>{const b=pads.children[k];b.classList.remove('lit');void b.offsetWidth;b.classList.add('lit');setTimeout(()=>b.classList.remove('lit'),D(300));};
@@ -295,11 +295,11 @@ function readQs(){const L0=READ[ST().read-1];const qs=[];let last=null;
 function earQs(){const kind=EAR[ST().ear-1];const qs=[];
   for(let n=0;n<QN;n++){
     if(kind==='hl-big'||kind==='hl-small'){const a=rand(60,67);const b=a+(Math.random()<.5?-1:1)*rand(...EARGAP[kind]);const opts=['גָּבוֹהַּ יוֹתֵר ⬆️','נָמוּךְ יוֹתֵר ⬇️'];
-      qs.push({k:'choice',pr:`<div class="m2ear">🎵 🎵</div><div class="qq">הַקְשֵׁב לִשְׁנֵי צְלִילִים. הַשֵּׁנִי גָּבוֹהַּ יוֹתֵר אוֹ נָמוּךְ יוֹתֵר?</div>`,opts,ans:b>a?0:1,explain:b>a?HM.hi:HM.lo,clue:()=>{play(a,.6);play(b,.6,1,1.4);return HM.hlClue;},play:()=>{play(a,.6);play(b,.6,1,.8);},auto:1,playLbl:'שׁוּב',say:'הקשב לשני צלילים. השני גבוה יותר או נמוך יותר?',a,b});}
+      qs.push({k:'choice',pr:`<div class="m2ear">🎵 🎵</div><div class="qq">הַקְשֵׁב לִשְׁנֵי צְלִילִים. הַשֵּׁנִי גָּבוֹהַּ יוֹתֵר אוֹ נָמוּךְ יוֹתֵר?</div>`,opts,ans:b>a?0:1,explain:b>a?HM.hi:HM.lo,clue:()=>{play(a,.6);play(b,.6,1,1.4);return HM.hlClue;},play:()=>{play(a,.6);play(b,.6,1,.8);},auto:1,playLbl:'שׁוּב',say:'הַקְשֵׁב לִשְׁנֵי צְלִילִים. הַשֵּׁנִי גָּבוֹהַּ יוֹתֵר אוֹ נָמוּךְ יוֹתֵר?',a,b});}
     else if(kind==='same'){const a=rand(60,69);const same=n%2===0?Math.random()<.5:Math.random()<.5;const b=same?a:a+(Math.random()<.5?-1:1)*rand(2,5);const opts=['אוֹתוֹ צְלִיל','צְלִיל אַחֵר'];
-      qs.push({k:'choice',pr:`<div class="m2ear">🎵 🎵</div><div class="qq">הַקְשֵׁב לִשְׁנֵי צְלִילִים. אוֹתוֹ צְלִיל אוֹ צְלִיל אַחֵר?</div>`,opts,ans:same?0:1,explain:same?HM.same:HM.diff,clue:()=>{play(a,.6);play(b,.6,1,1.4);return HM.sameClue;},play:()=>{play(a,.6);play(b,.6,1,.8);},auto:1,playLbl:'שׁוּב',say:'הקשב לשני צלילים. אותו צליל או צליל אחר?',a,b});}
+      qs.push({k:'choice',pr:`<div class="m2ear">🎵 🎵</div><div class="qq">הַקְשֵׁב לִשְׁנֵי צְלִילִים. אוֹתוֹ צְלִיל אוֹ צְלִיל אַחֵר?</div>`,opts,ans:same?0:1,explain:same?HM.same:HM.diff,clue:()=>{play(a,.6);play(b,.6,1,1.4);return HM.sameClue;},play:()=>{play(a,.6);play(b,.6,1,.8);},auto:1,playLbl:'שׁוּב',say:'הַקְשֵׁב לִשְׁנֵי צְלִילִים. אוֹתוֹ צְלִיל אוֹ צְלִיל אַחֵר?',a,b});}
     else{const pool=kind==='which2'?[0,4]:[0,2,4];const x=pick(pool);const opts=pool.map(i=>noteBtn(i));
-      qs.push({k:'choice',pr:`<div class="m2ear">🎹</div><div class="qq">קֹדֶם דּוֹ, וְאַחֲרָיו תָּו סוֹדִי. אֵיזֶה תָּו הוּא?</div>`,opts,ans:pool.indexOf(x),cls:'m2pic',explain:countUp(x),clue:pool.length<3?()=>{play(60,.6);play(midiOf(x),.7,1,1.4);return HM.whClue;}:undefined,play:()=>{play(60,.6);play(midiOf(x),.7,1,1.1);},auto:1,playLbl:'שׁוּב',say:'קודם דו, ואחריו תו סודי. איזה תו הוא?',a:60,b:midiOf(x)});}}
+      qs.push({k:'choice',pr:`<div class="m2ear">🎹</div><div class="qq">קֹדֶם דּוֹ, וְאַחֲרָיו תָּו סוֹדִי. אֵיזֶה תָּו הוּא?</div>`,opts,ans:pool.indexOf(x),cls:'m2pic',explain:countUp(x),clue:pool.length<3?()=>{play(60,.6);play(midiOf(x),.7,1,1.4);return HM.whClue;}:undefined,play:()=>{play(60,.6);play(midiOf(x),.7,1,1.1);},auto:1,playLbl:'שׁוּב',say:'קֹדֶם דּוֹ, וְאַחֲרָיו תָּו סוֹדִי. אֵיזֶה תָּו הוּא?',a:60,b:midiOf(x)});}}
   return qs;}
 function rhyQs(){const L0=RHY[ST().rhy-1];const qs=[];
   for(let n=0;n<L0.nq;n++){const rv=rev('rhy'),L=rv?RHY[rv.lv[1]-1]:L0;const v=L.vals[n%L.vals.length];const byBeats=n>=L.vals.length;const opts=shuffle(L.vals.map(x=>byBeats?VALB[x]:VALN[x]));const right=byBeats?VALB[v]:VALN[v];
@@ -310,7 +310,7 @@ function rhyQs(){const L0=RHY[ST().rhy-1];const qs=[];
 const HLO=['<span class="m2pe">🐦</span><b>גָּבוֹהַּ</b>','<span class="m2pe">🐻</span><b>נָמוּךְ</b>'];
 function hlQs(){const lv=ST().hl;return Array.from({length:QN},()=>{const {a,b,hi}=hlPair(lv);
   return {k:'choice',pr:`<div class="m2ear">🎵 🎵</div><div class="qq">הַצְּלִיל הַשֵּׁנִי גָּבוֹהַּ כְּמוֹ צִפּוֹר, אוֹ נָמוּךְ כְּמוֹ דֹּב?</div>`,opts:HLO,ans:hi?0:1,cls:'m2pic m2hl',explain:hi?HM.hi:HM.lo,
-    clue:()=>{play(a,.6);play(b,.6,1,1.4);return HM.hlClue;},play:()=>{play(a,.6);play(b,.6,1,.8);},auto:1,playLbl:'שׁוּב',say:'הצליל השני גבוה כמו ציפור, או נמוך כמו דוב?',a,b};});}
+    clue:()=>{play(a,.6);play(b,.6,1,1.4);return HM.hlClue;},play:()=>{play(a,.6);play(b,.6,1,.8);},auto:1,playLbl:'שׁוּב',say:'הַצְּלִיל הַשֵּׁנִי גָּבוֹהַּ כְּמוֹ צִפּוֹר, אוֹ נָמוּךְ כְּמוֹ דֹּב?',a,b};});}
 function cpQs(){return shuffle(COPY[ST().cp-1].slice()).map(on=>({k:'copy',on}));}
 function memQs(){return memSeqs(ST().mem).map(seq=>({k:'mem',seq}));}
 function melQs(){const L=MEL[ST().mel-1];return L.songs.map(song=>({k:'melody',song,names:L.names,items:parseMel(song).length}));}

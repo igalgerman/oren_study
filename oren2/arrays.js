@@ -16,8 +16,8 @@ const ASKM='כַּמָּה נְקֻדּוֹת יֵשׁ בְּסַךְ הַכֹּ
 const LOOKM='כִּמְעַט! נִסְפֹּר שׁוּרָה אַחַר שׁוּרָה, וּנְנַסֶּה שׁוּב.',LOOKS='כִּמְעַט! נַחֲלֹק כּוֹכָב לְכָל קְבוּצָה, וּנְנַסֶּה שׁוּב.';
 const OKM='יָפֶה! כָּל הַשּׁוּרוֹת שָׁווֹת.',OKS='יָפֶה! כָּל הַקְּבוּצוֹת שָׁווֹת.',OKL='מַה שֶּׁנִּשְׁאַר בַּצַּד, זֶה בְּסֵדֶר גָּמוּר!';
 const DONE='כָּל הַתַּרְגִּילִים מְסֻדָּרִים! הַשּׁוּרוֹת וְהַקְּבוּצוֹת שָׁווֹת.',TITLE='שׁוּרוֹת וּקְבוּצוֹת',BTN='בְּדֹק';
-const HC='סְפֹר שׁוּרָה אַחַר שׁוּרָה.',HNM='כָּל שׁוּרָה שָׁווָה, אֶפְשָׁר לִסְפֹּר בִּדְלוּגִים.',HNS='נוֹתְנִים כּוֹכָב לְכָל קְבוּצָה, שׁוּב וָשׁוּב, עַד שֶׁאִי אֶפְשָׁר.';
-window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HNM,HNS]);
+const HC='סְפֹר שׁוּרָה אַחַר שׁוּרָה.',HCS='בְּכָל קְבוּצָה צָרִיךְ לִהְיוֹת אוֹתוֹ מִסְפַּר כּוֹכָבִים.',HNM='כָּל שׁוּרָה שָׁווָה, אֶפְשָׁר לִסְפֹּר בִּדְלוּגִים.',HNS='נוֹתְנִים כּוֹכָב לְכָל קְבוּצָה, שׁוּב וָשׁוּב, עַד שֶׁאִי אֶפְשָׁר.';
+window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HCS,HNM,HNS]);
 const TOT='בְּסַךְ הַכֹּל',EACHG='בְּכָל קְבוּצָה',LEFT='נִשְׁאֲרוּ';
 const rand=(a,b)=>O.rand(a,b);
 function one(lv,r,idx){
@@ -44,12 +44,12 @@ function shareH(groups,each,left){let s='<span class="argroups">';
   for(let g=0;g<groups;g++){s+='<span class="argroup">';for(let k=0;k<each;k++)s+=dot('');s+='</span>';}
   s+='</span>';if(left){s+='<span class="arleft">';for(let k=0;k<left;k++)s+=dot(' left');s+='</span>';}return s;}
 const sayN=n=>n+'.';
-const says=()=>[INTRO,ROWS,EACHROW,SHARE,GROUPS,ASKM,ASKS,ASKL,HOW,LOOKM,LOOKS,OKM,OKS,OKL,DONE,TITLE,BTN,HC,HNM,HNS,TOT,EACHG,LEFT,...Array.from({length:100},(_,k)=>sayN(k))];
+const says=()=>[INTRO,ROWS,EACHROW,SHARE,GROUPS,ASKM,ASKS,ASKL,HOW,LOOKM,LOOKS,OKM,OKS,OKL,DONE,TITLE,BTN,HC,HCS,HNM,HNS,TOT,EACHG,LEFT,...Array.from({length:100},(_,k)=>sayN(k))];
 function run(back){const LN=window.LEARN;let lv=1;
   if(LN&&LN.start)try{LN.setMax(SK,LEVELS);lv=LN.start(SK,1)|0||1;}catch(e){lv=1;}
   let HB=null;const sums=gen(lv);let i=0,err=0,gems=0,lock=false,missed=false,misses=0,t0=Date.now(),tv=0,ov=0;
   O.setScreen('sTal','sea',back);const s=$('#sTal');s.innerHTML='';
-  const wrap=h('div','arr');s.appendChild(wrap);
+  const wrap=h('div','arscr');s.appendChild(wrap);
   const stepper=(k,lab)=>`<div class="arstep" data-k="${k}"><span class="arlab">${lab}</span><button class="bigbtn arminus" aria-label="-">−</button><b class="arnum ltr">0</b><button class="bigbtn arplus" aria-label="+">+</button></div>`;
   wrap.innerHTML=`<div class="arq"></div><div class="arshow" data-stage="0"></div><div class="arsay"></div><div class="armine"></div><div class="arsteps">${stepper('t','')}${stepper('o',LEFT)}</div><button class="bigbtn archeck">${BTN}</button>`;
   const q=c=>wrap.querySelector(c),qq=q('.arq'),show=q('.arshow'),say=q('.arsay'),mine=q('.armine'),chk=q('.archeck');
@@ -71,7 +71,7 @@ function run(back){const LN=window.LEARN;let lv=1;
     const ask=c.op==='×'?ASKM:needLeft()?ASKL:ASKS;
     O.sayNow=(first?INTRO+SEP:'')+sayN(c.a)+SEP+(c.op==='×'?ROWS+SEP+sayN(c.b)+SEP+EACHROW:SHARE+SEP+sayN(c.b)+SEP+GROUPS)+SEP+ask+SEP+HOW;};
   const stage=n=>{const z=st();show.dataset.stage=String(n);show.dataset.kind=z.kind;show.innerHTML=picture(z);};
-  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>cur().op==='×'?HNM:HNS,answer:()=>{const z=st();if(!lock){note(false);setV(z.kind==='array'?z.res:z.each,z.left);}return `<b class="hq-a">${z.res}</b>`;}});}};
+  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>cur().op==='×'?HC:HCS,narrow:()=>cur().op==='×'?HNM:HNS,answer:()=>{const z=st();if(!lock){note(false);setV(z.kind==='array'?z.res:z.each,z.left);}return `<b class="hq-a">${z.res}</b>`;}});}};
   const finish=result=>{sayLine(DONE);
     T.stay(wrap,result,O.D(1500));};
   wrap.querySelectorAll('.arstep').forEach(x=>{const d=x.dataset.k==='t'?(a=>setV(tv+a,ov)):(a=>setV(tv,ov+a));x.querySelector('.arminus').onclick=()=>{if(!lock)d(-1);};x.querySelector('.arplus').onclick=()=>{if(!lock)d(1);};});

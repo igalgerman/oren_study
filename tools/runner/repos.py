@@ -2,10 +2,12 @@
 Every name comes from config.toml; no other source file hardcodes one (test_repos.py: test_no_hardcoded_repo).
 game_repo unset/empty = one-repo mode: the runner behaves as before (INFRA only)."""
 import threading
+import sys
 from pathlib import Path
 import localcfg   # #1837: config.toml + the owner's config.local.toml
 
 HERE = Path(__file__).resolve().parent
+sys.path.append(str(HERE.parent))   # tools/projects.py (#5832)
 
 def load(path=None):
     """-> {infra, game, data}; game/data '' when unset. A bare name gets the INFRA owner."""
@@ -26,17 +28,35 @@ def deploy_repo():
     #1375: GAME only once the cutover switch is on; before it GAME is an empty repo and INFRA still deploys."""
     return (GAME if ROUTE_GAME else "") or INFRA
 
+def extras():
+    """#5832: {repo: project name} of the projects added by tools/add_project.py that have their own repo (not INFRA, not GAME).
+    Read on each call: a new project needs no restart. Unreadable registry = none."""
+    try:
+        import projects
+        return {p["repo"]: n for n, p in projects.added().items() if p["repo"] not in (INFRA, GAME)}
+    except (ImportError, OSError, ValueError, KeyError): return {}
+
+def project_folder(repo, checkout="", cfg=None):
+    """#5832: the local checkout of an added project's repo: its `checkout`, else a folder named after the repo next to `main_checkout`."""
+    if checkout: return checkout
+    main = (localcfg.load_file(localcfg.CONFIG) if cfg is None else cfg).get("main_checkout", ".")
+    return str(Path(main).resolve().parent / repo.split("/")[-1])
+
 def both(infra=None, game=None):
-    """The repos a PR may live in, INFRA first ([INFRA] in one-repo mode)."""
+    """The repos a PR may live in, INFRA first ([INFRA] in one-repo mode), then the added projects' repos (#5832)."""
+    own = game is None and infra in (None, INFRA)      # an explicit other pair (tests of one-repo mode) gets no extras
     infra, game = INFRA if infra is None else infra, GAME if game is None else game
-    return [infra] + ([game] if game and game != infra else [])
+    return [infra] + ([game] if game and game != infra else []) + (list(extras()) if own else [])
 
 FLIPPED = "route-flipped"   # #793: set once the runner has turned a wrong route around
 
 def route(labels, game=None, infra=None):
-    """#793: the ONE routing rule -> the repo (INFRA or GAME name) a session for an issue works in.
-    `core` is always GAME; otherwise one label decides: `game` -> GAME, `infra` (or none) -> INFRA. One-repo mode (no GAME): INFRA."""
+    """#793: the ONE routing rule -> the repo (INFRA, GAME or an added project's) a session for an issue works in.
+    A `project:<name>` label of an added project (#5832) wins: its own repo. Else `core` is always GAME; otherwise one label decides: `game` -> GAME, `infra` (or none) -> INFRA. One-repo mode (no GAME): INFRA."""
     game, infra = GAME if game is None else game, INFRA if infra is None else infra
+    more = {f"project:{n}": r for r, n in extras().items()}       # #5832: an added project's task goes to its repo
+    for l in labels or ():
+        if l in more: return more[l]
     if not ROUTE_GAME: game = ""   # #1122: before the cutover switch every issue (core too) starts in INFRA
     labels = set(labels or ())
     return game if game and ("core" in labels or "game" in labels) else infra
@@ -47,6 +67,7 @@ def flip_route(labels, game=None, infra=None):
     game = GAME if game is None else game
     labels = set(labels or ())
     if not game or not ROUTE_GAME or FLIPPED in labels: return None
+    if route(labels, game, infra) in extras(): return None        # #5832: a project task has one repo
     if "core" in labels: return None
     to_game = route(labels, game, infra) != game
     return ([FLIPPED, "game" if to_game else "infra"], ["infra" if to_game else "game"])

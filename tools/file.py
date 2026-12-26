@@ -53,7 +53,7 @@ def _fields(**kv): return [x for k, v in kv.items() for x in ("-f", f"{k}={v}")]
 def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), creator_name="agent", drop=()):
     """#1448: REST only (`gh api`): a cloud session has no GraphQL, so no `gh issue create` / `gh pr create` porcelain.
     cmd creates the issue/PR; a PR takes its labels through the issues API afterwards (label_args)."""
-    pr = P.get(project, reg); repo = pr["repo"]
+    pr = P.get(project, reg); repo = pr["repo"] if kind == "pr" else P.issue_repo(project, reg)   # #5832
     lab = [l for l in dict.fromkeys([*pr.get("labels", []), *labels, *(["question"] if kind == "question" else [])]) if l not in drop]   # drop: standard labels the caller takes off (#4343)
     if kind == "issue":
         lab = with_defaults(lab, paths, labels)
@@ -224,7 +224,7 @@ def main(argv=None):
     o = a.parse_args(argv)
     if o.kind == "comment":
         if not o.issue or not o.body.strip(): print("comment needs --issue N and --body", file=sys.stderr); return 2
-        repo = P.get(resolve(o.project, o.path)[0])["repo"]
+        repo = P.issue_repo(resolve(o.project, o.path)[0])
         cmd = ["api", "-X", "POST", f"repos/{repo}/issues/{o.issue}/comments", *_fields(body=o.body)]
         if o.dry_run: print(scrub.scrub(json.dumps({"repo": repo, "issue": o.issue, "body": o.body}, ensure_ascii=False))); return 0
         q = queue({"args": cmd, "repo": repo, "comment": {"n": o.issue, "body": o.body}}, o.wait)
