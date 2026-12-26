@@ -40,12 +40,12 @@ def _append(row, runs=None):
         return True
     except (OSError, ValueError, TypeError): return False
 
-def note(pr, head, n, model, effort, how, since=None, runs=None):
+def note(pr, head, n, model, effort, how, since=None, runs=None, arm=""):
     """A cloud review was started by this runner (how = hand | gap | lane) for `head` of PR `pr` with model + effort. since = ISO UTC start (default now).
     No head or model = nothing to log later (False). Never raises."""
     if not head or not model or not effort: return False
     since = since or iso()
-    return _append({"id": f"{pr}:{head}:{since}:{how}", "pr": int(pr), "head": head, "n": n, "model": model, "effort": effort, "how": how, "since": since}, runs)
+    return _append({"id": f"{pr}:{head}:{since}:{how}", "pr": int(pr), "head": head, "n": n, "model": model, "effort": effort, "how": how, "since": since, **({"arm": arm} if arm else {})}, runs)      # #5615: arm = the trial half, for the review_log row
 
 def pending(runs=None):
     """The noted starts whose verdict is not logged yet."""
@@ -97,7 +97,7 @@ def settle(pr, comments, head_now="", runs=None):
             if named is not None:
                 if not named or not st["head"].lower().startswith(named): continue        # it names another (or only an earlier) head
             elif head_now and head_now != st["head"]: continue                           # the head moved since the start: not this head's review
-            if not review_log.record(st["pr"], st["head"], st["model"], st["effort"], "review", kind, runs, task=st.get("n")): continue
+            if not review_log.record(st["pr"], st["head"], st["model"], st["effort"], "review", kind, runs, task=st.get("n"), arm=st.get("arm", "")): continue
             used.add(key); wrote += 1
             _append({"done": st["id"], "pr": st["pr"], "logged": True, "comment": key}, runs)
             break
