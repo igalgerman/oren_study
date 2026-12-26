@@ -500,6 +500,7 @@ local = true
 online = false                  # the online way: #5064
 five_hour_limit = 0
 week_aim = 50
+worker_share_pct = 25           # #6176: percent of suitable normal starts offered to Codex while behind its week pace
 stop_pct = 50                   # was 75 (#4152)
 limit_pct = 60                  # was 80 (#4152)
 roles = ["worker", "approver", "groomer", "checkers"]      # no reviews and no tester runs yet: its Windows user has no git, no Node and no browser. The last three: one model call each (codex_call.py, #6180)
