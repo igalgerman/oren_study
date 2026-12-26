@@ -384,6 +384,63 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
   // parent info
   const sk = await p.evaluate(() => window.MUSIC2.skills());
   ok('parent skills: קריאת תווים / שמיעה / קצב with stars and level', sk.map(s => s.name).join() === 'קריאת תווים,שמיעה,קצב' && sk.every(s => s.plays > 0 && s.level >= 1), JSON.stringify(sk));
+  // Keep the tap window open while Playwright sends real key and pointer input.
+  await p.clock.install({ time: new Date('2026-03-02T10:00:00') });
+  await p.clock.pauseAt(new Date('2026-03-02T10:00:01'));
+  const hold = async key => {
+    for (let k = 0; k < 4; k++) await p.keyboard.down(key);
+    await p.keyboard.up(key);
+  };
+  const drum = p.locator('#sTal .m2drum');
+  const inputs = [
+    ['held Enter', () => hold('Enter')],
+    ['separate Enter presses', () => p.keyboard.press('Enter')],
+    ['held Space', () => hold('Space')],
+    ['pointer', () => L.variant === 'phone' ? drum.tap({ force: true }) : drum.click({ force: true })],
+  ];
+  for (const [game, id] of [['tap', 'mus2-rhythm'], ['copy', 'mus3-copy']]) {
+    for (const [label, input] of inputs) {
+      await p.evaluate(id => {
+        document.querySelector('#ov').hidden = true;
+        window.__lessons = false;
+        window.MUSIC2.setLevel('rhy', 3);
+        window.TAL.ACT[id].run(() => {});
+      }, id);
+      if (game === 'tap') {
+        for (let k = 0; k < 3; k++) {
+          await p.clock.runFor(50);
+          await p.evaluate(() => {
+            const q = window.__quiz;
+            q.wrap.querySelector('.chs').children[q.ans].click();
+          });
+          await p.clock.runFor(150);
+        }
+        await p.evaluate(() => document.querySelector('#sTal .bigbtn').click());
+        await p.clock.runFor(501);
+      } else {
+        await p.clock.runFor(400);
+      }
+      const offsets = await p.evaluate(game => {
+        const cur = window.MUSIC2.cur;
+        if (game === 'copy') return cur.on.map(o => o * cur.beat);
+        const beats = { w: 4, h: 2, q: 1, e: .5 };
+        let onset = 0;
+        return cur.pat.map(note => {
+          const offset = onset * window.OREN.D(60 / 72 * 1000);
+          onset += beats[note];
+          return offset;
+        });
+      }, game);
+      await drum.focus();
+      for (let k = 0; k < offsets.length; k++) {
+        if (k) await p.clock.runFor(offsets[k] - offsets[k - 1]);
+        await input();
+      }
+      if (game === 'tap') await p.clock.runFor(760 - 501 - offsets.at(-1));
+      const feedback = await p.locator('#sTal .m2msg').textContent();
+      ok(`#6230 ${game}: ${label} counts as one tap per beat`, feedback.includes('מְעֻלֶּה'), feedback);
+    }
+  }
   ok('no JS errors', errs.length === 0, errs.slice(0, 5).join(' | '));
   await b.close(); L.finish('music2', res);
 })();

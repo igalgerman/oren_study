@@ -36,7 +36,8 @@ function leaveRound(why,keep){if(!AT)return;const a=AT;if(!a.left&&O.track)O.tra
 function stopRound(why){
   if(!AT)return;
   const box=AT.box;
-  leaveRound(why);
+  // Normal completion clears the round without logging a departure.
+  if(why)leaveRound(why);else AT=null;
   if(cur)cur.stop();
   cur=null;
   T.setKey(null);
@@ -54,7 +55,7 @@ function frame(id,title){const gm=G(id);subRound();O.setScreen('sTal','final',()
   AT={id,box,t:Date.now(),pz0:O.evPz?O.evPz():0};
   const top=h('div','gtop',`<div class="rule">${title||''}</div><div class="gstat"><span class="sc">⭐ <b>0</b></span><span class="tm"></span></div>`);
   const field=h('div','field');box.append(top,field);s.appendChild(box);
-  return {box,top,field,rule:(html,say)=>{top.querySelector('.rule').innerHTML=html;top.querySelector('.rule').classList.remove('pulse');void top.offsetWidth;top.querySelector('.rule').classList.add('pulse');if(say)O.say(say);},
+  return {box,top,field,complete:()=>{if(AT&&AT.box===box)stopRound();},rule:(html,say)=>{top.querySelector('.rule').innerHTML=html;top.querySelector('.rule').classList.remove('pulse');void top.offsetWidth;top.querySelector('.rule').classList.add('pulse');if(say)O.say(say);},
     score:v=>{top.querySelector('.sc b').textContent=v;},time:t=>{top.querySelector('.tm').textContent=t;}};}
 function countdown(F,go){const c=h('div','cdown');F.field.appendChild(c);let n=3;const tick=()=>{if(!c.isConnected)return;if(n>0){c.textContent=n;c.classList.remove('pop');void c.offsetWidth;c.classList.add('pop');sfx.blip?sfx.blip():sfx.pop(1);n--;setTimeout(tick,D(650));}
   else{c.textContent='קָדִימָה!';c.classList.remove('pop');void c.offsetWidth;c.classList.add('pop');sfx.yes(2);setTimeout(()=>{if(!c.isConnected)return;c.remove();go();},D(550));}};tick();}
