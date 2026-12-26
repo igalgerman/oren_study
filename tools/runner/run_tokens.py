@@ -1,6 +1,6 @@
 """#2051: print the one line a cloud worker/reviewer puts in its comment: `TOKENS: input=N output=N cache_read=N` (numbers only, no text).
 Sums the usage of every assistant message (one count per message id) of THIS session's transcript (CLAUDE_CODE_SESSION_ID, found under
-~/.claude/projects) plus the transcripts of its sub-agents (<session>/subagents/*.jsonl). Without a session id it takes the newest main transcript
+~/.claude/projects or $CLAUDE_CONFIG_DIR/projects) plus the transcripts of its sub-agents (<session>/subagents/*.jsonl). Without a session id it takes the newest main transcript
 (never a sub-agent file). Zeros when nothing is found.
 #5110: ` model=<full id>` of the main session's newest message is added when the transcript names it.
 Usage: python3 run_tokens.py [transcript.jsonl]
@@ -25,17 +25,22 @@ def sum_usage(*paths):
             "output": sum(n(u, "output_tokens") for u in seen.values()),
             "cache_read": sum(n(u, "cache_read_input_tokens") for u in seen.values())}
 
-def _root(root=None): return Path(root) if root else Path.home() / ".claude" / "projects"
+def _root(root=None):
+    config = os.environ.get("CLAUDE_CONFIG_DIR")
+    return Path(root) if root else (Path(config).expanduser() if config else Path.home() / ".claude") / "projects"
 
 def newest(root=None):
     """the newest MAIN transcript (a sub-agent file under <session>/subagents/ is never the answer)."""
     files = [f for f in _root(root).glob("*/*.jsonl")]
     return max(files, key=lambda f: f.stat().st_mtime) if files else None
 
+def transcript_files(main):
+    return [main, *sorted((main.parent / main.stem / "subagents").glob("*.jsonl"))] if main else []
+
 def session_files(root, sid):
     """the transcript of session `sid` and its sub-agent transcripts ([] when the session is not found)."""
     main = next(iter(sorted(_root(root).glob(f"*/{sid}.jsonl"))), None) if sid else None
-    return [main, *sorted((main.parent / main.stem / "subagents").glob("*.jsonl"))] if main else []
+    return transcript_files(main)
 
 def main_model(path):
     """#5110: the full model id of the newest assistant message of a transcript ('' when none says one)."""
@@ -52,7 +57,12 @@ def main_model(path):
 
 def line(path=None, root=None, sid=None):
     sid = os.environ.get("CLAUDE_CODE_SESSION_ID", "") if sid is None else sid
-    files = [Path(path)] if path else session_files(root, sid) or ([newest(root)] if newest(root) else [])
+    if path:
+        files = transcript_files(Path(path))
+    elif sid:
+        files = session_files(root, sid)
+    else:
+        files = transcript_files(newest(root))
     t = sum_usage(*files)
     model = main_model(files[0]) if files else ""
     return f"TOKENS: input={t['input']} output={t['output']} cache_read={t['cache_read']}" + (f" model={model}" if model else "")
