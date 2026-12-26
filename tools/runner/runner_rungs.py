@@ -2,11 +2,11 @@
 runner.py re-exports every name here (`from runner_rungs import *`). Names the tests patch on runner (and runner's own config) are read
 through _R() at call time, so a fake set on runner reaches this code (test_runner_split.py checks it)."""
 import json, re, sys
-import causes, fast_path, owner_order, tester
+import causes, fast_path, owner_order, review_cut, tester
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['lane_a_cli', 'owner_order_tools', 'lane_of', 'priority_of', 'tier_of', 'OWNER_ORDER', 'queue_key', 'order_key', 'MODEL_IDS', '_MODEL_RANK', 'model_name', 'model_of', '_EFFORTS', 'raise_effort', 'effort_of', 'with_effort', 'STATUS_ROLES', 'floors', 'LADDER', 'OPUS_HIGH', '_rung_index', 'next_rung', 'concrete_fix', 'CONCRETE_MIN', 'fix_step_up_round', 'tester_model', 'fix_rung', 'apply_shift', 'smart_start', 'router', 'read_block_kind', 'restart_pick', 'read_rung', 'write_rung', 'rung_name', 'red_escalation', 'reviewer_model', 'RULE_FILES', 'RULE_DIRS', 'diff_files', 'rule_file', 'docs_only', 'review_plan', 'resolver_pick', 'label_pick']
+__all__ = ['lane_a_cli', 'owner_order_tools', 'lane_of', 'priority_of', 'tier_of', 'OWNER_ORDER', 'queue_key', 'order_key', 'MODEL_IDS', '_MODEL_RANK', 'model_name', 'model_of', '_EFFORTS', 'raise_effort', 'effort_of', 'with_effort', 'STATUS_ROLES', 'floors', 'LADDER', 'OPUS_HIGH', '_rung_index', 'next_rung', 'concrete_fix', 'CONCRETE_MIN', 'fix_step_up_round', 'tester_model', 'fix_rung', 'apply_shift', 'smart_start', 'router', 'read_block_kind', 'restart_pick', 'read_rung', 'write_rung', 'rung_name', 'red_escalation', 'reviewer_model', 'RULE_FILES', 'RULE_DIRS', 'diff_files', 'rule_file', 'docs_only', 'review_plan', 'one_context_block', 'resolver_pick', 'label_pick']
 
 def lane_a_cli(tools):
     """#1860: extra claude flags for a lane A run (after `--disallowedTools *DENY_TOOLS`): deny the write tools, load only Read/Grep/Glob/Bash."""
@@ -172,9 +172,9 @@ def smart_start(model, now=None, until=None, log=None):
     return "opus"
 
 def router():
-    """#5857: provider_run.py (and providers.py under it) as they are on disk now: a running lanes poller starts the next worker with a merged router fix,
+    """#5857: provider_run.py (and providers.py and harness.py under it) as they are on disk now: a running lanes poller starts the next worker with a merged router fix,
     without waiting for its own restart (25 Dec: the merged Opus fix was live, the poller still started Sonnet)."""
-    return _R().fresh_group([sys.modules["providers"], sys.modules["provider_run"]], _R().log_line)[-1]
+    return _R().fresh_group([sys.modules["harness"], sys.modules["providers"], sys.modules["provider_run"]], _R().log_line)[-1]
 
 def read_block_kind(n):
     """#3348: 'model' | 'wait' | None (the last run of n did not end blocked)."""
@@ -250,3 +250,14 @@ def review_plan(labels, title, diff, effort=None):
     tier_r = bool({"no-automerge", "owner-merge"} & set(labels))
     light = "canary" not in labels and not tier_r and docs_only(diff_files(diff))
     return {"model": model, "effort": effort, "why": why, "light": light, "polish": (title or "").startswith(_R().POLISH_TITLE)}
+
+def one_context_block(n, pr, plan):
+    """#4858 / #5615 (config review_one_context): '' = today's prompt (an even PR, a light review, the trial off). An odd PR: one context, the Acceptance list pasted. Never raises."""
+    R = _R()
+    if plan.get("light") or not review_cut.one_context(R.CFG, pr, R.RUNS): return ""
+    try:
+        import view
+        rc, out = R.gh("issue", "view", str(n), "--json", "number,title,body,author")
+        acc = view.acceptance(json.loads(out)) if rc == 0 and out.strip() else ""
+        return review_cut.one_context_text(acc, n, pr, R.cur_repo())
+    except Exception: return ""
