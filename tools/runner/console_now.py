@@ -92,7 +92,8 @@ def by_project_of(names, parts, b, cn):
         pn = lambda k: ((parts.get(k) or {}).get("by_project") or {}).get(nm) if parts else None
         out[nm] = {"working": run[nm] if cn.get("working") is not None else None, "can_start": pn("can_start") if cn.get("can_start") is not None else None, "waits_for_you": pn("waits_for_you"),
                    "blocked": pn("blocked"), "parked": pn("parked"), "prs": sum(1 for x in prs if isinstance(x, dict) and x.get("project") == nm) if prs is not None else None,
-                   "done_today": done.get(nm) if done else None, "needs_you": nq.get(nm) if nq else None}
+                   "done_today": done.get(nm) if done else None, "needs_you": nq.get(nm) if nq else None,
+                   "idle": sum(1 for r in b.get("running") or [] if isinstance(r, dict) and r.get("project") == nm and r.get("waits")) if cn.get("working") is not None else None}      # #5260 rows that only wait
     return out
 
 def who_of(w):

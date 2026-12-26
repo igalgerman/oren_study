@@ -33,6 +33,7 @@ VIEW_TAIL = 3000         # lines of stats.jsonl that the PC's panel gets (away_v
 WAIT_MIN = 180           # default time for the running work to end
 
 # What goes to the other machine: the factory's own state, so that work goes on there. Everything else in .runs stays: logs, caches, locks, process ids, what sessions printed.
+# The last block (#5260): guard marks and `already told` marks; without them the other machine repeats an alarm or its work. What stays, with the reason: STAYS in test_switch.py.
 ALLOW = tuple("runs/" + p for p in """
 roles/*-state.md inspector_queue.jsonl inspector_queue.pos inspector_notes.json msg_open.json asks.json ask_ledger.json intake_trace.json intake_tried.json intake_cap.json
 jobq/[0-9]*.json jobq/filed.json jobq/done.log lanes/[0-9]*.json
@@ -49,17 +50,27 @@ nightly.state.json trends.state.json observer.state.json ai_observer.state.json 
 [0-9]*/where [0-9]*/remote.json [0-9]*/record.json [0-9]*/answer.json [0-9]*/rung [0-9]*/rung.blocked [0-9]*/resume [0-9]*/stacked_on [0-9]*/tester_wait
 [0-9]*/post_pass [0-9]*/gate_wait_head [0-9]*/merge_ok_hold [0-9]*/core_wait [0-9]*/net_head [0-9]*/next_try.json [0-9]*/day_starts.json [0-9]*/model_starts.json
 [0-9]*/wait_checkpoint.json
-codex/approved-[0-9]*.json codex/fix*-[0-9]*.json codex/tested-[0-9]*.json codex/sessions/[0-9]*.json""".split())
+codex/approved-[0-9]*.json codex/fix*-[0-9]*.json codex/tested-[0-9]*.json codex/sessions/[0-9]*.json
+mirror.json split_flip.json deploy_go.json deploy_watch.json main_red.json main_idle.json pool_wait.json pool_wait.gate crash_issue.json name_redo.json close_by_symptom.json
+gate_unreadable.json actions_told.json automerge_check.json mergegap.json canary.json backoff.json cutover_watch.json move_check.json effort_trial.json fold_followups_undo.json
+alerts.json pending_alarms.json alarm_text.json idle_alarm.json zero_lanes.json lane_count.json progress_alarm.json finish_alarm.json stall_alarm.json startable_alarm.json gap_check.json sos.json sos_held.json
+usage_alarm.json usage_alarms.json usage_monitor.json usage_cuts.jsonl usage_prompt_last.json usage_report.json usage_review.json plan.json use_it_owner.json ramp_check.json lean_start.json
+gh_limited.json gh_budget_watch.json gh_gql_alarm.json gh_webhook.json interaction_limit.json repo_access.json cloud_probe.json desks_state.json models_seen.json findwork.json
+console_mirror.json console_msgs.json console_now.json console_probe.json console_state.json console_fastclose.json owner_count.json report_registry.json logkey_check.json
+dot_request_seen.json roy_push.json slack_state.json slack_cutover.json spam_seen.json msg_line.json parked-at.json value_gate.json skill_usage_state.json privacy_scrub.json
+script_gate_pending.json world_map_fail.json topics_notified.json inspector_queue.alarmed health/act.json handsend/[0-9]*.json reports/*.read acceptance_ask.txt observer.last ai_observer.last garden.last
+reviewer_eval.json review_trial.json rule_trial.json rule_acts.jsonl auto_wait_pr.json""".split())
 FILES = ("inspector_handoff", "executor_queue")         # single files outside .runs, by their settings key (their place differs per machine)
 # #5489: what lives only on a machine, outside .runs. Names under the private folder (~/.oren/); no key, no play data, not the list of the child's names.
 PRIVATE_HOME = ("roles/*.md", "relay/records.jsonl", "asks.json", "dot_tasks.json", "board_topics.json", "credit_budget.json", "api_credit.json",
                 "slack/private_channels", "d1_meter_tick.json", "owner_apply/audit.jsonl", "owner_apply/changed.json", "projects.local.toml", "private_projects.txt",
-                "ask_ledger.json", "intake_trace.json", "dot_reminders.json", "relay/askback.json", "audit/*.jsonl")
+                "ask_ledger.json", "intake_trace.json", "dot_reminders.json", "relay/askback.json", "audit/*.jsonl",
+                "audit/dot_exec_alarm.json", "d1_size_tick.json", "owner_auto/round.json", "owner_auto/asked.jsonl", "owner_auto/applied.jsonl",
+                "dot/relay_owner_order_used.json", "dot/relay_owner_order_count.json")      # #5260: marks of what was told, sent or used, no switch
 # #5551: the owner's word on what runs without asking him. The machine that ran decides: it replaces also a newer file, and one it does not have is removed.
 OWNER_WORD = ("owner_auto/approved.json", "owner_auto/self_managed.json", "owner_apply/approved.json")
 NAME_OK = backup.NAME_OK      # #5604: the one list of the exact keys that skip the name check, here both ways; the backup uses it too
 NOTES = (".md", ".txt", ".json", ".jsonl", ".csv")      # what counts as a report
-SECRET = backup.SECRET
 
 STEPS = ("check the setup of {dst}: programs, logins, terminal tool; no factory runs there; add it to the herdr app here",
          "freeze {src}: no new work starts, and wait for the running work to end",
@@ -142,6 +153,7 @@ class Machine:
         setup = ["powershell", "-NoProfile", "-File", str(TOOLS / "setup" / "setup.ps1"), "-Check"] if os.name == "nt" else ["bash", str(TOOLS / "setup" / "setup.sh"), "--check"]
         rc, out = self.R.run(setup, timeout=CALL_S // 2)
         lines = [l.strip() for l in out.splitlines()]
+        self.optional = [l.removeprefix("optional ") for l in lines if l.startswith("optional ")]      # #5260: named by the dry run, no reason to refuse
         bad = [l for l in lines if re.match(r"MISSING |- |(missing|empty) .*\(required\)", l)]
         bad = bad if rc else []
         if rc and not bad: bad = [f"the setup check failed (exit {rc})"]
@@ -152,7 +164,8 @@ class Machine:
 
 # ---------- one side ----------
 WORK = re.compile(r"(run|resolve|issue|review|test|intake|owner-task)(-|$)")
-STOP_NAMES, STOP_LOCKS = ("watchdog", "lanes", "governor"), ("watchdog", "slack_bridge", "recover")
+# lanes-b ... lanes-e: a new poller while a retired one still runs (runner.POLLER_NAMES)
+STOP_NAMES, STOP_LOCKS = re.compile(r"watchdog|lanes(-[a-z])?|governor"), ("watchdog", "slack_bridge", "recover")
 
 def _matches(key, patterns): return any(fnmatch.fnmatchcase(key, p) and key.count("/") == p.count("/") for p in patterns)
 def allowed(key, allow=ALLOW): return key in FILES or (".." not in key.split("/") and _matches(key, allow))
@@ -187,14 +200,20 @@ class Side:
         return out
 
     def _live(self): return [t for t in self.io.terminals() if t.get("state") == "live"]
-    def _factory(self): return [t for t in self._live() if recover.control_role(t) or t.get("name") in STOP_NAMES]
+    def _factory(self): return [t for t in self._live() if recover.control_role(t) or STOP_NAMES.fullmatch(t.get("name") or "")]
     def _ours(self): return {n: p for n, p in self._locks().items() if n in STOP_LOCKS}
 
-    def op_state(self): return {**F.moved_mark(self.runs), "active": bool(self._ours()) or any(not recover.shell_only(t) for t in self._factory())}
+    def op_state(self): return {**F.moved_mark(self.runs), "frozen": (self.runs / "frozen").exists(), "active": bool(self._ours()) or any(not recover.shell_only(t) for t in self._factory())}
 
-    def op_check(self): return {"missing": self.io.missing() + ([] if scrub.names() else ["the private names list is empty: files about the child cannot be told apart"])}
+    def op_check(self):
+        """-> {missing: [what stops the move], optional: [what a single tool lacks]}. A notes or reports place that is a git checkout is found here, before anything is stopped (#5260)."""
+        tops = [Path(t) for t in (getattr(self.io, a, None) for a in ("reports", "work")) if t]
+        return {"missing": self.io.missing() + ([] if scrub.names() else ["the private names list is empty: files about the child cannot be told apart"])
+                + [f"{t} is a git checkout: notes and reports are never copied into one" for t in tops if (t / ".git").exists()], "optional": getattr(self.io, "optional", [])}
 
-    def op_freeze(self): self.runs.mkdir(parents=True, exist_ok=True); (self.runs / "frozen").touch()
+    def op_freeze(self):
+        """-> True when it was frozen already."""
+        flag = self.runs / "frozen"; was = flag.exists(); self.runs.mkdir(parents=True, exist_ok=True); flag.touch(); return was
     def op_unfreeze(self): F.unfreeze(self.runs)
 
     def op_running(self):
@@ -279,16 +298,26 @@ class Side:
             if at and at[1].is_file() and at[1].resolve() not in own and at[1].resolve().is_relative_to(at[0].resolve()): out[key] = at      # no link that leads out
         return out
 
+    def _fetch(self, p):
+        """-> (time, bytes), or None: gone since it was listed (a job that was just done, #5604). Windows refuses a file that is being deleted: one more look (#5260)."""
+        for last in (False, True):
+            try: return p.stat().st_mtime, p.read_bytes()
+            except FileNotFoundError: return None
+            except PermissionError:
+                if last: raise
+                self.io.sleep(1)
+
     def op_read(self):
         """-> {files: {key: [text in base64, time]}, left: {key: why}}. The backup's rules (tools/backup) judge path and content of every file."""
         names, files, left = scrub.names(), {}, {}
         if not names: raise Failed(f"{self.name}: the private names list is empty, so nothing is copied")
         tracked = {k: (self.runs if k.startswith("runs/") else p, p) for k, p in self._tracked().items()}
         for key, (top, p) in {**tracked, **self._private()}.items():
-            try: at, data = p.stat().st_mtime, p.read_bytes()
-            except FileNotFoundError: continue      # #5604: gone since it was listed (a job that was just done): nothing to copy
-            why = backup.by_path(p.resolve(), top.resolve()) or backup.by_content(data, b"", [] if key in NAME_OK else names)
-            if not why and SECRET.search(backup.decode(data)): why = "looks like a secret"
+            got = self._fetch(p)
+            if got is None: continue      # nothing to copy
+            at, data = got
+            why = backup.by_path(p.resolve(), top.resolve()) or backup.by_rules(data, b"", names, key in NAME_OK)
+            if not why and backup.SECRET.search(backup.decode(data)): why = "looks like a secret"
             if why: left[key] = why
             else: files[key] = [base64.b64encode(data).decode(), at]
         return {"files": files, "left": left, "notes": self._own_settings()}
@@ -302,10 +331,11 @@ class Side:
         if not isinstance(table, dict) or not table: return []
         return [f"does not move: [role_routing] of {self.name}'s own {localcfg.LOCAL} (" + ", ".join(f'{k}="{v}"' for k, v in sorted(table.items())) + "); set it on the other machine too if wanted"]
 
-    def op_write(self, files, frm):
+    def op_write(self, files, frm, left=()):
         """The other side's state replaces ours: a file that ended there must not live on here. A file that we leave out of
-        a copy stays: the other side never had it, so its absence there says nothing. What was here is kept once, in .runs/before_move.
-        A private file (#5489) is never deleted, and replaces only an older one; the owner's word (OWNER_WORD) is as the state."""
+        a copy stays: the other side never had it, so its absence there says nothing. So does our copy of a file that the other side has but left out
+        (`left`, its keys, #5260). What was here is kept once, in .runs/before_move.
+        A private file (#5489) is never deleted, and replaces only an older one; the owner's word (OWNER_WORD) is as the state, but `left` does not keep it."""
         private = {k: self._private_path(k) for k in files if k.split("/")[0] in ("home", "reports", "work", "memory")}
         bad = [k for k in files if not (private[k] if k in private else allowed(k, self.allow)) or (k in FILES and k not in self.io.files)]
         if bad or not files: raise Failed(f"{self.name}: refused the copy: " + (f"not on the allow list: {bad[0]}" if bad else "it is empty"))
@@ -317,7 +347,7 @@ class Side:
         keep = self.runs / "before_move"; shutil.rmtree(keep, ignore_errors=True)
         for key, p in self._tracked().items():
             (keep / key).parent.mkdir(parents=True, exist_ok=True); shutil.copy2(p, keep / key)
-            if key not in files and key not in stay: p.unlink()
+            if key not in files and key not in stay and key not in left: p.unlink()
         for key in (f"home/{rel}" for rel in OWNER_WORD):
             at = self._private_path(key)
             if at and key not in files and key not in stay and at[1].is_file():
@@ -393,6 +423,8 @@ def _call(argv, request, timeout=CALL_S):
     try: p = utf8run.run(list(map(str, argv)), input=json.dumps(request), capture_output=True, timeout=timeout)
     except subprocess.TimeoutExpired: return none(f"no answer in {timeout} s")
     except OSError as e: return none(f"cannot start: {e}")
+    for l in (p.stderr or "").splitlines():
+        if l.startswith(f"{request.get('op')}: "): print(l[:300], file=sys.stderr, flush=True)      # #5260: what the step there says of itself, also when it worked
     if p.returncode: return none(f"exit {p.returncode}: {((p.stderr or '').strip().splitlines() or [''])[-1][:200]}")
     answer = term_adapter.parse_json(p.stdout)
     if not isinstance(answer, dict) or not {"ok", "failed"} & set(answer): return none("the answer is not readable")
@@ -419,6 +451,8 @@ def _is_up(side):
     try: return side.do("up")
     except Failed: return False      # still starting, or one lost call
 
+FROZEN = "{} was frozen before the move: the move lifts that freeze, also when it fails; freeze again after it if wanted"      # #5260
+
 def move(src, dst, say, clock, sleep, wait_s, stopped=False):
     """Steps 2-6 (STEPS). stopped = src was stopped for this move before (a `back` that ended half way).
     Raises Failed after it put things back. dst is started only after src confirmed its stop; src again only after dst did, or was never asked to start."""
@@ -426,7 +460,8 @@ def move(src, dst, say, clock, sleep, wait_s, stopped=False):
     asked = False
     try:
         if not stopped:
-            step(2); src.do("freeze"); work = []
+            step(2); work = []
+            if src.do("freeze"): say(f"   {FROZEN.format(src.name)}")
             def ended(): work[:] = src.do("running"); return not work
             if not _until(ended, wait_s, clock, sleep): raise Failed(f"still running on {src.name} after {wait_s // 60} min: {', '.join(work)}")
             step(3); before = src.do("ask"); late = {}
@@ -438,7 +473,7 @@ def move(src, dst, say, clock, sleep, wait_s, stopped=False):
         step(5); got = src.do("read")
         for k, why in got["left"].items(): say(f"   left out, {why}: {backup.shown(k, scrub.names())}")
         for n in got.get("notes", []): say(f"   {n}")      # an older checkout on the other side sends none
-        say(f"   {dst.do('write', files=got['files'], frm=src.name)} files copied")
+        say(f"   {dst.do('write', files=got['files'], frm=src.name, left=list(got['left']))} files copied")
         step(6); src.do("leave"); asked = True; note = dst.do("start")
         if note: say(f"   {dst.name}: {note}")
         if not _until(lambda: _is_up(dst), START_S, clock, sleep): raise Failed(f"{dst.name} did not come up in {START_S // 60} min")
@@ -464,8 +499,8 @@ def _put_back(src, dst, stopped, asked, clock, sleep):
 # ---------- the commands ----------
 SPLIT = "the settings give role groups to machines ([groups], #5323): the whole move is for a factory that is not split. Go back to not split first (docs/setup.md, the factory over machines)"
 
-def problems(here, target, cfg, remote):
-    """Why the factory cannot move to `target` now. Reads only."""
+def problems(here, target, cfg, remote, say=print):
+    """Why the factory cannot move to `target` now. Reads only. say: gets what is only a note."""
     me, all_ = link.machines(cfg)
     if not me: return ["the settings name no second machine, or this_machine is not in [machines] (tools/runner/config.local.toml)"]
     if target == me or target not in all_: return [f"{target!r} is not another machine of the settings; there are: " + ", ".join(n for n in all_ if n != me)]
@@ -482,6 +517,7 @@ def problems(here, target, cfg, remote):
         there = remote(target)
         if there.do("state")["active"]: bad.append(f"{target}: a factory runs there already")      # its mark may name a machine the factory left since: it only says `off`
         got = there.do("check"); bad += [f"{target}: {m}" for m in got["missing"]]
+        for m in got.get("optional", []): say(f"NOTE {target}: {m}")
     except Failed as e: bad.append(str(e))
     return bad
 
@@ -489,18 +525,19 @@ def _steps(src, dst, say, first=1):
     for n, s in enumerate(STEPS[first - 1:], first): say(f"{n}. " + s.format(src=src, dst=dst))
 
 def to(here, target, cfg, remote, check=False, say=print, clock=time.time, sleep=time.sleep, wait_min=WAIT_MIN):
-    bad = problems(here, target, cfg, remote)
+    bad = problems(here, target, cfg, remote, say)
     if check:
         _steps(here.name, target, say)
         try:
             say("running here now: " + (", ".join(here.do("running")) or "nothing")); got = here.do("read")
+            if here.do("state")["frozen"]: say(FROZEN.format(here.name))
             say(f"to copy: {len(got['files'])} files, {sum(len(t) for t, _ in got['files'].values()) * 3 / 4e6:.1f} MB")
             for k, why in got["left"].items(): say(f"left out, {why}: {backup.shown(k, scrub.names())}")
             for n in got.get("notes", []): say(n)
         except Failed as e: say(str(e))
-        will = []; bad += window.register(cfg, here.io.hc, say, check=True, only=target, will=will)      # #5604: a list that fails is not `ready`
+        failed, will = window.register(cfg, here.io.hc, say, check=True, only=target); bad += failed      # #5604: a list that fails is not `ready`
         for todo in will: say(f"the move will do it: {todo}")
-    if not bad and not check: bad = window.register(cfg, here.io.hc, say, only=target)      # #5510: before the move: never a factory the owner cannot drive
+    if not bad and not check: bad = window.register(cfg, here.io.hc, say, only=target)[0]      # #5510: before the move: never a factory the owner cannot drive
     for b in bad: say(f"MISSING: {b}")
     if bad: say("not ready; nothing was changed"); return 1
     if check: say("ready; nothing was changed"); return 0
@@ -536,7 +573,9 @@ def back(here, cfg, remote, check=False, target_is_off=False, say=print, clock=t
         except Failed as e: why, answered = str(e), not isinstance(e, Unreachable)
     if st.get("to") not in (None, here.name): say(f"the factory went on from {away} to {st['to']}: run `back` on {away} first"); return 1
     if check:
-        if there and not why: _steps(away, here.name, say, 2)
+        if there and not why:
+            _steps(away, here.name, say, 2)
+            if st.get("frozen") and not st.get("to"): say(FROZEN.format(away))
         elif not why: say(f"start {here.name}: the move to {away} ended before {away} was started")
         else: say(f"MISSING: {why}. Only if you know that {away} is off: `back --target-is-off` starts {here.name} with its state from before the move")
         say("nothing was changed"); return 1 if why else 0
