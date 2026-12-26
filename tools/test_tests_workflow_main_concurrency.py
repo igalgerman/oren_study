@@ -16,12 +16,12 @@ assert re.search(r"cancel-in-progress:\s*\$\{\{\s*github.ref != 'refs/heads/main
 # --- simulation (#2328): 3 merges within 10 min must ALL keep their own tests run.
 # GitHub rule: per concurrency group at most 1 running + 1 pending; a newer run of the group cancels the PENDING one
 # (and the running one only when cancel-in-progress is true). The group and cancel-in-progress come from tests.yml itself.
-def expr(raw, sha, ref):
-    """Evaluates the `${{ ... }}` parts of a workflow value for a push to `ref` (only ==, !=, &&, ||, github.sha, github.ref)."""
+def expr(raw, sha, ref, draft=None):
+    """Evaluates the `${{ ... }}` parts of a workflow value for a push to `ref` (only ==, !=, &&, ||, true, github.sha, github.ref, the PR's draft flag)."""
     raw = re.sub(r"\s+#.*$", "", raw)
     def one(m):
-        e = m.group(1).replace("&&", " and ").replace("||", " or ").replace("github.sha", "SHA").replace("github.ref", "REF")
-        return str(eval(e, {"__builtins__": {}}, {"SHA": sha, "REF": ref}))
+        e = m.group(1).replace("&&", " and ").replace("||", " or ").replace("github.event.pull_request.draft", "DRAFT").replace("true", "True").replace("github.sha", "SHA").replace("github.ref", "REF")
+        return str(eval(e, {"__builtins__": {}}, {"SHA": sha, "REF": ref, "DRAFT": draft}))
     return re.sub(r"\$\{\{\s*(.*?)\s*\}\}", one, raw).strip()
 
 def simulate(txt, shas, ref="refs/heads/main", minutes_each=15):
@@ -58,4 +58,10 @@ assert old != txt and simulate(old, shas).get("s2") == "cancelled", "simulation 
 # a PR branch keeps ONE group per ref and cancels its older runs
 pr = simulate(txt, shas, ref="refs/pull/7/merge")
 assert list(pr.values()).count("success") == 1 and pr["s3"] == "success", "PR runs of one ref must cancel each other: " + str(pr)
+# #2468: marking a draft ready starts a second run on the SAME head. If it cancelled the draft run, that run's failed `tests-draft` would stay on the head for good
+# (the ready run reports `tests`), so the two never share a group; a newer push still cancels the older run of its own kind.
+G = lambda sha, draft: expr(group, sha, "refs/pull/7/merge", draft)
+assert G("s1", True) != G("s1", False), "the ready run must not cancel the draft run of the same head"
+assert G("s1", True) == G("s2", True) and G("s1", False) == G("s2", False), "a newer push cancels the older run"
+assert expr(group, "s1", "refs/heads/main") == "tests-s1", "main keeps its group per sha"
 print("ok")
