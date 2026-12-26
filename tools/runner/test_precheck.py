@@ -91,7 +91,8 @@ try:   # live state (#5019: the named checks by REST, prfake): pending -> waits 
         assert R.wait_tools_green(7, 5, sleep=sl.append, max_wait_s=120, step_s=60) == "timeout" and calls and sl == [60, 60]
     finally: R.ghcache.budget.level = ob
 finally: R.gh = orig
-assert src.index("def tests_gate") < src.index("wait_tools_green(n, pr, log=log, sleep=sleep, max_wait_s=max_wait_s)") < src.index("return precheck_text(n, pr, log)"), "#3676: the wait comes before the pre-check, both inside the tests gate"
+gate = open(os.path.join(os.path.dirname(R.__file__), "runner_gate.py"), encoding="utf-8").read()
+assert gate.index("R.wait_tools_green(n, pr, log=log, sleep=slept") < gate.index("return R.precheck_text(n, pr, log)") and "tests_gate(n, pr, log)" in src, "#3676: the wait comes before the pre-check, both inside the tests gate"
 for t in ("test_localcfg_readers", "test_no_gh_bypass", "test_quiet", "test_utf8run", "test_owner_scripts_flags"):
     assert t in R.ACCEPT, f"the worker prompt does not name {t}"
     assert any(os.path.exists(os.path.join(os.path.dirname(R.__file__), d, f"{t}.py")) for d in (".", "..")), f"{t} does not exist"

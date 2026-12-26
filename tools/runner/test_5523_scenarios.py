@@ -20,6 +20,7 @@ SCENARIOS += ("private_report",)      # #5945
 SCENARIOS += ("create_timeout",)      # #5596
 SCENARIOS += ("lost_timer",)      # #5858
 SCENARIOS += ("two_prs",)
+SCENARIOS += ("slow_budget_gate",)      # #5019
 SCENARIOS += ("poller_old_code",)      # #6209
 SCENARIOS += ("old_gh_checks",)
 SCENARIOS += ("owner_only_card",)      # #5680
@@ -66,7 +67,7 @@ class NoProcess:
 subprocess.run = lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, 1, "", "no processes in tests")
 subprocess.Popen = NoProcess
 
-import runner as R, watchdog as W, starts, ghcache, pc_down, provider_run
+import runner as R, watchdog as W, starts, ghcache, pc_down, provider_run, prfake
 starts.ON_LIMIT = None
 
 def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
@@ -721,6 +722,24 @@ def flicker_alarm():
         (R.RUNS / "usage_alarms.json").write_text(json.dumps({"active": ["IDLE" if hour % 2 else "STOPPED"]}), encoding="utf-8")
         W.gov_agent_tick()
     assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
+
+def slow_budget_gate():
+    """#5019 (24 Dec: #5749 #5721 #5789 #5688 blocked 'a test check is still running'): a slow GitHub budget refused the tests gate's reads and the wait took that
+    for green. The gate waits for the running check and then lets the review start: no Blocked."""
+    running = {"state": "OPEN", "labels": [{"name": "pack"}], "body": "Fixes #7", "mergeable": "MERGEABLE", "files": [],
+               "statusCheckRollup": [{"name": "tools", "workflowName": "tests", "status": "IN_PROGRESS", "conclusion": ""}]}
+    green = {**running, "statusCheckRollup": [{"name": "tools", "workflowName": "tests", "status": "COMPLETED", "conclusion": "SUCCESS"}]}
+    slept = []
+    fake = prfake.gh(lambda: green if slept else running)
+    def guarded(*a, **k):
+        if a and a[0] == "api":
+            ok, why = ghcache.read_allowed(["gh", *a], "owner")
+            if not ok: return 1, why
+        return fake(*a, **k)
+    R.gh = guarded
+    ghcache.budget.observe("owner", 1500, 5000)      # 30% left: slow
+    assert R.tests_gate(7, 5, sleep=slept.append, max_wait_s=1200) is None and len(slept) == 1, slept
+
 
 def long_pr_list():
     """#5930 (25 Dec): 30 unchanged open PRs, all re-read in one pass once older than 300 s: the merge step's 60 s ran out reading them, 4 passes merged nothing."""

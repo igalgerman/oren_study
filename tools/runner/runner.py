@@ -48,6 +48,7 @@ from runner_silent import *   # #5576: silent_action, push_silent, record_silenc
 from runner_stack import *   # #5066: note_stack, stacked_on, stack_note, stack_refusal, stack_wait, stack_waits
 from runner_resume import *   # #5149: pr_resume_info, carried_test; #5418: auto_resume, orphan_resumes
 from runner_spent import *   # #5047: spent_fresh, local_refuse, live_elsewhere, cache_fresh
+from runner_gate import *   # #5019: tests_gate, wait_tools_green
 from runner_ownerok import *   # #5429: gate_message, owner_allow, head_gate, pr_owner_gate
 from runner_tests_hold import *   # #5544: tests_wait, held_tests
 from runner_ci import *   # #5829: ci_verdict, ci_merge, parse_checks, pr_branch, run_branch, merge_only_done
@@ -3190,13 +3191,6 @@ def precheck_text(n, pr, log=None):
     except Exception as e:
         log_to(log, f"[runner] #1755 #{pr}: pre-check skipped: {e!r}"); return None
 
-def tests_gate(n, pr, log=None, sleep=None, max_wait_s=None):
-    """#3676 cheap gates first: no reviewer starts while a test check of the head is pending. -> the pre-check FIX text (a red check or a failed rule: back to the worker, no
-    review) or None (the tests are green: the review starts). Still pending after the wait -> TestsPending (#5544: held for the head, the review starts when the checks finish); nothing is ever reviewed on unknown-green tests."""
-    if wait_tools_green(n, pr, log=log, sleep=sleep, max_wait_s=max_wait_s) == "timeout":
-        raise TestsPending(f"the tests of PR #{pr} are still pending after the wait: no review is started (#3676)", pr)
-    return precheck_text(n, pr, log)
-
 _FLAKY_TRIED = set()          # (pr, head) already rerun once: a head gets ONE rerun
 
 def flaky_rerun(n, pr, names, log=None, sleep=None):
@@ -3289,32 +3283,6 @@ def rebuild_wait(n):
     if rc != 0 or not out.strip(): return None      # unreadable: no guess, the safe step
     names = [l.get("name") for l in json.loads(out).get("labels", [])]
     return {"kind": "parked_question" if "ready-for-human" in names else "idle_review", "model": reviewer_model(names), "state": {}}
-
-LOW_BUDGET_STEP = 5     # #5019: the tools wait polls this many times slower when the GitHub budget is low
-
-def wait_tools_green(n, pr, log=None, sleep=None, max_wait_s=None, step_s=60):
-    """#2061/#3676: the review does not start while a test check (precheck.TEST_CHECKS) of the head is pending. Re-reads the live state every step_s (config `precheck_wait_min`, default 20; 0 = off).
-    -> "green" (finished, or unreadable: the review starts as before) or "timeout" (still pending: tests_gate() refuses to start the review, #3676). A red check is item 1 of precheck_text."""
-    #5019: the wait reads the NAMED checks live by REST (pr_rest.view, as precheck_text does): the shared cache's `pr view` holds one nameless rollup
-    # state, which tests_pending cannot see as a running `tools` check, so the wait said green and the pre-check then blocked on the running check.
-    sleep = sleep or poll_sleep
-    max_wait_s = int(CFG.get("precheck_wait_min", 20)) * 60 if max_wait_s is None else max_wait_s
-    waited = 0
-    if max_wait_s: wait_note(n, "waiting_ci", "ci", {"pr": pr})      # #2471: waiting for the tools check
-    try:
-        while max_wait_s:
-            rc, out = pr_rest.view(pr, cur_repo(), ["statusCheckRollup"], lambda c: gh(*c[1:], log=log))
-            if rc or not (out or "").strip() or not precheck.tests_pending(json.loads(out)): return "green"
-            if waited >= max_wait_s:
-                log_to(log, f"[runner] #2061 #{pr}: tools check still pending after {waited // 60} min, the review starts"); return "timeout"
-            step = step_s if ghcache.budget.level() == "normal" else step_s * LOW_BUDGET_STEP   # #2162/#5019: below 40% budget it polls 5x slower (bounded reads), it still waits
-            step = min(step, max(max_wait_s - waited, step_s))
-            sleep(step); waited += step
-    except Exception as e:
-        log_to(log, f"[runner] #2061 #{pr}: tools wait skipped: {e!r}")
-    finally:
-        if max_wait_s: wait_done(n, {"type": "ci", "result": "done"})      # #2471
-    return "green"
 
 def pr_size(text):
     """Pure (#717): `gh pr view --json files` output -> {"lines": additions+deletions, "files": count}, the built index.html copies left out; {} when unreadable."""
@@ -3421,7 +3389,8 @@ class EndedMerged(Ended):
     """#1841: the worker's DONE names a PR that is already MERGED for this issue (or the issue is closed): done, not 'no open PR'."""
 
 class TestsPending(Blocked):
-    """#5544: the test checks of PR `pr` are still queued or running: a wait (tests_wait), never a block."""
+    """#5544: the test checks of PR `pr` are still queued or running: a wait (tests_wait), never a block.
+    #5019: tests_gate() (runner_gate.py) first waits again while its wait budget lasts."""
     def __init__(self, msg, pr=None):
         super().__init__(msg); self.pr = pr
 

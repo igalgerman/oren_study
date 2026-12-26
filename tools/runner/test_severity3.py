@@ -197,8 +197,10 @@ try:
     R.wait_tools_green = lambda *a, **k: "green"
     R.flaky_rerun = lambda n, pr, names, log=None: {"flaky": [], "real": list(names)}
     R.gh = prfake.gh(roll(tools="SUCCESS", tests=""))
-    try: R.tests_gate(7, 5); check(False, "a pending test check on the pre-check read must not start the review")
+    sl = []
+    try: R.tests_gate(7, 5, sleep=sl.append, max_wait_s=300); check(False, "a pending test check on the pre-check read must not start the review")
     except R.Blocked as e: check("pending" in str(e) or "running" in str(e), f"Blocked names the pending check: {e}")
+    check(sum(sl) == 300, f"#5019: it waited the whole window before Blocked: {sl}")
     R.gh = prfake.gh(roll(tools="SUCCESS", tests="SUCCESS", check="SUCCESS"))
     check(R.tests_gate(7, 5) is None, "all test checks green on the read: the review starts")
     R.gh = prfake.gh(roll(tools="FAILURE", tests=""))
