@@ -46,8 +46,8 @@ lessoncard-desktop 60       # #258 adds 10 more lessons (each: first time, tap t
 lessoncard-phone 60         # same file on the phone viewport
 parent-desktop 60          # #61 suggestions block (sample skills data per kind) added: ~19 s
 parent-phone 60            # same file on the phone viewport: ~18 s
-resume-desktop 60          # #44 reloads mid-level, mid-quiz and while paused + timed rounds paused 2 s + #6115 a skip kept over a reload (~6 s): ~43 s
-resume-phone 60            # same file on the phone viewport
+resume-desktop 75          # #44 reloads mid-level, mid-quiz and while paused + timed rounds paused 2 s + #6115 a skip kept over a reload (~6 s): 61-62 s in a CI shard
+resume-phone 75            # same file on the phone viewport
 build 90                  # #2372 +reward->build walk (~3 s); #64 building world: two viewports + 3 small pages, place/remove/unlock/merge/parent picture: ~15 s
 instructions-desktop 100   # every activity instruction (~50 s) + #266 the 21 choice screens (each clip in the pregen list) name their choices: ~75 s
 qa-fix-desktop 60          # #267 adds the hands-on checks (clock drag, pizza taps, carry/borrow board, times array) + #439 ten-frame lessons/hint/fill, coins, mistake hints (~4 s): ~19 s
