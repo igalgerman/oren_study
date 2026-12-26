@@ -43,8 +43,9 @@ def command(job, now):
     if job == "digest": return [sys.executable, str(TOOLS / "parent_digest.py"), "day", yesterday], None, ""
     if job == "health": return [sys.executable, str(TOOLS / "runner" / "game_health_tick.py"), "--force"], None, ""
     if job == "review":
-        import game_retro as G
-        return [sys.executable, str(TOOLS / "runner" / "game_retro.py"), "report", day(now)], None, G.drop_name(day(now))
+        import game_retro as G, israel_time
+        date = israel_time.now_il(G.slot_ts(now)).strftime("%Y-%m-%d")      # the day of its 23:30 slot, also when it runs late (#5260)
+        return [sys.executable, str(TOOLS / "runner" / "game_retro.py"), "report", date], None, G.drop_name(date)
     import game_health_weekly as W
     slot = W.slot_ts(now); date = W.IT.now_il(slot).strftime("%Y-%m-%d")
     return [sys.executable, str(TOOLS / "runner" / "game_health_weekly.py"), "report", W.week_of_slot(slot), date], None, W.drop_name(date)

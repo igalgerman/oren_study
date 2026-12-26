@@ -5,7 +5,7 @@ CLEAN = nothing modified in the last 24 h, and every git repo in the folder (the
 untracked files and nothing from HEAD or a local ref (branch, tag, stash) missing on the remotes (git must be able to say so). No `.git` anywhere = CLEAN.
 Registered worktrees are never touched. A `node_modules` junction / symlink is taken off alone, never followed (the real modules stay).
 Default --root = the folder of config.toml `worktree_prefix`; --checkout = this checkout (where `git worktree list` runs)."""
-import argparse, os, shutil, subprocess, sys, time
+import argparse, os, shutil, stat, subprocess, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import utf8run
@@ -37,11 +37,13 @@ def newest_mtime(d):
             except OSError: pass
     return best
 
+def bare(dirs, files): return "HEAD" in files and "objects" in dirs and "refs" in dirs
+
 def repos(d):
-    """Every folder under d (d included) that holds a `.git`; node_modules and links are not walked. An unreadable folder raises OSError."""
+    """Every folder under d (d included) that holds a `.git` or is a bare repo (#5260); node_modules and links are not walked. An unreadable folder raises OSError."""
     def fail(e): raise e
     for base, dirs, files in os.walk(d, onerror=fail):
-        if ".git" in dirs or ".git" in files: yield Path(base)
+        if ".git" in dirs or ".git" in files or bare(dirs, files): yield Path(base)
         dirs[:] = [x for x in dirs if x not in (".git", "node_modules") and not os.path.islink(os.path.join(base, x))]
 
 def verdict(d, now, run=git):
@@ -51,6 +53,7 @@ def verdict(d, now, run=git):
         age = now - newest_mtime(d)
         if age < RECENT_S: return False, f"modified {age / 3600:.1f} h ago"
         for r in repos(d):
+            if not (r / ".git").exists(): return False, "holds a bare repo"      # its branches are its own: git cannot say what is pushed
             # explicit flags: a repo / global setting (status.showUntrackedFiles=no) must not hide local-only files
             rc, st = run(r, "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")
             if rc: return False, "git cannot read it: " + st.strip()[:80]
@@ -85,7 +88,10 @@ def remove(d):
         if nm.is_symlink() or getattr(os.path, "isjunction", lambda p: False)(nm):
             try: os.rmdir(nm) if os.name == "nt" else nm.unlink()
             except OSError: return False
-    shutil.rmtree(d, ignore_errors=False)
+    def retry(fn, p, exc):      # #5260: Windows refuses to delete a read-only file (git's object files): clear the flag, once more
+        if not isinstance(exc, PermissionError) or fn not in (os.unlink, os.rmdir): raise exc
+        os.chmod(p, stat.S_IWRITE); fn(p)
+    shutil.rmtree(d, onexc=retry)
     return not Path(d).exists()
 
 def default_root():

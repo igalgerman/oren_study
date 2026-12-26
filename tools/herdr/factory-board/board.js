@@ -366,12 +366,12 @@ function workersSec(b, now) {
   return {
     title: 'עובדים עכשיו', num: known ? String(running) : '?', slots: { run: known ? Math.min(running - over, 8) : 0, over: known ? Math.min(over, Math.max(0, 8 - (running - over))) : 0, miss: known ? Math.min(under, Math.max(0, 8 - running)) : 0 },
     outside: own.length || rows.some(r => r.own) ? 'עבודות שלך לא נספרות במספר המומלץ' : '',
-    of: known ? `${running === 1 ? 'רץ' : 'רצים'}, ${allowed === 1 ? 'מתוך מומלץ אחד' : `מתוך ${allowed} מומלצים`}` : 'אין ספירה של העובדים', pill: pillX, rows, waiting: idle.length ? { title: `ממתינות, בלי עובד (${idle.length})`, rows: idle } : null,
+    of: known ? `${running === 1 ? 'רץ' : 'רצים'}, ${allowed === 1 ? 'מתוך מומלץ אחד' : `מתוך ${allowed} מומלצים`}` : 'אין ספירה של העובדים', pill: pillX, rows, waiting: idle.length ? { title: `${IDLE} (${idle.length})`, rows: idle } : null,
     alarm: PV.alarm, missing, over: W && W.why_over ? W.why_over : '', why: why ? { q: q > 0 ? why.slice(0, q + 1) : '', text: q > 0 ? why.slice(q + 1).trim() : why } : (b.why_no_more ? { q: '', text: String(b.why_no_more) } : null),
     today: !below ? { lead: 'אין נתונים על היום', big: '', tail: '' } : below.minutes ? { lead: 'היום מתחת למומלץ:', big: minutesHe(below.minutes), tail: below.hours === 1 ? 'בשעה אחת' : `ב-${below.hours} שעות שונות` } : { lead: 'היום לא ירדנו מתחת למומלץ', big: '', tail: '' },
     strip: s.bars, ticks: s.ticks,
     legend: [{ sq: 'empty', t: 'שחור: לא רץ ולא חסר' }, { sq: 'run', t: 'רצו' }, { sq: 'need', t: 'מעל המומלץ' }, { sq: 'badfill', t: 'חסרו מהמומלץ' }, { sq: 'gap', t: 'לא נמדד' }],   // #4457: black = the empty part of a box
-    note: 'שחור זה בדרך כלל כשאין עבודה מוכנה, לפעמים כשהמומלץ אפס, וגם דקות שעוד לא הגיעו. 24 השעות האחרונות, מימין לשמאל · לחיצה על שעה קופצת אליה בציר למטה',
+    note: '24 השעות האחרונות, מימין לשמאל · לחיצה על שעה קופצת אליה בציר למטה. שחור זה בדרך כלל כשאין עבודה מוכנה, לפעמים כשהמומלץ אפס, וגם דקות שעוד לא הגיעו',
   }
 }
 
@@ -444,6 +444,7 @@ function healthFold(b) {
 }
 
 const BAR_TONE = { working: 'run', can_start: 'done', waits_for_you: 'need', blocked: 'bad', parked: 'dim' }
+const IDLE = 'ממתינות, בלי עובד'
 const BAR_LABEL = { working: 'רצות', can_start: 'אפשר להתחיל', waits_for_you: 'מחכות לך', blocked: 'מחכות למשימה אחרת', parked: 'אחר כך' }
 function tasksFold(b) {
   const W = b.work && b.work.parts ? b.work : null, cn = b.counts || {}
@@ -455,9 +456,12 @@ function tasksFold(b) {
   const ready = isN(cn.can_start) ? cn.can_start : P.can_start.n
   const next = (P.can_start.items || []).slice(0, 3).map(x => ({ title: cutWord(x.title || 'שם לא שמור', 66), ref: `(#${x.n})`, chip: x.p ? `עדיפות ${String(x.p).replace(/^P/, '')}` : '', url: issueUrl(b, x.n) }))
   const all = link(b.repo_url ? `${b.repo_url}/issues` : '')
+  // #5260: a running row that only waits (#5272) has its own part of the bar, so "running" here is the workers number, not more
+  const idle = Math.min(P.working.n, (Array.isArray(b.running) ? b.running : []).filter(r => r && r.waits).length)
+  const bars = Object.keys(BAR_TONE).flatMap(k => k === 'working' && idle ? [[P[k].n - idle, BAR_TONE[k], BAR_LABEL[k]], [idle, 'mute', IDLE]] : [[P[k].n, BAR_TONE[k], BAR_LABEL[k]]])
   const held = Array.isArray(b.held) ? b.held.map(String) : []   // #5280: one line per task a limit holds
   return { held, summary: [{ t: `${W.total} פתוחות · ${ready} אפשר להתחיל`, tone: 'mute' }, ...(held.length ? [{ t: ` · ${held.length} מוחזקות`, tone: 'bad' }] : [])],
-    bar: Object.keys(BAR_TONE).map(k => ({ n: P[k].n, tone: BAR_TONE[k] })).filter(x => x.n > 0), legend: Object.keys(BAR_TONE).map(k => ({ sq: BAR_TONE[k], t: `${BAR_LABEL[k]} ${P[k].n}` })),
+    bar: bars.map(([n, tone]) => ({ n, tone })).filter(x => x.n > 0), legend: bars.map(([n, sq, t]) => ({ sq, t: `${t} ${n}` })),
     next: next.length ? { title: `הבאות בתור, מתוך ${P.can_start.n} המוכנות`, rows: next, more: P.can_start.n > next.length ? `ועוד ${P.can_start.n - next.length} מוכנות` : '', link: all ? { t: 'כל המוכנות', url: all } : null } : null,
     reasons: ['blocked', 'parked'].filter(k => P[k].n).map(k => ({ title: k === 'blocked' ? `למה ${P[k].n} מחכות למשימה אחרת` : `למה ${P[k].n} אחר כך`, chips: (P[k].groups || P[k].reasons || []).map(r => `${cutWord(r.why, 60)} ${r.n}`) })) }
 }
@@ -627,15 +631,15 @@ function tableSec(b, ui, showTopics) {
 const seenHe = (now, at) => { if (!isN(at)) return 'מעולם לא נראה'
   const s = Math.max(0, now - at); return s < 90 ? 'נראה לפני דקה' : s < 5400 ? `נראה לפני ${Math.round(s / 60)} דקות` : s < 129600 ? `נראה לפני ${Math.round(s / 3600)} שעות` : `נראה לפני ${Math.round(s / 86400)} ימים` }
 const WHERE_HE = { local: 'בשרת', cloud: 'בענן' }
-// #5849: what is wrong, in words, for the closed line (a row not listed here says its name)
+// #5849: what is wrong, in words, for the closed line (a row not listed here says its name); `old` = red only because no fresh sign came (#5260)
 const FAULT_HE = { load: 'עומס גבוה', mem: 'מעט זיכרון פנוי', disk: 'מעט מקום בדיסק', 'wd-mem': 'כלב השמירה צורך הרבה זיכרון', 'wd-gaveup': 'הרבה צעדים ננטשו',
   watchdog: 'כלב השמירה שקט', lanes: 'מריץ המסלולים שקט', jobq: 'תור הכתיבות שקט', hc: 'מנהל החלונות לא עונה', failed: 'שירותים נכשלו', backup: 'תקלה בגיבוי' }
-const faultHe = x => x.key == null ? `משימה ${x.ref} לא נראית` : x.value === 'לא נקרא' ? `${x.name} לא נקרא` : FAULT_HE[x.key]
+const faultHe = x => x.key != null && x.old ? `אין אות: ${x.name}` : x.key == null ? `משימה ${x.ref} לא נראית` : x.value === 'לא נקרא' ? `${x.name} לא נקרא` : FAULT_HE[x.key]
   || (x.key.startsWith('svc-') ? `${x.name} לא פועל` : x.key.startsWith('role-') ? `${x.name}: אין חלון` : `תקלה: ${x.name}`)
 export function serverSec(b, now, open, dead = false) {
   const S = b && b.server
   if (!S || !Array.isArray(S.rows)) return null
-  const beat = x => { const red = dead || !!x.bad || !isN(x.at) || now - x.at > x.max_s; return { red, seen: seenHe(now, x.at), pill: red ? { text: 'תקלה', tone: 'bad' } : { text: 'תקין', tone: 'ok' } } }
+  const beat = x => { const old = !dead && !x.bad, red = !old || !isN(x.at) || now - x.at > x.max_s; return { red, old: red && old, seen: seenHe(now, x.at), pill: red ? { text: 'תקלה', tone: 'bad' } : { text: 'תקין', tone: 'ok' } } }
   const rows = S.rows.filter(r => r && r.key).map(r => ({ key: r.key, name: String(r.name), value: String(r.value), ...beat(r) }))
   const tasks = (Array.isArray(S.tasks) ? S.tasks : []).filter(t => t && isN(t.n)).map(t => ({ title: String(t.title || 'שם לא שמור'), ref: `(#${t.n})`, where: WHERE_HE[t.where] || '', value: String(t.value || ''), url: issueUrl(b, t.n), ...beat(t) }))
   const bad = [...rows, ...tasks].filter(x => x.red), more = bad.length - 2
