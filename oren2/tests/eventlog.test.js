@@ -447,6 +447,15 @@ function fakeD1() {
       const SRCS = ['first', 'engine', 'random', 'surprise', 'review', 'vary', 'english', 'parent'];
       ok('#839 a built path -> one path event: domain, steps in order, each with a known source', r.n === 1 && r.dm === 'math' && r.cnt === r.len && r.ps.length === r.len && r.ps.every(x => SRCS.includes(x.split(':').pop())) && r.ps.some(x => /:(engine|random)$/.test(x)), JSON.stringify(r));
       ok('#839 a story opened from the list -> a mission begin with via stories-list', r.card && r.mis.length === 1 && /^story-/.test(r.mis[0][0]) && r.mis[0][1] === 'stories-list', JSON.stringify(r)); }
+    // #6047 "something else" -> math, and the variety rule dropped the level: the level put back is in the path event too, in the order of the path
+    { const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, sl = ms => new Promise(r => setTimeout(r, ms)); const cnt = k => O.evBuf().filter(e => e.k === k), out = [];
+        for (const drop of [1, 0]) { const d = T.dailyEnsure(); d.t = []; d.done = []; d.q = []; d.cr = []; d.ch = null; d.bs = 0; d.en = 1; d.ask = { k: 'x', st: 'o' };
+          const vary = T.vary; T.vary = function (...a) { const v = vary.apply(this, a).filter(x => x !== 'math'); return drop ? v : ['math', ...v]; };
+          const n0 = cnt('path').length; T.otherDay(); const b = document.querySelector('#sTal [data-act="o:math"]'); if (b) b.click(); T.vary = vary; await sl(200);
+          const pe = cnt('path').slice(n0), e = pe[0] || {}, ps = []; for (let i = 0; i < 12; i++) if (e['p' + i]) ps.push(e['p' + i]);
+          out.push({ drop, tile: !!b, n: pe.length, cnt: e.n, ps, t: d.t.slice() }); O.showMap(); }
+        return out; });
+      ok('#6047 the level put back by the other-level pick is in the path event: same steps as the path, the level once and first (also when the rule kept it)', r.every(x => x.tile && x.n === 1 && x.cnt === x.t.length && x.ps.map(y => y.replace(/:[^:]*$/, '')).join() === x.t.join() && x.t[0] === 'math' && x.t.filter(y => y === 'math').length === 1 && x.ps.every(y => /:(first|engine|random|surprise|review|vary|english|parent)$/.test(y))), JSON.stringify(r)); }
     // #1926 own page without the family (the quiz answers stamp save.frt, and the family sync would hand it to the later #1681 page)
     const cq = await b.newContext(L.VIEWPORT); await cq.addInitScript(() => { window.__fast = true; window.__noFamily = true; window.TAL_noHome = true; window.__ssWait = 100; });
     const pq = await cq.newPage(); await pq.goto(BASE + '/'); await pq.waitForFunction(() => window.OREN && window.OREN.evlog, null, { timeout: 20000 }); await L.noCoach(pq);
