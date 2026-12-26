@@ -13,6 +13,7 @@ SCENARIOS += ("held_cards",)      # #5953: here, away from the end where other P
 SCENARIOS += ("long_pr_list",)        # #5930
 SCENARIOS += ("no_p_label",)      # #5711
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
+SCENARIOS += ("credit_off",)      # #5699
 SCENARIOS += ("hot_reload",)          # #5690
 SCENARIOS += ("repeated_picks",)  # #5687, own line for the same reason
 SCENARIOS += ("private_report",)      # #5945
@@ -546,6 +547,16 @@ def server_tab():
     starts_ = [a for a in ran if a[0] == "run" and "inspector" in a]
     assert len(starts_) == 1 and "herdr.space=factory" in starts_[0], ran
     assert not alarm_keys(), alarm_keys()
+
+def credit_off():
+    """#5699: after the move the credit lane was off on the server with credit left, and nothing said so: the watchdog tick now tells the owner once per cycle."""
+    import owner_push
+    sent = []
+    owner_push.send = owner_push.phone_push = lambda text, *a, **k: (sent.append(text), 1)[1]
+    R.CFG["credit_review"] = {"enabled": False, "autoreload_off_confirmed": False, "credit_day": 29, "credit_monthly_usd": 200}
+    for _ in range(3):
+        W.credit_watch_tick(); CLOCK[0] += 3600
+    assert len([t for t in sent if "credit is left" in t]) == 1, sent
 
 def sweep_no_log():
     """#5314 (22 and 24 Dec, canary #653): the sweep in GitHub Actions has no review log, called every arming "not an Opus review" and took it off: green reviewed PRs waited for a hand merge."""
