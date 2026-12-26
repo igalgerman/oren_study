@@ -23,6 +23,7 @@ SCENARIOS += ("two_prs",)
 SCENARIOS += ("old_gh_checks",)
 SCENARIOS += ("owner_only_card",)      # #5680
 SCENARIOS += ("shared_pr_fix",)      # #5913
+SCENARIOS += ("double_review",)      # #5578
 SCENARIOS += ("review_guard",)      # #5889
 SCENARIOS += ("answered_no",)      # #5685
 SCENARIOS += ("owner_merge_approver",)      # #5937
@@ -39,7 +40,7 @@ if len(sys.argv) < 2:      # the watchdog and the runner keep state in module gl
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
     assert "live factory failure" in sheet and f"`tools/runner/{Path(__file__).name}`" in sheet, "the worker sheet no longer says: a fix for a live factory failure adds its scenario here"
     # side by side: one after another they passed the 90 s per-file budget of run_tool_tests.py (#5547)
-    with ThreadPoolExecutor(4) as ex: done = list(ex.map(lambda s: subprocess.run([sys.executable, __file__, s], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600), SCENARIOS))
+    with ThreadPoolExecutor(4) as ex: done = list(ex.map(lambda s: subprocess.run([sys.executable, __file__, s], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, env={**os.environ, "PYTHONIOENCODING": "utf-8"}), SCENARIOS))
     for p in done: print(p.stdout + p.stderr, end="")
     bad = [s for s, p in zip(SCENARIOS, done) if p.returncode]
     assert not bad, f"failed scenarios: {bad}"
@@ -408,6 +409,18 @@ def unreadable_list():
     R.find_pr, R.repos.GAME = lambda n: None, None
     W.net_due_tick([{"name": f"run-{n}", "state": "live", "virtual": True} for n in runs], now=CLOCK[0])
     assert len(tried) == 1, f"the unreadable list was tried {len(tried)} times in one pass"
+
+def double_review():
+    """#5578 (23 Dec): one PR got four full reviews, another three PASS reviews on one head in 12 minutes. A lane run, its resume, the gap review and a hand start
+    on one diff: one starts; after its PASS none does."""
+    import review_log
+    R.pr_diff = lambda pr: "diff --git a/f b/f\n@@ -1 +1 @@\n+x\n"; R.head_oid_live = lambda pr: "a" * 40
+    starters = ("run-701", "run-701", "gap", "hand")
+    got = [R.review_start(701, 7010, "a" * 40, who)[0] for who in starters]
+    assert got == ["go", "held", "held", "held"], got
+    review_log.record(7010, "a" * 40, "opus", "high", "review", "pass", R.RUNS)
+    got = [R.review_start(701, 7010, "a" * 40, who)[0] for who in starters]
+    assert got == ["pass"] * 4, got
 
 def owner_order_night():
     """#5597 (23-24 Dec): the owner's server move did not finish overnight: move tasks kept waiting on each other's files and nothing alarmed. A waiting owner
