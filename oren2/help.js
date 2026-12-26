@@ -192,7 +192,7 @@ register('add-make10',binX({topic:()=>'חיבור עם מעבר עשרת (השל
 const tensOnesSteps=(d,sign)=>{const ta=tens(d.l),tb=tens(d.r),oa=d.l%10,ob=d.r%10,add=sign==='+';const T=add?ta+tb:ta-tb,Ox=add?oa+ob:oa-ob,out=[];
   if(tb)out.push(`קֹדֶם הָעֲשָׂרוֹת: ${E(`${ta} ${sign} ${tb} = ${T}`)}`);
   if(ob)out.push(`${tb?'אַחַר כָּךְ':'קֹדֶם'} הָאֲחָדוֹת: ${E(`${oa} ${sign} ${ob} = ${Ox}`)}`);
-  if(add&&Ox>=10)out.push(`${E(Ox)} אֲחָדוֹת ← עוֹד עֶשֶׂרֶת!`);
+  if(add&&Ox>=10)out.push(`${E(Ox)} אֲחָדוֹת ← עוֹד עֲשֶׂרֶת!`);
   if(T&&Ox&&(tb||ob))out.push(`בְּיַחַד: ${E(`${T} + ${Ox} = ${d.res}`)}`);
   out.push(E(eqFull(d)));return out;};
 register('add-2d',binX({topic:()=>'חיבור עשרות ואחדות',tip:()=>'עשרות עם עשרות, אחדות עם אחדות. אפשר עם חבילות של 10 קשיות',
@@ -205,15 +205,15 @@ register('add-2d',binX({topic:()=>'חיבור עשרות ואחדות',tip:()=>'
 
 register('add-cross',binX({topic:()=>'חיבור עם מעבר עשרת',
   tip:d=>{const b=Math.max(d.l,d.r),s=Math.min(d.l,d.r);if(s<10){const up=tens(b)+10;return `להשלים לעשרת הבאה: ${b} + ${up-b} = ${up}, ואז עוד ${s-(up-b)}`;}return 'לחבר עשרות, לחבר אחדות. אם האחדות 10 או יותר - הן עוד עשרת';},
-  hint:d=>{const b=Math.max(d.l,d.r),s=Math.min(d.l,d.r);return s<10?`טִיפּ: כַּמָּה חָסֵר לְ-${E(b)} עַד ${E(tens(b)+10)}?`:'טִיפּ: כְּשֶׁיֵּשׁ 10 אֲחָדוֹת אוֹ יוֹתֵר, נוֹצֶרֶת עוֹד עֶשֶׂרֶת';},
+  hint:d=>{const b=Math.max(d.l,d.r),s=Math.min(d.l,d.r);return s<10?`טִיפּ: כַּמָּה חָסֵר לְ-${E(b)} עַד ${E(tens(b)+10)}?`:'טִיפּ: כְּשֶׁיֵּשׁ 10 אֲחָדוֹת אוֹ יוֹתֵר, נוֹצֶרֶת עוֹד עֲשֶׂרֶת';},
   visual:d=>{const b=Math.max(d.l,d.r),s=Math.min(d.l,d.r);if(s<10){const up=tens(b)+10,n=up-b,hops=[{a:b,b:up,lbl:'+'+n}];if(s>n)hops.push({a:up,b:d.res,lbl:'+'+(s-n)});
       return {cap:`קוֹפְצִים קֹדֶם עַד ${E(up)}`,svg:vLine(tens(b),Math.max(d.res,up)+ (d.res%10?10-d.res%10:0),hops,d.res)};}
-    return {cap:'עֶשֶׂר אֲחָדוֹת הוֹפְכוֹת לְעֶשֶׂרֶת',svg:vBundle(d.l,d.r)};},
+    return {cap:'עֶשֶׂר אֲחָדוֹת הוֹפְכוֹת לַעֲשֶׂרֶת',svg:vBundle(d.l,d.r)};},
   similar:d=>differ(()=>{if(Math.min(d.l,d.r)<10){let b;do{b=R(12,88);}while(b%10<2);const s=R(10-b%10,Math.min(9,99-b));return Math.random()<.5?bin(b,'+',s):bin(s,'+',b);}
     const a1=R(2,9),b1=R(10-a1,9),at=R(1,7),bt=R(1,8-at);return bin(at*10+a1,'+',bt*10+b1);},d),
   steps:d=>{const b=Math.max(d.l,d.r),s=Math.min(d.l,d.r);if(s>=10)return tensOnesSteps(d,'+');const up=tens(b)+10,n=up-b,rest=s-n,out=[`מַתְחִילִים בְּ-${E(b)}`,`עַד ${E(up)} חָסֵר ${E(n)}: ${E(`${b} + ${n} = ${up}`)}`];
     if(rest>0)out.push(`${left(rest)} ${E(rest)}: ${E(`${up} + ${rest} = ${d.res}`)}`);out.push(E(eqFull(d)));return out;},
-  teach:d=>[Math.min(d.l,d.r)<10?'הִשְׁלַמְתִּי לָעֶשֶׂרֶת הַבָּאָה':'חִבַּרְתִּי עֲשָׂרוֹת וַאֲחָדוֹת','קָפַצְתִּי עַל הַקַּו','זָכַרְתִּי בְּעַל פֶּה']}));
+  teach:d=>[Math.min(d.l,d.r)<10?'הִשְׁלַמְתִּי לָעֲשֶׂרֶת הַבָּאָה':'חִבַּרְתִּי עֲשָׂרוֹת וַאֲחָדוֹת','קָפַצְתִּי עַל הַקַּו','זָכַרְתִּי בְּעַל פֶּה']}));
 
 register('add-missing',binX({topic:()=>'מספר חסר בחיבור',tip:d=>{const k=d.miss==='r'?d.l:d.r;return `לשאול "כמה חסר מ-${k} עד ${d.res}?" ולספור קדימה יחד`;},
   hint:d=>`טִיפּ: כַּמָּה חָסֵר מִ-${E(d.miss==='r'?d.l:d.r)} עַד ${E(d.res)}?`,
@@ -257,7 +257,7 @@ register('sub-cross',binX({topic:()=>'חיסור עם פריטה (מעבר עש�
   steps:d=>{const tr=tens(d.r),o=d.r%10,m=d.l-tr,mo=m%10,out=[];if(tr)out.push(`קֹדֶם מוֹרִידִים עֲשָׂרוֹת: ${E(`${d.l} − ${tr} = ${m}`)}`);
     if(mo){out.push(`יוֹרְדִים עַד ${E(tens(m))}: ${E(`${m} − ${mo} = ${tens(m)}`)}`);out.push(`וְעוֹד ${E(o-mo)}: ${E(`${tens(m)} − ${o-mo} = ${d.res}`)}`);}
     else out.push(`מוֹרִידִים אֶת הָאֲחָדוֹת: ${E(`${m} − ${o} = ${d.res}`)}`);out.push(E(eqFull(d)));return out;},
-  teach:()=>['יָרַדְתִּי קֹדֶם עַד הָעֶשֶׂרֶת','קָפַצְתִּי אָחוֹרָה עַל הַקַּו','זָכַרְתִּי בְּעַל פֶּה']}));
+  teach:()=>['יָרַדְתִּי קֹדֶם עַד הָעֲשֶׂרֶת','קָפַצְתִּי אָחוֹרָה עַל הַקַּו','זָכַרְתִּי בְּעַל פֶּה']}));
 
 register('sub-missing',binX({topic:()=>'מספר חסר בחיסור',tip:d=>`לשאול "כמה צריך להוריד מ-${d.l} כדי שיישאר ${d.res}?" או לספור מ-${d.res} עד ${d.l}`,
   hint:d=>`טִיפּ: כַּמָּה צָרִיךְ לְהוֹרִיד מִ-${E(d.l)} כְּדֵי לְהַגִּיעַ לְ-${E(d.res)}?`,
