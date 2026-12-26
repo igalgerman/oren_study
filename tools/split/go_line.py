@@ -66,13 +66,17 @@ def precondition_rows(infra, game, lag0, run, watch, now):
         ("cutover watch, last 24 h", "#1380", watch_fails(watch, now)),
     ]
 
+def _go_status(rows):
+    bad = [detail for _, _, detail in rows if detail]
+    return not bad, bad
+
 def check(infra, game, lag0, run, watch, now=None):
     """-> (go, [failed preconditions], [printed lines ending with GO | NO-GO: ...]). Pure reads."""
     now = time.time() if now is None else now
     rows = precondition_rows(infra, game, lag0, run, watch, now)
-    bad = [w for _, _, w in rows if w]
+    go, bad = _go_status(rows)
     lines = [f"{'ok  ' if not w else 'FAIL'} {n}" + (f": {w}" if w else "") for n, _, w in rows]
-    return not bad, bad, lines + ["GO" if not bad else "NO-GO: " + "; ".join(bad)]
+    return go, bad, lines + ["GO" if go else "NO-GO: " + "; ".join(bad)]
 
 def main_check(infra, game, lag0, run, watch, now=None):
     go, _, lines = check(infra, game, lag0, run, watch, now); print("\n".join(lines)); return 0 if go else 1
@@ -96,8 +100,7 @@ def tick(infra, game, lag0, run, watch, ask, open_q, now=None, *, alarm=None):
     now = time.time() if now is None else now
     try:
         rows = precondition_rows(infra, game, lag0, run, watch, now)
-        bad = [detail for _, _, detail in rows if detail]
-        go = not bad
+        go, bad = _go_status(rows)
         if alarm is not None:
             import cutover_stall
             try:

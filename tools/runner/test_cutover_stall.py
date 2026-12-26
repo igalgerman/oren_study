@@ -35,27 +35,42 @@ def api(preview):
     return run
 
 
-def scenario(preview_at_24h):
+def observe(samples, saved=None):
     alarms = []
-    def tick(elapsed, preview):
-        go_line.tick("o/i", "o/g", lambda: False, api(preview), lambda *_: {},
-                     ask=lambda *_: None, open_q=lambda: False, now=NOW + elapsed,
-                     alarm=lambda *args: alarms.append(args))
-    with patch.dict(os.environ, {"RUNNER_RUNS": tempfile.mkdtemp(prefix="cutover-stall-")}):
-        tick(0, "failure")
-        tick(24 * HOUR - 1, "failure")
-        assert not alarms, alarms
-        tick(24 * HOUR, preview_at_24h)
-        tick(25 * HOUR, preview_at_24h)
+    runs = Path(tempfile.mkdtemp(prefix="cutover-stall-"))
+    if saved is not None:
+        (runs / "cutover_stall.json").write_text(json.dumps(saved), encoding="utf-8")
+    with patch.dict(os.environ, {"RUNNER_RUNS": str(runs)}):
+        for elapsed, preview in samples:
+            go_line.tick("o/i", "o/g", lambda: False, api(preview), lambda *_: {},
+                         ask=lambda *_: None, open_q=lambda: False, now=NOW + elapsed,
+                         alarm=lambda *args: alarms.append((elapsed, args[2])))
     return alarms
+
+
+def scenario(preview_at_24h):
+    return observe([(0, "failure"), (24 * HOUR - 1, "failure"),
+                    (24 * HOUR, preview_at_24h), (25 * HOUR, preview_at_24h)])
 
 
 alarms = scenario("failure")
 assert len(alarms) == 1, alarms
-message = alarms[0][2]
+elapsed, message = alarms[0]
+assert elapsed == 24 * HOUR, alarms
 assert "mirror lag 0 (#854)" in message, message
 assert "last preview comparison green (#1372)" in message, message
 
 alarms = scenario("success")
 assert not alarms, alarms
+alarms = observe((hour * HOUR, "pending" if hour % 2 else "success") for hour in range(73))
+assert [elapsed for elapsed, _ in alarms] == [24 * HOUR], alarms
+
+for saved in (
+    {"blockers": None, "since": NOW, "alarmed": False},
+    {"blockers": ["mirror lag 0"], "since": "bad", "alarmed": False},
+    {"blockers": ["mirror lag 0"], "since": NOW, "alarmed": "false"},
+):
+    alarms = observe([(0, "success"), (24 * HOUR, "success")], saved=saved)
+    assert [elapsed for elapsed, _ in alarms] == [24 * HOUR], (saved, alarms)
+
 print("ok cutover stall (#6265)")
