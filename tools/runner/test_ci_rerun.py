@@ -58,6 +58,14 @@ assert _cm([_ck("fail")] * 40, False, stamp=lambda: next(stamps)) == (("red", ["
 assert _cm([_ck("fail"), _ck("pending"), _ck("pass")], True)[0] == ("merged",)      # a real rerun: waits as before
 assert _cm([_ck("fail"), _ck("pending"), _ck("pass")], None)[0] == ("merged",)      # old callers returning None: as before
 
+# #6056: a missing-check streak starts over after a pending check or a failed read.
+assert _cm([[], _ck("pending"), _ck("pending"), [], _ck("pass")], True,
+           timeout_s=60, poll_s=30)[0] == ("merged",)
+assert _cm([None, None, [], [], []], True, timeout_s=60, poll_s=30) == (
+    ("timeout",), ["sleep"] * 4)
+assert _cm([None, _ck("fail"), None, None, None], True, timeout_s=60, poll_s=30) == (
+    ("timeout",), ["sleep", "rerun", "sleep", "sleep", "sleep"])
+
 # --- the rerun call itself: straight through the scrubbing run(), as the owner login (the App token is what GitHub refuses)
 _orig_run = r.run; _calls = []
 r.run = lambda cmd, **kw: _calls.append((cmd, kw)) or (1, "refused")

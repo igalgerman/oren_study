@@ -13,6 +13,7 @@ man=(pub/'manifest.webmanifest').read_text(encoding='utf-8')
 i192=base64.b64encode((pub/'icon-192.png').read_bytes()).decode()
 i512=base64.b64encode((pub/'icon-512.png').read_bytes()).decode()
 sw=(pub/'sw.js').read_text(encoding='utf-8')
+sfx={'/sfx/'+f.name:base64.b64encode(f.read_bytes()).decode() for f in sorted((pub/'sfx').glob('*.mp3'))}   # #5766 the feedback sounds
 # offline mode on the website only: register the service worker (this copy of the page is never used in Claude or file://)
 REG="<script>if('serviceWorker' in navigator&&location.protocol==='https:')addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));</script>"
 k=html.rindex('</body>');html=html[:k]+REG+html[k:]
@@ -90,35 +91,8 @@ function blindDraw(){const r=R,c=r.c[r.cur],left=r.c.length-r.h.size;
     if(k){bi++;keepB();blindNew();}else{r.er='לא נשמר. נסו שוב.';blindDraw();}};}
 (BK?blind():load()).catch(()=>{m.textContent='שגיאה בטעינה. נסו לרענן את הדף.';});
 </script></html>'''
-NUMJS=r'''/* Numbers in Hebrew words for the Hebrew voice (Chirp reads digits badly and without gender agreement).
-   A number before a noun agrees with it (NG: m/f), "2" before a noun is שני/שתי; a bare number, a list or arithmetic uses
-   the counting (feminine) form; 1:30 → אחת וחצי; + − × : = between numbers → ועוד פחות כפול חלקי שווה; ו-7 → ושבע. */
-const NG=(()=>{const g={},add=(s,v)=>s.split(' ').forEach(w=>{g[w]=v;});
- add('נוסעים עמודים שקלים דברים בלוקים גלגלים תפוחים עפרונות ספרים כדורים ילדים צדפים ימים שבועות חלקים צעצועים אפסים כוכבים זוגות מספרים פרחים עצים חתולים כלבים דגים בלונים מטבעות יהלומים צעדים ריבועים משולשים עיגולים כיסאות כסאות סוסים כבשים חודשים לילות תותים ענבים אגסים תפוזים גזרים צבעים קלפים עלים פרפרים צבים ארנבים דובים אריות פילים קופים שירים סיפורים חדרים חלונות מזלגות מטרים ליטרים סנטימטרים קילומטרים תרגילים שלבים שיעורים ציורים ניסויים בניינים תווים שיניים ילד ספר כדור תפוח גלגל צעצוע יום שבוע חודש עמוד שקל בלוק מטר דבר כוכב צעד יהלום בנים אנשים גברים מכתבים פעמונים שולחנות קירות בתים מגדלים אוטובוסים רכבות מטוסים קרונות טורים','m');
- add('עשרות אחדות מאות דקות מדבקות עוגיות אצבעות קבוצות מכוניות שעות חבילות גולות ערמות שניות מילים מלים אותיות משימות נקודות קפיצות פעמים שורות צורות רגליים רגלים ידיים עיניים כנפיים אוזניים נעליים חיות פרות תרנגולות ביצים סוכריות בננות מחברות קוביות אבנים שלוליות נמלים דבורים ג׳ירפות תמונות דלתות קומות מדרגות כפות צלחות כוסות פיצות פרוסות חתיכות ספרות שנים ילדות בנות נשים ציפורים צפורים בובות עגבניות מלפפונים שאלות נשימות תקלות נסיונות עשרת דקה שעה שנייה מילה אות משימה מכונית עוגייה עוגיה אצבע קבוצה שנה ילדה ספרה נקודה תחנות תחנה','f');
- return g;})();
-const NF=['אפס','אחת','שתיים','שלוש','ארבע','חמש','שש','שבע','שמונה','תשע','עשר'],NM=['אפס','אחד','שניים','שלושה','ארבעה','חמישה','שישה','שבעה','שמונה','תשעה','עשרה'];
-const TF=['','אחת עשרה','שתים עשרה','שלוש עשרה','ארבע עשרה','חמש עשרה','שש עשרה','שבע עשרה','שמונה עשרה','תשע עשרה'],TM=['','אחד עשר','שנים עשר','שלושה עשר','ארבעה עשר','חמישה עשר','שישה עשר','שבעה עשר','שמונה עשר','תשעה עשר'];
-const TENS=['','','עשרים','שלושים','ארבעים','חמישים','שישים','שבעים','שמונים','תשעים'],HUN=['','מאה','מאתיים','שלוש מאות','ארבע מאות','חמש מאות','שש מאות','שבע מאות','שמונה מאות','תשע מאות'];
-const THC=['','אלף','אלפיים','שלושת אלפים','ארבעת אלפים','חמשת אלפים','ששת אלפים','שבעת אלפים','שמונת אלפים','תשעת אלפים','עשרת אלפים'];
-function heNumWords(n,m,before){n=+n;if(!isFinite(n)||n<0||n>=1e6||n!==Math.floor(n))return null;
- if(n===2&&before)return m?'שני':'שתי';if(n===0)return 'אפס';
- const P=[],th=Math.floor(n/1000),h=Math.floor(n%1000/100),r=n%100;
- if(th)P.push(th<=10?THC[th]:heNumWords(th,true,false)+' אלף');if(h)P.push(HUN[h]);
- if(r){if(r<=10)P.push((m?NM:NF)[r]);else if(r<20)P.push((m?TM:TF)[r-10]);else{P.push(TENS[Math.floor(r/10)]);if(r%10)P.push((m?NM:NF)[r%10]);}}
- if(P.length>1)P[P.length-1]='ו'+P[P.length-1];return P.join(' ');}
-const OPS={'+':'ועוד','−':'פחות','-':'פחות','×':'כפול','x':'כפול','*':'כפול',':':'חלקי','÷':'חלקי','=':'שווה'};
-function heNum(t){if(!/\d/.test(t))return t;
- t=t.replace(/[‎‏]/g,'').replace(/\d{1,3}(?:,\d{3})+(?!\d)/g,x=>x.replace(/,/g,''));
- t=t.replace(/(^|[^\d:])(\d{1,2}):(\d{2})(?![\d:])/g,(x,p,h,mi)=>{h=+h;mi=+mi;if(h>24||mi>59)return x;const H=heNumWords(h,false,false);
-  return p+(mi===0?H:mi===30?H+' וחצי':mi===15?H+' ורבע':H+' ו'+heNumWords(mi,false,false));});
- for(let i=0;i<3;i++)t=t.replace(/(\d)\s*([+−×÷=*])\s*(?=\d)/g,(x,a,o)=>a+' '+OPS[o]+' ').replace(/(\d)\s+([-:x])\s+(?=\d)/g,(x,a,o)=>a+' '+OPS[o]+' ');
- t=t.replace(/(\d)[ ]+(?=\d)/g,'$1, ');/* a list of numbers: a short pause between them */
- t=t.replace(/(\d+)\.(\d+)/g,(x,a,b)=>a+' נקודה '+b.split('').join(' '));
- return t.replace(/(?<![\dA-Za-zא-ת])(?:([ובלמהכש])-\s?)?(\d+)/g,(x,pre,d,off,all)=>{
-  const nx=/^\s+([א-ת][א-ת׳"']*)/.exec(all.slice(off+x.length));const g=nx&&NG[nx[1]];
-  const w=heNumWords(d,g==='m',!!g);return w==null?x:(pre||'')+w;});}
-'''
+# #5765 the Hebrew voice reads digits badly and without gender: numbers.js (also in the page) turns them into words. The page sends words already; this is for texts of other callers
+NUMJS=(d.parent/'numbers.js').read_text(encoding='utf-8')+'const heNum=t=>NUM.text(t);\n'
 SHOTSJS=r'''/* #462 session screenshots, the session review page and the weekly 'where the kid got stuck' digest (all on the #348 event log).
    A batch may carry sh:[{i,d}] = up to 8 small JPEG data URLs, each linked to event i of that session; they go into the SAME evlog row
    (columns sh = the JSON, si = their event ids, ns = how many): still one D1 write per batch. Caps: 30 per session and 100 per day, the
@@ -274,7 +248,7 @@ async function ghHealth(req,env,u){const week=u.searchParams.get('week');
  if(u.searchParams.get('fmt')==='json')return J(stale?Object.assign({},o,{stale:true}):o);
  return new Response(healthHtml(o,stale),{headers:Object.assign(evHd(u),{'content-security-policy':"default-src 'none'; style-src 'unsafe-inline'"})});}
 '''
-js='''const HTML=%s;const LISTEN=%s;%s%sconst MAN=%s;const SW=%s;const IC={'/icon-192.png':'%s','/icon-512.png':'%s'};
+js='''const HTML=%s;const LISTEN=%s;%s%sconst MAN=%s;const SW=%s;const IC={'/icon-192.png':'%s','/icon-512.png':'%s'};const SFX=%s;
 const JH={'content-type':'application/json','cache-control':'no-store'};
 /* Storage (#71): Cloudflare D1 (free ~100k row writes a day) instead of Workers KV (1k writes a day). Reads: D1 first, then the old KV
    data (copied to D1 on read); writes: D1 only. No D1 binding (tests, old deploys) = plain KV. Tables: saves(id,data,updated),
@@ -717,7 +691,7 @@ const noClip=why=>new Response('{"ok":false,"why":"'+(why==='walk'?'walk':'voice
 async function sizes(env){const v=voiceDbs(env)||[];return {main:await dbSize(env.DB),voice:await Promise.all(v.map(dbSize)),limit:VOICE_LIMIT};}
 /* #5789 POST /api/tts/move?after=<key>: a few clips of the game database are copied to their voice database, the copy is read back, and only a matching one
    is removed from the game database (a copy that differs is removed from the voice database instead). A newer clip already there (made after the change)
-   is kept and replaces the old one, as a new recording always did. Only tts_audio, no COUNT. Small batches: D1 allows 50 queries a call and the free plan
+   is kept and replaces the old one, as a new recording always did. Only tts_audio. ?left=1 also counts the clips left: it reads every row, so the caller asks once, not on every call. Small batches: D1 allows 50 queries a call and the free plan
    10 ms CPU; MOVE_DAY a day, the 100k row writes a day are shared with the saves. Caller: ci/deploy_ci.py voicemove. */
 const MOVE_N=8,MOVE_DAY=4000;
 const sameBytes=(a,b)=>{const x=new Uint8Array(a),y=new Uint8Array(b);return x.length===y.length&&x.every((n,i)=>n===y[i]);};
@@ -725,8 +699,9 @@ async function move(req,env,u){if(req.method!=='POST')return J({error:'method'},
  const v=voiceDbs(env);if(!v)return J({ok:false,why:'no voice databases'});
  await dbInit(env);for(const d of v)await voiceInit(d);
  const day='voicemove:'+today(),used=+((await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind(day).first())||{}).v||0;
+ const left=async()=>u.searchParams.has('left')?{left:(await env.DB.prepare('SELECT COUNT(*) AS n FROM tts_audio').first()).n}:{};
  const n=Math.min(MOVE_N,Math.max(1,+u.searchParams.get('n')||MOVE_N),MOVE_DAY-used);
- if(n<=0)return J({ok:true,moved:0,bad:0,more:false,why:'daily'});
+ if(n<=0)return J({ok:true,moved:0,bad:0,more:false,why:'daily',...await left()});
  const rows=(await env.DB.prepare('SELECT key,bin,created FROM tts_audio WHERE key>? ORDER BY key LIMIT ?').bind(u.searchParams.get('after')||'',n).all()).results;
  let moved=0,bad=0;
  for(const r of rows){if(r.bin==null){bad++;continue;}
@@ -736,7 +711,7 @@ async function move(req,env,u){if(req.method!=='POST')return J({error:'method'},
   if(c&&c.bin!=null&&(c.created>r.created||sameBytes(toAB(c.bin),src))){await env.DB.prepare('DELETE FROM tts_audio WHERE key=?').bind(r.key).run();moved++;}
   else{bad++;await to.prepare('DELETE FROM tts_audio WHERE key=? AND created IS ?').bind(r.key,r.created).run();}}
  if(rows.length)await env.DB.prepare('INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=CAST(CAST(v AS INTEGER)+CAST(excluded.v AS INTEGER) AS TEXT)').bind(day,String(rows.length)).run();
- return J({ok:true,moved,bad,last:rows.length?rows[rows.length-1].key:'',more:rows.length===n});}
+ return J({ok:true,moved,bad,last:rows.length?rows[rows.length-1].key:'',more:rows.length===n,...await left()});}
 /* #36 voice stats: the game counts every spoken sentence per day by voice (google / claude / browser) and records each use of the
    browser voice with its reason; it POSTs them in one batch (a beacon, text/plain, also from the Claude artifact) about once a minute.
    Kept per day in 'vstat:YYYY-MM-DD' = {n:{google,claude,browser},r:{reason:n},ev:[last 50]}. GET = the parent's page, ?json = data. */
@@ -842,10 +817,11 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  if(p==='/api/pair')return famPair(req,env,u).catch(()=>J({error:'pair'},503));/* #1614 */
  if(p==='/pair')return new Response(PAIR,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','referrer-policy':'no-referrer'}});
  if(p==='/manifest.webmanifest')return new Response(MAN,{headers:{'content-type':'application/manifest+json'}});
+ if(Object.hasOwn(SFX,p))return new Response(b64(SFX[p]),{headers:{'content-type':'audio/mpeg','cache-control':'public, max-age=86400'}});/* #5766 */
  if(IC[p])return new Response(b64(IC[p]),{headers:{'content-type':'image/png','cache-control':'public, max-age=86400'}});
  if(p==='/'||p==='/index.html')return new Response(HTML,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-cache','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
  return new Response('Not found',{status:404});}};
-'''%(json.dumps(html,ensure_ascii=False),json.dumps(LISTEN,ensure_ascii=False),NUMJS,SHOTSJS,json.dumps(man,ensure_ascii=False),json.dumps(sw,ensure_ascii=False),i192,i512)
+'''%(json.dumps(html,ensure_ascii=False),json.dumps(LISTEN,ensure_ascii=False),NUMJS,SHOTSJS,json.dumps(man,ensure_ascii=False),json.dumps(sw,ensure_ascii=False),i192,i512,json.dumps(sfx))
 js=js.replace('/*FAM_PART*/',(d/'tools'/'fam_part.js').read_text(encoding='utf-8'))
 # #2397 tools/list = the typed catalog (oren2/parent_actions.json), built in oren2/pa_catalog.py
 import pa_catalog

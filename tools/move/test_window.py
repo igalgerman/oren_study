@@ -65,21 +65,45 @@ pc_tick()      # the PC collects: the server never has to reach the PC
 assert typed[-1][:2] == ("pc", "owner-task-1") and "hi back" in typed[-1][2] and r["id"] not in M.load(runs)["open"]
 n = len(typed); pc_tick(); assert len(typed) == n, "typed once"
 
-# ---- 3. herdr 0.1.23 has no notification command: the window says so, and the away loop never calls one
-def run(argv, hc):
-    old = W._hc, link.load_cfg, sys.stdout
-    W._hc, link.load_cfg, sys.stdout = hc, lambda: CFG, io.StringIO()
-    try: return W.main(argv), sys.stdout.getvalue()
-    finally: W._hc, link.load_cfg, sys.stdout = old
-for argv, listed in (([], ls("server")), (["--check"], ls("server"))):
-    rc, out = run(argv, Hc(listed=listed))
-    assert rc == 0 and "no notification command" in out, out
-hc, old = Hc(), (W._hc, link.tick); W._hc, link.tick = hc, lambda *a, **k: []
+# ---- 3. #5303: a server session that is blocked or done sounds here, with the sounds of tools/herdr/sounds; never through hc (0.1.23 has no command for it)
+import sounds
 view = runs / "away_view"; view.mkdir()
-for st in ("working", "blocked"):
-    (view / "windows.json").write_text(json.dumps({"terminals": [{"name": "inbox", "state": "live", "status": st}]})); W.while_away(runs, CFG)
-W._hc, link.tick = old
+def rows(**st): return [{"name": n.replace("_", "-"), "state": "live", "status": s} for n, s in st.items()]
+def look(shown=("inspector", "inbox"), **st):
+    """One round of the away loop after the server's data came in -> the sounds played."""
+    (view / "windows.json").write_text(json.dumps({"terminals": rows(**st)}))
+    (view / "show_sessions.json").write_text(json.dumps(list(shown)))
+    played.clear(); W.while_away(runs, CFG); return list(played)
+played, hc = [], Hc()
+old = W._hc, link.tick, sounds.play; W._hc, link.tick, sounds.play = hc, lambda *a, **k: [], lambda which, **k: played.append(which)
+W._seen.clear()
+assert look(inspector="blocked", inbox="working") == [], "the first look only learns"
+assert look(inspector="blocked", inbox="done") == ["done"]
+assert look(inspector="blocked", inbox="done") == [], "once per change"
+assert look(inspector="working", inbox="working") == []
+assert look(inspector="blocked", inbox="working") == ["blocked"]
+assert look(inspector="working", inbox="working") == [] and look(inspector="idle", inbox="working") == ["done"], "ended while its window was open"
+assert look(inspector="working", inbox="working") == [] and look(inspector="blocked", inbox="done") == ["blocked"], "two at once: one sound, the one that needs him"
+assert look(inspector="blocked", inbox="done", issue_7="working") == [] and look(inspector="blocked", inbox="done", issue_7="done") == [], "a background session is silent"
+assert look(("issue-*",), inspector="working", issue_7="working") == [] and look(("issue-*",), inspector="blocked", issue_7="done") == ["done"], "the server's own show_sessions decides"
+(view / "windows.json").write_text("{torn"); played.clear(); W.while_away(runs, CFG); assert played == []
+(view / "windows.json").write_text(json.dumps({"terminals": [None, {"state": "live"}]})); W.while_away(runs, CFG); assert played == []
+def broken(which, **k): raise OSError("no sound device")
+look(inspector="working"); sounds.play = broken; look(inspector="blocked")      # the loop goes on: messages and the board still come
+sounds.play = lambda which, **k: played.append(which); look(inspector="working")
+F.clear_moved(runs); assert not F.moved(runs) and look(inspector="blocked") == [], "the factory is here: herdr plays its own sounds"
+F.set_moved(runs, "server")
+W._hc, link.tick, sounds.play = old
 assert hc.calls == []
+
+# the player: Windows' own (no window, no program started); a machine without it plays nothing and says so once
+sent, said = [], []
+assert sounds.play("blocked", mci=lambda c: sent.append(c) or 0, log=said.append) is True and said == []
+assert sent[0].startswith('open "') and "blocked.mp3" in sent[0] and [c.split()[0] for c in sent] == ["open", "play", "close"] and sent[1].endswith(" wait")
+sent.clear(); assert sounds.play("done", mci=lambda c: sent.append(c) or 263, log=said.append) is False and len(sent) == 1 and "263" in said[0]
+if os.name != "nt":
+    said.clear(); sounds._said_none = False
+    assert sounds.play("done", log=said.append) is False and sounds.play("done", log=said.append) is False and len(said) == 1
 
 # ---- 4. which sessions show: default only the inspector
 assert recover.shown("inspector", {}) and not recover.shown("orchestrator", {}) and not recover.shown("run-5", {})
@@ -105,6 +129,7 @@ rc, out = TA.raw(("ls", "--all", "--json"), Back(), T / "runs")
 assert [t["name"] for t in TA.parse_json(out)["terminals"]] == ["inbox", "x", "mine", "other"]      # only rows that name another machine of the settings go
 # ---- 7. #5660: a server without the herdr app has no spaces: a shown session gets one fixed herdr.space label, so the PC and phone list it; the rest get none
 import handoff, runner as R
+import placement; placement.read_record = lambda *a: json.dumps({"groups": {}})      # #5323: not split; no GitHub here
 ran, live = [], []
 def fake_hc(*a, **k):
     if a[0] == "run": ran.append(a)
@@ -150,4 +175,9 @@ assert "hc attach <name>" in doc and "does not work yet on a server" not in doc 
 # #5672: the top of the doc does not deny what was seen on the real server
 top = doc.split("\n## ", 1)[0]
 assert "there is none yet" not in top and "Nothing here was tried" not in top and "seen on the real server" in top and "seen on the real server, herdr" in doc and "fakes" in top, top
+# #5303: the stages, each with its test and its way back, and the phone app
+stages = [[c.strip() for c in l.strip("|\n ").split("|")] for l in doc.split("\n## Move in stages", 1)[1].split("\n## ", 1)[0].splitlines() if l.startswith("| ")][1:]
+assert [r[0] for r in stages] == ["0", "1", "2", "3"] and all(len(r) == 5 and all(r) for r in stages), stages
+assert "move-to" in stages[1][2] + stages[1][4] and "switch.py back" in stages[3][4] and "PC off" in stages[3][3]
+assert "dev.herdr.app" in doc.split("\n## The phone", 1)[1].split("\n## ", 1)[0] and "no blocked or done sounds" not in doc
 print("test_window: all ok")

@@ -881,6 +881,7 @@ function speakList(){const out=new Set();const add=s=>{if(s)out.add(String(s).re
   words.forEach(w=>add(w.w));sentences.forEach(s=>{add(s.t);add(s.q);if(s.a[0]!=='@')add(s.a);s.ds.forEach(d=>{if(d[0]!=='@')add(d);});});
   stories.forEach(st=>{add(st.t);st.s.forEach(add);st.q.forEach(q=>{add(q[1]);add(q[3]);q[4].forEach(add);});(st.hw||[]).forEach(x=>add(x[0]));});
   order.forEach(o=>add(o.t));paper.forEach(p=>{add(p.t);p.chk.forEach(add);});Object.values(UI).forEach(add);[...OWN_FOODS,...OWN_PETS,...OWN_PEOPLE,...OWN_Q].forEach(add);/* #1000 the fixed lines of the parent's-words questions (the words themselves are never pregenerated) */
+  R.detective.cases.forEach(c=>c.clues.forEach(x=>add(x.t)));/* #5961 the detective says a clue after a wrong guess */
   return [...out];}
 /* fixed kid-facing lines of the activities */
 const UI={detQ:'מִי הַחַיָּה הַסּוֹדִית?',detName:'הַבַּלָּשׁ הַקּוֹרֵא',ladDec:'אֵיזוֹ הֲבָרָה מַתְחִילָה אֶת הַמִּלָּה?',ladSent:'אֵיזוֹ מִלָּה חֲסֵרָה?',ladName:'סֻלַּם הַקְּרִיאָה',first:'בְּאֵיזוֹ אוֹת מַתְחִילָה הַמִּלָּה?',pw:'אֵיזוֹ מִלָּה מַתְאִימָה לַתְּמוּנָה?',wp:'אֵיזוֹ תְּמוּנָה מַתְאִימָה לַמִּלָּה?',build:'סַדֵּר אֶת הַהֲבָרוֹת',
@@ -951,7 +952,7 @@ R.ladder=(()=>{const RUNGS=['decode','word','sentence','comprehension'],UPN=3,DN
 R.detective=(()=>{const C=(id,opts,ans,cl)=>({id,opts,ans,clues:cl.map(([t,p,out])=>({t,p,out}))});
   const cases=[
    C('d1',['dog','bird','fish'],0,[['הוּא לֹא גָּר בַּמַּיִם.','הוא לא גר במים.',[2]],['יֵשׁ לוֹ אַרְבַּע רַגְלַיִם.','יש לו ארבע רגלים.',[1]],['הוּא אוֹמֵר הַב הַב.','הוא אומר הב הב.',[]]]),
-   C('d2',['cat','owl','whale'],1,[['הוּא עֵר בַּלַּיְלָה.','הוא ער בלילה.',[2]],['יֵשׁ לוֹ כְּנָפַיִם.','יש לו כנפיים.',[0]],['הוּא אוֹמֵר הוּ הוּ.','הוא אומר הו הו.',[]]]),
+   C('d2',['cat','owl','whale'],1,[['הוּא לֹא גָּר בַּיָּם.','הוא לא גר בים.',[2]],['יֵשׁ לוֹ כְּנָפַיִם.','יש לו כנפיים.',[0]],['הוּא אוֹמֵר הוּ הוּ.','הוא אומר הו הו.',[]]]),
    C('d3',['bird','cat','turtle'],1,[['הוּא רָץ מַהֵר.','הוא רץ מהר.',[2]],['אֵין לוֹ כְּנָפַיִם.','אין לו כנפיים.',[0]],['הוּא אוֹמֵר מְיָאוּ.','הוא אומר מיאו.',[]]]),
    C('d4',['fish','turtle','owl'],2,[['הוּא לֹא שׁוֹחֶה.','הוא לא שוחה.',[0]],['הוּא לֹא הוֹלֵךְ לְאַט.','הוא לא הולך לאט.',[1]],['הוּא טָס בַּשָּׁמַיִם.','הוא טס בשמים.',[]]])];
   const clueAfter=(it,n)=>{const c=it.c.clues;return c[Math.max(0,Math.min(c.length-1,n|0))].t;};
@@ -1027,7 +1028,7 @@ function pw(back){const L=level('word');T.quiz({adj:adjOf('word','read-pw',L,()=
 function wp(back){const L=level('word');T.quiz({adj:adjOf('word','read-wp',L,()=>wp(back)),id:'rb2-wp-'+L,title:'אֵיזוֹ תְּמוּנָה?',bg:'city',back,n:5,gen:withAsked(()=>{const w=lvPick(withPic,L,null,'rb-word',wk);const ds=[];
   for(const x of shuffle(withPic)){if(ds.length>=3)break;if(x!==w&&x.pic!==w.pic&&!R.near(x,w)&&!ds.some(d=>R.near(d,x)))ds.push(x);}const opts=shuffle([w,...ds]);
   return {pr:`<div class="bigw">${w.w}</div><div class="qq">${UI.wp}</div>`,opts:opts.map(x=>pic(x.pic)),ans:opts.indexOf(w),cls:'picb',reveal:()=>say(w.w),key:w.w,bank:'rb-word'};})});}
-/* tap tiles in order (syllables, letters or words); calls done(errors, gems). o.unit = 'syl'|'let'|'word', o.whole = the word/sentence.
+/* tap tiles in order (syllables, letters or words); done(errors, gems) returns the delayed step. o.unit = 'syl'|'let'|'word', o.whole = the word/sentence.
    #1561 the help ladder: 1-2 the generic hints, 3 the next tile glows, 4 the whole answer with a short explanation (counts as a mistake, no gems). */
 /* G4: o.tip = one short instruction line at the top of the card, spoken with the word (no 🔊 of its own); G3: letter tiles in balanced rows (4 = 2x2, 7 = 4+3) */
 function tiles(s,o,done){let k=0,err=0,miss=0,HB=null;s.innerHTML='';if(o.tip)O.sayNow=T.spk(o.tip)+'. '+(O.sayNow||'');const card=h('div','prq tqc',`${o.tip?`<div class="qq tqi">${o.tip}</div>`:''}${o.head||''}<div class="slots">${o.need.map(()=>'<span class="slot2"></span>').join('')}</div>`);
@@ -1039,7 +1040,7 @@ function tiles(s,o,done){let k=0,err=0,miss=0,HB=null;s.innerHTML='';if(o.tip)O.
   if(O.evQ)O.evQ(o.whole||o.need.join(' '),{m:o.m||'',lv:o.lv|0});
   const nextT=()=>k<o.need.length?[...row.children].find(y=>!y.disabled&&y.dataset.t===o.need[k]):null;
   const fill=(j,x)=>{const sl=card.querySelectorAll('.slot2')[j];sl.textContent=x;sl.classList.add('on');};
-  const complete=g=>{if(O.evAns)O.evAns(!err,{m:o.m||'',lv:o.lv|0,x:err});sfx.ok(1);card.querySelector('.slots').classList.add('flash');if(g){O.addGems(g,card);O.floatText(card,'+'+g);}if(o.end)o.end(card);setTimeout(()=>{if(card.isConnected)done(err,g);},D(g?1400:4200));};
+  const complete=g=>{if(O.evAns)O.evAns(!err,{m:o.m||'',lv:o.lv|0,x:err});sfx.ok(1);card.querySelector('.slots').classList.add('flash');if(g){O.addGems(g,card);O.floatText(card,'+'+g);}if(o.end)o.end(card);T.stay(card,done(err,g),D(g?1400:4200));};
   function tap(b){if(b.disabled||k>=o.need.length)return;const x=b.dataset.t;
     if(x===o.need[k]){fill(k,x);b.disabled=true;b.classList.add('ok');k++;miss=0;sfx.pop(k);fb.textContent='';row.querySelectorAll('.show').forEach(y=>y.classList.remove('show'));
       if(k===o.need.length)complete(HB&&HB.step?1:2);}
@@ -1060,7 +1061,7 @@ function build(back){const L=level('word');const pool=[],nW=6;for(let t=0;pool.l
   const band=()=>{if(!window.LEARN||!LEARN.bandRound||!rd.length)return;try{const r=LEARN.bandRound('rb2-word',{n:rd.length,ok:rd.filter(x=>x[0]).length,ms:rd.map(x=>x[1]),max:MAX.word,base0:L,base1:baseLevel('word'),lv:L});
     if(r&&r.to!==r.from){const D2=window.DAYLOG,d=new Date();if(D2&&D2.add)D2.add(O.today(),[d.getHours()*60+d.getMinutes(),'read-build',0,0,0,0,'l',{lc:r.to>r.from?'u':'d',lv:r.to}]);O.persist();}}catch(x){}};
   const run=()=>{const w=pool[i];T.hudT('בּוֹנִים מִלָּה',T.progressBar(i,pool.length));O.sayNow=T.spk(w.w);t0=Date.now();
-    tiles(s,{m:'rb2-build-'+L,need:w.syl,tiles:w.syl,unit:'syl',whole:w.w,head:w.pic?pic(w.pic,1):'',play:()=>say(w.w),tip:UI.build,end:()=>say(w.w)},(e,g)=>{err+=e;gems+=g|0;rd.push([!e,Date.now()-t0]);if(window.LEARN)try{LEARN.seen('rb-word',w.w,!e,false);}catch(x){}i++;if(i<pool.length)run();else{T.finishAct('rb2-build-'+L,err,pool.length,gems,back,()=>build(back));band();}});
+    tiles(s,{m:'rb2-build-'+L,need:w.syl,tiles:w.syl,unit:'syl',whole:w.w,head:w.pic?pic(w.pic,1):'',play:()=>say(w.w),tip:UI.build,end:()=>say(w.w)},(e,g)=>{err+=e;gems+=g|0;rd.push([!e,Date.now()-t0]);if(window.LEARN)try{LEARN.seen('rb-word',w.w,!e,false);}catch(x){}i++;if(i<pool.length)return run;const result=T.settleCard('rb2-build-'+L,err,pool.length,gems,back,()=>build(back));band();return result;});
     if(!w.pic)O.later(D(300),()=>say(w.w),'word');};run();}
 function sent(back){const L=level('sent');const mine=shuffle(R.ownSents(T.ownWords?T.ownWords():null));/* #1000 questions 2 and 4 of the round are the parent's own words, once each, when there are any */
   T.quiz({adj:adjOf('sent','read-sent',L,()=>sent(back)),id:'rb2-sent-'+L,title:'קוֹרְאִים מִשְׁפָּט',bg:'city',back,n:5,gen:i=>{const o=i===1?mine[0]:i===3?mine[1]:null;/* pick, never consume: the quiz may call gen() several times per question and skip keys asked today */if(o){const opts=shuffle([o.a,...o.ds]);
@@ -1089,16 +1090,16 @@ const DIST='בגדזלמנרתפסקשצ'.split('');
 function extraLetters(need,n){const out=[];const last=need[need.length-1];if(R.FINAL[last]&&!need.includes(R.FINAL[last]))out.push(R.FINAL[last]);
   for(const c of shuffle(DIST)){if(out.length>=n)break;if(!need.some(x=>R.sameSound(x,c))&&!out.some(x=>R.sameSound(x,c)))out.push(c);}return out;}
 function mix(back){const L=level('mix');const plan=mixPlan(L);let i=0,err=0,gems=0;O.setScreen('sTal','meadow',back);const s=$('#sTal');
-  const next=(e,g)=>{gems+=g|0;const [kind,it]=plan[i];if(kind!=='order'&&window.LEARN)try{LEARN.seen('rb-write',mixKey(kind,it),!e,false);}catch(x){}err+=e;i++;if(i<plan.length)run();else{T.setKey(null);T.finishAct('rb2-mix-'+L,err,plan.length*2,gems,back,()=>mix(back));}};
+  const next=(e,g)=>{gems+=g|0;const [kind,it]=plan[i];if(kind!=='order'&&window.LEARN)try{LEARN.seen('rb-write',mixKey(kind,it),!e,false);}catch(x){}err+=e;i++;if(i<plan.length)return run;const result=T.settleCard('rb2-mix-'+L,err,plan.length*2,gems,back,()=>mix(back));return ()=>{T.setKey(null);result();};};
   const run=()=>{const [kind,it]=plan[i];T.hudT('כּוֹתְבִים',T.progressBar(i,plan.length));
     if(kind==='copy'){O.sayNow=T.spk(it.w);tiles(s,{need:it.letters,whole:it.w,tiles:[...it.letters,...extraLetters(it.letters,L<3?1:2)],head:`${pic(it.pic)}<div class="bigw">${it.w}</div>`,tip:UI.copy,big:1,fin:1,end:()=>say(it.w)},next);}
     else if(kind==='dict'){O.sayNow=T.spk(it.w);tiles(s,{need:it.letters,whole:it.w,tiles:[...it.letters,...extraLetters(it.letters,2)],head:`${pic(it.pic)}<div class="gp-ear" style="font-size:44px">👂</div>`,play:()=>say(it.w),tip:UI.dict,big:1,fin:1,
-      end:c=>{c.querySelector('.slots').outerHTML=`<div class="bigw">${it.w}</div>`;say(it.w);}},next);O.later(D(350),()=>{if(s.isConnected)say(it.w);},'word');}
+      end:c=>{c.querySelector('.slots').outerHTML=`<div class="bigw">${it.w}</div>`;say(it.w);}},next);const card=s.firstElementChild;O.later(D(350),()=>{if(card.isConnected)say(it.w);},'word');}
     else if(kind==='order'){O.sayNow=T.spk(UI.order);tiles(s,{need:it.words,tiles:it.words,unit:'word',whole:it.t,head:`<div class="qq">${UI.order}</div>`,end:()=>say(it.t)},next);}
     else{O.sayNow=T.spk(UI.miss);s.innerHTML='';let tries=0;const card=h('div','prq tqc',`${pic(it.pic)}<div class="bigw">${it.show}</div><div class="qq">${UI.miss}</div>`);
       const pb=h('button','hintbtn',ICON.say+'<span>הַשְׁמַע</span>');pb.onclick=()=>say(it.w);card.appendChild(pb);s.appendChild(card);
       const row=h('div','chs');const fb=h('div','lcap','');const ops=shuffle(it.opts.slice());let lock=false,HB=null;
-      const win=g=>{lock=true;card.querySelector('.bigw').textContent=it.w;say(it.w);[...row.children].forEach(x=>x.disabled=true);setTimeout(()=>{if(card.isConnected)next(tries,g);},D(g?1500:4200));};
+      const win=g=>{lock=true;card.querySelector('.bigw').textContent=it.w;say(it.w);[...row.children].forEach(x=>x.disabled=true);T.stay(card,next(tries,g),D(g?1500:4200));};
       ops.forEach(c=>{const b=h('button','chb tx big2',c);b.onclick=()=>{if(b.disabled||lock)return;
         if(c===it.ans){b.classList.add('ok');sfx.ok(1);const g=tries||(HB&&HB.step)?1:2;O.addGems(g,b);O.floatText(b,'+'+g);win(g);}
         else{tries++;b.classList.add('bad');b.disabled=true;sfx.no();if(R.FINAL[it.ans]===c)fb.innerHTML=`${UI.finHint}: <b>${it.ans}</b>`;if(tries>=2&&HB)HB.offer();}};row.appendChild(b);});
@@ -1111,7 +1112,7 @@ function mix(back){const L=level('mix');const plan=mixPlan(L);let i=0,err=0,gems
 function nextPaper(){const L=level('paper');const at=R.writing.paper.filter(p=>p.lv===L);return at.find(p=>!st('rb2-pp-'+p.id))||pick(at);}
 function paperTask(back,k){const p=k!=null?R.writing.paper[k]:nextPaper();O.setScreen('sTal','meadow',back);T.hudT(UI.paperTake);const s=$('#sTal');
   const step1=()=>{s.innerHTML='';O.sayNow=T.spk(p.t);s.appendChild(h('div','prq tqc',`<div style="font-size:64px">📝✏️</div><div class="sent">${p.t}</div>`));
-    const row=h('div','btnrow');const go=h('button','bigbtn',SPR.star+`<span>${UI.paperGo}</span>`);go.onclick=step2;row.appendChild(go);s.appendChild(row);O.later(D(300),()=>{if(s.isConnected)say(p.t);},'q');};
+    const row=h('div','btnrow');const go=h('button','bigbtn',SPR.star+`<span>${UI.paperGo}</span>`);go.onclick=step2;row.appendChild(go);s.appendChild(row);const card=s.firstElementChild;O.later(D(300),()=>{if(card.isConnected)say(p.t);},'q');};
   const step2=()=>{s.innerHTML='';const ex=R.examples(p.ex,4);O.sayNow=T.spk(UI.paperChk+' '+p.chk.join('. '));
     s.appendChild(h('div','prq tqc',`<div class="lsent">${p.t}</div><div class="qq">${UI.paperChk}</div>${p.chk.map(c=>`<div class="sent">✔️ ${c}</div>`).join('')}${ex.length?`<div class="lsent">${UI.paperEx} ${ex.join(' · ')}</div>`:''}${p.par?`<div class="qq">👨‍👩‍👦 ${UI.paperPar}</div>`:''}`));
     const row=h('div','btnrow');const ok=h('button','bigbtn',SPR.star+`<span>${p.par?UI.paperParOk:UI.paperOk}</span>`);

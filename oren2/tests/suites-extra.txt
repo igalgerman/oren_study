@@ -41,5 +41,9 @@ famrestore
 restoreui
 polish5119
 clockday
+nikud
 voice-move
+leave
+resetsync
 blindtest
+sfx

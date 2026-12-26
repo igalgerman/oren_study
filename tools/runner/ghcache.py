@@ -38,7 +38,7 @@ ETAG_MAX_AGE = 86400       # s: a stored answer older than this is never sent a 
 ETAG_MAX_BODY = 2_000_000  # chars: a bigger answer is not stored
 ETAG_KEEP = 5000           # files kept, the least recently USED dropped first (~55 KB each). #5758: 400 lasted 70 s with 24 lanes, shorter than one pass, so unchanged data was paid for again
 ETAG_PRUNE_S = 60          # s: the store is counted at most this often, not at every write
-ETAG_ERR_MAX = 20_000      # bytes: rl_error() takes at most 2000 characters, at most 12 bytes each as JSON
+ETAG_ERR_MAX = 25_000      # bytes: rl_error() takes at most 2000 characters, at most 12 bytes each as JSON (24,000), plus the etag and the time
 ETAG_PAGES = 30            # pages of one paged read (a runaway Link chain ends here)
 MAX_AGE = 180              # s; the watchdog refreshes every ~60 s
 CLOSED_KEEP = 300          # closed issues kept across refreshes (the panel's/cleanup's 300)
@@ -1028,6 +1028,18 @@ def merge_reads():
     _MERGE.n = getattr(_MERGE, "n", 0) + 1
     try: yield
     finally: _MERGE.n -= 1
+
+_FAIL = threading.local()      # #5685: .last = (rc, text) of this thread's last failed gh call since the caller set it to None
+
+def note_fail(is_gh, rc, out):
+    """#5685: remember a failed gh call, so a tool can name the real reason of its failed read (card_now). -> out, unchanged."""
+    if is_gh and rc: _FAIL.last = (rc, out)
+    return out
+
+def last_fail(clear=False):
+    got = getattr(_FAIL, "last", None)
+    if clear: _FAIL.last = None
+    return got
 
 def read_allowed(cmd, who="app", now=None):
     """#1104/#1610: the budget guard of one gh call: (True, '') or (False, why). Writes, the cache refresh and the free rate_limit
