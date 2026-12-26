@@ -1265,10 +1265,20 @@ def restart_self():
         try: (R.RUNS / "watchdog_self_restart.json").write_text(json.dumps({"at": time.time()}), encoding="utf-8")   # #2047: the bridge watch does not count the bridge's death from this as a crash
         except OSError: pass
         env = {k: v for k, v in os.environ.items() if k != mainsync.BOOT_ENV}
-        kw = {}
-        if os.name != "nt":      # #5515: our exit hangs up the terminal: an own session, and nothing written to that terminal
-            kw = dict(start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=(R.RUNS / "watchdog_restart.err").open("ab"))
-        subprocess.Popen([R.pythonw(), str(R.HERE / "watchdog.py")], cwd=str(R.MAIN_CHECKOUT), close_fds=True, env=env, creationflags=R.no_window(), **kw)
+        posix = os.name != "nt"
+        restarts = (R.RUNS / "watchdog_restart.err").open("a+b") if posix else contextlib.nullcontext()
+        with restarts as err_log:
+            kw = {}
+            if posix:      # #5515: survive the terminal hangup and keep only the recent restart diagnostics
+                keep = 1024 ** 2
+                if err_log.tell() > keep:
+                    err_log.seek(-keep, os.SEEK_END)
+                    tail = err_log.read(keep)
+                    err_log.truncate(0)
+                    err_log.write(tail)
+                    err_log.flush()
+                kw = dict(start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=err_log)
+            subprocess.Popen([R.pythonw(), str(R.HERE / "watchdog.py")], cwd=str(R.MAIN_CHECKOUT), close_fds=True, env=env, creationflags=R.no_window(), **kw)
         try: import journal_events; journal_events.on_restart(R.RUNS, "watchdog", "watchdog", 0, "new code on main")      # #2895
         except Exception: pass
         return True
@@ -2730,17 +2740,23 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
             continue
         if review_log.pass_on_head(pr, sha, R.RUNS):                          # #3902: this head's latest logged review verdict is a PASS (#3494): no second review
             log(f"#3902 review gap: PR #{pr} head {sha[:7]}: PASS in the review log: no review"); continue
-        if not __import__("review_claim").claim(R.RUNS, pr, sha, "gap"):          # #3494: another start (the issue's own review run) holds this head: one review per head
-            log(f"#3494 review gap: PR #{pr} head {sha[:7]}: a review of this head is already claimed: no second review"); continue
+        tk = R.review_start(n, pr, sha, "gap")      # #3494/#5578: one claim per PR and diff, before the start
+        if tk[0] == "held":                         # another start's review of this diff runs: asked again next pass (its PASS is then carried to this head)
+            seen.pop(str(pr), None); mine.pop(str(pr), None)
+            log(f"#3494 review gap: PR #{pr} head {sha[:7]}: a review of this diff is already claimed: no second review"); continue
+        if tk[0] == "pass":
+            log(f"#5578 review gap: PR #{pr} head {sha[:7]}: PASS for the same diff: no review"); continue
+        free = lambda: __import__("review_claim").release(R.RUNS, pr, tk[1], "gap")
         if n:
             plan = {k: v for k, v in R.review_plan(_labels(by_pr.get(pr, {})), "", R.pr_diff(pr)).items() if k in ("model", "effort")}      # #3647: the start passes model + effort (the log row says what ran); #4339: the review effort rule
             with R.starts.for_pr(pr, R.REPO):                # #5885: counted on the head of the PR under review
                 s = launch(n, R.remote_review_prompt(n, pr), R.CFG.get("main_checkout", "."), name=f"review-{n}", model=plan["model"], effort=plan["effort"], take_as=f"review-{n}-pr{pr}")
             if s.get("ok"): R.hand_review_note(pr, sha, n, plan, "gap")
-            else: __import__("review_claim").release(R.RUNS, pr, sha, "gap")      # #3494: nothing started: the claim is free
+            else: free()      # #3494: nothing started: the claim is free
             res = f"started (window review-{n})" if s.get("ok") else f"cloud start failed: {s.get('error', '?')}"
             if not s.get("ok"): retain_event("review_start_failed", f"review-gap|{pr}|{sha}", {"pr": pr, "head": sha[:7], "reason": "start_failed"})   # #3513
         else:
+            free()
             res = "no issue number for the PR"
             retain_event("review_start_failed", f"review-gap|{pr}|{sha}", {"pr": pr, "head": sha[:7], "reason": "no_issue"})   # #3513
         alarm("REVIEW-GAP", f"pr-{pr}", f"WATCHDOG (#1093): green PR #{pr} had no logged review after {REVIEW_GAP_MIN} min (a PASS not in review_log does not count, #4914); cloud review: {res}")
@@ -3995,7 +4011,7 @@ def deploy_go_tick():
 
 _credw = {"last": 0.0}
 def credit_watch_tick():
-    """#1773: every 10 min, the credit review lane (#1460): two unread live reviews in a row, or no live review for 24 h while PRs were reviewed, #1952: five credit runs in a row ended error, or no credit spend for 6 h while work is due -> ONE owner alarm each. No model call."""
+    """#1773: every 10 min, the credit review lane (#1460): two unread live reviews in a row, or no live review for 24 h while PRs were reviewed, #1952: five credit runs in a row ended error, or no credit spend for 6 h while work is due -> ONE owner alarm each; #5699: credit left this cycle and the lane off or idle here -> ONE per cycle. No model call."""
     if time.time() - _credw["last"] < 600: return
     _credw["last"] = time.time()
     import credit_watch, ghcache, owner_push, calendar; importlib.reload(credit_watch)
