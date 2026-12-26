@@ -13202,10 +13202,14 @@ function play(back){const cap=TEXT.play;
   const alive=()=>ui.wrap.isConnected&&!over;
   function finish(w,delay=0){over=true;kid=false;glog(w==='w'?'win':'lose');const g=ST();if(w==='w'){g.w++;O.persist();}
     T.stay(ui.wrap,w==='w'?T.settleCard('bg-play',0,1,3,back,()=>play(back),TEXT.win):T.settleCard('bg-play',5,1,1,back,()=>play(back),TEXT.lose),D(delay)+D(700));}
-  function kidTurn(){if(!alive())return;const dice=roll();ui.msg.textContent=TEXT.turn;if(!first)say(TEXT.turn);first=false;   /* the first turn: the game's opening sentence is being read */
+  function kidTurn(){if(!alive())return;const dice=roll();
     kid=true;C=turnCtl(ui,Object.assign(clone(st),{t:'w'}),dice,{done:(s2,seq,delay)=>{if(!alive())return;kid=false;kmv++;
       if(!seq.length){ui.msg.textContent=TEXT.noMove;say(TEXT.noMove);st=endTurn(s2);return heard(ui.wrap,TEXT.noMove,botTurn);}
-      st=endTurn(s2);const w=won(s2);if(w)return finish(w,delay);T.stay(ui.wrap,botTurn,D(delay)+D(600));}});}
+      st=endTurn(s2);const w=won(s2);if(w)return finish(w,delay);T.stay(ui.wrap,botTurn,D(delay)+D(600));}});
+    const canMove=C.cands[0].length>0;
+    ui.msg.textContent=canMove?TEXT.turn:'';
+    if(canMove&&!first)say(TEXT.turn);   /* the first turn: the game's opening sentence is being read */
+    first=false;}
   function botTurn(){if(!alive())return;const dice=roll();ui.msg.textContent=TEXT.black;ui.dice.innerHTML=diceEl(dice,[],'b');
     let s2=Object.assign(clone(st),{t:'b'});const t=botPick(s2,dice,Math.random);let k=0;const used=[];
     const step=()=>{if(!alive())return;if(k<t.length){const m=t[k++];s2=apply(s2,m);used.push(m.d);paint(ui.el,s2,{});ui.dice.innerHTML=diceEl(dice,used,'b');sfx.pop&&sfx.pop(1);const w=won(s2);if(w)return finish(w,450);T.stay(ui.wrap,step,D(450));return;}
