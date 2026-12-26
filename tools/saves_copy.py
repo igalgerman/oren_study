@@ -60,6 +60,8 @@ def read_rows(token):
     rows = result["results"]
     if result["success"] is not True or not isinstance(rows, list):
         raise ValueError("D1 query failed")
+    if not rows:
+        raise ValueError("no save rows")
     if any(not isinstance(row, dict) or set(row) != {"source", "id", "data", "updated"} for row in rows):
         raise ValueError("invalid save rows")
     return rows
@@ -71,11 +73,22 @@ def closed(path, kind, mode):
             and stat.S_IMODE(info.st_mode) == mode)
 
 
+def good_copy(path):
+    """A private regular file that holds at least one save row."""
+    if not closed(path, stat.S_ISREG, 0o600):
+        return False
+    try:
+        rows = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError:
+        return False
+    return isinstance(rows, list) and bool(rows)
+
+
 def prune_copies(folder, target):
     digit = "[0-9]"
     pattern = f"{digit * 4}-{digit * 2}-{digit * 2}.json"
     copies = sorted(path for path in folder.glob(pattern)
-                    if path <= target and closed(path, stat.S_ISREG, 0o600))
+                    if path <= target and good_copy(path))
     for path in copies[:-KEEP_COPIES]:
         path.unlink()
 
@@ -90,7 +103,7 @@ def run(home, day):
             raise ValueError("invalid backup folder")
         target = folder / f"{day}.json"
         if target.exists() or target.is_symlink():
-            if not closed(target, stat.S_ISREG, 0o600) or not target.stat().st_size:
+            if not good_copy(target):
                 raise ValueError("invalid existing backup")
             prune_copies(folder, target)
             return 0

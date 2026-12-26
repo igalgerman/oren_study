@@ -97,7 +97,7 @@ assert list(copy.parent.iterdir()) == [copy]
 # unrelated files stay outside retention.
 older = [copy.parent / f"2026-11-{n:02}.json" for n in range(1, 31)]
 for snapshot in older:
-    snapshot.write_text("[]")
+    snapshot.write_text(json.dumps(rows))
     snapshot.chmod(0o600)
 unrelated = copy.parent / "notes.json"
 unrelated.write_text("{}")
@@ -120,3 +120,31 @@ with contextlib.redirect_stdout(io.StringIO()), patch.object(Path, "unlink", rec
         assert S.run(home, "2026-12-27") == 0
 assert set(removed) == set(older[:2]), removed
 assert unrelated.is_file()
+
+# An answer with no save rows is an error: nothing is written, nothing pruned.
+def empty(request, *, timeout):
+    result = ([{"name": "oren-game", "uuid": db}] if request.get_method() == "GET"
+              else [{"success": True, "results": []}])
+    return io.BytesIO(json.dumps({"success": True, "result": result}).encode())
+
+
+before = sorted(copy.parent.iterdir())
+with contextlib.redirect_stdout(io.StringIO()), patch.object(S, "open_request", empty):
+    assert S.run(home, "2026-12-28") == 1
+assert sorted(copy.parent.iterdir()) == before
+
+# Newer files without save rows never count as copies, so they cannot push
+# the last good copy out; one as today's copy is an error.
+for path in before:
+    if path != unrelated:
+        path.unlink()
+last_good = copy.parent / "2026-10-01.json"
+bad = [copy.parent / f"2026-11-{n:02}.json" for n in range(1, 31)]
+for path, text in [(last_good, json.dumps(rows))] + [(p, "[]") for p in bad[:-2]] + [(bad[-2], ""), (bad[-1], "{")]:
+    path.write_text(text)
+    path.chmod(0o600)
+with contextlib.redirect_stdout(io.StringIO()), patch.object(S, "open_request", cloudflare):
+    assert S.run(home, "2026-12-01") == 0
+    assert S.run(home, "2026-11-01") == 1
+assert last_good.is_file()
+print("ok: empty answers and last good copy")
