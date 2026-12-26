@@ -114,10 +114,10 @@ r = tmp(); P.note_block("claude", "online", "governor", "stop", r, NOW); X.worke
 got, m = go((0, ""), ["provider:agy", *OPUS], only="claude"); check(got["claude"]["provider"] == "claude" and m == [("agy", "claude", "adapter")], f"a task given to a harness with no adapter: {m}")
 got, m = go((0, ""), ["provider:codex", *OPUS], only="claude"); check(got["claude"]["provider"] == "claude" and m == [("codex", "claude", "refused")], f"a task given to a harness that cannot take it now: {m}")
 
-# the hooks: a launcher that breaks, and a review whose chosen harness has no way to run it yet
+# the hooks: a launcher that breaks, and a review whose chosen harness does not finish it
 def fake_runner(cfg, **k):
     f = types.SimpleNamespace(CFG=cfg, RUNS=tmp(), said=[], now=lambda: "now", log_line=lambda t: f.said.append(t), log_to=lambda *a: None, tell_orchestrator=lambda t: f.said.append(t), lane_of=lambda l: "pack", fast_ok=lambda l: False,
-                              pending_answer=lambda n: False, find_pr=lambda n: None, set_labels=lambda *a, **k: None, issue_by_number=lambda n: {"body": ""}, blip_until=lambda e: None, smart_start=lambda m: m)
+                              pending_answer=lambda n: False, find_pr=lambda n: None, set_labels=lambda *a, **k: None, issue_by_number=lambda n: {"body": ""}, blip_until=lambda e: None, smart_start=lambda m: m, **k)
     return f
 def boom(*a): raise FileNotFoundError("no program")
 P.usage_now, real_usage = (lambda *a, **k: USE), P.usage_now
@@ -126,9 +126,13 @@ f = fake_runner(ON); P.note_block("claude", "online", "governor", "stop", f.RUNS
 check(X.hook(f, {"number": 9, "labels": OPUS}, "opus", "medium", False, None) == {} and moved(f.RUNS) == [("codex", "claude", "error")], f"the launcher broke: the runner's own Claude start, one line: {moved(f.RUNS)}")
 X.RUN["codex"] = real
 V = copy.deepcopy(ON); V["providers"]["codex"]["roles"] = ["worker", "reviewer"]
-f = fake_runner(V); P.note_record(9, "worker", {"provider": "claude", "mode": "online", "model": "opus", "effort": "high"}, f.RUNS)
-plan = {"model": "opus", "effort": "high", "light": False}
-check(X.review(f, 9, plan) == plan and [m[:2] for m in moved(f.RUNS)] == [("codex", "claude")], f"a review on Claude in place of the chosen harness: one line: {moved(f.RUNS)}")
+f = fake_runner(V, REPO="o/r", cur_repo=lambda: "o/r", VIA={}, staged_call=lambda kind, n, fn, *a: fn(*a), REVIEW_REPORT="", review_colours=lambda *a: "", LIGHT_REVIEW="", NO_POLISH="")
+P.note_record(9, "worker", {"provider": "claude", "mode": "online", "model": "opus", "effort": "high"}, f.RUNS)
+plan = {"model": "opus", "effort": "medium", "light": False}
+real_unsafe, X.HN.unsafe = X.HN.unsafe, lambda name: []      # its hard stops hold: this machine has no Codex
+real_judge, X.codex_judge = X.codex_judge, lambda *a: (1, "RESULT: LIMIT x")
+check(X.review(f, 9, 77, "a" * 40, "", plan, f.said.append) is None and moved(f.RUNS) == [("codex", "claude", "limit")], f"a review on Claude in place of the chosen harness: one line: {moved(f.RUNS)} {f.said}")
+X.codex_judge, X.HN.unsafe = real_judge, real_unsafe
 P.usage_now = real_usage
 
 # the page a new harness is built from names every item, step shape and the backup rule

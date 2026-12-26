@@ -81,7 +81,8 @@ none = lambda role, c: []
 check(S.missing("worker", "claude", C, none) == [] and S.missing("worker", "router", C, none) == [] and S.missing("worker", "codex", C, none) == [], "the worker step can")
 check(any("inspector" in x for x in S.missing("inspector", "router", C, none)), "a resident role has no router")
 check(any("agy" in x for x in S.missing("worker", "agy", C, none)) and any("nosuch" in x for x in S.missing("worker", "nosuch", C, none)), "a tool that is off or unknown is refused")
-for r in ("reviewer", "tester", "approver", "groomer", "checkers"):
+check(S.missing("reviewer", "codex", C, none) == [] and S.missing("tester", "codex", C, none) == [], "#6174: Codex reviews and tests")
+for r in ("approver", "groomer", "checkers"):
     check(any("roles" in x for x in S.missing(r, "codex", C, none)), f"{r}: Codex cannot do it yet, and the refusal says so")
     ready = {**C, "providers": {**C["providers"], "codex": {**C["providers"]["codex"], "roles": ["worker", r]}}}
     check(S.missing(r, "codex", ready, none) == [], f"{r}: opens by itself when the provider table says it can")

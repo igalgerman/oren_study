@@ -230,11 +230,11 @@ def result_of(c, name, tier, costs):
     if cost > ref["cost"] or rate < ref["rate"] - RATE_POINTS - 1e-9: return "out"
     return "first" if cost < ref["cost"] else ""
 
-def pick(c, role, labels, st, usage, now, live=None, avoid="", skip=(), costs=None):
+def pick(c, role, labels, st, usage, now, live=None, avoid="", skip=(), costs=None, floor=0):
     """Pure -> {provider, mode, model, effort, grade, need, tier, weaker} or None (nothing fits: wait). avoid = the implementer's provider: a reviewer takes
     another provider whenever one is good enough. A provider:<x> label goes first while that provider can work, then what the owner's row for this step names (#6177).
-    costs = measured()."""
-    tier, need = need_of(labels, c)
+    costs = measured(). floor (#6174) = the grade it must have whatever the labels or the owner's row ask: that of the Claude model whose review or test it takes over."""
+    tier, need = need_of(labels, c); need = max(need, floor)
     pool = usable(c, st, usage, role, now, live, skip)
     pins = {l[9:] for l in labels or () if l.startswith("provider:")}
     def best(floor, among):
@@ -253,7 +253,7 @@ def pick(c, role, labels, st, usage, now, live=None, avoid="", skip=(), costs=No
         groups.append([e for e in pool if by.get(e["provider"]) == "first"])
     if avoid: groups.append([e for e in pool if e["provider"] != avoid])
     for g in [*groups, pool]:
-        e = best(need, g) or (max(g, key=lambda e: e["grade"]) if mine and g is mine else None)      # his word counts also when the grade is under the need
+        e = best(need, g) or (max((e for e in g if e["grade"] >= floor), key=lambda e: e["grade"], default=None) if mine and g is mine else None)      # his word counts also when the grade is under the need, never under the floor (#6174)
         if e: return {**e, "need": need, "tier": tier, "weaker": False}
     if tier == "strong" or role != "worker": return None
     down = NEED[TIERS[max(0, TIERS.index(tier) - 1)]]                               # one tier weaker, the strongest of it
@@ -350,14 +350,14 @@ def board_why(c, st, name, now, runs=None):
         if b and b.get("kind") in WHY_HE: return WHY_HE[b["kind"]]
     return ""
 
-def choose(n, role, labels, c=None, runs=None, now=None, usage=None, alarm=None, avoid="", after=None, skip=(), quiet=False):
+def choose(n, role, labels, c=None, runs=None, now=None, usage=None, alarm=None, avoid="", after=None, skip=(), quiet=False, floor=0):
     """The live pick: reads state and usage, writes the move line and the one alarm. after = the entry that was just blocked (note_block first).
     skip = providers that failed on THIS task. -> the entry, or None = nothing fits: the task waits (one alarm until something fits again; a provider that is
     only busy with another task is no alarm). quiet (#5098) = nothing fits is no news: another way takes the task."""
     c = c or cfg(); now = time.time() if now is None else now
     usage = usage or usage_now(runs, now)
     closed = gated(c, runs, now)
-    e = pick(c, role, labels, state(runs), usage, now, live_grades(c, runs), avoid, {*skip, *closed}, measured(c, runs, now))
+    e = pick(c, role, labels, state(runs), usage, now, live_grades(c, runs), avoid, {*skip, *closed}, measured(c, runs, now), floor)
     st = state(runs)
     bad = unready(c)
     if bad != (st.get("unready") or []):

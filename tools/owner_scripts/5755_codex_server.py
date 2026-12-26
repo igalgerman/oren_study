@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Owner script (#5755, part of #5676): set up the Codex user on the server, so Codex runs there as it did on the PC (docs/agents/codex.md, "On Linux").
+"""Owner script (#5755, part of #5676; the browser and the reviewer and tester roles: #6174): set up the Codex user on the server, so Codex runs there as it did on the PC (docs/agents/codex.md, "On Linux").
 Run ONCE, as root, from the PC (PowerShell):  ssh -t root@factory python3 -B ~factory/factory/a/tools/owner_scripts/5755_codex_server.py
 It makes: the user `codex` and the group `factory-codex` (tools/setup/server_users.py), bubblewrap and its AppArmor profile, the work folder
 /srv/codex-work, the Codex program and its code-mode host in /opt/codex/<version> (#5997), the sudo rule factory -> codex, and codex.json in the factory user's private data folder. It shows one login address and code:
-open it in your browser and sign in with the Codex account. The settings file goes into place only after the launcher's `check` says PASS; then the
-workers go to the provider router (Claude + Codex, as on the PC: owner script 5061) and the factory is restarted once if it lacks the new group.
+open it in your browser and sign in with the Codex account. The settings file goes into place only after the launcher's `check` says PASS; then
+Playwright and its Chromium in /opt/codex-browser (#6174: a tester run plays the game), the workers and reviewers go to the provider router (Claude +
+Codex: owner script 5061), the testers too when the launcher's `tools` says PASS, and the factory is restarted once if it lacks the new group.
 It stores no key and no password. A second run does only what is missing. Test with fakes: tools/test_owner_script_5755.py
   --check   dry run: changes nothing, prints what a run would do (needs root to look; without root it only says so)
   --undo    takes back the sudo rule, the settings and the router switch; the work folder is renamed aside; the users and programs stay
@@ -26,6 +27,7 @@ PROFILE = "etc/apparmor.d/bwrap-userns-restrict"
 EXTRA = "usr/share/apparmor/extra-profiles/bwrap-userns-restrict"
 OWN_PROFILE = ("abi <abi/4.0>,\ninclude <tunables/global>\nprofile bwrap /usr/bin/bwrap flags=(unconfined) {\n  userns,\n"
                "  include if exists <local/bwrap>\n}\n")
+PLAYWRIGHT = "1.63.0"
 ONE = f"ssh -t root@factory python3 -B ~factory/factory/a/tools/owner_scripts/{Path(__file__).name}"
 
 class Failed(Exception): pass
@@ -61,6 +63,7 @@ class Setup:
     def __init__(self, check, run, root, get):
         self.check, self.run, self.root, self.get, self.changed = check, run, Path(root), get, 0
         self.exe = ""      # the Codex program the settings name (program() sets it)
+        self.tester = False      # #6174: git, Node, the browser and the preview site work as the Codex user (browser() sets it)
 
     def path(self, p): return self.root / str(p).lstrip("/")
 
@@ -198,14 +201,37 @@ class Setup:
         if old: real.with_name("codex.json.bak").write_text(real.read_text(encoding="utf-8-sig"), encoding="utf-8"); self.ok(["chown", f"{FACTORY}:{FACTORY}", f"{real}.bak"])
         os.replace(new, real); self.note("settings", str(real))
 
+    def browser(self):
+        """#6174 Playwright and its Chromium for the Codex user's tester runs: root's files, readable by all. Proved by the launcher's `tools`, as the Codex user in its sandbox."""
+        import codex_launch as L
+        home = self.path(L.BROWSER_DIR)
+        try: have = json.loads((home / "node_modules/playwright/package.json").read_text(encoding="utf-8"))["version"]
+        except (OSError, ValueError, KeyError): have = ""
+        if have != PLAYWRIGHT or not list((home / "browsers").glob("chromium*")):
+            self.say(f"Playwright {PLAYWRIGHT} and its Chromium in {L.BROWSER_DIR}, for Codex's tester runs")
+            if self.check: self.tester = True; return
+            self.ok(["install", "-d", "-m", "755", str(home)])
+            self.ok(["npm", "install", "--prefix", str(home), "--ignore-scripts", "--no-audit", "--no-fund", f"playwright@{PLAYWRIGHT}"])
+            self.ok(["env", f"PLAYWRIGHT_BROWSERS_PATH={home / 'browsers'}", "node", str(home / "node_modules/playwright/cli.js"), "install", "--with-deps", "chromium"])
+            self.ok(["chmod", "-R", "a+rX", str(home)])
+        elif self.state().get("browser"): self.tester = True; return
+        if self.check: self.say("prove that the browser works for Codex"); self.tester = True; return
+        rc, out = self.as_factory([sys.executable, "-B", str(ROOT / "tools" / "runner" / "codex_launch.py"), "tools"])
+        print(out.strip(), flush=True)
+        self.tester = rc == 0
+        if self.tester: self.note("browser")
+
     def routing(self):
-        script = [sys.executable, "-B", str(HERE / "5061_role_routing.py")]
+        roles = ["worker", "reviewer", *(["tester"] if self.tester else [])]
+        script, what = [sys.executable, "-B", str(HERE / "5061_role_routing.py"), "--on", *roles], f"these steps go to the provider router (Claude + Codex): {', '.join(roles)}"
         if self.user(FACTORY) is None:
-            self.say("the workers go to the provider router (Claude + Codex)"); return
+            self.say(what); return
         rc, out = self.as_factory([*script, "--check"])
         if rc != 0: raise Failed("the router switch (5061) refused: " + (out.strip().splitlines() or ["no output"])[-1])
-        if "Already done" in out: return
-        self.say("the workers go to the provider router (Claude + Codex, as on the PC)")
+        if "Already done" in out:
+            if "owner's own file" in out: self.say(out.strip().splitlines()[-1] + " The steps: 6177_role_switch.py.")
+            return
+        self.say(what)
         if self.check: return
         rc, out = self.as_factory(script)
         if rc != 0: raise Failed("the router switch (5061) failed: " + (out.strip().splitlines() or ["no output"])[-1])
@@ -232,9 +258,11 @@ class Setup:
         self.program()
         self.sudo_rule()
         self.settings()
+        self.browser()
         self.routing()
         self.restart()
         if not self.check: self.note("done")
+        if not self.tester: raise Failed("Codex works and reviews, but its browser does not work yet (the FAIL lines above): tester runs stay with Claude. Send those lines to the inspector")
 
     def undo(self):
         st = self.state()
@@ -242,7 +270,7 @@ class Setup:
         if st.get("routing"):
             rc, out = self.as_factory([sys.executable, "-B", str(HERE / "5061_role_routing.py"), "--off"])
             if rc != 0: raise Failed("the router switch did not go back: " + out.strip())
-            print("Workers are on Claude only again.")
+            print("Every step is on Claude only again.")
         if st.get("settings"):
             f = Path(st["settings"])
             if f.is_file(): os.replace(f, f.with_name("codex.json.off")); print(f"Settings put aside: {f}.off (Codex is off)")

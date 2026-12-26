@@ -50,6 +50,7 @@ if a[0] == "logout": sys.exit(0)
 if a[0] == "login": print("open https://example.invalid/device\ncode ABCD", flush=True); sys.exit(0)
 if a[0] == "sandbox":
     cmd = a[a.index("--") + 1:]
+    if "node" in cmd: print(mode.get("node_says", "browser 42\nsite 200")); sys.exit(0)      # #6174: the browser check
     if not mode.get("sandbox_off"): cmd[-1] = "/nonexistent/x"      # the sandbox closes everything outside the folder
     sys.exit(subprocess.run(cmd).returncode if not mode.get("sandbox_broken") else 1)
 if "exec" in a:
@@ -61,7 +62,7 @@ if "exec" in a:
     for rel in mode.get("closed", []): os.chmod(rel, 0o600)
     for rel in mode.get("gone", []): os.unlink(rel)
     tokens(14.0)
-    for e in ({"type": "thread.started", "thread_id": "abc-123"}, {"type": "item.completed", "item": {"type": "agent_message", "text": "RESULT: DONE"}}, {"type": "turn.completed"}): print(json.dumps(e))
+    for e in ({"type": "thread.started", "thread_id": "abc-123"}, {"type": "item.completed", "item": {"type": "agent_message", "text": mode.get("final", "RESULT: DONE")}}, {"type": "turn.completed"}): print(json.dumps(e))
     sys.exit(0)
 sys.exit(2)
 ''')
@@ -73,9 +74,9 @@ mode()
 
 class Sys(L.LinuxSystem):
     """The machine: every command is recorded; what needs the second user is answered here."""
-    def __init__(self, who=f"{USER}\n{USER} codexwork\n", tops="OPEN:/usr\nOPEN:/etc\nPASS:/root\n", closed=1, sudo_error="", account=(4242, str(CXHOME)), no_pkill=False):
+    def __init__(self, who=f"{USER}\n{USER} codexwork\n", tops="OPEN:/usr\nOPEN:/etc\nPASS:/root\n", closed=1, sudo_error="", account=(4242, str(CXHOME)), no_pkill=False, versions=(("git", "git version 2.43.0"), ("node", "v22.1.0"))):
         self.who, self.tops, self.closed, self.sudo_error, self._account, self.no_pkill = who, tops.replace("PASS:/root\n", ""), closed, sudo_error, account, no_pkill
-        self.calls = []
+        self.calls, self.versions = [], dict(versions)
     def account(self, user): return self._account if user == USER else None
     def popen(self, argv, cwd):
         self.calls.append(argv)
@@ -88,6 +89,7 @@ class Sys(L.LinuxSystem):
         if any("id -Gn" in x for x in payload): tail = say(self.who)
         elif L.TOPS in payload: tail = say(self.tops)
         elif L.READABLE in payload: tail = say("", self.closed)
+        elif payload[1:] == ["--version"] and payload[0] in ("git", "node"): tail = say(self.versions.get(payload[0], ""), 0 if payload[0] in self.versions else 127)
         elif payload[:3] == [L.PKILL, "-KILL", "-u"]: tail = say("", 127 if self.no_pkill else 0)
         return super().popen(tail, cwd)
     def ran(self, word): return [a for a in self.calls if any(word in x for x in a)]
@@ -272,6 +274,80 @@ for n, what, pr in ((6, "run", None), (1, "fix", 77)):
     rc, env = go(n, what, pr, write={"a.txt": "x\n"}); check(rc == 1 and "user check fails: code mode host" in env.said[-1] and not any("exec" in x["argv"] for x in seen()), f"no host: refused before any model call ({what}): {env.said[-1]}")
 mode(); env = Env(); rc = T.main(["dry", "--model", "some-model"], env=env, settings=settings()); check(rc == 1 and "code mode host" in env.said[-1] and not any("exec" in x["argv"] for x in seen()), f"the dry run too: {env.said}")
 (TMP / "host-aside").rename(MODE_HOST); reading(12.0)
+
+# ---------------------------------------------------------------- #6174 a review and a tester run by Codex
+import codex_judge as J, codex_auto, remote, reviewed_head, runner as R, tester
+# the pieces a review and a tester run need (git, Node, browser, the preview site): one command says which is missing
+rc, said, _ = cli("tools"); check(rc == 0 and said == ["PASS git", "PASS node", "PASS browser", "PASS preview site"], f"all pieces there: {said}")
+box = next(x for x in seen() if x["argv"][0] == "sandbox")["argv"]
+check("sandbox_mode=workspace-write" in box and J.L.NET in box, f"the browser is tried inside Codex's own sandbox, with the tester's network: {box}")
+for sysm, m, want in ((Sys(versions=()), {}, ["git", "node"]), (Sys(versions=(("git", "git version 2"), ("node", "v18.0.0"))), {}, ["node"]), (Sys(), {"node_says": "Error: Cannot find module 'playwright'"}, ["browser", "preview site"]),
+                      (Sys(), {"node_says": "browser 42\nsite 503"}, ["preview site"])):
+    rc, said, _ = cli("tools", sysm, **m); check(rc == 1 and [l.split(":")[0][5:] for l in said if l.startswith("FAIL")] == want, f"missing pieces are named {want}: {said}")
+
+HEAD = sh_real(["git", "--git-dir", ORIGIN, "rev-parse", "lane/1"], TMP)[1].strip()
+sh_real(["git", "--git-dir", ORIGIN, "update-ref", "refs/pull/77/head", HEAD], TMP)
+class Judge(Env):
+    """GitHub of a PR: its head, and the comments that were really posted."""
+    def __init__(self, head=HEAD, gate=(1, "CLOSED: no owner_q answer")): super().__init__(77); self.head, self.gate, self.posted, self.asked, self.sees, self.roles = head, gate, [], [], {}, {"reviewer", "tester"}
+    def sh(self, cmd, cwd=None):
+        cmd = [str(c) for c in cmd]; self.asked.append(cmd)
+        if cmd[:3] == ["gh", "pr", "view"]: return 0, json.dumps({"headRefOid": self.head, "state": "OPEN"})
+        if cmd[:3] == ["gh", "pr", "comment"]: self.posted.append((cmd[3], Path(cmd[cmd.index("--body-file") + 1]).read_text(encoding="utf-8"))); return 0, "url"
+        if "owner_q.py" in " ".join(cmd): return self.gate
+        return super().sh(cmd, cwd)
+class Look(Sys):
+    """Looks into the run folder at the moment Codex starts."""
+    def __init__(self, env): super().__init__(); self.env = env
+    def popen(self, argv, cwd):
+        if "exec" in argv: self.env.sees = {str(p.relative_to(cwd)): p.read_text(encoding="utf-8", errors="replace") for p in Path(cwd).rglob("*") if p.is_file()}; self.env.names = {p.name for p in Path(cwd).rglob("*")}
+        return super().popen(argv, cwd)
+def judge(role, final, env=None, extra=(), ask="ASK-TEXT", **m):
+    mode(final=final, **m); env = env or Judge(); env.system = Look(env)
+    f = TMP / "ask.txt"; f.write_text(ask, encoding="utf-8")
+    return J.main([role, "77", "--issue", "1", "--head", HEAD, "--model", "some-model", "--effort", "medium", "--ask", str(f), *extra], env=env, settings=settings()), env
+GOOD = "Both axes checked, nothing wrong.\nREAD: diff=ok issue=ok gate=ok\nTEST: T1\nVERDICT: PASS"
+T._put(MAIN / "CLAUDE.md", b"# rules of main\n")
+rc, env = judge("review", GOOD, write={"a.txt": "changed by the reviewer\n"})
+check(rc == 0 and env.said[-1].startswith("RESULT: DONE ") and len(env.posted) == 1 and env.posted[0][0] == "77", f"a review posts ONE comment on the PR: {env.said} {env.posted}")
+body = env.posted[0][1]
+com = [{"body": body, "createdAt": "2026-01-01T00:00:00Z", "author": {"login": "igalgerman"}}]
+check(remote.verdict_from([body])[0] == "VERDICT: PASS" and reviewed_head.reviewed_head(body) == HEAD and tester.parse_level(body) == "T1", f"read by the same parsers as a cloud review, for this head: {body}")
+check(R._on_head(body, "2026-01-01T00:00:00Z", "2026-06-01T00:00:00Z", HEAD) and not R._on_head(body, "2027-01-01T00:00:00Z", "", "f" * 40), "it counts for the head it names and for no other")
+import usage_monitor as UM; check(UM.parse_tokens([body]) == {"input": 400, "output": 20, "cache_read": 100}, f"the TOKENS line of the run: {body[-120:]}")
+check("second" in env.sees["_factory/diff.patch"] and "issue text" in env.sees["_factory/issue.md"] and "CLOSED" in env.sees["_factory/gate.txt"] and "rules of main" in env.sees["AGENTS.md"], f"it gets the diff, the issue, the owner gate and MAIN's rules as files: {sorted(env.sees)}")
+check(".git" not in env.names and not any("gho_dummy" in t or "eyJdummy" in t for t in env.sees.values()), "no .git and no token in its folder")
+ex = next(x for x in seen() if "exec" in x["argv"])
+check(set(ex["env"]) - {"PWD", "OLDPWD", "SHLVL", "_", "LC_CTYPE"} == {"HOME", "USER", "LOGNAME", "PATH", "LANG"} and not any("network_access" in x for x in ex["argv"]), "a reviewer has no token and no network")
+check((WORK / "bin" / "prompt.txt").read_text() == "ASK-TEXT" and show("lane/1", "a.txt")[1] == "second\n" and not [f for f in folders() if f.startswith(("review-", "probe-"))] and not list(MAIN.parent.glob("wt-codex-*77")), "what a reviewer changes goes nowhere, its folders are removed")
+check(not any(c[:2] == ["git", "push"] or "commit" in c for c in env.asked), "a reviewer run pushes nothing")
+rc, env = judge("review", GOOD.replace("VERDICT: PASS", "VERDICT: FIX a.txt says second, the issue asks for third")); check(rc == 0 and R.parse_verdict(remote.verdict_from([env.posted[0][1]])[0])[0] == "fix", f"a FIX lands the same way: {env.said}")
+# what is no review is never posted, and it is this run's failure, not the provider's (another reviewer takes the PR)
+import provider_run as PR
+for text, word in (("VERDICT: PASS", "READ"), (GOOD.replace("gate=ok", "gate=no"), "READ"), (GOOD.replace("VERDICT: PASS", "VERDICT: GREAT work"), "VERDICT"), ("nothing", "VERDICT"), (GOOD.replace("Both", "TEST: PASS\nBoth"), "TEST"),
+                   (GOOD + "\neyJdummyAccessToken0123456789", "secret")):
+    rc, env = judge("review", text); check(rc == 1 and not env.posted and word in env.said[-1] and "eyJ" not in env.said[-1] and PR.kind_of(rc, env.said[-1])[0] == "task", f"not posted ({word}): {env.said[-1]}")
+rc, env = judge("review", GOOD, Judge(head="e" * 40)); check(rc == 1 and not env.posted and "moved" in env.said[-1], f"the PR head moved while it read: {env.said[-1]}")
+rc, env = judge("review", GOOD, Judge(gate=(2, "unreadable"))); check(rc == 1 and not env.posted and not any("exec" in x["argv"] for x in seen()), f"an unreadable owner gate starts nothing: {env.said[-1]}")
+env = Judge(); env.roles = set(); rc, env = judge("review", GOOD, env); check(rc == 1 and not env.posted and not any("exec" in x["argv"] for x in seen()), f"only while the role is on the router: {env.said[-1]}")
+# the plan limits are the worker's
+reading(50.0); rc, env = judge("review", GOOD); check(rc == 1 and "no new task from 50%" in env.said[-1] and not any("exec" in x["argv"] for x in seen()), f"no new review from the stop line: {env.said[-1]}")
+
+PASS_ = "SCENARIO 1: open -> pass\nSCENARIO 2: play -> pass\nSCENARIO 3: back -> pass\nTEST: PASS"
+T._put(MAIN / J.PREVIEW, b"// main's preview\n")
+reading(12.0); rc, env = judge("test", PASS_, write={"_factory/shots/home.png": "png"})
+check(rc == 0 and len(env.posted) == 1 and tester.result_from([env.posted[0][1]])[0] == "TEST: PASS" and reviewed_head.reviewed_head(env.posted[0][1]) == HEAD, f"a tester run writes TEST: PASS for the head: {env.said}")
+info = R.pr_resume_info({"number": 77, "mergeable": "MERGEABLE", "headRefOid": HEAD, "commits": [{"committedDate": "2025-01-01T00:00:00Z"}], "comments": [{**com[0], "body": env.posted[0][1]}]})
+check(tester.parse_result(info["test"])[0] == "pass", f"the runner reads it as the TEST result of this head: {info}")
+ex = next(x for x in seen() if "exec" in x["argv"])["argv"]
+check(J.L.NET in ex and any("NODE_PATH" in x and "PLAYWRIGHT_BROWSERS_PATH" in x for x in ex) and "approval_policy=never" in ex and ex[ex.index("-s") + 1] == "workspace-write", f"the tester has the browser and the network, the same fences: {ex}")
+check(list((TMP / "runs").glob("test-77-*/shots/home.png")), "its screenshots stay on the factory's machine")
+check(env.sees.get(J.PREVIEW) == "// main's preview\n", "it starts main's local preview on the PR's files, as a cloud tester does (#6163)")
+rc, env = judge("test", PASS_.replace("TEST: PASS", "TEST: FAIL open the shop, tap back twice")); check(rc == 0 and tester.parse_result(tester.result_from([env.posted[0][1]])[0]) == ("fail", "open the shop, tap back twice"), f"TEST: FAIL with its repro: {env.said}")
+for text, word in (("TEST: PASS", "SCENARIO"), (PASS_.replace("2: play -> pass", "2: play -> fail"), "SCENARIO"), (PASS_.replace("TEST: PASS", "TEST: FAIL"), "TEST"), (PASS_ + "\nVERDICT: PASS", "VERDICT")):
+    rc, env = judge("test", text); check(rc == 1 and not env.posted and word in env.said[-1], f"no TEST result ({word}): {env.said[-1]}")
+rc, env = judge("test", PASS_, node_says="no browser"); check(rc == 1 and "browser" in env.said[-1] and not any("exec" in x["argv"] for x in seen()) and PR.kind_of(rc, env.said[-1])[0] == "task", f"no browser: no tester run, and the worker runs are not blocked: {env.said[-1]}")
+
 class Quota(Sys):      # the fake pkill -u: ends the one fake codex of this test
     def popen(self, argv, cwd):
         if argv[-4:] == [L.PKILL, "-KILL", "-u", USER] and (WORK / "bin" / "pid").exists():
@@ -281,6 +357,9 @@ class Quota(Sys):      # the fake pkill -u: ends the one fake codex of this test
 Sys_, Sys = Sys, Quota; reading(12.0); t0 = time.time()
 rc, env = go(5, hang=True, pct=61.0)
 check(rc == 1 and env.said[-1].startswith("RESULT: LIMIT") and time.time() - t0 < 30 and not alive(int((WORK / "bin" / "pid").read_text())), f"the plan limit ends a run in the middle: {env.said[-1]}")
+reading(12.0); (WORK / "bin" / "pid").unlink(); t0 = time.time(); mode(final=GOOD, hang=True, pct=61.0); env = Judge(); env.system = Quota(); (TMP / "ask.txt").write_text("x")
+rc = J.main(["review", "77", "--issue", "1", "--head", HEAD, "--model", "some-model", "--effort", "medium", "--ask", str(TMP / "ask.txt")], env=env, settings=settings())
+check(rc == 1 and env.said[-1].startswith("RESULT: LIMIT") and not env.posted and time.time() - t0 < 30, f"#6174: it ends a review too, and nothing is posted: {env.said[-1]}")
 os.umask(umask)
 
 # ---------------------------------------------------------------- when Codex is on: Windows always, Linux once its settings file is there

@@ -102,21 +102,24 @@ def prompt(n, issue_text, points=""):
             "`RESULT: DONE` or `RESULT: FAILED <reason>`. Only the factory's own fixed words go to GitHub; yours are read on this PC."
             f"{fix}\n\n--- the issue (trusted authors only) ---\n{issue_text}\n")
 
-def exec_argv(cfg, folder, model, effort, resume=None):
+def exec_argv(cfg, folder, model, effort, resume=None, browser=False):
     """`codex exec` (or `codex exec resume <thread>`, #4151), the prompt on stdin. Built here only: no caller can add a flag.
     Resume carries the same fences: every switch sits before the subcommand.
     #5061 windows.sandbox goes BEFORE `exec`: codex 0.177 ignores it after it (its log: "Windows sandbox selection: disabled"), and the run is then
     silently read-only. No -C: the launcher
-    starts it in the task folder (the line has to fit CMD_MAX). On Linux (#5324) -s alone turns the sandbox on: there is no Windows switch."""
+    starts it in the task folder (the line has to fit CMD_MAX). On Linux (#5324) -s alone turns the sandbox on: there is no Windows switch.
+    browser (#6174) = a tester run: its sandbox has the network and the path of the browser; every other run has neither."""
     off = [x for f in L.off_features(cfg) for x in ("--disable", f)]
     conf = [x for c in (f"model_reasoning_effort={effort}", f"approval_policy={APPROVAL}", "web_search=disabled",
-                        "shell_environment_policy.inherit=core", "project_doc_max_bytes=131072", L.AUTH_FILE[1]) for x in ("-c", c)]
+                        "shell_environment_policy.inherit=core", "project_doc_max_bytes=131072", L.AUTH_FILE[1],
+                        *([L.NET, "shell_environment_policy.set={" + ", ".join(f'{k}="{v}"' for k, v in L.BROWSER_ENV.items()) + "}"] if browser else [])) for x in ("-c", c)]
     box = [] if cfg.get("linux") else ["-c", f"windows.sandbox={cfg['sandbox']}"]
     return [cfg["codex"], *box, "exec", "--ignore-user-config", "--skip-git-repo-check", "--json", "-s", SANDBOX_MODE,
             "-m", model, *conf, *off, *(["resume", resume] if resume else []), "-"]
 
-def parse(out, err, rc, late):
-    """#3709 -> {status: ok | limit | question | failed, why, final, thread}. A zero exit alone is never success."""
+def parse(out, err, rc, late, judge=False):
+    """#3709 -> {status: ok | limit | question | failed, why, final, thread}. A zero exit alone is never success.
+    judge (#6174): the last message is a review or a test comment, with no RESULT line; codex_judge.py checks it."""
     thread, final, errors, warned, completed, failed, started = None, "", [], [], False, False, False
     for line in out.splitlines():
         try: e = json.loads(line)
@@ -136,6 +139,7 @@ def parse(out, err, rc, late):
     if rc != 0 or failed or not completed:
         hit = LIMIT_RE.search("\n".join(errors + [err]))
         return {**res, "status": "limit" if hit else "failed", "why": f"plan limit ({hit.group(0)})" if hit else f"codex exit {rc}, no completed turn"}
+    if judge: return {**res, "status": "ok", "why": ""}
     if q := QUESTION_RE.search(final): return {**res, "status": "question", "why": q.group(1).strip()}
     if not said: return {**res, "status": "failed", "why": "no RESULT line"}
     word, rest = said[-1]
@@ -353,6 +357,8 @@ class Env:
         self.say = lambda t: print(t, flush=True)
         p = (R.CFG.get("providers") or {}).get("codex") or {}
         self.limits = {**(R.CFG.get("codex_limits") or {}), **{k: p[v] or 1000 for k, v in (("start_pct", "stop_pct"), ("max_pct", "limit_pct")) if v in p}}      # 0 = no line, as in providers.over()
+        on = p.get("enabled") is True and p.get("local") is True
+        self.roles = {r for r in P.ROLES if on and r in p.get("roles", P.ROLES) and P.routed(R.CFG, r)}      # #6174: the steps the owner's row takes off "claude" (router, or Codex itself, #6177)
         self.standing = p.get("enabled") is True and p.get("local") is True and P.routed(R.CFG, "worker")      # the owner's row: router, or Codex itself (#6177)
     def plan(self, cfg): return plan_now(cfg, self.system, self.owner_sessions)
     def sh(self, cmd, cwd=None): return self.R.run(cmd, cwd=str(cwd or self.main), timeout=600, env={"PYTHONUTF8": "1"})
@@ -449,14 +455,8 @@ def save_unfinished(env, cfg, n, title, model, effort, wt, pr, task, manifest, m
     except (Refused, OSError) as e:
         env.say(f"the unfinished work was not saved to a branch: {e}"); return ""
 
-def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
-    """-> 0 done (PR pushed, review started), 1 anything else. The last line printed is the RESULT line."""
-    import owner_task
-    title, labels = issue_of(env, n)
-    first = mode == "run" or not approved(env, n)      # a fix of an already approved task needs no new owner words (#4152)
-    if first:
-        why = "" if quote == STANDING and getattr(env, "standing", False) else owner_task.refuse(title, "" if quote == STANDING else quote, {"via": "chat"}, env.owner_id)
-        if why: raise Refused(f"not the owner's start: {why}")
+def may_start(env, cfg, n, mode, model):
+    """Every check before a run, the same for a worker, a review and a test (#6174) -> (the plan percent now, the limits). Refuses with the reason."""
     L.need_host(cfg, env.system)      # #5997: before the ping, which is a model call too
     lim = limits(env)
     before, read_at = plan_now(cfg, env.system, env.owner_sessions)
@@ -468,6 +468,17 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     if why := env.busy(): raise Refused(f"the PC is busy ({why if isinstance(why, str) else 'memory or CPU'}): try later")
     bad = [name for name, ok, _ in L.checks(cfg, env.system) if not ok]
     if bad: raise Refused("the Codex user check fails: " + ", ".join(bad))
+    return before, lim
+
+def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
+    """-> 0 done (PR pushed, review started), 1 anything else. The last line printed is the RESULT line."""
+    import owner_task
+    title, labels = issue_of(env, n)
+    first = mode == "run" or not approved(env, n)      # a fix of an already approved task needs no new owner words (#4152)
+    if first:
+        why = "" if quote == STANDING and getattr(env, "standing", False) else owner_task.refuse(title, "" if quote == STANDING else quote, {"via": "chat"}, env.owner_id)
+        if why: raise Refused(f"not the owner's start: {why}")
+    before, lim = may_start(env, cfg, n, mode, model)
     wt, pr = prepare(env.sh, env.main, n, mode, env.repo)
     points = unread = ""
     if mode == "fix":

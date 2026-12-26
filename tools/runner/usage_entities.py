@@ -10,7 +10,7 @@ Usage: python usage_entities.py [--write]"""
 import json, os, re, sys, time
 from pathlib import Path
 
-NO_MODEL_VIA = ("credit", "script", "none")      # #2875 API credit, script pre-check; #4884 none = the runner wrote the run line without a model call (auto-resume, a failed start)
+NO_MODEL_VIA = ("credit", "script", "none", "codex")      # #6174 codex = a review or test on Codex's plan; #2875 API credit, script pre-check; #4884 none = the runner wrote the run line without a model call (auto-resume, a failed start)
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
