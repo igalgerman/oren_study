@@ -1078,9 +1078,14 @@ const plays=id=>((T.S().tl[id]||{}).n|0);
 /* --- sudoku 4x4 --- */
 function sudokuGrid(){const base=[[0,1,2,3],[2,3,0,1],[1,0,3,2],[3,2,1,0]];const sym=shuffle([0,1,2,3]);let rows=[...(Math.random()<.5?[0,1,2,3]:[1,0,3,2])];
   if(Math.random()<.5)rows=[rows[2],rows[3],rows[0],rows[1]];const cols=Math.random()<.5?[0,1,2,3]:[1,0,2,3];const g=rows.map(r=>cols.map(c=>sym[base[r][c]]));if(Math.random()<.5)return g[0].map((_,c)=>g.map(r=>r[c]));return g;}
+/* #6128 how many full grids fit the shown cells (-1 = hidden) */
+function sudokuCount(cur){const i=cur.indexOf(-1);if(i<0)return 1;const r=(i/4)|0,c=i%4;let n=0;
+  for(let v=0;v<4;v++)if(!cur.some((x,j)=>x===v&&(((j/4)|0)===r||j%4===c||(((j/8)|0)===(r>>1)&&((j%4)>>1)===(c>>1)))))n+=sudokuCount(cur.map((x,j)=>j===i?v:x));return n;}
+/* #6128 hide `holes` cells; drawn again until only the stored grid fits, so a picture that is not the stored one is really wrong (at 10 cells about 1 draw in 4 is good) */
+function sudokuHide(sol,holes){for(;;){const cells=shuffle([...Array(16).keys()]).slice(0,holes),cur=sol.flat().map((v,i)=>cells.includes(i)?-1:v);if(sudokuCount(cur)===1)return cur;}}
 function sudoku(back){const SYM=shuffle(['apple','ball','fish','sun','heart','car','bird','cake']).slice(0,4);const R=3;let r=0,err=0,gems=0;O.setScreen('sTal','mount',back);const s=$('#sTal');
   const run=()=>{T.hudT('סוּדוֹקוּ',T.progressBar(r,R));O.sayNow='בְּכָל שׁוּרָה, בְּכָל טוּר וּבְכָל רִבּוּעַ: כָּל תְּמוּנָה פַּעַם אַחַת';const sol=sudokuGrid();const holes=Math.min(10,5+r+Math.min(3,plays('think-sudoku')));
-    T.evq('think-sudoku','r'+r+':'+holes,holes);const cells=shuffle([...Array(16).keys()]).slice(0,holes);const cur=sol.flat().map((v,i)=>cells.includes(i)?-1:v);let sel=0,left=holes;
+    T.evq('think-sudoku','r'+r+':'+holes,holes);const cur=sudokuHide(sol,holes);let sel=0,left=holes;
     s.innerHTML='';s.appendChild(h('div','lsent','בְּכָל שׁוּרָה, בְּכָל טוּר וּבְכָל רִבּוּעַ — כָּל תְּמוּנָה פַּעַם אַחַת בִּלְבַד.'));
     const g=h('div','sud');/* #4184 K3: a tap on a square that already has a picture: the four choices wiggle and the rule line is said again (like the hub, #2216) */
     const full=()=>{sfx.pop(1);const p=g.nextSibling;if(p){p.classList.remove('nudge');void p.offsetWidth;p.classList.add('nudge');}O.say('בְּכָל שׁוּרָה, בְּכָל טוּר וּבְכָל רִבּוּעַ: כָּל תְּמוּנָה פַּעַם אַחַת');};
