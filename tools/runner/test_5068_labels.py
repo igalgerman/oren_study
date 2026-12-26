@@ -29,10 +29,11 @@ ALLOWED = {      # file (relative to tools/) -> why the word there is not a labe
     "runner/remote.py": "the cloud lane row key `manual` (started by hand), not a label",
     "split/game_settings.py": "the list of labels a repo must have (creates them; `hand` stands next to it)",
 }
+def test_code(p, rel): return p.name.startswith("test_") or rel.startswith("runner/scenarios_5523/")      # #3557: the scenario files are test code too
 bare = []
 for p in sorted(TOOLS.rglob("*.py")):
     rel = p.relative_to(TOOLS).as_posix()
-    if p.name.startswith("test_") or rel == "runner/no_lane.py" or "__pycache__" in rel or rel in ALLOWED: continue
+    if test_code(p, rel) or rel == "runner/no_lane.py" or "__pycache__" in rel or rel in ALLOWED: continue
     try: tree = ast.parse(p.read_text(encoding="utf-8"))
     except (SyntaxError, UnicodeDecodeError, OSError): continue
     for node in ast.walk(tree):
@@ -42,7 +43,7 @@ adds = []         # nothing may ADD the label `later` (rolling lists carry rolli
 PAT = (r'labels\[\]=later', r'"--label", "later"', r'",later,', r'"labels\[\]": \["later"', r'"labels": \["later"\]', r"\"later\", \"creator:")
 for p in sorted(TOOLS.rglob("*.py")):
     rel = p.relative_to(TOOLS).as_posix()
-    if p.name.startswith("test_") or "__pycache__" in rel: continue
+    if test_code(p, rel) or "__pycache__" in rel: continue
     for k, line in enumerate(p.read_text(encoding="utf-8", errors="replace").splitlines(), 1):
         if line.lstrip().startswith("#"): continue
         code = line.split("   # ")[0]
