@@ -166,12 +166,15 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   const PW = 'test1234', login = async () => { await until(A, () => !!document.querySelector('#ov:not([hidden]) #pw1'), null, 5000);
     await A.evaluate(p => { ['#pw1', '#pw2'].forEach(q => { const e = document.querySelector(q); if (e) e.value = p; }); document.querySelector('#ov .btnrow .bigbtn:not(.plain)').click(); }, PW); };
   await A.evaluate(() => { window.OREN.showMap(); window.TAL.login(() => { window.__in = 1; }); }); await login(); await until(A, () => window.__in === 1, null, 5000);
-  /* the real green button "he has N more minutes", in one step with opening the panel: this phone has not pulled since */
+  /* the device that "has not seen it yet" has no network meanwhile, so an upload of its own still waiting cannot bring the news early; back online it uploads its newer settings */
+  const net = (pg, on) => pg.context().setOffline(!on);
+  const online = async (pg, setT) => { await net(pg, true); const t0 = Date.now(); while (Date.now() - t0 < 10000 && kvSetT() < setT) { await pg.evaluate(() => window.OREN.famNow()); await sleep(50); } };
+  /* the real green button "he has N more minutes", on the phone that is offline since before the laptop's news */
   const green = async () => { const r = await B.evaluate(() => { const had = window.HEALTH.lq().map(q => [q.a, q.k || 0]); window.TAL.parentPanel('time'); const b = [...document.querySelectorAll('#sPar .bigbtn')].find(x => /יש לו עוד/.test(x.textContent)); b.click(); return { had: had, setT: window.OREN.save.setT }; });
-    await kvWait(() => kvSetT() >= r.setT); await exitB(); return r.had; };
+    await online(B, r.setT); await exitB(); return r.had; };
   const kvSetT = () => Math.max(0, ...[...KV.values()].map(v => +JSON.parse(v).setT || 0));
-  const answered = async (x, a) => { await reset(); await ask(x); await kvWait(() => kvLq().length); await sync(B); await B.evaluate(a => window.HEALTH.lqAnswer(window.HEALTH.lq()[0].i, a), a); await kvWait(() => (kvLq()[0] || {}).a === a); };
-  const acted = async sel => { await sync(A); await A.evaluate(() => window.OREN.showMap()); const y = await until(A, q => { window.HEALTH.check(); return !!document.querySelector(q); }, sel, 6000); await kvWait(() => (kvLq()[0] || {}).k); return y; };
+  const answered = async (x, a, off) => { await reset(); await ask(x); await kvWait(() => kvLq().length); await sync(B); if (off) await net(A, false); await B.evaluate(a => window.HEALTH.lqAnswer(window.HEALTH.lq()[0].i, a), a); await kvWait(() => (kvLq()[0] || {}).a === a); };
+  const acted = async sel => { await net(B, false); await sync(A); await A.evaluate(() => window.OREN.showMap()); const y = await until(A, q => { window.HEALTH.check(); return !!document.querySelector(q); }, sel, 6000); await kvWait(() => (kvLq()[0] || {}).k); return y; };
 
   await answered('נעילה ראשונה', 'lock');
   { const shown = await acted('.tlock h2'), had = await green();
@@ -185,12 +188,12 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   { const shown = await acted('.hlock.hnudge'); await A.evaluate(() => document.querySelector('.hlock .hcont').click()); const had = await green(); await sync(A); await aMenu(); await sync(A); await aMenu();
     ok('#6153 a nudge already said is not said again after a newer parent save without the mark', shown && had.length === 1 && !had[0][1] && await noLock() && (await lqs())[0].k === 1, JSON.stringify([had, await kidLock()])); }
 
-  await reset(); await sync(B); await ask('בקשה חדשה'); await kvWait(() => kvLq().length);
+  await reset(); await sync(B); await net(B, false); await ask('בקשה חדשה'); await kvWait(() => kvLq().length);
   { const had = await green(); await sync(A); await sync(B); const all = [await lqs(), await lqs(B), kvLq()];
     ok('#6153 a new request survives a newer parent save that does not have it yet (laptop, phone, shared copy)', !had.length && all.every(q => q.length === 1 && q[0].x === 'בקשה חדשה'), JSON.stringify([had, all])); }
 
-  await answered('תשובה', 'no');
-  { const before = (await lqs())[0].a; await A.evaluate(() => { window.HEALTH.setCfg('brk', window.HEALTH.cfg && window.HEALTH.cfg().brk === 20 ? 30 : 20); return window.OREN.famNow(); }); await sync(B); await sync(A);
+  await answered('תשובה', 'no', true);
+  { const before = (await lqs())[0].a; await online(A, await A.evaluate(() => { window.HEALTH.setCfg('brk', window.HEALTH.cfg().brk === 20 ? 30 : 20); return window.OREN.save.setT; })); await sync(B); await sync(A);
     const all = [await lqs(), await lqs(B), kvLq()]; ok('#6153 the parent\'s answer survives a newer save from the laptop that does not have it yet', !before && all.every(q => q.length === 1 && q[0].a === 'no'), JSON.stringify([before, all])); }
 
   /* both uploads read the shared copy at the same moment and the phone's lands last: the laptop's check after its upload puts the request back (as #1433 for a setting) */
