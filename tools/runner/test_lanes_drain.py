@@ -215,8 +215,14 @@ assert rc == 0 and calls == ["lanes", "lanes-b", "lanes-c", "lanes-d"], (rc, cal
 calls, R.run = _held(set(R.POLLER_NAMES))                       # every allowed name held: a failure (not name_taken) that names the cause
 for pid in (2, 3, 4):
     L.write_state(R.RUNS, pid, {50 + pid}, T0, T0, retired=True)
-_al = R.pid_alive; R.pid_alive = lambda p: True
-rc, out = R.spawn_lanes(); R.pid_alive = _al
+import alerts as _A, alarm_names as _AN
+_al, _ra, _raised = R.pid_alive, _A.raise_alarm, []; R.pid_alive = lambda p: True
+_ap = Path(tempfile.mkdtemp()) / "alerts.json"; _told = []
+_A.raise_alarm = lambda rule, subject, text, **k: _raised.append((rule, _ra(rule, subject, text, path=_ap, orch_state="live", health={}, tell=lambda t: _told.append(t) or 0)))
+R.spawn_lanes(); calls.clear()                                  # #5692: running out of names is ONE alarm, sent at once, however often the pass tries again
+rc, out = R.spawn_lanes(); R.pid_alive, _A.raise_alarm = _al, _ra
+assert _raised == [("POLLER-NAMES", "told"), ("POLLER-NAMES", "suppressed")] and len(_told) == 1 and "lanes-e" in _told[0], (_raised, _told)
+assert "POLLER-NAMES" in _AN.RULE_HE
 assert rc == 1 and "name_taken" not in out and "all lanes poller names taken" in out, (rc, out)
 for pid in _pids + [2, 3, 4]: (R.RUNS / f"lanes.{pid}.json").unlink(missing_ok=True)
 R.run = _saved[2]; R.USE_HERDR, R.TERM, R.CFG["parent"] = _saved[0], _saved[1], _saved[3]
