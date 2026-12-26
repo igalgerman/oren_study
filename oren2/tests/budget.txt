@@ -9,7 +9,7 @@ loops-phone 60              # same file on the phone viewport
 explore2-desktop 140      # 99 checks over every explore world: ~70 s under load; #1743 +3 science tracks (9 level plays) + all 17 lessons played (~25 s) ; #1924 +event check over 13 pack games (~8 s) ; #5962 +6 builder rounds (under 1 s)
 family-sync 115           # several devices, real waits for the family upload; ~85-90 s incl. the #1424 quiet waits
 explore2-phone 140        # same file on the phone viewport: ~70 s; #1743 +~25 s (science lessons) ; #1924 same +8 s ; #5962 +6 builder rounds (under 1 s)
-edge-cases 90             # real-speed level transitions and timers: ~68 s
+edge-cases 90             # real-speed level transitions and timers + #6115 held keys (~5 s): ~70 s
 help-desktop 90           # every generated question's explainer: ~68 s
 help-phone 90             # same file on the phone viewport: ~67 s
 helpbtn-desktop 100        # #54 walks all ~114 activities twice (help button: clue, answer, offered after 2 wrong) + the math kinds: ~35 s + #622 a read-sent picture answer: tap 2 says no emoji (< 2 s) ; #6114 +13 clue-picture checks at real speed, side by side (~12 s)
@@ -46,8 +46,8 @@ lessoncard-desktop 60       # #258 adds 10 more lessons (each: first time, tap t
 lessoncard-phone 60         # same file on the phone viewport
 parent-desktop 60          # #61 suggestions block (sample skills data per kind) added: ~19 s
 parent-phone 60            # same file on the phone viewport: ~18 s
-resume-desktop 60          # #44 reloads mid-level, mid-quiz and while paused + timed rounds paused 2 s: ~37 s
-resume-phone 60            # same file on the phone viewport
+resume-desktop 75          # #44 reloads mid-level, mid-quiz and while paused + timed rounds paused 2 s + #6115 a skip kept over a reload (~6 s): 61-62 s in a CI shard
+resume-phone 75            # same file on the phone viewport
 build 90                  # #2372 +reward->build walk (~3 s); #64 building world: two viewports + 3 small pages, place/remove/unlock/merge/parent picture: ~15 s
 instructions-desktop 100   # every activity instruction (~50 s) + #266 the 21 choice screens (each clip in the pregen list) name their choices: ~75 s
 qa-fix-desktop 60          # #267 adds the hands-on checks (clock drag, pizza taps, carry/borrow board, times array) + #439 ten-frame lessons/hint/fill, coins, mistake hints (~4 s): ~19 s
@@ -103,7 +103,7 @@ chess8-desktop 40          # #2466 chess game start screen: one picture, one lin
 chess8-phone 40            # same file on the phone viewport
 chess9-desktop 60          # #3195 rescue: two full rounds of three boards (plain, then every hint + a wrong move first)
 chess9-phone 60            # same file on the phone viewport
-backgammon-desktop 60      # #2393 backgammon: rules engine on synthetic positions + random games (node, ~3 s) + 4 lessons and a short play in the browser + the screen walk: ~25 s
+backgammon-desktop 90      # #2393 backgammon: rules engine on synthetic positions + random games (node, ~3 s) + 4 lessons and a short play in the browser + the screen walk: ~25 s; #6135 the voice checks wait in real time (2.5 s and 6 s lines): ~53 s
 backgammon-phone 60        # same file on the phone viewport
 hebrew-only-desktop 200      # #1818 (en-US browser locale, the owner's PC) walks all ~150 screens (home, other day, hub, groups, every activity with 3 answers; ~0.5 s each) checking visible text and clip voices for English where Hebrew is due + the translate=no checks: ~150 s alone, ~200 s under load
 universe 60               # #1225 G2: three short page loads (the id lists, no walk): ~8 s
