@@ -151,9 +151,10 @@ def extra_pick(issues, pairs, gv, stopped, c, choose_one, runs, now, usage, fits
     """Read only -> (the ONE issue the extra slot may start now or None, the pairs left for Claude). One extra run at a time. Claude's picks (`pairs`) come first; only a task
     the owner gave to that provider (label provider:<x>) moves over. A core task only while Claude may start nothing: it would hold the core slot."""
     if extras(runs): return None, pairs
-    st, live, fits, mine = P.state(runs), P._load(Path(runs or P.RUNS) / "grades.json", {}), fits or (lambda i: True), {i["number"] for i, _ in pairs}
+    st, live, fits, mine = P.state(runs), P.live_grades(c, runs), fits or (lambda i: True), {i["number"] for i, _ in pairs}
     skip = claude_side(c) | set(P.gated(c, runs, now))      # #5346: this PC refuses Codex now: no pick, no start that only blocks it
-    def ok(i): return (stopped or "core" not in i["labels"]) and not skipped(i["number"], runs, now) and fits(i) and bool(P.pick(c, "worker", i["labels"], st, usage, now, live, skip=skip))
+    costs = P.measured(c, runs, now)
+    def ok(i): return (stopped or "core" not in i["labels"]) and not skipped(i["number"], runs, now) and fits(i) and bool(P.pick(c, "worker", i["labels"], st, usage, now, live, skip=skip, costs=costs))
     pinned = next((i for i, _ in pairs if {f"provider:{k}" for k in others(c)} & set(i["labels"]) and ok(i)), None)
     if pinned: return pinned, [p for p in pairs if p[0]["number"] != pinned["number"]]
     rest = []
@@ -238,6 +239,7 @@ def hook(R, issue, model, effort, stepped, log, refused=""):
         got = worker(n, fresh_labels(labels, model, effort) if stepped or refused else labels, R.CFG, alarm=R.tell_orchestrator, log=lambda t: R.log_to(log, f"[runner] #{n}: {t}"),
                      unlabel=unlabel, runs=R.RUNS, after=old, only=only, begin=begin, own=own)
         if "claude" in got: return {"model": got["claude"]["model"], "effort": got["claude"]["effort"]} if got["claude"] else {}
+        if "done" in got: R.stat(n, R.lane_of(labels), "routed", tier=P.need_of(labels, R.CFG)[0])      # #6188: this task had no start line of the runner; its cost is measured per tier
         if "done" in got: end_extra(n, R.RUNS); R.set_labels(n, remove=["in-progress"])
         elif extra: give_back(R, n)
         elif not refused: R.set_labels(n, remove=["in-progress"])      # refused and nobody took it: the runner goes on with this task, so the label stays
@@ -379,7 +381,7 @@ def judge_pick(R, n, what, pr, sha, model, effort):
     r = P.record(n, R.RUNS)
     if any((x or {}).get("provider") == "codex" for x in [r.get("implementer"), *(r.get("moves") or [])]) or (Path(R.RUNS) / "codex" / f"approved-{n}.json").exists(): return None, "the PR is Codex's own work"
     if extras(R.RUNS): return None, "Codex works on a task now"
-    floor = P.grade_of(c, f"{model}.{effort}", P._load(Path(R.RUNS) / "grades.json", {}))
+    floor = P.grade_of(c, f"{model}.{effort}", P.live_grades(c, R.RUNS))
     if floor is None: return None, f"no grade for {model} {effort}"
     e = P.choose(n, role, [], c, R.RUNS, skip=claude_side(c), quiet=True, floor=floor)
     return (e, "") if e and e["provider"] == "codex" else (None, "Codex can take nothing now, or no model of it is as strong")

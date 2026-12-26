@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """#5061 Provider lanes: which provider, mode, model and effort does a step (worker, reviewer, tester). Plain code, no model. docs/agents/providers.md.
 Tables: config.toml [providers.<name>], [grades], [role_routing]; the owner's overrides in config.local.toml. A role on "claude" (the default) keeps the
-old rules; on "router" pick() chooses: the lowest grade that is enough for the task, a near tie goes to the provider furthest behind its week pace.
+old rules; on "router" pick() chooses: of the models good enough for the task the cheapest per merged task (costs(), #6188), a near tie goes to the provider furthest behind its week pace.
 A blocked provider (limit, error, outage, login, timeout) is noted for a while and the next pick goes past it: same need or stronger first, one tier
 weaker only for a task that is not strong, else wait + ONE alarm. State: .runs/providers.json (blocks, readings, last move), .runs/<n>/record.json.
 Usage: python3 tools/runner/providers.py [show] | grades [--approve]"""
-import json, os, re, sys, time
+import json, os, re, statistics, sys, time
 from pathlib import Path
 import harness as HN
 
@@ -15,7 +15,10 @@ NEED = {"small": 40, "standard": 60, "strong": 80}
 TIER_OF = {"haiku": "small", "sonnet": "standard", "opus": "strong", "fable": "strong"}      # the old labels stay as aliases
 TIERS = ("small", "standard", "strong")
 EFFORT_ADD = {"high": 5, "xhigh": 8, "max": 8}
-TIE_POINTS = 3.0
+COST_TIE = 1.10                                           # #6188: a cost within 10% of the cheapest counts as equal
+COST_S, GIVEN_UP_S = 28 * 86400, 3 * 86400                # costs are measured over 4 weeks; an unmerged task this long without an event was given up
+RATE_POINTS = 0.10                                        # Google may be this much worse in first-pass reviews
+BY_RESULT = ("agy",)                                      # #6188: a provider whose share of a tier follows its measured cost and quality (Google)
 BLOCK_MIN = {"limit": 60, "error": 30, "outage": 15, "login": 60, "timeout": 30, "busy": 10, "pc": 10, "unsafe": 60}
 ROLES = ("worker", "reviewer", "tester")
 OWNER_ONLY = {"fable"}                                    # never picked by code
@@ -90,11 +93,33 @@ def over(p, pct, key):
     return bool(line) and pct is not None and pct >= line
 
 def grade_of(c, key, live=None):
-    """The current grade of 'model.effort': the approved adaptive value, else the start value of config.toml."""
+    """The current grade of 'model.effort': `live` = grades.json (the approved adaptive value) or live_grades() (with the site's score too), else the start value of config.toml."""
     start = ((c.get("grades") or {}).get("start") or {}).get(key)
     if start is None: return None
     g = (live or {}).get(key) or {}
-    return start if key.split(".")[0] in ((c.get("grades") or {}).get("frozen") or []) else g.get("grade", start)
+    if "grade" not in g or key.split(".")[0] in ((c.get("grades") or {}).get("frozen") or []): return start
+    return round(g["grade"] + start - g.get("start", start), 2)      # #6188: a start value changed since the approval moves the grade with it; what we measured stays
+
+def site(c, runs=None):
+    """#6188: the accepted weekly read of aicodingdaily (site_grades.py): {scores, usage, start}. {} while it is off: config.toml alone decides."""
+    import site_grades
+    if not site_grades.on(c): return {}
+    v = _load(Path(runs or RUNS) / "site_grades.json", {}).get("site")
+    return v if isinstance(v, dict) else {}
+
+def with_site(c, live, scores, start_then=None):
+    """Pure (#6188): grade = the site's score + our own measured adjustment (the approved value minus the start value), at most MAX_TOTAL from the start value.
+    A start value changed in the config since the read (`start_then`) wins over the site's score."""
+    start, out = (c.get("grades") or {}).get("start") or {}, dict(live or {})
+    for k, s in (scores or {}).items():
+        if k not in start or (start_then or {}).get(k, start[k]) != start[k]: continue
+        g = s + grade_of(c, k, live) - start[k]
+        out[k] = {**(out.get(k) or {}), "start": start[k], "grade": round(max(start[k] - MAX_TOTAL, min(start[k] + MAX_TOTAL, g)), 2)}
+    return out
+
+def live_grades(c, runs=None):
+    w = site(c, runs)
+    return with_site(c, _load(Path(runs or RUNS) / "grades.json", {}), w.get("scores"), w.get("start"))
 
 def entries(c, live=None):
     """-> every (provider, mode, model, effort, grade) of the enabled providers. An owner-only model is left out."""
@@ -137,9 +162,68 @@ def pace(c, usage, provider, now):
     gone = min(1.0, max(0.0, 1 - (reset - now) / (7 * 86400))) if reset else 0.0
     return (u.get("pct") or 0) / target - gone
 
-def pick(c, role, labels, st, usage, now, live=None, avoid="", skip=(), floor=0):
+# ---------------------------------------------------------------- measured cost (#6188)
+def costs(events, c, now):
+    """Pure: the stats events -> {tier: {'model.effort': {n, cost, rate}}} of the last COST_S: n = merged tasks, cost = weighted tokens per merged task, rate = share that passed
+    the first review. A task belongs to the model it STARTED on, with every run after that (failed tries, fixes, reviews, a step up); one given up on adds cost and no merge."""
+    import run_facts as F, usage_entities as U, usage_monitor as M
+    names = {v: k for p in (c.get("providers") or {}).values() for k, v in (p.get("ids") or {}).items()}
+    by, acc = {}, {}
+    for e in events: by.setdefault(e.get("issue"), []).append(e)
+    for ev in by.values():
+        ev = sorted(ev, key=lambda e: e.get("ts", 0)); last, kinds = ev[-1].get("ts", 0), [e.get("event") for e in ev]
+        merged = "merged" in kinds
+        if last < now - COST_S or not merged and last > now - GIVEN_UP_S: continue
+        first = next((e for e in ev if e.get("event") in ("start", "worker_done") and e.get("model") and e.get("effort")), None)
+        if not first: continue
+        m = names.get(first["model"], first["model"])
+        a = acc.setdefault(next((e["tier"] for e in ev if e.get("tier")), TIER_OF.get(m, "strong")), {}).setdefault(f"{m}.{first['effort']}", {"n": 0, "ok": 0, "runs": [], "blind": 0})
+        for e in ev:
+            if e.get("event") not in M.RUN_ROLE or e.get("via") == "none": continue      # via none = no model ran
+            if t := F.usage_triple(e): a["runs"].append((t[0] + t[1] + U.CACHE_READ_W * t[2]) * U.weight(e.get("model")))
+            else: a["blind"] += 1      # it ran and did not report: counted as an average run
+        a["n"] += merged; a["ok"] += merged and "review_pass" in kinds and "review_fix" not in kinds and {names.get(e["model"], e["model"]) for e in ev if e.get("event") in ("worker_done", "fix_done") and e.get("model")} <= {m}
+    return {t: {k: {"n": a["n"], "cost": round(sum(a["runs"]) * (1 + a["blind"] / len(a["runs"])) / a["n"], 1), "rate": a["ok"] / a["n"]} for k, a in ks.items() if a["n"] and a["runs"]} for t, ks in acc.items()}
+
+_COSTS = {}      # the last answer: the log is read again only when it changed, or after an hour
+def measured(c, runs=None, now=None):
+    """-> pick()'s `costs`: {tiers: costs(), guess: the site's usage per model}. Never raises: no numbers = pace and grade decide."""
+    now = time.time() if now is None else now
+    try:
+        import stats
+        f = Path(runs or RUNS) / "stats.jsonl"; s = f.stat() if f.exists() else None
+        key = (str(f), s and (s.st_mtime_ns, s.st_size), int(now // 3600), json.dumps(c.get("providers"), sort_keys=True, default=str))
+        if _COSTS.get("key") != key: _COSTS.update(key=key, tiers=costs(stats.read_events(f), c, now) if s else {})
+        return {"tiers": _COSTS["tiers"], "guess": site(c, runs).get("usage") or {}}
+    except Exception: return {"tiers": {}, "guess": {}}
+
+def cost_of(keys, tier, costs):
+    """Pure -> {key: cost per merged task}. Measured from MIN_RUNS merged tasks on this tier; before that the site's usage, brought to our scale by the models that have both;
+    a model with neither counts as the middle of the known ones. All equal = nothing is known."""
+    done = {k: v["cost"] for k, v in (((costs or {}).get("tiers") or {}).get(tier) or {}).items() if v["n"] >= MIN_RUNS and v["cost"] > 0}
+    guess = (costs or {}).get("guess") or {}
+    both = [done[k] / guess[k] for k in done if guess.get(k)]
+    scale = statistics.median(both) if both else None if done else 1.0
+    known = {k: done.get(k) or guess[k] * scale for k in keys if k in done or guess.get(k) and scale}
+    mid = statistics.median(known.values()) if known else 1.0
+    return {k: known.get(k, mid) for k in keys}
+
+def result_of(c, name, tier, costs):
+    """Pure (#6188, Google): 'first' = MIN_RUNS merged on this tier, cheaper than the cheapest measured model of the others and its first-pass rate within RATE_POINTS;
+    'out' = dearer or a worse rate; '' = not known yet, it competes as any other."""
+    rows = ((costs or {}).get("tiers") or {}).get(tier) or {}
+    own = {m for m in c["providers"][name].get("models") or {}}
+    mine = [v for k, v in rows.items() if k.split(".")[0] in own]
+    rest = [v for k, v in rows.items() if k.split(".")[0] not in own and v["n"] >= MIN_RUNS]
+    n = sum(v["n"] for v in mine)
+    if n < MIN_RUNS or not rest: return ""
+    cost, rate = (sum(v[f] * v["n"] for v in mine) / n for f in ("cost", "rate")); ref = min(rest, key=lambda v: v["cost"])
+    if cost > ref["cost"] or rate < ref["rate"] - RATE_POINTS - 1e-9: return "out"
+    return "first" if cost < ref["cost"] else ""
+
+def pick(c, role, labels, st, usage, now, live=None, avoid="", skip=(), costs=None, floor=0):
     """Pure -> {provider, mode, model, effort, grade, need, tier, weaker} or None (nothing fits: wait). avoid = the implementer's provider: a reviewer takes
-    another provider whenever one is good enough. A provider:<x> label goes first while that provider can work.
+    another provider whenever one is good enough. A provider:<x> label goes first while that provider can work. costs = measured().
     floor (#6174) = the grade it must have whatever the labels ask: that of the Claude model whose review or test it takes over."""
     tier, need = need_of(labels, c); need = max(need, floor)
     pool = usable(c, st, usage, role, now, live, skip)
@@ -147,10 +231,15 @@ def pick(c, role, labels, st, usage, now, live=None, avoid="", skip=(), floor=0)
     def best(floor, among):
         ok = [e for e in among if e["grade"] >= floor]
         if not ok: return None
-        low = min(e["grade"] for e in ok)
-        near = [e for e in ok if e["grade"] <= low + TIE_POINTS]
+        cost = cost_of({f"{e['model']}.{e['effort']}" for e in ok}, tier, costs); of = lambda e: cost[f"{e['model']}.{e['effort']}"]
+        low = min(map(of, ok))
+        near = [e for e in ok if of(e) <= low * COST_TIE]
         return min(near, key=lambda e: (round(pace(c, usage, e["provider"], now), 3), e["grade"], e["provider"], e["mode"]))
     groups = [[e for e in pool if e["provider"] in pins]] if pins else []
+    if role == "worker":
+        by = {k: result_of(c, k, tier, costs) for k in {e["provider"] for e in pool} & set(BY_RESULT)}
+        pool = [e for e in pool if by.get(e["provider"]) != "out"]
+        groups.append([e for e in pool if by.get(e["provider"]) == "first"])
     if avoid: groups.append([e for e in pool if e["provider"] != avoid])
     for g in [*groups, pool]:
         if e := best(need, g): return {**e, "need": need, "tier": tier, "weaker": False}
@@ -256,7 +345,7 @@ def choose(n, role, labels, c=None, runs=None, now=None, usage=None, alarm=None,
     c = c or cfg(); now = time.time() if now is None else now
     usage = usage or usage_now(runs, now)
     closed = gated(c, runs, now)
-    e = pick(c, role, labels, state(runs), usage, now, _load(Path(runs or RUNS) / "grades.json", {}), avoid, {*skip, *closed}, floor)
+    e = pick(c, role, labels, state(runs), usage, now, live_grades(c, runs), avoid, {*skip, *closed}, measured(c, runs, now), floor)
     st = state(runs)
     bad = unready(c)
     if bad != (st.get("unready") or []):
@@ -329,14 +418,14 @@ def propose(c, outcomes, live=None):
         runs = sum(a for a, _ in m); cur = grade_of(c, key, live)
         step = max(-MAX_WEEK, min(MAX_WEEK, 10 * sum(a * d for a, d in m) / runs))
         new = round(max(start[key] - MAX_TOTAL, min(start[key] + MAX_TOTAL, cur + step)), 1)
-        if new != cur: out.append({"key": key, "now": cur, "new": new, "runs": runs, "why": "first-pass reviews, fix rounds and tester against the other models of the tier"})
+        if new != cur: out.append({"key": key, "now": cur, "new": new, "start": start[key], "runs": runs, "why": "first-pass reviews, fix rounds and tester against the other models of the tier"})
     return out
 
 def approve(runs=None, now=None):
     """The owner's OK on the last weekly proposal -> the applied list. A proposal is applied once."""
     runs = Path(runs or RUNS); p = _load(runs / "grades_proposal.json", {}); live = _load(runs / "grades.json", {})
     rows = [] if p.get("applied") else p.get("rows") or []
-    for r in rows: live[r["key"]] = {"grade": r["new"], "at": time.time() if now is None else now}
+    for r in rows: live[r["key"]] = {"grade": r["new"], **({"start": r["start"]} if "start" in r else {}), "at": time.time() if now is None else now}
     if rows: _save(runs / "grades.json", live); _save(runs / "grades_proposal.json", {**p, "applied": True})
     return rows
 
