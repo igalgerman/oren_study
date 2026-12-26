@@ -372,7 +372,7 @@ const { chromium } = require('playwright');
       const D = require('../cf/tools/kidname.js').dummy();
       const c = await p.evaluate(() => ({ nm: document.querySelector('#sFinal .nm').textContent, say: window.OREN.sayNow }));
       ok('#5978 certificate: the name element is the name only', c.nm === D.he_nikud, c.nm);
-      ok('#5978 certificate: the spoken sentence starts with the name only', c.say === D.he + ', אלוף החשבון של ארץ הבלוקים!', c.say);
+      ok('#5978 certificate: the spoken sentence starts with the name only', c.say === D.he_nikud + ', אַלּוּף הַחֶשְׁבּוֹן שֶׁל אֶרֶץ הַבְּלוֹקִים!', c.say);
       const g = await p.evaluate(() => window.STORYMIX.goalSay());
       ok('#2854 the goal says the party is on the ship', g === 'בַּסּוֹף יֵשׁ מְסִבָּה עַל הַסְּפִינָה!', g);
     }
