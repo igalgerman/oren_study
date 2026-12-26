@@ -5913,9 +5913,7 @@ def process_locked(issue, where="local"):
             pr = find_pr(n)
             new = head_oid(pr) if pr else ""
             if not new: raise Blocked(integrate_failure(outcome[1], outcome[2]))
-            tk = ("", "")      # #5578: the claim of the re-review start ('pass' = this diff already has a review PASS: carried to the new head)
-            if (why := skip_model_run(pr, new, log, git_factory=lambda: loop_gate_git(n, pr, wt, log))) or (tk := review_start(n, pr, new, f"run-{n}"))[0] == "pass":
-                why = why or "same-diff"
+            if why := skip_model_run(pr, new, log, git_factory=lambda: loop_gate_git(n, pr, wt, log)) or ("same-diff" if (tk := review_start(n, pr, new, f"run-{n}"))[0] == "pass" else ""):      # #5578: the re-review start takes the claim ('same-diff': this diff already has a PASS, carried to the new head)
                 log_to(log, f"[runner] #4356 #{pr}: head {new[:7]}: {why}: no re-review, CI decides")
                 skip_stat(n, lane, why, **me, where="rereview")      # #4444: a skip is counted as a skip, not as a second PASS
                 reviewed["sha"] = new
