@@ -1,5 +1,5 @@
 """#641 tools/playlog.py: paging, the day file, the summary. Run: python3 tools/test_playlog.py"""
-import urllib.error, io, json, os, sys, tempfile, contextlib
+import urllib.error, io, json, os, re, sys, tempfile, contextlib
 from pathlib import Path
 HOME = tempfile.mkdtemp(prefix="oren-home-"); os.environ["OREN_HOME"] = HOME
 os.environ["OREN_ENV"] = os.path.join(HOME, "no.env")   # #675: off unless a test writes it
@@ -167,7 +167,7 @@ Path(os.environ["OREN_ENV"]).write_text("LOG_READ_KEY=\n", encoding="utf-8"); se
 with contextlib.redirect_stdout(io.StringIO()): rc = P.main(["day", "2026-11-27"])
 ok("#675 main: an empty LOG_READ_KEY falls back to ~/.oren/diag.key", rc == 0 and seen.get("key") == "sekret-641", str(seen))
 
-# #715 cloud sessions: LOG_READ_KEY from the environment wins, is never printed; none anywhere = one clear line, no request
+# Local data jobs receive LOG_READ_KEY in their environment.
 os.environ["LOG_READ_KEY"] = "env-715-secret"; seen.clear(); out = io.StringIO()
 with contextlib.redirect_stdout(out): rc = P.main(["day", "2026-11-27"])
 ok("#715 main: LOG_READ_KEY from the environment is sent first and never printed", rc == 0 and seen.get("key") == "env-715-secret" and "env-715" not in out.getvalue(), str(seen))
@@ -367,7 +367,7 @@ finally: urllib.request.urlopen = _uo
 ok("#5391 the user-agent names the script and pc / cloud",
    sent == [x + "/other" for x in ("game-playlog/pc", "game-playlog/cloud", "game-digest/pc", "game-digest/cloud", "game-health-tick/pc")], str(sent))
 
-# #5974 the user-agent also says what started the read: --by or OREN_READ_BY, a closed list, anything else = other (never the text itself)
+# #5974 the user-agent says what started the read, from the closed --by list.
 def ua_of(argv, env=None):
     sent.clear(); old = os.environ.pop("OREN_READ_BY", None)
     if env is not None: os.environ["OREN_READ_BY"] = env
@@ -380,9 +380,19 @@ def ua_of(argv, env=None):
     return rc, [u.rsplit("/", 1)[1] for u in sent]
 for w in ("worker", "review", "tester", "retro", "other"):
     ok(f"#5974 --by {w} is in the user-agent", ua_of(["day", "2026-11-27", "--by", w]) == (0, [w]), str(sent))
-ok("#5974 OREN_READ_BY names the starter too", ua_of(["day", "2026-11-27", "--all"], "tester") == (0, ["tester"]), str(sent))
-ok("#5974 a name outside the list in OREN_READ_BY is sent as other", ua_of(["day", "2026-11-27"], "my words") == (0, ["other"]), str(sent))
+ok("#6053 the old starter override is ignored", ua_of(["day", "2026-11-27", "--all"], "tester") == (0, ["other"]), str(sent))
 ok("#5974 a wrong or missing --by is refused before any read", ua_of(["day", "2026-11-27", "--by", "me"]) == (2, []) and ua_of(["day", "2026-11-27", "--by"]) == (2, []), str(sent))
+
+worker = Path(__file__).resolve().parents[1] / "oren2" / "cf" / "tools" / "make_worker.py"  # game-tree-ok: guarded, skipped without the game tree
+if worker.is_file():
+    caller = re.search(r"^function rawCaller\(ua\).*?\(\?:\\\\/\(([^()]*)\)\)\?", worker.read_text(encoding="utf-8"), re.M)
+    ok("#6053 the site worker and playlog accept the same starters",
+       caller is not None and set(caller[1].split("|")) == set(P.STARTERS),
+       f"rawCaller starters: {caller[1] if caller else 'missing'}, playlog: {P.STARTERS}")
+
+with contextlib.redirect_stdout(io.StringIO()) as out:
+    rc = P.main(["day", "2026-11-27"])
+ok("#6053 the CLI displays the play-read guard message", rc == 1 and "BLOCKED (#5974)" in out.getvalue(), out.getvalue())
 
 # #5974 a test never reads the real log: not in this process, not in a child process it starts (a local site counts the reads)
 import http.server, subprocess, threading
@@ -401,7 +411,7 @@ def child(env, code=None):
     return subprocess.run(c, env=env, capture_output=True, text=True, encoding="utf-8", timeout=60)
 _s0 = P.SITE; P.SITE = _site
 try: P.http_get("")({"n": 1}); why = "read"
-except RuntimeError as e: why = str(e)
+except P.testguard.PlayReadBlocked as e: why = str(e)
 finally: P.SITE = _s0
 ok("#5974 http_get refuses to read in a test", "#5974" in why and not hits, why)
 r = child(_env); ok("#5974 a child process of a test does not read", r.returncode == 1 and not hits and "#5974" in r.stdout, r.stdout + r.stderr)
