@@ -177,11 +177,13 @@ def linux_checks(cfg, system):
     return [*out, install_rules(cfg, system)]
 
 # #6174 what a tester run needs beside a worker's things. The owner script 5755 installs Playwright and its Chromium in this folder (root's, readable by all)
-BROWSER_DIR, SITE = "/opt/codex-browser", "https://oren-game.pages.dev"
-NET = "sandbox_workspace_write.network_access=true"      # the tester's sandbox only: it plays the PR's preview site
+BROWSER_DIR = "/opt/codex-browser"
+NET = "sandbox_workspace_write.network_access=true"      # the tester's sandbox only: it serves and plays the PR's local preview (#6163)
 BROWSER_ENV = {"NODE_PATH": f"{BROWSER_DIR}/node_modules", "PLAYWRIGHT_BROWSERS_PATH": f"{BROWSER_DIR}/browsers"}
-BROWSE = ("(async () => { const b = await require('playwright').chromium.launch(); const p = await b.newPage(); await p.setContent('<b id=x>42</b>'); "
-          "console.log('browser ' + await p.textContent('#x')); await b.close(); console.log('site ' + (await fetch(process.argv[1])).status); })()"
+# the preview a tester plays is its own local server (local_preview.js: http on localhost + node:sqlite), so the check serves and opens a page the same way
+BROWSE = ("(async () => { require('node:sqlite'); const s = require('http').createServer((q, r) => r.end('<b id=x>42</b>')); "
+          "await new Promise((ok, no) => s.once('error', no).listen(0, 'localhost', ok)); const b = await require('playwright').chromium.launch(); const p = await b.newPage(); "
+          "const r = await p.goto('http://localhost:' + s.address().port); console.log('browser ' + await p.textContent('#x')); console.log('site ' + r.status()); await b.close(); s.close(); })()"
           ".catch(e => { console.error(String(e).slice(0, 300)); process.exit(1); })")
 
 def tools(cfg, system):
@@ -195,7 +197,7 @@ def tools(cfg, system):
     rc, so, said = go(["node", "--version"]); v = re.match(r"v(\d+)\.", so); out.append(("node", rc == 0 and bool(v) and int(v[1]) >= 22, said))
     probe = Path(cfg["work"]) / "ws" / "probe-tools"
     shutil.rmtree(probe, ignore_errors=True); probe.mkdir(parents=True)
-    try: rc, so, said = go([cfg["codex"], "sandbox", "-c", "sandbox_mode=workspace-write", "-c", NET, "--", "/usr/bin/env", *(f"{k}={v}" for k, v in BROWSER_ENV.items()), "node", "-e", BROWSE, SITE], probe)
+    try: rc, so, said = go([cfg["codex"], "sandbox", "-c", "sandbox_mode=workspace-write", "-c", NET, "--", "/usr/bin/env", *(f"{k}={v}" for k, v in BROWSER_ENV.items()), "node", "-e", BROWSE], probe)
     finally: shutil.rmtree(probe, ignore_errors=True)
     lines = so.splitlines()
     return [*out, ("browser", "browser 42" in lines, said), ("preview site", "site 200" in lines, said)]

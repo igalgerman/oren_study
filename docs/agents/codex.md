@@ -91,7 +91,7 @@ The pieces the Codex user needs on Linux, each checked by `codex_launch.py tools
 | git | the program only, for tests that make their own repos; no repo and no login of the factory's | `tools/setup/server_users.py`, for all users | `git --version` |
 | Node 22 or newer | the tour, Playwright | the same | `node --version` |
 | browser | playing the game | Playwright and its Chromium in `/opt/codex-browser` (root's, readable by all), owner script 5755 | Chromium starts and shows a page inside Codex's sandbox |
-| the preview site | the PR's build | the network, open in a tester run's sandbox only | the game's site answers from the browser check |
+| the preview site | the PR's build, served on `localhost` by the run itself (`node oren2/ci/local_preview.js`, main's copy, #6163) | the folder of the run and Node's `node:sqlite`; the network is open in a tester run's sandbox only | Chromium opens a page of a local server inside Codex's sandbox |
 
 A tester run is refused while a piece fails (Claude tests); workers and reviews go on. **Not run on the real server yet**: built and tested with fakes.
 

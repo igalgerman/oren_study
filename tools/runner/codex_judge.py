@@ -12,6 +12,7 @@ import codex_task as T, codex_launch as L, credit_review, remote, run_facts, tes
 
 Refused = L.Refused
 GIVEN, SHOTS = "_factory", "shots"
+PREVIEW = "oren2/ci/local_preview.js"      # game-tree-ok: written into the plain copy Codex gets
 MAX_TEXT, MAX_SHOTS, MAX_SHOT = 60000, 20, 5_000_000
 BUILT = [":(exclude)oren2/index.html", ":(exclude)oren2/cf/public/index.html"]      # game-tree-ok: paths left out of a git diff, nothing is read there
 SCENARIO = re.compile(r"^[\s>*`_\-]*SCENARIO\s+\d+:.*(?:->|→)\W*(pass|fail)\b", re.M | re.I)
@@ -86,6 +87,7 @@ def run(env, cfg, role, pr, n, sha, model, effort, ask, minutes=60):
         drop(); T._sh(env.sh, [*T.NO_HOOKS, "worktree", "add", "-q", "--detach", wt, sha], env.main)
         texts = given(env, role, wt, n, pr, sha)
         hand_in(env, wt, task, [f for f in T._sh(env.sh, ["git", "ls-files", "-z"], wt).split("\0") if f.strip()], texts)
+        if role == "test" and (own := Path(env.main) / PREVIEW).is_file(): T._put(Path(task) / PREVIEW, own.read_bytes())      # main's, as for a cloud tester (#6163); a head from before it has none
         (out_dir / "prompt.txt").write_text(ask, encoding="utf-8")
         env.say(f"Codex {role} of PR #{pr}: starting. Plan week used before: {T.pct_text(before)}")
         argv = T.exec_argv(cfg, task, model, effort, browser=role == "test")

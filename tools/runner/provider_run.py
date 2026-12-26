@@ -439,7 +439,9 @@ def test_ask(R, n, pr, level):
     return (f"You are the Tester (#618) for PR #{pr} (issue #{n}), running unattended. Test level {level}. " + HANDED.format(more=", `open_prs.txt` (the open PRs)")
             + "Scenarios first (#5906): from `_factory/issue.md` read only the `## Acceptance` list (plus Acceptance points the owner added in the comments) and write 3-5 scenarios (steps + expected result) to `_factory/scenarios.md`. "
             "At least one scenario is a case the Acceptance list does not name. Until they are written open no other file of `_factory/` and not the preview. Only after that read the rest. Do not drop or soften a scenario because of the code. "
-            f"The PR's preview site is {url} (wait up to 10 min for it to answer with this PR's build). Use the network for that site only. " + R.tester.play(level, url)
+            "Then start the PR's preview in this folder, as a background command that keeps running: `node oren2/ci/local_preview.js` "   # game-tree-ok (#1378): prompt text, run in the plain copy of the GAME checkout
+            f"(#6163: the PR's real page and server code with a temporary database of its own; it is ready when it prints `PREVIEW READY {url}`; a restart begins with an empty database). "
+            "Use the network for that preview only. " + R.tester.play(level, url)
             + " (`_factory/open_prs.txt`: look for one on the same screen). Fit issues are FAIL only for wrong behaviour; polish goes as a note in your message. "
             "Save screenshots of the changed screens as png files in `_factory/shots/`: they stay with the factory. "
             "Your final message: each scenario with pass or fail (`SCENARIO 1: <steps> -> pass|fail`; wrong behaviour in one is FAIL) and, on its own last line, `TEST: PASS` or `TEST: FAIL <exact repro steps>` (no backticks). "

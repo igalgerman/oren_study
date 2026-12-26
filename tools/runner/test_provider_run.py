@@ -221,7 +221,7 @@ for out, blocks in (((1, "RESULT: LIMIT stopped: the plan week reached 60%"), Tr
 f = jfake(text="SCENARIO 1: a -> pass\nTEST: PASS\n"); got = X.test(f, 9, 77, "T2")
 check(got[1] == "TEST: PASS" and runs6()[0][:6] == ("test", 77, 9, HEAD6, "gpt-6.2-sol", "medium") and f.waits and not f._tester_file(9).exists(), f"Codex tests the PR's head, and the no-progress alarm sees it: {JR}")
 check(P.record(9, f.RUNS)["tester"]["provider"] == "codex" and X.test_fields(9, "sonnet") == {"tester_model": "gpt-6.2-sol", "via": "codex"} and X.test_fields(9, "sonnet") == {"tester_model": "sonnet"}, "one stats line with its real model, then Claude's again")
-check(all(w in runs6()[0][6] for w in ("https://pr-77.oren-game.pages.dev/?auto=1", "tour.js", "SCENARIO 1:", "1366x768")), "the tester's task")
+check(all(w in runs6()[0][6] for w in ("http://localhost:8788/?auto=1", "node oren2/ci/local_preview.js`", "never test on the live site", "tour.js", "SCENARIO 1:", "1366x768")) and "pages.dev" not in runs6()[0][6], "the tester's task: the local preview, never a Cloudflare address (#6163)")
 f = jfake(text="TEST: PASS\n"); X.test(f, 9, 77, "T3"); check(runs6()[0][4] == "gpt-6.3-astra", "a T3 test (Opus on Claude) gets the strong model"); X.TESTED.clear()
 f = jfake(say=(1, "RESULT: FAILED a tester run needs on this machine: browser (codex_launch.py tools)")); check(X.test(f, 9, 77, "T2") is None and not P.state(f.RUNS).get("blocks"), "no browser: Claude tests, Codex stays free for work")
 f = jfake(C); check(X.test(f, 9, 77, "T2") is None and not runs6(), "switched off: Claude tests")

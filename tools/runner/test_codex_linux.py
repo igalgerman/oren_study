@@ -334,6 +334,7 @@ env = Judge(); env.roles = set(); rc, env = judge("review", GOOD, env); check(rc
 reading(50.0); rc, env = judge("review", GOOD); check(rc == 1 and "no new task from 50%" in env.said[-1] and not any("exec" in x["argv"] for x in seen()), f"no new review from the stop line: {env.said[-1]}")
 
 PASS_ = "SCENARIO 1: open -> pass\nSCENARIO 2: play -> pass\nSCENARIO 3: back -> pass\nTEST: PASS"
+T._put(MAIN / J.PREVIEW, b"// main's preview\n")
 reading(12.0); rc, env = judge("test", PASS_, write={"_factory/shots/home.png": "png"})
 check(rc == 0 and len(env.posted) == 1 and tester.result_from([env.posted[0][1]])[0] == "TEST: PASS" and reviewed_head.reviewed_head(env.posted[0][1]) == HEAD, f"a tester run writes TEST: PASS for the head: {env.said}")
 info = R.pr_resume_info({"number": 77, "mergeable": "MERGEABLE", "headRefOid": HEAD, "commits": [{"committedDate": "2025-01-01T00:00:00Z"}], "comments": [{**com[0], "body": env.posted[0][1]}]})
@@ -341,6 +342,7 @@ check(tester.parse_result(info["test"])[0] == "pass", f"the runner reads it as t
 ex = next(x for x in seen() if "exec" in x["argv"])["argv"]
 check(J.L.NET in ex and any("NODE_PATH" in x and "PLAYWRIGHT_BROWSERS_PATH" in x for x in ex) and "approval_policy=never" in ex and ex[ex.index("-s") + 1] == "workspace-write", f"the tester has the browser and the network, the same fences: {ex}")
 check(list((TMP / "runs").glob("test-77-*/shots/home.png")), "its screenshots stay on the factory's machine")
+check(env.sees.get(J.PREVIEW) == "// main's preview\n", "it starts main's local preview on the PR's files, as a cloud tester does (#6163)")
 rc, env = judge("test", PASS_.replace("TEST: PASS", "TEST: FAIL open the shop, tap back twice")); check(rc == 0 and tester.parse_result(tester.result_from([env.posted[0][1]])[0]) == ("fail", "open the shop, tap back twice"), f"TEST: FAIL with its repro: {env.said}")
 for text, word in (("TEST: PASS", "SCENARIO"), (PASS_.replace("2: play -> pass", "2: play -> fail"), "SCENARIO"), (PASS_.replace("TEST: PASS", "TEST: FAIL"), "TEST"), (PASS_ + "\nVERDICT: PASS", "VERDICT")):
     rc, env = judge("test", text); check(rc == 1 and not env.posted and word in env.said[-1], f"no TEST result ({word}): {env.said[-1]}")
