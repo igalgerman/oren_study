@@ -1927,8 +1927,10 @@ const LOOPS={map:['music-day',0],valley:['music-day',2],forest:['music-day',-2],
 const produced=()=>!!window.__site&&(save.set||{}).bgm!=='quiet';
 const musOn=()=>(save.snd|0)>=2||mus.demo;
 function loopEnd(){const s=mus.src;if(!s)return;mus.src=null;const t=A.ctx.currentTime;s.g.gain.setTargetAtTime(0,t,.15);s.n.stop(t+1);}
+/* one try per start of the music and per change of the pick to 'produced' (it can come from the parent's device while the music plays) */
+function loopLoad(){mus.tried=true;if(Object.keys(LOOP).every(f=>SF.buf[f]))return;mus.wait=Date.now()+5000;sfGet(Object.keys(LOOP)).then(()=>{mus.wait=0;});}
 /* true = the loop plays (or its file is still on the way, a few seconds at most); false = the generated music plays */
-function loopTick(){if(!produced())return false;const [f,semi]=LOOPS[mus.play]||LOOPS.map,b=SF.buf[f],what=f+semi;if(!b)return mus.wait>Date.now();
+function loopTick(){if(!produced()){mus.tried=false;return false;}const [f,semi]=LOOPS[mus.play]||LOOPS.map,b=SF.buf[f],what=f+semi;if(!b){if(!mus.tried)loopLoad();return mus.wait>Date.now();}
   if(document.hidden||mus.src&&mus.src.what===what)return true;loopEnd();
   const c=A.ctx,L=LOOP[f],n=c.createBufferSource(),g=c.createGain();n.buffer=b.b;n.loop=true;n.loopStart=L.from;n.loopEnd=L.from+L.secs;n.playbackRate.value=Math.pow(2,semi/12);g.gain.value=L.vol;n.connect(g).connect(A.musicBus);n.start(0,L.from);mus.src={n,g,what};return true;}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)loopEnd();});/* a hidden page has no music; it starts again when the page is back */
@@ -1949,7 +1951,7 @@ function mkPhrase(th,seed){let r=seed;const rnd=()=>{r=(r*9301+49297)%233280;ret
   return out;}
 const degNote=(th,deg,oct)=>{const sc=SC[th.sc];const o=Math.floor(deg/7),i=((deg%7)+7)%7;return th.root+12*(oct+o)+sc[i];};
 const musVol=on=>on||mus.low?MV*.35:MV;   /* low: under a speaking voice, or held low by an overlay (musicLow) */
-const mus={play:'map',src:null,wait:0,demo:false,demoT:0,name:'',th:THEMES.map,step:0,next:0,timer:0,phrA:mkPhrase(THEMES.map,7),phrB:mkPhrase(THEMES.map,13)};
+const mus={play:'map',src:null,wait:0,tried:false,demo:false,demoT:0,name:'',th:THEMES.map,step:0,next:0,timer:0,phrA:mkPhrase(THEMES.map,7),phrB:mkPhrase(THEMES.map,13)};
 function kick(t,b){tone(130,t,.16,{type:'sine',vol:.2,slide:42,bus:b});}
 function schedStep(th,step,t,spb){const b=A.musicBus,bar=Math.floor(step/16)%4,s=step%16,ph=Math.floor(step/64)%4,ch=th.prog[bar];
   if(s===0||s===8||(th.dr>=2&&s===12))tone(NT(degNote(th,ch,-2)),t,spb*(s===0?3:2),{type:'triangle',vol:.12,bus:b,lp:1000});
@@ -1964,7 +1966,7 @@ function musicTick(){if(!A||!musOn()||!mus.th||loopTick())return;loopEnd();const
 function setTheme(name){if(!THEMES[name])name='map';if(mus.name===name)return;mus.name=name;const th=THEMES[name];
   const swap=()=>{if(mus.name!==name)return;mus.play=name;mus.th=th;mus.phrA=mkPhrase(th,name.length*97+3);mus.phrB=mkPhrase(th,name.length*131+11);mus.step=0;mus.next=0;if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.3);};
   if(!A||!musOn()){swap();return;}A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.12);setTimeout(swap,D(450));}
-function musicStart(){if(!musOn()||!audio())return;if(produced()&&!Object.keys(LOOP).every(f=>SF.buf[f])){mus.wait=Date.now()+5000;sfGet(Object.keys(LOOP)).then(()=>{mus.wait=0;});}clearInterval(mus.timer);mus.timer=setInterval(musicTick,50);A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.4);}
+function musicStart(){if(!musOn()||!audio())return;if(produced())loopLoad();clearInterval(mus.timer);mus.timer=setInterval(musicTick,50);A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.4);}
 function musicStop(){clearInterval(mus.timer);mus.timer=0;loopEnd();if(A)A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.15);}
 function duck(on){amb.hushed=!!on;ambSync();/* #1016 the ambience is silent while anything speaks */if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(on),A.ctx.currentTime,.2);}
 function musicLow(on){mus.low=!!on;if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(amb.hushed/* a line may still be playing */),A.ctx.currentTime,.2);}

@@ -119,6 +119,16 @@ const CALLS = { ok: 'right', no: 'wrong', pop: 'tap', yes: 'confirm', star: 'sta
       ok('the generated music is clearly quieter than it was (at most 60%)', l.every(([t, x]) => x > 0 && x <= .6 * WAS[t]), JSON.stringify(l)); }
     await p.context().close(); }),
 
+  // the parent's pick reaches an open game through the family merge, while the music plays; the loops were never loaded there
+  ...[false, true].map(broken => async () => { const p = await open(); await p.evaluate(() => { TAL.S().set.bgm = 'quiet'; window.OREN.persist(); }); await world(p, 'forest'); await button(p, 2);
+    const arrive = v => p.evaluate(v => { const s = JSON.parse(JSON.stringify(window.OREN.save)); s.set.bgm = v; s.setT = Math.max(Date.now(), s.setT || 0) + 1000; window.OREN.mergeIn(s); return window.OREN.save.set.bgm; }, v);
+    let asked = 0; p.on('request', r => { if (/\/sfx\/music-/.test(r.url())) asked++; }); if (broken) await p.context().route('**/sfx/*', r => r.fulfill({ status: 503, body: '' }));
+    const was = await heard(p, 1500), took = await arrive('loop'); await p.waitForTimeout(broken ? 1500 : 0);
+    if (broken) { const x = await heard(p, 2000); ok('produced arrives while the game is open but the loops do not load: the generated music goes on, each loop is asked for once', took === 'loop' && !loops(x).length && oscs(x).length > 3 && asked === 3, JSON.stringify([took, x.length, asked])); }
+    else { const x = await heard(p, 3000), y = await heard(p, 1500); ok('produced arrives while the game is open: the loop starts by itself and the generated music stops', !loops(was).length && oscs(was).length > 3 && took === 'loop' && loops(x).length === 1 && !oscs(y).length && !loops(y).length && await p.evaluate(() => !!window.__oren4.mus.src), JSON.stringify([was.length, took, x.length, y.length, asked]));
+      await arrive('quiet'); await p.waitForTimeout(500); const z = await heard(p, 1500); await arrive('loop'); const w = await heard(p, 1500); ok('and back to quiet and to produced again, one music at a time', !loops(z).length && oscs(z).length > 3 && loops(w).length === 1 && asked === 3, JSON.stringify([z.length, w.length, asked])); }
+    await p.context().close(); }),
+
   async () => { const p = await open({ sw: true });
     await p.evaluate(async () => { await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready; for (let i = 0; i < 50 && !navigator.serviceWorker.controller; i++) await new Promise(r => setTimeout(r, 100)); });
     await p.context().setOffline(true); await p.reload(); await L.noCoach(p); await p.waitForFunction(() => window.__oren4.SF.done, null, { timeout: 20000 });
