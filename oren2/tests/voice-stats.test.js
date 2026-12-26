@@ -461,6 +461,18 @@ const INIT = () => {
     await p.locator('#sPar .vbad button', { hasText: 'שליחה' }).click(); await sleep(300);
     const m3 = JSON.stringify(sent[1] || null), bare = x => x.replace(/[֑-ׇ]/g, '');
     ok('#1000 bad voice: the sent mark has ▫ for the parent\'s word, in the sentence and in the tapped words', sent.length === 2 && !m3.includes(OW) && !bare(m3).includes(bare(OW)) && /^יֵשׁ לִי ▫\.?$/.test(sent[1][0].t) && JSON.stringify(sent[1][0].w) === '["▫"]', m3);
+    // #6117 the request fails (offline) or answers 500: a visible line, the form and the picked word stay, and send works again
+    await p.locator('#sPar button', { hasText: 'הקול האחרון לא נשמע טוב' }).click(); await sleep(150);
+    await p.locator('#sPar .vword').first().click();
+    let mode = 'offline'; const marks = /\/api\/tts\/listen\/marks/, sendB = p.locator('#sPar .vbad button', { hasText: 'שליחה' });
+    await p.route(marks, r => mode === 'offline' ? r.abort() : r.fulfill({ status: mode === '500' ? 500 : 200, body: '{}' }));
+    for (mode of ['offline', '500']) { const n = sent.length; await sendB.click({ timeout: 3000 }).catch(() => {}); await sleep(300);
+      const f = { sent: sent.length - n, line: await p.locator('#sPar .vbad .pnote', { hasText: 'לא הצלחנו לשלוח. אפשר לנסות שוב.' }).filter({ visible: true }).count(), on: await p.locator('#sPar .vbad .vword.on').count(), can: await sendB.count() === 1 && await sendB.isEnabled() };
+      ok('#6117 bad voice, ' + mode + ': one failure line, the form with the picked word stays, send is on again', f.sent === 1 && f.line === 1 && f.on === 1 && f.can, JSON.stringify(f)); }
+    mode = 'ok'; const n6 = sent.length; await sendB.click({ timeout: 3000 }).catch(() => {}); await sleep(300);
+    const box6 = await p.locator('#sPar .vbad').textContent();
+    ok('#6117 bad voice: sending again after a failure works, the form closes with the thanks line', sent.length === n6 + 1 && sent[n6][0].w.length === 1 && box6.includes('נשלח, תודה') && !box6.includes('לא הצלחנו') && await p.locator('#sPar .vword').count() === 0, box6);
+    await p.unroute(marks);
     // #1444 the audio log says what kind of line it was and which mission asked for it; a line that is dropped or cut is an event too (synthetic text only)
     const K = await p.evaluate(async () => { const O = window.OREN, sl = ms => new Promise(r => setTimeout(r, ms)), t0 = Date.now(); O.showMap(); window.__fast = false; window.__noAuto = true; await sl(50);
       O.evMission('t-ask'); O.hush(); O.sayAs('q', () => O.say('שְׁאֵלָה רִאשׁוֹנָה')); await sl(300);

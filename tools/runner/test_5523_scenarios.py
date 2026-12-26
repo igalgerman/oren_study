@@ -15,6 +15,7 @@ _stray = [n.name for n in ast.parse(Path(__file__).read_text(encoding="utf-8")).
 assert not _stray, f"a scenario here never runs: move it to tools/runner/scenarios_5523/<name>.py as `def scenario():` ({_stray})"
 assert SCENARIOS, f"no scenario files in {DIR}"
 if sys.argv[1:] == ["--list"]: print("\n".join(SCENARIOS)); sys.exit(0)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg   # #5832: no added projects; after --list, which layout() runs in a bare copy
 
 def layout():
     """#3557: every open fix PR added its scenario to this one file (the list line + the end of the file), so any two of them conflicted: a model resolve run and a new

@@ -6,20 +6,21 @@
    fam_anon (last family write from a device that is not connected), fam_copy (size of the last copy from saves). */
 const FAM_AGE=34560000;let famReady=false;
 async function famInit(env){if(famReady||!env.DB||!env.DB.exec)return;await dbInit(env);
- await env.DB.exec("CREATE TABLE IF NOT EXISTS famsave(id TEXT PRIMARY KEY,data TEXT,updated INTEGER);CREATE TABLE IF NOT EXISTS famdev(dev TEXT PRIMARY KEY,label TEXT,paired INTEGER,seen INTEGER);CREATE TABLE IF NOT EXISTS famtry(k TEXT,at INTEGER);");famReady=true;}
+ try{await env.DB.exec("CREATE TABLE IF NOT EXISTS famsave(id TEXT PRIMARY KEY,data TEXT,updated INTEGER);CREATE TABLE IF NOT EXISTS famdev(dev TEXT PRIMARY KEY,label TEXT,paired INTEGER,seen INTEGER);CREATE TABLE IF NOT EXISTS famtry(k TEXT,at INTEGER);");}catch(e){return;}famReady=true;}/* #6120 refused setup: see dbInit */
 const famHex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
 async function famSig(env,dev){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(String(env.FAMILY_SIGN)),{name:'HMAC',hash:'SHA-256'},false,['sign']);
  return famHex(await crypto.subtle.sign('HMAC',k,new TextEncoder().encode('v1.'+dev)));}
 async function famCookie(env,dev){return '__Host-fam=v1.'+dev+'.'+(await famSig(env,dev))+'; Max-Age='+FAM_AGE+'; Path=/; Secure; HttpOnly; SameSite=Strict';}
-/* -> the device id of a connected device (valid signature and still in famdev), else null */
+/* -> the device id of a connected device (valid signature and still in famdev), else null. #6120 a failed lookup throws (the routes answer 503 and the game tries
+   again): null would tell a connected device it is not connected, and it would stop syncing. The last-seen time is only a note: a refused write changes nothing */
 async function famDev(req,env){if(!env.FAMILY_SIGN||!env.DB)return null;
  const m=/(?:^|;\s*)__Host-fam=v1\.([a-f0-9]{32})\.([a-f0-9]{64})(?:;|$)/.exec(req.headers.get('cookie')||'');if(!m)return null;
  if((await sha(await famSig(env,m[1])))!==(await sha(m[2])))return null;
- try{await famInit(env);const r=await env.DB.prepare('SELECT seen FROM famdev WHERE dev=?').bind(m[1]).first();if(!r)return null;
-  const now=Date.now();if(now-(+r.seen||0)>36e5)await env.DB.prepare('UPDATE famdev SET seen=? WHERE dev=?').bind(now,m[1]).run();return m[1];}catch(e){return null;}}
-/* a database error counts as enforced: nothing is served to a device that is not connected when the switch cannot be read */
-async function famEnforced(env){if(!env.DB)return false;try{await dbInit(env);const r=await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind('fam_enforce').first();return !!r&&r.v==='1';}catch(e){return true;}}
-async function famEver(env){try{const r=await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind('fam_enforce_at').first();return !!(r&&r.v);}catch(e){return true;}}
+ await famInit(env);const r=await env.DB.prepare('SELECT seen FROM famdev WHERE dev=?').bind(m[1]).first();if(!r)return null;
+  const now=Date.now();if(now-(+r.seen||0)>36e5)try{await env.DB.prepare('UPDATE famdev SET seen=? WHERE dev=?').bind(now,m[1]).run();}catch(e){}return m[1];}
+/* #6120 the switch cannot be read: throws, so nothing is served (503), and no device is told that it is not connected */
+async function famEnforced(env){if(!env.DB)return false;await dbInit(env);const r=await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind('fam_enforce').first();return !!r&&r.v==='1';}
+async function famEver(env){const r=await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind('fam_enforce_at').first();return !!(r&&r.v);}
 async function famOk(req,env){return !(await famEnforced(env))||!!(await famDev(req,env));}
 /* The family save. Until the switch was first turned on (meta fam_enforce_at, written by the owner's script): saves stays the family save
    (old deployments still write there) and famsave follows it (a differing famsave is replaced; the history trigger keeps the replaced
@@ -29,11 +30,19 @@ async function famRead(env,enf,fid=MCP_FAM){if(!env.DB)return kvGet(env,fid);awa
  const r=await env.DB.prepare('SELECT data FROM famsave WHERE id=?').bind(fid).first(),cur=r?r.data:null;
  if(cur!=null&&(enf||await famEver(env)))return cur;
  const old=await kvGet(env,fid);if(old==null)return cur;
- if(old!==cur){await env.DB.prepare('INSERT INTO famsave(id,data,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated').bind(fid,old,Date.now()).run();
-  try{await dbPut(env,'fam_copy','ok '+old.length);}catch(e){}}
+ if(old!==cur)try{await env.DB.prepare('INSERT INTO famsave(id,data,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated').bind(fid,old,Date.now()).run();
+  await dbPut(env,'fam_copy','ok '+old.length);}catch(e){}/* #6120 a refused copy never fails the read: the save is in hand, the next read copies again */
  return old;}
 async function famWrite(env,t,enf,fid=MCP_FAM){if(!env.DB)return kvPut(env,fid,t);await famInit(env);if(!enf)await dbPut(env,fid,t);
  await env.DB.prepare('INSERT INTO famsave(id,data,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated').bind(fid,t,Date.now()).run();}
+/* #6120 stores t only while the family save is still cur (the text famRead gave), in one statement: false = another request stored a save in between and nothing
+   was written, so no write lands on a version it has not seen. The table that famRead takes as the family save decides; the other one (switch off) only
+   follows it, so a refused copy there does not fail a save that is stored. */
+async function famSwap(env,cur,t,enf,fid=MCP_FAM){if(!env.DB){await kvPut(env,fid,t);return true;}await famInit(env);
+ const T=enf||await famEver(env)?'famsave':'saves',ins=x=>'INSERT INTO '+x+'(id,data,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated',now=Date.now();
+ if(!(await env.DB.prepare(ins(T)+' WHERE '+T+'.data IS ? RETURNING id').bind(fid,t,now,cur).first()))return false;
+ if(!enf)try{await env.DB.prepare(ins(T==='saves'?'famsave':'saves')).bind(fid,t,now).run();}catch(e){}
+ return true;}
 /* #1681 an old page (no per-field stamps ft) never replaces a copy that has them: its change stays on its device and is merged after it reloads */
 function famStale(o,cur){if(o.ft&&typeof o.ft==='object')return false;let c=null;try{c=JSON.parse(cur);}catch(e){}return !!(c&&c.ft&&typeof c.ft==='object');}
 const famOld=()=>J({error:'old build',why:'upload without field stamps over a copy with them'},409);
@@ -41,6 +50,10 @@ const famOld=()=>J({error:'old build',why:'upload without field stamps over a co
    409, the device pulls (the game adopts the restored save) and uploads again */
 function famRestored(o,cur){let c=null;try{c=JSON.parse(cur);}catch(e){}return !!c&&(+c.rst||0)>(+o.rst||0);}
 const famGone=()=>J({error:'restored',why:'upload older than a restore of the family save'},409);
+/* #6120 an upload whose settings are older than the stored ones was made before a newer settings change (a pause or message of the connector): 409, the device
+   pulls, merges and uploads again. A copy with a newer restore stamp (a backup import, #4492) replaces the whole save, its settings too. */
+function famOldSet(o,cur){let c=null;try{c=JSON.parse(cur);}catch(e){}return !!(c&&c.set)&&(+c.setT||0)>(+o.setT||0)&&(+c.rst||0)>=(+o.rst||0);}
+const famChanged=()=>J({error:'changed',why:'the family save changed after this device read it'},409);
 function famBody(t){if(t.length>300000)return J({error:'too big'},413);try{const o=JSON.parse(t);if(!o||typeof o!=='object'||o.v!==4)throw 0;return o;}catch(e){return J({error:'bad json'},400);}}
 /* /api/save/<id>: the family save (MCP_FAM) by the rules above; any other id is a test save of the live checks and the tour (marked smoke),
    or an old per-device save that a device reads once to merge it */
@@ -51,7 +64,7 @@ async function api(req,env,id,u){if(!/^[a-f0-9]{32}$/.test(id))return J({error:'
   if(req.method==='GET'){const v=await famRead(env,enf);const sf=await sfGet(env,MCP_FAM);if(sf)hd['x-sync-fail']=String(sf);return new Response(v||'{}',{status:v?200:404,headers:hd});}
   if(req.method==='PUT'){if(req.headers.get('origin')!==u.origin)return J({error:'origin'},403);
    const t=await req.text(),o=famBody(t);if(o instanceof Response)return o;
-   try{const cur=await famRead(env,enf);if(famRestored(o,cur))return famGone();if(famStale(o,cur))return famOld();await famWrite(env,t,enf);}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}/* e.g. the daily write limit: the game shows the real reason (#129) */
+   try{const cur=await famRead(env,enf);if(famRestored(o,cur))return famGone();if(famStale(o,cur))return famOld();if(famOldSet(o,cur)||!(await famSwap(env,cur,t,enf)))return famChanged();}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}/* e.g. the daily write limit: the game shows the real reason (#129) */
    if(!dev&&env.DB)try{await dbPut(env,'fam_anon',Date.now());}catch(e){}
    return new Response('{"ok":true}',{headers:hd});}
   if(req.method==='DELETE')return J({error:'only smoke saves'},403);
