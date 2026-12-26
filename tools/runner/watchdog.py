@@ -4105,7 +4105,7 @@ def deploy_go_tick():
         game = Path(R.CFG.get("game_checkout") or "")
         lag0 = (lambda: deploy_flip.mirror_lag0(src, game)) if str(game) not in ("", ".") and game.exists() else (lambda: False)
         go_line.tick(repos.INFRA, repos.GAME, lag0, deploy_flip.default_run, cutover_watch.run_check, owner_q.post,
-                     lambda: any(q.get("window") == go_line.WINDOW for q in owner_q.open_list() or []))
+                     lambda: any(q.get("window") == go_line.WINDOW for q in owner_q.open_list() or []), alarm=alarm)
     except Exception as e: log(f"deploy_go_tick: {e!r}")
 
 _credw = {"last": 0.0}
