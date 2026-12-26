@@ -136,3 +136,4 @@ nikud 220                   # #5760 static lists + #6051 five pages side by side
 sfx 200                     # #5766 the six sound files on the real worker: offline, fallback, the parent's pick (two 6.5 s listens) + the walk of ~480 screens on four pages: ~65 s alone in a cloud box, more under load
 localpreview 30             # #6163 two local previews (worker + SQLite in memory) over HTTP, no browser: ~2 s
 math6129 60                 # #6129 generators + the review list played on one page + 16 page loads with other seeds: ~13 s alone
+touch6130 60                 # #6130 real two-finger touches (CDP) + every letter's triple tap on done: ~6 s
