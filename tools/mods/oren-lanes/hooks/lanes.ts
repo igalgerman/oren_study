@@ -421,8 +421,14 @@ export function statusLine(pn: Panel): string {
 export const quietArgv = (m: Machine, argv: string[]): string[] =>
   [m.py.replace(/python\.exe$/i, 'pythonw.exe'), `${m.main}/tools/runner/quiet.py`, ...argv]
 
-/** Is the watchdog to be started: not in `hc ls`, and the factory is here. #5326: `mark` = the text of .runs/moved_away.json ('' = no file); while it exists the factory runs on another machine. */
-export const watchdogMissing = (ls: string, mark: string): boolean => !mark && !/"name":\s*"watchdog"/.test(ls)
+/** #5693: a self-restarted watchdog has no terminal, but still writes an epoch-seconds heartbeat. */
+export const watchdogMissing = (ls: string, mark: string, heartbeat: string, now: number): boolean => {
+  if (mark) return false
+  const beat = Number(heartbeat)
+  if (Number.isFinite(beat) && beat > 0 && now - beat * 1000 <= 180_000) return false
+  const { terminals = [] } = JSON.parse(ls) as { terminals?: { name?: string }[] }
+  return !terminals.some(t => t.name === 'watchdog')
+}
 
 /** #5327: the pane while the factory is on another machine. mark = .runs/moved_away.json ('' = here -> null), meta = .runs/away_view/meta.json of away_view.py.
  *  down = the one line to show INSTEAD of the panel when that machine's data is not current. at = the time of its data (ms). */

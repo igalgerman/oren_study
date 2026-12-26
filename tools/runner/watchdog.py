@@ -224,7 +224,7 @@ def _send_to(who, text):
     rc = _send_orch(text) if who == "orchestrator" else R.hc("send", who, text, timeout=30)[0]
     if rc != 0: raise OSError(f"send to {who} failed ({rc})")
 
-_alarm_lock = threading.RLock()   # #2803: tail groups alarm/tell from several threads; alerts.json is read-changed-saved with no lock of its own
+_alarm_lock = globals().get("_alarm_lock") or threading.RLock()   # #2803: tail groups alarm/tell from several threads; alerts.json is read-changed-saved with no lock of its own
 
 ALARM_LOCK_S = 30   # #3669: a step waits at most this long for the alarm lock (a step stuck behind a slow send was cut off, then waited on for minutes)
 
@@ -252,12 +252,97 @@ def _tell(text):
     log(("queued for orchestrator: " if queued else "told orchestrator: " if rc == 0 else "could not tell orchestrator: ") + text[:200])
     return rc
 
+# The retry file has its own lock so a sender that times out can save its alarm
+# even while the alarm lock is held across I/O. Never hold this lock while sending.
+_pending_alarm_lock = globals().get("_pending_alarm_lock") or threading.Lock()
+
+def _save_pending_alarms(path, pending):
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        AW.write_text(path, json.dumps(pending))
+    except OSError as e:
+        log(f"could not save pending watchdog alarms: {e}")
+
+def _pending_alarm_path():
+    return R.RUNS / "pending_alarms.json"
+
+def _alarm_cause(rule, text):
+    import alerts
+    # The login check stamps each attempt, so the timestamp is not part of its cause.
+    if rule == "SERVER-LOGIN":
+        text = re.sub(r" \(expiry #\d+\)$", "", text)
+    return alerts.fingerprint(text)
+
+def _matches_alarm_receipt(entry, rule, text):
+    import alerts
+    return (time.time() - entry.get("sent_at", 0) < alerts.REFRESH_MAX_S
+            and entry.get("cause") == _alarm_cause(rule, text))
+
+def _keep_alarm(key, args):
+    path = _pending_alarm_path()
+    with _pending_alarm_lock:
+        pending = read_state(path)
+        # A caller that timed out while a queued send finished can acknowledge
+        # that delivery on its next try, just like a caller arriving after it.
+        rule, _, text, _, _ = args
+        if _matches_alarm_receipt(pending.get(key, {}), rule, text): return
+        pending[key] = {"args": args}
+        _save_pending_alarms(path, pending)
+
+def _finish_pending_alarm(key, cause=None):
+    path = _pending_alarm_path()
+    with _pending_alarm_lock:
+        pending = read_state(path)
+        if key in pending:
+            if cause is not None: pending[key] = {"sent_at": time.time(), "cause": cause}
+            else: del pending[key]
+            _save_pending_alarms(path, pending)
+
 def alarm(rule, subject, text, info=False, every=None):
-    """#844: the ONE way every watchdog alarm leaves (same rule+subject once per alert_repeat_minutes with a count; orchestrator
-    live -> tell, else Hebrew owner push + inspector, see alerts.py)."""
+    """Raise through the normal route, retaining alarms blocked by the lock or a refresh."""
+    key = f"{rule}|{subject}"
+    args = (rule, subject, text, info, every)
     with _alarm_locked() as ok:
-        if not ok: log(f"alarm lock busy: alarm {rule} {subject} skipped"); return None
-        return _alarm_send(rule, subject, text, info, every)
+        if not ok:
+            _keep_alarm(key, args)
+            log(f"alarm lock busy: alarm {rule} {subject} queued")
+            return None
+        with _pending_alarm_lock:
+            receipt = read_state(_pending_alarm_path()).get(key, {})
+        if receipt.get("sent_at"):
+            _finish_pending_alarm(key)
+            if _matches_alarm_receipt(receipt, rule, text): return "suppressed"
+        out = _alarm_send(*args)
+        if out in (None, "deferred"): _keep_alarm(key, args)
+        else: _finish_pending_alarm(key)
+        return out
+
+def alarm_digest_flush():
+    """Retry pending alarms through their original route, then flush the usual digest."""
+    import alerts
+    path = _pending_alarm_path()
+    with _pending_alarm_lock:
+        pending = read_state(path)
+        expired = [key for key, entry in pending.items()
+                   if entry.get("sent_at") and time.time() - entry["sent_at"] >= alerts.REFRESH_MAX_S]
+        if expired:
+            for key in expired: del pending[key]
+            _save_pending_alarms(path, pending)
+    for key, entry in pending.items():
+        if "args" not in entry: continue
+        with _alarm_locked() as ok:
+            if not ok: return
+            # A caller may have already sent or replaced this alarm.
+            with _pending_alarm_lock:
+                entry = read_state(path).get(key, {})
+            if "args" not in entry: continue
+            args = entry["args"]
+            if _alarm_send(*args) not in (None, "deferred"):
+                # every=0 bypasses the normal repeat interval. Let a caller that
+                # is still retrying acknowledge this send once.
+                _finish_pending_alarm(key, cause=_alarm_cause(args[0], args[2]) if args[-1] == 0 else None)
+    with _alarm_locked() as ok:
+        if ok: alerts.flush_digest(_send_orch)
 
 def _alarm_send(rule, subject, text, info, every):
     import alerts, notes
@@ -698,9 +783,10 @@ def cleanup(ts):
             R.hc("rm", t["address"], timeout=30)
             log(f"closed window {name} ({t['address']}, was {t.get('state')})")
 
-# ---------- #492: finished lane terminals go 5 min after they finished, even when GitHub can't be read ----------
+# ---------- Finished terminal sweep, independent of GitHub ----------
 SWEEP_RE = re.compile(r"^(run|issue|review|resolve|question)-")   # run-pass-* too; never control windows
 SWEEP_MIN = 5
+SWEEP_OTHER_MIN = 60
 SWEEP_SEEN = R.RUNS / "sweep_seen.json"   # address -> first time seen finished; on disk, so a reload of this file keeps it
 
 def _load_seen():
@@ -712,27 +798,28 @@ def _save_seen(seen):
     except OSError: pass
 
 def finished_old(ts, seen, now, min_age=SWEEP_MIN):
-    """Pure: [(name, address)] of finished/exited lane terminals first seen finished min_age+ min ago. Updates seen."""
+    """Return finished non-control terminals after 5 minutes for lanes or 60 for other programs. Updates seen."""
     import recover
     out, fin = [], set()
     for t in ts:
         a, name = t.get("address"), t.get("name") or ""
-        if not a or t.get("state") not in recover.FINISHED or not SWEEP_RE.match(name): continue
+        if not a or t.get("state") not in recover.FINISHED or recover.control_role(t): continue
+        age = min_age if SWEEP_RE.match(name) else SWEEP_OTHER_MIN
         fin.add(a)
         t0 = t["finished_ms"] / 1000 if t.get("finished_ms") else seen.setdefault(a, now)   # herdr's own finish time when given
-        if now - t0 >= min_age * 60: out.append((name, a))
+        if now - t0 >= age * 60: out.append((name, a))
     for a in [a for a in seen if a not in fin]: seen.pop(a)
     return out
 
 def sweep_tick(ts, now=None, seen=None, hc=None, say=None):
-    """#492: rm (by address) the finished lane terminals; one log line with the count, none when 0. -> count."""
+    """#492: rm (by address) the expired finished terminals; one log line with the count, none when 0. -> count."""
     disk = seen is None
     seen = _load_seen() if disk else seen
     hc, say = hc or R.hc, say or log
     gone = [(n, a) for n, a in finished_old(ts, seen, now or time.time()) if hc("rm", a, timeout=30)[0] == 0]
     for _, a in gone: seen.pop(a, None)
     if disk: _save_seen(seen)
-    if gone: say(f"sweep: removed {len(gone)} finished terminal(s) older than {SWEEP_MIN} min: " + " ".join(n for n, _ in gone[:20]))
+    if gone: say(f"sweep: removed {len(gone)} finished terminal(s) past their grace period: " + " ".join(n or a for n, a in gone[:20]))
     return len(gone)
 
 CONTROL_RECHECK_S = 60   # #935: a role missing on the first look is looked at again after this long, inside the same call (not one tick later)
@@ -993,15 +1080,15 @@ def _gov_catchup():
     if not rc: refresh_governor([{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)])   # gov_stale is true after a pc_down
 
 def pc_down_tick():
-    """#3564: heartbeat stamp + one pc_down event after an off gap, ONE note to the orchestrator, then ONE catch-up pass at once: governor, console sync, stuck check."""
+    """Record the heartbeat gap, notify the orchestrator and catch up the affected checks."""
     PD.start_beater()   # #3651: a thread keeps the stamp fresh while a slow step runs
     gap = PD.check()
     if not gap: return
-    log("pc_down: " + PD.line(*gap))
+    log(f"{PD.gap_event()}: " + PD.line(*gap))
     tell(PD.note(gap))
     for name, fn in (("governor", _gov_catchup), ("console_state", console_state_tick), ("stuck", lambda: stuck_tick(windows() or []))):
         try: fn()
-        except Exception as e: log(f"pc_down catch-up {name} failed: {e!r}")
+        except Exception as e: log(f"{PD.gap_event()} catch-up {name} failed: {e!r}")
 
 def journal_merges_tick():
     """#2895: every merge GitHub made becomes an event of the factory journal (one cached read of the merged PRs every 10 min, local write only); the first run also backfills."""
@@ -2061,7 +2148,7 @@ def tick():
         ts = step("windows", windows) or []
         step("check_windows", check_windows, ts)
         step("notes_flush", lambda: __import__("notes").flush(_send_orch))   # #1216
-        step("alarm_digest_flush", lambda: __import__("alerts").flush_digest(_send_orch))   # #1334
+        step("alarm_digest_flush", alarm_digest_flush)   # #1334
         bg_run("owner_q", owner_q_steps, ts)   # #4587: answers + qwin off the main loop (30 of 31 slow passes waited for them)
         step("console_tick", console_tick)
         step("console_msgs_tick", console_msgs_tick)  # #887
@@ -2750,7 +2837,7 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
         if n:
             plan = {k: v for k, v in R.review_plan(_labels(by_pr.get(pr, {})), "", R.pr_diff(pr)).items() if k in ("model", "effort")}      # #3647: the start passes model + effort (the log row says what ran); #4339: the review effort rule
             with R.starts.for_pr(pr, R.REPO):                # #5885: counted on the head of the PR under review
-                s = launch(n, R.remote_review_prompt(n, pr), R.CFG.get("main_checkout", "."), name=f"review-{n}", model=plan["model"], effort=plan["effort"], take_as=f"review-{n}-pr{pr}")
+                s = launch(n, R.remote_review_prompt(n, pr, "", plan), R.CFG.get("main_checkout", "."), name=f"review-{n}", model=plan["model"], effort=plan["effort"], take_as=f"review-{n}-pr{pr}")
             if s.get("ok"): R.hand_review_note(pr, sha, n, plan, "gap")
             else: free()      # #3494: nothing started: the claim is free
             res = f"started (window review-{n})" if s.get("ok") else f"cloud start failed: {s.get('error', '?')}"
@@ -3143,6 +3230,16 @@ def effort_trial_tick():
         try: R.hc("send", who, "ALARM (effort-trial): " + msg, timeout=30)
         except Exception as e: log(f"effort trial line to {who} failed: {e!r}")
     if msg: log("effort trial: " + msg[:200])
+
+_rtrial = {"last": 0.0}
+def review_trial_tick():
+    """#5615: every 10 min: the one-context review trial: 48 h after its start the odd / even comparison on #5615 (review_trial.py). A worse odd half switched the trial off: an alarm; anything else is a note."""
+    if time.time() - _rtrial["last"] < 600: return
+    _rtrial["last"] = time.time()
+    import review_trial as RT; importlib.reload(RT)
+    if res := RT.tick(time.time(), R.RUNS, R.CFG, lambda n, text: R.gh("issue", "comment", str(n), "--body", text)[0] == 0):
+        if res.off: alarm("REVIEW-TRIAL", "review_one_context", res.text)
+        else: tell(res.text)
 
 _move = {"last": 0.0}
 def move_check_tick():
@@ -3772,6 +3869,7 @@ def game_health_canary_tick():
 def play_jobs_tick():
     """#5698: a server whose play-data timers are not on = one alarm a day (the play-log steps above are skipped there)."""
     private_jobs.tick(R.CFG, alarm)
+    private_jobs.saves_tick(R.CFG, alarm)
 
 def game_health_tick():
     """#1069 (G3, G6, G11): game health, 5 min gate inside. The engine reads play data and writes only the private folder + the weekly page row; the ladder (game_health_act) then files neutral issues from ids only. Own step (#445)."""
@@ -4041,7 +4139,7 @@ def _tail_steps():
     return list((("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("run_cap_tick", run_cap_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("effort_trial_tick", effort_trial_tick), ("move_check_tick", move_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("diag_close_tick", diag_close_tick), ("ticket_groom_tick", ticket_groom_tick), ("blockers_tick", blockers_tick), ("stuck_ladder_tick", stuck_ladder_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("startable_tick", startable_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("gap_check_tick", gap_check_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("play_jobs_tick", play_jobs_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("effort_trial_tick", effort_trial_tick), ("review_trial_tick", review_trial_tick), ("move_check_tick", move_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("diag_close_tick", diag_close_tick), ("ticket_groom_tick", ticket_groom_tick), ("blockers_tick", blockers_tick), ("stuck_ladder_tick", stuck_ladder_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("startable_tick", startable_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("gap_check_tick", gap_check_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("play_jobs_tick", play_jobs_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("review_gap_tick", review_gap_tick), ("main_only_carry_tick", main_only_carry_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
                          ("stall_alarm_tick", stall_alarm_tick), ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick), ("skeptic_tick", skeptic_tick), ("groom_tick", groom_tick)))
 

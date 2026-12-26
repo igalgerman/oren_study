@@ -3,6 +3,7 @@ Why: since main runs are never cancelled (#2343) the 20-job pool filled up and j
 Wait of a job = started_at - created_at; a job that has not started yet waits `now - created_at` (so a stuck queue shows at once, not after it drains).
 Samples = jobs of the newest tests.yml runs created in the last `sample_min` minutes. State (.runs/pool_wait.json): `since` (first breach of the current streak),
 `alarmed` (this streak already alarmed), `checked` (read gate). A green sample clears the streak; an unreadable read changes nothing."""
+import atomic_io as AW   # #5692
 import json, os, time, calendar
 from pathlib import Path
 
@@ -61,7 +62,7 @@ def tick(now, read, tell, state_file, limit_min=5, for_min=30, log=print):
         except Exception as e: log(f"pool_wait: send failed {e!r}")
         log("pool_wait: alarm")
     if k != "unreadable":
-        try: Path(state_file).parent.mkdir(parents=True, exist_ok=True); Path(state_file).write_text(json.dumps(st2), encoding="utf-8")
+        try: Path(state_file).parent.mkdir(parents=True, exist_ok=True); AW.write_text(state_file, json.dumps(st2))
         except OSError: pass
     return k
 

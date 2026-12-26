@@ -245,12 +245,19 @@ test('#5315 a missing watchdog is started with the paths of the settings', () =>
   expect(argv.slice(argv.indexOf('--name'))).toEqual(['--name', 'watchdog', '--cwd', '/srv/factory/a', '/usr/bin/python3', 'tools/runner/watchdog.py'])
 })
 
+test('#5693 a detached watchdog is healthy while its heartbeat is fresh', () => {
+  const none = '{"terminals":[{"name":"inbox"}]}'
+  expect(watchdogMissing(none, '', String((NOW - 180_000) / 1000), NOW)).toBe(false)
+  expect(watchdogMissing(none, '', String((NOW - 181_000) / 1000), NOW)).toBe(true)
+  expect(watchdogMissing(none, '', '', NOW)).toBe(true)
+})
+
 test('#5326 the panel starts no watchdog while the factory is on another machine', () => {
   const none = '{"terminals":[{"name":"inbox"}]}', live = '{"terminals":[{"name": "watchdog"}]}'
-  expect(watchdogMissing(none, '')).toBe(true)
-  expect(watchdogMissing(live, '')).toBe(false)
-  expect(watchdogMissing(none, '{"to": "server", "phase": "away"}')).toBe(false)
-  expect(watchdogMissing(none, '{torn')).toBe(false)
+  expect(watchdogMissing(none, '', '', NOW)).toBe(true)
+  expect(watchdogMissing(live, '', '', NOW)).toBe(false)
+  expect(watchdogMissing(none, '{"to": "server", "phase": "away"}', '', NOW)).toBe(false)
+  expect(watchdogMissing(none, '{torn', '', NOW)).toBe(false)
 })
 
 test('#5327 while the factory is away the pane shows the other machine, and with the link down only the time of its last data', () => {
