@@ -43,7 +43,7 @@
   "issue": 791,
   "title_he": "להוסיף את הסוד KID_NAME למאגר הנוכחי (לפני המיזוג של #791)",
   "steps_he": [
-   "לפתוח PowerShell",
+   "לפתוח טרמינל במכונה שבה המפעל רץ (במחשב: PowerShell)",
    "להריץ: {{PYTHON}} {{MAIN}}/tools/kid_name_secret.py --set",
    "לראות \"KID_NAME set\" (השם לא מודפס)"
   ],
@@ -56,7 +56,7 @@
   "issue": 791,
   "title_he": "להוסיף את הסוד KID_NAME למאגר המשחק (במעבר, #796)",
   "steps_he": [
-   "לפתוח PowerShell",
+   "לפתוח טרמינל במכונה שבה המפעל רץ (במחשב: PowerShell)",
    "להריץ: {{PYTHON}} {{MAIN}}/tools/kid_name_secret.py --set --game",
    "לראות \"KID_NAME set\" (השם לא מודפס)"
   ],
@@ -253,7 +253,7 @@
   "issue": 1586,
   "title_he": "להפעיל התראות קונסולה: שני מפתחות הדחיפה (#879)",
   "steps_he": [
-   "לפתוח PowerShell ולהריץ: {{PYTHON}} {{MAIN}}/tools/vapid_secrets.py --set (מגבה קודם, לא מדפיס מפתח; ביטול: --undo)",
+   "לפתוח טרמינל במכונה שבה המפעל רץ (במחשב: PowerShell) ולהריץ: {{PYTHON}} {{MAIN}}/tools/vapid_secrets.py --set (מגבה קודם, לא מדפיס מפתח; ביטול: --undo)",
    "בטלפון (אפליקציה על מסך הבית): לפתוח את /console ולהקיש על כפתור ההתראות",
    "לוודא שמגיעה התראה על שאלה חדשה, ואז ללחוץ 'עשיתי'"
   ],
@@ -602,6 +602,19 @@
    "בסוף כתוב ALL PASSED; המפעל מופעל מחדש לדקה והכרטיס נסגר לבד"
   ],
   "check": "codex-set-up",
+  "kind": "step"
+ },
+ {
+  "slug": "agy-server-6183",
+  "project": "infra",
+  "issue": 6183,
+  "title_he": "להתקין את Antigravity בשרת ולהתחבר (כשיש לך מנוי)",
+  "steps_he": [
+   "להדביק ב-PowerShell וללחוץ Enter: ssh -t root@factory python3 -B ~factory/factory/a/tools/owner_scripts/6183_agy_server.py",
+   "באמצע תוצג כתובת: לפתוח בדפדפן, להתחבר לחשבון Google של המנוי ולהדביק את הקוד בחלון",
+   "בסוף כתוב ALL PASSED והכרטיס נסגר לבד. שום משימה לא רצה על Antigravity בגלל זה"
+  ],
+  "check": "agy-set-up",
   "kind": "step"
  }
 ]
