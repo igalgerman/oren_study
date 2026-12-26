@@ -99,7 +99,7 @@ check((TT.hand_pick(hands, {}, NOW, TT.taken(hands, r)) or [0])[0] == 3, "the ex
 def fake(cfg, **k):
     f = types.SimpleNamespace(CFG=cfg, RUNS=tmp(), said=[], labels=[], refusals=[], now=lambda: "now", log_line=lambda t: f.said.append(t), log_to=lambda *a: None, tell_orchestrator=lambda t: f.said.append(t),
                               lane_of=lambda l: "review" if "review" in l else "pack", fast_ok=lambda l: False, pending_answer=lambda n: False, find_pr=lambda n: None, lane_fix_state=lambda i: ((), None),
-                              set_labels=lambda n, add=(), remove=(): f.labels.append((n, tuple(add), tuple(remove))), record_refusal=lambda n, e: f.refusals.append(n), blip_until=lambda e: None, smart_start=lambda m: m)
+                              set_labels=lambda n, add=(), remove=(): f.labels.append((n, tuple(add), tuple(remove))), record_refusal=lambda n, e: f.refusals.append(n), blip_until=lambda e: None, smart_start=lambda m: m, issue_by_number=lambda n: {"body": ""})
     f.__dict__.update(k); return f
 issue = {"number": 9, "labels": OPUS}
 real_usage, P.usage_now = P.usage_now, lambda *a, **k: {"claude": {"pct": 30}, "codex": {"pct": 0}}
@@ -158,6 +158,16 @@ for task in (issue, {**issue, "labels": ["model:sonnet", "pack"]}):
     f = fake(share)
     check("opened" in X.hook(f, task, "opus", "medium", False, None).get("text", ""), "a sampled worker goes to Codex even without a grade tie")
 check(tried == [9, 9], "100% takes both suitable starts")
+import lanes
+queue_attempts = len(tried)
+for body in ("Files: .github/workflows/tests.yml", "Files: oren2/core.html", "Files: CLAUDE.md", None, ""):
+    f = fake(share, issue_by_number=lambda n: {"body": body})
+    lanes.queue(f.RUNS, issue)
+    queued, = lanes.queued(f.RUNS)
+    result = X.hook(f, queued, "opus", "medium", False, None)
+    check(("opened" in result.get("text", "")) == (body == ""), f"queued task uses the live body: {body!r}")
+check(tried[queue_attempts:] == [9], "only the queued task with a readable, eligible body launches")
+del tried[queue_attempts:]
 for task in ({**issue, "labels": ["core", *OPUS]}, *(
         {**issue, "body": "Files: " + path} for path in
         (".github/workflows/tests.yml", ".claude/skills/example/SKILL.md", ".githooks/pre-commit",
@@ -185,6 +195,17 @@ share["providers"]["codex"]["worker_share_pct"] = row["worker_share_pct"]
 X.RUN["codex"] = lambda *a: DONE
 sample = [n for n in range(1, 101) if "opened" in X.hook(fake(share), {**issue, "number": n}, "opus", "medium", False, None).get("text", "")]
 check(15 <= len(sample) <= 35, f"25% routes a share of suitable starts: {len(sample)}")
+# A second registered launcher can use the same setting without a router code change.
+alternate = copy.deepcopy(share)
+alternate["providers"]["codex"]["enabled"] = False
+alternate["providers"]["alternate"] = {**row, "worker_share_pct": 100}
+P.PERMISSIONS["alternate", "local"] = row["permissions"]["local"]
+X.RUN["alternate"] = lambda *a: DONE
+P.usage_now = lambda *a, **k: {"claude": behind["claude"], "alternate": behind["codex"]}
+f = fake(alternate)
+X.hook(f, issue, "opus", "medium", False, None)
+check(P.record(9, f.RUNS)["implementer"]["provider"] == "alternate", "a configured alternate launcher gets the sampled start")
+del X.RUN["alternate"], P.PERMISSIONS["alternate", "local"]
 P.usage_now = lambda *a, **k: {"claude": {"pct": 30}, "codex": {"pct": 0}}
 
 # #5098: a dead extra run is freed; the watchdog's check; the start label

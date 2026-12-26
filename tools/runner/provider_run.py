@@ -80,30 +80,31 @@ def protected_issue(issue):
     return bool(re.search(rf"(?<![\w.-])(?:(?:{dirs})(?![\w.-])|(?:{names})(?![\w./-]))", text))
 
 
-def share_issue(issue, c):
-    row = ((c.get("providers") or {}).get("codex") or {})
-    pct = row.get("worker_share_pct", 0)
+def share_providers(issue, c):
     labels = issue["labels"]
-    if not (row.get("enabled") and pct and "core" not in labels
-            and not any(label.startswith("provider:") for label in labels)):
-        return False
+    if "core" in labels or any(label.startswith("provider:") for label in labels):
+        return set()
+    bucket = random.Random(issue["number"]).randrange(100)
+    sampled = {name for name, row in (c.get("providers") or {}).items()
+               if name in RUN and row.get("enabled") and bucket < row.get("worker_share_pct", 0)}
+    if not sampled: return set()
     import churn
     paths = churn.paths_in(f"{issue.get('title') or ''}\n{issue.get('body') or ''}")
     core = {"index.html", "core.html", "talents.js", "talents.css", "reading.js",
             "wire.js", "build_talents.py", "arcade.js", "arcade.css", "tests/run.sh"}
-    return not any(f"oren2/{path}" in paths for path in core) and random.Random(issue["number"]).randrange(100) < pct
+    return set() if any(f"oren2/{path}" in paths for path in core) else sampled
 
 
-def behind_pace(c, usage, now):
-    row = usage.get("codex") or {}
-    max_age = (c.get("codex_limits") or {}).get("max_age_min", 180) * 60
+def behind_pace(c, usage, now, provider):
+    row = usage.get(provider) or {}
+    max_age = (c.get(f"{provider}_limits") or {}).get("max_age_min", 180) * 60
     at, reset = row.get("at"), row.get("reset")
     return (row.get("pct") is not None and at is not None and now - at <= max_age
-            and reset is not None and reset > now and P.pace(c, usage, "codex", now) < 0)
+            and reset is not None and reset > now and P.pace(c, usage, provider, now) < 0)
 
 
-def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time.time, run=None, usage=None, after=None, only="", begin=None, own=None, share=False):
-    """only (#5098): "claude" uses the normal worker slot, with one Codex offer if share is set ({'claude': None} = the runner's own model).
+def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time.time, run=None, usage=None, after=None, only="", begin=None, own=None, share=()):
+    """only (#5098): "claude" uses the normal worker slot, with one offer to a sampled provider ({'claude': None} = the runner's own model).
     "extra" uses only the extra slot's providers; "" uses any provider. begin(n) runs before another provider starts.
     own(e) (#5857) = Claude's entry -> the one that really starts (the smart window); the record names that one.
     -> {'claude': entry} the runner starts it | {'done': text} another provider opened the PR | {'wait': text}. Every try is one provider: a failed one is
@@ -112,9 +113,10 @@ def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time
     first = None
     if share and not extras(runs) and not skipped(n, runs, now()):
         usage = usage or P.usage_now(runs, now())
-        if behind_pace(c, usage, now()):
+        eligible = {name for name in share if behind_pace(c, usage, now(), name)}
+        if eligible:
             first = P.choose(n, "worker", labels, c, runs, now(), usage,
-                             skip=set(c["providers"]) - {"codex"}, quiet=True)
+                             skip=set(c["providers"]) - eligible, quiet=True)
             if first and first["weaker"]: first = None
     while True:
         e = first or P.choose(n, "worker", labels, c, runs, now(), usage, alarm, after=after, skip=skip, quiet=bool(only))
@@ -219,7 +221,15 @@ def hook(R, issue, model, effort, stepped, log, refused=""):
     not_for = {"text": "WAITING: not a task for the extra slot; it stays in the queue for Claude (#5098)"}
     try:
         if not refused and not extra: P.note_record(n, "worker", _claude(model, effort), R.RUNS)
-        if not P.routed(R.CFG, "worker") or stays(R, n, labels) or protected_issue(issue):
+        if not P.routed(R.CFG, "worker") or stays(R, n, labels):
+            if extra: give_back(R, n, time.time() + SKIP_S); return not_for
+            return {}
+        body = issue.get("body")
+        if body is None:
+            try: body = (R.issue_by_number(n) or {}).get("body")
+            except (Exception, SystemExit): body = None
+            issue = {**issue, "body": body}
+        if not isinstance(body, str) or protected_issue(issue):
             if extra: give_back(R, n, time.time() + SKIP_S); return not_for
             return {}
         old = _claude(model, effort) if refused else None
@@ -236,7 +246,7 @@ def hook(R, issue, model, effort, stepped, log, refused=""):
             return e if R.smart_start(e["model"]) == e["model"] else {**e, "model": R.smart_start(model), "effort": effort}
         got = worker(n, fresh_labels(labels, model, effort) if stepped or refused else labels, R.CFG, alarm=R.tell_orchestrator, log=lambda t: R.log_to(log, f"[runner] #{n}: {t}"),
                      unlabel=unlabel, runs=R.RUNS, after=old, only=only, begin=begin, own=own,
-                     share=only == "claude" and share_issue(issue, R.CFG))
+                     share=share_providers(issue, R.CFG) if only == "claude" else ())
         if "claude" in got: return {"model": got["claude"]["model"], "effort": got["claude"]["effort"]} if got["claude"] else {}
         if "done" in got: end_extra(n, R.RUNS); R.set_labels(n, remove=["in-progress"])
         elif extra: give_back(R, n)
