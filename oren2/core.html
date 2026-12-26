@@ -49,7 +49,7 @@ svg.px{shape-rendering:crispEdges;display:block}
 .vmiss{outline:4px solid #ffd600!important;outline-offset:3px;background-color:#fff3b0!important}
 button.vmiss{color:var(--ink)!important}/* buttons only: the outlined headings keep their white fill (#5414) */
 button.vmiss :not(.vmissb){color:inherit!important}
-.vmissb{display:inline-grid;vertical-align:middle;margin-inline-start:8px;width:44px;height:44px}
+.vmissb{color:var(--ink);/* #6050 not the white of an outlined heading */display:inline-grid;vertical-align:middle;margin-inline-start:8px;width:44px;height:44px}
 /* #44 pause: one big continue button over the game */
 #btnPause{margin-inline-start:8px}#btnPause[hidden]{display:none}
 @media (max-width:440px){body.pzon .hud-mid .chip{display:none}}/* a phone has no room for the title next to the pause button (activities hide it anyway) */
@@ -592,8 +592,8 @@ const mm=p=>Math.random()<p;
 /*NUMBERS*/
 /*/NUMBERS*/
 window.__num=NUM;
-const nw=n=>(typeof n==='number'?NUM.words(n,false):null)??String(n);/* a number in the counting form, for the math questions (#5765: from numbers.js) */
-const OPW={'+':'ועוד','−':'פחות','×':'כפול',':':'חלקי','=':'שווה',',':','};
+const nw=n=>(typeof n==='number'?NUM.words(n,false,false,true):null)??String(n);/* a number in the counting form, for the math questions (#5765: from numbers.js; #5800 with nikud) */
+const OPW={'+':'וְעוֹד','−':'פָּחוֹת','×':'כָּפוּל',':':'חֶלְקֵי','=':'שָׁוֶה',',':','};
 /* #5760 the author's nikud, for pregen and tests only (they set window.__nikLog; nothing is kept in the game): a caller that strips the nikud before say()
    notes what it stripped (how: \u2062 stripped, \u2064 spelled), so the sent text can be traced back to the author's (cf/tools/nikud.js). The voice gets the same text. */
 const NIK_SRC=new Map();window.__nikSrc=NIK_SRC;
@@ -1015,42 +1015,42 @@ const WP={
     if(t===3)return W(`${lp(p)} יֵשׁ ${nb(a)} ${X}. ${lp(q)} יֵשׁ ${nb(d)} ${X} פָּחוֹת ${g1('מִמֶּנּוּ','מִמֶּנָּה')}. כַּמָּה ${X} יֵשׁ ${lp(q)}?`,b,X,'"פָּחוֹת" ← חִסּוּר',[`${a} − ${d} = ?`]);
     return W(`${lp(p)} יֵשׁ ${nb(b)} ${X}. ${lp(q)} יֵשׁ ${nb(d)} ${X} יוֹתֵר ${g1('מִמֶּנּוּ','מִמֶּנָּה')}. כַּמָּה ${X} יֵשׁ ${lp(q)}?`,a,X,'"יוֹתֵר" ← חִבּוּר',[`${b} + ${d} = ?`]);},
   unk:(lo,hi)=>()=>{const n=pick(NAMES),X=thing(),g=(m,f)=>n[1]==='m'?m:f;const c=rand(lo,hi),a=rand(Math.max(2,Math.floor(c/4)),c-2),b=c-a;const t=rand(1,4);
-    if(t===1)return W(`${lp(n)} הָיוּ ${nb(a)} ${X}. ${g('הוּא קִבֵּל','הִיא קִבְּלָה')} עוֹד כַּמָּה, וְעַכְשָׁו יֵשׁ ${g('לוֹ','לָהּ')} ${nb(c)} ${X}. כַּמָּה ${X} ${g('הוּא קִבֵּל','הִיא קִבְּלָה')}?`,b,X,`כַּמָּה חָסֵר מ-${nb(a)} עַד ${nb(c)}? ← חִסּוּר`,[`${c} − ${a} = ?`]);
+    if(t===1)return W(`${lp(n)} הָיוּ ${nb(a)} ${X}. ${g('הוּא קִבֵּל','הִיא קִבְּלָה')} עוֹד כַּמָּה, וְעַכְשָׁו יֵשׁ ${g('לוֹ','לָהּ')} ${nb(c)} ${X}. כַּמָּה ${X} ${g('הוּא קִבֵּל','הִיא קִבְּלָה')}?`,b,X,`כַּמָּה חָסֵר מִ-${nb(a)} עַד ${nb(c)}? ← חִסּוּר`,[`${c} − ${a} = ?`]);
     if(t===2)return W(`${n[0]} ${g('קִבֵּל','קִבְּלָה')} ${nb(b)} ${X} מִסַּבְתָּא, וְעַכְשָׁו יֵשׁ ${g('לוֹ','לָהּ')} ${nb(c)} ${X}. כַּמָּה ${X} הָיוּ ${g('לוֹ','לָהּ')} קֹדֶם?`,a,X,'הוֹלְכִים אָחוֹרָה: מוֹרִידִים אֶת מַה שֶּׁהִתְקַבֵּל',[`${c} − ${b} = ?`]);
     if(t===3)return W(`${n[0]} ${g('נָתַן','נָתְנָה')} ${nb(b)} ${X} לְחָבֵר, וְנִשְׁאֲרוּ ${g('לוֹ','לָהּ')} ${nb(a)} ${X}. כַּמָּה ${X} הָיוּ ${g('לוֹ','לָהּ')} בַּהַתְחָלָה?`,c,X,'הוֹלְכִים אָחוֹרָה: מַחְזִירִים אֶת מַה שֶּׁנִּתַּן ← חִבּוּר',[`${a} + ${b} = ?`]);
     return W(`בָּאוֹטוֹבּוּס יָשְׁבוּ כַּמָּה נוֹסְעִים. בַּתַּחֲנָה עָלוּ ${nb(b)} נוֹסְעִים, וְעַכְשָׁו יֵשׁ ${nb(c)} נוֹסְעִים. כַּמָּה נוֹסְעִים יָשְׁבוּ בַּהַתְחָלָה?`,a,'נוֹסְעִים','הוֹלְכִים אָחוֹרָה: מוֹרִידִים אֶת מִי שֶׁעָלָה',[`${c} − ${b} = ?`]);},
   mul:()=>{const n=pick(NAMES),g=(m,f)=>n[1]==='m'?m:f;const t=rand(1,5);
     if(t===1){const X=thing(['עוּגִיּוֹת','סֻכָּרִיּוֹת','מַדְבֵּקוֹת','כַּדּוּרִים']),k=rand(2,10),q=rand(2,9);return W(`בְּכָל קֻפְסָה יֵשׁ ${nb(k)} ${X}. ${n[0]} ${g('קָנָה','קָנְתָה')} ${nb(q)} קֻפְסָאוֹת. כַּמָּה ${X} יֵשׁ ${g('לוֹ','לָהּ')} בְּסַךְ הַכֹּל?`,q*k,X,'קְבוּצוֹת שָׁווֹת ← כֶּפֶל',[`${q} × ${k} = ?`]);}
-    if(t===2){const A=pick([['כֶּלֶב','כְּלָבִים',4,'רַגְלַיִם'],['חִפּוּשִׁית','חִפּוּשִׁיּוֹת',6,'רַגְלַיִם'],['עַכָּבִישׁ','עַכָּבִישִׁים',8,'רַגְלַיִם'],['תַּרְנְגֹלֶת','תַּרְנְגוֹלוֹת',2,'רַגְלַיִם'],['מְכוֹנִית','מְכוֹנִיּוֹת',4,'גַּלְגַּלִּים']]),q=rand(2,9);return W(`לְכָל ${A[0]} יֵשׁ ${nb(A[2])} ${A[3]}. כַּמָּה ${A[3]} יֵשׁ ל-${nb(q)} ${A[1]}?`,q*A[2],A[3],`${nb(q)} פְּעָמִים ${nb(A[2])} ← כֶּפֶל`,[`${q} × ${A[2]} = ?`]);}
+    if(t===2){const A=pick([['כֶּלֶב','כְּלָבִים',4,'רַגְלַיִם'],['חִפּוּשִׁית','חִפּוּשִׁיּוֹת',6,'רַגְלַיִם'],['עַכָּבִישׁ','עַכָּבִישִׁים',8,'רַגְלַיִם'],['תַּרְנְגֹלֶת','תַּרְנְגוֹלוֹת',2,'רַגְלַיִם'],['מְכוֹנִית','מְכוֹנִיּוֹת',4,'גַּלְגַּלִּים']]),q=rand(2,9);return W(`לְכָל ${A[0]} יֵשׁ ${nb(A[2])} ${A[3]}. כַּמָּה ${A[3]} יֵשׁ לְ-${nb(q)} ${A[1]}?`,q*A[2],A[3],`${nb(q)} פְּעָמִים ${nb(A[2])} ← כֶּפֶל`,[`${q} × ${A[2]} = ?`]);}
     if(t===3){const k=rand(3,10),q=rand(2,9);return W(`בָּאוּלָם יֵשׁ ${nb(q)} שׁוּרוֹת שֶׁל כִּסְאוֹת. בְּכָל שׁוּרָה יֵשׁ ${nb(k)} כִּסְאוֹת. כַּמָּה כִּסְאוֹת יֵשׁ בָּאוּלָם?`,q*k,'כִּסְאוֹת','שׁוּרוֹת שָׁווֹת ← כֶּפֶל',[`${q} × ${k} = ?`]);}
-    if(t===4){const q=rand(2,9);return W(`בְּשָׁבוּעַ יֵשׁ ${nb(7)} יָמִים. כַּמָּה יָמִים יֵשׁ ב-${nb(q)} שָׁבוּעוֹת?`,q*7,'יָמִים','כָּל שָׁבוּעַ 7 יָמִים ← כֶּפֶל',[`${q} × 7 = ?`]);}
-    const q=rand(2,9);return W(`לְכָל יֶלֶד יֵשׁ ${nb(10)} אֶצְבָּעוֹת בַּיָּדַיִם. כַּמָּה אֶצְבָּעוֹת יֵשׁ ל-${nb(q)} יְלָדִים?`,q*10,'אֶצְבָּעוֹת','קְבוּצוֹת שֶׁל 10 ← כֶּפֶל',[`${q} × 10 = ?`]);},
+    if(t===4){const q=rand(2,9);return W(`בְּשָׁבוּעַ יֵשׁ ${nb(7)} יָמִים. כַּמָּה יָמִים יֵשׁ בְּ-${nb(q)} שָׁבוּעוֹת?`,q*7,'יָמִים','כָּל שָׁבוּעַ 7 יָמִים ← כֶּפֶל',[`${q} × 7 = ?`]);}
+    const q=rand(2,9);return W(`לְכָל יֶלֶד יֵשׁ ${nb(10)} אֶצְבָּעוֹת בַּיָּדַיִם. כַּמָּה אֶצְבָּעוֹת יֵשׁ לְ-${nb(q)} יְלָדִים?`,q*10,'אֶצְבָּעוֹת','קְבוּצוֹת שֶׁל 10 ← כֶּפֶל',[`${q} × 10 = ?`]);},
   div:()=>{const n=pick(NAMES),g=(m,f)=>n[1]==='m'?m:f;const t=rand(1,4);const k=rand(2,9),q=rand(2,9),p=k*q;
     if(t===1){const X=thing(['סֻכָּרִיּוֹת','מַדְבֵּקוֹת','עוּגִיּוֹת','קְלָפִים']);return W(`${n[0]} ${g('חִלֵּק','חִלְּקָה')} ${nb(p)} ${X} שָׁוֶה בְּשָׁוֶה בֵּין ${nb(k)} חֲבֵרִים. כַּמָּה ${X} קִבֵּל כָּל חָבֵר?`,q,X,'מְחַלְּקִים שָׁוֶה בְּשָׁוֶה ← חִלּוּק',[`${p} : ${k} = ?`]);}
-    if(t===2)return W(`בַּגַּן יֵשׁ ${nb(p)} יְלָדִים. הַגַּנֶּנֶת סִדְּרָה אוֹתָם בִּקְבוּצוֹת שֶׁל ${nb(k)}. כַּמָּה קְבוּצוֹת יֵשׁ?`,q,'קְבוּצוֹת',`כַּמָּה פְּעָמִים ${nb(k)} נִכְנָס ב-${nb(p)}? ← חִלּוּק`,[`${p} : ${k} = ?`]);
+    if(t===2)return W(`בַּגַּן יֵשׁ ${nb(p)} יְלָדִים. הַגַּנֶּנֶת סִדְּרָה אוֹתָם בִּקְבוּצוֹת שֶׁל ${nb(k)}. כַּמָּה קְבוּצוֹת יֵשׁ?`,q,'קְבוּצוֹת',`כַּמָּה פְּעָמִים ${nb(k)} נִכְנָס בְּ-${nb(p)}? ← חִלּוּק`,[`${p} : ${k} = ?`]);
     if(t===3){const c=rand(2,9);return W(`בַּחֲנָיָה יֵשׁ ${nb(c*4)} גַּלְגַּלִּים שֶׁל מְכוֹנִיּוֹת. לְכָל מְכוֹנִית יֵשׁ ${nb(4)} גַּלְגַּלִּים. כַּמָּה מְכוֹנִיּוֹת יֵשׁ בַּחֲנָיָה?`,c,'מְכוֹנִיּוֹת','קְבוּצוֹת שֶׁל 4 ← חִלּוּק',[`${c*4} : 4 = ?`]);}
     const kk=pick([6,10]),qq=rand(2,9);return W(`${n[0]} ${g('צָרִיךְ','צְרִיכָה')} ${nb(kk*qq)} בֵּיצִים. בְּכָל קַרְטוֹן יֵשׁ ${nb(kk)} בֵּיצִים. כַּמָּה קַרְטוֹנִים ${g('הוּא צָרִיךְ','הִיא צְרִיכָה')} לִקְנוֹת?`,qq,'קַרְטוֹנִים',`כַּמָּה קְבוּצוֹת שֶׁל ${nb(kk)}? ← חִלּוּק`,[`${kk*qq} : ${kk} = ?`]);},
   money:()=>{const n=pick(NAMES),g=(m,f)=>n[1]==='m'?m:f;const t=rand(1,4);
     if(t===1){const k=rand(2,9),q=rand(2,9);return W(`עִפָּרוֹן עוֹלֶה ${nb(k)} שְׁקָלִים. ${n[0]} ${g('קָנָה','קָנְתָה')} ${nb(q)} עֶפְרוֹנוֹת. כַּמָּה ${g('הוּא שִׁלֵּם','הִיא שִׁלְּמָה')}?`,q*k,'שְׁקָלִים','כָּל עִפָּרוֹן בְּאוֹתוֹ מְחִיר ← כֶּפֶל',[`${q} × ${k} = ?`]);}
-    if(t===2){const B2=pick([20,50,100]);const c=rand(3,B2-2);return W(`${n[0]} ${g('קָנָה','קָנְתָה')} כַּדּוּר ב-${nb(c)} שְׁקָלִים, ${g('וְשִׁלֵּם','וְשִׁלְּמָה')} בִּשְׁטָר שֶׁל ${nb(B2)} שְׁקָלִים. כַּמָּה עֹדֶף ${g('הוּא קִבֵּל','הִיא קִבְּלָה')}?`,B2-c,'שְׁקָלִים','עֹדֶף = מַה שֶּׁשִּׁלַּמְתָּ פָּחוֹת הַמְּחִיר',[`${B2} − ${c} = ?`]);}
+    if(t===2){const B2=pick([20,50,100]);const c=rand(3,B2-2);return W(`${n[0]} ${g('קָנָה','קָנְתָה')} כַּדּוּר בְּ-${nb(c)} שְׁקָלִים, ${g('וְשִׁלֵּם','וְשִׁלְּמָה')} בִּשְׁטָר שֶׁל ${nb(B2)} שְׁקָלִים. כַּמָּה עֹדֶף ${g('הוּא קִבֵּל','הִיא קִבְּלָה')}?`,B2-c,'שְׁקָלִים','עֹדֶף = מַה שֶּׁשִּׁלַּמְתָּ פָּחוֹת הַמְּחִיר',[`${B2} − ${c} = ?`]);}
     if(t===3){const a=rand(5,40),b=rand(3,40);return W(`גְּלִידָה עוֹלָה ${nb(a)} שְׁקָלִים, וּמִיץ עוֹלֶה ${nb(b)} שְׁקָלִים. כַּמָּה עוֹלִים שְׁנֵיהֶם בְּיַחַד?`,a+b,'שְׁקָלִים','"בְּיַחַד" ← חִבּוּר',[`${a} + ${b} = ?`]);}
-    const k=rand(2,10),q=rand(2,9);return W(`מַחְבֶּרֶת עוֹלָה ${nb(k)} שְׁקָלִים. ${lp(n)} יֵשׁ ${nb(k*q)} שְׁקָלִים. כַּמָּה מַחְבָּרוֹת ${g('הוּא יָכוֹל','הִיא יְכוֹלָה')} לִקְנוֹת?`,q,'מַחְבָּרוֹת',`כַּמָּה פְּעָמִים ${nb(k)} נִכְנָס ב-${nb(k*q)}? ← חִלּוּק`,[`${k*q} : ${k} = ?`]);},
+    const k=rand(2,10),q=rand(2,9);return W(`מַחְבֶּרֶת עוֹלָה ${nb(k)} שְׁקָלִים. ${lp(n)} יֵשׁ ${nb(k*q)} שְׁקָלִים. כַּמָּה מַחְבָּרוֹת ${g('הוּא יָכוֹל','הִיא יְכוֹלָה')} לִקְנוֹת?`,q,'מַחְבָּרוֹת',`כַּמָּה פְּעָמִים ${nb(k)} נִכְנָס בְּ-${nb(k*q)}? ← חִלּוּק`,[`${k*q} : ${k} = ?`]);},
   two:()=>{const n=pick(NAMES),X=thing(),g=(m,f)=>n[1]==='m'?m:f;const t=rand(1,5);
     if(t===1){const a=rand(8,40),b=rand(3,30),c=rand(2,a+b-2);const s=a+b;return W(`${lp(n)} הָיוּ ${nb(a)} ${X}. ${g('הוּא קִבֵּל','הִיא קִבְּלָה')} עוֹד ${nb(b)}, וְאַחַר כָּךְ ${g('נָתַן','נָתְנָה')} ${nb(c)} לְחָבֵר. כַּמָּה ${X} יֵשׁ ${g('לוֹ','לָהּ')} עַכְשָׁו?`,s-c,X,'קֹדֶם מְחַבְּרִים, אַחַר כָּךְ מְחַסְּרִים',[`${a} + ${b} = ${s}`,`${s} − ${c} = ?`]);}
     if(t===2){const q=rand(2,6),k=rand(3,10),s=q*k,c=rand(2,s-2);return W(`${n[0]} ${g('קָנָה','קָנְתָה')} ${nb(q)} חֲבִילוֹת, וּבְכָל חֲבִילָה ${nb(k)} מַדְבֵּקוֹת. ${g('הוּא הִדְבִּיק','הִיא הִדְבִּיקָה')} ${nb(c)} מַדְבֵּקוֹת בַּמַּחְבֶּרֶת. כַּמָּה מַדְבֵּקוֹת נִשְׁאֲרוּ?`,s-c,'מַדְבֵּקוֹת','קֹדֶם כֶּפֶל, אַחַר כָּךְ חִסּוּר',[`${q} × ${k} = ${s}`,`${s} − ${c} = ?`]);}
     if(t===3){const a=rand(30,90),b=rand(5,a-5),c=rand(3,40);return W(`בַּסִּפְרִיָּה הָיוּ ${nb(a)} סְפָרִים. בַּבֹּקֶר הִשְׁאִילוּ ${nb(b)} סְפָרִים, וּבַצָּהֳרַיִם הֶחֱזִירוּ ${nb(c)} סְפָרִים. כַּמָּה סְפָרִים יֵשׁ עַכְשָׁו בַּסִּפְרִיָּה?`,a-b+c,'סְפָרִים','קֹדֶם מְחַסְּרִים, אַחַר כָּךְ מְחַבְּרִים',[`${a} − ${b} = ${a-b}`,`${a-b} + ${c} = ?`]);}
-    if(t===4){const q=rand(2,5),k=rand(3,9),B2=pick([50,100]);const s=q*k;return W(`${n[0]} ${g('קָנָה','קָנְתָה')} ${nb(q)} גְּלִידוֹת, כָּל אַחַת ב-${nb(k)} שְׁקָלִים, ${g('וְשִׁלֵּם','וְשִׁלְּמָה')} בִּשְׁטָר שֶׁל ${nb(B2)} שְׁקָלִים. כַּמָּה עֹדֶף ${g('הוּא קִבֵּל','הִיא קִבְּלָה')}?`,B2-s,'שְׁקָלִים','קֹדֶם כַּמָּה עָלָה הַכֹּל, אַחַר כָּךְ הָעֹדֶף',[`${q} × ${k} = ${s}`,`${B2} − ${s} = ?`]);}
+    if(t===4){const q=rand(2,5),k=rand(3,9),B2=pick([50,100]);const s=q*k;return W(`${n[0]} ${g('קָנָה','קָנְתָה')} ${nb(q)} גְּלִידוֹת, כָּל אַחַת בְּ-${nb(k)} שְׁקָלִים, ${g('וְשִׁלֵּם','וְשִׁלְּמָה')} בִּשְׁטָר שֶׁל ${nb(B2)} שְׁקָלִים. כַּמָּה עֹדֶף ${g('הוּא קִבֵּל','הִיא קִבְּלָה')}?`,B2-s,'שְׁקָלִים','קֹדֶם כַּמָּה עָלָה הַכֹּל, אַחַר כָּךְ הָעֹדֶף',[`${q} × ${k} = ${s}`,`${B2} − ${s} = ?`]);}
     const [p,q]=two();const a=rand(5,40),d=rand(2,20),s=a+d;const both=p[1]==='f'&&q[1]==='f'?'לִשְׁתֵּיהֶן':'לִשְׁנֵיהֶם';
     return W(`${lp(p)} יֵשׁ ${nb(a)} ${X}. ${lp(q)} יֵשׁ ${nb(d)} ${X} יוֹתֵר ${p[1]==='m'?'מִמֶּנּוּ':'מִמֶּנָּה'}. כַּמָּה ${X} יֵשׁ ${both} בְּיַחַד?`,a+s,X,`קֹדֶם: כַּמָּה יֵשׁ ${lp(q)}? אַחַר כָּךְ: בְּיַחַד`,[`${a} + ${d} = ${s}`,`${a} + ${s} = ?`]);}
 };
 
 /* ---------- curriculum: worlds → units → 3 levels (learn, game, challenge) + giant ---------- */
 const TB=(k)=>({lbl:'×'+k,name:`לוּחַ הַכֶּפֶל שֶׁל <span class="ltr">${k}</span>`,table:k,gen:mulG([k])});
-const DV=(ks,lbl,id)=>({id,lbl,name:ks.length>1?`חִלּוּק ב-<span class="ltr">${ks[0]}</span> וּבְ-<span class="ltr">${ks[1]}</span>`:`חִלּוּק ב-<span class="ltr">${ks[0]}</span>`,div:ks[0],gen:divG(ks),lesson:`חִלּוּק הוּא הַהֵפֶךְ שֶׁל כֶּפֶל: ${nb(ks[0]+' × 4 = '+ks[0]*4)}, אָז ${nb(ks[0]*4+' : '+ks[0]+' = 4')}.`});
+const DV=(ks,lbl,id)=>({id,lbl,name:ks.length>1?`חִלּוּק בְּ-<span class="ltr">${ks[0]}</span> וּבְ-<span class="ltr">${ks[1]}</span>`:`חִלּוּק בְּ-<span class="ltr">${ks[0]}</span>`,div:ks[0],gen:divG(ks),lesson:`חִלּוּק הוּא הַהֵפֶךְ שֶׁל כֶּפֶל: ${nb(ks[0]+' × 4 = '+ks[0]*4)}, אָז ${nb(ks[0]*4+' : '+ks[0]+' = 4')}.`});
 /*GAPSMATH*/
 /*/GAPSMATH*/
 const WORLDS=[
- {id:'num',in:'בְּעֵמֶק הַמִּסְפָּרִים',name:'עֵמֶק הַמִּסְפָּרִים',say:'עמק המספרים',bg:'valley',color:'#d99a2b',op:'47',icon:()=>SPR.sheep,gd:'turtle',gname:'צְבִיקָה הַצָּב',
+ {id:'num',in:'בְּעֵמֶק הַמִּסְפָּרִים',name:'עֵמֶק הַמִּסְפָּרִים',say:'עֵמֶק הַמִּסְפָּרִים',bg:'valley',color:'#d99a2b',op:'47',icon:()=>SPR.sheep,gd:'turtle',gname:'צְבִיקָה הַצָּב',
   intro:['שָׁלוֹם! אֲנִי צְבִיקָה. הַמְּבַלְבֵּל עִרְבֵּב אֶת כָּל הַמִּסְפָּרִים בָּעֵמֶק.','עֲזֹר לִי לְסַדֵּר אוֹתָם: עֲשָׂרוֹת, אֲחָדוֹת, זוּגוֹת וּסְדָרוֹת.'],outro:['הִצְלַחְתָּ! הָעֵמֶק שׁוּב מְסֻדָּר.','אֲנִי בָּא לָגוּר בַּמַּמְלָכָה שֶׁלְּךָ!'],units:[
   {id:'num-pv2',lbl:'47',name:'עֲשָׂרוֹת וַאֲחָדוֹת',lesson:'כָּל מִסְפָּר דּוּ-סִפְרָתִי בָּנוּי מֵעֲשָׂרוֹת וַאֲחָדוֹת: 47 הוּא 4 עֲשָׂרוֹת וְ-7 אֲחָדוֹת.',gen:GN.pv2},
   {id:'num-pv3',lbl:'538',name:'מֵאוֹת, עֲשָׂרוֹת וַאֲחָדוֹת',lesson:'בַּמִּסְפָּר ‎538 יֵשׁ 5 מֵאוֹת, 3 עֲשָׂרוֹת וּ-8 אֲחָדוֹת.',gen:GN.pv3},
@@ -1061,7 +1061,7 @@ const WORLDS=[
   {id:'num-seq1',lbl:'5,10,?',name:'סְדָרוֹת',lesson:'בְּסִדְרָה כָּל פַּעַם מוֹסִיפִים אוֹתוֹ מִסְפָּר. מוֹצְאִים אֶת הַקְּפִיצָה!',gen:GN.seq(false)},
   {id:'num-seq2',lbl:'90,80,?',name:'סְדָרוֹת מְאַתְגְּרוֹת',lesson:'יֵשׁ סְדָרוֹת שֶׁעוֹלוֹת וְיֵשׁ סְדָרוֹת שֶׁיּוֹרְדוֹת. בּוֹדְקִים: כַּמָּה בְּכָל קְפִיצָה?',gen:GN.seq(true)},
   {boss:true,id:'num-boss',gen:mix([GN.pv3,GN.exp,GN.eo,GN.cmp(1000),GN.seq(true)])}]},
- {id:'add',in:'בְּיַעַר הַחִבּוּר',name:'יַעַר הַחִבּוּר',say:'יער החיבור',bg:'forest',color:'#4f9a3a',op:'+',icon:()=>SPR.tree,gd:'owl',gname:'חָכָם הַיַּנְשׁוּף',
+ {id:'add',in:'בְּיַעַר הַחִבּוּר',name:'יַעַר הַחִבּוּר',say:'יַעַר הַחִבּוּר',bg:'forest',color:'#4f9a3a',op:'+',icon:()=>SPR.tree,gd:'owl',gname:'חָכָם הַיַּנְשׁוּף',
   intro:['הוּ-הוּ! אֲנִי חָכָם הַיַּנְשׁוּף. הַמְּבַלְבֵּל גָּנַב אֶת הַפֵּרוֹת מֵהָעֵצִים.','כָּל חִבּוּר נָכוֹן מַחְזִיר פְּרִי לָעֵץ!'],outro:['הַיַּעַר פּוֹרֵחַ שׁוּב! תּוֹדָה, {{KID_NAME_NIKUD}}!'],units:[
   {id:'add-0',lbl:'4+5',name:'חִבּוּר עַד 10',lesson:'מְחַבְּרִים שְׁתֵּי קְבוּצוֹת וְסוֹפְרִים אֶת כֻּלָּן.',gen:GA.to10},
   {id:'add-1',lbl:'6+6',name:'כְּפוּלִים',lesson:'כָּפוּל זֶה מִסְפָּר וְעוֹד אוֹתוֹ מִסְפָּר. כְּדַאי לִזְכֹּר אוֹתָם בְּעַל פֶּה!',gen:GA.dbl},
@@ -1074,13 +1074,13 @@ const WORLDS=[
   {id:'add-8',lbl:'37+5',name:'מַעֲבָר עֲשֶׂרֶת',lesson:'מַשְׁלִימִים לָעֲשֶׂרֶת הַבָּאָה, וּמוֹסִיפִים אֶת הַשְּׁאָר.',gen:GA.carry1},
   {id:'add-9',lbl:'47+9',name:'הַטְּרִיק שֶׁל 9',lesson:'9 זֶה 10 פָּחוֹת 1. מוֹסִיפִים 10, וּמוֹרִידִים 1.',gen:GA.plus9},
   {id:'add-10',lbl:'23+45',name:'שְׁנֵי מִסְפָּרִים גְּדוֹלִים',lesson:'עֲשָׂרוֹת עִם עֲשָׂרוֹת, אֲחָדוֹת עִם אֲחָדוֹת.',gen:GA.a22},
-  {id:'add-11',lbl:'38+27',name:'גְּדוֹלִים עִם מַעֲבָר',lesson:'כְּשֶׁהָאֲחָדוֹת מַגִּיעוֹת ל-10 אוֹ יוֹתֵר, נוֹצֶרֶת עוֹד עֲשֶׂרֶת.',gen:GA.a22c},
+  {id:'add-11',lbl:'38+27',name:'גְּדוֹלִים עִם מַעֲבָר',lesson:'כְּשֶׁהָאֲחָדוֹת מַגִּיעוֹת לְ-10 אוֹ יוֹתֵר, נוֹצֶרֶת עוֹד עֲשֶׂרֶת.',gen:GA.a22c},
   {id:'add-12',lbl:'63+?=100',name:'הַשְׁלָמָה לְ-100',lesson:'מַשְׁלִימִים קֹדֶם לָעֲשֶׂרֶת הַבָּאָה, וְאַחַר כָּךְ עַד 100.',gen:GA.c100},
   {id:'add-13',lbl:'38↓27',name:'חִבּוּר בִּמְאֻנָּךְ',lesson:'כּוֹתְבִים מִסְפָּר מֵעַל מִסְפָּר. מַתְחִילִים מֵהָאֲחָדוֹת, מִיָּמִין. אִם יוֹצֵא 10 אוֹ יוֹתֵר, כּוֹתְבִים אֶת הָאֲחָדוֹת וּמַעֲבִירִים 1 לָעֲשָׂרוֹת.',gen:GA.col2,col:1},
   {id:'add-14',lbl:'300+400',name:'מֵאוֹת',lesson:'3 מֵאוֹת וְעוֹד 4 מֵאוֹת הֵן 7 מֵאוֹת.',gen:GA.hund},
   {id:'add-15',lbl:'245↓138',name:'חִבּוּר בִּמְאֻנָּךְ עַד 1000',lesson:'אוֹתָהּ שִׁיטָה: אֲחָדוֹת, עֲשָׂרוֹת, מֵאוֹת. לֹא שׁוֹכְחִים לְהַעֲבִיר!',gen:GA.col3,col:1},
   {boss:true,id:'add-boss',gen:mix([GA.make10,GA.a22c,GA.plus9,GA.c100,GA.hund,GA.a22c])}]},
- {id:'sub',in:'בִּמְעָרַת הַחִסּוּר',name:'מְעָרַת הַחִסּוּר',say:'מערת החיסור',bg:'cave',color:'#7a6fa8',op:'−',icon:()=>SPR.crystal,gd:'dwarf',gname:'גִּילִי הַכּוֹרֶה',
+ {id:'sub',in:'בִּמְעָרַת הַחִסּוּר',name:'מְעָרַת הַחִסּוּר',say:'מְעָרַת הַחִסּוּר',bg:'cave',color:'#7a6fa8',op:'−',icon:()=>SPR.crystal,gd:'dwarf',gname:'גִּילִי הַכּוֹרֶה',
   intro:['אֲנִי גִּילִי הַכּוֹרֶה. הַמְּבַלְבֵּל כִּבָּה אֶת כָּל הַפָּנָסִים בַּמְּעָרָה.','כָּל חִסּוּר נָכוֹן מַדְלִיק פָּנָס!'],outro:['הַמְּעָרָה מוּאֶרֶת! אַתָּה כּוֹרֶה אֲמִיתִּי!'],units:[
   {id:'sub-0',lbl:'9−4',name:'חִסּוּר עַד 10',lesson:'מְחַסְּרִים = מוֹרִידִים. סוֹפְרִים כַּמָּה נִשְׁאֲרוּ.',gen:GS.to10},
   {id:'sub-1',lbl:'17−5',name:'חִסּוּר עַד 20',lesson:'מוֹרִידִים רַק מֵהָאֲחָדוֹת. הָעֲשֶׂרֶת נִשְׁאֶרֶת.',gen:GS.nb20},
@@ -1098,7 +1098,7 @@ const WORLDS=[
   {id:'sub-13',lbl:'700−300',name:'מֵאוֹת',lesson:'7 מֵאוֹת פָּחוֹת 3 מֵאוֹת הֵן 4 מֵאוֹת.',gen:GS.hund},
   {id:'sub-14',lbl:'523↓186',name:'חִסּוּר בִּמְאֻנָּךְ עַד 1000',lesson:'אוֹתָהּ שִׁיטָה עִם מֵאוֹת. לִפְעָמִים פּוֹרְטִים פַּעֲמַיִם!',gen:GS.col3,col:1},
   {boss:true,id:'sub-boss',gen:mix([GS.thru10,GS.s22b,GS.minus9,GS.from100,GS.hund,GS.s22b])}]},
- {id:'mul',in:'בְּהָרֵי הַכֶּפֶל',name:'הָרֵי הַכֶּפֶל',say:'הרי הכפל',bg:'mount',color:'#3a8fc4',op:'×',icon:()=>SPR.mount,gd:'eagle',gname:'אַדִּיר הַנֶּשֶׁר',
+ {id:'mul',in:'בְּהָרֵי הַכֶּפֶל',name:'הָרֵי הַכֶּפֶל',say:'הָרֵי הַכֶּפֶל',bg:'mount',color:'#3a8fc4',op:'×',icon:()=>SPR.mount,gd:'eagle',gname:'אַדִּיר הַנֶּשֶׁר',
   intro:['אֲנִי אַדִּיר הַנֶּשֶׁר. הַכְּנָפַיִם שֶׁלִּי נִתְקְעוּ בַּשֶּׁלֶג!','לוּחַ הַכֶּפֶל יַמִּיס אֶת הַשֶּׁלֶג. מַתְחִילִים?'],outro:['אֲנִי שׁוּב עָף! לוּחַ הַכֶּפֶל שֶׁלְּךָ חָזָק כְּמוֹ סֶלַע!'],units:[
   {id:'mul-0',lbl:'3×5',name:'כֶּפֶל = חִבּוּר חוֹזֵר',lesson:'‎3 × 5 זֶה 3 קְבוּצוֹת שֶׁל 5: ‎5 + 5 + 5 = 15.',gen:GM.rep},
   Object.assign(TB(2),{id:'mul-1'}),Object.assign(TB(10),{id:'mul-2'}),Object.assign(TB(5),{id:'mul-3'}),
@@ -1110,7 +1110,7 @@ const WORLDS=[
   {id:'mul-13',lbl:'3×40',name:'כֶּפֶל בַּעֲשָׂרוֹת',lesson:'‎3 × 4 = 12, אָז ‎3 × 40 = 120.',gen:GM.tens},
   {id:'mul-14',lbl:'13×4',name:'כֶּפֶל מִסְפָּר גָּדוֹל',lesson:'מְפָרְקִים: ‎13 × 4 = 10 × 4 + 3 × 4.',gen:GM.m21},
   {boss:true,id:'mul-boss',gen:mix([mulG([3,4,6,7,8,9],.2,2),mulG([6,7,8,9],.2,2),GM.tens,GM.m21])}]},
- {id:'div',in:'בְּיַם הַחִלּוּק',name:'יַם הַחִלּוּק',say:'ים החילוק',bg:'sea',color:'#2f8fb0',op:':',icon:()=>SPR.wave,gd:'whale',gname:'לוּלוּ הַלִּוְיָתָן',
+ {id:'div',in:'בְּיַם הַחִלּוּק',name:'יַם הַחִלּוּק',say:'יַם הַחִלּוּק',bg:'sea',color:'#2f8fb0',op:':',icon:()=>SPR.wave,gd:'whale',gname:'לוּלוּ הַלִּוְיָתָן',
   intro:['אֲנִי לוּלוּ הַלִּוְיָתָן. הַמְּבַלְבֵּל פִּזֵּר אֶת הַדָּגִים לְכָל הַכִּוּוּנִים.','בּוֹא נְחַלֵּק אוֹתָם שָׁוֶה בְּשָׁוֶה בֵּין הַלְּהָקוֹת.'],outro:['כָּל הַדָּגִים בַּבַּיִת! אַתָּה מְחַלֵּק מֻשְׁלָם!'],units:[
   {id:'div-0',lbl:'12:3',name:'מְחַלְּקִים שָׁוֶה בְּשָׁוֶה',div:3,lesson:'חִלּוּק = כָּל אֶחָד מְקַבֵּל אוֹתָהּ כַּמּוּת.',gen:GD.share},
   DV([2,10],':2 :10','div-1'),DV([5],':5','div-2'),DV([3],':3','div-3'),DV([4],':4','div-4'),DV([6],':6','div-5'),DV([7],':7','div-6'),DV([8],':8','div-7'),DV([9],':9','div-8'),
@@ -1120,7 +1120,7 @@ const WORLDS=[
   {id:'div-12',lbl:'48:4',name:'חִלּוּק מִסְפָּר גָּדוֹל',lesson:'מְפָרְקִים: ‎48 = 40 + 8. ‏‎40 : 4 = 10, ‏‎8 : 4 = 2, וּבְיַחַד 12.',gen:GD.d21},
   {id:'div-x10',lbl:'450:10',name:'חִלּוּק בְּ-10',lesson:'מְחַלְּקִים בְּ-10 ← מוֹרִידִים אֶפֶס מֵהַסּוֹף: ‎450 : 10 = 45.',gen:GD.d10},
   {boss:true,id:'div-boss',gen:mix([divG([3,4,6,7,8,9]),GD.miss,GD.rem,GD.d21])}]},
- {id:'word',in:'בְּעִיר הַסִּפּוּרִים',name:'עִיר הַסִּפּוּרִים',say:'עיר הסיפורים',bg:'city',color:'#d0743c',op:'אב',icon:()=>SPR.book,gd:'prof',gname:'פְּרוֹפֶסוֹר סֵפֶר',
+ {id:'word',in:'בְּעִיר הַסִּפּוּרִים',name:'עִיר הַסִּפּוּרִים',say:'עִיר הַסִּפּוּרִים',bg:'city',color:'#d0743c',op:'אב',icon:()=>SPR.book,gd:'prof',gname:'פְּרוֹפֶסוֹר סֵפֶר',
   intro:['אֲנִי פְּרוֹפֶסוֹר סֵפֶר. הַמְּבַלְבֵּל קָרַע אֶת הַסִּפּוּרִים שֶׁל הָעִיר!','קְרָא כָּל סִפּוּר, וּפְתֹר אֶת הַחִידָה שֶׁבּוֹ.'],outro:['הַסִּפּוּרִים חָזְרוּ! וְאַתָּה קוֹרֵא נֶהְדָּר!'],units:[
   {id:'word-0',lbl:'+',name:'סִפּוּרֵי חִבּוּר',lesson:'קוֹרְאִים לְאַט. מִלִּים כְּמוֹ "עוֹד" וּ"בְּיַחַד" אוֹמְרוֹת: חִבּוּר.',gen:WP.join(8,20)},
   {id:'word-1',lbl:'−',name:'סִפּוּרֵי חִסּוּר',lesson:'מִלִּים כְּמוֹ "נָתַן", "אָכַל" וְ"נִשְׁאֲרוּ" אוֹמְרוֹת: חִסּוּר.',gen:WP.take(8,20)},
@@ -1135,7 +1135,7 @@ const WORLDS=[
   {id:'word-8',lbl:'1→2',name:'בְּעָיוֹת דּוּ-שְׁלַבִּיּוֹת',lesson:'פּוֹתְרִים בִּשְׁנֵי שְׁלָבִים: קֹדֶם שְׁאֵלָה אַחַת, וְאַחַר כָּךְ הַשְּׁנִיָּה.',gen:WP.two},
   {id:'word-9',lbl:'?!',name:'הַכֹּל מְעֻרְבָּב',lesson:'קוֹרְאִים, חוֹשְׁבִים, וּבוֹחֲרִים תַּרְגִּיל.',gen:mix([WP.join(20,99),WP.take(20,99),WP.cmp(20,99),WP.unk(20,99),WP.mul,WP.div,WP.money,WP.two])},
   {boss:true,id:'word-boss',gen:mix([WP.unk(20,99),WP.mul,WP.div,WP.money,WP.two,WP.two]),n:8}]},
- {id:'time',in:'בְּמִגְדַּל הַשָּׁעוֹן',name:'מִגְדַּל הַשָּׁעוֹן',say:'מגדל השעון',bg:'clock',color:'#b8860b',op:'⏲',icon:()=>SPR.bot,gd:'bot',gname:'תִּיק-תַּק',
+ {id:'time',in:'בְּמִגְדַּל הַשָּׁעוֹן',name:'מִגְדַּל הַשָּׁעוֹן',say:'מִגְדַּל הַשָּׁעוֹן',bg:'clock',color:'#b8860b',op:'⏲',icon:()=>SPR.bot,gd:'bot',gname:'תִּיק-תַּק',
   intro:['תִּיק-תַּק! הַמְּבַלְבֵּל עָצַר אֶת כָּל הַשְּׁעוֹנִים!','לְמַד לִקְרֹא שָׁעוֹן וּלְחַלֵּק לַחֲלָקִים, וְהַזְּמַן יָזוּז שׁוּב.'],outro:['הַשְּׁעוֹנִים מְתַקְתְּקִים שׁוּב! תּוֹדָה, {{KID_NAME_NIKUD}}!'],units:[
   {id:'time-h',lbl:'3:00',name:'שָׁעוֹת עֲגֻלּוֹת',lesson:'הַמָּחוֹג הַקָּצָר מַרְאֶה שָׁעוֹת. כְּשֶׁהַמָּחוֹג הָאָרֹךְ עַל 12, זוֹ שָׁעָה עֲגֻלָּה.',gen:GT.h},
   {id:'time-half',lbl:'3:30',name:'חֲצִי שָׁעָה',lesson:'כְּשֶׁהַמָּחוֹג הָאָרֹךְ עַל 6, עָבְרָה חֲצִי שָׁעָה: 30 דַּקּוֹת. הַקָּצָר בָּאֶמְצַע, בֵּין שְׁנֵי מִסְפָּרִים.',gen:GT.half},
@@ -1145,7 +1145,7 @@ const WORLDS=[
   {id:'time-h2',lbl:'½ 8',name:'חֲצִי שֶׁל מִסְפָּר',lesson:'חֲצִי שֶׁל 8 ← מְחַלְּקִים לִשְׁתֵּי קְבוּצוֹת שָׁווֹת: 4.',gen:GT.half2},
   {id:'time-q2',lbl:'¼ 12',name:'רֶבַע שֶׁל מִסְפָּר',lesson:'רֶבַע שֶׁל 12 ← מְחַלְּקִים לְאַרְבַּע קְבוּצוֹת שָׁווֹת: 3.',gen:GT.q2},
   {boss:true,id:'time-boss',gen:mix([GT.half,GT.q,GT.add,GT.frac,GT.half2,GT.q2])}]},
- {id:'fin',in:'בְּטִירַת הָאַלּוּפִים',name:'טִירַת הָאַלּוּפִים',say:'טירת האלופים',bg:'final',color:'#8e6fd1',op:'★',icon:()=>SPR.mixer,gd:'mixer',gname:'הַמְּבַלְבֵּל',
+ {id:'fin',in:'בְּטִירַת הָאַלּוּפִים',name:'טִירַת הָאַלּוּפִים',say:'טִירַת הָאַלּוּפִים',bg:'final',color:'#8e6fd1',op:'★',icon:()=>SPR.mixer,gd:'mixer',gname:'הַמְּבַלְבֵּל',
   intro:['אָז הִגַּעְתָּ עַד אֵלַי? בּוֹא נִרְאֶה אִם אַתָּה יוֹדֵעַ הַכֹּל!'],outro:['וַאוּ! נִצַּחְתָּ אוֹתִי... אֲנִי מַבְטִיחַ לֹא לְבַלְבֵּל יוֹתֵר.'],units:[
   {boss:true,final:true,id:'fin-boss',gen:mix([GA.a22c,GA.c100,GS.s22b,GS.from100,mulG([3,4,6,7,8,9],.25,2),GM.m21,divG([3,4,6,7,8,9]),GD.rem,WP.two,WP.unk(20,99),GN.cmp(1000),GT.q]),n:10}]}
 ];
@@ -1736,11 +1736,11 @@ const RAW={
    A file that is not there (not loaded, another copy of the game) or the parent's pick 'old' (save.set.sfx) = the tone of RAW. */
 const SFILE={ok:['right',.41,(i=0)=>POPN[Math.min(Math.max(i|0,0),7)]],no:['wrong',.22,()=>0],pop:['tap',.22,(i=1)=>12*Math.log2((360+i*28)/388)],yes:['confirm',.41,(s=0)=>Math.min(s,7)],star:['star',.38,(i=0)=>i*4],win:['win',.59,()=>0]};
 const SF={buf:{},done:false,file:0,err:0,why:''};
-async function sfLoad(){if(window.__site)await Promise.all(Object.values(SFILE).map(async([f])=>{try{const r=await fetch('/sfx/'+f+'.mp3');if(!r.ok)return;const b=await new OfflineAudioContext(1,1,44100).decodeAudioData(await r.arrayBuffer());
-  const d=b.getChannelData(0);let i=0;while(i<d.length&&Math.abs(d[i])<.01)i++;/* the silence some decoders leave at the start of an mp3 */SF.buf[f]={b,at:i/b.sampleRate};}catch(e){}}));SF.done=true;}
-sfLoad();
-function sfFile(k,a,t){const F=SFILE[k],s=F&&SF.buf[F[0]];if(!s||(save.set||{}).sfx==='old')return false;
-  const c=A.ctx,n=c.createBufferSource(),g=c.createGain();n.buffer=s.b;n.playbackRate.value=Math.pow(2,F[2](...a)/12);g.gain.value=F[1];n.connect(g).connect(A.sfxBus);n.start(t||0,s.at);SF.file++;return true;}
+async function sfGet(names){if(window.__site)await Promise.all(names.map(async f=>{if(!SF.buf[f])try{const r=await fetch('/sfx/'+f+'.mp3');if(!r.ok)return;const b=await new OfflineAudioContext(1,1,44100).decodeAudioData(await r.arrayBuffer());
+  const d=b.getChannelData(0);let i=0;while(i<d.length&&Math.abs(d[i])<.01)i++;/* the silence some decoders leave at the start of an mp3 */SF.buf[f]={b,at:i/b.sampleRate};}catch(e){}}));}
+sfGet([...Object.values(SFILE).map(F=>F[0]),...['birds','crickets','drip','waves','wind','hum','tick'].map(k=>'back-'+k)]).then(()=>{SF.done=true;});
+function sfFile(k,a){const F=SFILE[k],s=F&&SF.buf[F[0]];if(!s||(save.set||{}).sfx==='old')return false;
+  const c=A.ctx,n=c.createBufferSource(),g=c.createGain();n.buffer=s.b;n.playbackRate.value=Math.pow(2,F[2](...a)/12);g.gain.value=F[1];n.connect(g).connect(A.sfxBus);n.start(0,s.at);SF.file++;return true;}
 function sfPlay(k,a){try{if(sfFile(k,a))return;}catch(e){}try{RAW[k](...a);}catch(e){SF.err++;SF.why=k+': '+e.message;}}
 /* the parent's old / new pick: the six sounds one after the other, also when the kid turned the sound off */
 let sfDemoT=[];function sfDemo(){sfDemoT.forEach(clearTimeout);if(!audio())return;sfDemoT=['pop','yes','ok','no','star','win'].map((k,i)=>setTimeout(()=>sfPlay(k,k==='star'?[0]:[]),i*900));}
@@ -1757,6 +1757,23 @@ sfx.ok=(...a)=>{const i=Math.min(POP.streak,7);POP.n++;POP.streak++;POP.note=i;
     queueMicrotask(()=>{if(performance.now()-lastBurst<50)return;POP.conf++;try{const c=cv.getBoundingClientRect(),near=popAt.x>=0&&Date.now()-popAt.t<2500;burst(near?(popAt.x-c.left)/__uz:c.width/2,near?(popAt.y-c.top)/__uz:c.height*.45,10,.7);}catch(e){}});
     if(!RM()&&navigator.vibrate)try{POP.vib++;navigator.vibrate(18);}catch(e){}}
   if((save.snd|0)<1||!audio())return;sfPlay('ok',[i]);};
+/* #5767 music = one of three produced loops (cf/public/sfx, website only) or, by the parent's pick 'quiet' (save.set.bgm) and wherever the files are missing, the generated music below, quieter than it was.
+   LOOP: where the loop starts in the file, its length in seconds, its level. LOOPS: world theme -> loop, pitch in semitones (so the worlds do not all sound the same). */
+const LOOP={'music-day':{from:.1,secs:24,vol:.5},'music-deep':{from:.1,secs:32*60/78,vol:.33},'music-boss':{from:.1,secs:32*60/112,vol:.47}};
+const LOOPS={map:['music-day',0],valley:['music-day',2],forest:['music-day',-2],mount:['music-day',1],city:['music-day',-1],cave:['music-deep',0],sea:['music-deep',-2],clock:['music-deep',2],final:['music-boss',-2],boss:['music-boss',0]};
+const produced=()=>!!window.__site&&(save.set||{}).bgm!=='quiet';
+const musOn=()=>(save.snd|0)>=2||mus.demo;
+function loopEnd(){const s=mus.src;if(!s)return;mus.src=null;const t=A.ctx.currentTime;s.g.gain.setTargetAtTime(0,t,.15);s.n.stop(t+1);}
+/* one try per start of the music and per change of the pick to 'produced' (it can come from the parent's device while the music plays) */
+function loopLoad(){mus.tried=true;if(Object.keys(LOOP).every(f=>SF.buf[f]))return;mus.wait=Date.now()+5000;sfGet(Object.keys(LOOP)).then(()=>{mus.wait=0;});}
+/* true = the loop plays (or its file is still on the way, a few seconds at most); false = the generated music plays */
+function loopTick(){if(!produced()){mus.tried=false;return false;}const [f,semi]=LOOPS[mus.play]||LOOPS.map,b=SF.buf[f],what=f+semi;if(!b){if(!mus.tried)loopLoad();return mus.wait>Date.now();}
+  if(document.hidden||mus.src&&mus.src.what===what)return true;loopEnd();
+  const c=A.ctx,L=LOOP[f],n=c.createBufferSource(),g=c.createGain();n.buffer=b.b;n.loop=true;n.loopStart=L.from;n.loopEnd=L.from+L.secs;n.playbackRate.value=Math.pow(2,semi/12);g.gain.value=L.vol;n.connect(g).connect(A.musicBus);n.start(0,L.from);mus.src={n,g,what};return true;}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)loopEnd();});/* a hidden page has no music; it starts again when the page is back */
+/* the parent's pick: a few seconds of the music and the birds, also when the kid turned the sound off; leaving the panel ends it */
+function musDemo(){if(!audio())return;clearTimeout(mus.demoT);mus.demo=true;loopEnd();mus.step=0;mus.next=0;ambSet('');ambSet('birds');musicStart();mus.demoT=setTimeout(musDemoEnd,8000);}
+function musDemoEnd(){if(!mus.demo)return;clearTimeout(mus.demoT);mus.demo=false;ambSet('');if(!musOn())musicStop();}
 /* music: each world has its own key, chords, groove and a 4-bar melody that repeats (A A B A) */
 const SC={maj:[0,2,4,5,7,9,11],min:[0,2,3,5,7,8,10],dor:[0,2,3,5,7,9,10],lyd:[0,2,4,6,7,9,11]};
 const THEMES={map:{bpm:92,root:60,sc:'maj',prog:[0,5,3,4],lead:'square',dr:1},valley:{bpm:96,root:62,sc:'maj',prog:[0,3,4,0],lead:'triangle',dr:1},
@@ -1764,14 +1781,14 @@ const THEMES={map:{bpm:92,root:60,sc:'maj',prog:[0,5,3,4],lead:'square',dr:1},va
   mount:{bpm:100,root:64,sc:'maj',prog:[0,4,3,4],lead:'square',dr:1},sea:{bpm:82,root:53,sc:'lyd',prog:[0,1,0,4],lead:'sine',dr:0},
   city:{bpm:96,root:58,sc:'maj',prog:[1,4,0,5],lead:'square',dr:2},clock:{bpm:90,root:60,sc:'dor',prog:[0,3,6,4],lead:'triangle',dr:2},
   final:{bpm:100,root:57,sc:'min',prog:[0,5,6,4],lead:'square',dr:2},boss:{bpm:124,root:57,sc:'min',prog:[0,0,5,4],lead:'sawtooth',dr:3}};
-const MV=.45;
+const MV=.26;/* #5767 quieter (it was .45) */
 const THEME_OF={meadow:'map',valley:'valley',forest:'forest',cave:'cave',mount:'mount',sea:'sea',city:'city',clock:'clock',final:'final'};
 function mkPhrase(th,seed){let r=seed;const rnd=()=>{r=(r*9301+49297)%233280;return r/233280;};const RH=[[0,4,8,12],[0,6,8,12,14],[0,2,4,8,10,12],[0,4,6,8,12],[0,3,6,8,12]];const out=[];let deg=4;
   for(let bar=0;bar<4;bar++){const rh=RH[Math.floor(rnd()*RH.length)];const ch=th.prog[bar];rh.forEach((st,k)=>{const last=k===rh.length-1;deg=last?ch+[0,2,4][Math.floor(rnd()*3)]:Math.max(0,Math.min(9,deg+Math.floor(rnd()*5)-2));out.push({s:bar*16+st,d:deg,len:last?16-st:rh[k+1]-st});});}
   return out;}
 const degNote=(th,deg,oct)=>{const sc=SC[th.sc];const o=Math.floor(deg/7),i=((deg%7)+7)%7;return th.root+12*(oct+o)+sc[i];};
 const musVol=on=>on||mus.low?MV*.35:MV;   /* low: under a speaking voice, or held low by an overlay (musicLow) */
-const mus={name:'',th:THEMES.map,step:0,next:0,timer:0,phrA:mkPhrase(THEMES.map,7),phrB:mkPhrase(THEMES.map,13)};
+const mus={play:'map',src:null,wait:0,tried:false,demo:false,demoT:0,name:'',th:THEMES.map,step:0,next:0,timer:0,phrA:mkPhrase(THEMES.map,7),phrB:mkPhrase(THEMES.map,13)};
 function kick(t,b){tone(130,t,.16,{type:'sine',vol:.2,slide:42,bus:b});}
 function schedStep(th,step,t,spb){const b=A.musicBus,bar=Math.floor(step/16)%4,s=step%16,ph=Math.floor(step/64)%4,ch=th.prog[bar];
   if(s===0||s===8||(th.dr>=2&&s===12))tone(NT(degNote(th,ch,-2)),t,spb*(s===0?3:2),{type:'triangle',vol:.12,bus:b,lp:1000});
@@ -1781,18 +1798,18 @@ function schedStep(th,step,t,spb){const b=A.musicBus,bar=Math.floor(step/16)%4,s
   const phr=ph===2?mus.phrB:mus.phrA;for(const n of phr)if(n.s===step%64)tone(NT(degNote(th,n.d,1)),t,spb*n.len*.85,{type:th.lead,vol:th.lead==='sawtooth'?.016:th.lead==='sine'?.045:.028,bus:b,lp:th.lead==='sawtooth'?1700:3200,vib:n.len>=4});
   if(th.dr){if(s===0||s===8||(th.dr===3&&s===10))kick(t,b);if(th.dr>=2&&(s===4||s===12))noise(t,.11,{f:1900,q:.7,vol:.05,bus:b});
     if(s%2===0)noise(t,.03,{ft:'highpass',f:8000,vol:th.dr===3?.028:.016,bus:b});if(th.root===60&&th.dr===2&&s%4===0)tone(2400,t,.015,{vol:.012,bus:b});}}
-function musicTick(){if(!A||(save.snd|0)<2||!mus.th)return;const spb=60/mus.th.bpm/4,c=A.ctx;if(mus.next<c.currentTime)mus.next=c.currentTime+.06;
+function musicTick(){if(!A||!musOn()||!mus.th||loopTick())return;loopEnd();const spb=60/mus.th.bpm/4,c=A.ctx;if(mus.next<c.currentTime)mus.next=c.currentTime+.06;
   while(mus.next<c.currentTime+.22){try{schedStep(mus.th,mus.step,mus.next,spb);}catch(e){}mus.step++;mus.next+=spb;}}
 function setTheme(name){if(!THEMES[name])name='map';if(mus.name===name)return;mus.name=name;const th=THEMES[name];
-  const swap=()=>{if(mus.name!==name)return;mus.th=th;mus.phrA=mkPhrase(th,name.length*97+3);mus.phrB=mkPhrase(th,name.length*131+11);mus.step=0;mus.next=0;if(A&&(save.snd|0)>=2)A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.3);};
-  if(!A||(save.snd|0)<2){swap();return;}A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.12);setTimeout(swap,D(450));}
-function musicStart(){if((save.snd|0)<2||!audio())return;clearInterval(mus.timer);mus.timer=setInterval(musicTick,50);A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.4);}
-function musicStop(){clearInterval(mus.timer);mus.timer=0;if(A)A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.15);}
-function duck(on){amb.hushed=!!on;ambSync();/* #1016 the ambience is silent while anything speaks */if(A&&(save.snd|0)>=2)A.musicBus.gain.setTargetAtTime(musVol(on),A.ctx.currentTime,.2);}
-function musicLow(on){mus.low=!!on;if(A&&(save.snd|0)>=2)A.musicBus.gain.setTargetAtTime(musVol(amb.hushed/* a line may still be playing */),A.ctx.currentTime,.2);}
+  const swap=()=>{if(mus.name!==name)return;mus.play=name;mus.th=th;mus.phrA=mkPhrase(th,name.length*97+3);mus.phrB=mkPhrase(th,name.length*131+11);mus.step=0;mus.next=0;if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.3);};
+  if(!A||!musOn()){swap();return;}A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.12);setTimeout(swap,D(450));}
+function musicStart(){if(!musOn()||!audio())return;if(produced())loopLoad();clearInterval(mus.timer);mus.timer=setInterval(musicTick,50);A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.4);}
+function musicStop(){clearInterval(mus.timer);mus.timer=0;loopEnd();if(A)A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.15);}
+function duck(on){amb.hushed=!!on;ambSync();/* #1016 the ambience is silent while anything speaks */if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(on),A.ctx.currentTime,.2);}
+function musicLow(on){mus.low=!!on;if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(amb.hushed/* a line may still be playing */),A.ctx.currentTime,.2);}
 /* #1016 quiet background sounds per world (idea 19 of #673): short, sparse, soft; birds in the forest, waves at sea.
    They follow the existing sound button (quiet = off, no new button), stop when the kid leaves the world (start screen,
-   parent panel, another world) and are silent while anything speaks (duck). Original synthesis only, no samples. */
+   parent panel, another world) and are silent while anything speaks (duck). Original sounds only: files made by cf/tools/make_sfx.py (#5767), the tones below when a file is missing or the parent picked 'quiet'. */
 const AMBW={meadow:'birds',valley:'crickets',forest:'birds',cave:'drip',mount:'wind',sea:'waves',city:'hum',clock:'tick',final:'wind'};
 const AMV=.5,amb={kind:'',on:false,hushed:false,n:0,next:0,timer:0,bus:null};
 const rnd2=(a,b)=>a+Math.random()*(b-a);
@@ -1806,14 +1823,18 @@ const AMBS={/* each returns the gap (s) to the next sound */
   drip(t,b){const f=rnd2(1100,1600);tone(f,t,.09,{type:'sine',vol:.05,slide:f*.55,at:.004,rel:.05,bus:b});return rnd2(2,4.5);},
   hum(t,b){const d=rnd2(5,7);ambSwell(t,d,{f:240,f2:300,q:.8,vol:.12,bus:b});return d*.9;},
   tick(t,b){const k=Math.floor(t)%2;tone(k?1500:1900,t,.025,{type:'sine',vol:.03,at:.003,rel:.02,bus:b});return 1;}};
+/* #5767 kind -> [takes in the file, level, gap to the next one in seconds (from, to; for the long swells: a part of their own length)] */
+const AFILE={birds:[3,.08,2.4,5],crickets:[2,.035,1.8,3.6],drip:[3,.08,2.2,4.8],waves:[1,.2,.78,.88],wind:[1,.11,.8,.9],hum:[1,.06,.8,.9],tick:[2,.05,1,1]};
+function ambFile(kind,t,bus){const s=SF.buf['back-'+kind];if(!s||!produced())return 0;const [takes,vol,g0,g1]=AFILE[kind],c=A.ctx,n=c.createBufferSource(),g=c.createGain(),len=s.b.duration/takes,rate=kind==='tick'?1:rnd2(.92,1.08);
+  n.buffer=s.b;n.playbackRate.value=rate;g.gain.value=vol;n.connect(g).connect(bus);if(takes>1)n.start(t,(amb.n%takes)*len,len);else n.start(t);return rnd2(g0,g1)*(takes>1?1:len/rate);}
 /* #3247 no ambience under the parent pause overlay or a full-screen lock (time is up, parent message, meal): the game says rest while the birds still chirp */
 const ambLocked=()=>paused()||document.body.classList.contains('tlocked')||!!document.querySelector('.tlock:not(.tyay),.hlock,.pzov');
-function ambSync(){const want=!!amb.kind&&!!A&&(save.snd|0)>=1&&!amb.hushed&&!document.hidden&&!ambLocked();amb.on=want;
+function ambSync(){const want=!!amb.kind&&!!A&&((save.snd|0)>=1||mus.demo)&&!amb.hushed&&!document.hidden&&!ambLocked();amb.on=want;
   if(A)A.ambBus.gain.setTargetAtTime(want?AMV:0,A.ctx.currentTime,want?.3:.1);
   if(want&&!amb.timer)amb.timer=setInterval(ambTick,250);if(!want&&amb.timer){clearInterval(amb.timer);amb.timer=0;}}
 function ambTick(){if(!A||!amb.on||!amb.kind)return;const c=A.ctx;if(!amb.bus||amb.bus.context!==c){amb.bus=c.createGain();amb.bus.connect(A.ambBus);amb.next=0;}
   if(amb.next<c.currentTime)amb.next=c.currentTime+.3;
-  while(amb.next<c.currentTime+1.2){let gap=2;try{gap=AMBS[amb.kind](amb.next,amb.bus)||2;}catch(e){}amb.next+=gap;amb.n++;}}
+  while(amb.next<c.currentTime+1.2){let gap=2;try{gap=ambFile(amb.kind,amb.next,amb.bus)||AMBS[amb.kind](amb.next,amb.bus)||2;}catch(e){}amb.next+=gap;amb.n++;}}
 function ambSet(kind){if(kind===amb.kind)return;const old=amb.bus;amb.bus=null;if(old&&A){old.gain.setTargetAtTime(0,A.ctx.currentTime,.12);setTimeout(()=>{try{old.disconnect();}catch(e){}},900);}/* a sound still ringing from the world left fades at once */
   amb.kind=kind;amb.next=0;ambSync();}
 document.addEventListener('visibilitychange',ambSync);
@@ -2147,7 +2168,7 @@ function fitNow(){const box=$('#screens'),sc=openScreen();for(const e of box.chi
 {let ft=0;const later=()=>{clearTimeout(ft);ft=setTimeout(fitNow,60);};addEventListener('resize',later);document.addEventListener('fullscreenchange',later);
  new MutationObserver(()=>{clearTimeout(ft);ft=setTimeout(()=>{if(fitOn(openScreen())&&$('#screens').scrollHeight>$('#screens').clientHeight+1)fitNow();},120);}).observe($('#screens'),{childList:true,subtree:true});}
 function setScreen(id,w,back){if(id!=='sTal'&&window.TAL&&TAL.endQ)TAL.endQ();/* #3190 outside the quest screens no quest is running */{const hl=window.__heroLeave;if(hl){window.__heroLeave=null;hl();}}/* #1550 a hero round left midway is logged */SQ.scr++;popReset();if(!QUIET)hushSoft();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */fitNow();setTimeout(fitNow,90);/* #3391 a short window: this screen is scaled to fit once it is drawn */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
-  if(app.dataset.w!==(w||'meadow')){app.dataset.w=w||'meadow';bgW=app.dataset.w;paintBG(performance.now());}setTheme(THEME_OF[app.dataset.w]||'map');ambSet(id==='sStart'||id==='sPar'?'':AMBW[app.dataset.w]||'birds');/* #1016 the ambience belongs to the world on screen */
+  if(app.dataset.w!==(w||'meadow')){app.dataset.w=w||'meadow';bgW=app.dataset.w;paintBG(performance.now());}if(id!=='sPar')musDemoEnd();setTheme(THEME_OF[app.dataset.w]||'map');ambSet(id==='sPar'&&mus.demo?'birds':id==='sStart'||id==='sPar'?'':AMBW[app.dataset.w]||'birds');/* #1016 the ambience belongs to the world on screen */
   if(!document.querySelector('.pzov.remote'))pauseOff();/* #659 the parent's pause stays over a screen change (a sync redraws home) */if(!ACTIVE_S.includes(id)&&id!=='sStart'&&id!=='sPar')herePut(null);backTo=back||null;$('#btnBack').style.visibility=back?'visible':'hidden';$('#btnBack').innerHTML=back===showMap||(back&&back.home)?ICON.home:ICON.back;$('#screens').scrollTop=0;play=null;stopSpeed();updateGems();wipe();evScreen(id);cv.style.visibility=id==='sPar'?'hidden':'';/* #2845 no effects over the parent panel text */emit('screen',id,back);pzSync();if(NB.id)setTimeout(buildGo,600);}
 $('#btnSay').innerHTML=ICON.say;$('#btnMusic').innerHTML=ICON.music;$('#icoStart').innerHTML=ICON.play;
 if(!save.avOren){save.av=Object.assign({},save.av,OREN_LOOK);save.avOren=1;try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}}
@@ -2272,7 +2293,7 @@ function showWorld(Wd){
       const b=h('button','pnode t-'+lv.type+(lv.type==='boss'?' boss':'')+(isCur?' cur':'')+(st?' done':ok&&!isCur?'':!isCur?' fut':''),
         `${isCur?`<span class="pav">${AV()}</span>`:''}<span class="pc"><span class="ic">${ic}</span></span>${st?`<span class="st">${[0,1,2].map(k=>k<st?SPR.star:SPR.starOff).join('')}</span>`:''}<span class="kl">${KIND[lv.type]}</span>`);
       b.setAttribute('aria-label',plain(lv.u.name)+' '+plain(KIND[lv.type]));
-      b.onclick=()=>{if(ok||st)return startLevel(lv);sfx.pop(1);const c=trail.querySelector('.pnode.cur');if(c){c.classList.remove('shake');void c.offsetWidth;c.classList.add('shake');}say('עוד לא! קודם נסיים את זה');};
+      b.onclick=()=>{if(ok||st)return startLevel(lv);sfx.pop(1);const c=trail.querySelector('.pnode.cur');if(c){c.classList.remove('shake');void c.offsetWidth;c.classList.add('shake');}say('עוֹד לֹא! קֹדֶם נְסַיֵּם אֶת זֶה');};
       if(n++)row.appendChild(h('i','wlink'+(i<=curIdx?' on':'')));row.appendChild(b);});
     sec.appendChild(row);trail.appendChild(sec);});
   s.appendChild(trail);
@@ -2306,13 +2327,13 @@ function hintData(q){
   if(q.k==='add3'){const {a,b,c}=q;let p;if(a+b===10)p=[`${a} + ${b} = 10`,`10 + ${c} = ?`];else if(b+c===10)p=[`${b} + ${c} = 10`,`10 + ${a} = ?`];else if(a+c===10)p=[`${a} + ${c} = 10`,`10 + ${b} = ?`];else p=[`${a} + ${b} = ${a+b}`,`${a+b} + ${c} = ?`];
     if(a+b+c>30)return {v:cap('מֵאוֹת, עֲשָׂרוֹת וַאֲחָדוֹת')+ptab([a+b+c]),s:p};
     return {v:cap('מְחַפְּשִׂים זוּג שֶׁל 10')+frames([...Array(a).fill('a'),...Array(b).fill('b'),...Array(c).fill('c')]),s:p};}
-  if(q.k==='rem'){const {p,d,qq,r}=q;return {v:cap(`כַּמָּה פְּעָמִים ${L_(d)} נִכְנָס ב-${L_(p)}?`)+skipS(d,Math.max(qq,1),false),s:[`${qq} × ${d} = ${qq*d}`,`${p} − ${qq*d} = ${r}`]};}
+  if(q.k==='rem'){const {p,d,qq,r}=q;return {v:cap(`כַּמָּה פְּעָמִים ${L_(d)} נִכְנָס בְּ-${L_(p)}?`)+skipS(d,Math.max(qq,1),false),s:[`${qq} × ${d} = ${qq*d}`,`${p} − ${qq*d} = ${r}`]};}
   const {l,r,res,op,miss,t}=q;
   if(op==='+'){
     if(miss!=='res'){const known=miss==='r'?l:r;
-      if(t==='c100'){const up=Math.ceil(known/10)*10;return {v:cap(`כַּמָּה חָסֵר מ-${L_(known)} עַד 100?`)+`<div class="bt">${baseTen(known,'#e8873a')}</div>`,s:known%10?[`${known} + ${up-known} = ${up}`,`${up} + ${100-up} = 100`,`${up-known} + ${100-up} = ?`]:[`100 − ${known} = ?`]};}
+      if(t==='c100'){const up=Math.ceil(known/10)*10;return {v:cap(`כַּמָּה חָסֵר מִ-${L_(known)} עַד 100?`)+`<div class="bt">${baseTen(known,'#e8873a')}</div>`,s:known%10?[`${known} + ${up-known} = ${up}`,`${up} + ${100-up} = 100`,`${up-known} + ${100-up} = ?`]:[`100 − ${known} = ?`]};}
       if(res<=20)return {v:cap('כַּמָּה רִבּוּעִים רֵיקִים?')+frames([...Array(known).fill('a'),...Array(res-known).fill('e')]),s:[`${res} − ${known} = ?`]};
-      return {v:cap(`מ-${L_(known)} עַד ${L_(res)}: כַּמָּה חָסֵר?`)+`<div class="bt">${baseTen(known,'#e8873a')}${baseTen(res,'#3a8fc4')}</div>`,s:[`${res} − ${known} = ?`]};}
+      return {v:cap(`מִ-${L_(known)} עַד ${L_(res)}: כַּמָּה חָסֵר?`)+`<div class="bt">${baseTen(known,'#e8873a')}${baseTen(res,'#3a8fc4')}</div>`,s:[`${res} − ${known} = ?`]};}
     if(t==='dbl')return {v:cap('כָּפוּל: אוֹתוֹ מִסְפָּר פַּעֲמַיִם')+frames([...Array(l).fill('a'),...Array(r).fill('b')]),s:[`${l} + ${l} = ?`]};
     if(t==='near'){const m=Math.min(l,r);return {v:cap('כִּמְעַט כָּפוּל!')+frames([...Array(l).fill('a'),...Array(r).fill('b')]),s:[`${m} + ${m} = ${2*m}`,`${2*m} + 1 = ?`]};}
     if(t==='p9'||t==='p19'){const nine=t==='p9'?9:19,big=r===nine?l:r,add=t==='p9'?10:20;return {v:cap(`${L_(t==='p9'?'9 = 10 − 1':'19 = 20 − 1')}`),s:[`${big} + ${add} = ${big+add}`,`${big+add} − 1 = ?`]};}
@@ -2330,7 +2351,7 @@ function hintData(q){
   }
   if(op==='−'){
     if(miss!=='res'){if(l<=20)return {v:cap(`כַּמָּה צָרִיךְ לִמְחֹק כְּדֵי ${res===1?'שֶׁיִּשָּׁאֵר':'שֶׁיִּשָּׁאֲרוּ'} ${L_(res)}?`)+frames([...Array(res).fill('b'),...Array(l-res).fill('a')]),s:[`${l} − ${res} = ?`]};
-      return {v:cap(`מ-${L_(l)} צָרִיךְ לָרֶדֶת עַד ${L_(res)}`)+`<div class="bt">${baseTen(l,'#e8873a')}</div>`,s:[`${l} − ${res} = ?`]};}
+      return {v:cap(`מִ-${L_(l)} צָרִיךְ לָרֶדֶת עַד ${L_(res)}`)+`<div class="bt">${baseTen(l,'#e8873a')}</div>`,s:[`${l} − ${res} = ?`]};}
     if(t==='m9'||t==='m19'){const sub=t==='m9'?10:20;return {v:cap(L_(t==='m9'?'9 = 10 − 1':'19 = 20 − 1')),s:[`${l} − ${sub} = ${l-sub}`,`${l-sub} + 1 = ?`]};}
     if(l<=20){const o=l%10,v=cap('מוֹחֲקִים וְסוֹפְרִים מַה נִּשְׁאַר')+frames([...Array(l-r).fill('a'),...Array(r).fill('x')]);
       if(l>10&&r<=o)return {v,s:[`${o} − ${r} = ${o-r}`,`${l-o} + ${o-r} = ?`]};
@@ -2342,7 +2363,7 @@ function hintData(q){
       if(r%10===0)return {v:cap('מוֹרִידִים עֲשָׂרוֹת')+bv,s:[`${l} − ${r} = ?`]};
       if(r<10)return {v:cap('מוֹרִידִים אֲחָדוֹת')+bv,s:[`${l} − ${r} = ?`]};
       return {v:cap('מוֹרִידִים קֹדֶם עֲשָׂרוֹת, אַחַר כָּךְ אֲחָדוֹת')+bv,s:[`${l} − ${tens(r)} = ${l-tens(r)}`,`${l-tens(r)} − ${r%10} = ?`]};}
-    const cap1=r<10?`מוֹרִידִים מ-${L_(l)} רַק אֲחָדוֹת`:`מוֹרִידִים מ-${L_(l)} קֹדֶם ${L_(tens(r)||r)}`;
+    const cap1=r<10?`מוֹרִידִים מִ-${L_(l)} רַק אֲחָדוֹת`:`מוֹרִידִים מִ-${L_(l)} קֹדֶם ${L_(tens(r)||r)}`;
     const v=cap(cap1)+`<div class="bt">${baseTen(l,'#e8873a')}</div>`;
     if(tens(r)&&r%10)return {v,s:[`${l} − ${tens(r)} = ${l-tens(r)}`,`${l-tens(r)} − ${r%10} = ?`]};
     if(!tens(r)&&r<=l%10)return {v,s:[`${l%10} − ${r} = ${l%10-r}`,`${tens(l)} + ${l%10-r} = ?`]};
@@ -2387,7 +2408,7 @@ function hintHTML0(q,level){
   if(q.h1!=null){const c1=cap(q.h1);if(level===1)return c1;if(q.st&&q.st.length)return c1+steps(q.st);return q.h2?cap(q.h2):c1;}
   const d=hintData(q);if(level===1)return d.v;if(d.s.length)return steps(d.s);
   if(q.op==='×')return cap(`קְפִיצוֹת שֶׁל ${L_(q.r)}`)+skipS(q.r,q.l,true);
-  return cap(`מְחַלְּקִים ${L_(q.l)} ל-${L_(q.r)} תֵּבוֹת. כַּמָּה בְּכָל תֵּבָה?`)+share(q.r,q.res);
+  return cap(`מְחַלְּקִים ${L_(q.l)} לְ-${L_(q.r)} תֵּבוֹת. כַּמָּה בְּכָל תֵּבָה?`)+share(q.r,q.res);
 }
 
 /* ---------- column arithmetic ---------- */
@@ -2398,7 +2419,7 @@ function colBorrow(st,c){st.tops[c]+=10;st.marks[c]=st.tops[c];let j=c+1;while(s
 function colHint(q,st){const c=st.c;
   if(q.op==='+'){const a=st.A[c]|0,b=st.B[c]|0,ci=st.carries[c]|0;if(c>=st.A.length&&c>=st.B.length)return cap('מוֹרִידִים אֶת הַ-1 לְמַטָּה');
     const s=a+b+ci;return steps([`${a} + ${b}${ci?' + 1':''} = ${s}`])+cap(s>=10?`כּוֹתְבִים ${L_(s%10)} וּמַעֲבִירִים 1`:`כּוֹתְבִים ${L_(s)}`);}
-  if(colNeedBorrow(st,c)){const old=st.tops[c];colBorrow(st,c);renderCol(q,st);return cap(`${L_(old)} קָטָן מ-${L_(st.B[c])} ← פּוֹרְטִים ${c===0?'עֲשֶׂרֶת':'מֵאָה'}`)+steps([`${st.tops[c]} − ${st.B[c]|0} = ?`]);}
+  if(colNeedBorrow(st,c)){const old=st.tops[c];colBorrow(st,c);renderCol(q,st);return cap(`${L_(old)} קָטָן מִ-${L_(st.B[c])} ← פּוֹרְטִים ${c===0?'עֲשֶׂרֶת':'מֵאָה'}`)+steps([`${st.tops[c]} − ${st.B[c]|0} = ?`]);}
   return steps([`${st.tops[c]} − ${st.B[c]|0} = ?`]);}
 function renderCol(q,st){const box=$('#colw');if(!box)return;const W2=st.W;box.style.gridTemplateColumns=`repeat(${W2+1},var(--cw))`;let s='';const cell=(c2,cls='')=>`<div class="cc ${cls}">${c2}</div>`;
   s+=cell('','mk');for(let g=1;g<=W2;g++){const c=W2-g;const m=q.op==='+'?(st.carries[c]?'1':''):(st.marks[c]!=null?st.marks[c]:'');s+=cell(m,'mk'+(q.op==='+'?' cr':''));}
@@ -2429,18 +2450,18 @@ function learnMul(lv){const u=lv.u,k=u.table;setScreen('sLearn',u.w.bg,()=>showW
     capE.innerHTML=`<span class="ltr">${n}</span> ${n===1?'קְבוּצָה':'קְבוּצוֹת'} שֶׁל <span class="ltr">${k}</span> = <b class="ltr">${n*k}</b>`;
     skipEl.innerHTML=Array.from({length:n},(_,i)=>`<b>${k*(i+1)}</b>`).join('');
     if(n>=10){go.className='bigbtn';go.innerHTML=ICON.play+'<span>עַכְשָׁו תּוֹרְךָ!</span>';}}
-  arrP.onclick=step;step();sayNow='לוח הכפל של '+nw(k)+'. הקש על הריבועים, ותבוא עוד קבוצה.';}
+  arrP.onclick=step;step();sayNow='לוּחַ הַכֶּפֶל שֶׁל '+nw(k)+'. הַקֵּשׁ עַל הָרִבּוּעִים, וְתָבוֹא עוֹד קְבוּצָה.';}
 function learnDiv(lv){const u=lv.u,k=u.div,n=rand(3,5),p=k*n;setScreen('sLearn',u.w.bg,()=>showWorld(u.w));
   $('#hudMid').innerHTML=`<div class="chip">לִמּוּד</div>`;const s=$('#sLearn');s.innerHTML='';const wrap=h('div','learn');
   wrap.innerHTML=`<h1>${u.name}</h1>`+(u.lesson?`<div class="lsent">${u.lesson}</div>`:'');
-  const capE=h('div','lcap',`מְחַלְּקִים <span class="ltr">${p}</span> יַהֲלוֹמִים ל-<span class="ltr">${k}</span> תֵּבוֹת`);
+  const capE=h('div','lcap',`מְחַלְּקִים <span class="ltr">${p}</span> יַהֲלוֹמִים לְ-<span class="ltr">${k}</span> תֵּבוֹת`);
   const pile=h('div','pile',SPR.gem.repeat(p));const row=h('div','dealrow');const boxes=[];for(let i=0;i<k;i++){const b=h('div','dealbox');row.appendChild(b);boxes.push(b);}
   const res=h('div','');const btns=h('div','btnrow');const deal=h('button','bigbtn',ICON.play+'<span>חַלֵּק</span>');const go=h('button','bigbtn plain sm',ICON.skip+'<span>לַתִּרְגּוּל</span>');
   const start=()=>{save.seen[u.id]=1;persist();playLevel(lv);};go.onclick=start;btns.append(deal,go);wrap.append(capE,pile,row,res,btns);s.appendChild(wrap);
   let left=p,round=0;
   deal.onclick=()=>{if(left<=0)return start();round++;boxes.forEach(b=>{if(left>0){pile.lastElementChild&&pile.lastElementChild.remove();b.insertAdjacentHTML('beforeend',SPR.gem);left--;}});sfx.pop(round);
     if(left<=0){res.innerHTML=`<div class="bigeq">${p} : ${k} = ${n}</div><div class="lcap" style="margin-top:10px">בְּכָל תֵּבָה <span class="ltr">${n}</span> · כִּי <span class="ltr">${k} × ${n} = ${p}</span></div>`;sfx.win();burst(...center(res),30);deal.querySelector('span').textContent='עַכְשָׁו תּוֹרְךָ!';go.hidden=true;}};
-  sayNow='לחץ על חלק, וכל תיבה תקבל יהלום.';}
+  sayNow='לְחַץ עַל חַלֵּק, וְכָל תֵּבָה תְּקַבֵּל יַהֲלוֹם.';}
 /* ---------- concrete blocks for lessons: tens sticks on the LEFT, ones cubes on the RIGHT (the same order as the digits) ---------- */
 const MB_A='#e8873a',MB_B='#3a8fc4',MB_N='#4fae4f';
 const mbRod=(c,cls='')=>`<div class="rod ${cls}" style="--c:${c}">${'<i></i>'.repeat(10)}</div>`;
@@ -2532,13 +2553,13 @@ function lesson(lv){const u=lv.u;setScreen('sLearn',u.w.bg,()=>showWorld(u.w));
   const start=()=>{save.seen[u.id]=1;persist();playLevel(lv);};
   const next=h('button','bigbtn',ICON.play+'<span>הַמְשֵׁךְ</span>');
   const turn=()=>{next.querySelector('span').textContent='עַכְשָׁו תּוֹרְךָ!';next.onclick=start;if(!next.isConnected)btns.appendChild(next);};
-  const tell=el=>{const t=String(el.innerText||el.textContent).replace(/[‎‏]/g,'').replace(/(\d)\s*:\s*(\d)/g,'$1 חלקי $2').replace(/[+−×=]/g,c=>' '+OPW[c]+' ').replace(/[←→?]/g,' ').replace(/\s+/g,' ').trim();if(t){sayNow=t;AUTO.gen++;}};
+  const tell=el=>{const t=String(el.innerText||el.textContent).replace(/[‎‏]/g,'').replace(/(\d)\s*:\s*(\d)/g,'$1 חֶלְקֵי $2').replace(/[+−×=]/g,c=>' '+OPW[c]+' ').replace(/[←→?]/g,' ').replace(/\s+/g,' ').trim();if(t){sayNow=t;AUTO.gen++;}};
   let ex=u.gen(5);
   /* #267: the lesson example is a reading / static one; hands-on clock and pizza questions stay in practice (one "check" button would always win here) */
   for(let k=0;k<30&&(ex.hand||(ex.chk&&ex.chk.t==='pzleft'));k++)ex=u.gen(5);
   if(ex.k==='col'){btns.appendChild(next);stage.innerHTML=`<div class="lcap">דֻּגְמָה:</div><div class="colwrap" id="colw"></div><div class="hintbox" id="hint" hidden></div>`;const st=colInit(ex);renderCol(ex,st);
     next.onclick=()=>{if(st.c>=st.R.length)return start();const hb=$('#hint');hb.hidden=false;
-      if(ex.op==='−'&&colNeedBorrow(st,st.c)){const old=st.tops[st.c];colBorrow(st,st.c);hb.innerHTML=cap(`${L_(old)} קָטָן מ-${L_(st.B[st.c])} ← פּוֹרְטִים ${st.c===0?'עֲשֶׂרֶת':'מֵאָה'}`)+steps([`${st.tops[st.c]} − ${st.B[st.c]|0} = ${st.R[st.c]}`]);}
+      if(ex.op==='−'&&colNeedBorrow(st,st.c)){const old=st.tops[st.c];colBorrow(st,st.c);hb.innerHTML=cap(`${L_(old)} קָטָן מִ-${L_(st.B[st.c])} ← פּוֹרְטִים ${st.c===0?'עֲשֶׂרֶת':'מֵאָה'}`)+steps([`${st.tops[st.c]} − ${st.B[st.c]|0} = ${st.R[st.c]}`]);}
       else hb.innerHTML=colHint(ex,st).replace('<b>?</b>',st.R[st.c]);
       colAdvance(ex,st,st.R[st.c],false);renderCol(ex,st);sfx.pop(st.c);tell(hb);
       if(st.c>=st.R.length){turn();burst(...center($('#colw')),24);}};return;}
@@ -2576,13 +2597,13 @@ const answersOf=q=>q.k==='rem'?[q.qq,q.r]:[q.ans];
 function qSpeech(q){
   if(q.k==='word')return q.tx;
   if(q.k==='ch'&&q.hand)return plain(q.pr.replace(/<div class="coins"[\s\S]*$/,'').replace(/<svg[\s\S]*?<\/svg>/g,''));
-  if(q.k==='ch'&&q.say)return q.say+(q.sayN?' '+q.sayN.map(nw).join(' '):'')+' '+q.opts.map(o=>({'<':'קטן','>':'גדול','=':'שווה'}[o]||o)).join(', ');
-  if(q.k==='ch')return plain(q.pr.replace(/<svg[\s\S]*?<\/svg>/g,''))+' '+q.opts.map(o=>({'<':'קטן','>':'גדול','=':'שווה'}[o]||o)).join(', ');
-  if(q.k==='eq')return q.toks.map(t=>t==='?'?'כמה':typeof t==='number'?nw(t):OPW[t]||t).join(' ');
-  if(q.k==='add3')return `${nw(q.a)} ועוד ${nw(q.b)} ועוד ${nw(q.c)}, שווה כמה?`;
-  if(q.k==='rem')return `${nw(q.p)} חלקי ${nw(q.d)}, שווה כמה, ומה השארית?`;
-  if(q.k==='col')return `${nw(q.a)} ${OPW[q.op]} ${nw(q.b)}. פותרים במאונך, מהאחדות.`;
-  return [q.miss==='l'?'כמה':nw(q.l),OPW[q.op],q.miss==='r'?'כמה':nw(q.r),'שווה',q.miss==='res'?'כמה':nw(q.res)].join(' ')+'?';}
+  if(q.k==='ch'&&q.say)return q.say+(q.sayN?' '+q.sayN.map(nw).join(' '):'')+' '+q.opts.map(o=>({'<':'קָטָן','>':'גָּדוֹל','=':'שָׁוֶה'}[o]||o)).join(', ');
+  if(q.k==='ch')return plain(q.pr.replace(/<svg[\s\S]*?<\/svg>/g,''))+' '+q.opts.map(o=>({'<':'קָטָן','>':'גָּדוֹל','=':'שָׁוֶה'}[o]||o)).join(', ');
+  if(q.k==='eq')return q.toks.map(t=>t==='?'?'כַּמָּה':typeof t==='number'?nw(t):OPW[t]||t).join(' ');
+  if(q.k==='add3')return `${nw(q.a)} וְעוֹד ${nw(q.b)} וְעוֹד ${nw(q.c)}, שָׁוֶה כַּמָּה?`;
+  if(q.k==='rem')return `${nw(q.p)} חֶלְקֵי ${nw(q.d)}, שָׁוֶה כַּמָּה, וּמָה הַשְּׁאֵרִית?`;
+  if(q.k==='col')return `${nw(q.a)} ${OPW[q.op]} ${nw(q.b)}. פּוֹתְרִים בִּמְאֻנָּךְ, מֵהָאֲחָדוֹת.`;
+  return [q.miss==='l'?'כַּמָּה':nw(q.l),OPW[q.op],q.miss==='r'?'כַּמָּה':nw(q.r),'שָׁוֶה',q.miss==='res'?'כַּמָּה':nw(q.res)].join(' ')+'?';}
 /* #402 the math sentence set for pregen: every question of each small math unit (its sentences run out within 150), said exactly
    as the game says it (numbers as words, #122). Bigger units are made on first use and fetched one question ahead. */
 function mathSpeechList(){const S=new Set();for(const u of ALLU){if(u.boss)continue;const s=new Set();let miss=0,t=0;
@@ -2637,7 +2658,7 @@ function playLevel(lv,preset){
   ['1','2','3','4','5','6','7','8','9','del','0','go'].forEach(k=>{const b=h('button','key'+(k==='go'?' go':''),k==='del'?ICON.del:k==='go'?ICON.check:k);b.dataset.k=k;b.setAttribute('aria-label',k==='del'?'מחק':k==='go'?'בדוק':k);b.onclick=()=>{if(!tapTooSoon())press(k);};pad.appendChild(b);});
   wrap.append(left,pad);s.appendChild(wrap);
   const bub=$('#bubble');if(bub)bub.onclick=()=>say(sayNow);
-  if(mode==='boss'){sayNow=u.final?'המבלבל! הקרב האחרון.':'ענק הבלוקים! כל תשובה נכונה מורידה לו בלוק.';if(!back4)play.lead=BIGTEST;/* #3393 said once, before the first question */}
+  if(mode==='boss'){sayNow=u.final?'הַמְּבַלְבֵּל! הַקְּרָב הָאַחֲרוֹן.':'עֲנַק הַבְּלוֹקִים! כָּל תְּשׁוּבָה נְכוֹנָה מוֹרִידָה לוֹ בְּלוֹק.';if(!back4)play.lead=BIGTEST;/* #3393 said once, before the first question */}
   if(play.done)for(let k=0;k<play.done;k++){const m=$('#mb'+k),o=$('#ob'+k),pl=$('#pl'+k);if(m)m.classList.add('br');if(o)o.classList.add('done');if(pl)pl.classList.add('on');}
   if(play.done&&mode==='run'){const r=$('#runner');if(r)r.style.right=(8+play.done*(84/play.N))+'%';}
   showQ();}
@@ -2876,7 +2897,7 @@ function teacher(tab,back){if(back)tBack=back;setScreen('sTeach','city',tBack||s
   const s=$('#sTeach');s.innerHTML='';const wrap=h('div','tch');
   const tabs=h('div','tabs');const t1=h('button',tab==='make'?'on':'','בְּנֵה חִידָה');const t2=h('button',tab==='list'?'on':'',`חִידוֹת לַמִּשְׁפָּחָה (${save.tc.length})`);t1.onclick=()=>teacher('make');t2.onclick=()=>teacher('list');tabs.append(t1,t2);wrap.appendChild(tabs);s.appendChild(wrap);
   if(tab==='list')return teachList(wrap);
-  sayNow='בנה חידה לאבא או לאמא. בחר סוג, כתוב מספרים, ופתור בעצמך!';
+  sayNow='בְּנֵה חִידָה לְאַבָּא אוֹ לְאִמָּא. בְּחַר סוּג, כְּתֹב מִסְפָּרִים, וּפְתֹר בְּעַצְמְךָ!';
   tState=tState||{op:'+',story:false,hero:0,item:0,a:'',b:'',f:'a',stage:'build'};const T=tState;
   if(T.more||T.op!=='+'||T.story){const st1=h('div','tstep','<h3>1. אֵיזֶה תַּרְגִּיל?</h3>');const ops=h('div','optrow');
   ['+','−','×',':'].forEach(o=>{const b=h('button','big'+(T.op===o?' sel':''),o);b.onclick=()=>{T.op=o;T.stage='build';sfx.pop(1);teacher('make');};ops.appendChild(b);});st1.appendChild(ops);
@@ -2908,7 +2929,7 @@ function teacher(tab,back){if(back)tBack=back;setScreen('sTeach','city',tBack||s
     const back=h('button','bigbtn plain sm',ICON.redo+'<span>לְשַׁנּוֹת מִסְפָּרִים</span>');back.onclick=()=>{T.stage='build';teacher('make');};wrap.appendChild(back);}
   function tKey(k){if(k==='del'){T[T.f]=T[T.f].slice(0,-1);}else if(k==='go'){if(T.f==='a'&&T.a){T.f='b';}else if(T.a&&T.b){const err=teachCheck(T.op,+T.a,+T.b,T.story);if(err){msg.innerHTML=err;sfx.no();return;}T.stage='solve';sfx.pop(4);}}
     else if(T[T.f].length<3){if(T[T.f]==='0')T[T.f]='';T[T.f]+=k;}teacher('make');}}
-function teachList(wrap){sayNow='החידות של {{KID_NAME}}. הורים: לחצו על חידה כדי לפתור.';
+function teachList(wrap){sayNow='הַחִידוֹת שֶׁל {{KID_NAME_NIKUD}}. הוֹרִים: לַחֲצוּ עַל חִידָה כְּדֵי לִפְתֹּר.';
   if(!save.tc.length){wrap.appendChild(h('div','lcap','עוֹד אֵין חִידוֹת. בְּנֵה אֶת הָרִאשׁוֹנָה!'));return;}
   const list=h('div','tlist');
   save.tc.forEach((c,i)=>{const t=h('button','tcard',`<span class="q">${c.tx||`<span class="ltr"><b>${c.a} ${c.op} ${c.b} = ?</b></span>`}</span><span class="s ${c.solved?'ok':''}">${c.solved?'נִפְתְּרָה ✓':'לִפְתֹּר'}</span>`);t.onclick=()=>familySolve(i);list.appendChild(t);});wrap.appendChild(list);}
@@ -2926,22 +2947,22 @@ function familySolve(i){const c=save.tc[i];setScreen('sTeach','city',()=>teacher
 
 /* ---------- TABLE & FINAL ---------- */
 function showTable(back){setScreen('sTable','mount',back||showMap);const c=masteredCount();
-  $('#hudMid').innerHTML=`<div class="chip">לוּחַ הַכֶּפֶל שֶׁלִּי</div><div class="starcount"><span>${c} / 100</span></div>`;sayNow='כל משבצת נדלקת כשאתה עונה עליה נכון בלי רמז.';
+  $('#hudMid').innerHTML=`<div class="chip">לוּחַ הַכֶּפֶל שֶׁלִּי</div><div class="starcount"><span>${c} / 100</span></div>`;sayNow='כָּל מִשְׁבֶּצֶת נִדְלֶקֶת כְּשֶׁאַתָּה עוֹנֶה עָלֶיהָ נָכוֹן בְּלִי רֶמֶז.';
   const s=$('#sTable');s.innerHTML='';const g=h('div','tgrid');g.appendChild(h('div','hd','×'));for(let b=1;b<=10;b++)g.appendChild(h('div','hd',String(b)));
-  for(let a=1;a<=10;a++){g.appendChild(h('div','hd',String(a)));for(let b=1;b<=10;b++){const v=save.m[a+'x'+b]|0;const cell=h('button','tcell'+(v&1?' m':''),String(a*b)+(v&2?'<i class="dv"></i>':''));cell.style.setProperty('--c',COLORS[a-1]);cell.setAttribute('aria-label',`${a} × ${b}`);cell.onclick=()=>{sfx.pop(a);say(nw(a)+' כפול '+nw(b)+' שווה '+nw(a*b));};g.appendChild(cell);}}
+  for(let a=1;a<=10;a++){g.appendChild(h('div','hd',String(a)));for(let b=1;b<=10;b++){const v=save.m[a+'x'+b]|0;const cell=h('button','tcell'+(v&1?' m':''),String(a*b)+(v&2?'<i class="dv"></i>':''));cell.style.setProperty('--c',COLORS[a-1]);cell.setAttribute('aria-label',`${a} × ${b}`);cell.onclick=()=>{sfx.pop(a);say(nw(a)+' כָּפוּל '+nw(b)+' שָׁוֶה '+nw(a*b));};g.appendChild(cell);}}
   s.append(g,h('div','tlegend',`<span><i></i>כֶּפֶל בְּלִי רֶמֶז</span><span><i class="d"></i>חִלּוּק בְּלִי רֶמֶז</span>`));}
 function showFinal(){setScreen('sFinal','final',showMap);$('#hudMid').innerHTML=`<div class="starcount">${SPR.star}<span>${totalStars()}</span></div>`;
   const date=new Date().toLocaleDateString('he-IL');
   $('#sFinal').innerHTML=`<div class="final"><div class="t1">תְּעוּדָה</div><div class="nm">{{KID_NAME_NIKUD}}</div><div class="rl">אַלּוּף הַחֶשְׁבּוֹן שֶׁל אֶרֶץ הַבְּלוֹקִים</div><div class="fr">${AV()}${PET().s()}${WORLDS.filter(freed).map(w=>GUARD[w.gd]).join('')}</div><div class="cs">${castle(revealedFor(pts()))}</div>
     <div class="statline"><span>${SPR.star}<b>${totalStars()}</b></span><span>${ICON.grid.replace('currentColor','#3a8fc4')}<bdi dir="ltr"><b>${masteredCount()}</b>/100</bdi></span><span>${ICON.cal}<b>${save.days.length}</b> יְמֵי אִמּוּן</span></div>
     <div style="font-size:15px;color:#4a5a66">+ − × : · ${date}</div></div><div class="note">לשמירה: צלמו את המסך</div>`;
-  sfx.win();rain();sayNow='{{KID_NAME}}, אלוף החשבון של ארץ הבלוקים!';}
+  sfx.win();rain();sayNow='{{KID_NAME_NIKUD}}, אַלּוּף הַחֶשְׁבּוֹן שֶׁל אֶרֶץ הַבְּלוֹקִים!';}
 
 updateGems();cloudInit();
 const BUS={};function emit(e,...a){(BUS[e]||[]).forEach(f=>{try{f(...a);}catch(x){console.error(x);}});}
-window.OREN={sfFiles:()=>Object.keys(SF.buf).length>0,sfDemo,partReset,restoreTake:o=>restoreTake(o),/* #4492 the backup import replaces the whole save */evPz,/* #3946 total pause-button time, for round seconds */freed,backTo:()=>{if(backTo){hushSoft();backTo();}},/* #2794 the parent skip chip moves on in a path (the ‹ button goes home) */MERGE,quiet,later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,diagSnap,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,adultOn,adultSet,evFlush,evBuf:()=>EV.buf.slice(),evAttOf:m=>EV.attOf[m]||'',evAttClaim,evSyncOut,evCoach,evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid,st:evStat(),ss:EV.ssOk,landed:EV.landed,err:EV.err};},famNow,paResumeNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,musicLow,say,hush,hushSoft,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famNeed:()=>!!(FAM.need||FAM.dev==='0'),famPull,famHist,famRestore,famReady:()=>!!(FAM.on&&!kidSave&&!FAM.need),dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
+window.OREN={musDemo,sfFiles:()=>Object.keys(SF.buf).length>0,sfDemo,partReset,restoreTake:o=>restoreTake(o),/* #4492 the backup import replaces the whole save */evPz,/* #3946 total pause-button time, for round seconds */freed,backTo:()=>{if(backTo){hushSoft();backTo();}},/* #2794 the parent skip chip moves on in a path (the ‹ button goes home) */MERGE,quiet,later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,diagSnap,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,adultOn,adultSet,evFlush,evBuf:()=>EV.buf.slice(),evAttOf:m=>EV.attOf[m]||'',evAttClaim,evSyncOut,evCoach,evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid,st:evStat(),ss:EV.ssOk,landed:EV.landed,err:EV.err};},famNow,paResumeNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,musicLow,say,hush,hushSoft,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famNeed:()=>!!(FAM.need||FAM.dev==='0'),famPull,famHist,famRestore,famReady:()=>!!(FAM.on&&!kidSave&&!FAM.need),dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
   autoAgain:()=>{AUTO.wait=!!sayNow;AUTO.at=Date.now()-300;},/* #1528 the screen's auto-read check runs again (the friend gave up his claim) */get navBack(){return navBack;},set sayNow(v){sayNow=v;AUTO.gen++;},get sayNow(){return sayNow;},hud:html=>{$('#hudMid').innerHTML=html;document.body.classList.toggle('act',!document.body.classList.contains('inpar')&&/class="chip"/.test(html));},resetAll:keep=>{const snd=save.snd,rst=save.rst;save=blank();save.snd=snd;if(rst)save.rst=Math.max(Date.now(),rst+1);/* #4492 a save that was restored keeps a restore stamp, a higher one: the family copy (older stamp) is ignored at the next sync and the other devices take the reset; without a stamp the restored family copy would take the old save back */Object.assign(save,keep||{});persist();renderStart();},on:(e,f)=>{(BUS[e]=BUS[e]||[]).push(f);},emit,blank};
-window.__oren4={entryWorld,amb,ambSync,MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,SF,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,questionHTML,PVB,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,startTraining,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
+window.__oren4={entryWorld,amb,ambSync,MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,SF,LOOP,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,questionHTML,PVB,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,startTraining,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
 /* #44 a finished task is not reopened */
 window.OREN.on('tlDone',()=>herePut(null));window.OREN.on('levelDone',()=>herePut(null));
 })();

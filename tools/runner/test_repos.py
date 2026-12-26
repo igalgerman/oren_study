@@ -1,4 +1,5 @@
 # #792: three-repo support: python tools/runner/test_repos.py
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg   # #5832: no added projects
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 import json, re, subprocess, sys, textwrap
 from pathlib import Path

@@ -1,6 +1,7 @@
 """#3632: the watchdog ticks that went over their time budget read GitHub live, one call per PR. Inside one loop the open PRs are read ONCE
 (the shared snapshot) and each named tick makes at most a fixed number of gh calls, however many PRs are open.
 Run: python3 tools/runner/test_watchdog_gh_budget.py"""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg   # #5832: no added projects
 import os, re, sys, json, tempfile, pathlib; os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import watchdog as W, runner as R, pr_list, conflicts, mergegap

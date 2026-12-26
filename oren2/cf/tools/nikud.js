@@ -55,9 +55,14 @@ const unmark = n => String(n).replace(/[\u2062\u2064]/g, '');
 const bareOf = w => w.replace(/[\u0591-\u05C7]/g, '');
 /* #6051 the word list as the audit uses it: each part covers a bare word only where it changes what the voice gets.
    cmd: at the start of a text or a sentence (the page, core fullSpell); site: anywhere, the whole word (the server, make_worker.py fxApply).
-   spell never fires on a bare word (its keys have nikud), it only makes a word with that nikud known; check is only a lint (voicecheck.js) and changes nothing. */
-const listed = words => ({ spell: Object.keys(words.spell || {}).map(w => w.normalize('NFC')), cmd: new Set(Object.keys(words.cmd || {})), site: new Set(Object.keys(words.site || {})) });
-const covered = (w, before, list) => list.site.has(w) || (list.cmd.has(w) && /(^\s*|[.!?:]\s*)$/.test(before));
+   spell never fires on a bare word (its keys have nikud), it only makes a word with that nikud known; check is only a lint (voicecheck.js) and changes nothing.
+   #5800 names: a letter or a short form, anywhere (a single letter only where asLetter says it stands for itself). */
+const listed = words => ({ spell: Object.keys(words.spell || {}).map(w => w.normalize('NFC')), cmd: new Set(Object.keys(words.cmd || {})), site: new Set(Object.keys(words.site || {})), names: new Set(Object.keys(words.names || {})) });
+const covered = (w, before, list) => list.site.has(w) || list.names.has(w) || (list.cmd.has(w) && /(^\s*|[.!?:]\s*)$/.test(before));
+/* #5800 a single letter has an entry (its name) only where it stands for the letter itself: alone ("ב", "אוֹ ב"), a final form, after a hyphen (בְּ-ב)
+   or after אות / האות / כל / פעמים. Anywhere else a bare letter is a prefix or a word that lost its nikud. */
+const asLetter = (t, i) => /[ךםןףץ]/.test(t[i]) || /[א-ת\u05B0-\u05BC]-$/.test(t.slice(0, i))
+  || !/^-/.test(t.slice(i + 1)) && (b => (!b || b === 'או') && !/[א-ת\d]/.test(t.slice(i + 1)) || /(^|[^א-ת])(ה?אות|כל|פעמים)$/.test(b))(t.slice(0, i).replace(/[\u0591-\u05BD\u05BF-\u05C7]/g, '').trim());
 /* #6051 true = every letter that needs a sign has one. No sign is needed on: the last letter, a letter before a vav that is its vowel (וּ וֹ),
    a silent alef or a yod after a letter with a vowel (הִיא, עָלֶיךָ), and one half of a doubled vav or yod (שָׁווָה, אַרְקֵייד). A dagesh or a shin dot alone is not a vowel. */
 function pointed(w) {
@@ -93,7 +98,7 @@ function guessed(n, list) {
   const t = unmark(n).replace(/<[^>]+>/g, ' ');
   if (/\b(undefined|null|NaN)\b/.test(t) || /\d/.test(NUM.text(t))) return true;
   for (const { 0: w, index } of t.matchAll(/[א-ת](?:[א-ת\u0591-\u05BD\u05BF\u05C1\u05C2\u05C7]|[׳״](?=[א-ת]))*/g)) {
-    if (/[\u05B0-\u05BC\u05C7]/.test(w) ? !pointed(w) && !list.spell.some(k => w.normalize('NFC').endsWith(k)) : !covered(bareOf(w), bareOf(t.slice(0, index)), list)) return true; }
+    if (/[\u05B0-\u05BC\u05C7]/.test(w) ? !pointed(w) && !list.spell.some(k => w.normalize('NFC').endsWith(k)) : !covered(bareOf(w), bareOf(t.slice(0, index)), list) || (/^[א-ת]$/.test(w) && !asLetter(t, index))) return true; }
   return false;
 }
 /* one baseline line: numbers become # (random questions give new numbers every time) */

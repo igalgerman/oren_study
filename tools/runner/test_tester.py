@@ -61,8 +61,12 @@ class Fake:
     def _raw(self, cmd, env=None): self.calls.append(cmd); return 0, self.out
 import json, restfake
 f = Fake(json.dumps({"comments": [{"body": "TEST: FAIL old", "createdAt": "2026-11-27T09:00:00Z"},
-                                  {"body": "TEST: PASS", "createdAt": "2026-11-27T10:00:00Z"}]}))
-assert T.status(640, run=f, since="2026-11-27T09:30:00Z") == {"state": "done", "line": "TEST: PASS", "body": "TEST: PASS"}
+                                  {"body": "TEST: PASS", "createdAt": "2026-11-27T10:00:00Z"},
+                                  {"body": "TOKENS: input=7 output=2 cache_read=30", "createdAt": "2026-11-27T10:01:00Z"}]}))
+assert T.status(640, run=f, since="2026-11-27T09:30:00Z") == {
+    "state": "done", "line": "TEST: PASS", "body": "TEST: PASS",
+    "comments": ["TEST: PASS", "TOKENS: input=7 output=2 cache_read=30"],
+}
 assert T.status(640, run=f, since="2026-11-27T11:00:00Z")["state"] == "working"
 print("ok status")
 

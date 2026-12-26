@@ -37,7 +37,7 @@ livepanel 90              # #612 three pages through a fake save server: 4 activ
 network 60                # #434 slow network (throttled) + offline (service worker, voice from the device, save after reconnect): ~18 s alone
 english2-desktop 60       # #425 second-tap slow replay (~3 s), #592 leave-round wait (5 s): ~44 s under load
 english2-phone 60         # same file on the phone viewport: ~43 s
-reading 75                # 57 checks (#1000: +10 checks for the parent's own words in the sentence round, 5 page reloads, ~4 s; CI 60 s before the last 3; this PC ~58 s before it, so the line went 60 -> 75): reading mode + #355 stories + #420 story words (card, tap, next-day practice, pregen) + #731 story chapters + the story-3 / story-11 path missions walked (~8 s): ~35 s under load
+reading 75                # #6105 every bank word, sentence and story question (~600 questions, ~2 s) + 57 checks (#1000: +10 checks for the parent's own words in the sentence round, 5 page reloads, ~4 s; CI 60 s before the last 3; this PC ~58 s before it, so the line went 60 -> 75): reading mode + #355 stories + #420 story words (card, tap, next-day practice, pregen) + #731 story chapters + the story-3 / story-11 path missions walked (~8 s): ~35 s under load
 readhelp 60               # #613 the reading-help setting: 29 checks, 3 modes x story + sentence, the 5 options, sync: ~15 s alone
 kidskip 60                # #616 the kid's skip button: 24 checks, quiz + math skips, the limit, the setting, the day view: ~10 s alone
 gaps-desktop 90           # #419 adds the rhymes checks (400 generated questions, voice timing ~5 s, a round of 5): ~38 s alone
@@ -81,8 +81,8 @@ arcade-desktop 140         # #668 air hockey round + #1557 friends tower (~20 s)
 arcade-phone 140           # same on the phone viewport
 walk 100                  # #100 speaker buttons >= 44 px measured inside the activity walk + home + story (~1 s) ; #745 example walker + #356 back arrow (~15 s) + #1083 canary self-test (clip rule, Edge + tablet walk of 2 screens, good and broken clips: ~25 s)
 mcp 60                    # #674 MCP server on the worker: auth/revoke, every tool, writes logged, rate limits (worker + fake KV/D1, no browser): ~2 s
-famdev 60                 # #1614 family devices on the worker: connecting, the switch, the family table, test saves (worker + node:sqlite, no browser): ~2 s
-famconn 75                # #2353 sync failure + recovery record (~14 s more); #1614 family devices, game side: never-synced device, a refused device (no retries, parent notice), sync again when shown (2 pages): ~20 s
+famdev 60                 # #1614 family devices on the worker: connecting, the switch, the family table, test saves (worker + node:sqlite, no browser); #6120 refused writes, failed lookups, a pause and an upload at the same moment: ~2 s
+famconn 75                # #2353 sync failure + recovery record (~14 s more); #1614 family devices, game side: never-synced device, a refused device (no retries, parent notice), sync again when shown (2 pages); #6120 the real page on the real worker, a pause between read and upload (~4 s): ~36 s
 savesafe 120              # #1613 reload, full store, first-read retry, per-field merge round trip, tab close, damaged save: ~50 s
 typekeys 60               # #1666 real key presses (CDP) in the rain game and a lesson, English + Hebrew layout, 27 letters, odd keyboards, focus, overlay freeze, wrong key + #1729 typing course levels 1-11, invite, leave twice, parent day view: ~25 s
 norepeat-desktop 140              # #1618 plays each of the 12 lesson quizzes 4 rounds (again, synced second device, later day): ~70 s
@@ -129,7 +129,7 @@ levelup-desktop 150         # #3394 a synthetic right-and-fast player through ev
 fuzz 90                     # #3601 random-tap fuzz: determinism + clean run + 4 injected-fault builds (~35 s)
 fit 150                      # #5271 every screen at 3 more browser zoom levels (measured at 100% and zoomed) on top of the #3389 window/zoom walk; 104 s in a cloud box
 voice-move 60              # #5789 worker bundle on a fake D1: ~3 s
-leave 60                    # #5928 20 activities x 3 walks (leave, leave after the last round, stay), side by side, each waits out its delayed step: ~25 s
+leave 60                    # #5928 #5959 #6072 47 activities x 3 walks (leave, leave after the last round, stay), side by side on 5 pages, each waits out its delayed step: ~30 s alone in a 4-core cloud box
 resetsync 90                # #5928 a parent reset over two synced devices, four orders: ~30 s
 blindtest 60               # #5759 worker bundle + one headless browser on a local port, fake vendors: ~4 s
 nikud 220                   # #5760 static lists + #6051 five pages side by side on a fake clock (~480 screens, every activity played, building menus, profile): ~72 s alone in a cloud box, more under load
