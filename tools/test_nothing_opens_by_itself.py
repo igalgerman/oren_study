@@ -41,7 +41,9 @@ assert not (TOOLS / "ask").exists(), "#875: tools/ask (the PC question page) is 
 readers = []
 for p in sorted(TOOLS.rglob("*.py")):
     if SKIP_DIRS & set(p.relative_to(TOOLS).parts) or p.name in ("test_owner_script_3303.py", "3303_ask_page_off.py", Path(__file__).name): continue
-    if "ask_page" in p.read_text(encoding="utf-8", errors="replace"): readers.append(p.relative_to(ROOT).as_posix())
+    src = p.read_text(encoding="utf-8", errors="replace")
+    if p == TOOLS / "runner" / "rule_trial.py": src = src.replace('"console_answers", "ask_page", ', "")   # #5907: its SETTINGS list only names the dead key as "not a rule"
+    if "ask_page" in src: readers.append(p.relative_to(ROOT).as_posix())
 assert not readers, "#875: ask_page is read nowhere (the dead config.toml line is left for #3378): " + ", ".join(readers)
 
 # the owner-question code never starts a process of its own with a window (hc run / Popen): it only posts, reads and relays

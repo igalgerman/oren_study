@@ -130,6 +130,7 @@ def _one(role, addr, io, now, r, sent, pats, dlg, appr_s, frozen_s):
 
 def _alert(role, bad, ep, tail, io, now, sent, suffix):
     ep.update(alerted=True, last=now); sent[f"{role}|{bad}"] = now
+    __import__("hygiene_flags").acted("control_health")
     if not io.tg(f"{WHO[role]} ({role}) נתקע: {WHAT[bad]}. צריך לבדוק.{suffix}"): io.log(f"control_health: owner push not sent ({role} {bad})")
     text = f"WATCHDOG (#890): control session {role} is stuck: {bad}{suffix}. Last screen lines:\n" + "\n".join(tail[-3:])
     if io.alarm: io.alarm(role, text)      # #3356: through alerts.py: the orchestrator, the inspector only when it is unreachable (also when the orchestrator is the stuck one)

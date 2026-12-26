@@ -1,7 +1,7 @@
 """#4343 one place for the switches of the task-hygiene parts (Build 1). No model, no owner config file.
-state(name) -> a string from env HYGIENE_<NAME> (upper case, - as _), else .runs/hygiene_flags.json, else the default of FLAGS.
+state(name) -> a string from env HYGIENE_<NAME> (upper case, - as _), else .runs/hygiene_flags.json (a value by name, then a running rule trial, rule_trial.py), else the default of FLAGS.
 on(name) is True unless the state is "off"; log_only(name) is True when the state is "log". A fix flag set to "off" restores today's behaviour."""
-import json, os, sys
+import json, os, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rundir
@@ -37,14 +37,30 @@ FLAGS = {   # name -> default state
 def _runs():
     return rundir.runs()
 
-def state(name, path=None):
+ACTS = "rule_acts.jsonl"     # #5907: one line each time a rule that leaves no other trace acted (rule_trial.py counts them)
+
+def acted(name, now=None, runs=None, key=None):
+    """Never raises. A test (OREN_TEST) that names no folder writes nothing. `key` = the case (a task, a day): a rule asked again and again about one case counts once."""
+    try:
+        if runs is None and os.environ.get("OREN_TEST"): return
+        p = Path(runs or _runs()) / ACTS; p.parent.mkdir(parents=True, exist_ok=True)
+        row = {"rule": name, **({} if key is None else {"key": str(key)})}
+        tail = json.dumps(row)[1:]
+        if key is not None and p.exists() and tail in p.read_text(encoding="utf-8"): return
+        with open(p, "a", encoding="utf-8") as f: f.write(json.dumps({"ts": time.time() if now is None else now, **row}) + "\n")
+    except Exception: pass
+
+def state(name, path=None, now=None):
+    """#5907: a running rule trial (`_trial` {rule, until} in the file, rule_trial.py) reads "off" until it expires; a value set by name wins."""
     if name not in FLAGS: raise KeyError(f"unknown hygiene flag {name!r}")
     v = os.environ.get("HYGIENE_" + name.upper().replace("-", "_"))
     if v: return v.strip().lower()
     try:
         d = json.loads((Path(path) if path else _runs() / "hygiene_flags.json").read_text(encoding="utf-8"))
         if isinstance(d, dict) and isinstance(d.get(name), str): return d[name].strip().lower()
-    except (OSError, ValueError): pass
+        t = d.get("_trial") if isinstance(d, dict) else None
+        if isinstance(t, dict) and t.get("rule") == name and (time.time() if now is None else now) < float(t.get("until") or 0): return "off"
+    except (OSError, ValueError, TypeError): pass
     return FLAGS[name]
 
 def on(name, path=None): return state(name, path) != "off"

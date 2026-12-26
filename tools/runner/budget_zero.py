@@ -133,6 +133,7 @@ def apply(gv: GovernorState, now, target, prev_zero=False, floor=1, on=ON_SHARE,
         if enough: until = min(until, next_day(now))      # #3993: a daily limit: used up today = off for today, tomorrow the share is fresh
         text = text_of(f, target, until, enough, share if enough else None)
         z: BudgetZero = {"until": until, "forecast": f, "target": target, "enough": enough, "text": text, "at": now, "share": share, "since": ((mem or {}).get("since") if same_day((mem or {}).get("since"), now) else None) or now}
+        __import__("hygiene_flags").acted("budget_zero", key=z["since"])
         return {**out, "lanes": 0, "budget_zero": z, "rule": "budget zero", "why": f"budget zero: {text}; {gv.get('why', '')}"}
     except Exception: return gv
 

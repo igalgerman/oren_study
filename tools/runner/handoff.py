@@ -420,7 +420,7 @@ def owner_task_tick(d):
                     ok, why = d["restart"](name, addr, issue)
                     d["log"](f"handoff: {name} at {int(tokens / 1000)}k: " + ("restarted fresh from its progress file" if ok else f"restart failed ({why})"))
                     keep[name] = d["now"]      # restarted: the next try waits for a save after this time
-                    if ok: sent.append(name)
+                    if ok: sent.append(name); __import__("hygiene_flags").acted("handoff_owner_task_restart", runs=Path(d["state_file"]).parent if d.get("state_file") else None)
                     else:      # #5015: a failed restart is recorded once: no more notices for this tab, ONE alarm to the orchestrator (never the owner)
                         del keep[name]; kfail[name] = str(why)
                         try: d.get("alarm") and d["alarm"](f"owner-task tab {name} (#{issue}): the fresh restart at ~{int(tokens / 1000)}k failed ({why}); no more progress-file notices for it. "
@@ -700,6 +700,8 @@ def _tick(d):
     else:
         a.pop("fails", None); a.pop("last_fail", None); a.pop("retry_at", None); a.pop("disabled", None); a.pop("disabled_at", None); a.pop("alarmed", None); a.pop("defers", None); a.pop("defer_alarmed", None)
         event(sf.parent, now, role, "refreshed", secs=round(time.time() - t_start), usage=bool((st.get("_req") or {}).get(role)))
+        for rule, hit in (("handoff_auto", True), ("handoff_overdue_force", force), ("handoff_never_idle", sent_at is not None)):      # #5907
+            if hit: __import__("hygiene_flags").acted(rule, runs=sf.parent)
         mem.pop(role, None); hard_st.pop(role, None); nev_st.pop(role, None); notice_st.pop(role, None); hold_st.pop(role, None)
         msg = f"handoff: refreshed {role} at {int((tokens or 0) / 1000)}k tokens" + (" (usage alarm)" if (st.get("_req") or {}).get(role) else "")   # refresh() already told the inspector (the orchestrator for the inspector)
     try:

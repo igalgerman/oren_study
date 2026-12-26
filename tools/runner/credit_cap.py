@@ -123,7 +123,7 @@ def reserve(cfg, runs, now, pace_state=None, today=None, need=None):
     """-> (reason, token). Reason '' = the run may start and its full budget is now reserved (call release(token) after its ledger row is written)."""
     with _Lock(runs):
         why = skip_reason(cfg, runs, now, pace_state, today, need)
-        if why: return why, None
+        if why: __import__("hygiene_flags").acted("credit_cap.enabled", runs=runs, key=f"{why}-{int(now // 86400)}"); return why, None
         need = float(P.settings(cfg)["max_budget_usd"]) if need is None else float(need)
         tok = f"{os.getpid()}-{time.time_ns()}"; st = _state(runs)
         st["reserved"] = _reserved(st, now) + [[tok, now, need]]; _save(runs, st)
