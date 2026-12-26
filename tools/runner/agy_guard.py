@@ -35,6 +35,16 @@ def refused(d):
     if name == "run_command":
         cmd = args["CommandLine"]
         if not isinstance(cmd, str) or not cmd.strip(): return "", "a command the guard cannot read"
+        home = os.path.realpath(os.path.expanduser("~"))
+        folders = [d.get("cwd")]
+        if "Cwd" in args:
+            folders.append(args["Cwd"])
+        for folder in folders:
+            if not isinstance(folder, str) or "\0" in folder or not os.path.isabs(folder):
+                return cmd, "the call names an invalid or missing working folder"
+            real = os.path.realpath(folder)
+            if SECRET.search(folder) or SECRET.search(real) or inside(home, real):
+                return cmd, "the working folder can expose a secret or a login"
         return cmd, command_stops.command(cmd, SECRET)
     if name not in READ | WRITE: return "", f"the tool {name} is not open to a factory run"
     got = [args[k] for k in PATHS if k in args]

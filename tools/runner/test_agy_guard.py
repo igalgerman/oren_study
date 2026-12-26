@@ -31,6 +31,35 @@ for c in BAD: assert run(c) == "deny", c
 for c in GOOD: assert run(c) == "allow", (c, ask(call("run_command", CommandLine=c)))
 assert all(codex_guard.command(c) for c in BAD if ".gemini" not in c) and not any(codex_guard.command(c) for c in GOOD), "the same rules as the Codex hook"
 
+# Both working-directory fields can make a relative command read a secret.
+agy_login = home / ".gemini/antigravity-cli"
+ssh = home / ".ssh"
+agy_login.mkdir()
+ssh.mkdir()
+(ws / "login-link").symlink_to(agy_login)
+for directory, command in (
+    (agy_login, "cat antigravity-oauth-token"),
+    (ssh, "cat id_x"),
+    (ws / "login-link", "cat antigravity-oauth-token"),
+    (home, "ls"),
+    (home.parent, "ls"),
+    ("/", "ls"),
+    (".gemini/antigravity-cli", "cat antigravity-oauth-token"),
+    ("", "ls"),
+    (None, "ls"),
+):
+    if isinstance(directory, Path):
+        directory = str(directory)
+    top_level = {**call("run_command", CommandLine=command, Cwd=str(ws)), "cwd": directory}
+    override = call("run_command", CommandLine=command, Cwd=directory)
+    for payload in (top_level, override):
+        assert ask(payload)["decision"] == "deny", payload
+
+missing = call("run_command", CommandLine="ls", Cwd=str(ws))
+del missing["cwd"]
+assert ask(missing)["decision"] == "deny", missing
+assert says("run_command", CommandLine="ls", Cwd=str(ws)) == "allow"
+
 # the file tools, under the documented and the real names, with every path key
 for t, k in (("write_file", "Path"), ("edit_file", "Path"), ("write_to_file", "TargetFile"), ("replace_file_content", "TargetFile"), ("multi_replace_file_content", "TargetFile")):
     assert says(t, **{k: str(ws / "a/b.txt"), "Content": "see ~/.ssh"}) == "allow" and says(t, **{k: "a.txt"}) == "allow", t
