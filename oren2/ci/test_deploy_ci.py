@@ -542,6 +542,19 @@ ok_, lines = d.isolation(PU, LU, env, budget=2, step=0); assert ok_ and all("FAI
 assert CF.get("sqls") and all("at>=?" in q and "sid=?" in q and len(p) == 2 and p[1] > 10 ** 12 for q, p in CF["sqls"]), CF.get("sqls")   # #3419: counted with an index (at as well as sid)
 assert not LIVE["saves"] and not PREV["saves"], "the test save is removed again from the preview"
 assert not CF["d1"].get("id1") and CF["d1"].get("idB"), "the log write reached only the preview database"
+# The shared preview config can briefly lose its DB binding during another PR's PATCH.
+_real_cf = d._cf
+_configs = iter([cfg("id1", "kvprod", "", "kvB"), cfg("id1", "kvprod", "idB", "kvB")])
+def _cf_during_preview_patch(path, *args, **kwargs):
+    if path == "/pages/projects/oren-game":
+        return {"result": next(_configs)}
+    return _real_cf(path, *args, **kwargs)
+try:
+    d._cf = _cf_during_preview_patch
+    ok_, lines = d.isolation(PU, LU, env, budget=2, step=0)
+    assert ok_ and any(l.startswith("ok log") for l in lines), lines
+finally:
+    d._cf = _real_cf
 SHARE["same"] = True                                                         # the preview wrote to the live database
 ok_, lines = d.isolation(PU, LU, env, budget=2, step=0); assert not ok_ and any("save" in l and "FAIL" in l for l in lines) and any("log" in l and "live log" in l and "FAIL" in l for l in lines), lines
 assert not any("id1" in l or "idB" in l for l in lines), "no database id in the output"
@@ -561,7 +574,7 @@ ok_, lines = d.isolation(PU, LU, env, budget=0.3, step=0.05); assert not ok_ and
 SHARE["d1err"] = ""
 # the log row lands nowhere (preview config points elsewhere): no proof = FAIL; unreadable config = FAIL; no token = skipped (the save leg still decides)
 CF["projects"] = {"oren-game": cfg("id1", "kvprod", "idX", "kvB")}; ok_, lines = d.isolation(PU, LU, env, budget=2, step=0); assert not ok_ and any("proves nothing" in l for l in lines), lines
-CF["projects"] = {}; ok_, lines = d.isolation(PU, LU, env, budget=2, step=0); assert not ok_, lines
+CF["projects"] = {}; ok_, lines = d.isolation(PU, LU, env, budget=0, step=0.01); assert not ok_ and any("database id could not be read" in l for l in lines), lines
 CF["projects"] = {"oren-game": cfg("id1", "kvprod", "idB", "kvB")}
 ok_, lines = d.isolation(PU, LU, dict(env, CLOUDFLARE_API_TOKEN=""), budget=2, step=0); assert ok_ and any("log" in l and "skipped" in l for l in lines), lines
 ok_, lines = d.isolation("http://127.0.0.1:1", LU, env, budget=0.2, step=0.05); assert not ok_, lines   # a preview that cannot be reached proves nothing: fail
