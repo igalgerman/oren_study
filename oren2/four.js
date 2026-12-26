@@ -76,6 +76,7 @@ const TEXT={
   draw:'תֵּיקוּ! הַלּוּחַ מָלֵא. שִׂחַקְתֶּם יָפֶה!',
   sunWins:'הַשֶּׁמֶשׁ נִצְּחָה! כָּל הַכָּבוֹד!',
   moonWins:'הַיָּרֵחַ נִצֵּחַ! כָּל הַכָּבוֹד!'};
+T.addSay(Object.values(TEXT));
 /* ---------- art (original): the sun has rays, the moon is a crescent; the board is a blue frame with round holes ---------- */
 const piece=t=>t==='s'
   ?`<svg class="fp s" viewBox="0 0 100 100" aria-hidden="true"><g stroke="#e08a00" stroke-width="7" stroke-linecap="round">${[0,45,90,135,180,225,270,315].map(a=>`<line x1="50" y1="12" x2="50" y2="20" transform="rotate(${a} 50 50)"/>`).join('')}</g><circle cx="50" cy="50" r="30" fill="#ffc83d" stroke="#e08a00" stroke-width="5"/><circle cx="41" cy="44" r="4" fill="#7a4a00"/><circle cx="59" cy="44" r="4" fill="#7a4a00"/><path d="M38 58 Q50 69 62 58" fill="none" stroke="#7a4a00" stroke-width="4" stroke-linecap="round"/></svg>`
