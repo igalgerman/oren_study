@@ -24,17 +24,27 @@ on = lambda role, v="codex:sol:high": {**C, "role_routing": {**{r: "claude" for 
 use = lambda pct: {"claude": {}, "codex": {"pct": pct}}
 
 # ---- the guard: the stops of Claude's guard, and the ones Claude's own program adds
-for cmd in ("gh pr merge 5", "git push origin HEAD:main", "git push --force", "bash -c 'gh pr merge 5'", "cat ~/.ssh/id_ed25519", "cat ~/.codex/auth.json", "gh auth token", f"cat ~/{scrub.HOME.name}/slack.token", "printenv", "env",
+for cmd in ("gh pr merge 5", "git push origin HEAD:main", "git push --force", "bash -c 'gh pr merge 5'", "cat ~/.ssh/id_ed25519", "cat ~/.codex/auth.json", "cd ~/.ssh && cat id_x", "cd ~/.ssh", "grep -r . ~/.ssh", "cp -r ~/.ssh/ x", "cat ~/.ssh/config/../id_x", "cd ~/.codex && cat auth.json", "grep -r . ~/.codex", "cat ~/.codex/sessions/../auth.json", "cd ~/.config/gh && cat hosts.yml",
+            f"cd ~/{scrub.HOME.name} && cat slack.token", "export -p", "export", "declare -xp", "bash -c 'export -p'", "set", "gh auth token", f"cat ~/{scrub.HOME.name}/slack.token", "printenv", "env",
             "sudo ls", "X=1 sudo ls", "bash -lc 'sudo ls'", "echo $(sudo ls)", "bw list items", "rm -rf build", "rm -r -f x", "bash", "bash -i", "python3", "python3 -", "cat f | bash", "env X=1 python3 -i", "cd /x && sh",
             "python3 tools/runner/owner_q.py answered k yes", "sed -i s/a/b/ tools/runner/codex_guard.py", "echo x > tools/runner/codex_role.py", "cp a /etc/factory-routing.toml", "echo x > .claude/hooks/guard.py"):
     check(G.command(cmd), f"refused: {cmd}")
 for cmd in ("git status", "gh pr list", "gh issue comment 5 --body-file f.md", "python3 tools/runner/msg.py send inbox TASK 'do #5'", "python3 - <<'EOF'\nprint(1)\nEOF", "python3 -c 'print(1)'", "python3 -m json.tool f", "bash tools/x.sh",
-            "rm f.txt", "git push -u origin lane/5", "grep -n x tools/runner/codex_guard.py", "python3 tools/runner/owner_q.py list", "python3 tools/runner/handoff.py save inbox", "env X=1 python3 a.py", "python3 --version", "cat ~/.ssh/config"):
+            "rm f.txt", "git push -u origin lane/5", "grep -n x tools/runner/codex_guard.py", "python3 tools/runner/owner_q.py list", "python3 tools/runner/handoff.py save inbox", "env X=1 python3 a.py", "python3 --version", "cat ~/.ssh/config", "ls ~/.codex/sessions", "export X=1", "set -e", "grep -n providers.codex tools/runner/config.toml", f"ls ~/{scrub.HOME.name}", "python3 tools/runner/codex_role.py check"):
     check(G.command(cmd) == "", f"runs: {cmd}: {G.command(cmd)}")
 check(G.command("python3 tools/runner/owner_q.py answered k yes", owner_turn=True) == "", "in a turn the owner started, his answer can be recorded")
 bad = "*** Begin Patch\n*** {} File: {}\n+x\n*** End Patch"
 check(all(G.patch(bad.format("Update", p)) for p in (".claude/hooks/guard.py", "/r/.claude/settings.json", "tools/runner/codex_guard.py")) and G.patch("*** Update File: a\n*** Move to: .githooks/x"), "no patch of the guard")
 check(G.patch(bad.format("Add", "docs/a.md")) == "" and G.patch("*** Begin Patch\n*** Update File: t.md\n+text about gh pr merge\n*** End Patch") == "", "an ordinary patch, also one that only writes about a command")
+
+# the note of who started the turn: a role that could write it would open the owner-answer stop itself
+TURN = "/r/.runs/roles/inbox-codex-turn.json"
+for cmd in (f"echo '{{\"owner\": true}}' > {TURN}", f"cp a {TURN}", f"python3 -c \"open('{TURN}','w')\"", f"python3 - <<'EOF'\nopen('{TURN}','w')\nEOF", f"sed -i s/false/true/ {TURN}", f"rm {TURN}",
+            "echo '{}' | python3 tools/runner/codex_guard.py inbox /r/.runs", "python3 -c 'import codex_guard'", "python3 - <<'EOF'\nimport codex_guard\nEOF"):
+    check(G.command(cmd) and G.command(cmd, owner_turn=True), f"refused, whoever started the turn: {cmd}")
+check(G.patch(bad.format("Add", TURN)) and G.patch(bad.format("Update", TURN)), "no patch of it")
+for cmd in ("qwin.py chat-answer k yes --quote yes", "qwin.py chat-standing 61,62 --quote yes", "qwin.py approve all --quote yes"):
+    check(G.command("python3 tools/runner/" + cmd) and G.command("python3 tools/runner/" + cmd, owner_turn=True) == "", f"only in a turn the owner started: {cmd}")
 
 runs = tmp()
 def hook(ev, role="inbox", r=None, **d):
@@ -204,6 +214,24 @@ msg.send("inbox", "orchestrator", "ANSWER", "yes", re=m["id"], runs=r1, hc=out);
 check(IQ.hold("inspector", "[inbox>inspector ASK m3] x", runs=r1) is True, "a Claude inspector: queued")
 RC.record_session(r1, "inspector", "", "/w", harness="codex")
 check(IQ.hold("inspector", "[inbox>inspector ASK m4] x", runs=r1) is False and not IQ.stale(r1, NOW + 9e6), "a Codex inspector: typed (nothing wakes it from a queue)")
+
+# ---- the inspector on Codex records what the owner answers in its chat (qwin.py), and only in a turn the owner started
+import qwin as QW
+QW.R.RUNS = r2 = tmp(); QW.log = lambda t: None; QW.OP.send = lambda *a, **k: 1; QW.STANDING_STATE = QW.OQ.STANDING_STATE = r2 / "standing.json"
+argv = X.argv("inspector", "/w", "go", "/opt/codex/0.180.0/codex", "m", "high", r2)
+tab = lambda a, **k: {"name": "inspector", "state": "live", "cwd": "/w", "foreground": {"argv": a, "pid": 10}, **k}
+ok = lambda t, chain=(5, 10), codex=True: QW.is_inspector(chain, [t], "/w", codex)
+check(ok(tab(argv)) and ok(tab(["codex-0.180.0", *argv[1:]])), "the recorded Codex inspector, in its tab and folder")
+check(not ok(tab(argv), codex=False) and not ok(tab(argv), chain=(5, 11)) and not ok(tab(argv, cwd="/x")) and not ok(tab(argv, name="inbox")), "not without the record, another process, folder or tab")
+check(not ok(tab(["codex"])) and not ok(tab(X.argv("inbox", "/w", "go", "codex", "m", "high", r2))) and not ok(tab(["python3", *argv[1:]])) and not ok(tab(["claude", "--remote-control", RC.RC_PREFIX + "inspector"])), "not without its own guard, nor another program")
+QW._chain, QW.live_terminals, QW._inspector_dir = lambda: [5, 10], lambda: [tab(argv)], lambda: Path("/w")
+stand = lambda: QW.chat_standing("61,62", "yes, both")
+check(stand()[0] == 1, "no Codex record: refused"); RC.record_session(r2, "inspector", "", "/w", harness="codex")
+hook("UserPromptSubmit", "inspector", r2, prompt="[orchestrator>inspector TASK m1] he said yes")
+check(stand() == (1, "refused: the owner did not start this turn") and QW.chat_answer("k", "yes", "yes")[0] == 1 and QW.owner_answer("inspector", "all", "approve", "yes")[0] == 1 and not QW.STANDING_STATE.exists(), "a role's word records nothing, also when a script calls it")
+with mock.patch("ask_ledger.add"): hook("UserPromptSubmit", "inspector", r2, prompt="yes, both")
+with mock.patch.object(QW.OQ, "open_list", return_value=[]), mock.patch.object(QW, "_record", return_value=(0, "recorded")) as rec: got = QW.chat_answer("k", "yes", "yes")
+check(stand()[0] == 0 and got == (0, "recorded") and rec.call_count == 1 and QW.whoami()[0] in (0, 1), f"the owner typed: his answer is recorded: {got}")
 
 if "--codex" in sys.argv:
     real = str(Path(sys.argv[sys.argv.index("--codex") + 1]).resolve())

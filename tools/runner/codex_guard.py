@@ -14,10 +14,11 @@ import guard, scrub
 
 LATE_S = 8      # under the hook's own time limit (codex_role.HOOK_S)
 FINAL = "This block is final: do not look for another way. Stop this step, say so in one line and carry on with other work."
-SECRET = re.compile(r"\.ssh/(?!config\b|known_hosts\b)|\.credentials|\.codex/auth\.json|\bgh/hosts\.yml|\.git-credentials|\.netrc\b|/proc/[^\s/]+/environ|\bgh\s+auth\s+(token|status\b.*(-t\b|--show-token))"
-                    rf"|{re.escape(scrub.HOME.name)}/[^\s'\"]*(key|token|secret|\.pem)", re.I)      # the private data folder
-ANSWER = re.compile(r"\bowner_q\b.*\b(answered|record_answer)\b", re.S)      # recording the owner's answer opens a gate
-OWN = re.compile(r"codex_guard|codex_role|factory-routing")                 # this guard, its launcher, the owner's switch
+# a login folder counts by its name alone (`cd ~/.ssh && cat x`, `grep -r . ~/.ssh`); only its harmless files are open
+SECRET = re.compile(r"(?<!\w)\.ssh(?![\w-])(?!/(?:config|known_hosts)(?![\w./-]))|\.credentials|(?<!\w)\.codex(?![\w-])(?!/(?:sessions|config\.toml)(?![\w-]|/\.\.))|\bauth\.json\b|\.config/gh(?![\w-])|\bhosts\.yml\b|\.git-credentials|\.netrc\b|/proc/[^\s/]+/environ|\bgh\s+auth\s+(token|status\b.*(-t\b|--show-token))"
+                    rf"|{re.escape(scrub.HOME.name)}/[^\s'\"]*(key|token|secret|\.pem)|\bcd\s[^\n;&|]*{re.escape(scrub.HOME.name)}\b[^\n]*(key|token|secret|\.pem)", re.I)      # the private data folder
+ANSWER = re.compile(r"\bowner_q\b.*\b(answered|record_answer)\b|\bqwin\b.*\b(chat[-_]answer|chat[-_]standing|approve|owner_answer)\b", re.S)      # recording the owner's answer opens a gate
+OWN = re.compile(r"codex_guard|codex_role|factory-routing|codex-turn")      # this guard, its launcher, the owner's switch, the note of who started the turn (_turn)
 READERS = {"cat", "grep", "rg", "head", "tail", "less", "wc", "ls", "diff", "git", "python3", "python"}
 DENIED = {"sudo", "su", "doas", "pkexec", "runuser", "setpriv", "bw", "secret-tool", "pass", "keyctl", "printenv", "shred"}
 TOOLS = {"update_plan", "view_image"}      # besides commands and patches; any other tool is refused by name
@@ -33,6 +34,7 @@ def command(cmd, owner_turn=False):
     if why := guard.check(cmd): return why
     if SECRET.search(cmd): return "reading a secret or a login"
     if ANSWER.search(cmd) and not owner_turn: return "recording an owner answer in a turn the owner did not start"
+    if "codex-turn" in cmd: return "the note of who started this turn belongs to the guard"      # anywhere, also inside a script or a heredoc
     text = re.sub(r"\$\(|<\(|>\(|[()`]", ";", guard._no_heredocs(cmd))
     for tok in guard.segments(text):
         i = 0
@@ -44,6 +46,8 @@ def command(cmd, owner_turn=False):
             continue
         b, rest = guard.base(tok[i]), tok[i + 1:]
         if _bare(tok, i): return f"a bare {b}: what is typed into it is not checked. Give it a script, -c, or a heredoc"
+        if b in ("export", "declare", "typeset", "set") and all(re.fullmatch(r"-[pxg]+", a) for a in rest): return f"{b} shows the whole environment"
+        if guard.INTERP.fullmatch(b) and (any("codex_guard" in t for t in rest) or "codex_guard" in cmd and any("<<" in t for t in rest)): return "running the Codex guard by hand (it notes who started the turn)"
         if b == "rm" and any(re.fullmatch(r"-[a-zA-Z]*[rR][a-zA-Z]*|--recursive", a) for a in rest): return "deleting a whole folder"
         if b in guard.SHELLS:
             k = next((k for k, a in enumerate(rest) if re.fullmatch(r"-[a-zA-Z]*c", a)), None)

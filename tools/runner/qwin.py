@@ -227,16 +227,21 @@ def _term_cwd(t):
     fg = t.get("foreground") if isinstance(t.get("foreground"), dict) else {}
     return t.get("cwd") or fg.get("cwd") or ""
 
-def is_inspector(chain_pids, terminals, inspector_dir):
+def is_inspector(chain_pids, terminals, inspector_dir, codex=False):
     """Pure (#803): True only when exactly ONE live terminal has the control role inspector, its foreground is `claude` with
     `--remote-control oren-inspector` in the inspector folder, and that claude pid is in the caller's parent chain.
+    #6177 codex = the inspector's recorded session is a Codex one: the foreground is `codex`, started with the inspector's own guard (codex_guard.py) on.
     terminals None (herdr unreadable) or anything else -> False."""
     if not terminals: return False
     ins = [t for t in terminals if t.get("state", "live") == "live" and recover.control_role(t) == "inspector"]
     if len(ins) != 1: return False
     t = ins[0]; a = recover._argv(t)
-    if not a or not re.match(r"claude(\.exe|\.cmd)?$", re.split(r"[\\/]", a[0])[-1].lower()): return False
-    if not any(x == "--remote-control" and re.fullmatch(re.escape(recover.RC_PREFIX) + r"inspector(-\d{4}-\d{4})?", a[i + 1]) for i, x in enumerate(a[:-1])): return False
+    if not a: return False
+    exe = re.split(r"[\\/]", a[0])[-1].lower()
+    if codex:
+        if not re.fullmatch(r"codex(-\d[\w.-]*)?", exe) or not re.search(r"hooks\.PreToolUse=\S*command=\S.*?/codex_guard\.py'? inspector ", " ".join(a)): return False
+    elif not re.match(r"claude(\.exe|\.cmd)?$", exe): return False
+    elif not any(x == "--remote-control" and re.fullmatch(re.escape(recover.RC_PREFIX) + r"inspector(-\d{4}-\d{4})?", a[i + 1]) for i, x in enumerate(a[:-1])): return False
     if _norm(_term_cwd(t)) != _norm(inspector_dir): return False
     pid = _term_pid(t)
     return bool(pid) and pid in set(chain_pids or [])
@@ -321,6 +326,16 @@ def live_terminals():
 
 def _inspector_dir(): return Path(R.MAIN_CHECKOUT).parent
 def _chain(): return chain_pids()
+def _on_codex(): import codex_role; return codex_role.on_codex("inspector", R.RUNS)
+
+def _not_inspector():
+    """Why the caller may not record an answer of the owner's chat ('' = it may): it is not the live inspector, or (#6177) it is one on Codex in a turn the owner did not start."""
+    codex = _on_codex()
+    if not is_inspector(_chain(), live_terminals(), _inspector_dir(), codex): refuse("the caller is not the inspector"); return "refused: not the inspector"
+    if codex:
+        import codex_guard
+        if not codex_guard.owner_turn("inspector", R.RUNS): log("chat-answer REFUSED: the owner did not start this turn"); return "refused: the owner did not start this turn"
+    return ""
 
 def whoami():
     """#907 read-only self-test: the caller's parent chain, the inspector terminal herdr shows, and the verdict chat-answer
@@ -332,7 +347,7 @@ def whoami():
     lines.append("herdr: unreadable" if ts is None else "inspector terminals: " + (", ".join(
         f"{t.get('address') or t.get('name')} pid {_term_pid(t)} cwd {_term_cwd(t)}" for t in ins) or "none"))
     lines.append(f"inspector folder: {d}")
-    ok = is_inspector([p for p, _ in chain], ts, d)
+    ok = is_inspector([p for p, _ in chain], ts, d, _on_codex())
     lines.append("verdict: INSPECTOR (chat-answer would run)" if ok else "verdict: NOT the inspector (chat-answer would refuse)")
     return (0 if ok else 1), "\n".join(lines)
 
@@ -357,7 +372,7 @@ def chat_answer(keys, text, quote):
 def _chat_answer(keys, text, quote):
     if not (quote or "").strip(): return 2, "--quote is required (1-500 characters: the owner's exact words)"
     if not keys: return 2, "a question key is required"
-    if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return 1, "refused: not the inspector"
+    if no := _not_inspector(): return 1, no
     rc, out, ql = 0, [], OQ.open_list()                   # #4959: one read (or cache hit) for all the keys
     for k in keys:
         r = _record(k, text, quote, "inspector-chat", ql)
@@ -428,7 +443,7 @@ def owner_answer(channel, ref, text, quote, verified=False):
     quote = R.redact((quote or "").strip())
     if not quote or len(quote) > 500: return 2, "the owner's exact words are required (1-500 characters)"
     if channel == "inspector":
-        if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return 1, "refused: not the inspector"
+        if no := _not_inspector(): return 1, no
     elif not verified: return 1, f"refused: the {channel} caller did not verify the words are the owner's"
     with R.ghcache.quick(FG_BUDGET_S), OQ.cache_age(CACHE_OK_S): return _owner_answer(channel, ref, text, quote)     # #4959: GitHub posts wait for the watchdog
 
@@ -519,7 +534,7 @@ def chat_standing(issues, quote, mode=""):
     nums = [int(x) for x in re.findall(r"\d+", issues or "")] if re.fullmatch(r"[\s#,\d]+", issues or "") else []
     if not nums: return 2, "issue numbers are required, like 61,62"
     if not quote or len(quote) > 500: return 2, "--quote is required (1-500 characters: the owner's exact words)"
-    if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return 1, "refused: not the inspector"
+    if no := _not_inspector(): return 1, no
     recs = OQ.local_standing()
     recs.append({"issues": sorted(set(nums)), "quote": quote, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **({"revoked": True} if mode == "revoke" else {})})
     if mode == "revoke":                                 # a revoke closes every earlier record that names one of these issues: the list keeps no stale approval
