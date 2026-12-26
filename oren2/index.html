@@ -1383,7 +1383,7 @@ function partSync(o){const mine=save.rsp||{},his=o.rsp&&typeof o.rsp==='object'?
 /* #6161 the maths review list (save.rq): a question answered right leaves a removal stamp in save.rqx (a short hash of its key -> time), a miss puts its time on the entry (x.t).
    Per question the newer of the two wins in a merge, so an older copy never brings a removed question back. An entry with no time (an older save) stays unless its question has a stamp. */
 const RQX=120;/* the newest stamps kept: twice the longest list (60) */
-const rqId=q=>{let a=5381,b=52711;const k=qkey(q);for(let i=0;i<k.length;i++){const c=k.charCodeAt(i);a=Math.imul(a,33)^c;b=Math.imul(b,31)+c;}return (a>>>0).toString(36)+(b>>>0).toString(36);};
+const rqId=q=>evHash(qkey(q));
 const rqGone=q=>+(save.rqx||{})[rqId(q)]||0;
 function rqxTrim(){const e=Object.entries(save.rqx);if(e.length>RQX)save.rqx=Object.fromEntries(e.sort((a,b)=>b[1]-a[1]).slice(0,RQX));}
 function rqMerge(o){const m=save.rqx=save.rqx||{},at={},out=[],has=new Set();
