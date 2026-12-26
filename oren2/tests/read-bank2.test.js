@@ -425,7 +425,6 @@ async function browser() {
     'הוא לא גר במים.': { yes: ['dog', 'bird'], no: ['fish'] },
     'יש לו ארבע רגלים.': { yes: ['dog'], no: ['bird', 'fish'] },
     'הוא אומר הב הב.': { yes: ['dog'], no: ['bird', 'fish'] },
-    'הוא ער בלילה.': { yes: ['cat', 'owl'], no: [] },
     'הוא לא גר בים.': { yes: ['cat', 'owl'], no: ['whale'] },
     'יש לו כנפיים.': { yes: ['owl'], no: ['cat', 'whale'] },
     'הוא אומר הו הו.': { yes: ['owl'], no: ['cat', 'whale'] },
@@ -435,9 +434,11 @@ async function browser() {
     'הוא לא שוחה.': { yes: ['owl'], no: ['fish'] },
     'הוא לא הולך לאט.': { yes: ['owl'], no: ['turtle'] },
     'הוא טס בשמים.': { yes: ['owl'], no: ['fish', 'turtle'] } };
+  const unusedFacts = new Set(Object.keys(FACTS));
   for (const c of Dt.cases) {
     const left = new Set(c.opts);
     for (const x of c.clues) {
+      unusedFacts.delete(x.p);
       const f = FACTS[x.p]; if (!f) { chk(false, c.id + ': no facts for the clue ' + x.p); continue; }
       chk(tok(x.t).length === tok(x.p).length && tok(x.t).every((w, i) => !plainOK(w, tok(x.p)[i])), c.id + ': the nikud and the plain text differ: ' + x.p);
       chk(f.yes.includes(c.opts[c.ans]), c.id + ': the clue is not surely true for the answer: ' + x.p);
@@ -447,6 +448,8 @@ async function browser() {
     chk(left.size === 1 && left.has(c.opts[c.ans]), c.id + ': after the 3 clues left: ' + [...left]);
   }
   flush('#5961 every clue surely rules out what it says, after the 3 clues only the answer is left');
+  for (const clue of unusedFacts) chk(false, 'unused facts for the clue ' + clue);
+  flush('#5961 every facts row is used by a case');
   const spoken = R.speakList();
   for (const c of Dt.cases) c.clues.forEach(x => chk(spoken.includes(x.t), x.p));
   flush('#5961 every clue is in the list the audio is made from after a deploy');

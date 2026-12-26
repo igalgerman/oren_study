@@ -44,6 +44,24 @@ def apply(path=None, log=print):
     path.write_text(new, encoding="utf-8")
     return True
 
+_said_none = False
+def play(which, mci=None, log=print):
+    """#5303: play blocked.mp3 or done.mp3 now, with Windows' own player (no window, no program started). True = played.
+    For the server's sessions (tools/move/window.py); a session of this machine gets its sound from herdr. Not Windows: nothing, one line in the log."""
+    global _said_none
+    if mci is None:
+        if os.name != "nt":
+            if not _said_none: _said_none = True; log("sounds: only a Windows PC plays the server's sounds")
+            return False
+        import ctypes
+        mci = lambda command: ctypes.windll.winmm.mciSendStringW(command, None, 0, None)
+    rc = mci(f'open "{SOUNDS / (which + ".mp3")}" type mpegvideo alias factory_sound')
+    if rc: log(f"sounds: {which} was not played (Windows error {rc})"); return False
+    try: rc = mci("play factory_sound wait")
+    finally: mci("close factory_sound")
+    if rc: log(f"sounds: {which} was not played (Windows error {rc})")
+    return not rc
+
 if __name__ == "__main__":
     p = Path(sys.argv[1]) if len(sys.argv) > 1 else config_path()
     print(("updated " if apply(p) else "already set ") + str(p))

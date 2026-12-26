@@ -11,37 +11,69 @@ except RuntimeError as e: sys.exit('build stopped: '+str(e))
 idx=(d/'core.html').read_text(encoding='utf-8')
 css=(d/'talents.css').read_text(encoding='utf-8')
 js=(d/'talents.js').read_text(encoding='utf-8')
+
+
+def require_token(source, token):
+    if token not in source:
+        sys.exit(f'build stopped: missing replace token {token}')
+    return source.index(token)
+
+
+def replace_token(source, token, value):
+    require_token(source, token)
+    return source.replace(token, value)
+
+
+def read_required(name):
+    path = d / name
+    if not path.is_file():
+        sys.exit(f'build stopped: missing {name}')
+    return path.read_text(encoding='utf-8')
+
+
+# The panel token is required in both scripts that use the catalog.
+require_token(js,'/*PA_PANEL*/{}')
 for extra in ['arcade','runner','jump','invent','trip','airhockey','pinball','chase','reading','health','story','friend','trio','ship','garden','bag','moments','build','lessoncard','know','gaps','read-bank2','music2','chess','checkers','backgammon','four','explore2','english2','think-bank','think','learn','shop','bridge','pizza','place','arrays','fractions','help','topic','goals','daylog','pday','again','shots','wire','trials']:
-    if (d/(extra+'.css')).exists(): css+='\n'+(d/(extra+'.css')).read_text(encoding='utf-8')
-    if (d/(extra+'.js')).exists(): js+='\n'+(d/(extra+'.js')).read_text(encoding='utf-8')
+    style, script = d / (extra + '.css'), d / (extra + '.js')
+    if not style.is_file() and not script.is_file():
+        sys.exit(f'build stopped: missing pack {extra} (expected {extra}.js or {extra}.css)')
+    if style.is_file(): css += '\n' + style.read_text(encoding='utf-8')
+    if script.is_file():
+        pack_js = script.read_text(encoding='utf-8')
+        if extra == 'health':
+            require_token(pack_js,'/*PA_PANEL*/{}')
+        js += '\n' + pack_js
 # #1082 the trial registry (oren2/trials.json: id, start, days only) goes into trials.js at its token
-trials=json.loads((d/'trials.json').read_text(encoding='utf-8'))['trials'] if (d/'trials.json').exists() else []
+trials=json.loads(read_required('trials.json'))['trials']
 trials=[{k:t[k] for k in ('id','start','days')} for t in trials]
 # #2397 the parent panel's log labels come from the one typed catalog (parent_actions.json)
 import pa_catalog
-js=js.replace('/*PA_LABELS*/{}',json.dumps(pa_catalog.panel_labels(),ensure_ascii=False,separators=(',',':')))
+js=replace_token(js,'/*PA_LABELS*/{}',json.dumps(pa_catalog.panel_labels(),ensure_ascii=False,separators=(',',':')))
 _pab=json.dumps({k:e.get('buttons',{}) for k,e in pa_catalog.DATA['panel_actions'].items()},ensure_ascii=False,separators=(',',':'))
-js=js.replace('/*PA_PANEL*/{}',_pab)
-js=js.replace('/*TRIALS*/[]',json.dumps(trials,separators=(',',':')))
+js=replace_token(js,'/*PA_PANEL*/{}',_pab)
+js=replace_token(js,'/*TRIALS*/[]',json.dumps(trials,separators=(',',':')))
 # #5760 the client spelling rules read their words from the one list
-_vw=json.loads((d/'voice-words.json').read_text(encoding='utf-8'))
+_vw=json.loads(read_required('voice-words.json'))
 for _tok,_key in (('/*VOICE_SPELL*/{}','spell'),('/*VOICE_CMD*/{}','cmd')):
-    assert _tok in idx, _tok
-    idx=idx.replace(_tok,json.dumps(_vw[_key],ensure_ascii=False,separators=(',',':')))
+    idx=replace_token(idx,_tok,json.dumps(_vw[_key],ensure_ascii=False,separators=(',',':')))
 assert '</script' not in js and '</style' not in css
+# #5765 numbers.js goes into the core before its first use (nw, fullSpell)
+nb=read_required('numbers.js')
+i0,i1=require_token(idx,'/*NUMBERS*/'),require_token(idx,'/*/NUMBERS*/')
+idx=idx[:i0]+'/*NUMBERS*/'+chr(10)+nb+idx[i1:]
 # gaps-math goes into the core before WORLDS (it needs the core's own helpers)
 if (d/'gaps-math.js').exists():
     gm=(d/'gaps-math.js').read_text(encoding='utf-8')
-    i0,i1=idx.index('/*GAPSMATH*/'),idx.index('/*/GAPSMATH*/')
+    i0,i1=require_token(idx,'/*GAPSMATH*/'),require_token(idx,'/*/GAPSMATH*/')
     idx=idx[:i0]+'/*GAPSMATH*/'+chr(10)+gm+chr(10)+idx[i1:]
 a,b='<!--TALENTS-->','<!--/TALENTS-->'
-i,j=idx.index(a),idx.index(b)
+i,j=require_token(idx,a),require_token(idx,b)
 idx=idx[:i+len(a)]+'\n<style>\n'+css+'</style>\n<script>\n'+js+'\n</script>\n'+idx[j:]
 # #1456 build id: 7 hex of the page source BEFORE the kid-name fill (a preview and the live site of the same sources get the same id).
 # Filled only in a deploy build: the real name, or BUILD_ID=1 (cf/tools/deploy.sh, also for PR previews). The committed dummy copies
 # keep @@BUILD@@ (the page then shows no id and logs ver 'dev'), else every merge of main into a lane conflicts on that line (#1447).
 idx=idx.replace(chr(13),'')
-if KIND=='real' or os.environ.get('BUILD_ID')=='1': idx=idx.replace('@@BUILD@@',hashlib.sha256(idx.encode('utf-8')).hexdigest()[:7])
+if KIND=='real' or os.environ.get('BUILD_ID')=='1': idx=replace_token(idx,'@@BUILD@@',hashlib.sha256(idx.encode('utf-8')).hexdigest()[:7])
 idx=kidname.fill(idx,FORMS)
 
 # #791 guard: index.html is an output. Unchanged since the last build (stamp) or since the commit = fine; else it was edited by hand.

@@ -80,7 +80,7 @@ const shot = async (page, name) => { if (!process.env.SHOTS) return; fs.mkdirSyn
   ok(hx.st.some(x => /^קֹדֶם הָאֲחָדוֹת/.test(x)) && !hx.st.some(x => /^אַחַר כָּךְ/.test(x)), '43 + 5: no tens line, so the ones line starts with קֹדֶם ' + hx.type + ' ' + hx.st.join(' / '));
   ok(r.plain >= 14, `${r.plain} dedicated math explainers in use`);
   ok(r.words >= 20, `reading: ${r.words} words with first sound + syllables`);
-  ok(await page.evaluate(() => { const s = HELP._speech('<span class="ltr">8 + 5 = ?</span>'); const t = HELP._speech('הַשָּׁעָה 3:30. עַד 10: 3 + 7 = 10. 12 : 3 = ?'); return /שמונה ועוד חמש שווה כמה/.test(s) && /שלוש וחצי/.test(t) && /עשר, שלוש ועוד שבע/.test(t.replace(':',',')) && /שתים עשרה חלקי שלוש שווה כמה/.test(t) && !/\d/.test(s + t); }), 'voice text: numbers and signs spoken as words');
+  ok(await page.evaluate(() => { const s = window.__fullSpell(HELP._speech('<span class="ltr">8 + 5 = ?</span>')); const t = window.__fullSpell(HELP._speech('הַשָּׁעָה 3:30. עַד 10: 3 + 7 = 10. 12 : 3 = ?')); return /שמונה ועוד חמש שווה כמה/.test(s) && /שלוש וחצי/.test(t) && /עשר, שלוש ועוד שבע/.test(t.replace(':',',')) && /שתים עשרה חלקי שלוש שווה כמה/.test(t) && !/\d/.test(s + t); }), 'voice text: numbers and signs spoken as words');
 
   /* ---------- 2. the ladder in the real play screen ---------- */
   await page.evaluate(() => { window.__fast = false; HELP.cfg.idle = 60000; HELP.cfg.teachP = 0; window.__sayLog = []; const o = window.OREN; const s0 = o.say; o.say = t => { window.__sayLog.push(t); }; });

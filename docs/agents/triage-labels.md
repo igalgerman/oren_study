@@ -40,7 +40,7 @@ Every issue gets exactly one project label `area:<key>` and, when that project h
 | Label | Who acts | Set when |
 |---|---|---|
 | `blocked` + `needs-orchestrator` | the orchestrator (unblocks, splits, or asks the owner only if it is truly his decision) | worker `RESULT: STUCK`, runner error, reviewer asked for fixes twice |
-| `blocked` + `ready-for-human` | the owner | a real owner question parked after `park_minutes`; or a task a human must do by hand (recorded as an `OWNER-ACTION:` line or the label `manual`; with no recorded question or step the watchdog returns it to the agents, #5721) |
+| `blocked` + `ready-for-human` | the owner | a real owner question parked after `park_minutes`; or a task a human must do by hand (recorded as an `OWNER-ACTION:` line or the label `manual`; with no recorded question or step, or only answered questions, the watchdog returns it to the agents, #5721, #6060) |
 | `blocked` + `auto-wait` | nobody: it ends by itself | #5830: a ready task whose file running work (or a waiting owner order) holds, or with an open `Blocked by` task, or the pick holds it (core limit, run cap, merge-OK, its own waiting PR). `auto_wait.py` (watchdog, each minute) swaps `ready-for-agent` for the pair, writes `Waits for #n ... (auto)` in the body, and swaps back when the wait ends. A `blocked` task held for the owner or the orchestrator with no written reason gets the same kind of line; never add or remove `auto-wait` by hand |
 
 The owner's lane (panel "YOUR LANE") shows only `ready-for-human` and `needs-triage`. The observer (`tools/runner/observer.py`) checks this every `observer_minutes`.
@@ -51,7 +51,7 @@ One rule picks the repo a cloud session works in (`repos.route`): `core` is alwa
 
 ## Priority labels
 
-`P0` urgent, `P1` high, `P2` normal (default when missing), `P3` low.
+`P0` urgent, `P1` high, `P2` normal (default when missing), `P3` low. A missing one is added at filing and by the observer (`task_hygiene.priority_for`: bug or main-red `P1`, polish `P3`, else `P2`; on `hand` / `manual` issues the observer adds only this label, #5711).
 Inbox P-level rule (#1827): the inbox sets the P-level itself, so "P2 default when missing" above only covers an issue with no label; a feature issue is `P1` by default. `P0` only for a broken live game, a leak (privacy or secrets) or a safety issue for the kid; everything else is never `P0`. (The inbox prompt in `tools/runner/desks.py` says the same.)
 Tiers (#437): `tier-1` (default, no label), `tier-2`, `tier-3` — a later round of work; the owner's 26 Nov game picks are `tier-2`.
 The inbox picks the tier of every new issue (like the P-level): `tier-1` (no label) = fixes / anything that blocks or breaks current work, the system or the kid's play today; `tier-2` = new features and improvements the owner adds; `tier-3` = nice-to-have, polish, later ideas; unsure -> `tier-2`. Its reply to the owner states the tier and a one-line reason.

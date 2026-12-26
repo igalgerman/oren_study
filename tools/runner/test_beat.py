@@ -49,6 +49,12 @@ assert all(to is not None for _, to in calls), [c for c in calls if c[1] is None
 assert took < 20, f"tick took {took:.0f} s: after one gh timeout the rest of the tick must not wait on gh again"
 assert not R.ghcache.tick_cap(), "tick mode leaked out of the tick"
 
+# #5690: the tick's background steps outlive it; their gh timeouts would open the shared outage window in the middle of a later phase: let them end first
+def tick_threads(): return [t.name for t in threading.enumerate() if t.name.startswith("tick-")]
+end = time.time() + 30
+while tick_threads() and time.time() < end: time.sleep(0.05)
+assert not tick_threads(), tick_threads()
+
 # remote.sh (cloud polls inside the tick) is bounded the same way
 import remote
 R.OUTAGE["until"] = 0   # #3153: the earlier phase's timeouts opened the shared outage window; each phase starts clean

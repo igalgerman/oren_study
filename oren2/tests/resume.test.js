@@ -80,6 +80,95 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
   ok('a finished activity is not resumed', await here() === null);
   await reopen();
   ok('after finishing, reopening goes home', await vis('#sHome') || await vis('#sWorld'));
+  // #6049 a detective round that is closed and opened again: the same case is on the screen, and no case comes back in that round
+  { await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); });
+    const draw = order => p.evaluate(order => {
+      const D = window.READBANK2.detective, real = D.real || (D.real = D.item); let n = 0;
+      D.item = (i, fx) => real(i ?? order[n++ % order.length], fx);
+    }, order);
+    const reopenWith = async order => { await p.reload(); await L.noCoach(p); await draw(order); await p.click('#btnStart'); await sleep(900); };
+    const at = () => p.evaluate(() => { const q = window.__quiz; return q && q.wrap.isConnected ? { i: q.i, k: q.keys[q.i], n: q.keys.length } : null; });
+    await draw([0, 1, 2]); await p.evaluate(() => { window.DAYLOG.begin('read-detective'); window.TAL.ACT['read-detective'].run(() => {}); }); await sleep(300);
+    const d = [await at()]; await ansQ(); d.push(await at());
+    await reopenWith([3, 0, 2]); d.push(await at());
+    const answerDuringFeedback = () => p.evaluate(() => {
+      window.__fast = false;
+      const q = window.__quiz; q.wrap.querySelector('.chs').children[q.ans].click();
+    });
+    await answerDuringFeedback();
+    await reopenWith([0, 1, 2]); d.push(await at());
+    ok('#6049 detective: reopen keeps the active case and advances past answered feedback', d.map(x => x && x.i + x.k + '/' + x.n).join(' ') === '0dt:d1/3 1dt:d2/3 1dt:d2/3 2dt:d3/3', JSON.stringify(d));
+    await answerDuringFeedback();
+    await reopenWith([0, 1, 2]);
+    ok('#6049 detective: reopening after the final answer shows the result', await vis('#ov') && await here() === null); }
+
+  // #6049 Reopening a mixed nikud quiz must leave enough bank items for later rounds.
+  if (L.variant === 'desktop') {
+    for (let run = 0; run < 3; run++) {
+      const fresh = await b.newContext(L.VIEWPORT);
+      try {
+        await fresh.addInitScript(() => { window.__fast = true; window.__noFamily = true; });
+        const page = await fresh.newPage();
+        await page.goto(L.URL); await L.noCoach(page);
+        const open = () => page.evaluate(() => {
+          const O = window.OREN;
+          O.save.story.intro = 1; window.TAL.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.persist();
+          window.DAYLOG.begin('nik-mix'); window.TAL.ACT['nik-mix'].run(O.showMap);
+        });
+        const size = () => page.evaluate(() => window.__quiz.keys.length);
+        const answer = async i => {
+          await page.waitForFunction(i => window.__quiz?.i === i && !window.OREN.tapTooSoon(), i);
+          await page.evaluate(() => { const q = window.__quiz; q.wrap.querySelector('.chs').children[q.ans].click(); });
+        };
+        const finish = async (start, n) => {
+          for (let i = start; i < n; i++) await answer(i);
+          await page.waitForSelector('#ov:not([hidden])');
+        };
+        await open(); const sizes = [await size()];
+        await answer(0); await answer(1);
+        await page.waitForFunction(() => window.__quiz.i === 2);
+        await page.reload(); await L.noCoach(page); await page.click('#btnStart');
+        await page.waitForFunction(() => window.__quiz?.i === 2);
+        sizes.push(await size()); await finish(2, sizes[1]);
+        for (let round = 0; round < 2; round++) {
+          await open(); const n = await size();
+          sizes.push(n); await finish(0, n);
+        }
+        ok('#6049 nik-mix: all rounds have five questions after reload (run ' + (run + 1) + ')', sizes.every(n => n === 5), JSON.stringify(sizes));
+      } finally { await fresh.close(); }
+    }
+  }
+
+  // #6049 A shuffled, position-based quiz must still have its last three questions after a reload.
+  if (L.variant === 'desktop') {
+    for (let run = 0; run < 3; run++) {
+      const fresh = await b.newContext(L.VIEWPORT);
+      try {
+        await fresh.addInitScript(() => { window.__fast = true; window.__noFamily = true; });
+        const page = await fresh.newPage();
+        await page.goto(L.URL); await L.noCoach(page);
+        await page.evaluate(() => {
+          const O = window.OREN;
+          O.save.story.intro = 1; window.TAL.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; O.persist();
+          window.DAYLOG.begin('yr-gk'); window.TAL.ACT['yr-gk'].run(O.showMap);
+        });
+        for (let i = 0; i < 3; i++) {
+          await page.waitForFunction(i => window.__quiz?.i === i && !window.OREN.tapTooSoon(), i);
+          await page.evaluate(() => { const q = window.__quiz; q.wrap.querySelector('.chs').children[q.ans].click(); });
+        }
+        await page.waitForFunction(() => window.__quiz.i === 3);
+        await page.reload(); await L.noCoach(page); await page.click('#btnStart');
+        await page.waitForFunction(() => window.__quiz || !document.querySelector('#ov').hidden);
+        const state = await page.evaluate(() => {
+          const q = window.__quiz;
+          return { i: q?.i, count: q?.keys.length, distinct: q && new Set(q.keys).size,
+            question: !!q?.wrap.querySelector('.chs'), result: !document.querySelector('#ov').hidden };
+        });
+        ok('#6049 yr-gk: reload keeps the last three questions (run ' + (run + 1) + ')',
+          state.i === 3 && state.count === 6 && state.distinct === 6 && state.question && !state.result, JSON.stringify(state));
+      } finally { await fresh.close(); }
+    }
+  }
 
   // --- timed rounds stand still while paused (review of #532): the clock, the falling letters, no result behind the card ---
   const ovUp = () => p.evaluate(() => !document.querySelector('#ov').hidden);

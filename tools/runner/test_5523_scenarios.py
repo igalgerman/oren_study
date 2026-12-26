@@ -6,13 +6,20 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "busy_ci_queue", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "queued_ci", "late_tester", "overloaded")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "busy_ci_queue", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "sweep_no_log", "broken_merge", "queued_ci", "late_tester", "overloaded")
+SCENARIOS += ("held_cards",)      # #5953: here, away from the end where other PRs append
 
+SCENARIOS += ("long_pr_list",)        # #5930
+SCENARIOS += ("no_p_label",)      # #5711
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
+SCENARIOS += ("hot_reload",)          # #5690
+SCENARIOS += ("repeated_picks",)  # #5687, own line for the same reason
 SCENARIOS += ("private_report",)      # #5945
+SCENARIOS += ("create_timeout",)      # #5596
 SCENARIOS += ("lost_timer",)      # #5858
 SCENARIOS += ("two_prs",)
 SCENARIOS += ("old_gh_checks",)
+SCENARIOS += ("owner_only_card",)      # #5680
 SCENARIOS += ("shared_pr_fix",)      # #5913
 SCENARIOS += ("review_guard",)      # #5889
 SCENARIOS += ("answered_no",)      # #5685
@@ -22,7 +29,9 @@ SCENARIOS += ("empty_branch_read",)      # #5851
 SCENARIOS += ("held_pr_file_taken",)      # #5830
 SCENARIOS += ("budget_brake_lifted",)      # #5995
 SCENARIOS += ("codex_no_host",)      # #5997
+SCENARIOS += ("permission_cards",)      # #6034
 SCENARIOS += ("backup_dies",)      # #6017
+SCENARIOS += ("dead_launches",)      # #3574
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -191,6 +200,20 @@ def pc_sleep():
     rules = lambda since: [r for r, _, _ in UA.after_sleep(found, CLOCK[0] - since, CLOCK[0])]
     assert rules(60) == ["UNDERUSE"] and rules(3600) == ["STALE", "UNDERUSE"] and rules(86400) == ["STALE", "BEHIND", "PACE", "UNDERUSE"], [rules(60), rules(3600), rules(86400)]
 
+def held_cards():
+    """#5953 (25 Dec 04:07): three merge cards made by the WAITS-NO-CARD step were held for the 09:00 round, and the alarm still called them missing."""
+    import owner_q as OQ, owner_auto, nocard_fix as NF
+    OQ.AUTO_HOME = Path(tempfile.mkdtemp()); owner_auto.approve(home=OQ.AUTO_HOME, gate_open=True)
+    CLOCK[0] = calendar.timegm((2026, 12, 25, 2, 7, 0))
+    def card(n): assert isinstance(OQ.post(f"#{n}", f"QUESTION: merge OK for PR {n}?", gates=(n,)), OQ.Held); return f"PR #{n}: merge-OK card asked"
+    NF._real = lambda: dict(read=None, find_pr=lambda n: n, ask_pr=card, give_back=None, asked_about=None, answered=None)
+    text = "WAITS-NO-CARD (board): 3 issue(s) wait for the owner but have no open question or merge card for 16 min: #5668, #5770, #5818. Action: create the card or correct the label/reason."
+    W.names_alarm_send(text); W.join_bg()
+    assert OQ.held_issues() == {5668, 5770, 5818} and not alarm_keys(), (OQ.held_issues(), WORLD.alarms)
+    CLOCK[0] += 6 * 3600      # 10:07: the round never posted them
+    W.names_alarm_send(text); W.join_bg()
+    assert alarm_keys() == ["WAITS-NO-CARD board"], WORLD.alarms
+
 def usage_reset():
     WORLD.week = 99.5; WORLD.week_reset = CLOCK[0] + 1800
     minutes(10); assert not WORLD.workers(), "the week is used up: no start"
@@ -273,7 +296,7 @@ def busy_ci_queue():
     n, sha, told, state = 706, "a" * 40, [], {"status": "QUEUED"}
     R.tell_orchestrator, R.head_oid_live = told.append, lambda pr: sha
     R.resume_lookup = lambda k: {"pr": 7, "sha": sha, "verdict": "", "mergeable": "MERGEABLE"} if k == n else None
-    R.pr_rest.view = lambda *a, **k: (0, json.dumps({"statusCheckRollup": [{"name": "tools", "status": state["status"]}]}))
+    R.pr_rest.view = lambda *a, **k: (0, json.dumps({"headRefOid": sha, "statusCheckRollup": [{"name": "tools", "status": state["status"]}]}))
     R.tests_wait(n, "pack", R.TestsPending("pending", 7), None)
     held = lambda: R.held_tests(n, R.resume_lookup(n))      # what open_pr_resumes / pr_waits ask (both stubbed in this harness; test_5544 runs them)
     for _ in range(5):
@@ -437,6 +460,12 @@ def net_blip():
     R.record_refusal(701, "read ECONNRESET")
     minutes(6); working("after one network reset")
 
+def create_timeout():
+    """#5596 (25 Dec): one cloud create fails with 'timeout of 15000ms exceeded': the other ready work runs again within minutes; the issue whose session may be alive is not started again."""
+    err = "Error: Cloud session create failed: timeout of 15000ms exceeded"
+    assert R.hold_lost(701, err)
+    minutes(6); working("after one timed-out create"); assert 701 not in WORLD.workers(), WORLD.workers()
+
 def locked_state_file():
     """#3613 (24 Dec): Windows locks state files. owner_q's save waits out a lock past 5 tries; a lock that never goes on the inspector's read
     position does not kill its waiter, and the queued line is still handed out."""
@@ -517,6 +546,49 @@ def server_tab():
     assert len(starts_) == 1 and "herdr.space=factory" in starts_[0], ran
     assert not alarm_keys(), alarm_keys()
 
+def sweep_no_log():
+    """#5314 (22 and 24 Dec, canary #653): the sweep in GitHub Actions has no review log, called every arming "not an Opus review" and took it off: green reviewed PRs waited for a hand merge."""
+    import merge as MG
+    log = R.RUNS / "review_log.jsonl"; assert not log.exists()
+    head, off = "a" * 40, []
+    pr = {"number": 7, "state": "OPEN", "isDraft": False, "labels": [], "headRefOid": head, "headRefName": "lane/701", "body": "Fixes #701", "mergeable": "MERGEABLE", "files": [{"path": "tools/x.py"}],
+          "commits": [{"committedDate": "2026-12-01T00:00:00Z"}], "autoMergeRequest": {"enabledAt": iso(T0), "enabledBy": {"login": "app/oren-study-bot"}}, "statusCheckRollup": [{"name": "tests", "workflowName": "tests", "conclusion": "", "status": "IN_PROGRESS"}],
+          "comments": [{"body": "ok\nTEST: T0\nVERDICT: PASS", "createdAt": "2026-12-02T00:00:00Z", "author": {"login": "igalgerman"}}]}
+    def gh(*a, **k):
+        if "--disable-auto" in a: off.append(a)
+        if a[:2] == ("pr", "list"): return 0, json.dumps([{"number": 7}])
+        if a[:2] == ("pr", "view"): return 0, json.dumps(pr)
+        return 0, "diff --git a/tools/x.py b/tools/x.py\n+x = 1\n" if a[:2] == ("pr", "diff") else ""
+    R.gh, R.GATE, R.MERGE_OK, R.ISSUE_LABELS, R.merge_rules_where_pc = gh, lambda n: "none", lambda *a: "closed", lambda n, log=None: [], lambda: True
+    got = MG.sweep_armed(); assert got == (0, []) and not off, f"the sweep took off an arming it cannot judge: {got}"
+    assert "Opus" in R.merge_block(7, sha=head), "the merge itself still needs the Opus review"
+    pr["comments"] = []; MG.sweep_armed(); assert off, "no review PASS on the head: disarmed, log or no log"
+
+
+def hot_reload():
+    """#5690 (24 Dec): a step that imports a module for the first time made the next tick reload every module (20 full reloads in 45 min, one more gap-check thread each)."""
+    steady(); logs = []
+    W._fresh_at["t"] = max(p.stat().st_mtime for p in Path(W.HERE).glob("*.py")) + 1      # every file is older than the last pass
+    for n in W.local_modules(): sys.modules[n]._loaded_mtime = W._mtime(sys.modules[n])
+    sys.modules.pop("journal_merges", None); import journal_merges
+    assert W.fresh(logs.append) == [] and not logs, logs
+    minutes(5); working("after a first-time import")
+
+
+def no_p_label():
+    """#5711 (24 Dec): 7 open tasks had no P label: nothing added one at filing, and the observer backstop skipped `hand` / `manual` ones."""
+    import observer as ob
+    added = []
+    R.set_labels = lambda n, add=(), remove=(): added.append((n, list(add), list(remove)))
+    R.gh = lambda *a, **k: (0, "")
+    iss = lambda n, *l: {"number": n, "title": f"t{n}", "labels": list(l), "body": "", "label_times": {}, "touched_min_ago": 99, "no_run_min": 99}
+    sn = {"issues": [iss(901, "hand", "in-progress"), iss(902, "manual", "ready-for-human"), iss(903, "bug")], "orchestrator": "busy",
+          "orchestrator_idle_min": 0, "open_prs": [], "integrating": False, "terminals": []}
+    ob.snapshot = lambda now=None, st=None: sn
+    ob.run_once(now=CLOCK[0])
+    assert sorted(added) == [(901, ["P2"], []), (902, ["P2"], []), (903, ["P1"], [])], added
+
+
 def play_jobs_off():
     """#5698 (24 Dec): after the server move the play-log steps were skipped there and the play-data timers were never set up: the jobs ran nowhere, nobody was told."""
     import private_jobs
@@ -565,6 +637,7 @@ def rebuilt_from_main():
     for n in WORLD.workers(): WORLD.finish(n)
     minutes(5)
     assert 791 in WORLD.workers() and 792 not in WORLD.workers(), WORLD.workers()
+
 
 def cut_prompt():
     """#5686 (24 Dec): on the Linux server every worker prompt lost its middle (Acceptance proofs, LIVE-CHECK) to the Windows line limit."""
@@ -620,6 +693,34 @@ def flicker_alarm():
         W.gov_agent_tick()
     assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
 
+def long_pr_list():
+    """#5930 (25 Dec): 30 unchanged open PRs, all re-read in one pass once older than 300 s: the merge step's 60 s ran out reading them, 4 passes merged nothing."""
+    import pr_list
+    ghcache._clock = lambda: CLOCK[0]
+    def gh(*a, **k):
+        left = ghcache.quick_left()
+        if left is not None and left < 1: return 124, "skipped: no time left for GitHub (quick budget spent)"      # as runner.run
+        if a[:2] == ("pr", "list"):
+            if "comments" in a[-1]: return 1, "exceeds the node limit"
+            CLOCK[0] += 2
+            return 0, json.dumps([{"number": n, "updatedAt": "u", "headRefOid": f"h{n}", "mergeStateStatus": "CLEAN"} for n in range(1, 31)])
+        CLOCK[0] += 2      # one PR's heavy fields go over REST, about 5 calls
+        return 0, json.dumps({f: [] for f in pr_list.HEAVY})
+    def loop(budget):
+        CLOCK[0] += 360; pr_list.new_pass()
+        with ghcache.quick(budget), pr_list.reusing(W.PR_HEAVY_REUSE_S): return pr_list.read(gh, "number,comments")
+    assert loop(600), "the first read (empty cache)"
+    for i in range(8): assert len(loop(W.budget_of("mergegap_tick")) or []) == 30, f"pass {i + 1}: the merge step got no PR list"
+
+
+def repeated_picks():
+    """#5687 (24 Dec): the passes took ever longer: every pick round of a fill refused the same heads again (the same lines about 30 times in 46 minutes)."""
+    with R.FileLock("issue-701"):
+        WORLD.usage()
+        with contextlib.redirect_stdout(io.StringIO()): R.run_pass()
+    log = (R.RUNS / "runner.log").read_text(encoding="utf-8").splitlines()
+    working("a locked head does not stop the fill"); assert sum("pick #701 refused" in l for l in log) == 1, log
+
 def review_guard():
     """#5889 (24 Dec): a lane A review worker stopped with nothing done: it joined its two reads, and the guard refused the token count the stop hook asks for."""
     import owner_order as O
@@ -642,7 +743,6 @@ def two_prs():
     with starts.for_pr(5875): remote.launch(701, "t", ".", run=lambda c, env=None: (0, ""), name="review-701")
     assert starts._read(701, R.RUNS)["steps"].get("review@" + "9" * 12) == 1, starts._read(701, R.RUNS)
 
-
 def overloaded():
     """#5847 (24 Dec): 1.67 GB and 33 threads: hung steps do not pile up, and a watchdog over its memory limit restarts with exactly one alarm."""
     import procs
@@ -651,9 +751,11 @@ def overloaded():
     W.alarm = lambda rule, subject, text, **k: raised.append(rule)
     for i in range(12): W.step(f"hang{i}", lambda: threading.Event().wait() if hang.is_set() else hang.wait(), limit=0.05)
     assert W.live_steps() == W.MAX_LIVE_STEPS, W.live_steps()
+    beats = []; W.bg_step("health_tick", beats.append, 1); W.join_bg(); assert beats == [1]      # #6045 (25 Dec): the health job ran on, no HEALTH JOB SILENT
     W.memory_tick(); assert exits == []
     W.memory_tick(); assert exits == [3] and raised == ["OVERLOAD"], (exits, raised)
     hang.set()
+
 
 def queued_ci():
     """#5829 (24 Dec): the CI checks of a reviewed PR wait in GitHub's queue for 3 hours: five tasks were marked 'CI timed out' that day. The real CI wait keeps
@@ -671,6 +773,62 @@ def queued_ci():
     rc, out = R._ci_integrate(5829, "", R.RUNS / "x.log", None, sha, 9, "lane/5829")
     assert rc == 0 and CLOCK[0] - t0 > 3 * 3600, (rc, out, CLOCK[0] - t0)
     assert "still queued or running" in (R.RUNS / "x.log").read_text(encoding="utf-8"), "the long wait is written in the run log"
+
+
+def owner_only_card():
+    """#5680 (24 Dec, PR 5560): the approver rejected the head as owner-only, the PR had no owner label, the card sweep skipped it: no card, no way to say yes.
+    Also: an older 'FIX pre-check: CI failed' line on a head whose checks are now green does not block the card."""
+    import merge_ok as M, owner_q as OQ
+    K, H = "0123456789abcdef", "a" * 40
+    cm = lambda body, at: {"body": body, "createdAt": at, "author": {"login": "igalgerman"}}
+    passed = cm(f"review head {H[:7]}\nTEST: T0\nVERDICT: PASS", "2030-01-02T00:00:00Z")
+    bounce = lambda pts: cm(f"VERDICT: FIX pre-check (no review was started): {pts}\nFix these points.", "2030-01-03T00:00:00Z")
+    ci = bounce("CI check failed: tools (reproduce: python3 tools/run_tool_tests.py)")
+    reject = lambda n, flag: cm(f"It changes who may say yes.\nOWNER-ONLY: {flag}\napprover PR #{n} head {H} REJECT {K}", "2030-01-04T00:00:00Z")
+    prs, cards, added = {}, [], []
+    def pr(n, *comments, rejected="", red=False):
+        if rejected:
+            comments += (reject(n, rejected),)
+            mark = R._approver_mark(n, H, [n + 100]); mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text(K, encoding="utf-8")
+        prs[n] = {"number": n, "title": "t", "labels": [], "isDraft": False, "mergeable": "MERGEABLE", "headRefOid": H, "body": f"Fixes #{n + 100}", "state": "OPEN", "baseRefName": "main",
+                  "statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE" if red else "SUCCESS"}], "files": [{"path": "tools/x.py"}],
+                  "commits": [{"committedDate": "2030-01-01T00:00:00Z"}], "comments": list(comments)}
+        return prs[n]
+    def gh(*a, **k):
+        if a[:2] == ("pr", "view"): return 0, json.dumps({f: prs[int(a[2])].get(f) for f in a[a.index("--json") + 1].split(",")})
+        if a[:3] == ("api", "-X", "POST") and a[3].endswith("/labels"): added.append((int(a[3].split("/")[-2]), a[-1])); return 0, "[]"
+        return 1, "not faked"
+    R.gh, R.APPROVER_FIRST = gh, lambda *a, **k: ""
+    OQ.post = lambda target, text, **k: cards.append(text) or f"url-{len(cards)}"
+    OQ.question_comments = lambda *a, **k: []
+    M.auto_carry_live = lambda *a, **k: False
+    M.card_info = lambda n: ("ok", "tools", "")      # the file list read (R.run) is outside this scenario
+    sweep = lambda p: R.merge_ok_sweep([p], issue_labels=lambda n: [])
+    # rejected as owner-only, no owner label: the label is added and the card says who rejected
+    assert sweep(pr(1, passed, rejected="yes")) == [1], cards
+    assert added == [(1, "labels[]=owner-merge")] and len(cards) == 1 and M.is_rejection(cards[0]), (added, cards)
+    # the same for an approver-first kind (its approver run is in the review log)
+    import review_log
+    added.clear(); cards.clear(); R.APPROVER_FIRST = lambda *a, **k: "merge-system"
+    p = pr(8, passed, rejected="yes"); review_log.record(8, H, "opus", "medium", "approver", "", R.RUNS)
+    assert sweep(p) == [8] and len(added) == 1 and M.is_rejection(cards[0]), (added, cards)
+    R.APPROVER_FIRST = lambda *a, **k: ""
+    # a fixable rejection (OWNER-ONLY: no) is the worker's: no label, no card
+    added.clear(); cards.clear()
+    assert sweep(pr(2, passed, rejected="no")) == [] and not added and not cards, (added, cards)
+    # an older 'CI failed' pre-check on a head that is green now: the card is posted, with and without the rejection
+    assert sweep(pr(3, passed, ci, rejected="yes")) == [3] and len(cards) == 1, cards
+    cards.clear(); p = pr(4, passed, ci); p["labels"] = [{"name": "owner-merge"}]
+    assert sweep(p) == [4] and len(cards) == 1, cards
+    cards.clear(); p = pr(5, passed, ci); p["labels"] = [{"name": "owner-merge"}]      # the held head's ask (no rollup in its own read)
+    real, R.gh = R.gh, lambda *a, **k: (0, json.dumps([{"name": "tools", "bucket": "pass"}])) if a[:2] == ("pr", "checks") else real(*a, **k)
+    R.merge_ok_post_if_green(5, H, [105]); R.gh = real
+    assert len(cards) == 1, cards
+    # the other half: still red, or a pre-check with another point, blocks as before
+    cards.clear()
+    for n, p in ((6, pr(6, passed, ci, red=True)), (7, pr(7, passed, bounce("CI check failed: tools; the PR body has no `Fixes #107` line")))):
+        p["labels"] = [{"name": "owner-merge"}]
+        assert sweep(p) == [] and not cards, (n, cards)
 
 def shared_pr_fix():
     """#5913 (25 Dec): one PR fixed six issues; each got its own fix run on the one branch and they stalled, STUCK after 60 silent minutes."""
@@ -893,6 +1051,22 @@ def codex_no_host():
     assert ran == [701], f"a second task started on the broken Codex: {ran}"
     assert [b["kind"] for b in P.state(R.RUNS)["blocks"].values()] == ["error"], P.state(R.RUNS)
 
+def permission_cards():
+    """#6034 (25 Dec): five cloud sessions hung about 9 to 13 h on a permission card: `rm -f shots/*` and `rm ../../../r3.py` after a `cd`, and `sed -n` on a saved tool output.
+    The real start of every kind of cloud session (worker, reviewer, tester, approver, fix, lane A) through a fake hc: its prompt forbids what opened the cards."""
+    import approver, owner_order, tester
+    lane_a = owner_order.LANE_A_MARK + " " + owner_order.lane_a_prompt(716, R.REPO, cloud=True)
+    kinds = {"worker": R.remote_worker_prompt(711, "pack"), "reviewer": R.remote_review_prompt(712, 9), "tester": tester.prompt(713, 9, "T3", "https://x"),
+             "approver": approver.prompt(714, 9, "a" * 40, R.REPO, "c0de"), "fix": R.remote_fix_prompt(715, "VERDICT: FIX x", "lane/715", 9), "lane A": lane_a, "long": "x" * 200_000}
+    for i, (kind, task) in enumerate(kinds.items()):
+        calls = []
+        assert R.remote.launch(711 + i, task, ".", run=lambda c, env=None: (calls.append(c), (0, ""))[1])["ok"], kind
+        sent = calls[-1][-1]
+        for must in ("permission card", "fresh output folder", "never delete files to clean up", "tool-results", "Read tool", "never with sed", "update_environment", "QUESTION:"):
+            assert must in sent, f"{kind}: {must!r} is not in the prompt"
+        assert owner_order.is_lane_a_task(sent) == (kind == "lane A"), kind
+        assert "--permission-mode bypassPermissions" in " ".join(calls[-1]), "the permission mode stays as it was"
+
 def backup_dies():
     """#6017 (25 Dec 17:35-19:38): the Drive upload ran inside the watchdog, passed its memory limit and died with it every hour, with no error. Now the watchdog only starts
     a process; one that dies each time is started again every hour, and the outage is exactly one alarm that says why."""
@@ -908,6 +1082,22 @@ def backup_dies():
     assert len(begun) == 28 and all(b[0] - a[0] == 3600 for a, b in zip(begun, begun[1:])), begun
     assert len(raised) == 1 and "BACKUP" in raised[0] and "died without a result" in raised[0], raised
     assert sum(x.startswith("backup to Drive failed: ") for x in lines) == 28, lines
+
+def dead_launches():
+    """#3574 (24 Dec 20:07): a pass said "11 started, 0 free" while 10 of the 11 runs had ended within 90 s. The real end of each run -> the pass log says which start holds
+    no lane and why, the lanes read as free, and the next passes fill them."""
+    real, dead = R.start_chosen, []
+    def start(chosen, wmap, **k):
+        for c in chosen:
+            if len(dead) < 3: dead.append(c["number"]); R.process(c, "remote")
+        return [(c["number"], "started") for c in chosen]
+    R.start_waits, R.process_one = (lambda issue: ""), (lambda issue, where="local": "WAITING: cloud start refused (busy), held 1 h")
+    WORLD.usage(); R.start_chosen = start
+    with contextlib.redirect_stdout(io.StringIO()): R.run_pass()
+    log = (R.RUNS / "pass_steps.log").read_text(encoding="utf-8")
+    assert dead and all(f"started #{n} holds no lane: ended (WAITING: cloud start refused" in log for n in dead), log
+    assert json.loads((R.RUNS / "pass.json").read_text(encoding="utf-8"))["free"] >= len(dead), "a lane whose run ended is free"
+    R.start_chosen = real; minutes(5); working("the free lanes are filled")
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")

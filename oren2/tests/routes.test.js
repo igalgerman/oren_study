@@ -17,6 +17,9 @@ const KNOWN = {};   // route id -> issue that fixes it (A1 findings)
     T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; T.S().set.noTrio = 1; O.persist();
     window.__ran = []; Object.keys(T.ACT).forEach(id => { T.ACT[id].run = function () { window.__ran.push(id); }; }); const os = T.openStories; T.openStories = (back, step) => { if (step && T.ACT[step]) T.ACT[step].run(back); else os(back, step); };   /* #3396 a story step opens the shelf: the stub counts it as run */ });   // a started activity is only written down: the walk is about the way in
   /* #3666 after a click or a redraw, wait until the screen has really stopped changing (the visible screen, its size and the started-activity list the same on 3 frame pairs in a row) instead of a fixed 300 ms that a loaded machine overran (the cause of the flaky 'every route is reachable' check); a short 100 ms floor first */
+  /* #2293 the math tile opens the journey's next level also when the variety rule (T.vary) dropped the level from the new steps: it opened another mission then (ln-math, a story, music),
+     about 1 walk in 40, by the random first path step. The journey route forces that case (__noMath), so every run covers it */
+  await p.evaluate(() => { const T = window.TAL, vary = T.vary; T.vary = function (...a) { const r = vary.apply(this, a); if (!window.__noMath) return r; window.__noMath = 0; return ['ln-math', ...r.filter(x => x !== 'math' && x !== 'ln-math')]; }; });
   const settle = async () => { await sleep(100); let prev = '', same = 0;
     for (let k = 0; k < 60 && same < 3; k++) { const sig = await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => { const s = [...document.querySelectorAll('#screens > *')].find(e => !e.hidden && e.id); r((s ? s.id + ':' + s.innerHTML.length : '') + ':' + window.__ran.length); }))));
       same = sig === prev ? same + 1 : 0; prev = sig; } };
@@ -43,12 +46,15 @@ const KNOWN = {};   // route id -> issue that fixes it (A1 findings)
   const fixed = {
     'path step (the big play)': async () => { await home(); await tap('#sHome [data-act="go"]'); return (await here()) !== 'sHome' || (await ran()).length > 0 || 'home did not change'; },
     'something else (the 6 tiles)': async () => { await more(); return (await vis('#sTal [data-act^="o:"]')) || 'no tiles'; },
-    'the journey (math level, then the world screen)': async () => { await more(); await tap('#sTal [data-act="o:math"]'); await leftTiles(); const lvl = await here(); await tap('#btnBack'); await atWorld(); return (await here()) === 'sWorld' && (await vis('#sWorld .tool')) || 'level ' + lvl + ' then ' + (await here()); },
+    'the journey (math level, then the world screen)': async () => { await p.evaluate(() => { window.__noMath = 1; }); await more(); await tap('#sTal [data-act="o:math"]'); await leftTiles(); const lvl = await here(); await tap('#btnBack'); await atWorld(); return (await here()) === 'sWorld' && (await vis('#sWorld .tool')) || 'level ' + lvl + ' then ' + (await here()); },
     'the kingdom and the building world (build)': async () => { await tool('הַמַּמְלָכָה'); return (await here()) === 'sKing' && (await vis('#sKing')) || 'no kingdom: ' + (await here()); },
     'the teacher': async () => { await tool('הַמּוֹרֶה'); return (await here()) === 'sTeach' || 'no teacher: ' + (await here()); },
     'the times table': async () => { await tool('לוּחַ הַכֶּפֶל'); return (await here()) === 'sTable' || 'no table: ' + (await here()); },
     'the arcade hall': async () => { await more(); await tap('#sTal [data-act="o:arcade"]'); return (await vis('#sTal .cab')) || 'no cabinets'; },
-    'playing with a parent (together)': async () => { await more(); await tap('#sTal [data-act="o:tog"]'); return (await here()) !== 'sHome' && ((await ran()).length > 0 || (await here()) !== 'sTal' || (await vis('#sTal'))) || 'nothing started'; },
+    'playing with a parent (together)': async () => {
+      await more(); await tap('#sTal [data-act="o:tog"]');
+      return await p.locator('#sTal .tspec.tog').isVisible() || 'together screen did not open: ' + (await here());
+    },
     'three minutes': async () => { await more(); await tap('#sTal [data-act="o:three"]'); return (await ran()).length > 0 || 'no mission started'; },
     // #3241 the art tile and the blocks tile open their own menu: free drawing, the gallery and free build (not in the daily pool) are in it
     [HUBONLY]: async () => { const miss = [];

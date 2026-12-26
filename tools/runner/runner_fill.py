@@ -1,16 +1,40 @@
 """#5402, #5527: the filler part of a runner pass: fill the free lanes, one pick at a time (check it, start it, then the next), with the start checks that read
 only what the decision needs. Housekeeping runs after it, in runner_house.py. New code beside runner.py (#4912), which re-exports every name here
 (`from runner_fill import *`); runner's names are read through _R() at call time."""
-import sys
+import sys, threading
 from concurrent.futures import ThreadPoolExecutor
+import lane_count
 import passlog as PL
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['once', 'as_running', 'store_resume', 'fill_lanes', 'fill_pass', 'end_fill', 'FILL_LOCK', 'FILL_CHECK_S']
+__all__ = ['recall_refused', 'recalled_bad', 'note_refused', 'once', 'as_running', 'store_resume', 'fill_lanes', 'fill_pass', 'held_lanes', 'name_gone', 'after_fill', 'end_fill', 'FILL_LOCK', 'FILL_CHECK_S']
 
 FILL_CHECK_S = 420      # no new pick is checked this long after the pass began (and the checks alone take no longer): the watchdog ends a pass at pass_lock_max_min (10 min)
 FILL_LOCK = []          # [the 'pass' lock] while one_pass holds it for the filler
+
+_FILL = threading.local()      # .memo = {n: (why, final)} while this thread fills lanes (#5687)
+
+def _memo():
+    return None if _R().count_only() else getattr(_FILL, "memo", None)
+
+def recall_refused():
+    """#5687: the picks this fill already refused for good: pass_choice leaves them out before select() (and keeps their reason)."""
+    out = {n for n, (_, final) in (_memo() or {}).items() if final}
+    _R().PICK_REFUSED.update({n: _memo()[n][0] for n in out})
+    return out
+
+def recalled_bad():
+    """The recalled picks a check refused (not a file clash): such an owner order keeps no files (#5597)."""
+    return {n for n, (_, final) in (_memo() or {}).items() if final == "check"}
+
+def note_refused(c, why, bad, going):
+    """#5056: keep and log why pick c was refused; #5687: logged once per fill. Final: a check refused it, or a RUNNING task names its file.
+    A clash with a pick not started yet is not final: that pick may still be refused, and then c starts."""
+    R = _R(); n, memo = c["number"], _memo()
+    R.PICK_REFUSED[n] = why
+    if not R.count_only() and n not in (memo or {}): R.log_line(f"{R.now()} pick #{n} refused: " + why)
+    if memo is not None: memo[n] = (why, "check" if n in bad else "running" if R.file_clash(c, going) else "")
 
 def end_fill():
     """The lanes are filled: free the 'pass' lock, so the next pass can fill lanes while this one does its housekeeping."""
@@ -28,6 +52,24 @@ def once(refuse):
 def as_running(issues, running):
     """The issue list with the picks already started (`running` = {n: where}) labelled in-progress: the next pick counts their lanes, core slots and files as taken."""
     return [{**i, "labels": i["labels"] + ["in-progress"]} if i["number"] in running and "in-progress" not in i["labels"] else i for i in issues]
+
+def held_lanes(issues, kept=()):
+    """#3574: the lanes held now, by the one count of the pass and health C1 (lane_count.holders); `kept` = runs this pass started."""
+    R = _R(); fx, fin = R.lane_fix_state(issues)
+    return lane_count.holders(issues, R.RUNS, _R().time.time(), R.off_lane, R.CANARY_SLOT > 0, set(fx) | set(kept), fin)
+
+def name_gone(issues):
+    """#3574: the pass log names every started run that holds no lane, and why. -> {issue: why}."""
+    R = _R(); gone = lane_count.started_gone(R.RUNS, issues, _R().time.time(), R.off_lane)
+    for n, why in gone.items(): PL.note(f"started #{n} holds no lane: {why}")
+    return gone
+
+def after_fill(issues, results):
+    """#3574: the lanes once the picks are started. A run that already ended (launch failed) is no start and its lane is free again. -> (lanes held, results)."""
+    live = {n: "" for n, r in results if r == "started"}
+    gone = name_gone(as_running(issues, live))
+    kept = {n: "" for n in live if n not in gone}
+    return held_lanes(as_running(issues, kept), kept), [(n, gone[n]) if r == "started" and gone.get(n, "").startswith("ended") else (n, r) for n, r in results]
 
 def store_resume(n):
     """#295, part of the live check: issue n has an open PR with a step -> store it, so the run resumes there (pr_waits already refused a PR with no step)."""
@@ -78,10 +120,11 @@ def fill_pass(issues, gv, safe, after=None):
         with PL.step(f"pick #{n}"): bad = safe(n)
         if bad: dropped[n] = R.REFUSED.get(n) or "start check"
         return not bad
+    _FILL.memo = {}
     with ThreadPoolExecutor(max_workers=32) as pool:      # no herdr: the runs themselves run in this process, side by side
         def start(c, w):
             n = c["number"]
-            chosen.append(c); wmap[n] = w
+            chosen.append(c); wmap[n] = w; lane_count.note_started(R.RUNS, n, _R().time.time())      # #3574
             with PL.step(f"start #{n}"):
                 try:      # #3047: blocked only behind a PR that waits for the owner: the worker stacks on it
                     st = R.note_stack(c)
@@ -104,5 +147,6 @@ def fill_pass(issues, gv, safe, after=None):
                 for c, w in after(R.as_running(issues, running), [(c, wmap[c["number"]]) for c in chosen]):
                     if c["number"] not in wmap and c["number"] not in dropped:
                         if check(c): picked.append(c["number"]); start(c, w)
+        _FILL.memo = None
         results = [r for g in got for r in (g if isinstance(g, list) else g.result())]
     return {"chosen": chosen, "wmap": wmap, "picked": picked, "dropped": dropped, "drops": drops, "results": results}
