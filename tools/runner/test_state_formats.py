@@ -548,6 +548,7 @@ OTHER["rename_backup.json"] = OTHER_TOOL
 OTHER["repair_gate.json"] = "#4347: {verdict, at, stats} of the text repair split test, read with a {} default; a missing or bad file means the test is still running (odd issues repaired, even ones logged)"
 OTHER["result.json"] = "#4087: the record of one Codex run, written once in its own folder and never read back"
 OTHER["review_effort_guard.json"] = "#4339: {off, why, ts, since}, read with a {} default and .get per key; a missing or bad file means the new review effort rule on (config [review_effort] decides) and the switch time is written again at the next review"
+OTHER["review_trial.json"] = "#5615: {start, noted, text, off, done}, read with a {} default; a missing or bad file means the 48 h review trial starts again from the next tick, switched on (config decides)"
 OTHER["reviewer_eval_cases.json"] = "#5905: the fixed eval cases, a committed repo file (not under .runs), checked by test_reviewer_eval.py"
 OTHER["rollup.jsonl"] = APPEND_LOG
 OTHER["round.json"] = "#4594: {round_day, forwarded}, read with a {} default; a missing or bad file means the daily round may go out once more"

@@ -96,6 +96,7 @@ RULE_HE = {
     "REPORT-UNREAD": "דוח שלא נקרא",
     "RESTARTED": "הפעלה מחדש",
     "REVIEW-GAP": "סקירה שלא התחילה",
+    "REVIEW-TRIAL": "ניסוי הסקירה הזולה נכבה",
     "REVIEWER-EVAL": "מבחן סוקר הקוד ירד",
     "ROLE-SILENT": "תפקיד שותק",
     "SAVES-COPY": "גיבוי שמירות המשפחה נכשל או חסר",
