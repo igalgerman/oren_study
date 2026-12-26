@@ -1,9 +1,12 @@
 /* #5760 the author's nikud stays next to every sentence the voice says, and one word list holds the pronunciation overrides.
    1. pairs: every clip the game asks for on any screen, and every static list, has a pair whose nikud text gives exactly the sent text;
-   2. the sent texts are the same as on main (the count of differences is printed; it must be 0 in the change that moved the word list);
+   2. #6051 the overrides of the word list reach the voice where they apply, and nowhere else (known sentences);
    3. #5765 no clip in a Hebrew voice has a digit or a Latin letter: numbers.js says every number, the English voice says every Latin word;
-   4. a sentence with a word without nikud (also one letter) and no word-list entry must be in tests/nikud-baseline.txt:
+   4. #6013 no clip in any voice says a bug value (undefined, null, NaN), also when it was cut into its own English clip;
+   5. a sentence with a word without its full nikud (also one letter) and no word-list entry that applies there must be in tests/nikud-baseline.txt:
       a new one fails, and a baseline line that no longer fails fails too. node tests/nikud.test.js --update rewrites the file.
+   6. #6051 no number word in the wrong form (nikud.js wrongNumber).
+   The walk opens every screen, building menu and the profile screen, and plays every activity (wrong and right answers).
    The parent's own words are never in a pair, the baseline or this output.
    Usage (CI / cloud session): node tests/nikud.test.js [--update] */
 const L = require('./lib');
@@ -11,12 +14,30 @@ process.env.TEST_REAL_CLOCK = '1';   // this suite installs its own page clock; 
 const W = require('./walk');
 const NK = require('../cf/tools/nikud.js');
 const PG = require('../cf/tools/pregen.js');
-const fs = require('fs'), path = require('path'), os = require('os'), cp = require('child_process');
+const fs = require('fs'), path = require('path'), os = require('os');
 const { chromium } = require('playwright');
 const sleep = L.sleep, ORIGIN = 'https://oren.test', BASE = path.join(__dirname, 'nikud-baseline.txt');
 const PARENT = 'גְּזַרְזַרוֹן';   // a made-up word as the parent's saved word
 const WORDS = require('../voice-words.json');
 const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
+/* #6013 the clips that say a bug value, in any voice (the baseline audit below skips the English clips) */
+const bugs = clips => [...new Set(clips.filter(x => /\b(undefined|null|NaN)\b/.test(x.t)).map(x => `${x.v}: ${x.t}` + (x.n ? ` (${NK.unmark(x.n)})` : '')))];
+/* #6051 one action of the kid in the open activity (runs in the page). An open question gets a wrong answer first, then the right one. Else, in turn: the typing key asked for (a wrong
+   key first), the main button (check, next, go) and the other things to tap or drag. The help, skip and speaker buttons are left out. Returns wrong / right / tap, or null: nothing to do. */
+const TAP = ([k, did]) => { const seen = e => e.getClientRects().length && !e.disabled && getComputedStyle(e).visibility !== 'hidden', ov = document.querySelector('#ov'), box = ov.hidden ? document.querySelector('#sTal') : ov;
+  const q = ov.hidden && [window.__quiz, window.__think, window.__learn].find(q => q && q.wrap && q.wrap.isConnected && q.wrap.querySelector('.chs') && q.ans !== undefined);
+  if (q) { const c = [...q.wrap.querySelector('.chs').children], right = c[q.ans], wrong = c.find(x => x !== right && seen(x));
+    if (!did.includes('wrong') && wrong && right) { wrong.click(); return 'wrong'; }
+    if (right && seen(right)) { right.click(); return 'right'; } }
+  const key = box.querySelector('.tstage .cur[data-k]'), rain = window.__rain && window.__rain.blocks.find(o => o.b.isConnected), ch = key ? key.dataset.k : rain && rain.ch;
+  if (ch) { const x = did.includes('wrong') ? ch : ch === 'ש' ? 'ד' : 'ש'; dispatchEvent(new KeyboardEvent('keydown', { key: x, bubbles: true })); return did.includes('wrong') ? 'right' : 'wrong'; }
+  const drag = box.querySelector('input[type=range]'); if (drag && k < 4) { drag.value = [drag.max, drag.min, (+drag.max + +drag.min) / 2, drag.max][k]; drag.dispatchEvent(new Event('input', { bubbles: true })); drag.dispatchEvent(new Event('change', { bubbles: true })); return 'tap'; }
+  const all = [...box.querySelectorAll('button,.cq')].filter(e => seen(e) && !e.matches('.rdb,.helpbtn,.hintbtn,.skipbtn') && (!e.matches('.cq') || e.children.length || e.classList.length > 2));
+  const main = all.filter(e => e.matches('.bigbtn') && !/(plus|minus)$/.test(e.className)), check = main.find(e => /check/.test(e.className)) || main[0], move = box.querySelector('.cq .dot,.cq .ring'), other = move ? [move] : all.filter(e => e !== check);
+  const e = check && (k % 2 === 0 || !other.length) ? check : other[(k >> 1) % (other.length || 1)];
+  if (!e) return null; e.dispatchEvent(new MouseEvent('click', { bubbles: true })); return 'tap'; };
+/* #6051 nothing to answer or tap: breathing and a song run by themselves, the gallery of a new save is empty. The walk listens to them for as long as it plays the others */
+const ALONE = ['mind-breath', 'eng-song', 'art-gal'];
 const INIT = () => {
   try { localStorage.clear(); } catch (e) {}
   window.__noFamily = true; window.__clips = [];
@@ -51,14 +72,33 @@ const statics = (p, data) => p.evaluate(PG.STATIC, data).then(async s => s.conca
   .flatMap(x => { window.__nikLog && window.__nikLog(x, false, 'he-IL-Chirp3-HD-Kore', 0.9); return window.__ttsParts(window.__fullSpell(x)); }))));
 const sentSet = s => new Set(s.map(x => PG.norm(x)).filter(Boolean).map(PG.idOf));
 
-/* the page of main, for the before/after comparison; null = no git history to compare with */
-function mainPage() {
-  const git = a => cp.execFileSync('git', a, { cwd: L.ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 1 << 26, timeout: 60000 });
-  try { try { git(['rev-parse', '--verify', 'origin/main']); } catch (e) { git(['fetch', '--depth=1', 'origin', 'main:refs/remotes/origin/main']); }
-    let listOnMain = true; try { git(['cat-file', '-e', 'origin/main:oren2/voice-words.json']); } catch (e) { listOnMain = false; }
-    return { html: '<!doctype html><html lang="he" dir="rtl"><head><meta charset="utf-8"></head><body>' + git(['show', 'origin/main:oren2/index.html']) + '</body></html>', listOnMain };
-  } catch (e) { return null; }
+/* #6051 one page of the walk, on a stopped clock: each screen gets the same game time and the same seed on a fast and on a loaded machine, so the same lines every run.
+   The parts run side by side, each in its own page with its own save. body(page, start) walks; the result is what that page said. */
+async function part(b, html, seed0, body) {
+  const p = await open(b, html); await p.clock.pauseAt(new Date('2026-03-02T11:00:00')); let seed = seed0;
+  const start = () => p.evaluate(n => { window.OREN.hush(); document.querySelector('#ov').hidden = true; document.querySelector('#dlg').hidden = true; window.__quiz = window.__think = window.__learn = null; window.__seed(n); }, ++seed);
+  const walk = await body(p, start); await p.clock.resume();
+  const out = await p.evaluate(() => { const pairs = window.__nikPairs(); return { pairs, clips: window.__clips, wrong: pairs.filter(x => window.__nikGives(x.n, /^en-/.test(x.v || '')).trim() !== x.t.trim()).map(x => JSON.stringify([x.t, x.n])) }; });
+  await p.context().close(); return { ...out, walk };
 }
+/* the speaker buttons of the open screen */
+const speak = async p => { await p.evaluate(() => { for (const s of ['#btnSay', '#dSay']) { const x = document.querySelector(s); if (x && x.offsetParent) x.click(); }
+  document.querySelectorAll('.rdb').forEach(x => { if (x.offsetParent) x.click(); }); }); await p.clock.runFor(100); return true; };
+/* open every screen of the list and tap its speakers */
+const opens = ids => (p, start) => W.walkScreens(ids, async s => { await start(); await W.openGameScreen(p, s); await p.clock.runFor(s.startsWith('level-') ? 500 : 900); }, () => speak(p));
+/* #6051 play every activity of the list: up to 12 actions, done after two right answers. The clock goes in steps of 100 ms (runFor would run every animation frame: 3 times slower) */
+const go = async (p, ms) => { for (let t = 0; t < ms; t += 100) await p.clock.fastForward(100); };
+const plays = ids => async (p, start) => { const acts = {};
+  const w = await W.walkScreens(ids, async s => { await start(); await W.openGameScreen(p, s); await go(p, 300); }, async s => { const did = acts[s] = [];
+    for (let k = 0; k < 12 && did.filter(x => x === 'right').length < 2; k++) { const d = await p.evaluate(TAP, [k, did]); if (d) did.push(d); await go(p, 900); }
+    return did.length > 0 || ALONE.includes(s.slice(4)) || 'nothing to answer or tap'; });
+  return { ...w, acts }; };
+/* #6051 the menu of every building, with all its activities listed, then the profile screen question by question to its last card */
+const menus = async (p, start) => { const blds = await p.evaluate(() => { window.TAL.S().set.all = 1; return window.TAL.BUILD.map(b => b.id); });
+  const w = await W.walkScreens(blds, async id => { await start(); await p.evaluate(id => window.TAL.openBuilding(window.TAL.BUILD.find(b => b.id === id)), id); await p.clock.runFor(900); }, () => speak(p));
+  await start(); await p.evaluate(() => window.TAL.profile(window.TAL.openHub)); let asked = 0;
+  for (; asked < 9 && await p.locator('#sTal .pfb').count(); asked++) { await speak(p); await p.evaluate(() => document.querySelector('#sTal .pfb').click()); await p.clock.runFor(900); }
+  return { ...w, asked, card: await p.locator('#sTal .pcard').count() }; };
 
 (async () => {
   const list = NK.listed(WORDS);
@@ -66,7 +106,26 @@ function mainPage() {
   ok('self-check: a bare sentence is a guessed one; one bare letter, a number with no words and a bug value too', ['בוא נשחק', 'הַיּוֹם ו', 'יֵשׁ 3000000 כַּדּוּרִים', 'הַמּוֹן undefined'].every(s => NK.guessed(s, list)));
   ok('self-check #5765: a number and a Latin word have a spoken form; a digit or a Latin letter left in a Hebrew clip is found', !NK.guessed('יֵשׁ 3 כַּדּוּרִים', list) && !NK.guessed('זֶה Minecraft', list)
     && NK.unspoken('יש 3 כדורים') && NK.unspoken('זה Minecraft') && !NK.unspoken('יש שלושה כדורים'));
+  ok('self-check: a letter said by its name passes, the same letter as a loose word does not (#5800)',
+    ['ב', 'אוֹ מ', 'כְּתֹב מִלָּה בְּ-ב.', 'אֶת הָאוֹת מ חָמֵשׁ', 'יֵשׁ ם סוֹפִית', 'ס״מ', 'ט״וּ בִּשְׁבָט', 'גִּ׳ינְגִ׳י'].every(s => !NK.guessed(s, list))
+    && ['הַיּוֹם ב', 'יֵשׁ ב-', 'כַּמָּה יֵשׁ ל שָׁבוּעוֹת', 'ד״ש'].every(s => NK.guessed(s, list)));
   ok('self-check: full nikud and a word-list entry pass', !NK.guessed('בּוֹא נְשַׂחֵק!', list) && !NK.guessed('\u2062אַתָּה\u2062 כפול', list));
+
+  // #6051 an entry covers a bare word only where it changes what the voice gets
+  const reported = (name, bad, good) => { const miss = bad.filter(s => !NK.guessed(s, list)), over = good.filter(s => NK.guessed(s, list));
+    ok('self-check #6051: ' + name, !miss.length && !over.length, `not reported: ${miss.join(' | ')}; reported by mistake: ${over.join(' | ')}`); };
+  reported('a bare word is covered only where its entry applies (spell: never on a bare word, cmd: at a sentence start, check: never, site: anywhere)',
+    ['הַיֶּלֶד שׁוֹתֶה מים', 'הַיֶּלֶד קרא סֵפֶר', '\u2063קרא סֵפֶר', 'זֹאת מלה', 'שְׁתַּיִם וכפול'],
+    ['הַיֶּלֶד שׁוֹתֶה מַיִם', 'קרא סֵפֶר', 'יָפֶה! קרא סֵפֶר', 'שְׁתַּיִם כפול שָׁלוֹשׁ']);
+  reported('a word with only a part of its nikud is not a pointed word',
+    ['סֵפר', 'שָׁלום', 'מַתּן', 'שֶׁלי', 'בּוא', 'הַילד', 'יֵשׁ לִי סֵפר יָפֶה'],
+    ['סֵפֶר', 'שָׁלוֹם', 'לֹא', 'הוּא', 'הִיא', 'רֹאשׁ', 'עַכְשָׁיו', 'בֵּיתוֹ', 'לִקְרֹא', 'אֵלֶיךָ', 'רוּחַ', 'מְלָאכָה', 'יְרוּשָׁלַיִם', 'גִּ׳ירָפָה', 'מִצְווֹת', 'אֲוִויר', 'שָׁווָה', 'אַרְקֵייד']);
+  reported('a letter before a hyphen after a number word is a lost prefix, not a letter name',
+    ['שָׁלוֹשׁ פְּעָמִים ב-אַרְבַּע', 'כָּל ב-אַרְבַּע', 'שָׁלוֹשׁ ל-אַרְבַּע', 'שָׁלוֹשׁ ב-4'], ['שָׁלוֹשׁ בְּ-אַרְבַּע', 'שָׁלוֹשׁ בְּ-4']);
+  { const bad = ['שלושה דקות', 'יש שלוש כדורים', 'שתיים מדבקות', 'שניים ילדים', 'עשרים ושתיים כוכבים', 'שני דקות', 'ושתי כדורים', 'עשרים ושלוש ילדים', 'שלושה עשר דקות', 'שלוש עשרה ילדים', 'שלושה עשרה', 'דקה אחד', 'כדור אחת', 'שלושה ועוד ארבע שווה כמה?', 'שלוש ועוד ארבעה שווה כמה?'],
+      good = ['שלוש דקות', 'שלושה כדורים', 'שתי מדבקות', 'שני ילדים', 'ושתי דקות', 'עשרים ושלושה ילדים', 'שלוש עשרה דקות', 'שלושה עשר ילדים', 'עוד עשרים ושניים כוכבים', 'מאה ושתיים פרוסות', 'לפני הרבה שנים אנשים גרו כאן', 'עשר כבשים לבנות', 'עשרים ילדים', 'שלוש, עשר', 'דקה אחת', 'כדור אחד', 'שלוש ועוד ארבע שווה כמה?', 'שלושה ילדים ועוד ארבעה', 'שבע מאות', 'שלושת אלפים'];
+    const miss = bad.filter(s => !NK.wrongNumber(s)), over = good.filter(NK.wrongNumber);
+    ok('self-check #6051: a number word in the wrong form is found', !miss.length && !over.length, `not found: ${miss.join(' | ')}; found by mistake: ${over.join(' | ')}`); }
 
   const b = await chromium.launch();
   const p = await open(b, fs.readFileSync(L.PAGE, 'utf8'));
@@ -74,55 +133,48 @@ function mainPage() {
   const badWords = await p.evaluate(W => Object.entries(W.spell).filter(([k, v]) => window.__fullSpell(k) !== v).map(([k]) => k)
     .concat(Object.entries(W.cmd).filter(([k, v]) => window.__fullSpell(k + ' זה.') !== v + ' זה.').map(([k]) => k)), WORDS);
   ok('the spelling rules of the page use every spell and cmd entry of voice-words.json', !badWords.length, badWords.join(', '));
-  ok('voicecheck.js reads its spellings from the list', /require\('\.\.\/\.\.\/voice-words\.json'\)\.check/.test(fs.readFileSync(path.join(L.ROOT, 'cf', 'tools', 'voicecheck.js'), 'utf8')));
+  const VC = require('../cf/tools/voicecheck.js'), lint = t => VC.lint(t, {}).filter(f => f.rule === 'spell').map(f => f.word + '>' + f.fix).join();
+  ok('#6051 voicecheck.js finds every misread spelling of the list, with its fix', lint('זאת מלה ארוכה') === 'מלה>מילה' && !lint('זאת מילה ארוכה') && Object.entries(WORDS.check).every(([k, v]) => lint('זה ' + k) === k + '>' + v));
 
-  // the static lists, and the same on main
-  const data = PG.data({});
-  const now = sentSet(await statics(p, data));
-  const main = mainPage();
-  if (main) { const q = await open(b, main.html); const before = sentSet(await statics(q, data)); await q.context().close();
-    const gone = [...before].filter(x => !now.has(x)).length, added = [...now].filter(x => !before.has(x)).length;
-    console.log(`sent texts vs main: ${before.size} before, ${now.size} now, ${gone} gone, ${added} new`);
-    // later changes may change what is sent on purpose; the change that moved the words into the list may not
-    if (!main.listOnMain) ok('the sent-text list is identical to main (static lists and math set)', before.size > 500 && !gone && !added, `${gone} gone, ${added} new`);
-  } else ok('main is readable for the before/after comparison', process.env.GITHUB_ACTIONS !== 'true' || !fs.existsSync(path.join(L.ROOT, '..', '.git')), 'no origin/main');   // the game-only workflow runs a tree with no git (#5260)
+  // the static lists, and what the game really asks the voice for (known sentences, not a copy of main)
+  const data = PG.data({}), now = sentSet(await statics(p, data));
+  const asked = await p.evaluate(async L => { const out = []; for (const t of L) { window.OREN.hush(); window.__clips.length = 0; window.OREN.say(t); await new Promise(r => setTimeout(r, 300)); out.push(window.__clips.map(x => x.t).join('|')); } window.OREN.hush(); return out; },
+    ['קְרָא אֶת הַמִּלָּה.', 'הַיֶּלֶד קָרָא סֵפֶר.', 'שׁוֹתִים אֶת הַמַּיִם בַּבְּרֵכָה.', 'יֵשׁ 3 כַּדּוּרִים וְ-2 בֻּבּוֹת.']);
+  const want = ['קראו את המילה.', 'הילד קרא ספר.', 'שותים את המים בבריכה.', 'יש שלושה כדורים ושתי בובות.'];
+  ok('#6051 the game sends the overrides of the list where they apply, and nowhere else', now.size > 5000 && want.every((x, i) => x === asked[i]), `${now.size} static texts; ` + JSON.stringify(asked));
 
-  // walk every screen, on a stopped clock: each screen gets the same game time on a fast and on a loaded machine, so the same lines every run
-  await p.clock.pauseAt(new Date('2026-03-02T11:00:00'));
-  const ids = await p.evaluate(() => Object.keys(window.TAL.ACT));
-  const worlds = await p.evaluate(() => window.OREN.WORLDS.length), levels = await p.evaluate(() => window.OREN.ALLLV.length);
-  const range = (n, k) => Array.from({ length: n }, (_, i) => k + i);
-  const screens = ['home', 'other-day', 'hub', ...[0, 1, 2, 3].map(g => 'group-' + g), ...ids.map(i => 'act:' + i), ...range(worlds, 'world-'), ...range(levels, 'level-'),
-    'journey', 'kingdom', 'arcade', ...['balloon', 'soccer', 'basket', 'swim', 'mole', 'frog'].map(g => 'arc-' + g)];
-  let seed = 0;
-  const w = await W.walkScreens(screens, async s => {
-    await p.evaluate(n => { window.OREN.hush(); document.querySelector('#ov').hidden = true; document.querySelector('#dlg').hidden = true; window.__seed(n); }, ++seed);
-    const i = +s.split('-')[1];
-    const f = { home: 'window.OREN.showMap()', 'other-day': 'window.TAL.otherDay()', hub: 'window.TAL.openHub()', journey: 'window.OREN.showJourney()', kingdom: 'window.OREN.kingdom()', arcade: 'window.TAL_arcade(()=>{})' }[s]
-      || (s.startsWith('group-') ? `window.TAL.openGroup(window.TAL.GROUPS[${i}])` : s.startsWith('world-') ? `window.OREN.showWorld(window.OREN.WORLDS[${i}])`
-        : s.startsWith('level-') ? `(()=>{const O=window.OREN,l=O.ALLLV[${i}];if(l.type==='learn'){delete O.save.seen[l.u.id];O.startLevel(l);}else window.__oren4.playLevel(l);})()`
-          : s.startsWith('arc-') ? `(()=>{window.TAL_arcade(()=>{});window.__arc.start('${s.slice(4)}');})()` : `window.TAL.ACT['${s.slice(4)}'].run(()=>{})`);
-    await p.evaluate(f); await p.clock.runFor(s.startsWith("level-") ? 500 : 900);
-  }, async () => {
-    await p.evaluate(() => { for (const s of ['#btnSay', '#dSay']) { const x = document.querySelector(s); if (x && x.offsetParent) x.click(); }
-      document.querySelectorAll('.rdb').forEach(x => { if (x.offsetParent) x.click(); }); });
-    await p.clock.runFor(100); return true;
-  });
-  res.push(W.walkLine('every screen opens (walk ran)', { total: w.total, broken: w.broken }));
-  await p.clock.resume();
+  // walk every screen, play every activity, open the menus and the profile screen
+  const html = fs.readFileSync(L.PAGE, 'utf8'), screens = await W.gameScreens(p), lv = screens.filter(s => s.startsWith('level-')), rest = screens.filter(s => !s.startsWith('level-')), ids = rest.filter(s => s.startsWith('act:'));
+  const half = Math.ceil(ids.length / 2);
+  const own1 = await p.evaluate(() => ({ pairs: window.__nikPairs(), clips: window.__clips }));
+  const W4 = await Promise.all([part(b, html, 0, opens(rest)), part(b, html, 1000, opens(lv)), part(b, html, 2000, plays(ids.slice(0, half))),
+    part(b, html, 3000, plays(ids.slice(half))), part(b, html, 4000, menus)]);
+  const [wRest, wLv, pl1, pl2, wMenu] = W4.map(x => x.walk), acts = { ...pl1.acts, ...pl2.acts }, sum = (x, y) => ({ total: x.total + y.total, broken: x.broken.concat(y.broken) });
+  res.push(W.walkLine('every screen opens (walk ran)', sum(wRest, wLv)));
+  res.push(W.walkLine('#6051 every building menu opens', wMenu));
+  ok('#6051 the profile screen is walked to its last card', wMenu.asked === 2 && wMenu.card === 1, `${wMenu.asked} questions`);
+  res.push(W.walkLine('#6051 every activity is played', sum(pl1, pl2)));
+  const did = x => Object.values(acts).filter(a => a.includes(x)).length;
+  ok('#6051 the walk answers right and wrong', did('wrong') > 70 && did('right') > 70, `a wrong answer in ${did('wrong')} activities, a right one in ${did('right')}, of ${ids.length}`);
 
   // pairs: every sent clip has one, and its nikud text gives exactly the sent text
-  const pairs = await p.evaluate(() => window.__nikPairs());
+  const pairs = [...new Map([own1, ...W4].flatMap(x => x.pairs).map(x => [JSON.stringify(x), x])).values()];
   const have = new Set(pairs.map(x => PG.idOf(PG.norm(x) || '')));
-  const clips = await p.evaluate(() => window.__clips);
+  const clips = [own1, ...W4].flatMap(x => x.clips);
   const lost = [...sentSet(clips), ...now].filter(x => !have.has(x));
   ok('every collected sentence has a pair (walk and static lists)', clips.length > 100 && pairs.length > 1000 && !lost.length, `${clips.length} clips, ${pairs.length} pairs, without a pair: ${lost.slice(0, 5).join(' | ')}`);
-  const wrong = await p.evaluate(L => L.filter(x => window.__nikGives(x.n, /^en-/.test(x.v || '')).trim() !== x.t.trim()).map(x => JSON.stringify([x.t, x.n, window.__nikGives(x.n, /^en-/.test(x.v || ""))])), pairs);
+  const wrong = W4.flatMap(x => x.wrong).concat(await p.evaluate(L => L.filter(x => window.__nikGives(x.n, /^en-/.test(x.v || '')).trim() !== x.t.trim()).map(x => JSON.stringify([x.t, x.n])), own1.pairs));
   ok("each pair's nikud text gives exactly the sent text", !wrong.length, `${wrong.length}: ${wrong.slice(0, 5).join(' | ')}`);
   // #5765 every sentence with a digit or a Latin word (as the author wrote it) reached the voice in a spoken form
   const he = x => /^he-/.test(x.v || PG.GV), num = pairs.filter(x => /\d/.test(NK.unmark(x.n))).length, eng = pairs.filter(x => !he(x)).length;
   const mute = [...new Set(pairs.concat(clips).filter(x => he(x) && NK.unspoken(x.t)).map(x => x.t))];
   ok(`every number and Latin word has a spoken form (${num} clips with a number, ${eng} English clips)`, num > 50 && eng > 100 && !mute.length, `${mute.length} with no spoken form:\n  ` + mute.join('\n  '));
+  const forms = [...new Set(pairs.concat(clips).filter(x => he(x) && NK.wrongNumber(x.t)).map(x => x.t))];
+  ok('#6051 no number word in the wrong form', !forms.length, `${forms.length}:\n  ` + forms.join('\n  '));
+  const said = bugs(pairs.concat(clips));
+  ok('#6013 no clip says undefined, null or NaN, in any voice', !said.length, `${said.length}:\n  ` + said.join('\n  '));
+  const cutBug = await p.evaluate(() => { window.__nikRaw.length = 0; window.__nikLog('עָשִׂינוּ הַמּוֹן undefined הַיּוֹם!', false, 'he-IL-Chirp3-HD-Kore', 0.9); return window.__nikPairs(); });
+  ok('self-check #6013: a bug value cut out of a Hebrew line into an English clip is found', bugs(cutBug.filter(x => !he(x))).length === 1 && !bugs(cutBug.filter(he)).length, JSON.stringify(cutBug));
   const kept = await p.evaluate(() => { window.__nikRaw.length = 0; const q = 'שְׁנֵי ספרים'; const src = 'סְפָרִים אֲדֻמִּים'; window.__nikKeep('ספרים אדומים', src, '\u2064');
     window.__nikLog(q + '. ספרים אדומים', false, 'he-IL-Chirp3-HD-Kore', 0.9); return window.__nikPairs()[0]; });
   ok('a caller that stripped the nikud early still gives a pair with it', /[\u05B0-\u05BC]/.test(NK.unmark(kept.n).split('.')[1] || ''), NK.unmark(kept.n));
@@ -151,6 +203,7 @@ function mainPage() {
   const base = new Set(fs.existsSync(BASE) ? fs.readFileSync(BASE, 'utf8').split('\n').filter(Boolean) : []);
   const fresh = found.filter(x => !base.has(x)), fixed = [...base].filter(x => !found.includes(x));
   ok(`no new sentence the voice has to guess (${found.length} known)`, !fresh.length, `${fresh.length} without full nikud or a voice-words.json entry:\n  ` + fresh.join('\n  '));
+  ok('the baseline is empty: every sentence has full nikud or a voice-words.json entry (#5800)', !base.size, `${base.size}:\n  ` + [...base].slice(0, 40).join('\n  '));
   ok('no baseline line that no longer fails (remove it from tests/nikud-baseline.txt)', !fixed.length, `${fixed.length}:\n  ` + fixed.join('\n  '));
   L.finish('nikud', res);
 })();
