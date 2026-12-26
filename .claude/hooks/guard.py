@@ -185,6 +185,7 @@ def drop_lane_push(cmd):
     cmds, rest = plain_commands(cmd)
     return "".join((" true " if LANE_PUSH.fullmatch(squeeze(c)) else c) + s for c, s in cmds) + rest
 
+PS_QUOTING = re.compile(r"[\u2018-\u201e]|--%")          # PowerShell only: a curly quote closes a straight one, and `--%` stops the reading of quotes
 DATA_HEREDOC = re.compile(r"<<[ \t]*(['\"])(\w{1,40})\1([^\n]{0,500})\n")
 # What may stand before the heredoc: an allow list of written-out commands, nothing that can run the text later, write a file or change what `cat` is. So no other script (tools/runner/quiet.py
 # runs its arguments), no `git diff/log/show` (--output writes any file), no `git checkout/switch` or `gh` (they can bring in another name_guard.py), no fetch, no long git option.
@@ -269,6 +270,7 @@ def drop_data_heredoc(cmd):
     body, after = lines[:lines.index(end)], "\n".join([""] + lines[lines.index(end) + 1:])
     if any(x.strip().startswith(end) or re.search(r"LANE_A_MARKS|CLAUDE_PROJECT_DIR", x) for x in body): return cmd   # `EOF)` can end it early in bash; #5397 is not decided
     head, tail, follow = cmd[:m.start()], m[3], after
+    if PS_QUOTING.search(head): return cmd                                                             # in PowerShell the marker can then be text, and the lines after it are commands
     text = re.search(r' "\$\(cat[ \t]*$', head)                                                      # `--body "$(cat <<'EOF'` ... `)"`
     redirect = None if text else REDIRECT.search(head)
     before, rest = plain_commands(head[:text.start()] if text else head[:redirect.start()] if redirect else head)
@@ -322,7 +324,7 @@ def drop_comment_post(cmd):
     out, i, s = "", 0, True
     while s:
         post = COMMENT_POST.match(cmd, i); c = post or PLAIN.match(cmd, i); s = SEP.match(cmd, c.end())
-        if not post and (s and s[0] == "|" or not s and c.end() < len(cmd) or re.search(r"[\u2018-\u201e]|--%", c[0]) or squeeze(c[0]) and not BEFORE_OK.fullmatch(squeeze(c[0]))): return cmd
+        if not post and (s and s[0] == "|" or not s and c.end() < len(cmd) or PS_QUOTING.search(c[0]) or squeeze(c[0]) and not BEFORE_OK.fullmatch(squeeze(c[0]))): return cmd
         out += (" true " if post else c[0]) + (s[0] if s else ""); i = s.end() if s else len(cmd)
     return out
 

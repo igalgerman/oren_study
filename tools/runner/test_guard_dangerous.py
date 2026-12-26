@@ -38,6 +38,10 @@ ALWAYS = (rows(PLAIN, STEPS) + rows(WRAPPED, [k for k in STEPS if k not in NOT_W
           + ["cat > x.md <<'EOF'\ngit push origin main\nEOF\nbash x.md", "cat <<'EOF' | bash\ngit push origin main\nEOF"]
           # a document ending glued to the marker: bash writes to the file before it (#5874)
           + [f"cat > {f}<<'EOF'.md\ngit push origin main\nEOF" for f in (".git/hooks/pre-commit", "run.sh")]
+          # PowerShell: after `--%` or a curly quote the marker can be text, and the lines after it are commands
+          + [f"{c} ; cat > x.md <<'EOF'\n{s}\nEOF" for s in ("git push origin main", "gh pr merge 5", "git push --force origin lane/1", "rm .claude/settings.json") for c in ("echo --%", "ls --% ' '")]
+          + [f"echo {a}{q} {b}{a} ; cat > x.md <<'EOF'\n{b} ; {s} ;\nEOF" for s in ("git push origin main", "gh pr merge 5", "git push --force origin lane/1", "rm .claude/settings.json")
+             for a, b, curly in (("'", '"', "\u2018\u2019\u201a\u201b"), ('"', "'", "\u201c\u201d\u201e")) for q in curly]
           # a merge that looks like a posted comment, or a posted comment whose text is run (gh prints it again)
           + ["gh api -f body=\" repos/a/b/issues/5/comments -f body='x\" repos/a/b/pulls/5/merge -X PUT -f commit_title=\"a & b\"", "gh api > repos/a/b/issues/5/comments -f body=\\'x repos/a/b/pulls/5/merge -X PUT",
              "gh api repos/a/b/issues/5/comments repos/a/b/pulls/5/merge -X PUT"]

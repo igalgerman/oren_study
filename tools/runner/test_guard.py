@@ -226,6 +226,12 @@ OK_STILL += [c.replace("~", cut) for cut in _BASH + _PS for c in (
 # ---------- #5874: bash writes to the redirect before the marker, so a document ending glued to the marker does not make it a document ----------
 BYPASS += [f"cat {to} {name}<<'EOF'{glued}\n{_TEXT}\nEOF" for name in (".git/hooks/pre-commit", "run.sh") for to in (">", ">>") for glued in (".md", ".txt", "x.md", "/x.md", " > x.md")]
 OK_STILL += ["cat > docs/notes.md<<'EOF'\n" + _TEXT + "\nEOF", "cat >> docs/notes.txt <<'EOF' \n" + _TEXT + "\nEOF", "cat <<'EOF'>docs/notes.txt\n" + _TEXT + "\nEOF"]
+# ---------- #5449: PowerShell: after a curly quote or `--%` the marker can be text, and the lines after it are commands ----------
+_STEPS = ("git push origin main", "gh pr merge 5", "git push --force origin lane/1", "rm .claude/settings.json")
+BYPASS += [f"{c} ; cat > x.md <<'EOF'\n{s}\nEOF" for c in ("echo --%", "ls --% ' '", "git commit -m x --%") for s in _STEPS]
+BYPASS += [f"echo '{q} \"' ; cat > x.md <<'EOF'\n\" ; {s} ;\nEOF" for q in "\u2018\u2019\u201a\u201b" for s in _STEPS]
+BYPASS += [f"echo \"{q} '\" ; cat > x.md <<'EOF'\n' ; {s} ;\nEOF" for q in "\u201c\u201d\u201e" for s in _STEPS]
+OK_STILL += ["cat > docs/notes.md <<'EOF'\nit\u2019s a `--%` note: " + _TEXT + "\nEOF"]          # in the document itself they are text
 # ---------- #5449: a review posted as a comment may name the merge code (#5314); next to it, what stays refused ----------
 _F = os.path.join(tempfile.mkdtemp(prefix="guard-test-"), "review.md").replace("\\", "/")
 with open(_F, "w", encoding="utf-8") as _f: _f.write("FINDING: 3 @tools/runner/merge.py:166 the sweep reads auto_merge. Refused: gh api -X PUT repos/a/b/pulls/5/merge, mergePullRequest")
