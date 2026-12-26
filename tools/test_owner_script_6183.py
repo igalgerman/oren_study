@@ -1,0 +1,93 @@
+"""#6183: the Antigravity setup owner script with a fake machine: --check changes nothing and shows the AI credit state, a run makes every piece in
+order (settings only after the check passes), a second run does nothing, a lost login is asked again, --undo takes back, no root / unknown flag = nothing."""
+import contextlib, hashlib, importlib.util, io, json, os, sys, tarfile, tempfile
+from pathlib import Path
+
+if os.name == "nt": print("skipped: the script runs on the Linux server"); sys.exit(0)
+HERE = Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("s6183", HERE / "owner_scripts" / "6183_agy_server.py")
+S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)
+import agy_launch as A, scrub
+
+def get(url):
+    b = io.BytesIO()
+    with tarfile.open(fileobj=b, mode="w:gz") as t: m = tarfile.TarInfo("antigravity"); m.size = 4; t.addfile(m, io.BytesIO(b"PROG"))
+    if "/manifests/linux_" in url: return json.dumps({"version": "1.9.0", "url": A.FILES + "x/cli_linux_x64.tar.gz", "sha512": hashlib.sha512(b.getvalue()).hexdigest()}).encode()
+    return b.getvalue() if url == A.FILES + "x/cli_linux_x64.tar.gz" else None
+
+class Box:
+    def __init__(self, passes=True):
+        self.root = Path(tempfile.mkdtemp()); self.calls, self.users, self.groups = [], {"factory": "/home/factory"}, "agy"
+        self.passes, self.logged, self.credits, self.busy = passes, False, "on", False
+        (self.root / "home/factory").mkdir(parents=True)
+        self.priv = self.root / "home/factory" / scrub.HOME.name
+
+    def run(self, a, show=False):
+        self.calls.append(a)
+        if a[:2] == ["getent", "passwd"]: return (0, f"{a[2]}:x:1:1::{self.users[a[2]]}:/bin/bash\n") if a[2] in self.users else (2, "")
+        if a[0] == "id": return 0, self.groups
+        if a[0] == "useradd": self.users[a[-1]] = f"/home/{a[-1]}"
+        if a[0] == "install": Path(a[-1]).mkdir(parents=True, exist_ok=True)
+        if a[0] == "runuser":
+            assert a[1:4] == ["-u", "factory", "--"] and a[-2].endswith("agy_launch.py"), a
+            cfg = json.loads(Path(next(x for x in a if x.startswith("AGY_SETTINGS="))[13:]).read_text())
+            assert cfg == {"user": "agy", "agy": "/opt/agy/1.9.0/agy"} and (self.root / S.SUDOERS).is_file(), cfg
+            mode = a[-1]
+            if mode == "credits-off": self.credits = "off"
+            if mode == "login": assert show and self.credits == "off", "the owner's terminal, and credits are off before the login"; self.logged = True
+            if mode == "logout": self.logged = False
+            if mode == "status": return (0 if self.logged else 1), ""
+            if mode == "check":
+                if self.busy: return 3, "agy: another agy run is going"
+                good = self.passes and self.logged and self.credits == "off"
+                return (0 if good else 1), f"{'PASS' if good else 'FAIL'} agy 1.9.0: AI credit overages {self.credits}"
+        return 0, ""
+
+    def go(self, *argv):
+        self.calls.clear(); out = io.StringIO()
+        with contextlib.redirect_stdout(out): rc = S.main(list(argv), run=self.run, root=self.root, euid=0, get=get)
+        return rc, out.getvalue()
+    def files(self): return {str(p.relative_to(self.root)): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+    def modes(self): return [c[-1] for c in self.calls if c[0] == "runuser"]
+
+CHANGES = ("useradd", "usermod", "install", "chown", "chmod", "visudo")
+b = Box(); rc, out = b.go("--check")
+assert rc == 0 and out.count("WOULD") == 4 and "CHECK only" in out and not b.files() and not any(c[0] in CHANGES or c[0] == "runuser" for c in b.calls), out
+
+# a failing check: no agy.json, so agy stays off
+b = Box(passes=False); rc, out = b.go(); assert rc == 1 and "FAIL" in out and not (b.priv / "agy.json").exists(), out
+
+b = Box(); rc, out = b.go(); assert rc == 0 and "ALL PASSED" in out and "AI credit overages off" in out, out
+assert b.modes() == ["credits-off", "status", "login", "check"], b.modes()
+exe = b.root / "opt/agy/1.9.0/agy"; assert exe.read_bytes() == b"PROG" and exe.stat().st_mode & 0o777 == 0o755
+assert ["chown", "-R", "factory:factory", str(exe.parent)] in b.calls and ["useradd", "-m", "-s", "/bin/bash", "agy"] in b.calls
+assert (b.root / S.SUDOERS).read_text() == "factory ALL=(agy) NOPASSWD: ALL\n" and json.loads((b.priv / "agy.json").read_text())["user"] == "agy"
+assert json.loads((b.root / S.STATE).read_text())["done"] and not (b.priv / "agy.json.new").exists()
+
+# a second run and --check: nothing to do, and the AI credit state is shown
+for argv in ((), ("--check",)):
+    was = b.files(); rc, out = b.go(*argv); assert rc == 0 and "Already done" in out and "AI credit overages off" in out and b.files() == was and b.modes() == ["check"], out
+# credits switched on since: --check says so and changes nothing, a run sets it off with no new login; a lost login is asked again
+b.credits = "on"; rc, out = b.go("--check"); assert "AI credit overages on" in out and "WOULD" in out and b.credits == "on", out
+rc, out = b.go(); assert rc == 0 and b.credits == "off" and "login" not in b.modes(), out
+b.logged = False; rc, out = b.go(); assert rc == 0 and "login" in b.modes(), out
+b.busy = True; was = b.files(); rc, out = b.go(); assert rc == 1 and "run is going" in out and b.files() == was; b.busy = False
+
+rc, out = b.go("--undo"); assert rc == 0 and "Undone" in out and "logged out" in out and not b.logged, out
+assert not (b.root / S.SUDOERS).exists() and not (b.priv / "agy.json").exists() and (b.priv / "agy.json.off").exists() and exe.exists()
+rc, out = b.go("--undo"); assert rc == 0 and "Nothing changed" in out, out
+
+# stops before any change: a foreign sudo rule, an admin or shared group, no factory user, unreadable settings
+def foreign(b): (b.root / S.SUDOERS).parent.mkdir(parents=True); (b.root / S.SUDOERS).write_text("other")
+def group(g): return lambda b: (b.users.update(agy="/home/agy"), setattr(b, "groups", f"agy {g}"))
+def nofactory(b): b.users.clear()
+def broken(b): b.priv.mkdir(); (b.priv / "agy.json").write_text("not json")
+for spoil in (foreign, group("docker"), group("factory-codex"), nofactory, broken):
+    b = Box(); spoil(b); was = b.files(); rc, out = b.go(); assert rc == 1 and "Nothing changed" in out and b.files() == was and not any(c[0] in CHANGES for c in b.calls), out
+
+for argv, want in (([], 1), (["--check"], 0)):
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out): assert S.main(argv, run=None, euid=1002) == want
+    assert S.ONE in out.getvalue()
+with contextlib.redirect_stderr(io.StringIO()): assert S.main(["--nope"], run=None, euid=0) == 2
+print("OK")

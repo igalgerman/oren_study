@@ -1,0 +1,179 @@
+#!/usr/bin/env python3
+"""Owner script (#6183): set up Google's Antigravity CLI (`agy`) on the server, under its own user, and log it in (docs/agents/antigravity.md).
+Run it as root, from the PC (PowerShell):  ssh -t root@factory python3 -B ~factory/factory/a/tools/owner_scripts/6183_agy_server.py
+It makes: the user `agy` (closed home, in no shared or admin group), the program in /opt/agy/<version> (the maker's release, checksum checked), the sudo
+rule factory -> agy, and AI credit overages off. Then it shows one address: open it in your browser, sign in with the Google account of the plan
+and paste the code here. agy.json goes into the factory user's private data folder only after the launcher's `check` says PASS.
+No task runs on agy because of this: [providers.agy] stays off. It stores no password. A second run does only what is missing (a lost login too).
+Test with fakes: tools/test_owner_script_6183.py
+  --check   dry run: changes nothing, prints what a run would do and, once set up, whether the login is good and AI credit overages are off
+  --undo    logs agy out, takes back the sudo rule and the settings; the user and the program stay
+Any other flag stops with exit code 2 before any change."""
+import argparse, json, os, subprocess, sys, urllib.request
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+for p in (ROOT / "tools" / "setup", ROOT / "tools" / "runner"): sys.path.insert(0, str(p))
+
+FACTORY, AGY, BIN = "factory", "agy", "/opt/agy"
+SUDOERS = "etc/sudoers.d/factory-agy"
+RULE = f"{FACTORY} ALL=({AGY}) NOPASSWD: ALL\n"
+STATE = "etc/factory-agy-setup.json"
+ONE = f"ssh -t root@factory python3 -B ~factory/factory/a/tools/owner_scripts/{Path(__file__).name}"
+
+class Failed(Exception): pass
+
+def _run(argv, show=False):
+    """-> (rc, output). show = the program talks to the terminal itself (the login's address, the pasted code)."""
+    how = {} if show else {"stdin": subprocess.DEVNULL, "stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}
+    try: p = subprocess.run(argv, timeout=1200, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), **how)
+    except (OSError, subprocess.TimeoutExpired): return 127, ""
+    return p.returncode, (p.stdout or b"").decode("utf-8", "replace")
+
+def _web(url):
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "factory-setup"}), timeout=600) as r: return r.read()
+    except OSError: return None
+
+class Setup:
+    def __init__(self, check, run, root, get): self.check, self.run, self.root, self.get, self.changed, self.exe = check, run, Path(root), get, 0, ""
+
+    def path(self, p): return self.root / str(p).lstrip("/")
+
+    def ok(self, *argv):
+        rc, out = self.run([str(a) for a in argv], False)
+        if rc != 0: raise Failed(" ".join(map(str, argv)) + "".join(f"\n  {l}" for l in out.strip().splitlines()[-5:]))
+        return out
+
+    def say(self, what): self.changed += 1; print(("WOULD " if self.check else "CHANGED ") + what, flush=True)
+
+    def note(self, key):
+        f = self.path(STATE); f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(json.dumps({**self.state(), key: True}, indent=1), encoding="utf-8"); os.chmod(f, 0o644)      # the factory user reads "done" (owner_todo)
+
+    def state(self):
+        try: return json.loads(self.path(STATE).read_text(encoding="utf-8"))
+        except (OSError, ValueError): return {}
+
+    def home(self, name):
+        rc, out = self.run(["getent", "passwd", name], False)
+        return out.strip().split(":")[5] if rc == 0 else None
+
+    def settings_file(self):
+        import agy_launch, scrub
+        return self.path(self.home(FACTORY)) / scrub.HOME.name / agy_launch.SETTINGS
+
+    def launcher(self, mode, settings, show=False):
+        """agy_launch.py as the factory's user (it goes on to the agy user by the sudo rule)."""
+        return self.run(["runuser", "-u", FACTORY, "--", "env", f"HOME={self.home(FACTORY)}", f"AGY_SETTINGS={settings}", sys.executable, "-B",
+                         str(ROOT / "tools" / "runner" / "agy_launch.py"), mode], show)
+
+    def look(self):
+        """Read only, before any change."""
+        import server_users
+        if not self.home(FACTORY): raise Failed("this machine has no factory user: set the server up first (docs/setup.md). Nothing changed.")
+        f = self.path(SUDOERS)
+        if f.exists() and not (f.is_file() and f.read_text(encoding="utf-8") == RULE): raise Failed(f"/{SUDOERS} is there with other content. Nothing changed.")
+        if self.home(AGY):
+            more = set(self.ok("id", "-nG", AGY).split()) & (server_users.ADMIN | {server_users.SHARED, FACTORY})
+            if more: raise Failed(f"the user {AGY} is in the group {', '.join(sorted(more))}: take it out first. Nothing changed.")
+        real = self.settings_file()
+        if real.is_file():
+            try: self.exe = str(json.loads(real.read_text(encoding="utf-8"))["agy"])
+            except (ValueError, KeyError, TypeError): raise Failed(f"{real} is not readable as settings. Nothing changed.")
+
+    def user(self):
+        if self.home(AGY): return
+        self.say(f"the user {AGY}, its home closed to other users")
+        if not self.check: self.ok("useradd", "-m", "-s", "/bin/bash", AGY); self.ok("chmod", "750", self.path(self.home(AGY)))
+
+    def program(self):
+        import agy_launch as A
+        done = [self.exe] if self.exe else [f"{BIN}/{d.name}/agy" for d in sorted(self.path(BIN).glob("*.*.*"), key=lambda d: d.stat().st_mtime, reverse=True)]
+        self.exe = next((e for e in done if self.path(e).is_file()), "")
+        if self.exe: return
+        self.say(f"the latest agy program in {BIN}/<version>")
+        if self.check: return
+        rel = A.release(self.get, os.uname().machine)
+        if not rel: raise Failed("the list of agy releases is not readable")
+        try: data = A.fetch(self.get, rel)
+        except A.Refused as e: raise Failed(str(e))
+        self.ok("install", "-d", "-o", FACTORY, "-g", FACTORY, "-m", "755", self.path(BIN))
+        exe = A.save(data, self.path(BIN), rel["version"])
+        self.ok("chown", "-R", f"{FACTORY}:{FACTORY}", exe.parent)
+        self.exe = f"{BIN}/{rel['version']}/agy"
+
+    def sudo_rule(self):
+        f = self.path(SUDOERS)
+        if f.is_file(): return
+        self.say(f"the sudo rule: {FACTORY} may start programs as {AGY}")
+        if self.check: return
+        tmp = self.path("etc/factory-agy.sudoers.part"); tmp.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(RULE, encoding="utf-8"); os.chmod(tmp, 0o440)
+        try: self.ok("visudo", "-cf", tmp)
+        except Failed: tmp.unlink(); raise
+        f.parent.mkdir(parents=True, exist_ok=True); os.replace(tmp, f); self.note("sudoers")
+
+    def settings(self):
+        real = self.settings_file(); have = real.is_file() and json.loads(real.read_text(encoding="utf-8"))["agy"] == self.exe
+        if have:
+            rc, out = self.launcher("check", real); print(out.strip())
+            if rc == 0: return
+            if rc == 3: raise Failed("an agy run is going: run the same command again later")
+        self.say("AI credit overages off, log in to Antigravity, and only when the launcher's check says PASS write agy.json in the private data folder")
+        if self.check: return
+        use = real
+        if not have:
+            use = real.with_name("agy.json.new")
+            if not real.parent.is_dir(): self.ok("install", "-d", "-o", FACTORY, "-g", FACTORY, "-m", "700", real.parent)
+            use.write_text(json.dumps({"user": AGY, "agy": self.exe}, indent=1), encoding="utf-8"); os.chmod(use, 0o600)
+            self.ok("chown", f"{FACTORY}:{FACTORY}", use)
+        rc, out = self.launcher("credits-off", use)
+        if rc != 0: raise Failed("AI credit overages could not be set to off: " + out.strip())
+        if self.launcher("status", use)[0] != 0:
+            print("\nSign in to Antigravity now: open the address below in your browser, sign in, and paste the code here.\n", flush=True)
+            if self.launcher("login", use, True)[0] != 0: raise Failed("the Antigravity login did not finish: run the same command again")
+        rc, out = self.launcher("check", use); print(out.strip())
+        if rc != 0: raise Failed("the launcher's check says FAIL" + ("" if have else ": agy stays off"))
+        if not have: os.replace(use, real)
+        self.note("settings")
+
+    def apply(self):
+        self.look(); self.user(); self.program(); self.sudo_rule(); self.settings()
+        if not self.check and not self.state().get("done"): self.note("done")
+
+    def undo(self):
+        if not self.state(): print("This script made nothing here. Nothing changed."); return
+        real = self.settings_file()
+        if real.is_file():
+            out = self.launcher("logout", real)[0] == 0
+            print("agy is logged out." if out else "agy could NOT be logged out: its login stays in the closed home of its user.")
+            os.replace(real, real.with_name("agy.json.off")); print(f"Settings put aside: {real}.off (agy is off)")
+        if self.path(SUDOERS).is_file() and self.path(SUDOERS).read_text(encoding="utf-8") == RULE: self.path(SUDOERS).unlink(); print("The sudo rule is removed.")
+        self.path(STATE).unlink()
+        print("Undone. The user agy and the program stay.")
+
+def main(argv, run=_run, root="/", euid=None, get=_web):
+    ap = argparse.ArgumentParser(prog=Path(__file__).name, allow_abbrev=False, description="set up the Antigravity CLI on the server")
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--check", action="store_true", help="dry run: change nothing, print what would be done")
+    g.add_argument("--undo", action="store_true", help="log out, take back the sudo rule and the settings")
+    try: a = ap.parse_args(argv)
+    except SystemExit as e: return e.code
+    if (getattr(os, "geteuid", lambda: -1)() if euid is None else euid) != 0:
+        print(f"This needs root on the server. On the PC, in PowerShell: {ONE}")
+        print("Nothing changed."); return 0 if a.check else 1
+    s = Setup(a.check, run, root, get)
+    try: s.undo() if a.undo else s.apply()
+    except (Failed, OSError) as e: print(f"FAILED {e}\nIt stopped here. Run the same command again after the fix, or add --undo."); return 1
+    if a.undo: return 0
+    if not s.changed: print("Already done: agy is set up on this server.")
+    elif a.check: print("CHECK only: nothing changed.")
+    else: print("ALL PASSED. Undo: add --undo to the same command.")
+    return 0
+
+if __name__ == "__main__":
+    try: import _start; _start.begin(__file__)   # #4100, #4113
+    except ModuleNotFoundError: pass
+    sys.exit(main(sys.argv[1:]))

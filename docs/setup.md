@@ -46,7 +46,7 @@ From a checkout:
     bash tools/setup/setup.sh --install   # also installs what apt / npm can give (Claude Code into the user's ~/.local, no root)
 
 - Checks git, gh, node 22, python 3.12 + psutil, openssl, claude and herdr core (`hc`); `node` and `hc` are installed by hand.
-- Reviews on API credit: checks `claude-agent-sdk` (`--install` adds it with pip, for this user); the key file is named with the other private files. `agy` and `opencode` have no launcher yet: a `SKIP` line says whether the program is there.
+- Reviews on API credit: checks `claude-agent-sdk` (`--install` adds it with pip, for this user); the key file is named with the other private files. `agy` (Antigravity CLI): its version and `agy login --status`, asked as its own user, once it is set up (`docs/agents/antigravity.md`); before that a `SKIP` line. `opencode` has no launcher yet: a `SKIP` line says whether the program is there.
 - Makes `~/factory` (with `bin`, `shots`, `reports`) and `~/.oren/`, clones the checkout to `~/factory/a` (the game and data repos next to it) with the git e-mail and, when the machine has none, a git user name, and writes its `tools/runner/config.local.toml` once (never overwritten). The owner's override keys are in it, commented out.
 - Writes `~/.claude/settings.json` (the plugins, no key) when there is none.
 - Names as MISSING until present (names only, no private text): the permission mode and rules, the phone-push setting, the user-level `CLAUDE.md` and the first-start dialogs (login, folder trust, remote control). The owner brings the first three over with `python3 tools/owner_scripts/5514_claude_user.py` on the old machine (backup, `--check`, `--undo`); `switch.py to NAME --check` names the same points.

@@ -49,4 +49,4 @@ While Claude itself may start nothing (week used, governor stop, cloud paused), 
 - Once a week the night report proposes changes from merged tasks (first review pass, fix rounds, tester): at least 10 tasks per model on a tier, at most 5 points a week, never more than 15 from the start. Models in `frozen` never move. Cost is not in the measure yet. Nothing changes before `--approve`.
 
 ## Add a provider
-Fill its table (`enabled`, `local` / `online`, the week lines, `roles`, `models`, `permissions`), add its grades, its launcher to `provider_run.RUN` and its real permission setup to `providers.PERMISSIONS`. `agy` and `opencode` are empty stubs.
+Fill its table (`enabled`, `local` / `online`, the week lines, `roles`, `models`, `permissions`), add its grades, its launcher to `provider_run.RUN` and its real permission setup to `providers.PERMISSIONS`. `agy` and `opencode` are empty stubs; the server side of `agy` (its user, login, update) is in `antigravity.md` (#6183).

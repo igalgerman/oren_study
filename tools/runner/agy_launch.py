@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""#6183 the Antigravity CLI (`agy`) on the server runs as its own Linux user: the launcher (docs/agents/antigravity.md). Every start of agy goes
+through run(): `sudo -n -u <user>` with a fixed, empty environment (codex_launch.LinuxSystem) and one run at a time, because two token refreshes
+at once can break the login. Off (nothing looks at it) until the owner script 6183_agy_server.py wrote the settings file.
+Usage: python3 tools/runner/agy_launch.py check | status | login | logout | credits-off
+  check        one line, PASS or FAIL + why: the version, `agy login --status`, the login is on disk and (after a restart) still good, its own user in
+               no admin group, the program closed to that user (so it cannot update itself), AI credit overages off. No model call.
+  status       only `agy login --status` (exit 0 = signed in)
+  login        shows the address, reads the code (the owner, in a terminal);   logout  removes that login
+  credits-off  sets the two AI credit settings of the agy user to false
+Exit: 0 good, 1 not good, 3 another agy run is going. No account name and no token is ever printed.
+Settings: <private home>/agy.json {user, agy (full path of the program: <root>/<version>/agy)}. Test: test_agy_launch.py"""
+import argparse, contextlib, hashlib, io, json, os, re, subprocess, sys, tarfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import scrub
+import codex_launch as L
+
+SETTINGS, LOCK, LOGIN = "agy.json", "agy.lock", "agy_login.json"
+VER = re.compile(r"\d+\.\d+\.\d+")
+# only the exact word `true` counts. The second one keeps the login in a file: a keyring needs a desktop session, so it is gone after a restart
+ENV = ["AGY_CLI_DISABLE_AUTO_UPDATE=true", "AGY_CLI_FORCE_FILE_TOKEN_STORAGE=true"]
+MANIFEST = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_{arch}.json"      # what the maker's installer reads
+FILES = "https://storage.googleapis.com/"
+ARCH = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
+CHECK_S, LOGIN_S = 120, 900
+
+Refused = L.Refused
+class Busy(Refused): pass
+
+# run as the agy user: what the factory's user cannot read itself. Prints no token and no account name.
+PROBE = r'''import glob, grp, json, os, sys
+base = os.environ["HOME"] + "/.gemini/"
+def read(p):
+    try: d = json.load(open(base + p, encoding="utf-8"))
+    except FileNotFoundError: return {}
+    except (OSError, ValueError): return None
+    return d if isinstance(d, dict) else None
+cli, app = read("antigravity-cli/settings.json"), read("config/config.json")
+user = (app or {}).get("userSettings", {})
+bad = cli is None or app is None or not isinstance(user, dict)
+found = [] if bad else [d[k] for d in (cli, app, user) for k in ("useG1Credits", "useAiCredits") if k in d]
+off = not bad and cli.get("useG1Credits") is False and ("useAiCredits" in app or "useAiCredits" in user) and all(v is False for v in found)
+def full(p):
+    try: return any(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(p) for f in fs) if os.path.isdir(p) else os.path.getsize(p) > 0
+    except OSError: return False
+kept = any(full(p) for n in ("antigravity-cli/antigravity-oauth-token*", "antigravity-unified-session*") for p in glob.glob(base + n))
+def name(g):
+    try: return grp.getgrgid(g).gr_name
+    except KeyError: return str(g)
+exe = sys.argv[1]
+print(json.dumps({"off": off, "kept": kept, "groups": [name(g) for g in {os.getgid(), *os.getgroups()}],
+                  "open": any(os.access(p, os.W_OK) for p in (exe, os.path.dirname(exe), os.path.dirname(os.path.dirname(exe))))}))'''
+CREDITS_OFF = r'''import json, os, sys
+base = os.environ["HOME"] + "/.gemini/"
+out = []
+for p in ("antigravity-cli/settings.json", "config/config.json"):
+    try: d = json.load(open(base + p, encoding="utf-8"))
+    except FileNotFoundError: d = {}
+    except (OSError, ValueError): sys.exit(1)
+    if not isinstance(d, dict) or not isinstance(d.get("userSettings", {}), dict): sys.exit(1)
+    out.append((base + p, d))
+out[0][1]["useG1Credits"] = False
+out[1][1].setdefault("userSettings", {})["useAiCredits"] = False
+if "useAiCredits" in out[1][1]: out[1][1]["useAiCredits"] = False
+for p, d in out:
+    os.makedirs(os.path.dirname(p), exist_ok=True)
+    with open(p + ".part", "w", encoding="utf-8") as f: json.dump(d, f, indent=1)
+    os.replace(p + ".part", p)'''
+
+class System(L.LinuxSystem):
+    """Everything that touches the machine; the tests replace account(), run_as(), terminal() and boot()."""
+    def boot(self):
+        """A number that changes with every restart of the machine."""
+        return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
+    def terminal(self, argv, cwd):
+        """The login talks to the owner's terminal itself."""
+        try: return subprocess.run(argv, cwd=cwd, timeout=LOGIN_S, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode
+        except subprocess.TimeoutExpired: return 1
+
+def settings_path(): return Path(os.environ.get("AGY_SETTINGS") or scrub.HOME / SETTINGS)
+
+def set_up(): return os.name != "nt" and settings_path().is_file()
+
+def load_settings():
+    try: d = json.loads(settings_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError): d = None
+    if not isinstance(d, dict): raise Refused("the agy settings file is missing or unreadable (run the owner setup first)")
+    if not re.fullmatch(r"[a-z_][a-z0-9_-]*", str(d.get("user") or "")) or not os.path.isabs(str(d.get("agy") or "")): raise Refused("the agy settings are incomplete: user, agy")
+    return d
+
+_held = 0
+@contextlib.contextmanager
+def one_at_a_time(system):
+    """The one lock of every agy start. A start inside a turn this process already holds goes on (the update checks between its steps)."""
+    global _held
+    h = None if _held else system.lock(scrub.HOME / LOCK)
+    if not _held and h is None: raise Busy("another agy run is going: one at a time")
+    _held += 1
+    try: yield
+    finally:
+        _held -= 1
+        if h is not None: system.unlock(h)
+
+def _start(cfg, system, line, stdin="", timeout=CHECK_S, cwd="/", echo=None):
+    line = ["/usr/bin/env", *ENV, *line]
+    rc, out, err, late = system.run_as(cfg["user"], None, line, line[0], cwd, stdin.encode("utf-8"), timeout, echo)
+    return rc, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"), late
+
+def run(cfg, system, args, **how):
+    """THE way to start agy: as its own user, one at a time -> (rc, out, err, timed_out). Refused (Busy) while another one runs."""
+    with one_at_a_time(system): return _start(cfg, system, [cfg["agy"], *args], **how)
+
+def version(cfg, system, exe=None):
+    """What the program answers to --version, None = no answer. It does not touch the login, so it needs no turn."""
+    rc, out, _, late = _start(cfg, system, [exe or cfg["agy"], "--version"]); m = VER.search(out)
+    return m.group() if rc == 0 and not late and m else None
+
+def signed_in(cfg, system):
+    rc, _, _, late = run(cfg, system, ["login", "--status"]); return rc == 0 and not late
+
+def probe(cfg, system):
+    rc, out, _, _ = _start(cfg, system, ["/usr/bin/python3", "-I", "-c", PROBE, cfg["agy"]])
+    try: return json.loads(out) if rc == 0 else {}
+    except ValueError: return {}
+
+def checks(cfg, system):
+    """-> (version, [(check, ok, why not)])."""
+    with one_at_a_time(system):
+        v, login, p = version(cfg, system), signed_in(cfg, system), probe(cfg, system)
+    admin = sorted(set(p.get("groups", [])) & L.ADMIN_GROUPS)
+    return v, [("version", v is not None, "no answer to --version"),
+               ("login", login, "agy login --status says signed out"),
+               ("login kept", p.get("kept") is True, "the login is not on disk, so a restart would lose it"),
+               ("own user", "groups" in p and not admin, f"the agy user is in an admin group ({', '.join(admin) or 'cannot tell'})"),
+               ("auto-update off", p.get("open") is False, "the agy user can change its own program"),
+               ("AI credits", p.get("off") is True, "AI credit overages are not proven off")]
+
+def failing(cfg, system):
+    """The failing checks in one line, "" = all good."""
+    return "; ".join(f"{n}: {why}" for n, ok, why in checks(cfg, system)[1] if not ok)
+
+def restart_said(system):
+    try: at = json.loads((scrub.HOME / LOGIN).read_text(encoding="utf-8"))["boot"]
+    except (OSError, ValueError, KeyError, TypeError): return "restart since the login: unknown"
+    return "kept over a restart" if at != system.boot() else "no restart since the login yet"
+
+# ---------------------------------------------------------------- the maker's release
+def release(get, machine):
+    """-> {version, url, sha512} of the latest release for this processor, None = cannot tell. `get(url)` -> bytes or None."""
+    arch = ARCH.get(machine.lower())
+    try: d = json.loads((get(MANIFEST.format(arch=arch)) if arch else None) or b"")
+    except ValueError: return None
+    if not isinstance(d, dict): return None
+    m = VER.search(str(d.get("version") or ""))
+    return {"version": m.group(), "url": str(d["url"]), "sha512": str(d["sha512"]).lower()} if m and d.get("url") and d.get("sha512") else None
+
+def fetch(get, rel):
+    """-> the program's bytes. Refused when anything about the file is not as the release list says."""
+    if not rel["url"].startswith(FILES): raise Refused("the release list names another download host")
+    data = get(rel["url"])
+    if not data: raise Refused("the download failed")
+    if hashlib.sha512(data).hexdigest() != rel["sha512"]: raise Refused("the download has a wrong checksum")
+    try:
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as t:      # read in memory: nothing is unpacked to disk
+            found = [m for m in t.getmembers() if m.isfile() and m.name.rsplit("/", 1)[-1] in ("antigravity", "agy")]
+            if found: return t.extractfile(found[0]).read()
+    except (tarfile.TarError, EOFError, OSError): raise Refused("the download cannot be unpacked")
+    raise Refused("the download holds no agy program")
+
+def save(program, root, v):
+    """Put next to the other versions: <root>/<version>/agy, readable by the agy user, writable only by the caller. -> its path."""
+    exe = Path(root) / v / "agy"; exe.parent.mkdir(exist_ok=True); os.chmod(exe.parent, 0o755)
+    part = exe.with_name("agy.part"); part.write_bytes(program); os.chmod(part, 0o755); os.replace(part, exe)
+    return exe
+
+def main(argv=None, system=None, say=print):
+    ap = argparse.ArgumentParser(prog="agy_launch.py", description=__doc__.splitlines()[0], allow_abbrev=False)
+    ap.add_argument("mode", choices=("check", "status", "login", "logout", "credits-off"))
+    mode = ap.parse_args(argv).mode
+    if os.name == "nt": say("agy: it runs on the Linux server only"); return 1
+    system = system or System()
+    try:
+        cfg = load_settings()
+        with one_at_a_time(system):
+            if mode == "status": ok = signed_in(cfg, system); say("signed in" if ok else "signed out"); return 0 if ok else 1
+            if mode == "logout": return 0 if run(cfg, system, ["logout"])[0] == 0 else 1
+            if mode == "credits-off":
+                ok = _start(cfg, system, ["/usr/bin/python3", "-I", "-c", CREDITS_OFF])[0] == 0
+                say("AI credit overages are set to off" if ok else "a settings file of the agy user is not readable: not touched"); return 0 if ok else 1
+            if mode == "login":
+                user, home = cfg["user"], system.home(cfg["user"])
+                rc = system.terminal([L.SUDO, "-n", "-u", user, "--", "/usr/bin/env", "-i", f"HOME={home}", f"USER={user}", f"LOGNAME={user}", f"PATH={L.LINUX_PATH}",
+                                      "LANG=C.UTF-8", "TERM=xterm", *ENV, cfg["agy"], "login", "--no-browser"], "/")
+                if rc == 0: (scrub.HOME / LOGIN).write_text(json.dumps({"boot": system.boot()}), encoding="utf-8")
+                return 0 if rc == 0 else 1
+            v, got = checks(cfg, system); bad = "; ".join(f"{n}: {why}" for n, ok, why in got if not ok)
+            say(f"FAIL agy {v or '?'}: {bad}" if bad else f"PASS agy {v}: signed in, {restart_said(system)}, own user, auto-update off, AI credit overages off")
+            return 1 if bad else 0
+    except Busy as e: say(f"agy: {e}"); return 3
+    except (Refused, OSError) as e: say("agy: " + str(e).replace("Codex", "agy")); return 1
+
+if __name__ == "__main__": sys.exit(main())
