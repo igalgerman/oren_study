@@ -1,24 +1,36 @@
 # Provider lanes (#5061)
 
-Which provider, model and effort does a step: worker, reviewer, tester. Code: `tools/runner/providers.py` (the choice), `tools/runner/harness.py` (one adapter per harness, the tool that runs a model), `tools/runner/provider_run.py` (the runner's side). Settings: `config.toml` `[providers.*]`, `[role_routing]`, `[grades]`; the owner's overrides go in `config.local.toml`.
+Which provider, model and effort does a step. Code: `tools/runner/role_switch.py` (the owner's rows, all ten steps), `tools/runner/providers.py` (the choice for worker, reviewer, tester), `tools/runner/harness.py` (one adapter per harness, the tool that runs a model), `tools/runner/provider_run.py` (the runner's side). Settings: `config.toml` `[providers.*]`, `[role_routing]`, `[grades]`; the owner's overrides go in `config.local.toml`, except `[role_routing]` ("The owner's switch").
 
 | what | command |
 |---|---|
 | each provider now: mode, week percent, state | `python tools/runner/providers.py show` |
-| workers to the router (`--off` = Claude only, `--check` = dry run) | `python tools/owner_scripts/5061_role_routing.py` |
+| which tool runs each step now | `python tools/runner/role_switch.py show` |
+| the owner's switch, any step, as root (`--check` = dry run, `--undo` = back) | `ssh -t root@factory python3 -B ~factory/factory/a/tools/owner_scripts/6177_role_switch.py worker=codex` |
+| the older switch, only while the owner's file is not there: workers to the router (`--off` = Claude only, `--check` = dry run) | `python tools/owner_scripts/5061_role_routing.py` |
 | the last weekly grade proposal; `--approve` applies it (agents decide and report it in one line; CLAUDE.md 'Self-managed') | `python tools/runner/providers.py grades` |
 | prove that Codex runs without a question (one tiny real call) | `python tools/runner/codex_task.py dry --model gpt-6.3-astra` |
 
+## The owner's switch (#6177)
+**Every step of the factory has one row, and only the owner changes it.** Steps: inspector, orchestrator, inbox, executor (they stay); worker, reviewer, tester (one run per task); approver, groomer, checkers (one model call).
+- Values: `claude`, `codex`, `codex:<model>`, `codex:<model>:<effort>`, `claude:<model>`, and `router` for worker, reviewer and tester (the choice below). The board shows every row in the budget part.
+- The rows live in `/etc/factory-routing.toml`, a file of root, read after `config.toml` and `config.local.toml` (`localcfg.owner_last`). A file there that is not root's own, or that others can write, does not count. While it is missing, a `[role_routing]` row of `config.local.toml` counts only as `router` for worker, reviewer or tester (the older switch); any other value there is `claude`.
+- The switch refuses a step whose hard stops are not proven on that tool, says what is missing and changes nothing. Back to `claude` always works. Refused today: inspector, orchestrator, inbox and executor on Codex (`codex.md`, 'A role that stays, on Codex'), and approver, groomer and checkers anywhere else (#6180).
+- Claude is the backup: when the tool cannot run (off, plan week at its line, proof failed), Claude does the step. For a step that stays, the board says why.
+- A worker, reviewer or tester row that names a tool puts it first while it can work; "Codex only adds" below still holds. A label `provider:<name>` on a task wins over the row.
+- A step that stays moves by itself at its next quiet moment, through its normal hand-off. How it runs on Codex: `codex.md`, "A role that stays, on Codex".
+
 ## Codex only adds (#5098)
-**While Claude may start, every lane of the governor's number stays Claude's; Codex takes only a task past them, on its own plan budget (no new task from 50%, a run ends at 60%).**
-- A normal pick runs on Claude, whatever the pace of the other provider. After Claude's picks a pass gives at most ONE more ready task to the extra slot (`provider_run.extra_pick`); one extra run at a time. A `provider:<name>` task that Claude picked moves to it, and Claude picks again for the freed lane. A pick the pass drops (closed, open PR, fresh work) frees the slot at once (#5113).
+**While Claude may start, every lane of the governor's number stays Claude's, except the sampled share below; else Codex takes only a task past them, on its own plan budget (no new task from 50%, a run ends at 60%).**
+- With worker routing on, `[providers.codex].worker_share_pct` defaults to 25% of suitable normal starts, sampled by issue number. The offer needs a Codex model that meets the task's grade. A current usage reading must be behind the 50% week aim's pace; with an old or missing reading (Codex idle, or its week reset) the task is offered too, and `codex_task.py` reads the plan again and checks the 50% stop before it starts. Core tasks and issues that name protected files are excluded. Explicit provider labels bypass share sampling. Protected-file exclusions apply to those labels too. The worker slot is held so Claude can start in the same attempt if Codex cannot take the offer.
+- A normal pick runs on Claude, whatever the pace of the other provider, unless the task is in the sampled share. After the normal picks a pass gives at most ONE more ready task to the extra slot (`provider_run.extra_pick`); one extra run at a time. A `provider:<name>` task that Claude picked moves to it, and Claude picks again for the freed lane. A pick the pass drops (closed, open PR, fresh work) frees the slot at once (#5113).
 - An extra run holds the label `hand`, not `in-progress`, so no lane count sees it; `.runs/<n>/extra_lane` marks it. If it does not work out, the task goes back to the queue, never to Claude above the governor's number. A task Codex could not do is Claude's for 6 hours (`extra_skip`). A dead run that had already opened its PR keeps `hand` and is recorded as Codex's, so the executor does not get it (#5113).
 - While Claude may start, the extra slot takes no `core` task (it would hold the core slot). Reports, the fast path, `model:fable` and tasks with an open PR are never for it.
 
 ## The choice
-1. The role is on `claude` (the shipped default): the old rules, nothing here runs. On `router`:
+1. The role is on `claude` (the shipped default): the old rules, nothing here runs. On `router`, or on a named tool (which then goes first):
 2. Needed grade = the tier (`tier:small`, `tier:standard`, `tier:strong` = 40, 60, 80; the old labels `model:haiku`, `model:sonnet`, `model:opus` mean the same three) plus the effort (`high` +5, `xhigh` +8).
-3. Of the models that can do the role now: the lowest grade that is enough. A retry the runner stepped up keeps the runner's own model and effort while Claude may start. Grades within 3 points count as equal, and the provider furthest behind its week pace goes first. All providers are compared only while Claude cannot start; else the Claude lanes and the extra slot each pick from their own models. While `smart_until` (config.toml) runs, a Claude worker still starts at least on Opus, with the task's own effort (#5857).
+3. Of the models that can do the role now and whose grade is enough: the cheapest per merged task on this tier (#6188, "Cost" below). A retry the runner stepped up keeps the runner's own model and effort while Claude may start. Costs within 10% count as equal (so do all of them while nothing is known), and the provider furthest behind its week pace goes first, then the lower grade. All providers are compared only while Claude cannot start; else a sampled worker can use a qualifying Codex model (#6176), other normal starts use Claude models, and the extra slot picks from its own providers. While `smart_until` (config.toml) runs, a Claude worker still starts at least on Opus, with the task's own effort (#5857).
 4. `provider:<name>` puts that provider first while it can work: such a task goes to the extra slot when it is free. Fable is only the owner's (`model:fable`). Haiku never does a task. A review on Claude is always Opus. A reviewer from another provider than the implementer goes first.
 5. A retry that stepped up the ladder (`models.md`) keeps its higher model and effort as the need.
 
@@ -60,7 +72,21 @@ Every harness that is not Claude runs in one shared box, `tools/runner/safety_bo
 ## Record and grades
 - `.runs/<n>/record.json`: implementer, `reviewers`, tester (provider, mode, model, effort); earlier implementers in `moves`.
 - Start grades: the total of aicodingdaily.com/leaderboard (21 Dec 2026; `opus` and `sonnet`: the 5.6 scores, read 24 Dec 2026).
-- Once a week the night report proposes changes from merged tasks (first review pass, fix rounds, tester): at least 10 tasks per model on a tier, at most 5 points a week, never more than 15 from the start. Models in `frozen` never move. Cost is not in the measure yet. Nothing changes before `--approve`.
+- Once a week the night report proposes changes from merged tasks (first review pass, fix rounds, tester): at least 10 tasks per model on a tier, at most 5 points a week, never more than 15 from the start. Models in `frozen` never move. Nothing changes before `--approve`.
+
+## Cost (#6188)
+- Cost = weighted tokens (`usage_entities` weights) per merged task, per tier, over 4 weeks (`providers.costs`). Every run of a task counts for the model it started on: failed tries, fixes, reviews, a step up; a task given up on adds cost and no merge.
+- From 10 merged tasks on the tier the measured cost decides. Before that the site's usage per effort is a first guess, brought to our scale; a model with neither counts as the middle one. The site's usage never sets a stop line: those are only `stop_pct` / `limit_pct` and the plan's own reading.
+- Google (`agy`, worker tasks): after 10 merged tasks on a tier it goes first there when it is cheaper than the cheapest measured model of the others and its first-pass review rate is within 10 points; dearer or worse, it leaves that tier (a `provider:agy` label still wins). Old tasks age out after 4 weeks, then it competes again.
+
+## Weekly read of the grades site (#6188)
+`tools/runner/site_grades.py`, started by the watchdog. **Off until the site's author gave a written OK** (its terms forbid taking its data): then, on the owner's word only, `author_ok = "<date>"` in `[site_grades]`. Off = no request, and `config.toml` alone decides.
+- Once a week, only through the site's MCP server: fixed requests, a generic client name, nothing of ours. The tool and field names (`GRADES`, `USAGE`) are assumed, not seen live: check them when it is switched on; a wrong one changes nothing.
+- Grade = the site's score + our own measured adjustment (the approved weekly changes above). Only models in `[providers.*]`, matched by model, effort and harness; a new model is reported, not added.
+- `config.toml` is the fallback and the override: a model in `frozen`, or a start value changed since the read, wins over the site.
+- Nothing changes on: a bad row, a score outside 0-100, a model we use missing, over 20% fewer rows, a move over 5 points a week or 15 from the start value. An error keeps the last good values; 14 days without a good read = one alarm (`SITE-GRADES`).
+- A read that changes which model a tier picks waits for one independent Opus check and is reported in one line; `python3 tools/runner/site_grades.py undo` goes back to the read before (`show` = the grades in use).
+- The numbers stay in `.runs/site_grades.json`; never put them in an issue, a PR or a commit.
 
 ## Add a harness
 A harness is the tool that runs a model (Claude Code, Codex). A new one = one adapter in `harness.ADAPTERS` (`tools/runner/harness.py`) + its config table. `providers.py` and the start in `provider_run.py` ask only the adapter.
@@ -82,7 +108,7 @@ A harness is the tool that runs a model (Claude Code, Codex). A new one = one ad
 | `shapes` | which step shapes it can run: `one-shot` (one model call), `task` (one issue from start to RESULT), `resident` (a session that stays open, a role). Worker, reviewer and tester need `task` |
 
 2. **The box**: its launcher and task script use `safety_box.py` (a `Box` with its name, a `LinuxSystem` with its name), never a copy of it.
-3. **The config table** `[providers.<name>]`: `enabled`, `local` / `online`, the week lines, `roles`, `models`, `permissions`; and its grades. `agy` and `opencode` are empty stubs with no adapter.
+3. **The config table** `[providers.<name>]`: `enabled`, `local` / `online`, the week lines, `roles`, `models`, `permissions`; and its grades. `agy` and `opencode` are empty stubs with no adapter; the server side of `agy` (its user, login, update) is in `antigravity.md` (#6183).
 4. **Enabled without a full adapter** = refused, one alarm to the orchestrator that names what is missing (the watchdog's check, `provider_run.adapter_watch`), and never treated as Claude.
 
 Claude is the backup and its steps are started by the runner itself, so its `start`, `result` and `error_class` name the runner's functions and the router never calls them.

@@ -794,6 +794,25 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
       const m = H.mc(host, { row, ans: 0, topic: 'know' }); m.tap(); m.tap(); m.el.remove(); } finally { F.hint = orig; }
     const v = F.voiceList(); return { n: new Set(said).size, refused, elim: said.some(x => x.includes(H.BT.elim)), miss: [...new Set(said)].filter(x => !v.includes(x)) }; });
   ok('#6118 every generic help line of steps 1 and 2 (math, read, know; tapped and offered; one answer removed) is in the friend\'s voice list', hv6118.n === 10 && !hv6118.refused && hv6118.elim && !hv6118.miss.length, JSON.stringify(hv6118));
+  // --- #6206 the 'did you like it?' strip on home never sits on a button: the usual home, a home taller than the window (a long friend line), home with the doors (no daily path); scrolled up and down ---
+  { const c6 = await b.newContext(L.VIEWPORT); await L.fixedClock(c6);
+    await c6.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; window.__moments = false; });
+    const p6 = await c6.newPage(); p6.on('pageerror', e => errs.push(e.message)); await p6.goto(L.URL); await L.noCoach(p6);
+    for (const st of ['usual', 'tall', 'doors']) {
+      const r = await p6.evaluate(async st => { const O = window.OREN, T = window.TAL, DL = window.DAYLOG, w = ms => new Promise(r => setTimeout(r, ms));
+        O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; T.S().set.noDaily = st === 'doors' ? 1 : 0; O.save.lk = null;
+        if (DL.cur()) DL.end('b'); DL.begin(T.dailyPool()[0]); DL.cur().n = 2; O.showMap();
+        if (st === 'tall') { const t = document.querySelector('#sHome .hbub2'); t.textContent = (t.textContent + ' ').repeat(6); }
+        await w(500); const el = document.querySelector('.lkq'), sc = document.querySelector('.screens'); if (!el) return { strip: false };
+        const hits = () => { const k = el.getBoundingClientRect(); return [...document.querySelectorAll('button,[role=button]')].filter(x => x.offsetParent !== null && !el.contains(x))
+          .filter(x => { const q = x.getBoundingClientRect(); return q.width && q.left < k.right && q.right > k.left && q.top < k.bottom && q.bottom > k.top; }).map(x => x.className); };
+        const again = !!document.querySelector('#sHome .againbtn'), out = { strip: true, again, top: hits() }; sc.scrollTop = 1e5; await w(50); out.end = hits();
+        const reach = [...el.querySelectorAll('button')].every(x => { const q = x.getBoundingClientRect(); return x.contains(document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)); });
+        sc.scrollTop = 0; const k = el.getBoundingClientRect(); return Object.assign(out, { reach, seen: k.top >= 0 && k.bottom <= sc.getBoundingClientRect().bottom /* the ground is drawn over what is below */ && k.left >= 0 && k.right <= innerWidth }); }, st);
+      if (st === 'usual') await L.shot(p6, { path: L.SHOTDIR + '/like-home-' + L.variant + '.png' });
+      ok('#6206 the like strip covers no button on home (' + st + ')', r.strip && r.again && !r.top.length && !r.end.length, JSON.stringify(r));
+      ok('#6206 both strip buttons can be tapped on home (' + st + ')', r.reach && (st !== 'usual' || r.seen), JSON.stringify(r)); }
+    await c6.close(); }
   ok('#572 no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('friend', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT friend 0 1'); process.exitCode = 1; });

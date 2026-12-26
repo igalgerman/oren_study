@@ -42,7 +42,7 @@ class Fake:
     def recover(self):
         if not F.moved(self.runs) and self.name not in self.world.dead_on_start: self.boot()
         return ""
-    def missing(self): return list(self.bad)
+    def missing(self): self.optional = ["console.json: owner question cards"]; return list(self.bad)
     def mirror(self): self.mirrored = True
     def hc(self, *a): self.world.hc.append((self.name, a)); return 0, '{"machines": []}' if a == ("machine", "ls") else ""
 
@@ -382,4 +382,107 @@ assert w.to("server") == 0 and 'worker="router"' in w.text(), w.text()
 for rel in records: assert (srv.runs / "codex" / rel).exists(), rel
 assert not (srv.runs / "codex/7-0101-000000").exists() and not S.allowed("runs/codex/auto.lock")
 assert w.back() == 0 and "[role_routing]" not in w.text(), "the server has none of its own"
+# ---- 19. #5260: every name the runner gives a lanes poller counts as the factory: seen as active, ended by the stop
+import runner as RR
+for name in RR.POLLER_NAMES:
+    w = World(); pc = w.m["pc"]; pc.pids = set(); pc.terms = [{"name": name, "state": "live", "address": "p1"}, {"name": "lanes-view", "state": "live", "address": "v1"}]
+    assert w.side("pc").do("state")["active"], name
+    w.side("pc").do("stop", to="server"); assert [t["address"] for t in pc.terms] == ["v1"], (name, pc.terms)
+
+# ---- 20. #5260: a freeze from before the move is said, by the dry run too, on the way there and back
+says = "was frozen before the move"
+w = World(); pc = w.m["pc"]; assert w.to("server", check=True) == 0 and says not in w.text()
+pc.put(frozen=""); was = w.tree(); assert w.to("server", check=True) == 0 and says in w.text() and w.tree() == was, w.text()
+pc.deaf = ROLES; (pc.runs / "roles/inbox-state.md").unlink(); assert w.to("server") == 1 and says in w.text(), w.text()      # a move that fails lifts it too
+pc.deaf = (); assert w.to("server") == 0 and says not in w.text(), w.text()
+w.m["server"].put(frozen=""); assert w.back(check=True) == 0 and says in w.text(), w.text()
+assert w.back() == 0 and says in w.text(), w.text()
+
+# ---- 21. #5260: a file that went along and only then may not be copied back: the older copy here stays; the owner's word does not
+w = World(); pc, srv = w.m["pc"], w.m["server"]; private(pc); private(srv); pc.put(**{"topics.json": '{"t": 1}'})
+put(pc.home / words[0], '{"at": 1}'); assert w.to("server") == 0 and (srv.runs / "topics.json").exists(), w.text()
+srv.put(**{"topics.json": '{"t": "Zorblat"}'}); put(srv.home / words[0], '{"at": "Zorblat"}', 2000)
+assert w.back() == 0 and "left out" in w.text(), w.text()
+assert (pc.runs / "topics.json").read_text() == '{"t": 1}', "the only copy the PC has"
+assert not (pc.home / words[0]).exists(), "an approval that could not be compared is not kept"
+
+# ---- 22. #5260: the dry run names the optional private files that are not there (not a reason to refuse) and a reports or work folder that is a checkout
+w = World(); assert w.to("server", check=True) == 0 and "NOTE server: console.json: owner question cards" in w.said, w.text()
+m = object.__new__(S.Machine); m.runs = T; m.terminals = lambda: []
+m.R = type("R", (), {"run": staticmethod(lambda *a, **k: (0, "OK      git\nPrivate files not here:\n  optional slack/bot_token: Slack bridge\n"))})
+old = sys.modules.get("alive"); sys.modules["alive"] = type("A", (), {"report": staticmethod(lambda runs: {"tools": {}})})
+try: assert m.missing() == [] and m.optional == ["slack/bot_token: Slack bridge"], m.optional
+finally: sys.modules.pop("alive"); old and sys.modules.update(alive=old)
+for area in ("reports", "work"):
+    w = World(); private(w.m["server"]); (getattr(w.m["server"], area) / ".git").mkdir(parents=True)
+    assert w.to("server", check=True) == 1 and "is a git checkout" in w.text() and w.on() == ["pc"], (area, w.text())
+    w.log.clear(); assert w.to("server") == 1 and ("pc", "freeze") not in w.log, "refused before the factory is stopped"
+
+# ---- 23. #5260: Windows refuses a file that is being deleted: gone at the second look = nothing to copy; still refused = an error, never a silent gap
+for gone in (True, False):
+    w = World(); pc = w.m["pc"]; pc.put(**{"jobq__3.json": "{}"}); looks = []
+    def denied(self, *a, **k):
+        if self.name != "3.json": return real[0](self, *a, **k)
+        looks.append(1)
+        if gone and len(looks) > 1: raise FileNotFoundError(2, "gone")
+        raise PermissionError(13, "being deleted")
+    Path.read_bytes = denied
+    try: got = w.side("pc").do("read")
+    except PermissionError: got = None
+    finally: Path.read_bytes = real[0]
+    assert len(looks) == 2 and ((got is not None and "runs/jobq/3.json" not in {**got["files"], **got["left"]}) if gone else got is None), (gone, got)
+
+# ---- 24. #5260: why the other side left something out of its view reaches this side's log; what else its ssh prints does not
+import contextlib, io
+code = "import sys; print('banner', file=sys.stderr); print('view: cloud.json: timed out', file=sys.stderr); print('{\"ok\": 1}')"
+err = io.StringIO()
+import testguard; guard, testguard.run = testguard.run, lambda *a: None
+try:
+    with contextlib.redirect_stderr(err): assert S._call([sys.executable, "-c", code], {"op": "view"}) == {"ok": 1}
+finally: testguard.run = guard
+assert "view: cloud.json: timed out" in err.getvalue() and "banner" not in err.getvalue(), err.getvalue()
+
+# ---- 25. #5260: every state file the tools write goes along (switch.py: ALLOW, PRIVATE_HOME, OWNER_WORD) or is listed here with why it stays.
+# A new one that holds a guard mark or an `already told` mark belongs on the copy list: without it the other machine repeats the alarm or the work.
+STAYS = {
+    "this machine's own: its checkout, disk, load, processes, terminals, sessions, logins and installed tools": """alive.json away_care.json beatcheck.json
+        control_health.json control_sessions.json control_state.json disk.json disk_check.json freeze.json freeze.recovered.json gh_app_token.json gitid_alarm.json handoff.json
+        harden_watch.json selfcheck.json login_days.json login_revoked.json mainsync.json moved_away.json orphans_seen.json owner_task_idle.json owner_task_orphans.json owner_task_homes.json
+        pc.json pc_alarm.json pc_down.json pc_fail.json refresh_defer.json refresh_pending.json refreshing.json role_answer.json slack_bridge_watch.json sos_starts.json
+        tool_update.json tool_update_installs.json codex_role.json watchdog_self_restart.json mem_restarts.json placement.json temp_overrides.json push_no_tool.json push_has_tool.json codex.json agy.json agy_login.json installed_plugins.json .claude.json .credentials.json""",
+    "the backup of this machine: its own login, archive list and file counts": "backup_drive.json drive_token.json",
+    "a cache, or written new at every pass or reload": """actions_health.json ci_signals.json cloud.json conflict_skips.json console_fresh.json desks.json due_skip.json fable_guard_cache.json
+        filler_facts.json gh_budget.json gh_cache.json gh_cache_error.json gh_closed.json guess_files_would.json held_prs.json journal_view.json mergegap_prs.json mergegap_why.json
+        owner_q_comments.json owner_task_looks.json pr_conflicts.json pr_numbers.json questions.json show_sessions.json state_packet.json stuck_lanes.json tree_state.json unread_picks.json usage_by_entity.json
+        windows.json working.json card.json board.json meta.json area_done.json queue.json todos.json mod.json inspector_mod.json lanes.json main_ci.json pass.json pass_start.json""",
+    "history and logs, no guard reads them": """churn.jsonl control_usage.jsonl disk_stops.jsonl doublework.jsonl headless_starts.jsonl idle_lanes.jsonl loop_gate_log.jsonl metrics.jsonl
+        pc_mem.jsonl prestart_rules_log.jsonl refreshes.jsonl script_gate.jsonl silence.jsonl skill_usage.jsonl slack_delivery.jsonl sos_ticks.jsonl spam_dropped.jsonl
+        status_comment_log.jsonl unblock_priority.jsonl usage_headless.jsonl usage_sessions.jsonl wording_gate.jsonl events.jsonl result.json""",
+    "the factory journal stays with its machine, its marks too": "items.json journal_merges.json journal_state.json newest.json trim.json",
+    "play data or its jobs: they have their own user on a server (data_user.py)": """conclusions.json coverage.json ev_cache.json game_canary_day.json game_health_weekly.json game_retro.json
+        page.json presence.json rollup.jsonl sessions.jsonl state.json tick.json trial_conclusions.json""",
+    "keys and the owner's switches in the private folder: put there by him": "console.json console_key_store.json vapid_backup.json answerer_profile.json relay_owner_order_pending.json relay_owner_order_verified.json",
+    "the owner scripts' and one-time tools' records and backups": """3381.json 5699_undo.json 3319_signin_after_update.json 3732_console_login.json counts.json factory-codex-setup.json factory-agy-setup.json firebase.json gate_refused.json
+        gate_refused_hash.json manifest.json map.json names.json note.json owner_run_alarm.json owner_run_state.json privacy_cleanup_plan.json rename_backup.json state-before.json undone.json wait.json""",
+    "not state: a file of the repo, of Claude Code or agy, or a name in a text": """.meta.json config.json cases.json reviewer_eval_cases.json bench_issues.json d1_budget.json owner_apply_allow.json owner_notice_seed.json owner_todo_seed.json parent_actions.json
+        registry.json settings.json settings.local.json slack_allow.json step_budget.json task_watch.json tiers.json trials.json universe.json""",
+}
+import fnmatch, re
+def state_names():
+    """{file name: where} of every .json / .jsonl name in quotes in the tools' sources."""
+    out = {}
+    for p in sorted(HERE.parent.rglob("*.py")):
+        if p.name.startswith("test_") or {"tests", "testdata"} & set(p.parts): continue
+        for n in re.findall(r"""["'](?:[\w.{}-]+/)*([\w.-]+\.jsonl?)["']""", p.read_text(encoding="utf-8", errors="replace")): out.setdefault(n, p.name)
+    return out
+goes_along = [k.rsplit("/", 1)[-1] for k in (*S.ALLOW, *S.PRIVATE_HOME, *S.OWNER_WORD) if not k.endswith(("/*.jsonl", "/[0-9]*.json"))] + "actions.jsonl dot_ops.jsonl dot_do.jsonl task_requests.jsonl".split()      # audit/
+def copied(n): return any(fnmatch.fnmatchcase(n, g) for g in goes_along)
+stays_here = {n for names in STAYS.values() for n in names.split()}; found = state_names()
+lost = [f"{n} ({w})" for n, w in sorted(found.items()) if not copied(n) and n not in stays_here]
+assert not lost, f"put each on the copy list of tools/move/switch.py, or in STAYS here with the reason: {lost}"
+both = [n for n in stays_here if copied(n)]; assert not both, f"on both lists: {both}"
+w = World(); pc, srv = w.m["pc"], w.m["server"]
+marks = ("mirror.json", "split_flip.json", "usage_alarms.json", "alerts.json", "main_red.json", "use_it_owner.json")
+pc.put(**{**{n: "{}" for n in marks}, "health__act.json": "{}", "observer.last": "1", "reports__week.read": "1"}); assert w.to("server") == 0, w.text()
+for n in (*marks, "health/act.json", "observer.last", "reports/week.read"): assert (srv.runs / n).exists(), n
 print("test_switch: all ok")
