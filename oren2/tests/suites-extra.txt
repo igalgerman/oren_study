@@ -48,3 +48,4 @@ resetsync
 blindtest
 voicelocal
 sfx
+voicecheck
