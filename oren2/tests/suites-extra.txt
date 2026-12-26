@@ -48,3 +48,4 @@ resetsync
 blindtest
 sfx
 voicecheck
+localpreview

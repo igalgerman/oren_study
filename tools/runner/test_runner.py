@@ -2459,7 +2459,7 @@ assert callable(r.tester_hooks) and set(r.tester_hooks(7, 9)) >= {"comment", "li
 _src = open(r.__file__, encoding="utf-8").read()
 assert _src.count("**tester_hooks(n, pr)") == 2, "the resume-at-merge call and the normal call both use the hooks"
 # the tester prompt asks for a STATUS line on the PR (its sign of life)
-import tester as _tm; assert "STATUS:" in _tm.prompt(7, 9, "T1", "https://pr-9.oren-game.pages.dev"), "the tester posts a STATUS line on the PR: its sign of life"
+import tester as _tm; assert "STATUS:" in _tm.prompt(7, 9, "T1", _tm.preview_url(9)), "the tester posts a STATUS line on the PR: its sign of life"
 print("ok #618 tester: level line in the review prompts, cloud tester session test-<n> with the level's model")
 
 # #703: the week is a hard bound; a hit limit stops everything and puts died runs back in the queue
