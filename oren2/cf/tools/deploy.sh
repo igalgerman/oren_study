@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
 # Build and deploy "המסע של {{KID_NAME}}" to Cloudflare Pages (project oren-game, D1 binding DB + old KV binding SAVES).
-# DEPLOY_BRANCH=pr-<n> (#618, .github/workflows/preview.yml): a preview at https://pr-<n>.oren-game.pages.dev instead of production (main);
-# it has its own database + KV (#1682), never the production ones.
+# #6163: production (main) or the separate PREVIEW project only. A PR is never deployed: its preview runs on localhost with a temporary database (oren2/ci/local_preview.js).
 # Needs network access to api.cloudflare.com with a token (Pages:Edit, Workers KV Storage:Edit, D1:Edit, Account Settings:Read).
 set -euo pipefail
 cd "$(dirname "$0")/../.."          # oren2/
 # #1379: the owner console (page, api, github hook, its migrations) lives in INFRA, tools/console/; make_worker.py reads the same folder. Without it a production deploy would drop the console: stop.
 export CONSOLE_DIR="${CONSOLE_DIR:-../tools/console}"
-# #1377: no production deploy (branch main) while the repo switch DEPLOY_ENABLED is off; pr-<n> previews and the PREVIEW project are always allowed
-python3 ci/deploy_ci.py branchguard >/dev/null 2>&1 || { echo "STOPPED: deploy off in this repo (DEPLOY_ENABLED is not 1), no production deploy"; exit 1; }
-[ "${PREVIEW:-}" = 1 ] || [ "${DEPLOY_BRANCH:-main}" != main ] || [ -d "$CONSOLE_DIR/migrations" ] || { echo "STOPPED: console folder missing ($CONSOLE_DIR), no production deploy"; exit 1; }   # previews of a game-only checkout may go without it
+# #1377: no production deploy (branch main) while the repo switch DEPLOY_ENABLED is off; the PREVIEW project is always allowed, any other branch never (#6163)
+WHY=$(python3 ci/deploy_ci.py branchguard 2>/dev/null) || { echo "STOPPED: ${WHY:-the branch check failed}"; exit 1; }
+[ "${PREVIEW:-}" = 1 ] || [ -d "$CONSOLE_DIR/migrations" ] || { echo "STOPPED: console folder missing ($CONSOLE_DIR), no production deploy"; exit 1; }   # the PREVIEW project of a game-only checkout may go without it
 BUILD_ID=1 python3 build_talents.py # index.html + cf/public/index.html, with the build id (#1456; the committed copies keep the placeholder)
 python3 cf/tools/make_worker.py     # cf/dist/_worker.js (site + save API in one file)
 ACC="${CLOUDFLARE_ACCOUNT_ID:-4c3b50ff49c164a76d735099e5d0e932}"
@@ -18,9 +17,6 @@ ACC="${CLOUDFLARE_ACCOUNT_ID:-4c3b50ff49c164a76d735099e5d0e932}"
 API="https://api.cloudflare.com/client/v4/accounts/$ACC"; AUTH=(); [ -n "${CLOUDFLARE_API_TOKEN:-}" ] && AUTH=(-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN")   # array: never word-split, never echoed (#109)
 # #815: the saves stay where they are. The database is found by name and compared with the id the Pages project has bound; not found or a
 # different id = stop (one line, no id). Create / rebind only with ALLOW_DB_CREATE=1. PREVIEW=1 (own project, own database) refuses the production id.
-# #1682: a pr-<n> branch preview of the production project (not the separate PREVIEW project) runs on the project's `preview` config, which is bound to its OWN
-# database (BRANCH_DB_NAME, created on first use, empty) and its own KV, never the live family save / play log. BRANCH=1 marks that mode.
-BRANCH=0; if [ "${DEPLOY_BRANCH:-main}" != main ] && [ "${PREVIEW:-}" != 1 ]; then BRANCH=1; export BRANCH_DB_NAME="${BRANCH_DB_NAME:-oren-game-pr-preview}"; DB_NAME="$BRANCH_DB_NAME"; fi
 PROJECT="${PAGES_PROJECT:-oren-game}"
 GUARD=$(python3 ci/deploy_ci.py dbguard) || { echo "STOPPED: database check failed, nothing deployed"; exit 1; }
 ACTION=${GUARD%% *}; DBID=${GUARD#* }
@@ -41,17 +37,15 @@ curl -sS --max-time 30 -X POST "${AUTH[@]}" -H 'content-type: application/json' 
 try: n=json.load(sys.stdin)['result'][0]['results'][0]['n']
 except Exception: n='?'
 print('save history and devices:', n, 'of 7 parts')" || true
-if [ "$ACTION" != ok ] || [ "${PREVIEW:-}" = 1 ] || [ "$BRANCH" = 1 ]; then   # binding changes only on an explicit create/rebind, the separate preview project, or a pr-<n> preview (its own database, `preview` config only, #1682)
+if [ "$ACTION" != ok ] || [ "${PREVIEW:-}" = 1 ]; then   # binding changes only on an explicit create/rebind or in the separate preview project
   # #815: PREVIEW=1 also binds its own KV '<project>-saves' as SAVES (the worker's save DELETE needs it), never production's KV or DB
   python3 ci/deploy_ci.py bind "$DBID" || { echo "STOPPED: binding failed, nothing deployed"; exit 1; }
 fi
 # #5789: production only: the voice clips' own databases '<name>-voice1/2' (free plan), created once and bound as VOICE1 / VOICE2; a preview never gets them
-if [ "$BRANCH" = 0 ] && [ "${PREVIEW:-}" != 1 ]; then
+if [ "${PREVIEW:-}" != 1 ]; then
   python3 ci/deploy_ci.py voice "$DBID" || { echo "STOPPED: voice databases failed, nothing deployed"; exit 1; }
 fi
-# #1682: a pr-<n> preview is never deployed while the project's preview config is the production database / KV (or has none)
-[ "$BRANCH" = 0 ] || python3 ci/deploy_ci.py previewguard || { echo "STOPPED: preview config check failed, nothing deployed"; exit 1; }
 curl -sS -X POST "https://api.cloudflare.com/client/v4/accounts/$ACC/pages/projects/$PROJECT/deployments" \
   ${CLOUDFLARE_API_TOKEN:+-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"} \
-  -F 'manifest={}' -F "branch=${DEPLOY_BRANCH:-main}" -F '_worker.js=@cf/dist/_worker.js;filename=_worker.js;type=application/javascript+module' \
+  -F 'manifest={}' -F 'branch=main' -F '_worker.js=@cf/dist/_worker.js;filename=_worker.js;type=application/javascript+module' \
   | python3 -c "import sys,json;d=json.load(sys.stdin);print('ok' if d.get('success') else d.get('errors'),(d.get('result') or {}).get('url'))"

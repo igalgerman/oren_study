@@ -37,6 +37,7 @@ FLAGS = {   # name -> default state
     "split-blocked": "off",   # #5068 (g): the groomer splits a blocked task whose files differ from the blocker's (split_blocked.py; proposals take the groomer's two keys): off | on (lands off; the groomer's own mode still decides shadow or apply)
     "start-gate": "log",   # 2C: the clock holds + the pick check: off | log | on (log: nothing is held or closed, the would-be is logged)
     "still-true": "on",   # 1B shared check
+    "tester-hold": "on",   # #6245: no tester session on a Cloudflare preview from 27 Dec 2026 02:00 (tester.hold); ends by itself with PR 6173: on | off (off = testers start as before)
     "unblock-priority": "on",   # #5068 (i) (owner, 21 Dec): a task that blocks others is ordered by the most urgent task it blocks (unblock_priority.py; computed, no label is changed): on | off
     "value-gate": "on",           # #5716 (owner, 24 Dec): a factory task an agent opens shows its value, else parked on a list or dropped (value_gate.py, tools/file.py): off | on
     # sorted-list: end
