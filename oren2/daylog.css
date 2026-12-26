@@ -4,7 +4,7 @@
 .dlrow .dli{display:inline-block;width:1.2em;text-align:center}
 .dlrow.dl-q,.dlrow.dl-s{opacity:.75}
 .pnow .dlnow{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.pnow .dlnow .pchip{margin:0}
-.dlrow .pn{flex:none}.dlrow .dlgoal{font-size:.85em;opacity:.8}
+.dlrow .pn{flex:none;overflow-wrap:anywhere}.dlrow .dlgoal{font-size:.85em;opacity:.8}
 
 /* #660 */
 .dlsum{font-size:15px;font-weight:700;margin:2px 0 8px}.dlhard{font-weight:400;color:#c0392b;margin-top:2px}.dldet>summary{cursor:pointer;font-size:14px;margin:0 0 6px;color:#555}
