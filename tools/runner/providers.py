@@ -7,6 +7,7 @@ weaker only for a task that is not strong, else wait + ONE alarm. State: .runs/p
 Usage: python3 tools/runner/providers.py [show] | grades [--approve]"""
 import json, os, re, sys, time
 from pathlib import Path
+import harness as HN
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
@@ -18,8 +19,8 @@ TIE_POINTS = 3.0
 BLOCK_MIN = {"limit": 60, "error": 30, "outage": 15, "login": 60, "timeout": 30, "busy": 10, "pc": 10}
 ROLES = ("worker", "reviewer", "tester")
 OWNER_ONLY = {"fable"}                                    # never picked by code
-# what each launcher really passes, per provider + mode (test_providers.py compares it with the launchers); a mode that is not here cannot run unattended
-PERMISSIONS = {("claude", "online"): "bypassPermissions", ("claude", "local"): "auto", ("codex", "local"): "never/workspace-write"}
+# what each launcher really passes, per provider + mode, from its adapter (test_providers.py compares it with the launchers); a mode that is not here cannot run unattended
+PERMISSIONS = {(k, m): v for k, a in HN.ADAPTERS.items() for m, v in (a.get("permissions") or {}).items()}
 MIN_RUNS, MAX_WEEK, MAX_TOTAL = 10, 5.0, 15.0
 
 def cfg():
@@ -74,10 +75,14 @@ def modes(p): return [m for m in ("online", "local") if p.get(m)]
 
 def allowed(name, p, mode):
     """True when this provider + mode has the permission setup that finishes a task without a question."""
-    want = PERMISSIONS.get((name, mode))
+    want = ((HN.ADAPTERS.get(name) or {}).get("permissions") or {}).get(mode)
     return bool(want) and (p.get("permissions") or {}).get(mode) == want
 
-def unready(c): return [f"{k}/{m}" for k, p in (c.get("providers") or {}).items() if p.get("enabled") for m in modes(p) if not allowed(k, p, m)]
+def unready(c): return [f"{k}/{m}" for k, p in (c.get("providers") or {}).items() if p.get("enabled") and not HN.lacks(k) for m in modes(p) if not allowed(k, p, m)]
+
+def no_adapter(c):
+    """#6179: {provider: what its adapter lacks} of the enabled providers the harness registry cannot run; provider_run.setup_watch raises the one alarm."""
+    return {k: v for k, p in (c.get("providers") or {}).items() if p.get("enabled") and (v := HN.lacks(k))}
 
 def over(p, pct, key):
     """True when the week percent is at the provider's stop_pct / limit_pct (0 or missing = no such line; unknown usage = not over)."""
@@ -116,7 +121,7 @@ def usable(c, st, usage, role, now, live=None, skip=()):
     out = []
     for e in entries(c, live):
         p = c["providers"][e["provider"]]
-        if role not in p.get("roles", ROLES) or not allowed(e["provider"], p, e["mode"]): continue
+        if role not in p.get("roles", ROLES) or HN.lacks(e["provider"], role) or not allowed(e["provider"], p, e["mode"]): continue
         if e["provider"] in skip or e["model"] == "haiku": continue                 # haiku: the owner's floor (#714)
         if role == "reviewer" and e["model"] not in p.get("review_models", p["models"]): continue
         pct = (usage.get(e["provider"]) or {}).get("pct")
@@ -159,21 +164,25 @@ def claude_usage(runs=None):
     pct = g.get("week_pct")
     return {"pct": pct, "at": g.get("at"), "reset": g.get("week_reset"), "limit": bool(g.get("limit_hit"))}
 
-def codex_usage():
+def codex_usage(runs=None):
     try:
         import codex_task as T, codex_launch as L
         system = L.here(); pct, at, reset = T.plan_reading(L.load_settings(None, system.linux), system)
         return {"pct": pct, "at": at, "reset": reset}
     except Exception as e: return {"pct": None, "at": None, "why": type(e).__name__}
 
-def usage_now(runs=None, now=None, read=codex_usage, max_age=300):
-    """-> {provider: {pct, at, reset}}. The Codex files are read at most once in 5 minutes (kept in providers.json); read=None = the kept reading only."""
+def usage_now(runs=None, now=None, read=True, max_age=300):
+    """-> {provider: {pct, at, reset}}, each through its adapter. Claude's is the governor's own file; every other one is read at most once in 5 minutes (kept in providers.json);
+    read=None = the kept reading only (a function = the reader itself, for tests)."""
     now = time.time() if now is None else now
-    st = state(runs); u = (st.get("usage") or {}).get("codex")
-    if read and (not u or now - u.get("read", 0) > max_age):
-        u = {**read(), "read": now}
-        st = state(runs); st.setdefault("usage", {})["codex"] = u; save_state(st, runs)
-    return {"claude": claude_usage(runs), "codex": u or {}}
+    out = {HN.BACKUP: HN.call(HN.BACKUP, "usage", runs)}
+    for k in HN.others():
+        u = (state(runs).get("usage") or {}).get(k)
+        if read and not HN.lacks(k) and (not u or now - u.get("read", 0) > max_age):
+            u = {**(read() if callable(read) else HN.call(k, "usage", runs)), "read": now}
+            st = state(runs); st.setdefault("usage", {})[k] = u; save_state(st, runs)
+        out[k] = u or {}
+    return out
 
 # ---------------------------------------------------------------- the task record
 def record(n, runs=None): return _load(Path(runs or RUNS) / str(n) / "record.json", {})
@@ -272,7 +281,7 @@ def word(c, st, usage, name, now):
     p = c["providers"][name]; pct = (usage.get(name) or {}).get("pct")
     if not p.get("enabled") or not modes(p): return "off"
     st = {"blocks": {k: b for k, b in (st.get("blocks") or {}).items() if b.get("kind") != "busy"}}      # busy with a task = working
-    if over(p, pct, "limit_pct") or (usage.get(name) or {}).get("limit") or all(blocked(st, name, m, "", now) or not allowed(name, p, m) for m in modes(p)): return "blocked"
+    if over(p, pct, "limit_pct") or (usage.get(name) or {}).get("limit") or HN.lacks(name) or all(blocked(st, name, m, "", now) or not allowed(name, p, m) for m in modes(p)): return "blocked"
     return "no new tasks" if over(p, pct, "stop_pct") else "working"
 
 SHOWN_MAX_S = 1800      # a reading we last looked at longer ago than this is unknown on every screen, never a number that looks current

@@ -10,6 +10,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 STATE = RUNS / "login_revoked.json"
+IS_PC = os.name == "nt"
 NOTE_S = 3 * 3600
 PROBE_S = 300
 DAYS_STATE = RUNS / "login_days.json"
@@ -46,6 +47,8 @@ CARD = {"title_he": "להתחבר מחדש ל-Claude (ההתחברות לענן 
         "steps_he": ["לפתוח טרמינל במחשב", "להריץ: claude auth login", "להשלים את ההתחברות בדפדפן"],
         "check": "cloud-login"}
 
+SERVER_LOGIN = "ssh -t factory .local/bin/claude auth login"
+
 def on_refusal(error, now, card, push, f=None):
     """A refused cloud start: a login error opens the pause record; ONE card + ONE push, none again within 3 h. -> True when announced."""
     if not is_login_error(error): return False
@@ -54,9 +57,15 @@ def on_refusal(error, now, card, push, f=None):
     if due: st["noted"] = now
     _write(st, f)
     if not due: return False
-    try: card(dict(CARD))
+    item = dict(CARD)
+    if IS_PC:
+        instructions = "מחכה לך כרטיס עם 3 צעדים; ההמשך יתחיל לבד תוך 5 דקות מההתחברות."
+    else:
+        item["steps_he"] = [SERVER_LOGIN]
+        instructions = f"ההמשך יתחיל לבד תוך 5 דקות מההתחברות. פקודת ההתחברות לשרת:\n{SERVER_LOGIN}"
+    try: card(item)
     except Exception: pass
-    try: push("הענן לא עובד: ההתחברות ל-Claude בוטלה. מחכה לך כרטיס עם 3 צעדים; ההמשך יתחיל לבד תוך 5 דקות מההתחברות.")
+    try: push(f"הענן לא עובד: ההתחברות ל-Claude בוטלה. {instructions}")
     except Exception: pass
     return True
 

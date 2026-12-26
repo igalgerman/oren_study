@@ -2,6 +2,7 @@
 is no refusal: 3 min, doubled while it repeats. State: .runs/remote_refused.json {at, until, error, issue, tfails}.
 runner.py re-exports every name here (`from runner_pause import *`). Runner's names are read through _R() at call time, so a fake set on runner
 reaches this code (test_runner_split.py checks it)."""
+import atomic_io as AW   # #5692
 import json, re, sys
 
 def _R(): return sys.modules["runner"]
@@ -36,7 +37,7 @@ def note_due(state, now, key="noted"):
 
 def write_refusal(st):
     _R().RUNS.mkdir(parents=True, exist_ok=True)
-    (_R().RUNS / "remote_refused.json").write_text(json.dumps(st), encoding="utf-8")
+    AW.write_text(_R().RUNS / "remote_refused.json", json.dumps(st))
 
 def fail_status(error):
     return "cloud start network error" if TRANSIENT_RE.search(error) else "cloud start refused"

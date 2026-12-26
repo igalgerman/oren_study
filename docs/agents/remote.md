@@ -102,7 +102,7 @@ qwin does not send the answer itself for these issues (no double send); a cloud 
 - Resolve runs are cloud sessions on the PR's branch: the watchdog's #262 backstop (`watchdog.resolve_start`, no wait; a round
   counts as running for `conflicts.RESOLVE_WAIT_MIN` = 40 min while the head does not move) and the resolve / red-CI fix inside a
   cloud lane's flow (`runner.remote_task`). Local `run-<n>` lanes (`local_lanes`) keep their local worker.
-- The orchestrator's reviews and fixes: `runner.py <n> --cloud-review` / `runner.py <n> --cloud-fix="<points>"` (ORCHESTRATOR.md). A hand fix of a blocked task starts on its saved rung, else on the issue's labels (#5130).
+- The orchestrator's reviews and fixes: `runner.py <n> --cloud-review` / `runner.py <n> --cloud-fix="<points>"` (ORCHESTRATOR.md). A hand fix of a blocked task starts on its saved rung, else on the issue's labels (#5130). `--cloud-review` answers `refused:` while a review of the same PR diff runs, or once that diff has a PASS (#5578).
 
 Poller limits (#5847): a poller older than the code is not asked to restart while 2 or more retired pollers live, nor within 30 min of the last request (it keeps taking picks; asked later). A retired poller loops every 30 s. A poller over `poller_max_rss_mb` (600) takes no new pick and ends once its lanes finish.
 
