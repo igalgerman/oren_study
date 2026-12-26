@@ -72,6 +72,8 @@ function fakeD1() {
       [{ e: 'owner_question', k: 9 }, 'q', 'שאלה חדשה מחכה לך'],
       [{ e: 'restarted', d: 'what=control name=orch rc=0' }, 'restart', 'חלון בקרה orch הופעל מחדש'],
       [{ e: 'restarted', d: 'what=watchdog rc=3' }, 'restart', 'ההפעלה מחדש של השומר נכשלה'],
+      [{ e: 'watchdog_outage', s: 'watchdog', d: 'minutes=7' }, 'restart', 'השומר לא פעל במשך 7 דקות וחזר לפעול'],
+      [{ e: 'watchdog_outage', s: 'watchdog' }, 'restart', 'השומר הפסיק לפעול וחזר לפעול'],
       [{ e: 'pc_down', s: 'watchdog', d: 'minutes=7' }, 'restart', 'המחשב היה כבוי 7 דקות וחזר לפעול'],
       [{ e: 'incident_open', s: 'sos' }, 'prob', 'נפתחה בעיה שדורשת טיפול'],
       [{ e: 'something_new', v: 'error' }, 'prob', 'אירוע במערכת'],

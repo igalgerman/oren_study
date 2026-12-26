@@ -526,6 +526,7 @@ OTHER["pass.json"] = SAFE_DEFAULT
 OTHER["pass.lock"] = LOCK_BEAT
 OTHER["pc_down.json"] = "#3564: {gaps:[{start,end}]}, read with a default; a missing or bad file means no gaps"
 OTHER["pc_heartbeat"] = "#3564: one epoch number; a missing or bad file means no heartbeat yet"
+OTHER["pending_alarms.json"] = "#5693: {rule|subject: {args} or {sent_at, cause}} for deferred alarms and one-time delivery receipts; a missing file means an empty queue"
 OTHER["pr_conflicts.json"] = DISPLAY_ONLY
 OTHER["pr_numbers.json"] = "#5196: {prs: [numbers read as PRs]}, a cache read with a default; a missing or bad file only reads each number once more"
 OTHER["presence.json"] = OTHER_TOOL
