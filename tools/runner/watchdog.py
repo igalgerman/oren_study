@@ -3586,20 +3586,14 @@ def week_fill_tick():
 
 _mission = {"last": 0.0}
 def mission_tick():
-    """#2019: every 5 min the live status line per owner topic (.runs/mission.json), the 60-min stall step (#2021: starts the topic's next ready issue as express + ONE line to the orchestrator; progress line per merge; no route = ONE owner to-do item) and the daily owner line. Own step (#445)."""
+    """#2019: every 5 min the live status line per owner topic (.runs/mission.json), the 60-min stall step (#2021: starts the topic's next ready issue as express + ONE line to the orchestrator; progress line per merge; no route = ONE line to the orchestrator, #5668) and the daily owner line. Own step (#445)."""
     if time.time() - _mission["last"] < 300: return
     _mission["last"] = time.time()
-    import ghcache, mission as MI, owner_push, owner_todo as OT, console_mirror as CM2, eta as ETA, stats, credit_pace; importlib.reload(MI)
+    import ghcache, mission as MI, owner_push, eta as ETA, stats, credit_pace; importlib.reload(MI)
     c = ghcache.view()
     if not c: return
     now = time.time()
-    def todo(key, text):
-        n = re.search(r"#(\d+)", text); conf = CM2.conf()
-        if not (n and conf): return
-        proj = next((k for k, v in OT.projects().items() if ghcache.REPO in v), None)
-        if not proj: return
-        it = OT.build(proj, ghcache.REPO, int(n.group(1)), "משימת בעלים: " + text.split(":")[0], ["לפתוח את הכרטיס #" + n.group(1), "להריץ את הסקריפט שבו"], slug=f"mission-{key}-{n.group(1)}", no_check_why="a stalled topic step: the owner taps done when it is sorted")
-        OT.add(conf, it, OT.Ctx(gh=lambda path: (1, None)))
+    def todo(key, text): alarm("MISSION", text[:60], text + " The orchestrator files his card with its KEEP kind (owner_todo.py add --keep), or does it.")      # #5668: a stalled step has no KEEP kind by itself, so it is not an owner card
     def eta_text(n):
         issues = {i["number"]: {**i, "state": "OPEN"} for i in c.get("open") or []}
         issues.update({i["number"]: {**i, "state": "CLOSED"} for i in c.get("closed") or [] if i["number"] not in issues})

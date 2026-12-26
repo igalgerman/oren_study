@@ -182,7 +182,7 @@ def _add_card(title, reason, script):
     try:
         steps = _owner_run().paste_step(script, admin=bool(ADMIN.search(reason)))     # #3972: ONE ready command, never manual steps
         p = subprocess.run([sys.executable, str(HERE / "owner_todo.py"), "add", "--project", "infra", "--title", f"{title} [needs you]: {reason}"[:200],
-                            "--steps", steps, "--check", _script_check(Path(script).name)],   # #4083 #4091: the same done check as owner_action's card of this script (its registry `done_check`, else its done record), so one script is one card
+                            "--steps", steps, "--check", _script_check(Path(script).name), "--gate-refused"],   # #4083 #4091: the same done check as owner_action's card of this script (its registry `done_check`, else its done record), so one script is one card
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, cwd=str(ROOT), creationflags=NW)
         return (True, "") if p.returncode == 0 else (False, f"owner_todo add exited {p.returncode}")
     except Exception as e: return False, f"owner_todo add failed ({type(e).__name__})"

@@ -114,7 +114,7 @@ question_items, T.question_items = T.question_items, lambda now: []
 T.fetch = lambda c, state="open": [dict(i) for i in rows]; T.seed = lambda c, ctx: {}; T.push = lambda c, it: True
 T.merge_ok_items = lambda project=None: []; T.merge_ok_cards_now = lambda: [{"pr": 1, "title": "t"}]; T.post_notice_seed = lambda c, st, now: False
 T.waits_pass = lambda c, items, now, st, ctx=None: {}
-step = lambda k: {"key": k, "kind": "step", "project": "p", "repo": "o/a", "issue": 1, "title_he": "צעד " + k, "status": "open", "check": "none", "created_at": 0}
+step = lambda k: {"key": k, "kind": "step", "project": "p", "repo": "o/a", "issue": 1, "title_he": "צעד " + k, "status": "open", "check": "none", "created_at": 0, "why": {"keep": "account-click"}}
 T7 = calendar.timegm((2026, 12, 23, 5, 0, 0)); day = 86400      # 07:00 Israel, a Wednesday
 assert israel_time.now_il(T7).hour == 7
 tick = lambda now: T.tick(now=now, send=sent.append, ctx=T.Ctx(now=now), c={"url": "x", "push_key": "k"})

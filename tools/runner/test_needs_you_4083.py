@@ -11,6 +11,8 @@ sys.argv.append("--dry-run")
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 import runner as R, console_mirror as CM, owner_q as OQ, qwin as QW, merge_ok as M, owner_todo as T, owner_action as OA
+_build = T.build
+def B(*a, **k): return _build(*a, **{"keep": "account-click", **k})      # #5668: every card names its KEEP kind; the parts below test other rules
 
 NOW = 1_800_000_000
 H1, H2 = "a" * 40, "b" * 40
@@ -37,34 +39,34 @@ opens = lambda: [r for r in fk.rows.values() if r["status"] == "open"]
 
 # ---------------- 1. no item without a done check or a written reason ----------------
 for bad in ("", "  ", "none:", "none:   "):
-    try: T.build("infra", "o/i", 1, "t", "a", bad); raise SystemExit(f"an item with check {bad!r} was accepted")
+    try: B("infra", "o/i", 1, "t", "a", bad); raise SystemExit(f"an item with check {bad!r} was accepted")
     except ValueError: pass
-it = T.build("infra", "o/i", 1, "t", "a", no_check_why="a setting on the owner's own account that nothing here can read")
+it = B("infra", "o/i", 1, "t", "a", no_check_why="a setting on the owner's own account that nothing here can read")
 assert it["check"] == "none" and "own account" in it["no_check_why"], it
 # the real console pattern (console_part.js todo): every check built here must match it, or the console answers 400 (#4083 fix)
 _m = re.search(r"const conCheck=x=>[^\n]*?/(\^\[.*?\$)/\.test\(x\)", (HERE.parent / "console" / "console_part.js").read_text(encoding="utf-8")); assert _m, "console check pattern not found"
 CONSOLE_CHECK = re.compile(_m.group(1))
-assert CONSOLE_CHECK.match(it["check"]) and CONSOLE_CHECK.match(T.OLD_NO_CHECK) and CONSOLE_CHECK.match(T.build("infra", "o/i", 1, "t", "a", no_check_why="x " * 100)["check"])
-assert T.build("infra", "o/i", 1, "t", "a", "secret:X")["check"] == "secret:X"
+assert CONSOLE_CHECK.match(it["check"]) and CONSOLE_CHECK.match(T.OLD_NO_CHECK) and CONSOLE_CHECK.match(B("infra", "o/i", 1, "t", "a", no_check_why="x " * 100)["check"])
+assert B("infra", "o/i", 1, "t", "a", "secret:X")["check"] == "secret:X"
 # the CLI refuses an item with neither (exit 2) and takes the reason
 CM.conf = lambda: C
 with contextlib.redirect_stderr(__import__("io").StringIO()):
     assert T.main(["add", "--project", "infra", "--repo", "o/i", "--title", "no check at all", "--steps", "a"]) == 2
-assert T.main(["add", "--project", "infra", "--repo", "o/i", "--title", "has a reason", "--steps", "a", "--no-check-why", "a paste only the owner sees"]) == 0
+assert T.main(["add", "--project", "infra", "--repo", "o/i", "--title", "has a reason", "--steps", "a", "--keep", "account-click", "--no-check-why", "a paste only the owner sees"]) == 0
 assert [r["check"] for r in opens()] == ["none"] and opens()[0]["no_check_why"] == "a paste only the owner sees"
 
 # #4095: the item's reason reaches the console as one Hebrew line that also says the 'done' tap closes it; an item with a check is unchanged
 fk.rows.clear(); T._save({})
-T.push(C, T.build("infra", "o/i", 8, "t8", "a", no_check_why="a paste only the owner sees", slug="k8")); T.push(C, T.build("infra", "o/i", 9, "t9", "a", "secret:X", slug="k9"))
+T.push(C, B("infra", "o/i", 8, "t8", "a", no_check_why="a paste only the owner sees", slug="k8")); T.push(C, B("infra", "o/i", 9, "t9", "a", "secret:X", slug="k9"))
 _w = {r["issue"]: r.get("why") for r in fk.rows.values()}
 assert "a paste only the owner sees" in _w[8]["why_you"] and "סוגרת את המשימה" in _w[8]["why_you"] and re.search(r"[\u0590-\u05ff]", _w[8]["why_you"]), _w
-assert _w[9] is None, "an item with an automatic check is unchanged"
-T.push(C, T.build("infra", "o/i", 10, "t10", "a", why_you="סיבה שלו", no_check_why="r", slug="k10")); assert list(fk.rows.values())[-1]["why"]["why_you"].startswith("סיבה שלו "), "the item's own why_you stays"
+assert _w[9]["why_you"] == "לחיצה שרק החשבון שלך יכול לעשות", "an item with an automatic check gets no line about the tap"
+T.push(C, B("infra", "o/i", 10, "t10", "a", why_you="סיבה שלו", no_check_why="r", slug="k10")); assert list(fk.rows.values())[-1]["why"]["why_you"].startswith("סיבה שלו "), "the item's own why_you stays"
 
 # a `none:` item: the tick does not look at it; the owner's 'done' tap closes it (by 'owner'), with the usual one line
 fk.rows.clear(); T._save({}); sent = []
 T.SEED = Path(TMP) / "empty.json"; T.SEED.write_text("[]")
-T.push(C, T.build("infra", "o/i", 5, "הדבקה בצ'אט", "x", no_check_why="a paste only the owner sees"))
+T.push(C, B("infra", "o/i", 5, "הדבקה בצ'אט", "x", no_check_why="a paste only the owner sees"))
 T.tick(now=NOW, send=sent.append, ctx=ctx(), c=C); assert len(opens()) == 1, "no tap: stays open"
 list(fk.rows.values())[0]["tap_at"] = NOW * 1000
 T.tick(now=NOW + 120, send=sent.append, ctx=ctx(), c=C)
@@ -72,7 +74,7 @@ r = list(fk.rows.values())[0]; assert r["status"] == "done" and r["done_by"] == 
 
 # an OLD item that has no check at all gets the written reason on the next tick (nothing is left without one)
 fk.rows.clear(); T._save({})
-T.push(C, dict(T.build("infra", "o/i", 6, "ישן", "x", no_check_why="t"), check=""))
+T.push(C, dict(B("infra", "o/i", 6, "ישן", "x", no_check_why="t"), check=""))
 assert T.audit(opens())[0].endswith("no-check")
 T.tick(now=NOW + 300, send=sent.append, ctx=ctx(), c=C)
 assert opens()[0]["check"] == T.OLD_NO_CHECK and T.audit(opens()) == [], opens()
@@ -90,8 +92,8 @@ assert opens()[0]["title_he"] == "מתג הפקודות של הדוט", "the sec
 c1 = OA.card("infra", "o/i", 11, "להריץ", "tools/owner_scripts/1858_allow_rules.py"); c2 = OA.card("infra", "o/i", 12, "עוד הרצה", "1858_allow_rules.py")
 assert c1["check"] == "script-done:1858_allow_rules.py" and c1["key"] == c2["key"], (c1, c2)
 # two items with different keys that ask the same script (an older record): same step; the same words with another issue: same step; other words, no script: not
-x1 = T.build("infra", "o/i", 1, "להריץ", "a", "script-done:s.py", slug="k1"); x2 = T.build("infra", "o/i", 2, "משהו אחר", "a", "script-done:s.py", slug="k2")
-x3 = T.build("infra", "o/i", 3, "לכבות את X [needs you]", "a", no_check_why="r", slug="k3"); x4 = T.build("infra", "o/i", 4, "לכבות את X [auto-run if approved]", "b", no_check_why="r", slug="k4")
+x1 = B("infra", "o/i", 1, "להריץ", "a", "script-done:s.py", slug="k1"); x2 = B("infra", "o/i", 2, "משהו אחר", "a", "script-done:s.py", slug="k2")
+x3 = B("infra", "o/i", 3, "לכבות את X [needs you]", "a", no_check_why="r", slug="k3"); x4 = B("infra", "o/i", 4, "לכבות את X [auto-run if approved]", "b", no_check_why="r", slug="k4")
 assert T.same_step(x1, x2) and T.same_step(x3, x4) and not T.same_step(x1, x3), "same script / same words"
 assert not T.same_step(x3, dict(x4, project="game")), "another project is another step"
 # plain add of the same words under another key
@@ -106,12 +108,12 @@ assert st[x1["key"]] == "open" and st[x2["key"]] == "done" and fk.rows[x2["key"]
 
 # #4091: of two open items for one step the one WITH a real check stays (not the oldest unchecked one)
 fk.rows.clear(); T._save({})
-o1 = dict(T.build("infra", "o/i", 21, "להפעיל את X", "a", no_check_why="r", slug="old-none"), created_at=1000)
-o2 = dict(T.build("infra", "o/i", 22, "להפעיל את X", "a", "dot-do-on", slug="new-real"), created_at=2000)
+o1 = dict(B("infra", "o/i", 21, "להפעיל את X", "a", no_check_why="r", slug="old-none"), created_at=1000)
+o2 = dict(B("infra", "o/i", 22, "להפעיל את X", "a", "dot-do-on", slug="new-real"), created_at=2000)
 assert T.same_step(o1, o2) and T.extra_duplicates([o1, o2]) == [o1["key"]], T.extra_duplicates([o1, o2])
 assert T.extra_duplicates([dict(o1, created_at=3000), o2]) == [o1["key"]] and T.extra_duplicates([o1, dict(o2, check="none")]) == [o2["key"]], "no real check on either: the oldest stays"
 # #4091: equal title words with two DIFFERENT real checks are two different steps (credit-stop causes share a first sentence)
-k1 = T.build("infra", "o/i", 31, "הקרדיט נגמר", "a", "check-one", slug="c1"); k2 = T.build("infra", "o/i", 32, "הקרדיט נגמר", "b", "check-two", slug="c2")
+k1 = B("infra", "o/i", 31, "הקרדיט נגמר", "a", "check-one", slug="c1"); k2 = B("infra", "o/i", 32, "הקרדיט נגמר", "b", "check-two", slug="c2")
 assert not T.same_step(k1, k2) and T.extra_duplicates([k1, k2]) == [], "different real checks are different steps"
 assert T.same_step(k1, dict(k2, check="check-one")) and T.same_step(k1, dict(k2, check="")), "same check, or a side with no real check: still the same step"
 # #4091: script_gate's card uses the owner script's own done check (as owner_action does), so one script is never two cards
@@ -202,14 +204,15 @@ bad = []
 seed = json.loads((HERE / "owner_todo_seed.json").read_text(encoding="utf-8"))
 built = []
 for s in seed:
-    try: built.append(T.build(s["project"], "o/" + s["project"], s.get("issue"), s["title_he"], s.get("steps_he", []), s.get("check", ""), s.get("kind", "step"), s["slug"]))
+    try: built.append(T.build(s["project"], "o/" + s["project"], s.get("issue"), s["title_he"], s.get("steps_he", []), s.get("check", ""), s.get("kind", "step"), s["slug"], keep=s.get("keep", "")))
+    except T.NotOwners as e: bad.append(f"seed {s['slug']}: {e}: take it out of owner_todo_seed.json and add its slug to owner_todo.RETIRED_SLUGS")
     except ValueError: bad.append(f"seed {s['slug']}: no check")
 bad += [x for x in T.audit(built) if "no-check" not in x]
 # (b) every code path that adds an item builds one with a check or a reason (the real builders, run with a fake console)
 fk.rows.clear(); T._save({}); CM.http = fk.http; CM.conf = lambda: C
 import credit_review as CR, login_watch as LW
-CR._card("credit", "הקרדיט נגמר. עוד טקסט")
-OA.OT.add(C, OA.card("infra", "o/i", 99, "צעד ידני"), ctx())
+CR._card("limit", "הקרדיט נגמר. עוד טקסט")
+OA.OT.add(C, OA.card("infra", "o/i", 99, "צעד ידני", keep="account-click"), ctx())
 LW.default_card({"title_he": "ההתחברות בוטלה", "steps_he": ["a"], "check": "cloud-login"})
 import split.deploy_flip as DF
 DF.default_todo("o/i")
@@ -219,12 +222,95 @@ for r in opens():
 # the script gate and the dot / owner_apply add through the CLI: their argument lists carry a check or a reason
 for src, want in (("script_gate.py", '"--check", _script_check('), ("dot_ops.py", '"--no-check-why"'), ("owner_apply.py", '"--no-check-why"')):
     if want not in (HERE / src).read_text(encoding="utf-8"): bad.append(f"{src}: its owner_todo add has no check or reason")
-if 'no_check_why=' not in (HERE / "watchdog.py").read_text(encoding="utf-8").split("def mission_tick")[1].split("def eta_text")[0]: bad.append("watchdog mission step: no check or reason")
+if "OT.build" in (HERE / "watchdog.py").read_text(encoding="utf-8").split("def mission_tick")[1].split("def eta_text")[0]: bad.append("watchdog mission step: a stalled step is the orchestrator's, not an owner card (#5668)")
 # (c) the console list itself: the open questions and merge cards; the declined head is the one expected finding, anything else would break the rule
 qs_now = [qa, qb, qplain]
 bad += [x for x in T.audit([], None, qs_now, {f"7:{H1}"}) if x != "question card1: declined"]
 assert not bad, "the Needs-you list would hold items that break the rule:\n" + "\n".join(bad)
 # and the audit really fails on each rule, per source
 assert T.audit([], None, [qa, qb, qdup], {f"7:{H1}"}) == ["question card1: declined", "question card2b: duplicate"]
-assert sorted(T.audit([{"key": "t1", "check": "", "status": "open"}], None, [qa], {f"7:{H1}"})) == ["question card1: declined", "step t1: no-check"]
+assert sorted(T.audit([{"key": "t1", "check": "", "status": "open", "why": {"keep": "secret"}}], None, [qa], {f"7:{H1}"})) == ["question card1: declined", "step t1: no-check"]
 print("ok #4083 needs-you list")
+
+# ---------------- 6. #5668: a card appears only when it is a KEEP item that no agent can do ----------------
+import owner_why as OW
+_live = OR.load_registry; _E = lambda i, kind, status, reason, **k: dict({"id": i, "file": i + "_x.py", "kind": kind, "status": status, "reason": reason}, **k)
+_ag, _re, _ow, _op = _E("t1", "pc-setting", "pending", "x"), _E("t2", "owner-only", "retired", "settings"), _E("t3", "owner-only", "pending", "delete"), _E("t4", "owner-only", "pending", "settings", optional=True)
+OR.load_registry = lambda path=None: _live(path) + [_ag, _re, _ow, _op]      # our own entries: a live script that changes its status never breaks this part
+def refused(**k):
+    a = dict(project="infra", repo="o/i", issue=1, title="צעד", steps="a", check="", no_check_why="r"); a.update(k)
+    try: T.build(**a)
+    except T.NotOwners as e: return str(e)
+    return ""
+# no kind, an unknown kind, and the kinds the agents decide: refused with the same line as a question
+for k in ("", "because", *OW.DECIDED): assert OW.REFUSAL in refused(keep=k), k
+for k in OW.KEEP:
+    if k not in OW.DECIDED: assert refused(keep=k) == "", k
+i5 = T.build("infra", "o/i", 1, "t", "a", "secret:X", keep="secret"); assert i5["why"] == {"keep": "secret", "why_you": OW.KEEP["secret"]}, i5
+# the CLI: --keep, else exit 2 and nothing on the list
+fk.rows.clear(); T._save({}); _err = __import__("io").StringIO(); _add = ["add", "--project", "infra", "--repo", "o/i", "--title", "x", "--steps", "a", "--check", "secret:X"]
+with contextlib.redirect_stderr(_err): assert T.main(_add) == 2 and OW.REFUSAL in _err.getvalue() and not opens()
+assert T.main(_add + ["--keep", "secret"]) == 0 and len(opens()) == 1
+# optional steps (the two reported cards: the USB backup key, script 5273) and scripts the agents run are never his, whatever kind they name
+assert "optional" in refused(keep="secret", title="לשמור מפתח גיבוי על דיסק-און-קי (לא חובה)") and "optional" in refused(keep="secret", steps="Optional: copy the key")
+assert "optional" in refused(keep="settings", check="script-done:" + _op["file"]) and refused(keep="settings", check="script-done:5273_blocked_by_wording.py"), "script 5273 makes no card"
+assert "agents" in refused(keep="settings", check="script-done:" + _ag["file"]), _ag
+assert T.build("infra", "o/i", 1, "t", "a", "script-done:" + _ag["file"], keep="settings", gate_refused=True), "the script gate refused it: then it is his"
+assert "obsolete" in refused(keep="settings", check="script-done:" + _re["file"]), _re
+# an owner-only script brings its own kind from the registry
+assert T.build("infra", "o/i", 1, "t", "a", "script-done:" + _ow["file"])["why"]["keep"] == "delete"
+
+# old cards on the console: the tick retires what is not his, silently for him and with ONE line to the orchestrator; what is his stays
+fk.rows.clear(); T._save({}); sent.clear(); told = []; T.TELL = lambda key, text: told.append((key, text))
+T.SEED = Path(TMP) / "empty.json"; T.SEED.write_text("[]")
+def old(slug, title, check, issue=None, **k): fk.rows["infra:o.i:" + slug] = dict({"key": "infra:o.i:" + slug, "project": "infra", "repo": "o/i", "issue": issue, "kind": "step", "title_he": title, "steps_he": ["a"], "check": check, "status": "open", "created_at": NOW * 1000}, **k)
+old("usb", "מפתח גיבוי על דיסק-און-קי", "none"); old("s5273", "ניסוח", "script-done:5273_blocked_by_wording.py"); old("agent", "הרצה", "script-done:" + _ag["file"]); old("gone", "ישן", "script-done:" + _re["file"])
+old("dropped-work", "סוד ישן", "secret:OLD", 70, why={"keep": "secret"}); old("done-work", "סוד", "secret:NEW", 71, why={"keep": "secret"})
+old("legacy-secret", "סוד בלי סוג", "secret:LEG"); old("tapped", "נגמר", "none", tap_at=NOW * 1000)
+old("settings-text", "הגדרה", "none", why={"why_you": OW.KEEP["settings"]})        # a console that does not know the kind `settings` yet gives back only the text
+_iss = {"repos/o/i/issues/70": (0, {"state": "closed", "state_reason": "not_planned"}), "repos/o/i/issues/71": (0, {"state": "closed", "state_reason": "completed"})}
+T.tick(now=NOW + 9000, send=sent.append, ctx=ctx(_iss), c=C)
+st6 = {k.split(":")[-1]: (r["status"], r.get("done_by")) for k, r in fk.rows.items()}
+assert {k for k, v in st6.items() if v == ("dropped", "retired")} == {"usb", "s5273", "agent", "gone", "dropped-work"}, st6
+assert {k for k, v in st6.items() if v[0] == "open"} == {"done-work", "legacy-secret", "settings-text"} and st6["tapped"] == ("done", "owner"), st6
+assert len(told) == 5 and [m for m in sent if m.startswith("✓")] == ["✓ נגמר"], (told, sent)
+assert T.audit(opens(), ctx()) == [], T.audit(opens(), ctx())
+T.tick(now=NOW + 9100, send=sent.append, ctx=ctx(_iss), c=C); assert len(told) == 5, "told once"
+# a console that did not take the close: open, tried again, a failure of the tick
+old("usb2", "עוד מפתח", "none"); _h = CM.http; CM.http = lambda m, u, k, b=None: (503, {}) if "todo-done" in u else fk.http(m, u, k, b)
+assert T.tick(now=NOW + 9200, send=sent.append, ctx=ctx(_iss), c=C) is True and len(told) == 5; CM.http = _h
+T.tick(now=NOW + 9300, send=sent.append, ctx=ctx(_iss), c=C); assert len(told) == 6
+# the audit names each kind of card that breaks the rule
+fk.rows.clear(); old("nokeep", "x", "none"); old("opt", "x (optional)", "secret:X"); old("ag", "x", "script-done:" + _ag["file"])
+_a = T.audit(opens()); assert len(_a) == 3 and any("not an owner" in x for x in _a) and any("optional" in x for x in _a) and any("agents" in x for x in _a), _a
+# every seed entry follows the rule, and no two of one repo ask the same check (the duplicate repo-settings card)
+_bad = [x for x in T.audit([T.seed_item(s, "o/" + s["project"]) for s in seed])]
+assert not _bad, "seed cards that are not the owner's:\n" + "\n".join(_bad)
+assert T.same_step(T.build("infra", "o/i", 1, "הגדרות", "a", "branch-rule:n", keep="settings", slug="b1"), T.build("infra", "o/i", 2, "כלל ענף", "a", "branch-rule:n", keep="settings", slug="b2")), "one real check = one step, whatever the words"
+# a seed twin of a step that was dropped is not added again
+fk.rows.clear(); T._save({}); old("first", "הגדרות", "branch-rule:n", why={"keep": "settings"}); fk.rows["infra:o.i:first"]["status"] = "dropped"
+T.SEED.write_text(json.dumps([{"project": "infra", "slug": "second", "title_he": "כלל ענף", "steps_he": ["a"], "check": "branch-rule:n", "keep": "settings"}]))
+T.seed(C, ctx(), {"projects": {"infra": {"repos": ["o/i"]}}}); assert not opens(), opens()
+# OWNER-ACTION needs a kind (OWNER-KEEP, or its registered owner script's): none = no card, ONE line to the orchestrator
+told.clear(); fk.rows.clear(); T._save({}); T.SEED.write_text("[]")
+def scan6(body):
+    pr6 = {"number": 5, "title": "t", "body": body, "labels": [], "user": {"login": "igalgerman"}, "updated_at": "u"}
+    return OA.scan(C, "o/i", "infra", lambda p: (0, {"items": [pr6]}) if p.startswith("search/") else (0, []), now=NOW)
+assert scan6("OWNER-ACTION: צעד כלשהו") == {"added": 0, "exists": 0, "none": 0, "refused": 1} and not opens() and len(told) == 1, told
+assert scan6("OWNER-ACTION: צעד כלשהו\nOWNER-KEEP: secret")["added"] == 1 and opens()[0]["why"]["keep"] == "secret"
+# self-managed: the '✓' lines wait for the one daily round
+import owner_auto
+fk.rows.clear(); T._save({"seen": []}); sent.clear(); _sm = owner_auto.self_managed; owner_auto.self_managed = lambda home=None: True
+import israel_time as IL6
+_n = NOW + 20000
+while IL6.now_il(_n).hour != 12: _n += 3600
+T._save({"seen": [], "daily_day": IL6.now_il(_n).strftime("%Y-%m-%d"), "weekly": IL6.now_il(_n).strftime("%G-%V")})
+old("closing", "סוד שנוסף", "secret:NEW", why={"keep": "secret"}); _sec = {"repos/o/i/actions/secrets?per_page=100": (0, {"secrets": [{"name": "NEW"}]})}
+T.tick(now=_n, send=sent.append, ctx=ctx(_sec), c=C); assert not opens() and sent == [], sent
+T.tick(now=_n + 86400 - 3 * 3600, send=sent.append, ctx=ctx(), c=C); assert len(sent) == 1 and "✓ סוד שנוסף" in sent[0], sent
+T.tick(now=_n + 86400, send=sent.append, ctx=ctx(), c=C); assert len(sent) == 1, "told once"
+owner_auto.self_managed = _sm
+# the console keeps every kind (`settings` was dropped by its own list)
+_rx = re.search(r"keep:/\^\((.*?)\)\$/", (HERE.parent / "console" / "console_part.js").read_text(encoding="utf-8")).group(1).split("|")
+assert set(_rx) == set(OW.KEEP), (set(OW.KEEP) - set(_rx))
+print("ok #5668 only what is the owner's")

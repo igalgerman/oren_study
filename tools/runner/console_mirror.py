@@ -3,6 +3,7 @@ when `console_answers = true`, pulls new D1 answers into `qwin.answer` (which wr
 `owner_q.py gate` is unchanged). Shadow mode (default): mirror only, nothing is pulled.
 Every payload goes through `scrub` and is refused without a names list (#783, #876). ONE alarm to the orchestrator after 30 min without a good sync.
 #5695: a 4xx answer to ONE card (push, notice, close, receipt) is logged with its key, raised once as CONSOLE-CARD-REFUSED and the pass goes on; only a 5xx or no answer fails it.
+#5929: a question the owner types back on a card is relayed once (`asked_back`) and its console row is opened again (`reopen_asked`).
 Keys and url: ~/.oren/console.json {"url", "push_key", "read_key"}, never in the repo.
 #977: several repos: every console project (config.toml `[console.projects]`, console.json "projects"; owner_q.console_projects) is mirrored with its
 own repo + project name, and a pull takes the answered rows of every configured repo (the answer is written on the question's own repo). Every HTTP call is bounded (#365);
@@ -323,13 +324,39 @@ def post_receipt(c, repo, key, state, detail):
     code, _ = http("POST", c["url"].rstrip("/") + "/api/console/merge-receipt", c["push_key"], {"repo": repo, "key": key, "state": state, "detail": SC.scrub(detail)[:200]})
     return code
 
+def asked_id(r):
+    """#5929: one typed answer = its card and the time it was typed: a later question or answer on the same card is a new one."""
+    return f"{r.get('repo')}|{r.get('key')}|{r.get('answered_at')}"
+
+def asked_back(st, r):
+    """#5929: remember that this row held a question back and was relayed; reopen_asked opens the card again."""
+    st.setdefault("asked_back", {})[asked_id(r)] = {"repo": r["repo"], "key": r["key"], "answered_at": r.get("answered_at"), "reopened": False}
+
+def reopen_asked(opens, c, st):
+    """#5929: the console closed the row when he typed; open it again (push key; only that answered_at, a newer answer stays). Not taken = tried again next tick, without a
+    second relay, also when the row is no longer pulled. A question no longer open here is left as it is. Over 300, the oldest with nothing left to open are forgotten. -> failed?"""
+    m = st.get("asked_back") or {}
+    waits = {i for i, e in m.items() if not e["reopened"] and e["key"] in opens.get(e["repo"], ())}
+    for i in [i for i in m if i not in waits][:max(0, len(m) - 300)]: m.pop(i)
+    for e in [m[i] for i in m if i in waits]:
+        code, _ = http("POST", c["url"].rstrip("/") + "/api/console/question-reopen", c["push_key"], {k: e[k] for k in ("repo", "key", "answered_at")})
+        if one_card(code): refused(st, e["repo"], e["key"], code, "reopen of the question"); continue
+        if code != 200: log(f"question {e['key']} not opened again (HTTP {code}); retried next tick"); return True
+        e["reopened"] = True; log(f"opened {e['repo']}|{e['key']} again: he asked a question back")
+    return False
+
 def merge_card_answer(c, st, r, mk, opens):
     """#2869: an answered D1 row of a merge card (mk = {repo, pr, head, prrepo}). Only the owner's console login counts (merge_ok.CONSOLE_VIA: the page or the
     card in the chat; any other `via` is a relayed answer), and only while the PR is open at exactly the head of the card: otherwise the answer is REFUSED
     with a receipt, no owner-answer record is written, the card leaves the list and the next sweep asks the new head once it is reviewed (merge_ok.ensure_item).
-    An accepted answer is relayed once (qwin.answer) and its receipt (merged / refused) follows from receipts(). -> True when settled, False = retry next tick."""
+    An accepted answer is relayed once (qwin.answer) and its receipt (merged / refused) follows from receipts(). -> True when settled, False = retry next tick.
+    #5929: a question typed back is checked first: it is no answer to the head, so nothing is noted and no receipt is sent."""
     import merge_ok as MOK
     repo, k, ans = r["repo"], r["key"], r["answer"]
+    asks = r.get("via") in MOK.CONSOLE_VIA and QW.question_back(ans, "")      # no options passed: a tap never ends with '?', so a question that names one ('not now?') is still a question
+    if asks and k in opens.get(repo, ()):
+        QW.relay_question_back(k, r.get("text_he") or "", ans, f"merge card of PR #{mk['pr']}")
+        asked_back(st, r); return True
     live = pr_now(mk["prrepo"], mk["pr"])
     why = MOK.card_refusal(r.get("via"), live, mk["head"])
     if why is None: return False                        # the PR could not be read: decide nothing now
@@ -342,10 +369,11 @@ def merge_card_answer(c, st, r, mk, opens):
             if why == MOK.WHY_RELAY: MOK.forget(mk["pr"], mk["head"])
         opens.get(repo, set()).discard(k)
         log(f"merge card {repo}|{k}: answer refused ({why})"); return True
+    if asks: return True                                # #5929: the card is gone here already: his question is still no answer to this head
     with OQ.in_repo(repo): MOK.note_answer(mk["pr"], mk["head"], ans, k, via=r.get("via") or "")      # #3935 (#4083 for 'not now'): his answer to this head is kept even if the card was retired before it was pulled: the head is never asked again, a new head is a new card
     if k not in opens.get(repo, ()): return True        # answered another way already: no second record
     res = QW.answer(k, ans, via=r["via"], **({} if repo == R.REPO else {"repo": repo}))
-    if res.get("question_back"): return False
+    if res.get("question_back"): asked_back(st, r); return True
     if ans == MOK.OK: st.setdefault("receipts", {})[f"{repo}|{k}"] = {"repo": repo, "key": k, "pr": mk["pr"], "head": mk["head"], "prrepo": mk["prrepo"], "at": time.time()}
     log(f"merge card {repo}|{k}: answer from the console accepted ({ans})"); return True
 
@@ -388,16 +416,17 @@ def pull_site(opens, c, st):
     for r in d.get("questions", []):
         k, repo = r.get("key"), r.get("repo")
         dk = k if repo == R.REPO else f"{repo}|{k}"       # the main repo keeps its old bare keys in `pulled`
-        if repo not in opens or dk in done or not r.get("answer"): continue
+        if repo not in opens or dk in done or not r.get("answer") or asked_id(r) in st.get("asked_back", {}): continue
         mk = (st.get("mok") or {}).get(f"{repo}|{k}")
         if mk:                                            # #2869: a merge card: the owner's console only, the exact head only, and a receipt
-            if merge_card_answer(c, st, r, mk, opens): done.add(dk)
-            else: failed = True
+            if not merge_card_answer(c, st, r, mk, opens): failed = True
+            elif asked_id(r) not in st.get("asked_back", {}): done.add(dk)      # #5929: a card he asked back on still waits for its answer
             continue
         if k not in opens[repo]: continue
         via = r.get("via") if r.get("via") in ("console", "chat-card") else "console"
         res = QW.answer(k, r["answer"], via=via, **({} if repo == R.REPO else {"repo": repo}))
-        if not res.get("question_back"):                   # a question back is no answer: it stays open
+        if res.get("question_back"): asked_back(st, r)      # a question back is no answer: it stays open
+        else:
             done.add(dk)
             if repo == R.REPO: tap_hard_stop(k, via, r["answer"])      # the words go with it: only a plain yes is a tap
             import owner_round as ORD; ORD.answered(k, time.time())      # #1079: a judgment answer uses up its minutes of the weekly cap
@@ -408,8 +437,9 @@ def pull_site(opens, c, st):
 
 def pull(opens, c, st):
     """The answers of the console's own site (see pull_site). #3733: the old console site (the game site) answers 410 on every console door, so it is not asked at all
-    (before, #3730, its answers were relayed too). -> failed?"""
-    return pull_site(opens, c, st)
+    (before, #3730, its answers were relayed too). #5929: then the cards he asked back on are opened again. -> failed?"""
+    failed = pull_site(opens, c, st)
+    return reopen_asked(opens, c, st) or failed
 
 def pr_now(repo, n):
     """-> (state, headRefOid) of PR n now, None when gh failed (then nothing is closed). Replaced by a fake in tests."""

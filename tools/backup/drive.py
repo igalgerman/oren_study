@@ -305,7 +305,7 @@ def card_item(mb, repo=None):
         "ב-Google Cloud Console: להפעיל Drive API, להעביר את מסך ההסכמה ל-In production וליצור OAuth client מסוג TVs and Limited Input devices",
         "אם עוד אין מפתח: python tools/backup/backup.py new-key <קובץ חדש על דיסק-און-קי>",
         "להריץ python tools/backup/drive.py connect, להדביק client id ו-secret ולאשר בדף של Google"],
-        "drive-connected", "step", "backup-drive-connect", why="הגיבוי צריך לשבת מחוץ למחשב", why_you="רק החשבון שלך יכול לאשר גישה ל-Drive")
+        "drive-connected", "step", "backup-drive-connect", why="הגיבוי צריך לשבת מחוץ למחשב", why_you="רק החשבון שלך יכול לאשר גישה ל-Drive", keep="account-click")
 
 def card(mb):
     """The ONE owner to-do item (#895). -> True when it is on the list."""

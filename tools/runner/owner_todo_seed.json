@@ -9,7 +9,8 @@
    "כשתופיע בקשה למפתח, להדביק את מפתח Cloudflare לקריאת D1 מהקובץ הפרטי ~/.oren/cf_read.token במחשב, או מפתח חדש לקריאת D1 בלבד. הכרטיס נסגר אחרי גיבוי מוצלח."
   ],
   "check": "saves-copy",
-  "kind": "step"
+  "kind": "step",
+  "keep": "secret"
  },
  {
   "slug": "app-all",
@@ -22,7 +23,8 @@
    "לבחור All repositories"
   ],
   "check": "app-all",
-  "kind": "step"
+  "kind": "step",
+  "keep": "account-click"
  },
  {
   "slug": "email-privacy",
@@ -35,7 +37,8 @@
    "לסמן Block command line pushes that expose my email"
   ],
   "check": "none:a GitHub account setting: nothing here can read it",
-  "kind": "step"
+  "kind": "step",
+  "keep": "account-click"
  },
  {
   "slug": "kid-name-secret-here",
@@ -48,7 +51,8 @@
    "לראות \"KID_NAME set\" (השם לא מודפס)"
   ],
   "check": "secret:KID_NAME",
-  "kind": "step"
+  "kind": "step",
+  "keep": "secret"
  },
  {
   "slug": "kid-name-secret",
@@ -61,19 +65,8 @@
    "לראות \"KID_NAME set\" (השם לא מודפס)"
   ],
   "check": "secret:KID_NAME",
-  "kind": "step"
- },
- {
-  "slug": "trigger-secrets-delete-3381",
-  "project": "infra",
-  "issue": 3381,
-  "title_he": "למחוק את שני הסודות של הטריגר בענן שכבר לא בשימוש (אי אפשר לבטל)",
-  "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: python3 tools/owner_run.py --only 3381 (בתיקיית הריפו) (מבקש להקליד yes; אין גיבוי)",
-   "בדיקה: gh secret list כבר לא מראה את CLAUDE_TRIGGER_URL ו-CLAUDE_TRIGGER_TOKEN; ללחוץ עשיתי"
-  ],
-  "check": "script-done:3381_delete_trigger_secrets.py",
-  "kind": "step"
+  "kind": "step",
+  "keep": "secret"
  },
  {
   "slug": "game-cf-token",
@@ -86,7 +79,8 @@
    "להריץ game_settings.py --apply"
   ],
   "check": "secret:CLOUDFLARE_API_TOKEN",
-  "kind": "step"
+  "kind": "step",
+  "keep": "secret"
  },
  {
   "slug": "log-read-key",
@@ -98,7 +92,8 @@
    "claude.ai/code ← Environments ← Network secrets: host oren-game.pages.dev, header x-admin-key, הערך LOG_READ_KEY"
   ],
   "check": "pages-secret:oren-game/LOG_READ_KEY",
-  "kind": "step"
+  "kind": "step",
+  "keep": "secret"
  },
  {
   "slug": "console-owner-email",
@@ -110,7 +105,8 @@
    "להוסיף CONSOLE_OWNER_EMAIL עם כתובת המייל שלך"
   ],
   "check": "pages-secret:CONSOLE_OWNER_EMAIL",
-  "kind": "step"
+  "kind": "step",
+  "keep": "secret"
  },
  {
   "slug": "console-mail-key",
@@ -123,7 +119,8 @@
    "להוסיף את הקונסולה כ-connector בצ׳אט"
   ],
   "check": "pages-secret:CONSOLE_MAIL_KEY",
-  "kind": "step"
+  "kind": "step",
+  "keep": "secret"
  },
  {
   "slug": "project-instructions",
@@ -135,7 +132,8 @@
    "להדביק את הטקסט מה-issue #887 ב-Instructions"
   ],
   "check": "none:text pasted in claude.ai: nothing here can read it",
-  "kind": "step"
+  "kind": "step",
+  "keep": "account-click"
  },
  {
   "slug": "interaction-limit",
@@ -147,7 +145,8 @@
    "לכתוב בצ׳אט: חודש"
   ],
   "check": "interaction-limit",
-  "kind": "step"
+  "kind": "step",
+  "keep": "settings"
  },
  {
   "slug": "private-names",
@@ -159,20 +158,8 @@
    "PRIVATE_NAMES"
   ],
   "check": "secret:PRIVATE_NAMES",
-  "kind": "step"
- },
- {
-  "slug": "branch-rule",
-  "project": "infra",
-  "issue": 789,
-  "title_he": "כלל ענף: tests חובה, גם למנהלים",
-  "steps_he": [
-   "Settings ← Branches ← main",
-   "Require status checks: tests",
-   "Include administrators"
-  ],
-  "check": "branch-rule:sw-factory",
-  "kind": "step"
+  "kind": "step",
+  "keep": "secret"
  },
  {
   "slug": "game-repo-exists",
@@ -183,7 +170,8 @@
    "GitHub ← New repository"
   ],
   "check": "repo-exists:sw-factory",
-  "kind": "step"
+  "kind": "step",
+  "keep": "account-click"
  },
  {
   "slug": "data-repo-exists",
@@ -194,7 +182,8 @@
    "GitHub ← New private repository"
   ],
   "check": "repo-exists:sw-factory",
-  "kind": "step"
+  "kind": "step",
+  "keep": "account-click"
  },
  {
   "slug": "infra-repo-create-3977",
@@ -206,7 +195,8 @@
    "להריץ: python tools/split/owner_create_repo.py --repo igalgerman/sw-factory --check, ואם הכול תקין להריץ שוב בלי --check"
   ],
   "check": "repo-exists:sw-factory",
-  "kind": "step"
+  "kind": "step",
+  "keep": "account-click"
  },
  {
   "slug": "infra-repo-settings-3977",
@@ -219,7 +209,8 @@
    "להריץ: python tools/split/game_settings.py --check-infra igalgerman/sw-factory ולראות OK"
   ],
   "check": "branch-rule:sw-factory",
-  "kind": "step"
+  "kind": "step",
+  "keep": "settings"
  },
  {
   "slug": "infra-remote-switch",
@@ -232,7 +223,8 @@
    "להריץ: git remote -v ולראות origin חדש ו-old"
   ],
   "check": "origin:sw-factory",
-  "kind": "step"
+  "kind": "step",
+  "keep": "settings"
  },
  {
   "slug": "old-repo-archive",
@@ -245,7 +237,8 @@
    "להריץ: {{PYTHON}} tools/split/owner_archive_old_repo.py --old igalgerman/oren_study --verify ולראות OK"
   ],
   "check": "repo-frozen:oren_study",
-  "kind": "step"
+  "kind": "step",
+  "keep": "settings"
  },
  {
   "slug": "console-push-keys",
@@ -259,7 +252,8 @@
   ],
   "check": "none:the last step is a test notification on the phone: nothing here can see it",
   "skip_if": "pages-secret:VAPID_PRIVATE_KEY",
-  "kind": "step"
+  "kind": "step",
+  "keep": "secret"
  },
  {
   "slug": "slack-bridge-setup",
@@ -271,7 +265,8 @@
    "אם חסר ערך: להריץ בלי --check ולהקליד אותו (לא מוצג ולא נשמר במאגר)"
   ],
   "check": "main-has:tools/owner_scripts/1831_slack_bridge_setup.py=Already",
-  "kind": "step"
+  "kind": "step",
+  "keep": "secret"
  },
  {
   "slug": "config-local-move",
@@ -282,7 +277,8 @@
    "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 1837"
   ],
   "check": "local-config",
-  "kind": "step"
+  "kind": "step",
+  "keep": "settings"
  },
  {
   "slug": "game-checkout-key-move",
@@ -293,19 +289,8 @@
    "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 2067"
   ],
   "check": "local-config",
-  "kind": "step"
- },
- {
-  "slug": "restart-all",
-  "project": "infra",
-  "issue": 1881,
-  "title_he": "להפעיל מחדש את ה-watchdog, ה-runner והגשר של Slack על הקוד החדש",
-  "steps_he": [
-   "במחשב, בתיקיית הריפו: git pull ואז python3 tools/owner_scripts/1881_restart_all.py --check",
-   "אם נראה בסדר: python3 tools/owner_scripts/1881_restart_all.py (מגבה קודם, ומדפיס איך לבטל)"
-  ],
-  "check": "restarted-after-main",
-  "kind": "step"
+  "kind": "step",
+  "keep": "settings"
  },
  {
   "slug": "slack-dot-channels",
@@ -318,7 +303,8 @@
    "אם כתוב שחסרה הרשאה groups:write: להוסיף אותה לאפליקציית Slack של הבוט ולהריץ שוב"
   ],
   "check": "slack-dot-channels",
-  "kind": "step"
+  "kind": "step",
+  "keep": "account-click"
  },
  {
   "slug": "slack-owner-channel",
@@ -331,7 +317,8 @@
    "אם כתוב שחסרה הרשאה groups:write: להוסיף אותה לאפליקציית Slack של הבוט ולהריץ שוב"
   ],
   "check": "slack-owner-channel",
-  "kind": "step"
+  "kind": "step",
+  "keep": "account-click"
  },
  {
   "slug": "dot-wake-prompt",
@@ -344,7 +331,8 @@
    "להדביק בצ'אט של הדוט ולחכות ל-ROY ACK"
   ],
   "check": "none:pasted in the dot chat once: nothing here can see the chat",
-  "kind": "step"
+  "kind": "step",
+  "keep": "account-click"
  },
  {
   "slug": "allow-rules-1858",
@@ -356,7 +344,8 @@
    "בדיקה: בקובץ .claude/settings.local.json יש 15 שורות Bash(python3 tools/runner/...:*); ללחוץ עשיתי"
   ],
   "check": "script-done:1858_allow_rules.py",
-  "kind": "step"
+  "kind": "step",
+  "keep": "settings"
  },
  {
   "slug": "dot-read-key",
@@ -368,7 +357,8 @@
    "להדביק את המפתח בהגדרות הכלי של ה-dot (לא ב-Slack ולא בקובץ). לבטל בכל רגע: סקריפט 2091 עם --revoke"
   ],
   "check": "pages-secret:oren-game/DOT_READ_KEY",
-  "kind": "step"
+  "kind": "step",
+  "keep": "secret"
  },
  {
   "slug": "factory-read-key-3969",
@@ -380,7 +370,8 @@
    "להדביק את המפתח והכתובת sw-factory.pages.dev בהגדרות הכלי של רוי (לא ב-Slack ולא בקובץ)"
   ],
   "check": "factory-key-shown",
-  "kind": "step"
+  "kind": "step",
+  "keep": "secret"
  },
  {
   "slug": "playwright-off-2533",
@@ -393,7 +384,8 @@
    "בדיקה: בקובץ .claude/settings.local.json התוסף playwright על false, ומדד I4 מתחת ל-90%; ללחוץ עשיתי"
   ],
   "check": "script-done:1732_playwright_off.py",
-  "kind": "step"
+  "kind": "step",
+  "keep": "settings"
  },
  {
   "slug": "trim-skills-2055",
@@ -405,19 +397,8 @@
    "בדיקה: בקובץ ~/.claude/settings.json יש skillOverrides עם הערך off; ללחוץ עשיתי"
   ],
   "check": "script-done:2055_trim_skills.py",
-  "kind": "step"
- },
- {
-  "slug": "week-stop-99",
-  "project": "infra",
-  "issue": 2251,
-  "title_he": "להעלות את עצירת השבוע ל-99% עד האיפוס ב-17:00",
-  "steps_he": [
-   "בתיקיית הריפו: git fetch origin ואז git show origin/main:tools/owner_scripts/2251_week_stop.py > ../2251.py",
-   "python3 ../2251.py --check ואם בסדר: python3 ../2251.py. אחרי האיפוס (כ-17:05): python3 ../2251.py --restore"
-  ],
-  "check": "week-stop",
-  "kind": "step"
+  "kind": "step",
+  "keep": "settings"
  },
  {
   "slug": "cf-read-token",
@@ -429,7 +410,8 @@
    "כשהסקריפט מבקש: להדביק את הטוקן (לא מוצג). הכרטיס נסגר לבד"
   ],
   "check": "cf-read-token",
-  "kind": "step"
+  "kind": "step",
+  "keep": "secret"
  },
  {
   "slug": "app-key-present",
@@ -441,42 +423,8 @@
    "כשהסקריפט מבקש: לתת את הנתיב לקובץ ה-pem שהורדת (התוכן לא מוצג). הכרטיס נסגר לבד"
   ],
   "check": "app-key-present",
-  "kind": "step"
- },
- {
-  "slug": "claude-md-owner-merge-3295",
-  "project": "infra",
-  "issue": 3295,
-  "title_he": "לעדכן את כלל עומס הבעלים ב-CLAUDE.md (אישור מיזוג שלך רק על כסף, מפתחות, מחיקות ומנגנון המיזוג)",
-  "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 3295",
-   "ללחוץ Merge על ה-PR החדש"
-  ],
-  "check": "main-has:CLAUDE.md=#3295",
-  "kind": "step"
- },
- {
-  "slug": "console-answer-key-3589",
-  "project": "infra",
-  "issue": 3589,
-  "title_he": "סוד CONSOLE_ANSWER_KEY בקונסולה (בלעדיו אף תשובה בקונסולה לא נשמרת)",
-  "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 3589",
-   "בקונסולה: ללחוץ על תשובה ולהדביק את המפתח פעם אחת (לא ב-Slack ולא בקובץ). הכרטיס נסגר לבד כשהסוד קיים"
-  ],
-  "check": "pages-secret:CONSOLE_ANSWER_KEY",
-  "kind": "step"
- },
- {
-  "slug": "claude-md-privacy-merge-3290",
-  "project": "infra",
-  "issue": 3290,
-  "title_he": "לעדכן ב-CLAUDE.md: פרטיות הילד אינה סיבה לאישור מיזוג שלך (הסקריפט מוכן)",
-  "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 3290"
-  ],
-  "check": "main-has:CLAUDE.md=#3290",
-  "kind": "step"
+  "kind": "step",
+  "keep": "secret"
  },
  {
   "slug": "console-own-site",
@@ -489,7 +437,8 @@
    "בצ'אט של Claude: להחליף את מחבר הקונסולה לכתובת החדשה + /mcp, ללחוץ שם על \"אישור חיבור (כניסה עם Google)\" (בלי מייל). הכרטיס נסגר לבד כשההתראות פועלות באתר החדש; ללחוץ עשיתי"
   ],
   "check": "console-own-site",
-  "kind": "step"
+  "kind": "step",
+  "keep": "account-click"
  },
  {
   "slug": "console-login-3732",
@@ -501,19 +450,8 @@
    "בחלון Google ללחוץ פעם אחת. בטלפון: לפתוח את הקונסולה וללחוץ \"כניסה עם Google\" פעם אחת, ולענות על כרטיס אחד. הכרטיס נסגר לבד כשהכניסה מוגדרת; ללחוץ עשיתי"
   ],
   "check": "console-login",
-  "kind": "step"
- },
- {
-  "slug": "claude-md-owner-scripts-3972",
-  "project": "infra",
-  "issue": 3972,
-  "title_he": "לעדכן ב-CLAUDE.md: סקריפטים מריצים הסוכנים; רק מה שחייב להיות שלך מגיע כפקודה אחת",
-  "steps_he": [
-   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 3972",
-   "ללחוץ Merge על ה-PR שנפתח"
-  ],
-  "check": "main-has:CLAUDE.md=#3972",
-  "kind": "step"
+  "kind": "step",
+  "keep": "account-click"
  },
  {
   "slug": "dot-do-on",
@@ -526,7 +464,8 @@
    "הכרטיס נסגר לבד אחרי שההפעלה בוצעה"
   ],
   "check": "dot-do-on",
-  "kind": "step"
+  "kind": "step",
+  "keep": "settings"
  },
  {
   "slug": "dot-powers-on",
@@ -539,7 +478,8 @@
    "הכרטיס נסגר לבד אחרי ששתי ההפעלות בוצעו"
   ],
   "check": "dot-powers-on",
-  "kind": "step"
+  "kind": "step",
+  "keep": "settings"
  },
  {
   "slug": "inspector-slim-3361",
@@ -551,7 +491,8 @@
    "בדיקה: אחרי הרענון הבא של המפקח, הפקודה /plugin מראה את שני התוספים כבויים; ללחוץ עשיתי"
   ],
   "check": "script-done:3317_inspector_slim.py",
-  "kind": "step"
+  "kind": "step",
+  "keep": "settings"
  },
  {
   "slug": "wake-rule-text-2885",
@@ -563,10 +504,36 @@
    "בדיקה: בסוף כתוב ALL PASSED; ללחוץ עשיתי"
   ],
   "check": "script-done:2885_wake_rule_text.py",
-  "kind": "step"
+  "kind": "step",
+  "keep": "settings"
  },
- {"slug": "self-managed-5487", "project": "infra", "issue": 5487, "title_he": "להפעיל את כללי הניהול העצמי: פחות שאלות, סבב אחד ביום", "steps_he": ["להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 5487", "בסוף כתוב ALL PASSED; הכרטיס נסגר לבד"], "check": "script-done:5487_self_managed.py", "kind": "step"},
- {"slug": "console-key-store-5728", "project": "infra", "issue": 5728, "title_he": "מפתח צר לאתר הקונסולה: סוכנים ישמרו בו מפתחות לבד, בלי סקריפט חדש לכל מפתח", "steps_he": ["ONE_COMMAND:5728", "המפתח לא מוצג. הפקודה מגבה לפני, בודקת באתר בסוף ומדפיסה איך מבטלים", "הכרטיס נסגר לבד אחרי שהמפתח מוגדר באתר"], "check": "pages-secret:CONSOLE_STORE_TOKEN", "kind": "step"},
+ {
+  "slug": "self-managed-5487",
+  "project": "infra",
+  "issue": 5487,
+  "title_he": "להפעיל את כללי הניהול העצמי: פחות שאלות, סבב אחד ביום",
+  "steps_he": [
+   "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 5487",
+   "בסוף כתוב ALL PASSED; הכרטיס נסגר לבד"
+  ],
+  "check": "script-done:5487_self_managed.py",
+  "kind": "step",
+  "keep": "settings"
+ },
+ {
+  "slug": "console-key-store-5728",
+  "project": "infra",
+  "issue": 5728,
+  "title_he": "מפתח צר לאתר הקונסולה: סוכנים ישמרו בו מפתחות לבד, בלי סקריפט חדש לכל מפתח",
+  "steps_he": [
+   "ONE_COMMAND:5728",
+   "המפתח לא מוצג. הפקודה מגבה לפני, בודקת באתר בסוף ומדפיסה איך מבטלים",
+   "הכרטיס נסגר לבד אחרי שהמפתח מוגדר באתר"
+  ],
+  "check": "pages-secret:CONSOLE_STORE_TOKEN",
+  "kind": "step",
+  "keep": "secret"
+ },
  {
   "slug": "credit-key-5699",
   "project": "infra",
@@ -576,8 +543,9 @@
    "להדביק ב-PowerShell וללחוץ Enter: {{PYTHON}} {{MAIN}}/tools/owner_run.py --only 5699"
   ],
   "check": "script-done:5699_credit_key.py",
-   "kind": "step"
-  },
+  "kind": "step",
+  "keep": "secret"
+ },
   {
   "slug": "play-data-setup-5698",
   "project": "infra",
@@ -589,7 +557,8 @@
    "אין צורך ללחוץ: הכרטיס נסגר לבד כשהטיימרים פעילים ובדיקת הבריאות השעתית מצליחה"
   ],
   "check": "play-timers",
-  "kind": "step"
+  "kind": "step",
+  "keep": "secret"
  },
  {
   "slug": "codex-server-5755",
@@ -602,7 +571,8 @@
    "בסוף כתוב ALL PASSED; המפעל מופעל מחדש לדקה והכרטיס נסגר לבד"
   ],
   "check": "codex-set-up",
-  "kind": "step"
+  "kind": "step",
+  "keep": "account-click"
  },
  {
   "slug": "agy-server-6183",
@@ -615,6 +585,7 @@
    "בסוף כתוב ALL PASSED והכרטיס נסגר לבד. שום משימה לא רצה על Antigravity בגלל זה"
   ],
   "check": "agy-set-up",
-  "kind": "step"
+  "kind": "step",
+  "keep": "account-click"
  }
 ]

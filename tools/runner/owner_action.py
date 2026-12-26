@@ -1,5 +1,6 @@
 """#1667: a merged PR whose issue leaves a step only the owner can do becomes a card in the owner to-do list + ONE notice.
 Marker (any one): a line `OWNER-ACTION: <plain words>` in the PR body or the linked issue body/comments (optional line `OWNER-SCRIPT: <path>`),
+#5668: with a line `OWNER-KEEP: <kind>` (owner_why.KEEP: money, secret, privacy, delete, account-click, settings; a registered owner-only script brings its own); no kind = no card, ONE line to the orchestrator,
 or the label `owner-action` (title = the issue title). No marker = no card. The key is per issue (`oa-<issue>`), so a second merge event,
 a re-scan or a duplicate PR for the same step never makes a second card or a second notice (#1664).
 Only TRUSTED authors count (trust.py, #800, like view.py): the repo is public, so a marker in a stranger's comment, issue body or PR body is ignored.
@@ -17,19 +18,22 @@ KEEP_SEEN = 500
 
 MARK = re.compile(r"^\s*OWNER-ACTION:\s*(.+?)\s*$", re.M)
 SCRIPT = re.compile(r"^\s*OWNER-SCRIPT:\s*(\S+)\s*$", re.M)
+KEEP = re.compile(r"^\s*OWNER-KEEP:\s*([\w-]+)\s*$", re.M)
 LABEL = "owner-action"
 REF = re.compile(r"(?:fixes|closes|resolves)\s+(?:[\w.-]+/[\w.-]+)?#(\d+)", re.I)
 
 def marker(texts, labels=(), fallback_title=""):
-    """-> (words, script) or None. texts = PR body, issue body, issue comments (data only: just the two marker lines are read)."""
-    words = script = None
+    """-> (words, script, keep) or None. texts = PR body, issue body, issue comments (data only: just the marker lines are read)."""
+    words = script = None; keep = ""
     for t in texts:
         m = MARK.search(t or "")
         if m and not words: words = m.group(1)
         s = SCRIPT.search(t or "")
         if s and not script: script = s.group(1)
+        k = KEEP.search(t or "")
+        if k and not keep: keep = k.group(1)
     if not words and LABEL in labels: words = fallback_title or "צעד שרק הבעלים יכול לעשות"
-    return (words, script) if words else None
+    return (words, script, keep) if words else None
 
 def script_check(name):
     """#4083: the done check of the card of owner script `name` (a plain file name): the script's own state check when its registry entry names one (`done_check`), else its done record (`script-done:<file>`)."""
@@ -51,7 +55,7 @@ def seeded(script):
     keys = [m[1]] + ([f"--only {e['id']}", f"ONE_COMMAND:{e['id']}"] if e else [])
     return any(re.search(re.escape(k) + r"(?![\w-])", " ".join(it.get("steps_he") or [])) for it in seed for k in keys)
 
-def card(project, repo, issue, words, script=None):
+def card(project, repo, issue, words, script=None, keep=""):
     """The card of one merged owner step. #4083: with an owner script the key and the done check belong to the SCRIPT (two issues for one script = one card, closed by the script's own record);
     without one the check is `none:` with the reason (the owner's tap closes it)."""
     steps, slug, check, no = [words], f"oa-{issue}", "", NO_CHECK_WHY
@@ -61,7 +65,7 @@ def card(project, repo, issue, words, script=None):
             import owner_run as OR; steps.append(OR.paste_step(m[1]))
             slug, check = "oa-script-" + m[1][:-3].replace("_", "-"), script_check(m[1])
         else: steps.append(f"להריץ את הסקריפט: {script}")
-    return OT.build(project, repo, issue, words, steps, check, kind="step", slug=slug, no_check_why="" if check else no)
+    return OT.build(project, repo, issue, words, steps, check, kind="step", slug=slug, no_check_why="" if check else no, keep=keep)
 
 LIST_PAGES = 3   # #4724: pages of 100 of the one issue-list read per scan (a busy day updates ~100-200 issues and PRs)
 
@@ -110,7 +114,12 @@ def scan(c, repo, project, ctx_gh, since_days=1, send=None, now=None, seen=None)
             n["exists"] += 1
             if seen is not None and stamp: seen[f"{repo}#{pr.get('number')}"] = stamp
             continue
-        it = card(project, repo, issue or pr.get("number"), *mk)
+        try: it = card(project, repo, issue or pr.get("number"), *mk)
+        except OT.NotOwners as e:      # #5668: remembered like a card; an edited issue or PR (a kind was added) is read again
+            n["refused"] = n.get("refused", 0) + 1
+            if seen is not None and stamp: seen[f"{repo}#{pr.get('number')}"] = stamp
+            OT.tell_orchestrator(f"{repo}#{pr.get('number')}", f"OWNER-ACTION of PR #{pr.get('number')} makes no owner card ({e}): {mk[0]}. Do it yourself, or add the line OWNER-KEEP: <kind>.")
+            continue
         r = OT.add(c, it, OT.Ctx(gh=ctx_gh))
         if r == "failed": continue   # not remembered: tried again at the next scan
         if seen is not None and stamp: seen[f"{repo}#{pr.get('number')}"] = stamp
