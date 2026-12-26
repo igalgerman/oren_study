@@ -1,0 +1,10 @@
+{
+ "id": "4149",
+ "pc_only": true,
+ "file": "4149_codex_python.py",
+ "status": "pending",
+ "kind": "owner-only",
+ "reason": "settings",
+ "added": "2026-12-14T21:00:00Z",
+ "note": "installs a pinned, signature-checked Python into the Codex work folder and sets it in the private codex.json"
+}

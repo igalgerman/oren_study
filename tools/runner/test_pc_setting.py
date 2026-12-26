@@ -14,7 +14,8 @@ import pc_setting as PC
 RULE_ON = "x " + PC.RULE_MARK + " y"; PC.main_claude_md = lambda: RULE_ON      # main carries the #4119 wording (the off state is tested in 2b)
 import owner_run as OR
 SCR = TOOLS / "owner_scripts"
-REG = json.loads((SCR / "registry.json").read_text(encoding="utf-8"))["scripts"]
+import sys as _sys; _sys.path.insert(0, str(SCR)); from _registry import load as _load_registry   # #5281: one file per script
+REG = _load_registry(SCR / "registry")
 CFG = (SCR / "3765_week_stop_100.py").read_text(encoding="utf-8")      # a real runner-config script
 TASK = (SCR / "1890_recover_task.py").read_text(encoding="utf-8")      # a real own-task script
 cards = []

@@ -1,0 +1,11 @@
+{
+ "id": "3765",
+ "file": "3765_week_stop_100.py",
+ "status": "pending",
+ "kind": "pc-setting",
+ "added": "2026-12-12T18:30:00Z",
+ "scope": "runner-config",
+ "config_key": "governor_week_stop",
+ "reason": "sets one whole-number key of the untracked local runner config (weekly usage stop); backup and undo; no keys, permissions, Claude settings, privacy, deletes or money",
+ "note": "re-marked #4119 (owner yes 14 Dec): the PC-setting class; agents run it through script_gate.py after an independent approver"
+}

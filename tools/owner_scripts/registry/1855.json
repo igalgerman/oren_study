@@ -1,0 +1,10 @@
+{
+ "id": "1855",
+ "file": "1855_relay_rules.py",
+ "status": "done",
+ "kind": "owner-only",
+ "note": "removed (#3378): done and older than 7 days; the file left the tree, its last commit is sha",
+ "reason": "gate",
+ "gate_reason": "never: permissions, settings or instruction files",
+ "sha": "a7bf51b6d18b76fd347599c8cb360625eec2860d"
+}

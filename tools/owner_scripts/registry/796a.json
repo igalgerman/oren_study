@@ -1,0 +1,10 @@
+{
+ "id": "796a",
+ "file": "796_cf_token.py",
+ "status": "done",
+ "kind": "owner-only",
+ "reason": "secret",
+ "secret": true,
+ "note": "removed (#3378): done and older than 7 days; the file left the tree, its last commit is sha",
+ "sha": "a7bf51b6d18b76fd347599c8cb360625eec2860d"
+}

@@ -1,0 +1,9 @@
+{
+ "id": "5487",
+ "file": "5487_self_managed.py",
+ "status": "pending",
+ "kind": "owner-only",
+ "reason": "settings",
+ "added": "2026-12-23T18:00:00Z",
+ "note": "#5487: turns the self-managed rules on (changes who decides: a permission of the agents); backup, --check, --undo; only the private data folder is written"
+}

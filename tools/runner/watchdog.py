@@ -2214,9 +2214,20 @@ def resolve_start(a, launch=None):
     else: a["why"] = s.get("error") or "no error text"    # #3808: conflicts.tick names it in one line, once
     return bool(s.get("ok"))
 
+def mech_first(a):
+    """#5281: before a resolve run, the mechanical main merge (no model): a conflict only in the list files is solved by script and pushed.
+    -> True when it pushed (no resolve run). INFRA PRs only (the list files are INFRA's); any failure -> the resolver, as before."""
+    if a.get("repo"): return False
+    try: rc, _, new = R.mech_update(a["pr"], a["branch"])
+    except Exception as e:
+        log(f"#5281 PR #{a['pr']}: mechanical merge failed ({type(e).__name__}: {e}), to the resolver")
+        return False
+    return not rc and bool(new)
+
 def conflicts_tick(ts):
     import conflicts
     def start(a):
+        if mech_first(a): return True
         ok = resolve_start(a)
         if ok: log(f"#262 PR #{a['pr']}{' in ' + a['repo'] if a.get('repo') else ''} conflicts with main: cloud resolve round {a['round']} started")
         return ok
@@ -3198,7 +3209,7 @@ def usage_alarm_tick():
 
 _orun = {"last": 0.0}
 def owner_run_tick():
-    """#2547: every 10 min: an owner script pending over 2 h in tools/owner_scripts/registry.json -> ONE alarm (alerts.py: orchestrator live, else the inspector)."""
+    """#2547: every 10 min: an owner script pending over 2 h in tools/owner_scripts/registry/ -> ONE alarm (alerts.py: orchestrator live, else the inspector)."""
     if time.time() - _orun["last"] < 600: return
     _orun["last"] = time.time()
     # #3259: tools/ is only ever ADDED to sys.path, never taken away: the tail steps run in 4 threads and Python walks the live list while

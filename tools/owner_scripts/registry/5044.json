@@ -1,0 +1,9 @@
+{
+ "id": "5044",
+ "file": "install_tokens_stop_hook.py",
+ "status": "retired",
+ "kind": "owner-only",
+ "reason": "settings",
+ "added": "2026-12-21T14:00:00Z",
+ "note": "retired (#5667): the tokens Stop hook (.claude/hooks/tokens_gate.py and its Stop entry) is already on main, nothing to apply; the file stays"
+}

@@ -95,7 +95,7 @@ if status == "change":
     assert not d.through(old, d.ALWAYS), ("today's guard lets through", d.through(old, d.ALWAYS)[:10]); refused = [c for c in d.SINCE if c not in d.through(old, d.SINCE)]; assert not refused, ("already refused today", refused[:10])
     assert {f: m.plan({**real, f: patched[f]})[0] == "change" for f in FILES} == {f: False for f in FILES}, "half applied = not as expected"
 # j. the owner's only, never run by an agent
-e = next(x for x in json.loads((HERE / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"] if x["id"] == "5449")
+e = json.loads((HERE / "owner_scripts" / "registry" / "5449.json").read_text(encoding="utf-8"))
 assert e["kind"] == "owner-only" and e["file"] == SCRIPT.name, e
 assert {f: read(f) for f in FILES} == real, "the live files are never written"
 shutil.rmtree(tmp, ignore_errors=True)

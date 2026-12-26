@@ -1,0 +1,9 @@
+{
+ "id": "2885",
+ "file": "2885_wake_rule_text.py",
+ "status": "done",
+ "kind": "owner-only",
+ "reason": "settings",
+ "added": "2026-12-07T23:05:00Z",
+ "note": "done: its wording is committed in FLOW.md (PR #5536); its own check says already done"
+}

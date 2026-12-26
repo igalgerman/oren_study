@@ -1,0 +1,10 @@
+{
+ "id": "3589",
+ "file": "3589_console_answer_key.py",
+ "status": "retired",
+ "kind": "owner-only",
+ "reason": "secret",
+ "secret": true,
+ "added": "2026-12-12T00:00:00Z",
+ "note": "retired (#4113): it writes to the old site; 3730 made this key on the new one; the file stays"
+}

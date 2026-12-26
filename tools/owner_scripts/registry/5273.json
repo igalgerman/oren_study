@@ -1,0 +1,9 @@
+{
+ "id": "5273",
+ "file": "5273_blocked_by_wording.py",
+ "status": "pending",
+ "kind": "owner-only",
+ "reason": "settings",
+ "added": "2026-12-23T15:45:00Z",
+ "note": "#5273: the instructions say Blocked by is only for a real dependency (CLAUDE.md, /bug /idea /task, play-review); the wording gate refuses it; makes a PR he merges; --check changes nothing"
+}

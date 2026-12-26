@@ -1,0 +1,9 @@
+{
+ "id": "6177",
+ "file": "6177_role_switch.py",
+ "status": "standing",
+ "kind": "owner-only",
+ "reason": "settings",
+ "added": "2026-12-26T09:00:00Z",
+ "note": "#6177: which tool runs each step (claude, codex, a model); run as root over ssh, only by the owner (--check, --undo); not run by agents or by owner_run"
+}

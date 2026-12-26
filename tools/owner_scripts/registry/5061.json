@@ -1,0 +1,9 @@
+{
+ "id": "5061",
+ "file": "5061_role_routing.py",
+ "status": "pending",
+ "kind": "owner-only",
+ "reason": "settings",
+ "added": "2026-12-21T16:15:00Z",
+ "note": "#5061: workers go to the provider router (Claude + Codex, with fallback); --off = Claude only, as before; writes [role_routing] in config.local.toml; --check changes nothing"
+}

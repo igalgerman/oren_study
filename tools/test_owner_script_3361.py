@@ -39,7 +39,8 @@ for bad in ("{nope", "[1]", json.dumps({"enabledPlugins": []})):
 for flags in (["--bogus"], ["--check", "--bogus"], ["--check", "--undo"]):
     r = subprocess.run([sys.executable, str(script), *flags], capture_output=True, text=True); assert r.returncode == 2, flags
 
-reg = [x for x in json.loads((HERE / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"] if x["id"] == "3317"]
+import sys as _sys; _sys.path.insert(0, str(HERE / "owner_scripts")); from _registry import load as _load_registry   # #5281: one file per script
+reg = [x for x in _load_registry(HERE / "owner_scripts" / "registry") if x["id"] == "3317"]
 assert len(reg) == 1 and reg[0]["kind"] == "owner-only" and reg[0]["file"] == script.name and reg[0]["status"] == "pending", reg
 seed = [x for x in json.loads((HERE / "runner" / "owner_todo_seed.json").read_text(encoding="utf-8")) if x.get("issue") == 3361]
 assert len(seed) == 1 and 1 <= len(seed[0]["steps_he"]) <= 3 and "/plugin" in seed[0]["steps_he"][-1] and seed[0]["check"] == "script-done:3317_inspector_slim.py", seed

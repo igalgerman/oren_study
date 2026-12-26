@@ -9,7 +9,8 @@ assert SCRIPTS, "no owner scripts found"
 assert any(p.name == "TEMPLATE.py" for p in SCRIPTS), "the template must exist"
 
 import json
-HELD = {e["file"] for e in json.loads((HERE / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"] if e.get("status") == "blocked"}
+import sys as _sys; _sys.path.insert(0, str(HERE / "owner_scripts")); from _registry import load as _load_registry   # #5281: one file per script
+HELD = {e["file"] for e in _load_registry(HERE / "owner_scripts" / "registry") if e.get("status") == "blocked"}
 
 def snap(root): return {p.relative_to(root).as_posix(): p.read_bytes() for p in sorted(root.rglob("*")) if p.is_file() and "__pycache__" not in p.relative_to(root).parts and ".git" not in p.relative_to(root).parts}
 

@@ -1,0 +1,9 @@
+{
+ "id": "3381",
+ "file": "3381_delete_trigger_secrets.py",
+ "status": "retired",
+ "kind": "owner-only",
+ "reason": "delete",
+ "added": "2026-12-19T08:40:00Z",
+ "note": "retired (#5667): neither cloud-trigger secret is in the repo secret list, nothing to delete; the file stays"
+}

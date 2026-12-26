@@ -101,7 +101,8 @@ x = r7("--undo"); assert x.returncode == 0 and dot_answerer.enabled(h7)[0] is No
 assert r7("--bogus").returncode == 2
 
 # registered as owner-only with a KEEP reason
-reg = {e["id"]: e for e in json.loads((HERE / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"]}
+import sys as _sys; _sys.path.insert(0, str(HERE / "owner_scripts")); from _registry import load as _load_registry   # #5281: one file per script
+reg = {e["id"]: e for e in _load_registry(HERE / "owner_scripts" / "registry")}
 e = reg["3321"]; assert e["file"] == "3321_dot_powers.py" and e["kind"] == "owner-only" and e["status"] in ("pending", "done", "blocked", "retired") and e["reason"] in ("settings", "privacy"), e
 # the to-do item and its done check read the same switch
 todo = {i["slug"]: i for i in json.loads((HERE / "runner" / "owner_todo_seed.json").read_text(encoding="utf-8"))}

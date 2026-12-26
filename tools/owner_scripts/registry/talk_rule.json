@@ -1,0 +1,9 @@
+{
+ "id": "talk_rule",
+ "file": "talk_rule.py",
+ "status": "blocked",
+ "kind": "owner-only",
+ "reason": "settings",
+ "added": "2026-12-09T22:30:00Z",
+ "note": "it would push a rules file over its size cap (#3690); held with 3290 and 3205 until #3538"
+}

@@ -27,6 +27,7 @@ R.gh = lambda *a, **k: fake_run(["gh", *a])
 W._gh_read = lambda *a: fake_run(["gh", *a])
 R.repos.GAME = None
 started = []
+W.mech_first = lambda a: False   # #5281: no real git here
 W.resolve_start = lambda a: started.append(a["pr"]) or True
 W.tell = lambda *a, **k: None
 

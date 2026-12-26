@@ -78,7 +78,7 @@ for p, st in ((OS, "modified"), (OS, "added"), ("tools/owner_scripts/TEMPLATE.py
     assert owner(p, sc, st) == "", (p, st)
     assert A.relaxed_kinds(F(p, st), {p: sc}) == {p: "owner-scripts"}, p
     assert M.owner_reason(F(p, st), (), {p: sc}) == "", p
-REG = "tools/owner_scripts/registry.json"
+REG = "tools/owner_scripts/registry/3050.json"      # #5281: one file per script
 assert owner(REG, patch('+  {"id": "3050", "file": "3050_x.py", "status": "pending", "kind": "owner-only", "reason": "gate"},')) == ""
 for pt in (patch('-   "kind": "owner-only",', '+   "kind": "agent",'), patch('-   "reason": "settings",'), patch('-   "secret": true,')):
     assert "owner scripts" in owner(REG, pt), pt

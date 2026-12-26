@@ -1,0 +1,9 @@
+{
+ "id": "4112",
+ "file": "4112_wording_gate_rule.py",
+ "status": "done",
+ "kind": "owner-only",
+ "reason": "settings",
+ "added": "2026-12-14T20:00:00Z",
+ "note": "done: its rule is already in CLAUDE.md (#4142); its own check says already done"
+}
