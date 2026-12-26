@@ -221,13 +221,13 @@ check(15 <= len(sample) <= 35, f"25% routes a share of suitable starts: {len(sam
 alternate = copy.deepcopy(share)
 alternate["providers"]["codex"]["enabled"] = False
 alternate["providers"]["alternate"] = {**row, "worker_share_pct": 100}
-P.PERMISSIONS["alternate", "local"] = row["permissions"]["local"]
+X.HN.ADAPTERS["alternate"] = X.HN.ADAPTERS["codex"]      # #6179: a provider with no adapter is refused
 X.RUN["alternate"] = lambda *a: DONE
 P.usage_now = lambda *a, **k: {"claude": behind["claude"], "alternate": behind["codex"]}
 f = fake(alternate)
 X.hook(f, issue, "opus", "medium", False, None)
 check(P.record(9, f.RUNS)["implementer"]["provider"] == "alternate", "a configured alternate launcher gets the sampled start")
-del X.RUN["alternate"], P.PERMISSIONS["alternate", "local"]
+del X.RUN["alternate"], X.HN.ADAPTERS["alternate"]
 P.usage_now = lambda *a, **k: {"claude": {"pct": 30}, "codex": {"pct": 0}}
 
 # #5098: a dead extra run is freed; the watchdog's check; the start label
