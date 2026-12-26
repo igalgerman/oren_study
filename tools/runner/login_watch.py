@@ -63,7 +63,7 @@ def on_refusal(error, now, card, push, f=None):
 def default_check():
     """The cheap login check: `claude auth status` (no model call, no session)."""
     import remote
-    rc, out = remote.sh([remote.CLAUDE, "auth", "status"], env=remote.clean_env())
+    rc, out = remote.sh([remote.claude(), "auth", "status"], env=remote.clean_env())
     try:
         d = json.loads(out)
         if isinstance(d, dict) and "loggedIn" in d: return rc == 0 and d["loggedIn"] is True   # exit 0 with loggedIn false is NOT logged in

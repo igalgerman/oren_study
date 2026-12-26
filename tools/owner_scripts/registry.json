@@ -685,6 +685,16 @@
    "note": "updates the installed herdr panel on the PC with the server section (backup, --check, --undo); run after git pull"
   },
   {
+   "id": "5699",
+   "file": "5699_credit_key.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "pc_only": true,
+   "added": "2026-12-24T16:41:00Z"
+  },
+  {
    "id": "5728",
    "file": "5728_console_key_store.py",
    "status": "pending",
