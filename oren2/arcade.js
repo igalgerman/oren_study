@@ -29,37 +29,25 @@ function openArcade(back){if(back)back0=back;back0=back0||O.showMap;T.setKey(nul
 const later=f=>setTimeout(f,D(700));
 /* ---------- shared game frame ---------- */
 let cur=null;
-let brk=null, enteringBreak=null;
 let AT=null;const atSec=a=>Math.min(7200,Math.max(0,Math.round((Date.now()-a.t-(a.hid||0)-(a.h0?Date.now()-a.h0:0)-(O.evPz?O.evPz()-(a.pz0||0):0))/1000)));/* paused time too *//* #3946 like #1528: not the time the tab was hidden *//* #1728 when the round on screen began: finish() reports the seconds */
 /* #3122 a round left before its end writes one mleft with the seconds played and why (back; another screen, a hidden tab or the time limit are told apart by O.leaveWhy) */
 function leaveRound(why,keep){if(!AT)return;const a=AT;if(!a.left&&O.track)O.track('mleft',{m:'arc-'+a.id,sec:atSec(a),why});if(keep){if(!a.left&&why==='hidden')a.h0=Date.now();a.left=1;}else AT=null;}
-function stopRound(why){
-  if(!AT)return;
-  const box=AT.box;
-  leaveRound(why);
-  if(cur)cur.stop();
-  cur=null;
-  T.setKey(null);
-  box.remove(); // Invalidate pending callbacks that check whether the round is still connected.
-}
-O.on('screen',()=>{
-  if(AT)stopRound(O.navBack?'back':'other');
-  brk=null;
-});
+const roundGone=()=>{if(AT)leaveRound(O.leaveWhy?O.leaveWhy.take():'other');};
+/* the round is gone when another screen replaced it (checked right after the screen change) */
+const roundCheck=()=>setTimeout(()=>{const sc=document.getElementById('sTal');if(AT&&(!sc||sc.hidden||!sc.querySelector('.arc.game')))roundGone();},0);
+['screen','hub','group','map'].forEach(e=>O.on(e,id=>{if(AT&&!(e==='screen'&&id==='sTal'))roundCheck();}));
 /* a hidden tab or the time limit is written at once (the round may go on later: it keeps one clock, a new start time when the tab comes back) */
 let subbed=0;const subRound=()=>{if(subbed||!O.leaveWhy)return;subbed=1;O.leaveWhy.sub(w=>{if(!AT)return;if(w==='visible'){if(AT.left){AT.left=0;AT.hid=(AT.hid||0)+(AT.h0?Date.now()-AT.h0:0);AT.h0=0;/* #3946 the time away (hidden, paused) is not in the round's seconds, the time before it is */}}else leaveRound(w,1);});};
-function frame(id,title){const gm=G(id);subRound();O.setScreen('sTal','final',()=>{stopRound('back');if(brk)return brkEnd();openArcade();});T.hudT(gm.n);if(O.hereBegin)O.hereBegin('arc:'+id);/* #44 the place + the pause button */
+function frame(id,title){const gm=G(id);subRound();AT={id,t:Date.now(),pz0:O.evPz?O.evPz():0};O.setScreen('sTal','final',()=>{leaveRound('back');if(cur)cur.stop();if(brk)return brkEnd();openArcade();});T.hudT(gm.n);if(O.hereBegin)O.hereBegin('arc:'+id);/* #44 the place + the pause button */
   const s=$('#sTal');s.innerHTML='';const box=h('div','arc game');box.style.setProperty('--nc',gm.c);
-  brk=enteringBreak; // The screen event has discarded the previous round's break.
-  AT={id,box,t:Date.now(),pz0:O.evPz?O.evPz():0};
   const top=h('div','gtop',`<div class="rule">${title||''}</div><div class="gstat"><span class="sc">⭐ <b>0</b></span><span class="tm"></span></div>`);
   const field=h('div','field');box.append(top,field);s.appendChild(box);
   return {box,top,field,rule:(html,say)=>{top.querySelector('.rule').innerHTML=html;top.querySelector('.rule').classList.remove('pulse');void top.offsetWidth;top.querySelector('.rule').classList.add('pulse');if(say)O.say(say);},
     score:v=>{top.querySelector('.sc b').textContent=v;},time:t=>{top.querySelector('.tm').textContent=t;}};}
 function countdown(F,go){const c=h('div','cdown');F.field.appendChild(c);let n=3;const tick=()=>{if(!c.isConnected)return;if(n>0){c.textContent=n;c.classList.remove('pop');void c.offsetWidth;c.classList.add('pop');sfx.blip?sfx.blip():sfx.pop(1);n--;setTimeout(tick,D(650));}
-  else{c.textContent='קָדִימָה!';c.classList.remove('pop');void c.offsetWidth;c.classList.add('pop');sfx.yes(2);setTimeout(()=>{if(!c.isConnected)return;c.remove();go();},D(550));}};tick();}
-function finish(id,score,stars,extra){if(!AT||AT.id!==id)return;if(cur){cur.stop();cur=null;}T.setKey(null);const a=A();if(!brk)adapt(id,stars);/* #426: no records, the stars are the reward */
-  a.plays=(a.plays|0)+1;const sec=atSec(AT);if(O.track)O.track('mend',{m:'arc-'+id,dur:sec,st:stars,sc:score|0});/* #1073 the end of the game: its length, stars, score */T.record('arc-'+id,stars,{b:score,sec});AT=null;
+  else{c.textContent='קָדִימָה!';c.classList.remove('pop');void c.offsetWidth;c.classList.add('pop');sfx.yes(2);setTimeout(()=>{c.remove();go();},D(550));}};tick();}
+function finish(id,score,stars,extra){if(cur){cur.stop();cur=null;}T.setKey(null);const a=A();if(!brk)adapt(id,stars);/* #426: no records, the stars are the reward */
+  a.plays=(a.plays|0)+1;const sec=AT&&AT.id===id?atSec(AT):0;if(O.track)O.track('mend',{m:'arc-'+id,dur:sec,st:stars,sc:score|0});/* #1073 the end of the game: its length, stars, score */T.record('arc-'+id,stars,{b:score,sec});AT=null;
   if(brk){T.result({title:'כָּל הַכָּבוֹד!',sub:`נְקֻדּוֹת: ${score}${extra||''}`,stars,gems:0,back:brkEnd});return;}/* #428 a break: one round, then back to the story */
   /* #2391 practice is offered after a loss only (one star): "again" then starts an obstacles-only round, "continue" skips it (no new button) */
   const pr=PRACTICE[id]&&stars<=1;
@@ -103,7 +91,7 @@ function mole(){const F=frame('mole');let score=0,alive=true,end=0,tmr=0;const t
   F.field.appendChild(g);F.field.classList.add('mf');
   const state=Array(9).fill(null);
   function pop(){if(!alive||!g.isConnected)return;if(O.paused){tmr=setTimeout(pop,250);return;}/* #44 */const free=[...Array(9).keys()].filter(i=>!state[i]);if(free.length){const i=pick(free);const ex=mkEx(Math.random()<.6);state[i]=ex;holes[i].querySelector('.tag').textContent=ex.t;holes[i].classList.add('up');
-      const stay=D(t.stay);const hide=()=>{if(!alive)return;if(O.paused)return setTimeout(hide,250);if(state[i]===ex){state[i]=null;holes[i].classList.remove('up');}};setTimeout(hide,stay);}
+      const stay=D(t.stay);const hide=()=>{if(O.paused)return setTimeout(hide,250);if(state[i]===ex){state[i]=null;holes[i].classList.remove('up');}};setTimeout(hide,stay);}
     tmr=setTimeout(pop,D(t.gap));}
   function whack(i){const ex=state[i];if(!alive||!ex)return;state[i]=null;const hl=holes[i];hl.classList.remove('up');
     if(ex.ok){score++;F.score(score);sfx.hit?sfx.hit():sfx.pop(4);hl.classList.add('bonk');setTimeout(()=>hl.classList.remove('bonk'),D(300));O.floatText(hl,'+1');}else{sfx.no();hl.classList.add('wrong');setTimeout(()=>hl.classList.remove('wrong'),D(500));}}
@@ -312,8 +300,9 @@ T.arcAdd=(gm,fn)=>{if(G(gm.id))return;GAMES.push(gm);RUN[gm.id]=fn;T.addChoices&
 T.arcKit={frame,countdown,finish,tune,setCur:c=>{cur=c;},practice:PRACTICE};
 function start(id,again){T.setKey(null);if(O.evMission)O.evMission('arc-'+id);/* #1073 an arcade game is its own mission in the log (it was filed under the previous one) */RUN[id](!!again);}
 /* #428 a short break in the day's path: ONE round of the game the friend picked, then next() (back to the story) */
+let brk=null;
 function brkEnd(){const n=brk&&brk.next;brk=null;if(n)n();}
-function breakRound(id,next){id=G(id)?id:GAMES[0].id;enteringBreak={next:next||O.showMap,id};try{start(id);}finally{enteringBreak=null;}}
+function breakRound(id,next){id=G(id)?id:GAMES[0].id;brk={next:next||O.showMap,id};start(id);}
 /* pack games (chase.js) join the hall through this small kit */
 T.arcReg=(g,fn)=>{if(!G(g.id)){GAMES.push(g);RUN[g.id]=fn;}};T.arcKit={frame,countdown,finish,tune,setCur:c=>{cur=c;},practice:PRACTICE};
 T.arcBreak=breakRound;T.arcGames=GAMES;

@@ -136,11 +136,6 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
   ok('#3054 copy the rhythm: the replay button is a redo button, so the card has one speaker (the read-aloud) only', cpBtn.redo && !cpBtn.say, JSON.stringify(cpBtn));
   const waitTap = () => p.waitForFunction(() => window.MUSIC2.cur && window.MUSIC2.cur.phase === 'tap', null, { timeout: 5000 });
   await waitTap();
-  ok('#6116 copy rhythm ignores repeated Space during the tap phase', await p.evaluate(() => {
-    const event = new KeyboardEvent('keydown', { code: 'Space', key: ' ', repeat: true, cancelable: true, bubbles: true });
-    document.querySelector('#sTal .m2drum').dispatchEvent(event);
-    return event.defaultPrevented && !document.querySelector('#sTal .m2dots .ok');
-  }));
   // tapped right (relative timing, any start) -> excellent; taps sent with their own times through the drum's hook
   const cpOk = await p.evaluate(() => { const c = window.MUSIC2.cur; c.on.forEach(o => c.hit(10000 + o * c.beat)); return document.querySelector('#sTal .m2msg').textContent; });
   ok('#615 copy the rhythm: the same rhythm tapped back is "excellent"', cpOk.includes('מְעֻלֶּה'), cpOk);
@@ -331,14 +326,11 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
     go.click();
     await new Promise(r => setTimeout(r, 9 * beat + 3));
     let t = 0; const ons = []; pat.forEach(d => { ons.push(t); t += BE[d]; });
-    ons.forEach(o => setTimeout(() => {
-      dr.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true }));
-      dr.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true, repeat: true }));
-    }, o * beat));
+    ons.forEach(o => setTimeout(() => dr.click(), o * beat));
     await new Promise(r => setTimeout(r, 5 * beat));
     return { msg: document.querySelector('#sTal .m2msg').textContent, pat };
   });
-  ok('#6116 rhythm: tapping Space on the beat is excellent even with repeated keydowns', judged.msg.includes('מְעֻלֶּה'), JSON.stringify(judged));
+  ok('rhythm: tapping on the beat is judged "excellent"', judged.msg.includes('מְעֻלֶּה'), JSON.stringify(judged));
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; });
 
   // ---- melodies ----
