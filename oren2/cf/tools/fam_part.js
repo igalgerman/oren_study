@@ -75,7 +75,8 @@ async function api(req,env,id,u){if(!/^[a-f0-9]{32}$/.test(id))return J({error:'
   const hd=Object.assign({},JH);if(env.FAMILY_SIGN&&env.DB)hd['x-fam-dev']=dev?'1':'0';if(dev)hd['set-cookie']=await famCookie(env,dev);
   if(req.method==='GET'){const v=await famRead(env,enf);const sf=await sfGet(env,MCP_FAM);if(sf)hd['x-sync-fail']=String(sf);return new Response(v||'{}',{status:v?200:404,headers:hd});}
   if(req.method==='PUT'){if(req.headers.get('origin')!==u.origin)return J({error:'origin'},403);
-   const t=await req.text(),o=famBody(t);if(o instanceof Response)return o;
+   let t=await req.text();const o=famBody(t),now=Date.now();if(o instanceof Response)return o;
+   if(+o.upT>now){o.upT=now;t=JSON.stringify(o);}/* #6121 the upload time of a device clock set ahead: server time, like the failure time (sfPut) it is compared with */
    try{const cur=await famRead(env,enf);if(famRestored(o,cur))return famGone();if(famStale(o,cur))return famOld();if(cur!=null&&(+o.rst||0)>famRst(cur))return famRaise();if(famOldSet(o,cur)||!(await famSwap(env,cur,t,enf)))return famChanged();}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}/* e.g. the daily write limit: the game shows the real reason (#129) */
    if(!dev&&env.DB)try{await dbPut(env,'fam_anon',Date.now());}catch(e){}
    return new Response('{"ok":true}',{headers:hd});}
@@ -138,7 +139,7 @@ async function famHist(req,env,u){if(!env.DB)return J({error:'no database'},503)
  const h=await env.DB.prepare("SELECT data FROM save_hist WHERE hid=? AND src='famsave' AND id=?").bind(hid,MCP_FAM).first();if(!h)return J({error:'not found'},404);
  try{o=JSON.parse(h.data);}catch(e){}if(!o||typeof o!=='object'||o.v!==4)return J({error:'unreadable'},422);delete o.rstBy;}
  const now=Date.now();let rst=0;
- try{const enf=await famEnforced(env),cur=await famRead(env,enf);o.rst=rst=Math.max(now,famRst(cur)+1);
+ try{const enf=await famEnforced(env),cur=await famRead(env,enf);o.rst=rst=Math.max(now,famRst(cur)+1);if(+o.upT>now)o.upT=now;/* #6121 as in the plain upload */
   if(cur!=null){/* the current save first; one statement counts and keeps it */const K=await env.DB.prepare("INSERT INTO save_hist(src,id,data,at) SELECT 'famsave',?1,?2,?3 WHERE (SELECT count(*) FROM save_hist WHERE src='famsave' AND id=?1 AND at>?4)<?5").bind(MCP_FAM,cur,now,now-864e5,HIST_DAY).run();
    if(!(K&&K.meta&&K.meta.changes>0))return J({error:'later'},429);}
   await famWrite(env,JSON.stringify(o),enf);}catch(e){return J({error:'store',why:String(e&&e.message||e).slice(0,200)},503);}
