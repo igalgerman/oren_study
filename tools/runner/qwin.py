@@ -227,10 +227,9 @@ def _term_cwd(t):
     fg = t.get("foreground") if isinstance(t.get("foreground"), dict) else {}
     return t.get("cwd") or fg.get("cwd") or ""
 
-def is_inspector(chain_pids, terminals, inspector_dir, codex=False):
+def is_inspector(chain_pids, terminals, inspector_dir):
     """Pure (#803): True only when exactly ONE live terminal has the control role inspector, its foreground is `claude` with
     `--remote-control oren-inspector` in the inspector folder, and that claude pid is in the caller's parent chain.
-    #6177 codex = the inspector's recorded session is a Codex one: the foreground is `codex`, started with the inspector's own guard (codex_guard.py) on.
     terminals None (herdr unreadable) or anything else -> False."""
     if not terminals: return False
     ins = [t for t in terminals if t.get("state", "live") == "live" and recover.control_role(t) == "inspector"]
@@ -238,10 +237,8 @@ def is_inspector(chain_pids, terminals, inspector_dir, codex=False):
     t = ins[0]; a = recover._argv(t)
     if not a: return False
     exe = re.split(r"[\\/]", a[0])[-1].lower()
-    if codex:
-        if not re.fullmatch(r"codex(-\d[\w.-]*)?", exe) or not re.search(r"hooks\.PreToolUse=\S*command=\S.*?/codex_guard\.py'? inspector ", " ".join(a)): return False
-    elif not re.match(r"claude(\.exe|\.cmd)?$", exe): return False
-    elif not any(x == "--remote-control" and re.fullmatch(re.escape(recover.RC_PREFIX) + r"inspector(-\d{4}-\d{4})?", a[i + 1]) for i, x in enumerate(a[:-1])): return False
+    if not re.match(r"claude(\.exe|\.cmd)?$", exe): return False
+    if not any(x == "--remote-control" and re.fullmatch(re.escape(recover.RC_PREFIX) + r"inspector(-\d{4}-\d{4})?", a[i + 1]) for i, x in enumerate(a[:-1])): return False
     if _norm(_term_cwd(t)) != _norm(inspector_dir): return False
     pid = _term_pid(t)
     return bool(pid) and pid in set(chain_pids or [])
@@ -329,12 +326,10 @@ def _chain(): return chain_pids()
 def _on_codex(): import codex_role; return codex_role.on_codex("inspector", R.RUNS)
 
 def _not_inspector():
-    """Why the caller may not record an answer of the owner's chat ('' = it may): it is not the live inspector, or (#6177) it is one on Codex in a turn the owner did not start."""
-    codex = _on_codex()
-    if not is_inspector(_chain(), live_terminals(), _inspector_dir(), codex): refuse("the caller is not the inspector"); return "refused: not the inspector"
-    if codex:
-        import codex_guard
-        if not codex_guard.owner_turn("inspector", R.RUNS): log("chat-answer REFUSED: the owner did not start this turn"); return "refused: the owner did not start this turn"
+    """Why the caller may not record an answer of the owner's chat ('' = it may): it is not the live inspector, or (#6177) the inspector runs on Codex."""
+    if _on_codex():
+        import role_switch; log(f"chat-answer REFUSED: {role_switch.NO_ANSWER}"); return f"refused: {role_switch.NO_ANSWER}"
+    if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return "refused: not the inspector"
     return ""
 
 def whoami():
@@ -347,7 +342,7 @@ def whoami():
     lines.append("herdr: unreadable" if ts is None else "inspector terminals: " + (", ".join(
         f"{t.get('address') or t.get('name')} pid {_term_pid(t)} cwd {_term_cwd(t)}" for t in ins) or "none"))
     lines.append(f"inspector folder: {d}")
-    ok = is_inspector([p for p, _ in chain], ts, d, _on_codex())
+    ok = not _on_codex() and is_inspector([p for p, _ in chain], ts, d)
     lines.append("verdict: INSPECTOR (chat-answer would run)" if ok else "verdict: NOT the inspector (chat-answer would refuse)")
     return (0 if ok else 1), "\n".join(lines)
 

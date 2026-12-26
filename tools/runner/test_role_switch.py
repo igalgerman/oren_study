@@ -89,7 +89,8 @@ check(any("nomodel" in x for x in S.missing("worker", "codex:nomodel", C, none))
 check(any("haiku" in x for x in S.missing("worker", "claude:haiku", C, none)) and S.missing("worker", "claude:opus:high", C, none) == [], "never Haiku (#714)")
 off = {**C, "providers": {**C["providers"], "codex": {**C["providers"]["codex"], "permissions": {"local": "ask"}}}}
 check(any("hard stops" in x for x in S.missing("worker", "codex", off, none)), "without its hard-stop setup the switch refuses")
-check(S.missing("inspector", "codex", C, lambda role, c: ["no guard"]) == ["no guard"], "a resident role: what its own check misses")
+check(S.missing("inbox", "codex", C, lambda role, c: ["no guard"]) == ["no guard"], "a resident role: what its own check misses")
+check(S.missing("inspector", "codex", C, none) == [S.NO_ANSWER], "inspector=codex is refused: no proof of an owner turn")
 
 # ---- the board's rows
 v = S.view(row("codex:sol:high", "inspector"), lambda role, c: "codex is at its week stop")

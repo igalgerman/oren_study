@@ -13,6 +13,8 @@ ONE_SHOT = ("approver", "groomer", "checkers")                     # one model c
 ROLES = RESIDENT + TASK + ONE_SHOT
 VALUE = re.compile(r"([a-z][a-z0-9_-]*)(?::([a-z0-9][a-z0-9._-]*))?(?::([a-z]+))?")
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
+# nothing a Codex role cannot write tells that the owner started a turn: it records no answer of his, and the step that does (the inspector) stays on Claude
+NO_ANSWER = "a role on Codex records no owner answer (no proof of an owner turn that the role cannot write)"
 
 def parse(v):
     """'codex:sol:high' -> ('codex', 'sol', 'high'); a part that is not given is ''. None = no value."""
@@ -39,6 +41,7 @@ def missing(role, value, c, resident=None):
     if not p: return [f"{value} is not a value: claude, codex, codex:<model>, codex:<model>:<effort>, or router"]
     tool, model, effort = p
     if (tool, model) == ("claude", ""): return []
+    if role == "inspector" and tool == "codex": return [NO_ANSWER]
     if tool == "router": return [] if role in TASK and not model else [f"router is only for {', '.join(TASK)}, not for {role}"]
     import providers as P
     t = (c.get("providers") or {}).get(tool)
