@@ -29,6 +29,7 @@ assert "live panel is on the PC" in a
 assert '"' not in p and '"' not in a                   # remote.start turns " into ' (Windows argv)
 
 # ---- one line for the panel / dashboard ----
+assert "only for a real dependency" in D.prompt("inbox", 1) and "overlaps" not in D.prompt("inbox", 1)      # #5260: as CLAUDE.md and file.py say
 assert D.desk_line({}) == "cloud desks: inbox down · ask down"
 assert D.desk_line({"inbox": {"session": "s1", "ok": True}, "ask": {"session": "s2", "ok": False}}) == "cloud desks: inbox ok · ask down"
 # #1127: "ok" is only as fresh as the last PING (up to desk_probe_hours): an old check shows its age
