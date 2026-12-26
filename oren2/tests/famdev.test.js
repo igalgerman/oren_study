@@ -147,7 +147,7 @@ function fakeD1() {
       ok('#6120 ' + n + ': 503 as JSON with the reason', b.status === 503 && !!j && j.error === 'save' && j.why === REFUSED && /json/.test(b.headers.get('content-type')), b.status + ' ' + JSON.stringify(j)); } }
 
   // ---------- #6120 a connector pause and a device upload at the same moment: both stay ----------
-  { const TOK = 'tok-' + 'x'.repeat(40), DAY = new Date().toISOString().slice(0, 10);
+  { const TOK = 'tok-' + 'x'.repeat(40), DAY = '2031-01-03', realNow = Date.now; Date.now = () => Date.UTC(2031, 0, 3, 12);   // the worker's clock stands still: the pause is always on this day
     const pause = async e => { const r = await f('/api/mcp', { method: 'POST', headers: { authorization: 'Bearer ' + TOK }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'pause_today', arguments: {} } }) }, e); return (await r.json()).result; };
     const paused = o => !!(o && o.set && o.set.lim && o.set.lim.today && o.set.lim.today.d === DAY && o.set.lim.today.min === 0 && Object.values(o.set.rcpt || {}).some(x => x.a === 'pause_today') && (o.set.mcpLog || []).some(x => x.tool === 'pause_today'));
     // runs `act` once, just before the first write of the family save (after the request has read it)
@@ -174,7 +174,8 @@ function fakeD1() {
       { const e = mk(), a = await up(e, Object.assign({}, start, { gems: 14 })), b = await up(e, Object.assign({}, start, { gems: 15, setT: 6 }));
         ok('#6120 ' + n + ': the same or newer settings time: stored as before', a.status === 200 && b.status === 200 && (await read(e)).gems === 15 && (enf ? rowOf(e, 'saves').gems === 10 : rowOf(e, 'saves').gems === 15 && rowOf(e, 'famsave').gems === 15), [a.status, b.status].join()); } }
     { const e = fresh6(), r = await put({ v: 4, gems: 1 }, {}, FAM, e); ok('#6120 the first upload of a new family is stored', r.status === 200 && rowOf(e, 'saves').gems === 1 && rowOf(e, 'famsave').gems === 1); }
-    { const e = fresh6(), r = await put({ v: 4, gems: 1 }, {}, FAM, broken(q => /^INSERT INTO (fam)?save/.test(q), e)), j = await J6(r); ok('#6120 a refused upload still answers 503 with the reason', r.status === 503 && j.error === 'store' && j.why === REFUSED, r.status); } }
+    { const e = fresh6(), r = await put({ v: 4, gems: 1 }, {}, FAM, broken(q => /^INSERT INTO (fam)?save/.test(q), e)), j = await J6(r); ok('#6120 a refused upload still answers 503 with the reason', r.status === 503 && j.error === 'store' && j.why === REFUSED, r.status); }
+    Date.now = realNow; }
 
   // ---------- the page and the built files ----------
   const pg = await f('/pair'); const ph = await pg.text();

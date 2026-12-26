@@ -87,7 +87,7 @@ const show = p => p.evaluate(() => { Object.defineProperty(document, 'visibility
     await P.goto(B6 + '/'); await P.waitForFunction(() => window.OREN && window.OREN.family && window.OREN.save.gems === 400, null, { timeout: 20000 }).catch(() => {}); await sleep(2500);
     puts6.length = 0; armed = true; await P.evaluate(() => { const O = window.OREN; O.save.gems = 420; O.persist(); });
     let c6 = null; for (let i = 0; i < 40; i++) { await sleep(250); c6 = await cur(); if (c6.gems === 420) break; }
-    const day = new Date(n0).toISOString().slice(0, 10), isP = x => !!(x && x.lim && x.lim.today && x.lim.today.d === day && x.lim.today.min === 0), dev = await P.evaluate(() => ({ g: window.OREN.save.gems, set: window.OREN.save.set }));
+    const day = new Date((((c6.set || {}).mcpLog || [])[0] || {}).t || n0).toISOString().slice(0, 10), isP = x => !!(x && x.lim && x.lim.today && x.lim.today.d === day && x.lim.today.min === 0), dev = await P.evaluate(() => ({ g: window.OREN.save.gems, set: window.OREN.save.set }));
     ok('#6120 a connector pause between the device read and its upload: the family save has the pause and the progress', !!pause && !pause.isError && isP(c6.set) && c6.gems === 420 && Object.values(c6.set.rcpt || {}).some(x => x.a === 'pause_today'), JSON.stringify({ puts6, g: c6.gems, lim: c6.set && c6.set.lim }));
     ok('#6120 the first upload was refused (409), the next one stored; the device has the pause and its progress', puts6[0] === 409 && puts6[1] === 200 && dev.g === 420 && isP(dev.set), JSON.stringify([puts6, dev.g, (dev.set || {}).lim]));
     await P.close(); s6.close(); }
