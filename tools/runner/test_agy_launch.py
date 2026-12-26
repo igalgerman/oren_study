@@ -143,4 +143,9 @@ r, al = update(web("1.9.0")); assert r["result"].startswith("updated") and sorte
 # an unknown processor, an unreadable list: no version, nothing installed
 assert A.release(web("2.0.0"), "riscv64") is None and A.release(lambda u: b"<html>", "x86_64") is None and A.release(lambda u: None, "x86_64") is None
 assert A.release(lambda u: json.dumps({"version": "2.0.0"}).encode(), "x86_64") is None
+# the to-do card closes only when the owner script finished every step (its state file is not on this machine)
+import owner_todo as O
+if not Path("/etc/factory-agy-setup.json").exists():
+    seed = next(c for c in json.loads((Path(O.__file__).parent / "owner_todo_seed.json").read_text(encoding="utf-8")) if c["slug"] == "agy-server-6183")
+    assert O.run_check(seed["check"], "x/y", None) is False
 print("ok #6183 agy launcher and update")
