@@ -17,12 +17,15 @@
            node oren2/cf/tools/voicecheck.js --pages   only apply choices + update the listening page and the review
            node oren2/cf/tools/voicecheck.js --again   check every sentence again
            node oren2/cf/tools/voicecheck.js --report  no network: coverage + static findings over every sentence (#405)
+           node oren2/cf/tools/voicecheck.js --local            #5761 every Hebrew clip against the author's nikud, by local models only (voicelocal.js); acts only after --measure passed
+           node oren2/cf/tools/voicecheck.js --local --measure  the same check on the clips the parent marked: PASS or FAIL here, the numbers in ~/.oren/voicecheck-local.json
    Runs in CI after pregen (deploy.yml, #405), state kept in the Actions cache: every sentence gets checked over the days.
    #570: the full check runs once a day (a second run that day only applies choices + updates the pages) and stops
    while RESERVE (default 5) of each model's DAILY (default 20) Gemini calls are left for targeted runs (--pages).
    Env: SITE, PER_MIN (default 8), WRITES (KV writes this script may use a day, default 250), MAX_MIN (stop after n min)                    */
 const path = require('path'), fs = require('fs'), os = require('os');
 const { sid, errLine } = require('./shortid.js');   // #5770 output holds counts and short ids only; full findings go to the review page
+const VL = require('./voicelocal.js'), { plain, tokens, mat, variants } = VL;   // #5761 the local checker and the shared Hebrew helpers
 const MAIN = require.main === module;   // required by tests: only the functions, no run
 if (MAIN && process.env.HTTPS_PROXY && !process.env.NODE_USE_ENV_PROXY) {   // Node's fetch reads the proxy only with this flag
   const c = require('child_process').spawn(process.execPath, process.argv.slice(1), { stdio: 'inherit', env: { ...process.env, NODE_USE_ENV_PROXY: '1', NODE_NO_WARNINGS: '1' } });
@@ -48,9 +51,6 @@ const save = () => fs.writeFileSync(STATE, JSON.stringify(S));
 if (S.day !== today()) { S.day = today(); S.writes = 0; }
 
 /* ---- Hebrew helpers ---- */
-const plain = s => s.replace(/[֑-ׇ]/g, '');
-const tokens = s => (s.match(/[\u0590-\u05BD\u05BF-\u05FF]+/g) || [])   /* maqaf splits words */.filter(t => /[א-ת]/.test(t));
-const mat = s => plain(s).replace(/[^א-ת]/g, '').replace(/[וי]/g, '').replace(/[ךםןףץ]/g, c => 'כמנפצ'['ךםןףץ'.indexOf(c)]);
 const VW = { 'ִ': 'i', 'ֵ': 'e', 'ֶ': 'e', 'ַ': 'a', 'ָ': 'a', 'ֹ': 'o', 'ֺ': 'o', 'ֻ': 'u', 'ֱ': 'e', 'ֲ': 'a', 'ֳ': 'o', 'ׇ': 'o' };
 const CN = { 'ב': 'b', 'ג': 'g', 'ד': 'd', 'ו': 'v', 'ז': 'z', 'ח': 'k', 'ט': 't', 'י': 'y', 'כ': 'k', 'ך': 'k', 'ל': 'l', 'מ': 'm', 'ם': 'm', 'נ': 'n', 'ן': 'n', 'ס': 's', 'פ': 'p', 'ף': 'p', 'צ': 'c', 'ץ': 'c', 'ק': 'k', 'ר': 'r', 'ת': 't' };
 /* rough sound of a vocalized word; b/v k/kh p/f, ח/כ, ט/ת, א/ע/ה and shva are not told apart (transcription noise) */
@@ -77,20 +77,6 @@ function sameWords(t, v) { const B = tokens(v).map(mat), A = tokens(t).filter(w 
 /* number words: checked and reported, never respelled (synth() makes them from digits) */
 const NUMW = new Set('אפס אחד אחת שניים שתיים שתים שני שתי שלוש שלושה שלושת ארבע ארבעה ארבעת חמש חמישה חמשת שש שישה ששת שבע שבעה שבעת שמונה שמונת תשע תשעה תשעת עשר עשרה עשרים שלושים ארבעים חמישים שישים שבעים שמונים תשעים מאה מאות מאתיים אלף אלפים אלפיים'.split(' '));
 const isNum = w => NUMW.has(w) || (w[0] === 'ו' && NUMW.has(w.slice(1)));
-/* respelling variants for the parent: plain, vowel letters (a → א in an open syllable, like אחאדות; i → י; o/u → ו), nikud */
-function variants(word, want) {
-  const g = want.normalize('NFD').match(/[א-ת][֑-ׇ]*/g) || [];
-  const isV = k => /[ִ-ׇֻ]/.test(k);
-  const mk = all => g.map((x, i) => { const l = x[0], k = x.slice(1), n = g[i + 1]; if (!n || l === 'ו' || l === 'י') return l;
-    const open = isV(n.slice(1)) || 'וי'.includes((g[i + 2] || ' ')[0]);
-    if (/[ַָ]/.test(k) && !'אהע'.includes(n[0]) && (all || open)) return l + 'א';
-    if (/ִ/.test(k) && n[0] !== 'י') return l + 'י';
-    if (/[ֹֻ]/.test(k) && n[0] !== 'ו') return l + 'ו';
-    return l; }).join('');
-  const L = [word, mk(false), mk(true), want.normalize('NFC')].filter(v => v && /^[֑-״'\- ]{1,60}$/.test(v));
-  return [...new Set(L)].slice(0, 4);
-}
-
 /* ---- site calls ---- */
 let lastG = 0, gStreak = 0;
 async function call(p, body, headers) {
@@ -142,6 +128,7 @@ async function gemini(p, body) {      // paced; another model when one is busy o
   return null;
 }
 async function fix({ t, v, r }, words, only) {
+  for (const k of Object.keys(S.local || {})) if (S.local[k].t === t) delete S.local[k];   // #5761 a clip made again is heard again
   for (let i = 0; i < 4; i++) {
     const { status, j, tx } = await call('/api/tts/fix', { t, v, r, words, only });
     if (j && j.ok) { S.writes += 1 + (j.changed ? 1 : 0); S.dirty = 1; save(); await sleep(3500); return j; }   // Google: 20 a minute, shared
@@ -263,7 +250,7 @@ async function pages(votes, marks) {
     choose.push({ id: o ? o.id : (ctx ? w + '#' : w), w, s, want, vars, global: !ctx, hint: hint || undefined, ...(x || {}) }); };
   // the intended reading of the sentences the parent flagged (one Gemini call), so their variants make sense
   const flagged = [...new Set((marks || []).filter(m => !m.ok && (m.w || []).length && !S.nik[m.t]).map(m => m.t))].slice(0, 25);
-  if (flagged.length) { try { const r = await gemini('/api/tts/nikud', { texts: flagged }); if (Array.isArray(r) && r.length === flagged.length) flagged.forEach((t, q) => { if (typeof r[q] === 'string' && sameWords(t, r[q])) S.nik[t] = r[q]; }); save(); } catch (e) { if (!(e instanceof Stop)) throw e; } }
+  if (flagged.length && !arg('--local')) { try { const r = await gemini('/api/tts/nikud', { texts: flagged }); if (Array.isArray(r) && r.length === flagged.length) flagged.forEach((t, q) => { if (typeof r[q] === 'string' && sameWords(t, r[q])) S.nik[t] = r[q]; }); save(); } catch (e) { if (!(e instanceof Stop)) throw e; } }
   for (const r of RISKY) { const s = r.s || (SAID.find(x => has(x.t, r.w)) || {}).t; if (s) add(r.w, s, r.want, r.vars, r.ctx != null ? r.ctx : !!r.s, r.hint, r.t ? { t: r.t, forms: r.forms } : r.forms ? { forms: r.forms } : null); }
   for (const x of Object.values(S.items)) for (const p of (x.pend || []).filter(p => !isNum(p.word))) add(p.word, x.t, p.want, variants(p.word, p.want), false);
   for (const m of marks || []) { if (m.ok) continue;
@@ -312,8 +299,9 @@ async function review() {
   const L = Object.values(S.items).filter(checked).map(x => { const f = found(x), note = (x.note || '').split(MARK)[0];
     return { t: x.t, n: x.n || x.t, st: x.st, note: f ? note + MARK + f : note, v: x.v, r: x.r }; });
   const order = { bad: 0, fix: 1, ok: 2 }; L.sort((a, b) => order[a.st] - order[b.st]);
+  const m = S.measure; if (m) L.unshift({ t: '', n: `הבודק המקומי מול הסימונים שלך: ${m.pass ? 'עבר' : m.few ? 'אין עדיין מספיק סימונים' : 'לא עבר'}`, st: m.pass ? 'ok' : 'bad', note: '' });   // #5761 this page has no login: the verdict only, the numbers stay in the private file
   const { status, j } = await call('/api/tts/review', L); S.writes++; save();
-  log(`review: ${L.length} sentences (${status} ${j && j.ok ? 'ok' : 'failed'}) → ${SITE}/api/tts/review`);
+  log(`review: ${L.length - (m ? 1 : 0)} sentences (${status} ${j && j.ok ? 'ok' : 'failed'}) → ${SITE}/api/tts/review`);
 }
 
 /* one sentence: blind listen (twice when something differs), compare with the intended reading */
@@ -378,14 +366,60 @@ function report(said, items, ng) {
   if (bad.length) L.push(`### heard wrong (${bad.length})`, some(bad.map(x => sid(x.t))), '');
   return L.join('\n');
 }
-if (!MAIN) module.exports = { voteScope, variants, diff, todo, lint, report, sweepDue, mayCall, countCall, sweepNote, qday, sigOf, reviewData, seed, bump, S };
+
+/* ---- #5761 the local check: no sentence and no clip goes to an outside service; the output holds counts and short ids only ---- */
+const clipOf = async (it, p = '/api/tts') => { for (let i = 0; i < 3; i++) { try {
+  const r = await fetch(SITE + p + '?t=' + encodeURIComponent(it.t) + '&v=' + it.v + '&r=' + it.r, { headers: p === '/api/tts' ? { 'x-cache-only': '1' } : {} });
+  if (r.ok && /audio/.test(r.headers.get('content-type') || '')) return Buffer.from(await r.arrayBuffer()); if (r.status < 500) return null; } catch (e) {} await sleep(3000); } return null; };
+const localIo = (ear, it, make) => ({ target: L => ear.target(L), hear: (b, again) => ear.hear(b, again), clip: () => clipOf(it),
+  make: make && (t => clipOf({ ...it, t }, '/api/tts/try')), store: (t, only) => S.writes + 1 <= WRITES ? fix({ ...it, t }, {}, only) : null });
+const WORDLIST = require('../../voice-words.json'), TRIES = +process.env.TRIES || 60;   // TRIES: clips made to try another input form, a run
+async function local() {
+  const NK = require('./nikud.js'); let pairs = []; try { pairs = JSON.parse(fs.readFileSync(path.join(NK.DIR, NK.FILE), 'utf8')).pairs; } catch (e) {}
+  if (!pairs.length && !arg('--measure')) { log('local check: no nikud pairs on this machine: run pregen.js --collect first'); process.exitCode = 1; return; }
+  const nik = VL.nikudOf(pairs.concat(Object.entries(require('../../voice-marked.json').nikud).map(([t, n]) => ({ t, n })))), ear = VL.ear(), T0 = Date.now(), late = () => MAX_MIN && Date.now() - T0 > MAX_MIN * 60000; S.local = S.local || {};
+  try {
+    /* only a checker that passed against the parent's marks may change or list clips; its pass holds until the checker changes (the clips it mends are no evidence any more) */
+    const stands = S.measure && S.measure.pass && S.measure.by === checker();
+    if (!stands) { S.measure = await measureLocal(nik, ear); save(); } else if (arg('--measure')) log('measure: PASS (an earlier run, same checker)');
+    if (arg('--measure')) { if (S.measure && process.env.GITHUB_OUTPUT) { process.exitCode = 0; if (S.measure.pass) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'pass=1\n'); } return; }   // CI: a finished fail only closes the next steps
+    if (!S.measure || !S.measure.pass) { await review(); return; }
+    const he = SAID.filter(x => x.v.startsWith('he-') && nik(x.t)), sig = x => sid(nik(x.t)), C = {}; let tries = 0, n = 0;
+    const Q = he.filter(x => { const o = S.local[id(x)]; return arg('--again') || !o || o.n !== sig(x) || o.st === 'wait'; });
+    log(`local check: ${Q.length} to hear of ${he.length}`);
+    for (const x of Q) { if (late()) break; const io = localIo(ear, x, tries < TRIES), mk = io.make; if (mk) io.make = t => tries++ < TRIES ? mk(t) : null;
+      const r = await VL.checkClip(x.t, nik(x.t), WORDLIST, io); C[r.st] = (C[r.st] || 0) + 1; n++;
+      if (r.st !== 'none') S.local[id(x)] = { t: x.t, st: r.st, n: sig(x) };
+      if (r.st === 'fix') for (const [w, v] of Object.entries(r.only)) markFix(x, w, v);
+      if (r.st === 'bad') { const o = rec(x); o.st = 'bad'; o.n = nik(x.t); o.note = 'הבודק המקומי: ' + (r.words.join(', ') || 'מילה מיותרת'); o.pend = r.words.map(w => ({ word: w, want: S.nik[x.t] && tokens(S.nik[x.t]).find(t => plain(t) === w) || w })); }
+      if (r.st === 'fix' || r.st === 'bad') log(`${r.st.padEnd(3)} ${sid(x.t)}`); save(); }
+    log(`local check: ${n} heard ${JSON.stringify(C)}, ${Q.length - n} left`); await bump();
+    const { j } = await call('/api/tts/listen/data?marks'); if (j) await pages(j.votes || {}, j.marks || []); await review();   // the failed ones: on the parent's pages
+  } finally { ear.close(); }
+}
+const checker = () => sid(['voicelocal.js', 'voicelocal.py'].map(f => fs.readFileSync(path.join(__dirname, f), 'utf8')).join() + (process.env.VOICE_EAR || ''));
+/* the parent's marks against the local check: the numbers and the clips go to a private file only */
+async function measureLocal(nik, ear) {
+  const { j } = await call('/api/tts/listen/data?marks'); if (!j) { log('measure: the site did not answer'); process.exitCode = 1; return; }
+  const dict = (await call('/api/tts/fix')).j; if (!dict) { log('measure: the site did not answer'); process.exitCode = 1; return; }
+  const L = VL.marked(j.marks || [], x => (S.items[id(x)] || {}).st === 'fix' || !x.ok && !!(S.regen || {})[pregenKey(x)] || VL.repaired(x, dict, j.votes || {})), rows = [];
+  const sig = sid(JSON.stringify([checker(), L])); if (S.measure && S.measure.sig === sig) { log(`measure: ${S.measure.pass ? 'PASS' : 'FAIL'} (an earlier run: same checker, same marks)`); if (!S.measure.pass) process.exitCode = 1; return S.measure; }
+  for (const x of L) { const n = nik(x.t); if (!n) continue; const r = await VL.checkClip(x.t, n, WORDLIST, localIo(ear, x, false)); if (r.st !== 'none') rows.push({ id: sid(x.t), good: x.good, passed: r.st === 'ok', words: r.words, extra: r.extra, unknown: r.unknown }); }
+  const m = VL.measure(rows), dir = '~/.oren/'.replace('~', os.homedir()), file = path.join(dir, 'voicecheck-local.json'); fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...m, marks: L.length, judged: rows.length, rows }, null, 1));
+  log(`measure: ${m.pass ? 'PASS' : 'FAIL'}${m.few ? ', too few marks to judge' : ''} (bad caught: ${m.sharp ? 'pass' : 'fail'}, false alarms: ${m.calm ? 'pass' : 'fail'}; the numbers: ${file})`); if (!m.pass) process.exitCode = 1;
+  return { ...m, by: checker(), sig };
+}
+if (!MAIN) module.exports = { clipOf, localIo, voteScope, variants, diff, todo, lint, report, sweepDue, mayCall, countCall, sweepNote, qday, sigOf, reviewData, seed, bump, S };
 else (async () => {
+  if (arg('--local') && arg('--measure')) return local();   // reads the site only, so a dummy-name build may run it
   try { SAID = JSON.parse(fs.readFileSync(path.join(PRE, 'said.json'), 'utf8')).map(item).filter(x => x.t); } catch (e) { log('no said.json — run pregen.js --collect first'); return; }
   /* #791: a voice list collected from a dummy-name build (said.kind, written by pregen.js) never goes to the site; --report stays local */
   if (!arg('--report')) { let k = ''; try { k = fs.readFileSync(path.join(PRE, 'said.kind'), 'utf8').trim(); } catch (e) {}
     if (k !== 'real') { console.log('voicecheck ' + require('./kidname.js').REFUSE); process.exitCode = 1; return; } }
   const rep = () => { const r = report(SAID, S.items, readNG()); console.log(r); if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '## Voice check\n\n' + r + '\n'); };
   if (arg('--report')) return rep();   // no network: the findings list over every sentence
+  if (arg('--local')) return local();   // #5761
   let made = {}; try { made = JSON.parse(fs.readFileSync(path.join(PRE, 'state.json'), 'utf8')).done || {}; } catch (e) {}
   DICT = (await call('/api/tts/fix')).j || {};
   const note = m => { log(m); if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, m + '\n\n'); };

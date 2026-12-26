@@ -1,0 +1,83 @@
+name: voice-local
+# #5761: the local pronunciation checker (oren2/cf/tools/voicecheck.js --local): every Hebrew clip is heard by an open model on this machine and
+# compared with the author's nikud. No sentence and no clip goes to an outside service. It acts only after it passed against the parent's marks.
+# Output: counts, short ids and one PASS / FAIL line; the review page has no login, so it gets the verdict only; the numbers are in the private file of --measure (run it on your own machine to read them). The nikud pairs are collected here again: they are never uploaded (#5760).
+on:
+  schedule:
+    - cron: '23 1 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: ${{ github.ref == 'refs/heads/main' && 'voicecheck-main' || 'voice-local-branch' }}   # main: one queue with the voicecheck job of deploy.yml, both write the same state
+  cancel-in-progress: false
+jobs:
+  local:
+    # game-tree-ok (#1378): every step that needs the game is skipped where there is no game tree
+    runs-on: ubuntu-latest
+    timeout-minutes: 150      # a deploy's voice check waits in the same queue: about 15 min to set up and measure, the collect, then MAX_MIN; a cut run still saves its state
+    steps:
+      - uses: actions/checkout@v4
+      - id: game
+        run: test ! -f oren2/cf/tools/voicelocal.py || echo "here=1" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v4
+        if: steps.game.outputs.here
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v5
+        if: steps.game.outputs.here
+        with:
+          python-version: '3.12'      # phonikud needs < 3.13
+      - name: Install playwright
+        if: steps.game.outputs.here
+        uses: ./.github/actions/playwright
+      - name: Install the phoneme tool and the speech engine
+        if: steps.game.outputs.here
+        run: timeout 300 pip install -q phonikud==0.4.1 faster-whisper==1.2.1 av==17.1.0      # av 19 drops an option faster-whisper uses
+      - name: Get the speech model (a missing model fails here, before the long collect)
+        if: steps.game.outputs.here
+        run: |
+          timeout 600 pip install -q torch==2.9.1 --index-url https://download.pytorch.org/whl/cpu
+          timeout 300 pip install -q transformers==5.27.1
+          timeout 1200 python3 oren2/cf/tools/voicelocal.py --get-model
+          python3 -c "import wave; w = wave.open('/tmp/quiet.wav', 'wb'); w.setparams((1, 2, 16000, 0, 'NONE', '')); w.writeframes(bytes(32000)); w.close()"
+          cd oren2/cf/tools && python3 -c "import voicelocal as v; v.hear(open('/tmp/quiet.wav', 'rb').read()); print('model ready')"
+      - name: Restore voice check state (#405)
+        id: vcstate
+        if: steps.game.outputs.here
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/oren-voicecheck
+          key: voicecheck-state-${{ github.run_id }}
+          restore-keys: voicecheck-state-
+      - name: Measure against the parent's marks (reads the site only)
+        id: measure
+        if: steps.game.outputs.here
+        # a finished measurement without a pass is green and nothing below runs (its verdict goes to the review page with the next voicecheck job); a crash is red
+        run: node oren2/cf/tools/voicecheck.js --local --measure
+      - name: Build
+        if: steps.measure.outputs.pass && github.ref == 'refs/heads/main'
+        working-directory: oren2
+        env:
+          KID_NAME: ${{ secrets.KID_NAME }}          # #791: the check needs the real-name build; no secret = the build stops
+          KID_NAME_REQUIRED: '1'
+        run: python3 build_talents.py
+      - name: Collect the sentences and their nikud
+        if: steps.measure.outputs.pass && github.ref == 'refs/heads/main'
+        env:
+          KID_NAME: ${{ secrets.KID_NAME }}
+        run: node oren2/cf/tools/pregen.js --collect
+      - name: Local pronunciation check
+        if: steps.measure.outputs.pass && github.ref == 'refs/heads/main'
+        env:
+          MAX_MIN: 60
+          WRITES: 150
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}   # changed audio = +1 on the audio version, like the voicecheck job; header only
+        run: node oren2/cf/tools/voicecheck.js --local
+      - name: Save voice check state
+        if: always() && steps.vcstate.outcome == 'success' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/oren-voicecheck
+          key: voicecheck-state-${{ github.run_id }}-${{ github.run_attempt }}

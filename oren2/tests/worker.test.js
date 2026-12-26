@@ -434,6 +434,15 @@ const path = require('path');
       ok('voice review page: markup in the stored text shows as plain text', h.split('</script>').length === 2 && !/<i>|<b /.test(L2) && /&#60;i&#62;/.test(L2) && /class="c "/.test(L2) && back2.length === 1 && back2[0].n === odd[0].n, L2);
       await fj('/api/tts/review', { method: 'POST', body: '{"x":1}' }); const e2 = await fj('/api/tts/review');
       ok('voice review page: stored text that is not a list shows an empty page', e2.status === 200 && /const D=\[\];let a,/.test(await e2.text())); }
+    // #5761 the local checker's verdict (a row with no sentence) is a plain line: outside the counts and the filters, no play button
+    { const V = 'הבודק המקומי מול הסימונים שלך: לא עבר', two = [{ t: '', n: V, st: 'bad', note: '' }, { t: 'שלום', n: 'שָׁלוֹם', st: 'ok', note: '', v: K, r: 0.9 }];
+      await fj('/api/tts/review', { method: 'POST', body: JSON.stringify(two) }); const h = await (await fj('/api/tts/review')).text();
+      const b = await require('playwright').chromium.launch(), p = await b.newPage(); await p.addInitScript(() => { window.Audio = function (u) { window.__u = u; this.play = this.pause = () => {}; }; });
+      await p.route('https://oren.test/**', r => r.fulfill({ contentType: 'text/html; charset=utf-8', body: h })); await p.goto('https://oren.test/api/tts/review');
+      const see = () => p.evaluate(() => ({ s: document.getElementById('s').textContent, plays: document.querySelectorAll('#l button').length, cards: document.querySelectorAll('.c').length, v: (document.getElementById('v') || {}).innerText }));
+      const all = await see(); await p.click('#l button'); const u = await p.evaluate(() => window.__u); await p.click('.f button:nth-child(2)'); const bad = await see(); await b.close();
+      ok('voice review page #5761: a verdict row and one good sentence = 1 checked, 0 problems, one play button that plays the sentence', all.s === 'נבדקו 1 · תקינים 1 · תוקנו 0 · בעייתיים 0' && all.plays === 1 && all.cards === 1 && new URL(u, 'https://oren.test').searchParams.get('t') === 'שלום', JSON.stringify({ all, u }));
+      ok('voice review page #5761: the verdict is a plain line, also under the problems filter', all.v === V && bad.v === V && bad.cards === 0, JSON.stringify({ all, bad })); }
     const votes = { 'רבע': { v: 'רעבע', at: 7 }, 'ספר#1': 'סֵפֶר', 'שמה': { v: '', half: [], note: 'x', at: 9 } };
     const said = ['שלום', 'יש 3 עפרונות', 'רבע', 'חדש 5'].map(t => ({ t, v: K, r: 0.9 })), st = { items: {}, applied: {}, queue: [] };
     vc.seed(st, { votes, choose: [{ id: 'רבע', w: 'רבע' }], review: back }, said, { 'שלום': 1, 'יש 3 עפרונות': 1, 'רבע': 1 });

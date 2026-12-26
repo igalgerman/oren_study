@@ -46,6 +46,7 @@ voice-move
 leave
 resetsync
 blindtest
+voicelocal
 sfx
 math6129
 voicecheck

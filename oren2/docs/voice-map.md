@@ -110,7 +110,9 @@ For each sentence the queue picks ONE voice, in this order:
   `cf/tools/make_worker.py:467`; the parent listen page plays `/api/tts?…` and `/api/tts/try` (`cf/tools/make_worker.py:32-33`).
 - Build-time tools (not in the game): `cf/tools/pregen.js` (records every sentence in advance), `cf/tools/blindtest.js` (the blind listening test that chooses the voice, #5759),
   `cf/tools/voicecheck.js`
-  (pronunciation check), `cf/tools/voicemissing.js` (missing-recording report).
+  (pronunciation check; `--local`, #5761, once a day in `voice-local.yml`: a local open model hears every clip and `cf/tools/voicelocal.js` compares it with the
+  author's nikud; it acts only after it passed against the parent's marks;
+  not caught: an extra word of one sound, and an extra short word that melts into its neighbour), `cf/tools/voicemissing.js` (missing-recording report).
 
 ## 5. Not speech
 
