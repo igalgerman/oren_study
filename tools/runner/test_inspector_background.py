@@ -92,7 +92,10 @@ message()
 jobq.beat()
 QUEUED = (FILING, 'cd /r && python tools/file.py pr --title a --body b',
           'python3 tools/file.py issue --title a --body "add --wait to the call"',
-          "python3 tools/file.py issue --title a --body \"$(cat <<'EOF'\nit's --wait\nEOF\n)\"")
+          "python3 tools/file.py issue --title a --body \"$(cat <<'EOF'\nit's --wait\nEOF\n)\"",
+          # #5672: the same filing inside a quoted `$(...)` or a `bash -c` string; a --wait of another command in a quoted `$(...)` is not the filing's
+          'url="$(python3 tools/file.py issue --title a --body b)"', "bash -c 'python3 tools/file.py issue --title a --body b'",
+          'python3 tools/file.py issue --title a --body "$(printf %s --wait)"', FILING + " && git log --oneline -1")
 for cmd in QUEUED:
     rc, err = guard("Bash", bash(cmd, timeout=15000))
     check(rc == 0, f"queued filing passes in the foreground: {cmd} {rc} {err}")
@@ -100,7 +103,12 @@ for inp in (bash(FILING), bash(FILING, timeout=15001)):
     check(guard("Bash", inp)[0] == 2, f"queued filing still needs a short timeout: {inp}")
 for cmd in (FILING + " --wait", FILING + " --wai", FILING + " --owner-order C --quote q",
             'python3 tools/file.py question --title a --body b', "gh issue create --title a --body b", "gh pr create --title a --body b",
-            FILING + " && python3 tools/file.py question --title a --body b", FILING + "; gh issue create --title a --body b", FILING + " --wait && ls"):
+            FILING + " && python3 tools/file.py question --title a --body b", FILING + "; gh issue create --title a --body b", FILING + " --wait && ls",
+            # #5672: posting at once inside a quoted substitution or a shell's -c string, and every short form argparse takes for --owner-order
+            'url="$(python3 tools/file.py issue --title a --body b --wait)"', 'url="`python3 tools/file.py issue --title a --body b --wait`"', "url=`python3 tools/file.py issue --title a --body b --wait`",
+            'url=$(python3 tools/file.py issue --title a --body b --wait)', "bash -c 'python3 tools/file.py issue --title a --body b --wait'",
+            'timeout 9 bash -lc "python3 tools/file.py issue --title a --body b --owner-order C --quote q"', 'echo "$(bash -c \'python3 tools/file.py issue --title a --body b --wait\')"',
+            FILING + " --o C --quote q", FILING + " --ow=C --quote q", FILING + " --own C --quote q"):
     rc, err = guard("Bash", bash(cmd, timeout=10000))
     check(rc == 2 and "run_in_background" in err, f"posts at once, so still held: {cmd} {rc} {err}")
 jobq.beat(now=time.time() - jobq.ALIVE_S - 5)
