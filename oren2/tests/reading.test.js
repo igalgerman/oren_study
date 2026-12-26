@@ -142,15 +142,42 @@ const STUB = () => {
       for (const [q, qp] of stP) once(q + ' (story, nikud step ' + nik + ')', said('rb2-st-1', { pr: `<div class="sent">${N(q, qp, 1)}</div>`, say: T.spk(q) }), q); }
     th.nk = nk0;
     for (const x of old) once(x + ' (story)', said('story-0', { pr: `<div class="sent">${x}</div>` }), x);
-    /* a spoken line that holds only the instruction: letters or a word of it are not the word to read */
+    /* #6157 tries first + reads alone, at every step of taking the nikud away: nothing of a story question is said when it appears (the screen may show the bank's plain spelling),
+       a story line before it stays whole, and a sentence's own question is still said whole */
+    const told = [], leads = [], NIK = [0, 1, 2, 3], stShown = NIK.map(nik => { th.nk = nik; return stP.map(([q, qp]) => T.nikudText(q, qp, 1)).join('|'); });
+    for (const m of ['try', 'alone']) { O.save.set.rh = { m };
+      for (const nik of NIK) { th.nk = nik; const N = T.nikudText, at = ' (' + m + ', nikud step ' + nik + ')';
+        const ask = ([q, qp]) => said('rb2-st-1', { pr: `<div class="sent">${N(q, qp, 1)}</div>`, say: T.spk(q) });
+        for (const x of stP) { const s = flat(ask(x)); if (s) told.push(x[0] + at + ' -> ' + s); }
+        for (const x of old) { const s = flat(said('story-0', { pr: `<div class="sent">${x}</div>` })); if (s) told.push(x + at + ' -> ' + s); }
+        for (const x of S) { const s = flat(said('rb2-sent-1', { pr: `<div class="sent">${N(x.t, x.p)}</div><div class="qq">${N(x.q, x.qp, 1)}</div>`, say: T.spk(x.q) })); if (s !== flat(x.q)) told.push(x.t + ' (sentence)' + at + ' -> ' + s); }
+        window.FRIEND.goal('נִמְצָא אִי בַּיָּם.'); leads.push([m, nik, flat(ask(stP.find(x => /רִאשׁוֹן/.test(x[0]))))]); } }
+    th.nk = nk0;
+    O.save.set.rh = { m: 'read' };   /* a spoken line that holds only the instruction: letters or a word of it are not the word to read */
     const own = ['אִי', 'תְּמוּנָה'].map(w => [window.__fullSpell(w), window.__fullSpell(said('read-wp', { pr: `<div class="bigw">${w}</div><div class="qq">אֵיזוֹ תְּמוּנָה מַתְאִימָה לַמִּלָּה?</div>`, say: 'אֵיזוֹ תְּמוּנָה מַתְאִימָה לַמִּלָּה?' }))]);
-    window.__fast = false; return { ASK, bad, named, lead, twice, own, shown, n: [words.length, S.length, st.length, old.length] };
+    window.__fast = false; return { ASK, bad, named, lead, twice, own, shown, told, leads, stShown, n: [words.length, S.length, st.length, old.length] };
   });
   for (const [w, s] of cut.own) ok(`#6112 read: with a spoken line that holds only the instruction, ${w} is still said, once`, s === w + ' ' + cut.ASK, s);
   ok('#6112 read: every bank word, sentence and story question is said exactly once, before its question', new Set(cut.shown).size > 2 && !cut.twice.length, JSON.stringify(cut.shown) + ' | ' + cut.twice.length + ' broken: ' + cut.twice.join(' | '));
+  ok('#6157 try + alone, every nikud step: no story question is said when it appears, and a sentence keeps its whole question', new Set(cut.stShown).size > 1 && !cut.told.length, new Set(cut.stShown).size + ' spellings shown | ' + cut.told.length + ' broken: ' + cut.told.join(' | '));
+  ok('#6157 try + alone, every nikud step: a story line before a story question is said whole, without the question', cut.leads.length === 8 && cut.leads.every(x => x[2] === 'נמצא אי בים'), JSON.stringify(cut.leads));
   for (const [m, w, s] of cut.named) ok(`#6105 ${m}: the word ${w} is not said and the question is whole`, s === cut.ASK, s);
   ok('#6105 every bank word and sentence: not said, the rest of the question whole', cut.n.every(x => x > 20) && !cut.bad.length, cut.n + ' | ' + cut.bad.length + ' broken: ' + cut.bad.join(' | '));
   ok('#6105 a story line before the question keeps its words', cut.lead.includes('נמצא אי בים') && cut.lead.endsWith(cut.ASK), cut.lead);
+  // #6157 a story question shown without nikud: "tries first" says nothing, then reads it after the wait; "reads alone" never reads it, its 🔊 comes only after a wrong answer
+  const plainQ = m => p.evaluate(async m => { const O = window.OREN, T = window.TAL, th = T.S().th, nk0 = th.nk, rd0 = T.S().rd, wait = ms => new Promise(r => setTimeout(r, ms));
+    const flat = s => window.__fullSpell(s).replace(/[^א-ת]+/g, ' ').replace(/[וי]/g, '').trim(), q = window.READBANK2.stories.flatMap(x => x.q).find(x => /רִאשׁוֹן/.test(x[1]));
+    O.hush(); O.save.set.rh = { m }; T.S().rd = { lvl: 1, solo: 0 }; th.nk = 3; window.__fast = true; window.__spoken = [];
+    T.quiz({ id: 'rb2-st-1', title: 'x', bg: 'city', back: () => {}, n: 1, gen: () => ({ pr: `<div class="sent">${T.nikudText(q[1], q[2], 1)}</div>`, say: T.spk(q[1]), opts: ['🐦', '🛏️'], ans: 0, cls: 'picb', key: 'plain-' + m }) }); window.__fast = false;   /* the wait was set on the fast clock (~0.2 s); the voice itself speaks only on the normal one */
+    const sent = document.querySelector('#sTal .tqc .sent'), btn = () => sent.querySelector('.rdb').offsetParent !== null, r = { shown: sent.textContent, want: flat(q[2]), now: flat(O.sayNow || ''), btn0: btn() };
+    const has = () => window.__spoken.some(t => flat(t).includes(r.want));
+    for (let k = 0; k < (m === 'try' ? 60 : 15) && !has(); k++) await wait(50); r.later = has();
+    while (O.tapTooSoon && O.tapTooSoon()) await wait(30);
+    [...window.__quiz.wrap.querySelectorAll('.chs .chb')][1].click(); await wait(60); r.btn1 = btn();
+    O.hush(); T.readStop(); th.nk = nk0; T.S().rd = rd0; delete O.save.set.rh; window.__fast = false; return r; }, m);
+  const pt = await plainQ('try'), pa = await plainQ('alone');
+  ok('#6157 try: a story question without nikud is not said at first, and is read after the wait', !/[֑-ׇ]/.test(pt.shown) && !pt.now && pt.later, JSON.stringify(pt));
+  ok('#6157 alone: a story question without nikud is never read by itself, its 🔊 comes only after a wrong answer', !/[֑-ׇ]/.test(pa.shown) && !pa.now && !pa.later && !pa.btn0 && pa.btn1, JSON.stringify(pa));
   ok('no JS errors', !errs.length, errs.slice(0, 3).join(' | '));
   await stories(b);
   await ownWords(b);
