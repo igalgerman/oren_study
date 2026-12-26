@@ -951,7 +951,9 @@ def handoff_tick(ts):
     def logboth(m): log(m); handoff._log(R.RUNS, m)
     def red(role, text):          # #1213: a control session stays over the limit / unreadable: alarm + a Hebrew owner push (hourly at most, handoff.py); the send result is logged, a failed send alarms loudly
         handoff.over_alarm(role, text, lambda t: _send_to("orchestrator" if role == "inspector" else "inspector", t), logboth)      # #3350: agents only, never the owner
-    handoff.tick(dict(alarm=red, adopt=lambda role, sid, cwd: recover.record_session(R.RUNS, role, sid, cwd), roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
+    import codex_role, role_switch
+    role_switch.refresh(R.CFG)
+    handoff.tick(dict(moved=lambda role: codex_role.moved(role, R.CFG, R.RUNS), alarm=red, adopt=lambda role, sid, cwd: recover.record_session(R.RUNS, role, sid, cwd), roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
         cwd=lambda role: recover.control_argv(role, mc, "", model_dir=None)[0], known=UE.known_prompts(), classify=UE.classify,
         get=lambda a: R.hc_json("get", a, "--json") or {}, read=screen_of, busy=busy, frozen=freeze.is_frozen(R.RUNS),
         locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False, **kw: recover.refresh_role(R, role, force=force, nowait=True, **kw), pending=lambda: recover.pending_roles(R.RUNS / "handoff.json", time.time()), tell=tell_role, orch_alarm=lambda role, t: alarm("HANDOFF", role, t), tg=_tg,
@@ -1110,7 +1112,7 @@ def backup_tick():
     """#5321: starts the daily encrypted backup to Google Drive (its own process, #6017), its ONE owner to-do item while not connected, and the alarm when none was checked for 26 h."""
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backup"))
     try:
-        import drive; importlib.reload(drive)
+        import backup, drive; importlib.reload(backup); importlib.reload(drive)      # drive takes names from backup, so backup first (#5260)
         drive.tick(state=R.RUNS / drive.STATE, alarm=lambda rule, subject, text: alarm(rule, subject, text, every=0), log=log)
     except Exception as e: log(f"backup_tick: {type(e).__name__}: {e}")
 
@@ -1173,6 +1175,7 @@ def nightly_tick():
     import tool_update; tool_update.tick(time.time(), tool_update.Sys(), alarm, log)   # #4144: daily Claude Code + Codex update
     import starts_per_pr; starts_per_pr.tick(log)   # #1825: once a day, usage line + starts per merged PR on the daily retro issue
     import usage_review; usage_review.tick(tell, log, alarm)   # #1483: weekly usage review (one Opus agent), first run 3 Dec
+    import site_grades; site_grades.run_if_due(tell, alarm, log)   # #6188: weekly model grades of the site (off until its author's OK)
     import reviewer_eval; reviewer_eval.tick(alarm, log)   # #5905: the reviewer eval set, only after its prompt, model or effort changed
 
 def parked_tick():
@@ -2837,7 +2840,7 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
         if n:
             plan = {k: v for k, v in R.review_plan(_labels(by_pr.get(pr, {})), "", R.pr_diff(pr)).items() if k in ("model", "effort")}      # #3647: the start passes model + effort (the log row says what ran); #4339: the review effort rule
             with R.starts.for_pr(pr, R.REPO):                # #5885: counted on the head of the PR under review
-                s = launch(n, R.remote_review_prompt(n, pr), R.CFG.get("main_checkout", "."), name=f"review-{n}", model=plan["model"], effort=plan["effort"], take_as=f"review-{n}-pr{pr}")
+                s = launch(n, R.remote_review_prompt(n, pr, "", plan), R.CFG.get("main_checkout", "."), name=f"review-{n}", model=plan["model"], effort=plan["effort"], take_as=f"review-{n}-pr{pr}")
             if s.get("ok"): R.hand_review_note(pr, sha, n, plan, "gap")
             else: free()      # #3494: nothing started: the claim is free
             res = f"started (window review-{n})" if s.get("ok") else f"cloud start failed: {s.get('error', '?')}"
@@ -3230,6 +3233,16 @@ def effort_trial_tick():
         try: R.hc("send", who, "ALARM (effort-trial): " + msg, timeout=30)
         except Exception as e: log(f"effort trial line to {who} failed: {e!r}")
     if msg: log("effort trial: " + msg[:200])
+
+_rtrial = {"last": 0.0}
+def review_trial_tick():
+    """#5615: every 10 min: the one-context review trial: 48 h after its start the odd / even comparison on #5615 (review_trial.py). A worse odd half switched the trial off: an alarm; anything else is a note."""
+    if time.time() - _rtrial["last"] < 600: return
+    _rtrial["last"] = time.time()
+    import review_trial as RT; importlib.reload(RT)
+    if res := RT.tick(time.time(), R.RUNS, R.CFG, lambda n, text: R.gh("issue", "comment", str(n), "--body", text)[0] == 0):
+        if res.off: alarm("REVIEW-TRIAL", "review_one_context", res.text)
+        else: tell(res.text)
 
 _move = {"last": 0.0}
 def move_check_tick():
@@ -4129,7 +4142,7 @@ def _tail_steps():
     return list((("observer_tick", observer_tick), ("ai_observer_tick", ai_observer_tick), ("nightly_tick", nightly_tick),
                          ("parked_tick", parked_tick), ("due_tick", due_tick), ("garden_tick", garden_tick),   # #282 #241 #187
                          ("issues_stuck_tick", issues_stuck_tick), ("run_cap_tick", run_cap_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
-                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("effort_trial_tick", effort_trial_tick), ("move_check_tick", move_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("diag_close_tick", diag_close_tick), ("ticket_groom_tick", ticket_groom_tick), ("blockers_tick", blockers_tick), ("stuck_ladder_tick", stuck_ladder_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("startable_tick", startable_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("gap_check_tick", gap_check_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("play_jobs_tick", play_jobs_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
+                         ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("effort_trial_tick", effort_trial_tick), ("review_trial_tick", review_trial_tick), ("move_check_tick", move_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("diag_close_tick", diag_close_tick), ("ticket_groom_tick", ticket_groom_tick), ("blockers_tick", blockers_tick), ("stuck_ladder_tick", stuck_ladder_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("startable_tick", startable_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("gap_check_tick", gap_check_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("play_jobs_tick", play_jobs_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("review_gap_tick", review_gap_tick), ("main_only_carry_tick", main_only_carry_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
                          ("stall_alarm_tick", stall_alarm_tick), ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick), ("skeptic_tick", skeptic_tick), ("groom_tick", groom_tick)))
 
