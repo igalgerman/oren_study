@@ -113,12 +113,17 @@ TEST_PATH = re.compile(r"(^|/)(tests?/|test_[^/]*$|[^/]*\.test\.m?js$)")
 PROJECT_TEST = re.compile(r"(^|/)(tests?/|__tests__/|test_[^/]*$|[^/]*[._](test|spec)\.\w+$)")      # #5832: the test names of an added project
 DOC_PATH = re.compile(r"(^|/)(docs|reports)/|\.md$")
 CANNOT_SPLIT = re.compile(r"(?im)^[ \t>*-]*Cannot split:\**[ \t]*[^\s*]")
-PROOF = re.compile(r"[\w./-]+\.(?:py|m?js|sh|md|toml|json|ya?ml|html|css|ps1|png|txt)\b|\btest_\w+|(?<![\w/])(?:[\w.-]+/)+[\w.-]+\b|(?<=`)[\w.-]+/(?=`)")   # a test or a file
+PROOF = re.compile(
+    r"[\w./-]+\.(?:py|m?js|sh|md|toml|json|ya?ml|html|css|ps1|png|txt)\b|\btest_\w+"
+    r"|`(?:[\w.-]+/)+(?:[\w.-]+)?`"
+    r"|(?<![\w./-])(?:tools|oren2|docs|\.github|\.claude)/(?:[\w.-]+/)*[\w.-]+"
+)
 POINT = re.compile(r"^(?:[-*+]|\d+[.)])[ \t]+(?:\[[ xX]\][ \t]*)?(.*\S)")                                  # a top-level item of the issue's Acceptance
 NUMBERED = re.compile(r"^[ \t]*(?:[-*|][ \t]*)?\**(?:(?:Acceptance|point)[ \t]*)?(\d+)\**[ \t]*[.):|]", re.I)   # `1. x`, `- 1) x`, `| 1 | x |`
 NAMED = re.compile(r"^[ \t]*(?:[-*][ \t]*)?\**Acceptance[ \t]+(\d+)\b", re.I)                                  # `Acceptance 1: x`, anywhere in the body
 ACCEPTANCE_HEADING = re.compile(r"^[ \t]*(?:#+[ \t]*)?\**Acceptance\b(?![ \t]+\d)", re.I)
 LIVE_PROOF = re.compile(r"\bLIVE-PROOF:[ \t]*\S", re.I)
+STANDALONE_LIVE_PROOF = re.compile(r"^[ \t]*(?:[-*][ \t]+)?\**LIVE-PROOF:[ \t]*[^\s*]", re.I)
 SAME_PROOF = re.compile(r"\bsame[ \t]+(?:test(?:[ \t]*/[ \t]*file)?|file)\b", re.I)
 RELATED = re.compile(r"^[*_ \t]*Related(?:[*_ \t]*:|[ \t]+(?:issues?\b|#))", re.I)
 PROOF_HOW = "write under an `Acceptance:` heading one numbered line per point (`1. <test or file>`)"
@@ -131,7 +136,12 @@ def acceptance_points(body):
 def proven(pr_body, point_numbers=()):
     """Pure: the point numbers that have a proof (a test or a file) in the PR body."""
     out, inside, num = set(), False, None
+    standalone_live = 0
     for line in (pr_body or "").splitlines():
+        if STANDALONE_LIVE_PROOF.match(line):
+            standalone_live += 1
+            num = None
+            continue
         if heading := ACCEPTANCE_HEADING.match(line):
             inside, num = True, None
             if PROOF.search(SAME_PROOF.sub("", line[heading.end():])):
@@ -155,6 +165,7 @@ def proven(pr_body, point_numbers=()):
         same = SAME_PROOF.search(evidence)
         if PROOF.search(SAME_PROOF.sub("", evidence)) or live or (same and any(i < num for i in out)):
             out.add(num)
+    out.update([i for i in point_numbers if i not in out][:standalone_live])
     return out
 
 def new_rules(pr, info=None):
@@ -165,10 +176,10 @@ def new_rules(pr, info=None):
     n = sum(1 for p in paths if p not in BUILT and not test_path.search(p) and not DOC_PATH.search(p))
     if n > MAX_FILES and not CANNOT_SPLIT.search(body):
         out.append(("files", f"PR changes {n} files (cap {MAX_FILES}; tests, docs and built files not counted): split it, or add one line `Cannot split: <why>` to the PR body"))
-    points = dict(enumerate(acceptance_points((info or {}).get("body")), 1))
+    points = {i: t for i, t in enumerate(acceptance_points((info or {}).get("body")), 1)
+              if not RELATED.match(t) and not t.lstrip("*_ ").startswith("LIVE") and not STEP_RE.search(t)}
     have = proven(body, points)
-    missing = [f"{i} ({t[:60].rstrip()})" for i, t in points.items()
-               if i not in have and not RELATED.match(t) and not t.lstrip("*_ ").startswith("LIVE") and not STEP_RE.search(t)]
+    missing = [f"{i} ({t[:60].rstrip()})" for i, t in points.items() if i not in have]
     if missing: out.append(("proof", f"no proof line (a test or a file) for Acceptance point {', '.join(missing)}: {PROOF_HOW}"))
     return out
 
