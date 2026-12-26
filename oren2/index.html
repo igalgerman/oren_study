@@ -1234,11 +1234,11 @@ const WORLDS=[
   {id:'add-5',lbl:'30+40',name:'עֲשָׂרוֹת',lesson:'3 עֲשָׂרוֹת וְעוֹד 4 עֲשָׂרוֹת הֵן 7 עֲשָׂרוֹת: ‎30 + 40 = 70.',gen:GA.tens},
   {id:'add-6',lbl:'34+5',name:'עֲשָׂרוֹת וַאֲחָדוֹת',lesson:'מוֹסִיפִים אֲחָדוֹת לָאֲחָדוֹת. הָעֲשָׂרוֹת נִשְׁאָרוֹת.',gen:GA.a21},
   {id:'add-7',lbl:'34+20',name:'מוֹסִיפִים עֲשָׂרוֹת',lesson:'מוֹסִיפִים עֲשָׂרוֹת לָעֲשָׂרוֹת. הָאֲחָדוֹת נִשְׁאָרוֹת.',gen:GA.a2t},
-  {id:'add-8',lbl:'37+5',name:'מַעֲבָר עֶשֶׂרֶת',lesson:'מַשְׁלִימִים לָעֶשֶׂרֶת הַבָּאָה, וּמוֹסִיפִים אֶת הַשְּׁאָר.',gen:GA.carry1},
+  {id:'add-8',lbl:'37+5',name:'מַעֲבָר עֲשֶׂרֶת',lesson:'מַשְׁלִימִים לָעֲשֶׂרֶת הַבָּאָה, וּמוֹסִיפִים אֶת הַשְּׁאָר.',gen:GA.carry1},
   {id:'add-9',lbl:'47+9',name:'הַטְּרִיק שֶׁל 9',lesson:'9 זֶה 10 פָּחוֹת 1. מוֹסִיפִים 10, וּמוֹרִידִים 1.',gen:GA.plus9},
   {id:'add-10',lbl:'23+45',name:'שְׁנֵי מִסְפָּרִים גְּדוֹלִים',lesson:'עֲשָׂרוֹת עִם עֲשָׂרוֹת, אֲחָדוֹת עִם אֲחָדוֹת.',gen:GA.a22},
-  {id:'add-11',lbl:'38+27',name:'גְּדוֹלִים עִם מַעֲבָר',lesson:'כְּשֶׁהָאֲחָדוֹת מַגִּיעוֹת ל-10 אוֹ יוֹתֵר, נוֹצֶרֶת עוֹד עֶשֶׂרֶת.',gen:GA.a22c},
-  {id:'add-12',lbl:'63+?=100',name:'הַשְׁלָמָה לְ-100',lesson:'מַשְׁלִימִים קֹדֶם לָעֶשֶׂרֶת הַבָּאָה, וְאַחַר כָּךְ עַד 100.',gen:GA.c100},
+  {id:'add-11',lbl:'38+27',name:'גְּדוֹלִים עִם מַעֲבָר',lesson:'כְּשֶׁהָאֲחָדוֹת מַגִּיעוֹת ל-10 אוֹ יוֹתֵר, נוֹצֶרֶת עוֹד עֲשֶׂרֶת.',gen:GA.a22c},
+  {id:'add-12',lbl:'63+?=100',name:'הַשְׁלָמָה לְ-100',lesson:'מַשְׁלִימִים קֹדֶם לָעֲשֶׂרֶת הַבָּאָה, וְאַחַר כָּךְ עַד 100.',gen:GA.c100},
   {id:'add-13',lbl:'38↓27',name:'חִבּוּר בִּמְאֻנָּךְ',lesson:'כּוֹתְבִים מִסְפָּר מֵעַל מִסְפָּר. מַתְחִילִים מֵהָאֲחָדוֹת, מִיָּמִין. אִם יוֹצֵא 10 אוֹ יוֹתֵר, כּוֹתְבִים אֶת הָאֲחָדוֹת וּמַעֲבִירִים 1 לָעֲשָׂרוֹת.',gen:GA.col2,col:1},
   {id:'add-14',lbl:'300+400',name:'מֵאוֹת',lesson:'3 מֵאוֹת וְעוֹד 4 מֵאוֹת הֵן 7 מֵאוֹת.',gen:GA.hund},
   {id:'add-15',lbl:'245↓138',name:'חִבּוּר בִּמְאֻנָּךְ עַד 1000',lesson:'אוֹתָהּ שִׁיטָה: אֲחָדוֹת, עֲשָׂרוֹת, מֵאוֹת. לֹא שׁוֹכְחִים לְהַעֲבִיר!',gen:GA.col3,col:1},
@@ -1246,18 +1246,18 @@ const WORLDS=[
  {id:'sub',in:'בִּמְעָרַת הַחִסּוּר',name:'מְעָרַת הַחִסּוּר',say:'מערת החיסור',bg:'cave',color:'#7a6fa8',op:'−',icon:()=>SPR.crystal,gd:'dwarf',gname:'גִּילִי הַכּוֹרֶה',
   intro:['אֲנִי גִּילִי הַכּוֹרֶה. הַמְּבַלְבֵּל כִּבָּה אֶת כָּל הַפָּנָסִים בַּמְּעָרָה.','כָּל חִסּוּר נָכוֹן מַדְלִיק פָּנָס!'],outro:['הַמְּעָרָה מוּאֶרֶת! אַתָּה כּוֹרֶה אֲמִיתִּי!'],units:[
   {id:'sub-0',lbl:'9−4',name:'חִסּוּר עַד 10',lesson:'מְחַסְּרִים = מוֹרִידִים. סוֹפְרִים כַּמָּה נִשְׁאֲרוּ.',gen:GS.to10},
-  {id:'sub-1',lbl:'17−5',name:'חִסּוּר עַד 20',lesson:'מוֹרִידִים רַק מֵהָאֲחָדוֹת. הָעֶשֶׂרֶת נִשְׁאֶרֶת.',gen:GS.nb20},
+  {id:'sub-1',lbl:'17−5',name:'חִסּוּר עַד 20',lesson:'מוֹרִידִים רַק מֵהָאֲחָדוֹת. הָעֲשֶׂרֶת נִשְׁאֶרֶת.',gen:GS.nb20},
   {id:'sub-2',lbl:'13−5',name:'חִסּוּר דֶּרֶךְ 10',lesson:'קֹדֶם יוֹרְדִים עַד 10, וְאַחַר כָּךְ מוֹרִידִים אֶת הַשְּׁאָר.',gen:GS.thru10},
   {id:'sub-3',lbl:'15−?=8',name:'מִשְׁפַּחַת תַּרְגִּילִים',lesson:'חִבּוּר וְחִסּוּר הֵם מִשְׁפָּחָה: ‎8 + 7 = 15, אָז ‎15 − 7 = 8.',gen:GS.s20},
   {id:'sub-4',lbl:'70−30',name:'חִסּוּר עֲשָׂרוֹת',lesson:'7 עֲשָׂרוֹת פָּחוֹת 3 עֲשָׂרוֹת הֵן 4 עֲשָׂרוֹת.',gen:GS.tens},
   {id:'sub-5',lbl:'48−5',name:'עֲשָׂרוֹת וַאֲחָדוֹת',lesson:'מוֹרִידִים אֲחָדוֹת מֵהָאֲחָדוֹת. הָעֲשָׂרוֹת נִשְׁאָרוֹת.',gen:GS.s21},
   {id:'sub-6',lbl:'76−30',name:'מוֹרִידִים עֲשָׂרוֹת',lesson:'מוֹרִידִים עֲשָׂרוֹת מֵהָעֲשָׂרוֹת. הָאֲחָדוֹת נִשְׁאָרוֹת.',gen:GS.s2t},
-  {id:'sub-7',lbl:'52−7',name:'חִסּוּר עִם מַעֲבָר',lesson:'יוֹרְדִים קֹדֶם עַד הָעֶשֶׂרֶת, וְאַחַר כָּךְ מוֹרִידִים אֶת הַשְּׁאָר.',gen:GS.borrow1},
+  {id:'sub-7',lbl:'52−7',name:'חִסּוּר עִם מַעֲבָר',lesson:'יוֹרְדִים קֹדֶם עַד הָעֲשֶׂרֶת, וְאַחַר כָּךְ מוֹרִידִים אֶת הַשְּׁאָר.',gen:GS.borrow1},
   {id:'sub-8',lbl:'63−9',name:'הַטְּרִיק שֶׁל 9',lesson:'מוֹרִידִים 10, וּמוֹסִיפִים 1 בַּחֲזָרָה.',gen:GS.minus9},
   {id:'sub-9',lbl:'76−34',name:'שְׁנֵי מִסְפָּרִים גְּדוֹלִים',lesson:'עֲשָׂרוֹת מֵעֲשָׂרוֹת, אֲחָדוֹת מֵאֲחָדוֹת.',gen:GS.s22},
   {id:'sub-10',lbl:'52−17',name:'גְּדוֹלִים עִם מַעֲבָר',lesson:'מוֹרִידִים קֹדֶם אֶת הָעֲשָׂרוֹת, וְאַחַר כָּךְ אֶת הָאֲחָדוֹת.',gen:GS.s22b},
   {id:'sub-11',lbl:'100−37',name:'חִסּוּר מִ-100',lesson:'מִ-100 מוֹרִידִים קֹדֶם עֲשָׂרוֹת, וְאַחַר כָּךְ אֲחָדוֹת.',gen:GS.from100},
-  {id:'sub-12',lbl:'52↓17',name:'חִסּוּר בִּמְאֻנָּךְ',lesson:'מַתְחִילִים מֵהָאֲחָדוֹת. אִם הַסִּפְרָה לְמַעְלָה קְטַנָּה מִדַּי, פּוֹרְטִים עֶשֶׂרֶת אַחַת לְ-10 אֲחָדוֹת.',gen:GS.col2,col:1},
+  {id:'sub-12',lbl:'52↓17',name:'חִסּוּר בִּמְאֻנָּךְ',lesson:'מַתְחִילִים מֵהָאֲחָדוֹת. אִם הַסִּפְרָה לְמַעְלָה קְטַנָּה מִדַּי, פּוֹרְטִים עֲשֶׂרֶת אַחַת לְ-10 אֲחָדוֹת.',gen:GS.col2,col:1},
   {id:'sub-13',lbl:'700−300',name:'מֵאוֹת',lesson:'7 מֵאוֹת פָּחוֹת 3 מֵאוֹת הֵן 4 מֵאוֹת.',gen:GS.hund},
   {id:'sub-14',lbl:'523↓186',name:'חִסּוּר בִּמְאֻנָּךְ עַד 1000',lesson:'אוֹתָהּ שִׁיטָה עִם מֵאוֹת. לִפְעָמִים פּוֹרְטִים פַּעֲמַיִם!',gen:GS.col3,col:1},
   {boss:true,id:'sub-boss',gen:mix([GS.thru10,GS.s22b,GS.minus9,GS.from100,GS.hund,GS.s22b])}]},
@@ -2484,7 +2484,7 @@ function hintData(q){
     if(res>=100&&l%100===0&&r%100===0)return {v:cap('מֵאוֹת וְעוֹד מֵאוֹת')+`<div class="bt">${baseTen(l,'#e8873a')}${baseTen(r,'#3a8fc4')}</div>`,s:[`${l/100} + ${r/100} = ${res/100}`,`${l} + ${r} = ?`]};
     if(res>=100){const H=(l-l%100)+(r-r%100),rest=l%100+r%100;return {v:cap('מֵאוֹת עִם מֵאוֹת')+`<div class="bt">${baseTen(l,'#e8873a')}${baseTen(r,'#3a8fc4')}</div>`,s:[`${l-l%100} + ${r-r%100} = ${H}`,`${H} + ${rest} = ?`]};}
     const small=Math.min(l,r),big=Math.max(l,r);
-    if(small<10&&big%10+small>=10){const up=tens(big)+10;return {v:cap('מַשְׁלִימִים לָעֶשֶׂרֶת הַבָּאָה')+`<div class="bt">${baseTen(big,'#e8873a')}${baseTen(small,'#3a8fc4')}</div>`,s:[`${big} + ${up-big} = ${up}`,`${up} + ${small-(up-big)} = ?`]};}
+    if(small<10&&big%10+small>=10){const up=tens(big)+10;return {v:cap('מַשְׁלִימִים לָעֲשֶׂרֶת הַבָּאָה')+`<div class="bt">${baseTen(big,'#e8873a')}${baseTen(small,'#3a8fc4')}</div>`,s:[`${big} + ${up-big} = ${up}`,`${up} + ${small-(up-big)} = ?`]};}
     const T=tens(l)+tens(r),O=l%10+r%10;let s;
     if(small>=10&&small%10===0)s=big%10?[`${tens(big)} + ${small} = ${tens(big)+small}`,`${tens(big)+small} + ${big%10} = ?`]:[`${big} + ${small} = ?`];
     else if(tens(l)&&tens(r))s=O?[`${tens(l)} + ${tens(r)} = ${T}`,`${l%10} + ${r%10} = ${O}`,`${T} + ${O} = ?`]:[`${tens(l)} + ${tens(r)} = ?`];
@@ -2561,7 +2561,7 @@ function colBorrow(st,c){st.tops[c]+=10;st.marks[c]=st.tops[c];let j=c+1;while(s
 function colHint(q,st){const c=st.c;
   if(q.op==='+'){const a=st.A[c]|0,b=st.B[c]|0,ci=st.carries[c]|0;if(c>=st.A.length&&c>=st.B.length)return cap('מוֹרִידִים אֶת הַ-1 לְמַטָּה');
     const s=a+b+ci;return steps([`${a} + ${b}${ci?' + 1':''} = ${s}`])+cap(s>=10?`כּוֹתְבִים ${L_(s%10)} וּמַעֲבִירִים 1`:`כּוֹתְבִים ${L_(s)}`);}
-  if(colNeedBorrow(st,c)){const old=st.tops[c];colBorrow(st,c);renderCol(q,st);return cap(`${L_(old)} קָטָן מ-${L_(st.B[c])} ← פּוֹרְטִים ${c===0?'עֶשֶׂרֶת':'מֵאָה'}`)+steps([`${st.tops[c]} − ${st.B[c]|0} = ?`]);}
+  if(colNeedBorrow(st,c)){const old=st.tops[c];colBorrow(st,c);renderCol(q,st);return cap(`${L_(old)} קָטָן מ-${L_(st.B[c])} ← פּוֹרְטִים ${c===0?'עֲשֶׂרֶת':'מֵאָה'}`)+steps([`${st.tops[c]} − ${st.B[c]|0} = ?`]);}
   return steps([`${st.tops[c]} − ${st.B[c]|0} = ?`]);}
 function renderCol(q,st){const box=$('#colw');if(!box)return;const W2=st.W;box.style.gridTemplateColumns=`repeat(${W2+1},var(--cw))`;let s='';const cell=(c2,cls='')=>`<div class="cc ${cls}">${c2}</div>`;
   s+=cell('','mk');for(let g=1;g<=W2;g++){const c=W2-g;const m=q.op==='+'?(st.carries[c]?'1':''):(st.marks[c]!=null?st.marks[c]:'');s+=cell(m,'mk'+(q.op==='+'?' cr':''));}
@@ -2701,7 +2701,7 @@ function lesson(lv){const u=lv.u;setScreen('sLearn',u.w.bg,()=>showWorld(u.w));
   for(let k=0;k<30&&(ex.hand||(ex.chk&&ex.chk.t==='pzleft'));k++)ex=u.gen(5);
   if(ex.k==='col'){btns.appendChild(next);stage.innerHTML=`<div class="lcap">דֻּגְמָה:</div><div class="colwrap" id="colw"></div><div class="hintbox" id="hint" hidden></div>`;const st=colInit(ex);renderCol(ex,st);
     next.onclick=()=>{if(st.c>=st.R.length)return start();const hb=$('#hint');hb.hidden=false;
-      if(ex.op==='−'&&colNeedBorrow(st,st.c)){const old=st.tops[st.c];colBorrow(st,st.c);hb.innerHTML=cap(`${L_(old)} קָטָן מ-${L_(st.B[st.c])} ← פּוֹרְטִים ${st.c===0?'עֶשֶׂרֶת':'מֵאָה'}`)+steps([`${st.tops[st.c]} − ${st.B[st.c]|0} = ${st.R[st.c]}`]);}
+      if(ex.op==='−'&&colNeedBorrow(st,st.c)){const old=st.tops[st.c];colBorrow(st,st.c);hb.innerHTML=cap(`${L_(old)} קָטָן מ-${L_(st.B[st.c])} ← פּוֹרְטִים ${st.c===0?'עֲשֶׂרֶת':'מֵאָה'}`)+steps([`${st.tops[st.c]} − ${st.B[st.c]|0} = ${st.R[st.c]}`]);}
       else hb.innerHTML=colHint(ex,st).replace('<b>?</b>',st.R[st.c]);
       colAdvance(ex,st,st.R[st.c],false);renderCol(ex,st);sfx.pop(st.c);tell(hb);
       if(st.c>=st.R.length){turn();burst(...center($('#colw')),24);}};return;}
@@ -5070,31 +5070,31 @@ svg.tl{width:60px;height:60px;display:block}
 @media (prefers-reduced-motion:reduce){.place .plshow .new{animation:none}}
 
 /* #3184 rows and groups: an array of equal rows, fair sharing into equal groups, the left over beside */
-.arr{display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 10px 12px;width:100%;max-width:640px;box-sizing:border-box;margin:0 auto}
-.arr .arq{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;font-weight:800;font-size:18px}
-/* #5966 core.html has another .arr with direction:ltr: the sentences here read right to left (the sum is .ltr) */
-.arr .arq,.arr .arsay{direction:rtl}
-.arr .arn{font-size:28px;font-weight:900}
-.arr .areq{font-size:22px;font-weight:900}
-.arr .arshow,.arr .armine{display:flex;align-items:flex-end;justify-content:center;gap:12px;direction:ltr;flex-wrap:wrap;min-height:72px;padding:8px 14px;border-radius:14px}
-.arr .arshow{background:#fff;box-shadow:0 3px 0 rgba(0,0,0,.14)}
-.arr .arshow[data-stage="0"]{opacity:.55}
-.arr .armine{background:#eef6fc}
-.arr .arline{display:flex;gap:5px}.arr .arline+.arline{margin-top:5px}
-.arr .arpile,.arr .arflat,.arr .arleft{display:flex;flex-wrap:wrap;gap:4px;max-width:220px}
-.arr .argroups{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
-.arr .argroup{display:flex;flex-wrap:wrap;gap:4px;min-width:34px;min-height:34px;max-width:96px;padding:5px;border-radius:10px;border:2px dashed #4aa3df;align-content:flex-start}
-.arr .ardot{display:block;width:16px;height:16px;border-radius:50%;background:#f5b942;box-shadow:inset 0 0 0 1.5px #b8860b}
-.arr .ardot.empty{background:transparent;box-shadow:inset 0 0 0 1.5px #b9c4cc}
-.arr .arleft .ardot,.arr .ardot.left{background:#9ad07a;box-shadow:inset 0 0 0 1.5px #4a8f2f}
-.arr .arsay{min-height:44px;font-weight:800;font-size:20px;text-align:center;line-height:1.3;background:#fff;border-radius:14px;padding:6px 14px;box-shadow:0 3px 0 rgba(0,0,0,.14);max-width:100%;box-sizing:border-box}
-.arr .arsteps{display:flex;gap:22px;direction:ltr;flex-wrap:wrap;justify-content:center}
-.arr .arstep{display:flex;align-items:center;gap:8px;direction:ltr}
-.arr .arlab{font-weight:800;font-size:16px;min-width:64px;text-align:center}
-.arr .arstep .bigbtn{min-width:48px;min-height:48px;font-size:26px;padding:0 12px}
-.arr .arnum{min-width:44px;text-align:center;font-size:34px;font-weight:900;background:#ffe27a;border-radius:12px;padding:0 8px;box-shadow:inset 0 0 0 2px #b8860b}
-.arr .archeck{min-width:140px;min-height:48px}
-@media (max-width:480px){.arr .arsay{font-size:18px}.arr .arsteps{gap:10px}.arr .arlab{min-width:52px;font-size:14px}}
+.arscr{display:flex;flex-direction:column;direction:ltr;align-items:center;gap:8px;padding:6px 10px 12px;width:100%;max-width:640px;box-sizing:border-box;margin:0 auto}
+.arscr .arq{display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;font-weight:800;font-size:18px}
+/* #6029 the screen has its own class: core.html draws its block-array pictures with .arr. #5966 the sentences read right to left (the sum is .ltr) */
+.arscr .arq,.arscr .arsay{direction:rtl}
+.arscr .arn{font-size:28px;font-weight:900}
+.arscr .areq{font-size:22px;font-weight:900}
+.arscr .arshow,.arscr .armine{display:flex;align-items:flex-end;justify-content:center;gap:12px;direction:ltr;flex-wrap:wrap;min-height:72px;padding:8px 14px;border-radius:14px}
+.arscr .arshow{background:#fff;box-shadow:0 3px 0 rgba(0,0,0,.14)}
+.arscr .arshow[data-stage="0"]{opacity:.55}
+.arscr .armine{background:#eef6fc}
+.arscr .arline{display:flex;gap:5px}.arscr .arline+.arline{margin-top:5px}
+.arscr .arpile,.arscr .arflat,.arscr .arleft{display:flex;flex-wrap:wrap;gap:4px;max-width:220px}
+.arscr .argroups{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.arscr .argroup{display:flex;flex-wrap:wrap;gap:4px;min-width:34px;min-height:34px;max-width:96px;padding:5px;border-radius:10px;border:2px dashed #4aa3df;align-content:flex-start}
+.arscr .ardot{display:block;width:16px;height:16px;border-radius:50%;background:#f5b942;box-shadow:inset 0 0 0 1.5px #b8860b}
+.arscr .ardot.empty{background:transparent;box-shadow:inset 0 0 0 1.5px #b9c4cc}
+.arscr .arleft .ardot,.arscr .ardot.left{background:#9ad07a;box-shadow:inset 0 0 0 1.5px #4a8f2f}
+.arscr .arsay{min-height:44px;font-weight:800;font-size:20px;text-align:center;line-height:1.3;background:#fff;border-radius:14px;padding:6px 14px;box-shadow:0 3px 0 rgba(0,0,0,.14);max-width:100%;box-sizing:border-box}
+.arscr .arsteps{display:flex;gap:22px;direction:ltr;flex-wrap:wrap;justify-content:center}
+.arscr .arstep{display:flex;align-items:center;gap:8px;direction:ltr}
+.arscr .arlab{font-weight:800;font-size:16px;min-width:64px;text-align:center}
+.arscr .arstep .bigbtn{min-width:48px;min-height:48px;font-size:26px;padding:0 12px}
+.arscr .arnum{min-width:44px;text-align:center;font-size:34px;font-weight:900;background:#ffe27a;border-radius:12px;padding:0 8px;box-shadow:inset 0 0 0 2px #b8860b}
+.arscr .archeck{min-width:140px;min-height:48px}
+@media (max-width:480px){.arscr .arsay{font-size:18px}.arscr .arsteps{gap:10px}.arscr .arlab{min-width:52px;font-size:14px}}
 
 /* #3185 one fraction in three pictures: circle, bar, number line; the written fraction; a - / + counter and one check button */
 .fr{display:flex;flex-direction:column;align-items:center;gap:8px;padding:6px 10px 12px;width:100%;max-width:640px;box-sizing:border-box;margin:0 auto}
@@ -5488,7 +5488,7 @@ function quiz(o){if(o.lesson&&window.LESSONS&&!o._ls){o._ls=1;return window.LESS
   const heroLog=y=>{try{const D=window.DAYLOG,d=new Date();if(D&&D.add)D.add(O.today(),[d.getHours()*60+d.getMinutes(),o.id,0,0,0,0,'h',y?{hr:'y',ok:hok,n:hn}:{hr:'n'}]);if(O.track)O.track('hero',{m:o.id,y:y?1:0,ok:hok,n:hn});O.persist();}catch(e){}};
   /* #1926 the offer evaluation, once per rule per quiz, at the moment the streak is reached: offered or not and the rule that decided */
   const heroEvd={};const heroEv=ok=>{try{const why=ok?'streak':!HR()||!(window.FRIEND&&window.FRIEND.heroOffer)?'off':'few-left';if(!heroEvd[why]){heroEvd[why]=1;if(O.track)O.track('heroev',{m:o.id,off:ok?1:0,why});}}catch(e){}return ok;};
-  const heroEnd=()=>{if(hero!==2)return;hero=3;window.__heroLeave=null;/* #3394 an accepted bonus question answered all right: the level goes one up (the band level of o.adj missions in adj1, the skill level of the quiet adaptive ones here) */const win=hLeft<=0&&hok>0&&hok===hn;if(win)heroWin=1;if(ask){lv=lv0;if(win&&!LN.state().k[ask].lk&&lv0<ADAPT[o.id]){lv=lv0+1;try{LN.setLevel(ask,lv);}catch(e){}}for(let j=i+1;j<qs.length;j++)fit(qs[j]);}heroLog(1);wrap.classList.remove('hero');};
+  const heroEnd=()=>{if(hero!==2)return;hero=3;window.__heroLeave=null;/* #3394 an accepted bonus question answered all right: the level goes one up (the band level of o.adj missions in adj1, the skill level of the quiet adaptive ones here) */const win=hLeft<=0&&hok>0&&hok===hn;if(win)heroWin=1;if(ask){lv=lv0;let lk=0;try{lk=(LN.state().k[ask]||{}).lk;}catch(e){}/* #6047 a missing or broken record = not locked */if(win&&!lk&&lv0<ADAPT[o.id]){lv=lv0+1;try{LN.setLevel(ask,lv);}catch(e){}}for(let j=i+1;j<qs.length;j++)fit(qs[j]);}heroLog(1);wrap.classList.remove('hero');};
   const heroStart=()=>{hero=2;window.__heroLeave=()=>heroEnd();/* #1550 the kid leaves midway: the round is logged with what was done so far */hLeft=Math.min(HR().LEN,qs.length-i);if(ask){lv0=lv;lv=ADAPT[o.id];for(let j=i;j<qs.length;j++)fit(qs[j]);}};
   const RA=o.readAns!=null?!!o.readAns:!READ_ACT.test(o.id);O.setScreen('sTal',o.bg||'valley',o.back);const onQ=O.sameScr();/* #1444 the kid left the quiz: its next question is not drawn (and not said) on the screen he went to */
   const bk=O.hereTake&&O.hereTake('tq:'+o.id);if(bk){i=Math.min(Math.max(0,bk.i|0),qs.length-1);err=bk.err|0;gems=bk.gems|0;}/* #44: reopened mid-quiz = the same place */
@@ -6535,8 +6535,8 @@ function gradInfo(){const st=SET(),g=st.grad;const ord=order().filter(id=>!st.hi
   return {ord,open:ord.slice(0,cnt),next:ord[cnt]||null,left:ev-(days%ev)};}
 window.TAL_bState=b=>{const st=SET();if(st.hide[b.id])return 'off';const gi=gradInfo();if(gi.open.includes(b.id))return 'on';
   return {lock:b.id===gi.next?(gi.left===1?'נִפְתָּח בַּיּוֹם הַבָּא':`נִפְתָּח בְּעוֹד ${gi.left} יְמֵי מִשְׂחָק`):'בְּקָרוֹב'};};
-/* #3194 the fraction bridge opens the next closed building, once ever (st.grad.fbOpen); returns its name ('' when nothing was closed) */
-T.openNextArea=()=>{const st=SET();if(st.grad.fbOpen)return null;st.grad.fbOpen=1;const nx=gradInfo().next;if(nx)st.grad.extra=(st.grad.extra|0)+1;O.persist();const b=nx&&BUILD.find(x=>x.id===nx);return b?b.name:'';};
+/* #3194 the fraction bridge opens the next closed building, once ever (st.grad.fbOpen); returns its name ('' when nothing was closed: the unlock is kept for later, #6047) */
+T.openNextArea=()=>{const st=SET();if(st.grad.fbOpen)return null;const nx=gradInfo().next;if(!nx)return '';st.grad.fbOpen=1;st.grad.extra=(st.grad.extra|0)+1;O.persist();return BUILD.find(x=>x.id===nx).name;};
 window.TAL_locked=b=>{const ov=$('#ov');ov.hidden=false;ov.innerHTML=`<div class="card"><div class="callp">🔒</div><h2>${b.name}</h2><div class="sub">הַבִּנְיָן הַזֶּה עוֹד סָגוּר. הוּא יִפָּתַח בְּקָרוֹב!<br>רוֹצֶה לִפְתֹּחַ אוֹתוֹ עַכְשָׁו? בַּקֵּשׁ מֵאַבָּא אוֹ מֵאִמָּא.</div></div>`;
   const row=h('div','btnrow');const no=h('button','bigbtn plain sm','<span>בְּסֵדֶר</span>');no.onclick=()=>{ov.hidden=true;};
   const pb=h('button','bigbtn sm','🔒 <span>הוֹרֶה פּוֹתֵחַ</span>');pb.onclick=()=>login(()=>{const g=SET().grad;const o=order();o.splice(o.indexOf(b.id),1);const gi=gradInfo();o.splice(Math.max(0,gi.open.length),0,b.id);g.order=o;g.extra=(g.extra|0)+1;O.persist();parentOn=false;T.openHub();});
@@ -7101,7 +7101,7 @@ T.fixedSet=id=>/^story-/.test(id)||!!((T.S().tl[id]||{}).fx);
 const age=id=>{const v=(T.S().dom||{})[id];return v==null?15:Math.min(14,Math.max(0,dayNum()-v))+1;};
 function wpick(arr,n){const a=arr.slice(),out=[];while(out.length<n&&a.length){let r=Math.random()*a.reduce((x,y)=>x+age(y.id),0),k=0;for(;k<a.length-1;k++){r-=age(a[k].id);if(r<=0)break;}out.push(a.splice(k,1)[0]);}return out;}
 /* 3 steps in the chosen domain + 1 surprise from another one ("together" = 1 together step + 2 surprises) */
-function choose(dm,first,quiet){const d=T.dailyEnsure(),S0=T.S();const bonus=(d.bs|0)>0;/* bonus = a path after the first one today: it only turns off the parent's real-world missions (d.cr) and the review step */PSRC={};const SRC={};let st=dm==='tog'?[togStep(true)]:first?[first]:[];st.forEach(x=>{SRC[x]='first';});
+function choose(dm,first,quiet,must){const d=T.dailyEnsure(),S0=T.S();const bonus=(d.bs|0)>0;/* bonus = a path after the first one today: it only turns off the parent's real-world missions (d.cr) and the review step */PSRC={};const SRC={};let st=dm==='tog'?[togStep(true)]:first?[first]:[];st.forEach(x=>{SRC[x]='first';});
   /* #634 every path of the day is a full one (3 + a surprise), the next one too */
   let mainRev=0;if(window.LEARN)LEARN.lastReviews=0;
   if(dm!=='tog')st=st.concat(stepsOf(dm,3-st.length,new Set([...d.t,...(d.q||[]),...st])).map(x=>{SRC[x]=SRC[x]||PSRC[x]||'random';return x;}));
@@ -7120,6 +7120,7 @@ function choose(dm,first,quiet){const d=T.dailyEnsure(),S0=T.S();const bonus=(d.
   /* #424 one short English scene per path, once a day, while English is on for him */
   const sc=ACT['en-day'];st=noEn(st);
   st.forEach(x=>{if(!st0.includes(x))SRC[x]='vary';});if(!d.en&&!st.some(isEn)&&sc&&sc.inPath()){st.push('en-day');SRC['en-day']='english';}if(st.some(isEn))d.en=1;
+  if(must&&dm==='math'&&!st.includes('math')&&nextLevel()){st.unshift('math');SRC.math='first';}/* #2293 pickOther: the variety rule had dropped the level from the new steps, and the math tile opened a story or music instead; put back here, before the path event is written (#6047) */
   if(!bonus){crs.forEach(x=>{SRC[x]='parent';});d.cr=[];}st.forEach(x=>{d.t.push(x);d.done.push(0);});d.ch=dm;
   if(!bonus&&dm!=='tog')askInsert(d);/* #685 */
   /* #839 play log: one path event per built path: the domain and each step with the rule that put it there (p0, p1, ... = id:source) */
@@ -7133,9 +7134,9 @@ function newDay(){const d=T.dailyEnsure();d.done=d.done.map(x=>x||2);d.bs=d.t.le
 function startDay(){const d=T.dailyEnsure(),n0=d.t.length;choose((wpick(doms(),1)[0]||{id:'math'}).id,null,1);const k=d.done.findIndex(x=>!x);
   if(d.t.length<=n0||k<0){home();return;}runStep(k);}
 /* #657 a pick in "something else" opens that topic at once; it is put first among the open missions, so closing it leaves it as the next step of the path */
-function pickOther(dm){const d=T.dailyEnsure(),n0=d.t.length;choose(dm,null,1);if(d.t.length<=n0){home();return;}
+function pickOther(dm){const d=T.dailyEnsure(),n0=d.t.length;choose(dm,null,1,1);if(d.t.length<=n0){home();return;}
   const mine=id=>dm==='math'?id==='math':dm==='tog'?/^tog:/.test(id):ACT[id]&&(String(dm).startsWith('b:')?ACT[id].b.id===dm.slice(2):domOf(id)===dm);
-  let k=d.t.findIndex((x,i)=>i>=n0&&mine(x));if(k<0&&dm==='math'&&nextLevel()){d.t.splice(n0,0,'math');d.done.splice(n0,0,0);}/* #2293 the variety rule had dropped the level from the new steps: the math tile opened a story or music instead */if(k<0)k=n0;const at=Math.max(d.bs|0,d.done.findIndex(x=>!x));
+  let k=d.t.findIndex((x,i)=>i>=n0&&mine(x));if(k<0)k=n0;const at=Math.max(d.bs|0,d.done.findIndex(x=>!x));
   if(at>=0&&at<k){const id=d.t.splice(k,1)[0];d.done.splice(k,1);d.t.splice(at,0,id);d.done.splice(at,0,0);k=at;}
   O.persist();sfx.yes(2);runStep(k,1);}
 /* #834 a mission picked on the topic-switch screen: put first among the open steps of today's path and run it as a path step */
@@ -7360,16 +7361,17 @@ function doorsEl(){const doors=h('div','doors2');
 window.TAL_home=function(g){pathLeft();const r=home(g);if(window.TRIO)setTimeout(()=>{T.limCheck&&T.limCheck();/* time already up: the lock shows now, not on the next 2 s tick */if(O.save.story.intro&&T.S().prof&&!$('#sHome').hidden&&$('#ov').hidden&&!TRIO.blocked())TRIO.first();},D(700));/* #1558 the first meeting (never behind a lock or the tour) */return r;};T.home=window.TAL_home;T.chooseDay=choose;T.newDay=newDay;T.otherDay=other;
 /* the guide: points at the one thing to press, says it, then gets out of the way */
 let coachEl=null;
-function coach(target,text,key,times){if(!target||!target.isConnected||!$('#ov').hidden||!$('#dlg').hidden||document.querySelector('.tlock,.tour,.hlock'))return;const S0=T.S();S0.coach=S0.coach||{};const n=S0.coach[key]|0;if(n>=(times||1))return;S0.coach[key]=n+1;O.persist();if(O.evCoach)O.evCoach(key);/* #2306 logged when shown (the key only), no delay */
-  uncoach();const pr=S0.prof||{};const el=h('div','coach',`<div class="cbub"><span class="cpet">${T.friend()}</span><span>${text}</span></div><div class="chand">👆</div>`);document.body.appendChild(el);coachEl=el;
+function coach(target,text,key,times){if(!target||!target.isConnected||!$('#ov').hidden||!$('#dlg').hidden||document.querySelector('.tlock,.tour,.hlock,.trio'))return;const S0=T.S();S0.coach=S0.coach||{};const n=S0.coach[key]|0;if(n>=(times||1))return;S0.coach[key]=n+1;O.persist();if(O.evCoach)O.evCoach(key);/* #2306 logged when shown (the key only), no delay */
+  uncoach();const pr=S0.prof||{};const el=h('div','coach',`<div class="cbub"><span class="cpet">${T.friend()}</span><span>${text}</span></div><div class="chand">👆</div>`);document.body.appendChild(el);coachEl=el;el._k=key;
   const place=()=>{if(!target.isConnected||!$('#ov').hidden||!$('#dlg').hidden||document.querySelector('.tlock')){uncoach();return;}const r=__zr(target),iw=innerWidth/__uz,ih=innerHeight/__uz;const hand=el.querySelector('.chand'),bub=el.querySelector('.cbub');
     hand.style.left=(r.left+r.width/2-22)+'px';hand.style.top=(r.bottom-8)+'px';const bw=Math.min(340,iw-24);bub.style.width=bw+'px';
     let top=r.bottom+48;if(top+90>ih){top=r.top-100;hand.classList.add('up');hand.style.top=(r.top-56)+'px';}else hand.classList.remove('up');
     bub.style.top=top+'px';bub.style.left=Math.max(12,Math.min(iw-bw-12,r.left+r.width/2-bw/2))+'px';};
   place();el._iv=setInterval(place,400);const off=()=>{if(coachEl===el)uncoach();};setTimeout(()=>{if(el.isConnected)document.addEventListener('pointerdown',off,{once:true,capture:true});},50);el._to=setTimeout(off,D(14000));
   O.later(D(400),()=>{if(el.isConnected)O.say(T.spk(text));},'coach');}/* #1444 not after the kid left this screen */
-function uncoach(){if(coachEl){clearInterval(coachEl._iv);clearTimeout(coachEl._to);coachEl.remove();coachEl=null;}}
-T.coach=coach;O.on('screen',()=>uncoach());
+/* back = the friends visit (trio.js) covers the hint as it comes up: it was not seen, so it is not counted and the next home shows it (#6047) */
+function uncoach(back){if(coachEl){if(back){const c=T.S().coach;if(c&&c[coachEl._k]>0){c[coachEl._k]--;O.persist();}}clearInterval(coachEl._iv);clearTimeout(coachEl._to);coachEl.remove();coachEl=null;}}
+T.coach=coach;T.uncoach=uncoach;O.on('screen',()=>uncoach());
 /* the first-time tour of home: the friend explains one thing at a time; tap anywhere to continue. Tapping the friend plays it again. */
 function tour(){if(document.querySelector('.tour')||$('#sHome').hidden||!$('#ov').hidden)return;uncoach();const S0=T.S();S0.coach=S0.coach||{};const first=!S0.coach.tour;/* #1077 the first run is ONE step: the big button */S0.coach.tour=1;O.persist();
   const q=sel=>$('#sHome '+sel);const pr=S0.prof||{};
@@ -9288,7 +9290,7 @@ function say(c,t){if(blocked())return;said.push({c,t});if(said.length>60)said.sh
     rp.onclick=()=>{if(blocked())return;try{O.hush&&O.hush();}catch(e){}O.say(T.spk(t),'he',0,v);};b.appendChild(rp);b.className='tbub pop '+c;b.hidden=false;
     const e=ov.querySelector('.tch.'+c);if(e){const w=b.offsetWidth,x=e.parentNode.offsetLeft+e.offsetLeft+e.offsetWidth/2-b.offsetLeft-b.clientLeft;/* --tx counts from inside the border (#5583) */b.style.setProperty('--tx',Math.max(18,Math.min(w-18,x))+'px');}}}}   /* the tail points at who speaks; offset sizes ignore the pop animation's scale (#5512) */
 /* ---------- the overlay ---------- */
-function build(cast){close(true);O.musicLow(true);ov=h('div','trio');ov.setAttribute('role','dialog');ov.setAttribute('aria-label','חֲבֵרִים בָּאִים לְבַקֵּר');
+function build(cast){close(true);if(T.uncoach)T.uncoach(true);/* #6047 no hint bubble over the visit */O.musicLow(true);ov=h('div','trio');ov.setAttribute('role','dialog');ov.setAttribute('aria-label','חֲבֵרִים בָּאִים לְבַקֵּר');
   ov.innerHTML=`<button class="tskip" aria-label="דִּלּוּג">✕</button><button class="tsnd" aria-label="צְלִילִים"></button><div class="tsky"></div><div class="tprop"></div><div class="tbub" hidden></div><div class="trow">${cast.map(c=>`<div class="tch ${c}" data-c="${c}">${sprite(c,1)}</div>`).join('')}<div class="tch f" data-c="f">${T.friend?T.friend():O.PET().s()}</div></div><div class="ttaps"></div>`;
   document.body.appendChild(ov);ov.querySelector('.tskip').onclick=()=>close();
   const sb=ov.querySelector('.tsnd'),mb=$('#btnMusic'),sync=()=>{if(!mb)return;sb.innerHTML=mb.innerHTML;sb.title=mb.title;sb.setAttribute('aria-label',mb.title);sb.classList.toggle('off',mb.classList.contains('off'));};sync();   /* #2707 the top bar is under the overlay: its sound button again here */
@@ -15458,10 +15460,10 @@ const MM={
  'mm-ten':lv=>{
   if(lv===1){const a=ri(1,9);return Q('mm-ten',1,{v:10-a,html:`<div class="lnx">${L(`${a} + ? = 10`)}</div>`,text:'כַּמָּה חָסֵר עַד 10?',ds:[a,11-a,9-a],ex:ex(`${a} + ${10-a} = 10`),key:'t1'+a});}
   if(lv===2){const a=ri(6,9),b=ri(11-a,9),c=10-a;return Q('mm-ten',2,{v:a+b,html:`<div class="lnx">${L(`${a} + ${b} = ?`)}</div>`,tip:'קֹדֶם מַשְׁלִימִים לְ-10.',ds:[a+b-1,a+b+1,a+b-10],ex:ex(`${a} + ${c} = 10`,`10 + ${b-c} = ${a+b}`),key:'t2'+a+'+'+b});}
-  if(lv===3){const t=ri(1,9)*10,a=t+ri(1,9),nx=Math.ceil(a/10)*10;return Q('mm-ten',3,{v:nx-a,html:`<div class="lnx">${L(`${a} + ? = ${nx}`)}</div>`,text:'כַּמָּה חָסֵר עַד הָעֶשֶׂרֶת הַבָּאָה?',ds:[10-(nx-a),nx-a+1,nx-a-1],ex:ex(`${a} + ${nx-a} = ${nx}`),key:'t3'+a});}
-  if(lv===4){const a=ri(1,8)*10+ri(3,9),b=ri(11-a%10,9),c=10-a%10;return Q('mm-ten',4,{v:a+b,html:`<div class="lnx">${L(`${a} + ${b} = ?`)}</div>`,tip:'מַשְׁלִימִים לָעֶשֶׂרֶת הַבָּאָה, וּמוֹסִיפִים אֶת הַשְּׁאָר.',ds:[a+b-10,a+b+1,a+b-1],ex:ex(`${a} + ${c} = ${a+c}`,`${a+c} + ${b-c} = ${a+b}`),key:'t4'+a+'+'+b});}
+  if(lv===3){const t=ri(1,9)*10,a=t+ri(1,9),nx=Math.ceil(a/10)*10;return Q('mm-ten',3,{v:nx-a,html:`<div class="lnx">${L(`${a} + ? = ${nx}`)}</div>`,text:'כַּמָּה חָסֵר עַד הָעֲשֶׂרֶת הַבָּאָה?',ds:[10-(nx-a),nx-a+1,nx-a-1],ex:ex(`${a} + ${nx-a} = ${nx}`),key:'t3'+a});}
+  if(lv===4){const a=ri(1,8)*10+ri(3,9),b=ri(11-a%10,9),c=10-a%10;return Q('mm-ten',4,{v:a+b,html:`<div class="lnx">${L(`${a} + ${b} = ?`)}</div>`,tip:'מַשְׁלִימִים לָעֲשֶׂרֶת הַבָּאָה, וּמוֹסִיפִים אֶת הַשְּׁאָר.',ds:[a+b-10,a+b+1,a+b-1],ex:ex(`${a} + ${c} = ${a+c}`,`${a+c} + ${b-c} = ${a+b}`),key:'t4'+a+'+'+b});}
   const a=ri(1,7)*10+ri(1,9),u=a%10,c=10-u,b=ri(3,9);const parts=shuf([a,b,c]);const s=a+b+c;
-  return Q('mm-ten',5,{v:s,html:`<div class="lnx">${L(parts.join(' + ')+' = ?')}</div>`,tip:'מְחַפְּשִׂים שְׁנֵי מִסְפָּרִים שֶׁמַּשְׁלִימִים לְעֶשֶׂרֶת.',ds:[s-10,s+10,s-1],ex:ex(`${a} + ${c} = ${a+c}`,`${a+c} + ${b} = ${s}`),key:'t5'+parts.join('+')});},
+  return Q('mm-ten',5,{v:s,html:`<div class="lnx">${L(parts.join(' + ')+' = ?')}</div>`,tip:'מְחַפְּשִׂים שְׁנֵי מִסְפָּרִים שֶׁמַּשְׁלִימִים לַעֲשֶׂרֶת.',ds:[s-10,s+10,s-1],ex:ex(`${a} + ${c} = ${a+c}`,`${a+c} + ${b} = ${s}`),key:'t5'+parts.join('+')});},
  'mm-dbl':lv=>{
   if(lv<=2){const n=lv===1?ri(1,5):ri(6,10);return Q('mm-dbl',lv,{v:2*n,html:`<div class="lnx">${L(`${n} + ${n} = ?`)}</div>`,tip:'כָּפוּל: מִסְפָּר וְעוֹד אוֹתוֹ מִסְפָּר.',ds:[2*n-1,2*n+1,2*n+2],ex:ex(`${n} + ${n} = ${2*n}`),key:'d'+n});}
   if(lv===3){const n=ri(3,9),d=pk([1,-1]),m=n+d;return Q('mm-dbl',3,{v:n+m,html:`<div class="lnx">${L(`${n} + ${m} = ?`)}</div>`,tip:'כִּמְעַט כָּפוּל!',ds:[2*n,2*m,n+m+2],ex:ex(`${n} + ${n} = ${2*n}`,`${2*n} ${d>0?'+':'−'} 1 = ${n+m}`),key:'d3'+n+m});}
@@ -16361,7 +16363,7 @@ function run(back){const LN=window.LEARN;let lv=1;
   if(LN&&LN.start)try{LN.setMax(SK,LEVELS);lv=LN.start(SK,1)|0||1;}catch(e){lv=1;}
   let HB=null;const sums=gen(lv);let i=0,err=0,gems=0,lock=false,missed=false,misses=0,t0=Date.now(),tv=0,ov=0;
   O.setScreen('sTal','sea',back);const s=$('#sTal');s.innerHTML='';
-  const wrap=h('div','arr');s.appendChild(wrap);
+  const wrap=h('div','arscr');s.appendChild(wrap);
   const stepper=(k,lab)=>`<div class="arstep" data-k="${k}"><span class="arlab">${lab}</span><button class="bigbtn arminus" aria-label="-">−</button><b class="arnum ltr">0</b><button class="bigbtn arplus" aria-label="+">+</button></div>`;
   wrap.innerHTML=`<div class="arq"></div><div class="arshow" data-stage="0"></div><div class="arsay"></div><div class="armine"></div><div class="arsteps">${stepper('t','')}${stepper('o',LEFT)}</div><button class="bigbtn archeck">${BTN}</button>`;
   const q=c=>wrap.querySelector(c),qq=q('.arq'),show=q('.arshow'),say=q('.arsay'),mine=q('.armine'),chk=q('.archeck');
@@ -16740,7 +16742,7 @@ register('add-make10',binX({topic:()=>'חיבור עם מעבר עשרת (השל
 const tensOnesSteps=(d,sign)=>{const ta=tens(d.l),tb=tens(d.r),oa=d.l%10,ob=d.r%10,add=sign==='+';const T=add?ta+tb:ta-tb,Ox=add?oa+ob:oa-ob,out=[];
   if(tb)out.push(`קֹדֶם הָעֲשָׂרוֹת: ${E(`${ta} ${sign} ${tb} = ${T}`)}`);
   if(ob)out.push(`${tb?'אַחַר כָּךְ':'קֹדֶם'} הָאֲחָדוֹת: ${E(`${oa} ${sign} ${ob} = ${Ox}`)}`);
-  if(add&&Ox>=10)out.push(`${E(Ox)} אֲחָדוֹת ← עוֹד עֶשֶׂרֶת!`);
+  if(add&&Ox>=10)out.push(`${E(Ox)} אֲחָדוֹת ← עוֹד עֲשֶׂרֶת!`);
   if(T&&Ox&&(tb||ob))out.push(`בְּיַחַד: ${E(`${T} + ${Ox} = ${d.res}`)}`);
   out.push(E(eqFull(d)));return out;};
 register('add-2d',binX({topic:()=>'חיבור עשרות ואחדות',tip:()=>'עשרות עם עשרות, אחדות עם אחדות. אפשר עם חבילות של 10 קשיות',
@@ -16753,15 +16755,15 @@ register('add-2d',binX({topic:()=>'חיבור עשרות ואחדות',tip:()=>'
 
 register('add-cross',binX({topic:()=>'חיבור עם מעבר עשרת',
   tip:d=>{const b=Math.max(d.l,d.r),s=Math.min(d.l,d.r);if(s<10){const up=tens(b)+10;return `להשלים לעשרת הבאה: ${b} + ${up-b} = ${up}, ואז עוד ${s-(up-b)}`;}return 'לחבר עשרות, לחבר אחדות. אם האחדות 10 או יותר - הן עוד עשרת';},
-  hint:d=>{const b=Math.max(d.l,d.r),s=Math.min(d.l,d.r);return s<10?`טִיפּ: כַּמָּה חָסֵר לְ-${E(b)} עַד ${E(tens(b)+10)}?`:'טִיפּ: כְּשֶׁיֵּשׁ 10 אֲחָדוֹת אוֹ יוֹתֵר, נוֹצֶרֶת עוֹד עֶשֶׂרֶת';},
+  hint:d=>{const b=Math.max(d.l,d.r),s=Math.min(d.l,d.r);return s<10?`טִיפּ: כַּמָּה חָסֵר לְ-${E(b)} עַד ${E(tens(b)+10)}?`:'טִיפּ: כְּשֶׁיֵּשׁ 10 אֲחָדוֹת אוֹ יוֹתֵר, נוֹצֶרֶת עוֹד עֲשֶׂרֶת';},
   visual:d=>{const b=Math.max(d.l,d.r),s=Math.min(d.l,d.r);if(s<10){const up=tens(b)+10,n=up-b,hops=[{a:b,b:up,lbl:'+'+n}];if(s>n)hops.push({a:up,b:d.res,lbl:'+'+(s-n)});
       return {cap:`קוֹפְצִים קֹדֶם עַד ${E(up)}`,svg:vLine(tens(b),Math.max(d.res,up)+ (d.res%10?10-d.res%10:0),hops,d.res)};}
-    return {cap:'עֶשֶׂר אֲחָדוֹת הוֹפְכוֹת לְעֶשֶׂרֶת',svg:vBundle(d.l,d.r)};},
+    return {cap:'עֶשֶׂר אֲחָדוֹת הוֹפְכוֹת לַעֲשֶׂרֶת',svg:vBundle(d.l,d.r)};},
   similar:d=>differ(()=>{if(Math.min(d.l,d.r)<10){let b;do{b=R(12,88);}while(b%10<2);const s=R(10-b%10,Math.min(9,99-b));return Math.random()<.5?bin(b,'+',s):bin(s,'+',b);}
     const a1=R(2,9),b1=R(10-a1,9),at=R(1,7),bt=R(1,8-at);return bin(at*10+a1,'+',bt*10+b1);},d),
   steps:d=>{const b=Math.max(d.l,d.r),s=Math.min(d.l,d.r);if(s>=10)return tensOnesSteps(d,'+');const up=tens(b)+10,n=up-b,rest=s-n,out=[`מַתְחִילִים בְּ-${E(b)}`,`עַד ${E(up)} חָסֵר ${E(n)}: ${E(`${b} + ${n} = ${up}`)}`];
     if(rest>0)out.push(`${left(rest)} ${E(rest)}: ${E(`${up} + ${rest} = ${d.res}`)}`);out.push(E(eqFull(d)));return out;},
-  teach:d=>[Math.min(d.l,d.r)<10?'הִשְׁלַמְתִּי לָעֶשֶׂרֶת הַבָּאָה':'חִבַּרְתִּי עֲשָׂרוֹת וַאֲחָדוֹת','קָפַצְתִּי עַל הַקַּו','זָכַרְתִּי בְּעַל פֶּה']}));
+  teach:d=>[Math.min(d.l,d.r)<10?'הִשְׁלַמְתִּי לָעֲשֶׂרֶת הַבָּאָה':'חִבַּרְתִּי עֲשָׂרוֹת וַאֲחָדוֹת','קָפַצְתִּי עַל הַקַּו','זָכַרְתִּי בְּעַל פֶּה']}));
 
 register('add-missing',binX({topic:()=>'מספר חסר בחיבור',tip:d=>{const k=d.miss==='r'?d.l:d.r;return `לשאול "כמה חסר מ-${k} עד ${d.res}?" ולספור קדימה יחד`;},
   hint:d=>`טִיפּ: כַּמָּה חָסֵר מִ-${E(d.miss==='r'?d.l:d.r)} עַד ${E(d.res)}?`,
@@ -16805,7 +16807,7 @@ register('sub-cross',binX({topic:()=>'חיסור עם פריטה (מעבר עש�
   steps:d=>{const tr=tens(d.r),o=d.r%10,m=d.l-tr,mo=m%10,out=[];if(tr)out.push(`קֹדֶם מוֹרִידִים עֲשָׂרוֹת: ${E(`${d.l} − ${tr} = ${m}`)}`);
     if(mo){out.push(`יוֹרְדִים עַד ${E(tens(m))}: ${E(`${m} − ${mo} = ${tens(m)}`)}`);out.push(`וְעוֹד ${E(o-mo)}: ${E(`${tens(m)} − ${o-mo} = ${d.res}`)}`);}
     else out.push(`מוֹרִידִים אֶת הָאֲחָדוֹת: ${E(`${m} − ${o} = ${d.res}`)}`);out.push(E(eqFull(d)));return out;},
-  teach:()=>['יָרַדְתִּי קֹדֶם עַד הָעֶשֶׂרֶת','קָפַצְתִּי אָחוֹרָה עַל הַקַּו','זָכַרְתִּי בְּעַל פֶּה']}));
+  teach:()=>['יָרַדְתִּי קֹדֶם עַד הָעֲשֶׂרֶת','קָפַצְתִּי אָחוֹרָה עַל הַקַּו','זָכַרְתִּי בְּעַל פֶּה']}));
 
 register('sub-missing',binX({topic:()=>'מספר חסר בחיסור',tip:d=>`לשאול "כמה צריך להוריד מ-${d.l} כדי שיישאר ${d.res}?" או לספור מ-${d.res} עד ${d.l}`,
   hint:d=>`טִיפּ: כַּמָּה צָרִיךְ לְהוֹרִיד מִ-${E(d.l)} כְּדֵי לְהַגִּיעַ לְ-${E(d.res)}?`,

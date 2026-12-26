@@ -3920,7 +3920,7 @@ def nocard_send(text):
     import nocard_fix
     said = nocard_fix.handle(text)
     R.ghcache._TICK.cancel = None      # #5300: past its step limit this step may run no command: the card reads stay cut off, the alarm itself must still go
-    alarm("WAITS-NO-CARD", "board", said)
+    if said: alarm("WAITS-NO-CARD", "board", said)      # #5953: '' = every card is held for the daily round
 
 def names_alarm_send(text):
     """#2413: issue/PR titles missing from the board snapshot for over 30 min: the normal alarm path (deduped)."""

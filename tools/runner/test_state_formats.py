@@ -554,6 +554,7 @@ OTHER["self_managed.json"] = "#5487: the owner's mark in the private folder (not
 OTHER["sessions.jsonl"] = APPEND_LOG
 OTHER["settings.json"] = STATIC_DATA
 OTHER["severity_shadow.jsonl"] = "#4347: one line per review in severity shadow mode, read line by line; a missing file or bad line means no shadow history (go-live is not ready)"
+OTHER["show_sessions.json"] = "#5303: the server's show_sessions setting, sent to the PC (switch.op_view, away_view.py) and rewritten every minute; window.sound reads it in a try, a missing or bad file means no sound"
 OTHER["silence.jsonl"] = APPEND_LOG
 OTHER["slack_allow.json"] = STATIC_DATA
 OTHER["slack_bridge.beat"] = LOCK_BEAT
