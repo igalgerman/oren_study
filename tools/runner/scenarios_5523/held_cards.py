@@ -6,7 +6,7 @@ def scenario():
     OQ.AUTO_HOME = Path(tempfile.mkdtemp()); owner_auto.approve(home=OQ.AUTO_HOME, gate_open=True)
     CLOCK[0] = calendar.timegm((2026, 12, 25, 2, 7, 0))
     def card(n): assert isinstance(OQ.post(f"#{n}", f"QUESTION: merge OK for PR {n}?", gates=(n,)), OQ.Held); return f"PR #{n}: merge-OK card asked"
-    NF._real = lambda: dict(read=None, find_pr=lambda n: n, ask_pr=card, give_back=None, asked_about=None)
+    NF._real = lambda: dict(read=None, find_pr=lambda n: n, ask_pr=card, give_back=None, asked_about=None, answered=None)
     text = "WAITS-NO-CARD (board): 3 issue(s) wait for the owner but have no open question or merge card for 16 min: #5668, #5770, #5818. Action: create the card or correct the label/reason."
     W.names_alarm_send(text); W.join_bg()
     assert OQ.held_issues() == {5668, 5770, 5818} and not alarm_keys(), (OQ.held_issues(), WORLD.alarms)
