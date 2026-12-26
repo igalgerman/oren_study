@@ -2,6 +2,7 @@
 running while work is ready, or with exactly one alarm. Only the outside world is fake (GitHub, the windows, the usage reader, the worker start, the clock).
 Rule: a fix for a live factory failure adds its scenario HERE (docs/agents/worker-sheet.md point 2).
 Run: python3 tools/runner/test_5523_scenarios.py [scenario]   (no argument: all, side by side, each in its own process with its own empty .runs)"""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg   # #5832: no added projects
 import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -12,6 +13,7 @@ SCENARIOS += ("held_cards",)      # #5953: here, away from the end where other P
 SCENARIOS += ("long_pr_list",)        # #5930
 SCENARIOS += ("no_p_label",)      # #5711
 SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
+SCENARIOS += ("credit_off",)      # #5699
 SCENARIOS += ("hot_reload",)          # #5690
 SCENARIOS += ("repeated_picks",)  # #5687, own line for the same reason
 SCENARIOS += ("private_report",)      # #5945
@@ -21,6 +23,7 @@ SCENARIOS += ("two_prs",)
 SCENARIOS += ("old_gh_checks",)
 SCENARIOS += ("owner_only_card",)      # #5680
 SCENARIOS += ("shared_pr_fix",)      # #5913
+SCENARIOS += ("double_review",)      # #5578
 SCENARIOS += ("review_guard",)      # #5889
 SCENARIOS += ("answered_no",)      # #5685
 SCENARIOS += ("owner_merge_approver",)      # #5937
@@ -37,7 +40,7 @@ if len(sys.argv) < 2:      # the watchdog and the runner keep state in module gl
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
     assert "live factory failure" in sheet and f"`tools/runner/{Path(__file__).name}`" in sheet, "the worker sheet no longer says: a fix for a live factory failure adds its scenario here"
     # side by side: one after another they passed the 90 s per-file budget of run_tool_tests.py (#5547)
-    with ThreadPoolExecutor(4) as ex: done = list(ex.map(lambda s: subprocess.run([sys.executable, __file__, s], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600), SCENARIOS))
+    with ThreadPoolExecutor(4) as ex: done = list(ex.map(lambda s: subprocess.run([sys.executable, __file__, s], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, env={**os.environ, "PYTHONIOENCODING": "utf-8"}), SCENARIOS))
     for p in done: print(p.stdout + p.stderr, end="")
     bad = [s for s, p in zip(SCENARIOS, done) if p.returncode]
     assert not bad, f"failed scenarios: {bad}"
@@ -407,6 +410,18 @@ def unreadable_list():
     W.net_due_tick([{"name": f"run-{n}", "state": "live", "virtual": True} for n in runs], now=CLOCK[0])
     assert len(tried) == 1, f"the unreadable list was tried {len(tried)} times in one pass"
 
+def double_review():
+    """#5578 (23 Dec): one PR got four full reviews, another three PASS reviews on one head in 12 minutes. A lane run, its resume, the gap review and a hand start
+    on one diff: one starts; after its PASS none does."""
+    import review_log
+    R.pr_diff = lambda pr: "diff --git a/f b/f\n@@ -1 +1 @@\n+x\n"; R.head_oid_live = lambda pr: "a" * 40
+    starters = ("run-701", "run-701", "gap", "hand")
+    got = [R.review_start(701, 7010, "a" * 40, who)[0] for who in starters]
+    assert got == ["go", "held", "held", "held"], got
+    review_log.record(7010, "a" * 40, "opus", "high", "review", "pass", R.RUNS)
+    got = [R.review_start(701, 7010, "a" * 40, who)[0] for who in starters]
+    assert got == ["pass"] * 4, got
+
 def owner_order_night():
     """#5597 (23-24 Dec): the owner's server move did not finish overnight: move tasks kept waiting on each other's files and nothing alarmed. A waiting owner
     order keeps its files (no other task takes one), and past the ETA given to him the orchestrator and he hear it once."""
@@ -545,6 +560,16 @@ def server_tab():
     starts_ = [a for a in ran if a[0] == "run" and "inspector" in a]
     assert len(starts_) == 1 and "herdr.space=factory" in starts_[0], ran
     assert not alarm_keys(), alarm_keys()
+
+def credit_off():
+    """#5699: after the move the credit lane was off on the server with credit left, and nothing said so: the watchdog tick now tells the owner once per cycle."""
+    import owner_push
+    sent = []
+    owner_push.send = owner_push.phone_push = lambda text, *a, **k: (sent.append(text), 1)[1]
+    R.CFG["credit_review"] = {"enabled": False, "autoreload_off_confirmed": False, "credit_day": 29, "credit_monthly_usd": 200}
+    for _ in range(3):
+        W.credit_watch_tick(); CLOCK[0] += 3600
+    assert len([t for t in sent if "credit is left" in t]) == 1, sent
 
 def sweep_no_log():
     """#5314 (22 and 24 Dec, canary #653): the sweep in GitHub Actions has no review log, called every arming "not an Opus review" and took it off: green reviewed PRs waited for a hand merge."""

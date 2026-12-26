@@ -1,5 +1,6 @@
 """#4915: the worker's `LIVE-CHECK: <command>` line; the runner runs it after the merge of a not-game issue and closes it with no model wake.
 Run: python3 tools/runner/test_live_cmd.py"""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg   # #5832: no added projects
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-livecmd-"); os.environ["OREN_TEST"] = "1"
 import json, sys
 import fakegh; fakegh.install()

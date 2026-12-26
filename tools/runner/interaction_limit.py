@@ -13,7 +13,7 @@ HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 try: _C = localcfg.load(HERE)
 except Exception: _C = {}
-REPOS = list(_C.get("interaction_limit_repos", repos.both() + ([repos.DATA] if repos.DATA else [])))   # #792: INFRA, GAME and DATA from config
+REPOS = list(_C.get("interaction_limit_repos", repos.both(repos.INFRA, repos.GAME) + ([repos.DATA] if repos.DATA else [])))   # #792: INFRA, GAME and DATA from config
 WARN_DAYS, EVERY_H, STATE = 14, 24, "interaction_limit.json"
 UNREADABLE_H = 24      # #1388: unreadable this long = one alarm to the orchestrator
 LOGINS = ("app", "owner")

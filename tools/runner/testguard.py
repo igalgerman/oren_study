@@ -25,16 +25,21 @@ def active(argv0=None, env=None):
     a = sys.argv[0] if argv0 is None and sys.argv else (argv0 or "")
     return os.path.basename(str(a)).startswith("test_")
 
-CHILD = "OREN_TEST_RUN"   # #5974: set below in every test, inherited by the processes it starts (their own script is not named test_*.py)
+CHILD = "OREN_TEST_RUN"   # Set by the tool test runner, or below when a standalone test imports this module.
 if active(): os.environ[CHILD] = "1"
 
 def under_test():
     """#5974: active(), or a process that a test started, at any depth and also after the test ended. The play log readers use it."""
     return active() or os.environ.get(CHILD) == "1"
 
+class PlayReadBlocked(RuntimeError):
+    """A test attempted a real play-log request."""
+
+
 def play_read():
     """#5974: a test never reads the real play log (each read costs the site's daily database read limit). A patched urlopen is a fake."""
-    if under_test() and urllib.request.urlopen.__module__ == "urllib.request": raise RuntimeError("BLOCKED (#5974): a test reached the play log; pass a fake get or patch urlopen")
+    if under_test() and urllib.request.urlopen.__module__ == "urllib.request":
+        raise PlayReadBlocked("BLOCKED (#5974): a test reached the play log; pass a fake get or patch urlopen")
 
 def real_claude(run):
     """#5974: True when a test is about to start a REAL headless claude through `run` (the module's RUN): it is paid, outlives the test and reads the play log."""
