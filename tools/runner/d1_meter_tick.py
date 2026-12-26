@@ -2,7 +2,7 @@
 """#2623 daily D1 rows_read alarm, #5818 and the rows written alarm. Uses the read-only meter reader tools/d1_meter.py (#2635, read-only token on this PC). Hourly gate; counts the reads and the writes since the last 00:00 UTC reset (#5258); at 50 / 75 / 90 percent of the
 5,000,000 rows read or the 100,000 rows written a day limit (both are the account's, all databases together) ONE alarm per level per day through watchdog.alarm (orchestrator), before the provider mail. No token = ONE named `unknown` line a day. Counts only, no play data.
 Usage: python3 tools/runner/d1_meter_tick.py [--check]"""
-import json, os, sys, time, urllib.request
+import json, os, subprocess, sys, time, urllib.request
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
@@ -29,13 +29,33 @@ def cf_tests_resume_at(now=None, state_file=None):
         return None
     return reset if isinstance(reset, int) and now < reset else None
 
-def usage_alarms(now, day, state, alarm, token_home, call, save):
+STOP_VAR = "CF_TESTS_STOP_UNTIL"      # a repo variable the game's workflows read: their live-site walks are skipped before this UTC time
+
+def publish_stop(reset, run=subprocess.run):
+    """Write the reset time to the game repo's variable STOP_VAR (create it on first use). -> True when written."""
+    try:
+        import projects
+        base = f"repos/{projects.repo_for('game')}/actions/variables"
+        fields = ["-f", f"name={STOP_VAR}", "-f", f"value={reset}"]
+        for method, path in (("PATCH", f"{base}/{STOP_VAR}"), ("POST", base)):
+            if run(["gh", "api", "-X", method, path, *fields], capture_output=True, text=True, timeout=60).returncode == 0: return True
+    except Exception: pass
+    return False
+
+def usage_alarms(now, day, state, alarm, token_home, call, save, publish=None):
     """#6243: each free-plan quota is shared by the account and resets at UTC midnight."""
     workers, kv = M.read_daily_usage(token_home, call, now)
     requests = sum(workers.values()) if workers is not None else 0
     reset = (int(now) // 86400 + 1) * 86400
     if pct(requests, REQUEST_LIMIT) >= 80 and state.get("cf_tests_resume_at") != reset:
         state["cf_tests_resume_at"] = reset
+        save()
+    if publish and state.get("cf_tests_resume_at") == reset and state.get("cf_stop_published") != reset:
+        if publish(reset):
+            state["cf_stop_published"] = reset
+        elif alarm and state.get("cf_stop_unpublished") != day:
+            state["cf_stop_unpublished"] = day
+            alarm("CF-DAILY-USAGE", f"workers-stop-var-{day}", f"The repo variable {STOP_VAR} could not be written: the live-site walks in GitHub Actions still run. It is tried again in an hour.")
         save()
     if not alarm:
         return
@@ -72,7 +92,7 @@ def usage_alarms(now, day, state, alarm, token_home, call, save):
             sent[name] = now
 
 
-def tick(now=None, state_file=None, alarm=None, read=None, token_home=None, writers=None, usage_call=None):
+def tick(now=None, state_file=None, alarm=None, read=None, token_home=None, writers=None, usage_call=None, publish=None):
     """-> {ok, skipped?, error?, rows?, pct?, alarmed?, written?, alarmed_written?}. `read` returns (rows_read, rows_written) or None; `writers` the top writers (d1_meter.top_writers), asked only for a write alarm."""
     now = time.time() if now is None else now
     sf = Path(state_file) if state_file else home() / "d1_meter_tick.json"
@@ -94,7 +114,8 @@ def tick(now=None, state_file=None, alarm=None, read=None, token_home=None, writ
         if first and alarm: alarm("D1-METER-UNKNOWN", "d1", "D1, Workers and KV meters unknown: no read-only Cloudflare token on this PC (owner card of #2635). The provider mail is the only warning until then.", info=True)
         return {"ok": False, "skipped": "no token"}
     if usage_call is not None or (read is None and not os.environ.get("OREN_TEST")):
-        usage_alarms(now, day, st, alarm, token_home, usage_call, save)
+        usage_alarms(now, day, st, alarm, token_home, usage_call, save,
+                     publish or (None if os.environ.get("OREN_TEST") or state_file == os.devnull else publish_stop))
         save()
     since = max(int(now) % 86400, 1)      # #5258: the daily limit resets at 00:00 UTC; at the reset itself the window is 1 s, never zero
     r = read() if read else M.read_meter(token_home, now=int(now) - int(now) % 86400 + since, window=since)

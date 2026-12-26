@@ -279,6 +279,7 @@ SCREENS_WORKFLOW = "screens-nightly.yml"      # #1069 G8: the every-screen walk 
 def a_rerun_screens(env):
     """#1069 game health S5: a screen that failed the every-screen walk -> dispatch the walk workflow once (the ladder allows one per hour)."""
     if env["now"] - env["st"].get("screens_at", 0) < HOUR: return False, "the screen walk was already dispatched this hour"
+    if __import__("d1_meter_tick").cf_tests_resume_at(now=env["now"]): return False, "no screen walk: Cloudflare tests are stopped until the daily reset (#6247)"
     env["st"]["screens_at"] = env["now"]
     env["gh"](f"repos/{env['repo']}/actions/workflows/{SCREENS_WORKFLOW}/dispatches", "POST", {"ref": "main"}); return True, "dispatched the every-screen walk"
 

@@ -748,9 +748,24 @@ def _game_repo():
     except Exception: return None
 
 def undeployed(git, sha, paths):
-    """Commit times of the game commits on main after `sha` (newest last); None when `sha` is not in the local history (unknown)."""
+    """Commit times for pending shipped changes, or None when their history is unavailable."""
     if not git(["rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"]).strip(): return None
-    return [m["ts"] for m in _commits(git(["log", "--format=%ct%x09%s", f"{sha}..main", "--", *paths]))]   # game-tree-ok: git pathspec only, reads no file
+    helper = HERE.parent.parent / "oren2" / "ci" / "deploy_ci.py"  # game-tree-optional: G2 is unknown when the helper is absent
+    if not helper.is_file():
+        return None
+    sys.path.insert(0, str(helper.parent))
+    try:
+        from deploy_ci import shipped_file
+    except ImportError:
+        return None
+    finally:
+        sys.path.pop(0)
+    out = git(["log", "--first-parent", "--diff-merges=first-parent", "--no-renames",
+               "--format=%x00commit:%ct", "--name-only", "-z", f"{sha}..main", "--", *paths, "tools/console/"])
+    records = re.split(r"(?:^|\0)commit:(\d+)\0", out)
+    return [int(ts) for ts, files in zip(records[1::2], records[2::2])
+            if any(shipped_file(path.lstrip("\n")) for path in files.split("\0"))]
+
 
 def ready_numbers(cache, R=None):
     """Startable issues: the runner's own gate and ready rule when it can be loaded, else the plain label rule."""

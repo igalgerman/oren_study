@@ -1,6 +1,7 @@
 """Factory Cloudflare test starts wait for the account's UTC reset (#6247)."""
 import calendar
 import os
+import sys
 from pathlib import Path
 import tempfile
 from unittest.mock import patch
@@ -65,22 +66,52 @@ assert meter.cf_tests_resume_at(now=reset - 1) == reset
 assert not meter.cf_tests_resume_at(now=reset)
 
 with patch.object(runner.time, "time", lambda: clock):
-    # The tester cannot return a test verdict or start while quota is paused.
-    def tester_sleep(seconds):
-        assert not starts
-        sleep(seconds)
+    # No tester starts and no test verdict is made while the quota is used up: the PR is held.
+    try:
+        runner.remote_tester(6247, 1, "T2", start, lambda: {}, sleep, lambda: clock)
+        raise AssertionError("tester started during the stop")
+    except runner.TesterHeld as e:
+        assert "#6247" in str(e)
+    assert starts == []
+    assert runner.tester.hold(1, clock) and "#6247" not in runner.tester.hold(1, reset)
+    assert game_canary.run(home=home, now=reset, opener=send_canary, out=lambda _: None) == 1
 
-    verdict = runner.remote_tester(6247, 1, "T2", start, lambda: {},
-                                   tester_sleep, lambda: clock)
-    assert starts == [reset] and verdict == ("tester start failed: fake start boundary", "")
-    assert game_canary.run(home=home, now=clock, opener=send_canary, out=lambda _: None) == 1
-    assert canary_calls == [reset]
+    # The Codex tester path: nothing starts, no tested-file is written, so the first pass after the reset starts it.
+    import codex_auto, codex_task, health_act
+    env = type("Env", (), {"runs": home / "codex", "say": lambda self, m: None})()
+    env.runs.mkdir()
+    (env.runs / "approved-6247.json").write_text("{}")
+    info = {"pr": 1, "sha": "a" * 40, "review": "TEST: T2"}
+    with patch.object(codex_task, "Env", lambda: env), patch.object(codex_task, "approval", lambda e, n: {}), \
+         patch.object(runner, "resume_lookup", lambda n: info), patch.object(runner, "resume_of", lambda i: ("merge",)), \
+         patch.object(runner, "gh", lambda *a, **k: (0, "{}")), patch.object(runner.remote, "start", start):
+        codex_auto.one_pass()
+    assert starts == [] and not list(env.runs.glob("tested-*"))
+
+    # No screen walk is dispatched and the after-merge step leaves a game issue for later (no sleep under the house lock).
+    ran = []
+    assert health_act.a_rerun_screens({"now": clock, "st": {}, "repo": "o/r", "gh": lambda *a: ran.append(a)})[0] is False
+    from contextlib import nullcontext
+    with patch("d1_meter_tick.time.time", lambda: clock), patch.object(sys.modules["runner_after"], "after_pending", lambda i: [{"number": 1}]), \
+         patch.object(runner, "FileLock", lambda n: nullcontext()), patch.object(runner, "merged_is_game", lambda n: True), \
+         patch.object(runner, "finish_issue", lambda *a, **k: ran.append(a)):
+        runner.after_merge_step([])
+    assert ran == []
+
+    # The workflows get the reset time; a failed write is retried and alarmed once.
+    written, told = [], []
+    st = {"cf_tests_resume_at": reset}
+    for ok in (False, False, True, True):
+        meter.usage_alarms(clock, "d", st, lambda r, s, x, **k: told.append(s), home, lambda body, token: (500, {}), lambda: None,
+                           lambda at: written.append(at) or ok)
+    assert written == [reset] * 3, written
+    assert told.count("workers-stop-var-d") == 1, told
 
     clock = reset - 60
     with patch.object(runner.time, "sleep", sleep), \
          patch.object(runner, "game_tree_file", lambda _: Path("fake-smoke.py")), \
          patch.object(runner, "run", lambda *a, **k: (starts.append(clock) or 0, "")):
         assert runner.live_proof()[0] is True
-    assert starts == [reset, reset]
+    assert starts == [reset]
 
 print("PASS #6247 Cloudflare test starts wait until the UTC reset")

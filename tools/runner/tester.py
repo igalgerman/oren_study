@@ -2,11 +2,11 @@
 
 The reviewer ends its comment with `TEST: T0|T1|T2|T3` (missing = T2). After a review PASS, T2+ gets a cloud Tester session
 `test-<n>` (Sonnet; Opus for T3) that first writes 3-5 scenarios from the Acceptance list alone (#5906), then plays them, the changed flows
-+ the regression tour on the PR's Cloudflare Pages preview and posts `TEST: PASS` or `TEST: FAIL <repro>` on the PR. FAIL goes back to the worker like a RED review (#303 loop).
++ the regression tour on the PR's local preview (#6163: oren2/ci/local_preview.js in its own session) and posts `TEST: PASS` or `TEST: FAIL <repro>` on the PR. FAIL goes back to the worker like a RED review (#303 loop).
 After deploy the scripted tour (oren2/ci/tour.js) runs on production; a fail -> the commit status `deploy-tour`, and the watchdog
 (deploy_watch.py, #815) opens a P0 bug in INFRA (tour_fail_actions)."""
 import json, os, re, sys
-import remote, trust
+import hygiene_flags, remote, trust
 
 UNDO_TITLE = "Live tour failed after deploy"    # #3501: the title of the post-deploy tour's bug issue; with the express label and TESTER_MARK it marks the automatic undo (budget_zero.is_undo)
 TESTER_MARK = "<!-- found-by: tester -->"   # #618: in every bug the tester / the post-deploy tour opens (dashboard count)
@@ -97,7 +97,7 @@ def model_for(level):
     """T1/T2 Sonnet, T3 Opus; effort medium (#714: runner.floors, via with_effort in the runner)."""
     return "opus" if level == "T3" else "sonnet"
 def session_name(n): return f"test-{n}"
-def preview_url(pr): return f"https://pr-{pr}.oren-game.pages.dev"   # .github/workflows/preview.yml deploys branch pr-<n>
+def preview_url(pr): return "http://localhost:8788"   # #6163: the tester starts it itself (local_preview.js), with a temporary database; nothing of a PR is on Cloudflare
 
 def prompt(n, pr, level, url, repo=None):
     repo = repo or remote.repos.pr_repo()          # #792: the PR may be in GAME
@@ -110,7 +110,10 @@ def prompt(n, pr, level, url, repo=None):
             "(plus Acceptance points the owner added in the issue comments) and write 3-5 scenarios (steps + expected result) to a file in your scratch dir. "
             "At least one scenario is a case the Acceptance list does not name. Until they are written do not open the PR: no diff, PR body, comments, branch or preview. "
             f"Only after that, open the PR: the rest of the issue and the diff (`gh pr diff {pr} --repo {repo}`). Do not drop or soften a scenario because of the code. "
-            f"The PR's preview site is {url} (wait up to 10 min for it to answer with this PR's build). Always open the game as {url}/?auto=1 (#1604: the mark that keeps tester sessions out of the play log numbers). "
+            f"Then start the PR's preview in this session, from the repo folder, as a background command that keeps running: `node oren2/ci/local_preview.js --pr {pr}` "   # game-tree-ok (#1378): prompt text for a session that starts in the GAME checkout
+            f"(#6163: the PR's real page and server code with a temporary database of its own; it is ready when it prints `PREVIEW READY {url} <commit>`, and that commit must be the PR's head; a restart begins with an empty database). "
+            "Test only there: never deploy, and never test on the live site or any other address. Voice clips there are one stand-in sound, so judge that a line is asked for and played, not how it is spoken. "
+            f"The preview site is {url}. Always open the game as {url}/?auto=1 (#1604: the mark that keeps tester sessions out of the play log numbers). "
             "With Playwright (require('playwright'), chromium.launch()) in a real browser, at desktop 1366x768 AND phone 390x844: "
             "play your scenarios and the changed flows like the kid (6-7, taps, no reading) and like the parent. " + two +
             "Use a throwaway test family code, never a real family. Then the fixed regression tour of the core experience: first the scripted "
@@ -156,6 +159,18 @@ def gate(review, run_tester, diff=""):
     if kind == "pass": return ("merge", level, line)
     if kind == "fail": return ("fix", level, fail_red(line, body, level))
     return ("blocked", level, body or "tester gave no TEST line")
+
+HOLD_FROM = 1798329600   # #6245: 27 Dec 2026 02:00 Israel (00:00 UTC), when Cloudflare's daily limit starts again
+def hold(pr, now):
+    """#6245 (owner): why the tester of PR pr must not start now ('' = it may): from HOLD_FROM nobody plays a Cloudflare preview. preview_url is the site the
+    tester would get, so the hold ends by itself when the local preview (PR 6173) is on main. Switch: hygiene flag `tester-hold`."""
+    from d1_meter_tick import cf_tests_resume_at
+    if cf_tests_resume_at(now=now):      # #6247: 80 percent of the daily requests used, no flag turns this off
+        return ("Runner: this PR waits for its test: the factory's Cloudflare tests are stopped, 80 percent of the daily request limit is used. "
+                "The test starts by itself after 00:00 UTC (#6247).")
+    if now < HOLD_FROM or ".pages.dev" not in preview_url(pr) or not hygiene_flags.on("tester-hold"): return ""
+    return ("Runner: this PR waits for its test: tests on Cloudflare previews are paused so the live game does not run out of its daily limit (#6245). "
+            "The test starts by itself once the local preview (PR 6173) is on main.")
 
 OWNER = re.compile(r"!\[[^\]]*\]\(|<img\b|\bOwner\b")
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """#5061 Provider lanes: which provider, mode, model and effort does a step (worker, reviewer, tester). Plain code, no model. docs/agents/providers.md.
-Tables: config.toml [providers.<name>], [grades], [role_routing]; the owner's overrides in config.local.toml. A role on "claude" (the default) keeps the
+Tables: config.toml [providers.<name>], [grades]; the owner's overrides in config.local.toml; [role_routing] is his alone (role_switch.py, #6177). A role on "claude" (the default) keeps the
 old rules; on "router" pick() chooses: of the models good enough for the task the cheapest per merged task (costs(), #6188), a near tie goes to the provider furthest behind its week pace.
 A blocked provider (limit, error, outage, login, timeout) is noted for a while and the next pick goes past it: same need or stronger first, one tier
 weaker only for a task that is not strong, else wait + ONE alarm. State: .runs/providers.json (blocks, readings, last move), .runs/<n>/record.json.
@@ -38,7 +38,16 @@ def for_machine(c, os_name=None):
     if codex_launch.set_up(os_name): return c
     return {**c, "providers": {**c["providers"], "codex": {**row, "enabled": False}}}
 
-def routed(c, role): return ((c or {}).get("role_routing") or {}).get(role, "claude") == "router"
+def routed(c, role):
+    """The provider table chooses for this step: the row is "router", or names a tool or a model (#6177). "claude" alone (or a broken value) = the old rules."""
+    import role_switch
+    return role_switch.row(c, role) != ("claude", "", "")
+
+def ordered(c, role, e):
+    """#6177: the entry is the one the owner's row names (its tool, and its model and effort when given)."""
+    import role_switch
+    tool, model, effort = role_switch.row(c, role)
+    return routed(c, role) and e["provider"] == tool and model in ("", e["model"]) and effort in ("", e["effort"])
 
 # ---------------------------------------------------------------- state
 def _load(path, empty):
@@ -223,7 +232,8 @@ def result_of(c, name, tier, costs):
 
 def pick(c, role, labels, st, usage, now, live=None, avoid="", skip=(), costs=None):
     """Pure -> {provider, mode, model, effort, grade, need, tier, weaker} or None (nothing fits: wait). avoid = the implementer's provider: a reviewer takes
-    another provider whenever one is good enough. A provider:<x> label goes first while that provider can work. costs = measured()."""
+    another provider whenever one is good enough. A provider:<x> label goes first while that provider can work, then what the owner's row for this step names (#6177).
+    costs = measured()."""
     tier, need = need_of(labels, c)
     pool = usable(c, st, usage, role, now, live, skip)
     pins = {l[9:] for l in labels or () if l.startswith("provider:")}
@@ -235,13 +245,16 @@ def pick(c, role, labels, st, usage, now, live=None, avoid="", skip=(), costs=No
         near = [e for e in ok if of(e) <= low * COST_TIE]
         return min(near, key=lambda e: (round(pace(c, usage, e["provider"], now), 3), e["grade"], e["provider"], e["mode"]))
     groups = [[e for e in pool if e["provider"] in pins]] if pins else []
+    mine = [e for e in pool if ordered(c, role, e)]
+    if mine: groups.append(mine)
     if role == "worker":
         by = {k: result_of(c, k, tier, costs) for k in {e["provider"] for e in pool} & set(BY_RESULT)}
         pool = [e for e in pool if by.get(e["provider"]) != "out"]
         groups.append([e for e in pool if by.get(e["provider"]) == "first"])
     if avoid: groups.append([e for e in pool if e["provider"] != avoid])
     for g in [*groups, pool]:
-        if e := best(need, g): return {**e, "need": need, "tier": tier, "weaker": False}
+        e = best(need, g) or (max(g, key=lambda e: e["grade"]) if mine and g is mine else None)      # his word counts also when the grade is under the need
+        if e: return {**e, "need": need, "tier": tier, "weaker": False}
     if tier == "strong" or role != "worker": return None
     down = NEED[TIERS[max(0, TIERS.index(tier) - 1)]]                               # one tier weaker, the strongest of it
     ok = [e for e in pool if e["grade"] >= down]
