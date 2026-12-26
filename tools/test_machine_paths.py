@@ -28,7 +28,7 @@ INSTRUCTIONS = ("FLOW.md", "docs/agents/worker-sheet.md", "docs/agents/orchestra
 
 def is_test(rel):
     name = rel.rsplit("/", 1)[-1]
-    return name.startswith("test_") or ".test." in name
+    return name.startswith("test_") or ".test." in name or "/scenarios_5523/" in "/" + rel
 
 def allowed(rel):
     return next((k for k in ALLOWED if rel == k or (k.endswith("/") and rel.startswith(k))), None)
