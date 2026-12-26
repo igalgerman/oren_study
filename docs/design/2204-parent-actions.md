@@ -23,7 +23,7 @@ All of them already work for a human in the parent panel; the MCP server (#674) 
 | 11 | Parent notifications on/off | `parentpush_part.js` | KV `pp:<hash>` (the waiting request: D1 meta `ppreq:<hash>`) | panel | unsub |
 | 12 | Read tools: day summary, play log, progress | `mcp_part.js`, `/api/log/*`, Dot read key (#2091) | read only | MCP, Dot (read routes) | n/a |
 
-Transport facts every new action inherits (do not rebuild): settings are newer-wins by `setT`; `pc` is a list joined by id (a command is never lost, an `undo` calls it off); the kid's play device alone applies commands (#617, `O.kidDev`); MCP writes are rate-limited (60/h per token), appended to `set.mcpLog` (newest 30) and shown in the parent panel; MCP has no delete tool.
+Transport facts every new action inherits (do not rebuild): settings are newer-wins by `setT`; the lock requests (`lq.q`, #6153) and `pc` are lists joined by id (a command is never lost, an `undo` calls it off); the kid's play device alone applies commands (#617, `O.kidDev`); MCP writes are rate-limited (60/h per token), appended to `set.mcpLog` (newest 30) and shown in the parent panel; MCP has no delete tool.
 
 ## 2. Design: one allow-listed action interface
 
