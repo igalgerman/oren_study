@@ -5573,13 +5573,13 @@ def process_locked(issue, where="local"):
                 if (lost := hold_lost(n, str(e))) or issue_specific(str(e)): lost or record_issue_hold(n, str(e))   # #5596: its session may be alive; #3372: this issue only, no global pause
                 elif refusal_pauses(str(e)) and (moved := __import__("provider_run").refused(sys.modules[__name__], issue, wm, eff, log, str(e))): launch["up"] = True; return moved   # #293: not when the PC was the cause; #5061: records the refusal, then another provider takes the task
                 if lost or pcload.busy(RUNS) or not local_lane_free(n) or project_start_where(issue["labels"], "local") != "local":      # #293: no new local work while the PC is overloaded; #5832
-                    stat(n, lane, "waiting", why="cloud start refused")
+                    stat(n, lane, "waiting", why=fail_status(str(e)))
                     set_labels(n, remove=["in-progress"])
-                    gh("issue", "comment", str(n), "--body", redact(f"Runner: cloud start refused ({str(e)[:200]}); {'the session may have been created all the same: held 1 h' if lost else 'no local lane free'}, back in the queue."))   # #247: the 'started' comment above is not left standing
+                    gh("issue", "comment", str(n), "--body", redact(f"Runner: {fail_status(str(e))} ({str(e)[:200]}); {'the session may have been created all the same: held 1 h' if lost else 'no local lane free'}, back in the queue."))   # #247: the 'started' comment above is not left standing
                     launch["up"] = True                  # #4220: this line already says the launch failed
-                    return f"WAITING: cloud start refused ({str(e)[:200]}), {'held 1 h' if lost else 'no local lane free'}"
+                    return f"WAITING: {fail_status(str(e))} ({str(e)[:200]}), {'held 1 h' if lost else 'no local lane free'}"
                 where = "local"; set_where(n, where)
-                gh("issue", "comment", str(n), "--body", redact(f"Runner: cloud start refused ({str(e)[:200]}); running locally instead."))
+                gh("issue", "comment", str(n), "--body", redact(f"Runner: {fail_status(str(e))} ({str(e)[:200]}); running locally instead."))
         if where == "local" and not step:
             prep_worktree()
             launch["up"] = True                          # #4220: the local worker starts now

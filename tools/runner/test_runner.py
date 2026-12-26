@@ -1746,14 +1746,28 @@ try:
         for _ in range(8):                                        # it fails again as soon as each pause ends
             r.record_refusal(7, _net, now=_t5); _lens.append(_paused_s(_t5)); _t5 += _lens[-1] + 60
         assert _lens[0] <= 300 and _lens[1] > _lens[0] and _lens == sorted(_lens) and _lens[-1] == _lens[-2] == 3600, (_net, _lens)
-        assert "paused 3 min" in _told[0], _told
+        assert "cloud start network error" in _told[0] and _net in _told[0] and "paused 3 min" in _told[0], _told
     for _real in ("Error: login revoked", "Error: Cloud session create failed: Request failed with status code 403", "Error: Cloud session create failed: limit"):
         _blip_runs(); r.record_refusal(7, _real, now=1000); assert _paused_s(1000) == 3600 and not r.answer_lost(_real), _real
     # a create whose answer was lost may have made a session; one that never connected did not
     assert r.answer_lost("Error: Cloud session create failed: timeout of 15000ms exceeded") and r.answer_lost("read ECONNRESET") and r.answer_lost("socket hang up")
     assert not r.answer_lost("connect ETIMEDOUT 1.2.3.4:443") and not r.answer_lost("connect ECONNREFUSED 1.2.3.4:443") and not r.answer_lost("getaddrinfo ENOTFOUND x")
-    r.note_started(); r.record_refusal(7, "read ECONNRESET", now=_t5)        # a start that worked ends the row
-    assert _paused_s(_t5) <= 300, _paused_s(_t5)
+    import runner_pause
+    _write_pause = runner_pause.write_refusal
+    def _checked_pause_write(state):
+        assert r.FileLock("remote_refused").info()[0] == os.getpid()
+        _write_pause(state)
+    runner_pause.write_refusal = _checked_pause_write
+    try:
+        _blip_runs()
+        r.record_refusal(7, "read ECONNRESET", now=1000)
+        r.record_refusal(7, "read ECONNRESET", now=1180)
+        assert _paused_s(1180) == 360
+        r.note_started()
+        r.record_refusal(7, "read ECONNRESET", now=1540)
+        assert _paused_s(1540) == 180
+    finally:
+        runner_pause.write_refusal = _write_pause
     _blip_runs(); r.record_refusal(7, "read ECONNRESET", now=1000); r.record_refusal(7, "read ECONNRESET", now=1000 + 86400)
     assert _paused_s(1000 + 86400) <= 300                          # a day later: a new single blip
     _blip_runs(); _told.clear(); r.record_refusal(7, "read ECONNRESET", now=1000)
@@ -1793,14 +1807,20 @@ try:
     try:
         _did.clear()
         _res = r.process_locked({"number": 7, "labels": ["pack"]}, "remote")
-        assert _res.startswith("WAITING: cloud start refused") and "agent" not in _did and "other provider" not in _did, (_res, _did)
+        assert _res.startswith("WAITING: cloud start network error") and "agent" not in _did and "other provider" not in _did, (_res, _did)
         assert ("refused", "Error: Cloud session create failed: timeout of 15000ms exceeded") in _did and _lab[-1] == ((), ("in-progress",)), (_did, _lab)
         assert r.issue_held(7) and not r.issue_held(8), r.holds_state()
-        _said = [str(c[-1]) for c in _did if c[:2] == ("gh", "issue") and "Runner: cloud start refused" in str(c[-1])]
-        assert len(_said) == 1 and "held 1 h" in _said[0] and "back in the queue" in _said[0], _said
+        _said = [str(c[-1]) for c in _did if c[:2] == ("gh", "issue") and "Runner: cloud start network error" in str(c[-1])]
+        assert len(_said) == 1 and "timeout of 15000ms exceeded" in _said[0] and "held 1 h" in _said[0] and "back in the queue" in _said[0], _said
         _did.clear(); r.remote.start = lambda *a, **k: {"ok": False, "error": "connect ECONNREFUSED 1.2.3.4:443"}      # never reached the cloud: no session, the old way
         r.process_locked({"number": 8, "labels": ["pack"]}, "remote")
         assert "other provider" in _did and "agent" in _did and not r.issue_held(8), _did
+        from unittest.mock import patch
+        _did.clear()
+        with patch.object(r, "project_start_where", return_value="remote"):
+            _res = r.process_locked({"number": 8, "labels": ["pack"]}, "remote")
+        assert _res.startswith("WAITING: cloud start network error (connect ECONNREFUSED"), _res
+        assert "other provider" in _did and "agent" not in _did, _did
     finally:
         r.RUNS, r.tell_orchestrator, _pr5596.refused = _sv5596
     # #1343: the wait ended because GitHub closed the issue at merge (`Fixes #n`): the Ended branch runs the LIVE gate (merged) or skips it (not merged)

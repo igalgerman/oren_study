@@ -8,7 +8,7 @@ import json, re, sys
 def _R(): return sys.modules["runner"]
 
 __all__ = ['REFUSE_PAUSE_S', 'TRANSIENT_FIRST_S', 'TRANSIENT_RE', 'refusal_state', 'pause_end', 'remote_paused', 'pause_why', 'note_due',
-           'write_refusal', 'record_refusal', 'note_started', 'answer_lost', 'hold_lost', 'blip_until']
+           'write_refusal', 'record_refusal', 'fail_status', 'note_started', 'answer_lost', 'hold_lost', 'blip_until']
 
 REFUSE_PAUSE_S = 3600   # #137: after a refused cloud start: no new cloud start, and at most one orchestrator note, per hour
 TRANSIENT_FIRST_S = 180  # #5596: a network error is no refusal by the cloud: 3 min, doubled while it repeats, up to REFUSE_PAUSE_S
@@ -39,26 +39,31 @@ def write_refusal(st):
     _R().RUNS.mkdir(parents=True, exist_ok=True)
     AW.write_text(_R().RUNS / "remote_refused.json", json.dumps(st))
 
+def fail_status(error):
+    return "cloud start network error" if TRANSIENT_RE.search(error) else "cloud start refused"
+
 def record_refusal(n, error, now=None):
     """Remember the refusal (pauses cloud starts: 1 h; a network error far shorter, #5596); one orchestrator note + watchdog.log line per hour. -> True when noted."""
     now = _R().time.time() if now is None else now
-    st = _R().refusal_state()
-    if TRANSIENT_RE.search(error):
-        if remote_paused(st, now): return False      # the same blip hit another lane, or a longer pause is on: nothing changes
-        fails = st.get("tfails", 0) + 1 if now - pause_end(st) < REFUSE_PAUSE_S else 1      # in a row: failed again within 1 h of the last pause's end
-        pause, key = min(REFUSE_PAUSE_S, TRANSIENT_FIRST_S * 2 ** min(fails - 1, 10)), "noted_blip"      # own note throttle: a blip never silences a real refusal
-        st["tfails"] = fails
-    else:
-        pause, key = REFUSE_PAUSE_S, "noted"
-        st.pop("tfails", None)
-    due = note_due(st, now, key)
-    st.update(at=now, until=now + pause, error=error[:300], issue=n)
-    if due: st[key] = now
-    write_refusal(st)
+    network = bool(TRANSIENT_RE.search(error))
+    with _R().FileLock("remote_refused", wait=True):
+        st = _R().refusal_state()
+        if network:
+            if remote_paused(st, now): return False      # the same blip hit another lane, or a longer pause is on: nothing changes
+            fails = st.get("tfails", 0) + 1 if now - pause_end(st) < REFUSE_PAUSE_S else 1      # in a row: failed again within 1 h of the last pause's end
+            pause, key = min(REFUSE_PAUSE_S, TRANSIENT_FIRST_S * 2 ** min(fails - 1, 10)), "noted_blip"      # own note throttle: a blip never silences a real refusal
+            st["tfails"] = fails
+        else:
+            pause, key = REFUSE_PAUSE_S, "noted"
+            st.pop("tfails", None)
+        due = note_due(st, now, key)
+        st.update(at=now, until=now + pause, error=error[:300], issue=n)
+        if due: st[key] = now
+        write_refusal(st)
     try: _R().login_watch.on_refusal(error, now, _R().login_watch.default_card, _R().owner_push_send)   # #2749: a revoked login = one owner card + one push per 3 h
     except Exception: pass
     if due:
-        msg = f"cloud start refused for #{n}: {error[:200]} - cloud starts paused {pause // 60} min; issues run locally if a local lane is free, else wait"
+        msg = f"{fail_status(error)} for #{n}: {error[:200]} - cloud starts paused {pause // 60} min; issues run locally if a local lane is free, else wait"
         with open(_R().RUNS / "watchdog.log", "a", encoding="utf-8") as f:
             f.write(_R().time.strftime("%Y-%m-%d %H:%M:%S ", _R().time.localtime(now)) + msg + chr(10))
         _R().tell_orchestrator(msg)
@@ -82,5 +87,6 @@ def blip_until(error):
 
 def note_started():
     """#5596: a cloud start worked: the next network error is a single one again."""
-    st = _R().refusal_state()
-    if st.pop("tfails", None): write_refusal(st)
+    with _R().FileLock("remote_refused", wait=True):
+        st = _R().refusal_state()
+        if st.pop("tfails", None): write_refusal(st)
