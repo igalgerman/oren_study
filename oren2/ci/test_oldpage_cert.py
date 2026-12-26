@@ -21,8 +21,12 @@ def bad_places(html, name):
     cert = re.search(r"^function showCert\(\)\{.*?^\}", html, re.S | re.M)
     body = cert.group(0) if cert else ""
     shown = re.findall(r'<div class="cert-name">(.*?)</div>', body, re.S)
-    spoken = re.findall(r"lastInstr='([^,']*),", body)  # the name the sentence opens with, up to its comma
-    return [place for place, found in (("name element", shown), ("spoken sentence", spoken)) if found != [name]]
+    greeting = ", אתה בנאי המספרים"
+    spoken = [text.partition(greeting)[:2] for text in re.findall(r"lastInstr='([^']*)'", body)]
+    return [place for place, matches in (
+        ("name element", shown == [name]),
+        ("spoken sentence", spoken == [(name, greeting)]),
+    ) if not matches]
 
 
 class OldPageCert(unittest.TestCase):
@@ -32,10 +36,11 @@ class OldPageCert(unittest.TestCase):
             self.assertFalse(bad_places(html, name), "certificate places without the single name")
 
     def test_each_place_is_checked_alone(self):
-        page = "function showCert(){\n  x=`<div class=\"cert-name\">%s</div>`;\n  lastInstr='%s, hi';\n}\n"
+        page = "function showCert(){\n  x=`<div class=\"cert-name\">%s</div>`;\n  lastInstr='%s, אתה בנאי המספרים!';\n}\n"
         self.assertEqual(bad_places(page % ("A", "A"), "A"), [])
         self.assertEqual(bad_places(page % ("A B", "A"), "A"), ["name element"])
         self.assertEqual(bad_places(page % ("A", "A B"), "A"), ["spoken sentence"])
+        self.assertEqual(bad_places(page % ("A", "A, B"), "A"), ["spoken sentence"])
         self.assertEqual(bad_places("", "A"), ["name element", "spoken sentence"])
 
 
