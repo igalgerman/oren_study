@@ -2,6 +2,7 @@ name: tests
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]   # #2468: a draft PR runs no game shards; marking it ready starts the full run
   push:
     branches: [main]
 concurrency:
@@ -20,8 +21,10 @@ jobs:
     # #2667: every green PR run records `tests-tree` with its flag (`game=true|false`); a tools-only PR (game=false) skipped the shards, but an identical
     # tree means main's parent is the base the PR tested, so `changes` on main sees exactly the PR's diff and the game files stay as the previous main run
     # tested them. This narrows #845 ("a push to main always runs the shards") to trees never tested in a PR.
+    # #2468 (26 Dec): also when a draft PR is marked ready: a tools-only draft already ran everything, so the same head with the same merged tree is reused
+    # (a game draft records no status, so its full run with the shards happens then).
     # Any failure here means reused=false: the full run happens, nothing is weakened.
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' || github.event.action == 'ready_for_review'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -37,24 +40,29 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           echo reused=false >> "$GITHUB_OUTPUT"
-          for id in $(gh api "repos/$REPO/actions/workflows/tests.yml/runs?branch=main&event=push&status=queued&per_page=50" --jq ".workflow_runs[] | select(.id < $GITHUB_RUN_ID) | .id" 2>/dev/null); do
+          [ "$EVENT" = pull_request ] || for id in $(gh api "repos/$REPO/actions/workflows/tests.yml/runs?branch=main&event=push&status=queued&per_page=50" --jq ".workflow_runs[] | select(.id < $GITHUB_RUN_ID) | .id" 2>/dev/null); do
             # #2667: cancel only a run with no started job; on any doubt (API failure) leave it alone
             started=$(gh api "repos/$REPO/actions/runs/$id/jobs?per_page=100" --jq '[.jobs[] | select(.status != "queued")] | length' 2>/dev/null) || continue
             [ "${started:-1}" = 0 ] || { echo "main run $id has started jobs: not cancelled"; continue; }
             gh api -X POST "repos/$REPO/actions/runs/$id/cancel" > /dev/null 2>&1 && echo "cancelled older queued main run $id"
           done
           tree=$(git rev-parse 'HEAD^{tree}') || exit 0
-          pr=$(gh api "repos/$REPO/commits/$GITHUB_SHA/pulls" --jq '.[0].number // empty' 2>/dev/null) || exit 0
-          [ -n "$pr" ] || { echo "no PR for $GITHUB_SHA: full run"; exit 0; }
-          head=$(gh api "repos/$REPO/pulls/$pr" --jq .head.sha 2>/dev/null) || exit 0
+          if [ "$EVENT" = pull_request ]; then pr="(this one)"; head=$PR_HEAD
+          else
+            pr=$(gh api "repos/$REPO/commits/$GITHUB_SHA/pulls" --jq '.[0].number // empty' 2>/dev/null) || exit 0
+            [ -n "$pr" ] || { echo "no PR for $GITHUB_SHA: full run"; exit 0; }
+            head=$(gh api "repos/$REPO/pulls/$pr" --jq .head.sha 2>/dev/null) || exit 0
+          fi
           sel() { gh api "repos/$REPO/commits/$head/statuses?per_page=100" --jq "[.[] | select(.context == \"tests-tree\" and .state == \"success\" and .description == \"tree=$tree game=$1\")] | length" 2>/dev/null; }
           n=$(sel true) || exit 0
           if [ "${n:-0}" -eq 0 ]; then
             # #2667 review: a game=false status (shards skipped in the PR) counts only when main's parent has a green tests run, else the parent's game change was never shard-tested
             n=$(sel false) || exit 0
-            if [ "${n:-0}" -gt 0 ]; then
+            if [ "${n:-0}" -gt 0 ] && [ "$EVENT" != pull_request ]; then
               parent=$(gh api "repos/$REPO/commits/$GITHUB_SHA" --jq '.parents[0].sha' 2>/dev/null) || exit 0
               [ -n "$parent" ] || exit 0
               ok=$(gh api "repos/$REPO/actions/workflows/tests.yml/runs?head_sha=$parent&status=success" --jq '.total_count' 2>/dev/null) || exit 0
@@ -86,7 +94,7 @@ jobs:
         run: echo game=false >> "$GITHUB_OUTPUT"
   shard:
     needs: [reuse, changes]
-    if: ${{ !cancelled() && needs.reuse.result != 'failure' && needs.reuse.outputs.reused != 'true' && needs.changes.result == 'success' && needs.changes.outputs.game == 'true' }}
+    if: ${{ !cancelled() && needs.reuse.result != 'failure' && needs.reuse.outputs.reused != 'true' && needs.changes.result == 'success' && needs.changes.outputs.game == 'true' && github.event.pull_request.draft != true }}   # #2468: not on a draft PR (it cannot merge); a push has no draft field
     runs-on: ubuntu-latest
     timeout-minutes: 12      # #187: a shard takes ~2-4 min; RUN_BUDGET below fails it at 8
     strategy:
@@ -231,6 +239,8 @@ jobs:
         run: bash tools/console/tests/run.sh
   tests:
     # The one required check: a PR is mergeable when this is green.
+    # #2468: a draft run that left the game shards out reports as `tests-draft`: the required check `tests` stays missing, so nothing can merge on it.
+    name: ${{ github.event.pull_request.draft == true && needs.changes.outputs.game == 'true' && 'tests-draft' || 'tests' }}
     if: always()
     needs: [reuse, changes, shard, tools, console]
     runs-on: ubuntu-latest
@@ -247,11 +257,13 @@ jobs:
           # #845: a skipped shard is success only when `changes` said no game files; failed or cancelled always fails
           shard="${{ needs.shard.result }}"
           [ "$shard" = skipped ] && [ "${{ needs.changes.outputs.game }}" = false ] && shard=success
+          # #2468: on a draft the shards wait for `ready` (this job is then named `tests-draft`, never `tests`)
+          [ "$shard" = skipped ] && [ "${{ github.event.pull_request.draft }}" = true ] && [ "${{ needs.changes.outputs.game }}" = true ] && shard=success
           [ "$shard" = success ] || { echo "a test shard failed: ${{ needs.shard.result }} (game files changed: ${{ needs.changes.outputs.game }})"; exit 1; }
           [ "${{ needs.tools.result }}" = success ] || { echo "the tools tests failed (incl. game CI helpers, setup.ps1 dry run): ${{ needs.tools.result }}"; exit 1; }
           [ "${{ needs.console.result }}" = success ] || { echo "the console suites failed: ${{ needs.console.result }}"; exit 1; }
       - name: Record the green merged tree (PR runs only)
-        if: github.event_name == 'pull_request' && steps.checks.conclusion == 'success'
+        if: github.event_name == 'pull_request' && steps.checks.conclusion == 'success' && !(github.event.pull_request.draft == true && needs.changes.outputs.game == 'true')   # #2468: a draft run without its shards is no green tree
         env:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
