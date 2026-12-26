@@ -146,6 +146,47 @@ for err, most in (("connect ECONNREFUSED 1.2.3.4:443", 5), ("cloud down", 15)): 
 
 f = fake({**ON, "providers": {**ON["providers"], "codex": {**ON["providers"]["codex"], "enabled": False}}}); check(X.refused(f, issue, "opus", "medium", None, "cloud down") == "" and not any("in-progress" in x[2] for x in f.labels), f"refused and nobody took it: the runner goes on with the task, its label stays: {f.labels}")
 
+# #6176: normal worker starts use the configured share while Codex is behind pace.
+share = copy.deepcopy(ON)
+share["providers"]["codex"]["worker_share_pct"] = 100
+clock = __import__("time").time()
+behind = {"claude": {"pct": 30}, "codex": {"pct": 15, "at": clock, "reset": clock + 3 * 86400}}
+P.usage_now = lambda *a, **k: behind
+tried = []
+X.RUN["codex"] = lambda n, *a: (tried.append(n), DONE)[1]
+for task in (issue, {**issue, "labels": ["model:sonnet", "pack"]}):
+    f = fake(share)
+    check("opened" in X.hook(f, task, "opus", "medium", False, None).get("text", ""), "a sampled worker goes to Codex even without a grade tie")
+check(tried == [9, 9], "100% takes both suitable starts")
+for task in ({**issue, "labels": ["core", *OPUS]}, *(
+        {**issue, "body": "Files: " + path} for path in
+        (".github/workflows/tests.yml", ".claude/skills/example/SKILL.md", ".githooks/pre-commit",
+         "AGENTS.md", "tools/CLAUDE.md", "oren2/core.html"))):
+    f = fake(share)
+    check("text" not in X.hook(f, task, "opus", "medium", False, None), f"excluded task starts on Claude: {task}")
+row = C["providers"]["codex"]
+check(row["stop_pct"] == 50 and row["limit_pct"] == 60, "the configured stop and running limit stay at 50% and 60%")
+lim = codex_task.limits(types.SimpleNamespace(limits={"start_pct": row["stop_pct"], "max_pct": row["limit_pct"]}))
+check(not codex_task.check_plan("fix", 59, clock, clock, lim)
+      and "stops at 60%" in codex_task.check_plan("fix", 60, clock, clock, lim), "a Codex fix is refused at the unchanged running limit")
+for pct, reset in ((15, clock + 6 * 86400), (50, clock + 3 * 86400), (60, clock + 3 * 86400)):
+    P.usage_now = lambda *a, **k: {**behind, "codex": {**behind["codex"], "pct": pct, "reset": reset}}
+    f = fake(share)
+    check(X.hook(f, issue, "opus", "medium", False, None).get("model") == "sonnet", f"Claude starts at Codex usage {pct}% and reset {reset}")
+P.usage_now = lambda *a, **k: behind
+f = fake(share); X.begin_extra(8, f.RUNS)
+check(X.hook(f, issue, "opus", "medium", False, None).get("model") == "sonnet" and tried == [9, 9], "a busy extra slot or excluded task makes no Codex attempt")
+f = fake(share); P.note_block("codex", "local", "outage", "offline", f.RUNS)
+check(X.hook(f, issue, "opus", "medium", False, None).get("model") == "sonnet" and tried == [9, 9], "an unavailable provider makes no Codex attempt")
+X.RUN["codex"] = lambda *a: (1, "RESULT: FAILED another Codex run is going: one at a time")
+f = fake(share)
+check(X.hook(f, issue, "opus", "medium", False, None).get("model") == "sonnet" and not X.extras(f.RUNS), "a launcher refusal falls back in the same worker start")
+share["providers"]["codex"]["worker_share_pct"] = row["worker_share_pct"]
+X.RUN["codex"] = lambda *a: DONE
+sample = [n for n in range(1, 101) if "opened" in X.hook(fake(share), {**issue, "number": n}, "opus", "medium", False, None).get("text", "")]
+check(15 <= len(sample) <= 35, f"25% routes a share of suitable starts: {len(sample)}")
+P.usage_now = lambda *a, **k: {"claude": {"pct": 30}, "codex": {"pct": 0}}
+
 # #5098: a dead extra run is freed; the watchdog's check; the start label
 import time as _t
 class Lock:
@@ -178,7 +219,7 @@ X.RUN["codex"] = lambda *a: DONE
 f = fake({"providers": None, "role_routing": {"worker": "router"}}); check(X.hook(f, issue, "opus", "medium", False, None) == {} or f.said, "a broken table never loses the task")
 
 plan = {"model": "opus", "effort": "high", "light": False}
-for cfg in (C, ON):
+for cfg in (C, ON, share):
     f = fake(cfg); check(X.review(f, 9, plan) == plan and X.tester(f, 9, "sonnet") == "sonnet", "review stays Opus high, the tester Sonnet")
     X.note_review(f, 9, plan); rec = P.record(9, f.RUNS); check(rec["reviewers"][0]["model"] == "opus" and rec["tester"]["model"] == "sonnet", f"reviewer and tester in the record: {rec}")
 P.usage_now = real_usage; X.RUN.update(real_run)
