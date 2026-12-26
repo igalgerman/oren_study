@@ -7,7 +7,7 @@ merged tree of every PR. Only undefined names fail; every other pyflakes finding
 pyflakes is pinned in .github/workflows/tests.yml; there NAMES_CHECK_REQUIRED=1, so a missing pyflakes fails. Elsewhere
 (the owner's PC, the nightly run) a missing pyflakes skips.
 """
-import glob, os, tempfile, unittest
+import glob, os, subprocess, sys, tempfile, unittest
 
 try:
     from pyflakes import api, messages
@@ -49,6 +49,8 @@ def check(files_to_write):
 
 @unittest.skipUnless(HAVE_PYFLAKES or REQUIRED, "pyflakes is not installed")
 class NamesCheck(unittest.TestCase):
+    def setUp(self): self.assertTrue(HAVE_PYFLAKES, "pyflakes is not installed, and NAMES_CHECK_REQUIRED=1 needs it")
+
     def test_removed_but_used_name_fails(self):
         found = check({"a.py": "def run():\n    return removed_helper()\n"})
         self.assertEqual(len(found), 1, found)
@@ -63,6 +65,15 @@ class NamesCheck(unittest.TestCase):
 
     def test_a_file_that_cannot_be_parsed_fails(self):
         self.assertEqual(len(check({"a.py": "def (:\n"})), 1)
+
+    def test_required_but_missing_pyflakes_says_so(self):      # (#5260)
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "pyflakes.py"), "w", encoding="utf-8") as f: f.write("raise ImportError\n")
+            p = subprocess.run([sys.executable, os.path.abspath(__file__), "NamesCheck.test_other_findings_pass"], capture_output=True, text=True, encoding="utf-8",
+                               env={**os.environ, "PYTHONPATH": d, "NAMES_CHECK_REQUIRED": "1"})
+        self.assertEqual(p.returncode, 1, p.stderr)
+        self.assertIn("pyflakes is not installed", p.stderr)
+        self.assertNotIn("NameError", p.stderr)
 
     def test_the_tool_files(self):
         found = undefined_names(os.path.join(ROOT, "tools"))
