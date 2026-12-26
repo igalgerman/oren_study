@@ -164,6 +164,10 @@ HOLD_FROM = 1798329600   # #6245: 27 Dec 2026 02:00 Israel (00:00 UTC), when Clo
 def hold(pr, now):
     """#6245 (owner): why the tester of PR pr must not start now ('' = it may): from HOLD_FROM nobody plays a Cloudflare preview. preview_url is the site the
     tester would get, so the hold ends by itself when the local preview (PR 6173) is on main. Switch: hygiene flag `tester-hold`."""
+    from d1_meter_tick import cf_tests_resume_at
+    if cf_tests_resume_at(now=now):      # #6247: 80 percent of the daily requests used, no flag turns this off
+        return ("Runner: this PR waits for its test: the factory's Cloudflare tests are stopped, 80 percent of the daily request limit is used. "
+                "The test starts by itself after 00:00 UTC (#6247).")
     if now < HOLD_FROM or ".pages.dev" not in preview_url(pr) or not hygiene_flags.on("tester-hold"): return ""
     return ("Runner: this PR waits for its test: tests on Cloudflare previews are paused so the live game does not run out of its daily limit (#6245). "
             "The test starts by itself once the local preview (PR 6173) is on main.")

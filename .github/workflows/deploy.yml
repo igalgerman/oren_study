@@ -122,6 +122,12 @@ jobs:
         run: python3 oren2/ci/deploy_ci.py smoke "${{ steps.report.outputs.url }}" https://oren-game.pages.dev
       # #618: the fixed regression tour of the core experience on production (oren2/ci/tour.js, real browser, desktop + phone).
       # It never fails this job (the site is live already): a fail -> the `deploy-tour` status; the watchdog opens a P0 bug (+ undo when the previous tour passed).
+      - name: Cloudflare quota stop (#6247, no tour and no screen walk until the reset)
+        id: quota
+        if: steps.guard.outputs.current == 'true'
+        env:
+          STOP_UNTIL: ${{ vars.CF_TESTS_STOP_UNTIL }}
+        run: if [ "$(date +%s)" -lt "${STOP_UNTIL:-0}" ]; then echo paused=true >> "$GITHUB_OUTPUT"; fi
       - name: Previous tour result
         if: steps.guard.outputs.current == 'true'
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
@@ -135,7 +141,7 @@ jobs:
           node-version: 22
       - name: Regression tour on production
         id: tour
-        if: steps.guard.outputs.current == 'true'
+        if: steps.guard.outputs.current == 'true' && steps.quota.outputs.paused != 'true'
         timeout-minutes: 20
         run: |
           echo "prev=$(cat ~/.tour/last 2>/dev/null)" >> "$GITHUB_OUTPUT"
@@ -154,7 +160,7 @@ jobs:
       # status `game-screens` (`PASS` or `FAIL id,id`) on the deployed sha, which the game-health engine reads (tools/game_health.py S5 / C3).
       - name: Every screen on production
         id: screens
-        if: steps.guard.outputs.current == 'true'
+        if: steps.guard.outputs.current == 'true' && steps.quota.outputs.paused != 'true'
         timeout-minutes: 10
         continue-on-error: true   # a slow or stuck walk never turns `deploy` red (no false 'Deploy failed' P0)
         run: |

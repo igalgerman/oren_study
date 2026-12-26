@@ -118,7 +118,9 @@ def after_merge_step(issues):
         n = i["number"]
         try:
             with R.FileLock(f"issue-{n}"):
-                live = R.live_proof_retry() if R.merged_is_game(n) else None
+                game = R.merged_is_game(n)
+                if game and __import__("d1_meter_tick").cf_tests_resume_at(): continue      # #6247: its live check waits for the reset; never sleep under the house lock
+                live = R.live_proof_retry() if game else None
                 closed = R.finish_issue(n, f"Merged outside a runner run; the after-merge step ran by itself (#5562).{R.merged_proof(n)}", live=live)
                 if closed: R.starts.end_run(n)
                 R.log_line(f"{R.now()} #{n}: after-merge step (merged outside a run): " + ("closed" if closed else "not closed, see the issue"))

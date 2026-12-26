@@ -7,7 +7,7 @@ import json, sys
 def _R(): return sys.modules["runner"]
 
 __all__ = ['TESTS_HOLD_ALARM_S', 'TESTS_HOLD_RECHECK_S', 'tests_wait', 'ci_queue', 'held_tests',
-           'TesterHeld', 'tester_check', 'tester_told', 'tester_wait', 'held_tester', 'test_held', '_held_file']
+           'TesterHeld', 'tester_check', 'tester_told', 'tester_wait', 'held_tester', 'test_held', '_held_file', 'wait_for_cf_tests']
 
 TESTS_HOLD_ALARM_S = 3 * 3600      # checks still not done after this long: one alarm
 TESTS_HOLD_RECHECK_S = 60          # several start checks of one pass share one live read
@@ -64,6 +64,17 @@ def held_tests(n, info):
         R.log_line(msg); R.tell_orchestrator(msg)
     f.write_text(json.dumps(h), encoding="utf-8")
     return True
+
+def wait_for_cf_tests(smoke):
+    """#6247: a live check waits for the daily Cloudflare reset (no result is made up meanwhile), with one log line. -> smoke."""
+    R = _R()
+    from d1_meter_tick import cf_tests_resume_at
+    told = False
+    while smoke and (reset := cf_tests_resume_at(now=(current := R.time.time()))) is not None:
+        if not told: R.log_line(f"{R.now()} live check waits: Cloudflare tests are stopped until {R.time.strftime('%Y-%m-%d %H:%M', R.time.gmtime(reset))} UTC (#6247)")
+        told = True
+        R.time.sleep(min(60, reset - current))
+    return smoke
 
 class TesterHeld(Exception):
     """#6245: the tester of PR `pr` may not start now: a wait (tester_wait), never a block, a fail or a pass."""

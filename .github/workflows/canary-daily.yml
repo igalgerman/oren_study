@@ -8,7 +8,19 @@ on:
 permissions:
   contents: read
 jobs:
+  quota:   # #6247: from 80 percent of the daily Cloudflare requests until the reset this run is skipped (never a pass or a fail)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      paused: ${{ steps.q.outputs.paused }}
+    steps:
+      - id: q
+        env:
+          STOP_UNTIL: ${{ vars.CF_TESTS_STOP_UNTIL }}
+        run: if [ "$(date +%s)" -lt "${STOP_UNTIL:-0}" ]; then echo paused=true >> "$GITHUB_OUTPUT"; fi
   canary:
+    needs: quota
+    if: needs.quota.outputs.paused != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

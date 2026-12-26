@@ -1761,8 +1761,8 @@ def live_proof(base="https://oren-game.pages.dev"):
     """#744: the automatic live check, run by the runner itself after the deploy (never the owner). -> (ok, line):
     ok True = `LIVE: ...` seen on production; ok False = a check failed (the issue stays open, back to a worker);
     ok None = could not run (#1343: the issue stays open; live_proof_retry tries again, then finish_issue alarms the orchestrator). The None line never starts with `LIVE:`."""
+    smoke = wait_for_cf_tests(game_tree_file("oren2/ci/deploy_ci.py"))      # #6247: no live check while the factory's tests are stopped
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    smoke = game_tree_file("oren2/ci/deploy_ci.py")
     if not smoke: return None, f"LIVE check could not run ({day}): the game tree is not in this checkout and `game_checkout` is not set"
     try:
         rc, out = run([sys.executable, str(smoke), "smoke", base], timeout=300)
