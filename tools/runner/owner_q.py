@@ -1026,7 +1026,7 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
         # #4597: hold for the ONE daily round; a held card stays in pending (never '' / 'already posted'); flush_pending releases it at the round hour
         if old is None and (url := _add_if_open(window, question, gates, gh)): return url      # #5721: an open card of the topic takes it now, no round wait
         if old is None:
-            pend = s.get("pending", []) + [{"window": window, "question": question, "tail": tail[-1500:], "gates": list(gates), "tries": 0, "alarmed": False, "held_until_round": True}]      # no "he": post() translates it on release
+            pend = s.get("pending", []) + [{"window": window, "question": question, "tail": tail[-1500:], "gates": list(gates), "tries": 0, "alarmed": False, "held_until_round": True, "held_at": time.time() if now is None else now}]      # no "he": post() translates it on release
             s["pending"] = _cap_pending(pend); _save(s)
         return Held(f"held for the {_round_hour():02d}:00 round")
     if old and "he" in old: he = old["he"]
@@ -1264,6 +1264,12 @@ def _add_to_open(card, question, he, key, window="", gates=()):
     if len(more) > 300: s["more"] = dict(list(more.items())[-300:])
     _save(s)
     _count_card(window, question, key, gates)   # #5723: an added question is an ask too
+
+def held_issues(now=None):
+    """#5953: the issues whose card or question exists and waits for its daily round (owner_auto.round_held): its own issue and every issue it gates."""
+    import owner_auto
+    held = [p for p in _state().get("pending", []) if owner_auto.round_held(p, time.time() if now is None else now)]
+    return {int(ref[1:]) for p in held if (ref := issue_ref(p["window"]))} | {int(g) for p in held for g in p.get("gates") or ()}
 
 def _add_if_open(window, question, gates, gh=None):
     """#5721: -> the url of the open card of this topic after the question was added to it, else '' (also when GitHub cannot be read now)."""
