@@ -132,10 +132,11 @@ def pace(c, usage, provider, now):
     gone = min(1.0, max(0.0, 1 - (reset - now) / (7 * 86400))) if reset else 0.0
     return (u.get("pct") or 0) / target - gone
 
-def pick(c, role, labels, st, usage, now, live=None, avoid="", skip=()):
+def pick(c, role, labels, st, usage, now, live=None, avoid="", skip=(), floor=0):
     """Pure -> {provider, mode, model, effort, grade, need, tier, weaker} or None (nothing fits: wait). avoid = the implementer's provider: a reviewer takes
-    another provider whenever one is good enough. A provider:<x> label goes first while that provider can work."""
-    tier, need = need_of(labels, c)
+    another provider whenever one is good enough. A provider:<x> label goes first while that provider can work.
+    floor (#6174) = the grade it must have whatever the labels ask: that of the Claude model whose review or test it takes over."""
+    tier, need = need_of(labels, c); need = max(need, floor)
     pool = usable(c, st, usage, role, now, live, skip)
     pins = {l[9:] for l in labels or () if l.startswith("provider:")}
     def best(floor, among):
@@ -239,14 +240,14 @@ def board_why(c, st, name, now, runs=None):
         if b and b.get("kind") in WHY_HE: return WHY_HE[b["kind"]]
     return ""
 
-def choose(n, role, labels, c=None, runs=None, now=None, usage=None, alarm=None, avoid="", after=None, skip=(), quiet=False):
+def choose(n, role, labels, c=None, runs=None, now=None, usage=None, alarm=None, avoid="", after=None, skip=(), quiet=False, floor=0):
     """The live pick: reads state and usage, writes the move line and the one alarm. after = the entry that was just blocked (note_block first).
     skip = providers that failed on THIS task. -> the entry, or None = nothing fits: the task waits (one alarm until something fits again; a provider that is
     only busy with another task is no alarm). quiet (#5098) = nothing fits is no news: another way takes the task."""
     c = c or cfg(); now = time.time() if now is None else now
     usage = usage or usage_now(runs, now)
     closed = gated(c, runs, now)
-    e = pick(c, role, labels, state(runs), usage, now, _load(Path(runs or RUNS) / "grades.json", {}), avoid, {*skip, *closed})
+    e = pick(c, role, labels, state(runs), usage, now, _load(Path(runs or RUNS) / "grades.json", {}), avoid, {*skip, *closed}, floor)
     st = state(runs)
     bad = unready(c)
     if bad != (st.get("unready") or []):

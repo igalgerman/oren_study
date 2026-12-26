@@ -12,9 +12,9 @@ S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)
 if os.name == "nt": print("skipped: the script runs on the Linux server"); sys.exit(0)
 
 class Box:
-    def __init__(self, check_rc=0):
+    def __init__(self, check_rc=0, tools_rc=0):
         self.root = Path(tempfile.mkdtemp()); self.calls, self.users, self.pkgs, self.group = [], {"factory": ("1002", "/home/factory")}, {"gh"}, False
-        self.check_rc, self.logged, self.routed, self.member = check_rc, False, False, set()
+        self.check_rc, self.tools_rc, self.logged, self.routed, self.member = check_rc, tools_rc, False, [], set()
         for d in (f"home/factory/{S.private()}", "home/factory/.claude", "home/factory/.ssh", "home/factory/.local/lib/node_modules/@openai/codex", "etc/apparmor.d",
                   "var/lib/systemd/linger", "proc/77"): (self.root / d).mkdir(parents=True)
         (self.root / "home/factory/.ssh/authorized_keys").write_text("ssh-ed25519 x")
@@ -35,14 +35,18 @@ class Box:
         if a[0] == "useradd": self.users[a[-1]] = ("1003", f"/home/{a[-1]}")
         if a[0] == "usermod": self.member.add(a[-1])
         if a[0] == "install" and "-d" in a: Path(a[-1]).mkdir(parents=True, exist_ok=True)
+        if a[0] == "npm": p = Path(a[a.index("--prefix") + 1]) / "node_modules/playwright"; p.mkdir(parents=True, exist_ok=True); (p / "package.json").write_text(json.dumps({"version": a[-1].split("@")[1]}))
+        if a[0] == "env" and a[-1] == "chromium": Path(a[1].split("=")[1], "chromium-1").mkdir(parents=True, exist_ok=True)
         if a[0] == "systemctl" and a[1] == "show": return 0, "77\n"
         if a[0] == "runuser":
             if "status" in a: return (0 if self.logged else 1), ""
             if a[-1] == "login": self.logged = True
             if a[-1] == "check": return self.check_rc, ""
+            if a[-1] == "tools": return self.tools_rc, "PASS git\n" + ("PASS browser" if self.tools_rc == 0 else "FAIL browser: no libnss3")
             if any(x.endswith("5061_role_routing.py") for x in a):
-                if a[-1] == "--check": return 0, "Already done (x)" if self.routed else "CHECK: would"
-                self.routed = a[-1] != "--off"
+                on = [x for x in a[a.index("--on") + 1:] if x != "--check"] if "--on" in a else []
+                if a[-1] == "--check": return 0, "Already done (x)" if self.routed == on else "CHECK: would"
+                self.routed = on
         return 0, ""
 
     def get(self, v, m):
@@ -60,7 +64,7 @@ class Box:
 b = Box(); before = b.files()
 rc, out = b.go("--check"); assert rc == 0 and "WOULD" in out and "CHECK only" in out, out
 assert b.files() == before and not b.users.get("codex") and not (b.root / "srv").exists(), b.files()
-assert not any(c[0] in ("apt-get", "useradd", "usermod", "groupadd", "install", "chown", "apparmor_parser", "visudo") or c[:2] == ["systemctl", "restart"] for c in b.calls), b.calls
+assert not any(c[0] in ("npm", "env", "chmod", "apt-get", "useradd", "usermod", "groupadd", "install", "chown", "apparmor_parser", "visudo") or c[:2] == ["systemctl", "restart"] for c in b.calls), b.calls
 
 # a failing launcher check: no codex.json, the router is not touched, no restart
 b = Box(check_rc=1); rc, out = b.go(); priv = b.root / "home/factory" / S.private()
@@ -78,6 +82,13 @@ assert all(["chown", "factory:factory", str(f)] in b.calls for f in (exe, host))
 assert (b.root / S.SUDOERS).read_text() == S.RULE
 assert (b.root / S.PROFILE).read_text() == S.OWN_PROFILE and b.routed and b.logged and (b.root / "srv/codex-work/ws").is_dir()
 assert b.calls[-1] == ["systemctl", "restart", "user@1002.service"], b.calls[-1]
+# #6174 the browser of a tester run: pinned, no install scripts, root's and readable by all, proved as the Codex user before the testers go to the router
+web = str(b.root / "opt/codex-browser")
+assert ["npm", "install", "--prefix", web, "--ignore-scripts", "--no-audit", "--no-fund", "playwright@1.63.0"] in b.calls and ["chmod", "-R", "a+rX", web] in b.calls, b.calls
+assert any(c[0] == "env" and c[1] == f"PLAYWRIGHT_BROWSERS_PATH={web}/browsers" and c[-3:] == ["install", "--with-deps", "chromium"] for c in b.calls), b.calls
+at = lambda word: next(i for i, c in enumerate(b.calls) if word in c)
+assert b.routed == ["worker", "reviewer", "tester"] and at("check") < at("npm") < at("tools") < at("--on"), b.routed
+assert {"browser", "done"} <= set(json.loads((b.root / S.STATE).read_text())), "both cards can close"
 
 # a second run: nothing to do
 (b.root / "proc/77/status").write_text("Groups:\t1002 990\n"); n = len(b.calls)
@@ -111,6 +122,16 @@ v, got = S.fetch(None, "x86_64", web); assert v == "0.180.0" and got == {"codex"
 assert all("/rust-v0.180.0/" in u for u in asked[1:]) and len(asked) == 3, asked
 try: S.fetch("0.180.0", "x86_64", lambda url: tgz("codex-x86_64-unknown-linux-musl")); assert False, "a release without the host was taken"
 except S.Failed as e: assert "codex-code-mode-host" in str(e), e
+
+# #6174 a server that was set up before (workers only): the same command adds only the browser and the roles
+shutil.rmtree(b.root / "opt/codex-browser"); st = json.loads((b.root / S.STATE).read_text()); st.pop("browser"); (b.root / S.STATE).write_text(json.dumps(st)); b.routed = ["worker"]
+rc, out = b.go("--check"); assert rc == 0 and out.count("WOULD") == 2 and "Chromium" in out and "reviewer" in out and b.routed == ["worker"] and not (b.root / "opt/codex-browser").exists(), out
+rc, out = b.go(); assert rc == 0 and out.count("CHANGED") == 2 and b.routed == ["worker", "reviewer", "tester"], out
+rc, out = b.go(); assert rc == 0 and "Already done" in out, out
+# a browser that does not work: said, reviews go on, testers stay with Claude, its card stays open; the next run tries again
+c = Box(tools_rc=1); rc, out = c.go(); st = json.loads((c.root / S.STATE).read_text())
+assert rc == 1 and "FAIL browser" in out and "tester runs stay with Claude" in out and c.routed == ["worker", "reviewer"] and "done" in st and "browser" not in st, out
+c.tools_rc = 0; rc, out = c.go(); assert rc == 0 and c.routed == ["worker", "reviewer", "tester"], out
 
 # --undo
 (b.root / "srv/codex-work").chmod(0o2770)

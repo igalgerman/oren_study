@@ -591,5 +591,17 @@
   ],
   "check": "codex-set-up",
   "kind": "step"
+ },
+ {
+  "slug": "codex-review-test-6174",
+  "project": "infra",
+  "issue": 6174,
+  "title_he": "לתת ל-Codex בשרת גם לבדוק קוד ולשחק במשחק (להתקין לו דפדפן)",
+  "steps_he": [
+   "להדביק ב-PowerShell וללחוץ Enter: ssh -t root@factory python3 -B ~factory/factory/a/tools/owner_scripts/5755_codex_server.py",
+   "בסוף כתוב ALL PASSED והכרטיס נסגר לבד; אם כתוב FAILED, לשלוח את השורות ל-inspector"
+  ],
+  "check": "codex-set-up:browser",
+  "kind": "step"
  }
 ]

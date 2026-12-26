@@ -2,12 +2,13 @@
 """#3742 (#4087) Codex runs as a separate, non-admin Windows user: the launcher. Nobody types a password: the owner's setup script (private,
 not in this repo) stored it in the owner's credential store; CredReadW reads it, CreateProcessWithLogonW starts the program with it and a
 NULL environment block (nothing of the factory, no token, is inherited). The password is in no argument, file, log or error text.
-Usage: python3 tools/runner/codex_launch.py login | logout | check      (run: tools/runner/codex_task.py)
+Usage: python3 tools/runner/codex_launch.py login | logout | check | tools      (run: tools/runner/codex_task.py)
   login   device-code login as the Codex user (the owner finishes it in the browser; no plan usage, not a Codex run)
   logout  removes that login (before the user is deleted)
   check   PASS or FAIL only: the process runs as that user, its login works, the private folders and every other folder at the top of
           the system drive are closed to it, its sandbox writes in its work folder. Which check failed is in
           <private home>/codex_check.log. No model call, no plan usage.
+  tools   #6174 Linux: git, Node, the browser and the preview site, as that user: one PASS or FAIL line each. A tester run needs them. No model call.
 The started program is fenced in a job: no clipboard, no handles of other windows, ended with its children when the start ends.
 Settings: <private home>/codex.json (never in the repo): {user, credential, codex (full path of codex.exe), work (folder), sandbox,
   deny [folders and files the Codex user must not read], disable [extra Codex feature switches], python (full path of python.exe inside the work
@@ -271,6 +272,30 @@ def linux_checks(cfg, system):
     finally: shutil.rmtree(probe, ignore_errors=True)
     return [*out, install_rules(cfg, system)]
 
+# #6174 what a tester run needs beside a worker's things. The owner script 5755 installs Playwright and its Chromium in this folder (root's, readable by all)
+BROWSER_DIR, SITE = "/opt/codex-browser", "https://oren-game.pages.dev"
+NET = "sandbox_workspace_write.network_access=true"      # the tester's sandbox only: it plays the PR's preview site
+BROWSER_ENV = {"NODE_PATH": f"{BROWSER_DIR}/node_modules", "PLAYWRIGHT_BROWSERS_PATH": f"{BROWSER_DIR}/browsers"}
+BROWSE = ("(async () => { const b = await require('playwright').chromium.launch(); const p = await b.newPage(); await p.setContent('<b id=x>42</b>'); "
+          "console.log('browser ' + await p.textContent('#x')); await b.close(); console.log('site ' + (await fetch(process.argv[1])).status); })()"
+          ".catch(e => { console.error(String(e).slice(0, 300)); process.exit(1); })")
+
+def tools(cfg, system):
+    """#6174 -> [(piece, ok, detail)] as the Codex user. The browser starts inside Codex's own sandbox, as in a run."""
+    if not cfg.get("linux"): return [("browser", False, "tester runs need a Linux machine")]
+    out = []
+    def go(line, cwd=None):
+        rc, so, se, late = launch(cfg, system, line, line[0], cwd=cwd, timeout=CHECK_S)
+        return (rc if not late else -1), so, (se or so).strip()[-300:]
+    rc, so, said = go(["git", "--version"]); out.append(("git", rc == 0, said))
+    rc, so, said = go(["node", "--version"]); v = re.match(r"v(\d+)\.", so); out.append(("node", rc == 0 and bool(v) and int(v[1]) >= 22, said))
+    probe = Path(cfg["work"]) / "ws" / "probe-tools"
+    shutil.rmtree(probe, ignore_errors=True); probe.mkdir(parents=True)
+    try: rc, so, said = go([cfg["codex"], "sandbox", "-c", "sandbox_mode=workspace-write", "-c", NET, "--", "/usr/bin/env", *(f"{k}={v}" for k, v in BROWSER_ENV.items()), "node", "-e", BROWSE, SITE], probe)
+    finally: shutil.rmtree(probe, ignore_errors=True)
+    lines = so.splitlines()
+    return [*out, ("browser", "browser 42" in lines, said), ("preview site", "site 200" in lines, said)]
+
 def install_rules(cfg, system):
     """#5061 -> (name, ok, detail): the hard-stop rules (codex_task.RULES) in the Codex user's own ~/.codex/rules, written again before every run and
     compared. There, not in the task folder: a task cannot write outside its folder, so it cannot change them."""
@@ -508,7 +533,7 @@ def here(os_name=None):
 
 def main(argv=None, system=None, settings=None, say=print):
     ap = argparse.ArgumentParser(prog="codex_launch.py", description=__doc__.splitlines()[0], allow_abbrev=False)
-    ap.add_argument("mode", choices=("login", "logout", "check"))
+    ap.add_argument("mode", choices=("login", "logout", "check", "tools"))
     a = ap.parse_args(argv)
     system = system or here()
     try:
@@ -516,6 +541,10 @@ def main(argv=None, system=None, settings=None, say=print):
         with one_at_a_time(system):
             if a.mode == "login": return 0 if login(cfg, system, say) == 0 else 1
             if a.mode == "logout": return 0 if logout(cfg, system) == 0 else 1
+            if a.mode == "tools":
+                rows = tools(cfg, system)
+                for n, ok, d in rows: say(f"PASS {n}" if ok else f"FAIL {n}: {' '.join(d.split())}")
+                return 0 if all(ok for _, ok, _ in rows) else 1
             got = checks(cfg, system)
             bad = [f"{n}: {d}" for n, ok, d in got if not ok]
             with contextlib.suppress(OSError):

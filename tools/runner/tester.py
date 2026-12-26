@@ -99,23 +99,27 @@ def model_for(level):
 def session_name(n): return f"test-{n}"
 def preview_url(pr): return f"https://pr-{pr}.oren-game.pages.dev"   # .github/workflows/preview.yml deploys branch pr-<n>
 
-def prompt(n, pr, level, url, repo=None):
-    repo = repo or remote.repos.pr_repo()          # #792: the PR may be in GAME
+def play(level, url):
+    """What a tester does on the preview, the same for every tester (a cloud session, or Codex #6174)."""
     two = ("This is T3: use two browsers at once, the kid on the laptop (1366x768) and the parent on the phone (390x844), "
            "same test family, and play every kid <-> parent step across them. " if level == "T3" else "")
     tour = "".join(f"\n  {i}. {t}" for i, t in enumerate(TOUR, 1))
+    return (f"Always open the game as {url}/?auto=1 (#1604: the mark that keeps tester sessions out of the play log numbers). "
+            "With Playwright (require('playwright'), chromium.launch()) in a real browser, at desktop 1366x768 AND phone 390x844: "
+            "play your scenarios and the changed flows like the kid (6-7, taps, no reading) and like the parent. " + two +
+            "Use a throwaway test family code, never a real family. Then the fixed regression tour of the core experience: first the scripted "
+            f"part, `node oren2/ci/tour.js {url}` (the same tour runs on production after deploy), then play it yourself:" + tour +   # game-tree-ok (#1378): prompt text for a session that starts in the GAME checkout
+            "\nFit check (on the changed screens and the tour): " + "; ".join(FIT))
+
+def prompt(n, pr, level, url, repo=None):
+    repo = repo or remote.repos.pr_repo()          # #792: the PR may be in GAME
     return (f"You are the Tester (#618) for PR #{pr} (issue #{n}) in {repo}, unattended in a cloud session. Change NO files in the repo, "
             f"push nothing. Read CLAUDE.md. Test level {level}. "
             f"Scenarios first (#5906): from the issue (`python3 tools/runner/view.py issue {n}` (trusted authors only)) read only the issue's `## Acceptance` list "
             "(plus Acceptance points the owner added in the issue comments) and write 3-5 scenarios (steps + expected result) to a file in your scratch dir. "
             "At least one scenario is a case the Acceptance list does not name. Until they are written do not open the PR: no diff, PR body, comments, branch or preview. "
             f"Only after that, open the PR: the rest of the issue and the diff (`gh pr diff {pr} --repo {repo}`). Do not drop or soften a scenario because of the code. "
-            f"The PR's preview site is {url} (wait up to 10 min for it to answer with this PR's build). Always open the game as {url}/?auto=1 (#1604: the mark that keeps tester sessions out of the play log numbers). "
-            "With Playwright (require('playwright'), chromium.launch()) in a real browser, at desktop 1366x768 AND phone 390x844: "
-            "play your scenarios and the changed flows like the kid (6-7, taps, no reading) and like the parent. " + two +
-            "Use a throwaway test family code, never a real family. Then the fixed regression tour of the core experience: first the scripted "
-            f"part, `node oren2/ci/tour.js {url}` (the same tour runs on production after deploy), then play it yourself:" + tour +   # game-tree-ok (#1378): prompt text for a session that starts in the GAME checkout
-            "\nFit check (on the changed screens and the tour): " + "; ".join(FIT) + " (list the open PRs with "
+            f"The PR's preview site is {url} (wait up to 10 min for it to answer with this PR's build). " + play(level, url) + " (list the open PRs with "
             f"`gh pr list --repo {repo}` and look for one on the same screen). Fit issues are FAIL only for wrong behaviour; "
             "polish goes as a note to the rolling 'Polish backlog' issue of the lane. "
             f"Right when you start playing, post a one-line PR comment `STATUS: <what you are testing>` (`gh pr comment {pr} --repo {repo} --body \"STATUS: ...\"`), and another if the runner asks for one: it is how the runner sees you are alive (#1396). "
