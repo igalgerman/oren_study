@@ -66,6 +66,7 @@ import ai_observer, dot_answerer, game_health_weekly, game_retro, gov_agent, gro
 SHIPPED = localcfg.load_file(HERE / "config.toml"); ROWS = {"approver", "groomer", "checkers"}
 localcfg.load = lambda *a: {**SHIPPED, "role_routing": {**SHIPPED["role_routing"], **LOCAL}}; LOCAL = {}
 L.set_up = lambda *a: True; pcload.codex_block = lambda *a, **k: ""; placement.why_not = lambda *a, **k: ""      # a machine with Codex, not busy
+HOLD = []; L.hard_stops = lambda *a, **k: list(HOLD)      # its hard stops hold (test_codex_linux.py runs the real check)
 def lines(): return [(e["detail"]["from"], e["detail"]["to"], e["detail"].get("why"), e["detail"]["role"]) for e in FJ.read(runs=P.RUNS, event="provider_moved")]
 def moved(): return lines()[SEEN[0]:]      # since the last fresh()
 SEEN = [0]
@@ -191,6 +192,13 @@ for what, out, rc, why in (("its plan line", "RESULT: LIMIT the plan week reache
     kid(out, rc); a = codex(); check(a[:2] == (True, "from claude") and moved() == [("codex", "claude", why, "approver")] and list(blocks()) == ([] if why == "task" else ["codex/local"]), f"Codex: {what}: Claude answers: {a} {moved()} {blocks()}")
 for what, k, why in (("private data", {"private": True}, "private"), ("the factory's commands", {"needs": "commands"}, "task"), ("a short time limit", {"timeout": 60}, "task")):
     kid(DONE); a = codex("checkers", **k); check(a.by == "claude" and not kids and moved() == [("codex", "claude", why, "checkers")] and blocks() == {}, f"Codex and {what}: never started: {a} {moved()}")
+
+# #6182: a harness whose hard stops do not hold is never started for a one-shot call either
+told = []; R.tell_orchestrator = told.append; HOLD[:] = ["closed 1"]
+kid(DONE); a = codex(); b = codex()
+check(a[:2] == b[:2] == (True, "from claude") and not kids and moved()[0] == ("codex", "claude", "unsafe", "approver") and list(blocks()) == ["codex/local"], f"a failing hard stop: Codex is not started, Claude answers: {a} {moved()} {blocks()}")
+check(len(told) == 1 and "closed 1" in told[0], f"one alarm: {told}")
+HOLD.clear(); kid(DONE); a = codex(); check(a.by == "codex" and not P.state().get("unsafe"), f"once it holds again Codex answers: {a}")
 
 # ---------------------------------------------------------------- 4. a gate passes on a whole answer only, whoever gave it. Every reply below carries a full approval
 YES = "VERDICT: APPROVE fine"; CONF = "CONFIRM r0"

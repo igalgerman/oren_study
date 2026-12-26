@@ -44,12 +44,25 @@ def pick(c, step, tool, m, e, model, effort, runs, now):
     need = P.grade_of(c, f"{model}.{effort}", live) or 0
     return min([x for x in pool if x["grade"] >= need] or [max(pool, key=lambda x: x["grade"])], key=lambda x: x["grade"]), ""
 
-def run(tool, prompt, *, private, **call):
+def gate(tool, runs):
+    """#6182: a one-shot call is a start too -> (kind, why) = the harness is not started, None = its hard stops hold."""
+    import safety_box
+    try: bad = "; ".join(HN.unsafe(tool))
+    except safety_box.Busy as e: return "busy", str(e)
+    PR.note_unsafe(tool, bad, runs, _tell)
+    return ("unsafe", bad) if bad else None
+
+def _tell(text):
+    import runner
+    runner.tell_orchestrator(text)
+
+def run(tool, prompt, *, private, runs=None, **call):
     """The one place a harness gets a prompt -> (kind, text, tokens, detail), kind as in harness.py `ask`. Private data goes only to a harness marked safe for it, the backup too;
     a prompt with a private name in it is private whatever the step says."""
     if HN.ADAPTERS[tool].get("private_ok") is not True:
         import scrub
         if private or scrub.scrub_all(prompt) != prompt: return "private", f"{tool} may not see private data", 0, ""
+    if tool != HN.BACKUP and (held := gate(tool, runs)): return (*held, 0, "")
     kind, text, tokens, detail = HN.call(tool, "ask", prompt, **call)
     return (kind, text, tokens, detail) if kind != "ok" or (text or "").strip() else ("task", EMPTY, tokens, "")
 
@@ -66,7 +79,7 @@ def ask(prompt, *, step, entity, model, effort, private, needs="text", flags=(),
         try:
             x, why = pick(c, step, tool, m, e, model, effort, runs, now)
             if x:
-                kind, text, tokens, detail = run(tool, prompt, model=x["model"], effort=x["effort"], c=c, step=step, **call)
+                kind, text, tokens, detail = run(tool, prompt, model=x["model"], effort=x["effort"], c=c, step=step, runs=runs, **call)
                 if kind == "ok": P.clear_block(tool, x["mode"], runs); return Answer(True, text, tokens, tool)
                 if kind in P.BLOCK_MIN: P.note_block(tool, x["mode"], kind, text, runs, now)
                 why = kind

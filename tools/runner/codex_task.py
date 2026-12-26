@@ -9,21 +9,18 @@ in its own worktree: copy back, push checks (protected files, the name guard, kn
 command through .claude/hooks/guard.py), PR, then the same cloud review as every PR; merge.yml merges as for any other. Nothing from the
 task folder is ever executed by the factory, and its git hooks are off.
 The rules have one source: AGENTS.md and .agents/skills are written into the copy from CLAUDE.md and .claude/skills, never committed."""
-import argparse, contextlib, hashlib, json, os, re, shlex, shutil, subprocess, sys, tempfile, threading, time
+import argparse, contextlib, hashlib, json, os, re, shutil, sys, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(ROOT / "tools")); sys.path.insert(0, str(ROOT / ".claude" / "hooks"))
 import no_lane as NL, pr_rest
-import codex_launch as L, gitid, guard, run_facts, scrub
+import codex_launch as L, gitid, run_facts, safety_box as B, scrub
+from safety_box import NO_HOOKS, guarded as _sh, leaks, secret_values
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
-NO_WRITE_DIRS = (".github/", ".githooks/", ".claude/")          # they act before a review can: Codex never changes them
-NO_WRITE_NAMES = ("claude.md", "agents.md")                     # rules: agents propose, the owner applies
-SKIP_DIRS = {".agents", ".codex", "__pycache__", ".pytest_cache", "node_modules"}      # generated or junk: never copied back
 TEMP_DIR = ".codex-tmp"
-NO_HOOKS = ["git", "-c", "core.hooksPath=" + os.devnull]        # a hook would run a script of the worktree, which Codex wrote
 RESULT_RE = re.compile(r"^\s*RESULT:\s*(DONE|FAILED)\b(.*)$", re.M)
 QUESTION_RE = re.compile(r"^\s*QUESTION:\s*(.+)$", re.M)
 # #3709: matched only on a run that did not succeed, and only in Codex's error events and stderr, never in the agent's own text
@@ -74,113 +71,10 @@ def generated(src, files):
             out[".agents/" + rel[len(".claude/"):]] = (Path(src) / rel).read_bytes()
     return out
 
-def _put(path, data):
-    Path(path).parent.mkdir(parents=True, exist_ok=True)
-    Path(path).write_bytes(data)
-
-def _keep_x(src, dst):
-    """#5324 Linux: a script stays a script on both sides (Windows has no such bit)."""
-    if os.name != "nt" and os.stat(src).st_mode & 0o100: os.chmod(dst, os.stat(dst).st_mode | 0o110)
-
-def _plain(src, rel):
-    """A tracked file that goes to Codex. Exclude the reserved temp path, .git, and links."""
-    p = Path(src) / rel
-    parts = rel.split("/")
-    return os.path.normcase(parts[0]) != TEMP_DIR and ".git" not in parts and p.is_file() and not p.is_symlink()
-
-def _inside(rel):
-    """A relative path that stays under the task folder: no absolute path, drive, `..` part or backslash tricks."""
-    parts = str(rel).replace("\\", "/").split("/")
-    if not rel or str(rel).startswith(("/", "\\")) or ":" in parts[0] or ".." in parts:
-        raise Refused(f"a path outside the task folder: {rel}")
-    return rel
-
-_rmtree = shutil.rmtree      # the tests make a delete that leaves files behind through this
-
-def clear_folder(task, system, files, say):
-    """Clear the original session path before handing in fresh files."""
-    task = Path(task)
-    if not system.exists(task): return
-    _rmtree(task, ignore_errors=True)
-    if not system.exists(task): return
-    try:
-        skipped = []
-        if not system.is_link(task) and not _walk(system, task, files, skipped) and skipped:
-            # The factory can move the outer directory even when it cannot delete contents owned by Codex.
-            retired = Path(tempfile.mkdtemp(prefix=f"{task.name}-temp-", dir=task.parent))
-            try: task.rename(retired / "workspace")
-            finally: _rmtree(retired, ignore_errors=True)
-            if retired.exists(): say(f"temp files left by the factory cleanup are in {retired}")
-            return
-    except (OSError, Refused):
-        pass
-    raise Refused(f"the run folder {task} could not be removed (files of the Codex user?): refused, nothing copied or pushed")
-
-def hand_in(src, task, files):
-    """Copy the tracked files (never .git) into the new task folder -> manifest {path: sha256}. A path that leaves the folder is refused."""
-    manifest = {}
-    for rel in files:
-        _inside(rel)
-        if not _plain(src, rel): continue
-        data = (Path(src) / rel).read_bytes()
-        _put(Path(task) / rel, data); _keep_x(Path(src) / rel, Path(task) / rel)
-        manifest[rel] = hashlib.sha256(data).hexdigest()
-    for rel, data in generated(src, manifest).items():
-        _put(Path(task) / rel, data)
-        manifest.pop(rel, None)
-    (Path(task) / TEMP_DIR).mkdir(parents=True)
-    return manifest
-
-_scandir = os.scandir      # the tests close folders through this
-TEMP_RE = re.compile(r"tmp[a-z0-9_]{8}")      # the name Python's temp-folder call makes
-
-def _walk(system, task, files, skipped=None):
-    """-> {path: file} of the task folder. A link, a .git entry, a strange name or a second name of a file refuses everything.
-    Only the entries for the temp folders themselves are checked. Do not enter them."""
-    found, stack = {}, [(Path(task), "")]
-    tracked = tuple(os.path.normcase(r) for r in files)
-    while stack:
-        folder, prefix = stack.pop()
-        with _scandir(folder) as it: entries = list(it)
-        for e in entries:
-            rel, name = prefix + e.name, e.name.lower()
-            if system.is_link(e.path): raise Refused(f"a link in the task folder: {rel}")
-            if name == ".git" or re.fullmatch(r"git~\d+", name) or ":" in name or name != name.rstrip(". "):
-                raise Refused(f"a .git entry or an unsafe name in the task folder: {rel}")
-            reserved = not prefix and os.path.normcase(e.name) == TEMP_DIR
-            if e.is_dir(follow_symlinks=False):
-                sub = rel + "/"
-                normalized = os.path.normcase(sub)
-                stray = (e.name.startswith((".backup", ".tmp")) or TEMP_RE.fullmatch(e.name)) and not any(r.startswith(normalized) for r in tracked)
-                if reserved or stray:
-                    if skipped is not None: skipped.append(rel)
-                else: stack.append((Path(e.path), sub))
-            elif reserved: raise Refused(f"the reserved temp path is not a folder: {rel}")
-            elif not e.is_file(follow_symlinks=False) or os.lstat(e.path).st_nlink > 1:
-                raise Refused(f"not a plain file in the task folder: {rel}")
-            else: found[rel] = Path(e.path)
-    return found
-
-def hand_back(system, task, dest, manifest, made, skipped=None, *, files=None):
-    """Copy changed, new and deleted files back into the factory's worktree -> their paths. Everything is checked before the first write.
-    `skipped` (a list) collects the temp folders that were left out."""
-    try:      # everything is read into memory before the first write: a file Codex closed to the owner refuses the whole copy back
-        found = _walk(system, task, manifest if files is None else files, skipped)
-        data = {rel: p.read_bytes() for rel, p in sorted(found.items())
-                if not (rel in made or SKIP_DIRS & set(rel.split("/")[:-1]) or rel.endswith(".pyc"))}
-    except OSError as e: raise Refused(f"the task folder cannot be read ({type(e).__name__})")
-    for rel in manifest: _inside(rel)
-    new = [r for r in data if r not in manifest]
-    changed = [r for r, d in data.items() if r in manifest and hashlib.sha256(d).hexdigest() != manifest[r]]
-    gone = sorted(r for r in manifest if r not in found)
-    bad = [r for r in changed + new + gone if r.lower().startswith(NO_WRITE_DIRS) or r.rsplit("/", 1)[-1].lower() in NO_WRITE_NAMES]
-    if bad: raise Refused("Codex changed files it may not change: " + ", ".join(bad[:5]))
-    through = [r for r in changed + new + gone if any((Path(dest) / Path(*Path(r).parts[:i])).is_symlink() for i in range(1, len(Path(r).parts) + 1))]
-    if through: raise Refused("Codex wrote over a link of the repo: " + ", ".join(through[:5]))      # #5324: the write would land where the link points
-    for rel in changed + new: _put(Path(dest) / rel, data[rel])
-    for rel in new: _keep_x(found[rel], Path(dest) / rel)
-    for rel in gone: (Path(dest) / rel).unlink(missing_ok=True)
-    return changed + new + gone
+# #6182 the copy in, the checked copy back and the known secrets are the shared safety box (safety_box.py); here is what only Codex has
+BOX = B.Box("Codex", TEMP_DIR, own_dirs=(".agents", ".codex"), settings=(L.SETTINGS, L.LOCK), generated=generated)
+hand_in, hand_back, clear_folder, _put = BOX.hand_in, BOX.hand_back, BOX.clear_folder, B._put
+def private_texts(folder, extra=()): return B.private_texts(folder, extra, BOX.settings)
 
 def _copy_back(env, task, dest, manifest, made, files):
     skipped = []
@@ -188,50 +82,6 @@ def _copy_back(env, task, dest, manifest, made, files):
     stray = sorted(p for p in skipped if os.path.normcase(p) != TEMP_DIR)
     if stray: env.say("skipped temp folders: " + ", ".join(map(repr, stray)))
     return changed
-
-# ---------------------------------------------------------------- known secrets
-def _strings(value):
-    if isinstance(value, str): yield value
-    elif isinstance(value, dict):
-        for v in value.values(): yield from _strings(v)
-    elif isinstance(value, list):
-        for v in value: yield from _strings(v)
-
-def secret_values(texts):
-    """-> the values that must never appear in a pushed line: whole lines, KEY=value values and JSON strings of 16+ characters
-    with no space. Paths and web addresses are not secrets."""
-    out = set()
-    for text in texts:
-        try: found = list(_strings(json.loads(text)))
-        except ValueError: found = []
-        for line in text.splitlines():
-            found += [line, line.split("=", 1)[-1]]
-        for v in found:
-            v = v.strip().strip("\"',")
-            if len(v) >= 16 and " " not in v and not v.startswith(("-----", "http", "#")) and not re.match(r"[A-Za-z]:\\|~|\.?/", v):
-                out.add(v)
-    return out
-
-def private_texts(folder, extra=()):
-    """The small files of the private key folder (not its logs and notes) plus `extra` files: read into memory only."""
-    out = []
-    files = [p for p in Path(folder).rglob("*") if p.suffix.lower() not in (".log", ".jsonl", ".md")
-             and p.name not in (L.SETTINGS, "private_names.txt", L.LOCK)] if Path(folder).is_dir() else []
-    for p in [*files[:500], *map(Path, extra)]:
-        try:
-            if p.is_file() and p.stat().st_size < 65536: out.append(p.read_text(encoding="utf-8", errors="replace"))
-        except OSError: pass
-    return out
-
-def leaks(diff, values):
-    """-> the files whose added lines (or whose name) hold a known secret value. The value itself is never returned."""
-    path, bad = "?", []
-    for line in diff.splitlines():
-        if line.startswith("diff --git "): path = line.split(" b/", 1)[-1]
-        if line.startswith(("+", "diff --git ", "rename to ")) and any(v in line for v in values):
-            name = "a file name" if any(v in path for v in values) else path
-            if name not in bad: bad.append(name)
-    return bad
 
 # ---------------------------------------------------------------- the run
 def prompt(n, issue_text, points=""):
@@ -414,14 +264,6 @@ def watch(env, cfg, n, run, lim):
 def pct_text(value): return "unknown" if value is None else f"{value:g}%"
 
 # ---------------------------------------------------------------- the factory side (git, gh): every command through the guard
-def _sh(sh, cmd, cwd=None):
-    chk = ["git", *cmd[len(NO_HOOKS):]] if list(cmd[:len(NO_HOOKS)]) == NO_HOOKS else list(cmd)   # #4493: the runner's own hooks-off (Codex wrote the hooks) is not checked; the rest still is
-    why = guard.check(" ".join(shlex.quote(str(c)) for c in chk))
-    if why: raise Refused(f"the guard refuses a factory command: {why}")
-    rc, out = sh([str(c) for c in cmd], cwd=cwd)
-    if rc != 0: raise Refused(f"`{' '.join(map(str, cmd[:6]))}` failed: {out.strip()[-200:]}")
-    return out
-
 def prepare(sh, main, n, mode, repo):
     """The factory's own worktree for lane/<n> -> (path, the open PR number or None)."""
     br, wt = f"lane/{n}", Path(main).parent / f"wt-codex-{n}"
@@ -465,11 +307,7 @@ def deliver(sh, wt, n, repo, title, changed, model, effort, values, pr, out_dir,
         if sh([*NO_HOOKS, *step], cwd=wt)[0] != 0:
             sh([*NO_HOOKS, step[0], "--abort"], cwd=wt)
             raise Refused("main changed since the workspace was made and the work conflicts with it: nothing pushed")
-    import name_guard
-    if name_guard.known_forms() is None: raise Refused("the name guard has no names to check: nothing pushed")
-    if name_guard.main(["--strict", "origin/main..HEAD"], cwd=wt) != 0: raise Refused("the name guard found the kid's name or could not count: nothing pushed")
-    bad = leaks(_sh(sh, ["git", "diff", "--text", "--no-color", "--no-ext-diff", "--no-textconv", "origin/main...HEAD"], wt), values)
-    if bad: raise Refused("a known secret value is in: " + ", ".join(bad[:5]) + ": nothing pushed")
+    B.push_checks(sh, wt, values)
     if save and pr:
         _sh(sh, [*NO_HOOKS, "push", "-q", "origin", f"HEAD:refs/heads/{br}-saved"], wt)
         return f"branch {br}-saved"
@@ -547,7 +385,7 @@ def handback_only(env, cfg, n, model, effort, workspace):
     if not re.fullmatch(r"[0-9a-f]{40}", base): raise Refused("the recorded base commit of the workspace is not a commit id")
     _sh(env.sh, ["git", "checkout", "-q", "-B", f"lane/{n}", base], wt)      # the manifest is the workspace's own base, never today's main
     files = [f for f in _sh(env.sh, ["git", "ls-files", "-z"], wt).split("\0") if f.strip()]
-    manifest = {r: hashlib.sha256((Path(wt) / r).read_bytes()).hexdigest() for r in files if _plain(wt, r)}
+    manifest = {r: hashlib.sha256((Path(wt) / r).read_bytes()).hexdigest() for r in files if BOX.plain(wt, r)}
     made = set(generated(wt, manifest))
     out_dir = env.runs / f"{n}-handback-{time.strftime('%m%d-%H%M%S')}"; out_dir.mkdir(parents=True, exist_ok=True)
     try:
@@ -591,10 +429,9 @@ def known_secrets(env, cfg):
     """The values a push must never carry: the private folder, the repo's .env, the GitHub logins and the Codex user's own login.
     Without the last one there is no push."""
     rc, auth, _, _ = L.launch(cfg, env.system, *L.home_cmd(cfg, 'type "%USERPROFILE%\\.codex\\auth.json"', 'cat "$HOME/.codex/auth.json"'), timeout=L.CHECK_S)
-    if rc != 0 or not secret_values([auth]): raise Refused("the Codex login could not be read for the secret check: nothing pushed")
     gh = [env.gh_hosts] if env.gh_hosts else []
     token = env.sh(["gh", "auth", "token"], cwd=env.main)
-    return secret_values(private_texts(env.private, [env.main / ".env", *gh]) + [auth, token[1] if token[0] == 0 else ""])
+    return BOX.known_secrets(auth if rc == 0 else "", env.private, [env.main / ".env", *gh], token[1] if token[0] == 0 else "")
 
 def issue_of(env, n):
     d = json.loads(_sh(env.sh, ["gh", "issue", "view", n, "--repo", env.repo, "--json", "title,state,labels"]))
