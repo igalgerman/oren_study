@@ -12,8 +12,8 @@ explore2-phone 140        # same file on the phone viewport: ~70 s; #1743 +~25 s
 edge-cases 90             # real-speed level transitions and timers + #6115 held keys (~5 s): ~70 s
 help-desktop 90           # every generated question's explainer: ~68 s
 help-phone 90             # same file on the phone viewport: ~67 s
-helpbtn-desktop 90        # #54 walks all ~114 activities twice (help button: clue, answer, offered after 2 wrong) + the math kinds: ~35 s + #622 a read-sent picture answer: tap 2 says no emoji (< 2 s)
-helpbtn-phone 90          # same file on the phone viewport
+helpbtn-desktop 100        # #54 walks all ~114 activities twice (help button: clue, answer, offered after 2 wrong) + the math kinds: ~35 s + #622 a read-sent picture answer: tap 2 says no emoji (< 2 s) ; #6114 +13 clue-picture checks at real speed, side by side (~12 s)
+helpbtn-phone 100          # same file on the phone viewport ; #6114 +13 clue-picture checks at real speed, side by side (~12 s)
 regressions 125           # #356 walks all ~114 activities, taps back on each (+ ~6 s: forward ‹ on journey/world/lesson/story) + #59 counts each round's questions (#555: again with lessons off for the ~12 behind a lesson card, and plays rhythm + letters rounds to the end) + #394 walks every path mission and counts it: ~75 s under load
 playthrough-desktop 300   # FULL=1 only: plays every world level by level
 playthrough-phone 300     # FULL=1 only: same on the phone viewport
@@ -134,3 +134,4 @@ resetsync 90                # #5928 a parent reset over two synced devices, four
 blindtest 60               # #5759 worker bundle + one headless browser on a local port, fake vendors: ~4 s
 nikud 220                   # #5760 static lists + #6051 five pages side by side on a fake clock (~480 screens, every activity played, building menus, profile): ~72 s alone in a cloud box, more under load
 sfx 200                     # #5766 the six sound files on the real worker: offline, fallback, the parent's pick (two 6.5 s listens) + the walk of ~480 screens on four pages: ~65 s alone in a cloud box, more under load
+math6129 60                 # #6129 generators + the review list played on one page + 16 page loads with other seeds: ~13 s alone
