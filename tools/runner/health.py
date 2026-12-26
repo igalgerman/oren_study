@@ -750,7 +750,10 @@ def _game_repo():
 def undeployed(git, sha, paths):
     """Commit times for pending shipped changes, or None when their history is unavailable."""
     if not git(["rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"]).strip(): return None
-    sys.path.insert(0, str(HERE.parent.parent / "oren2" / "ci"))
+    helper = HERE.parent.parent / "oren2" / "ci" / "deploy_ci.py"  # game-tree-optional: G2 is unknown when the helper is absent
+    if not helper.is_file():
+        return None
+    sys.path.insert(0, str(helper.parent))
     try:
         from deploy_ci import shipped_file
     except ImportError:
