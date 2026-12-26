@@ -240,7 +240,7 @@ os.link(task / "sub" / "CLAUDE.md", task / "second-name")
 refused(lambda: T.hand_back(Sys(), task, dest, m, made), "not a plain file", "a hard link")
 
 # #4669: an unreadable temp folder (tmp + 8 random characters) that is not in the manifest is skipped and named; anything else still refuses
-_scan = T._scandir
+_scan = T.B._scandir
 def closed(*names):
     def scan(path):
         if Path(path).name in names: raise PermissionError(13, "denied", str(path))
@@ -250,25 +250,25 @@ try:
     for where in ("", "sub/"):
         task, dest, m, made = fresh()
         T._put(task / f"{where}tmpm8tzk6hk" / "x.txt", b"x"); (task / "a.txt").write_text("two\n")
-        T._scandir = closed("tmpm8tzk6hk"); skipped = []
+        T.B._scandir = closed("tmpm8tzk6hk"); skipped = []
         got = T.hand_back(Sys(), task, dest, m, made, skipped)
         check("a.txt" in got and set(skipped) == {".codex-tmp", f"{where}tmpm8tzk6hk"} and (dest / "a.txt").read_text() == "two\n",
               f"an unreadable temp folder {where!r} is skipped and named: {got} {skipped}")
     task, dest, m, made = fresh()
-    T._put(task / "tmpm8tzk6hk" / "x.txt", b"x"); T._scandir = closed("tmpm8tzk6hk")
+    T._put(task / "tmpm8tzk6hk" / "x.txt", b"x"); T.B._scandir = closed("tmpm8tzk6hk")
     refused(lambda: T.hand_back(Sys(), task, dest, {**m, "tmpm8tzk6hk/x.txt": "0" * 64}, made), "cannot be read", "an unreadable folder holding a manifest file refuses")
     for name in ("secretfolder", "tmp123", "tmpm8tzk6hkk", "TMPm8tzk6hk!"):
         task, dest, m, made = fresh()
-        T._put(task / name / "x.txt", b"x"); T._scandir = closed(name)
+        T._put(task / name / "x.txt", b"x"); T.B._scandir = closed(name)
         refused(lambda: T.hand_back(Sys(), task, dest, m, made, []), "cannot be read", f"an unreadable folder named {name} refuses")
     task, dest, m, made = fresh()
-    T._scandir = _scan; (task / "a.txt").chmod(0)
+    T.B._scandir = _scan; (task / "a.txt").chmod(0)
     class Deny(Sys): pass
     orig = Path.read_bytes
     Path.read_bytes = lambda self: (_ for _ in ()).throw(PermissionError(13, "denied")) if self.name == "a.txt" and self.parent == task else orig(self)
     try: refused(lambda: T.hand_back(Sys(), task, dest, m, made, []), "cannot be read", "an unreadable manifest file refuses")
     finally: Path.read_bytes = orig
-finally: T._scandir = _scan
+finally: T.B._scandir = _scan
 
 # #5472: skipped folders are opaque even when they can be opened.
 task, dest, m, made = fresh()
@@ -284,14 +284,14 @@ def no_temp_scan(path):
     if Path(path).name in {".backup-snapshot", ".tmp-cache", "tmpabcd1234"}:
         raise AssertionError(f"opened a stray temporary folder: {path}")
     return _scan(path)
-T._scandir = no_temp_scan
+T.B._scandir = no_temp_scan
 try:
     skipped = []
     try: got = T.hand_back(Sys(), task, dest, m, made, skipped)
     except L.Refused as e: got = str(e)
     check(got == ["a.txt"] and not attempted and (dest / "a.txt").read_text() == "two\n", f"only the real change comes back: {got}")
     check(set(skipped) >= {".backup-snapshot", "sub/.tmp-cache", "tmpabcd1234"}, f"stray folders are named: {skipped}")
-finally: T._scandir = _scan
+finally: T.B._scandir = _scan
 
 class LinkedTemp(Sys):
     def is_link(self, p):
@@ -308,7 +308,7 @@ check(got == [tracked_temp, "sub/.codex-tmp/file.txt"] and (dest / tracked_temp)
       "a temp-like folder holding tracked files and a nested .codex-tmp are handled normally")
 
 # The factory's first delete removed the branch files, but the OS refused two temp files.
-_rmtree = T._rmtree
+_rmtree = T.B._rmtree
 def leave_temp(path, ignore_errors=False):
     remaining = Path(path)
     if remaining != task: return  # the factory still cannot delete the worker-only file after the move
@@ -316,7 +316,7 @@ def leave_temp(path, ignore_errors=False):
     T._put(task / ".codex-tmp" / "read-only.txt", b"leftover")
     (task / ".codex-tmp" / "read-only.txt").chmod(0o400)
     T._put(task / "sub/.tmp-stray" / "worker-only.txt", b"leftover")
-T._rmtree = leave_temp
+T.B._rmtree = leave_temp
 said = []
 try:
     try: T.clear_folder(task, Sys(), m, said.append)
@@ -324,7 +324,7 @@ try:
     check(not task.exists(), "a fix can hand in fresh files at the original session path")
     check(len(said) == 1 and "temp files left" in said[0], "the factory reports where any undeletable temp files went")
 finally:
-    T._rmtree = _rmtree
+    T.B._rmtree = _rmtree
     for read_only in TMP.glob(f"{task.name}-temp-*/workspace/.codex-tmp/read-only.txt"):
         read_only.chmod(0o600)
 
@@ -512,11 +512,11 @@ def refuse_temp_delete(path, ignore_errors=False):
     for read_only in path.glob("workspace/.codex-tmp/read-only.txt"): read_only.chmod(0o600)
     return _rmtree(path, ignore_errors=ignore_errors)
 (first_folder / ".codex-tmp" / "read-only.txt").chmod(0o400)
-T._rmtree = refuse_temp_delete
+T.B._rmtree = refuse_temp_delete
 try:
     check(go(env, 20, "fix") == 0 and env.said[-1] == "RESULT: DONE #77", f"fix with read-only and worker-only leftovers: {env.said}")
 finally:
-    T._rmtree = _rmtree
+    T.B._rmtree = _rmtree
     read_only = first_folder / ".codex-tmp" / "read-only.txt"
     if read_only.exists(): read_only.chmod(0o600)
 fl = env.codex.lines[-1]
@@ -550,7 +550,7 @@ check(go(env, 20, "fix", quote="") == 1 and len(env.codex.lines) == 1 and " resu
 check(env.said[-1].startswith("RESULT: FAILED") and not any("could not be resumed" in t for t in env.said), f"#4158: it is reported FAILED, no fallback line: {env.said}")
 check(remote("lane/20")[1] == "third\n", "#4158: a crashed resume pushes nothing")
 # #4158: a run folder that is still there after the delete refuses the run (before the first hand-in, and before the fallback hand-in)
-_rmtree = T._rmtree
+_rmtree = T.B._rmtree
 def leaky(skip_first=0):
     calls = []
     def rm(path, ignore_errors=False):
@@ -561,17 +561,17 @@ try:
     env = with_session(Codex({"a.txt": "stale\n"}))
     old = Path(json.loads(keep)["task"]); T._put(old / "stale.txt", b"left from an earlier run")
     before = T.rounds(env, 20)
-    T._rmtree = leaky()
+    T.B._rmtree = leaky()
     check(go(env, 20, "fix", quote="") == 1 and not env.codex.lines, f"#4158: a folder that cannot be removed: no Codex start: {env.codex.lines}")
     check("RESULT: FAILED" in env.said[-1] and str(old) in env.said[-1], f"#4158: the refusal names the folder: {env.said[-1]}")
     check(T.rounds(env, 20) == before + 1, f"#4158: the refusal counts as a fix round: {T.rounds(env, 20)}")
     check(remote("lane/20")[1] == "third\n" and not (MAIN.parent / "wt-codex-20" / "stale.txt").exists(), "#4158: nothing copied or pushed")
     env = with_session(Codex({"a.txt": "stale\n"})); env.codex.no_session = True
-    T._rmtree = leaky(skip_first=1)      # the first delete works, the one before the fallback hand-in leaves files behind
+    T.B._rmtree = leaky(skip_first=1)      # the first delete works, the one before the fallback hand-in leaves files behind
     check(go(env, 20, "fix", quote="") == 1 and len(env.codex.lines) == 1, f"#4158: no new session when the folder stays: {env.codex.lines}")
     check("RESULT: FAILED" in env.said[-1] and str(old) in env.said[-1], f"#4158: the fallback refusal names the folder: {env.said[-1]}")
     check(T.rounds(env, 20) == 1 and remote("lane/20")[1] == "third\n", f"#4158: a round, nothing pushed: {T.rounds(env, 20)}")
-finally: T._rmtree = _rmtree
+finally: T.B._rmtree = _rmtree
 # no stored session at all: a new session, no pretend resume
 env = Env(Codex({"b.txt": "x\n"}), pr=77)
 check(go(env, 31, "fix") == 0 and " resume " not in env.codex.lines[0] and env.stats[-1][2]["session"] == "new session", f"fix with no record: {env.said}")
