@@ -47,21 +47,22 @@ async function longGoal(b, errs, w, hgt) { const at = `#6218 ${w}x${hgt}: `, s2 
   await P.goto('http://localhost:' + s2.address().port + '/'); await P.waitForFunction(() => window.OREN && window.TAL && window.DAYLOG && window.PDAY, null, { timeout: 20000 }); await L.noCoach(P);
   await P.evaluate(goal => { const O = window.OREN, D = window.DAYLOG, d = O.today(), t = 'הדרקון שאיבד את הכובע', id = 'story-new', other = window.TAL.dailyPool().find(i => !/^(ln|arc)-/.test(i));
     O.save.story.intro = 1; D.add(d, [1, id, 0, 1, 4, 2, 'q', { t, g: goal, lv: 3, r: 'l', ra: 2, sc: 240 }]); D.add(d, [2, id, 0, 0, 0, 0, 'q', { t, g: goal }]);
-    D.add(d, [3, id, 3, 4, 4, 0, 'c', { t, g: goal, lv: 3, r: 'a' }]); D.add(d, [4, other, 0, 1, 3, 0, 'q']); O.persist(); window.TAL.parentPanel('day'); }, goal);
-  await until(P, () => document.querySelectorAll('#sPar .pday .dllog .dlgoal').length === 3);
+    D.add(d, [3, id, 3, 4, 4, 0, 'c', { t, g: goal, lv: 3, r: 'a' }]); D.add(d, [4, other, 0, 1, 3, 0, 'q']); D.add(d, [5, id, 0, 1, 4, 2, 'q', { t, g: 'א'.repeat(50), lv: 3, r: 'l' }]); /* one unbroken word, wider than the column */ O.persist(); window.TAL.parentPanel('day'); }, goal);
+  await until(P, () => document.querySelectorAll('#sPar .pday .dllog .dlgoal').length === 4);
   const r = await P.evaluate(() => { const list = document.querySelector('#sPar .pday .dllog'), box = [], hit = [], W = document.documentElement.clientWidth; list.closest('details').open = true;
     const tw = document.createTreeWalker(list, NodeFilter.SHOW_TEXT); let n, i = 0;
     while ((n = tw.nextNode())) { if (!n.data.trim()) continue; i++; const g = document.createRange(); g.selectNodeContents(n); for (const c of g.getClientRects()) if (c.width > 1) box.push({ i, t: n.data.trim().slice(0, 24), l: c.left, r: c.right, y: c.top, b: c.bottom }); }
     /* a line box is a little taller than its line step: up to 4 px of height shared by two neighbour lines is not an overlap of the letters */
     box.forEach((p, k) => box.slice(k + 1).forEach(q => { if (p.i !== q.i && Math.min(p.r, q.r) - Math.max(p.l, q.l) > 1 && Math.min(p.b, q.b) - Math.max(p.y, q.y) > 4) hit.push(p.t + ' × ' + q.t); }));
     const gs = [...list.querySelectorAll('.dlgoal')];
-    return { n: box.length, hit, mid: (list.textContent.match(/יצא באמצע/g) || []).length, goals: gs.map(e => e.textContent), col: [...list.querySelectorAll('.dlrow .pn')].map(e => Math.round(e.getBoundingClientRect().width)), out: box.filter(c => c.l < 0 || c.r > W).map(c => c.t),
+    return { n: box.length, hit, mid: (list.textContent.match(/יצא באמצע/g) || []).length, goals: gs.map(e => e.textContent), apart: gs.every(e => e.parentElement.querySelector('small').getClientRects()[0].top >= e.getBoundingClientRect().bottom - 4), col: [...list.querySelectorAll('.dlrow .pn')].map(e => Math.round(e.getBoundingClientRect().width)), out: box.filter(c => c.l < 0 || c.r > W).map(c => c.t),
       cut: gs.some(e => { for (let x = e; x && x !== list.parentElement; x = x.parentElement) if (getComputedStyle(x).overflowX !== 'visible' && x.scrollWidth > x.clientWidth + 1) return true; return false; }),
       side: [document.scrollingElement, document.querySelector('#sPar')].some(e => e.scrollWidth > e.clientWidth + 1) }; });
   if (process.env.SHOT_DIR) { await P.evaluate(() => document.querySelector('#sPar .pday .dllog').scrollIntoView({ block: 'center' })); await P.screenshot({ path: path.join(process.env.SHOT_DIR, `pday-${w}.png`) }); }
-  ok(at + 'long goals and "יצא באמצע" rows: no two texts of the list overlap', r.n > 8 && r.mid === 3 && !r.hit.length, r.hit.slice(0, 4).join(' | '));
-  ok(at + 'the goal is whole, not cut, inside the screen; no sideways scroll', r.goals.length === 3 && r.goals.every(g => g.includes(goal)) && !r.cut && !r.out.length && !r.side, JSON.stringify({ cut: r.cut, out: r.out, side: r.side }));
-  ok(at + 'a long result text does not squeeze the name column (the goal stays readable)', r.col.length === 4 && r.col.every(c => c >= 120), r.col.join(','));
+  ok(at + 'long goals and "יצא באמצע" rows: no two texts of the list overlap', r.n > 8 && r.mid === 4 && !r.hit.length, r.hit.slice(0, 4).join(' | '));
+  ok(at + 'the goal is whole, not cut, inside the screen; no sideways scroll', r.goals.length === 4 && r.goals.slice(0, 3).every(g => g.includes(goal)) && !r.cut && !r.out.length && !r.side, JSON.stringify({ cut: r.cut, out: r.out, side: r.side }));
+  ok(at + 'a long result text does not squeeze the name column (the goal stays readable)', r.col.length === 5 && r.col.every(c => c >= 120), r.col.join(','));
+  ok(at + 'the subject label starts on its own line, not as the last words of the goal', r.apart);
   await P.context().close(); s2.close(); }
 (async () => { const b = await chromium.launch(); const errs = []; const BASE = 'http://localhost:' + srv.address().port + '/';
   const A = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage(); A.on('pageerror', e => errs.push('A ' + e.message)); A.setDefaultTimeout(8000);
