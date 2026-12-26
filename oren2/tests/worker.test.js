@@ -264,7 +264,7 @@ const path = require('path');
     ok('#6242 the page is the built page + the service worker registration, nothing else', pg.split(REG).length === 2 && pg.replace(REG, '') === tx(path.join(P, 'index.html')) && pg.endsWith(REG + pg.slice(pg.lastIndexOf('</body>'))));
     const KN = require('../cf/tools/kidname.js').dummy(), man = tx(path.join(D, 'manifest.webmanifest'));
     ok('#6242 the manifest holds the filled name', JSON.parse(man).short_name === 'המסע של ' + KN.he && JSON.parse(man).name.endsWith(KN.he_nikud), man.slice(0, 120));
-    const tok = got.filter(x => !/png|mp3/.test(x) && tx(path.join(D, x)).includes('{{KID_NAME')); ok('#6242 no kid-name token left in any uploaded file', !tok.length, tok.join());
+    const tok = got.filter(x => !/png|mp3/.test(x) && tx(path.join(D, x)).includes('{' + '{KID_NAME')); ok('#6242 no kid-name token left in any uploaded file', !tok.length, tok.join());
     // path by path, by the rules of _routes.json: who answers?
     const { site } = require('../ci/pages_site.js'), who = down => async p => { let w = 0; const r = await site(D, { fetch: async () => { w = 1; return new Response('w'); } }, down).fetch(new Request('https://oren.test' + p)); return w ? 'worker' : r.status + ' ' + r.headers.get('content-type'); };
     const list = async (ps, f) => (await Promise.all(ps.map(async p => p + ' ' + await f(p))));
