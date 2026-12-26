@@ -222,4 +222,10 @@ assert not P.conflict_only(_cf(labels=[{"name": "blocked"}])) and not P.conflict
 assert P.conflict_only("VERDICT: FIX merge conflict in tools/x.py")
 for t in ("merge conflict in x.py; add a test", "it conflicts with main and add a test for y", "conflicts with main. The parser drops a line", "two lanes conflict in the scheduler"): assert not P.conflict_only("VERDICT: FIX " + t), t
 assert not P.conflict_only("FINDING: 1 @a.py:3 the parser drops a line\nVERDICT: FIX merge conflict with main") and P.conflict_only("FINDING: 1 @a.py:3 merge conflict\nVERDICT: FIX merge conflict with main")
+for separator in (", ", ": "):
+    text = "merge conflict in x.py" + separator + "the parser drops a line"
+    assert not P.conflict_only("VERDICT: FIX " + text), text
+    assert not P.conflict_only("FINDING: 1 @x.py:3 " + text + "\nVERDICT: FIX merge conflict"), text
+    assert not P.conflict_only(_cf().replace("\n", separator + "add a test\n", 1))
+assert P.conflict_only("VERDICT: FIX merge conflict: merge origin/main")
 print("ok #5829 conflict_only")

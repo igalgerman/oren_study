@@ -8,6 +8,36 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await p.goto(L.URL);await L.noCoach(p);await sleep(500);
  await p.evaluate(()=>{const O=window.OREN,T=window.TAL;O.save.story.intro=1;T.S().prof={an:'cat',col:'#3a8fc4',love:'art'};window.TAL_arcade(()=>O.showMap());});await sleep(400);
  ok('arcade hall with 13 cabinets (friends tower #1557, runner #666, air hockey #668, pinball #667, chase, jump world #1002, invention machine #1020)',await p.locator('.cab').count()===13);ok('no tickets or prize shop',await p.locator('.prize,.tkbig').count()===0&&!/🎟|פְּרָסִים/.test(await p.textContent('#sTal')));await L.shot(p,{path:L.SHOTDIR+`/arc-${tag}-hall.png`,fullPage:true});
+ // Home can hide the round while its DOM and timers are still live.
+ const leaveIds=await p.evaluate(()=>window.TAL.arcGames.map(game=>game.id));
+ for(const id of leaveIds){
+   const before=await p.evaluate(id=>{
+     const arc=window.__arc;
+     window.__resumedBreak=false;
+     arc.brk(id,()=>{window.__resumedBreak=true;});
+     if(id==='tower')document.querySelector('.tw-m.together').click();
+     if(id==='soccer'||id==='frog')arc.hit(); // Leave while the response is pending.
+     const started=!!arc.cur&&arc.inBreak;
+     const plays=arc.state().plays;
+     document.querySelector('#btnHome').click();
+     const input=document.createElement('input');
+     document.querySelector('#sHome').append(input);
+     input.focus();
+     const blocked=['ArrowLeft','ArrowRight','ArrowUp','KeyA','KeyD','KeyW'].some(code=>
+       !input.dispatchEvent(new KeyboardEvent('keydown',{code,key:code.startsWith('Key')?code[3].toLowerCase():code,bubbles:true,cancelable:true})));
+     input.remove();
+     return {started,plays,blocked};
+   },id);
+   await sleep(250);
+   const after=await p.evaluate(()=>({
+     running:!!window.__arc.cur,inBreak:window.__arc.inBreak,resumed:window.__resumedBreak,plays:window.__arc.state().plays,
+     home:!document.querySelector('#sHome').hidden,card:!document.querySelector('#ov').hidden
+   }));
+   ok('#6116 '+id+' stops on Home and releases keys and break state',
+     before.started&&!before.blocked&&!after.running&&!after.inBreak&&!after.resumed&&after.home&&!after.card&&after.plays===before.plays,
+     JSON.stringify({before,after}));
+ }
+ await p.evaluate(()=>window.TAL_arcade());
  const ids=['balloon','soccer','basket','swim','mole','frog','hockey','pinball','chase','runner'];
  for(const id of ids){const e0=errs.length;
    await p.evaluate(id=>window.__arc.start(id),id);await sleep(700);await L.shot(p,{path:L.SHOTDIR+`/arc-${tag}-${id}.png`});

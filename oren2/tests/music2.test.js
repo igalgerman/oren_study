@@ -107,7 +107,7 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
   const hl1 = await p.evaluate(() => { const q = window.__quiz, c = q.wrap.querySelector('.chs'); const cur = window.MUSIC2.cur; return { n: c.children.length, t: c.textContent, ans: q.ans, a: cur.q.a, b: cur.q.b, said: window.OREN.sayNow, freqs: window.__freqs.length, prog: document.querySelectorAll('#hud .progress > *').length, big: Math.min(...[...c.children].map(x => x.getBoundingClientRect().height)) }; });
   ok('#615 high/low: two big targets, bird (high) and bear (low)', hl1.n === 2 && hl1.t.includes('🐦') && hl1.t.includes('🐻') && hl1.big >= 90, JSON.stringify(hl1));
   ok('#615 high/low: the bird is right exactly when the 2nd sound is higher', (hl1.b > hl1.a) === (hl1.ans === 0), JSON.stringify(hl1));
-  ok('#615 high/low: plays the two sounds by itself, one spoken instruction', hl1.freqs >= 2 && (hl1.said || '').includes('הצליל השני גבוה כמו ציפור, או נמוך כמו דוב?'), JSON.stringify(hl1));
+  ok('#615 high/low: plays the two sounds by itself, one spoken instruction', hl1.freqs >= 2 && (hl1.said || '').includes('הַצְּלִיל הַשֵּׁנִי גָּבוֹהַּ כְּמוֹ צִפּוֹר, אוֹ נָמוּךְ כְּמוֹ דֹּב?'), JSON.stringify(hl1));
   ok('#615 high/low: a short round (3-5 tasks)', hl1.prog >= 3 && hl1.prog <= 5, String(hl1.prog));
   await shot('play-hl');
   const playRight = () => { const q = window.__quiz; if (!q || !q.wrap.isConnected) return; const M = window.MUSIC2; if (M.cur && M.cur.solve && !M.cur.q) { M.cur.solve(); return; } const c = q.wrap.querySelector('.chs'); if (c && q.ans != null && c.children[q.ans]) c.children[q.ans].click(); };
@@ -136,6 +136,11 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
   ok('#3054 copy the rhythm: the replay button is a redo button, so the card has one speaker (the read-aloud) only', cpBtn.redo && !cpBtn.say, JSON.stringify(cpBtn));
   const waitTap = () => p.waitForFunction(() => window.MUSIC2.cur && window.MUSIC2.cur.phase === 'tap', null, { timeout: 5000 });
   await waitTap();
+  ok('#6116 copy rhythm ignores repeated Space during the tap phase', await p.evaluate(() => {
+    const event = new KeyboardEvent('keydown', { code: 'Space', key: ' ', repeat: true, cancelable: true, bubbles: true });
+    document.querySelector('#sTal .m2drum').dispatchEvent(event);
+    return event.defaultPrevented && !document.querySelector('#sTal .m2dots .ok');
+  }));
   // tapped right (relative timing, any start) -> excellent; taps sent with their own times through the drum's hook
   const cpOk = await p.evaluate(() => { const c = window.MUSIC2.cur; c.on.forEach(o => c.hit(10000 + o * c.beat)); return document.querySelector('#sTal .m2msg').textContent; });
   ok('#615 copy the rhythm: the same rhythm tapped back is "excellent"', cpOk.includes('מְעֻלֶּה'), cpOk);
@@ -326,11 +331,14 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
     go.click();
     await new Promise(r => setTimeout(r, 9 * beat + 3));
     let t = 0; const ons = []; pat.forEach(d => { ons.push(t); t += BE[d]; });
-    ons.forEach(o => setTimeout(() => dr.click(), o * beat));
+    ons.forEach(o => setTimeout(() => {
+      dr.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true }));
+      dr.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true, cancelable: true, repeat: true }));
+    }, o * beat));
     await new Promise(r => setTimeout(r, 5 * beat));
     return { msg: document.querySelector('#sTal .m2msg').textContent, pat };
   });
-  ok('rhythm: tapping on the beat is judged "excellent"', judged.msg.includes('מְעֻלֶּה'), JSON.stringify(judged));
+  ok('#6116 rhythm: tapping Space on the beat is excellent even with repeated keydowns', judged.msg.includes('מְעֻלֶּה'), JSON.stringify(judged));
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; });
 
   // ---- melodies ----
