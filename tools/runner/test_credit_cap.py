@@ -53,6 +53,14 @@ for d in range(29):
     total += spent; worst = max(worst, spent)
 assert worst <= 1.5 * 200 / 30 + 1e-6, worst
 assert total <= 200, total
+# #5699 the approved monthly amount is a hard stop: spend since the cycle start (+ reserved) + this run's budget never passes it, with the day cap off too
+r = runs([(NOON - 86400 * 2, 197.5, "ok")])
+assert "monthly" in C.skip_reason(CFG, r, NOON, AHEAD, TODAY)
+assert "monthly" in C.skip_reason({"credit_cap": {"enabled": False}, **CFG}, r, NOON, AHEAD, TODAY)
+assert C.reserve({"credit_cap": {"enabled": False}, **CFG}, r, NOON, AHEAD, TODAY)[1] is None
+r = runs([(NOON - 86400 * 2, 197.0, "ok")]); assert "monthly" not in C.skip_reason(CFG, r, NOON, AHEAD, TODAY), "exactly the amount is allowed"
+BIG = {"credit_cap": {"enabled": False}, **CFG}; assert C.reserve(BIG, r, NOON, AHEAD, TODAY)[0] == "" and "monthly" in C.reserve(BIG, r, NOON, AHEAD, TODAY)[0], "a reserved run counts"
+r = runs([(datetime(2026, 11, 29, 12).timestamp(), 199.0, "ok")]); assert C.skip_reason(CFG, r, NOON, AHEAD, TODAY) == "", "the last cycle's spend does not count"
 # HARD cap: varied run costs (a run may cost its whole budget) and runs that start together never pass 1.5x the pace
 import random, threading; random.seed(7)
 r = tempfile.mkdtemp(prefix="cc-"); toks = []; res = []

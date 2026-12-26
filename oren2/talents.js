@@ -758,7 +758,7 @@ function plant(back){let day=1,stage=0,water=false,sun=true;O.setScreen('sTal','
   const draw=()=>{const st=['🌰','🌱','🌿','🪴','🌷'][stage];view.innerHTML=`<div class="sky ${sun?'sunny':'dark'}">${sun?X.sun:X.cloud}</div><div class="pot"><span class="pl s${stage}">${st}</span><div class="soil ${water?'wet':''}"></div></div><div class="day">יוֹם ${day}</div>`;
     info.innerHTML=stage>=4?'הַצֶּמַח פָּרַח! 🌷':water?'הָאֲדָמָה רְטֻבָּה':'הָאֲדָמָה יְבֵשָׁה';sb.classList.toggle('plain',!sun);};
   wb.onclick=()=>{water=true;sfx.pop(2);draw();};sb.onclick=()=>{sun=!sun;sfx.pop(3);draw();};
-  nb2.onclick=()=>{day++;if(water&&sun){stage=Math.min(4,stage+1);sfx.ok(stage);}else{sfx.no();info.innerHTML=!water?'הַצֶּמַח צָמֵא! צָרִיךְ מַיִם.':'בְּלִי שֶׁמֶשׁ הַצֶּמַח לֹא גָּדֵל.';}water=false;draw();if(!water&&!(stage>=4))setTimeout(()=>{if(stage<4)info.innerHTML=info.innerHTML;},0);
+  nb2.onclick=()=>{day++;let why='';if(water&&sun){stage=Math.min(4,stage+1);sfx.ok(stage);}else{sfx.no();why=!water?'הַצֶּמַח צָמֵא! צָרִיךְ מַיִם.':'בְּלִי שֶׁמֶשׁ הַצֶּמַח לֹא גָּדֵל.';}water=false;draw();if(why)info.innerHTML=why;/* #6117 after draw(), which writes the soil line */
     if(stage>=4){nb2.disabled=true;T.stay(view,()=>{const Q=Q_PLANT;
       quiz({id:'sci-plant',title:'מָה צָרִיךְ צֶמַח?',bg:'forest',back,n:3,gen:i=>{const [q,a,ds]=Q[i];const opts=shuffle([a,...ds]);return {pr:`<div class="sent">${q}</div>`,opts,ans:opts.indexOf(a),cls:'tx',key:q};}});},D(1400));}};
   draw();window.__plant={water:()=>wb.click(),next:()=>nb2.click(),get stage(){return stage;}};}
@@ -1076,9 +1076,14 @@ const plays=id=>((T.S().tl[id]||{}).n|0);
 /* --- sudoku 4x4 --- */
 function sudokuGrid(){const base=[[0,1,2,3],[2,3,0,1],[1,0,3,2],[3,2,1,0]];const sym=shuffle([0,1,2,3]);let rows=[...(Math.random()<.5?[0,1,2,3]:[1,0,3,2])];
   if(Math.random()<.5)rows=[rows[2],rows[3],rows[0],rows[1]];const cols=Math.random()<.5?[0,1,2,3]:[1,0,2,3];const g=rows.map(r=>cols.map(c=>sym[base[r][c]]));if(Math.random()<.5)return g[0].map((_,c)=>g.map(r=>r[c]));return g;}
+/* #6128 how many full grids fit the shown cells (-1 = hidden) */
+function sudokuCount(cur){const i=cur.indexOf(-1);if(i<0)return 1;const r=(i/4)|0,c=i%4;let n=0;
+  for(let v=0;v<4;v++)if(!cur.some((x,j)=>x===v&&(((j/4)|0)===r||j%4===c||(((j/8)|0)===(r>>1)&&((j%4)>>1)===(c>>1)))))n+=sudokuCount(cur.map((x,j)=>j===i?v:x));return n;}
+/* #6128 hide `holes` cells; drawn again until only the stored grid fits, so a picture that is not the stored one is really wrong (at 10 cells about 1 draw in 4 is good) */
+function sudokuHide(sol,holes){for(;;){const cells=shuffle([...Array(16).keys()]).slice(0,holes),cur=sol.flat().map((v,i)=>cells.includes(i)?-1:v);if(sudokuCount(cur)===1)return cur;}}
 function sudoku(back){const SYM=shuffle(['apple','ball','fish','sun','heart','car','bird','cake']).slice(0,4);const R=3;let r=0,err=0,gems=0;O.setScreen('sTal','mount',back);const s=$('#sTal');
   const run=()=>{T.hudT('סוּדוֹקוּ',T.progressBar(r,R));O.sayNow='בְּכָל שׁוּרָה, בְּכָל טוּר וּבְכָל רִבּוּעַ: כָּל תְּמוּנָה פַּעַם אַחַת';const sol=sudokuGrid();const holes=Math.min(10,5+r+Math.min(3,plays('think-sudoku')));
-    T.evq('think-sudoku','r'+r+':'+holes,holes);const cells=shuffle([...Array(16).keys()]).slice(0,holes);const cur=sol.flat().map((v,i)=>cells.includes(i)?-1:v);let sel=0,left=holes;
+    T.evq('think-sudoku','r'+r+':'+holes,holes);const cur=sudokuHide(sol,holes);let sel=0,left=holes;
     s.innerHTML='';s.appendChild(h('div','lsent','בְּכָל שׁוּרָה, בְּכָל טוּר וּבְכָל רִבּוּעַ — כָּל תְּמוּנָה פַּעַם אַחַת בִּלְבַד.'));
     const g=h('div','sud');/* #4184 K3: a tap on a square that already has a picture: the four choices wiggle and the rule line is said again (like the hub, #2216) */
     const full=()=>{sfx.pop(1);const p=g.nextSibling;if(p){p.classList.remove('nudge');void p.offsetWidth;p.classList.add('nudge');}O.say('בְּכָל שׁוּרָה, בְּכָל טוּר וּבְכָל רִבּוּעַ: כָּל תְּמוּנָה פַּעַם אַחַת');};
@@ -1605,11 +1610,11 @@ function voiceTab(box){const st=SET();const g=(window.__gv||{}).ok;
     if(!c){box2.appendChild(h('div','pnote','עוד לא הושמע קול במכשיר הזה. מקישים על ▶ ואז חוזרים לכאן.'));return;}
     box2.appendChild(h('div','pnote','מה לא נשמע טוב? מקישים על המילה (או המילים):'));const picked=new Set(),line=h('div','vsample');
     c.t.split(/([\u0590-\u05FFA-Za-z]+)/).forEach(x=>{if(/^[\u0590-\u05FFA-Za-z]+$/.test(x)){const w=h('button','pchip vword',x);w.onclick=()=>{picked.has(x)?picked.delete(x):picked.add(x);w.classList.toggle('on');};line.appendChild(w);}else if(x)line.appendChild(document.createTextNode(x));});
-    box2.appendChild(line);const send=h('button','bigbtn sm','✓ <span>שליחה</span>');
+    box2.appendChild(line);const send=h('button','bigbtn sm','✓ <span>שליחה</span>'),fail=h('div','pnote','לא הצלחנו לשלוח. אפשר לנסות שוב.');fail.hidden=true;/* #6117 the form stays when sending fails */
     /* #1000 the parent's own words are shown here as they are, and become ▫ only in what is sent */
-    send.onclick=()=>{const sc=x=>O.ownScrub?O.ownScrub(x):x;const m=[{t:sc(c.t),v:c.v,r:c.r,ok:false,w:[...picked].map(sc)}];send.disabled=true;
-      fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{box2.innerHTML='';box2.appendChild(h('div','pnote',r.ok?'נשלח, תודה. הקול יתוקן בבדיקה הבאה, ואת האיות הנכון בוחרים בדף ההאזנה.':'לא הצלחנו לשלוח. אפשר לנסות שוב.'));}).catch(()=>{send.disabled=false;});};
-    box2.appendChild(send);};
+    send.onclick=()=>{const sc=x=>O.ownScrub?O.ownScrub(x):x;const m=[{t:sc(c.t),v:c.v,r:c.r,ok:false,w:[...picked].map(sc)}];send.disabled=true;fail.hidden=true;
+      fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{if(!r.ok)throw 0;box2.innerHTML='';box2.appendChild(h('div','pnote','נשלח, תודה. הקול יתוקן בבדיקה הבאה, ואת האיות הנכון בוחרים בדף ההאזנה.'));}).catch(()=>{send.disabled=false;fail.hidden=false;});};
+    box2.append(send,fail);};
   vc.appendChild(h('div','btnrow')).appendChild(bad);}
   /* the explanations wait behind "עזרה" (G8) */
   const help=document.createElement('details');help.className='pdet';help.innerHTML='<summary>❓ עזרה</summary>';const hin=h('div','pdin');help.appendChild(hin);T.keepOpen(help,'vhelp');vc.appendChild(help);

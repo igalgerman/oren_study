@@ -224,13 +224,20 @@ const INIT = () => {
         const s = getComputedStyle(d.firstChild), v = { color: s.color, stroke: s.webkitTextStrokeColor }; d.remove(); return v; });
       ok('#5414 a lit outlined heading stays white inside its dark outline', c.color === 'rgb(255, 255, 255)' && c.stroke === 'rgb(35, 48, 59)', JSON.stringify(c)); }
     // #6050 the 🔊 added inside a lit outlined heading (white text) has a dark icon on its light button, on every outlined heading of the game
+    // #6139 OUTLINED: selector -> [class of the heading, class of its parent]; the check below fails when the stylesheets outline a text this list lacks
+    const OUTLINED = { '.title': ['title'], '.whead h1': ['', 'whead'], '.learn h1': ['', 'learn'], '.hgt': ['hgt'], '.whot': ['whot'], '.aghead .agt': ['agt', 'aghead'] };
+    { const css = await p.evaluate(() => { const out = new Set(), walk = rs => { for (const r of rs) { if (r.style && /text-stroke/.test(r.style.cssText)) r.selectorText.split(',').forEach(x => out.add(x.trim())); if (r.cssRules) walk(r.cssRules); } };
+        for (const s of document.styleSheets) if (!s.href) walk(s.cssRules);   // a sheet with an address is the web font, not the game's
+        return [...out]; });
+      const miss = css.filter(x => !OUTLINED[x]), gone = Object.keys(OUTLINED).filter(x => !css.includes(x));
+      ok('#6139 the list of outlined heading styles is the one in the stylesheets', css.length > 0 && !miss.length && !gone.length, JSON.stringify({ miss, gone })); }
     await show('חסרסר כּוֹתֶרֶת', 'h1'); await speak(p, 'חסרסר כּוֹתֶרֶת'); await p.waitForFunction(() => document.querySelector('.t404 .vmissb'), null, { timeout: 3000 }).catch(() => {});
-    { const c = await p.evaluate(() => { const e = document.querySelector('.t404'), b = e.querySelector('.vmissb'); if (!b) return [];
+    { const c = await p.evaluate(list => { const e = document.querySelector('.t404'), b = e.querySelector('.vmissb'); if (!b) return [];
         const lum = s => { const [r, g, bl] = s.match(/[\d.]+/g).map(v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * bl; };
-        return [['title'], ['', 'whead'], ['', 'learn'], ['hgt'], ['whot'], ['agt', 'aghead']].map(([k, par]) => { e.className = 't404 vmiss ' + k; const box = document.createElement('div'); box.className = par || ''; e.before(box); box.append(e);
+        return list.map(([k, par]) => { e.className = 't404 vmiss ' + k; const box = document.createElement('div'); box.className = par || ''; e.before(box); box.append(e);
           const text = getComputedStyle(e).color, icon = getComputedStyle(b.querySelector('svg')).stroke, bg = getComputedStyle(b).backgroundColor, l = [lum(icon), lum(bg)].sort((x, y) => y - x);
-          box.replaceWith(e); return { h: k || par, text, icon, bg, ratio: +((l[0] + .05) / (l[1] + .05)).toFixed(1) }; }); });
-      ok('#6050 the 🔊 in a lit outlined heading: dark icon on the light button (contrast 4.5 or more), the heading text stays white', c.length === 6 && c.every(x => x.text === 'rgb(255, 255, 255)' && x.ratio >= 4.5), JSON.stringify(c)); }
+          box.replaceWith(e); return { h: k || par, text, icon, bg, ratio: +((l[0] + .05) / (l[1] + .05)).toFixed(1) }; }); }, Object.values(OUTLINED));
+      ok('#6050 the 🔊 in a lit outlined heading: dark icon on the light button (contrast 4.5 or more), the heading text stays white', c.length === Object.keys(OUTLINED).length && c.every(x => x.text === 'rgb(255, 255, 255)' && x.ratio >= 4.5), JSON.stringify(c)); }
     // #635 the log says why the server had no audio (status + its reason); a missing line counts one failed try and one retry;
     //      the same line said again by itself within a minute makes no request (it lights up at once); a 🔊 tap tries again;
     //      a timeout is not retried
@@ -461,6 +468,18 @@ const INIT = () => {
     await p.locator('#sPar .vbad button', { hasText: 'שליחה' }).click(); await sleep(300);
     const m3 = JSON.stringify(sent[1] || null), bare = x => x.replace(/[֑-ׇ]/g, '');
     ok('#1000 bad voice: the sent mark has ▫ for the parent\'s word, in the sentence and in the tapped words', sent.length === 2 && !m3.includes(OW) && !bare(m3).includes(bare(OW)) && /^יֵשׁ לִי ▫\.?$/.test(sent[1][0].t) && JSON.stringify(sent[1][0].w) === '["▫"]', m3);
+    // #6117 the request fails (offline) or answers 500: a visible line, the form and the picked word stay, and send works again
+    await p.locator('#sPar button', { hasText: 'הקול האחרון לא נשמע טוב' }).click(); await sleep(150);
+    await p.locator('#sPar .vword').first().click();
+    let mode = 'offline'; const marks = /\/api\/tts\/listen\/marks/, sendB = p.locator('#sPar .vbad button', { hasText: 'שליחה' });
+    await p.route(marks, r => mode === 'offline' ? r.abort() : r.fulfill({ status: mode === '500' ? 500 : 200, body: '{}' }));
+    for (mode of ['offline', '500']) { const n = sent.length; await sendB.click({ timeout: 3000 }).catch(() => {}); await sleep(300);
+      const f = { sent: sent.length - n, line: await p.locator('#sPar .vbad .pnote', { hasText: 'לא הצלחנו לשלוח. אפשר לנסות שוב.' }).filter({ visible: true }).count(), on: await p.locator('#sPar .vbad .vword.on').count(), can: await sendB.count() === 1 && await sendB.isEnabled() };
+      ok('#6117 bad voice, ' + mode + ': one failure line, the form with the picked word stays, send is on again', f.sent === 1 && f.line === 1 && f.on === 1 && f.can, JSON.stringify(f)); }
+    mode = 'ok'; const n6 = sent.length; await sendB.click({ timeout: 3000 }).catch(() => {}); await sleep(300);
+    const box6 = await p.locator('#sPar .vbad').textContent();
+    ok('#6117 bad voice: sending again after a failure works, the form closes with the thanks line', sent.length === n6 + 1 && sent[n6][0].w.length === 1 && box6.includes('נשלח, תודה') && !box6.includes('לא הצלחנו') && await p.locator('#sPar .vword').count() === 0, box6);
+    await p.unroute(marks);
     // #1444 the audio log says what kind of line it was and which mission asked for it; a line that is dropped or cut is an event too (synthetic text only)
     const K = await p.evaluate(async () => { const O = window.OREN, sl = ms => new Promise(r => setTimeout(r, ms)), t0 = Date.now(); O.showMap(); window.__fast = false; window.__noAuto = true; await sl(50);
       O.evMission('t-ask'); O.hush(); O.sayAs('q', () => O.say('שְׁאֵלָה רִאשׁוֹנָה')); await sl(300);

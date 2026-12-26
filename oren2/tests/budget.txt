@@ -9,11 +9,11 @@ loops-phone 60              # same file on the phone viewport
 explore2-desktop 140      # 99 checks over every explore world: ~70 s under load; #1743 +3 science tracks (9 level plays) + all 17 lessons played (~25 s) ; #1924 +event check over 13 pack games (~8 s) ; #5962 +6 builder rounds (under 1 s)
 family-sync 115           # several devices, real waits for the family upload; ~85-90 s incl. the #1424 quiet waits
 explore2-phone 140        # same file on the phone viewport: ~70 s; #1743 +~25 s (science lessons) ; #1924 same +8 s ; #5962 +6 builder rounds (under 1 s)
-edge-cases 90             # real-speed level transitions and timers: ~68 s
+edge-cases 90             # real-speed level transitions and timers + #6115 held keys (~5 s): ~70 s
 help-desktop 90           # every generated question's explainer: ~68 s
 help-phone 90             # same file on the phone viewport: ~67 s
-helpbtn-desktop 90        # #54 walks all ~114 activities twice (help button: clue, answer, offered after 2 wrong) + the math kinds: ~35 s + #622 a read-sent picture answer: tap 2 says no emoji (< 2 s)
-helpbtn-phone 90          # same file on the phone viewport
+helpbtn-desktop 100        # #54 walks all ~114 activities twice (help button: clue, answer, offered after 2 wrong) + the math kinds: ~35 s + #622 a read-sent picture answer: tap 2 says no emoji (< 2 s) ; #6114 +13 clue-picture checks at real speed, side by side (~12 s)
+helpbtn-phone 100          # same file on the phone viewport ; #6114 +13 clue-picture checks at real speed, side by side (~12 s)
 regressions 125           # #356 walks all ~114 activities, taps back on each (+ ~6 s: forward ‹ on journey/world/lesson/story) + #59 counts each round's questions (#555: again with lessons off for the ~12 behind a lesson card, and plays rhythm + letters rounds to the end) + #394 walks every path mission and counts it: ~75 s under load
 playthrough-desktop 300   # FULL=1 only: plays every world level by level
 playthrough-phone 300     # FULL=1 only: same on the phone viewport
@@ -37,7 +37,7 @@ livepanel 90              # #612 three pages through a fake save server: 4 activ
 network 60                # #434 slow network (throttled) + offline (service worker, voice from the device, save after reconnect): ~18 s alone
 english2-desktop 60       # #425 second-tap slow replay (~3 s), #592 leave-round wait (5 s): ~44 s under load
 english2-phone 60         # same file on the phone viewport: ~43 s
-reading 75                # #6105 every bank word, sentence and story question (~600 questions, ~2 s) + 57 checks (#1000: +10 checks for the parent's own words in the sentence round, 5 page reloads, ~4 s; CI 60 s before the last 3; this PC ~58 s before it, so the line went 60 -> 75): reading mode + #355 stories + #420 story words (card, tap, next-day practice, pregen) + #731 story chapters + the story-3 / story-11 path missions walked (~8 s): ~35 s under load
+reading 75                # #6112 the same walk in "read to him" (words, sentences, story questions, 4 nikud steps, ~1500 questions, ~3 s) + 3 checks; #6105 every bank word, sentence and story question (~600 questions, ~2 s) + 57 checks (#1000: +10 checks for the parent's own words in the sentence round, 5 page reloads, ~4 s; CI 60 s before the last 3; this PC ~58 s before it, so the line went 60 -> 75): reading mode + #355 stories + #420 story words (card, tap, next-day practice, pregen) + #731 story chapters + the story-3 / story-11 path missions walked (~8 s): ~35 s under load
 readhelp 60               # #613 the reading-help setting: 29 checks, 3 modes x story + sentence, the 5 options, sync: ~15 s alone
 kidskip 60                # #616 the kid's skip button: 24 checks, quiz + math skips, the limit, the setting, the day view: ~10 s alone
 gaps-desktop 90           # #419 adds the rhymes checks (400 generated questions, voice timing ~5 s, a round of 5): ~38 s alone
@@ -46,8 +46,8 @@ lessoncard-desktop 60       # #258 adds 10 more lessons (each: first time, tap t
 lessoncard-phone 60         # same file on the phone viewport
 parent-desktop 60          # #61 suggestions block (sample skills data per kind) added: ~19 s
 parent-phone 60            # same file on the phone viewport: ~18 s
-resume-desktop 60          # #44 reloads mid-level, mid-quiz and while paused + timed rounds paused 2 s: ~37 s
-resume-phone 60            # same file on the phone viewport
+resume-desktop 75          # #44 reloads mid-level, mid-quiz and while paused + timed rounds paused 2 s + #6115 a skip kept over a reload (~6 s): 61-62 s in a CI shard
+resume-phone 75            # same file on the phone viewport
 build 90                  # #2372 +reward->build walk (~3 s); #64 building world: two viewports + 3 small pages, place/remove/unlock/merge/parent picture: ~15 s
 instructions-desktop 100   # every activity instruction (~50 s) + #266 the 21 choice screens (each clip in the pregen list) name their choices: ~75 s
 qa-fix-desktop 60          # #267 adds the hands-on checks (clock drag, pizza taps, carry/borrow board, times array) + #439 ten-frame lessons/hint/fill, coins, mistake hints (~4 s): ~19 s
@@ -81,8 +81,8 @@ arcade-desktop 140         # #668 air hockey round + #1557 friends tower (~20 s)
 arcade-phone 140           # same on the phone viewport
 walk 100                  # #100 speaker buttons >= 44 px measured inside the activity walk + home + story (~1 s) ; #745 example walker + #356 back arrow (~15 s) + #1083 canary self-test (clip rule, Edge + tablet walk of 2 screens, good and broken clips: ~25 s)
 mcp 60                    # #674 MCP server on the worker: auth/revoke, every tool, writes logged, rate limits (worker + fake KV/D1, no browser): ~2 s
-famdev 60                 # #1614 family devices on the worker: connecting, the switch, the family table, test saves (worker + node:sqlite, no browser): ~2 s
-famconn 75                # #2353 sync failure + recovery record (~14 s more); #1614 family devices, game side: never-synced device, a refused device (no retries, parent notice), sync again when shown (2 pages): ~20 s
+famdev 60                 # #1614 family devices on the worker: connecting, the switch, the family table, test saves (worker + node:sqlite, no browser); #6120 refused writes, failed lookups, a pause and an upload at the same moment: ~2 s
+famconn 75                # #2353 sync failure + recovery record (~14 s more); #1614 family devices, game side: never-synced device, a refused device (no retries, parent notice), sync again when shown (2 pages); #6120 the real page on the real worker, a pause between read and upload (~4 s): ~36 s
 savesafe 120              # #1613 reload, full store, first-read retry, per-field merge round trip, tab close, damaged save: ~50 s
 typekeys 60               # #1666 real key presses (CDP) in the rain game and a lesson, English + Hebrew layout, 27 letters, odd keyboards, focus, overlay freeze, wrong key + #1729 typing course levels 1-11, invite, leave twice, parent day view: ~25 s
 norepeat-desktop 140              # #1618 plays each of the 12 lesson quizzes 4 rounds (again, synced second device, later day): ~70 s
@@ -103,7 +103,7 @@ chess8-desktop 40          # #2466 chess game start screen: one picture, one lin
 chess8-phone 40            # same file on the phone viewport
 chess9-desktop 60          # #3195 rescue: two full rounds of three boards (plain, then every hint + a wrong move first)
 chess9-phone 60            # same file on the phone viewport
-backgammon-desktop 60      # #2393 backgammon: rules engine on synthetic positions + random games (node, ~3 s) + 4 lessons and a short play in the browser + the screen walk: ~25 s
+backgammon-desktop 90      # #2393 backgammon: rules engine on synthetic positions + random games (node, ~3 s) + 4 lessons and a short play in the browser + the screen walk: ~25 s; #6135 the voice checks wait in real time (2.5 s and 6 s lines): ~53 s
 backgammon-phone 60        # same file on the phone viewport
 hebrew-only-desktop 200      # #1818 (en-US browser locale, the owner's PC) walks all ~150 screens (home, other day, hub, groups, every activity with 3 answers; ~0.5 s each) checking visible text and clip voices for English where Hebrew is due + the translate=no checks: ~150 s alone, ~200 s under load
 universe 60               # #1225 G2: three short page loads (the id lists, no walk): ~8 s
@@ -134,3 +134,4 @@ resetsync 90                # #5928 a parent reset over two synced devices, four
 blindtest 60               # #5759 worker bundle + one headless browser on a local port, fake vendors: ~4 s
 nikud 220                   # #5760 static lists + #6051 five pages side by side on a fake clock (~480 screens, every activity played, building menus, profile): ~72 s alone in a cloud box, more under load
 sfx 200                     # #5766 the six sound files on the real worker: offline, fallback, the parent's pick (two 6.5 s listens) + the walk of ~480 screens on four pages: ~65 s alone in a cloud box, more under load
+math6129 60                 # #6129 generators + the review list played on one page + 16 page loads with other seeds: ~13 s alone

@@ -188,7 +188,7 @@ const evHd=u=>{const key=u.searchParams.get('key')||'',hd=Object.assign({},HTMLH
 async function evReview(req,env,u){if(!(await evAuth(req,u,env)))return new Response('unauthorized',{status:401,headers:{'content-type':'text/plain'}});
  if(!env.DB)return J({error:'no db'},503);await evInit(env);const now=Date.now();let day=u.searchParams.get('day')||'';
  if(!/^\d{4}-\d\d-\d\d$/.test(day)){const r=await env.DB.prepare('SELECT tz FROM evlog ORDER BY id DESC LIMIT 1').first();day=evDay(now,r?+r.tz||0:0);}
- const t=Date.parse(day+'T00:00:00Z');const rows=((await env.DB.prepare('SELECT id,sid,at,tz,ev,sh,ns FROM evlog WHERE at>=? AND at<? ORDER BY id').bind(t-864e5,t+2*864e5).all()).results)||[];
+ const rows=await evDayRows(env,'id,sid,at,tz,ev,sh,ns',day);
  const key=u.searchParams.get('key')||'';
  return new Response(reviewHtml(day,evSessions(rows,day,now),key),{headers:evHd(u)});}
 /* the places the kid got stuck most: a mission (or a screen) scored by wrong answers + 2 x silences + 3 x errors */
@@ -257,7 +257,8 @@ const isId=k=>/^[a-f0-9]{32}$/.test(k);const tbl=k=>isId(k)?'saves':/^tts:/.test
 const TC={saves:['id','data'],tts_audio:['key','bin'],meta:['k','v']};
 const CLIPS="CREATE TABLE IF NOT EXISTS tts_audio(key TEXT PRIMARY KEY,bin BLOB,created INTEGER);";
 const dbReady=new WeakSet();
-async function dbInit(env){if(dbReady.has(env.DB)||!env.DB.exec)return;await env.DB.exec(CLIPS+"CREATE TABLE IF NOT EXISTS saves(id TEXT PRIMARY KEY,data TEXT,updated INTEGER);CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT);");dbReady.add(env.DB);}
+/* #6120 a database that refuses writes also refuses this setup; the tables are there already, so reads go on (really missing tables fail the query itself) */
+async function dbInit(env){if(dbReady.has(env.DB)||!env.DB.exec)return;try{await env.DB.exec(CLIPS+"CREATE TABLE IF NOT EXISTS saves(id TEXT PRIMARY KEY,data TEXT,updated INTEGER);CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT);");}catch(e){return;}dbReady.add(env.DB);}
 /* #5789 the recorded clips live in their own D1 databases (bindings VOICE1, VOICE2; the game database was almost at the free 500 MB). A clip goes to the database
    its key picks; a read falls back to the game database until /api/tts/move has moved it. No bindings (previews, tests, old deploys) = the game database, as before.
    VOICE_FULL: a voice database this big gets no new clip. */
@@ -286,8 +287,11 @@ async function kvPut(env,k,v,o){if(!env.DB)return env.SAVES.put(k,v,o);return db
 /* #612: the newest save failure the kid's device reported in its event log (meta sf:<family>, written only when a save fails);
    GET /api/save sends it as x-sync-fail, so the parent's panel can say "no update from the game since HH:MM" (save.upT is older) */
 async function sfGet(env,id){if(!env.DB)return 0;try{await dbInit(env);const r=await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind('sf:'+id).first();return r?+r.v||0:0;}catch(e){return 0;}}
-async function sfPut(env,id,ev){const t=Math.max(0,...ev.filter(e=>e.k==='sync'&&e.kid===1).map(e=>+e.t||0));if(!t)return;
- try{const old=await sfGet(env,id);if(t>old)await dbPut(env,'sf:'+id,t);}catch(e){}}
+/* #6121 a device clock set ahead (the batch's newest event is later than the server's time): the failure moves back by that much, so it stays before an upload that
+   worked after it; never a time later than the server's (and a later one already stored is replaced) */
+async function sfPut(env,id,ev){const now=Date.now(),f=Math.max(0,...ev.filter(e=>e.k==='sync'&&e.kid===1).map(e=>+e.t||0));if(!f)return;
+ const t=f-Math.max(0,Math.max(...ev.map(e=>+e.t||0))-now);
+ try{const old=await sfGet(env,id);if(t>old||old>now)await dbPut(env,'sf:'+id,t);}catch(e){}}
 const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 /* /api/diag (#129): when all save retries fail, the game posts {fam,log,snap} (rolling sync log + DOM snapshot) for the orchestrator.
    D1 table diag (kept 30 days); no D1 or D1 refuses (e.g. its write limit) = KV key diag:<time>. GET (needs the DIAG_KEY secret) = newest 20 without snapshots, ?id= = one record; at most 200 records are kept. */
@@ -328,10 +332,19 @@ const EVMAX=400,EVKEEP=365;let evPruneAt=0;
 function evClean(e){if(!e||typeof e!=='object'||Array.isArray(e)||typeof e.k!=='string'||!/^[a-z]{1,12}$/.test(e.k))return null;const o={};let n=0;
  for(const [k,v] of Object.entries(e)){if(n>=30||!/^[a-z]{1,8}$/i.test(k))continue;
   if(typeof v==='number'&&isFinite(v))o[k]=v;else if(typeof v==='boolean')o[k]=v?1:0;else if(typeof v==='string')o[k]=v.slice(0,160);else continue;n++;}return o;}
-let evCols=false;/* #462: screenshot columns sh, si, ns (added once per worker start to an older table) */
-async function evInit(env){if(env.DB.exec)await env.DB.exec("CREATE TABLE IF NOT EXISTS evlog(id INTEGER PRIMARY KEY AUTOINCREMENT,fam TEXT,sid TEXT,at INTEGER,tz INTEGER,n INTEGER,ev TEXT,sh TEXT,si TEXT,ns INTEGER DEFAULT 0);CREATE INDEX IF NOT EXISTS evlog_at ON evlog(at);CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT);");
- if(!evCols){evCols=true;for(const c of ['sh TEXT','si TEXT','ns INTEGER DEFAULT 0'])try{await env.DB.prepare('ALTER TABLE evlog ADD COLUMN '+c).run();}catch(e){}
-  try{await env.DB.prepare('CREATE INDEX IF NOT EXISTS evlog_ns ON evlog(id) WHERE ns>0').run();}catch(e){}}}/* #5379 the hourly shot prune reads only the rows with shots (after the columns: an old table has no ns yet) */
+const evReady=new WeakSet();/* #6123 the setup runs once per worker instance (again only if it failed) */
+async function evInit(env){if(evReady.has(env.DB))return;if(env.DB.exec)await env.DB.exec("CREATE TABLE IF NOT EXISTS evlog(id INTEGER PRIMARY KEY AUTOINCREMENT,fam TEXT,sid TEXT,at INTEGER,tz INTEGER,n INTEGER,ev TEXT,sh TEXT,si TEXT,ns INTEGER DEFAULT 0,t0 INTEGER);CREATE INDEX IF NOT EXISTS evlog_at ON evlog(at);CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT);");
+ try{await env.DB.prepare('SELECT sh,si,ns,t0 FROM evlog LIMIT 0').all();}catch(x){/* #462 an older table without the screenshot columns or t0 (#6121) */
+  for(const c of ['sh TEXT','si TEXT','ns INTEGER DEFAULT 0','t0 INTEGER'])try{await env.DB.prepare('ALTER TABLE evlog ADD COLUMN '+c).run();}catch(e){}}
+ try{await env.DB.prepare('CREATE INDEX IF NOT EXISTS evlog_ns ON evlog(id) WHERE ns>0').run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS evlog_late ON evlog(id) WHERE t0 IS NOT NULL').run();evReady.add(env.DB);}catch(e){}}/* #5379 the hourly shot prune reads only the rows with shots (after the columns: an old table has no ns yet) */
+/* #6121 late batches: play from an offline trip arrives days after it happened. Only a batch whose oldest event is over EVLATEMIN old at arrival gets t0 = that event's time (so the partial index
+   evlog_late holds only those rows), and a day read looks them up there for up to EVLATE after the day: the normal rows of those weeks are not read. */
+const EVLATEMIN=6*36e5,EVLATE=30*864e5,EVFIRST='(SELECT id FROM evlog INDEXED BY evlog_at WHERE at>=? ORDER BY at LIMIT 1)';
+const evT0=(ev,now)=>{const t=Math.min(...ev.map(e=>+e.t||now));return t<now-EVLATEMIN?t:null;};
+/* the rows that can hold events of a day (YYYY-MM-DD) in any time zone, by id: what arrived from the day before to the end of the day after, then the late batches */
+async function evDayRows(env,cols,day){const t=Date.parse(day+'T00:00:00Z'),end=t+2*864e5,q=async(w,...b)=>((await env.DB.prepare('SELECT '+cols+' FROM evlog '+w+' ORDER BY id').bind(...b).all()).results)||[];
+ return (await q('INDEXED BY evlog_at WHERE at>=? AND at<?',t-864e5,end)).concat(await q('INDEXED BY evlog_late WHERE t0 IS NOT NULL AND id>='+EVFIRST+' AND id<COALESCE('+EVFIRST+',9007199254740991) AND t0<?',end,end+EVLATE,end));}
 /* #5379 rows_read: summary and digest read several days of evlog on every call. Each answer is kept 5 minutes per query string (never ?key=) in D1 meta,
    so every isolate sees it. Call it only after the auth check. Old rows go on the next miss. */
 const RC_TTL=3e5;
@@ -344,7 +357,9 @@ async function evCached(env,u,now,make){const q=new URLSearchParams(u.search);q.
 /* #4886 the prune slot lives in D1 (meta row evprune): every new isolate starts with evPruneAt=0, so the isolate variable alone let ~30 isolates an hour
    each run the full prune (1.65M rows_read a day). The upsert claims the slot only when the stored time is over an hour old; no row back = another isolate has it. */
 async function evPrune(env,now){evPruneAt=now;try{if(!(await env.DB.prepare("INSERT INTO meta(k,v) VALUES('evprune',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(meta.v AS INTEGER)<=? RETURNING v").bind(String(now),now-36e5).first()))return;}catch(e){return;}
- try{await env.DB.prepare("DELETE FROM meta WHERE k>='raw:' AND k<?").bind('raw:'+new Date(now-14*864e5).toISOString().slice(0,10)).run();}catch(e){}/* #5391 */
+ /* rows with a day in the key: raw: #5391; #6123 D1 has no expiry, so the voice statistics and the daily counters go here */
+ const old=(p,d)=>p+new Date(now-d*864e5).toISOString().slice(0,10);
+ try{await env.DB.prepare("DELETE FROM meta WHERE k>='raw:' AND k<? OR k>='vstat:' AND k<? OR k>='ttsday:' AND k<? OR k>='voicemove:' AND k<?").bind(old('raw:',14),old('vstat:',90),old('ttsday:',2),old('voicemove:',2)).run();}catch(e){}
  try{await env.DB.prepare('DELETE FROM evlog WHERE at<?').bind(now-EVKEEP*864e5).run();}catch(e){}try{await shotPrune(env,now);}catch(e){}}
 const evDay=(t,tz)=>new Date(t-tz*6e4).toISOString().slice(0,10);
 function evSummary(rows,days,now,all){const tz0=rows.length?+rows[rows.length-1].tz||0:0,from=evDay(now-(days-1)*864e5,tz0),D={},S={};
@@ -381,21 +396,25 @@ async function evRaw(req,env,u){if(!(await evAuth(req,u,env)))return J({error:'u
  /* #4886 since=<row id>: only rows that arrived after that row (game_health_tick reads only what is new each hour, not the whole 24 h again); the answer then carries top = the newest row id read (since when none) */
  const sv=q.get('since');if(sv!=null&&!/^\\d{1,15}$/.test(sv))return J({error:'bad request'},400);const since=sv!=null?+sv:null;let top=since;
  const m=/^(\\d+)\\.(\\d+)$/.exec(String(q.get(asc?'after':'before')||'')),cr=m?+m[1]:null,cj=m?+m[2]:null;
- /* rows by arrival (id); an event's own time t decides from/to (a batch arrives after its events, at most ~2 days late when offline) */
+ /* rows by arrival (id); an event's own time t decides from/to (a batch arrives after its events; one that arrives over 2 days after `to` is found through evlog_late, #6121) */
  /* #5092 rows_read: SQLite seeks on ONE lower and ONE upper bound of id and only filters by the others, so with the window start, since and the page cursor as three bounds
     every page walked the window from its start. lo (first id wanted) and hi (first id not wanted) hold the tightest of them; the query gets each once. */
  let lo=0,hi=Infinity;if(cr!=null){if(asc)lo=cr;else hi=cr+1;}
- const W=[],B=[];if(from!=null){W.push('at>=?');B.push(from-36e5);}if(to!=null){W.push('at<?');B.push(to+2*864e5);}
  /* #2623 rows_read: ORDER BY id made SQLite walk the id key over the whole table (13-15 rows read per row returned). ids grow with arrival time, so one index lookup (1 row) gives the first id of the window and the paging starts there. */
- if(from!=null){const f0=await env.DB.prepare('SELECT id FROM evlog INDEXED BY evlog_at WHERE at>=? ORDER BY at LIMIT 1').bind(from-36e5).first();if(!f0)return J(since!=null?{ev:[],next:null,top}:{ev:[],next:null});lo=Math.max(lo,f0.id);}
+ const first=at=>env.DB.prepare('SELECT id FROM evlog INDEXED BY evlog_at WHERE at>=? ORDER BY at LIMIT 1').bind(at).first();
+ if(from!=null){const f0=await first(from-36e5);if(!f0)return J(since!=null?{ev:[],next:null,top}:{ev:[],next:null});lo=Math.max(lo,f0.id);}
  /* the same for the end: ids grow with arrival, so the first id past to+2 days ends the paging (no walk to the end of the table) */
- if(to!=null){const t0=await env.DB.prepare('SELECT id FROM evlog INDEXED BY evlog_at WHERE at>=? ORDER BY at LIMIT 1').bind(to+2*864e5).first();if(t0)hi=Math.min(hi,t0.id);}
  if(since!=null)lo=Math.max(lo,since+1);
+ const P=[{lo,hi,end:2*864e5}];/* the parts to read, in reading order */
+ if(to!=null){const e0=await first(to+2*864e5);if(e0){P[0].hi=Math.min(hi,e0.id);const e1=await first(to+EVLATE);/* #6121 the late batches: rows past that end */
+  const l={lo:Math.max(lo,e0.id),hi:e1?Math.min(hi,e1.id):hi,end:EVLATE,late:1};if(asc)P.push(l);else P.unshift(l);}}
  const R=[];let next=null,last=cr,scanned=0,full=false;
- while(!full&&scanned<3000){const W2=W.concat('id>=?'),B2=B.concat(lo);if(hi<Infinity){W2.push('id<?');B2.push(hi);}
-  const rows=((await env.DB.prepare('SELECT id,sid,at,ev FROM evlog NOT INDEXED WHERE '+W2.join(' AND ')+' ORDER BY id '+(asc?'ASC':'DESC')+' LIMIT 100').bind(...B2).all()).results)||[];
-  if(!rows.length)break;
-  for(const r of rows){scanned++;last=r.id;if(asc)lo=r.id+1;else hi=r.id;if(top!=null&&r.id>top)top=r.id;let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}
+ while(!full&&scanned<3000&&P.length){const p=P[0];if(p.lo>=p.hi){P.shift();continue;}
+  const W=[],B=[];if(from!=null){W.push('at>=?');B.push(from-36e5);}if(to!=null){W.push('at<?');B.push(to+p.end);}if(p.late){W.push('t0 IS NOT NULL','t0<?');B.push(to);}
+  W.push('id>=?');B.push(p.lo);if(p.hi<Infinity){W.push('id<?');B.push(p.hi);}
+  const rows=((await env.DB.prepare('SELECT id,sid,at,ev FROM evlog '+(p.late?'INDEXED BY evlog_late':'NOT INDEXED')+' WHERE '+W.join(' AND ')+' ORDER BY id '+(asc?'ASC':'DESC')+' LIMIT 100').bind(...B).all()).results)||[];
+  if(!rows.length){P.shift();continue;}
+  for(const r of rows){scanned++;last=r.id;if(asc)p.lo=r.id+1;else p.hi=r.id;if(top!=null&&r.id>top)top=r.id;let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}
    for(let x=0;x<L.length;x++){const j=asc?x:L.length-1-x;if(r.id===cr&&(asc?j<=cj:j>=cj))continue;const e=L[j]||{},t=+e.t||r.at,s=e.osid||r.sid;
     if((from!=null&&t<from)||(to!=null&&t>=to)||(sid&&s!==sid)||(kk&&e.k!==kk))continue;
     if(R.length>=n){full=true;break;}R.push(Object.assign({sid:s},e,{at:r.at,bsid:r.sid}));/* #1683 arrival time of the batch and the session that sent it */next=r.id+'.'+j;}
@@ -416,7 +435,7 @@ async function evlog(req,env,u){const now=Date.now();
     for(const r of R){let a=[];try{a=JSON.parse(r.ev);}catch(x){}for(const e of a)if((e.osid||r.sid)===sd)have.add(sd+':'+e.i);}}
    ev=ev.filter(e=>!have.has(own(e)+':'+e.i));if(!ev.length&&!sh.length)return J({ok:true,n:0,dup:1});}
   const fam=(await sha(String(o.fam))).slice(0,6),tz=Math.max(-900,Math.min(900,Math.round(+o.tz||0)));/* only a short hash of the family id, as in /api/diag */
-  await env.DB.prepare('INSERT INTO evlog(fam,sid,at,tz,n,ev,sh,si,ns) VALUES(?,?,?,?,?,?,?,?,?)').bind(fam,String(o.sid),now,tz,ev.length,JSON.stringify(ev),sh.length?JSON.stringify(sh):null,sh.length?sh.map(x=>x.i).join(','):null,sh.length).run();
+  await env.DB.prepare('INSERT INTO evlog(fam,sid,at,tz,n,ev,sh,si,ns,t0) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(fam,String(o.sid),now,tz,ev.length,JSON.stringify(ev),sh.length?JSON.stringify(sh):null,sh.length?sh.map(x=>x.i).join(','):null,sh.length,evT0(ev,now)).run();
   await sfPut(env,String(o.fam),ev);
   if(now-evPruneAt>36e5)await evPrune(env,now);
   return J({ok:true,n:ev.length,sh:sh.length});}
@@ -673,7 +692,7 @@ async function synth(env,voice,rate,text,only){text=noEmoji(text);if(voice.start
  let r=null;try{r=await fetch('https://texttospeech.googleapis.com/v1/text:synthesize',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GOOGLE_TTS_KEY},
    body:JSON.stringify({input:{text},voice:{languageCode:voice.slice(0,5),name:voice},audioConfig:{audioEncoding:'MP3',speakingRate:rate}})});}catch(e){}
  if(!r||!r.ok){if(r&&r.status>=400&&r.status<500)await ttsAdd(env,mk,-text.length);return {length:0,status:r?r.status:502};}/* give the characters back only on a 4xx (Google surely did not bill); a throw, timeout or 5xx may have been billed: keep it counted */
- const s=atob((await r.json()).audioContent);const bin=new Uint8Array(s.length);for(let i=0;i<s.length;i++)bin[i]=s.charCodeAt(i);return bin;}
+ let s='';try{s=atob((await r.json()).audioContent||'');}catch(e){}if(!s)return {length:0,status:204};/* #6123 an answer with no audio is a failure like any other */const bin=new Uint8Array(s.length);for(let i=0;i<s.length;i++)bin[i]=s.charCodeAt(i);return bin;}
 /* Create game sentences in advance: POST {texts:[...]} up to 15, each a text (game voice) or {t,v,r} (e.g. the English voice); cached ones are skipped,
    one KV write per new sentence and the month counter written once per call. */
 async function pregen(req,env){if(req.method!=='POST')return new Response('{"error":"method"}',{status:405,headers:JH});
@@ -745,9 +764,11 @@ async function vstats(req,env,u){const bad=()=>J({error:'bad request'},400);
    (JSON array of texts, or {t,v,r}) to /api/tts/queue. Ordinary visits (the page, /api/save) then make a few in the
    background with ctx.waitUntil: at most QN new per batch, a batch at most every QGAP ms (Google: 20 a minute, shared
    with the game itself), at most QDAY new a day (KV free tier: 1000 writes a day, shared with family saves).
-   All state is one KV key 'ttsq' = {q:[item...],at,day,n}; item = text (game voice) or [text,voice,rate].
+   All state is one KV key 'ttsq' = {q:[item...],at,day,n,f}; item = text (game voice) or [text,voice,rate].
+   #6123 f = {item id: failed tries}: a sentence with no audio, a Google 5xx or a clip that is not stored goes to the end of the queue and is dropped after QTRY tries
+   (each may be billed). The batch ends there; "at" is stored after every call to Google. Another Google refusal (403, 429) is not the sentence's fault: it stays first, not counted.
    Per batch: one write per new sentence + the queue once + the month counter once. */
-const QN=5,QGAP=30000,QDAY=300,QMAX=10000;let qAt=0;
+const QN=5,QGAP=30000,QDAY=300,QMAX=10000,QTRY=3;let qAt=0;
 const today=()=>new Date().toISOString().slice(0,10);
 const qItem=x=>typeof x==='string'?[x,GAME_VOICE,GAME_RATE]:x;
 const qId=x=>{const i=qItem(x);return i[1]+'|'+(+i[2]).toFixed(2)+'|'+i[0];};
@@ -755,7 +776,7 @@ function qClean(x){const o=typeof x==='string'?{t:x}:x;if(!o||typeof o!=='object
  const t=o.t.slice(0,400).trim(),v=o.v||GAME_VOICE,r=Math.min(1.3,Math.max(.7,+o.r||GAME_RATE));
  if(!t||!VOICES.test(v))return null;return v===GAME_VOICE&&r===GAME_RATE?t:[t,v,r];}
 async function qLoad(env){let s=null;try{s=JSON.parse(await kvGet(env,'ttsq'));}catch(e){}
- if(!s||!Array.isArray(s.q))s={q:[],at:0,day:'',n:0};if(s.day!==today()){s.day=today();s.n=0;}return s;}
+ if(!s||!Array.isArray(s.q))s={q:[],at:0,day:'',n:0};s.f=s.f||{};if(s.day!==today()){s.day=today();s.n=0;}return s;}
 async function queue(req,env){
  if(req.method==='GET'){const s=await qLoad(env);return J({ok:true,left:s.q.length,doneToday:s.n,dayMax:QDAY});}
  if(req.method!=='POST')return J({error:'method'},405);
@@ -766,17 +787,22 @@ async function queue(req,env){
  return J({ok:true,added,left:s.q.length,doneToday:s.n});}
 async function qRun(env){if(!env.GOOGLE_TTS_KEY)return;const now=Date.now();if(now-qAt<QGAP)return;qAt=now;
  const s=await qLoad(env);if(!s.q.length||s.n>=QDAY||now-(s.at||0)<QGAP)return;
- const done=new Set();let made=0,looked=0;const du=await dayUsed(env);
+ const done=new Set();let made=0,looked=0,tried=false,bad=null;const du=await dayUsed(env);
  for(const x of s.q){if(made>=QN||s.n>=QDAY||looked>=4*QN)break;looked++;const i=qItem(x),t=i[0],v=i[1],r=+i[2];
   const key=await ttsKey(v,r,t);
   if(await kvGet(env,key,'arrayBuffer')){done.add(qId(x));continue;}
   if(du+made>=bgBudget(env)||await storeFull(env,key))break;
-  const bin=await synth(env,v,r,t);if(!bin.length){if(bin.why)break;if(bin.status===400)done.add(qId(x));else break;continue;}/* cap or counter: stop; 400: Google will never make it */
-  await kvPut(env,key,bin);made++;s.n++;done.add(qId(x));}
+  const bin=await synth(env,v,r,t);if(bin.why)break;/* cap or counter: stop */
+  tried=true;if(bin.status===400){done.add(qId(x));continue;}/* 400: Google will never make it */
+  if(!bin.length){if(bin.status===204||bin.status>=500)bad=x;break;}
+  try{await kvPut(env,key,bin);}catch(e){bad=x;break;}
+  made++;s.n++;done.add(qId(x));}
  if(made)await dayPut(env,du+made);
- if(!done.size)return;
+ if(!done.size&&!tried)return;
  const s2=await qLoad(env);/* read again so sentences queued meanwhile are kept */
- s2.q=s2.q.filter(x=>!done.has(qId(x)));s2.at=now;s2.day=s.day;s2.n=s.n;await kvPut(env,'ttsq',JSON.stringify(s2));}
+ s2.q=s2.q.filter(x=>!done.has(qId(x)));for(const i of done)delete s2.f[i];
+ if(bad){const b=qId(bad),n=s2.q.length;s2.q=s2.q.filter(x=>qId(x)!==b);if(s2.q.length<n){s2.f[b]=(s2.f[b]||0)+1;if(s2.f[b]<QTRY)s2.q.push(bad);else delete s2.f[b];}}
+ s2.at=now;s2.day=s.day;s2.n=s.n;await kvPut(env,'ttsq',JSON.stringify(s2));}
 /* the list of all game sentences (pregen.js POSTs it, texts or {t,v,r}; one KV write), for "download all voices to this device" */
 const ttsUrl=x=>{const i=qItem(x);return '/api/tts?t='+encodeURIComponent(i[0])+'&v='+i[1]+'&r='+i[2];};
 async function list(req,env){
@@ -817,7 +843,7 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  if(p.startsWith('/api/pp/'))return parentPush(req,env,u).catch(e=>J({error:'pp'},503));/* #1727 */
  if(p==='/api/mcp')return mcp(req,env).catch(e=>J({error:'mcp'},503));
  if(p==='/api/diag')return diag(req,env,u).catch(e=>J({error:'diag',why:String(e&&e.message||e).slice(0,200)},503));
- const m=/^\\/api\\/save\\/([^/]+)$/.exec(p);if(m)return api(req,env,m[1],u);
+ const m=/^\\/api\\/save\\/([^/]+)$/.exec(p);if(m)return api(req,env,m[1],u).catch(e=>J({error:'save',why:String(e&&e.message||e).slice(0,200)},503));/* #6120 a database error: the game tries again */
  if(p==='/api/savehist'||p==='/api/savehist/restore')return famHist(req,env,u).catch(e=>J({error:'hist',why:String(e&&e.message||e).slice(0,200)},503));/* #4474 */
  if(p==='/api/pair')return famPair(req,env,u).catch(()=>J({error:'pair'},503));/* #1614 */
  if(p==='/pair')return new Response(PAIR,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','referrer-policy':'no-referrer'}});

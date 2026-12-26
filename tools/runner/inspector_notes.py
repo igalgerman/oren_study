@@ -1,6 +1,6 @@
-"""#3357 Notes to the inspector: tagged (`NEEDS OWNER:` / `NEEDS YOU:`) or untagged. Counts only, from the inspector's own transcript.
+"""#3357 Notes to the inspector: tagged (`NEEDS OWNER:` / `NEEDS YOU:` / `OWNER REPORT:`) or untagged. Counts only, from the inspector's own transcript.
 A note is a user message in the transcript whose head is `[from>inspector KIND id]` (tools/runner/msg.py); its text after the head decides:
-tagged = starts with NEEDS OWNER: or NEEDS YOU:. More than UNTAGGED_MAX untagged in a day -> ONE alarm to the orchestrator that day.
+tagged = starts with NEEDS OWNER:, NEEDS YOU: or OWNER REPORT: (a report the owner asked for, #5203). More than UNTAGGED_MAX untagged in a day -> ONE alarm to the orchestrator that day.
 No text is stored or returned, only the two counts (play data and message text never leave the machine, #786).
 Usage: python3 tools/runner/inspector_notes.py   (prints the nightly line)"""
 import json, re, sys, time
@@ -8,7 +8,7 @@ from pathlib import Path
 
 UNTAGGED_MAX = 5
 HEAD = re.compile(r"^\s*\[[^\]>\s]+>inspector\s+[A-Z]+\s+[^\]]*\]\s*(.*)$", re.S)
-TAG = re.compile(r"^\s*NEEDS (?:OWNER|YOU):", re.I)
+TAG = re.compile(r"^\s*(?:NEEDS (?:OWNER|YOU)|OWNER REPORT):", re.I)
 
 def _texts(content):
     if isinstance(content, str): return [content]

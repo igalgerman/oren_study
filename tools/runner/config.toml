@@ -164,7 +164,7 @@ live_tries = 3                  # #1343: the post-deploy live check that could n
 live_retry_s = 120              # ... waiting this many seconds between tries; still not run -> the issue stays open + one alarm to the orchestrator
 ci_merge = true                 # #74: merge on a green PR "tests" check (gh pr merge --squash) instead of the local full suite; false = old integrate.sh
 review_cut = true               # #4356 token cut 4: reviewer reads the diff + the issue Acceptance list (not the thread); a head with a review PASS in the log, or a clean main merge of a reviewed head, gets no new review. false = today: full thread, every head reviewed
-review_one_context = false      # #4858 A/B switch (reviewers cut item 4): true = the cloud reviewer works in ONE context (no mp-code-review skill, no sub-agents) with the Acceptance list + diff pasted in; false = today's review
+review_one_context = true       # #4858 / #5615 trial: true = a cloud review of an ODD PR number works in ONE context (no mp-code-review skill, no sub-agents) with the Acceptance list pasted in, an even PR as before; 48 h later review_trial.py compares the halves on #5615 and switches the odd half off by itself when it is worse (.runs/review_trial.json). false = every PR as before; false, then true again = a new trial
 ci_timeout_minutes = 60      # a PR that shows no checks at all this long = 'CI timed out'; queued or running checks are waited for (#5829)
 fix_log_tail_lines = 30          # #1997: log lines per failing check when a fix round has no reviewer points
 fix_fresh_session = true         # #3349: true = a cloud fix round starts a NEW short session (brief: issue Acceptance, review points, PR branch, diff summary); false = the points go to the saved worker session (#134). fix_done records fix_session = fresh | resumed
@@ -288,7 +288,7 @@ console_balance_usd = 201.18       # #2005 owner console note (4 Dec): credits l
 console_month_spend_usd = 28.03    # #2005 owner console note: spend this month of the credit_monthly_usd limit (resets with the cycle)
 console_note_date = "2026-12-04"   # #2005 the day the owner read the two numbers; update all three together (owner script 1951 sets the balance)
 
-# #2478 credit cap (credit_cap.py): daily cap, plan first, pause after errors, 80 percent alarm. Rollback: enabled = false
+# #2478 credit cap (credit_cap.py): daily cap, plan first, pause after errors, 80 percent alarm. Rollback: enabled = false (#5699: never the monthly stop at credit_monthly_usd)
 # #2875 owner 7 Dec: 'we can use cradits it bigger pace we can finsih them early'. Only the existing credit: no top-up, no raised paid limit; reviewer model and
 # effort unchanged; used up -> reviews go back to the plan by themselves. Old values: daily_mult 1.5, pace_to_expiry true, plan_first true (and credit_lanes_min 1).
 [credit_cap]
