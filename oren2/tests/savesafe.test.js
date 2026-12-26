@@ -45,7 +45,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
   const need=['frh','jw','gls','mixw','mixs','askw','frt','wrT','frtch','carryK','petMig','avOren','gems','bag','garden','daily'];
   ok('every save field the sources write has a merge rule (MERGE)',!miss.filter(k=>!['t'].includes(k)).length,miss.join(','));
   /* #1680 fields written through a local alias (const s=S(), S0=T.S(), ...): the alias is found per file; names that are not save fields (DOM props, local state objects) are listed in NOT_SAVE */
-  {const NOT_SAVE=new Set(['innerHTML','key','door','gateOpen','held','won','e2','re','until','wait','w','said','at','open','rc','id','hw','scrollTop','offA','offW','grad','onclick','pw','pwT','words','plan','lim','voiceOk','noDaily','noTrio','sfx','all','textContent','value','hidden','style']);
+  {const NOT_SAVE=new Set(['innerHTML','key','door','gateOpen','held','won','e2','re','until','wait','w','said','at','open','rc','id','hw','scrollTop','offA','offW','grad','onclick','pw','pwT','words','plan','lim','voiceOk','noDaily','noTrio','sfx','bgm','all','textContent','value','hidden','style']);
    const al={};for(const f of ['core.html',...fs.readdirSync(L.ROOT).filter(f=>/\.js$/.test(f))]){const t=fs.readFileSync(path.join(L.ROOT,f),'utf8');const names=new Set(['save']);
     for(const a of t.matchAll(/[,;{(\s](?:const|let|var)\s+(\w+)\s*=\s*(?:\w+\.)?(?:S\(\)|save|O\.save|OREN\.save|T\.S\(\))\s*[,;)]/g))names.add(a[1]);
     for(const a of t.matchAll(/[,\s](?:const|let|var)\s+\w+\s*=[^;]*?,\s*(\w+)\s*=\s*(?:T\.)?S\(\)/g))names.add(a[1]);
