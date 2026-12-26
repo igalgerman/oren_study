@@ -7,7 +7,7 @@ only a source time is no change. The old dashboard model is still read every BUI
 COMMANDS: the owner's taps on 'שליטה' are queued in D1 (the answer key only). The watchdog PULLS them here (GET /api/console/cmds, read key; nothing
 connects into the PC; `?queued=1` = the queued rows only), runs each ONCE (the ids run are kept on disk, so a lost ack never runs it twice) and acknowledges
 (POST /cmd-done, push key; ok:false = looked at, nothing done, the page shows 'לא בוצעה'). An undo the orchestrator did not get stays queued and is tried
-again on the next pull; a command older than MAX_AGE_S (the PC was off) does nothing. Pulls run once a minute and can include queued messages in the same GET.
+again on the next pull; a command older than MAX_AGE_S (the PC was off) does nothing. Pulls run about once a minute and can include queued messages in the same GET.
   mode fast|normal|save  -> .runs/override.json (the same record `runner.py --lanes-mode` writes, 3 h)
   freeze / unfreeze      -> `runner.py --freeze` (started windowless, once) / freeze.unfreeze
   undo                   -> ONE line to the orchestrator: the owner confirmed twice on the page, run /undo (last merge on main) now
@@ -24,7 +24,7 @@ import scrub as SC
 PROJECT = "now"               # the console_state row of this push (like `health`)
 PUSH_EVERY_S = 300            # #3397: at least every 5 min, even when nothing changed (the console says 'old' after that)
 MIN_GAP_S = 60                # #3397: and on a change at most once a minute (the watchdog ticks every minute; a flapping number never pushes faster)
-PULL_EVERY_S = 60
+PULL_MIN_GAP_S = 55           # #6244: let the 20 s fast pass pull if it lands up to 5 s before the minute
 BUILD_EVERY_S = 600
 MAX_BYTES = CS.MAX_BYTES      # 10240: the API refuses more with 413
 MAX_TASKS, MAX_RUNNING, MAX_BLOCKED = 30, 12, 10
@@ -306,26 +306,26 @@ def tick(now=None, c=None, http=None, model_fn=None, gov_fn=None, repo=None, ctl
     try:
         SC.require()                                              # #876: no names list, nothing is sent
         st = _load(); ctl = ctl or Ctl(); failed = False
-        if build_due(st, now):
-            st["tried"] = now
-            if model_fn is not None: build_model(now, model_fn); st = {**st, **{k: v for k, v in _load().items() if k in MODEL_KEYS}}      # a test's own model: built here, as before
-            else: threading.Thread(target=build_model, args=(now,), name="console-model", daemon=True).start()      # #5068: off the 20 s step
-        b = (board_fn or board_build)(now)                         # #3397: the one snapshot; the lists and numbers below are a cut of it
-        if repo is None:
-            import ghcache; repo = ghcache.REPO
-        pv, rec = providers_now()
-        body = payload(repo, b, (gov_fn or governor)(), ctl.frozen, mode_text(now), mission=mission_text(), ask_ai=R.CFG.get("console_msgs", False) is True, prov=pv, rec=rec)
-        digest = hashlib.sha1(json.dumps(stable(body), sort_keys=True).encode()).hexdigest()
-        since = now - st.get("pushed", 0)
-        if (digest != st.get("digest") and since >= MIN_GAP_S) or since >= PUSH_EVERY_S:
-            code, _ = http("POST", c["url"].rstrip("/") + CS.STATE_PATH, c["push_key"], body)
-            if code == 200: st["digest"], st["pushed"] = digest, now
-            else: log(f"state not pushed (HTTP {code}); retried next tick"); failed = True
         last_pull = st.get("pulled")
         try:
-            if last_pull is None or not 0 <= now - last_pull < PULL_EVERY_S:
+            if last_pull is None or not 0 <= now - last_pull < PULL_MIN_GAP_S:
                 st["pulled"], st["pull_failed"] = now, True
                 st["pull_failed"] = pull(c, st, now, http, ctl, on_messages)
+            if build_due(st, now):
+                st["tried"] = now
+                if model_fn is not None: build_model(now, model_fn); st = {**st, **{k: v for k, v in _load().items() if k in MODEL_KEYS}}      # a test's own model: built here, as before
+                else: threading.Thread(target=build_model, args=(now,), name="console-model", daemon=True).start()      # #5068: off the 20 s step
+            b = (board_fn or board_build)(now)                         # #3397: the one snapshot; the lists and numbers below are a cut of it
+            if repo is None:
+                import ghcache; repo = ghcache.REPO
+            pv, rec = providers_now()
+            body = payload(repo, b, (gov_fn or governor)(), ctl.frozen, mode_text(now), mission=mission_text(), ask_ai=R.CFG.get("console_msgs", False) is True, prov=pv, rec=rec)
+            digest = hashlib.sha1(json.dumps(stable(body), sort_keys=True).encode()).hexdigest()
+            since = now - st.get("pushed", 0)
+            if (digest != st.get("digest") and since >= MIN_GAP_S) or since >= PUSH_EVERY_S:
+                code, _ = http("POST", c["url"].rstrip("/") + CS.STATE_PATH, c["push_key"], body)
+                if code == 200: st["digest"], st["pushed"] = digest, now
+                else: log(f"state not pushed (HTTP {code}); retried next tick"); failed = True
         finally:
             _save(st)
         return bool(st.get("pull_failed") or failed)

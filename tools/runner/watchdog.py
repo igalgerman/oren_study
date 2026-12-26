@@ -1065,7 +1065,7 @@ def console_close_tick():
     except Exception as e: log(f"console close_answered: {type(e).__name__}: {e}")
 
 def console_views_kick():
-    """#4980: the 20 s fast pass keeps answered cards and views current. console_now pulls commands and messages once a minute."""
+    """#4980: the 20 s fast pass keeps answered cards and views current. console_now pulls commands and messages about once a minute."""
     fast_bg("console_views_tick", console_views_tick)
 
 def console_state_tick():

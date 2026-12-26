@@ -160,10 +160,10 @@ class Ctl:
 
 api, ctl = API(), Ctl()
 cur = {"b": m1}
-def tick(now, **kw):
-    return CN.tick(now=now, c=CONF, http=api.http, model_fn=lambda: {"plan": {}}, board_fn=lambda t: cur["b"], gov_fn=lambda: "gov", repo="o/x", ctl=ctl, **kw)
+def tick(now, board_fn=lambda t: cur["b"], **kw):
+    return CN.tick(now=now, c=CONF, http=api.http, model_fn=lambda: {"plan": {}}, board_fn=board_fn, gov_fn=lambda: "gov", repo="o/x", ctl=ctl, **kw)
 assert tick(NOW) is False
-assert api.n("state") == 1 and api.calls[0][2] == "pk" and api.calls[0][0] == "POST"
+assert [(method, key) for method, path, key, _ in api.calls if path == "state"] == [("POST", "pk")]
 assert tick(NOW + 60) is False and api.n("state") == 1, "unchanged and < 5 min: no second push"
 ctl.frozen = True
 assert tick(NOW + 120) is False and api.n("state") == 2, "frozen flag changed: pushed at once"
@@ -202,10 +202,10 @@ def queue(i, cmd, arg=None, at=None, **kw): api.cmds.append({"id": i, "cmd": cmd
 ctl.frozen = False
 assert tick(NOW) is False
 queue(0, "unfreeze", at=NOW + 1)
-for seconds in (20, 40, 59):
+for seconds in (20, 39, 54):
     assert tick(NOW + seconds) is False
 assert ctl.unfrozen == 0 and api.n("cmds?queued=1") == 1
-assert tick(NOW + 60) is False
+assert tick(NOW + 59) is False  # a fast pass just before 60 s still picks up the click
 assert ctl.unfrozen == 1 and api.cmds[0]["status"] == "done"
 assert api.n("cmds?queued=1") == 2
 
@@ -228,6 +228,16 @@ assert api.cmds[0]["status"] == "done" and received == [(CONF, [])]
 api.legacy = True
 assert tick(NOW + 60, on_messages=on_messages) is False
 assert received[-1] == (CONF, None), "an older worker can still serve messages separately"
+
+# ---- a board error is reported while both queues still get read
+def broken_board(now):
+    raise RuntimeError("board unavailable")
+
+api.legacy = False
+queue(2, "unfreeze", at=NOW + 61)
+assert tick(NOW + 120, board_fn=broken_board, on_messages=on_messages) is True
+assert received[-1] == (CONF, []) and api.cmds[-1]["status"] == "done"
+assert api.n("cmds?queued=1&msgs=1") == 3
 
 # ---- commands run once, even if an acknowledgement fails
 CN.STATE = Path(TMP) / "console_now_commands.json"
