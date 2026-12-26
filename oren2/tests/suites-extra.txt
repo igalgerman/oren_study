@@ -50,4 +50,5 @@ sfx
 math6129
 voicecheck
 rqsync6161
+localpreview
 sudokuunique desktop
