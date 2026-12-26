@@ -1222,20 +1222,31 @@ const RSET=()=>{const s=O.realSave;s.set=s.set||{};return s.set;};
 async function hash(pw){const t='oren4|'+pw;try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');}
   catch(e){let x=2166136261;for(const c of t){x^=c.charCodeAt(0);x=Math.imul(x,16777619);}return 'f'+(x>>>0).toString(16);}}
 let parentOn=false;
-function login(then){if(O.isParentPlay){parentOn=true;then&&then();return;}const st=RSET();const ov=$('#ov');ov.hidden=false;const first=!st.pw;
+function login(then,anew){/* #6142 anew: choose a new password; the saved one stays until the new one is saved */if(O.isParentPlay){parentOn=true;then&&then();return;}const st=RSET();const ov=$('#ov');ov.hidden=false;const first=anew||!st.pw;
   ov.innerHTML=`<div class="card plog"><div class="pli">${first?'🔑':'🔒'}</div><h2>${first?'יצירת משתמש הורה':'כניסת הורה'}</h2>
     <div class="sub">${first?'בחרו סיסמה קבועה (לפחות 4 תווים). היא תשמש אתכם לכניסה ללוח ההורים, בכל מכשיר.':'הקלידו את סיסמת ההורה'}</div>
     <input id="pw1" type="password" class="pgin" autocomplete="off" placeholder="סיסמה" aria-label="סיסמה">${first?'<input id="pw2" type="password" class="pgin" autocomplete="off" placeholder="שוב את הסיסמה" aria-label="אימות סיסמה">':''}<div class="pgerr" id="pgErr"></div></div>`;
   const row=h('div','btnrow');const no=h('button','bigbtn plain sm','<span>ביטול</span>');no.onclick=()=>{ov.hidden=true;};const ok=h('button','bigbtn sm','<span>'+(first?'שמירה וכניסה':'כניסה')+'</span>');row.append(no,ok);
   if(!first){const fg=h('button','plink','שכחתי סיסמה');fg.onclick=()=>forgot(then);ov.firstChild.append(row,fg);}else ov.firstChild.appendChild(row);
   const p1=$('#pw1'),p2=$('#pw2');setTimeout(()=>{if(!ov.contains(document.activeElement)||document.activeElement===ov)p1.focus();},60);/* #1736 only when nothing in the form has focus yet: it used to pull the focus back from the second field a person (or a fast test) had already started to fill */const err=t=>{$('#pgErr').textContent=t;sfx.no();};
-  const go=async()=>{const a=p1.value;if(first){if(a.length<4)return err('לפחות 4 תווים');if(a!==p2.value)return err('הסיסמאות לא זהות');st.pw=await hash(a);st.pwT=Date.now();O.persist();}
+  const go=async()=>{const a=p1.value;if(first){if(a.length<4)return err('לפחות 4 תווים');if(a!==p2.value)return err('הסיסמאות לא זהות');st.pw=await hash(a);st.pwT=Date.now();if(anew)st.pwReset=st.pwT;O.persist();}
     else if(await hash(a)!==st.pw){p1.value='';return err('סיסמה שגויה');}
     parentOn=true;ov.hidden=true;sfx.yes(2);then&&then();};
   ok.onclick=go;[p1,p2].forEach(x=>x&&(x.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')go();}));}
-function forgot(then){const ov=$('#ov');ov.innerHTML=`<div class="card plog"><h2>איפוס סיסמה</h2><div class="sub">כדי לוודא שזה מבוגר: כמה זה 37 × 24?<br>(ההתקדמות של {{KID_NAME}} לא תימחק — רק הסיסמה)</div><input id="fq" class="pgin" inputmode="numeric" autocomplete="off" aria-label="תשובה"><div class="pgerr" id="pgErr"></div></div>`;
-  const row=h('div','btnrow');const no=h('button','bigbtn plain sm','<span>ביטול</span>');no.onclick=()=>{ov.hidden=true;};const ok=h('button','bigbtn sm','<span>המשך</span>');row.append(no,ok);ov.firstChild.appendChild(row);
-  const q=$('#fq');setTimeout(()=>q.focus(),60);const go=()=>{if(q.value.trim()==='888'){delete RSET().pw;O.persist();login(then);}else{$('#pgErr').textContent='לא נכון';sfx.no();}};ok.onclick=go;q.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')go();};}
+/* #6142: a new question every time; a few wrong answers close it for a while (kept on this device, so a reload does not reopen it) */
+const FGK='oren4-fg',FG_TRIES=3,FG_WAIT=10*60000;
+const fgGet=()=>{try{return JSON.parse(localStorage.getItem(FGK))||{};}catch(e){return {};}};
+const fgSet=x=>{try{localStorage.setItem(FGK,JSON.stringify(x));}catch(e){}};
+const rnd=(lo,hi)=>lo+Math.floor(Math.random()*(hi-lo+1));
+function forgot(then){const ov=$('#ov');const wait=(fgGet().until||0)-Date.now();
+  const x=rnd(101,999),y=rnd(2,9)*10+rnd(2,9);
+  ov.innerHTML=`<div class="card plog"><h2>איפוס סיסמה</h2><div class="sub">${wait>0?`יותר מדי ניסיונות. אפשר לנסות שוב בעוד ${Math.ceil(wait/60000)} דקות.`:`כדי לוודא שזה מבוגר: כמה זה <bdi dir="ltr">${x} × ${y}</bdi>?<br>(ההתקדמות של {{KID_NAME}} לא תימחק — רק הסיסמה)`}</div>${wait>0?'':'<input id="fq" class="pgin" inputmode="numeric" autocomplete="off" aria-label="תשובה">'}<div class="pgerr" id="pgErr"></div></div>`;
+  const row=h('div','btnrow');const no=h('button','bigbtn plain sm','<span>ביטול</span>');no.onclick=()=>{ov.hidden=true;};row.append(no);ov.firstChild.appendChild(row);
+  if(wait>0)return;
+  const ok=h('button','bigbtn sm','<span>המשך</span>');row.append(ok);
+  const q=$('#fq');setTimeout(()=>q.focus(),60);const go=()=>{if(q.value.trim()===String(x*y)){fgSet({});login(then,true);return;}
+    const n=(fgGet().n||0)+1,shut=n>=FG_TRIES;fgSet(shut?{until:Date.now()+FG_WAIT}:{n});sfx.no();forgot(then);if(!shut)$('#pgErr').textContent='לא נכון';};
+  ok.onclick=go;q.onkeydown=e=>{e.stopPropagation();if(e.key==='Enter')go();};}
 
 window.TAL_parentGate=()=>login(()=>parentChoice());
 /* the password check alone (e.g. to end a meal pause early); the panel stays closed */
@@ -1379,6 +1390,7 @@ function panel(tab){if(O.isParentPlay)O.parentPlay(false);const dl=$('#dlg');if(
     {/* #3388 ONE switch: while it is on, the session is marked as an adult try-out in the play log (the tab only: it is off again when the tab closes); the save is not changed */const ar=h('div','btnrow');const ab=h('button','pchip','');ab.id='parAdult';const paint=()=>{const on=O.adultOn();ab.textContent=(on?'✓ ':'')+'אני מנסה את המשחק';ab.setAttribute('aria-pressed',on?'true':'false');ab.classList.toggle('on',on);};paint();ab.onclick=()=>{O.adultSet(!O.adultOn());paint();};ar.appendChild(ab);body.appendChild(ar);}
     MORE.filter(([id])=>!HAS[id]||HAS[id]()).forEach(([id,n])=>{const d=document.createElement('details');d.className='pdet';const sm=document.createElement('summary');sm.textContent=n;d.appendChild(sm);const inner=h('div','pdin');d.appendChild(inner);let done=false;
     const fill=()=>{if(done)return;done=true;FN[id](inner);};d.addEventListener('toggle',()=>{if(d.open){openSec=id;fill();}});if(openSec===id){d.open=true;fill();}body.appendChild(d);});}
+  if(RSET().pwReset)body.appendChild(h('div','dlnow pwreset','הסיסמה אופסה: '+new Date(RSET().pwReset).toLocaleString('he-IL',{dateStyle:'short',timeStyle:'short'})));
   const out=h('div','btnrow');const bb=h('button','bigbtn plain sm',ICON.home+'<span>יציאה מלוח ההורים</span>');bb.onclick=exitParent;out.appendChild(bb);s.appendChild(out);window.__par=curTab;parLiveOn();
   if(openSec&&curTab==='more')setTimeout(()=>{const o=s.querySelector('details[open]');if(o&&tab===openSec&&!redo)o.scrollIntoView({block:'start'});else $('#screens').scrollTop=sy;},0);}
 T.parentPanel=t=>{parentOn=true;panel(t);};
