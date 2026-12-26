@@ -5,7 +5,7 @@ at once can break the login. Off (nothing looks at it) until the owner script 61
 Usage: python3 tools/runner/agy_launch.py check | status | login | logout | credits-off
   check        one line, PASS or FAIL + why: the version, `agy login --status`, the login is on disk and (after a restart) still good, its own user in
                no admin group, the program closed to that user (so it cannot update itself), AI credit overages off. No model call.
-  status       only `agy login --status` (exit 0 = signed in)
+  status       `agy login --status` says yes and the login is on disk (exit 0 = both)
   login        shows the address, reads the code (the owner, in a terminal);   logout  removes that login
   credits-off  sets the two AI credit settings of the agy user to false
 Exit: 0 good, 1 not good, 3 another agy run is going. No account name and no token is ever printed.
@@ -185,7 +185,9 @@ def main(argv=None, system=None, say=print):
     try:
         cfg = load_settings()
         with one_at_a_time(system):
-            if mode == "status": ok = signed_in(cfg, system); say("signed in" if ok else "signed out"); return 0 if ok else 1
+            if mode == "status":
+                yes = signed_in(cfg, system); ok = yes and probe(cfg, system).get("kept") is True
+                say("signed in" if ok else "the login is not on disk" if yes else "signed out"); return 0 if ok else 1
             if mode == "logout": return 0 if run(cfg, system, ["logout"])[0] == 0 else 1
             if mode == "credits-off":
                 ok = _start(cfg, system, ["/usr/bin/python3", "-I", "-c", CREDITS_OFF])[0] == 0

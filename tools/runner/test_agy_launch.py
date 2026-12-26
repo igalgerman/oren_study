@@ -70,7 +70,8 @@ for f, bad in ((app, '{"useAiCredits": true, "userSettings": {"useAiCredits": fa
 s.signed = False; rc, out = go(s, "check"); assert rc == 1 and "login" in out, out
 assert go(s, "status")[0] == 1
 s.signed = True; token(""); rc, out = go(s, "check"); assert rc == 1 and "not on disk" in out, out
-token()
+rc, out = go(s, "status"); assert rc == 1 and "not on disk" in out, "a yes of --status without a login on disk is not signed in"
+token(); assert go(s, "status") == (0, "signed in")
 # ... and a restart since the login is seen by the machine's boot number
 rc, _ = go(s, "login"); assert rc == 0 and s.ran[-1][0] == "terminal" and s.ran[-1][1][-2:] == ["login", "--no-browser"], s.ran[-1]
 assert "AGY_CLI_DISABLE_AUTO_UPDATE=true" in s.ran[-1][1] and s.ran[-1][1][:5] == ["/usr/bin/sudo", "-n", "-u", "agy", "--"]

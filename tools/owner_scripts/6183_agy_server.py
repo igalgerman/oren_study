@@ -131,7 +131,7 @@ class Setup:
             self.ok("chown", f"{FACTORY}:{FACTORY}", use)
         rc, out = self.launcher("credits-off", use)
         if rc != 0: raise Failed("AI credit overages could not be set to off: " + out.strip())
-        if self.launcher("status", use)[0] != 0:
+        if self.launcher("status", use)[0] != 0:      # 0 only when the login is on disk too: `agy login --status` alone can say yes on an empty home
             print("\nSign in to Antigravity now: open the address below in your browser, sign in, and paste the code here.\n", flush=True)
             if self.launcher("login", use, True)[0] != 0: raise Failed("the Antigravity login did not finish: run the same command again")
         rc, out = self.launcher("check", use); print(out.strip())
@@ -145,11 +145,13 @@ class Setup:
 
     def undo(self):
         if not self.state(): print("This script made nothing here. Nothing changed."); return
-        real = self.settings_file()
-        if real.is_file():
-            out = self.launcher("logout", real)[0] == 0
+        real = self.settings_file(); new = real.with_name("agy.json.new")      # new = a run that stopped before its check passed, maybe after the login
+        use = next((f for f in (real, new) if f.is_file()), None)
+        if use:
+            out = self.launcher("logout", use)[0] == 0
             print("agy is logged out." if out else "agy could NOT be logged out: its login stays in the closed home of its user.")
-            os.replace(real, real.with_name("agy.json.off")); print(f"Settings put aside: {real}.off (agy is off)")
+        if real.is_file(): os.replace(real, real.with_name("agy.json.off")); print(f"Settings put aside: {real}.off (agy is off)")
+        if new.is_file(): new.unlink(); print("The settings of the unfinished run are removed.")
         if self.path(SUDOERS).is_file() and self.path(SUDOERS).read_text(encoding="utf-8") == RULE: self.path(SUDOERS).unlink(); print("The sudo rule is removed.")
         self.path(STATE).unlink()
         print("Undone. The user agy and the program stay.")

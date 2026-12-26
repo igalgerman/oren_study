@@ -9,7 +9,7 @@ As root on the server: `python3 -B <checkout>/tools/owner_scripts/6183_agy_serve
 | what | command |
 |---|---|
 | version, login, AI credits, own user, auto-update | `python3 tools/runner/agy_launch.py check` (one line, PASS or FAIL + why; no model call) |
-| only `agy login --status` | `python3 tools/runner/agy_launch.py status` |
+| only the login: `agy login --status` says yes and it is on disk | `python3 tools/runner/agy_launch.py status` |
 
 `tools/setup/setup.sh` prints the same check line.
 

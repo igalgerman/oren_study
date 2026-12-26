@@ -1,5 +1,5 @@
 """#6183: the Antigravity setup owner script with a fake machine: --check changes nothing and shows the AI credit state, a run makes every piece in
-order (settings only after the check passes), a second run does nothing, a lost login is asked again, --undo takes back, no root / unknown flag = nothing."""
+order (settings only after the check passes), a second run does nothing, a login lost or not on disk is asked again, --undo takes back (also a stopped run), no root / unknown flag = nothing."""
 import contextlib, hashlib, importlib.util, io, json, os, sys, tarfile, tempfile
 from pathlib import Path
 
@@ -56,6 +56,25 @@ assert rc == 0 and out.count("WOULD") == 4 and "CHECK only" in out and not b.fil
 
 # a failing check: no agy.json, so agy stays off
 b = Box(passes=False); rc, out = b.go(); assert rc == 1 and "FAIL" in out and not (b.priv / "agy.json").exists(), out
+# --undo after that stopped run (only agy.json.new is there): logged out and cleaned up too
+assert b.logged and (b.priv / "agy.json.new").exists()
+rc, out = b.go("--undo"); assert rc == 0 and "agy is logged out" in out and not b.logged and b.modes() == ["logout"], out
+assert not list(b.priv.iterdir()) and not (b.root / S.SUDOERS).exists() and not (b.root / S.STATE).exists(), b.files().keys()
+
+# `agy login --status` says yes but nothing is on disk: the real launcher's `status` answers no, so the login starts
+def real_status(kept):
+    class Fake(A.System):
+        def lock(self, p): return 1
+        def unlock(self, h): pass
+        def run_as(self, user, password, line, *a, **k): return 0, (json.dumps({"kept": kept}) if A.PROBE in line else "").encode(), b"", False
+    cfg = Path(tempfile.mkdtemp()) / "agy.json"; cfg.write_text(json.dumps({"user": "agy", "agy": "/opt/agy/1.9.0/agy"})); os.environ["AGY_SETTINGS"] = str(cfg)
+    try: return A.main(["status"], system=Fake(), say=lambda t: None)
+    finally: del os.environ["AGY_SETTINGS"]
+for kept, asked in ((False, True), (True, False)):
+    b = Box(); fake = b.run
+    b.run = lambda a, show=False: (real_status(kept or b.logged), "") if a[-1] == "status" else fake(a, show)
+    if kept: b.logged = True
+    rc, out = b.go(); assert rc == 0 and ("login" in b.modes()) == asked, (kept, b.modes(), out)
 
 b = Box(); rc, out = b.go(); assert rc == 0 and "ALL PASSED" in out and "AI credit overages off" in out, out
 assert b.modes() == ["credits-off", "status", "login", "check"], b.modes()
