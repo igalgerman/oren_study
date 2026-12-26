@@ -1757,12 +1757,25 @@ def game_tree_file(rel):
         if p.is_file(): return p
     return None
 
+def wait_for_cf_tests(sleep, clock, ended=None):
+    """Wait for the daily request reset without producing a test result."""
+    from d1_meter_tick import cf_tests_resume_at
+    current = clock()
+    while (reset := cf_tests_resume_at(now=current)) is not None:
+        sleep(min(60, reset - current))
+        if ended and ended():
+            raise Ended("tester wait ended before the Cloudflare request reset")
+        current = clock()
+
+
 def live_proof(base="https://oren-game.pages.dev"):
     """#744: the automatic live check, run by the runner itself after the deploy (never the owner). -> (ok, line):
     ok True = `LIVE: ...` seen on production; ok False = a check failed (the issue stays open, back to a worker);
     ok None = could not run (#1343: the issue stays open; live_proof_retry tries again, then finish_issue alarms the orchestrator). The None line never starts with `LIVE:`."""
-    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     smoke = game_tree_file("oren2/ci/deploy_ci.py")
+    if smoke:
+        wait_for_cf_tests(time.sleep, time.time)
+    day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     if not smoke: return None, f"LIVE check could not run ({day}): the game tree is not in this checkout and `game_checkout` is not set"
     try:
         rc, out = run([sys.executable, str(smoke), "smoke", base], timeout=300)
@@ -4033,6 +4046,7 @@ def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400,
     the run); a session that shows no sign of life (life() unchanged for dead_s, one nudge before) is dead: ONE new tester, the second dead = no TEST line."""
     urls = []
     for attempt in (1, 2):
+        wait_for_cf_tests(sleep, clock, ended)
         with starts.for_pr(pr):                    # #5885: the test starts count on this PR's head
             s = start(n, tester.prompt(n, pr, level, tester.preview_url(pr)) + TOKEN_NOTE, CFG.get("main_checkout", "."),
                   name=tester.session_name(n), model=__import__("provider_run").tester(sys.modules[__name__], n, tester_model(level)))
