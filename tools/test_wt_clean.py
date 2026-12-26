@@ -83,10 +83,13 @@ with tempfile.TemporaryDirectory() as t:
     tagged = clone("wt-tag"); sh(tagged, "checkout", "--detach"); commit(tagged, "tagged"); sh(tagged, "tag", "keep"); sh(tagged, "checkout", "main")
     pushed = clone("wt-pushed")
     pushed_detached = clone("wt-pushed-detached"); sh(pushed_detached, "checkout", "--detach")
+    # #5260: a bare repo inside a wt- folder has no `.git`: seen all the same, so kept
+    (root / "wt-bare").mkdir(); sh(t, "clone", "--bare", str(detached), str(root / "wt-bare" / "x.git"))
     for p in sorted(root.rglob("*"), reverse=True): os.utime(p, (NOW - 3 * 86400, NOW - 3 * 86400))
+    bare = W.verdict(root / "wt-bare", NOW); assert not bare[0] and "bare repo" in bare[1], bare
     v = {p.name: W.verdict(p, NOW) for p in W.stale(root, checkout)}
     assert v == {"wt-detached": (False, "unpushed commits"), "wt-stash": (False, "unpushed commits"), "wt-tag": (False, "unpushed commits"),
-                 "wt-pushed": (True, "clean"), "wt-pushed-detached": (True, "clean")}, v
+                 "wt-pushed": (True, "clean"), "wt-pushed-detached": (True, "clean"), "wt-bare": bare}, v
     lines = []
     assert W.main(["--root", str(root), "--checkout", str(checkout), "--apply"], now=NOW, out=lines.append) == 0, lines
     assert all(p.exists() for p in [detached, stash, tagged]) and not pushed.exists() and not pushed_detached.exists(), lines
@@ -106,6 +109,23 @@ with tempfile.TemporaryDirectory() as t:
     assert W.main(["--root", str(root), "--checkout", str(checkout)], now=NOW, out=lines.append) == 0
     got = {l.split()[1]: l.split("(", 1)[1][:-1] for l in lines if l.startswith("CLEAN")}
     assert got == {"wt-empty": "clean", "wt-ignored": "holds git-ignored files", "wt-loose": "no git repo, holds files", "wt-modules": "clean"}, lines
+
+# #5260: Windows refuses to delete a read-only file (git's object files): the flag is cleared and the delete tried again; any other refusal still fails
+with tempfile.TemporaryDirectory() as t:
+    real_unlink = os.unlink
+    def win_unlink(p, *a, **k):
+        if not os.stat(p, **k).st_mode & 0o200: raise PermissionError(13, "Access is denied", str(p))
+        return real_unlink(p, *a, **k)
+    d = mk(t, "wt-ro"); (d / "a.txt").chmod(0o444)
+    os.unlink = win_unlink
+    try: assert W.remove(d) and not d.exists()
+    finally: os.unlink = real_unlink
+    d = mk(t, "wt-locked")
+    def locked(p, *a, **k): raise PermissionError(13, "in use", str(p))
+    os.unlink = locked
+    try: W.remove(d); raise SystemExit("a locked file must fail")
+    except PermissionError: pass
+    finally: os.unlink = real_unlink
 
 # unknown flag: exit 2, nothing runs
 p = subprocess.run([sys.executable, str(Path(W.__file__)), "--nope"], capture_output=True, text=True, encoding="utf-8")

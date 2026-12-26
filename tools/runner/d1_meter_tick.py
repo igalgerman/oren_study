@@ -18,7 +18,43 @@ def level(n, limit=LIMIT): return max([l for l in LEVELS if pct(n, limit) >= l] 
 def home():
     import playlog; return playlog.HOME   # the private data folder, never the repo
 
-def tick(now=None, state_file=None, alarm=None, read=None, token_home=None, writers=None):
+def usage_alarms(now, day, state, alarm, token_home, call):
+    """#6243: each free-plan quota is shared by the account and resets at UTC midnight."""
+    workers, kv = M.read_daily_usage(token_home, call, now)
+    if not alarm:
+        return
+    usage = state.get("cf_usage", {})
+    if usage.get("day") != day:
+        usage = {"day": day, "sent": {}}
+    state["cf_usage"] = usage
+    sent = usage["sent"]
+    meters = []
+    if workers is not None:
+        split = ", ".join(f"{name} {count:,}" for name, count in sorted(workers.items()))
+        meters.append(("workers", "Workers requests", sum(workers.values()), 100_000, f" By project: {split}."))
+    if kv is not None:
+        for action, limit in (("read", 100_000), ("write", 1_000), ("delete", 1_000), ("list", 1_000)):
+            meters.append((f"kv-{action}", f"KV {action} operations", kv.get(action, 0), limit, ""))
+    for key, label, count, limit, detail in meters:
+        percent = pct(count, limit)
+        if percent < 60 or f"{key}-80-{day}" in sent:
+            continue
+        threshold = 80 if percent >= 80 else 60
+        subject = f"{key}-{threshold}-{day}"
+        if subject not in sent:
+            alarm("CF-DAILY-USAGE", subject,
+                  f"Cloudflare {label} crossed {threshold} percent of the account's daily limit "
+                  f"({count:,}/{limit:,}, now {percent} percent). The limit resets at 00:00 UTC.{detail}")
+            sent[subject] = now
+    for name, counts in (("Workers requests", workers), ("KV operations", kv)):
+        if counts is None and name not in sent:
+            alarm("D1-METER-UNKNOWN", f"cf-{name.lower().replace(' ', '-')}",
+                  f"Cloudflare {name} analytics unreadable. The 60 and 80 percent quota alarms are unavailable.",
+                  info=True)
+            sent[name] = now
+
+
+def tick(now=None, state_file=None, alarm=None, read=None, token_home=None, writers=None, usage_call=None):
     """-> {ok, skipped?, error?, rows?, pct?, alarmed?, written?, alarmed_written?}. `read` returns (rows_read, rows_written) or None; `writers` the top writers (d1_meter.top_writers), asked only for a write alarm."""
     now = time.time() if now is None else now
     sf = Path(state_file) if state_file else home() / "d1_meter_tick.json"
@@ -32,8 +68,10 @@ def tick(now=None, state_file=None, alarm=None, read=None, token_home=None, writ
         except OSError: pass
     if not M.read_token(token_home):
         first = st.get("unknown_day") != day; st["unknown_day"] = day; save()
-        if first and alarm: alarm("D1-METER-UNKNOWN", "d1", "D1 rows_read meter unknown: no read-only Cloudflare token on this PC (owner card of #2635). The provider mail is the only warning until then.", info=True)
+        if first and alarm: alarm("D1-METER-UNKNOWN", "d1", "D1, Workers and KV meters unknown: no read-only Cloudflare token on this PC (owner card of #2635). The provider mail is the only warning until then.", info=True)
         return {"ok": False, "skipped": "no token"}
+    if usage_call is not None or (read is None and not os.environ.get("OREN_TEST")):
+        usage_alarms(now, day, st, alarm, token_home, usage_call)
     since = max(int(now) % 86400, 1)      # #5258: the daily limit resets at 00:00 UTC; at the reset itself the window is 1 s, never zero
     r = read() if read else M.read_meter(token_home, now=int(now) - int(now) % 86400 + since, window=since)
     if r is None:      # #2664: the meter is unreadable (today always): the owner must see the alarm is blind, ONE named line a day

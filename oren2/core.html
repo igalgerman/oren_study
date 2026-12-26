@@ -1598,12 +1598,15 @@ const LOAD_T=Date.now();
 function famFresh(){if(kidSave)return;let f=null;try{f=localStorage.getItem('oren4-family');}catch(e){}if(f===FAMILY)return;save.t=0;if((+save.setT||0)<=LOAD_T)save.setT=0;if((+save.avT||0)<=LOAD_T)save.avT=0;save.ft={};for(const k of FT)ftBase[k]=JSON.stringify(save[k]===undefined?null:save[k]);}
 /* an older version gave each device family its own random id; that save is merged in once */
 function oldFamId(){if(FAMILY!=='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0')return null;/* #3133 a test profile never merges the real family id into the TEST save */let o=null;try{o=localStorage.getItem('oren4-family');}catch(e){}return o&&o!==FAMILY&&/^[a-f0-9]{32}$/.test(o)?o:null;}
+/* #6246 "no family save yet" is the server's own answer: 404 with a JSON body. A 404 page (the server is down: static files answer /api/*, #6242) is a
+   failed read, else a new device marks itself synced and later uploads its empty save over the family's */
+const famNone=async r=>r.status===404&&await r.json().then(j=>!!j&&typeof j==='object',()=>false);
 function famRef(id){const url='/api/save/'+id;return {
-  get:async()=>{let r;try{r=await famFetch(url,{cache:'no-store'});}catch(e){fsLog('pull','fail',0);throw e;}if(id===FAMILY)famSeen(r);else if(r.status===401)famNeed();if(r.status===404){fsLog('pull','nf',404);return {exists:false};}if(!r.ok){fsLog('pull','fail',r.status);throw Object.assign(new Error('http '+r.status),{st:r.status});}const sf=+r.headers.get('x-sync-fail')||0;let d;try{d=await r.json();}catch(e){fsLog('pull','fail',r.status);throw e;}fsLog('pull','ok',r.status);return {exists:true,data:()=>d,sf};},
+  get:async()=>{let r;try{r=await famFetch(url,{cache:'no-store'});}catch(e){fsLog('pull','fail',0);throw e;}if(id===FAMILY)famSeen(r);else if(r.status===401)famNeed();if(await famNone(r)){fsLog('pull','nf',404);return {exists:false};}if(!r.ok){fsLog('pull','fail',r.status);throw Object.assign(new Error('http '+r.status),{st:r.status});}const sf=+r.headers.get('x-sync-fail')||0;let d;try{d=await r.json();}catch(e){fsLog('pull','fail',r.status);throw e;}fsLog('pull','ok',r.status);return {exists:true,data:()=>d,sf};},
   set:async body=>{const GAP=window.__famGap!=null?window.__famGap:25000;if(Date.now()-FAM.last<GAP&&!FAM.force){cloud.dirty=true;clearTimeout(FAM.tm);FAM.tm=setTimeout(()=>{FAM.force=true;cloudFlush().finally(()=>{FAM.force=false;});},GAP-(Date.now()-FAM.last));return 'later';}
     /* #1613 never upload before a successful pull: a failed read (network, server error, unreadable answer) stops this upload (it is retried with the usual backoff);
        only a clean "no family copy yet" (404) uploads without a merge */
-    let upT=FAM.upT;try{const cur=await famFetch(url,{cache:'no-store'});famSeen(cur);if(!cur.ok)fsLog('pull',cur.status===404?'nf':'fail',cur.status,1);if(cur.ok){const cj=await cur.json();fsLog('pull','ok',cur.status,1);/* #1073 ok only once the answer reads: an unreadable one logs one fail row, not ok then fail */upT=+(cj&&cj.upT)||0;mergeIn(cj);famKeep();body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;}else if(cur.status!==404)throw Object.assign(new Error('http '+cur.status),{st:cur.status});}catch(e){if(!e||!e.st)fsLog('pull','fail',0,1);const x=new Error('pull: '+(e&&e.message||'network'));x.st=e&&e.st||0;x.why=syncWhy(e&&e.st||0);diagLog('GET /api/save (before upload)',e&&e.st||0,x.message);throw x;}
+    let upT=FAM.upT;try{const cur=await famFetch(url,{cache:'no-store'});famSeen(cur);const none=await famNone(cur);if(!cur.ok)fsLog('pull',none?'nf':'fail',cur.status,1);if(cur.ok){const cj=await cur.json();fsLog('pull','ok',cur.status,1);/* #1073 ok only once the answer reads: an unreadable one logs one fail row, not ok then fail */upT=+(cj&&cj.upT)||0;mergeIn(cj);famKeep();body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;}else if(!none)throw Object.assign(new Error('http '+cur.status),{st:cur.status});}catch(e){if(!e||!e.st)fsLog('pull','fail',0,1);const x=new Error('pull: '+(e&&e.message||'network'));x.st=e&&e.st||0;x.why=syncWhy(e&&e.st||0);diagLog('GET /api/save (before upload)',e&&e.st||0,x.message);throw x;}
     /* upT: when the kid's device last uploaded (the panel compares it with the newest failure); another device (the parent's phone) keeps
        the server's value, so its own saves never hide the "no update since" line (#612 review); keepalive only while the page hides (#612: the
        browser allows 64 KB of keepalive requests at once, shared with the event log, so an everyday save could fail at random) */
@@ -1791,7 +1794,7 @@ function mkPhrase(th,seed){let r=seed;const rnd=()=>{r=(r*9301+49297)%233280;ret
   for(let bar=0;bar<4;bar++){const rh=RH[Math.floor(rnd()*RH.length)];const ch=th.prog[bar];rh.forEach((st,k)=>{const last=k===rh.length-1;deg=last?ch+[0,2,4][Math.floor(rnd()*3)]:Math.max(0,Math.min(9,deg+Math.floor(rnd()*5)-2));out.push({s:bar*16+st,d:deg,len:last?16-st:rh[k+1]-st});});}
   return out;}
 const degNote=(th,deg,oct)=>{const sc=SC[th.sc];const o=Math.floor(deg/7),i=((deg%7)+7)%7;return th.root+12*(oct+o)+sc[i];};
-const musVol=on=>on||mus.low?MV*.35:MV;   /* low: under a speaking voice, or held low by an overlay (musicLow) */
+const musVol=()=>amb.hushed||mus.low?MV*.35:MV;   /* the one music level (#6146): low under a speaking voice (duck), or held low by an overlay (musicLow) */
 const mus={play:'map',src:null,wait:0,tried:false,demo:false,demoT:0,name:'',th:THEMES.map,step:0,next:0,timer:0,phrA:mkPhrase(THEMES.map,7),phrB:mkPhrase(THEMES.map,13)};
 function kick(t,b){tone(130,t,.16,{type:'sine',vol:.2,slide:42,bus:b});}
 function schedStep(th,step,t,spb){const b=A.musicBus,bar=Math.floor(step/16)%4,s=step%16,ph=Math.floor(step/64)%4,ch=th.prog[bar];
@@ -1809,8 +1812,8 @@ function setTheme(name){if(!THEMES[name])name='map';if(mus.name===name)return;mu
   if(!A||!musOn()){swap();return;}A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.12);setTimeout(swap,D(450));}
 function musicStart(){if(!musOn()||!audio())return;if(produced())loopLoad();clearInterval(mus.timer);mus.timer=setInterval(musicTick,50);A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.4);}
 function musicStop(){clearInterval(mus.timer);mus.timer=0;loopEnd();if(A)A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.15);}
-function duck(on){amb.hushed=!!on;ambSync();/* #1016 the ambience is silent while anything speaks */if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(on),A.ctx.currentTime,.2);}
-function musicLow(on){mus.low=!!on;if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(amb.hushed/* a line may still be playing */),A.ctx.currentTime,.2);}
+function duck(on){amb.hushed=!!on;ambSync();/* #1016 the ambience is silent while anything speaks */if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.2);}
+function musicLow(on){mus.low=!!on;if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.2);}
 /* #1016 quiet background sounds per world (idea 19 of #673): short, sparse, soft; birds in the forest, waves at sea.
    They follow the existing sound button (quiet = off, no new button), stop when the kid leaves the world (start screen,
    parent panel, another world) and are silent while anything speaks (duck). Original sounds only: files made by cf/tools/make_sfx.py (#5767), the tones below when a file is missing or the parent picked 'quiet'. */
@@ -2644,8 +2647,8 @@ function playLevel(lv,preset){
   const hk=train?'train':'lv:'+lv.id;hereBegin(hk);const back4=hereTake(hk);/* #44: reopened mid-level = the same questions, the same place */
   const qs=(back4&&Array.isArray(back4.qs)&&back4.qs.length?back4.qs:null)||preset||uniq(lv.gen,lv.n);const mode=lv.type==='game'?lv.mode:lv.type==='boss'?'boss':'classic';
   if(lv.type==='boss')setTheme('boss');
-  play={lv,u,qs,i:0,errors:0,hints:0,streak:0,tries:0,hint:0,lock:false,requeued:new Set(),hp:qs.length,boxes:[],bi:0,col:null,mode,N:qs.length,done:0,gemsEarned:0,hk,dry:bdPaid(hk)};
-  if(back4&&back4.qs===qs){for(const k of ['i','errors','hints','streak','hp','N','done','gemsEarned'])if(typeof back4[k]==='number')play[k]=back4[k];play.requeued=new Set(back4.rq||[]);play.i=Math.min(play.i,qs.length-1);}
+  play={lv,u,qs,i:0,errors:0,hints:0,skips:0,streak:0,tries:0,hint:0,lock:false,requeued:new Set(),hp:qs.length,boxes:[],bi:0,col:null,mode,N:qs.length,done:0,gemsEarned:0,hk,dry:bdPaid(hk)};
+  if(back4&&back4.qs===qs){for(const k of ['i','errors','hints','skips','streak','hp','N','done','gemsEarned'])if(typeof back4[k]==='number')play[k]=back4[k];play.requeued=new Set(back4.rq||[]);play.i=Math.min(play.i,qs.length-1);}
   const s=$('#sPlay');s.innerHTML='';const wrap=h('div','play');const left=h('div','left');
   let top;
   if(mode==='boss')top=h('div','bossrow',`<div class="giant" id="giant">${u.final?SPR.mixer:SPR.giant}</div><div class="hp" id="hp">${'<i></i>'.repeat(play.hp)}</div>`);
@@ -2670,7 +2673,7 @@ function hudPlay(){const p=play;if(!p)return;const nm=p.lv.type==='train'?'אִ�
   $('#hudMid').innerHTML=`<div class="chip">${nm}</div><div class="progress">${p.qs.map((_,k)=>`<i class="pb${k<p.i?' on':k===p.i?' cur':''}"></i>`).join('')}</div>${p.streak>=2?`<div class="streak">${SPR.flame}${p.streak}</div>`:''}`;}
 function setBubble(t){const b=$('#bText');if(b)b.innerHTML=t;}
 function showQ(){hush();/* #398: the next question: nothing of the last one (praise, its reading) goes on */
-  const p=play;const q=p.qs[p.i];evQ(qkey(q),{ty:q.k});p.mk=null;p.tries=0;p.hint=0;p.lock=false;p.col=null;p.choice=null;p.revealed=false;
+  const p=play;const q=p.qs[p.i];evQ(qkey(q),{ty:q.k});p.mk=null;p.tries=0;p.hint=0;p.lock=false;p.bad=false;p.col=null;p.choice=null;p.revealed=false;
   const qa=$('#qa');const pad=$('#pad');
   if(q.k==='col'){qa.innerHTML=`<div class="colwrap" id="colw"></div>`;p.col=colInit(q);pad.hidden=false;}
   else if(q.k==='ch'||(p.mode==='bubbles'&&['bin','add3','eq','word'].includes(q.k))){
@@ -2687,7 +2690,7 @@ function showQ(){hush();/* #398: the next question: nothing of the last one (pra
   setBubble(q.k==='word'?'קְרָא וְחַשֵּׁב':q.k==='col'?'מַתְחִילִים מִיָּמִין':q.k==='rem'?'כַּמָּה, וּמָה הַשְּׁאֵרִית?':q.k==='ch'?(q.hand?(q.hand.t==='clock'?'גְּרֹר אֶת הַמְּחוֹגִים':q.hand.t==='coins'?'הַקֵּשׁ עַל הַמַּטְבְּעוֹת':'הַקֵּשׁ עַל הַפְּרוּסוֹת'):'בְּחַר תְּשׁוּבָה'):'כַּמָּה זֶה?');
   sayNow=qSpeech(q);if(p.lead){leadTxt=p.lead;sayNow=p.lead+' '+sayNow;p.lead='';}hudPlay();if(p.qs[p.i+1])ttsPrefetch(qSpeech(p.qs[p.i+1]));/* #402; known cost (#583): a question that is never shown (early exit, re-queue) still got its audio fetched: a few quota calls, accepted */
   if(p.mode!=='speed'){let qj=null;try{qj=JSON.parse(JSON.stringify(p.qs));if(JSON.stringify(qj).length>60000)qj=null;}catch(e){qj=null;}
-    hereProg(p.lv.type==='train'?'train':'lv:'+p.lv.id,{i:p.i,errors:p.errors,hints:p.hints,streak:p.streak,hp:p.hp,N:p.N,done:p.done,gemsEarned:p.gemsEarned,rq:[...p.requeued],qs:qj});}}
+    hereProg(p.lv.type==='train'?'train':'lv:'+p.lv.id,{i:p.i,errors:p.errors,hints:p.hints,skips:p.skips,streak:p.streak,hp:p.hp,N:p.N,done:p.done,gemsEarned:p.gemsEarned,rq:[...p.requeued],qs:qj});}}
 function renderBoxes(){const p=play;p.boxes.forEach((b,i)=>{if(b.done)return;b.el.className='ans'+(b.val?'':' empty')+(i===p.bi&&p.boxes.length>1?' foc':'');b.el.textContent=b.val||'?';});}
 function press(k){const p=play;if(!p||p.lock)return;
   const kb=document.querySelector(`.key[data-k="${k}"]`);if(kb){kb.classList.add('press');setTimeout(()=>kb.classList.remove('press'),120);}
@@ -2701,9 +2704,10 @@ function press(k){const p=play;if(!p||p.lock)return;
   if(q.k==='col'){if(/^\d$/.test(k))colType(+k);return;}
   const b=p.boxes[p.bi];if(!b)return;
   if(k==='del'){b.val=b.val.slice(0,-1);sfx.key();renderBoxes();return;}
-  if(k==='go'){if(!b.val)return;const nxt=p.boxes.findIndex((x,i)=>!x.done&&!x.val&&i!==p.bi);if(nxt>=0){p.bi=nxt;renderBoxes();return;}submit();return;}
+  if(k==='go'){if(!b.val||p.bad)return;/* #6115 the same wrong answer is not checked again before it is cleared */const nxt=p.boxes.findIndex((x,i)=>!x.done&&!x.val&&i!==p.bi);if(nxt>=0){p.bi=nxt;renderBoxes();return;}submit();return;}
   if(b.val.length>=4)return;if(b.val==='0')b.val='';b.val+=k;sfx.key();renderBoxes();}
 addEventListener('keydown',e=>{if(!play||$('#sPlay').hidden||!$('#ov').hidden||!$('#dlg').hidden)return;
+  if(e.repeat&&/^([0-9]|Enter)$/.test(e.key))return e.preventDefault();/* #6115 a held digit or Enter is one press (a held Backspace goes on deleting) */
   if(/^[0-9]$/.test(e.key))press(e.key);else if(e.key==='Backspace'){e.preventDefault();press('del');}else if(e.key==='Enter'){e.preventDefault();press('go');}
   else if(e.key==='Tab'&&play.boxes.length>1){e.preventDefault();const p=play;let i=p.bi;do{i=(i+1)%p.boxes.length;}while(p.boxes[i].done&&i!==p.bi);p.bi=i;renderBoxes();}});
 /* the help ladder (help.js) starts by itself with every question; no hint button. HELP off for this question (no explainer) = the old automatic hint stays. */
@@ -2718,8 +2722,8 @@ function showAns(){const p=play,ch=p.choice;const q=p.qs[p.i];if(q&&q.hand)retur
   if(p.boxes)p.boxes.forEach(b=>{if(!b.done){b.el.className='ans show';b.el.textContent=b.ans;}});}
 function helpBtn(q){const p=play;HB=null;if(p.mode==='speed'||!window.HELP||!HELP.button)return;
   HB=HELP.button($('#sPlay .left'),{before:$('#hint'),first:()=>p.i===0,
-    /* #616 the kid skipped it: no error, no stars, no requeue today; the help layer has it due again tomorrow (else the review list) */
-    skip:()=>{if(p.lock||play!==p||p.qs[p.i]!==q)return false;p.lock=true;if(!(window.HELP&&HELP.later&&HELP.later()))addRq(q);p.help=false;persist();p.i++;if(p.i>=p.qs.length)finishLevel();else showQ();},
+    /* #616 the kid skipped it: no error, no requeue today, the level gives 2 stars at most (#6115); the help layer has it due again tomorrow (else the review list) */
+    skip:()=>{if(p.lock||play!==p||p.qs[p.i]!==q)return false;p.lock=true;p.skips++;if(!(window.HELP&&HELP.later&&HELP.later()))addRq(q);p.help=false;persist();p.i++;if(p.i>=p.qs.length)finishLevel();else showQ();},
     topic:'math',ansText:()=>ansText(q),
     clue:()=>{if(p.hint<1)p.hint=1;p.hints++;if(q.pv){const hb=$('#hint');if(hb){hb.hidden=false;hb.innerHTML=pvBridge(q.pv);}return PVB.line;}/* #2263 the bridge stays in the hint box (the friend bubble is not tappable and closes) */return q.k==='col'?colHint(q,p.col):hintHTML(q,1);},
     /* #1561 step 2: one wrong choice fades, or the picture of the question; step 3: a similar question solved together (never this one) */
@@ -2809,7 +2813,7 @@ function submit(){const p=play;let allOk=true;
   p.boxes.forEach(b=>{if(!b.done)b.el.className='ans bad';});onWrong($('#qa').querySelector('.eqcard,.wans'));
   if(p.mode==='speed'||(p.tries>=3&&!p.help)){return revealAndNext(()=>{p.boxes.forEach(b=>{if(!b.done){b.el.className='ans show';b.el.textContent=b.ans;}});});}
   {const q=p.qs[p.i],bx=p.boxes.filter(b=>!b.done);if(p.boxes.length===1&&bx.length===1)mistakeNote(q,parseInt(bx[0].val,10),bx[0].ans);}
-  setTimeout(()=>{if(play!==p)return;p.boxes.forEach(b=>{if(!b.done)b.val='';});p.bi=p.boxes.findIndex(b=>!b.done);renderBoxes();},D(600));
+  p.bad=true;setTimeout(()=>{if(play!==p)return;p.bad=false;p.boxes.forEach(b=>{if(!b.done)b.val='';});p.bi=p.boxes.findIndex(b=>!b.done);renderBoxes();},D(600));
   if(!window.FRIEND)setBubble('כִּמְעַט! נַסֵּה שׁוּב');if(!p.help)helpAuto();}
 function showHintForce(level){const p=play,q=p.qs[p.i];const hb=$('#hint');hb.hidden=false;hb.innerHTML=hintHTML(q,level);p.hint=level;}
 function colType(d){const p=play,q=p.qs[p.i],st=p.col;if(st.c>=st.R.length)return;const cb=$('#cb'+st.c);
@@ -2820,12 +2824,12 @@ function colType(d){const p=play,q=p.qs[p.i],st=p.col;if(st.c>=st.R.length)retur
   if(st.ct>=3){p.revealed=true;p.lock=true;colAdvance(q,st,st.R[st.c],true);setBubble('הַסִּפְרָה הִיא '+st.typed[st.c-1]);renderCol(q,st);
     setTimeout(()=>{if(play!==p||p.qs[p.i]!==q||p.col!==st)return;if(st.c>=st.R.length){requeue();questionDone(false);p.i++;if(p.i>=p.qs.length)finishLevel();else showQ();}else{p.lock=false;colPrep(q,st);}},D(900));}
   else setBubble('כִּמְעַט! הִסְתַּכֵּל עַל הָרֶמֶז');}
-/* #3393 the friend offers the big test: once per world (save.story '<world>-bo', synced), after two NEW levels in a row cleared with no mistake and no hint;
-   a mistake, a hint or a level of another world starts the count again; asked once, answered either way, never again in that world. */
+/* #3393 the friend offers the big test: once per world (save.story '<world>-bo', synced), after two NEW levels in a row cleared with no mistake, no hint and no skip (#6115);
+   a mistake, a hint, a skip or a level of another world starts the count again; asked once, answered either way, never again in that world. */
 const bossRun={w:'',n:0};
 function bossOfferDue(lv,p,first,nextLv){if(lv.type==='boss'||lv.type==='train'||!lv.w)return false;
   if(bossRun.w!==lv.w.id){bossRun.w=lv.w.id;bossRun.n=0;}
-  if(first)bossRun.n=(p.errors+p.hints===0)?bossRun.n+1:0;
+  if(first)bossRun.n=(p.errors+p.hints+p.skips===0)?bossRun.n+1:0;
   const b=lv.w.levels.find(l=>l.type==='boss');
   return bossRun.n>=2&&!!b&&!save.story[lv.w.id+'-bo']&&!stars(b.id)&&bossEarly(b)&&nextLv!==b;}
 function bossOffer(card,row,b){save.story[b.w.id+'-bo']=1;persist();
@@ -2838,7 +2842,7 @@ function finishLevel(){const p=play;if(!p||p.finished)return;p.finished=true;p.l
   if(lv.type==='train'){herePut(null);save.trains++;const tb=p.dry?0:10;if(tb)addGems(tb);bdMark(p.hk);persist();setTimeout(()=>{if(play!==p)return;const ov=$('#ov');ov.hidden=false;
       ov.innerHTML=`<div class="card">${winHTML()}<h2>סִיַּמְתָּ אֶת הָאִמּוּן!</h2>${p.gemsEarned+tb?`<div class="gain">+${p.gemsEarned+tb} ${SPR.gem}</div>`:''}<div class="sub">טָעֻיּוֹת שֶׁעוֹד מְחַכּוֹת: <span class="ltr">${save.rq.length}</span></div></div>`;
       const row=h('div','btnrow');const a=h('button','bigbtn plain sm',ICON.redo+'<span>עוֹד אִמּוּן</span>');a.onclick=startTraining;const m=h('button','bigbtn',ICON.homeW+'<span>הַבַּיְתָה</span>');m.onclick=()=>showMap();/* #3166 the button goes home: its word says so */row.append(a,m);ov.firstChild.appendChild(row);winRun(ov.firstChild);celebrate(ov.firstChild);},D(300));return;}
-  const miss=p.errors+p.hints;const lim=p.N<=6?[0,2]:[1,4];const st=miss<=lim[0]?3:miss<=lim[1]?2:1;const first0=!stars(lv.id);
+  const miss=p.errors+p.hints;const lim=p.N<=6?[0,2]:[1,4];const st=miss<=lim[0]&&!p.skips?3:miss<=lim[1]?2:1;/* #6115 a level with a skipped question is not perfect */const first0=!stars(lv.id);
   const before=pts();if(st>stars(lv.id)){save.s[lv.id]=st;}const after=pts();
   const bonus=p.dry?0:5+st*3+(lv.type==='boss'?20:0);if(bonus)addGems(bonus);bdMark(p.hk);persist();emit('levelDone',lv,st);
   const r0=revealedFor(before),r1=revealedFor(after);

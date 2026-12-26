@@ -1,10 +1,10 @@
 import type { Register } from 'claude-code'
 import { accountUsage, ctxPercent, ctxVsLimit, fiveReset, inspectorText, readCache, roleOf, sessionShare, shareWhy, statusText } from './format'
 
-/** #5315: <main_checkout>/tools/runner/.runs, main_checkout from the settings of the checkout this mod was loaded from (config.local.toml wins); no settings = that checkout. */
+/** #5315: <main_checkout>/tools/runner/.runs, main_checkout from the settings of the checkout this mod was loaded from (config.local.toml wins; only a key above the first table counts, #5260); no settings = that checkout. */
 export async function runsDir(readText: (p: string) => Promise<string>, pluginRoot: string): Promise<string> {
   const here = pluginRoot.replace(/\\/g, '/').split('/').slice(0, -3).join('/')
-  const main = async (f: string) => { const m = /^\s*main_checkout\s*=\s*(?:"([^"]*)"|'([^']*)')/m.exec(await readText(`${here}/tools/runner/${f}`)); return m?.[1] ?? m?.[2] }
+  const main = async (f: string) => { const m = /^\s*main_checkout\s*=\s*(?:"([^"]*)"|'([^']*)')/m.exec((await readText(`${here}/tools/runner/${f}`)).split(/^\s*\[/m)[0]!); return m?.[1] ?? m?.[2] }
   return `${(await main('config.local.toml')) || (await main('config.toml')) || here}/tools/runner/.runs`
 }
 

@@ -4,13 +4,37 @@ fast-forwards (runner.sync_main). A missing or broken local file is ignored (con
 Move the current overrides there: tools/owner_scripts/1837_config_local.py (owner to-do item config-local-move).
 #5858: an override for a limited time: `python3 tools/runner/localcfg.py temp KEY VALUE --until "YYYY-MM-DD HH:MM"` (Israel time). The end time is kept in
 .runs/temp_overrides.json; the watchdog (temp_override_tick) puts the previous value back after it, so no timer can be lost in a restart.
+#6177: [role_routing] (which tool runs each step) is the owner's: it comes from OWNER_FILE, read last, which only root can write (tools/owner_scripts/6177_role_switch.py).
 #5315: every machine path (checkouts, work folders, python, bash, the terminal tool) is a key of these two files; the code holds none (CI: tools/test_machine_paths.py)"""
-import json, os, re, sys, time, tomllib
+import json, os, re, stat, sys, time, tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 LOCAL = "config.local.toml"
 CONFIG = HERE / "config.toml"   # the tracked runner config; every reader goes through load()/load_file() (CI: tools/test_localcfg_readers.py)
+
+# #6177: a fixed path on purpose: a setting or an environment variable that names it would let an agent point it at a file of its own
+OWNER_FILE = "/etc/factory-routing.toml"
+OLD_SWITCH = ("worker", "reviewer", "tester")      # the steps the older router switch (#5061, config.local.toml) may still set to "router" while the owner's file is not there
+
+def owner_only(st):
+    """Pure: a plain file of root that nobody else can write."""
+    return stat.S_ISREG(st.st_mode) and st.st_uid == 0 and not st.st_mode & 0o022
+
+def owner_rows():
+    """The owner's [role_routing] rows, or None: no file, not root's own, or broken."""
+    try:
+        if not owner_only(os.lstat(OWNER_FILE)): return None
+        rows = _read(OWNER_FILE).get("role_routing")
+    except (OSError, ValueError): return None
+    return {k: v for k, v in rows.items() if isinstance(v, str)} if isinstance(rows, dict) else None
+
+def owner_last(c):
+    """The config with the owner's rows over it. Without his file no step leaves Claude but by the older router switch: config.local.toml is a file agents write."""
+    rows, had = owner_rows(), c.get("role_routing")
+    if rows is None and not isinstance(had, dict): return c
+    had = {k: v if v == "router" and k in OLD_SWITCH else "claude" for k, v in had.items()} if isinstance(had, dict) else {}
+    return {**c, "role_routing": {**had, **(rows or {})}}
 
 def merge(base, over):
     """Pure: over wins; tables merge key by key."""
@@ -39,9 +63,9 @@ def load_file(path):
     path = Path(path)
     base = _read(path)
     p = path.with_name(LOCAL)
-    if not p.exists(): return base
-    try: return merge(base, _read(p))
-    except (OSError, ValueError): return base
+    try: c = merge(base, _read(p)) if p.exists() else base
+    except (OSError, ValueError): c = base
+    return owner_last(c) if path.name == CONFIG.name else c
 
 def load(here=None):
     """config.toml with config.local.toml over it. The ONE reader of tools/runner/config.toml (CI: tools/test_localcfg_readers.py)."""

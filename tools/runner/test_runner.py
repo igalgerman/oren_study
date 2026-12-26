@@ -14,7 +14,7 @@ class _NoPregenPopen(_real_popen):                 # #325: fail if any test path
 _sp.Popen = _NoPregenPopen
 import sys; sys.argv.append("--dry-run")
 import repos; _GAME = repos.GAME; repos.GAME = ""   # #792: this suite is the one-repo mode (game_repo unset); two-repo cases: test_repos.py
-import runner as r; r.CFG["auto_lanes"] = False      # #2412: this suite tests the old governor rules (auto_lanes = false); test_auto_lanes.py covers the automatic ones
+import runner as r; r.CFG["auto_lanes"] = False; r.CFG["review_one_context"] = False      # #2412: this suite tests the old governor rules (auto_lanes = false); test_auto_lanes.py covers the automatic ones
 import owner_q; owner_q.GATE_BACKOFF = ()   # #5547: no real retry waits in the test (they made the CI job slow)
 r.REVIEW_OK = lambda *a, **k: True      # #2644: the Opus-review log is tested in test_automerge_gate.py
 def I(n, labels, t=None): return {"number": n, "labels": labels, "createdAt": t or f"2026-01-{n:02d}"}
@@ -2409,7 +2409,7 @@ for _p in (r.review_prompt(5, 9), r.remote_review_prompt(5, 9)):
 _ts = []
 def _tstart(n, t, c, name=None, model=None): _ts.append((n, name, model, t)); return {"ok": True, "url": "u"}
 rv, v = r.remote_tester(7, 9, "T3", _tstart, lambda: {"state": "done", "line": "TEST: PASS", "body": "shots\nTEST: PASS"}, lambda s: None, lambda: 0, 60, 30)
-assert v == "TEST: PASS" and _ts[0][:3] == (7, "test-7", "sonnet") and "pr-9.oren-game.pages.dev" in _ts[0][3], _ts   # #1340: testers run on Sonnet at every level ([stage_models] tester)
+assert v == "TEST: PASS" and _ts[0][:3] == (7, "test-7", "sonnet") and "local_preview.js --pr 9`" in _ts[0][3], _ts   # #1340: testers run on Sonnet at every level ([stage_models] tester)
 rv, v = r.remote_tester(7, 9, "T1", _tstart, lambda: {"state": "done", "line": "TEST: FAIL x", "body": "b"}, lambda s: None, lambda: 0, 60, 30)
 assert v == "TEST: FAIL x" and _ts[1][2] == "sonnet"
 rv, v = r.remote_tester(7, 9, "T1", lambda *a, **k: {"ok": False, "error": "403"}, lambda: {"state": "working"}, lambda s: None, lambda: 0, 60, 30)
@@ -2459,7 +2459,7 @@ assert callable(r.tester_hooks) and set(r.tester_hooks(7, 9)) >= {"comment", "li
 _src = open(r.__file__, encoding="utf-8").read()
 assert _src.count("**tester_hooks(n, pr)") == 2, "the resume-at-merge call and the normal call both use the hooks"
 # the tester prompt asks for a STATUS line on the PR (its sign of life)
-import tester as _tm; assert "STATUS:" in _tm.prompt(7, 9, "T1", "https://pr-9.oren-game.pages.dev"), "the tester posts a STATUS line on the PR: its sign of life"
+import tester as _tm; assert "STATUS:" in _tm.prompt(7, 9, "T1", _tm.preview_url(9)), "the tester posts a STATUS line on the PR: its sign of life"
 print("ok #618 tester: level line in the review prompts, cloud tester session test-<n> with the level's model")
 
 # #703: the week is a hard bound; a hit limit stops everything and puts died runs back in the queue

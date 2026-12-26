@@ -74,3 +74,49 @@ src = inspect.getsource(r.process_locked)
 for why in ("parked", "merge-OK", "retry"): assert f'"{why}")' in src, why
 assert "fixed[0] = True" in src and "resumed[0] = bool(step)" in src
 print("ok #1662 waiting runs do not use up the starts limit; closed issues get no run, reopened ones still run")
+
+# ---------- #5692: FileLock: a lock file still being written is held; release removes only our own ----------
+import subprocess, threading, time
+from pathlib import Path
+lk = r.FileLock("t5692")
+lk.path.write_text(""); assert lk.held_by_other(), "an empty lock file younger than 5 s: its owner is still writing the pid"
+try: lk.__enter__(); raise AssertionError("a lock that is being taken was taken a second time")
+except r.Blocked: pass
+os.utime(lk.path, (time.time() - 6,) * 2); assert not lk.held_by_other()
+with lk: assert lk.info()[0] == os.getpid(), "an unreadable lock file older than 5 s is taken over"
+assert not lk.path.exists(), "our own lock is removed"
+with lk: lk.path.write_text("999999999\n\n0")
+assert lk.info()[0] == 999999999, "a lock that holds another pid stays on release"
+lk.path.unlink()
+
+# ---------- #5692: every read-change-write of model_starts.json is one step under starts-<n>.lock ----------
+HERE = Path(__file__).resolve().parent
+def together(code, *args, procs=2, timeout=90):
+    """Run `code` in several processes at once (they all wait for one go file)."""
+    go = Path(tempfile.mkdtemp()) / "go"
+    head = f"import sys, time; from pathlib import Path; sys.path.insert(0, {str(HERE)!r}); import starts, hold_rules, run_cap\nwhile not Path({str(go)!r}).exists(): time.sleep(0.001)\n"
+    ps = [subprocess.Popen([sys.executable, "-c", head + code, str(RUNS), str(k), *args], stderr=subprocess.PIPE, text=True, encoding="utf-8") for k in range(procs)]
+    time.sleep(1); go.write_text("1")
+    for p in ps: err = p.communicate(timeout=timeout)[1]; assert p.returncode == 0, err
+together("for i in range(60): starts.take(5692, f'remote-{i}', runs=sys.argv[1], lim=1000)")
+assert count(5692) == 120 and starts.seq(5692, RUNS) == 120, f"two processes lost a start: {count(5692)}"
+# the writers in the other modules too: takes in one process, hold_rules / run_cap writes in the other
+together("for i in range(60):\n  if sys.argv[2] == '0': starts.take(5693, 'send', runs=sys.argv[1], lim=1000)\n"
+         "  else: hold_rules.ran(5693, head=f'h{i}', moved=True, runs=sys.argv[1]); run_cap.out_for_rereview(5693, 'x', sys.argv[1]); run_cap.fix_pushed(5693, 'a|b|c', 'a|b|c', sys.argv[1])")
+assert count(5693) == 60 and starts._read(5693, RUNS)["nopush_head"] == "a", starts._read(5693, RUNS)
+# ON_LIMIT runs after the lock is released: one that writes the counter from another thread does not hang, and what it writes stays
+def parks(n, c, what):
+    t = threading.Thread(target=lambda: starts.change(n, RUNS, by_park=c), daemon=True); t.start(); t.join(5)
+    assert not t.is_alive(), "ON_LIMIT was called with the lock held"
+    alarms.append(("free", n))
+starts.ON_LIMIT = parks
+starts._write(5694, {"count": LIM}, RUNS)
+try: take(5694); raise AssertionError("over the limit")
+except starts.LimitHit: pass
+assert alarms[-1] == ("free", 5694) and starts._read(5694, RUNS)["by_park"] == LIM and starts.hit(5694, RUNS), alarms
+assert not list(RUNS.glob("starts-*.lock")), "no lock is left behind"
+# no writer goes round the lock: outside starts.py nobody calls _write, inside it only edit() does
+bad = [f.name for f in HERE.glob("*.py") if not f.name.startswith("test_") and f.name != "starts.py" and "starts._write(" in f.read_text(encoding="utf-8")]
+assert not bad, f"write model_starts.json through starts.edit / starts.change: {bad}"
+assert len(__import__("re").findall(r"(?<!def )(?<![\w])_write\(", (HERE / "starts.py").read_text(encoding="utf-8"))) == 1, "only edit() writes"
+print("ok #5692 file lock and start counter")
