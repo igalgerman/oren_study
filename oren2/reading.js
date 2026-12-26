@@ -88,15 +88,13 @@ function clearQ(){if(Q){Q.timers.forEach(clearTimeout);Q.timers=[];}}
 T.rdQ=(q,card,o)=>{clearQ();decorateAll();const target=o&&o.read&&!q.play?card.querySelector('.sent')||card.querySelector('.bigw'):null;
   Q={q,card,heard:false,answered:false,timers:[],target};if(!Q.target)return;const m=RH().m;
   if(m==='read'){const t=T.spk(target.textContent.replace(/🔊/g,' '));if(t&&!T.plainHe(O.sayNow||'').includes(T.plainHe(t)))O.sayNow=t+' '+(O.sayNow||'');return;}
-  const text=target.textContent.replace(/🔊/g,'');
-  const tt=T.plainHe(text).replace(/\s+/g,' ').trim();
-  if(tt&&O.sayNow){
-    /* the word goes in both spellings (#6026: the quiz can already have converted its prompt to full spelling); the rest keeps its nikud
-       (#5800: a stripped הַמִּלָּה was sent as המלה) */
-    const rxs=[...new Set([fs(text).trim(),tt])].filter(Boolean).map(w=>new RegExp([...w].map(c=>c===' '?'\\s+':c.replace(/[^א-ת\w]/,'\\$&')+'[\u0591-\u05C7]*').join(''),'g'));
-    const cut=s=>rxs.reduce((a,rx)=>a.replace(rx,' '),s).replace(/\s+/g,' ').trim();
-    const ns=cut(O.sayNow),src=window.__nikSrc&&window.__nikSrc.get(O.sayNow);if(src)window.__nikKeep(ns,cut(src.src),src.how);
-    O.sayNow=/[א-ת]/.test(ns)?ns:'';
+  /* #6105 the text to read is taken out where it stands, never by searching its letters (אִי is also inside אֵיזוֹ): with no q.say the line is the card itself, said again
+     without that element; the author's own q.say never holds it, except when the question itself is the text to read (a story question): then nothing of it is said.
+     Whatever is before and after the question's line (a story line, the answers) stays as it is. */
+  if(O.sayNow){const line=q.say||fs(q.pr),k=O.sayNow.indexOf(line);let rest=q.say;
+    if(!q.say){const c=document.createElement('template');c.innerHTML=q.pr;c.content.querySelector(target.matches('.sent')?'.sent':'.bigw').remove();rest=fs(c.innerHTML);if(window.__nikKeep)window.__nikKeep(rest,c.innerHTML,'\u2064');}
+    else if(nw(q.say).join(' ')===nw(target.textContent).join(' '))rest='';
+    if(k>=0){const ns=(O.sayNow.slice(0,k)+rest+O.sayNow.slice(k+line.length)).replace(/\s+/g,' ').trim();O.sayNow=/[א-ת]/.test(ns)?ns:'';}
   }
   if(m==='alone'){Q.target.classList.add('rdhide');return;}
   const lv=level(),btn=Q.target.querySelector('.rdb');if(lv===3)return;
