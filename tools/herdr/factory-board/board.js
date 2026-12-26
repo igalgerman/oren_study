@@ -454,7 +454,7 @@ function tasksFold(b) {
   const P = moved ? { ...W.parts, waits_for_you: { ...W.parts.waits_for_you, n: W.parts.waits_for_you.n - moved },
     parked: { ...W.parts.parked, n: W.parts.parked.n + moved, groups: [...(W.parts.parked.groups || W.parts.parked.reasons || []), { why: 'שלך, אבל אין כרגע מה לעשות', n: moved }] } } : W.parts
   const ready = isN(cn.can_start) ? cn.can_start : P.can_start.n
-  const next = (P.can_start.items || []).slice(0, 3).map(x => ({ title: cutWord(x.title || 'שם לא שמור', 66), ref: `(#${x.n})`, chip: x.p ? `עדיפות ${String(x.p).replace(/^P/, '')}` : '', url: issueUrl(b, x.n) }))
+  const next = (P.can_start.items || []).slice(0, 3).map(x => ({ title: cutWord(x.title || 'שם לא שמור', 66), ref: `(#${x.n})`, chip: x.rung || (x.p ? `עדיפות ${String(x.p).replace(/^P/, '')}` : ''), url: issueUrl(b, x.n) }))
   const all = link(b.repo_url ? `${b.repo_url}/issues` : '')
   // #5260: a running row that only waits (#5272) has its own part of the bar, so "running" here is the workers number, not more
   const idle = Math.min(P.working.n, (Array.isArray(b.running) ? b.running : []).filter(r => r && r.waits).length)

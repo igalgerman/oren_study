@@ -11,6 +11,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import no_lane as NL
 sys.path.insert(0, str(Path(__file__).resolve().parents[1])); import utf8run      # #1111: the one UTF-8 subprocess helper
 import owner_order as OO
+import prio_ladder
 
 READY = "ready-for-agent"
 STOP = ("blocked", *sorted(NL.NO_LANE), "later")                 # labels that stop select(): ready_issues() in runner.py
@@ -26,6 +27,7 @@ def label_reason(labels):
     if READY not in l: return f"missing {READY}"
     for s in STOP:
         if s in l: return f"label {s}"
+    if prio_ladder.rung_of(l) == 5: return "nice to have: no worker starts it"      # #5720
     return None
 
 def priority(labels):

@@ -20,6 +20,7 @@ import console_mirror as CM
 import console_state as CS
 import runner as R
 import scrub as SC
+import prio_ladder as PL
 
 PROJECT = "now"               # the console_state row of this push (like `health`)
 PUSH_EVERY_S = 300            # #3397: at least every 5 min, even when nothing changed (the console says 'old' after that)
@@ -134,7 +135,7 @@ def payload(repo, b, gov, frozen, mode, scrub=None, mission="", ask_ai=False, pr
     running.sort(key=lambda x: x["waits"])      # #5278 the cuts below drop waiting rows before working ones
     blocked = [{"n": x["n"], "t": t(x), "w": CS.cut(scrub(x.get("why") or ""), 100), "project": CS.cut(str(x.get("project") or ""), 60)} for x in (parts.get("blocked") or {}).get("items", [])]
     tasks = []
-    for part, k in SHOWN: tasks += [{"n": x["n"], "t": t(x, 80), "s": k, "p": x.get("p") or "-", "w": CS.cut(scrub(x.get("why") or ""), 70), "project": CS.cut(str(x.get("project") or ""), 60)} for x in (parts.get(part) or {}).get("items", [])]   # #3410: each row says its own reason
+    for part, k in SHOWN: tasks += [{"n": x["n"], "t": t(x, 80), "s": k, "p": x.get("p") or "-", "w": CS.cut(" · ".join(w for w in (x.get("rung"), scrub(x.get("why") or "")) if w), 70), "project": CS.cut(str(x.get("project") or ""), 60)} for x in (parts.get(part) or {}).get("items", [])]   # #3410: each row says its own reason
     names = [x["name"] for x in b.get("projects") or [] if isinstance(x, dict) and x.get("name")]      # #3734 the switcher's buttons: the registry's names (a private project's name comes from the data at run time, never from this repo)
     by_project = by_project_of(names, parts, b, cn) if names else None
     num = lambda v: "?" if v is None else v

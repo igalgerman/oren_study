@@ -256,6 +256,10 @@ class WatchdogCoreHold(unittest.TestCase):
                 watchdog.auto_wait_pass({"open": [dict(by[2], labels=list(by[2]["labels"]))], "prs": []}, by.get, lambda t: None)
             self.assertEqual(set(by[2]["labels"]), want)
 
+    def test_a_task_with_no_lane_label_under_a_full_core_limit(self):
+        """#5720: no lane label = core lane and factory side; the real select() reads the order key own_slot hands it."""
+        self.assertEqual(AW.own_slot([issue(2, ["ready-for-agent"], "## Acceptance\n- [ ] x")], [], runner, 1, 1), set())
+
 class AutoResumeLeavesTheMark(unittest.TestCase):
     """auto_wait_pass and auto_resume in turn on a reviewed PR held for a merge OK: the mark stays, no comment, no alarm, no auto-resume used."""
     def test_merge_ok_hold_is_not_resumed(self):

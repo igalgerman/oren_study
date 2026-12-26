@@ -3,7 +3,7 @@ select. Moved unchanged from runner.py; runner.py re-exports every name here (`f
 runner's own state and helpers) are read through _R() at call time, so a fake set on runner reaches this code (test_runner_split.py checks it)."""
 import json, re, sys
 import time as _time
-import blocker_hygiene as BH, fast_path, no_lane as NL
+import blocker_hygiene as BH, fast_path, no_lane as NL, prio_ladder
 
 def _R(): return sys.modules["runner"]
 
@@ -133,11 +133,11 @@ def open_pr_checker():
         return bool(_R().bulk_find_pr(n, {_R().cur_repo(): box["l"]}, None))
     return has_pr
 
-def ready_issues(issues, open_nums=None, due=None):
+def ready_issues(issues, open_nums=None, due=None, nice=None):
     """The issues select() may start (ready, not running, not blocked). #3492: due(n) True (its open PR is red or conflicting) = a waiting 'Blocked by' does not hold it:
-    the fix / resolve run of an existing PR must not wait for the blocker's merge."""
-    open_nums = pending_nums(issues) if open_nums is None else open_nums
-    return [i for i in issues if "ready-for-agent" in i["labels"]
+    the fix / resolve run of an existing PR must not wait for the blocker's merge. #5720: a nice-to-have task (nice_only; `nice` = that set from the FULL list) is never one of them."""
+    open_nums, nice = pending_nums(issues) if open_nums is None else open_nums, _R().nice_only(issues) if nice is None else nice
+    return [i for i in issues if "ready-for-agent" in i["labels"] and (i["number"] not in nice or (due is not None and due(i["number"])))
             and "in-progress" not in i["labels"] and "blocked" not in i["labels"] and not NL.no_lane(i["labels"]) and not NL.system_item(i["labels"]) and "later" not in i["labels"]      # #5344: a non-task never starts
             and (not any(b in open_nums for b in blockers(i.get("body"))) or (due is not None and due(i["number"])))]
 
@@ -147,9 +147,9 @@ def open_blockers(body, issues):
     return [b for b in blockers(body) if b in pend]
 
 def side_of(labels):
-    """#1228: 'game' (label core, game or area:game) or 'infra' (label infra, or none: same rule as repos.route). #4260: area:game alone is game too."""
+    """#1228: 'game' (label core, game or area:game; #5720: also any project of projects.toml) or 'infra' (label infra, or none). #4260: area:game alone is game too."""
     l = set(labels or ())
-    return "game" if "infra" not in l and ({"core", "game", "area:game"} & l) else "infra"
+    return "game" if prio_ladder.is_project(l) else "infra"
 
 def exempt_labels(labels):
     """#3766: work that starts at once and is not counted in the factory cap: the owner's order, express, P0, the canary and the fast path (own slots). #3998: the rule lives in lane_count.exempt_kind."""
@@ -179,9 +179,9 @@ def queue_order(issues):
     return [i["number"] for i in sorted(_R().ready_issues(issues), key=_R().order_key(issues))]
 
 def write_queue(issues, path=None, now=None):
-    """#1120: .runs/queue.json {at, order} for the board, from the issues this pass already read. Never raises."""
+    """#1120: .runs/queue.json {at, order, ladder (#5720: the panel's UP NEXT)} for the board, from the issues this pass already read. Never raises."""
     try:
-        (path or _R().RUNS / "queue.json").write_text(json.dumps({"at": _R().time.time() if now is None else now, "order": queue_order(issues)}), encoding="utf-8")
+        (path or _R().RUNS / "queue.json").write_text(json.dumps({"at": _R().time.time() if now is None else now, "order": queue_order(issues), "ladder": _R().ladder_rows(issues)}), encoding="utf-8")
     except Exception: pass
 
 def glass_ok(labels, glass):
@@ -194,7 +194,7 @@ def fast_ok(labels):
 
 FACTORY_HELD = []    # #3873: numbers the last select() held back only because of the factory cap
 
-def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None, canary_slot=0, fast_lanes=0, open_nums=None, history=None, due=None, order=None):
+def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass=None, off=(), hold=None, tester=None, canary_slot=0, fast_lanes=0, open_nums=None, history=None, due=None, order=None, nice=None):
     """issues: [{number, labels:[names], createdAt, body}] -> issues to start now (express first, then oldest).
     An issue waits while any issue in its 'Blocked by:' line is still open (= in this list) and not 'later' (#465).
     #72: label 'express' = owner-approved. It gets its own extra lane (express_lanes), starts before any other ready issue,
@@ -208,7 +208,7 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     #910: canary_slot = 1 reserves one lane for the canary (label canary), outside the normal lanes and outside the express lanes: a running canary holds
     no slot, a ready canary starts at once when the slot is free (never behind express) and waits only for another running canary.
     #2596: fast_lanes = extra slots for the fast path (labels fast-path / owner-now, runner and tooling work only): such an issue starts at once even when
-    every lane is busy or the governor plans 0 lanes (day limit used), owner-now first; it takes no normal slot and never a core slot. #5068: order = order_key(the FULL list): a filtered task still raises its blocker."""
+    every lane is busy or the governor plans 0 lanes (day limit used), owner-now first; it takes no normal slot and never a core slot. #5068: order = order_key(the FULL list): a filtered task still raises its blocker; #5720: nice = nice_only(the FULL list) for the same reason."""
     if open_nums is None: open_nums = pending_nums(issues)   # #465: an open 'later' blocker is done; #2839: the caller may give the set from the FULL list (refused issues still block)
     active = [i for i in issues if "in-progress" in i["labels"] and not NL.no_lane(i["labels"]) and i["number"] not in off]   # #177: hand work (label manual) takes no lane; #1395: nor a run past review PASS
     can_free = 0
@@ -223,7 +223,7 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
     exp_active = sum(glass_ok(i["labels"], glass) for i in active)
     exp_free = max(0, express_lanes - exp_active)
     slots = max_parallel - (len(active) - min(exp_active, express_lanes))
-    ready = _R().ready_issues(issues, open_nums, due); order = order or _R().order_key(issues)      # #3492
+    ready = _R().ready_issues(issues, open_nums, due, nice); order = order or _R().order_key(issues)      # #3492
     chosen = []
     if hold: ready = [i for i in ready if not hold(i["labels"])]
     free = [i for i in ready if tester and tester(i["number"])]       # #1624
@@ -245,8 +245,8 @@ def select(issues, max_parallel, max_core=1, express_lanes=0, core_held=0, glass
         if not exempt_labels(i["labels"]): n[side_of(i["labels"])] += 1
         return True
     held = []
-    for i in sorted([i for i in ready if i not in free and not (canary_slot > 0 and "canary" in i["labels"])], key=order):   # #437: owner order, express, P0, tier, bug, P1..P3, oldest
-        if side_of(i["labels"]) == "infra" and not exempt_labels(i["labels"]) and factory_over(n): held.append(i); continue      # #3766: a later game start may free it
+    for i in sorted([i for i in ready if i not in free and not (canary_slot > 0 and "canary" in i["labels"])], key=order):   # #5720: the ladder (queue_key)
+        if side_of(i["labels"]) == "infra" and not exempt_labels(i["labels"]) and order(i)[0] > 1 and factory_over(n): held.append(i); continue      # #3766: a later game start may free it
         start(i)
     for i in held:
         if not factory_over(n): start(i)

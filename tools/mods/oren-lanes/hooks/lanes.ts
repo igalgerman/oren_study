@@ -205,12 +205,14 @@ export type PanelIn = {
   refusedAt?: number              // .runs/remote_refused.json 'at' (epoch s)
   refusedUntil?: number           // the same file's 'until' (epoch s, #5596): the end of the pause; an older record has none = at + 1 h
   cfg: Cfg
+  ladder?: Ladder | null          // #5720: queue.json `ladder`: the runner's start order as [number, rung words], rung 5 left out; null = not read
 }
+
+export type Ladder = [number, string][]
 
 export const AMBER_MIN = 30
 const labs = (i: Issue) => new Set((i.labels ?? []).map(x => x.name))
 const prio = (i: Issue) => [0, 1, 2, 3].find(n => labs(i).has(`P${n}`)) ?? 2
-const tier = (i: Issue) => [1, 2, 3].find(n => labs(i).has(`tier-${n}`)) ?? 1   // #437: no label = tier 1
 const short = (t: string, n = 26) => (t.length > n ? t.slice(0, n - 1) + '…' : t)
 const DONE_EV = new Set(['ended', 'merged', 'blocked', 'parked', 'deployed'])
 
@@ -305,13 +307,13 @@ export function panel(p: PanelIn): Panel {
   }))
 
   // UP NEXT: ready work that has no lane, no PR and is not waiting on the owner
-  const nextAll = p.open.filter(i => { const l = labs(i); return l.has('ready-for-agent') && !l.has('in-progress') && !l.has('blocked') && !laneNums.has(i.number) && !youSet.has(i.number) })
-    .sort((a, b) => +!labs(a).has('express') - +!labs(b).has('express') || +(prio(a) !== 0) - +(prio(b) !== 0) || tier(a) - tier(b)
-      || +!labs(a).has('bug') - +!labs(b).has('bug') || prio(a) - prio(b) || a.number - b.number)   // #437: same order as runner.select
+  const ladder = new Map((p.ladder ?? []).map(([n, rung], at) => [n, { rung, at }]))   // #5720: the runner's own order; not in it = rung 5 (no worker starts it) or newer than its last pass
+  const nextAll = p.open.filter(i => { const l = labs(i); return ladder.has(i.number) && l.has('ready-for-agent') && !l.has('in-progress') && !l.has('blocked') && !laneNums.has(i.number) && !youSet.has(i.number) })
+    .sort((a, b) => ladder.get(a.number)!.at - ladder.get(b.number)!.at)
   const waitsOn = (i: Issue) => parseBlockers(i.body).filter(b => b !== i.number && openNums.has(b))
   const next: Row[] = nextAll.slice(0, 5).map(i => {
     const w = waitsOn(i)
-    return { text: `${labs(i).has('express') ? '⚡ ' : ''}P${prio(i)}${tier(i) > 1 ? ` T${tier(i)}` : ''} #${i.number} ${short(i.title, 30)}${w.length ? `  (after #${w.join(', #')})` : ''}`, tone: 'dim' }
+    return { text: `${labs(i).has('express') ? '⚡ ' : ''}${ladder.get(i.number)!.rung} · #${i.number} ${short(i.title, 30)}${w.length ? `  (after #${w.join(', #')})` : ''}`, tone: 'dim' }
   })
 
   // starts: will a new task start now?
@@ -323,6 +325,7 @@ export function panel(p: PanelIn): Panel {
   const starts: Row = stopped ? { text: `new starts STOPPED: 5h at ${Math.round(p.gov?.pct ?? 0)}%`, tone: 'red' }
     : paused ? { text: `cloud starts paused until ${clock(pauseEnd, now)}`, tone: 'amber' }
     : lanes.length >= cap ? { text: 'all lanes busy', tone: 'dim' }
+    : !p.ladder ? { text: 'next start unknown — no queue order from the runner yet', tone: 'amber' }
     : ready.length ? { text: `next start: #${ready[0]!.number}`, tone: 'dim' }
     : { text: 'nothing ready to start — add work (/idea, /task)', tone: 'amber' }
 
