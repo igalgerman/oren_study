@@ -41,8 +41,18 @@ const NIK = /[ְ-ׇ]/;
   const nx = await p.evaluate(() => { const d = window.TAL.dailyEnsure(); return d.done.findIndex(x => !x); });
   await p.evaluate(() => { window.__steps = []; });
   await p.locator('#sTal [data-act="o:return"]').click(); await sleep(700);
-  const left = await p.evaluate(() => ({ dall: !!document.querySelector('#sTal .dall'), home: !document.querySelector('#sHome').hidden }));
-  ok('3 one tap leaves the free choice and starts the next daily step (' + nx + ')', !left.dall && !left.home, JSON.stringify(left));
+  // #6139 a step may open another screen (math: #sLearn / #sPlay) and leave the old list in the hidden #sTal, so ask what SHOWS, not what is in the page
+  const nowOn = () => p.evaluate(() => { const d = window.TAL.dailyEnsure(), vis = [...document.querySelectorAll('.screen:not([hidden])')].map(x => x.id), dall = document.querySelector('#sTal .dall');
+    return { dall: !!dall && vis.includes('sTal') && dall.getBoundingClientRect().width > 0, home: vis.includes('sHome'), vis, step: d.t[d.done.findIndex(x => !x)] || null }; });
+  const started = a => !a.dall && !a.home && a.vis.length > 0 && !!a.step;
+  const left = await nowOn();
+  ok('3 one tap leaves the free choice and starts the next daily step (' + nx + ')', started(left), JSON.stringify(left));
+  // #6139 the same with math as the next step (the topic is picked at random, so the check above meets it only sometimes)
+  await home(); const day = await p.evaluate(() => { const d = window.TAL.dailyEnsure(), o = JSON.stringify(d); d.t = ['math']; d.done = [0]; d.bs = 0; window.TAL.otherDay(); return o; }); await sleep(300);
+  await p.locator('#sTal [data-act="o:return"]').click(); await sleep(700);
+  const leftM = await nowOn();
+  ok('3 one tap starts the next daily step when it is math', started(leftM) && !leftM.vis.includes('sTal'), JSON.stringify(leftM));
+  await home(); await p.evaluate(o => { window.TAL.S().daily = JSON.parse(o); window.OREN.persist(); }, day);
 
   // 4. every ambiguous control shows a state (walk home, free choice, arcade, hub)
   const SC = { home: () => window.OREN.showMap(), other: () => window.TAL.otherDay(), arcade: () => window.TAL_arcade(window.OREN.showMap), hub: () => window.TAL.openHub() };
