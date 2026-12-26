@@ -25,6 +25,7 @@ MERGE_SYSTEM = ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runn
 # #3295 (owner, 10 Dec 2026): the owner's merge OK stays only for money / paid limits, secrets / keys / logins, irreversible deletes and the merge system itself
 # (the approval rules, the gate, this approver and their workflows). Everything else, the kid's privacy files, FLOW.md and the owner areas (stable release, hardware,
 # outward sends, the three-repos cutover, owner scripts), goes to the Opus approver (`moved_kinds`) with a notice he can override.
+# #6193: a keyword in a test, scenario or document file name can go to Opus if the patch is readable and no added line looks like a secret.
 KEEP_WORDS = ("secret", "token", "credential", "login", "password", "api_credit", "credit_", "budget", "paid", "billing")      # money, secrets, keys, logins: still the owner
 MOVED_WORDS = ("playlog", "playdata", "scrub", "privacy", "kid_name", "kidname")                                              # the kid's privacy files: the approver (#3295)
 MOVED_FILES = ("FLOW.md",)                                                                                                    # the working rules: the approver (#3295)
@@ -68,7 +69,7 @@ HASH_EXT = (".py", ".sh", ".toml", ".yml", ".yaml", ".txt", ".cfg", ".ini")
 SLASH_EXT = (".js", ".mjs", ".cjs", ".ts")
 INLINE_OK = (".py", ".sh", ".toml", ".yml", ".yaml")      # where a trailing # is a real comment
 SECRET_TEXT = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:ghp|gho|ghs|github_pat)_[A-Za-z0-9_]{10,}|\bsk-[A-Za-z0-9_-]{8,}|\bAKIA[0-9A-Z]{12,}"
-                         r"|\bxox[abprs]-[A-Za-z0-9-]{8,}|\b(?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*\S{6,}", re.I)
+                         r"|\bxox[abprs]-[A-Za-z0-9-]{8,}|(?:password|passwd|secret|token|api[_-]?key)['\"]?\s*(?::|=(?!=))\s*\S{6,}", re.I)
 RE_LONG_TOKEN = re.compile(r"[A-Za-z0-9+/_=-]{32,}")
 
 def _secret_like(text):
@@ -117,19 +118,6 @@ def comment_only(path, patch):
         if l[0] == "+" and _secret_like(l[1:]): return False
         if r[0] == "code": (new if l[0] == "+" else old).append(r[1])
     return close() and n > 0
-
-# #6000: a test file whose NAME has a money word (test_credit_review.py) is no billing code. Money words only: a key / login word in the name stays the owner's.
-MONEY_WORDS = ("api_credit", "credit_", "budget", "paid", "billing")
-RE_TEST_FILE = re.compile(r"(^|/)(test_[\w-]+\.py|[\w.-]+\.test\.(js|mjs|cjs|ts|tsx|sh))$")
-
-def money_test_file(f, patches):
-    """Pure (#6000): True for a new or modified test file (no rename, no delete) whose only KEEP_WORDS are money words, with a readable patch that adds no secret-looking text."""
-    if not isinstance(f, dict) or f.get("status") not in (None, "added", "modified", "changed"): return False
-    p = _p(f.get("path"))
-    if not RE_TEST_FILE.search(p) or (f.get("previous") and _p(f["previous"]) != p): return False
-    if any(w in p.lower() for w in KEEP_WORDS if w not in MONEY_WORDS): return False
-    ch = _changed((patches or {}).get(f["path"]))
-    return ch is not None and not any(_secret_like(x) for x in ch[0])
 
 def comment_only_file(f, patches):
     """Pure (#2781): a file row {path, previous?, status?} whose patch is comment-only AND which is a plain modification (no rename, delete or new file)."""
@@ -197,6 +185,13 @@ KIND_RULES = {
 }
 KIND_RULES["reversible-delete"] = ("KIND reversible-delete: this PR removes tracked files. The owner's self-managed rules (#5487) let you decide it: git history restores them, so it is NOT the 'deletes' case that stays his. "
                                    "Approve ONLY if nothing still uses the removed files, and none holds data, a backup, a key or a record that is nowhere else. If unsure, REJECT with `OWNER-ONLY: yes`.")
+KIND_HE["sensitive-file-name"] = "מילת כסף או סוד בשם קובץ"
+KIND_RULES["sensitive-file-name"] = (
+    "KIND sensitive-file-name (#6193): a money or secret file name hit was found in a changed test, scenario or document. "
+    "Inspect every matching file in the diff, including old names on renames. The matched words are "
+    + ", ".join(KEEP_WORDS) + ". Approve only if the change is limited to tests, scenarios or documentation in those files "
+    "and does not touch real secrets, keys, logins, money or paid limits. If unsure, REJECT with `OWNER-ONLY: yes`."
+)
 KIND_RULES["approval-tightening"] = ("KIND approval-tightening: this PR changes the merge system (merge guard, merge-OK, approver, owner questions, answer recording, console mirror) or its tests. The owner allowed you to approve ONLY if it "
                                     "does not LOOSEN a gate: every refusal, check, review / CI / test requirement, owner-answer requirement, head binding and trust check still holds in every case (also through helper functions, "
                                     "defaults and exceptions), no new way merges without the owner's recorded OK or the approver's APPROVE of the exact head, and nothing writes an answer or approval on the owner's behalf. "
@@ -240,6 +235,23 @@ def _changed(patch):
         elif l[:1] in ("+", "-") and (hunk or l[:3] not in ("+++", "---")):
             (add if l[0] == "+" else rem).append(l[1:])
     return (add, rem, ctx) if (add or rem) else None
+
+def _reviewable_file_name(path):
+    directory, _, name = path.lower().rpartition("/")
+    if keep_word_path(directory, False):
+        return False
+    return (name.startswith(("test_", "scenario_")) or any(marker in name for marker in (".test.", ".spec.", ".scenario."))
+            or "scenarios" in directory.split("/") or name.endswith((".md", ".rst")))
+
+def _sensitive_file_name_only(f, patches):
+    """#6193: classify keyword hits on file names with readable patches and no added secret-like lines."""
+    if not isinstance(f, dict) or not f.get("path"):
+        return False
+    paths = [_p(p) for p in (f["path"], f.get("previous")) if p]
+    if not any(keep_word_path(p) for p in paths) or not all(_reviewable_file_name(p) for p in paths):
+        return False
+    changed = _changed((patches or {}).get(f["path"]))
+    return changed is not None and not any(_secret_like(line) for line in changed[0])
 
 def _new_only(add, rem):
     """The added lines that are not also removed lines (a line that only moved its comment / spacing is not a new call)."""
@@ -320,7 +332,7 @@ def instruction_kinds(files, patches=None):
 def moved_kinds(files, patches=None):
     """Pure (#3295): {path: kind} for the files of a PR whose owner card moved to the Opus approver by their PATH alone: 'privacy' (a kid-privacy-named file),
     'working-rules' (FLOW.md), or an owner area (stable-release, hardware, outward-sends, cutover, owner-scripts). A comment-only change of a code file and a path with
-    a money / secret word are no hit (the old rule); a delete is the owner's anyway (needs_owner). The approver's REJECT / no answer = the usual owner card."""
+    a money / secret word are no hit unless the file qualifies for #6193. The owner gate still runs separately. The approver's REJECT / no answer = the usual owner card."""
     import owner_areas
     out = {}
     for f in files or []:
@@ -328,7 +340,7 @@ def moved_kinds(files, patches=None):
         if comment_only_file(f, patches): continue
         for q in (f.get("path"), f.get("previous")):
             q = _p(q)
-            if not q or keep_word_path(q, False): continue
+            if not q or (keep_word_path(q, False) and not _sensitive_file_name_only(f, patches)): continue
             a = owner_areas.path_area(q)
             kind = (AREA_KIND[a[0]] if a else "working-rules" if q in MOVED_FILES else "privacy" if any(w in q.lower() for w in MOVED_WORDS)
                     else "merge-system" if merge_system_path(q) else "")      # #4806: the merge system goes to the approver too
@@ -368,8 +380,11 @@ def approver_kinds(files, labels=(), patches=None):
     if _self_managed():
         for x in files or []:
             if _deletes(x): kinds.setdefault(_p(x["path"]), "reversible-delete")
-    if not kinds or needs_owner(files, labels, patches): return []
-    return list(dict.fromkeys(kinds.values()))
+    result = list(dict.fromkeys(kinds.values()))
+    if any(_sensitive_file_name_only(f, patches) and not comment_only_file(f, patches) for f in files or []):
+        result.append("sensitive-file-name")
+    if not result or needs_owner(files, labels, patches): return []
+    return result
 
 def approver_first(files, labels=(), patches=None):
     """Pure (#3049): '' or the first kind when the PR is NOT an owner card only because of a relaxed kind: the Opus approver must approve its exact head
@@ -390,7 +405,8 @@ def needs_owner(files, labels=(), patches=None, narrow=True):
         for q in (p, _p(f.get("previous") if isinstance(f, dict) else "")):     # a rename: the old path counts too
             if not q: continue
             if approval_path(q) and kinds.get(q) not in ("protected-neutral", "approval-tightening", "instruction-wording"): return f"changes the approval rules ({q})"
-            if keep_word_path(q, narrow) and not (narrow and (comment_only_file(f, patches) or money_test_file(f, patches))): return f"touches secrets, keys, logins or money ({q})"
+            if keep_word_path(q, narrow) and not (narrow and (comment_only_file(f, patches) or _sensitive_file_name_only(f, patches))):
+                return f"touches secrets, keys, logins or money ({q})"
         if p in INSTRUCTION_FILES and _self_managed() and _owner_words(patches.get(f.get("path"))):      # #5655: FLOW.md would else reach the approver as 'working-rules'
             return f"a permission, money, privacy or delete line in an instruction file ({p})"
         if _deletes(f) and not _self_managed():

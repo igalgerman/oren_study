@@ -55,8 +55,8 @@ Three cases no longer reach the owner (`approver.comment_only`, `approver.KEEP_W
   (only `.py .sh .toml .yml .yaml`, `//` in JS) whose code part stays the same. Code lines are compared block by block, in order: a moved or reordered line never
   passes. Text that looks like a secret in the new comment (keys, tokens, `password: ...`, 32+ character strings) keeps it with the owner.
 - `oren2/tests/budget.*` is the game tests' time budget, not money.
-- #6000: a new or modified test file (`test_*.py`, `*.test.js`...) whose name has only a money word (`approver.money_test_file`; PR 5620: `test_credit_review.py`). A key / login word in the name, a
-  rename, a delete, no patch or a secret-looking string keeps it with the owner, and so does the real credit / billing code.
+- #6000 / #6193: a test, scenario or document whose file NAME alone has a money or secret word (`approver._sensitive_file_name_only`; PR 5620: `test_credit_review.py`) goes to the Opus approver.
+  No patch, a secret-looking added line, a keyword directory or the real credit / billing code keeps it with the owner.
 `tools/runner/runner.py` is NOT narrowed: it holds the merge gate, so every change to it stays an approval-rule change (the review showed gate logic in neutral-named functions).
 Never narrowed here: the approval-rule files (merge.py, merge_ok.py, approver.py, owner_q.py, qwin.py, trust.py, ghauth.py, guards.py, console_mirror.py, runner.py, config.toml,
 CLAUDE.md, `.claude/hooks/`); since #3596 a purely ADDED, non-loosening change of merge.py, merge_ok.py, approver.py, owner_q.py, qwin.py and console_mirror.py goes to the approver (section below), the rule and settings files (FLOW.md, `.claude/settings`, merge_rules.py, tester.py), workflows (`workflow_sensitive` decides), deletes, renames,
@@ -107,7 +107,8 @@ so his yes counts. A `FIX pre-check` that only says `CI check failed` hides no e
 #5685: his 'no' to one option of a design question keeps the merge gate CLOSED. When the PR's own work changed after that 'no' (not only merges of main) and the approver approved the new head, the same check answers "approved after his no":
 that head gets one owner card; the gate opens on his yes to it (or, as before, on a later yes or picked option of his (#5701: never other free text) to another question gated on the issue). A failed read decides nothing: no new card, and an open card stays. While another question of the task is open, or he said 'not now' on that head's card, no card is asked (`merge_ok.changed_after_no`). Test: `test_5685_after_no.py`.
 These stayed owner cards in #3049 (the list is narrower since #3295, see the last section): money, secrets, the kid's privacy, irreversible deletes, settings and permissions, instruction files, real changes to the approval rules, hardware, stable release, force push
-or bypassing checks, workflow permissions, the repo cutover, `keep-owner`, anything unreadable. A keyword-named file (a script called `..._secret...`) is still a card.
+or bypassing checks, workflow permissions, the repo cutover, `keep-owner`, anything unreadable. A keyword-named file (a script called `..._secret...`) still needs an owner card unless an existing exception applies.
+Under #6193, a money or secret keyword found only in the file name of a test, scenario or document goes to Opus if the patch is readable and no added line looks like a secret. The Opus task flags the filename hit and retains the applicable area rules. The existing comment-only exception still applies.
 Approver-first: for these kinds a review alone (the no-card rule) never merges; only the approver's APPROVE for the exact head does. Its task carries the kind's own rule (`approver.KIND_RULES`) and says REJECT when unsure, and such a REJECT stands even with every CHECKS line ok (#5927);
 REJECT, no start or no answer = the usual one owner card. The notice names the kind (`approver.notice_text`). The floor is a patch-text check, so a doubtful change falls back to the owner, never the other way.
 
