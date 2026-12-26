@@ -119,7 +119,7 @@ def plan(event, run_sha, main_sha, green_sha, attempted, shipped_changed):
     if not sha: return "", "no green commit on main yet"
     if event == "workflow_run" and sha != main_sha: return "", f"main moved on to {main_sha}; that commit deploys after its tests"
     if attempted(sha): return "", f"{sha} was already deployed (or tried)"
-    if not shipped_changed(sha): return "", "shipped files match the last production deploy attempt"
+    if not shipped_changed(sha): return "", "shipped files match the last successful production deploy"
     return sha, "newest green main" if event == "schedule" else "tests green on the newest main"
 
 def guard(event, sha, main_sha, green_sha):
@@ -443,24 +443,42 @@ def shipped_file(path):
                         "ghhook_part.js", "make_console_worker.py", "worker_part.js"}
     return path == "oren2/cf/manifest.webmanifest"
 
-def shipped_changed_since_attempt(sha):
-    """Compare with the last attempt on main, spanning any commits the workflow skipped."""
+def shipped_changed_since_deploy(sha):
+    """Compare only when the latest production attempt is confirmed successful."""
+    from datetime import datetime
     import re
 
     repo = os.environ.get("GITHUB_REPOSITORY", "")
     prefix = "deploy-attempt-"
 
-    def api(route, *args):
-        response = subprocess.run(["gh", "api", f"repos/{repo}/{route}", *args],
+    def api(route):
+        response = subprocess.run(["gh", "api", f"repos/{repo}/{route}"],
                                   capture_output=True, text=True, check=True, timeout=30)
         return json.loads(response.stdout)
 
     try:
-        keys = api(f"actions/caches?key={prefix}&ref=refs%2Fheads%2Fmain&sort=created_at&direction=desc&per_page=1",
-                   "--jq", "[.actions_caches[].key]")
-        if not keys or not re.fullmatch(prefix + r"[0-9a-f]{40}", keys[0]):
+        def latest_cache(key):
+            rows = api(f"actions/caches?key={key}&ref=refs%2Fheads%2Fmain&sort=created_at&direction=desc&per_page=1")
+            return next(iter(rows["actions_caches"]), {})
+
+        attempt = latest_cache(prefix)
+        key = attempt.get("key", "")
+        if not re.fullmatch(prefix + r"[0-9a-f]{40}", key):
             return True
-        previous = keys[0][len(prefix):]
+
+        # The existing workflow saves this cache after smoke and tour. Confirm that
+        # its production job succeeded and that it owns the latest attempt marker.
+        tour = re.fullmatch(r"tour-last-(\d+)-(\d+)", latest_cache("tour-last-").get("key", ""))
+        if not tour:
+            return True
+        run_id, run_attempt = tour.groups()
+        jobs = api(f"actions/runs/{run_id}/attempts/{run_attempt}/jobs")["jobs"]
+        created = datetime.fromisoformat(attempt["created_at"])
+        if not any(job["name"] == "deploy" and job["conclusion"] == "success"
+                   and datetime.fromisoformat(job["started_at"]) <= created < datetime.fromisoformat(job["completed_at"])
+                   for job in jobs):
+            return True
+        previous = key[len(prefix):]
         comparison = api(f"compare/{previous}...{sha}")
         files = comparison.get("files")
         # GitHub caps this list at 300 files. A non-ancestor base or incomplete diff cannot prove a no-op.
@@ -661,7 +679,7 @@ def main(argv, attempted=attempted_cache):
     if argv == ["plan"]:
         e = os.environ.get
         sha, why = plan(e("EVENT", ""), e("RUN_SHA", ""), e("MAIN_SHA", ""), e("GREEN_SHA", ""),
-                        attempted, shipped_changed_since_attempt)
+                        attempted, shipped_changed_since_deploy)
         _append("GITHUB_OUTPUT", f"sha={sha}\n")
         text = (f"Deploy {sha}: {why}\n" if sha else f"Skipped: {why}\n"); _append("GITHUB_STEP_SUMMARY", text); print(text)
         return 0

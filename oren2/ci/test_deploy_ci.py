@@ -160,14 +160,14 @@ sha, why = d.plan("schedule", "", "c", "", never, always); assert sha == "" and 
 assert d.plan("workflow_dispatch", "", "c", "b", always, never)[0] == "c"    # manual run: always the newest main
 os.environ.update(GITHUB_OUTPUT=outp, EVENT="schedule", RUN_SHA="", MAIN_SHA="c", GREEN_SHA="b")
 open(outp, "w").close()
-with patch.object(d.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "[]", "")):
+with patch.object(d.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, '{"actions_caches": []}', "")):
     assert d.main(["plan"], attempted=never) == 0 and "sha=b" in open(outp).read() and "Deploy b" in open(summ).read()
 open(outp, "w").close()
 assert d.main(["plan"], attempted=always) == 0 and "sha=\n" in open(outp).read() and "Skipped" in open(summ).read()
 print("ok plan")
 
 # The workflow's production deploy job (including both live walks) runs only with a nonempty plan SHA.
-def plan_for_changes(files, event="workflow_run", status="ahead"):
+def plan_for_changes(files, event="workflow_run", status="ahead", last_attempt_failed=False):
     candidate, previous = "b" * 40, "a" * 40
     os.environ.update(EVENT=event, RUN_SHA=candidate, MAIN_SHA=candidate, GREEN_SHA=candidate)
     open(outp, "w").close()
@@ -175,8 +175,16 @@ def plan_for_changes(files, event="workflow_run", status="ahead"):
     def api(args, **kwargs):
         assert args[:2] == ["gh", "api"], args
         route = args[2]
-        if "/actions/caches?" in route:
+        if "key=tour-last-" in route:
+            data = {"actions_caches": [{"key": "tour-last-123-1"}]}
+        elif "/actions/caches?" in route and "sort=created_at" in route:
+            created = "2026-12-26T15:00:00Z" if last_attempt_failed else "2026-12-26T14:01:00Z"
+            data = {"actions_caches": [{"key": f"deploy-attempt-{previous}", "created_at": created}]}
+        elif "/actions/caches?" in route:
             data = [f"deploy-attempt-{previous}"]
+        elif "/actions/runs/" in route:
+            data = {"jobs": [{"name": "deploy", "conclusion": "success",
+                              "started_at": "2026-12-26T14:00:00Z", "completed_at": "2026-12-26T14:10:00Z"}]}
         else:
             assert route.endswith(f"/compare/{previous}...{candidate}"), route
             data = {"status": status, "files": files}
@@ -190,6 +198,7 @@ production = wf.split("\n  deploy:")[1].split("\n  voice-move:")[0]
 assert "if: needs.plan.outputs.sha != ''" in production
 assert all(command in production for command in ("bash cf/tools/deploy.sh", "deploy_ci.py smoke", "node oren2/ci/tour.js", "node oren2/ci/screens.js"))
 for event in ("workflow_run", "schedule"):
+    assert plan_for_changes([{"filename": "README.md"}], event, last_attempt_failed=True) == "b" * 40
     assert plan_for_changes([{"filename": name} for name in (
         "tools/runner/runner.py", "oren2/tests/walk.js", "oren2/ci/tour.js",
         "tools/console/tests/test_console.py", "oren2/docs/manual.md",
