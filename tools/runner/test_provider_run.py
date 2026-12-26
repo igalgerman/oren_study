@@ -47,6 +47,17 @@ r = tmp(); P.note_block("claude", "online", "outage", "x", r, NOW)
 got, r, said, *_ = go((1, "RESULT: FAILED another Codex run is going: one at a time"), runs=r)
 check("wait" in got and not said and {x["name"]: x["state"] for x in P.view(ON, r, NOW, USE)["rows"]}["codex"] == "working", "busy with another task is no alarm and no block on the panel")
 
+# #6177: the owner put the worker step on Codex: Claude's pick moves to its one slot, Claude takes the next one
+def _6177(value, *labels):
+    c, r, two = {**ON, "role_routing": {**ON["role_routing"], "worker": value}}, tmp(), [{"number": n, "labels": ["ready-for-agent", *OPUS, *labels], "title": "t"} for n in (5, 6)]
+    first = lambda issues, g: [(i, "remote") for i in issues if "ready-for-agent" in i["labels"] and "in-progress" not in i["labels"]][:1]
+    got = X.pass_pick(two, first(two, {}), {"stop": False, "week_pct": 30, "lanes": 1}, "", c, first, r, NOW, USE)
+    return [i["number"] for i, _ in got], sorted(X.extras(r))
+check(_6177("codex") == ([6, 5], [5]) and _6177("codex:sol:high") == ([6, 5], [5]), f"worker = codex: Codex has the first task, Claude the next: {_6177('codex')}")
+check(_6177("router") == ([5, 6], [6]), f"worker = router: as before, Claude's pick stays: {_6177('router')}")
+check(_6177("codex", "provider:claude")[0][0] == 5, "a task that is for Claude stays with Claude")
+check("P.routed(" in (HERE / "codex_task.py").read_text(encoding="utf-8").split("self.standing =")[1].split("\n")[0], "a start by the row codex is a standing start too")
+
 # the pass, off and with Claude stopped (#5061)
 def iss(n, *l): return {"number": n, "author": {"login": "igalgerman"}, "labels": ["ready-for-agent", *(l or OPUS)], "title": "t", "body": "## Acceptance\n1. it works", "createdAt": f"2026-01-01T00:00:{n:02d}Z"}
 I = [iss(5)]
@@ -95,9 +106,10 @@ import task_trigger as TT
 hands = [{**iss(n), "labels": ["ready-for-agent", "hand"], "state": "OPEN"} for n in (1, 2, 3)]
 check((TT.hand_pick(hands, {}, NOW, TT.taken(hands, r)) or [0])[0] == 3, "the executor gets only the hand task nobody has")
 
+import inspect, runner as _runner; check('tier=__import__("providers").need_of(issue["labels"], CFG)[0]' in inspect.getsource(_runner), "#6188: the runner's own start line carries the tier")
 # the hooks, on a fake runner
 def fake(cfg, **k):
-    f = types.SimpleNamespace(CFG=cfg, RUNS=tmp(), said=[], labels=[], refusals=[], now=lambda: "now", log_line=lambda t: f.said.append(t), log_to=lambda *a: None, tell_orchestrator=lambda t: f.said.append(t),
+    f = types.SimpleNamespace(CFG=cfg, RUNS=tmp(), stats=[], stat=lambda n, lane, ev, **k: f.stats.append((n, ev, k)), said=[], labels=[], refusals=[], now=lambda: "now", log_line=lambda t: f.said.append(t), log_to=lambda *a: None, tell_orchestrator=lambda t: f.said.append(t),
                               lane_of=lambda l: "review" if "review" in l else "pack", fast_ok=lambda l: False, pending_answer=lambda n: False, find_pr=lambda n: None, lane_fix_state=lambda i: ((), None),
                               set_labels=lambda n, add=(), remove=(): f.labels.append((n, tuple(add), tuple(remove))), record_refusal=lambda n, e: f.refusals.append(n), blip_until=lambda e: None, smart_start=lambda m: m)
     f.__dict__.update(k); return f
@@ -124,6 +136,7 @@ f = fake({**ON, "grades": {**ON["grades"], "need": {**ON["grades"]["need"], "str
 def extra(answer, **k):
     f = fake(ON, **k); X.begin_extra(9, f.RUNS); X.RUN["codex"] = lambda *a: answer; return f, X.hook(f, issue, "opus", "medium", False, None)
 f, g = extra(DONE); check(g.get("text", "").startswith("WAITING: Codex opened") and not X.extras(f.RUNS) and ("hand",) not in [x[2] for x in f.labels], f"the extra run opened a PR; `hand` stays for codex_auto: {g}")
+check([(n, e, k["tier"]) for n, e, k in f.stats] == [(9, "routed", P.need_of(OPUS, ON)[0])], f"#6188: its tier is on record, so its cost counts on that tier: {f.stats}")
 for ans, why in ((LIMIT, "its limit"), ((1, "RESULT: FAILED Codex reported DONE but changed nothing"), "the task itself")):
     f, g = extra(ans); check(g.get("text", "").startswith("WAITING") and (9, (), ("hand",)) in f.labels and not X.extras(f.RUNS) and not f.said, f"an extra run that failed ({why}) goes back to the queue, never to Claude, no alarm: {g}")
     check(X.skipped(9, f.RUNS, __import__("time").time()) == (why != "its limit"), f"{why}: Codex tries it again only after its own limit")

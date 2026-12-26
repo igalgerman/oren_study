@@ -7,7 +7,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1] / "runner"))
 import no_lane as NL      # #5068: the one place that names the labels `manual` and `hand`
-from board import _blockers, _deploys, _hhmm, _names, _raw      # #5177: one copy of the helpers (board.py imports this module only inside a function: no cycle)
+from board import _blockers, _deploys, _epoch, _hhmm, _midnight, _names, _raw      # #5177: one copy of the helpers (board.py imports this module only inside a function: no cycle)
 from lane_count import EXPRESS_LABELS as EXPRESS
 
 SAMPLE_S = 300                 # one journal sample every 5 minutes (#3402)
@@ -19,7 +19,6 @@ WHY_HE = {"poller": "קריאת GitHub לא התעדכנה", "none ready": "לא
           "day limit": "מגבלת היום נוצלה"}   # #4104: "governor" is the fallback when no blocker matched, not a cause: no entry = no recorded reason
 WHY_SHORT = {"poller": "GitHub לא נקרא", "none ready": "אין משימה מוכנה", "paused": "הענן מושהה", "ci gate": "הבדיקות נכשלות", "day limit": "מגבלת היום"}
 
-def _midnight(now): t = time.localtime(now); return time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
 def _int(x): return x if isinstance(x, int) and not isinstance(x, bool) else None
 def _scrub(t):
     try:
@@ -138,7 +137,7 @@ def day(events, gh, texts, todo_rows, now, open_keys=frozenset()):
     # game updates that went live: a merged PR that changed the game, at the first successful deploy after it
     deploys = sorted(t for t in _deploy_times(gh) if t >= first)
     for p in prs.values():
-        at = _iso(p.get("mergedAt"))
+        at = _epoch(p.get("mergedAt"))
         if at is None or at < first: continue
         game = any(str(f.get("path") or "").startswith("oren2/") and "/tests/" not in f["path"] for f in p.get("files") or [] if isinstance(f, dict))   # game-tree-ok: a path prefix from the PR file list; no file is read
         live = next((d for d in deploys if d >= at), None) if game else None
@@ -167,12 +166,6 @@ def day(events, gh, texts, todo_rows, now, open_keys=frozenset()):
         hours.append({"h": _hour(h0), "ts": h0, "yday": h0 < midnight, "now": is_now, "run": w["run"], "high": w["high"], "sug": w["sug"], "below": w["short_min"] > 0,
                       "gap": w["gap_min"] >= GAP_MIN, "short_min": w["short_min"], "run_min": w["run_min"], "over_min": w["over_min"], "over_n": w["over_n"], "over_express": w["over_express"], "over_owner": w["over_owner"], "gap_min": w["gap_min"], "events": probs + evs})
     return {"hours": hours[::-1], "below": {"minutes": below_min, "hours": below_hours}, "summary": counts}
-
-def _iso(s):
-    try:
-        import calendar
-        return calendar.timegm(time.strptime(str(s)[:19], "%Y-%m-%dT%H:%M:%S"))
-    except ValueError: return None
 
 def _deploy_times(gh): return (d["ts"] for d in _deploys(gh) if d["ok"])      # #5177: the deploys as board.py reads them (#3725)
 

@@ -49,3 +49,5 @@ blindtest
 sfx
 math6129
 voicecheck
+localpreview
+sudokuunique desktop

@@ -332,11 +332,12 @@ const EVMAX=400,EVKEEP=365;let evPruneAt=0;
 function evClean(e){if(!e||typeof e!=='object'||Array.isArray(e)||typeof e.k!=='string'||!/^[a-z]{1,12}$/.test(e.k))return null;const o={};let n=0;
  for(const [k,v] of Object.entries(e)){if(n>=30||!/^[a-z]{1,8}$/i.test(k))continue;
   if(typeof v==='number'&&isFinite(v))o[k]=v;else if(typeof v==='boolean')o[k]=v?1:0;else if(typeof v==='string')o[k]=v.slice(0,160);else continue;n++;}return o;}
-let evCols=false;/* #462: screenshot columns sh, si, ns (added once per worker start to an older table) */
-async function evInit(env){if(env.DB.exec)await env.DB.exec("CREATE TABLE IF NOT EXISTS evlog(id INTEGER PRIMARY KEY AUTOINCREMENT,fam TEXT,sid TEXT,at INTEGER,tz INTEGER,n INTEGER,ev TEXT,sh TEXT,si TEXT,ns INTEGER DEFAULT 0,t0 INTEGER);CREATE INDEX IF NOT EXISTS evlog_at ON evlog(at);CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT);");
- if(!evCols){evCols=true;for(const c of ['sh TEXT','si TEXT','ns INTEGER DEFAULT 0','t0 INTEGER'])try{await env.DB.prepare('ALTER TABLE evlog ADD COLUMN '+c).run();}catch(e){}
-  try{await env.DB.prepare('CREATE INDEX IF NOT EXISTS evlog_ns ON evlog(id) WHERE ns>0').run();}catch(e){}
-  try{await env.DB.prepare('CREATE INDEX IF NOT EXISTS evlog_late ON evlog(id) WHERE t0 IS NOT NULL').run();}catch(e){}}}/* #5379 the hourly shot prune reads only the rows with shots (after the columns: an old table has no ns yet) */
+const evReady=new WeakSet();/* #6123 the setup runs once per worker instance (again only if it failed) */
+async function evInit(env){if(evReady.has(env.DB))return;if(env.DB.exec)await env.DB.exec("CREATE TABLE IF NOT EXISTS evlog(id INTEGER PRIMARY KEY AUTOINCREMENT,fam TEXT,sid TEXT,at INTEGER,tz INTEGER,n INTEGER,ev TEXT,sh TEXT,si TEXT,ns INTEGER DEFAULT 0,t0 INTEGER);CREATE INDEX IF NOT EXISTS evlog_at ON evlog(at);CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT);");
+ try{await env.DB.prepare('SELECT sh,si,ns,t0 FROM evlog LIMIT 0').all();}catch(x){/* #462 an older table without the screenshot columns or t0 (#6121) */
+  for(const c of ['sh TEXT','si TEXT','ns INTEGER DEFAULT 0','t0 INTEGER'])try{await env.DB.prepare('ALTER TABLE evlog ADD COLUMN '+c).run();}catch(e){}}
+ try{await env.DB.prepare('CREATE INDEX IF NOT EXISTS evlog_ns ON evlog(id) WHERE ns>0').run();
+  await env.DB.prepare('CREATE INDEX IF NOT EXISTS evlog_late ON evlog(id) WHERE t0 IS NOT NULL').run();evReady.add(env.DB);}catch(e){}}/* #5379 the hourly shot prune reads only the rows with shots (after the columns: an old table has no ns yet) */
 /* #6121 late batches: play from an offline trip arrives days after it happened. Only a batch whose oldest event is over EVLATEMIN old at arrival gets t0 = that event's time (so the partial index
    evlog_late holds only those rows), and a day read looks them up there for up to EVLATE after the day: the normal rows of those weeks are not read. */
 const EVLATEMIN=6*36e5,EVLATE=30*864e5,EVFIRST='(SELECT id FROM evlog INDEXED BY evlog_at WHERE at>=? ORDER BY at LIMIT 1)';
@@ -356,7 +357,9 @@ async function evCached(env,u,now,make){const q=new URLSearchParams(u.search);q.
 /* #4886 the prune slot lives in D1 (meta row evprune): every new isolate starts with evPruneAt=0, so the isolate variable alone let ~30 isolates an hour
    each run the full prune (1.65M rows_read a day). The upsert claims the slot only when the stored time is over an hour old; no row back = another isolate has it. */
 async function evPrune(env,now){evPruneAt=now;try{if(!(await env.DB.prepare("INSERT INTO meta(k,v) VALUES('evprune',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v WHERE CAST(meta.v AS INTEGER)<=? RETURNING v").bind(String(now),now-36e5).first()))return;}catch(e){return;}
- try{await env.DB.prepare("DELETE FROM meta WHERE k>='raw:' AND k<?").bind('raw:'+new Date(now-14*864e5).toISOString().slice(0,10)).run();}catch(e){}/* #5391 */
+ /* rows with a day in the key: raw: #5391; #6123 D1 has no expiry, so the voice statistics and the daily counters go here */
+ const old=(p,d)=>p+new Date(now-d*864e5).toISOString().slice(0,10);
+ try{await env.DB.prepare("DELETE FROM meta WHERE k>='raw:' AND k<? OR k>='vstat:' AND k<? OR k>='ttsday:' AND k<? OR k>='voicemove:' AND k<?").bind(old('raw:',14),old('vstat:',90),old('ttsday:',2),old('voicemove:',2)).run();}catch(e){}
  try{await env.DB.prepare('DELETE FROM evlog WHERE at<?').bind(now-EVKEEP*864e5).run();}catch(e){}try{await shotPrune(env,now);}catch(e){}}
 const evDay=(t,tz)=>new Date(t-tz*6e4).toISOString().slice(0,10);
 function evSummary(rows,days,now,all){const tz0=rows.length?+rows[rows.length-1].tz||0:0,from=evDay(now-(days-1)*864e5,tz0),D={},S={};
@@ -689,7 +692,7 @@ async function synth(env,voice,rate,text,only){text=noEmoji(text);if(voice.start
  let r=null;try{r=await fetch('https://texttospeech.googleapis.com/v1/text:synthesize',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GOOGLE_TTS_KEY},
    body:JSON.stringify({input:{text},voice:{languageCode:voice.slice(0,5),name:voice},audioConfig:{audioEncoding:'MP3',speakingRate:rate}})});}catch(e){}
  if(!r||!r.ok){if(r&&r.status>=400&&r.status<500)await ttsAdd(env,mk,-text.length);return {length:0,status:r?r.status:502};}/* give the characters back only on a 4xx (Google surely did not bill); a throw, timeout or 5xx may have been billed: keep it counted */
- const s=atob((await r.json()).audioContent);const bin=new Uint8Array(s.length);for(let i=0;i<s.length;i++)bin[i]=s.charCodeAt(i);return bin;}
+ let s='';try{s=atob((await r.json()).audioContent||'');}catch(e){}if(!s)return {length:0,status:204};/* #6123 an answer with no audio is a failure like any other */const bin=new Uint8Array(s.length);for(let i=0;i<s.length;i++)bin[i]=s.charCodeAt(i);return bin;}
 /* Create game sentences in advance: POST {texts:[...]} up to 15, each a text (game voice) or {t,v,r} (e.g. the English voice); cached ones are skipped,
    one KV write per new sentence and the month counter written once per call. */
 async function pregen(req,env){if(req.method!=='POST')return new Response('{"error":"method"}',{status:405,headers:JH});
@@ -761,9 +764,11 @@ async function vstats(req,env,u){const bad=()=>J({error:'bad request'},400);
    (JSON array of texts, or {t,v,r}) to /api/tts/queue. Ordinary visits (the page, /api/save) then make a few in the
    background with ctx.waitUntil: at most QN new per batch, a batch at most every QGAP ms (Google: 20 a minute, shared
    with the game itself), at most QDAY new a day (KV free tier: 1000 writes a day, shared with family saves).
-   All state is one KV key 'ttsq' = {q:[item...],at,day,n}; item = text (game voice) or [text,voice,rate].
+   All state is one KV key 'ttsq' = {q:[item...],at,day,n,f}; item = text (game voice) or [text,voice,rate].
+   #6123 f = {item id: failed tries}: a sentence with no audio, a Google 5xx or a clip that is not stored goes to the end of the queue and is dropped after QTRY tries
+   (each may be billed). The batch ends there; "at" is stored after every call to Google. Another Google refusal (403, 429) is not the sentence's fault: it stays first, not counted.
    Per batch: one write per new sentence + the queue once + the month counter once. */
-const QN=5,QGAP=30000,QDAY=300,QMAX=10000;let qAt=0;
+const QN=5,QGAP=30000,QDAY=300,QMAX=10000,QTRY=3;let qAt=0;
 const today=()=>new Date().toISOString().slice(0,10);
 const qItem=x=>typeof x==='string'?[x,GAME_VOICE,GAME_RATE]:x;
 const qId=x=>{const i=qItem(x);return i[1]+'|'+(+i[2]).toFixed(2)+'|'+i[0];};
@@ -771,7 +776,7 @@ function qClean(x){const o=typeof x==='string'?{t:x}:x;if(!o||typeof o!=='object
  const t=o.t.slice(0,400).trim(),v=o.v||GAME_VOICE,r=Math.min(1.3,Math.max(.7,+o.r||GAME_RATE));
  if(!t||!VOICES.test(v))return null;return v===GAME_VOICE&&r===GAME_RATE?t:[t,v,r];}
 async function qLoad(env){let s=null;try{s=JSON.parse(await kvGet(env,'ttsq'));}catch(e){}
- if(!s||!Array.isArray(s.q))s={q:[],at:0,day:'',n:0};if(s.day!==today()){s.day=today();s.n=0;}return s;}
+ if(!s||!Array.isArray(s.q))s={q:[],at:0,day:'',n:0};s.f=s.f||{};if(s.day!==today()){s.day=today();s.n=0;}return s;}
 async function queue(req,env){
  if(req.method==='GET'){const s=await qLoad(env);return J({ok:true,left:s.q.length,doneToday:s.n,dayMax:QDAY});}
  if(req.method!=='POST')return J({error:'method'},405);
@@ -782,17 +787,22 @@ async function queue(req,env){
  return J({ok:true,added,left:s.q.length,doneToday:s.n});}
 async function qRun(env){if(!env.GOOGLE_TTS_KEY)return;const now=Date.now();if(now-qAt<QGAP)return;qAt=now;
  const s=await qLoad(env);if(!s.q.length||s.n>=QDAY||now-(s.at||0)<QGAP)return;
- const done=new Set();let made=0,looked=0;const du=await dayUsed(env);
+ const done=new Set();let made=0,looked=0,tried=false,bad=null;const du=await dayUsed(env);
  for(const x of s.q){if(made>=QN||s.n>=QDAY||looked>=4*QN)break;looked++;const i=qItem(x),t=i[0],v=i[1],r=+i[2];
   const key=await ttsKey(v,r,t);
   if(await kvGet(env,key,'arrayBuffer')){done.add(qId(x));continue;}
   if(du+made>=bgBudget(env)||await storeFull(env,key))break;
-  const bin=await synth(env,v,r,t);if(!bin.length){if(bin.why)break;if(bin.status===400)done.add(qId(x));else break;continue;}/* cap or counter: stop; 400: Google will never make it */
-  await kvPut(env,key,bin);made++;s.n++;done.add(qId(x));}
+  const bin=await synth(env,v,r,t);if(bin.why)break;/* cap or counter: stop */
+  tried=true;if(bin.status===400){done.add(qId(x));continue;}/* 400: Google will never make it */
+  if(!bin.length){if(bin.status===204||bin.status>=500)bad=x;break;}
+  try{await kvPut(env,key,bin);}catch(e){bad=x;break;}
+  made++;s.n++;done.add(qId(x));}
  if(made)await dayPut(env,du+made);
- if(!done.size)return;
+ if(!done.size&&!tried)return;
  const s2=await qLoad(env);/* read again so sentences queued meanwhile are kept */
- s2.q=s2.q.filter(x=>!done.has(qId(x)));s2.at=now;s2.day=s.day;s2.n=s.n;await kvPut(env,'ttsq',JSON.stringify(s2));}
+ s2.q=s2.q.filter(x=>!done.has(qId(x)));for(const i of done)delete s2.f[i];
+ if(bad){const b=qId(bad),n=s2.q.length;s2.q=s2.q.filter(x=>qId(x)!==b);if(s2.q.length<n){s2.f[b]=(s2.f[b]||0)+1;if(s2.f[b]<QTRY)s2.q.push(bad);else delete s2.f[b];}}
+ s2.at=now;s2.day=s.day;s2.n=s.n;await kvPut(env,'ttsq',JSON.stringify(s2));}
 /* the list of all game sentences (pregen.js POSTs it, texts or {t,v,r}; one KV write), for "download all voices to this device" */
 const ttsUrl=x=>{const i=qItem(x);return '/api/tts?t='+encodeURIComponent(i[0])+'&v='+i[1]+'&r='+i[2];};
 async function list(req,env){

@@ -164,7 +164,7 @@ live_tries = 3                  # #1343: the post-deploy live check that could n
 live_retry_s = 120              # ... waiting this many seconds between tries; still not run -> the issue stays open + one alarm to the orchestrator
 ci_merge = true                 # #74: merge on a green PR "tests" check (gh pr merge --squash) instead of the local full suite; false = old integrate.sh
 review_cut = true               # #4356 token cut 4: reviewer reads the diff + the issue Acceptance list (not the thread); a head with a review PASS in the log, or a clean main merge of a reviewed head, gets no new review. false = today: full thread, every head reviewed
-review_one_context = false      # #4858 A/B switch (reviewers cut item 4): true = the cloud reviewer works in ONE context (no mp-code-review skill, no sub-agents) with the Acceptance list + diff pasted in; false = today's review
+review_one_context = true       # #4858 / #5615 trial: true = a cloud review of an ODD PR number works in ONE context (no mp-code-review skill, no sub-agents) with the Acceptance list pasted in, an even PR as before; 48 h later review_trial.py compares the halves on #5615 and switches the odd half off by itself when it is worse (.runs/review_trial.json). false = every PR as before; false, then true again = a new trial
 ci_timeout_minutes = 60      # a PR that shows no checks at all this long = 'CI timed out'; queued or running checks are waited for (#5829)
 fix_log_tail_lines = 30          # #1997: log lines per failing check when a fix round has no reviewer points
 fix_fresh_session = true         # #3349: true = a cloud fix round starts a NEW short session (brief: issue Acceptance, review points, PR branch, diff summary); false = the points go to the saved worker session (#134). fix_done records fix_session = fresh | resumed
@@ -513,11 +513,20 @@ enabled = false
 [providers.opencode]
 enabled = false
 
-# #5061 who does each step: "claude" = the old rules, "router" = the provider table and the grades. The owner's switch: tools/owner_scripts/5061_role_routing.py
+# #6177 which tool runs each step: "claude", a tool of the table above ("codex", "codex:<model>", "codex:<model>:<effort>"), or for worker, reviewer and tester
+# "router" (#5061: the provider table and the grades). Only the owner changes a row: tools/owner_scripts/6177_role_switch.py writes his root-owned file, read last
+# (localcfg.OWNER_FILE). A row in config.local.toml counts only as the older router switch, and only while his file is not there. docs/agents/providers.md
 [role_routing]
+inspector = "claude"
+orchestrator = "claude"
+inbox = "claude"
+executor = "claude"
 worker = "claude"
 reviewer = "claude"
 tester = "claude"
+approver = "claude"
+groomer = "claude"
+checkers = "claude"
 
 # #5061 start grades = the total score of aicodingdaily.com/leaderboard, read 21 Dec 2026. need = the grade a tier asks for (effort high adds 5, xhigh 8).
 # opus.*, sonnet.*: the 5.6 scores (#5112), page dated 23 Dec 2026, read 24 Dec 2026 by the orchestrator (#5112 comment; the page was not reachable from the
@@ -542,6 +551,13 @@ need = { small = 40, standard = 60, strong = 80 }
 "sonnet.medium" = 86.35
 "haiku.high" = 74.2
 "haiku.medium" = 74.2
+
+# #6188 the weekly read of aicodingdaily (site_grades.py): grades = its score + our own measured adjustment; its usage = a first cost guess only.
+# author_ok = the date (YYYY-MM-DD) of the site author's written OK, set only on the owner's word. "" = off: no request, and the start values above are used alone.
+# names = how the site names a Claude model of ours ([model_pins] wins when a version is pinned; Codex: `ids`). A new version = change it here.
+[site_grades]
+author_ok = ""
+names = { opus = "Opus 5.6", sonnet = "Sonnet 5.6" }
 
 # #4152 Codex plan reading (the week lines themselves are [providers.codex] stop_pct / limit_pct, #5061): a missing reading or one older than max_age_min
 # refuses a run. poll_s = how often a running task's plan percent is read.

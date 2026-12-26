@@ -712,6 +712,15 @@
    "reason": "settings",
    "added": "2026-12-24T16:30:00Z",
    "note": "#5755: sets up the Codex user on the server, run once as root over ssh (its to-do card has the command; --check, --undo); not run by agents or by owner_run"
+  },
+  {
+   "id": "6177",
+   "file": "6177_role_switch.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-26T09:00:00Z",
+   "note": "#6177: which tool runs each step (claude, codex, a model); run as root over ssh, only by the owner (--check, --undo); not run by agents or by owner_run"
   }
  ]
 }

@@ -6,7 +6,7 @@ the Claude lanes sees it; .runs/<n>/extra_lane marks it. When it does not work o
 Off ([role_routing] worker = "claude") nothing here runs."""
 import os, re, subprocess, sys, time
 from pathlib import Path
-import no_lane as NL, providers as P
+import harness as HN, no_lane as NL, providers as P, role_switch
 
 HERE = Path(__file__).resolve().parent
 CODEX_S = 80 * 60      # codex_task's own run limit (60 min) + its checks, push and PR
@@ -15,16 +15,28 @@ MSG = (("limit", re.compile(r"RESULT: LIMIT|no new task from|a task stops at", r
        ("outage", re.compile(r"\b50[0-4]\b|overloaded|stream disconnected|connection|usage reading|unknown \(no", re.I)),
        ("error", re.compile(r"user check fails|settings", re.I)))
 
-def kind_of(rc, out):
-    """pure: the end of a Codex run -> ('ok', its PR) | (block kind, why) | ('task', why) = this task only: the provider itself is fine."""
-    last = next((l.strip() for l in reversed((out or "").splitlines()) if re.match(r"\s*(RESULT:|QUESTION:)", l)), "")
-    if rc == 0 and last.startswith("RESULT: DONE"): return "ok", last[len("RESULT: DONE"):].strip()
+def _last(out): return next((l.strip() for l in reversed((out or "").splitlines()) if re.match(r"\s*(RESULT:|QUESTION:)", l)), "")
+
+def codex_result(rc, out):
+    """pure: the PR of a Codex run that finished, else None."""
+    last = _last(out)
+    return last[len("RESULT: DONE"):].strip() if rc == 0 and last.startswith("RESULT: DONE") else None
+
+def codex_error(rc, out):
+    """pure: a Codex run that did not finish -> (block kind, why) | ('task', why) = this task only: the provider itself is fine."""
+    last = _last(out)
     if rc is None: return "timeout", "the run did not end in time"
     if not last: return "error", f"no RESULT line (exit {rc})"
     if last.startswith("RESULT:"):
         for kind, rx in MSG:
             if rx.search(last): return kind, last
     return "task", last
+
+def kind_of(rc, out, name="codex"):
+    """The end of a run, read by its harness's adapter -> ('ok', its PR) | (block kind, why) | ('task', why). A start that harness.start refused says its kind itself."""
+    if isinstance(rc, str): return rc, out
+    pr = HN.call(name, "result", rc, out)
+    return ("ok", pr) if pr is not None else HN.call(name, "error_class", rc, out)
 
 def codex(n, e, c, timeout=CODEX_S):
     model = (c["providers"]["codex"].get("ids") or {}).get(e["model"], e["model"])
@@ -33,7 +45,7 @@ def codex(n, e, c, timeout=CODEX_S):
     except subprocess.TimeoutExpired: return None, ""
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
-RUN = {"codex": codex}      # Claude is not here: the runner starts it itself
+RUN = HN.starts()      # every harness but Claude: the runner starts that one itself
 
 def fresh_labels(labels, model, effort):
     """pure: the task's labels with the runner's own step up (a retry, rule 31, budget shift) in place of its first model and effort."""
@@ -67,8 +79,31 @@ def has_it(n, runs=None):
     """Another provider works on issue n, or opened its PR (then codex_auto.py goes on with it): the label `hand` is not for the executor (task_trigger)."""
     return is_extra(n, runs) or (P.record(n, runs).get("implementer") or {}).get("provider") in RUN
 
-def others(c): return {k for k in c.get("providers") or {} if k in RUN}
-def claude_side(c): return {k for k in c.get("providers") or {} if k not in RUN}
+def others(c): return {k for k in c.get("providers") or {} if k in HN.others()}
+def claude_side(c): return {k for k in c.get("providers") or {} if k == HN.BACKUP}      # #6179: a provider with no adapter is on no side: providers.usable refuses it
+
+def moved(n, frm, to, why, runs, role="worker"):
+    """#6179: the ONE journal line of a step that another harness runs in place of the chosen one (providers.choose writes it itself when it is given `after`)."""
+    P.journal(runs, "provider_moved", "info", n, {"from": frm, "to": to, "why": why, "role": role})
+
+def note_unsafe(name, why, runs, alarm):
+    """#6182: the hard-stop check of harness `name` does not pass (`why`; '' = it passed) -> ONE alarm until it passes again."""
+    st = P.state(runs); seen = st.get("unsafe") or {}
+    if bool(why) == (name in seen): return
+    if why: seen[name] = why[:200]
+    else: del seen[name]
+    if seen: st["unsafe"] = seen
+    else: st.pop("unsafe", None)
+    P.save_state(st, runs)
+    if why and alarm: alarm(f"PROVIDERS: {P.NAMES.get(name, name)} is not used: its hard-stop check does not pass: {why[:300]}. Claude does its work; it is tried again by itself (docs/agents/providers.md, #6182).")
+
+def refused_now(name, R):
+    """#6182, for a start that does not go through worker() (codex_auto.py's fix rounds): -> why harness `name` may not start now, '' = it may."""
+    import safety_box
+    try: why = "; ".join(HN.unsafe(name))
+    except safety_box.Busy as e: return str(e)
+    note_unsafe(name, why, R.RUNS, R.tell_orchestrator)
+    return why
 
 def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time.time, run=None, usage=None, after=None, only="", begin=None, own=None):
     """only (#5098): "claude" = a normal pick while Claude may start: no other provider ({'claude': None} = the runner's own model); "extra" = the extra slot: never
@@ -77,17 +112,24 @@ def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time
     -> {'claude': entry} the runner starts it | {'done': text} another provider opened the PR | {'wait': text}. Every try is one provider: a failed one is
     noted as blocked (or skipped for this task only) and the next pick goes past it, so this always ends."""
     run, log, skip = run or RUN, log or (lambda t: None), others(c) if only == "claude" else claude_side(c) if only == "extra" else set()
+    pin = next((l[9:] for l in labels if l.startswith("provider:") and l != f"provider:{HN.BACKUP}"), "")
+    left = (pin, "adapter" if HN.lacks(pin, "worker") else "refused") if pin and only != "extra" else None      # the harness that should have run it, and why it does not
     while True:
         e = P.choose(n, "worker", labels, c, runs, now(), usage, alarm, after=after, skip=skip, quiet=bool(only))
+        to = e["provider"] if e else HN.BACKUP if only == "claude" or only and not P.blocked(P.state(runs), HN.BACKUP, "online", "", now()) else ""      # the extra slot: back to Claude's queue
+        if left and to not in ("", left[0]) and not (e and after): moved(n, left[0], to, left[1], runs)
         if e is None and only == "claude": return {"claude": None}
         if e is None: return {"wait": "WAITING: no provider can take this task now; it starts by itself when one is free (#5061)"}
         log(f"provider pick: {P.label(e)}, {e['mode']} (needs {e['need']:g}, has {e['grade']:g}" + (", one step weaker)" if e["weaker"] else ")"))
-        if e["provider"] not in run:
+        if e["provider"] == HN.BACKUP:
             if own and (k := own(e)) != e: log(f"smart window (smart_until, #5758): starts as {P.label(k)}"); e = k
             P.note_record(n, "worker", e, runs, now())
             return {"claude": e}
         if begin: begin(n)
-        kind, why = kind_of(*run[e["provider"]](n, e, c))
+        try: answer = run[e["provider"]](n, e, c)
+        except Exception: moved(n, e["provider"], HN.BACKUP, "error", runs); raise      # hook() goes on with Claude
+        kind, why = kind_of(*answer, e["provider"])
+        if kind != "busy": note_unsafe(e["provider"], why if kind == "unsafe" else "", runs, alarm)      # busy = nothing was checked
         if kind == "ok":
             P.clear_block(e["provider"], e["mode"], runs); P.note_record(n, "worker", e, runs, now())
             return {"done": why}
@@ -95,6 +137,7 @@ def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time
         if kind != "task": P.note_block(e["provider"], e["mode"], kind, why, runs, now())
         if kind == "task": end_extra(n, runs, now() + SKIP_S)      # this task is not for it: the extra slot leaves it to Claude
         if unlabel: unlabel(n)      # codex_task marks the task `hand`; the next provider takes it over
+        left = (e["provider"], kind)
         skip.add(e["provider"]); after = e if kind not in ("busy", "task") else None
 
 def claude_stop(gv, paused=""):
@@ -108,10 +151,13 @@ def extra_pick(issues, pairs, gv, stopped, c, choose_one, runs, now, usage, fits
     """Read only -> (the ONE issue the extra slot may start now or None, the pairs left for Claude). One extra run at a time. Claude's picks (`pairs`) come first; only a task
     the owner gave to that provider (label provider:<x>) moves over. A core task only while Claude may start nothing: it would hold the core slot."""
     if extras(runs): return None, pairs
-    st, live, fits, mine = P.state(runs), P._load(Path(runs or P.RUNS) / "grades.json", {}), fits or (lambda i: True), {i["number"] for i, _ in pairs}
+    st, live, fits, mine = P.state(runs), P.live_grades(c, runs), fits or (lambda i: True), {i["number"] for i, _ in pairs}
     skip = claude_side(c) | set(P.gated(c, runs, now))      # #5346: this PC refuses Codex now: no pick, no start that only blocks it
-    def ok(i): return (stopped or "core" not in i["labels"]) and not skipped(i["number"], runs, now) and fits(i) and bool(P.pick(c, "worker", i["labels"], st, usage, now, live, skip=skip))
-    pinned = next((i for i, _ in pairs if {f"provider:{k}" for k in others(c)} & set(i["labels"]) and ok(i)), None)
+    costs = P.measured(c, runs, now)
+    def ok(i): return (stopped or "core" not in i["labels"]) and not skipped(i["number"], runs, now) and fits(i) and bool(P.pick(c, "worker", i["labels"], st, usage, now, live, skip=skip, costs=costs))
+    his = role_switch.row(c, "worker")[0] in others(c)      # #6177: the owner put the worker step on that provider: it has the first task its slot can take
+    def for_it(i): return {f"provider:{k}" for k in others(c)} & set(i["labels"]) or his and not any(l.startswith("provider:") for l in i["labels"])
+    pinned = next((i for i, _ in pairs if for_it(i) and ok(i)), None)
     if pinned: return pinned, [p for p in pairs if p[0]["number"] != pinned["number"]]
     rest = []
     for i in issues:      # Claude's picks count as running; a task that is not for the extra slot is no candidate, and still blocks what waits for it
@@ -195,6 +241,7 @@ def hook(R, issue, model, effort, stepped, log, refused=""):
         got = worker(n, fresh_labels(labels, model, effort) if stepped or refused else labels, R.CFG, alarm=R.tell_orchestrator, log=lambda t: R.log_to(log, f"[runner] #{n}: {t}"),
                      unlabel=unlabel, runs=R.RUNS, after=old, only=only, begin=begin, own=own)
         if "claude" in got: return {"model": got["claude"]["model"], "effort": got["claude"]["effort"]} if got["claude"] else {}
+        if "done" in got: R.stat(n, R.lane_of(labels), "routed", tier=P.need_of(labels, R.CFG)[0])      # #6188: this task had no start line of the runner; its cost is measured per tier
         if "done" in got: end_extra(n, R.RUNS); R.set_labels(n, remove=["in-progress"])
         elif extra: give_back(R, n)
         elif not refused: R.set_labels(n, remove=["in-progress"])      # refused and nobody took it: the runner goes on with this task, so the label stays
@@ -257,7 +304,7 @@ def refusal_watch(R, issues, alarm, now=None, usage=None):
         if not P.routed(c, "worker") or not ((c.get("providers") or {}).get("codex") or {}).get("enabled"): return
         now = time.time() if now is None else now
         st = P.state(R.RUNS); seen = st.get("refused")
-        why = "" if extras(R.RUNS) else P.refusal(c, st, "codex", now, R.RUNS)
+        why = "" if extras(R.RUNS) or "codex" in (st.get("unsafe") or {}) else P.refusal(c, st, "codex", now, R.RUNS)
         usage = usage or P.usage_now(R.RUNS, now, read=None)
         ready = why and any("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) and suits(R, i["labels"])
                             and P.pick(c, "worker", i["labels"], {}, usage, now, skip=claude_side(c)) for i in issues)
@@ -287,6 +334,15 @@ def not_set_up(os_name=None):
     except KeyError: return f"the Codex user {user} does not exist"
     return ""
 
+def adapter_watch(R, alarm, raw):
+    """#6179: a provider is enabled but the registry has no full adapter for it -> it is refused (providers.usable), with ONE alarm per episode."""
+    bad, st = P.no_adapter(raw), P.state(R.RUNS)
+    if bad == (st.get("no_adapter") or {}): return
+    if bad: st["no_adapter"] = bad
+    else: st.pop("no_adapter")
+    P.save_state(st, R.RUNS)
+    if bad: alarm("PROVIDERS: " + "; ".join(f"{k} is enabled but harness.py has no {', '.join(v)} for it" for k, v in bad.items()) + ": it runs nothing, Claude does its work. Add what is missing or set enabled = false (docs/agents/providers.md, #6179).")
+
 def setup_watch(R, alarm, why=not_set_up, raw=None):
     """#5755: every watchdog lane check: Codex is enabled in the config but not set up on this machine -> ONE alarm per episode, never a quiet nothing.
     Reads the config as written (`raw`), not R.CFG: providers.for_machine has Codex off there exactly when it is not set up."""
@@ -294,6 +350,7 @@ def setup_watch(R, alarm, why=not_set_up, raw=None):
         if raw is None:
             import localcfg
             raw = localcfg.load()
+        adapter_watch(R, alarm, raw)
         if not ((raw.get("providers") or {}).get("codex") or {}).get("enabled"): return
         said, st = why(), P.state(R.RUNS)
         if said and not st.get("not_set_up"):
@@ -316,7 +373,9 @@ def extra_ready(R, issues, refuse):
 def _pick(R, n, role, model, effort, labels, avoid=""):
     if not P.routed(R.CFG, role): return model, effort
     e = P.choose(n, role, labels, R.CFG, R.RUNS, avoid=avoid, alarm=R.tell_orchestrator)
-    return (e["model"], e["effort"]) if e and e["provider"] == "claude" else (model, effort)      # only Claude can review or test today (config `roles`)
+    if e and e["provider"] == HN.BACKUP: return e["model"], e["effort"]
+    if e: moved(n, e["provider"], HN.BACKUP, "", R.RUNS, role)      # only Claude can review or test today (config `roles`)
+    return model, effort
 
 def review(R, n, plan):
     """The review plan with the router's model and effort when the reviewer role is switched to it (a provider other than the implementer's first)."""

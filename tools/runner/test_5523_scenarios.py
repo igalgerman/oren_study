@@ -7,7 +7,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "busy_ci_queue", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "sweep_no_log", "broken_merge", "queued_ci", "late_tester", "overloaded")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "busy_ci_queue", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "sweep_no_log", "broken_merge", "queued_ci", "late_tester", "overloaded", "poller_names")
 SCENARIOS += ("held_cards",)      # #5953: here, away from the end where other PRs append
 
 SCENARIOS += ("long_pr_list",)        # #5930
@@ -20,14 +20,17 @@ SCENARIOS += ("private_report",)      # #5945
 SCENARIOS += ("create_timeout",)      # #5596
 SCENARIOS += ("lost_timer",)      # #5858
 SCENARIOS += ("two_prs",)
+SCENARIOS += ("poller_old_code",)      # #6209
 SCENARIOS += ("old_gh_checks",)
 SCENARIOS += ("owner_only_card",)      # #5680
 SCENARIOS += ("shared_pr_fix",)      # #5913
+SCENARIOS += ("own_pr_wait_mark",)      # #5314
 SCENARIOS += ("double_review",)      # #5578
 SCENARIOS += ("review_guard",)      # #5889
 SCENARIOS += ("answered_no",)      # #5685
 SCENARIOS += ("owner_merge_approver",)      # #5937
 SCENARIOS += ("approved_head",)      # #5892
+SCENARIOS += ("stale_bounce",)      # #6217
 SCENARIOS += ("empty_branch_read",)      # #5851
 SCENARIOS += ("held_pr_file_taken",)      # #5830
 SCENARIOS += ("budget_brake_lifted",)      # #5995
@@ -35,6 +38,7 @@ SCENARIOS += ("codex_no_host",)      # #5997
 SCENARIOS += ("permission_cards",)      # #6034
 SCENARIOS += ("backup_dies",)      # #6017
 SCENARIOS += ("dead_launches",)      # #3574
+SCENARIOS += ("tester_held",)      # #6245
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -309,6 +313,22 @@ def busy_ci_queue():
     working("one held review does not stop the others")
     state["status"] = "COMPLETED"; CLOCK[0] += 120
     assert not held() and not R._resume_file(n, "tests_hold").exists()
+
+def tester_held():
+    """#6245 (26 Dec, the live game stopped on Cloudflare's daily limit): no tester may play a Cloudflare preview. The reviewed PR waits, the other work runs,
+    and the PR is due again by itself once the tester gets a local preview."""
+    import calendar, tester as T
+    steady()
+    n, sha, site = 706, "a" * 40, ["https://pr-7.oren-game.pages.dev"]
+    T.preview_url, R.head_oid_live = lambda pr: site[0], lambda pr: sha
+    CLOCK[0] = max(CLOCK[0], calendar.timegm((2026, 12, 27, 0, 0, 0)))
+    info = {"pr": 7, "sha": sha, "verdict": "VERDICT: PASS", "mergeable": "MERGEABLE", "test": ""}
+    try: R.remote_tester(n, 7, "T2", lambda *a, **k: 1 / 0, None, None, time.time); raise AssertionError("a tester started")
+    except R.TesterHeld as e: R.tester_wait(n, "pack", e, None)
+    working("one held test does not stop the others")
+    assert R.held_tester(n, info)
+    site[0] = "http://localhost:8788"
+    assert not R.held_tester(n, info) and not R._held_file(n)
 
 def slow_starts():
     """#5527 (24 Dec): on a loaded PC each pick and start took minutes, the picks together passed the 10 min pass.lock limit, so no pass finished. A pass stops
@@ -620,6 +640,7 @@ def play_jobs_off():
     import private_jobs
     R.CFG["this_machine"] = "server"
     private_jobs.timers_on = lambda run=None: False      # only systemd is fake
+    private_jobs.saves_ready = lambda *args: True        # the separate saves timer is healthy
     private_jobs.time.time = lambda: CLOCK[0]
     for _ in range(3): W.step("play_jobs_tick", W.play_jobs_tick); CLOCK[0] += 3600
     assert set(alarm_keys()) == {"PLAY-JOBS-OFF play-data"}, alarm_keys()
@@ -783,6 +804,47 @@ def overloaded():
     hang.set()
 
 
+def poller_old_code():
+    """#6209 (26 Dec): a poller held on old code keeps taking picks. A merge changed review_claim.py, the old runner.py imported it for the first time after the pull:
+    AttributeError "module 'review_claim' has no attribute 'claim'", four tasks blocked. The real `runner.py --lanes` start on a copy of the code; the pull happens while it serves."""
+    import importlib, shutil
+    importlib.reload(subprocess)      # this scenario starts one real process: a fresh poller on the copy
+    here = Path(__file__).resolve().parent
+    root = Path(tempfile.mkdtemp(prefix="old-code-")); code = root / "tools" / "runner"
+    shutil.copytree(here.parent, root / "tools", ignore=shutil.ignore_patterns(".runs*", "__pycache__", "node_modules", "test_*"))
+    shutil.copytree(here.parents[1] / ".claude" / "hooks", root / ".claude" / "hooks"); shutil.copy(here.parents[1] / "projects.toml", root)
+    (code / "world_map.py").write_text("def broken(:\n", encoding="utf-8")      # a module that cannot load never stops the poller
+    (root / "poller.py").write_text("""import sys
+sys.path.insert(0, sys.argv.pop(1))
+import runner as R, lanes
+from pathlib import Path
+def serve(runs, process, done, **k):
+    f = Path(R.__file__).with_name("review_claim.py")
+    f.write_text(f.read_text(encoding="utf-8").replace("def take(", "def take_new("), encoding="utf-8")      # the pull: the new file has another name for it
+    R.pr_diff = lambda pr: ""
+    print("CLAIM", R.review_start(6177, 6192, "a" * 40, "run-6177"))
+    return 1
+lanes.serve = serve
+R.main()
+""", encoding="utf-8")
+    env = {**os.environ, "RUNNER_RUNS": str(root / "runs"), "PYTHONDONTWRITEBYTECODE": "1"}
+    p = subprocess.run([sys.executable, str(root / "poller.py"), str(code), "--lanes", "--term=lanes"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, env=env)
+    assert "CLAIM ('go', " in p.stdout, (p.stdout + p.stderr)[-1500:]
+    assert "poller: 1 module(s) not loaded at the start: world_map (SyntaxError)" in p.stdout, p.stdout[-1500:]
+
+
+def poller_names():
+    """#5692 (24 Dec): three restart requests in 45 minutes of merges: every retired poller kept its window name until all five were taken and no pick started."""
+    import types, sos
+    st, asked, old = {}, [], []
+    for m in range(0, 46):                       # new code all the time: the working poller is older than the code each time; its lanes never end
+        pid = 9000 + len(asked)
+        io = types.SimpleNamespace(poller=(pid, CLOCK[0] - 1, 2), code=CLOCK[0], starts=[], retired=len(old), log=lambda t: None,
+                                   restart=lambda p: (asked.append(p), old.append(p)), kill=lambda p: None, runs=R.RUNS)
+        sos.poller_step(CLOCK[0], io, st); CLOCK[0] += 60
+    assert len(asked) == 1, f"{len(asked)} pollers were asked to go in 45 minutes"
+
+
 def queued_ci():
     """#5829 (24 Dec): the CI checks of a reviewed PR wait in GitHub's queue for 3 hours: five tasks were marked 'CI timed out' that day. The real CI wait keeps
     waiting until GitHub's own auto-merge lands the PR."""
@@ -885,6 +947,27 @@ def approved_head():
     R.pr_rest.view = lambda *a, **k: (0, json.dumps({**pr, "commits": [{"committedDate": iso(T0 - 7200)}], "comments": [old, said("TEST: T0\nVERDICT: PASS", T0 - 3600)]}))
     assert R.head_pass(9) == ("a" * 40, "TEST: T0\nVERDICT: PASS")
 
+def stale_bounce():
+    """#6217 (26 Dec): a finished PR was bounced for a suite name (`flow phone` read as an owner step); its body was corrected, but the resume still started a fix round on the
+    old text, with nothing left to change, and the task ended blocked. The name is no owner step, and a resume on a bounce runs the pre-check again on the PR as it is now."""
+    import prfake
+    pr = {"body": "no link", "labels": [], "files": [], "state": "OPEN", "mergeable": "MERGEABLE", "statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "SUCCESS"}]}
+    issue = {"labels": [], "body": "## Acceptance\n- [ ] the suites `flow desktop` and `flow phone` pass\n"}
+    said, read = [], prfake.gh(lambda: pr)
+    def gh(*a, **k):
+        if a[:2] == ("issue", "view"): return 0, json.dumps(issue)
+        if a[:2] == ("pr", "comment"): said.append(a[a.index("--body") + 1]); return 0, ""
+        return read(*a, **k)
+    R.gh, R.wait_tools_green = gh, lambda *a, **k: "green"
+    bounce = R.tests_gate(701, 9)
+    assert R.precheck.is_bounce(bounce) and len(said) == 1, (bounce, said)
+    info = R.pr_resume_info({"number": 9, "headRefOid": "a" * 40, "mergeable": "MERGEABLE", "commits": [{"committedDate": iso(T0 - 7200)}],
+                             "comments": [{"body": said[0], "createdAt": iso(T0 - 3600), "author": {"login": "igalgerman"}}]})
+    step, red = R.resume_of(info)
+    assert (step, R.fix_resume(red, info)[0]) == ("fix", "review"), "the stored bounce starts no fix round by itself"
+    pr["body"] = "Fixes o/r#701"      # corrected by hand: no new head
+    assert R.tests_gate(701, 9) is None and len(said) == 1, said
+
 def late_tester():
     """#5736: the merge-gap step named a PR as waiting for its tester; its lane run is gone and TEST: PASS comes later on the same head: the step merges it."""
     import merge
@@ -903,6 +986,45 @@ def late_tester():
     pr["comments"].append(said("TEST: PASS", CLOCK[0]))
     for _ in range(8): step()      # the pass acts 30 min after the TEST: PASS
     assert merged and len(noted) == 1, (merged, noted)
+
+def own_pr_wait_mark():
+    """#5314 (26 Dec, canary #653, PR 6259): its run ended while the tests ran, so the task got the wait mark `blocked` + `auto-wait` for its own PR. Tests green, review PASS: the mark
+    never ended (the cached look answered for the live one) and the merge step took it for a hold, so nobody merged. Each of the two is enough to get the PR merged in the canary's 20 min."""
+    import merge
+    n, sha, live, merged = 702, "a" * 40, [False], []
+    task = {"number": n, "state": "OPEN", "labels": ["ready-for-agent", "pack", "canary"], "body": "## Acceptance\n- [ ] x"}
+    checks = lambda status, end: [{"name": "tools", "workflowName": "tests", "status": status, "conclusion": end}]
+    pr = {"number": 9, "state": "OPEN", "headRefName": f"lane/{n}", "headRefOid": sha, "isDraft": False, "mergeable": "MERGEABLE", "autoMergeRequest": None, "labels": [], "title": "canary",
+          "body": f"Fixes #{n}", "statusCheckRollup": checks("IN_PROGRESS", ""), "commits": [{"committedDate": iso(T0 - 600)}], "files": [{"path": "tools/runner/.canary.md"}], "comments": [], "updatedAt": iso(T0)}
+    def gh(*a, **k):
+        if a[:2] == ("issue", "list"): return 0, json.dumps([{"number": n, "labels": [{"name": l} for l in task["labels"]]}])
+        if a[:2] == ("pr", "diff"): return 0, "diff --git a/tools/runner/.canary.md b/tools/runner/.canary.md\n+canary\n"
+        if a[:2] == ("issue", "edit"):
+            for flag, val in zip(a[3::2], a[4::2]):
+                if flag == "--add-label": task["labels"].append(val)
+                elif flag == "--remove-label": task["labels"].remove(val)
+                else: task["body"] = Path(val).read_text(encoding="utf-8")
+        return 0, ""
+    R.gh, R.head_oid_live = gh, lambda p: sha
+    R.pr_waits, R.held_refuse = REAL_WAITS
+    R.resume_lookup = lambda k: R.pr_resume_info(pr) if live[0] and k == n else None
+    R.pr_rest.view = lambda p, repo, fields, *a, **k: (0, json.dumps({f: pr[f] for f in fields}))
+    W._pl_read = lambda fields: (0, json.dumps([pr]))
+    W.importlib.reload = lambda m: m
+    merge.merge_pr = lambda k: (merged.append(CLOCK[0]), (0, f"PR #{k}: merged"))[1]
+    def go(mins):
+        for _ in range(mins):
+            CLOCK[0] += 60
+            W.auto_wait_pass({"open": [json.loads(json.dumps(task))], "prs": [{**pr, "comments_cut": True}]}, lambda k: task, lambda t: None)      # GitHub refused the comments of the cached list
+            W.mergegap_tick()
+    held = {"blocked", "auto-wait"}
+    R.tests_wait(n, "pack", R.TestsPending("pending", 9), None)
+    go(9); assert held <= set(task["labels"]) and "its open PR" in task["body"], task
+    pr["statusCheckRollup"] = checks("COMPLETED", "SUCCESS"); passed = CLOCK[0]
+    pr["comments"] = [{"body": "TEST: T0\nVERDICT: PASS", "createdAt": iso(passed), "author": {"login": "igalgerman"}}]
+    go(20); assert held <= set(task["labels"]) and merged and merged[0] - passed <= 20 * 60, f"marked for its own PR, reviewed and green, not merged in 20 min: {merged}"
+    live[0] = True      # the live look at the PR works again: the mark ends and the lane can take the task
+    go(7); assert not held & set(task["labels"]) and "ready-for-agent" in task["labels"] and "Waits for" not in task["body"], task
 
 def private_report():
     """#5945 (25 Dec, tasks 5924-5926): a picked task that needs a private report starts no cloud worker (it could not send the report); the trigger hands it to the executor, once."""

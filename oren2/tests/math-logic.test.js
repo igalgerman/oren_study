@@ -133,8 +133,8 @@ const r5=await p.evaluate(async()=>{const O=window.__oren4,Y=window.OREN,bad=[];
  const until=async f=>{for(let t=0;t<200&&!f();t++)await sleep(10);};const card=()=>!!$('#ov:not([hidden]) .btnrow');
  const preset=n=>Array.from({length:n},(_,i)=>({k:'bin',l:2+i,op:'+',r:3,res:5+i,miss:'res',ans:5+i}));
  const type=async(v)=>{await until(()=>O.play&&!O.play.lock&&!(O.play.boxes||[]).some(b=>!b.done&&b.val));await sleep(40);/* keys are ignored for D(400)=27 ms after a new question (#436) */String(v).split('').forEach(key);key('go');};
- /* plays a level on 3 preset questions; wrong = how many wrong tries on the first question */
- const play=async(lv,wrong)=>{O.playLevel(lv,preset(3));const p0=O.play;for(let i=0;i<3;i++){await until(()=>p0.i===i&&!p0.lock);const a=p0.boxes[0].ans;if(i===0)for(let k=0;k<(wrong|0);k++){await type(a+7);}await type(a);}await until(card);return p0;};
+ /* plays a level on 3 preset questions; wrong = how many wrong tries on the first question; skip = the kid skips the 2nd question (#6115) */
+ const play=async(lv,wrong,skip)=>{O.playLevel(lv,preset(3));const p0=O.play;for(let i=0;i<3;i++){await until(()=>p0.i===i&&!p0.lock);if(skip&&i===1){await sleep(40);const b=$('#sPlay .skipbtn');if(!b)bad.push('skip: no skip button');else b.click();continue;}const a=p0.boxes[0].ans;if(i===0)for(let k=0;k<(wrong|0);k++){await type(a+7);}await type(a);}await until(card);return p0;};
  const offer=()=>!!$('#ov:not([hidden]) .bossoffer');
  const done=l=>Y.stars(l.id)>0;
  /* 1 refuse: two clean levels -> offer; "not now" -> never again in this world */
@@ -148,6 +148,8 @@ const r5=await p.evaluate(async()=>{const O=window.__oren4,Y=window.OREN,bad=[];
     if(!O.play||O.play.lv!==boss(w))bad.push('accept: boss did not start');else if(!Y.sayNow.includes(BIG))bad.push('accept: no big-test line: '+Y.sayNow);}}
  /* 3 a mistake in between: clean, mistake, clean -> no offer */
  reset('sub');{const w=W('sub'),L=w.levels;await play(L[0]);await play(L[1],1);await play(L[2]);if(offer())bad.push('mistake: offered after clean, mistake, clean');await play(L[3]);if(!offer())bad.push('mistake: no offer after two clean levels following the mistake');}
+ /* 3b #6115 a skipped question in between: clean, skipped, clean -> no offer (the friend's line says "with no mistakes": a level with a skip is not a clean one) */
+ reset('div');{const w=W('div'),L=w.levels;await play(L[0]);await play(L[1],0,1);if(offer())bad.push('skip: offered after clean, skipped');await play(L[2]);if(offer())bad.push('skip: offered after clean, skipped, clean');await play(L[3]);if(!offer())bad.push('skip: no offer after two clean levels following the skip');}
  /* 4 pass: one tap on the boss at any time (levels skipped), the spoken line, passing frees the world and opens the next one; skipped levels stay playable */
  reset('mul');{const w=W('mul'),L=w.levels,b=boss(w);L[0].id&&(O.save.s[L[0].id]=3);
   if(!Y.unlocked(b))bad.push('pass: boss of the current world is not open');
