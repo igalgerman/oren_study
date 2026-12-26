@@ -2,7 +2,7 @@
 def scenario():
     """#5314 (26 Dec, canary #653, PR 6259): its run ended while the tests ran, so the task got the wait mark `blocked` + `auto-wait` for its own PR. Tests green, review PASS: the mark
     never ended (the cached look answered for the live one) and the merge step took it for a hold, so nobody merged. Each of the two is enough to get the PR merged in the canary's 20 min."""
-    global CLOCK, R, T0, W, iso, REAL_WAITS
+    global CLOCK, R, T0, W, iso, REAL_WAITS, json, Path
     import merge
     n, sha, live, merged = 702, "a" * 40, [False], []
     task = {"number": n, "state": "OPEN", "labels": ["ready-for-agent", "pack", "canary"], "body": "## Acceptance\n- [ ] x"}
