@@ -24,6 +24,7 @@ One line per term, as the repo uses it. Rules live in `FLOW.md`; this file only 
 - **Pass** — one runner run over the ready queue (`run-pass-*`); **run-<n>** — the runner window for one issue.
 - **Watchdog** — `tools/runner/watchdog.py`: every minute checks windows, starts passes, opens intake, restarts finished control tabs.
 - **Worker** / **Reviewer** — the Claude sessions in `issue-<n>` / `review-<n>`; the reviewer gives a verdict (GREEN/BLUE/PURPLE/RED).
+- **Harness** — the tool that runs a model (Claude Code, Codex); one adapter each in `tools/runner/harness.py`. Claude is the backup.
 - **Integrate** — merging a green PR into `main`: normally the runner's auto-merge on a green `tests` check, fallback `tools/integrate.sh`.
 - **Park** — a worker waiting for the owner `park_minutes` (30): the issue gets `blocked` + `ready-for-human`, the lane is freed, windows stay open.
 - **Later** — label for an issue whose code is merged and only a live/owner check is left (`Due:` line); the runner skips it.
