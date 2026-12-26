@@ -434,8 +434,16 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
     const disabled = await btn.isDisabled();
     await btn.evaluate(b => b.click());
     const sent = await p.evaluate(() => window.__ppSubs);
-    await p.evaluate(() => window.__ppRelease());
     ok('#6101 a refresh keeps the pending button disabled and a second tap sends no request', disabled && sent === before + 1);
+    await p.getByRole('button', { name: 'יציאה מלוח ההורים' }).click();
+    await p.evaluate(() => window.TAL.parentPanel('day'));
+    await btn.waitFor();
+    const reopenedDisabled = await btn.isDisabled();
+    await p.evaluate(() => { window.__pp = 'refused'; window.__ppRelease(); });
+    await p.waitForFunction(() => document.querySelector('#sPar .hppbtn:not(:disabled)'));
+    ok('#6101 a refusal that arrives after reopening shows the failure',
+      reopenedDisabled && await p.locator('#sPar .hpperr').isVisible() && await p.locator('#sPar .hpperr').textContent() === FAIL);
+    await tap('accepted');
     await p.waitForFunction(() => document.querySelector('#sPar .hppbtn.on:not(:disabled)'));
     ok('#6093 the server accepted: the button is on, the failure line is gone',
       await p.evaluate(() => localStorage.getItem('oren4-pp') === '1' && !document.querySelector('#sPar .hpperr')));
