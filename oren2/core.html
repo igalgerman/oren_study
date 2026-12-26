@@ -1736,9 +1736,9 @@ const RAW={
    A file that is not there (not loaded, another copy of the game) or the parent's pick 'old' (save.set.sfx) = the tone of RAW. */
 const SFILE={ok:['right',.41,(i=0)=>POPN[Math.min(Math.max(i|0,0),7)]],no:['wrong',.22,()=>0],pop:['tap',.22,(i=1)=>12*Math.log2((360+i*28)/388)],yes:['confirm',.41,(s=0)=>Math.min(s,7)],star:['star',.38,(i=0)=>i*4],win:['win',.59,()=>0]};
 const SF={buf:{},done:false,file:0,err:0,why:''};
-async function sfLoad(){if(window.__site)await Promise.all(Object.values(SFILE).map(async([f])=>{try{const r=await fetch('/sfx/'+f+'.mp3');if(!r.ok)return;const b=await new OfflineAudioContext(1,1,44100).decodeAudioData(await r.arrayBuffer());
-  const d=b.getChannelData(0);let i=0;while(i<d.length&&Math.abs(d[i])<.01)i++;/* the silence some decoders leave at the start of an mp3 */SF.buf[f]={b,at:i/b.sampleRate};}catch(e){}}));SF.done=true;}
-sfLoad();
+async function sfGet(names){if(window.__site)await Promise.all(names.map(async f=>{if(!SF.buf[f])try{const r=await fetch('/sfx/'+f+'.mp3');if(!r.ok)return;const b=await new OfflineAudioContext(1,1,44100).decodeAudioData(await r.arrayBuffer());
+  const d=b.getChannelData(0);let i=0;while(i<d.length&&Math.abs(d[i])<.01)i++;/* the silence some decoders leave at the start of an mp3 */SF.buf[f]={b,at:i/b.sampleRate};}catch(e){}}));}
+sfGet([...Object.values(SFILE).map(F=>F[0]),...['birds','crickets','drip','waves','wind','hum','tick'].map(k=>'back-'+k)]).then(()=>{SF.done=true;});
 function sfFile(k,a){const F=SFILE[k],s=F&&SF.buf[F[0]];if(!s||(save.set||{}).sfx==='old')return false;
   const c=A.ctx,n=c.createBufferSource(),g=c.createGain();n.buffer=s.b;n.playbackRate.value=Math.pow(2,F[2](...a)/12);g.gain.value=F[1];n.connect(g).connect(A.sfxBus);n.start(0,s.at);SF.file++;return true;}
 function sfPlay(k,a){try{if(sfFile(k,a))return;}catch(e){}try{RAW[k](...a);}catch(e){SF.err++;SF.why=k+': '+e.message;}}
@@ -1757,6 +1757,23 @@ sfx.ok=(...a)=>{const i=Math.min(POP.streak,7);POP.n++;POP.streak++;POP.note=i;
     queueMicrotask(()=>{if(performance.now()-lastBurst<50)return;POP.conf++;try{const c=cv.getBoundingClientRect(),near=popAt.x>=0&&Date.now()-popAt.t<2500;burst(near?(popAt.x-c.left)/__uz:c.width/2,near?(popAt.y-c.top)/__uz:c.height*.45,10,.7);}catch(e){}});
     if(!RM()&&navigator.vibrate)try{POP.vib++;navigator.vibrate(18);}catch(e){}}
   if((save.snd|0)<1||!audio())return;sfPlay('ok',[i]);};
+/* #5767 music = one of three produced loops (cf/public/sfx, website only) or, by the parent's pick 'quiet' (save.set.bgm) and wherever the files are missing, the generated music below, quieter than it was.
+   LOOP: where the loop starts in the file, its length in seconds, its level. LOOPS: world theme -> loop, pitch in semitones (so the worlds do not all sound the same). */
+const LOOP={'music-day':{from:.1,secs:24,vol:.5},'music-deep':{from:.1,secs:32*60/78,vol:.33},'music-boss':{from:.1,secs:32*60/112,vol:.47}};
+const LOOPS={map:['music-day',0],valley:['music-day',2],forest:['music-day',-2],mount:['music-day',1],city:['music-day',-1],cave:['music-deep',0],sea:['music-deep',-2],clock:['music-deep',2],final:['music-boss',-2],boss:['music-boss',0]};
+const produced=()=>!!window.__site&&(save.set||{}).bgm!=='quiet';
+const musOn=()=>(save.snd|0)>=2||mus.demo;
+function loopEnd(){const s=mus.src;if(!s)return;mus.src=null;const t=A.ctx.currentTime;s.g.gain.setTargetAtTime(0,t,.15);s.n.stop(t+1);}
+/* one try per start of the music and per change of the pick to 'produced' (it can come from the parent's device while the music plays) */
+function loopLoad(){mus.tried=true;if(Object.keys(LOOP).every(f=>SF.buf[f]))return;mus.wait=Date.now()+5000;sfGet(Object.keys(LOOP)).then(()=>{mus.wait=0;});}
+/* true = the loop plays (or its file is still on the way, a few seconds at most); false = the generated music plays */
+function loopTick(){if(!produced()){mus.tried=false;return false;}const [f,semi]=LOOPS[mus.play]||LOOPS.map,b=SF.buf[f],what=f+semi;if(!b){if(!mus.tried)loopLoad();return mus.wait>Date.now();}
+  if(document.hidden||mus.src&&mus.src.what===what)return true;loopEnd();
+  const c=A.ctx,L=LOOP[f],n=c.createBufferSource(),g=c.createGain();n.buffer=b.b;n.loop=true;n.loopStart=L.from;n.loopEnd=L.from+L.secs;n.playbackRate.value=Math.pow(2,semi/12);g.gain.value=L.vol;n.connect(g).connect(A.musicBus);n.start(0,L.from);mus.src={n,g,what};return true;}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)loopEnd();});/* a hidden page has no music; it starts again when the page is back */
+/* the parent's pick: a few seconds of the music and the birds, also when the kid turned the sound off; leaving the panel ends it */
+function musDemo(){if(!audio())return;clearTimeout(mus.demoT);mus.demo=true;loopEnd();mus.step=0;mus.next=0;ambSet('');ambSet('birds');musicStart();mus.demoT=setTimeout(musDemoEnd,8000);}
+function musDemoEnd(){if(!mus.demo)return;clearTimeout(mus.demoT);mus.demo=false;ambSet('');if(!musOn())musicStop();}
 /* music: each world has its own key, chords, groove and a 4-bar melody that repeats (A A B A) */
 const SC={maj:[0,2,4,5,7,9,11],min:[0,2,3,5,7,8,10],dor:[0,2,3,5,7,9,10],lyd:[0,2,4,6,7,9,11]};
 const THEMES={map:{bpm:92,root:60,sc:'maj',prog:[0,5,3,4],lead:'square',dr:1},valley:{bpm:96,root:62,sc:'maj',prog:[0,3,4,0],lead:'triangle',dr:1},
@@ -1764,14 +1781,14 @@ const THEMES={map:{bpm:92,root:60,sc:'maj',prog:[0,5,3,4],lead:'square',dr:1},va
   mount:{bpm:100,root:64,sc:'maj',prog:[0,4,3,4],lead:'square',dr:1},sea:{bpm:82,root:53,sc:'lyd',prog:[0,1,0,4],lead:'sine',dr:0},
   city:{bpm:96,root:58,sc:'maj',prog:[1,4,0,5],lead:'square',dr:2},clock:{bpm:90,root:60,sc:'dor',prog:[0,3,6,4],lead:'triangle',dr:2},
   final:{bpm:100,root:57,sc:'min',prog:[0,5,6,4],lead:'square',dr:2},boss:{bpm:124,root:57,sc:'min',prog:[0,0,5,4],lead:'sawtooth',dr:3}};
-const MV=.45;
+const MV=.26;/* #5767 quieter (it was .45) */
 const THEME_OF={meadow:'map',valley:'valley',forest:'forest',cave:'cave',mount:'mount',sea:'sea',city:'city',clock:'clock',final:'final'};
 function mkPhrase(th,seed){let r=seed;const rnd=()=>{r=(r*9301+49297)%233280;return r/233280;};const RH=[[0,4,8,12],[0,6,8,12,14],[0,2,4,8,10,12],[0,4,6,8,12],[0,3,6,8,12]];const out=[];let deg=4;
   for(let bar=0;bar<4;bar++){const rh=RH[Math.floor(rnd()*RH.length)];const ch=th.prog[bar];rh.forEach((st,k)=>{const last=k===rh.length-1;deg=last?ch+[0,2,4][Math.floor(rnd()*3)]:Math.max(0,Math.min(9,deg+Math.floor(rnd()*5)-2));out.push({s:bar*16+st,d:deg,len:last?16-st:rh[k+1]-st});});}
   return out;}
 const degNote=(th,deg,oct)=>{const sc=SC[th.sc];const o=Math.floor(deg/7),i=((deg%7)+7)%7;return th.root+12*(oct+o)+sc[i];};
 const musVol=on=>on||mus.low?MV*.35:MV;   /* low: under a speaking voice, or held low by an overlay (musicLow) */
-const mus={name:'',th:THEMES.map,step:0,next:0,timer:0,phrA:mkPhrase(THEMES.map,7),phrB:mkPhrase(THEMES.map,13)};
+const mus={play:'map',src:null,wait:0,tried:false,demo:false,demoT:0,name:'',th:THEMES.map,step:0,next:0,timer:0,phrA:mkPhrase(THEMES.map,7),phrB:mkPhrase(THEMES.map,13)};
 function kick(t,b){tone(130,t,.16,{type:'sine',vol:.2,slide:42,bus:b});}
 function schedStep(th,step,t,spb){const b=A.musicBus,bar=Math.floor(step/16)%4,s=step%16,ph=Math.floor(step/64)%4,ch=th.prog[bar];
   if(s===0||s===8||(th.dr>=2&&s===12))tone(NT(degNote(th,ch,-2)),t,spb*(s===0?3:2),{type:'triangle',vol:.12,bus:b,lp:1000});
@@ -1781,18 +1798,18 @@ function schedStep(th,step,t,spb){const b=A.musicBus,bar=Math.floor(step/16)%4,s
   const phr=ph===2?mus.phrB:mus.phrA;for(const n of phr)if(n.s===step%64)tone(NT(degNote(th,n.d,1)),t,spb*n.len*.85,{type:th.lead,vol:th.lead==='sawtooth'?.016:th.lead==='sine'?.045:.028,bus:b,lp:th.lead==='sawtooth'?1700:3200,vib:n.len>=4});
   if(th.dr){if(s===0||s===8||(th.dr===3&&s===10))kick(t,b);if(th.dr>=2&&(s===4||s===12))noise(t,.11,{f:1900,q:.7,vol:.05,bus:b});
     if(s%2===0)noise(t,.03,{ft:'highpass',f:8000,vol:th.dr===3?.028:.016,bus:b});if(th.root===60&&th.dr===2&&s%4===0)tone(2400,t,.015,{vol:.012,bus:b});}}
-function musicTick(){if(!A||(save.snd|0)<2||!mus.th)return;const spb=60/mus.th.bpm/4,c=A.ctx;if(mus.next<c.currentTime)mus.next=c.currentTime+.06;
+function musicTick(){if(!A||!musOn()||!mus.th||loopTick())return;loopEnd();const spb=60/mus.th.bpm/4,c=A.ctx;if(mus.next<c.currentTime)mus.next=c.currentTime+.06;
   while(mus.next<c.currentTime+.22){try{schedStep(mus.th,mus.step,mus.next,spb);}catch(e){}mus.step++;mus.next+=spb;}}
 function setTheme(name){if(!THEMES[name])name='map';if(mus.name===name)return;mus.name=name;const th=THEMES[name];
-  const swap=()=>{if(mus.name!==name)return;mus.th=th;mus.phrA=mkPhrase(th,name.length*97+3);mus.phrB=mkPhrase(th,name.length*131+11);mus.step=0;mus.next=0;if(A&&(save.snd|0)>=2)A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.3);};
-  if(!A||(save.snd|0)<2){swap();return;}A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.12);setTimeout(swap,D(450));}
-function musicStart(){if((save.snd|0)<2||!audio())return;clearInterval(mus.timer);mus.timer=setInterval(musicTick,50);A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.4);}
-function musicStop(){clearInterval(mus.timer);mus.timer=0;if(A)A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.15);}
-function duck(on){amb.hushed=!!on;ambSync();/* #1016 the ambience is silent while anything speaks */if(A&&(save.snd|0)>=2)A.musicBus.gain.setTargetAtTime(musVol(on),A.ctx.currentTime,.2);}
-function musicLow(on){mus.low=!!on;if(A&&(save.snd|0)>=2)A.musicBus.gain.setTargetAtTime(musVol(amb.hushed/* a line may still be playing */),A.ctx.currentTime,.2);}
+  const swap=()=>{if(mus.name!==name)return;mus.play=name;mus.th=th;mus.phrA=mkPhrase(th,name.length*97+3);mus.phrB=mkPhrase(th,name.length*131+11);mus.step=0;mus.next=0;if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.3);};
+  if(!A||!musOn()){swap();return;}A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.12);setTimeout(swap,D(450));}
+function musicStart(){if(!musOn()||!audio())return;if(produced())loopLoad();clearInterval(mus.timer);mus.timer=setInterval(musicTick,50);A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.4);}
+function musicStop(){clearInterval(mus.timer);mus.timer=0;loopEnd();if(A)A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.15);}
+function duck(on){amb.hushed=!!on;ambSync();/* #1016 the ambience is silent while anything speaks */if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(on),A.ctx.currentTime,.2);}
+function musicLow(on){mus.low=!!on;if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(amb.hushed/* a line may still be playing */),A.ctx.currentTime,.2);}
 /* #1016 quiet background sounds per world (idea 19 of #673): short, sparse, soft; birds in the forest, waves at sea.
    They follow the existing sound button (quiet = off, no new button), stop when the kid leaves the world (start screen,
-   parent panel, another world) and are silent while anything speaks (duck). Original synthesis only, no samples. */
+   parent panel, another world) and are silent while anything speaks (duck). Original sounds only: files made by cf/tools/make_sfx.py (#5767), the tones below when a file is missing or the parent picked 'quiet'. */
 const AMBW={meadow:'birds',valley:'crickets',forest:'birds',cave:'drip',mount:'wind',sea:'waves',city:'hum',clock:'tick',final:'wind'};
 const AMV=.5,amb={kind:'',on:false,hushed:false,n:0,next:0,timer:0,bus:null};
 const rnd2=(a,b)=>a+Math.random()*(b-a);
@@ -1806,14 +1823,18 @@ const AMBS={/* each returns the gap (s) to the next sound */
   drip(t,b){const f=rnd2(1100,1600);tone(f,t,.09,{type:'sine',vol:.05,slide:f*.55,at:.004,rel:.05,bus:b});return rnd2(2,4.5);},
   hum(t,b){const d=rnd2(5,7);ambSwell(t,d,{f:240,f2:300,q:.8,vol:.12,bus:b});return d*.9;},
   tick(t,b){const k=Math.floor(t)%2;tone(k?1500:1900,t,.025,{type:'sine',vol:.03,at:.003,rel:.02,bus:b});return 1;}};
+/* #5767 kind -> [takes in the file, level, gap to the next one in seconds (from, to; for the long swells: a part of their own length)] */
+const AFILE={birds:[3,.08,2.4,5],crickets:[2,.035,1.8,3.6],drip:[3,.08,2.2,4.8],waves:[1,.2,.78,.88],wind:[1,.11,.8,.9],hum:[1,.06,.8,.9],tick:[2,.05,1,1]};
+function ambFile(kind,t,bus){const s=SF.buf['back-'+kind];if(!s||!produced())return 0;const [takes,vol,g0,g1]=AFILE[kind],c=A.ctx,n=c.createBufferSource(),g=c.createGain(),len=s.b.duration/takes,rate=kind==='tick'?1:rnd2(.92,1.08);
+  n.buffer=s.b;n.playbackRate.value=rate;g.gain.value=vol;n.connect(g).connect(bus);if(takes>1)n.start(t,(amb.n%takes)*len,len);else n.start(t);return rnd2(g0,g1)*(takes>1?1:len/rate);}
 /* #3247 no ambience under the parent pause overlay or a full-screen lock (time is up, parent message, meal): the game says rest while the birds still chirp */
 const ambLocked=()=>paused()||document.body.classList.contains('tlocked')||!!document.querySelector('.tlock:not(.tyay),.hlock,.pzov');
-function ambSync(){const want=!!amb.kind&&!!A&&(save.snd|0)>=1&&!amb.hushed&&!document.hidden&&!ambLocked();amb.on=want;
+function ambSync(){const want=!!amb.kind&&!!A&&((save.snd|0)>=1||mus.demo)&&!amb.hushed&&!document.hidden&&!ambLocked();amb.on=want;
   if(A)A.ambBus.gain.setTargetAtTime(want?AMV:0,A.ctx.currentTime,want?.3:.1);
   if(want&&!amb.timer)amb.timer=setInterval(ambTick,250);if(!want&&amb.timer){clearInterval(amb.timer);amb.timer=0;}}
 function ambTick(){if(!A||!amb.on||!amb.kind)return;const c=A.ctx;if(!amb.bus||amb.bus.context!==c){amb.bus=c.createGain();amb.bus.connect(A.ambBus);amb.next=0;}
   if(amb.next<c.currentTime)amb.next=c.currentTime+.3;
-  while(amb.next<c.currentTime+1.2){let gap=2;try{gap=AMBS[amb.kind](amb.next,amb.bus)||2;}catch(e){}amb.next+=gap;amb.n++;}}
+  while(amb.next<c.currentTime+1.2){let gap=2;try{gap=ambFile(amb.kind,amb.next,amb.bus)||AMBS[amb.kind](amb.next,amb.bus)||2;}catch(e){}amb.next+=gap;amb.n++;}}
 function ambSet(kind){if(kind===amb.kind)return;const old=amb.bus;amb.bus=null;if(old&&A){old.gain.setTargetAtTime(0,A.ctx.currentTime,.12);setTimeout(()=>{try{old.disconnect();}catch(e){}},900);}/* a sound still ringing from the world left fades at once */
   amb.kind=kind;amb.next=0;ambSync();}
 document.addEventListener('visibilitychange',ambSync);
@@ -2147,7 +2168,7 @@ function fitNow(){const box=$('#screens'),sc=openScreen();for(const e of box.chi
 {let ft=0;const later=()=>{clearTimeout(ft);ft=setTimeout(fitNow,60);};addEventListener('resize',later);document.addEventListener('fullscreenchange',later);
  new MutationObserver(()=>{clearTimeout(ft);ft=setTimeout(()=>{if(fitOn(openScreen())&&$('#screens').scrollHeight>$('#screens').clientHeight+1)fitNow();},120);}).observe($('#screens'),{childList:true,subtree:true});}
 function setScreen(id,w,back){if(id!=='sTal'&&window.TAL&&TAL.endQ)TAL.endQ();/* #3190 outside the quest screens no quest is running */{const hl=window.__heroLeave;if(hl){window.__heroLeave=null;hl();}}/* #1550 a hero round left midway is logged */SQ.scr++;popReset();if(!QUIET)hushSoft();AUTO.scr=Date.now();if(window.HELP)HELP.stop();document.body.classList.toggle('inpar',id==='sPar');document.body.classList.remove('act');window.__noAuto=0;/* leaving a screen stops any reading aloud; the new screen may speak right after */['sStart','sHome','sWorld','sLearn','sPlay','sKing','sStudio','sTeach','sTable','sFinal','sTal','sPar'].forEach(s=>$('#'+s).hidden=s!==id);$('#hud').hidden=id==='sStart';$('#hudMid').innerHTML='';/* #8: no stale label from the last screen */fitNow();setTimeout(fitNow,90);/* #3391 a short window: this screen is scaled to fit once it is drawn */$('#ov').hidden=true;{const dl=$('#dlg');if(!dl.hidden){dl.hidden=true;dl.innerHTML='';}}/* #356: a story dialog belongs to the screen it was opened on */
-  if(app.dataset.w!==(w||'meadow')){app.dataset.w=w||'meadow';bgW=app.dataset.w;paintBG(performance.now());}setTheme(THEME_OF[app.dataset.w]||'map');ambSet(id==='sStart'||id==='sPar'?'':AMBW[app.dataset.w]||'birds');/* #1016 the ambience belongs to the world on screen */
+  if(app.dataset.w!==(w||'meadow')){app.dataset.w=w||'meadow';bgW=app.dataset.w;paintBG(performance.now());}if(id!=='sPar')musDemoEnd();setTheme(THEME_OF[app.dataset.w]||'map');ambSet(id==='sPar'&&mus.demo?'birds':id==='sStart'||id==='sPar'?'':AMBW[app.dataset.w]||'birds');/* #1016 the ambience belongs to the world on screen */
   if(!document.querySelector('.pzov.remote'))pauseOff();/* #659 the parent's pause stays over a screen change (a sync redraws home) */if(!ACTIVE_S.includes(id)&&id!=='sStart'&&id!=='sPar')herePut(null);backTo=back||null;$('#btnBack').style.visibility=back?'visible':'hidden';$('#btnBack').innerHTML=back===showMap||(back&&back.home)?ICON.home:ICON.back;$('#screens').scrollTop=0;play=null;stopSpeed();updateGems();wipe();evScreen(id);cv.style.visibility=id==='sPar'?'hidden':'';/* #2845 no effects over the parent panel text */emit('screen',id,back);pzSync();if(NB.id)setTimeout(buildGo,600);}
 $('#btnSay').innerHTML=ICON.say;$('#btnMusic').innerHTML=ICON.music;$('#icoStart').innerHTML=ICON.play;
 if(!save.avOren){save.av=Object.assign({},save.av,OREN_LOOK);save.avOren=1;try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}}
@@ -2939,9 +2960,9 @@ function showFinal(){setScreen('sFinal','final',showMap);$('#hudMid').innerHTML=
 
 updateGems();cloudInit();
 const BUS={};function emit(e,...a){(BUS[e]||[]).forEach(f=>{try{f(...a);}catch(x){console.error(x);}});}
-window.OREN={sfFiles:()=>Object.keys(SF.buf).length>0,sfDemo,partReset,restoreTake:o=>restoreTake(o),/* #4492 the backup import replaces the whole save */evPz,/* #3946 total pause-button time, for round seconds */freed,backTo:()=>{if(backTo){hushSoft();backTo();}},/* #2794 the parent skip chip moves on in a path (the ‹ button goes home) */MERGE,quiet,later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,diagSnap,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,adultOn,adultSet,evFlush,evBuf:()=>EV.buf.slice(),evAttOf:m=>EV.attOf[m]||'',evAttClaim,evSyncOut,evCoach,evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid,st:evStat(),ss:EV.ssOk,landed:EV.landed,err:EV.err};},famNow,paResumeNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,musicLow,say,hush,hushSoft,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famNeed:()=>!!(FAM.need||FAM.dev==='0'),famPull,famHist,famRestore,famReady:()=>!!(FAM.on&&!kidSave&&!FAM.need),dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
+window.OREN={musDemo,sfFiles:()=>Object.keys(SF.buf).length>0,sfDemo,partReset,restoreTake:o=>restoreTake(o),/* #4492 the backup import replaces the whole save */evPz,/* #3946 total pause-button time, for round seconds */freed,backTo:()=>{if(backTo){hushSoft();backTo();}},/* #2794 the parent skip chip moves on in a path (the ‹ button goes home) */MERGE,quiet,later,sayAs,sameScr:()=>{const s0=SQ.scr;return ()=>SQ.scr===s0;},/* #1444 true while the kid has not left the screen it was asked on (a flow that goes on later checks it) */set leadTxt(v){leadTxt=String(v||'');},/* #1444 delayed lines go through later(): dropped once the kid left the screen */ownScrub,ownList,diagSnap,evVia,WARD,WARD_SAY,avOpen,friendTexts,petSprite,petName,FCOL,FHAT,FACC,FNAME,FAGE,readHelp,mathSpeechList,COIN,coinBoard,coinSum,coinPut,hatsBack,get save(){return save;},pathLevel:id=>{pathLv=id;},persist,known,hereBegin,hereProg,hereTake,pauseOn,pauseOff,get paused(){return paused();},track,adultOn,adultSet,evFlush,evBuf:()=>EV.buf.slice(),evAttOf:m=>EV.attOf[m]||'',evAttClaim,evSyncOut,evCoach,evMission,evQ,evAns,tapTooSoon,evSnap,evlog:()=>{let kept=0;try{kept=(JSON.parse(localStorage.getItem(EV.k)||'null')||{ev:[]}).ev.length;}catch(e){}return {n:EV.n,drop:EV.drop,fail:EV.fail,busy:EV.busy,buf:EV.buf.length,first:(EV.buf[0]||{}).tg,last:(EV.buf[EV.buf.length-1]||{}).tg,kept,sid:EV.sid,st:evStat(),ss:EV.ssOk,landed:EV.landed,err:EV.err};},famNow,paResumeNow,famStale:()=>FAM.sf&&FAM.sf>FAM.upT?FAM.upT||((save.now||{}).t|0)||FAM.sf:0,sfx,RAW,tone,noise,NT,audio,get A(){return A;},musicStart,musicStop,setTheme,duck,musicLow,say,hush,hushSoft,sprite,SPR,AV,PET,PETS,GUARD,h,$,rand,pick,shuffle,setScreen,showMap,burst,rain,celebrate,bigCelebration,center,addGems,updateGems,floatText,ICON,D,RM,graphemes,story,today,dayStreak,masteredCount,WORLDS,ALLLV,ALLU,stars,totalStars,mergeIn,castle,revealedFor,pts,startLevel,kingdom,settleSet:()=>{lastSetJ=setJ();},get family(){return FAM.on?FAM.id:null;},famNeed:()=>!!(FAM.need||FAM.dev==='0'),famPull,famHist,famRestore,famReady:()=>!!(FAM.on&&!kidSave&&!FAM.need),dev:DEV,kidDev,parMark,parBusy:()=>FAM.on&&parRecent()&&(save.now||{}).dv!==DEV,parentPlay,skipLevel,get isParentPlay(){return !!kidSave;},get realSave(){return kidSave||save;},showJourney,showWorld,unlocked,studio,sayLang:(t,l,slow)=>say(t,l,slow),get heVoice(){return heVoice;},setVoicePref,
   autoAgain:()=>{AUTO.wait=!!sayNow;AUTO.at=Date.now()-300;},/* #1528 the screen's auto-read check runs again (the friend gave up his claim) */get navBack(){return navBack;},set sayNow(v){sayNow=v;AUTO.gen++;},get sayNow(){return sayNow;},hud:html=>{$('#hudMid').innerHTML=html;document.body.classList.toggle('act',!document.body.classList.contains('inpar')&&/class="chip"/.test(html));},resetAll:keep=>{const snd=save.snd,rst=save.rst;save=blank();save.snd=snd;if(rst)save.rst=Math.max(Date.now(),rst+1);/* #4492 a save that was restored keeps a restore stamp, a higher one: the family copy (older stamp) is ignored at the next sync and the other devices take the reset; without a stamp the restored family copy would take the old save back */Object.assign(save,keep||{});persist();renderStart();},on:(e,f)=>{(BUS[e]=BUS[e]||[]).push(f);},emit,blank};
-window.__oren4={entryWorld,amb,ambSync,MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,SF,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,questionHTML,PVB,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,startTraining,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
+window.__oren4={entryWorld,amb,ambSync,MK,mistakeKind,TF,TFC,tfFillQ,COIN,GC,qSpeech,GT,HANDS,renderAudio,THEMES,RAW,SF,LOOP,setTheme,get mus(){return mus;},WORLDS,ALLLV,ALLU,hintHTML,hintData,questionHTML,PVB,uniq,colInit,colNeedBorrow,digs,qkey,bubbleOpts,storyFor,teachCheck,HEROES,get play(){return play;},get save(){return save;},startLevel,finishLevel,playLevel,startTraining,showMap,showWorld,kingdom,studio,teacher,playSpeed,setFast:v=>{window.__fast=v;},mergeIn,migrateOld,lp};
 /* #44 a finished task is not reopened */
 window.OREN.on('tlDone',()=>herePut(null));window.OREN.on('levelDone',()=>herePut(null));
 })();
