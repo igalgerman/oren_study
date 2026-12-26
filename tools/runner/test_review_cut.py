@@ -73,6 +73,14 @@ _cfg = dict(R.CFG)
 R.CFG.pop("review_one_context", None); off = R.remote_review_prompt(9, 3, "", {})
 R.CFG["review_one_context"] = True; on = R.remote_review_prompt(9, 3, "", {})
 assert "ONE CONTEXT" not in off and on.startswith(off) and "ONE CONTEXT" in on and "ACC-ONE" in on and "NEWLINE-X" in on, on[-800:]
+sent = []
+def start(n, task, cwd):
+    sent.append(task)
+    return {"ok": True}
+def verdict():
+    return {"state": "done", "line": "VERDICT: PASS", "body": "VERDICT: PASS\nTOKENS: input=7 output=2 cache_read=30"}
+R.remote_review(9, 3, "", start, verdict, lambda _: None, lambda: 0, task=on)
+assert sent == [on] and on.count(R.TOKEN_NOTE) == 1, "launch preserves the context suffix and sends the token instruction once"
 assert "ONE CONTEXT" not in R.remote_review_prompt(9, 3, "", {"light": True})
 dl = R.remote_review_prompt(9, 3, "pts", {"delta": "\nDELTA-TEXT"})
 assert "ONE CONTEXT" in dl and "NEWLINE-X" not in dl and "DELTA-TEXT" in dl, "delta re-review: no full diff"
