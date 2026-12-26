@@ -1,7 +1,7 @@
 # Run by ../test_5523_scenarios.py, inside its namespace (R, W, WORLD, steady, minutes, ...).
 def scenario():
     """#5953 (25 Dec 04:07): three merge cards made by the WAITS-NO-CARD step were held for the 09:00 round, and the alarm still called them missing."""
-    global CLOCK, WORLD, alarm_keys
+    global CLOCK, Path, W, WORLD, alarm_keys, calendar, tempfile
     import owner_q as OQ, owner_auto, nocard_fix as NF
     OQ.AUTO_HOME = Path(tempfile.mkdtemp()); owner_auto.approve(home=OQ.AUTO_HOME, gate_open=True)
     CLOCK[0] = calendar.timegm((2026, 12, 25, 2, 7, 0))
