@@ -1815,6 +1815,12 @@ try:
         _did.clear(); r.remote.start = lambda *a, **k: {"ok": False, "error": "connect ECONNREFUSED 1.2.3.4:443"}      # never reached the cloud: no session, the old way
         r.process_locked({"number": 8, "labels": ["pack"]}, "remote")
         assert "other provider" in _did and "agent" in _did and not r.issue_held(8), _did
+        from unittest.mock import patch
+        _did.clear()
+        with patch.object(r, "project_start_where", return_value="remote"):
+            _res = r.process_locked({"number": 8, "labels": ["pack"]}, "remote")
+        assert _res.startswith("WAITING: cloud start network error (connect ECONNREFUSED"), _res
+        assert "other provider" in _did and "agent" not in _did, _did
     finally:
         r.RUNS, r.tell_orchestrator, _pr5596.refused = _sv5596
     # #1343: the wait ended because GitHub closed the issue at merge (`Fixes #n`): the Ended branch runs the LIVE gate (merged) or skips it (not merged)
