@@ -4163,6 +4163,9 @@ button.shake{animation:holdshake .5s}
 .lkq{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:10px;padding:6px 14px;border-radius:30px;background:#fffaf0;border:3px solid #e0d3a8;box-shadow:0 2px 8px rgba(0,0,0,.15);animation:fadein .35s}
 .lkt{font-size:18px;font-weight:800}
 .lkb{min-width:48px;min-height:48px;border-radius:50%;border:2px solid #e0d3a8;background:#fff;font-size:28px;line-height:1;cursor:pointer;padding:0}
+/* #6206 on home: inside the 72px bottom padding of #sHome (no button is ever there, nothing moves when it goes); on a wide window in the empty bottom corner just above the ground, in view without scrolling */
+#sHome{position:relative}#sHome .lkq{position:absolute;bottom:3px;box-sizing:border-box;height:66px}
+@media (min-width:900px){#sHome .lkq{position:fixed;left:auto;right:16px;bottom:38px;transform:none}}
 
 /* ===== the block trio (#1558) ===== */
 .trio{position:fixed;inset:0;z-index:60;background:linear-gradient(#8ccbea,#cfeef7 60%,#7fcf6a 60%);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:0 10px 18px;overflow:hidden;direction:ltr}
@@ -9117,7 +9120,7 @@ O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.cla
   setTimeout(()=>{likeOff();const el=h('div','lkq',`<span class="lkt">${LIKE.q}</span>`);el.setAttribute('role','group');
     [['y','👍'],['n','👎']].forEach(([a,e])=>{const b=h('button','lkb',e);b.dataset.act='like-'+a;b.setAttribute('aria-label',a==='y'?'כֵּן':'לֹא');
       b.onclick=()=>{O.track&&O.track('like',{m:String(id),a});O.sfx.pop&&O.sfx.pop(a==='y'?3:1);if(likeEl===el)likeOff();};el.appendChild(b);});
-    document.body.appendChild(el);likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
+    const hm=document.getElementById('sHome');(hm&&!hm.hidden?hm:document.body).appendChild(el);/* #6206 on home it lives in the screen's own empty bottom strip (friend.css), never over a button */likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
 O.on('screen',likeOff);O.on('dlBegin',likeOff);/* the strip belongs to the screen it was drawn on */
 /* ---------- friend moments: after 'continue' on a scene's result card, before the story goes on (one at a time) ----------
    #428 every third scene (save.frb counts the scenes): ONE short arcade round as a break; the friend picks the game, one tap yes / skip.
@@ -12982,6 +12985,8 @@ const TEXT={
   wait:'תּוֹר הַמַּחְשֵׁב…',
   win:'נִצַּחְתָּ! כָּל הַכָּבוֹד!',
   end:'שִׂחַקְתָּ יָפֶה מְאֹד!'};
+const DEMO_NEXT='הַמְשֵׁךְ';
+T.addSay([...Object.values(TEXT),DEMO_NEXT]);
 /* ---------- tutorial positions (synthetic) ---------- */
 const POS={demo:{rows:['......','......','...b..','..w...','......','w.....'],jumper:3*N+2,landing:1*N+4,decoy:5*N},
   cap1:{rows:['.....b','......','......','..b...','...w..','....w.'],jumper:4*N+3,landing:2*N+1,decoy:5*N+4},
@@ -13033,7 +13038,7 @@ function run(back,screen){
   function finish(won,delay=0){if(over)return;over=true;ST().done=1;if(glog)glog(won?'win':'lose');sfx.build&&sfx.build();
     T.stay(bd,T.settleCard(GAME_ID,err,10,3,back,()=>run(back,'game'),won?TEXT.win:TEXT.end),delay+D(600));}
   if(id==='demo'){const P=POS.demo;p=fromRows(P.rows,'w');Object.assign(st,P);show();setText(TEXT.demo);
-    const btn=h('button','ckn','הַמְשֵׁךְ');btn.hidden=true;btn.onclick=()=>run(back,'cap1');wrap.appendChild(btn);
+    const btn=h('button','ckn',DEMO_NEXT);btn.hidden=true;btn.onclick=()=>run(back,'cap1');wrap.appendChild(btn);
     T.stay(bd,()=>{const m=moves(p)[0];p=make(p,m);show({last:[m.f,m.t]});sfx.ok&&sfx.ok(0);setText(TEXT.demo2);btn.hidden=false;},D(1800));}
   else if(guided){const P=POS[id];p=fromRows(P.rows,'w');Object.assign(st,P);show();setText(id==='cap1'?TEXT.cap1:TEXT.cap2);}
   else{p=fromRows(START_ROWS,'w');show();setText(TEXT.game);glog=gameLog('checkers',bd,()=>over,()=>kidMoves);}
@@ -13304,6 +13309,7 @@ const TEXT={
   draw:'תֵּיקוּ! הַלּוּחַ מָלֵא. שִׂחַקְתֶּם יָפֶה!',
   sunWins:'הַשֶּׁמֶשׁ נִצְּחָה! כָּל הַכָּבוֹד!',
   moonWins:'הַיָּרֵחַ נִצֵּחַ! כָּל הַכָּבוֹד!'};
+T.addSay(Object.values(TEXT));
 /* ---------- art (original): the sun has rays, the moon is a crescent; the board is a blue frame with round holes ---------- */
 const piece=t=>t==='s'
   ?`<svg class="fp s" viewBox="0 0 100 100" aria-hidden="true"><g stroke="#e08a00" stroke-width="7" stroke-linecap="round">${[0,45,90,135,180,225,270,315].map(a=>`<line x1="50" y1="12" x2="50" y2="20" transform="rotate(${a} 50 50)"/>`).join('')}</g><circle cx="50" cy="50" r="30" fill="#ffc83d" stroke="#e08a00" stroke-width="5"/><circle cx="41" cy="44" r="4" fill="#7a4a00"/><circle cx="59" cy="44" r="4" fill="#7a4a00"/><path d="M38 58 Q50 69 62 58" fill="none" stroke="#7a4a00" stroke-width="4" stroke-linecap="round"/></svg>`
