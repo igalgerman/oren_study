@@ -49,7 +49,7 @@ svg.px{shape-rendering:crispEdges;display:block}
 .vmiss{outline:4px solid #ffd600!important;outline-offset:3px;background-color:#fff3b0!important}
 button.vmiss{color:var(--ink)!important}/* buttons only: the outlined headings keep their white fill (#5414) */
 button.vmiss :not(.vmissb){color:inherit!important}
-.vmissb{display:inline-grid;vertical-align:middle;margin-inline-start:8px;width:44px;height:44px}
+.vmissb{color:var(--ink);/* #6050 not the white of an outlined heading */display:inline-grid;vertical-align:middle;margin-inline-start:8px;width:44px;height:44px}
 /* #44 pause: one big continue button over the game */
 #btnPause{margin-inline-start:8px}#btnPause[hidden]{display:none}
 @media (max-width:440px){body.pzon .hud-mid .chip{display:none}}/* a phone has no room for the title next to the pause button (activities hide it anyway) */
@@ -1739,8 +1739,8 @@ const SF={buf:{},done:false,file:0,err:0,why:''};
 async function sfLoad(){if(window.__site)await Promise.all(Object.values(SFILE).map(async([f])=>{try{const r=await fetch('/sfx/'+f+'.mp3');if(!r.ok)return;const b=await new OfflineAudioContext(1,1,44100).decodeAudioData(await r.arrayBuffer());
   const d=b.getChannelData(0);let i=0;while(i<d.length&&Math.abs(d[i])<.01)i++;/* the silence some decoders leave at the start of an mp3 */SF.buf[f]={b,at:i/b.sampleRate};}catch(e){}}));SF.done=true;}
 sfLoad();
-function sfFile(k,a,t){const F=SFILE[k],s=F&&SF.buf[F[0]];if(!s||(save.set||{}).sfx==='old')return false;
-  const c=A.ctx,n=c.createBufferSource(),g=c.createGain();n.buffer=s.b;n.playbackRate.value=Math.pow(2,F[2](...a)/12);g.gain.value=F[1];n.connect(g).connect(A.sfxBus);n.start(t||0,s.at);SF.file++;return true;}
+function sfFile(k,a){const F=SFILE[k],s=F&&SF.buf[F[0]];if(!s||(save.set||{}).sfx==='old')return false;
+  const c=A.ctx,n=c.createBufferSource(),g=c.createGain();n.buffer=s.b;n.playbackRate.value=Math.pow(2,F[2](...a)/12);g.gain.value=F[1];n.connect(g).connect(A.sfxBus);n.start(0,s.at);SF.file++;return true;}
 function sfPlay(k,a){try{if(sfFile(k,a))return;}catch(e){}try{RAW[k](...a);}catch(e){SF.err++;SF.why=k+': '+e.message;}}
 /* the parent's old / new pick: the six sounds one after the other, also when the kid turned the sound off */
 let sfDemoT=[];function sfDemo(){sfDemoT.forEach(clearTimeout);if(!audio())return;sfDemoT=['pop','yes','ok','no','star','win'].map((k,i)=>setTimeout(()=>sfPlay(k,k==='star'?[0]:[]),i*900));}
@@ -2440,7 +2440,7 @@ function learnDiv(lv){const u=lv.u,k=u.div,n=rand(3,5),p=k*n;setScreen('sLearn',
   let left=p,round=0;
   deal.onclick=()=>{if(left<=0)return start();round++;boxes.forEach(b=>{if(left>0){pile.lastElementChild&&pile.lastElementChild.remove();b.insertAdjacentHTML('beforeend',SPR.gem);left--;}});sfx.pop(round);
     if(left<=0){res.innerHTML=`<div class="bigeq">${p} : ${k} = ${n}</div><div class="lcap" style="margin-top:10px">בְּכָל תֵּבָה <span class="ltr">${n}</span> · כִּי <span class="ltr">${k} × ${n} = ${p}</span></div>`;sfx.win();burst(...center(res),30);deal.querySelector('span').textContent='עַכְשָׁו תּוֹרְךָ!';go.hidden=true;}};
-  sayNow='לחץ על חלק, וכל תיבה תקבל יהלום.';}
+  sayNow='לְחַץ עַל חַלֵּק, וְכָל תֵּבָה תְּקַבֵּל יַהֲלוֹם.';}
 /* ---------- concrete blocks for lessons: tens sticks on the LEFT, ones cubes on the RIGHT (the same order as the digits) ---------- */
 const MB_A='#e8873a',MB_B='#3a8fc4',MB_N='#4fae4f';
 const mbRod=(c,cls='')=>`<div class="rod ${cls}" style="--c:${c}">${'<i></i>'.repeat(10)}</div>`;
