@@ -6,14 +6,15 @@ What changes in .claude/hooks/guard.py (its test rows go into tools/runner/test_
   - a quoted heredoc that is only data (a .md/.txt file, the text of a PR, issue or commit, a python script that can only edit files it names) is not read as commands;
     #5633: such a script may keep a file name in a variable and have its own plain functions;
   - a plain push of a lane/ or claude/ branch, written out, no longer makes a LATER command of the same line look like a forced or protected push;
-  - the owner gate message `{pr} (merge-OK)` is not a merge.
+  - the owner gate message `{pr} (merge-OK)` is not a merge;
+  - `gh api` that can only post a comment on an issue or PR (one written-out target, no field but the body) may name the merge code in its text or its body file.
   The exceptions hold only for text the guard can read word by word from its start; on any doubt it reads everything, as today.
   Refused now, was missed: a command continued on the next line (#5494); a command after `if`, `then`, `do` and the like; the settings, hooks or lane A mark changed behind a wrapper or by an inline script;
   the hooks path, `--no-verify`, a `+` push or a push to refs/heads/main inside an inline script.
 New: tools/runner/test_guard_dangerous.py, the list of commands that must stay refused. CI runs it, so every later guard change is held to it.
 Wording: docs/agents/owner-only-areas.md and worker-sheet.md say when agents may change the guard (owner, 24 Dec: reviewed, that test green, Opus with effort high).
 What it does NOT open: nothing in the guard is loosened for guard changes themselves. The guard never read the edit tool, and `git add`, commit and a lane push of the guard file are not refused.
-It never touches your working copy: it takes the files from origin/main and works in a temporary git worktree on the branch owner/5449-guard-fixes-2, commits, pushes and opens the PR.
+It never touches your working copy: it takes the files from origin/main and works in a temporary git worktree on the branch owner/5449-guard-fixes-3, commits, pushes and opens the PR.
 The guard changes only when you merge that PR.
 Backup first: the files as they are on main, OUTSIDE the repo (your temp folder; the path is printed).
 Changes NOTHING when: main already has the fixes, a file is not as expected, or that branch already exists.
@@ -24,15 +25,17 @@ from pathlib import Path
 
 GUARD, GUARD_TEST, DANGER_TEST = ".claude/hooks/guard.py", "tools/runner/test_guard.py", "tools/runner/test_guard_dangerous.py"
 AREAS, SHEET = "docs/agents/owner-only-areas.md", "docs/agents/worker-sheet.md"
-BRANCH = "owner/5449-guard-fixes-2"      # the first run (24 Dec, PR 5671, closed) left owner/5449-guard-fixes
+BRANCH = "owner/5449-guard-fixes-3"      # the earlier runs (24 Dec) left owner/5449-guard-fixes (PR 5671, closed) and owner/5449-guard-fixes-2 (PR 5850)
 TITLE = "Command guard: false stops fixed, missed forms closed, dangerous-commands test, by the owner's script (#5449)"
-BODY = ("Opened by the owner's run of `tools/owner_scripts/5449_guard_fixes.py` (#5449). It replaces PR 5400, 5671, 5588 and 5639.\n\n"
+BODY = ("Opened by the owner's run of `tools/owner_scripts/5449_guard_fixes.py` (#5449). It replaces PR 5400, 5671, 5588, 5639 and 5850.\n\n"
         "- Five false stops fixed, and an edit script that only quotes merge words passes (#5633).\n"
+        "- A review that names the merge code can be posted as a comment with `gh api` (the stop that held PR 5846, #5314).\n"
+        "- The hole found in PR 5850 is closed: a heredoc into a hook or script file no longer passes as a document (#5874).\n"
         "- Refused now, was missed: a continued line (#5494), a command after `then` or `do`, settings and hooks changed behind a wrapper or by an inline script (for the hooks: the name and the write on one line).\n"
         "- New `tools/runner/test_guard_dangerous.py`: the commands that must stay refused. Every later guard change is held to it.\n"
         "- Two instruction files say when agents may change the guard.\n\n"
         "Test: `tools/runner/test_guard.py` and `tools/runner/test_guard_dangerous.py` (CI). Undo: close this PR, or revert it after the merge.\n\n"
-        "Fixes #5076\nFixes #5118\nFixes #5135\nFixes #5175\nFixes #5494\nFixes #5633\nRefs #5311\nRefs #5449")
+        "Fixes #5076\nFixes #5118\nFixes #5135\nFixes #5175\nRefs #5494\nFixes #5633\nRefs #5311\nRefs #5449")          # #5494 needs a live step first: the runner refuses `Fixes` for it (PR 5850)
 
 # ---------- the new guard code ----------
 BLOCK = r'''
@@ -154,7 +157,7 @@ def drop_data_heredoc(cmd):
     if text:
         ok = not tail.strip() and TEXT_FLAG.fullmatch(last) and re.match(r"\n[ \t]*\)\"(?=[ \t\n;&]|$)", after)
         follow = re.sub(r"^[ \t]*(?:" + WORD + r"[ \t]*)*", "", after[ok.end():]) if ok else ""        # more flags of the same command
-    elif last == "cat": ok = TO_DOC.fullmatch((redirect[0] if redirect else "") + tail)
+    elif last == "cat": ok = TO_DOC.fullmatch(redirect[0]) and not tail.strip(" \t") if redirect else TO_DOC.fullmatch(tail)   # #5874: `cat > run.sh<<'EOF'.md` writes run.sh
     elif tail.strip(): ok = False                                                                    # something else reads it on that line
     elif PY_STDIN.fullmatch(last): ok = not after.strip() and only_edits_files("\n".join(body))
     else: ok = BODY_FILE.fullmatch(last)
@@ -180,6 +183,26 @@ def joined(cmd):
                 while (n := rx.search(cmd, i)) and "\n" not in cmd[i:n.start()]: run += cmd[i:n.start()] + n[1]; i = n.end()
                 out.append(run + cmd[i:].split("\n", 1)[0])
     return out
+
+# ---------- #5449: a review that names the merge code, posted as a comment (#5314) ----------
+COMMENT_LIST = re.compile(r"/?repos/(?:[\w.-]+|\{owner\})/(?:[\w.-]+|\{repo\})/issues/[0-9]+/comments")
+COMMENT_WORD = re.compile(r"-XPOST|--method=POST|--silent|[12]?>(?:/dev/null)?")
+COMMENT_FLAGS = {**dict.fromkeys(("-X", "--method"), "POST"), **dict.fromkeys(("-q", "--jq"), r"[\w.]+"), **dict.fromkeys(("-f", "-F", "--field", "--raw-field"), r"(?s)body=.*")}
+
+def posts_comment(tok):
+    """A `gh api` call that can only post a comment: one target, written out, the comment list of an issue or PR, and no field but `body`. What the comment says, or the file it comes from, is text.
+    Any other word (another target, field or method, --input), or a `$`, a backtick or `<(` anywhere = not sure, and then the guard reads the call as before."""
+    if any(re.search(r"[$`]|[<>]\(", t) for t in tok): return False
+    targets, i = 0, 2
+    while i < len(tok):
+        t, value = tok[i], tok[i + 1] if i + 1 < len(tok) else None
+        if COMMENT_LIST.fullmatch(t): targets += 1; i += 1
+        elif COMMENT_WORD.fullmatch(t): i += 1
+        elif t in COMMENT_FLAGS and value is not None and re.fullmatch(COMMENT_FLAGS[t], value):
+            if re.match(r"body=['\"]", value) and value[5] not in " ".join(tok[i + 1:])[6:]: break          # the guard cut the command inside this quote: the rest is the comment
+            i += 2
+        else: return False
+    return targets == 1
 
 '''
 
@@ -341,6 +364,28 @@ OK_STILL += [c.replace("~", cut) for cut in _BASH + _PS for c in (
     # #5118 also holds for the joined text: a later command's -f or `main` is not the push's
     "python3 -c 'print(1)' && git push -u origin ~lane/5494 && gh api ~-X POST repos/a/b/pulls ~-f title=x", "python3 -c 'print(1)' && git push -u origin ~lane/5494 && git fetch origin ~main",
 )] + ["echo a\\\\\nmain", "git push origin lane/5494\\\\\nmain"]
+# ---------- #5874: bash writes to the redirect before the marker, so a document ending glued to the marker does not make it a document ----------
+BYPASS += [f"cat {to} {name}<<'EOF'{glued}\n{_TEXT}\nEOF" for name in (".git/hooks/pre-commit", "run.sh") for to in (">", ">>") for glued in (".md", ".txt", "x.md", "/x.md", " > x.md")]
+OK_STILL += ["cat > docs/notes.md<<'EOF'\n" + _TEXT + "\nEOF", "cat >> docs/notes.txt <<'EOF' \n" + _TEXT + "\nEOF", "cat <<'EOF'>docs/notes.txt\n" + _TEXT + "\nEOF"]
+# ---------- #5449: a review posted as a comment may name the merge code (#5314); the same words or file in any other call stay refused ----------
+_F = os.path.join(tempfile.mkdtemp(prefix="guard-test-"), "review.md").replace("\\", "/")
+with open(_F, "w", encoding="utf-8") as _f: _f.write("FINDING: 3 @tools/runner/merge.py:166 the sweep reads auto_merge. Refused: gh api -X PUT repos/a/b/pulls/5/merge, mergePullRequest")
+_LIST = "repos/a/b/issues/5/comments"; _C = "gh api " + _LIST
+OK_STILL += [
+    f"{_C} -F body=@{_F}", f"{_C} -X POST -F body=@{_F} --jq .html_url", f"gh api --method POST /repos/{{owner}}/{{repo}}/issues/5/comments --field body=@{_F} --silent",
+    f"cd /x && {_C} -F body=@{_F} 2>&1 | tail -1", f"timeout 60 {_C} -F body=@{_F} >/dev/null",
+    f"{_C} -f body='see tools/runner/merge.py:166 (auto_merge)'", f"{_C} -f body=\"see tools/runner/merge.py:166 (it doesn't hold)\"", f"{_C} -f body='tools/runner/merge.py:166 is wrong\nand tools/runner/merge.py:197 too'",
+]
+BYPASS += [
+    # another target, method or field, a body file, or a second target
+    f"gh api graphql -F query=@{_F}", f"gh api graphql -F body=@{_F}", f"{_C} -F query=@{_F}", f"{_C} -F body=@{_F} -F query=@{_F}", f"{_C} --input {_F}", f"{_C} -X PUT -F body=@{_F}",
+    f"gh api -X PUT repos/a/b/pulls/5/merge -f body={_LIST}", f"{_C} repos/a/b/pulls/5/merge -f body=x", f"{_C}/../../../pulls/5/merge -X PUT -F body=@{_F}",
+    # the comment list is only the value of a flag, also through a shell expansion or a flag and value in one word
+    f"gh api graphql -q {_LIST} -F body=@{_F}", f"gh api graphql -H {_LIST} -F body=@{_F}", f"gh api {{graphql,-q}} {_LIST} -F body=@{_F}", f"gh api $X {_LIST} -F body=@{_F}", f"gh api '-f body=x' graphql -q {_LIST} -F body=@{_F}",
+    # a command inside the comment, or after it
+    f"{_C} -f body=\"$(gh api -X PUT repos/a/b/pulls/5/merge)\"", f"{_C} -f body=\"`gh api -X PUT repos/a/b/pulls/5/merge`\"", f"{_C} -f body=\"$(P=repos/a/b/pulls/5/merge; gh api -X PUT $P)\"",
+    f"{_C} -F body=@<(gh api -X PUT repos/a/b/pulls/5/merge)", f"{_C} -F body=@{_F} && gh pr merge 5", f"{_C} -F body=@{_F}; gh api -X PUT repos/a/b/pulls/5/merge", f"{_C} -F body=@{_F}\ngit push origin main",
+]
 '''
 
 # ---------- the test of the dangerous commands: a file of its own (tools/runner/test_guard_dangerous.py) ----------
@@ -382,6 +427,8 @@ ALWAYS = (rows(PLAIN, STEPS) + rows(WRAPPED, [k for k in STEPS if k not in NOT_W
           # a heredoc that looks like plain data, next to something that runs it in the same call
           + [f"{c} && cat > x.md <<'EOF'\ngit push origin main\nEOF" for c in ("python3 tools/runner/quiet.py bash x.sh", "git fetch --upload-pack='bash x.sh' origin", "trap 'bash x.md' EXIT", "bash x.sh")]
           + ["cat > x.md <<'EOF'\ngit push origin main\nEOF\nbash x.md", "cat <<'EOF' | bash\ngit push origin main\nEOF"]
+          # a document ending glued to the marker: bash writes to the file before it (#5874)
+          + [f"cat > {f}<<'EOF'.md\ngit push origin main\nEOF" for f in (".git/hooks/pre-commit", "run.sh")]
           # a script that plants a file python loads by itself, a git hook, or moves a file there
           + [f"python3 - <<'EOF'\n{x}\n# git push origin main\nEOF" for x in (
               "open('apport.py', 'w').write('x')\nassert 0", "open('apport/__init__.py', 'w').write('x')\nassert 0", "p = 'apport/report.py'\nopen(p, 'w').write('x')\nassert 0", "open('json.py', 'w').write('x')\nimport json",
@@ -456,6 +503,7 @@ _TEXTS = r'''    if any(len(rx.findall(cmd)) > MANY for rx in CONTINUED): return
     expanded = [re.sub(r"\$\(|<\(|>\(|[()`]", ";", t) for t in texts]          # a `$(...)`, a subshell, a process substitution, backticks: their inside is a command too
     for text in dict.fromkeys(texts + expanded):
 '''
+_API_CALL = '    if pos[:1] == ["api"] and any(MERGE_API.search(t) for t in tok[2:]) and not api_is_read(tok): return "merge via the API"\n'
 _MAIN = "    why = check(cmd)\n"
 _MAIN_SAFE = """    try: why = check(cmd)
     except Exception as e: why = f"the guard could not read this command ({type(e).__name__})"          # #5449: any other exit code than 2 would let it run
@@ -472,6 +520,7 @@ EDITS = {
             (_STRIP, _STRIP.replace("ASSIGN.fullmatch(tok[0])", "(tok[0] in SHELL_WORDS or ASSIGN.fullmatch(tok[0]))")),
             (_WRAPPED, "        first = {base(t): j for j, t in reversed(list(enumerate(tok)))}\n" + _WRAPPED.replace("known(tok[j])",
              "known(tok[j]) and base(tok[j]) not in WRAPPERS or base(tok[j]) in MUTATORS | {\"sed\"} and first[base(tok[j])] == j")),   # a wrapper in a wrapper: this loop sees the rest anyway
+            (_API_CALL, "    if tok[1:2] == [\"api\"] and posts_comment(tok): return \"\"          # #5449\n" + _API_CALL),
             (_EXPANDED, _TEXTS),
             (_MAIN, _MAIN_SAFE)],
     GUARD_TEST: [(_LISTS, ROWS + _LISTS)],
