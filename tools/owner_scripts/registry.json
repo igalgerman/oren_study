@@ -714,6 +714,15 @@
    "note": "#5755: sets up the Codex user on the server, run once as root over ssh (its to-do card has the command; --check, --undo); not run by agents or by owner_run"
   },
   {
+   "id": "6183",
+   "file": "6183_agy_server.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-26T09:20:00Z",
+   "note": "#6183: sets up the Antigravity CLI on the server under its own user and logs it in, run as root over ssh (its to-do card has the command; --check, --undo); not run by agents or by owner_run"
+  },
+  {
    "id": "6177",
    "file": "6177_role_switch.py",
    "status": "standing",
