@@ -47,6 +47,17 @@ r = tmp(); P.note_block("claude", "online", "outage", "x", r, NOW)
 got, r, said, *_ = go((1, "RESULT: FAILED another Codex run is going: one at a time"), runs=r)
 check("wait" in got and not said and {x["name"]: x["state"] for x in P.view(ON, r, NOW, USE)["rows"]}["codex"] == "working", "busy with another task is no alarm and no block on the panel")
 
+# #6177: the owner put the worker step on Codex: Claude's pick moves to its one slot, Claude takes the next one
+def _6177(value, *labels):
+    c, r, two = {**ON, "role_routing": {**ON["role_routing"], "worker": value}}, tmp(), [{"number": n, "labels": ["ready-for-agent", *OPUS, *labels], "title": "t"} for n in (5, 6)]
+    first = lambda issues, g: [(i, "remote") for i in issues if "ready-for-agent" in i["labels"] and "in-progress" not in i["labels"]][:1]
+    got = X.pass_pick(two, first(two, {}), {"stop": False, "week_pct": 30, "lanes": 1}, "", c, first, r, NOW, USE)
+    return [i["number"] for i, _ in got], sorted(X.extras(r))
+check(_6177("codex") == ([6, 5], [5]) and _6177("codex:sol:high") == ([6, 5], [5]), f"worker = codex: Codex has the first task, Claude the next: {_6177('codex')}")
+check(_6177("router") == ([5, 6], [6]), f"worker = router: as before, Claude's pick stays: {_6177('router')}")
+check(_6177("codex", "provider:claude")[0][0] == 5, "a task that is for Claude stays with Claude")
+check("P.routed(" in (HERE / "codex_task.py").read_text(encoding="utf-8").split("self.standing =")[1].split("\n")[0], "a start by the row codex is a standing start too")
+
 # the pass, off and with Claude stopped (#5061)
 def iss(n, *l): return {"number": n, "author": {"login": "igalgerman"}, "labels": ["ready-for-agent", *(l or OPUS)], "title": "t", "body": "## Acceptance\n1. it works", "createdAt": f"2026-01-01T00:00:{n:02d}Z"}
 I = [iss(5)]
@@ -226,6 +237,9 @@ f = jfake(text="TEST: PASS\n"); X.test(f, 9, 77, "T3"); check(runs6()[0][4] == "
 f = jfake(say=(1, "RESULT: FAILED a tester run needs on this machine: browser (codex_launch.py tools)")); check(X.test(f, 9, 77, "T2") is None and not P.state(f.RUNS).get("blocks"), "no browser: Claude tests, Codex stays free for work")
 f = jfake(C); check(X.test(f, 9, 77, "T2") is None and not runs6(), "switched off: Claude tests")
 f = jfake(unsafe=["sandbox closes the rest"]); none("a hard stop does not hold (#6182)", f); check(len(f.told) == 1 and "sandbox closes the rest" in f.told[0], f"one alarm: {f.told}")
+def row6(v): return {**ON, "role_routing": {**ON["role_routing"], "reviewer": v}}
+for v in ("claude:opus", "claude"): none(f"#6177 the owner's row {v}", jfake(row6(v)))
+f = jfake(row6("codex"), text="ok\nVERDICT: PASS\n"); check(X.review(f, 9, 77, HEAD6, "", MED, JR.append) is not None and len(runs6()) == 1, f"#6177 a row that names Codex: Codex reviews: {JR}")
 X.codex_judge, X.HN.unsafe = real_judge, real_unsafe
 # the runner really asks: both places where a review PASS goes to a tester, and the review round
 src = (HERE / "runner.py").read_text(encoding="utf-8")

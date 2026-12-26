@@ -228,7 +228,9 @@ class Setup:
             self.say(what); return
         rc, out = self.as_factory([*script, "--check"])
         if rc != 0: raise Failed("the router switch (5061) refused: " + (out.strip().splitlines() or ["no output"])[-1])
-        if "Already done" in out: return
+        if "Already done" in out:
+            if "owner's own file" in out: self.say(out.strip().splitlines()[-1] + " The steps: 6177_role_switch.py.")
+            return
         self.say(what)
         if self.check: return
         rc, out = self.as_factory(script)

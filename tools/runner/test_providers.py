@@ -48,6 +48,9 @@ check(who(P.pick(C2, "reviewer", [], {}, USE, NOW, avoid="claude"))[0] == "claud
 check(who(pk([], role="reviewer", avoid="claude")) == ("codex", "local", "astra", "low") and who(pk([], role="tester", skip=["claude"]))[0] == "codex", "#6174: Codex can review (Astra only) and test")
 for floor, want in ((91.63, "astra.medium"), (86.35, "sol.medium"), (99, None)):
     e = pk([], role="tester", skip=["claude"], floor=floor); check((e and f"{e['model']}.{e['effort']}") == want, f"#6174 floor {floor}: never a lower grade than the one it replaces: {e}")
+mine = {**C, "role_routing": {**(C.get("role_routing") or {}), "tester": "codex:sol"}}
+for floor, want in ((86.35, "sol"), (91.63, "astra")):
+    e = P.pick(mine, "tester", [], {}, USE, NOW, skip=["claude"], floor=floor); check(bool(e) and e["model"] == want, f"#6177 + #6174: the owner's row never goes under the floor: {e}")
 C2 = C
 check(P.pick(C2, "reviewer", ["model:opus"], {}, USE, NOW, avoid="claude")["provider"] == "codex" and P.pick(C2, "reviewer", ["model:opus"], {}, USE, NOW, avoid="codex")["provider"] == "claude", "a reviewer prefers a provider other than the implementer's")
 

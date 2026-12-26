@@ -44,12 +44,16 @@ def owners_words(text):
     t = str(text).lstrip()
     return bool(handoff.OWNER_RE.match(t)) and not handoff.ALARM_OWNER_RE.match(t)
 
+def _typed(r):
+    """#6177: an inspector on Codex: nothing wakes it when a background wait ends, so its lines are typed."""
+    import codex_role; return codex_role.on_codex("inspector", r)
+
 def hold(to, text, runs=None, now=None):
     """-> True when the line was queued (do not type it). Any error -> False: typed is better than lost."""
     try:
         t = str(text); r = _runs(runs)
         if runs and Path(runs).resolve() == (HERE / ".runs").resolve(): r = _runs()      # a sender in a git worktree: the queue of the main checkout (msg.shared_runs, #4026)
-        if to != "inspector" or t.startswith("/") or owners_words(t) or not (r / READER).exists(): return False
+        if to != "inspector" or t.startswith("/") or owners_words(t) or not (r / READER).exists() or _typed(r): return False
         with _locked(r):
             base, data = _load(r)
             if _pos(r) > base + len(data):      # repaired before the log grows past it and the lines below it count as read
@@ -145,7 +149,7 @@ def stale(runs=None, now=None):
     """True: a reader exists and the oldest queued line is unread for STALE_S, so nothing sent to the inspector reaches it. Never raises."""
     try:
         r = _runs(runs); recs, _ = _unread(r); now = time.time() if now is None else now
-        return bool(recs) and (r / READER).exists() and now - recs[0].get("ts", now) >= STALE_S
+        return bool(recs) and (r / READER).exists() and not _typed(r) and now - recs[0].get("ts", now) >= STALE_S
     except Exception: return False
 
 def tick(runs, alarm, now=None):
