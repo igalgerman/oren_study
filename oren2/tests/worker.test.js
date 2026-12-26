@@ -280,6 +280,49 @@ const path = require('path');
     answer = () => ({ ok: false, status: 0, type: 'opaqueredirect', text: async () => 'moved' });   // a navigation's redirect is no error
     ok('sw: a redirect is passed on, not replaced by the saved copy', await get('/') === '0 moved');
   }
+  // #6122 the worker on a device with a saved-clips cache: a page of its own per case, a cache that keeps its order, a put that can be refused (storage full)
+  {
+    const PG = 'oren-page-v1', AU = 'oren-audio-v2', clip = i => 'https://oren.test/api/tts?t=s' + i;
+    const device = ({ full = false, saved = [], net } = {}) => {
+      const S = { [PG]: new Map(), [AU]: new Map(saved.map(u => [u, new Response('old')])) }, H6 = {}, shown = [], opened = [], late = [], gone = [];
+      const open = async n => ({ match: async k => { const r = S[n].get(k.url || k); return r && r.clone(); }, keys: async () => [...S[n].keys()].map(url => ({ url })),
+        delete: async k => { const u = k.url || k; gone.push(u); return S[n].delete(u); },
+        put: async (k, r) => { await null; if (full) throw new DOMException('full', 'QuotaExceededError'); const u = k.url || k; S[n].delete(u); S[n].set(u, r); } });
+      const me = { addEventListener: (n, fn) => { H6[n] = fn; }, skipWaiting() {}, clients: { matchAll: async () => [], openWindow: async u => { opened.push(u); } },
+        registration: { pushManager: { getSubscription: async () => ({ endpoint: 'https://fcm.googleapis.com/x' }) }, showNotification: async (title, o) => { shown.push({ title, ...o }); } } };
+      new Function('self', 'location', 'caches', 'fetch', swt)(me, new URL('https://oren.test/'), { open }, net);
+      const fire = async (n, ev) => { let p; H6[n]({ ...ev, respondWith: x => { p = x; }, waitUntil: x => { late.push(x); } }); const r = await p; for (let i = 0; i < late.length; i++) await late[i]; return r; };
+      return { S, fire, shown, opened, gone, audio: S[AU], page: S[PG] };
+    };
+    const load = async (saved, list, net) => { const said = [], d = device({ saved, net: net || (async () => new Response('new')) });
+      await d.fire('message', { data: { type: 'prefetch', urls: list }, source: { postMessage: m => said.push(m) } }); return { ...d, last: said[said.length - 1] }; };
+    const all = Array.from({ length: 2000 }, (_, i) => clip(i)), rel = u => u.slice('https://oren.test'.length);
+    { const r = await load(all.slice(0, 1500), all.map(rel));
+      ok('#6122 voices: 2000 clips, 1500 saved: none of the saved is deleted', r.audio.size === 1500 && !r.gone.length && all.slice(0, 1500).every(u => r.audio.has(u)), r.audio.size + ' left, ' + r.gone.length + ' deleted');
+      ok('#6122 voices: the number shown is the clips in the cache', r.last.left === 0 && r.last.ok === 1500, JSON.stringify(r.last)); }
+    { const r = await load(all.slice(0, 1400), all.map(rel));
+      ok('#6122 voices: room for 100 more: exactly those are added, the number is right', r.audio.size === 1500 && !r.gone.length && r.last.ok === 1500, r.audio.size + ' ' + JSON.stringify(r.last)); }
+    { const old = Array.from({ length: 1447 }, (_, i) => clip('old' + i)), mine = all.slice(0, 50), r = await load([...mine, ...old], all.slice(0, 200).map(rel));
+      ok('#6122 voices: clips no longer in the list make room, oldest first; the ones in the list stay', r.audio.size === 1500 && all.slice(0, 200).every(u => r.audio.has(u)) && r.gone.length === 147 && r.gone[0] === old[0] && r.last.ok === 1500, r.audio.size + ' ' + r.gone.length); }
+    { const r = await load(all.slice(0, 10), all.slice(0, 30).map(rel), async u => new Response('x', { status: u === clip(12) ? 404 : 200 }));
+      ok('#6122 voices: a clip the server does not have is not counted as saved', r.audio.size === 29 && r.last.ok === 29 && r.last.fail === 1, JSON.stringify(r.last)); }
+    // storage full: the cache refuses every write
+    { const d = device({ full: true, saved: [clip(1)], net: async u => new Response('net ' + new URL(u.url || u).pathname) }); d.page.set('/', new Response('old page'));
+      const get = async u => { const r = await d.fire('fetch', { request: new Request('https://oren.test' + u) }).catch(e => new Response(String(e), { status: 599 })); return r.status + ' ' + await r.text(); };
+      ok('#6122 storage full: the page is the new one from the network, not the old copy', await get('/') === '200 net /', await get('/'));
+      ok('#6122 storage full: a clip that was downloaded plays', await get('/api/tts?t=new') === '200 net /api/tts', await get('/api/tts?t=new'));
+      ok('#6122 storage full: a sound file plays too', await get('/sfx/tap.mp3') === '200 net /sfx/tap.mp3', await get('/sfx/tap.mp3')); }
+    // the parent's phone: a push with nothing found (or no network) = a neutral line that opens the game, never the console address
+    for (const [n, net] of [['nothing waits', async () => new Response('{}')], ['no network', async () => { throw new Error('offline'); }]]) {
+      const d = device({ net }); await d.fire('push', {}); const s = d.shown[0] || {};
+      await d.fire('notificationclick', { notification: { close() {}, data: s.data } });
+      ok('#6122 fallback notice (' + n + '): one line, opens the game', d.shown.length === 1 && d.opened.join() === '/' && !/console|קונסולה/.test(JSON.stringify(s)), JSON.stringify([s, d.opened])); }
+    { const d = device({}); await d.fire('notificationclick', { notification: { close() {}, data: { url: '/console' } } });
+      ok('#6122 a notice from the old worker still on the phone opens the game too', d.opened.join() === '/', d.opened.join()); }
+    { const d = device({ net: async () => new Response(JSON.stringify({ i: 'r9', x: 'why', t: 'T', a: ['a', 'b', 'c'] })) }); await d.fire('push', {});
+      await d.fire('notificationclick', { action: 'lock', notification: { close() {}, data: d.shown[0].data } });
+      ok('#6122 a waiting lock request still shows itself and opens its action', d.shown[0].tag === 'lock-request' && d.shown[0].actions.length === 3 && d.opened.join() === '/?lq=lock&i=r9', d.opened.join()); }
+  }
   // D1 storage (#71): writes go to D1 only, reads fall back to KV and copy lazily
   {
     globalThis.fetch = async (u, o) => { const b = JSON.parse(o.body); calls.push(b); return new Response(JSON.stringify({ audioContent: Buffer.from('MP3' + b.input.text).toString('base64') })); };
@@ -456,6 +499,18 @@ const path = require('path');
     ok('#3733 no database (a preview) = still redirects and answers', (await loc('/console', { ...env })) === '302 ' + NEW + '/console' && (await h('/api/console/now', {}, { ...env })).status === 410);
     ok('#3733 a failing database never breaks the answer', (await h('/api/console/now', {}, { ...env, DB: { prepare: () => { throw new Error('d1 down'); } } })).status === 410); }
   globalThis.fetch = realFetch;
+  // #6052 the listening page when the voice routes ask for the parent key: one short Hebrew line, never a bare error object
+  { const fs = require('fs'), os = require('os'), src = fs.readFileSync(path.join(L.ROOT, 'cf', 'dist', '_worker.js'), 'utf8'), at = 'async function tts(req,env,u){';
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'w6052-')), file = path.join(dir, 'w.mjs');   // the built worker with its voice routes closed
+    fs.writeFileSync(file, src.replace(at, at + "if(req.headers.get('x-admin-key')!=='sekret')return J({error:'unauthorized'},401);"));
+    const shut = await import(require('url').pathToFileURL(file).href), e = { ...env, GOOGLE_TTS_KEY: 'k' }, g = (w, u, o) => w.default.fetch(new Request('https://oren.test' + u, o), e);
+    const r = await g(shut, '/api/tts/listen'), t = await r.text(), body = t.replace(/<title>.*?<\/title>|<style>.*?<\/style>|<[^>]+>/g, '').trim();
+    ok('#6052 listening page without the key: one short Hebrew line how to open it, still 401', src.split(at).length === 2 && r.status === 401 && /text\/html/.test(r.headers.get('content-type')) && r.headers.get('cache-control') === 'no-store' && /מפתח ההורה/.test(body) && body.includes('?key=') && body.length < 100 && !/error|unauthorized|\n/.test(body), r.status + ' ' + body);
+    ok('#6052 with the key the page opens', /טוען/.test(await (await g(shut, '/api/tts/listen', { headers: { 'x-admin-key': 'sekret' } })).text()));
+    const d = await g(shut, '/api/tts/listen/data'), q = await g(shut, '/api/tts/listen', { method: 'POST', body: '{}' });
+    ok('#6052 the other routes keep their json answer', d.status === 401 && (await d.json()).error === 'unauthorized' && q.status === 401 && (await q.json()).error === 'unauthorized');
+    const now = await g(m, '/api/tts/listen'), nt = await now.text();   // the worker as it is: the page (open) or the line (closed), never an error object
+    ok('#6052 the built worker answers the listening page with a Hebrew page', /text\/html/.test(now.headers.get('content-type')) && (now.status === 200 ? /טוען/ : /מפתח ההורה/).test(nt), now.status); }
   // #1727 the parent's lock-request push: subscribe / unsubscribe / ask / pending (KV only; no VAPID secrets = nothing is sent)
   { const fam = 'f1'.repeat(16), ep = 'https://fcm.googleapis.com/fcm/send/abcdef123456', post = (p, b) => f('/api/pp/' + fam + '/' + p, { method: 'POST', body: JSON.stringify(b) });
     ok('#1727 key: null while the VAPID secrets are not set', (await (await f('/api/pp/key')).json()).key === null);
@@ -464,7 +519,7 @@ const path = require('path');
     const a1 = await (await post('ask', { i: 'r1', x: '15 דק׳ ארקייד' })).json();
     ok('#1727 ask is stored (no secrets: nothing sent), the same id twice is a no-op', a1.ok && a1.sent === 0 && (await (await post('ask', { i: 'r1', x: 'x' })).json()).dup === 1);
     const pd = await (await f('/api/pp/pending?ep=' + encodeURIComponent(ep))).json(); ok('#1727 the service worker\'s question gets the waiting request', pd.i === 'r1' && pd.x === '15 דק׳ ארקייד', JSON.stringify(pd));
-    ok('#1727 a request older than 2 hours is not pending', await (async () => { const k = [...kv.keys()].find(k => k.startsWith('pp:')); const o = JSON.parse(kv.get(k)); o.req.at -= 3 * 3600e3; kv.set(k, JSON.stringify(o)); return JSON.stringify(await (await f('/api/pp/pending?ep=' + encodeURIComponent(ep))).json()) === '{}'; })());
+    ok('#1727 a request older than 2 hours is not pending', await (async () => { const k = [...kv.keys()].find(k => k.startsWith('ppreq:')); const o = JSON.parse(kv.get(k)); o.at -= 3 * 3600e3; kv.set(k, JSON.stringify(o)); return JSON.stringify(await (await f('/api/pp/pending?ep=' + encodeURIComponent(ep))).json()) === '{}'; })());
     ok('#1727 bad ask / bad id are refused', (await post('ask', { i: '', x: '' })).status === 400 && (await f('/api/pp/zz/ask', { method: 'POST', body: '{}' })).status === 404);
     ok('#1727 unsubscribe removes it: nothing pending for that endpoint any more', (await (await post('unsub', { endpoint: ep })).json()).n === 0 && JSON.stringify(await (await f('/api/pp/pending?ep=' + encodeURIComponent(ep))).json()) === '{}'); }
   // #1069 G6 the weekly game-health page: PUT (parent key only) + GET (key or cookie; read token ok), json, stale, pruning, Hebrew RTL page (fixture data only)

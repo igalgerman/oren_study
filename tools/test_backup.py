@@ -152,7 +152,17 @@ got = look(f"{KID} was here")
 assert set(listed) <= got and not set(unlisted) & got, got                # a listed file with the name is packed; an unlisted one stays out
 assert not set(listed) & look(f"{KID}: ghp_{'x' * 30}"), "a listed file with a secret shape stays out"
 assert not set(listed) & look('{"k": "ans", "sid": "s1", "t": 1}'), "play data in a listed file stays out"
-queue.unlink(); ok.ok("size")                                             # no queue yet: the backup still works
+queue.unlink()
+ok.settings(places={**ok.places, "executor_queue": queue})
+without_queue = ok.dir / "without-queue.backup"
+rc, out, err = ok.run("make", without_queue)
+assert rc == 0 and "executor_queue: missing file, skipped" in err, (rc, out, err)
+assert "executor_queue" not in packed(ok, without_queue)
+
+ok.settings(places={**ok.places, "public_key": ok.dir / "old-key.pub"})
+rc, out, err = ok.run("size")
+assert rc == 0 and "ignoring public_key under [pack]" in err, (rc, out, err)
+
 
 # 3. size: file count and size, nothing written
 before = tree(pc.dir); out = pc.ok("size")
@@ -270,7 +280,7 @@ was = (bare.home / "backup.pub").read_bytes(); put(bare.home / "backup.pub", "ju
 # 8. the example settings file is valid and names every group of the list
 import tomllib
 ex = tomllib.loads((TOOL.parent / "backup.example.toml").read_text(encoding="utf-8"))
-assert set(ex["pack"]) == {"runs", "private", "config", "handoff", "reports", "executor_queue", "claude"}, ex
+assert set(ex["pack"]) == {"runs", "private", "config", "handoff", "reports", "claude"}, ex
 said = "".join("".join(OUTPUTS).split()); assert not [x for x in lines if x in said], "the private key was printed"
 
 print("test_backup: ok")

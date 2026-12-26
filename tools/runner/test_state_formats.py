@@ -161,6 +161,10 @@ def _harden():
                    state=RUNS / "harden_watch.json", now=NOW) == 0
     assert sent == [], sent
 
+def _worker_place(check):
+    """#5325: where a worker runs, who ordered it, and the last look at its tab."""
+    def run(): assert check(m("worker_place"), lambda me: {"this_machine": me, "machines": {"pc": {}, "server": {}}})
+    return run
 def _placement():
     """#5323: `split` keeps settings that broke from looking like one machine, and `alarmed` keeps a told fault quiet."""
     P = m("placement"); old, sent = P.local_error, []; P.local_error = lambda: "torn"
@@ -302,6 +306,10 @@ STATE_FILES = {
     "control_sessions.json": _ctl_sessions,
     "moved_away.json": lambda: m("freeze").moved(RUNS) == "server" or 1 / 0,      # #5326
     "placement.json": _placement,      # #5323
+    "owner_task_places.json": _worker_place(lambda W, on: W.place(5, RUNS, on("pc")) == "server"),      # #5325
+    "owner_task_homes.json": _worker_place(lambda W, on: W.home(5, RUNS, on("server")) == "pc"),
+    "owner_task_moves.json": _worker_place(lambda W, on: W._entry(W.MOVES, 5, RUNS)["progress"] == "step 1 done"),
+    "owner_task_looks.json": _worker_place(lambda W, on: W.looks(RUNS, NOW)["server"]["tabs"]["owner-task-5"]["window"]["done"] and W.looks(RUNS, NOW + 900)["server"]["tabs"] is None),
     "freeze_spans.json": lambda: m("freeze").frozen_seconds(RUNS, 0, NOW),
     "freeze.json": _usage_mon("freeze.json"),
     "plan.json": _usage_mon("plan.json"),
@@ -480,6 +488,7 @@ OTHER["spam_dropped.jsonl"] = "#4162: append-only log of dropped messages; reade
 OTHER["close_by_symptom.json"] = "#3338: {reopened: {ticket: epoch}}, read with a {} default; a missing or bad file means the count shows 0 and a still-there fix may be reopened once more"
 OTHER["fable_guard_cache.json"] = "#4803: {issue: {at, issue}} gh reads of the Fable guard, read with a {} default and dropped after 10 min; a missing or bad file means one more gh read"
 OTHER["cloud.json"] = OTHER["questions.json"] = OTHER["windows.json"] = "#5327: what the other machine's commands said, sent to the PC's lanes pane (switch.op_view, away_view.py) and rewritten every minute; the pane reads each in a try, a missing or bad file shows 'unavailable' until the next round"
+OTHER["show_sessions.json"] = "#5303: the server's show_sessions setting, sent to the PC (switch.op_view, away_view.py) and rewritten every minute; window.sound reads it in a try, a missing or bad file means no sound"
 def _other(reason, names): OTHER.update({n: reason for n in names.split()})
 _other("append-only log (a line per event; readers skip a bad line)",
        "actions.jsonl slack_delivery.jsonl audit.jsonl churn.jsonl credit_review_ledger.jsonl dot_ops.jsonl doublework.jsonl eta.jsonl events.jsonl headless_starts.jsonl "

@@ -870,19 +870,9 @@ def handoff_tick(ts):
         locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False, **kw: recover.refresh_role(R, role, force=force, nowait=True, **kw), pending=lambda: recover.pending_roles(R.RUNS / "handoff.json", time.time()), tell=tell_role, orch_alarm=lambda role, t: alarm("HANDOFF", role, t), tg=_tg,
         send=send_enter, handoff_now=lambda role: recover.handoff_now_text(role, str(R.HERE / "handoff.py"), str(R.RUNS / "roles")),   # #1383
         log=logboth, state_file=R.RUNS / "handoff.json", mem=_handoff_mem))
-    now, known = time.time(), UE.known_prompts()      # #4839: owner-task workers: ONE progress-file notice at ~120k; #4964: then the restart fresh from the progress file
-    import owner_task as OT
-    def ot_restart(name, addr, issue):
-        row = R.hc_json("get", addr, "--json") or {}
-        row = row.get("terminal") if isinstance(row.get("terminal"), dict) else row
-        return OT.restart_tab(term_adapter.CMD, issue, row, _seam_run(60))
-    def ot_saved(issue):
-        try: return os.path.getmtime(OT.progress_path(issue))
-        except OSError: return None
-    status = {t.get("name"): t.get("status") for t in ts if t.get("state") == "live"}
-    handoff.owner_task_tick(dict(tabs=handoff.owner_task_tabs(ts), cfg=R.CFG, now=now, send=send_enter, log=logboth, state_file=R.RUNS / "handoff.json",
-        find=lambda name: handoff.find_transcript(name, {}, UE.projects_root(), mc, now, known, UE.classify),
-        restart=ot_restart, saved=ot_saved, status=lambda name: status.get(name), alarm=lambda t: _send_to("orchestrator", t)))      # #5015: a failed restart: ONE alarm, agents only
+    import owner_task as OT, worker_place
+    OT.context_pass(ts, time.time(), send_enter, logboth, lambda t: _send_to("orchestrator", t))      # #5015: a failed restart: ONE alarm, agents only
+    if _here("owner_tasks"): worker_place.look_all(R.RUNS, time.time())      # #5325: the workers on other machines (none: no call)
 
 def wakeup_tick(ts):
     """#1751: log the orchestrator wake-ups that ended with no tool call (wakeups.py); the daily usage line shows the last 24 h. Read-only."""
@@ -2964,13 +2954,10 @@ def owner_task_tick():
     import owner_task as OT, usage_monitor, usage_entities; importlib.reload(OT)
     ts = windows()
     live = {t["name"]: t for t in ts if t.get("state") == "live" and t.get("name")}
-    idf = R.RUNS / "owner_task_idle.json"      # #5200: {tab: idle since}, on disk so a watchdog restart does not start the clock again
-    try: saved = json.loads(idf.read_text(encoding="utf-8"))
-    except (OSError, ValueError): saved = {}
-    if not isinstance(saved, dict): saved = {}
-    idle = {n: saved.get(n, now) for n, t in live.items() if t.get("status") in ("idle", "done")} if ts else saved      # herdr unreadable: keep it
-    if idle != saved: idf.write_text(json.dumps(idle), encoding="utf-8")
-    terms = {n: {"status": t.get("status"), "idle_s": now - idle[n] if n in idle else 0} for n, t in live.items()} if ts and _here("owner_tasks") else None      # #5323: held by another machine: their tabs are not here, so nothing is said about them
+    held = _here("owner_tasks")
+    terms = OT.idle_terms(live, R.RUNS, now) if ts else None      # herdr unreadable: the idle clocks stay
+    if not held: terms = None      # #5323: held by another machine: their tabs are not here, so nothing is said about them
+    import worker_place as WP; looks = WP.looks(R.RUNS, now) if held else {}      # #5325: what the other machines said about our workers there
     import startup; gh = startup._cache()      # the shared fresh gh cache (None when stale: the last known workers stay)
     before = OT._load(R.RUNS).get("workers") or []
     ws = OT.mark_resumed(OT.workers_of(gh, R.RUNS)) if gh else before
@@ -2980,14 +2967,11 @@ def owner_task_tick():
     except (OSError, ValueError): usage = None
     try: ws = OT.mark_waiting(ws, asked_issues(OQ.open_list()))      # #3022: an open owner question = waiting for the owner, no idle alarm
     except Exception as e: log(f"owner_task asked: {e!r}")
-    al = OT.reconcile(ws, terms, now) if gh else []
-    ws = OT.mark_gone(ws, terms, before)      # #5068: after reconcile (its stale alarm stays): no screen shows a worker without a tab as running
-    if gh and terms:      # #2887: finished workers close their own tab (no PR, or `manual`: the runner never ends them)
-        def window(n):      # #5200: the worker's transcript: the owner talking, RESULT: DONE
-            import handoff, usage_entities as UE
-            tp = handoff.find_transcript(OT.term_name(n), {}, UE.projects_root(), R.CFG.get("main_checkout", str(R.ROOT)), now, UE.known_prompts(), UE.classify, window_s=86400)
-            return handoff.owner_window(tp, now, OT.KEEP_S)
-        try: OT.close_finished(ws, terms, _seam_run(30), term_adapter.CMD, time.strftime("%Y-%m-%d %H:%M"), window=window)
+    ws = OT.mark_away(ws, looks, now)
+    al = OT.reconcile(ws, terms, now, looks=looks) if gh else []
+    ws = OT.mark_gone(ws, terms, before, looks)      # #5068: after reconcile (its stale alarm stays): no screen shows a worker without a tab as running
+    if gh and (terms or looks):      # #2887: finished workers close their own tab (no PR, or `manual`: the runner never ends them)
+        try: OT.close_finished(ws, terms, _seam_run(30), term_adapter.CMD, time.strftime("%Y-%m-%d %H:%M"), window=lambda n: OT.window(n, now), looks=looks, close_away=lambda name, n: WP.close(name, n, R.RUNS))
         except Exception as e: log(f"owner_task close: {e!r}")
         try: orphan_alarm(ws, terms, R.RUNS, alarm)      # #4031: a finished owner-task tab outside the registry: close_finished never sees it (PC load); named ONCE
         except Exception as e: log(f"owner_task orphans: {e!r}")
@@ -3935,7 +3919,7 @@ def nocard_send(text):
     import nocard_fix
     said = nocard_fix.handle(text)
     R.ghcache._TICK.cancel = None      # #5300: past its step limit this step may run no command: the card reads stay cut off, the alarm itself must still go
-    alarm("WAITS-NO-CARD", "board", said)
+    if said: alarm("WAITS-NO-CARD", "board", said)      # #5953: '' = every card is held for the daily round
 
 def names_alarm_send(text):
     """#2413: issue/PR titles missing from the board snapshot for over 30 min: the normal alarm path (deduped)."""
