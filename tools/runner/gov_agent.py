@@ -207,7 +207,7 @@ def may_run(mem, now, c):
     """pure: the brakes on the agent's own cost: '' or why not now."""
     if now - max(mem.get("last_run") or 0, mem.get("last_start") or 0) < float(c["min_gap_min"]) * 60: return "too soon after the last run"      # last_start: a run that crashed still counts
     if len([t for t in mem.get("runs") or [] if now - t < 86400]) >= int(c["max_per_day"]): return "the daily number of runs is used"
-    if mem.get("running_since") and now - mem["running_since"] < 2 * float(c["timeout_s"]) + 60: return "a run is going on"
+    if mem.get("running_since") and now - mem["running_since"] < 2 * float(c["timeout_s"]) + 120: return "a run is going on"
     return ""
 
 def remember(mem, s, hits, now):

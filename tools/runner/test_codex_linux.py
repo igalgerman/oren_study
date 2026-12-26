@@ -3,7 +3,7 @@
 No user is made, no login stored, no Codex run: the one method that starts a process (LinuxSystem.popen) is replaced. It records the whole sudo
 command, answers what needs a second user itself, and runs the harmless rest (sh, cat, grep, a fake `codex` script) here in temp folders.
 Run: python3 tools/runner/test_codex_linux.py   (needs a POSIX system: on Windows it only says so)"""
-import json, os, shutil, subprocess, sys, tempfile, time
+import json, os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 
 if os.name == "nt": print("ok test_codex_linux (skipped: needs a POSIX system)"); sys.exit(0)
@@ -54,6 +54,7 @@ if a[0] == "sandbox":
     sys.exit(subprocess.run(cmd).returncode if not mode.get("sandbox_broken") else 1)
 if "exec" in a:
     ask = sys.stdin.read(); (here / "prompt.txt").write_text(ask)
+    (here / "files.txt").write_text("\n".join(sorted(str(p.relative_to(".")) for p in Path(".").rglob("*") if p.is_file())))
     if mode.get("hang"):
         subprocess.Popen(["sleep", "60"]); (here / "pid").write_text(str(os.getpid())); tokens(mode.get("pct", 14.0)); time.sleep(60)
     for rel, text in mode.get("write", {}).items(): Path(rel).parent.mkdir(parents=True, exist_ok=True); Path(rel).write_text(text)
@@ -61,8 +62,8 @@ if "exec" in a:
     for rel in mode.get("closed", []): os.chmod(rel, 0o600)
     for rel in mode.get("gone", []): os.unlink(rel)
     tokens(14.0)
-    for e in ({"type": "thread.started", "thread_id": "abc-123"}, {"type": "item.completed", "item": {"type": "agent_message", "text": "RESULT: DONE"}}, {"type": "turn.completed"}): print(json.dumps(e))
-    sys.exit(0)
+    for e in ({"type": "thread.started", "thread_id": "abc-123"}, {"type": "item.completed", "item": {"type": "agent_message", "text": mode.get("say", "RESULT: DONE")}}, {"type": mode.get("end", "turn.completed")}): print(json.dumps(e))
+    sys.exit(mode.get("rc", 0))
 sys.exit(2)
 ''')
 CODEX.chmod(0o755)
@@ -271,7 +272,51 @@ class Quota(Sys):      # the fake pkill -u: ends the one fake codex of this test
 Sys_, Sys = Sys, Quota; reading(12.0); t0 = time.time()
 rc, env = go(5, hang=True, pct=61.0)
 check(rc == 1 and env.said[-1].startswith("RESULT: LIMIT") and time.time() - t0 < 30 and not alive(int((WORK / "bin" / "pid").read_text())), f"the plan limit ends a run in the middle: {env.said[-1]}")
-os.umask(umask)
+Sys = Sys_
+
+# ---------------------------------------------------------------- one model call (#6180): the harness's `ask`, its child process run here with this machine
+import contextlib, io
+import codex_call as CX, localcfg, providers as P
+rows = {"approver": "codex", "groomer": "codex", "checkers": "claude"}; real_load = localcfg.load
+localcfg.load = lambda *a: {**real_load(), "role_routing": {**real_load()["role_routing"], **rows}}
+TABLE = {"providers": {"codex": {"ids": {"astra": "gpt-9-astra"}}}}
+children = []
+def child(argv, input, timeout, **kw):
+    children.append((argv, timeout)); env, out = Env(), io.StringIO(); env.say = lambda t: print(t)
+    with contextlib.redirect_stdout(out): rc = CX.main([str(a) for a in argv[2:]], env=env, settings=settings(), prompt=input)
+    children[-1] += (env,); return subprocess.CompletedProcess(argv, rc, out.getvalue(), "")
+CX.RUN = child
+def call(prompt="is it fine?", needs="text", timeout=600, step="approver", cwd=None, **m):
+    mode(**m); reading(12.0); del children[:]; [(WORK / "bin" / f).unlink(missing_ok=True) for f in ("prompt.txt", "files.txt")]
+    return CX.ask(prompt, model="astra", effort="medium", needs=needs, timeout=timeout, cwd=cwd, c=TABLE, step=step, entity="t", private=False)
+def handed(f="files.txt"): p = WORK / "bin" / f; return p.read_text() if p.exists() else None
+def ran(): return [x["argv"] for x in seen() if "exec" in x["argv"]]
+
+got = call(say="It is fine.\nVERDICT: APPROVE\n\nRESULT: DONE\n")
+check(got == ("ok", "It is fine.\nVERDICT: APPROVE", 430, ""), f"a whole answer comes back without its end line, with its tokens (400 in, 20 out, 100 read from the cache at a tenth): {got}")
+a = ran()[0]; check(a[a.index("-m") + 1] == "gpt-9-astra" and "model_reasoning_effort=medium" in a and a[a.index("-s") + 1] == "workspace-write", f"the model of the table, the fences of every run: {a}")
+check("is it fine?" in handed("prompt.txt") and handed() == "" and not any("is it fine?" in str(x) for x in children[0][0]) and not any("is it fine?" in x for c in children[0][2].system.calls for x in c), "the prompt goes in on stdin only, the folder is empty")
+left = lambda: [f for f in folders() if f.startswith("call-")]
+check(left() == [] and any(c[-3:] == ["-KILL", "-u", USER] for c in children[0][2].system.calls) and os.umask(0o022) == 0o022, f"nothing is left of it: {left()}")
+check([(s[0], s[1], s[2]["step"], s[2]["harness"], s[2]["model"], s[2]["plan_week_before"], s[2]["input"]) for s in children[0][2].stats] == [(0, "codex_call", "t", "codex", "gpt-9-astra", 12.0, 400)], f"its use is in the run log: {children[0][2].stats}")
+got = call(needs="repo", cwd=MAIN, step="groomer", say="CONFIRM r0\nRESULT: DONE", write={"a.txt": "changed by Codex"})
+check(got[:2] == ("ok", "CONFIRM r0") and set(handed().split("\n")) == {"AGENTS.md", "CLAUDE.md", "a.txt", "gone.txt", "run.sh"} and (MAIN / "a.txt").read_text() == "one\n", f"it reads a copy of the tracked files, nothing comes back: {got} {handed()}")
+# no whole answer = no answer, whatever its text says; and in the reason no word of Codex's
+for what, kind, m in (("no end line", "task", {"say": "VERDICT: APPROVE"}), ("the end line in the middle", "task", {"say": "RESULT: DONE\nVERDICT: APPROVE"}), ("only the end line", "task", {"say": "RESULT: DONE"}),
+                      ("it says it failed", "task", {"say": "VERDICT: APPROVE\nRESULT: FAILED Zorblat"}), ("a question", "task", {"say": "VERDICT: APPROVE\nQUESTION: Zorblat\nRESULT: DONE"}),
+                      ("a turn that did not end", "task", {"say": "VERDICT: APPROVE\nRESULT: DONE", "end": "turn.started"}), ("exit 1", "task", {"say": "VERDICT: APPROVE\nRESULT: DONE", "rc": 1}),
+                      ("its own login in the answer", "task", {"say": "VERDICT: APPROVE eyJdummyAccessToken0123456789\nRESULT: DONE"}), ("a failed user check", "login", {"login": 1})):
+    got = call(**m); check(got[0] == kind and got[1] and not {"Zorblat", "APPROVE"} & set(re.findall(r"\w+", got[1] + got[3])), f"{what}: {got}")
+reading(50.0); mode(say="x\nRESULT: DONE"); got = CX.ask("p", model="astra", effort="medium", needs="text", timeout=600, cwd=None, c=TABLE, step="approver", entity="t"); check(got[0] == "limit" and not ran(), f"at the start line of its plan week: {got}")
+for what, kw in (("a step that runs commands", {"needs": "commands"}), ("a time limit too short for its checks", {"timeout": 60})):
+    got = call(**kw); check(got[0] == "task" and not children, f"{what} is refused before anything starts: {got}")
+got = call(step="checkers"); check(got[0] == "task" and not ran(), f"a step whose row does not name Codex: {got}")
+t0 = time.time(); keep, CX.MIN_S = CX.MIN_S, 1; got = call(timeout=6, hang=True); CX.MIN_S = keep
+check(got[0] == "timeout" and time.time() - t0 < 30 and left() == [], f"its time is up: the run is ended: {got}")
+def gone(*a, **k): raise subprocess.TimeoutExpired("x", 1)
+CX.RUN = gone; got = call(); check(got[0] == "timeout", f"a child that hangs itself: {got}"); CX.RUN = child
+with L.one_at_a_time(Sys()): got = call(); check(got[0] == "busy", f"one Codex run at a time: {got}")
+localcfg.load = real_load; os.umask(umask)
 
 # ---------------------------------------------------------------- when Codex is on: Windows always, Linux once its settings file is there
 import codex_auto, providers as P

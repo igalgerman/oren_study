@@ -612,14 +612,8 @@ def save_unfinished(env, cfg, n, title, model, effort, wt, pr, task, manifest, m
     except (Refused, OSError) as e:
         env.say(f"the unfinished work was not saved to a branch: {e}"); return ""
 
-def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
-    """-> 0 done (PR pushed, review started), 1 anything else. The last line printed is the RESULT line."""
-    import owner_task
-    title, labels = issue_of(env, n)
-    first = mode == "run" or not approved(env, n)      # a fix of an already approved task needs no new owner words (#4152)
-    if first:
-        why = "" if quote == STANDING and getattr(env, "standing", False) else owner_task.refuse(title, "" if quote == STANDING else quote, {"via": "chat"}, env.owner_id)
-        if why: raise Refused(f"not the owner's start: {why}")
+def may_start(env, cfg, n, mode, model):
+    """Every check before a run, the same for a task and for one model call (#6180) -> (the plan percent now, the limits). Refuses with the reason."""
     L.need_host(cfg, env.system)      # #5997: before the ping, which is a model call too
     lim = limits(env)
     before, read_at = plan_now(cfg, env.system, env.owner_sessions)
@@ -631,6 +625,17 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     if why := env.busy(): raise Refused(f"the PC is busy ({why if isinstance(why, str) else 'memory or CPU'}): try later")
     bad = [name for name, ok, _ in L.checks(cfg, env.system) if not ok]
     if bad: raise Refused("the Codex user check fails: " + ", ".join(bad))
+    return before, lim
+
+def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
+    """-> 0 done (PR pushed, review started), 1 anything else. The last line printed is the RESULT line."""
+    import owner_task
+    title, labels = issue_of(env, n)
+    first = mode == "run" or not approved(env, n)      # a fix of an already approved task needs no new owner words (#4152)
+    if first:
+        why = "" if quote == STANDING and getattr(env, "standing", False) else owner_task.refuse(title, "" if quote == STANDING else quote, {"via": "chat"}, env.owner_id)
+        if why: raise Refused(f"not the owner's start: {why}")
+    before, lim = may_start(env, cfg, n, mode, model)
     wt, pr = prepare(env.sh, env.main, n, mode, env.repo)
     points = unread = ""
     if mode == "fix":

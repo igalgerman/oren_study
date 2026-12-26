@@ -25,10 +25,10 @@ ADAPTERS = {
                "usage": "providers:claude_usage", "hard_stops": "guard:check", "permissions": {"online": "bypassPermissions", "local": "auto"},
                "instructions": ("runner:remote_worker_prompt", "runner:worker_prompt"), "record": "run_facts:stat_fields", "upkeep": ("tool_update:tick", "login_watch:tick"),
                "private_ok": True, "shapes": SHAPES},
-    "codex": {"start": "provider_run:codex", "result": "provider_run:codex_result", "error_class": "provider_run:codex_error",
+    "codex": {"start": "provider_run:codex", "ask": "codex_call:ask", "result": "provider_run:codex_result", "error_class": "provider_run:codex_error",
               "usage": "providers:codex_usage", "hard_stops": ("codex_launch:checks", "codex_task:dry"), "permissions": {"local": "never/workspace-write"},
               "instructions": ("codex_task:prompt", "codex_task:generated"), "record": "run_facts:codex_lines", "upkeep": ("tool_update:tick", "provider_run:not_set_up"),
-              "private_ok": False, "shapes": ("task",)},
+              "private_ok": False, "shapes": ("one-shot", "task")},
 }
 
 def lacks(name, step=""):

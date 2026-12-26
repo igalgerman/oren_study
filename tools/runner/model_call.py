@@ -56,7 +56,7 @@ def run(tool, prompt, *, private, **call):
 def ask(prompt, *, step, entity, model, effort, private, needs="text", flags=(), timeout=600, cwd=None, plan_only=False, c=None, runs=None, now=None):
     """One model call -> Answer. step = its row ('' = always Claude: a step that measures or is set to Claude itself); entity = its name in the usage log; model, effort = what Claude
     runs it with; private = it sees private data (the prompt, or what its commands read); needs = what it does beside the prompt: "text" nothing | "repo" reads this repo's files |
-    "commands" runs the commands `flags` allow. flags, plan_only are Claude's own (claude_call.py). It can take twice `timeout`: the chosen harness, then Claude."""
+    "commands" runs the commands `flags` allow. flags, plan_only are Claude's own (claude_call.py). It can take a bit over twice `timeout`: the chosen harness, then Claude."""
     c = (_cfg() if step else {}) if c is None else c
     tool, m, e = row(c, step) if step else (HN.BACKUP, "", "")
     m, e = named(c, tool, m, e) if tool in (c.get("providers") or {}) else ("", "")

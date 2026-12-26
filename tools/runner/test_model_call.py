@@ -57,7 +57,7 @@ def users(src, mod):
     return any(isinstance(n, ast.Import) and any(a.name == mod for a in n.names) or isinstance(n, ast.ImportFrom) and n.module == mod or isinstance(n, ast.Call) and any(isinstance(a, ast.Constant) and a.value == mod for a in n.args)
                for n in ast.walk(ast.parse(src)))
 for mod, ok in OWN.items():
-    who = {p.name for p in FILES if users(p.read_text(encoding="utf-8"), mod)}; check(who == ok, f"{mod} is used by {sorted(who)}, only {sorted(ok)} may")
+    who = {p.name for p in FILES if p.stem != mod and users(p.read_text(encoding="utf-8"), mod)}; check(who == ok, f"{mod} is used by {sorted(who)}, only {sorted(ok)} may")
 src = (HERE / "runner.py").read_text(encoding="utf-8"); check(src.count("claude_call.") == 1 and "claude_call.argv(" in src, "runner.py takes only the command line")
 
 # ---------------------------------------------------------------- the machine of this test: the shipped config, a fake claude, a fake second harness
@@ -172,6 +172,25 @@ for bad in ("", "Fake!", "router", 7, "claude:haiku", "claude:no-such-model"):
     rows(approver=bad); a = one(); cmd = CC.RUN.calls[0][0]; check(a.by == "claude" and (opt(cmd, "--model"), opt(cmd, "--effort")) == ("opus", "medium") and moved() == [], f"a row nobody can follow ({bad!r}) is the default: {cmd}")
 rows(approver="claude:sonnet:high"); a = one(); cmd = CC.RUN.calls[0][0]; check(a.by == "claude" and (opt(cmd, "--model"), opt(cmd, "--effort")) == ("sonnet", "high"), f"another Claude model by the row: {cmd}")
 rows(approver="fake"); L.set_up, keep = (lambda *a: 1 / 0), L.set_up; a = one(); check(a.ok and a.by == "claude", "the table cannot be read on this machine: Claude"); L.set_up = keep
+
+# the real second harness: Codex, with the shipped table; its child process is faked here (test_codex_linux.py runs it)
+import codex_call as CX
+kids = []
+def kid(out, rc=0):
+    def go(argv, input, **kw): kids.append((argv, input, kw["timeout"])); return subprocess.CompletedProcess(argv, rc, out, "")
+    fresh(); del kids[:]; CX.RUN = go; CC.RUN = CF.Fake("from claude")
+DONE = json.dumps({"text": "from codex", "tokens": 9}) + "\nRESULT: DONE\n"
+def codex(step="approver", private=False, **k): return MC.ask("the prompt", step=step, entity="t", model="opus", effort="medium", private=private, **k)
+rows(**{r: "codex" for r in ROWS})
+for step in sorted(ROWS):
+    kid(DONE); a = codex(step); check(a == (True, "from codex", 9, "codex", "") and not CC.RUN.calls and moved() == [], f"{step} on Codex: {a} {moved()}")
+argv, text, secs = kids[0]
+check([opt(argv, k) for k in ("--step", "--model", "--effort", "--needs", "--seconds")] == [step, "gpt-6.3-astra", "medium", "text", "600"] and text == "the prompt" and "the prompt" not in argv and secs == 660, f"what its child gets: {argv} {secs}")
+for what, out, rc, why in (("its plan line", "RESULT: LIMIT the plan week reached 60%\n", 1, "limit"), ("no login", "RESULT: FAILED the Codex user check fails: codex login\n", 1, "login"), ("no whole answer", "RESULT: FAILED no whole answer\n", 1, "task"),
+                           ("it crashed", "", 1, "error"), ("an answer it cannot read", "x\nRESULT: DONE\n", 0, "task"), ("an answer with exit 1", DONE, 1, "task")):
+    kid(out, rc); a = codex(); check(a[:2] == (True, "from claude") and moved() == [("codex", "claude", why, "approver")] and list(blocks()) == ([] if why == "task" else ["codex/local"]), f"Codex: {what}: Claude answers: {a} {moved()} {blocks()}")
+for what, k, why in (("private data", {"private": True}, "private"), ("the factory's commands", {"needs": "commands"}, "task"), ("a short time limit", {"timeout": 60}, "task")):
+    kid(DONE); a = codex("checkers", **k); check(a.by == "claude" and not kids and moved() == [("codex", "claude", why, "checkers")] and blocks() == {}, f"Codex and {what}: never started: {a} {moved()}")
 
 # ---------------------------------------------------------------- 4. a gate passes on a whole answer only, whoever gave it. Every reply below carries a full approval
 YES = "VERDICT: APPROVE fine"; CONF = "CONFIRM r0"

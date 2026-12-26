@@ -26,7 +26,7 @@ for name, a in HN.ADAPTERS.items():
     check(HN.lacks(name) == [] and set(a) == (want if "one-shot" in a["shapes"] else want - {"ask"}), f"{name} has every item its step shapes need and no other")
     for item in set(a) - {"permissions", "private_ok", "shapes"}:
         for ref in a[item] if isinstance(a[item], tuple) else (a[item],): check(callable(HN.resolve(ref)), f"{name}.{item}: {ref} is real code")
-check(set(HN.ADAPTERS["claude"]["shapes"]) == {"one-shot", "task", "resident"} and HN.ADAPTERS["codex"]["shapes"] == ("task",), "the step shapes each has today")
+check(set(HN.ADAPTERS["claude"]["shapes"]) == {"one-shot", "task", "resident"} and HN.ADAPTERS["codex"]["shapes"] == ("one-shot", "task"), "the step shapes each has today")
 check(HN.ADAPTERS["claude"]["private_ok"] is True and HN.ADAPTERS["codex"]["private_ok"] is False, "private data: Claude only")
 check(set(HN.STEP_SHAPE) == set(C["role_routing"]) and {k for k, v in HN.STEP_SHAPE.items() if v == "task"} == set(P.ROLES), "every row of [role_routing] has a shape")
 

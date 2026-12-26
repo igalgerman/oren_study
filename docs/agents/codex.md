@@ -1,6 +1,6 @@
 # Codex tasks (#4087)
 
-By hand: the owner's words ("run #n with Codex") start one task; before it, tell them the plan percent and after it the percent again. Automatic starts come only from the provider router, once the owner switches it on (#5061, `providers.md`; `codex_task.py run --standing`, refused while the switch is off).
+By hand: the owner's words ("run #n with Codex") start one task; before it, tell them the plan percent and after it the percent again. Automatic starts come only from the provider router, once the owner switches it on (#5061, `providers.md`; `codex_task.py run --standing`, refused while the switch is off), and from a row of the owner's for the steps that ask a model once (#6180, "One model call" below).
 
 This is the one exception to "code changes run online" (`FLOW.md`, `docs/roles/EXECUTOR.md`): only on the owner's word, one Codex task at a time runs on the factory's machine as its own separate user, and its PR gets the same review and merge.
 
@@ -47,6 +47,14 @@ A review `FIX` does not start Codex by itself: the orchestrator says so to the o
 Before each hand-in, including a retry with a new session, the factory removes the old run folder. If only skipped temp directories remain, the factory moves the old folder aside and tries cleanup again. It reports the location of any remaining files and hands in the updated branch at the original session path. Other leftovers that prevent cleanup refuse the hand-in and count as a fix round (#4158). Session files stay in the Codex user's profile. The factory reads only the thread ID.
 
 A review `FIX`, a failed check, a failed tester run or a conflict on a Codex PR starts `fix` by itself (#4156, `codex_auto.py`, a watchdog step), as for Claude: same model and effort as the approved run, within the plan limits (refused at 60%), at most `FIX_ROUNDS` (2) rounds, then one fixed comment and the issue gets `blocked` + `needs-orchestrator` so the orchestrator takes it (#4183). A fix refused before it starts (plan at 60%, failed user check, no points) counts no round and waits 60 min (`REFUSE_WAIT_S`) or a new PR head before the next try (#4183). Only a task the owner approved is ever touched.
+
+## One model call (#6180)
+`tools/runner/codex_call.py`, reached only through `model_call.ask` (`providers.md`, "One model call"), and only while a row (`approver`, `groomer`, `checkers`) names Codex.
+- Same checks, plan lines, sandbox and hard stops as a task, and it is the one Codex run at a time: while a task runs on Codex, the call goes to Claude.
+- Codex gets the text on stdin, in an empty folder; the groomer's steps also get a plain copy of the tracked files. Nothing comes back but its last message, and the folder is removed.
+- The answer counts only from a completed turn, with exit code 0, and when its last line is `RESULT: DONE` (Codex is told to write it; the factory takes it off). An answer with a known secret in it is not used.
+- Never on Codex, always Claude: a step with private data, a step that runs the factory's commands, and a call with a time limit under 2 minutes (the skeptic: 60 s; Codex's checks alone take many seconds).
+- So today: both gates, both groomer steps and the governor agent can move. Usage is in the run log as `codex_call`.
 
 ## Claude task vs Codex task, step by step (#4156)
 Only the start rules (the owner's word per task, for now) and the plan limits (#4152) may differ; both will change later.

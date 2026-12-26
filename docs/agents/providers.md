@@ -41,8 +41,9 @@ While Claude itself may start nothing (week used, governor stop, cloud paused), 
 
 - A row: `claude` (shipped: the model and effort each step names itself), `claude:<model>[:<effort>]`, `<harness>`, `<harness>:<model>[:<effort>]`. A harness with no model named: its lowest grade that is as good as the Claude model it stands in for, else its strongest.
 - The harness must have the `one-shot` shape, the step in its `roles`, and pass the usual checks (setup, block, week lines, PC gate).
-- **Claude is the backup:** the harness cannot, fails or gives no whole answer = the same call runs on Claude, with one journal line. So a call can take twice its time limit.
+- **Claude is the backup:** the harness cannot, fails or gives no whole answer = the same call runs on Claude, with one journal line. So a call can take a bit over twice its time limit.
 - **Only a whole answer counts:** exit code 0, a finished run, not cut off, not empty. A gate gets nothing else, so it refuses.
+- **What can move to Codex today:** both gates, both groomer steps, the governor agent (`codex.md`, "One model call"). The skeptic's 60 s limit is too short for Codex, and the other `checkers` steps see private data: with that row on Codex they stay on Claude, one journal line per call.
 - **Private data:** each step says whether it sees private data. A harness with no `private_ok = True` never gets such a prompt, nor one with a private name in it; Claude does it.
 - A new step: call `model_call.ask` with its row, its default model and effort, `private` and `needs` (`text`, `repo` or `commands`), and add its line to the table in `test_model_call.py`.
 - Not here: a whole task run (worker, review, test) and the reviews on the paid credit (`credit_review.py`, the Agent SDK).
