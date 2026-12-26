@@ -4,6 +4,7 @@ Test: tools/runner/test_alarm_names.py (every rule the code raises has an entry)
 import re
 
 RULE_HE = {
+    "CF-DAILY-USAGE": "מכסת קלאודפלייר היומית כמעט נגמרה",
     "ACTIONS-DOWN": "בעיה בבדיקות של GitHub", "ARCHIVE-FAILED": "ארכוב נכשל", "AUTO-MERGE-DISARM": "מיזוג אוטומטי לא בוטל",
     "BACKLOG-UPKEEP-IDLE": "ניקוי הרשימה לא רץ", "CANARY": "בדיקת המסלול נכשלה", "CONSOLE-TASK": "משימה מהקונסולה בלי מספר", "CONSOLE-CARD-REFUSED": "הקונסולה דחתה כרטיס", "CONTROL": "חלון בקרה בבעיה",
     "CONTROL-MISMATCH": "חלון בקרה לא תואם", "CONTROL-START-FAILED": "חלון בקרה לא עולה", "CREDIT-CAP": "תקרת הקרדיט", "CREDIT-LOW": "הקרדיט כמעט לא בשימוש", "CREDIT-STOP": "עצירה בגלל קרדיט",
@@ -29,6 +30,7 @@ RULE_HE = {
     "OWNER-ASKS-HIGH": "יותר מדי פניות לבעלים היום",
     "WAITS-NO-CARD": "מחכה לבעלים בלי כרטיס", "ALL-PICKS-REFUSED": "כל המשימות שנבחרו נדחו חצי שעה", "POLLER-NAMES": "אין שם פנוי למפעיל נתיבי הענן", "ZERO-LANES": "אין אף עובד כשיש עבודה",
     "STUCK-ITEM": "פריט תקוע (הפעולות האוטומטיות לא עזרו)", "BOARD-MISMATCH": "הלוח לא תואם למקור", "BLOCKED-SHARE": "יותר מדי משימות חסומות",
+    "SITE-GRADES": "ציוני המודלים לא התעדכנו שבועיים",
     "FIX-NOT-FRESH": "סבב תיקון בלי סשן חדש",
     "HEAD-READ": "הענף של בקשת מיזוג לא נקרא",
     "CREATOR-SCORE": "ציון יוצרי המשימות היומי", "HYGIENE": "ניקוי משימות: מפת העולם ישנה, מכסת משימות חדשות, סיכום יומי חסר או המנקה האוטומטי", "GROOM-IDLE": "המנקה האוטומטי לא רץ יממה", "GROOM-QUEUE": "משימה בתור הניקוי לא נבדקה יממה", "GROOM-PENDING": "הצעת ניקוי חיכתה לבודק יותר מ־8 שעות", "GROOM-REOPENED": "יותר מאחת מעשר סגירות של המנקה נפתחו מחדש", "GROOM-PROTECTED": "המנקה נגע במשימה מוגנת", "GROOM-LADDER": "המנקה הוגבל אוטומטית", "TASK-TRIGGER-MISSED": "משימה אוטומטית לא נשלחה", "P0-NO-WORKER": "משימה דחופה בלי עובד שעתיים", "TASK-TRIGGER-PASS-FAILED": "בדיקת המשימות האוטומטיות לא רצה שעתיים", "REPORT-UNREAD": "דוח שלא נקרא", "REPORT-MISSING": "דוח חסר", "LANE-CAP-OLD": "מגבלת נתיבים ישנה",

@@ -174,7 +174,6 @@
    "console_state_push": {"times": 4800, "rows": 1, "basis": "estimate: 200 pushes an hour (now 60, journal 12, the project cards and health the rest)"},
    "console_waits": {"times": 100, "rows": 40, "basis": "estimate: 48 estimate-only sends (cap: WAITS_WHEN_S) and 52 others, 40 changed rows each"},
    "deploy_walks": {"times": 60, "rows": 100, "basis": "measured on a local copy: one tour and one every-screen walk change 41 rows; doubled for indexes, the rest for the smoke check"},
-   "pr_previews": {"times": 80, "rows": 30, "basis": "estimate: one test save, its delete with the history row, one log row"},
    "new_voice_clips": {"times": 1000, "rows": 5, "basis": "estimate: the monthly voice cap spread over the days; clip, its key, the counters"},
    "voice_move": {"times": 4000, "rows": 5, "basis": "cap: MOVE_DAY clips; copy 2, delete 2, the day counter once per 8 clips. Before the database is full (figures of #5789): 500 - 467 = 33 MB left, 11 to 22 MB a day = 1.5 to 3 days from 24 Dec, so #5810 must be deployed by 25 Dec. From that deploy new clips go to the voice databases, so the old one stops filling whatever the length of the move. Length = clips / 4,000 a day; the count is not known: 426 MB at an assumed 10 to 20 KB a clip = 21,000 to 43,000 clips = 6 to 11 days, by the daily run (deploy.yml) or a deploy"}
   }

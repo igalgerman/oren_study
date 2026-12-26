@@ -15,7 +15,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import playlog
 import saves_copy
 
-USER = saves_copy.USER
+USER, CODEX = saves_copy.USER, "codex"  # codex: the user of docs/agents/codex.md, "On Linux"
+CODEX_RULE = re.compile(rf"\s*\({CODEX}\) NOPASSWD: ALL\s*")      # the whole line of `sudo -l`
 HOME = f"/home/{USER}"
 CODE = f"{HOME}/code"                       # its own clone: the factory user cannot change what runs with the data
 PRIVATE = f"{HOME}/private"                 # the private data folder of tools/playlog.py for that user (its OREN_HOME)
@@ -107,11 +108,15 @@ class Setup:
     def closed(self):
         """Refuse, before any change, when the factory user could read the data anyway."""
         if self.factory in (USER, "root"): raise Failed(f"the factory must not run as {self.factory}. Nothing changed.")
-        groups = self.ok(["id", "-nG", self.factory]).split()
-        bad = [g for g in groups if g in (USER, "root", "disk")]
-        if bad: raise Failed(f"{self.factory} is in the group {bad[0]}, which can read the play-log folder: take it out (sudo gpasswd -d {self.factory} {bad[0]}). Nothing changed.")
-        if "NOPASSWD" in self._run(["sudo", "-n", "-l", "-U", self.factory])[1]:
-            raise Failed(f"{self.factory} may use sudo without a password, so it can read everything: remove that rule in /etc/sudoers. Nothing changed.")
+        def look(user, fine=None):
+            """-> True when `user` has the one rule that is fine: it starts programs as another user, who is looked at next."""
+            bad = [g for g in self.ok(["id", "-nG", user]).split() if g in (USER, "root", "disk", "docker", "lxd")]
+            if bad: raise Failed(f"{user} is in the group {bad[0]}, which can read the play-log folder: take it out (sudo gpasswd -d {user} {bad[0]}). Nothing changed.")
+            rules = [l for l in self._run(["sudo", "-n", "-l", "-U", user])[1].splitlines() if "NOPASSWD" in l]
+            if any(not (fine and fine.fullmatch(l)) for l in rules):
+                raise Failed(f"{user} may use sudo without a password, so it can read everything: remove that rule in /etc/sudoers. Nothing changed.")
+            return bool(rules)
+        if look(self.factory, CODEX_RULE): look(CODEX)      # #5260: the Codex rule alone gives the factory only what the Codex user can read
 
     def folder(self, path):
         p = self.at(path)
