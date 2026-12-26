@@ -35,8 +35,9 @@ function open(back,justGold){const back0=back||O.showMap;T.setKey(null);O.setScr
   hold(bL,v=>{left=v;});hold(bR,v=>{right=v;});bJ.onpointerdown=e=>{e.preventDefault();jump();};
   const kd=e=>{if(!alive||locked())return;if(e.key==='ArrowLeft')left=1;else if(e.key==='ArrowRight')right=1;else if(e.key===' '||e.key==='ArrowUp'){e.preventDefault();jump();}else return;e.preventDefault();};
   const ku=e=>{if(e.key==='ArrowLeft')left=0;else if(e.key==='ArrowRight')right=0;};
-  document.addEventListener('keydown',kd);document.addEventListener('keyup',ku);
-  const stop=()=>{alive=false;if(cur===stop)cur=null;document.removeEventListener('keydown',kd);document.removeEventListener('keyup',ku);};
+  const release=()=>{left=right=0;};
+  document.addEventListener('keydown',kd);document.addEventListener('keyup',ku);window.addEventListener('blur',release);
+  const stop=()=>{alive=false;if(cur===stop)cur=null;document.removeEventListener('keydown',kd);document.removeEventListener('keyup',ku);window.removeEventListener('blur',release);};
   const goMission=i=>{if(opened||locked())return;opened=true;const j=sv(),id=missionOf(j,i);stop();if(!id){back0();return;}
     const n0=((T.S().tl[id]||{}).n|0);state.x=DOORS[i]-110;
     const ret=()=>{const fin=((T.S().tl[id]||{}).n|0)>n0&&!O.navBack;if(fin){j.done[i]=1;O.persist();}

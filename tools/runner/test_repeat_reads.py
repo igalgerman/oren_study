@@ -3,6 +3,7 @@ Run: python3 tools/runner/test_repeat_reads.py"""
 import os, sys, json, re, tempfile, time
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import testreg   # #5832: before any runner module
 import ghcache as G
 
 R = G.REPO
