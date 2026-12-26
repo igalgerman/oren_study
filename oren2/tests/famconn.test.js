@@ -71,7 +71,10 @@ const show = p => p.evaluate(() => { Object.defineProperty(document, 'visibility
   { const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(':memory:'), W = await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href);
     const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = db.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: db.prepare(sql).all(...a) }; }, async first() { return db.prepare(sql).get(...a) || null; } }; };
     const TOK = 'tok-' + 'x'.repeat(40), env = { MCP_TOKEN: TOK, SAVES: { get: async () => null, put: async () => {}, list: async () => ({ keys: [] }) }, DB: { prepare: st, exec: async q => { db.exec(q); } } };
-    const n0 = Date.now(), puts6 = []; let pause = null, armed = false;
+    // the page's clock is faked (mute.js: it starts at TEST_HOUR) but the seed and the worker use the real one: the seed takes the earlier of the two,
+    // else after TEST_HOUR the seed is "newer" than the device's own change and wins over it
+    const [h, y, mo, d] = require('./mute').args()[0], pageNow = +new Date(y, mo, d, h);
+    const n0 = Math.min(Date.now(), pageNow), puts6 = []; let pause = null, armed = false;
     const call = (u, o) => W.default.fetch(new Request(u, o), env), cur = async () => (await call('http://localhost/api/save/' + FIX)).json();
     const s6 = http.createServer((q, r) => { const c = []; q.on('data', x => c.push(x)); q.on('end', async () => { const base = 'http://' + q.headers.host;
       if (!q.url.startsWith('/api/')) { const f = path.join(PUB, q.url === '/' ? 'index.html' : q.url.split('?')[0]); if (fs.existsSync(f)) return r.end(fs.readFileSync(f)); r.writeHead(404); return r.end(); }
