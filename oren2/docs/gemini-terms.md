@@ -4,9 +4,10 @@ Checked 2026-12-26. This is a reading of the terms by an agent, not legal advice
 
 ## The terms
 
-**Gemini API Additional Terms of Service**, https://ai.google.dev/gemini-api/terms
+**Gemini API Additional Terms of Service**, https://ai.google.dev/gemini-api/terms (redirects to https://aistudio.google.com/docs/terms). Effective March 23, 2026. Read from the server on 2026-12-26; the text is copied from the orchestrator note on issue #6181:
 
-**Exact text not quoted yet:** the cloud session that wrote this page could not open ai.google.dev. A web search summary of that page (a paraphrase, not a quote) says the terms in force took effect on March 23, 2026, that users of the APIs must be 18 or older, and that the services may not be used in an app or site aimed at, or likely to be used by, people under 18.
+> ## Age Requirements
+> You must be 18 years of age or older to use the APIs. You also will not use the Services as part of a website, application, or other service (collectively, "API Clients") that is directed towards or is likely to be accessed by individuals under the age of 18.
 
 **Google Cloud Service Specific Terms**, section 20(d), https://cloud.google.com/terms/service-terms (last modified December 20, 2026):
 
@@ -31,9 +32,9 @@ All four are in `oren2/cf/tools/make_worker.py`, on the game site, and answer 50
 
 ## Decision: replace the vendor
 
-Provisional until the exact Gemini text above is quoted and read.
+**Final (2026-12-26):** replace Gemini with the local checker, then delete the old routes.
 
-- **Why not keep:** the routes are part of a child's game site, and the rule as summarised speaks of the site, not of who presses the button. We found no exception for parent-only tools in the text we could read.
+- **Why not keep:** the routes are part of a child's game site, and the rule speaks of the site, not of who presses the button. The text makes no exception for parent-only tools.
 - **Why not move them off the site:** the checked sentences and fixes still end up in the child's game, so whether a move is enough is unclear. It would also be new work on a tool that is being replaced.
 - **Replacement:** the local open-model checker (#5761), which sends nothing to an outside service. It is built but stays off until its accuracy measurement passes (#6016). The old Gemini routes are deleted in #5769.
 
