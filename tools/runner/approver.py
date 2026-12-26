@@ -25,6 +25,7 @@ MERGE_SYSTEM = ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runn
 # #3295 (owner, 10 Dec 2026): the owner's merge OK stays only for money / paid limits, secrets / keys / logins, irreversible deletes and the merge system itself
 # (the approval rules, the gate, this approver and their workflows). Everything else, the kid's privacy files, FLOW.md and the owner areas (stable release, hardware,
 # outward sends, the three-repos cutover, owner scripts), goes to the Opus approver (`moved_kinds`) with a notice he can override.
+# #6193: a keyword in a test, scenario or document file name can go to Opus if the patch is readable and no added line looks like a secret.
 KEEP_WORDS = ("secret", "token", "credential", "login", "password", "api_credit", "credit_", "budget", "paid", "billing")      # money, secrets, keys, logins: still the owner
 MOVED_WORDS = ("playlog", "playdata", "scrub", "privacy", "kid_name", "kidname")                                              # the kid's privacy files: the approver (#3295)
 MOVED_FILES = ("FLOW.md",)                                                                                                    # the working rules: the approver (#3295)
@@ -68,7 +69,7 @@ HASH_EXT = (".py", ".sh", ".toml", ".yml", ".yaml", ".txt", ".cfg", ".ini")
 SLASH_EXT = (".js", ".mjs", ".cjs", ".ts")
 INLINE_OK = (".py", ".sh", ".toml", ".yml", ".yaml")      # where a trailing # is a real comment
 SECRET_TEXT = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:ghp|gho|ghs|github_pat)_[A-Za-z0-9_]{10,}|\bsk-[A-Za-z0-9_-]{8,}|\bAKIA[0-9A-Z]{12,}"
-                         r"|\bxox[abprs]-[A-Za-z0-9-]{8,}|\b(?:password|passwd|secret|token|api[_-]?key)\s*[:=]\s*\S{6,}", re.I)
+                         r"|\bxox[abprs]-[A-Za-z0-9-]{8,}|(?:password|passwd|secret|token|api[_-]?key)['\"]?\s*(?::|=(?!=))\s*\S{6,}", re.I)
 RE_LONG_TOKEN = re.compile(r"[A-Za-z0-9+/_=-]{32,}")
 
 def _secret_like(text):
@@ -326,7 +327,7 @@ def instruction_kinds(files, patches=None):
 def moved_kinds(files, patches=None):
     """Pure (#3295): {path: kind} for the files of a PR whose owner card moved to the Opus approver by their PATH alone: 'privacy' (a kid-privacy-named file),
     'working-rules' (FLOW.md), or an owner area (stable-release, hardware, outward-sends, cutover, owner-scripts). A comment-only change of a code file and a path with
-    a money / secret word are no hit (the old rule); a delete is the owner's anyway (needs_owner). The approver's REJECT / no answer = the usual owner card."""
+    a money / secret word are no hit unless the file qualifies for #6193. The owner gate still runs separately. The approver's REJECT / no answer = the usual owner card."""
     import owner_areas
     out = {}
     for f in files or []:
@@ -334,7 +335,7 @@ def moved_kinds(files, patches=None):
         if comment_only_file(f, patches): continue
         for q in (f.get("path"), f.get("previous")):
             q = _p(q)
-            if not q or keep_word_path(q, False): continue
+            if not q or (keep_word_path(q, False) and not _sensitive_file_name_only(f, patches)): continue
             a = owner_areas.path_area(q)
             kind = (AREA_KIND[a[0]] if a else "working-rules" if q in MOVED_FILES else "privacy" if any(w in q.lower() for w in MOVED_WORDS)
                     else "merge-system" if merge_system_path(q) else "")      # #4806: the merge system goes to the approver too
@@ -375,7 +376,7 @@ def approver_kinds(files, labels=(), patches=None):
         for x in files or []:
             if _deletes(x): kinds.setdefault(_p(x["path"]), "reversible-delete")
     result = list(dict.fromkeys(kinds.values()))
-    if any(_sensitive_file_name_only(f, patches) for f in files or []):
+    if any(_sensitive_file_name_only(f, patches) and not comment_only_file(f, patches) for f in files or []):
         result.append("sensitive-file-name")
     if not result or needs_owner(files, labels, patches): return []
     return result
