@@ -23,11 +23,14 @@ def review_start(n, pr, sha, who, local=False):
 
 def fix_resume(red0, info):
     """#1467: a resume at 'fix' re-reads the PR's own VERDICT for the head. PASS / PASS-NOTES -> ('merge', that verdict, BLUE notes text to
-    post once); a fix with no FIX or TEST: FAIL line to work from -> ('review', '', ''); else ('fix', the red text, '')."""
+    post once); a fix with no FIX or TEST: FAIL line to work from -> ('review', '', ''); else ('fix', the red text, '').
+    #6217: a pre-check bounce is no review and its text may be out of date (a corrected PR body moves no head) -> 'review': the loop runs the pre-check first,
+    on the PR as it is now, and starts a fix round with the fresh text only when it still fails."""
     R = _R()
     v = (info or {}).get("verdict", "")
     kind, text, _ = R.parse_verdict(v)
     if kind in ("pass", "notes"): return "merge", v, (text if kind == "notes" else "")
+    if R.precheck.is_bounce(v or red0): return "review", "", ""
     if kind == "fix" and R.has_points(v): return "fix", v, ""           # #2618: a FIX with no point is no fix round: the review starts
     if (R.parse_verdict(red0)[0] == "fix" and R.has_points(red0)) or R.tester.parse_result((red0 or "").splitlines()[0] if red0 else "")[0] == "fail": return "fix", red0, ""
     return "review", "", ""
