@@ -513,11 +513,20 @@ enabled = false
 [providers.opencode]
 enabled = false
 
-# #5061 who does each step: "claude" = the old rules, "router" = the provider table and the grades. The owner's switch: tools/owner_scripts/5061_role_routing.py
+# #6177 which tool runs each step: "claude", a tool of the table above ("codex", "codex:<model>", "codex:<model>:<effort>"), or for worker, reviewer and tester
+# "router" (#5061: the provider table and the grades). Only the owner changes a row: tools/owner_scripts/6177_role_switch.py writes his root-owned file, read last
+# (localcfg.OWNER_FILE). A row in config.local.toml counts only as the older router switch, and only while his file is not there. docs/agents/providers.md
 [role_routing]
+inspector = "claude"
+orchestrator = "claude"
+inbox = "claude"
+executor = "claude"
 worker = "claude"
 reviewer = "claude"
 tester = "claude"
+approver = "claude"
+groomer = "claude"
+checkers = "claude"
 
 # #5061 start grades = the total score of aicodingdaily.com/leaderboard, read 21 Dec 2026. need = the grade a tier asks for (effort high adds 5, xhigh 8).
 # opus.*, sonnet.*: the 5.6 scores (#5112), page dated 23 Dec 2026, read 24 Dec 2026 by the orchestrator (#5112 comment; the page was not reachable from the

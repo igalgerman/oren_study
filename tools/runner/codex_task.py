@@ -15,7 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(ROOT / "tools")); sys.path.insert(0, str(ROOT / ".claude" / "hooks"))
-import no_lane as NL, pr_rest
+import no_lane as NL, pr_rest, providers as P
 import codex_launch as L, gitid, guard, run_facts, scrub
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
@@ -515,7 +515,7 @@ class Env:
         self.say = lambda t: print(t, flush=True)
         p = (R.CFG.get("providers") or {}).get("codex") or {}
         self.limits = {**(R.CFG.get("codex_limits") or {}), **{k: p[v] or 1000 for k, v in (("start_pct", "stop_pct"), ("max_pct", "limit_pct")) if v in p}}      # 0 = no line, as in providers.over()
-        self.standing = p.get("enabled") is True and p.get("local") is True and (R.CFG.get("role_routing") or {}).get("worker") == "router"
+        self.standing = p.get("enabled") is True and p.get("local") is True and P.routed(R.CFG, "worker")      # the owner's row: router, or Codex itself (#6177)
     def plan(self, cfg): return plan_now(cfg, self.system, self.owner_sessions)
     def sh(self, cmd, cwd=None): return self.R.run(cmd, cwd=str(cwd or self.main), timeout=600, env={"PYTHONUTF8": "1"})
     def stat(self, n, event, **fields): self.R.stat(n, "codex", event, **fields)
@@ -601,7 +601,7 @@ def issue_of(env, n):
     if str(d.get("state")).upper() != "OPEN": raise Refused(f"issue #{n} is not open")
     return d["title"], [x["name"] for x in d.get("labels") or []]
 
-STANDING = "standing order #5061"      # the router's start: allowed only while the owner's switch [role_routing] worker = "router" is on
+STANDING = "standing order #5061"      # the router's start: allowed only while the owner's switch [role_routing] worker is off "claude"
 
 def save_unfinished(env, cfg, n, title, model, effort, wt, pr, task, manifest, made, out_dir, files):
     """#5061: the plan limit ended the run: what it wrote goes to a draft PR / saved branch, through the same push checks -> where it is, '' = nothing saved."""

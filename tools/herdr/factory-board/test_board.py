@@ -2217,6 +2217,15 @@ class Provider5061(unittest.TestCase):
         self.assertEqual((rows["claude"]["mode"], rows["claude"]["week"], rows["claude"]["state"]), ("online", 34, "working"))
         self.assertEqual((rows["codex"]["mode"], rows["codex"]["week"]), ("local", None), "no reading = unknown, never 0")
         self.assertEqual((b["providers"]["move"], b["providers"]["stuck"]), (None, None))
+    def test_every_step_shows_which_tool_runs_it(self):
+        """#6177: the owner's switch: one row per step, with why Claude stands in."""
+        import role_switch as RS
+        with mock.patch.dict(self.CFG, {"role_routing": {"worker": "codex:astra:high", "tester": "router", "inbox": "codex"}}), mock.patch.object(RS, "_standing_in", return_value="no login"):
+            d, b = self.build({"governor.json": {"at": NOW, "week_pct": 34, "lanes": 2}})
+        rows = {r["role"]: r for r in b["providers"]["roles"]}
+        self.assertEqual(sorted(rows), sorted(["inspector", "orchestrator", "inbox", "executor", "worker", "reviewer", "tester", "approver", "groomer", "checkers"]))
+        self.assertEqual((rows["worker"]["tool"], rows["worker"]["model"], rows["tester"]["tool"], rows["inspector"]["tool"]), ("codex", "astra", "router", "claude"))
+        self.assertEqual((rows["inbox"]["why"], rows["inspector"]["why"]), ("no login", ""))
     def test_an_old_week_reading_is_unknown(self):
         d, b = self.build({"governor.json": {"at": NOW - 7200, "week_pct": 34, "lanes": 2}})
         self.assertIsNone({r["name"]: r for r in b["providers"]["rows"]}["claude"]["week"])
