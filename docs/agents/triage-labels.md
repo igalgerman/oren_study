@@ -53,9 +53,8 @@ One rule picks the repo a cloud session works in (`repos.route`): `project:<name
 
 `P0` urgent, `P1` high, `P2` normal (default when missing), `P3` low. A missing one is added at filing and by the observer (`task_hygiene.priority_for`: bug or main-red `P1`, polish `P3`, else `P2`; on `hand` / `manual` issues the observer adds only this label, #5711).
 Inbox P-level rule (#1827): the inbox sets the P-level itself, so "P2 default when missing" above only covers an issue with no label; a feature issue is `P1` by default. `P0` only for a broken live game, a leak (privacy or secrets) or a safety issue for the kid; everything else is never `P0`. (The inbox prompt in `tools/runner/desks.py` says the same.)
-Tiers (#437): `tier-1` (default, no label), `tier-2`, `tier-3` — a later round of work; the owner's 26 Nov game picks are `tier-2`.
-The inbox picks the tier of every new issue (like the P-level): `tier-1` (no label) = fixes / anything that blocks or breaks current work, the system or the kid's play today; `tier-2` = new features and improvements the owner adds; `tier-3` = nice-to-have, polish, later ideas; unsure -> `tier-2`. Its reply to the owner states the tier and a one-line reason.
-The runner starts `express`, then P0 (any tier), then tier 1→3, then bugs, then P1→P3, then the oldest; the panel shows `Pn` (and `T2`/`T3`) in UP NEXT.
+## Priority ladder (#5720)
+One ladder decides what workers start: show stopper (`showstopper`, `main-red`, `P0`) > owner order (`owner-order`, `owner-now`, `express`) > project (label of a non-infra project of `projects.toml`: `<name>` / `area:<name>`; `core` = game) > high (factory `P1`, `P2`) > nice to have (factory `P3`: no worker starts it, unless it blocks a more urgent task). The `tier-*` labels are no longer used. Code: `tools/runner/prio_ladder.py`. The inbox sets the P-level; its reply to the owner states the rung and a one-line reason.
 
 ## Owner-reported bugs (#1626)
 The inbox adds the label `owner-reported` to a bug the owner reported himself. Its worker lists ALL causes it found in ONE issue comment line `CAUSES: <n> (<cause>; <cause>)` and shows the REPORTED symptom gone; its reviewer gives FIX when either is missing (both prompts say it: `runner.ACCEPT`, `runner.REVIEW_REPORT`). The closing check (#1343, `runner.finish_issue`) closes it only with that line AND the `LIVE:` proof (docs/tooling issues are exempt from LIVE, not from the cause list); with no line the issue is reopened and goes back to a worker. Test: `tools/runner/test_runner.py` (#1626).
@@ -77,9 +76,9 @@ One source: `tools/runner/no_lane.py`. Before it, `manual` meant four things and
 ## Value gate for agent-opened factory tasks (#5716, owner 24 Dec)
 A factory task (no `core`/`game`/`area:game` label) that an agent opens (`tools/file.py issue`, creator `agent`, `retro` or `followup`) shows its value or it does not enter the queue. Code: `tools/runner/value_gate.py`; switch: hygiene flag `value-gate`. This changes the all-tasks-equal order for these tasks only.
 - Every such body has `Problem:`, `Gain:` (quality or speed) and `Measured:` (a log, a count or an incident, with its number). One missing = **dropped**: nothing is filed.
-- **Stopper** (starts): a `Stopper: <what stands still>` line, or `P0` / `main-red`. `Stopper: none` / `no` / `n/a` is no stopper line.
-- **Proven gain** (starts): `Repeated: 3+ times` (the number followed by `times` or `x`), `Target: <number>`, `Check date: YYYY-MM-DD`. Filed with `value:gain` (a stopper: `value:stopper`).
-- **Nice to have** (does not start): anything else is one line on the creator's rolling list. The script places the tier; a tier the filer writes is not read.
+- **Stopper** (rung 1 of the ladder: `showstopper`, with a `Reason:` line copied from the `Stopper:` line; `P0` / `main-red` are rung 1 already): a `Stopper: <what stands still>` line, or `P0` / `main-red`. `Stopper: none` / `no` / `n/a` is no stopper line.
+- **Proven gain** (rung 4: keeps `P1` or `P2`, else gets one): `Repeated: 3+ times` (the number followed by `times` or `x`), `Target: <number>`, `Check date: YYYY-MM-DD`. Filed with `value:gain` (a stopper: `value:stopper`).
+- **Nice to have** (rung 5: `P3`, no worker starts it): anything else is one line on the creator's rolling list; filed as a task only when the list cannot be written. A `showstopper`, `P1` or `P2` the filer gave it is taken off (#5712). The script places the tier; a tier the filer writes is not read.
 - At most 5 accepted a day; a stopper is counted and the cap never parks it.
 - A new alarm, step or setting, or a repair of one, also needs `Why not remove: <reason>`: remove a broken extra before repairing it. This holds for a `Stopper:` line too (not for `P0` / `main-red`); `none` is no reason.
 - Not gated: owner orders (`--owner-order`) and owner tasks, game tasks, `needs-triage`, money / privacy / security, script alarms, parts filed with `--creator groomer`.

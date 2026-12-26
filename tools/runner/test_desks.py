@@ -11,7 +11,7 @@ import remote as RM
 p = D.prompt("inbox", 777)
 for need in ("open AND closed", "## Acceptance", "ready-for-agent", "P0", "pack", "core", "Hebrew", "nikud", "PING"):
     assert need in p, need
-for need in ("tier-1", "tier-2", "tier-3", "unsure", "one-line reason"):   # #437: the inbox picks the tier and says why
+for need in ("show stopper", "owner order", "project", "nice to have", "unsure", "one-line reason"):   # #437: the inbox picks the tier and says why
     assert need in p, need
 # #1827 (5): the inbox P-level rule, in the prompt and in the triage doc (two lines)
 assert "a feature issue is P1 by default" in p and "P0 only for a broken live game, a leak or a safety issue" in p
