@@ -7,7 +7,8 @@ from pathlib import Path
 TMP = tempfile.mkdtemp(prefix="jfix-"); os.environ["RUNNER_RUNS"] = TMP; os.environ["OREN_TEST"] = "1"; os.environ["OREN_HOME"] = TMP
 os.environ["PRIVATE_NAMES_FILE"] = os.path.join(TMP, "none.txt"); os.environ["PRIVATE_NAMES"] = "Zzkidname"
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner"))
-import factory_journal as J, journal_events as JE, journal_view as JV, journal_items as JI, sos
+import factory_journal as J, journal_events as JE, journal_view as JV, journal_items as JI, pc_down as PD, sos
+PD.IS_PC = True  # This fixture represents the Windows factory, including on Linux CI.
 NOW = int(sys.argv[1]); MIN = 60
 class IO:
     def __init__(self): self.lanes, self.ready, self.starts, self.poller, self.code, self.logs, self.runs = 0, 3, [], None, 0, [], TMP
@@ -35,11 +36,9 @@ FLOAT = len(sys.argv) > 2 and sys.argv[2] == "float"        # #2910: the real jo
 if FLOAT: J.append(source="runner", event="float_ts", ts=NOW - 20000.123456, runs=TMP)
 PCOFF = len(sys.argv) > 2 and sys.argv[2] == "pcoff"       # #3564 a PC that slept 25 times this week: more gaps than the API takes
 if PCOFF:
-    import pc_down as PD
     PD._save([(NOW - 6 * 86400 + i * 3 * 3600, NOW - 6 * 86400 + i * 3 * 3600 + 1800) for i in range(25)], TMP)
 TL = "tl" in sys.argv[2:]             # #3407 the timeline: real `sample` events through the real writer, 15-min buckets counted back from B0 (k = how many buckets before the newest)
 if TL:
-    import pc_down as PD
     B0 = NOW // 900 * 900
     def smp(k, **v):
         d = {"workers": 3, "allowed": 3, "can_start": 2, "waits_you": 1, "blocked": 4, "prs": 2, "merged": 0, "problems": 0, "why": "governor"}; d.update(v)
