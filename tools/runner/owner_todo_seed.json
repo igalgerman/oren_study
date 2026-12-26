@@ -9,7 +9,8 @@
    "כשתופיע בקשה למפתח, להדביק את מפתח Cloudflare לקריאת D1 מהקובץ הפרטי ~/.oren/cf_read.token במחשב, או מפתח חדש לקריאת D1 בלבד. הכרטיס נסגר אחרי גיבוי מוצלח."
   ],
   "check": "saves-copy",
-  "kind": "step"
+  "kind": "step",
+  "keep": "secret"
  },
  {
   "slug": "app-all",
