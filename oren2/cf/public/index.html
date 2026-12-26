@@ -4160,6 +4160,9 @@ button.shake{animation:holdshake .5s}
 .lkq{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:10px;padding:6px 14px;border-radius:30px;background:#fffaf0;border:3px solid #e0d3a8;box-shadow:0 2px 8px rgba(0,0,0,.15);animation:fadein .35s}
 .lkt{font-size:18px;font-weight:800}
 .lkb{min-width:48px;min-height:48px;border-radius:50%;border:2px solid #e0d3a8;background:#fff;font-size:28px;line-height:1;cursor:pointer;padding:0}
+/* #6206 on home: inside the 72px bottom padding of #sHome (no button is ever there, nothing moves when it goes); on a wide window in the empty bottom corner just above the ground, in view without scrolling */
+#sHome{position:relative}#sHome .lkq{position:absolute;bottom:3px;box-sizing:border-box;height:66px}
+@media (min-width:900px){#sHome .lkq{position:fixed;left:auto;right:16px;bottom:38px;transform:none}}
 
 /* ===== the block trio (#1558) ===== */
 .trio{position:fixed;inset:0;z-index:60;background:linear-gradient(#8ccbea,#cfeef7 60%,#7fcf6a 60%);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:0 10px 18px;overflow:hidden;direction:ltr}
@@ -9105,7 +9108,7 @@ O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.cla
   setTimeout(()=>{likeOff();const el=h('div','lkq',`<span class="lkt">${LIKE.q}</span>`);el.setAttribute('role','group');
     [['y','👍'],['n','👎']].forEach(([a,e])=>{const b=h('button','lkb',e);b.dataset.act='like-'+a;b.setAttribute('aria-label',a==='y'?'כֵּן':'לֹא');
       b.onclick=()=>{O.track&&O.track('like',{m:String(id),a});O.sfx.pop&&O.sfx.pop(a==='y'?3:1);if(likeEl===el)likeOff();};el.appendChild(b);});
-    document.body.appendChild(el);likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
+    const hm=document.getElementById('sHome');(hm&&!hm.hidden?hm:document.body).appendChild(el);/* #6206 on home it lives in the screen's own empty bottom strip (friend.css), never over a button */likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
 O.on('screen',likeOff);O.on('dlBegin',likeOff);/* the strip belongs to the screen it was drawn on */
 /* ---------- friend moments: after 'continue' on a scene's result card, before the story goes on (one at a time) ----------
    #428 every third scene (save.frb counts the scenes): ONE short arcade round as a break; the friend picks the game, one tap yes / skip.
