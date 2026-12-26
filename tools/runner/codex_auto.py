@@ -92,10 +92,12 @@ def run_tick():
     return ["started"]
 
 def one_pass():
-    import codex_task as T, runner as R
+    import codex_task as T, provider_run, runner as R
     env = T.Env()
     try:
-        def run_fix(n, model, effort): return T.main(["fix", str(n), "--model", model, "--effort", effort], env=env)
+        def run_fix(n, model, effort):
+            if why := provider_run.refused_now("codex", R): env.say(f"Codex #{n}: no fix round: {why}"); return 1      # #6182: the same gate as a new task; the refused-fix wait follows
+            return T.main(["fix", str(n), "--model", model, "--effort", effort], env=env)
         def comment(n, text): R.gh("issue", "comment", str(n), "--body", text)
         def park(n): R.gh("issue", "edit", str(n), "--add-label", "blocked", "--add-label", "needs-orchestrator", "--remove-label", "in-progress")      # #4183: as conflicts.py parks a Claude issue
         import tester
