@@ -3,6 +3,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
+require('./lib');   // every suite loads the shared loader (#791, #284)
 
 const checker = path.join(__dirname, '../cf/tools/voicecheck.js');
 const narrator = 'he-IL-Chirp3-HD-Kore';
