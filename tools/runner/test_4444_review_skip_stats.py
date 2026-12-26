@@ -30,7 +30,7 @@ assert all(s[2] not in ("review_pass", "review_fix") for s in seen)
 # 2b. runner level: BOTH skip hooks of the task run (the review step in the review loop and the re-review in resolve_round) write the event; no skip path stays unlogged
 import re, inspect
 src = inspect.getsource(R)
-for hook in ('skip_model_run(pr, reviewed["sha"], log, git_factory', 'review_cut.skip_same_head(pr, new, RUNS, CFG)'):
+for hook in ('skip_model_run(pr, reviewed["sha"], log, git_factory', 'skip_model_run(pr, new, log, git_factory'):
     i = src.index(hook); body = src[i:i + 1600]
     assert "skip_stat(n, lane," in body, f"the hook {hook[:30]} must log a review_skip event"
     assert not re.search(r'stat\(n, lane, "review_pass"[^\n]*skipped', body), "a skip is no review_pass"
