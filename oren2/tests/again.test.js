@@ -15,8 +15,9 @@ const NIK=/[ְ-ּ]/;
  const seed=await p.evaluate(()=>{const O=window.OREN,T=window.TAL;const pool=T.dailyPool();const [a1,a2,a3,a4,off]=pool;T.S().set.offA=T.S().set.offA||{};T.S().set.offA[off]=1;
    const lv=O.ALLLV.find(l=>l.type!=='train');const dd=n=>{const x=new Date();x.setDate(x.getDate()-n);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');};
    const E=(m,id,o)=>[m,id,2,0,0,0,o];O.save.alog={};
-   O.save.alog[dd(0)]={a:{},s:0,k:{},e:[E(1,a1,'c'),E(2,a2,'q'),E(3,a1,'c'),E(4,off,'c'),E(5,a3,'s')]};
+   O.save.alog[dd(0)]={a:{},s:0,k:{},e:[E(1,a1,'c'),E(2,a2,'q'),E(3,a1,'c'),E(4,off,'c'),E(5,a3,'s'),E(6,a4,'p')]};
    O.save.alog[dd(1)]={a:{},s:0,k:{},e:[E(500,'lv:'+lv.id,'c'),E(510,a3,'c')]};
+   O.save.alog[dd(2)]={a:{},s:0,k:{},e:[E(300,a3,'p')]};   /* #6115 only a mission the parent skipped: no block for that day */
    O.save.alog[dd(3)]={a:{},s:0,k:{},e:[E(400,a4,'b')]};
    O.persist();return {a1,a2,a3,a4,off,lv:lv.id};});
  await home();
@@ -29,13 +30,16 @@ const NIK=/[ְ-ּ]/;
  ok('the list opens',scr.vis&&scr.days.length===3,JSON.stringify(scr.days));
  ok('grouped by day, newest day first, each day with a picture and nikud text',scr.days.length===3&&scr.days.every(d=>d.pic&&NIK.test(d.t))&&scr.days[0].t.includes('הַיּוֹם')&&scr.days[1].t.includes('אֶתְמוֹל'),JSON.stringify(scr.days.map(d=>d.t)));
  const d0=(scr.days[0]||{}).ids||[],d1=(scr.days[1]||{}).ids||[],d2=(scr.days[2]||{}).ids||[];
- ok('today: newest first, each thing once, done AND left in the middle; turned-off and not-reached steps are not shown',JSON.stringify(d0)===JSON.stringify([seed.a1,seed.a2]),JSON.stringify(d0));
+ ok('today: newest first, each thing once, done AND left in the middle; turned-off, not-reached and parent-skipped (#6115) steps are not shown',JSON.stringify(d0)===JSON.stringify([seed.a1,seed.a2]),JSON.stringify(d0));
  ok('yesterday has the math level and the activity, newest first',JSON.stringify(d1)===JSON.stringify([seed.a3,'lv:'+seed.lv]),JSON.stringify(d1));
  ok('older days further down',JSON.stringify(d2)===JSON.stringify([seed.a4]),JSON.stringify(d2));
  ok('no typing / search, nikud title, no voice',scr.inputs===0&&NIK.test(scr.title)&&!scr.sayNow&&await p.evaluate(()=>window.__said===0),JSON.stringify({i:scr.inputs,t:scr.title,s:scr.sayNow}));
  ok('tiles are big pictures',await p.evaluate(()=>{const t=document.querySelector('#sTal .agtile');const r=t.getBoundingClientRect();return r.width>=100&&r.height>=100&&!!t.querySelector('.dic');}));
  ok('no horizontal overflow',await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1));
  if(process.env.HSHOTS){await p.screenshot({path:require('path').join(process.env.HSHOTS,'again-'+L.variant+'.png')});await home();await p.screenshot({path:require('path').join(process.env.HSHOTS,'again-home-'+L.variant+'.png')});await p.locator('#sHome .againbtn').click();await sleep(400);}
+ // --- #6115 the daily pool is built once per call, not once per log line ---
+ {const n=await p.evaluate(()=>{const T=window.TAL,A=window.AGAIN,f=T.dailyPool;let c=0;T.dailyPool=(...x)=>{c++;return f(...x);};try{const rows=A.list().reduce((s,[,ids])=>s+ids.length,0),l=c;c=0;A.open();return {rows,l,o:c};}finally{T.dailyPool=f;}});
+  ok('#6115 the daily pool is computed once per list and once per opened screen',n.rows>=5&&n.l===1&&n.o===1,JSON.stringify(n));}
  // --- tap a tile: it opens again ---
  await p.locator(`#sTal .agtile[data-id="${seed.a2}"]`).click();await sleep(400);
  {const r=await p.evaluate(()=>({cur:window.DAYLOG.cur(),tal:!document.querySelector('#sTal').hidden,ag:!!document.querySelector('#sTal .again')}));ok('tapping an activity tile opens it again',r.cur&&r.cur.id===seed.a2&&!r.ag,JSON.stringify(r));}
