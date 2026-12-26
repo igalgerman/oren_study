@@ -405,7 +405,7 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
       const real = window.fetch; window.__pp = 'refused'; window.__ppSubs = 0;
       window.fetch = async (u, o) => { const J = (b, s) => new Response(JSON.stringify(b), { status: s });
         if (u === '/api/pp/key') return J({ key: 'QUJDREVGR0g' }, 200);
-        if (/^\/api\/pp\/[a-f0-9]{32}\/sub$/.test(u)) { window.__ppSubs++; if (window.__pp === 'down') throw new TypeError('Failed to fetch'); return window.__pp === 'refused' ? J({ error: 'device' }, 401) : J({ ok: true, n: 1 }, 200); }
+        if (/^\/api\/pp\/[a-f0-9]{32}\/sub$/.test(u)) { window.__ppSubs++; if (window.__pp === 'down') throw new TypeError('Failed to fetch'); if (window.__pp === 'delayed') await window.__ppReply; return window.__pp === 'refused' ? J({ error: 'device' }, 401) : J({ ok: true, n: 1 }, 200); }
         return real(u, o); };
       Object.defineProperty(window.OREN, 'family', { value: 'f1'.repeat(16), configurable: true }); localStorage.removeItem('oren4-pp'); window.TAL.parentPanel('day'); });
     const btn = p.locator('#sPar .hppbtn'); await btn.waitFor();
@@ -416,10 +416,28 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
     ok('#6093 no failure line before a try', await p.locator('#sPar .hpperr').count() === 0);
     let r = await tap('refused'); await btn.scrollIntoViewIfNeeded(); await shot('push-refused');
     ok('#6093 the server refused the device: the button stays off and the parent sees it failed', r.flag === null && !r.on && r.txt === '🔔 לקבל התראות' && r.err === FAIL, JSON.stringify(r));
+    await p.getByRole('button', { name: 'יציאה מלוח ההורים' }).click();
+    await p.evaluate(() => window.TAL.parentPanel('day'));
+    await btn.waitFor();
+    ok('#6101 reopening the parent panel clears the previous failure', await p.locator('#sPar .hpperr').count() === 0);
     r = await tap('down');
     ok('#6093 no reply from the server: the same', r.flag === null && !r.on && r.err === FAIL, JSON.stringify(r));
-    r = await tap('accepted');
-    ok('#6093 the server accepted: the button is on, the failure line is gone', r.flag === '1' && r.on && /פועלות/.test(r.txt) && r.err === '', JSON.stringify(r));
+    const before = await p.evaluate(() => {
+      window.__pp = 'delayed';
+      window.__ppReply = new Promise(resolve => { window.__ppRelease = resolve; });
+      return window.__ppSubs;
+    });
+    await btn.click();
+    await p.waitForFunction(n => window.__ppSubs > n, before);
+    await p.evaluate(() => window.TAL.parPull());
+    const disabled = await btn.isDisabled();
+    await btn.evaluate(b => b.click());
+    const sent = await p.evaluate(() => window.__ppSubs);
+    await p.evaluate(() => window.__ppRelease());
+    ok('#6101 a refresh keeps the pending button disabled and a second tap sends no request', disabled && sent === before + 1);
+    await p.waitForFunction(() => document.querySelector('#sPar .hppbtn.on:not(:disabled)'));
+    ok('#6093 the server accepted: the button is on, the failure line is gone',
+      await p.evaluate(() => localStorage.getItem('oren4-pp') === '1' && !document.querySelector('#sPar .hpperr')));
   }
   await b.close(); L.finish('health-' + L.variant, res);
 })().catch(e => { console.error(e); L.finish('health', res.concat(['FAIL crashed: ' + e.message])); });
