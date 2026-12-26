@@ -32,14 +32,14 @@ def ci_queue(repo):
 
 def held_tests(n, info):
     """True while issue n waits for the test checks of the same PR head. A finished check set, a known new head or a confirmed closed PR releases the hold.
-    An incomplete lookup keeps the hold and its alarm clock. After TESTS_HOLD_ALARM_S one alarm gives the length of the CI queue."""
+    An incomplete lookup keeps the hold and its alarm clock; #5314: it read no checks, so it never answers a complete one inside TESTS_HOLD_RECHECK_S. After TESTS_HOLD_ALARM_S one alarm gives the length of the CI queue."""
     R = _R()
     f = R._resume_file(n, "tests_hold")
     try: h = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError): return False
     sha = (info or {}).get("sha")
     if sha and h.get("sha") and sha != h["sha"]: f.unlink(missing_ok=True); return False
-    if R.time.time() - h.get("checked", 0) < TESTS_HOLD_RECHECK_S: return True
+    if R.time.time() - h.get("checked", 0) < TESTS_HOLD_RECHECK_S and (h.get("complete", True) or not sha): return True
     repo = h.get("repo") or R.cur_repo()
     try:
         fields = ["state", "isDraft"]
@@ -56,7 +56,7 @@ def held_tests(n, info):
                     return False
                 h["sha"] = sha
     except Exception as e: R.log_line(f"#{n}: checks of held PR #{h.get('pr')} not read (#5544): {type(e).__name__}: {e}")
-    h["checked"] = R.time.time()
+    h["checked"], h["complete"] = R.time.time(), bool(sha)
     waited = h["checked"] - h.get("since", h["checked"])
     if waited >= TESTS_HOLD_ALARM_S and not h.get("alarmed"):
         h["alarmed"] = True
