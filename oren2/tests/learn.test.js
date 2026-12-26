@@ -460,7 +460,7 @@ async function ui(variant) {
   await p.evaluate(() => { document.getElementById('ov').hidden = true; });
   // #6049 the hundred board: the whole skip button is above the ground strip at the bottom, at every level, including a desktop viewport shortened by browser chrome
   { const low = []; const viewport = p.viewportSize();
-    // #6102: every height from 625 to 768, also in a narrower window
+    // #6102: six desktop heights from 625 to 768 px, plus five narrower viewports and the phone viewport in the phone run.
     const sizes = variant === 'desktop' ? [768, 740, 700, 670, 650, 625].map(h => [viewport.width, h]).concat([[1000, 700], [900, 768], [900, 745], [900, 700], [800, 625]]) : [[viewport.width, viewport.height]];
     for (const [width, height] of sizes) {
       await p.setViewportSize({ width, height });
@@ -506,6 +506,50 @@ async function ui(variant) {
       await p.evaluate(() => { const h = document.querySelector('#sPlay .helpbtn'); if (h) h.click(); }); await sleep(120); }, padRule)));
     await p.evaluate(() => { window.OREN.parentPlay(false); window.OREN.showMap(); }); await sleep(100);
   }
+  // #6108 maths screens: nothing hidden or too small. Each question is chosen, not left to the draw: the longest word problem, a sum with a bundle picture.
+  { const { walkScreens, walkLine } = require('./walk'), before = p.viewportSize(), walk = async (name, ids, open, rule) => out.push(walkLine(V + '#6108 ' + name, await walkScreens(ids, open, rule)));
+    const open = (id, pick) => p.evaluate(([id, pick]) => { const O = window.OREN, l = O.ALLLV.find(x => x.id === id), D = document; D.getElementById('dlg').hidden = true; D.getElementById('ov').hidden = true; let qs;
+      if (pick) { const pool = Array.from({ length: 150 }, () => l.gen(0)), len = q => { const e = D.createElement('div'); e.innerHTML = window.__oren4.questionHTML(q); return e.textContent.length; };
+        const q = pick === 'long' ? pool.filter(q => q.k !== 'ch').sort((a, b) => len(b) - len(a))[0] : pool.find(q => { const v = q.k === 'bin' && window.HELP.explain(q, { unit: l.u.id }); return v && v.visual && v.visual.svg && v.visual.svg.includes('<g') && !window.HELP.leaks(v.visual.cap + v.visual.svg, String(q.ans)); });
+        if (!q) throw new Error('no such question'); qs = [q]; }
+      window.__oren4.playLevel(l, qs); }, [id, pick]);
+    const tapHelp = () => p.evaluate(() => { const h = document.querySelector('#sPlay .helpbtn'); if (!h) throw new Error('no help button'); h.click(); });
+    // every part of each button is on screen, above the ground strip, with nothing over it (the corner friend's bubble goes away by itself)
+    const seen = sel => p.evaluate(sel => { const g = [...document.querySelectorAll('.ground')].find(x => x.offsetParent !== null).getBoundingClientRect().top, l = [...document.querySelectorAll(sel)];
+      const bad = l.filter(k => { const r = k.getBoundingClientRect(), at = (x, y) => { const e = document.elementFromPoint(x, y); return !!e && k.contains(e); }, cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+        return !(r.height && r.top >= 0 && r.left >= 0 && r.right <= innerWidth && r.bottom <= g && at(cx, r.top + 3) && at(cx, r.bottom - 3) && at(r.left + 8, cy) && at(r.right - 8, cy)); });
+      return !l.length ? 'missing ' + sel : bad.length ? bad.map(k => k.dataset.k || k.className).join(' ') + ' hidden' : true; }, sel);
+    if (variant === 'phone') {
+      await p.setViewportSize({ width: 360, height: 640 });
+      const words = await p.evaluate(() => window.OREN.ALLLV.filter(l => /^word-\d+-[12]$/.test(l.id)).map(l => l.id));
+      await walk('360x640, the longest word problem: help, skip and the keypad are fully visible', words, async id => { await open(id, 'long'); await sleep(60); if (id === 'word-9-2') await shot(p, '4-long-word-360x640'); }, () => seen('#sPlay .helpbtn, #sPlay .skipbtn, #pad:not([hidden]) .key'));
+      await p.setViewportSize(before);
+      const runs = await p.evaluate(() => window.OREN.ALLLV.filter(l => l.mode === 'run').map(l => l.id));
+      // at the start line the figure is 3 px over the scene's edge; the scene cuts it there (overflow hidden)
+      await walk('the runner stays in its own scene, over no button, with the help clue open', runs, async id => { await open(id); await tapHelp(); await sleep(60); if (id === 'num-pv3-1') { await p.evaluate(() => document.querySelector('.pvrow').scrollIntoView({ block: 'center' })); await shot(p, '4-place-value-clue'); } },
+        () => p.evaluate(() => { const r = document.getElementById('runner').getBoundingClientRect(), s = document.querySelector('#sPlay .scn').getBoundingClientRect(); if (s.width < 200 || r.left < s.left - 4 || r.right > s.right + 4 || r.top < s.top - 1 || r.bottom > s.bottom + 1) return 'runner outside its scene ' + Math.round(s.width);
+          const hit = [...document.querySelectorAll('#sPlay button:not(#pad *)')].filter(b => { const x = b.getBoundingClientRect(); return x.width && x.left < r.right && x.right > r.left && x.top < r.bottom && x.bottom > r.top; }); return hit.length ? 'runner over ' + hit.map(b => b.className).join(' ') : true; }));
+      await walk('the picture in the help clue is large enough to read', ['add-6-2', 'add-7-2', 'add-10-2'], async id => { await open(id, 'picture'); await tapHelp(); await tapHelp(); await sleep(60); if (id === 'add-10-2') await shot(p, '4-clue-picture'); },
+        () => p.evaluate(() => { const v = document.querySelector('#bText .hlp-svg'); if (!v) return 'no picture'; const r = v.getBoundingClientRect(), t = [...v.querySelectorAll('text')].map(x => parseFloat(getComputedStyle(x).fontSize) * r.width / v.viewBox.baseVal.width);
+          return r.width < 220 || r.left < 0 || r.right > innerWidth || Math.min(...t) < 11 ? Math.round(r.width) + ' px wide, smallest number ' + Math.min(...t).toFixed(1) + ' px' : true; }));
+      // the end of a level, also with many gems: the title chip and the other parts of the top bar do not touch
+      await walk('level end: the title chip is not behind the other chips or the home button', ['add-8-1', 'add-8-2'], async id => { await p.evaluate(() => { window.OREN.save.gems = 12345; }); await open(id);
+        const done = await p.evaluate(async () => { const P = window.__oren4.play, D = document, wait = ms => new Promise(r => setTimeout(r, ms));
+          for (let n = 0; n < 200 && D.getElementById('ov').hidden; n++) { await wait(25); if (P.lock || P.finished || P.i >= P.qs.length) continue; if (P.choice) P.choice.row.children[P.choice.ans].click(); else { P.boxes.forEach(b => { b.val = String(b.ans); }); P.bi = P.boxes.length - 1; D.querySelector('.key[data-k="go"]').click(); } } return P.finished && !!D.querySelector('#ov .card .stars'); });
+        if (!done) throw new Error('no end screen'); await sleep(150); if (id === 'add-8-1') await shot(p, '4-level-end'); },
+        async () => { const s = await seen('#hudMid .chip'); return s !== true ? s : p.evaluate(() => { const c = document.querySelector('#hudMid .chip'), r = c.getBoundingClientRect(); if (c.scrollWidth > c.clientWidth + 1) return 'title cut';
+          const hit = [...document.querySelectorAll('.hud button, #gemc, #hudMid > *')].filter(e => { const x = e.getBoundingClientRect(); return e !== c && x.width && x.left < r.right && x.right > r.left && x.top < r.bottom && x.bottom > r.top; }); return hit.length ? 'title touches ' + hit.map(e => e.id || e.className).join(' ') : true; }); });
+      await p.evaluate(() => { document.getElementById('ov').hidden = true; window.OREN.save.gems = 0; });
+    } else {
+      const pads = ['num-pv2-1', 'num-pv3-1', 'num-exp-2', 'num-boss', 'add-6-1', 'add-14-2', 'sub-2-2', 'mul-9-1', 'mul-boss', 'div-5-2', 'word-0-1', 'word-5-2', 'word-9-2', 'time-h2-1'];
+      const draw = async id => { for (let i = 0; i < 30; i++) { await open(id); if (await p.evaluate(() => window.__oren4.play.help && !document.getElementById('pad').hidden)) return; } throw new Error('no keypad question'); };
+      const tip = () => p.evaluate(async () => { const P = window.__oren4.play, wait = ms => new Promise(r => setTimeout(r, ms));
+        for (let n = 1; n <= 2; n++) for (let t = 0; t < 60 && P.tries < n; t++) { await wait(25); if (P.lock) continue; P.boxes[P.bi].val = '999'; document.querySelector('.key[data-k="go"]').click(); }
+        for (let t = 0; t < 20 && !document.querySelector('#sPlay .hlp'); t++) await wait(25); if (!document.querySelector('#sPlay .hlp')) throw new Error('no tip box'); });
+      await walk('1366x768, every keypad row is on screen with the help clue open', pads, async id => { await draw(id); await tapHelp(); await sleep(60); if (id === 'num-pv3-1') await shot(p, '4-place-value-clue'); }, () => seen('#pad .key'));
+      await walk('1366x768, every keypad row is on screen with the tip and the help clue open', pads, async id => { await draw(id); await tip(); await tapHelp(); await sleep(60); if (id === 'sub-2-2') await shot(p, '4-keypad-tip'); }, () => seen('#pad .key'));
+    }
+    await p.evaluate(() => window.OREN.showMap()); await sleep(100); }
   // the day path
   const plan = await p.evaluate(() => window.LEARN.plan('math', 3));
   ok(plan.length === 3 && plan.includes('math') && plan.includes('ln-paper'), V + 'math path: journey step + paper task (first path of the day)', plan.join(','));
