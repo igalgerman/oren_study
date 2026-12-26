@@ -110,7 +110,7 @@ def smoke_recover(urls, check, redeploy=None):
         return True, "Smoke failed, one recovery redeploy ran and the smoke passes now: recovered; production answers now: yes" + note
     return False, "ALARM: smoke failed, the one recovery redeploy did not help; production answers now: NO. Check the site by hand" + note
 
-def plan(event, run_sha, main_sha, green_sha, attempted):
+def plan(event, run_sha, main_sha, green_sha, attempted, shipped_changed):
     """Pure: -> (sha to deploy or "", why). workflow_run: the commit whose tests just went green, only if it is still the newest main.
     schedule (every 15 min): the newest green main, so a skipped/cancelled run never leaves merged work off the site.
     Both skip a sha whose deploy was already tried (no double deploy, no failing again every 15 min). Manual run: always the newest main."""
@@ -119,6 +119,7 @@ def plan(event, run_sha, main_sha, green_sha, attempted):
     if not sha: return "", "no green commit on main yet"
     if event == "workflow_run" and sha != main_sha: return "", f"main moved on to {main_sha}; that commit deploys after its tests"
     if attempted(sha): return "", f"{sha} was already deployed (or tried)"
+    if not shipped_changed(sha): return "", "shipped files match the last production deploy attempt"
     return sha, "newest green main" if event == "schedule" else "tests green on the newest main"
 
 def guard(event, sha, main_sha, green_sha):
@@ -421,6 +422,55 @@ def attempted_cache(sha):
     if p.returncode: raise SystemExit("could not read the Actions caches: " + p.stderr[:300])
     return key in json.loads(p.stdout or "[]")
 
+def shipped_file(path):
+    """Source inputs to the production workers and their database migrations."""
+    directory, _, name = path.rpartition("/")
+    if directory == "oren2":
+        return name.endswith((".js", ".css")) or name in {
+            "core.html", "build_talents.py", "kidname.py", "kidname.json",
+            "pa_catalog.py", "parent_actions.json", "trials.json", "voice-words.json",
+        }
+    if directory == "oren2/cf/tools":
+        return name in {"make_worker.py", "deploy.sh", "fam_part.js", "mcp_part.js", "parentpush_part.js"}
+    if directory == "oren2/cf/public":
+        return name in {"sw.js", "icon-192.png", "icon-512.png"}
+    if directory == "oren2/cf/public/sfx":
+        return name.endswith(".mp3")
+    if directory in {"oren2/cf/migrations", "tools/console/migrations"}:
+        return name.endswith(".sql")
+    if directory == "tools/console":
+        return name in {"console_page.html", "console_part.js", "console_sw.js", "deploy.py",
+                        "ghhook_part.js", "make_console_worker.py", "worker_part.js"}
+    return path == "oren2/cf/manifest.webmanifest"
+
+def shipped_changed_since_attempt(sha):
+    """Compare with the last attempt on main, spanning any commits the workflow skipped."""
+    import re
+
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    prefix = "deploy-attempt-"
+
+    def api(route, *args):
+        response = subprocess.run(["gh", "api", f"repos/{repo}/{route}", *args],
+                                  capture_output=True, text=True, check=True, timeout=30)
+        return json.loads(response.stdout)
+
+    try:
+        keys = api(f"actions/caches?key={prefix}&ref=refs%2Fheads%2Fmain&sort=created_at&direction=desc&per_page=1",
+                   "--jq", "[.actions_caches[].key]")
+        if not keys or not re.fullmatch(prefix + r"[0-9a-f]{40}", keys[0]):
+            return True
+        previous = keys[0][len(prefix):]
+        comparison = api(f"compare/{previous}...{sha}")
+        files = comparison.get("files")
+        # GitHub caps this list at 300 files. A non-ancestor base or incomplete diff cannot prove a no-op.
+        if comparison.get("status") != "ahead" or files is None or len(files) >= 300:
+            return True
+        return any(shipped_file(file["filename"]) or shipped_file(file.get("previous_filename", "")) for file in files)
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError) as error:
+        print(f"Could not compare shipped files ({type(error).__name__}); keeping the deploy.")
+        return True
+
 def tour_result(log):
     """oren2/ci/tour.js prints `TOUR: PASS` or `TOUR: FAIL <id>: <repro>; ...` last -> (pass|fail, repro). No line = fail."""
     lines = [l.strip() for l in (log or "").splitlines() if l.strip().startswith("TOUR:")]
@@ -610,7 +660,8 @@ def main(argv, attempted=attempted_cache):
         ok, line = voicemove(argv[1]); _append("GITHUB_STEP_SUMMARY", line + "\n"); print(line); return 0 if ok else 1
     if argv == ["plan"]:
         e = os.environ.get
-        sha, why = plan(e("EVENT", ""), e("RUN_SHA", ""), e("MAIN_SHA", ""), e("GREEN_SHA", ""), attempted)
+        sha, why = plan(e("EVENT", ""), e("RUN_SHA", ""), e("MAIN_SHA", ""), e("GREEN_SHA", ""),
+                        attempted, shipped_changed_since_attempt)
         _append("GITHUB_OUTPUT", f"sha={sha}\n")
         text = (f"Deploy {sha}: {why}\n" if sha else f"Skipped: {why}\n"); _append("GITHUB_STEP_SUMMARY", text); print(text)
         return 0
