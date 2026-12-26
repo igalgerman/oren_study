@@ -105,9 +105,15 @@ def _running():
 
 def labeled_at(n, label, R):
     """Epoch of the LAST time `label` was added to issue n (issue events), not updatedAt (any comment moves that). 0 when unreadable."""
-    rc, out = R.run(["gh", "api", f"repos/{R.REPO}/issues/{n}/events?per_page=100"])
-    if rc != 0: return 0
-    return events_time(out, label)
+    last, page = 0, 0
+    while True:      # #5692: oldest first, 100 a page: the newest label may be on any page
+        page += 1
+        rc, out = R.run(["gh", "api", f"repos/{R.REPO}/issues/{n}/events?per_page=100&page={page}"])
+        try: rows = json.loads(out) if rc == 0 else None
+        except ValueError: rows = None
+        if not isinstance(rows, list): return 0
+        last = max(last, events_time(out, label))
+        if len(rows) < 100: return last
 
 def events_time(out, label):
     """Pure: the events JSON -> epoch of the last `labeled` event for `label`, else 0."""

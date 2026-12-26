@@ -96,12 +96,12 @@ def io(pid, retired, sent):
     class IO: pass
     o = IO(); o.poller, o.code, o.starts, o.retired, o.log, o.restart, o.kill = (pid, 100.0, 2), 200.0, [], retired, logs.append, sent.append, sent.append
     return o
-assert sos.RETIRED_MAX == 2 and sos.RESTART_GAP_S == 1800
+assert sos.RETIRED_MAX == 2 and sos.RESTART_GAP_S == 3600
 sent, st = [], {}
 sos.poller_step(10000, io(11, 2, sent), st); assert sent == []                     # 2 retired: no new restart request
 sos.poller_step(10000, io(11, 1, sent), st); assert sent == [11]                   # it stays pending and is applied later
-sos.poller_step(10000 + 1799, io(12, 0, sent), st); assert sent == [11]            # not within 30 minutes of the last one
-sos.poller_step(10000 + 1800, io(12, 0, sent), st); assert sent == [11, 12]
+sos.poller_step(10000 + 3599, io(12, 0, sent), st); assert sent == [11]            # not within an hour of the last one
+sos.poller_step(10000 + 3600, io(12, 0, sent), st); assert sent == [11, 12]
 
 # a retired poller loops every 30 s, not 10 (the fake clock serve takes)
 def drive(retire):
