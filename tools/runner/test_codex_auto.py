@@ -72,5 +72,27 @@ tick3(); tick3(); tick3()
 check(tries == [9, 9] and T.rounds(env, 9) == 2, f"#4158: it stops at FIX_ROUNDS, no retry every pass: {tries}")
 check(len(said) == 1 and "2 fix rounds" in said[0][1], f"#4158: the fixed stop comment, once: {said}")
 shutil.rmtree(env.runs, ignore_errors=True)
+
+# #6182: the real pass: no fix round starts while Codex's hard-stop check does not pass: one alarm, no round counted; when it passes the fix starts
+import types, codex_launch as L, providers as P, safety_box as B
+class PassEnv(Env):
+    def __init__(self): super().__init__(); self.said = []; self.say = self.said.append
+env = PassEnv(); T.record_approval(env, 10, "words", "m1", "high")
+R = types.SimpleNamespace(RUNS=env.runs, CFG={}, FIX_ROUNDS=2, resume_lookup=lambda n: {"pr": 100, "ci_red": [], "step": "fix", "sha": now[1]}, resume_of=lambda i: (i["step"],), alarms=[], gh=lambda *a: (1, ""))
+R.tell_orchestrator = R.alarms.append
+keep, runs_fix, now = (sys.modules.get("runner"), T.Env, T.main, L.hard_stops), [], [0, "a"]
+def busy(): raise B.Busy("another Codex run is going: one at a time")
+sys.modules["runner"], T.Env, T.main = R, lambda: env, lambda argv, env=None: runs_fix.append(argv) or 0
+try:
+    L.hard_stops = lambda: ["closed 1"]
+    A.one_pass(); now[1] = "b"; A.one_pass()
+    check(not runs_fix and T.rounds(env, 10) == 0 and len(R.alarms) == 1 and "closed 1" in R.alarms[0], f"#6182: refused twice, one alarm: {runs_fix} {R.alarms}")
+    now[1] = "c"; L.hard_stops = busy; A.one_pass(); check(not runs_fix and len(R.alarms) == 1, f"#6182: its other run is going: no start, no alarm: {runs_fix}")
+    now[1] = "d"; L.hard_stops = lambda: []; A.one_pass(); check([a[:2] for a in runs_fix] == [["fix", "10"]] and not P.state(env.runs).get("unsafe"), f"#6182: it passes, the fix starts: {runs_fix}")
+finally:
+    T.Env, T.main, L.hard_stops = keep[1:]
+    if keep[0]: sys.modules["runner"] = keep[0]
+    else: del sys.modules["runner"]
+shutil.rmtree(env.runs, ignore_errors=True)
 if fails: print("%d failed" % len(fails)); sys.exit(1)
 print("ok test_codex_auto")

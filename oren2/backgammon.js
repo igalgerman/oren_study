@@ -43,25 +43,44 @@ const sameMove=(a,b)=>a.f===b.f&&a.t===b.t&&a.d===b.d;
 function botPick(st,dice,rr){const ts=turns(st,dice);const s=st.t;let best=ts[0],bs=-1e9;
   for(const t of ts){let sc=rr()*7;for(const m of t){if(m.hit)sc+=2;if(m.t==='off')sc+=2;sc+=m.d*.2;}if(sc>bs){bs=sc;best=t;}}
   return best;}
+/* ---------- kid text: every sentence of the pack (#6135: all of them are registered for the voice, T.addSay below) ---------- */
+const TEXT={
+  split:'לְכָל קֻבִּיָּה כְּלִי: אַרְבַּע וּשְׁתַּיִם. שִׁימוּ אֶת שְׁנֵי הַכֵּלִים עַל הַנְּקֻדָּה עִם הַכּוֹכָב.',
+  splitWin:'חִלַּקְתָּ אֶת הַקֻּבִּיּוֹת בְּחָכְמָה!',
+  hit:'אֶפְשָׁר לְהַזִּיז כְּלִי אֶחָד פַּעֲמַיִם: שָׁלוֹשׁ וְעוֹד שְׁתַּיִם. תִּפְסוּ אֶת הַכְּלִי הַשָּׁחֹר הַבּוֹדֵד, עִם הַכּוֹכָב.',
+  hitWin:'תָּפַסְתָּ אוֹתוֹ!',
+  blocked:'שְׁנֵי כֵּלִים שְׁחֹרִים סוֹגְרִים נְקֻדָּה, וְאִי אֶפְשָׁר לַעֲמֹד עָלֶיהָ. מַגִּיעִים לַכּוֹכָב בְּדֶרֶךְ אַחֶרֶת.',
+  blockedWin:'מָצָאתָ אֶת הַדֶּרֶךְ!',
+  doubles:'שְׁתֵּי קֻבִּיּוֹת שָׁווֹת: מְשַׂחֲקִים אַרְבַּע פְּעָמִים! הַגִּיעוּ עִם שְׁנֵי הַכֵּלִים אֶל הַכּוֹכָב.',
+  doublesWin:'אַרְבַּע פְּעָמִים בְּדִיּוּק!',
+  play:'מִשְׂחָק קָצָר! מִי שֶׁמּוֹצִיא אֶת כָּל הַכֵּלִים שֶׁלּוֹ רִאשׁוֹן, מְנַצֵּחַ.',
+  again:'כִּמְעַט! נְנַסֶּה עוֹד פַּעַם.',
+  hint:'הַכְּלִי הַמְּהַבְהֵב יָכוֹל לְהַתְחִיל.',
+  turn:'עַכְשָׁו אַתָּה!',
+  noMove:'אֵין מַהֲלָךְ שֶׁאֶפְשָׁר לַעֲשׂוֹת. עוֹבְרִים הָלְאָה.',
+  black:'הַתּוֹר שֶׁל הַשָּׁחֹר',
+  win:'נִצַּחְתָּ!',
+  lose:'מִשְׂחָק יָפֶה!'};
 /* ---------- the guided lessons: synthetic positions and rolls; goal(final position) says whether the allocation was the right one ---------- */
 const STEPS=[
   {id:'split',pos:mk({10:1,8:1},{19:2}),dice:[4,2],star:6,goal:st=>st.pts[6]===2,
-   cap:'לְכָל קֻבִּיָּה כְּלִי: אַרְבַּע וּשְׁתַּיִם. שִׁימוּ אֶת שְׁנֵי הַכֵּלִים עַל הַנְּקֻדָּה עִם הַכּוֹכָב.',win:'חִלַּקְתָּ אֶת הַקֻּבִּיּוֹת בְּחָכְמָה!'},
+   cap:TEXT.split,win:TEXT.splitWin},
   {id:'hit',pos:mk({9:1,12:1},{4:1,20:2}),dice:[3,2],star:4,goal:st=>st.bar.b===1,
-   cap:'אֶפְשָׁר לְהַזִּיז כְּלִי אֶחָד פַּעֲמַיִם: שָׁלוֹשׁ וְעוֹד שְׁתַּיִם. תִּפְסוּ אֶת הַכְּלִי הַשָּׁחֹר הַבּוֹדֵד, עִם הַכּוֹכָב.',win:'תָּפַסְתָּ אוֹתוֹ!'},
+   cap:TEXT.hit,win:TEXT.hitWin},
   {id:'blocked',pos:mk({10:1,14:1},{6:2,20:2}),dice:[4,3],star:3,goal:st=>st.pts[3]>=1,
-   cap:'שְׁנֵי כֵּלִים שְׁחֹרִים סוֹגְרִים נְקֻדָּה, וְאִי אֶפְשָׁר לַעֲמֹד עָלֶיהָ. מַגִּיעִים לַכּוֹכָב בְּדֶרֶךְ אַחֶרֶת.',win:'מָצָאתָ אֶת הַדֶּרֶךְ!'},
+   cap:TEXT.blocked,win:TEXT.blockedWin},
   {id:'doubles',pos:mk({12:2},{19:2}),dice:[2,2],star:8,goal:st=>st.pts[8]===2,
-   cap:'שְׁתֵּי קֻבִּיּוֹת שָׁווֹת: מְשַׂחֲקִים אַרְבַּע פְּעָמִים! הַגִּיעוּ עִם שְׁנֵי הַכֵּלִים אֶל הַכּוֹכָב.',win:'אַרְבַּע פְּעָמִים בְּדִיּוּק!'}];
+   cap:TEXT.doubles,win:TEXT.doublesWin}];
 /* the first move of a winning allocation (what the hint lights) */
 function hintMove(step,from){const sp=from||step.pos;const t=turns(step.pos,step.dice).find(x=>step.goal(finalOf(step.pos,x)));return t?t[0]:null;}
-const ENG={START,SHORT,mk,singles,apply,endTurn,won,turns,botPick,finalOf,STEPS,hintMove,homeOf,cnt};
+const ENG={START,SHORT,mk,singles,apply,endTurn,won,turns,botPick,finalOf,STEPS,TEXT,hintMove,homeOf,cnt};
 if(typeof module!=='undefined'&&module.exports){module.exports=ENG;}
 if(typeof window==='undefined')return;
 window.BGM=Object.assign({},ENG);
 const O=window.OREN,T=window.TAL;if(!O||!T)return;
 const {h,$}=O;const sfx=O.sfx,D=O.D;
 const say=t=>{O.sayNow=T.spk?T.spk(t):t;};
+T.addSay(Object.values(TEXT));
 const ST=()=>{const s=T.S();s.bg=s.bg||{n:0,w:0};return s.bg;};
 const TITLE='שֵׁשׁ-בֵּשׁ';
 /* ---------- the board: two rows of 12 points, the middle strip has the bar and "out"; the page is RTL, the board is not ---------- */
@@ -114,11 +133,11 @@ function lesson(i,back){const S=STEPS[i];let tries=0,C=null,gone=false;
   function start(){ui.msg.textContent='';C=turnCtl(ui,S.pos,S.dice,{star:S.star,done:(st,seq,delay)=>{if(!ui.wrap.isConnected)return;
       if(S.goal(st)){gone=true;sfx.build&&sfx.build();const g=ST();g.n=Math.max(g.n,i+1);O.persist();
         T.stay(ui.wrap,T.settleCard('bg-'+S.id,tries,1,2,next,()=>lesson(i,back),S.win),D(delay)+D(700));}
-      else{tries++;sfx.hit&&sfx.hit();ui.msg.textContent='כִּמְעַט! נְנַסֶּה עוֹד פַּעַם.';
-        T.stay(ui.wrap,()=>{if(gone)return;start();if(tries>=2){C.setHint(hintMove(S));ui.msg.textContent='הַכְּלִי הַמְּהַבְהֵב יָכוֹל לְהַתְחִיל.';}else ui.msg.textContent='כִּמְעַט! נְנַסֶּה עוֹד פַּעַם.';},D(delay)+D(800));}}});}
+      else{tries++;sfx.hit&&sfx.hit();ui.msg.textContent=TEXT.again;if(tries<2)say(TEXT.again);   /* from the second wrong try the hint line is said instead */
+        T.stay(ui.wrap,()=>{if(gone)return;start();if(tries>=2){C.setHint(hintMove(S));ui.msg.textContent=TEXT.hint;say(TEXT.hint);}else ui.msg.textContent=TEXT.again;},D(delay)+D(800));}}});}
   start();
   setCur({id:S.id,get tries(){return tries;},get seq(){return C.seq;},tap:x=>C.tap(x),kidTurn:true,auto:()=>C.auto(),restart:()=>lesson(i,back)});}
-/* ---------- the short play: the kid is white, the bot is black; dice are random (tests queue synthetic ones in window.__bgmDice) ---------- */
+/* ---------- the short play: the kid is white, the bot is black; dice are random (tests queue synthetic ones in window.__bgmDice and start from window.__bgmPos) ---------- */
 const roll=()=>{const q=window.__bgmDice;if(q&&q.length)return q.shift();return [1+Math.floor(Math.random()*6),1+Math.floor(Math.random()*6)];};
 /* #3131 play log: one cgame event per game (a = start|end|leave; md names the game; mv kid moves, sec; ids and numbers only); a screen left before the end is one 'leave' */
 const gev=(md,d)=>{try{if(O.track)O.track('cgame',Object.assign({md},d));}catch(e){}};
@@ -127,15 +146,18 @@ function gameLog(md,el,isOver,mv){const t0=Date.now(),sec=()=>Math.round((Date.n
   t=setInterval(()=>{if(isOver()){stop();return;}const sc=document.getElementById('sTal');if(!el.isConnected||(sc&&sc.hidden)){stop();if(!told)send(O.leaveWhy?O.leaveWhy.take():'other');}},500);
   un=O.leaveWhy?O.leaveWhy.sub(w=>{if(isOver()||!el.isConnected)return;if(w==='visible')told=0;else if(!told)send(w);}):null;
   return res=>{stop();gev(md,{a:'end',res,mv:mv(),sec:sec()});};}
-function play(back){const cap='מִשְׂחָק קָצָר! מִי שֶׁמּוֹצִיא אֶת כָּל הַכֵּלִים שֶׁלּוֹ רִאשׁוֹן, מְנַצֵּחַ.';
-  const ui=screen(back,cap);say(cap);let st=SHORT,C=null,kid=false,over=false,kmv=0;
+/* go on once the line t was heard: after 2.5 s and once the voice is done with it, 6 s at most; nothing if the kid left the screen */
+function heard(el,t,f){const t0=Date.now(),go=()=>{const ms=Date.now()-t0,it=window.__sq&&window.__sq.cur;if(ms>=D(6000)||!it||it.t!==T.spk(t))f();else T.stay(el,go,Math.min(100,D(6000)-ms));};T.stay(el,go,D(2500));}
+function play(back){const cap=TEXT.play;
+  const ui=screen(back,cap);say(cap);let st=window.__bgmPos||SHORT,C=null,kid=false,over=false,kmv=0,first=true;
   const alive=()=>ui.wrap.isConnected&&!over;
   function finish(w,delay=0){over=true;kid=false;glog(w==='w'?'win':'lose');const g=ST();if(w==='w'){g.w++;O.persist();}
-    T.stay(ui.wrap,w==='w'?T.settleCard('bg-play',0,1,3,back,()=>play(back),'נִצַּחְתָּ!'):T.settleCard('bg-play',5,1,1,back,()=>play(back),'מִשְׂחָק יָפֶה!'),D(delay)+D(700));}
-  function kidTurn(){if(!alive())return;const dice=roll();ui.msg.textContent='עַכְשָׁו אַתָּה!';
-    kid=true;C=turnCtl(ui,Object.assign(clone(st),{t:'w'}),dice,{done:(s2,seq,delay)=>{if(!alive())return;kid=false;if(!C.seq.length)ui.msg.textContent='אֵין מַהֲלָךְ שֶׁאֶפְשָׁר לַעֲשׂוֹת. עוֹבְרִים הָלְאָה.';
-      kmv++;st=endTurn(s2);const w=won(s2);if(w)return finish(w,delay);T.stay(ui.wrap,botTurn,D(delay)+D(600));}});}
-  function botTurn(){if(!alive())return;const dice=roll();ui.msg.textContent='הַתּוֹר שֶׁל הַשָּׁחֹר';ui.dice.innerHTML=diceEl(dice,[],'b');
+    T.stay(ui.wrap,w==='w'?T.settleCard('bg-play',0,1,3,back,()=>play(back),TEXT.win):T.settleCard('bg-play',5,1,1,back,()=>play(back),TEXT.lose),D(delay)+D(700));}
+  function kidTurn(){if(!alive())return;const dice=roll();ui.msg.textContent=TEXT.turn;if(!first)say(TEXT.turn);first=false;   /* the first turn: the game's opening sentence is being read */
+    kid=true;C=turnCtl(ui,Object.assign(clone(st),{t:'w'}),dice,{done:(s2,seq,delay)=>{if(!alive())return;kid=false;kmv++;
+      if(!seq.length){ui.msg.textContent=TEXT.noMove;say(TEXT.noMove);st=endTurn(s2);return heard(ui.wrap,TEXT.noMove,botTurn);}
+      st=endTurn(s2);const w=won(s2);if(w)return finish(w,delay);T.stay(ui.wrap,botTurn,D(delay)+D(600));}});}
+  function botTurn(){if(!alive())return;const dice=roll();ui.msg.textContent=TEXT.black;ui.dice.innerHTML=diceEl(dice,[],'b');
     let s2=Object.assign(clone(st),{t:'b'});const t=botPick(s2,dice,Math.random);let k=0;const used=[];
     const step=()=>{if(!alive())return;if(k<t.length){const m=t[k++];s2=apply(s2,m);used.push(m.d);paint(ui.el,s2,{});ui.dice.innerHTML=diceEl(dice,used,'b');sfx.pop&&sfx.pop(1);const w=won(s2);if(w)return finish(w,450);T.stay(ui.wrap,step,D(450));return;}
       const w=won(s2);st=endTurn(s2);if(w)return finish(w);T.stay(ui.wrap,kidTurn,D(500));};
