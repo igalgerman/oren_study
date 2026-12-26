@@ -7,6 +7,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1] / ".claude" / "hooks")]
 import codex_launch as CL, harness as HN, safety_box as B, providers as P, provider_run as X, factory_journal as FJ
+import role_switch
 
 fails = []
 def check(ok, what):
@@ -28,7 +29,7 @@ for name, a in HN.ADAPTERS.items():
         for ref in a[item] if isinstance(a[item], tuple) else (a[item],): check(callable(HN.resolve(ref)), f"{name}.{item}: {ref} is real code")
 check(set(HN.ADAPTERS["claude"]["shapes"]) == {"one-shot", "task", "resident"} and HN.ADAPTERS["codex"]["shapes"] == ("one-shot", "task"), "the step shapes each has today")
 check(HN.ADAPTERS["claude"]["private_ok"] is True and HN.ADAPTERS["codex"]["private_ok"] is False, "private data: Claude only")
-check(set(HN.STEP_SHAPE) == set(C["role_routing"]) and {k for k, v in HN.STEP_SHAPE.items() if v == "task"} == set(P.ROLES), "every row of [role_routing] has a shape")
+check(set(HN.STEP_SHAPE) == set(C["role_routing"]) - set(role_switch.RESIDENT) and {k for k, v in HN.STEP_SHAPE.items() if v == "task"} == set(P.ROLES), "every row of [role_routing] has a shape; a role that stays is codex_role.py's")
 
 # a third harness = one adapter + its config table; nothing else in the router changes
 ended = []

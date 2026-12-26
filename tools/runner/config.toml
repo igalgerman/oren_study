@@ -489,7 +489,7 @@ five_hour_limit = 0
 week_aim = 100
 stop_pct = 0
 limit_pct = 0                   # the governor's own week rules stay (governor_stop)
-roles = ["worker", "reviewer", "tester"]
+roles = ["worker", "reviewer", "tester", "approver", "groomer", "checkers"]
 review_models = ["opus"]        # a review on Claude is always Opus (#714)
 models = { haiku = ["medium", "high"], sonnet = ["medium", "high"], opus = ["medium", "high"] }   # never low (#713)
 permissions = { online = "bypassPermissions", local = "auto" }      # online: the cloud machine is the sandbox, guard.py denies the hard stops (#778)
@@ -513,9 +513,15 @@ enabled = false
 [providers.opencode]
 enabled = false
 
-# #5061 who does each step: "claude" = the old rules, "router" = the provider table and the grades. The owner's switch: tools/owner_scripts/5061_role_routing.py
-# #6180 approver, groomer, checkers = the steps that ask a model once: "claude" or a harness, with :<model>[:<effort>] (docs/agents/providers.md, "One model call")
+# #6177 which tool runs each step: "claude", a tool of the table above ("codex", "codex:<model>", "codex:<model>:<effort>"), or for worker, reviewer and tester
+# "router" (#5061: the provider table and the grades). Only the owner changes a row: tools/owner_scripts/6177_role_switch.py writes his root-owned file, read last
+# (localcfg.OWNER_FILE). A row in config.local.toml counts only as the older router switch, and only while his file is not there. docs/agents/providers.md
+# #6180 approver, groomer, checkers = the steps that ask a model once (docs/agents/providers.md, "One model call")
 [role_routing]
+inspector = "claude"
+orchestrator = "claude"
+inbox = "claude"
+executor = "claude"
 worker = "claude"
 reviewer = "claude"
 tester = "claude"
