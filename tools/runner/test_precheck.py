@@ -63,6 +63,11 @@ assert src.index("(pc := tests_gate(n, pr, log)) is not None") < src.index("(api
 T_PENDING = {**GOOD, "statusCheckRollup": [{"name": "tools", "status": "IN_PROGRESS", "conclusion": ""}]}
 assert P.tests_pending(T_PENDING) and not P.tests_pending(GOOD) and not P.tests_pending({**GOOD, "statusCheckRollup": []})
 assert P.tests_pending({"statusCheckRollup": [{"name": "tools", "status": "QUEUED"}]}), "queued = pending"
+_DRAFT = [{"name": "tools", "status": "COMPLETED", "conclusion": "SUCCESS"}, {"name": "tests-draft", "status": "COMPLETED", "conclusion": "SUCCESS"}]   # #2468: a draft run without the game shards
+assert P.tests_pending({"statusCheckRollup": _DRAFT}) and not P.ci_green({"statusCheckRollup": _DRAFT}), "a head with only its draft run waits for `tests`"
+assert P.review_gate({**GOOD, "statusCheckRollup": _DRAFT}, 1) == ("wait", "the full test run (game shards) has not finished since the PR was a draft"), P.review_gate({**GOOD, "statusCheckRollup": _DRAFT}, 1)
+_READY = _DRAFT + [{"name": "tests", "status": "COMPLETED", "conclusion": "SUCCESS"}]
+assert not P.tests_pending({"statusCheckRollup": _READY}) and P.ci_green({"statusCheckRollup": _READY}), "the full run after `ready` ends the wait"
 assert not P.tests_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "SUCCESS"}]})
 assert not P.tests_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE"}]}), "red is not pending: item 1 sends it back at once"
 assert any("CI check failed: tools" in x for x in P.check({**GOOD, "statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE"}]}, 7))

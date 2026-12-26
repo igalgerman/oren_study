@@ -32,11 +32,19 @@ NAMELESS_SKIP = {"STARTUP_FAILURE", "CANCELLED"}
 FAILED = {"FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE", "ACTION_REQUIRED"}
 DEFAULT_MAX_LINES = 6000
 TEST_CHECKS = ("tools", "tests", "check")       # #2061/#3676: the CI jobs that are the tests (.github/workflows/tests.yml: python tool tests, game suites, build check); no review starts while one is pending
+DRAFT_CHECK = "tests-draft"       # #2468: tests.yml names its summary job so on a draft game PR, whose shards wait until the PR is ready
 DONE = {"COMPLETED", "SUCCESS", "FAILURE", "ERROR", "CANCELLED", "TIMED_OUT", "SKIPPED", "NEUTRAL", "STALE", "STARTUP_FAILURE", "ACTION_REQUIRED"}
 CONFLICT_POINT = "the PR conflicts with main: merge origin/main (keep main's side of files you did not change), run build_talents.py in oren2/, push"   # game-tree-ok: message text only
 
+def only_draft_run(pr):
+    """Pure (#2468): the head has its draft run (DRAFT_CHECK) and no `tests` check yet."""
+    names = {c.get("name") or c.get("context") for c in pr.get("statusCheckRollup") or []}
+    return DRAFT_CHECK in names and "tests" not in names
+
 def tests_pending(pr):
-    """Pure (#2061, #3676): True while any test check of the head (TEST_CHECKS) has not finished (queued or running). A red one is not pending: review_gate sends it back at once."""
+    """Pure (#2061, #3676): True while any test check of the head (TEST_CHECKS) has not finished (queued or running). A red one is not pending: review_gate sends it back at once.
+    #2468: a head with only its draft run (DRAFT_CHECK, no `tests` yet) is pending too: the full run starts when the PR is marked ready."""
+    if only_draft_run(pr): return True
     for c in pr.get("statusCheckRollup") or []:
         if (c.get("name") or c.get("context")) in TEST_CHECKS and (c.get("status") or c.get("state") or "").upper() not in DONE: return True
     return False
@@ -50,6 +58,7 @@ def review_gate(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log", te
     """Pure (#3676, cheap gates first): may a reviewer start on this head? -> ('fix', FIX text) a red check or a failed rule goes to the worker, no reviewer;
     ('wait', why) a test check is still running; ('start', '') the tests are green and the rules pass."""
     if failed_names(pr): return "fix", verdict_text(check(pr, issue, max_lines, info, new, tests))
+    if only_draft_run(pr): return "wait", "the full test run (game shards) has not finished since the PR was a draft"
     if tests_pending(pr): return "wait", "a test check is still running: " + ", ".join(sorted({c.get("name") or c.get("context") for c in pr.get("statusCheckRollup") or [] if (c.get("name") or c.get("context")) in TEST_CHECKS}))
     fails = check(pr, issue, max_lines, info, new, tests)
     return ("fix", verdict_text(fails)) if fails else ("start", "")
