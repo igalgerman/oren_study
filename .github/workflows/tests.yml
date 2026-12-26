@@ -32,7 +32,7 @@ jobs:
     outputs:
       reused: ${{ steps.reuse.outputs.reused || 'false' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - id: reuse
         env:
           GH_TOKEN: ${{ github.token }}
@@ -72,7 +72,7 @@ jobs:
     outputs:
       game: ${{ steps.classify.outputs.game || steps.nogame.outputs.game }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
       - id: classify
@@ -94,11 +94,11 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
       # #1378: every step that runs in the game tree skips when there is none (INFRA after #797): the job stays green and bills ~nothing
@@ -128,7 +128,7 @@ jobs:
         run: bash tests/run.sh
       - name: Keep suite times for the test gardener (tools/test_garden.py)
         if: always() && hashFiles('oren2/tests/run.sh') != ''
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: times-${{ matrix.shard }}
           path: oren2/tests/.tmp/times.tsv
@@ -142,13 +142,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25      # #2468: now holds the game CI helpers (ci, ~5) and the setup.ps1 dry run (~3) too. #2046: a 10 min cap cancelled #1997 while still passing; #2127: files now run in parallel (4 at a time), cap stays 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0      # the setup.ps1 step diffs against the PR base; test_runner_split.py reads the merge base with main (#5450)
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
       # #2468: folded in from the former jobs `ci` (game CI helpers) and `setup` (setup.ps1 dry run): one runner start instead of three
@@ -215,11 +215,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 16      # #1913: holds the capped playwright install (240 s deps + 3x180 s fallback) plus the suites
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
       - name: Install playwright  # game-tree-ok: skipped unless tools/console is there; run.sh itself skips without the game tree
