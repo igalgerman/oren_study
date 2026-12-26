@@ -53,7 +53,7 @@ nightly.state.json trends.state.json observer.state.json ai_observer.state.json 
 codex/approved-[0-9]*.json codex/fix*-[0-9]*.json codex/tested-[0-9]*.json codex/sessions/[0-9]*.json
 mirror.json split_flip.json deploy_go.json deploy_watch.json main_red.json main_idle.json pool_wait.json pool_wait.gate crash_issue.json name_redo.json close_by_symptom.json
 gate_unreadable.json actions_told.json automerge_check.json mergegap.json canary.json backoff.json cutover_watch.json move_check.json effort_trial.json fold_followups_undo.json
-alerts.json alarm_text.json idle_alarm.json zero_lanes.json lane_count.json progress_alarm.json finish_alarm.json stall_alarm.json startable_alarm.json gap_check.json sos.json sos_held.json
+alerts.json pending_alarms.json alarm_text.json idle_alarm.json zero_lanes.json lane_count.json progress_alarm.json finish_alarm.json stall_alarm.json startable_alarm.json gap_check.json sos.json sos_held.json
 usage_alarm.json usage_alarms.json usage_monitor.json usage_cuts.jsonl usage_prompt_last.json usage_report.json usage_review.json plan.json use_it_owner.json ramp_check.json lean_start.json
 gh_limited.json gh_budget_watch.json gh_gql_alarm.json gh_webhook.json interaction_limit.json repo_access.json cloud_probe.json desks_state.json models_seen.json findwork.json
 console_mirror.json console_msgs.json console_now.json console_probe.json console_state.json console_fastclose.json owner_count.json report_registry.json logkey_check.json
