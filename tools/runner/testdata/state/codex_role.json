@@ -1,1 +1,1 @@
-{"of": ["/opt/codex/codex", [1, 2], null], "missing": ["x"], "at": 1700000000}
+{"of": ["codex", [1, 2], null], "missing": ["x"], "at": 1700000000}

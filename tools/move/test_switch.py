@@ -449,7 +449,7 @@ STAYS = {
         control_health.json control_sessions.json control_state.json disk.json disk_check.json freeze.json freeze.recovered.json gh_app_token.json gitid_alarm.json handoff.json
         harden_watch.json selfcheck.json login_days.json login_revoked.json mainsync.json moved_away.json orphans_seen.json owner_task_idle.json owner_task_orphans.json owner_task_homes.json
         pc.json pc_alarm.json pc_down.json pc_fail.json refresh_defer.json refresh_pending.json refreshing.json role_answer.json slack_bridge_watch.json sos_starts.json
-        tool_update.json tool_update_installs.json watchdog_self_restart.json mem_restarts.json placement.json temp_overrides.json push_no_tool.json push_has_tool.json codex.json installed_plugins.json .claude.json .credentials.json""",
+        tool_update.json tool_update_installs.json codex_role.json watchdog_self_restart.json mem_restarts.json placement.json temp_overrides.json push_no_tool.json push_has_tool.json codex.json installed_plugins.json .claude.json .credentials.json""",
     "the backup of this machine: its own login, archive list and file counts": "backup_drive.json drive_token.json",
     "a cache, or written new at every pass or reload": """actions_health.json ci_signals.json cloud.json conflict_skips.json console_fresh.json desks.json due_skip.json fable_guard_cache.json
         filler_facts.json gh_budget.json gh_cache.json gh_cache_error.json gh_closed.json guess_files_would.json held_prs.json journal_view.json mergegap_prs.json mergegap_why.json
