@@ -2072,13 +2072,8 @@ def fresh_group(mods, log=None, force=False):
 
 def _local_imports(m):
     """#2591: the loaded tools/runner modules that module m imports (top level and inside functions), by its source."""
-    import ast
-    try: here = Path(m.__file__).resolve().parent; tree = ast.parse(Path(m.__file__).read_text(encoding="utf-8", errors="replace"))
+    try: here = Path(m.__file__).resolve().parent; names = __import__("code_load").imports(m.__file__)[0]      # not the __import__() names (#6209): those keep the copy the process began with
     except (OSError, SyntaxError, ValueError, TypeError, AttributeError): return []
-    names = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Import): names |= {a.name.split(".")[0] for a in node.names}
-        elif isinstance(node, ast.ImportFrom) and node.module and not node.level: names.add(node.module.split(".")[0])
     out = []
     for n in sorted(names):
         d = sys.modules.get(n); f = getattr(d, "__file__", None)
@@ -6094,7 +6089,7 @@ def main():
     if USE_HERDR and not TERM:        # started from run.cmd / a shell: re-launch inside a herdr terminal and return at once
         return launch_self()
     if "--lanes" in sys.argv:         # #289: the ONE poller for every cloud lane (window `lanes`)
-        import lanes, procs; procs.long_running(RUNS)      # #5847: before the lane threads
+        import lanes, procs, code_load; procs.long_running(RUNS); code_load.load_all(log=log_line); stamp_closure([_budget, ghcache, remote])      # #5847: before the lane threads; #6209: all code now, none first imported after a pull
         def done(n, res):
             log_line(f"{now()} #{n}: {res}")
             try:
