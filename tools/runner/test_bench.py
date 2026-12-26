@@ -1,7 +1,7 @@
 """#1224 (H11 of docs/design/1068-system-health.md): the CI benchmark for infra PRs (tools/runner/bench.py). The fixture is deterministic (gh calls per pass exact),
 compare() has its boundaries, `bench-ok` passes a fail, a seeded slowdown fails, unknown flags exit 2. No network, never reads the game tree.
 Run: python3 tools/runner/test_bench.py"""
-import contextlib, io, json, os, shutil, subprocess, sys, tempfile
+import contextlib, io, json, os, re, shutil, subprocess, sys, tempfile
 os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -47,6 +47,22 @@ assert lvl(50, 100, "tests_s") == "fail" and lvl(100, 110, "tests_s") == "ok"   
 rows = B.compare({"pass_s": 1.0, "tests_s": 100}, {"pass_s": 2.0})
 assert [r[0] for r in rows] == ["pass_s"] and rows[0][1:4] == (1.0, 2.0, 100.0) and rows[0][4] == "fail", rows
 assert B.compare({}, {}) == []
+
+# ---------- #6076: the compared number is the median of the runs, so one odd run on either side cannot decide ----------
+def runs_lvl(metric, base, head):
+    """The level of two sets of runs, through the same pick() that measure() uses."""
+    return lvl(B.pick([{metric: v} for v in base])[metric], B.pick([{metric: v} for v in head])[metric], metric)
+assert runs_lvl("tick_s", (0.874, 1.65, 1.66), (1.66, 1.65, 1.67)) == "ok", "one fast run on main (PR #6064) fails nothing"
+assert runs_lvl("tick_s", (1.66, 1.65, 1.67), (3.32, 1.65, 1.66)) == "ok", "one head run at twice the others fails nothing"
+assert runs_lvl("tick_s", (1.66, 1.65, 1.67), (2.70, 2.66, 2.68)) == "fail", "every head run +60%: a real slowdown"
+assert runs_lvl("tick_s", (0.874, 1.65, 1.66), (2.70, 2.66, 2.68)) == "fail", "a real slowdown still fails next to an odd run on main"
+for m in ("pass_s", "lock_s", "tick_s", "rss_mb", "tests_s"):
+    assert B.pick([{m: 90.0}, {m: 10.0}, {m: 50.0}]) == {m: 50.0}, m
+assert B.pick([{"gh_calls": 1, "tick_s": 3.0}, {"gh_calls": 1, "tick_s": 1.0}]) == {"gh_calls": 1, "tick_s": 2.0}, "gh_calls stays the exact whole number"
+assert "the median of 3 runs" in B.comment(B.compare({"tick_s": 1.0}, {"tick_s": 1.0}))
+for f in ("tools/runner/bench.py", ".github/workflows/bench.yml", "docs/design/1068-system-health.md"):
+    left = re.findall(r"(?i)\bminimum\b|\bthe min\b", (HERE.parents[1] / f).read_text(encoding="utf-8"))
+    assert not left, (f, left)
 
 # ---------- verdict, bench-ok, the report ----------
 ok = B.compare({"pass_s": 1.0, "gh_calls": 10}, {"pass_s": 1.1, "gh_calls": 10})
@@ -95,12 +111,16 @@ for r in runs3:
     assert r["tests_s"] == 82.0 and 0 < r["lock_s"] <= r["pass_s"] and r["tick_s"] > 0 and r["rss_mb"] > 5, r
 q = json.loads(B.FIXTURE.read_text(encoding="utf-8"))
 assert len(q) == 36 and q[0]["number"] == 1, "the fixed queue"
-# --json: one object, the minimum of the runs, rounded
+# --json: one flat object on stdout, the median of the runs, rounded; every run on stderr (#6076)
 p = subprocess.run([sys.executable, str(HERE / "bench.py"), "--json", "--runs", "2"], capture_output=True, text=True, timeout=300)
 assert p.returncode == 0, p.stderr
 j = json.loads(p.stdout)
 assert j["gh_calls"] == EXPECTED_CALLS and "tests_s" not in j and set(j) == {"pass_s", "gh_calls", "lock_s", "tick_s", "rss_mb"}, j
 assert {r[0]: r[4] for r in B.compare(j, runs3[0])}["gh_calls"] == "ok", "the same code against itself: the calls never differ"
+each = [json.loads(m) for m in re.findall(r"^bench run \d/2 of .*?: (\{.*\})$", p.stderr, re.M)]
+assert len(each) == 2 and all(set(r) == set(j) for r in each), p.stderr
+for m in ("pass_s", "lock_s", "tick_s", "rss_mb"):                  # the real path: the printed number is the median (of 2: the middle) of the logged runs
+    assert abs(j[m] - (each[0][m] + each[1][m]) / 2) < 2e-4, (m, j, each)
 
 # ---------- a seeded slowdown fails the compare ----------
 slow = one(env={"BENCH_SEED_SLOW": "1"})
