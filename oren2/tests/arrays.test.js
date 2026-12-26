@@ -71,6 +71,12 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  await open(2);await sleep(250);const m0=await p.evaluate(()=>window.__arr);await answer(m0);
  const M=await p.evaluate(()=>{document.querySelector('#sTal .arscr .archeck').click();const sh=document.querySelector('#sTal .arscr .arshow');return {rows:sh.querySelectorAll('.arline').length,dots:sh.querySelectorAll('.ardot:not(.empty)').length,steps:getComputedStyle(document.querySelector('#sTal .arscr [data-k=o]')).display};});
  ok('multiply: a right answer shows the full array of equal rows, no left-over counter',M.rows===m0.a&&M.dots===m0.res&&M.steps==='none',JSON.stringify(M));
+ // #6049 the first help clue fits the sum on the screen: rows for multiplying, equal groups for sharing
+ const clue=async lv=>{await open(lv);await sleep(250);return p.evaluate(()=>{const said=[],O=window.OREN,s0=O.say;O.say=t=>said.push(String(t));document.querySelector('#sTal .arscr .helpbtn').click();O.say=s0;
+  const b=document.querySelector('#sTal .arscr .helpbox'),F=document.querySelector('.frb,.frbub,.fbub'),n=t=>String(t||'').replace(/[֑-ׇ]/g,'');return {op:window.__arr.op,t:n((b&&!b.hidden?b.textContent:'')+' '+(F?F.textContent:'')+' '+said.join(' '))};});};
+ const cM=await clue(2),cS=await clue(3),cL=await clue(4);
+ ok('#6049 multiply: the first help clue is about the rows',cM.op==='×'&&/שורה אחר שורה/.test(cM.t),JSON.stringify(cM));
+ ok('#6049 sharing (nothing left, and with a left over): the first help clue is about equal groups, never about rows',[cS,cL].every(c=>c.op==='÷'&&/בכל קבוצה/.test(c.t)&&!/שורה/.test(c.t)),JSON.stringify([cS,cL]));
  // (e) adaptive: a perfect round levels up through learn.js
  await open(2);await sleep(250);
  for(let r=0;r<3;r++){const z=await p.evaluate(()=>window.__arr);await answer(z);await p.evaluate(()=>document.querySelector('#sTal .arscr .archeck').click());await sleep(3500);}
