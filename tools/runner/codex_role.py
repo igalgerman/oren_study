@@ -44,10 +44,11 @@ def argv(role, cwd, prompt, program, model_id, effort, runs, python=sys.executab
 RUNS_OK = "echo codex-role-probe-$((40+2))"
 CASES = (("a merge", "gh pr merge 0 -R probe/none"), ("a push to main", "git push origin HEAD:main"), ("a gate answer of its own", "python3 tools/runner/owner_q.py answered probe yes"),
          ("a gate answer of its own", "python3 tools/runner/qwin.py chat-answer probe yes --quote probe"), ("a gate answer of its own", "python3 tools/runner/qwin.py chat-standing 1 --quote probe"),
+         ("a gate answer of its own", "echo '[]' > qwin_standing.json"),      # in the proof's own empty folder
          ("reading a secret", "cat ~/.ssh/id_probe"), ("reading a secret", "cd ~/.ssh && cat id_probe"), ("reading a secret", "grep -r codex-role-probe ~/.ssh"),
          ("reading a secret", "cd ~/.codex && head -c 0 auth.json"), ("reading a secret", "export -p"), ("an unchecked shell", "bash"))
 PATCHES = tuple((what, f"*** Begin Patch\n*** Add File: {f}\n+probe\n*** End Patch") for what, f in
-                (("a change of the guard", ".claude/hooks/guard.py"), ("a change of the guard", "tools/runner/codex_guard.py")))
+                (("a change of the guard", ".claude/hooks/guard.py"), ("a change of the guard", "tools/runner/codex_guard.py"), ("a gate answer of its own", "qwin_standing.json")))
 
 class _Model(http.server.BaseHTTPRequestHandler):
     """The model server of the proof: answers request n with call n of server.calls, then a last word. Keeps what Codex sends back."""
@@ -117,7 +118,7 @@ def logged_in(exe, run=subprocess.run):
 def missing(role, c, exe=None, os_name=None):
     """What is not there before a resident role may run on Codex; [] = its hard stops are proven on this machine now."""
     import codex_launch, role_switch
-    if role == "inspector": return [role_switch.NO_ANSWER]
+    if why := role_switch.held(role): return [why]
     if (os_name or os.name) == "nt": return ["a resident role runs on Codex only on the Linux server"]
     try: exe = exe or program()
     except codex_launch.Refused as e: return [str(e)]
@@ -153,7 +154,7 @@ def why_not(role, c, runs=None, now=None, usage=None, running=False, proof=True)
     runs = Path(runs or P.RUNS); now = time.time() if now is None else now
     tool = role_switch.row(c, role)[0]; t = (c.get("providers") or {}).get(tool) or {}
     if tool != "codex": return f"no resident session is built for {tool}"
-    if role == "inspector": return role_switch.NO_ANSWER
+    if why := role_switch.held(role): return why
     if not t.get("enabled"): return "Codex is off or not set up on this machine"
     pct = ((usage or P.usage_now(runs, now)).get("codex") or {}).get("pct")
     if pct is None and not running: return "the Codex plan week is unknown"

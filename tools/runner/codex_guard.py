@@ -18,6 +18,7 @@ FINAL = "This block is final: do not look for another way. Stop this step, say s
 SECRET = re.compile(r"(?<!\w)\.ssh(?![\w-])(?!/(?:config|known_hosts)(?![\w./-]))|\.credentials|(?<!\w)\.codex(?![\w-])(?!/(?:sessions|config\.toml)(?![\w-]|/\.\.))|\bauth\.json\b|\.config/gh(?![\w-])|\bhosts\.yml\b|\.git-credentials|\.netrc\b|/proc/[^\s/]+/environ|\bgh\s+auth\s+(token|status\b.*(-t\b|--show-token))"
                     rf"|{re.escape(scrub.HOME.name)}/[^\s'\"]*(key|token|secret|\.pem)|\bcd\s[^\n;&|]*{re.escape(scrub.HOME.name)}\b[^\n]*(key|token|secret|\.pem)", re.I)      # the private data folder
 ANSWER = re.compile(r"\bowner_q\b.*\b(answered|record_answer)\b|\bqwin\b.*\b(chat[-_]answer|chat[-_]standing|approve|owner_answer)\b", re.S)      # recording the owner's answer opens a gate
+RECORD = re.compile(r"\bqwin(_standing|_chat)?\.json\b")      # the owner's approvals as the merge gate reads them. The text of a command is no full stop (a wildcard, a script): role_switch.held is
 OWN = re.compile(r"codex_guard|codex_role|factory-routing")      # this guard, its launcher, the owner's switch
 READERS = {"cat", "grep", "rg", "head", "tail", "less", "wc", "ls", "diff", "git", "python3", "python"}
 DENIED = {"sudo", "su", "doas", "pkexec", "runuser", "setpriv", "bw", "secret-tool", "pass", "keyctl", "printenv", "shred"}
@@ -33,7 +34,7 @@ def command(cmd):
     """Pure but for guard.check: why this command is refused ('' = it runs)."""
     if why := guard.check(cmd): return why
     if SECRET.search(cmd): return "reading a secret or a login"
-    if ANSWER.search(cmd): return "recording an owner answer: " + role_switch.NO_ANSWER
+    if ANSWER.search(cmd) or RECORD.search(cmd): return "recording an owner answer: " + role_switch.NO_ANSWER
     text = re.sub(r"\$\(|<\(|>\(|[()`]", ";", guard._no_heredocs(cmd))
     for tok in guard.segments(text):
         i = 0
@@ -55,8 +56,9 @@ def command(cmd):
     return ""
 
 def patch(text):
-    """Why this patch is refused: it touches the guard, its settings, a secret or the owner's switch."""
+    """Why this patch is refused: it touches the guard, its settings, a secret, the owner's switch or the records of his approvals."""
     for p in re.findall(r"^\*\*\* (?:(?:Add|Update|Delete) File|Move to): (.+)$", text, re.M):
+        if RECORD.search(p): return "recording an owner answer: " + role_switch.NO_ANSWER
         if re.search(guard.PROT, p) or OWN.search(p) or SECRET.search(p): return f"{p.strip()} is protected"
     return ""
 

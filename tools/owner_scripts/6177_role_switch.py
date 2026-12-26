@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """Owner script (#6177): which tool runs each step of the factory. Only the owner can change it: it writes /etc/factory-routing.toml, a file of root that the factory reads last.
-Run as root, from the PC (PowerShell):  ssh -t root@factory python3 -B ~factory/factory/a/tools/owner_scripts/6177_role_switch.py inbox=codex
+Run as root, from the PC (PowerShell):  ssh -t root@factory python3 -B ~factory/factory/a/tools/owner_scripts/6177_role_switch.py worker=codex
   <step>=<value> ...   one or more steps: inspector orchestrator inbox executor worker reviewer tester approver groomer checkers
                        values: claude | codex | codex:<model> | codex:<model>:<effort> | claude:<model> | router (worker, reviewer, tester: the table and the grades decide)
   (nothing)            shows the value of every step
   --check              dry run: asks everything a real run asks and changes NOTHING
   --undo               puts back the values from before the last change
+Today inspector, orchestrator, inbox and executor are refused on codex (role_switch.held), and approver, groomer and checkers too (#6180).
 A step goes to a tool only when the same hard stops as on Claude hold there; if not, nothing changes and what is missing is printed. Back to claude always works.
 A running role moves by itself at its next quiet moment, through its normal hand-off; a task that runs is not touched. When the tool cannot run, Claude does the step.
 Any other flag stops with exit code 2 before any change. Test: tools/test_owner_script_6177.py"""
@@ -52,7 +53,7 @@ def main(argv, ask=as_factory, euid=None, path=None):
     want = dict(x.partition("=")[::2] for x in a.rows)
     wrong = [x for x in a.rows if x.partition("=")[0] not in S.ROLES or not S.parse(x.partition("=")[2])]
     if wrong or len(want) != len(a.rows) or a.undo and a.rows:
-        print("Not understood: " + (" ".join(wrong) or "one value per step, and --undo alone") + f". Steps: {' '.join(S.ROLES)}. Example: inbox=codex. Nothing changed."); return 2
+        print("Not understood: " + (" ".join(wrong) or "one value per step, and --undo alone") + f". Steps: {' '.join(S.ROLES)}. Example: worker=codex. Nothing changed."); return 2
     if (getattr(os, "geteuid", lambda: -1)() if euid is None else euid) != 0:
         print(f"Only the owner can change this: it needs root on the server. On the PC, in PowerShell: {ONE} {' '.join(argv)}".rstrip()); print("Nothing changed."); return 0 if a.check else 1
     path = Path(path or localcfg.OWNER_FILE); bak = path.with_name(path.stem + ".before.toml")

@@ -16,6 +16,14 @@ EFFORTS = ("low", "medium", "high", "xhigh", "max")
 # nothing a Codex role cannot write tells that the owner started a turn: it records no answer of his, and the step that does (the inspector) stays on Claude
 NO_ANSWER = "a role on Codex records no owner answer (no proof of an owner turn that the role cannot write)"
 
+# the merge gate believes local files (.runs/qwin_standing.json, qwin_chat.json, qwin.json) that every role's user can write, and the guard only reads a command's text:
+# until they are kept where the role cannot write, no role that stays runs on Codex
+RECORDS = "a role on Codex could write the local records of the owner's approvals itself (qwin_standing.json, qwin_chat.json, qwin.json): refused until they are kept where the role cannot write"
+
+def held(role):
+    """Why a role that stays may not run on Codex at all now, whatever its proof says ('' = its proof decides). Asked by the switch, by every start and by the watchdog."""
+    return NO_ANSWER if role == "inspector" else RECORDS if role in RESIDENT else ""
+
 def parse(v):
     """'codex:sol:high' -> ('codex', 'sol', 'high'); a part that is not given is ''. None = no value."""
     m = VALUE.fullmatch(v) if isinstance(v, str) else None
@@ -41,7 +49,7 @@ def missing(role, value, c, resident=None):
     if not p: return [f"{value} is not a value: claude, codex, codex:<model>, codex:<model>:<effort>, or router"]
     tool, model, effort = p
     if (tool, model) == ("claude", ""): return []
-    if role == "inspector" and tool == "codex": return [NO_ANSWER]
+    if tool == "codex" and (why := held(role)): return [why]
     if tool == "router": return [] if role in TASK and not model else [f"router is only for {', '.join(TASK)}, not for {role}"]
     import providers as P
     t = (c.get("providers") or {}).get(tool)

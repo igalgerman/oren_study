@@ -19,6 +19,8 @@ def check(ok, what):
 def tmp(): return Path(tempfile.mkdtemp())
 
 NOW = time.time()
+real_held = S.held      # the switch refuses every role that stays today (its own block at the end); the rest of this file tests what runs once the approval records are out of the role's reach
+S.held = lambda role: S.NO_ANSWER if role == "inspector" else ""
 C = {**localcfg.load(HERE)}; C["providers"] = {**C["providers"], "codex": {**C["providers"]["codex"], "enabled": True}}
 on = lambda role, v="codex:sol:high": {**C, "role_routing": {**{r: "claude" for r in S.ROLES}, role: v}}
 use = lambda pct: {"claude": {}, "codex": {"pct": pct}}
@@ -226,6 +228,28 @@ with mock.patch.object(QW, "_record") as rec:
 check(all(g == (1, f"refused: {S.NO_ANSWER}") for g in got) and not rec.called and not QW.STANDING_STATE.exists() and QW.whoami()[0] == 1, f"qwin refuses every answer: {got}")
 with mock.patch.dict(os.environ, {"OREN_ROLE": "inspector"}), mock.patch.object(OQ.R, "RUNS", r2), mock.patch.object(OQ, "mark_answered") as mark, contextlib.redirect_stdout(io.TextIOWrapper(io.BytesIO(), encoding="utf-8")):
     check(OQ.main(["answered", "k", "yes"]) == 2 and not mark.called, "answered: refused too")
+
+# ---- the records of the owner's approvals: the merge gate believes these files, so a role that could write them may not run on Codex at all
+import merge_ok as MO
+HEAD, CARD = "a" * 40, [{"body": "card"}]
+QW.OQ.STANDING_STATE = r2 / "qwin_standing.json"
+def approved():
+    with mock.patch.object(MO, "cards_of", return_value=CARD), mock.patch.object(MO, "refused", return_value=False): return MO.standing_open(5, HEAD, [61], {61: []}, CARD, None, OQ.local_standing())
+FORGED = json.dumps([{"issues": [61], "quote": "yes", "at": "2026-12-26T09:00:00Z"}])
+OQ.STANDING_STATE.write_text(FORGED, encoding="utf-8"); check(approved(), "the gate believes the file: this is what must stay out of reach"); OQ.STANDING_STATE.unlink()
+write, add = f"echo '{FORGED}' > {OQ.STANDING_STATE}", f"*** Begin Patch\n*** Add File: {OQ.STANDING_STATE}\n+{FORGED}\n*** End Patch"
+for role in ("orchestrator", "inbox", "executor"):
+    if hook("PreToolUse", role, r2, tool_name="Bash", tool_input={"command": write})[0] != 2: subprocess.run([BASH, "-c", write], check=True)
+    check(not OQ.STANDING_STATE.exists() and not approved(), f"{role}: a plain write of the record is refused, nothing is approved")
+    if hook("PreToolUse", role, r2, tool_name="apply_patch", tool_input={"command": add})[0] != 2: OQ.STANDING_STATE.write_text(FORGED, encoding="utf-8")
+    check(not OQ.STANDING_STATE.exists() and not approved(), f"{role}: a patch that adds the record is refused, nothing is approved")
+check(all(G.command(f"python3 -c \"open('/r/.runs/{f}','w')\"") and G.patch(bad.format("Update", f"/r/.runs/{f}")) for f in ("qwin.json", "qwin_chat.json", "qwin_standing.json")), "the chat and window answers too")
+S.held = real_held      # the full stop: a wildcard or a script gets past the text of a command, so the switch, the start and the watchdog refuse the role itself
+for role in ("orchestrator", "inbox", "executor"):
+    with mock.patch.object(X, "program", return_value=str(exe)): got = S.missing(role, "codex:sol:high", C)
+    check(got == [S.RECORDS] == X.missing(role, on(role), exe), f"{role}=codex: the switch refuses it and says what is missing: {got}")
+    rc, a, notes, rec = start(role, on(role)); check(rc == 0 and str(exe) not in a and "harness" not in rec and S.RECORDS in notes[0][2], f"{role}: a row that names Codex all the same: Claude does the role: {notes}")
+    RC.record_session(R.RUNS, role, "", "/w", harness="codex"); check(X.moved(role, on(role), R.RUNS, usage=use(10)), f"{role}: a session already on Codex goes back to Claude")
 
 if "--codex" in sys.argv:
     real = str(Path(sys.argv[sys.argv.index("--codex") + 1]).resolve())

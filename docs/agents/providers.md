@@ -6,7 +6,7 @@ Which provider, model and effort does a step. Code: `tools/runner/role_switch.py
 |---|---|
 | each provider now: mode, week percent, state | `python tools/runner/providers.py show` |
 | which tool runs each step now | `python tools/runner/role_switch.py show` |
-| the owner's switch, any step, as root (`--check` = dry run, `--undo` = back) | `ssh -t root@factory python3 -B ~factory/factory/a/tools/owner_scripts/6177_role_switch.py inbox=codex` |
+| the owner's switch, any step, as root (`--check` = dry run, `--undo` = back) | `ssh -t root@factory python3 -B ~factory/factory/a/tools/owner_scripts/6177_role_switch.py worker=codex` |
 | the older switch, only while the owner's file is not there: workers to the router (`--off` = Claude only, `--check` = dry run) | `python tools/owner_scripts/5061_role_routing.py` |
 | the last weekly grade proposal; `--approve` applies it (agents decide and report it in one line; CLAUDE.md 'Self-managed') | `python tools/runner/providers.py grades` |
 | prove that Codex runs without a question (one tiny real call) | `python tools/runner/codex_task.py dry --model gpt-6.3-astra` |
@@ -15,7 +15,7 @@ Which provider, model and effort does a step. Code: `tools/runner/role_switch.py
 **Every step of the factory has one row, and only the owner changes it.** Steps: inspector, orchestrator, inbox, executor (they stay); worker, reviewer, tester (one run per task); approver, groomer, checkers (one model call).
 - Values: `claude`, `codex`, `codex:<model>`, `codex:<model>:<effort>`, `claude:<model>`, and `router` for worker, reviewer and tester (the choice below). The board shows every row in the budget part.
 - The rows live in `/etc/factory-routing.toml`, a file of root, read after `config.toml` and `config.local.toml` (`localcfg.owner_last`). A file there that is not root's own, or that others can write, does not count. While it is missing, a `[role_routing]` row of `config.local.toml` counts only as `router` for worker, reviewer or tester (the older switch); any other value there is `claude`.
-- The switch refuses a step whose hard stops are not proven on that tool, says what is missing and changes nothing. Back to `claude` always works. Approver, groomer and checkers cannot run elsewhere yet (#6180), so they are refused today.
+- The switch refuses a step whose hard stops are not proven on that tool, says what is missing and changes nothing. Back to `claude` always works. Refused today: inspector, orchestrator, inbox and executor on Codex (`codex.md`, 'A role that stays, on Codex'), and approver, groomer and checkers anywhere else (#6180).
 - Claude is the backup: when the tool cannot run (off, plan week at its line, proof failed), Claude does the step. For a step that stays, the board says why.
 - A worker, reviewer or tester row that names a tool puts it first while it can work; "Codex only adds" below still holds. A label `provider:<name>` on a task wins over the row.
 - A step that stays moves by itself at its next quiet moment, through its normal hand-off. How it runs on Codex: `codex.md`, "A role that stays, on Codex".
