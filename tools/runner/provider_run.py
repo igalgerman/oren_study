@@ -163,6 +163,15 @@ def give_back(R, n, skip_until=None):
     """An extra run that did not open a PR: the task is a normal ready task again."""
     end_extra(n, R.RUNS, skip_until); R.set_labels(n, remove=[NL.HAND])
 
+def to_executor(R, n):
+    """#5945, called by runner.start_waits: a fresh task that needs a private report (no_lane.private_report) leaves the lanes. Label `hand`: the watchdog's task trigger
+    sends it to the executor on the PC. The mark of another provider's earlier try would keep it from the executor (has_it): cleared. -> the end text of the start."""
+    end_extra(n, R.RUNS)
+    if has_it(n, R.RUNS): P.note_record(n, "worker", {**_claude("sonnet", "medium"), "mode": "local"}, R.RUNS)      # the executor's default mode
+    R.set_labels(n, add=[NL.HAND, "ready-for-agent"], remove=["in-progress"])      # ready-for-agent: hand_pick sends only a ready one
+    R.log_line(f"{R.now()} #{n}: needs a private report: not started in a lane, handed to the executor (#5945)")
+    return "WAITING: needs a private report, handed to the executor (#5945)"
+
 def hook(R, issue, model, effort, stepped, log, refused=""):
     """process_locked: before a fresh worker starts (and when the cloud refused it). -> {} the runner goes on as before | {model, effort} Claude with this rung |
     {text} the end of this run (another provider opened the PR, or nothing can take it and it waits). An extra run (#5098) always ends in {text}."""
@@ -174,7 +183,7 @@ def hook(R, issue, model, effort, stepped, log, refused=""):
             if extra: give_back(R, n, time.time() + SKIP_S); return not_for
             return {}
         old = _claude(model, effort) if refused else None
-        if refused: P.note_block("claude", "online", "outage", refused, R.RUNS)
+        if refused: P.note_block("claude", "online", "outage", refused, R.RUNS, until=R.blip_until(refused))      # #5596: a network error: no longer than its own pause
         only = "extra" if extra else "" if P.blocked(P.state(R.RUNS), "claude", "online", "", time.time()) else "claude"
         if stepped and only == "claude": return {"model": model, "effort": effort}      # #5112: a lower model may have a high enough grade; the step up stays
         def begin(k):

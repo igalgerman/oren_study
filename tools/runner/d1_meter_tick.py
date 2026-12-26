@@ -55,10 +55,12 @@ def tick(now=None, state_file=None, alarm=None, read=None, token_home=None, writ
     st["sent"] = sent; save()
     return {"ok": True, "rows": n, "pct": pct(n), "alarmed": alarmed, "written": w, "alarmed_written": alarmed_w}
 
+SIZE_STEP = 5      # #6052: a database nothing more can leave speaks again only when it grew by this many points
+MOVE_WAIT = 2 * 86400 - 3600      # #6052: the same first clip still waits after two daily move runs (an hour less: this check runs hourly)
 SIZE_PCT = 80      # #5789: at this share of one database's limit (free plan: 500 MB) writes, the family save among them, are close to failing
 
 def site_size():
-    """The live worker's own database sizes (GET /api/tts/status?size=1, no token) -> {main, voice: [..], limit} or None."""
+    """The live worker's own database sizes (GET /api/tts/status?size=1, no token) -> {main, voice: [..], limit, next} or None."""
     try:
         from game_canary import SITE      # the one live address of the game
         with urllib.request.urlopen(urllib.request.Request(SITE +"/api/tts/status?size=1", headers={"user-agent": "game-d1-size"}), timeout=30) as r:
@@ -68,6 +70,8 @@ def site_size():
 
 def size_tick(now=None, state_file=None, alarm=None, read=None):
     """#5789 daily: one alarm per database at SIZE_PCT percent of its limit or more. Unreadable = one named `unknown` line a day, tried again the next hour.
+    #6052 `next` = the first clip that waits to leave `main` (None = nothing more can move): the alarm of a database nothing can leave (a voice one, or `main` with next None) is not
+    repeated daily, only when it grew by SIZE_STEP points or was under SIZE_PCT in between; the same `next` for two days = the move stands still, a D1-MOVE warning each day until it moves.
     -> {ok, skipped?, error?, alarmed?}."""
     now = time.time() if now is None else now
     if read is None and os.environ.get("OREN_TEST"): return {"ok": False, "skipped": "test"}      # a test never reads the live site
@@ -85,13 +89,20 @@ def size_tick(now=None, state_file=None, alarm=None, read=None):
         first = st.get("unknown_day") != day; st["unknown_day"] = day; save()
         if first and alarm: alarm("D1-METER-UNKNOWN", "d1-size-unreadable", "D1 database size unreadable (the site's /api/tts/status?size=1 gave none): the 80 percent size alarm is blind until it answers.", info=True)
         return {"ok": False, "error": "size unreadable"}
-    alarmed = []
+    alarmed, told, nxt = [], st.get("told", {}), s.get("next")
     for name, n in [("main", s["main"])] + [(f"voice{i}", v) for i, v in enumerate(s.get("voice") or [], 1)]:
         p = int(n * 100 / s["limit"])
-        if p >= SIZE_PCT and alarm:
+        if p < SIZE_PCT: told.pop(name, None); continue
+        if "next" in s and (name != "main" or nxt is None) and p < told.get(name, 0) + SIZE_STEP: continue
+        if alarm:
             alarm("D1-SIZE", f"d1-size-{name}", f"D1 database '{name}' of the game is at {p} percent of its {s['limit'] // 1_000_000} MB limit. When it is full, writes fail (the family save is in 'main'). Make room before that (#5789).")
-            alarmed.append(name)
-    st["ok_day"] = day; save()
+            alarmed.append(name); told[name] = p
+    if not nxt: st.pop("move", None)
+    elif (st.get("move") or {}).get("next") != nxt: st["move"] = {"next": nxt, "since": now}
+    elif now - st["move"]["since"] >= MOVE_WAIT and alarm:
+        alarm("D1-MOVE", "voice-move", "The voice clips stopped moving out of the game database: the same first clip has waited 2 days or more. Read the last `voice-move` job of deploy.yml (its last line says why) and fix it; until then the game database keeps the clips (#5789).")
+        alarmed.append("move")
+    st["told"] = told; st["ok_day"] = day; save()
     return {"ok": True, "alarmed": alarmed}
 
 def hourly(now=None, log_file=None, read=None, token_home=None):

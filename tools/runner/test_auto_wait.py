@@ -81,6 +81,11 @@ class EveryBlockedNamesItsWait(unittest.TestCase):
         g = Repo(issue(2, ["blocked", "needs-orchestrator"], "Hold: the camp"), issue(3, ["blocked"], "y")); g.tick()
         self.assertEqual(g.edits, 0, "a bare label stays bare: the daily groom takes it off")
 
+    def test_a_long_talk_gets_its_line_too(self):
+        """The cache keeps the last 20 comments only: the label alone says whose step it is."""
+        g = Repo({**issue(3, ["blocked", "needs-orchestrator"], "y"), "comments_cut": True}); g.tick()
+        self.assertIn("Waits for: the orchestrator's decision (auto)", g.by[3]["body"])
+
 class OtherPassesLeaveTheMarkAlone(unittest.TestCase):
     MARKED = issue(2, ["blocked", AW.MARK], "Files: tools/a.py\n\nWaits for #1: same file tools/a.py (auto)")
 
@@ -191,6 +196,24 @@ class PickerHolds(unittest.TestCase):
         self.run_holds(g, Picker(), [{"number": 9, "state": "OPEN", "headRefName": "lane/2", "labels": [{"name": "owner-merge"}], "body": ""}])
         self.assertEqual(g.edits, 0)
 
+    def test_a_pr_hold_stays_while_other_work_or_the_start_guard_has_the_task(self):
+        """Seen live 25 Dec: a task held for its merge OK read ready each time a run took one of its files, though nothing could start it."""
+        pr = [{"number": 9, "state": "OPEN", "headRefName": "lane/2", "labels": [{"name": "owner-merge"}], "body": ""}]
+        run, body = issue(1, ["in-progress"], "Files: tools/a.py"), "Files: tools/a.py"
+        for name in ("same file", "start guard"):
+            with self.subTest(name):
+                g = Repo(issue(2, ["ready-for-agent"], body)); R = Picker(waits=[2])
+                def one(now):
+                    iss = [dict(i) for i in g.by.values()]
+                    g.tick(held=AW.holds(iss, R, pr, now=now), with_pr={2})
+                one(1000); self.assertIn(AW.MERGE, g.by[2]["body"])
+                if name == "same file": g.by[1] = {**run, "state": "OPEN"}
+                else: R.guard_refused = lambda n: n == 2
+                n = g.edits; one(2000)
+                self.assertEqual(set(g.by[2]["labels"]), {"blocked", AW.MARK}); self.assertEqual(g.edits, n)
+                R.waiting.clear(); one(3000)
+                self.assertEqual(g.by[2]["labels"], ["ready-for-agent"], "the hold ended: ready again, also while that run goes on")
+
     def test_the_run_cap_park_owns_its_task(self):
         g = Repo(issue(2, ["blocked", AW.MARK], "x")); g.tick(owned=lambda n: True)
         self.assertEqual(g.by[2]["labels"], ["blocked"])
@@ -261,6 +284,30 @@ class AutoResumeLeavesTheMark(unittest.TestCase):
                 self.assertEqual((got, said), ([], []))
             self.assertEqual(R._count(n, "resumes"), 0)
         self.assertIn(AW.MERGE, by[n]["body"])
+
+class UnreadableGateChangesNothing(unittest.TestCase):
+    """The real runner.pr_waits: an owner gate that cannot be read ends no wait and starts none; a readable open gate ends it."""
+    def test_error_keeps_the_mark_open_lifts_it(self):
+        import json
+        from unittest import mock
+        R, n, sha = runner, 7, "a" * 40
+        info = {"pr": 9, "mergeable": "MERGEABLE", "verdict": "VERDICT: PASS", "sha": sha, "review": "", "test": "", "ci_red": []}
+        pr = [{"number": 9, "state": "OPEN", "headRefName": f"lane/{n}", "labels": [], "body": ""}]
+        gate = ["error"]
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(R, "RUNS", Path(d)), mock.patch.object(R, "resume_lookup", lambda k: info), \
+             mock.patch.object(R, "MERGE_OK", lambda *a: gate[0]), mock.patch.object(R, "MERGE_OK_POST", lambda *a: None), mock.patch.object(R, "_mark_refused", lambda *a: None):
+            (Path(d) / str(n)).mkdir(); hold = Path(d) / str(n) / "merge_ok_hold"
+            hold.write_text(json.dumps({"pr": 9, "sha": sha}), encoding="utf-8")
+            g = Repo(issue(n, ["ready-for-agent"], "x"))
+            def one(state, now):
+                gate[0] = state
+                h = json.loads(hold.read_text(encoding="utf-8")); h.pop("checked", None); hold.write_text(json.dumps(h), encoding="utf-8")
+                g.tick(held=AW.holds([dict(i) for i in g.by.values()], R, pr, now=now), with_pr={n})
+                return set(g.by[n]["labels"])
+            self.assertEqual(one("error", 1000), {"ready-for-agent"}, "an unread gate starts no wait")
+            self.assertEqual(one("closed", 2000), {"blocked", AW.MARK})
+            self.assertEqual(one("error", 3000), {"blocked", AW.MARK}, "an unread gate ends no wait")
+            self.assertEqual(one("open", 4000), {"ready-for-agent"})
 
 class CoreLimitStillRises(unittest.TestCase):
     def test_a_marked_core_task_counts_as_waiting_and_raises_the_limit(self):

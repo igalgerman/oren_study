@@ -6,6 +6,8 @@ A ready issue (runner.ready_issues: label ready-for-agent, no blocked / manual /
   stacked - its open PR is stacked on an unmerged one or sits inside a held PR (the pass's stack_why, #5222),
   due     - its PR is merged and its `Due:` time is ahead (runner.due_hold, #5455),
   run_cap - the run cap or token ceiling refuses it (run_cap.refused, as the pass, #5222),
+  stopped - rule 11 stopped it after 3 failed worker attempts (loops.retry_stopped, as the pass, #1832): it waits for the groomer's decision,
+  locked  - a live run holds its lock, or it is held for 1 h after its own refused cloud start (the pass's `locked` check, #3574),
   startable - the rest. Only startable work makes a free lane an idle minute; the alarm names the holder, not the governor."""
 import no_lane as NL
 import re
@@ -87,6 +89,16 @@ def _cap_why(n, labels, R):
     try: return cap.refused(n, labels) if cap else ""
     except Exception: return ""
 
+def _stopped(n):
+    """#1832: True when rule 11 stops n (loops.retry_stopped, the pick's own check): the pick refuses it, so it is not startable work."""
+    try: return bool(__import__("loops").retry_stopped(n))
+    except Exception: return False
+
+def _locked(n, R):
+    """#3574: True when the pass refuses n by its lock check (runner.pass_now): a live run holds issue-<n>.lock, or n is held after its own refused cloud start."""
+    try: return bool(R.FileLock(f"issue-{n}").held_by_other() or R.issue_held(n))
+    except Exception: return False
+
 def startable_now(issues, max_core, core_held=0, runner=None):
     """#5222: the start counters' number: split() over the CACHED open PRs (None when there is no cache: unknown, never an empty list)."""
     try: import ghcache; cache = ghcache.load() or {}
@@ -118,6 +130,8 @@ def split(issues, prs, max_core, core_held=0, runner=None, waits=None, game_prs=
             h = {} if custom else (_hold_file(R, i["number"]) or {})      # #4408: who holds it
             out.setdefault("approver" if h.get("model") else "refused" if h.get("refused") else "owner", []).append(i["number"])
         elif pr_wait(i["number"]): out.setdefault("pr_wait", []).append(i["number"])      # #4707: its open PR has no resume step: pr_waits refuses it, so not startable
+        elif _stopped(i["number"]): out.setdefault("stopped", []).append(i["number"])      # #1832: after the PR holds (they keep their own name), before core: it takes no core slot
+        elif _locked(i["number"], R): out.setdefault("locked", []).append(i["number"])      # #3574
         elif R.lane_of(i["labels"]) == "core":
             if core >= max_core: out["core"].append(i["number"])
             else: core += 1; out["startable"].append(i["number"])
@@ -174,7 +188,7 @@ def main_cause(counts):
 
 def text(sp):
     """#2752: the one reading of a split for lane texts: '0 startable, 2 held (#5 owner, #7 core)'."""
-    held = [(n, k) for k in ("owner", "approver", "refused", "core", "factory", "same_file", "parked", "pr_wait", "stacked", "run_cap", "due") for n in (sp or {}).get(k, [])]
+    held = [(n, k) for k in ("owner", "approver", "refused", "core", "factory", "same_file", "parked", "pr_wait", "stacked", "run_cap", "due", "stopped", "locked", "guard") for n in (sp or {}).get(k, [])]
     return f"{len((sp or {}).get('startable', []))} startable, {len(held)} held" + (" (" + ", ".join(f"#{n} {k}" for n, k in sorted(held)) + ")" if held else "")
 
 def blocked(issues, runner=None):
@@ -216,6 +230,8 @@ def reasons(issues, prs, max_core, core_held=0, runner=None, waits=None, game_pr
         elif n in sp.get("stacked", []): out[n] = "held: " + _stack_fn(prs, R, game_prs)(n)
         elif n in sp.get("due", []): out[n] = R.due_hold(n, i.get("body"))
         elif n in sp.get("run_cap", []): out[n] = "held by the run cap: " + _cap_why(n, i["labels"], R)
+        elif n in sp.get("stopped", []): out[n] = "stopped by rule 11 (3 failed worker attempts: waits for the groomer's decision)"
+        elif n in sp.get("locked", []): out[n] = "locked (a live run holds it, or its own cloud start was refused under 1 h ago)"
         elif n in sp["core"]: out[n] = "core limit full"
         else: out[n] = "startable (the next pass starts it when a lane is free)"
     return out

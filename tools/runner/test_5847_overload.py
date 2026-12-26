@@ -70,6 +70,22 @@ for name in sorted(W.LIVE_PR_STEPS | W.FEED_STEPS): fake(name)                  
 assert ran == sorted(W.LIVE_PR_STEPS | W.FEED_STEPS), ran
 ran.clear(); t = threading.Thread(target=fake, args=("lane_count_tick",), name=W.FAST_THREAD); t.start(); t.join()
 assert ran == ["lane_count_tick"], ran                                           # the fast pass is never skipped
+# #6045: health_tick is never left out for the limit (health.beat went stale), and never runs twice at once
+ran.clear(); done = threading.Event()
+def health(): ran.append("health_tick"); done.wait(30)
+def until(ok):
+    end = time.monotonic() + 10
+    while not ok() and time.monotonic() < end: time.sleep(0.01)
+    assert ok(), (ran, logs)
+assert W.live_steps() == W.MAX_LIVE_STEPS
+W.bg_step("health_tick", health, limit=1); until(lambda: ran)                    # it starts at the first ask
+assert not [l for l in logs if "health_tick" in l and "skipped" in l], logs
+W.bg_step("health_tick", health, limit=1); assert W._bg_alive("health_tick") and ran == ["health_tick"], ran      # still going: no second one
+W.join_bg(); assert "health_tick" in W._abandoned and W.live_steps() == W.MAX_LIVE_STEPS + 1                      # abandoned at its limit, still going
+W.bg_step("health_tick", health, limit=1); W.join_bg(); assert ran == ["health_tick"], ran                        # still no second one
+done.set(); W._abandoned["health_tick"][0].join(5)
+W.bg_step("health_tick", health, limit=1); W.join_bg(); assert ran == ["health_tick"] * 2, ran                    # it ended: the next ask runs, the limit still reached
+assert W.live_steps() == W.MAX_LIVE_STEPS
 gate.set()
 for t, _ in list(W._abandoned.values()): t.join(5)
 ran.clear(); fake("after"); assert ran == ["after"] and W.live_steps() == 0
@@ -135,20 +151,36 @@ with W.R.FileLock("integrate", note="test"):                                    
 assert W.memory_tick(900) is True and exits == [3]                                   # two in a row (lock free now): exit 3
 assert W.restarts_today() == 1 and alarms[-1][:2] == ("OVERLOAD", 60) and "1 today" in alarms[-1][2], alarms
 assert any("900 MB" in l and "exit" in l for l in logs)
-assert "W.memory_tick()" in (src / "watchdog.py").read_text(encoding="utf-8").split("W.tick()", 1)[1][:200]   # between ticks
+assert "W.memory_tick()" in (src / "watchdog.py").read_text(encoding="utf-8").split("W.turn()", 1)[1][:200]   # between ticks
 
-# ---------- 6b. a heavy poller takes no new pick ----------
-def heavy_drive(retired_others):
+# ---------- 6b. a heavy poller drains if it can retire and keeps picking if it cannot ----------
+def heavy_drive():
     runs = Path(tempfile.mkdtemp(prefix="runs-lanes-")); lanes.queue(runs, {"number": 1})
-    for p in retired_others: lanes.write_state(runs, p, {p}, 1000, 1000, retired=True)
     clock, started, said = [1000.0], [], []
     def sleep(s): clock[0] += s; assert clock[0] < 9000, "never ends"
     lanes.serve(runs, lambda i: "ok", lambda n, r: None, pid=77, clock=lambda: clock[0], sleep=sleep, idle_s=20,
                 start=lambda fn: (started.append(1), fn()), alive=lambda p: True, heavy=lambda: True, log=said.append)
     return started, said, lanes.is_queued(runs, 1)
-started, said, waiting = heavy_drive([])
+started, said, waiting = heavy_drive()
 assert started == [] and waiting and any("memory" in l for l in said), (started, said)   # it asks itself to exit: the next pass starts a fresh one
-assert heavy_drive([91, 92])[::2] == ([], True)                                      # 2 retired already: the same, without a restart request
+
+runs = Path(tempfile.mkdtemp(prefix="runs-lanes-"))
+for pid in (91, 92): lanes.write_state(runs, pid, {pid}, 1000, 1000, retired=True)
+lanes.queue(runs, {"number": 1})
+clock, jobs, finished = [1000.0], [], []
+def sleep_with_running_lane(seconds):
+    if clock[0] == 1000:
+        assert len(jobs) == 1, jobs
+        lanes.queue(runs, {"number": 2})
+    elif len(jobs) == 2:
+        while jobs: jobs.pop(0)()
+    clock[0] += seconds
+    assert clock[0] < 1100, "queued pick stalled behind a heavy poller with two retired pollers alive"
+
+lanes.serve(runs, lambda issue: "ok", lambda n, _: finished.append(n), pid=77,
+            clock=lambda: clock[0], sleep=sleep_with_running_lane, idle_s=20,
+            start=jobs.append, alive=lambda pid: True, heavy=lambda: clock[0] > 1000)
+assert finished == [1, 2] and not lanes.is_queued(runs, 2), finished
 
 # ---------- 6c. one overload alarm from the pcload samples ----------
 import pcload

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Pronunciation check of every game sentence in the game voice (Kore 0.9). Run after pregen.js.
+/* Pronunciation check of every game sentence in its recorded voice and rate. Run after pregen.js.
    Lessons so far: Gemini that is told the intended text "hears" what it expects (it passed אחדות read as אַחְדוּת),
    and Chirp mostly ignores nikud — respellings work (אחדות → אחאדות). So:
    1. Gemini vocalizes every sentence by its meaning (text only, /api/tts/nikud, 25 a call) = the intended reading.
@@ -107,11 +107,18 @@ const sweepDue = (st, day, had = true) => had && st.swept !== day;   // #815 nev
 const usedOf = (st, day, m) => (st.used && st.used.day === day && st.used[m]) || 0;
 const mayCall = (st, day, m, sweep, daily = DAILY, reserve = RESERVE) => !sweep || usedOf(st, day, m) < daily - reserve;
 function countCall(st, day, m) { if (!st.used || st.used.day !== day) st.used = { day }; st.used[m] = (st.used[m] || 0) + 1; }
-const sweepNote = (why, n) => why === 'ran' ? 'sweep skipped: ran today' : why === 'first' ? "sweep skipped: first run with an empty cache (starts from the site's marks)" : `reserve kept: ${n} calls per model`;
+const sweepNote = (why, n) => {
+  if (why === 'ran') return 'sweep skipped: ran today';
+  if (why === 'first') return "sweep skipped: first run with an empty cache (starts from the site's marks)";
+  if (why === 'reserve') return `reserve kept: ${n} calls per model`;
+  return 'sweep complete';
+};
 let SWEEP = false;
 async function gemini(p, body) {      // paced; another model when one is busy or at its daily limit (free tier: ~20 a day each)
   const live = () => MODELS.filter(m => (S.gone || {})[m] !== qday() && mayCall(S, qday(), m, SWEEP));
-  if (SWEEP && !live().length) throw new Stop(sweepNote('reserve', RESERVE));
+  if (SWEEP && !live().length && MODELS.some(m => (S.gone || {})[m] !== qday())) {
+    throw new Stop(sweepNote('reserve', RESERVE));
+  }
   const next = () => { const L = live(); if (!L.length) return false; mi = (L.indexOf(MODELS[mi]) + 1) % L.length; mi = MODELS.indexOf(L[mi]); return true; };
   if (!live().includes(MODELS[mi]) && !next()) throw new Stop('every Gemini model is at its daily limit');
   for (let i = 0, busy = 0; i < 12; i++) {
@@ -134,9 +141,9 @@ async function gemini(p, body) {      // paced; another model when one is busy o
   }
   return null;
 }
-async function fix(t, words, only) {
+async function fix({ t, v, r }, words, only) {
   for (let i = 0; i < 4; i++) {
-    const { status, j, tx } = await call('/api/tts/fix', { t, words: words || {}, only: only || {} });
+    const { status, j, tx } = await call('/api/tts/fix', { t, v, r, words, only });
     if (j && j.ok) { S.writes += 1 + (j.changed ? 1 : 0); S.dirty = 1; save(); await sleep(3500); return j; }   // Google: 20 a minute, shared
     log(`  fix failed (${status}) ${sid(t)}`);
     if (status === 502 || status === 429 || status === 0 || status >= 500) { await sleep(60000); continue; }
@@ -173,9 +180,11 @@ const RISKY = [
 let SAID = [], DICT = {};
 const item = x => typeof x === 'string' ? { t: x.slice(0, 400).trim(), v: VOICE, r: RATE } : { t: String(x.t).slice(0, 400).trim(), v: x.v || VOICE, r: +x.r || RATE };
 const id = it => it.v + '|' + it.r.toFixed(2) + '|' + it.t;
+// Pregen uses bare text for the default clip and an unpadded rate for other clips.
+const pregenKey = x => x.v === VOICE && x.r === RATE ? x.t : x.v + '|' + x.r + '|' + x.t;
 const has = (t, w) => tokens(t).includes(w);
-const rec = t => { const k = id({ t, v: VOICE, r: RATE }); return S.items[k] || (S.items[k] = { t, v: VOICE, r: RATE, n: S.nik[t] || t }); };
-function markFix(t, w, v) { const o = rec(t); o.note = (o.st === 'fix' && o.note ? o.note + ', ' : 'תוקן: ') + w + ' → ' + v; o.st = 'fix'; o.pend = (o.pend || []).filter(p => p.word !== w); }
+const rec = x => { const it = item(x), k = id(it); return S.items[k] || (S.items[k] = { ...it, n: S.nik[it.t] || it.t }); };
+function markFix(it, w, v) { const o = rec(it); o.note = (o.st === 'fix' && o.note ? o.note + ', ' : 'תוקן: ') + w + ' → ' + v; o.st = 'fix'; o.pend = (o.pend || []).filter(p => p.word !== w); }
 
 /* which entry a vote answers, for the whole word (global) or one sentence, and whether its note gets new variants (ask).
    A follow-up (word#1xx) missing from this machine's queue (the state lives on the machine that made it) takes the scope
@@ -206,15 +215,40 @@ async function applyVotes() {
       S.applied[k] = sig; log(`choice ${sid(k)}: half/comment → ${vars.length} new variants`); save(); continue; }
     if (v === w) { S.applied[k] = sig; if (q && (q.t || q.s)) { const o = rec(q.t || q.s); if (!o.st) o.st = 'ok'; } log(`choice ${sid(k)}: as it is`); save(); continue; }   // the plain one is right
     if (!v) { S.applied[k] = sig; if (q && (q.t || q.s)) { const o = rec(q.t || q.s); o.st = 'bad'; o.note = w + ': אף גרסה לא נשמעה נכון — צריך לבדוק'; } log(`choice ${sid(k)}: none is right`); save(); continue; }
-    if (S.writes + 3 > WRITES) { log('write budget for today used up; the other choices are applied next run'); break; }
-    if (!global) { if (!q) continue; const r = await fix(q.t || q.s, {}, { [w]: v }); if (r) { S.applied[k] = sig; markFix(q.t || q.s, w, v); log(`choice ${sid(k)} applied to sentence ${sid(q.t || q.s)}`); } save(); continue; }
-    const forms = { [w]: v }; for (const [f, fv] of Object.entries((q && q.forms) || {})) forms[f] = fv;   // only forms listed by hand: מפתח is not מ+פתח
-    // (no automatic prefixed forms)
-    const L = SAID.filter(x => x.v.startsWith('he-') && (tokens(x.t).some(t => t in forms) || (q && q.t === x.t)));   // q.t: a word made from digits
+    const t = q && (q.t || q.s);
+    if (!global && !t) continue;
+    const forms = global ? { [w]: v, ...((q && q.forms) || {}) } : {};
+    const only = global ? {} : { [w]: v };
+    // A contextual choice applies to every recorded version of that text.
+    let L = SAID.filter(x => global
+      ? x.v.startsWith('he-') && (x.t === t || tokens(x.t).some(word => word in forms))
+      : x.t === t);
+    if (!global && !L.length) L = [item(t)];
+    if (!L.length) continue;
+    S.voteProgress = S.voteProgress || {};
+    const prev = S.voteProgress[k];
+    const progress = prev && prev.sig === sig ? prev : { sig, done: {} };
+    S.voteProgress[k] = progress;
     log(`choice ${sid(k)}: ${Object.keys(forms).length} forms in ${L.length} sentences`);
-    let first = true, all = true;
-    for (const x of L) { if (S.writes + 1 > WRITES) { all = false; break; } const r = await fix(x.t, first ? forms : {}, {}); if (!r) { all = false; break; } first = false; markFix(x.t, w, v); }
-    if (all && L.length) S.applied[k] = sig; save();
+    let words = Object.keys(progress.done).length ? {} : forms;
+    for (const x of L) {
+      const key = id(x);
+      if (progress.done[key]) continue;
+      if (S.writes + 1 + (Object.keys(words).length ? 1 : 0) > WRITES) {
+        log('write budget for today used up; the other choices are applied next run');
+        return { marks: j.marks || [], votes: j.votes || {} };
+      }
+      if (!await fix(x, words, only)) break;
+      progress.done[key] = 1;
+      words = {};
+      markFix(x, w, v);
+      save();
+    }
+    if (L.every(x => progress.done[id(x)])) {
+      S.applied[k] = sig;
+      delete S.voteProgress[k];
+      save();
+    }
   }
   return { marks: j.marks || [], votes: j.votes || {} };
 }
@@ -275,7 +309,7 @@ async function bump() {
 async function review() {
   const ng = readNG(), MARK = ' · בדיקה: ';   // #5770 the static findings are shown here, not in the CI output
   const found = x => x.v.startsWith('he-') ? lint(x.t, ng).map(f => f.rule + ' ' + f.word + (f.fix ? ' → ' + f.fix : '')).join(', ') : '';
-  const L = Object.values(S.items).filter(x => ['ok', 'fix', 'bad'].includes(x.st)).map(x => { const f = found(x), note = (x.note || '').split(MARK)[0];
+  const L = Object.values(S.items).filter(checked).map(x => { const f = found(x), note = (x.note || '').split(MARK)[0];
     return { t: x.t, n: x.n || x.t, st: x.st, note: f ? note + MARK + f : note, v: x.v, r: x.r }; });
   const order = { bad: 0, fix: 1, ok: 2 }; L.sort((a, b) => order[a.st] - order[b.st]);
   const { status, j } = await call('/api/tts/review', L); S.writes++; save();
@@ -284,18 +318,20 @@ async function review() {
 
 /* one sentence: blind listen (twice when something differs), compare with the intended reading */
 async function check(it) {
-  const want = S.nik[it.t], listen = () => gemini('/api/tts/verify', { t: it.t, v: it.v, r: it.r, blind: 1 });
+  const want = S.nik[it.t];
+  if (it.v.startsWith('he-') && !want) return { st: 'err' };
+  const listen = () => gemini('/api/tts/verify', { t: it.t, v: it.v, r: it.r, blind: 1 });
   const h1 = await listen(); if (!h1 || !h1.heard) return { st: 'err' };
   if (it.v.startsWith('en-')) { const n = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     return n(h1.heard) === n(it.t) ? { st: 'ok', n: h1.heard } : { st: 'bad', n: it.t, note: 'נשמע: ' + h1.heard }; }
-  if (!want) return { st: 'ok', n: h1.heard, note: 'לא נבדק מול ניקוד' };
+  if (!want) return { st: 'err' };
   let d = diff(want, h1.heard); if (!d.length) return { st: 'ok', n: want };
   const h2 = await listen(); if (!h2 || !h2.heard) return { st: 'err' };
   const d2 = diff(want, h2.heard); d = d.filter(x => d2.some(y => y.word === x.word && phon(y.heard) === phon(x.heard)));
   if (!d.length) return { st: 'ok', n: want };                         // the two listens disagree: transcription noise
   const note = d.map(x => `${x.word}: נשמע ${x.heard} במקום ${x.want}`).join('; ');
   if (d.every(x => DICT[x.word]) && S.writes + 1 <= WRITES) {          // the dictionary already knows them: make it again
-    if (await fix(it.t, {}, {})) { const h3 = await listen();
+    if (await fix(it, {}, {})) { const h3 = await listen();
       if (h3 && h3.heard && !diff(want, h3.heard).length) return { st: 'fix', n: want, note: 'תוקן: ' + d.map(x => x.word + ' → ' + DICT[x.word]).join(', ') }; }
   }
   return { st: 'bad', n: want, note: note + ' — לבחירה בדף ההאזנה', pend: d.map(x => ({ word: x.word, want: x.want })) };
@@ -308,29 +344,31 @@ const sigOf = raw => String(typeof raw === 'string' ? raw : raw.at || raw.v);
 const reviewData = html => { const m = /const D=(\[[\s\S]*?\]);let a,/.exec(html || ''); try { return m ? JSON.parse(m[1]) : []; } catch (e) { return []; } };
 function seed(st, { votes, choose, review }, said, made) {
   for (const [k, raw] of Object.entries(votes || {})) st.applied[k] = sigOf(raw);
-  for (const x of review || []) if (x && x.t && (x.st === 'ok' || x.st === 'fix')) { const it = item(x); st.items[id(it)] = { ...it, st: x.st, n: x.n || x.t, note: x.note || '', pend: [], at: 1 }; }
-  st.queue = choose || []; st.regen = st.regen || {}; for (const x of said) if (made[x.t]) st.regen[x.t] = 'num2';
+  for (const x of review || []) if (x && x.t && checked(x) && x.st !== 'bad') { const it = item(x); st.items[id(it)] = { ...it, st: x.st, n: x.n || x.t, note: x.note || '', pend: [], at: 1 }; }
+  st.queue = choose || []; st.regen = st.regen || {}; for (const x of said) if (made[pregenKey(x)]) st.regen[pregenKey(x)] = 'num2';
   return st; }
+// Old runs labeled a listen without the intended reading as ok.
+const unverified = x => x.st === 'ok' && (x.note || '').startsWith('לא נבדק מול ניקוד');
+const checked = x => ['ok', 'fix', 'bad'].includes(x.st) && !unverified(x);
 /* #405: what to listen to = every sentence of the pregen list not checked yet (plain, English, not only risky/new ones) */
-const todo = (said, items, again) => said.filter(x => { const o = items[id(x)]; return again || !o || !o.st || o.st === 'err' || (o.st === 'fix' && !o.at); });
+const todo = (said, items, again) => said.filter(x => { const o = items[id(x)]; return again || !o || !o.st || unverified(o) || o.st === 'err' || (o.st === 'fix' && !o.at); });
 /* #405: a static pass over every sentence (no network): what the voice is likely to misread.
    spell = a spelling the voice reads wrong (fix it at the source); num-noun = a digit before a plural noun the worker's
-   number gender list (NG in make_worker.py) does not know (the number may get the wrong gender); risky = a homograph
+   number gender list (ng in numbers.js) does not know (the number may get the wrong gender); risky = a homograph
    the parent picks on the listening page; latin = Latin letters inside a Hebrew sentence */
-const SPELL = { 'שוה': 'שווה', 'מלה': 'מילה', 'למלה': 'למילה', 'המלה': 'המילה', 'כסא': 'כיסא', 'הכסא': 'הכיסא', 'מידי': 'מדי' };
-function readNG() { const g = {}; try { const s = fs.readFileSync(path.join(__dirname, 'make_worker.py'), 'utf8');
-  for (const m of s.matchAll(/add\('([^']+)','([mf])'\)/g)) for (const w of m[1].split(' ')) g[w] = m[2]; } catch (e) {} return g; }
+const SPELL = require('../../voice-words.json').check;   /* #5760 the one word list */
+const readNG = () => require('../../numbers.js').ng;   /* #5765 the one list */
 function lint(t, ng) {
   const out = [], P = plain(t), W = tokens(P);
   for (const w of W) if (SPELL[w]) out.push({ rule: 'spell', word: w, fix: SPELL[w] });
-  for (const m of P.matchAll(/\d+\s+([א-ת]+)/g)) { const n = m[1]; if (/(ים|ות|יים)$/.test(n) && !ng[n]) out.push({ rule: 'num-noun', word: n }); }
+  for (const m of P.matchAll(/\d+\s+([א-ת]+)/g)) { const n = m[1]; if (/(ים|ות|יים)$/.test(n) && !(n in ng)) out.push({ rule: 'num-noun', word: n }); }
   const R = new Set(RISKY.map(r => r.w)); for (const w of W) if (R.has(w)) out.push({ rule: 'risky', word: w });
   if (/[א-ת]/.test(P) && /[A-Za-z]/.test(P)) out.push({ rule: 'latin', word: (P.match(/[A-Za-z]+/) || [''])[0] });
   return out.filter((f, i) => out.findIndex(g => g.rule === f.rule && g.word === f.word) === i);
 }
 /* the findings list (markdown) of the CI output: coverage of the pregen list, then counts and short ids only (#5770) */
 function report(said, items, ng) {
-  const he = said.filter(x => x.v.startsWith('he-')), done = said.filter(x => { const o = items[id(x)]; return o && ['ok', 'fix', 'bad'].includes(o.st); });
+  const he = said.filter(x => x.v.startsWith('he-')), done = said.filter(x => { const o = items[id(x)]; return o && checked(o); });
   const F = {}; for (const x of he) for (const f of lint(x.t, ng)) { const G = F[f.rule] || (F[f.rule] = { n: 0, ids: new Set() }); G.n++; G.ids.add(sid(x.t)); }
   const bad = said.filter(x => (items[id(x)] || {}).st === 'bad');
   const some = ids => ids.slice(0, 20).join(' ') + (ids.length > 20 ? ` (+${ids.length - 20})` : '');
@@ -360,16 +398,17 @@ else (async () => {
   if (!sweepDue(S, qday(), HAD) && !arg('--again')) { note(sweepNote(HAD ? 'ran' : 'first')); await review(); return rep(); }   // #570 once a day; #815 not on the first run
   S.swept = qday(); save(); SWEEP = true;
   // 0. make again the sentences made before synth() learned numbers in words and dropping emoji (one write each)
-  const RG = S.regen || {}, REGEN = 'num2', R = SAID.filter(x => x.v.startsWith('he-') && made[x.t] && (((/\d/.test(x.t) || /\p{Extended_Pictographic}/u.test(x.t)) && !RG[x.t]) || (/[\u2190-\u21FF]/.test(x.t) && RG[x.t] !== 'num2')));   // num2: arrows → a pause
+  const RG = S.regen || {}, REGEN = 'num2', R = SAID.filter(x => x.v.startsWith('he-') && made[pregenKey(x)] && (((/\d/.test(x.t) || /\p{Extended_Pictographic}/u.test(x.t)) && !RG[pregenKey(x)]) || (/[\u2190-\u21FF]/.test(x.t) && RG[pregenKey(x)] !== 'num2')));   // num2: arrows → a pause
   S.regen = S.regen || {}; let rn = 0;
   for (const x of R) { if (S.writes + 1 > WRITES) { log(`regen: write budget used up, ${R.length - rn} left for the next run`); break; }
-    const r = await fix(x.t, {}, {}); if (!r) { log('regen stopped (KV/Google refused)'); break; } S.regen[x.t] = REGEN; rn++;
+    const r = await fix(x, {}, {}); if (!r) { log('regen stopped (KV/Google refused)'); break; } S.regen[pregenKey(x)] = REGEN; rn++;
     const o = S.items[id(x)]; if (o && o.at) o.at = 0; save(); }
   if (R.length) log(`regen: ${rn}/${R.length} sentences with numbers/emoji made again`); await bump();
+  let stopReason = sweepNote('complete');
   try {
     // 1. what to listen to: risky ones first (numbers, math words, what the parent flagged), made ones before not-yet-made
     const RISK = /עשרות|אחדות|מאות|ספר|עשר|שארית|כפול|חילוק|חיסור|חיבור|שווה|שוה|זוגי|חצי|רבע|שליש|ישן|פתח|שמה|אחר|שמונה/;
-    const pr = x => (/\d/.test(x.t) ? 4 : 0) + (RISK.test(x.t) ? 3 : 0) + (tokens(x.t).length <= 2 ? 1 : 0) + (made[x.t] ? 2 : 0);
+    const pr = x => (/\d/.test(x.t) ? 4 : 0) + (RISK.test(x.t) ? 3 : 0) + (tokens(x.t).length <= 2 ? 1 : 0) + (made[pregenKey(x)] ? 2 : 0);
     const Q = todo(SAID, S.items, arg('--again')).sort((a, b) => pr(b) - pr(a));
     log(`voicecheck: ${Q.length} to check of ${SAID.length}; dictionary ${Object.keys(DICT).length} words; ${S.writes}/${WRITES} writes today`);
     // 2. the intended reading (Gemini vocalizes by meaning, 25 a call), just before those sentences are listened to
@@ -380,19 +419,19 @@ else (async () => {
     for (const it of Q) {
       if (MAX_MIN && Date.now() - T0 > MAX_MIN * 60000) throw new Stop(`time box of ${MAX_MIN} min used up`);   // CI: stop before the job's timeout
       if (n % 25 === 0) await nikud(n);
-      n++; if (!made[it.t]) S.writes += 2;
+      n++; if (!made[pregenKey(it)] && (!it.v.startsWith('he-') || S.nik[it.t])) S.writes += 2;
       const r = await check(it); const o = S.items[id(it)] || {};
       S.items[id(it)] = { t: it.t, v: it.v, r: it.r, st: r.st, n: r.n, note: r.note || '', pend: r.pend || [], at: Date.now() };
       if (o.st === 'fix' && r.st === 'ok') { S.items[id(it)].st = 'fix'; S.items[id(it)].note = o.note; }   // fixed by a choice, now heard right
       save(); log(`${n}/${Q.length} ${r.st.padEnd(3)} ${sid(it.t)}`);
-      if (n % 20 === 0) { const c = {}; for (const x of Object.values(S.items)) c[x.st] = (c[x.st] || 0) + 1;
+      if (n % 20 === 0) { const c = {}; for (const x of Object.values(S.items)) { const st = unverified(x) ? 'err' : x.st; c[st] = (c[st] || 0) + 1; }
         log(`progress ${n}/${Q.length} · ${Math.round((Date.now() - T0) / 60000)} min · ${JSON.stringify(c)} · writes ${S.writes}`);
         SWEEP = false; const nv = await applyVotes(); await bump(); DICT = (await call('/api/tts/fix')).j || DICT; marks = nv.marks; votes = nv.votes; await pages(votes, marks); SWEEP = true; }   // the parent may be choosing right now
     }
-  } catch (e) { if (!(e instanceof Stop)) throw e; log('stopped: ' + e.message + ' — run again later to continue'); }
-  SWEEP = false; note(sweepNote('reserve', RESERVE));
+  } catch (e) { if (!(e instanceof Stop)) throw e; stopReason = 'sweep stopped: ' + e.message; }
+  SWEEP = false; note(stopReason);
   await bump(); await pages(votes, marks); await review();
-  const c = {}; for (const x of Object.values(S.items)) c[x.st] = (c[x.st] || 0) + 1;
+  const c = {}; for (const x of Object.values(S.items)) { const st = unverified(x) ? 'err' : x.st; c[st] = (c[st] || 0) + 1; }
   log('done: ' + JSON.stringify(c) + ` · dictionary: ${Object.keys(DICT).length} words`);
   rep();
 })().catch(e => { log('crashed: ' + errLine(e)); save(); process.exitCode = 1; });

@@ -71,7 +71,7 @@ def beat_guarded(now=None, runs=None):
     if last is not None and now - last > MIN_DOWN_S: return False
     beat(now, runs); return True
 
-_beater = None
+_beater = globals().get("_beater")      # #5690: survives a reload (else a second endless thread starts)
 def start_beater(interval=30, runs=None):
     """#3651: a daemon thread beats every `interval` s, so a slow watchdog step (up to 778 s) cannot age the stamp; a real sleep stops it too.
     Idempotent. -> the thread."""

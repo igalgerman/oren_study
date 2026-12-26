@@ -21,7 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 TOOLS = HERE.parent
 for _d in ("backup", "move", "", "runner"): sys.path.insert(0, str(TOOLS / _d))
-import backup, freeze as F, handoff, link, localcfg, recover, scrub, window
+import backup, freeze as F, handoff, link, localcfg, placement, recover, scrub, window
 
 CALL_S = 600             # one call of the other side (the setup check asks GitHub and Claude; a copy can be large)
 POLL_S = 10
@@ -36,7 +36,7 @@ WAIT_MIN = 180           # default time for the running work to end
 ALLOW = tuple("runs/" + p for p in """
 roles/*-state.md inspector_queue.jsonl inspector_queue.pos inspector_notes.json msg_open.json asks.json ask_ledger.json intake_trace.json intake_tried.json intake_cap.json
 jobq/[0-9]*.json jobq/filed.json jobq/done.log lanes/[0-9]*.json
-owner_q.json owner_action.json owner_days.json owner_issues.json owner_round.json owner_task.json owner_task.log owner_todo.json owner_waiting.json owner_waits.json
+owner_q.json owner_action.json owner_days.json owner_issues.json owner_round.json owner_task.json owner_task.log owner_task_moves.json owner_task_places.json owner_todo.json owner_waiting.json owner_waits.json
 owner_weekly.json owner_order_alarm.json qwin.json qwin_chat.json qwin_standing.json orch_*.json away.json
 governor.json override.json gov_*.json gov_decisions.jsonl pace.json week_fill.json usage.json usage_hist.jsonl usage_calib.json usage_roles.json freeze_spans.json
 credit_*.json credit_*.jsonl core_limit.json core_wait.json express_cap.json model_starts.json stats.jsonl eta.jsonl providers.json grades.json grades_proposal.json
@@ -364,6 +364,7 @@ class Side:
         try:      # the lane numbers only: the rest of the settings stays on its machine
             cfg = localcfg.load(self.io.conf_dir)
             files["lanes.toml"] = "".join(f"{k} = {cfg[k]}\n" for k in ("local_lanes", "remote_lanes", "express_lanes", "max_core", "governor_target") if k in cfg)
+            files["show_sessions.json"] = json.dumps(cfg.get("show_sessions", ["inspector"]))      # #5303: which sessions sound on the PC
         except (OSError, ValueError): pass
         files["cloud.json"] = side("cloud.json", lambda: self.io.cli("remote.py", "cloud"))
         asked = side("questions.json", lambda: self.io.cli("owner_q.py", "open"))
@@ -461,11 +462,15 @@ def _put_back(src, dst, stopped, asked, clock, sleep):
 
 
 # ---------- the commands ----------
+SPLIT = "the settings give role groups to machines ([groups], #5323): the whole move is for a factory that is not split. Go back to not split first (docs/setup.md, the factory over machines)"
+
 def problems(here, target, cfg, remote):
     """Why the factory cannot move to `target` now. Reads only."""
     me, all_ = link.machines(cfg)
     if not me: return ["the settings name no second machine, or this_machine is not in [machines] (tools/runner/config.local.toml)"]
     if target == me or target not in all_: return [f"{target!r} is not another machine of the settings; there are: " + ", ".join(n for n in all_ if n != me)]
+    if placement.split(cfg): return [SPLIT]      # the target would start nothing: the record names the holder
+    if why := placement.left_over(cfg): return [f"{why}: {target} would start nothing (docs/setup.md, the factory over machines)"]
     if F.moved(here.runs): return [f"the factory is on {F.moved(here.runs)}, not here: run `back` first"]
     bad = []
     try: here.do("state")
@@ -521,6 +526,8 @@ def update_first(here, target_is_off, restart, say=print):
 def back(here, cfg, remote, check=False, target_is_off=False, say=print, clock=time.time, sleep=time.sleep, wait_min=WAIT_MIN):
     mark = F.moved_mark(here.runs); away = mark.get("to")
     if not away: say("nothing to do: the factory is not away"); return 0
+    if placement.split(cfg): say(f"{SPLIT}. Nothing was changed"); return 1
+    if why := placement.left_over(cfg): say(f"{why}: {here.name} would start nothing (docs/setup.md, the factory over machines). Nothing was changed"); return 1
     all_ = link.machines(cfg)[1]; there, st, why, answered = None, {}, f"{away} has no `switch` command in the settings", False
     if mark["phase"] == "leaving": why = ""      # the other side was never asked to start
     elif all_.get(away, {}).get("switch"):

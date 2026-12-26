@@ -86,17 +86,31 @@ def carried_verdict(pj):
 def pr_resume_info(pj):
     """Pure but for the two carries: `gh pr view --json number,mergeable,headRefOid,commits,comments` -> {pr, mergeable, verdict, sha, review, test}.
     review = the body of the head's VERDICT comment (its TEST level line, #618); test = the head's last `TEST: PASS|FAIL` line. #5149: a head with no
-    VERDICT / TEST line of its own keeps the older head's PASS when only main was merged since."""
+    VERDICT / TEST line of its own keeps the older head's PASS when only main was merged since. #5680: with a green statusCheckRollup a pre-check
+    FIX that only says 'CI check failed' does not hide an earlier PASS of this head."""
     R = _R()
     head = max((c.get("committedDate", "") for c in pj.get("commits") or []), default="")
     since = [c.get("body", "") for c in R.trust.only(pj.get("comments") or []) if R._on_head(c.get("body", ""), c.get("createdAt", ""), head, pj.get("headRefOid", ""))]
     line, body = R.remote.verdict_from(since)
+    if R.precheck.only_ci_failed(line) and R.merge_rules.rollup_green(pj.get("statusCheckRollup")):      # #5680: the checks are green now: the 'CI failed' pre-check is out of date, a PASS of this head behind it counts
+        older = R.remote.verdict_from([b for b in since if not R.precheck.only_ci_failed(R.remote.verdict_from([b])[0])])
+        if R.parse_verdict(older[0])[0] in ("pass", "notes"): line, body = older
     if not line or R.precheck.is_bounce(line):      # #5149: a bounce started no review: a carried PASS beats it, else it stands
         kept = carried_verdict(pj)
         if kept[0]: line, body = kept
     return {"pr": pj.get("number"), "mergeable": pj.get("mergeable", ""), "verdict": line,
             "sha": pj.get("headRefOid", ""), "review": body, "test": R.tester.result_from(since)[0] or carried_test(pj), **({"base": pj["baseRefName"]} if pj.get("baseRefName") else {}),
             "ci_red": R.merge_rules.red_checks(R.gate_checks(pj.get("statusCheckRollup"), R.cur_repo()))}      # #3492: the GATING checks of the head that failed ([] when the rollup was not asked for); #4009: gate_checks as held_red, a red non-gating check is not due
+
+def step_held(n, info):
+    """#5279: True while the PR step that used up its brake still has the same head. #5857: the brake may be on another PR of the task than info's: that
+    PR's own head counts, while it is open; a refused read = held (looked at again next pass)."""
+    R = _R(); d = R.starts._read(n); head, pr = d.get("step_blocked"), d.get("step_blocked_pr")
+    if not head: return False
+    if not pr or pr == info["pr"]: return head == (info.get("sha") or "-")
+    rc, out = R.gh("pr", "view", str(pr), "--json", "headRefOid,state")
+    try: p = json.loads(out); return bool(rc) or (p["state"] == "OPEN" and p["headRefOid"] == head)
+    except (ValueError, TypeError, KeyError): return True
 
 def auto_resume(issues, lookup, set_labels, comment, tell):
     """#264, each pass: OPEN issues labelled blocked (not an owner question, not manual, not running) whose PR is open
@@ -118,7 +132,7 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
         if R.stack_waits(n, info): continue                          # #5066: its parent PR is unmerged: resuming would only meet the same refusal and use up the auto-resumes
         if cap and step == "fix": continue                         # #5279: a fix round is work: the limit's hold stays
         if R.starts.stays_parked(n, step, info.get("sha", "")): continue   # #5575: parked once (its fix was refused), or confirmed by the orchestrator
-        if R.starts._read(n).get("step_blocked") == (info.get("sha") or "-"): continue   # #5279: a PR step already ran twice on this head: it waits for a new head
+        if step_held(n, info): continue                              # #5279: a PR step already ran twice on this head: it waits for a new head
         if step == "fix" and R.run_cap.fix_repeats(n, info.get("sha", "")): continue   # #4032: a fix round on this head pushed nothing: it stays blocked, never a second one
         k = R._count(n, "resumes")
         if k >= R.AUTO_RESUMES and not (cap and (R.NL.no_lane(L) or "parked-final" in L)):   # #5279: the hold of a limit is left for a PR step whatever the resume count

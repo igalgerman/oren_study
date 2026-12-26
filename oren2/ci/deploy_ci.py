@@ -14,7 +14,7 @@
   python3 oren2/ci/deploy_ci.py bind <db id>          #815: deploy.sh's Pages binding PATCH: DB; PREVIEW=1 also its own KV '<project>-saves' as SAVES
                                                       (found by exact title or created, never production's); one line (no id), exit 1 on a failure
   python3 oren2/ci/deploy_ci.py voice <db id>         #5789: deploy.sh, production: the voice clip databases, created once and bound as VOICE1 / VOICE2
-  python3 oren2/ci/deploy_ci.py voicemove <url>       #5789: move the old voice clips into them (POST <url>/api/tts/move until done or the daily limit)
+  python3 oren2/ci/deploy_ci.py voicemove <url>       #5789: move the old voice clips into them (POST <url>/api/tts/move until done, the daily limit or 38 minutes)
   python3 oren2/ci/deploy_ci.py previewguard          #1682: deploy.sh's last check before a pr-<n> deployment: the Pages project's PREVIEW config has its own
                                                       database + KV, never the production ones (empty / unreadable = refused); exit 1 = stop
   python3 oren2/ci/deploy_ci.py isolation <deploy.log|preview url> <live>  #1682: after a preview deploy (the deployment URL from deploy.log, writes retried
@@ -271,25 +271,38 @@ def voice(env, db_id):
     if not d.get("success"): return False, "voice binding PATCH refused by Cloudflare: no deploy"
     return True, "bound: VOICE1 + VOICE2"
 
-def voicemove(base, req=None, sleep=time.sleep, max_calls=3000):
-    """#5789 the deploy's voice-move job: POST /api/tts/move until nothing is left or the worker's daily limit -> (ok, one line: clip counts only).
+MOVE_S = 38 * 60      # the move stops itself here: deploy.yml ends the voice-move job at 45 minutes, and a cancelled job prints no result
+MOVE_COUNTS = 20      # `left=1` reads every clip row (5M rows read a day are free): asked at the start and after a failed call only, at most this often
+def voicemove(base, req=None, sleep=time.sleep, max_calls=3000, clock=time.monotonic):
+    """#5789 the voice-move job (after a deploy, and daily): POST /api/tts/move until nothing is left, the worker's daily limit or MOVE_S -> (ok, one line:
+    clip counts only). Prints "moved, left" after each batch.
     A failed call is tried again with smaller batches (the free plan's CPU limit per call); 5 in a row = failed."""
     req = req or _req
     after, n, moved, bad, fails, why = "", 8, 0, 0, 0, "call limit"
+    left, counts, end = None, 0, clock() + MOVE_S
+    known, unsure = None, False      # #6052 the last count of clips left; a call failed since then: the next count tells how many it moved, they join the total ("at least" when no count could tell)
     for _ in range(max_calls):
+        if clock() >= end: why = "time limit, the rest on the next run"; break
+        ask = left is None and counts < MOVE_COUNTS; counts += ask
         try:
-            s, t = req("POST", "%s/api/tts/move?n=%d&after=%s" % (base.rstrip("/"), n, urllib.parse.quote(after)))
+            s, t = req("POST", "%s/api/tts/move?n=%d&after=%s%s" % (base.rstrip("/"), n, urllib.parse.quote(after), "&left=1" if ask else ""))
             j = json.loads(t) if s == 200 else {}
         except Exception: j = {}
         if j.get("why") == "no voice databases": why = "the site has no voice databases"; break
         if not j.get("ok"):
-            fails += 1; n = 2
+            fails += 1; n = 2; left = None; unsure = True      # it may have moved clips before it failed: count again
             if fails >= 5: why = "the move call failed 5 times"; break
             sleep(5); continue
         fails = 0; moved += j.get("moved", 0); bad += j.get("bad", 0); after = j.get("last") or after
-        if not j.get("more"): why = "daily limit, the rest on the next deploy" if j.get("why") == "daily" else "done"; break
-    ok = not bad and why in ("done", "daily limit, the rest on the next deploy", "call limit")
-    return ok, "voice move: %d moved, %d not verified (kept in the game database): %s" % (moved, bad, why)
+        known = None if known is None else known - j.get("moved", 0)      # what must be left if the failed calls moved nothing
+        left = j["left"] if "left" in j else None if left is None else known
+        if left is not None:
+            if unsure and known is not None: moved += max(0, known - left); unsure = False
+            known = left
+        print("voice move: %d moved, %s left" % (moved, "?" if left is None else left), flush=True)
+        if not j.get("more"): why = "daily limit, the rest on the next run" if j.get("why") == "daily" else "done"; break
+    ok = not bad and why in ("done", "daily limit, the rest on the next run", "time limit, the rest on the next run", "call limit")
+    return ok, "voice move: %s%d moved, %s left, %d not verified (kept in the game database): %s" % ("at least " if unsure else "", moved, "?" if left is None else left, bad, why)
 
 def preview_bound(cfgs):
     """#1682: pure -> (ok, one line; never an id). cfgs = the Pages project's deployment_configs. A pr-<n> preview runs on the `preview` config:
@@ -385,12 +398,17 @@ def isolation(preview, live, env=None, budget=90, step=5):
         elif not took: ok = False; lines.append("FAIL log: the preview did not take its own test log batch (tried %d s)" % budget)
         elif not tok: lines.append("skipped log: no Cloudflare token, the databases were not read")
         else:
-            cfgs = (_cf("/pages/projects/" + env.get("PROD_PROJECT", "oren-game"), tok, env=env).get("result") or {}).get("deployment_configs") or {}
-            db = lambda c: (((cfgs.get(c) or {}).get("d1_databases") or {}).get("DB") or {}).get("id", "")
-            pdb, vdb = db("production"), db("preview")
-            if not pdb or not vdb: ok = False; lines.append("FAIL log: the production or preview database id could not be read")
-            elif _d1_count(env, tok, pdb, sid): ok = False; lines.append("FAIL log: a log batch written on the preview is in the live log")
-            elif not _d1_count(env, tok, vdb, sid): ok = False; lines.append("FAIL log: the preview's test log batch is not in the preview database either (the check proves nothing)")
+            def bound_databases():
+                # As in previewguard, another PR's PATCH can briefly leave the config incomplete.
+                cfgs = (_cf("/pages/projects/" + env.get("PROD_PROJECT", "oren-game"), tok, env=env).get("result") or {}).get("deployment_configs") or {}
+                def db(config):
+                    return (((cfgs.get(config) or {}).get("d1_databases") or {}).get("DB") or {}).get("id", "")
+                prod_db, preview_db = db("production"), db("preview")
+                return (prod_db, preview_db) if prod_db and preview_db else None
+            databases = _retry(bound_databases, budget, step)
+            if not databases: ok = False; lines.append("FAIL log: the production or preview database id could not be read")
+            elif _d1_count(env, tok, databases[0], sid): ok = False; lines.append("FAIL log: a log batch written on the preview is in the live log")
+            elif not _d1_count(env, tok, databases[1], sid): ok = False; lines.append("FAIL log: the preview's test log batch is not in the preview database either (the check proves nothing)")
             else: lines.append("ok log: in the preview database, not in the live log")
     except Exception as e: ok = False; lines.append("FAIL log: check could not run (%s)" % type(e).__name__)
     return ok, lines
