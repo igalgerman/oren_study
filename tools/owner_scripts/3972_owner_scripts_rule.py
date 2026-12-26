@@ -29,7 +29,7 @@ BODY = ("Owner script `tools/owner_scripts/3972_owner_scripts_rule.py`: changes 
 
 def git(root, *a):
     p = subprocess.run(["git", *a], cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace")
-    return p.returncode, (p.stdout or "") + (p.stderr or "")
+    return p.returncode, (p.stdout or "") + ((p.stderr or "") if p.returncode else "")   # (#5260) a warning is not file text
 
 def branch_name(root):
     """First free branch name (here and on GitHub): BASE, BASE-2, BASE-3 ..."""
