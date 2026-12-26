@@ -176,7 +176,9 @@ def _tasks(runs, now, windows, workers, seen):
         if r.get("still_on") and state in OVER_STATES: state = "running"     # #5090: the same rule as "Working now"
         if not isinstance(n, int) or state not in OWN_STATES or r.get("reported_done"): continue
         where = "cloud" if r.get("where") == "cloud" else "local"
-        if where == "local":
+        if r.get("where") not in (None, "cloud", "local"):      # #5325: on another machine: its last look is the heartbeat, none while it does not answer
+            at = None if r.get("unreachable") else r.get("at")
+        elif where == "local":
             w = live.get(f"owner-task-{n}")
             at = now - (w.get("idle_s") or 0) if w else None
         else:

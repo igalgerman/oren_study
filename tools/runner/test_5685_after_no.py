@@ -98,6 +98,13 @@ key = OQ.KEY_RE.search(cards()[0]["body"])[1]
 W["ics"].append(answer(key, M.OK, "2026-12-24T08:00:00Z"))
 assert R.merge_block(7) == "", "his yes on the card opens the gate: " + R.merge_block(7)
 
+# ---- 1b (#5701): the same 'no' given by the number of the card's option, not in words ----
+for pick in ("1", "1) no: only record it in the log"):
+    world(HEAD, [answer(DKEY, pick)]); s_ = OQ._state(); s_.setdefault("texts", {})[DKEY] = {"text": DESIGN.replace("QUESTION: ", ""), "en": ""}; OQ._save(s_)
+    assert closed() and sweep() == [7] and len(cards()) == 1, ("the changed head gets its owner card", pick)
+    world(WORK, [answer(DKEY, pick)]); assert closed() and sweep() == [] and M.refused_gate(7, WORK, [5]) is True, ("no new work: 'you answered no'", pick)
+s_ = OQ._state(); s_["texts"].pop(DKEY); OQ._save(s_)
+
 # ---- 2: 'not now' on the new card is his answer: nothing more to ask for this head ----
 world(HEAD, [answer(DKEY, NO)]); sweep()
 W["ics"].append(answer(OQ.KEY_RE.search(cards()[0]["body"])[1], M.LATER, "2026-12-24T08:00:00Z"))

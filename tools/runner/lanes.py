@@ -8,8 +8,12 @@ It writes .runs/lanes.json {pid, issues, at} and exits after IDLE_S with nothing
 The watchdog, observer and recover still see one `run-<n>` per lane: virtual(runs) lists them (no address) while the
 poller is alive (or the issue is still queued). The #364 safety net cannot kill a virtual run: it asks with stop(runs, n);
 the lane's wait loop sees stopped() and ends the run."""
+from __future__ import annotations
 import json, os, threading, time
 from pathlib import Path
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from shapes import Pick
 
 IDLE_S = 300
 STEP_S = 10
@@ -22,12 +26,12 @@ MISMATCH = (TypeError, AttributeError, ImportError, NameError)   # #1195: what a
 def _q(runs): return Path(runs) / "lanes"
 def _state(runs): return Path(runs) / "lanes.json"
 
-def queue(runs, issue):
+def queue(runs, issue: Pick) -> None:
     """Hand one cloud pick to the poller."""
     d = _q(runs); d.mkdir(parents=True, exist_ok=True)
     (d / f"{issue['number']}.json").write_text(json.dumps(issue, ensure_ascii=False), encoding="utf-8")
 
-def queued(runs):
+def queued(runs) -> list[Pick]:
     """-> [issue dict] waiting to be picked up, oldest number first."""
     out = []
     for p in sorted(_q(runs).glob("*.json"), key=lambda p: int(p.stem) if p.stem.isdigit() else 0):
@@ -87,7 +91,7 @@ def is_queued(runs, n):
     """#2878: the pick is handed to the poller but no lane runs it yet: it waits, it holds no lane."""
     return (_q(runs) / f"{n}.json").exists()
 
-def held(runs, alive):
+def held(runs, alive) -> set[int]:
     """Issues the poller runs now (its pid alive) plus the queued ones."""
     out = {int(i["number"]) for i in queued(runs) if str(i.get("number", "")).isdigit()}
     return out | running_of(runs, alive)
@@ -151,7 +155,7 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
     start(fn) runs fn in the background (a thread; tests run it inline). -> number of lanes served.
     #2878: asked to restart, it drains (no new pick) for DRAIN_MAX_S; with a pick still queued after that it RETIRES: its state moves to lanes.<pid>.json,
     on_retire() starts the poller on the new code (which takes the queue), and it only finishes its running lanes. Never two pollers on one issue.
-    #5847: heavy() True (this process is over its memory limit) = no new pick, and it asks itself to restart like above (not while 2 others are retired)."""
+    #5847: heavy() True asks for a restart when fewer than two retired pollers are alive. With both retirement slots occupied, keep taking picks."""
     pid = pid or os.getpid()
     alive = alive or _alive
     start = start or (lambda fn: threading.Thread(target=fn, daemon=True).start())
@@ -177,7 +181,7 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
             except Exception: pass
     said_heavy = [False]
     def too_heavy():
-        if not heavy or not heavy(): return False
+        if not heavy or not heavy() or retired_count(runs, alive) >= 2: return False
         if not said_heavy[0] and log:
             try: log(f"lanes: poller {pid} is over its memory limit (#5847): it takes no new pick and ends once its lanes finish")
             except Exception: pass
@@ -204,9 +208,9 @@ def serve(runs, process, done, pid=None, clock=time.time, sleep=time.sleep, idle
     save()                                          # #2878: the state is on disk before the first pick (a second poller start sees this one)
     while True:
         draining = retired[0] or restart_asked(runs, pid, alive)    # #2595: on old code: no new pick, exit once the running lanes finish
-        if not draining and too_heavy():                            # #5847
+        if not draining and too_heavy():                            # #5847, #6059
             draining = True
-            if retired_count(runs, alive) < 2: request_restart(runs, pid, clock())
+            request_restart(runs, pid, clock())
         if draining and not retired[0] and queued(runs):            # #2878: ...but not longer than DRAIN_MAX_S for a waiting pick
             info = restart_info(runs)
             if info and info[0] == pid and clock() - info[1] >= DRAIN_MAX_S:

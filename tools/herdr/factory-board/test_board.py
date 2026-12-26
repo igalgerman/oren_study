@@ -1515,6 +1515,14 @@ class Snapshot3397(unittest.TestCase):
         (d / "3" / ("approver_retry_alarmed_" + "a" * 12)).write_text("1")      # the second silent run: alarmed, the card is due
         self.assertIn(3, B.build(d, NOW)["work"]["no_card"])
 
+    def test_5953_a_card_held_for_the_daily_round_is_no_gap_until_its_round_hour_passed(self):
+        d = self.fixture(); self.held_owner(d, [3]); self.cards(d, [])
+        def gap(held_at):
+            (d / "owner_q.json").write_text(json.dumps({"pending": [{"window": "#3", "gates": [3], "held_until_round": True, "held_at": held_at}]}), encoding="utf-8")
+            return 3 in B.build(d, NOW)["work"]["no_card"]
+        self.assertFalse(gap(NOW - 60))
+        self.assertTrue(gap(NOW - 86460))      # a round hour passed since and it is still not posted
+
     def test_3933_a_merge_card_covers_every_issue_it_gates(self):
         """#3933: a card that gates two issues puts both in 'waits for you' (no WAITS-NO-CARD for the second); the no-card reason does not claim a PR exists."""
         d = self.fixture(); self.held_owner(d, [3, 6]); self.cards(d, [{"text": "אישור מיזוג PR #30", "en": "", "window": "#3", "gates": [3, 6], "url": "", "at": iso(60)[:19] + "Z"}])

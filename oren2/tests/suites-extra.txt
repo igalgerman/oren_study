@@ -46,3 +46,5 @@ voice-move
 leave
 resetsync
 blindtest
+sfx
+voicecheck

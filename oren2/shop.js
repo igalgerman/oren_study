@@ -51,7 +51,7 @@ function run(back){const LN=window.LEARN;let lv=1;
     if(window.HELP&&HELP.button)HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check; #3180 hp:1 = not a wrong attempt for the topic rank */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0,hp:1}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}O.coinPut(coins,O.COIN.make(prices[i]));}return HELPSAY;}});/* #3157 the one help ladder; its last step puts the right coins on the tray (#2969) */
     O.sayNow=(intro?INTRO+SEP:'')+it.say+SEP+priceSay(p)+SEP+PAY;};
   let res=null;const finish=()=>{stall.innerHTML='';/* #3053 the stall is empty: no price tag of the last item */say.textContent=DONE;O.say(T.spk(DONE));
-    setTimeout(()=>{if(!wrap.isConnected)return;T.result({title:TITLE,stars:res.st,gems:gems+res.bonus,back,again:()=>run(back)});},O.D(1500));};
+    T.stay(wrap,()=>{T.result({title:TITLE,stars:res.st,gems:gems+res.bonus,back,again:()=>run(back)});},O.D(1500));};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const it=ITEMS[i],p=prices[i],sum=O.coinSum(coins);
     if(!sum){say.textContent=PAY;O.say(T.spk(PAY));return;}/* #2969 an empty tray is not a miss */
     if(sum!==p){misses++;if(misses>=2&&HB&&HB.offer)HB.offer();if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(e){}}
@@ -65,7 +65,7 @@ function run(back){const LN=window.LEARN;let lv=1;
     if(from)from.classList.add('go');
     if(i===N-1){if(LN&&LN.done)try{LN.done(SK);}catch(e){}res=T.settleAct(ID,err,N);O.persist();}/* #2969 the mission counts at the last right answer, even if he leaves before the card */
     say.textContent=it.ok;O.say(T.spk(it.ok));
-    setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i>=N)finish();else show(false);},O.D(2200));};
+    T.stay(wrap,()=>{i++;if(i>=N)finish();else show(false);},O.D(2200));};
   show(true);}
 const act={id:ID,name:'הַחֲנוּת בַּנָּמָל',icon:()=>'<span style="font-size:34px">⚓</span>',run};
 const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};
