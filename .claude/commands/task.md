@@ -2,7 +2,7 @@
 description: A clear task → issue in the backlog, then start the runner
 argument-hint: "the task"
 ---
-First follow "One backlog, no duplicates" in CLAUDE.md (check open AND closed issues; comment instead of duplicating; Blocked by for overlaps).
+First follow "One backlog, no duplicates" in CLAUDE.md (check open AND closed issues; comment instead of duplicating; `Blocked by` only for a real dependency).
 Triage (#29): run the mp-triage skill steps on every new issue: labels per docs/agents/triage-labels.md, a P-level (P0-P3), the Acceptance list, one lane label, `Blocked by: #n` lines.
 If the task is fuzzy (you'd need to ask more than one question), say so and suggest `/idea` instead.
 Otherwise create a GitHub issue in igalgerman/oren_study: $ARGUMENTS

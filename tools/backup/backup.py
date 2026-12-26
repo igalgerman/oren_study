@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#5316 (part of #5303) one command packs what the factory needs and GitHub does not hold into ONE encrypted file, one command restores it.
-  python3 tools/backup/backup.py new-key PRIVATE_KEY       once: makes a key pair. PRIVATE_KEY (a new file) goes OFF this machine, for example on a USB stick: it is the only
-        thing that opens an archive. The public key stays in the private folder (backup.pub); it can only lock
+  python3 tools/backup/backup.py new-key PRIVATE_KEY       once: makes a key pair. PRIVATE_KEY (a new file) is the only thing that opens an archive:
+        keep it in your Google Drive, never left on this machine or in the repo. The public key stays in the private folder (backup.pub); it can only lock
   python3 tools/backup/backup.py size                      file count, size, what is left out, and packed files to look at; writes nothing. While it works it says
         where it is (stderr): each entry, every few seconds the file it is at, and each large file before it is searched
   python3 tools/backup/backup.py make FILE                 packs the list into FILE (a new file); needs only the public key
@@ -70,7 +70,7 @@ def _must(out, what):
 def new_key(private, public):
     here = private.resolve().parents
     if any((d / ".git").exists() for d in here): raise Refused(f"the private key {private} is inside a git checkout: keep it outside")
-    if scrub.HOME.resolve() in here: raise Refused(f"{private} is in the private folder of this machine: give a path off the machine (a USB stick, a password manager)")
+    if scrub.HOME.resolve() in here: raise Refused(f"{private} is in the private folder of this machine: give another path and keep the key in your Google Drive, never left on this machine or in the repo")
     if public.exists(): raise Refused(f"{public} is already there: remove it first to change keys (the old archives still open only with the old private key)")
     pem = _must(_openssl("genpkey", "-algorithm", "RSA", "-pkeyopt", "rsa_keygen_bits:3072"), "make a key")
     pub = _must(_openssl("pkey", "-pubout", data=pem), "make the public key")
@@ -384,7 +384,7 @@ def restore(src, places, private, to=None, overwrite=False, mine=()):
 
 def main(argv):
     ap = argparse.ArgumentParser(prog="backup.py"); sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("new-key").add_argument("private_key", type=Path, help="a new file OFF this machine")
+    sub.add_parser("new-key").add_argument("private_key", type=Path, help="a new file; keep it in your Google Drive, never left on this machine or in the repo")
     sub.add_parser("size"); sub.add_parser("make").add_argument("file", type=Path)
     r = sub.add_parser("restore"); r.add_argument("file", type=Path); r.add_argument("--key", type=Path, required=True, help="the private key file made by new-key")
     r.add_argument("--to", type=Path); r.add_argument("--overwrite", action="store_true")

@@ -2,7 +2,7 @@
 description: New idea → open the intake window (grill-me, then to-tickets into the backlog)
 argument-hint: "the idea in a few words"
 ---
-First follow "One backlog, no duplicates" in CLAUDE.md (check open AND closed issues; comment instead of duplicating; Blocked by for overlaps).
+First follow "One backlog, no duplicates" in CLAUDE.md (check open AND closed issues; comment instead of duplicating; `Blocked by` only for a real dependency).
 Triage (#29): run the mp-triage skill steps on every new issue: labels per docs/agents/triage-labels.md, a P-level (P0-P3), the Acceptance list, one lane label, `Blocked by: #n` lines.
 Open a herdr window where the owner talks the idea through, so it stays out of this context (`<hc>` and `<main_checkout>` = the settings `hc` and `main_checkout`, (tools/runner/config.toml, this machine's config.local.toml over it)):
 `"<hc>" run --bg --name intake-$(date +%H%M) --cwd "<main_checkout>" claude --model sonnet --effort medium $(python3 tools/runner/lean_start.py flags intake) "/grill-me $ARGUMENTS. When it's clear, run /to-tickets into igalgerman/oren_study with a lane label (core/pack/review), a tier (tier-1 no label = fixes/blockers, tier-2 = new features and improvements, tier-3 = nice-to-have and polish, unsure = tier-2; say the tier and a one-line reason for each issue), an '## Acceptance' section (3-7 checkable points + tests, and 'Out of scope'), one area: label and, where that project has sub-projects, one sub: label; check whether a new project or sub-project is needed and only propose it to the owner (docs/agents/triage-labels.md, Area labels), one body line שם בעברית: <short Hebrew title in plain words>, ready-for-agent, and 'Blocked by: #n' lines."`
