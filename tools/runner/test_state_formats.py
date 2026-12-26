@@ -201,6 +201,7 @@ STATE_FILES = {
     "ci_gate.json": _read_json("ci_gate.json"),
     "ci_signals.json": _read_json("ci_signals.json"),
     "cloud_probe.json": lambda: m("repo_access")._probe(NOW),
+    "codex_role.json": lambda: m("codex_role")._proof(RUNS)["missing"] == ["x"] or 1 / 0,      # #6177
     "conflicts.json": lambda: m("conflicts")._load(RUNS / "conflicts.json"),
     "console_mirror.json": call("console_mirror", "_load"),
     "console_msgs.json": call("console", "_load"),
