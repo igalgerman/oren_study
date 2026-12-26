@@ -161,12 +161,22 @@ def merge_in_actions(pr, gh=None, tests=None, tested_main=None, current_main=Non
     if rc == 1 and line.startswith("REFUSED"): return refuse(pr, line, gh, armed)   # #2972: also a race refusal of the direct merge
     return (1 if line.startswith("REFUSED") and rc != 3 else rc), line
 
+def armed_for_head(p):
+    """Pure (#5314): did the factory's own bot arm auto-merge after the newest commit of the PR (so the runner's guard judged this head, not an older one)? Armed by hand, anything missing, or a commit list that
+    may be cut (100) = False. Limit: a commit made before the arming and pushed after it looks the same; it still needs its own review PASS."""
+    cs, am = p.get("commits") or [], p.get("autoMergeRequest") or {}
+    at = am.get("enabledAt") or ""
+    return bool(at) and trust.is_bot({"author": am.get("enabledBy") or {}}) and 0 < len(cs) < 100 and all(c.get("committedDate") and c["committedDate"] <= at for c in cs)
+
 def sweep_armed(gh=None):
     """#2972, the mechanism that needs no live runner pass: the 15-minute `--all` backstop (any merge_where) looks at every OPEN PR whose auto-merge is armed and applies the guard to its
     CURRENT head (draft, no review PASS / tester PASS for this head, Tier R label without the merge-OK, owner gate: merge_rules.review_refusal + runner.merge_block). A refused head is disarmed, so
     an arming made for an older head cannot merge a head that moved (main merged in, a push) before the checks went green. Pending / red checks alone keep the arming (GitHub waits for green).
+    #5314: GitHub Actions has no review log and could not read the owner gate, so two answers there say nothing about the PR: "not an Opus review" and "cannot read the owner gate". Where no log exists they do
+    not disarm a PR that was armed for this very head (armed_for_head): the runner's own guard judged both when it armed it (a gate that closes after that is not seen here). Every other rule disarms, and so does everything on a Tier R PR or a head that moved.
     -> (0, [lines]); a failed disarm is a ::warning:: line + an alarm, never rc 3 (#3093)."""
     gh = gh or R.gh
+    has_log = (R.RUNS / "review_log.jsonl").exists()      # once, before the reads below can write a row to it
     rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", "number")
     try: rows = json.loads(out) if rc == 0 else []
     except ValueError: rows = []
@@ -181,7 +191,11 @@ def sweep_armed(gh=None):
         drc, diff = gh("pr", "diff", pr)
         why = MR.review_refusal(p, diff if drc == 0 else "")
         if why.startswith("the tests are not green"): why = ""      # pending / red checks: GitHub's own wait
-        why = why or R.merge_block(pr, sha=sha) or stale_ci_refusal(p, gh)     # #3809: an arming made on a CI that did not see main's change to the same file
+        if not why:
+            no_log = not has_log and armed_for_head(p)
+            why = R.merge_block(pr, sha=sha, no_log=no_log)
+            if no_log and why.startswith("cannot read the owner gate of #"): why = ""      # #5314: the last rule of merge_block; a Tier R PR's own card reads "of PR #"
+        why = why or stale_ci_refusal(p, gh)     # #3809: an arming made on a CI that did not see main's change to the same file
         if not why: continue
         rc2, line = refuse(pr, f"PR #{pr}: armed auto-merge refused for head {sha[:7]}: {why}", gh, True)
         if rc2 == 3: line = f"::warning::{line}"      # #3093: the alarm (alerts.py) already reached the orchestrator; the run stays green, no main-red P0 for a refusal that broke no code
