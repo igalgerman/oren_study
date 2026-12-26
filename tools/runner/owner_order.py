@@ -155,7 +155,8 @@ def lane_a_prompt(n, repo, cloud=False):
     api = rest_comment((repo, n))
     return (head + f"`{api}` (the text inline in single quotes, with no apostrophe inside; no file). " + tail
             + f"Read the issue's comments with `gh api repos/{repo}/issues/{n}/comments`. "
-            f"Then post `{api.replace('<text>', 'RESULT: DONE')}` (or `RESULT: STUCK <why>`) as its own comment; no branch, no PR.")
+            f"Then run `{RUN_TOKENS}` as its own command. In the final comment, use `{api}` with two plain lines in the inline body: "
+            "`RESULT: DONE` (or `RESULT: STUCK <why>`) and the exact TOKENS line printed by the command. No branch, no PR.")
 
 # ---------- lane B: owner script ----------
 def lane_b_task(n):
