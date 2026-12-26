@@ -925,7 +925,7 @@ def shared_pr_fix():
     R.pr_is_open = lambda pr: True
     R.kick_pass = lambda: None
     locks = {n: R.fix_lock(n, 850, f"run-{n}") for n in (701, 702, 703)}
-    for n, (take, _release, started_mark) in locks.items():
+    for n, (take, _release, started_mark, _holder_running) in locks.items():
         if take()[0]: started_mark(); started.append(n)
     assert started == [701], started
     def holder_pushes(s):

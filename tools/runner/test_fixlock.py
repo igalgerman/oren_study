@@ -32,6 +32,23 @@ assert sessions == [7]
 assert FL.take(7, "d" * 40, "run-7", now=T + 5000)[0]
 res = r.remote_fix(7, "s1", "FIX x", lambda s, x: sent.append(s) or {"ok": True}, start, done, lambda s: None, lambda: 0, lock=lock("auto-resume", "d" * 40))
 assert sessions == [7] and sent == [] and res == "RESULT: DONE https://p", (sessions, sent, res)
+# A live holder can take longer than the red-P0 silence threshold. If it releases
+# without posting a result, the waiter should name the lock and start nothing.
+elapsed = 0
+live_lock = r.fix_lock(7, None, "lock waiter")
+# No PR uses the empty-head key.
+assert FL.take(7, "", "active holder")[0]
+def tick_holder(seconds):
+    global elapsed
+    elapsed += seconds
+    assert elapsed <= 1200
+    if elapsed == 1200:
+        FL.release(7, "", "active holder")
+res = r.remote_fix(7, "", "FIX x", None, start, lambda: {"state": "working"},
+                   tick_holder, lambda: elapsed, lock=live_lock, life=lambda: "same",
+                   dead_s=3600, labels=["P0", "main-red"])
+assert elapsed == 1200 and sessions == [7] and "lock" in res and "silent" not in res, res
+
 # a finished round (remote_fix returns) frees its lock, even when the wait ends in an error
 def boom(): raise r.Ended("x")
 try: r.remote_fix(7, "", "FIX x", None, start, boom, lambda s: None, lambda: 0, lock=lock("run-7", "e" * 40))
@@ -74,7 +91,7 @@ r.pr_is_open = lambda pr: True
 r.kick_pass = lambda: None
 starts_ = []
 def cloud(n, t, c, **k): starts_.append(n); return {"ok": True, "url": "u"}
-take_a, release_a, mark_a = r.fix_lock(A, PR, "run-a")
+take_a, release_a, mark_a, _ = r.fix_lock(A, PR, "run-a")
 assert take_a()[0]; mark_a()
 for other in (B, C):                                                  # while A's round runs: nobody else starts one, by hand either
     ok, why = r.fix_lock(other, PR, "run-b")[0]()
@@ -97,7 +114,7 @@ r._pass_file(B).unlink(missing_ok=True)
 assert r.shared_fix_wait(B, PR, sleep=tick) is True and len(polls) == 3 and all(polls), polls
 assert not r._pass_file(B).exists() and not starts_                   # holds its lane again, started no model
 # a waiter is not woken by a head that moved while the holder's round still runs (the holder has not finished)
-take_a2, release_a2, mark_a2 = r.fix_lock(A, PR, "run-a2"); assert take_a2()[0]; mark_a2()
+take_a2, release_a2, mark_a2, _ = r.fix_lock(A, PR, "run-a2"); assert take_a2()[0]; mark_a2()
 head[0] = "3" * 40; polls.clear()
 def tick2(s):
     polls.append(1)
