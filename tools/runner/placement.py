@@ -8,7 +8,7 @@
 - Several machines and all names empty: the record decides too. Never written, or cleared (it names nobody) = not split, `here` as before; it still names a holder, or cannot be read = `unknown`.
   So while the record names a holder, only the machine whose settings also name it is `here`: never two. With no holder in the record, every machine with empty names is `here`:
   then only #5326's moved mark, or you, keeps the others off.
-- why_not() is what the start points ask: runner.main, the merge (runner.py, merge.py), the watchdog's loop and restarts, recover.py, owner_task.py, codex_task.py. `unknown` = one alarm per fault.
+- why_not() is what the start points ask: runner.main, the merge (runner.py, merge.py), the watchdog's loop and restarts, recover.py, owner_task.py, codex_task.py, codex_call.py. `unknown` = one alarm per fault.
 - A watchdog on a machine without the control block only carries the messages (link.py, jobq.py): it looks at no role, so none can be missing there.
 To move a group by hand (the switch command is a separate part): stop its work, change [groups] in config.local.toml on every machine (from then on nobody starts it), then
 `record` on the new holder. Back to not split: the steps in docs/setup.md, ending with `clear`. #5326's whole move (tools/move/switch.py) is for a factory that is not split.

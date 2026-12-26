@@ -98,9 +98,16 @@ def git(*a, cwd=None):
     if p.returncode: raise RuntimeError(f"git {a[0]} failed: {(p.stderr or '').strip()[:200]}")
     return p.stdout
 
+def ask(prompt, model, effort, cwd):
+    """-> (ok, reply or why). No row of its own (step ""): it measures the reviewer that runs on Claude."""
+    import groom, model_call
+    a = model_call.ask(prompt, step="", entity="reviewer-eval", model=model, effort=effort, private=False, needs="repo", timeout=TIMEOUT_S, cwd=cwd,
+                       flags=("--tools", TOOLS, "--disallowedTools", "Edit", "Write", "NotebookEdit", "Bash", "PowerShell", "WebFetch", "WebSearch", *groom.private_denies()))
+    return a.ok, a.text if a.ok else a.why
+
 def review(case):
     """One case on the current reviewer -> its reply text ('' = no usable run)."""
-    import credit_review, groom, model_pins, usage_entities as UE
+    import credit_review
     c = case["commit"]
     tmp = Path(tempfile.mkdtemp(prefix="reviewer-eval-")); wt = tmp / "wt"
     try:
@@ -113,12 +120,9 @@ def review(case):
         keep, R.followup_fixed_block = R.followup_fixed_block, lambda pr: ""     # no live follow-up list: the set is fixed
         try: prompt = R.api_review_prompt(case["issue"], case["pr"]).replace(credit_review.helper_py(), "python3") + EVAL_NOTE
         finally: R.followup_fixed_block = keep
-        cmd = model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", model, "--effort", effort, "--output-format", "json",
-                              "--no-session-persistence", "--tools", TOOLS, "--disallowedTools", "Edit", "Write", "NotebookEdit", "Bash",
-                              "PowerShell", "WebFetch", "WebSearch", *groom.private_denies()])
-        UE.log_start("reviewer-eval", model)
-        p = utf8run.run(cmd, input=prompt, cwd=str(wt), capture_output=True, timeout=TIMEOUT_S, creationflags=R.no_window())
-        return UE.unwrap(p.stdout or "", "reviewer-eval", model) if p.returncode == 0 else ""
+        ok, text = ask(prompt, model, effort, wt)
+        if not ok: print(f"{case['id']}: {text}", file=sys.stderr)
+        return text if ok else ""
     except (OSError, RuntimeError, subprocess.SubprocessError) as e:
         print(f"{case['id']}: {e}", file=sys.stderr); return ""
     finally:

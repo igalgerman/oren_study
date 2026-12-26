@@ -1,5 +1,5 @@
 """#203 AI observer: every ai_observer_minutes (config.toml, default 60, 0 = off) the watchdog starts ONE short headless
-`claude -p --model sonnet` in a background thread (never two at once, hard timeout 10 min) with read-only tools.
+model call (row `checkers`, sonnet medium on Claude: model_call.py) in a background thread (never two at once, hard timeout 10 min) with read-only tools.
 It reads issues/PRs/cloud lanes/logs/the merge lock and reports at most 5 lines `OBSERVER: <what is wrong, #n> -> <fix, who>`
 (or 'no problems'). Python then: writes .runs/ai_observer.last, sends NEW findings to the orchestrator (the same item, first #n, not again within 6 h), and never posts to the owner questions (#899): findings go to the orchestrator only.
 The AI observer never edits, merges, labels or comments by itself.
@@ -11,13 +11,12 @@ Silent for SILENT_H h -> one note to the orchestrator.
 starts the observer prompt itself as a cloud job (at most once per ai_observer_period_h, #1331) (remote.launch, window cloud-observer; its comment starts FALLBACK_MARK). "local" = the old headless run on the PC.
 Usage: python tools/runner/ai_observer.py   (one local run now, prints the findings)
 """
-import json, re, shutil, subprocess, sys, threading, time
+import json, re, subprocess, sys, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import runner as R
-import model_pins
 import trust
 
 LAST, STATE = R.RUNS / "ai_observer.last", R.RUNS / "ai_observer.state.json"
@@ -28,7 +27,6 @@ TOOLS = ["Read", "Grep", "Glob", "Bash(gh:*)", "Bash(git log:*)", "Bash(git show
 DENY = ["Bash(gh issue edit:*)", "Bash(gh issue comment:*)", "Bash(gh issue close:*)", "Bash(gh issue create:*)",
         "Bash(gh pr merge:*)", "Bash(gh pr comment:*)", "Bash(gh pr review:*)", "Bash(gh pr close:*)", "Bash(gh api:*)",
         "Bash(hc send:*)", "Bash(hc kill:*)", "Bash(hc rm:*)", "Bash(hc run:*)"]
-RUN = subprocess.run        # tests swap in a fake claude
 _running = globals().get("_running") or {"v": False}   # #345: kept across a reload (a thread may be running)
 
 PROMPT = """You are the AI OBSERVER of the Oren study automatic flow: a fresh, read-only auditor. You change NOTHING (no labels, comments, edits, merges, sends). Be quick: a few commands only.
@@ -65,22 +63,13 @@ def lock_text():
 def build_prompt():
     return PROMPT.format(repo=R.REPO, max=MAX_FINDINGS, runner=tail(R.RUNS / "runner.log"), watchdog=tail(R.RUNS / "watchdog.log"), lock=lock_text())
 
-def command(model=None):
-    """The claude command line. The prompt goes on stdin (--allowedTools takes a list and would swallow it)."""
-    m, eff = R.floors("observer", model or MODEL)    # #714
-    return model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", m, "--effort", eff, "--no-session-persistence", "--output-format", "json",
-            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", *TOOLS, "--disallowedTools", *DENY])
-
 def ask_claude(prompt):
-    """-> (ok, stdout or error text)."""
-    import usage_entities as UE; UE.log_start("observer", MODEL)   # #1482
-    try:
-        p = RUN(command(), input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S, cwd=str(R.ROOT), creationflags=R.no_window())
-    except subprocess.TimeoutExpired: return False, f"timeout after {TIMEOUT_S // 60} min"
-    except OSError as e: return False, f"could not start claude: {e!r}"
-    if p.returncode: return False, f"claude exit {p.returncode}: {((p.stderr or '') + (p.stdout or '')).strip()[:200]}"
-    import usage_entities as UE
-    return True, UE.unwrap(p.stdout or "", "observer", MODEL)
+    """-> (ok, text or why). private: it reads the windows' and the runner's logs."""
+    import model_call
+    m, eff = R.floors("observer", MODEL)    # #714
+    a = model_call.ask(prompt, step="checkers", entity="observer", model=m, effort=eff, private=True, needs="commands", timeout=TIMEOUT_S, cwd=R.ROOT,
+                       flags=("--tools", "Read,Grep,Glob,Bash", "--allowedTools", *TOOLS, "--disallowedTools", *DENY))
+    return a.ok, a.text if a.ok else a.why
 
 LINE = re.compile(r"^\s*[-*]?\s*`?OBSERVER:\s*(.+?)`?\s*$")
 

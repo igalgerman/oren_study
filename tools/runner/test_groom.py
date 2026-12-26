@@ -34,7 +34,7 @@ check("off: the watchdog step does nothing", G.tick(NOW, r) is None and not gh.c
 check("off: no action log", not HL.read(0, Path(r) / HL.NAME))
 
 # ---- the read-only guard: the session can only read; its only output is the decisions file ----
-cmd = G.command()
+cmd = G.flags()
 check("only read tools", cmd[cmd.index("--tools") + 1] == "Read,Grep,Glob", cmd)
 dis = cmd[cmd.index("--disallowedTools") + 1:]
 import playlog

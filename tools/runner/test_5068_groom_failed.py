@@ -161,7 +161,9 @@ case("daily list: the numbers are shown even when `left` is cut at 8; more than 
 
 # ---- wiring (text checks: the real steps need the runner and run in CI) ----
 src = {n: (HERE / n).read_text(encoding="utf-8") for n in ("groom.py", "watchdog.py", "alerts.py", "alarm_names.py", "test_state_formats.py")}
-case("wiring: a failed claude call keeps its reason", 'f"claude exit {p.returncode}: "' in src["groom.py"])
+import claude_call as CC, claude_fake as CF, groom as GM
+CC.RUN = CF.Fake(raw="", rc=1, err="Error: the usage limit\nis reached"); got = GM.ask("p"); CC.RUN = None
+case("a failed claude call keeps its reason", got == (False, "claude exit 1: Error: the usage limit is reached", 0), got)
 case("wiring: a failed proposer / exception marks the record and is not 'finished'", src["groom.py"].count('rec["failed"] =') == 2 and 'not rec.get("failed")' in src["groom.py"])
 case("wiring: the re-run uses the fallback model and every pass runs the ladder", "RETRY_MODEL" in src["groom.py"] and "retry=True" in src["groom.py"] and "health(now, runs, c," in src["groom.py"])
 case("wiring: the watchdog raises GROOM-FAILED for both the stages and the daily", src["watchdog.py"].count('alarm("GROOM-FAILED"') == 2 and "GH.step(" in src["watchdog.py"] and 'alarm("TICKET-GROOM-MISSED"' not in src["watchdog.py"])

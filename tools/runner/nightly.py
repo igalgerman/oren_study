@@ -1,6 +1,6 @@
 """#219 nightly jobs, run by the watchdog (everything automatic, nothing for the owner to type).
 1. Retro + handoff: once a day at retro_hour (config.toml, default 23, 0 = off) ONE background headless
-   `claude -p --model sonnet --no-session-persistence` (read-only tools, 15 min timeout, never two at once) follows
+   model call (row `checkers`, sonnet medium on Claude: model_call.py; read-only tools, 15 min timeout, never two at once) follows
    docs/agents/skills/retro.md over the DAY (runner/watchdog logs, stats.jsonl, trends summary, ai_observer.last, tails of the
    orchestrator/inspector transcripts) and docs/agents/skills/handoff.md. Python then:
    - posts ONE comment 'Daily retro <date>' on the standing issue 'Daily retro' (#4313; labels retro, P2, never closed) with at most 3 ranked proposals (#3761),
@@ -26,14 +26,12 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import no_lane as NL
 import runner as R
-import model_pins
 import creator   # #4315
 import private_jobs   # #5516
 
 STATE = R.RUNS / "nightly.state.json"
 MAX_PROPOSALS, TIMEOUT_S, MODEL = 3, 900, "sonnet"
 TOOLS = ["Read", "Grep", "Glob", "Bash(gh issue list:*)", "Bash(gh issue view:*)", "Bash(gh pr list:*)", "Bash(gh pr view:*)", "Bash(git log:*)"]
-RUN = subprocess.run         # tests swap in a fake claude
 GH = R.run                   # tests swap in a fake gh (argv list -> (rc, out))
 _running = globals().get("_running") or {"v": False}   # #345: kept across a reload (a thread may be running)
 _batch_chk = {"at": 0.0}  # the issue list is read at most every BATCH_CHECK_MIN
@@ -256,20 +254,12 @@ def build_prompt(now):
                          watchdog=today_lines(_read(R.RUNS / "watchdog.log"), date), stats=stats_today(_read(R.RUNS / "stats.jsonl"), now - 86400),
                          trends=trends_summary(now), eta=eta_line(), topics=topics_line(), observer=_read(R.RUNS / "ai_observer.last").strip() or "(none)", transcripts=transcripts(now))
 
-def command():
-    m, eff = R.floors("retro", MODEL)    # #714
-    return model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", m, "--effort", eff, "--no-session-persistence", "--output-format", "json",
-            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", *TOOLS])
-
 def ask_claude(prompt):
-    import usage_entities as UE; UE.log_start("retro", MODEL)   # #1482
-    try:
-        p = RUN(command(), input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S, cwd=str(R.ROOT), creationflags=R.no_window())
-    except subprocess.TimeoutExpired: return False, f"timeout after {TIMEOUT_S // 60} min"
-    except OSError as e: return False, f"could not start claude: {e!r}"
-    if p.returncode: return False, f"claude exit {p.returncode}: {((p.stderr or '') + (p.stdout or '')).strip()[:200]}"
-    import usage_entities as UE
-    return True, UE.unwrap(p.stdout or "", "retro", MODEL)
+    """-> (ok, text or why). private: the prompt holds pieces of the control sessions."""
+    import model_call
+    m, eff = R.floors("retro", MODEL)    # #714
+    a = model_call.ask(prompt, step="checkers", entity="retro", model=m, effort=eff, private=True, needs="commands", flags=("--tools", "Read,Grep,Glob,Bash", "--allowedTools", *TOOLS), timeout=TIMEOUT_S, cwd=R.ROOT)
+    return a.ok, a.text if a.ok else a.why
 
 def gh(*args):
     return GH(["gh", *args, "--repo", R.REPO]) if args[0] != "api" else GH(["gh", *args])

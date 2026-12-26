@@ -7,6 +7,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1] / ".claude" / "hooks")]
 import codex_launch as CL, harness as HN, safety_box as B, providers as P, provider_run as X, factory_journal as FJ
+import role_switch
 
 fails = []
 def check(ok, what):
@@ -20,15 +21,15 @@ OPUS = ["pack", "model:opus", "effort:medium"]
 def tmp(): return Path(tempfile.mkdtemp())
 
 # 1. the registry: the stated list, for both harnesses; every reference names code that exists
-want = {"start", "result", "error_class", "usage", "hard_stops", "permissions", "instructions", "record", "upkeep", "private_ok", "shapes"}
+want = {"start", "ask", "result", "error_class", "usage", "hard_stops", "permissions", "instructions", "record", "upkeep", "private_ok", "shapes"}
 check(set(HN.ITEMS) == want and set(HN.ADAPTERS) == {"claude", "codex"}, f"the contract: {HN.ITEMS}")
 for name, a in HN.ADAPTERS.items():
-    check(HN.lacks(name) == [] and set(a) == want, f"{name} has every item and no other")
-    for item in want - {"permissions", "private_ok", "shapes"}:
+    check(HN.lacks(name) == [] and set(a) == (want if "one-shot" in a["shapes"] else want - {"ask"}), f"{name} has every item its step shapes need and no other")
+    for item in set(a) - {"permissions", "private_ok", "shapes"}:
         for ref in a[item] if isinstance(a[item], tuple) else (a[item],): check(callable(HN.resolve(ref)), f"{name}.{item}: {ref} is real code")
-check(set(HN.ADAPTERS["claude"]["shapes"]) == {"one-shot", "task", "resident"} and HN.ADAPTERS["codex"]["shapes"] == ("task",), "the step shapes each has today")
+check(set(HN.ADAPTERS["claude"]["shapes"]) == {"one-shot", "task", "resident"} and HN.ADAPTERS["codex"]["shapes"] == ("one-shot", "task"), "the step shapes each has today")
 check(HN.ADAPTERS["claude"]["private_ok"] is True and HN.ADAPTERS["codex"]["private_ok"] is False, "private data: Claude only")
-check(set(HN.STEP_SHAPE) == set(P.ROLES), "every routed step has a shape")
+check(set(HN.STEP_SHAPE) == set(C["role_routing"]) - set(role_switch.RESIDENT) and {k for k, v in HN.STEP_SHAPE.items() if v == "task"} == set(P.ROLES), "every row of [role_routing] has a shape; a role that stays is codex_role.py's")
 
 # a third harness = one adapter + its config table; nothing else in the router changes
 ended = []
@@ -46,13 +47,15 @@ check(got == {"done": "https://g/pull/3"} and ended and P.record(3, r)["implemen
 check(P.usage_now(tmp(), NOW)["fake"]["pct"] == 12, "its usage reading comes through its adapter")
 
 # 2. an item missing (or empty) = never picked, for each item; a missing shape only closes the steps that need it
-for item in HN.ITEMS:
+for item in set(HN.ITEMS) - {"ask"}:      # `ask` belongs to the one-shot steps (test_model_call.py)
     for a in ({k: v for k, v in FULL.items() if k != item}, {**FULL, item: None}):
         HN.ADAPTERS["fake"] = a
         check([pick(role) for role in P.ROLES] == ["claude"] * 3 and HN.lacks("fake"), f"without `{item}` it is never picked")
         check(set(P.usage_now(tmp(), NOW, read=lambda: {"pct": 1})) >= {"claude", "codex"}, f"without `{item}` the other readings go on")
 HN.ADAPTERS["fake"] = {**FULL, "private_ok": False}; check(pick() == "fake", "`private_ok` False is an answer, not a missing item")
-HN.ADAPTERS["fake"] = {**FULL, "shapes": ("one-shot",)}; check(pick() == "claude" and not HN.lacks("fake"), "one-shot only: no task step, and nothing wrong with the adapter")
+HN.ADAPTERS["fake"] = {**FULL, "shapes": ("one-shot",), "ask": "fake_cli:start"}; check(pick() == "claude" and not HN.lacks("fake"), "one-shot only: no task step, and nothing wrong with the adapter")
+HN.ADAPTERS["fake"] = {**FULL, "shapes": ("one-shot", "task"), "ask": None}; check(HN.lacks("fake") == ["ask"] and pick() == "claude", "a harness that says one-shot has the way to do it")
+HN.ADAPTERS["fake"] = {k: v for k, v in FULL.items() if k != "ask"} | {"shapes": ("task",)}; check(HN.lacks("fake") == [] and HN.lacks("fake", "approver") == ["shape for approver"] and pick() == "fake", "no one-shot shape: no `ask` needed, and no one-shot step")
 check(HN.lacks("codex", "no-such-step"), "a step the contract does not know is given to nobody")
 HN.ADAPTERS["fake"] = {**FULL, "permissions": {"local": "other"}}; check(pick() == "claude", "another permission setup than its launcher passes: refused")
 

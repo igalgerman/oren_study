@@ -6,7 +6,7 @@ Run as root, from the PC (PowerShell):  ssh -t root@factory python3 -B ~factory/
   (nothing)            shows the value of every step
   --check              dry run: asks everything a real run asks and changes NOTHING
   --undo               puts back the values from before the last change
-Today inspector, orchestrator, inbox and executor are refused on codex (role_switch.held), and approver, groomer and checkers too (#6180).
+Today inspector, orchestrator, inbox and executor are refused on codex (role_switch.held).
 A step goes to a tool only when the same hard stops as on Claude hold there; if not, nothing changes and what is missing is printed. Back to claude always works.
 A running role moves by itself at its next quiet moment, through its normal hand-off; a task that runs is not touched. When the tool cannot run, Claude does the step.
 Any other flag stops with exit code 2 before any change. Test: tools/test_owner_script_6177.py"""

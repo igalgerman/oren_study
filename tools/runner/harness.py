@@ -6,8 +6,9 @@ import functools, importlib
 
 BACKUP = "claude"      # its steps are started by the runner itself; every other harness is started through its `start`
 SHAPES = ("one-shot", "task", "resident")      # one model call | one issue from start to RESULT | a session that stays open (a role)
-STEP_SHAPE = {"worker": "task", "reviewer": "task", "tester": "task"}      # the shape each routed step needs
+STEP_SHAPE = {"worker": "task", "reviewer": "task", "tester": "task", "approver": "one-shot", "groomer": "one-shot", "checkers": "one-shot"}      # the shape each routed step needs
 ITEMS = ("start",             # (n, entry, cfg) -> (exit code or None = not ended in time, output): an unattended run of issue n, one that never waits on a question
+         "ask",               # (prompt, **call) -> (kind, text, tokens, detail): one model call (model_call.py); kind "ok" = a whole answer, else as error_class. Only for the shape one-shot
          "result",            # (exit code, output) -> the PR of a run that really finished, else None
          "error_class",       # (exit code, output) -> (kind, why): a kind of providers.BLOCK_MIN blocks the provider, "task" = only this task
          "usage",             # (runs folder) -> {pct, at, reset} of its plan week; pct None = unknown; never raises
@@ -21,28 +22,28 @@ ITEMS = ("start",             # (n, entry, cfg) -> (exit code or None = not ende
          "shapes")            # which of SHAPES it can run
 
 ADAPTERS = {
-    "claude": {"start": ("remote:start", "runner:agent"), "result": "remote:state_from", "error_class": ("login_watch:is_login_error", "runner:limit_requeue", "runner:refusal_pauses"),
+    "claude": {"start": ("remote:start", "runner:agent"), "ask": "claude_call:ask", "result": "remote:state_from", "error_class": ("login_watch:is_login_error", "runner:limit_requeue", "runner:refusal_pauses"),
                "usage": "providers:claude_usage", "hard_stops": "guard:check", "permissions": {"online": "bypassPermissions", "local": "auto"},
                "instructions": ("runner:remote_worker_prompt", "runner:worker_prompt"), "record": "run_facts:stat_fields", "upkeep": ("tool_update:tick", "login_watch:tick"),
                "private_ok": True, "shapes": SHAPES},
-    "codex": {"start": "provider_run:codex", "result": "provider_run:codex_result", "error_class": "provider_run:codex_error",
+    "codex": {"start": "provider_run:codex", "ask": "codex_call:ask", "result": "provider_run:codex_result", "error_class": "provider_run:codex_error",
               "usage": "providers:codex_usage", "hard_stops": "codex_launch:hard_stops", "permissions": {"local": "never/workspace-write"},
               "instructions": ("codex_task:prompt", "codex_task:generated"), "record": "run_facts:codex_lines", "upkeep": ("tool_update:tick", "provider_run:not_set_up"),
-              "private_ok": False, "shapes": ("task",)},
+              "private_ok": False, "shapes": ("one-shot", "task")},
 }
 
 def lacks(name, step=""):
     """pure: what `name` misses for the step ([] = nothing; no step = the adapter itself). False is an answer (private_ok), an empty item is not."""
     a = ADAPTERS.get(name)
     if a is None: return ["adapter"]
-    out = [i for i in ITEMS if a.get(i) is not False and not a.get(i)]
+    out = [i for i in ITEMS if a.get(i) is not False and not a.get(i) and (i != "ask" or "one-shot" in (a.get("shapes") or ()))]
     return out + ([f"shape for {step}"] if step and STEP_SHAPE.get(step) not in (a.get("shapes") or ()) else [])
 
 def resolve(ref):
     mod, _, fn = ref.partition(":")
     return getattr(importlib.import_module(mod), fn)
 
-def call(name, item, *args): return resolve(ADAPTERS[name][item])(*args)
+def call(name, item, *args, **kw): return resolve(ADAPTERS[name][item])(*args, **kw)
 
 def others(): return [k for k in ADAPTERS if k != BACKUP]
 

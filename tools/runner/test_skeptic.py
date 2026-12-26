@@ -32,7 +32,8 @@ class Fake:
         return True, (self.answer(nums, text) if self.answer else "\n".join(f"PASS task {n}: needed; no twin; done is checkable." for n in nums))
 
 # ---- call shape: Sonnet, medium, no tools, 60 seconds ----
-cmd = S.command()
+import claude_call as CC, claude_fake as CF
+CC.RUN = CF.Fake(); S.ask("p"); cmd = CC.RUN.calls[0][0]
 check("Sonnet medium no tools", "sonnet" in cmd and "medium" in cmd and cmd[cmd.index("--tools") + 1] == "" and S.TIMEOUT_S == 60, cmd)
 check("constants", (S.MODEL, S.EFFORT, S.MAX_CAND) == ("sonnet", "medium", 5))
 
@@ -113,20 +114,15 @@ check("hands-off tasks get no line, so no flag", not [d for d in S.read_log(r6) 
 
 # ---- 6. calls are logged per caller in the headless usage log ----
 import usage_entities as UE
-class P: returncode = 0; stdout = json.dumps({"result": "PASS task 1: ok", "usage": {"input_tokens": 100, "output_tokens": 20}, "total_cost_usd": 0.01}); stderr = ""
-seen = []
-S.RUN = lambda cmd, **kw: (seen.append((cmd, kw)), P())[1]
+CC.RUN = CF.Fake("PASS task 1: ok"); seen = CC.RUN.calls
 ok, text = S.ask("prompt")
-S.RUN = subprocess.run
 check("ask returns the reply text", ok and text == "PASS task 1: ok", text)
 check("the call used a 60 s timeout and no tools", seen and seen[0][1]["timeout"] == 60 and seen[0][0][seen[0][0].index("--tools") + 1] == "")
 starts = [json.loads(l) for l in (Path(RUNS) / "headless_starts.jsonl").read_text().splitlines()]
 check("logged per caller in headless_starts.jsonl", any(s["entity"] == "skeptic" and s["model"] == "sonnet" for s in starts), starts)
 rows = [r_ for r_ in UE.headless_rows(0) if r_["entity"] == "skeptic"]
 check("usage recorded in the headless usage log", rows and rows[0]["tokens"] >= 100, rows)
-class Slow(P): pass
-def timeout(cmd, **kw): raise subprocess.TimeoutExpired(cmd, 60)
-S.RUN = timeout; ok2, why = S.ask("p"); S.RUN = subprocess.run
+CC.RUN = CF.Fake(timeout=True); ok2, why = S.ask("p"); CC.RUN = None
 check("a timeout is a failed call, not a raise", not ok2 and "timeout" in why)
 
 # ---- 7. over 20 percent of a day's new issues with no line: ONE alarm ----

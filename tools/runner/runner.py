@@ -3461,8 +3461,8 @@ def pid_alive(pid):
     return __import__("procs").alive(pid)
 
 def claude_hidden(prompt, cwd, tools, log, model=MODEL, effort=None):
-    cmd = model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", model, *(["--effort", effort] if effort else []), "--permission-mode", "auto", "--output-format", "json",
-           "--disallowedTools", *DENY_TOOLS, *lane_a_cli(tools), "--allowedTools", *tools])
+    import claude_call
+    cmd = claude_call.argv(model, effort, ["--permission-mode", "auto", "--disallowedTools", *DENY_TOOLS, *lane_a_cli(tools), "--allowedTools", *tools], keep=True)
     # prompt goes via stdin; "--allowedTools" is variadic so keep it last
     import usage_entities as UE; UE.log_start("local-run", model)   # #1482
     rc, out = run(cmd, cwd=cwd, input=prompt, log=log, timeout=3 * 3600)

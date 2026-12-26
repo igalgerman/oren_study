@@ -8,8 +8,7 @@ question or message: this module never imports an owner channel. A flag on the o
 - Guards by script: over 20 percent of a day's new issues with no line = ONE alarm (inspector); a flag rate over 30 percent for 3 days cuts the skeptic to owner orders and
   script-flagged issues (`narrow`, 7 days); over 20 percent of 20 owner orders doubtful = owner orders flagged only on script-found conflicts (task_class.owner_flags_narrowed).
 - Switch: flag `skeptic` (off | on), lands `off`. Hands-off tasks get no call and no flag."""
-import difflib, hashlib, json, os, re, shutil, subprocess, sys, time
-import model_pins
+import difflib, hashlib, json, os, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -26,7 +25,6 @@ FLAG_SHARE, FLAG_DAYS, FLAG_MIN, NARROW_DAYS = 0.30, 3, 5, 7
 TWIN = 0.82
 MAX_POINTS = 7
 DAY = 86400
-RUN = subprocess.run                                 # tests swap in a fake claude
 VAGUE = re.compile(r"works? well|looks? (?:good|nice|right)|feels? (?:good|right|fast)|\bnice\b|\bproperly\b|\bbetter\b(?! than)", re.I)
 PHONE = re.compile(r"\b(?:on|from) (?:the|a|his|her|my) (?:real )?(?:phone|tablet|device)\b|\breal device\b|\blive proof\b|\bphone proof\b", re.I)
 EVIDENCE = re.compile(r"#\d+|\b\d+(?:\.\d+)?\s*(?:%|x|times|min|minutes|hours|h|s|ms|issues|runs|failures|days)\b|incident|alarm|alert", re.I)
@@ -143,18 +141,11 @@ def prompt(items):
                    f"Script facts: points {s['points']}, evidence named {s['evidence']}, candidates: " + (json.dumps(f["candidates"], ensure_ascii=False) if f["candidates"] else "none"))
     return head + "\n".join(out)
 
-def command():
-    return model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", MODEL, "--effort", EFFORT, "--output-format", "json", "--no-session-persistence", "--tools", ""])
-
 def ask(text):
     """-> (ok, reply text or the error). One headless call, 60 s; logged per caller (headless_starts.jsonl) and its usage in usage_headless.jsonl."""
-    import usage_entities as UE, runner as R
-    UE.log_start("skeptic", MODEL)
-    try: p = RUN(command(), input=text, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S, creationflags=R.no_window())
-    except subprocess.TimeoutExpired: return False, f"timeout after {TIMEOUT_S} s"
-    except OSError as e: return False, f"could not start claude: {e!r}"
-    if p.returncode: return False, f"claude exit {p.returncode}"
-    return True, UE.unwrap(p.stdout or "", "skeptic", MODEL)
+    import model_call
+    a = model_call.ask(text, step="checkers", entity="skeptic", model=MODEL, effort=EFFORT, private=False, flags=("--tools", ""), timeout=TIMEOUT_S)
+    return a.ok, a.text
 
 def parse(out, numbers):
     """Pure: the reply -> {issue: {"result": PASS|FLAG, "code", "owner", "text"}}. A line for a task not asked, a FLAG with no known code, a second line for one task: no line.
