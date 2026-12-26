@@ -140,7 +140,7 @@ def status(pr, run=remote.sh, since=None):
     try: comments = [c.get("body", "") for c in trust.only(json.loads(out).get("comments", [])) if not since or c.get("createdAt", "") >= since] if rc == 0 else []
     except ValueError: comments = []
     line, body = result_from(comments)
-    return {"state": "done" if line else "working", "line": line, "body": body}
+    return {"state": "done" if line else "working", "line": line, "body": body, "comments": comments}
 
 def fail_red(line, body="", level=""):
     """A `TEST: FAIL <repro>` -> the red text the #303 FIX loop takes (like a reviewer's VERDICT: FIX)."""

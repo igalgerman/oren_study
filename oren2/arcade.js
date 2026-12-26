@@ -268,7 +268,11 @@ function tower(){const F=frame('tower');const a=A();a.tw=a.tw||{next:0,said:0};c
   const kd=e=>{if(!alive)return;if(e.code==='Space'&&mode==='solo'){e.preventDefault();if(!e.repeat){stay=!stay;const st=pads&&pads.querySelector('.stay');if(st){st.classList.toggle('on',stay);st.firstChild.nodeValue=stay?'בּוֹא!':'עֲמֹד!';}}return;}
     if(KM[e.code]){e.preventDefault();keys[KM[e.code]]=true;}};
   const ku=e=>{if(KM[e.code])keys[KM[e.code]]=false;};
-  window.addEventListener('keydown',kd);window.addEventListener('keyup',ku);T.setKey(null);
+  const release=()=>{
+    for(const key of Object.keys(keys))delete keys[key];
+    for(const pad of tch)for(const direction of Object.keys(pad))delete pad[direction];
+  };
+  window.addEventListener('keydown',kd);window.addEventListener('keyup',ku);window.addEventListener('blur',release);T.setKey(null);
   const inp=()=>{const k=(x,y)=>!!(keys[x]||tch[y]);
     if(mode==='together')return [{l:keys.a_l||tch[0].l,r:keys.a_r||tch[0].r,j:keys.a_j||tch[0].j},{l:keys.b_l||tch[1].l,r:keys.b_r||tch[1].r,j:keys.b_j||tch[1].j}];
     return [{l:keys.a_l||keys.b_l||tch[0].l,r:keys.a_r||keys.b_r||tch[0].r,j:keys.a_j||keys.b_j||tch[0].j},twFriend(s,stay)];};
@@ -281,7 +285,7 @@ function tower(){const F=frame('tower');const a=A();a.tw=a.tw||{next:0,said:0};c
     if(s.won&&now-wonAt>D(1500)){r++;if(r>=TWN)return end();F.rule(TW_RULE);load();}
     requestAnimationFrame(loop);}
   function end(){if(!alive)return;stop();a.tw.next=((a.tw.next|0)+TWN)%TWL.length;K.finish('tower',done,restarts===0?3:restarts<=2?2:1,` · שְׁלָבִים: ${done}`);}
-  function stop(){alive=false;window.removeEventListener('keydown',kd);window.removeEventListener('keyup',ku);}
+  function stop(){alive=false;window.removeEventListener('keydown',kd);window.removeEventListener('keyup',ku);window.removeEventListener('blur',release);}
   /* ---- pixel drawing ---- */
   const U=40,R=(c,x,y,w,hh)=>{cx.fillStyle=c;cx.fillRect(Math.round(x),Math.round(y),Math.round(w),Math.round(hh));};
   function who(p,k){const x=(p.x-TW.PW/2)*U,y=(p.f-TW.PH)*U,w=TW.PW*U,hh=TW.PH*U,mv=Math.abs(p.dx)>.001,leg=mv&&((ft/110)|0)%2?4:0,f=p.face;

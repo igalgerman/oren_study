@@ -6113,7 +6113,7 @@ function plant(back){let day=1,stage=0,water=false,sun=true;O.setScreen('sTal','
   const draw=()=>{const st=['🌰','🌱','🌿','🪴','🌷'][stage];view.innerHTML=`<div class="sky ${sun?'sunny':'dark'}">${sun?X.sun:X.cloud}</div><div class="pot"><span class="pl s${stage}">${st}</span><div class="soil ${water?'wet':''}"></div></div><div class="day">יוֹם ${day}</div>`;
     info.innerHTML=stage>=4?'הַצֶּמַח פָּרַח! 🌷':water?'הָאֲדָמָה רְטֻבָּה':'הָאֲדָמָה יְבֵשָׁה';sb.classList.toggle('plain',!sun);};
   wb.onclick=()=>{water=true;sfx.pop(2);draw();};sb.onclick=()=>{sun=!sun;sfx.pop(3);draw();};
-  nb2.onclick=()=>{day++;if(water&&sun){stage=Math.min(4,stage+1);sfx.ok(stage);}else{sfx.no();info.innerHTML=!water?'הַצֶּמַח צָמֵא! צָרִיךְ מַיִם.':'בְּלִי שֶׁמֶשׁ הַצֶּמַח לֹא גָּדֵל.';}water=false;draw();if(!water&&!(stage>=4))setTimeout(()=>{if(stage<4)info.innerHTML=info.innerHTML;},0);
+  nb2.onclick=()=>{day++;let why='';if(water&&sun){stage=Math.min(4,stage+1);sfx.ok(stage);}else{sfx.no();why=!water?'הַצֶּמַח צָמֵא! צָרִיךְ מַיִם.':'בְּלִי שֶׁמֶשׁ הַצֶּמַח לֹא גָּדֵל.';}water=false;draw();if(why)info.innerHTML=why;/* #6117 after draw(), which writes the soil line */
     if(stage>=4){nb2.disabled=true;T.stay(view,()=>{const Q=Q_PLANT;
       quiz({id:'sci-plant',title:'מָה צָרִיךְ צֶמַח?',bg:'forest',back,n:3,gen:i=>{const [q,a,ds]=Q[i];const opts=shuffle([a,...ds]);return {pr:`<div class="sent">${q}</div>`,opts,ans:opts.indexOf(a),cls:'tx',key:q};}});},D(1400));}};
   draw();window.__plant={water:()=>wb.click(),next:()=>nb2.click(),get stage(){return stage;}};}
@@ -6960,11 +6960,11 @@ function voiceTab(box){const st=SET();const g=(window.__gv||{}).ok;
     if(!c){box2.appendChild(h('div','pnote','עוד לא הושמע קול במכשיר הזה. מקישים על ▶ ואז חוזרים לכאן.'));return;}
     box2.appendChild(h('div','pnote','מה לא נשמע טוב? מקישים על המילה (או המילים):'));const picked=new Set(),line=h('div','vsample');
     c.t.split(/([\u0590-\u05FFA-Za-z]+)/).forEach(x=>{if(/^[\u0590-\u05FFA-Za-z]+$/.test(x)){const w=h('button','pchip vword',x);w.onclick=()=>{picked.has(x)?picked.delete(x):picked.add(x);w.classList.toggle('on');};line.appendChild(w);}else if(x)line.appendChild(document.createTextNode(x));});
-    box2.appendChild(line);const send=h('button','bigbtn sm','✓ <span>שליחה</span>');
+    box2.appendChild(line);const send=h('button','bigbtn sm','✓ <span>שליחה</span>'),fail=h('div','pnote','לא הצלחנו לשלוח. אפשר לנסות שוב.');fail.hidden=true;/* #6117 the form stays when sending fails */
     /* #1000 the parent's own words are shown here as they are, and become ▫ only in what is sent */
-    send.onclick=()=>{const sc=x=>O.ownScrub?O.ownScrub(x):x;const m=[{t:sc(c.t),v:c.v,r:c.r,ok:false,w:[...picked].map(sc)}];send.disabled=true;
-      fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{box2.innerHTML='';box2.appendChild(h('div','pnote',r.ok?'נשלח, תודה. הקול יתוקן בבדיקה הבאה, ואת האיות הנכון בוחרים בדף ההאזנה.':r.status===401?'כדי לשלוח מהמכשיר הזה, פותחים בו פעם אחת את דף ההאזנה עם מפתח ההורים.':'לא הצלחנו לשלוח. אפשר לנסות שוב.'));}).catch(()=>{send.disabled=false;});};
-    box2.appendChild(send);};
+    send.onclick=()=>{const sc=x=>O.ownScrub?O.ownScrub(x):x;const m=[{t:sc(c.t),v:c.v,r:c.r,ok:false,w:[...picked].map(sc)}];send.disabled=true;fail.hidden=true;
+      fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{if(!r.ok)throw r.status;box2.innerHTML='';box2.appendChild(h('div','pnote','נשלח, תודה. הקול יתוקן בבדיקה הבאה, ואת האיות הנכון בוחרים בדף ההאזנה.'));}).catch(e=>{send.disabled=false;fail.textContent=e===401?'כדי לשלוח מהמכשיר הזה, פותחים בו פעם אחת את דף ההאזנה עם מפתח ההורים.':'לא הצלחנו לשלוח. אפשר לנסות שוב.';fail.hidden=false;});};
+    box2.append(send,fail);};
   vc.appendChild(h('div','btnrow')).appendChild(bad);}
   /* the explanations wait behind "עזרה" (G8) */
   const help=document.createElement('details');help.className='pdet';help.innerHTML='<summary>❓ עזרה</summary>';const hin=h('div','pdin');help.appendChild(hin);T.keepOpen(help,'vhelp');vc.appendChild(help);
@@ -7766,7 +7766,11 @@ function tower(){const F=frame('tower');const a=A();a.tw=a.tw||{next:0,said:0};c
   const kd=e=>{if(!alive)return;if(e.code==='Space'&&mode==='solo'){e.preventDefault();if(!e.repeat){stay=!stay;const st=pads&&pads.querySelector('.stay');if(st){st.classList.toggle('on',stay);st.firstChild.nodeValue=stay?'בּוֹא!':'עֲמֹד!';}}return;}
     if(KM[e.code]){e.preventDefault();keys[KM[e.code]]=true;}};
   const ku=e=>{if(KM[e.code])keys[KM[e.code]]=false;};
-  window.addEventListener('keydown',kd);window.addEventListener('keyup',ku);T.setKey(null);
+  const release=()=>{
+    for(const key of Object.keys(keys))delete keys[key];
+    for(const pad of tch)for(const direction of Object.keys(pad))delete pad[direction];
+  };
+  window.addEventListener('keydown',kd);window.addEventListener('keyup',ku);window.addEventListener('blur',release);T.setKey(null);
   const inp=()=>{const k=(x,y)=>!!(keys[x]||tch[y]);
     if(mode==='together')return [{l:keys.a_l||tch[0].l,r:keys.a_r||tch[0].r,j:keys.a_j||tch[0].j},{l:keys.b_l||tch[1].l,r:keys.b_r||tch[1].r,j:keys.b_j||tch[1].j}];
     return [{l:keys.a_l||keys.b_l||tch[0].l,r:keys.a_r||keys.b_r||tch[0].r,j:keys.a_j||keys.b_j||tch[0].j},twFriend(s,stay)];};
@@ -7779,7 +7783,7 @@ function tower(){const F=frame('tower');const a=A();a.tw=a.tw||{next:0,said:0};c
     if(s.won&&now-wonAt>D(1500)){r++;if(r>=TWN)return end();F.rule(TW_RULE);load();}
     requestAnimationFrame(loop);}
   function end(){if(!alive)return;stop();a.tw.next=((a.tw.next|0)+TWN)%TWL.length;K.finish('tower',done,restarts===0?3:restarts<=2?2:1,` · שְׁלָבִים: ${done}`);}
-  function stop(){alive=false;window.removeEventListener('keydown',kd);window.removeEventListener('keyup',ku);}
+  function stop(){alive=false;window.removeEventListener('keydown',kd);window.removeEventListener('keyup',ku);window.removeEventListener('blur',release);}
   /* ---- pixel drawing ---- */
   const U=40,R=(c,x,y,w,hh)=>{cx.fillStyle=c;cx.fillRect(Math.round(x),Math.round(y),Math.round(w),Math.round(hh));};
   function who(p,k){const x=(p.x-TW.PW/2)*U,y=(p.f-TW.PH)*U,w=TW.PW*U,hh=TW.PH*U,mv=Math.abs(p.dx)>.001,leg=mv&&((ft/110)|0)%2?4:0,f=p.face;
@@ -7915,8 +7919,9 @@ function open(back,justGold){const back0=back||O.showMap;T.setKey(null);O.setScr
   hold(bL,v=>{left=v;});hold(bR,v=>{right=v;});bJ.onpointerdown=e=>{e.preventDefault();jump();};
   const kd=e=>{if(!alive||locked())return;if(e.key==='ArrowLeft')left=1;else if(e.key==='ArrowRight')right=1;else if(e.key===' '||e.key==='ArrowUp'){e.preventDefault();jump();}else return;e.preventDefault();};
   const ku=e=>{if(e.key==='ArrowLeft')left=0;else if(e.key==='ArrowRight')right=0;};
-  document.addEventListener('keydown',kd);document.addEventListener('keyup',ku);
-  const stop=()=>{alive=false;if(cur===stop)cur=null;document.removeEventListener('keydown',kd);document.removeEventListener('keyup',ku);};
+  const release=()=>{left=right=0;};
+  document.addEventListener('keydown',kd);document.addEventListener('keyup',ku);window.addEventListener('blur',release);
+  const stop=()=>{alive=false;if(cur===stop)cur=null;document.removeEventListener('keydown',kd);document.removeEventListener('keyup',ku);window.removeEventListener('blur',release);};
   const goMission=i=>{if(opened||locked())return;opened=true;const j=sv(),id=missionOf(j,i);stop();if(!id){back0();return;}
     const n0=((T.S().tl[id]||{}).n|0);state.x=DOORS[i]-110;
     const ret=()=>{const fin=((T.S().tl[id]||{}).n|0)>n0&&!O.navBack;if(fin){j.done[i]=1;O.persist();}
@@ -8212,7 +8217,7 @@ function chase(){const F=K.frame('chase');const t=K.tune('chase');let k=0,caught
   const next=()=>setTimeout(()=>{if(!alive||!road.isConnected)return;k++;if(k>=R)done();else round();},D(1300));
   const loop=now=>{if(!alive||!road.isConnected){alive=false;return;}if(!running)return;if(O.paused){last=now;requestAnimationFrame(loop);return;}const dt=Math.min(50,now-last);last=now;rn=Math.min(1,rn+dt*(1-t.chGap)/D(t.chT));him.classList.toggle('s2',Math.floor(now/160)%2===0);put();check();if(running)requestAnimationFrame(loop);};
   go.onpointerdown=e=>{e.preventDefault();step();};go.onclick=e=>{if(e.detail===0)step();};/* keyboard Enter on the button */
-  T.setKey(e=>{if(e.key===' '||e.key==='Enter'||e.key.startsWith('Arrow')){e.preventDefault();step();}});
+  T.setKey(e=>{if(e.key===' '||e.key==='Enter'||e.key.startsWith('Arrow')){e.preventDefault();if(!e.repeat)step();}});
   function done(){if(!alive)return;alive=false;running=false;const st=caught>=3?3:caught>=2?2:1;K.finish('chase',caught,st,` מִתּוֹךְ ${R}`);}
   K.setCur({stop:()=>{alive=false;running=false;},finish:sc=>{if(sc!=null)caught=sc;done();},hit:()=>{step();},get score(){return caught;}});
   F.rule('🏃 תְּפֹס אֶת הָרַצָּץ לִפְנֵי קַו הַסִּיּוּם!',RULE);K.countdown(F,round);}
@@ -8991,8 +8996,8 @@ FR.reset=()=>{streak=0;missN=0;hintN=0;};
 /* #409 the first hint of the help button (#54) is said by the friend in his bubble (no popup), in his voice (#53; sp = the spoken text).
    false = no friend on this screen (the caller shows its own box). */
 const friendHere=()=>petOnScreen()||FR.shown();
-FR.hint=(html,sp)=>{if(!friendHere()&&ACTS.some(id=>{const e=$('#'+id);return e&&!e.hidden;}))FR.mount();if(!friendHere())return false;
-  FR.hinted=html;talk(html,{ms:7000,hint:1,sp:sp||T.spk(html)});hintAt=Date.now();return true;};
+FR.hint=(html,sp,ms)=>{if(!friendHere()&&ACTS.some(id=>{const e=$('#'+id);return e&&!e.hidden;}))FR.mount();if(!friendHere())return false;
+  FR.hinted=html;talk(html,{ms:Math.max(7000,ms||0)/* #6114 a long clue picture needs more */,hint:1,sp:sp||T.spk(html)});hintAt=Date.now();return true;};
 /* a story opens: try to read alone first (#355). Bubble only: the screen's own instruction (sayNow) says it */
 const READFIRST='קוֹדֶם נְנַסֶּה לִקְרֹא לְבַד!';FR.READFIRST=READFIRST;FR.readFirst=()=>talk(READFIRST,{quiet:1,ms:4000});
 
@@ -17176,16 +17181,18 @@ function button(host,o){if(!host)return null;o=o||{};(host.isConnected?document:
   const w=el('helpq'),box=el('helpbox');const b=btn('helpbtn','<span class="hq-i" aria-hidden="true">?</span><span>'+BT.lbl+'</span>',()=>tap(false));
   box.hidden=true;w.append(b,box);/* #616 the kid's small skip, under help (pday.js decides if it shows: the parent's setting and the day's limit) */
   const PD=window.PDAY,sk=PD&&PD.skipBtn?PD.skipBtn({skip:o.skip,first:o.first}):null;if(sk)w.insertBefore(sk,box);if(o.before&&o.before.parentNode===host)host.insertBefore(w,o.before);else host.appendChild(w);
-  let n=0;const show=(html,voice)=>{box.hidden=false;box.innerHTML=html;box.classList.remove('in');void box.offsetWidth;box.classList.add('in');say(voice||html);};
+  let n=0;const show=(html,voice)=>{box.hidden=false;box.innerHTML=html;box.classList.remove('in');void box.offsetWidth;box.classList.add('in');draw('.helpbox');say(voice||html);};
+  /* #6114 a help picture starts hidden: play it where it landed (only .hlp-svg: other drawings, like the clock, use data-t for something else) */
+  const draw=sel=>document.querySelectorAll(sel.split(',').map(x=>x+' .hlp-svg').join(',')).forEach(play);
+  const lastPart=t=>Math.max(0,...[...t.matchAll(/data-t="(\d+)"/g)].map(x=>+x[1]));
+  /* #409 the hint: in the friend's bubble, said by the friend (#53), no box. #6114 the bubble stays 2 s after the picture's last part */
+  const hint=t=>{const F=window.FRIEND;if(F&&F.hint&&F.hint(t,speech(t),/hlp-svg/.test(t)?lastPart(t)+2000:0)){box.hidden=true;draw('.frb,#bText');}else show(t);};
   const lbl=()=>{try{return o.ansText?o.ansText():'';}catch(e){return '';}};
   const safe=(f,g,free)=>{let c='';try{c=f?f():'';}catch(e){}return c&&!/undefined|null|NaN/.test(plain(c))&&(free||!leaks(c,lbl()))?c:g;};/* a step never shows the answer: fall back to the generic one */
   const S=o.steps===3?3:4;/* #2464 chess: 3 taps (look, idea, the exact move last and once) */
   function tap(auto){if(n>=S||!w.isConnected)return;n++;track({h:'btn',n,auto:auto?1:0});try{o.onStep&&o.onStep(n,auto);}catch(e){}
-    const F=window.FRIEND;
-    if(n===1){const c=safe(o.clue,gen(o,'think')),head=auto?BT.offer:BT.clue,t=`<b>${head}:</b> ${c}`;
-      /* #409 the hint: in the friend's bubble, said by the friend (#53), no box */
-      if(F&&F.hint&&F.hint(t,speech(t))){box.hidden=true;}else show(t);}
-    else if(n===2){const c=safe(o.narrow,gen(o,'narrow')),t=`<b>${o.head2||BT.narrow}:</b> ${c}`;if(F&&F.hint&&F.hint(t,speech(t))){box.hidden=true;}else show(t);}
+    if(n===1){const c=safe(o.clue,gen(o,'think')),head=auto?BT.offer:BT.clue,t=`<b>${head}:</b> ${c}`;hint(t);}
+    else if(n===2){const c=safe(o.narrow,gen(o,'narrow')),t=`<b>${o.head2||BT.narrow}:</b> ${c}`;hint(t);}
     else if(n===3&&S>3){const c=safe(o.example,gen(o,'same'),true);show(`<b>${o.exHead||BT.same}:</b> ${c}<div class="hq-x">${BT.try}</div>`);}
     else{let e='';try{e=o.answer?o.answer():'';}catch(x){}b.disabled=true;w.classList.remove('offer');w.classList.add('done');show(e||BT.ans);}}
   const api={el:w,box,btn:b,o,tap:()=>tap(false),offer(){if(n===0&&w.isConnected){w.classList.add('offer');tap(true);}},answer(){if(n<S&&w.isConnected){n=S-1;tap(true);}},get step(){return n;},get ans(){return o.ans;}};
