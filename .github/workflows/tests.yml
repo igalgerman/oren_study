@@ -6,7 +6,7 @@ on:
   push:
     branches: [main]
 concurrency:
-  group: tests-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}   # #2328: per-sha on main, so a queued main run is never cancelled by a newer merge
+  group: tests-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}${{ github.event.pull_request.draft == true && '-draft' || '' }}   # #2328: per-sha on main, so a queued main run is never cancelled by a newer merge. #2468: a draft PR has its own group: the run started by marking it ready must not cancel the draft run of the same head (its failed `tests-draft` would stay there for good)
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}   # #192 P0: never cancel a main run, or deploy.yml (needs a successful push run) never fires
 permissions:
   contents: read
