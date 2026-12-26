@@ -36,6 +36,7 @@ def rec(name):
 for n in STEPS: setattr(W, n, rec(n))
 def bad_canary(*a, **k): ran.append("canary_tick"); raise RuntimeError("canary broke")
 W.canary_tick = bad_canary
+W.game_health_canary_tick = lambda *a, **k: None     # the real one POSTs a canary to the live site: no network in a test (a failed send broke step 3)
 W.OQ.answers_tick = lambda *a, **k: ran.append("answers_tick")
 def bad_hc_json(*a, **k): raise OSError("hc gone")               # a failing step whose value later steps need
 R.hc_json = bad_hc_json
@@ -53,6 +54,16 @@ assert any(m.startswith("step all_windows failed") for m in logs), logs
 beat.unlink(); ran.clear(); n_logs = len(logs)
 W.tick(); W.join_bg()   # #2803: wait for the background tail groups
 assert beat.exists() and "orch_idle_tick" in ran and [m for m in logs[n_logs:] if not m.startswith("loop took ")] == [], logs[n_logs:]
+
+# 3b. a test run's tick never posts to the live site (the daily game canary)
+import game_canary, playlog
+from pathlib import Path
+real_home = playlog.HOME; playlog.HOME = Path(tempfile.mkdtemp(prefix="canary-test-"))   # nothing sent yet today
+real_send = game_canary.urllib.request.urlopen; posted = []
+game_canary.urllib.request.urlopen = lambda *a, **k: posted.append(a)
+W.game_health_canary_tick()
+assert posted == [], "a test run sent the live canary"
+game_canary.urllib.request.urlopen = real_send; playlog.HOME = real_home
 
 # 4. #1871: a step that hangs past its limit is abandoned with ONE log line; the loop goes on, the beat keeps moving,
 #    the step name is in watchdog.step while it runs, and a slow (> 5 s) step logs 'step X took N s'

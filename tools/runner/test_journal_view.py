@@ -4,6 +4,7 @@
 Acceptance -> test: filters (the read side, see the JS suite for the page), unknown/stale shown as such, one real stall end to end, next-24-hours forecast
 kept apart from the events and never written to the history, existing scheduler data only.
 Run: python3 tools/runner/test_journal_view.py"""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg   # #5832: no added projects
 import os, tempfile
 TMP = tempfile.mkdtemp(prefix="runs-test-"); os.environ["RUNNER_RUNS"] = TMP; os.environ["OREN_TEST"] = "1"
 os.environ["OREN_HOME"] = TMP; os.environ["PRIVATE_NAMES_FILE"] = os.path.join(TMP, "none.txt"); os.environ["PRIVATE_NAMES"] = "Zzkidname"
