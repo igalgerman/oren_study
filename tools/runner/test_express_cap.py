@@ -59,6 +59,22 @@ import json
 ev = lambda *pairs: json.dumps([{"event": "labeled", "label": {"name": l}, "created_at": t} for l, t in pairs] + [{"event": "commented", "created_at": "2026-12-06T00:00:00Z"}])
 old, new = E.events_time(ev(("express", "2026-12-05T10:00:00Z")), "express"), E.events_time(ev(("P1", "2026-12-05T23:00:00Z"), ("express", "2026-12-05T20:00:00Z")), "express")
 assert 0 < old < new and E.events_time("not json", "express") == 0 and E.events_time("[]", "express") == 0
+# #5692: every page of the events is read: the newest express label is on page 2 (GitHub lists the oldest first, 100 a page)
+class Gh:
+    REPO = "o/r"
+    def __init__(self, events, broken=0): self.events, self.broken, self.pages = events, broken, []
+    def run(self, cmd):
+        import re
+        path = cmd[-1]; assert cmd[:2] == ["gh", "api"] and path.startswith("repos/o/r/issues/7/events?"), cmd
+        q = dict(re.findall(r"(\w+)=(\d+)", path)); size, page = int(q.get("per_page", 30)), int(q.get("page", 1)); assert size <= 100
+        self.pages.append(page)
+        return (1, "502") if page == self.broken else (0, json.dumps(self.events[(page - 1) * size:page * size]))
+row = lambda t, l="express": {"event": "labeled", "label": {"name": l}, "created_at": t}
+long_ = [row("2026-12-01T10:00:00Z")] + [{"event": "mentioned", "created_at": "2026-12-02T10:00:00Z"}] * 149 + [row("2026-12-05T10:00:00Z")]
+assert E.labeled_at(7, "express", Gh(long_)) == old, "the newest express label, not the one on the first page"
+g = Gh(long_[:100]); assert E.labeled_at(7, "express", g) > 0 and g.pages == [1, 2]      # exactly full page: the next one is asked
+g = Gh(long_[:5]); E.labeled_at(7, "express", g); assert g.pages == [1]                  # a short list: one read, as before
+assert E.labeled_at(7, "express", Gh(long_, broken=2)) == 0                              # an unreadable page: unknown, never half an answer
 kept = E.plan([iss(1, "express", at=old), iss(2, "express", at=new), iss(3, "express", at=new + 5)] + [iss(i) for i in range(4, 7)])
 assert kept == [2, 3], kept       # allowed 1 of 6 running (30%): the OLDEST label time stays, however fresh its comments are
 print("ok")
