@@ -213,7 +213,8 @@ function orderGame(o){let r=0,err=0,gems=0;O.setScreen('sTal',o.bg,o.back);const
     const row=h('div','e2items');const ex=h('div','hintbox');ex.hidden=true;
     const tap=(it,b)=>{if(b.disabled)return;if(it===R.items[k]){const sl=card.querySelectorAll('.e2slot')[k];sl.innerHTML=`${it.html}<b>${it.lbl}</b>`;sl.classList.add('on');b.disabled=true;b.classList.add('ok','used');k++;sfx.pop(k);O.say(spk(it.lbl));
         if(k===R.items.length){if(O.evAns)O.evAns(!we,{m:o.id,lv:o.lv|0,tr:we});const g=2;gems+=g;O.addGems(g,card);sfx.ok(r);O.floatText(card,'+2');if(R.ex){ex.hidden=false;ex.innerHTML=`<div class="cap">${R.ex}</div>`;}setStep(null);
-          setTimeout(()=>{if(!card.isConnected)return;r++;if(r<o.rounds.length)play();else T.finishAct(o.id,err,o.rounds.reduce((a,x)=>a+x.items.length,0),gems,o.back,()=>o.again(),o.doneTitle);},D(R.ex?2600:1500));}}
+          const result=r===o.rounds.length-1?T.settleCard(o.id,err,o.rounds.reduce((a,x)=>a+x.items.length,0),gems,o.back,()=>o.again(),o.doneTitle):null;
+          T.stay(card,()=>{r++;if(result)result();else play();},D(R.ex?2600:1500));}}
       else{err++;we++;sfx.no();b.classList.remove('shake');void b.offsetWidth;b.classList.add('shake');}};
     const btns=new Map();shuffle(R.items.slice()).forEach(it=>{const b=h('button','chb e2it',`${it.html}<b>${it.lbl}</b>`);b.onclick=()=>tap(it,b);btns.set(it,b);row.appendChild(b);});
     const n=R.items.length;row.style.setProperty('--cols',n<=3?n:n===4?2:Math.ceil(n/2));s.append(row,ex);setStep(()=>{const it=R.items[k];if(it)btns.get(it).click();});};
@@ -221,13 +222,13 @@ function orderGame(o){let r=0,err=0,gems=0;O.setScreen('sTal',o.bg,o.back);const
 
 /* tap the right place on a map; items = [{q, map(html), k, ex}] or plain multiple-choice items {mc:Q} */
 function mapQuiz(o){const items=o.items.slice();let i=0,err=0,gems=0,tries=0,lock=false;O.setScreen('sTal',o.bg,o.back);const s=$('#sTal');
-  const next=()=>{if(!s.isConnected)return;i++;if(i>=items.length){STEP=null;T.finishAct(o.id,err,items.length,gems,o.back,()=>o.again());}else show();};
   const show=()=>{const it=items[i];tries=0;lock=false;if(O.evQ)O.evQ(o.id+'|'+(it.k!=null?it.k:i),{m:o.id,lv:o.lv|0});T.hudT(o.title,T.progressBar(i,items.length));O.sayNow=spk(it.q);s.innerHTML='';
     const card=h('div','prq tqc e2mapq',`${it.top||''}<div class="qq">${it.q}</div><div class="e2mapw">${it.map}</div>`);s.appendChild(card);card.classList.add('flashin');
     const ex=h('div','hintbox');ex.hidden=true;s.appendChild(ex);if(T.rdQ)T.rdQ({},card);
     const els=k=>[...card.querySelectorAll(`[data-k="${k}"]`)];
     const done=(good)=>{lock=true;els(it.k).forEach(e=>e.classList.add(good?'e2ok':'e2show'));if(it.reveal){const w=card.querySelector('.e2mapw');w.innerHTML=it.reveal;els(it.k).forEach(e=>e.classList.add(good?'e2ok':'e2show'));}
-      if(it.ex){ex.hidden=false;ex.innerHTML=`<div class="cap">${it.ex}</div>`;}setTimeout(next,D(it.ex?2600:1500));};
+      if(it.ex){ex.hidden=false;ex.innerHTML=`<div class="cap">${it.ex}</div>`;}const result=i===items.length-1?T.settleCard(o.id,err,items.length,gems,o.back,()=>o.again()):null;
+      T.stay(card,()=>{i++;if(result){STEP=null;result();}else show();},D(it.ex?2600:1500));};
     card.querySelector('.e2mapw').addEventListener('click',e=>{if(lock)return;const t=e.target.closest('[data-k]');if(!t||!t.classList.contains('e2hit'))return;const k=t.dataset.k;
       if(k===it.k){if(O.evAns)O.evAns(1,{m:o.id,lv:o.lv|0,tr:tries});const g=tries?1:2;gems+=g;O.addGems(g,card);O.floatText(card,'+'+g);sfx.ok(i);done(true);}
       else{if(O.evAns)O.evAns(0,{m:o.id,lv:o.lv|0,tr:tries});tries++;err++;sfx.no();els(k).forEach(x=>{x.classList.remove('e2bad');void x.getBBox;x.classList.add('e2bad');setTimeout(()=>x.classList.remove('e2bad'),700);});if(tries>=2)done(false);}});
@@ -451,7 +452,8 @@ function builder(o){let r=0,err=0,gems=0;O.setScreen('sTal','city',o.back);const
     const pal=h('div','e2pal');const pb=()=>{pal.innerHTML='';if(cols.length<2)return;cols.forEach(c=>{const b=h('button','e2pc'+(c===sel?' on':''),'');b.style.setProperty('--c',BC[c]);b.setAttribute('aria-label',BN[c]);b.onclick=()=>{sel=c;sfx.pop(1);pb();};pal.appendChild(b);});};pb();
     s.append(card,pal);draw();
     const check=()=>{if(cur.every((row,y)=>row.every((c,x)=>c===tg[y][x]))){grid.onclick=null;if(!we&&O.evAns)O.evAns(1,{m:o.id,lv:o.lv|0,tr:0});const g=3;gems+=g;O.addGems(g,card);sfx.ok(r);O.floatText(card,'+3');grid.classList.add('flash');setStep(null);
-      setTimeout(()=>{if(!card.isConnected)return;r++;if(r<o.rounds.length)play();else T.finishAct(o.id,err,o.rounds.reduce((a,t)=>a+t.join('').replace(/\./g,'').length,0)/3,gems,o.back,()=>o.again());},D(1300));}};
+      const result=r===o.rounds.length-1?T.settleCard(o.id,err,o.rounds.reduce((a,t)=>a+t.join('').replace(/\./g,'').length,0)/3,gems,o.back,()=>o.again()):null;
+      T.stay(card,()=>{r++;if(result)result();else play();},D(1300));}};
     setStep(()=>{for(let y=0;y<R;y++)for(let x=0;x<C;x++)if(cur[y][x]!==tg[y][x]){if(tg[y][x]!=='.'&&sel!==tg[y][x]){sel=tg[y][x];pb();}if(tg[y][x]==='.'){sel=cur[y][x];}grid.querySelector(`[data-x="${x}"][data-y="${y}"]`).click();return;}});};
   play();}
 const BLK_PLAN={id:'blk-plan',name:'בּוֹנִים לְפִי תָּכְנִית',icon:()=>cab([['RB','Y']].map(r=>r),{s:20}),skill:'חשיבה מרחבית: בנייה לפי תוכנית',run:function run(back){const L=lvl('blk-plan');
@@ -489,7 +491,7 @@ const BLK_VIEW={id:'blk-view',name:'מִלְמַעְלָה וּמִקָּדִי�
 /* free building: tap a tower to make it taller (or the floor to start one) */
 const FW=6,FD=5,FH=5;
 function freeBuild(back){const E=T.S();E.e2=E.e2||{};let cells=(E.e2.fb||'').split(',');if(cells.length!==FW*FD)cells=Array(FW*FD).fill('');let sel='R',erase=false,placed=0;
-  O.setScreen('sTal','city',back);T.hudT('בְּנִיָּה חָפְשִׁית');O.sayNow='בנה מה שאתה רוצה. לוחצים על הרצפה או על מגדל';const s=$('#sTal');s.innerHTML='';
+  O.setScreen('sTal','city',back);T.hudT('בְּנִיָּה חָפְשִׁית');O.sayNow='בְּנֵה מָה שֶׁאַתָּה רוֹצֶה. לוֹחֲצִים עַל הָרִצְפָּה אוֹ עַל מִגְדָּל';const s=$('#sTal');s.innerHTML='';
   const board=h('div','e2free');const pal=h('div','e2pal');s.append(h('div','lsent','לוֹחֲצִים עַל הָרִצְפָּה אוֹ עַל מִגְדָּל כְּדֵי לִבְנוֹת.'),board,pal);
   const cols=()=>Array.from({length:FD},(_,z)=>Array.from({length:FW},(_,x)=>cells[z*FW+x]));
   const draw=()=>{board.innerHTML=cab(cols(),{s:40,floor:true,maxH:FH});};

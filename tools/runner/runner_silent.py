@@ -50,11 +50,11 @@ def wait_remote(get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=N
         if st.get("state") in ("done", "stuck", "question"):
             return st
         if ended and ended():
-            return {"state": "ended", "line": "", "pr": st.get("pr")}
+            return {**st, "state": "ended", "line": ""}
         if waiting_on is not None and not waiting_on():
             return {"state": "lock_released"}
         if timeout_s is not None and clock() - start >= timeout_s:
-            return {"state": "timeout", "line": "", "pr": st.get("pr")}
+            return {**st, "state": "timeout", "line": ""}
         if warn and warn_s and not warned and clock() - start >= warn_s:
             warned = True
             try: warn()
@@ -69,7 +69,7 @@ def wait_remote(get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=N
                     try: nudge()
                     except Exception: pass
                 if clock() - seen >= dead_s:
-                    return {"state": "dead", "line": "", "pr": st.get("pr"), "minutes": int((clock() - seen) // 60)}
+                    return {**st, "state": "dead", "line": "", "minutes": int((clock() - seen) // 60)}
         sleep(poll_s)
 
 def stop_silent_fix(n, session, minutes, clock, stop):

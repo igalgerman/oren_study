@@ -90,12 +90,14 @@ def fix(labels, stop_ok=True, restart_ok=True):
         stopped.append(session)
         return stop_ok
     def launch(*args):
+        assert args[2] == "routed-checkout", "restart must use the same checkout as the first fix"
         if started and not restart_ok:
             assert stopped == ["s1"]
             return {"ok": False, "error": "quota"}
         return start(*args)
     T[0] = 0; start, status, started = session(1)
-    out = R.remote_fix(2, None, "1. x (a.py:1)", None, launch, status, sleep, clock, life=lambda: "same", dead_s=3600, labels=labels, stop=stop)
+    with patch.object(R, "fix_start", return_value=(launch, "routed-checkout")):
+        out = R.remote_fix(2, None, "1. x (a.py:1)", None, launch, status, sleep, clock, life=lambda: "same", dead_s=3600, labels=labels, stop=stop)
     return out, started, stopped
 assert fix(RED) == ("RESULT: DONE u", [0, 600], ["s1"]), fix(RED)
 assert fix([])[0].startswith("RESULT: STUCK remote fix silent for 60 min") and len(fix([])[1]) == 1, fix([])
@@ -106,7 +108,7 @@ assert "restart" in refused and "quota" in refused and "silent" not in refused, 
 
 T[0] = 0
 res = R.remote_fix(2, None, "1. x (a.py:1)", None, lambda *a: (_ for _ in ()).throw(AssertionError("duplicate fix")),
-                   lambda: {"state": "done", "line": "RESULT: DONE u"} if T[0] >= 1200 else {"state": "working"},
+                   lambda: {"state": "done", "line": "RESULT: DONE u", "comments": ["TOKENS: input=1 output=1 cache_read=1"]} if T[0] >= 1200 else {"state": "working"},
                    sleep, clock, life=lambda: "same", dead_s=3600, labels=RED,
                    lock=(lambda: (False, "holder working"), None, None, lambda: True))
 assert res == "RESULT: DONE u" and T[0] == 1200, res
