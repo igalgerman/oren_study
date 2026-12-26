@@ -460,7 +460,7 @@ async function ui(variant) {
   await p.evaluate(() => { document.getElementById('ov').hidden = true; });
   // #6049 the hundred board: the whole skip button is above the ground strip at the bottom, at every level, including a desktop viewport shortened by browser chrome
   { const low = []; const viewport = p.viewportSize();
-    // #6102: every height from 625 to 768, also in a narrower window
+    // #6102: six desktop heights from 625 to 768 px, plus five narrower viewports and the phone viewport in the phone run.
     const sizes = variant === 'desktop' ? [768, 740, 700, 670, 650, 625].map(h => [viewport.width, h]).concat([[1000, 700], [900, 768], [900, 745], [900, 700], [800, 625]]) : [[viewport.width, viewport.height]];
     for (const [width, height] of sizes) {
       await p.setViewportSize({ width, height });
