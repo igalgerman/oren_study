@@ -39,7 +39,7 @@ jobq/[0-9]*.json jobq/filed.json jobq/done.log lanes/[0-9]*.json
 owner_q.json owner_action.json owner_days.json owner_issues.json owner_round.json owner_task.json owner_task.log owner_task_moves.json owner_task_places.json owner_todo.json owner_waiting.json owner_waits.json
 owner_weekly.json owner_order_alarm.json qwin.json qwin_chat.json qwin_standing.json orch_*.json away.json
 governor.json override.json gov_*.json gov_decisions.jsonl pace.json week_fill.json usage.json usage_hist.jsonl usage_calib.json usage_roles.json freeze_spans.json
-credit_*.json credit_*.jsonl core_limit.json core_wait.json express_cap.json model_starts.json stats.jsonl eta.jsonl providers.json grades.json grades_proposal.json
+credit_*.json credit_*.jsonl core_limit.json core_wait.json express_cap.json model_starts.json stats.jsonl eta.jsonl providers.json grades.json grades_proposal.json site_grades.json
 review_log.jsonl hand_reviews.jsonl review_gap.json review_effort_guard.json fix_narrow_guard.json severity_shadow.jsonl issue_held.json dead_lanes.json remote_refused.json
 cap_skip.json conflicts.json conflict_refused.json behind_fix.json red_stale.json ci_gate.json main_only_carry.json live_check.json date_checks.json p0_watch.json
 stuck.json stuck_ladder.json loop_gate_state.json loops_state.json loop_cases.json loop_causes.jsonl lessons.json repair_gate.json
