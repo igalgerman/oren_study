@@ -10,7 +10,7 @@ explore2-desktop 140      # 99 checks over every explore world: ~70 s under load
 family-sync 115           # several devices, real waits for the family upload; ~85-90 s incl. the #1424 quiet waits
 explore2-phone 140        # same file on the phone viewport: ~70 s; #1743 +~25 s (science lessons) ; #1924 same +8 s ; #5962 +6 builder rounds (under 1 s)
 edge-cases 90             # real-speed level transitions and timers + #6115 held keys (~5 s): ~70 s
-help-desktop 90           # every generated question's explainer: ~68 s
+help-desktop 90           # every generated question's explainer: ~68 s; #6208 +8 checks of help tap 3 at both sizes, beside the other sections (no added wait)
 help-phone 90             # same file on the phone viewport: ~67 s
 helpbtn-desktop 100        # #54 walks all ~114 activities twice (help button: clue, answer, offered after 2 wrong) + the math kinds: ~35 s + #622 a read-sent picture answer: tap 2 says no emoji (< 2 s) ; #6114 +13 clue-picture checks at real speed, side by side (~12 s)
 helpbtn-phone 100          # same file on the phone viewport ; #6114 +13 clue-picture checks at real speed, side by side (~12 s)
