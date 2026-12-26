@@ -1,6 +1,6 @@
 # Provider lanes (#5061)
 
-Which provider, model and effort does a step: worker, reviewer, tester. Code: `tools/runner/providers.py` (the choice), `tools/runner/provider_run.py` (the runner's side). Settings: `config.toml` `[providers.*]`, `[role_routing]`, `[grades]`; the owner's overrides go in `config.local.toml`.
+Which provider, model and effort does a step: worker, reviewer, tester. Code: `tools/runner/providers.py` (the choice), `tools/runner/harness.py` (one adapter per harness, the tool that runs a model), `tools/runner/provider_run.py` (the runner's side). Settings: `config.toml` `[providers.*]`, `[role_routing]`, `[grades]`; the owner's overrides go in `config.local.toml`.
 
 | what | command |
 |---|---|
@@ -27,6 +27,8 @@ A limit, error, outage, login problem or timeout blocks the provider for a while
 
 While Claude itself may start nothing (week used, governor stop, cloud paused), the extra slot goes on: one ready task at a time runs on another provider. A failure of the task itself (nothing changed, a refused check) moves only that task and blocks nobody.
 
+**Claude is the backup (#6179).** A step whose chosen harness cannot run it (it failed, it broke, it is refused now, it has no adapter) runs on Claude, with one journal line (`provider_moved`: from, to, why). A failed run on the extra slot goes back to Claude's queue, with the same one line.
+
 ## The PC gate and a refused Codex (#5346)
 - A Codex start needs `[codex_limits] ram_min_pct` free RAM (10, owner 22 Dec; set it to 15 if the PC lags or freezes; `config.local.toml` wins). All other local work keeps 15%. CPU and chrome-count causes refuse as before; the refusal names the cause. The claude process count does not refuse a local Codex run (owner 23 Dec, #5399; still one Codex task at a time).
 - One Codex run at a time (its lock, and one extra run at a time).
@@ -34,7 +36,7 @@ While Claude itself may start nothing (week used, governor stop, cloud paused), 
 - A refused Codex (gate or block) shows on the board as blocked with its reason; over 30 minutes with ready work: one alarm to the orchestrator.
 
 ## Permissions: no provider may stop on a question
-`permissions` names the unattended setup of each mode; `providers.PERMISSIONS` is what the launchers really pass (a test compares them). A mode that is on without the right setup is not used, with one alarm.
+`permissions` names the unattended setup of each mode; `permissions` in the adapter (`harness.py`; `providers.PERMISSIONS` lists them) is what the launchers really pass (a test compares them). A mode that is on without the right setup is not used, with one alarm.
 
 | provider, mode | setup | hard stops are denied by |
 |---|---|---|
@@ -48,5 +50,27 @@ While Claude itself may start nothing (week used, governor stop, cloud paused), 
 - Start grades: the total of aicodingdaily.com/leaderboard (21 Dec 2026; `opus` and `sonnet`: the 5.6 scores, read 24 Dec 2026).
 - Once a week the night report proposes changes from merged tasks (first review pass, fix rounds, tester): at least 10 tasks per model on a tier, at most 5 points a week, never more than 15 from the start. Models in `frozen` never move. Cost is not in the measure yet. Nothing changes before `--approve`.
 
-## Add a provider
-Fill its table (`enabled`, `local` / `online`, the week lines, `roles`, `models`, `permissions`), add its grades, its launcher to `provider_run.RUN` and its real permission setup to `providers.PERMISSIONS`. `agy` and `opencode` are empty stubs.
+## Add a harness
+A harness is the tool that runs a model (Claude Code, Codex). A new one = one adapter in `harness.ADAPTERS` (`tools/runner/harness.py`) + its config table. `providers.py` and the start in `provider_run.py` ask only the adapter.
+
+1. **The adapter**: every item below. One missing or empty item and the harness is never picked. An item is `"module:function"`, several in a tuple, or plain data; the four that the router calls (`start`, `result`, `error_class`, `usage`) are one function each.
+
+| item | what it must provide |
+|---|---|
+| `start` | `(n, entry, cfg)` -> `(exit code, output)`: an unattended run of issue n that never waits on a question; exit code None = it did not end in time |
+| `result` | `(exit code, output)` -> the PR of a run that really finished, else None (a zero exit code alone is no proof) |
+| `error_class` | `(exit code, output)` -> `(kind, why)`: `limit`, `error`, `outage`, `login`, `timeout`, `busy`, `pc` block the provider for a while; `task` = only this task |
+| `usage` | `(runs folder)` -> `{pct, at, reset}` of its plan week; pct None = unknown; it never raises |
+| `hard_stops` | the check that no merge, force push, delete or secret gets through |
+| `permissions` | per mode (`online`, `local`) the unattended setup its start really passes; the config table names the same, else the mode is refused with one alarm |
+| `instructions` | what hands it the task and the repo's rules (`CLAUDE.md`, skills) |
+| `record` | what reads model, effort and tokens of a run for the run log |
+| `upkeep` | install, update and login check |
+| `private_ok` | True or False: may it see private data. Today only Claude may; tasks that need private data never reach the router |
+| `shapes` | which step shapes it can run: `one-shot` (one model call), `task` (one issue from start to RESULT), `resident` (a session that stays open, a role). Worker, reviewer and tester need `task` |
+
+2. **The config table** `[providers.<name>]`: `enabled`, `local` / `online`, the week lines, `roles`, `models`, `permissions`; and its grades. `agy` and `opencode` are empty stubs with no adapter.
+3. **Enabled without a full adapter** = refused, one alarm to the orchestrator that names what is missing (the watchdog's check, `provider_run.adapter_watch`), and never treated as Claude.
+
+Claude is the backup and its steps are started by the runner itself, so its `start`, `result` and `error_class` name the runner's functions and the router never calls them.
+Still written for Codex only: the PC gate (`providers.gated`), the refusal alarm, the not-set-up check and the fix rounds of its PRs (`codex_auto.py`).

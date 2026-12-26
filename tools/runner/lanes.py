@@ -9,6 +9,7 @@ The watchdog, observer and recover still see one `run-<n>` per lane: virtual(run
 poller is alive (or the issue is still queued). The #364 safety net cannot kill a virtual run: it asks with stop(runs, n);
 the lane's wait loop sees stopped() and ends the run."""
 from __future__ import annotations
+import atomic_io as AW   # #5692
 import json, os, threading, time
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -29,7 +30,7 @@ def _state(runs): return Path(runs) / "lanes.json"
 def queue(runs, issue: Pick) -> None:
     """Hand one cloud pick to the poller."""
     d = _q(runs); d.mkdir(parents=True, exist_ok=True)
-    (d / f"{issue['number']}.json").write_text(json.dumps(issue, ensure_ascii=False), encoding="utf-8")
+    AW.write_text(d / f"{issue['number']}.json", json.dumps(issue, ensure_ascii=False))
 
 def queued(runs) -> list[Pick]:
     """-> [issue dict] waiting to be picked up, oldest number first."""
@@ -52,8 +53,8 @@ def write_state(runs, pid, nums, now=None, started=None, retired=False):
     rec = json.dumps({"pid": pid, "issues": sorted(nums), "at": int(now or time.time()), "started": int(started or time.time())})
     try:
         if retired:
-            _retired(runs, pid).write_text(rec, encoding="utf-8"); clear_state(runs, pid, keep_retired=True)
-        else: _state(runs).write_text(rec, encoding="utf-8")
+            AW.write_text(_retired(runs, pid), rec); clear_state(runs, pid, keep_retired=True)
+        else: AW.write_text(_state(runs), rec)
     except OSError: pass
 
 def clear_state(runs, pid, keep_retired=False):
