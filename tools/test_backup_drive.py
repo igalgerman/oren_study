@@ -106,7 +106,7 @@ def tick(now, card_ok=True):
 tick(NOW, card_ok=False); tick(NOW + 300); tick(NOW + H + 1); tick(NOW + 100 * H)
 assert g.log == [] and alarms == [] and len(cards) == 2 and cards[0] > 0, (g.log, alarms, cards)
 item = drive.card_item(12.34, repo="o/a")
-assert len(item["steps_he"]) == 3 and all(len(s) <= 200 for s in item["steps_he"]) and "12.3" in item["title_he"] and item["check"] == "drive-connected", item
+assert len(item["steps_he"]) == 3 and all(len(s) <= 200 for s in item["steps_he"]) and "12.3" in item["title_he"] and "checkout" in item["title_he"] and item["check"] == "drive-connected", item
 rc, out, err = cli("upload"); assert rc == 1 and "connect" in err and g.log == [], (rc, out, err)
 
 # 2. connect: needs the key pair first, shows the size before it asks; "no" sends nothing
@@ -196,6 +196,7 @@ for i, why in enumerate(("network", "revoked", "upload", "put", "corrupt", "read
 g.fail = {"upload"}; alarms.clear()
 tick(late + 26 * H - 60); assert alarms == [], "26 h is still fine"
 tick(late + 26 * H + 60); tick(late + 27 * H); tick(late + 40 * H)
+import israel_time; assert f"last: {israel_time.fmt(late)} Israel time" in alarms[0][2], alarms      # #5260
 assert len(alarms) == 1 and alarms[0][0] == "BACKUP" and "drive.py upload" in alarms[0][2] and "Who must act" in alarms[0][2], alarms
 g.fail = {"delete"}; st = tick(late + 41 * H)
 assert st["checked_at"] == late + 41 * H and len(g.files) == len(good) + 1 and not st.get("alarmed"), "a checked copy counts even when the old ones could not be removed"
@@ -248,6 +249,9 @@ rc, out, err = cli("test-restore", "--key", key); assert rc == 0 and "test resto
 # 6. a fresh machine: one command signs in, fetches the newest checked backup and restores it
 g.files["junk"] = {"name": "factory-backup-99.bin", "appProperties": {}, "data": b"half an upload", "createdTime": rfc(NOW + 999 * 24 * H)}
 g.pending.pop("slow", None); srv = machine("srv"); there = TMP / "there"
+rc, out, err = cli("test-restore", "--key", key, answers=["cid", "csecret"])      # nothing here yet: it opens, but it was compared with nothing (#5260)
+assert rc == 1 and "nothing to compare with" in out and "test restore ok" not in out, (rc, out, err)
+drive.token_file().unlink(); g.pending.pop("slow", None)
 rc, out, err = cli("restore", "--key", key, "--to", there, answers=["cid", "csecret"])
 assert rc == 0 and (there / "runs/owner_q.json").read_text() == '{"open": 2}' and (there / "private/notes.md").read_text() == "check the lanes\n", (rc, out, err)
 # the restore's login turns nothing on: the new machine is set up afterwards, ticks, nothing is uploaded or removed
@@ -260,6 +264,16 @@ drive.token_file().unlink(); g.pending.pop("slow", None)
 rc, out, err = cli("test-restore", "--key", key, answers=["cid", "csecret"]); assert "ABCD-EFGH" in out, (rc, out, err)
 g.files.clear(); rc, out, err = cli("restore", "--key", key, "--to", TMP / "none"); assert rc == 1 and "no checked backup" in err and not (TMP / "none").exists(), (out, err)
 
+# 6b. #5260: a disaster restore put the old state back (an item was made, a copy checked) but the login is not the daily one: a new to-do item, and the alarm names `connect`
+for old in ({"carded": True}, {"carded": NOW - 50 * H}):
+    STATE.write_text(json.dumps({**old, "connected_at": NOW - 40 * H, "checked_at": NOW - 30 * H})); cards.clear(); alarms.clear()
+    for t in range(0, 80, 2): tick(NOW + t * H)
+    assert len(cards) == 1 and len(alarms) == 1 and "drive.py connect" in alarms[0][2] and "drive.py upload" not in alarms[0][2], (cards, alarms)
+# connected again, then lost again: again one item
+drive.token_file().write_text(json.dumps({**json.loads(token), "daily": True})); tick(NOW + 90 * H); tick(NOW + 91 * H)
+drive.token_file().unlink(); cards.clear(); tick(NOW + 92 * H); tick(NOW + 94 * H); assert len(cards) == 1, cards
+put(drive.token_file(), token)
+
 # 7. a machine with no settings file: one alarm that names the step, no card, nothing sent
 bare = machine("bare"); STATE.unlink()
 assert len(deferred_once(NOW, NOW + 300)) == 2
@@ -271,6 +285,27 @@ assert len(alarms) == 1 and "backup.example.toml" in alarms[0][2] and cards == [
 src = (ROOT / "tools/runner/watchdog.py").read_text(encoding="utf-8")
 assert 'bg_run("backup_tick", backup_tick)' in src and "def backup_tick" in src and "drive.tick(" in src
 assert "start=" not in src[src.index("drive.tick("):].split("\n", 1)[0]
+# #5260: a changed backup.py works from the next tick on, not after the watchdog's next restart
+import ast, importlib, types
+body = next(ast.get_source_segment(src, f) for f in ast.parse(src).body if isinstance(f, ast.FunctionDef) and f.name == "backup_tick"); fresh, lines = [], []
+env = {"sys": sys, "Path": Path, "__file__": str(ROOT / "tools/runner/watchdog.py"), "R": types.SimpleNamespace(RUNS=TMP / "wd"), "alarm": lambda *a, **k: "told", "log": lines.append,
+       "importlib": types.SimpleNamespace(reload=lambda m: fresh.append(m.__name__))}
+real_tick, drive.tick = drive.tick, lambda **k: fresh.append("tick")
+try: exec(body, env); env["backup_tick"]()
+finally: drive.tick = real_tick
+assert fresh == ["backup", "drive", "tick"] and not lines, (fresh, lines)
+
+# 8b. #5260: a copy whose time Drive does not say is never removed, and the new copy still counts
+fill(machine("odd")); assert backup.main(["new-key", str(TMP / "usb/odd.pem")]) == 0; put(drive.token_file(), token)
+for odd in ({}, {"createdTime": "soon"}, {"createdTime": None}):
+    g.files.clear(); name = "factory-backup-20200101T000000Z.bin"
+    g.files["old"] = {"name": name, "appProperties": {"checked": "1"}, "data": b"full", **odd}
+    real_g, drive.http = drive.http, lambda m, u, h=None, d=None: g(m, u, h, d) if not u.startswith(drive.API + "?") else (200, {}, json.dumps({"files": [{"id": i, **{k: v for k, v in f.items() if k != "data"}} for i, f in g.files.items()]}).encode())
+    try: assert drive.upload(NOW + 300 * 24 * H)[2] is False and set(g.files) >= {"old"} and len(g.files) == 2, (odd, g.files)
+    finally: drive.http = real_g
+# the new copy's own time is odd: nothing is old enough, nothing is removed
+g.before_list = lambda: [f.update(createdTime="soon") for i, f in g.files.items() if i != "old"]; g.files["old"]["createdTime"] = rfc(0)
+drive.upload(NOW + 301 * 24 * H); assert "old" in g.files, g.files
 
 # 9. #5697: the counts of a run are kept; files or bytes down by more than 30 % against the last checked run = nothing is pruned, ONE alarm with the counts
 shr = machine("shrink"); fill(shr); STATE.unlink(missing_ok=True); g.files.clear(); g.fail = set(); alarms.clear()
@@ -294,7 +329,8 @@ for i in range(2, 6): put(shr["runs"] / f"secretname{i}.txt", "x")
 old_copy(21); full = st["counts"]; st = tick(T + 48 * H)
 assert "old21" in g.files and st["counts"] == full and st["held"]["files"] == 13 and st["checked_at"] == T + 48 * H, (st, g.files)
 assert len(alarms) == 1 and alarms[0][0] == "BACKUP", alarms
-text = alarms[0][2]
+assert g.files[max((i for i in g.files if i.startswith("f")), key=lambda i: g.files[i]["createdTime"])]["appProperties"] == {"checked": "1", "held": "1"}, "a held copy is marked on Drive"
+text = alarms[0][2]; assert "last run that was not held" in text, text
 assert all(str(n) in text for n in (full["bytes"], st["held"]["bytes"], 13)) and f"{backup.TALK}: 1" in text and "secretname" not in text and "Who must act" in text, text
 # A marked held copy is skipped. A legacy copy without the mark is reported.
 latest = max(g.files.values(), key=lambda f: f["createdTime"])
@@ -311,6 +347,25 @@ latest["appProperties"]["held"] = "1"
 st = tick(T + 72 * H); assert "old21" in g.files and len(alarms) == 1, (alarms, g.files)
 drive._save(drive.state_file(), json.loads(STATE.read_text()))
 rc, out, err = cli("upload"); assert rc == 0 and "nothing was pruned" in out and "old21" in g.files, (out, err)
+# #5260: a restore during a hold does not silently take the small copy: it stops, writes nothing and names both; --copy takes the one that is meant
+copies = sorted((f["createdTime"], f["name"]) for f in g.files.values()); small = copies[-1][1]
+whole = max((f["createdTime"], f["name"]) for f in g.files.values() if f["appProperties"].get("held") != "1")[1]; to = TMP / "during"; k = TMP / "usb/shrink.pem"
+rc, out, err = cli("restore", "--key", k, "--to", to); assert rc == 0 and whole in out and small not in out and small in err and "--copy" in err and len(err.strip().splitlines()) == 1, (rc, out, err)
+rc, out, err = cli("restore", "--key", k, "--to", TMP / "whole", "--copy", whole); assert rc == 0 and whole in out and (TMP / "whole/runs/secretname2.txt").stat().st_size == 1000, (rc, out, err)
+rc, out, err = cli("restore", "--key", k, "--to", TMP / "small", "--copy", small); assert rc == 0 and (TMP / "small/runs/secretname2.txt").stat().st_size == 1, (rc, out, err)
+rc, out, err = cli("restore", "--key", k, "--to", TMP / "none", "--copy", "no-such"); assert rc == 1 and "no checked backup no-such" in err and not (TMP / "none").exists(), err
+for f in shr["runs"].glob("secretname*"): os.utime(f, (time.time() + 60,) * 2)      # written since the full copy, also within the same second
+rc, out, err = cli("test-restore", "--key", k); assert rc == 0 and whole in out and small not in out, (rc, out, err)      # the drill takes what restore takes (#6063)
+# one alarm per hold, and a new one when the archive falls much further (#5260)
+for i in range(6, 10): put(shr["runs"] / f"secretname{i}.txt", "x")
+st = tick(T + 73 * H + 23 * H); assert len(alarms) == 2 and str(st["held"]["bytes"]) in alarms[1][2] and "old21" in g.files, alarms
+st = tick(T + 73 * H + 47 * H); assert len(alarms) == 2, alarms
+# the flag of an older version (True) stays quiet; the counts removed by hand while an alarm still waits: no crash, and the 26 h check still runs
+STATE.write_text(json.dumps({**st, "held_alarmed": True})); tick(T + 121 * H); assert len(alarms) == 2, alarms
+STATE.write_text(json.dumps({k0: v for k0, v in st.items() if k0 not in ("counts", "held_alarmed")})); g.fail = {"upload"}
+tick(T + 160 * H); assert len(alarms) == 3 and "over 26 h" in alarms[2][2], alarms
+g.fail = set(); del alarms[1:]; T += 96 * H; STATE.write_text(json.dumps(st | {"checked_at": T - 24 * H, "tried_at": 0}))
+for i in range(6, 10): put(shr["runs"] / f"secretname{i}.txt", "x" * 1000)
 # the files are back: pruned again, the hold is gone
 for i in range(6): put(shr["runs"] / f"secretname{i}.txt", "x" * 1000)
 st = tick(T + 96 * H); assert "old21" not in g.files and "held" not in st and not st.get("held_alarmed"), st

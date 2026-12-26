@@ -1761,12 +1761,15 @@ const LOAD_T=Date.now();
 function famFresh(){if(kidSave)return;let f=null;try{f=localStorage.getItem('oren4-family');}catch(e){}if(f===FAMILY)return;save.t=0;if((+save.setT||0)<=LOAD_T)save.setT=0;if((+save.avT||0)<=LOAD_T)save.avT=0;save.ft={};for(const k of FT)ftBase[k]=JSON.stringify(save[k]===undefined?null:save[k]);}
 /* an older version gave each device family its own random id; that save is merged in once */
 function oldFamId(){if(FAMILY!=='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0')return null;/* #3133 a test profile never merges the real family id into the TEST save */let o=null;try{o=localStorage.getItem('oren4-family');}catch(e){}return o&&o!==FAMILY&&/^[a-f0-9]{32}$/.test(o)?o:null;}
+/* #6246 "no family save yet" is the server's own answer: 404 with a JSON body. A 404 page (the server is down: static files answer /api/*, #6242) is a
+   failed read, else a new device marks itself synced and later uploads its empty save over the family's */
+const famNone=async r=>r.status===404&&await r.json().then(j=>!!j&&typeof j==='object',()=>false);
 function famRef(id){const url='/api/save/'+id;return {
-  get:async()=>{let r;try{r=await famFetch(url,{cache:'no-store'});}catch(e){fsLog('pull','fail',0);throw e;}if(id===FAMILY)famSeen(r);else if(r.status===401)famNeed();if(r.status===404){fsLog('pull','nf',404);return {exists:false};}if(!r.ok){fsLog('pull','fail',r.status);throw Object.assign(new Error('http '+r.status),{st:r.status});}const sf=+r.headers.get('x-sync-fail')||0;let d;try{d=await r.json();}catch(e){fsLog('pull','fail',r.status);throw e;}fsLog('pull','ok',r.status);return {exists:true,data:()=>d,sf};},
+  get:async()=>{let r;try{r=await famFetch(url,{cache:'no-store'});}catch(e){fsLog('pull','fail',0);throw e;}if(id===FAMILY)famSeen(r);else if(r.status===401)famNeed();if(await famNone(r)){fsLog('pull','nf',404);return {exists:false};}if(!r.ok){fsLog('pull','fail',r.status);throw Object.assign(new Error('http '+r.status),{st:r.status});}const sf=+r.headers.get('x-sync-fail')||0;let d;try{d=await r.json();}catch(e){fsLog('pull','fail',r.status);throw e;}fsLog('pull','ok',r.status);return {exists:true,data:()=>d,sf};},
   set:async body=>{const GAP=window.__famGap!=null?window.__famGap:25000;if(Date.now()-FAM.last<GAP&&!FAM.force){cloud.dirty=true;clearTimeout(FAM.tm);FAM.tm=setTimeout(()=>{FAM.force=true;cloudFlush().finally(()=>{FAM.force=false;});},GAP-(Date.now()-FAM.last));return 'later';}
     /* #1613 never upload before a successful pull: a failed read (network, server error, unreadable answer) stops this upload (it is retried with the usual backoff);
        only a clean "no family copy yet" (404) uploads without a merge */
-    let upT=FAM.upT,raise=false;try{const cur=await famFetch(url,{cache:'no-store'});famSeen(cur);if(!cur.ok)fsLog('pull',cur.status===404?'nf':'fail',cur.status,1);if(cur.ok){const cj=await cur.json();fsLog('pull','ok',cur.status,1);/* #1073 ok only once the answer reads: an unreadable one logs one fail row, not ok then fail */upT=+(cj&&cj.upT)||0;mergeIn(cj);raise=/^(a0)+$/.test(id)&&(+save.rst||0)>(+(cj&&cj.rst)||0);famKeep();body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;}else if(cur.status!==404)throw Object.assign(new Error('http '+cur.status),{st:cur.status});}catch(e){if(!e||!e.st)fsLog('pull','fail',0,1);const x=new Error('pull: '+(e&&e.message||'network'));x.st=e&&e.st||0;x.why=syncWhy(e&&e.st||0);diagLog('GET /api/save (before upload)',e&&e.st||0,x.message);throw x;}
+    let upT=FAM.upT,raise=false;try{const cur=await famFetch(url,{cache:'no-store'});famSeen(cur);const none=await famNone(cur);if(!cur.ok)fsLog('pull',none?'nf':'fail',cur.status,1);if(cur.ok){const cj=await cur.json();fsLog('pull','ok',cur.status,1);/* #1073 ok only once the answer reads: an unreadable one logs one fail row, not ok then fail */upT=+(cj&&cj.upT)||0;mergeIn(cj);raise=/^(a0)+$/.test(id)&&(+save.rst||0)>(+(cj&&cj.rst)||0);famKeep();body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;}else if(!none)throw Object.assign(new Error('http '+cur.status),{st:cur.status});}catch(e){if(!e||!e.st)fsLog('pull','fail',0,1);const x=new Error('pull: '+(e&&e.message||'network'));x.st=e&&e.st||0;x.why=syncWhy(e&&e.st||0);diagLog('GET /api/save (before upload)',e&&e.st||0,x.message);throw x;}
     /* upT: when the kid's device last uploaded (the panel compares it with the newest failure); another device (the parent's phone) keeps
        the server's value, so its own saves never hide the "no update since" line (#612 review); keepalive only while the page hides (#612: the
        browser allows 64 KB of keepalive requests at once, shared with the event log, so an everyday save could fail at random) */
@@ -1956,7 +1959,7 @@ function mkPhrase(th,seed){let r=seed;const rnd=()=>{r=(r*9301+49297)%233280;ret
   for(let bar=0;bar<4;bar++){const rh=RH[Math.floor(rnd()*RH.length)];const ch=th.prog[bar];rh.forEach((st,k)=>{const last=k===rh.length-1;deg=last?ch+[0,2,4][Math.floor(rnd()*3)]:Math.max(0,Math.min(9,deg+Math.floor(rnd()*5)-2));out.push({s:bar*16+st,d:deg,len:last?16-st:rh[k+1]-st});});}
   return out;}
 const degNote=(th,deg,oct)=>{const sc=SC[th.sc];const o=Math.floor(deg/7),i=((deg%7)+7)%7;return th.root+12*(oct+o)+sc[i];};
-const musVol=on=>on||mus.low?MV*.35:MV;   /* low: under a speaking voice, or held low by an overlay (musicLow) */
+const musVol=()=>amb.hushed||mus.low?MV*.35:MV;   /* the one music level (#6146): low under a speaking voice (duck), or held low by an overlay (musicLow) */
 const mus={play:'map',src:null,wait:0,tried:false,demo:false,demoT:0,name:'',th:THEMES.map,step:0,next:0,timer:0,phrA:mkPhrase(THEMES.map,7),phrB:mkPhrase(THEMES.map,13)};
 function kick(t,b){tone(130,t,.16,{type:'sine',vol:.2,slide:42,bus:b});}
 function schedStep(th,step,t,spb){const b=A.musicBus,bar=Math.floor(step/16)%4,s=step%16,ph=Math.floor(step/64)%4,ch=th.prog[bar];
@@ -1974,8 +1977,8 @@ function setTheme(name){if(!THEMES[name])name='map';if(mus.name===name)return;mu
   if(!A||!musOn()){swap();return;}A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.12);setTimeout(swap,D(450));}
 function musicStart(){if(!musOn()||!audio())return;if(produced())loopLoad();clearInterval(mus.timer);mus.timer=setInterval(musicTick,50);A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.4);}
 function musicStop(){clearInterval(mus.timer);mus.timer=0;loopEnd();if(A)A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.15);}
-function duck(on){amb.hushed=!!on;ambSync();/* #1016 the ambience is silent while anything speaks */if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(on),A.ctx.currentTime,.2);}
-function musicLow(on){mus.low=!!on;if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(amb.hushed/* a line may still be playing */),A.ctx.currentTime,.2);}
+function duck(on){amb.hushed=!!on;ambSync();/* #1016 the ambience is silent while anything speaks */if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.2);}
+function musicLow(on){mus.low=!!on;if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.2);}
 /* #1016 quiet background sounds per world (idea 19 of #673): short, sparse, soft; birds in the forest, waves at sea.
    They follow the existing sound button (quiet = off, no new button), stop when the kid leaves the world (start screen,
    parent panel, another world) and are silent while anything speaks (duck). Original sounds only: files made by cf/tools/make_sfx.py (#5767), the tones below when a file is missing or the parent picked 'quiet'. */
@@ -5315,7 +5318,7 @@ svg.tl{width:60px;height:60px;display:block}
 .dlrow .dli{display:inline-block;width:1.2em;text-align:center}
 .dlrow.dl-q,.dlrow.dl-s{opacity:.75}
 .pnow .dlnow{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}.pnow .dlnow .pchip{margin:0}
-.dlrow .dlgoal{font-size:.85em;opacity:.8;white-space:nowrap}
+.dlrow .pn{flex:none;overflow-wrap:anywhere}.dlrow .dlgoal{display:block;font-size:.85em;opacity:.8}
 
 /* #660 */
 .dlsum{font-size:15px;font-weight:700;margin:2px 0 8px}.dlhard{font-weight:400;color:#c0392b;margin-top:2px}.dldet>summary{cursor:pointer;font-size:14px;margin:0 0 6px;color:#555}
@@ -6051,7 +6054,7 @@ function rhythm(back){const rounds=shuffle(PATS.slice()).slice(0,4);let r=0,tota
   const run=()=>{const p=rounds[r];T.evq('mus-rhythm','r'+r+':'+p.join(''),patOnsets(p).length);T.hudT('קֶצֶב',T.progressBar(r,rounds.length));O.sayNow='לְחַץ הַתְחֵל, וְהַקֵּשׁ עַל הַתֹּף בַּקֶּצֶב.';s.innerHTML='';const bar=h('div','rbar',p.map((b,i)=>`<span class="rb2" data-i="${i}">${beatSVG(b)}</span>`).join(''));
     const msg=h('div','lcap','לְחַץ הַתְחֵל, וְהַקֵּשׁ עַל הַתֹּף בַּקֶּצֶב.');const drum=h('button','drum','🥁');const go=h('button','bigbtn',ICON.play+'<span>הַתְחֵל</span>');s.append(bar,msg,drum,go);
     let taps=[],t0=0,running=false;const beat=60/80;const tap=()=>{if(!running)return;taps.push(performance.now());drum.classList.remove('hit');void drum.offsetWidth;drum.classList.add('hit');if(O.audio()&&(O.save.snd|0)>=1)O.noise(O.A.ctx.currentTime,.12,{ft:'lowpass',f:600,vol:.5});};
-    drum.onclick=tap;T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();tap();}});
+    drum.onclick=tap;T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();if(!e.repeat)tap();}});/* #6205 a held Space is one tap */
     go.onclick=()=>{go.disabled=true;running=true;taps=[];const now=performance.now();for(let k=0;k<4;k++){T.stay(bar,()=>{sfx.key();msg.textContent=['1','2','3','4'][k];},D(k*beat*1000));}
       t0=now+4*beat*1000*(window.__fast?1/15:1);
       p.forEach((b,i)=>setTimeout(()=>{const el=bar.querySelector(`[data-i="${i}"]`);if(el){el.classList.add('now');setTimeout(()=>el.classList.remove('now'),D(beat*900));}},D((4+i)*beat*1000)));
@@ -6113,12 +6116,14 @@ const BODY=[['רֹאשׁ',[50,34]],['שֵׂעָר',[50,19]],['עֵינַיִם',
 TAL.addChoices([...BODY.map(b=>b[0]),'תָּצוּף','תִּשְׁקַע','יָצוּף','יִשְׁקַע','כֵּן','לֹא']);   /* #1412 science answers (float, magnet, body) */
 /* plant simulator */
 const Q_PLANT=[['מָה צָרִיךְ צֶמַח כְּדֵי לִגְדֹּל?','מַיִם וְאוֹר',['רַק חֹשֶׁךְ','מוּזִיקָה']],['מָה קוֹרֶה לְצֶמַח בְּלִי מַיִם?','הוּא נוֹבֵל',['הוּא גָּדֵל מַהֵר','הוּא עָף']],['מֵאַיִן הַצֶּמַח מְקַבֵּל אוֹר?','מֵהַשֶּׁמֶשׁ',['מֵהָאֲדָמָה','מֵהַגֶּשֶׁם']]];
-function plant(back){let day=1,stage=0,water=false,sun=true;O.setScreen('sTal','forest',back);T.hudT('מָה צָרִיךְ צֶמַח?');O.sayNow='הַשְׁקֵה אֶת הַצֶּמַח, וּלְחַץ הַיּוֹם הַבָּא.';const s=$('#sTal');s.innerHTML='';
+const PLANT_SAY='הַשְׁקֵה אֶת הַצֶּמַח, וּלְחַץ הַיּוֹם הַבָּא.',PLANT_DRY='הַצֶּמַח צָמֵא! צָרִיךְ מַיִם.',PLANT_DARK='בְּלִי שֶׁמֶשׁ הַצֶּמַח לֹא גָּדֵל.';TAL.addSay([PLANT_DRY,PLANT_DARK]);   /* #6205 for pregen */
+function plant(back){let day=1,stage=0,water=false,sun=true,told=false;O.setScreen('sTal','forest',back);T.hudT('מָה צָרִיךְ צֶמַח?');O.sayNow=PLANT_SAY;const s=$('#sTal');s.innerHTML='';
   const view=h('div','plantv');const info=h('div','lcap');const row=h('div','btnrow');const wb=h('button','bigbtn blue sm','💧 <span>לְהַשְׁקוֹת</span>');const sb=h('button','bigbtn gold sm','☀️ <span>שֶׁמֶשׁ</span>');const nb2=h('button','bigbtn',ICON.play+'<span>הַיּוֹם הַבָּא</span>');row.append(wb,sb,nb2);s.append(view,info,row);
   const draw=()=>{const st=['🌰','🌱','🌿','🪴','🌷'][stage];view.innerHTML=`<div class="sky ${sun?'sunny':'dark'}">${sun?X.sun:X.cloud}</div><div class="pot"><span class="pl s${stage}">${st}</span><div class="soil ${water?'wet':''}"></div></div><div class="day">יוֹם ${day}</div>`;
-    info.innerHTML=stage>=4?'הַצֶּמַח פָּרַח! 🌷':water?'הָאֲדָמָה רְטֻבָּה':'הָאֲדָמָה יְבֵשָׁה';sb.classList.toggle('plain',!sun);};
+    info.innerHTML=stage>=4?'הַצֶּמַח פָּרַח! 🌷':water?'הָאֲדָמָה רְטֻבָּה':'הָאֲדָמָה יְבֵשָׁה';sb.classList.toggle('plain',!sun);
+    if(told){told=false;O.quiet(()=>{O.sayNow=PLANT_SAY;});}};/* #6205 the reason left the screen: the voice button has the instruction again, nothing is said by itself */
   wb.onclick=()=>{water=true;sfx.pop(2);draw();};sb.onclick=()=>{sun=!sun;sfx.pop(3);draw();};
-  nb2.onclick=()=>{day++;let why='';if(water&&sun){stage=Math.min(4,stage+1);sfx.ok(stage);}else{sfx.no();why=!water?'הַצֶּמַח צָמֵא! צָרִיךְ מַיִם.':'בְּלִי שֶׁמֶשׁ הַצֶּמַח לֹא גָּדֵל.';}water=false;draw();if(why)info.innerHTML=why;/* #6117 after draw(), which writes the soil line */
+  nb2.onclick=()=>{day++;let why='';if(water&&sun){stage=Math.min(4,stage+1);sfx.ok(stage);}else{sfx.no();why=!water?PLANT_DRY:PLANT_DARK;}water=false;draw();if(why){info.innerHTML=why;O.sayNow=why;told=true;}/* #6117 after draw(), which writes the soil line; #6205 a new sayNow is said once by itself */
     if(stage>=4){nb2.disabled=true;T.stay(view,()=>{const Q=Q_PLANT;
       quiz({id:'sci-plant',title:'מָה צָרִיךְ צֶמַח?',bg:'forest',back,n:3,gen:i=>{const [q,a,ds]=Q[i];const opts=shuffle([a,...ds]);return {pr:`<div class="sent">${q}</div>`,opts,ans:opts.indexOf(a),cls:'tx',key:q};}});},D(1400));}};
   draw();window.__plant={water:()=>wb.click(),next:()=>nb2.click(),get stage(){return stage;}};}
@@ -6436,9 +6441,14 @@ const plays=id=>((T.S().tl[id]||{}).n|0);
 /* --- sudoku 4x4 --- */
 function sudokuGrid(){const base=[[0,1,2,3],[2,3,0,1],[1,0,3,2],[3,2,1,0]];const sym=shuffle([0,1,2,3]);let rows=[...(Math.random()<.5?[0,1,2,3]:[1,0,3,2])];
   if(Math.random()<.5)rows=[rows[2],rows[3],rows[0],rows[1]];const cols=Math.random()<.5?[0,1,2,3]:[1,0,2,3];const g=rows.map(r=>cols.map(c=>sym[base[r][c]]));if(Math.random()<.5)return g[0].map((_,c)=>g.map(r=>r[c]));return g;}
+/* #6128 how many full grids fit the shown cells (-1 = hidden) */
+function sudokuCount(cur){const i=cur.indexOf(-1);if(i<0)return 1;const r=(i/4)|0,c=i%4;let n=0;
+  for(let v=0;v<4;v++)if(!cur.some((x,j)=>x===v&&(((j/4)|0)===r||j%4===c||(((j/8)|0)===(r>>1)&&((j%4)>>1)===(c>>1)))))n+=sudokuCount(cur.map((x,j)=>j===i?v:x));return n;}
+/* #6128 hide `holes` cells; drawn again until only the stored grid fits, so a picture that is not the stored one is really wrong (at 10 cells about 1 draw in 4 is good) */
+function sudokuHide(sol,holes){for(;;){const cells=shuffle([...Array(16).keys()]).slice(0,holes),cur=sol.flat().map((v,i)=>cells.includes(i)?-1:v);if(sudokuCount(cur)===1)return cur;}}
 function sudoku(back){const SYM=shuffle(['apple','ball','fish','sun','heart','car','bird','cake']).slice(0,4);const R=3;let r=0,err=0,gems=0;O.setScreen('sTal','mount',back);const s=$('#sTal');
   const run=()=>{T.hudT('סוּדוֹקוּ',T.progressBar(r,R));O.sayNow='בְּכָל שׁוּרָה, בְּכָל טוּר וּבְכָל רִבּוּעַ: כָּל תְּמוּנָה פַּעַם אַחַת';const sol=sudokuGrid();const holes=Math.min(10,5+r+Math.min(3,plays('think-sudoku')));
-    T.evq('think-sudoku','r'+r+':'+holes,holes);const cells=shuffle([...Array(16).keys()]).slice(0,holes);const cur=sol.flat().map((v,i)=>cells.includes(i)?-1:v);let sel=0,left=holes;
+    T.evq('think-sudoku','r'+r+':'+holes,holes);const cur=sudokuHide(sol,holes);let sel=0,left=holes;
     s.innerHTML='';s.appendChild(h('div','lsent','בְּכָל שׁוּרָה, בְּכָל טוּר וּבְכָל רִבּוּעַ — כָּל תְּמוּנָה פַּעַם אַחַת בִּלְבַד.'));
     const g=h('div','sud');/* #4184 K3: a tap on a square that already has a picture: the four choices wiggle and the rule line is said again (like the hub, #2216) */
     const full=()=>{sfx.pop(1);const p=g.nextSibling;if(p){p.classList.remove('nudge');void p.offsetWidth;p.classList.add('nudge');}O.say('בְּכָל שׁוּרָה, בְּכָל טוּר וּבְכָל רִבּוּעַ: כָּל תְּמוּנָה פַּעַם אַחַת');};
@@ -8318,7 +8328,9 @@ function clearQ(){if(Q){Q.timers.forEach(clearTimeout);Q.timers=[];}}
    reads alone = the text's 🔊 shows only after a wrong answer, never read by itself */
 T.rdQ=(q,card,o)=>{clearQ();decorateAll();const target=o&&o.read&&!q.play?card.querySelector('.sent')||card.querySelector('.bigw'):null;
   Q={q,card,heard:false,answered:false,timers:[],target};if(!Q.target)return;const m=RH().m;
-  if(m==='read'){const t=T.spk(target.textContent.replace(/🔊/g,' '));if(t&&!T.plainHe(O.sayNow||'').includes(T.plainHe(t)))O.sayNow=t+' '+(O.sayNow||'');return;}
+  /* #6112 read to him: the text to read is said once, before its question. With no q.say the line is the card itself and holds it already. The author's own q.say holds it only
+     when the whole line is that text (a story question): compared without ו/י, the plain spelling on the screen may differ in them from the voice's; never searched by its letters. */
+  if(m==='read'){const bone=s=>nw(s).join(' ').replace(/[וי]/g,'');if(q.say&&bone(q.say)!==bone(target.textContent))O.sayNow=T.spk(target.textContent.replace(/🔊/g,' '))+' '+(O.sayNow||'');return;}
   /* #6105 the text to read is taken out where it stands, never by searching its letters (אִי is also inside אֵיזוֹ): with no q.say the line is the card itself, said again
      without that element; the author's own q.say never holds it, except when the question itself is the text to read (a story question): then nothing of it is said.
      Whatever is before and after the question's line (a story line, the answers) stays as it is. */
@@ -13085,25 +13097,44 @@ const sameMove=(a,b)=>a.f===b.f&&a.t===b.t&&a.d===b.d;
 function botPick(st,dice,rr){const ts=turns(st,dice);const s=st.t;let best=ts[0],bs=-1e9;
   for(const t of ts){let sc=rr()*7;for(const m of t){if(m.hit)sc+=2;if(m.t==='off')sc+=2;sc+=m.d*.2;}if(sc>bs){bs=sc;best=t;}}
   return best;}
+/* ---------- kid text: every sentence of the pack (#6135: all of them are registered for the voice, T.addSay below) ---------- */
+const TEXT={
+  split:'לְכָל קֻבִּיָּה כְּלִי: אַרְבַּע וּשְׁתַּיִם. שִׁימוּ אֶת שְׁנֵי הַכֵּלִים עַל הַנְּקֻדָּה עִם הַכּוֹכָב.',
+  splitWin:'חִלַּקְתָּ אֶת הַקֻּבִּיּוֹת בְּחָכְמָה!',
+  hit:'אֶפְשָׁר לְהַזִּיז כְּלִי אֶחָד פַּעֲמַיִם: שָׁלוֹשׁ וְעוֹד שְׁתַּיִם. תִּפְסוּ אֶת הַכְּלִי הַשָּׁחֹר הַבּוֹדֵד, עִם הַכּוֹכָב.',
+  hitWin:'תָּפַסְתָּ אוֹתוֹ!',
+  blocked:'שְׁנֵי כֵּלִים שְׁחֹרִים סוֹגְרִים נְקֻדָּה, וְאִי אֶפְשָׁר לַעֲמֹד עָלֶיהָ. מַגִּיעִים לַכּוֹכָב בְּדֶרֶךְ אַחֶרֶת.',
+  blockedWin:'מָצָאתָ אֶת הַדֶּרֶךְ!',
+  doubles:'שְׁתֵּי קֻבִּיּוֹת שָׁווֹת: מְשַׂחֲקִים אַרְבַּע פְּעָמִים! הַגִּיעוּ עִם שְׁנֵי הַכֵּלִים אֶל הַכּוֹכָב.',
+  doublesWin:'אַרְבַּע פְּעָמִים בְּדִיּוּק!',
+  play:'מִשְׂחָק קָצָר! מִי שֶׁמּוֹצִיא אֶת כָּל הַכֵּלִים שֶׁלּוֹ רִאשׁוֹן, מְנַצֵּחַ.',
+  again:'כִּמְעַט! נְנַסֶּה עוֹד פַּעַם.',
+  hint:'הַכְּלִי הַמְּהַבְהֵב יָכוֹל לְהַתְחִיל.',
+  turn:'עַכְשָׁו אַתָּה!',
+  noMove:'אֵין מַהֲלָךְ שֶׁאֶפְשָׁר לַעֲשׂוֹת. עוֹבְרִים הָלְאָה.',
+  black:'הַתּוֹר שֶׁל הַשָּׁחֹר',
+  win:'נִצַּחְתָּ!',
+  lose:'מִשְׂחָק יָפֶה!'};
 /* ---------- the guided lessons: synthetic positions and rolls; goal(final position) says whether the allocation was the right one ---------- */
 const STEPS=[
   {id:'split',pos:mk({10:1,8:1},{19:2}),dice:[4,2],star:6,goal:st=>st.pts[6]===2,
-   cap:'לְכָל קֻבִּיָּה כְּלִי: אַרְבַּע וּשְׁתַּיִם. שִׁימוּ אֶת שְׁנֵי הַכֵּלִים עַל הַנְּקֻדָּה עִם הַכּוֹכָב.',win:'חִלַּקְתָּ אֶת הַקֻּבִּיּוֹת בְּחָכְמָה!'},
+   cap:TEXT.split,win:TEXT.splitWin},
   {id:'hit',pos:mk({9:1,12:1},{4:1,20:2}),dice:[3,2],star:4,goal:st=>st.bar.b===1,
-   cap:'אֶפְשָׁר לְהַזִּיז כְּלִי אֶחָד פַּעֲמַיִם: שָׁלוֹשׁ וְעוֹד שְׁתַּיִם. תִּפְסוּ אֶת הַכְּלִי הַשָּׁחֹר הַבּוֹדֵד, עִם הַכּוֹכָב.',win:'תָּפַסְתָּ אוֹתוֹ!'},
+   cap:TEXT.hit,win:TEXT.hitWin},
   {id:'blocked',pos:mk({10:1,14:1},{6:2,20:2}),dice:[4,3],star:3,goal:st=>st.pts[3]>=1,
-   cap:'שְׁנֵי כֵּלִים שְׁחֹרִים סוֹגְרִים נְקֻדָּה, וְאִי אֶפְשָׁר לַעֲמֹד עָלֶיהָ. מַגִּיעִים לַכּוֹכָב בְּדֶרֶךְ אַחֶרֶת.',win:'מָצָאתָ אֶת הַדֶּרֶךְ!'},
+   cap:TEXT.blocked,win:TEXT.blockedWin},
   {id:'doubles',pos:mk({12:2},{19:2}),dice:[2,2],star:8,goal:st=>st.pts[8]===2,
-   cap:'שְׁתֵּי קֻבִּיּוֹת שָׁווֹת: מְשַׂחֲקִים אַרְבַּע פְּעָמִים! הַגִּיעוּ עִם שְׁנֵי הַכֵּלִים אֶל הַכּוֹכָב.',win:'אַרְבַּע פְּעָמִים בְּדִיּוּק!'}];
+   cap:TEXT.doubles,win:TEXT.doublesWin}];
 /* the first move of a winning allocation (what the hint lights) */
 function hintMove(step,from){const sp=from||step.pos;const t=turns(step.pos,step.dice).find(x=>step.goal(finalOf(step.pos,x)));return t?t[0]:null;}
-const ENG={START,SHORT,mk,singles,apply,endTurn,won,turns,botPick,finalOf,STEPS,hintMove,homeOf,cnt};
+const ENG={START,SHORT,mk,singles,apply,endTurn,won,turns,botPick,finalOf,STEPS,TEXT,hintMove,homeOf,cnt};
 if(typeof module!=='undefined'&&module.exports){module.exports=ENG;}
 if(typeof window==='undefined')return;
 window.BGM=Object.assign({},ENG);
 const O=window.OREN,T=window.TAL;if(!O||!T)return;
 const {h,$}=O;const sfx=O.sfx,D=O.D;
 const say=t=>{O.sayNow=T.spk?T.spk(t):t;};
+T.addSay(Object.values(TEXT));
 const ST=()=>{const s=T.S();s.bg=s.bg||{n:0,w:0};return s.bg;};
 const TITLE='שֵׁשׁ-בֵּשׁ';
 /* ---------- the board: two rows of 12 points, the middle strip has the bar and "out"; the page is RTL, the board is not ---------- */
@@ -13156,11 +13187,11 @@ function lesson(i,back){const S=STEPS[i];let tries=0,C=null,gone=false;
   function start(){ui.msg.textContent='';C=turnCtl(ui,S.pos,S.dice,{star:S.star,done:(st,seq,delay)=>{if(!ui.wrap.isConnected)return;
       if(S.goal(st)){gone=true;sfx.build&&sfx.build();const g=ST();g.n=Math.max(g.n,i+1);O.persist();
         T.stay(ui.wrap,T.settleCard('bg-'+S.id,tries,1,2,next,()=>lesson(i,back),S.win),D(delay)+D(700));}
-      else{tries++;sfx.hit&&sfx.hit();ui.msg.textContent='כִּמְעַט! נְנַסֶּה עוֹד פַּעַם.';
-        T.stay(ui.wrap,()=>{if(gone)return;start();if(tries>=2){C.setHint(hintMove(S));ui.msg.textContent='הַכְּלִי הַמְּהַבְהֵב יָכוֹל לְהַתְחִיל.';}else ui.msg.textContent='כִּמְעַט! נְנַסֶּה עוֹד פַּעַם.';},D(delay)+D(800));}}});}
+      else{tries++;sfx.hit&&sfx.hit();ui.msg.textContent=TEXT.again;if(tries<2)say(TEXT.again);   /* from the second wrong try the hint line is said instead */
+        T.stay(ui.wrap,()=>{if(gone)return;start();if(tries>=2){C.setHint(hintMove(S));ui.msg.textContent=TEXT.hint;say(TEXT.hint);}else ui.msg.textContent=TEXT.again;},D(delay)+D(800));}}});}
   start();
   setCur({id:S.id,get tries(){return tries;},get seq(){return C.seq;},tap:x=>C.tap(x),kidTurn:true,auto:()=>C.auto(),restart:()=>lesson(i,back)});}
-/* ---------- the short play: the kid is white, the bot is black; dice are random (tests queue synthetic ones in window.__bgmDice) ---------- */
+/* ---------- the short play: the kid is white, the bot is black; dice are random (tests queue synthetic ones in window.__bgmDice and start from window.__bgmPos) ---------- */
 const roll=()=>{const q=window.__bgmDice;if(q&&q.length)return q.shift();return [1+Math.floor(Math.random()*6),1+Math.floor(Math.random()*6)];};
 /* #3131 play log: one cgame event per game (a = start|end|leave; md names the game; mv kid moves, sec; ids and numbers only); a screen left before the end is one 'leave' */
 const gev=(md,d)=>{try{if(O.track)O.track('cgame',Object.assign({md},d));}catch(e){}};
@@ -13169,15 +13200,22 @@ function gameLog(md,el,isOver,mv){const t0=Date.now(),sec=()=>Math.round((Date.n
   t=setInterval(()=>{if(isOver()){stop();return;}const sc=document.getElementById('sTal');if(!el.isConnected||(sc&&sc.hidden)){stop();if(!told)send(O.leaveWhy?O.leaveWhy.take():'other');}},500);
   un=O.leaveWhy?O.leaveWhy.sub(w=>{if(isOver()||!el.isConnected)return;if(w==='visible')told=0;else if(!told)send(w);}):null;
   return res=>{stop();gev(md,{a:'end',res,mv:mv(),sec:sec()});};}
-function play(back){const cap='מִשְׂחָק קָצָר! מִי שֶׁמּוֹצִיא אֶת כָּל הַכֵּלִים שֶׁלּוֹ רִאשׁוֹן, מְנַצֵּחַ.';
-  const ui=screen(back,cap);say(cap);let st=SHORT,C=null,kid=false,over=false,kmv=0;
+/* go on once the line t was heard: after 2.5 s and once the voice is done with it, 6 s at most; nothing if the kid left the screen */
+function heard(el,t,f){const t0=Date.now(),go=()=>{const ms=Date.now()-t0,it=window.__sq&&window.__sq.cur;if(ms>=D(6000)||!it||it.t!==T.spk(t))f();else T.stay(el,go,Math.min(100,D(6000)-ms));};T.stay(el,go,D(2500));}
+function play(back){const cap=TEXT.play;
+  const ui=screen(back,cap);say(cap);let st=window.__bgmPos||SHORT,C=null,kid=false,over=false,kmv=0,first=true;
   const alive=()=>ui.wrap.isConnected&&!over;
   function finish(w,delay=0){over=true;kid=false;glog(w==='w'?'win':'lose');const g=ST();if(w==='w'){g.w++;O.persist();}
-    T.stay(ui.wrap,w==='w'?T.settleCard('bg-play',0,1,3,back,()=>play(back),'נִצַּחְתָּ!'):T.settleCard('bg-play',5,1,1,back,()=>play(back),'מִשְׂחָק יָפֶה!'),D(delay)+D(700));}
-  function kidTurn(){if(!alive())return;const dice=roll();ui.msg.textContent='עַכְשָׁו אַתָּה!';
-    kid=true;C=turnCtl(ui,Object.assign(clone(st),{t:'w'}),dice,{done:(s2,seq,delay)=>{if(!alive())return;kid=false;if(!C.seq.length)ui.msg.textContent='אֵין מַהֲלָךְ שֶׁאֶפְשָׁר לַעֲשׂוֹת. עוֹבְרִים הָלְאָה.';
-      kmv++;st=endTurn(s2);const w=won(s2);if(w)return finish(w,delay);T.stay(ui.wrap,botTurn,D(delay)+D(600));}});}
-  function botTurn(){if(!alive())return;const dice=roll();ui.msg.textContent='הַתּוֹר שֶׁל הַשָּׁחֹר';ui.dice.innerHTML=diceEl(dice,[],'b');
+    T.stay(ui.wrap,w==='w'?T.settleCard('bg-play',0,1,3,back,()=>play(back),TEXT.win):T.settleCard('bg-play',5,1,1,back,()=>play(back),TEXT.lose),D(delay)+D(700));}
+  function kidTurn(){if(!alive())return;const dice=roll();
+    kid=true;C=turnCtl(ui,Object.assign(clone(st),{t:'w'}),dice,{done:(s2,seq,delay)=>{if(!alive())return;kid=false;kmv++;
+      if(!seq.length){ui.msg.textContent=TEXT.noMove;say(TEXT.noMove);st=endTurn(s2);return heard(ui.wrap,TEXT.noMove,botTurn);}
+      st=endTurn(s2);const w=won(s2);if(w)return finish(w,delay);T.stay(ui.wrap,botTurn,D(delay)+D(600));}});
+    const canMove=C.cands[0].length>0;
+    ui.msg.textContent=canMove?TEXT.turn:'';
+    if(canMove&&!first)say(TEXT.turn);   /* the first turn: the game's opening sentence is being read */
+    first=false;}
+  function botTurn(){if(!alive())return;const dice=roll();ui.msg.textContent=TEXT.black;ui.dice.innerHTML=diceEl(dice,[],'b');
     let s2=Object.assign(clone(st),{t:'b'});const t=botPick(s2,dice,Math.random);let k=0;const used=[];
     const step=()=>{if(!alive())return;if(k<t.length){const m=t[k++];s2=apply(s2,m);used.push(m.d);paint(ui.el,s2,{});ui.dice.innerHTML=diceEl(dice,used,'b');sfx.pop&&sfx.pop(1);const w=won(s2);if(w)return finish(w,450);T.stay(ui.wrap,step,D(450));return;}
       const w=won(s2);st=endTurn(s2);if(w)return finish(w);T.stay(ui.wrap,kidTurn,D(500));};
@@ -16537,6 +16575,7 @@ window.ARR={says,gen,stages,arrayH,shareH,LEVELS};
    (no limit, only the first check is marked). Three fractions = one mission (a mission of the thinking tower). Skill 'a:fraction-forms', levels 1-5. No timer.
      FR.gen(l,rand)       three tasks {n,d,n2,d2,form} of level l (rand(min,max) injectable: synthetic tests); n2/d2 is what he colours
      FR.picture(form,n,d) the html of one picture; forms: 'circle' | 'bar' | 'line'
+     FR.EQ                the list of equivalence pairs [n,d,n2,d2]
      FR.says()            every kid sentence (registered with T.addSay for the voice pregen) */
 (()=>{'use strict';const O=window.OREN,T=window.TAL;if(!O||!T)return;const {h,$}=O;
 const ID='fraction-forms',SK='a:'+ID,N=3,SEP='⁣',LEVELS=5,FORMS=['circle','bar','line'];
@@ -16549,7 +16588,9 @@ const OK='יָפֶה! אוֹתָהּ כַּמּוּת, בְּשָׁלוֹשׁ צ
 const DONE='כָּל הַשְּׁבָרִים צְבוּעִים! אוֹתָהּ כַּמּוּת, בְּכָל צוּרָה.';
 const HC='סְפֹר כַּמָּה חֲלָקִים יֵשׁ בַּצּוּרָה, וּצְבַע כַּמָּה שֶׁאוֹמֵר הַמִּסְפָּר שֶׁלְּמַעְלָה.',HN='הַמִּסְפָּר שֶׁלְּמַטָּה אוֹמֵר כַּמָּה חֲלָקִים שָׁוִים יֵשׁ. הַמִּסְפָּר שֶׁלְּמַעְלָה אוֹמֵר כַּמָּה לִצְבֹּעַ.';
 const HCE='הַחֲלָקִים לְמַטָּה קְטַנִּים יוֹתֵר. צְבַע עַד שֶׁהַצֶּבַע יַגִּיעַ לְאוֹתוֹ מָקוֹם כְּמוֹ לְמַעְלָה.',HNE='בַּצּוּרָה שֶׁלְּמַטָּה יֵשׁ יוֹתֵר חֲלָקִים. הַמִּסְפָּר לִצְבֹּעַ לֹא כְּמוֹ לְמַעְלָה, אֲבָל הַכַּמּוּת אוֹתָהּ כַּמּוּת.';
-window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HN,HCE,HNE]);
+/* #6145 the same two lines when the picture below has fewer parts (two quarters as one half) */
+const HCF='הַחֲלָקִים לְמַטָּה גְּדוֹלִים יוֹתֵר. צְבַע עַד שֶׁהַצֶּבַע יַגִּיעַ לְאוֹתוֹ מָקוֹם כְּמוֹ לְמַעְלָה.',HNF='בַּצּוּרָה שֶׁלְּמַטָּה יֵשׁ פָּחוֹת חֲלָקִים. הַמִּסְפָּר לִצְבֹּעַ לֹא כְּמוֹ לְמַעְלָה, אֲבָל הַכַּמּוּת אוֹתָהּ כַּמּוּת.';
+window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HN,HCE,HNE,HCF,HNF]);
 /* the written fraction and its name: one half, two quarters ... (only the ones a child meets; the rest are read as numbers) */
 const NAME={'1/2':'חֲצִי','1/3':'שְׁלִישׁ','2/3':'שְׁנֵי שְׁלִישִׁים','1/4':'רֶבַע','2/4':'שְׁנֵי רְבָעִים','3/4':'שְׁלוֹשָׁה רְבָעִים'};
 const nameOf=(n,d)=>NAME[n+'/'+d]||'';
@@ -16582,7 +16623,7 @@ function line(n,d){const X=k=>(14+192*k/d).toFixed(1);let s=`<line class="frfill
   return `<svg class="frsvg frline" viewBox="0 0 220 60" aria-hidden="true">${s}</svg>`;}
 const picture=(form,n,d)=>form==='bar'?bar(n,d):form==='line'?line(n,d):circle(n,d);
 const symH=(n,d)=>`<span class="frsym ltr"><b>${n}</b><i></i><b>${d}</b></span>`;
-const says=()=>[INTRO,TITLE,BTN,OF,PARTS,SAME,ASK,LOOK,LOOKE,OK,DONE,HC,HN,HCE,HNE,...Object.values(NAMEF),...Object.values(NAME),...Array.from({length:10},(_,k)=>sayN(k))];
+const says=()=>[INTRO,TITLE,BTN,OF,PARTS,SAME,ASK,LOOK,LOOKE,OK,DONE,HC,HN,HCE,HNE,HCF,HNF,...Object.values(NAMEF),...Object.values(NAME),...Array.from({length:10},(_,k)=>sayN(k))];
 function run(back){const LN=window.LEARN;let lv=1;
   if(LN&&LN.start)try{LN.setMax(SK,LEVELS);lv=LN.start(SK,1)|0||1;}catch(e){lv=1;}
   let HB=null;const tasks=gen(lv);let i=0,err=0,gems=0,lock=false,missed=false,misses=0,t0=Date.now(),val=0,form=tasks[0].form;
@@ -16601,7 +16642,8 @@ function run(back){const LN=window.LEARN;let lv=1;
     qq.innerHTML=symH(c.n,c.d)+`<span class="frname">${nm||c.n+' '+OF+' '+c.d+' '+PARTS}</span>`;
     setV(0);say.textContent=first?INTRO:eq()?SAME:ASK;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;helpBtn();
     O.sayNow=(first?INTRO+SEP:'')+(nm?nm:sayN(c.n)+SEP+OF+SEP+sayN(c.d)+SEP+PARTS)+SEP+(eq()?SAME:ASK);};
-  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>eq()?HCE:HC,narrow:()=>eq()?HNE:HN,answer:()=>{if(!lock){note(false);setV(cur().n2);}return `<b class="hq-a">${cur().n2}</b>`;}});}};
+  const fewer=()=>cur().d2<cur().d;
+  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>eq()?fewer()?HCF:HCE:HC,narrow:()=>eq()?fewer()?HNF:HNE:HN,answer:()=>{if(!lock){note(false);setV(cur().n2);}return `<b class="hq-a">${cur().n2}</b>`;}});}};
   const finish=result=>{sayLine(DONE);
     T.stay(wrap,result,O.D(1500));};
   /* the same amount in all three pictures, side by side */
@@ -16663,7 +16705,7 @@ const actB={id:FID,name:FTITLE,icon:()=>'<span style="font-size:34px">🌉</span
 addAct('think',actB);
 T.addSay&&T.addSay(fsays());T.addChoices&&T.addChoices([FTITLE]);
 window.FB={says:fsays,gen:genB,units,WHOLE};
-window.FR={says,gen,picture,LEVELS,FORMS};
+window.FR={says,gen,picture,LEVELS,FORMS,EQ};
 })();
 
 /* ===== HELP LADDER — automatic help when the kid is stuck (no help button) =====
@@ -16699,10 +16741,10 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const track=d=>{try{O().track&&O().track('help',d);}catch(e){}};/* #348 event log */
 const cfg={idle:25000,teachP:.5,keep:40};/* #347: teach-back only after a helped question, at most once a day (DB().tday) */
 
-/* ---------- speech: numbers and signs as words (voice only) ---------- */
+/* ---------- speech: numbers and signs as words with nikud (voice only, #6107) ---------- */
 function speech(html){let t=strip(html).replace(EMO,' ');
-  t=t.replace(/\s*\+\s*/g,' ועוד ').replace(/\s*−\s*/g,' פחות ').replace(/\s*×\s*/g,' כפול ').replace(/(\d)\s+:\s+(\d)/g,'$1 חלקי $2')
-     .replace(/\s*=\s*\?/g,' שווה כמה?').replace(/\s*=\s*/g,' שווה ').replace(/\s*<\s*/g,' קטן מ ').replace(/\s*>\s*/g,' גדול מ ').replace(/←/g,',').replace(/·/g,',');
+  t=t.replace(/\s*\+\s*/g,' וְעוֹד ').replace(/\s*−\s*/g,' פָּחוֹת ').replace(/\s*×\s*/g,' כָּפוּל ').replace(/(\d)\s+:\s+(\d)/g,'$1 חֶלְקֵי $2')
+     .replace(/\s*=\s*\?/g,' שָׁוֶה כַּמָּה?').replace(/\s*=\s*/g,' שָׁוֶה ').replace(/\s*<\s*/g,' קָטָן מִ-').replace(/\s*>\s*/g,' גָּדוֹל מִ-').replace(/←/g,',').replace(/·/g,',');
   return window.__num.text(t,true,window.__fullSpell).replace(/-/g,' ').replace(/\s+/g,' ').replace(/\s*:\s*$/,'').trim();}
 const say=t=>{try{const o=O();o.sayNow=speech(t);if(o.say)o.say(speech(t));}catch(e){}};
 

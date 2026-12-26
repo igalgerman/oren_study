@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""#5335 (server move, #5303): harden a new factory server (Debian / Ubuntu) and tell the PC about a login it does not expect.
+"""#5335 (server move, #5303): harden a new factory server (Debian / Ubuntu) and tell the owner about a login it does not expect.
 
 On the server, as root (the factory user is in no admin group), with the factory's checkout:
     python3 -B ~factory/factory/a/tools/move/harden.py --user factory --check      dry run: changes nothing, prints what a run would do
@@ -36,7 +36,7 @@ BACKUP = "etc/factory-harden/20auto-upgrades.before"
 GUARDED = {"passwordauthentication": ("no",), "kbdinteractiveauthentication": ("no",), "challengeresponseauthentication": ("no",),
            # what a Match block may set: nothing here lets a password in
            "permitrootlogin": ("no", "prohibit-password", "without-password", "forced-commands-only")}
-FAILS = 5                # the watch runs every minute: this many failures in a row are told to the PC
+FAILS = 5                # the watch runs every minute: this many failures in a row are told to the owner
 AGAIN_S = 24 * 3600      # the same stranger is told once a day, not at every knock
 CMD_S = 600
 # only at the start of sshd's own message (short-unix: time host ident[pid]:): a user name a stranger types is logged inside it
@@ -83,7 +83,7 @@ class Hardening:
 
     def read(self, rel):
         try: return (self.root / rel).read_text(encoding="utf-8")
-        except FileNotFoundError: return None
+        except (FileNotFoundError, NotADirectoryError): return None      # a home of /dev/null holds no files (#5260)
 
     def write(self, rel, text):
         p = self.root / rel; p.parent.mkdir(parents=True, exist_ok=True)
@@ -108,7 +108,7 @@ class Hardening:
             except (ValueError, AttributeError, OSError): return False
         out = []
         if not has(".claude/settings.json", "agentPushNotifEnabled"):
-            out.append("on the PC run `python3 tools/owner_scripts/5514_claude_user.py` (it turns the phone push on here)")
+            out.append("on the PC run `python tools/owner_scripts/5514_claude_user.py` (it turns the phone push on here)")
         if not has(".claude.json", "remoteDialogSeen"):
             out.append(f"as {self.user} on the server run `claude`, type /remote-control and answer yes")
         return out
@@ -197,7 +197,9 @@ class Hardening:
             new = [l for l in have if l not in known and l.split()[0] in admins and l.split()[1] in trusted]
             undo = f"sudo sed -i '{len(known) + 1},$d' /{EXPECTED}"      # the added lines are the last ones
             for l in have:
-                if l not in known and l not in new: print("NOTE unexpected SSH key in authorized_keys of {}: {}".format(*l.split()))
+                if l not in known and l not in new:
+                    print("NOTE unexpected SSH key in authorized_keys of {}: {}. ".format(*l.split())
+                          + f"Next: check the key; if it is right, delete /{EXPECTED} and run this again (else its login raises the alarm)")
         if text is None or new:
             self.file(EXPECTED, "".join(f"{l}\n" for l in known + new), "expected logins: " + ", ".join(new), undo)
 
@@ -245,8 +247,8 @@ def send(text, cfg=None, runs=None, phone=_phone, card=_card):
     me, all_ = link.machines(link.load_cfg() if cfg is None else cfg)
     other = "pc" if "pc" in all_ and me != "pc" else next((n for n in all_ if n != me), "")
     if other:
-        mid = "m" + hashlib.sha256(text.encode()).hexdigest()[:16]
-        mark = runs / "link" / "alarmed" / mid      # one copy for the PC, not one per retry
+        mark = runs / "link" / "alarmed" / ("m" + hashlib.sha256(text.encode()).hexdigest()[:16])      # one copy for the PC, not one per retry
+        mid = f"m{os.urandom(8).hex()}"      # a new id each time: the PC drops an id it saw in the last 30 days (#5260)
         try:
             if not (mark.exists() and time.time() - mark.stat().st_mtime < AGAIN_S):
                 link.put({"id": mid, "origin": me, "dest": other, "at": time.time(), "from": "watchdog", "to": "orchestrator",
@@ -294,7 +296,7 @@ def watch(run=_run, send=send, expected=Path("/") / EXPECTED, state=None, now=No
             if not (method == "publickey" and key and f"{user} {key}" in known) and who not in told:
                 how = f"{method}, key {key}" if key else method
                 if not send(f"NEEDS YOU (#5335): a login the server does not expect: user {user} from {ip} ({how}). "
-                            f"Next: ask the owner if it was them; if not, cut the server off and remove that key or account. (login #{int(at)})"):
+                            f"Next: if this was not you, cut the server off and remove that key or account. (login #{int(at)})"):
                     print("the alarm could not be sent"); code, read = 1, since; break      # all is read again; `told` skips the sent ones
                 told[who] = now
         read = max(read, min(at, now))
@@ -322,7 +324,8 @@ def main(argv, run=_run, root="/", euid=None):
     if not h.changed: print("nothing to change")
     code = 0
     if not h.root_keys:
-        print("MISSING root has no SSH key in authorized_keys: root access over SSH would not exist (root gets in by key only)"); code = 1
+        print("MISSING root has no SSH key in authorized_keys: root access over SSH would not exist (root gets in by key only). "
+              f"Next: add root's key, delete /{EXPECTED} and run this again (else root's login raises the alarm)"); code = 1
     for m in h.push_missing(): print(f"MISSING the login alarm cannot reach the owner's phone while the PC is off: {m}"); code = 1
     return code
 
