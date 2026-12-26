@@ -602,6 +602,15 @@
    "note": "retired (#5667): neither cloud-trigger secret is in the repo secret list, nothing to delete; the file stays"
   },
   {
+   "id": "3382",
+   "file": "3382_clear_dead_runs.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "delete",
+   "added": "2026-12-19T09:00:00Z",
+   "note": "removes dead files in the runner's .runs folder on his PC (zip backup first, --restore); agents only run --check"
+  },
+  {
    "id": "4788",
    "file": "4788_keep_line.py",
    "status": "done",
