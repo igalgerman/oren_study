@@ -1,6 +1,7 @@
 """#4587 (round 7): the steps the 24 Dec logs named. orphan_tick read every open PR's heavy fields to find the one PR of a runless issue, and that issue's comments again;
 a loop longer than the 300 s reuse re-read unchanged PRs inside the same pass; disk_tick walked the worktrees with no time bound.
 Run: python3 tools/runner/test_4587_main_loop.py"""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg   # #5832: no added projects
 import json, os, sys, tempfile, time
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
