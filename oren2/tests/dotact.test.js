@@ -22,8 +22,9 @@ function fakeD1() {
   const TESTSAVE = JSON.stringify({ v: 4, smoke: true, t: now, setT: 1, time: { [day]: 600 }, set: { lim: { daily: 30, bed: 0, today: { d: day, min: 45 } } } });
   kv.set(FAM, mk(PREV)); kv.set(TEST, TESTSAVE);
   const D = env.DB.db; D.exec('CREATE TABLE IF NOT EXISTS famsave(id TEXT PRIMARY KEY, data TEXT, updated INTEGER)');
-  const get = id => { const r = D.prepare('SELECT data FROM famsave WHERE id=?').get(id); return r ? r.data : kv.get(id); };
-  const put = (id, v) => D.prepare('INSERT INTO famsave(id,data,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').run(id, v, Date.now());
+  const T = id => id === FAM ? 'famsave' : 'saves';   // #6143 the TEST save lives in saves, like the TEST page's
+  const get = id => { let r = null; try { r = D.prepare('SELECT data FROM ' + T(id) + ' WHERE id=?').get(id); } catch (e) {} return r ? r.data : kv.get(id); };
+  const put = (id, v) => D.prepare('INSERT INTO ' + T(id) + '(id,data,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').run(id, v, Date.now());
   const save = () => JSON.parse(get(FAM));
   const rows = () => { try { return D.prepare('SELECT method, route, ok FROM dot_audit ORDER BY id').all(); } catch (e) { return []; } };
   const act = async (body, o = {}) => { const h = { 'content-type': 'application/json' }; const k = 'key' in o ? o.key : DK; if (k) h.authorization = 'Bearer ' + k; Object.assign(h, o.h || {});

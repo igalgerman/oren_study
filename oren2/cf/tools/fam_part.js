@@ -25,8 +25,9 @@ async function famOk(req,env){return !(await famEnforced(env))||!!(await famDev(
 /* The family save. Until the switch was first turned on (meta fam_enforce_at, written by the owner's script): saves stays the family save
    (old deployments still write there) and famsave follows it (a differing famsave is replaced; the history trigger keeps the replaced
    version). From then on famsave is the family save, also when the switch is turned off again. Switch off: writes go to saves, then famsave;
-   switch on: famsave only. */
-async function famRead(env,enf,fid=MCP_FAM){if(!env.DB)return kvGet(env,fid);await famInit(env);
+   switch on: famsave only.
+   #6143 any other id (the connector's TEST save) is not the family save: it stays in saves, where the TEST page reads and writes it (api below), whatever the switch says. */
+async function famRead(env,enf,fid=MCP_FAM){if(!env.DB||fid!==MCP_FAM)return kvGet(env,fid);await famInit(env);
  const r=await env.DB.prepare('SELECT data FROM famsave WHERE id=?').bind(fid).first(),cur=r?r.data:null;
  if(cur!=null&&(enf||await famEver(env)))return cur;
  const old=await kvGet(env,fid);if(old==null)return cur;
@@ -39,9 +40,9 @@ async function famWrite(env,t,enf,fid=MCP_FAM){if(!env.DB)return kvPut(env,fid,t
    was written, so no write lands on a version it has not seen. The table that famRead takes as the family save decides; the other one (switch off) only
    follows it, so a refused copy there does not fail a save that is stored. */
 async function famSwap(env,cur,t,enf,fid=MCP_FAM){if(!env.DB){await kvPut(env,fid,t);return true;}await famInit(env);
- const T=enf||await famEver(env)?'famsave':'saves',ins=x=>'INSERT INTO '+x+'(id,data,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated',now=Date.now();
+ const fam=fid===MCP_FAM,T=fam&&(enf||await famEver(env))?'famsave':'saves',ins=x=>'INSERT INTO '+x+'(id,data,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated',now=Date.now();
  if(!(await env.DB.prepare(ins(T)+' WHERE '+T+'.data IS ? RETURNING id').bind(fid,t,now,cur).first()))return false;
- if(!enf)try{await env.DB.prepare(ins(T==='saves'?'famsave':'saves')).bind(fid,t,now).run();}catch(e){}
+ if(fam&&!enf)try{await env.DB.prepare(ins(T==='saves'?'famsave':'saves')).bind(fid,t,now).run();}catch(e){}
  return true;}
 /* #1681 an old page (no per-field stamps ft) never replaces a copy that has them: its change stays on its device and is merged after it reloads */
 function famStale(o,cur){if(o.ft&&typeof o.ft==='object')return false;let c=null;try{c=JSON.parse(cur);}catch(e){}return !!(c&&c.ft&&typeof c.ft==='object');}
