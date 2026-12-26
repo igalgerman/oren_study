@@ -349,13 +349,13 @@ s = Beside(busy=True); st, al, _ = run(s, T0)
 check(("install", "1.1.0") in s.calls and st["owner-claude"]["result"].startswith("updated") and not al, f"a running session does not block a beside install {s.calls}")
 check(T.Sys("posix").beside({"tool": "claude"}) and not T.Sys("nt").beside({"tool": "claude"}) and not T.Sys("posix").beside({"tool": "codex", "codex_user": True}), "only Claude on Linux installs beside")
 
-# the real link switch, on a fake npm: the old files stay, the link moves, health fail -> link back, a process's version is never pruned
+# the real link switch from a native executable: fake npm rejects an occupied bin path with EEXIST
 if os.name != "nt":
     home = Path(tempfile.mkdtemp(prefix="beside-")); keep_home = os.environ.get("HOME"); os.environ["HOME"] = str(home)
     def program(path, v):
         path.parent.mkdir(parents=True, exist_ok=True); path.write_text(f"#!/bin/sh\necho {v}\n"); path.chmod(0o755)
-    old_prog = home / ".local" / "lib" / "claude-old"; program(old_prog, "1.0.0")
-    link = home / ".local" / "bin" / "claude"; link.parent.mkdir(parents=True); link.symlink_to(old_prog)
+    link = home / ".local" / "bin" / "claude"; program(link, "1.0.0")
+    old_prog = link.with_name("claude.old")
     root = home / ".local" / "share" / "factory-claude"
     class Npm(T.Sys):
         latest, broken, fail = "1.1.0", False, False
@@ -364,12 +364,18 @@ if os.name != "nt":
         def _run(self, i, argv, timeout=300):
             if argv[0] == "npm":
                 if self.fail: self.err = "npm error code ENOSPC"; return 1, ""
-                program(Path(argv[argv.index("--prefix") + 1]) / "bin" / "claude", "broken" if self.broken else argv[-1].rsplit("@", 1)[1]); return 0, ""
+                prefix = Path(argv[argv.index("--prefix") + 1]) if "--prefix" in argv else home / ".local"
+                dest = prefix / "bin" / "claude"
+                if dest.exists():
+                    self.err = "npm error code EEXIST"
+                    return 1, ""
+                program(dest, "broken" if self.broken else argv[-1].rsplit("@", 1)[1])
+                return 0, ""
             return super()._run(i, argv, timeout)
     ci = [{"name": "owner-claude", "tool": "claude"}]
     n = Npm("posix"); n.proc = home / "noproc"
     st, al, _ = run(n, T0, installs=ci)
-    check(st["owner-claude"]["result"].startswith("updated 1.0.0 -> 1.1.0") and os.readlink(link) == str(root / "1.1.0" / "bin" / "claude") and old_prog.exists() and not al, f"link moved, old files kept {st} {al}")
+    check(st["owner-claude"]["result"].startswith("updated 1.0.0 -> 1.1.0") and os.readlink(link) == str(root / "1.1.0" / "bin" / "claude") and old_prog.exists() and not al, f"updated over native Claude, old executable kept {st} {al}")
     # a running process uses 1.1.0: it survives two later updates; an unused older one is removed
     fake_proc = home / "proc" / "42"; fake_proc.mkdir(parents=True); (fake_proc / "exe").symlink_to(root / "1.1.0" / "bin" / "claude")
     n.proc = home / "proc"
