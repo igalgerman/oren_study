@@ -20,7 +20,7 @@ All of them already work for a human in the parent panel; the MCP server (#674) 
 | 8 | Kid-skip allowance (off / 3 a day / all) | `pday.js` (#616, #634) | `set.skip` | panel only | set again |
 | 9 | Break length, topic suggestion threshold, meal times, which health prompts are on | `health.js` `set.hl` (#1725) | `set.hl` | panel only | set again |
 | 10 | Answer to the game's "lock / don't lock / nudge" question | `health.js` `H.lqAnswer` (#1727), `parentpush_part.js` | `set.lq.q[].a` | phone notification, panel | one-shot (the answer is final) |
-| 11 | Parent notifications on/off | `parentpush_part.js` | KV `pp:<hash>` | panel | unsub |
+| 11 | Parent notifications on/off | `parentpush_part.js` | KV `pp:<hash>` (the waiting request: D1 meta `ppreq:<hash>`) | panel | unsub |
 | 12 | Read tools: day summary, play log, progress | `mcp_part.js`, `/api/log/*`, Dot read key (#2091) | read only | MCP, Dot (read routes) | n/a |
 
 Transport facts every new action inherits (do not rebuild): settings are newer-wins by `setT`; `pc` is a list joined by id (a command is never lost, an `undo` calls it off); the kid's play device alone applies commands (#617, `O.kidDev`); MCP writes are rate-limited (60/h per token), appended to `set.mcpLog` (newest 30) and shown in the parent panel; MCP has no delete tool.

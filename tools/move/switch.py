@@ -364,6 +364,7 @@ class Side:
         try:      # the lane numbers only: the rest of the settings stays on its machine
             cfg = localcfg.load(self.io.conf_dir)
             files["lanes.toml"] = "".join(f"{k} = {cfg[k]}\n" for k in ("local_lanes", "remote_lanes", "express_lanes", "max_core", "governor_target") if k in cfg)
+            files["show_sessions.json"] = json.dumps(cfg.get("show_sessions", ["inspector"]))      # #5303: which sessions sound on the PC
         except (OSError, ValueError): pass
         files["cloud.json"] = side("cloud.json", lambda: self.io.cli("remote.py", "cloud"))
         asked = side("questions.json", lambda: self.io.cli("owner_q.py", "open"))

@@ -474,7 +474,7 @@ function round(lv,back,sc){hush();const save=O.save,d=E2.day();let P,steps,id;co
 /* ---------- songs ---------- */
 /* one action: the song he has sung the least (a newly opened song first) */
 function songs(back){hush();const list=E2.openSongs(O.save);if(!list.length){he('עוֹד אֵין שִׁיר. קֹדֶם לוֹמְדִים מִלִּים!');const s=$('#sTal');if(s)s.innerHTML='';if(back)back();return;}const g=E2.st(O.save).g;const min=Math.min(...list.map(x=>g[x.th]|0));return sing(list.find(x=>(g[x.th]|0)===min),back);}
-function sing(song,back){hush();O.setScreen('sTal','sea',back);T.hudT('אַנְגְּלִית: '+song.he);O.sayNow='הקשב ושיר איתי';const s=$('#sTal');s.innerHTML='';
+function sing(song,back){hush();O.setScreen('sTal','sea',back);T.hudT('אַנְגְּלִית: '+song.he);O.sayNow='הַקְשֵׁב וְשִׁיר אִתִּי';const s=$('#sTal');s.innerHTML='';
   const wrap=h('div','tq e2');s.appendChild(wrap);
   const card=h('div','prq tqc e2song',`<div class="e2head">${song.he}</div><div class="e2q">הַקְשֵׁב וְשִׁיר אִתִּי</div>${song.l.map(l=>`<div class="e2line">${wordsHTML(l)}</div>`).join('')}`);wrap.appendChild(card);
   const row=h('div','chs');const go=h('button','chb e2go',ICON.play+'<span>שָׁרִים יַחַד</span>');row.appendChild(go);wrap.appendChild(row);

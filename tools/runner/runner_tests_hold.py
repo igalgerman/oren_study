@@ -29,18 +29,30 @@ def ci_queue(repo):
     return f"{count('queued')} queued, {count('in_progress')} running"
 
 def held_tests(n, info):
-    """True while issue n waits for the test checks of the same PR head. Checks finished, head moved or PR gone -> the hold is dropped (the pass starts the
-    review). Unreadable = stays held (nothing is reviewed on unknown-green tests). After TESTS_HOLD_ALARM_S one alarm with the length of the CI queue."""
+    """True while issue n waits for the test checks of the same PR head. A finished check set, a known new head or a confirmed closed PR releases the hold.
+    An incomplete lookup keeps the hold and its alarm clock. After TESTS_HOLD_ALARM_S one alarm gives the length of the CI queue."""
     R = _R()
     f = R._resume_file(n, "tests_hold")
     try: h = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError): return False
-    if not info or info.get("sha") != h.get("sha"): f.unlink(missing_ok=True); return False
+    sha = (info or {}).get("sha")
+    if sha and h.get("sha") and sha != h["sha"]: f.unlink(missing_ok=True); return False
     if R.time.time() - h.get("checked", 0) < TESTS_HOLD_RECHECK_S: return True
     repo = h.get("repo") or R.cur_repo()
     try:
-        rc, out = R.pr_rest.view(h["pr"], repo, ["statusCheckRollup"], lambda c: R.gh(*c[1:]))
-        if not rc and (out or "").strip() and not R.precheck.tests_pending(json.loads(out)): f.unlink(missing_ok=True); return False
+        fields = ["state", "isDraft"]
+        if sha: fields += ["headRefOid", "statusCheckRollup"]
+        rc, out = R.pr_rest.view(h["pr"], repo, fields, lambda c: R.gh(*c[1:]))
+        if not rc:
+            pr = json.loads(out)
+            if pr.get("state") in ("CLOSED", "MERGED") or pr.get("isDraft"):
+                f.unlink(missing_ok=True)
+                return False
+            if sha and pr.get("headRefOid") == sha and isinstance(pr.get("statusCheckRollup"), list):
+                if not R.precheck.tests_pending(pr):
+                    f.unlink(missing_ok=True)
+                    return False
+                h["sha"] = sha
     except Exception as e: R.log_line(f"#{n}: checks of held PR #{h.get('pr')} not read (#5544): {type(e).__name__}: {e}")
     h["checked"] = R.time.time()
     waited = h["checked"] - h.get("since", h["checked"])
