@@ -21,12 +21,12 @@ RESTART_EVENTS = ("start", "resolve", "retry")
 FINISH_KEEP_S = 86400    # a finish record older than this no longer hides anything
 CLOSED_TRUST_S = 3600    # the cached closed list may hide work while the cache is this young (it is only read, never fetched here)
 
-def _src(runs, name, now, key="ts", max_age=STALE_S):
+def _src(runs, name, now, key="ts", max_age=STALE_S, d=None):
     """-> data when fresh, else None. Freshness = the file's own timestamp field `key` (epoch s); most usage.json / governor.json
-    files carry no epoch field, so then the file's modified time is used (that is intended)."""
+    files carry no epoch field, so then the file's modified time is used (that is intended). `d` = the file's data when the caller already read it (#5696)."""
     p = Path(runs) / name
     try:
-        d = json.loads(p.read_text(encoding="utf-8"))
+        if d is None: d = json.loads(p.read_text(encoding="utf-8"))
         if not isinstance(d, dict): return None
         at = d.get(key)
         if not isinstance(at, (int, float)): at = p.stat().st_mtime
@@ -346,15 +346,16 @@ def _still_on(gh, windows, ow):
     said_done = {r.get("issue") for r in (ow or {}).get("panel_rows") or [] if isinstance(r, dict) and r.get("reported_done")}
     return {int(m[1]) for m in on if m} - said_done
 
-def _finished(runs, now, windows=None):
+def _finished(runs, now, windows, raw, events):
     """#2786: issue numbers whose work is over, from local files only. (a) closed in the cached GitHub list (cache younger than CLOSED_TRUST_S);
     (b) the runner's own `merged` / `ended` record in stats.jsonl with no later restart: not when a lock was taken after it, and not when a
-    GitHub read made AFTER it still shows an open PR for the issue. #5090: never an issue of _still_on (live owner-task terminal, open lane/<n>-* PR) unless it reported done."""
-    raw = _raw(runs, "gh_cache.json") or {}
+    GitHub read made AFTER it still shows an open PR for the issue. #5090: never an issue of _still_on (live owner-task terminal, open lane/<n>-* PR) unless it reported done.
+    raw = gh_cache.json however old, events = _events(): build() reads each file once (#5696)."""
+    raw = raw or {}
     ts = raw.get("ts") if isinstance(raw.get("ts"), (int, float)) else 0
     by_num = lambda k: {i.get("number") for i in raw.get(k) or [] if isinstance(i, dict)}
     out = by_num("closed") - by_num("open") if now - ts <= CLOSED_TRUST_S else set()
-    events = [e for e in _jsonl(Path(runs) / "stats.jsonl") if isinstance(e.get("ts"), (int, float)) and isinstance(e.get("issue"), int)
+    events = [e for e in events or [] if isinstance(e.get("issue"), int)
               and e.get("event") in FINISH_EVENTS + RESTART_EVENTS and now - e["ts"] <= FINISH_KEEP_S]
     done = {}
     for e in sorted(events, key=lambda e: e["ts"]):
@@ -434,21 +435,18 @@ def _runner_only(ev, gh_issues, floor):
             out.append(e["ts"]); known.append((e["issue"], e["ts"]))
     return out
 
-def _today(runs, gh_merged, now, gh_issues=(), floor=None):
+def _events(runs):
+    """The events of stats.jsonl that carry a time; None when the file is missing or unreadable. build() reads it ONCE (5 MB, #5696)."""
+    try: text = (Path(runs) / "stats.jsonl").read_text(encoding="utf-8")
+    except (OSError, ValueError): return None
+    return [e for e in _json_lines(text) if isinstance(e.get("ts"), (int, float))]
+
+def _today(ev, gh_merged, now, gh_issues=(), floor=None):
     """#1233: {merged, started, blocked, tests_failed}, each [today, yesterday] by ISRAEL calendar day. gh_merged = {PR key: merge time} of the gh cache
-    (None when it is stale); #2786: stats.jsonl `merged` events add the PRs that fell out of the cache's last-100 list. The rest from stats.jsonl (None
-    when the file is missing)."""
+    (None when it is stale); #2786: stats.jsonl `merged` events add the PRs that fell out of the cache's last-100 list. The rest from stats.jsonl
+    (`ev` = _events(); None when the file is missing)."""
     t0, y0 = _midnight(now), _midnight(now, 1)
     pair = lambda ts: [sum(1 for t in ts if t0 <= t <= now), sum(1 for t in ts if y0 <= t < t0)]
-    ev = None
-    try:
-        ev = []
-        for line in (Path(runs) / "stats.jsonl").read_text(encoding="utf-8").splitlines():
-            try:
-                e = json.loads(line)
-                if isinstance(e, dict) and isinstance(e.get("ts"), (int, float)): ev.append(e)
-            except ValueError: pass
-    except Exception: ev = None
     of = lambda name: None if ev is None else pair([e["ts"] for e in ev if e.get("event") == name])
     merged = None
     if gh_merged is not None:
@@ -806,16 +804,18 @@ def _config_table():
         return localcfg.load_file(os.environ.get("OREN_CREDIT_CONFIG") or localcfg.CONFIG)
     except Exception: return {}
 
-def _jsonl(p):
+def _json_lines(text):
     out = []
-    try:
-        for line in Path(p).read_text(encoding="utf-8").splitlines():
-            try:
-                e = json.loads(line)
-                if isinstance(e, dict): out.append(e)
-            except ValueError: pass
-    except OSError: pass
+    for line in text.splitlines():
+        try:
+            e = json.loads(line)
+            if isinstance(e, dict): out.append(e)
+        except ValueError: pass
     return out
+
+def _jsonl(p):
+    try: return _json_lines(Path(p).read_text(encoding="utf-8"))
+    except OSError: return []
 
 def _credit_spend(runs):
     """(reviews done, [(epoch, usd)]) from the lane's ledger (#1460) and #1352's call log: local estimates only."""
@@ -958,9 +958,9 @@ def _lane_line(runs, now):
     if r.get("unknown") or at is None or now - at > LANE_LINE_FRESH_S: return "stale", at
     return "ok", r
 
-def _last_at(runs, name, key="at"):
-    """The time a local source was last written, however old (for 'unknown since <time>'); None when there is no file."""
-    d = _raw(runs, name)
+def _last_at(runs, name, key="at", d=None):
+    """The time a local source was last written, however old (for 'unknown since <time>'); None when there is no file. `d` = its data when already read (#5696)."""
+    d = _raw(runs, name) if d is None else d
     at = (d or {}).get(key)
     if isinstance(at, (int, float)) and not isinstance(at, bool): return at
     try: return (Path(runs) / name).stat().st_mtime
@@ -1400,7 +1400,8 @@ def _hebrew_titles(gh):
 
 def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles=None, prev_done=None, todos=None):
     now = time.time() if now is None else now
-    gh = _hebrew_titles(_src(runs, "gh_cache.json", now, max_age=LOOP_STALE_S))
+    gh_raw, events = _raw(runs, "gh_cache.json"), _events(runs)      # #5696: the two big files, read once per build; gh = the cache while it is fresh, gh_raw = however old
+    gh = None if gh_raw is None else _hebrew_titles(_src(runs, "gh_cache.json", now, max_age=LOOP_STALE_S, d=gh_raw))
     reg = _registry(); base = _base_url(reg)
     prs = merged = gh_merged = open_prs = issues_closed = None
     if gh is not None:
@@ -1417,7 +1418,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
         open_prs = total(gh, len(prs)) + total(game, sum(1 for p in game.get("prs") or [] if str(p.get("state", "")).upper() == "OPEN"))
         # #2786: "no merge for N min" is judged only on time we have data for: up to the GitHub read, or since a newer merge the runner recorded
         read = gh["ts"] if isinstance(gh.get("ts"), (int, float)) else now
-        local = max((e["ts"] for e in _jsonl(Path(runs) / "stats.jsonl") if e.get("event") == "merged" and isinstance(e.get("ts"), (int, float)) and e["ts"] <= now), default=None)
+        local = max((e["ts"] for e in events or [] if e.get("event") == "merged" and e["ts"] <= now), default=None)
         ages = [a for a in (read - ts[-1] if ts else None, None if local is None else now - local) if a is not None]
         merged = {"last_age_s": max(0, int(min(ages))) if ages else None,
                   "last24": sum(1 for t in ts if now - 86400 <= t <= now), "prev24": _prev(ts, now)}
@@ -1446,7 +1447,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     lanes = _lanes(runs, now, alive, windows)
     work = _working(gh)    # #2645: every working lane (local and cloud) is in the ONE list; the header, Running now and Agents all read it
     if work: lanes = {"issues": sorted(set((lanes or {}).get("issues") or []) | set(work))}
-    done = _finished(runs, now, windows)    # #2786: a held lock or an old label never keeps finished work on the board
+    done = _finished(runs, now, windows, gh_raw, events)    # #2786: a held lock or an old label never keeps finished work on the board
     if lanes is not None: lanes = {"issues": [n for n in lanes["issues"] if n not in done]}
     counted = set()
     ll_mode, ll = _lane_line(runs, now)    # #3397: the lane line's own count wins: the working lanes are the ones it counted (the 10 Dec board said 2 where the lane line said 0)
@@ -1455,7 +1456,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
         held = {n for n in _locked(runs, alive) | _windowed(windows) if n not in done}
         counted = {n for n in ll.get("labels") or [] if isinstance(n, int) and not isinstance(n, bool)}
         lanes = {"issues": sorted(counted | held)}
-    gh_at = (_raw(runs, "gh_cache.json") or {}).get("ts")
+    gh_at = (gh_raw or {}).get("ts")
     gh_at = int(gh_at) if isinstance(gh_at, (int, float)) else None
     running = _running(lanes, gh, base, (gh or {}).get("prs"), reg)
     ow = _src(runs, "owner_task.json", now, "at", LOOP_STALE_S)    # #2654: the owner workers (owner_task.py); ONE warning when the week projection goes over the line
@@ -1493,7 +1494,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     yours = part_of if wk is None else yours_now(wk, part_of, asked_issues(ny, base))
     est_note = " (ספירה לפי הנתיבים והמנעולים: שורת הנתיבים לא התעדכנה)" if working_est else ""
     areas, area_done = _areas(runs, gh, yours, now, prev_done)
-    today = _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh))
+    today = _today(events, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh))
     deploys = _deploys(gh)    # #3725: from the GitHub cache the watchdog already reads
     dep = max(deploys, key=lambda e: e["ts"], default=None)
     dep_ok = max((e for e in deploys if e["ok"]), key=lambda e: e["ts"], default=None)
@@ -1501,7 +1502,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     health = _health(runs, now, {"why_no": why_no, "part_of": part_of, "dep": dep, "dep_ok": dep_ok, "counts": counts, "work": wk, "plan": plan, "gh": gh, "ci": ci, "ci_state": None if ci is None else _ci_state(ci), "usage": u, "reg": reg}, prev_health)
     tiles = _tiles(runs, now, {"why_no": why_no, "est_note": est_note, "part_of": part_of, "dep": dep, "insp": insp, "waiting": waiting, "counts": counts, "work": wk, "plan": plan, "at_working": at_working, "at_gov": at_gov, "at_ready": at_ready,
                                "at_ready_last": at_ready if at_ready is not None else _last_at(runs, "queue.json") or _last_at(runs, "working.json"),
-                               "today": today, "merged": merged, "gh": gh, "gh_at": gh_at, "gh_last": _last_at(runs, "gh_cache.json", "ts"),
+                               "today": today, "merged": merged, "gh": gh, "gh_at": gh_at, "gh_last": _last_at(runs, "gh_cache.json", "ts", gh_raw),
                                "health": health, "health_at": int(now), "usage": u, "at_usage": int(ra) if ra is not None else _last_at(runs, "usage.json")})
     tiles = carry_last(tiles, prev_tiles)   # #3602: the last known value of a tile that is unknown now
     for r in running or []:

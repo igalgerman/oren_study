@@ -470,12 +470,13 @@ def _gql_last(f):
     try: return json.loads(Path(f).read_text(encoding="utf-8")).get("at", 0)
     except (OSError, ValueError): return 0
 
-def gql_alarm(now=None, limit=GQL_ALARM_PER_H, tell=None, state=None, every_s=3600):
+def gql_alarm(now=None, limit=GQL_ALARM_PER_H, tell=None, state=None, every_s=3600, calls=None):
     """#2291: GraphQL calls of the last hour above `limit` -> ONE alarm (console + push through alerts.raise_alarm) naming the top caller, then silent for
-    `every_s`. Returns the alarm text, or '' (below the limit, or already told this hour). `tell(text)` is injectable (tests)."""
+    `every_s`. Returns the alarm text, or '' (below the limit, or already told this hour). `tell(text)` is injectable (tests).
+    `calls` = _calls() when the caller has just parsed the log (#5696)."""
     now = time.time() if now is None else now
     by = {}
-    for t, _w, caller, ep in _calls():
+    for t, _w, caller, ep in _calls() if calls is None else calls:
         if now - 3600 <= t <= now + 1 and _is_graphql(ep): by[caller] = by.get(caller, 0) + 1
     n = sum(by.values())
     if n <= limit: return ""
@@ -1678,8 +1679,9 @@ def _send(cmd, raw, now, sleep, alt, who):
     if len(cmd) > 2 and cmd[1] == "pr" and not is_write(cmd): note_pr_miss(cmd, caller, now)   # #1248
     ok, why = read_allowed(cmd, who, now)                        # #1104: budget guard (slow < 40%, only merger/canary < 20%)
     if not ok: return 1, why
-    counted, saved = _parse_calls()
-    if budget.log_line(counted, now, saved=saved): gql_alarm(now)   # #2291 (once per 5 min); #1104: one rate-log line per 5 min (#1102: 304 answers apart)
+    if budget.log_due(now):                                      # #1104: one rate-log line per 5 min; #5696: the whole call log is parsed only for it
+        counted, saved = _parse_calls()
+        if budget.log_line(counted, now, saved=saved): gql_alarm(now, calls=counted)   # #2291; #1102: 304 answers apart
     plan = cond_plan(cmd) if cmd[1:3] != ["api", "rate_limit"] else None   # #1102: a plain REST read is a conditional request
     tries = 1 if tick_cap() or not waiting_allowed() else TRIES
     rc, out = 1, ""

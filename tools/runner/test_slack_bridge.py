@@ -548,6 +548,40 @@ c = B.load_conf(home); assert c and c.owner_id == OWNER and c.channel == "C0CP3K
 (home / "slack" / "roy_id").write_text(ROY + "\n"); assert B.load_conf(home).roy_id == ROY and B.load_conf(Path(tempfile.mkdtemp())) is None
 assert "secretsecret" not in repr(c) and "secretsecret" not in str(c), "a token never shows in repr/str/log"
 
+# ---------- #5696: Slack not set up on this machine: the watchdog step stops before any file walk or git log, and health.py --text says so ----------
+import time, watchdog as WD, slack_io as SIO5696, health as H5696
+def slack_step(private_home, cfg):
+    """One real watchdog slack_bridge_tick. -> [what it touched]."""
+    did, keep = [], (os.environ.get("OREN_HOME"), WD.R.CFG.get("slack"), WD.importlib.reload, WD.subprocess.run, B.other_files, B.own_files, SIO5696.read_beat, SIO5696.start)
+    os.environ["OREN_HOME"] = str(private_home); WD.R.CFG["slack"] = cfg; WD._slack["last"] = 0.0
+    WD.importlib.reload = lambda m: m      # the fakes below stay in place
+    WD.subprocess.run = lambda cmd, **k: did.append(" ".join(cmd[3:5])) or subprocess.CompletedProcess(cmd, 0, "", "")
+    B.other_files = lambda root: did.append("other_files") or ["tools/runner/runner.py"]; B.own_files = lambda root: did.append("own_files") or ["tools/runner/slack_io.py"]
+    SIO5696.read_beat = lambda: {"beat": time.time(), "started": time.time(), "connected": True, "last_frame": time.time()}; SIO5696.start = lambda: did.append("start") or 0
+    try: WD.slack_bridge_tick()
+    finally:
+        old_home, old_cfg, WD.importlib.reload, WD.subprocess.run, B.other_files, B.own_files, SIO5696.read_beat, SIO5696.start = keep
+        if old_home is None: os.environ.pop("OREN_HOME", None)
+        else: os.environ["OREN_HOME"] = old_home
+        if old_cfg is None: WD.R.CFG.pop("slack", None)
+        else: WD.R.CFG["slack"] = old_cfg
+    return did
+empty5696, watch5696 = Path(tempfile.mkdtemp()), WD.R.RUNS / "slack_bridge_watch.json"
+watch5696.parent.mkdir(parents=True, exist_ok=True); watch5696.write_text(json.dumps({"down": 1.0, "down_alarmed": True}), encoding="utf-8")
+assert slack_step(empty5696, {}) == [], "no tokens: no file walk, no git log, no start"
+assert json.loads(watch5696.read_text(encoding="utf-8")) == {}, "an old 'bridge down' note does not stay behind"
+assert slack_step(home, {"enabled": False}) == [], "switched off in the config: the same"
+assert slack_step(home, {}) == ["own_files", "log -1", "other_files", "log -1"], "set up: the step checks the bridge's code as before"
+def slack_line(private_home, conf):
+    old = os.environ.get("OREN_HOME"); os.environ["OREN_HOME"] = str(private_home)
+    try: return [l for l in H5696.text(tempfile.mkdtemp(), conf).splitlines() if "Slack" in l]
+    finally:
+        if old is None: os.environ.pop("OREN_HOME", None)
+        else: os.environ["OREN_HOME"] = old
+assert len(slack_line(empty5696, {})) == 1 and "off on this machine" in slack_line(empty5696, {})[0], slack_line(empty5696, {})
+assert len(slack_line(home, {"slack": {"enabled": False}})) == 1 and slack_line(home, {}) == [], "there when off, absent when on"
+print("ok #5696 Slack off")
+
 # ---------- owner setup script (#1486, #1673) ----------
 spec = importlib.util.spec_from_file_location("setup1831", HERE.parent / "owner_scripts" / "1831_slack_bridge_setup.py")
 S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)

@@ -1,9 +1,9 @@
-"""Owner dashboard (#142, v2 #169): the answer first (on track or not, when it will be finished), details folded below. On demand, always fresh.
-Usage: python3 tools/runner/dashboard.py          write .runs/dashboard.html and open it in the browser
-       python3 tools/runner/dashboard.py --text   the same numbers as plain text (for a terminal / the orchestrator)
+"""Factory numbers as plain text (#142, #169), on demand, always fresh; `gather()` is also the model the journal's forecast reads (console_now.build_model).
+The HTML page is gone (#5696): the owner reads the console and the panel.
+Usage: python3 tools/runner/dashboard.py --text   the numbers as plain text (for a terminal / the orchestrator)
 Every number is measured from GitHub (issues, PRs) or the runner's own records (.runs/stats.jsonl, runner.log);
 estimates are marked with ≈ and show a range and what they are based on."""
-import calendar, html, json, re, shutil, subprocess, sys, time, webbrowser
+import calendar, json, re, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -21,7 +21,6 @@ import usage_entities as UE   # #708: usage per entity
 import tester as TS         # #618: bugs found by the tester vs by the owner
 import doublework as DW     # #843: double work count
 
-OUT = R.RUNS / "dashboard.html"
 STATES = [("running", "Running"), ("ready", "Can start now"), ("waiting", "Waits for another task"), ("needs_you", "Waits for you"), ("later", "Later")]   # #5344: the only five; they add up to the task total
 STEP = {"start": "building", "worker_done": "in review", "review_fix": "fixing review notes", "fix_done": "in review",
         "review_pass": "merging (CI)", "resolve": "resolving a conflict", "merged": "deploying"}
@@ -76,7 +75,7 @@ def forecast(open_n, closed_ts, opened_ts, now, history_h):
             "gross": [open_n / x for x in sorted(gross, reverse=True)] if gross else None}
 
 def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset(), owner_state=None, usage_hist=()):
-    """Pure: everything the page and the text show. issues/prs as gh JSON (labels as names), events from stats.jsonl,
+    """Pure: everything the text and the forecast show. issues/prs as gh JSON (labels as names), events from stats.jsonl,
     cloud = rows of remote.cloud() (#136), qnums = issue numbers with an open owner question (#280)."""
     every = [i for i in issues if i["state"] == "OPEN"]
     open_nums = {i["number"] for i in every}
@@ -103,23 +102,6 @@ def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset(), ow
     merged = [epoch(p.get("mergedAt")) for p in prs if p.get("mergedAt") and not is_can(p)]
     first = min([c for c in created.values() if c] + [now])
     history_h = (now - first) / 3600
-    # local days (the PC runs on Israel time): from the first issue's day, at most the last 14
-    ndays = max(1, min(14, int((now - first) // 86400) + 2))
-    days = []
-    for k in range(ndays - 1, -1, -1):
-        lt = time.localtime(now - k * 86400)
-        start = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, 0, 0, -1)); end = min(start + 86400, now)
-        days.append({"label": time.strftime("%d %b", lt),
-                     "opened": sum(1 for c in created.values() if c and start <= c < end),
-                     "closed": sum(1 for c in closed_at.values() if c and start <= c < end),
-                     "open_end": sum(1 for n, c in created.items() if (c or 0) < end and not (closed_at.get(n) and closed_at[n] < end))})
-    hours = []
-    for k in range(23, -1, -1):
-        h0 = (now // 3600 - k) * 3600
-        hours.append({"label": time.strftime("%H", time.localtime(h0)),
-                      "opened": sum(1 for c in created.values() if c and h0 <= c < h0 + 3600),
-                      "closed": sum(1 for c in closed_at.values() if c and h0 <= c < h0 + 3600),
-                      "open_end": sum(1 for n, c in created.items() if (c or 0) < min(h0 + 3600, now) and not (closed_at.get(n) and closed_at[n] < min(h0 + 3600, now)))})
     # how the work really gets done (24 h, the runner's own records)
     ev24 = [e for e in events if e.get("ts", 0) > now - 86400]
     ev_nc = [e for e in events if e.get("issue") not in can]   # #538: canaries apart
@@ -145,8 +127,6 @@ def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset(), ow
     wait_n = {c["n"] for c in cloud if not RM.busy(c)}                 # #277: waiting for a core slot: listed, no busy lane
     cloud_n = {i["number"] for i in op if "cloud" in i["labels"] and i["number"] not in done_n | wait_n} | {c["n"] for c in cloud if c["n"] in open_nums and RM.busy(c)}   # #236: + remote runs
     running = [r for r in running if r["n"] not in cloud_n | wait_n]  # #136: cloud lanes have their own table
-    recent = sorted(((closed_at[i["number"]], i) for i in issues if i["state"] == "CLOSED" and closed_at.get(i["number"])),
-                    key=lambda x: -x[0])[:10]
     t = S.compute(events, now)["totals"]
     p0_closed = [closed_at[i["number"]] for i in issues if i["state"] == "CLOSED" and "P0" in i["labels"]]
     fc = forecast(len(op), list(closed_at.values()), list(created.values()), now, history_h)
@@ -157,7 +137,7 @@ def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset(), ow
         "closed_24h": sum(within(c, 24) for c in closed_at.values()), "closed_7d": sum(within(c, 168) for c in closed_at.values()),
         "closed_total": len(closed_at), "opened_24h": sum(within(c, 24) for c in created.values()),
         "merged_24h": sum(within(m, 24) for m in merged), "merged_7d": sum(within(m, 168) for m in merged),
-        "open_prs": sum(1 for p in prs if p.get("state") == "OPEN"), "days": days, "hours": hours, "history_h": history_h,
+        "open_prs": sum(1 for p in prs if p.get("state") == "OPEN"), "history_h": history_h,
         "avg_build": t["avg_build"], "avg_review": t["avg_review"], "avg_merge": t["avg_merge"],
         "last_deploy": max(deploys, key=lambda e: e["ts"]) if deploys else None,
         "fc": fc,
@@ -171,7 +151,6 @@ def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset(), ow
         "kpi": UM.kpi_line(UM.kpi([e for e in events if e.get("issue") not in can], list(usage_hist), now)),      # #4337: week points per merged PR
         "bug_sources": TS.bug_sources(issues),
         "double": DW.count_24h(R.RUNS, now),     # #843
-        "recent": [{"n": i["number"], "title": i["title"], "at": c, "open_s": c - (created[i["number"]] or c)} for c, i in recent],
     }
 
 def eta_plan(rows, running, t, fc, now, lanes=None):
@@ -270,11 +249,6 @@ def pc_line(d, now):
     if now - float(d.get("at", 0)) >= pcload.FRESH_S: return d["text"] + " (stale)"
     return d["text"] + (" · ALARM" if d.get("alarm") else "")
 
-def pc_div(t, e=html.escape):
-    """#293: the page's PC line, red when alarmed."""
-    if not t: return ""
-    return '<div class="sub"' + (' style="color:var(--bad)"' if "ALARM" in t else "") + f'>{e(t)}</div>'
-
 def text(m):
     s, tr, fc = m["by_state"], m["truth"], m["fc"]
     lines = [f"Open issues: {m['open']}  (P0 {m['by_prio']['P0']}, P1 {m['by_prio']['P1']}, P2 {m['by_prio']['P2']}, P3 {m['by_prio']['P3']}, no priority {m['by_prio']['-']})",
@@ -331,327 +305,6 @@ def text(m):
         h = int((m["now"] - (epoch(q.get("at")) or m["now"])) // 3600)
         lines.append(f"Needs you (question): {q['window']} {q['text'][:120]} {q['url']}" + (f" · waiting for owner {h}h" if h >= SK.AUTO_H else ""))   # #193, #280
     return "\n".join(lines)
-
-def _bars(rows, aria, every=1):
-    """Grouped bars: opened (slot 1) vs closed (slot 2) per row, inline SVG with hover titles."""
-    W, H, top, bot, left = 680, 200, 14, 28, 34
-    mx = max([1] + [max(d["opened"], d["closed"]) for d in rows])
-    step = (W - left) / len(rows); bw = min(28, max(3, (step - 6) / 2))
-    y = lambda v: top + (H - top - bot) * (1 - v / mx)
-    out = [f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="{aria}">']
-    for g in sorted({0, round(mx / 2), mx}):
-        out.append(f'<line x1="{left}" x2="{W}" y1="{y(g):.1f}" y2="{y(g):.1f}" class="grid"/><text x="{left - 6}" y="{y(g) + 4:.1f}" class="ax" text-anchor="end">{g}</text>')
-    for k, d in enumerate(rows):
-        x0 = left + k * step + (step - 2 * bw - 2) / 2
-        for j, key in enumerate(("opened", "closed")):
-            v = d[key]; x = x0 + j * (bw + 2); h = max(0, y(0) - y(v))
-            out.append(f'<rect x="{x:.1f}" y="{y(v):.1f}" width="{bw:.1f}" height="{h:.1f}" rx="2" class="s{j + 1}"><title>{d["label"]}: {v} {key}</title></rect>')
-        if (len(rows) - 1 - k) % every == 0:
-            out.append(f'<text x="{x0 + bw:.1f}" y="{H - 8}" class="ax" text-anchor="middle">{d["label"]}</text>')
-    return "".join(out) + "</svg>"
-
-def _line(days, aria="Open issues at the end of each day", every=2):
-    W, H, top, bot, left, right = 680, 170, 28, 28, 34, 40
-    vs = [d["open_end"] for d in days]; mx = max([1] + vs)
-    step = (W - left - right) / max(1, len(days) - 1)
-    pt = lambda k, v: (left + 5 + k * step, top + (H - top - bot) * (1 - v / mx))
-    path = " ".join(f"{'M' if k == 0 else 'L'}{pt(k, v)[0]:.1f},{pt(k, v)[1]:.1f}" for k, v in enumerate(vs))
-    out = [f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="{aria}">']
-    for g in sorted({0, round(mx / 2), mx}):
-        yy = pt(0, g)[1]; out.append(f'<line x1="{left}" x2="{W}" y1="{yy:.1f}" y2="{yy:.1f}" class="grid"/><text x="{left - 6}" y="{yy + 4:.1f}" class="ax" text-anchor="end">{g}</text>')
-    out.append(f'<path d="{path}" class="ln"/>')
-    for k, (d, v) in enumerate(zip(days, vs)):
-        x, yy = pt(k, v)
-        out.append(f'<circle cx="{x:.1f}" cy="{yy:.1f}" r="10" class="hit"><title>{d["label"]}: {v} open</title></circle><circle cx="{x:.1f}" cy="{yy:.1f}" r="4" class="dot"/>')
-        if len(days) <= 7 or (len(days) - 1 - k) % every == 0:
-            out.append(f'<text x="{x:.1f}" y="{H - 8}" class="ax" text-anchor="middle">{d["label"]}</text>')
-    out.append(f'<text x="{x:.1f}" y="{yy - 12:.1f}" class="lab" text-anchor="end">{vs[-1]} open now</text>')
-    return "".join(out) + "</svg>"
-
-CSS = """
-:root{--bg:#f4f5f7;--card:#fff;--fg:#191919;--sub:#666;--line:#e3e5e8;--s1:#257de0;--s2:#f47230;--bad:#dc3c3d;--good:#0aac23;--goodtx:#006c10;--warn:#fbb315;--est:#fff7e0}
-@media(prefers-color-scheme:dark){:root{--bg:#111;--card:#191919;--fg:#efefef;--sub:#9c9c9c;--line:#333;--s1:#338ced;--s2:#e76624;--goodtx:#53c556;--est:#2a2416}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.5 "Segoe UI",Arial,sans-serif}
-main{max-width:900px;margin:0 auto;padding:20px 16px 48px}
-h1{font-size:22px;margin:0}h2{font-size:18px;margin:0 0 6px}h3{font-size:15px;margin:16px 0 0}p{margin:6px 0}
-.sub{color:var(--sub);font-size:14px;font-weight:normal}a{color:var(--s1);text-decoration:none}a:hover{text-decoration:underline}
-.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;margin-top:12px}
-.verdict{border-left:6px solid var(--sub);padding:18px 20px}.verdict .head{font-size:28px;font-weight:600;line-height:1.2;margin:8px 0 4px}
-.verdict.ok{border-left-color:var(--good)}.verdict.slow,.verdict.you{border-left-color:var(--warn)}.verdict.bad{border-left-color:var(--bad)}
-.chip{display:inline-block;font-size:12px;font-weight:700;letter-spacing:.04em;border-radius:999px;padding:2px 10px;background:var(--line);color:var(--fg)}
-.ok .chip{background:var(--good);color:#fff}.slow .chip,.you .chip{background:var(--warn);color:#0b0b0b}.bad .chip{background:var(--bad);color:#fff}
-.tiles{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-top:12px}.tiles .card{padding:14px 16px;margin:0}
-.big{font-size:36px;font-weight:600;line-height:1.1}.attn{border:2px solid var(--warn)}
-.est{background:var(--est)}.tag{font-size:11px;font-weight:600;border:1px solid var(--sub);border-radius:6px;padding:0 5px;color:var(--sub);margin-left:6px;vertical-align:2px}
-.two{display:grid;grid-template-columns:1fr 1fr;gap:10px 24px;margin:4px 0 8px}
-.ans{font-size:24px;font-weight:600;line-height:1.3}
-ul.rows{list-style:none;margin:6px 0 0;padding:0;display:grid;grid-template-columns:minmax(140px,max-content) 1fr}ul.rows li{display:contents}
-ul.rows .when,ul.rows .what{padding:8px 0;border-top:1px solid var(--line)}
-ul.rows .when{font-weight:600;white-space:nowrap;padding-right:20px;font-variant-numeric:tabular-nums}
-ul.checks{list-style:none;margin:8px 0;padding:0}ul.checks li{display:grid;grid-template-columns:84px 1fr;padding:6px 0;border-top:1px solid var(--line)}
-.st{font-size:12px;font-weight:700;letter-spacing:.03em;padding-top:3px}
-.pill{font-size:11px;border:1px solid var(--line);border-radius:6px;padding:0 5px;color:var(--sub)}
-.p0{color:var(--bad);border-color:var(--bad);font-weight:600}.count{color:var(--sub);font-weight:normal}.warn{color:var(--bad);font-weight:600}.good{color:var(--goodtx);font-weight:600}
-ul.facts{margin:6px 0;padding-left:20px}ul.facts li{margin:4px 0}
-h2.more{margin:28px 0 0}details summary{cursor:pointer}details.card[open]>summary{margin-bottom:10px}
-.scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:14px}td,th{padding:5px 6px;border-top:1px solid var(--line);vertical-align:top;text-align:left}
-th{color:var(--sub);font-weight:normal;font-size:13px}td.n{white-space:nowrap;width:1%}code{font-size:13px}
-.grid{stroke:var(--line);stroke-width:1}.ax{fill:var(--sub);font-size:13px}.lab{fill:var(--fg);font-size:14px;font-weight:600}
-.s1{fill:var(--s1)}.s2{fill:var(--s2)}.ln{fill:none;stroke:var(--s1);stroke-width:2}.dot{fill:var(--s1);stroke:var(--card);stroke-width:2}.hit{fill:transparent}
-rect:hover,.hit:hover+.dot{opacity:.75}
-.legend{display:flex;gap:16px;font-size:13px;color:var(--sub);margin-bottom:6px}.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
-@media(max-width:760px){.tiles{grid-template-columns:1fr 1fr}.tiles .card:last-child{grid-column:span 2}.two{grid-template-columns:1fr}.verdict .head{font-size:24px}
-ul.rows{grid-template-columns:1fr}ul.rows .when{padding-bottom:0}ul.rows .what{border-top:0;padding-top:0}}
-"""
-
-# the runner's step names (STEP) in plain words for the owner
-PLAIN = {"building": "being built", "in review": "being checked by the reviewer", "fixing review notes": "fixing what the reviewer found",
-         "merging (CI)": "passed the review, now running the tests", "resolving a conflict": "fixing a clash with other work",
-         "deploying": "merged, now going live", "started by hand": "started by hand"}
-HEALTH = [("runner", "does the work on each issue", "runner_age", 6 * 3600), ("watchdog", "checks every minute that nothing is stuck", "watchdog_age", 300),
-          ("observer", "checks the rules for each issue every 30 minutes", "observer_age", 3600)]
-
-def plural(n, one, many): return f"{n} {one if n == 1 else many}"
-
-def watcher_health(o):
-    """Pure: [(name, role in plain words, seconds since its last sign of life or None, ok)]; ok = within its limit (6 h, 5 min, 1 h)."""
-    return [(n, role, o[k], o[k] is not None and o[k] <= lim) for n, role, k, lim in HEALTH]
-
-def verdict(m):
-    """Pure: the one answer at the top of the page -> {'level', 'head', 'why': [plain sentences]}.
-    Levels, worst first: 'bad' (a watcher stopped or the last deploy failed), 'you' (issues wait for the owner),
-    'slow' (nothing runs, or more issues open than close), 'ok', 'none' (nothing closed yet to measure). Every number comes from m."""
-    s, fc, d = m["by_state"], m["fc"], m["last_deploy"]
-    bad = [f"The {n} looks stopped: " + ("no sign of life found." if age is None else f"its last sign of life was {dur(age)} ago.")
-           for n, _, age, ok in (watcher_health(m["ov"]) if m.get("ov") else []) if not ok]
-    if d and not d.get("ok"): bad.append(f"The last deploy (at {hhmm(d['ts'])}) failed.")
-    you = [plural(len(s["needs_you"]), "issue waits", "issues wait") + " for your answer or decision."] if s["needs_you"] else []
-    slow, pace, head = [], [], "On track"
-    if not s["running"] and s["ready"]:
-        head = "Nothing is being worked on right now"; slow.append(plural(len(s["ready"]), "issue is", "issues are") + " ready to start, but none is running.")
-    speed6 = f"closing {fc['c6']:.1f} per hour, new {fc['o6']:.1f} per hour"
-    if not m["open"]: head = "All done"; pace.append("No issue is open.")
-    elif fc["c6"] > fc["o6"]:
-        pace.append(f"In the last 6 hours more issues were closed than opened ({speed6})." + ("" if fc["c24"] > fc["o24"] else " Over 24 hours it was the other way round."))
-    elif fc["c24"] > fc["o24"]:
-        if not slow: head = "Work is slowing down"
-        slow.append(f"In the last 6 hours more new issues came in than were closed ({speed6}).")
-    elif fc["c6"] or fc["c24"]:
-        if not slow: head = "Work is moving, but the list is growing"
-        slow.append(f"In the last 24 hours {plural(m['closed_24h'], 'issue was', 'issues were')} closed and {plural(m['opened_24h'], 'new one', 'new ones')} came in.")
-    else: pace.append("No issue was closed yet, so the speed cannot be measured.")
-    if bad: return {"level": "bad", "head": "Something looks wrong", "why": bad + you + slow}
-    if you: return {"level": "you", "head": plural(len(s["needs_you"]), "issue needs", "issues need") + " you", "why": you + slow + pace}
-    if slow: return {"level": "slow", "head": head, "why": slow + pace}
-    if m["open"] and not (fc["c6"] or fc["c24"]): return {"level": "none", "head": "Too early to say", "why": pace}
-    return {"level": "ok", "head": head, "why": pace}
-
-def page(m):
-    e = html.escape; repo = R.CFG["repo"]; s = m["by_state"]; p = m["by_prio"]; tr = m["truth"]; fc = m["fc"]; now = m["now"]; plan = m["plan"]
-    link = lambda n: f'<a href="https://github.com/{repo}/issues/{n}">#{n}</a>'
-    est_tag = '<span class="tag">ESTIMATE</span>'
-    qs = m.get("questions", [])   # #193: open owner questions (pinned 'Questions for the owner' issue)
-    qrows = "".join(f'<tr><td class="n">{e(q["window"])}</td><td>{e(q["text"])}</td><td class="n"><a href="{e(q["url"])}">answer</a></td></tr>' for q in qs)
-    qcard = f'<section class="card attn"><h2>Needs you: open questions</h2><table><tr><th>from</th><th>question</th><th></th></tr>{qrows}</table></section>' if qrows else ""
-    cl_rows = "".join(f'<tr><td class="n">{link(c["n"])}</td><td>{e(c["title"])}</td><td class="n">{e(c["state"])}' + (' <span class="tag">manual</span>' if c.get("manual") else '') + (' <span class="warn">STALE</span>' if c["stale"] else '')
-                      + f'</td><td class="n sub">{hhmm(epoch(c["last"])) if epoch(c["last"]) else "-"}</td><td class="n">' + (f'<a href="{e(c["pr"])}">PR</a>' if c["pr"] else "-")
-                      + '</td><td class="n">' + (f'<a href="{e(c["session"])}">session</a>' if c["session"] else "-") + '</td></tr>' for c in m["cloud"])
-    cloud = (f'<section class="card"><h2>Cloud lanes <span class="count">{m["cloud_n"]}</span></h2><table><tr><th>#</th><th>issue</th><th>state</th>'
-             f'<th>last activity</th><th>PR</th><th>session</th></tr>{cl_rows}</table></section>') if m["cloud_n"] or m["cloud"] else ""
-    if m.get("cloud_done"):   # #263: finished cloud sessions go to DONE, not the lanes
-        cloud += ('<section class="card"><h2>Cloud done <span class="count">' + str(len(m["cloud_done"])) + '</span></h2><ul class="rows">'
-                  + "".join(f'<li>✓ {link(c["n"])} {e(c["title"])}</li>' for c in m["cloud_done"]) + '</ul></section>')
-    approx = lambda v: "≈ " + eta_str(v, now) if isinstance(v, tuple) else "no estimate"
-    pill = lambda r: f'<span class="pill{" p0" if r["prio"] == "P0" else ""}">{r["prio"] if r["prio"] != "-" else "no priority"}</span>'
-    row = lambda when, r, note: (f'<li><div class="when">{when}</div><div class="what">{link(r["n"])} {e(r["title"])}'
-                                 f'<div class="sub">{pill(r)} {note}</div></div></li>')
-    rows_ul = lambda items: f'<ul class="rows">{"".join(items)}</ul>'
-    fold = lambda title, hint, body: (f'<details class="card"><summary><b>{title}</b> <span class="sub">{hint}</span></summary>{body}</details>')
-    # 1. the answer, then four numbers
-    v = verdict(m)
-    chip = {"bad": "! PROBLEM", "you": "! NEEDS YOU", "slow": "! SLOW", "ok": "✓ ON TRACK", "none": "? NO DATA YET"}[v["level"]]
-    why = (f'<p>{e(v["why"][0])}</p>' if len(v["why"]) == 1 else '<ul class="facts">' + "".join(f"<li>{e(x)}</li>" for x in v["why"]) + "</ul>")
-    top = f'<section class="card verdict {v["level"]}"><span class="chip">{chip}</span><div class="head">{e(v["head"])}</div>{why}</section>'
-    tile = lambda big, label, sub, cls="": f'<div class="card {cls}"><div class="big">{big}</div><div>{label}</div><div class="sub">{sub}</div></div>'
-    tiles = (tile(m["open"], "open issues", f"{p['P0']} of them urgent (P0)")
-             + tile(m["closed_24h"], "closed in 24 hours", f"{m['opened_24h']} new ones came in")
-             + tile(len(m["running"]), "being worked on now", f"{len(s['ready'])} more ready to start")
-             + tile(len(s["needs_you"]) + len(qs), "need you", "your answer or decision" if s["needs_you"] or qs else "nothing waits for you", "attn" if s["needs_you"] or qs else "")
-             + tile(f'{tr["finished"]} of {tr["started"]}', "started issues merged (24 h)",            # #148: goal 80%
-                    (f"runner alone {tr['by_alone']}; waiting on you {tr['waiting_owner']}; " + ("stuck: " + ", ".join(f"{e(k)} ({len(v)})" for k, v in tr["stuck"][:2]) if tr["stuck"] else "no stuck runs")),
-                    "attn" if tr["started"] and tr["finished"] / tr["started"] < 0.5 else "")
-             + tile(m.get("double", 0), "double work (24 h)", "second workers or PRs the runner stopped", "attn" if m.get("double") else ""))   # #843
-    # 2. needs you (only when something does)
-    needs = (f'<section class="card attn"><h2>Needs you <span class="count">{len(s["needs_you"])}</span></h2>'
-             f'<p class="sub">These issues wait for your answer or decision. They have no time estimate: they depend on you.</p>'
-             + rows_ul(row(f'open {dur(r["age_h"] * 3600)}', r, "waits for you") for r in s["needs_you"]) + '</section>') if s["needs_you"] else ""
-    # 3. bottom line: when the P0s and everything open now should be merged
-    big_when = lambda t: "≈ " + ("today " if eta_str(t, now)[:1].isdigit() else "") + eta_str(t, now)      # eta_str names the day only when it is not today
-    def answer(label, rs, list_them):
-        t, none = last_eta(m, rs)
-        note = ""
-        if none and list_them:
-            note = "No estimate for " + ", ".join(f'{link(r["n"])} ({e(str(plan.get(r["n"]) or "no reason recorded"))})' for r in none[:4]) + (f" and {len(none) - 4} more" if len(none) > 4 else "") + "."
-        elif none:
-            note = f"{len(none)} of them {'has' if len(none) == 1 else 'have'} no estimate. The reason is next to each one in the full list below."
-        return f'<div><div>{label}</div><div class="ans">{big_when(t) if t else "no estimate yet"}</div><div class="sub">{note}</div></div>'
-    p0_rows = [r for r in m["rows"] if r["prio"] == "P0"]
-    rough = ""
-    if m["fc_p0"] and m["fc_p0"]["net"]:
-        a, b = m["fc_p0"]["net"][0], m["fc_p0"]["net"][-1]
-        rough = (f'<p class="sub">A second, rougher check for the urgent issues (from their closing speed only): ≈ {dur(a * 3600)}' + (f" to {dur(b * 3600)}" if b - a > 0.5 else "")
-                 + ' from now. Both are estimates.</p>')
-    bottom = (f'<section class="card est"><h2>When will it be finished? {est_tag}</h2><div class="two">'
-              + (answer("The " + plural(p["P0"], "urgent issue (P0), finished by", "urgent issues (P0), all finished by"), p0_rows, True) if p0_rows else '<div><div>Urgent issues (P0)</div><div class="ans">none open</div></div>')
-              + (answer("The 1 open issue, finished by" if m["open"] == 1 else f"All {m['open']} open issues, finished by", m["rows"], False) if m["rows"] else '<div><div>All issues</div><div class="ans">nothing open</div></div>')
-              + f'</div><p class="sub">Finished = merged into the game after review and tests. The times come from the speed of the last hours; '
-              f'new urgent issues push them later.</p>{rough}</section>')
-    # 4. timeline: what runs now, what comes next
-    est = sorted(((x, r) for r in m["rows"] for x in [plan.get(r["n"])] if isinstance(x, tuple)), key=lambda x: x[0])
-    run_n = {r["n"] for r in m["running"]}
-    step = lambda r: PLAIN.get(r["step"], r["step"]) + (f' · started {dur(r["for_s"])} ago' if r["for_s"] is not None else "")
-    qnote = lambda r: ("waits for " + ", ".join(link(b) for b in r["blockers"])) if r.get("blockers") else "ready to start"
-    run_rows = [row(approx(plan.get(r["n"])), r, step(r)) for r in sorted(m["running"], key=lambda r: plan[r["n"]] if isinstance(plan.get(r["n"]), tuple) else (now, now))]
-    queue = [row(approx(x), r, qnote(r)) for x, r in est if r["n"] not in run_n]
-    timeline = (f'<section class="card"><h2>Timeline {est_tag}</h2><p class="sub">The time next to each issue is when it should be finished. ≈ means an estimate, not a promise.</p>'
-                f'<h3>Being worked on now <span class="count">{len(run_rows)}</span></h3>'
-                + (rows_ul(run_rows) if run_rows else '<p class="sub">Nothing is being worked on right now.</p>')
-                + f'<h3>Next in line <span class="count">{len(queue)}</span></h3>'
-                + (rows_ul(queue[:6]) if queue else '<p class="sub">No issue is waiting in line with an estimate.</p>')
-                + (f'<details><summary class="sub">Show the other {len(queue) - 6} in line</summary>{rows_ul(queue[6:])}</details>' if len(queue) > 6 else "") + '</section>')
-    # 6. everything else, folded
-    legend = '<div class="legend"><span><i style="background:var(--s1)"></i>opened</span><span><i style="background:var(--s2)"></i>closed</span></div>'
-    charts = fold("Charts", "issues opened and closed, per hour and per day",
-                  f'<h3>Opened and closed, per hour (last 24 hours)</h3>{legend}{_bars(m["hours"], "Issues opened and closed per hour", 3)}'
-                  f'<h3>Open issues, hour by hour (last 24 hours)</h3>{_line(m["hours"], "Open issues at the end of each hour", 3)}'
-                  f'<h3>Opened and closed, per day</h3>{legend}{_bars(m["days"], "Issues opened and closed per day", 1 if len(m["days"]) <= 7 else 2)}')
-    stuck = "".join(f"<tr><td>{e(k)}</td><td class='n'>{len(x)} issues</td><td class='sub'>{' '.join('#' + str(n) for n in x[:6])}</td></tr>" for k, x in tr["stuck"])
-    truth = fold("How the work really gets done", "last 24 hours: who finished what, reviews, why issues got stuck",
-                 f'<ul class="facts"><li>The runner started <b>{tr["started"]}</b> issues and <b>{tr["finished"]}</b> of them got merged ({pct(tr["finished"], tr["started"])}); the runner alone merged <b>{tr["by_alone"]}</b>, GitHub auto-merge and hand merges did the rest. '
-                 f'<b>{tr["waiting_owner"]}</b> more wait only on your merge-OK or an owner gate (not counted as misses). '
-                 f'<b>{tr.get("canary", 0)}</b> canary pull requests (the automatic flow check) were merged too; they are not in these numbers.</li>'
-                 f'<li>Reviews: {tr["passes"]} passed, <b>{tr["fixes"]}</b> sent back for fixes ({pct(tr["fixes"], tr["fixes"] + tr["passes"])}); '
-                 f'<b>{tr.get("red_escalated", 0)}</b> still red after 3 reviews went to the orchestrator.</li>'
-                 f'<li>Bugs (#618): <b>{m.get("bug_sources", {}).get("tester", 0)}</b> found by the tester (before merge or the tour after deploy), '
-                 f'<b>{m.get("bug_sources", {}).get("owner", 0)}</b> reported by the owner from the live game.</li>'
-                 f'<li>Runner deploys: {tr["deploys_ok"]} ok, {tr["deploys_fail"]} failed (hand deploys are not recorded).</li>'
-                 f'<li>Average times (runner records): build {S.fmt(m["avg_build"])}, review {S.fmt(m["avg_review"])}, start to merge {S.fmt(m["avg_merge"])}.</li>'
-                 f'<li>Pull requests: {m["merged_24h"]} merged in 24 hours, {m["merged_7d"]} in 7 days, {m["open_prs"]} open now. '
-                 f'Issues closed: {m["closed_24h"]} in 24 hours, {m["closed_7d"]} in 7 days, {m["closed_total"]} in total.</li>'
-                 f'<li>{e(m["kpi"])}</li></ul>'
-                 + (f'<h3>Why issues got stuck (distinct issues, 24 hours)</h3><div class="scroll"><table>{stuck}</table></div>' if stuck else ""))
-    def fc_block(f, what):
-        if not f: return f"<p><b>{what}:</b> nothing open</p>"
-        if f["net"]:
-            a, b = f["net"][0], f["net"][-1]; rng = len(f["net"]) > 1 and b - a > 0.5
-            return (f"<p><b>{what}:</b> ≈ {dur(a * 3600)}" + (f" – {dur(b * 3600)}" if rng else "") + f" <span class='sub'>(around {when(now, a)}" + (f" to {when(now, b)}" if rng else "") + ")</span></p>")
-        if f["gross"]:
-            return (f"<p><b>{what}:</b> <span class='warn'>not shrinking</span> <span class='sub'>(new issues arrive as fast as old ones close; "
-                    f"if nothing new came in: ≈ {dur(f['gross'][0] * 3600)})</span></p>")
-        return f"<p><b>{what}:</b> not enough data yet</p>"
-    speed = fold(f"A second estimate, from speed alone {est_tag}", "issues open now divided by how fast they close",
-                 fc_block(fc, f"All {m['open']} open issues") + (fc_block(m["fc_p0"], f"The {m['p0_open']} open P0") if m["fc_p0"] else "<p><b>No open P0</b></p>")
-                 + f'<ul class="facts sub"><li>Measured speed: closing <b>{fc["c6"]:.1f}/h</b> in the last 6 h and <b>{fc["c24"]:.1f}/h</b> over 24 h; '
-                 f'new issues {fc["o6"]:.1f}/h and {fc["o24"]:.1f}/h. The range is the faster and the slower of the two.</li>'
-                 f'<li>Based on only {m["history_h"]:.0f} h of history. It does not know which issues are big or small, and a new batch of issues makes it longer.</li>'
-                 f'<li>The timeline above is the more detailed estimate: it follows each issue\'s place in line. This one only divides the count by the speed.</li></ul>')
-    def state_rows(key):
-        note = lambda r: (f'open for {dur(r["age_h"] * 3600)}' + (" · " + PLAIN.get(r["step"], r["step"]) if "step" in r else "")
-                          + (" · " + e(plan[r["n"]]) if isinstance(plan.get(r["n"]), str) else " · " + qnote(r) if r["state"] == "waiting" else ""))
-        return rows_ul(row(approx(plan.get(r["n"])), r, note(r)) for r in (m["running"] if key == "running" else s[key]))
-    lists = fold(f'All open issues <span class="count">{m["open"]}</span>', "by state, each with its estimate or the reason it has none",
-                 f'<p class="sub">By priority: P0 {p["P0"]} · P1 {p["P1"]} · P2 {p["P2"]} · P3 {p["P3"]}'
-                 + (f' · <span class="warn">{p["-"]} without priority</span>' if p["-"] else "") + '</p>'
-                 + "".join(f'<h3>{name} <span class="count">{len(s[k])}</span></h3>{state_rows(k)}' for k, name in STATES if s[k]))
-    rec = "".join(f'<li><div class="when">{_clock(r["at"], now)}</div><div class="what">{link(r["n"])} {e(r["title"])}'
-                  f'<div class="sub">was open for {dur(r["open_s"])}</div></div></li>' for r in m["recent"])
-    recent = fold(f'Recently finished <span class="count">{len(m["recent"])}</span>', "the last closed issues and when they closed",
-                  f'<ul class="rows">{rec}</ul>' if rec else '<p class="sub">No issue was closed yet.</p>')
-    how = fold("How these numbers are made", "sources and how the estimates are calculated",
-               '<ul class="facts"><li>Issues and pull requests are read live from GitHub every time this page is made.</li>'
-               '<li>Steps and times come from the runner\'s own records (<code>.runs/stats.jsonl</code>, <code>runner.log</code>); deploys from the GitHub deploy workflow (deployments of environment production). '
-               'Watcher health comes from the watchers\' own files (<code>watchdog.log</code>, <code>watchdog.beat</code>, <code>observer.last</code>).</li>'
-               '<li>In the timeline, finished means merged. The steps of each issue are: build, review, tests and merge, deploy, close.</li>'
-               f'<li>Issues being worked on now: the time left for their current step, from the runner\'s average step times (build {S.fmt(m["avg_build"])}, '
-               f'review {S.fmt(m["avg_review"])}, start to merge {S.fmt(m["avg_merge"])}). The later time is 1.5 times the earlier one.</li>'
-               f'<li>Issues in line: their place in line (by priority, as the runner picks) divided by the measured closing speed ({fc["c6"]:.1f}/h in 6 h, {fc["c24"]:.1f}/h in 24 h), '
-               f'never sooner than a lane is free plus one full measured cycle ({S.fmt(m["avg_merge"])}) per round of {R.CFG.get("max_parallel", 3)} lanes. '
-               'An issue that waits for another one comes after it, plus one full cycle.</li>'
-               '<li>No estimate for issues that wait for you, are blocked or are not triaged: they depend on a person. New issues with a higher priority push the line back.</li>'
-               f'<li>All speeds are measured over only {m["history_h"]:.0f} h of history, so the estimates are rough.</li></ul>')
-    x_github = f'<div class="sub">{e(m["github"])}</div>' if m.get("github") else ""
-    x_progress = f'<div class="sub">{e(m["progress"])}</div>' if m.get("progress") else ""
-    x_canary = f'<div class="sub">Canary: {e(m["canary"])}</div>' if m.get("canary") else ""
-    x_usage = f'<pre class="sub" style="white-space:pre-wrap">{e(m["usage"])}</pre>' if m.get("usage") else ""
-    return (f'<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-            f'<title>Oren game: status {hhmm(now)}</title><style>{CSS}</style></head><body><main>'
-            f'<h1>Oren game: work status</h1><div class="sub">Updated {time.strftime("%a %d %b %H:%M", time.localtime(now))} (Israel time). '
-            f'For fresh numbers see the console (עכשיו) or run python tools/runner/dashboard.py again.</div>'
-            f'{top}<div class="tiles">{tiles}</div><div class="sub">Lanes: {m["lanes"]}{" · " + e(m["governor"]) if m.get("governor") else ""}</div>{pc_div(m.get("privacy"), e)}{x_github}{x_progress}{x_canary}{pc_div(m.get("pc"), e)}{x_usage}{qcard}{needs}{bottom}{timeline}{cloud}{projects_card()}{_health_card(m)}'
-            f'<h2 class="more">More details</h2><div class="sub">Everything else is here. Click a line to open it.</div>'
-            f'{lists}{recent}{truth}{charts}{speed}{_ov_card(m)}{how}</main></body></html>')
-
-def _clock(ts, now):
-    """'09:22' today, 'Wed 21:40' on another day."""
-    same = time.strftime("%d", time.localtime(ts)) == time.strftime("%d", time.localtime(now))
-    return time.strftime("%H:%M" if same else "%a %H:%M", time.localtime(ts))
-
-def projects_card(reg=None):
-    """#956: one table of every project in projects.toml (project column); a new block there shows up with no code change."""
-    import projects as PJ
-    e = html.escape
-    try: pj = PJ.projects(reg)
-    except Exception: return ""
-    rows = "".join(f'<tr><td class="n">{e(n)}</td><td>{e(p["repo"])}</td><td class="n">{e(p.get("kind", ""))}</td><td class="n">{"private" if p.get("private") else "public"}</td></tr>' for n, p in pj.items())
-    return f'<section class="card"><h2>Projects <span class="count">{len(pj)}</span></h2><table><tr><th>project</th><th>repo</th><th>kind</th><th>access</th></tr>{rows}</table></section>'
-
-def _health_card(m):
-    """Short 'is the system healthy' list: one line per check, a plain label first (OK / STOPPED? / FAILED / LOW / STUCK)."""
-    o, tr, d = m.get("ov"), m["truth"], m["last_deploy"]
-    blocked = [r for r in m["by_state"]["waiting"] if not r.get("blockers") and not r.get("batch")]      # marked blocked with nothing to wait for
-    checks = []                                                       # (ok or None = not measured, label, name, detail)
-    for n, role, age, ok in (watcher_health(o) if o else []):
-        checks.append((ok, "OK" if ok else "STOPPED?", n.capitalize(), f"{role}; " + ("no sign of life found" if age is None else f"last active {dur(age)} ago")))
-    if d: checks.append((bool(d.get("ok")), "OK" if d.get("ok") else "FAILED", "Last deploy", f"at {hhmm(d['ts'])}; deploys in 24 hours: {tr['deploys_ok']} ok, {tr['deploys_fail']} failed"))
-    else: checks.append((None, "NO DATA", "Last deploy", "no deploy is recorded yet"))
-    if tr["started"]:
-        ok = tr["finished"] / tr["started"] >= 0.5
-        checks.append((ok, "OK" if ok else "LOW", "Started issues merged", f"{tr['finished']} of the {plural(tr['started'], 'issue', 'issues')} the runner started in 24 hours got merged "
-                       f"({pct(tr['finished'], tr['started'])}; runner alone {tr['by_alone']}; {tr['waiting_owner']} wait only on the owner)"))
-    else: checks.append((None, "NO DATA", "Started issues merged", "the runner started no issue in 24 hours"))
-    v = m.get("voice")                                                # #400: shown, never counted as a failure (ok None)
-    if v and v["n"]: checks.append((None, "MISSING", "Voice recordings", v["text"] + "; the first 20 are in the deploy log (pregen job)"))
-    checks.append((not blocked, "STUCK" if blocked else "OK", "Stuck issues", (f"{len(blocked)} blocked: " + " ".join(f"#{r['n']}" for r in blocked[:8])) if blocked else "no issue is blocked"))
-    bad = sum(ok is False for ok, *_ in checks)
-    cls = lambda ok: "sub" if ok is None else ("good" if ok else "warn")
-    head = (f'<span class="warn">{bad} of {len(checks)} checks {"needs" if bad == 1 else "need"} a look</span>' if bad else f'<span class="good">All {len(checks)} checks are OK</span>')
-    notes = (f'<p class="sub">In the last 24 hours the watchers sent {plural(o["told"], "note", "notes")} to the orchestrator (the session that manages the work), among them '
-             f'{plural(o["idle"], "idle alarm", "idle alarms")} and {plural(o["trend"], "trend alarm", "trend alarms")}. '
-             f'The watchdog logged {plural(o["errors"], "error", "errors")}. Details are in "Oversight" below.</p>') if o else \
-            '<p class="sub">Watcher status is not available in this run.</p>'
-    return (f'<section class="card"><h2>Is the system healthy?</h2><div>{head}</div><ul class="checks">'
-            + "".join(f'<li><span class="st {cls(ok)}">{lab}</span><div><b>{name}</b> <span class="sub">{html.escape(det)}</span></div></li>' for ok, lab, name, det in checks)
-            + f'</ul>{notes}</section>')
-
-def _ov_card(m):
-    """Folded detail: every watcher, what it watches, its last activity, and the latest notes to the orchestrator."""
-    o = m.get("ov")
-    if not o: return ""
-    def health(age, limit):
-        if age is None: return '<span class="warn">no log</span>'
-        return f'{dur(age)} ago ' + ('<span class="good">OK</span>' if age <= limit else '<span class="warn">STOPPED?</span>')
-    last = {"runner": health(o["runner_age"], 6 * 3600), "watchdog": health(o["watchdog_age"], 300),
-            "observer": health(o["observer_age"], 3600), "trend watcher": ("last: " + html.escape(o["trends_last"][8:90])) if o["trends_last"] else "no run yet",
-            "orchestrator": f'{o["told"]} notes received in 24 h'}
-    rows = "".join(f"<tr><td class='n'><b>{n}</b></td><td>{w}</td><td class='n sub'>{h}</td><td class='sub'>{last[n]}</td></tr>" for n, w, h in WATCHERS)
-    notes = "".join(f"<tr><td class='n sub'>{hhmm(t)}</td><td>{html.escape(x[:160])}</td></tr>" for t, x in o["last_told"])
-    return (f'<details class="card"><summary><b>Oversight: who watches the system</b> <span class="sub">every watcher, its last activity, the latest alarms</span></summary>'
-            f'<div class="scroll"><table><tr><th>watcher</th><th>watches</th><th>how often</th><th>last activity</th></tr>{rows}</table></div>'
-            f'<ul class="facts"><li>Last 24 h: <b>{o["told"]}</b> notes to the orchestrator ({o["idle"]} idle alarms, {o["trend"]} trend alarms), '
-            f'{o["closed_windows"]} finished windows cleaned up, {o["errors"]} watchdog errors.</li>'
-            f'<li>Observer last result: {html.escape(o["observer_last"]) or "-"}</li></ul>'
-            + (f'<h3>Latest notes to the orchestrator</h3><div class="scroll"><table>{notes}</table></div>' if notes else "") + '</details>')
 
 def fetch():
     rc, out = R.gh("issue", "list", "--state", "all", "--limit", "1000", "--json", "number,title,state,labels,createdAt,closedAt,body")
@@ -718,12 +371,6 @@ def runner_log():
     return f.read_text(encoding="utf-8", errors="replace") if f.exists() else ""
 
 # ---------- oversight (#171): who watches what, measured from the watchers' own logs ----------
-WATCHERS = [("runner", "each issue: worker -> review -> CI merge -> deploy -> close", "one run per issue"),
-            ("watchdog", "windows, free lanes, leftovers, idle alarm, main checkout sync", "every minute"),
-            ("observer", "rules per issue (stuck labels, missing windows, Blocked-by lines)", "every 30 min"),
-            ("trend watcher", "patterns over 24 h: repeated stuck reasons, finish and review rates", "every hour"),
-            ("orchestrator", "acts on every note and alarm above; merges by hand when the runner cannot", "always on")]
-
 def _file(name):
     f = R.RUNS / name
     return (f.read_text(encoding="utf-8", errors="replace"), f.stat().st_mtime) if f.exists() else ("", None)
@@ -795,12 +442,7 @@ def gather():
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     m = gather()
-    if "--text" in sys.argv:
-        print(text(m)); print(ov_text(m["ov"]))
-        return
-    OUT.write_text(page(m), encoding="utf-8")
-    print(text(m)); print(ov_text(m["ov"])); print(f"\npage: {OUT}")
-    webbrowser.open(OUT.as_uri())
+    print(text(m)); print(ov_text(m["ov"]))
 
 if __name__ == "__main__":
     main()

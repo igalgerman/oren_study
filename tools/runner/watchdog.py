@@ -3928,12 +3928,18 @@ def _self_restart_at():
 
 def slack_bridge_tick():
     """#1831: every 30 s keep the Slack bridge process alive: heartbeat older than a limit -> restart it; down / idle -> ONE alarm to the
-    orchestrator (never the owner). Off with config [slack] enabled = false, and quiet until the tokens exist (slack_bridge.load_conf)."""
+    orchestrator (never the owner). Off with config [slack] enabled = false, or until the tokens exist (slack_bridge.conf_here): then it stops
+    before any file walk or git log (#5696), and `health.py --text` says that Slack is off on this machine."""
     if time.time() - _slack["last"] < 30: return
     _slack["last"] = time.time()
     import slack_bridge as SB, slack_io as SI; importlib.reload(SB); importlib.reload(SI)
     sp = R.RUNS / "slack_bridge_watch.json"
     st = read_state(sp)
+    if SB.conf_here(R.CFG) is None:
+        if st:
+            try: sp.write_text("{}", encoding="utf-8")      # what was noted while it was on (down, restarts) is over
+            except OSError: pass
+        return
     beat = SI.read_beat()
     def restart(): SI.stop(beat); log(f"slack bridge: restart rc={SI.start()}")
     def code_ts(files):   # #2008: commit time of the newest main commit touching these files (#3369: own set = at once, the rest = once a day)
@@ -3944,7 +3950,7 @@ def slack_bridge_tick():
         except (OSError, ValueError, subprocess.SubprocessError): return None
     before = st.get("code_restart")
     SB.watch(time.time(), beat, st, lambda t: (log("slack bridge alarm: " + t[:120]), _send_orch(t)), restart,
-             code_ts=code_ts(SB.own_files(R.ROOT)), other_ts=code_ts(SB.other_files(R.ROOT)), hour=time.localtime().tm_hour, self_restart=_self_restart_at(), configured=bool((R.CFG.get("slack") or {}).get("enabled", True)) and SB.load_conf() is not None)
+             code_ts=code_ts(SB.own_files(R.ROOT)), other_ts=code_ts(SB.other_files(R.ROOT)), hour=time.localtime().tm_hour, self_restart=_self_restart_at())
     if st.get("code_restart") != before: log("slack bridge: old code, a newer main commit touches its files -> restarted (#2008)")
     try:   # #3368: one alarm to the orchestrator when a `*:failed` flag repeats; cap the flags log at 1 MB
         import slack_flags_watch as SFW

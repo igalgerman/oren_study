@@ -1,4 +1,4 @@
-"""#956 tests: path -> project, the hard-coded-repo grep, a dummy project in the dashboard. Run: python3 tools/test_projects.py"""
+"""#956 tests: path -> project, the hard-coded-repo grep, a dummy project in the registry. Run: python3 tools/test_projects.py"""
 import os, re, sys, tempfile
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
@@ -31,12 +31,9 @@ for f in sorted(ROOT.rglob("*")):
     if c and c > BASELINE.get(rel, 0): bad.append(f"{rel}: {c}")
 assert not bad, "new hard-coded repo name outside projects.toml:\n" + "\n".join(bad)
 
-# 3. a dummy project in a test registry shows in the dashboard with no code change
+# 3. a dummy project in a test registry is read with no code change
 d = tempfile.mkdtemp(); tp = Path(d) / "projects.toml"
 tp.write_text('default = "infra"\n[project.infra]\nrepo = "x/infra"\nkind = "infra"\npaths = ["tools/"]\n[project.dummy]\nrepo = "x/dummy-app"\nkind = "app"\nprivate = false\npaths = ["dummy/"]\n', encoding="utf-8")
-os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(); os.environ["OREN_TEST"] = "1"; sys.argv.append("--dry-run")
-import dashboard as D
-card = D.projects_card(P.load(tp))
-assert "dummy" in card and "x/dummy-app" in card and "<th>project</th>" in card, card
+assert P.projects(P.load(tp))["dummy"]["repo"] == "x/dummy-app"
 assert P.project_for_path("dummy/a.txt", P.load(tp)) == ("dummy", "")
 print("ok")

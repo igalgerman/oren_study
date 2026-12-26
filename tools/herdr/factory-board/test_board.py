@@ -1349,6 +1349,22 @@ class Snapshot3397(unittest.TestCase):
         self.LC.tick(NOW, issues, d, logs.append, lambda *a: None)
         return logs[0]
 
+
+    def test_one_build_reads_the_cache_and_the_stats_once(self):
+        """#5696: gh_cache.json (3 MB) and stats.jsonl (5 MB) are read once per board.build(); every open() of the process is counted."""
+        d = self.fixture()
+        (d / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ({"ts": NOW - 500, "issue": 3, "event": "start"}, {"ts": NOW - 400, "issue": 2, "event": "merged"})), encoding="utf-8")
+        seen, on = [], [True]
+        def hook(ev, args):
+            if on[0] and ev == "open" and isinstance(args[0], (str, os.PathLike)): seen.append(Path(args[0]))
+        sys.addaudithook(hook)      # cannot be removed again: `on` stops it
+        try: b = B.build(d, NOW)
+        finally: on[0] = False
+        reads = {n: seen.count(d / n) for n in ("gh_cache.json", "stats.jsonl")}
+        self.assertEqual(reads, {"gh_cache.json": 1, "stats.jsonl": 1})
+        self.assertIn(2, b["done"])                       # the merged record of the one read still counts
+        self.assertEqual(b["today"]["started"][0], 1)
+        self.assertEqual((b["gh_at"], b["work"]["total"]), (NOW, 9))
     def test_one_fixture_same_numbers_in_lane_line_and_board(self):
         d = self.fixture()
         line = self.lane_line(d)
