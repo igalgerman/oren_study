@@ -49,7 +49,7 @@ svg.px{shape-rendering:crispEdges;display:block}
 .vmiss{outline:4px solid #ffd600!important;outline-offset:3px;background-color:#fff3b0!important}
 button.vmiss{color:var(--ink)!important}/* buttons only: the outlined headings keep their white fill (#5414) */
 button.vmiss :not(.vmissb){color:inherit!important}
-.vmissb{display:inline-grid;vertical-align:middle;margin-inline-start:8px;width:44px;height:44px}
+.vmissb{color:var(--ink);/* #6050 not the white of an outlined heading */display:inline-grid;vertical-align:middle;margin-inline-start:8px;width:44px;height:44px}
 /* #44 pause: one big continue button over the game */
 #btnPause{margin-inline-start:8px}#btnPause[hidden]{display:none}
 @media (max-width:440px){body.pzon .hud-mid .chip{display:none}}/* a phone has no room for the title next to the pause button (activities hide it anyway) */
@@ -1902,8 +1902,8 @@ const SF={buf:{},done:false,file:0,err:0,why:''};
 async function sfLoad(){if(window.__site)await Promise.all(Object.values(SFILE).map(async([f])=>{try{const r=await fetch('/sfx/'+f+'.mp3');if(!r.ok)return;const b=await new OfflineAudioContext(1,1,44100).decodeAudioData(await r.arrayBuffer());
   const d=b.getChannelData(0);let i=0;while(i<d.length&&Math.abs(d[i])<.01)i++;/* the silence some decoders leave at the start of an mp3 */SF.buf[f]={b,at:i/b.sampleRate};}catch(e){}}));SF.done=true;}
 sfLoad();
-function sfFile(k,a,t){const F=SFILE[k],s=F&&SF.buf[F[0]];if(!s||(save.set||{}).sfx==='old')return false;
-  const c=A.ctx,n=c.createBufferSource(),g=c.createGain();n.buffer=s.b;n.playbackRate.value=Math.pow(2,F[2](...a)/12);g.gain.value=F[1];n.connect(g).connect(A.sfxBus);n.start(t||0,s.at);SF.file++;return true;}
+function sfFile(k,a){const F=SFILE[k],s=F&&SF.buf[F[0]];if(!s||(save.set||{}).sfx==='old')return false;
+  const c=A.ctx,n=c.createBufferSource(),g=c.createGain();n.buffer=s.b;n.playbackRate.value=Math.pow(2,F[2](...a)/12);g.gain.value=F[1];n.connect(g).connect(A.sfxBus);n.start(0,s.at);SF.file++;return true;}
 function sfPlay(k,a){try{if(sfFile(k,a))return;}catch(e){}try{RAW[k](...a);}catch(e){SF.err++;SF.why=k+': '+e.message;}}
 /* the parent's old / new pick: the six sounds one after the other, also when the kid turned the sound off */
 let sfDemoT=[];function sfDemo(){sfDemoT.forEach(clearTimeout);if(!audio())return;sfDemoT=['pop','yes','ok','no','star','win'].map((k,i)=>setTimeout(()=>sfPlay(k,k==='star'?[0]:[]),i*900));}
@@ -2603,7 +2603,7 @@ function learnDiv(lv){const u=lv.u,k=u.div,n=rand(3,5),p=k*n;setScreen('sLearn',
   let left=p,round=0;
   deal.onclick=()=>{if(left<=0)return start();round++;boxes.forEach(b=>{if(left>0){pile.lastElementChild&&pile.lastElementChild.remove();b.insertAdjacentHTML('beforeend',SPR.gem);left--;}});sfx.pop(round);
     if(left<=0){res.innerHTML=`<div class="bigeq">${p} : ${k} = ${n}</div><div class="lcap" style="margin-top:10px">בְּכָל תֵּבָה <span class="ltr">${n}</span> · כִּי <span class="ltr">${k} × ${n} = ${p}</span></div>`;sfx.win();burst(...center(res),30);deal.querySelector('span').textContent='עַכְשָׁו תּוֹרְךָ!';go.hidden=true;}};
-  sayNow='לְחַץ עַל חַלֵּק, וְכָל תֵּיבָה תְּקַבֵּל יַהֲלוֹם.';}
+  sayNow='לְחַץ עַל חַלֵּק, וְכָל תֵּבָה תְּקַבֵּל יַהֲלוֹם.';}
 /* ---------- concrete blocks for lessons: tens sticks on the LEFT, ones cubes on the RIGHT (the same order as the digits) ---------- */
 const MB_A='#e8873a',MB_B='#3a8fc4',MB_N='#4fae4f';
 const mbRod=(c,cls='')=>`<div class="rod ${cls}" style="--c:${c}">${'<i></i>'.repeat(10)}</div>`;
@@ -8532,15 +8532,17 @@ T.addSay&&T.addSay([NUDGE]);T.addChoices&&T.addChoices(['לְהַמְשִׁיך�
 const PPK='oren4-pp';
 const ppOn=()=>{try{return localStorage.getItem(PPK)==='1';}catch(e){return false;}};
 const ppCan=()=>!!(O.family&&navigator.serviceWorker&&window.PushManager&&window.Notification);
+let ppFail=false;   /* #6093 the last try to turn them on failed: the panel says so */
 H.pushSub=async on=>{if(!ppCan())return false;const fam=O.family,post=(p,b)=>fetch('/api/pp/'+fam+'/'+p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});
   const reg=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;
   if(on){const k=(await(await fetch('/api/pp/key')).json()).key;if(!k)return false;if(await Notification.requestPermission()!=='granted')return false;
     const b=atob(k.replace(/-/g,'+').replace(/_/g,'/')),a=new Uint8Array(b.length);for(let n=0;n<b.length;n++)a[n]=b.charCodeAt(n);
-    const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:a});await post('sub',{endpoint:sub.endpoint});try{localStorage.setItem(PPK,'1');}catch(e){}return true;}
+    const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:a});if(!(await post('sub',{endpoint:sub.endpoint})).ok)return false;try{localStorage.setItem(PPK,'1');}catch(e){}return true;}
   const sub=await reg.pushManager.getSubscription();if(sub){await post('unsub',{endpoint:sub.endpoint});await sub.unsubscribe();}try{localStorage.removeItem(PPK);}catch(e){}return true;};
 H.lqView=(box,d,sec,re)=>{const L=H.lq().filter(x=>x.d===d).sort((a,b)=>b.t-a.t),can=ppCan();if(!L.length&&!can)return;
   const s=sec(box,'🔔 בקשות נעילה','<div class="pnote">המשחק אף פעם לא נועל לבד: הוא שואל אתכם. בלי תשובה — לא ננעל.</div>');
-  if(can&&d===O.today()){const b=h('button','pchip hppbtn'+(ppOn()?' on':''),ppOn()?'🔔 התראות פועלות · לבטל':'🔔 לקבל התראות');b.onclick=()=>{b.disabled=true;H.pushSub(!ppOn()).catch(()=>{}).then(()=>re&&re());};s.appendChild(b);}
+  if(can&&d===O.today()){const b=h('button','pchip hppbtn'+(ppOn()?' on':''),ppOn()?'🔔 התראות פועלות · לבטל':'🔔 לקבל התראות');b.onclick=()=>{const on=!ppOn();b.disabled=true;H.pushSub(on).catch(()=>false).then(done=>{ppFail=on&&!done;re&&re();});};s.appendChild(b);
+    if(ppFail)s.appendChild(h('div','pnote hpperr','ההתראות לא הופעלו. אפשר לנסות שוב.'));}
   L.forEach(x=>{const r=h('div','hlqrow'),hh=new Date(x.t),tm=String(hh.getHours()).padStart(2,'0')+':'+String(hh.getMinutes()).padStart(2,'0');
     r.appendChild(h('div','hlqx',tm+' · '+x.x));
     if(lqOpen(x)&&d===O.today()){const g=h('div','popt');Object.entries(LQ_WHAT).forEach(([a,n])=>{const b=h('button','pchip big hlq-'+a,n);b.onclick=()=>{H.lqAnswer(x.i,a);sfx.yes&&sfx.yes(1);re&&re();};g.appendChild(b);});r.appendChild(g);}

@@ -46,6 +46,22 @@ const { chromium } = require('playwright');
     ok('problem log counts and merges', iss.e === 2 && iss.v === 2, JSON.stringify(iss));
     await ctx.close();
   }
+  // #6050: the first division lesson spells the word for box one way, in what it shows and in what it says
+  {
+    const ctx = await b.newContext(L.VIEWPORT);
+    await ctx.addInitScript(() => { window.__fast = true; window.__noFamily = true; });
+    const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+    await p.goto(L.URL); await L.noCoach(p);
+    await p.evaluate(() => { const O = window.__oren4; O.save.story.intro = 1; O.startLevel(O.ALLLV.find(l => l.u.div && l.type === 'learn')); });
+    const deal = p.locator('#sLearn .btnrow .bigbtn').first(); await deal.waitFor({ timeout: 5000 }).catch(() => {});
+    const said = await p.evaluate(() => window.OREN.sayNow);
+    for (let i = 0; i < 9 && !await p.locator('#sLearn .bigeq').count(); i++) await deal.click();
+    const shown = await p.evaluate(() => document.querySelector('#sLearn').textContent);
+    const boxes = s => (s.replace(/[\u0591-\u05C7]/g, '').match(/תי?ב(ה|ות)(?![א-ת])/g) || []);
+    ok('#6050 division lesson: the word for box has one spelling on the screen and in the voice', boxes(shown).length === 2 && boxes(said).length === 1 && [...boxes(shown), ...boxes(said)].every(w => /^תב/.test(w)), JSON.stringify([boxes(shown), boxes(said)]));
+    ok('no page errors (division lesson)', !errs.length, errs.join(' | '));
+    await ctx.close();
+  }
   // #662: the wardrobe: 6 groups with 4+ options, some won with stars, the same hero on every screen, saved + synced
   {
     const W = require('./walk');
