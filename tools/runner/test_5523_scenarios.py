@@ -7,7 +7,7 @@ import os, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "busy_ci_queue", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "sweep_no_log", "broken_merge", "queued_ci", "late_tester", "overloaded")
+SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "busy_ci_queue", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "sweep_no_log", "broken_merge", "queued_ci", "late_tester", "overloaded", "poller_names")
 SCENARIOS += ("held_cards",)      # #5953: here, away from the end where other PRs append
 
 SCENARIOS += ("long_pr_list",)        # #5930
@@ -782,6 +782,18 @@ def overloaded():
     W.memory_tick(); assert exits == []
     W.memory_tick(); assert exits == [3] and raised == ["OVERLOAD"], (exits, raised)
     hang.set()
+
+
+def poller_names():
+    """#5692 (24 Dec): three restart requests in 45 minutes of merges: every retired poller kept its window name until all five were taken and no pick started."""
+    import types, sos
+    st, asked, old = {}, [], []
+    for m in range(0, 46):                       # new code all the time: the working poller is older than the code each time; its lanes never end
+        pid = 9000 + len(asked)
+        io = types.SimpleNamespace(poller=(pid, CLOCK[0] - 1, 2), code=CLOCK[0], starts=[], retired=len(old), log=lambda t: None,
+                                   restart=lambda p: (asked.append(p), old.append(p)), kill=lambda p: None, runs=R.RUNS)
+        sos.poller_step(CLOCK[0], io, st); CLOCK[0] += 60
+    assert len(asked) == 1, f"{len(asked)} pollers were asked to go in 45 minutes"
 
 
 def queued_ci():

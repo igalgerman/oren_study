@@ -63,6 +63,7 @@ from runner_noread import *   # #5498: no_reading, pace_step
 from runner_house import *   # #5527: housekeeping, DUE_FILE
 from runner_holder import *   # #5323: not_here, merge_block, unreadable_gate
 import passlog as PL   # #5527: .runs/pass_steps.log
+from runner_lock import *   # #5692: FileLock
 from runner_ahead import *   # #5504: reads_start, read_timed, reads_summary, lookups_once, resume_lookup(_safe)
 
 POLISH_TITLE = "Polish backlog ("
@@ -3468,42 +3469,6 @@ def pid_alive(pid):
     """Is a process with this pid running (#2006, #4263: credit_jobs reuses it; #5318: the one copy is procs.py, Windows and Linux)."""
     return __import__("procs").alive(pid)
 
-class FileLock:
-    """Cross-process lock: lock file holding our pid (+ #181: a note and the time taken); stale (dead pid) locks are taken over.
-    wait=0: give up at once."""
-    def __init__(self, name, wait=0, note=""):
-        self.path, self.wait, self.note = RUNS / f"{name}.lock", wait, note
-    def info(self):
-        """-> (pid, note, since) of the current holder, or None. Old files hold only a pid."""
-        try:
-            parts = self.path.read_text(encoding="utf-8").split("\n")
-            pid = int(parts[0].strip())
-        except (OSError, ValueError, IndexError):
-            return None
-        note = parts[1].strip() if len(parts) > 1 else ""
-        try: since = float(parts[2])
-        except (IndexError, ValueError):
-            try: since = self.path.stat().st_mtime
-            except OSError: since = time.time()
-        return pid, note, since
-    def held_by_other(self):
-        i = self.info()
-        return bool(i) and pid_alive(i[0])
-    def __enter__(self):
-        RUNS.mkdir(exist_ok=True)
-        while True:
-            try:
-                fd = os.open(self.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                os.write(fd, f"{os.getpid()}\n{self.note}\n{time.time():.0f}".encode()); os.close(fd)
-                return self
-            except FileExistsError:
-                if not self.held_by_other():
-                    self.path.unlink(missing_ok=True); continue
-                if not self.wait: raise Blocked("busy")
-                with ghcache.waiting(f"lock {self.path.stem}"): ghcache.sleep_while(self.held_by_other)   # #5638
-    def __exit__(self, *a):
-        self.path.unlink(missing_ok=True)
-
 def claude_hidden(prompt, cwd, tools, log, model=MODEL, effort=None):
     cmd = model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", model, *(["--effort", effort] if effort else []), "--permission-mode", "auto", "--output-format", "json",
            "--disallowedTools", *DENY_TOOLS, *lane_a_cli(tools), "--allowedTools", *tools])
@@ -6275,7 +6240,10 @@ def spawn_lanes():
             cmd = cmd[:-2]; rc, out = run(cmd + tail)
         if not rc or "name_taken" not in (out or "").lower().replace(" ", "_"): return rc, out    # #3000: any case / spacing of the hc answer
         if i == len(names) - 1 and want > len(POLLER_NAMES):                                      # #3144: every allowed name is held by a retired poller: a failed start, SOS names it
-            return 1, f"all lanes poller names taken ({', '.join(POLLER_NAMES)}) by retired pollers still running their old runs"
+            why = f"all lanes poller names taken ({', '.join(POLLER_NAMES)}) by retired pollers still running their old runs"
+            try: __import__("alerts").raise_alarm("POLLER-NAMES", "lanes", f"POLLER-NAMES (runner, #5692): {why}: no cloud pick starts until one of them ends. Owner: orchestrator. Action: look which old run holds a retired poller (.runs/lanes.<pid>.json) and finish or stop it.")
+            except Exception: pass
+            return 1, why
         if i == len(names) - 1: return rc, out                                                    # the last name is a poller still starting (no state file yet)
     return rc, out
 
@@ -6460,7 +6428,7 @@ def report_pass(issues, gv, chosen, results, picked, dropped, pick_drops, stuck,
     import dot_snapshot; dot_snapshot.write_pass(RUNS, ready_count(issues), started, rs.get("text") or "no ready issue could start", code=rs.get("code", ""), issues=rs.get("issues", []), picked=picked, dropped=dropped, step=PICK_WHY[0] if PICK_WHY else "", free=free, refused=__import__("reason").refused_all(PICK_WHY, PICK_REFUSED) if not started else None)      # #5056: all picks refused: the rule per pick + its clock; #2276, #3643: ready count + idle cause for board.json; #2747: + code
     notify_pass(started, len(stuck), line.strip(), NOTIFY, send_notify, batch=tell_orchestrator)   # #279, #1513
 
-for _m in (remote, ghcache, sys.modules[__name__], __import__("provider_run"), sys.modules["providers"]):     # #5857: the router too; #364: the code this run started with; fresh() reloads when a file is newer
+for _m in (remote, ghcache, sys.modules[__name__], __import__("provider_run"), sys.modules["providers"], sys.modules["harness"]):     # #5857: the router too; #364: the code this run started with; fresh() reloads when a file is newer
     if getattr(_m, "_loaded_mtime", None) is None: _m._loaded_mtime = _file_mtime(_m)
 import budget as _budget
 stamp_closure([_budget, ghcache, remote])              # #2591 review: every module remote's reload can reach, stamped at import

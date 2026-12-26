@@ -172,9 +172,9 @@ def smart_start(model, now=None, until=None, log=None):
     return "opus"
 
 def router():
-    """#5857: provider_run.py (and providers.py under it) as they are on disk now: a running lanes poller starts the next worker with a merged router fix,
+    """#5857: provider_run.py (and providers.py and harness.py under it) as they are on disk now: a running lanes poller starts the next worker with a merged router fix,
     without waiting for its own restart (25 Dec: the merged Opus fix was live, the poller still started Sonnet)."""
-    return _R().fresh_group([sys.modules["providers"], sys.modules["provider_run"]], _R().log_line)[-1]
+    return _R().fresh_group([sys.modules["harness"], sys.modules["providers"], sys.modules["provider_run"]], _R().log_line)[-1]
 
 def read_block_kind(n):
     """#3348: 'model' | 'wait' | None (the last run of n did not end blocked)."""
