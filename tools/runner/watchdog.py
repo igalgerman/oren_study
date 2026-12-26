@@ -224,7 +224,7 @@ def _send_to(who, text):
     rc = _send_orch(text) if who == "orchestrator" else R.hc("send", who, text, timeout=30)[0]
     if rc != 0: raise OSError(f"send to {who} failed ({rc})")
 
-_alarm_lock = threading.RLock()   # #2803: tail groups alarm/tell from several threads; alerts.json is read-changed-saved with no lock of its own
+_alarm_lock = globals().get("_alarm_lock") or threading.RLock()   # #2803: tail groups alarm/tell from several threads; alerts.json is read-changed-saved with no lock of its own
 
 ALARM_LOCK_S = 30   # #3669: a step waits at most this long for the alarm lock (a step stuck behind a slow send was cut off, then waited on for minutes)
 
@@ -253,12 +253,97 @@ def _tell(text):
     log(("queued for orchestrator: " if queued else "told orchestrator: " if rc == 0 else "could not tell orchestrator: ") + text[:200])
     return rc
 
+# The retry file has its own lock so a sender that times out can save its alarm
+# even while the alarm lock is held across I/O. Never hold this lock while sending.
+_pending_alarm_lock = globals().get("_pending_alarm_lock") or threading.Lock()
+
+def _save_pending_alarms(path, pending):
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        AW.write_text(path, json.dumps(pending))
+    except OSError as e:
+        log(f"could not save pending watchdog alarms: {e}")
+
+def _pending_alarm_path():
+    return R.RUNS / "pending_alarms.json"
+
+def _alarm_cause(rule, text):
+    import alerts
+    # The login check stamps each attempt, so the timestamp is not part of its cause.
+    if rule == "SERVER-LOGIN":
+        text = re.sub(r" \(expiry #\d+\)$", "", text)
+    return alerts.fingerprint(text)
+
+def _matches_alarm_receipt(entry, rule, text):
+    import alerts
+    return (time.time() - entry.get("sent_at", 0) < alerts.REFRESH_MAX_S
+            and entry.get("cause") == _alarm_cause(rule, text))
+
+def _keep_alarm(key, args):
+    path = _pending_alarm_path()
+    with _pending_alarm_lock:
+        pending = read_state(path)
+        # A caller that timed out while a queued send finished can acknowledge
+        # that delivery on its next try, just like a caller arriving after it.
+        rule, _, text, _, _ = args
+        if _matches_alarm_receipt(pending.get(key, {}), rule, text): return
+        pending[key] = {"args": args}
+        _save_pending_alarms(path, pending)
+
+def _finish_pending_alarm(key, cause=None):
+    path = _pending_alarm_path()
+    with _pending_alarm_lock:
+        pending = read_state(path)
+        if key in pending:
+            if cause is not None: pending[key] = {"sent_at": time.time(), "cause": cause}
+            else: del pending[key]
+            _save_pending_alarms(path, pending)
+
 def alarm(rule, subject, text, info=False, every=None):
-    """#844: the ONE way every watchdog alarm leaves (same rule+subject once per alert_repeat_minutes with a count; orchestrator
-    live -> tell, else Hebrew owner push + inspector, see alerts.py)."""
+    """Raise through the normal route, retaining alarms blocked by the lock or a refresh."""
+    key = f"{rule}|{subject}"
+    args = (rule, subject, text, info, every)
     with _alarm_locked() as ok:
-        if not ok: log(f"alarm lock busy: alarm {rule} {subject} skipped"); return None
-        return _alarm_send(rule, subject, text, info, every)
+        if not ok:
+            _keep_alarm(key, args)
+            log(f"alarm lock busy: alarm {rule} {subject} queued")
+            return None
+        with _pending_alarm_lock:
+            receipt = read_state(_pending_alarm_path()).get(key, {})
+        if receipt.get("sent_at"):
+            _finish_pending_alarm(key)
+            if _matches_alarm_receipt(receipt, rule, text): return "suppressed"
+        out = _alarm_send(*args)
+        if out in (None, "deferred"): _keep_alarm(key, args)
+        else: _finish_pending_alarm(key)
+        return out
+
+def alarm_digest_flush():
+    """Retry pending alarms through their original route, then flush the usual digest."""
+    import alerts
+    path = _pending_alarm_path()
+    with _pending_alarm_lock:
+        pending = read_state(path)
+        expired = [key for key, entry in pending.items()
+                   if entry.get("sent_at") and time.time() - entry["sent_at"] >= alerts.REFRESH_MAX_S]
+        if expired:
+            for key in expired: del pending[key]
+            _save_pending_alarms(path, pending)
+    for key, entry in pending.items():
+        if "args" not in entry: continue
+        with _alarm_locked() as ok:
+            if not ok: return
+            # A caller may have already sent or replaced this alarm.
+            with _pending_alarm_lock:
+                entry = read_state(path).get(key, {})
+            if "args" not in entry: continue
+            args = entry["args"]
+            if _alarm_send(*args) not in (None, "deferred"):
+                # every=0 bypasses the normal repeat interval. Let a caller that
+                # is still retrying acknowledge this send once.
+                _finish_pending_alarm(key, cause=_alarm_cause(args[0], args[2]) if args[-1] == 0 else None)
+    with _alarm_locked() as ok:
+        if ok: alerts.flush_digest(_send_orch)
 
 def _alarm_send(rule, subject, text, info, every):
     import alerts, notes
@@ -699,9 +784,10 @@ def cleanup(ts):
             R.hc("rm", t["address"], timeout=30)
             log(f"closed window {name} ({t['address']}, was {t.get('state')})")
 
-# ---------- #492: finished lane terminals go 5 min after they finished, even when GitHub can't be read ----------
+# ---------- Finished terminal sweep, independent of GitHub ----------
 SWEEP_RE = re.compile(r"^(run|issue|review|resolve|question)-")   # run-pass-* too; never control windows
 SWEEP_MIN = 5
+SWEEP_OTHER_MIN = 60
 SWEEP_SEEN = R.RUNS / "sweep_seen.json"   # address -> first time seen finished; on disk, so a reload of this file keeps it
 
 def _load_seen():
@@ -713,27 +799,28 @@ def _save_seen(seen):
     except OSError: pass
 
 def finished_old(ts, seen, now, min_age=SWEEP_MIN):
-    """Pure: [(name, address)] of finished/exited lane terminals first seen finished min_age+ min ago. Updates seen."""
+    """Return finished non-control terminals after 5 minutes for lanes or 60 for other programs. Updates seen."""
     import recover
     out, fin = [], set()
     for t in ts:
         a, name = t.get("address"), t.get("name") or ""
-        if not a or t.get("state") not in recover.FINISHED or not SWEEP_RE.match(name): continue
+        if not a or t.get("state") not in recover.FINISHED or recover.control_role(t): continue
+        age = min_age if SWEEP_RE.match(name) else SWEEP_OTHER_MIN
         fin.add(a)
         t0 = t["finished_ms"] / 1000 if t.get("finished_ms") else seen.setdefault(a, now)   # herdr's own finish time when given
-        if now - t0 >= min_age * 60: out.append((name, a))
+        if now - t0 >= age * 60: out.append((name, a))
     for a in [a for a in seen if a not in fin]: seen.pop(a)
     return out
 
 def sweep_tick(ts, now=None, seen=None, hc=None, say=None):
-    """#492: rm (by address) the finished lane terminals; one log line with the count, none when 0. -> count."""
+    """#492: rm (by address) the expired finished terminals; one log line with the count, none when 0. -> count."""
     disk = seen is None
     seen = _load_seen() if disk else seen
     hc, say = hc or R.hc, say or log
     gone = [(n, a) for n, a in finished_old(ts, seen, now or time.time()) if hc("rm", a, timeout=30)[0] == 0]
     for _, a in gone: seen.pop(a, None)
     if disk: _save_seen(seen)
-    if gone: say(f"sweep: removed {len(gone)} finished terminal(s) older than {SWEEP_MIN} min: " + " ".join(n for n, _ in gone[:20]))
+    if gone: say(f"sweep: removed {len(gone)} finished terminal(s) past their grace period: " + " ".join(n or a for n, a in gone[:20]))
     return len(gone)
 
 CONTROL_RECHECK_S = 60   # #935: a role missing on the first look is looked at again after this long, inside the same call (not one tick later)
@@ -994,15 +1081,15 @@ def _gov_catchup():
     if not rc: refresh_governor([{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)])   # gov_stale is true after a pc_down
 
 def pc_down_tick():
-    """#3564: heartbeat stamp + one pc_down event after an off gap, ONE note to the orchestrator, then ONE catch-up pass at once: governor, console sync, stuck check."""
+    """Record the heartbeat gap, notify the orchestrator and catch up the affected checks."""
     PD.start_beater()   # #3651: a thread keeps the stamp fresh while a slow step runs
     gap = PD.check()
     if not gap: return
-    log("pc_down: " + PD.line(*gap))
+    log(f"{PD.gap_event()}: " + PD.line(*gap))
     tell(PD.note(gap))
     for name, fn in (("governor", _gov_catchup), ("console_state", console_state_tick), ("stuck", lambda: stuck_tick(windows() or []))):
         try: fn()
-        except Exception as e: log(f"pc_down catch-up {name} failed: {e!r}")
+        except Exception as e: log(f"{PD.gap_event()} catch-up {name} failed: {e!r}")
 
 def journal_merges_tick():
     """#2895: every merge GitHub made becomes an event of the factory journal (one cached read of the merged PRs every 10 min, local write only); the first run also backfills."""
@@ -2062,7 +2149,7 @@ def tick():
         ts = step("windows", windows) or []
         step("check_windows", check_windows, ts)
         step("notes_flush", lambda: __import__("notes").flush(_send_orch))   # #1216
-        step("alarm_digest_flush", lambda: __import__("alerts").flush_digest(_send_orch))   # #1334
+        step("alarm_digest_flush", alarm_digest_flush)   # #1334
         bg_run("owner_q", owner_q_steps, ts)   # #4587: answers + qwin off the main loop (30 of 31 slow passes waited for them)
         step("console_tick", console_tick)
         step("console_msgs_tick", console_msgs_tick)  # #887
@@ -2741,17 +2828,23 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
             continue
         if review_log.pass_on_head(pr, sha, R.RUNS):                          # #3902: this head's latest logged review verdict is a PASS (#3494): no second review
             log(f"#3902 review gap: PR #{pr} head {sha[:7]}: PASS in the review log: no review"); continue
-        if not __import__("review_claim").claim(R.RUNS, pr, sha, "gap"):          # #3494: another start (the issue's own review run) holds this head: one review per head
-            log(f"#3494 review gap: PR #{pr} head {sha[:7]}: a review of this head is already claimed: no second review"); continue
+        tk = R.review_start(n, pr, sha, "gap")      # #3494/#5578: one claim per PR and diff, before the start
+        if tk[0] == "held":                         # another start's review of this diff runs: asked again next pass (its PASS is then carried to this head)
+            seen.pop(str(pr), None); mine.pop(str(pr), None)
+            log(f"#3494 review gap: PR #{pr} head {sha[:7]}: a review of this diff is already claimed: no second review"); continue
+        if tk[0] == "pass":
+            log(f"#5578 review gap: PR #{pr} head {sha[:7]}: PASS for the same diff: no review"); continue
+        free = lambda: __import__("review_claim").release(R.RUNS, pr, tk[1], "gap")
         if n:
             plan = {k: v for k, v in R.review_plan(_labels(by_pr.get(pr, {})), "", R.pr_diff(pr)).items() if k in ("model", "effort")}      # #3647: the start passes model + effort (the log row says what ran); #4339: the review effort rule
             with R.starts.for_pr(pr, R.REPO):                # #5885: counted on the head of the PR under review
                 s = launch(n, R.remote_review_prompt(n, pr), R.CFG.get("main_checkout", "."), name=f"review-{n}", model=plan["model"], effort=plan["effort"], take_as=f"review-{n}-pr{pr}")
             if s.get("ok"): R.hand_review_note(pr, sha, n, plan, "gap")
-            else: __import__("review_claim").release(R.RUNS, pr, sha, "gap")      # #3494: nothing started: the claim is free
+            else: free()      # #3494: nothing started: the claim is free
             res = f"started (window review-{n})" if s.get("ok") else f"cloud start failed: {s.get('error', '?')}"
             if not s.get("ok"): retain_event("review_start_failed", f"review-gap|{pr}|{sha}", {"pr": pr, "head": sha[:7], "reason": "start_failed"})   # #3513
         else:
+            free()
             res = "no issue number for the PR"
             retain_event("review_start_failed", f"review-gap|{pr}|{sha}", {"pr": pr, "head": sha[:7], "reason": "no_issue"})   # #3513
         alarm("REVIEW-GAP", f"pr-{pr}", f"WATCHDOG (#1093): green PR #{pr} had no logged review after {REVIEW_GAP_MIN} min (a PASS not in review_log does not count, #4914); cloud review: {res}")
@@ -4023,7 +4116,7 @@ def deploy_go_tick():
 
 _credw = {"last": 0.0}
 def credit_watch_tick():
-    """#1773: every 10 min, the credit review lane (#1460): two unread live reviews in a row, or no live review for 24 h while PRs were reviewed, #1952: five credit runs in a row ended error, or no credit spend for 6 h while work is due -> ONE owner alarm each. No model call."""
+    """#1773: every 10 min, the credit review lane (#1460): two unread live reviews in a row, or no live review for 24 h while PRs were reviewed, #1952: five credit runs in a row ended error, or no credit spend for 6 h while work is due -> ONE owner alarm each; #5699: credit left this cycle and the lane off or idle here -> ONE per cycle. No model call."""
     if time.time() - _credw["last"] < 600: return
     _credw["last"] = time.time()
     import credit_watch, ghcache, owner_push, calendar; importlib.reload(credit_watch)
