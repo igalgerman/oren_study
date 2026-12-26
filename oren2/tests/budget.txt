@@ -37,7 +37,7 @@ livepanel 90              # #612 three pages through a fake save server: 4 activ
 network 60                # #434 slow network (throttled) + offline (service worker, voice from the device, save after reconnect): ~18 s alone
 english2-desktop 60       # #425 second-tap slow replay (~3 s), #592 leave-round wait (5 s): ~44 s under load
 english2-phone 60         # same file on the phone viewport: ~43 s
-reading 75                # #6105 every bank word, sentence and story question (~600 questions, ~2 s) + 57 checks (#1000: +10 checks for the parent's own words in the sentence round, 5 page reloads, ~4 s; CI 60 s before the last 3; this PC ~58 s before it, so the line went 60 -> 75): reading mode + #355 stories + #420 story words (card, tap, next-day practice, pregen) + #731 story chapters + the story-3 / story-11 path missions walked (~8 s): ~35 s under load
+reading 75                # #6112 the same walk in "read to him" (words, sentences, story questions, 4 nikud steps, ~1500 questions, ~3 s) + 3 checks; #6105 every bank word, sentence and story question (~600 questions, ~2 s) + 57 checks (#1000: +10 checks for the parent's own words in the sentence round, 5 page reloads, ~4 s; CI 60 s before the last 3; this PC ~58 s before it, so the line went 60 -> 75): reading mode + #355 stories + #420 story words (card, tap, next-day practice, pregen) + #731 story chapters + the story-3 / story-11 path missions walked (~8 s): ~35 s under load
 readhelp 60               # #613 the reading-help setting: 29 checks, 3 modes x story + sentence, the 5 options, sync: ~15 s alone
 kidskip 60                # #616 the kid's skip button: 24 checks, quiz + math skips, the limit, the setting, the day view: ~10 s alone
 gaps-desktop 90           # #419 adds the rhymes checks (400 generated questions, voice timing ~5 s, a round of 5): ~38 s alone
@@ -103,7 +103,7 @@ chess8-desktop 40          # #2466 chess game start screen: one picture, one lin
 chess8-phone 40            # same file on the phone viewport
 chess9-desktop 60          # #3195 rescue: two full rounds of three boards (plain, then every hint + a wrong move first)
 chess9-phone 60            # same file on the phone viewport
-backgammon-desktop 60      # #2393 backgammon: rules engine on synthetic positions + random games (node, ~3 s) + 4 lessons and a short play in the browser + the screen walk: ~25 s
+backgammon-desktop 90      # #2393 backgammon: rules engine on synthetic positions + random games (node, ~3 s) + 4 lessons and a short play in the browser + the screen walk: ~25 s; #6135 the voice checks wait in real time (2.5 s and 6 s lines): ~53 s
 backgammon-phone 60        # same file on the phone viewport
 hebrew-only-desktop 200      # #1818 (en-US browser locale, the owner's PC) walks all ~150 screens (home, other day, hub, groups, every activity with 3 answers; ~0.5 s each) checking visible text and clip voices for English where Hebrew is due + the translate=no checks: ~150 s alone, ~200 s under load
 universe 60               # #1225 G2: three short page loads (the id lists, no walk): ~8 s

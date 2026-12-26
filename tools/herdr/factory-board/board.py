@@ -537,7 +537,7 @@ def _split_check(gh, rows):
     """#2416: one source of truth for the split (the labels core / game). -> {mismatch, game_labelled, alarm} or None without a cache.
     mismatch = open issues with no game label whose title or body names a game path (the game folder): filed on the wrong side. alarm = the game row
     shows fewer issues than the open game-labelled ones (counted again here straight from the labels). The real wrong-side case is `mismatch`
-    (game text, no game label): any such issue raises the alarm."""
+    (game text, no game label): any such issue raises the alarm, except a rolling mixed list and a health regression (#2857)."""
     if not isinstance(gh, dict) or not isinstance(gh.get("open"), list): return None
     op = [i for i in gh["open"] if isinstance(i, dict) and NL.is_task(i)]
     lab = [i for i in op if _names(i) & GAME_LABELS]
@@ -679,6 +679,10 @@ def _epoch(iso):
 
 BUSY_STATES = ("running", "draft", "review")      # #5272: a row in one of these words has a worker on it; the others (a PR waiting for checks, a merge, the owner...) only wait
 
+def _where(runs, n):
+    try: return (Path(runs) / str(n) / "where").read_text(encoding="utf-8").strip()
+    except OSError: return ""
+
 def _waits(runs, r, fixing):
     """#5272: True when the row only waits and uses no worker. A fix or review round (stage-<n>, live fix lock) is a worker again, whatever its PR says."""
     if r.get("own"): return r.get("state") != "running"
@@ -689,6 +693,8 @@ def _waits(runs, r, fixing):
     try:
         _il(); import remote
         if remote.waiting_core(n, Path(runs)): return True      # #277: waits for a core slot, nothing runs yet
+        if remote.waiting_core(n, Path(runs), "tester_wait"): return False      # #1396: its tester runs now
+        if _where(runs, n) == "remote" and remote.waiting_core(n, Path(runs), "post_pass"): return True      # #5260: a cloud run with its PR open holds no lane (#1219, #2329); its reviews and fixes write stage-<n> (a local review does not)
     except Exception: pass
     return r.get("state") not in BUSY_STATES
 
@@ -1069,12 +1075,13 @@ def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=No
     by = {i["number"]: i for i in gh["open"] if isinstance(i, dict) and isinstance(i.get("number"), int)}; batch = _batch_of(op); held = held or {}; rv = BH.review(op)
     parts = {k: [] for k in PARTS}; no_card = []
     title = lambda n: str(by[n].get("title") or "")[:70]
+    idle = {r["n"] for r in running or [] if isinstance(r, dict) and r.get("waits")}; at_work = lambda n: "מחכה, בלי עובד" if n in idle else "סוכן עובד עליה"      # #5260: a row that only waits has no agent on it (#5272)
     waits_on = lambda bs: "מחכה ל-" + " ול-".join(f"#{b} {title(b)}" for b in bs[:2])
     for i in sorted(op, key=lambda i: i["number"]):
         n, L = i["number"], _names(i)
         open_blk = [b for b in _blockers(i.get("body")) if b in by and b != n and not BH.never_blocks(by[b])]
         rung = PL.rung_of(L, raised=1 if ready is not None and n in ready else None)      # #5720
-        if n in working: k, why = "working", "סוכן עובד עליה"
+        if n in working: k, why = "working", at_work(n)
         elif "ready-for-human" in L and (cards is None or n in cards): k, why = "waits_for_you", "מחכה להחלטה שלך"
         elif "ready-for-human" in L: k, why = "parked", "מסומנת כמחכה לך, אבל אין שאלה פתוחה"; no_card.append(n)   # #3727
         elif n in set(held.get("owner") or []) and (cards is None or n in cards): k, why = "waits_for_you", "ה-PR שלה מחכה לאישור מיזוג שלך"
@@ -1100,7 +1107,7 @@ def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=No
     names = _project_names(proj)
     out, part_of = {}, {x["n"]: k for k, items in parts.items() for x in items}
     extra = [r for r in running or [] if isinstance(r, dict) and isinstance(r.get("n"), int) and r["n"] in working and r["n"] not in by]
-    parts["working"] += [{"n": r["n"], "title": str(r.get("title") or "")[:70], "why": "סוכן עובד עליה", "p": None, "project": r.get("project")} for r in sorted(extra, key=lambda r: r["n"])]
+    parts["working"] += [{"n": r["n"], "title": str(r.get("title") or "")[:70], "why": at_work(r["n"]), "p": None, "project": r.get("project")} for r in sorted(extra, key=lambda r: r["n"])]
     for k, items in parts.items():
         cnt = {}
         for x in items: cnt[x["why"]] = cnt.get(x["why"], 0) + 1
@@ -1132,7 +1139,7 @@ def _why_no_worker(runs, now, plan, counts, work):
     p = _pass(runs)
     if p and now - p["at"] <= LOOP_STALE_S and p["idle_cause"]: return f"אין עוד: {_idle_he(p['idle_cause'])}."
     if w is not None and a is not None and cs:
-        since = f": מאז {_when(p['at'], now)}" if p else ""
+        since = f" (נכון ל־{_when(p['at'], now)})" if p else ""      # #5260: the time of the last runner pass, not since when a worker is missing
         return f"אין עוד: הנתיבים פנויים והריצה לא התחילה עבודה{since}."
     if p and p["idle_cause"]: return f"אין עוד: {_idle_he(p['idle_cause'])} (נכון ל־{_when(p['at'], now)})."
     return "למה אין עוד: הסיבה עדיין לא ידועה."
