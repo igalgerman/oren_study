@@ -5516,9 +5516,9 @@ def process_locked(issue, where="local"):
             step = {"pass": "merge", "notes": "merge", "fix": "fix"}.get(parse_verdict(red0)[0], "review")
         polish0 = ""
         if step == "fix":                                # #1467: the PR may hold a newer PASS / PASS-NOTES for its head; never an empty fix round
-            try: _pr = find_pr(n); _fi = pr_resume_info(json.loads(gh("pr", "view", str(_pr), "--json", "number,mergeable,headRefOid,commits,comments")[1])) if _pr else {}
+            try: _pr = 0; _pr = find_pr(n); _fi = pr_resume_info(json.loads(gh("pr", "view", str(_pr), "--json", "number,mergeable,headRefOid,commits,comments")[1])) if _pr else {}
             except Exception: _fi = {}
-            step, red0, polish0 = fix_resume(red0, _fi)
+            step, red0, polish0 = fix_resume(red0, _fi, _pr)      # #6217: a pre-check bounce -> review
             if step == "merge": sha0 = _fi.get("sha", "")   # #1467: the PASS was read from this exact head; the stored sha0 is the head before the fix commit
         answer = take_answer(n) if where == "remote" and not step else None
         if step:
