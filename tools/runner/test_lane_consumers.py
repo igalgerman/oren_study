@@ -8,7 +8,7 @@ D = Path(__file__).resolve().parent
 # select() (runner.py) is left out on purpose: it is the lane-cap READER that takes the `off` set the consumers above build from lane_count.working, and it must keep
 # the canary-slot arithmetic (in-progress canaries minus off runs) itself; it never produces a lane count of its own for display or alarms.
 CONSUMERS = {
-    "lane cap (core limit)":     ("runner.py", "core_limit_pass"),
+    "lane cap (core limit)":     ("runner_gov.py", "core_limit_pass"),
     "lane cap (pass choice)":    ("runner.py", "pass_choice"),
     "lane cap (run pass)":       ("runner.py", "run_pass"),
     "lane floor / idle alarm":   ("watchdog.py", "idle_alarms"),

@@ -160,8 +160,8 @@ for t in (wp, cp): assert O.LANE_A_MARK in t and "OWNER ORDER, lane A" in t and 
 assert "gh pr create" not in cp and "lane/1860" not in cp, "the cloud lane A worker has no branch and no PR"
 assert "OWNER ORDER" not in r.worker_prompt(1860, "review") and "gh pr create" in r.remote_worker_prompt(1860, "pack", labels=[OO, "pack"]), "lane C builds and opens a PR as before"
 REST = f"gh api repos/{r.REPO}/issues/1860/comments -f body="
-assert REST + "'<text>'" in cp and REST + "'RESULT: DONE'" in cp and "as its own comment" in cp and "gh issue comment" not in cp, "#5134: the cloud lane A worker posts over REST, RESULT as its own comment"
-assert "The very last line" in wp and "as its own comment" not in wp
+assert REST + "'<text>'" in cp and "`RESULT: DONE`" in cp and "gh issue comment" not in cp, "#5134: the cloud lane A worker posts over REST"
+assert O.RUN_TOKENS in cp and "two plain lines" in cp and "The very last line" in wp
 # both prompts carry the lane A mark at their head (the guard hook keys on it), also behind the runner's start prefixes
 assert O.is_lane_a_task(wp) and O.is_lane_a_task(cp) and O.is_lane_a_task(r.gitid.prompt_prefix() + r.remote.sibling_line("a/b", "../x", "/c") + cp)
 assert not O.is_lane_a_task(r.worker_prompt(1860, "pack", labels=[OO, "pack"])) and not O.is_lane_a_task(r.remote_worker_prompt(1860, "review"))
