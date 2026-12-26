@@ -37,7 +37,7 @@ livepanel 90              # #612 three pages through a fake save server: 4 activ
 network 60                # #434 slow network (throttled) + offline (service worker, voice from the device, save after reconnect): ~18 s alone
 english2-desktop 60       # #425 second-tap slow replay (~3 s), #592 leave-round wait (5 s): ~44 s under load
 english2-phone 60         # same file on the phone viewport: ~43 s
-reading 75                # #6105 every bank word, sentence and story question (~600 questions, ~2 s) + 57 checks (#1000: +10 checks for the parent's own words in the sentence round, 5 page reloads, ~4 s; CI 60 s before the last 3; this PC ~58 s before it, so the line went 60 -> 75): reading mode + #355 stories + #420 story words (card, tap, next-day practice, pregen) + #731 story chapters + the story-3 / story-11 path missions walked (~8 s): ~35 s under load
+reading 75                # #6112 the same walk in "read to him" (words, sentences, story questions, 4 nikud steps, ~1500 questions, ~3 s) + 3 checks; #6105 every bank word, sentence and story question (~600 questions, ~2 s) + 57 checks (#1000: +10 checks for the parent's own words in the sentence round, 5 page reloads, ~4 s; CI 60 s before the last 3; this PC ~58 s before it, so the line went 60 -> 75): reading mode + #355 stories + #420 story words (card, tap, next-day practice, pregen) + #731 story chapters + the story-3 / story-11 path missions walked (~8 s): ~35 s under load
 readhelp 60               # #613 the reading-help setting: 29 checks, 3 modes x story + sentence, the 5 options, sync: ~15 s alone
 kidskip 60                # #616 the kid's skip button: 24 checks, quiz + math skips, the limit, the setting, the day view: ~10 s alone
 gaps-desktop 90           # #419 adds the rhymes checks (400 generated questions, voice timing ~5 s, a round of 5): ~38 s alone
@@ -134,4 +134,6 @@ resetsync 90                # #5928 a parent reset over two synced devices, four
 blindtest 60               # #5759 worker bundle + one headless browser on a local port, fake vendors: ~4 s
 nikud 220                   # #5760 static lists + #6051 five pages side by side on a fake clock (~480 screens, every activity played, building menus, profile): ~72 s alone in a cloud box, more under load
 sfx 200                     # #5766 the six sound files on the real worker: offline, fallback, the parent's pick (two 6.5 s listens) + the walk of ~480 screens on four pages: ~65 s alone in a cloud box, more under load ; #6146 +3 pages beside the others (music level under speech, ~20 s each)
+sfx 200                     # #5766 the six sound files on the real worker: offline, fallback, the parent's pick (two 6.5 s listens) + the walk of ~480 screens on four pages: ~65 s alone in a cloud box, more under load
+localpreview 30             # #6163 two local previews (worker + SQLite in memory) over HTTP, no browser: ~2 s
 math6129 60                 # #6129 generators + the review list played on one page + 16 page loads with other seeds: ~13 s alone

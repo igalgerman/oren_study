@@ -33,7 +33,8 @@ def codex_error(rc, out):
     return "task", last
 
 def kind_of(rc, out, name="codex"):
-    """The end of a run, read by its harness's adapter -> ('ok', its PR) | (block kind, why) | ('task', why)."""
+    """The end of a run, read by its harness's adapter -> ('ok', its PR) | (block kind, why) | ('task', why). A start that harness.start refused says its kind itself."""
+    if isinstance(rc, str): return rc, out
     pr = HN.call(name, "result", rc, out)
     return ("ok", pr) if pr is not None else HN.call(name, "error_class", rc, out)
 
@@ -85,6 +86,25 @@ def moved(n, frm, to, why, runs, role="worker"):
     """#6179: the ONE journal line of a step that another harness runs in place of the chosen one (providers.choose writes it itself when it is given `after`)."""
     P.journal(runs, "provider_moved", "info", n, {"from": frm, "to": to, "why": why, "role": role})
 
+def note_unsafe(name, why, runs, alarm):
+    """#6182: the hard-stop check of harness `name` does not pass (`why`; '' = it passed) -> ONE alarm until it passes again."""
+    st = P.state(runs); seen = st.get("unsafe") or {}
+    if bool(why) == (name in seen): return
+    if why: seen[name] = why[:200]
+    else: del seen[name]
+    if seen: st["unsafe"] = seen
+    else: st.pop("unsafe", None)
+    P.save_state(st, runs)
+    if why and alarm: alarm(f"PROVIDERS: {P.NAMES.get(name, name)} is not used: its hard-stop check does not pass: {why[:300]}. Claude does its work; it is tried again by itself (docs/agents/providers.md, #6182).")
+
+def refused_now(name, R):
+    """#6182, for a start that does not go through worker() (codex_auto.py's fix rounds): -> why harness `name` may not start now, '' = it may."""
+    import safety_box
+    try: why = "; ".join(HN.unsafe(name))
+    except safety_box.Busy as e: return str(e)
+    note_unsafe(name, why, R.RUNS, R.tell_orchestrator)
+    return why
+
 def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time.time, run=None, usage=None, after=None, only="", begin=None, own=None):
     """only (#5098): "claude" = a normal pick while Claude may start: no other provider ({'claude': None} = the runner's own model); "extra" = the extra slot: never
     Claude; "" = Claude cannot start now: any provider. begin(n) = called before another provider starts.
@@ -109,6 +129,7 @@ def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time
         try: answer = run[e["provider"]](n, e, c)
         except Exception: moved(n, e["provider"], HN.BACKUP, "error", runs); raise      # hook() goes on with Claude
         kind, why = kind_of(*answer, e["provider"])
+        if kind != "busy": note_unsafe(e["provider"], why if kind == "unsafe" else "", runs, alarm)      # busy = nothing was checked
         if kind == "ok":
             P.clear_block(e["provider"], e["mode"], runs); P.note_record(n, "worker", e, runs, now())
             return {"done": why}
@@ -130,9 +151,10 @@ def extra_pick(issues, pairs, gv, stopped, c, choose_one, runs, now, usage, fits
     """Read only -> (the ONE issue the extra slot may start now or None, the pairs left for Claude). One extra run at a time. Claude's picks (`pairs`) come first; only a task
     the owner gave to that provider (label provider:<x>) moves over. A core task only while Claude may start nothing: it would hold the core slot."""
     if extras(runs): return None, pairs
-    st, live, fits, mine = P.state(runs), P._load(Path(runs or P.RUNS) / "grades.json", {}), fits or (lambda i: True), {i["number"] for i, _ in pairs}
+    st, live, fits, mine = P.state(runs), P.live_grades(c, runs), fits or (lambda i: True), {i["number"] for i, _ in pairs}
     skip = claude_side(c) | set(P.gated(c, runs, now))      # #5346: this PC refuses Codex now: no pick, no start that only blocks it
-    def ok(i): return (stopped or "core" not in i["labels"]) and not skipped(i["number"], runs, now) and fits(i) and bool(P.pick(c, "worker", i["labels"], st, usage, now, live, skip=skip))
+    costs = P.measured(c, runs, now)
+    def ok(i): return (stopped or "core" not in i["labels"]) and not skipped(i["number"], runs, now) and fits(i) and bool(P.pick(c, "worker", i["labels"], st, usage, now, live, skip=skip, costs=costs))
     pinned = next((i for i, _ in pairs if {f"provider:{k}" for k in others(c)} & set(i["labels"]) and ok(i)), None)
     if pinned: return pinned, [p for p in pairs if p[0]["number"] != pinned["number"]]
     rest = []
@@ -217,6 +239,7 @@ def hook(R, issue, model, effort, stepped, log, refused=""):
         got = worker(n, fresh_labels(labels, model, effort) if stepped or refused else labels, R.CFG, alarm=R.tell_orchestrator, log=lambda t: R.log_to(log, f"[runner] #{n}: {t}"),
                      unlabel=unlabel, runs=R.RUNS, after=old, only=only, begin=begin, own=own)
         if "claude" in got: return {"model": got["claude"]["model"], "effort": got["claude"]["effort"]} if got["claude"] else {}
+        if "done" in got: R.stat(n, R.lane_of(labels), "routed", tier=P.need_of(labels, R.CFG)[0])      # #6188: this task had no start line of the runner; its cost is measured per tier
         if "done" in got: end_extra(n, R.RUNS); R.set_labels(n, remove=["in-progress"])
         elif extra: give_back(R, n)
         elif not refused: R.set_labels(n, remove=["in-progress"])      # refused and nobody took it: the runner goes on with this task, so the label stays
@@ -279,7 +302,7 @@ def refusal_watch(R, issues, alarm, now=None, usage=None):
         if not P.routed(c, "worker") or not ((c.get("providers") or {}).get("codex") or {}).get("enabled"): return
         now = time.time() if now is None else now
         st = P.state(R.RUNS); seen = st.get("refused")
-        why = "" if extras(R.RUNS) else P.refusal(c, st, "codex", now, R.RUNS)
+        why = "" if extras(R.RUNS) or "codex" in (st.get("unsafe") or {}) else P.refusal(c, st, "codex", now, R.RUNS)
         usage = usage or P.usage_now(R.RUNS, now, read=None)
         ready = why and any("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) and suits(R, i["labels"])
                             and P.pick(c, "worker", i["labels"], {}, usage, now, skip=claude_side(c)) for i in issues)

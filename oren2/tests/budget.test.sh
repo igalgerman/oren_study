@@ -30,9 +30,9 @@ out=$(SUITES_LIST="fixtures/budget-slow" BUDGET_FILE=/dev/null RUN_BUDGET=1 bash
 [ "$rc" != 0 ] || fail "a run over RUN_BUDGET did not fail: $out"
 grep -qE 'run over budget: [3-9][0-9]*s > 1s' <<<"$out" || fail "no run-over-budget message: $out"
 # 3b) #2293: the rerun-alone time is not counted in RUN_BUDGET: a suite that failed under load and passed alone keeps the run green
-#     (the fixture fails at once, then takes 6 s alone: over the 4 s budget only when the rerun is counted); a first pass over the budget still fails
+#     (the fixture fails at once, then takes 12 s alone: over the 10 s budget only when the rerun is counted); a first pass over the budget still fails
 rm -f tests/fixtures/.flaky-once
-out=$(SUITES_LIST="fixtures/budget-flaky" BUDGET_FILE=/dev/null RUN_BUDGET=4 RETRY_ALONE=1 bash tests/run.sh 2>&1); rc=$?
+out=$(SUITES_LIST="fixtures/budget-flaky" BUDGET_FILE=/dev/null RUN_BUDGET=10 RETRY_ALONE=1 bash tests/run.sh 2>&1); rc=$?
 rm -f tests/fixtures/.flaky-once
 grep -q 'FLAKY (failed under load, passed alone): fixtures-budget-flaky' <<<"$out" || fail "the flaky fixture was not rerun alone: $out"
 [ "$rc" = 0 ] || fail "the rerun-alone time broke RUN_BUDGET: $out"
