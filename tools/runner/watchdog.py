@@ -1110,7 +1110,7 @@ def backup_tick():
     """#5321: starts the daily encrypted backup to Google Drive (its own process, #6017), its ONE owner to-do item while not connected, and the alarm when none was checked for 26 h."""
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backup"))
     try:
-        import drive; importlib.reload(drive)
+        import backup, drive; importlib.reload(backup); importlib.reload(drive)      # drive takes names from backup, so backup first (#5260)
         drive.tick(state=R.RUNS / drive.STATE, alarm=lambda rule, subject, text: alarm(rule, subject, text, every=0), log=log)
     except Exception as e: log(f"backup_tick: {type(e).__name__}: {e}")
 

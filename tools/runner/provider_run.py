@@ -33,7 +33,8 @@ def codex_error(rc, out):
     return "task", last
 
 def kind_of(rc, out, name="codex"):
-    """The end of a run, read by its harness's adapter -> ('ok', its PR) | (block kind, why) | ('task', why)."""
+    """The end of a run, read by its harness's adapter -> ('ok', its PR) | (block kind, why) | ('task', why). A start that harness.start refused says its kind itself."""
+    if isinstance(rc, str): return rc, out
     pr = HN.call(name, "result", rc, out)
     return ("ok", pr) if pr is not None else HN.call(name, "error_class", rc, out)
 
@@ -85,6 +86,25 @@ def moved(n, frm, to, why, runs, role="worker"):
     """#6179: the ONE journal line of a step that another harness runs in place of the chosen one (providers.choose writes it itself when it is given `after`)."""
     P.journal(runs, "provider_moved", "info", n, {"from": frm, "to": to, "why": why, "role": role})
 
+def note_unsafe(name, why, runs, alarm):
+    """#6182: the hard-stop check of harness `name` does not pass (`why`; '' = it passed) -> ONE alarm until it passes again."""
+    st = P.state(runs); seen = st.get("unsafe") or {}
+    if bool(why) == (name in seen): return
+    if why: seen[name] = why[:200]
+    else: del seen[name]
+    if seen: st["unsafe"] = seen
+    else: st.pop("unsafe", None)
+    P.save_state(st, runs)
+    if why and alarm: alarm(f"PROVIDERS: {P.NAMES.get(name, name)} is not used: its hard-stop check does not pass: {why[:300]}. Claude does its work; it is tried again by itself (docs/agents/providers.md, #6182).")
+
+def refused_now(name, R):
+    """#6182, for a start that does not go through worker() (codex_auto.py's fix rounds): -> why harness `name` may not start now, '' = it may."""
+    import safety_box
+    try: why = "; ".join(HN.unsafe(name))
+    except safety_box.Busy as e: return str(e)
+    note_unsafe(name, why, R.RUNS, R.tell_orchestrator)
+    return why
+
 def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time.time, run=None, usage=None, after=None, only="", begin=None, own=None):
     """only (#5098): "claude" = a normal pick while Claude may start: no other provider ({'claude': None} = the runner's own model); "extra" = the extra slot: never
     Claude; "" = Claude cannot start now: any provider. begin(n) = called before another provider starts.
@@ -109,6 +129,7 @@ def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time
         try: answer = run[e["provider"]](n, e, c)
         except Exception: moved(n, e["provider"], HN.BACKUP, "error", runs); raise      # hook() goes on with Claude
         kind, why = kind_of(*answer, e["provider"])
+        if kind != "busy": note_unsafe(e["provider"], why if kind == "unsafe" else "", runs, alarm)      # busy = nothing was checked
         if kind == "ok":
             P.clear_block(e["provider"], e["mode"], runs); P.note_record(n, "worker", e, runs, now())
             return {"done": why}
@@ -279,7 +300,7 @@ def refusal_watch(R, issues, alarm, now=None, usage=None):
         if not P.routed(c, "worker") or not ((c.get("providers") or {}).get("codex") or {}).get("enabled"): return
         now = time.time() if now is None else now
         st = P.state(R.RUNS); seen = st.get("refused")
-        why = "" if extras(R.RUNS) else P.refusal(c, st, "codex", now, R.RUNS)
+        why = "" if extras(R.RUNS) or "codex" in (st.get("unsafe") or {}) else P.refusal(c, st, "codex", now, R.RUNS)
         usage = usage or P.usage_now(R.RUNS, now, read=None)
         ready = why and any("ready-for-agent" in i["labels"] and not {"in-progress", "blocked"} & set(i["labels"]) and suits(R, i["labels"])
                             and P.pick(c, "worker", i["labels"], {}, usage, now, skip=claude_side(c)) for i in issues)

@@ -45,6 +45,18 @@ While Claude itself may start nothing (week used, governor stop, cloud paused), 
 | Codex local | `approval_policy=never`, sandbox `workspace-write`, its own user (Windows or Linux) | the rules file `codex_task.rules()` in that user's `~/.codex/rules`, written again before every run |
 | Codex online (off) | none yet (#5064) | not used |
 
+## The safety box (#6182)
+Every harness that is not Claude runs in one shared box, `tools/runner/safety_box.py`; its own launcher adds only what is special to it (Codex: login, sandbox, rules file).
+
+| part | what it does |
+|---|---|
+| `System` / `LinuxSystem`, `launch` | starts the program as its own OS user with a fixed, empty environment: no token of the factory; root and the factory's own user are refused |
+| `user_checks` | that user is in no admin group, its processes can be ended, the private folders and every other folder at the top are closed to it |
+| `Box` | hands in a plain copy with no `.git`; hands back only plain files: a protected file (`.github/`, `.githooks/`, `.claude/`, `CLAUDE.md`, `AGENTS.md`), a `.git` entry, a link or a path outside refuses everything |
+| `push_checks`, `guarded` | the name guard, the known secrets, and `guard.py` on every git and gh command the factory runs for it |
+
+**The gate:** the router and Codex's automatic fix rounds ask the harness's `hard_stops` before every start (`harness.unsafe`). It names a failure, breaks or gives no answer = the harness is not started, is blocked for an hour (`unsafe`), Claude does the work, and the orchestrator gets ONE alarm until the check passes again. A lost login is not a hard stop: the run refuses it as before.
+
 ## Record and grades
 - `.runs/<n>/record.json`: implementer, `reviewers`, tester (provider, mode, model, effort); earlier implementers in `moves`.
 - Start grades: the total of aicodingdaily.com/leaderboard (21 Dec 2026; `opus` and `sonnet`: the 5.6 scores, read 24 Dec 2026).
@@ -53,7 +65,7 @@ While Claude itself may start nothing (week used, governor stop, cloud paused), 
 ## Add a harness
 A harness is the tool that runs a model (Claude Code, Codex). A new one = one adapter in `harness.ADAPTERS` (`tools/runner/harness.py`) + its config table. `providers.py` and the start in `provider_run.py` ask only the adapter.
 
-1. **The adapter**: every item below. One missing or empty item and the harness is never picked. An item is `"module:function"`, several in a tuple, or plain data; the four that the router calls (`start`, `result`, `error_class`, `usage`) are one function each.
+1. **The adapter**: every item below. One missing or empty item and the harness is never picked. An item is `"module:function"`, several in a tuple, or plain data; the five that the router calls (`start`, `result`, `error_class`, `usage`, `hard_stops`) are one function each.
 
 | item | what it must provide |
 |---|---|
@@ -61,7 +73,7 @@ A harness is the tool that runs a model (Claude Code, Codex). A new one = one ad
 | `result` | `(exit code, output)` -> the PR of a run that really finished, else None (a zero exit code alone is no proof) |
 | `error_class` | `(exit code, output)` -> `(kind, why)`: `limit`, `error`, `outage`, `login`, `timeout`, `busy`, `pc` block the provider for a while; `task` = only this task |
 | `usage` | `(runs folder)` -> `{pct, at, reset}` of its plan week; pct None = unknown; it never raises |
-| `hard_stops` | the check that no merge, force push, delete or secret gets through |
+| `hard_stops` | `()` -> the names of the hard stops that do not hold now, `[]` = all hold: no merge, force push, delete or secret gets through. No model call. Asked before every start (see "The safety box"). Claude's is its guard hook, which runs inside the session |
 | `permissions` | per mode (`online`, `local`) the unattended setup its start really passes; the config table names the same, else the mode is refused with one alarm |
 | `instructions` | what hands it the task and the repo's rules (`CLAUDE.md`, skills) |
 | `record` | what reads model, effort and tokens of a run for the run log |
@@ -69,8 +81,9 @@ A harness is the tool that runs a model (Claude Code, Codex). A new one = one ad
 | `private_ok` | True or False: may it see private data. Today only Claude may; tasks that need private data never reach the router |
 | `shapes` | which step shapes it can run: `one-shot` (one model call), `task` (one issue from start to RESULT), `resident` (a session that stays open, a role). Worker, reviewer and tester need `task` |
 
-2. **The config table** `[providers.<name>]`: `enabled`, `local` / `online`, the week lines, `roles`, `models`, `permissions`; and its grades. `agy` and `opencode` are empty stubs with no adapter.
-3. **Enabled without a full adapter** = refused, one alarm to the orchestrator that names what is missing (the watchdog's check, `provider_run.adapter_watch`), and never treated as Claude.
+2. **The box**: its launcher and task script use `safety_box.py` (a `Box` with its name, a `LinuxSystem` with its name), never a copy of it.
+3. **The config table** `[providers.<name>]`: `enabled`, `local` / `online`, the week lines, `roles`, `models`, `permissions`; and its grades. `agy` and `opencode` are empty stubs with no adapter.
+4. **Enabled without a full adapter** = refused, one alarm to the orchestrator that names what is missing (the watchdog's check, `provider_run.adapter_watch`), and never treated as Claude.
 
 Claude is the backup and its steps are started by the runner itself, so its `start`, `result` and `error_class` name the runner's functions and the router never calls them.
 Still written for Codex only: the PC gate (`providers.gated`), the refusal alarm, the not-set-up check and the fix rounds of its PRs (`codex_auto.py`).
