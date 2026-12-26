@@ -189,6 +189,22 @@ for pct, reset in ((15, clock + 6 * 86400), (50, clock + 3 * 86400), (60, clock 
     P.usage_now = lambda *a, **k: {**behind, "codex": {**behind["codex"], "pct": pct, "reset": reset}}
     f = fake(share)
     check(X.hook(f, issue, "opus", "medium", False, None).get("model") == "sonnet", f"Claude starts at Codex usage {pct}% and reset {reset}")
+# an old or missing reading (idle past max_age_min, or the week reset) still offers the task; the launcher reads again and refuses at the stop line
+unsure = {"idle 4 h": {"pct": 40, "at": clock - 4 * 3600, "reset": clock + 6 * 86400},
+          "week reset": {"pct": None, "at": 0.0, "reset": None},
+          "kept reading of the old week": {"pct": 70, "at": clock - 3600, "reset": clock - 60},
+          "no reading at all": {}}
+for name, row_ in unsure.items():
+    P.usage_now = lambda *a, **k: {**behind, "codex": row_}
+    del tried[:]
+    X.RUN["codex"] = lambda n, *a: (tried.append(n), DONE)[1]
+    f = fake(share)
+    check("opened" in X.hook(f, issue, "opus", "medium", False, None).get("text", "") and tried == [9], f"{name}: the sampled task is offered to Codex")
+    X.RUN["codex"] = lambda n, *a: (tried.append(n), (1, "RESULT: LIMIT the Codex plan week is at 55% (no new task from 50%): refused"))[1]
+    f = fake(share)
+    check(X.hook(f, issue, "opus", "medium", False, None).get("model") == "sonnet" and tried == [9, 9], f"{name}: the launcher's 50% refusal gives it to Claude")
+X.RUN["codex"] = lambda n, *a: (tried.append(n), DONE)[1]
+tried[:] = [9, 9]
 P.usage_now = lambda *a, **k: behind
 f = fake(share); X.begin_extra(8, f.RUNS)
 check(X.hook(f, issue, "opus", "medium", False, None).get("model") == "sonnet" and tried == [9, 9], "a busy extra slot or excluded task makes no Codex attempt")

@@ -95,12 +95,14 @@ def share_providers(issue, c):
     return set() if any(f"oren2/{path}" in paths for path in core) else sampled  # game-tree-ok: only compares path names, reads nothing
 
 
-def behind_pace(c, usage, now, provider):
+def may_be_behind(c, usage, now, provider):
+    """False only when a current reading says the provider is not behind its week pace. A missing or old reading (idle, or its week reset) says nothing: the
+    provider gets the offer, and its launcher reads the plan again before it starts (codex_task.py: the stop line)."""
     row = usage.get(provider) or {}
     max_age = (c.get(f"{provider}_limits") or {}).get("max_age_min", 180) * 60
     at, reset = row.get("at"), row.get("reset")
-    return (row.get("pct") is not None and at is not None and now - at <= max_age
-            and reset is not None and reset > now and P.pace(c, usage, provider, now) < 0)
+    current = row.get("pct") is not None and at is not None and now - at <= max_age and reset is not None and reset > now
+    return not current or P.pace(c, usage, provider, now) < 0
 
 
 def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time.time, run=None, usage=None, after=None, only="", begin=None, own=None, share=(), skip=()):
@@ -114,7 +116,9 @@ def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time
     first = None
     if share and not extras(runs) and not skipped(n, runs, now()):
         usage = usage or P.usage_now(runs, now())
-        eligible = {name for name in share if behind_pace(c, usage, now(), name)}
+        eligible = {name for name in share if may_be_behind(c, usage, now(), name)}
+        usage = {**usage, **{k: {**usage[k], "pct": None, "reset": None} for k in eligible      # a week that has reset: its old percent stops nothing
+                             if (usage.get(k) or {}).get("reset") and usage[k]["reset"] <= now()}}
         if eligible:
             first = P.choose(n, "worker", labels, c, runs, now(), usage,
                              skip=set(c["providers"]) - eligible, quiet=True)
