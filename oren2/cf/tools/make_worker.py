@@ -257,7 +257,8 @@ const isId=k=>/^[a-f0-9]{32}$/.test(k);const tbl=k=>isId(k)?'saves':/^tts:/.test
 const TC={saves:['id','data'],tts_audio:['key','bin'],meta:['k','v']};
 const CLIPS="CREATE TABLE IF NOT EXISTS tts_audio(key TEXT PRIMARY KEY,bin BLOB,created INTEGER);";
 const dbReady=new WeakSet();
-async function dbInit(env){if(dbReady.has(env.DB)||!env.DB.exec)return;await env.DB.exec(CLIPS+"CREATE TABLE IF NOT EXISTS saves(id TEXT PRIMARY KEY,data TEXT,updated INTEGER);CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT);");dbReady.add(env.DB);}
+/* #6120 a database that refuses writes also refuses this setup; the tables are there already, so reads go on (really missing tables fail the query itself) */
+async function dbInit(env){if(dbReady.has(env.DB)||!env.DB.exec)return;try{await env.DB.exec(CLIPS+"CREATE TABLE IF NOT EXISTS saves(id TEXT PRIMARY KEY,data TEXT,updated INTEGER);CREATE TABLE IF NOT EXISTS meta(k TEXT PRIMARY KEY,v TEXT);");}catch(e){return;}dbReady.add(env.DB);}
 /* #5789 the recorded clips live in their own D1 databases (bindings VOICE1, VOICE2; the game database was almost at the free 500 MB). A clip goes to the database
    its key picks; a read falls back to the game database until /api/tts/move has moved it. No bindings (previews, tests, old deploys) = the game database, as before.
    VOICE_FULL: a voice database this big gets no new clip. */
@@ -817,7 +818,7 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  if(p.startsWith('/api/pp/'))return parentPush(req,env,u).catch(e=>J({error:'pp'},503));/* #1727 */
  if(p==='/api/mcp')return mcp(req,env).catch(e=>J({error:'mcp'},503));
  if(p==='/api/diag')return diag(req,env,u).catch(e=>J({error:'diag',why:String(e&&e.message||e).slice(0,200)},503));
- const m=/^\\/api\\/save\\/([^/]+)$/.exec(p);if(m)return api(req,env,m[1],u);
+ const m=/^\\/api\\/save\\/([^/]+)$/.exec(p);if(m)return api(req,env,m[1],u).catch(e=>J({error:'save',why:String(e&&e.message||e).slice(0,200)},503));/* #6120 a database error: the game tries again */
  if(p==='/api/savehist'||p==='/api/savehist/restore')return famHist(req,env,u).catch(e=>J({error:'hist',why:String(e&&e.message||e).slice(0,200)},503));/* #4474 */
  if(p==='/api/pair')return famPair(req,env,u).catch(()=>J({error:'pair'},503));/* #1614 */
  if(p==='/pair')return new Response(PAIR,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','referrer-policy':'no-referrer'}});
