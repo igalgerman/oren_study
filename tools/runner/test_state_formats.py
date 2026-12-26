@@ -531,6 +531,8 @@ OTHER["pr_numbers.json"] = "#5196: {prs: [numbers read as PRs]}, a cache read wi
 OTHER["presence.json"] = OTHER_TOOL
 OTHER["prestart_rules.json"] = "#4485: {issue: {fp, ts, action, why}} of task_hygiene.py, read with a {} default; a missing or bad file means each pick is checked once more (the groomer queue is deduplicated)"
 OTHER["prestart_rules_log.jsonl"] = "#4485: append-only log of what the pick check would do or did, never read by code"
+OTHER["push_has_tool.json"] = "#1419: [session names] that confirmed a sent PushNotification, read with a [] default; a missing or bad file means no session is known to have the tool (a push then counts as not sent)"
+OTHER["push_no_tool.json"] = "#1419: [session names] that reported no PushNotification tool, read with a [] default; a missing or bad file means every session may be tried again for a push"
 OTHER["q.answers.json"] = PRIVATE_FOLDER   # #4886 ev_cache.json: game_health_tick reads it with a {} default; a bad file = one full 24 h read
 OTHER["q.json"] = PRIVATE_FOLDER   # #4886 ev_cache.json: game_health_tick reads it with a {} default; a bad file = one full 24 h read
 OTHER["questions.json"] = "#5327: what the other machine's commands said, sent to the PC's lanes pane (switch.op_view, away_view.py) and rewritten every minute; the pane reads each in a try, a missing or bad file shows 'unavailable' until the next round"

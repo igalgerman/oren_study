@@ -1,0 +1,10 @@
+{
+ "id": "5699",
+ "file": "5699_credit_key.py",
+ "status": "pending",
+ "kind": "owner-only",
+ "reason": "secret",
+ "secret": true,
+ "pc_only": true,
+ "added": "2026-12-24T16:41:00Z"
+}
