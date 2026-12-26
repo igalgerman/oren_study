@@ -3,13 +3,14 @@
    parent on the listening page with no names on it, then one table and one line with the chosen voice.
    Usage:  node oren2/cf/tools/blindtest.js             the plan: candidates, characters, cost. Makes no call at all
            node oren2/cf/tools/blindtest.js --go        make the clips (PAID: only after the owner's yes), upload them, print the page's link
-           node oren2/cf/tools/blindtest.js --results   the table and the decision (reads our own site only)
+           node oren2/cf/tools/blindtest.js --results   combine marks from our site with the local clip map and print the table and decision
            node oren2/cf/tools/blindtest.js --pick      pick the 40 sentences again from the game's text into blindset.json (needs the built game;
                                                         a new sentence gets an empty "ipa", to be written by hand: --go refuses until it is)
    A vendor takes part when its key is in the environment: GEMINI_API_KEY, AZURE_SPEECH_KEY + AZURE_SPEECH_REGION, ELEVENLABS_API_KEY.
    All clips use 0.9×. Gemini and ElevenLabs need FFmpeg on PATH to set the tempo without changing the pitch.
    Google goes through our own site, so its characters count in the monthly voice cap (#3870). The site's parent key: DIAG_KEY or ~/.oren/diag.key.
-   Private (#786): clips, which clip is whose, money spent and results stay in ~/.oren/blindtest/, never in GitHub. A new test = delete that folder.
+   Private (#786): local clips, the clip map and spending are kept in ~/.oren/blindtest/. The site stores uploaded clips and marks.
+   Keep this data and the printed results out of GitHub. A new test = delete the local folder.
    HARD CAP: the cost of a call is written down BEFORE the call (a failed one stays counted); a call that would pass CAP_USD is not made.
    Prices: list prices read on 2026-12-25, free tiers not subtracted, so the real bill is lower or the same.
 
@@ -59,7 +60,7 @@ const RATE_PERCENT = Math.round((RATE - 1) * 100) + '%';
 const said = x => x.say || x.t;
 const byIpa = (x, f) => { const P = x.ipa.split(' '); let i = 0; return said(x).normalize('NFC').replace(/[\u05D0-\u05EA][\u0591-\u05C7\u05D0-\u05EA]*/g, w => f(P[i++], w)); };
 const FORMS = { plain: x => x.sent, nikud: x => said(x).normalize('NFC') };
-const google = { voice: 'Google Chirp3-HD Kore', site: true, usd: s => s.length * 30 / 1e6,     // cloud.google.com/text-to-speech/pricing: $30 per 1M characters
+const google = { voice: 'Google Chirp3-HD Kore', usd: s => s.length * 30 / 1e6,     // cloud.google.com/text-to-speech/pricing: $30 per 1M characters
   call: s => ({ url: SITE + '/api/tts/try?t=' + encodeURIComponent(s) + '&v=he-IL-Chirp3-HD-Kore&r=' + RATE, headers: { 'x-admin-key': siteKey() } }) };
 /* $1 per 1M text tokens in, $18 per 1M audio tokens out (from 2027-01-01); counted high: a token a character, 32 audio tokens a second, 6 characters a second */
 const gemini = { voice: 'Gemini 3.8 Flash TTS Kore', needsTempoAdjustment: true, keys: ['GEMINI_API_KEY'], usd: s => s.length / 1e6 + (2 + s.length / 6) * 32 * 18 / 1e6,

@@ -59,7 +59,7 @@ def _save(st):
         except OSError: pass
 
 BUILD_RETRY_S = 300      # #5068: no model yet / the last build failed: try again after this, not on every 20 s tick
-_BUILDING = threading.Lock()      # #5068: one build at a time: a build that hangs past BUILD_RETRY_S is not joined by a second one
+_BUILDING = globals().get("_BUILDING") or threading.Lock()      # #5690: survives a reload (a build may hold it); #5068: one build at a time: a build that hangs past BUILD_RETRY_S is not joined by a second one
 def build_model(now, model_fn=None):
     """#5068: the old dashboard model (only for the journal's forecast), built by dashboard.gather = ~25-35 gh calls, 58 s median, up to 120+ s: it ran INSIDE the 20 s console views step
     (915 runs with gh calls: median 58 s, 173 of 174 abandoned steps; 3513 runs without: median 8 s). Now it runs in its own thread; the step only starts it. Never raises."""

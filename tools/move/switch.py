@@ -36,7 +36,7 @@ WAIT_MIN = 180           # default time for the running work to end
 ALLOW = tuple("runs/" + p for p in """
 roles/*-state.md inspector_queue.jsonl inspector_queue.pos inspector_notes.json msg_open.json asks.json ask_ledger.json intake_trace.json intake_tried.json intake_cap.json
 jobq/[0-9]*.json jobq/filed.json jobq/done.log lanes/[0-9]*.json
-owner_q.json owner_action.json owner_days.json owner_issues.json owner_round.json owner_task.json owner_task.log owner_todo.json owner_waiting.json owner_waits.json
+owner_q.json owner_action.json owner_days.json owner_issues.json owner_round.json owner_task.json owner_task.log owner_task_moves.json owner_task_places.json owner_todo.json owner_waiting.json owner_waits.json
 owner_weekly.json owner_order_alarm.json qwin.json qwin_chat.json qwin_standing.json orch_*.json away.json
 governor.json override.json gov_*.json gov_decisions.jsonl pace.json week_fill.json usage.json usage_hist.jsonl usage_calib.json usage_roles.json freeze_spans.json
 credit_*.json credit_*.jsonl core_limit.json core_wait.json express_cap.json model_starts.json stats.jsonl eta.jsonl providers.json grades.json grades_proposal.json
@@ -364,6 +364,7 @@ class Side:
         try:      # the lane numbers only: the rest of the settings stays on its machine
             cfg = localcfg.load(self.io.conf_dir)
             files["lanes.toml"] = "".join(f"{k} = {cfg[k]}\n" for k in ("local_lanes", "remote_lanes", "express_lanes", "max_core", "governor_target") if k in cfg)
+            files["show_sessions.json"] = json.dumps(cfg.get("show_sessions", ["inspector"]))      # #5303: which sessions sound on the PC
         except (OSError, ValueError): pass
         files["cloud.json"] = side("cloud.json", lambda: self.io.cli("remote.py", "cloud"))
         asked = side("questions.json", lambda: self.io.cli("owner_q.py", "open"))

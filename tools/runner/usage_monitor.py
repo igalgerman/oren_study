@@ -82,14 +82,16 @@ _TOK_KEY = {"input": re.compile(r"\binput\W*=\W*" + _NUM), "output": re.compile(
 _TOK_MODEL = re.compile(r"\bmodel\W*=\W*(claude-[a-z0-9]+(?:[.-][a-z0-9]+)*(?:\[1m\])?)")   # #5110: the full id the session ran on
 
 def parse_tokens(bodies):
-    """pure: comment bodies -> {input, output, cache_read} (+ model, #5110, when the line names it) of the LAST complete TOKENS line, or None. Tolerant (#2051: only 166 of 790 runs
-    had numbers): any wrapper, field order, `,`/`_` inside a number, `cache-read`; a line with a field missing does not count."""
+    """Return the last complete TOKENS report with nonzero usage, including its model ID when given.
+    Accept wrappers, different field orders, commas and underscores inside numbers, and `cache-read`."""
     found = None
     for b in bodies or []:
         for m in _TOK_LINE.finditer(str(b or "")):
             got = {k: r.search(m.group(1)) for k, r in _TOK_KEY.items()}
             if not all(got.values()): continue
-            found = {k: int(re.sub(r"[,_.]", "", v.group(1)) or 0) for k, v in got.items()}
+            tokens = {k: int(re.sub(r"[,_.]", "", v.group(1)) or 0) for k, v in got.items()}
+            if not any(tokens.values()): continue       # a transcript read with no usage cannot replace a real reading
+            found = tokens
             model = _TOK_MODEL.search(m.group(1))
             if model: found["model"] = model.group(1)
     return found
@@ -148,7 +150,7 @@ def zero_token_check(events, since=0):
     runs = [e for e in events if isinstance(e, dict) and e.get("event") in RUN_ROLE and e.get("ts", 0) >= since and e.get("via") not in NO_MODEL_VIA and e.get("where") != "local"]      # a local run has no cloud comment to carry the line
     zero = [e for e in runs if not all(isinstance(e.get(k), int) for k in TOK_FIELDS) or sum(e[k] for k in TOK_FIELDS) == 0]
     pct = 100.0 * len(zero) / len(runs) if runs else 0.0
-    if pct < ZERO_MAX: return True, f"zero-token runs {len(zero)} of {len(runs)} ({pct:.1f}%, limit {ZERO_MAX:.0f}%)"
+    if pct <= ZERO_MAX: return True, f"zero-token runs {len(zero)} of {len(runs)} ({pct:.1f}%, limit {ZERO_MAX:.0f}%)"
     names = ", ".join(f"#{e.get('issue')} {e['event']}" for e in zero[:5])
     return False, (f"ZERO-TOKEN-RUNS: {len(zero)} of {len(runs)} run lines ({pct:.0f}%) had a model call and no tokens (limit {ZERO_MAX:.0f}%): {names}. "
                    "Fix: the session must put the run_tokens.py TOKENS line in its comment (runner.TOKEN_NOTE in its prompt)")

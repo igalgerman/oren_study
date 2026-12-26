@@ -36,11 +36,12 @@ def ci_merge(get_checks, rerun, merge, sleep, timeout_s=3600, poll_s=30, max_rer
     state() -> 'merged' | 'conflict' | 'open'. With auto set, GitHub merges on green; the runner merges directly only if it stays green+open for `grace` polls.
     #344: merge()/mark() -> 'moved' (the head changed after the review) -> ('moved',): the caller checks the new head.
     #911: pending_poll_s = the poll interval while the checks are pending (60 s: the cache refreshes once a minute).
-    #5829: ('timeout',) only when the PR shows no checks at all (or, #5949, every read fails) for timeout_s in a row; checks still queued or running are waited for as long as GitHub keeps them (note(waited) once per timeout_s).
+    #5829, #6056: ('timeout',) requires timeout_s in a row with no non-skipped gate checks, or timeout_s in a row of failed reads (#5949).
+    Time spent with checks present counts only toward the long-wait notes (note(waited) once per timeout_s).
     #2939: rerun() -> False = the rerun was refused or there was no failed run to rerun: red goes back to the worker at once (None / True = a run was started).
     Returns ('merged',) | ('red', [names]) | ('timeout',) | ('conflict',) | ('merge-failed',) | ('ended',) | ('moved',)."""
     waited, reruns, old, stale = 0, 0, None, 0
-    noted, unread_at = 0, None
+    noted, last_verdict, verdict_since = 0, None, 0
     auto = False
     if mark:
         m = mark()
@@ -56,6 +57,8 @@ def ci_merge(get_checks, rerun, merge, sleep, timeout_s=3600, poll_s=30, max_rer
             if s == "conflict": return ("conflict",)
         checks = get_checks()
         v = ci_verdict(checks)
+        if v != last_verdict:
+            last_verdict, verdict_since = v, waited
         if v == "green":
             if auto and grace > 0:
                 grace -= 1; sleep(poll_s); waited += poll_s; continue     # GitHub merges it itself in a moment
@@ -70,8 +73,7 @@ def ci_merge(get_checks, rerun, merge, sleep, timeout_s=3600, poll_s=30, max_rer
             reruns += 1
             if rerun() is False: return ("red", failed_checks(checks))   # #2939: refused / nothing to rerun: no new run will start, so no waiting for one
             sleep(poll_s); waited += poll_s; continue
-        unread_at = None if v != "unread" else waited if unread_at is None else unread_at
-        if (v == "none" and waited >= timeout_s) or (v == "unread" and waited - unread_at >= timeout_s):
+        if v in ("none", "unread") and waited - verdict_since >= timeout_s:
             return ("timeout",)
         if waited - noted >= timeout_s:                          # #5829: a long queue is not a failure of the task
             noted = waited

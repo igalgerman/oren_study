@@ -5,6 +5,9 @@ import sys
 sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import watchdog as W, runner as R
 
+# Exercise error handling even when several tick steps overlap on a loaded machine.
+W.MAX_LIVE_STEPS = 99
+
 # 1. the helper: an exception is logged once per error text per hour, the value or None comes back
 logs = []; W.log = logs.append
 W._step_err.clear()
@@ -25,7 +28,8 @@ STEPS = ["fresh", "ghcache_tick", "windows", "check_windows", "qwin_tick", "resu
          "ai_observer_tick", "nightly_tick", "parked_tick", "due_tick", "garden_tick", "issues_stuck_tick", "desks_tick",
          "canary_tick", "sync_tick", "alarm_tick", "trends_tick", "lock_tick", "orch_idle_tick",
          "game_retro_tick", "game_health_weekly_tick",      # #5974: they started two REAL headless claude runs that read the play log
-         "game_health_canary_tick"]      # #5721: it POSTs to the live site; a failed send adds a log line and fails section 3
+         "game_health_canary_tick",     # #5721: it POSTs to the live site; a failed send adds a log line and fails section 3
+         "console_probe_tick", "d1_meter_tick"]  # skip the live probes and their missing-token diagnostics
 def rec(name):
     def f(*a, **k): ran.append(name); return [] if name == "windows" else None
     return f
@@ -48,8 +52,17 @@ assert any(m.startswith("step all_windows failed") for m in logs), logs
 # 3. the next tick (same errors) logs nothing new; the beat is written again
 beat.unlink(); ran.clear(); n_logs = len(logs)
 W.tick(); W.join_bg()   # #2803: wait for the background tail groups
-PROBE_LINE = "D1 rows_read skipped: no token saved or no answer"       # #2642: console_probe_tick prints it hourly (the D1 gate) while no token is saved
-assert beat.exists() and "orch_idle_tick" in ran and [m for m in logs[n_logs:] if m != PROBE_LINE and not m.startswith("loop took ")] == [], logs[n_logs:]
+assert beat.exists() and "orch_idle_tick" in ran and [m for m in logs[n_logs:] if not m.startswith("loop took ")] == [], logs[n_logs:]
+
+# 3b. a test run's tick never posts to the live site (the daily game canary)
+import game_canary, playlog
+from pathlib import Path
+real_home = playlog.HOME; playlog.HOME = Path(tempfile.mkdtemp(prefix="canary-test-"))   # nothing sent yet today
+real_send = game_canary.urllib.request.urlopen; posted = []
+game_canary.urllib.request.urlopen = lambda *a, **k: posted.append(a)
+W.game_health_canary_tick()
+assert posted == [], "a test run sent the live canary"
+game_canary.urllib.request.urlopen = real_send; playlog.HOME = real_home
 
 # 4. #1871: a step that hangs past its limit is abandoned with ONE log line; the loop goes on, the beat keeps moving,
 #    the step name is in watchdog.step while it runs, and a slow (> 5 s) step logs 'step X took N s'
