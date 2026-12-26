@@ -156,7 +156,9 @@ check("the groomer's parts and root causes carry creator:groomer", args[args.ind
 # ---- caps (design 4.6): above a cap the rest is listed; one action per issue per 7 days; one automatic close per life ----
 many = [issue(100 + k, title=f"Follow-up: item {k}") for k in range(25)]
 gh, rec, r, _ = run_with(many, "", prs=[merged_pr(500 + k, 100 + k) for k in range(25)])
-check("at most 20 closes a day, the rest listed", rec["applied"] == 20 and sum("cap" in d.get("why", "") for d in rec["dropped"]) == 5, (rec["applied"], rec["dropped"][:2]))
+rec2 = G.run("nightly", NOW + 60, r)
+check("at most 20 closes a day, the rest listed", rec["applied"] + rec2["applied"] == 20
+      and sum("cap" in d.get("why", "") for d in rec["dropped"] + rec2["dropped"]) == 5, (rec, rec2))
 runs1 = tempfile.mkdtemp(prefix="groom-runs-")
 gh, rec, r, _ = run_with([issue(1)], line(issue=1, action="IMPORTANCE", importance="low", reason="untidy"), runs=runs1)
 gh2 = FakeGH([issue(1)]); K.setup(G, gh2, propose=lambda t: (True, line(issue=1, action="PRIORITY", priority="P3", reason="x"), 1), root=ROOT, runs=runs1)
@@ -435,17 +437,54 @@ check("#4520 failed split: not ok, the part already filed is logged for undo", n
 # 4c. the run's token limit counts the reviewer and is checked before the proposer spends
 lim = G.RUN_TOKENS
 try:
-    G.RUN_TOKENS = 1500
     gh = FakeGH([issue(1)]); K.flags(groom="on"); K.PROMPTS.clear()
-    r = K.setup(G, gh, prs=[merged_pr(5, 9)], propose=lambda t: (True, ok_close, 1000), review=lambda t, e: (True, "CONFIRM r0", 900), root=ROOT)
+    r = K.setup(G, gh, prs=[merged_pr(5, 9)], propose=lambda t: (True, ok_close, 400_000), review=lambda t, e: (True, "CONFIRM r0", 250_000), root=ROOT)
     rec = G.run("nightly", NOW, r)
-    check("#4520 token limit: proposer 1000 + reviewer 900 is over 1500: cut, nothing applied", gh.issues[1]["state"] == "OPEN" and rec["applied"] == 0 and "cut" in rec["line"] and rec["tokens"] == 1900, rec)
+    check("#4520 token limit: proposer 400k + reviewer 250k is over 600k: cut, nothing applied", gh.issues[1]["state"] == "OPEN" and rec["applied"] == 0 and "cut" in rec["line"] and rec["tokens"] == 650_000, rec)
     G.RUN_TOKENS = 100
     gh = FakeGH([issue(1)]); calls = []
-    r = K.setup(G, gh, prs=[merged_pr(5, 9)], propose=lambda t: calls.append(1) or (True, ok_close, 1), root=ROOT)
-    rec = G.run("nightly", NOW, r)
+    r = K.setup(G, gh, prs=[merged_pr(5, 9)], propose=lambda t: calls.append(1) or (True, ok_close, 1),
+                root=ROOT, world={"flow": {"next_up": [1]}})
+    rec = G.run("prestart", NOW, r)
     check("#4520 token limit: a packet that cannot fit is cut before the proposer is called", not calls and "cut" in rec["line"] and gh.issues[1]["state"] == "OPEN", (calls, rec))
 finally: G.RUN_TOKENS = lim
+
+# #6274: reviewing the whole backlog would push either scheduled run over 600k.
+for stage in ("nightly", "weekly"):
+    gh = FakeGH([issue(n) for n in range(1, 23)])
+    batches = []
+
+    def propose_batch(text):
+        scope_line = next(l for l in text.splitlines() if l.startswith("STAGE:"))
+        batch = [int(n) for n in scope_line.rsplit(": ", 1)[1].split(", ")]
+        batches.append(batch)
+        return True, "\n".join(line(issue=n, action="IMPORTANCE", importance="low", reason="only untidy") for n in batch), 15_000 * len(batch)
+
+    def review_batch(text, effort):
+        ok, verdicts, _ = K.confirm_all(text, effort)
+        return ok, verdicts, 15_000 * len(verdicts.splitlines())
+
+    r = K.setup(G, gh, propose=propose_batch, review=review_batch, root=ROOT)
+    queue = {str(n): {"ts": NOW - n, "why": "test trigger"} for n in range(1, 22)}
+    # In a weekly run even a previously judged task must carry over if deferred.
+    ctx = G.world(NOW)
+    judged = {"22": ctx["fp"](ctx["issues"][22])} if stage == "weekly" else {}
+    G._write(r / G.STATE, {"queue": queue, "judged": judged})
+    rec = G.run(stage, NOW, r)
+    state = G._read(r / G.STATE, {})
+    first = batches[0]
+    check(f"#6274 {stage}: fit proposer and reviewer together, oldest queued first",
+          0 < len(first) <= 20 and first == list(range(21, 21 - len(first), -1))
+          and rec["applied"] == len(first) and rec["tokens"] <= G.RUN_TOKENS, (batches, rec))
+    deferred = set(range(1, 23)) - set(first)
+    check(f"#6274 {stage}: deferred tasks stay queued with their original entries",
+          set(state.get("queue", {})) == {str(n) for n in deferred}
+          and all(state["queue"][str(n)] == queue[str(n)] for n in deferred - {22})
+          and all(state.get("judged", {}).get(str(n)) == judged.get(str(n)) for n in deferred), state)
+    rec = G.run("nightly", NOW + 86400, r)
+    check(f"#6274 {stage}: the next run judges the deferred tasks",
+          set(batches[1][:len(deferred)]) == deferred and rec["applied"] == len(deferred)
+          and not {str(n) for n in deferred} & G._read(r / G.STATE, {}).get("queue", {}).keys(), (batches, rec))
 
 # 5. rule 36: a task 3 or more deep in a blocked chain waits in every stage, not only the weekly pass
 iss36 = [issue(1, age=60), issue(2, body="Blocked by: #1", age=60), issue(3, body="Blocked by: #2", age=60), issue(4, body="Blocked by: #3", age=60),
