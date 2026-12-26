@@ -85,6 +85,19 @@ for incomplete, live_sha in ((None, None), ({**INFO, "sha": ""}, H1), (INFO, "")
     assert R.open_pr_resumes(C, lookup) == C and R.take_resume(7) == "review"
     state["pj"] = RUNNING
 
+# #5314: the auto-wait pass asks twice in one go: first from the cached PR list (its comments can be cut: no info), then live. The first look read no checks,
+# so it must not answer the second one: the wait mark of canary #653 never ended. Two complete looks still share one read.
+reads, real_view = [], R.pr_rest.view
+R.pr_rest.view = lambda *a, **k: (reads.append(a[2]), real_view(*a, **k))[1]
+state["pj"] = RUNNING
+R.tests_wait(7, "pack", err, None)
+assert R.held_tests(7, None) and R.held_tests(7, INFO) and R.held_tests(7, INFO) and R.held_tests(7, None)
+assert ["statusCheckRollup" in f for f in reads] == [False, True], reads
+state["pj"] = GREEN
+h = json.loads(hold.read_text()); hold.write_text(json.dumps({**h, "checked": 0}))
+assert R.held_tests(7, None) and not R.held_tests(7, INFO) and not hold.exists()
+R.pr_rest.view = real_view; state["pj"] = RUNNING
+
 # A confirmed moved head or closed PR still releases the hold.
 R.tests_wait(7, "pack", err, None)
 assert not R.held_tests(7, {**INFO, "sha": H2}) and not hold.exists()
