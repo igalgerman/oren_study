@@ -155,6 +155,7 @@ CC.RUN = CF.Fake("OBSERVER: " + SECRET)
 ok, txt = AO.ask_claude("x"); assert ok and txt == "OBSERVER: " + SECRET
 hr = U.headless_rows(0); assert len(hr) == 1 and hr[0]["entity"] == "observer" and hr[0]["tokens"] == 120 and SECRET not in (U.RUNS / "usage_headless.jsonl").read_text()
 assert NG.ask_claude("x")[0] and {r["entity"] for r in U.headless_rows(0)} == {"observer", "retro"}
+assert [cmd[cmd.index("--output-format") + 1] for cmd, _ in CC.RUN.calls] == ["json", "json"]
 assert U.unwrap("plain text", "observer") == "plain text" and len(U.headless_rows(0)) == 2
 g = U.build(U.headless_rows(0) + [{"entity": "governor", "model": "haiku", "effort": "", "tokens": 5000, "ts": T0}], None)   # a governor row appears in the table
 assert any(r["entity"] == "governor" for r in g)
