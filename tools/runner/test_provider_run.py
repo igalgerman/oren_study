@@ -185,8 +185,9 @@ for cfg in (C, ON):
 # #6174 a review or a tester run on Codex: which ones, what the runner gets back, and every failure = Claude does it
 import remote, review_log, tester as TT, runner as RR
 HEAD6, JR = "a" * 40, []
-def jfake(cfg=ON, say=(0, ""), text="", **k):
-    f = fake(cfg); f.REPO = "o/r"; f.VIA = {}; f.noted = []; f.tester = TT
+def jfake(cfg=ON, say=(0, ""), text="", unsafe=(), **k):
+    X.HN.unsafe = lambda name: list(unsafe)
+    f = fake(cfg); f.told = []; f.tell_orchestrator = f.told.append; f.REPO = "o/r"; f.VIA = {}; f.noted = []; f.tester = TT
     f.cur_repo, f.head_oid, f.tester_model, f._tester_file = lambda: "o/r", lambda pr: HEAD6, (lambda lv: "opus" if lv == "T3" else "sonnet"), lambda n: Path(f.RUNS) / str(n) / "tester_wait"
     f.staged_call, f.note_tokens = lambda kind, n, fn, *a, **kw: fn(*a, **kw), lambda n, role, b: f.noted.append((n, role))
     f.REVIEW_REPORT, f.LIGHT_REVIEW, f.NO_POLISH, f.review_colours = RR.REVIEW_REPORT, RR.LIGHT_REVIEW, RR.NO_POLISH, RR.review_colours
@@ -198,7 +199,7 @@ def jfake(cfg=ON, say=(0, ""), text="", **k):
         if say != (0, ""): return say
         c = Path(f.RUNS) / "comment.md"; c.write_text(text, encoding="utf-8"); return 0, f"x\nRESULT: DONE {c}"
     X.codex_judge = run; return f
-real_judge, MED = X.codex_judge, {"model": "opus", "effort": "medium", "light": False, "polish": False, "why": "w"}
+real_judge, real_unsafe, MED = X.codex_judge, X.HN.unsafe, {"model": "opus", "effort": "medium", "light": False, "polish": False, "why": "w"}
 runs6 = lambda: [j for j in JR if isinstance(j, tuple)]
 f = jfake(text="ok\nVERDICT: PASS\n")
 body, line, ran = X.review(f, 9, 77, HEAD6, "", MED, JR.append)
@@ -222,7 +223,8 @@ check(all(w in runs6()[0][6] for w in ("https://pr-77.oren-game.pages.dev/?auto=
 f = jfake(text="TEST: PASS\n"); X.test(f, 9, 77, "T3"); check(runs6()[0][4] == "gpt-6.3-astra", "a T3 test (Opus on Claude) gets the strong model"); X.TESTED.clear()
 f = jfake(say=(1, "RESULT: FAILED a tester run needs on this machine: browser (codex_launch.py tools)")); check(X.test(f, 9, 77, "T2") is None and not P.state(f.RUNS).get("blocks"), "no browser: Claude tests, Codex stays free for work")
 f = jfake(C); check(X.test(f, 9, 77, "T2") is None and not runs6(), "switched off: Claude tests")
-X.codex_judge = real_judge
+f = jfake(unsafe=["sandbox closes the rest"]); none("a hard stop does not hold (#6182)", f); check(len(f.told) == 1 and "sandbox closes the rest" in f.told[0], f"one alarm: {f.told}")
+X.codex_judge, X.HN.unsafe = real_judge, real_unsafe
 # the runner really asks: both places where a review PASS goes to a tester, and the review round
 src = (HERE / "runner.py").read_text(encoding="utf-8")
 check(src.count('__import__("provider_run").test(sys.modules[__name__], n, pr, lv) or remote_tester(') == 2 and src.count('elif tk[0] == "go" and (cx := __import__("provider_run").review(sys.modules[__name__], n, pr, reviewed["sha"]') == 1, "runner.py calls them; a review only while this run holds the claim of the diff")

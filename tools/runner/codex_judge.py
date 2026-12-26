@@ -57,7 +57,7 @@ def hand_in(env, wt, task, files, texts):
     for p in [*Path(task).rglob("AGENTS.md"), *Path(task).rglob("AGENTS.override.md")]: p.unlink()
     for d in (".agents", ".codex", GIVEN): shutil.rmtree(Path(task) / d, ignore_errors=True)
     tracked = [f for f in T._sh(env.sh, ["git", "ls-files", "-z"], env.main).split("\0") if f.strip()]
-    for rel, data in T.generated(env.main, [f for f in tracked if T._plain(env.main, f)]).items(): T._put(Path(task) / T._inside(rel), data)
+    for rel, data in T.generated(env.main, [f for f in tracked if T.BOX.plain(env.main, f)]).items(): T._put(Path(task) / T.B._inside(rel), data)
     for name, text in texts.items(): T._put(Path(task) / GIVEN / name, text.encode("utf-8"))
     (Path(task) / GIVEN / SHOTS).mkdir(parents=True)
 
@@ -65,7 +65,7 @@ def keep_shots(env, task, out_dir):
     """The tester's screenshots stay on this machine, in the run record: they are never posted (they may show play)."""
     src = Path(task) / GIVEN / SHOTS
     if not src.is_dir() or env.system.is_link(src) or env.system.is_link(src.parent): return
-    try: found = T._walk(env.system, src, [])
+    try: found = T.BOX._walk(env.system, src, [])
     except (Refused, OSError): return
     pics = [(r, p) for r, p in sorted(found.items()) if r.lower().endswith((".png", ".jpg", ".jpeg", ".webp")) and p.stat().st_size <= MAX_SHOT]
     for rel, p in pics[:MAX_SHOTS]: T._put(Path(out_dir) / SHOTS / rel, p.read_bytes())
