@@ -7,7 +7,7 @@ What changes in .claude/hooks/guard.py (its test rows go into tools/runner/test_
     #5633: such a script may keep a file name in a variable and have its own plain functions;
   - a plain push of a lane/ or claude/ branch, written out, no longer makes a LATER command of the same line look like a forced or protected push;
   - the owner gate message `{pr} (merge-OK)` is not a merge;
-  - a `gh api` call that can only post a comment on an issue or PR (one written-out target, no field but the body, its output only shown or dropped) may name the merge code in its text or body file.
+  - a `gh api` call that can only post a comment on an issue or PR (one written-out target, no field but the body, its output only shown or dropped, nothing but known harmless commands on the line) may name the merge code in its text or body file.
   The exceptions hold only for text the guard can read word by word from its start; on any doubt it reads everything, as today.
   Refused now, was missed: a command continued on the next line (#5494); a command after `if`, `then`, `do` and the like; the settings, hooks or lane A mark changed behind a wrapper or by an inline script;
   the hooks path, `--no-verify`, a `+` push or a push to refs/heads/main inside an inline script.
@@ -195,13 +195,14 @@ COMMENT_POST = re.compile(rf"[ \t]*(?:timeout[ \t]+[0-9]+[ \t]+)?gh[ \t]+api(?:{
 
 def drop_comment_post(cmd):
     """A `gh api` call that can only post a comment on an issue or PR is replaced by `true`: what the comment says, or the file it comes from, is text. gh prints the comment again, so its output may only
-    be shown or dropped, and only BEFORE_OK commands may stand before it (no loop or group whose output runs)."""
+    be shown or dropped. Only when the WHOLE line is such calls and BEFORE_OK commands: a loop or group could run the output, `$_` after it is the comment text, PowerShell goes on with a line that starts
+    with `|`, and a curly quote or `--%` changes there what is quoted."""
     out, i, s = "", 0, True
     while s:
         post = COMMENT_POST.match(cmd, i); c = post or PLAIN.match(cmd, i); s = SEP.match(cmd, c.end())
-        if not post and (not s or s[0] == "|" or squeeze(c[0]) and not BEFORE_OK.fullmatch(squeeze(c[0]))): break
+        if not post and (s and s[0] == "|" or not s and c.end() < len(cmd) or re.search(r"[\u2018-\u201e]|--%", c[0]) or squeeze(c[0]) and not BEFORE_OK.fullmatch(squeeze(c[0]))): return cmd
         out += (" true " if post else c[0]) + (s[0] if s else ""); i = s.end() if s else len(cmd)
-    return out + cmd[i:]
+    return out
 
 '''
 
@@ -374,7 +375,7 @@ OK_STILL += [
     f"{_C} -F body=@{_F}", f"{_C} -X POST -F body=@{_F} --jq .html_url", f"gh api --method POST /repos/{{owner}}/{{repo}}/issues/5/comments --field body=@{_F} --silent",
     f"cd /x && {_C} -F body=@{_F} 2>&1 | tail -1", f"timeout 60 {_C} -F body=@{_F} >/dev/null",
     f"{_C} -f body='see tools/runner/merge.py:166 (auto_merge)'", f"{_C} -f body=\"see tools/runner/merge.py:166 (it doesn't hold)\"", f"{_C} -f body='tools/runner/merge.py:166 is wrong\nand tools/runner/merge.py:197 too'",
-    f"{_C} \\\n  -F body=@{_F} \\\n  --jq '.html_url'", f"{_C} `\n  -F body=@{_F}", f"{_C} -F \"body=@{_F}\" && git push -u origin lane/1",
+    f"{_C} \\\n  -F body=@{_F} \\\n  --jq '.html_url'", f"{_C} `\n  -F body=@{_F}", f"{_C} -F \"body=@{_F}\" && git push -u origin lane/1", f"cd /x && {_C} -F body=@{_F} && echo posted",
 ]
 BYPASS += [
     # another target, method or field, a body file, or a second target
@@ -395,7 +396,15 @@ BYPASS += [
     "~ | bash", "~ | tail -1 | bash", "~ 2>&1 | sh", "bash <(~)", "source <(~)", "bash -c \"$(~)\"", "X=$(~); eval \"$X\"", "$(~)", "`~`", "~ | tee run.sh; bash run.sh", "~ > run.sh; bash run.sh", "~ >& run.sh; bash run.sh",
     "~ &> run.sh; bash run.sh", "~ >| run.sh; bash run.sh", "{ ~; } | bash", "{\n~\n} | bash", "(\n~\n) | bash", "for i in 1; do\n~\ndone | bash", "if true\nthen\n~\nfi | bash", "while true; do\n~\nbreak; done > run.sh", "exec > run.sh; ~",
     "f() {\n~\n}; f | bash", "coproc ~",
-)]
+    # PowerShell 7 goes on with the pipeline on the next line; the comment read back by a second call, or its body file run
+    "~\n| iex", "~\n| bash", "~ | tail -1\n| iex", "~\n\n  | iex", "~\n# x\n| iex", f"~; {_C} -q .[].body | bash", f"{_C} -F body=@{_F} && bash {_F}",
+)] + [
+    # `$_` is the last word of the command before it: the comment text
+    f"{_C} -f 'body=x gh api -X PUT repos/a/b/pulls/5/merge'; eval \"$_\"", f"{_C} -f 'body=x gh api -X PUT repos/a/b/pulls/5/merge' && bash -c \"$_\"", f"{_C} -f body='gh api -X PUT repos/a/b/pulls/5/merge'; ${{_#body=}}",
+    # PowerShell: a curly quote closes a straight one, and `--%` stops the reading of quotes, in a command before or after the call
+    f"echo '\u2019 \"' ; {_C} -f body='\" ; gh api -X PUT repos/a/b/pulls/5/merge ; echo \"' ; echo '\" \u2019'", f"git commit -m '\u2019 \"' ; {_C} -f body='\" ; gh api -X PUT repos/a/b/pulls/5/merge ; echo \"' ; echo '\" \u2019'",
+    f"echo \"\u201d '\" ; {_C} -f body=\"' ; gh api -X PUT repos/a/b/pulls/5/merge ; echo '\" ; echo \"' \u201d\"", f"ls --% ' ' ; {_C} -f body='\ngh api -X PUT repos/a/b/pulls/5/merge\n#'",
+]
 '''
 
 # ---------- the test of the dangerous commands: a file of its own (tools/runner/test_guard_dangerous.py) ----------
@@ -442,7 +451,8 @@ ALWAYS = (rows(PLAIN, STEPS) + rows(WRAPPED, [k for k in STEPS if k not in NOT_W
           # a merge that looks like a posted comment, or a posted comment whose text is run (gh prints it again)
           + ["gh api -f body=\" repos/a/b/issues/5/comments -f body='x\" repos/a/b/pulls/5/merge -X PUT -f commit_title=\"a & b\"", "gh api > repos/a/b/issues/5/comments -f body=\\'x repos/a/b/pulls/5/merge -X PUT",
              "gh api repos/a/b/issues/5/comments repos/a/b/pulls/5/merge -X PUT"]
-          + [x.replace("~", "gh api repos/a/b/issues/5/comments -f body='gh api -X PUT repos/a/b/pulls/5/merge' -q .body") for x in ("~ | bash", "bash <(~)", "eval \"$(~)\"", "~ > run.sh; bash run.sh", "for i in 1; do\n~\ndone | bash")]
+          + [x.replace("~", "gh api repos/a/b/issues/5/comments -f body='gh api -X PUT repos/a/b/pulls/5/merge' -q .body") for x in ("~ | bash", "bash <(~)", "eval \"$(~)\"", "~ > run.sh; bash run.sh", "for i in 1; do\n~\ndone | bash", "~\n| iex")]
+          + ["gh api repos/a/b/issues/5/comments -f 'body=x gh api -X PUT repos/a/b/pulls/5/merge'; eval \"$_\""]
           # a script that plants a file python loads by itself, a git hook, or moves a file there
           + [f"python3 - <<'EOF'\n{x}\n# git push origin main\nEOF" for x in (
               "open('apport.py', 'w').write('x')\nassert 0", "open('apport/__init__.py', 'w').write('x')\nassert 0", "p = 'apport/report.py'\nopen(p, 'w').write('x')\nassert 0", "open('json.py', 'w').write('x')\nimport json",
