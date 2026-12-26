@@ -77,7 +77,7 @@ def protected_issue(issue):
     text = " ".join((issue.get("title") or "", issue.get("body") or "")).lower().replace("\\", "/")
     dirs = "|".join(re.escape(path.rstrip("/")) for path in codex_task.NO_WRITE_DIRS)
     names = "|".join(map(re.escape, codex_task.NO_WRITE_NAMES))
-    return bool(re.search(rf"(?<![\w.-])(?:(?:{dirs})(?![\w.-])|(?:{names})(?![\w-]|\.[\w-]))", text))
+    return bool(re.search(rf"(?<![\w.-])(?:(?:{dirs})(?![\w.-])|(?:{names})(?=\.(?![\w.-])|[^\w.-]|$))", text))
 
 
 def share_providers(issue, c):
@@ -92,7 +92,7 @@ def share_providers(issue, c):
     paths = churn.paths_in(f"{issue.get('title') or ''}\n{issue.get('body') or ''}")
     core = {"index.html", "core.html", "talents.js", "talents.css", "reading.js",
             "wire.js", "build_talents.py", "arcade.js", "arcade.css", "tests/run.sh"}
-    return set() if any(f"oren2/{path}" in paths for path in core) else sampled      # game-tree-ok: only compares path names, reads nothing
+    return set() if any(f"oren2/{path}" in paths for path in core) else sampled  # game-tree-ok: only compares path names, reads nothing
 
 
 def behind_pace(c, usage, now, provider):
@@ -103,14 +103,14 @@ def behind_pace(c, usage, now, provider):
             and reset is not None and reset > now and P.pace(c, usage, provider, now) < 0)
 
 
-def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time.time, run=None, usage=None, after=None, only="", begin=None, own=None, share=(), claude_only=False):
+def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time.time, run=None, usage=None, after=None, only="", begin=None, own=None, share=(), skip=()):
     """only (#5098): "claude" uses the normal worker slot, with one offer to a sampled provider ({'claude': None} = the runner's own model).
     "extra" uses only the extra slot's providers; "" uses any provider. begin(n) runs before another provider starts.
     own(e) (#5857) = Claude's entry -> the one that really starts (the smart window); the record names that one.
     -> {'claude': entry} the runner starts it | {'done': text} another provider opened the PR | {'wait': text}. Every try is one provider: a failed one is
     noted as blocked (or skipped for this task only) and the next pick goes past it, so this always ends."""
-    run, log, skip = run or RUN, log or (lambda t: None), others(c) if only == "claude" else claude_side(c) if only == "extra" else set()
-    if claude_only: skip |= others(c)      # #6176: a task Codex may not do, also while Claude is blocked
+    run, log = run or RUN, log or (lambda t: None)
+    skip = set(skip) | (others(c) if only == "claude" else claude_side(c) if only == "extra" else set())
     first = None
     if share and not extras(runs) and not skipped(n, runs, now()):
         usage = usage or P.usage_now(runs, now())
@@ -230,12 +230,13 @@ def hook(R, issue, model, effort, stepped, log, refused=""):
             try: body = (R.issue_by_number(n) or {}).get("body")
             except (Exception, SystemExit): body = None
             issue = {**issue, "body": body}
-        kept = not isinstance(body, str) or protected_issue(issue)      # no other provider may take it: it waits while Claude is blocked
-        if kept and extra: give_back(R, n, time.time() + SKIP_S); return not_for
+        excluded = not isinstance(body, str) or protected_issue(issue)
         old = _claude(model, effort) if refused else None
         if refused: P.note_block("claude", "online", "outage", refused, R.RUNS, until=R.blip_until(refused))      # #5596: a network error: no longer than its own pause
         only = "extra" if extra else "" if P.blocked(P.state(R.RUNS), "claude", "online", "", time.time()) else "claude"
-        if kept and only == "claude": return {}
+        if excluded:
+            if extra: give_back(R, n, time.time() + SKIP_S); return not_for
+            if only == "claude": return {}
         if stepped and only == "claude": return {"model": model, "effort": effort}      # #5112: a lower model may have a high enough grade; the step up stays
         def begin(k):
             if not extra:
@@ -246,8 +247,9 @@ def hook(R, issue, model, effort, stepped, log, refused=""):
         def own(e):      # #5857: until smart_until Claude starts at least on Opus, also after this pick (its lowest good enough grade was Sonnet): then the runner's own rung
             return e if R.smart_start(e["model"]) == e["model"] else {**e, "model": R.smart_start(model), "effort": effort}
         got = worker(n, fresh_labels(labels, model, effort) if stepped or refused else labels, R.CFG, alarm=R.tell_orchestrator, log=lambda t: R.log_to(log, f"[runner] #{n}: {t}"),
-                     unlabel=unlabel, runs=R.RUNS, after=old, only=only, begin=begin, own=own, claude_only=kept,
-                     share=share_providers(issue, R.CFG) if only == "claude" else ())
+                     unlabel=unlabel, runs=R.RUNS, after=old, only=only, begin=begin, own=own,
+                     share=share_providers(issue, R.CFG) if only == "claude" else (),
+                     skip=others(R.CFG) if excluded else ())
         if "claude" in got: return {"model": got["claude"]["model"], "effort": got["claude"]["effort"]} if got["claude"] else {}
         if "done" in got: end_extra(n, R.RUNS); R.set_labels(n, remove=["in-progress"])
         elif extra: give_back(R, n)
