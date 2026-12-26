@@ -26,6 +26,8 @@ MANIFEST = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.ap
 FILES = "https://storage.googleapis.com/"
 ARCH = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
 CHECK_S, LOGIN_S = 120, 900
+LOGIN_CALLS = (["login", "--status"], ["logout"])
+KERNEL = ("kernel/apparmor_restrict_unprivileged_userns", "kernel/unprivileged_userns_clone", "user/max_user_namespaces")      # these switch agy's sandbox off, silently
 
 Refused = L.Refused
 class Busy(Refused): pass
@@ -66,6 +68,9 @@ out[0][1]["useG1Credits"] = False
 out[1][1].setdefault("userSettings", {})["useAiCredits"] = False
 if "useAiCredits" in out[1][1]: out[1][1]["useAiCredits"] = False
 for p, d in out:
+    try: same = json.load(open(p, encoding="utf-8")) == d      # #6184 locked and already off: nothing to write
+    except (OSError, ValueError): same = False
+    if same: continue
     os.makedirs(os.path.dirname(p), exist_ok=True)
     with open(p + ".part", "w", encoding="utf-8") as f: json.dump(d, f, indent=1)
     os.replace(p + ".part", p)'''
@@ -75,6 +80,11 @@ class System(L.LinuxSystem):
     def boot(self):
         """A number that changes with every restart of the machine."""
         return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
+    def kernel(self):
+        def read(p):
+            try: return p.read_text(encoding="utf-8").strip()
+            except OSError: return ""
+        return [read(Path("/proc/sys") / k) for k in KERNEL]
     def terminal(self, argv, cwd):
         """The login talks to the owner's terminal itself."""
         try: return subprocess.run(argv, cwd=cwd, timeout=LOGIN_S, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode
@@ -104,14 +114,18 @@ def one_at_a_time(system):
         _held -= 1
         if h is not None: system.unlock(h)
 
-def _start(cfg, system, line, stdin="", timeout=CHECK_S, cwd="/", echo=None):
-    line = ["/usr/bin/env", *ENV, *line]
+def _start(cfg, system, line, stdin="", timeout=CHECK_S, cwd="/", echo=None, folder=None):
+    """folder = where the program starts, a folder of the agy user (the factory's user cannot enter it, so cwd stays)."""
+    line = ["/usr/bin/env", *(["-C", folder] if folder else []), *ENV, *line]
     rc, out, err, late = system.run_as(cfg["user"], None, line, line[0], cwd, stdin.encode("utf-8"), timeout, echo)
     return rc, out.decode("utf-8", "replace"), err.decode("utf-8", "replace"), late
 
-def run(cfg, system, args, **how):
-    """THE way to start agy: as its own user, one at a time -> (rc, out, err, timed_out). Refused (Busy) while another one runs."""
-    with one_at_a_time(system): return _start(cfg, system, [cfg["agy"], *args], **how)
+def run(cfg, system, args, proving=False, **how):
+    """THE way to start agy: as its own user, one at a time -> (rc, out, err, timed_out). Refused (Busy) while another one runs. #6184: anything but the login
+    is a model start, and that is refused unless its hard stops and its sandbox are proven (agy_safety.gate)."""
+    with one_at_a_time(system):
+        if list(args) not in LOGIN_CALLS: import agy_safety; agy_safety.gate(cfg, system, args, proving)
+        return _start(cfg, system, [cfg["agy"], *args], **how)
 
 def version(cfg, system, exe=None):
     """What the program answers to --version, None = no answer. It does not touch the login, so it needs no turn."""

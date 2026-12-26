@@ -108,7 +108,7 @@ A harness is the tool that runs a model (Claude Code, Codex). A new one = one ad
 | `shapes` | which step shapes it can run: `one-shot` (one model call), `task` (one issue from start to RESULT), `resident` (a session that stays open, a role). Worker, reviewer and tester need `task` |
 
 2. **The box**: its launcher and task script use `safety_box.py` (a `Box` with its name, a `LinuxSystem` with its name), never a copy of it.
-3. **The config table** `[providers.<name>]`: `enabled`, `local` / `online`, the week lines, `roles`, `models`, `permissions`; and its grades. `agy` and `opencode` are empty stubs with no adapter; the server side of `agy` (its user, login, update) is in `antigravity.md` (#6183).
+3. **The config table** `[providers.<name>]`: `enabled`, `local` / `online`, the week lines, `roles`, `models`, `permissions`; and its grades. `agy` and `opencode` are empty stubs with no adapter; the server side of `agy` (its user, login, update, hard stops) is in `antigravity.md` (#6183, #6184); its `hard_stops` item is `agy_safety:hard_stops`.
 4. **Enabled without a full adapter** = refused, one alarm to the orchestrator that names what is missing (the watchdog's check, `provider_run.adapter_watch`), and never treated as Claude.
 
 Claude is the backup and its steps are started by the runner itself, so its `start`, `result` and `error_class` name the runner's functions and the router never calls them.

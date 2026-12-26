@@ -27,6 +27,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   play-timers (#5698: on a server, the five play-data timers are enabled and the last hourly health job has ended and succeeded: it fails while a key or the Claude login is missing)
   codex-set-up (#5755: on the server, 5755_codex_server.py finished every step and its settings file is there; on Windows = cannot tell)
   agy-set-up (#6183: the same for 6183_agy_server.py, the Antigravity CLI)
+  agy-locked (#6184: that script's last step: agy's rules and hook are locked)
   none (#4083: no automatic check is possible; the reason is the item's `no_check_why`; the owner's 'done' tap closes it)
 Every item has a done check or `none` + a `no_check_why` (build refuses anything else); the same step asked twice is ONE item (same_step / add).
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
@@ -301,6 +302,10 @@ def run_check(check, repo, ctx):
             try: done = json.loads(Path("/etc/factory-agy-setup.json").read_text(encoding="utf-8")).get("done")
             except (OSError, ValueError): done = False
             return bool(done) and agy_launch.set_up()
+        if name == "agy-locked":  # #6184: the same script's last step, agy's rules belong to root
+            if os.name == "nt": return None
+            try: return bool(json.loads(Path("/etc/factory-agy-setup.json").read_text(encoding="utf-8")).get("locked"))
+            except (OSError, ValueError): return False
         if name == "codex-set-up":  # #5755: the server's Codex settings file is there (the owner script writes it only after the launcher's check passed)
             import codex_launch
             if os.name == "nt": return None

@@ -616,5 +616,18 @@
   ],
   "check": "agy-set-up",
   "kind": "step"
+ },
+ {
+  "slug": "agy-lock-6184",
+  "project": "infra",
+  "issue": 6184,
+  "title_he": "לנעול את כללי הבטיחות של Antigravity בשרת",
+  "steps_he": [
+   "להדביק ב-PowerShell וללחוץ Enter: ssh -t root@factory python3 -B ~factory/factory/a/tools/owner_scripts/6183_agy_server.py",
+   "זו אותה פקודה כמו בהתקנה. היא מוסיפה רק את מה שחסר, ואין צורך להתחבר שוב",
+   "בסוף כתוב ALL PASSED והכרטיס נסגר לבד"
+  ],
+  "check": "agy-locked",
+  "kind": "step"
  }
 ]
