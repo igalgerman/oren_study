@@ -59,7 +59,7 @@ const RANDOM = /שווה כמה|כמה שווה|ועוד כמה|כמה כפול|
 /* static pass: finite data through the client's own text path (fullSpell, then the same 400-char parts, #401); runs in the page.
    D = data(): { SENT, STORIES, INTRO } (literal() of the built index.html) + NAMED. Also used by tests/voice-audit.test.js (#406). */
 /* #791 the sentences with the kid's name that only this tool says (the source holds tokens; filled from the KID_NAME secret, else the dummy) */
-const NAMED = ['{{KID_NAME_NIKUD}}, אַתָּה אַלּוּף הַחֶשְׁבּוֹן שֶׁל אֶרֶץ הַבְּלוֹקִים!', 'זמן לנוח. כל הכבוד היום, {{KID_NAME}}! נתראה מחר.', 'הזמן של היום נגמר. כל הכבוד היום, {{KID_NAME}}! נתראה מחר.'];
+const NAMED = ['{{KID_NAME_NIKUD}}, אַתָּה אַלּוּף הַחֶשְׁבּוֹן שֶׁל אֶרֶץ הַבְּלוֹקִים!', 'זְמַן לָנוּחַ. כָּל הַכָּבוֹד הַיּוֹם, {{KID_NAME_NIKUD}}! נִתְרָאֶה מָחָר.', 'הַזְּמַן שֶׁל הַיּוֹם נִגְמַר. כָּל הַכָּבוֹד הַיּוֹם, {{KID_NAME_NIKUD}}! נִתְרָאֶה מָחָר.'];
 /* the data STATIC reads: the built page's lists + NAMED (also tests/voice-audit.test.js); env = where the KID_NAME secret is */
 const data = (env = process.env) => { const f = KN.forms(env).forms;
   return { SENT: literal('index.html', 'SENT'), STORIES: literal('index.html', 'STORIES'), INTRO: literal('index.html', 'INTRO'), NAMED: NAMED.map(x => KN.fill(x, f)) }; };
@@ -76,7 +76,7 @@ const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], sp = s =>
   (T.WORDS || []).forEach(w => add(sp(w.w)));
   /* English words and letters (eng-word, eng-listen, eng-letter) in the English game voice */
   (T.WORDS || []).filter(w => w.en).forEach(w => [w.en, w.en[0].toUpperCase() + '. ' + w.en].forEach(t => log(sp(t), 'en-US-Chirp3-HD-Despina', 0.85, true) || window.__ttsParts(sp(t)).forEach(t => out.push({ t, v: 'en-US-Chirp3-HD-Despina', r: 0.85 }))));
-  [(D.NAMED || [])[1], (D.NAMED || [])[2], 'עוד דקה אחת לסיום היום', 'עָצַרְנוּ לְרֶגַע.', 'עָצַרְנוּ לְרֶגַע. אַבָּא אוֹ אִמָּא יַמְשִׁיכוּ אִתְּךָ.', ...[2, 3, 4, 5].map(n => `עוד ${n} דקות לסיום היום`)].forEach(add);
+  [(D.NAMED || [])[1], (D.NAMED || [])[2], 'עוֹד דַּקָּה אַחַת לְסִיּוּם הַיּוֹם', 'עָצַרְנוּ לְרֶגַע.', 'עָצַרְנוּ לְרֶגַע. אַבָּא אוֹ אִמָּא יַמְשִׁיכוּ אִתְּךָ.', ...[2, 3, 4, 5].map(n => `עוֹד ${n} דַּקּוֹת לְסִיּוּם הַיּוֹם`)].forEach(add);
   (D.SENT || []).forEach(s => { add(s[0]); add(s[1]); });
   (D.STORIES || []).forEach(st => { add(st.t); st.s.forEach(add); st.q.forEach(q => add(q[0])); });
   /* the content packs: their own lists of what they say */

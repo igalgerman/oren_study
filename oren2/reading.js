@@ -91,11 +91,11 @@ T.rdQ=(q,card,o)=>{clearQ();decorateAll();const target=o&&o.read&&!q.play?card.q
   const text=target.textContent.replace(/🔊/g,'');
   const tt=T.plainHe(text).replace(/\s+/g,' ').trim();
   if(tt&&O.sayNow){
-    let ns=T.plainHe(O.sayNow).replace(/\s+/g,' ');
-    // The quiz can already have converted its prompt to full spelling.
-    const full=fs(text).trim();
-    if(full&&full!==tt)ns=ns.split(full).join(' ');
-    ns=ns.split(tt).join(' ').trim();
+    /* the word goes in both spellings (#6026: the quiz can already have converted its prompt to full spelling); the rest keeps its nikud
+       (#5800: a stripped הַמִּלָּה was sent as המלה) */
+    const rxs=[...new Set([fs(text).trim(),tt])].filter(Boolean).map(w=>new RegExp([...w].map(c=>c===' '?'\\s+':c.replace(/[^א-ת\w]/,'\\$&')+'[\u0591-\u05C7]*').join(''),'g'));
+    const cut=s=>rxs.reduce((a,rx)=>a.replace(rx,' '),s).replace(/\s+/g,' ').trim();
+    const ns=cut(O.sayNow),src=window.__nikSrc&&window.__nikSrc.get(O.sayNow);if(src)window.__nikKeep(ns,cut(src.src),src.how);
     O.sayNow=/[א-ת]/.test(ns)?ns:'';
   }
   if(m==='alone'){Q.target.classList.add('rdhide');return;}
