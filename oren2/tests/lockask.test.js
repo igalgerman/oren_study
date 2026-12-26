@@ -74,9 +74,19 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   const noLock = async () => { const k = await kidLock(); return !k.t.length && !k.h.length; };
   const pullAll = async () => { await A.evaluate(() => window.OREN.famPull()); await sleep(300); };
   const aMenu = async () => { await A.evaluate(() => { window.OREN.showMap(); }); await sleep(250); await A.evaluate(() => window.HEALTH.check()); await sleep(300); };
-  const reset = () => A.evaluate(() => { window.TAL.S().set.lq = { q: [] }; document.querySelectorAll('.hlock,.tlock').forEach(e => e.remove()); document.body.classList.remove('hlocked', 'tlocked'); window.OREN.persist(); window.OREN.famNow(); });
+  /* #6153 the requests are joined by id, so a reset clears every copy (both pages and the shared save); an upload still on its way can bring them back: looked at again */
+  const clearLq = () => { window.TAL.S().set.lq = { q: [] }; };
+  const reset = async () => { for (let k = 0; k < 6; k++) {
+      await A.evaluate(() => { document.querySelectorAll('.hlock,.tlock').forEach(e => e.remove()); document.body.classList.remove('hlocked', 'tlocked'); });
+      await A.evaluate(clearLq);
+      for (const [id, v] of KV) { const j = JSON.parse(v); if (j.set && j.set.lq) { j.set.lq = { q: [] }; KV.set(id, JSON.stringify(j)); } }
+      await A.evaluate(() => { window.OREN.persist(); window.OREN.save.setT = Date.now(); return window.OREN.famNow(); }); await sleep(100);
+      await B.evaluate(clearLq); await B.evaluate(() => window.OREN.famPull()); await sleep(100);   /* the laptop's settings are the newest: the phone takes them whole */
+      if (!kvLq().length && !(await lqs()).length && !(await lqs(B)).length) return; }
+    ok('test setup: every copy of the requests is empty after a reset', false); };
   const ask = x => A.evaluate(x => window.HEALTH.lockAsk(x), x);
-  const lqs = () => A.evaluate(() => window.HEALTH.lq().map(q => ({ i: q.i, x: q.x, a: q.a, k: q.k })));
+  const lqs = (pg = A) => pg.evaluate(() => window.HEALTH.lq().map(q => ({ i: q.i, x: q.x, a: q.a, k: q.k })));
+  const kvSet = () => ([...KV.values()].map(v => JSON.parse(v)).find(j => j.set) || { set: {} }).set, kvLq = () => (kvSet().lq || {}).q || [];
   /* B answers through the day view (its three buttons); returns after the answer is on the server */
   const bAnswer = async (what) => { await B.evaluate(() => window.TAL.parentPanel('day')); await until(B, () => !!document.querySelector('#sPar .hlqrow'), null, 8000);
     await B.locator('#sPar .hlq-' + what).first().click(); await sleep(200); await B.evaluate(() => window.OREN.famNow()); await sleep(500); await exitB(); };
@@ -146,6 +156,60 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
     await C.goto(BASE + '?lq=no&i=' + rid); await C.waitForFunction(() => window.OREN && window.OREN.family && window.HEALTH, null, { timeout: 20000 }).catch(() => { });
     const got = await until(C, id => (window.HEALTH.lq().find(q => q.i === id) || {}).a === 'no', rid, 12000);
     ok('a tap on a notification action (/?lq=no&i=..) writes the answer once the request has synced, and cleans the address', got && await C.evaluate(() => !/lq=/.test(location.search)), String(got)); await C.context().close(); }
+  // ---------- 5. #6153 a newer save from a device that has not seen a request, its answer or its "done" mark never drops it ----------
+  /* the only pulls are the ones below: the laptop's own pull (every few seconds while it is locked or has a time limit) would hide the order */
+  await A.evaluate(() => { window.__pullGap = 1e9; });
+  const sync = async pg => { await pg.evaluate(() => window.OREN.famPull()); await sleep(150); };
+  /* wait for the shared copy only, with no upload from the phone (landed() would make one) */
+  const kvWait = async f => { const t0 = Date.now(); while (Date.now() - t0 < 8000) { if (f()) return true; await sleep(50); } return false; };
+  const press = (sel, tx) => A.evaluate(([q, t]) => { const e = [...document.querySelectorAll(q)].find(x => x.textContent.includes(t)); if (e) e.click(); return !!e; }, [sel, tx]);
+  const PW = 'test1234', login = async () => { await until(A, () => !!document.querySelector('#ov:not([hidden]) #pw1'), null, 5000);
+    await A.evaluate(p => { ['#pw1', '#pw2'].forEach(q => { const e = document.querySelector(q); if (e) e.value = p; }); document.querySelector('#ov .btnrow .bigbtn:not(.plain)').click(); }, PW); };
+  await A.evaluate(() => { window.OREN.showMap(); window.TAL.login(() => { window.__in = 1; }); }); await login(); await until(A, () => window.__in === 1, null, 5000);
+  /* the real green button "he has N more minutes", in one step with opening the panel: this phone has not pulled since */
+  const green = async () => { const r = await B.evaluate(() => { const had = window.HEALTH.lq().map(q => [q.a, q.k || 0]); window.TAL.parentPanel('time'); const b = [...document.querySelectorAll('#sPar .bigbtn')].find(x => /יש לו עוד/.test(x.textContent)); b.click(); return { had: had, setT: window.OREN.save.setT }; });
+    await kvWait(() => kvSetT() >= r.setT); await exitB(); return r.had; };
+  const kvSetT = () => Math.max(0, ...[...KV.values()].map(v => +JSON.parse(v).setT || 0));
+  const answered = async (x, a) => { await reset(); await ask(x); await kvWait(() => kvLq().length); await sync(B); await B.evaluate(a => window.HEALTH.lqAnswer(window.HEALTH.lq()[0].i, a), a); await kvWait(() => (kvLq()[0] || {}).a === a); };
+  const acted = async sel => { await sync(A); await A.evaluate(() => window.OREN.showMap()); const y = await until(A, q => { window.HEALTH.check(); return !!document.querySelector(q); }, sel, 6000); await kvWait(() => (kvLq()[0] || {}).k); return y; };
+
+  await answered('נעילה ראשונה', 'lock');
+  { const shown = await acted('.tlock h2'), had = await green();
+    ok('#6153 (setup) the laptop is locked and the phone saves a newer setting without the "done" mark', shown && had.length === 1 && had[0][0] === 'lock' && !had[0][1], JSON.stringify(had));
+    await press('.tlock button', 'להורים'); await login(); await until(A, () => /להמשיך לשחק היום\?/.test(document.querySelector('#ov').textContent), null, 5000);
+    await press('#ov button', 'להמשיך לשחק היום'); await A.evaluate(() => window.OREN.famNow()); await aMenu(); const k1 = await kidLock();
+    for (let n = 0; n < 2; n++) { await sync(A); await B.evaluate(() => window.OREN.famNow()); await sync(A); await aMenu(); }
+    const k2 = await kidLock(); ok('#6153 one press of "להמשיך לשחק היום" unlocks and the lock stays off, also after the next syncs', !k1.t.length && !k2.t.length, JSON.stringify([k1, k2])); }
+
+  await answered('נדנוד ראשון', 'nudge');
+  { const shown = await acted('.hlock.hnudge'); await A.evaluate(() => document.querySelector('.hlock .hcont').click()); const had = await green(); await sync(A); await aMenu(); await sync(A); await aMenu();
+    ok('#6153 a nudge already said is not said again after a newer parent save without the mark', shown && had.length === 1 && !had[0][1] && await noLock() && (await lqs())[0].k === 1, JSON.stringify([had, await kidLock()])); }
+
+  await reset(); await sync(B); await ask('בקשה חדשה'); await kvWait(() => kvLq().length);
+  { const had = await green(); await sync(A); await sync(B); const all = [await lqs(), await lqs(B), kvLq()];
+    ok('#6153 a new request survives a newer parent save that does not have it yet (laptop, phone, shared copy)', !had.length && all.every(q => q.length === 1 && q[0].x === 'בקשה חדשה'), JSON.stringify([had, all])); }
+
+  await answered('תשובה', 'no');
+  { const before = (await lqs())[0].a; await A.evaluate(() => { window.HEALTH.setCfg('brk', window.HEALTH.cfg && window.HEALTH.cfg().brk === 20 ? 30 : 20); return window.OREN.famNow(); }); await sync(B); await sync(A);
+    const all = [await lqs(), await lqs(B), kvLq()]; ok('#6153 the parent\'s answer survives a newer save from the laptop that does not have it yet', !before && all.every(q => q.length === 1 && q[0].a === 'no'), JSON.stringify([before, all])); }
+
+  /* both uploads read the shared copy at the same moment and the phone's lands last: the laptop's check after its upload puts the request back (as #1433 for a setting) */
+  await reset(); await sync(B);
+  { const old = [...KV.entries()]; await A.evaluate(() => { window.__famVerify = 700; }); await ask('בקשה במרוץ'); await kvWait(() => kvLq().length);
+    for (const [id, v] of old) { const j = JSON.parse(v); if (j.set) { j.setT = kvSetT() + 1; KV.set(id, JSON.stringify(j)); } } const lost = !kvLq().length;
+    ok('#6153 a request overwritten in the shared copy by a simultaneous phone upload is uploaded again', lost && await kvWait(() => kvLq().length === 1), 'lost ' + lost);
+    await A.evaluate(() => { delete window.__famVerify; }); }
+
+  /* the two lists meet: 15 older requests on each device, 12 of them different, and a request both answered (the earlier answer wins) */
+  await reset();
+  { const fill = ([from, a, at]) => { const t = 1e12, L = []; for (let n = from; n < from + 15; n++) L.push({ i: 'r' + n, d: '2001-09-09', t: t + n, x: 'ישן ' + n, a: 0 }); const both = L.find(x => x.i === 'r13'); both.a = a; both.at = t + at; both.by = a; window.TAL.S().set.lq = { q: L }; window.OREN.persist(); };
+    await A.evaluate(fill, [0, 'nudge', 200]); await B.evaluate(fill, [12, 'no', 100]);
+    await A.evaluate(() => window.OREN.famNow()); await B.evaluate(() => window.OREN.famNow()); await sync(A); await A.evaluate(() => window.OREN.famNow()); await sync(B);
+    const full = pg => pg.evaluate(() => JSON.stringify(window.HEALTH.lq())), a = await full(A), b2 = await full(B), q = JSON.parse(a), two = q.find(x => x.i === 'r13') || {};
+    ok('#6153 both devices and the shared copy end with the same list, the newest 20', a === b2 && a === JSON.stringify(kvLq()) && q.length === 20 && q[0].i === 'r7' && q[19].i === 'r26', JSON.stringify(q.map(x => x.i)));
+    ok('#6153 two different answers: the earlier one wins, whole', two.a === 'no' && two.by === 'no' && two.at === 1e12 + 100, JSON.stringify(two));
+    const st = () => Promise.all([A, B].map(p => p.evaluate(() => window.OREN.save.setT))), t1 = await st(); await sync(A); await sync(B); await A.evaluate(() => window.OREN.persist()); await B.evaluate(() => window.OREN.persist()); const t2 = await st();
+    ok('#6153 a pull with nothing new does not change setT, and the lists stay the same', JSON.stringify(t1) === JSON.stringify(t2) && await full(A) === a && await full(B) === a, JSON.stringify([t1, t2])); }
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); srv.close();
   console.log(res.join('\n')); const f = res.filter(x => x.startsWith('FAIL')).length; console.log('RESULT lockask', res.length - f, f); process.exit(f ? 1 : 0);

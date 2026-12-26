@@ -1242,7 +1242,7 @@ function mergeIn(o){if(!o||typeof o!=='object')return;{const oR=+o.rst||0,sR=+sa
   if(window.DAYLOG&&(o.alog||o.now)){save.alog=save.alog||{};window.DAYLOG.merge(save,o);}/* the heartbeat (save.now) comes even without a day log (#352) */
   for(const [k,v] of Object.entries(o.time||{})){save.time=save.time||{};save.time[k]=Math.max(save.time[k]|0,v|0);}
   for(const [k,v] of Object.entries(o.st||{})){save.st=save.st||{};const c=save.st[k]||{a:0,o:0};save.st[k]={a:Math.max(c.a|0,v.a|0),o:Math.max(c.o|0,v.o|0)};}
-  {const clean=setJ()===lastSetJ,mine=(save.set||{}).pc,mineRc=(save.set||{}).rcpt,mineShow=(save.set||{}).show;
+  {const clean=setJ()===lastSetJ,mine=(save.set||{}).pc,mineRc=(save.set||{}).rcpt,mineShow=(save.set||{}).show,mineLq=lqOf(save);
   if(o.set&&(+o.setT||0)>(+save.setT||0)){save.set=o.set;save.setT=o.setT;lastSetJ=setJ();}
   /* #614: the parent's commands (set.pc) are a list, not one setting: both copies are joined by id. With the whole set newer-wins, a later
      save from another copy (a second tab or phone, or the kid's device answering a message) dropped a skip that copy had not seen yet */
@@ -1251,7 +1251,9 @@ function mergeIn(o){if(!o||typeof o!=='object')return;{const oR=+o.rst||0,sR=+sa
     const st=kidHere()&&paRcpt(save.set,today(),Date.now(),save.pcA,save.pcU,save.pcE,save.pcN),chg=JSON.stringify(save.set.rcpt||{})!==before;if(chg&&was)lastSetJ=setJ();if(st)try{cloudSave();}catch(e){}}
   const pc=pcJoin(mine,(o.set||{}).pc);if(save.set&&pc.length&&JSON.stringify(pc)!==JSON.stringify(save.set.pc||[])){const took=setJ()===lastSetJ;save.set.pc=pc;if(clean||took)lastSetJ=setJ();}
   /* #679: what he showed (set.show) is a list too: joined by id, so a parent edit to set never drops it (and the answer r stays) */
-  const sh=showJoin(mineShow,(o.set||{}).show);if(save.set&&sh.length&&JSON.stringify(sh)!==JSON.stringify(save.set.show||[])){const took=setJ()===lastSetJ;save.set.show=sh;if(clean||took)lastSetJ=setJ();}}
+  const sh=showJoin(mineShow,(o.set||{}).show);if(save.set&&sh.length&&JSON.stringify(sh)!==JSON.stringify(save.set.show||[])){const took=setJ()===lastSetJ;save.set.show=sh;if(clean||took)lastSetJ=setJ();}
+  /* #6153: the lock requests (set.lq.q) too: a newer save from a device that had not seen a request, its answer or its "done" mark (k) dropped it, and the same "lock" answer was applied again */
+  const lq=lqJoin(mineLq,lqOf(o));if(save.set&&lq.length&&JSON.stringify(lq)!==JSON.stringify(lqOf(save))){const took=setJ()===lastSetJ;save.set.lq={q:lq};if(clean||took)lastSetJ=setJ();}}
   for(const x of (o.iss||[])){if(!x||!x.d||!x.k)continue;save.iss=save.iss||[];const e=save.iss.find(y=>y.d===x.d&&y.k===x.k);if(e)e.n=Math.max(e.n|0,x.n|0);else save.iss.push(x);}if(save.iss)save.iss=save.iss.sort((a,b)=>a.d<b.d?-1:1).slice(-30);
   for(const k of ['prof','last'])if(o[k]&&!save[k])save[k]=o[k];
   for(const m of ['dom','rw','coach','cnt','tg','pcA','pcU','pcE','pcN','pk','pkx','hb'])for(const [k,v] of Object.entries(o[m]||{})){save[m]=save[m]||{};save[m][k]=Math.max(+save[m][k]||0,+v||0);}
@@ -1307,6 +1309,12 @@ function setJ(){const lim=(save.set||{}).lim;return JSON.stringify(save.set||{},
   if(v&&typeof v==='object'&&!Array.isArray(v)){if(!Object.keys(v).length)return undefined;if(this===(save.set||{})&&k==='lim'&&Object.keys(v).every(x=>(x==='daily'||x==='bed'||x==='today')&&(v[x]===0||v[x]==null)))return undefined;if(k==='grad'&&Object.keys(SET_GRAD0).every(x=>v[x]===SET_GRAD0[x])&&Object.keys(v).length===6)return undefined;}
   if(this===lim&&lim&&(k==='daily'||k==='bed')&&(v===0||v==null))return undefined;if(this===lim&&lim&&k==='today'&&v==null)return undefined;return v;});}
 function showJoin(a,b){const m=new Map();for(const c of [...(a||[]),...(b||[])])if(c&&c.i){const e=m.get(c.i);if(!e)m.set(c.i,c);else if(c.r&&!e.r)m.set(c.i,Object.assign({},e,{r:c.r}));}return [...m.values()].sort((x,y)=>(+x.t||0)-(+y.t||0)).slice(-5);}
+/* #6153 the lock requests of a save, and both copies joined by id: a field already set is never lost (a+at+by are one answer, k = the kid's device acted);
+   two different answers: the earlier one wins (same moment: the same one on every device). The newest 20, in one fixed order, so all copies end the same */
+const lqOf=x=>{const l=((x&&x.set)||{}).lq;return l&&Array.isArray(l.q)?l.q:[];};
+function lqJoin(a,b){const m=new Map();for(const c of [...a,...b])if(c&&c.i){const e=m.get(c.i);if(!e){m.set(c.i,c);continue;}const n=Object.assign({},e),ca=+c.at||0,ea=+e.at||0;
+    if(c.a&&(!e.a||ca<ea||(ca===ea&&String(c.a)<String(e.a)))){n.a=c.a;n.at=c.at;n.by=c.by;}if(c.k&&!e.k)n.k=c.k;m.set(c.i,n);}
+  return [...m.values()].sort((x,y)=>(+x.t||0)-(+y.t||0)||(x.i<y.i?-1:1)).slice(-20);}
 /*PA_RCPT*/
 /* #2619 device receipts for the parent's pause/resume (worker writes set.rcpt[id]={id,a,s:'sent',t}): the kid's device marks 'seen' when it takes the setting,
    then 'applied' ONLY when the effect is visible in its own save (pause: today's limit is today's; resume: no pause left to undo). Id, action, state and times only. */
@@ -1615,7 +1623,7 @@ function famRef(id){const url='/api/save/'+id;return {
    the copy is older than the one this device just uploaded (FAM.upFt) was overwritten by the other upload, so it is uploaded again (the merge before it keeps the other
    device's newer fields). Compared with what was uploaded, not with memory: a change waiting for the 25 s gap is not a reason for an extra upload. */
 /* #3135 every successful PUT re-arms this timer (clearTimeout first), so a busy skip is safe: the last upload always gets its check and the loop converges */
-function famVerify(){clearTimeout(FAM.vt);FAM.vt=setTimeout(async()=>{if(!FAM.on||kidSave||cloud.busy)return;try{const r=await famFetch('/api/save/'+FAM.id,{cache:'no-store'});if(!r.ok)return;const j=await r.json();const c=+(j&&j.setT)||0,m=+save.setT||0;const u=FAM.upFt;if(c<m||(u&&j&&typeof j==='object'&&(FT.some(k=>(+u[k]||0)>ftOf(j,k))||Object.entries(save.rsp||{}).some(([k,v])=>+v>(+(j.rsp||{})[k]||0))/* #5928 a parent reset the other upload overwrote */))){FAM.rev=1;try{await famNow();}finally{FAM.rev=0;}}}catch(e){}},window.__famVerify!=null?window.__famVerify:5000);}
+function famVerify(){clearTimeout(FAM.vt);FAM.vt=setTimeout(async()=>{if(!FAM.on||kidSave||cloud.busy)return;try{const r=await famFetch('/api/save/'+FAM.id,{cache:'no-store'});if(!r.ok)return;const j=await r.json();const c=+(j&&j.setT)||0,m=+save.setT||0;const u=FAM.upFt;if(c<m||(u&&j&&typeof j==='object'&&(FT.some(k=>(+u[k]||0)>ftOf(j,k))||Object.entries(save.rsp||{}).some(([k,v])=>+v>(+(j.rsp||{})[k]||0))/* #5928 a parent reset the other upload overwrote */))||(j&&typeof j==='object'&&JSON.stringify(lqJoin(lqOf(j),lqOf(save)))!==JSON.stringify(lqOf(j)))/* #6153 a lock request, answer or "done" mark it overwrote */){FAM.rev=1;try{await famNow();}finally{FAM.rev=0;}}}catch(e){}},window.__famVerify!=null?window.__famVerify:5000);}
 /* sync diagnostics (#129): a short rolling log of save attempts on this device (time, endpoint, status, retry, error);
    when all retries fail it is sent once (with a snapshot of the visible screen) to /api/diag for the orchestrator */
 /* #1000 the parent's own words (set.words, #683) are private: wherever page or sentence text leaves the device for a log (the problem report, the voice stats, the
