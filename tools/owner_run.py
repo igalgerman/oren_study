@@ -5,7 +5,7 @@ The list is tools/owner_scripts/registry.json: per script id, file, status (pend
 named KEEP reason or reason 'gate' (the gate refused it; run-time refusals live in gate_refused.json in the private home, #2648): money, secret, privacy, delete, force-push, or settings = edits CLAUDE.md or settings), secret (own prompted step), needs (id of a script that must be applied first, #3021: it runs after that one as its own step, or stays pending with the reason printed), added (UTC).
 Every script in tools/owner_scripts/ must be in the registry (CI: tools/test_owner_run.py). A new script = one registry entry.
 Run: step 1 runs --check of every pending script and prints a table; a failed check stops it (nothing changed). Step 2: ONE y/n for the routine pending
-scripts (no secret; delete / privacy / gate-refused / 'waits' scripts are each their own y/N step, #2996), in registry order, stop at the first failure. Step 3: each secret script is its own prompted step (y/N, you type the secret).
+scripts (no secret; money / force-push / delete / privacy / gate-refused / 'waits' scripts are each their own y/N step, #2996, #6055), in registry order, stop at the first failure. Step 3: each secret script is its own prompted step (y/N, you type the secret).
 One backup folder (outside the repo, path printed): a copy of every file the scripts can touch; each script prints the path of its own backup.
 One undo: `--undo <folder>`. Done scripts are marked done (owner_run_state.json next to the backups). Nothing pending = it says so and prints nothing to run.
 Alarm: a script pending for more than 2 h raises ONE alarm (watchdog -> Slack/Dot + orchestrator), see alarm_tick().
@@ -18,7 +18,7 @@ Alarm: a script pending for more than 2 h raises ONE alarm (watchdog -> Slack/Do
   HELD scripts (status blocked, the note says what holds them) are refused in every mode (plain, --only, --ready, --cmd) and by the script itself when run directly (tools/owner_scripts/_start.py).
   --cmd ID  = for agents (#3972): print that one command and copy it to the clipboard. Refused for a script the agents run themselves.
   any other flag stops with an error and exit code 2 BEFORE any change (strict argparse below).
-No keyboard input (pasted in the chat): nothing changes and it says how to confirm; the ready command adds --yes (#5296), but not for a secret, money, privacy, delete, gate-refused or waiting script (#5968).
+No keyboard input (pasted in the chat): nothing changes and it says how to confirm; the ready command adds --yes (#5296), but not for a secret, money, force-push, privacy, delete, gate-refused or waiting script (#5968, #6055).
 Run: python3 tools/owner_run.py [--check] [--only ID [--yes] | --ready]   (works from any folder: the repo root comes from this file, #4100)"""
 import argparse, calendar, hashlib, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
@@ -151,13 +151,19 @@ def mark_gate_refused(file, why, folder=None, head=None):
         hs[n] = head; (folder / "gate_refused_hash.json").write_text(json.dumps(hs, indent=1), encoding="utf-8")
     return True
 
-def one_command(script, registry=None, cfg=None):
+def find_entry(script, registry=None, backup_root=None):
+    """-> (registry, the entry of this script or None) for a registry id or file name, with the recorded gate refusals applied (#6055): a refused script is the owner's own here too.
+    The done marks are left out on purpose: an old one never stops --only (#5060)."""
+    key = Path(str(script)).name
+    try: reg = effective(load_registry(registry), {}, read_refused(home_dir(backup_root=backup_root)))
+    except (OSError, ValueError, KeyError): reg = []
+    return reg, next((x for x in reg if key in (x.get("id"), x.get("file"))), None)
+
+def one_command(script, registry=None, cfg=None, backup_root=None):
     """#3972: the ONE line the owner pastes for a script (registry id or file name). Pending in the registry: through this runner
     (check first, backup, undo, done mark). Else the script itself."""
     key = Path(str(script)).name
-    try: reg = load_registry(registry)
-    except (OSError, ValueError, KeyError): reg = []
-    e = next((x for x in reg if key in (x.get("id"), x.get("file"))), None)
+    reg, e = find_entry(script, registry, backup_root)
     rest = f"tools/owner_run.py --only {e['id']}" + yes_flag(chain(reg, e)) if e and e.get("status") == "pending" else f"tools/owner_scripts/{key}"
     return _py.cmd(f"{_py.main_checkout(cfg)}/{rest}", python=_py.python(cfg))
 
@@ -168,12 +174,12 @@ def chain(reg, e):
     return out
 
 def terminal_only(entries):
-    """#5296, #5968: True when --yes may not answer for these: a secret is typed by hand; a money script and every own step (delete, privacy, gate-refused, waits) keep their own y/N."""
-    return any(e.get("secret") or e.get("reason") == "money" or own_step(e) for e in entries)
+    """#5296, #5968: True when --yes may not answer for these: a secret is typed by hand; every own step (money, force-push, delete, privacy, gate-refused, waits) keeps its own y/N."""
+    return any(e.get("secret") or own_step(e) for e in entries)
 
 def yes_flag(entries):
     """The end of the ready command: " --yes", or nothing when the owner must answer in a terminal. An agent-kind script gets nothing too (#5968): it is the owner's
-    only when the gate refused it, and its card is written before that refusal is recorded (script_gate.py), so the registry still says agent."""
+    only when the gate refused it, and its card is written before that refusal is recorded (script_gate.py), so at that moment the entry still says agent."""
     return "" if terminal_only(entries) or any(e.get("kind", "agent") in AGENT_KINDS for e in entries) else " --yes"
 
 def to_clipboard(text):
@@ -192,7 +198,7 @@ def private_jobs():
 
 def pc_only(e):
     """#5516: this script changes the PC itself (Windows: a task, the registry, a Windows user): it cannot run on a server."""
-    return bool(e.get("pc_only")) or (e.get("kind") == "pc-setting" and e.get("scope") == "own-task")
+    return bool(e.get("pc_only")) or e.get("scope") == "own-task"      # not the kind: a refused pc-setting script is owner-only and still changes the PC (#6055)
 
 def on_the_pc(e):
     """The plain words for a PC-only script asked for on a server."""
@@ -205,10 +211,7 @@ def paste_step(script, registry=None, cfg=None, admin=False):
     The PC: PowerShell. A server: a terminal on the server; a PC-only script: PowerShell on the PC, with the PC's command (run from the repo folder there)."""
     ps = "לפתוח PowerShell כמנהל, להדביק וללחוץ Enter: " if admin else PC_PASTE
     if private_jobs().on_pc(cfg): return ps + one_command(script, registry, cfg)
-    key = Path(str(script)).name
-    try: reg = load_registry(registry)
-    except (OSError, ValueError, KeyError): reg = []
-    e = next((x for x in reg if key in (x.get("id"), x.get("file"))), None)
+    reg, e = find_entry(script, registry)
     if not (e and pc_only(e)): return "להדביק בטרמינל בשרת (לא במחשב) וללחוץ Enter: " + one_command(script, registry, cfg)
     rest = f"tools/owner_run.py --only {e['id']}" + yes_flag(chain(reg, e)) if e.get("status") == "pending" else f"tools/owner_scripts/{e['file']}"
     return f"במחשב (לא בשרת), מתיקיית הריפו: {ps}python {rest}"
@@ -244,7 +247,7 @@ def give(key, registry=None, backup_root=None, cfg=None, clip=to_clipboard, coun
         count("script", f"script:{e['file']}", keep=owner_count.of_script(e), issue=int(e["id"]) if str(e["id"]).isdigit() else None)      # a script's id is its issue
     on_pc = private_jobs().on_pc(cfg)
     if not on_pc and pc_only(e): print(on_the_pc(e) + " (Nothing was copied: this machine cannot reach the PC's clipboard.)"); return 0
-    line = one_command(e["id"], registry=registry, cfg=cfg)
+    line = one_command(e["id"], registry=registry, cfg=cfg, backup_root=hd)
     print(line)
     if not on_pc:
         print(f"Paste it in a terminal on the server (this machine, {private_jobs().machine(cfg)}), not on your PC, and press Enter."); return 0
@@ -282,11 +285,12 @@ def undo_lines(out):
     return [redact(l.strip()) for l in out.splitlines() if "undo" in l.lower()]
 
 def own_step(e):
-    """#2996: True for a script that must never ride on the batch yes: reason delete / privacy / gate (the gate refused it), or one that says it waits for a precondition ('waits')."""
-    return e.get("reason") in ("delete", "privacy", GATE) or bool(e.get("waits"))
+    """#2996: True for a script that must never ride on the batch yes or on --yes: reason money / force-push (#6055) / delete / privacy / gate (the gate refused it), or one that says it waits for a precondition ('waits')."""
+    return e.get("reason") in ("money", "force-push", "delete", "privacy", GATE) or bool(e.get("waits"))
 
 def own_why(e):
-    w = e.get("waits"); why = e.get("gate_reason") or e.get("note") or {"delete": "it deletes something that cannot be undone.", "privacy": "it changes a privacy setting."}.get(e.get("reason"), "it needs your own decision.")
+    w = e.get("waits"); why = e.get("gate_reason") or e.get("note") or {"delete": "it deletes something that cannot be undone.", "privacy": "it changes a privacy setting.",
+                                                                               "money": "it changes money or a paid limit.", "force-push": "it does a force push (it rewrites history on GitHub)."}.get(e.get("reason"), "it needs your own decision.")
     return (f"it waits for: {w}. " if w else "") + f"Why it is separate: {why}"
 
 def order_after_needs(items):
@@ -368,7 +372,7 @@ def _main(check, root, scripts_dir, registry, home, backup_root, ask, run, only,
         want = [x["id"] for x in chain(reg, e)]
         pend = [x for x in pend if x["id"] in want]; blocked = []
         if yes and terminal_only(pend):
-            print(f"{e['id']} needs a terminal you type in (a secret, money, privacy, a delete, a script the gate refused, or one that waits for something): --yes does not answer it. Nothing was changed. Run it in a terminal: {one_command(e['id'], registry=registry or (sd / 'registry.json'))}")
+            print(f"{e['id']} needs a terminal you type in (a secret, money, a force push, privacy, a delete, a script the gate refused, or one that waits for something): --yes does not answer it. Nothing was changed. Run it in a terminal: {one_command(e['id'], registry=registry or (sd / 'registry.json'), backup_root=bak)}")
             rep["notrun"] += [(x["id"], "needs a terminal") for x in pend]; return 1
         if yes: ask = lambda q: print(q + "y (--yes)") or "y"
     if not only and not private_jobs().on_pc(cfg):
@@ -378,7 +382,7 @@ def _main(check, root, scripts_dir, registry, home, backup_root, ask, run, only,
     if blocked: print("Held, refused (never checked or run): " + ", ".join(f"{e['id']} ({e.get('note') or 'no reason written'})" for e in blocked))
     if not pend: print("Nothing pending. Nothing to run."); return 0
     rows, failed, finished = [], False, []
-    cmd_for = lambda sid: one_command(sid, registry=registry or (sd / "registry.json"))
+    cmd_for = lambda sid: one_command(sid, registry=registry or (sd / "registry.json"), backup_root=bak)
     for e in pend:
         rc, out = run(sd / e["file"], ["--check"], root)
         ok = rc == 0; failed |= not ok
@@ -397,7 +401,7 @@ def _main(check, root, scripts_dir, registry, home, backup_root, ask, run, only,
     pend_ids = {e["id"] for e in pend}
     dep = lambda e: e.get("needs") in pend_ids                                          # #3021: its need is still pending, so it cannot ride on the batch yes
     secret = [e for e in pend if e.get("secret")]
-    own = [e for e in pend if not e.get("secret") and (own_step(e) or dep(e))]          # #2996: delete, privacy, gate-refused, waits-for-something: never in the batch yes
+    own = [e for e in pend if not e.get("secret") and (own_step(e) or dep(e))]          # #2996, #6055: money, force-push, delete, privacy, gate-refused, waits-for-something: never in the batch yes
     batch = [e for e in pend if not e.get("secret") and not own_step(e) and not dep(e)]
     rest = order_after_needs(own + secret)                                              # #3021: own steps, then secret ones, but a script always after the one it needs
     def answer(q):      # #5296: no keyboard input (pasted in the chat) = None, never a traceback
@@ -469,7 +473,7 @@ def ready(check=False, root=None, scripts_dir=None, registry=None, home=None, ba
     bad = problems(reg, sd)
     if bad: print("The registry is wrong. Nothing changed."); [print("  " + b) for b in bad]; print(verdict_block([], [], [], use_colour())); return 1
     reg = effective(reg, read_state(bak), read_refused(bak))
-    cmd_for = lambda sid: one_command(sid, registry=registry or (sd / "registry.json"), cfg=cfg)
+    cmd_for = lambda sid: one_command(sid, registry=registry or (sd / "registry.json"), cfg=cfg, backup_root=bak)
     result = {}      # id -> (word, why)   word: ran / skipped / failed / left
     for e in reg:
         if held(e): result[e["id"]] = ("skipped", f"held, {e.get('note') or 'no reason written'}")
@@ -614,7 +618,7 @@ def parse(argv):
     ap.add_argument("--check", action="store_true", help="dry run: only the checks, change nothing")
     ap.add_argument("--undo", metavar="FOLDER", help="put back every file saved in that backup folder")
     ap.add_argument("--only", metavar="ID", help="run one script (and the pending scripts it needs)")
-    ap.add_argument("--yes", action="store_true", help="with --only: the pasted command is the yes (for the chat, which has no keyboard); never for a secret, money, privacy, delete, gate-refused or waiting script")
+    ap.add_argument("--yes", action="store_true", help="with --only: the pasted command is the yes (for the chat, which has no keyboard); never for a secret, money, force-push, privacy, delete, gate-refused or waiting script")
     ap.add_argument("--ready", action="store_true", help="check every pending script, run the ready ones one by one (a y/N each), print one summary table (#4113)")
     ap.add_argument("--cmd", metavar="ID", help="print the owner's one command for that script and copy it to the clipboard; runs nothing")
     return ap.parse_args(argv)
