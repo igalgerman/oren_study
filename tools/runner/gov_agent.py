@@ -207,7 +207,7 @@ def may_run(mem, now, c):
     """pure: the brakes on the agent's own cost: '' or why not now."""
     if now - max(mem.get("last_run") or 0, mem.get("last_start") or 0) < float(c["min_gap_min"]) * 60: return "too soon after the last run"      # last_start: a run that crashed still counts
     if len([t for t in mem.get("runs") or [] if now - t < 86400]) >= int(c["max_per_day"]): return "the daily number of runs is used"
-    if mem.get("running_since") and now - mem["running_since"] < float(c["timeout_s"]) + 60: return "a run is going on"
+    if mem.get("running_since") and now - mem["running_since"] < 2 * float(c["timeout_s"]) + 60: return "a run is going on"
     return ""
 
 def remember(mem, s, hits, now):
@@ -355,23 +355,13 @@ def apply_actions(actions, st, now, week_reset, cfg, c):
     return st, results, notes
 
 # ---------- the run ----------
-def command(c):
-    import shutil
-    return model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", str(c["model"]), "--effort", str(c["effort"]), "--no-session-persistence", "--tools", "",
-            "--strict-mcp-config", "--output-format", "json"])
-
 def ask(text, c):
     """-> (ok, answer or why). Plan usage only: the API key variables are taken out of the child's environment. Never in a test."""
     if os.environ.get("OREN_TEST"): return False, "no model call in a test"
-    import runner as R, usage_entities as UE
-    env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
-    UE.log_start("governor", c["model"])
-    try: p = subprocess.run(command(c), input=text, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=float(c["timeout_s"]),
-                            cwd=tempfile.gettempdir(), env=env, creationflags=R.no_window())
-    except subprocess.TimeoutExpired: return False, "timeout"
-    except OSError as e: return False, f"could not start claude: {e!r}"
-    if p.returncode: return False, f"claude exit {p.returncode}"
-    return True, UE.unwrap(p.stdout or "", "governor", c["model"])
+    import model_call
+    a = model_call.ask(text, step="checkers", entity="governor", model=str(c["model"]), effort=str(c["effort"]), private=False, flags=("--tools", "", "--strict-mcp-config"),
+                       timeout=float(c["timeout_s"]), cwd=tempfile.gettempdir(), plan_only=True)
+    return a.ok, a.text
 
 def load_decisions(runs=None): return _jsonl(Path(runs or RUNS) / DECISIONS)
 

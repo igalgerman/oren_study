@@ -44,10 +44,10 @@ def command(job, now):
     if job == "health": return [sys.executable, str(TOOLS / "runner" / "game_health_tick.py"), "--force"], None, ""
     if job == "review":
         import game_retro as G
-        return G.command(), G.build_prompt(day(now)), G.drop_name(day(now))
+        return [sys.executable, str(TOOLS / "runner" / "game_retro.py"), "report", day(now)], None, G.drop_name(day(now))
     import game_health_weekly as W
     slot = W.slot_ts(now); date = W.IT.now_il(slot).strftime("%Y-%m-%d")
-    return W.command(), W.build_prompt(W.week_of_slot(slot), date), W.drop_name(date)
+    return [sys.executable, str(TOOLS / "runner" / "game_health_weekly.py"), "report", W.week_of_slot(slot), date], None, W.drop_name(date)
 
 def private(folder, name, text):
     """A file only this user can read."""

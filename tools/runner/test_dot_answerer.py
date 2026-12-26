@@ -60,7 +60,8 @@ check("two answer commands = refused", A.profile_problems({**GOOD, "tools": GOOD
 check("another model refused", A.profile_problems({**GOOD, "model": "opus"}))
 check("a timeout over 10 min refused", A.profile_problems({**GOOD, "timeout_s": 601}) and A.profile_problems({**GOOD, "timeout_s": 0}) and A.profile_problems({**GOOD, "timeout_s": True}))
 check("an extra key refused", A.profile_problems({**GOOD, "env": {}}) and A.profile_problems([]) and A.profile_problems({"tools": "Read", "model": "sonnet", "timeout_s": 5}))
-cmd = A.command(GOOD, "rq01")
+import claude_call as CC, claude_fake as CF
+CC.RUN = CF.Fake(); A.ask_claude(GOOD, "q", "rq01"); cmd = CC.RUN.calls[0][0]
 granted = cmd[cmd.index("--allowedTools") + 1:cmd.index("--disallowedTools")]
 check("the command grants the profile tools with the answer rule for THIS request only", granted == [f"Bash({A.ANSWER_CMD} rq01 ok:*)" if t == f"Bash({A.ANSWER_CMD}:*)" else t for t in GOOD["tools"]]
       and f"Bash({A.ANSWER_CMD}:*)" not in granted and sum("slack_io.py" in t for t in granted) == 1, granted)
@@ -120,20 +121,16 @@ check("too many runs at once: (False, 'busy') -> the inspector", not ok and "bus
 ok, why, got, fb, st = runit(good); check("the run counter is released", A._running["n"] == 0)
 
 # ---- 4. usage under its own name, counted by the usage table and the governor's burn_by_role ----
-class R_:
-    returncode = 0; stdout = json.dumps({"result": "answer text", "usage": {"input_tokens": 100, "output_tokens": 50}, "total_cost_usd": 0.01})
-A.RUN = lambda *a, **k: R_()
+CC.RUN = CF.Fake("answer text")
 ok, text = A.ask_claude(GOOD, "prompt", "rq01"); check("ask_claude returns the reply text", ok and text == "answer text", text)
 rows = UE.headless_rows(0); check("the usage row has the entity dot_answerer", any(r["entity"] == "dot_answerer" and r["tokens"] > 0 for r in rows), rows)
 tab = UE.build(rows, 10.0, now=1.0)
 import governor as G
 check("the usage table lists it and the governor counts it by role", any(r["entity"] == "dot_answerer" for r in tab) and "dot_answerer" in G.burn_by_role(tab), tab)
-class RB:
-    returncode = 1; stdout = ""
-A.RUN = lambda *a, **k: RB(); check("a non-zero exit -> (False, reason)", A.ask_claude(GOOD, "p", "rq01") == (False, "claude exit 1"))
-import subprocess
-def to(*a, **k): raise subprocess.TimeoutExpired("claude", 600)
-A.RUN = to; ok, why = A.ask_claude(GOOD, "p", "rq01"); check("a timeout -> (False, reason)", not ok and "timed out" in why, why)
+CC.RUN = CF.Fake(raw="a word of the question", rc=1); check("a non-zero exit -> (False, reason)", A.ask_claude(GOOD, "p", "rq01") == (False, "claude exit 1"))
+CC.RUN = CF.Fake(timeout=True); ok, why = A.ask_claude(GOOD, "p", "rq01"); check("a timeout -> (False, reason)", not ok and why == "timeout after 10 min", why)
+CC.RUN = CF.Fake(""); check("a run that ended with no text: its answer is the command it ran, so the grace is waited", A.ask_claude(GOOD, "p", "rq01") == (True, ""))
+CC.RUN = CF.Fake("half an ans", stop_reason="max_tokens"); check("a cut-off run is a failed one", A.ask_claude(GOOD, "p", "rq01")[0] is False)
 
 # ---- 5. which requests the answerer may take ----
 for body in ("ASK why is the queue slow?", "think about the colours", "ASK what is the plan for tomorrow"): check(f"takes: {body}", X.wants_answerer(body))

@@ -17,7 +17,12 @@ c = A.settings({})
 assert A.settings({"governor_agent": {"model": "sonnet", "effort": "low"}})["model"] == "opus"
 assert A.settings({"governor_agent": {"effort": "low"}})["effort"] == "medium"
 assert A.settings({"governor_agent": {"model": "claude-opus-5-5", "effort": "high"}})["effort"] == "high"
-cmd = A.command(c)
+import claude_call as CC, claude_fake as CF
+CC.RUN = CF.Fake(); os.environ.pop("OREN_TEST"); os.environ["ANTHROPIC_API_KEY"] = "x"
+try: assert A.ask("x", c) == (True, "ok")
+finally: os.environ["OREN_TEST"] = "1"; os.environ.pop("ANTHROPIC_API_KEY")
+cmd, kw = CC.RUN.calls[0]; CC.RUN = None
+assert "ANTHROPIC_API_KEY" not in kw["env"] and "PATH" in kw["env"] and kw["timeout"] == 600, kw      # plan usage only
 assert cmd[cmd.index("--model") + 1] == "opus" and cmd[cmd.index("--effort") + 1] == "medium" and cmd[cmd.index("--tools") + 1] == "", cmd
 assert "--strict-mcp-config" in cmd, cmd                      # #2966: no MCP server of the machine reaches the headless agent
 assert A.ask("x", c) == (False, "no model call in a test")

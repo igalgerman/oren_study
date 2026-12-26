@@ -8,8 +8,7 @@ read-only run on Sunday 20:30 Israel; the FULL report goes ONLY to the private d
   due / run_once / tick     the watchdog step: start the run when the slot is due, write the drop, ONE alarm `GAME-HEALTH-WEEKLY-MISSING` when no report by Monday 12:00
 This replaces the old 'silent' note: a week with a report sends no note at all.
 """
-import re, subprocess, sys
-import model_pins, testguard
+import re, sys
 from datetime import timedelta
 from pathlib import Path
 
@@ -24,7 +23,6 @@ TIMEOUT_S = 1800
 RETRY_S = 6 * 3600
 EVERY_S = 1800
 RULE = "GAME-HEALTH-WEEKLY-MISSING"
-RUN = subprocess.run         # tests swap in a fake claude
 WEEK = r"\d{4}-W\d{2}"
 LINE = re.compile(rf"^RESULT: GAME HEALTH ({WEEK}) confirmed: ([^;]*); dismissed: ([^;]*?)\s*$", re.M)
 
@@ -77,22 +75,12 @@ def prompt_section():
 def build_prompt(week, date):
     return f"Week {week}, Sunday {date}.\n" + prompt_section()
 
-def command():
-    import shutil
-    return model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", "opus", "--effort", "high", "--no-session-persistence",
-            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Read", "Grep", "Glob", "Bash(python3 tools/playlog.py:*)", "Bash(git log:*)"])
-
 def ask_claude(prompt, cwd=None):
-    """-> (ok, text). One headless read-only run on the PC (the subscription, like game_retro.py)."""
-    if testguard.real_claude(RUN): return False, "BLOCKED (#5974): a test started a real claude"
-    import runner as R
-    import usage_entities as UE; UE.log_start("game_health_weekly", "opus")   # #1482
-    try:
-        p = RUN(command(), input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S, cwd=str(cwd or R.ROOT), creationflags=R.no_window())
-    except subprocess.TimeoutExpired: return False, "timeout"
-    except OSError: return False, "could not start claude"
-    if p.returncode or not (p.stdout or "").strip(): return False, f"claude exit {p.returncode}"
-    return True, p.stdout.strip()
+    """-> (ok, text or why). One headless read-only run on the PC (the subscription, like game_retro.py). private: it reads the play log."""
+    import model_call
+    a = model_call.ask(prompt, step="checkers", entity="game_health_weekly", model="opus", effort="high", private=True, needs="commands", timeout=TIMEOUT_S, cwd=cwd or HERE.parents[1],
+                       flags=("--tools", "Read,Grep,Glob,Bash", "--allowedTools", "Read", "Grep", "Glob", "Bash(python3 tools/playlog.py:*)", "Bash(git log:*)"))
+    return a.ok, a.text
 
 def is_done(st, slot):
     """#3076: the slot has its report. A done_slot one second off the real slot (saved by the old float jitter) still counts."""
@@ -162,3 +150,10 @@ def tick(now, st, alarm, tell=None, launch=None, ask=None, put=None, log=lambda 
         return "ok"
     except Exception:
         return "error"
+
+def main(argv):
+    """`game_health_weekly.py report <week> <YYYY-MM-DD>`: the week's report on stdout, for the play-data user's timer (tools/move/data_jobs.py)."""
+    if len(argv) != 3 or argv[0] != "report" or not re.fullmatch(WEEK, argv[1]) or not re.fullmatch(r"\d{4}-\d\d-\d\d", argv[2]): print("usage: game_health_weekly.py report <week> <YYYY-MM-DD>", file=sys.stderr); return 2
+    ok, text = ask_claude(build_prompt(argv[1], argv[2])); print(text); return 0 if ok else 1
+
+if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

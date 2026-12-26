@@ -1,6 +1,6 @@
 # Provider lanes (#5061)
 
-Which provider, model and effort does a step: worker, reviewer, tester. Code: `tools/runner/providers.py` (the choice), `tools/runner/harness.py` (one adapter per harness, the tool that runs a model), `tools/runner/provider_run.py` (the runner's side). Settings: `config.toml` `[providers.*]`, `[role_routing]`, `[grades]`; the owner's overrides go in `config.local.toml`.
+Which provider, model and effort does a step: worker, reviewer, tester, and the steps that ask a model once (approver, groomer, checkers: "One model call"). Code: `tools/runner/providers.py` (the choice), `tools/runner/harness.py` (one adapter per harness, the tool that runs a model), `tools/runner/provider_run.py` (the runner's side). Settings: `config.toml` `[providers.*]`, `[role_routing]`, `[grades]`; the owner's overrides go in `config.local.toml`.
 
 | what | command |
 |---|---|
@@ -29,6 +29,24 @@ While Claude itself may start nothing (week used, governor stop, cloud paused), 
 
 **Claude is the backup (#6179).** A step whose chosen harness cannot run it (it failed, it broke, it is refused now, it has no adapter) runs on Claude, with one journal line (`provider_moved`: from, to, why). A failed run on the extra slot goes back to Claude's queue, with the same one line.
 
+## One model call (#6180)
+**Every step that asks a model once goes through one function, `model_call.ask` (`tools/runner/model_call.py`); the row of `[role_routing]` says which harness answers.** `test_model_call.py` walks `tools/` and fails on a `claude -p` start anywhere else.
+
+| row | the steps on it |
+|---|---|
+| `approver` | the script gate, the wording gate |
+| `groomer` | the task cleaner's proposer and its reviewer |
+| `checkers` | the skeptic, the governor agent; and with private data: the observer, the daily retro, the game retro, the weekly game health, the Hebrew version of an owner question |
+| no row, always Claude | the Dot answerer (the owner's profile names its model), the reviewer test set (it measures Claude's reviewer) |
+
+- A row: `claude` (shipped: the model and effort each step names itself), `claude:<model>[:<effort>]`, `<harness>`, `<harness>:<model>[:<effort>]`. A harness with no model named: its lowest grade that is as good as the Claude model it stands in for, else its strongest.
+- The harness must have the `one-shot` shape, the step in its `roles`, and pass the usual checks (setup, block, week lines, PC gate).
+- **Claude is the backup:** the harness cannot, fails or gives no whole answer = the same call runs on Claude, with one journal line. So a call can take twice its time limit.
+- **Only a whole answer counts:** exit code 0, a finished run, not cut off, not empty. A gate gets nothing else, so it refuses.
+- **Private data:** each step says whether it sees private data. A harness with no `private_ok = True` never gets such a prompt, nor one with a private name in it; Claude does it.
+- A new step: call `model_call.ask` with its row, its default model and effort, `private` and `needs` (`text`, `repo` or `commands`), and add its line to the table in `test_model_call.py`.
+- Not here: a whole task run (worker, review, test) and the reviews on the paid credit (`credit_review.py`, the Agent SDK).
+
 ## The PC gate and a refused Codex (#5346)
 - A Codex start needs `[codex_limits] ram_min_pct` free RAM (10, owner 22 Dec; set it to 15 if the PC lags or freezes; `config.local.toml` wins). All other local work keeps 15%. CPU and chrome-count causes refuse as before; the refusal names the cause. The claude process count does not refuse a local Codex run (owner 23 Dec, #5399; still one Codex task at a time).
 - One Codex run at a time (its lock, and one extra run at a time).
@@ -53,11 +71,12 @@ While Claude itself may start nothing (week used, governor stop, cloud paused), 
 ## Add a harness
 A harness is the tool that runs a model (Claude Code, Codex). A new one = one adapter in `harness.ADAPTERS` (`tools/runner/harness.py`) + its config table. `providers.py` and the start in `provider_run.py` ask only the adapter.
 
-1. **The adapter**: every item below. One missing or empty item and the harness is never picked. An item is `"module:function"`, several in a tuple, or plain data; the four that the router calls (`start`, `result`, `error_class`, `usage`) are one function each.
+1. **The adapter**: every item below. One missing or empty item and the harness is never picked. An item is `"module:function"`, several in a tuple, or plain data; the five that are called (`start`, `ask`, `result`, `error_class`, `usage`) are one function each.
 
 | item | what it must provide |
 |---|---|
 | `start` | `(n, entry, cfg)` -> `(exit code, output)`: an unattended run of issue n that never waits on a question; exit code None = it did not end in time |
+| `ask` | only for the shape `one-shot`: `(prompt, **call)` -> `(kind, text, tokens, detail)`: one model call; kind `ok` = a whole answer, else a kind of `error_class` |
 | `result` | `(exit code, output)` -> the PR of a run that really finished, else None (a zero exit code alone is no proof) |
 | `error_class` | `(exit code, output)` -> `(kind, why)`: `limit`, `error`, `outage`, `login`, `timeout`, `busy`, `pc` block the provider for a while; `task` = only this task |
 | `usage` | `(runs folder)` -> `{pct, at, reset}` of its plan week; pct None = unknown; it never raises |
@@ -67,10 +86,10 @@ A harness is the tool that runs a model (Claude Code, Codex). A new one = one ad
 | `record` | what reads model, effort and tokens of a run for the run log |
 | `upkeep` | install, update and login check |
 | `private_ok` | True or False: may it see private data. Today only Claude may; tasks that need private data never reach the router |
-| `shapes` | which step shapes it can run: `one-shot` (one model call), `task` (one issue from start to RESULT), `resident` (a session that stays open, a role). Worker, reviewer and tester need `task` |
+| `shapes` | which step shapes it can run: `one-shot` (one model call), `task` (one issue from start to RESULT), `resident` (a session that stays open, a role). Worker, reviewer and tester need `task`; approver, groomer and checkers `one-shot` |
 
 2. **The config table** `[providers.<name>]`: `enabled`, `local` / `online`, the week lines, `roles`, `models`, `permissions`; and its grades. `agy` and `opencode` are empty stubs with no adapter.
 3. **Enabled without a full adapter** = refused, one alarm to the orchestrator that names what is missing (the watchdog's check, `provider_run.adapter_watch`), and never treated as Claude.
 
-Claude is the backup and its steps are started by the runner itself, so its `start`, `result` and `error_class` name the runner's functions and the router never calls them.
+Claude is the backup and its tasks are started by the runner itself, so its `start`, `result` and `error_class` name the runner's functions and the router never calls them.
 Still written for Codex only: the PC gate (`providers.gated`), the refusal alarm, the not-set-up check and the fix rounds of its PRs (`codex_auto.py`).

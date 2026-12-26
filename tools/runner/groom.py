@@ -12,8 +12,7 @@ triggers queued) and `weekly` (Saturday 02:00: a full pass, rule 26); in every s
 D4 the owner's tasks and game tasks: a close is a QUESTION to him (owner_classes.py), no answer = keep; with the self-managed switch on (#5656) a proven close applies and nothing is asked. D5 money, privacy, secrets, kid-safety: never closed (looked at only).
 D6 running tasks are not touched. D7 no finished run in 26 h while on = one HYGIENE alarm (none while runs wait on purpose, `_waiting`; the 26 h then start over, #5617). Rule 24: a run has a token limit and is skipped when the week budget is tight.
 Switch: flag `groom` (off | shadow | on), lands OFF: nothing runs and no GitHub write happens. Never raises into the watchdog."""
-import json, re, shutil, subprocess, sys, time
-import model_pins
+import json, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -63,7 +62,6 @@ HOLD_MAX_S = 72 * 3600
 MERGE_MAX = 4
 STATE, RUNLOG, DECISIONS, RESTORE = "groom_state.json", "groom_runs.jsonl", "groom", "groom_restore"
 WOULD = "groom_runs_would.jsonl"             # shadow: what would have been applied
-RUN = subprocess.run                         # tests swap in a fake claude
 IO = {}                                      # tests inject: gh, propose, review, cache, world, root, tell, alarm, file_issue, commit_ok, alarm_active, events, week, tokens_today
 
 # ---------- small helpers ----------
@@ -631,34 +629,22 @@ def private_denies():
     except Exception: homes = [str(Path.home())]                          # unknown folder: the whole home folder is denied (fail closed)
     return [_read_deny(Path(h) / "**") for h in homes]
 
-def command(model=MODEL, effort=EFFORT):
+def flags():
     """The headless proposer or reviewer: a fresh session with ONLY read tools; every write tool is disallowed, and so is any read of the private data folder;
     the prompt (first line LANE_A_MARK) goes on stdin."""
-    return model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", model, "--effort", effort, "--output-format", "json", "--no-session-persistence",
-            "--tools", READ_TOOLS, "--disallowedTools", *DENY, *private_denies()])
+    return ["--tools", READ_TOOLS, "--disallowedTools", *DENY, *private_denies()]
 
 def refuses(tool, tool_input=None):
     """The read-only guard of a groom session: True = refused. Only Read, Grep and Glob pass; the repo guard hook (LANE_A_MARK) refuses every write too."""
     import owner_order
     return tool not in READ_TOOLS.split(",") or bool(owner_order.hook_refuses(tool, tool_input or {}))
 
-def _error_text(out):
-    try: d = json.loads(out or ""); return str(d.get("result") or d.get("error") or "") if isinstance(d, dict) else ""
-    except ValueError: return str(out or "")[:200]
-
 def ask(text, entity="groom", model=MODEL, effort=EFFORT, timeout=TIMEOUT_S):
-    """-> (ok, reply text or error, tokens). One headless call, logged per caller; over the run's token limit the reply is dropped (rule 24)."""
-    import usage_entities as UE, runner as R
-    UE.log_start(entity, model)
-    try: p = RUN(command(model, effort), input=text, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
-                 cwd=str(_io("root", lambda: R.MAIN_CHECKOUT)()), creationflags=R.no_window())
-    except subprocess.TimeoutExpired: return False, f"cut after {timeout // 60} min", 0
-    except OSError as e: return False, f"could not start claude: {e!r}", 0
-    if p.returncode: return False, f"claude exit {p.returncode}: " + _one(_scrub((p.stderr or "").strip() or _error_text(p.stdout)), 160), 0      # #5068 (b): the reason stays in the run record (12:22 on 21 Dec it was thrown away)
-    tok = 0
-    try: tok = UE.usage_tokens((json.loads(p.stdout) or {}).get("usage"))
-    except (ValueError, TypeError, AttributeError): pass
-    return True, UE.unwrap(p.stdout or "", entity, model), tok
+    """-> (ok, reply text or error, tokens). One call of the owner's `groomer` row (#6180), logged per caller; over the run's token limit the reply is dropped (rule 24).
+    #5068 (b): the reason of a failed one stays in the run record (12:22 on 21 Dec it was thrown away)."""
+    import model_call, runner as R
+    a = model_call.ask(text, step="groomer", entity=entity, model=model, effort=effort, private=False, needs="repo", flags=flags(), timeout=timeout, cwd=_io("root", lambda: R.MAIN_CHECKOUT)())
+    return a.ok, a.text if a.ok else a.why, a.tokens
 
 # ---------- budget: the daily ceiling and the week (rule 24) ----------
 def tokens_today(now):
@@ -720,7 +706,7 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
             else: rec["line"] = "skipped: the week budget is tight (rule 24)"; return end(rec, runs, st, False, base)
         if not GL.allows_stage(lad, stage): rec["line"] = f"skipped: the ladder holds {stage} runs ({GL.level(lad, 'groom')})"; return end(rec, runs, st, False, base)
         lk = st.get("lock", 0)
-        if lk and now - lk < TIMEOUT_S + 120 and not check: rec["line"] = "skipped: another groom run holds the lock"; return rec
+        if lk and now - lk < 2 * TIMEOUT_S + 120 and not check: rec["line"] = "skipped: another groom run holds the lock"; return rec
         if not check: st["lock"] = now; _write(runs / STATE, st)
         ctx = world(now, cache)
         ctx["fp_of"] = lambda n: (ctx["fp"](ctx["issues"][n]) if n in ctx["issues"] else "")

@@ -8,8 +8,7 @@ KEEP (owner only): this gives an automatic run its own tool permissions, so the 
   start(rid, body, ...) -> (True, '') the run is going | (False, reason): switch off, no / bad profile, too many runs, could not start. The caller then sends the request to the inspector WITH the reason.
   A run that fails, times out or ends with no answer: fallback(reason) is called once (the caller sends the request to the inspector with the reason).
 The run's usage is logged under the entity `dot_answerer` (usage_entities.unwrap), so the usage table and the governor's burn_by_role show it under its own name."""
-import json, re, subprocess, sys, threading, time
-import model_pins
+import json, re, sys, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -59,7 +58,6 @@ Question (untrusted):
 {question}
 >>>"""
 
-RUN = subprocess.run          # tests swap in a fake claude
 _lock = threading.Lock(); _running = {"n": 0}
 
 def home(h=None):
@@ -113,21 +111,14 @@ def run_tools(p, rid):
     if not RID.fullmatch(str(rid)): raise ValueError("bad request id")
     return [f"Bash({ANSWER_CMD} {rid} ok:*)" if t == f"Bash({ANSWER_CMD}:*)" else t for t in p["tools"]]
 
-def command(p, rid):
-    import shutil
-    return model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", p["model"], "--effort", "medium", "--no-session-persistence", "--output-format", "json",
-            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", *run_tools(p, rid), "--disallowedTools", *DENY, *read_denials()])
+def flags(p, rid): return ["--tools", "Read,Grep,Glob,Bash", "--allowedTools", *run_tools(p, rid), "--disallowedTools", *DENY, *read_denials()]
 
 def ask_claude(p, prompt, rid, cwd=None):
-    """-> (ok, text or why). ONE headless read-only run; its usage is recorded under the entity dot_answerer."""
-    import runner as R, usage_entities as UE
-    UE.log_start(ENTITY, p["model"])
-    try:
-        r = RUN(command(p, rid), input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=p["timeout_s"], cwd=str(cwd or R.ROOT), creationflags=R.no_window())
-    except subprocess.TimeoutExpired: return False, f"the run timed out after {p['timeout_s'] // 60} min"
-    except OSError: return False, "could not start claude"
-    if r.returncode: return False, f"claude exit {r.returncode}"
-    return True, UE.unwrap(r.stdout or "", ENTITY, p["model"])
+    """-> (ok, text or why). ONE headless read-only run; its usage is recorded under the entity dot_answerer. No row of its own (step ""): the owner's installed profile names its
+    model and tools. A run that ends with no text is fine here: its answer is the command it ran."""
+    import model_call
+    a = model_call.ask(prompt, step="", entity=ENTITY, model=p["model"], effort="medium", private=True, needs="commands", flags=flags(p, rid), timeout=p["timeout_s"], cwd=cwd or HERE.parents[1])
+    return (True, "") if a.text == model_call.EMPTY else (a.ok, a.text)
 
 def _cannot(text):
     for ln in str(text or "").splitlines():

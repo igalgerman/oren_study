@@ -150,13 +150,11 @@ assert "Usage per entity" in U.text(d) and "NEEDS-ATTENTION" in U.text(d)
 # --- (6) headless claude -p calls: --output-format json -> one row per call, reply text returned, plain output untouched ---
 import subprocess, ai_observer as AO, nightly as NG
 (U.RUNS / "usage_headless.jsonl").unlink()
-reply = json.dumps({"type": "result", "result": "OBSERVER: " + SECRET, "total_cost_usd": 0.02, "usage": {"input_tokens": 100, "output_tokens": 20}})
-class P:  returncode, stderr, stdout = 0, "", reply
-AO.RUN = lambda *a, **k: P
-assert "--output-format" in AO.command() and "--output-format" in NG.command()
+import claude_call as CC, claude_fake as CF
+CC.RUN = CF.Fake("OBSERVER: " + SECRET)
 ok, txt = AO.ask_claude("x"); assert ok and txt == "OBSERVER: " + SECRET
 hr = U.headless_rows(0); assert len(hr) == 1 and hr[0]["entity"] == "observer" and hr[0]["tokens"] == 120 and SECRET not in (U.RUNS / "usage_headless.jsonl").read_text()
-NG.RUN = AO.RUN; assert NG.ask_claude("x")[0] and {r["entity"] for r in U.headless_rows(0)} == {"observer", "retro"}
+assert NG.ask_claude("x")[0] and {r["entity"] for r in U.headless_rows(0)} == {"observer", "retro"}
 assert U.unwrap("plain text", "observer") == "plain text" and len(U.headless_rows(0)) == 2
 g = U.build(U.headless_rows(0) + [{"entity": "governor", "model": "haiku", "effort": "", "tokens": 5000, "ts": T0}], None)   # a governor row appears in the table
 assert any(r["entity"] == "governor" for r in g)

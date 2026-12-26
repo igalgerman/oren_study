@@ -90,7 +90,7 @@ for p in sorted((ROOT / "tools").rglob("*.py")):
 for p in [q for d in (".claude/commands", ".claude/skills", "docs/agents", "docs/roles") for q in sorted((ROOT / d).rglob("*.md"))] + [ROOT / "ORCHESTRATOR.md", ROOT / "FLOW.md", ROOT / "HOWTO.md"]:
     b, k = scan_text(p.read_text(encoding="utf-8"), p.name); bad += b; seen += k
 assert not bad, "Claude starts with no --model:\n  " + "\n  ".join(bad)
-assert seen >= 30, f"the walk sees too few starts ({seen}): did a start function change its name?"
+assert seen >= 24, f"the walk sees too few starts ({seen}): did a start function change its name?"
 for (f, fn) in ALLOWED: assert f"def {fn}(" in (HERE / f).read_text(encoding="utf-8"), ("an exception with no function", f, fn)
 
 # ---- the listed paths for real: only the process call is faked ----
