@@ -8,7 +8,8 @@ with `== <file> (<n>s)`. Failed files print `FAILED<label>: <file>`; the exit co
 At the end the 8 slowest files are listed.
 #2540: a file still running after FILE_TIMEOUT seconds is stopped with its child processes and counts as failed (one hung file once doubled the CI time and stayed green).
 #5547: a file over FILE_BUDGET_S seconds fails the run.
-#5600: a file that fails only by one of these two time limits is run once more (alone); the second run counts. A real failure is not retried.
+#5600: a file that fails only by one of these two time limits is run once more (alone); the second run counts. A real failure is not retried,
+#5260: nor is a stopped file that had already printed a Traceback, nor any file when more than RETRY_MAX are slow (retries run one at a time; the job has its own time cap).
 #2453: a PR run leaves out NIGHTLY_ONLY (tools/runner/test_bench.py: its own bench.yml gates runner PRs); `--all` (the nightly and weekly runs) runs every file.
 `--game-readers` runs only the files that name the game tree (the second run with the tree removed: the others cannot read it); the weekly run does the full second run.
 """
@@ -24,6 +25,8 @@ JOBS = int(os.environ.get("TOOLS_JOBS", "4"))
 FILE_TIMEOUT = int(os.environ.get("TOOLS_FILE_TIMEOUT", "300"))   # seconds; a hung file is killed here, a merely slow one fails at FILE_BUDGET_S
 # #5547: a file slower than this fails the run. The usual cause is a real retry sleep against a fake gh: stub it in the test (owner_q.GATE_BACKOFF = (), remote._sleep).
 FILE_BUDGET_S = 90
+RETRY_MAX = 3
+KILLED = "killed"     # the rc of a file stopped at FILE_TIMEOUT
 
 
 def over_budget(times):
@@ -32,7 +35,7 @@ def over_budget(times):
 
 def timed_out_only(rc, secs, out):
     """#5600: True when the run failed by its time limit and nothing else: it was stopped at FILE_TIMEOUT, or it passed but took over FILE_BUDGET_S."""
-    if rc: return STOPPED % FILE_TIMEOUT in out
+    if rc: return rc == KILLED and "Traceback (most recent call last)" not in out
     return secs > FILE_BUDGET_S
 
 
@@ -75,7 +78,7 @@ def run_one(path):
             rc = p.wait(FILE_TIMEOUT)
         except subprocess.TimeoutExpired:
             stop(p)
-            rc, note = 1, STOPPED % FILE_TIMEOUT
+            rc, note = KILLED, STOPPED % FILE_TIMEOUT
         except BaseException:
             stop(p)
             raise
@@ -103,24 +106,28 @@ def main(argv):
             return 2
     if list_only: print("\n".join(files(all_files, readers))); return 0
     t0 = time.time()
-    fails, times, done = [], [], []
+    fails, times = [], []
+    def record(path, rc, secs):
+        times.append((secs, path))
+        if rc:
+            fails.append(path)
+            print("FAILED%s: %s" % (label, path), flush=True)
     with ThreadPoolExecutor(JOBS) as ex:
         results = ex.map(run_one, files(all_files, readers))
         slow = []
         for path, rc, secs, out in results:
             show(path, secs, out)
-            if timed_out_only(rc, secs, out): slow.append(path)
-            else: done.append((path, rc, secs))
-    for path in slow:      # #5600: once more, alone (the pool is done): a busy CI machine is not a failed test
+            if timed_out_only(rc, secs, out): slow.append((path, rc, secs))
+            else: record(path, rc, secs)
+    if len(slow) > RETRY_MAX:
+        print("%d files failed only by their time limit: too many to run again" % len(slow))
+        for s in slow: record(*s)
+        slow = []
+    for path, _, _ in slow:      # #5600: once more, alone (the pool is done): a busy CI machine is not a failed test
         print("RETRY%s: %s failed only by its time limit, running it once more" % (label, path))
         path, rc, secs, out = run_one(path)
         show(path, secs, out)
-        done.append((path, rc, secs))
-    for path, rc, secs in done:
-        times.append((secs, path))
-        if rc:
-            fails.append(path)
-            print("FAILED%s: %s" % (label, path))
+        record(path, rc, secs)
     print("slowest files:")
     for secs, path in sorted(times, reverse=True)[:8]:
         print("  %6.1fs %s" % (secs, path))

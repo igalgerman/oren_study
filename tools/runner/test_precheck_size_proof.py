@@ -55,12 +55,78 @@ ev = [{"event": "precheck_would", "ts": t, "pr": p, "rules": r} for t, p, r in (
 posts, st = [], {}
 day = 86400
 N.precheck_log_report(st, ev, 0, "log", posts.append)
-assert st["precheck_log_since"] == 0 and posts == []
+assert st["precheck_log_v2_since"] == 0 and posts == []
 N.precheck_log_report(st, ev, 2 * day, "log", posts.append); assert posts == []
 N.precheck_log_report(st, ev, 3 * day, "log", posts.append)
-assert len(posts) == 1 and "2 PRs" in posts[0] and "files: 1" in posts[0] and "proof line: 2" in posts[0] and 'precheck_new = "on"' in posts[0], posts
+assert len(posts) == 1 and "2 PRs" in posts[0] and "files: 1" in posts[0] and "proof line: 2" in posts[0] and 'precheck_files = "on"' in posts[0] and 'precheck_proof = "on"' in posts[0], posts
 N.precheck_log_report(st, ev, 4 * day, "log", posts.append); assert len(posts) == 1, "once"
 st2 = {}; N.precheck_log_report(st2, ev, 0, "on", posts.append); assert st2 == {} and len(posts) == 1
 def boom(text): raise RuntimeError("gh down")
-st3 = {"precheck_log_since": 0}; N.precheck_log_report(st3, ev, 3 * day, "log", boom); assert not st3.get("precheck_log_posted"), "a failed post is tried again"
+st3 = {"precheck_log_v2_since": 0}; N.precheck_log_report(st3, ev, 3 * day, "log", boom); assert not st3.get("precheck_log_v2_posted"), "a failed post is tried again"
+
+# Slash-separated prose and issue references supply no proof, even in a heading.
+false_proofs = (
+    "Acceptance:\n1. n/a\n2. n/a",
+    "Acceptance:\n1. checked by hand and/or by eye",
+    "Acceptance: done, checked on desktop/mobile",
+    "Acceptance: https://github.com/o/r/issues/7",
+    "Acceptance:\n1. o/r#7",
+)
+for body in false_proofs:
+    failures = P.new_fails({**PR, "body": body}, ISSUE)
+    assert len(failures) == 1 and "1 (The box is red." in failures[0] and "2 (The box is round." in failures[0], (body, failures)
+
+for prose in ("", "Checks are described below.\n"):
+    body = f"{BODY.split('2. round:')[0]}{prose}LIVE-PROOF: the box is round"
+    assert P.new_fails({**PR, "body": body}, ISSUE) == [], body
+one_live = P.new_fails({**PR, "body": "LIVE-PROOF: observed in the deployed app"}, ISSUE)
+assert len(one_live) == 1 and "1 (The box is red." not in one_live[0] and "2 (The box is round." in one_live[0]
+
+closing = {**PR, "body": BODY.replace("Fixes o/r#7", "Fixes #5282")}
+assert P.refs_rewrite(closing, 5282, ISSUE, new=P.cfg_new_mode({"precheck_proof": "on"})) == closing["body"].replace("Fixes", "Refs", 1)
+
+# PR body formats reported as false positives during the first log window.
+for body in (
+    "## Acceptance (`tests/test_box.py`)\n1. Red\n2. Round",
+    "## Acceptance\n1. `images/box.png`\n2. same file",
+    "## Acceptance\n1. `fixtures/box.txt`\n2. same test",
+    "## Acceptance\n1. `fixtures/boxes/`\n2. tools/runner",
+    "## Acceptance\n1. `test_box.py`\n2. Verified manually\n\nLIVE-PROOF: observed in the deployed app",
+):
+    assert P.new_fails({**PR, "body": body}, ISSUE) == [], (body, P.new_fails({**PR, "body": body}, ISSUE))
+
+related = {"body": "## Acceptance\n- [ ] Related: #42\n- [ ] The box is round."}
+assert P.new_fails({**PR, "body": "Acceptance 2: box.txt"}, related) == []
+assert P.new_fails({**PR, "body": "Acceptance 1: same test/file\nAcceptance 2: same test"}, ISSUE)
+assert P.new_fails({**PR, "body": "Acceptance 1: red\nLIVE-PROOF:"}, ISSUE)
+
+phone_suite = {"body": "## Acceptance\n- [ ] Related: #42\n- [ ] The `flow phone` suite passes.\n- [ ] Verify on the phone."}
+failures = P.new_fails({**PR, "body": ""}, phone_suite)
+assert len(failures) == 1 and "2 (The `flow phone` suite passes." in failures[0] and "1 (" not in failures[0] and "3 (" not in failures[0], failures
+assert P.new_fails({**PR, "body": "LIVE-PROOF: observed in CI"}, phone_suite) == []
+
+for enforced, logged in (("files", "proof"), ("proof", "files")):
+    recorded = []
+    cfg = {"precheck_new": "off", f"precheck_{enforced}": "on", f"precheck_{logged}": "log"}
+    gate, verdict = P.gate_logged(bad, 7, cfg, ISSUE, lambda rules, why: recorded.extend(rules))
+    assert gate == "fix" and recorded == [logged], (gate, verdict, recorded)
+    assert ("11 files" in verdict) == (enforced == "files")
+    assert ("missing" in verdict or "no proof line" in verdict) == (enforced == "proof")
+    assert P.run(bad, 7, cfg, ISSUE) == verdict
+
+
+# The previous report does not suppress remeasurement, and only the logging rule is counted.
+st = {"precheck_log_since": 0, "precheck_log_posted": True}
+posts = []
+modes = P.cfg_new_mode({"precheck_files": "on"})
+start = 10 * day
+N.precheck_log_report(st, ev, start, modes, posts.append)
+assert posts == []
+new_events = [
+    {"event": "precheck_would", "ts": start + 1, "pr": 3, "rules": ["files"]},
+    {"event": "precheck_would", "ts": start + 2, "pr": 4, "rules": ["proof"]},
+]
+N.precheck_log_report(st, ev + new_events, start + 3 * day, modes, posts.append)
+assert len(posts) == 1 and "1 PRs" in posts[0] and "missing proof line: 1" in posts[0], posts
+assert 'precheck_proof = "on"' in posts[0] and "precheck_files" not in posts[0]
 print("ok #5282")
