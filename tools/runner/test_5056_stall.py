@@ -88,6 +88,26 @@ assert done == [[3600, 4726]] and "#3600: r3600" in t and "#4726: r4726" in t an
 assert NF.handle("NAMES MISSING (board): x", make=lambda iss: 1 / 0) == "NAMES MISSING (board): x"     # other board texts pass unchanged
 assert NF.handle(TEXT, make=lambda iss: 1 / 0).startswith("WAITS-NO-CARD"), "a failing card step never loses the alarm"
 
+# #5953: the card step's own card is held for the daily round (the real owner_q.post, 04:07 Israel): it exists, so that issue leaves the alarm; past its round hour it counts as missing again
+import calendar
+N407, N905 = calendar.timegm((2026, 12, 25, 2, 7, 0)), calendar.timegm((2026, 12, 25, 7, 5, 0))
+OQ.AUTO_HOME = Path(tempfile.mkdtemp()); owner_auto.approve(home=OQ.AUTO_HOME, gate_open=True)
+T3 = "WAITS-NO-CARD (board): 3 issue(s) wait for the owner but have no open question or merge card for 16 min: #5668, #5770, #5818. Action: create the card or correct the label/reason."
+def hold(*nums):
+    def step(iss):
+        for n in nums: assert isinstance(OQ.post(f"#{n}", f"QUESTION: merge OK for PR {n}?", gates=(n,), now=N407), OQ.Held)
+        return {n: "merge-OK card asked" for n in iss}
+    return step
+t = NF.handle(T3, make=hold(5668, 5770), now=N407)
+assert t.startswith("WAITS-NO-CARD (board): 1 issue(s)") and "#5818" in t and "#5668" not in t and "#5770" not in t and "Action: " in t, t
+assert NF.handle(T3, make=hold(5818), now=N407) == "", "every card is held for the round: no alarm"
+assert NF.handle(T3, make=hold(), now=N905).startswith(T3), "after the round hour a card that is still not posted is missing, as before"
+assert OQ.held_issues(N407) == {5668, 5770, 5818} and OQ.held_issues(N905) == set()
+assert isinstance(OQ.post("#5819", "QUESTION: a late one?", gates=(5819, 5820), now=N905), OQ.Held)
+assert OQ.held_issues(N905 + 3600) == {5819, 5820} and OQ.held_issues(N905 + 86400) == set(), "held after today's round: it waits for tomorrow's"
+old = {"window": "#1", "held_until_round": True}      # queued before held_at existed
+assert owner_auto.round_held(old, N407) and not owner_auto.round_held(old, N905) and not owner_auto.round_held({"window": "#1", "held_at": N407}, N407)
+
 # ---- 2. the alarm fires after 15 min, and repeats are never held back while the issue waits
 b = {"at": T0 + 16 * M, "no_card": {"issues": [3600], "since": T0}}
 assert "#3600" in B.nocard_alarm(b), "15 min is enough"
@@ -115,6 +135,7 @@ NF.handle = lambda t: steps.append(threading.current_thread().name) or t + " Car
 A.due = lambda *a, **k: False; W.names_alarm_send(TEXT); W.join_bg(); assert not steps and not sent, "inside the 15 min: no GitHub read"
 A.due = lambda *a, **k: True; W.names_alarm_send(TEXT); W.join_bg()
 assert len(steps) == 1 and "nocard_fix" in steps[0] and sent == [("WAITS-NO-CARD", TEXT + " Cards: x")], (steps, sent)
+NF.handle = lambda t: ""; sent.clear(); W.names_alarm_send(TEXT); W.join_bg(); assert sent == [], "#5953: every card is held for the round: nothing is sent"
 NF.handle, W.alarm, A.due = NFh, Wa, Ad
 # #5300: the card step runs past its step limit: the alarm is still sent, from a step that may still send (a cancelled step refuses every command)
 import time as _time
