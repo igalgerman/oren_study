@@ -498,7 +498,7 @@ permissions = { online = "bypassPermissions", local = "auto" }      # online: th
 enabled = true
 local = true
 online = false                  # the online way: #5064
-five_hour_limit = 80            # no new task from here and a running one stops and saves its work; a window past its reset does not count
+five_hour_limit = 0
 week_aim = 50
 worker_share_pct = 25           # #6176: percent of suitable normal starts offered to Codex while behind its week pace
 stop_pct = 50                   # was 75 (#4152)
