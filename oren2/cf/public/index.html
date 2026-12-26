@@ -2807,8 +2807,8 @@ function playLevel(lv,preset){
   const hk=train?'train':'lv:'+lv.id;hereBegin(hk);const back4=hereTake(hk);/* #44: reopened mid-level = the same questions, the same place */
   const qs=(back4&&Array.isArray(back4.qs)&&back4.qs.length?back4.qs:null)||preset||uniq(lv.gen,lv.n);const mode=lv.type==='game'?lv.mode:lv.type==='boss'?'boss':'classic';
   if(lv.type==='boss')setTheme('boss');
-  play={lv,u,qs,i:0,errors:0,hints:0,streak:0,tries:0,hint:0,lock:false,requeued:new Set(),hp:qs.length,boxes:[],bi:0,col:null,mode,N:qs.length,done:0,gemsEarned:0,hk,dry:bdPaid(hk)};
-  if(back4&&back4.qs===qs){for(const k of ['i','errors','hints','streak','hp','N','done','gemsEarned'])if(typeof back4[k]==='number')play[k]=back4[k];play.requeued=new Set(back4.rq||[]);play.i=Math.min(play.i,qs.length-1);}
+  play={lv,u,qs,i:0,errors:0,hints:0,skips:0,streak:0,tries:0,hint:0,lock:false,requeued:new Set(),hp:qs.length,boxes:[],bi:0,col:null,mode,N:qs.length,done:0,gemsEarned:0,hk,dry:bdPaid(hk)};
+  if(back4&&back4.qs===qs){for(const k of ['i','errors','hints','skips','streak','hp','N','done','gemsEarned'])if(typeof back4[k]==='number')play[k]=back4[k];play.requeued=new Set(back4.rq||[]);play.i=Math.min(play.i,qs.length-1);}
   const s=$('#sPlay');s.innerHTML='';const wrap=h('div','play');const left=h('div','left');
   let top;
   if(mode==='boss')top=h('div','bossrow',`<div class="giant" id="giant">${u.final?SPR.mixer:SPR.giant}</div><div class="hp" id="hp">${'<i></i>'.repeat(play.hp)}</div>`);
@@ -2833,7 +2833,7 @@ function hudPlay(){const p=play;if(!p)return;const nm=p.lv.type==='train'?'אִ�
   $('#hudMid').innerHTML=`<div class="chip">${nm}</div><div class="progress">${p.qs.map((_,k)=>`<i class="pb${k<p.i?' on':k===p.i?' cur':''}"></i>`).join('')}</div>${p.streak>=2?`<div class="streak">${SPR.flame}${p.streak}</div>`:''}`;}
 function setBubble(t){const b=$('#bText');if(b)b.innerHTML=t;}
 function showQ(){hush();/* #398: the next question: nothing of the last one (praise, its reading) goes on */
-  const p=play;const q=p.qs[p.i];evQ(qkey(q),{ty:q.k});p.mk=null;p.tries=0;p.hint=0;p.lock=false;p.col=null;p.choice=null;p.revealed=false;
+  const p=play;const q=p.qs[p.i];evQ(qkey(q),{ty:q.k});p.mk=null;p.tries=0;p.hint=0;p.lock=false;p.bad=false;p.col=null;p.choice=null;p.revealed=false;
   const qa=$('#qa');const pad=$('#pad');
   if(q.k==='col'){qa.innerHTML=`<div class="colwrap" id="colw"></div>`;p.col=colInit(q);pad.hidden=false;}
   else if(q.k==='ch'||(p.mode==='bubbles'&&['bin','add3','eq','word'].includes(q.k))){
@@ -2850,7 +2850,7 @@ function showQ(){hush();/* #398: the next question: nothing of the last one (pra
   setBubble(q.k==='word'?'קְרָא וְחַשֵּׁב':q.k==='col'?'מַתְחִילִים מִיָּמִין':q.k==='rem'?'כַּמָּה, וּמָה הַשְּׁאֵרִית?':q.k==='ch'?(q.hand?(q.hand.t==='clock'?'גְּרֹר אֶת הַמְּחוֹגִים':q.hand.t==='coins'?'הַקֵּשׁ עַל הַמַּטְבְּעוֹת':'הַקֵּשׁ עַל הַפְּרוּסוֹת'):'בְּחַר תְּשׁוּבָה'):'כַּמָּה זֶה?');
   sayNow=qSpeech(q);if(p.lead){leadTxt=p.lead;sayNow=p.lead+' '+sayNow;p.lead='';}hudPlay();if(p.qs[p.i+1])ttsPrefetch(qSpeech(p.qs[p.i+1]));/* #402; known cost (#583): a question that is never shown (early exit, re-queue) still got its audio fetched: a few quota calls, accepted */
   if(p.mode!=='speed'){let qj=null;try{qj=JSON.parse(JSON.stringify(p.qs));if(JSON.stringify(qj).length>60000)qj=null;}catch(e){qj=null;}
-    hereProg(p.lv.type==='train'?'train':'lv:'+p.lv.id,{i:p.i,errors:p.errors,hints:p.hints,streak:p.streak,hp:p.hp,N:p.N,done:p.done,gemsEarned:p.gemsEarned,rq:[...p.requeued],qs:qj});}}
+    hereProg(p.lv.type==='train'?'train':'lv:'+p.lv.id,{i:p.i,errors:p.errors,hints:p.hints,skips:p.skips,streak:p.streak,hp:p.hp,N:p.N,done:p.done,gemsEarned:p.gemsEarned,rq:[...p.requeued],qs:qj});}}
 function renderBoxes(){const p=play;p.boxes.forEach((b,i)=>{if(b.done)return;b.el.className='ans'+(b.val?'':' empty')+(i===p.bi&&p.boxes.length>1?' foc':'');b.el.textContent=b.val||'?';});}
 function press(k){const p=play;if(!p||p.lock)return;
   const kb=document.querySelector(`.key[data-k="${k}"]`);if(kb){kb.classList.add('press');setTimeout(()=>kb.classList.remove('press'),120);}
@@ -2864,9 +2864,10 @@ function press(k){const p=play;if(!p||p.lock)return;
   if(q.k==='col'){if(/^\d$/.test(k))colType(+k);return;}
   const b=p.boxes[p.bi];if(!b)return;
   if(k==='del'){b.val=b.val.slice(0,-1);sfx.key();renderBoxes();return;}
-  if(k==='go'){if(!b.val)return;const nxt=p.boxes.findIndex((x,i)=>!x.done&&!x.val&&i!==p.bi);if(nxt>=0){p.bi=nxt;renderBoxes();return;}submit();return;}
+  if(k==='go'){if(!b.val||p.bad)return;/* #6115 the same wrong answer is not checked again before it is cleared */const nxt=p.boxes.findIndex((x,i)=>!x.done&&!x.val&&i!==p.bi);if(nxt>=0){p.bi=nxt;renderBoxes();return;}submit();return;}
   if(b.val.length>=4)return;if(b.val==='0')b.val='';b.val+=k;sfx.key();renderBoxes();}
 addEventListener('keydown',e=>{if(!play||$('#sPlay').hidden||!$('#ov').hidden||!$('#dlg').hidden)return;
+  if(e.repeat&&/^([0-9]|Enter)$/.test(e.key))return e.preventDefault();/* #6115 a held digit or Enter is one press (a held Backspace goes on deleting) */
   if(/^[0-9]$/.test(e.key))press(e.key);else if(e.key==='Backspace'){e.preventDefault();press('del');}else if(e.key==='Enter'){e.preventDefault();press('go');}
   else if(e.key==='Tab'&&play.boxes.length>1){e.preventDefault();const p=play;let i=p.bi;do{i=(i+1)%p.boxes.length;}while(p.boxes[i].done&&i!==p.bi);p.bi=i;renderBoxes();}});
 /* the help ladder (help.js) starts by itself with every question; no hint button. HELP off for this question (no explainer) = the old automatic hint stays. */
@@ -2881,8 +2882,8 @@ function showAns(){const p=play,ch=p.choice;const q=p.qs[p.i];if(q&&q.hand)retur
   if(p.boxes)p.boxes.forEach(b=>{if(!b.done){b.el.className='ans show';b.el.textContent=b.ans;}});}
 function helpBtn(q){const p=play;HB=null;if(p.mode==='speed'||!window.HELP||!HELP.button)return;
   HB=HELP.button($('#sPlay .left'),{before:$('#hint'),first:()=>p.i===0,
-    /* #616 the kid skipped it: no error, no stars, no requeue today; the help layer has it due again tomorrow (else the review list) */
-    skip:()=>{if(p.lock||play!==p||p.qs[p.i]!==q)return false;p.lock=true;if(!(window.HELP&&HELP.later&&HELP.later()))addRq(q);p.help=false;persist();p.i++;if(p.i>=p.qs.length)finishLevel();else showQ();},
+    /* #616 the kid skipped it: no error, no requeue today, the level gives 2 stars at most (#6115); the help layer has it due again tomorrow (else the review list) */
+    skip:()=>{if(p.lock||play!==p||p.qs[p.i]!==q)return false;p.lock=true;p.skips++;if(!(window.HELP&&HELP.later&&HELP.later()))addRq(q);p.help=false;persist();p.i++;if(p.i>=p.qs.length)finishLevel();else showQ();},
     topic:'math',ansText:()=>ansText(q),
     clue:()=>{if(p.hint<1)p.hint=1;p.hints++;if(q.pv){const hb=$('#hint');if(hb){hb.hidden=false;hb.innerHTML=pvBridge(q.pv);}return PVB.line;}/* #2263 the bridge stays in the hint box (the friend bubble is not tappable and closes) */return q.k==='col'?colHint(q,p.col):hintHTML(q,1);},
     /* #1561 step 2: one wrong choice fades, or the picture of the question; step 3: a similar question solved together (never this one) */
@@ -2972,7 +2973,7 @@ function submit(){const p=play;let allOk=true;
   p.boxes.forEach(b=>{if(!b.done)b.el.className='ans bad';});onWrong($('#qa').querySelector('.eqcard,.wans'));
   if(p.mode==='speed'||(p.tries>=3&&!p.help)){return revealAndNext(()=>{p.boxes.forEach(b=>{if(!b.done){b.el.className='ans show';b.el.textContent=b.ans;}});});}
   {const q=p.qs[p.i],bx=p.boxes.filter(b=>!b.done);if(p.boxes.length===1&&bx.length===1)mistakeNote(q,parseInt(bx[0].val,10),bx[0].ans);}
-  setTimeout(()=>{if(play!==p)return;p.boxes.forEach(b=>{if(!b.done)b.val='';});p.bi=p.boxes.findIndex(b=>!b.done);renderBoxes();},D(600));
+  p.bad=true;setTimeout(()=>{if(play!==p)return;p.bad=false;p.boxes.forEach(b=>{if(!b.done)b.val='';});p.bi=p.boxes.findIndex(b=>!b.done);renderBoxes();},D(600));
   if(!window.FRIEND)setBubble('כִּמְעַט! נַסֵּה שׁוּב');if(!p.help)helpAuto();}
 function showHintForce(level){const p=play,q=p.qs[p.i];const hb=$('#hint');hb.hidden=false;hb.innerHTML=hintHTML(q,level);p.hint=level;}
 function colType(d){const p=play,q=p.qs[p.i],st=p.col;if(st.c>=st.R.length)return;const cb=$('#cb'+st.c);
@@ -2983,12 +2984,12 @@ function colType(d){const p=play,q=p.qs[p.i],st=p.col;if(st.c>=st.R.length)retur
   if(st.ct>=3){p.revealed=true;p.lock=true;colAdvance(q,st,st.R[st.c],true);setBubble('הַסִּפְרָה הִיא '+st.typed[st.c-1]);renderCol(q,st);
     setTimeout(()=>{if(play!==p||p.qs[p.i]!==q||p.col!==st)return;if(st.c>=st.R.length){requeue();questionDone(false);p.i++;if(p.i>=p.qs.length)finishLevel();else showQ();}else{p.lock=false;colPrep(q,st);}},D(900));}
   else setBubble('כִּמְעַט! הִסְתַּכֵּל עַל הָרֶמֶז');}
-/* #3393 the friend offers the big test: once per world (save.story '<world>-bo', synced), after two NEW levels in a row cleared with no mistake and no hint;
-   a mistake, a hint or a level of another world starts the count again; asked once, answered either way, never again in that world. */
+/* #3393 the friend offers the big test: once per world (save.story '<world>-bo', synced), after two NEW levels in a row cleared with no mistake, no hint and no skip (#6115);
+   a mistake, a hint, a skip or a level of another world starts the count again; asked once, answered either way, never again in that world. */
 const bossRun={w:'',n:0};
 function bossOfferDue(lv,p,first,nextLv){if(lv.type==='boss'||lv.type==='train'||!lv.w)return false;
   if(bossRun.w!==lv.w.id){bossRun.w=lv.w.id;bossRun.n=0;}
-  if(first)bossRun.n=(p.errors+p.hints===0)?bossRun.n+1:0;
+  if(first)bossRun.n=(p.errors+p.hints+p.skips===0)?bossRun.n+1:0;
   const b=lv.w.levels.find(l=>l.type==='boss');
   return bossRun.n>=2&&!!b&&!save.story[lv.w.id+'-bo']&&!stars(b.id)&&bossEarly(b)&&nextLv!==b;}
 function bossOffer(card,row,b){save.story[b.w.id+'-bo']=1;persist();
@@ -3001,7 +3002,7 @@ function finishLevel(){const p=play;if(!p||p.finished)return;p.finished=true;p.l
   if(lv.type==='train'){herePut(null);save.trains++;const tb=p.dry?0:10;if(tb)addGems(tb);bdMark(p.hk);persist();setTimeout(()=>{if(play!==p)return;const ov=$('#ov');ov.hidden=false;
       ov.innerHTML=`<div class="card">${winHTML()}<h2>סִיַּמְתָּ אֶת הָאִמּוּן!</h2>${p.gemsEarned+tb?`<div class="gain">+${p.gemsEarned+tb} ${SPR.gem}</div>`:''}<div class="sub">טָעֻיּוֹת שֶׁעוֹד מְחַכּוֹת: <span class="ltr">${save.rq.length}</span></div></div>`;
       const row=h('div','btnrow');const a=h('button','bigbtn plain sm',ICON.redo+'<span>עוֹד אִמּוּן</span>');a.onclick=startTraining;const m=h('button','bigbtn',ICON.homeW+'<span>הַבַּיְתָה</span>');m.onclick=()=>showMap();/* #3166 the button goes home: its word says so */row.append(a,m);ov.firstChild.appendChild(row);winRun(ov.firstChild);celebrate(ov.firstChild);},D(300));return;}
-  const miss=p.errors+p.hints;const lim=p.N<=6?[0,2]:[1,4];const st=miss<=lim[0]?3:miss<=lim[1]?2:1;const first0=!stars(lv.id);
+  const miss=p.errors+p.hints;const lim=p.N<=6?[0,2]:[1,4];const st=miss<=lim[0]&&!p.skips?3:miss<=lim[1]?2:1;/* #6115 a level with a skipped question is not perfect */const first0=!stars(lv.id);
   const before=pts();if(st>stars(lv.id)){save.s[lv.id]=st;}const after=pts();
   const bonus=p.dry?0:5+st*3+(lv.type==='boss'?20:0);if(bonus)addGems(bonus);bdMark(p.hk);persist();emit('levelDone',lv,st);
   const r0=revealedFor(before),r1=revealedFor(after);
@@ -17435,13 +17436,14 @@ const now=()=>mark(cur?cur.id:null);
 DL.beat=()=>{const par=document.querySelector('#sPar');if(par&&!par.hidden)return;mark(cur&&!cur.end?cur.id:null);};
 const lvOf=id=>{const k=((O.save.lrn||{}).k||{})['a:'+id];return k&&k.n?k.l|0:0;};
 function begin(id){if(O.isParentPlay)return;if(O.hereBegin)O.hereBegin(id);/* #44 the place the kid is in */if(cur&&!cur.end)end(cur.brk?'b':'q',0,cur.id===id?'same':'next');cur={id,t:Date.now(),d:day(),ok:0,n:0,help:0,ra:0,lv:lvOf(id),att:O.evAttClaim?O.evAttClaim(id,null):''};/* #4245 the line keeps its own attempt from its begin */now();O.emit('dlBegin',id);}
-function end(o,st,why){const c=cur;if(!c||c.end)return;c.end=1;const q=o==='q'&&(c.n||Date.now()-c.t>=15000);evEnd(c.id,o,c.t,null,why||(o==='c'?'done':o==='k'?'skip':'screen'),c.att);if(o!=='c'&&o!=='p'&&o!=='k'&&!c.n&&Date.now()-c.t<15000)o='x';   /* opened and closed at once: 'x' — kept for the kid's "again" list, not shown to the parent */
-  const x=Object.assign({},c.x||{});if(c.lv&&x.lv==null)x.lv=c.lv;if(c.ra)x.ra=c.ra;{const sc=Math.round((Date.now()-c.t-(c.hid||0)-(c.h0?Date.now()-c.h0:0))/1000);/* #1528 not the time the tab was hidden */if(sc>=30)x.sc=Math.min(sc,7200);}/* #660 seconds in the mission */if(o==='c'){const g=lgOf(c.id,x);if(g)x.lg=g;}
+function end(o,st,why){const c=cur;if(!c||c.end)return;c.end=1;const q=o==='q'&&(c.n||Date.now()-c.t>=15000);
+  const sc=Math.min(7200,Math.round((Date.now()-c.t-(c.hid||0)-(c.h0?Date.now()-c.h0:0))/1000));/* #1528 not the time the tab was hidden; #6115 the end event and the line say the same seconds */evEnd(c.id,o,sc,null,why||(o==='c'?'done':o==='k'?'skip':'screen'),c.att);if(o!=='c'&&o!=='p'&&o!=='k'&&!c.n&&Date.now()-c.t<15000)o='x';   /* opened and closed at once: 'x' — kept for the kid's "again" list, not shown to the parent */
+  const x=Object.assign({},c.x||{});if(c.lv&&x.lv==null)x.lv=c.lv;if(c.ra)x.ra=c.ra;if(sc>=30)x.sc=sc;/* #660 seconds in the mission */if(o==='c'){const g=lgOf(c.id,x);if(g)x.lg=g;}
   add(c.d,[minOf(c.t),c.id,st|0,c.ok,c.n,c.help,o].concat(Object.keys(x).length?[x]:[]));now();cur=null;O.persist();if(q&&why!=='next'&&why!=='same')O.emit('dlLeft',c.id,why||'screen');}
 /* #414 a finished mission keeps what he learned (parent text): a story's own goal, else the mission's goal (goals.js) */
 /* #730 play log: how a mission ended, once per line: mdone (finished) · mskip (the kid skipped it, #616/#647) · mleft (he went back early, also opened and closed at once); m = mission id, sec = seconds. Break/parent skip/path step are not events. Kinds are a-z only (the log server's rule). */
 /* #1077 why = how it ended: done · skip · back (the ‹ button) · next (another began) · hub (the city doors) · screen (any other screen) */
-function evEnd(id,o,t,sc,why,att){const k=o==='c'?'mdone':o==='k'?'mskip':o==='q'||o==='x'?'mleft':'';if(k&&O.track){const a=att||(O.evAttOf?O.evAttOf(id):'');/* #4064 the attempt of THIS mission, also when the next one already started */O.track(k,Object.assign({m:id,sec:Math.round((Date.now()-t)/1000)},sc!=null?{sc}:{},why?{why}:{},a?{att:a}:{}));}}
+function evEnd(id,o,sec,sc,why,att){const k=o==='c'?'mdone':o==='k'?'mskip':o==='q'||o==='x'?'mleft':'';if(k&&O.track){const a=att||(O.evAttOf?O.evAttOf(id):'');/* #4064 the attempt of THIS mission, also when the next one already started */O.track(k,Object.assign({m:id,sec},sc!=null?{sc}:{},why?{why}:{},a?{att:a}:{}));}}
 function lgOf(id,x){const G=window.GOALS;return (x&&x.g)||(G?G.plain(id):'');}
 /* #1528 x.sc counts only the time the tab was visible: an idle hidden tab does not add minutes */
 document.addEventListener('visibilitychange',()=>{const c=cur;if(!c||c.end)return;if(document.visibilityState==='hidden'){if(!c.h0)c.h0=Date.now();}else if(c.h0){c.hid=(c.hid||0)+Date.now()-c.h0;c.h0=0;}});
@@ -17453,7 +17455,7 @@ DL.start=id=>{if(O.isParentPlay)return false;const c=cur;if(c&&!c.end&&c.id===id
 DL.note=(id,x)=>{if(O.isParentPlay)return;if(!cur||cur.end||cur.id!==id||cur.x)begin(id);if(cur.x&&cur.x.sk&&x)x.sk=cur.x.sk;cur.x=x;};
 /* a round that ends again and again ("again"): each finish is its own line */
 function done(id,st,x){if(O.isParentPlay)return;if(cur&&cur.id===id&&!cur.end){end('c',st);return;}if(cur&&!cur.end)end('q',0,'next');
-  const t=Date.now(),g=lgOf(id);/* #1728 an arcade round says how long it ran (x.sec) and its score (x.sc): the end event carries both, not 0 s */evEnd(id,'c',x&&x.sec>0?t-x.sec*1000:t,x&&x.sc,'done');add(day(),[minOf(t),id,st|0,0,0,0,'c'].concat(g?[{lg:g}]:[]));mark(null);O.persist();}
+  const t=Date.now(),g=lgOf(id);/* #1728 an arcade round says how long it ran (x.sec) and its score (x.sc): the end event carries both, not 0 s */evEnd(id,'c',x&&x.sec>0?Math.round(x.sec):0,x&&x.sc,'done');add(day(),[minOf(t),id,st|0,0,0,0,'c'].concat(g?[{lg:g}]:[]));mark(null);O.persist();}
 O.on('tlDone',(id,st,x)=>done(id,st!=null?st:((T.S().tl[id]||{}).s|0),x));
 O.on('levelDone',(lv,st)=>{if(lv&&lv.id)done('lv:'+lv.id,st);});
 O.on('tq',(id,ok)=>{if(cur&&!cur.end){cur.n++;if(ok)cur.ok++;now();}});
@@ -17858,21 +17860,21 @@ const WD=['יוֹם רִאשׁוֹן','יוֹם שֵׁנִי','יוֹם שְׁל
 const ago=n=>{const x=new Date();x.setDate(x.getDate()-n);return dstr(x);};
 function dayHead(d){if(d===ago(0))return ['☀️','הַיּוֹם'];if(d===ago(1))return ['🌙','אֶתְמוֹל'];return ['📅',WD[new Date(d+'T12:00').getDay()]];}
 /* what a log id opens; null when it is gone or turned off */
-function target(id){
+function target(id,pool){
   if(/^lv:/.test(id)){const lv=O.ALLLV.find(l=>l.id===id.slice(3));const off=(T.S().set.offW||{});if(!lv||off[lv.w.id])return null;
     return {ic:lv.w.icon(),n:lv.u.name,c:lv.w.color,run:()=>O.startLevel(lv)};}
-  const a=T.ACT[id];if(!a||!T.dailyPool().includes(id))return null;return {ic:a.icon(),n:a.name,c:a.b.color,run:()=>a.run(O.showMap)};}
-/* [[day, [ids newest first]], ...] newest day first */
-function list(){const log=O.save.alog||{};return Object.keys(log).sort().reverse().map(d=>{const e=(log[d]||{}).e||[];const seen=new Set(),ids=[];
-    e.map((x,i)=>[x,i]).filter(([x])=>x&&x[6]!=='s').sort((p,q)=>(q[0][0]-p[0][0])||(q[1]-p[1])).forEach(([x])=>{const id=x[1];if(seen.has(id)||!target(id))return;seen.add(id);ids.push(id);});
+  const a=T.ACT[id];if(!a||!pool.includes(id))return null;return {ic:a.icon(),n:a.name,c:a.b.color,run:()=>a.run(O.showMap)};}
+/* [[day, [ids newest first]], ...] newest day first; not a path step he did not reach ('s') or the parent skipped ('p', #6115) */
+function list(pool=T.dailyPool()){const log=O.save.alog||{};return Object.keys(log).sort().reverse().map(d=>{const e=(log[d]||{}).e||[];const seen=new Set(),ids=[];
+    e.map((x,i)=>[x,i]).filter(([x])=>x&&x[6]!=='s'&&x[6]!=='p').sort((p,q)=>(q[0][0]-p[0][0])||(q[1]-p[1])).forEach(([x])=>{const id=x[1];if(seen.has(id)||!target(id,pool))return;seen.add(id);ids.push(id);});
     return [d,ids];}).filter(([,ids])=>ids.length);}
-A.list=list;
+A.list=()=>list();
 A.button=s=>{if(!list().length)return;const b=h('button','againbtn','<span class="agic">🔁</span><b>עוֹד פַּעַם</b>');b.onclick=()=>{O.sfx.pop(2);open();};
   (s.querySelector('.dpick')||s.appendChild(h('div','dpick'))).appendChild(b);};
 function open(){O.setScreen('sTal','meadow',O.showMap);O.hud('');O.sayNow='';const s=$('#sTal');s.innerHTML='';
-  s.appendChild(h('div','whead','<span class="gd">🔁</span><h1>עוֹד פַּעַם</h1>'));const box=h('div','again');
-  list().forEach(([d,ids])=>{const [pic,t]=dayHead(d);const day=h('div','agday',`<div class="aghead"><span class="agpic">${pic}</span><b class="agt">${t}</b></div>`);const g=h('div','dall');
-    ids.forEach(id=>{const x=target(id);const b=h('button','dcard agtile',`<span class="dic">${x.ic}</span><b>${x.n}</b>`);b.dataset.id=id;b.style.setProperty('--dc',x.c);b.onclick=()=>{O.sfx.pop(3);x.run();};g.appendChild(b);});
+  s.appendChild(h('div','whead','<span class="gd">🔁</span><h1>עוֹד פַּעַם</h1>'));const box=h('div','again'),pool=T.dailyPool();/* #6115 once per screen, not once per line */
+  list(pool).forEach(([d,ids])=>{const [pic,t]=dayHead(d);const day=h('div','agday',`<div class="aghead"><span class="agpic">${pic}</span><b class="agt">${t}</b></div>`);const g=h('div','dall');
+    ids.forEach(id=>{const x=target(id,pool);const b=h('button','dcard agtile',`<span class="dic">${x.ic}</span><b>${x.n}</b>`);b.dataset.id=id;b.style.setProperty('--dc',x.c);b.onclick=()=>{O.sfx.pop(3);x.run();};g.appendChild(b);});
     day.appendChild(g);box.appendChild(day);});
   s.appendChild(box);}
 A.open=open;
