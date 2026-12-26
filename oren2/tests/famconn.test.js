@@ -71,6 +71,8 @@ const show = p => p.evaluate(() => { Object.defineProperty(document, 'visibility
   { const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(':memory:'), W = await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href);
     const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = db.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: db.prepare(sql).all(...a) }; }, async first() { return db.prepare(sql).get(...a) || null; } }; };
     const TOK = 'tok-' + 'x'.repeat(40), env = { MCP_TOKEN: TOK, SAVES: { get: async () => null, put: async () => {}, list: async () => ({ keys: [] }) }, DB: { prepare: st, exec: async q => { db.exec(q); } } };
+    // one clock for the worker (node) and the page: mute.js pins the page to TEST_HOUR:00, so with node's real clock every run after that hour (UTC in CI) seeded a family save "from the future" that beat the device's own progress
+    const RD = Date; if (process.env.TEST_REAL_CLOCK !== '1') { const M = require('./mute.js'); global.window = global; M.CLOCK(M.args()[0]); delete global.window; }
     const n0 = Date.now(), puts6 = []; let pause = null, armed = false;
     const call = (u, o) => W.default.fetch(new Request(u, o), env), cur = async () => (await call('http://localhost/api/save/' + FIX)).json();
     const s6 = http.createServer((q, r) => { const c = []; q.on('data', x => c.push(x)); q.on('end', async () => { const base = 'http://' + q.headers.host;
@@ -90,7 +92,7 @@ const show = p => p.evaluate(() => { Object.defineProperty(document, 'visibility
     const day = new Date((((c6.set || {}).mcpLog || [])[0] || {}).t || n0).toISOString().slice(0, 10), isP = x => !!(x && x.lim && x.lim.today && x.lim.today.d === day && x.lim.today.min === 0), dev = await P.evaluate(() => ({ g: window.OREN.save.gems, set: window.OREN.save.set }));
     ok('#6120 a connector pause between the device read and its upload: the family save has the pause and the progress', !!pause && !pause.isError && isP(c6.set) && c6.gems === 420 && Object.values(c6.set.rcpt || {}).some(x => x.a === 'pause_today'), JSON.stringify({ puts6, g: c6.gems, lim: c6.set && c6.set.lim }));
     ok('#6120 the first upload was refused (409), the next one stored; the device has the pause and its progress', puts6[0] === 409 && puts6[1] === 200 && dev.g === 420 && isP(dev.set), JSON.stringify([puts6, dev.g, (dev.set || {}).lim]));
-    await P.close(); s6.close(); }
+    await P.close(); s6.close(); global.Date = RD; }
   ok('no page errors', !errs.length, errs.join(' | ').slice(0, 300));
   await b.close(); srv.close(); L.finish('famconn', res);
 })().catch(e => { console.log(res.join('\n')); console.log('FAIL crashed — ' + e.stack); console.log('RESULT famconn 0 1'); process.exitCode = 1; try { srv.close(); } catch (x) {} });
