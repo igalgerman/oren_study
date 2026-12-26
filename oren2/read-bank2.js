@@ -1131,7 +1131,9 @@ function ladder(back){const r=LAD().r,wl=level('word'),sl=level('sent');
 addAct('read',{id:'read-ladder',name:UI.ladName,icon:()=>pic('bookS'),run:ladder});
 /* #3197 the detective: the quiz shows clue 1; each wrong guess (o.onWrong) adds the next clue to the card; no timer */
 function detective(back){const cur=()=>{const q=window.__quiz;return q&&R.detective.cases.find(c=>'dt:'+c.id===q.keys[q.i]);};
-  T.quiz({id:'rl-det',readAns:false,title:UI.detName,bg:'city',back,n:3,gen:()=>R.detective.item(null,{ans:ansHTML,nk}),again:()=>detective(back),
+  const item=i=>R.detective.item(i,{ans:ansHTML,nk});
+  T.quiz({id:'rl-det',readAns:false,title:UI.detName,bg:'city',back,n:3,gen:()=>item(null),again:()=>detective(back),
+    restore:key=>{const i=R.detective.cases.findIndex(c=>'dt:'+c.id===key);return i<0?null:item(i);},
     onWrong:()=>{const c=cur(),q=window.__quiz;if(!c||!q)return;const card=q.wrap.querySelector('.tqc');if(!card)return;const n=card.querySelectorAll('.sent').length;
       if(n<c.clues.length){const x=c.clues[n];card.appendChild(h('div','sent',nk(x.t,x.p)));say(x.t);}}});}
 addAct('read',{id:'read-detective',name:UI.detName,icon:()=>pic('owl'),run:detective});
