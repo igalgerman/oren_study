@@ -12,9 +12,10 @@ def pick(issues, local=0, remote=3, gv=GV, busy_off=lambda n: False):
 
 # 1. three ready owner orders, three free lanes: all start (the 15 Dec case: 4329-4331)
 assert sorted(pick([it(4329, "owner-order"), it(4330, "owner-order"), it(4331, "owner-order")])) == [4329, 4330, 4331]
-# 2. an owner order starts first, ahead of express, P0 and older issues, with one free lane
-q = [it(1, day=1), it(2, "express"), it(3, "P0"), it(4, "owner-order", day=15)]
+# 2. an owner order starts first, ahead of express and older issues, with one free lane (#5720: only a show stopper, P0, goes first)
+q = [it(1, day=1), it(2, "express"), it(4, "owner-order", day=15)]
 assert pick(q, remote=1, gv={"lanes": 1, "stop": False}) == [4], pick(q, remote=1, gv={"lanes": 1, "stop": False})
+assert pick(q + [it(3, "P0")], remote=1, gv={"lanes": 1, "stop": False}) == [3], "the show stopper first"
 # 3. the owner order also starts when the governor says stop? only the express rule applies: owner-order is no express, so it is held (documented)
 # 4. one lane busy of two: the free lane goes to the owner order
 busy = it(7, "in-progress")

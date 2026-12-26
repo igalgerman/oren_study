@@ -20,6 +20,8 @@ import usage_monitor as UM
 import usage_entities as UE   # #708: usage per entity
 import tester as TS         # #618: bugs found by the tester vs by the owner
 import doublework as DW     # #843: double work count
+import prio_ladder as PL     # #5720: the one ladder
+import runner_rungs as RR
 
 OUT = R.RUNS / "dashboard.html"
 STATES = [("running", "Running"), ("ready", "Can start now"), ("waiting", "Waits for another task"), ("needs_you", "Waits for you"), ("later", "Later")]   # #5344: the only five; they add up to the task total
@@ -86,14 +88,19 @@ def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset(), ow
     closed_at = {i["number"]: epoch(i.get("closedAt")) for i in issues if i["state"] == "CLOSED"}
     created = {i["number"]: epoch(i.get("createdAt")) for i in issues}
     bm = PK.batch_map(issues)
+    eff, marks = RR.raised_of(every), PL.project_marks()      # #5720
+    rung = RR.ladder(every, eff, marks)
     left = [i["number"] for i in SK.leftovers(issues, [p for p in prs if p.get("state") == "OPEN"], set(qnums), now)]
-    rows = sorted(({"n": i["number"], "title": i["title"], "state": state_of(i, pend, bm, set(left)), "prio": prio_of(i),
+    rows = sorted(({"n": i["number"], "title": i["title"], "state": state_of(i, pend, bm, set(left)), "prio": prio_of(i), "rung": PL.RUNGS[rung[i["number"]]],
                     "batch": bm[i["number"]]["number"] if i["number"] in bm else None,
                     "age_h": (now - (created[i["number"]] or now)) / 3600,
                     "blockers": [b for b in R.blockers(i.get("body")) if b in pend and b != i["number"]]} for i in op),
-                  key=lambda r: (r["prio"], r["n"]))
+                  key=lambda r: (rung[r["n"]], r["prio"], r["n"]))
+    for r in rows:
+        if rung[r["n"]] == 5 and r["state"] == "ready": r["state"] = "later"
     by_issue = {i["number"]: i for i in op}
-    for r in rows: r["why"] = why_of(by_issue[r["n"]], r["state"], pend, bm, set(left))
+    for r in rows: r["why"] = "nice to have: no worker starts it" if rung[r["n"]] == 5 and r["state"] == "later" else why_of(by_issue[r["n"]], r["state"], pend, bm, set(left))
+    by_rung = {w: sum(r["rung"] == w for r in rows) for w in PL.RUNGS.values()}
     by_state = {k: [r for r in rows if r["state"] == k] for k, _ in STATES}
     by_prio = {p: sum(r["prio"] == p for r in rows) for p in ("P0", "P1", "P2", "P3", "-")}
     within = lambda t, h: t is not None and t > now - h * 3600
@@ -153,7 +160,7 @@ def model(issues, prs, events, now, log_text="", cloud=(), qnums=frozenset(), ow
     return {
         "plan": eta_plan(rows, running, t, fc, now),
         "now": now, "open": len(op), "leftovers": left, "cloud": list(cloud), "cloud_done": cloud_done, "cloud_n": len(cloud_n),
-        "lanes": " · ".join(x for x in (f"local {len(running)}/{R.CFG.get('local_lanes', 3)} · cloud {len(cloud_n)}/{R.CFG.get('remote_lanes', 0)}", R.canary_slot_text(op)) if x), "by_state": by_state, "by_prio": by_prio, "rows": rows, "running": running,
+        "lanes": " · ".join(x for x in (f"local {len(running)}/{R.CFG.get('local_lanes', 3)} · cloud {len(cloud_n)}/{R.CFG.get('remote_lanes', 0)}", R.canary_slot_text(op)) if x), "by_state": by_state, "by_prio": by_prio, "by_rung": by_rung, "rows": rows, "running": running,
         "closed_24h": sum(within(c, 24) for c in closed_at.values()), "closed_7d": sum(within(c, 168) for c in closed_at.values()),
         "closed_total": len(closed_at), "opened_24h": sum(within(c, 24) for c in created.values()),
         "merged_24h": sum(within(m, 24) for m in merged), "merged_7d": sum(within(m, 168) for m in merged),
@@ -279,6 +286,7 @@ def text(m):
     s, tr, fc = m["by_state"], m["truth"], m["fc"]
     lines = [f"Open issues: {m['open']}  (P0 {m['by_prio']['P0']}, P1 {m['by_prio']['P1']}, P2 {m['by_prio']['P2']}, P3 {m['by_prio']['P3']}, no priority {m['by_prio']['-']})",
              "  " + " · ".join(f"{name.lower()} {len(s[k])}" for k, name in STATES),
+             "Ladder: " + " · ".join(f"{w} {c}" for w, c in m["by_rung"].items()),
              f"Last 24 h: closed {m['closed_24h']}, new {m['opened_24h']}; PRs merged {m['merged_24h']} ({m['merged_7d']} in 7 days); open PRs {m['open_prs']}",
              m["kpi"],
              f"Speed: closing {fc['c6']:.1f}/h (last 6 h), {fc['c24']:.1f}/h (24 h); new issues {fc['o6']:.1f}/h, {fc['o24']:.1f}/h",
@@ -463,7 +471,7 @@ def page(m):
         cloud += ('<section class="card"><h2>Cloud done <span class="count">' + str(len(m["cloud_done"])) + '</span></h2><ul class="rows">'
                   + "".join(f'<li>✓ {link(c["n"])} {e(c["title"])}</li>' for c in m["cloud_done"]) + '</ul></section>')
     approx = lambda v: "≈ " + eta_str(v, now) if isinstance(v, tuple) else "no estimate"
-    pill = lambda r: f'<span class="pill{" p0" if r["prio"] == "P0" else ""}">{r["prio"] if r["prio"] != "-" else "no priority"}</span>'
+    pill = lambda r: f'<span class="pill{" p0" if r["prio"] == "P0" else ""}">{r["rung"]} · {r["prio"] if r["prio"] != "-" else "no priority"}</span>'
     row = lambda when, r, note: (f'<li><div class="when">{when}</div><div class="what">{link(r["n"])} {e(r["title"])}'
                                  f'<div class="sub">{pill(r)} {note}</div></div></li>')
     rows_ul = lambda items: f'<ul class="rows">{"".join(items)}</ul>'

@@ -4,6 +4,7 @@ os.environ["OREN_TEST"] = "1"   # #325: start_pregen never launches a real prege
 import calendar, json, sys
 sys.argv.append("--dry-run")
 import parked as P
+is_project = P.prio_ladder.is_project; P.prio_ladder.is_project = lambda *a: True      # #5720: the promotion cases below use project lists; the factory case is checked at the end
 
 now = calendar.timegm((2026, 11, 26, 14, 0, 0, 0, 0, 0))
 iso = lambda h: P.iso(now - h * 3600)
@@ -474,3 +475,6 @@ finally: P.R.gh = _gh
 assert [a[2] for a in writes(w, ("issue", "comment"))] == ["392"] and not writes(w, ("issue", "create")), w["calls"]
 P.AT_FILE.unlink(missing_ok=True)
 print("ok #4495 promotion time survives a restart")
+
+# #5720: a factory polish list is rung 5 (nice to have): it is never promoted; a game one is
+assert not is_project(["pack", "area:factory", "rolling-list"]) and is_project(["core", "rolling-list"])
