@@ -7,7 +7,7 @@ the Claude lanes sees it; .runs/<n>/extra_lane marks it. When it does not work o
 Off ([role_routing] worker = "claude") nothing here runs."""
 import os, random, re, subprocess, sys, time
 from pathlib import Path
-import harness as HN, no_lane as NL, providers as P
+import harness as HN, no_lane as NL, providers as P, role_switch
 
 HERE = Path(__file__).resolve().parent
 CODEX_S = 80 * 60      # codex_task's own run limit (60 min) + its checks, push and PR
@@ -202,7 +202,9 @@ def extra_pick(issues, pairs, gv, stopped, c, choose_one, runs, now, usage, fits
     skip = claude_side(c) | set(P.gated(c, runs, now))      # #5346: this PC refuses Codex now: no pick, no start that only blocks it
     costs = P.measured(c, runs, now)
     def ok(i): return (stopped or "core" not in i["labels"]) and not skipped(i["number"], runs, now) and fits(i) and not protected_issue(i) and bool(P.pick(c, "worker", i["labels"], st, usage, now, live, skip=skip, costs=costs))
-    pinned = next((i for i, _ in pairs if {f"provider:{k}" for k in others(c)} & set(i["labels"]) and ok(i)), None)
+    his = role_switch.row(c, "worker")[0] in others(c)      # #6177: the owner put the worker step on that provider: it has the first task its slot can take
+    def for_it(i): return {f"provider:{k}" for k in others(c)} & set(i["labels"]) or his and not any(l.startswith("provider:") for l in i["labels"])
+    pinned = next((i for i, _ in pairs if for_it(i) and ok(i)), None)
     if pinned: return pinned, [p for p in pairs if p[0]["number"] != pinned["number"]]
     rest = []
     for i in issues:      # Claude's picks count as running; a task that is not for the extra slot is no candidate, and still blocks what waits for it

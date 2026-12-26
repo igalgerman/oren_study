@@ -47,6 +47,17 @@ r = tmp(); P.note_block("claude", "online", "outage", "x", r, NOW)
 got, r, said, *_ = go((1, "RESULT: FAILED another Codex run is going: one at a time"), runs=r)
 check("wait" in got and not said and {x["name"]: x["state"] for x in P.view(ON, r, NOW, USE)["rows"]}["codex"] == "working", "busy with another task is no alarm and no block on the panel")
 
+# #6177: the owner put the worker step on Codex: Claude's pick moves to its one slot, Claude takes the next one
+def _6177(value, *labels):
+    c, r, two = {**ON, "role_routing": {**ON["role_routing"], "worker": value}}, tmp(), [{"number": n, "labels": ["ready-for-agent", *OPUS, *labels], "title": "t"} for n in (5, 6)]
+    first = lambda issues, g: [(i, "remote") for i in issues if "ready-for-agent" in i["labels"] and "in-progress" not in i["labels"]][:1]
+    got = X.pass_pick(two, first(two, {}), {"stop": False, "week_pct": 30, "lanes": 1}, "", c, first, r, NOW, USE)
+    return [i["number"] for i, _ in got], sorted(X.extras(r))
+check(_6177("codex") == ([6, 5], [5]) and _6177("codex:sol:high") == ([6, 5], [5]), f"worker = codex: Codex has the first task, Claude the next: {_6177('codex')}")
+check(_6177("router") == ([5, 6], [6]), f"worker = router: as before, Claude's pick stays: {_6177('router')}")
+check(_6177("codex", "provider:claude")[0][0] == 5, "a task that is for Claude stays with Claude")
+check("P.routed(" in (HERE / "codex_task.py").read_text(encoding="utf-8").split("self.standing =")[1].split("\n")[0], "a start by the row codex is a standing start too")
+
 # the pass, off and with Claude stopped (#5061)
 def iss(n, *l): return {"number": n, "author": {"login": "igalgerman"}, "labels": ["ready-for-agent", *(l or OPUS)], "title": "t", "body": "## Acceptance\n1. it works", "createdAt": f"2026-01-01T00:00:{n:02d}Z"}
 I = [iss(5)]
