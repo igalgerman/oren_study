@@ -186,9 +186,12 @@ assert P.needs_refs([], _acc("on the owner's phone.")), "#6217 D"
 assert P.needs_refs([], _acc("`flow phone` passes, then test on the phone")), "#6217 E: the plain phone step beside a suite name still counts"
 assert P.needs_refs([], _acc("`flow phone` passes, then a live check")), "the other step words beside a suite name still count"
 assert P.needs_refs([], _acc("`test on the phone`")) and P.needs_refs([], _acc("the flow phone suite passes")), "more than one word, or no backticks: no suite name"
-_ot = pathlib.Path(P.__file__).resolve().parents[2] / "oren2" / "tests"      # game-tree-ok: the suite names, read by this test only
-_suites = set(re.findall(r'"([^"\s]+ phone)"', (_ot / "run.sh").read_text(encoding="utf-8"))) | {l for l in (_ot / "suites-extra.txt").read_text(encoding="utf-8").splitlines() if re.fullmatch(r"\S+ phone", l)}
-assert len(_suites) > 30 and {"day-path phone", "lessoncard phone", "chess9 phone"} <= _suites, _suites
+_suites = {"day-path phone", "lessoncard phone", "chess9 phone"}
+_ot = pathlib.Path(P.__file__).resolve().parents[2] / "oren2" / "tests"      # game-tree-ok: guarded, only the three names above without the game tree
+if _ot.is_dir():
+    _real = set(re.findall(r'"([^"\s]+ phone)"', (_ot / "run.sh").read_text(encoding="utf-8"))) | {l for l in (_ot / "suites-extra.txt").read_text(encoding="utf-8").splitlines() if re.fullmatch(r"\S+ phone", l)}
+    assert len(_real) > 30 and _suites <= _real, _real
+    _suites = _real
 for _s in sorted(_suites): assert P.needs_refs([], _acc(f"the `{_s}` suite passes")) == "", _s
 # the proof rule reads the same cleaned text: such a point needs a proof line, a real phone step still does not
 _pt = lambda body, *points: P.new_fails({"body": body, "files": []}, {"labels": [], "body": "## Acceptance\n" + "".join(f"- [ ] {t}\n" for t in points)})
