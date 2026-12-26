@@ -23,6 +23,8 @@ async function mcpAuth(req,env){const m=/^Bearer\s+(\S+)$/i.exec(req.headers.get
  if(!m||typeof t!=='string'||t.length<20)return null;const a=await sha(m[1]);return a===(await sha(t))?a:null;}
 async function mcpTz(env){try{const r=await env.DB.prepare('SELECT tz FROM evlog ORDER BY id DESC LIMIT 1').first();return r?+r.tz||0:0;}catch(e){return 0;}}
 const mcpDay=s=>typeof s==='string'&&/^\d{4}-\d\d-\d\d$/.test(s)&&!isNaN(Date.parse(s+'T00:00:00Z'))&&new Date(s+'T00:00:00Z').toISOString().slice(0,10)===s;
+/* #6121 a day the log cannot know (not come yet, or past the EVKEEP kept days) is an error, never an empty day */
+const mcpDayErr=(day,now,tz)=>!mcpDay(day)?'day must be YYYY-MM-DD':day>evDay(now,tz)?'day is in the future':day<evDay(now-EVKEEP*864e5,tz)?'day is too old: the play log is kept for '+EVKEEP+' days':'';
 /* #2619 the TEST profile: header x-test-profile: test sends every call to ONE separate save (MCP_TEST_FAM); it never reads or writes the family save and never reads the play log */
 /* s = the save (null: none yet), cur = its stored text and enf = the switch, both for famSwap (#6120) */
 async function mcpLoad(env,fid=MCP_FAM){const enf=await famEnforced(env),cur=await famRead(env,enf,fid);let o=null;try{o=JSON.parse(cur);}catch(e){}return {s:o&&typeof o==='object'&&o.v===4?o:null,cur,enf};}
@@ -30,14 +32,16 @@ async function mcpLogRows(env,n){await evInit(env);return ((await env.DB.prepare
 async function mcpRead(name,a,env,fid=MCP_FAM){const now=Date.now();
  if(fid!==MCP_FAM&&(name==='get_day_summary'||name==='get_play_log'))return mcpT('not available on the test profile',1);
  if(!env.DB&&name!=='get_progress')return mcpT('no database',1);
- if(name==='get_day_summary'){await evInit(env);const tz=await mcpTz(env),day=a.day==null?evDay(now,tz):a.day;if(!mcpDay(day))return mcpT('day must be YYYY-MM-DD',1);
-  const days=Math.max(1,Math.min(30,Math.ceil((now-Date.parse(day+'T00:00:00Z'))/864e5)+1));
-  const rows=((await env.DB.prepare('SELECT sid,at,tz,ev FROM evlog WHERE at>=? ORDER BY id').bind(now-(days+1)*864e5).all()).results)||[];
+ if(name==='get_day_summary'){await evInit(env);const tz=await mcpTz(env),day=a.day==null?evDay(now,tz):a.day;const bad=mcpDayErr(day,now,tz);if(bad)return mcpT(bad,1);
+  const days=Math.ceil((now-Date.parse(day+'T00:00:00Z'))/864e5)+2,rows=await evDayRows(env,'sid,at,tz,ev',day);
   const D=(evSummary(rows,days,now)||[]).find(x=>x.day===day)||{day,min:0,sessions:0,questions:0,right:0,wrong:0,missions:{}};return mcpT(D);}
- if(name==='get_play_log'){const lim=Math.max(1,Math.min(200,Math.round(+a.limit||50)));if(a.day!=null&&!mcpDay(a.day))return mcpT('day must be YYYY-MM-DD',1);
+ if(name==='get_play_log'){const lim=Math.max(1,Math.min(200,Math.round(+a.limit||50)));
+  if(a.day!=null){await evInit(env);const bad=mcpDayErr(a.day,now,await mcpTz(env));if(bad)return mcpT(bad,1);const E=[];
+   for(const r of await evDayRows(env,'sid,at,tz,ev',a.day)){let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}for(const e of L){const t=+e.t||r.at;if(evDay(t,+r.tz||0)===a.day)E.push(Object.assign({},e,{t,sid:e.osid||r.sid}));}}
+   return mcpT({events:E.reverse().sort((x,y)=>y.t-x.t).slice(0,lim)});}
   const rows=await mcpLogRows(env,60),out=[];
   for(const r of rows){let L=[];try{L=JSON.parse(r.ev)||[];}catch(e){}
-   for(let j=L.length-1;j>=0&&out.length<lim;j--){const t=+L[j].t||r.at;if(a.day&&evDay(t,+r.tz||0)!==a.day)continue;out.push(Object.assign({},L[j],{t,sid:L[j].osid||r.sid}));}
+   for(let j=L.length-1;j>=0&&out.length<lim;j--){const t=+L[j].t||r.at;out.push(Object.assign({},L[j],{t,sid:L[j].osid||r.sid}));}
    if(out.length>=lim)break;}return mcpT({events:out});}
  if(name==='get_progress'){const {s}=await mcpLoad(env,fid);if(!s)return mcpT('no save yet',1);const days=Object.keys(s.time||{}).sort().slice(-14),min={};days.forEach(d=>{min[d]=Math.round((+s.time[d]||0)/60);});
   const k=(s.lrn&&s.lrn.k)||{},lv={};Object.keys(k).slice(0,200).forEach(x=>{if(k[x]&&typeof k[x]==='object')lv[x]=k[x].l||1;});
