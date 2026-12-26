@@ -142,9 +142,9 @@ def model_of(role, c):
     _, m, e = max(all_)
     return (t.get("ids") or {}).get(m, m), e, m
 
-def why_not(role, c, runs=None, now=None, usage=None, running=False):
+def why_not(role, c, runs=None, now=None, usage=None, running=False, proof=True):
     """'' or why a role whose row names Codex must be on Claude now. Cheap (no program is started): the row, the plan week, the last proof. running = it is on Codex already: it
-    goes on to the plan's end line (limit_pct); a start needs a known week under the stop line, as for a Codex task (#4152)."""
+    goes on to the plan's end line (limit_pct); a start needs a known week under the stop line, as for a Codex task (#4152). proof=False: without the last proof (a start makes a new one)."""
     import providers as P, role_switch
     runs = Path(runs or P.RUNS); now = time.time() if now is None else now
     tool = role_switch.row(c, role)[0]; t = (c.get("providers") or {}).get(tool) or {}
@@ -154,7 +154,7 @@ def why_not(role, c, runs=None, now=None, usage=None, running=False):
     if pct is None and not running: return "the Codex plan week is unknown"
     for key in ("limit_pct",) if running else ("stop_pct", "limit_pct"):
         if P.over(t, pct, key): return f"the Codex plan week is at {pct:g}%"
-    p = _proof(runs)
+    p = _proof(runs) if proof else {}
     if p.get("missing"):
         try: same = p.get("of") == _stamp(program())
         except Exception: same = True
@@ -166,7 +166,7 @@ def choose(role, c, runs, **k):
     import role_switch
     tool = role_switch.row(c, role)[0]
     if tool == "claude": return "claude", ""
-    why = why_not(role, c, runs, **k)
+    why = why_not(role, c, runs, proof=False, **k)
     if why: return "claude", why
     import atomic_io
     try: got = missing(role, c)
