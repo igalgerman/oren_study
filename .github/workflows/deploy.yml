@@ -89,6 +89,10 @@ jobs:
         if: steps.guard.outputs.current == 'true'
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0   # #6242: deploy.sh uploads with wrangler (npx); the tour below uses it too
+        if: steps.guard.outputs.current == 'true'
+        with:
+          node-version: 22
       - name: Kid-name gate (#791; real build from the KID_NAME secret, its sentence list = the recorded one; no secret = stop before upload)
         if: steps.guard.outputs.current == 'true'
         env:
@@ -129,10 +133,6 @@ jobs:
           path: ~/.tour
           key: tour-last-${{ github.run_id }}
           restore-keys: tour-last-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        if: steps.guard.outputs.current == 'true'
-        with:
-          node-version: 22
       - name: Regression tour on production
         id: tour
         if: steps.guard.outputs.current == 'true'
@@ -225,6 +225,9 @@ jobs:
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0   # #6242: deploy.sh uploads with wrangler (npx)
+        with:
+          node-version: 22
       - name: Deploy the preview of main
         id: pv
         if: hashFiles('oren2/cf/tools/deploy.sh') != ''   # #1378: no game tree = no preview, the steps below follow pv.outputs.ran

@@ -11,7 +11,7 @@ function fakeD1() {
   return { db, prepare: st, exec: async sql => { db.exec(sql); } };
 }
 (async () => {
-  const m = await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href);
+  const m = L.site(await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href));
   const kv = new Map(); const KV = { get: async k => kv.get(k) || null, put: async (k, v) => { kv.set(k, v); }, delete: async k => { kv.delete(k); }, list: async () => ({ keys: [] }) };
   const D1 = fakeD1(), DK = 'dotk_' + 'd'.repeat(40), WK = 'dropw_' + 'w'.repeat(40);
   const env = { DIAG_KEY: 'sekret', DOT_READ_KEY: DK, DROP_WRITE_KEY: WK, SAVES: KV, DB: D1 };

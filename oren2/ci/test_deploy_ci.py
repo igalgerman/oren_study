@@ -26,10 +26,15 @@ STORE = {}
 class H(BaseHTTPRequestHandler):
     broken = set()
     def log_message(self, *a): pass
-    def _send(self, code, body, ct="application/json"):
-        b = body.encode(); self.send_response(code); self.send_header("content-type", ct); self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def _send(self, code, body, ct="application/json", h={}):
+        b = body.encode(); self.send_response(code); self.send_header("content-type", ct); [self.send_header(k, v) for k, v in h.items()]; self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_GET(self):
-        if self.path == "/" and "page" not in H.broken: return self._send(200, "<html><body><div id=app>game</div></body></html>", "text/html")
+        page = "<html><body><div id=app>game</div></body></html>"      # #6242 the static files, with the headers of the live site
+        if self.path == "/" and "page" not in H.broken: return self._send(200, page, "text/html; charset=utf-8", {"Cache-Control": "public, max-age=60" if "pagecache" in H.broken else "no-cache",
+            "X-Content-Type-Options": "nosniff", **({} if "referrer" in H.broken else {"Referrer-Policy": "no-referrer"})})
+        if self.path == "/sw.js" and "sw" not in H.broken: return self._send(200, "sw", "text/javascript; charset=utf-8", {"Cache-Control": "no-cache"})
+        if self.path == "/sfx/tap.mp3" and "sound" not in H.broken: return self._send(200, "mp3", "text/html" if "soundtype" in H.broken else "audio/mpeg", {"Cache-Control": "public, max-age=86400"})
+        if self.path.startswith("/sfx/") and "no404" in H.broken: return self._send(200, page, "text/html; charset=utf-8")   # Pages with no 404.html
         if self.path.startswith("/api/save/") and self.path in STORE and "save" not in H.broken: return self._send(200, STORE[self.path])
         if self.path == "/api/tts/status": return self._send(200, json.dumps({"ok": "tts" not in H.broken, "ver": 3, "d1": "d1" not in H.broken}))
         self._send(404, "{}")
@@ -42,10 +47,10 @@ class H(BaseHTTPRequestHandler):
 srv = ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
 URL = f"http://127.0.0.1:{srv.server_address[1]}"
 res = d.smoke(URL, tries=1)
-assert all(r[1] for r in res) and [r[0] for r in res] == ["page loads", "save round trip", "D1 bound", "/api/tts/status"], res
+assert all(r[1] for r in res) and [r[0] for r in res] == ["page loads", "static files", "save round trip", "D1 bound", "/api/tts/status"], res
 assert STORE == {}, STORE                                    # no test data left behind
 STORE["/api/save/" + "ab" * 16] = json.dumps({"v": 4, "gems": 7})      # a family save is never touched
-for part, name in (("page", "page loads"), ("save", "save round trip"), ("delete", "save round trip"), ("d1", "D1 bound"), ("tts", "/api/tts/status")):
+for part, name in (("sw", "static files"), ("sound", "static files"), ("soundtype", "static files"), ("pagecache", "static files"), ("referrer", "static files"), ("no404", "static files"), ("save", "save round trip"), ("delete", "save round trip"), ("d1", "D1 bound"), ("tts", "/api/tts/status")):
     H.broken = {part}; [STORE.pop(k) for k in list(STORE) if "smoke" in STORE[k]]
     res = dict(d.smoke(URL, tries=1)); assert res[name] is False and sum(not v for v in res.values()) == 1, (part, res)
     assert ("delete" in H.broken) or list(STORE) == ["/api/save/" + "ab" * 16], (part, STORE)   # cleaned up even when a check fails
@@ -58,7 +63,12 @@ def _spy(m, u, b=None):
 d._req = _spy; d.smoke(URL, tries=1); d.smoke(URL, tries=1); d._req = _orig
 assert len(ids) == 2 and all(len(i) == 32 for i in ids), ids    # a fresh random test id each run
 H.broken = set()
-assert [n for n, _ in d.smoke(URL, tries=1, skip=("/api/tts/status",))] == ["page loads", "save round trip", "D1 bound"]
+assert [n for n, _ in d.smoke(URL, tries=1, skip=("/api/tts/status",))] == ["page loads", "static files", "save round trip", "D1 bound"]
+# the page down: both its checks fail; #6242 the reason names the path and the header, and a failed static check fails the deploy job (exit 1)
+H.broken = {"page"}; assert [n for n, o in d.smoke(URL, tries=1) if not o] == ["page loads", "static files"]
+for part, want in (("no404", "unknown path: HTTP 200, not 404"), ("pagecache", "/: wrong cache-control"), ("sound", "/sfx/tap.mp3: HTTP 404")):
+    H.broken = {part}; why = {}; d.smoke(URL, tries=1, why=why); assert why == {"static files": want}, why
+os.environ["SMOKE_TRIES"] = "1"; assert d.main(["smoke", URL]) == 1; H.broken = set(); assert d.main(["smoke", URL]) == 0; del os.environ["SMOKE_TRIES"]
 print("ok smoke")
 # #2675: reasons, 90 s of retries, no sleep when healthy
 _rs, _rq = d.time.sleep, d._req
@@ -80,7 +90,7 @@ def _seq_req(codes):
         d.LAST[0] = f"HTTP {c}"; return c, "secret-body-xyz"
     return f
 for codes, want in (([404] * 3, "HTTP 404"), ([500] * 3, "HTTP 500"), (["refused"] * 3, "ConnectionRefusedError")):
-    d._req = _seq_req(codes); why = {}; d.smoke(URL, tries=3, wait=0, skip=("save round trip", "D1 bound", "/api/tts/status"), why=why)
+    d._req = _seq_req(codes); why = {}; d.smoke(URL, tries=3, wait=0, skip=("static files", "save round trip", "D1 bound", "/api/tts/status"), why=why)
     assert why == {"page loads": want}, (why, want)
 d._req = _rq; d.time.sleep = _rs
 print("ok smoke reasons")
@@ -436,8 +446,8 @@ def _fake(save_ok):
             store.pop(url, None); return 200, "{}"
         return 200, "<html>"
     return req
-_real_req, _real_sleep = d._req, d.time.sleep
-d.time.sleep = lambda s: None
+_real_req, _real_sleep, _real_files = d._req, d.time.sleep, d._files
+d.time.sleep = lambda s: None; d._files = lambda base: True   # these fakes send no headers; the static check has its own test above
 try:
     d._req = _fake(True)
     assert d.compare("P", "P", fetch=pages.get, wait=0)[0] == 0                       # 503 no key on the preview: passes
@@ -446,7 +456,7 @@ try:
     d._req = _fake(False)
     assert d.compare("P", "P", fetch=pages.get, wait=0)[0] == 1                       # a real save failure still fails
 finally:
-    d._req, d.time.sleep = _real_req, _real_sleep
+    d._req, d.time.sleep, d._files = _real_req, _real_sleep, _real_files
 print("ok preview of main + compare (#815)")
 # #4078: a preview URL that is not ready yet is waited for (bounded), and a failed smoke names the check + last try
 def _late(ready_after):
@@ -456,8 +466,8 @@ def _late(ready_after):
         if n["i"] <= ready_after: d.LAST[0] = "HTTP 404"; return 404, "not ready"
         return inner(method, url, body, headers)
     return req
-_real_req, _real_sleep = d._req, d.time.sleep
-d.time.sleep = lambda s: None
+_real_req, _real_sleep, _real_files = d._req, d.time.sleep, d._files
+d.time.sleep = lambda s: None; d._files = lambda base: True   # these fakes send no headers; the static check has its own test above
 try:
     d._req = _late(12)                                                                  # 404 for the first calls: more than the old 3 tries
     assert d.compare("P", "P", fetch=pages.get, wait=0)[0] == 0, "a slow preview URL must be waited for"
@@ -468,7 +478,7 @@ try:
     rc, line = d.compare("P", "P", fetch=pages.get, wait=0); assert rc == 1 and "save round trip" in line, line
     d._req = _fake(True); assert d.compare("P", "L", fetch=pages.get, wait=0, tries=2)[0] == 1   # a real sentence difference still fails
 finally:
-    d._req, d.time.sleep = _real_req, _real_sleep
+    d._req, d.time.sleep, d._files = _real_req, _real_sleep, _real_files
 print("ok preview not ready + failed check named (#4078)")
 
 
@@ -516,7 +526,7 @@ CF["projects"] = {"oren-game": bound3(VOICE1="id1")}; assert d.voice(env, "id1")
 assert d.voice(dict(env, PREVIEW="1"), "id1")[0] and not CF["patch"]
 assert d.voice(dict(env, CF_API="http://127.0.0.1:1/x"), "id1")[0] is False
 dsh = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cf", "tools", "deploy.sh"), encoding="utf-8").read()
-assert dsh.index('deploy_ci.py voice "$DBID"') < dsh.index("/pages/projects/$PROJECT/deployments"), "deploy.sh binds the voice databases before the deployment"
+assert dsh.index('deploy_ci.py voice "$DBID"') < dsh.index("deploy_ci.py upload cf/dist/site"), "deploy.sh binds the voice databases before the deployment"
 # voicemove: calls until done; a failing call is retried with smaller batches; an unverified clip = failed
 def mover(answers, seen):
     def req(method, url): seen.append((method, url)); a = answers.pop(0); return (a, "") if isinstance(a, int) else (200, json.dumps(a))
@@ -567,3 +577,26 @@ assert not runs("", "") and not runs("", "", daily=True, on="0") and not runs("t
 dep = wfy.split("\n  deploy:")[1].split("  voice-move:")[0]
 assert "smoke: ${{ steps.smoke.outputs.smoke }}" in dep.split("    steps:")[0] and "id: smoke" in dep.split("- name: Live smoke check")[1].split("- name:")[0], "the deploy job hands the smoke result on"
 print("ok voice clip databases + move (#5789)")
+
+# #6242 upload: the folder goes up with the pinned wrangler; its real answer lines -> 'ok <url>' as the last line; anything else = not deployed
+class R:
+    def __init__(self, code, out="", err=""): self.returncode, self.stdout, self.stderr = code, out, err
+def wr(answer, seen):
+    def run(cmd, **k): seen.append((cmd, k)); return answer
+    return run
+DONE = "\u2728 Success! Uploaded 22 files (0.41 sec)\n\n\u2728 Uploading _headers\n\u2728 Uploading _routes.json\n\U0001f30e Deploying...\n\u2728 Deployment complete! Take a peek over at https://abc123.oren-game.pages.dev\n"
+seen = []; ok_, line = d.upload({"CLOUDFLARE_API_TOKEN": "tok", "KID_NAME": "secret", "PATH": "x"}, "cf/dist/site", wr(R(0, DONE), seen)); cmd, k = seen[0]
+assert ok_ and line == "ok https://abc123.oren-game.pages.dev" and d.parse("save history: 7" + NL + line)["ok"], line
+import re
+assert re.fullmatch(r"wrangler@\d+\.\d+\.\d+", cmd[2]) and cmd[3:5] == ["pages", "deploy"] and cmd[5].endswith("/cf/dist/site") and k["cwd"].endswith("/cf/dist"), (cmd, k["cwd"])
+assert cmd[cmd.index("--project-name") + 1] == "oren-game" and cmd[cmd.index("--branch") + 1] == "main" and "tok" not in cmd and k["env"]["CLOUDFLARE_API_TOKEN"] == "tok" and "KID_NAME" not in k["env"]
+seen = []; d.upload({"PAGES_PROJECT": "pv"}, "x", wr(R(0, DONE), seen)); assert seen[0][0][seen[0][0].index("--project-name") + 1] == "pv", "the preview goes to its own project"
+for ans in (R(1, "", "\x1b[31mX [ERROR] A request to the Cloudflare API failed.\x1b[0m\n  Project not found. [code: 8000007]\n"), R(1, DONE), R(0, "nothing")):
+    ok_, line = d.upload({}, "x", wr(ans, [])); assert not ok_ and line.startswith("STOPPED: upload failed") and not d.parse(line)["ok"], line
+assert "8000007" in d.upload({}, "x", wr(R(1, "", "Project not found. [code: 8000007]"), []))[1]
+def gone(cmd, **k): raise FileNotFoundError("npx")
+assert d.upload({}, "x", gone) == (False, "STOPPED: upload failed (FileNotFoundError)")
+assert dsh.rstrip().endswith('python3 ci/deploy_ci.py upload cf/dist/site') and 'PAGES_PROJECT="$PROJECT"' in dsh and "manifest={}" not in dsh, "the upload is deploy.sh's last line (its answer is the result)"
+for job in (wfy.split("\n  deploy:")[1].split("\n  voice-move:")[0], wfy.split("\n  preview-main:")[1].split("\n  pregen:")[0]):
+    assert job.index("actions/setup-node@") < job.index("bash cf/tools/deploy.sh"), "deploy.sh needs node (npx) before it runs"
+print("ok static files upload (#6242)")
