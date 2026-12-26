@@ -52,9 +52,34 @@
  body:has(:is(#sPlay,#sLearn):not([hidden])) #gemc{order:2}
  body:has(:is(#sPlay,#sLearn):not([hidden])) #btnSay{margin-inline-start:auto}
  body.pzon:has(:is(#sPlay,#sLearn):not([hidden])) .hud-mid .chip{display:block}
- #sPlay .pad{position:sticky;bottom:0;z-index:2}
  body.pplay:has(#sPlay:not([hidden])) #screens{padding-bottom:104px} /* the parent's try-out bar is two rows here */
 }
+/* #6108 every keypad row stays on screen at every size: what is above it scrolls (#6102 had this on a phone only) */
+#sPlay .pad{position:sticky;bottom:0;z-index:2}
+@media (min-width:761px){#sPlay .pad{bottom:8px}}/* room for a pressed key and its shadow */
+/* #6108 a low window or a small phone: lesson, help and skip side by side and a lower keypad, so the keypad covers none of them */
+@media (max-width:440px) and (max-height:700px),(min-width:761px) and (max-height:800px){
+ #sPlay .left{width:100%;max-width:760px;flex-flow:row wrap;justify-content:center;gap:8px 10px}
+ #sPlay .left>*{flex:0 1 100%}
+ #sPlay .left>.talk{justify-content:center}
+ #sPlay .left>.hintrow,#sPlay .left>.helpq{flex:0 1 auto;width:auto;margin-top:0}
+ #sPlay .helpq{flex-flow:row wrap;justify-content:center}
+ #sPlay .left>.helpq:has(>.helpbox:not([hidden])){flex:0 1 100%}
+ #sPlay .play{gap:8px}
+}
+@media (max-width:440px) and (max-height:700px){
+ #sPlay .pad{grid-template-columns:repeat(6,1fr)}
+ #sPlay .left{row-gap:6px}
+ #sPlay .wcard{line-height:1.5;padding-block:7px}
+ #sPlay .scn.build{padding-top:18px}
+}
+@media (min-width:761px) and (max-height:800px){#sPlay .pad{grid-template-columns:repeat(6,62px);gap:8px}#sPlay .key{height:54px;font-size:27px}}
+/* #6108 the runner's scene: chase.css has its own .run (a 44 px runner, position:absolute, scaled down on a phone), which took the scene out of its place and over the buttons */
+#sPlay .scn.run{position:relative;bottom:auto;transform:none;width:min(640px,100%);height:96px}
+#sPlay .left:has(>.scn.run){width:100%}
+/* #6108 a picture in the friend's clue bubble is a picture, not a 22 px icon */
+.bubble #bText:has(.hlp-svg){flex:1;min-width:0}
+.bubble .hlp-svg{width:min(340px,62vw);height:auto;margin:4px auto 0}
 /* answer options: a row of 2–3, or 2×2 — never 3+1 */
 .lnr .chs{display:grid;grid-template-columns:repeat(2,minmax(96px,auto));justify-content:center}
 .lnr .chs:not(:has(>.chb:nth-child(4))){grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(96px,auto)}
