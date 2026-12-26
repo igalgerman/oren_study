@@ -1073,8 +1073,8 @@ _src = (r.HERE / "runner.py").read_text(encoding="utf-8")
 _ci = _src.split("def ci_integrate", 1)[1].split("def find_pr_merged", 1)[0]
 assert '"--auto"' in _ci and "auto_refused_clean" in _ci and "disable_auto(pr, log)" in _ci and "FileLock" not in _ci
 _proc = _src.split("verdict = \"\"; red = \"\"", 1)[1]
-assert _proc.index('stat(n, lane, "review_pass", **me, review_model=plan["model"], where=where)') < _proc.index("ci_integrate(")
-_fix = _proc.split('stat(n, lane, "review_fix", **me, review_model=plan["model"])', 1)[0].rsplit("if kind != \"fix\":", 1)[1]
+assert _proc.index('stat(n, lane, "review_pass", **me, review_model=rmodel, where=where)') < _proc.index("ci_integrate(")
+_fix = _proc.split('stat(n, lane, "review_fix", **me, review_model=rmodel)', 1)[0].rsplit("if kind != \"fix\":", 1)[1]
 assert "disable_auto(pr, log)" in _fix
 assert '"--auto"' not in _src.split("def ci_integrate", 1)[0]                                 # nothing marks a PR before the review
 print("ok #185 auto-merge after PASS")
@@ -2522,7 +2522,7 @@ try:
 finally: r.stat = _old_stat
 assert _ev713 == [("parked", {"model": "sonnet", "effort": "medium", "colour": "purple"}),
                   ("review_pass", {"model": "sonnet", "effort": "medium", "colour": "purple"})], _ev713
-assert 'stat_purple(n, lane, extra, {**me, "review_model": plan["model"], "where": where})' in inspect.getsource(r.process_locked)
+assert 'stat_purple(n, lane, extra, {**me, "review_model": rmodel, "where": where})' in inspect.getsource(r.process_locked)
 
 # #747: draft PR early; a draft PR without RESULT = resume at worker; DONE without PR -> the runner opens it
 _p = r.remote_worker_prompt(7, "pack")

@@ -13,7 +13,7 @@ import codex_task as T, codex_launch as L, credit_review, remote, run_facts, tes
 Refused = L.Refused
 GIVEN, SHOTS = "_factory", "shots"
 MAX_TEXT, MAX_SHOTS, MAX_SHOT = 60000, 20, 5_000_000
-BUILT = [":(exclude)oren2/index.html", ":(exclude)oren2/cf/public/index.html"]
+BUILT = [":(exclude)oren2/index.html", ":(exclude)oren2/cf/public/index.html"]      # game-tree-ok: paths left out of a git diff, nothing is read there
 SCENARIO = re.compile(r"^[\s>*`_\-]*SCENARIO\s+\d+:.*(?:->|→)\W*(pass|fail)\b", re.M | re.I)
 
 def faults(role, text, values=()):
