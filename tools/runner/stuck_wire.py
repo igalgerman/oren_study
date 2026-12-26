@@ -133,11 +133,12 @@ def label_state(W, gh, now):
         return {"manual_no_card": rows(label_rules.RULE_MANUAL), "later_old": rows(label_rules.RULE_LATER)}
     except Exception: return None
 
-def sources(W, now, mem):
+def sources(W, now, mem, workers_only=False):
+    """What build_facts reads. workers_only (#6061): only the sources of the worker rules; the others are None or empty (= no claim), so two machines never act on the same PR, label or role."""
     R = W.R
     import startup, freeze, owner_task as OT, owner_q, recover, stuck as SK
     gh = startup._cache()
-    try: working = json.loads((R.RUNS / "working.json").read_text(encoding="utf-8"))
+    try: working = None if workers_only else json.loads((R.RUNS / "working.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): working = None
     terms = terminals(R); idle = idle_for(mem.setdefault("idle", {}), terms, now)
     for t in terms or []: t["idle_s"] = idle.get(t.get("name"), 0)
@@ -146,24 +147,24 @@ def sources(W, now, mem):
     except Exception: qs = None
     try: st = json.loads((R.RUNS / SK.STATE.name).read_text(encoding="utf-8")).get("repushed") or []
     except (OSError, ValueError): st = []
-    cards = None if qs is None else [{"ref": q.get("window") or q.get("source") or q.get("key"), "key": q.get("key"), "age_s": SK._age_h(q, now) * 3600, "reminded": q.get("key") in st} for q in qs]
+    cards = None if qs is None or workers_only else [{"ref": q.get("window") or q.get("source") or q.get("key"), "key": q.get("key"), "age_s": SK._age_h(q, now) * 3600, "reminded": q.get("key") in st} for q in qs]
     def progress(n):
         p = OT.progress_path(n)
         try: return OT._progress_text(n), os.path.getmtime(p)
         except OSError: return None, None
     roles = None
     wait = SL.limit_s("question", SL.rules_of(R.CFG))      # None = the rule is off: no tab is read
-    if terms is not None:
+    if terms is not None and not workers_only:
         roles = []
         for t in terms if wait is not None else ():
             role = recover.control_role(t) if t.get("state") == "live" else None
             if role and (t.get("status") == "blocked" or (t.get("status") in ("idle", "done") and t.get("idle_s", 0) >= wait)):
                 tail = _tail(R, t.get("address") or role)
                 if tail is not None: roles.append({"name": role, "status": t.get("status"), "idle_s": t.get("idle_s", 0), "tail": tail, "addr": t.get("address") or role})
-    prs = pr_rows(W, gh, now, mem, terms) if gh else []
-    labels = label_state(W, gh, now)
+    prs = pr_rows(W, gh, now, mem, terms) if gh and not workers_only else []
+    labels = None if workers_only else label_state(W, gh, now)
     import tree_check as TC
-    return {"tree": TC.load_state(R.RUNS, now), "gh": gh, "working": working, "terms": terms, "workers": (OT._load(R.RUNS).get("workers") or []) if gh else [], "progress": progress,
+    return {"tree": None if workers_only else TC.load_state(R.RUNS, now), "gh": gh, "working": working, "terms": terms, "workers": (OT._load(R.RUNS).get("workers") or []) if gh else [], "progress": progress,
             "asked": W.asked_issues(qs) if qs is not None else None, "allowed": gv["lanes"], "waiting": "budget zero" if gv.get("budget_zero") else "governor stop" if gv.get("stop") or gv.get("limit_hit") else "",
             "cards": cards, "roles": roles, "frozen": freeze.is_frozen(R.RUNS), "labels": labels,
             "prs_green": [r for r in prs if r["kind"] == "green"], "prs_red": [r for r in prs if r["kind"] in ("red", "refused")]}

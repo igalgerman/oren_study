@@ -240,6 +240,7 @@ def board_why(c, st, name, now, runs=None):
     """#5346: the board's short Hebrew reason of a refused provider ('' = none). A running task of its own may fill the RAM: that is no refusal."""
     import provider_run
     if name == "codex" and provider_run.extras(runs): return ""
+    if name == "codex" and (why := elsewhere(runs)): return "מוחזק במחשב אחר" if " is on machine " in why else "לא ידוע איזה מחשב מחזיק"      # #6061: before this PC's own load, which says nothing about Codex there (placement.status: away | unknown)
     if why := gated(c, runs, now).get(name):
         m = re.match(r"RAM (\d+)%", why)
         return f"זיכרון פנוי {m[1]}% בלבד" if m else "המחשב עמוס"
