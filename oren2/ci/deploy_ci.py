@@ -267,7 +267,7 @@ def voice(env, db_id):
 
 MOVE_S = 38 * 60      # the move stops itself here: deploy.yml ends the voice-move job at 45 minutes, and a cancelled job prints no result
 MOVE_COUNTS = 20      # `left=1` reads every clip row (5M rows read a day are free): asked at the start and after a failed call only, at most this often
-WRANGLER = "wrangler@4.177.0"   # Cloudflare's upload tool, pinned; npx fetches it
+WRANGLER = "4.177.0"   # Cloudflare's upload tool, pinned; npx fetches it
 
 def upload(env, folder, run=subprocess.run):
     """#6242: the upload folder (static files + _worker.js, _headers, _routes.json) to the Pages project, as its production deployment. -> (ok, last line for parse()).
@@ -277,7 +277,7 @@ def upload(env, folder, run=subprocess.run):
     e.update(CLOUDFLARE_ACCOUNT_ID=env.get("CLOUDFLARE_ACCOUNT_ID") or "4c3b50ff49c164a76d735099e5d0e932", WRANGLER_SEND_METRICS="false", CI="true",
              CLOUDFLARE_API_TOKEN=env.get("CLOUDFLARE_API_TOKEN") or "none")   # wrangler does not start without one (a cloud session's proxy puts in the real one)
     try:
-        p = run(["npx", "--yes", WRANGLER, "pages", "deploy", folder, "--project-name", env.get("PAGES_PROJECT") or "oren-game", "--branch", "main",
+        p = run(["npx", "--yes", "wrangler@" + WRANGLER, "pages", "deploy", folder, "--project-name", env.get("PAGES_PROJECT") or "oren-game", "--branch", "main",
                  "--no-bundle", "--commit-dirty", "--commit-message", "deploy"], cwd=os.path.dirname(folder), env=e, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
     except (OSError, subprocess.TimeoutExpired) as x: return False, f"STOPPED: upload failed ({type(x).__name__})"
     out = p.stdout + p.stderr
