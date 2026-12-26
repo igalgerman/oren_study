@@ -889,6 +889,7 @@ const CON_EVT={
  owner_answer:['q','i-bell',()=>'ענית על שאלה'],
  restarted:['restart','i-redo',(T,e)=>{const w=conEvDv(e,'what'),n=conEvDv(e,'name'),rc=conEvDv(e,'rc'),bad=rc!==''&&rc!=='0',who=w==='control'?'חלון בקרה'+(n?' '+n:''):w==='watchdog'?'השומר':'';
   return who?(bad?'ההפעלה מחדש של '+who+' נכשלה':who+' הופעל מחדש'):bad?'ההפעלה מחדש נכשלה':'המערכת הופעלה מחדש';}],
+ watchdog_outage:['restart','i-redo',(T,e)=>{const m=/\bminutes=(\d+)/.exec(e.d||'');return m?'השומר לא פעל במשך '+m[1]+' דקות וחזר לפעול':'השומר הפסיק לפעול וחזר לפעול';}],
  pc_down:['restart','i-redo',(T,e)=>{const m=/\bminutes=(\d+)/.exec(e.d||'');return m?'המחשב היה כבוי '+m[1]+' דקות וחזר לפעול':'המחשב היה כבוי וחזר לפעול';}],
  poller_exit:['restart','i-redo',()=>'מנגנון ההפעלה נעצר'],
  poller_replaced:['restart','i-redo',()=>'מנגנון ההפעלה הוחלף בגרסה חדשה'],

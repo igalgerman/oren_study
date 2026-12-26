@@ -115,7 +115,9 @@ R.head_oid, R.find_pr = lambda pr: mine.get(pr, ""), lambda n: 501
 starts.HEAD_OF = R.step_head
 views = lambda pr: {"number": pr, "headRefName": "lane/404-b", "body": "Fixes #404", "headRefOid": mine[pr], "labels": []}
 def begin(n, t, cwd, model=None, effort=None, take_as=None): return remote.launch(n, t, "/tmp", run=fake_run, name=f"review-{n}", take_as=take_as)
-def hand(pr): return R.cloud_job(404, "review", pr=pr, start=begin, pr_view=views)
+def hand(pr):      # the reviews here run one after another: each ends (its #5578 claim is freed) before the next start
+    try: return R.cloud_job(404, "review", pr=pr, start=begin, pr_view=views)
+    finally: __import__("review_claim").release_mine(RUNS, "hand")
 try:
     del told[:]
     got = [hand(501), hand(502), hand(502)]
@@ -172,7 +174,8 @@ view = lambda pr: {"number": pr, "headRefName": "lane/%d-b" % (pr // 10000), "he
 def hand(n, pr=None):
     """--cloud-review [--pr=<pr>] through cloud_job; the start is the real remote.launch with a fake terminal."""
     start = lambda k, task, cwd, take_as=None, **kw: remote.launch(k, task, cwd, run=fake_run, name=take_as)
-    return R.cloud_job(n, "review", start=start, pr=pr, pr_view=view, pr_for=lambda k: (5865, "lane/%d" % k), prs_of=lambda k: [])
+    try: return R.cloud_job(n, "review", start=start, pr=pr, pr_view=view, pr_for=lambda k: (5865, "lane/%d" % k), prs_of=lambda k: [])
+    finally: __import__("review_claim").release_mine(RUNS, "hand")      # #5578: each review ends before the next start
 def heads(k): return [e["head"] for e in starts._read(k, RUNS).get("log", [])]
 def steps(k): return starts._read(k, RUNS).get("steps", {})
 
