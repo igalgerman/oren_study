@@ -399,6 +399,7 @@ const SH = process.env.HSHOTS; if (SH) fs.mkdirSync(SH, { recursive: true });
   // ---------- #6093: parent notifications are "on" only when the server accepted the device ----------
   {
     await p.evaluate(() => { document.querySelectorAll('.hlock').forEach(e => e.remove()); document.body.classList.remove('hlocked');
+      window.HEALTH.setCfg('meals', { l: '' }); // Clear the previous test's lunch before the panel exit returns to the map.
       const reg = { pushManager: { getSubscription: async () => null, subscribe: async () => ({ endpoint: 'https://fcm.googleapis.com/fcm/send/abcdef123456' }) } };
       Object.defineProperty(navigator, 'serviceWorker', { value: { register: async () => reg, ready: Promise.resolve(reg) }, configurable: true });
       window.PushManager = window.PushManager || function () { }; window.Notification = { permission: 'granted', requestPermission: async () => 'granted' };
