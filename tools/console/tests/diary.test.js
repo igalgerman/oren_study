@@ -12,7 +12,10 @@ function fakeD1() {
     async run() { const r = db.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; },
     async all() { return { results: db.prepare(sql).all(...a) }; },
     async first() { return db.prepare(sql).get(...a) || null; } }; };
-  return { db, prepare: st, exec: async sql => { db.exec(sql); } };
+  // #6164 like the real D1: a batch is ONE call and one transaction (a statement that fails rolls all of it back); failAt = the statement that fails (test)
+  const o = { db, batches: [], failAt: -1, prepare: st, exec: async sql => { db.exec(sql); },
+    async batch(list) { o.batches.push(list.length); db.exec('BEGIN'); try { const out = []; for (let i = 0; i < list.length; i++) { if (i === o.failAt) throw new Error('D1_ERROR'); out.push(await list[i].run()); } db.exec('COMMIT'); return out; } catch (e) { db.exec('ROLLBACK'); throw e; } } };
+  return o;
 }
 (async () => {
   const m = await L.worker();
@@ -42,6 +45,14 @@ function fakeD1() {
     const r3 = await (await post({ events: [...batch, ev({ k: 7 })] })).json();
     ok('push: an overlap with new events adds only the new ones', r3.added === 1 && r3.dup === 4 && count() === 5, JSON.stringify(r3));
     ok('push: at most 200 events a batch (D1 write budget): 201 is 400, 200 is fine', (await post({ events: Array.from({ length: 201 }, () => ev()) })).status === 400 && (await post({ events: Array.from({ length: 200 }, () => ev()) })).status === 200 && count() === 205); }
+  // #6164 a push is one database batch, never a call per event; a batch that fails stores nothing and says so, the same push again stores all
+  { const n0 = count(), five = Array.from({ length: 5 }, (_, i) => ev({ k: 6164, ti: 'Batch write ' + i, p: 'infra' })); D1.batches.length = 0; D1.failAt = 3;
+    const bad = await post({ events: five }), after = count(); D1.failAt = -1;
+    const r = await (await post({ events: five })).json(), found = (await rd('issue=6164')).events, word = (await rd('q=' + encodeURIComponent('Batch write 4'))).events;
+    ok('#6164 push: 5 events are one database batch', D1.batches.length === 2 && D1.batches.every(x => x === 5), JSON.stringify(D1.batches));
+    ok('#6164 push: a batch that fails half way is not a 200 and stores nothing', bad.status === 503 && after === n0, bad.status + ' ' + (after - n0));
+    ok('#6164 push: the same push again stores every event, and the search finds them', r.added === 5 && found.length === 5 && word.length === 1 && word[0].id === five[4].id, JSON.stringify([r, found.length, word.length]));
+    D1.db.exec('DROP TRIGGER events_keep_14d'); D1.db.exec('DELETE FROM events WHERE issue=6164'); D1.db.exec("CREATE TRIGGER events_keep_14d BEFORE DELETE ON events WHEN OLD.ts > CAST(strftime('%s','now') AS INTEGER) - 14*86400 BEGIN SELECT RAISE(ABORT,'events: only rows older than 14 days can go'); END;"); }
   // append only: the table itself refuses an update, and a delete of a row younger than 14 days
   { let upd = 'no', del = 'no'; try { D1.db.exec("UPDATE events SET text='x'"); upd = 'yes'; } catch (e) { } try { D1.db.exec('DELETE FROM events'); del = 'yes'; } catch (e) { }
     ok('append only: the table refuses UPDATE and a DELETE of a row younger than 14 days (triggers)', upd === 'no' && del === 'no' && count() === 205); }

@@ -153,6 +153,20 @@
    "rows_written_per_day": 100000,
    "rows_read_per_day": 5000000
   },
+  "measured_rows_per_event": {
+   "date": "2026-12-26",
+   "method": "#6164 200 events into the table of migrations/0015_events.sql on a local D1 (miniflare 4, workerd), meta.rows_written / 200. The live meter gave the same 7.0 for INSERT events on 25 Dec (#5998).",
+   "one_by_one": 7,
+   "batch": 7,
+   "says": "batching does not lower the rows written: D1 counts every row and every index entry, however many statements travel together. The push was already one batch a minute (#3736), so #6164 changed no write.",
+   "proposal": {
+    "note": "what does lower it, rows written per event unless said otherwise. Recommended: minute_row = ONE row per minute that holds all its events (rows per MINUTE, so at most 1440 a day in place of 16100); the search and the filters must then read inside the row, at most 1440 x 14 rows a query. Smaller steps that keep a row per event: the table WITHOUT ROWID (no lost query), and without the kind, project and severity indexes (their filters then read more rows).",
+    "minute_row": 1,
+    "without_rowid": 6,
+    "without_kind_project_severity_indexes": 4
+   },
+   "purge": "the same local run counted 1 row written per DELETED event, not 7; not checked on the live meter, so `writes` keeps 7"
+  },
   "assume": {
    "events_per_day": 2300,
    "index_rows_per_event": 6,
