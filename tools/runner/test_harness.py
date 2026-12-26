@@ -6,7 +6,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1] / ".claude" / "hooks")]
-import harness as HN, providers as P, provider_run as X, factory_journal as FJ
+import codex_launch as CL, harness as HN, safety_box as B, providers as P, provider_run as X, factory_journal as FJ
 
 fails = []
 def check(ok, what):
@@ -33,8 +33,9 @@ check(set(HN.STEP_SHAPE) == set(P.ROLES), "every routed step has a shape")
 # a third harness = one adapter + its config table; nothing else in the router changes
 ended = []
 def fake_start(n, e, c): ended.append(e["model"]); return 0, "RESULT: DONE https://g/pull/3"
-sys.modules["fake_cli"] = types.SimpleNamespace(start=fake_start, usage=lambda runs=None: {"pct": 12, "at": NOW}, result=lambda rc, out: out.split("DONE ")[1] if "DONE " in out else None, error_class=lambda rc, out: ("login", "sign in"))
-FULL = {**HN.ADAPTERS["codex"], **{k: f"fake_cli:{k}" for k in ("start", "usage", "result", "error_class")}, "permissions": {"local": "deny-all"}}
+holds = {"now": lambda: []}      # what the fake's own hard-stop check answers
+sys.modules["fake_cli"] = types.SimpleNamespace(start=fake_start, hard_stops=lambda: holds["now"](), usage=lambda runs=None: {"pct": 12, "at": NOW}, result=lambda rc, out: out.split("DONE ")[1] if "DONE " in out else None, error_class=lambda rc, out: ("login", "sign in"))
+FULL = {**HN.ADAPTERS["codex"], **{k: f"fake_cli:{k}" for k in ("start", "usage", "result", "error_class", "hard_stops")}, "permissions": {"local": "deny-all"}}
 F = copy.deepcopy(ON); F["providers"]["codex"]["enabled"] = False
 F["providers"]["fake"] = {"enabled": True, "local": True, "roles": ["worker", "reviewer", "tester"], "models": {"sol": ["low", "medium"]}, "permissions": {"local": "deny-all"}}
 def pick(role="worker", labels=(*OPUS, "provider:fake")): return P.pick(F, role, labels, {}, USE, NOW)["provider"]
@@ -54,6 +55,36 @@ HN.ADAPTERS["fake"] = {**FULL, "private_ok": False}; check(pick() == "fake", "`p
 HN.ADAPTERS["fake"] = {**FULL, "shapes": ("one-shot",)}; check(pick() == "claude" and not HN.lacks("fake"), "one-shot only: no task step, and nothing wrong with the adapter")
 check(HN.lacks("codex", "no-such-step"), "a step the contract does not know is given to nobody")
 HN.ADAPTERS["fake"] = {**FULL, "permissions": {"local": "other"}}; check(pick() == "claude", "another permission setup than its launcher passes: refused")
+
+# 3. #6182: a harness whose hard-stop check does not pass is never started: Claude does the step, ONE alarm until the check passes again
+HN.ADAPTERS["fake"] = FULL
+def fake_run(r, at=NOW, only="", said=None): return X.worker(5, [*OPUS, "provider:fake"], F, said.append if said is not None else None, None, None, r, lambda: at, HN.starts(), USE, only=only)
+def broke(): raise OSError("secret-path")
+def busy(): raise B.Busy("another Fake run is going: one at a time")
+for answer, word in ((lambda: ["closed 1", "sandbox closes the rest"], "closed 1; sandbox closes the rest"), (broke, "OSError"), (lambda: None, "no answer"), (lambda: True, "no answer"), (lambda: "", "no answer")):
+    holds["now"], ended[:], r, said = answer, [], tmp(), []
+    got = fake_run(r, said=said); b = P.state(r)["blocks"]["fake/local"]
+    check(got["claude"]["provider"] == "claude" and not ended and b["kind"] == "unsafe", f"not started, Claude does it ({word}): {got} {b}")
+    check(len(said) == 1 and "fake" in said[0].lower() and word in said[0] and "secret-path" not in said[0], f"one alarm that names it: {said}")
+    check([(e["detail"]["from"], e["detail"]["to"], e["detail"]["why"]) for e in FJ.read(runs=r, event="provider_moved")] == [("fake", "claude", "unsafe")], "one journal line")
+    check(P.pick(F, "worker", [*OPUS, "provider:fake"], P.state(r), USE, NOW + 60)["provider"] == "claude", "the next task does not try it either")
+    fake_run(r, NOW + 7200, said=said); fake_run(r, NOW + 14400, "extra", said); check(len(said) == 1 and not ended, f"still failing on later tries: no second alarm: {said}")
+    holds["now"] = busy; fake_run(r, NOW + 21600, said=said); check(len(said) == 1 and not ended and P.state(r)["blocks"]["fake/local"]["kind"] == "busy" and P.state(r).get("unsafe"), "busy proves nothing: no start, no alarm, the episode goes on")
+    holds["now"] = lambda: []; got = fake_run(r, NOW + 28800, said=said); check("done" in got and ended and not P.state(r).get("unsafe"), f"it passes again: the harness works, the episode is over: {got}")
+    holds["now"] = answer; fake_run(r, NOW + 36000, said=said); check(len(said) == 2, "a new episode is a new alarm")
+holds["now"], r, said = (lambda: []), tmp(), []
+fake_run(r, said=said); check(not said and "unsafe" not in P.state(r), "a check that passes says nothing")
+# Codex: its real check decides (which of its checks: test_codex_linux.py), and the 30-minute refusal alarm does not repeat this one
+r, said, real_stops = tmp(), [], CL.hard_stops
+CL.hard_stops = lambda: ["runs as the Codex user"]
+try: got = X.worker(6, [*OPUS, "provider:codex"], ON, said.append, None, None, r, lambda: NOW, HN.starts(), USE)
+finally: CL.hard_stops = real_stops
+check(got["claude"]["provider"] == "claude" and len(said) == 1 and "runs as the Codex user" in said[0], f"Codex goes through the same gate: {got} {said}")
+G = types.SimpleNamespace(RUNS=r, CFG=ON, log_line=said.append, now=lambda: "now", lane_of=lambda l: "pack", fast_ok=lambda l: False)
+P.gated, real_gate = (lambda *a, **k: {}), P.gated
+for at in (60, 1900, 3500): X.refusal_watch(G, [{"number": 8, "labels": ["ready-for-agent", *OPUS]}], said.append, NOW + at, USE)
+P.gated = real_gate
+check(len(said) == 1, f"one alarm for one cause: {said}")
 
 # 4. enabled, no adapter: refused, ONE alarm, never Claude's start
 del HN.ADAPTERS["fake"]
@@ -86,7 +117,7 @@ got, m = go((0, ""), ["provider:codex", *OPUS], only="claude"); check(got["claud
 # the hooks: a launcher that breaks, and a review whose chosen harness has no way to run it yet
 def fake_runner(cfg, **k):
     f = types.SimpleNamespace(CFG=cfg, RUNS=tmp(), said=[], now=lambda: "now", log_line=lambda t: f.said.append(t), log_to=lambda *a: None, tell_orchestrator=lambda t: f.said.append(t), lane_of=lambda l: "pack", fast_ok=lambda l: False,
-                              pending_answer=lambda n: False, find_pr=lambda n: None, set_labels=lambda *a, **k: None, blip_until=lambda e: None, smart_start=lambda m: m)
+                              pending_answer=lambda n: False, find_pr=lambda n: None, set_labels=lambda *a, **k: None, issue_by_number=lambda n: {"body": ""}, blip_until=lambda e: None, smart_start=lambda m: m)
     return f
 def boom(*a): raise FileNotFoundError("no program")
 P.usage_now, real_usage = (lambda *a, **k: USE), P.usage_now
