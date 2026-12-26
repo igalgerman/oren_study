@@ -393,12 +393,17 @@ def isolation(preview, live, env=None, budget=90, step=5):
         elif not took: ok = False; lines.append("FAIL log: the preview did not take its own test log batch (tried %d s)" % budget)
         elif not tok: lines.append("skipped log: no Cloudflare token, the databases were not read")
         else:
-            cfgs = (_cf("/pages/projects/" + env.get("PROD_PROJECT", "oren-game"), tok, env=env).get("result") or {}).get("deployment_configs") or {}
-            db = lambda c: (((cfgs.get(c) or {}).get("d1_databases") or {}).get("DB") or {}).get("id", "")
-            pdb, vdb = db("production"), db("preview")
-            if not pdb or not vdb: ok = False; lines.append("FAIL log: the production or preview database id could not be read")
-            elif _d1_count(env, tok, pdb, sid): ok = False; lines.append("FAIL log: a log batch written on the preview is in the live log")
-            elif not _d1_count(env, tok, vdb, sid): ok = False; lines.append("FAIL log: the preview's test log batch is not in the preview database either (the check proves nothing)")
+            def bound_databases():
+                # As in previewguard, another PR's PATCH can briefly leave the config incomplete.
+                cfgs = (_cf("/pages/projects/" + env.get("PROD_PROJECT", "oren-game"), tok, env=env).get("result") or {}).get("deployment_configs") or {}
+                def db(config):
+                    return (((cfgs.get(config) or {}).get("d1_databases") or {}).get("DB") or {}).get("id", "")
+                prod_db, preview_db = db("production"), db("preview")
+                return (prod_db, preview_db) if prod_db and preview_db else None
+            databases = _retry(bound_databases, budget, step)
+            if not databases: ok = False; lines.append("FAIL log: the production or preview database id could not be read")
+            elif _d1_count(env, tok, databases[0], sid): ok = False; lines.append("FAIL log: a log batch written on the preview is in the live log")
+            elif not _d1_count(env, tok, databases[1], sid): ok = False; lines.append("FAIL log: the preview's test log batch is not in the preview database either (the check proves nothing)")
             else: lines.append("ok log: in the preview database, not in the live log")
     except Exception as e: ok = False; lines.append("FAIL log: check could not run (%s)" % type(e).__name__)
     return ok, lines

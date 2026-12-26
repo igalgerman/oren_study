@@ -178,7 +178,17 @@ process.stdout.write(Buffer.alloc(53334));
   const activeSmall = await smallTargets();
   ok('page: tappable words and the nicest button are at least 44 px high',
     await p.locator('.w').count() > 0 && await p.locator('#best').isVisible() && !activeSmall.length, activeSmall.join(', '));
-  await p.locator('.w').last().click(); const shot = process.env.SHOTS; if (shot) { fs.mkdirSync(shot, { recursive: true }); await p.screenshot({ path: path.join(shot, 'blind-phone.png'), fullPage: true }); await p.setViewportSize({ width: 1366, height: 768 }); await p.screenshot({ path: path.join(shot, 'blind-desktop.png') }); await p.setViewportSize({ width: 390, height: 844 }); }
+  await p.locator('.w').last().click();
+  if (process.env.SHOTS) {
+    const phone = path.join(L.SHOTDIR, 'blind-phone.png');
+    const desktop = path.join(L.SHOTDIR, 'blind-desktop.png');
+    const phoneImage = await L.shot(p, { path: phone, fullPage: true });
+    await p.setViewportSize({ width: 1366, height: 768 });
+    const desktopImage = await L.shot(p, { path: desktop });
+    await p.setViewportSize({ width: 390, height: 844 });
+    ok('SHOTS saves phone and desktop screenshots in tests/.tmp/shots',
+      fs.readFileSync(phone).equals(phoneImage) && fs.readFileSync(desktop).equals(desktopImage));
+  }
   env.SAVES.put = (f => async (k, v) => { if (env.full) throw new Error('limit'); return f(k, v); })(env.SAVES.put); env.full = true; await p.locator('#nx').click(); await p.waitForFunction(() => /לא נשמר/.test(document.getElementById('er').textContent)); ok('page: marks that were not saved stay on the screen and the page says so', /משפט 1 מתוך 40/.test(await p.innerText('#m')) && await p.locator('.w.on').count() === 1);
   env.full = false; await p.locator('#nx').click(); await p.waitForFunction(() => /משפט 2 מתוך 40/.test(document.getElementById('m').innerText));
   const key = { headers: { 'x-admin-key': 'sekret' } }, R1 = await (await get('/results', key)).json(), last = D.s[0].t.split(' ').length - 1;
