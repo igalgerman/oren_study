@@ -48,3 +48,4 @@ resetsync
 blindtest
 sfx
 math6129
+voicecheck
