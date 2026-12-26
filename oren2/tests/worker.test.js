@@ -465,6 +465,18 @@ const path = require('path');
     ok('#3733 no database (a preview) = still redirects and answers', (await loc('/console', { ...env })) === '302 ' + NEW + '/console' && (await h('/api/console/now', {}, { ...env })).status === 410);
     ok('#3733 a failing database never breaks the answer', (await h('/api/console/now', {}, { ...env, DB: { prepare: () => { throw new Error('d1 down'); } } })).status === 410); }
   globalThis.fetch = realFetch;
+  // #6052 the listening page when the voice routes ask for the parent key: one short Hebrew line, never a bare error object
+  { const fs = require('fs'), os = require('os'), src = fs.readFileSync(path.join(L.ROOT, 'cf', 'dist', '_worker.js'), 'utf8'), at = 'async function tts(req,env,u){';
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'w6052-')), file = path.join(dir, 'w.mjs');   // the built worker with its voice routes closed
+    fs.writeFileSync(file, src.replace(at, at + "if(req.headers.get('x-admin-key')!=='sekret')return J({error:'unauthorized'},401);"));
+    const shut = await import(require('url').pathToFileURL(file).href), e = { ...env, GOOGLE_TTS_KEY: 'k' }, g = (w, u, o) => w.default.fetch(new Request('https://oren.test' + u, o), e);
+    const r = await g(shut, '/api/tts/listen'), t = await r.text(), body = t.replace(/<title>.*?<\/title>|<style>.*?<\/style>|<[^>]+>/g, '').trim();
+    ok('#6052 listening page without the key: one short Hebrew line how to open it, still 401', src.split(at).length === 2 && r.status === 401 && /text\/html/.test(r.headers.get('content-type')) && r.headers.get('cache-control') === 'no-store' && /מפתח ההורה/.test(body) && body.includes('?key=') && body.length < 100 && !/error|unauthorized|\n/.test(body), r.status + ' ' + body);
+    ok('#6052 with the key the page opens', /טוען/.test(await (await g(shut, '/api/tts/listen', { headers: { 'x-admin-key': 'sekret' } })).text()));
+    const d = await g(shut, '/api/tts/listen/data'), q = await g(shut, '/api/tts/listen', { method: 'POST', body: '{}' });
+    ok('#6052 the other routes keep their json answer', d.status === 401 && (await d.json()).error === 'unauthorized' && q.status === 401 && (await q.json()).error === 'unauthorized');
+    const now = await g(m, '/api/tts/listen'), nt = await now.text();   // the worker as it is: the page (open) or the line (closed), never an error object
+    ok('#6052 the built worker answers the listening page with a Hebrew page', /text\/html/.test(now.headers.get('content-type')) && (now.status === 200 ? /טוען/ : /מפתח ההורה/).test(nt), now.status); }
   // #1727 the parent's lock-request push: subscribe / unsubscribe / ask / pending (KV only; no VAPID secrets = nothing is sent)
   { const fam = 'f1'.repeat(16), ep = 'https://fcm.googleapis.com/fcm/send/abcdef123456', post = (p, b) => f('/api/pp/' + fam + '/' + p, { method: 'POST', body: JSON.stringify(b) });
     ok('#1727 key: null while the VAPID secrets are not set', (await (await f('/api/pp/key')).json()).key === null);
