@@ -165,6 +165,14 @@ def _harden():
                    state=RUNS / "harden_watch.json", now=NOW) == 0
     assert sent == [], sent
 
+def _selfcheck():
+    """#5520: the server self-check's memory (told problems) keeps a told low disk quiet in the old shape."""
+    sys.path.insert(0, str(HERE.parent / "move")); C = m("selfcheck"); sent = []
+    root = RUNS / "server"; (root / "etc/factory-harden").mkdir(parents=True, exist_ok=True)
+    C.tick(lambda rule, subject, text: sent.append(subject) or "told", run=lambda a: (127, ""), root=root, runs=RUNS, now=NOW, free_gb=lambda: 8.0)
+    assert "disk" not in sent, sent
+
+
 def _worker_place(check):
     """#5325: where a worker runs, who ordered it, and the last look at its tab."""
     def run(): assert check(m("worker_place"), lambda me: {"this_machine": me, "machines": {"pc": {}, "server": {}}})
@@ -328,6 +336,7 @@ STATE_FILES = {
     "three_repos.json": _three,
     "alive.json": _alive,                                                     # #5336 (written by tools/move/alive.py)
     "harden_watch.json": _harden,                                             # #5335 (written by tools/move/harden.py)
+    "selfcheck.json": _selfcheck,                                             # #5520 (written by tools/move/selfcheck.py)
     "deploy_go.json": lambda: m("three_repos").deploy_go_line(),   # #3364 (written by tools/split/go_line.py)
     "main_idle.json": _main_idle,
     "gap_check.json": lambda: (m("gap_check").governor_cap(RUNS, NOW), m("gap_check").apply_cap({"lanes": 3}, RUNS, NOW), m("gap_check").status(RUNS, NOW)),     # #3731

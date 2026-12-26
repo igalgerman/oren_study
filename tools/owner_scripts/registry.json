@@ -656,6 +656,16 @@
    "note": "standing tool for a server move: gives the other machine this one's Claude permission mode and rules, phone push and user instructions (backup, --check, --undo); not run by agents"
   },
   {
+   "id": "5520",
+   "file": "5520_cloud_clock.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "added": "2026-12-24T12:00:00Z",
+   "note": "#5520: a free Cloudflare cron Worker calls the silent-machine alarm every 5 min; needs the token permission Workers Scripts: Edit; --check changes nothing; --undo removes it"
+  },
+  {
    "id": "5273",
    "file": "5273_blocked_by_wording.py",
    "status": "pending",

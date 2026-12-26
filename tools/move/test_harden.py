@@ -7,7 +7,7 @@ from pathlib import Path
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / "runner"))
-import harden as H, link
+import harden as H, freeze, link
 
 BLOB = b"the owner's public key"
 KEY = f"ssh-ed25519 {base64.b64encode(BLOB).decode()} owner@pc"
@@ -169,6 +169,44 @@ with contextlib.redirect_stderr(io.StringIO()): assert H.main(["--chek"], run=s.
 with contextlib.redirect_stderr(io.StringIO()): assert H.main(["--check", "--watch"], run=s.run, root=s.root, euid=0) == 2
 assert s.changes == []
 
+# ---------- #5520: the weekly re-check ----------
+s = Server(); s.harden()
+assert s.files()["etc/factory-harden/open_ports"] == "2222\n"
+lib = "usr/local/lib/factory-harden/harden.py"
+assert s.files()[lib] == (HERE / "harden.py").read_text(encoding="utf-8"), "root runs its own copy, never the checkout"
+weekly = s.files()["etc/cron.d/factory-drift-check"]
+assert f" root /usr/bin/python3 -I /{lib} --drift --user factory --tools " in weekly and "PATH=" in weekly, weekly
+def drift(s):
+    out = s.harden("--drift", "--tools", str(HERE)); assert out == "", out
+    return s.files()["etc/factory-harden/drift"]
+before = s.files(); done = list(s.changes)
+assert drift(s) == "nothing to change\n" and s.changes == done
+assert {k: v for k, v in s.files().items() if not k.endswith("/drift")} == before, "the re-check changes nothing but its report"
+s.active = False; s.rules.append("8080/tcp")
+s.put("home/factory/.ssh/authorized_keys", KEY + "\nssh-ed25519 " + base64.b64encode(b"other").decode() + "\n")
+report = drift(s)
+assert "WOULD ufw: on" in report and "WOULD expected open ports" in report and "NOTE unexpected SSH key" in report, report
+assert s.changes == done
+# root's keys are watched too (#5612: root gets in by key)
+s = Server(); s.harden()
+s.put("root/.ssh/authorized_keys", ROOT_KEY + "\nssh-ed25519 " + base64.b64encode(b"new root key").decode() + "\n")
+assert "NOTE unexpected SSH key in authorized_keys of root" in drift(s)
+s = Server(); s.harden(); s.included = False
+assert "FAILED" in drift(s)
+# the copy runs by itself: no other file of the checkout is needed to import it
+import subprocess, shutil
+alone = Path(tempfile.mkdtemp()) / "harden.py"; shutil.copy(HERE / "harden.py", alone)
+p = subprocess.run([sys.executable, "-I", str(alone), "--help"], capture_output=True, text=True); assert p.returncode == 0, p.stderr
+
+# every form of an older allow rule gives its ports
+s = Server(); s.rules = ["'Nginx Full'", "6000:6007/tcp", "from 10.0.0.0/8 to any port 5432 proto tcp", "80/tcp comment 'web'", "from 10.0.0.9"]
+base = s.run
+s.run = lambda a: (0, "Profile: Nginx Full\n\nPorts:\n  80,443/tcp\n") if a[:3] == ["ufw", "app", "info"] else base(a)
+s.harden()
+got = s.files()["etc/factory-harden/open_ports"].splitlines()
+assert [l for l in got if not l.startswith("#")] == ["2222", "80", "443", "6000:6007", "5432"], got
+assert "# ufw allow from 10.0.0.9" in got, got
+
 # ---------- the login watch ----------
 def accepted(t, user="factory", ip="10.0.0.1", method="publickey", fp=FP):
     key = f": ED25519 {fp}" if fp else ""
@@ -282,7 +320,7 @@ assert len(pc_copies()) == 1
 pc_copies()[0].unlink()
 assert H.send(tries[0], cfg=server_cfg, runs=runs, phone=no, card=no) is False and pc_copies() == []
 # moved back to the PC: the stored line counts again
-H.freeze.set_moved(runs, "pc")
+freeze.set_moved(runs, "pc")
 assert H.send("w", cfg=server_cfg, runs=runs, phone=no, card=no) is True
 
 # ---------- #5652: the admin (sudo) user's login is expected ----------
