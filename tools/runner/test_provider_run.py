@@ -213,10 +213,8 @@ f = jfake(); P.note_record(9, "worker", {"provider": "codex"}, f.RUNS); none("Co
 f = jfake(); P.note_record(9, "worker", {"provider": "codex"}, f.RUNS); P.note_record(9, "worker", {"provider": "claude"}, f.RUNS); none("Codex wrote a part of the PR", f)
 f = jfake(); X.begin_extra(4, f.RUNS); none("Codex works on a task", f)
 f = jfake(); P.note_block("codex", "local", "limit", "x", f.RUNS); none("Codex is blocked", f)
-import review_claim
-f = jfake(); review_claim.claim(f.RUNS, 77, HEAD6, "gap"); none("another review of this head runs", f)
 for out, blocks in (((1, "RESULT: LIMIT stopped: the plan week reached 60%"), True), ((1, "RESULT: FAILED not posted: no READ line that says diff, issue and gate were read"), False), ((1, "RESULT: FAILED another Codex run is going: one at a time"), False), ((None, ""), True)):
-    f = jfake(say=out); check(X.review(f, 9, 77, HEAD6, "", MED, JR.append) is None and len(runs6()) == 1 and not f.VIA and bool(P.state(f.RUNS).get("blocks")) == blocks and review_claim.claim(f.RUNS, 77, HEAD6, "someone"), f"{out}: Claude reviews, the head is free again, the provider is blocked only for its own fault: {JR}")
+    f = jfake(say=out); check(X.review(f, 9, 77, HEAD6, "", MED, JR.append) is None and len(runs6()) == 1 and not f.VIA and bool(P.state(f.RUNS).get("blocks")) == blocks, f"{out}: Claude reviews, the provider is blocked only for its own fault: {JR}")
 f = jfake(text="SCENARIO 1: a -> pass\nTEST: PASS\n"); got = X.test(f, 9, 77, "T2")
 check(got[1] == "TEST: PASS" and runs6()[0][:6] == ("test", 77, 9, HEAD6, "gpt-6.2-sol", "medium") and f.waits and not f._tester_file(9).exists(), f"Codex tests the PR's head, and the no-progress alarm sees it: {JR}")
 check(P.record(9, f.RUNS)["tester"]["provider"] == "codex" and X.test_fields(9, "sonnet") == {"tester_model": "gpt-6.2-sol", "via": "codex"} and X.test_fields(9, "sonnet") == {"tester_model": "sonnet"}, "one stats line with its real model, then Claude's again")
@@ -227,7 +225,7 @@ f = jfake(C); check(X.test(f, 9, 77, "T2") is None and not runs6(), "switched of
 X.codex_judge = real_judge
 # the runner really asks: both places where a review PASS goes to a tester, and the review round
 src = (HERE / "runner.py").read_text(encoding="utf-8")
-check(src.count('__import__("provider_run").test(sys.modules[__name__], n, pr, lv) or remote_tester(') == 2 and src.count('__import__("provider_run").review(sys.modules[__name__], n, pr, reviewed["sha"]') == 1, "runner.py calls them")
+check(src.count('__import__("provider_run").test(sys.modules[__name__], n, pr, lv) or remote_tester(') == 2 and src.count('elif tk[0] == "go" and (cx := __import__("provider_run").review(sys.modules[__name__], n, pr, reviewed["sha"]') == 1, "runner.py calls them; a review only while this run holds the claim of the diff")
 P.usage_now = real_usage; X.RUN.update(real_run)
 
 # #5113: a pick that run_pass refuses holds no extra slot (the real run_pass; GitHub, the governor and the start are fakes)

@@ -386,15 +386,11 @@ def test_ask(R, n, pr, level):
             "If the browser or the preview did not work, write no TEST line and say why.")
 
 def review(R, n, pr, sha, round1, plan, log):
-    """One review round -> (comment, VERDICT line, the plan it really ran with) or None. One review start per head (#3494): while it runs no other start reviews this head."""
-    import remote, review_claim
-    who = f"run-{n}"
+    """One review round -> (comment, VERDICT line, the plan it really ran with) or None. The runner holds the review claim of this diff (review_start, #5578) before it asks, and keeps it when Claude goes on."""
+    import remote
     try:
-        if not P.routed(R.CFG, "reviewer") or not review_claim.claim(R.RUNS, pr, sha, who): return None
-        got = None
-        try: got = R.staged_call("review", n, _judge, R, n, "review", pr, sha, plan["model"], plan["effort"], review_ask(R, n, pr, round1, plan), log)
-        finally:
-            if not got: review_claim.release(R.RUNS, pr, sha, who)
+        if not P.routed(R.CFG, "reviewer"): return None
+        got = R.staged_call("review", n, _judge, R, n, "review", pr, sha, plan["model"], plan["effort"], review_ask(R, n, pr, round1, plan), log)
         if not got: return None
         R.VIA[n] = "codex"
         return got[0], remote.verdict_from([got[0]])[0], {**plan, **got[1]}
