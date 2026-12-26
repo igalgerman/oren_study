@@ -6086,7 +6086,7 @@ function plant(back){let day=1,stage=0,water=false,sun=true;O.setScreen('sTal','
   const draw=()=>{const st=['🌰','🌱','🌿','🪴','🌷'][stage];view.innerHTML=`<div class="sky ${sun?'sunny':'dark'}">${sun?X.sun:X.cloud}</div><div class="pot"><span class="pl s${stage}">${st}</span><div class="soil ${water?'wet':''}"></div></div><div class="day">יוֹם ${day}</div>`;
     info.innerHTML=stage>=4?'הַצֶּמַח פָּרַח! 🌷':water?'הָאֲדָמָה רְטֻבָּה':'הָאֲדָמָה יְבֵשָׁה';sb.classList.toggle('plain',!sun);};
   wb.onclick=()=>{water=true;sfx.pop(2);draw();};sb.onclick=()=>{sun=!sun;sfx.pop(3);draw();};
-  nb2.onclick=()=>{day++;if(water&&sun){stage=Math.min(4,stage+1);sfx.ok(stage);}else{sfx.no();info.innerHTML=!water?'הַצֶּמַח צָמֵא! צָרִיךְ מַיִם.':'בְּלִי שֶׁמֶשׁ הַצֶּמַח לֹא גָּדֵל.';}water=false;draw();if(!water&&!(stage>=4))setTimeout(()=>{if(stage<4)info.innerHTML=info.innerHTML;},0);
+  nb2.onclick=()=>{day++;let why='';if(water&&sun){stage=Math.min(4,stage+1);sfx.ok(stage);}else{sfx.no();why=!water?'הַצֶּמַח צָמֵא! צָרִיךְ מַיִם.':'בְּלִי שֶׁמֶשׁ הַצֶּמַח לֹא גָּדֵל.';}water=false;draw();if(why)info.innerHTML=why;/* #6117 after draw(), which writes the soil line */
     if(stage>=4){nb2.disabled=true;T.stay(view,()=>{const Q=Q_PLANT;
       quiz({id:'sci-plant',title:'מָה צָרִיךְ צֶמַח?',bg:'forest',back,n:3,gen:i=>{const [q,a,ds]=Q[i];const opts=shuffle([a,...ds]);return {pr:`<div class="sent">${q}</div>`,opts,ans:opts.indexOf(a),cls:'tx',key:q};}});},D(1400));}};
   draw();window.__plant={water:()=>wb.click(),next:()=>nb2.click(),get stage(){return stage;}};}
@@ -6933,11 +6933,11 @@ function voiceTab(box){const st=SET();const g=(window.__gv||{}).ok;
     if(!c){box2.appendChild(h('div','pnote','עוד לא הושמע קול במכשיר הזה. מקישים על ▶ ואז חוזרים לכאן.'));return;}
     box2.appendChild(h('div','pnote','מה לא נשמע טוב? מקישים על המילה (או המילים):'));const picked=new Set(),line=h('div','vsample');
     c.t.split(/([\u0590-\u05FFA-Za-z]+)/).forEach(x=>{if(/^[\u0590-\u05FFA-Za-z]+$/.test(x)){const w=h('button','pchip vword',x);w.onclick=()=>{picked.has(x)?picked.delete(x):picked.add(x);w.classList.toggle('on');};line.appendChild(w);}else if(x)line.appendChild(document.createTextNode(x));});
-    box2.appendChild(line);const send=h('button','bigbtn sm','✓ <span>שליחה</span>');
+    box2.appendChild(line);const send=h('button','bigbtn sm','✓ <span>שליחה</span>'),fail=h('div','pnote','לא הצלחנו לשלוח. אפשר לנסות שוב.');fail.hidden=true;/* #6117 the form stays when sending fails */
     /* #1000 the parent's own words are shown here as they are, and become ▫ only in what is sent */
-    send.onclick=()=>{const sc=x=>O.ownScrub?O.ownScrub(x):x;const m=[{t:sc(c.t),v:c.v,r:c.r,ok:false,w:[...picked].map(sc)}];send.disabled=true;
-      fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{box2.innerHTML='';box2.appendChild(h('div','pnote',r.ok?'נשלח, תודה. הקול יתוקן בבדיקה הבאה, ואת האיות הנכון בוחרים בדף ההאזנה.':'לא הצלחנו לשלוח. אפשר לנסות שוב.'));}).catch(()=>{send.disabled=false;});};
-    box2.appendChild(send);};
+    send.onclick=()=>{const sc=x=>O.ownScrub?O.ownScrub(x):x;const m=[{t:sc(c.t),v:c.v,r:c.r,ok:false,w:[...picked].map(sc)}];send.disabled=true;fail.hidden=true;
+      fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{if(!r.ok)throw 0;box2.innerHTML='';box2.appendChild(h('div','pnote','נשלח, תודה. הקול יתוקן בבדיקה הבאה, ואת האיות הנכון בוחרים בדף ההאזנה.'));}).catch(()=>{send.disabled=false;fail.hidden=false;});};
+    box2.append(send,fail);};
   vc.appendChild(h('div','btnrow')).appendChild(bad);}
   /* the explanations wait behind "עזרה" (G8) */
   const help=document.createElement('details');help.className='pdet';help.innerHTML='<summary>❓ עזרה</summary>';const hin=h('div','pdin');help.appendChild(hin);T.keepOpen(help,'vhelp');vc.appendChild(help);
