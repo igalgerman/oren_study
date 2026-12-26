@@ -67,7 +67,7 @@ Run `to` from a plain terminal on the machine that runs the factory now, and `ba
 - It waits up to 3 hours for running work to end (`--wait-min`). If a step fails, the factory runs again where it was.
 - While the factory is away, nothing starts it here, also after a restart (the mark `tools/runner/.runs/moved_away.json`).
 - If the other machine does not answer, `back` starts nothing. Switch that machine off first, then `back --target-is-off`: work goes on with the state from before the move, and that machine must stay off.
-- Not copied, and said by the move and its `--check`: a `[role_routing]` of the machine's own `config.local.toml`.
+- Not copied, and said by the move and its `--check`: a `[role_routing]` of the machine's own `config.local.toml`. Not copied either: the owner's `/etc/factory-routing.toml` (#6177); the owner sets it there with `6177_role_switch.py`.
 - Copied: the allow list in `tools/move/switch.py`, and from outside the checkout: private role notes and reports under `~/.oren/`, Claude memory of the work folder, the work folder's `*.md` notes and the reports folder. These are only added to: a newer file replaces an older one, nothing is deleted. Play data, secrets, keys and transcripts stay, and so do uncommitted changes in work folders. What a copy replaced is kept once, in `.runs/before_move`.
 - While it is away, the PC's board and lanes pane show the other machine. What stays on the PC, what does not work yet and the first-day checklist: `docs/agents/two-machines.md`.
 

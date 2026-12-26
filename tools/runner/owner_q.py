@@ -1867,6 +1867,8 @@ def main(argv):
         rows = [f"{q['key']}  {q['window']}  {q['text']}  {q['url']}" for q in qs] + [f"{k}  answered, record queued (the App posts it when it can write)" for k in sorted(queued_keys())]   # #897
         print("\n".join(rows) or "no open questions"); return 0
     if len(argv) in (2, 3) and argv[0] == "answered":
+        import codex_role, role_switch
+        if (me := os.environ.get("OREN_ROLE")) and codex_role.on_codex(me, R.RUNS): print(f"refused: {role_switch.NO_ANSWER}"); return 2
         ok = mark_answered(argv[1], argv[2] if len(argv) == 3 else "")
         print("marked answered" if ok else "could not mark now (no App token or gh failed): queued, the watchdog posts it as the App"); return 0 if ok else 1
     if argv[:1] == ["notgate"]:                              # #3607: owner_q.py notgate KEY "reason"
