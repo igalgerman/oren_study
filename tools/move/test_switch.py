@@ -464,7 +464,7 @@ STAYS = {
     "keys and the owner's switches in the private folder: put there by him": "console.json console_key_store.json vapid_backup.json answerer_profile.json relay_owner_order_pending.json relay_owner_order_verified.json",
     "the owner scripts' and one-time tools' records and backups": """3381.json 5699_undo.json 3319_signin_after_update.json 3732_console_login.json counts.json factory-codex-setup.json firebase.json gate_refused.json
         gate_refused_hash.json manifest.json map.json names.json note.json owner_run_alarm.json owner_run_state.json privacy_cleanup_plan.json rename_backup.json state-before.json undone.json wait.json""",
-    "not state: a file of the repo, of Claude Code, or a name in a text": """.meta.json cases.json reviewer_eval_cases.json bench_issues.json d1_budget.json owner_apply_allow.json owner_notice_seed.json owner_todo_seed.json parent_actions.json
+    "not state: a file of the repo, of Claude Code, or a name in a text": """.meta.json package.json cases.json reviewer_eval_cases.json bench_issues.json d1_budget.json owner_apply_allow.json owner_notice_seed.json owner_todo_seed.json parent_actions.json
         registry.json settings.json settings.local.json slack_allow.json step_budget.json task_watch.json tiers.json trials.json universe.json""",
 }
 import fnmatch, re

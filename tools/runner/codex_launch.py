@@ -177,7 +177,7 @@ def linux_checks(cfg, system):
     return [*out, install_rules(cfg, system)]
 
 # #6174 what a tester run needs beside a worker's things. The owner script 5755 installs Playwright and its Chromium in this folder (root's, readable by all)
-BROWSER_DIR = "/opt/codex-browser"
+BROWSER_DIR = localcfg.load()["codex_browser_dir"]
 NET = "sandbox_workspace_write.network_access=true"      # the tester's sandbox only: it serves and plays the PR's local preview (#6163)
 BROWSER_ENV = {"NODE_PATH": f"{BROWSER_DIR}/node_modules", "PLAYWRIGHT_BROWSERS_PATH": f"{BROWSER_DIR}/browsers"}
 # the preview a tester plays is its own local server (local_preview.js: http on localhost + node:sqlite), so the check serves and opens a page the same way
