@@ -407,7 +407,7 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
         window.TAL.ACT[id].run(() => {});
       }, id);
       if (game === 'tap') {
-        for (let k = 0; k < 2; k++) {
+        for (let k = 0; k < 3; k++) {
           await p.clock.runFor(50);
           await p.evaluate(() => {
             const q = window.__quiz;

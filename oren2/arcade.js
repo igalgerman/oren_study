@@ -36,6 +36,7 @@ function leaveRound(why,keep){if(!AT)return;const a=AT;if(!a.left&&O.track)O.tra
 function stopRound(why){
   if(!AT)return;
   const box=AT.box;
+  // Normal completion clears the round without logging a departure.
   if(why)leaveRound(why);else AT=null;
   if(cur)cur.stop();
   cur=null;
