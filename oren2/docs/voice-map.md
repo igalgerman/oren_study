@@ -102,9 +102,9 @@ For each sentence the queue picks ONE voice, in this order:
 
 ## 4. Audio files and fetches around the voice
 
-- `cf/public/sw.js` (website service worker): `/api/tts/status` network first (`cf/public/sw.js:55`), `/api/tts?…` audio
-  from the saved copy first (`cf/public/sw.js:56`), prefetch of the sentence list `/api/tts/list` (`cf/public/sw.js:70`),
-  status saved at install (`cf/public/sw.js:13`). This is how the Google voice keeps working offline.
+- `cf/public/sw.js` (website service worker): `/api/tts/status` network first (`cf/public/sw.js:58`), `/api/tts?…` audio
+  from the saved copy first (`cf/public/sw.js:59`), prefetch of the sentence list `/api/tts/list` (`cf/public/sw.js:74`),
+  status saved at install (`cf/public/sw.js:15`). This is how the Google voice keeps working offline.
 - Voice stats: `voiceLog` / `voiceFlush` `index.html:1628-1631` send counts to `/api/tts/stats` (no audio).
 - Server (Cloudflare worker, built by `cf/tools/make_worker.py`): `tts()` `cf/tools/make_worker.py:284`, Google synth
   `cf/tools/make_worker.py:467`; the parent listen page plays `/api/tts?…` and `/api/tts/try` (`cf/tools/make_worker.py:32-33`).
@@ -114,5 +114,5 @@ For each sentence the queue picks ONE voice, in this order:
 
 ## 5. Not speech
 
-- Sound effects and music: Web Audio (`AudioContext`) `index.html:1494` (`audio()`), `index.html:1559` (`renderAudio`); Six feedback sounds (`sfx.ok`, `no`, `pop`, `yes`, `star`, `win`) are files in `cf/public/sfx/` on the website, with the tones as the fallback (#5766).
+- Sound effects and music: Web Audio (`AudioContext`) `index.html:1494` (`audio()`), `index.html:1559` (`renderAudio`); Six feedback sounds (`sfx.ok`, `no`, `pop`, `yes`, `star`, `win`) are files in `cf/public/sfx/` on the website, with the tones as the fallback (#5766). Music and background: three loops and seven background sounds in the same folder; the parent can pick the quieter generated music instead, which is also the fallback (#5767).
   `duck()` `index.html:1558` lowers the music while a voice speaks.

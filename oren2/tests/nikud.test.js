@@ -106,6 +106,9 @@ const menus = async (p, start) => { const blds = await p.evaluate(() => { window
   ok('self-check: a bare sentence is a guessed one; one bare letter, a number with no words and a bug value too', ['בוא נשחק', 'הַיּוֹם ו', 'יֵשׁ 3000000 כַּדּוּרִים', 'הַמּוֹן undefined'].every(s => NK.guessed(s, list)));
   ok('self-check #5765: a number and a Latin word have a spoken form; a digit or a Latin letter left in a Hebrew clip is found', !NK.guessed('יֵשׁ 3 כַּדּוּרִים', list) && !NK.guessed('זֶה Minecraft', list)
     && NK.unspoken('יש 3 כדורים') && NK.unspoken('זה Minecraft') && !NK.unspoken('יש שלושה כדורים'));
+  ok('self-check: a letter said by its name passes, the same letter as a loose word does not (#5800)',
+    ['ב', 'אוֹ מ', 'כְּתֹב מִלָּה בְּ-ב.', 'אֶת הָאוֹת מ חָמֵשׁ', 'יֵשׁ ם סוֹפִית', 'ס״מ', 'ט״וּ בִּשְׁבָט', 'גִּ׳ינְגִ׳י'].every(s => !NK.guessed(s, list))
+    && ['הַיּוֹם ב', 'יֵשׁ ב-', 'כַּמָּה יֵשׁ ל שָׁבוּעוֹת', 'ד״ש'].every(s => NK.guessed(s, list)));
   ok('self-check: full nikud and a word-list entry pass', !NK.guessed('בּוֹא נְשַׂחֵק!', list) && !NK.guessed('\u2062אַתָּה\u2062 כפול', list));
 
   // #6051 an entry covers a bare word only where it changes what the voice gets
@@ -200,6 +203,7 @@ const menus = async (p, start) => { const blds = await p.evaluate(() => { window
   const base = new Set(fs.existsSync(BASE) ? fs.readFileSync(BASE, 'utf8').split('\n').filter(Boolean) : []);
   const fresh = found.filter(x => !base.has(x)), fixed = [...base].filter(x => !found.includes(x));
   ok(`no new sentence the voice has to guess (${found.length} known)`, !fresh.length, `${fresh.length} without full nikud or a voice-words.json entry:\n  ` + fresh.join('\n  '));
+  ok('the baseline is empty: every sentence has full nikud or a voice-words.json entry (#5800)', !base.size, `${base.size}:\n  ` + [...base].slice(0, 40).join('\n  '));
   ok('no baseline line that no longer fails (remove it from tests/nikud-baseline.txt)', !fixed.length, `${fixed.length}:\n  ` + fixed.join('\n  '));
   L.finish('nikud', res);
 })();

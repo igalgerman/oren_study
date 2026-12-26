@@ -2,8 +2,12 @@
 and `python3 tools/runner/governor.py log --last 2h` prints them in plain words (the inspector reads this; no GraphQL, no gh).
 Pure formatting; file IO only in write()/read(). Never raises into the runner. Owner knobs (config.toml, owner override, all documented in docs/governor.md):
 governor_floor, governor_ceiling, usage_pace_daily (target). A manual cap (override.json) always has an expiry (until / until_reset / until_merged)."""
+from __future__ import annotations
 import json, os, re, sys, time
 from pathlib import Path
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from shapes import GovernorState
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
@@ -64,7 +68,7 @@ def _cap(ov, now):
     else: exp = "NO EXPIRY (a cap must have one)"
     return name, exp
 
-def entry(gv, now, running=None, override=None, why_diff=None, burn=None, express_lanes=0):
+def entry(gv: GovernorState, now, running=None, override=None, why_diff=None, burn=None, express_lanes=0):
     """pure: the governor decision dict `gv` -> one log record. running = {"labels": [...], "types": {"new": n, "review": n, "fix": n, "express": n}}."""
     running = running or {}
     types = {k: int((running.get("types") or {}).get(k, 0)) for k in ("new", "review", "fix", "express")}
@@ -104,7 +108,7 @@ def write(rec, runs=None):
         f.write_text("\n".join(lines) + "\n", encoding="utf-8")
     except Exception: pass
 
-def log_decision(gv, now, running=None, override=None, runs=None, burn=None, express_lanes=0, note=""):
+def log_decision(gv: GovernorState, now, running=None, override=None, runs=None, burn=None, express_lanes=0, note=""):
     """the runner's hook: the tick line, and a separate change line when the allowed lanes differ from the LAST LOGGED allowed
     (not from governor.json lanes: a stop has allowed 0 while lanes stay, which wrote a false change every pass)."""
     rec = entry(gv, now, running, override, burn=burn, express_lanes=express_lanes)
@@ -179,7 +183,7 @@ def hourly(now, runs=None):
     except (OSError, ValueError): pass
     return f"lanes {r['running']} running, {r['allowed']} allowed: {r['why_diff']}" + proj
 
-def obeyed(ov, cfg=None, gv=None):
+def obeyed(ov, cfg=None, gv: GovernorState | None = None) -> bool:
     """#2873: does the governor pass act on this override.json? Under automatic lanes only a bounded `governor.py cap` counts, except when the
     pass fell back from the automatic count and did apply it (the decision `gv` then carries `override`)."""
     if not isinstance(ov, dict) or ov.get("mode") in (None, "normal") or (gv or {}).get("override"): return True
