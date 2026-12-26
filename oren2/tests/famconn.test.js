@@ -71,8 +71,7 @@ const show = p => p.evaluate(() => { Object.defineProperty(document, 'visibility
   { const { DatabaseSync } = require('node:sqlite'), db = new DatabaseSync(':memory:'), W = await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href);
     const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = db.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: db.prepare(sql).all(...a) }; }, async first() { return db.prepare(sql).get(...a) || null; } }; };
     const TOK = 'tok-' + 'x'.repeat(40), env = { MCP_TOKEN: TOK, SAVES: { get: async () => null, put: async () => {}, list: async () => ({ keys: [] }) }, DB: { prepare: st, exec: async q => { db.exec(q); } } };
-    // OLD, a day ago: the page's clock starts at 10:00 (mute.js), so after 10:00 a family copy from just now was newer than his play
-    const n0 = Date.now(), OLD = n0 - 864e5, puts6 = []; let pause = null, armed = false;
+    const n0 = Date.now(), puts6 = []; let pause = null, armed = false;
     const call = (u, o) => W.default.fetch(new Request(u, o), env), cur = async () => (await call('http://localhost/api/save/' + FIX)).json();
     const s6 = http.createServer((q, r) => { const c = []; q.on('data', x => c.push(x)); q.on('end', async () => { const base = 'http://' + q.headers.host;
       if (!q.url.startsWith('/api/')) { const f = path.join(PUB, q.url === '/' ? 'index.html' : q.url.split('?')[0]); if (fs.existsSync(f)) return r.end(fs.readFileSync(f)); r.writeHead(404); return r.end(); }
@@ -82,7 +81,7 @@ const show = p => p.evaluate(() => { Object.defineProperty(document, 'visibility
       const a = await call(base + q.url, { method: q.method, headers: q.headers, body: q.method === 'PUT' ? Buffer.concat(c) : undefined }); if (q.method === 'PUT') puts6.push(a.status);
       r.writeHead(a.status, Object.fromEntries(a.headers)); r.end(Buffer.from(await a.arrayBuffer())); }); }).listen(0);
     const B6 = 'http://localhost:' + s6.address().port;
-    await call(B6 + '/api/save/' + FIX, { method: 'PUT', headers: { origin: B6 }, body: JSON.stringify({ v: 4, gems: 400, t: OLD, setT: OLD, set: { lim: { daily: 45, bed: 0, today: null } }, ft: { gems: OLD } }) });
+    await call(B6 + '/api/save/' + FIX, { method: 'PUT', headers: { origin: B6 }, body: JSON.stringify({ v: 4, gems: 400, t: 1000, setT: 1000, set: { lim: { daily: 45, bed: 0, today: null } }, ft: { gems: 1000 } }) });   // #6219 a fixed old time, never node's now: the page's clock starts at 10:00 (mute.js), so a real-time stamp is newer than his play later in the day
     const P = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage(); P.on('pageerror', e => errs.push('P ' + e.message));
     await P.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.__famVerify = 1e9; window.__famRetry = 200; });
     await P.goto(B6 + '/'); await P.waitForFunction(() => window.OREN && window.OREN.family && window.OREN.save.gems === 400, null, { timeout: 20000 }).catch(() => {}); await sleep(2500);
