@@ -1,6 +1,8 @@
 """#1773 credit lane watch: two unread live reviews in a row = ONE alarm, ok resets, 24 h silence note, no model call. Run: python3 tools/runner/test_credit_watch.py"""
 import os, tempfile, json; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-cw-"); os.environ["OREN_TEST"] = "1"
 from pathlib import Path
+from datetime import date, datetime
+_key = Path(tempfile.mkdtemp(prefix="cw-key-")) / "anthropic_key"; _key.write_text("sk-ant-test", encoding="utf-8"); os.environ["OREN_API_KEY_FILE"] = str(_key)
 import credit_watch as W
 
 T0 = 1_800_000_000; H = 3600
@@ -113,3 +115,28 @@ k = F(); k.add(T0, "ok", cost_usd=1.0); CR.save_state({"stop_sent": "limit", "li
 k.go(T0 + 1); assert k.go(T0 + 30 * H, reviewed=3, behind=True) == [] and not k.sent, k.sent
 CR.save_state({}, k.runs); assert k.go(T0 + 31 * H, reviewed=3, behind=True), "quiet only while the stop is open"
 print("credit_watch ok")
+
+# #5699 the lane is OFF on this machine, the ledger has spend in the last 30 days and a new cycle started: ONE alarm per cycle, with the owner's one command
+def at(d): return datetime.combine(d, datetime.min.time()).timestamp() + 12 * H
+OFF = {"credit_review": {"enabled": False, "autoreload_off_confirmed": False, "credit_day": 29, "credit_monthly_usd": 200}}
+x = F(OFF); x.add(at(date(2026, 12, 12)), "ok", cost_usd=1.0)
+assert x.go(at(date(2026, 12, 30))) == ["missing"] and len(x.sent) == 1 and "OFF" in x.sent[0] and "--cmd 5699" in x.sent[0], x.sent
+assert x.go(at(date(2026, 12, 31))) == [] and x.go(at(date(2027, 1, 20))) == [] and len(x.sent) == 1, "one alarm per cycle"
+assert x.go(at(date(2027, 1, 30))) == ["missing"] and len(x.sent) == 2, "a new cycle: once again"
+assert "200" not in x.sent[0], "no amounts"
+# credit left this cycle and the lane off = the same alarm (also with no spend row); no credit left = quiet
+assert F(OFF).go(at(date(2026, 12, 24))) == ["missing"]
+u = F(OFF); u.add(at(date(2026, 12, 12)), "ok", cost_usd=200.0); assert u.go(at(date(2026, 12, 24))) == [] and not u.sent, "credit used: nothing is missing"
+assert u.go(at(date(2026, 12, 30))) == ["missing"], "the next cycle has credit again"
+# off on this machine by a missing key, with both switches on
+os.environ["OREN_API_KEY_FILE"] = str(_key) + ".none"
+nk = F(); assert "missing" in nk.go(T0) and "no key file" in nk.sent[0], nk.sent
+os.environ["OREN_API_KEY_FILE"] = str(_key)
+# a push that was not delivered is tried again
+drop[0] = 0; sent.clear(); y = F(OFF)
+assert W.tick(T0, send_fn, y.cfg, runs=y.runs, log=lambda m: None) == [] and len(sent) == 1
+drop[0] = 1; assert W.tick(T0 + 600, send_fn, y.cfg, runs=y.runs, log=lambda m: None) == ["missing"]
+# lane ON but idle: credit left and no spend for 48 h, even with no work due; one per cycle; a run keeps it quiet
+i = F(); assert i.go(T0) == [] and i.go(T0 + 47 * H) == []
+assert i.go(T0 + 49 * H) == ["missing"] and "idle" in i.sent[0] and i.go(T0 + 72 * H) == [] and len(i.sent) == 1, i.sent
+b = F(); b.add(T0 + 40 * H, "ok", cost_usd=0.5); b.go(T0); assert "missing" not in b.go(T0 + 49 * H)
