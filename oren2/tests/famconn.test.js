@@ -83,7 +83,7 @@ const show = p => p.evaluate(() => { Object.defineProperty(document, 'visibility
       const a = await call(base + q.url, { method: q.method, headers: q.headers, body: q.method === 'PUT' ? Buffer.concat(c) : undefined }); if (q.method === 'PUT') puts6.push(a.status);
       r.writeHead(a.status, Object.fromEntries(a.headers)); r.end(Buffer.from(await a.arrayBuffer())); }); }).listen(0);
     const B6 = 'http://localhost:' + s6.address().port;
-    await call(B6 + '/api/save/' + FIX, { method: 'PUT', headers: { origin: B6 }, body: JSON.stringify({ v: 4, gems: 400, t: n0 - 9e4, setT: n0 - 9e4, set: { lim: { daily: 45, bed: 0, today: null } }, ft: { gems: n0 - 9e4 } }) });
+    await call(B6 + '/api/save/' + FIX, { method: 'PUT', headers: { origin: B6 }, body: JSON.stringify({ v: 4, gems: 400, t: 1000, setT: 1000, set: { lim: { daily: 45, bed: 0, today: null } }, ft: { gems: 1000 } }) });   // #6219 a fixed old time, never node's now: the page's clock starts at 10:00 (mute.js), so a real-time stamp is newer than his play later in the day
     const P = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage(); P.on('pageerror', e => errs.push('P ' + e.message));
     await P.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.__famVerify = 1e9; window.__famRetry = 200; });
     await P.goto(B6 + '/'); await P.waitForFunction(() => window.OREN && window.OREN.family && window.OREN.save.gems === 400, null, { timeout: 20000 }).catch(() => {}); await sleep(2500);

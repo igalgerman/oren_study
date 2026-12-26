@@ -65,6 +65,46 @@ failing(lambda: slack_flags_watch.rotate(log, time.time(), max_bytes=1, keep=0))
 failing(lambda: msg.save_state({"a": 1}) if hasattr(msg, "save_state") else None); assert not tmps(runs)
 failing(lambda: owner_q._save({"a": 1})); assert not tmps(runs), tmps(runs)
 
+# 7b #5692: the shared state files: a write that dies half way (temp file cut short, or the rename fails) leaves the old record whole, never a short file
+import runner as R, alerts, lanes, lane_count, pcload, pool_wait, runner_pause, starts
+def rd(p): return json.loads(Path(p).read_text(encoding="utf-8"))
+real_write = Path.write_text
+def cut(self, text, *a, **k): real_write(self, text[:len(text) // 2], *a, **k); raise OSError("disk full half way")
+mem = {"cpu": 1, "ram_free": 50, "ram_total": 2 ** 30, "ram_avail": 2 ** 29, "procs": []}
+full_pool = lambda: [{"created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(FAR + k)), "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(FAR + k + 600))} for k in (0,)]      # one job that waited 10 min
+FAR = 1_800_000_000
+def pool_write(k):
+    if k in (1, 4): (runs / "pool_wait.json").unlink(missing_ok=True)      # a new breach: `since` = this check
+    pool_wait.tick(FAR + 600 + k, full_pool, lambda t: None, runs / "pool_wait.json", log=lambda t: None)
+WRITERS = {      # name -> (the file, its write number k)
+    "starts": (runs / "7" / "model_starts.json", lambda k: starts._write(7, {"count": k}, runs)),
+    "lanes.write_state": (runs / "lanes.json", lambda k: lanes.write_state(runs, 1, [k])),
+    "lanes.write_state retired": (runs / "lanes.2.json", lambda k: lanes.write_state(runs, 2, [k], retired=True)),
+    "lanes.queue": (runs / "lanes" / "9.json", lambda k: lanes.queue(runs, {"number": 9, "title": f"t{k}"})),
+    "refusal": (R.RUNS / "remote_refused.json", lambda k: runner_pause.write_refusal({"at": k})),
+    "alerts": (runs / "alerts.json", lambda k: alerts._save({"counts": {"X": k}}, runs / "alerts.json")),
+    "lane_count": (runs / "lane_count.json", lambda k: lane_count.tick(1000 * k, None, runs, lambda t: None, lambda *a: None)),
+    "working": (runs / "working.json", lambda k: lane_count.write_working(runs, 1000 * k)),
+    "fixwait": (runs / "fixwait" / "9.json", lambda k: lane_count.mark_fix_wait(runs, 9, [], k)),
+    "pc_mem": (runs / "health" / "pc_mem.jsonl", lambda k: pcload.record_mem(mem, k, runs)),
+    "pc_fail": (runs / "pc_fail.json", lambda k: pcload.local_failure("MemoryError", runs, k)),
+    "pc.json": (runs / "pc.json", lambda k: pcload.tick([], lambda t: None, lambda t: None, now=1000 * k, sample=mem, runs=runs, st={})),
+    "pool_wait": (runs / "pool_wait.json", pool_write),
+}
+for name, (path, write) in WRITERS.items():
+    write(1); before = path.read_text(encoding="utf-8"); assert before, name
+    for how in ("rename", "cut"):
+        try:
+            if how == "rename": failing(lambda: write(2))
+            else:
+                Path.write_text = cut
+                try: write(3)
+                except OSError: pass
+        finally: Path.write_text = real_write
+        assert path.read_text(encoding="utf-8") == before, f"{name}: the old record is gone after a failed write ({how})"
+        assert not tmps(path.parent), (name, tmps(path.parent))
+    write(4); assert path.read_text(encoding="utf-8") != before, f"{name}: a later write works"
+
 # 8 guard: no module writes a temp file and renames it by hand without cleanup
 bad = []
 for p in sorted(HERE.glob("*.py")):
