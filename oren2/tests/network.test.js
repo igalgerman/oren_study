@@ -13,7 +13,7 @@ const MP3 = fs.readFileSync(path.join(__dirname, 'fixtures', 'tone.mp3'));
 const FIX = 'a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
 const until = async (f, ms) => { const t = Date.now(); while (Date.now() - t < ms) { if (await f()) return true; await sleep(100); } return !!(await f()); };
 (async () => {
-  const m = await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href);
+  const m = L.site(await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href));
   const kv = new Map(); 
   const KV = { get: async k => kv.has(k) ? kv.get(k) : null, put: async (k, v) => { kv.set(k, v); }, delete: async k => { kv.delete(k); }, list: async o => ({ keys: [...kv.keys()].filter(k => k.startsWith(o.prefix || '')).map(name => ({ name })) }) };
   const env = { SAVES: KV, GOOGLE_TTS_KEY: 'test' };   // the real /api/tts/status route needs a key set

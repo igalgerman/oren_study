@@ -1,11 +1,12 @@
-// #6163 the PR preview: the real worker (cf/dist/_worker.js: page + every /api route) on http://localhost with a temporary database in memory.
+// #6163 the PR preview: the real website (the static files of cf/dist/site + the worker with every /api route, served as Cloudflare Pages does: pages_site.js, #6242) on http://localhost with a temporary database in memory.
 // Nothing goes to Cloudflare: no deploy, no Cloudflare database or key, and the worker's own calls out are refused (the voice service gets a stand-in sound).
 // Usage: node oren2/ci/local_preview.js [--pr <n>] [--port 8788] [--no-build]
 //   --pr <n>    take the head of pull request n (git fetch into a new temporary folder); without it: this checkout
-//   --no-build  serve the worker that was built already (tests/run.sh builds it)
+//   --no-build  serve the website that was built already (tests/run.sh builds it)
 // Prints `PREVIEW READY http://localhost:<port> <commit>` when the page answers. Stop it with Ctrl-C / kill: the database is gone with it.
 const http = require('http'), fs = require('fs'), os = require('os'), path = require('path');
 const { execFileSync } = require('child_process'), { pathToFileURL } = require('url');
+const { site } = require('./pages_site.js');
 const HERE = path.resolve(__dirname, '../..');
 
 // D1 on SQLite in memory: BLOBs come back as number arrays, a batch is one transaction (as on Cloudflare)
@@ -47,7 +48,8 @@ async function main(argv) {
   for (let i = 0; i < argv.length; i++) { const a = argv[i]; if (a === '--no-build') o.nobuild = 1; else if ((a === '--pr' || a === '--port') && argv[i + 1]) o[a.slice(2)] = argv[++i]; else { console.error('unknown option ' + a); return process.exit(2); } }
   const root = o.pr ? prTree(o.pr) : HERE, game = path.join(root, 'oren2');
   if (!o.nobuild) for (const f of ['build_talents.py', 'cf/tools/make_worker.py']) execFileSync('python3', [f], { cwd: game, stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, ...(o.pr ? { BUILD_ID: '1' } : {}) } });   // the deployed build carries a build id; this checkout's committed copy does not
-  const worker = (await import(pathToFileURL(path.join(game, 'cf/dist/_worker.js')).href)).default;
+  const alone = (await import(pathToFileURL(path.join(game, 'cf/dist/_worker.js')).href)).default, dir = path.join(game, 'cf/dist/site');
+  const worker = fs.existsSync(dir) ? site(dir, alone) : alone;   // --pr of a branch from before #6242: its worker still serves the page itself
   const env = { DB: d1(), SAVES: kv(), LOG_READ_KEY: 'local', GOOGLE_TTS_KEY: 'local' };
   for (const d of [path.join(game, 'cf/migrations'), path.join(root, 'tools/console/migrations')])     // the same files, in the same order, as deploy.sh
     for (const f of fs.existsSync(d) ? fs.readdirSync(d).filter(f => f.endsWith('.sql')).sort() : [])

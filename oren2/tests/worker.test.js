@@ -1,10 +1,10 @@
 // clock-ok: (#2661) dates here are relative to the same real clock the page uses (yesterday, tomorrow, now), so no calendar day is assumed
-// The Cloudflare worker bundle (cf/dist/_worker.js): page, icons, manifest and the family save API, with a fake KV.
+// The website as Cloudflare serves it (#6242: the static files of cf/dist/site, the rest from the worker bundle): page, icons, manifest and the family save API, with a fake KV.
 const L = require('./lib');
 const path = require('path');
 (async () => {
   const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + n + (i ? ' — ' + i : ''));
-  const m = await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href);
+  const m = L.site(await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href));
   const kv = new Map(); const env = { DIAG_KEY: 'sekret', SAVES: { get: async k => kv.get(k) || null, put: async (k, v) => { kv.set(k, v); }, delete: async k => { kv.delete(k); }, list: async o => ({ keys: [...kv.keys()].filter(k => k.startsWith(o.prefix)).map(name => ({ name })) }) } };
   const f = (u, o) => m.default.fetch(new Request('https://oren.test' + u, o), env);
   const id = 'a0'.repeat(16), O = { origin: 'https://oren.test' };   // #1614 the family save; its writes come from the site's own page
@@ -112,7 +112,7 @@ const path = require('path');
   ok('queue upload again adds nothing and does not write', (await (await f('/api/tts/queue', { method: 'POST', body: JSON.stringify(Q) })).json()).added === 0 && puts === 1);
   ok('queue rejects bad body / other methods', (await f('/api/tts/queue', { method: 'POST', body: '{"a":1}' })).status === 400 && (await f('/api/tts/queue', { method: 'DELETE' })).status === 405);
   let c0 = calls.length; puts = 0;
-  ok('page load schedules background work', (await fc('/')) === 1);
+  ok('#6242 a page load never reaches the worker; a save call schedules the background work', (await fc('/')) === 0 && (await fc('/api/save/x')) === 1);
   let q = await qs();
   ok('batch: at most 5 new, cached ones skipped free', calls.length - c0 === 5 && q.left === 4 && q.doneToday === 5, JSON.stringify(q));
   ok('batch: KV writes = new sentences + queue + month counter (one per sentence now, #3870: reserved before each Google call) + day counter', puts === 12, 'puts ' + puts);
@@ -120,21 +120,21 @@ const path = require('path');
   ok('no new batch within the gap', calls.length === c0);
   now += 31000; await fc('/api/save/' + id); q = await qs();
   ok('next batch on a save call finishes the queue (en item made in its voice)', q.left === 0 && q.doneToday === 9 && calls.some(b => b.input.text === 'dog' && b.voice.name === 'en-US-Chirp3-HD-Leda'), JSON.stringify(q));
-  now += 31000; c0 = calls.length; puts = 0; await fc('/'); ok('empty queue: no Google call, no write', calls.length === c0 && puts === 0);
+  now += 31000; c0 = calls.length; puts = 0; await fc('/api/save/x'); ok('empty queue: no Google call, no write', calls.length === c0 && puts === 0);
   ok('unrelated paths do not schedule work', (await fc('/manifest.webmanifest')) === 0 && (await fc('/api/tts/status')) === 0);
   const st = JSON.parse(kv.get('ttsq')); st.n = 298; kv.set('ttsq', JSON.stringify(st));
   await f('/api/tts/queue', { method: 'POST', body: JSON.stringify(Array.from({ length: 6 }, (_, i) => 'עוֹד ' + i)) });
-  now += 31000; c0 = calls.length; await fc('/'); q = await qs();
+  now += 31000; c0 = calls.length; await fc('/api/save/x'); q = await qs();
   ok('daily budget (300) respected', calls.length - c0 === 2 && q.doneToday === 300 && q.left === 4, JSON.stringify(q));
-  now += 31000; c0 = calls.length; await fc('/'); ok('over budget: nothing more today', calls.length === c0);
+  now += 31000; c0 = calls.length; await fc('/api/save/x'); ok('over budget: nothing more today', calls.length === c0);
   // daily KV write budget (#68): TTS writes stop at the budget, family saves never do
   const DK = 'ttsday:' + new Date().toISOString().slice(0, 10);
   // #36: the background (queue, pregen) leaves the last 100 of the day to the game, so a sentence the kid meets is still made
   kv.set(DK, '499'); { const st2 = JSON.parse(kv.get('ttsq')); st2.n = 0; kv.set('ttsq', JSON.stringify(st2)); }
   await f('/api/tts/queue', { method: 'POST', body: JSON.stringify(['תַּקְצִיב א', 'תַּקְצִיב ב', 'תַּקְצִיב ג']) });
-  now += 31000; c0 = calls.length; await fc('/');
+  now += 31000; c0 = calls.length; await fc('/api/save/x');
   ok('queue batch stops 100 before the daily budget (1 left = 1 sentence)', calls.length - c0 === 1 && kv.get(DK) === '500', calls.length - c0 + ' ' + kv.get(DK));
-  now += 31000; c0 = calls.length; await fc('/'); ok('background share used: queue makes nothing more', calls.length === c0);
+  now += 31000; c0 = calls.length; await fc('/api/save/x'); ok('background share used: queue makes nothing more', calls.length === c0);
   { const pr = await (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: ['שְׁמוּרָה לַמִּשְׁחָק'] }) })).json();
     ok('pregen also leaves the game its share', pr.res.join() === 'budget', JSON.stringify(pr)); }
   c0 = calls.length; ok('the game still gets a new sentence made', (await f('/api/tts?t=' + encodeURIComponent('מִשְׁפָּט שֶׁל הַמִּשְׁחָק') + '&r=0.9')).status === 200 && calls.length === c0 + 1);
@@ -252,6 +252,34 @@ const path = require('path');
   ok('listen data: queue, votes, marks', ld.choose[0].w === 'אחדות' && ld.sample.length === 1 && ld.votes['אחדות'].v === 'אחאדות' && ld.votes['אחדות'].half[0] === 'אחדות' && ld.votes['אחדות'].note === 'כמעט' && ld.marks.length === 2 && ld.marks[0].w[0] === 'שלום' && ld.marks[0].note === 'הטעמה' && !ld.marks[0].ok && ld.marks[1].ok === true && !!ld.sid);
   env.SAVES.put = put0;
   globalThis.fetch = realFetch;
+  // #6242 the upload folder: the fixed files are static (no worker request), everything else still reaches the worker
+  { const fs = require('fs'), D = path.join(L.ROOT, 'cf', 'dist', 'site'), P = path.join(L.ROOT, 'cf', 'public'), rd = x => { const n = fs.openSync(x); try { return fs.readFileSync(n); } finally { fs.closeSync(n); } }, tx = x => rd(x).toString('utf8');   // by file number: lib.js fills the name tokens of a read by path
+    const SND = ['back-birds', 'back-crickets', 'back-drip', 'back-hum', 'back-tick', 'back-waves', 'back-wind', 'confirm', 'music-boss', 'music-day', 'music-deep', 'right', 'star', 'tap', 'win', 'wrong'].map(x => 'sfx/' + x + '.mp3');
+    const want = ['404.html', '_headers', '_routes.json', '_worker.js', 'icon-192.png', 'icon-512.png', 'index.html', 'manifest.webmanifest', 'sw.js', ...SND].sort();
+    const got = fs.readdirSync(D, { recursive: true }).filter(x => fs.statSync(path.join(D, x)).isFile()).sort();
+    ok('#6242 the upload folder holds exactly the fixed list', got.join() === want.join(), got.filter(x => !want.includes(x)).concat(want.filter(x => !got.includes(x))).join());
+    const diff = ['icon-192.png', 'icon-512.png', 'sw.js', ...SND].filter(x => !rd(path.join(D, x)).equals(rd(path.join(P, x))));
+    ok('#6242 icons, sounds and sw.js are byte for byte the source files', !diff.length, diff.join());
+    const REG = "<script>if('serviceWorker' in navigator&&location.protocol==='https:')addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));</script>", pg = tx(path.join(D, 'index.html'));
+    ok('#6242 the page is the built page + the service worker registration, nothing else', pg.split(REG).length === 2 && pg.replace(REG, '') === tx(path.join(P, 'index.html')) && pg.endsWith(REG + pg.slice(pg.lastIndexOf('</body>'))));
+    const KN = require('../cf/tools/kidname.js').dummy(), man = tx(path.join(D, 'manifest.webmanifest'));
+    ok('#6242 the manifest holds the filled name', JSON.parse(man).short_name === 'המסע של ' + KN.he && JSON.parse(man).name.endsWith(KN.he_nikud), man.slice(0, 120));
+    const tok = got.filter(x => !/png|mp3/.test(x) && tx(path.join(D, x)).includes('{{KID_NAME')); ok('#6242 no kid-name token left in any uploaded file', !tok.length, tok.join());
+    // path by path, by the rules of _routes.json: who answers?
+    const { site } = require('../ci/pages_site.js'), who = down => async p => { let w = 0; const r = await site(D, { fetch: async () => { w = 1; return new Response('w'); } }, down).fetch(new Request('https://oren.test' + p)); return w ? 'worker' : r.status + ' ' + r.headers.get('content-type'); };
+    const list = async (ps, f) => (await Promise.all(ps.map(async p => p + ' ' + await f(p))));
+    const st = ['/', '/sw.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', ...SND.map(x => '/' + x)], s1 = await list(st, who(false));
+    ok('#6242 page, sw.js, manifest, icons and every sound: static, 200', s1.every(x => / 200 /.test(x)), s1.filter(x => !/ 200 /.test(x)).join());
+    const api = ['/api/save/' + id, '/api/savehist', '/api/savehist/restore', '/api/pair', '/pair', '/api/log', '/api/log/raw', '/api/tts', '/api/tts/status', '/api/tts/list', '/api/tts/move', '/api/diag', '/api/mcp', '/api/dot/act', '/api/drop/x', '/api/pp/x/y', '/console', '/mcp', '/nothing'];
+    const s2 = await list(api, who(false)); ok('#6242 every /api path, /pair and the old console address: the worker', s2.every(x => / worker$/.test(x)), s2.filter(x => !/ worker$/.test(x)).join());
+    const s3 = await list(['/nothing', '/api/tts?t=x', '/api/save/' + id, '/sfx/none.mp3', '/_worker.js', '/_headers'], who(true));
+    ok('#6242 worker used up: an unknown path and /api answer 404 with the 404 page, never 200', s3.every(x => / 404 text\/html/.test(x)) && !tx(path.join(D, '404.html')).includes('OREN'), s3.join());
+    ok('#6242 worker used up: the page and a sound still open', (await who(true)('/')).startsWith('200 text/html') && await who(true)('/sfx/tap.mp3') === '200 audio/mpeg');
+    const DAY = 'public, max-age=86400', H = { '/': { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' }, '/sw.js': { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache' }, '/manifest.webmanifest': { 'content-type': 'application/manifest+json' } };
+    for (const x of ['/icon-192.png', '/icon-512.png']) H[x] = { 'content-type': 'image/png', 'cache-control': DAY }; for (const x of SND) H['/' + x] = { 'content-type': 'audio/mpeg', 'cache-control': DAY };
+    const hf = {}; let cur; for (const l of tx(path.join(D, '_headers')).split('\n').filter(Boolean)) if (l[0] === '/') cur = hf[l] = {}; else { const k = l.indexOf(': '); cur[l.slice(0, k).trim().toLowerCase()] = l.slice(k + 2); }
+    const flat = o => Object.keys(o).sort().map(p => p + JSON.stringify(Object.entries(o[p]).sort())).join('\n');
+    ok('#6242 _headers: the content types, cache times, nosniff and referrer-policy the worker sent', flat(hf) === flat(H), flat(hf).slice(0, 300)); }
   // offline mode: /sw.js served, registered by the website page; in the service worker /api/save is never cached
   const sw = await f('/sw.js'); const swt = await sw.text();
   ok('sw.js served as javascript, not long-cached', sw.status === 200 && /^text\/javascript/.test(sw.headers.get('content-type')) && sw.headers.get('cache-control') === 'no-cache');
@@ -462,7 +490,7 @@ const path = require('path');
   { const PG = require('../cf/tools/pregen.js'); const o = PG.prioritise([['דַּף הַבַּיִת', 'מִשִׂימָה'], ['עוֹלָם', 'מִשִׂימָה'], [{ t: 'hello', v: 'en-US-Chirp3-HD-Despina', r: 0.85 }], ['סוֹף']]).map(PG.txt);
     ok('pregen order: daily path first, then journey, city, static; no duplicates', o.join('|') === 'דַּף הַבַּיִת|מִשִׂימָה|עוֹלָם|hello|סוֹף', o.join('|')); }
   // #1379 the owner console lives in INFRA (tools/console/, its suites in tools/console/tests/): a build without that folder (the game tree)
-  // answers every console route with 404 and still serves the game
+  // answers every console route with 404 and still serves the game's own routes
   { const out = path.join(L.TMP, '_worker_noconsole.js');
     const b = require('child_process').spawnSync('python3', [path.join(L.ROOT, 'cf', 'tools', 'make_worker.py')], { encoding: 'utf8', env: { ...process.env, CONSOLE_DIR: path.join(L.TMP, 'no-console-here'), WORKER_OUT: out } });
     ok('no console folder: the worker still builds and says so', b.status === 0 && /no console folder/.test(b.stderr), b.stdout + b.stderr);
@@ -473,7 +501,7 @@ const path = require('path');
     const st2 = await Promise.all([['/api/console/questions'], ['/api/console/question', post], ['/mcp', post], ['/oauth/register', post],
       ['/.well-known/oauth-authorization-server'], ['/api/gh-webhook', post], ['/api/gh-events']].map(async ([u, o]) => u + ' ' + (await g(u, o)).status));
     ok('no console folder: /api/console/*, /mcp + OAuth and the GitHub hook answer 410 (#3733)', st2.every(s => / 410$/.test(s)), st2.join(', '));
-    ok('no console folder: the game page is still served', (await g('/')).status === 200 && (await (await g('/')).text()).includes('window.OREN')); }
+    ok('no console folder: the save route still answers', (await g('/api/save/xyz')).status === 400); }
   // #3733 the old console address on the game site: the page redirects (302) to the console's own address, every console door answers 410 with a short JSON hint,
   // nothing of the console is served here any more, and each hit is counted (old_console_hits) (at most one row per route kind and hour; the kind only, never a path or a key)
   { const NEW = 'https://sw-factory.pages.dev', rows = [];
