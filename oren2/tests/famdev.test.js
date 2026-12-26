@@ -101,6 +101,17 @@ function fakeD1() {
     const called = [], real = globalThis.fetch; globalThis.fetch = async u => { called.push(String(u)); return new Response('', { status: 201 }); };
     try { await f('/api/pp/' + FAM + '/ask', { method: 'POST', body: JSON.stringify({ i: 'q1', x: 'x' }) }, V); } finally { globalThis.fetch = real; }
     ok('#5926 only the push service is called', called.length === 1 && called[0] === FCM, JSON.stringify(called));
+    // #6122 a lock request is one write, and the phone that asks at once finds it although KV still answers with the old copy (up to a minute)
+    { const B = 'https://fcm.googleapis.com/fcm/send/second-123456', old = new Map(kv); let puts = [], gone = [];
+      const LAG = { ...V, SAVES: { ...env.SAVES, get: async k => old.has(k) ? old.get(k) : null, put: async (k, v) => { puts.push(k); kv.set(k, v); } },
+        DB: Object.assign({}, D1, { prepare: q => { if (/^\s*(INSERT|UPDATE)/i.test(q) && /meta/.test(q)) puts.push('D1'); return D1.prepare(q); } }) };
+      const ask = async (i, status) => { puts = []; globalThis.fetch = async u => new Response('', { status: String(u) === gone[0] ? 410 : status }); try { return await (await f('/api/pp/' + FAM + '/ask', { method: 'POST', body: JSON.stringify({ i, x: 'why ' + i }) }, LAG)).json(); } finally { globalThis.fetch = real; } };
+      const waits = async ep => (await (await f('/api/pp/pending?ep=' + encodeURIComponent(ep), {}, LAG)).json()).i;
+      const r1 = await ask('n1', 201); ok('#6122 a lock request with no dead subscription writes once', r1.sent === 1 && puts.length === 1, JSON.stringify([r1, puts]));
+      ok('#6122 the phone finds the request at once, also while KV is behind', await waits(FCM) === 'n1', await waits(FCM));
+      const r2 = await ask('n1', 201); ok('#6122 the same request again: nothing sent, nothing written', r2.dup === 1 && !puts.length, JSON.stringify([r2, puts]));
+      kv.set(key, JSON.stringify({ subs: [{ endpoint: FCM }, { endpoint: B }] })); old.set(key, kv.get(key)); gone = [B];
+      await ask('n2', 201); ok('#6122 a dead subscription is removed, the live one stays', JSON.stringify(JSON.parse(kv.get(key)).subs) === JSON.stringify([{ endpoint: FCM }]) && puts.length === 2, kv.get(key) + puts); }
     DB.prepare("UPDATE meta SET v='1' WHERE k='fam_enforce'").run();
     ok('#5926 switch on: a device that is not connected cannot subscribe, unsubscribe or ask', (await pp('sub', { endpoint: FCM })).status === 401 && (await pp('unsub', { endpoint: FCM })).status === 401 && (await pp('ask', { i: 'q2', x: 'x' })).status === 401);
     ok('#5926 switch on: a connected device still can', (await pp('sub', { endpoint: FCM }, C)).status === 200);
