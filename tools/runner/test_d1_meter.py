@@ -118,6 +118,19 @@ with tempfile.TemporaryDirectory() as d:
     sent.clear(); un = Path(d) / "n.json"
     for k in (0, 4000): r = T.size_tick(now=t0 + k, state_file=un, alarm=al, read=lambda: None)
     ok("#5789 unreadable sizes: a named error, ONE unknown line a day, tried again", r.get("error") == "size unreadable" and len(sent) == 1 and sent[0][0] == "D1-METER-UNKNOWN", (r, sent))
+# #6052: a full database nothing more can leave alarms once, then only when it grew; a move that stands still gives its own warning
+with tempfile.TemporaryDirectory() as d:
+    sent = []; al = lambda rule, subject, text, info=False, every=None: sent.append((rule, subject, text)); t0 = 1_796_000_000
+    def day(n, sf, pct, *v, **k):
+        sent.clear(); T.size_tick(now=t0 + n * 86400, state_file=Path(d) / sf, alarm=al, read=lambda: {"main": pct * 5_000_000, "voice": [x * 5_000_000 for x in v], "limit": 500_000_000, **k}); return [s[1] for s in sent]
+    got = [day(i, "a.json", 85, 10, next="tts:%02d" % i) for i in range(3)]; ok("#6052 clips still move out: the size alarm stays daily", got == [["d1-size-main"]] * 3, got)
+    got = [day(i, "b.json", 85, 82, next=None) for i in range(4)]; ok("#6052 nothing more can move: one alarm per database, not every day", got == [["d1-size-main", "d1-size-voice1"], [], [], []], got)
+    got = [day(4, "b.json", 89, 82, next=None), day(5, "b.json", 90, 82, next=None), day(6, "b.json", 90, 82, next=None)]; ok("#6052 it speaks again when the database grew by 5 points", got == [[], ["d1-size-main"], []], got)
+    got = [day(7, "b.json", 70, 82, next=None), day(8, "b.json", 81, 82, next=None)]; ok("#6052 it speaks again after the database was under 80 percent", got == [[], ["d1-size-main"]], got)
+    got = [day(i, "c.json", 85) for i in range(2)]; ok("#6052 a site that does not say what is left: daily, as before", got == [["d1-size-main"]] * 2, got)
+    got = [day(i, "e.json", 50, next="tts:aa") for i in range(4)]; ok("#6052 the same clip waits for 2 days: a visible warning, each day until it moves", got == [[], [], ["voice-move"], ["voice-move"]] and sent[0][0] == "D1-MOVE" and "deploy.yml" in sent[0][2], (got, sent))
+    got = [day(4, "e.json", 50, next="tts:bb"), day(5, "e.json", 50, next=None), day(9, "e.json", 50, next=None)]; ok("#6052 a move that goes on, or is done, gives no warning", got == [[], [], []], got)
+ok("#6052 D1-MOVE is instant, a console notice and has its Hebrew name", "D1-MOVE" in alerts.INSTANT_RULES and "D1-MOVE" in alerts.NOTICE_RULES and "D1-MOVE" in json.dumps([list(v) for v in vars(AN).values() if isinstance(v, dict)]))
 real = urllib.request.urlopen
 asked = []
 def fake_status(req, timeout=None): asked.append(req.full_url); return io.BytesIO(json.dumps({"ok": True, "size": {"main": 7, "voice": [], "limit": 500_000_000}}).encode())

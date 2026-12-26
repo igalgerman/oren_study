@@ -125,4 +125,13 @@ const S={
    for(let k=0;k<12&&!(await ovOpen());k++){await click('#sTal .bigbtn');await sleep(30);await p.evaluate(()=>{const on=window.__rhythm.onsets();on.forEach(t=>setTimeout(()=>window.__rhythm.tap(),Math.max(0,t-performance.now())));});await sleep(1500);}
    const evs=await p.evaluate(n=>window.OREN.evBuf().filter(e=>e.i>n),n0),qs=evs.filter(e=>e.k==='q'),as=evs.filter(e=>e.k==='ans');
    res.push((qs.length===4&&as.length===4&&as.every(e=>(e.ok===0||e.ok===1)&&e.ms>=0&&e.lv>=1)&&qs.every(e=>e.lv>=1)?'PASS':'FAIL')+` #1924 mus-rhythm: q ${qs.length} ans ${as.length} ${JSON.stringify(as[0]||{})}`);}
+ /* #6117 the plant experiment says why it did not grow, and the line stays on the screen; a day with water and sun says nothing of the kind */
+ if(!only||only==='sci-plant'){const btn=t=>p.locator('#sTal .btnrow .bigbtn',{hasText:t}).click(),cap=async()=>{await sleep(100);const l=p.locator('#sTal .lcap');return await l.isVisible()?l.textContent():'(hidden)';};
+   await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.TAL.ACT['sci-plant'].run(()=>{});});
+   await btn('הַיּוֹם הַבָּא');const dry=await cap();
+   await btn('לְהַשְׁקוֹת');await btn('שֶׁמֶשׁ');await btn('הַיּוֹם הַבָּא');const dark=await cap();
+   await btn('שֶׁמֶשׁ');await btn('לְהַשְׁקוֹת');await btn('הַיּוֹם הַבָּא');const grew=await cap();
+   res.push((dry==='הַצֶּמַח צָמֵא! צָרִיךְ מַיִם.'?'PASS':'FAIL')+' #6117 plant, next day without water: the thirsty line stays: '+dry);
+   res.push((dark==='בְּלִי שֶׁמֶשׁ הַצֶּמַח לֹא גָּדֵל.'?'PASS':'FAIL')+' #6117 plant, next day without sun: the no-sun line stays: '+dark);
+   res.push((grew==='הָאֲדָמָה יְבֵשָׁה'?'PASS':'FAIL')+' #6117 plant, a day with water and sun: no reason line: '+grew);}
  res.push((errs.length?'FAIL':'PASS')+' no JS errors '+errs.slice(0,8).join(' | '));await b.close();L.finish('activities',res);})();

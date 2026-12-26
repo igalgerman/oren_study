@@ -2,31 +2,35 @@
 read(gh, fields) asks for the full list first; a refusal is retried ONCE on the small form (list: light fields only; then one `gh pr view` per PR
 for the heavy ones, which go over REST, #2274). Still failing = None (unreadable), NEVER [] (no PRs). After a refusal the small form is used
 directly for SMALL_FOR_S seconds, so a tick does not pay a refused call first. Callers: mergegap, automerge_check, conflicts, name_redo, watchdog (red_stale)."""
+from __future__ import annotations
 import collections, contextlib, json, re, threading, time
 from concurrent.futures import ThreadPoolExecutor
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from shapes import PullRequest
 
 HEAVY = ("comments", "commits", "files", "statusCheckRollup")      # connections that carry author / check nodes
 SMALL_FOR_S = 1800
 _small = {"until": 0.0}
 
-def _load(out):
+def _load(out) -> list[PullRequest] | None:
     try: d = json.loads(out)
     except (ValueError, TypeError): return None
     return d if isinstance(d, list) else None
 
 TOO_LARGE = re.compile(r"node limit|500,?000|too large|exceeds", re.I)
 
-def _list(gh, fields, limit, repo=""):
+def _list(gh, fields, limit, repo="") -> tuple[list[PullRequest] | None, bool]:
     """-> (list or None, refused-as-too-large)"""
     rc, out = gh("pr", "list", *(["--repo", repo] if repo else []), "--state", "open", "--limit", str(limit), "--json", ",".join(fields))
     return (None, bool(TOO_LARGE.search(out or ""))) if rc else (_load(out), False)
 
 SIGN = ("updatedAt", "headRefOid", "mergeStateStatus")      # what says that a PR did not change (_fill_heavy)
-Entry = collections.namedtuple("Entry", (*SIGN, "at", "data"))      # one kept read: the signature, when it was read, the heavy fields
-_flights = collections.defaultdict(threading.Lock)   # #5068: repo -> one heavy refill of that repo at a time
+Entry = collections.namedtuple("Entry", (*SIGN, "at", "data"))      # type: ignore[misc]  # one kept read: the signature, when it was read, the heavy fields
+_flights: collections.defaultdict[str, threading.Lock] = collections.defaultdict(threading.Lock)   # #5068: repo -> one heavy refill of that repo at a time
 FLIGHT_WAIT_S = 60
 WAITED_REUSE_S = 1800      # #5068 (review of PR 5075): the wait for the other reader ran out: an unchanged PR read up to this long ago is good enough, only changed PRs are read (60 s wait + a full refill of ~100 s passed the 120 s step limit)
-_heavy = {}    # #3949: (repo, number) -> Entry
+_heavy: dict[tuple[str, int], Entry] = {}    # #3949: (repo, number) -> Entry
 _pass = globals().get("_pass") or {"at": float("inf")}   # #4587: when the watchdog's current pass started (inf = no pass: only reuse_s counts)
 REFILL_MAX = 8    # #5930: unchanged PRs past reuse_s that ONE pass reads again (per repo), oldest first; the others keep their fields up to WAITED_REUSE_S (all of them at once passed a 60 s step budget)
 def new_pass(now=None):
@@ -56,7 +60,7 @@ def reusing(s):
     try: yield
     finally: _ctx.s = prev
 
-def read(gh, fields, limit=100, now=None, repo="", reuse_s=None):
+def read(gh, fields, limit=100, now=None, repo="", reuse_s=None) -> list[PullRequest] | None:
     """-> list of PR dicts with every asked field, or None (unreadable). repo = exactly one `--repo` for the list and the per-PR views.
     #3949: reuse_s > 0 (the watchdog only, never the merge path): a PR whose SIGN fields (updatedAt, head, merge state) are unchanged keeps its heavy fields read at most reuse_s seconds ago,
     so a loop makes ONE list call plus a view only for the PRs that changed (it was one `gh pr view` per open PR, one after the other, every loop)."""
@@ -86,7 +90,7 @@ def read(gh, fields, limit=100, now=None, repo="", reuse_s=None):
     finally:
         if held: flight.release()
     for p in prs or []:
-        for f in extra: p.pop(f, None)                                      # added for the reuse only: the caller did not ask for it
+        for f in extra: p.pop(f, None)      # type: ignore[misc]                               # added for the reuse only: the caller did not ask for it
     return prs
 
 def _fill_heavy(gh, prs, heavy, reuse_s, now, repo, own_clock=False):

@@ -867,8 +867,8 @@ g9 = FakeGH(); OQ.STATE = tmp / "owner_q_902.json"; OQ.GH = g9; OQ.TRANSLATE = l
 alarms = []; OQ.alarm = alarms.append
 qen, qhe = "QUESTION: Is X right? (yes / no)", "QUESTION: האם X נכון? (כן / לא)"
 assert OQ.key_of("review-31", qen) == OQ.key_of("#31", qen) == OQ.key_of("issue-31", qen) != OQ.key_of("#32", qen), "the key comes from the issue number, not the window"
-u1 = OQ.post("review-31", qen)                                    # PURPLE question, English, from the reviewer window
-u2 = OQ.post("#31", qhe)                                          # the same decision in Hebrew from the issue window
+u1 = OQ.post("#31", qen)                                          # English, from the issue window
+u2 = OQ.post("review-31", qhe)                                    # the same decision in Hebrew, the reviewer's PURPLE question (#6060: the other way round is two cards, tested below)
 u3 = OQ.post("issue-31", "QUESTION: PR #31: another wording of the same gate, delete the secret? I recommend yes")   # a second window asks the same gate
 assert u1 and u2 == u1 and u3 == u1, (u1, u2, u3)                 # the second and third ask print the existing url
 assert len(posts(g9)) == 1, [c["body"] for c in posts(g9)]       # one key, one comment, no twin
@@ -877,13 +877,14 @@ assert OQ.open_list(g9)[0]["en"] == "Is X right? (yes / no)" and OQ.open_list(g9
 # once it is answered, a new question on the same issue is a new decision
 assert OQ.mark_answered(OQ.open_list(g9)[0]["key"], "כן", gh=g9)
 assert OQ.post("#31", "QUESTION: שאלה חדשה?") and len(posts(g9)) == 2
-# a DIFFERENT second question on the same issue: suppressed while the first is open (existing url), asked once the first is answered
+# a DIFFERENT second question on the same issue: added to the open card (existing url); #6060: answered with that card, never asked again
 g9b = FakeGH(); OQ.STATE = tmp / "owner_q_902c.json"; OQ.GH = g9b
 a1 = OQ.post("#40", "QUESTION: צבע כחול או ירוק?"); a2 = OQ.post("#40", "QUESTION: כמה שלבים, 3 או 5?")
 assert a1 and a2 == a1 and len(posts(g9b)) == 1
 assert OQ.mark_answered(OQ.open_list(g9b)[0]["key"], "כחול", gh=g9b)
 a3 = OQ.post("#40", "QUESTION: כמה שלבים, 3 או 5?")
-assert a3 and a3 != "" and len(posts(g9b)) == 2 and len(OQ.open_list(g9b)) == 1, "the second question is asked after the first is answered"
+assert a3 == "" and len(posts(g9b)) == 1 and OQ.open_list(g9b) == [], "#6060: the card held both questions, his answer covers both"
+assert OQ.post("#40", "QUESTION: מפה או רשימה?") and len(posts(g9b)) == 2, "a question that was not on the card is still asked"
 OQ.STATE = tmp / "owner_q_902.json"; OQ.GH = g9
 # a merge-OK question is per PR head: never merged into another open question of the issue
 OQ.post("#33", "QUESTION: first?"); n_before = len(posts(g9))
@@ -937,10 +938,64 @@ def _two(name, a, b):
     OQ.post(a[0], "QUESTION: צבע כחול או ירוק?", gates=a[1]); OQ.post(b[0], "QUESTION: עם מוזיקה או בלי?", gates=b[1]); return g
 for name, a, b, n, cards in (("plain", ("#50", ()), ("inspector", (50,)), 50, 2), ("review", ("review-50", ()), ("inspector", (50,)), 50, 2),
                              ("two", ("intake", (50,)), ("inspector", (50, 70)), 70, 2), ("same", ("#50", ()), ("#50", (50,)), 50, 2),
-                             ("reviewgate", ("review-50", (50,)), ("inspector", (50,)), 50, 2),      # a reviewer's own question is no gate, also with the marker
-                             ("held", ("intake", (50, 70)), ("inspector", (50,)), 50, 1)):
+                             ("reviewgate", ("review-50", (50,)), ("inspector", (50,)), 50, 2), ("gatereview", ("inspector", (50,)), ("review-50", (50,)), 50, 2),      # a reviewer's own question is no gate, also with the marker
+                             ("held", ("intake", (50, 70)), ("inspector", (50, 70)), 50, 1),
+                             ("fewer", ("intake", (50, 70)), ("inspector", (50,)), 50, 2)):      # #6060: an answer meant for gate 50 alone must not open 70
     g = _two(name, a, b)
     assert OQ.merge_state(n, [], OQ.comments(OQ.find_issue(g), g)) == "closed" and len(posts(g)) == cards, (name, len(posts(g)))
+# #6060: a question without gates never joins a card that holds a gate (posted now, or while the round holds): its answer opens nothing
+_bot60 = {"login": "oren-study-bot"}; _Out60 = type('B', (io.StringIO,), {'reconfigure': lambda self, **k: None})
+_ans60 = lambda q, text, at: {"body": OQ.answer_body(q["key"], text), "author": _bot60, "createdAt": at}
+for held in (False, True):
+    g = FakeGH(); OQ.STATE = tmp / f"owner_q_6060_{held}.json"; OQ.GH = g
+    OQ.post("intake", "QUESTION: לשחרר את הגרסה?", gates=(50, 70))
+    OQ._round_on = lambda: held; r = OQ.post("#50", "QUESTION: עם מוזיקה או בלי?"); OQ._round_on = _ro
+    if held: assert isinstance(r, OQ.Held) and "more" not in OQ._state() and OQ._state()["pending"], (r, OQ._state()); OQ._save({**OQ._state(), "pending": []}); OQ.post("#50", "QUESTION: עם מוזיקה או בלי?")
+    gate60, plain60 = OQ.open_list(g); qcs60 = OQ.comments(OQ.find_issue(g), g)
+    assert len(posts(g)) == 2 and gate60["gates"] == [50, 70] and plain60["gates"] == [] and "more" not in gate60, (gate60, plain60)
+    plain_yes = _ans60(plain60, "כן", "2026-12-24T10:00:00Z"); gate_no, gate_yes = (_ans60(gate60, t, "2026-12-24T09:00:00Z") for t in ("לא", "כן"))
+    for n in (50, 70):
+        assert OQ.merge_state(n, [plain_yes], qcs60) == "closed", f"#{n}: the answer to the question without gates opens nothing"
+        assert OQ.merge_state(n, [gate_no, plain_yes], qcs60) == "closed", f"#{n}: nor over a refusal of the gate card"
+        assert OQ.merge_state(n, [gate_yes], qcs60) == "open" and OQ.merge_state(n, [gate_yes, plain_yes], qcs60) == "open", "the gate card's own yes still opens it"
+    # the `gate` command, which every worker reads, says the same
+    _gr = OQ.gate_read
+    for recs, want in (([plain_yes], "CLOSED"), ([gate_no, plain_yes], "CLOSED"), ([gate_yes, plain_yes], "OPEN")):
+        OQ.gate_read = lambda n, **k: (recs, qcs60); out60 = _Out60()
+        with contextlib.redirect_stdout(out60): rc60 = OQ.main(["gate", "#50"])
+        assert out60.getvalue().startswith(want) and rc60 == (want == "CLOSED"), (want, out60.getvalue())
+    OQ.gate_read = lambda n, **k: ([plain_yes], [c for c in qcs60 if plain60["key"] in c["body"]]); out60 = _Out60()
+    with contextlib.redirect_stdout(out60): assert OQ.main(["gate", "#50"]) == 0 and out60.getvalue().startswith("OPEN"), "no gate card at all: an answered question of the task reads OPEN, as before"
+    OQ.gate_read = _gr
+# #6060 review: nor the reviewer's own question, whose answer opens the gate (#2114): with or without its own marker, whichever card came first
+for rg in ((50,), ()):
+    for late in (False, True):
+        g = FakeGH(); OQ.STATE = tmp / f"owner_q_6060_rev{len(rg)}{late}.json"; OQ.GH = g; GQ = lambda: OQ.post("intake", "QUESTION: לשחרר את הגרסה?", gates=(50,))
+        if not late: GQ()
+        ru = OQ.post("review-50", "QUESTION: למחוק את המסך הישן?", gates=rg); pu = OQ.post("#50", "QUESTION: עם מוזיקה או בלי?")
+        if late: GQ()
+        cards = {q["url"]: q for q in OQ.open_list(g)}; qcs = OQ.comments(OQ.find_issue(g), g)
+        assert len(cards) == 3 and pu != ru and not any("more" in q for q in cards.values()), (rg, late, cards)
+        assert OQ.merge_state(50, [_ans60(cards[pu], "כן", "2026-12-24T10:00:00Z")], qcs) == "closed", (rg, late)
+        assert OQ.merge_state(50, [_ans60(cards[ru], "כן", "2026-12-24T10:00:00Z")], qcs) == "open", "#2114: the reviewer's question still opens it"
+# #6060 review: the approver_ok and no_owner_ok branches: a plain yes never opens over his refusal of a gate card (here an older head's merge card / the reviewer's question)
+_mk60 = lambda key, window, gates, extra="": {"body": OQ.body(key, window, "QUESTION: x" + extra, gates=gates), "author": _bot60, "reactionGroups": []}
+old60, plain_c, rev60 = _mk60("a" * 12, "merge-7", (50,), "\nmerge-ok PR #7 head " + "1" * 40), _mk60("b" * 12, "#50", ()), _mk60("c" * 12, "review-50", ())
+rec60 = lambda k, t, h: _ans60({"key": k * 12}, t, f"2026-12-24T{h}:00:00Z"); AP60 = dict(approver_ok=True, pr=7, head="2" * 40)
+assert OQ.merge_state(50, [rec60("a", "לא עכשיו", "09")], [old60, plain_c], **AP60) == "closed"
+assert OQ.merge_state(50, [rec60("a", "לא עכשיו", "09"), rec60("b", "כן", "10")], [old60, plain_c], **AP60) == "closed", "a plain yes after the refusal"
+assert OQ.merge_state(50, [rec60("a", "לא עכשיו", "09"), rec60("b", "כן", "10"), rec60("a", "מאשר מיזוג", "11")], [old60, plain_c], **AP60) == "open", "his own later yes on the card"
+assert OQ.merge_state(50, [rec60("b", "כן", "10")], [old60, plain_c], **AP60) == "open", "#3520: an unanswered card of an older head is no gate, as before"
+ret60 = {"body": "ANSWERED owner-q:" + "a" * 12 + " retired: PR #7 has a new head", "author": _bot60}; NO60 = dict(no_owner_ok=True, pr=7, head="2" * 40)
+assert OQ.merge_state(50, [], [old60, ret60, plain_c, rev60], **NO60) == "none" and OQ.merge_state(50, [rec60("b", "כן", "10")], [old60, ret60, plain_c, rev60], **NO60) == "open"
+assert OQ.merge_state(50, [rec60("c", "לא", "09"), rec60("b", "כן", "10")], [old60, ret60, plain_c, rev60], **NO60) == "closed"
+# #6060 review: the `gate` line holds only the answers to the gate's own cards: a thumbs-up there plus a plain yes is no real yes for yes_gate
+gc60 = {**_mk60("d" * 12, "intake", (50,)), "reactionGroups": [{"content": "THUMBS_UP", "users": {"nodes": [{"login": "igalgerman"}]}}], "reactions": {"nodes": [{"content": "THUMBS_UP", "createdAt": "2026-12-24T09:00:00Z", "user": {"login": "igalgerman"}}]}}
+for recs, yes in (([rec60("b", "כן", "10")], False), ([rec60("b", "כחול", "10"), rec60("d", "כן", "11")], True)):
+    OQ.gate_read = lambda n, **k: (recs, [gc60, plain_c]); out60 = _Out60()
+    with contextlib.redirect_stdout(out60): assert OQ.main(["gate", "#50"]) == 0
+    assert out60.getvalue().startswith("OPEN: ") and "כחול" not in out60.getvalue() and OQ.yes_in(out60.getvalue()) == yes, out60.getvalue()
+OQ.gate_read = _gr
 # the added question keeps its keep kind and its urgent mark, and never lowers the card's
 g = FakeGH(); OQ.STATE = tmp / "owner_q_5721_keep.json"; OQ.GH = g
 OQ.post("#50", "QUESTION: צבע? 1) כחול 2) ירוק (מומלץ)", keep="judgment"); OQ.post("#50", "QUESTION: לשלם? 1) כן 2) לא", keep="money", urgent=True); OQ.post("#50", "QUESTION: גודל?", keep="judgment")
@@ -954,6 +1009,71 @@ g = FakeGH(); OQ.STATE = tmp / "owner_q_5723.json"; OQ.GH = g
 OQ.post("#50", "QUESTION: לשלם? 1) כן 2) לא", keep="money"); OQ.post("#50", "QUESTION: צבע?", keep="judgment"); OQ.post("intake-50", "QUESTION: צבע?", keep="judgment")
 OQ._round_on = lambda: True; OQ.post("#50", "QUESTION: גודל?", keep="judgment"); OQ._round_on = _ro; OC57.note = _note
 assert len(posts(g)) == 1 and asks == [("question", "money", 50), ("question", "judgment", 50), ("question", "judgment", 50)], asks
+# #6060: the key of an added question is recorded when its card is answered, so a producer that posts it again (remote.status re-reads old QUESTION lines) makes no new card
+Q1, Q2 = "QUESTION: צבע כחול או ירוק?", "QUESTION: כמה שלבים, 3 או 5?"
+def _joined(name):
+    g = FakeGH(); OQ.STATE = tmp / f"owner_q_6060_{name}.json"; OQ.GH = g
+    OQ.post("#50", Q1); OQ.post("remote-50", Q2); [c] = OQ.open_list(g); assert c["more"] and OQ.key_of("#50", Q2) not in OQ._state()["posted"]
+    return g, c["key"], OQ.key_of("#50", Q2)
+def _line(g, key, text): OQ.GH("issue", "comment", str(OQ.find_issue(g)), "--body", f"ANSWERED owner-q:{key} {text}\n{OQ.MARK}"); g.issues[OQ.find_issue(g)]["comments"][-1]["author"] = _bot60
+def _iso60(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
+def _thumb(g, key, text, at=None):
+    posts(g)[0].update(reactionGroups=[{"content": "THUMBS_UP", "users": {"nodes": [{"login": "igalgerman"}]}}],
+                       reactions={"nodes": [{"content": "THUMBS_UP", "createdAt": _iso60(at or time.time()), "user": {"login": "igalgerman"}}]})
+def _queued(g, key, text): OQ.queue_answer(OQ.find_issue(g), f"ANSWERED owner-q:{key} {text}")      # the App cannot write now: the record waits in the queue
+def _record(g, key, text): OQ.queue_answer(50, OQ.answer_body(key, text))                             # a console record in the queue, no ANSWERED line yet
+def _chatrec(g, key, text): OQ.queue_answer(50, OQ.chat_answer_body(key, text, text))                    # the same of an inspector-chat answer
+def _chat(g, key, text): OQ.CHAT_STATE.write_text(json.dumps({key: {"answer": text, "final": True, "at": _iso60(time.time())}}), encoding="utf-8")      # posted, the relay has not written ANSWERED yet
+_cs60, OQ.CHAT_STATE = OQ.CHAT_STATE, tmp / "chat_6060.json"
+for name, close in (("line", _line), ("thumb", _thumb), ("queued", _queued), ("record", _record), ("chatrec", _chatrec), ("chat", _chat)):
+    for on in (False, True):       # also while the daily round holds new questions
+        g, ck, k2 = _joined(f"{name}_{on}"); close(g, ck, "כחול, 5"); OQ._round_on = lambda: on; assert k2 in OQ.owner_done()
+        r = OQ.post("remote-50", Q2); OQ._round_on = _ro
+        assert r == "" and len(posts(g)) == 1 and k2 in OQ._state()["posted"] and not OQ._state().get("pending"), (name, on, r)
+        OQ.CHAT_STATE.unlink(missing_ok=True)
+# the watchdog's tick records it by itself, before anybody asks again
+g, ck, k2 = _joined("tick"); _line(g, ck, "כחול, 5"); OQ.answers_tick(lambda t: None, g); assert k2 in OQ._state()["posted"]
+# a card closed with no answer of his (replaced, retired by the runner) records nothing: the added question is asked
+for i, why in enumerate(("replaced by a new card (#2589)", "not an owner decision (#2379), sent to the orchestrator", __import__("merge_ok").CLOSED_BY_RUNNER, "retired: PR #9 has a new head", "")):
+    g, ck, k2 = _joined(f"closed{i}"); _line(g, ck, why)
+    assert k2 not in OQ.owner_done() and OQ.post("remote-50", Q2) and len(posts(g)) == 2, why
+# #6060 review: the real 24 h rule (stuck.tick): the first question said "skip is safe", a money question was added; nobody answered -> the money question is asked
+import stuck as SK60
+g, ck, k2 = _joined("auto24"); _pf = SK60.PK.fetch; SK60.PK.fetch = lambda *a, **k: ([], [])
+q24 = [{"key": ck, "window": "#50", "source": "#50", "text": "QUESTION: צבע? 1) כחול (מומלץ) 2) ירוק. skip is safe", "at": _iso60(time.time() - 25 * 3600), "url": ""}]
+SK60.tick(gh=lambda *a, **k: (0, ""), tell=lambda t: None, log=lambda t: None, questions=lambda: q24, st={"at": 0}, mark=lambda k, t: _line(g, k, t), owner=lambda *a, **k: True); SK60.PK.fetch = _pf
+assert g.issues[OQ.find_issue(g)]["comments"][-1]["body"].startswith(f"ANSWERED owner-q:{ck} {OQ.AUTO_ANSWER}24 h"), "the rule closed the card"
+OQ.answers_tick(lambda t: None, g); assert ck in OQ.owner_done() and k2 not in OQ.owner_done() and OQ.post("remote-50", Q2) and len(posts(g)) == 2, "never asked = asked now"
+# #6060 review: he answered BEFORE the question was added (a stale comments cache): he never saw it, so it is asked; also when the record is posted from the queue only later
+for name in ("thumb", "queue", "chat"):
+    g, ck, k2 = _joined("early_" + name); before = time.time() - 30
+    if name == "thumb": _thumb(g, ck, "", before)
+    if name == "queue":
+        OQ.queue_answer(OQ.find_issue(g), f"ANSWERED owner-q:{ck} כחול", now=before); OQ.flush_answers(g); assert not OQ._state()["pending_answers"]
+        g.issues[OQ.find_issue(g)]["comments"][-1]["author"] = _bot60
+    if name == "chat": OQ.CHAT_STATE.write_text(json.dumps({ck: {"answer": "כחול", "final": True, "at": _iso60(before)}}), encoding="utf-8")
+    assert k2 not in OQ.owner_done() and OQ.post("remote-50", Q2) and len(posts(g)) == 2 and k2 not in OQ._state()["added"], name
+    OQ.CHAT_STATE.unlink(missing_ok=True)
+# posting an added question again keeps the time it was first added
+g, ck, k2 = _joined("again"); s60 = OQ._state(); s60["added"][k2][1] -= 100; OQ._save(s60); OQ.post("remote-50", Q2); assert OQ._state()["added"][k2] == s60["added"][k2]
+# #6060 review: an answer by reaction is still his answer after the card moved to an archive issue; the added question was recorded before the move
+g, ck, k2 = _joined("arch"); _thumb(g, ck, ""); q60 = OQ.find_issue(g); posts(g)[0]["url"] = f"https://github.com/x/y/issues/{q60}#issuecomment-1"
+assert OQ.archive(True, g, now=time.time() + 400 * 86400)["moved"] == 1 and k2 in OQ._state()["posted"]
+a60 = OQ._state()["archives"][0]; arch60 = g.issues[a60]["comments"][0]; assert "archived-reaction:THUMBS_UP" in arch60["body"]
+g.issues[q60]["comments"].clear(); OQ.touch(q60, drop=True); assert not {ck, k2} & OQ.owner_done(), "only the App bot's archive copy counts"
+arch60["author"] = _bot60; OQ.touch(a60, drop=True); assert {ck, k2} <= OQ.owner_done()
+# #6060 review: a full card takes no more: the next question gets its own card, so none is pushed out unseen
+g = FakeGH(); OQ.STATE = tmp / "owner_q_6060_full.json"; OQ.GH = g; OQ.post("#50", Q1)
+for i in range(OQ.MORE_MAX + 2): OQ.post("#50", f"QUESTION: שאלה מספר {i}?")
+OQ.post("#50", "QUESTION: שאלה מספר 0?"); c1, c2 = OQ.open_list(g)
+assert len(c1["more"]) == OQ.MORE_MAX and "מספר 0?" in c1["more"][0] and c2["text"].startswith("שאלה מספר 10?") and len(c2["more"]) == 1 and len(OQ._state()["added"]) == OQ.MORE_MAX + 1, (c1, c2)
+# #6060 review: a prompt with no question text (only the terminal tail) has one key on both paths, and its tail is what the card shows
+for on in (False, True):
+    g = FakeGH(); OQ.STATE = tmp / f"owner_q_6060_tail{on}.json"; OQ.GH = g; OQ.post("#50", Q1); OQ._round_on = lambda: on
+    assert OQ.post("#50", "", tail="Menu\n1) כחול 2) ירוק"); [c] = OQ.open_list(g); kt = OQ.key_of("#50", "Menu\n1) כחול 2) ירוק")
+    assert "1) כחול 2) ירוק" in c["more"][0] and kt in OQ._state()["added"], c; _line(g, c["key"], "1")
+    assert OQ.post("#50", "", tail="Menu\n1) כחול 2) ירוק") == "" and len(posts(g)) == 1; OQ._round_on = _ro
+OQ.CHAT_STATE = _cs60
 print("ok owner_q #5721 one card per topic, no whether-to-ask card")
 
 # #905: a test-prefixed question is not posted to #205, is never open, and goes nowhere near the owner (Telegram is gone, #896: the local state is the test target)

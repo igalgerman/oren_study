@@ -2,9 +2,9 @@
 // a first family read that fails is retried (a PC browser must not stay unsynced for the whole session), an older copy never overwrites newer progress.
 const L = require('./lib');
 const http=require('http'),fs=require('fs'),path=require('path');const {chromium}=require('playwright');const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const PUB=path.join(L.ROOT,'cf','public');const KV=new Map();let GETFAIL=0;
+const PUB=path.join(L.ROOT,'cf','public');const KV=new Map();let GETFAIL=0,GETSLOW=0;/* GETSLOW: every family read answers this many ms late */
 const srv=http.createServer((q,r)=>{const m=/^\/api\/save\/([a-f0-9]{32})$/.exec(q.url);
-  if(m){if(q.method==='GET'){if(GETFAIL>0){GETFAIL--;r.writeHead(500);return r.end('{}');}const v=KV.get(m[1]);r.writeHead(v?200:404,{'content-type':'application/json'});return r.end(v||'{}');}
+  if(m){if(q.method==='GET'){if(GETFAIL>0){GETFAIL--;r.writeHead(500);return r.end('{}');}const v=KV.get(m[1]);return setTimeout(()=>{r.writeHead(v?200:404,{'content-type':'application/json'});r.end(v||'{}');},GETSLOW);}
     if(q.method==='PUT'){let b='';q.on('data',c=>b+=c);q.on('end',()=>{KV.set(m[1],b);r.end('{"ok":true}');});return;}}
   const f=path.join(PUB,q.url==='/'?'index.html':q.url.split('?')[0].split('#')[0]);if(fs.existsSync(f)){r.end(fs.readFileSync(f));}else{r.writeHead(404);r.end();}}).listen(0);
 const BASE=()=>'http://localhost:'+srv.address().port;
@@ -45,7 +45,7 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
   const need=['frh','jw','gls','mixw','mixs','askw','frt','wrT','frtch','carryK','petMig','avOren','gems','bag','garden','daily'];
   ok('every save field the sources write has a merge rule (MERGE)',!miss.filter(k=>!['t'].includes(k)).length,miss.join(','));
   /* #1680 fields written through a local alias (const s=S(), S0=T.S(), ...): the alias is found per file; names that are not save fields (DOM props, local state objects) are listed in NOT_SAVE */
-  {const NOT_SAVE=new Set(['innerHTML','key','door','gateOpen','held','won','e2','re','until','wait','w','said','at','open','rc','id','hw','scrollTop','offA','offW','grad','onclick','pw','pwT','words','plan','lim','voiceOk','noDaily','noTrio','sfx','all','textContent','value','hidden','style']);
+  {const NOT_SAVE=new Set(['innerHTML','key','door','gateOpen','held','won','e2','re','until','wait','w','said','at','open','rc','id','hw','scrollTop','offA','offW','grad','onclick','pw','pwT','words','plan','lim','voiceOk','noDaily','noTrio','sfx','bgm','all','textContent','value','hidden','style']);
    const al={};for(const f of ['core.html',...fs.readdirSync(L.ROOT).filter(f=>/\.js$/.test(f))]){const t=fs.readFileSync(path.join(L.ROOT,f),'utf8');const names=new Set(['save']);
     for(const a of t.matchAll(/[,;{(\s](?:const|let|var)\s+(\w+)\s*=\s*(?:\w+\.)?(?:S\(\)|save|O\.save|OREN\.save|T\.S\(\))\s*[,;)]/g))names.add(a[1]);
     for(const a of t.matchAll(/[,\s](?:const|let|var)\s+\w+\s*=[^;]*?,\s*(\w+)\s*=\s*(?:T\.)?S\(\)/g))names.add(a[1]);
@@ -153,11 +153,13 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
    const g=await K.evaluate(()=>window.OREN.save.gems),pg=await Pp.evaluate(()=>window.OREN.save.gems);if(g!==5||kvG()!==5||pg!==5)lost.push([run,g,kvG(),pg]);
    await K.context().close();await Pp.context().close();}
   ok('kid addGems(5)+persist while the other device saves a settings change: kid, family copy and the other device keep 5 (3 fresh families)',!lost.length,JSON.stringify(lost));
+  {const o=JSON.parse(KV.get(FIX));o.ft=Object.assign({},o.ft,{gems:1});KV.set(FIX,JSON.stringify(o));}/* #6089 every page clock starts at 10:00, so the stamp the kid's page wrote above can be ahead of Q's clock and win over Q's 21; an old stamp is fixed here, as in 8 */
+  GETSLOW=150;/* #6089 a loaded machine: the read before Q's first upload is still on the way when Q sets 21 below, and lands inside the 300 ms wait */
   const Q=await mk();await Q.goto(BASE()+'/');await Q.waitForFunction(()=>window.OREN&&window.OREN.family,null,{timeout:20000});
-  const r=await Q.evaluate(async()=>{const O=window.OREN,s=O.save;O.famPull=()=>{};s.gems=21;O.persist();const T1=+s.ft.gems;await new Promise(r=>setTimeout(r,30));
+  const r=await Q.evaluate(async()=>{const O=window.OREN,s=O.save;O.famPull=()=>{};s.gems=21;O.persist();const T1=+s.ft.gems;await new Promise(r=>setTimeout(r,300));
    O.mergeIn({gems:0,ft:{},t:Date.now()+1e6});const never=s.gems;/* the other copy never changed gems: its stamp is 0, its newer save time does not count */
    O.addGems(5);/* in memory only, not saved yet */O.mergeIn({gems:0,ft:{gems:T1+5},t:T1+5});/* a copy changed after the last save, but before this unsaved change */
-   return {never,unsaved:s.gems,old:(O.mergeIn({gems:3,t:T1+10}),s.gems)};});
+   return {never,unsaved:s.gems,old:(O.mergeIn({gems:3,t:T1+10}),s.gems)};});GETSLOW=0;
   ok('a copy with a stamp of 0 for a field does not win it, however new its save time',r.never===21,JSON.stringify(r));
   ok('a change made in memory and not saved yet is stamped before a pull compares it',r.unsaved===26,JSON.stringify(r));
   ok('an old save with no stamps still counts its save time (older than the change here: kept)',r.old===26,JSON.stringify(r));

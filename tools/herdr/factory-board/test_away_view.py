@@ -28,7 +28,7 @@ pc, srv = T / "pc" / "runs", T / "server" / "runs"; pc.mkdir(parents=True); srv.
 put(pc, board_DOT_json=json.dumps({"at": AT - 9000, "open_prs": 111}), panel__board_DOT_json=json.dumps({"at": AT - 9000, "open_prs": 111}))
 put(srv, board_DOT_json=json.dumps({"at": AT, "at_local": "03:00", "open_prs": 5}), gh_cache_DOT_json='{"ts": 1}', stats_DOT_jsonl="".join(f'{{"n": {i}}}\n' for i in range(5000)),
     governor_DOT_json='{"text": "g"}', owner_q_DOT_json='{"issue": 205, "questions": {"k": "private words"}}', **{"7__where": "cloud"})
-put(srv.parent, config_DOT_toml='local_lanes = 4\nrepo = "o/r"\n', config_DOT_local_DOT_toml='max_core = 2\nhc = "/secret/path"\n')
+put(srv.parent, config_DOT_toml='local_lanes = 4\nrepo = "o/r"\nshow_sessions = ["inspector", "issue-*"]\n', config_DOT_local_DOT_toml='max_core = 2\nhc = "/secret/path"\n')
 
 def remote(argv, request): return json.loads(json.dumps(S.serve(json.loads(json.dumps(request)), {**CFG, "this_machine": argv[1]}, lambda n: S.Side(n, Io(srv)))))
 def down(argv, request): return None
@@ -49,6 +49,7 @@ assert view("gh_cache.json") == '{"ts": 1}' and view("governor.json") == '{"text
 assert len(view("stats.jsonl").splitlines()) == S.VIEW_TAIL and view("stats.jsonl").splitlines()[-1] == '{"n": 4999}'
 assert json.loads(view("owner_q.json")) == {"issue": 205} and json.loads(view("questions.json")) == 1
 assert json.loads(view("windows.json"))["terminals"][0]["name"] == "run-7" and json.loads(view("cloud.json"))[0]["title"] == "there"
+assert json.loads(view("show_sessions.json")) == ["inspector", "issue-*"], "#5303: which sessions may sound on the PC"
 assert view("lanes.toml") == "local_lanes = 4\nmax_core = 2\n", "only the lane numbers travel, the local file's over the tracked one"
 
 # #5925 a file name from the other machine never leaves the view folder

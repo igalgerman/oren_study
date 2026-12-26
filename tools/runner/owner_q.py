@@ -216,14 +216,56 @@ def owner_reacted(c):
     #2980: and only a thumbs-up / thumbs-down is an answer (ANSWER_REACTIONS): an EYES / CONFUSED leaves the question card open, like the gate."""
     return any(g.get("content") in ANSWER_REACTIONS and trust.OWNER in {u.get("login") for u in (g.get("users") or {}).get("nodes") or []} for g in c.get("reactionGroups") or [])
 
+ANSWERED_RE = re.compile(r"(?m)^\s*ANSWERED owner-q:([0-9a-f]{12})[ \t]*(.*)$")
+
+def _answer_lines(comments):
+    """[(key, text, comment)] of the ANSWERED lines that count: only from the App bot (#800)."""
+    return [(k, t.strip(), c) for c in trust.only(comments) if trust.answer_ok(c) for k, t in ANSWERED_RE.findall(c.get("body") or "")]
+
 def answered_keys(comments):
-    done = set()
-    for c in trust.only(comments):                  # #800: only trusted authors; ANSWERED lines only from the App bot
-        b = c.get("body") or ""
-        if trust.answer_ok(c): done |= set(re.findall(r"(?m)^\s*ANSWERED owner-q:([0-9a-f]{12})", b))
-        m = KEY_RE.search(b)
-        if m and owner_reacted(c): done.add(m[1])
-    return done
+    return {k for k, _t, _c in _answer_lines(comments)} | {m[1] for c in trust.only(comments) if (m := KEY_RE.search(c.get("body") or "")) and owner_reacted(c)}
+
+# #6060: the ANSWERED texts that close a card with no answer of the owner; each writer uses the constant (merge_ok: CLOSED_BY_RUNNER and its `retired:` lines)
+REPLACED, NOT_DECISION, AUTO_ANSWER = "replaced by a new card (#2589)", "not an owner decision (#2379), sent to the orchestrator", "No answer in "
+
+def no_answer(text):
+    """Pure (#6060): True when the text of an ANSWERED line is no answer of the owner (a bare line proves nothing, #4790)."""
+    import merge_ok as MO
+    return not text or text.startswith((REPLACED, NOT_DECISION, AUTO_ANSWER, MO.CLOSED_BY_RUNNER, "retired:"))
+
+def owner_answers(comments=()):
+    """#6060: {key: when he answered (epoch seconds; 0 = no readable time)} of the cards the owner himself answered: ANSWERED lines, reactions (also of an archived card), the records that
+    still wait in the queue and the inspector's local chat record (#2634). The earliest known time: a record can be posted long after he answered."""
+    out = {}
+    def add(k, t):
+        if not out.get(k) or t and t < out[k]: out[k] = t
+    for k, t, c in _answer_lines(comments):
+        if not no_answer(t): add(k, _iso(c.get("createdAt")))
+    for c in trust.only(comments):
+        b = c.get("body") or ""; m = KEY_RE.search(b)
+        if not m: continue
+        if owner_reacted(c): add(m[1], min((_iso(t) for r, t in reaction_times(c).items() if r in ANSWER_REACTIONS), default=0))
+        if trust.is_bot(c) and (a := ARCH_REACT_RE.search(b)) and a[1] in ANSWER_REACTIONS: add(m[1], _iso(a[2]))
+    for p in _state().get("pending_answers", []):
+        t = p.get("text") or ""; r = record_answer(t) or chat_record(t)
+        for k in [k for k, x in ANSWERED_RE.findall(t) if not no_answer(x.strip())] + ([r[0]] if r else []): add(k, int(p.get("at") or 0))
+    for k, v in local_chat().items():
+        if isinstance(v, dict) and v.get("final") and not v.get("undo") and v.get("answer"): add(k, _iso(v.get("at")))
+    return out
+
+def _covers(answers, entry):
+    """Pure (#6060): True when the owner answered the card of an `added` entry [card key, time added] after the question was on it."""
+    return answers.get(entry[0], 0) >= int(entry[1])
+
+def _settle_added(comments=()):
+    """#6060: `added` = {key of a question added to a card: [the card's key, time added]}. He answered the card after that: the question is recorded as posted, never asked again.
+    He answered before it was added (he never saw it): it leaves the card and is asked normally."""
+    s = _state(); added = s.get("added") or {}
+    ans = owner_answers(comments) if added else {}
+    hit = [k for k, e in added.items() if e[0] in ans and k not in s.get("posted", [])]
+    if not hit: return
+    s["posted"] = (s.get("posted", []) + [k for k in hit if _covers(ans, added[k])])[-500:]
+    s["added"] = {k: e for k, e in added.items() if k not in hit or _covers(ans, e)}; _save(s)
 
 def _pick_mark(text, card):
     """#5701: the hidden mark of an answer record whose meaning only the private card text shows (his pick '2' or 'blue'): a session without that text (cloud) reads it here."""
@@ -439,6 +481,18 @@ def deciding(rows, yes_only=False):
     """Pure (#5701): the answer_kind of the answer that decides (verdict) among answer_rows; None = none does."""
     return next((k for _t, _a, k, gated in reversed(rows) if (k or gated) and not (yes_only and k == "choice")), None)
 
+def _own_cards(n, question_comments):
+    """Pure (#6060): the question comments without the plain questions about n (asked from its window, no `--gates n`, not the reviewer's own, #2114). NOTGATE and ANSWERED lines stay.
+    An answer to a plain question never opens a gate card."""
+    plain = lambda b: KEY_RE.search(b) and _card_of(b, n) and n not in gates_of(b) and f"`review-{n}`" not in b
+    return [c for c in question_comments if not plain(c.get("body") or "")]
+
+def held_by_card(n, question_comments):
+    """Pure (#6060): a `--gates n` card about the task exists (no merge-OK card: that is per PR head; no reviewer question; no NOTGATE card)."""
+    import merge_ok as MO
+    ng = notgate_keys(question_comments)
+    return any((m := KEY_RE.search(b := c.get("body") or "")) and m[1] not in ng and n in gates_of(b) and f"`review-{n}`" not in b and not MO.MARK_RE.search(b) for c in trust.only(question_comments))
+
 def gate_child_cmd(n):
     return [sys.executable, str(HERE / "owner_q.py"), "gate", f"#{n}"]
 
@@ -460,7 +514,8 @@ class GateUnreadable(Exception):
 def merge_state(n, issue_comments, question_comments, local=None, approver_ok=False, pr=None, head=None, no_owner_ok=False):
     """Pure (#636): the owner gate as the merge sees it -> 'none' (no owner question about #n: not owner-gated), 'open', 'closed',
     or 'error' (unreadable: the caller refuses). #739: only a question marked `--gates n` counts for the none/gated decision; a plain worker question (access, how-to) does not.
-    Once gated, an answer to ANY question of the gate opens it, matched like gate() does (#2114): so any answered **#n** question opens a marker gate, as the spec asks. Its own reviewer's PURPLE question (window review-<n>) is no merge gate:
+    Once gated, an answer to ANY card of the gate opens it, also to the reviewer's own question with only the **#n** header (#2114); a plain question about #n (no `--gates n`) never opens it (#6060, `_own_cards`),
+    but a later 'no' to it still closes. His latest answer decides (verdict, #5701). The reviewer's PURPLE question (window review-<n>) is no merge gate:
     'hold' parks the issue anyway, 'merge-safe' merges by design."""
     if issue_comments is None or question_comments is None: return "error"
     ng = notgate_keys(question_comments)               # #3607
@@ -472,7 +527,8 @@ def merge_state(n, issue_comments, question_comments, local=None, approver_ok=Fa
         if len(kept) < len(qs):
             ans = verdict(n, issue_comments, question_comments, local)
             if not kept and not ans: return "none"
-            return "open" if ans == "open" else "closed"
+            own_v = verdict(n, issue_comments, _own_cards(n, question_comments), local)
+            return "open" if ans == "open" and (own_v == "open" or not kept and not own_v) else "closed"
     if approver_ok and pr is not None and head:     # #3520: the Opus approver approved the current head: an unanswered merge-OK card of the SAME PR and an OLDER head (not carried forward to this head) is no gate; the current head's card, a no, or any other open owner question still is
         import merge_ok as MO
         # #3768: a merge card the runner retired (ANSWERED `retired:` / closed as stale; never an owner answer) is no open gate card: the approver decides. A card the owner answered (a 'no') is not dropped.
@@ -486,10 +542,12 @@ def merge_state(n, issue_comments, question_comments, local=None, approver_ok=Fa
         ans = verdict(n, issue_comments, question_comments, local)
         if not other and not ans: return "none"
         if other and verdict(n, issue_comments, other, local) != "open": return "closed"
+        if verdict(n, issue_comments, _own_cards(n, question_comments), local) == "closed": return "closed"      # #6060: a plain yes never opens over his refusal
         return "closed" if ans == "closed" else "open"
     # #2096: an answer to ANY question of this gate (the reviewer's own too) opens it; a duplicate closed by an ANSWERED marker alone keeps nothing closed
-    # #2114: the answer may sit on a question with only the '**#n**' header (no gates marker): match like gate() does, on all questions
-    return "open" if verdict(n, issue_comments, question_comments, local) == "open" else "closed"     # #2838: a 'no' / 'not now' keeps the held work held; #5701: so does an unclear answer
+    # #2114: the answer may sit on the reviewer's question with only the '**#n**' header (no gates marker); #6060: never on another plain question (_own_cards)
+    both = (question_comments, _own_cards(n, question_comments))
+    return "open" if all(verdict(n, issue_comments, q, local) == "open" for q in both) else "closed"     # #2838: a 'no' / 'not now' keeps the held work held; #5701: so does an unclear answer
 
 def _drop_retired_cards(n, pr, head, cards, issue_comments, question_comments, local):
     """#5428: -> the cards that still gate. An answer noted only locally (merge_ok.noted) keeps its card too.
@@ -1024,9 +1082,10 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
     if (not release and not is_test_window(window) and key not in s.get("posted", []) and key not in queued_keys()
             and (old is None or old.get("held_until_round")) and _round_on()):
         # #4597: hold for the ONE daily round; a held card stays in pending (never '' / 'already posted'); flush_pending releases it at the round hour
-        if old is None and (url := _add_if_open(window, question, gates, gh)): return url      # #5721: an open card of the topic takes it now, no round wait
+        if old is None and (url := _add_if_open(window, question, gates, gh, tail)): return url      # #5721: an open card of the topic takes it now, no round wait
+        if key in _state().get("posted", []): return ""      # #6060: _add_if_open found it answered
         if old is None:
-            pend = s.get("pending", []) + [{"window": window, "question": question, "tail": tail[-1500:], "gates": list(gates), "tries": 0, "alarmed": False, "held_until_round": True}]      # no "he": post() translates it on release
+            pend = s.get("pending", []) + [{"window": window, "question": question, "tail": tail[-1500:], "gates": list(gates), "tries": 0, "alarmed": False, "held_until_round": True, "held_at": time.time() if now is None else now}]      # no "he": post() translates it on release
             s["pending"] = _cap_pending(pend); _save(s)
         return Held(f"held for the {_round_hour():02d}:00 round")
     if old and "he" in old: he = old["he"]
@@ -1161,6 +1220,7 @@ def flush_answers(gh=None, keys=None):
     """#800: post the queued answer records (they wait for the App token; #4959: a chat answer always queues its records), oldest first; a posted one leaves the queue.
     `keys` = only the records naming one of these question keys (qwin.chat_flush); None = all. -> how many were posted."""
     done = 0
+    _settle_added()                                    # #6060: by the queue time, before the time of the post replaces it
     for p in list(_state().get("pending_answers", [])):
         if keys is not None and not set(keys) & record_keys(p.get("text") or ""): continue     # #4973: by the marker, never a substring
         if post_app(p["n"], late_text(p), gh):
@@ -1218,7 +1278,7 @@ def sweep(apply=False, gh=None):
     if qs is None: return None
     bad = [q for q in qs if card_non_decision(q)]
     if apply:
-        for q in bad: mark_answered(q["key"], "not an owner decision (#2379), sent to the orchestrator", gh)
+        for q in bad: mark_answered(q["key"], NOT_DECISION, gh)
     return [q["key"] for q in bad]
 
 def _topic(window, gates):
@@ -1230,16 +1290,23 @@ def _held_gates(window, gates):
     """The gates a card really holds for merge_state: a reviewer's own question (window review-n) is no gate of n."""
     return {int(g) for g in gates if window != f"review-{int(g)}"}
 
-def _same_decision(window, question, cs, gates=()):
+MORE_MAX = 10      # #6060: a card shows at most this many added questions; the next one gets its own card
+
+def _same_decision(window, question, cs, gates=(), key=""):
     """#902/#5721: the open question of the SAME topic (any window or session, English or Hebrew), else None. A merge-OK question is per PR head: never merged.
-    Only a card that already holds every gate of the new question: joined to any other card the gate would be lost (merge_state 'none'), so it is its own card."""
+    Only a card that holds exactly the gates of the new question: a gate the card lacks would be lost (merge_state 'none'), and a gate only the card holds would be opened by an
+    answer meant for the new question (#6060). So a plain question never joins the reviewer's own question (window review-n): its answer opens gate n (#2114). The reviewer's may join
+    a plain card: an answer there opens nothing. `key` = the new question's key: one already on a full card stays there."""
     want = _topic(window, gates)
     if not want or question.lstrip().startswith(("אישור מיזוג", "QUESTION: אישור מיזוג")): return None
-    tx, ng, qk = _state().get("texts", {}), notgate_keys(cs), queued_keys()
+    s = _state(); tx, more, on = s.get("texts", {}), s.get("more") or {}, ((s.get("added") or {}).get(key) or [""])[0]
+    gone = notgate_keys(cs) | queued_keys() | set(owner_answers())
+    review = lambda w: str(w).startswith("review-")
     for q in open_questions(cs):
         ref = issue_ref(q["window"])
-        if (want & (({int(ref[1:])} if ref else set()) | set(q["gates"])) and not q.get("mark") and q["key"] not in ng | qk
-                and _held_gates(window, gates) <= _held_gates(q["source"], q["gates"])
+        if (want & (({int(ref[1:])} if ref else set()) | set(q["gates"])) and not q.get("mark") and q["key"] not in gone
+                and _held_gates(window, gates) == _held_gates(q["source"], q["gates"]) and {int(g) for g in gates} == set(q["gates"])
+                and (review(window) or not review(q["source"])) and (len(more.get(q["key"], [])) < MORE_MAX or on == q["key"])
                 and not (tx.get(q["key"], {}).get("text") or "").startswith("אישור מיזוג")): return q
     return None
 
@@ -1252,41 +1319,61 @@ def _raise_meta(card_key, key):
         up.update({k: new[k] for k in ("keep", "why_you") if new.get(k)})
     if up: _set_meta(card_key, up)
 
-def _add_to_open(card, question, he, key, window="", gates=()):
+def _add_to_open(card, question, he, key, window="", gates=(), tail=""):
     """#5721: the second question of a topic (its own key: `key`) is added to the open card, once, in the private state only (#877: never on GitHub)."""
     _raise_meta(card["key"], key)
-    t = he if he and he != FALLBACK_HE else _bare(split_round(question)[0])
+    s = _state(); added = s.setdefault("added", {})
+    if key == card["key"] or (added.get(key) or [""])[0] == card["key"]: return      # already on it; #6060: the first time stays (he saw it since then)
+    t = he if he and he != FALLBACK_HE else _bare(split_round(question)[0]) or shown_text("", tail)[0]
     text = " ".join(R.redact(t).split()); line = "שאלה נוספת: " + text
-    s = _state(); more = s.setdefault("more", {}); have = more.get(card["key"], [])
+    added.pop(key, None); added[key] = [card["key"], time.time()]                   # #6060: his later answer to the card answers this question too (_settle_added)
+    if len(added) > 300: s["added"] = dict(list(added.items())[-300:])
+    _save(s)
+    more = s.setdefault("more", {}); have = more.get(card["key"], [])
     base = (s.get("texts", {}).get(card["key"]) or {}).get("text") or card["text"]
     if line in have or text == " ".join(base.split()): return
-    more[card["key"]] = (have + [line])[-10:]
+    more[card["key"]] = have + [line]
     if len(more) > 300: s["more"] = dict(list(more.items())[-300:])
     _save(s)
     _count_card(window, question, key, gates)   # #5723: an added question is an ask too
 
-def _add_if_open(window, question, gates, gh=None):
+def held_issues(now=None):
+    """#5953: the issues whose card or question exists and waits for its daily round (owner_auto.round_held): its own issue and every issue it gates."""
+    import owner_auto
+    held = [p for p in _state().get("pending", []) if owner_auto.round_held(p, time.time() if now is None else now)]
+    return {int(ref[1:]) for p in held if (ref := issue_ref(p["window"]))} | {int(g) for p in held for g in p.get("gates") or ()}
+
+def _add_if_open(window, question, gates, gh=None, tail=""):
     """#5721: -> the url of the open card of this topic after the question was added to it, else '' (also when GitHub cannot be read now)."""
     if is_test_window(window): return ""
+    key = key_of(window, question or tail[-600:])          # the same key as post()
     n = _state().get("issue")                              # read only: never creates or looks up the issue
     with ghcache.quick(QUICK_S): cs = n and comments(n, gh or GH)
-    same = _same_decision(window, question, cs, gates) if cs else None
+    if cs: _settle_added(cs)
+    if key in _state().get("posted", []): return ""      # #6060: answered with the card it was added to
+    same = _same_decision(window, question, cs, gates, key) if cs else None
     if not same: return ""
-    _add_to_open(same, question, hebrew_of(question), key_of(window, question), window, gates)
+    _add_to_open(same, question, hebrew_of(question), key, window, gates, tail)
     return same["url"]
 
+def owner_done():
+    """#6060: the keys of the questions that no longer wait for him: he answered the card (also after the question was added to it), or the card was closed as decided without him
+    (the 24 h rule, a bare ANSWERED line; such a line says nothing about an added question). Unreadable -> OSError."""
+    with ghcache.quick(LONG_S): cs = question_comments()
+    if cs is None: raise OSError("the questions issue could not be read")
+    ans = owner_answers(cs)
+    return (set(ans) | {k for k, t, _c in _answer_lines(cs) if not t or t.startswith(AUTO_ANSWER)}
+            | {k for k, e in (_state().get("added") or {}).items() if e[0] in ans and _covers(ans, e)})
+
 def has_question(n):
-    """#5721: True when the question channel holds a question of task n (open, answered, held for the round or queued; a NOTGATE card is none). Unreadable -> OSError."""
+    """#5721: True when the question channel holds a question of task n that waits for him (open, held for the round or queued; #6060: an answered one or a NOTGATE card is none). Unreadable -> OSError."""
     with ghcache.quick(LONG_S):
         q = find_issue()
         cs = comments(q) if q else None
     if cs is None: raise OSError("the questions issue could not be read")
     if any(n in _topic(p["window"], p.get("gates") or ()) for p in _state().get("pending", [])): return True
-    ng = notgate_keys(cs)
-    for c in trust.only(cs):
-        b = c.get("body") or ""; m = KEY_RE.search(b)
-        if m and m[1] not in ng and (re.search(rf"\*\*#{n}\*\*", b) or n in gates_of(b)): return True
-    return False
+    gone = notgate_keys(cs) | queued_keys() | set(owner_answers())
+    return any(q["key"] not in gone and (q["window"] == f"#{n}" or n in q["gates"]) for q in open_questions(cs))
 
 def _store_text(key, question, tail, he, window):
     t, en = shown_text(question, tail, he, window)
@@ -1328,17 +1415,19 @@ def _post(window, question, tail="", gh=None, gates=(), he=_UNSET):
     if cs is None: return None
     if any(KEY_RE.search(c.get("body") or "") and key in c["body"] for c in trust.only(cs)):
         s = _state(); s.setdefault("posted", []).append(key); _save(s); return ""
-    same = _same_decision(window, question, cs, gates)
+    _settle_added(cs)
+    if key in _state().get("posted", []): return ""       # #6060: it was added to a card the owner has answered since
+    same = _same_decision(window, question, cs, gates, key)
     if same:                                              # #902/#5721: one question per topic: it is added to the open card, print that url
-        _add_to_open(same, question, hebrew_of(question) if he is _UNSET else he, key, window, gates)
-        return same["url"]                                # the suppressed key is NOT recorded: once `same` is answered, this question is asked normally
+        _add_to_open(same, question, hebrew_of(question) if he is _UNSET else he, key, window, gates, tail)
+        return same["url"]                                # the added key is recorded only when `same` is answered (_settle_added, #6060); a card closed with no answer: this question is asked normally
     he = hebrew_of(question) if he is _UNSET else he
     rc, out = gh("issue", "comment", str(n), "--body", R.redact(body(key, window, question, tail, gates, he)))
     if rc:
         global LAST_WHY; LAST_WHY = (out or "").strip()[:200]       # #2633: the real cause for the 'queued' message
         return None
     touch(n); _store_text(key, R.redact(question), R.redact(tail), he and R.redact(he), window)
-    s = _state(); s["posted"] = (s.get("posted", []) + [key])[-500:]; _save(s)
+    s = _state(); s["posted"] = (s.get("posted", []) + [key])[-500:]; s.get("added", {}).pop(key, None); _save(s)      # #6060: its own card now
     _count_card(window, question, key, gates)   # #5487
     return (out or "").strip().splitlines()[-1] if (out or "").strip() else f"https://github.com/{repo_now()}/issues/{n}"
 
@@ -1373,7 +1462,7 @@ def replace(key, question, tail="", gh=None, gates=()):
     if non_decision(question, window) or not _bare(question):
         return Refused(""), "the new text is no owner decision (empty or placeholder); old card kept"
     if key_of(window, question) == key: question += "\n(card re-posted)"      # same text -> same key: salt it so the dedup does not return the old card
-    mark_answered(key, "replaced by a new card (#2589)", gh)
+    mark_answered(key, REPLACED, gh)
     old = meta_of(key); nk = key_of(window, question)
     if old: _set_meta(nk, {k: v for k, v in old.items() if k in ("why", "keep", "why_you", "card")})     # #3399: the new card keeps the old card's reason
     return post(window, question, tail, gh, tuple(gates) or tuple(q.get("gates") or ())), ""      # the new card keeps the old card's gates (#630)
@@ -1556,6 +1645,7 @@ def archive(apply=False, gh=None, now=None):
     plan = archive_plan(cs, now)
     res = {"plan": [{"key": p["key"], "month": p["month"], "comments": len(p["comments"])} for p in plan], "moved": 0}
     if not apply or not plan: return res
+    _settle_added(cs)                  # #6060: before the answered cards leave the issue it reads
     s = _state(); arch = dict(s.get("archive_by_month", {})); removed_idx = set()
     for p in plan:
         month = p["month"]; n = arch.get(month)
@@ -1690,6 +1780,7 @@ def _answers_tick(tell, gh=None, alarm=None):
         n = find_issue(gh)
         cs = comments(n, gh) if n else None
     if cs is None: return
+    _settle_added(cs)                                # #6060
     s = _state(); seen = s.get("seen", len(cs))
     new = new_answers(cs, seen)
     if new:
@@ -1793,8 +1884,12 @@ def main(argv):
         n = int(argv[1].lstrip("#"))
         ics, qcs = gate_read(n)                              # #908: retried with a longer timeout
         if qcs is None or ics is None: print("unreadable, retry: could not read GitHub (gh), this is NOT an answer" + (": " + LAST_WHY if LAST_WHY else "")); return 2
-        local = local_chat(); rows = answer_rows(n, ics, qcs, local); got = [r[1] for r in rows]
-        last = deciding(rows, yes_only=len(argv) == 3)
+        local = local_chat(); rows = answer_rows(n, ics, qcs, local); yes_only = len(argv) == 3
+        last = deciding(rows, yes_only)
+        if last in OPENS and held_by_card(n, qcs):          # #6060: only the answers to the gate's own cards count and are printed (yes_gate reads this line)
+            rows = answer_rows(n, ics, _own_cards(n, qcs), local); last = deciding(rows, yes_only)
+            if not rows: print(f"CLOSED: only a question without --gates {n} was answered; the card that gates #{n} still waits"); return 1
+        got = [r[1] for r in rows]
         if got and last not in OPENS:     # #2838, #5701
             why = {"no": "the owner said no / not now", "choice": "the owner picked an option, that is no yes"}.get(rows[-1][2] if last is None else last, "the owner's last answer is unclear (no yes, no option of the card): it opens nothing")
             print(f"CLOSED: {why} for #{n}: " + " | ".join(got)); return 1
