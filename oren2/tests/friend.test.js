@@ -786,6 +786,14 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
       if (!lead || !(lead.includes(sc.open) || lead.includes(M.neutral)) || (!fit && lead.includes(sc.open))) bad.push(id + '@' + sc.c + '.' + sc.s); }
     O.save.mix = { c: 1, s: 1 }; return { n, bad: bad.slice(0, 8) }; });
   ok('#2352 story intro matches the mission that plays on every screen (' + si2352.n + ' mission x scene pairs)', si2352.n > 20 /* the walk is capped for time */ && !si2352.bad.length, JSON.stringify(si2352));
+  // --- #6118 help steps 1 and 2 with the friend shown: every generic line he says is in his own voice list ---
+  const hv6118 = await p.evaluate(() => { const O4 = window.__oren4, H = window.HELP, F = window.FRIEND, said = [], orig = F.hint; O4.playLevel(O4.ALLLV.find(l => l.id === 'add-2-0')); H.stop();
+    const host = document.querySelector('#sPlay .left'), row = document.createElement('div'); row.innerHTML = '<button>1</button><button>2</button><button>3</button>'; let refused = 0;
+    F.hint = (h, sp) => { const r = orig(h, sp); if (r) said.push(sp); else refused++; return r; };
+    try { for (const topic of ['math', 'read', 'know']) for (const auto of [0, 1]) { const b = H.button(host, { topic }); if (auto) b.offer(); else b.tap(); b.tap(); }
+      const m = H.mc(host, { row, ans: 0, topic: 'know' }); m.tap(); m.tap(); m.el.remove(); } finally { F.hint = orig; }
+    const v = F.voiceList(); return { n: new Set(said).size, refused, elim: said.some(x => x.includes(H.BT.elim)), miss: [...new Set(said)].filter(x => !v.includes(x)) }; });
+  ok('#6118 every generic help line of steps 1 and 2 (math, read, know; tapped and offered; one answer removed) is in the friend\'s voice list', hv6118.n === 10 && !hv6118.refused && hv6118.elim && !hv6118.miss.length, JSON.stringify(hv6118));
   // --- #6206 the 'did you like it?' strip on home never sits on a button: the usual home, a home taller than the window (a long friend line), home with the doors (no daily path); scrolled up and down ---
   { const c6 = await b.newContext(L.VIEWPORT); await L.fixedClock(c6);
     await c6.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; window.__moments = false; });

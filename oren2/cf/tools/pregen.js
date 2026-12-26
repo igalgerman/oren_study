@@ -11,6 +11,8 @@
       Resumable: state in ~/.cache/oren-pregen/ (done texts + today's count). Run it again tomorrow to continue.
    #5350 ends at once (no collect, no calls) when this build's sentences are all done, or the voice cap stopped a run of this build today.
    #5307 the collect is saved per screen size (collect.json): a cancelled or repeated run of the same build does not redo a finished part.
+   #6118 a sentence the site did not answer for is tried once more, then queued; 5 failed calls in a row end the run; a failed collection step is
+   counted and the build is not marked complete.
    #5760 the author's nikud text of every collected sentence is kept next to it (nikud.js), on this machine only: never uploaded.
    Usage:  node oren2/cf/tools/pregen.js              collect + upload to https://oren-game.pages.dev
            node oren2/cf/tools/pregen.js --collect    collect only (prints count)      --upload  upload last list only
@@ -80,7 +82,7 @@ const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], sp = s =>
   (D.SENT || []).forEach(s => { add(s[0]); add(s[1]); });
   (D.STORIES || []).forEach(st => { add(st.t); st.s.forEach(add); st.q.forEach(q => add(q[0])); });
   /* the content packs: their own lists of what they say */
-  const W = window, tryf = f => { try { f(); } catch (e) {} };
+  const W = window, tryf = f => { try { f(); } catch (e) { (W.__failed = W.__failed || []).push('list ' + (String(f).match(/\b(?:W|T|window\.OREN)\.\w+/) || ['?'])[0]); } };   // #6118 a broken list is counted
   tryf(() => (T.STORIES || []).forEach(st => { add(st.t); st.s.forEach(add); st.q.forEach(q => add(q[0])); }));
   tryf(() => W.READBANK2.speakList().forEach(add));
   tryf(() => T.storyWordList().forEach(add));   /* #420: a word tapped in a story is said alone; the "words we will meet" card */
@@ -125,6 +127,13 @@ async function mathsAndPairs(p, key) {
   return maths;
 }
 
+/* #6118 one collection step: a throw or a timeout never ends the collect, but its name (ev.at) goes into `failed`: a short list must not mark the build complete */
+function stepper(p, failed) {
+  const run = (f, ms = 8000) => Promise.race([p.evaluate(f), sleep(ms).then(() => { throw new Error('slow'); })]);
+  const ev = async (f, w = 400, ms) => { const at = ev.at; try { await run(f, ms); } catch (e) { failed.add(at); } await sleep(w);
+    if (w >= 200) try { await run(() => window.__sweep()); } catch (e) { failed.add(at); } };
+  ev.at = 'start'; ev.run = run; return ev;
+}
 const VIEWS = { desktop: { viewport: { width: 1366, height: 768 } }, phone: { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true } };
 async function collect(key) {
   const { chromium } = require('playwright');
@@ -145,11 +154,11 @@ async function collect(key) {
         document.querySelectorAll('.rdb').forEach(x => { if (x.offsetParent) x.click(); }); }; });
     const p = await ctx.newPage(); await p.goto('file://' + page); await p.waitForFunction(() => window.TAL && window.TAL.S, null, { timeout: 20000 }); await sleep(800);
     const T0 = Date.now(), log = m => console.log(`  [${Math.round((Date.now() - T0) / 1000)}s] ${m}`);
-    const run = (f, ms = 8000) => Promise.race([p.evaluate(f), sleep(ms).then(() => { throw new Error('slow'); })]);
-    const ev = async (f, w = 400, ms) => { try { await run(f, ms); } catch (e) {} await sleep(w); if (w >= 200) try { await run(() => window.__sweep()); } catch (e) {} };
+    const failed = new Set(), ev = stepper(p, failed), run = ev.run;
     const prep = `(()=>{const O=window.OREN,T=window.TAL;O.save.story.intro=1;O.save.gems=120;T.S().prof={an:'dragon',col:'#8e6fd1',love:'code'};})()`;
     await ev(prep); await ev(`window.OREN.showMap()`);
     await ev(`(()=>{window.TAL.S().prof=null;window.TAL.profile(window.OREN.showMap);})()`); await ev(prep);
+    ev.at = 'home';
     // home: first-time tour, the level map (#677), something else, the path, the story ending, the together suggestion
     for (let d = 0; d < 3; d++) {
       await ev(`(()=>{const T=window.TAL;T.S().coach={};delete T.S().daily;window.OREN.showMap();})()`, 1500);
@@ -162,14 +171,17 @@ async function collect(key) {
       await ev(`(()=>{document.querySelector('#ov').hidden=true;window.TAL.S().daily.claimed=1;window.OREN.showMap();})()`, 300); }
     tier[0].push(...await p.evaluate(() => window.__said.slice())); log('home done');
     // journey: worlds and every level start
+    ev.at = 'journey';
     await ev(`(async()=>{const O=window.OREN;O.save.story={intro:1};for(const w of O.WORLDS){O.showWorld(w);await new Promise(r=>setTimeout(r,150));window.__sweep();document.querySelector('#dlg').hidden=true;}})()`, 500, 60000);
-    await ev(`(async()=>{const O=window.OREN,G=window.__oren4;for(const lv of O.ALLLV){try{if(lv.type==='learn'){delete O.save.seen[lv.u.id];O.startLevel(lv);}else G.playLevel(lv);}catch(e){}await new Promise(r=>setTimeout(r,80));window.__sweep();}})()`, 25000);
+    await ev(`(async()=>{const O=window.OREN,G=window.__oren4;for(const lv of O.ALLLV){try{if(lv.type==='learn'){delete O.save.seen[lv.u.id];O.startLevel(lv);}else G.playLevel(lv);}catch(e){(window.__failed=window.__failed||[]).push('level '+lv.id);}await new Promise(r=>setTimeout(r,80));window.__sweep();}})()`, 1500, 90000);   // #6118 wait for the loop itself (8 s was always too short, so it counted as failed)
     await ev(`window.OREN.showJourney()`, 1500); await ev(`window.OREN.kingdom()`, 1500); await ev(`window.OREN.studio(false)`);
     tier[1].push(...await p.evaluate(() => window.__said.slice())); log('journey done');
     // city: hub, groups, buildings, every activity a few times (answers right; each new question is read)
+    ev.at = 'city';
     await ev(`window.TAL.openHub()`, 1500); for (let g = 0; g < 4; g++) await ev(`window.TAL.openGroup(window.TAL.GROUPS[${g}])`);
     const acts = await p.evaluate(() => window.TAL.BUILD.flatMap(b => [['B', b.id], ...b.acts.map(a => ['A', a.id])]));
     for (const [k, id] of acts) {
+      ev.at = (k === 'B' ? 'building ' : 'activity ') + id;
       if (k === 'B') { log('building ' + id); await ev(`window.TAL.openBuilding(window.TAL.BUILD.find(b=>b.id==='${id}'))`, 250); continue; }
       for (let rep = 0; rep < (vp.isMobile ? 1 : 3); rep++) {
         await ev(`(()=>{document.querySelector('#ov').hidden=true;const a=window.TAL.ACT['${id}'];if(!a.avail||a.avail())a.run(()=>{});})()`, 300);
@@ -179,13 +191,17 @@ async function collect(key) {
           if (await run(() => !document.querySelector('#ov').hidden).catch(() => false)) { await ev(`window.__sweep()`, 100); break; } } } }
     log('city done');
     // arcade and other kid lines
+    ev.at = 'arcade';
     await ev(`(()=>{document.querySelector('#ov').hidden=true;window.TAL_arcade(()=>{});})()`, 1500);
     for (const g of ['balloon', 'soccer', 'basket', 'swim', 'mole', 'frog']) { await ev(`(()=>{window.TAL_arcade(()=>{});window.__arc.start('${g}');})()`, 1200); await ev(`window.__arc.finish(9)`, 300); }
+    ev.at = 'parent';
     await ev(`window.TAL.callParents('כְּדֵי לִקְרֹא בְּקוֹל צָרִיךְ אִשּׁוּר שֶׁל הוֹרֶה לַמִּיקְרוֹפוֹן.')`); await ev(`window.TAL.breakTime&&window.TAL.breakTime()`);
     await ev(`(()=>{window.TAL.parentPanel('voice');const b=[...document.querySelectorAll('#sPar button')].find(x=>/השמיעו|דוגמה/.test(x.textContent));b&&b.click();})()`, 300);
     const stat = await p.evaluate(STATIC, DATA); tier[2] = await p.evaluate(() => window.__said); tier[3] = stat;
     const maths = await mathsAndPairs(p, key);
-    await ctx.close(); return { tier, maths }; });
+    (await p.evaluate(() => window.__failed || [])).forEach(x => failed.add(x));
+    await ctx.close(); return { tier, maths, failed: [...failed] }; });
+  const failed = [...new Set(parts.flatMap(x => x.failed || []))];
   for (const { tier, maths } of parts) { tier.forEach((t, i) => TIER[i].push(...t));
     tier[2].concat(tier[3]).forEach(x => { const c = norm(x); if (c) SAID.set(idOf(c), c); });
     maths.forEach(x => { const c = norm(x); if (c) MATHS.set(idOf(c), c); });
@@ -194,16 +210,16 @@ async function collect(key) {
   const keep = new Set([...SAID.keys(), ...MATH.map(idOf)]);
   const L = prioritise([...TIER, [...SAID.values()], MATH]).filter(x => keep.has(idOf(x)) && (!RANDOM.test(txt(x)) || MATHS.has(idOf(x)))); fs.writeFileSync(LIST, JSON.stringify(L));
   fs.writeFileSync(KIND, realOk() ? 'real' : 'dummy');
-  console.log('sentences', L.length, 'chars', L.reduce((a, x) => a + txt(x).length, 0), '→', LIST); return L;
+  console.log('sentences', L.length, 'chars', L.reduce((a, x) => a + txt(x).length, 0), '→', LIST); return { list: L, failed };
 }
 
 /* #3903 a stop on the monthly voice cap must not end green: the FIRST stop of a month writes an ::error annotation + the job summary (the step stays
    green on purpose: a red pregen check on main would make main_red.py file a P0 and start a worker for an owner-only cap), and remembers the month in state.json (saved on every run, restored by the workflow's cache);
-   later runs the same month print no annotation (one alarm per month). The month key is the same slice as in voicemissing.js. voicemissing.js (the report step after pregen) reads st.capMonth into the
+   later runs the same month print no annotation (one alarm per month). #6118 a failed counter read ('counter') never comes here: it is no cap. The month key is the same slice as in voicemissing.js. voicemissing.js (the report step after pregen) reads st.capMonth into the
    'voice-missing' commit status, which the dashboard and the night report show. No cap = nothing here runs. */
 const capAlarm = (st, save, used, cap, why = 'cap', key = '') => {
   const day = new Date().toISOString().slice(0, 10), month = day.slice(0, 7);
-  if (why !== 'counter') { st.capDay = day; st.capKey = key; }   // #5307 a failed counter read is no cap: the next run asks again
+  st.capDay = day; st.capKey = key;
   if (st.capMonth === month) { save(); return; }
   st.capMonth = month; save();
   const msg = why === '403' ? 'Google text-to-speech answered 403 (the API is switched off, e.g. by the 1 USD budget block, #3990): new sentences have NO sound until it is switched on again'
@@ -222,33 +238,48 @@ const earlyEnd = (st, key, now = new Date()) => { const day = now.toISOString().
   return key && st.complete === key ? 'no sentence is missing (same build as the last complete run)' : ''; };
 const readState = () => { try { return JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch (e) { return {}; } };
 
-async function upload(L, key) {
+/* #6118 a call that fails FAIL_MAX times in a row ends the run (the next run goes on from the saved state); a text with no answer or a Google error
+   is tried once more at the end, then handed to the site's queue; failed = how many collection steps failed (the list can be short: never complete) */
+const FAIL_MAX = 5, NEVER = /^(bad voice|google 400)$/;   // NEVER: no later call can make it
+async function upload(L, key, failed = 0) {
   fs.mkdirSync(DIR, { recursive: true });
   const st = readState();
   const today = new Date().toISOString().slice(0, 10); if (st.day !== today) { st.day = today; st.newToday = 0; } st.done = st.done || {};
   const save = () => fs.writeFileSync(STATE, JSON.stringify(st));
-  const todo = L.filter(x => !st.done[idOf(x)]); let made = 0, chars = 0, hits = 0, used = '?';
+  const never = new Set(), missing = () => L.filter(x => !st.done[idOf(x)]), left = () => missing().filter(x => !never.has(idOf(x)));
+  const todo = left(); let made = 0, chars = 0, hits = 0, used = '?', fails = 0;
+  const handOff = async why => { save(); const rest = left(); let q = null;
+    if (rest.length) try { q = await post('/api/tts/queue', rest); } catch (e) { console.log('queue hand-off failed:', e.name); }
+    console.log(`${why} (${st.newToday} new today). ${missing().length} of ${L.length} sentences still missing` + (q ? `, ${rest.length} handed to the site's queue (made automatically while the game is used): ${nums(q)}` : '')); };
   try { console.log('download list:', nums(await post('/api/tts/list', L))); } catch (e) { console.log('list upload failed:', e.name); }
   console.log(`site ${SITE} · to check ${todo.length} of ${L.length} · new today so far ${st.newToday}/${DAY_MAX}`);
-  for (let i = 0; i < todo.length;) {
-    if (st.newToday + BATCH > DAY_MAX) { save(); const rest = todo.slice(i); let q = {};
-      try { q = await post('/api/tts/queue', rest); } catch (e) { console.log('queue hand-off failed:', e.name); }
-      console.log(`daily limit reached (${st.newToday} new today). ${rest.length} left: handed to the site's queue (made automatically while the game is used): ${nums(q)}`); return; }
-    const part = todo.slice(i, i + BATCH); let j, status = 0;
-    try { const r = await fetch(SITE + '/api/tts/pregen', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ texts: part }) });
-      status = r.status; j = await r.json(); if (!r.ok || !j.ok) throw new Error(); }
-    catch (e) { console.log('call failed:', status || e.name, '— waiting a minute'); await sleep(60000); continue; }
-    let n = 0; j.res.forEach((x, k) => { if (x === 'hit' || x === 'new' || x === 'empty') st.done[idOf(part[k])] = 1; if (x === 'new') { n++; chars += txt(part[k]).length; } if (x === 'hit') hits++; });
-    made += n; st.newToday += n; used = +j.used; i += BATCH; save();
-    const bad = j.res.filter(x => !['hit', 'new', 'empty'].includes(x));
-    console.log(`${Math.min(i, todo.length)}/${todo.length} checked · new ${made} (${chars} chars) · cached ${hits} · month ${used}/${+j.cap}${bad.length ? ` · problems ${bad.length}: ` + j.res.map((x, k) => bad.includes(x) ? sid(txt(part[k])) + ' ' + (CODE.test(x) ? x : 'other') : '').filter(Boolean).join(', ') : ''}`);
-    if (bad.includes('full')) { console.log('the voice store is full (#5789): no new sentences; stopping.'); return; }
-    if (bad.includes('google 403')) { console.log('google 403 (API off); stopping.'); capAlarm(st, save, used, +j.cap, '403', key); return; }   // #4295 a 403 is a stop like the cap (no sleep loop), one alarm a month
-    if (bad.includes('cap') || bad.includes('counter')) { console.log('monthly cap reached; stopping.');   // 'counter' (#3870): the site cannot read its character counter, so it makes nothing: same stop
-      capAlarm(st, save, used, +j.cap, bad.includes('cap') ? 'cap' : 'counter', key); return; }
-    if (n || bad.length) await sleep(Math.ceil((n + bad.length) * 60000 / PER_MIN));   // ≤15 Google requests a minute
+  for (let pass = 0, list = todo; pass < 2 && list.length; pass++, list = left()) {
+    if (pass) console.log(`trying ${list.length} sentences without a recording once more`);
+    for (let i = 0; i < list.length;) {
+      if (st.newToday + BATCH > DAY_MAX) return handOff('daily limit reached');
+      const part = list.slice(i, i + BATCH); let j, status = 0;
+      try { const r = await fetch(SITE + '/api/tts/pregen', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ texts: part }) });
+        status = r.status; j = await r.json(); if (!r.ok || !j.ok) throw new Error(); }
+      catch (e) {
+        if (++fails >= FAIL_MAX) { save(); console.log(`::warning title=Voice pregen stopped::the site failed ${fails} calls in a row (${status || e.name}): ${missing().length} of ${L.length} sentences still missing, the next run goes on`); return; }
+        console.log('call failed:', status || e.name, '— waiting a minute'); await sleep(60000); continue; }
+      fails = 0;
+      let n = 0; j.res.forEach((x, k) => { const id = idOf(part[k]); if (x === 'hit' || x === 'new' || x === 'empty') st.done[id] = 1; else if (NEVER.test(x)) never.add(id);
+        if (x === 'new') { n++; chars += txt(part[k]).length; } if (x === 'hit') hits++; });
+      made += n; st.newToday += n; used = +j.used; i += BATCH; save();
+      const bad = j.res.filter(x => !['hit', 'new', 'empty'].includes(x)), none = part.length - j.res.length;
+      console.log(`${Math.min(i, list.length)}/${list.length} checked · new ${made} (${chars} chars) · cached ${hits} · month ${used}/${+j.cap}${none > 0 ? ` · no answer ${none}` : ''}${bad.length ? ` · problems ${bad.length}: ` + j.res.map((x, k) => bad.includes(x) ? sid(txt(part[k])) + ' ' + (CODE.test(x) ? x : 'other') : '').filter(Boolean).join(', ') : ''}`);
+      if (bad.includes('full')) { console.log('the voice store is full (#5789): no new sentences; stopping.'); return; }
+      if (bad.includes('google 403')) { console.log('google 403 (API off); stopping.'); capAlarm(st, save, used, +j.cap, '403', key); return; }   // #4295 a 403 is a stop like the cap (no sleep loop), one alarm a month
+      if (bad.includes('cap')) { console.log('monthly cap reached; stopping.'); capAlarm(st, save, used, +j.cap, 'cap', key); return; }
+      if (bad.includes('counter')) { console.log('::warning title=Voice pregen stopped::the site cannot read its character counter (#3870), so it makes nothing; stopping, the next run asks again.'); return; }   // #6118 no cap: capMonth stays unset, a later real cap still alarms
+      if (bad.includes('budget')) return handOff('the site\'s daily voice budget is used');
+      if (n || bad.length) await sleep(Math.ceil((n + bad.length) * 60000 / PER_MIN));   // ≤15 Google requests a minute
+    }
   }
-  if (key && L.every(x => st.done[idOf(x)])) { st.complete = key; save(); }
+  if (missing().length) return handOff(`end of the run, new now ${made} (${chars} chars)`);
+  if (failed) { console.log(`the ${L.length} collected sentences exist, but ${failed} collection steps failed: the list can be short, this build is not marked complete. new now ${made} (${chars} chars), new today ${st.newToday}.`); return; }
+  if (key) { st.complete = key; save(); }
   console.log(`done: all ${L.length} sentences exist. new now ${made} (${chars} chars), new today ${st.newToday}.`);
 }
 
@@ -256,11 +287,12 @@ async function upload(L, key) {
 async function main(collectFn = collect) {
   const key = arg('--collect') || arg('--upload') ? '' : buildKey();   // a stale or unsent list never marks a build complete
   const end = key && earlyEnd(readState(), key); if (end) { console.log('pregen: nothing to do: ' + end); return; }
-  const L = arg('--upload') ? JSON.parse(fs.readFileSync(LIST, 'utf8')) : await collectFn(key);
-  if (!arg('--collect')) await upload(L, key);
+  const { list, failed } = arg('--upload') ? { list: JSON.parse(fs.readFileSync(LIST, 'utf8')), failed: [] } : await collectFn(key);
+  if (failed.length) console.log(`::warning title=Voice pregen list can be short::${failed.length} collection steps failed: ${failed.join(', ')}`);
+  if (!arg('--collect')) await upload(list, key, failed.length);
 }
 
-module.exports = { main, buildKey, collectParts, mathsAndPairs, prioritise, STATIC, RANDOM, literal, norm, idOf, txt, GV, GR, NAMED, data, realOk, KIND, upload, STATE, earlyEnd };
+module.exports = { main, buildKey, collectParts, stepper, mathsAndPairs, prioritise, STATIC, RANDOM, literal, norm, idOf, txt, GV, GR, NAMED, data, realOk, KIND, upload, STATE, earlyEnd };
 if (require.main === module) (async () => {
   /* #791: a dummy build (or no secret) never uploads: one line, before any network call; --collect alone stays allowed */
   if (!arg('--collect') && (!realOk() || (arg('--upload') && (fs.existsSync(KIND) ? fs.readFileSync(KIND, 'utf8') : '') !== 'real'))) { console.log('pregen ' + KN.REFUSE); process.exit(1); }
