@@ -42,30 +42,42 @@ def skip_head(pr, head, runs, cfg, git_factory, main_ref, opus_only=True):
     except Exception: pass
     return ""
 
-ONE_CONTEXT_ACC_CAP = 2000   # the cloud prompt goes on one command line (remote.cap_prompt, about 5800 chars): a longer list is cut and the reviewer reads the rest
-
-def one_context(cfg):
-    """#4858 A/B switch (config `review_one_context`, default False = today's review)."""
-    return bool((cfg or {}).get("review_one_context", False))
-
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")   # game-tree-ok: path names matched against a diff, nothing is read
+ONE_CONTEXT_ACC_CAP = 2000   # Windows' command line leaves about 5800 chars for the whole prompt (remote.cap_prompt): a longer list is cut, the reviewer reads the rest
+
+def one_context(cfg, pr, runs=None):
+    """#4858 / #5615: is PR `pr` reviewed in one context? Config `review_one_context` on = odd PR numbers only, until the trial switches itself off (review_trial.py)."""
+    if not (cfg or {}).get("review_one_context") or int(pr) % 2 == 0: return False
+    import review_trial
+    return not review_trial.load(runs).get("off")
+
+def trial_arm(cfg, pr, plan, block, runs=None):
+    """#5615: the half of the trial a cloud review prompt is in: 'one' (it has the ONE CONTEXT block) | 'today' (an even PR while the trial runs) | '' (a light review, no trial)."""
+    if block: return "one"
+    return "today" if int(pr) % 2 == 0 and not (plan or {}).get("light") and one_context(cfg, 1, runs) else ""
 
 def _drop_built(diff):
     """The diff without the built files (#5578: the review claim key)."""
     parts = re.split(r"(?m)^(?=diff --git )", diff or "")
     return "".join(p for p in parts if not any(p.startswith(f"diff --git a/{b} ") for b in BUILT))
 
+ONE_CONTEXT_MARK = "ONE CONTEXT (A/B trial"      # skill_usage.role_of and remote.cap_prompt find the block by it
+ONE_CONTEXT_END = "=== END ACCEPTANCE ==="
+
 def one_context_text(acceptance, n, pr, repo, cap=ONE_CONTEXT_ACC_CAP):
     """Pure (#4858): the prompt block of the one-context review: no skill, no sub-agents, Standards + Spec in one comment; the runner pastes the Acceptance
-    list. The diff is never pasted (#5615: it made the launch cap cut this block and the rubric). remote.cap_prompt keeps the block whole, from
-    `ONE CONTEXT (` to `=== END ACCEPTANCE ===`, so it also names the diff, comment and verdict commands."""
+    list, never the diff (#5615: it made the launch cap cut this block). remote.cap_prompt keeps this block whole and cuts the text around it, so the block
+    itself names every line the comment must have (TOKENS and SKILLS-USED too)."""
     acc = acceptance or "(none found: read the issue)"
     if len(acc) > cap: acc = f"{acc[:cap]}\n[cut: read the whole list: `python3 tools/runner/view.py acceptance {n}`]"
-    return ("\nONE CONTEXT (A/B trial #4858): this replaces the mp-code-review step above: do NOT load that skill and start NO sub-agents; review in this one context. "
-            f"Read the diff with `gh pr diff {pr} --repo {repo}` (ignore the built index.html files). Post ONE comment (`gh pr comment {pr} --repo {repo} --body-file <file>`) "
-            "with two headings: Standards (CLAUDE.md + FLOW.md) and Spec (the Acceptance list below, read for you: do not fetch it again). "
-            "End it with `TEST: T0|T1|T2|T3`, then one last line `VERDICT: PASS`, `VERDICT: PASS-NOTES <notes>` or `VERDICT: FIX <points>`."
-            f"\n=== ACCEPTANCE ===\n{acc}\n=== END ACCEPTANCE ===")
+    return (f"\n{ONE_CONTEXT_MARK} #4858): this replaces the mp-code-review step above: do NOT load that skill and start NO sub-agents; review in this one context. "
+            "CLAUDE.md is already loaded: do not read it again; open FLOW.md only for a section you need. "
+            f"Read the diff with `gh pr diff {pr} --repo {repo}` (ignore the built index.html files; a re-review reads only the delta this prompt names). "
+            f"Post ONE comment (`gh pr comment {pr} --repo {repo} --body-file <file>`) with two headings: Standards (CLAUDE.md + FLOW.md) and Spec (the Acceptance list below, "
+            "read for you: do not fetch it again). End it with these plain lines: `TEST: T0|T1|T2|T3`; the `TOKENS: ...` line that `python3 tools/runner/run_tokens.py` prints "
+            "(run it last); `SKILLS-USED: none` (or the skills you did load); and as the last line one of `VERDICT: PASS`, `VERDICT: PASS-NOTES <notes>`, "
+            "`VERDICT: PURPLE <question> merge-safe|hold` or `VERDICT: FIX <points>`."
+            f"\n=== ACCEPTANCE ===\n{acc}\n{ONE_CONTEXT_END}")
 
 CARRY_PER_PASS = 6
 def carry_new_heads(prs, seen, skip, save, cancelled=lambda: False, log=lambda t: None, limit=CARRY_PER_PASS):
