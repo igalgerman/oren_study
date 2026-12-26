@@ -274,3 +274,42 @@ assert owner("tools/runner/test_approver.py", patch("-x = 1", "+x = 2")) == ""
 # the kind is named for the owner notice, the approver prompt and the weekly round
 assert "approval-tightening" in A.KIND_HE and "approval-tightening" in A.KIND_RULES and "LOOSEN" in A.KIND_RULES["approval-tightening"].upper()
 print("ok #3596 kind approval-tightening; #4806: loosening goes to the approver as merge-system")
+
+# #6193: exercise the owner gate, the separate Opus requirement, and the task it receives.
+for path in ("tools/runner/test_token_rotation.py", "tools/console/billing.test.js",
+             "tools/runner/scenario_login.py", "docs/budget.md"):
+    files = F(path, "added")
+    patches = {path: patch("+assert tokens == 5")}
+    assert M.owner_reason(files, (), patches) == "", path
+    assert "waits for the Opus approver" in M.approver_first_refusal(files, (), patches), path
+    task = A.prompt(1, 2, "a" * 40, "o/r", "0" * 16, kind=A.approver_kinds(files, (), patches))
+    assert "file name hit" in task and "Inspect every matching file" in task, path
+    for added in ("+-----BEGIN PRIVATE KEY-----", "+DB_PASSWORD=Example123",
+                  '+API_TOKEN = "example123"', "+client_secret: example123",
+                  '+{"password": "Example123"}'):
+        assert M.owner_reason(files, (), {path: patch(added)}), (path, added)
+    assert M.owner_reason(files), path
+    assert M.owner_reason(files, ["keep-owner"], patches) == "labelled keep-owner", path
+    assert M.owner_reason(files + F("tools/runner/billing.py"), (), patches), path
+    assert M.owner_reason(files, (), patches, narrow=False), path
+    assert M.owner_reason(files + F(".github/workflows/ci.yml"), (),
+                          {**patches, ".github/workflows/ci.yml": patch("+permissions: write-all")}), path
+
+for path in ("tools/runner/billing.py", "tools/secret/test_widget.py", "tools/tests/login_helper.py"):
+    assert M.owner_reason(F(path), (), {path: patch("+Example behavior")}), path
+
+path = "docs/account.md"
+renamed = [{"path": path, "previous": "docs/login.md", "status": "renamed"}]
+patches = {path: patch("-Old example", "+New example")}
+assert M.owner_reason(renamed, (), patches) == ""
+assert M.approver_first_refusal(renamed, (), patches)
+renamed[0]["previous"] = "tools/login.py"
+assert M.owner_reason(renamed, (), patches)
+path = "tools/runner/test_playlog_token.py"
+patches = {path: patch("+assert tokens == 5")}
+task = A.prompt(1, 2, "a" * 40, "o/r", "0" * 16, kind=A.approver_kinds(F(path), (), patches))
+assert "KIND privacy" in task and "KIND sensitive-file-name" in task
+comments = {path: patch("+# Explain the fixture")}
+assert M.owner_reason(F(path), (), comments) == ""
+assert M.approver_first_refusal(F(path), (), comments) == ""
+print("ok #6193 money and secret file name hits")

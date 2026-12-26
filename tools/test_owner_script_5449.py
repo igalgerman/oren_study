@@ -61,6 +61,12 @@ if status == "change":
     git(co, "checkout", "-q", "main"); co = fake(real); before = state(co); rc, out = undo(co); assert rc == 1 and state(co) == before, out
     go(co, tmp / "u"); assert state(co) != before; rc, out = undo(co); assert rc == 0 and state(co) == before, out
     assert go(co, tmp / "u2")[0] == 0
+    # c4. #5874: the branches of the earlier runs are still there: the script works next to them and leaves them alone
+    old = fake(real); earlier = ("owner/5449-guard-fixes", "owner/5449-guard-fixes-2"); assert m.BRANCH not in earlier
+    for b in earlier: git(old, "push", "-q", "origin", f"main:refs/heads/{b}")
+    before = state(old); rc, opened, out = go(old, tmp / "o0", check=True); assert rc == 0 and "would" in out and state(old) == before, out
+    rc, opened, out = go(old, tmp / "o1"); assert rc == 0 and opened == [m.BRANCH], out
+    for b in earlier: assert git(old, "ls-remote", "origin", f"refs/heads/{b}").split()[0] == git(old, "rev-parse", "main").strip(), b
     # c3. after the merge --undo changes nothing and says to revert
     git(co, "merge", "-q", "--ff-only", m.BRANCH); git(co, "push", "-q", "origin", "main"); snap = state(co); rc, out = undo(co); assert rc == 1 and "evert" in out and state(co) == snap, out
     # d. the PR could not be opened: exit 2 and how to undo
