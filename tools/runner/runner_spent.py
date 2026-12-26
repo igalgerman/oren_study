@@ -154,7 +154,7 @@ def cache_fresh(n, now=None):
     branches, has no open PR of n (lane/<n> head or a Fixes line) and no lane/<n> branch in any repo, no write to n since it was read, and n has no local
     resume step, merge-OK hold or pending owner answer. Anything unknown -> False (a spent budget still refuses it, #4643)."""
     try:
-        if any(_R()._resume_file(n, k).exists() for k in ("resume", "merge_ok_hold", "tests_hold")) or _R().pending_answer(n): return False
+        if any(_R()._resume_file(n, k).exists() for k in ("resume", "merge_ok_hold", "tests_hold", "tester_hold")) or _R().pending_answer(n): return False
         c = _R().ghcache._usable(_R().time.time() if now is None else now)
         if not c or {str(n), f"g:{n}", "*", "?", "new", "g:new", "@pr", "g:@pr"} & _R().ghcache._dirty_since(c["ts"]): return False      # a PR created since the read
         for repo, sec in [(_R().REPO, c)] + ([(_R().remote.repos.GAME, c["game"])] if c.get("game") and _R().remote.repos.GAME else []):
