@@ -3870,6 +3870,7 @@ def game_health_canary_tick():
 def play_jobs_tick():
     """#5698: a server whose play-data timers are not on = one alarm a day (the play-log steps above are skipped there)."""
     private_jobs.tick(R.CFG, alarm)
+    private_jobs.saves_tick(R.CFG, alarm)
 
 def game_health_tick():
     """#1069 (G3, G6, G11): game health, 5 min gate inside. The engine reads play data and writes only the private folder + the weekly page row; the ladder (game_health_act) then files neutral issues from ids only. Own step (#445)."""

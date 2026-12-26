@@ -97,6 +97,7 @@ RULE_HE = {
     "REVIEW-GAP": "סקירה שלא התחילה",
     "REVIEWER-EVAL": "מבחן סוקר הקוד ירד",
     "ROLE-SILENT": "תפקיד שותק",
+    "SAVES-COPY": "גיבוי שמירות המשפחה נכשל או חסר",
     "SCRIPT-GATE-CARD": "סקריפט מחכה לאישור",
     "SERVER-DOWN": "השרת הפסיק לדווח",
     "SERVER-LOGIN": "פג תוקף ההתחברות בשרת",
