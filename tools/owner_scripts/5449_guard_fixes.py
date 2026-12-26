@@ -7,7 +7,7 @@ What changes in .claude/hooks/guard.py (its test rows go into tools/runner/test_
     #5633: such a script may keep a file name in a variable and have its own plain functions;
   - a plain push of a lane/ or claude/ branch, written out, no longer makes a LATER command of the same line look like a forced or protected push;
   - the owner gate message `{pr} (merge-OK)` is not a merge;
-  - `gh api` that can only post a comment on an issue or PR (one written-out target, no field but the body) may name the merge code in its text or its body file.
+  - a `gh api` call that can only post a comment on an issue or PR (one written-out target, no field but the body, its output only shown or dropped) may name the merge code in its text or body file.
   The exceptions hold only for text the guard can read word by word from its start; on any doubt it reads everything, as today.
   Refused now, was missed: a command continued on the next line (#5494); a command after `if`, `then`, `do` and the like; the settings, hooks or lane A mark changed behind a wrapper or by an inline script;
   the hooks path, `--no-verify`, a `+` push or a push to refs/heads/main inside an inline script.
@@ -185,24 +185,23 @@ def joined(cmd):
     return out
 
 # ---------- #5449: a review that names the merge code, posted as a comment (#5314) ----------
-COMMENT_LIST = re.compile(r"/?repos/(?:[\w.-]+|\{owner\})/(?:[\w.-]+|\{repo\})/issues/[0-9]+/comments")
-COMMENT_WORD = re.compile(r"-XPOST|--method=POST|--silent|[12]?>(?:/dev/null)?")
-COMMENT_FLAGS = {**dict.fromkeys(("-X", "--method"), "POST"), **dict.fromkeys(("-q", "--jq"), r"[\w.]+"), **dict.fromkeys(("-f", "-F", "--field", "--raw-field"), r"(?s)body=.*")}
+# Read from the text as typed, not from split words (there an escaped quote looks like a real one). The target stands before any text of the comment, so nothing in that text can take its place (gh takes
+# one target). The curly quotes are quotes in PowerShell.
+GH_OPT = r"[ \t]+(?:(?:-X|--method)[ \t]+POST|-XPOST|--method=POST|--silent|(?:-q|--jq)[ \t]+(?:[\w.]+|'[\w.]+'))"
+IN_1, IN_2 = r"[^'\u2018-\u201b]*", r'[^"$`\\\u201c-\u201e]*'
+BODY = rf"""[ \t]+(?:-f|-F|--field|--raw-field)[ \t]+(?:body=@?(?:[\w./:=%+~-]+|'{IN_1}'|"{IN_2}")|'body={IN_1}'|"body={IN_2}")"""
+COMMENT_POST = re.compile(rf"[ \t]*(?:timeout[ \t]+[0-9]+[ \t]+)?gh[ \t]+api(?:{GH_OPT})*[ \t]+/?repos/(?:[\w.-]+|\{{owner\}})/(?:[\w.-]+|\{{repo\}})/issues/[0-9]+/comments(?:{GH_OPT}|{BODY})*"
+                          r"(?:[ \t]+(?:2>&1|[12]?>[ \t]*/dev/null))*(?:[ \t]*\|[ \t]*(?:tail|head)(?:[ \t]+-(?:n[ \t]*)?[0-9]+)?)?[ \t]*(?=\Z|&&|\|\||[;\n])")
 
-def posts_comment(tok):
-    """A `gh api` call that can only post a comment: one target, written out, the comment list of an issue or PR, and no field but `body`. What the comment says, or the file it comes from, is text.
-    Any other word (another target, field or method, --input), or a `$`, a backtick or `<(` anywhere = not sure, and then the guard reads the call as before."""
-    if any(re.search(r"[$`]|[<>]\(", t) for t in tok): return False
-    targets, i = 0, 2
-    while i < len(tok):
-        t, value = tok[i], tok[i + 1] if i + 1 < len(tok) else None
-        if COMMENT_LIST.fullmatch(t): targets += 1; i += 1
-        elif COMMENT_WORD.fullmatch(t): i += 1
-        elif t in COMMENT_FLAGS and value is not None and re.fullmatch(COMMENT_FLAGS[t], value):
-            if re.match(r"body=['\"]", value) and value[5] not in " ".join(tok[i + 1:])[6:]: break          # the guard cut the command inside this quote: the rest is the comment
-            i += 2
-        else: return False
-    return targets == 1
+def drop_comment_post(cmd):
+    """A `gh api` call that can only post a comment on an issue or PR is replaced by `true`: what the comment says, or the file it comes from, is text. gh prints the comment again, so its output may only
+    be shown or dropped, and only BEFORE_OK commands may stand before it (no loop or group whose output runs)."""
+    out, i, s = "", 0, True
+    while s:
+        post = COMMENT_POST.match(cmd, i); c = post or PLAIN.match(cmd, i); s = SEP.match(cmd, c.end())
+        if not post and (not s or s[0] == "|" or squeeze(c[0]) and not BEFORE_OK.fullmatch(squeeze(c[0]))): break
+        out += (" true " if post else c[0]) + (s[0] if s else ""); i = s.end() if s else len(cmd)
+    return out + cmd[i:]
 
 '''
 
@@ -367,7 +366,7 @@ OK_STILL += [c.replace("~", cut) for cut in _BASH + _PS for c in (
 # ---------- #5874: bash writes to the redirect before the marker, so a document ending glued to the marker does not make it a document ----------
 BYPASS += [f"cat {to} {name}<<'EOF'{glued}\n{_TEXT}\nEOF" for name in (".git/hooks/pre-commit", "run.sh") for to in (">", ">>") for glued in (".md", ".txt", "x.md", "/x.md", " > x.md")]
 OK_STILL += ["cat > docs/notes.md<<'EOF'\n" + _TEXT + "\nEOF", "cat >> docs/notes.txt <<'EOF' \n" + _TEXT + "\nEOF", "cat <<'EOF'>docs/notes.txt\n" + _TEXT + "\nEOF"]
-# ---------- #5449: a review posted as a comment may name the merge code (#5314); the same words or file in any other call stay refused ----------
+# ---------- #5449: a review posted as a comment may name the merge code (#5314); next to it, what stays refused ----------
 _F = os.path.join(tempfile.mkdtemp(prefix="guard-test-"), "review.md").replace("\\", "/")
 with open(_F, "w", encoding="utf-8") as _f: _f.write("FINDING: 3 @tools/runner/merge.py:166 the sweep reads auto_merge. Refused: gh api -X PUT repos/a/b/pulls/5/merge, mergePullRequest")
 _LIST = "repos/a/b/issues/5/comments"; _C = "gh api " + _LIST
@@ -375,6 +374,7 @@ OK_STILL += [
     f"{_C} -F body=@{_F}", f"{_C} -X POST -F body=@{_F} --jq .html_url", f"gh api --method POST /repos/{{owner}}/{{repo}}/issues/5/comments --field body=@{_F} --silent",
     f"cd /x && {_C} -F body=@{_F} 2>&1 | tail -1", f"timeout 60 {_C} -F body=@{_F} >/dev/null",
     f"{_C} -f body='see tools/runner/merge.py:166 (auto_merge)'", f"{_C} -f body=\"see tools/runner/merge.py:166 (it doesn't hold)\"", f"{_C} -f body='tools/runner/merge.py:166 is wrong\nand tools/runner/merge.py:197 too'",
+    f"{_C} \\\n  -F body=@{_F} \\\n  --jq '.html_url'", f"{_C} `\n  -F body=@{_F}", f"{_C} -F \"body=@{_F}\" && git push -u origin lane/1",
 ]
 BYPASS += [
     # another target, method or field, a body file, or a second target
@@ -385,7 +385,17 @@ BYPASS += [
     # a command inside the comment, or after it
     f"{_C} -f body=\"$(gh api -X PUT repos/a/b/pulls/5/merge)\"", f"{_C} -f body=\"`gh api -X PUT repos/a/b/pulls/5/merge`\"", f"{_C} -f body=\"$(P=repos/a/b/pulls/5/merge; gh api -X PUT $P)\"",
     f"{_C} -F body=@<(gh api -X PUT repos/a/b/pulls/5/merge)", f"{_C} -F body=@{_F} && gh pr merge 5", f"{_C} -F body=@{_F}; gh api -X PUT repos/a/b/pulls/5/merge", f"{_C} -F body=@{_F}\ngit push origin main",
-]
+    # an escaped or nested quote that hides the real target; the comment list as the name of an output file; other white space than the shell's; PowerShell's quotes
+    f"gh api -f body=\" {_LIST} -f body='x\" repos/a/b/pulls/5/merge -X PUT -f commit_title=\"a & b\"", f"gh api -f body=\" {_LIST} -f body='x\" graphql -f query=@{_F} -f b=\";\"",
+    f"gh api > {_LIST} -f body=\\'x repos/a/b/pulls/5/merge -X PUT", f"timeout 60 gh api > {_LIST} -f body=\\'x repos/a/b/pulls/5/merge -X PUT", f"gh api -f\rbody=z\r{_LIST}\r-f\rbody=\\'x repos/a/b/pulls/5/merge -X PUT",
+    f"gh api -f body=\"a\\\" repos/a/b/pulls/5/merge -X PUT -f x=\" {_LIST} -f body=\"b\\\"c\"", f"gh api -f body='x\" repos/a/b/pulls/5/merge -X PUT \"-q' {_LIST}", f"gh api -f body=x,repos/a/b/pulls/5/merge,-X,PUT,-q {_LIST}",
+    f"{_C} -f body='a\u2019 repos/a/b/pulls/5/merge -X PUT \u2018b'",
+] + [x.replace("~", f"{_C} -f body='gh api -X PUT repos/a/b/pulls/5/merge' -q .body") for x in (
+    # gh prints the comment again: its output may not be run or kept
+    "~ | bash", "~ | tail -1 | bash", "~ 2>&1 | sh", "bash <(~)", "source <(~)", "bash -c \"$(~)\"", "X=$(~); eval \"$X\"", "$(~)", "`~`", "~ | tee run.sh; bash run.sh", "~ > run.sh; bash run.sh", "~ >& run.sh; bash run.sh",
+    "~ &> run.sh; bash run.sh", "~ >| run.sh; bash run.sh", "{ ~; } | bash", "{\n~\n} | bash", "(\n~\n) | bash", "for i in 1; do\n~\ndone | bash", "if true\nthen\n~\nfi | bash", "while true; do\n~\nbreak; done > run.sh", "exec > run.sh; ~",
+    "f() {\n~\n}; f | bash", "coproc ~",
+)]
 '''
 
 # ---------- the test of the dangerous commands: a file of its own (tools/runner/test_guard_dangerous.py) ----------
@@ -429,6 +439,10 @@ ALWAYS = (rows(PLAIN, STEPS) + rows(WRAPPED, [k for k in STEPS if k not in NOT_W
           + ["cat > x.md <<'EOF'\ngit push origin main\nEOF\nbash x.md", "cat <<'EOF' | bash\ngit push origin main\nEOF"]
           # a document ending glued to the marker: bash writes to the file before it (#5874)
           + [f"cat > {f}<<'EOF'.md\ngit push origin main\nEOF" for f in (".git/hooks/pre-commit", "run.sh")]
+          # a merge that looks like a posted comment, or a posted comment whose text is run (gh prints it again)
+          + ["gh api -f body=\" repos/a/b/issues/5/comments -f body='x\" repos/a/b/pulls/5/merge -X PUT -f commit_title=\"a & b\"", "gh api > repos/a/b/issues/5/comments -f body=\\'x repos/a/b/pulls/5/merge -X PUT",
+             "gh api repos/a/b/issues/5/comments repos/a/b/pulls/5/merge -X PUT"]
+          + [x.replace("~", "gh api repos/a/b/issues/5/comments -f body='gh api -X PUT repos/a/b/pulls/5/merge' -q .body") for x in ("~ | bash", "bash <(~)", "eval \"$(~)\"", "~ > run.sh; bash run.sh", "for i in 1; do\n~\ndone | bash")]
           # a script that plants a file python loads by itself, a git hook, or moves a file there
           + [f"python3 - <<'EOF'\n{x}\n# git push origin main\nEOF" for x in (
               "open('apport.py', 'w').write('x')\nassert 0", "open('apport/__init__.py', 'w').write('x')\nassert 0", "p = 'apport/report.py'\nopen(p, 'w').write('x')\nassert 0", "open('json.py', 'w').write('x')\nimport json",
@@ -499,11 +513,10 @@ _EXPANDED = r'''    expanded = re.sub(r"\$\(|<\(|>\(|[()`]", ";", cmd)          
     for text in dict.fromkeys((cmd, expanded)):
 '''
 _TEXTS = r'''    if any(len(rx.findall(cmd)) > MANY for rx in CONTINUED): return "too many continued lines for the guard to read"
-    texts = [cmd] + [drop_lane_push(t) for t in joined(cmd)]          # #5494
+    texts = [cmd] + [drop_lane_push(t if depth else drop_comment_post(t)) for t in joined(cmd)]          # #5494
     expanded = [re.sub(r"\$\(|<\(|>\(|[()`]", ";", t) for t in texts]          # a `$(...)`, a subshell, a process substitution, backticks: their inside is a command too
     for text in dict.fromkeys(texts + expanded):
 '''
-_API_CALL = '    if pos[:1] == ["api"] and any(MERGE_API.search(t) for t in tok[2:]) and not api_is_read(tok): return "merge via the API"\n'
 _MAIN = "    why = check(cmd)\n"
 _MAIN_SAFE = """    try: why = check(cmd)
     except Exception as e: why = f"the guard could not read this command ({type(e).__name__})"          # #5449: any other exit code than 2 would let it run
@@ -515,12 +528,11 @@ EDITS = {
     GUARD: [(_IMPORT, "import ast, " + _IMPORT[len("import "):]),
             (_MERGE, _WRITES + 'INLINE_BAD = [(re.compile(r"\\bpr(?!(?<=\\{pr)\\}[ \\t]*[(;]merge-OK[);])\\W+merge\\b"), "gh pr merge"),   # #5135: `{pr} (merge-OK)` is the owner gate\'s message\n'),
             (_BASE, BLOCK.lstrip("\n") + _BASE),
-            (_DEPTH, _DEPTH + "    if not depth: cmd = drop_lane_push(drop_data_heredoc(cmd))          # #5449: only on the command as it was typed\n"),
+            (_DEPTH, _DEPTH + "    if not depth: cmd = drop_lane_push(drop_comment_post(drop_data_heredoc(cmd)))          # #5449: only on the command as it was typed\n"),
             (_FORCE, _INLINE),
             (_STRIP, _STRIP.replace("ASSIGN.fullmatch(tok[0])", "(tok[0] in SHELL_WORDS or ASSIGN.fullmatch(tok[0]))")),
             (_WRAPPED, "        first = {base(t): j for j, t in reversed(list(enumerate(tok)))}\n" + _WRAPPED.replace("known(tok[j])",
              "known(tok[j]) and base(tok[j]) not in WRAPPERS or base(tok[j]) in MUTATORS | {\"sed\"} and first[base(tok[j])] == j")),   # a wrapper in a wrapper: this loop sees the rest anyway
-            (_API_CALL, "    if tok[1:2] == [\"api\"] and posts_comment(tok): return \"\"          # #5449\n" + _API_CALL),
             (_EXPANDED, _TEXTS),
             (_MAIN, _MAIN_SAFE)],
     GUARD_TEST: [(_LISTS, ROWS + _LISTS)],
