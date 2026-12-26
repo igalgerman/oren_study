@@ -5008,6 +5008,9 @@ svg.tl{width:60px;height:60px;display:block}
 /* #6108 every keypad row stays on screen: what is above it scrolls (#6102 had this on a phone only). Not in a very low window (a laptop zoomed to 150%): there the keypad would cover the buttons */
 @media (max-width:440px),(min-height:600px){#sPlay .pad{position:sticky;bottom:0;z-index:2}}
 @media (min-width:761px){#sPlay .pad{bottom:8px}}/* room for a pressed key and its shadow */
+/* #6208 help tap 3: the keypad is away while the solved example is open, so every step can be seen */
+#sPlay .play:has(.helpq.sim) .pad{display:none}
+#sPlay .helpbox{scroll-margin:10px}#sPlay .hq-go{margin:8px auto 4px}
 /* #6108 a low window or a small phone: lesson, help and skip side by side and a lower keypad, so the keypad covers none of them */
 @media (max-width:440px) and (max-height:700px),(min-width:761px) and (max-height:800px){
  #sPlay .left{width:100%;max-width:760px;flex-flow:row wrap;justify-content:center;gap:8px 10px}
@@ -17193,10 +17196,14 @@ function button(host,o){if(!host)return null;o=o||{};(host.isConnected?document:
   const lbl=()=>{try{return o.ansText?o.ansText():'';}catch(e){return '';}};
   const safe=(f,g,free)=>{let c='';try{c=f?f():'';}catch(e){}return c&&!/undefined|null|NaN/.test(plain(c))&&(free||!leaks(c,lbl()))?c:g;};/* a step never shows the answer: fall back to the generic one */
   const S=o.steps===3?3:4;/* #2464 chess: 3 taps (look, idea, the exact move last and once) */
-  function tap(auto){if(n>=S||!w.isConnected)return;n++;track({h:'btn',n,auto:auto?1:0});try{o.onStep&&o.onStep(n,auto);}catch(e){}
+  /* #6208 the solved example is taller than the room above the keypad: the keypad is away while it is open (learn.css .sim), its button brings the keypad back */
+  const aside=()=>{const pad=document.querySelector('#sPlay:not([hidden]) #pad:not([hidden])');if(!pad||!pad.parentNode.contains(w))return;
+    box.appendChild(btn('bigbtn hq-go','<span>עַכְשָׁו תּוֹרִי!</span>',()=>{box.hidden=true;w.classList.remove('sim');try{O().hush&&O().hush();}catch(e){}}));
+    w.classList.add('sim');box.scrollIntoView({block:'nearest'});};
+  function tap(auto){if(n>=S||!w.isConnected)return;n++;w.classList.remove('sim');track({h:'btn',n,auto:auto?1:0});try{o.onStep&&o.onStep(n,auto);}catch(e){}
     if(n===1){const c=safe(o.clue,gen(o,'think')),head=auto?BT.offer:BT.clue,t=`<b>${head}:</b> ${c}`;hint(t);}
     else if(n===2){const c=safe(o.narrow,gen(o,'narrow')),t=`<b>${o.head2||BT.narrow}:</b> ${c}`;hint(t);}
-    else if(n===3&&S>3){const c=safe(o.example,gen(o,'same'),true);show(`<b>${o.exHead||BT.same}:</b> ${c}<div class="hq-x">${BT.try}</div>`);}
+    else if(n===3&&S>3){const c=safe(o.example,gen(o,'same'),true);show(`<b>${o.exHead||BT.same}:</b> ${c}<div class="hq-x">${BT.try}</div>`);aside();}
     else{let e='';try{e=o.answer?o.answer():'';}catch(x){}b.disabled=true;w.classList.remove('offer');w.classList.add('done');show(e||BT.ans);}}
   const api={el:w,box,btn:b,o,tap:()=>tap(false),offer(){if(n===0&&w.isConnected){w.classList.add('offer');tap(true);}},answer(){if(n<S&&w.isConnected){n=S-1;tap(true);}},get step(){return n;},get ans(){return o.ans;}};
   w._help=api;return api;}

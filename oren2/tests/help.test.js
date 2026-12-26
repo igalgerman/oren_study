@@ -20,6 +20,44 @@ const shot = async (page, name) => { if (!process.env.SHOTS) return; fs.mkdirSyn
   }
   ok(await page.evaluate(() => !!(window.HELP && HELP.register && HELP.start && HELP.stuckList)), 'HELP API present');
 
+  /* ---------- 6. #6208 help tap 3 on a keypad question: the solved example is seen whole, then the keypad comes back ----------
+     Both sizes in every run (the phone run of this suite is nightly only), side by side,
+     and beside the sections below (mostly waits). Per question type: the longest example out of 150 draws. */
+  const sizes6208 = Promise.all([['390x844', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }], ['1366x768', { viewport: { width: 1366, height: 768 } }]].map(async ([size, view]) => {
+    const c2 = await b.newContext(view), g = await c2.newPage(); g.on('pageerror', e => errs.push(e.message));
+    await g.addInitScript(() => { window.__noFamily = true; }); await g.goto(L.URL); await L.noCoach(g);
+    const types = await g.evaluate(() => { const O4 = window.__oren4, by = {}, len = d => { const e = document.createElement('div'); e.innerHTML = by[d.type].ex.example(d).steps.join(' '); return e.textContent.length; };
+      for (const lv of O4.ALLLV) { if (!lv.gen || lv.mode === 'speed' || lv.mode === 'bubbles') continue; for (let k = 0; k < 6; k++) { const q = lv.gen(k); if (q.k === 'ch') continue; const e = HELP.explain(q, { unit: lv.u.id }); if (e && !e.ex.reading && !by[e.d.type]) by[e.d.type] = { lv, q, ex: e.ex }; } }
+      for (const t in by) { const { q, lv, ex } = by[t]; if (!ex.similar || !ex.example) continue; const base = HELP.explain(q, { unit: lv.u.id }).d;
+        const l = Array.from({ length: 150 }, () => Object.assign({ type: t }, ex.similar(base))).sort((x, y) => len(y) - len(x))[0]; ex.similar = () => l; }
+      window.__by = by; return Object.keys(by); });
+    const play = t => g.evaluate(t => { const { lv, q } = window.__by[t]; document.getElementById('ov').hidden = true; document.getElementById('dlg').hidden = true;
+      window.__oren4.playLevel(lv, [JSON.parse(JSON.stringify(q)), JSON.parse(JSON.stringify(q))]); const h = document.querySelector('#sPlay .helpbtn'); for (let k = 0; k < 3; k++) h.click(); }, t);
+    // each part: inside the window, above the ground strip, outside the keypad's box, nothing drawn over it
+    const hidden = sel => g.evaluate(sel => { const end = [...document.querySelectorAll('.ground')].find(x => x.offsetParent !== null).getBoundingClientRect().top, l = [...document.querySelectorAll(sel)], pad = document.querySelector('#pad').getBoundingClientRect();
+      if (!l.length) return ['missing ' + sel];
+      return l.filter(e => { const r = e.getBoundingClientRect(), at = y => { const x = document.elementFromPoint((r.left + r.right) / 2, y); return !!x && (e.contains(x) || x.contains(e)); };
+        return !(r.height && r.top >= 0 && r.bottom <= end + 1 && at(r.top + 2) && at(r.bottom - 2)) || (!e.closest('#pad') && pad.height && r.bottom > pad.top + 1 && r.top < pad.bottom - 1); }).map(e => (e.dataset.k || e.className || e.tagName) + '@' + Math.round(e.getBoundingClientRect().bottom) + ' pad ' + Math.round(pad.top)); }, sel);
+    const cut = [], back = [];
+    for (const t of types) { await play(t); await L.sleep(420);   // the box's own entrance (.35 s)
+      const h = await hidden('#sPlay .helpbox, #sPlay .helpbox > *, #sPlay .helpbox li'); if (h.length) cut.push(t + ': ' + h.join(' '));
+      if (t === 'mul-fact' || t === 'sub-2d') { if (process.env.SHOTS) { fs.mkdirSync(SHOTDIR, { recursive: true }); await g.screenshot({ path: path.join(SHOTDIR, `help-6208-${t}-${size}.png`) }); } }
+      const go = g.locator('#sPlay .helpbox .hq-go'); if (!await go.count()) { back.push(t + ': no close button'); continue; }
+      await go.click(); const k = await hidden('#pad .key, #qa .ans'); if (k.length || await g.locator('#sPlay .helpbox').isVisible()) back.push(t + ': ' + (k.join(' ') || 'box still open')); }
+    ok(types.length >= 4 && !cut.length, `#6208 ${size}: help tap 3 shows every step of the example, nothing under the keypad (${types.join(' ')}) ${cut.slice(0, 4).join(' | ')}`);
+    ok(!back.length, `#6208 ${size}: after the box is closed every key and the answer slot are on screen again ${back.slice(0, 4).join(' | ')}`);
+    // real taps on the keypad that came back: the right answer is taken, and the next question has its keypad
+    const ans = await g.evaluate(() => { const lv = window.__oren4.ALLLV.find(l => l.id === 'mul-9-1'), q = Array.from({ length: 80 }, () => lv.gen(0)).find(q => q.k === 'bin'); document.getElementById('ov').hidden = true;
+      window.__oren4.playLevel(lv, [q, JSON.parse(JSON.stringify(q))]); const h = document.querySelector('#sPlay .helpbtn'); for (let k = 0; k < 3; k++) h.click(); return String(q.ans); });
+    let next = false; const go = g.locator('#sPlay .helpbox .hq-go');
+    if (await go.count()) { await go.click(); for (const k of [...ans, 'go']) { await L.sleep(400); await g.locator(`#pad .key[data-k="${k}"]`).click(); }
+      next = await g.waitForFunction(() => window.__oren4.play.i === 1 && !window.__oren4.play.lock, null, { timeout: 8000 }).then(() => true, () => false); }
+    ok(next && await g.locator('#pad').isVisible(), `#6208 ${size}: the keys and the check button work after the box is closed`);
+    // the next question or the fourth tap (the answer) also bring the keypad back
+    const other = await g.evaluate(async () => { const tap = n => { const h = document.querySelector('#sPlay .helpbtn'); for (let k = 0; k < n; k++) h.click(); }, pad = () => document.querySelector('#pad').getClientRects().length > 0; tap(3); const open = pad(); tap(1); return { open, after: pad() }; });
+    ok(!other.open && other.after, `#6208 ${size}: the keypad is away only while the example is open ${JSON.stringify(other)}`);
+    await c2.close(); }));
+
   /* ---------- 1. explainers over every math level ---------- */
   const r = await page.evaluate(() => {
     const O4 = window.__oren4, bad = [], types = {}, plainTypes = {}; let n = 0, covered = 0;
@@ -255,6 +293,7 @@ const shot = async (page, name) => { if (!process.env.SHOTS) return; fs.mkdirSyn
     await page.evaluate(() => HELP.stop());
   }
 
+  await sizes6208;
   // phone/desktop: no horizontal scroll anywhere we drew
   ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'no horizontal page scroll');
   ok(errs.length === 0, 'no JS errors ' + errs.slice(0, 3).join(' | '));

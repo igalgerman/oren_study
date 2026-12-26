@@ -57,6 +57,9 @@
 /* #6108 every keypad row stays on screen: what is above it scrolls (#6102 had this on a phone only). Not in a very low window (a laptop zoomed to 150%): there the keypad would cover the buttons */
 @media (max-width:440px),(min-height:600px){#sPlay .pad{position:sticky;bottom:0;z-index:2}}
 @media (min-width:761px){#sPlay .pad{bottom:8px}}/* room for a pressed key and its shadow */
+/* #6208 help tap 3: the keypad is away while the solved example is open, so every step can be seen */
+#sPlay .play:has(.helpq.sim) .pad{display:none}
+#sPlay .helpbox{scroll-margin:10px}#sPlay .hq-go{margin:8px auto 4px}
 /* #6108 a low window or a small phone: lesson, help and skip side by side and a lower keypad, so the keypad covers none of them */
 @media (max-width:440px) and (max-height:700px),(min-width:761px) and (max-height:800px){
  #sPlay .left{width:100%;max-width:760px;flex-flow:row wrap;justify-content:center;gap:8px 10px}
