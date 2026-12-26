@@ -146,7 +146,7 @@ def follow(m, c, st, cache, run, alarm, now):
         st["alarmed"].append(_key(m))
     return True
 
-def tick(now=None, alarm=None, hc=None, run=None, c=None, cfg=None, reg=None):
+def tick(now=None, alarm=None, hc=None, run=None, c=None, cfg=None, reg=None, msgs=None):
     """One watchdog pass. -> True when something failed (the caller's backoff counts it); never raises."""
     now = time.time() if now is None else now
     c = c or CM.conf()
@@ -155,11 +155,13 @@ def tick(now=None, alarm=None, hc=None, run=None, c=None, cfg=None, reg=None):
     try:
         st, pr = _load(), projects(cfg, reg, c)
         ok = push_projects(c, st, pr, now)
-        code, d = CM.http("GET", _u(c, "msgs"), c.get("read_key") or "")
-        if code != 200: log(f"messages not read (HTTP {code}); retried next tick"); return True
+        if msgs is None:
+            code, d = CM.http("GET", _u(c, "msgs"), c.get("read_key") or "")
+            if code != 200: log(f"messages not read (HTTP {code}); retried next tick"); return True
+            msgs = d.get("msgs", [])
         cache, sent = {}, 0
         try:
-            for m in d.get("msgs", []):
+            for m in msgs:
                 if m.get("status") == "queued":
                     if not cfg.get("console_msgs", False):
                         if _key(m) not in st["shadow"]: st["shadow"].append(_key(m)); log(f"shadow (console_msgs = false): console:{m['id']} {m['kind']} not sent")
