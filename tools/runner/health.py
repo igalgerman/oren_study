@@ -979,8 +979,8 @@ def tick(now=None, runs=None, snap=None, **kw):
         except OSError: pass
         return None
 
-def text(runs=None):
-    """The latest value and colour of every metric (from state.json), grouped; first line = the overall colour."""
+def text(runs=None, conf=None):
+    """The latest value and colour of every metric (from state.json), grouped; first line = the overall colour. The last line says when Slack is off on this machine (#5696)."""
     st = load_state(hdir(runs)); ms = st.get("metrics") or {}
     names = {"g": "green", "y": "yellow", "r": "red", "n": "no data"}
     lines = [f"overall: {names[overall([m['c'] for m in ms.values()])]} ({sum(1 for m in ms.values() if m['c'] == 'g')} of {len(ms)} green)"]
@@ -990,6 +990,11 @@ def text(runs=None):
                 m = ms[id]; lines.append(f"{id:3} [{m['c']}] {'-' if m['v'] is None else m['v']} {spec['unit']}  {spec['label']}" + (f"; no ready task can start: {st['lanes_held']}" if id == "C1" and st.get("lanes_held") else ""))
     fx = flaky_text(st)
     if fx: lines.append(fx)
+    if conf is None:
+        try: conf = localcfg.load(HERE)
+        except Exception: conf = {}
+    import slack_bridge
+    if slack_bridge.conf_here(conf) is None: lines.append("Slack: off on this machine (no tokens in the private folder, or [slack] enabled = false)")
     return "\n".join(lines)
 
 if __name__ == "__main__":

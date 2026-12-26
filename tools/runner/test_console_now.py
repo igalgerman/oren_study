@@ -200,6 +200,42 @@ api.fail.add("state")
 assert tick(NOW + 200000 + 400) is True, "a failed push is reported to the caller (backoff) and retried"
 api.fail.discard("state")
 
+# ---- #5696 the console takes board.json while it is under 2 minutes old; it builds only when that file is missing or old, and "OK since" keeps its time
+def with_board(age, health=None):
+    """The real path (CN.board_build) on a runs folder whose board.json was written `age` s before NOW (None = no file). -> (runs, [builds])."""
+    d, _ = mkruns(1)
+    if age is not None:
+        b = json.loads(json.dumps(BD.build(d, NOW - age))); b["marker"] = "from the file"
+        if health: b["health"] = health(b["health"])
+        (d / "board.json").write_text(json.dumps(b), encoding="utf-8")
+    return d, []
+def board_at(d, n, now):
+    real, runs, get = BD.build, R.RUNS, CN.CM.board
+    def counted(*a, **k): n.append(now); return real(*a, **k)
+    BD.build, R.RUNS, CN.CM.board = counted, d, lambda: BD
+    try: return CN.board_build(now)
+    finally: BD.build, R.RUNS, CN.CM.board = real, runs, get
+since = lambda b: {x["key"]: (x["since"], x["since_local"]) for x in b["health"]}
+old_since = lambda rows: [{**x, "since": NOW - 5000} if x["state"] == "ok" else x for x in rows]
+d, n = with_board(60); b = board_at(d, n, NOW)
+assert n == [] and b["marker"] == "from the file", "a fresh file: no build"
+assert CN.payload("o/x", b, "", False, "")["state"] == CN.payload("o/x", BD.build(d, NOW - 60), "", False, "")["state"], "the file gives the same payload as the build that wrote it"
+d, n = with_board(119); board_at(d, n, NOW); assert n == [], "119 s: still fresh"
+d, n = with_board(120); b = board_at(d, n, NOW); assert n == [NOW] and "marker" not in b, "2 minutes old: one build"
+d, n = with_board(None); board_at(d, n, NOW); assert n == [NOW], "no file: one build"
+d, n = with_board(None); (d / "board.json").write_text("{broken", encoding="utf-8"); board_at(d, n, NOW); assert n == [NOW], "an unreadable file: one build"
+d, n = with_board(600, old_since)
+b1, b2 = board_at(d, n, NOW), board_at(d, n, NOW + 60)
+assert len(n) == 2 and since(b1) == since(b2), ("OK since does not move between two fallback builds", since(b1), since(b2))
+assert {x["since"] for x in b1["health"] if x["key"] == "main_tests"} == {NOW - 5000}, b1["health"]
+sent = lambda b: CN.payload("o/x", b, "", False, "")["state"]["health"]
+assert sent(b1) == sent(b2) and sent(b1), "the health rows the console gets are the same: they cause no push every minute"
+d, n = with_board(600); (d / "usage.json").write_text(json.dumps({"at": NOW - 90000}), encoding="utf-8")
+assert {x["key"]: x for x in board_at(d, n, NOW)["tiles"]}["week"]["last"]["value"], "the fallback gets the old file's tiles: an unknown tile keeps its last value"
+# ---- #5696 the old dashboard model (only the journal's forecast) is built at most once an hour
+built = {"model": {}, "built": NOW, "tried": NOW}
+assert not CN.build_due(built, NOW + 59 * 60) and CN.build_due(built, NOW + 60 * 60)
+
 # ---- commands: pulled each tick, run once
 def queue(i, cmd, arg=None, at=None, **kw): api.cmds.append({"id": i, "cmd": cmd, "arg": arg, "status": "queued", "created_at": (at or NOW + 6000) * 1000, **kw})
 ctl.frozen = False
