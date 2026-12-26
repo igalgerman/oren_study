@@ -458,6 +458,54 @@ async function ui(variant) {
   const rec = await p.evaluate(() => Object.entries(window.OREN.save.lrn.k).filter(([k, v]) => v.n > 0 && !/^a:/.test(k)).map(([k, v]) => k + ':' + v.n));
   ok(rec.length >= 1, V + 'answers recorded per skill', rec.join(' '));
   await p.evaluate(() => { document.getElementById('ov').hidden = true; });
+  // #6049 the hundred board: the whole skip button is above the ground strip at the bottom, at every level, including a desktop viewport shortened by browser chrome
+  { const low = []; const viewport = p.viewportSize();
+    // #6102: every height from 625 to 768, also in a narrower window
+    const sizes = variant === 'desktop' ? [768, 740, 700, 670, 650, 625].map(h => [viewport.width, h]).concat([[1000, 700], [900, 768], [900, 745], [900, 700], [800, 625]]) : [[viewport.width, viewport.height]];
+    for (const [width, height] of sizes) {
+      await p.setViewportSize({ width, height });
+      for (let lv = 1; lv <= 6; lv++) {
+        await p.evaluate(lv => { const C = window.LEARN, g = C.gen; C.gen = () => g('mm-pv', lv); try { C.run('ln-math', window.OREN.showMap); } finally { C.gen = g; } }, lv); await sleep(250);
+        if (lv === 1) await shot(p, '4-hundred-board-skip-' + width + 'x' + height);
+        const m = await p.evaluate(() => { const b = document.querySelector('#sTal .skipbtn'), g = [...document.querySelectorAll('.ground')].find(x => x.offsetParent !== null); if (!b || !document.querySelector('#sTal .lnhc') || !g) return { missing: 1 };
+          const r = b.getBoundingClientRect(), end = Math.min(innerHeight, g.getBoundingClientRect().top), at = y => { const e = document.elementFromPoint((r.left + r.right) / 2, y); return !!e && b.contains(e); };
+          return { top: Math.round(r.top), bottom: Math.round(r.bottom), end: Math.round(end), seen: r.height >= 44 && r.top >= 0 && r.bottom <= end && at(r.top + 3) && at(r.bottom - 3) }; });
+        if (!m.seen) low.push(width + 'x' + height + ' level ' + lv + ': ' + JSON.stringify(m));
+      }
+    }
+    await p.setViewportSize(viewport);
+    ok(!low.length, V + '#6049 the hundred board: the skip button is fully visible', low.join(' ')); }
+  if (variant === 'phone') {
+    // #6102 the title of every maths level is fully visible: inside the window, not cut, nothing over it (in the kid's game, and in the parent's try-out where the pause button is hidden)
+    const { walkScreens, walkLine } = require('./walk'), levels = await p.evaluate(() => window.OREN.ALLLV.map(l => l.id));
+    const openLv = id => p.evaluate(id => { const O = window.OREN, l = O.ALLLV.find(x => x.id === id); document.getElementById('dlg').hidden = true; if (l.type === 'learn') { delete O.save.seen[l.u.id]; O.startLevel(l); } else window.__oren4.playLevel(l); }, id);
+    const titleRule = () => p.evaluate(() => { const c = document.querySelector('#hudMid .chip'); if (!c) return 'no title'; const r = c.getBoundingClientRect(); if (!r.height) return 'title hidden';
+      if (r.top < 0 || r.left < 0 || r.right > innerWidth || c.scrollWidth > c.clientWidth + 1 || c.scrollHeight > c.clientHeight + 1) return 'title cut';
+      const over = [[r.left + 2, r.top + 2], [r.right - 2, r.top + 2], [r.left + 2, r.bottom - 2], [r.right - 2, r.bottom - 2], [(r.left + r.right) / 2, (r.top + r.bottom) / 2]].map(([x, y]) => document.elementFromPoint(x, y)).find(e => !e || !c.contains(e));
+      return over === undefined || 'title covered'; });
+    out.push(walkLine(V + '#6102 the level title is fully visible', await walkScreens(levels, openLv, titleRule)));
+    await openLv('num-pv3-1'); await sleep(300); await shot(p, '4-level-title');
+    await p.evaluate(() => { window.OREN.showMap(); window.OREN.parentPlay(true); }); ok(await p.evaluate(() => { window.__oren4.playLevel(window.OREN.ALLLV[1]); return document.getElementById('btnPause').hidden; }), V + '#6102 the try-out has no pause button');
+    out.push(walkLine(V + '#6102 the level title is fully visible in the try-out', await walkScreens(levels, openLv, titleRule)));
+    await p.evaluate(() => { window.OREN.parentPlay(false); window.OREN.showMap(); });
+    // #6102 the whole keypad is on screen with the tip box open: after two wrong answers, and after a tap on the help button as well
+    const wrongTwice = () => p.evaluate(async () => { const press = k => document.querySelector(`.key[data-k="${k}"]`).click(), wait = ms => new Promise(r => setTimeout(r, ms)), P = window.__oren4.play;
+      for (let n = 1; n <= 2; n++) for (let t = 0; t < 40 && P.tries < n; t++) { await wait(30); if (P.lock) continue; press(9); press(9); press('go'); }
+      for (let t = 0; t < 20 && !document.querySelector('#sPlay .hlp'); t++) await wait(30); return P.tries >= 2 && !!document.querySelector('#sPlay .hlp'); });
+    // a question type without the tip box (the draw is random): draw again
+    const openTip = async id => { for (let i = 0; i < 20; i++) { await openLv(id); if (await p.evaluate(() => window.__oren4.play.help && !document.getElementById('pad').hidden)) break; } if (!await wrongTwice()) throw new Error('no tip box'); };
+    const padRule = () => p.evaluate(() => { const g = [...document.querySelectorAll('.ground')].find(x => x.offsetParent !== null).getBoundingClientRect().top;
+      const bad = [...document.querySelectorAll('#pad .key')].filter(k => { const r = k.getBoundingClientRect(), at = y => { const e = document.elementFromPoint((r.left + r.right) / 2, y); return !!e && k.contains(e); }; return !(r.height && r.top >= 0 && r.bottom <= g && at(r.top + 3) && at(r.bottom - 3)); });
+      return bad.length ? bad.map(k => k.dataset.k).join('') + ' hidden' : true; });
+    const padLevels = ['num-pv2-1', 'num-pv3-1', 'num-exp-2', 'num-boss', 'add-6-1', 'add-14-2', 'sub-2-2', 'mul-9-1', 'mul-boss', 'div-5-2', 'word-0-1', 'word-5-2', 'word-9-2', 'time-h2-1', 'fin-boss'];
+    out.push(walkLine(V + '#6102 the whole keypad is on screen with the tip box open', await walkScreens(padLevels, async id => { await openTip(id); await sleep(60); }, padRule)));
+    out.push(walkLine(V + '#6102 the whole keypad is on screen with the tip box and the help clue open', await walkScreens(padLevels, async id => { await openTip(id);
+      await p.evaluate(() => { const h = document.querySelector('#sPlay .helpbtn'); if (h) h.click(); }); await sleep(120); if (id === 'num-pv3-1') await shot(p, '4-keypad-tip'); }, padRule)));
+    await p.evaluate(() => { window.OREN.showMap(); window.OREN.parentPlay(true); });
+    out.push(walkLine(V + '#6102 the whole keypad is above the try-out bar with the tip box and the help clue open', await walkScreens(['num-pv3-1', 'num-exp-2', 'sub-2-2'], async id => { await openTip(id);
+      await p.evaluate(() => { const h = document.querySelector('#sPlay .helpbtn'); if (h) h.click(); }); await sleep(120); }, padRule)));
+    await p.evaluate(() => { window.OREN.parentPlay(false); window.OREN.showMap(); }); await sleep(100);
+  }
   // the day path
   const plan = await p.evaluate(() => window.LEARN.plan('math', 3));
   ok(plan.length === 3 && plan.includes('math') && plan.includes('ln-paper'), V + 'math path: journey step + paper task (first path of the day)', plan.join(','));
