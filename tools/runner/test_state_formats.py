@@ -96,6 +96,10 @@ def _providers():
     P = m("providers"); st = P.state(RUNS); assert P.blocked(st, "codex", "local", "sol", NOW) and P.view(P.cfg(), RUNS, NOW)["rows"]      # #5061: a block, a kept usage reading, the last move
 def _grades(): P = m("providers"); assert P.grade_of(P.cfg(), "sol.low", P._load(RUNS / "grades.json", {})) == 88.0
 def _grades_proposal(): assert len(m("providers").approve(RUNS, NOW)) == 1 and m("providers").approve(RUNS, NOW) == []
+def _site_grades():      # #6188
+    P = m("providers"); c = {**P.cfg(), "site_grades": {"author_ok": "2026-12-30"}}
+    c["grades"] = {**c["grades"], "start": {**c["grades"]["start"], "sol.low": 86.0}}
+    assert P.live_grades(c, RUNS)["sol.low"]["grade"] == 87.0 and P.measured(c, RUNS, NOW)["guess"] == {"sol.low": 3} and m("site_grades").undo(c, RUNS)
 def _record(): _sub("record.json", "1"); assert m("providers").record(1, RUNS)["implementer"]["model"] == "sol"
 def _waitcp(): _sub("wait_checkpoint.json", "1"); assert m("waitcp")._take(1, RUNS)
 def _ctl_sessions(): m("recover").record_session(RUNS, "orchestrator", "s2", "/x"); m("usage_entities").control_session_map(RUNS)
@@ -340,6 +344,7 @@ STATE_FILES = {
     "providers.json": _providers,                                             # #5061
     "grades.json": _grades,
     "grades_proposal.json": _grades_proposal,
+    "site_grades.json": _site_grades,
     "record.json": _record,
     "gh_cache.json": lambda: m("ghcache").load(),
     "owner_q_comments.json": lambda: m("owner_q")._cache_load(),

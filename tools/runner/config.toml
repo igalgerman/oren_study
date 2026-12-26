@@ -552,6 +552,13 @@ need = { small = 40, standard = 60, strong = 80 }
 "haiku.high" = 74.2
 "haiku.medium" = 74.2
 
+# #6188 the weekly read of aicodingdaily (site_grades.py): grades = its score + our own measured adjustment; its usage = a first cost guess only.
+# author_ok = the date (YYYY-MM-DD) of the site author's written OK, set only on the owner's word. "" = off: no request, and the start values above are used alone.
+# names = how the site names a Claude model of ours ([model_pins] wins when a version is pinned; Codex: `ids`). A new version = change it here.
+[site_grades]
+author_ok = ""
+names = { opus = "Opus 5.6", sonnet = "Sonnet 5.6" }
+
 # #4152 Codex plan reading (the week lines themselves are [providers.codex] stop_pct / limit_pct, #5061): a missing reading or one older than max_age_min
 # refuses a run. poll_s = how often a running task's plan percent is read.
 [codex_limits]
