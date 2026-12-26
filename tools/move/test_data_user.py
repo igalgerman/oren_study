@@ -38,7 +38,14 @@ class Server:
         if argv[:2] == ["systemctl", "daemon-reload"]: return 0, ""
         if argv[:2] == ["systemctl", "is-enabled"]: return (0, "enabled") if argv[2] in self.enabled else (1, "disabled")
         if argv[:3] == ["systemctl", "enable", "--now"]: self.enabled.add(argv[3]); self.changes.append(line); return 0, ""
-        if argv == ["systemctl", "start", "play-data-saves-copy.service"]: self.changes.append(line); return 0, ""
+        if argv == ["systemctl", "reset-failed", "play-data-saves-copy.service"]:
+            self.changes.append(line)
+            return 0, ""
+        if argv == ["systemctl", "start", "play-data-saves-copy.service"]:
+            if self.changes[-1] != "systemctl reset-failed play-data-saves-copy.service":
+                return 1, "start limit hit"
+            self.changes.append(line)
+            return 0, ""
         raise AssertionError(f"unknown command: {line}")
     def setup(self, *args, code=0):
         out = io.StringIO()

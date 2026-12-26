@@ -140,24 +140,25 @@ with patch.object(PJ.time, "clock_gettime", return_value=60):
 assert not sent, sent
 assert PJ.saves_ready(server, saves_units("exit-code", active="activating"), today) is None
 
-for i, system in enumerate((saves_units("exit-code", today), saves_units(),
-                            saves_units(finished=today - 86400), saves_units(enabled=False))):
-    clock[0] = today + i * 3600
-    assert PJ.saves_ready(server, system, clock[0]) is False
-    PJ.saves_tick(server, alarm, run=system, now=clock[0])
-assert sent == ["The daily private family saves copy failed or is missing."], sent
-clock[0] += 86400
-PJ.saves_tick(server, alarm, run=saves_units(finished=clock[0]), now=clock[0])
-PJ.saves_tick(pc, alarm, run=saves_units(enabled=False), now=clock[0] + 7200)
-assert len(sent) == 1, sent
-clock[0] += 3600
-PJ.saves_tick(server, alarm, run=saves_units(), now=clock[0])
-assert len(sent) == 2 and sent[1].startswith(sent[0]), sent
+with patch.object(PJ.time, "clock_gettime", return_value=100000):
+    for i, system in enumerate((saves_units("exit-code", today), saves_units(),
+                                saves_units(finished=today - 86400), saves_units(enabled=False))):
+        clock[0] = today + i * 3600
+        assert PJ.saves_ready(server, system, clock[0]) is False
+        PJ.saves_tick(server, alarm, run=system, now=clock[0])
+    assert sent == ["The daily private family saves copy failed or is missing."], sent
+    clock[0] += 86400
+    PJ.saves_tick(server, alarm, run=saves_units(finished=clock[0]), now=clock[0])
+    PJ.saves_tick(pc, alarm, run=saves_units(enabled=False), now=clock[0] + 7200)
+    assert len(sent) == 1, sent
+    clock[0] += 3600
+    PJ.saves_tick(server, alarm, run=saves_units(), now=clock[0])
+    assert len(sent) == 2 and sent[1].startswith(sent[0]), sent
 
-seed = [x for x in json.loads(OT.SEED.read_text(encoding="utf-8")) if x.get("issue") == 6165]
-assert len(seed) == 1 and seed[0]["check"] == "saves-copy", seed
-item = OT.seed_item(seed[0], "o/r")
-assert sum("ssh -t " in line for line in item["steps_he"]) == 1
-assert all(len(line) <= 200 for line in item["steps_he"])  # console API limit
-assert OT.run_check("saves-copy", "o/r", OT.Ctx(cfg=server, run=saves_units(finished=clock[0]))) is True
-print("ok: saves copy alarm and setup card")
+    seed = [x for x in json.loads(OT.SEED.read_text(encoding="utf-8")) if x.get("issue") == 6165]
+    assert len(seed) == 1 and seed[0]["check"] == "saves-copy", seed
+    item = OT.seed_item(seed[0], "o/r")
+    assert sum("ssh -t " in line for line in item["steps_he"]) == 1
+    assert all(len(line) <= 200 for line in item["steps_he"])  # console API limit
+    assert OT.run_check("saves-copy", "o/r", OT.Ctx(cfg=server, run=saves_units(finished=clock[0]))) is True
+    print("ok: saves copy alarm and setup card")

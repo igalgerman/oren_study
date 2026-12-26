@@ -186,6 +186,7 @@ def main(argv, run=_run, root="/", euid=None, url=None, interactive=subprocess.c
                        f"{CODE}/tools/owner_scripts/2635_cf_read_token.py"]
             if interactive(command) != 0:
                 return 1
+            s.ok(["systemctl", "reset-failed", "play-data-saves-copy.service"])
             s.ok(["systemctl", "start", "play-data-saves-copy.service"])
             print("Family saves copy complete.")
             return 0

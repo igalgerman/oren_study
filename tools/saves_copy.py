@@ -3,7 +3,8 @@
 
 The play-data timer runs this once a day. A dated JSON file retains the source
 table, row key, saved JSON text and update time for recovery. The legacy table
-can still hold the current family save before family enforcement.
+can still hold the current family save before family enforcement. The job
+keeps the latest 30 successful daily copies, including through outages.
 """
 import json
 import os
@@ -17,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 from d1_meter import ACC, TOKEN_FILE
 
+KEEP_COPIES = 30
 USER = "play-data"
 PRIVATE = Path(f"/home/{USER}/private")
 ZONE = "Asia/Jerusalem"
@@ -69,6 +71,15 @@ def closed(path, kind, mode):
             and stat.S_IMODE(info.st_mode) == mode)
 
 
+def prune_copies(folder, target):
+    digit = "[0-9]"
+    pattern = f"{digit * 4}-{digit * 2}-{digit * 2}.json"
+    copies = sorted(path for path in folder.glob(pattern)
+                    if path <= target and closed(path, stat.S_ISREG, 0o600))
+    for path in copies[:-KEEP_COPIES]:
+        path.unlink()
+
+
 def run(home, day):
     try:
         if not closed(home, stat.S_ISDIR, 0o700):
@@ -81,6 +92,7 @@ def run(home, day):
         if target.exists() or target.is_symlink():
             if not closed(target, stat.S_ISREG, 0o600) or not target.stat().st_size:
                 raise ValueError("invalid existing backup")
+            prune_copies(folder, target)
             return 0
         key = home / TOKEN_FILE
         if not closed(key, stat.S_ISREG, 0o600):
@@ -99,6 +111,7 @@ def run(home, day):
             os.replace(copy.name, target)
         finally:
             Path(copy.name).unlink(missing_ok=True)
+        prune_copies(folder, target)
     except Exception:
         print("Family saves copy failed.")
         return 1

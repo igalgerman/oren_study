@@ -92,3 +92,31 @@ with contextlib.redirect_stdout(io.StringIO()):
     with patch.object(S, "open_request", cloudflare), patch.object(S.os, "replace", side_effect=OSError):
         assert S.run(home, "2026-12-27") == 1
 assert list(copy.parent.iterdir()) == [copy]
+
+# Keep the latest 30 successful daily copies. Failed runs never prune, and
+# unrelated files stay outside retention.
+older = [copy.parent / f"2026-11-{n:02}.json" for n in range(1, 31)]
+for snapshot in older:
+    snapshot.write_text("[]")
+    snapshot.chmod(0o600)
+unrelated = copy.parent / "notes.json"
+unrelated.write_text("{}")
+removed = []
+unlink = Path.unlink
+
+
+def record_prune(path, *args, **kwargs):
+    if path.suffix == ".json":
+        removed.append(path)
+    else:
+        unlink(path, *args, **kwargs)
+
+
+with contextlib.redirect_stdout(io.StringIO()), patch.object(Path, "unlink", record_prune):
+    with patch.object(S, "open_request", rejected):
+        assert S.run(home, "2026-12-27") == 1
+        assert removed == []
+    with patch.object(S, "open_request", cloudflare):
+        assert S.run(home, "2026-12-27") == 0
+assert set(removed) == set(older[:2]), removed
+assert unrelated.is_file()
