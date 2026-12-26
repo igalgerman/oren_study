@@ -38,6 +38,7 @@ class Server:
         if argv[:2] == ["systemctl", "daemon-reload"]: return 0, ""
         if argv[:2] == ["systemctl", "is-enabled"]: return (0, "enabled") if argv[2] in self.enabled else (1, "disabled")
         if argv[:3] == ["systemctl", "enable", "--now"]: self.enabled.add(argv[3]); self.changes.append(line); return 0, ""
+        if argv == ["systemctl", "start", "play-data-saves-copy.service"]: self.changes.append(line); return 0, ""
         raise AssertionError(f"unknown command: {line}")
     def setup(self, *args, code=0):
         out = io.StringIO()
@@ -121,3 +122,29 @@ import time
 today, yday = (time.strftime("%Y-%m-%d", time.localtime(1_800_000_000.0 - d)) for d in (0, 86400))
 assert calls[0][0][-2:] == ["day", yday] and calls[1][0][-2:] == ["day", yday] and today in calls[2][1], calls
 print("ok jobs")
+
+# #6165: the daily saves service runs the backup directly as the private user.
+s = Server()
+s.setup(code=1)
+assert "play-data-saves-copy.timer" in s.enabled
+service = s.p("/etc/systemd/system/play-data-saves-copy.service").read_text()
+assert "User=play-data\n" in service and "UMask=0077\n" in service
+assert "ExecStart=/usr/bin/python3 -B /home/play-data/code/tools/saves_copy.py\n" in service
+assert "EnvironmentFile=" not in service
+timer = s.p("/etc/systemd/system/play-data-saves-copy.timer").read_text()
+assert "OnCalendar=*-*-* 06:40 Asia/Jerusalem\nPersistent=true\nOnBootSec=2min" in timer
+print("ok: daily saves timer")
+
+# The card's single command invokes the established hidden-prompt installer as
+# play-data, then starts the backup. Its dry run invokes neither.
+prompts = []
+args = ["--factory", "factory", "--saves-copy"]
+opts = dict(run=s.run, root=s.root, euid=0, url="https://example.invalid/o/r.git",
+            interactive=lambda argv: prompts.append(argv) or 0)
+with contextlib.redirect_stdout(io.StringIO()):
+    assert D.main([*args, "--check"], **opts) == 0
+    assert not prompts and "systemctl start play-data-saves-copy.service" not in s.changes
+    assert D.main(args, **opts) == 0
+assert len(prompts) == 1 and prompts[0][:4] == ["runuser", "-u", "play-data", "--"]
+assert f"OREN_HOME={D.PRIVATE}" in prompts[0] and prompts[0][-1].endswith("2635_cf_read_token.py")
+assert s.changes[-1] == "systemctl start play-data-saves-copy.service"

@@ -1,0 +1,88 @@
+"""#6165: exercise the private backup through a fake Cloudflare API."""
+import contextlib
+import io
+import json
+import os
+import stat
+import sqlite3
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+
+import saves_copy as S
+
+home = Path(tempfile.mkdtemp(prefix="saves-copy-"))
+home.chmod(0o700)
+token = home / "cf_read.token"
+token.write_text("fake-read-token")
+token.chmod(0o600)
+day = "2026-12-26"
+db = "01234567-89ab-cdef-0123-456789abcdef"
+rows = [
+    {"source": "famsave", "id": "fixture", "data": '{"fixture":true}', "updated": 42},
+    {"source": "saves", "id": S.FAMILY_ID, "data": '{"legacy":true}', "updated": 43},
+]
+calls = []
+
+
+def cloudflare(request, *, timeout):
+    calls.append((request.get_method(), request.full_url, request.data))
+    assert request.get_header("Authorization") == "Bearer fake-read-token"
+    if request.get_method() == "GET":
+        assert request.full_url.endswith("/d1/database?name=oren-game")
+        result = [{"name": "oren-game", "uuid": db}]
+    else:
+        assert request.full_url.endswith(f"/d1/database/{db}/query")
+        query = json.loads(request.data)
+        sql = query["sql"]
+        assert sql.startswith("SELECT ") and ";" not in sql
+        assert "FROM famsave" in sql and "FROM saves" in sql
+        with sqlite3.connect(":memory:") as database:
+            database.row_factory = sqlite3.Row
+            database.executescript(
+                "CREATE TABLE famsave (id TEXT, data TEXT, updated INTEGER);"
+                "CREATE TABLE saves (id TEXT, data TEXT, updated INTEGER);"
+            )
+            database.execute("INSERT INTO famsave VALUES (?, ?, ?)", ("fixture", '{"fixture":true}', 42))
+            database.executemany("INSERT INTO saves VALUES (?, ?, ?)", [
+                (S.FAMILY_ID, '{"legacy":true}', 43), ("unrelated", '{"other":true}', 44),
+            ])
+            database.execute("PRAGMA query_only=ON")
+            selected = [dict(row) for row in database.execute(sql, query["params"])]
+        result = [{"success": True, "results": selected}]
+    return io.BytesIO(json.dumps({"success": True, "result": result}).encode())
+
+
+out = io.StringIO()
+with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+    with patch.object(S, "open_request", cloudflare):
+        assert S.run(home, day) == 0
+        assert S.run(home, day) == 0
+assert [call[0] for call in calls] == ["GET", "POST"]
+copy = home / "saves-copy" / f"{day}.json"
+assert json.loads(copy.read_text()) == rows
+assert stat.S_IMODE(copy.parent.stat().st_mode) == 0o700
+assert stat.S_IMODE(copy.stat().st_mode) == 0o600
+assert copy.stat().st_uid == os.geteuid()
+assert "fixture" not in out.getvalue() and "token" not in out.getvalue()
+assert {p.name for p in home.iterdir()} == {"cf_read.token", "saves-copy"}
+
+# Cloudflare errors leave yesterday's copy intact and expose only a fixed status.
+def rejected(*args, **kwargs):
+    raise OSError("fixture-private-value")
+
+
+out = io.StringIO()
+with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+    with patch.object(S, "open_request", rejected):
+        assert S.run(home, "2026-12-27") == 1
+assert out.getvalue() == "Family saves copy failed.\n"
+assert list(copy.parent.iterdir()) == [copy]
+
+# An unsafe folder is rejected before fetching any saves.
+copy.parent.chmod(0o755)
+with contextlib.redirect_stdout(io.StringIO()), patch.object(S, "open_request") as request:
+    assert S.run(home, "2026-12-27") == 1
+    request.assert_not_called()
+copy.parent.chmod(0o700)
+print("ok: daily private saves copy")
