@@ -37,6 +37,8 @@ def tester_due(info, step, level, marked):
     import tester
     return step == "merge" and not info.get("ci_red") and tester.parse_result(info.get("test"))[0] == "none" and tester.needs_test(level) and bool(info.get("sha")) and not marked
 
+HELD = 75      # run_test: no tester may start now (#6245): the PR waits, nothing failed
+
 def tick(env, run_fix, limit, info_of, step_of, comment, run_test=None, level_of=None, park=None, now=time.time):
     """One pass. info_of(n) -> the open PR's resume info or None; step_of(info) -> its resume step; comment(n, text) posts the fixed words.
     #4181: run_test(n, pr, level) -> exit code starts the tester session of a game PR (as a runner lane does for a Claude PR); level_of(info) -> T0..T3 (the one level rule, tester.effective_level).
@@ -54,7 +56,7 @@ def tick(env, run_fix, limit, info_of, step_of, comment, run_test=None, level_of
             if tester_due(info, step_of(info), level, tested_file(env, n, info.get("sha")).exists()):
                 rc = run_test(n, info.get("pr"), level)
                 if rc == 0: tested_file(env, n, info["sha"]).write_text(json.dumps({"issue": n, "pr": info.get("pr"), "level": level, "at": time.time()}), encoding="utf-8")      # once per head; a failed start is tried again next pass
-                out.append((n, f"tester {level} for PR #{info.get('pr')}: " + ("started" if rc == 0 else f"start failed ({rc})")))
+                out.append((n, f"tester {level} for PR #{info.get('pr')}: " + ("started" if rc == 0 else "waits (#6245)" if rc == HELD else f"start failed ({rc})")))
         if not info or not a.get("model") or not a.get("effort"): continue      # no open ready PR, or approved before the model was recorded: by hand
         act = next_step(why_fix(step_of(info), info.get("ci_red")), T.rounds(env, n), limit)
         if act == "fix":
@@ -107,6 +109,8 @@ def one_pass():
             except ValueError: files = None
             return tester.effective_level(info.get("review"), "" if files is None else "".join(f"diff --git a/{f.get('path')} b/{f.get('path')}\n" for f in files))
         def run_test(n, pr, level):      # #4181: the same cloud tester session a runner lane starts (name test-<n>); it posts TEST: PASS|FAIL on the PR, the merge gate and the fix pass read that
+            try: R.tester_check(pr, time.time())
+            except R.TesterHeld as e: R.tester_told(n, pr, str(e)); return HELD      # #6245
             s = R.remote.start(n, tester.prompt(n, pr, level, tester.preview_url(pr)) + R.TOKEN_NOTE, R.CFG.get("main_checkout", "."), name=tester.session_name(n), model=R.tester_model(level), effort=R.floors("tester", "sonnet")[1])
             if s.get("ok"): R.gh("issue", "comment", str(n), "--body", f"Runner: tester started ({level}, PR #{pr}): {s.get('url', '?')}")
             return 0 if s.get("ok") else 1

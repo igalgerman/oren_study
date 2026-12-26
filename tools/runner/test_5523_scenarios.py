@@ -38,6 +38,7 @@ SCENARIOS += ("codex_no_host",)      # #5997
 SCENARIOS += ("permission_cards",)      # #6034
 SCENARIOS += ("backup_dies",)      # #6017
 SCENARIOS += ("dead_launches",)      # #3574
+SCENARIOS += ("tester_held",)      # #6245
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -312,6 +313,22 @@ def busy_ci_queue():
     working("one held review does not stop the others")
     state["status"] = "COMPLETED"; CLOCK[0] += 120
     assert not held() and not R._resume_file(n, "tests_hold").exists()
+
+def tester_held():
+    """#6245 (26 Dec, the live game stopped on Cloudflare's daily limit): no tester may play a Cloudflare preview. The reviewed PR waits, the other work runs,
+    and the PR is due again by itself once the tester gets a local preview."""
+    import calendar, tester as T
+    steady()
+    n, sha, site = 706, "a" * 40, ["https://pr-7.oren-game.pages.dev"]
+    T.preview_url, R.head_oid_live = lambda pr: site[0], lambda pr: sha
+    CLOCK[0] = max(CLOCK[0], calendar.timegm((2026, 12, 27, 0, 0, 0)))
+    info = {"pr": 7, "sha": sha, "verdict": "VERDICT: PASS", "mergeable": "MERGEABLE", "test": ""}
+    try: R.remote_tester(n, 7, "T2", lambda *a, **k: 1 / 0, None, None, time.time); raise AssertionError("a tester started")
+    except R.TesterHeld as e: R.tester_wait(n, "pack", e, None)
+    working("one held test does not stop the others")
+    assert R.held_tester(n, info)
+    site[0] = "http://localhost:8788"
+    assert not R.held_tester(n, info) and not R._held_file(n)
 
 def slow_starts():
     """#5527 (24 Dec): on a loaded PC each pick and start took minutes, the picks together passed the 10 min pass.lock limit, so no pass finished. A pass stops
