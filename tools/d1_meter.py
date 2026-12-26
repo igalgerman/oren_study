@@ -42,6 +42,41 @@ def read_meter(home=None, call=None, now=None, window=86400):
         return sum(g["sum"]["rowsRead"] for g in groups), sum(g["sum"]["rowsWritten"] for g in groups)
     except Exception: return None
 
+def read_daily_usage(home=None, call=None, now=None):
+    """Return (Workers requests by script, KV requests by action) since UTC midnight.
+
+    An unavailable dataset is None. A successful dataset with no activity is {}.
+    """
+    tok = read_token(home)
+    if not tok:
+        return None, None
+    end = int(time.time() if now is None else now)
+    start = end - end % 86400
+    iso = "%Y-%m-%dT%H:%M:%SZ"
+    variables = {"a": ACC, "s": time.strftime(iso, time.gmtime(start)),
+                 "e": time.strftime(iso, time.gmtime(max(start + 1, end)))}
+
+    def counts(dataset, dimension):
+        query = ("query($a:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag:$a}){"
+                 + f"{dataset}(limit:1000,filter:{{datetime_geq:$s,datetime_lt:$e}})"
+                 + f"{{dimensions{{{dimension}}} sum{{requests}}}}" + "}}}")
+        status, response = (call or post)({"query": query, "variables": variables}, tok)
+        if status != 200 or not isinstance(response, dict) or response.get("errors"):
+            return None
+        try:
+            groups = response["data"]["viewer"]["accounts"][0][dataset]
+            totals = {}
+            for group in groups:
+                name = group["dimensions"][dimension]
+                count = group["sum"]["requests"]
+                totals[name] = totals.get(name, 0) + count
+            return totals
+        except (KeyError, IndexError, TypeError):
+            return None
+
+    return counts("workersInvocationsAdaptive", "scriptName"), counts("kvOperationsAdaptiveGroups", "actionType")
+
+
 def top_writers(home=None, call=None, now=None, window=86400, n=5):
     """#5818 -> [("INSERT events @<database id, 8 characters>", percent of all rows written), ...] of the last `window` seconds, the biggest first; None when there is no token / no usable answer.
     Only the verb, the table and the database of a statement leave here, never its text."""

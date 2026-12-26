@@ -37,3 +37,38 @@ for bad in ("2026-13-40", "2026-02-30", "yesterday"):      # a date that does no
     r = subprocess.run([sys.executable, str(Path(__file__).parent / "d1_meter.py"), "--writers", bad], capture_output=True, text=True, encoding="utf-8")
     assert r.returncode == 2 and r.stderr.startswith("usage:") and "Traceback" not in r.stderr, (bad, r.stderr)
 print("ok top writers")
+
+# #6243: read-only analytics for today's account usage, grouped by script and KV action.
+with tempfile.TemporaryDirectory() as d:
+    def unexpected_call(*args):
+        raise AssertionError("no analytics request without a token")
+    assert M.read_daily_usage(d, unexpected_call) == (None, None)
+    (Path(d) / M.TOKEN_FILE).write_text("FAKE", encoding="utf-8")
+    def usage(body, token):
+        assert token == "FAKE" and body["query"].startswith("query(")
+        assert body["variables"]["s"] == "2026-12-24T00:00:00Z"
+        assert body["variables"]["e"] == "2026-12-24T01:00:00Z"
+        for dataset, dimension, counts in (
+            ("workersInvocationsAdaptive", "scriptName", [("game", 30000), ("console", 22000), ("game", 10000)]),
+            ("kvOperationsAdaptiveGroups", "actionType", [("read", 70000), ("write", 500)]),
+        ):
+            if dataset in body["query"]:
+                assert f"dimensions{{{dimension}}}" in body["query"]
+                assert "sum{requests}" in body["query"]
+                assert "datetime_geq:$s,datetime_lt:$e" in body["query"]
+                return 200, {"data": {"viewer": {"accounts": [{dataset: [
+                    {"dimensions": {dimension: name}, "sum": {"requests": count}}
+                    for name, count in counts
+                ]}]}}}
+        raise AssertionError(body)
+    now = M.calendar.timegm((2026, 12, 24, 1, 0, 0))
+    assert M.read_daily_usage(d, usage, now) == (
+        {"game": 40000, "console": 22000}, {"read": 70000, "write": 500}
+    )
+    assert M.read_daily_usage(d, lambda *_: (403, None), now) == (None, None)
+    def workers_only(body, token):
+        if "kvOperationsAdaptiveGroups" in body["query"]:
+            return 200, {"errors": [{"message": "dataset unavailable"}]}
+        return usage(body, token)
+    assert M.read_daily_usage(d, workers_only, now) == ({"game": 40000, "console": 22000}, None)
+print("ok daily usage")
