@@ -8,15 +8,18 @@ const PRE = path.join(L.ROOT, 'cf', 'tools', 'pregen.js'), VM = path.join(L.ROOT
 const month = new Date().toISOString().slice(0, 7), day = new Date().toISOString().slice(0, 10);
 const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1) + '.');
 (async () => {
-  let mode = 'ok', n = 0;
+  let mode = 'ok', n = 0, queued = [];
   const srv = http.createServer((q, r) => { let b = ''; q.on('data', d => b += d); q.on('end', () => { n++;
-    let j = {}; if (q.url === '/api/tts/pregen') { const t = JSON.parse(b).texts; j = { ok: true, used: 10, cap: 20, res: (mode === 'partial' ? t.slice(0, 1) : t).map(() => mode === 'partial' ? 'new' : mode === 'cap' ? 'cap' : mode === 'counter' ? 'counter' : mode === '403' ? 'google 403' : 'hit') }; }
+    if (mode === '500') { r.statusCode = 500; return r.end('{}'); }
+    let j = {}; if (q.url === '/api/tts/queue') { queued = JSON.parse(b); j = { ok: true, added: queued.length }; } if (q.url === '/api/tts/pregen') { const t = JSON.parse(b).texts; j = { ok: true, used: 10, cap: 20, res: mode === '5xx' ? t.map((x, i) => n <= 2 && i === 1 ? 'google 503' : 'new').slice(0, n <= 2 ? 2 : 99) : mode === 'down' ? ['google 503'] : mode === 'budget' ? t.map(() => 'budget') : (mode === 'partial' ? t.slice(0, 1) : t).map(() => mode === 'partial' ? 'new' : mode === 'cap' ? 'cap' : mode === 'counter' ? 'counter' : mode === '403' ? 'google 403' : 'hit') }; }
     r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(j)); }); });
   await new Promise(r => srv.listen(0, r)); const site = 'http://127.0.0.1:' + srv.address().port;
-  const run = (home, m, state, key) => { mode = m; const dir = path.join(home, '.cache', 'oren-pregen'); fs.mkdirSync(dir, { recursive: true });
+  // the child's timers are cut to 5 ms: the tool's own waits (a minute after a failed call) are not waited out
+  const FASTT = 'const T0=setTimeout;globalThis.setTimeout=(f,ms,...a)=>T0(f,Math.min(ms,5),...a);';
+  const run = (home, m, state, key, failed) => { mode = m; const dir = path.join(home, '.cache', 'oren-pregen'); fs.mkdirSync(dir, { recursive: true });
     if (state) fs.writeFileSync(path.join(dir, 'state.json'), JSON.stringify(state));
     const sum = path.join(home, 'sum.md'); fs.writeFileSync(sum, '');
-    return new Promise(res => cp.execFile(process.execPath, ['-e', `require(${JSON.stringify(PRE)}).upload(${JSON.stringify(LIST)}, ${JSON.stringify(key || '')}).then(()=>{})`],
+    return new Promise(res => cp.execFile(process.execPath, ['-e', `${FASTT}require(${JSON.stringify(PRE)}).upload(${JSON.stringify(LIST)}, ${JSON.stringify(key || '')}, ${failed || 0}).then(()=>{})`],
       { env: { ...process.env, HOME: home, SITE: site, GITHUB_STEP_SUMMARY: sum, HTTPS_PROXY: '', https_proxy: '', NODE_USE_ENV_PROXY: '' } },
       (e, so, se) => res({ code: e ? e.code : 0, log: so + se, sum: fs.readFileSync(sum, 'utf8'), state: JSON.parse(fs.readFileSync(path.join(dir, 'state.json'), 'utf8')), dir }))); };
   const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'pcap-'));
@@ -49,9 +52,31 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
     ok(!/waiting a minute/.test(f.log) && n <= 3, '#4295 google 403: no sleep loop (few calls)', 'calls ' + n);
     const g = await run(h2, '403');
     ok(g.code === 0 && !/^::error/m.test(g.log) && !g.sum.trim() && /stopping/.test(g.log), '#4295 google 403 again the same month: no second alarm', g.log.slice(0, 200)); }
-  // 8. #4077 the site answers for only part of a batch (it stopped on a Google 5xx): the unanswered texts are not marked done, so a later run tries them again
-  { const h3 = tmp(); const r = await run(h3, 'partial'); const ids = Object.keys(r.state.done || {});
-    ok(ids.length === 1 && ids[0].includes(LIST[0]), '#4077 only the answered text is done; the unanswered ones stay for the next run', JSON.stringify(r.state.done)); }
+  // 8. #4077 the site answers for only part of a batch (it stopped on a Google 5xx): #6118 the unanswered texts are tried once more, then handed to the queue; never "all exist" while one is missing
+  { n = 0; const r = await run(tmp(), 'partial'); const ids = Object.keys(r.state.done || {});
+    ok(ids.length === 2 && ids[0].includes(LIST[0]) && ids[1].includes(LIST[1]) && JSON.stringify(queued) === JSON.stringify([LIST[2]]), '#4077 #6118 an unanswered text is tried once more, then queued, never marked done', JSON.stringify([r.state.done, queued]));
+    ok(!/sentences exist/.test(r.log) && /1 of 3 sentences still missing/.test(r.log), '#6118 a missing sentence: no all-exist line, the real count is printed', r.log);
+    n = 0; const x = await run(tmp(), '5xx', null, 'k5');
+    ok(Object.keys(x.state.done).length === 3 && /done: all 3 sentences exist/.test(x.log) && x.state.complete === 'k5', '#6118 one 5xx in a batch: the failed and the unanswered text are made by the second try', x.log);
+    queued = []; const y = await run(tmp(), 'down', null, 'k5');
+    ok(queued.length === 3 && !y.state.complete && !/sentences exist/.test(y.log), '#6118 Google stays down: all are queued, not complete', y.log);
+    n = 0; queued = []; const z = await run(tmp(), 'budget', null, 'k5');
+    ok(n === 3 && queued.length === 3 && !z.state.complete && !/sentences exist/.test(z.log), '#6118 the site\'s daily budget is used: stops after one call and queues the rest', n + ' ' + z.log); }
+  // 8b. #6118 a site that always answers 500: the run ends after 5 calls in a row, with the state saved
+  { n = 0; const r = await run(tmp(), '500', { day, newToday: 7, done: { x: 1 } }, 'k5');
+    ok(r.code === 0 && n === 6 && r.state.newToday === 7 && r.state.done.x === 1 && !r.state.complete && /^::warning.*5 calls in a row/m.test(r.log) && !/sentences exist/.test(r.log), '#6118 always 500: ends after 5 pregen calls (+1 list), state saved, one warning', 'calls ' + n + ' ' + r.log); }
+  // 8c. #6118 a failed counter read is no cap: no capMonth, no ::error; a real cap stop later in the month still alarms
+  { const h = tmp(); const r = await run(h, 'counter', null, 'k5');
+    ok(!r.state.capMonth && !/^::error/m.test(r.log) && !/monthly cap/.test(r.log) && /counter.*stopping/.test(r.log), '#6118 a counter stop leaves the month cap unset and says why it stopped', r.log);
+    const c2 = await run(h, 'cap', null, 'k5'); ok(/^::error.*monthly cap/m.test(c2.log) && c2.state.capMonth === month, '#6118 a cap stop after a counter stop still prints the error line', c2.log); }
+  // 8d. #6118 a failed collection step is counted and the build is not marked complete, though every collected sentence exists
+  { const go = bad => { const h = tmp(); mode = 'ok'; return new Promise(res => cp.execFile(process.execPath, ['-e', `${FASTT}const P=require(${JSON.stringify(PRE)});
+        const page={evaluate:async f=>{if(f==='boom')throw new Error('SECRET');}};
+        P.main(async()=>{const failed=new Set(),ev=P.stepper(page,failed);ev.at='home';await ev('fine');ev.at='activity x';await ev(${JSON.stringify(bad ? 'boom' : 'fine')});return {list:${JSON.stringify(LIST)},failed:[...failed]};})`],
+        { env: { ...process.env, HOME: h, SITE: site, HTTPS_PROXY: '', https_proxy: '', NODE_USE_ENV_PROXY: '' } },
+        (e, so, se) => res({ log: so + se, state: JSON.parse(fs.readFileSync(path.join(h, '.cache', 'oren-pregen', 'state.json'), 'utf8')) }))); };
+    const f = await go(true); ok(/1 collection steps failed: activity x/.test(f.log) && !f.state.complete && Object.keys(f.state.done).length === 3 && !/SECRET|done: all/.test(f.log), '#6118 one throwing step: reported as 1 failed step by name, complete unset', f.log);
+    const g = await go(false); ok(!/failed/.test(g.log) && g.state.complete && /done: all 3/.test(g.log), '#6118 no failed step: complete is set as before', g.log); }
   // 9. #5350 the early end: nothing missing (same build, all done) or the cap reached today -> no collect, no calls
   { const P = require(PRE), now = new Date(month + '-15T12:00:00Z'), d15 = month + '-15';
     ok(P.earlyEnd({ complete: 'k1' }, 'k1', now) && !P.earlyEnd({ complete: 'k1' }, 'k2', now) && !P.earlyEnd({}, 'k1', now), '#5350 ends early only when this build was completed');
@@ -65,7 +90,7 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
     const r4 = await run(tmp(), 'counter', null, 'k9'); ok(!r4.state.capDay && /stopping/.test(r4.log), '#5307 a failed character-counter read stops the run but does not end the rest of the day', JSON.stringify(r4.state)); }
   // 10. #5307 the main run: a finished build really stops before collect(); any other build collects
   { const main = (h, done) => { const dir = path.join(h, '.cache', 'oren-pregen'); fs.mkdirSync(dir, { recursive: true }); mode = 'ok';
-      return new Promise(res => cp.execFile(process.execPath, ['-e', `const P=require(${JSON.stringify(PRE)});require('fs').writeFileSync(P.STATE,JSON.stringify(${done}?{complete:P.buildKey()}:{complete:'old'}));P.main(async()=>{console.log('COLLECTED');return [];})`],
+      return new Promise(res => cp.execFile(process.execPath, ['-e', `const P=require(${JSON.stringify(PRE)});require('fs').writeFileSync(P.STATE,JSON.stringify(${done}?{complete:P.buildKey()}:{complete:'old'}));P.main(async()=>{console.log('COLLECTED');return {list:[],failed:[]};})`],
         { env: { ...process.env, HOME: h, SITE: site, HTTPS_PROXY: '', https_proxy: '', NODE_USE_ENV_PROXY: '' } }, (e, so, se) => res(so + se))); };
     n = 0; const x = await main(tmp(), true); ok(/nothing to do/.test(x) && !/COLLECTED/.test(x) && n === 0, '#5350 a finished build: the main run stops before collect(), no site calls', x + ' calls ' + n);
     const y = await main(tmp(), false); ok(/COLLECTED/.test(y), '#5307 an unfinished build: the main run collects', y); }
