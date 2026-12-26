@@ -57,18 +57,19 @@ def _has_points(text):
     t = re.sub(r"^(VERDICT:\s*)?FIX\b[:\s-]*", "", t).strip()
     return bool(t)
 
-def prompt(n, points, diff, br, pr=None, repo="", remote="origin", main="main", push="git push", tail=""):
-    """The whole fix-run prompt: the points, then the PR diff (capped), then the few mechanics lines. Nothing else of the task."""
+def prompt(n, points, diff, br, pr=None, repo="", remote="origin", main="main", push="git push", tail="", project=""):
+    """The whole fix-run prompt: the points, then the PR diff (capped), then the few mechanics lines. Nothing else of the task.
+    project (#5832) = the PR's repo when it is an added project: named in the prompt, no game rebuild, the report goes to the backlog issue in `repo`."""
     if not _has_points(points): raise ValueError("#1997: a fix round never carries an empty point list")
-    where = f"PR #{pr}, branch {br}" if pr else f"branch {br}"
+    where = (f"PR #{pr}, branch {br}" if pr else f"branch {br}") + (f" in repo {project} (you start in its checkout)" if project else "")
     d = diff or ""
     if len(d) > DIFF_CAP: d = d[:DIFF_CAP] + f"\n... (diff cut at {DIFF_CAP} chars: read the rest with `git diff {remote}/{main}...HEAD`)"
     return (f"Fix round for issue #{n}{' in ' + repo if repo else ''}, {where}. THE POINTS TO FIX:\n---\n{points.strip()[-6000:]}\n---\n"
             + (f"THE PR DIFF (against {main}):\n---\n{d}\n---\n" if d else f"Read the PR diff yourself: `git diff {remote}/{main}...HEAD`.\n")
             + f"You get only the points and the diff (#4338): fix exactly these points, nothing else. If you are not on the branch: `git fetch {remote} {br} && git checkout {br}`. "
-            f"After any merge of {main}, run `python3 build_talents.py` in oren2/ and commit both built index.html copies. New commit, `{push} {remote} {br}`, "   # game-tree-ok: prompt text only
+            + ("" if project else f"After any merge of {main}, run `python3 build_talents.py` in oren2/ and commit both built index.html copies. ") + f"New commit, `{push} {remote} {br}`, "   # game-tree-ok: prompt text only
             f"no new PR, never force-push, never push to {main}; run the tests you touched. The commit must land on {where}; if it did not, post `RESULT: STUCK <why>`. "
-            f"Then post an issue comment on #{n} with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line." + tail)
+            f"Then post an issue comment on #{n}{f' of {repo} (`gh issue comment {n} --repo {repo}`)' if project else ''} with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line." + tail)
 
 # ---------- script points
 def _safe_path(p):
