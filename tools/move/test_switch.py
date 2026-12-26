@@ -449,7 +449,7 @@ STAYS = {
         control_health.json control_sessions.json control_state.json disk.json disk_check.json freeze.json freeze.recovered.json gh_app_token.json gitid_alarm.json handoff.json
         harden_watch.json selfcheck.json login_days.json login_revoked.json mainsync.json moved_away.json orphans_seen.json owner_task_idle.json owner_task_orphans.json owner_task_homes.json
         pc.json pc_alarm.json pc_down.json pc_fail.json refresh_defer.json refresh_pending.json refreshing.json role_answer.json slack_bridge_watch.json sos_starts.json
-        tool_update.json tool_update_installs.json codex_role.json watchdog_self_restart.json mem_restarts.json placement.json temp_overrides.json push_no_tool.json push_has_tool.json codex.json installed_plugins.json .claude.json .credentials.json""",
+        tool_update.json tool_update_installs.json codex_role.json watchdog_self_restart.json mem_restarts.json placement.json temp_overrides.json push_no_tool.json push_has_tool.json codex.json agy.json agy_login.json installed_plugins.json .claude.json .credentials.json""",
     "the backup of this machine: its own login, archive list and file counts": "backup_drive.json drive_token.json",
     "a cache, or written new at every pass or reload": """actions_health.json ci_signals.json cloud.json conflict_skips.json console_fresh.json desks.json due_skip.json fable_guard_cache.json
         filler_facts.json gh_budget.json gh_cache.json gh_cache_error.json gh_closed.json guess_files_would.json held_prs.json journal_view.json mergegap_prs.json mergegap_why.json
@@ -462,9 +462,9 @@ STAYS = {
     "play data or its jobs: they have their own user on a server (data_user.py)": """conclusions.json coverage.json ev_cache.json game_canary_day.json game_health_weekly.json game_retro.json
         page.json presence.json rollup.jsonl sessions.jsonl state.json tick.json trial_conclusions.json""",
     "keys and the owner's switches in the private folder: put there by him": "console.json console_key_store.json vapid_backup.json answerer_profile.json relay_owner_order_pending.json relay_owner_order_verified.json",
-    "the owner scripts' and one-time tools' records and backups": """3381.json 5699_undo.json 3319_signin_after_update.json 3732_console_login.json counts.json factory-codex-setup.json firebase.json gate_refused.json
+    "the owner scripts' and one-time tools' records and backups": """3381.json 5699_undo.json 3319_signin_after_update.json 3732_console_login.json counts.json factory-codex-setup.json factory-agy-setup.json firebase.json gate_refused.json
         gate_refused_hash.json manifest.json map.json names.json note.json owner_run_alarm.json owner_run_state.json privacy_cleanup_plan.json rename_backup.json state-before.json undone.json wait.json""",
-    "not state: a file of the repo, of Claude Code, or a name in a text": """.meta.json package.json cases.json reviewer_eval_cases.json bench_issues.json d1_budget.json owner_apply_allow.json owner_notice_seed.json owner_todo_seed.json parent_actions.json
+    "not state: a file of the repo, of Claude Code or agy, or a name in a text": """.meta.json package.json config.json cases.json reviewer_eval_cases.json bench_issues.json d1_budget.json owner_apply_allow.json owner_notice_seed.json owner_todo_seed.json parent_actions.json
         registry.json settings.json settings.local.json slack_allow.json step_budget.json task_watch.json tiers.json trials.json universe.json""",
 }
 import fnmatch, re

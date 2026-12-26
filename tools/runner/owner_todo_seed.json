@@ -614,6 +614,19 @@
    "בסוף כתוב ALL PASSED והכרטיס נסגר לבד; אם כתוב FAILED, לשלוח את השורות ל-inspector"
   ],
   "check": "codex-set-up:browser",
+   "kind": "step"
+  },
+  {
+  "slug": "agy-server-6183",
+  "project": "infra",
+  "issue": 6183,
+  "title_he": "להתקין את Antigravity בשרת ולהתחבר (כשיש לך מנוי)",
+  "steps_he": [
+   "להדביק ב-PowerShell וללחוץ Enter: ssh -t root@factory python3 -B ~factory/factory/a/tools/owner_scripts/6183_agy_server.py",
+   "באמצע תוצג כתובת: לפתוח בדפדפן, להתחבר לחשבון Google של המנוי ולהדביק את הקוד בחלון",
+   "בסוף כתוב ALL PASSED והכרטיס נסגר לבד. שום משימה לא רצה על Antigravity בגלל זה"
+  ],
+  "check": "agy-set-up",
   "kind": "step"
  }
 ]
