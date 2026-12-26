@@ -7,7 +7,7 @@ import json, sys
 def _R(): return sys.modules["runner"]
 
 __all__ = ['TESTS_HOLD_ALARM_S', 'TESTS_HOLD_RECHECK_S', 'tests_wait', 'ci_queue', 'held_tests',
-           'TesterHeld', 'tester_check', 'tester_told', 'tester_wait', 'held_tester']
+           'TesterHeld', 'tester_check', 'tester_told', 'tester_wait', 'held_tester', 'test_held', '_held_file']
 
 TESTS_HOLD_ALARM_S = 3 * 3600      # checks still not done after this long: one alarm
 TESTS_HOLD_RECHECK_S = 60          # several start checks of one pass share one live read
@@ -109,3 +109,12 @@ def held_tester(n, info):
         f.unlink(missing_ok=True); return False
     tester_told(n, h.get("pr"), why)
     return True
+
+def test_held(n, lookup):
+    """True while issue n waits for its test checks (#5544) or for a tester that may not start (#6245). No hold file = no lookup."""
+    f = _R()._resume_file
+    return (f(n, "tests_hold").exists() and held_tests(n, lookup(n))) or (f(n, "tester_hold").exists() and held_tester(n, lookup(n)))
+
+def _held_file(n):
+    """#4643: True when issue n has a merge-OK, tests (#5544) or tester (#6245) hold file (a resume of its held PR is no worker start; its GitHub read waits for the fresh picks)."""
+    return any(_R()._resume_file(n, k).exists() for k in ("merge_ok_hold", "tests_hold", "tester_hold"))

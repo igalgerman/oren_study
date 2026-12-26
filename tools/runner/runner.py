@@ -49,7 +49,7 @@ from runner_stack import *   # #5066: note_stack, stacked_on, stack_note, stack_
 from runner_resume import *   # #5149: pr_resume_info, carried_test; #5418: auto_resume, orphan_resumes
 from runner_spent import *   # #5047: spent_fresh, local_refuse, live_elsewhere, cache_fresh
 from runner_ownerok import *   # #5429: gate_message, owner_allow, head_gate, pr_owner_gate
-from runner_tests_hold import *   # #5544: tests_wait, held_tests; #6245: tester_check, tester_wait, held_tester
+from runner_tests_hold import *   # #5544: tests_wait, held_tests; #6245: tester_check, tester_wait, test_held (both holds)
 from runner_ci import *   # #5829: ci_verdict, ci_merge, parse_checks, pr_branch, run_branch, merge_only_done
 from runner_followup import *   # #5340: body_file, followup_write, followup_create
 from runner_samefile import *   # #5268: overlap_probe, files_going, pick_clashes, same_file_wait
@@ -2394,10 +2394,6 @@ def resume_of(info):
 def _resume_file(n, name):
     return RUNS / str(n) / name
 
-def _held_file(n):
-    """#4643: True when issue n has a merge-OK, tests (#5544) or tester (#6245) hold file (a resume of its held PR is no worker start; its GitHub read waits for the fresh picks)."""
-    return any(_resume_file(n, k).exists() for k in ("merge_ok_hold", "tests_hold", "tester_hold"))
-
 def started_count(results, chosen):
     """#4643: the pass's start count: a resume of a held PR (waits for the merge-OK, no worker) is no start."""
     return sum(r == 'started' and not _held_file(n) for n, r in results) if results else len([c for c in chosen if not _held_file(c["number"])])
@@ -2595,8 +2591,7 @@ def open_pr_resumes(chosen, lookup, gate=None):
     for c in chosen:
         n = c["number"]
         if _resume_file(n, "merge_ok_hold").exists() and held_merge_ok(n, lookup(n), gate): continue
-        if _resume_file(n, "tests_hold").exists() and held_tests(n, lookup(n)): continue      # #5544: its test checks are not done yet
-        if _resume_file(n, "tester_hold").exists() and held_tester(n, lookup(n)): continue    # #6245: its tester may not start yet
+        if test_held(n, lookup): continue                                # #5544: its test checks are not done yet; #6245: its tester may not start yet
         if stacked_on(n) and stack_waits(n, lookup(n)): continue         # #5066: only the merge is left and its parent PR is unmerged
         if gate_backoff_wait(n, lookup): continue                       # #4974: its owner gate stayed unreadable: next try after the back-off
         if _resume_file(n, "resume").exists() or pending_answer(n): out.append(c); continue
@@ -2620,8 +2615,7 @@ def pr_waits(n, lookup=None, gate=None):
     and a pass that starts nothing only for them is no failure. A stored resume step or a pending owner answer is real work: never True."""
     lookup = lookup or resume_lookup
     if held_refuse(gate, lookup)(n) or gate_backoff_wait(n, lookup): return True
-    if _resume_file(n, "tests_hold").exists() and held_tests(n, lookup(n)): return True      # #5544
-    if _resume_file(n, "tester_hold").exists() and held_tester(n, lookup(n)): return True    # #6245
+    if test_held(n, lookup): return True      # #5544, #6245
     if stacked_on(n) and stack_waits(n, lookup(n)): return True       # #5066: also with a stored merge step
     if _resume_file(n, "resume").exists() or pending_answer(n): return False
     info = lookup(n)
