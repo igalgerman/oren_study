@@ -1102,12 +1102,15 @@ const path = require('path');
     { const h = sent[0].o.headers, hv = k => h[k] || h[k.toLowerCase()] || (h.get && h.get(k)), au = hv('authorization') || hv('Authorization');
       const mm = /^vapid t=([\w-]+)\.([\w-]+)\.([\w-]+), k=([\w-]+)$/.exec(au || ''), claims = mm ? JSON.parse(Buffer.from(mm[2], 'base64url')) : {};
       ok('push: VAPID header: k is the public key, the JWT is ES256 signed by the private key, aud = the push service, exp within a day', !!mm && mm[4] === PUB && JSON.parse(Buffer.from(mm[1], 'base64url')).alg === 'ES256' && claims.aud === 'https://push.example.test' && claims.exp > Date.now() / 1000 && claims.exp <= Date.now() / 1000 + 86400 && claims.sub === 'mailto:ops@example.test' && cr.verify('sha256', Buffer.from(mm[1] + '.' + mm[2]), { key: kp.publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(mm[3], 'base64url')), au);
-      ok('push: asks for a short life (TTL) so an old question is not delivered days later', Number(hv('TTL') || hv('ttl')) > 0 && Number(hv('TTL') || hv('ttl')) <= 86400); }
+      ok('push: asks for a short life (TTL) so an old question is not delivered days later', Number(hv('TTL') || hv('ttl')) > 0 && Number(hv('TTL') || hv('ttl')) <= 86400);
+      ok('push: urgency high (a sleeping phone gets it at once) and kept a day for a phone that was off', hv('urgency') === 'high' && Number(hv('ttl')) === 86400); }
     sent.length = 0;
     await c('/question', 'push-k', { ...Q, text_he: 'שאלה מעודכנת?' });
     ok('push: the same question pushed again (an update) sends nothing', sent.length === 0);
     await c('/notice', 'push-k', { repo: Q.repo, project: 'game', text_he: 'עדכון' });
     ok('push: a notice sends nothing', sent.length === 0);
+    await c('/notice', 'push-k', { repo: Q.repo, project: 'game', text_he: 'צעד מחכה', ring: true });
+    ok('push: a notice with ring (a step that needs him now) rings every phone once', sent.length === 2); sent.length = 0;
     await c('/answer', 'ans-k', { repo: Q.repo, key: 'p1', answer: 'כן', via: 'console' });
     await c('/question', 'push-k', { ...Q, text_he: 'שוב' });
     ok('push: nothing after the question was answered', sent.length === 0);

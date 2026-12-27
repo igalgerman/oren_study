@@ -164,6 +164,7 @@ def after_two_rounds(n, points, tags=(), runs=None, now=None, pr=None):
         if repair_mode() == "off": return {"action": "none", "why": ""}
         rep = was_repaired(n, runs)
         step = SL.next_step(R.FIX_ROUNDS, True, R.FIX_ROUNDS, repaired=rep)
+        HF.acted("repair", runs=runs, key=f"{n}-{pr}")
         if step == "park": return {"action": "park", "why": "the task failed again after its text was repaired"}
         if repair_mode() == "shadow": request(n, points, tags, "red-after-2", runs, now, pr); return {"action": "none", "why": "REPAIR shadow: requested, nothing applied"}
         return {"action": "repair" if request(n, points, tags, "red-after-2", runs, now, pr) else "none", "why": "its text is repaired first"}
@@ -345,6 +346,7 @@ def retro_section(runs=None, now=None):
         c = cause_counts(runs, now)
         if not c: return ""
         top = sorted(c.items(), key=lambda kv: -kv[1])[:5]; ls = update_lessons(runs, now)
+        HF.acted("learning", runs=runs, key=f"retro-{time.strftime('%Y-%m-%d')}")
         return ("\n\n### Fix-loop causes (7 days)\n" + "\n".join(f"- {k}: {v}" for k, v in top) + ("\n\nLessons now in force:\n" + "\n".join(ls) if ls else "")
                 + f"\n\nLoop cases waiting for a cause line: {len(uncaused(runs))}.")
     except Exception: return ""
@@ -452,7 +454,7 @@ def rung_after_failures(n, rung, events=None):
     """Rule 31: Opus does the work only if the owner named it or the risk needs it; after 2 Sonnet failures the task moves up to Opus. -> (model, effort). Never lowers."""
     try:
         m, e = rung
-        if owner_rules_on() and m == "sonnet" and failed_attempts(events, n) >= 2: return ("opus", e if e in ("high", "xhigh", "max") else "medium")
+        if owner_rules_on() and m == "sonnet" and failed_attempts(events, n) >= 2: HF.acted("owner-rules", key=n); return ("opus", e if e in ("high", "xhigh", "max") else "medium")
     except Exception: pass
     return rung
 
@@ -479,7 +481,7 @@ def queue_stopped(runs=None, events=None, now=None):
         if not new: return []
         import groom as G
         gst = G._read(runs / G.STATE, {}); q = gst.setdefault("queue", {})
-        for n in new: q.setdefault(str(n), {"ts": now, "why": "retry-stopped"})
+        for n in new: q.setdefault(str(n), {"ts": now, "why": "retry-stopped"}); HF.acted("owner-rules", runs=runs, key=f"stop-{n}")
         G._write(runs / G.STATE, gst); st["stopped_queued"] = sorted(done | set(new))[-500:]; _write(runs / STATE, st)
         return new
     except Exception: return []
