@@ -51,6 +51,11 @@ jobs:
           path: ~/.cache/oren-voicecheck
           key: voicecheck-state-${{ github.run_id }}
           restore-keys: voicecheck-state-
+      - name: Voice key (#5772, the voice routes of the site need it; works for 3 hours)
+        if: steps.game.outputs.here
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: node oren2/cf/tools/voicekey.js
       - name: Measure against the parent's marks (reads the site only)
         id: measure
         if: steps.game.outputs.here
