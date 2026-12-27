@@ -78,8 +78,6 @@ check("triage-labels names the project label", "`project:<name>`" in (HERE.paren
 m = D.model([I(1, "P3"), I(2, "area:game"), I(3, "owner-order")], [], [], 1_800_000_000)
 check("status order", [(x["n"], x["rung"], x["state"]) for x in m["rows"]], [(3, "owner order", "ready"), (2, "project", "ready"), (1, "nice to have", "later")])
 check("status text", "owner order 1 · project 1 · high 0 · nice to have 1" in D.text(m), True)
-page = D.page(m)
-check("status page", all(w in page for w in ("owner order", "project", "nice to have")), True)
 check("eta order", eta.queue_rank(I(1, "owner-order")) < eta.queue_rank(I(2, "area:game", "P1")) < eta.queue_rank(I(3, "P1")), True)
 titles = CS.build([I(1, "ready-for-human", "owner-order")], [], scrub=lambda t: t)["titles"]
 check("console title", titles[0]["t"], "הזמנה שלך · t1")

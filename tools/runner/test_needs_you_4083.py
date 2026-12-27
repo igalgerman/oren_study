@@ -265,14 +265,14 @@ fk.rows.clear(); T._save({}); sent.clear(); told = []; T.TELL = lambda key, text
 T.SEED = Path(TMP) / "empty.json"; T.SEED.write_text("[]")
 def old(slug, title, check, issue=None, **k): fk.rows["infra:o.i:" + slug] = dict({"key": "infra:o.i:" + slug, "project": "infra", "repo": "o/i", "issue": issue, "kind": "step", "title_he": title, "steps_he": ["a"], "check": check, "status": "open", "created_at": NOW * 1000}, **k)
 old("usb", "מפתח גיבוי על דיסק-און-קי", "none"); old("s5273", "ניסוח", "script-done:5273_blocked_by_wording.py"); old("agent", "הרצה", "script-done:" + _ag["file"]); old("gone", "ישן", "script-done:" + _re["file"])
-old("dropped-work", "סוד ישן", "secret:OLD", 70, why={"keep": "secret"}); old("done-work", "סוד", "secret:NEW", 71, why={"keep": "secret"})
+old("dropped-work", "סוד ישן", "secret:OLD", 70, why={"keep": "secret"}); old("done-work", "סוד", "secret:NEW", 71, why={"keep": "secret"}); old("dup-work", "סוד כפול", "secret:DUP", 72, why={"keep": "secret"})      # 72: the step lives on in the other issue
 old("legacy-secret", "סוד בלי סוג", "secret:LEG"); old("tapped", "נגמר", "none", tap_at=NOW * 1000)
 old("settings-text", "הגדרה", "none", why={"why_you": OW.KEEP["settings"]})        # a console that does not know the kind `settings` yet gives back only the text
-_iss = {"repos/o/i/issues/70": (0, {"state": "closed", "state_reason": "not_planned"}), "repos/o/i/issues/71": (0, {"state": "closed", "state_reason": "completed"})}
+_iss = {"repos/o/i/issues/70": (0, {"state": "closed", "state_reason": "not_planned"}), "repos/o/i/issues/71": (0, {"state": "closed", "state_reason": "completed"}), "repos/o/i/issues/72": (0, {"state": "closed", "state_reason": "duplicate"})}
 T.tick(now=NOW + 9000, send=sent.append, ctx=ctx(_iss), c=C)
 st6 = {k.split(":")[-1]: (r["status"], r.get("done_by")) for k, r in fk.rows.items()}
 assert {k for k, v in st6.items() if v == ("dropped", "retired")} == {"usb", "s5273", "agent", "gone", "dropped-work"}, st6
-assert {k for k, v in st6.items() if v[0] == "open"} == {"done-work", "legacy-secret", "settings-text"} and st6["tapped"] == ("done", "owner"), st6
+assert {k for k, v in st6.items() if v[0] == "open"} == {"done-work", "dup-work", "legacy-secret", "settings-text"} and st6["tapped"] == ("done", "owner"), st6
 assert len(told) == 5 and [m for m in sent if m.startswith("✓")] == ["✓ נגמר"], (told, sent)
 assert T.audit(opens(), ctx()) == [], T.audit(opens(), ctx())
 T.tick(now=NOW + 9100, send=sent.append, ctx=ctx(_iss), c=C); assert len(told) == 5, "told once"
