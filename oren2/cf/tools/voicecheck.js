@@ -46,7 +46,10 @@ const qday = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'Amer
 const log = m => { const l = new Date().toISOString().slice(11, 19) + ' ' + m; console.log(l); fs.appendFileSync(LOG, l + '\n'); };
 let S = { items: {}, nik: {}, applied: {}, queue: [], day: '', writes: 0 };
 const HAD = fs.existsSync(STATE);   // #815 no state file = an empty cache (the first run in a new repo)
+// Cached state can be uploaded by CI. Keep measurement counts in the private report.
+const cachedMeasure = ({ pass, few, limit, by, sig }) => ({ pass, few, limit, by, sig });
 try { S = { ...S, ...JSON.parse(fs.readFileSync(STATE, 'utf8')) }; } catch (e) {}
+if (S.measure) S.measure = cachedMeasure(S.measure);
 const save = () => fs.writeFileSync(STATE, JSON.stringify(S));
 if (S.day !== today()) { S.day = today(); S.writes = 0; }
 
@@ -412,7 +415,7 @@ async function measureLocal(nik, ear) {
   const m = VL.tune(rows), dir = '~/.oren/'.replace('~', os.homedir()), file = path.join(dir, 'voicecheck-local.json'); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...m, marks: L.length, judged: rows.length, rows }, null, 1));
   log(`measure: ${m.pass ? 'PASS' : 'FAIL'}${m.few ? ', too few marks to judge' : ''} (bad caught: ${m.sharp ? 'pass' : 'fail'}, false alarms: ${m.calm ? 'pass' : 'fail'}; the numbers: ${file})`); if (!m.pass) process.exitCode = 1;
-  return { ...m, by: checker(), sig };
+  return cachedMeasure({ ...m, by: checker(), sig });
 }
 if (!MAIN) module.exports = { clipOf, localIo, voteScope, variants, diff, todo, lint, report, sweepDue, mayCall, countCall, sweepNote, qday, sigOf, reviewData, seed, bump, S };
 else (async () => {

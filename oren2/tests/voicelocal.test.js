@@ -159,6 +159,8 @@ class WhisperModel:
   /* #6016 every good mark has one sound misheard and every bad one two: the tuned limit is 1.5, and the run that acts uses it */
   const run7 = await cli('sufʁut', ['--local'], undefined, 'ʃalum');
   ok('--local: acts with the limit tuned on the marks; the numbers of both parts are in the private file only', run7.code === 0 && /measure: PASS/.test(run7.out) && run7.priv.limit === 1.5 && run7.priv.tune.bad === 5 && run7.priv.held.bad === 5 && run7.seen.try.every(t => t !== GOODMARK) && run7.seen.fix.length === 1 && !/limit|1\.5|tune|held/.test(run7.out + JSON.stringify(run7.seen.review)), run7.out + JSON.stringify([run7.seen, run7.priv]));
+  ok('cached measurement contains only the verdict, limit and cache keys', [run3, run4, run7].every(r =>
+    Object.keys(JSON.parse(r.st).measure).sort().join(',') === 'by,few,limit,pass,sig'));
   ok('output: counts and short ids only, no Hebrew and no sounds', [run1, run2, run3, run4, run5, run7].every(r => r.out && !/[\u0590-\u05FF]|ʃ|ʁ|sif/.test(r.out)), run1.out + run2.out + run3.out);
   for (const x of res) console.log(x);
   const f = res.filter(x => x.startsWith('FAIL')).length; console.log(`RESULT voicelocal ${res.length - f} ${f}`); process.exit(f ? 1 : 0);
