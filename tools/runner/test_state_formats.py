@@ -178,8 +178,10 @@ def _placement():
 def _main_red_hold():
     """#6273: an old main-red hold is still read: the PR keeps waiting while it cannot be read live."""
     _sub("main_red_hold.json", "7"); R = m("runner")
+    old, R.cur_repo = R.cur_repo, lambda: "o/r"      # the fixture names no real repo (test_repos.py)
     try: R.main_red_gate(7, 5, data={})
     except R.MainRedWaiting: return
+    finally: R.cur_repo = old
     raise AssertionError("the old hold was not read")
 
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
