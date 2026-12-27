@@ -26,4 +26,14 @@ if os.name != "nt":
     assert "missing" in PR.not_set_up()
     f.write_text(json.dumps({"user": "no_such_user_5755", "codex": "/x", "work": "/y", "deny": ["/root"]}))
     assert "does not exist" in PR.not_set_up()
+# #6174: the card of the browser closes only when the owner script proved it; the older card does not wait for it
+if os.name != "nt":
+    import owner_todo as OT
+    real, said = Path.read_text, {}
+    Path.read_text = lambda self, *a, **k: json.dumps(said) if str(self) == "/etc/factory-codex-setup.json" else real(self, *a, **k)
+    try:
+        for st, want in (({}, [False, False]), ({"done": True}, [True, False]), ({"done": True, "browser": True}, [True, True]), ({"browser": True}, [False, False])):
+            said.clear(); said.update(st)
+            assert [bool(OT.run_check(c, "o/r", None)) for c in ("codex-set-up", "codex-set-up:browser")] == want, st
+    finally: Path.read_text = real
 print("OK")

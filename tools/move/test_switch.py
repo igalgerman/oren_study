@@ -597,6 +597,7 @@ STAYS = {      # one file per line, sorted: the merge step keeps both sides' add
     "owner_task_looks.json": CACHE,
     "owner_task_orphans.json": MACHINE,
     "owner_todo_seed.json": NOT_STATE,
+    "package.json": NOT_STATE,
     "page.json": PLAY,
     "parent_actions.json": NOT_STATE,
     "pass.json": CACHE,
