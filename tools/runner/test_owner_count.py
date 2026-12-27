@@ -36,6 +36,18 @@ assert "6 (1 chat, 1 login, 1 merge-ok, 1 question, 1 script, 1 step) OVER LIMIT
 assert ask("question", "q77", "secret", issue=77) == 6, "the card of a counted chat line"
 assert ask("question", "q88", "money", issue=88) == 7 and ask("chat", "m2", "", issue=88) == 7, "the chat line of a counted card"
 assert ask("question", "q88b", "money", issue=88) == 8, "two cards of one issue are two asks"
+# #6356: each day's newest merge card decides whether the ask is a fault.
+for issue in (None, 5600):
+    h = Path(tempfile.mkdtemp()) / "c.json"
+    assert C.note("merge-ok", "head1", T, path=h, issue=issue, pr=5560) == 1
+    assert C.note("merge-ok", "head2", T, path=h, issue=issue, pr=5560, keep="secret") == 1
+    assert "faults:" not in C.report(path=h)
+    assert C.note("merge-ok", "head2b", T, path=h, issue=issue, pr=5560) == 1
+    assert "faults: head2b" in C.report(path=h)
+    # 22:00 UTC is already the next day in Israel.
+    assert C.note("merge-ok", "head3", T + 14 * 3600, path=h, issue=issue, pr=5560) == 1
+    assert "2026-12-24: 1 (1 merge-ok) faults: head3" in C.report(path=h)
+
 # what makes an ask owner-only
 assert [C.keep_of_text(t) for t in ("NEEDS OWNER: add the API key", "NEEDS OWNER: raise the paid limit", "NEEDS YOU: change the GitHub settings", "NEEDS OWNER: pick a button colour")] == ["secret", "money", "settings", ""]
 assert C.keep_of_merge("סודות, מפתחות, כניסות או כסף") == "secret" and C.keep_of_merge("הוראות, הרשאות או הגדרות") == "settings" and C.keep_of_merge("קובץ של מנגנון המיזוג או תהליכי העבודה") == ""
@@ -91,6 +103,71 @@ assert len(loud) == 1 and "no fault" in loud[0][1], loud
 assert one("question", "q77", "judgment", 77) == 2 and "faults: m7" in C.report(now=T, path=h), C.report(now=T, path=h)
 assert len(loud) == 2 and "chat m7" in loud[1][1], loud
 assert one("question", "q77", "judgment", 77) == 2 and len(loud) == 2, "once"
+
+# #6356: all supported chat references use the real message sender.
+for label, number, kind in (("PR ", 5560, "merge-ok"), ("PR #", 5560, "merge-ok"),
+                            ("card ", 6165, "step"), ("issue ", 6165, "step"), ("PR ", 6165, "step"),
+                            ("#", 6165, "merge-ok"), ("card ", 5560, "merge-ok")):
+    for chat_first in (True, False):
+        runs = Path(tempfile.mkdtemp())
+        path = runs / "owner_count.json"
+        def send_chat():
+            msg.send("executor", "inspector", "ASK", f"NEEDS YOU: approve {label}{number}",
+                     runs=runs, hc=hc, now=T)
+        if chat_first:
+            send_chat()
+        C.note(kind, "card-id", T, path=path, issue=6165, pr=5560 if kind == "merge-ok" else None,
+               keep="settings")
+        if not chat_first:
+            send_chat()
+        rep = C.report(path=path)
+        assert "2026-12-23: 1 (" in rep and "faults:" not in rep, (label, chat_first, rep)
+        assert "approve" not in path.read_text(), "the counter stores references and kinds only"
+
+for wording in ("cannot be undone", "can't be undone", "אי אפשר להחזיר"):
+    assert C.keep_of_text(wording) == "delete" and C.keep_of_merge(wording) == "delete"
+for wording in ("only you can click", "only your account can approve", "לחיצה שרק החשבון שלך יכול לעשות"):
+    assert C.keep_of_text(wording) == "account-click" and C.keep_of_merge(wording) == "account-click"
+assert C.keep_of_text("please click or approve") == ""
+assert C.keep_of_merge("קובץ של מנגנון המיזוג או תהליכי העבודה") == ""
+
+old = Path(tempfile.mkdtemp()) / "owner_count.json"
+old.write_text(json.dumps({"days": {"2026-12-23": {"old": "step"}},
+                           "faults": {"2026-12-23": ["old"]},
+                           "issues": {"2026-12-23": {"old": 6165}},
+                           "aliases": {"2026-12-23": {"m123abc": "old"}},
+                           "alarmed": "2026-12-23"}))
+assert C.report(path=old) == "2026-12-23: 1 (1 step) faults: old"
+assert C.note("chat", "mnew", T, path=old, ref=6165) == 1
+
+# To-do retire pass runs the real close and only removes an unacted ask.
+import owner_todo as OT
+from unittest.mock import patch
+for route in ("withdrawn", "tapped", "chat", "close failed"):
+    runs = Path(tempfile.mkdtemp())
+    path = runs / "owner_count.json"
+    item = {"key": "todo-id", "kind": "step", "check": "local-config",
+            "title_he": "choose a colour", "issue": 6165, "why": {"keep": "judgment"}}
+    if route == "tapped":
+        item["tap_at"] = T * 1000
+    C.note("step", item["key"], T, path=path, issue=6165)
+    if route == "chat":
+        msg.send("executor", "inspector", "ASK", "NEEDS YOU: check card 6165",
+                 runs=runs, hc=hc, now=T)
+    calls = []
+    def close_http(method, url, key, payload):
+        calls.append(payload)
+        return (503 if route == "close failed" else 200), {}
+    with patch.object(C._runner(), "RUNS", runs), patch.object(OT.CM, "http", close_http):
+        failed = OT.retire_pass({"url": "https://example.test", "push_key": "test"},
+                                [item], {"issue_at": {"todo-id": T}}, T, None)
+    assert calls == [{"key": "todo-id", "status": "dropped", "done_by": "retired"}]
+    assert failed == (route == "close failed")
+    rep = C.report(path=path)
+    if route == "withdrawn":
+        assert "2026-12-23: 0 withdrawn: 1" == rep, rep
+    else:
+        assert "2026-12-23: 1 (" in rep and "faults:" in rep and "withdrawn" not in rep, (route, rep)
 
 # #5654: the alarm never falls back to a push to the owner
 import alerts

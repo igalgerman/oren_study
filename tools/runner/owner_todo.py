@@ -496,6 +496,12 @@ def retire_pass(c, items, st, now, ctx):
         if not close(c, it, "retired", "dropped"):
             failed = True; st["issue_at"].pop(it["key"], None); continue
         it["status"] = "dropped"; log(f"retired {it['key']}: {why}")
+        if not it.get("tap_at") and not why.startswith("done:"):
+            try:
+                import owner_count
+                _, key, _ = owner_count.of_step(it)
+                owner_count.withdraw(key)
+            except Exception: pass       # counting never stops a retirement
         tell_orchestrator(it["key"], f"Owner card retired ({why}): {it.get('title_he') or it['key']}. If it is still needed, do it yourself, or add a card with a new title and its --keep kind (a closed key never opens again).")
     return failed
 
@@ -1000,11 +1006,13 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         seen = set(st.get("seen", []))
         new = [i for i in act if i["key"] not in seen]                 # an item that stops waiting is new to him: it pings then
         if new and "seen" in st:
-            import owner_count
-            for i in new:
-                if i.get("kind") == "step":
-                    kind, key, keep = owner_count.of_step(i)      # #5723: a script or a login request is named as such
-                    owner_count.note(kind, key, now, keep=keep, issue=i.get("issue"))
+            try:
+                import owner_count
+                for i in new:
+                    if i.get("kind") == "step":
+                        kind, key, keep = owner_count.of_step(i)
+                        owner_count.note(kind, key, now, keep=keep, issue=i.get("issue"))
+            except Exception: pass       # counting never delays the notification
             if any(pings_at_once(i) for i in new): ring(f"➕ מחכה לך ({len(act)})")
         st["seen"] = sorted({i["key"] for i in act})
         st["later"], st["later_at"] = _later_of(items, waits, now), now      # #3954: the folded Later list of the panel
