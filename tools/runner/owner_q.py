@@ -1413,10 +1413,12 @@ def _count_card(window, question, key, gates):
     try:
         import merge_ok, owner_count, owner_why as OW
         merge = merge_ok.is_merge_ok(question)
+        mark = merge_ok.mark_of(question) if merge else None
         keep = owner_count.keep_of_merge(OW.merge_fields(question)[1]) if merge else meta_of(key).get("keep", "")
         m = re.search(r"(?:#|\b(?:issue|review|remote|lane)-)(\d+)", window or "")
         issue = str(gates[0]).lstrip("#") if gates else m[1] if m else ""
-        owner_count.note("merge-ok" if merge else "question", key, keep=keep, issue=int(issue) if issue.isdigit() else None)
+        owner_count.note("merge-ok" if merge else "question", key, keep=keep, issue=int(issue) if issue.isdigit() else None,
+                         pr=mark[0] if mark else None)
     except Exception: pass      # counting never stops a card
 
 def _busy_text(why=None):
@@ -1485,8 +1487,32 @@ def post_app(n, text, gh=None):
         rc, out = remote.sh(["gh", "api", "-X", "POST", f"repos/{repo_now()}/issues/{n}/comments", "-f", f"body={R.redact(text)}"], env=env)   # #2249: REST: a GraphQL refusal does not block it
         ok = rc == 0
         if not ok: _log(f"post_app #{n} failed rc={rc}: {(out or '')[:120]!r}")
-    if ok: touch(n)                                   # #912: the next read of n is fresh
+    if ok:
+        _count_retirement(n, text)
+        touch(n)                                     # #912: the next read of n is fresh
     return ok
+
+def _count_retirement(n, text):
+    """Update counting only after the App records a withdrawal, including queued retirements."""
+    try:
+        m = ANSWERED_RE.match(text)
+        if not m or not m[2].startswith("retired: "):
+            return
+        from merge_ok import REJECT_FIXED
+        reason = m[2].removeprefix("retired: ").strip()
+        if reason not in ("PR conflicts with main (#4417)", "rerouted to the Opus approver (#3295)",
+                          "PR is closed", REJECT_FIXED):
+            return
+        import owner_count
+        key = m[1]
+        cached = _cache_load().get(_ck(n), {}).get("comments", ())
+        answered = set(owner_answers(cached))
+        answered.update(r["key"] for r in (_state().get("merge_answers") or {}).values()
+                        if r.get("key") and r.get("answer"))
+        if answered_elsewhere(key):
+            answered.add(key)
+        owner_count.withdraw(key, answered=answered)
+    except Exception: pass       # counting never stops a retirement
 
 def app_why():
     """#2634: why the App post cannot be written, for the alarm and the owner card: the missing token says what the owner must add."""
