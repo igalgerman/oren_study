@@ -2287,7 +2287,7 @@ def pr_area(text):
 TOKENS = {}     # #2051: (issue, role) -> the real tokens a cloud session reported; the next run line of that role takes them
 WHO = {}        # #4086: issue -> the model and effort of the worker start the runner saw (a worker or fix run line without its own takes them)
 NOCALL = set()  # #4884: (issue, role) whose next run line the runner writes without a model call (auto-resume, a failed cloud start): via "none"
-VIA = {}        # #2875: issue -> 'credit' | 'script': the next review line used no plan usage (the burn by cause must not count it)
+VIA = {}        # #2875: issue -> 'credit' | 'script' | 'codex' (#6174): the next review line used no plan usage (the burn by cause must not count it)
 
 def note_tokens(n, role, bodies):
     """#2051: remember the TOKENS line of a cloud comment for the run line stat() writes next. Never raises."""
@@ -3141,15 +3141,15 @@ def narrow_script(n, pr, br, text, log=None):
     try:
         run(["git", "fetch", "-q", REMOTE, br], cwd=root, log=log)
         if run(["git", "worktree", "add", "-q", "--detach", str(tmp / "wt"), f"{REMOTE}/{br}"], cwd=root, log=log)[0]: return text, None
-        wt = str(tmp / "wt")
+        wt = str(tmp / "wt"); old = run(["git", "rev-parse", "HEAD"], cwd=wt)[1].strip()
         def body():
-            rc, out = gh("pr", "view", str(pr), "--json", "body", log=log)
-            return json.loads(out).get("body") or "" if not rc else ""
+            rc, out = gh("pr", "view", str(pr), "--json", "body", log=log); return json.loads(out).get("body") or "" if not rc else ""
         done = narrow_fix.run_actions(sp["actions"], wt, lambda a: run(["git", *a], cwd=wt, log=log), br, REMOTE,
                                       rebuild=lambda: run([sys.executable, "build_talents.py"], cwd=str(Path(wt) / "oren2"), log=log) if (Path(wt) / "oren2" / "build_talents.py").is_file() else (1, "no game tree"),   # game-tree-ok: guarded, the worktree of a GAME PR branch (mech_root)
                                       get_body=body, set_body=lambda b: not gh("pr", "edit", str(pr), "--body", b, log=log)[0], repo=REPO)
         rest = sp["rest"]
         if done["failed"]: rest = (rest + "\n" if rest else "VERDICT: FIX ") + "; ".join(done["failed"])
+        if done["pushed"]: __import__("script_heads").note(old, run(["git", "rev-parse", "HEAD"], cwd=wt)[1].strip(), "fix", not rest, RUNS)      # #5719
         log_to(log, f"[runner] #4338 #{n}: {done['done']} point(s) fixed by script (no model), {len(done['failed'])} failed; " + ("the rest goes to the model round" if rest else "no model round"))
         return rest, done
     except Exception as e:
@@ -3891,9 +3891,9 @@ def log_to(log, text):
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")
 
 def update_lane(wt, br, log):
-    """#166 + #594 + #840: merge main into the PR branch in wt, rebuild the built files, one budget line per suite, push (mechsync.sync, no model).
-    -> (rc, text, new_sha): 0 ok (new_sha '' = nothing pushed), 2 conflict (files in text), 5 push failed, 7 build failed."""
-    rc, out, new = mechsync.sync(run, wt, REMOTE, BRANCH, br, sys.executable, log)
+    """#166 + #594 + #840: merge main into the PR branch in wt, rebuild the built files, one budget line per suite, push (mechsync.sync, no model). -> (rc, text, new_sha): 0 ok (new_sha '' = nothing pushed), 2 conflict (files in text), 5 push failed, 7 build failed."""
+    old = run(["git", "rev-parse", "HEAD"], cwd=wt)[1].strip(); rc, out, new = mechsync.sync(run, wt, REMOTE, BRANCH, br, sys.executable, log)
+    if new and not rc: __import__("script_heads").note(old, new, "main", runs=RUNS)      # #5719: no model wrote this head: a review PASS stays
     if rc == 5: out = gitid.alarm(out, RUNS, tell_orchestrator) or "push failed"   # #889: GH007 -> its own reason + one alarm per hour
     return rc, out, new
 
@@ -4383,11 +4383,11 @@ def process_locked(issue, where="local"):
             except (ValueError, TypeError, AttributeError): hi = {}
             if tester.parse_result(hi.get("test", ""))[0] != "pass":   # #618: never merge a T2+ head without a TEST: PASS (auto-resume, #295)
                 since = utc()
-                go, level, ttext = fresh_tester().gate(hi.get("review") or red0 or "", lambda lv: remote_tester(
+                go, level, ttext = fresh_tester().gate(hi.get("review") or red0 or "", lambda lv: __import__("provider_run").test(sys.modules[__name__], n, pr, lv) or remote_tester(
                     n, pr, lv, rstart_test, lambda: fresh_tester().status(pr, since=since), poll_sleep, time.time, 5400, 60, ended=over, **tester_hooks(n, pr)),
                     diff=pr_diff(pr))
                 if go == "blocked": raise Blocked(f"tester ({level}): {ttext[:300]}")
-                stat(n, lane, "test_pass" if go == "merge" and tester.needs_test(level) else "test_skip" if go == "merge" else "test_fail", **({"cause": "test"} if go != "merge" else {}), level=level, tester_model=tester_model(level), **me)
+                stat(n, lane, "test_pass" if go == "merge" and tester.needs_test(level) else "test_skip" if go == "merge" else "test_fail", **({"cause": "test"} if go != "merge" else {}), level=level, **__import__("provider_run").test_fields(n, tester_model(level)), **me)
                 if go == "fix": step, red0, tfail0 = "fix", ttext, True  # the #303 FIX loop below, round 1 = this fail
         reviews = []
         plan = review_plan(issue["labels"], issue.get("title"), "", reff0)     # #1478: default (full review); the cloud review below re-plans from the diff
@@ -4423,7 +4423,7 @@ def process_locked(issue, where="local"):
                     with in_repo(_repo): mech_update(pr, _br or branch_of(n), log)
                 except Exception as e: log_to(log, f"[runner] #840 #{pr}: mechanical sync skipped: {e!r}")
             reviewed["sha"] = head_oid(pr)   # #185: the head the reviewer sees; the merge must match it
-            if not (rnd == 1 and step == "fix"): plan = __import__("provider_run").review(sys.modules[__name__], n, review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0))   # #1478/#1511: the plan comes from the diff BEFORE the API lane, which uses it too
+            if not (rnd == 1 and step == "fix"): plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478/#1511: the plan comes from the diff BEFORE the API lane, which uses it too
             if not (rnd == 1 and step == "fix"): log_to(log, f"[runner] #4339 #{pr}: review effort {plan['effort']} ({plan.get('why') or '?'})"); __import__("review_effort").mark_since(RUNS)      # #4339: the log names the effort and why
             if sev_stronger[0] and not (rnd == 1 and step == "fix"): plan = {**plan, "effort": severity.stronger_effort(plan["effort"])}      # #3675: the same blocker came back after a fix: the next review runs one effort rung up
             if not (rnd == 1 and step == "fix"): plan = {**plan, "effort": __import__("rereview").cap_effort(pr, plan["effort"], RUNS, sev_stronger[0])}      # #4848: the 3rd+ model review of a PR runs at medium (the #3675 escalation keeps its rung)
@@ -4463,8 +4463,8 @@ def process_locked(issue, where="local"):
             elif (tk := review_start(n, pr, reviewed["sha"], f"run-{n}", local=where != "remote"))[0] == "pass":      # #5578: this diff already has a review PASS
                 log_to(log, f"[runner] #5578 #{pr}: head {reviewed['sha'][:7]}: this diff already has a review PASS: no new review"); skip_stat(n, lane, "same-diff")
                 rv = verdict = "VERDICT: PASS (#5578: same diff, no second review)"; ran = {}
-            elif tk[0] == "go" and (api := api_review(n, pr, rred, plan["model"], plan["effort"], d, log, plan=plan)) is not None:   # #1460: the API credit lane (None = credit used up / off: the normal way below)
-                rv, verdict = api
+            elif tk[0] == "go" and (api := api_review(n, pr, rred, plan["model"], plan["effort"], d, log, plan=plan)) is not None: rv, verdict = api   # #1460: the API credit lane (None = credit used up / off: the normal way below)
+            elif tk[0] == "go" and (cx := __import__("provider_run").review(sys.modules[__name__], n, pr, reviewed["sha"], rred, plan, lambda t: log_to(log, f"[runner] #{n}: {t}"))) is not None: rv, verdict, ran = cx   # #6174: Codex reviews (None = the switch is off, or Claude does this one)
             elif where == "remote" or tk[0] == "held":   # #134: the reviewer is a cloud session too; its VERDICT is a PR comment
                 join = __import__("review_claim").claimed_at(RUNS, pr, tk[1]) if tk[0] == "held" else ""
                 if join: log_to(log, f"[runner] #3494 #{pr}: head {reviewed['sha'][:7]}: a review of this diff is already running: waiting for its verdict, no second review")      # #3494/#5578: another start holds this diff: no second session
@@ -4499,7 +4499,7 @@ def process_locked(issue, where="local"):
                     verdict, rv = _lg["verdict"], _lg["rv"]
                     if _lg["action"] == "last-fix": lg_last_fix[0] = True; __import__("loop_gate").mark_last_fix(n, RUNS)
                     if _lg["action"] == "finish": lg_finish[0] = True
-            kind, text, extra = parse_verdict(verdict)
+            kind, text, extra = parse_verdict(verdict); rmodel = ran["model"] if ran.get("provider") == "codex" else plan["model"]      # #6174
             no_review_mark(n, ran, kind)      # #4884: a verdict that came with no review run (same-head skip, a known red verdict after an auto-resume, a pre-check) writes its review line via none
             if lg_finish[0]: loop_gate_finish_rows(pr, reviewed["sha"], n, None if (rnd == 1 and step == "fix") else ran, narrow=bool(rred))      # #4324: the real review (FIX) is logged, then the gate row (no model PASS)
             elif not (rnd == 1 and step == "fix"): (ran and record_review(pr, reviewed["sha"], ran, "review", kind, n, narrow=bool(rred), review=rv or verdict))      # #2644: model + effort of every review run
@@ -4508,24 +4508,24 @@ def process_locked(issue, where="local"):
             if kind in ("pass", "notes", "purple"):                  # #1219: past PASS the run holds no lane
                 mark_pass(n)
             if kind == "pass":
-                stat(n, lane, "review_pass", **me, review_model=plan["model"], where=where)
+                stat(n, lane, "review_pass", **me, review_model=rmodel, where=where)
             if kind == "notes":                    # BLUE: merge now, notes go to the rolling polish issue
-                stat(n, lane, "review_pass", **me, review_model=plan["model"], where=where, colour="blue")
+                stat(n, lane, "review_pass", **me, review_model=rmodel, where=where, colour="blue")
                 if not plan["polish"]: post_polish(n, lane, pr, text)   # #1478: a polish PR posts no new polish notes
                 post_decided(n, pr, text)
             if kind == "purple":                   # PURPLE: owner question; merge-safe merges, hold parks
-                stat_purple(n, lane, extra, {**me, "review_model": plan["model"], "where": where})
+                stat_purple(n, lane, extra, {**me, "review_model": rmodel, "where": where})
                 ask_owner(n, pr, text, extra)
                 if extra != "merge-safe": raise Parked(f"owner question: {text[:200]}")
             if kind in ("pass", "notes", "purple"):  # #618: review -> test (T2+, cloud tester on the preview) -> merge
                 since = utc()
-                go, level, ttext = fresh_tester().gate(rv or verdict, lambda lv: remote_tester(
+                go, level, ttext = fresh_tester().gate(rv or verdict, lambda lv: __import__("provider_run").test(sys.modules[__name__], n, pr, lv) or remote_tester(
                     n, pr, lv, rstart_test, lambda: fresh_tester().status(pr, since=since), poll_sleep, time.time, 5400, 60, ended=over, **tester_hooks(n, pr)),
                     diff=pr_diff(pr))
                 if go == "merge":
-                    stat(n, lane, "test_pass" if tester.needs_test(level) else "test_skip", level=level, tester_model=tester_model(level), **me); break
+                    stat(n, lane, "test_pass" if tester.needs_test(level) else "test_skip", level=level, **__import__("provider_run").test_fields(n, tester_model(level)), **me); break
                 if go == "blocked": raise Blocked(f"tester ({level}): {ttext[:300]}")
-                stat(n, lane, "test_fail", cause="test", level=level, tester_model=tester_model(level), **me); tfail = True
+                stat(n, lane, "test_fail", cause="test", level=level, **__import__("provider_run").test_fields(n, tester_model(level)), **me); tfail = True
                 (d / f"test{rnd}.out").write_text(redact(ttext), encoding="utf-8")
                 kind, rv, verdict, text = "fix", ttext, ttext.splitlines()[0], ttext.splitlines()[0][len("VERDICT: FIX "):]
             if kind != "fix":
@@ -4542,7 +4542,7 @@ def process_locked(issue, where="local"):
             _mdone = not tfail and merge_only_done(pr, _pm, rv or verdict, log)      # #5829: the only point was the conflict and main is already in: no fix model, no 'pushed no new commit'
             _red_at = "" if rnd == 1 and step == "fix" else utc()      # #5892: a verdict of this run is newer than any PASS before it; a resumed one is not
             state_before = pr_state_live(pr)          # #4180: head + PR description + labels before the fix round (a body-only or label-only fix is progress)
-            stat(n, lane, "review_fix", cause=fcause, sent=causes.sent_cause(verdict, main_red_checks()), tags=causes.point_tags(verdict), **me, review_model=plan["model"], where=where, **({"via": "none"} if tfail else {}), **({"ci_rule": True} if precheck.ci_rule_fix(verdict) else {}))     # #2061: the FIX-SHARE line
+            stat(n, lane, "review_fix", cause=fcause, sent=causes.sent_cause(verdict, main_red_checks()), tags=causes.point_tags(verdict), **me, review_model=rmodel, where=where, **({"via": "none"} if tfail else {}), **({"ci_rule": True} if precheck.ci_rule_fix(verdict) else {}))     # #2061: the FIX-SHARE line
             fm, fe = fix_rung(rnd, wm, eff, concrete=not tfail and concrete_fix(rv)); up = (fm, fe) != (wm, eff)     # #1654         # #716: one rung up per failed review/test
             if up:
                 write_rung(n, fm, fe)
@@ -4631,7 +4631,7 @@ def process_locked(issue, where="local"):
                 outcome = integrate_with_resolve(integrate, resolve, 2, main_red=main_red_checks)
             else:
                 stat(n, lane, "rereview")
-                plan = __import__("provider_run").review(sys.modules[__name__], n, review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0))   # #1478
+                plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478
                 base = rereview_base(n, pr, reviewed["sha"])            # #4127: a baseline with no PASS of its own (a FIX head) is a FULL review, never a delta
                 rv, verdict, _ = cloud_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"], take_as=f"review-{n}-pr{pr}"),
                                               lambda s: fresh_remote().review_status(pr, since=s), task=rereview_prompt(n, pr, base, new, plan),

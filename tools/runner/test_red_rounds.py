@@ -65,7 +65,7 @@ assert r.next_rung(*r.read_rung(n_)) == ("opus", "medium")
 src = inspect.getsource(r.process_locked)
 assert "Runner: upgraded to" in src and "upgraded=up" in src and "fix_rung(rnd, wm, eff, concrete=" in src and "fix_model" not in src
 for ev_ in ('stat(n, lane, "review_pass", **me, review_model=', 'stat(n, lane, "review_fix", cause=fcause, sent=causes.sent_cause(verdict, main_red_checks()), tags=causes.point_tags(verdict), **me, review_model='): assert ev_ in src, ev_      # #1340: real reviewer model
-assert src.count("tester_model=tester_model(level)") == 3 and "tester.model_for(level)" not in src             # #1340: real tester model
+assert src.count(".test_fields(n, tester_model(level))") == 3 and "tester.model_for(level)" not in src             # #1340: real tester model
 assert "tester.model_for(level)" not in inspect.getsource(r.remote_tester) and "tester_model(level)" in inspect.getsource(r.remote_tester)
 assert r.rung_name("opus", "high") == "opus-high" and r.rung_name("claude-fable-5-2", "high") == "fable-high"
 print("ok ladder")

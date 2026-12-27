@@ -25,7 +25,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   secret:DIAG_KEY (#3967: retired, no owner step is needed for the audio version: passes and closes the card from #2088 the same way)
   script-done:<file or id> (#4083: the owner script's registry entry is done / retired, or the runner's done mark exists: the script's own record closes its card)
   play-timers (#5698: on a server, the five play-data timers are enabled and the last hourly health job has ended and succeeded: it fails while a key or the Claude login is missing)
-  codex-set-up (#5755: on the server, 5755_codex_server.py finished every step and its settings file is there; on Windows = cannot tell)
+  codex-set-up (#5755: on the server, 5755_codex_server.py finished every step and its settings file is there; on Windows = cannot tell); codex-set-up:browser = also the browser of its tester runs works (#6174)
   agy-set-up (#6183: the same for 6183_agy_server.py, the Antigravity CLI)
   agy-locked (#6184: that script's last step: agy's rules and hook are locked)
   none (#4083: no automatic check is possible; the reason is the item's `no_check_why`; the owner's 'done' tap closes it)
@@ -312,7 +312,7 @@ def run_check(check, repo, ctx):
         if name == "codex-set-up":  # #5755: the server's Codex settings file is there (the owner script writes it only after the launcher's check passed)
             import codex_launch
             if os.name == "nt": return None
-            try: done = json.loads(Path("/etc/factory-codex-setup.json").read_text(encoding="utf-8")).get("done")   # written after the restart, the last step
+            try: st = json.loads(Path("/etc/factory-codex-setup.json").read_text(encoding="utf-8")); done = st.get("done") and (not arg or st.get(arg))   # written after the restart, the last step
             except (OSError, ValueError): done = False
             return bool(done) and codex_launch.set_up()
         if name == "script-done":   # #4083: an owner script is done when its registry entry says so (done / retired) or the runner's done mark for it exists; no such script = stays open
@@ -496,6 +496,12 @@ def retire_pass(c, items, st, now, ctx):
         if not close(c, it, "retired", "dropped"):
             failed = True; st["issue_at"].pop(it["key"], None); continue
         it["status"] = "dropped"; log(f"retired {it['key']}: {why}")
+        if not it.get("tap_at") and not why.startswith("done:"):
+            try:
+                import owner_count
+                _, key, _ = owner_count.of_step(it)
+                owner_count.withdraw(key)
+            except Exception: pass       # counting never stops a retirement
         tell_orchestrator(it["key"], f"Owner card retired ({why}): {it.get('title_he') or it['key']}. If it is still needed, do it yourself, or add a card with a new title and its --keep kind (a closed key never opens again).")
     return failed
 
@@ -1000,11 +1006,13 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         seen = set(st.get("seen", []))
         new = [i for i in act if i["key"] not in seen]                 # an item that stops waiting is new to him: it pings then
         if new and "seen" in st:
-            import owner_count
-            for i in new:
-                if i.get("kind") == "step":
-                    kind, key, keep = owner_count.of_step(i)      # #5723: a script or a login request is named as such
-                    owner_count.note(kind, key, now, keep=keep, issue=i.get("issue"))
+            try:
+                import owner_count
+                for i in new:
+                    if i.get("kind") == "step":
+                        kind, key, keep = owner_count.of_step(i)
+                        owner_count.note(kind, key, now, keep=keep, issue=i.get("issue"))
+            except Exception: pass       # counting never delays the notification
             if any(pings_at_once(i) for i in new): ring(f"➕ מחכה לך ({len(act)})")
         st["seen"] = sorted({i["key"] for i in act})
         st["later"], st["later_at"] = _later_of(items, waits, now), now      # #3954: the folded Later list of the panel

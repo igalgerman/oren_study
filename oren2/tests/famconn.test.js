@@ -6,9 +6,10 @@ const L = require('./lib');
 const http = require('http'), fs = require('fs'), path = require('path'); const { chromium } = require('playwright'); const sleep = ms => new Promise(r => setTimeout(r, ms));
 const PUB = path.join(L.ROOT, 'cf', 'public'), FIX = 'a0'.repeat(16), KV = new Map();
 let DENY = false, DEVH = '1', gets = 0, puts = 0, logs = 0, FAIL5 = false, puts5 = 0;   // FAIL5 (#2353): the family save answers 500   // the site sends x-fam-dev only with an answer it gives, never with a refusal (as the worker)
+const NAMED = [];   // #6257 who each family request says it is
 const srv = http.createServer((q, r) => {
   const m = /^\/api\/save\/([a-f0-9]{32})$/.exec(q.url);
-  if (m) { const h = { 'content-type': 'application/json' }; if (m[1] === FIX && DEVH && !DENY) h['x-fam-dev'] = DEVH;
+  if (m) { if (m[1] === FIX) NAMED.push(q.method + ' ' + (q.headers['x-game-dev'] || '')); const h = { 'content-type': 'application/json' }; if (m[1] === FIX && DEVH && !DENY) h['x-fam-dev'] = DEVH;
     if (q.method === 'GET') { if (m[1] === FIX) gets++; if (DENY && m[1] === FIX) { r.writeHead(401, h); return r.end('{"error":"device"}'); }
       const v = KV.get(m[1]); r.writeHead(v ? 200 : 404, h); return r.end(v || '{}'); }
     if (q.method === 'PUT') { let b = ''; q.on('data', c => b += c); q.on('end', () => { if (m[1] === FIX) puts++; if (FAIL5 && m[1] === FIX) { puts5++; r.writeHead(500, h); return r.end('{"error":"x"}'); } if (DENY && m[1] === FIX) { r.writeHead(401, h); return r.end('{"error":"device"}'); } KV.set(m[1], b); r.writeHead(200, h); r.end('{"ok":true}'); }); return; } }
@@ -29,8 +30,17 @@ const show = p => p.evaluate(() => { Object.defineProperty(document, 'visibility
   await C.goto(BASE() + '/'); await C.waitForFunction(() => window.OREN && window.OREN.family, null, { timeout: 20000 }).catch(() => {}); await sleep(1500);
   const rc = await C.evaluate(() => ({ f: window.OREN.family, g: window.OREN.save.gems, lim: ((window.TAL.S().set || {}).lim || {}).daily, mark: localStorage.getItem('oren4-family'), art: (window.TAL.S().art || []).length, tunes: (window.TAL.S().tunes || []).length }));
   ok('a device that never synced takes the family gems and settings, not its own', rc.f === FIX && rc.g === 300 && rc.lim === 45, JSON.stringify(rc));
+  ok('#6257 every read and upload of the family save names the device (its random id and kind)', NAMED.some(x => x.startsWith('GET ')) && NAMED.some(x => x.startsWith('PUT ')) && NAMED.every(x => /^(GET|PUT) [a-z0-9]{4,24}\.(phone|tablet|desktop)$/.test(x)), JSON.stringify(NAMED.slice(0, 6)));
   ok('the family copy keeps its gems and settings', JSON.parse(KV.get(FIX)).gems === 300 && JSON.parse(KV.get(FIX)).set.lim.daily === 45 && rc.mark === FIX);
   ok('the family drawings and tunes stay, on the device and in the family copy (the empty start lists of a new browser do not win)', rc.art === 1 && rc.tunes === 1 && (JSON.parse(KV.get(FIX)).art || []).length === 1 && (JSON.parse(KV.get(FIX)).tunes || []).length === 1, JSON.stringify([rc.art, rc.tunes, JSON.parse(KV.get(FIX)).art, JSON.parse(KV.get(FIX)).tunes]));
+  // ---------- #6257 before the switch: a device that is not connected already gets the way to connect, in the parent panel only ----------
+  { DEVH = '0'; const E = await (await b.newContext({ viewport: { width: 390, height: 844 } })).newPage(); E.on('pageerror', e => errs.push('E ' + e.message));
+    await E.addInitScript(() => { window.__fast = true; window.__famGap = 0; window.__famVerify = 1e9; });
+    await E.goto(BASE() + '/'); await E.waitForFunction(() => window.OREN && window.OREN.family, null, { timeout: 20000 }).catch(() => {}); await L.noCoach(E);
+    await E.evaluate(()=>window.TAL_parentGate()); await E.fill('#pw1', 'abcd'); await E.fill('#pw2', 'abcd'); await E.keyboard.press('Enter'); await sleep(300);
+    await E.evaluate(() => window.TAL.parentPanel('day')); await sleep(300);
+    ok('#6257 switch off, not connected: the parent panel has one button to connect this device', await E.locator('#sPar .pdfambtn').count() === 1);
+    await E.close(); DEVH = '1'; }
   // ---------- refused during play (the parent switched it on): no retries, no problem record ----------
   DENY = true; gets = 0; puts = 0;
   await C.evaluate(() => { const O = window.OREN; O.save.gems = 301; O.persist(); }); await sleep(6000);
