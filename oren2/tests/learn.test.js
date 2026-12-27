@@ -563,6 +563,17 @@ async function ui(variant) {
         const visibility = await seen('#sPlay ' + selector);
         ok(visibility === true, V + '#6212 1366x641 with a long word problem: ' + selector + ' is fully visible and clickable', visibility);
       }
+      for (const height of [681, 700, 800]) {
+        await p.setViewportSize({ width: 1366, height });
+        for (const id of ['mul-0-1', 'word-0-1']) {
+          await open(id, 'long');
+          await sleep(400);
+          for (const selector of ['.hintrow .lsn:enabled', '.helpbtn:enabled', '.skipbtn:enabled', '#pad:not([hidden]) .key']) {
+            const visibility = await seen('#sPlay ' + selector);
+            ok(visibility === true, V + '#6302 1366x' + height + ' ' + id + ': ' + selector + ' is fully visible and clickable', visibility);
+          }
+        }
+      }
       await p.setViewportSize(before);
     }
     await p.evaluate(() => window.OREN.showMap()); await sleep(100); }
