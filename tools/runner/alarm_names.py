@@ -4,6 +4,7 @@ Test: tools/runner/test_alarm_names.py (every rule the code raises has an entry)
 import re
 
 RULE_HE = {
+    "VOICE-HEALTH": "הקלטות קול ממתינות לטיפול",
     "CF-DAILY-USAGE": "מכסת קלאודפלייר היומית כמעט נגמרה",
     "ACTIONS-DOWN": "בעיה בבדיקות של GitHub", "ARCHIVE-FAILED": "ארכוב נכשל", "AUTO-MERGE-DISARM": "מיזוג אוטומטי לא בוטל",
     "BACKLOG-UPKEEP-IDLE": "ניקוי הרשימה לא רץ", "CANARY": "בדיקת המסלול נכשלה", "CONSOLE-TASK": "משימה מהקונסולה בלי מספר", "CONSOLE-CARD-REFUSED": "הקונסולה דחתה כרטיס", "CONTROL": "חלון בקרה בבעיה",
