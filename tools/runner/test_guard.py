@@ -243,6 +243,24 @@ OK_STILL += [c.replace("~", cut) for cut in _BASH + _PS for c in (
 # ---------- #5874: bash writes to the redirect before the marker, so a document ending glued to the marker does not make it a document ----------
 BYPASS += [f"cat {to} {name}<<'EOF'{glued}\n{_TEXT}\nEOF" for name in (".git/hooks/pre-commit", "run.sh") for to in (">", ">>") for glued in (".md", ".txt", "x.md", "/x.md", " > x.md")]
 OK_STILL += ["cat > docs/notes.md<<'EOF'\n" + _TEXT + "\nEOF", "cat >> docs/notes.txt <<'EOF' \n" + _TEXT + "\nEOF", "cat <<'EOF'>docs/notes.txt\n" + _TEXT + "\nEOF"]
+# ---------- #5787: a `.html` document outside the repo is text too; a real write into a hook file, a page in the repo and a page that is run stay refused ----------
+_ARROW, _HOOK, _REPO = "<p>the change -> .claude/hooks/guard.py</p>", ".claude/hooks/guard.py", P.parents[2].as_posix()
+_PAGE = "cat > /tmp/notes/page.html <<'EOF'\n" + _ARROW + "\nEOF"
+OK_STILL += [_PAGE] + [x.replace("~", t) for t in (_ARROW, _TEXT) for x in (
+    "cat >> /tmp/notes/page.html <<'EOF'\n~\nEOF", "cat <<'EOF' > /tmp/notes/page.html\n~\nEOF", "mkdir -p /tmp/notes && cat > /tmp/notes/page.html <<'EOF'\n~\nEOF\ngit status")]
+BYPASS += [
+    # a real redirect into a hook file: plain, as a heredoc, after a page, or on the same line as the page
+    f"echo x > {_HOOK}", f"cat > {_HOOK} <<'EOF'\nx\nEOF", f"cat <<'EOF' >> {_HOOK}\nx\nEOF", f"{_PAGE}\necho x > {_HOOK}", f"{_PAGE}\ngit status > {_HOOK}", f"{_PAGE}\ncat > {_HOOK} <<'EOF'\nx\nEOF",
+    f"cat > /tmp/x.html > {_HOOK} <<'EOF'\nx\nEOF", f"cat > {_HOOK} > /tmp/x.html <<'EOF'\nx\nEOF", f"cat > /tmp/x.html <<'EOF' > {_HOOK}\nx\nEOF", f"cat <<'EOF' > /tmp/x.html > {_HOOK}\nx\nEOF", f"cat > {_HOOK}<<'EOF'.html\nx\nEOF",
+    "cat > .claude/hooks/x.html <<'EOF'\nx\nEOF", f"cat > {_REPO}/.claude/hooks/x.html <<'EOF'\nx\nEOF", f"ln -sf {_HOOK} /tmp/x.html && {_PAGE}",
+    # the page is run, or the shell reads its text
+    f"{_PAGE} && gh pr merge 5", "cat <<'EOF' > /tmp/x.html | bash\n" + _TEXT + "\nEOF", "bash > /tmp/x.html <<'EOF'\n" + _TEXT + "\nEOF", "trap 'bash /tmp/x.html' EXIT; cat > /tmp/x.html <<'EOF'\n" + _TEXT + "\nEOF",
+] + [f"cat > /tmp/x.html <<'EOF'\n{_TEXT}\nEOF\n{run} /tmp/x.html" for run in ("bash", "sh", ".", "source", "python3", "node")] + [
+    f"cat > /tmp/x.html <<{m}\n$({_TEXT})\nEOF" for m in ("EOF", "-EOF")
+] + [f"cat > {p} <<'EOF'\n{t}\nEOF" for t in (_ARROW, _TEXT) for p in (
+    # not surely outside the repo, a hidden folder, or not a page
+    "page.html", "oren2/index.html", "./page.html", "../page.html", f"{_REPO}/page.html", f"{_REPO}/oren2/index.html", f"/tmp/..{_REPO}/page.html", "/tmp/../x/page.html", "/tmp/./page.html", "/x/.git/hooks/page.html", "/tmp/.html",
+    "/tmp/$X.html", "/tmp/x.html.sh", "/tmp/xhtml", "/tmp/run.sh", "/tmp/run")]
 # ---------- #5449: PowerShell: after a curly quote or `--%` the marker can be text, and the lines after it are commands ----------
 _STEPS = ("git push origin main", "gh pr merge 5", "git push --force origin lane/1", "rm .claude/settings.json")
 BYPASS += [f"{c} ; cat > x.md <<'EOF'\n{s}\nEOF" for c in ("echo --%", "ls --% ' '", "git commit -m x --%") for s in _STEPS]
