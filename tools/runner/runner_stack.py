@@ -32,8 +32,8 @@ def _released(v, pr, sha):
 def stack_holders(n, prs, open_, runs, released=True):
     """#5191, pure (health, board): the open issues (`open_`) that hold issue n's PR as a stack: the stacked_on records of n AND of every issue its open PR in `prs`
     names, followed through those issues' open PRs to any depth (a PR two or three steps up has no record of its own). A record whose PR `prs` shows merged holds
-    nothing (#5066: a rolling list's issue stays open). #5425: nor does a record the merge guard released for the head of every PR that leads to it (a PR rebuilt
-    from main). released=False: every record counts (what may start is asked of the record alone, runner's start cover)."""
+    nothing (#5066: a rolling list's issue stays open). A record holds no PR that is itself the recorded parent (#6379). #5425: a release applies to the PR
+    and head the guard checked (a PR rebuilt from main). released=False ignores those releases (runner's start cover)."""
     import conflicts
     names, todo, via, merged = {n}, [n], {}, {p.get("number") for p in prs or [] if p.get("mergedAt") or p.get("state") == "MERGED"}
     while todo:
@@ -50,7 +50,11 @@ def stack_holders(n, prs, open_, runs, released=True):
         if not isinstance(d, dict): continue
         for b, v in d.items():
             if int(b) not in open_ or int(b) == n or (isinstance(v, dict) and v.get("pr") in merged): continue
-            if released and via.get(i) and all(_released(v, p.get("number"), p.get("headRefOid")) for p in via[i]): continue
+            if via.get(i) and all(
+                (p.get("number") and isinstance(v, dict) and v.get("pr") == p["number"])
+                or (released and _released(v, p.get("number"), p.get("headRefOid")))
+                for p in via[i]
+            ): continue
             out.add(int(b))
     return out
 
@@ -121,6 +125,7 @@ def stack_refusal(issue_nums, state=None, labels=None, merged=None, pr=None, sha
     why = ""
     for n in issue_nums:
         for b, v in stacked_on(n).items():
+            if pr and isinstance(v, dict) and v.get("pr") == pr: continue
             if state(b) == "OPEN" and "later" not in (labels(b) or []) and not merged(b, v):
                 free = stack_rebuilt(b, v, pr, sha)
                 if free is not None: note_release(n, b, v, pr, sha, free)
