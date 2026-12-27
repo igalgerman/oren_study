@@ -60,7 +60,7 @@ def kind_of(files, labels=(), patches=None):
         if f.get("status") in ("removed", "deleted"): return ""
         paths += [p for p in (f.get("path"), f.get("previous")) if p]
     if any(p.startswith(approver.MERGE_SYSTEM) for p in paths): return ""
-    if all(p.startswith("oren2/") for p in paths): return "game"
+    if all(p.startswith("oren2/") for p in paths): return "game"      # game-tree-ok: only compares path names, reads no game file
     if all(p.startswith("docs/") and p.endswith(".md") for p in paths): return "text"
     return "code"
 
