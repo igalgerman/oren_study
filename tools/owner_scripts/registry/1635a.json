@@ -1,0 +1,9 @@
+{
+ "id": "1635a",
+ "file": "../split/owner_create_repo.py",
+ "status": "standing",
+ "kind": "agent",
+ "reason": "settings",
+ "added": "2026-12-12T06:00:00Z",
+ "note": "needs --repo; agents run it only via tools/runner/script_gate.py after an independent Opus approver (#4666, owner order in PR 4661); #3366"
+}

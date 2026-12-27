@@ -50,7 +50,7 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 | F5 | time per state | ghcache sampled each tick | minutes spent per state (ready, running, review, blocked, waiting-owner) accumulated per hour; shown as a stacked series; red = oldest age in `blocked` (not owner); not counted: held on purpose (`manual`, `later`, `parked-final`, `owner-merge`, `no-automerge`, or a future Due line, #5078) or behind an open blocker | < 6 h | < 24 h | >= 24 h | A: runner re-evaluates blocked reason (`trends`); else E |
 | F6 | review fix rate | stats | `review_fix` runs / `review_pass+review_fix` runs, 24 h (>= 5 reviews) | <= 0.25 | <= 0.40 | > 0.40 | E (existing trends rule `FIX_MAX` is this metric: reused, no second alarm) |
 | F7 | CI duration | PR `statusCheckRollup` started/completed | median of `tests` check wall time, 24 h | < 10 min | < 18 | >= 18 | E (`test_garden` proposal) |
-| F8 | worker time | stats | median `worker_done - start` per `model:` label (#717) | < 45 min | < 90 | >= 90 | E |
+| F8 | worker time | stats | slowest per-model median of `worker_done - start` for runner workers and measured elapsed time for Codex | < 45 min | < 90 | >= 90 | E |
 
 ### THROUGHPUT
 | ID | Metric | Source | Formula | G | Y | R | Action |

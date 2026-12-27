@@ -137,7 +137,7 @@ for e in R.load_registry():
     if e.get("kind", "agent") == "agent" and (R.SCRIPTS / e["file"]).is_file(): assert G.eligible(R.SCRIPTS / e["file"]) == "", f"{e['id']}: agent kind but the gate refuses it: {G.eligible(R.SCRIPTS / e['file'])}"
 # the TEMPLATE tells every new owner script to register itself (Acceptance line for owner-script issues)
 tpl = (R.SCRIPTS / "TEMPLATE.py").read_text(encoding="utf-8")
-assert "registry.json" in tpl and "Acceptance line" in tpl and "owner_run.py" in tpl, "TEMPLATE.py must state the registry rule"
+assert "owner_scripts/registry/<id>.json" in tpl and "Acceptance line" in tpl and "owner_run.py" in tpl, "TEMPLATE.py must state the registry rule"
 print("ok #2547 owner_run")
 
 # #2799: a 'standing' script (use-only-when-you-want-to tool) is registered but never pending: not checked, not run, not asked, not alarmed
@@ -203,7 +203,7 @@ assert R.problems([dict(reg[1], needs="1")] + [reg[0]] + reg[2:], sd) == []
 # the real registry: 2807 needs the key made by 2091 (a secret step), and the file ends with a newline
 by = {e["id"]: e for e in R.load_registry()}
 assert by["2807"].get("needs") == "2091" and by["2091"].get("secret"), by["2807"]
-assert R.REGISTRY.read_text(encoding="utf-8").endswith("}\n"), "registry.json must end with a newline"
+assert all(f.read_text(encoding="utf-8").endswith("}\n") for f in R.REGISTRY.glob("*.json")), "every registry entry file must end with a newline"
 print("#3021 ok")
 
 # ---- #3972: --only = one script (plus the pending one it needs); --cmd = the owner's one command, copied ----

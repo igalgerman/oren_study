@@ -205,6 +205,20 @@ assert val("F7", {**base, "cache": {"prs": [{"statusCheckRollup": [{"state": "SU
 # F8 worker time per model
 assert val("F8", {**base, "events": runs(5, 100, 5, model="opus") + runs(5, 20, 5, start0=T0 - 10 * HR, i0=200)})[1] == "r"
 assert val("F8", {**base, "events": runs(5, 20, 5)})[1] == "g" and val("F8", {**base, "events": runs(3, 100, 5)})[1] == "n"
+# Codex completions have no runner start. A previous Claude attempt is unrelated.
+codex_done = [ev(T0 - i * M, i, "worker_done", lane="codex", harness="codex", model="codex-model")
+              for i in range(5)]
+old_starts = [ev(done["ts"] - 249951, done["issue"], "start", model="opus") for done in codex_done]
+replay = {**base, "events": runs(5, 20, 5) + old_starts + codex_done}
+next_rows, _ = H.collect(replay)
+next_f8 = next(row for row in next_rows if row["id"] == "F8")
+assert (next_f8["v"], next_f8["c"]) == (20.0, "g"), next_f8
+assert val("F8", {**base, "events": old_starts + codex_done}) == (None, "n")
+measured_codex = [{**done, "worker_elapsed_s": 30 * M} for done in codex_done]
+assert val("F8", {**base, "events": runs(5, 20, 5) + old_starts + measured_codex}) == (30.0, "g")
+assert val("F8", {**base, "events": measured_codex}) == (30.0, "g")
+assert val("F8", {**base, "events": [{**done, "worker_elapsed_s": 100 * M} for done in measured_codex]}) == (100.0, "r")
+assert val("F8", {**base, "events": measured_codex, "now": T0 + DAY_S}) == (None, "n")
 # T1 merges per hour, judged only with >= 3 ready
 mer = lambda n: [ev(T0 - 3600 * 5 + i * 60, i, "merged") for i in range(n)]
 assert val("T1", {**base, "events": mer(12), "ready": [1, 2, 3]}) == (2.0, "g")
