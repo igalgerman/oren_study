@@ -53,6 +53,61 @@ try:
         R.gh = live(seq, calls)
         assert R.tests_gate(7, 5, sleep=sl.append, max_wait_s=1200) is None, lv
         assert len(sl) == 1 and sl[0] > 60, f"{lv}: one slower step {sl}"
+    # 4. reopened (#5749 #5721 #5789 #5688): the wait said "green" without having seen the checks, then the pre-check read blocked.
+    R.ghcache.budget.level = orig[1]
+    def guarded(d):
+        """The fake refuses a read as the real gh() does: ghcache.read_allowed (the slow-mode gap between two reads of one caller)."""
+        def fake(*a, **k):
+            if a and a[0] == "api":
+                ok, why = R.ghcache.read_allowed(["gh", *a], "owner")
+                if not ok: return 1, why
+            return d(*a, **k)
+        return fake
+    R.ghcache.budget.observe("owner", 1500, 5000)          # 30% left: 'slow'
+    assert R.ghcache.budget.level("owner") == "slow"
+    seq = [RUNNING, GREEN]; calls = []; sl = []
+    R.gh = guarded(live(seq, calls))
+    assert R.tests_gate(7, 5, sleep=sl.append, max_wait_s=1200) is None and len(sl) == 1, f"slow budget: the gate's own reads are not refused, it waits for the check: {sl}"
+    calls = []; sl = []; R.gh = guarded(prfake.gh(RUNNING, stale=CACHED, calls=calls))
+    try: R.tests_gate(7, 5, sleep=sl.append, max_wait_s=1200); raise AssertionError("slow budget: no review on a pending check")
+    except R.Blocked as e: assert "#3676" in str(e), e
+    assert views(calls) <= 6, views(calls)
+
+    # 5. one unreadable read in the wait, then a running check at the pre-check read: waits, no Blocked
+    R.ghcache.budget.level = lambda: "normal"
+    seq = [RUNNING, GREEN]; calls = []; sl = []; left = {"n": 1}
+    inner = live(seq, calls)
+    def flaky_read(*a, **k):
+        if a and a[0] == "api" and left["n"]: left["n"] -= 1; return 1, "GitHub budget guard: refused"
+        return inner(*a, **k)
+    R.gh = flaky_read
+    assert R.tests_gate(7, 5, sleep=sl.append, max_wait_s=1200) is None, "review starts once the check is readable and green"
+    assert len(sl) == 1, f"the wait could not read, the pre-check saw it running: it waits, no Blocked: {sl}"
+
+    # 6. the check restarts between the wait and the pre-check read (a new merge of main): keep waiting, no Blocked
+    seq = [GREEN, RUNNING, RUNNING, GREEN]; calls = []; sl = []
+    R.gh = live(seq, calls)
+    assert R.tests_gate(7, 5, sleep=sl.append, max_wait_s=1200) is None, "no Blocked for a check that restarted"
+    assert sl, "it waited"
+    # ... and it stays bounded: a pre-check that always sees it pending blocks after the full wait
+    calls = []; sl = []; R.gh = prfake.gh(RUNNING, stale=CACHED, calls=calls)
+    real_wait = R.wait_tools_green; R.wait_tools_green = lambda *a, **k: "green"
+    try: R.tests_gate(7, 5, sleep=sl.append, max_wait_s=600); raise AssertionError("must block in the end")
+    except R.Blocked as e: assert "#3906" in str(e), e
+    finally: R.wait_tools_green = real_wait
+    assert sum(sl) == 600, sl
+
+    # 7. critical budget: the gate is never readable -> no review on unknown tests, and the reads stay bounded
+    R.ghcache.budget.level = orig[1]
+    R.ghcache.budget.observe("owner", 500, 5000)
+    assert R.ghcache.budget.level("owner") == "critical"
+    R.ghcache.budget.level = lambda *a, level=orig[1]: level("owner")     # the runner's own level read
+    calls = []; sl = []; tried = []
+    refuse = guarded(prfake.gh(RUNNING, stale=CACHED, calls=calls))
+    R.gh = lambda *a, **k: (tried.append(a), refuse(*a, **k))[1]
+    try: R.tests_gate(7, 5, sleep=sl.append, max_wait_s=1200); raise AssertionError("critical: no review on unknown tests")
+    except R.Blocked as e: assert "#3676" in str(e), e
+    assert len(tried) <= 6 and not views(calls), (len(tried), sl)
 finally:
     R.gh, R.ghcache.budget.level, R.flaky_rerun = orig
 print("test_tools_wait: OK")
