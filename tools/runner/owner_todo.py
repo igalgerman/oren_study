@@ -27,6 +27,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   play-timers (#5698: on a server, the five play-data timers are enabled and the last hourly health job has ended and succeeded: it fails while a key or the Claude login is missing)
   codex-set-up (#5755: on the server, 5755_codex_server.py finished every step and its settings file is there; on Windows = cannot tell); codex-set-up:browser = also the browser of its tester runs works (#6174)
   agy-set-up (#6183: the same for 6183_agy_server.py, the Antigravity CLI)
+  agy-locked (#6184: that script's last step: agy's rules and hook are locked)
   none (#4083: no automatic check is possible; the reason is the item's `no_check_why`; the owner's 'done' tap closes it)
 Every item has a done check or `none` + a `no_check_why` (build refuses anything else); the same step asked twice is ONE item (same_step / add).
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
@@ -301,6 +302,10 @@ def run_check(check, repo, ctx):
             try: done = json.loads(Path("/etc/factory-agy-setup.json").read_text(encoding="utf-8")).get("done")
             except (OSError, ValueError): done = False
             return bool(done) and agy_launch.set_up()
+        if name == "agy-locked":  # #6184: the same script's last step, agy's rules belong to root
+            if os.name == "nt": return None
+            try: return bool(json.loads(Path("/etc/factory-agy-setup.json").read_text(encoding="utf-8")).get("locked"))
+            except (OSError, ValueError): return False
         if name == "codex-set-up":  # #5755: the server's Codex settings file is there (the owner script writes it only after the launcher's check passed)
             import codex_launch
             if os.name == "nt": return None
@@ -536,6 +541,8 @@ def seed(c, ctx, cfg=None):
         if old and old.get("status") == "open" and ((old.get("title_he"), old.get("steps_he")) != (it["title_he"], it["steps_he"])
                                                     or (it["check"] and not old.get("check"))):   # new text (#3972) or a check the seed got later: it reaches the open card
             n["exists" if push(c, it) else "failed"] += 1; continue
+        first = s.get("after") and make_key(s["project"], repo, s["after"])      # #6184: a card that comes only when another one is done
+        if first and not old and (have[first].get("status") != "done" if first in have else first not in closed): n["held"] += 1; continue
         if it["key"] not in have and n["added"] + n["done"] + n["failed"] >= SEED_CHECKS_PER_RUN: n["deferred"] += 1; continue   # #4724: its check (a GitHub read) waits for the next seed run
         n[add(c, it, ctx, record_done=True, skip_if=s.get("skip_if", ""), have=have)] += 1
     return n

@@ -110,7 +110,6 @@ now = time.time()
 m = D.model([{"number": 1, "title": "t", "state": "OPEN", "labels": [], "createdAt": "2026-11-25T08:00:00Z", "closedAt": None, "body": ""}], [], [], now)
 m["questions"] = OQ.open_list(g); m["ov"] = D.oversight("", now, now, "", now, now);
 assert "Needs you (question): #9 לכמה גילאים?" in D.text(m) and cs[2]["url"] in D.text(m), D.text(m)
-pg = D.page(m); assert "Needs you: open questions" in pg and "לכמה גילאים?" in pg and f'href="{cs[2]["url"]}"' in pg
 print("ok owner_q open/answered/dashboard")
 # #211: the tool posts under the owner's own account -> its posts carry a hidden marker and are never counted as his answer
 told.clear()

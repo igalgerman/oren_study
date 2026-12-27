@@ -9,7 +9,6 @@ TOOLS = ROOT / "tools"
 
 # owner-started openers: each runs only when he types the command himself, never from the watchdog; the reason is part of the list
 OWNER_STARTED = {
-    "tools/runner/dashboard.py": "python tools/runner/dashboard.py: the owner's own dashboard page opens when he runs it by hand",
     "tools/set-token.ps1": "tools/set-token.cmd: opens the Cloudflare token page when the owner runs it himself",
     "tools/setup/setup.ps1": "PC setup (#865): the owner runs it by hand; it starts the herdr app once, never for a question",
 }
