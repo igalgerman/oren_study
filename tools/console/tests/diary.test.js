@@ -12,7 +12,10 @@ function fakeD1() {
     async run() { const r = db.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; },
     async all() { return { results: db.prepare(sql).all(...a) }; },
     async first() { return db.prepare(sql).get(...a) || null; } }; };
-  return { db, prepare: st, exec: async sql => { db.exec(sql); } };
+  // #6164 like the real D1: a batch is ONE call and one transaction (a statement that fails rolls all of it back); failAt = the statement that fails (test)
+  const o = { db, batches: [], failAt: -1, prepare: st, exec: async sql => { db.exec(sql); },
+    async batch(list) { o.batches.push(list.length); db.exec('BEGIN'); try { const out = []; for (let i = 0; i < list.length; i++) { if (i === o.failAt) throw new Error('D1_ERROR'); out.push(await list[i].run()); } db.exec('COMMIT'); return out; } catch (e) { db.exec('ROLLBACK'); throw e; } } };
+  return o;
 }
 (async () => {
   const m = await L.worker();
@@ -42,6 +45,14 @@ function fakeD1() {
     const r3 = await (await post({ events: [...batch, ev({ k: 7 })] })).json();
     ok('push: an overlap with new events adds only the new ones', r3.added === 1 && r3.dup === 4 && count() === 5, JSON.stringify(r3));
     ok('push: at most 200 events a batch (D1 write budget): 201 is 400, 200 is fine', (await post({ events: Array.from({ length: 201 }, () => ev()) })).status === 400 && (await post({ events: Array.from({ length: 200 }, () => ev()) })).status === 200 && count() === 205); }
+  // #6164 a push is one database batch, never a call per event; a batch that fails stores nothing and says so, the same push again stores all
+  { const n0 = count(), five = Array.from({ length: 5 }, (_, i) => ev({ k: 6164, ti: 'Batch write ' + i, p: 'infra' })); D1.batches.length = 0; D1.failAt = 3;
+    const bad = await post({ events: five }), after = count(); D1.failAt = -1;
+    const r = await (await post({ events: five })).json(), found = (await rd('issue=6164')).events, word = (await rd('q=' + encodeURIComponent('Batch write 4'))).events;
+    ok('#6164 push: 5 events are one database batch', D1.batches.length === 2 && D1.batches.every(x => x === 5), JSON.stringify(D1.batches));
+    ok('#6164 push: a batch that fails half way is not a 200 and stores nothing', bad.status === 503 && after === n0, bad.status + ' ' + (after - n0));
+    ok('#6164 push: the same push again stores every event, and the search finds them', r.added === 5 && found.length === 5 && word.length === 1 && word[0].id === five[4].id, JSON.stringify([r, found.length, word.length]));
+    D1.db.exec('DROP TRIGGER events_keep_14d'); D1.db.exec('DELETE FROM events WHERE issue=6164'); D1.db.exec("CREATE TRIGGER events_keep_14d BEFORE DELETE ON events WHEN OLD.ts > CAST(strftime('%s','now') AS INTEGER) - 14*86400 BEGIN SELECT RAISE(ABORT,'events: only rows older than 14 days can go'); END;"); }
   // append only: the table itself refuses an update, and a delete of a row younger than 14 days
   { let upd = 'no', del = 'no'; try { D1.db.exec("UPDATE events SET text='x'"); upd = 'yes'; } catch (e) { } try { D1.db.exec('DELETE FROM events'); del = 'yes'; } catch (e) { }
     ok('append only: the table refuses UPDATE and a DELETE of a row younger than 14 days (triggers)', upd === 'no' && del === 'no' && count() === 205); }
@@ -54,6 +65,12 @@ function fakeD1() {
     const pr = await (await post({ events: [], purge: true })).json();
     ok('retention: purge:true drops the rows older than 14 days (+1 h) and keeps the rest', pr.ok === true && pr.purged === 2 && count() === 3 && D1.db.prepare('SELECT MIN(ts) m FROM events').get().m < NOW - 14 * 86400, JSON.stringify(pr));
     ok('retention: the purge keeps a 1 h margin (a row 30 min past 14 days is left for the next purge, the table never meets a clock a little apart)', D1.db.prepare('SELECT COUNT(*) n FROM events WHERE ts<?').get(NOW - 14 * 86400).n === 1);
+    // #5818 one purge drops at most CON_EVT_PURGE rows, the oldest first (7 row writes each, of the account's 100,000 a day); the rest go with the next purge
+    const cap = 2500, ins = D1.db.prepare("INSERT INTO events(id,ts,source,kind,event,severity,text) VALUES(?,?,'runner','work','x','info','x')"); clear();
+    for (let i = 0; i < cap + 3; i++) ins.run('old' + i, NOW - 20 * 86400 + i);
+    const p1 = await (await post({ events: [], purge: true })).json(), left = count(), min = D1.db.prepare('SELECT MIN(ts) m FROM events').get().m;
+    const p2 = await (await post({ events: [], purge: true })).json();
+    ok('retention #5818: a purge drops at most 2500 rows, the oldest first, the next purge takes the rest', p1.purged === cap && left === 3 && min === NOW - 20 * 86400 + cap && p2.purged === 3 && count() === 0, JSON.stringify([p1, left, p2]));
     ok('retention: purge needs the push key too', (await post({ events: [], purge: true }, 'jr')).status === 403); }
   clear();
   // ---------- one plain sentence per event (the #3408 sentence builder), the chip kind ----------
@@ -66,6 +83,8 @@ function fakeD1() {
       [{ e: 'owner_question', k: 9 }, 'q', 'שאלה חדשה מחכה לך'],
       [{ e: 'restarted', d: 'what=control name=orch rc=0' }, 'restart', 'חלון בקרה orch הופעל מחדש'],
       [{ e: 'restarted', d: 'what=watchdog rc=3' }, 'restart', 'ההפעלה מחדש של השומר נכשלה'],
+      [{ e: 'watchdog_outage', s: 'watchdog', d: 'minutes=7' }, 'restart', 'השומר לא פעל במשך 7 דקות וחזר לפעול'],
+      [{ e: 'watchdog_outage', s: 'watchdog' }, 'restart', 'השומר הפסיק לפעול וחזר לפעול'],
       [{ e: 'pc_down', s: 'watchdog', d: 'minutes=7' }, 'restart', 'המחשב היה כבוי 7 דקות וחזר לפעול'],
       [{ e: 'incident_open', s: 'sos' }, 'prob', 'נפתחה בעיה שדורשת טיפול'],
       [{ e: 'something_new', v: 'error' }, 'prob', 'אירוע במערכת'],

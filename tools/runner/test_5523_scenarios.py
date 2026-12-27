@@ -1,24 +1,53 @@
 """#5523: real-world failures of the factory, end to end: the watchdog, the governor and the runner together on a fake clock. Each scenario ends with workers
 running while work is ready, or with exactly one alarm. Only the outside world is fake (GitHub, the windows, the usage reader, the worker start, the clock).
-Rule: a fix for a live factory failure adds its scenario HERE (docs/agents/worker-sheet.md point 2).
-Run: python3 tools/runner/test_5523_scenarios.py [scenario]   (no argument: all, side by side, each in its own process with its own empty .runs)"""
-import os, subprocess, sys, tempfile
+Rule: a fix for a live factory failure adds its scenario as a NEW file tools/runner/scenarios_5523/<name>.py with one `def scenario():` (docs/agents/worker-sheet.md
+point 2); its first line after the docstring is `global <the names it takes from this file>` (else the names check #5724 fails). This file is only the shared
+world: nothing is listed or appended here per scenario, so two fix PRs never collide on it (#3557).
+Run: python3 tools/runner/test_5523_scenarios.py [<name> | --list]   (no argument: all, side by side, each in its own process with its own empty .runs)"""
+import ast, os, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks", "slow_starts", "waiting_task", "stale_brake", "runless_issue", "unreadable_list", "owner_order_night", "groom_waits", "groom_comment", "net_blip", "locked_state_file", "park_loop", "moot_fix_round", "red_main_same_file", "waiting_same_file", "server_tab", "play_jobs_off", "cut_prompt", "flicker_alarm", "canary_old_failures", "rebuilt_from_main", "broken_merge", "queued_ci", "late_tester")
+DIR = Path(__file__).resolve().parent / "scenarios_5523"
+SCENARIOS = sorted(p.stem for p in DIR.glob("*.py"))
+HELPERS = ("layout", "iso", "run", "tick", "minutes", "alarm_keys", "working", "one_alarm", "steady")      # every other function is a scenario and belongs in DIR
+_stray = [n.name for n in ast.parse(Path(__file__).read_text(encoding="utf-8")).body if isinstance(n, ast.FunctionDef) and n.name not in HELPERS]
+assert not _stray, f"a scenario here never runs: move it to tools/runner/scenarios_5523/<name>.py as `def scenario():` ({_stray})"
+assert SCENARIOS, f"no scenario files in {DIR}"
+if sys.argv[1:] == ["--list"]: print("\n".join(SCENARIOS)); sys.exit(0)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg   # #5832: no added projects; after --list, which layout() runs in a bare copy
 
-SCENARIOS += ("merged_outside",)      # #5562: its own line, so a PR that adds a name above does not conflict
-SCENARIOS += ("shared_pr_fix",)      # #5913
+def layout():
+    """#3557: every open fix PR added its scenario to this one file (the list line + the end of the file), so any two of them conflicted: a model resolve run and a new
+    review each time. Two branches that each add a scenario now merge clean and both run; a scenario left in this file is refused (it would never run)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp); here = Path(__file__).resolve(); copy = repo / here.name
+        shutil.copy(here, copy); shutil.copytree(here.parent / "scenarios_5523", repo / "scenarios_5523")
+        def git(*a):
+            p = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *a], cwd=repo, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            assert p.returncode == 0, f"git {a[0]}: {p.stdout}{p.stderr}"
+        listed = lambda: subprocess.run([sys.executable, str(copy), "--list"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+        git("init", "-q", "-b", "main"); git("add", "."); git("commit", "-qm", "base")
+        for branch, name in (("a", "zz_a"), ("b", "zz_b")):
+            git("checkout", "-q", "-b", branch, "main")
+            (repo / "scenarios_5523" / f"{name}.py").write_text("def scenario(): pass\n", encoding="utf-8")
+            git("add", "."); git("commit", "-qm", name)
+        git("merge", "-q", "--no-edit", "a")
+        both = listed()
+        assert both.returncode == 0 and {"zz_a", "zz_b", "plain"} <= set(both.stdout.split()), both.stdout + both.stderr
+        copy.write_text(copy.read_text(encoding="utf-8") + "\ndef stray():\n    pass\n", encoding="utf-8")
+        bad = listed()
+        assert bad.returncode and "stray" in bad.stderr and "scenarios_5523" in bad.stderr, bad.stdout + bad.stderr
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
-    assert "live factory failure" in sheet and f"`tools/runner/{Path(__file__).name}`" in sheet, "the worker sheet no longer says: a fix for a live factory failure adds its scenario here"
+    assert "live factory failure" in sheet and f"`tools/runner/{DIR.name}/<name>.py`" in sheet, "the worker sheet no longer says: a fix for a live factory failure adds its scenario file"
     # side by side: one after another they passed the 90 s per-file budget of run_tool_tests.py (#5547)
-    with ThreadPoolExecutor(4) as ex: done = list(ex.map(lambda s: subprocess.run([sys.executable, __file__, s], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600), SCENARIOS))
+    with ThreadPoolExecutor(4) as ex: done = list(ex.map(lambda s: subprocess.run([sys.executable, __file__, s], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, env={**os.environ, "PYTHONIOENCODING": "utf-8"}), SCENARIOS))
     for p in done: print(p.stdout + p.stderr, end="")
     bad = [s for s, p in zip(SCENARIOS, done) if p.returncode]
     assert not bad, f"failed scenarios: {bad}"
+    layout()
     print("ok #5523 factory scenarios"); sys.exit(0)
 
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_HOME"] = tempfile.mkdtemp(prefix="home-test-")
@@ -36,6 +65,7 @@ time.sleep = lambda s: None
 
 class NoProcess:
     def __init__(self, cmd, *a, **k): raise FileNotFoundError("no processes in tests")
+REAL_PROCESSES = subprocess.run, subprocess.Popen      # for a scenario on a real git repo (stays_list)
 subprocess.run = lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, 1, "", "no processes in tests")
 subprocess.Popen = NoProcess
 
@@ -102,6 +132,7 @@ def run(cmd, *a, **k):
 
 R.DRY, R.USE_HERDR, R.TERM, R.CANARY_SLOT, R.FACTORY_MAX = False, True, "t", 0, 100
 REAL_GH, REAL_RUN = R.gh, R.run
+REAL_WAITS = R.pr_waits, R.held_refuse
 R.gh, R.run = WORLD.gh, run
 R.hc = lambda *a, **k: (0, "")
 R.hc_json = lambda *a, **k: {"terminals": WORLD.terms()} if a[:1] == ("ls",) else {}
@@ -120,6 +151,7 @@ R.hold_fresh = lambda chosen, *a, **k: chosen
 provider_run.refusal_watch = lambda *a: None
 provider_run.extra_ready = lambda *a: []
 ghcache.refresh = WORLD.refresh
+pc_down.IS_PC = True  # simulate a Windows PC
 pc_down.start_beater = lambda *a, **k: None      # the beater thread is what a sleeping PC stops
 W.log = lambda *a: None
 W.tell = lambda text: WORLD.notes.append(str(text))
@@ -158,468 +190,6 @@ def steady():
     """A healthy factory: workers started, nothing raised."""
     minutes(5); working("steady"); return WORLD.workers()
 
-def plain():
-    started = steady()
-    for n in started: WORLD.finish(n)
-    minutes(5); working("free lanes are refilled"); assert not set(started) & set(WORLD.workers())
-    assert not alarm_keys(), alarm_keys()
-
-def pc_sleep():
-    for n in steady(): WORLD.finish(n)
-    CLOCK[0] += 3 * 3600                     # asleep 3 h: no tick, no reading; the runs ended meanwhile
-    WORLD.reader = False; minutes(1)         # awake: the watchdog ticks before the panel has read again (the 23 Dec order)
-    WORLD.reader = True; minutes(10)
-    working("after the sleep")
-    assert any("PC was off" in t for t in WORLD.notes), WORLD.notes
-    assert not alarm_keys(), f"#5548: an alarm for the slept time: {alarm_keys()} {WORLD.alarms}"
-    import usage_alarms as UA                # the burn windows: a long sleep is inside them, so BEHIND / PACE would measure the sleep
-    found = [(r, "t", False) for r in ("STALE", "BEHIND", "PACE", "UNDERUSE")]
-    rules = lambda since: [r for r, _, _ in UA.after_sleep(found, CLOCK[0] - since, CLOCK[0])]
-    assert rules(60) == ["UNDERUSE"] and rules(3600) == ["STALE", "UNDERUSE"] and rules(86400) == ["STALE", "BEHIND", "PACE", "UNDERUSE"], [rules(60), rules(3600), rules(86400)]
-
-def usage_reset():
-    WORLD.week = 99.5; WORLD.week_reset = CLOCK[0] + 1800
-    minutes(10); assert not WORLD.workers(), "the week is used up: no start"
-    CLOCK[0] = WORLD.week_reset + 60         # the reset passes; the reader still shows the old week's numbers
-    WORLD.reader = False; minutes(3)
-    WORLD.reader, WORLD.week, WORLD.five = True, 0.0, 0.0; WORLD.week_reset = CLOCK[0] + 7 * 86400
-    minutes(10); working("after the weekly reset")
-
-def usage_reader_dead():
-    for n in steady(): WORLD.finish(n)
-    WORLD.reader = False                     # the reading goes stale and never comes back
-    minutes(90)
-    working("a dead usage reader holds the floor")
-    usage = [k for k in alarm_keys() if k.startswith("USAGE-")]
-    assert usage == ["USAGE-READ-STUCK usage"], f"#5548: a dead reader is ONE usage-reading alarm: {alarm_keys()} {WORLD.alarms}"
-    over = lambda: {"LANES-COUNT lanes", "GOVERNOR-OVER-ALLOWED governor"} & set(alarm_keys())
-    assert not over(), f"#5590: over-cap alarm for runs started before the reading went stale: {WORLD.alarms}"
-    WORLD.issues[799] = {**WORLD.issues[WORLD.workers()[0]], "number": 799, "labels": ["pack", "P1"]}
-    WORLD.add_run(799); minutes(30)          # a run started while stale, over the floor: still alarmed
-    assert over() == {"LANES-COUNT lanes", "GOVERNOR-OVER-ALLOWED governor"}, f"#5590: {alarm_keys()} {WORLD.alarms}"
-
-def github_down():
-    for n in steady(): WORLD.finish(n)
-    WORLD.github = "down"; minutes(45)
-    one_alarm("GitHub down 45 min")
-    WORLD.github = "ok"; minutes(70)         # the longest backoff wait is 1 h
-    working("GitHub is back")
-
-def github_slow():
-    for n in steady(): WORLD.finish(n)
-    WORLD.github = "slow"; minutes(12)
-    if not WORLD.workers(): assert len(alarm_keys()) <= 1, alarm_keys()
-    minutes(20)
-    if not WORLD.workers(): one_alarm("GitHub slow 30+ min")
-    WORLD.github = "ok"; minutes(70)
-    working("GitHub is fast again")
-
-def stuck_session():
-    stuck = steady()
-    for n in stuck[1:]: WORLD.finish(n)
-    minutes(5)
-    before = set(WORLD.workers())
-    n = stuck[0]                             # its hook hangs: the window lives, its files never move again
-    for _ in range(200):
-        tick()
-        for m in before - {n}: WORLD.finish(m)
-        before = set(WORLD.workers())
-    working("one stuck session does not stop the others")
-    assert n in WORLD.workers()
-    assert [k for k in alarm_keys() if k == f"STUCK run-{n}"], alarm_keys()
-    assert sum(1 for r, s, _ in WORLD.alarms if (r, s) == ("STUCK", f"run-{n}")) <= 2, "first alarm + one 'still stuck'"
-
-def hand_starts():
-    for n in (701, 702, 703, 704, 705): WORLD.add_run(n, extra=("manual",))      # started by hand, more than the cap
-    minutes(5)
-    lanes = R.governor_now(CLOCK[0])["lanes"]
-    assert 5 > lanes, f"the case needs hand starts over the cap: {lanes} lanes"
-    assert WORLD.workers() == [701, 702, 703, 704, 705], f"the pass started more on top of a full factory: {WORLD.workers()}"
-    minutes(100)                             # long enough for the 1 h re-check of the usage warnings too
-    assert WORLD.workers() == [701, 702, 703, 704, 705], WORLD.workers()
-    working("hand starts")
-    assert not alarm_keys(), f"#5548: hand runs fill the cap, yet: {alarm_keys()} {WORLD.alarms}"
-
-def slow_checks():
-    """#5486 (23 Dec): the start checks run out of time, work is ready and the lanes stay empty: the pass records TIME-LIMIT and ONE idle alarm says it within 10 minutes."""
-    for n in steady(): WORLD.finish(n)
-    R.FILL_CHECK_S = 0                                         # the time limit of the start checks is used up before the first pick is read
-    R.cache_fresh = lambda n: False                            # and the cache does not clear the unread ones
-    (R.RUNS / "idle_alarm.json").unlink(missing_ok=True)      # a fresh idle clock (#5527: it is on disk)
-    minutes(12)                                                # 10 min after the first idle tick
-    assert not WORLD.workers(), WORLD.workers()
-    d = json.loads((R.RUNS / "pass.json").read_text(encoding="utf-8"))
-    assert d.get("code") == "TIME-LIMIT", d
-    assert any(r == "STARVE" and "TIME-LIMIT" in t for r, _, t in WORLD.alarms), f"{alarm_keys()} {WORLD.alarms}"
-
-def slow_starts():
-    """#5527 (24 Dec): on a loaded PC each pick and start took minutes, the picks together passed the 10 min pass.lock limit, so no pass finished. A pass stops
-    picking in time; the next ones fill the rest."""
-    import passlog as PL
-    PL._clock = lambda: CLOCK[0]
-    took, real = [], R.run_pass
-    def timed():
-        t0 = CLOCK[0]; rc = real(); took.append(CLOCK[0] - t0); return rc
-    R.run_pass = timed
-    R.start_chosen = lambda chosen, wmap, **k: (CLOCK.__setitem__(0, CLOCK[0] + 250), WORLD.start(chosen, wmap))[1]
-    minutes(5)
-    assert took and max(took) < R.CFG["pass_lock_max_min"] * 60, f"a pass took {max(took or [0]):.0f} s"
-    lanes = R.governor_now(CLOCK[0])["lanes"]
-    assert lanes >= 3, f"the case needs more lanes than one pass can fill: {lanes}"
-    assert len(WORLD.workers()) >= 3, f"the next passes fill the rest: {WORLD.workers()}, passes {took}"
-
-def waiting_task():
-    """#5329 (22 Dec, task 5254): a waiting task whose head, checks and comments keep changing is entered at most twice an hour; a changed verdict enters it at once."""
-    steady()
-    n, entered, info = 706, [], {"pr": 7, "verdict": "VERDICT: PASS", "ci_red": []}
-    def locked(issue, where): entered.append(CLOCK[0]); return "WAITING: x"
-    R.process_locked, R.MERGE_OK = locked, lambda *a: "closed"
-    R.resume_lookup = lambda k: dict(info) if k == n else None
-    issue = {"number": n, "labels": ["pack"], "title": "t", "body": ""}
-    for m in range(60):
-        tick()
-        info.update(sha=f"{m // 7:040x}", ci_open=m % 4, talk=[m // 5])
-        R.process_one(issue, "remote")
-    assert len(entered) == 2, entered
-    info["verdict"] = "VERDICT: FAIL"; R.process_one(issue, "remote"); assert len(entered) == 3, entered
-    working("one waiting task does not stop the others")
-
-def merged_outside():
-    """#5562 (23 Dec, task 5475): review PASS, the run waited for the merge-OK, the PR was merged outside any run: the next pass runs the after-merge step
-    (live check, close); no worker is started, no lane taken, no model start counted."""
-    import review_log
-    for n in (702, 703, 704, 705, 706): WORLD.finish(n)
-    closed, gh0 = [], WORLD.gh
-    def gh(*a, **k):
-        if a[:2] == ("issue", "view") and int(a[2]) in WORLD.issues:
-            return 0, json.dumps({"labels": [{"name": l} for l in WORLD.issues[int(a[2])]["labels"]], "comments": [], "state": "OPEN"})
-        if a[:2] == ("issue", "close"): closed.append(int(a[2])); WORLD.issues.pop(int(a[2]), None)
-        return gh0(*a, **k)
-    R.gh = gh
-    merged = {"number": 88, "mergedAt": iso(CLOCK[0] - 600)}
-    R.remote.pr_for = lambda n, *a, **k: (None, None)
-    R.remote.find_pr_repo = lambda n, *a, **k: (merged, R.REPO) if n == 701 else (None, None)
-    R.reopened_at = lambda *a, **k: ""
-    R.merged_is_game, R.merged_proof = (lambda n: False), (lambda n: "")
-    R.pr_live_check = lambda n: (True, "LIVE: LIVE-CHECK ok on main")
-    R.live_proof_retry = lambda: (None, "")
-    R.RUNS.mkdir(parents=True, exist_ok=True)
-    (R.RUNS / "stats.jsonl").write_text(json.dumps({"event": "review_pass", "issue": 701, "ts": CLOCK[0] - 3600}) + "\n", encoding="utf-8")
-    review_log.record(88, "a" * 40, "opus", "medium", "review", "pass", R.RUNS)
-    minutes(5)
-    assert not (R.RUNS / "701").exists() or not (R.RUNS / "701" / "worker1.out").exists(), "a worker was started for merged work"
-    assert not WORLD.workers(), WORLD.workers()
-    assert closed == [701], f"the after-merge step did not close it: {closed}; {alarm_keys()} {WORLD.notes}"
-    assert not R.starts.count(701)
-
-def stale_brake():
-    """#5498 (23 Dec): the reading goes stale while the pace is far ahead: the pace brake never takes a decision without a reading to 0."""
-    for n in steady(): WORLD.finish(n)
-    WORLD.reader = False; CLOCK[0] += 20 * 60
-    (R.RUNS / "usage.json").write_text(json.dumps({"at": iso(CLOCK[0] - 20 * 60)}), encoding="utf-8")
-    (R.RUNS / "pace.json").write_text(json.dumps({"level": "far", "diff": 10, "far": 7, "target": 10, "at": CLOCK[0], "brake_until": CLOCK[0] + 3600}), encoding="utf-8")
-    (R.RUNS / "governor.json").write_text(json.dumps({"at": CLOCK[0] - 20 * 60, "lanes": 1, "stop": False, "why": "w"}), encoding="utf-8")
-    W.check_lanes(WORLD.terms())
-    working("a stale reading with the brake on")
-
-def runless_issue():
-    """#4587 (24 Dec): a run is gone, its issue stays in-progress with an open PR, and GitHub reads are slow: orphan_tick reads that one PR, not every open PR
-    (it read them all on the main loop and hit its 240 s limit)."""
-    def pr(n): return {"number": n, "title": "t", "labels": [], "state": "OPEN", "isDraft": False, "mergeable": "CONFLICTING", "updatedAt": iso(CLOCK[0]), "createdAt": iso(CLOCK[0]),
-                       "headRefName": f"lane/{n}", "headRefOid": f"sha{n}", "body": f"Fixes #{n}", "commits": [], "comments": []}
-    prs = [pr(n) for n in (701, *range(801, 830))]
-    WORLD.issues[701]["labels"] = ["in-progress", "pack"]
-    ghcache._save({"ts": CLOCK[0], "open": WORLD.open(), "open_complete": True, "closed": [], "prs": prs, "prs_complete": True, "open_prs": len(prs), "game": {}})
-    (R.RUNS / "701").mkdir(parents=True, exist_ok=True); (R.RUNS / "701" / "where").write_text("remote")
-    def slow(cmd, *a, **k):
-        c = [str(x) for x in cmd]
-        if c[:1] != ["gh"]: return 1, ""
-        CLOCK[0] += 5
-        if c[1:3] == ["pr", "view"]: return 0, json.dumps(pr(int(c[3])))
-        return 1, "refused (test)"
-    R.run, R.repos.GAME = slow, None
-    t0 = CLOCK[0]; W.orphan_tick([])
-    assert "701" in json.loads((R.RUNS / "orphans_seen.json").read_text(encoding="utf-8")), "the orphan is found"
-    assert CLOCK[0] - t0 <= 60, f"orphan_tick took {CLOCK[0] - t0:.0f} s of GitHub reads"
-
-def unreadable_list():
-    """#4587 (24 Dec): three runs wait on their first worker and the open-PR list cannot be read: net_due_tick tries the list once, not once per run (65-120 s on the main loop)."""
-    runs = (701, 702, 703)
-    (R.RUNS / "stats.jsonl").write_text("".join(json.dumps({"issue": n, "event": "start", "ts": 1}) + "\n" for n in runs), encoding="utf-8")
-    tried, read = [], W._pass_prs
-    W._pass_prs = lambda rp: tried.append(rp) or read(rp)
-    R.run = lambda cmd, *a, **k: (1, "HTTP 503: Service Unavailable")
-    R.find_pr, R.repos.GAME = lambda n: None, None
-    W.net_due_tick([{"name": f"run-{n}", "state": "live", "virtual": True} for n in runs], now=CLOCK[0])
-    assert len(tried) == 1, f"the unreadable list was tried {len(tried)} times in one pass"
-
-def owner_order_night():
-    """#5597 (23-24 Dec): the owner's server move did not finish overnight: move tasks kept waiting on each other's files and nothing alarmed. A waiting owner
-    order keeps its files (no other task takes one), and past the ETA given to him the orchestrator and he hear it once."""
-    import eta, owner_push
-    def task(n, files, *labels): WORLD.issues[n] = {**WORLD.issues[706], "number": n, "labels": ["ready-for-agent", "pack", *labels],
-                                                    "body": f"edit {files}\n\n## Acceptance\n- [ ] `x` ends with y\n"}
-    WORLD.issues = {706: {"number": 706, "labels": [], "title": "t", "body": "", "createdAt": "2026-12-01T00:00:00Z", "author": {"login": "igalgerman"}}}
-    task(701, "tools/a.py"); task(702, "tools/a.py and tools/b.py", "owner-order"); task(703, "tools/b.py", "P0"); del WORLD.issues[706]
-    WORLD.add_run(701)
-    eta.log_eta({"issue": 702, "ts": CLOCK[0] + 1800, "ahead": 0, "chain": 0}, CLOCK[0], R.RUNS / "eta.jsonl")
-    told, notes = [], []
-    W._send_to, owner_push.send = lambda who, text: told.append(text), lambda text, **k: notes.append(text) or 1
-    minutes(40)
-    assert WORLD.workers() == [701], f"703 took a file the waiting order needs: {WORLD.workers()}"
-    for _ in range(3): W.owner_order_tick()
-    assert len([t for t in told if "ETA" in t and "#702" in t]) == 1 and len(notes) == 1 and "#702" in notes[0], (told, notes)
-    WORLD.finish(701); minutes(5)
-    assert WORLD.workers() == [702], f"the order starts first: {WORLD.workers()}"
-
-def groom_waits():
-    """#5617 (24 Dec): every groom run is skipped on purpose for a whole tight week: the watchdog's groom step raises no idle alarm; once the week is calm and
-    no run ever finishes, it raises ONE."""
-    import groom as G
-    os.environ["HYGIENE_GROOM"] = "on"
-    week = {"week_pct": 95.0, "week_projected": 130.0}
-    G.IO.update({"week": lambda: week, "tokens_today": lambda now: 0, "cache": lambda: {}, "world": lambda: {}, "events": lambda: [], "gh": None,
-                 "propose": lambda t: (False, "down", 0), "propose_retry": lambda t: (False, "down", 0), "tell": lambda t: None})
-    idle = lambda: [t for r, s, t in WORLD.alarms if (r, s) == ("HYGIENE", "groom-idle")]
-    def hours(n):
-        for _ in range(n):
-            CLOCK[0] += 3600; W.groom_tick()
-            for t in threading.enumerate():
-                if t is not threading.current_thread(): t.join(60)
-    G.run = lambda *a, **k: dict.fromkeys(("scope", "proposed", "applied", "questions", "rejected", "shadow", "line"), 0)      # the job itself is stopped: no run ever records a finish
-    hours(72); assert not idle(), f"an alarm while waiting on purpose: {idle()}"
-    week.update(week_pct=40.0, week_projected=80.0)
-    hours(25); assert not idle(), f"the 26 h did not start over when the wait ended: {idle()}"
-    hours(3); assert len(idle()) == 1, f"a job that stopped must still alarm once: {idle()}"
-
-def groom_comment():
-    """#5570 (24 Dec, task 5565): a cloud groom worker posts its list and says DONE a minute later; the close check reads the list, not the watchdog's older snapshot."""
-    WORLD.issues[707] = {"number": 707, "labels": ["manual", "pack"], "title": "Find work: groom the backlog", "body": "", "comments": []}
-    minutes(1)                                                   # the watchdog's snapshot: no worker comment yet
-    said = "Made ready-for-agent: #2540 #5356"                    # posted now, by no write of this PC: nothing marks the issue dirty
-    subprocess.run = lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, 0, json.dumps([{"body": said}]), "")   # GitHub (REST)
-    R.gh, R.run = REAL_GH, REAL_RUN
-    assert __import__("findwork").groom_close_ok(R.groom_comments(707)), "the close check read an old comment list"
-
-def net_blip():
-    """#5596 (24 Dec): one cloud start fails with 'read ECONNRESET': work is ready and lanes are free, so workers run again within minutes, not after 1 h."""
-    R.record_refusal(701, "read ECONNRESET")
-    minutes(6); working("after one network reset")
-
-def locked_state_file():
-    """#3613 (24 Dec): Windows locks state files. owner_q's save waits out a lock past 5 tries; a lock that never goes on the inspector's read
-    position does not kill its waiter, and the queued line is still handed out."""
-    import inspector_queue as Q, owner_q as OQ
-    R.RUNS.mkdir(parents=True, exist_ok=True); real = os.replace; left = [8]
-    def locked(a, b):
-        if str(b).endswith(Q.POS): raise PermissionError(13, "locked")
-        if str(b) == str(OQ._state_path()) and left[0] > 0: left[0] -= 1; raise PermissionError(13, "locked")
-        return real(a, b)
-    os.replace = locked
-    try:
-        OQ._save({"issue": 7, "posted": []})
-        Q.read(R.RUNS); assert Q.hold("inspector", "[watchdog>inspector ALARM m1] one", R.RUNS)
-        got = Q.wait(R.RUNS, timeout_s=60, sleep=lambda s: None); Q.ack(got.pos, R.RUNS)
-        assert len(got) == 1 and Q.read(R.RUNS) == got, got
-    finally: os.replace = real
-    assert OQ._state()["issue"] == 7 and not WORLD.alarms, (OQ._state(), WORLD.alarms)
-
-def park_loop():
-    """#5575 (23 Dec): the day limit refuses the fix round of a task whose PR keeps going into conflict: it is parked ONCE, no pass releases it for a resolve step
-    (7 parks of one task in 6 h, then a false STUCK), and the other work goes on."""
-    steady()
-    n, parks = 799, []
-    starts.ON_DAY = lambda k, lim: parks.append(k)
-    starts._day_add(n, starts.day_limit())
-    for _ in range(6):
-        try: starts.take(n, f"remote-{n}"); raise AssertionError("the fix start was not refused")
-        except starts.LimitHit: pass
-        info = {"pr": 7, "sha": "ab" * 20, "mergeable": "CONFLICTING", "verdict": "VERDICT: FIX\n1. x (a.py:1)", "lane": n}
-        out = R.auto_resume([{"number": n, "labels": ["blocked", "manual"]}], lambda _: info, lambda *a, **k: None, lambda *a: None, lambda *a: None)
-        assert not out, f"released again: {out}"
-        minutes(5)
-    assert parks == [n], parks
-    working("one parked task does not stop the others")
-
-def moot_fix_round():
-    """#5600 (24 Dec): a tool test ran over its time limit once, the pre-check asked for a fix, the fix round had nothing to change and the task was marked STUCK.
-    With CI green on the same head the run goes to review; with CI still red it does not."""
-    R.head_oid_live = lambda pr: "a" * 40
-    R.wait_tools_green = lambda *a, **k: "green"
-    R.cur_repo = lambda: "o/r"
-    for ci, want in (("SUCCESS", True), ("FAILURE", False)):
-        R.pr_rest.view = lambda *a, ci=ci, **k: (0, json.dumps({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": ci}]}))
-        got = R.fix_moot(706, 9, R.precheck.verdict_text(["CI check failed: tools"]), "RESULT: DONE", "", "a" * 40)
-        assert got is want, (ci, got)
-    steady(); working("the other work goes on")
-
-def red_main_same_file():
-    """#5576 (23 Dec): the one-line fix of a red main waited for a running task on the same file. It starts at once."""
-    n, other = steady()[:2]
-    body = WORLD.issues[n]["body"] = "edit tools/x.py\n\n## Acceptance\n- [ ] `x` ends with y\n"
-    WORLD.issues[799] = {**WORLD.issues[n], "number": 799, "labels": ["ready-for-agent", "pack", "P0", "main-red"], "body": body}
-    WORLD.finish(other)      # one lane is free; the task on the same file still runs
-    minutes(3)
-    assert 799 in WORLD.workers() and n in WORLD.workers(), f"the red-main fix waits: {WORLD.workers()}"
-
-
-def waiting_same_file():
-    """#5670 (24 Dec): 1 lane coded of 7-9 while ready tasks waited for the files of finished runs that only waited for review / merge."""
-    n, other = steady()[:2]
-    body = WORLD.issues[n]["body"] = "edit tools/x.py\n\n## Acceptance\n- [ ] `x` ends with y\n"
-    WORLD.issues[799] = {**WORLD.issues[n], "number": 799, "labels": ["ready-for-agent", "pack", "P0"], "body": body}
-    WORLD.finish(other); minutes(3)
-    assert 799 not in WORLD.workers(), f"a coding run keeps its files: {WORLD.workers()}"
-    R.mark_pass(n, kick=lambda: None); minutes(3)
-    assert 799 in WORLD.workers(), f"the waiting run still holds its file: {WORLD.workers()}"
-
-
-def server_tab():
-    """#5660 (24 Dec): on a server without the herdr app the watchdog restarted the inspector with no herdr.space label: the owner lost its tab on the PC."""
-    import quiet
-    quiet.has_desktop, ran = (lambda *a, **k: False), []
-    R.hc = lambda *a, **k: (ran.append(a), (0, ""))[1]
-    R.CFG.update(herdr_app="/no/such/herdr-app", main_checkout=tempfile.mkdtemp(prefix="main-test-"), inspector_handoff=str(Path(tempfile.mkdtemp(prefix="hand-test-")) / "h.md"), show_sessions=["inspector"])
-    with contextlib.redirect_stdout(io.StringIO()):
-        W.check_control([{"name": "inspector", "state": "finished", "address": "s/1"}])
-    starts_ = [a for a in ran if a[0] == "run" and "inspector" in a]
-    assert len(starts_) == 1 and "herdr.space=factory" in starts_[0], ran
-    assert not alarm_keys(), alarm_keys()
-
-def play_jobs_off():
-    """#5698 (24 Dec): after the server move the play-log steps were skipped there and the play-data timers were never set up: the jobs ran nowhere, nobody was told."""
-    import private_jobs
-    R.CFG["this_machine"] = "server"
-    private_jobs.timers_on = lambda run=None: False      # only systemd is fake
-    private_jobs.time.time = lambda: CLOCK[0]
-    for _ in range(3): W.step("play_jobs_tick", W.play_jobs_tick); CLOCK[0] += 3600
-    assert set(alarm_keys()) == {"PLAY-JOBS-OFF play-data"}, alarm_keys()
-
-def canary_old_failures():
-    """#5666 (24 Dec, #653): the rolling canary kept the failed attempts of earlier runs: every later run was refused at pick (rule 11)."""
-    import canary as C
-    os.environ["HYGIENE_GROOM"] = "on"
-    R.CANARY_SLOT = 1                        # as config.toml: the canary has its own slot, not a normal lane (#910)
-    steady()
-    with open(R.RUNS / "stats.jsonl", "a", encoding="utf-8") as f:
-        for k in (3, 2, 1): f.write(json.dumps({"event": "blocked", "why": "stuck", "issue": 799, "ts": CLOCK[0] - k * 3600}) + "\n")
-    canary = {**WORLD.issues[701], "number": 799, "title": C.TITLE, "labels": C.LABELS.split(",")}
-    WORLD.issues[799] = canary
-    minutes(3); assert 799 not in WORLD.workers(), "rule 11 refuses the pick"
-    def gh(cmd, env=None):
-        if cmd[:3] == ["gh", "issue", "list"]: return 0, json.dumps([{"number": 799, "title": C.TITLE, "state": "CLOSED", "labels": canary["labels"]}])
-        return 0, ""
-    assert C._open(gh, {}, CLOCK[0], "test", lambda m: None), "the new run opens"
-    minutes(5); assert 799 in WORLD.workers(), f"the new canary run is still refused: {WORLD.workers()}"
-    assert not alarm_keys(), alarm_keys()
-
-def rebuilt_from_main():
-    """#5425 (23 Dec): a reviewed PR rebuilt from main waited for the unmerged parent of its first try, until someone noticed. It takes its merge step; a really stacked one waits."""
-    steady()
-    parent, shas = "a" * 40, {31: ["c" * 40], 32: ["a" * 40, "d" * 40], 30: ["a" * 40]}
-    def gh(*a, **k):
-        if a[:2] == ("issue", "view"): return 0, json.dumps({"state": "OPEN", "labels": []})
-        if a[:2] == ("pr", "view"): return 0, json.dumps({"state": "OPEN", "headRefName": "lane/790", "body": ""})
-        path = a[1].partition("?")[0] if a[0] == "api" else ""
-        if "/compare/" in path: return 0, "diverged" if path.endswith("c" * 40) else "ahead"
-        if "/pulls/" not in path: return WORLD.gh(*a, **k)
-        pr = int(path.split("/pulls/")[1].split("/")[0])
-        if path.endswith("/commits"): return 0, json.dumps([{"sha": s} for s in shas[pr]])
-        return 0, json.dumps({"body": "", "commits": len(shas[pr]), "head": {"ref": f"lane/{pr + 760}", "sha": shas[pr][-1]}, "base": {"ref": "main"}})
-    prs = {n: {"pr": pr, "sha": shas[pr][-1], "mergeable": "MERGEABLE", "verdict": "VERDICT: PASS", "test": "TEST: PASS"} for n, pr in ((791, 31), (792, 32))}
-    R.gh, R.resume_lookup, R.pr_waits = gh, prs.get, lambda n, *a, **k: R.stack_waits(n, prs.get(n))
-    for n in prs:
-        WORLD.issues[n] = {**WORLD.issues[701], "number": n, "labels": ["ready-for-agent", "pack", "P0"]}
-        (R.RUNS / str(n)).mkdir(exist_ok=True); (R.RUNS / str(n) / "stacked_on").write_text(json.dumps({"790": {"pr": 30, "sha": parent}}), encoding="utf-8")
-    for n in WORLD.workers(): WORLD.finish(n)
-    minutes(5)
-    assert 791 in WORLD.workers() and 792 not in WORLD.workers(), WORLD.workers()
-
-def cut_prompt():
-    """#5686 (24 Dec): on the Linux server every worker prompt lost its middle (Acceptance proofs, LIVE-CHECK) to the Windows line limit."""
-    import remote
-    prompt, sent = R.remote_worker_prompt(701, "pack"), []
-    remote.MAX_CMD_CHARS = remote.default_cmd_chars("posix")
-    remote.launch(701, prompt, ".", run=lambda c, env=None: (sent.append(c), (0, ""))[1])
-    task = next(c for c in sent if "run" in c)[-1]
-    assert remote.one_line(prompt.replace('"', "'")) in task and "left out" not in task, task[:200]
-
-def broken_merge():
-    """#5689: a merged file that does not import: the running watchdog keeps ticking (and beating); it used to skip every tick."""
-    stamp, ticks = iter([{"a.py": 1}, {"a.py": 2}]), []
-    def broken(*a, **k): raise ImportError("no module named x")
-    W.stamps, W.reload_all, W.tick = lambda *a: next(stamp), broken, lambda: ticks.append(1)
-    W.loop(True)
-    assert ticks == [1], "the reload failed and the tick was skipped: the beat stops"
-
-def flicker_alarm():
-    """#5700 (24 Dec): STOPPED and IDLE go off and on in turns all day: the watchdog's governor-agent step wakes the model once for each, not at every return."""
-    import gov_agent as A
-    woken = []
-    def spawn(why):      # the real run, with a fake model, in this process
-        woken.append(why)
-        A.run(why, R.RUNS, R.CFG, CLOCK[0], asker=lambda t, c: (True, '{"actions": [], "expect": {}}'), tell=lambda t: None)
-    A._spawn = spawn
-    W.importlib.reload = lambda m: m      # the step reloads gov_agent, which would drop the fake model
-    steady()
-    for hour in range(12):
-        CLOCK[0] += 3600; WORLD.usage()
-        (R.RUNS / "usage_alarms.json").write_text(json.dumps({"active": ["IDLE" if hour % 2 else "STOPPED"]}), encoding="utf-8")
-        W.gov_agent_tick()
-    assert [sum(a in w for w in woken) for a in ("STOPPED", "IDLE")] == [1, 1], woken
-
-def queued_ci():
-    """#5829 (24 Dec): the CI checks of a reviewed PR wait in GitHub's queue for 3 hours: five tasks were marked 'CI timed out' that day. The real CI wait keeps
-    waiting until GitHub's own auto-merge lands the PR."""
-    sha, t0 = "a" * 40, CLOCK[0]
-    def gh(*a, **k):
-        done = CLOCK[0] - t0 > 3 * 3600
-        if a[:2] == ("pr", "checks"): return 8, '[{"name":"tests","bucket":"pending"}]'
-        return 0, json.dumps({"state": "MERGED" if done else "OPEN", "mergeable": "MERGEABLE", "headRefOid": sha})
-    for k, v in {"gh": gh, "run": lambda *a, **k: (0, ""), "carry_main_moves": lambda pr, br, wt, sha, log=None: sha, "merge_ok_wait": lambda *a, **k: None, "merge_block": lambda *a, **k: "",
-                 "mech_update": lambda *a, **k: (0, "", ""), "APPROVER_NOTICE": lambda *a, **k: None}.items(): setattr(R, k, v)
-    R.ghcache.pr_rollup = lambda *a, **k: None
-    __import__("review_log").head_covered = lambda *a, **k: True
-    time.sleep = lambda s: CLOCK.__setitem__(0, CLOCK[0] + s)
-    rc, out = R._ci_integrate(5829, "", R.RUNS / "x.log", None, sha, 9, "lane/5829")
-    assert rc == 0 and CLOCK[0] - t0 > 3 * 3600, (rc, out, CLOCK[0] - t0)
-    assert "still queued or running" in (R.RUNS / "x.log").read_text(encoding="utf-8"), "the long wait is written in the run log"
-
-def shared_pr_fix():
-    """#5913 (25 Dec): one PR fixed six issues; each got its own fix run on the one branch and they stalled, STUCK after 60 silent minutes."""
-    head, started = ["a" * 40], []
-    R.head_oid = R.head_oid_live = lambda pr: head[0]
-    R.pr_is_open = lambda pr: True
-    R.kick_pass = lambda: None
-    locks = {n: R.fix_lock(n, 850, f"run-{n}") for n in (701, 702, 703)}
-    for n, (take, _release, started_mark) in locks.items():
-        if take()[0]: started_mark(); started.append(n)
-    assert started == [701], started
-    def holder_pushes(s):
-        head[0] = "b" * 40
-        locks[701][1]()
-        CLOCK[0] += s
-        assert CLOCK[0] < T0 + 3600, "the waiter never woke"
-    assert [R.shared_fix_wait(n, 850, sleep=holder_pushes) for n in (702, 703)] == [True, False]   # 702 waited; the pushed head is free for 703
-
-def late_tester():
-    """#5736: the merge-gap step named a PR as waiting for its tester; its lane run is gone and TEST: PASS comes later on the same head: the step merges it."""
-    import merge
-    said = lambda body, t: {"body": body, "createdAt": iso(t), "author": {"login": "igalgerman"}}
-    pr = {"number": 9, "headRefName": "lane/701", "headRefOid": "a" * 40, "isDraft": False, "mergeable": "MERGEABLE", "autoMergeRequest": None, "labels": [], "title": "t701", "body": "Fixes #701",
-          "statusCheckRollup": [{"conclusion": "SUCCESS", "status": "COMPLETED"}], "commits": [{"committedDate": iso(T0 - 7200)}], "files": [{"path": "/".join(("oren2", "talents.js"))}],
-          "comments": [said("TEST: T2\nVERDICT: PASS", T0 - 3600)], "updatedAt": iso(T0)}
-    merged, noted = [], []
-    W._pl_read = lambda fields: (0, json.dumps([pr]))
-    W.importlib.reload = lambda m: m
-    W.merge_gap_note = lambda *a: noted.append(a)
-    merge.merge_pr = lambda k: (merged.append(k), (0, f"PR #{k}: merged"))[1]
-    def step(): CLOCK[0] += 300; W.mergegap_tick()
-    step(); step()
-    assert merged == [] and len(noted) == 1 and "tester" in noted[0][2], (merged, noted)
-    pr["comments"].append(said("TEST: PASS", CLOCK[0]))
-    for _ in range(8): step()      # the pass acts 30 min after the TEST: PASS
-    assert merged and len(noted) == 1, (merged, noted)
-
-globals()[sys.argv[1]]()
+exec(compile((DIR / f"{sys.argv[1]}.py").read_text(encoding="utf-8"), str(DIR / f"{sys.argv[1]}.py"), "exec"), globals())
+globals()["scenario"]()      # the exec above defines it (a bare name fails the names check, #5724)
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")

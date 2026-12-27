@@ -25,8 +25,9 @@ assert route("tools/x.py", "removed", None) == "owner"                      # an
 assert route("tools/runner/trust.py") == "owner" and route("tools/runner/ghauth.py") == "owner"      # who counts as the owner, the GitHub sign-in (logins)
 # #4806 (owner, 19 Dec 2026): the rest of the merge system goes to the Opus approver (kind merge-system), also a change that loosens a gate
 loosen = patch("-    if not green: return 'red checks'", "+    pass")
-assert all(route(f"tools/runner/{n}.py", pt=loosen) == "approver:merge-system" for n in ("merge", "approver", "merge_ok", "owner_q", "qwin", "runner", "console_mirror"))
-assert route("tools/runner/config.toml") == "approver:merge-system" and route("tools/split/guards.py") == "approver:merge-system" and route("tools/console/console_part.js", pt=patch("+  answerQuestion(1)")) == "approver:merge-system"
+assert all(route(f"tools/runner/{n}.py", pt=loosen) == "approver:merge-system" for n in ("merge", "approver", "merge_ok", "owner_q", "qwin", "console_mirror"))
+assert route("tools/runner/runner.py", pt=loosen) == "none"      # #5713: off the list (the merge gate is in merge.py); config.toml: only its approval, cap and money settings (test_approver.py)
+assert route("tools/runner/config.toml", pt=patch("-owner_login = 1", "+owner_login = 2")) == "approver:merge-system" and route("tools/split/guards.py") == "approver:merge-system" and route("tools/console/console_part.js", pt=patch("+  answerQuestion(1)")) == "approver:merge-system"
 added = patch("+    _alarm('merge card is older than 2 h')")
 assert route("tools/runner/merge.py", pt=added) == "approver:approval-tightening" and route("tools/runner/approver.py", pt=added) == "approver:approval-tightening"
 assert route("tools/runner/merge.py") == "approver:merge-system", "#4806: a modified line of the merge system: the approver judges it"

@@ -1,7 +1,7 @@
 """#1607 agent merge approval: the owner-or-agent rule, the head-bound approval from the runner's own approver run, no agent approval of the
 approval rules, the owner notice. Run: python3 tools/runner/test_approver.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
-import json, sys
+import json, re, sys
 sys.argv.append("--dry-run")
 import approver as A, runner as R
 import time; time.sleep = lambda s: None   # #5547: no real retry waits (owner_q.gate_read waited 5 + 15 s per unreadable card; importing owner_q here changes what it binds)
@@ -13,27 +13,27 @@ assert A.needs_owner(F("tools/runner/watchdog.py", "tools/runner/test_watchdog.p
 # #4806 (owner, 19 Dec 2026): the merge system (merge guard, approver, merge-OK, owner questions, runner, config, the console answer part) goes to the Opus approver,
 # kind merge-system: no owner reason, and the approver's APPROVE of the exact head is a must (approver_first)
 for p in ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/owner_q.py", "tools/runner/qwin.py", "tools/runner/console_mirror.py",
-          "tools/console/console_part.js", "tools/runner/runner.py", "tools/runner/test_approver.py", "tools/runner/test_merge_ok.py",
-          "tools/runner/config.toml", "tools/split/game_runner_config.toml", "tools/test_no_gh_bypass.py", "tools/split/guards.py"):
+          "tools/console/console_part.js", "tools/runner/runner_ownerok.py", "tools/runner/test_approver.py", "tools/runner/test_merge_ok.py",
+          "tools/split/game_runner_config.toml", "tools/test_no_gh_bypass.py", "tools/split/guards.py"):
     assert A.needs_owner(F("tools/runner/watchdog.py", p)) == "", p
     assert A.approver_first(F("tools/runner/watchdog.py", p)) == "merge-system" and A.moved_path(p) and R.tier_r_path(p), p
     assert A.needs_owner([{"path": p, "status": "removed"}]).startswith("deletes a file"), p        # a delete stays the owner's
 assert "merge-system" in A.KIND_RULES and "OWNER-ONLY: yes" in A.KIND_RULES["merge-system"] and A.KIND_HE["merge-system"]
-assert "KIND merge-system" in A.prompt(5, 7, H1, "o/r", K, "", A.approver_kinds(F("tools/runner/runner.py")))
+assert "KIND merge-system" in A.prompt(5, 7, H1, "o/r", K, "", A.approver_kinds(F("tools/runner/merge.py")))
 assert "Never approve a change to CLAUDE.md" in A.prompt(5, 7, H1, "o/r", K) and "approval rules" not in A.prompt(5, 7, H1, "o/r", K)
 # still the owner's: CLAUDE.md, hooks, who counts as the owner (trust.py), the GitHub sign-in (ghauth.py); settings / permissions / merge_rules.py / tester.py (RULE_PATHS)
 for p in ("tools/runner/trust.py", "tools/runner/ghauth.py", "CLAUDE.md", ".claude/hooks/x.py"):
     assert "approval rules" in A.needs_owner(F("tools/runner/watchdog.py", p)), p
-    assert "approval rules" in A.needs_owner(F("tools/runner/runner.py", p)), p        # a merge-system PR that also touches one of them stays the owner's
+    assert "approval rules" in A.needs_owner(F("tools/runner/merge.py", p)), p        # a merge-system PR that also touches one of them stays the owner's
 for p in (".claude/settings.json", ".claude/permissions.json", "tools/runner/merge_rules.py", "tools/runner/tester.py"):
-    assert "rules, permissions or settings" in A.needs_owner(F("tools/runner/runner.py", p)), p
+    assert "rules, permissions or settings" in A.needs_owner(F("tools/runner/merge.py", p)), p
 for p in ("tools/runner/api_credit.py", "tools/runner/login_secret.py"):
-    assert "secrets, keys, logins or money" in A.needs_owner(F("tools/runner/runner.py", p)), p
+    assert "secrets, keys, logins or money" in A.needs_owner(F("tools/runner/merge.py", p)), p
 # #5187: a registry diff stacked on an unmerged owner-gated PR needs no hand-set label: the merge guard itself adds owner-merge for the path
 eff, why = R.effective_labels({"labels": [], "files": [{"path": "tools/owner_scripts/registry/862.json"}]}, lambda n: [])
 assert why == "" and [l["name"] for l in eff] == ["owner-merge"], (eff, why)
 print("ok #5187 registry PR is held without a PR label")
-assert A.needs_owner(F("tools/runner/runner.py"), [{"name": "keep-owner"}]) == "labelled keep-owner"
+assert A.needs_owner(F("tools/runner/merge.py"), [{"name": "keep-owner"}]) == "labelled keep-owner"
 # #4130: a change that adds or widens a way for agents to approve / run / edit (script_gate, wording_gate, any new *_gate.py in tools/runner) is the owner's by the path rule, not the approver's
 for p in ("tools/runner/script_gate.py", "tools/runner/wording_gate.py", "tools/runner/brand_new_gate.py", "tools/owner_run.py"):
     assert "approval rules" in A.needs_owner(F("tools/runner/watchdog.py", p)), p
@@ -51,6 +51,20 @@ for p in ("tools/playlog.py", "tools/runner/scrub.py", "tools/runner/test_scrub.
     assert A.needs_owner(F(p)) == "" and A.approver_first(F(p)) == "privacy", p
 assert A.needs_owner([{"path": "tools/x.py", "status": "removed"}]) and A.needs_owner([]) and A.needs_owner(None) and A.needs_owner([{"path": ""}])
 assert A.needs_owner(F("tools/x.py"), [{"name": "keep-owner"}]) == "labelled keep-owner"
+# #6000 (and #6193): a money word in the NAME of a test file is no money change (PR 5620: one line of test_credit_review.py); the real credit / billing code stays the owner's
+TC = "tools/runner/test_credit_review.py"
+ONE = "@@ -259,1 +259,1 @@\n-assert src.index('api_review(n') < src.index('elif where == \"remote\":')\n+assert src.index('api_review(n') < src.index('elif where == \"remote\" or held:')\n"
+for p in (TC, "tools/herdr/factory-board/test_credit_figures.py", "oren2/tests/billing.test.js"):
+    assert A.needs_owner(F(p), (), {p: ONE}) == "", (p, A.needs_owner(F(p), (), {p: ONE}))
+assert A.needs_owner([{"path": TC, "status": "added"}], (), {TC: ONE}) == ""
+for p in ("tools/runner/credit_review.py", "tools/billing.py", "tools/runner/api_credit.py", "tools/runner/testdata/state/credit_cap.json", "tools/runner/credit_jobs/test_gap.md",
+          "tools/runner/login_watch.py"):      # real code, state, a job text in a keyword directory
+    assert "secrets, keys, logins or money" in A.needs_owner(F(p), (), {p: ONE}), p
+    assert "secrets, keys, logins or money" in A.needs_owner(F(TC, p), (), {TC: ONE, p: ONE}), p      # next to the test change
+KEYISH = ONE + "+KEY = 'sk-" + "a1" * 12 + "'\n"
+assert A.needs_owner(F(TC)) and A.needs_owner(F(TC), (), {TC: KEYISH}) and A.needs_owner(F(TC), (), {TC: ONE}, narrow=False), "no patch, a key-looking string, the audit rule: as before"
+for st, old in (("removed", ""), ("renamed", "tools/runner/credit_review.py")):
+    assert A.needs_owner([{"path": TC, "previous": old, "status": st}], (), {TC: ONE}), (st, old)
 # a rename counts by its OLD path too: moving a rule file away is still the owner's
 mv = lambda old, new: [{"path": new, "previous": old, "status": "renamed"}]
 assert A.needs_owner(mv("tools/runner/merge_ok.py", "tools/runner/old/m.py")) == "" and A.approver_first(mv("tools/runner/merge_ok.py", "tools/runner/old/m.py")) == "merge-system"   # #4806
@@ -288,8 +302,11 @@ assert len(rows_) == 1 and rows_[0]["head"] == HB and rows_[0]["carried_from"] =
 assert R._approver_carried(7, HB, [31]) == HA and len([r for r in review_log.rows(R.RUNS) if r.get("kind") == "approver_carry"]) == 1   # remembered, logged once
 started.clear(); R.remote.start = lambda n, task, cwd, **kw: started.append(n) or {"ok": True}
 assert R._approver_ask(7, HB, [31], {"labels": []}, None) is False and started == []          # no new approver run for the carried head
+import owner_q as _oq; _gr = _oq.gate_read
+_oq.gate_read = lambda n, *a, **k: ([], [])
 assert R.approver_first_stuck(7, HB, [31], {"labels": []}) == ""                               # nothing stuck: no owner card
-GH["repos/%s/pulls/7" % R.REPO] = {"changed_files": 1}; GH["repos/%s/pulls/7/files?per_page=100&page=1" % R.REPO] = [{"filename": "tools/runner/runner.py", "status": "modified"}]
+_oq.gate_read = _gr
+GH["repos/%s/pulls/7" % R.REPO] = {"changed_files": 1}; GH["repos/%s/pulls/7/files?per_page=100&page=1" % R.REPO] = [{"filename": "tools/runner/merge.py", "status": "modified"}]
 R.run = lambda cmd, **k: (0, json.dumps(GH[cmd[2]])) if cmd[:2] == ["gh", "api"] and cmd[2] in GH else (0, "")
 R.pr_issues = lambda body: [31]
 assert R._approver_ok(7, HB, {"labels": [], "body": "Fixes #31"}) is True                     # the merge gate: carried approval, no owner reason
@@ -306,7 +323,7 @@ _logs4871 = []; R.log_line = lambda m: _logs4871.append(m)
 assert R._approver_carried(7, HD, [31]) == ""
 assert any("#4871" in m and HD[:7] in m and "reject" in m.lower() for m in _logs4871), _logs4871     # the refusal names the rejecting head
 assert R._approved_for(7, HD, [31]) is False
-GH["repos/%s/pulls/7/files?per_page=100&page=1" % R.REPO] = [{"filename": "tools/runner/runner.py", "status": "modified"}]
+GH["repos/%s/pulls/7/files?per_page=100&page=1" % R.REPO] = [{"filename": "tools/runner/merge.py", "status": "modified"}]
 assert R._approver_ok(7, HD, {"labels": [], "body": "Fixes #31"}) is False                    # the merge gate (runner.merge_block -> APPROVER_OK, used by merge.py too)
 assert HD[:7] in R.approver_head_rejected_why(7, HD, [31])                                     # merge_block's refusal text names the rejecting head
 _PRD = {"labels": [{"name": "no-automerge"}], "body": "Fixes #31", "isDraft": False, "files": [], "headRefName": "lane/31", "headRefOid": HD,
@@ -454,3 +471,96 @@ R.gh = lambda *a, **k: (0, json.dumps({"comments": []})) if a[:2] == ("pr", "vie
 R._approved_for(7, HF, [31])
 assert not [r for r in review_log.rows(R.RUNS) if r.get("kind") == "approver_done" and r.get("head") == HF]   # no verdict yet: no row
 print("ok #4840 approver tokens")
+
+# #5713: the merge gate lives in merge.py. runner.py only re-exports it: it holds no merge or arm call and neither defines nor rebinds a gate name (the moved code reads
+# its helpers through the runner, so a second definition there would replace the gate), and it never runs the local merge script (tools/integrate.sh: merge.merge_round).
+import ast, pathlib
+def gate_in_runner(src, names):
+    """[(line, what)]: the merge-gate code found in the source text `src` of runner.py."""
+    out = []
+    for node in ast.walk(ast.parse(src)):
+        bound = []
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)): bound = [node.name]
+        elif isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)): bound = [node.id]
+        elif isinstance(node, ast.Global): bound = node.names
+        elif isinstance(node, (ast.Import, ast.ImportFrom)): bound = [(a.asname or a.name).split(".")[0] for a in node.names]
+        out += [(node.lineno, f"defines {b}") for b in bound if b in names]
+        if isinstance(node, ast.Call):
+            words = [a.value for a in ast.walk(node) if isinstance(a, ast.Constant) and isinstance(a.value, str)]
+            if ("pr", "merge") in zip(words, words[1:]): out.append((node.lineno, "a merge or arm call"))
+            if any(isinstance(e, ast.Constant) and e.value == "tools/integrate.sh" for a in node.args for e in getattr(a, "elts", [a])): out.append((node.lineno, "a local merge call"))
+    return sorted(set(out))
+_names = set(MG.__all__)
+assert {"merge_block", "merge_ok_wait", "ci_integrate", "effective_labels", "tier_r_files", "APPROVER_OK", "MERGE_OK", "merge_round"} <= _names
+for bad, what in (("def merge_block(pr): return ''", "defines merge_block"), ("APPROVER_OK = lambda *a: True", "defines APPROVER_OK"), ("def f():\n    global MERGE_OK\n    MERGE_OK = 1", "defines MERGE_OK"),
+                  ("from x import y as merge_ok_wait", "defines merge_ok_wait"), ("gh('pr', 'merge', str(pr))", "a merge or arm call"), ("run(['gh', 'pr', 'merge', n])", "a merge or arm call"),
+                  ("run([BASH, 'tools/integrate.sh', b])", "a local merge call")):
+    assert any(what in w for _, w in gate_in_runner(bad, _names)), bad
+assert gate_in_runner("from merge import *\nx = merge_block(5)\nrun(['git', 'merge', '--abort'])", _names) == []
+_here = pathlib.Path(__file__).parent
+_found = gate_in_runner((_here / "runner.py").read_text(encoding="utf-8"), _names)
+assert not _found, "merge-gate code belongs in merge.py (#5713), runner.py has:\n  " + "\n  ".join(f"line {l}: {w}" for l, w in _found)
+for _m in sorted(_here.glob("runner_*.py")):      # a later `from runner_x import *` must not replace a gate name either
+    _t = next((ast.literal_eval(n.value) for n in ast.parse(_m.read_text(encoding="utf-8")).body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "__all__"), [])
+    assert not _names & set(_t), f"{_m.name} exports merge-gate names of merge.py: {sorted(_names & set(_t))}"
+assert not [n for n in ast.parse((_here / "merge.py").read_text(encoding="utf-8")).body if isinstance(n, ast.Import) and any(a.name == "runner" for a in n.names)], \
+    "merge.py: no top-level `import runner` (watchdog.dep_order would reload runner.py with the old merge.py)"
+print("ok #5713 merge gate only in merge.py")
+
+# #5713: runner.py and config.toml are off the approver list: a PR that changes only them needs the review and green CI, like any runner change.
+RUN_, CFG_ = "tools/runner/runner.py", "tools/runner/config.toml"
+def _pt(*lines): return "@@ -30,3 +30,3 @@ x\n" + "\n".join(lines)
+def _gate(files, patches):
+    """-> (the approver's kind, Tier R) of a PR with these files, as the merge gate judges it."""
+    fl = [{"path": f, "status": "modified"} for f in files]
+    assert A.needs_owner(fl, (), patches) == ""
+    return A.approver_first(fl, (), patches), R.tier_r_files(fl, patches)
+_tune = _pt(" governor_floor = 1", "-remote_lanes = 24   # x", "+remote_lanes = 20   # x")
+assert not A.merge_system_path(RUN_) and not A.merge_system_path(CFG_) and not R.tier_r_path(RUN_)
+assert _gate([RUN_, CFG_], {RUN_: _pt("-    a = 1", "+    a = 2"), CFG_: _tune}) == ("", False)
+assert _gate([RUN_], {}) == ("", False) and _gate([CFG_], {CFG_: _tune}) == ("", False)
+assert _gate([RUN_, "tools/runner/merge.py"], {RUN_: _pt("+    a = 2")}) == ("merge-system", True)      # next to a merge file: the approver, as before
+# the settings of config.toml that approve, trust, cap or pay stay with the approver (the reject on PR 5082: a command pre-approved in [stuck] allow)
+for bad in (_pt(' allow = ["x"]', '+  "python3 tools/runner/run_cap.py reset",'), _pt("-owner_login = \"a\"", "+owner_login = \"b\""), _pt("+bot_logins = []"), _pt("-merge_where = \"pc\"", "+merge_where = \"actions\""),
+            _pt("-model_start_limit = 6", "+model_start_limit = 60"), _pt("+run_cap_min = 9"), _pt("+github_app_key = \"x\""), _pt("-ci_merge = true", "+ci_merge = false"),
+            _pt("-daily_mult = 1.5", "+daily_mult = 9"), _pt("-enabled = false", "+enabled = true"),                   # a key of a table whose header the patch does not show: cannot tell
+            _pt(" [stuck]", "-idle_min = 10", "+idle_min = 1"), _pt("+[credit_cap]"), _pt("-[stuck]"),
+            _pt("+remote_lanes = 20", "+tries = 9"),                                                               # an added line proves no place in the file
+            _pt("+credit_cap.x = 5"), _pt("+a_new_min = 1"), _pt(" fast_lanes = 1", " [\"x\"]", "+a_new_min = 1"), _pt(" [game_health]", "+m = {login = 1}"), "", None,
+            _pt(" [site_grades]", "-author_ok = \"\"", "+author_ok = \"2026-12-24\""),                                  # set only on the owner's word
+            _pt(" governor_floor = 1", "-cloud_archive = false", "+cloud_archive = true")):                        # costs money, owner OK first
+    assert _gate([CFG_], {CFG_: bad}) == ("merge-system", True), bad
+assert _gate([CFG_], {CFG_: _pt(" [game_health]", "+x_min = 5")}) == ("", False) and _gate([CFG_], {CFG_: _pt(" governor_floor = 1", "+a_new_min = 1", "+# a note")}) == ("", False)
+for f_ in ({"path": CFG_, "status": "removed"}, {"path": "tools/runner/old.toml", "previous": CFG_, "status": "renamed"}):
+    assert "merge-system" in A.moved_kinds([f_], {f_["path"]: _tune}).values(), f_
+# the gate reads the patch of config.toml itself; an unreadable patch stays Tier R
+_keep = R._approver_files
+for _pat, _want in (({CFG_: _tune}, False), ({CFG_: _pt("+owner_login = \"b\"")}, True), ({}, True)):
+    R._approver_files = lambda pr, log=None: ([], _pat)
+    _l, _ = MG.effective_labels(MG.with_patches(7, {"files": [{"path": CFG_}, {"path": RUN_}], "labels": [], "body": ""}), lambda n: [])
+    assert ({"name": "owner-merge"} in _l) == _want, _pat
+R._approver_files = _keep
+# the review stays the same: Opus high for both files, as while they were on the list
+import review_effort, mergegap
+for f_ in (RUN_, CFG_): assert review_effort.pick([], [f_], cfg={}, runs=tempfile.mkdtemp())[0] == "high", f_
+assert not mergegap._path_owner({"files": [{"path": CFG_}, {"path": RUN_}]}) and mergegap._path_owner({"files": [{"path": CFG_}, {"path": "tools/runner/merge.py"}]})
+# owner-only-areas.md says the same as the code
+_doc = (_here.parents[1] / "docs/agents/owner-only-areas.md").read_text(encoding="utf-8")
+_kind = _doc.split("The kind covers ", 1)[1].split("The approver's rule", 1)[0]
+assert {f.rsplit("/", 1)[-1] for f in A.MERGE_SYSTEM} == set(re.findall(r"[\w.]+\.(?:py|js|toml)", _kind.split("Not on the list", 1)[0].replace("tools/console/", ""))), _kind
+assert "Not on the list (#5713): runner.py and config.toml" in _kind
+print("ok #5713 runner.py and config.toml off the approver list")
+
+# #5713: the merge try of a run (merge.merge_round): CI decides; ci_merge = false = the local script, and a failed one is aborted
+_old = {k: getattr(R, k) for k in ("run", "ci_integrate", "run_branch")}; _cm = R.CFG.get("ci_merge", True); _ran = []
+R.run = lambda cmd, **k: _ran.append(cmd[-3:]) or (2 if "tools/integrate.sh" in cmd else 0, "x"); R.run_branch = lambda n, pr: f"b{pr}"; R.ci_integrate = lambda *a, **k: (6, "CI RED")
+try:
+    R.CFG["ci_merge"] = True; _k = {"ci": False}
+    assert MG.merge_round(5, 9, "w", None, None, HF, 0, _k) == (6, "CI RED") and _k == {"ci": True, "rc": 6} and not _ran
+    R.CFG["ci_merge"] = False; _k = {"ci": False}
+    assert MG.merge_round(5, 9, "w", None, None, HF, 0, _k) == (2, "x") and _k == {"ci": False, "rc": 2}
+    assert _ran == [["tools/integrate.sh", "b9", R.BRANCH], ["git", "merge", "--abort"]], _ran
+finally:
+    R.CFG["ci_merge"] = _cm
+    for k, v in _old.items(): setattr(R, k, v)
+print("ok #5713 merge_round")

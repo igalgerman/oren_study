@@ -8,7 +8,7 @@ unexpected (the section is not found exactly once, or the file already has a hal
 verifies every file reads back as the old text plus exactly that one line before it says Done; if a check fails all files are restored; prints the undo.
   --check    = dry run: changes NOTHING (no file, no backup) and prints what it would do.
   any other flag stops with an error and exit code 2 BEFORE any change (strict argparse below)."""
-import argparse, sys, time
+import argparse, os, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py
 
@@ -17,8 +17,10 @@ MARKER = "Talk rule (owner 9 Dec 2026)"
 LINE = ("- Talk rule (owner 9 Dec 2026): every role (orchestrator, executor, governor, inspector) stays free to talk; all work (scans, checks, fixes, PR steps) "
         "runs in background sub-agents; reply to any message within 2 minutes.")
 JHEAD, JNEXT = "## JARVES: one manager, the workflow ledger decides", "## PRs"
+# the folder of the JARVES checkouts: the PC's on Windows, on another machine the factory's work folder (#5661)
+WORK = Path("C:/work") if os.name == "nt" else Path.home() / "factory"
 # (file, heading of the section that gets the line as its last bullet, the heading right after that section)
-TARGETS = [(Path.home() / ".claude" / "jarves-flow.md", JHEAD, JNEXT)] + [(Path("C:/work") / d / "CLAUDE.local.md", JHEAD, JNEXT) for d in (
+TARGETS = [(Path.home() / ".claude" / "jarves-flow.md", JHEAD, JNEXT)] + [(WORK / d / "CLAUDE.local.md", JHEAD, JNEXT) for d in (
     "jarves-main", "jarves-rules", "jarves-unlock", "jarvis", "jarvis-wfreview", "wt/plan-336", "wt-cloud-perms",
     "wt-deprecate-legacy", "wt-flake", "wt-gh71", "wt-sqlite")]
 

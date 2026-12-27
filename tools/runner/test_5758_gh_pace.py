@@ -25,6 +25,7 @@ def two(core, gql, mins=15):
     B.observe_rate({"core": [core, 5000], "graphql": [gql, 5000]}, "app", now=T); return B.level(now=T)
 assert two(850, 900) == "critical", "core 17% is on pace, GraphQL 18% is not"
 assert "(app:graphql)" in B.allow("view", "app", T)[1], B.allow("view", "app", T)
+two(850, 900); assert B.pool(now=T) == "app:core" and B.low_pool(now=T) == "app:graphql", "the usage note names the pool that decided"
 assert two(3000, 900) == "critical" and two(1372, 4500) == "normal"
 two(850, 900); B.observe("app", 840, 5000, now=T + 60); assert B.level(now=T + 60) == "critical", "a newer core header does not drop the GraphQL count"
 assert B.level(now=T + B.GQL_MAX_AGE + 1) == "normal", "an old GraphQL count is dropped"
@@ -44,6 +45,11 @@ assert len(B._load()["_groups"]["app"]) == 2 and B._load()["_paths"]["app"]["rep
 groups(56, 2532, mins=5); N = T + 5 * 60 + 10                                           # the issues hour is over, the pulls one is not (24 s apart)
 assert B.level("app", N, I) == "normal" and B.level("app", N, P) == "critical"
 assert B.level("app", N + 20, P) == "normal", "its own reset passed: a new budget"
+groups(2532, 56, mins=5); B.observe("app", 56, 5000, now=T, reset=T + 3000, path="repos/{o}/{r}/labels")      # P's hour ends, a third budget is empty and still runs
+E = T + 5 * 60 + 24; assert B.level("app", E + 1, P) == "normal" and B.level("app", E + B.FRESH_S - 30, P) == "normal", "just after its reset: a new budget"
+assert B.level("app", E + B.FRESH_S + 31, P) == "critical", "no count came back since its reset: held like a path never seen, not allowed for ever"
+B.observe("app", 4000, 5000, now=E + 400, reset=E + 3900, path=P); assert B.level("app", E + 400, P) == "normal", "its own new count decides again"
+groups(56, 2532, mins=5)
 B.observe("app", 100, 5000, now=N + 20, reset=N + 3620, path=P); assert B.level("app", N + 20, P) == "critical" and len(B._load()["_groups"]["app"]) == 1
 # GraphQL has its own budget: an empty REST group does not hold it, and a low GraphQL pool still holds every read as before
 groups(56, 2532); assert B.level("app", T, "graphql") == "normal"

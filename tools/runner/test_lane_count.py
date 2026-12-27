@@ -115,6 +115,7 @@ assert seen9 and seen9[-1] == ([91, 92, 93], [91, 93]), seen9
 import inspect, runner as _R; _R.FACTORY_MAX = 100   # #3766
 assert 'glob("worker*.out")' in inspect.getsource(_R.process_locked), "old worker outputs must be removed at run start"
 assert 'staged_call("fix"' in inspect.getsource(_R.process_locked), "the local fix agent must be staged"
+assert 'staged_call("fix", n, agent, f"issue-{n}-resolve' in inspect.getsource(_R.process_locked), "a local CI-fix or conflict round must be staged: its board row said 'no worker' (#5260)"
 sd = Path(tempfile.mkdtemp()); (sd / "70").mkdir(); (sd / "70" / "worker1.out").write_text("RESULT: STUCK x\n", encoding="utf-8")
 assert L.finished(sd, 70)                       # stale output alone: finished (so the run start must clear it, tested above)
 (sd / "70" / "worker1.out").unlink(); assert L.working([iss(70, "in-progress")], None, False, None, lambda n: L.finished(sd, n)) == [70]   # new live run, output gone: counts

@@ -97,4 +97,35 @@ try:
     assert verdicts(d) == [(12, HEAD, "opus", "medium", "pass", "review")], verdicts(d)
     assert {a[2] for a in reads if a[:2] == ("pr", "view")} == {"12", "13"}, "reads only the PRs with a pending start"
 finally: W.R.gh, W.alarm, W.windows, W.locked_issues, W._pl_read = sv; W.R.RUNS = w_runs
+
+# 7. #5927: a started review with no verdict past the timeout is dead: the stuck ladder shows the PR, and after one last look settle_pending reads it no more
+import stuck_wire as SW
+d = fresh(); w_runs = W.R.RUNS; W.R.RUNS = d; env = os.environ["RUNNER_RUNS"]; os.environ["RUNNER_RUNS"] = str(d)
+now = 1_800_000_000
+def gh_pr(n, head=HEAD): return dict(number=n, state="OPEN", isDraft=False, labels=[], statusCheckRollup=ok, updatedAt=H.iso(now - 90000), createdAt=H.iso(now - 90000),
+                                     headRefName=f"lane/{n}", headRefOid=head, body=f"Fixes #{n}", comments=[], commits=[{"committedDate": H.iso(now - 90000)}], files=[{"path": "tools/x.py"}])
+def refused(*prs): return sorted(r["n"] for r in SW.pr_rows(W, {"prs": list(prs)}, now) if r["kind"] == "refused")
+try:
+    (d / "review_gap.json").write_text(json.dumps({"40": HEAD}), encoding="utf-8")
+    H.note(40, HEAD, 40, "opus", "medium", "gap", since=H.iso(now - 600), runs=d)          # gap start, still running
+    H.note(41, HEAD, 41, "opus", "medium", "hand", since=H.iso(now - 7200), runs=d)        # hand start, dead: no review-gap mark
+    H.note(42, HEAD, 42, "opus", "medium", "lane", since=H.iso(now - 7200), runs=d)        # lane wait ended with verdict none, dead
+    RL.record(42, HEAD, "opus", "medium", "review", "none", d)
+    H.note(43, "f" * 40, 43, "opus", "medium", "hand", since=H.iso(now - 7200), runs=d)    # dead start of an OLD head hides nothing and claims nothing
+    H.note(44, HEAD, 44, "opus", "medium", "hand", since=H.iso(now - 7200), runs=d)        # dead start, but the head has a real verdict since
+    RL.record(44, HEAD, "opus", "medium", "review", "pass", d)
+    all_ = [gh_pr(n) for n in (40, 41, 42, 43, 44)]
+    assert refused(*all_) == [41, 42], refused(*all_)
+    reads = []
+    def read(n): reads.append(n); return [], HEAD
+    H.settle_pending(read, runs=d, now=now)
+    assert sorted(reads) == [40, 41, 42, 43, 44]
+    reads.clear(); H.settle_pending(read, runs=d, now=now)
+    assert reads == [40], ("a timed-out start is read no more", reads)
+    assert refused(*all_) == [41, 42], ("still shown after the start was closed", refused(*all_))
+    H.note(41, HEAD, 41, "opus", "medium", "gap", since=H.iso(now - 60), runs=d)
+    assert refused(*all_) == [42], "a new start on the head: waiting again"
+    H.note(45, HEAD, 45, "opus", "medium", "hand", since=H.iso(now - 7200), runs=d)
+    assert H.settle_pending(lambda n: ([cm("VERDICT: PASS", H.iso(now - 100))], HEAD) if n == 45 else None, runs=d, now=now) == 1, "a late verdict found on the last look is still logged"
+finally: W.R.RUNS = w_runs; os.environ["RUNNER_RUNS"] = env
 print("ok #3647 hand / gap / late cloud review verdicts are logged")

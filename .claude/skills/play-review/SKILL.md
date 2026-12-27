@@ -11,7 +11,7 @@ The owner tells the inspector; the inspector sends it to the executor (Opus, med
 No second pipeline: reuse `tools/playlog.py` for the data and the daily retro / observer outputs (`docs/agents/skills/retro.md`, `.runs/ai_observer.last`, the `Daily retro <date>` issues) for context.
 
 ## Steps
-1. Get the data per day: `python3 tools/playlog.py day <date>` (it saves the events under `<HOME>/playlog/<date>.json`; add `--all` only to look at automated sessions). Read the saved file for detail.
+1. Get the data per day: `python3 tools/playlog.py day <date> --by review` (the game retro: `--by retro`; it saves the events under `<HOME>/playlog/<date>.json`; add `--all` only to look at automated sessions). Read the saved file for detail.
 2. Read the previous review in `<HOME>/play-review/` (latest file) for the comparison.
 3. Write the full report to `<HOME>/play-review/<from>[_<to>].md` (private, outside the repo). Sections:
    - **Sessions and flow**: sessions, paths, where the kid went next, how a session ended.

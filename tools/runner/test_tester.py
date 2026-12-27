@@ -23,22 +23,23 @@ assert T.model_for("T2") == "sonnet" and T.model_for("T3") == "opus"
 import runner as _R
 assert _R.floors("tester", T.model_for("T3"), "low") == ("opus", "medium") and _R.floors("tester", T.model_for("T2")) == ("sonnet", "medium")   # #714
 assert T.session_name(618) == "test-618"
-assert T.preview_url(640) == "https://pr-640.oren-game.pages.dev"
+assert T.preview_url(640) == "http://localhost:8788"   # #6163: never a Cloudflare address
 print("ok roles")
 
 # the tester's prompt: preview URL, both viewports, the regression tour, the fit check, the result line
 p = T.prompt(618, 640, "T2", T.preview_url(640))
-assert "https://pr-640.oren-game.pages.dev/?auto=1" in p   # #1604 the tester opens the game with auto=1
-for s in ("https://pr-640.oren-game.pages.dev", "1366x768", "390x844", "TEST: PASS", "TEST: FAIL",
+assert "http://localhost:8788/?auto=1" in p   # #1604 the tester opens the game with auto=1
+for s in ("node oren2/ci/local_preview.js --pr 640", "PREVIEW READY http://localhost:8788", "never deploy", "1366x768", "390x844", "TEST: PASS", "TEST: FAIL",
           "3 missions", "help", "music", "story", "parent panel", "parent message", "time limit", "+minutes",
-          "duplicate", "one main action", "node oren2/ci/tour.js https://pr-640.oren-game.pages.dev", "nikud", "open PR", "Polish backlog", "gh pr comment 640"):
+          "duplicate", "one main action", "node oren2/ci/tour.js http://localhost:8788", "nikud", "open PR", "Polish backlog", "gh pr comment 640"):
     assert s in p, s
 assert "two browsers" not in p                                  # only T3 plays kid + parent at once
 assert "two browsers" in T.prompt(618, 640, "T3", T.preview_url(640))
+assert "pages.dev" not in p and "pages.dev" not in T.prompt(618, 640, "T3", T.preview_url(640))   # #6163: no PR test on a Cloudflare site or database
 assert len(T.TOUR) == 7
 # #5906: scenarios from the Acceptance list alone, written before the PR is opened; one is a case the list does not name; each reported pass/fail
 assert "## Acceptance" in p and "3-5 scenarios" in p and "added in the issue comments" in p
-assert p.index("3-5 scenarios") < p.index("gh pr diff") and p.index("3-5 scenarios") < p.index("https://pr-640.oren-game.pages.dev"), "scenarios come before the code and the preview"
+assert p.index("3-5 scenarios") < p.index("gh pr diff") and p.index("3-5 scenarios") < p.index("local_preview.js") and p.index("gh pr diff") < p.index("local_preview.js"), "scenarios come before the code and the preview"
 assert "Only after" in p and "do not open the PR" in p and "At least one scenario is a case the Acceptance list does not name" in p
 assert "each scenario" in p and "pass or fail" in p
 assert "read only the issue's `## Acceptance` list" in T.prompt(618, 640, "T3", T.preview_url(640))
@@ -61,8 +62,12 @@ class Fake:
     def _raw(self, cmd, env=None): self.calls.append(cmd); return 0, self.out
 import json, restfake
 f = Fake(json.dumps({"comments": [{"body": "TEST: FAIL old", "createdAt": "2026-11-27T09:00:00Z"},
-                                  {"body": "TEST: PASS", "createdAt": "2026-11-27T10:00:00Z"}]}))
-assert T.status(640, run=f, since="2026-11-27T09:30:00Z") == {"state": "done", "line": "TEST: PASS", "body": "TEST: PASS"}
+                                  {"body": "TEST: PASS", "createdAt": "2026-11-27T10:00:00Z"},
+                                  {"body": "TOKENS: input=7 output=2 cache_read=30", "createdAt": "2026-11-27T10:01:00Z"}]}))
+assert T.status(640, run=f, since="2026-11-27T09:30:00Z") == {
+    "state": "done", "line": "TEST: PASS", "body": "TEST: PASS",
+    "comments": ["TEST: PASS", "TOKENS: input=7 output=2 cache_read=30"],
+}
 assert T.status(640, run=f, since="2026-11-27T11:00:00Z")["state"] == "working"
 print("ok status")
 
@@ -125,6 +130,34 @@ b = T.tour_fail_actions("story: no question", "abc1234def", "x", prev="fail")
 assert b["undo"] is False and "express" not in b["labels"] and "git revert" not in b["body"] and {"P0", "bug"} <= set(b["labels"])
 assert T.tour_fail_actions("x", "abc", "x", prev="")["undo"] is False        # no earlier tour: never undo blindly
 print("ok tour")
+
+# #5842: the command file's own `git log` picks the newest change that changed a game file: not a tooling-only or tests-only one, a squash commit as well as an old merge
+import shlex, subprocess
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[2]
+UNDO = (ROOT / ".claude/commands/undo.md").read_text(encoding="utf-8")
+pick = shlex.split(re.search(r"`(git log [^`]+)`", UNDO)[1])
+repo = Path(tempfile.mkdtemp(prefix="undo-test-"))
+def git(*a):
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + os.devnull, *a],
+                          cwd=repo, check=True, capture_output=True, encoding="utf-8").stdout
+def commit(path, msg):
+    (repo / path).parent.mkdir(parents=True, exist_ok=True); (repo / path).write_text(msg, encoding="utf-8")
+    git("add", "-A"); git("commit", "-qm", msg)
+def picked():
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    return git(*pick[1:]).strip()
+git("init", "-q"); git("checkout", "-qb", "trunk"); commit("tools/a.py", "start")
+git("checkout", "-qb", "side"); commit("oren2/talents.js", "side work"); git("checkout", "-q", "trunk"); git("merge", "-q", "--no-ff", "-m", "old merge", "side")
+assert picked().endswith("old merge"), picked()
+commit("oren2/talents.js", "squash game change (#7)"); commit("tools/a.py", "tooling only (#8)"); commit("oren2/tests/x.js", "tests only (#9)")
+assert picked().endswith("squash game change (#7)"), picked()
+assert [x for x in pick[pick.index("--") + 1:] if not x.startswith(":")] == ["oren2/"], "the game the site serves"
+# the revert goes through an issue and a PR; the reverted change's issue is reopened
+for s in ("ask for a yes", "tools/file.py issue", "lane/<n>", "git revert", "PR", "reopen", "comment", "No push to main"):
+    assert s in UNDO, s
+assert "last merge" not in UNDO.lower()   # the old words in tester.py, flow-ci.md and console_now.py: #5842 Acceptance 4, waits for #5787
+print("ok undo command")
 
 # dashboard: bugs found by the tester vs bugs the owner reports from the live game
 iss = [{"number": 1, "labels": [{"name": "bug"}], "body": "found by the tester\n" + T.TESTER_MARK},

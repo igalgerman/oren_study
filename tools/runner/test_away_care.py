@@ -101,6 +101,19 @@ check(info["act"] == "pull" and (pc / "f").read_text() == "2\n", f"fast-forwarde
 info = C.code_job(R, checkout=pc)
 check(info["act"] == "skip" and info["behind"] == 1 and (pc / "f").read_text() == "mine\n", f"local change kept {info}")
 
+# a code check with nothing new (the owner's limit: under 5 CPU seconds): answered without runner.py and without a fetch; anything else = the full check
+git(pc, "checkout", "-q", "--", "f"); git(pc, "pull", "-q", "--ff-only")
+class Fake: MAIN_CHECKOUT, REMOTE, BRANCH = pc, "origin", "main"
+seen = []; real_run = C.run_job; C.run_job = lambda argv, limit: seen.append(argv) or real_run(argv, limit)
+r = C.child(Fake)("code"); C.run_job = real_run
+check(r["out"] == {"act": "none", "behind": 0} and r["cpu"] < 5, f"nothing new {r}")
+probe = "import sys; sys.argv = sys.argv[1:]; sys.path.insert(0, %r); import away_care as C; C.main(sys.argv[1:]); print('CARE ' + str(int('runner' in sys.modules)))" % str(Path(C.__file__).parent)
+check(C.run_job([sys.executable, "-c", probe, *seen[0][1:]], 60)["out"] == 0, "nothing new: runner.py is not imported")
+check(C.unchanged(pc, "origin", "main"), "same commit")
+git(pc, "checkout", "-q", "--detach"); check(not C.unchanged(pc, "origin", "main"), "a detached checkout goes to the full check"); git(pc, "checkout", "-q", "main")
+(origin / "f").write_text("4\n"); git(origin, "commit", "-qam", "4"); check(not C.unchanged(pc, "origin", "main"), "main moved: the full check")
+check(not C.unchanged(pc, "no-such-remote", "main"), "no answer: the full check decides (and counts the network failure)")
+
 # beatcheck calls it only when the factory has moved away, and starts nothing else (no watchdog, no runner pass)
 calls = []
 C.run = lambda R_: calls.append("care")

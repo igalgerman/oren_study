@@ -140,6 +140,7 @@ STOP = {"limit": ("", "סבב הקרדיט נעצר: הגעת למגבלת הש�
         "credit": ("CREDIT LANE stopped: the API credit is used up. Reviews run on the plan until the monthly credit renews (the renewal day, credit_day in config.toml); nothing to do. The lane retries by itself.",
                    "סבב הקרדיט נעצר: הקרדיט ב-API נגמר. הביקורות ממשיכות על התוכנית עד שהקרדיט החודשי מתחדש. אין מה לעשות.", ""),
         "key": ("", "סבב הקרדיט נעצר: מפתח ה-API פג, בוטל או לא תקין. הביקורות ממשיכות על התוכנית.", "לחדש את המפתח ולשמור אותו בקובץ המפתח")}
+STOP_KEEP = {"limit": "money", "key": "secret"}      # #5668: the KEEP kind of each stop that has an owner step
 ALARM = CARD = CLOSE = None      # hooks (tests set them); None = the real one, and under OREN_TEST nothing
 
 def _real(fn):
@@ -152,7 +153,7 @@ def _card(cause, he):
     import owner_todo as OT, console_mirror as CM
     c = CM.conf()
     if not c: return False
-    it = OT.build("infra", OT.repo_of("infra"), 3447, he.split(":")[0].split(".")[0], [STOP[cause][2]], "", "step", f"credit-stop-{cause}", no_check_why="the credit review closes this card itself when the stop is over")
+    it = OT.build("infra", OT.repo_of("infra"), 3447, he.split(":")[0].split(".")[0], [STOP[cause][2]], "", "step", f"credit-stop-{cause}", no_check_why="the credit review closes this card itself when the stop is over", keep=STOP_KEEP.get(cause, ""))
     return OT.add(c, it, OT.Ctx()) in ("added", "exists")
 
 def _close_card(cause, now, runs):
@@ -418,9 +419,13 @@ def compare(pairs, cfg, env=None, runs=None, query_fn=None, out=print, old_verdi
     s = settings(cfg); key = read_key(key_file(env)); res = []
     for n, pr in pairs:
         model, effort = runner.floors("reviewer", None, None, ())
-        r = run_once(runner.api_review_prompt(n, pr, ""), cfg.get("main_checkout", "."), model, effort, key, s, query_fn, env)
-        ledger({"ts": int(time.time()), "issue": n, "pr": pr, "model": model, "status": r["status"], "cost_usd": r.get("cost"), "turns": r.get("turns"),
-                "budget_usd": s["max_budget_usd"], "compare": True, **{k: r[k] for k in ("denied", "read_line") if r.get(k)}}, runs)
+        why, tok = credit_cap.reserve(cfg, runs or RUNS, time.time(), pace.load(runs or RUNS), None, s["max_budget_usd"])      # #5699: the same caps as a live run
+        if why: out(f"#{n} PR {pr}: not run: {why}"); continue
+        try:
+            r = run_once(runner.api_review_prompt(n, pr, ""), cfg.get("main_checkout", "."), model, effort, key, s, query_fn, env)
+            ledger({"ts": int(time.time()), "issue": n, "pr": pr, "model": model, "status": r["status"], "cost_usd": r.get("cost"), "turns": r.get("turns"),
+                    "budget_usd": s["max_budget_usd"], "compare": True, **{k: r[k] for k in ("denied", "read_line") if r.get(k)}}, runs)
+        finally: credit_cap.release(runs or RUNS, tok)
         new = (VERDICT_RE.findall(r["text"]) or ["(no complete verdict: " + r["status"] + ")"])[-1].strip()
         old = (old_verdict or (lambda p: runner.remote.review_status(p)["line"]))(pr) or "(none recorded)"
         out(f"#{n} PR {pr}: api={new} | current={old} | {'SAME' if new.split()[:2] == old.split()[:2] else 'DIFFERENT'}"); res.append((n, pr, new, old))

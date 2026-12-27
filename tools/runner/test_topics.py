@@ -173,7 +173,7 @@ def gh_search(a, b):
     """what `gh search prs --merged-at A..B` counts for date-only A and B: from A 00:00Z to the end of day B."""
     lo, hi = T._ts(a + "T00:00:00Z"), T._ts(b + "T00:00:00Z") + 86400
     return len([p for p in cli_prs if lo <= T._ts(p["mergedAt"]) < hi])
-T.ghcache.load = lambda: dict(CACHE, ts=real, prs=cli_prs); T.P.load = lambda: REG; T.stats.read_events = lambda: []
+T.ghcache.load = T.ghcache.view = lambda: dict(CACHE, ts=real, prs=cli_prs); T.P.load = lambda: REG; T.stats.read_events = lambda: []
 T.R.run = GH(cli_prs); T.STATE.unlink(missing_ok=True)
 def cli(*args):
     out, err = io.StringIO(), io.StringIO()

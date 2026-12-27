@@ -1,4 +1,4 @@
-"""#1110 GitHub webhooks instead of polling. A small Cloudflare receiver (`/api/gh-webhook`, signature checked, one row per delivery, no payload)
+"""#1110 GitHub webhooks instead of polling. A small Cloudflare receiver (`/api/gh-webhook`, signature checked, at most one row a minute (#5818), no payload)
 stores events; the watchdog pulls them from `/api/gh-events` (a call to our own site, not to GitHub) and refreshes the GitHub cache only when an event
 arrived. Polling stays the fallback: the feed counts as live only while the last pull worked AND an event came in the last 24 h; otherwise (and at
 the latest every SLOW_S) the normal refresh runs, so a broken webhook costs nothing. Keys/url: ~/.oren/console.json (read_key), same as console_mirror.

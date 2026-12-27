@@ -4,17 +4,19 @@ minutes, or its blocker is named in ONE alarm to the orchestrator. Cause of the 
 waiting for a lane or for a usage hold, nothing else looked at a PR that was already reviewed and green ("no automatic re-check exists").
 Every watchdog tick (watchdog.mergegap_tick): list the open PRs, take the ones due (stalled), P0 first, then the longest wait:
 - held by a gate or a hold (Tier R / owner-merge / no-automerge, a `blocked` PR or issue = a usage or start-limit park, a tester that has
-  not said TEST: PASS): never merged here, named once per head;
+  not said TEST: PASS): never merged here, named once per head; #5314: an issue that only carries the wait mark (`auto-wait`) is not held;
 - else the PR's diff is read (#5691, tester_hold): the runner's tester level (sync / speech code = T3) without a TEST: PASS on this head = held as 'tester';
 - else `merge.merge_pr` (the same guard as the runner, `runner.merge_block`, head pinned; nothing is loosened): the merge, or GitHub
   auto-merge; a REFUSED line is the blocker and is named once per head; an auto-merge that is armed and still open is named too.
-State .runs/mergegap.json {pr: {head, told, why (#5736: 'tester' = named as waiting for its tester; merged on the same head once TEST: PASS is there), thead (#5691: the head whose diff needs the tester)}}. Pure parts: stalled(); tick() takes gh / merge / alarm as arguments (tests use fakes)."""
+#5927: a PR named for a reason that no longer holds (label removed, auto-merge taken off, #5736: TEST: PASS came) is tried again on the same head.
+State .runs/mergegap.json {pr: {head, told, why, thead (#5691: the head whose diff needs the tester)}}. Pure parts: stalled(); tick() takes gh / merge / alarm as arguments (tests use fakes)."""
 import json, re, time
 from pathlib import Path
 
 import conflicts, pr_list, tester, trust
 import merge_rules as MR
 import runner as R
+import auto_wait
 import pc_down as PD
 
 MERGE_AFTER_MIN = 15   # #3874: not longer than the canary merge deadline (canary.STEPS, 20 min)
@@ -24,12 +26,18 @@ VERDICT = re.compile(r"^\s*VERDICT:\s*(\S+)", re.M)
 
 def _labels(p): return {l.get("name") if isinstance(l, dict) else l for l in p.get("labels") or []}
 
+def _task_labels(issue_labels, n):
+    """#5314: the labels of the PR's task without the wait mark (auto_wait.view, #5830): it says why no run starts, often only 'its open PR', and never holds that PR's merge.
+    A `blocked` label on the PR itself, a bare one on the task, or another hold next to the mark still holds it."""
+    return set(auto_wait.view([{"number": n, "labels": (issue_labels or {}).get(n, ())}])[0]["labels"])
+
 def _path_owner(p):
     """#2855: the merge guard holds a PR by its PATHS too (runner.tier_r_files: merge gate, owner questions, workflows, secrets, owner areas).
-    A workflow-only PR is left to the guard (a caps-only patch is not Tier R and needs the patch to tell)."""
+    A workflow-only PR is left to the guard (a caps-only patch is not Tier R and needs the patch to tell); so is config.toml (#5713: approver.config_sensitive reads its patch)."""
+    import approver
     paths = [(f.get("path") or "") for f in p.get("files") or []]
     if paths and all(x.startswith(".github/workflows/") for x in paths): return False
-    return bool(R.tier_r_files(p.get("files")))
+    return bool(R.tier_r_files([f for f in p.get("files") or [] if f.get("path") != approver.CONFIG_FILE]))
 
 def _ts(iso):
     from datetime import datetime
@@ -77,7 +85,7 @@ def stalled(prs, now, issue_labels=None, minutes=MERGE_AFTER_MIN, state=None):
         info = R.pr_resume_info({**p, "mergeable": p.get("mergeable", "")})
         if R.parse_verdict(info["verdict"])[0] not in ("pass", "notes"): continue
         n = conflicts.issue_of(p)
-        L = _labels(p) | set((issue_labels or {}).get(n, ()))
+        L = _labels(p) | _task_labels(issue_labels, n)
         if _path_owner(p): L = L | {"owner-merge"}                      # #2855: path-derived Tier R = the owner's merge-OK, like the guard
         passed, since = _ready_since(p, info)
         if PD.up_age(since, now, PD.load()) < minutes * 60: continue      # #3564
@@ -99,7 +107,7 @@ def snapshot(prs, issue_labels=None, refused=None, declined=None, state=None):
         red = [] if p.get("isDraft") else info.get("ci_red") or []      # #3492: a failed check on the head: listed with or without a PASS, held for an OK or not
         if not red and R.parse_verdict(info["verdict"])[0] not in ("pass", "notes"): continue
         n = conflicts.issue_of(p)
-        L = _labels(p) | set((issue_labels or {}).get(n, ()))
+        L = _labels(p) | _task_labels(issue_labels, n)
         if _path_owner(p): L = L | {"owner-merge"}
         passed, since = _ready_since(p, info)
         needs_test = _needs_test(p, info, state)
@@ -354,11 +362,12 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", 
     for r in rows:
         if r["held"] == "tier-r": continue
         k, told = str(r["pr"]), state.get(str(r["pr"]), {})
-        if told.get("head") == r["sha"] and told.get("told") and (r["held"] or told.get("why") != "tester"): continue      # named for this head already; #5736: its TEST: PASS came since = go on to the merge
-        def name(why, held=""):
-            state[k] = {**{x: v for x, v in state.get(k, {}).items() if x in ("notnow", "declined", "thead")}, "head": r["sha"], "told": True, "why": held}      # #3952: naming it keeps his 'not now'
+        now_why = r["held"] or ("actions" if where == "actions" and not r["auto"] else "auto" if r["auto"] else "merge")
+        if told.get("head") == r["sha"] and told.get("told") and (r["held"] or told.get("why") == now_why): continue      # #5927: named for this head and it is still held or the same reason still holds (#5736: its TEST: PASS came since = go on to the merge)
+        def name(why, kind=now_why):
+            state[k] = {**{x: v for x, v in state.get(k, {}).items() if x in ("notnow", "declined", "thead")}, "head": r["sha"], "told": True, "why": kind}      # #3952: naming it keeps his 'not now'
             alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#1472): PR #{r['pr']} ({r['title'][:80] or 'no title'}) is ready (review PASS, green checks, no conflict) for {minutes}+ min and is not merged: {why} Who must act: the orchestrator.")
-        if r["held"]: name(f"it {HOLD_TEXT[r['held']]}.", r["held"]); continue
+        if r["held"]: name(f"it {HOLD_TEXT[r['held']]}."); continue
         if where == "actions" and not r["auto"]: name("the merge workflow (merge-in-Actions) has not merged it; open its latest run for the REFUSED line."); continue
         if r["auto"]: name("GitHub auto-merge is armed but the PR is still open (look at its merge state, e.g. a required review or a stale branch)."); continue
         if merges >= MERGES_PER_TICK: continue                                    # #3632: the rest waits for the next pass (P0 and the longest wait come first)
@@ -368,12 +377,12 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", 
         if code and HOLD_TEXT["tester"] in line and state.get(k, {}).get("thead") == r["sha"] and r["sha"]:      # #5691: the diff needs the tester (#5736: not a guard refusal after its TEST: PASS)
             r["held"], r["untested"] = "tester", True
             name(f"it {HOLD_TEXT['tester']}.", "tester"); continue
-        if code and DIFF_UNREAD in line:                                          # #5691: never merged on an unread diff; named once per head, tried again every pass
+        if code and R.APPROVER_UNREADABLE.split("%s")[1] in line: continue        # #4983: the approver check could not read GitHub: no refusal, the next pass tries again
+        if code and (DIFF_UNREAD in line or retry_later(line)):                   # #5691: never merged on an unread diff; #5927: any failed read: named once per head, tried again every pass
             if told.get("dhead") != r["sha"]:
                 state[k] = {**state.get(k, {}), "dhead": r["sha"]}
                 alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#5691): PR #{r['pr']} is ready but not merged: {line.strip()[:300]}. Tried again every pass. Who must act: the orchestrator, if it stays.")
             continue
-        if code and R.APPROVER_UNREADABLE.split("%s")[1] in line: continue        # #4983: the approver check could not read GitHub: no refusal, the next pass tries again
         if code and owner_refusal(line):                                         # #2855: only the owner's merge-OK is missing: the Tier R path, no alarm
             tier_r_step([{**r, "held": "tier-r"}], state, merge, alarm, now, card, gate)
         elif code and R.MODEL_GATE_REFUSAL in line and not told.get("mgask") == r["sha"]:     # #4004: PASS on this head, no approver run: start it now (once per head); a cap refusal gets the owner card

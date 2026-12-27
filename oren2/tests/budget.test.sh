@@ -4,6 +4,25 @@
 set -u
 cd "$(dirname "$0")/.."
 fail(){ echo "FAIL: $1"; exit 1; }
+suite_over_budget='over budget: fixtures-budget-slow ([3-9]|[1-9][0-9]+)s > budget 1s'
+slow_timing_row=$'^fixtures-budget-slow\t([3-9]|[1-9][0-9]+)\t1\tSLOW$'
+run_over_budget='run over budget: ([3-9]|[1-9][0-9]+)s > 1s'
+
+# Check the same patterns used below with fixed durations.
+check_duration_pattern() {
+  local pattern="$1" sample_format="$2" seconds
+  if printf "$sample_format\n" 2 | grep -qE "$pattern"; then
+    fail "pattern accepted 2 seconds: $pattern"
+  fi
+  for seconds in 3 10 27 100; do
+    printf "$sample_format\n" "$seconds" | grep -qE "$pattern" ||
+      fail "pattern refused $seconds seconds: $pattern"
+  done
+}
+check_duration_pattern "$suite_over_budget" '    over budget: fixtures-budget-slow %ss > budget 1s (tests/budget.txt)'
+check_duration_pattern "$slow_timing_row" 'fixtures-budget-slow\t%s\t1\tSLOW'
+check_duration_pattern "$run_over_budget" 'run over budget: %ss > 1s (RUN_BUDGET)'
+
 export CI=true SUITES_SHARD= RETRY_ALONE= GITHUB_STEP_SUMMARY=
 run(){ SUITES_LIST="$1" BUDGET_FILE=tests/fixtures/budget.txt RUN_BUDGET="${2:-}" bash tests/run.sh 2>&1; }
 # budget.txt: 'default 60', every line names a real suite, a budget over 60 s says why ('# ...')
@@ -21,14 +40,22 @@ head -1 tests/.tmp/times.tsv | grep -qP '^suite\tseconds\tbudget\tstatus$' || fa
 out=$(run "fixtures/budget-fast
 fixtures/budget-slow"); rc=$?
 [ "$rc" != 0 ] || fail "a suite over its budget did not fail the run: $out"
-grep -qE 'over budget: fixtures-budget-slow [3-9]s > budget 1s' <<<"$out" || fail "no over-budget message: $out"
-grep -qP '^fixtures-budget-slow\t[3-9]\t1\tSLOW$' tests/.tmp/times.tsv || fail "times.tsv row for the slow suite: $(cat tests/.tmp/times.tsv)"
+grep -qE "$suite_over_budget" <<<"$out" || fail "no over-budget message: $out"
+grep -qE "$slow_timing_row" tests/.tmp/times.tsv || fail "times.tsv row for the slow suite: $(cat tests/.tmp/times.tsv)"
 grep -qP '^fixtures-budget-fast\t\d+\t60\tok$' tests/.tmp/times.tsv || fail "the fast suite must stay ok"
 # 3) whole-run budget (CI: RUN_BUDGET=480 per shard): a 3 s run over RUN_BUDGET=1 fails
 out=$(run "fixtures/budget-fast" 60); [ $? = 0 ] || fail "a run under RUN_BUDGET should pass: $out"
 out=$(SUITES_LIST="fixtures/budget-slow" BUDGET_FILE=/dev/null RUN_BUDGET=1 bash tests/run.sh 2>&1); rc=$?
 [ "$rc" != 0 ] || fail "a run over RUN_BUDGET did not fail: $out"
-grep -qE 'run over budget: [3-9][0-9]*s > 1s' <<<"$out" || fail "no run-over-budget message: $out"
+grep -qE "$run_over_budget" <<<"$out" || fail "no run-over-budget message: $out"
+# 3b) #2293: the rerun-alone time is not counted in RUN_BUDGET: a suite that failed under load and passed alone keeps the run green
+#     (the fixture fails at once, then takes 12 s alone: over the 10 s budget only when the rerun is counted); a first pass over the budget still fails
+rm -f tests/fixtures/.flaky-once
+out=$(SUITES_LIST="fixtures/budget-flaky" BUDGET_FILE=/dev/null RUN_BUDGET=10 RETRY_ALONE=1 bash tests/run.sh 2>&1); rc=$?
+rm -f tests/fixtures/.flaky-once
+grep -q 'FLAKY (failed under load, passed alone): fixtures-budget-flaky' <<<"$out" || fail "the flaky fixture was not rerun alone: $out"
+[ "$rc" = 0 ] || fail "the rerun-alone time broke RUN_BUDGET: $out"
+out=$(SUITES_LIST="fixtures/budget-slow" BUDGET_FILE=/dev/null RUN_BUDGET=1 RETRY_ALONE=1 bash tests/run.sh 2>&1) && fail "a first pass over RUN_BUDGET must still fail with RETRY_ALONE: $out"
 # 4) the CI step summary gets a table
 sum=$(mktemp); out=$(SUITES_LIST="fixtures/budget-fast" BUDGET_FILE=tests/fixtures/budget.txt GITHUB_STEP_SUMMARY="$sum" bash tests/run.sh 2>&1)
 grep -qF '| suite | seconds | budget | status |' "$sum" || fail "no step summary table: $(cat "$sum")"
@@ -49,4 +76,4 @@ kill -0 "$bystander" 2>/dev/null || fail "the HARD_BUDGET watchdog killed an unr
 kill "$bystander" 2>/dev/null
 pgrep -f "tests/fixtures/budget-hang.test.js" >/dev/null && fail "the hung fixture suite is still running after the watchdog"
 rm -f "$sum"
-echo "RESULT budget 5 0"
+echo "RESULT budget 6 0"

@@ -1,4 +1,5 @@
 # #792: three-repo support: python tools/runner/test_repos.py
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg   # #5832: no added projects
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 import json, re, subprocess, sys, textwrap
 from pathlib import Path
@@ -23,7 +24,7 @@ class Fake:
         return 0, "[]"
 
 CONSOLE_SITE_FILES = {"tools/runner/console_copy.py", "tools/owner_scripts/3730_console_project.py", "tools/owner_scripts/3732_console_login.py", "tools/owner_scripts/3445_factory_read_key.py", "tools/console/worker_part.js", "tools/console/deploy.py", ".github/workflows/console-deploy.yml",
-                      "tools/console/make_console_worker.py", "tools/owner_scripts/registry.json",
+                      "tools/console/make_console_worker.py",
                       "tools/runner/owner_todo.py"}   # #4562: the default Pages project of the `pages-secret` check is the console's own   # by PATH, not by bare name (a same-named file elsewhere is still checked)
 # ---- the config names, repo = INFRA, no hardcoded name anywhere else (rename readiness)
 def test_no_hardcoded_repo():

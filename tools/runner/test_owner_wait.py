@@ -157,7 +157,7 @@ CM.listed_snapshot = lambda now, st=None: []
 ctx = T.Ctx(gh=lambda p: (1, None), cf=lambda p: (1, None), now=NOW, cfg={})
 sent = []
 def add(slug, n):
-    it = T.build("infra", R, n, slug, "x", "", "step", slug, no_check_why="test"); T.push(conf, it); return it["key"]
+    it = T.build("infra", R, n, slug, "x", "", "step", slug, no_check_why="test", keep="account-click"); T.push(conf, it); return it["key"]
 T._save({"seen": [], "daily": NOW, "seed_at": NOW})
 held, free = add("held", 1), add("free", None)
 T.tick(now=NOW, send=sent.append, ctx=ctx, c=conf)
@@ -168,6 +168,13 @@ assert [x["key"] for x in T._st()["later"]] == [held] and T._st()["later"][0]["o
 assert [i["key"] for i in T._st()["open"]] == [free], "...and the open list has only what he can act on"
 sent.clear(); T.tick(now=NOW + 120, send=sent.append, ctx=ctx, c=conf)
 assert sent == [] and len(fk.waits) == 1, "unchanged list: not sent again, no ping"
+# #5818 only an estimate moved ("when"): sent at most every 30 min (each send is D1 row writes); a new, gone or other wait goes at once
+_up0, est = W.update, {"when": "היום 21:00", "on": "x"}
+W.update = lambda *a, **k: {held: {"repo": R, **est}}
+T.tick(now=NOW + 180, send=sent.append, ctx=ctx, c=conf); k0 = len(fk.waits); assert fk.waits[-1][0]["on"] == "x", "what it waits for changed: sent at once"
+est["when"] = "היום 22:00"; T.tick(now=NOW + 240, send=sent.append, ctx=ctx, c=conf); assert len(fk.waits) == k0, "only the estimate moved: not yet"
+T.tick(now=NOW + 180 + 1800, send=sent.append, ctx=ctx, c=conf); assert len(fk.waits) == k0 + 1 and fk.waits[-1][0]["when"] == "היום 22:00", "sent after 30 min"
+W.update = _up0; T._save({**T._st(), "waits_sent": {}}); T.tick(now=NOW + 170, send=sent.append, ctx=ctx, c=conf); sent.clear()
 _up = W.update
 def broken(*a, **k): raise RuntimeError("boom")
 W.update = broken; sent.clear(); T.tick(now=NOW + 180, send=sent.append, ctx=ctx, c=conf); W.update = _up
@@ -207,7 +214,7 @@ with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.St
     (runs / "gh_cache.json").write_text(json.dumps({**CACHE, "prs": [{"number": 5059, "state": "OPEN", "title": "p", "statusCheckRollup": [{"state": "FAILURE"}]}]}), encoding="utf-8")
     assert T.main(["wait", "free", "--issue", "5059"]) == 0 and W._read(runs / W.FILE)[free]["pr"] == 5059, "#5060: the wait command accepts a PR number"
     assert free not in [i["key"] for i in T._st()["open"]], "#5060: it leaves the saved needs-you list at once"
-    T.push(conf, T.build("data", R, 9, "twin", "x", "", "step", "free", no_check_why="test")); assert T.main(["wait", "free", "--unknown", "x", "--on", "y"]) == 1, "an ambiguous short key is refused"
+    T.push(conf, T.build("data", R, 9, "twin", "x", "", "step", "free", no_check_why="test", keep="account-click")); assert T.main(["wait", "free", "--unknown", "x", "--on", "y"]) == 1, "an ambiguous short key is refused"
     fk.rows.pop(T.make_key("data", R, "free"))
     assert T.main(["wait", "free", "--clear"]) == 0 and W._read(runs / W.FILE) == {}
 CM.conf = _conf

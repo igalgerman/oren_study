@@ -1,24 +1,51 @@
-"""Resumes of an open PR (auto_resume, orphan_resumes), what its comments say about its current head (pr_resume_info), and the review PASS and tester PASS that a main-only merge keeps (#5149). runner.py re-exports every name
+"""Resumes of an open PR (auto_resume, orphan_resumes), what its comments say about its current head (pr_resume_info), the one claim before a review start (review_start, #5578), and the review PASS and tester PASS that a main-only merge keeps (#5149). runner.py re-exports every name
 here (`from runner_resume import *`); names of runner are read through _R() at call time (test_runner_split.py checks it). Tests: test_5149_test_carry.py."""
 import json, sys
 from datetime import datetime, timezone
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['pr_resume_info', 'carried_test', 'carried_verdict', 'auto_resume', 'orphan_resumes', 'ORPHAN_GRACE_S', 'MAX_ORPHAN_RESUMES']
+__all__ = ['pr_resume_info', 'carried_test', 'carried_verdict', 'auto_resume', 'orphan_resumes', 'ORPHAN_GRACE_S', 'MAX_ORPHAN_RESUMES', 'review_start', 'fix_resume']
 
 _CARRIED = set()      # (current head, VERDICT or TEST comment time) pairs proved main-only; only a yes is kept (a failed read is tried again)
 _FETCHED = {}         # checkout -> time.monotonic() of the last fetch of main here (#5284)
 MAIN_FRESH_S = 60
 
-def _head_carries(body, created, new):
-    """True when head `new` is the head the VERDICT / TEST comment (`body`, made at `created`) judged plus merges of main only, by the test the review and the owner's
-    yes are carried by (mechsync.pr_diff_unchanged). The judged head comes from git (the cached PR list has no commit ids): the newest commit of the branch's
-    own line that the comment belongs to (_on_head). Reads in the PR's checkout (mech_root; a shallow one, as in merge.yml, is completed first).
-    Anything unreadable = False (a new review / test). Never raises.
+def review_start(n, pr, sha, who, local=False):
+    """#5578: every review start takes ONE claim keyed by PR and diff first -> ('go' | 'held' | 'pass', key) (review_claim.take). The diff is used only while
+    the PR head is still `sha` (else the claim is keyed by `sha`, so a PASS of an older head never covers a diff it did not see). Never raises."""
+    R = _R()
+    try:
+        diff = R.pr_diff(pr)
+        if diff and R.head_oid_live(pr) != sha: diff = ""
+    except Exception: diff = ""
+    return __import__("review_claim").take(R.RUNS, pr, sha, diff, who, local=local)
+
+def fix_resume(red0, info, pr=0):
+    """#1467: a resume at 'fix' re-reads the PR's own VERDICT for the head. PASS / PASS-NOTES -> ('merge', that verdict, BLUE notes text to
+    post once); a fix with no FIX or TEST: FAIL line to work from -> ('review', '', ''); else ('fix', the red text, '').
+    #6217: a pre-check bounce is no review and its text may be out of date (a corrected PR body moves no head) -> 'review': the loop runs the pre-check first,
+    on the PR as it is now, and starts a fix round with the fresh text only when it still fails. The cached `info` may miss a newer PASS of the head (#5892), so
+    GitHub itself is asked first (head_pass of `pr`): a PASS there -> 'merge', and info["sha"] becomes the head it was read from."""
+    R = _R()
+    v = (info or {}).get("verdict", "")
+    kind, text, _ = R.parse_verdict(v)
+    if kind in ("pass", "notes"): return "merge", v, (text if kind == "notes" else "")
+    if R.precheck.is_bounce(v or red0):
+        live = R.head_pass(pr) if pr else None
+        if not live: return "review", "", ""
+        info["sha"], kind, text = live[0], *R.parse_verdict(R.remote.verdict_from([live[1]])[0])[:2]
+        return "merge", live[1], (text if kind == "notes" else "")
+    if kind == "fix" and R.has_points(v): return "fix", v, ""           # #2618: a FIX with no point is no fix round: the review starts
+    if (R.parse_verdict(red0)[0] == "fix" and R.has_points(red0)) or R.tester.parse_result((red0 or "").splitlines()[0] if red0 else "")[0] == "fail": return "fix", red0, ""
+    return "review", "", ""
+
+def _ask(body, created, new, test):
+    """test(git, judged head, new, main) -> bool, asked for the head the VERDICT / TEST comment (`body`, made at `created`) judged. The judged head comes from git (the
+    cached PR list has no commit ids): the newest commit of the branch's own line that the comment belongs to (_on_head). Reads in the PR's checkout (mech_root; a
+    shallow one, as in merge.yml, is completed first). No older head or anything unreadable = False (a new review / test). Never raises.
     #5284: main is fetched at most once per MAIN_FRESH_S and a commit that is here is never fetched again. An older main can only say False, never a
     wrong True; the merge step fetches main itself."""
-    if (new, created) in _CARRIED: return True
     try:
         R = _R()
         root, err = R.mech_root()
@@ -33,8 +60,14 @@ def _head_carries(body, created, new):
         rc, out = git(["log", "--first-parent", "--format=%H %ct", new, f"^{main}"])
         rows = [] if rc else [r.split() for r in out.split("\n") if r.strip()]
         old = next((h for h, t in rows if R._on_head(body, created, datetime.fromtimestamp(int(t), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), h)), "")
-        same = bool(old) and old != new and R.mechsync.pr_diff_unchanged(git, old, new, main)
+        return bool(old) and old != new and bool(test(git, old, new, main))
     except Exception: return False
+
+def _head_carries(body, created, new):
+    """True when head `new` is the head the comment judged plus merges of main only, by the test the review and the owner's yes are carried by
+    (mechsync.pr_diff_unchanged)."""
+    if (new, created) in _CARRIED: return True
+    same = _ask(body, created, new, _R().mechsync.pr_diff_unchanged)
     if same: _CARRIED.add((new, created))
     return same
 
@@ -51,31 +84,49 @@ def carried_test(pj):
     return ""
 
 def carried_verdict(pj):
-    """(VERDICT line, comment body) of the review PASS / PASS-NOTES of an older head that the current head keeps (only main was merged since), else ('', '').
-    Only the NEWEST trusted VERDICT counts: a later FIX or PURPLE is never skipped. A pre-check bounce is no review (precheck.is_bounce) and is passed over."""
-    R = _R()
+    """(VERDICT line, comment body) of the review PASS / PASS-NOTES of an older head that the current head keeps (only main was merged since, or #5719 only the runner's
+    scripts changed it), else ('', ''). Only the NEWEST trusted VERDICT counts: a later FIX or PURPLE is never skipped, except a FIX whose points a script did
+    completely (script_heads.fix_done). A pre-check bounce is no review (precheck.is_bounce) and is passed over."""
+    R = _R(); SH = __import__("script_heads")
+    keeps = lambda git, old, new, main: SH.keeps(git, pj.get("number") or 0, old, new, main, R.RUNS)
+    fixed = lambda git, old, new, main: SH.fix_done(git, old, new, main, R.RUNS)
     for c in reversed(R.trust.only(pj.get("comments") or [])):
         line, body = R.remote.verdict_from([c.get("body", "")])
         if not line or R.precheck.is_bounce(line): continue
-        new = pj.get("headRefOid", "")
-        ok = R.parse_verdict(line)[0] in ("pass", "notes") and bool(new) and _head_carries(body, c.get("createdAt", ""), new)
+        new, kind = pj.get("headRefOid", ""), R.parse_verdict(line)[0]
+        if kind == "fix" and new and _ask(body, c.get("createdAt", ""), new, fixed): continue
+        ok = kind in ("pass", "notes") and bool(new) and (_head_carries(body, c.get("createdAt", ""), new) or _ask(body, c.get("createdAt", ""), new, keeps))
         return (line, body) if ok else ("", "")
     return "", ""
 
 def pr_resume_info(pj):
     """Pure but for the two carries: `gh pr view --json number,mergeable,headRefOid,commits,comments` -> {pr, mergeable, verdict, sha, review, test}.
     review = the body of the head's VERDICT comment (its TEST level line, #618); test = the head's last `TEST: PASS|FAIL` line. #5149: a head with no
-    VERDICT / TEST line of its own keeps the older head's PASS when only main was merged since."""
+    VERDICT / TEST line of its own keeps the older head's PASS when only main was merged since. #5680: with a green statusCheckRollup a pre-check
+    FIX that only says 'CI check failed' does not hide an earlier PASS of this head."""
     R = _R()
     head = max((c.get("committedDate", "") for c in pj.get("commits") or []), default="")
     since = [c.get("body", "") for c in R.trust.only(pj.get("comments") or []) if R._on_head(c.get("body", ""), c.get("createdAt", ""), head, pj.get("headRefOid", ""))]
     line, body = R.remote.verdict_from(since)
+    if R.precheck.only_ci_failed(line) and R.merge_rules.rollup_green(pj.get("statusCheckRollup")):      # #5680: the checks are green now: the 'CI failed' pre-check is out of date, a PASS of this head behind it counts
+        older = R.remote.verdict_from([b for b in since if not R.precheck.only_ci_failed(R.remote.verdict_from([b])[0])])
+        if R.parse_verdict(older[0])[0] in ("pass", "notes"): line, body = older
     if not line or R.precheck.is_bounce(line):      # #5149: a bounce started no review: a carried PASS beats it, else it stands
         kept = carried_verdict(pj)
         if kept[0]: line, body = kept
     return {"pr": pj.get("number"), "mergeable": pj.get("mergeable", ""), "verdict": line,
             "sha": pj.get("headRefOid", ""), "review": body, "test": R.tester.result_from(since)[0] or carried_test(pj), **({"base": pj["baseRefName"]} if pj.get("baseRefName") else {}),
             "ci_red": R.merge_rules.red_checks(R.gate_checks(pj.get("statusCheckRollup"), R.cur_repo()))}      # #3492: the GATING checks of the head that failed ([] when the rollup was not asked for); #4009: gate_checks as held_red, a red non-gating check is not due
+
+def step_held(n, info):
+    """#5279: True while the PR step that used up its brake still has the same head. #5857: the brake may be on another PR of the task than info's: that
+    PR's own head counts, while it is open; a refused read = held (looked at again next pass)."""
+    R = _R(); d = R.starts._read(n); head, pr = d.get("step_blocked"), d.get("step_blocked_pr")
+    if not head: return False
+    if not pr or pr == info["pr"]: return head == (info.get("sha") or "-")
+    rc, out = R.gh("pr", "view", str(pr), "--json", "headRefOid,state")
+    try: p = json.loads(out); return bool(rc) or (p["state"] == "OPEN" and p["headRefOid"] == head)
+    except (ValueError, TypeError, KeyError): return True
 
 def auto_resume(issues, lookup, set_labels, comment, tell):
     """#264, each pass: OPEN issues labelled blocked (not an owner question, not manual, not running) whose PR is open
@@ -85,7 +136,7 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
     out = []
     for i in issues:
         n, L = i["number"], i["labels"]
-        if "blocked" not in L or {"ready-for-human", "in-progress"} & set(L): continue
+        if "blocked" not in L or {"ready-for-human", "in-progress", "auto-wait"} & set(L): continue   # #5830: auto-wait is auto_wait.py's own mark, it lifts it
         cap = R.run_cap.limit_hold(n)                                # #5279: a limit's own hold (run cap, parked for good, day limit) may be left for a PR step
         if R.NL.no_lane(L) and not cap: continue                     # a hand manual hold is never resumed
         info = lookup(n)
@@ -97,7 +148,7 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
         if R.stack_waits(n, info): continue                          # #5066: its parent PR is unmerged: resuming would only meet the same refusal and use up the auto-resumes
         if cap and step == "fix": continue                         # #5279: a fix round is work: the limit's hold stays
         if R.starts.stays_parked(n, step, info.get("sha", "")): continue   # #5575: parked once (its fix was refused), or confirmed by the orchestrator
-        if R.starts._read(n).get("step_blocked") == (info.get("sha") or "-"): continue   # #5279: a PR step already ran twice on this head: it waits for a new head
+        if step_held(n, info): continue                              # #5279: a PR step already ran twice on this head: it waits for a new head
         if step == "fix" and R.run_cap.fix_repeats(n, info.get("sha", "")): continue   # #4032: a fix round on this head pushed nothing: it stays blocked, never a second one
         k = R._count(n, "resumes")
         if k >= R.AUTO_RESUMES and not (cap and (R.NL.no_lane(L) or "parked-final" in L)):   # #5279: the hold of a limit is left for a PR step whatever the resume count

@@ -116,10 +116,10 @@ for cmd in ("fetch", "merge-base", "diff"): assert early(["tools/a.py"], ["tools
 assert early([], ["tools/b.py"])[1] == ["SYNC"], "no PR files read: synced as before"
 print("ok #5547 early sync only when main touches the PR's files")
 
-# the runner uses it: before the review and the merge card (early), before the merge (always, so CI sees the current main), with a log line + one PR comment
-src = (Path(__file__).parent / "runner.py").read_text(encoding="utf-8")
-ci = src.split("def _ci_integrate", 1)[1].split("def find_pr_merged", 1)[0]
-assert "return mechsync.early_update(sys.modules[__name__], pr, br, log)" in ci and "rc, out, new = mech_update(pr, br, log)" in ci
-assert src.index("mechsync.early_update(sys.modules[__name__], pr, _br or branch_of(n), log)") < src.index('return remote_review(n, pr, rred')
-assert "Runner: merged main + rebuilt" in src and "[runner] #840" in src
+# the runner uses it: before the review, before the merge, with a log line + one PR comment
+src, gate = ((Path(__file__).parent / f).read_text(encoding="utf-8") for f in ("runner.py", "merge.py"))      # #5713: the merge gate is in merge.py
+ci = gate.split("def _ci_integrate", 1)[1]
+assert "return _R().mechsync.early_update(_R(), pr, br, log)" in ci and "rc, out, new = _R().mech_update(pr, br, log)" in ci, "#5547: early before the merge card, always before the merge"
+assert src.index("mechsync.early_update(sys.modules[__name__], pr, _br or branch_of(n), log)") < src.index('cloud_review(n, pr, rred')
+assert "Runner: merged main + rebuilt" in gate and "[runner] #840" in gate
 print("ok #840 wired before review and merge")

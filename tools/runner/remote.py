@@ -12,10 +12,12 @@ start needs a TTY (`claude --cloud` refuses piped output), so it runs inside a h
 The herdr server's env has CLAUDE_CODE_OAUTH_TOKEN (inference-only scope -> 403 on cloud);
 it is removed so claude uses the stored claude.ai login.
 State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
-import json, os, re, shutil, subprocess, sys, time
+import json, os, re, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard, model_pins, owner_order
+import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard, model_pins, owner_order, review_cut, severity
+from runner_pause import TRANSIENT_RE
+from claude_path import claude
 import term_adapter as TA
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
@@ -24,7 +26,6 @@ CFG = localcfg.load(HERE)   # #1837: config.toml + the owner's config.local.toml
 HC = CFG.get("hc", "hc")
 BASH = CFG.get("bash", "bash")
 REPO = repos.INFRA   # #792: INFRA (backlog); GAME PRs: repos.GAME. Names live only in config.toml
-CLAUDE = shutil.which("claude") or "claude"
 TOKEN_VAR = "CLAUDE_CODE_OAUTH_TOKEN"
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # same as runner.py: .runs/<n>/where says local|remote
 
@@ -76,7 +77,9 @@ def parse_start(out):
     if "Created cloud session" in out and m:
         return {"ok": True, "session": m[1], "url": m[0], "error": ""}
     lines = [l.strip() for l in out.splitlines() if l.strip()]
-    err = next((l for l in lines if "rror" in l or "fail" in l), lines[-1] if lines else "no output")
+    err = next((line for line in lines if TRANSIENT_RE.search(line)), None)
+    if err is None:
+        err = next((line for line in lines if "rror" in line or "fail" in line), lines[-1] if lines else "no output")
     return {"ok": False, "session": "", "url": "", "error": err}
 
 PERMISSION_MODE = "bypassPermissions"
@@ -105,6 +108,12 @@ def checkout_for(repo, cfg=None, exists=None):
     cfg = CFG if cfg is None else cfg
     exists = exists or os.path.isdir
     infra_dir, game_dir = cfg.get("main_checkout", "."), cfg.get("game_checkout", "")
+    name = repos.extras().get(repo)
+    if name:                                  # #5832: an added project: its own checkout, the INFRA one read-only next to it
+        import projects
+        cwd = repos.project_folder(repo, projects.checkout(name), cfg)
+        if not exists(cwd): return "", None, f"cloud start: no checkout for {repo} (clone it into {cwd})"
+        return cwd, infra_dir, ""
     game = bool(repos.GAME) and repo == repos.GAME
     cwd = game_dir if game else infra_dir
     if not cwd or (game and not exists(cwd)):
@@ -126,14 +135,20 @@ def routed_start(n, task, labels, start=None, both=False, **kw):
     if err: return {"ok": False, "session": "", "url": "", "error": err, "alarm": True}
     return (start or globals()["start"])(n, (sibling_line(repo, sib, cwd) if both else "") + task, cwd, **kw)
 
+# #6034: these commands open a permission card even in bypassPermissions mode, and an unattended session then hangs until the owner taps it (docs/agents/remote.md).
+NO_CARDS = ("No permission cards (#6034): nobody is there to answer a permission card, it hangs this run. Make a fresh output folder for every run (`mktemp -d`) and never delete files to clean up. "
+            "Read a saved tool output (a file under tool-results) only with the Read tool, never with sed or another shell command. "
+            "Never call an environment tool (get_environment, update_environment, create_environment): a missing host, key or setting is a `QUESTION:` comment.")
+
 def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None, take_as=None):
     """#289: start a cloud session in a short-lived herdr terminal and return at once (no 180 s wait for its URL), so a
     watchdog tick can start one. -> {ok, error}. name: window name (default remote-<n>); desk (#306): label role=desk."""
     if not owner_order.is_lane_a_task(task):                     # #5134: lane A commits nothing and its guard refuses `git config`
         task = gitid.prompt_prefix() + task                      # #889: every other cloud session sets the noreply e-mail first
+    task = f"{task}\n{NO_CARDS}"                                  # #6034: last, so cap_prompt keeps it and every head (lane A's mark, the usage reader's first words) stays
     labels = ["--label", "role=desk"] if desk else ["--label", f"issue={n}", "--label", "role=remote"]
     name = name or f"remote-{n}"
-    fixed = [TA.CMD, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), *labels, BASH, "-c", start_command(model, effort), CLAUDE]
+    fixed = [TA.CMD, "run", "--bg", "--outlive-parent", "--no-notify", "--name", name, "--cwd", str(cwd), *labels, BASH, "-c", start_command(model, effort), claude()]
     task = cap_prompt(task, task_budget([*fixed, HC]))           # HC: the real line starts with the hc path; #2570: a long prompt is capped to what is left of the whole command line, never refused
     task = one_line(task.replace('"', "'"))                      # #390: cmd.exe cuts argv at a newline; double quotes break the Windows argv to bash ('file not found')
     try: starts.take(n, take_as or name)                                    # #1259: every issue start counts, a named one too (fix-/resolve-/review-...: #3674); approver-<pr> and test-<n> are logged but NOT counted (#4032); take() skips a desk (n is no issue number)
@@ -170,6 +185,14 @@ def cap_prompt(task, limit):
         size = len(task.encode("utf-8", "replace"))
         if size <= MAX_ARG_BYTES: return task
         limit = len(task) * MAX_ARG_BYTES // size                  # #5686: Hebrew and symbols are 2-3 bytes a char: cap by bytes too
+    if (i := task.rfind(review_cut.ONE_CONTEXT_MARK)) >= 0 and (j := task.find(review_cut.ONE_CONTEXT_END, i)) >= 0:      # #5615: the block (the last one: a delta may quote it) and the severity rubric stay whole
+        j += len(review_cut.ONE_CONTEXT_END)
+        rest, rubric = task[:i] + task[j:], severity.RUBRIC_TEXT
+        keep = "\n" + (rubric + "\n" if rubric in rest else "") + task[i:j]
+        if limit - len(keep) >= MIN_TASK_CHARS:
+            out = cap_prompt(rest.replace(rubric, "").replace(review_cut.ONE_CONTEXT_MARK, "ONE CONTEXT"), limit - len(keep)) + keep
+            size = len(out.encode("utf-8", "replace"))
+            return out if size <= MAX_ARG_BYTES else cap_prompt(task, limit * MAX_ARG_BYTES // size * 9 // 10)
     keep_head, keep_tail, room = limit // 4, limit // 2, limit // 8
     mid = task[keep_head:len(task) - keep_tail]
     marks, used = [], 0
@@ -193,7 +216,7 @@ def read_start(name, run=sh, sleep=None, wait_s=None):
     waited = 0
     while True:
         res = parse_start(run([TA.CMD, "read", name, "--lines", "200"])[1])
-        if res["ok"] or re.search("rror|fail", res["error"]): return res
+        if res["ok"] or TRANSIENT_RE.search(res["error"]) or re.search("rror|fail", res["error"]): return res
         if waited >= (START_WAIT_S if wait_s is None else wait_s): return {**res, "pending": True}
         sleep(START_POLL_S); waited += START_POLL_S         # progress text without error: keep waiting
 
@@ -201,13 +224,20 @@ def start(n, task, cwd, run=sh, name=None, model=None, effort=None, sleep=None, 
     """cwd must be a checkout whose current commit is on GitHub (e.g. the main checkout): the session starts there.
     name (#306): a session that is not an issue's worker (the cloud desks) -> window <name>, label role=desk.
     effort (#713): `--effort <level>`; a start refused because of that flag is tried once more without it (logged); other errors are not retried (#1453)."""
+    base = starts.count(n) if starts.issue_of(n) else 0
     s = launch(n, task, cwd, run, name, model, desk=bool(name), effort=effort, take_as=take_as)
-    if not s["ok"]: return s
+    if not s["ok"]:
+        if not s.get("limit") and TRANSIENT_RE.search(s["error"]):
+            starts.refund(n, base, why="cloud network error")
+        return s
     name = s["name"]
     run([TA.CMD, "wait", name, "--timeout", "180", "--json"])
     res = read_start(name, run, sleep)
     if not res["ok"]:
         starts.unstep(n, take_as or name)                        # #5279: no session was created: the step's brake is not used up
+        if TRANSIENT_RE.search(res["error"]):
+            starts.refund(n, base, why="cloud network error")
+            return res
     if not res["ok"] and effort and "effort" in res["error"].lower():   # #1453: only an effort-flag error; any other error keeps the effort and is reported
         log_line(f"#{n}: cloud start refused with --effort {effort} ({res['error'][:120]}); retrying without it")
         return start(n, task, cwd, run, name if name != f"remote-{n}" else None, model, take_as=take_as)
@@ -216,7 +246,7 @@ def start(n, task, cwd, run=sh, name=None, model=None, effort=None, sleep=None, 
 def send(session, text, run=sh, n=None):
     """n = the issue the session works on (#1259: a message to a session starts the model again: it counts; LimitHit at the limit)."""
     if n is not None: starts.take(n, "send")
-    fixed = [CLAUDE, "-p", "--cloud", session, "--output-format", "json"]
+    fixed = [claude(), "-p", "--cloud", session, "--output-format", "json"]
     text = one_line(cap_prompt(text, task_budget(fixed)).replace('"', "'"))   # #2832: like launch (#390, #2570): one line, capped; a newline cut the argv after the header, so a running worker got a fix round with no points
     rc, out = run([*fixed, text], env=clean_env())
     for line in out.splitlines():
@@ -420,11 +450,22 @@ def belongs(n, head, body, repo=None):
     """#4033: does a PR belong to issue n? Its head is lane/<n> or lane/<n>-<anything>, or its body closes or refs the issue."""
     return bool(re.fullmatch(rf"lane/{n}(-.+)?", head or "")) or fixes(body, n, repo)
 
+def refusal_counts(n, repo, run=sh):
+    """#5832: does a failed read of `repo` matter for issue n? An added project's repo that cannot be read (deleted, renamed, no access) stops only the
+    tasks of that project: False for an issue whose labels were read and do not name it. The other repos, and unreadable labels: True."""
+    name = repos.extras().get(repo)
+    if not name: return True
+    rc, out = rest1(run, "issue", "view", n, "--repo", REPO, "--json", "labels")
+    d = _json(rc, out, None)
+    if not isinstance(d, dict) or not isinstance(d.get("labels"), list): return True
+    return f"project:{name}" in [l.get("name") if isinstance(l, dict) else l for l in d["labels"]]
+
 def open_prs(n, run=sh):
     """#4033: every open PR of issue n (dicts number, headRefName, body) in the repos it may live in; ReadRefused when a read fails."""
     out = []
     for rp in repos.both(REPO):
         rc, txt = rest1(run, "pr", "list", "--repo", rp, "--state", "open", "--limit", "100", "--json", "number,headRefName,body,isCrossRepository")
+        if rc != 0 and not refusal_counts(n, rp, run): continue
         if rc != 0: raise ReadRefused("GitHub read refused: %s" % (txt or "no answer").strip()[:200])
         out += [p for p in _json(rc, txt, []) if not p.pop("isCrossRepository", False) and belongs(n, p.get("headRefName"), p.get("body"), rp)]
     return out
@@ -475,9 +516,9 @@ def _find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName
     lane/<n> in both repos at once = ValueError (which one is the work?). The RESULT line's PR URL names its repo."""
     where = [repo] if repo else repos.both(REPO)
     failed = []
-    def listed(read, default):                    # #2075: rc != 0 = the read failed (not an empty list)
+    def listed(read, default, rp=REPO):                    # #2075: rc != 0 = the read failed (not an empty list)
         rc, out = read()
-        if rc != 0: failed.append(out)
+        if rc != 0: failed.append((rp, out))
         return _json(rc, out, default)
     if merged_since and "mergedAt" not in fields.split(","): fields += ",mergedAt"
     fl = fields + (",createdAt" if since and "createdAt" not in fields.split(",") else "") + ",isCrossRepository"
@@ -488,16 +529,20 @@ def _find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName
         ok = p.get("createdAt", "") >= since
         if "createdAt" not in fields.split(","): p.pop("createdAt", None)
         return ok
-    def no_lane_pr(rp):     # #5417: the `--head` list is part of the open list, which a pass reads once for all issues: complete and no lane/<n> in it = no own read
-        if state != "open" or not ghcache.memo_on(): return False
-        rc, out = rest1(run, "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", "headRefName")
-        prs = _json(rc, out, None) if rc == 0 else None
-        return isinstance(prs, list) and len(prs) < 100 and not any(p.get("headRefName") == f"lane/{n}" for p in prs)
-    hits = [(p, rp) for rp in where if not no_lane_pr(rp) for p in [next((p for p in listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--head", f"lane/{n}", "--state", state, "--json", fl), []) if fresh(p)), None)] if p]
+    def head_list(rp):     # #5417, #5777: the `--head` list is part of the open list, which a pass reads once for all issues: a complete one answers, no own read
+        if state == "open" and ghcache.memo_on():
+            rc, out = rest1(run, "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", ",".join(dict.fromkeys(fl.split(",") + ["headRefName", "isCrossRepository"])))
+            prs = _json(rc, out, None) if rc == 0 else None
+            if isinstance(prs, list) and len(prs) < 100:
+                named = [p for p in prs if p.get("headRefName") == f"lane/{n}"]
+                own = [p for p in named if p.get("isCrossRepository") is False]     # a fork's branch of the same name is not this task's PR
+                if own or not named: return [{k: v for k, v in p.items() if k in fl.split(",")} for p in own]
+        return listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--head", f"lane/{n}", "--state", state, "--json", fl), [], rp)
+    hits = [(p, rp) for rp in where for p in [next((p for p in head_list(rp) if fresh(p)), None)] if p]
     if len(hits) > 1: raise ValueError(f"lane/{n} has a PR in both repos: {', '.join(rp for _, rp in hits)}")
     if hits: return hits[0]
     for rp in where:                                  # #1811: a second PR of a multi-PR issue is lane/<n>-<k>, a name-check redo lane/<n>-redo (#4686); two open = the newest, logged
-        prs = listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", ",".join(dict.fromkeys(fields.split(",") + ["headRefName", "createdAt", "isCrossRepository"]))), [])
+        prs = listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", ",".join(dict.fromkeys(fields.split(",") + ["headRefName", "createdAt", "isCrossRepository"]))), [], rp)
         more = sorted((p for p in prs if re.fullmatch(rf"lane/{n}-(?:\d+|redo\d*)", p.get("headRefName") or "") and fresh({**p, "createdAt": p.get("createdAt", "")})),
                       key=lambda p: p.get("createdAt", ""), reverse=True)
         if more:
@@ -507,7 +552,7 @@ def _find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName
             return p, rp
     if line is None:
         rc, out = rest1(run, "issue", "view", n, "--repo", REPO, "--json", "comments")
-        if rc != 0: failed.append(out)                  # #4301: a refused issue read is a failed read, not 'no RESULT line'
+        if rc != 0: failed.append((REPO, out))           # #4301: a refused issue read is a failed read, not 'no RESULT line'
         line = state_from([c.get("body", "") for c in current_run(_json(rc, out, {}).get("comments", []))], None)["line"]
     rp = num = None
     if (line or "").startswith("RESULT: DONE"):
@@ -524,17 +569,20 @@ def _find_pr_repo(n, run=sh, state="open", line=None, fields="number,headRefName
         def view_read():                          # #4400: a PR number that truly does not exist (HTTP 404 / "no pull requests found") is an ABSENT PR, not a refused read: no retry loop
             rc, out = rest1(run, "pr", "view", num, "--repo", rp, "--json", fl + ("" if "state" in fields.split(",") else ",state"))
             return (0, "{}") if rc != 0 and re.search(r"HTTP 404|Not Found|no pull requests found", out or "") else (rc, out)
-        p = listed(view_read, {})   # #381: a refused view is a failed read, not an absent PR
+        p = listed(view_read, {}, rp)   # #381: a refused view is a failed read, not an absent PR
         if not p.pop("isCrossRepository", False) and p.get("number") and (state == "all" or p.get("state", "").lower() == state) and (p.get("createdAt") is None or fresh(p)):   # #989: an old RESULT line is an earlier run's PR
             if "state" not in fields.split(","): p.pop("state", None)
             return p, rp
     for rp in where:
-        prs = listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", fl + ",body"), [])
+        prs = listed(lambda: rest1(run, "pr", "list", "--repo", rp, "--state", state, "--limit", "100", "--json", fl + ",body"), [], rp)
         p = next((p for p in prs if fixes(p.get("body"), n, rp) and fresh(p)), None)
         if p:
             if "body" not in fields.split(","): p.pop("body", None)
             return p, rp
-    if failed: raise ReadRefused("GitHub read refused: %s" % (failed[0] or "no answer").strip()[:200])   # #2075; #2185: room for the guard's 'retry in N s'
+    if not repo:                                      # #5832: an unreadable added repo counts only for its own project's tasks
+        ok = {rp for rp in {rp for rp, _ in failed} if not refusal_counts(n, rp, run)}
+        failed = [f for f in failed if f[0] not in ok]
+    if failed: raise ReadRefused("GitHub read refused: %s" % (failed[0][1] or "no answer").strip()[:200])   # #2075; #2185: room for the guard's 'retry in N s'
     return None, None
 
 def find_pr(n, run=sh, state="open", line=None, fields="number,headRefName", since=None, repo=None):

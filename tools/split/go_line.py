@@ -3,7 +3,7 @@
   python3 tools/split/deploy_flip.py --check [--game DIR]   prints every precondition and ends with `GO` or `NO-GO: <list>`; changes nothing
 Preconditions (the existing functions of deploy_flip.py, #1372, plus three): mirror lag 0; `tests` green on main in both repos; the last preview
 comparison green for GAME's main; no deploy running; DEPLOY_ENABLED readable in both repos, and the repo role allows write, for the login the flip uses (#5128);
-no open P0 issue in INFRA; no FAIL among the `cutover_watch.py` items of the last 24 h
+no open cutover-blocking P0 issue in INFRA (#6270); no FAIL among the `cutover_watch.py` items of the last 24 h
 (the `merges` item is left out: GAME has no merges before the flip).
 The watchdog step tick() records since when GO / NO-GO holds (.runs/deploy_go.json; `three_repos.py line` shows it) and, when GO has held
 8 h with at least 3 mirrored merges (the owner's proof rule of 4 Dec), asks ONE owner question (Hebrew, one recommended slot) through owner_q.
@@ -11,7 +11,7 @@ No question while NO-GO, never a second one in the same GO period or while one i
 #4984: a NO-GO made only of passing states (deploy_flip.is_wait: tests still running for a new head, a deploy running, a mirror PR in flight,
 one unreadable read) does not reset the GO clock for up to WAIT_MAX_S in a row (no question meanwhile); with merges every ~10 min and tests of
 ~9 min an hourly look almost always saw one, so the 8 h never filled. A real failure, or waiting longer than that, resets it as before."""
-import json, sys, time
+import json, logging, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import guards as G
@@ -20,6 +20,7 @@ STATE = "deploy_go.json"
 GO_HOLD_S, MIN_MERGES, DAY = 8 * 3600, 3, 24 * 3600
 WAIT_MAX_S = 3 * 3600      # #4984: passing states longer than this in a row are a real NO-GO (each has its own shorter alarm: mirror lag 30 min, deploy 35 min)
 WINDOW = "deploy-go"
+CUTOVER_P0_ISSUES = (5314, 6260, 6240)  # #6270: end-to-end canary and live site outage
 
 def state_path(runs=None): return Path(runs or G.runs_dir()) / STATE
 
@@ -37,12 +38,35 @@ def record(go, now, runs=None):
     return st
 
 def open_p0(infra, run):
-    """-> '' or why not (an open P0 issue, or the list is unreadable)."""
+    """-> '' or the open cutover-blocking P0 issues and any read failures."""
     import deploy_flip as F
-    d = F._api(run, f"repos/{infra}/issues?labels=P0&state=open&per_page=100")
-    if d is None: return f"the open P0 issues of {infra} could not be read"
-    n = [str(i.get("number")) for i in d if isinstance(i, dict) and "pull_request" not in i]
-    return ("open P0 issue " + ", ".join("#" + x for x in n)) if n else ""
+    blockers = []
+    read_failures = []
+    for number in CUTOVER_P0_ISSUES:
+        issue = F._api(run, f"repos/{infra}/issues/{number}")
+        if not isinstance(issue, dict) or issue.get("state") not in ("open", "closed") or not isinstance(issue.get("labels"), list):
+            read_failures.append(f"cutover P0 issue #{number} in {infra} could not be read")
+            continue
+        if issue["state"] == "open" and any(label.get("name") == "P0" for label in issue["labels"]):
+            blockers.append(f"#{number}")
+    page = 1
+    while True:
+        issues = F._api(run, f"repos/{infra}/issues?state=open&labels=P0,creator%3Acanary&per_page=100&page={page}")
+        if not isinstance(issues, list) or any(
+            not isinstance(issue, dict) or type(issue.get("number")) is not int for issue in issues
+        ):
+            read_failures.append(f"open canary P0 issues in {infra} could not be read")
+            break
+        for issue in issues:
+            number = f"#{issue['number']}"
+            if "pull_request" not in issue and number not in blockers:
+                blockers.append(number)
+        if len(issues) < 100:
+            break
+        page += 1
+    reasons = ["open P0 issue " + ", ".join(blockers)] if blockers else []
+    return "; ".join(reasons + read_failures)
+
 
 def watch_fails(watch, now):
     """-> '' or why: a FAIL among the cutover_watch items of the last 24 h, except `merges`. `watch(start, now, final)` -> {item: (status, detail)}."""
@@ -51,20 +75,32 @@ def watch_fails(watch, now):
     bad = [f"{i} ({d})" for i, (s, d) in res.items() if s == "FAIL" and i != "merges"]
     return ("cutover watch FAIL: " + ", ".join(bad)) if bad else ""
 
+def precondition_rows(infra, game, lag0, run, watch, now):
+    """Read each precondition once. Rows carry its name, owning issue and current failure detail."""
+    import deploy_flip as F
+    return [
+        ("mirror lag 0", "#854", "" if lag0() else "the mirror is not at lag 0 (#854)"),
+        (f"tests green on main ({infra})", "#1372", F.tests_green(infra, run)),
+        (f"tests green on main ({game})", "#1372", F.tests_green(game, run)),
+        ("last preview comparison green", "#1372", F.preview_green(game, run)),
+        ("no deploy running", "#1372", F.deploy_running(infra, run) or F.deploy_running(game, run)),
+        ("deploy switch readable, and the role allows write, in both repos", "#5128",
+         "; ".join(w for w in (F.switch_access(infra, run), F.switch_access(game, run)) if w)),
+        ("no open cutover-blocking P0 issue", "#6270", open_p0(infra, run)),
+        ("cutover watch, last 24 h", "#1380", watch_fails(watch, now)),
+    ]
+
+def _go_status(rows):
+    bad = [detail for _, _, detail in rows if detail]
+    return not bad, bad
+
 def check(infra, game, lag0, run, watch, now=None):
     """-> (go, [failed preconditions], [printed lines ending with GO | NO-GO: ...]). Pure reads."""
-    import deploy_flip as F
-    now = now or time.time()
-    rows = [("mirror lag 0", "" if lag0() else "the mirror is not at lag 0 (#854)"),
-            (f"tests green on main ({infra})", F.tests_green(infra, run)), (f"tests green on main ({game})", F.tests_green(game, run)),
-            ("last preview comparison green", F.preview_green(game, run)),
-            ("no deploy running", F.deploy_running(infra, run) or F.deploy_running(game, run)),
-            ("deploy switch readable, and the role allows write, in both repos", "; ".join(w for w in (F.switch_access(infra, run), F.switch_access(game, run)) if w)),
-            ("no open P0 issue", open_p0(infra, run)),
-            ("cutover watch, last 24 h", watch_fails(watch, now))]
-    bad = [w for _, w in rows if w]
-    lines = [f"{'ok  ' if not w else 'FAIL'} {n}" + (f": {w}" if w else "") for n, w in rows]
-    return not bad, bad, lines + ["GO" if not bad else "NO-GO: " + "; ".join(bad)]
+    now = time.time() if now is None else now
+    rows = precondition_rows(infra, game, lag0, run, watch, now)
+    go, bad = _go_status(rows)
+    lines = [f"{'ok  ' if not w else 'FAIL'} {n}" + (f": {w}" if w else "") for n, _, w in rows]
+    return go, bad, lines + ["GO" if go else "NO-GO: " + "; ".join(bad)]
 
 def main_check(infra, game, lag0, run, watch, now=None):
     go, _, lines = check(infra, game, lag0, run, watch, now); print("\n".join(lines)); return 0 if go else 1
@@ -83,11 +119,19 @@ def question(now):
     return (f"QUESTION: ההעתקה מתנהלת תקין כבר 8 שעות לפחות (3 מיזוגים או יותר, כל הבדיקות ירוקות), ואפשר לעבור לאתר החדש בכל רגע. מתי להפעיל את המעבר? "
             f"אפשרויות: א) מחר {slot} בשעה 21:00 (מומלץ: הילד ישן, כמה דקות בלבד); ב) מועד אחר שתציין. Recommended: tomorrow {slot} 21:00. (#3364)")
 
-def tick(infra, game, lag0, run, watch, ask, open_q, now=None):
+def tick(infra, game, lag0, run, watch, ask, open_q, now=None, *, alarm=None):
     """Watchdog step. Records GO / NO-GO and asks the ONE owner question (see the module doc). Never raises. -> the state."""
-    now = now or time.time()
+    now = time.time() if now is None else now
     try:
-        go, bad, _ = check(infra, game, lag0, run, watch, now)
+        rows = precondition_rows(infra, game, lag0, run, watch, now)
+        go, bad = _go_status(rows)
+        if alarm is not None:
+            import cutover_stall
+            try:
+                pending_rows = rows if not go and not G.load(now=now)["flipped"] else []
+                cutover_stall.tick(G.runs_dir(), now, pending_rows, alarm)
+            except Exception:
+                logging.getLogger(__name__).exception("Cutover stall check failed")
         import deploy_flip as F
         st = load()
         if not go and st.get("go") and st.get("since") and all(F.is_wait(w) for w in bad):     # #4984: passing states keep the clock

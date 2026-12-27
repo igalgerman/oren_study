@@ -17,6 +17,7 @@ class W:
     def card(self, it): self.cards.append(it); return True
     def push(self, t): self.pushes.append(t); return 1
     def clear(self): self.cleared += 1
+L.IS_PC = True
 w, f = W(), sf()
 # 1. not a login error: nothing
 assert L.on_refusal("no checkout", T0, w.card, w.push, f) is False and not w.cards
@@ -24,6 +25,15 @@ assert L.on_refusal("no checkout", T0, w.card, w.push, f) is False and not w.car
 assert L.on_refusal("Error: login revoked", T0, w.card, w.push, f) is True
 assert len(w.cards) == 1 and len(w.pushes) == 1
 c = w.cards[0]; assert len(c["steps_he"]) <= 3 and c["check"] and any("א" <= ch <= "ת" for ch in c["title_he"]), c
+assert c["steps_he"][0] == "לפתוח טרמינל במחשב"
+assert "3 צעדים" in w.pushes[0]
+L.IS_PC = False
+server = W()
+assert L.on_refusal("Error: login revoked", T0, server.card, server.push, sf())
+command = "ssh -t factory .local/bin/claude auth login"
+assert server.cards[0]["steps_he"] == [command]
+assert command in server.pushes[0] and "לפתוח טרמינל" not in server.pushes[0]
+L.IS_PC = True
 # 3. no repeat within 3 h, again after 3 h
 assert L.on_refusal("Error: login revoked", T0 + 2 * 3600, w.card, w.push, f) is False and len(w.cards) == 1 and len(w.pushes) == 1
 assert L.on_refusal("Error: login revoked", T0 + 3 * 3600 + 1, w.card, w.push, f) is True and len(w.pushes) == 2
@@ -63,7 +73,16 @@ R.RUNS = Path(tempfile.mkdtemp()); L.STATE = R.RUNS / "login_revoked.json"; L.RU
 R.record_refusal(5, "Error: login revoked, run claude login", T0)
 (R.RUNS / "login_revoked.json").write_text(json.dumps({"at": T0, "noted": T0, "probe": T0}))
 assert "login-revoked" in R.refusal_code(T0 + 60), R.refusal_code(T0 + 60)
-L.resume(R.RUNS)
+from unittest.mock import patch
+_refusal_file = R.RUNS / "remote_refused.json"
+_unlink = Path.unlink
+def _check_resume_unlink(path, *args, **kwargs):
+    if path == _refusal_file:
+        assert R.FileLock("remote_refused").info()[0] == os.getpid()
+    return _unlink(path, *args, **kwargs)
+with patch.object(Path, "unlink", _check_resume_unlink):
+    L.resume(R.RUNS)
+assert not _refusal_file.exists()
 assert not R.remote_paused(R.refusal_state(), T0 + 60) and "login" not in R.refusal_code(T0 + 60)
 # 7. #5722 days left per login: one line each, "cannot be read" when unknown, no token in any line or stored file. Fakes only.
 NOW, DAY = 1_800_000_000, 86400

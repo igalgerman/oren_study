@@ -49,7 +49,8 @@ r = subprocess.run([sys.executable, str(SCRIPT), "--nope"], capture_output=True,
 r = subprocess.run([sys.executable, str(SCRIPT), "--check"], capture_output=True, text=True, env=env); assert r.returncode == 0 and "Nothing changed" in r.stdout and not list(Path(env["OREN_HOME"]).rglob("*")), r
 r = subprocess.run([sys.executable, str(HERE / "d1_meter.py")], capture_output=True, text=True, env=env); assert r.returncode == 1 and "no token" in r.stdout
 # registry: secret + owner-only (script_gate never auto-runs it) and a seed card with at most 3 Hebrew steps
-reg = json.loads((HERE / "owner_scripts" / "registry.json").read_text())["scripts"]; e = [x for x in reg if x["id"] == "2635"][0]
+import sys as _sys; _sys.path.insert(0, str(HERE / "owner_scripts")); from _registry import load as _load_registry   # #5281: one file per script
+reg = _load_registry(HERE / "owner_scripts" / "registry"); e = [x for x in reg if x["id"] == "2635"][0]
 assert e["file"] == SCRIPT.name and e["secret"] is True and e["kind"] == "owner-only" and e["reason"] == "secret" and e["status"] in ("pending", "done", "blocked", "retired")
 seed = [x for x in json.loads((HERE / "runner" / "owner_todo_seed.json").read_text()) if x.get("issue") == 2635][0]
 assert 1 <= len(seed["steps_he"]) <= 3 and seed["check"] == "cf-read-token" and all(re.search(r"[א-ת]", s) for s in seed["steps_he"])

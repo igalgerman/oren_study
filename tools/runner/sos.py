@@ -18,7 +18,7 @@ STALL_MIN, REPEAT_MIN, SAME_N, KILL_GAP_MIN, KILL_GRACE_MIN, KEEP = 30, 10, 3, 3
 DRAIN_ALARM_S = 300        # #2878: a queued pick that waited this long behind a poller drain is an alarm (the poller itself retires after lanes.DRAIN_MAX_S; an older poller cannot)
 
 # result texts of a lanes run (runner.py `done`) that mean the worker session never started
-START_FAILED = ("WAITING: cloud start refused", "BLOCKED: lanes error", "BLOCKED: runner error")
+START_FAILED = ("WAITING: cloud start refused", "WAITING: cloud start network error", "BLOCKED: lanes error", "BLOCKED: runner error")
 
 def start_failed(res):
     """-> True when a lanes run result says its start failed (a refused cloud start, a crashed lane, or any 'start failed')."""
@@ -138,8 +138,9 @@ def _cause(io, st, now, acts, why):
     except Exception: pass
     return "lane_freed" if "lane runs" in why else "no_ready_work"
 
-RETIRED_MAX = 3      # #5758: with this many retired pollers still running their old runs, the working one is not asked to go: its replacement finds no free window name
-                     # (runner.POLLER_NAMES has 5) and nothing starts (24 Dec: 10 min, 8 picks waiting), and each poller holds 250-770 MB
+RETIRED_MAX = 2      # #5758, #5847: with this many retired pollers still running their old runs, the working one is not asked to go: each poller holds 250-1100 MB, and with
+                     # many of them its replacement finds no free window name (runner.POLLER_NAMES has 5) and nothing starts (24 Dec: 10 min, 8 picks waiting)
+RESTART_GAP_S = 3600 # #5847, #5692: at most one restart request an hour, whichever poller it is for and whatever asks (every code change would retire one more poller)
 
 def poller_step(now, io, st):
     """A poller older than the code on disk: a busy one is asked to exit when its lanes finish, an idle one is killed; once per process. st is changed. -> what was done."""
@@ -147,12 +148,16 @@ def poller_step(now, io, st):
     if stale(io.poller, io.code):
         pid, busy = io.poller[0], (io.poller[2] if len(io.poller) > 2 else 0)
         errs = err_streak(io.starts, now)             # #2753: old code + the same start error twice: no waiting for a gap, ask again now
-        if busy and getattr(io, "retired", 0) >= RETIRED_MAX:      # asked on a later check, when an old one has ended
+        due = busy and (st.get("restart_pid") != pid or (errs and st.get("err_restart_at") != io.starts[-1].get("at")))
+        many = getattr(io, "retired", 0) >= RETIRED_MAX
+        soon = now - st.get("asked_at", -1e18) < RESTART_GAP_S      # #5847, #5692: also for the poller asked before (the start error path)
+        if due and (many or soon):      # asked on a later check: when an old one has ended / the gap is over
             if st.get("restart_held") != pid:
                 st["restart_held"] = pid
-                io.log(f"sos: lanes poller (pid {pid}) is older than the runner code on disk, but {io.retired} retired pollers still run; it keeps taking picks and is asked to exit when fewer than {RETIRED_MAX} are left (#5758)")
+                why = f"{io.retired} retired pollers still run" if many else f"the last restart request is under {RESTART_GAP_S // 60} min old (#5847)"
+                io.log(f"sos: lanes poller (pid {pid}) is older than the runner code on disk, but {why}; it keeps taking picks and is asked to exit when fewer than {RETIRED_MAX} are left and {RESTART_GAP_S // 60} min have passed (#5758)")
         elif busy:                                    # live lane threads: never kill them; the poller exits by itself once they finish
-            if st.get("restart_pid") != pid or (errs and st.get("err_restart_at") != io.starts[-1].get("at")):
+            if due:
                 if errs:
                     st["err_restart_at"] = io.starts[-1].get("at")
                     io.log(f"sos: lanes poller (pid {pid}) runs old code and the same start error came twice within 15 min; asking it to restart again (#2753)")

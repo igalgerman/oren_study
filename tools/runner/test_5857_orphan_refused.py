@@ -9,7 +9,7 @@ import runner as R, watchdog as W, ghcache, lanes, remote
 NOW = time.time(); ISSUES = (601, 602, 603, 604)
 iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(NOW - 86400))
 issues = [{"number": n, "labels": [{"name": "in-progress"}], "title": "t", "createdAt": iso, "comments": [], "body": ""} for n in ISSUES]
-ghcache.load = lambda *a, **k: {"open": issues, "open_complete": True}
+ghcache.load = ghcache.view = lambda *a, **k: {"open": issues, "open_complete": True}
 for n in ISSUES: (R.RUNS / str(n)).mkdir(parents=True, exist_ok=True); (R.RUNS / str(n) / "where").write_text("remote")
 seen_f = R.RUNS / "orphans_seen.json"
 queued, passes, live = [], [], []

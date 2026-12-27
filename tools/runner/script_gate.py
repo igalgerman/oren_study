@@ -9,11 +9,11 @@ shown to the approver as a hint, and such a script is judged from its source BEF
 #4119: registry kind `pc-setting` (pc_setting.py) is the ONE class that may be looser: three reviewed scripts pinned by file hash (a local runner config key or our own Windows task), and only while main's CLAUDE.md carries the #4119 wording; the approver gets a stricter, class prompt.
 Audit: <home>/script_gate.jsonl, one JSON line per decision/run: who, script, head (sha256), verdict, time. No script output is logged (it may hold values)."""
 import atomic_io as AW
-import model_pins
-import hashlib, json, os, re, shutil, subprocess, sys, time
+import hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); import pc_setting as PC
+sys.path.insert(0, str(HERE.parent / "owner_scripts")); import _registry   # #5281
 ROOT = HERE.parent.parent
 OUT_MAX = 4000
 NW = 0x08000000 if os.name == "nt" else 0      # no console window (#284), same as runner.no_window()
@@ -40,11 +40,11 @@ def sha(path): return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 def _text(path): return Path(path).read_text(encoding="utf-8", errors="replace")
 
 def registry_never(script):
-    """#3220: '' or 'never: ...' from the registry entry (tools/owner_scripts/registry.json): kind owner-only = only the owner runs it. One list, the registry.
+    """#3220: '' or 'never: ...' from the registry entry (tools/owner_scripts/registry/<id>.json): kind owner-only = only the owner runs it. One list, the registry.
     #3366: a registered file may be a path relative to the registry folder (../split/owner_archive_old_repo.py); the registry next to the script is tried first."""
     script = Path(script).resolve()
     for regf in (script.parent / "registry.json", HERE.parent / "owner_scripts" / "registry.json"):
-        try: reg = json.loads(regf.read_text(encoding="utf-8"))["scripts"]
+        try: reg = _registry.load(regf)
         except (OSError, ValueError, KeyError): continue
         for e in reg:
             if e.get("file") and (regf.parent / e["file"]).resolve() == script and e.get("kind", "agent") == "owner-only":
@@ -53,7 +53,7 @@ def registry_never(script):
 
 def registry_entry(script):
     """#4119: the registry.json entry (next to the script) of this file, or {}."""
-    try: reg = json.loads((Path(script).parent / "registry.json").read_text(encoding="utf-8"))["scripts"]
+    try: reg = _registry.load(Path(script).parent / "registry.json")
     except (OSError, ValueError, KeyError): return {}
     return next((e for e in reg if e.get("file") == Path(script).name), {})
 
@@ -142,12 +142,11 @@ def prompt_for(script, head, chk, code, args):
                          stops="\n".join(f"- {why}" for why, _ in STOPS), flags="; ".join(flagged(script)) or "none")
 
 def claude_approver(prompt):
-    """A fresh, tool-less Opus medium session (read-only by construction). Raises on failure (-> unsure -> owner card)."""
-    import usage_entities as UE; UE.log_start("script-gate-approver", "opus")   # #1482
-    p = subprocess.run(model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", "opus", "--effort", "medium", "--no-session-persistence", "--tools", ""]),
-                       input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, cwd=str(ROOT), creationflags=NW)
-    if p.returncode != 0: raise OSError("approver failed: " + (p.stderr or "")[:200])
-    return p.stdout
+    """A fresh, tool-less Opus medium session (read-only by construction), or the harness of the owner's `approver` row (#6180). Raises when there is no whole answer (-> unsure -> owner card)."""
+    import model_call
+    a = model_call.ask(prompt, step="approver", entity="script-gate-approver", model="opus", effort="medium", private=False, flags=("--tools", ""), cwd=ROOT)
+    if not a.ok: raise OSError("approver failed: " + a.why[:200])
+    return a.text
 
 def verdict_of(text):
     """-> ('APPROVE'|'DENY', reason). Anything not exactly one clear verdict line is DENY (unsure)."""
@@ -182,7 +181,7 @@ def _add_card(title, reason, script):
     try:
         steps = _owner_run().paste_step(script, admin=bool(ADMIN.search(reason)))     # #3972: ONE ready command, never manual steps
         p = subprocess.run([sys.executable, str(HERE / "owner_todo.py"), "add", "--project", "infra", "--title", f"{title} [needs you]: {reason}"[:200],
-                            "--steps", steps, "--check", _script_check(Path(script).name)],   # #4083 #4091: the same done check as owner_action's card of this script (its registry `done_check`, else its done record), so one script is one card
+                            "--steps", steps, "--check", _script_check(Path(script).name), "--gate-refused"],   # #4083 #4091: the same done check as owner_action's card of this script (its registry `done_check`, else its done record), so one script is one card
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, cwd=str(ROOT), creationflags=NW)
         return (True, "") if p.returncode == 0 else (False, f"owner_todo add exited {p.returncode}")
     except Exception as e: return False, f"owner_todo add failed ({type(e).__name__})"

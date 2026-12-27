@@ -16,7 +16,7 @@ JOBS = ("archive", "digest", "health", "review", "weekly")
 
 class Server:
     def __init__(self):
-        self.root = Path(tempfile.mkdtemp(prefix="server-")); self.users = {"factory": {"factory"}}; self.sudo = ""; self.claude = True
+        self.root = Path(tempfile.mkdtemp(prefix="server-")); self.users = {"factory": {"factory"}}; self.sudo = ""; self.user_sudo = {}; self.claude = True
         self.changes, self.owner, self.enabled = [], {}, set()
     def p(self, path): return self.root / str(path).lstrip("/")
     def put(self, path, text, mode=0o644):
@@ -26,7 +26,7 @@ class Server:
     def run(self, argv):
         line = " ".join(argv)
         if argv[:2] == ["id", "-nG"]: return (0, " ".join(sorted(self.users[argv[2]]))) if argv[2] in self.users else (1, "no such user")
-        if argv[:2] == ["sudo", "-n"]: return 0, self.sudo
+        if argv[:4] == ["sudo", "-n", "-l", "-U"]: return 0, self.sudo if argv[4] == "factory" else self.user_sudo.get(argv[4], "")
         if argv[0] == "useradd": self.users[argv[-1]] = {argv[-1]}; self.changes.append(line); return 0, ""
         if argv[0] == "install":      # install -d -o U -g U -m MODE path
             p = self.p(argv[-1]); p.mkdir(parents=True, exist_ok=True); p.chmod(int(argv[-2], 8)); self.owner[argv[-1]] = argv[3]; self.changes.append(line); return 0, ""
@@ -38,6 +38,14 @@ class Server:
         if argv[:2] == ["systemctl", "daemon-reload"]: return 0, ""
         if argv[:2] == ["systemctl", "is-enabled"]: return (0, "enabled") if argv[2] in self.enabled else (1, "disabled")
         if argv[:3] == ["systemctl", "enable", "--now"]: self.enabled.add(argv[3]); self.changes.append(line); return 0, ""
+        if argv == ["systemctl", "reset-failed", "play-data-saves-copy.service"]:
+            self.changes.append(line)
+            return 0, ""
+        if argv == ["systemctl", "start", "play-data-saves-copy.service"]:
+            if self.changes[-1] != "systemctl reset-failed play-data-saves-copy.service":
+                return 1, "start limit hit"
+            self.changes.append(line)
+            return 0, ""
         raise AssertionError(f"unknown command: {line}")
     def setup(self, *args, code=0):
         out = io.StringIO()
@@ -71,9 +79,46 @@ assert "nothing to change" in s.setup() and (s.files(), s.changes) == before
 # 4. every way the factory user could read it: refused, nothing changed
 for spoil, word in ((lambda s: s.users.__setitem__("factory", {"factory", U}), "group"),
                     (lambda s: setattr(s, "sudo", "(ALL) NOPASSWD: ALL"), "sudo"),
-                    (lambda s: s.users.__setitem__("factory", {"factory", "root"}), "group")):
+                    (lambda s: s.users.__setitem__("factory", {"factory", "root"}), "group"),
+                    (lambda s: s.users.__setitem__("factory", {"factory", "docker"}), "docker"),      # #5260: both give root
+                    (lambda s: s.users.__setitem__("factory", {"factory", "lxd"}), "lxd")):
     s = Server(); spoil(s); out = s.setup(code=1)
     assert "FAILED" in out and word in out and s.changes == [] and s.files() == {}, out
+# #5260: the Codex rule (codex.md: start programs as the Codex user only) is fine; anything wider, or a Codex user that could read the data itself, is not
+TOP = "Matching Defaults entries for factory on box:\n    env_reset\n\nUser factory may run the following commands on box:\n"
+RULE = "    (codex) NOPASSWD: ALL\n"
+def codex(sudo, groups=("codex",), codex_sudo=""):
+    s = Server(); s.users["codex"] = set(groups); s.sudo, s.user_sudo["codex"] = TOP + sudo, codex_sudo; return s
+
+def agy(sudo, groups=("agy",), agy_sudo=""):
+    s = codex(sudo)
+    s.users["agy"] = set(groups)
+    s.user_sudo["agy"] = agy_sudo
+    return s
+
+AGY_RULE = "    (agy) NOPASSWD: ALL\n"
+for rules in (RULE + AGY_RULE, AGY_RULE, RULE, ""):
+    s = agy(rules)
+    out = s.setup(code=1)
+    assert U in s.users and "FAILED" not in out, out  # exit 1 = the owner's key is still missing
+for bad in (codex(RULE + "    (root) NOPASSWD: ALL\n"), codex("    (codex) NOPASSWD: ALL, (root) ALL\n"), codex("    (codex) NOPASSWD: ALL,\n        (root) ALL\n"), codex("    (codex, root) NOPASSWD: ALL\n"),
+            codex("    (codex : root) NOPASSWD: ALL\n"), codex("    (ALL) NOPASSWD: ALL\n"), codex(RULE, ("codex", "docker")), codex(RULE, ("codex", U)), codex(RULE, codex_sudo="    (ALL) NOPASSWD: ALL\n"),
+            codex(RULE, codex_sudo=RULE)):
+    out = bad.setup(code=1); assert "FAILED" in out and bad.changes == [] and bad.files() == {}, (bad.sudo, bad.user_sudo, out)
+
+for rule in ("(root) NOPASSWD: ALL", "(ALL) NOPASSWD: ALL", "(agy, root) NOPASSWD: ALL",
+             "(agy : root) NOPASSWD: ALL", "(agy) NOPASSWD: ALL, (root) ALL"):
+    s = agy(RULE + f"    {rule}\n")
+    out = s.setup(code=1)
+    assert "FAILED factory" in out and rule in out and s.changes == [] and s.files() == {}, out
+for group in (U, "root", "disk", "docker", "lxd"):
+    s = agy(RULE + AGY_RULE, groups=("agy", group))
+    out = s.setup(code=1)
+    assert f"FAILED agy is in the group {group}" in out and s.changes == [] and s.files() == {}, out
+for rule in ("(root) NOPASSWD: ALL", "(codex) NOPASSWD: ALL", "(agy) NOPASSWD: ALL"):
+    s = agy(RULE + AGY_RULE, agy_sudo=f"    {rule}\n")
+    out = s.setup(code=1)
+    assert "FAILED agy" in out and rule in out and s.changes == [] and s.files() == {}, out
 s = Server(); out = io.StringIO()
 with contextlib.redirect_stdout(out): assert D.main(["--factory", U], run=s.run, root=s.root, euid=0, url="x") == 1
 assert s.changes == []
@@ -115,9 +160,48 @@ def boom(*a, **k): raise OSError(SECRET)
 out = io.StringIO()
 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out): assert J.main(["archive"], run=boom, now=1_800_000_000.0) == 1
 assert "OSError" in out.getvalue() and "Zorblat" not in out.getvalue(), out.getvalue()
-# 9. the days: the archive and the digest take yesterday, the review takes today
+# 9. the days: the archive and the digest take yesterday, the review takes the day of its 23:30 slot, also when it runs late (#5260)
 del calls[:]; job("archive"); job("digest"); job("review")
 import time
 today, yday = (time.strftime("%Y-%m-%d", time.localtime(1_800_000_000.0 - d)) for d in (0, 86400))
-assert calls[0][0][-2:] == ["day", yday] and calls[1][0][-2:] == ["day", yday] and today in calls[2][1], calls
+assert calls[0][0][-2:] == ["day", yday] and calls[1][0][-2:] == ["day", yday] and calls[2][0][-2:] == ["report", yday], calls
+import game_retro
+slot = game_retro.slot_ts(1_800_000_000.0); assert J.command("review", slot + 5)[0][-1] == yday and J.command("review", slot + 9 * 3600)[0][-1] == yday and J.command("review", slot + 9 * 3600)[2] == game_retro.drop_name(yday), "on time and nine hours late: the same day"
+# 10. #6180: the two reviews print their report through the one model call: the prompt of that day, exit 1 and no report when there is no whole answer
+import claude_call as CC, claude_fake as CF, game_retro as G, game_health_weekly as W
+for mod, args, say in ((G, ["report", today], today), (W, ["report", "2027-W03", today], "Week 2027-W03")):
+    for fake, rc in ((CF.Fake("the report"), 0), (CF.Fake("half a rep", stop_reason="max_tokens"), 1)):
+        CC.RUN = fake; out = io.StringIO()
+        with contextlib.redirect_stdout(out): got = mod.main(args)
+        assert got == rc and (out.getvalue() == "the report\n") == (rc == 0) and "half" not in out.getvalue() and say in fake.calls[0][1]["input"], (mod.__name__, got, out.getvalue())
+    with contextlib.redirect_stderr(io.StringIO()): assert mod.main([]) == mod.main(["report", "--x"]) == 2, "anything else is refused"
+CC.RUN = None
 print("ok jobs")
+
+# #6165: the daily saves service runs the backup directly as the private user.
+s = Server()
+s.setup(code=1)
+assert "play-data-saves-copy.timer" in s.enabled
+service = s.p("/etc/systemd/system/play-data-saves-copy.service").read_text()
+assert "User=play-data\n" in service and "UMask=0077\n" in service
+assert "ExecStart=/usr/bin/python3 -B /home/play-data/code/tools/saves_copy.py\n" in service
+assert "EnvironmentFile=" not in service
+assert all(line in service.splitlines() for line in ("Restart=on-failure", "RestartSec=45s",
+                                                     "StartLimitIntervalSec=15min", "StartLimitBurst=3"))
+timer = s.p("/etc/systemd/system/play-data-saves-copy.timer").read_text()
+assert "OnCalendar=*-*-* 06:40 Asia/Jerusalem\nPersistent=true\nOnBootSec=2min" in timer
+print("ok: daily saves timer")
+
+# The card's single command invokes the established hidden-prompt installer as
+# play-data, then starts the backup. Its dry run invokes neither.
+prompts = []
+args = ["--factory", "factory", "--saves-copy"]
+opts = dict(run=s.run, root=s.root, euid=0, url="https://example.invalid/o/r.git",
+            interactive=lambda argv: prompts.append(argv) or 0)
+with contextlib.redirect_stdout(io.StringIO()):
+    assert D.main([*args, "--check"], **opts) == 0
+    assert not prompts and "systemctl start play-data-saves-copy.service" not in s.changes
+    assert D.main(args, **opts) == 0
+assert len(prompts) == 1 and prompts[0][:4] == ["runuser", "-u", "play-data", "--"]
+assert f"OREN_HOME={D.PRIVATE}" in prompts[0] and prompts[0][-1].endswith("2635_cf_read_token.py")
+assert s.changes[-1] == "systemctl start play-data-saves-copy.service"

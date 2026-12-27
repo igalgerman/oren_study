@@ -2,7 +2,7 @@
 this module (1) makes ONE owner to-do card + ONE push for it, none again within 3 h, (2) probes the login every 5 min and ends the pause at the
 first success, (3) gives the stall alarms the cause (`login-revoked`, runner.refusal_code). State: .runs/login_revoked.json {at, noted, probe}.
 #5722: the days left of each tool login (Claude, GitHub, Drive) on this machine, read once an hour; 7 days or less = ONE owner to-do item for the
-daily round, no push. Only expiry times are read and kept, never a token. `python3 tools/runner/login_watch.py` prints one line per login.
+daily reminder, no push. Only expiry times are read and kept, never a token. `python3 tools/runner/login_watch.py` prints one line per login.
 State: .runs/login_days.json {read_at, tools: {name: {ok, expiry, told}}}."""
 import json, math, os, re, subprocess, sys, time
 from datetime import datetime
@@ -10,6 +10,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 STATE = RUNS / "login_revoked.json"
+IS_PC = os.name == "nt"
 NOTE_S = 3 * 3600
 PROBE_S = 300
 DAYS_STATE = RUNS / "login_days.json"
@@ -46,6 +47,8 @@ CARD = {"title_he": "להתחבר מחדש ל-Claude (ההתחברות לענן 
         "steps_he": ["לפתוח טרמינל במחשב", "להריץ: claude auth login", "להשלים את ההתחברות בדפדפן"],
         "check": "cloud-login"}
 
+SERVER_LOGIN = "ssh -t factory .local/bin/claude auth login"
+
 def on_refusal(error, now, card, push, f=None):
     """A refused cloud start: a login error opens the pause record; ONE card + ONE push, none again within 3 h. -> True when announced."""
     if not is_login_error(error): return False
@@ -54,16 +57,22 @@ def on_refusal(error, now, card, push, f=None):
     if due: st["noted"] = now
     _write(st, f)
     if not due: return False
-    try: card(dict(CARD))
+    item = dict(CARD)
+    if IS_PC:
+        instructions = "מחכה לך כרטיס עם 3 צעדים; ההמשך יתחיל לבד תוך 5 דקות מההתחברות."
+    else:
+        item["steps_he"] = [SERVER_LOGIN]
+        instructions = f"ההמשך יתחיל לבד תוך 5 דקות מההתחברות. פקודת ההתחברות לשרת:\n{SERVER_LOGIN}"
+    try: card(item)
     except Exception: pass
-    try: push("הענן לא עובד: ההתחברות ל-Claude בוטלה. מחכה לך כרטיס עם 3 צעדים; ההמשך יתחיל לבד תוך 5 דקות מההתחברות.")
+    try: push(f"הענן לא עובד: ההתחברות ל-Claude בוטלה. {instructions}")
     except Exception: pass
     return True
 
 def default_check():
     """The cheap login check: `claude auth status` (no model call, no session)."""
     import remote
-    rc, out = remote.sh([remote.CLAUDE, "auth", "status"], env=remote.clean_env())
+    rc, out = remote.sh([remote.claude(), "auth", "status"], env=remote.clean_env())
     try:
         d = json.loads(out)
         if isinstance(d, dict) and "loggedIn" in d: return rc == 0 and d["loggedIn"] is True   # exit 0 with loggedIn false is NOT logged in
@@ -88,8 +97,10 @@ def probe(now, check, clear, f=None):
 def resume(runs=None):
     """End the pause now: drop the refusal record so cloud starts resume on the next pass."""
     runs = Path(runs or RUNS)
-    try: (runs / "remote_refused.json").unlink()
-    except OSError: pass
+    from runner import FileLock
+    with FileLock("remote_refused", wait=True, runs=runs):
+        try: (runs / "remote_refused.json").unlink()
+        except OSError: pass
     f = runs / "login_revoked.json"; _write(_kept(_read(f)), f)
 
 def default_card(item):
@@ -98,7 +109,7 @@ def default_card(item):
     c = CM.conf()
     if not c: return False
     repo = OT.repo_of("infra")
-    it = OT.build("infra", repo, 2749, item["title_he"], item["steps_he"], item["check"], "step", "cloud-login-revoked")
+    it = OT.build("infra", repo, 2749, item["title_he"], item["steps_he"], item["check"], "step", "cloud-login-revoked", keep="account-click")
     return OT.add(c, it, OT.Ctx()) in ("added", "exists")
 
 # ---------- #5722: days left per login. Each reader -> (the login was read, expiry epoch or None = it cannot be told) ----------
@@ -157,12 +168,12 @@ def days_item(tool, expiry):
             "check": f"login-days:{tool}", "slug": f"login-days-{tool.lower()}-{date}"}
 
 def days_card(item):
-    """The ONE owner to-do item (#895); no push: the daily round carries it (owner_todo.pings_at_once). -> True when it is on the list."""
+    """The ONE owner to-do item (#895); no push: the daily reminder carries it (owner_todo.pings_at_once). -> True when it is on the list."""
     import owner_todo as OT, console_mirror as CM
     c = CM.conf()
     if not c: return False
     it = OT.build("infra", OT.repo_of("infra"), 5722, item["title_he"], item["steps_he"], item["check"], "step", item["slug"],
-                  why="ההתחברות עומדת לפוג והעבודה תיעצר", why_you="רק אתה יכול להתחבר לחשבון שלך")
+                  why="ההתחברות עומדת לפוג והעבודה תיעצר", why_you="רק אתה יכול להתחבר לחשבון שלך", keep="account-click")
     return OT.add(c, it, OT.Ctx()) in ("added", "exists", "done")
 
 def days_tick(now, read=read_expiries, card=days_card, f=None, log=print):

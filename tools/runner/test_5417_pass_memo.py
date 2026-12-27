@@ -95,13 +95,13 @@ def gh(cmd):
     if "/issues/" in path: return 0, "[]" if "comments" in path else "{}"
     rows = [r for r in OPEN if "head=" not in path or path.split("head=")[1].split("&")[0].endswith(r["head"]["ref"].replace("/", "%2F"))]
     return 0, json.dumps(rows)
-def pr(num, ref): return {"number": num, "state": "open", "head": {"ref": ref}, "body": ""}
+def pr(num, ref): return {"number": num, "state": "open", "head": {"ref": ref, "repo": {"full_name": R.REPO}}, "base": {"repo": {"full_name": R.REPO}}, "body": ""}
 def heads(): return [p for p in READS if "head=" in p]
 def find(k): return R.remote.find_pr_repo(k, gh, line="", repo=R.REPO)[0]
 def a_pass():
     OPEN[:] = [pr(1, "lane/7")]
     assert find(8) is None and find(9) is None and not heads(), f"no per-issue read: {heads()}"
-    assert find(7)["number"] == 1 and len(heads()) == 1, "an issue with a lane PR is read as before"
+    assert find(7)["number"] == 1 and not heads(), "#5777: an issue with a lane PR is found in the complete open list, no own read"
     OPEN[:] = [pr(100 + i, f"x/{i}") for i in range(100)] + [pr(1, "lane/7")]; READS.clear()
     find(8); assert len(heads()) == 1, "a full list may be cut: ask by branch"
     return 0

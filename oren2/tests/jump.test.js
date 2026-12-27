@@ -20,6 +20,45 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  await L.shot(p,{path:L.SHOTDIR+`/jump-${tag}-start.png`});
  ok('the meadow: a canvas, a rule line with nikud, no timer / score / lives',await p.evaluate(()=>/[ְ-ׇ]/.test(document.querySelector('.jw-rule').textContent)&&!!document.querySelector('.jw-cv')&&!document.querySelector('.jw .tm,.jw .sc,.jw .lives')&&!!window.__jump));
  ok('phone controls: two walk buttons and one jump button',await p.evaluate(()=>document.querySelectorAll('.jw-pad button').length===3&&!!document.querySelector('.jw-l')&&!!document.querySelector('.jw-r')&&!!document.querySelector('.jw-j')));
+ const jumpBlur=await p.evaluate(()=>{
+   const J=window.__jump;
+   const originalX=J.hero.x;
+   const results=[];
+   for(const source of ['keyboard','pointer']){
+     J.put(80);
+     const input=down=>{
+       if(source==='keyboard')document.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{key:'ArrowRight',bubbles:true,cancelable:true}));
+       else document.querySelector('.jw-r').dispatchEvent(new PointerEvent(down?'pointerdown':'pointerup',{cancelable:true}));
+     };
+     input(true);J.tick(16);
+     window.dispatchEvent(new Event('blur'));
+     const atBlur=J.hero.x;
+     J.tick(16);
+     const stopped=J.hero.x;
+     input(true);J.tick(16);input(false);
+     results.push({source,atBlur,stopped,resumed:J.hero.x});
+   }
+   J.put(originalX);
+   return results;
+ });
+ for(const {source,atBlur,stopped,resumed} of jumpBlur){
+   ok('#6136 jump world: blur releases the '+source+' arrow and a new press walks again',
+     atBlur>80&&stopped===atBlur&&resumed>stopped);
+ }
+ // Reopen through the arcade path and record window listeners across a real back navigation.
+ ok('#6136 jump world: leaving removes its window blur listener',await p.evaluate(()=>{
+   const blur=new Set(),add=window.addEventListener,remove=window.removeEventListener;
+   window.addEventListener=function(type,fn,...args){if(type==='blur')blur.add(fn);return add.call(this,type,fn,...args);};
+   window.removeEventListener=function(type,fn,...args){if(type==='blur')blur.delete(fn);return remove.call(this,type,fn,...args);};
+   try{
+     window.TAL_jump(()=>window.TAL_arcade());
+     document.querySelector('#btnBack').click();
+     return blur.size===0;
+   }finally{
+     window.addEventListener=add;window.removeEventListener=remove;
+     window.TAL_jump();
+   }
+ }));
  const T=(ms)=>p.evaluate(ms=>{for(let i=0;i<ms/16;i++)window.__jump.tick(16);},ms);
  /* keyboard walk + jump */
  const x0=await p.evaluate(()=>window.__jump.hero.x);await p.keyboard.down('ArrowRight');await sleep(300);await p.keyboard.up('ArrowRight');
