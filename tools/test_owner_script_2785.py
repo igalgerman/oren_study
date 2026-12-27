@@ -7,7 +7,8 @@ SCRIPT = HERE / "owner_scripts" / "2785_fam_switch.py"
 s = importlib.util.spec_from_file_location("o2785", SCRIPT); S = importlib.util.module_from_spec(s); s.loader.exec_module(S)
 
 ROOT = HERE.parent
-MIGRATIONS = sorted((ROOT / "oren2" / "cf" / "migrations").glob("*.sql"))
+MIGRATIONS = sorted((ROOT / "oren2" / "cf" / "migrations").glob("*.sql"))   # game-tree-ok: empty with no game tree, then the test is skipped
+if not MIGRATIONS: print("skip: no game tree"); sys.exit(0)
 NOW = 1_800_000_000          # seconds
 DAY = 86_400_000             # ms
 MS = NOW * 1000

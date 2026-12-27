@@ -11,7 +11,8 @@ function d1() { const { DatabaseSync } = require('node:sqlite'), db = new Databa
     return { bind: (...b) => stmt(sql, b), all: async () => all(), run: async () => all(), now: all, first: async c => { const r = all().results[0]; return r ? (c ? r[c] : r) : null; } }; };
   return { raw: db, prepare: s => stmt(s, []), exec: async s => { db.exec(s); return {}; }, batch: async l => { db.exec('BEGIN'); try { const r = l.map(s => s.now()); db.exec('COMMIT'); return r; } catch (e) { db.exec('ROLLBACK'); throw e; } } }; }
 const kv = () => { const m = new Map(); return { get: async k => m.has(k) ? m.get(k) : null, put: async (k, v) => { m.set(k, v); }, delete: async k => { m.delete(k); }, list: async (o = {}) => ({ keys: [...m.keys()].filter(k => k.startsWith(o.prefix || '')).map(name => ({ name })), list_complete: true }) }; };
-const MP3 = fs.readFileSync(path.join(ROOT, 'oren2/cf/public/sfx/right.mp3'));
+if (!fs.existsSync(path.join(ROOT, 'oren2'))) { console.log('skip: no game tree'); process.exit(0); }      // game-tree-ok: the guard itself
+const MP3 = fs.readFileSync(path.join(ROOT, 'oren2/cf/public/sfx/right.mp3'));      // game-tree-ok: guarded above, skipped with no game tree
 let mode = 'ok', calls = [], ttsCalls = 0; const realFetch = globalThis.fetch, wait = ms => new Promise(r => setTimeout(r, ms));
 async function until(f, what, ms = 6000) { const t = Date.now(); for (;;) { if (await f()) return; if (Date.now() - t > ms) throw new Error('waited in vain: ' + what); await wait(40); } }
 async function cloudflare(worker, env) {
@@ -33,9 +34,9 @@ const sv = (n, x = {}) => JSON.stringify({ v: 4, n, gems: n, ft: { gems: n }, se
 const tests = []; const t = (n, f) => tests.push([n, f]);
 
 (async () => {
-  let file = process.env.WORKER; if (!file) { file = path.join(TMP, '_worker.mjs'); execFileSync('python3', ['cf/tools/make_worker.py'], { cwd: path.join(ROOT, 'oren2'), env: { ...process.env, WORKER_OUT: file }, stdio: ['ignore', 'ignore', 'inherit'] }); }
+  let file = process.env.WORKER; if (!file) { file = path.join(TMP, '_worker.mjs'); execFileSync('python3', ['cf/tools/make_worker.py'], { cwd: path.join(ROOT, 'oren2'), env: { ...process.env, WORKER_OUT: file }, stdio: ['ignore', 'ignore', 'inherit'] }); }      // game-tree-ok: guarded above
   const worker = (await import(pathToFileURL(file).href)).default, DB = d1(), env = { DB, SAVES: kv(), LOG_READ_KEY: 'k', GOOGLE_TTS_KEY: 'k' };
-  for (const f of fs.readdirSync(path.join(ROOT, 'oren2/cf/migrations')).sort()) DB.raw.exec(fs.readFileSync(path.join(ROOT, 'oren2/cf/migrations', f), 'utf8'));
+  for (const f of fs.readdirSync(path.join(ROOT, 'oren2/cf/migrations')).sort()) DB.raw.exec(fs.readFileSync(path.join(ROOT, 'oren2/cf/migrations', f), 'utf8'));      // game-tree-ok: guarded above
   globalThis.fetch = async u => { if (/text:synthesize/.test(String(u.url || u))) { ttsCalls++; return Response.json({ audioContent: MP3.toString('base64') }); } throw new Error('no call out: ' + u); };
   const cf = await cloudflare(worker, env), cport = cf.address().port, direct = (m, p, b, h = {}) => worker.fetch(new Request('http://127.0.0.1:' + cport + p, { method: m, body: b, headers: { origin: 'http://127.0.0.1:' + cport, ...h } }), env, { waitUntil() {} });
   const stored = async () => (await direct('GET', P)).json(), D = path.join(TMP, 'data'), S0 = sv(1); let F;
