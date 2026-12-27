@@ -170,9 +170,13 @@ def act_prompt(name, main_checkout):
     """#1382: the real start prompt of a control role (what a normal start sends)."""
     return control_argv(name, main_checkout, "")[1][-1]
 
+def space_label(space_id):
+    """The `hc run` arguments that open a terminal as a tab in that herdr space ('' = none, in the background)."""
+    return ["--label", f"herdr.space={space_id}"] if space_id else []
+
 def hc_run_args(name, cwd, argv, space_id=""):
     return ["run", "--bg", "--no-parent", "--outlive-parent", "--name", name, "--cwd", cwd,
-            *(["--label", f"herdr.space={space_id}"] if space_id else []), *argv]
+            *space_label(space_id), *argv]
 
 _CF = localcfg.load(Path(__file__).resolve().parent)
 # #1211: the configured names first, the old ones (config control_space_old / herdr_space_old) as fallback; #331 the old names' own fallbacks

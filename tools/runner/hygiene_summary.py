@@ -189,6 +189,7 @@ def tick(now, runs, entries=None, board=None, waste=None, question=None, alarms=
         if hm >= ALARM_AT and st.get("alarmed") != day and alarm:
             st = _state(runs); st["alarmed"] = day; _save(runs, st)
             alarm(clean("HYGIENE: the daily owner summary " + ("was sent late (after 09:00)." if ok else "was not sent by 09:00."), names))
+        if ok: hygiene_flags.acted("owner-summary")
         return lines if ok else None
     except RealChannelInTest: raise
     except Exception: return None

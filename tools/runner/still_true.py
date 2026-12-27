@@ -36,7 +36,9 @@ def ready_after(kind, info=None, passes=None, key=None, need=None):
     v = check(kind, info)
     if v is None: return False
     p[k] = (int(p.get(k, 0)) + 1) if v else 0
-    return v and p[k] >= int(NEED.get(kind, 1) if need is None else need)
+    ready = v and p[k] >= int(NEED.get(kind, 1) if need is None else need)
+    if not ready: HF.acted("still-true")      # #5907: it held one back
+    return ready
 
 # builtin checks: red main = the latest read of the head is still a failure; deploy failed = the deploy status is not success and not only a superseded/pregen run was
 # cancelled; health = the metric is still red; alarm text = the alarm key is still raised.

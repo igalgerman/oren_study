@@ -567,6 +567,8 @@ OTHER["review_trial.json"] = "#5615: {start, noted, text, off, done}, read with 
 OTHER["reviewer_eval_cases.json"] = "#5905: the fixed eval cases, a committed repo file (not under .runs), checked by test_reviewer_eval.py"
 OTHER["rollup.jsonl"] = APPEND_LOG
 OTHER["round.json"] = "#4594: {round_day, forwarded}, read with a {} default; a missing or bad file means the daily round may go out once more"
+OTHER["rule_acts.jsonl"] = "#5907: append-only {ts, rule}; readers skip a bad line; a missing file or one younger than 30 days shows unknown, not 0"
+OTHER["rule_trial.json"] = "#5907: {month, trial, done}, read with a {} default; a missing or bad file means this month starts again, a rule left off by `_trial` goes back on by its time"
 OTHER["rung.blocked"] = LOCK_BEAT
 OTHER["script_gate.jsonl"] = APPEND_LOG
 OTHER["self_managed.json"] = "#5487: the owner's mark in the private folder (not under .runs), only its existence is read; missing = the rules are off"

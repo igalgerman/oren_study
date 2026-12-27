@@ -38,6 +38,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   // --- a day path: math done, now "first letter" ---
   await p.evaluate(() => { const T = window.TAL, d = T.dailyEnsure(); d.t = ['math', 'read-first', 'read-wp', 'eng-word']; d.done = [1, 0, 0, 0]; d.ch = 'readg'; window.OREN.persist(); });
   const said = async (f, ms = 700) => { await p.evaluate(() => { speechSynthesis.log = []; window.__fast = false; }); await f(); await sleep(ms);
+    if (await p.evaluate(() => speechSynthesis.log.some(x => /^[A-Za-z ]+$/.test(x)))) await sleep(900);   // #6138 a line with an English word is several utterances, one after the other
     return p.evaluate(() => { window.__fast = true; return speechSynthesis.log.slice(); }); };
   const V = t => p.evaluate(t => (window.__fullSpell ? window.__fullSpell(t) : t).replace(/[\u0591-\u05C7]/g, ''), t);   // how a line sounds in the voice log
   const has = async (s, t) => { const v = await V(t); return s.some(x => x.replace(/[\u0591-\u05C7]/g, '').includes(v)); };
@@ -390,7 +391,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     sparts.filter(t => !spec.voice.includes(t)).slice(0, 4).join(' | '));
   hm = await p.evaluate(() => { const M = window.STORYMIX, O = window.OREN, T = window.TAL, E = window.ENGLISH2; O.save.alog = {}; O.save.mixw = { [M.WORDS()[0]]: E.day() - 1 };
     O.save.mix = { c: 1, s: 2 }; O.save.daily = null; const d = T.dailyEnsure(); d.t = []; d.done = []; d.ch = 0; O.persist(); window.__fast = false; speechSynthesis.log = []; O.showMap();
-    return new Promise(r => setTimeout(() => { window.__fast = true; r({ bub: (document.querySelector('#sHome .hbub2') || { textContent: '' }).textContent, said: speechSynthesis.log.slice(), want: M.dayStart() }); }, 900)); });
+    return new Promise(r => setTimeout(() => { window.__fast = true; r({ bub: (document.querySelector('#sHome .hbub2') || { textContent: '' }).textContent, said: speechSynthesis.log.slice(), want: M.dayStart() }); }, 1900)); });   // #6138 the English word in the line makes it several utterances
   ok('#407 home at the start of the day: the friend shows and says the specific line (one bubble)', /לָמַדְנוּ בְּאַנְגְּלִית/.test(hm.bub) && await voiced(hm.said, hm.want.split(SEP)[0]) && await voiced(hm.said, hm.want.split(SEP).slice(-1)[0]), JSON.stringify(hm).slice(0, 400));
   await L.shot(p, { path: L.SHOTDIR + '/memory-specific-' + L.variant + '.png' });
   await p.evaluate(() => { window.OREN.save.mixw = {}; window.OREN.save.alog = {}; });
@@ -437,7 +438,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   await p.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.gls = null; O.showMap(); const d = T.dailyEnsure(); d.t = ['math', 'read-wp', 'read-pw']; d.done = [1, 0, 0]; O.persist(); });
   s = await said(() => p.evaluate(() => window.TAL_step(1)), 900);
   const gp = await p.evaluate(() => window.GOALS.line('read-wp'));
-  ok('#414 path mission: the goal is said at its start, after the story line', (await voiced(s, gp) || s.some(x => x.replace(/[\u0591-\u05C7]/g, '').includes(gp.replace(/[\u0591-\u05C7]/g, '')))) && s.some(x => /^(נקח אתנו[^⁣]+⁣)?([^⁣]+ ⁣)+היום נלמד/.test(x.replace(/[\u0591-\u05C7]/g, ''))), JSON.stringify({ gp, s }));
+  ok('#414 path mission: the goal is said at its start, after the story line', (await voiced(s, gp) || s.some(x => x.replace(/[\u0591-\u05C7]/g, '').includes(gp.replace(/[\u0591-\u05C7]/g, '')))) && /[^⁣]⁣ ?היום נלמד/.test(s.join('\u2063').replace(/[\u0591-\u05C7]/g, ''))   /* #6138 one entry, or one per part when the story line has an English word */, JSON.stringify({ gp, s }));
   // finished -> the goal goes into the day log line (parent text, no nikud); left in the middle -> not learned
   const grec = await p.evaluate(() => { const O = window.OREN, T = window.TAL, G = window.GOALS; O.emit('tlDone', 'read-wp', 2);
     T.ACT['sci-mag'].run(O.showMap); O.showMap();
