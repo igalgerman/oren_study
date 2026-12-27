@@ -34,7 +34,8 @@ keep = {k: getattr(R, k) for k in ("run", "stat", "set_where", "set_labels", "re
 start = R.remote.start
 R.run = restfake.wrap(lambda cmd, *a, **k: (0, '{"comments": []}' if cmd[1:3] == ["issue", "view"] else "")); R.set_where = lambda *a: None; R.remove_worktree = lambda *a, **k: None; R.close_windows = lambda n: None
 R.fresh_remote = lambda force=False: R.remote
-R.stat = lambda n, lane, ev, **k: did.append((ev, k.get("why")))
+stats = []
+R.stat = lambda n, lane, ev, **k: (did.append((ev, k.get("why"))), stats.append(k))
 R.set_labels = lambda n, add=(), remove=(): labels.append((tuple(add), tuple(remove)))
 R.block = lambda *a, **k: did.append(("BLOCK", a))
 def refuse(text):
@@ -46,6 +47,13 @@ try:
     assert res.startswith("WAITING") and not [d for d in did if d[0] in ("BLOCK", "blocked")], (res, did)
     assert ("waiting", "stacked") in did and ((), ("in-progress",)) in labels, (did, labels)
     assert not R._resume_file(N, "merge_ok_hold").exists(), "it does not wait for the owner: no owner hold"
+    # #6372: the stats line says whether the wait is the owner's (F3 leaves only that out); an approver wait is factory time
+    for kw, want in (({"owner": True}, True), ({"model": True}, False)):
+        def wait(*a, **k): raise R.MergeOkWaiting("waits (merge-OK)", pr=5051, sha="b" * 40, issues=[N], **kw)
+        did.clear(); stats.clear(); R.remote.start = wait
+        assert R.process_locked({"number": N, "labels": ["pack"]}, "remote").startswith("WAITING") and ("waiting", "merge-OK") in did, did
+        assert [bool(k.get("owner")) for k in stats if k.get("why") == "merge-OK"] == [want], (kw, stats)
+        R._resume_file(N, "merge_ok_hold").unlink(missing_ok=True)
     # a real merge failure is still a block
     did.clear(); R.remote.start = refuse("merge step failed: no open PR for issue #12")
     assert R.process_locked({"number": N, "labels": ["pack"]}, "remote").startswith("BLOCKED") and [d for d in did if d[0] == "BLOCK"], did

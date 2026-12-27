@@ -4732,7 +4732,7 @@ def process_locked(issue, where="local"):
         if isinstance(e, MergeOkWaiting):
             settle_waiting(n, base0, resumed[0], fixed[0], "merge-OK")   # #1662: held or not (unreadable gate = retry), waiting is not work
         if isinstance(e, MergeOkWaiting) and merge_ok_hold(n, e):   # #1259: held for this head, never the 40 s retry loop
-            stat(n, lane, "waiting", why="merge-OK")
+            stat(n, lane, "waiting", why="merge-OK", **({"owner": True} if e.owner else {}))
             set_labels(n, remove=["in-progress"])
             log_to(log, f"[runner] {e}: held until the head moves or the owner taps")
             return f"WAITING: {e} (held for this head)"
