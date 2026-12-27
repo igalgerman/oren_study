@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """#1224 (H11 of docs/design/1068-system-health.md, section 7.1): the CI benchmark for infra PRs. No network, no Claude, no secrets: fixed inputs only.
-  python3 tools/runner/bench.py --json [--runs 3] [--root <checkout>] [--times times.tsv]    one JSON object {metric: value}
+  python3 tools/runner/bench.py --json [--runs 3] [--root <checkout>] [--times times.tsv]    one JSON object {metric: value} on stdout, every run on stderr
   python3 tools/runner/bench.py --compare base.json head.json [--comment] [--bench-ok "<reason>"]    table + verdict
 What one measurement (a child process, so peak RSS is its own) does, with the modules of `--root` (default: this checkout):
   pass_s    (a) one `runner.one_pass(run_pass)` over the fixed queue testdata/bench_issues.json (36 issues), dry-run mode: the real gate / governor /
@@ -11,12 +11,12 @@ What one measurement (a child process, so peak RSS is its own) does, with the mo
   tick_s    (d) one real `watchdog.tick()` (every step, real modules, fake subprocess, no sleeping), as test_tick_real.py; threads joined.
   rss_mb    (e) peak resident set of the child (`resource.getrusage`, MB; absent on Windows: skipped there).
   tests_s   (f) the tests workflow time: the sum of the `seconds` column of the `times.tsv` given by --times (the game test runner writes it); else skipped.
-Timing metrics are the MIN of --runs runs (the least noisy); gh_calls and rss_mb are taken as the min too. The compare is pure (compare()).
+Time and memory metrics are the MEDIAN of --runs runs (one odd run, fast or slow, cannot decide: #6076); gh_calls is exact, the same in every run. The compare is pure (compare()).
 Levels (lower is better for every metric): ok / flag (yellow: +25% or more AND at least the absolute floor in FLOORS) / fail (+60% or more AND the floor on a
 time / RSS metric, or gh_calls +10% or more: that number is exact, so no floor and no noise margin). A flag or fail below its floor is ok (noise on tiny numbers).
 `--bench-ok "<reason>"` (the PR label `bench-ok`) turns a fail into a pass; the numbers are still printed. `--comment` = the PR comment text (markdown).
 BENCH_SEED_SLOW=1 seeds a slowdown (extra gh calls + a busy wait in the pass): the test uses it to prove a slow PR fails. Exit: 0 ok / flag / bench-ok, 1 fail, 2 bad arguments."""
-import atexit, json, os, shutil, subprocess, sys, tempfile, time
+import atexit, json, os, shutil, statistics, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -103,15 +103,23 @@ def tests_time(path):
         except (IndexError, ValueError): continue
     return {"tests_s": tot} if n else {}
 
+def pick(res):
+    """[{metric: value} per run] -> {metric: the number compared}: the median, so one odd run (fast or slow) cannot decide (#6076). gh_calls is exact: its min."""
+    vals = {k: [r[k] for r in res if k in r] for k in res[0]}
+    return {k: min(v) if k == "gh_calls" else statistics.median(v) for k, v in vals.items()}
+
 def measure(root, runs=3, times=None):
-    """The min of `runs` child measurements (each in a fresh process: same cold start every time). -> {metric: value}."""
+    """pick() of `runs` child measurements (each in a fresh process: same cold start every time). -> {metric: value}."""
     res = []
-    for _ in range(runs):
+    for i in range(runs):
         p = subprocess.run([sys.executable, str(Path(__file__).resolve()), "--one", "--root", str(root)] + (["--times", str(times)] if times else []),
                            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
         if p.returncode: raise SystemExit(f"bench: a measurement failed (exit {p.returncode}):\n{(p.stdout + p.stderr)[-1500:]}")
         res.append(json.loads(p.stdout.strip().splitlines()[-1]))
-    return {k: min(r[k] for r in res if k in r) for k in res[0]}
+        print(f"bench run {i + 1}/{runs} of {root}: {json.dumps(rounded(res[-1]), sort_keys=True)}", file=sys.stderr, flush=True)   # stdout stays the one object
+    return pick(res)
+
+def rounded(d): return {k: round(v, 4) if isinstance(v, float) else v for k, v in d.items()}
 
 # ---------- compare (pure) ----------
 def compare(base, head, floors=None):
@@ -155,7 +163,7 @@ def comment(rows, bench_ok=""):
     L += [f"| `{m}` | {fmt(b)} | {fmt(h)} | {pct_s(p)} | {lvl} |" for m, b, h, p, lvl in rows]
     bad = [f"`{m}`: {fmt(b)} -> {fmt(h)} ({pct_s(p)})" for m, b, h, p, lvl in rows if lvl != "ok"]
     if bad: L += ["", "Worse: " + "; ".join(bad)]
-    L += ["", "Fixed inputs, no network (`tools/runner/bench.py`, #1224). Time and memory: the minimum of 3 runs on each side."]
+    L += ["", "Fixed inputs, no network (`tools/runner/bench.py`, #1224). Time and memory: the median of 3 runs on each side."]
     return "\n".join(L)
 
 # ---------- CLI ----------
@@ -197,7 +205,7 @@ def main(argv):
     if opts.get("one"):
         print(json.dumps(measure_once(root, opts.get("times")))); return 0
     if opts.get("json"):
-        print(json.dumps({k: round(v, 4) if isinstance(v, float) else v for k, v in measure(root, runs, opts.get("times")).items()}, sort_keys=True)); return 0
+        print(json.dumps(rounded(measure(root, runs, opts.get("times"))), sort_keys=True)); return 0
     return usage_error("give --json or --compare")
 
 if __name__ == "__main__":

@@ -36,6 +36,7 @@ def rec(name):
 for n in STEPS: setattr(W, n, rec(n))
 def bad_canary(*a, **k): ran.append("canary_tick"); raise RuntimeError("canary broke")
 W.canary_tick = bad_canary
+W.game_health_canary_tick = lambda *a, **k: None     # the real one POSTs a canary to the live site: no network in a test (a failed send broke step 3)
 W.OQ.answers_tick = lambda *a, **k: ran.append("answers_tick")
 def bad_hc_json(*a, **k): raise OSError("hc gone")               # a failing step whose value later steps need
 R.hc_json = bad_hc_json

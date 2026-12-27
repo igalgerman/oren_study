@@ -37,7 +37,7 @@ Script: `tools/runner/remote.py start|status|send` (test: `python tools/runner/t
 - The id (`session_...`) and URL come only from the start output. `claude agents --json [--all]` and `claude logs <id>`
   do **not** know cloud sessions (`No session matching ...`).
 - A session that waits on a permission card (#6034) looks the same to the runner as a silent one. The service has the state (`SESSION_STATUS_REQUIRES_ACTION`), but only the session tools inside a cloud session show it;
-  the CLI the runner uses does not (checked again with 2.1.358). So there is no card alarm: the silence rules replace the run (a worker after `nudge_minutes` + `nudge_grace_minutes`, a review after 60 min, a tester after 90 min at most), and the old session keeps its card.
+  the CLI the runner uses does not (checked again with 2.1.358). So there is no card alarm: the silence rules replace the run (a worker after `nudge_minutes` + `nudge_grace_minutes`, a review after 90 min, a tester after 90 min at most), and the old session keeps its card.
 - So the state comes from GitHub: `remote.py status <n>` reads the issue's comments (last `RESULT: DONE|STUCK` or
   `QUESTION:` line wins; none = `working`) and the PR on `lane/<n>`.
   Only comments from the latest `Runner: started` comment on count (the runner also passes its start time), so a reopened
@@ -52,20 +52,20 @@ Script: `tools/runner/remote.py start|status|send` (test: `python tools/runner/t
 `claude -p --cloud <session> --output-format json "<text>"` — no terminal needed, returns at once with
 `{"ok":true,"session_id":...,"url":...}` and the session acts on it (works on a finished session too). `remote.py send` wraps this.
 
-## When a start is refused
-Any failed start (no `Created cloud session` line, non-zero exit) prints `Error: Cloud session create failed: ...`;
-`remote.py start` returns `{"ok": false, "error": "<that line>"}` with exit 1 -> the runner runs the issue locally (#137).
-Seen: 403 (wrong token). **Not seen:** a usage-limit refusal (cannot be forced on purpose); assumed to take the same path.
-- A refusal pauses cloud starts for 1 h (`record_refusal`; not when the PC was the cause or the issue's own start limit, #293/#1425). One orchestrator note per hour.
-- A network error is no refusal (#5596, `runner_pause.TRANSIENT_RE`: reset, timeout, `timeout of 15000ms exceeded`, no connection): 3 min, doubled while it repeats, up to 1 h. When the answer was lost (`answer_lost`: a timeout or a reset after the request went out) the session may exist all the same: that one issue is held 1 h and is not run locally or by another provider; the others start after the pause.
-- No local lane free (or the PC overloaded): the issue is not blocked. The runner posts `Runner: cloud start refused ..., back in the queue` and returns `WAITING`; the issue goes back to `ready-for-agent`.
+## When a cloud start fails
+`remote.py start` reports a failed start as `{"ok": false, "error": "<cause>"}` with exit 1.
+- A refusal pauses cloud starts for 1 h (`record_refusal`). Local terminal errors and the issue's own start limit do not trigger this pause (#293/#1425).
+- A network error gives the start back to the issue's run cap and daily count (#6058). The note reports a network error and includes its cause. Cloud starts pause for 3 min, doubling on repeated errors up to 1 h. A successful worker start resets the failure streak. Pause updates and login recovery use the same lock for `.runs/remote_refused.json`.
+- If the request went out and its answer was lost, the cloud may have created the session. The runner holds that issue for 1 h and skips fallback to both local lanes and other providers. Other issues can start after the cloud pause.
+- If the start never connected, the runner can use another provider or a free local lane. When fallback is unavailable, the runner reports the cause and returns `WAITING` so the issue can go back into the queue.
 - Retry once: a start refused only because of the `--effort` flag is tried once more without it (logged, #1453). Any other error is not retried. A cloud worker silent too long gets one auto-resume (#841).
 
 ## Reviewer and fix rounds for cloud issues (#134)
 An issue whose worker ran in the cloud is also reviewed in the cloud: the runner starts a fresh cloud session with
 `remote_review_prompt` (read-only, same four colours as FLOW.md). It posts ONE PR comment; the runner polls
 `remote.review_status(pr, since=<round start>)` and takes the last `VERDICT:` line (on its own line) of a comment from this round.
-No verdict within 60 min (or a refused start) -> the issue is blocked for the orchestrator.
+No verdict within 90 min (`REVIEW_WAIT_S`, #6256) or a refused start -> the issue is blocked for the orchestrator.
+A review report (`FINDING:` / `TEST: T<n>` lines) still with no `VERDICT:` line after 10 min is asked again once, in a new session (#6256).
 RED (`VERDICT: FIX`) goes back to the worker's session (`remote.py send`, id kept in `.runs/<n>/remote.json`); if there is no
 session or the send fails, a new cloud fix session checks out `lane/<n>`. The fix reports `RESULT: DONE` on the issue as before.
 Narrow fix rounds (#4338, config `fix_narrow`, default on): the fix run is a NEW session whose prompt holds only the review points and the PR diff (`narrow_fix.prompt`; no issue body, no Acceptance, no history), on the same model and effort as before (`fix_rung` unchanged). Points a script can fix (`WORDING <path>: "old" -> "new"`, the two built copies, the missing `Fixes #n` line) are fixed first in a temp worktree with no model (`fix_session = script`). Measure: `python3 tools/runner/narrow_fix.py measure --days 3` (before and after the switch); the guard (`narrow_fix.py guard`, also after every fix round) switches it off when the second-FIX share rises more than 5 points over 30 rounds (`.runs/fix_narrow_guard.json`). A FIX whose only point is a conflict with main that is already merged runs no fix model: the next review starts (#5829, `runner.merge_only_done`). A head-branch read refused for now (budget guard, rate limit) ends the run as a retry, never as blocked (#5829).
@@ -103,9 +103,9 @@ qwin does not send the answer itself for these issues (no double send); a cloud 
 - Resolve runs are cloud sessions on the PR's branch: the watchdog's #262 backstop (`watchdog.resolve_start`, no wait; a round
   counts as running for `conflicts.RESOLVE_WAIT_MIN` = 40 min while the head does not move) and the resolve / red-CI fix inside a
   cloud lane's flow (`runner.remote_task`). Local `run-<n>` lanes (`local_lanes`) keep their local worker.
-- The orchestrator's reviews and fixes: `runner.py <n> --cloud-review` / `runner.py <n> --cloud-fix="<points>"` (ORCHESTRATOR.md). A hand fix of a blocked task starts on its saved rung, else on the issue's labels (#5130).
+- The orchestrator's reviews and fixes: `runner.py <n> --cloud-review` / `runner.py <n> --cloud-fix="<points>"` (ORCHESTRATOR.md). A hand fix of a blocked task starts on its saved rung, else on the issue's labels (#5130). `--cloud-review` answers `refused:` while a review of the same PR diff runs, or once that diff has a PASS (#5578).
 
-Poller limits (#5847): a poller older than the code is not asked to restart while 2 or more retired pollers live, nor within 30 min of the last request (it keeps taking picks; asked later). A retired poller loops every 30 s. A poller over `poller_max_rss_mb` (600) takes no new pick and ends once its lanes finish.
+Poller limits (#5847): a poller older than the code is not asked to restart while 2 or more retired pollers live, nor within an hour of the last request (it keeps taking picks; asked later). It loads all its code at the start (`code_load.py`, #6209), so a module first used after a pull is not the new file under its old `runner.py`. A retired poller loops every 30 s. A poller over `poller_max_rss_mb` (600) takes no new pick and ends once its lanes finish.
 
 ## Play log key for cloud sessions (#715, #1567)
 - Cloud sessions read logs with `curl https://oren-game.pages.dev/api/log/summary?days=N` (the proxy adds the key); also `/api/log/raw`, `/api/log/review?day=`, `/api/log/digest?days=`, or `python3 tools/playlog.py day YYYY-MM-DD --by <worker|review|tester|retro|other>`. `summary` and `digest` answers are kept 5 minutes per query string (#5379), so they may be that old; `/api/log/raw` is always current. Send no key header yourself, never ask for the key.

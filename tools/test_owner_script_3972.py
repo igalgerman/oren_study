@@ -30,6 +30,10 @@ REPO_TEXT = "# rules\n- " + " middle. ".join(old for old, _ in O.REPO) + "\n"
 USER_TEXT = "mine\r\n- ready script. " + O.USER_OLD + "\r\nend\r\n"
 branches = lambda w: sh(w, "git", "branch", "--list", "owner/*")
 
+# (#5260) a git warning never ends up in the text of a file read with `git show`; a failure still says why
+assert O.git(HERE, "-c", "alias.w=!echo text; echo warning >&2", "w") == (0, "text\n")
+rc, out = O.git(HERE, "no-such-command"); assert rc != 0 and "no-such-command" in out, (rc, out)
+
 # --check: nothing changes
 T, work, home = world(REPO_TEXT, USER_TEXT); uf = home / ".claude" / "CLAUDE.md"
 rc, out = go(root=work, home=home, check=True)

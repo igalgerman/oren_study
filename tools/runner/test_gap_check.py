@@ -83,7 +83,7 @@ e.fixed_by["refresh_usage"] = snap(wanted=24, running=2, tasks={})
 e.tick(NOON); st = e.tick(NOON + 300)
 assert e.remedies == ["refresh_usage"] and st["mode"] == "OK" and not e.alerts, (e.remedies, st)
 assert any("worked" in l for l in e.logs)
-want = {"GH-READ-FAILED": "backoff_retry", "POLLER-DEAD": "restart_poller", "START-CRASH": "requeue_once", "USAGE-READ-FAILED": "refresh_usage", "PASS-KILLED": "restart_poller"}
+want = {"GH-READ-FAILED": "backoff_retry", "POLLER-DEAD": "restart_poller", "START-CRASH": "restart_poller", "USAGE-READ-FAILED": "refresh_usage", "PASS-KILLED": "restart_poller"}
 assert G.REMEDIES == want, G.REMEDIES
 
 # at most 3 per incident: three failed remedies -> HELD, one alert, request = running
@@ -306,6 +306,18 @@ os.utime(ghcache.CACHE, None); ghcache._save({**json.loads(ghcache.CACHE.read_te
 assert G.collect(R, now, runs)["global"]["gh_read_failed"]                              # an old cache = the GitHub read failed (the stale list still counts the tasks)
 (runs / "governor.json").write_text(json.dumps({"lanes": 4, "stop": True})); assert G.collect(R, now, runs)["wanted"] == 0
 ghcache.CACHE.unlink(); assert G.collect(R, now, runs) is None                         # no cache at all: no verdict
+
+# ---------- #5692: a crashed start: the real remedy starts a normal runner pass (it picks the task again with every start check) and queues nothing ----------
+rr = Path(tempfile.mkdtemp()); (rr / "pass.json").write_text(json.dumps({"code": "NO-START", "issues": [11, 12], "at": now}))
+passes = []; _so, R.spawn_out = R.spawn_out, lambda a, **k: passes.append(a)
+real = G.default_remedies(R, rr); real[G.REMEDIES["START-CRASH"]]()
+assert passes == [[]] and not lanes.queued(rr), (passes, lanes.queued(rr))
+with R.FileLock("pass"): real[G.REMEDIES["START-CRASH"]]()
+assert passes == [[]], "a pass already runs: no second one"
+R.spawn_out = _so
+assert set(G.REMEDIES.values()) == set(real) and not hasattr(G, "requeue_once"), real      # every remedy a reason names exists, and no dead one is left
+e = Env(); e.world = snap(tasks={1: {}}, poller_dead=True, start_crash=[1]); e.tick(NOON); e.tick(NOON + 300)
+assert e.remedies == ["restart_poller"], e.remedies                                    # two reasons with the same remedy: one pass
 
 # ---------- #3289: the request never goes below the floor of 1 ----------
 e = Env(); e.world = snap(running=0, tasks={1: {}}, poller_dead=True)

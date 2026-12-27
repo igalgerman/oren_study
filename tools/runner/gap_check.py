@@ -39,7 +39,7 @@ NIGHT = (23, 7)            # Israel hours with no phone push
 GOOD = ("SAME-FILE", "BLOCKED-BY", "WAIT-REVIEW", "WAIT-MERGE", "CAP", "FACTORY-CAP", "FREEZE", "PACE-BRAKE", "USAGE-RESET", "DAY-LIMIT")
 BAD = ("GH-READ-FAILED", "POLLER-DEAD", "START-CRASH", "USAGE-READ-FAILED", "PASS-KILLED", "UNKNOWN")
 WAIT = "WAIT-PASS"
-REMEDIES = {"GH-READ-FAILED": "backoff_retry", "POLLER-DEAD": "restart_poller", "START-CRASH": "requeue_once", "USAGE-READ-FAILED": "refresh_usage", "PASS-KILLED": "restart_poller"}
+REMEDIES = {"GH-READ-FAILED": "backoff_retry", "POLLER-DEAD": "restart_poller", "START-CRASH": "restart_poller", "USAGE-READ-FAILED": "refresh_usage", "PASS-KILLED": "restart_poller"}
 TASK_GOOD = (("same_file", "SAME-FILE"), ("blocked_by", "BLOCKED-BY"), ("wait_review", "WAIT-REVIEW"), ("wait_merge", "WAIT-MERGE"), ("core_full", "CAP"))
 GLOBAL_GOOD = (("frozen", "FREEZE"), ("pace_brake", "PACE-BRAKE"), ("usage_reset", "USAGE-RESET"), ("day_limit", "DAY-LIMIT"), ("factory_cap", "FACTORY-CAP"), ("cap", "CAP"))
 GLOBAL_BAD = (("gh_read_failed", "GH-READ-FAILED"), ("poller_dead", "POLLER-DEAD"), ("start_crash", "START-CRASH"), ("usage_read_failed", "USAGE-READ-FAILED"), ("pass_killed", "PASS-KILLED"))
@@ -207,7 +207,7 @@ def _tick(now, runs, st, collect, remedies, alert, log, settle):
         if st.get("logged") != key: log(f"gap check EXPLAINED: gap {g}, running {s.get('running')}, {_why(ex, s)}"); st["logged"] = key
         st.update(mode="EXPLAINED", request=max(int(s.get("running") or 0), FLOOR)); save(runs, st); return st
     st["logged"] = None
-    todo = [REMEDIES[c] for c in key if c in REMEDIES]
+    todo = list(dict.fromkeys(REMEDIES[c] for c in key if c in REMEDIES))
     if todo and st["rounds"] < MAX_ROUNDS and st["day_rounds"] < MAX_DAY:
         st["rounds"] += 1; st["day_rounds"] += 1; st["mode"] = "OK"; st["request"] = None
         for name in todo:
@@ -321,14 +321,9 @@ def default_remedies(R, runs=None):
         if not backoff.due("gap_gh_retry"): return
         try: ghcache.refresh(R.run); backoff.ok("gap_gh_retry")
         except Exception as e: backoff.failed("gap_gh_retry", reason=repr(e)[:120])
-    def spawn_pass():              # a runner pass re-reads usage + governor and brings the lanes poller up for queued issues
+    def spawn_pass():              # a runner pass re-reads usage + governor and brings the lanes poller up for queued issues; a failed start gave its task back, so the pass picks it again (START-CRASH, #5692)
         if not R.FileLock("pass").held_by_other(): R.spawn_out([])
-    def requeue_once():            # hand a crashed start to the poller once more
-        import lanes
-        for n in (_rj(runs, "pass.json").get("issues") or [])[:3]:
-            if not lanes.is_queued(runs, n): lanes.queue(runs, n)
-        spawn_pass()
-    return {"backoff_retry": backoff_retry, "restart_poller": spawn_pass, "requeue_once": requeue_once, "refresh_usage": spawn_pass}
+    return {"backoff_retry": backoff_retry, "restart_poller": spawn_pass, "refresh_usage": spawn_pass}
 
 # ---------- own thread / process ----------
 _thread = globals().get("_thread") or {"t": None}      # #5690: survives a reload (else a second endless thread starts)

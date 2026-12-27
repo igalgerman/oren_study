@@ -26,6 +26,8 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   script-done:<file or id> (#4083: the owner script's registry entry is done / retired, or the runner's done mark exists: the script's own record closes its card)
   play-timers (#5698: on a server, the five play-data timers are enabled and the last hourly health job has ended and succeeded: it fails while a key or the Claude login is missing)
   codex-set-up (#5755: on the server, 5755_codex_server.py finished every step and its settings file is there; on Windows = cannot tell)
+  agy-set-up (#6183: the same for 6183_agy_server.py, the Antigravity CLI)
+  agy-locked (#6184: that script's last step: agy's rules and hook are locked)
   none (#4083: no automatic check is possible; the reason is the item's `no_check_why`; the owner's 'done' tap closes it)
 Every item has a done check or `none` + a `no_check_why` (build refuses anything else); the same step asked twice is ONE item (same_step / add).
 (trigger-seen: an issue comment carrying `<!-- trigger-run -->` newer than the item.) An unknown check -> the owner confirms with one tap.
@@ -158,6 +160,9 @@ def run_check(check, repo, ctx):
     try:
         if check in RETIRED: return True    # #875: not needed any more: the card closes
         if name == "none": return None      # #4083: no automatic check (the reason follows the colon): see run_item
+        if name == "saves-copy":
+            import private_jobs as PJ
+            return PJ.saves_ready(ctx.cfg, ctx.run or PJ._run)
         if name == "play-timers":      # #5698: the play-data timers of this server are on and the health job passed
             import private_jobs as PJ
             return PJ.ready(ctx.cfg, ctx.run or PJ._run)
@@ -291,6 +296,16 @@ def run_check(check, repo, ctx):
             if not a: return False
             try: return Path(a[2]).expanduser().read_text(encoding="utf-8", errors="replace").lstrip().startswith(("-----BEGIN RSA PRIVATE KEY-----", "-----BEGIN PRIVATE KEY-----"))
             except OSError: return False
+        if name == "agy-set-up":  # #6183: the same for the Antigravity CLI
+            import agy_launch
+            if os.name == "nt": return None
+            try: done = json.loads(Path("/etc/factory-agy-setup.json").read_text(encoding="utf-8")).get("done")
+            except (OSError, ValueError): done = False
+            return bool(done) and agy_launch.set_up()
+        if name == "agy-locked":  # #6184: the same script's last step, agy's rules belong to root
+            if os.name == "nt": return None
+            try: return bool(json.loads(Path("/etc/factory-agy-setup.json").read_text(encoding="utf-8")).get("locked"))
+            except (OSError, ValueError): return False
         if name == "codex-set-up":  # #5755: the server's Codex settings file is there (the owner script writes it only after the launcher's check passed)
             import codex_launch
             if os.name == "nt": return None
@@ -526,6 +541,8 @@ def seed(c, ctx, cfg=None):
         if old and old.get("status") == "open" and ((old.get("title_he"), old.get("steps_he")) != (it["title_he"], it["steps_he"])
                                                     or (it["check"] and not old.get("check"))):   # new text (#3972) or a check the seed got later: it reaches the open card
             n["exists" if push(c, it) else "failed"] += 1; continue
+        first = s.get("after") and make_key(s["project"], repo, s["after"])      # #6184: a card that comes only when another one is done
+        if first and not old and (have[first].get("status") != "done" if first in have else first not in closed): n["held"] += 1; continue
         if it["key"] not in have and n["added"] + n["done"] + n["failed"] >= SEED_CHECKS_PER_RUN: n["deferred"] += 1; continue   # #4724: its check (a GitHub read) waits for the next seed run
         n[add(c, it, ctx, record_done=True, skip_if=s.get("skip_if", ""), have=have)] += 1
     return n
@@ -670,17 +687,16 @@ def merge_ok_items(project=None):
     except Exception: return []
 
 def question_items(now):
-    """#5654: self-managed = an open question card that was not asked --urgent has no push of its own, so the daily round counts it. -> to-do-like rows over every console repo.
-    Posted cards plus queued ones; a held card counts while today's round is not opened yet (it leaves in this round), after that it is tomorrow's. Reads only: the owner_q state belongs to the owner_q steps."""
+    """#5654: self-managed = an open question card that was not asked --urgent is counted in the daily reminder. -> to-do-like rows over every console repo.
+    Posted cards plus queued ones. Reads only: the owner_q state belongs to the owner_q steps."""
     out = {}
     try:
-        import owner_q as OQ, owner_auto, merge_ok, israel_time, qwin as QW
-        opened = owner_auto._state(OQ.AUTO_HOME).get("round_day") == israel_time.day(now)
+        import owner_q as OQ, merge_ok, qwin as QW
         for project, repo in OQ.console_projects().items():
             with OQ.in_repo(repo):
                 qs = list(OQ.open_list() or [])
                 qs += [{"key": OQ.key_of(p["window"], p["question"]), "text": p["question"], "window": p["window"], **OQ.meta_of(OQ.key_of(p["window"], p["question"]))}
-                       for p in OQ._state().get("pending", []) if not (opened and p.get("held_until_round"))]
+                       for p in OQ._state().get("pending", [])]
                 bad = CM.unlisted(qs)
             for q in qs:
                 text, k = q.get("text") or "", q.get("key")
@@ -734,7 +750,7 @@ def merge_ok_cards_now():
     except Exception: return []
 
 def _round_hour_managed():
-    """#5487: the hour of the one daily round while the owner's self-managed rules are on, else None."""
+    """#5487: the hour of the daily reminder while the owner's self-managed rules are on, else None."""
     try:
         import owner_auto
         return owner_auto.ROUND_HOUR if owner_auto.self_managed() else None
@@ -816,8 +832,9 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
     _FAILS.clear()
     if not c: return False
     try:
+        ring = send
         if send is None:
-            import owner_push; send = owner_push.send
+            import owner_push; send, ring = owner_push.send, owner_push.ring
         ctx = ctx or Ctx(now=now)
         st0 = _st()
         if 0 <= now - st0.get("poll_at", 0) < POLL_MIN_S: return False   # #2628: never read the console list more often than once a minute
@@ -883,14 +900,14 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
         act = [i for i in items if i["key"] not in waits]              # #3954: only what he can act on now counts, pings and reaches the dot
         seen = set(st.get("seen", []))
         new = [i for i in act if i["key"] not in seen]                 # an item that stops waiting is new to him: it pings then
-        rh = _round_hour_managed()      # #5487: self-managed = everything he is told leaves in the one daily round
+        rh = _round_hour_managed()      # #5487: self-managed = the daily reminder of what is still open leaves at this hour; a new item rings at once (#6312, owner order 27 Dec)
         if new and "seen" in st:
             import owner_count
             for i in new:
                 if i.get("kind") == "step":
                     kind, key, keep = owner_count.of_step(i)      # #5723: a script or a login request is named as such
                     owner_count.note(kind, key, now, keep=keep, issue=i.get("issue"))
-            if rh is None and any(pings_at_once(i) for i in new): send(f"➕ מחכה לך ({len(act)})")
+            if any(pings_at_once(i) for i in new): ring(f"➕ מחכה לך ({len(act)})")
         st["seen"] = sorted({i["key"] for i in act})
         st["later"], st["later_at"] = _later_of(items, waits, now), now      # #3954: the folded Later list of the panel
         st["merge_steps"] = [{k: i.get(k) for k in ("key", "repo", "check", "title_he")} for i in items if (i.get("check") or "").startswith("main-has:")]

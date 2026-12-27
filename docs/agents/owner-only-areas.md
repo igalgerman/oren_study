@@ -17,6 +17,11 @@ A review that was not an Opus medium+ run on the head (docs-only Sonnet review, 
 **Opus approver** (`approver.py`, #1607; it logs model + effort too) does a merge check first: the diff matches the issue, no owner-only area, review
 verdict and CI ok. It merges only if the approver approves; otherwise it goes back to review, or to the owner as one card.
 
+## The command guard (#5449, owner 24 Dec 2026)
+Agents may change `.claude/hooks/guard.py` and its tests by a reviewed change. It is an agent PR of its own task that needs ALL of: `tools/runner/test_guard_dangerous.py` and `tools/runner/test_guard.py` green, the change made on Opus with
+effort high, and an independent Opus review with effort high. Edit the file with the edit tool. Dropping or weakening a row of the dangerous-commands test, or a refused row (`BLOCK`, `BYPASS`) of `test_guard.py`, is not covered: that goes to the owner. So do the settings, permissions and the other hooks.
+A refusal by the guard stays final: changing the guard is never a way round a block of the task at hand. The merge code still asks the owner for the merge OK of a `.claude/hooks` file (lists below).
+
 ## The merge system goes to the Opus approver (#4806, owner 19 Dec 2026)
 Owner's words: "i want faster and less approver for me.. the factory should go without me". The merge system is no longer an owner card. The separate Opus approver decides it
 as the moved kind `merge-system` (`approver.MERGE_SYSTEM`, `approver.moved_kinds`). The approver must APPROVE the exact head: a review alone never merges it. The owner gets the usual notice after the merge
@@ -49,12 +54,14 @@ Code: areas 1-3 and 5 `approver.needs_owner` + `merge_rules.owner_reason`; 6-10 
 
 ## The narrower rule (#2781)
 Areas 1-5 and 6-9 are decided by file path, which sent harmless edits to the owner (PR 2716: one character in a comment of a file named `budget.txt`).
-Two cases no longer reach the owner (`approver.comment_only`, `approver.KEEP_WORD_SAFE`; a PR that is not the owner's still gets the Opus approver, #1607):
+Three cases no longer reach the owner (`approver.comment_only`, `approver.KEEP_WORD_SAFE`; a PR that is not the owner's still gets the Opus approver, #1607):
 - A plain modification (no rename, delete or new file) of a keyword-named file (secrets, money) or an area 6-9 file whose patch changes ONLY comments or
   blank lines: full-line comments (`#` in `.py .sh .toml .yml .yaml .txt .cfg .ini`, `//` or one single `/* */` in `.js .mjs .cjs .ts`), and a trailing comment
   (only `.py .sh .toml .yml .yaml`, `//` in JS) whose code part stays the same. Code lines are compared block by block, in order: a moved or reordered line never
   passes. Text that looks like a secret in the new comment (keys, tokens, `password: ...`, 32+ character strings) keeps it with the owner.
 - `oren2/tests/budget.*` is the game tests' time budget, not money.
+- #6000 / #6193: a test, scenario or document whose file NAME alone has a money or secret word (`approver._sensitive_file_name_only`; PR 5620: `test_credit_review.py`) goes to the Opus approver.
+  No patch, a secret-looking added line, a keyword directory or the real credit / billing code keeps it with the owner.
 `tools/runner/runner.py` is NOT narrowed: it holds the merge gate, so every change to it stays an approval-rule change (the review showed gate logic in neutral-named functions).
 Never narrowed here: the approval-rule files (merge.py, merge_ok.py, approver.py, owner_q.py, qwin.py, trust.py, ghauth.py, guards.py, console_mirror.py, runner.py, config.toml,
 CLAUDE.md, `.claude/hooks/`); since #3596 a purely ADDED, non-loosening change of merge.py, merge_ok.py, approver.py, owner_q.py, qwin.py and console_mirror.py goes to the approver (section below), the rule and settings files (FLOW.md, `.claude/settings`, merge_rules.py, tester.py), workflows (`workflow_sensitive` decides), deletes, renames,
@@ -105,7 +112,8 @@ so his yes counts. A `FIX pre-check` that only says `CI check failed` hides no e
 #5685: his 'no' to one option of a design question keeps the merge gate CLOSED. When the PR's own work changed after that 'no' (not only merges of main) and the approver approved the new head, the same check answers "approved after his no":
 that head gets one owner card; the gate opens on his yes to it (or, as before, on a later yes or picked option of his (#5701: never other free text) to another question gated on the issue). A failed read decides nothing: no new card, and an open card stays. While another question of the task is open, or he said 'not now' on that head's card, no card is asked (`merge_ok.changed_after_no`). Test: `test_5685_after_no.py`.
 These stayed owner cards in #3049 (the list is narrower since #3295, see the last section): money, secrets, the kid's privacy, irreversible deletes, settings and permissions, instruction files, real changes to the approval rules, hardware, stable release, force push
-or bypassing checks, workflow permissions, the repo cutover, `keep-owner`, anything unreadable. A keyword-named file (a script called `..._secret...`) is still a card.
+or bypassing checks, workflow permissions, the repo cutover, `keep-owner`, anything unreadable. A keyword-named file (a script called `..._secret...`) still needs an owner card unless an existing exception applies.
+Under #6193, a money or secret keyword found only in the file name of a test, scenario or document goes to Opus if the patch is readable and no added line looks like a secret. The Opus task flags the filename hit and retains the applicable area rules. The existing comment-only exception still applies.
 Approver-first: for these kinds a review alone (the no-card rule) never merges; only the approver's APPROVE for the exact head does. Its task carries the kind's own rule (`approver.KIND_RULES`) and says REJECT when unsure, and such a REJECT stands even with every CHECKS line ok (#5927);
 REJECT, no start or no answer = the usual one owner card. The notice names the kind (`approver.notice_text`). The floor is a patch-text check, so a doubtful change falls back to the owner, never the other way.
 

@@ -135,14 +135,15 @@ assert done == [[3600, 4726]] and "#3600: r3600" in t and "#4726: r4726" in t an
 assert NF.handle("NAMES MISSING (board): x", make=lambda iss: 1 / 0) == "NAMES MISSING (board): x"     # other board texts pass unchanged
 assert NF.handle(TEXT, make=lambda iss: 1 / 0).startswith("WAITS-NO-CARD"), "a failing card step never loses the alarm"
 
-# #5953: the card step's own card is held for the daily round (the real owner_q.post, 04:07 Israel): it exists, so that issue leaves the alarm; past its round hour it counts as missing again
+# #5953: a card the older code held for the daily round (04:07 Israel): it exists, so that issue leaves the alarm; past its round hour it counts as missing again
 import calendar
 N407, N905 = calendar.timegm((2026, 12, 25, 2, 7, 0)), calendar.timegm((2026, 12, 25, 7, 5, 0))
 OQ.AUTO_HOME = Path(tempfile.mkdtemp()); owner_auto.approve(home=OQ.AUTO_HOME, gate_open=True)
 T3 = "WAITS-NO-CARD (board): 3 issue(s) wait for the owner but have no open question or merge card for 16 min: #5668, #5770, #5818. Action: create the card or correct the label/reason."
+def queue(n, gates, at): OQ._save({**OQ._state(), "pending": OQ._state().get("pending", []) + [{"window": f"#{n}", "question": f"QUESTION: merge OK for PR {n}?", "gates": list(gates), "held_until_round": True, "held_at": at}]})      # as the code before 27 Dec left it
 def hold(*nums):
     def step(iss):
-        for n in nums: assert isinstance(OQ.post(f"#{n}", f"QUESTION: merge OK for PR {n}?", gates=(n,), now=N407), OQ.Held)
+        for n in nums: queue(n, (n,), N407)
         return {n: "merge-OK card asked" for n in iss}
     return step
 t = NF.handle(T3, make=hold(5668, 5770), now=N407)
@@ -150,7 +151,7 @@ assert t.startswith("WAITS-NO-CARD (board): 1 issue(s)") and "#5818" in t and "#
 assert NF.handle(T3, make=hold(5818), now=N407) == "", "every card is held for the round: no alarm"
 assert NF.handle(T3, make=hold(), now=N905).startswith(T3), "after the round hour a card that is still not posted is missing, as before"
 assert OQ.held_issues(N407) == {5668, 5770, 5818} and OQ.held_issues(N905) == set()
-assert isinstance(OQ.post("#5819", "QUESTION: a late one?", gates=(5819, 5820), now=N905), OQ.Held)
+queue(5819, (5819, 5820), N905)
 assert OQ.held_issues(N905 + 3600) == {5819, 5820} and OQ.held_issues(N905 + 86400) == set(), "held after today's round: it waits for tomorrow's"
 old = {"window": "#1", "held_until_round": True}      # queued before held_at existed
 assert owner_auto.round_held(old, N407) and not owner_auto.round_held(old, N905) and not owner_auto.round_held({"window": "#1", "held_at": N407}, N407)

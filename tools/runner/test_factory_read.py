@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """#3445 Roy reads the factory directly: the read-only factory API (/api/console/factory, tools/console/console_part.js). The routes, keys, filters, read-only and no-personal-data checks run
 in the worker suite (tools/console/tests/api.test.js, 'factory api #3445'); here (the python side, no network):
- (1) the D1 budget has an entry for the read and it covers the worst case of the route's own LIMITs, once a minute;
+ (1) the D1 budget has an entry for the read and it covers an estimate from the route's own LIMITs, once a minute;
  (2) the key is only compared in the worker; no factory code reads, writes or names it (the owner script and the docs are not factory code);
  (3) the how-to note for Roy exists: the URL, the header, the filters, a harmless sample, what it never shows, how it is revoked;
  (4) the owner script that makes the key: registered, one owner to-do item whose first step is the ONE command (owner_run.py --only 3445, #3972) and a done check; it has --check, a backup, an undo and refuses unknown flags;
@@ -18,11 +18,13 @@ SRC = (ROOT / "tools" / "console" / "console_part.js").read_text(encoding="utf-8
 route = SRC[SRC.index("if(p==='/api/console/factory')"):]
 route = route[:route.index("return view(base,0);}")]
 
-# ---- 1. the D1 budget: one reader once a minute, worst case of the LIMITs in the route
+# ---- 1. the D1 budget: one reader once a minute, an estimate from the LIMITs in the route. #5260 not a worst case: a LIMIT bounds the rows returned, not the rows read
+# (the problems branch also reads the warn+ rows it filters out, and the done to-dos branch has no LIMIT of its own); the live readings are #4671
 B = json.loads((HERE / "d1_budget.json").read_text(encoding="utf-8"))
 assert "factory_api_read" in B["steps"], "the factory read needs a D1 budget entry (rows read per hour)"
 limits = [int(x) for x in re.findall(r"LIMIT (\d+)", route)]
 assert limits == [201, 121, 121, 50, 50], f"the route reads at most 200 newest events + 120 warn+ / incident events (each one row more, to know a real cut) (#4264, the diary table), 50 questions and 50 to-dos: {limits}"
+assert "ORDER BY answered_at IS NOT NULL,asked_at DESC LIMIT 50" in route, "#5260 pending first is asked for, not left to the branch order of UNION ALL"
 assert "m.key IN (" in route and "LIMIT 400" not in route, "merge cards only for the shown questions (an IN list of their keys), never the whole table"
 # #4989 the warn+ read is 4 indexed branches of 121 each and the questions read 2 of 50 (limits[1] and limits[3] bound EACH branch)
 per_get = 3 + 201 + 4 * 121 + 2 * 50 + 50 + 50      # 3 pushed rows + events + warn+ branches + questions + to-dos + at most one merge card per shown question

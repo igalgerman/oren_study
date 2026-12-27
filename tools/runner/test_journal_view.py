@@ -86,7 +86,12 @@ assert JV.build(TMP, NOW, model(), NOW, {"retro_hour": 0})["forecast"]["windows"
 s = JV.build(TMP, NOW, model(), None, {})
 assert s["forecast"]["state"] == "unknown", "a model with no build time is unknown"
 s = JV.build(TMP, NOW, model(), NOW - 7200, {})
-assert s["forecast"]["state"] == "stale", "a model built over 30 min ago is stale (the ETA is shown with its age, flagged)"
+assert s["forecast"]["state"] == "stale", "a model built over 90 min ago is stale (the ETA is shown with its age, flagged)"
+# #5696 the model is built once an hour: 'stale' starts later than that, else every forecast would be stale for half of each hour
+aged = lambda m: JV.build(TMP, NOW, model(), NOW - m * 60, {})["forecast"]["state"]
+assert (aged(70), aged(100)) == ("ok", "stale"), (aged(70), aged(100))
+import console_now as CN
+assert JV.FORECAST_STALE_S == 90 * 60 > CN.BUILD_EVERY_S
 
 # ---- 3a. the console takes whole seconds: runner.override_make stores a FLOAT until (time.time() + 3 h), an empty plan reason is never sent
 w = JV.build(TMP, NOW, model(), NOW, {"override": {"mode": "fast", "set": NOW, "until": NOW + 10800.5}})["forecast"]["windows"]
@@ -259,6 +264,7 @@ print("ok #2910 store numbers are whole numbers")
 
 # ---- #3738 every stretch with no data says why (PC off / the sampler was silent while the PC was up / unknown), and the timeline has per-project bands
 import pc_down as PD, journal_items as JI
+PD.IS_PC = True  # simulate a Windows PC
 reset()
 T8 = NOW + 400; B8 = T8 // 900 * 900                     # the newest quarter starts at B8; quarter k = B8 - k * 900
 def _smp(k): JE.record_sample(__import__("pathlib").Path(TMP), B8 - k * 900 + 60, why="governor", workers=1, allowed=2, can_start=1, waits_you=0, blocked=0, prs=0, merged=0, problems=0)

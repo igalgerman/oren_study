@@ -5,6 +5,7 @@ the cap (at once; #3373: the under-use warning is folded into the one idle alarm
 N == M (or no ready work left) clears it with one log line. Pure functions apart from tick(); never raise."""
 import no_lane as NL
 import trust
+import atomic_io as AW   # #5692
 import json, os
 from pathlib import Path
 import idle_kind
@@ -265,7 +266,7 @@ def write_working(runs, now, nums=None, local=0, cloud=0, ready=None, held=None,
         try: old = json.loads(f.read_text(encoding="utf-8")).get("full_at", 0)
         except (OSError, ValueError, AttributeError): old = 0
         rec["full_at"] = now if full else old      # #3626: the last minute every allowed lane was busy (an idle episode that began before it is over)
-        f.write_text(json.dumps(rec), encoding="utf-8")
+        AW.write_text(f, json.dumps(rec))
     except OSError: pass
 
 def full_at(runs):
@@ -507,7 +508,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
             else: S["told_why"] = why
         elif st.get("kind") and S.get("told_why") != why:        # #3374: told once per change of state (the limiting factor), never repeated while nothing changed
             S["raised"] = now; S["told_why"] = why; alarm("LANES-COUNT", "lanes", "CHANGED " + f"{state_line(nums, m, ex, parts=parts)}; limiting factor {why}")
-    try: sp.write_text(json.dumps(S), encoding="utf-8")
+    try: AW.write_text(sp, json.dumps(S))
     except OSError: pass
 
 def fix_room(runs, n, now, labels, gv, express_label=("P0",), own=True, stale_ok=True):
@@ -546,7 +547,7 @@ def mark_fix_wait(runs, n, labels, now):
     """#4694: issue n's fix / resolve round waits for a lane (.runs/fixwait/<n>.json): the start pass keeps the next free lane for it. Never raises."""
     try:
         d = Path(runs) / "fixwait"; d.mkdir(parents=True, exist_ok=True)
-        (d / f"{n}.json").write_text(json.dumps({"at": now, "labels": list(labels or [])}), encoding="utf-8")
+        AW.write_text(d / f"{n}.json", json.dumps({"at": now, "labels": list(labels or [])}))
     except OSError: pass
 
 def clear_fix_wait(runs, n):

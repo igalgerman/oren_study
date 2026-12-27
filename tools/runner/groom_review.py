@@ -1,7 +1,7 @@
 """#4345 part 3B (design 4.8, 9.3, 16 part 3B, as changed by D2): the second key. A SEPARATE fresh Opus session (AI check 2 of the method) that never sees the
 proposer's answer or reasoning: it gets the raw facts fetched by script (the issue, the change, the evidence resolved: PR title and files, file lines) and the opposite
 stance: "defend the task: find the reason this action is wrong". Both agree = applied; a reject, an unreadable answer or a dead reviewer = the task stays as it is.
-Opus medium for ordinary tasks; Opus high for careful tasks, game tasks and the owner's own (one call per effort). Read-only: Read, Grep, Glob only (groom.command).
+Opus medium for ordinary tasks; Opus high for careful tasks, game tasks and the owner's own (one call per effort). Read-only: Read, Grep, Glob only (groom.flags).
 - Decoys: up to 3 a day of the proposals that failed the script's evidence check are shown unmarked; never applied; confirming one is a measured miss.
 - Rejections are stored with the fingerprint (`.runs/groom_rejections.jsonl`) and shown to the proposer next time; the same action on the same facts is not proposed again.
 - A review that cannot run leaves its proposals pending (`.runs/groom_pending.json`): they block nothing and expire after 8 h with ONE alarm.

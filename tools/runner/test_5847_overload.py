@@ -96,12 +96,12 @@ def io(pid, retired, sent):
     class IO: pass
     o = IO(); o.poller, o.code, o.starts, o.retired, o.log, o.restart, o.kill = (pid, 100.0, 2), 200.0, [], retired, logs.append, sent.append, sent.append
     return o
-assert sos.RETIRED_MAX == 2 and sos.RESTART_GAP_S == 1800
+assert sos.RETIRED_MAX == 2 and sos.RESTART_GAP_S == 3600
 sent, st = [], {}
 sos.poller_step(10000, io(11, 2, sent), st); assert sent == []                     # 2 retired: no new restart request
 sos.poller_step(10000, io(11, 1, sent), st); assert sent == [11]                   # it stays pending and is applied later
-sos.poller_step(10000 + 1799, io(12, 0, sent), st); assert sent == [11]            # not within 30 minutes of the last one
-sos.poller_step(10000 + 1800, io(12, 0, sent), st); assert sent == [11, 12]
+sos.poller_step(10000 + 3599, io(12, 0, sent), st); assert sent == [11]            # not within an hour of the last one
+sos.poller_step(10000 + 3600, io(12, 0, sent), st); assert sent == [11, 12]
 
 # a retired poller loops every 30 s, not 10 (the fake clock serve takes)
 def drive(retire):
@@ -151,6 +151,9 @@ with W.R.FileLock("integrate", note="test"):                                    
 assert W.memory_tick(900) is True and exits == [3]                                   # two in a row (lock free now): exit 3
 assert W.restarts_today() == 1 and alarms[-1][:2] == ("OVERLOAD", 60) and "1 today" in alarms[-1][2], alarms
 assert any("900 MB" in l and "exit" in l for l in logs)
+assert W.memory_tick(500) is False
+assert W.memory_tick(900) is False and exits == [3]
+assert W.memory_tick(900) is True and exits == [3, 3]                               # exactly two high ticks without the lock
 assert "W.memory_tick()" in (src / "watchdog.py").read_text(encoding="utf-8").split("W.turn()", 1)[1][:200]   # between ticks
 
 # ---------- 6b. a heavy poller drains if it can retire and keeps picking if it cannot ----------

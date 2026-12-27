@@ -1,5 +1,5 @@
 {
- "note": "#2658 (#2761 the shared journal API: journal_api_add 40 = at most 20 added rows an hour (CON_JOURNAL_ADDS_PER_HOUR) x 2 rows read (the count of the hour + the id a correction names) and 20 writes; journal_api_read 3120 = one reader once a minute x (1 journal row + at most 50 added rows + a margin), the answer says nothing newer is needed within 30 s; (#2895: journal_merges_tick reads no D1 row and writes none: one cached GitHub read every 10 min, a local file write; #2760: journal_view_tick reads no D1 rows; it WRITES one small row: a change at most every 5 min, no change every 10 min = at most 12 an hour; the page reads that one row every 30 s, only while its tab is open): rows-read budget per hour for each step of the watchdog tick (D1). 0 = declared (not measured) as reading no D1 rows. game_health_tick 50000: its 24 h window holds about 20000 events (fixture), read once an hour (#2623), 2.5x headroom. todo_tick 6000: the console todos list is read at most once a minute (#2628), an estimate of 100 rows per read. console_now_tick 3600 (#3397, #4987): the command pull reads the queued commands every ~20 s (the #4980 fast pass starts console_views_tick, so a console tap is pulled within ~20 s), at most 20 rows (180 x 20); the state push reads no row and writes one (an update in place, #5818): on a change at most once a minute, unchanged at least every 5 min = 60 writes an hour at most, 12 when quiet (test_d1_budget.py measures both). (#3445 factory_api_read 66000 = Roy's read-only GET /api/console/factory, at most one UNCACHED read a minute (the answer is cached 60 s, one entry for every filter) x the worst case of its LIMITs: 3 pushed rows + (#4264) 200 diary events + 50 questions + 50 to-dos + at most 50 merge cards (only the shown questions); it writes nothing.) (#5321 backup_tick 100: while Drive is not connected it reads the todos list at most once an hour, and no more after the card is on it; else no D1 row.) A new step must add its entry; test_d1_budget.py fails without it.",
+ "note": "#2658 (#2761 the shared journal API: journal_api_add 40 = at most 20 added rows an hour (CON_JOURNAL_ADDS_PER_HOUR) x 2 rows read (the count of the hour + the id a correction names) and 20 writes; journal_api_read 3120 = one reader once a minute x (1 journal row + at most 50 added rows + a margin), the answer says nothing newer is needed within 30 s; (#2895: journal_merges_tick reads no D1 row and writes none: one cached GitHub read every 10 min, a local file write; #2760: journal_view_tick reads no D1 rows; it WRITES one small row: a change at most every 5 min, no change every 10 min = at most 12 an hour; the page reads that one row every 30 s, only while its tab is open): rows-read budget per hour for each step of the watchdog tick (D1). 0 = declared (not measured) as reading no D1 rows. game_health_tick 50000: its 24 h window holds about 20000 events (fixture), read once an hour (#2623), 2.5x headroom. todo_tick 6000: the console todos list is read at most once a minute (#2628), an estimate of 100 rows per read. console_now_tick 1200 (#6244): about one command pull a minute, at most 20 command rows per pull (60 x 20); the state push reads no row and writes one (an update in place, #5818): on a change at most once a minute, unchanged at least every 5 min = 60 writes an hour at most, 12 when quiet (test_d1_budget.py measures both). (#3445 factory_api_read 66000 = Roy's read-only GET /api/console/factory, at most one UNCACHED read a minute (the answer is cached 60 s, one entry for every filter) x the worst case of its LIMITs: 3 pushed rows + (#4264) 200 diary events + 50 questions + 50 to-dos + at most 50 merge cards (only the shown questions); it writes nothing.) (#5321 backup_tick 100: while Drive is not connected it reads the todos list at most once an hour, and no more after the card is on it; else no D1 row.) A new step must add its entry; test_d1_budget.py fails without it.",
  "steps": {
   "run_cap_tick": 0,
   "ai_observer_tick": 0,
@@ -21,7 +21,7 @@
   "cleanup": 0,
   "conflicts_tick": 0,
   "console_msgs_tick": 0,
-  "console_now_tick": 3600,
+  "console_now_tick": 1200,
   "console_views_tick": 0,
   "console_probe_tick": 0,
   "console_state_tick": 0,
@@ -105,6 +105,8 @@
   "qwin_tick": 0,
   "ramp_check_tick": 0,
   "effort_trial_tick": 0,
+  "rule_trial_tick": 0,
+  "review_trial_tick": 0,
   "move_check_tick": 0,
   "reap_tick": 0,
   "red_stale_tick": 0,
@@ -186,7 +188,6 @@
    "console_state_push": {"times": 4800, "rows": 1, "basis": "estimate: 200 pushes an hour (now 60, journal 12, the project cards and health the rest)"},
    "console_waits": {"times": 100, "rows": 40, "basis": "estimate: 48 estimate-only sends (cap: WAITS_WHEN_S) and 52 others, 40 changed rows each"},
    "deploy_walks": {"times": 60, "rows": 100, "basis": "measured on a local copy: one tour and one every-screen walk change 41 rows; doubled for indexes, the rest for the smoke check"},
-   "pr_previews": {"times": 80, "rows": 30, "basis": "estimate: one test save, its delete with the history row, one log row"},
    "new_voice_clips": {"times": 1000, "rows": 5, "basis": "estimate: the monthly voice cap spread over the days; clip, its key, the counters"},
    "voice_move": {"times": 4000, "rows": 5, "basis": "cap: MOVE_DAY clips; copy 2, delete 2, the day counter once per 8 clips. Before the database is full (figures of #5789): 500 - 467 = 33 MB left, 11 to 22 MB a day = 1.5 to 3 days from 24 Dec, so #5810 must be deployed by 25 Dec. From that deploy new clips go to the voice databases, so the old one stops filling whatever the length of the move. Length = clips / 4,000 a day; the count is not known: 426 MB at an assumed 10 to 20 KB a clip = 21,000 to 43,000 clips = 6 to 11 days, by the daily run (deploy.yml) or a deploy"}
   }

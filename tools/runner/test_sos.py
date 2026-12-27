@@ -89,6 +89,19 @@ f6, io6 = sf(), IO(); io6.lanes = 2; io6.poller = (4242, T0 - 100, 2); io6.code 
 assert tick(io6, T0, f6) == "ok" and io6.killed == [] and io6.restarted == [4242] and not io6.sent
 assert any("4242" in l and "finish" in l for l in io6.logs)
 tick(io6, T0 + 2 * MIN, f6); tick(io6, T0 + 40 * MIN, f6); assert io6.killed == [] and io6.restarted == [4242]   # asked once, never killed
+# #5692: at most one request an hour, whoever is asked: a second poller, and the same one with the same start error twice; both are asked on a later check
+f6b, io6b = sf(), IO(); io6b.lanes = 2; io6b.poller = (51, T0 - 100, 2); io6b.code = T0 + 5
+tick(io6b, T0, f6b); io6b.poller = (52, T0 + 1, 2)
+for k in range(1, 30): tick(io6b, T0 + k * 2 * MIN, f6b)
+assert io6b.restarted == [51], io6b.restarted
+assert sum("(pid 52)" in l for l in io6b.logs) == 1, io6b.logs                 # the wait is one log line, not one per check
+tick(io6b, T0 + 60 * MIN, f6b); assert io6b.restarted == [51, 52]
+twice = lambda t: [{"at": t - 60, "ok": False, "err": "old code"}, {"at": t - 30, "ok": False, "err": "old code"}]
+io6b.starts = twice(T0 + 70 * MIN); tick(io6b, T0 + 70 * MIN, f6b); assert io6b.restarted == [51, 52], "the repeated-start-error path waits for the hour too"
+io6b.starts = twice(T0 + 120 * MIN); tick(io6b, T0 + 120 * MIN, f6b); assert io6b.restarted == [51, 52, 52]
+f6c, io6c = sf(), IO(); io6c.lanes = 2; io6c.poller = (61, T0 - 100, 2); io6c.code = T0 + 5; io6c.retired = 3
+io6c.starts = twice(T0); tick(io6c, T0, f6c); assert io6c.restarted == [], "never while 3 retired pollers are alive, also not after start errors"
+io6c.retired = 1; tick(io6c, T0 + 2 * MIN, f6c); assert io6c.restarted == [61], "the skipped request is made on a later check"
 io6.poller = (4242, T0 - 100, 0); tick(io6, T0 + 42 * MIN, f6); assert io6.killed == [4242]   # its lanes finished but it is still up: now an idle kill
 
 # --- 3. an open SOS never goes silent: the stale poller's kill took (no blocker), 0 lanes, ready work, stall clock < 30 min -> re-sent with the last blocker

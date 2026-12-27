@@ -38,6 +38,32 @@ A.alarm_reds(st, ms_(F2="r", F3="r", F4="r", F5="r"), T0, alarm)
 assert sorted(s[1] for s in sent) == ["F4", "F5"], "no notice while an action is working or an issue is filed; only failed-twice / unfiled"
 A.alarm_reds(st, ms_(F2="r", F3="r", F4="r", F5="r"), T0 + 3 * HR, alarm); assert len(sent) == 2, "failed / unfiled: one notice, not every 3 h"
 
+# #6240: the existing live-site probe must alarm even when the ladder is quiet.
+site = "https://game.example/"
+probes = {}
+sent.clear()
+st = {"ladder": {"G1": {"stage": "waiting", "issue": 4766}}}
+
+def site_reading(now, status):
+    H.probe_site(probes, now, site, lambda url: status if url == site else 200)
+    value, colour = H.g1(probes)
+    A.alarm_reds(st, ms_(G1=(colour, value)), now, alarm)
+
+for i in range(3):
+    H.probe_site(probes, T0 + i * 5 * M, site, lambda url: 200)
+site_reading(T0 + 15 * M, 404)
+assert sent == [], "one failed probe stays yellow"
+site_reading(T0 + 20 * M, 404)
+assert len(sent) == 1 and sent[0][:2] == ("HEALTH", "G1"), "live outage alarms despite the waiting issue"
+site_reading(T0 + 25 * M, 404)
+assert len(sent) == 1, "continued outage stays quiet"
+site_reading(T0 + 30 * M, 200)
+site_reading(T0 + 35 * M, 200)
+site_reading(T0 + 40 * M, 404)
+assert len(sent) == 1, "recovery clears the alarm without sending another"
+site_reading(T0 + 45 * M, 404)
+assert len(sent) == 2, "a new outage alarms again after recovery"
+
 # ================= H5: dead-man (beatcheck reads health.beat) =================
 assert B.decide_health(None, T0, T0, {}) == ([], {}), "no health beat yet = nothing"
 assert B.decide_health(T0 - 14 * M, T0 - 10, T0, {})[0] == [], "fresh enough (< 15 min)"
