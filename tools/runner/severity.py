@@ -143,7 +143,8 @@ def normalize_verdict(line, body, second=None):
 # ---------- approver: one rubric, three checks
 # #4130: a REJECT that says the decision is not the approver's to make (approval rules, instruction files, permissions, keys, money, privacy, deletes, 'only the owner')
 # is never turned into an approval. Two layers. (1) STRUCTURED and fail-closed: every REJECT carries one line `OWNER-ONLY: yes|no`; only a single clear `no` lets the
-# #3675 rubric below overrule the REJECT; `yes`, a missing line, an unreadable value or two different lines = the rejection stands = the owner's card.
+# #3675 rubric below overrule the REJECT; `yes`, a missing line, an unreadable value or two different lines = the rejection stands.
+# #5299 (owner, 24 Dec 2026): a standing REJECT goes back to the worker as a fix; only the line `OWNER-CARD: secret-or-money` (owner_card) makes it the owner's card.
 # (2) a text net over the free wording (English and Hebrew; the approver writes its reason in Hebrew), for a `no` that contradicts its own reason.
 RE_OWNER_FLAG = re.compile(r"^[ \t>*_`-]*OWNER-ONLY[ \t]*:[ \t]*(.*)$", re.I | re.M)
 RE_OWNER_ONLY = re.compile(
@@ -158,14 +159,21 @@ def owner_flag(body):
     vals = {re.sub(r"[\s*_`.!]", "", m.group(1).lower()) for m in RE_OWNER_FLAG.finditer(body or "")}
     return next(iter(vals)) if len(vals) == 1 and vals <= {"yes", "no"} else ""
 
+RE_OWNER_CARD = re.compile(r"^[ \t>*_`-]*OWNER-CARD[ \t]*:[ \t]*secret-or-money[ \t*_`.]*$", re.I | re.M)
+
+def owner_card(body):
+    """Pure (#5299): True when the approver, reading the change itself, found a real secret or a changed paid limit (its own line `OWNER-CARD: secret-or-money`): the one REJECT the owner decides."""
+    return bool(RE_OWNER_CARD.search(body or ""))
+
 def owner_only_reject(body):
-    """Pure (#4130): True when the approver's REJECT must stand as the owner's decision: its flag is not a clear `no`, or its own words say the call is the owner's."""
+    """Pure (#4130): True when the approver's REJECT must stand (the rubric never overrules it; #5299: it is no owner card by itself): its flag is not a clear `no`, or its own words say the call is the owner's."""
     if owner_flag(body) != "no": return True
     return bool(RE_OWNER_ONLY.search(RE_OWNER_FLAG.sub("", body or "")))
 
 def approver_decision(body):
     """-> ('approve'|'reject', why). The approver checks only: Acceptance met, tests green, blockers resolved (`CHECKS: acceptance=ok tests=ok blockers=ok`); it may add a NEW
     finding only at level 1 with evidence; a level 2-5 finding of its own never rejects. A REJECT line with no CHECKS / FINDING line at all (older run) stays a reject. #4130: and only with a clear `OWNER-ONLY: no` line (fail-closed)."""
+    if owner_card(body): return "reject", "a real secret or paid limit: the owner decides (#5299)"
     if owner_only_reject(body): return "reject", "no clear `OWNER-ONLY: no` (or its words say the owner decides): the reject stands"
     m = re.search(r"^\s*CHECKS:(.*)$", body or "", re.I | re.M)
     fs = parse_findings(body)
@@ -179,7 +187,8 @@ def approver_decision(body):
     return "approve", "levels 2-5 and findings without evidence never reject"
 
 APPROVER_RULES = ("#3675 rubric: you check ONLY three things and write them on one line `CHECKS: acceptance=ok|no tests=ok|no blockers=ok|no` (Acceptance met, the tests green, the earlier blockers resolved). "
-                  "With EVERY REJECT also write one line `OWNER-ONLY: yes|no` (yes = this decision is not yours to make: instruction files, settings, permissions, who counts as the owner, keys, money, privacy, deletes, outward sends, anything only the owner may decide; a missing or unclear line counts as yes). "
+                  "With EVERY REJECT also write one line `OWNER-ONLY: yes|no` (yes = this decision is not yours to make: Claude settings, permissions, hooks, who counts as the owner, the script gates, keys, money, deletes that cannot be brought back; a missing or unclear line counts as yes). "
+                  "Every REJECT goes back to the worker as a fix. ONLY when the change itself really reads, shows, sends or stores a secret, or changes a paid limit (never because of a file name), also write the line `OWNER-CARD: secret-or-money`: that one is asked of the owner (#5299). "
                   "You may add a NEW finding only at level 1 with `evidence:` (`FINDING: 1 [kind] @file:line <text> evidence: <proof>`); a level 2-5 finding of yours never rejects. " + RUBRIC_TEXT)
 
 # ---------- round plan: levels 3-5 never get their own round
