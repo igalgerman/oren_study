@@ -50,7 +50,7 @@ nightly.state.json trends.state.json observer.state.json ai_observer.state.json 
 [0-9]*/where [0-9]*/remote.json [0-9]*/record.json [0-9]*/answer.json [0-9]*/rung [0-9]*/rung.blocked [0-9]*/resume [0-9]*/stacked_on [0-9]*/tester_wait
 [0-9]*/post_pass [0-9]*/gate_wait_head [0-9]*/merge_ok_hold [0-9]*/core_wait [0-9]*/net_head [0-9]*/next_try.json [0-9]*/day_starts.json [0-9]*/model_starts.json
 [0-9]*/wait_checkpoint.json
-codex/approved-[0-9]*.json codex/fix*-[0-9]*.json codex/tested-[0-9]*.json codex/sessions/[0-9]*.json
+codex/approved-[0-9]*.json codex/toclaude-[0-9]*.json codex/fix*-[0-9]*.json codex/tested-[0-9]*.json codex/sessions/[0-9]*.json
 mirror.json split_flip.json deploy_go.json deploy_watch.json main_red.json main_idle.json pool_wait.json pool_wait.gate crash_issue.json name_redo.json close_by_symptom.json
 gate_unreadable.json actions_told.json automerge_check.json mergegap.json canary.json backoff.json cutover_watch.json move_check.json effort_trial.json fold_followups_undo.json
 alerts.json pending_alarms.json alarm_text.json idle_alarm.json zero_lanes.json lane_count.json progress_alarm.json finish_alarm.json stall_alarm.json cutover_stall.json startable_alarm.json gap_check.json sos.json sos_held.json

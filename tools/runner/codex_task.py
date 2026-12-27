@@ -116,7 +116,7 @@ def exec_argv(cfg, folder, model, effort, resume=None):
             "-m", model, *conf, *off, *(["resume", resume] if resume else []), "-"]
 
 def parse(out, err, rc, late):
-    """#3709 -> {status: ok | limit | question | failed, why, final, thread}. A zero exit alone is never success."""
+    """#3709 -> {status: ok | limit | question | failed, kind, why, final, thread}. A zero exit alone is never success."""
     thread, final, errors, warned, completed, failed, started = None, "", [], [], False, False, False
     for line in out.splitlines():
         try: e = json.loads(line)
@@ -131,15 +131,17 @@ def parse(out, err, rc, late):
         elif kind == "item.completed" and (e.get("item") or {}).get("type") == "error": warned.append(str(e["item"].get("message")))
     res = {"thread": thread if re.fullmatch(r"[0-9A-Za-z-]+", str(thread or "")) else None, "final": final, "started": started}
     said = RESULT_RE.findall(final)
-    if NO_HOST_RE.search("\n".join(errors + warned)): return {**res, "status": "failed", "why": NO_HOST}      # #5997: before what Codex says of it
-    if late: return {**res, "status": "failed", "why": "timed out"}
+    if NO_HOST_RE.search("\n".join(errors + warned)): return {**res, "status": "failed", "kind": "no_host", "why": NO_HOST}      # #5997: before what Codex says of it
+    if late: return {**res, "status": "failed", "kind": "timeout", "why": "timed out"}
     if rc != 0 or failed or not completed:
         hit = LIMIT_RE.search("\n".join(errors + [err]))
-        return {**res, "status": "limit" if hit else "failed", "why": f"plan limit ({hit.group(0)})" if hit else f"codex exit {rc}, no completed turn"}
-    if q := QUESTION_RE.search(final): return {**res, "status": "question", "why": q.group(1).strip()}
-    if not said: return {**res, "status": "failed", "why": "no RESULT line"}
+        return {**res, "status": "limit" if hit else "failed", "kind": "limit" if hit else "exit",
+                "why": f"plan limit ({hit.group(0)})" if hit else f"codex exit {rc}, no completed turn"}
+    if q := QUESTION_RE.search(final): return {**res, "status": "question", "kind": "question", "why": q.group(1).strip()}
+    if not said: return {**res, "status": "failed", "kind": "missing_result", "why": "no RESULT line"}
     word, rest = said[-1]
-    return {**res, "status": "ok" if word == "DONE" else "failed", "why": "" if word == "DONE" else rest.strip() or "Codex reports FAILED"}
+    return {**res, "status": "ok" if word == "DONE" else "failed", "kind": "reported",
+            "why": "" if word == "DONE" else rest.strip() or "Codex reports FAILED"}
 
 # ---------------------------------------------------------------- the session of an issue (#4151): a fix resumes the session that wrote the code
 def session_file(env, n): return Path(env.runs) / "sessions" / f"{n}.json"
@@ -509,7 +511,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
         (rc, out, err, late), stopped = go(thread)
         res = parse(out, err, rc, late)
         # #4158: only a session that never started (no thread.started) is gone; one that started and then crashed is a failed run, not run twice
-        if stopped is None and res["status"] == "failed" and res["why"].startswith("codex exit") and not res["started"]:
+        if stopped is None and res["kind"] == "exit" and not res["started"]:
             try: clear_folder(task, env.system, files, env.say)
             except Refused as e:
                 kept = str(e)

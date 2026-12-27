@@ -181,6 +181,11 @@ def events(text="", done=True, extra=()):
     if done: ev.append({"type": "turn.completed", "usage": {}})
     return "\n".join(json.dumps(e) for e in ev)
 P = T.parse
+for why in ("stopped: tests are red", "codex exit"):
+    got = P(events(f"RESULT: FAILED {why}"), "", 0, False)
+    check((got["status"], got["kind"], got["why"]) == ("failed", "reported", why), f"worker text stays a reported failure: {got}")
+check(P("", "", 1, False)["kind"] == "exit", "a genuine early exit")
+check(P("", "Your workspace is out of credits", 1, False)["kind"] == "limit", "a genuine plan limit")
 check(P(events("SUMMARY: x\nRESULT: DONE"), "", 0, False)["status"] == "ok", "a completed turn with RESULT: DONE")
 check(P(events("I cannot write, the workspace is read-only."), "", 0, False)["status"] == "failed", "exit 0 alone is not success")
 check(P(events("RESULT: DONE", done=False), "", 0, False)["status"] == "failed", "no completed turn is not success")
