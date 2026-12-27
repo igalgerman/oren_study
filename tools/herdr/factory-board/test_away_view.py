@@ -2,7 +2,7 @@
 """#5327: while the factory is on another machine, the PC's board and panel files hold that machine's data; with the link down they hold the time of the
 last data and say so. A fake remote: the real switch.Side over a temp folder with a fake terminal tool; the link is a function that passes JSON.
 Run: python3 tools/herdr/factory-board/test_away_view.py"""
-import json, os, sys, tempfile, time
+import json, os, re, sys, tempfile, time
 from pathlib import Path
 T = Path(tempfile.mkdtemp(prefix="away-"))
 os.environ.update(OREN_TEST="1", RUNNER_RUNS=str(T / "none"), OREN_HOME=str(T / "home"))
@@ -28,7 +28,7 @@ pc, srv = T / "pc" / "runs", T / "server" / "runs"; pc.mkdir(parents=True); srv.
 put(pc, board_DOT_json=json.dumps({"at": AT - 9000, "open_prs": 111}), panel__board_DOT_json=json.dumps({"at": AT - 9000, "open_prs": 111}))
 put(srv, board_DOT_json=json.dumps({"at": AT, "at_local": "03:00", "open_prs": 5}), gh_cache_DOT_json='{"ts": 1}', stats_DOT_jsonl="".join(f'{{"n": {i}}}\n' for i in range(5000)),
     governor_DOT_json='{"text": "g"}', owner_q_DOT_json='{"issue": 205, "questions": {"k": "private words"}}', **{"7__where": "cloud"})
-put(srv.parent, config_DOT_toml='local_lanes = 4\nrepo = "o/r"\n', config_DOT_local_DOT_toml='max_core = 2\nhc = "/secret/path"\n')
+put(srv.parent, config_DOT_toml='local_lanes = 4\nrepo = "o/r"\nshow_sessions = ["inspector", "issue-*"]\n', config_DOT_local_DOT_toml='max_core = 2\nhc = "/secret/path"\n')
 
 def remote(argv, request): return json.loads(json.dumps(S.serve(json.loads(json.dumps(request)), {**CFG, "this_machine": argv[1]}, lambda n: S.Side(n, Io(srv)))))
 def down(argv, request): return None
@@ -46,10 +46,23 @@ for rel in ("board.json", "panel/board.json"):
     assert b["at_local"] == time.strftime("%H:%M", time.localtime(AT)), "the time is said in this machine's zone"
 meta = json.loads(view("meta.json")); assert meta == {"to": "server", "ok": True, "at": AT}, meta
 assert view("gh_cache.json") == '{"ts": 1}' and view("governor.json") == '{"text": "g"}' and view("7/where") == "cloud"
-assert len(view("stats.jsonl").splitlines()) == A.TAIL and view("stats.jsonl").splitlines()[-1] == '{"n": 4999}'
+assert len(view("stats.jsonl").splitlines()) == S.VIEW_TAIL and view("stats.jsonl").splitlines()[-1] == '{"n": 4999}'
 assert json.loads(view("owner_q.json")) == {"issue": 205} and json.loads(view("questions.json")) == 1
 assert json.loads(view("windows.json"))["terminals"][0]["name"] == "run-7" and json.loads(view("cloud.json"))[0]["title"] == "there"
+assert json.loads(view("show_sessions.json")) == ["inspector", "issue-*"], "#5303: which sessions may sound on the PC"
 assert view("lanes.toml") == "local_lanes = 4\nmax_core = 2\n", "only the lane numbers travel, the local file's over the tracked one"
+
+# #5925 a file name from the other machine never leaves the view folder
+def hostile(argv, request):
+    got = remote(argv, request)
+    if isinstance(got, dict):
+        def walk(d):
+            if "files" in d: d["files"].update({"..\\..\\evil.txt": "x", "../evil2.txt": "x", str(T / "evil3.txt"): "x", "C:evil4.txt": "x", "sub/ok.txt": "fine"})
+            else: [walk(v) for v in d.values() if isinstance(v, dict)]
+        walk(got)
+    return got
+assert A.pull(pc, CFG, hostile) == "ok" and view("sub/ok.txt") == "fine"
+assert not list(T.rglob("*evil*")), list(T.rglob("*evil*"))
 
 # 2. #5749: a short gap: one missed fetch while the data is a few minutes old marks nothing (the panel keeps it, with its age; the pane too)
 for age in (30, 120, 300):
@@ -111,7 +124,8 @@ one = lambda bad, how: lambda script, *a: how() if script == bad else Io(srv).cl
 for n, over in (("cloud.json", {"cli": one("remote.py", slow)}), ("cloud.json", {"cli": one("remote.py", lambda: None)}),
                 ("questions.json", {"cli": one("owner_q.py", slow)}), ("windows.json", {"terminals": slow})):
     put(srv, board_DOT_json=json.dumps({"at": AT + 7, "open_prs": 6})); put(pc, board_DOT_json=json.dumps({"at": AT - 9000}))
-    assert A.pull(pc, CFG, side(**over)) == "ok", n
+    with contextlib.redirect_stderr(_io.StringIO()) as err: assert A.pull(pc, CFG, side(**over)) == "ok", n
+    assert re.search(rf"away_view: .*old copy kept: {re.escape(n)}$", err.getvalue(), re.M), (n, err.getvalue())      # #5260: the PC's log says which file is old
     assert board()["open_prs"] == 6 and board()["at"] == AT + 7 and not board().get("link_down"), n
     assert view(n) == kept[n], n
     assert view("governor.json") == '{"text": "g"}' and all((pc / A.VIEW / k).exists() for k in kept), n
@@ -128,4 +142,10 @@ for run, want in ((slow, "no answer in 150 s"),
     with contextlib.redirect_stderr(err): assert S._call(["ssh", "factory"], {}, timeout=150) is None
     assert want in err.getvalue(), (want, err.getvalue())
 utf8run.run, testguard.run = real
+# 5849: the heartbeat check (a fresh process) also brings the installed panel up to the checkout, so nobody has to do it by hand
+app = T / "app" / "mods" / "factory-board"; app.mkdir(parents=True)
+(app / "main.js").write_text(f'const BOARD = "{(pc / "panel" / "board.json").as_posix()}";\n// old view\n', encoding="utf-8")
+os.environ["HERDR_APP_HOME"] = str(T / "app")
+F.set_moved(pc, "server"); A.ensure(pc, CFG, lambda r: None, alive=lambda pid: True)
+assert (app / "board.js").read_text(encoding="utf-8") == (HERE / "board.js").read_text(encoding="utf-8").replace("\r\n", "\n"), "the panel copy is refreshed"
 print("test_away_view: all ok")

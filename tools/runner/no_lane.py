@@ -5,6 +5,7 @@ hand work of the executor / codex / the orchestrator, "no lane takes it"), so an
   no_lane(labels): no lane may start it = either of the two. Every lane-skip test in tools/ calls this (test_5068_labels.py fails with the list of files that test the bare literal).
 An issue that still carries the older `manual` for hand work is kept away from the lanes by no_lane(), but reads as an owner step until it is relabelled; label_rules.findings names it (no open card)."""
 import re
+from severity import FP_TOKEN
 
 OWNER_STEP = "manual"
 HAND = "hand"
@@ -37,6 +38,16 @@ def system_item(labels):
     return bool(SYSTEM & _set(labels))
 
 def is_owner_step(labels): return OWNER_STEP in _set(labels)
+
+# #5945: the signs of a task that ends in a private report: the title `Private report: ...`, or a sentence that hands the report over privately
+PRIVATE_TITLE = re.compile(r"(?i)^\s*private report\b")
+PRIVATE_TEXT = re.compile(r"(?i)\breport (privately to the (orchestrator|inspector|owner)|to the (orchestrator|inspector|owner) privately)\b|\b(orchestrator|inspector|owner) (has|gets|got|receives) (the|a) private report\b")
+
+def private_report(title, body):
+    """#5945: True when the task needs a private report. No lane takes it: a cloud worker cannot send it (no msg.py window, no private folder) and it may not go to GitHub.
+    runner.start_waits labels it `hand`, task_trigger.py sends it to the executor on the PC. A review-finding line (`fp:`) only quotes the words: it is no sign (#5982)."""
+    text = "\n".join(l for l in (body or "").splitlines() if not FP_TOKEN.search(l))
+    return bool(PRIVATE_TITLE.search(title or "") or PRIVATE_TEXT.search(text))
 
 def is_hand_work(labels):
     """Agent work outside the lanes: the label `hand` only. A `manual` issue always reads as an owner step; label_rules.findings names the ones with no open owner card."""

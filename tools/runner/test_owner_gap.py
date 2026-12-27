@@ -38,7 +38,7 @@ assert R.effective_labels(dict(d), lambda n: None, None)[1].startswith("cannot r
 PR = {"labels": [], "body": "Fixes #5", "title": "t", "headRefOid": H1, "isDraft": False, "files": F("tools/runner/watchdog.py"), "headRefName": "lane/5"}
 def fake_gh(*a, **k):
     if a[:2] == ("pr", "view"):
-        want = a[a.index("--json") + 1].split(","); return 0, json.dumps({k_: PR[k_] for k_ in want})
+        want = a[a.index("--json") + 1].split(","); return 0, json.dumps({k_: PR[k_] for k_ in want if k_ in PR})
     return 0, ""
 R.gh = fake_gh
 ISSUE = {5: ["owner-merge"]}   # (3 below: keep-owner alone, no owner-merge label, is held too)

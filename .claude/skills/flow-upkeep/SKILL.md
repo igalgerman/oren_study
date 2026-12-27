@@ -1,8 +1,8 @@
 ---
 name: flow-upkeep
-description: Upkeep rules moved out of FLOW.md: owner scripts and owner steps (#1667, #3972), backlog upkeep (#3293), state file formats (#2488). Use when you add or change a state file, an owner script, an owner-action line or backlog_upkeep.py.
+description: Upkeep rules: owner scripts and owner steps (#1667, #3972), backlog upkeep (#3293), state file formats (#2488). Use when you add or change a state file, an owner script, an owner-action line or backlog_upkeep.py.
 ---
-# flow-upkeep (moved from FLOW.md, #4909; text unchanged)
+# flow-upkeep
 
 ## Owner scripts and owner steps (#1667, #3972)
 Agents run owner scripts themselves (`tools/runner/script_gate.py`) wherever the hard stops allow; what stays his is ONE ready command, never manual steps. A merged PR that leaves a step only he can do needs a line `OWNER-ACTION: <step>` or the label `owner-action`. Details: `docs/agents/owner-apply.md`.

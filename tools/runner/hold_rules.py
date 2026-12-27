@@ -30,14 +30,13 @@ def _stop(n, why):
 
 def ran(n, head=None, moved=None, runs=None):
     """A worker or fix run ended. moved = it made a new commit; else it is read from `head` (the branch head now; '' = no branch; None = unreadable, not counted)."""
-    if moved is None:
-        if head is None: return
-        moved = bool(head) and head != starts._read(n, runs).get("np_head")
-    d = starts._read(n, runs)
-    if head: d["np_head"] = head
-    d.update(np_moved=bool(moved), np_worked=True, np_still=0 if moved else int(d.get("np_still", 0) or 0) + 1)
-    starts._write(n, d, runs)
-    if d["np_still"] >= 2: _stop(n, "no progress: two worker or fix runs in a row with no new commit")
+    if moved is None and head is None: return
+    with starts.edit(n, runs) as d:
+        if moved is None: moved = bool(head) and head != d.get("np_head")
+        if head: d["np_head"] = head
+        d.update(np_moved=bool(moved), np_worked=True, np_still=0 if moved else int(d.get("np_still", 0) or 0) + 1)
+        still = d["np_still"]
+    if still >= 2: _stop(n, "no progress: two worker or fix runs in a row with no new commit")
 
 def worker_ran(R, n):
     """The worker run of n ended: the head of its PR, else of its pushed branch."""
@@ -53,14 +52,13 @@ def worker_ran(R, n):
 def reviewed(n, review, verdict="", runs=None):
     """A review asks for a fix: its open points (the blocking findings; none written = the verdict line). Counted once per work run.
     A point that is in the last three reviews stayed open through two runs in a row."""
-    d = starts._read(n, runs)
-    if not d.get("np_worked"): return
     import severity
     points = [f["fp"] for f in severity.blockers(severity.parse_findings(review or ""))] or [" ".join((verdict or "").lower().split())[:200]]
-    d["np_points"] = (d.get("np_points", []) + [[p for p in points if p]])[-3:]
-    d["np_worked"] = False
-    starts._write(n, d, runs)
-    if len(d["np_points"]) == 3 and set.intersection(*map(set, d["np_points"])):
+    with starts.edit(n, runs) as d:
+        if not d.get("np_worked"): return
+        last = d["np_points"] = (d.get("np_points", []) + [[p for p in points if p]])[-3:]
+        d["np_worked"] = False
+    if len(last) == 3 and set.intersection(*map(set, last)):
         _stop(n, "no progress: the same review point is still open after two runs")
 
 def progressed(n, d):
@@ -79,25 +77,26 @@ def can_extend(n, d): return not d.get("extended") and not d.get("parked") and n
 def extend(n, d, runs=None, now=None):
     """The one second chance. True = given now (d is updated and written)."""
     if not can_extend(n, d): return False
-    d.update(extended=int(time.time() if now is None else now), ext_on=True)
-    starts._write(n, d, runs)
+    with starts.edit(n, runs) as cur:
+        if cur is not d and cur.get("extended"): return False      # given meanwhile by another process
+        given = {"extended": int(time.time() if now is None else now), "ext_on": True}
+        cur.update(given); d.update(given)
     _say(LOG, f"[hold] #{n}: made progress and reached a limit: 50% more, once (#5280)")
     return True
 
 def note_labels(n, labels, d, runs=None):
     owner = "owner-order" in (labels or ())
     if owner != bool(d.get("owner_order")):
-        d["owner_order"] = owner; starts._write(n, d, runs)
+        d["owner_order"] = owner; starts.change(n, runs, owner_order=owner)
 
 def warn_ceiling(n, d, used, limit, runs=None):
     if d.get("ceiling_warned"): return
-    d["ceiling_warned"] = True; starts._write(n, d, runs)
+    d["ceiling_warned"] = True; starts.change(n, runs, ceiling_warned=True)
     _say(LOG, f"[hold] #{n}: owner order over the token ceiling ({used} of {limit}): warning only, holds at {OWNER_CEILING}x (#5280)")
 
 # ---------- the third hit
-def third_hit(n, d, why, now, runs=None, late=False):
-    d["decide_by"] = int(now) + DECIDE_S
-    starts._write(n, d, runs)
+def third_hit(n, why, now, runs=None, late=False):
+    starts.change(n, runs, decide_by=int(now) + DECIDE_S)
     _say(TELL, f"LIMIT #{n}{' OVERDUE' if late else ''}: held after the planner's split ({why}). Decide within 60 minutes: "
                f"`python3 tools/runner/starts.py reset {n}` and remove blocked + parked-final, split it, or close it.")
 

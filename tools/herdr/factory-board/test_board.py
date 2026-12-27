@@ -148,11 +148,11 @@ class T(unittest.TestCase):
         issue = lambda n, t, *labels: {"number": n, "title": t, "labels": [{"name": l} for l in labels]}
         gh = {"ts": NOW, "open_complete": True, "open": [issue(1, "One", "P2", "bug"), issue(2, "Two", "P1"), issue(3, "Three"), issue(4, "Four", "P3"), issue(5, "Five", "P1"), issue(6, "Six")]}
         b = B.build(mk({"gh_cache.json": gh, "queue.json": {"at": NOW - 30, "order": [2, 1, 3, 4, 5]}, "governor.json": {"at": NOW, "ready": 99}}), NOW)
-        self.assertEqual(b["queue"], {"ready": 5, "held": 0, "next": [{"n": 2, "title": "Two", "p": "P1", "url": U + "/issues/2"}, {"n": 1, "title": "One", "p": "P2", "url": U + "/issues/1"}, {"n": 3, "title": "Three", "p": None, "url": U + "/issues/3"}, {"n": 4, "title": "Four", "p": "P3", "url": U + "/issues/4"}], "open": 6})
+        self.assertEqual(b["queue"], {"ready": 5, "held": 0, "next": [{"n": 2, "title": "Two", "p": "P1", "rung": "חשוב", "url": U + "/issues/2"}, {"n": 1, "title": "One", "p": "P2", "rung": "חשוב", "url": U + "/issues/1"}, {"n": 3, "title": "Three", "p": None, "rung": "חשוב", "url": U + "/issues/3"}, {"n": 4, "title": "Four", "p": "P3", "rung": "חשוב", "url": U + "/issues/4"}], "open": 6})
         gh["open_complete"] = False
         self.assertIsNone(B.build(mk({"gh_cache.json": gh, "queue.json": {"at": NOW, "order": [2]}}), NOW)["queue"]["open"])
         self.assertIsNone(B.build(mk({"gh_cache.json": gh, "queue.json": {"at": NOW - 601, "order": [2]}}), NOW)["queue"])
-        self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": [2]}}), NOW)["queue"], {"ready": 1, "held": None, "next": [{"n": 2, "title": "", "p": None, "url": U + "/issues/2"}], "open": None})   # cache stale: counts stay, no titles
+        self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": [2]}}), NOW)["queue"], {"ready": 1, "held": None, "next": [{"n": 2, "title": "", "p": None, "rung": "חשוב", "url": U + "/issues/2"}], "open": None})   # cache stale: counts stay, no titles
         self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": []}}), NOW)["queue"]["ready"], 0)
     def test_owner_workers_are_own_rows_and_one_warning(self):   # #2654
         d = mk({"owner_task.json": {"at": NOW, "panel_rows": [{"kind": "owner-worker", "name": "owner-task-9001", "issue": 9001, "where": "local", "pr": "#7", "state": "running"}],
@@ -1207,9 +1207,8 @@ class Panel2786(unittest.TestCase):
         B.write(runs, runs / "board.json", NOW)
         b = json.loads((runs / "panel" / "board.json").read_text(encoding="utf-8"))
         self.assertEqual((b["counts"]["working"], b["counts"]["allowed"]), (2, 3))
-        if "redesign" in b:   # the redesigned panel (PR 3984) reads its own copy of the two numbers
-            w = (b["redesign"] or {}).get("workers") or {}
-            self.assertEqual((w.get("running"), w.get("allowed")), (2, 3))
+        w = b["redesign"]["workers"]   # the panel reads its own copy of the two numbers
+        self.assertEqual((w["running"], w["allowed"]), (2, 3))
 
     def test_view_sync_writes_only_into_the_mod_folder(self):   # #3398
         runs = mk({}); _, home, dest = self._install(runs, (runs / "panel" / "board.json").as_posix())
@@ -1395,6 +1394,13 @@ class Snapshot3397(unittest.TestCase):
         self.assertIn("סומנו לאחר כך", {r["why"] for r in p["parked"]["groups"]})
         self.assertNotIn("groups", p["can_start"])
 
+    def test_5830_a_file_wait_names_the_holder(self):
+        gh = {"open_complete": True, "open": [
+            {"number": 1, "title": "holder task", "labels": ["in-progress"], "body": ""},
+            {"number": 2, "title": "waits", "labels": ["blocked", "auto-wait"], "body": "x\n\nWaits for #1: same file tools/a.py (auto)"}]}
+        item = B._work(gh, {1}, None, {})[0]["parts"]["blocked"]["items"][0]
+        self.assertIn("#1 holder task", item["why"]); self.assertIn("tools/a.py", item["why"])
+
     def cards(self, d, qs):
         """#3727: rewrite the console's open cards of the fixture."""
         f = d / "inspector_mod.json"; m = json.loads(f.read_text(encoding="utf-8")); m["console_qs"] = qs; m["owner_q"] = len(qs)
@@ -1494,6 +1500,19 @@ class Snapshot3397(unittest.TestCase):
         (d / "3" / "stacked_on").write_text(json.dumps({"4": {"pr": 7, "sha": "abc"}}), encoding="utf-8")
         self.assertNotIn(10, B.build(d, NOW)["work"]["no_card"])
 
+    def test_5260_the_board_and_the_runner_agree_who_waits_for_the_owner(self):
+        """#5260: board._real_holds repeats the rule of runner_picks.owner_waiting + _unchained: the two give the same answer on every record."""
+        sys.path.insert(0, str(Path(B.__file__).resolve().parents[2] / "runner")); import runner as R, runner_picks as RP
+        ok, open_ = {"pr": 8, "sha": "abc"}, {3, 4}
+        for hold in (None, ok, {**ok, "model": True}, {"pr": 8}, {"sha": "abc"}, []):
+            for stack in (None, {"4": {"pr": 7}}, {"99": {"pr": 7}}, {"3": {"pr": 8}}, {"99": {}, "4": {}}):
+                d = mk({}); (d / "3").mkdir()
+                for name, v in (("merge_ok_hold", hold), ("stacked_on", stack)):
+                    if v is not None: (d / "3" / name).write_text(json.dumps(v), encoding="utf-8")
+                gh = {"open": [{"number": n, "title": "t", "labels": []} for n in (*open_, 10)], "prs": []}
+                with mock.patch.object(R, "RUNS", d), mock.patch.object(R, "blocker_open", lambda n: n in open_): runner = 3 in RP._unchained(RP.owner_waiting())
+                self.assertEqual(B._real_holds(10, [3], gh, d) == [], runner, (hold, stack))
+
     def test_5458_no_open_blocker_or_ready_for_human_stays_in_the_no_card_list(self):
         d = self.fixture(extra=[self.issue(10, ["blocked"], "Blocked by: #999"), self.issue(11, ["ready-for-human"], "Blocked by: #3")])
         self.held_owner(d, [10]); self.cards(d, [])
@@ -1507,6 +1526,14 @@ class Snapshot3397(unittest.TestCase):
         self.assertNotIn(3, B.build(d, NOW)["work"]["no_card"])
         (d / "3" / ("approver_retry_alarmed_" + "a" * 12)).write_text("1")      # the second silent run: alarmed, the card is due
         self.assertIn(3, B.build(d, NOW)["work"]["no_card"])
+
+    def test_5953_a_card_held_for_the_daily_round_is_no_gap_until_its_round_hour_passed(self):
+        d = self.fixture(); self.held_owner(d, [3]); self.cards(d, [])
+        def gap(held_at):
+            (d / "owner_q.json").write_text(json.dumps({"pending": [{"window": "#3", "gates": [3], "held_until_round": True, "held_at": held_at}]}), encoding="utf-8")
+            return 3 in B.build(d, NOW)["work"]["no_card"]
+        self.assertFalse(gap(NOW - 60))
+        self.assertTrue(gap(NOW - 86460))      # a round hour passed since and it is still not posted
 
     def test_3933_a_merge_card_covers_every_issue_it_gates(self):
         """#3933: a card that gates two issues puts both in 'waits for you' (no WAITS-NO-CARD for the second); the no-card reason does not claim a PR exists."""
@@ -1583,6 +1610,26 @@ class Snapshot3397(unittest.TestCase):
         b = B.build(d, NOW, alive)
         self.assertEqual((b["counts"]["working"], {r["n"]: r["waits"] for r in b["running"]}[20]), (2, False))
 
+    def test_5260_a_run_past_review_pass_waits_until_a_stage_runs(self):
+        """#5260: a finished cloud run past review PASS (live post_pass) whose green PR has no auto-merge yet reads "review", but nothing works on it."""
+        d = self.fixture(extra=[self.issue(20, ["in-progress"])])
+        c = json.loads((d / "gh_cache.json").read_text(encoding="utf-8"))
+        c["prs"] = list(c.get("prs") or []) + [{"number": 90, "state": "OPEN", "body": "Fixes #20", "statusCheckRollup": [{"state": "SUCCESS"}]}]
+        (d / "gh_cache.json").write_text(json.dumps(c), encoding="utf-8")
+        (d / "working.json").write_text(json.dumps({"at": NOW, "n": 0, "labels": [], "ready": 0, "ready_nums": [], "held": {"owner": [], "core": []}}), encoding="utf-8")
+        (d / "issue-20.lock").write_text("111\n", encoding="utf-8"); (d / "20").mkdir(); (d / "20" / "where").write_text("remote", encoding="utf-8")
+        def row(): b = B.build(d, NOW, lambda pid: int(pid) == 111); r = b["running"][0]; return r["n"], r["state"], r["waits"], b["counts"]["working"]
+        self.assertEqual(row(), (20, "review", False, 1))      # before the PASS: a review is work
+        (d / "20" / "post_pass").write_text(str(os.getpid()), encoding="utf-8")
+        self.assertEqual(row(), (20, "review", True, 0))
+        why = [x["why"] for x in B.build(d, NOW, lambda pid: int(pid) == 111)["work"]["parts"]["working"]["items"] if x["n"] == 20]
+        self.assertEqual(why, ["מחכה, בלי עובד"], "no agent is said to work on a row that only waits")
+        for f in (d / "20" / "tester_wait", d / "stage-20"):      # the tester (its live pid) or a review round runs: a worker again
+            f.write_text(str(os.getpid()) if f.name == "tester_wait" else "review", encoding="utf-8")
+            self.assertEqual(row(), (20, "review", False, 1), f.name); f.unlink()
+        (d / "20" / "where").write_text("local", encoding="utf-8")      # a local review writes no stage: not said to wait
+        self.assertFalse(row()[2])
+
     def test_3546_express_worker_with_a_live_lock_shows_as_running(self):
         """#3546: an express / hand-started worker (labels manual + in-progress) holds a lock but the lane line does not count it: the board still shows it running within the minute."""
         d = self.fixture(extra=[self.issue(10, ["in-progress", "manual", "express"])])
@@ -1644,7 +1691,7 @@ class Snapshot3397(unittest.TestCase):
         self.assertIn("הנתיבים פנויים", w({"working": 0, "allowed": 24, "can_start": 40}))
         self.assertNotIn("עדיין לא ידועה", w({"working": 0, "allowed": 24, "can_start": 40}))
         (d / "pass.json").write_text(json.dumps({"at": NOW - 3600, "ready": 40, "idle_cause": ""}), encoding="utf-8")
-        r = w({"working": 0, "allowed": 24, "can_start": 40}); self.assertIn("מאז", r); self.assertIn(B._hhmm(NOW - 3600), r)
+        r = w({"working": 0, "allowed": 24, "can_start": 40}); self.assertIn("נכון ל־", r); self.assertNotIn("מאז", r); self.assertIn(B._hhmm(NOW - 3600), r)
         (d / "pass.json").write_text(json.dumps({"at": NOW, "ready": 3, "idle_cause": "some odd english cause"}), encoding="utf-8")
         r = w({"working": 0, "allowed": 24, "can_start": 40}); self.assertNotRegex(r, "[A-Za-z]")
         os.remove(d / "pass.json")
@@ -2163,6 +2210,15 @@ class Redesign3954(unittest.TestCase):
                 "gh_cache.json": {"ts": NOW, "open_complete": True, "open": [{"number": 9001, "title": "From the issue", "state": "OPEN", "labels": [], "body": ""}], "closed": [], "prs": []}})
         self.assertEqual(B.build(d, NOW)["owner_workers"]["rows"][0]["title"], "From the issue")
 
+    def test_5260_today_is_the_israel_day_on_a_machine_in_another_zone(self):
+        """#5260: a server's clock may be UTC: the day still starts at the Israel midnight, as in the rest of the board."""
+        import board_day as D
+        was = os.environ.get("TZ"); os.environ["TZ"] = "UTC"; time.tzset()
+        try: hours = D.day([], {}, {}, [], NOW)["hours"]
+        finally: os.environ.pop("TZ") if was is None else os.environ.update(TZ=was); time.tzset()
+        first = min(h["ts"] for h in hours if not h["yday"])
+        self.assertEqual(time.strftime("%H:%M", time.gmtime(first)), "22:00")      # NOW is in January: Israel = UTC+2
+
     def test_4104_day_has_24_hours_and_totals_match_the_boxes(self):
         import board_day as D
         first = D._floor_hour(NOW) - 23 * 3600
@@ -2202,6 +2258,15 @@ class Provider5061(unittest.TestCase):
         self.assertEqual((rows["claude"]["mode"], rows["claude"]["week"], rows["claude"]["state"]), ("online", 34, "working"))
         self.assertEqual((rows["codex"]["mode"], rows["codex"]["week"]), ("local", None), "no reading = unknown, never 0")
         self.assertEqual((b["providers"]["move"], b["providers"]["stuck"]), (None, None))
+    def test_every_step_shows_which_tool_runs_it(self):
+        """#6177: the owner's switch: one row per step, with why Claude stands in."""
+        import role_switch as RS
+        with mock.patch.dict(self.CFG, {"role_routing": {"worker": "codex:astra:high", "tester": "router", "inbox": "codex"}}), mock.patch.object(RS, "_standing_in", return_value="no login"):
+            d, b = self.build({"governor.json": {"at": NOW, "week_pct": 34, "lanes": 2}})
+        rows = {r["role"]: r for r in b["providers"]["roles"]}
+        self.assertEqual(sorted(rows), sorted(["inspector", "orchestrator", "inbox", "executor", "worker", "reviewer", "tester", "approver", "groomer", "checkers"]))
+        self.assertEqual((rows["worker"]["tool"], rows["worker"]["model"], rows["tester"]["tool"], rows["inspector"]["tool"]), ("codex", "astra", "router", "claude"))
+        self.assertEqual((rows["inbox"]["why"], rows["inspector"]["why"]), ("no login", ""))
     def test_an_old_week_reading_is_unknown(self):
         d, b = self.build({"governor.json": {"at": NOW - 7200, "week_pct": 34, "lanes": 2}})
         self.assertIsNone({r["name"]: r for r in b["providers"]["rows"]}["claude"]["week"])
@@ -2256,6 +2321,9 @@ class FakeProbe(SS.Probe):
     def cores(self): return 4
     def mem(self): return self._mem
     def disk(self): return (100 * SS.GB, 200 * SS.GB)
+    def rss(self, pid):
+        if pid != 4242: raise OSError("no such process")
+        return 300 * 1024 ** 2
     def run(self, argv):
         if "list-timers" in argv: return 0, json.dumps([{"unit": "factory-beatcheck.timer", "last": (NOW - 60) * 1000000}])
         if "is-enabled" in argv: return 0, "enabled\n"
@@ -2268,6 +2336,8 @@ class ServerSection(unittest.TestCase):
         d = mk({"backup_drive.json": {"checked_at": NOW - 100, "connected_at": NOW - 100, "error": ""}, "harden_watch.json": {"fails": 0}, "pass.json": {}})
         for n in ("watchdog.beat", "jobq.beat"): (d / n).write_text(str(NOW - 5), encoding="utf-8")
         for n in ("harden_watch.json", "pass.json"): os.utime(d / n, (NOW - 5, NOW - 5))
+        (d / "watchdog.lock").write_text(f"4242\nwatchdog loop\n{NOW - 100}", encoding="utf-8")
+        (d / "watchdog.log").write_text("", encoding="utf-8")
         return d
     WINDOWS = [{"name": n, "state": "live", "status": "working"} for n in ("orchestrator", "inbox", "inspector", "executor", "owner-task-7")]
     WORKERS = [{"issue": 7, "title": "Owner task: the thing", "where": "local", "state": "running"}, {"issue": 8, "title": "old", "state": "closed"}]
@@ -2319,7 +2389,29 @@ class ServerSection(unittest.TestCase):
             def uptime(self): raise OSError("x")
         snap = SS.snapshot(mk({}), NOW, None, None, None, Dead())
         r = self.rows(snap)
-        for key in ("up", "watchdog", "lanes", "hc", "beatcheck", "backup", "logins", "failed"): self.assertTrue(r[key]["bad"], key)
+        for key in ("up", "wd-mem", "wd-gaveup", "watchdog", "lanes", "hc", "beatcheck", "backup", "logins", "failed"): self.assertTrue(r[key]["bad"], key)
+    def test_watchdog_memory_row_turns_red_over_its_limit(self):
+        r = self.rows(SS.snapshot(self.runs(), NOW, self.WINDOWS, None, None, FakeProbe()))["wd-mem"]
+        self.assertEqual((r["value"], r["bad"]), ("300 MB", False))
+        class Fat(FakeProbe):
+            def rss(self, pid): return 900 * 1024 ** 2
+        r = self.rows(SS.snapshot(self.runs(), NOW, self.WINDOWS, None, None, Fat()))["wd-mem"]
+        self.assertEqual((r["value"], r["bad"]), ("900 MB", True))
+        d = self.runs(); (d / "watchdog.lock").unlink()
+        self.assertTrue(self.rows(SS.snapshot(d, NOW, self.WINDOWS, None, None, FakeProbe()))["wd-mem"]["bad"])
+    def test_steps_given_up_in_the_last_hour_are_counted_from_the_watchdog_log(self):
+        def line(ago, text): return time.strftime("%Y-%m-%d %H:%M:%S ", time.localtime(NOW - ago)) + text + "\n"
+        gave = "step sos_tick abandoned after 240 s (gh calls 3, memo hits 0; still running; the loop goes on)"
+        other = line(10, "WATCHDOG (#3855): step sos_tick was abandoned at its 240 s limit 3 runs in a row") + line(10, "step sos_tick took 90 s")
+        def row(n):
+            d = self.runs()
+            (d / "watchdog.log").write_text(line(4000, gave) * 9 + "".join(line(60 + i, gave) for i in range(n)) + other, encoding="utf-8")
+            return self.rows(SS.snapshot(d, NOW, self.WINDOWS, None, None, FakeProbe()))["wd-gaveup"]
+        self.assertEqual((row(0)["value"], row(0)["bad"]), ("0", False))
+        self.assertEqual((row(5)["value"], row(5)["bad"]), ("5", False))
+        self.assertEqual((row(6)["value"], row(6)["bad"]), ("6", True))
+        d = self.runs(); (d / "watchdog.log").unlink()
+        self.assertTrue(self.rows(SS.snapshot(d, NOW, self.WINDOWS, None, None, FakeProbe()))["wd-gaveup"]["bad"])
     def test_only_a_server_writes_the_section(self):
         d = mk({}); B.write(d, d / "board.json", NOW)
         self.assertNotIn("server", json.loads((d / "board.json").read_text(encoding="utf-8")), "a runs folder with no settings next to it")

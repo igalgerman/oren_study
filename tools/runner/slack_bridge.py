@@ -341,9 +341,10 @@ class Bridge:
 
     OWNER_SAID_S = 600      # #3714 the owner's message may be at most 10 minutes old
 
-    def owner_said(self, text, channel=None):
+    def owner_said(self, text, channel=None, whole=False):
         """#3714 True only when the channel history (default: the dot channel) holds a human message of the owner id (client_msg_id, no app/bot marker, no subtype, not edited),
-        at most 10 minutes old, containing `text` word for word. Text the Dot quotes or writes itself never counts. Anything else, also a failed read: False."""
+        at most 10 minutes old, containing `text` word for word. Text the Dot quotes or writes itself never counts. Anything else, also a failed read: False.
+        whole (#5925, an approval): the text must be the owner's WHOLE message (a leading @mention aside), or the quoted words of an APPROVE line the owner typed; never words cut out of a longer one."""
         q = _flat(text)
         ch = channel or self.dot_channel
         if not q or not self.owner_id or not ch or not self.history: return False
@@ -353,6 +354,11 @@ class Bridge:
                 if not isinstance(m, dict) or m.get("user") != self.owner_id or not m.get("client_msg_id"): continue
                 if m.get("app_id") or m.get("bot_id") or m.get("bot_profile") or m.get("subtype") or m.get("edited"): continue
                 if not 0 <= now - float(m.get("ts")) <= self.OWNER_SAID_S: continue
+                if whole:
+                    said = re.sub(r"^(?:<@\w+(?:\|[^>]*)?>[\s,:]*)+", "", _flat(m.get("text")))
+                    line = re.fullmatch(r"(?:ROY REQUEST \S+ )?APPROVE \S+ [\"\u201c]([^\"\u201c\u201d]+)[\"\u201d]", said)
+                    if q.lower() == (line[1].strip() if line else said).lower(): return True
+                    continue
                 for h in re.finditer(r"(?<!\w)" + re.escape(q) + r"(?!\w)", _flat(m.get("text")), re.I):      # #3909 whole words only, not "art the batch" inside "start the batch"
                     if not re.search(r"\b(?:not|never|no|don'?t|do ?n'?t|dont|stop|without)\W*$", _flat(m.get("text"))[:h.start()], re.I): return True      # and not right after a negation
         except Exception: return False
@@ -476,7 +482,7 @@ class Bridge:
         if self.proto is not None and not why: self.proto.received(rid, body)      # #2076 the quick receipt first: FACTORY ACK <id>
         if why: rec["answer"] = f"FACTORY NO {rid} refused: {why}"; rec["prescreen"] = True; rec["state"] = "answered"; _L.stamp(rec, "answered", self.clock()); _L.set_by(rec, "script"); self._post_answer(rid)
         elif self.dot_run is not None:                                          # #2034 ASK / ADD TASK / STATUS: the factory runs it and answers in the thread; the inspector is not asked
-            try: res = self.dot_run(body, rid=rid, **({"sender": ev.get("user"), "channel": ch, "thread": ts, "owner_said": lambda q, _c=ch: self.owner_said(q, _c)} if re.match(r"(DO|APPROVE)\b", body) else {}))      # #3715 DO needs the verified sender, the thread and the owner check
+            try: res = self.dot_run(body, rid=rid, **({"sender": ev.get("user"), "channel": ch, "thread": ts, "owner_said": lambda q, _c=ch, _w=body.startswith("APPROVE"): self.owner_said(q, _c, whole=_w)} if re.match(r"(DO|APPROVE)\b", body) else {}))      # #3715 DO needs the verified sender, the thread and the owner check
             except Exception: res = None; self.flag("out:dot-exec-failed")
             if res: rec["sent"] = True; self.answer(rid, res[0], res[1], detail=res[1] if res[0] == "ok" else "", by="script"); return True
             self._intake_receipt(rid, ch, ts)                                   # #2354 an owner-word ADD TASK is filed and goes on to the inspector: the sender still gets its receipt

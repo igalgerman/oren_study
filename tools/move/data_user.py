@@ -5,25 +5,50 @@ of the code and its own timers; the factory user, the roles and the workers cann
 On the server, from the factory's checkout:
     sudo python3 tools/move/data_user.py --check      dry run: changes nothing, prints what a run would do and what is missing
     sudo python3 tools/move/data_user.py              does it; a second run prints `nothing to change`
-It never writes a key or a login: it prints the command for what only the owner can put in.
+The normal setup prints what only the owner can put in. The owner's --saves-copy option runs the existing hidden Cloudflare read-token prompt
+as play-data and starts the first backup.
 Test with fakes: tools/move/test_data_user.py"""
 import argparse, os, re, stat, subprocess, sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import playlog
+import saves_copy
 
-USER = "play-data"
+USER = saves_copy.USER
+FACTORY_RULES = {"(codex) NOPASSWD: ALL": "codex", "(agy) NOPASSWD: ALL": "agy"}
 HOME = f"/home/{USER}"
 CODE = f"{HOME}/code"                       # its own clone: the factory user cannot change what runs with the data
 PRIVATE = f"{HOME}/private"                 # the private data folder of tools/playlog.py for that user (its OREN_HOME)
 KEY = f"{PRIVATE}/read.env"                 # one line: LOG_READ_KEY=...
+PARENT = f"{PRIVATE}/diag.key"              # the parent key: only it can write the health page (tools/game_health.put_page)
 ROOT = Path(__file__).resolve().parents[2]
 UNITS = "/etc/systemd/system"
 JOBS = {"archive": "*-*-* 06:10 Asia/Jerusalem", "digest": "*-*-* 06:25 Asia/Jerusalem", "health": "hourly",
         "review": "*-*-* 23:30 Asia/Jerusalem", "weekly": "Sun *-*-* 20:30 Asia/Jerusalem"}
 
 def service(job):
+    if job == "saves-copy":
+        return f"""# written by tools/move/data_user.py
+[Unit]
+Description=Daily private family saves copy
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=15min
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+User={USER}
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+TimeoutStartSec=180
+Restart=on-failure
+RestartSec=45s
+ExecStartPre=-/usr/bin/git -C {CODE} pull --ff-only -q
+ExecStart=/usr/bin/python3 -B {CODE}/tools/saves_copy.py
+"""
     return f"""# written by tools/move/data_user.py
 [Unit]
 Description=Play-data job {job}
@@ -42,13 +67,15 @@ ExecStart=/usr/bin/python3 {CODE}/tools/move/data_jobs.py {job}
 """
 
 def timer(job, when):
+    # Recheck the private file after a reboot, which resets systemd's service status.
+    boot_check = "\nOnBootSec=2min" if job == "saves-copy" else ""
     return f"""# written by tools/move/data_user.py
 [Unit]
 Description=Play-data job {job}
 
 [Timer]
 OnCalendar={when}
-Persistent=true
+Persistent=true{boot_check}
 
 [Install]
 WantedBy=timers.target
@@ -81,11 +108,17 @@ class Setup:
     def closed(self):
         """Refuse, before any change, when the factory user could read the data anyway."""
         if self.factory in (USER, "root"): raise Failed(f"the factory must not run as {self.factory}. Nothing changed.")
-        groups = self.ok(["id", "-nG", self.factory]).split()
-        bad = [g for g in groups if g in (USER, "root", "disk")]
-        if bad: raise Failed(f"{self.factory} is in the group {bad[0]}, which can read the play-log folder: take it out (sudo gpasswd -d {self.factory} {bad[0]}). Nothing changed.")
-        if "NOPASSWD" in self._run(["sudo", "-n", "-l", "-U", self.factory])[1]:
-            raise Failed(f"{self.factory} may use sudo without a password, so it can read everything: remove that rule in /etc/sudoers. Nothing changed.")
+        def look(user, allowed_rules=()):
+            """Check groups and passwordless sudo rules, then return the accepted rules."""
+            bad = [g for g in self.ok(["id", "-nG", user]).split() if g in (USER, "root", "disk", "docker", "lxd")]
+            if bad: raise Failed(f"{user} is in the group {bad[0]}, which can read the play-log folder: take it out (sudo gpasswd -d {user} {bad[0]}). Nothing changed.")
+            rules = [line.strip() for line in self._run(["sudo", "-n", "-l", "-U", user])[1].splitlines() if "NOPASSWD" in line]
+            for rule in rules:
+                if rule not in allowed_rules:
+                    raise Failed(f"{user} may use sudo without a password, so it can read everything: remove the rule {rule!r} in /etc/sudoers. Nothing changed.")
+            return rules
+        for rule in look(self.factory, FACTORY_RULES):
+            look(FACTORY_RULES[rule])
 
     def folder(self, path):
         p = self.at(path)
@@ -104,20 +137,28 @@ class Setup:
         if self._run(["id", "-nG", USER])[0] != 0: self.do(f"user {USER}", ["useradd", "--system", "--create-home", "--home-dir", HOME, "--shell", "/usr/sbin/nologin", USER])
         self.folder(HOME); self.folder(PRIVATE)
         if not self.at(f"{CODE}/.git").exists(): self.do(f"its own copy of the code from {self.url}", ["runuser", "-u", USER, "--", "git", "clone", "-q", self.url, CODE])
-        written = [self.unit(f"play-data-{j}.{kind}", text) for j, when in JOBS.items() for kind, text in (("service", service(j)), ("timer", timer(j, when)))]
+        jobs = {**JOBS, "saves-copy": saves_copy.CALENDAR}
+        written = [self.unit(f"play-data-{j}.{kind}", text) for j, when in jobs.items() for kind, text in (("service", service(j)), ("timer", timer(j, when)))]
         if any(written) and not self.check: self.ok(["systemctl", "daemon-reload"])
-        for j in JOBS:
+        for j in jobs:
             name = f"play-data-{j}.timer"
             if self._run(["systemctl", "is-enabled", name])[0] != 0: self.do(f"timer {name} on", ["systemctl", "enable", "--now", name])
+
+    def close_key(self, path, name):
+        key = self.at(path)
+        if stat.S_IMODE(key.stat().st_mode) == 0o600: return
+        if not self.check: key.chmod(0o600)
+        self.do(f"the {name} key: only {USER} can read it", ["chown", f"{USER}:{USER}", path])
 
     def missing(self):
         """What is not ready and only a person can put in. -> the lines."""
         out, key = [], self.at(KEY)
         if not key.is_file():
             out.append(f"MISSING the read key: run `sudo -u {USER} sh -c 'umask 077; cat > {KEY}'`, type LOG_READ_KEY=<the read key>, press Enter, then Ctrl-D")
-        elif stat.S_IMODE(key.stat().st_mode) != 0o600:
-            if not self.check: key.chmod(0o600)
-            self.do(f"the read key: only {USER} can read it", ["chown", f"{USER}:{USER}", KEY])
+        else: self.close_key(KEY, "read")
+        if not self.at(PARENT).is_file():      # #5698
+            out.append(f"MISSING the parent key (the game health page on the site): run `sudo -u {USER} sh -c 'umask 077; cat > {PARENT}'`, type the parent key, press Enter, then Ctrl-D")
+        else: self.close_key(PARENT, "parent")
         if self._run(["runuser", "-u", USER, "--", "sh", "-c", "command -v claude"])[0] != 0:
             out.append(f"MISSING claude for {USER} (the review jobs): install it where every user finds it (/usr/local/bin)")
         if not self.at(f"{HOME}/.claude/.credentials.json").is_file():
@@ -132,16 +173,31 @@ def address(run):
     rc, out = run(["git", "-c", f"safe.directory={ROOT}", "-C", str(ROOT), "remote", "get-url", "origin"])
     return re.sub(r"^(?:ssh://)?git@([^:/]+)[:/]", r"https://\1/", out.strip()) if rc == 0 else ""
 
-def main(argv, run=_run, root="/", euid=None, url=None):
+def main(argv, run=_run, root="/", euid=None, url=None, interactive=subprocess.call):
     ap = argparse.ArgumentParser(prog="data_user.py", allow_abbrev=False, description="the play log's own user on a server")
     ap.add_argument("--check", action="store_true", help="dry run: change nothing, print what would be done")
+    ap.add_argument("--saves-copy", action="store_true", help="set up the timers and prompt for the family backup's D1 read token")
     ap.add_argument("--factory", default=os.environ.get("SUDO_USER"), help="the factory user (default: who ran sudo)")
     try: a = ap.parse_args(argv)
     except SystemExit as e: return e.code
     if (os.geteuid() if euid is None else euid) != 0: print("run it with sudo (also --check: it reads closed folders)"); return 1
     if not a.factory or not re.fullmatch(r"[a-z_][a-z0-9_-]*", a.factory): print("which user is the factory? run with sudo from that user, or add --factory NAME"); return 1
     s = Setup(a.factory, a.check, run, root, address(run) if url is None else url)
-    try: s.apply(); missing = s.missing()
+    try:
+        s.apply()
+        if a.saves_copy:
+            if a.check:
+                print("CHECK: would run the private read-token setup and start the family saves copy.")
+                return int(bool(s.changed))
+            command = ["runuser", "-u", USER, "--", "env", f"OREN_HOME={PRIVATE}", "/usr/bin/python3", "-B",
+                       f"{CODE}/tools/owner_scripts/2635_cf_read_token.py"]
+            if interactive(command) != 0:
+                return 1
+            s.ok(["systemctl", "reset-failed", "play-data-saves-copy.service"])
+            s.ok(["systemctl", "start", "play-data-saves-copy.service"])
+            print("Family saves copy complete.")
+            return 0
+        missing = s.missing()
     except Failed as e: print(f"FAILED {e}"); return 1
     if not s.changed: print("nothing to change")
     for line in missing: print(line)

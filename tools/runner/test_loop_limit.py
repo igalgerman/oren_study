@@ -39,7 +39,7 @@ starts.limit = lambda: LIM
 ran = []
 def fake_run(cmd, env=None):
     ran.append(cmd)
-    if cmd[:1] == [remote.CLAUDE]: return 0, json.dumps({"ok": True})
+    if cmd[:1] == [remote.claude()]: return 0, json.dumps({"ok": True})
     return 0, ""
 assert remote.launch(903, "task", ".", run=fake_run)["ok"]
 assert remote.send("sess", "fix this", run=fake_run, n=903)["ok"]

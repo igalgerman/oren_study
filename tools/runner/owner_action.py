@@ -116,7 +116,7 @@ def scan(c, repo, project, ctx_gh, since_days=1, send=None, now=None, seen=None)
         if seen is not None and stamp: seen[f"{repo}#{pr.get('number')}"] = stamp
         if r == "added":
             n["added"] += 1
-            if send and not owner_auto.self_managed(): send("➕ צעד שמחכה לך אחרי מיזוג: " + it["title_he"])      # #5654: self-managed = the 09:00 text (owner_todo) carries it
+            if send and not owner_auto.self_managed(): send("➕ צעד שמחכה לך אחרי מיזוג: " + it["title_he"])      # self-managed: owner_todo.tick rings for the new step
         else: n["exists"] += 1
     return n
 

@@ -44,17 +44,29 @@ def lookup(mid, h=None):
         if r.get("id") == mid: return r
     return None
 
-def verify(mid, words, kind="reversible", h=None):
+RECORD_AGE = 24 * 3600      # #5925 an older relay record no longer verifies
+
+def verify(mid, words, kind="reversible", h=None, now=None):
     """-> (ok, reason). Refused: missing/odd id, unknown id, words not EXACTLY the recorded ones (edited), a hard-stop kind (even with a valid id)."""
     if not mid or not isinstance(mid, str) or not ID_RE.match(mid): return False, "missing or malformed message id"
     if kind in HARD_STOPS: return False, f"hard stop ({kind}): needs the owner's direct yes, a relay never counts"
     r = lookup(mid, h)
     if not r: return False, "unknown message id"
     if not isinstance(words, str) or r.get("words") != words or r.get("sha") != _dig(words): return False, "words differ from the record (edited)"
+    if (time.time() if now is None else now) - float(r.get("at") or 0) > RECORD_AGE: return False, "the record is too old: the owner says it again"
     return True, "verified"
 
 MAX_AGE = 3600          # #2266 an owner message older than this (seconds) is not a valid source
 def _norm(t): return re.sub(r"\s+", " ", t or "").strip().lower()
+
+MIN_WORDS = 3          # #5925 fewer words than this count only when they are the whole message
+
+def _holds(words, text):
+    """#5925 the message is the request, or holds it as whole words (MIN_WORDS or more) that no negation precedes."""
+    q, t = _norm(words), _norm(text)
+    if q == t: return True
+    if len(q.split()) < MIN_WORDS: return False
+    return any(not re.search(r"(?:\b(?:not|never|no|don'?t|do ?n'?t|stop|without)|(?<!\w)(?:לא|אל|בלי))\W*$", t[:m.start()]) for m in re.finditer(r"(?<!\w)" + re.escape(q) + r"(?!\w)", t))
 
 def _asked(words, h=None, mark=False):
     """#2266 has Roy already been asked 'did the owner ask?' for this request? mark=True records the ask. Private folder, hash only."""
@@ -84,7 +96,7 @@ def decide_slack(words, kind, source, owner_id, fetch, now=None, h=None, max_age
         if ts is not None and m:
             if m.get("bot_id") or m.get("subtype") == "bot_message" or m.get("user") != owner_id: why = "author is not the owner"
             elif ts > now + 60 or now - ts > max_age: why = "message is too old or from the future"
-            elif _norm(words) not in _norm(m.get("text")): why = "text does not match the request"
+            elif not _holds(words, m.get("text")): why = "text does not match the request"
             else: return out(True, "accept", "verified: the owner's own recent Slack message holds the request")
     if _asked(words, h): return out(False, "owner", why + "; Roy was already asked once")
     _asked(words, h, mark=True)

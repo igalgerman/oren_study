@@ -64,7 +64,7 @@ def analyze(issues, events, now):
         n, L, body = i["number"], set(i["labels"]), i.get("body") or ""
         bl = [b for b in blockers(body) if b != n]
         # blocked label: no line / every blocker closed. #5703: with needs-orchestrator or parked-final, no line is the runner's own stuck / held state (auto-resume needs `blocked`)
-        if "blocked" in L:
+        if "blocked" in L and "auto-wait" not in L:      # #5830: auto_wait sets and removes its own mark
             if not bl and not L & {"needs-orchestrator", "parked-final"}: fixes.append(_fix(n, "blocked-no-line", "Labelled blocked but no 'Blocked by: #n' line names a blocker: blocked removed (put the label back with the line if it really waits).", remove=["blocked"]))
             elif bl and all(state.get(b) == "CLOSED" for b in bl):
                 fixes.append(_fix(n, "blocker-closed", f"Blocked by {', '.join(f'#{b}' for b in bl)}: all closed, so blocked is removed and ready-for-agent set.", add=["ready-for-agent"], remove=["blocked"]))

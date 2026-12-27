@@ -45,9 +45,13 @@ class Box:
                 self.routed = a[-1] != "--off"
         return 0, ""
 
+    def get(self, v, m):
+        self.gets = getattr(self, "gets", []) + [v]
+        return v or "0.180.0", {"codex": f"codex {v}".encode(), "codex-code-mode-host": f"host {v}".encode()}
+
     def go(self, *argv):
         out = io.StringIO()
-        with contextlib.redirect_stdout(out): rc = S.main(list(argv), run=self.run, root=self.root, euid=0, get=lambda v, m: f"codex {v}".encode())
+        with contextlib.redirect_stdout(out): rc = S.main(list(argv), run=self.run, root=self.root, euid=0, get=self.get)
         return rc, out.getvalue()
 
     def files(self): return sorted(str(p.relative_to(self.root)) for p in self.root.rglob("*") if p.is_file())
@@ -66,9 +70,12 @@ assert rc == 1 and "FAIL" in out and not (priv / "codex.json").exists() and not 
 b = Box(); rc, out = b.go(); assert rc == 0 and "ALL PASSED" in out, out
 priv = b.root / "home/factory" / S.private()
 cfg = json.loads((priv / "codex.json").read_text())
-assert cfg["user"] == "codex" and cfg["work"] == "/srv/codex-work" and cfg["codex"] == "/opt/codex/codex", cfg
+assert cfg["user"] == "codex" and cfg["work"] == "/srv/codex-work" and cfg["codex"] == "/opt/codex/0.177.4/codex", cfg
 assert {"/home/factory", f"/home/factory/{S.private()}", "/home/factory/.claude", "/root"} <= set(cfg["deny"]), cfg
-assert (b.root / "opt/codex/codex").read_bytes() == b"codex 0.177.4" and (b.root / S.SUDOERS).read_text() == S.RULE
+exe, host = b.root / "opt/codex/0.177.4/codex", b.root / "opt/codex/0.177.4/codex-code-mode-host"      # #5997: the pair, one version, one folder
+assert exe.read_bytes() == b"codex 0.177.4" and host.read_bytes() == b"host 0.177.4" and all(f.stat().st_mode & 0o777 == 0o755 for f in (exe, host))
+assert all(["chown", "factory:factory", str(f)] in b.calls for f in (exe, host)), b.calls
+assert (b.root / S.SUDOERS).read_text() == S.RULE
 assert (b.root / S.PROFILE).read_text() == S.OWN_PROFILE and b.routed and b.logged and (b.root / "srv/codex-work/ws").is_dir()
 assert b.calls[-1] == ["systemctl", "restart", "user@1002.service"], b.calls[-1]
 
@@ -76,6 +83,34 @@ assert b.calls[-1] == ["systemctl", "restart", "user@1002.service"], b.calls[-1]
 (b.root / "proc/77/status").write_text("Groups:\t1002 990\n"); n = len(b.calls)
 rc, out = b.go(); assert rc == 0 and "Already done" in out, out
 rc, out = b.go("--check"); assert "Already done" in out, out
+assert b.gets == ["0.177.4"], b.gets
+
+# #5997 a second run adds a missing host: in the version's own folder, and for an older install (one flat program), whose settings then point at the pair
+host.unlink(); rc, out = b.go("--check"); assert rc == 0 and "WOULD" in out and "host" in out and not host.exists(), out
+before = (priv / "codex.json").read_text()
+rc, out = b.go(); assert rc == 0 and host.read_bytes() == b"host 0.177.4" and (priv / "codex.json").read_text() == before, out
+for flat, v in (("codex-0.179.1", "0.179.1"), ("codex", "0.177.4")):
+    (b.root / "opt/codex" / flat).write_bytes(b"flat"); (priv / "codex.json").write_text(json.dumps({**cfg, "codex": f"/opt/codex/{flat}", "disable": ["x"]}))
+    b.check_rc = 1; rc, out = b.go(); assert rc == 1 and json.loads((priv / "codex.json").read_text())["codex"] == f"/opt/codex/{flat}", out      # a failing check: the old settings stay
+    b.check_rc = 0; rc, out = b.go(); assert rc == 0, out
+    now = json.loads((priv / "codex.json").read_text()); assert now == {**cfg, "codex": f"/opt/codex/{v}/codex", "disable": ["x"]}, now
+    assert (b.root / f"opt/codex/{v}/codex-code-mode-host").is_file() and json.loads((priv / "codex.json.bak").read_text())["codex"] == f"/opt/codex/{flat}"
+    rc, out = b.go(); assert rc == 0 and "Already done" in out, out
+(priv / "codex.json").write_text("not json"); rc, out = b.go(); assert rc == 1 and "codex.json" in out and (priv / "codex.json").read_text() == "not json", out
+(priv / "codex.json").write_text(json.dumps(cfg))
+
+# the real download step: both files of one release; a release without the host stops the script
+import tarfile, tool_update as TU
+def tgz(name):
+    f = io.BytesIO()
+    with tarfile.open(fileobj=f, mode="w:gz") as t: m = tarfile.TarInfo(name); m.size = 1; t.addfile(m, io.BytesIO(b"x"))
+    return f.getvalue()
+asked = []
+def web(url): asked.append(url); return json.dumps({"tag_name": "rust-v0.180.0"}).encode() if "api.github.com" in url else tgz(url.rsplit("/", 1)[1].removesuffix(".tar.gz"))
+v, got = S.fetch(None, "x86_64", web); assert v == "0.180.0" and got == {"codex": b"x", "codex-code-mode-host": b"x"}, (v, got)
+assert all("/rust-v0.180.0/" in u for u in asked[1:]) and len(asked) == 3, asked
+try: S.fetch("0.180.0", "x86_64", lambda url: tgz("codex-x86_64-unknown-linux-musl")); assert False, "a release without the host was taken"
+except S.Failed as e: assert "codex-code-mode-host" in str(e), e
 
 # --undo
 (b.root / "srv/codex-work").chmod(0o2770)

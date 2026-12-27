@@ -6,6 +6,7 @@ import pc_down as P, factory_journal as J, forecast as F, due as D, watchdog as 
 from pathlib import Path
 runs = Path(os.environ["RUNNER_RUNS"]); H = 3600
 now = 1_800_000_000.0
+P.IS_PC = True  # this fixture simulates a Windows factory, including in Linux CI
 
 # 1) a 4 h old heartbeat: ONE pc_down event, none on the next start
 (runs / "pc_heartbeat").write_text(str(int(now - 4 * H)))
@@ -97,3 +98,21 @@ assert P.check(t0 + 905, r2, journal=False) == (t0, t0 + 905) and P.load(r2) == 
 assert P.drop(t0 + 100, t0 + 200, r2) == 1 and P.load(r2) == [] and P.drop(0, 1, r2) == 0
 assert P.start_beater(interval=3600) is P.start_beater()  # idempotent
 print("test_pc_down slow loop OK")
+
+
+# 10) the same heartbeat gap on a server is an outage and leaves all timers on wall time.
+P.IS_PC = False
+P.beat(now - 4 * H, runs)
+assert P.check(now, runs) == (now - 4 * H, now)
+ev = J.read(event="watchdog_outage", runs=runs)
+assert len(ev) == 1 and ev[0]["detail"]["minutes"] == 240, ev
+assert "watchdog outage" in ev[0]["detail"]["line"].lower(), ev
+assert "watchdog outage" in P.note(gap).lower() and "PC was off" not in P.note(gap)
+assert P.check(now + 60, runs) is None
+gaps = P.load(runs)
+assert gaps == []  # the old PC history in this fixture is also irrelevant on a server
+assert W.stuck_runs([{"name": "run-7", "state": "live"}], {7: mt}, now, 2.0, {}, None, gaps=gaps)[0]
+assert ST._age_h({"at": iso(now - 5 * H)}, now) == 5
+assert F.burned(hist, now, gaps=gaps)[1] == 24
+assert JV.build(runs, now + 60, None, None, [])["pc_off"] == []
+print("test_pc_down server outage OK")

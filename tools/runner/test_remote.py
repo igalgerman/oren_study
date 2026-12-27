@@ -1,4 +1,5 @@
 # Unit test for remote.py with a fake CLI: python tools/runner/test_remote.py
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg   # #5832: no added projects
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # #229: tests never write to the live .runs
 os.environ["OREN_TEST"] = "1"   # #325: start_pregen never launches a real pregen.js under tests
 import re, trust   # #800: old fixtures have no author: default them to the owner (explicit authors still count; test_trust.py covers the real rules)
@@ -45,7 +46,7 @@ start_cmd = next(c[0] for c in f.calls if c[0][1] == "run")
 first = " ".join(start_cmd)
 assert " run " in f"{first} " and "--name remote-143" in first and "--cloud" in first, first
 assert "unset CLAUDE_CODE_OAUTH_TOKEN" in first, first
-assert start_cmd[-1].endswith("do it") and "user.email" in start_cmd[-1], "task passed as its own argument"
+assert start_cmd[-1].endswith("do it " + r.NO_CARDS) and "user.email" in start_cmd[-1], "task passed as its own argument"
 assert any("wait" in c[0] for c in f.calls), "waits for the start command to end"
 # #778: every cloud start has an explicit permission mode (else the owner's 'auto' default sends approval asks to his phone)
 bash_line = start_cmd[start_cmd.index("-c") + 1]
@@ -57,6 +58,21 @@ assert r.start_command() == 'unset CLAUDE_CODE_OAUTH_TOKEN; "$0" --permission-mo
 f = Fake(("run", 1, "hc: no server"))
 s = r.start(143, "do it", cwd="C:/x", run=f)
 assert not s["ok"] and "no server" in s["error"], s
+
+# #6058: a long outage preserves prior starts and leaves room for a healthy launch.
+outage = Fake(("read", 0, "Error: Cloud session create failed\nCaused by: read ECONNRESET\n"))
+issue = 6058
+starts.take(issue, "worker")
+for _ in range(starts.limit() + 1):
+    failed = r.start(issue, "do it", cwd="C:/x", run=outage)
+    assert not failed["ok"] and not failed.get("limit"), failed
+    assert starts.count(issue) == starts.day_count(issue) == 1, failed
+    assert "read ECONNRESET" in failed["error"], failed
+assert r.start(issue, "do it", cwd="C:/x", run=Fake(("read", 0, CREATED)))["ok"]
+assert starts.count(issue) == starts.day_count(issue) == 2
+refusal = Fake(("read", 0, "Error: Cloud session create failed: Request failed with status code 403"))
+assert not r.start(issue, "do it", cwd="C:/x", run=refusal)["ok"]
+assert starts.count(issue) == starts.day_count(issue) == 3
 
 # send: claude -p --cloud <id> <text>, no TTY needed, token removed from env
 f = Fake(("--cloud", 0, json.dumps({"ok": True, "session_id": "session_A", "url": "u"}) + "\nSessionEnd hook ... failed\n"))
@@ -679,3 +695,35 @@ class _Down(Rest):
 _G._TICK.gh_down = False; r.cloud(run=_Down(**_fx), now=NOW5785)
 assert _G._TICK.gh_down is True; _G._TICK.gh_down = False
 print("ok #5785 side by side")
+
+# #5883: a PR whose head is not in the repo itself (or whose head repo is gone) is never an issue's PR. Real REST shape.
+def _rest(num, ref, body, head_repo):
+    return {"number": num, "title": "", "body": body, "state": "open", "draft": False, "merged_at": None, "created_at": "2026-12-01T00:00:00Z",
+            "head": {"ref": ref, "sha": "s", "repo": None if head_repo is None else {"full_name": head_repo}}, "base": {"ref": "main", "repo": {"full_name": r.REPO}},
+            "labels": [], "user": {"login": "someone"}}
+def _api(*prs):
+    def run(cmd, env=None):
+        path = __import__("urllib.parse").parse.unquote(str(cmd[-1]))
+        if "/pulls?" in path: return 0, json.dumps([p for p in prs if "head=" not in path or path.split("head=")[1].split("&")[0].endswith(":" + p["head"]["ref"]) and p["head"]["repo"] == {"full_name": r.REPO}])
+        if "/comments" in path: return 0, "[]"
+        if "/issues/" in path: return 0, json.dumps({"number": 7, "state": "open", "title": "", "labels": [], "user": {"login": ""}})
+        return 0, ""
+    return run
+for _ref, _body in (("patch-1", f"Fixes {r.REPO}#7"), ("lane/7-2", ""), ("lane/7", "")):
+    for _from in ("stranger/fork", None):
+        assert r.find_pr(7, run=_api(_rest(90, _ref, _body, _from))) is None, (_ref, _from)
+        assert r.open_prs(7, run=_api(_rest(90, _ref, _body, _from))) == [], (_ref, _from)
+    assert r.find_pr(7, run=_api(_rest(91, _ref, _body, r.REPO)))["number"] == 91, _ref      # the repo's own PR still counts
+    assert [p["number"] for p in r.open_prs(7, run=_api(_rest(91, _ref, _body, r.REPO)))] == [91], _ref
+assert r.find_pr(7, run=_api(_rest(92, "lane/7-2", "", "stranger/fork"), _rest(91, "lane/7", "", r.REPO)))["number"] == 91
+# ... and the one merge guard refuses it, in both repo paths
+import runner as _R
+_fork = json.dumps({"isDraft": False, "labels": [], "body": "", "files": [], "isCrossRepository": True})
+_gh, _rr = _R.gh, _R.remote.rest
+try:
+    _R.gh = lambda *a, **k: (0, _fork); _R.remote.rest = lambda *a, **k: (0, _fork)
+    for _rp in (None, "other/game"):
+        assert "fork" in _R.merge_block(90, repo=_rp), _rp
+finally: _R.gh, _R.remote.rest = _gh, _rr
+assert _R.bulk_find_pr(7, {r.REPO: [{"number": 90, "headRefName": "lane/7", "body": "", "isCrossRepository": True}]}, []) is None
+print("ok #5883 PR origin")

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """#5516: on a server the factory's watchdog runs no job that reads the play log (they have their own user and timers there, tools/move/data_user.py):
-one log line, no alarm; on the PC nothing changes. Run: python3 tools/runner/test_private_jobs_5516.py"""
+one log line; #5698: while those timers are off, one alarm a day and one owner card; on the PC nothing changes. Run: python3 tools/runner/test_private_jobs_5516.py"""
 import os, sys, tempfile
 from pathlib import Path
 T = Path(tempfile.mkdtemp(prefix="private-jobs-"))
@@ -67,4 +67,98 @@ assert ran == list(STEPS), ran
 RG.tick(NOW, {}, lambda *a: ("ok", []), "o/r", lambda *a: told.append(a), reg=reg, root=T, runs=T / "runs")
 assert len(told) == 2, told
 assert nightly.playlog_if_due(logs.append, now=NOW, run=lambda argv: 0) == 0
-print("ok: private jobs (#5516)")
+
+# 5. #5698: on a server with the play-data timers off, ONE named alarm a day reaches the orchestrator; on the PC, or with the timers on, none
+import private_jobs as PJ, alerts, owner_todo as OT, json
+TIMERS = [f"play-data-{j}.timer" for j in ("archive", "digest", "health", "review", "weekly")]
+def shown(result="success", active="inactive", ended="Thu 2026-12-24 10:01:00 UTC"): return f"Result={result}\nActiveState={active}\nExecMainExitTimestamp={ended}\n"
+def units(enabled=TIMERS, health=shown()):
+    def run(argv):
+        if argv[:2] == ["systemctl", "is-enabled"]: return (0, "enabled\n") if argv[2] in enabled else (1, "disabled\n")
+        if argv[:3] == ["systemctl", "show", "play-data-health.service"]: return 0, health
+        raise AssertionError(argv)
+    return run
+server, pc = {"this_machine": "server"}, {"this_machine": "pc"}
+sent, state = [], T / "alerts.json"
+def alarm(rule, subject, text, **kw):
+    return alerts.raise_alarm(rule, subject, text, path=state, now=clock[0], tell=lambda t: sent.append(t) or 0, orch_state="live", health={}, digest_h=0, **kw)
+clock = [NOW]
+for minutes in range(0, 24 * 60, 30):
+    clock[0] = NOW + minutes * 60
+    PJ.tick(server, alarm, run=units(enabled=()), now=clock[0])
+assert len(sent) == 1 and "play-data" in sent[0], sent
+assert json.loads(state.read_text(encoding="utf-8"))["items"].keys() == {"PLAY-JOBS-OFF|play-data"}
+clock[0] = NOW + 24 * 3600 + 60
+PJ.tick(server, alarm, run=units(enabled=TIMERS[:4]), now=clock[0])      # one timer off is enough, next day
+assert len(sent) == 2, sent
+del sent[:]
+clock[0] += 48 * 3600
+PJ.tick(server, alarm, run=units(), now=clock[0])
+PJ.tick(pc, alarm, run=units(enabled=()), now=clock[0] + 7200)
+assert sent == [], sent
+assert any(n == "play_jobs_tick" for n, _ in W._tail_steps()), "the watchdog tick runs it"
+
+# 6. #5698: the one owner card (seed list) and its done check, which reads the timers
+seed = [x for x in json.loads(OT.SEED.read_text(encoding="utf-8")) if x.get("issue") == 5698]
+assert len(seed) == 1 and seed[0]["check"] == "play-timers", seed
+item = OT.seed_item(seed[0], "o/r")
+cmd = "ssh -t -o User=root factory python3 -B ~factory/factory/a/tools/move/data_user.py --factory factory"
+assert any(cmd + " --check" in s for s in item["steps_he"]), item["steps_he"]
+done = lambda cfg, run: OT.run_check("play-timers", "o/r", OT.Ctx(cfg=cfg, run=run))
+assert done(server, units()) is True
+assert done(server, units(enabled=TIMERS[:4])) is False
+assert done(server, units(health=shown("exit-code", "failed"))) is False   # a key or the Claude login is missing: the job fails (test_data_user.py)
+assert done(server, units(health=shown(ended=""))) is False             # never ran yet
+assert done(server, units(health=shown(active="activating"))) is False     # still running: it may yet fail
+assert "--check" in item["steps_he"][1] and "nothing to change" in item["steps_he"][1], "step 2 ends with a clean check"
+assert done(pc, units()) is None      # the PC cannot read the server's timers: stays open
+print("ok: private jobs (#5516, #5698)")
+
+# #6165: failed and missing daily copies share a single alarm, using only
+# service status. A successful current copy and the PC are quiet.
+from datetime import datetime, timezone
+
+today = datetime(2026, 12, 26, 8, tzinfo=timezone.utc).timestamp()
+clock[0] = today
+sent.clear()
+
+
+def saves_units(result="success", finished=None, enabled=True, active="inactive"):
+    def run(argv):
+        if argv == ["systemctl", "is-enabled", "play-data-saves-copy.timer"]:
+            return (0, "enabled") if enabled else (1, "disabled")
+        assert argv[:4] == ["systemctl", "--timestamp=unix", "show", "play-data-saves-copy.service"], argv
+        stamp = f"@{int(finished)}" if finished is not None else ""
+        return 0, f"Result={result}\nActiveState={active}\nExecMainExitTimestamp={stamp}\n"
+    return run
+
+
+from unittest.mock import patch
+
+with patch.object(PJ.time, "clock_gettime", return_value=60):
+    PJ.saves_tick(server, alarm, run=saves_units(), now=today)
+assert not sent, sent
+assert PJ.saves_ready(server, saves_units("exit-code", active="activating"), today) is None
+
+with patch.object(PJ.time, "clock_gettime", return_value=100000):
+    for i, system in enumerate((saves_units("exit-code", today), saves_units(),
+                                saves_units(finished=today - 86400), saves_units(enabled=False))):
+        clock[0] = today + i * 3600
+        assert PJ.saves_ready(server, system, clock[0]) is False
+        PJ.saves_tick(server, alarm, run=system, now=clock[0])
+    assert sent == ["The daily private family saves copy failed or is missing."], sent
+    clock[0] += 86400
+    PJ.saves_tick(server, alarm, run=saves_units(finished=clock[0]), now=clock[0])
+    PJ.saves_tick(pc, alarm, run=saves_units(enabled=False), now=clock[0] + 7200)
+    assert len(sent) == 1, sent
+    clock[0] += 3600
+    PJ.saves_tick(server, alarm, run=saves_units(), now=clock[0])
+    assert len(sent) == 2 and sent[1].startswith(sent[0]), sent
+
+    seed = [x for x in json.loads(OT.SEED.read_text(encoding="utf-8")) if x.get("issue") == 6165]
+    assert len(seed) == 1 and seed[0]["check"] == "saves-copy", seed
+    item = OT.seed_item(seed[0], "o/r")
+    assert sum("ssh -t " in line for line in item["steps_he"]) == 1
+    assert all(len(line) <= 200 for line in item["steps_he"])  # console API limit
+    assert OT.run_check("saves-copy", "o/r", OT.Ctx(cfg=server, run=saves_units(finished=clock[0]))) is True
+    print("ok: saves copy alarm and setup card")

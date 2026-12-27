@@ -6,7 +6,7 @@ import calendar, json, os, re, sys, time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import no_lane as NL, blocker_hygiene as BH   # #5067: the picker's own rule for what can block; #5068: the one label rule (pure, no I/O)
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import no_lane as NL, blocker_hygiene as BH, prio_ladder as PL   # #5067: the picker's own rule for what can block; #5068: the one label rule (pure, no I/O)
 
 STALE_S = 600            # a source older than 10 min is unknown
 LOOP_STALE_S = 1200      # #2786: files the watchdog writes once per loop (a loop can take over 10 min): 20 min, and the board says how old the GitHub read is
@@ -127,7 +127,7 @@ def _queue(runs, gh, now, base=""):
     order = [n for n in q["order"] if isinstance(n, int)]
     by = {i.get("number"): i for i in (gh or {}).get("open") or []}
     tasks = [i for i in (gh or {}).get("open") or [] if NL.is_task(i)]      # #5344: every number counts tasks only
-    nxt = [{"n": n, "title": str(by.get(n, {}).get("title") or ""), "p": _plabel(by.get(n, {})), "url": _url(by.get(n, {}), base, "issues", n)} for n in order[:4]]
+    nxt = [{"n": n, "title": str(by.get(n, {}).get("title") or ""), "p": _plabel(by.get(n, {})), "rung": PL.RUNGS_HE[PL.rung_of(_names(by.get(n, {})), raised=1)], "url": _url(by.get(n, {}), base, "issues", n)} for n in order[:4]]
     held = None   # #2786: marked ready but not startable (a blocker or a hold): said apart, never mixed into `ready`
     if gh and gh.get("open_complete"):
         held = sum(1 for i in tasks if "ready-for-agent" in _names(i) and not _names(i) & ({"in-progress", "blocked"} | NL.NO_LANE) and i.get("number") not in order)
@@ -537,7 +537,7 @@ def _split_check(gh, rows):
     """#2416: one source of truth for the split (the labels core / game). -> {mismatch, game_labelled, alarm} or None without a cache.
     mismatch = open issues with no game label whose title or body names a game path (the game folder): filed on the wrong side. alarm = the game row
     shows fewer issues than the open game-labelled ones (counted again here straight from the labels). The real wrong-side case is `mismatch`
-    (game text, no game label): any such issue raises the alarm."""
+    (game text, no game label): any such issue raises the alarm, except a rolling mixed list and a health regression (#2857)."""
     if not isinstance(gh, dict) or not isinstance(gh.get("open"), list): return None
     op = [i for i in gh["open"] if isinstance(i, dict) and NL.is_task(i)]
     lab = [i for i in op if _names(i) & GAME_LABELS]
@@ -646,8 +646,13 @@ def _providers(runs, now):
     An old reading is None = unknown (providers.shown, the console's rule too). None = the provider table cannot be read (the panel shows no provider rows)."""
     try:
         _il(); import providers as P
-        v = P.view(P.cfg(), runs, now)
-        return {"rows": v["rows"], "move": v["move"], "stuck": v["stuck"]}
+        c = P.cfg(); v = P.view(c, runs, now)
+        return {"rows": v["rows"], "move": v["move"], "stuck": v["stuck"], "roles": _roles(c)}
+    except Exception: return None
+
+def _roles(c):
+    """#6177: which tool runs each step of the factory (the owner's rows, tools/runner/role_switch.view); None = cannot be read: nothing is shown."""
+    try: import role_switch; return role_switch.view(c)
     except Exception: return None
 
 def _by(runs, n):
@@ -679,6 +684,10 @@ def _epoch(iso):
 
 BUSY_STATES = ("running", "draft", "review")      # #5272: a row in one of these words has a worker on it; the others (a PR waiting for checks, a merge, the owner...) only wait
 
+def _where(runs, n):
+    try: return (Path(runs) / str(n) / "where").read_text(encoding="utf-8").strip()
+    except OSError: return ""
+
 def _waits(runs, r, fixing):
     """#5272: True when the row only waits and uses no worker. A fix or review round (stage-<n>, live fix lock) is a worker again, whatever its PR says."""
     if r.get("own"): return r.get("state") != "running"
@@ -689,6 +698,8 @@ def _waits(runs, r, fixing):
     try:
         _il(); import remote
         if remote.waiting_core(n, Path(runs)): return True      # #277: waits for a core slot, nothing runs yet
+        if remote.waiting_core(n, Path(runs), "tester_wait"): return False      # #1396: its tester runs now
+        if _where(runs, n) == "remote" and remote.waiting_core(n, Path(runs), "post_pass"): return True      # #5260: a cloud run with its PR open holds no lane (#1219, #2329); its reviews and fixes write stage-<n> (a local review does not)
     except Exception: pass
     return r.get("state") not in BUSY_STATES
 
@@ -945,7 +956,8 @@ TILE_KEYS = ("needs_you", "workers", "can_start", "done_today", "health", "week"
 PARTS = ("working", "can_start", "waits_for_you", "blocked", "parked")
 # #5344: the hold rules of ready_hold.split that have no line of their own in _work, in words
 HOLD_HE = {"factory": "תקרת עבודת התשתית", "run_cap": "תקרת הריצות או הטוקנים", "guard": "שומר ההתחלה סירב לה", "parked": "הגיעה לתקרת ההתחלות",
-           "same_file": "משימה רצה נוגעת באותו קובץ", "stacked": "ה-PR שלה נשען על PR שלא מוזג", "pr_wait": "ה-PR הפתוח שלה מחכה", "day": "מגבלת היום"}
+           "same_file": "משימה רצה נוגעת באותו קובץ", "stacked": "ה-PR שלה נשען על PR שלא מוזג", "pr_wait": "ה-PR הפתוח שלה מחכה", "day": "מגבלת היום",
+           "stopped": "נעצרה אחרי 3 ניסיונות שנכשלו, מחכה להחלטה"}
 ITEMS_MAX, REASONS_MAX = 10, 4
 
 def _lane_line(runs, now):
@@ -982,11 +994,12 @@ def _batch_of(op):
                 if int(m) != i.get("number") and int(m) not in _blockers(i.get("body")): out[int(m)] = i["number"]
     return out
 
-def _held_cards(runs):
-    """#5056: the issues whose owner card exists and waits for the ONE daily round (owner_q.json pending, held_until_round, #4597)."""
+def _held_cards(runs, now):
+    """#5056: the issues whose owner card exists and waits for the ONE daily round (owner_q.json pending, held_until_round, #4597); #5953: only until its round hour, then a card still not posted is a gap again."""
+    import owner_auto
     try: pend = json.loads((Path(runs) / "owner_q.json").read_text(encoding="utf-8")).get("pending") or []
     except (OSError, ValueError, AttributeError): return set()
-    held = [p for p in pend if isinstance(p, dict) and p.get("held_until_round")]
+    held = [p for p in pend if isinstance(p, dict) and owner_auto.round_held(p, now)]
     return {_window_n(p.get("window")) for p in held} | {g for p in held for g in p.get("gates") or [] if isinstance(g, int)}
 
 GROUP_HE = (("מחכה לאצווה", "חלק מקבוצת משימות"), ("נדחתה בכוונה", "סומנו לאחר כך"), ("עוד לא מוכנה", "עוד לא מוינו"), ("מחכה שמשימת ליבה", "מעל מגבלת העבודה על הליבה"),
@@ -1040,6 +1053,18 @@ def _real_holds(n, open_blk, gh, runs):
     stacked = runner_stack.stack_holders(n, gh.get("prs"), open_, Path(runs), released=False)
     return [b for b in open_blk if b not in stacked and not waits_owner(b)]
 
+def _auto_wait_why(body, carded, waits_on, by):
+    """#5830: (part, why) of the runner's wait line in the body (auto_wait.py), None = no line of a kind said here (an open 'Blocked by' is named by its own rule)."""
+    body = body or ""
+    if m := re.search(r"(?m)^Waits for #(\d+): same file (\S+) \(auto\)", body):
+        b = int(m[1])
+        return "blocked", (waits_on([b]) if b in by else f"מחכה ל-#{b}") + f" (אותו קובץ: {m[2]})"
+    if "Waits for a core slot (auto)" in body: return "blocked", "מחכה שמשימת ליבה אחרת תסתיים"
+    if "Waits for room under a run cap (auto)" in body: return "blocked", "מחכה למקום במכסת ההרצות"
+    if "Waits for: the merge OK of its open PR (auto)" in body: return ("waits_for_you", "ה-PR שלה מחכה לאישור מיזוג שלך") if carded else ("blocked", "ה-PR שלה מחכה לאישור מיזוג")
+    if "Waits for: its open PR (auto)" in body: return "blocked", "ה-PR שלה מחכה"
+    return None
+
 def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=None):
     """#3397: the ONE work breakdown. Every open issue is in exactly one of five parts, so they sum to the open count:
     working (the lane line's working lanes), can start (its can-start list), waits for you (ready-for-human, or its PR waits for a merge OK), blocked (an open 'Blocked by'
@@ -1055,11 +1080,13 @@ def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=No
     by = {i["number"]: i for i in gh["open"] if isinstance(i, dict) and isinstance(i.get("number"), int)}; batch = _batch_of(op); held = held or {}; rv = BH.review(op)
     parts = {k: [] for k in PARTS}; no_card = []
     title = lambda n: str(by[n].get("title") or "")[:70]
+    idle = {r["n"] for r in running or [] if isinstance(r, dict) and r.get("waits")}; at_work = lambda n: "מחכה, בלי עובד" if n in idle else "סוכן עובד עליה"      # #5260: a row that only waits has no agent on it (#5272)
     waits_on = lambda bs: "מחכה ל-" + " ול-".join(f"#{b} {title(b)}" for b in bs[:2])
     for i in sorted(op, key=lambda i: i["number"]):
         n, L = i["number"], _names(i)
         open_blk = [b for b in _blockers(i.get("body")) if b in by and b != n and not BH.never_blocks(by[b])]
-        if n in working: k, why = "working", "סוכן עובד עליה"
+        rung = PL.rung_of(L, raised=1 if ready is not None and n in ready else None)      # #5720
+        if n in working: k, why = "working", at_work(n)
         elif "ready-for-human" in L and (cards is None or n in cards): k, why = "waits_for_you", "מחכה להחלטה שלך"
         elif "ready-for-human" in L: k, why = "parked", "מסומנת כמחכה לך, אבל אין שאלה פתוחה"; no_card.append(n)   # #3727
         elif n in set(held.get("owner") or []) and (cards is None or n in cards): k, why = "waits_for_you", "ה-PR שלה מחכה לאישור מיזוג שלך"
@@ -1068,7 +1095,9 @@ def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=No
         elif n in set(held.get("owner") or []): k, why = "parked", "מחכה לאישור שלך, אבל אין עדיין כרטיס (ה-PR בביקורת או שעוד אין PR)"; no_card.append(n)   # #3727
         elif n in set(held.get("approver") or []): k, why = "blocked", "הבודק (Opus) בודק את ה-PR, אין כרטיס עד שיחליט"      # #4408: no owner card by design, never a no-card alarm
         elif n in set(held.get("refused") or []): k, why = "parked", "ענית ״לא עכשיו״ על המיזוג, אין מה לשאול"      # #4408
+        elif rung == 5 and not L & {"in-progress", "blocked", "later"}: k, why = "parked", "נחמד שיהיה: אף עובד לא מתחיל אותה"
         elif ready is not None and n in ready or (ready is None and "ready-for-agent" in L and not L & ({"in-progress", "blocked"} | NL.NO_LANE)): k, why = "can_start", "מוכנה, מחכה לנתיב פנוי"   # the lane line's ready rule first: a ready batch member still counts as can start (the one number)
+        elif BH.AUTO in L and (w := _auto_wait_why(i.get("body"), cards is None or n in cards, waits_on, by)): k, why = w      # #5830: the wait line names what it waits for
         elif n in batch and not L & {"in-progress"}: k, why = "blocked", f"מחכה לאצווה #{batch[n]}, שהיא חלק ממנה"
         elif open_blk or "blocked" in L:
             k = "blocked"
@@ -1079,11 +1108,11 @@ def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=No
         elif "ready-for-agent" in L: k, why = "parked", "מוכנה, אבל כלל מעכב אותה: " + next((HOLD_HE[r] for r, v in held.items() if r in HOLD_HE and n in (v or [])), "לא ידוע איזה")
         elif "in-progress" in L: k, why = "blocked", "הריצה שלה נגמרה, מחכה למיזוג"
         else: k, why = "parked", "עוד לא מוכנה (צריכה מיון או מידע)"
-        parts[k].append({"n": n, "title": title(n), "why": why, "p": _plabel(i), "project": _side(proj, L)})   # #3734 the project of the task (the same rule as the running rows)
+        parts[k].append({"n": n, "title": title(n), "why": why, "p": _plabel(i), "rung": PL.RUNGS_HE[rung], "project": _side(proj, L)})   # #3734 the project of the task (the same rule as the running rows)
     names = _project_names(proj)
     out, part_of = {}, {x["n"]: k for k, items in parts.items() for x in items}
     extra = [r for r in running or [] if isinstance(r, dict) and isinstance(r.get("n"), int) and r["n"] in working and r["n"] not in by]
-    parts["working"] += [{"n": r["n"], "title": str(r.get("title") or "")[:70], "why": "סוכן עובד עליה", "p": None, "project": r.get("project")} for r in sorted(extra, key=lambda r: r["n"])]
+    parts["working"] += [{"n": r["n"], "title": str(r.get("title") or "")[:70], "why": at_work(r["n"]), "p": None, "project": r.get("project")} for r in sorted(extra, key=lambda r: r["n"])]
     for k, items in parts.items():
         cnt = {}
         for x in items: cnt[x["why"]] = cnt.get(x["why"], 0) + 1
@@ -1115,7 +1144,7 @@ def _why_no_worker(runs, now, plan, counts, work):
     p = _pass(runs)
     if p and now - p["at"] <= LOOP_STALE_S and p["idle_cause"]: return f"אין עוד: {_idle_he(p['idle_cause'])}."
     if w is not None and a is not None and cs:
-        since = f": מאז {_when(p['at'], now)}" if p else ""
+        since = f" (נכון ל־{_when(p['at'], now)})" if p else ""      # #5260: the time of the last runner pass, not since when a worker is missing
         return f"אין עוד: הנתיבים פנויים והריצה לא התחילה עבודה{since}."
     if p and p["idle_cause"]: return f"אין עוד: {_idle_he(p['idle_cause'])} (נכון ל־{_when(p['at'], now)})."
     return "למה אין עוד: הסיבה עדיין לא ידועה."
@@ -1473,7 +1502,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
               "extra": None if working_n is None or running is None else sum(not r["waits"] for r in running) - working_n}   # #5068, #5272: busy rows outside the lane count (owner workers, hand-started runs): working + extra = the rows that use a worker
     cards = None if ny is None else {_window_n(i["q"].get("window")) for i in ny + not_yet if i["kind"] != "todo"} | {g for i in ny + not_yet if i["kind"] != "todo" for g in i["q"].get("gates") or [] if isinstance(g, int)} | {i["issue"] for i in ny + not_yet if i["kind"] == "todo" and isinstance(i.get("issue"), int)}   # #3933: a card also covers every issue it gates    # #3727: the issues that have an open question or merge card (the console's list); #4408: an open to-do step of the issue is its card too
     wk, part_of = _work(gh, set((lanes or {}).get("issues") or []) | {r["n"] for r in own}, ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, reg, cards, running, runs)
-    if wk: wk["no_card"] = [n for n in wk.get("no_card") or [] if n not in _approver_retrying(runs) | _held_cards(runs)]     # #4672: an issue whose approver step is mid-retry is no WAITS-NO-CARD gap; #5056: nor one whose card waits for the daily round
+    if wk: wk["no_card"] = [n for n in wk.get("no_card") or [] if n not in _approver_retrying(runs) | _held_cards(runs, now)]     # #4672: an issue whose approver step is mid-retry is no WAITS-NO-CARD gap; #5056: nor one whose card waits for the daily round
     if wk: wk["tree"] = _tree(runs, now)      # #5068 h: the work line also says how many tasks stand in the tree and how many are outside it
     yours = part_of if wk is None else yours_now(wk, part_of, asked_issues(ny, base))
     est_note = " (ספירה לפי הנתיבים והמנעולים: שורת הנתיבים לא התעדכנה)" if working_est else ""

@@ -17,19 +17,21 @@ def _skills_evidence(comments):
     return any("SKILLS-USED" in str(b) for b in comments or []) or bool(_R().usage_monitor.parse_tokens(comments or []))
 
 def token_grace(st, get_status, sleep, clock, grace_s=None, poll_s=30):
-    """#4884: a run ended by the quiet-PR rule (remote.BY_PR: it posted no RESULT yet, it may still be running its last checks) gets grace_s to post its
-    TOKENS line before its run line is written, else that line is a model call with no tokens (the 2 of 2 zero-token first builds on 20 Dec).
-    #2051: 'ended' too (closed / merged under it).
-    -> st, with the newer comments when a TOKENS line came; a SKILLS-USED line alone is kept and returned at the end of the grace (#4870, #5177); unchanged when neither came, when the run ended neither way, or when the status cannot be read."""
+    """#4884: give a completed run time to post a missing TOKENS line, including quiet PRs and runs closed or merged under it.
+    Keep the original outcome and any SKILLS-USED evidence (#5177)."""
     R = _R()
     grace_s = min(R.TOKEN_GRACE_S if grace_s is None else grace_s, R.TOKEN_GRACE_CAP_S)    # #4976: capped
-    if grace_s <= 0 or (st.get("state") != "ended" and R.remote.BY_PR not in str(st.get("line") or "")) or R.usage_monitor.parse_tokens(st.get("comments") or []): return st
+    comments = st.get("comments") or [st.get("body") or ""]
+    if grace_s <= 0 or st.get("state") not in ("done", "stuck", "ended") or R.usage_monitor.parse_tokens(comments):
+        return st
     end = clock() + grace_s
     for _ in range(-int(-grace_s // poll_s)):                    # bounded by polls: a frozen clock cannot hang it
         if clock() >= end: break
         sleep(max(1, min(poll_s, end - clock())))                # #4976: the last sleep ends at the cap, not up to poll_s past it
         try: new = get_status()
         except Exception: continue
-        if R.usage_monitor.parse_tokens(new.get("comments") or []): return {**st, "comments": new["comments"]}
-        if _skills_evidence(new.get("comments")): st = {**st, "comments": new["comments"]}     # #5177: TOKENS may still come
+        comments = new.get("comments") or [new.get("body") or ""]
+        if R.usage_monitor.parse_tokens(comments):
+            return {**st, "comments": comments}
+        if _skills_evidence(comments): st = {**st, "comments": comments}     # #5177: TOKENS may still come
     return st

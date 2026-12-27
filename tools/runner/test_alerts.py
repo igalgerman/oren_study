@@ -393,4 +393,18 @@ assert sum(int(n) for n in _re.findall(r" x(\d+)", m[2])) + shown + (5 if "SYNC:
 # a failed send keeps the whole queue
 A._save({"digest": {"first": 0, "items": legacy}}, P10)
 assert A.flush_digest(lambda t: 1, now=T, path=P10, digest_h=3) == 0 and A.load(P10)["digest"]["items"] == legacy
+# ---------- #5692: saving drops alarm entries untouched for 7 days, but never what rule 27 reads ----------
+import board_rules as BR
+P11 = Path(tempfile.mkdtemp()) / "alerts.json"; D = 86400
+it = lambda born, last, **k: {"last": last, "n": 0, "born": born, "fp": "x", **k}
+st = {"items": {"A|old": it(T0 - 60 * D, T0 - 50 * D), "A|acted": it(T0 - 40 * D, T0 - 30 * D, acted_at=T0 - 20 * D), "A|gone": it(T0 - 30 * D, T0 - 8 * D),
+                "A|held": it(T0 - 30 * D, T0 - 8 * D, first=T0 - D), "A|new": it(T0 - 6 * D, T0 - 6 * D), "B|1": it(T0 - 9 * D, T0 - 9 * D), "B|2": it(T0 - 8 * D, T0 - 8 * D)},
+      "removed": {"R": {"ts": T0 - 90 * D}}, "counts": {"A": 40, "B": 2}, "acted": {"A": 3}, "digest": {"first": T0 - 30 * D, "items": [{"k": "A|gone", "t": T0 - 30 * D, "s": "x"}]}}
+import copy; was = copy.deepcopy(st); A._save(st, P11, T0); got = A.load(P11)
+assert set(got["items"]) == {"A|old", "A|acted", "A|held", "A|new", "B|1"}, set(got["items"])      # A|gone and B|2 dropped; A|old (oldest born), A|acted (latest acted_at), B|1 kept
+assert BR.alarms_from_alerts(got) == BR.alarms_from_alerts(was), "each rule keeps its age and its last action"
+assert {k: got[k] for k in ("removed", "counts", "acted", "digest")} == {k: was[k] for k in ("removed", "counts", "acted", "digest")}
+f = Fake(); A.raise_alarm("STUCK", "x", "STUCK x", now=T0 + 20 * D, path=P11, orch_state="live", health={}, tell=f.tell)      # the real path: a raise prunes too
+assert set(A.load(P11)["items"]) == {"A|old", "A|acted", "B|1", "STUCK|x"} and f.told, A.load(P11)["items"]
+print("OK #5692 old alarm entries dropped, rule 27 ages kept")
 print("OK #5232 digest merge, stale drop, long queue")

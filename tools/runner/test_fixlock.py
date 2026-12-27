@@ -65,3 +65,68 @@ assert lockf.name in FL.sweep(T + FL.UNSTARTED_S + 1) and not lockf.exists()    
 FL.take(7, "9" * 40, "x", now=T); FL.mark_started(7, "9" * 40, "x"); assert lockf.name not in FL.sweep(T + 99999)   # started: kept
 FL.release(7, "9" * 40, "x")
 print("ok #3137 phantom fix lock")
+
+# #5913: one PR fixing several issues (#5076, #5118, #5135 share PR 5850): at most one fix run per PR head; the others wait, no model start, no STUCK
+PR, A, B, C = 5850, 5076, 5118, 5135
+head = ["1" * 40]
+r.head_oid = r.head_oid_live = lambda pr: head[0]
+r.pr_is_open = lambda pr: True
+r.kick_pass = lambda: None
+starts_ = []
+def cloud(n, t, c, **k): starts_.append(n); return {"ok": True, "url": "u"}
+take_a, release_a, mark_a = r.fix_lock(A, PR, "run-a")
+assert take_a()[0]; mark_a()
+for other in (B, C):                                                  # while A's round runs: nobody else starts one, by hand either
+    ok, why = r.fix_lock(other, PR, "run-b")[0]()
+    assert not ok and f"#{A}" in why, why
+    out = r.cloud_job(other, "fix", "FIX y", pr_for=lambda k: (PR, "owner/x"), start=cloud)
+    assert out.startswith("refused") and not starts_, (out, starts_)
+release_a()                                                           # A's round ended and the head did not move: still one run per head
+assert not r.fix_lock(B, PR, "run-b")[0]()[0]
+again = r.fix_lock(A, PR, "run-a again")
+assert again[0]()[0]                                                  # the holder itself may go again (its own retry, #1473 as before)
+again[1]()                                                            # even refused at the start, the head's first run still counts
+assert not r.fix_lock(B, PR, "run-b")[0]()[0]
+# the waiter: holds no lane, starts nothing, goes back to the review only when the holder's round is over and the head moved
+polls = []
+def tick(s):
+    polls.append(r._pass_file(B).exists())
+    if len(polls) == 3: head[0] = "2" * 40                            # the holder pushed
+    assert len(polls) < 9, "the waiter never woke"
+r._pass_file(B).unlink(missing_ok=True)
+assert r.shared_fix_wait(B, PR, sleep=tick) is True and len(polls) == 3 and all(polls), polls
+assert not r._pass_file(B).exists() and not starts_                   # holds its lane again, started no model
+# a waiter is not woken by a head that moved while the holder's round still runs (the holder has not finished)
+take_a2, release_a2, mark_a2 = r.fix_lock(A, PR, "run-a2"); assert take_a2()[0]; mark_a2()
+head[0] = "3" * 40; polls.clear()
+def tick2(s):
+    polls.append(1)
+    if len(polls) == 4: release_a2()
+    assert len(polls) < 9
+assert r.shared_fix_wait(C, PR, sleep=tick2) is True and len(polls) == 4, polls
+# the run ends while waiting (issue closed by the merge): Ended, never Blocked
+head[0] = "1" * 40
+try: r.shared_fix_wait(B, PR, sleep=lambda s: None, ended=lambda: True); raise AssertionError("no Ended")
+except r.Ended: pass
+# nobody holds the head: no wait, this issue now holds it
+head[0] = "4" * 40
+assert r.shared_fix_wait(B, PR, sleep=lambda s: (_ for _ in ()).throw(AssertionError("slept"))) is False
+assert not r.fix_lock(C, PR, "run-c")[0]()[0]
+FL.end(PR, B)
+# a refused start ran no model: the head is free for the others
+head[0] = "5" * 40
+out = r.cloud_job(A, "fix", "FIX y", pr_for=lambda k: (PR, "owner/x"), start=lambda n, t, c, **k: {"ok": False, "error": "refused"})
+assert out.startswith("cloud start failed"), out
+assert r.cloud_job(B, "fix", "FIX y", pr_for=lambda k: (PR, "owner/x"), start=cloud).startswith("started") and starts_ == [B]
+# the watchdog sees the holder's RESULT (#4704): its round is over, the pushed head is free
+import datetime, lane_count as L
+head[0] = "6" * 40
+assert not r.fix_lock(C, PR, "run-c")[0]()[0]                         # B's hand round still counts as running
+later = datetime.datetime.fromtimestamp(__import__("time").time() + 60, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+assert B in L.sweep_fix_locks(r.RUNS, 0, lambda n: [{"body": "RESULT: DONE x", "createdAt": later, "author": {"login": r.trust.OWNER}}] if n == B else [])
+assert r.fix_lock(C, PR, "run-c")[0]()[0]
+# the run's review-fix and CI-red rounds both wait first
+import inspect
+src = inspect.getsource(r)
+assert "shared_fix_wait(n, _np, log, over)" in src and "shared_fix_wait(n, pr, log, over) or (ci_fix_round(" in src
+print("ok #5913 one fix run per head of a shared PR")

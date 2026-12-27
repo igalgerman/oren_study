@@ -2,7 +2,7 @@
 snapshot() -> {"rows": [...], "tasks": [...]}; every entry has `at` (epoch s it was last seen alive, None = never), `max_s` (older = red) and `bad`.
 An entry that is down keeps the `at` of the previous snapshot, so the view says how long ago it was last seen. Read only; only on a Linux server
 (this_machine set and not "pc"). The view (board.js) computes the ages, so a board that stops being written turns red by itself."""
-import json, os, shutil, subprocess, sys, time
+import json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 
 sys.path += [str(Path(__file__).resolve().parents[2]), str(Path(__file__).resolve().parents[2] / "runner")]
@@ -11,6 +11,10 @@ import utf8run
 WATCH_S, LANES_S, BEATCHECK_S, TERM_S, CLOUD_S, BACKUP_S = 300, 1800, 900, 300, 3600, 26 * 3600
 WEEKLY_S = 8 * 86400     # the weekly play-data job: red only after a missed week
 CMD_TIMEOUT_S = 5
+WD_MEM_MAX = 800 * 1024 ** 2     # #5849: the watchdog's memory, over = red (the number of the #5847 plan)
+WD_GAVEUP_MAX = 5                # steps given up in the last hour, more = red (#5847 plan)
+LOG_TAIL = 1024 ** 2             # only the end of watchdog.log is read: far more than an hour
+GAVEUP = re.compile(r"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) step \S+ abandoned after ")
 SERVICES = (("ssh", "SSH"), ("cron", "cron"), ("tailscaled", "Tailscale"), ("systemd-timesyncd", "סנכרון שעון"))
 ROLES = (("orchestrator", "מתזמר"), ("inbox", "תיבת משימות"), ("inspector", "מפקח"), ("executor", "מבצע"))
 STATUS_HE = {"working": "עובד", "done": "ממתין", "idle": "ממתין", "blocked": "תקוע"}
@@ -44,6 +48,10 @@ class Probe:
         return kb["MemAvailable"] * 1024, kb["MemTotal"] * 1024
     def disk(self):
         u = shutil.disk_usage("/"); return u.free, u.total
+    def rss(self, pid):
+        for l in Path(f"/proc/{pid}/status").read_text().splitlines():
+            if l.startswith("VmRSS:"): return int(l.split()[1]) * 1024
+        raise OSError(f"no memory figure for {pid}")
 
 def _json(path):
     try: d = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -80,6 +88,29 @@ def _host_rows(probe, now, seen):
     read("load", "עומס", load)
     read("mem", "זיכרון", lambda: share(probe.mem()))
     read("disk", "דיסק", lambda: share(probe.disk()))
+    return out
+
+def _gaveup(log, now):
+    with open(log, "rb") as f:
+        f.seek(max(0, os.fstat(f.fileno()).st_size - LOG_TAIL))
+        lines = f.read().decode("utf-8", "replace").splitlines()
+    found = (GAVEUP.match(l) for l in lines)
+    return sum(1 for m in found if m and now - time.mktime(time.strptime(m[1], "%Y-%m-%d %H:%M:%S")) <= 3600)
+
+def _watchdog_rows(runs, now, probe, seen):
+    """#5849: two files and one /proc entry, no command: the board step stays quick."""
+    out = []
+    def read(key, name, fn):
+        try: value, bad = fn(); out.append(_row(key, name, value, now, bad=bad))
+        except (OSError, ValueError, IndexError): out.append(_row(key, name, "לא נקרא", seen.get(key), bad=True))
+    def mem():
+        used = probe.rss(int((runs / "watchdog.lock").read_text(encoding="utf-8").split("\n")[0]))
+        return f"{used / 1024 ** 2:.0f} MB", used > WD_MEM_MAX
+    def gaveup():
+        n = _gaveup(runs / "watchdog.log", now)
+        return str(n), n > WD_GAVEUP_MAX
+    read("wd-mem", "זיכרון כלב השמירה", mem)
+    read("wd-gaveup", "צעדים שננטשו בשעה האחרונה", gaveup)
     return out
 
 def _factory_rows(runs, now, windows, seen):
@@ -145,7 +176,9 @@ def _tasks(runs, now, windows, workers, seen):
         if r.get("still_on") and state in OVER_STATES: state = "running"     # #5090: the same rule as "Working now"
         if not isinstance(n, int) or state not in OWN_STATES or r.get("reported_done"): continue
         where = "cloud" if r.get("where") == "cloud" else "local"
-        if where == "local":
+        if r.get("where") not in (None, "cloud", "local"):      # #5325: on another machine: its last look is the heartbeat, none while it does not answer
+            at = None if r.get("unreachable") else r.get("at")
+        elif where == "local":
             w = live.get(f"owner-task-{n}")
             at = now - (w.get("idle_s") or 0) if w else None
         else:
@@ -162,5 +195,5 @@ def snapshot(runs, now=None, windows=None, prev=None, workers=None, probe=None):
     prev = prev if isinstance(prev, dict) else {}
     seen = {r["key"]: r.get("at") for r in prev.get("rows") or [] if isinstance(r, dict) and "key" in r}
     seen_task = {r["n"]: r.get("at") for r in prev.get("tasks") or [] if isinstance(r, dict) and "n" in r}
-    rows = _host_rows(probe, now, seen) + _factory_rows(runs, now, windows, seen) + _unit_rows(runs, now, probe, seen)
+    rows = _host_rows(probe, now, seen) + _watchdog_rows(runs, now, probe, seen) + _factory_rows(runs, now, windows, seen) + _unit_rows(runs, now, probe, seen)
     return {"rows": rows, "tasks": _tasks(runs, now, windows, workers, seen_task)}

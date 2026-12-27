@@ -16,7 +16,7 @@ def fresh_branch(branches, n, now, epoch, hours=FRESH_H):
     return ""
 
 LIVE_MIN = 20   # #2751: a cloud session with no comment for this long is stale (never hold an issue for hours)
-REFUSED = "Runner: cloud start refused"
+REFUSED = ("Runner: cloud start refused", "Runner: cloud start network error")
 
 CANARY = "Canary run"   # #3523: the canary's own trigger comment is not a sign of life of a worker
 
@@ -42,8 +42,10 @@ def skip_fresh(chosen, probe):
     return keep, skipped
 
 def ready_orders(issues):
-    """Pure (#5597): [(n, body)] of the ready owner orders (label names): they keep the files they name."""
-    return [(i["number"], i.get("body") or "") for i in issues if {"owner-order", "ready-for-agent"} <= set(i["labels"]) and not {"in-progress", "blocked"} & set(i["labels"])]
+    """Pure (#5597): [(n, body)] of the ready owner orders (label names): they keep the files they name, also one marked as waiting for a file (#5830, auto_wait)."""
+    import auto_wait
+    return [(i["number"], i.get("body") or "") for i in issues if "owner-order" in i["labels"] and "in-progress" not in i["labels"]
+            and (("ready-for-agent" in i["labels"] and "blocked" not in i["labels"]) or auto_wait.file_marked(i))]
 
 def keep_one(prs):
     """Pure: the open PRs of ONE issue [{number, createdAt, verdict}] (verdict = the head's VERDICT line or '') -> (keep, [drop]).

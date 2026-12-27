@@ -93,6 +93,44 @@ assert "no names file" in (Path(os.environ["RUNNER_RUNS"]) / "privacy_scrub.log"
 (T / "home" / "private_names.txt").write_text(f"{LAT}\n{HEB}\n", encoding="utf-8")
 print("ok warning once a day")
 
+# #5925 the other spellings gh accepts for a text argument are scrubbed too
+bf = T / "b5925.md"; bf.write_text(f"{LAT} won", encoding="utf-8")
+def cmd_of(*a, input=None): return S.scrub_cmd(["gh", *a], input, ns=NS, tmpdir=T / "tmp5925", pns=[])
+def body_of(path): return Path(path).read_text(encoding="utf-8")
+assert body_of(cmd_of("issue", "comment", "1", "-F", str(bf))[0][-1]) == "the kid won", "-F is --body-file for gh issue"
+assert body_of(cmd_of("pr", "create", f"--body-file={bf}")[0][-1].split("=", 1)[1]) == "the kid won"
+assert cmd_of("api", "repos/o/r/issues", f"--field=body={LAT} won")[0][-1] == "--field=body=the kid won"
+assert cmd_of("api", "repos/o/r/issues", f"-fbody={LAT} won")[0][-1] == "-fbody=the kid won"
+assert cmd_of("api", "repos/o/r/pulls/1/reviews", "-f", f"comments[][body]={LAT} won")[0][-1] == "comments[][body]=the kid won"
+esc = json.dumps({"body": f"{HEB} שיחק", "labels": ["P1"]})
+_, out = cmd_of("api", "repos/o/r/issues", "--input", "-", input=esc)
+assert json.loads(out) == {"body": "הילד שיחק", "labels": ["P1"]}, "escaped JSON is read as text"
+jf = T / "in5925.json"; jf.write_text(esc, encoding="utf-8")
+assert json.loads(body_of(cmd_of("api", "repos/o/r/issues", f"--input={jf}")[0][-1].split("=", 1)[1]))["body"] == "הילד שיחק"
+# a body file that is not UTF-8 is never posted unscrubbed: the write stops
+for raw in (f"{LAT} won ".encode() + b"\xff", f"{LAT} won".encode("utf-16")):
+    bf.write_bytes(raw)
+    for a in (("issue", "comment", "1", "--body-file", str(bf)), ("issue", "comment", "1", "-F", str(bf)), ("api", "repos/o/r/issues", "--input", str(bf)), ("api", "repos/o/r/issues", "-F", f"body=@{bf}")):
+        try: cmd_of(*a); assert False, a
+        except UnicodeDecodeError: pass
+assert cmd_of("api", "repos/o/r/issues/1", "-XGET")[0][-1] == "-XGET"
+
+# #5925 the sweep also reads the game repo's PRs, and edits them there
+import watchdog as W, ghcache as GC
+got = []; before5 = S._load()
+keep = (S.require, S.sweep_due, GC.GAME, S.names, os.environ.get("PRIVATE_NAMES"))
+S.require = lambda *a: 1; S.sweep_due = lambda *a: True; GC.GAME = "o/game"; os.environ["PRIVATE_NAMES"] = LAT
+try:
+    now5 = time.time(); iso = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now5))
+    cache5 = {"open": [], "closed": [], "prs": [], "game": {"prs": [{"number": 3, "title": f"{LAT} PR", "body": f"for {LAT}", "updatedAt": iso,
+              "comments": [{"body": f"{LAT}!", "url": "https://x#issuecomment-55", "createdAt": iso}]}]}}
+    assert W.privacy_tick(now5, cache5, lambda *a: (got.append(a) or (0, ""))) == 3, got
+finally:
+    S.require, S.sweep_due, GC.GAME = keep[:3]
+    os.environ.pop("PRIVATE_NAMES") if keep[4] is None else os.environ.__setitem__("PRIVATE_NAMES", keep[4])
+S._save(before5)      # the fix counter of this file is checked below
+assert all("o/game" in " ".join(map(str, a)) for a in got) and ("api", "-X", "PATCH", "repos/o/game/issues/comments/55", "-f", "body=the kid!") in got, got
+
 # ---------- 6: the watchdog sweep ----------
 import watchdog as W
 os.environ["TZ"] = "Asia/Jerusalem"; time.tzset()                      # a DST zone: _epoch must still be exact UTC

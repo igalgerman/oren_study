@@ -22,7 +22,16 @@ const W = require('./walk'); const L = require('./lib'); const { chromium } = re
       if (k === 'unlock-card') { T.S().tl.x = { s: 40 }; }
       O.kingdom(() => O.showMap());
       if (k === 'area') { /* the area arrows walk there like a tap */ for (let i = 0; i < 4 && !document.querySelector('.bwgrid.bw-' + v); i++) { const a = document.querySelector('.bwarr.nx'); if (a) a.click(); } } }, id);
-    await L.sleep(500); };
+    await L.sleep(500);
+    const [kind, area] = id.split(':');
+    const target = {
+      fresh: '#sKing .bwgrid.bw-meadow',
+      area: '#sKing .bwgrid.bw-' + area,
+      picture: '#sKing .kpic svg',
+      'unlock-card': '#ov .bwcard',
+    }[kind];
+    if (!await p.locator(target).isVisible()) throw new Error(target + ' is not visible');
+  };
   const wVoice = await W.walkScreens(ids, open, async () => p.evaluate(() => {
     const t = (window.OREN.sayNow || '').trim(), s = document.getElementById('btnSay'); const r = s && s.getBoundingClientRect();
     if (!t) return 'nothing to read aloud (sayNow empty)';

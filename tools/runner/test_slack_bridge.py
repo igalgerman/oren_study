@@ -913,5 +913,11 @@ b = said_bridge([hm()]); b.history = lambda ch: (_ for _ in ()).throw(RuntimeErr
 assert b.owner_said("start the batch now") is False, "#3714 a failing history read is false, never an exception"
 b = said_bridge([hm()]); b.owner_id = ""
 assert b.owner_said("start the batch now") is False, "#3714 no owner id configured: nobody counts"
+# #5925 an approval needs the owner's WHOLE message: words cut out of a refusal or a longer message never count
+for text in ("don’t approve 102", "can't approve 102", "approve 102 only after the tests", "is it ok to approve 102?", 'APPROVE 102 "do not approve 102"'):
+    assert said_bridge([hm(text)]).owner_said("approve 102", whole=True) is False, text
+for text in ("approve 102", "Approve  102", "<@U0DOT01> approve 102", 'APPROVE 102 "approve 102"', "APPROVE 102 “approve 102”"):
+    assert said_bridge([hm(text)]).owner_said("approve 102", whole=True) is True, text
+assert said_bridge([hm("approve 102", user="U0DOT01")]).owner_said("approve 102", whole=True) is False
 print("ok #3714 owner_said")
 print("OK slack_bridge")

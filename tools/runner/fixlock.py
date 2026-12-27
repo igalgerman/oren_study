@@ -4,7 +4,9 @@ failed tester), an auto-resume of the same issue (#264, a new run that re-reads 
 (`runner.py <n> --cloud-fix=...`, `runner.cloud_job`). Now every one of them takes this lock first: one file per (issue, PR head) in
 .runs/fixlock/, created atomically. A second start is refused and logged (.runs/fixlock.log) and does not start a session; the run waits
 for the first round's RESULT instead. The lock is freed when the round ends (release), when the fix is pushed (a new head = a new key) or
-after LIMIT_S (a dead round never keeps a PR locked; the wait of a round is 3 h, the lock 2 h)."""
+after LIMIT_S (a dead round never keeps a PR locked; the wait of a round is 3 h, the lock 2 h).
+#5913: a PR that fixes several issues also has ONE fix round per head across them: a claim per (PR, head) in .runs/fixlock/pr/. The holder
+issue may go again; the others get no round on that head, nor while the holder's round is running. A round that never started drops its claim."""
 import json, os, time
 
 import runner as R
@@ -25,9 +27,56 @@ def log_text():
     try: return log_path().read_text(encoding="utf-8")
     except OSError: return ""
 
-def take(n, head, who, now=None):
+def _claims(pr, head="*"):
+    """#5913: [(file, data)] of the claims on PR `pr` (all heads, or one)."""
+    out = []
+    for f in (_dir() / "pr").glob(f"{pr}-{head}.json"):
+        try: out.append((f, json.loads(f.read_text(encoding="utf-8"))))
+        except (OSError, ValueError): continue
+    return out
+
+def holder(pr, head, n, now=None):
+    """#5913: the issue that bars issue n from a fix round on this PR head: another issue's claim on the head, or its running round. None = free."""
+    now = time.time() if now is None else now
+    for f, c in _claims(pr):
+        if c.get("n") != n and (f.stem.split("-", 1)[1] == (head or "nohead")[:12] or (c.get("open") and now - float(c.get("at", 0) or 0) <= LIMIT_S)):
+            return c.get("n")
+    return None
+
+def claim(pr, head, n, now=None):
+    """#5913: take (PR, head) for issue n's fix round, atomically -> None, else the issue that holds it (see holder)."""
+    now = time.time() if now is None else now
+    other = holder(pr, head, n, now)
+    if other is not None: return other
+    p = _dir() / "pr" / f"{pr}-{(head or 'nohead')[:12]}.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with open(p, "x", encoding="utf-8") as f: f.write(json.dumps({"n": n, "at": now, "open": True}))
+    except FileExistsError:
+        other = holder(pr, head, n, now)                    # another process created it first
+        if other is not None: return other
+        try: old = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError): old = {}
+        ran = bool(old.get("ran") or old.get("open") is False)     # a closed claim = a round ran on this head: a later refused start keeps it
+        p.write_text(json.dumps({"n": n, "at": now, "open": True, "ran": ran}), encoding="utf-8")
+    return None
+
+def end(pr, n, drop=False, head="*"):
+    """#5913: issue n's round on PR `pr` is over (the claim stays: that head had its run); drop = no model ran, the head is free again."""
+    for f, c in _claims(pr, head):
+        if c.get("n") != n: continue
+        try:
+            if drop and not c.get("ran"): f.unlink(missing_ok=True)
+            else: f.write_text(json.dumps({**c, "open": False}), encoding="utf-8")
+        except OSError: pass
+
+def take(n, head, who, now=None, pr=None):
     """-> (True, '') when `who` now holds the fix round of issue n for this head, else (False, why: the holder and since when)."""
     now = time.time() if now is None else now
+    if pr and (other := claim(pr, head, n, now)) is not None:        # #5913
+        why = f"PR #{pr} head {(head or '?')[:7]} is held by the fix round of #{other} (one fix run per head)"
+        _log(f"#{n} head {(head or '?')[:7]}: {who} refused: " + why)
+        return False, why
     p = _path(n, head)
     p.parent.mkdir(parents=True, exist_ok=True)
     for _ in range(2):
@@ -46,11 +95,14 @@ def take(n, head, who, now=None):
             p.unlink(missing_ok=True)                                   # past the limit: the round is dead, take over
     return False, f"fix lock for #{n} busy"
 
-def release(n, head, who):
+def release(n, head, who, pr=None):
     """Frees the lock, only for the one who holds it."""
     p = _path(n, head)
     try:
-        if json.loads(p.read_text(encoding="utf-8")).get("who") == who: p.unlink(missing_ok=True)
+        cur = json.loads(p.read_text(encoding="utf-8"))
+        if cur.get("who") == who:
+            p.unlink(missing_ok=True)
+            if pr: end(pr, n, drop=cur.get("started") is False)      # #5913
     except (OSError, ValueError): pass
 
 UNSTARTED_S = 300                  # #3137: a lock whose cloud session did not start within this is a phantom (a refused start), never a lane
@@ -74,5 +126,7 @@ def sweep(now=None):
             except (OSError, ValueError): continue
             if cur.get("started") is False and now - float(cur.get("at", 0) or 0) > UNSTARTED_S:
                 f.unlink(missing_ok=True); out.append(f.name); _log(f"{f.stem}: dropped, its cloud session never started")
+                num, head = f.stem.split("-", 1)
+                for c in (_dir() / "pr").glob(f"*-{head}.json"): end(c.stem.split("-", 1)[0], int(num), drop=True, head=head)      # #5913
     except OSError: pass
     return out
