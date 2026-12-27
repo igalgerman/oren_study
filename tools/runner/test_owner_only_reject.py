@@ -47,6 +47,21 @@ for n, body in REAL.items():
     # and the text net alone (a flag `no` pasted on) still catches the real words of #4115 / #3917 / #3618
     check(S.approver_decision(body + "\nOWNER-ONLY: no")[0] == "reject", f"#{n}: the text net catches the real wording even if the flag says no")
 
+# #6316: the triggering excerpt quoted from the PR 6288 rejection.
+registry_excerpt = "the owner-only registry entry are fine"
+for phrase in (registry_excerpt, registry_excerpt.replace("owner-only", "owner only")):
+    check(not S.owner_only_reject(phrase + "\nOWNER-ONLY: no"),
+          f"#6288: {phrase!r} describes the registry entry")
+
+for wording in ("this change is owner-only", "only the owner can decide"):
+    check(S.owner_only_reject(f"{registry_excerpt}, but {wording}\nOWNER-ONLY: no"),
+          f"#6316: {wording!r} still reserves the decision for the owner")
+
+for flag_lines in ("OWNER-ONLY: yes", "", "OWNER-ONLY: no\nOWNER-ONLY: yes"):
+    check(S.owner_only_reject(f"{registry_excerpt}\n{flag_lines}"),
+          f"#6316: registry wording with flags {flag_lines!r} stays with the owner")
+
 if fails:
     print("FAIL test_owner_only_reject.py"); [print(" -", f) for f in fails]; sys.exit(1)
 print("ok #4130 the three real overridden rejections stay rejections")
+print("ok #6316 registry wording and owner-only flags")

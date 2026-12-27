@@ -442,6 +442,25 @@ try:
 finally: testguard.run = guard
 assert "view: cloud.json: timed out" in err.getvalue() and "banner" not in err.getvalue(), err.getvalue()
 
+# ---- 26. #5661: the owner-asks ledger goes along. A token the owner pasted in a message is replaced in the COPY (and only there), so the ledger is not left behind;
+# a real secret never crosses, and every other file with one is still left at home
+w = World(); pc, srv = w.m["pc"], w.m["server"]; private(pc); private(srv); private(w.m["laptop"])
+ledger = json.dumps({"items": [{"id": "a1", "words": "make the clock bigger"}, {"id": "a2", "words": f"use {KEY} for it"}, {"id": "a3", "words": "x", "answer": "sk-ant-api03-" + "q" * 30}]})
+put(pc.home / "ask_ledger.json", ledger); pc.put(**{"ask_ledger.json": ledger, "owner_todo.json": KEY})
+got = w.side("pc").do("read")
+assert {"home/ask_ledger.json", "runs/ask_ledger.json"} <= set(got["files"]) and "runs/owner_todo.json" in got["left"], got["left"]
+assert any("home/ask_ledger.json" in n and "a2, a3" in n for n in got["notes"]) and KEY not in json.dumps(got["notes"]), got["notes"]
+assert w.to("server") == 0 and KEY not in w.text(), w.text()
+for f in (srv.home / "ask_ledger.json", srv.runs / "ask_ledger.json"):
+    items = json.loads(f.read_text(encoding="utf-8"))["items"]
+    assert [i["id"] for i in items] == ["a1", "a2", "a3"] and items[0]["words"] == "make the clock bigger", items
+    assert KEY not in f.read_text() and "a1B2" not in f.read_text() and "qqqq" not in f.read_text() and items[1]["words"].startswith("use [") , items
+assert (pc.home / "ask_ledger.json").read_text() == ledger, "the original is not touched"
+# a private key is more than one token: the ledger with one stays at home, as every other file
+w = World(); pc = w.m["pc"]; private(pc)
+put(pc.home / "ask_ledger.json", json.dumps({"items": [{"id": "a1", "words": "-----BEGIN RSA PRIVATE KEY-----"}]}))
+assert "home/ask_ledger.json" in w.side("pc").do("read")["left"]
+
 # ---- 25. #5260: every state file the tools write goes along (switch.py: ALLOW, PRIVATE_HOME, OWNER_WORD) or is listed here with why it stays (one line each, in its sorted place).
 # A new one that holds a guard mark or an `already told` mark belongs on the copy list: without it the other machine repeats the alarm or the work.
 # why a state file stays on its machine
@@ -578,8 +597,8 @@ STAYS = {      # one file per line, sorted: the merge step keeps both sides' add
     "presence.json": PLAY,
     "prestart_rules_log.jsonl": HISTORY,
     "privacy_cleanup_plan.json": OWNER_SCRIPTS,
-    "push_has_tool.json": MACHINE,
     "push_no_tool.json": MACHINE,
+    "push_state.json": MACHINE,
     "questions.json": CACHE,
     "queue.json": CACHE,
     "refresh_defer.json": MACHINE,
