@@ -110,6 +110,52 @@ const STUB = () => {
     ok(`#6026 ${mode}: initial prompt for ${full}`, said.includes('איזו תמונה מתאימה למילה?') &&
       (mode === 'read' ? said === full + ' איזו תמונה מתאימה למילה?' : !said.includes(full) && !said.includes(bare)), said);   /* #6112 read to him: the word exactly once, then the question */
   }
+  for (const kind of ['word', 'sentence']) {
+    for (const mode of ['alone', 'try', 'read']) {
+      const state = await p.evaluate(async ({ kind, mode }) => {
+        const O = window.OREN, T = window.TAL, word = kind === 'word';
+        const text = word ? 'צִפּוֹר' : 'הַצִּפּוֹר עָפָה';
+        const cls = word ? 'bigw' : 'sent';
+        const id = word ? 'read-wp' : 'read-sent';
+        O.hush();
+        O.save.set.rh = { m: mode };
+        T.S().rd.lvl = 3; // no delayed reading while testing the manual button
+        T.quiz({ id, title: 'x', bg: 'city', back: () => {}, n: 1, gen: () => ({
+          pr: `<div class="${cls}">${text}</div><div class="qq">אֵיזוֹ תְּמוּנָה מַתְאִימָה?</div>`,
+          opts: ['🐦', '🛏️', '🐱'], ans: 0, cls: 'picb', key: 'speaker-' + mode
+        }) });
+        const card = window.__quiz.wrap;
+        const button = () => card.querySelector('.' + cls + ' .rdb');
+        const visible = () => !!button()?.offsetParent;
+        const before = visible();
+        while (O.tapTooSoon()) await new Promise(resolve => setTimeout(resolve, 30));
+        card.querySelectorAll('.chs .chb')[1].click();
+        const after = visible();
+        let spoken = '';
+        if (after) {
+          const say = O.say;
+          try { O.say = line => { spoken = line; }; button().click(); }
+          finally { O.say = say; T.readStop(); }
+        }
+        return { before, after, spoken, text };
+      }, { kind, mode });
+      const before = kind === 'sentence' && mode !== 'alone';
+      const after = kind === 'sentence' || mode === 'alone';
+      ok(`#6207 ${kind}, ${mode}: speaker before and after a wrong answer`,
+        state.before === before && state.after === after && state.spoken === (after ? state.text : ''), JSON.stringify(state));
+    }
+  }
+  for (const mode of ['alone', 'try']) {
+    const line = await p.evaluate(mode => {
+      const O = window.OREN, T = window.TAL;
+      O.save.set.rh = { m: mode };
+      T.quiz({ id: 'story-0', title: 'x', bg: 'city', back: () => {}, n: 1, gen: () => ({
+        pr: '<div class="sent">מִי עָף?</div>', opts: ['ציפור', 'חתול'], ans: 0, key: 'story-answers-' + mode
+      }) });
+      return O.sayNow;
+    }, mode);
+    ok(`#6207 story, ${mode}: spoken answers start without a stray period`, line === 'ציפור, חתול', line);
+  }
   // #6105 every bank word, sentence and story question through the real quiz: the text to read is not said, the rest of the question is said whole
   const cut = await p.evaluate(() => {
     const O = window.OREN, T = window.TAL, R = window.READBANK2, ASK = 'איזו תמונה מתאימה למילה?', q0 = T.quiz;
