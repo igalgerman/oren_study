@@ -452,6 +452,7 @@ check(any("taskkill.exe" in c[0] for c in env.system.calls), "the Codex user's p
 (num, event, f), = env.stats
 check((num, event, f["harness"], f["model"], f["effort"], f["plan_week_before"], f["plan_week_after"], f["input"], f["output"], f["cache_read"])
       == (1, "worker_done", "codex", "some-model", "high", 12.0, 14.0, 400, 20, 100), f"usage, harness, model, effort and plan before/after: {f}")
+check(f["worker_elapsed_s"] >= 0, "successful Codex completions carry elapsed worker time")
 check(any("plan_week_before=12% plan_week_after=14%" in t for t in env.said), "the owner sees usage before and after")
 comment = next(c[-1] for c in env.gh if c[1:3] == ["issue", "comment"])
 check("plan" not in comment and "%" not in comment, f"no usage figure on GitHub: {comment}")

@@ -1,0 +1,9 @@
+{
+ "id": "1637",
+ "file": "../split/owner_archive_old_repo.py",
+ "status": "standing",
+ "kind": "owner-only",
+ "reason": "privacy",
+ "added": "2026-12-12T06:00:00Z",
+ "note": "point of no return (freeze + private), deletes no secret; never auto-run; #3366"
+}
