@@ -460,6 +460,11 @@ assert len(fk.rows) == total - _held
 done = {r["title_he"] for r in fk.rows.values() if r["status"] == "done"}
 for need in ("PRIVATE_NAMES", "כלל ענף", "מאגר המשחק", "מאגר הנתונים", "All repositories"): assert any(need in t for t in done), (need, done)
 assert all(len(r["steps_he"]) <= 3 for r in fk.rows.values())
+# ---- #6184: a card with `after` comes only when the other card is done (both name the same command) ----
+_lk, _sv = (T.make_key("infra", "o/i", s) for s in ("agy-lock-6184", "agy-server-6183"))
+assert fk.rows[_sv]["status"] == "open" and _lk not in fk.rows
+fk.rows[_sv]["status"] = "dropped"; T.seed(C, x); assert _lk not in fk.rows
+fk.rows[_sv]["status"] = "done"; T.seed(C, x); assert _lk in fk.rows
 # ---- #4544: the full read fails -> the seed pushes nothing (no empty 'have') and says failed ----
 _fe = T.fetch; _pushed = []; _pp = T.push
 T.fetch = lambda c, state="open": None; T.push = lambda c, it: _pushed.append(it) or True
