@@ -9,7 +9,7 @@ HERE = Path(__file__).resolve().parent; REPO = HERE.parent; SCRIPTS = HERE / "ow
 def load(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); return mod
-m = load("owner5623", SCRIPT)
+m = load("owner5623", SCRIPT); _registry = load("owner_registry", SCRIPTS / "_registry.py")
 FILES = (m.GUARD, m.GUARD_TEST); SETTINGS = ".claude/settings.json"
 real = {f: (REPO / f).read_text(encoding="utf-8") for f in FILES}
 tmp = Path(tempfile.mkdtemp(prefix="t5623-")); count = iter(range(99))
@@ -67,7 +67,10 @@ if fixed:   # what #5449 alone does: the edit step passes already, the `cat` for
 
 assert m.plan(patched)[0] == "done"
 assert m.plan({m.GUARD: patched[m.GUARD]})[1] is None
-entry = json.loads((SCRIPTS / "registry" / "5623.json").read_text(encoding="utf-8"))
+entry = next(
+    entry for entry in _registry.load(SCRIPTS / "registry")
+    if entry["id"] == "5623"
+)
 assert entry["kind"] == "owner-only" and entry["file"] == SCRIPT.name, entry
 if sys.argv[1:] == ["--guard-only"]:
     print("ok #5623 guard decisions and patch plan")
