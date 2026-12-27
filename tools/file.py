@@ -56,6 +56,7 @@ def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), c
     pr = P.get(project, reg); repo = pr["repo"] if kind == "pr" else P.issue_repo(project, reg)   # #5832
     lab = [l for l in dict.fromkeys([*pr.get("labels", []), *labels, *(["question"] if kind == "question" else [])]) if l not in drop]   # drop: standard labels the caller takes off (#4343)
     if kind == "issue":
+        if pr.get("kind") != "infra" and not {project, f"area:{project}"} & set(mission.with_tags(list(lab), title, paths, project)): lab.append(project)   # #5720: the project's label: it ranks at the project rung
         lab = with_defaults(lab, paths, labels)
         if not NL.is_task({"title": title, "labels": [l for l in lab if l != "ready-for-agent" or l in labels]}):      # #5344: not work: the one mark, never picked by a lane
             lab = [l for l in lab if l != "ready-for-agent"] + [NL.NOT_TASK]

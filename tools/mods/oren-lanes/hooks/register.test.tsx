@@ -12,7 +12,8 @@ const NOW = Date.parse('2026-11-26T13:00:00Z')   // 15:00 Israel
 const minAgo = (m: number) => new Date(NOW - m * 60e3).toISOString()
 const base = (over: Partial<PanelIn> = {}): PanelIn => ({
   now: NOW, open: [], closed: [], prs: [], wins: [], cloud: [], events: [], where: {}, gov: null, limits: [], questions: 0,
-  cfg: { local: 0, remote: 6, express: 2, maxCore: 3, goal: 99 }, ...over,
+  cfg: { local: 0, remote: 6, express: 2, maxCore: 3, goal: 99 },
+  ladder: (over.open ?? []).map(i => [i.number, 'high']), ...over,
 })
 const pr = (number: number, n: number, over: Partial<Pr> = {}): Pr => ({ number, headRefName: `lane/${n}`, createdAt: minAgo(10), mergeable: 'MERGEABLE', ...over })
 
@@ -269,7 +270,7 @@ test('#5327 while the factory is away the pane shows the other machine, and with
   for (const none of ['', '{torn', meta({ to: 'laptop' }), meta({ at: 0 })]) expect(awayOf(mark, none, NOW)!.down).toBe('No data from server yet.')
   expect(awayOf('{torn', '', NOW)!.to).toBe('another machine')
   const src = readFileSync(new URL('./register.tsx', import.meta.url), 'utf8')   // and every number of the pane is read from the fetched folder while away
-  for (const f of ['gh_cache', 'stats', 'governor', 'owner_q', 'pc', 'desks', 'progress_alarm', 'canary', 'control_health', 'remote_refused']) expect(src).not.toMatch('${RUNS}/' + f + '.json')
+  for (const f of ['gh_cache', 'stats', 'governor', 'owner_q', 'pc', 'desks', 'progress_alarm', 'canary', 'control_health', 'remote_refused', 'queue']) expect(src).not.toMatch('${RUNS}/' + f + '.json')
   expect(src).toMatch('const DIR = away ? `${RUNS}/away_view` : RUNS')
 })
 
@@ -329,17 +330,21 @@ test('#329 the panel reads GitHub only from the shared cache (.runs/gh_cache.jso
   expect(err).toMatch('GitHub cache 400 s old')
 })
 
-test('#437 UP NEXT shows the tier and sorts express, P0, tier, bug, P1..P3', () => {
-  const p = panel(base({ open: [
-    { number: 1, title: 'tier two P1', labels: L('ready-for-agent', 'P1', 'tier-2') },
-    { number: 2, title: 'plain P2', labels: L('ready-for-agent') },
-    { number: 3, title: 'urgent late tier', labels: L('ready-for-agent', 'P0', 'tier-2') },
-    { number: 4, title: 'bug P3', labels: L('ready-for-agent', 'bug', 'P3') },
-    { number: 5, title: 'express', labels: L('ready-for-agent', 'express', 'P3', 'tier-3') },
-  ] }))
-  expect(p.issues.next).toEqual([5, 3, 4, 2, 1])
-  expect(p.next.find(r => r.text.includes('#1 '))!.text).toMatch(/^P1 T2 #1 /)
-  expect(p.next.find(r => r.text.includes('#2 '))!.text).toMatch(/^P2 #2 /)
+test('#5720 UP NEXT follows the runner ladder, leaves out rung 5 and shows the rung words', () => {
+  const open = [
+    { number: 1, title: 'factory P1', labels: L('ready-for-agent', 'P1') },
+    { number: 2, title: 'factory P3', labels: L('ready-for-agent', 'P3') },
+    { number: 3, title: 'stopper', labels: L('ready-for-agent', 'P0', 'tier-2') },
+    { number: 4, title: 'game task', labels: L('ready-for-agent', 'area:game', 'P3') },
+    { number: 5, title: 'express', labels: L('ready-for-agent', 'express', 'P3') },
+  ]
+  const p = panel(base({ open, ladder: [[3, 'show stopper'], [5, 'owner order'], [4, 'project'], [1, 'high']] }))
+  expect(p.issues.next).toEqual([3, 5, 4, 1])
+  expect(p.next.map(r => r.text)).toEqual(['show stopper · #3 stopper', '⚡ owner order · #5 express', 'project · #4 game task', 'high · #1 factory P1'])
+  expect(p.starts.text).toBe('next start: #3')
+  const none = panel(base({ open, ladder: null }))
+  expect(none.issues.next).toEqual([])
+  expect(none.starts.text).toMatch('next start unknown')
 })
 
 test('#712 the panel shows the owner mode and the Mode button cycles normal -> fast -> save -> normal', () => {
