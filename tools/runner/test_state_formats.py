@@ -537,6 +537,7 @@ _other("write-only or only renamed, nobody reads it back", "freeze.recovered.jso
 GAP = {}         # #2566: every state file has a reader call; a new file with no isolated reader needs a small reader first, not a GAP entry
 GAP_MAX = 0
 
+_other("credential path matched against the PR file list, never a runner state file", "secrets.json")
 _other("another tool's file (skill_eval, game_health, owner_run, vapid_secrets) or a name in a comment: the runner and watchdog do not read it",
        "cases.json conclusions.json trial_conclusions.json trials.json state.json vapid_backup.json owner_run_state.json owner_run_alarm.json gate_refused.json .meta.json wait.json rename_backup.json presence.json")
 

@@ -31,7 +31,7 @@ pr = {"number": 2876, "title": "t", "labels": [{"name": "owner-merge"}], "isDraf
       "commits": [{"committedDate": "2030-01-01T00:00:00Z"}],
       "comments": [{"body": f"review head {H[:7]}\nTEST: T0\nVERDICT: PASS-NOTES", "createdAt": "2030-01-02T00:00:00Z", "author": {"login": "igalgerman"}}]}
 post = lambda p, sha, issues, title, verdict: "url"
-assert R.merge_ok_sweep([pr], post=post, issue_labels=lambda n: []) == [2876]
+assert R.merge_ok_sweep([pr], post=post, issue_labels=lambda n: [], first=lambda pr, labels: "") == [2876]
 pr["statusCheckRollup"] = [other, new_ok, run("bench", "CANCELLED", "2030-01-01T00:09:00Z")]
-assert R.merge_ok_sweep([pr], post=post, issue_labels=lambda n: []) == []
+assert R.merge_ok_sweep([pr], post=post, issue_labels=lambda n: [], first=lambda pr, labels: "") == []
 print("ok #2893 newest run per check")

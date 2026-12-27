@@ -86,7 +86,7 @@ assert done == [("k4", "retired: rerouted to the Opus approver (#3295)")], "a me
 import approver
 files = [{"path": "tools/runner/runner.py"}, {"path": "tools/runner/merge_ok.py"}, {"path": "tools/runner/owner_q.py"}]
 assert approver.approver_first(files, [], {}) == "merge-system" and not approver.needs_owner(files, [], {}), "runner.py / merge_ok.py / owner_q.py are the merge-system kind: the approver decides"
-assert approver.needs_owner([{"path": "tools/runner/budget.py"}], [], {}), "money stays the owner's"
+assert approver.needs_owner([{"path": "tools/runner/credit_cap.py"}], [], {}), "money stays the owner's"
 
 # ---- 5) a held head that got a FIX is released to its fix run ----
 (R.RUNS / "9").mkdir(parents=True, exist_ok=True)

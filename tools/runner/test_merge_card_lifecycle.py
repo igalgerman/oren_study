@@ -55,15 +55,16 @@ def pr_json(comments, head=H1, head_time="2030-01-01T10:00:00Z"):
     return {"number": 7, "headRefOid": head, "mergeable": "MERGEABLE", "commits": [{"committedDate": head_time}], "comments": comments}
 def cm(body, at): return {"body": body, "createdAt": at, "author": {"login": "igalgerman"}}
 def run_post(comments, head=H1):
-    iss = Issue(); sv = install(iss); gsv = (R.gh, M.pr_live)
+    iss = Issue(); sv = install(iss); gsv = (R.gh, M.pr_live, M.card_info)
     def fake(*a, **k):
         if a[:2] == ("pr", "checks"): return 0, json.dumps([{"name": "tests", "bucket": "pass"}])
         if a[:2] == ("pr", "view") and "title" in a: return 0, json.dumps({"title": "T"})
         if a[:2] == ("pr", "view"): return 0, json.dumps(pr_json(comments, head))
         return 1, ""
     R.gh = fake; M.pr_live = lambda pr, repo=None: ("OPEN", head)
+    M.card_info = lambda pr: ("ok", "paid limits", "")
     try: R.merge_ok_post_if_green(7, head, [5])
-    finally: R.gh, M.pr_live = gsv; restore(sv)
+    finally: R.gh, M.pr_live, M.card_info = gsv; restore(sv)
     return iss
 reset(); iss = run_post([cm("TEST: T0\nVERDICT: PASS-NOTES fine", "2030-01-01T11:00:00Z"), cm(FIXPC, "2030-01-01T12:00:00Z")])
 assert not iss.cs, "the head's latest verdict is the pre-check FIX: no card (the stale-FIX card of PR 3011)"
@@ -167,7 +168,7 @@ now = 2_000_000_000.0
 row = {"pr": 7, "n": 5, "sha": H1, "held": "tier-r", "untested": False, "since": now - 3 * 3600, "body": "Fixes #5", "title": "t", "verdict": "VERDICT: PASS", "p0": False, "auto": False}
 def gap(card_open, rejected, card=lambda r: "", escalate=lambda r: ""):
     alarms, st = [], {}
-    MG.tier_r_step([dict(row)], st, lambda k: (0, ""), lambda *a: alarms.append(a), now, card=card, gate=lambda r: "closed", rejected=rejected, card_open=card_open, escalate=escalate)
+    MG.tier_r_step([dict(row)], st, lambda k: (0, ""), lambda *a: alarms.append(a), now, card=card, gate=lambda r: "closed", rejected=rejected, card_open=card_open, escalate=escalate, first=lambda r: "")
     return alarms
 a = gap(lambda r: True, lambda r: False)
 assert len(a) == 1 and "on the owner's list" in a[0][2], a                           # card open: the alarm says so

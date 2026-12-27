@@ -1,5 +1,7 @@
 # Owner-only areas and the auto-merge rule (#2644)
 
+**Merge-card routing (#5806).** The runner uses explicit paid-limit and credential files, credential material, and the existing permission and privacy checks. A word like `budget` or `login` in a file name sends a held change to Opus for a content decision. A start failure, run-cap refusal, or missing verdict stays with the orchestrator. The held-card sweep reclassifies open cards using the current PR and linked issue labels.
+
 **Self-managed (owner, 23 Dec 2026, CLAUDE.md) wins over everything below.** He is asked only about money or paid limits, logins / keys / secrets, the kid's privacy, deletes that cannot be undone,
 settings and permissions. Merges of reviewed and tested changes, and wording of instruction files (independent Opus review, backup), are the agents'. The lists below describe what the merge code
 does TODAY: it still cards more (CLAUDE.md, rule files, loosened gates, stable release, hardware). #5487 changes the code; until then report a gate's refusal, never work round it.
@@ -29,7 +31,7 @@ as the moved kind `merge-system` (`approver.MERGE_SYSTEM`, `approver.moved_kinds
 game_runner_config.toml, guards.py and test_no_gh_bypass.py. The approver's rule (`KIND_RULES["merge-system"]`): REJECT with `OWNER-ONLY: yes` if the change adds a way to merge without a review PASS or its APPROVE,
 answers for the owner, changes who counts as the owner, or touches secrets, keys, logins, money or deletes.
 Still the owner's card (`approver.APPROVAL_PATHS`, `merge_rules.RULE_PATHS`, `KEEP_WORDS`): CLAUDE.md, `.claude/hooks`, `.claude/settings` and permissions, merge_rules.py, tester.py, trust.py (who counts as the owner),
-ghauth.py (the GitHub sign-in), the agent-power gates (every `*_gate.py`, pc_setting.py, owner_run.py), money / paid limits, secrets / keys / logins, irreversible deletes, workflows that touch secrets,
+ghauth.py (the GitHub sign-in), the agent-power gates (`script_gate.py`, `wording_gate.py`, `pc_setting.py`, `owner_run.py`), money / paid limits, secrets / keys / logins, irreversible deletes, workflows that touch secrets,
 permissions or the merge gate, `keep-owner`, and an unreadable file list.
 Approver carry (#4806): if the approver APPROVEs head H and a later head only merged main (`mechsync.only_main_moved`: the PR's own diff is the same), the APPROVE carries to the new head
 (`approver.carried_from`, `runner._approver_carried`). No new approver run starts and CI still runs on the new head. Each carry writes one `approver_carry` row in `review_log.jsonl`.

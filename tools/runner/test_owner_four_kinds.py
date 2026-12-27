@@ -17,10 +17,10 @@ def route(p, st="modified", pt=code, labels=()):
     return "approver:" + k if k else "none"
 
 # ---- KEPT: the four kinds go to the owner, one test each ----
-assert route("tools/runner/api_credit.py") == "owner"                       # money / paid limits
-assert route("tools/runner/paid_limits.py") == "owner" and route("tools/runner/billing.py") == "owner"
-assert route("tools/vapid_secrets.py") == "owner" and route("tools/runner/login_helper.py") == "owner"      # secrets / keys / logins
-assert route("tools/runner/some_token.py") == "owner"
+assert route("tools/runner/credit_cap.py") == "owner"                       # money / paid limits
+assert route("tools/runner/credit_pace.py") == "owner" and route("tools/runner/credit_review.py") == "owner"
+assert route("tools/vapid_secrets.py") == "owner" and route("tools/set-token.ps1") == "owner"      # secrets / keys / logins
+assert route("tools/runner/some_token.py") == "approver:sensitive-file-name"
 assert route("tools/x.py", "removed", None) == "owner"                      # an irreversible delete
 assert route("tools/runner/trust.py") == "owner" and route("tools/runner/ghauth.py") == "owner"      # who counts as the owner, the GitHub sign-in (logins)
 # #4806 (owner, 19 Dec 2026): the rest of the merge system goes to the Opus approver (kind merge-system), also a change that loosens a gate
@@ -73,7 +73,7 @@ for k in ("privacy", "working-rules", "stable-release", "hardware", "outward-sen
 
 # ---- the owner's list: only the kept kinds are cards ----
 rows = [{"number": n, "title": t, "files": F(p), "patches": {p: code}, "labels": []} for n, t, p in (
-    (1, "money", "tools/runner/api_credit.py"), (2, "privacy", "tools/playlog.py"), (3, "release", "tools/release_stable.py"), (4, "flow", "FLOW.md"),
+    (1, "money", "tools/runner/credit_cap.py"), (2, "privacy", "tools/playlog.py"), (3, "release", "tools/release_stable.py"), (4, "flow", "FLOW.md"),
     (5, "gate", "tools/runner/trust.py"), (6, "cutover", "tools/runner/three_repos.py"))]
 assert [r["number"] for r in OC.classify(rows) if r["owner"]] == [1, 5]
 
@@ -90,6 +90,7 @@ assert all("Opus approver" in d[1] for d in done)
 done.clear(); assert MO.retire_stale(open_qs, live, mark, carried={}) == []                   # without the hook nothing changes
 # approver_working: only a PR that is now approver-first AND whose approver is working (not rejected / stuck) gives its card up
 import json
+R.ISSUE_LABELS = lambda n: []
 gh_orig, first_orig, stuck_orig = R.gh, R.APPROVER_FIRST, R.approver_first_stuck
 R.gh = lambda *a, **k: (0, json.dumps({"body": "Fixes #5", "labels": []}))
 R.APPROVER_FIRST = lambda pr, labels: "privacy"

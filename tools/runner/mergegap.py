@@ -281,17 +281,21 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
                 if state.get(k, {}).get("ahead") != r["sha"]:
                     state[k] = {**state.get(k, {}), "ahead": r["sha"]}
                     alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#3049): PR #{r['pr']} ({kind}) has the Opus approver's approval for this head but the merge was refused: {line.strip()[:300]}")
-            elif kind and (st := stuck(r)) not in R.CARD_STUCK:
-                if st != "not started": continue                    # #3049: the Opus approver works on this head: no owner card, no alarm while it works
-                if state.get(k, {}).get("nshead") != r["sha"]:      # #3615: no card, but a head whose approver cannot be started is never a silent wait: ONE alarm per head (the start is retried every pass)
+            elif kind:
+                st = stuck(r)
+                if st in R.CARD_STUCK:
+                    card(r)
+                elif st in ("not started", "refused", "no answer") and state.get(k, {}).get("nshead") != r["sha"]:
                     state[k] = {**state.get(k, {}), "nshead": r["sha"]}
-                    alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#3615): PR #{r['pr']} ({kind}) head {r['sha'][:7]}: the Opus approver could not be started (retried each pass): {R.approver_not_started_why(r['pr'], r['sha'], [r['n']] if r.get('n') else []) or 'no reason recorded, see the runner log'}; no owner card is posted for a head it never decided.")
-                continue                    # #3049: one of the moved kinds: the Opus approver decides, no owner card and no 2 h alarm while it works (a card once it rejected / never started / never answered)
+                    why = {
+                        "not started": "#3615: the Opus approver could not be started (retried each pass)",
+                        "refused": "#4004: the Opus approver hit the run cap. This head is not retried. A new head can run after the cap is raised",
+                        "no answer": "#4672: the Opus approver left no verdict",
+                    }[st]
+                    alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG: PR #{r['pr']} ({kind}) head {r['sha'][:7]}: {why}. Who must act: the orchestrator.")
+                if st not in R.CARD_STUCK: continue
             else:
-                if kind and stuck(r) == "refused" and state.get(k, {}).get("lhead") != r["sha"]:     # #4004: ONE alarm per head: the run cap refused the approver; the owner card says why
-                    state[k] = {**state.get(k, {}), "lhead": r["sha"]}
-                    alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#4004): PR #{r['pr']} ({kind}) head {r['sha'][:7]}: the run cap refused the Opus approver start; an owner card says why. A refused head is not retried: the way out is a new head (a push after the cap is raised for the issue) or approving by hand. Who must act: the orchestrator.")
-                card({**r, "why": R.APPROVER_WHY_HE["refused"]} if kind and stuck(r) == "refused" else r)      # #4242: the card says the run cap refused the approver (no `why` = the area of the files)
+                card(r)
         except Exception as e:
             if state.get(k, {}).get("chead") != r["sha"]:         # #2855: the card could not be made: ONE alarm per head
                 state[k] = {**state.get(k, {}), "chead": r["sha"]}
@@ -384,11 +388,18 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", 
             continue
         if code and owner_refusal(line):                                         # #2855: only the owner's merge-OK is missing: the Tier R path, no alarm
             tier_r_step([{**r, "held": "tier-r"}], state, merge, alarm, now, card, gate)
-        elif code and R.MODEL_GATE_REFUSAL in line and not told.get("mgask") == r["sha"]:     # #4004: PASS on this head, no approver run: start it now (once per head); a cap refusal gets the owner card
-            state[k] = {**told, "mgask": r["sha"]}
+        elif code and R.MODEL_GATE_REFUSAL in line and told.get("mgask") != r["sha"]:
             try:
-                if R.approver_first_stuck(r["pr"], r["sha"], R.pr_issues(r["body"]), {"labels": [{"name": x} for x in r.get("labels", ())], "title": r.get("title") or ""}) in R.CARD_STUCK: card(r)
-            except Exception as e: alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#4004): PR #{r['pr']}: the approver start / owner card failed: {str(e)[:200]}")
+                st = R.approver_first_stuck(r["pr"], r["sha"], R.pr_issues(r["body"]),
+                                            {"labels": [{"name": x} for x in r.get("labels", ())], "title": r.get("title") or ""})
+                if st != "not started":
+                    state[k] = {**told, "mgask": r["sha"]}
+                if st in R.CARD_STUCK:
+                    card(r)
+                elif st in ("not started", "refused") and told.get("nshead") != r["sha"]:
+                    state[k] = {**state.get(k, told), "nshead": r["sha"]}
+                    alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG: PR #{r['pr']} waits for the Opus approver ({st}). Who must act: the orchestrator.")
+            except Exception as e: alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#4004): PR #{r['pr']}: the approver check failed: {str(e)[:200]}")
         elif code: refused[k] = line; name(f"the merge guard / GitHub refused it: {line.strip()[:300]}")
     _write_snapshot(path, now, snapshot(prs, issue_labels, refused, {k: v.get("notnow") or v["declined"] for k, v in state.items() if isinstance(v, dict) and (v.get("notnow") or v.get("declined"))}, state))              # #3448 (after the pass: a refusal of this tick is in it)
     try:

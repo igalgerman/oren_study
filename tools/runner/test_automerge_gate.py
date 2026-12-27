@@ -40,8 +40,11 @@ approved[0] = True; R.model_gate_wait(1, H1, d, [9])                # the approv
 assert R.model_gate_cleared(1, H1, [9]) and R.merged_by_kind(1, H1, [9]) in ("approver", "owner", "auto")
 approved[0] = False
 R._approver_code = lambda pr, head, issues: ""                      # an owner-only reason: the approver may not decide -> the owner card, held as an owner wait
+files_before_gate = R._approver_files_read
+R._approver_files_read = lambda *a, **k: ([{"path": "tools/runner/credit_cap.py"}], {}, "ok")
 try: R.model_gate_wait(1, H2, d, [9]); raise SystemExit("owner-only must wait")
 except R.MergeOkWaiting as e: assert not e.model and len(posts) == 1
+R._approver_files_read = files_before_gate
 # the held wait is released by the review log or the approval, never posts a card for the approver wait
 R.MERGE_OK = lambda *a: "closed"
 R.BEHIND_BY = lambda pr, sha: 0                                      # #3830: a held head is not behind main here (the release on a main move: test_approver_main_sync.py)
@@ -77,7 +80,7 @@ start(41, H1, 1, logged=False)                                      # the start 
 assert R.APPROVER_STUCK(41, H1, [41]) == "" and held(41, H1) is True
 start(41, H1, R.APPROVER_START_MIN + 1, logged=False)               # ... but after APPROVER_START_MIN: not held forever
 assert R.APPROVER_STUCK(41, H1, [41]) == "not started" and held(41, H1) is False
-e, p = card(41, H1); assert not e.model and p[0][1] == R.APPROVER_WHY_HE["not started"], p
+e, p = card(41, H1); assert e.model and p == [], p
 start(42, H1, R.APPROVER_ANSWER_MIN + 1)                            # started, silent too long
 assert R.APPROVER_STUCK(42, H1, [42]) == "no answer" and held(42, H1) is False
 comments[:] = [{"body": f"approver PR #43 head {H1} APPROVE fedcba9876543210"}]
@@ -99,7 +102,7 @@ assert R.tier_r_path("tools/runner/slack_bridge.py") and not R.tier_r_path("oren
 doc = (Path(__file__).resolve().parents[2] / "docs/agents/owner-only-areas.md").read_text(encoding="utf-8")
 for w in ("CLAUDE.md", "secrets", "money", "privacy", "force push", "stable release", "hardware", "outward sends", "three-repos"): assert w in doc, w
 import merge_rules
-for files, he in ((F("CLAUDE.md"), "חוקי"), (F("tools/kid_api_credit.py"), "סודות")):      # #3295: the kept kinds still name themselves
+for files, he in ((F("CLAUDE.md"), "חוקי"), (F("tools/runner/credit_cap.py"), "סודות")):      # #3295: the kept kinds still name themselves
     got = A.plain_he(merge_rules.owner_reason(files)); assert he in got, (files, got)
 for files in (F("tools/kid_name_x.py"), F("tools/release_stable.py"), F("tools/hardware/a.py"), F("tools/runner/owner_push.py"), F("tools/runner/three_repos.py")):      # #3295: moved to the approver
     assert merge_rules.owner_reason(files) == "" and merge_rules.approver_first_refusal(files), files

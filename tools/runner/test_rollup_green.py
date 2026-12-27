@@ -25,9 +25,9 @@ pr = {"number": 2776, "title": "t", "labels": [{"name": "owner-merge"}], "isDraf
       "comments": [{"body": f"review head {H[:7]}\nTEST: T0\nVERDICT: PASS", "createdAt": "2030-01-02T00:00:00Z", "author": {"login": "igalgerman"}}]}
 asked = []
 post = lambda p, sha, issues, title, verdict: asked.append(p) or "url"
-assert R.merge_ok_sweep([pr], post=post, issue_labels=lambda n: []) == [2776], asked
+assert R.merge_ok_sweep([pr], post=post, issue_labels=lambda n: [], first=lambda pr, labels: "") == [2776], asked
 pr["statusCheckRollup"] = [{"conclusion": "SUCCESS"}, {**ok_st, "state": "PENDING"}]
-assert R.merge_ok_sweep([pr], post=post, issue_labels=lambda n: []) == []
+assert R.merge_ok_sweep([pr], post=post, issue_labels=lambda n: [], first=lambda pr, labels: "") == []
 
 # no new copy of the old expression
 OLD = re.compile(r'\(\s*\w+\.get\("conclusion"\)\s+or\s+\w+\.get\("status"\)\s*\)\s+(not\s+)?in\s*\(\s*"SUCCESS"')

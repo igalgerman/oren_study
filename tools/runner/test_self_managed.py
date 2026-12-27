@@ -45,7 +45,7 @@ OA.self_managed = lambda home=None: True
 assert A.needs_owner(gone) == "" and MR.owner_reason(gone) == ""
 assert A.approver_first(gone) == "reversible-delete" and MR.approver_first_refusal(gone), "the approver must approve the exact head"
 assert "git" in A.KIND_RULES["reversible-delete"]
-assert "secrets" in A.needs_owner([{"path": "tools/runner/secret_store.py", "status": "removed"}]), "a secret-named file stays the owner's"
+assert "secrets" in A.needs_owner([{"path": "tools/vapid_secrets.py", "status": "removed"}]), "an explicitly protected credential file stays the owner's"
 assert A.needs_owner([{"path": ".claude/hooks/x.py", "status": "removed"}]), "hooks stay the owner's"
 
 # 3b. instruction-file wording (PR 5480 and the #5488 PR): the approver's own kind while on, the owner's while off

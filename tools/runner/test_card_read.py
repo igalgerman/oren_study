@@ -52,7 +52,7 @@ reads = []
 def reader(seq):
     def f(pr, log=None):
         reads.append(pr); s = seq[min(len(reads) - 1, len(seq) - 1)]
-        return ([{"path": "tools/runner/x.py"}], {}, "ok") if s == "ok" else (None, {}, s)
+        return ([{"path": "tools/runner/credit_cap.py"}], {}, "ok") if s == "ok" else (None, {}, s)
     return f
 lab = lambda *a, **k: (0, json.dumps({"labels": []}))
 _gh = R.gh; R.gh = lab
@@ -80,7 +80,7 @@ try:
 finally: R.gh = _gh
 print("ok #4242 ensure_item: failed read posts nothing, then one card, or one alarm")
 
-# ---- a card posted because the run cap refused the approver says that (through mergegap.tier_r_step) ----
+# ---- a run-cap refusal stays with the orchestrator ----
 now = 2_000_000_000.0
 row = {"pr": 7, "n": 5, "sha": H, "held": "tier-r", "untested": False, "since": now - 600, "body": "Fixes #5", "title": "t", "verdict": "VERDICT: PASS", "p0": False, "auto": False}
 def step(stuck):
@@ -89,7 +89,7 @@ def step(stuck):
                    rejected=lambda r: False, card_open=lambda r: True, escalate=lambda r: "", first=lambda r: "slack-notify", stuck=lambda r: stuck, approved=lambda r: False)
     return cards
 c = step("refused")
-assert len(c) == 1 and c[0].get("why") == R.APPROVER_WHY_HE["refused"], c            # the card names the run cap
+assert c == [], c
 cap = []; _ei = M.ensure_item
 M.ensure_item = lambda *a, **k: cap.append(k.get("why")) or "url"
 _rec, _iss = M.recorded, R.pr_issues
@@ -99,7 +99,7 @@ try:
     MG._default_card(dict(row))
 finally: M.ensure_item, M.recorded = _ei, _rec
 assert cap == [R.APPROVER_WHY_HE["refused"], None], cap                              # the default card passes the reason on (none = the area)
-print("ok #4242 run-cap reason reaches the card")
+print("ok #5806 a run-cap refusal posts no card")
 
 # ---- #4242 fix round: the alarm counts as told only when it reached someone; a read that works clears the count; an unreadable approver-first kind waits ----
 import alerts

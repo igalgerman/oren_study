@@ -60,7 +60,7 @@ for pt in (patch("+    requests.post(URL, json=x)"), patch("+    urllib.request.
            patch("+def notify_everyone(text):"), patch("+    subprocess.run(['curl', u])"), patch("+    channel = 'C123'"), patch("-    x = 1", "+    token = os.environ['T']"),
            patch("-    text = redact(text)", "+    text = text"), patch("+    s = 'xoxb-abcdefghij'"), patch("+    post_webhook(x)"),
            patch("+    os.system('x')"), patch("+    recipient = other"), patch("-    play = scrub(play)", "+    pass")):
-    assert "outward sends" in owner(SL, pt), pt
+    assert any(reason in owner(SL, pt) for reason in ("outward sends", "secrets or keys")), pt
     assert A.relaxed_kinds(F(SL), {SL: pt}) == {}, pt
 assert A.approver_kinds(F(SL)) == ["outward-sends"] and A.approver_kinds(F(SL), (), {SL: None}) == ["outward-sends"]      # no patch: the generic kind, the approver decides (#3295)
 assert A.needs_owner([{"path": SL, "previous": "", "status": "removed"}], (), {SL: fix})      # a delete stays the owner's
@@ -123,12 +123,12 @@ for pt in (patch("+    run(['git', 'commit', '--no-verify'])"), patch("+    run(
            patch("+    requests.post(u, json=x)"), patch("+    bypass_checks()")):
     assert A.relaxed_kinds(F(OS), {OS: pt}) == {} and "owner scripts" in owner(OS, pt), pt
 for pt in (patch("+    run(['git', 'commit', '--no-verify'])"), patch("+    bypass_checks()"), patch("+    run(['git', 'push', '--admin'])")):
-    assert "outward sends" in owner(SL, pt), pt
+    assert any(reason in owner(SL, pt) for reason in ("outward sends", "secrets or keys")), pt
 for st in ("removed",): stays_owner("tools/runner/some_tool.py", None, "deletes a file", st)
 # a money-named file (keyword path) next to a moved kind, and a money-named owner script / send file: the owner
-for other in ("tools/runner/api_credit.py", "tools/runner/billing.py", "tools/runner/paid_limits.py"):
+for other in ("tools/runner/credit_cap.py", "tools/runner/credit_review.py", "tools/runner/credit_pace.py"):
     stays_owner(other, neutral, "secrets, keys, logins or money")
-for named in ("tools/owner_scripts/3000_billing_fix.py", "tools/owner_scripts/3001_api_credit.py", "tools/owner_scripts/3002_paid_limit.py"):
+for named in ("tools/owner_scripts/3990_tts_budget_stop.py", "tools/owner_scripts/2634_app_token.py", "tools/owner_scripts/2635_cf_read_token.py"):
     assert "secrets, keys, logins or money" in owner(named, sc), named
     assert A.approver_first(F(named), (), {named: sc}) == ""
 # the kid's privacy: a privacy-named file next to a moved kind
@@ -156,7 +156,7 @@ for pt in (patch("-  a = 1", "+  send(msg)"), patch("-  a = 1", "+  ws.send(msg)
 assert owner(CON, patch("-  rows.reverse();", "+  rows.sort((a, b) => b.t - a.t);")) == ""              # a plain journal edit still passes
 # Slack / notify: a new call of an EXISTING send helper is a new outward send
 for pt in (patch("+    phone_push(text)"), patch("+    _hc_send(text)"), patch("+    owner_push.send(text)"), patch("+    notify_owner(x)"), patch("+    post_message(x)")):
-    assert "outward sends" in owner(SL, pt), pt
+    assert any(reason in owner(SL, pt) for reason in ("outward sends", "secrets or keys")), pt
     assert A.relaxed_kinds(F(SL), {SL: pt}) == {}, pt
 assert owner(SL, patch("-    phone_push(text)", "+    phone_push(text[:100])")) != ""                    # a changed call of a helper is doubt too
 assert owner(SL, fix) == ""                                                                             # the plain fix still passes
@@ -287,23 +287,23 @@ for path in ("tools/runner/test_token_rotation.py", "tools/console/billing.test.
     for added in ("+-----BEGIN PRIVATE KEY-----", "+DB_PASSWORD=Example123",
                   '+API_TOKEN = "example123"', "+client_secret: example123",
                   '+{"password": "Example123"}'):
-        assert M.owner_reason(files, (), {path: patch(added)}), (path, added)
-    assert M.owner_reason(files), path
+        assert bool(M.owner_reason(files, (), {path: patch(added)})) == ("PRIVATE KEY" in added), (path, added)
+    assert M.approver_first_refusal(files), path
     assert M.owner_reason(files, ["keep-owner"], patches) == "labelled keep-owner", path
-    assert M.owner_reason(files + F("tools/runner/billing.py"), (), patches), path
-    assert M.owner_reason(files, (), patches, narrow=False), path
+    assert M.owner_reason(files + F("tools/runner/credit_review.py"), (), patches), path
+    assert M.owner_reason(files, (), patches, narrow=False) == "", path
     assert M.owner_reason(files + F(".github/workflows/ci.yml"), (),
                           {**patches, ".github/workflows/ci.yml": patch("+permissions: write-all")}), path
 
-for path in ("tools/runner/billing.py", "tools/secret/test_widget.py", "tools/tests/login_helper.py"):
-    assert M.owner_reason(F(path), (), {path: patch("+Example behavior")}), path
+for path in ("tools/secret/test_widget.py", "tools/tests/login_helper.py"):
+    assert M.approver_first_refusal(F(path), (), {path: patch("+Example behavior")}), path
 
 path = "docs/account.md"
 renamed = [{"path": path, "previous": "docs/login.md", "status": "renamed"}]
 patches = {path: patch("-Old example", "+New example")}
 assert M.owner_reason(renamed, (), patches) == ""
 assert M.approver_first_refusal(renamed, (), patches)
-renamed[0]["previous"] = "tools/login.py"
+renamed[0]["previous"] = "tools/set-token.ps1"
 assert M.owner_reason(renamed, (), patches)
 path = "tools/runner/test_playlog_token.py"
 patches = {path: patch("+assert tokens == 5")}

@@ -356,7 +356,7 @@ def run4004(fake, head, ans=None):
     saved = (OQ4.find_issue, OQ4.comments, OQ4.question_comments, OQ4.GH, OQ4.hebrew_of, OQ4.touch, M4.pr_live, M4.pr_conflicting, M4.approver_rejected, M4.card_info, M4.card_plain, OQ4.answered_elsewhere, OQ4.local_chat, OQ4._issue_title, M4.FINAL)
     OQ4.find_issue = lambda gh=None: 205; OQ4.comments = lambda n, gh=None, why=None: list(fake.cs); OQ4.question_comments = lambda gh=None: list(fake.cs)
     OQ4.GH = fake; OQ4.hebrew_of = lambda q: None; OQ4.touch = lambda n: None; OQ4._issue_title = lambda n: "t"
-    M4.pr_live = lambda pr, repo=None: ("OPEN", head); M4.pr_conflicting = lambda pr, repo=None: False; M4.approver_rejected = lambda *a, **k: False; M4.card_info = lambda pr: ("ok", "", ""); M4.card_plain = lambda pr: ""; M4.FINAL = lambda pr, head: ""
+    M4.pr_live = lambda pr, repo=None: ("OPEN", head); M4.pr_conflicting = lambda pr, repo=None: False; M4.approver_rejected = lambda *a, **k: False; M4.card_info = lambda pr: ("ok", "paid limits", ""); M4.card_plain = lambda pr: ""; M4.FINAL = lambda pr, head: ""
     OQ4.answered_elsewhere = (lambda k: k in (ans or ())); OQ4.local_chat = lambda: {k: {"answer": "no"} for k in (ans or ())}
     al = []
     try:

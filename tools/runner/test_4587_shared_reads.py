@@ -60,7 +60,8 @@ def gh(*a, **kw):
     calls.append(a)
     if a[:2] == ("pr", "view"): return 0, json.dumps({"state": "OPEN", "headRefOid": "a" * 40, "body": "Fixes #9", "labels": [{"name": "x"}]})
     return 0, "[]"
-R.gh = gh; R.APPROVER_FIRST = lambda pr, labels: True; R.approver_first_stuck = lambda pr, head, issues: "working"
+R.ISSUE_LABELS = lambda n: []
+R.gh = gh; R.APPROVER_FIRST = lambda pr, labels: True; R.approver_first_stuck = lambda pr, head, issues: "rejected"
 got = M.pr_live(7); assert got == ("OPEN", "a" * 40) and [c[4] for c in calls] == ["state,headRefOid"], ("outside a pass: the read is the old one", got, calls)
 calls.clear()
 with M.pass_reads():
@@ -83,7 +84,7 @@ with M.pass_reads():
     assert M.approver_working(7, "a" * 40, [9], repo="o/infra") is False, "the INFRA card must not read the GAME PR's labels"
     assert M.approver_working(7, "a" * 40, [9], repo="o/game") is True, "the GAME card reads its own PR"
 assert not calls, ("no `gh pr view` inside the pass when both cards were read", calls)
-R.run = orig_run0; R.approver_first_stuck = lambda pr, head, issues: "working"; R.APPROVER_FIRST = lambda pr, labels: True
+R.run = orig_run0; R.approver_first_stuck = lambda pr, head, issues: "rejected"; R.APPROVER_FIRST = lambda pr, labels: True
 # end to end: the card names its repo (REST read in pr_live); 3 open merge-OK cards -> 3 reads, not 6
 rest = []
 def fake_run(cmd, *a, **k):

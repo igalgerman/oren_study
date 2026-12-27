@@ -1114,7 +1114,7 @@ def _slow_ci(labels, exempt=True):
 res, calls, _ = _slow_ci([])
 assert res == (0, "merged PR #251") and ("pr", "merge", "251", "--auto", "--squash", "--match-head-commit", "a" * 40) in [c[:7] for c in calls], (res, calls)
 assert not any(c[0] == "refused" for c in calls), calls
-res, calls, posted = _slow_ci(["owner-merge"])
+res, calls, posted = _slow_ci(["keep-owner"])
 assert isinstance(res, RN.MergeOkWaiting) and not res.unreadable and posted == [251], (res, calls)
 assert any(c[:2] == ("pr", "merge") and "--disable-auto" in c for c in calls), "#2972: a Tier R PR waits for the merge-OK: an armed auto-merge is taken off first (it is still not refused, rc 7)"
 res, calls, posted = _slow_ci(["owner-merge"], exempt=False)                          # control: the merge-OK read is refused...

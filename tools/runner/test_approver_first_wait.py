@@ -37,16 +37,16 @@ try: R.merge_ok_wait(7, H1); raise SystemExit("must wait")
 except R.MergeOkWaiting as e: assert e.model and not e.unreadable and "approver" in str(e) and "slack-notify" in str(e), e
 assert asked == [7] and posted == [], (asked, posted)
 # the approver rejected / never started / never answered: ONE owner card with that reason
-for why in ("rejected", "no answer"):
-    posted.clear(); stuck[0] = why
-    try: R.merge_ok_wait(7, H1); raise SystemExit("must wait")
-    except R.MergeOkWaiting as e: assert not e.model, e
-    assert posted == [(7, R.APPROVER_WHY_HE[why])], (why, posted)
-# #3615: 'not started' is never a card: the approver is started again and the PR waits for it
-posted.clear(); stuck[0] = "not started"
+posted.clear(); stuck[0] = "rejected"
 try: R.merge_ok_wait(7, H1); raise SystemExit("must wait")
-except R.MergeOkWaiting as e: assert e.model, e
-assert posted == [], posted
+except R.MergeOkWaiting as e: assert not e.model, e
+assert posted == [(7, R.APPROVER_WHY_HE["rejected"])], posted
+# #3615: 'not started' is never a card: the approver is started again and the PR waits for it
+for state in ("not started", "no answer", "refused"):
+    posted.clear(); stuck[0] = state
+    try: R.merge_ok_wait(7, H1); raise SystemExit("must wait")
+    except R.MergeOkWaiting as e: assert e.model, e
+    assert posted == [], posted
 # an ordinary Tier R PR (no moved kind): the owner card at once, as before
 posted.clear(); stuck[0] = ""; R.APPROVER_FIRST = lambda pr, labels, log=None: ""
 R._approver_mark(7, H1, [5]).unlink(missing_ok=True); ask_writes[0] = False   # #2991: with an approver run of ours live for the head, main waits for it (no card yet); here none runs
@@ -105,7 +105,7 @@ assert R.approver_first_stuck(1690, H7, [5]) == "not started" and mk.exists()   
 assert R.approver_first_stuck(1690, H7, [5], {"labels": [], "title": ""}) == "not started" and not mk.exists()   # the asking caller clears it
 R.APPROVER_STUCK = real_stuck
 # the approver PASSED this head: the sweep's no-approver-card rule no longer holds it (stuck == '' with APPROVER_OK is the merge path; a card only for rejected / silent)
-assert "not started" not in R.CARD_STUCK and set(R.CARD_STUCK) == {"rejected", "no answer", "refused", "approved after his no"}      # #5685: the last one
+assert "not started" not in R.CARD_STUCK and set(R.CARD_STUCK) == {"rejected", "approved after his no"}      # #5685: the last one
 # a PR stacked on another open PR gets no card
 cards.clear(); sp = sweep_pr(H1); sp["baseRefName"] = "lane/9"
 assert R.merge_ok_sweep([sp], post=post, issue_labels=nolab, first=lambda pr, labels: "") == [] and cards == []
@@ -162,12 +162,12 @@ remote.start = lambda *a, **k: starts_res[0]
 D = {"labels": [], "title": "t"}
 assert R._approver_ask(1690, H8, [5], D) is False
 assert R._approver_code(1690, H8, [5]) == "", "a refused start must leave no marker that counts as a working approver"
-assert R.approver_first_stuck(1690, H8, [5]) in R.CARD_STUCK, "refused by the cap: an owner card, never a silent wait"
+assert R.approver_first_stuck(1690, H8, [5]) not in R.CARD_STUCK, "refused by the cap: the orchestrator handles it"
 assert R.approver_first_stuck(1690, H8, [5], D) == "refused", "asking again does not start (or log) a second time for the head"
 assert "refused" in R.APPROVER_WHY_HE and R.approver_why(1690, H8, [5], "refused")
-# the sweep posts the card that says why
+# the sweep leaves the cap refusal with the orchestrator
 cards.clear()
-assert R.merge_ok_sweep([sweep_pr(H8)], post=post, issue_labels=nolab, first=lambda pr, labels: "slack-notify") == [1690] and cards == [1690], cards
+assert R.merge_ok_sweep([sweep_pr(H8)], post=post, issue_labels=nolab, first=lambda pr, labels: "slack-notify") == [] and cards == [], cards
 # a failed start that is NOT the cap (hc error): no marker either, retried next pass, never a card
 H9 = "9" * 40
 starts_res[0] = {"ok": False, "error": "hc run exit 1"}
@@ -181,4 +181,4 @@ for _ in range(3):
     G.tier_r_step(rows, st, lambda k: (1, "x"), lambda *a: alarms.append(a), 10**9, card=lambda r: None, gate=lambda r: "closed", first=lambda r: "slack-notify",
                   stuck=lambda r: "refused", rejected=lambda r: False, card_open=lambda r: True, escalate=lambda r: None)
 assert len([a for a in alarms if "refused" in a[2] or "cap" in a[2]]) == 1, alarms
-print("ok #4004 refused approver start: no marker, owner card with the reason, one alarm")
+print("ok #4004 refused approver start: no marker, no owner card, one alarm")

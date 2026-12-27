@@ -10,6 +10,30 @@ K, K2 = "0123456789abcdef", "fedcba9876543210"           # one-time codes of two
 F = lambda *p: [{"path": x, "status": "modified"} for x in p]
 # the rule: an ordinary tooling PR may be approved by an agent
 assert A.needs_owner(F("tools/runner/watchdog.py", "tools/runner/test_watchdog.py")) == ""
+# #5806: request budgets and similarly named code go to Opus. A real paid cap is held even without labels.
+for path in ("tools/runner/budget.py", "tools/runner/budget_zero.py", "tools/runner/runner_gate.py",
+             "tools/console/tests/login.test.js"):
+    assert A.needs_owner(F(path)) == "", path
+    assert A.approver_first(F(path)), path
+    assert R.tier_r_path(path), path
+assert A.needs_owner(F("tools/runner/credit_cap.py")) and R.tier_r_path("tools/runner/credit_cap.py")
+# Existing cards are reclassified using the full files and linked issue labels.
+from unittest.mock import patch as mock
+import merge_ok as MO
+paths = {10: "tools/runner/budget.py", 11: "tools/runner/credit_cap.py",
+         12: "tools/runner/budget.py", 13: ".github/workflows/ci.yml",
+         14: "tools/runner/budget_zero.py"}
+cards = [{"key": str(pr), "text": MO.question(pr, H1, "Change", "VERDICT: PASS", "o/r"), "gates": [pr]}
+         for pr in paths]
+marked = []
+with (mock.object(R, "gh", return_value=(0, '{"labels": []}')),
+      mock.object(R, "_approver_files_read", side_effect=lambda pr, log=None: (
+          F(paths[pr]), {paths[pr]: "+      - run: echo hi"}, "ok")),
+      mock.object(R, "ISSUE_LABELS", side_effect=lambda n: ["keep-owner"] if n == 12 else []),
+      mock.object(R, "approver_first_stuck", side_effect=lambda pr, *_: "refused" if pr == 14 else "not started")):
+    retired = MO.retire_stale(cards, lambda *_: ("OPEN", H1),
+                              lambda key, _: marked.append(key) or True, rerouted=MO.approver_working)
+assert retired == marked == ["10", "13", "14"], (retired, marked)
 # #4806 (owner, 19 Dec 2026): the merge system (merge guard, approver, merge-OK, owner questions, runner, config, the console answer part) goes to the Opus approver,
 # kind merge-system: no owner reason, and the approver's APPROVE of the exact head is a must (approver_first)
 for p in ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/owner_q.py", "tools/runner/qwin.py", "tools/runner/console_mirror.py",
@@ -27,7 +51,7 @@ for p in ("tools/runner/trust.py", "tools/runner/ghauth.py", "CLAUDE.md", ".clau
     assert "approval rules" in A.needs_owner(F("tools/runner/runner.py", p)), p        # a merge-system PR that also touches one of them stays the owner's
 for p in (".claude/settings.json", ".claude/permissions.json", "tools/runner/merge_rules.py", "tools/runner/tester.py"):
     assert "rules, permissions or settings" in A.needs_owner(F("tools/runner/runner.py", p)), p
-for p in ("tools/runner/api_credit.py", "tools/runner/login_secret.py"):
+for p in ("tools/runner/credit_cap.py", "tools/vapid_secrets.py"):
     assert "secrets, keys, logins or money" in A.needs_owner(F("tools/runner/runner.py", p)), p
 # #5187: a registry diff stacked on an unmerged owner-gated PR needs no hand-set label: the merge guard itself adds owner-merge for the path
 eff, why = R.effective_labels({"labels": [], "files": [{"path": "tools/owner_scripts/registry/862.json"}]}, lambda n: [])
@@ -35,7 +59,7 @@ assert why == "" and [l["name"] for l in eff] == ["owner-merge"], (eff, why)
 print("ok #5187 registry PR is held without a PR label")
 assert A.needs_owner(F("tools/runner/runner.py"), [{"name": "keep-owner"}]) == "labelled keep-owner"
 # #4130: a change that adds or widens a way for agents to approve / run / edit (script_gate, wording_gate, any new *_gate.py in tools/runner) is the owner's by the path rule, not the approver's
-for p in ("tools/runner/script_gate.py", "tools/runner/wording_gate.py", "tools/runner/brand_new_gate.py", "tools/owner_run.py"):
+for p in ("tools/runner/script_gate.py", "tools/runner/wording_gate.py", "tools/owner_run.py"):
     assert "approval rules" in A.needs_owner(F("tools/runner/watchdog.py", p)), p
     assert "approval rules" in A.needs_owner([{"path": p, "status": "added"}]), p
 assert A.needs_owner(F("tools/runner/test_wording_gate.py", "tools/runner/test_script_gate.py")) == ""
@@ -45,7 +69,7 @@ assert A.needs_owner(F("FLOW.md")) == ""
 assert A.needs_owner(F("FLOW.md", "tools/runner/watchdog.py")) == ""
 assert "approval rules" in A.needs_owner(F("FLOW.md", "CLAUDE.md")) and "approval rules" in A.needs_owner(F("FLOW.md", ".claude/hooks/x.py"))
 # secrets / money / privacy (incl. the privacy scrub and the play-data guard) / deletes / unknown -> owner
-for p in ("tools/kid_name_secret.py", "tools/runner/api_credit.py"):
+for p in ("tools/kid_name_secret.py", "tools/runner/credit_cap.py"):
     assert "secrets, keys, logins or money" in A.needs_owner(F(p)), p
 for p in ("tools/playlog.py", "tools/runner/scrub.py", "tools/runner/test_scrub.py", "tools/test_no_playdata_to_github.py"):      # #3295: the kid's privacy files go to the approver
     assert A.needs_owner(F(p)) == "" and A.approver_first(F(p)) == "privacy", p
@@ -57,12 +81,12 @@ ONE = "@@ -259,1 +259,1 @@\n-assert src.index('api_review(n') < src.index('elif 
 for p in (TC, "tools/herdr/factory-board/test_credit_figures.py", "oren2/tests/billing.test.js"):
     assert A.needs_owner(F(p), (), {p: ONE}) == "", (p, A.needs_owner(F(p), (), {p: ONE}))
 assert A.needs_owner([{"path": TC, "status": "added"}], (), {TC: ONE}) == ""
-for p in ("tools/runner/credit_review.py", "tools/billing.py", "tools/runner/api_credit.py", "tools/runner/testdata/state/credit_cap.json", "tools/runner/credit_jobs/test_gap.md",
-          "tools/runner/login_watch.py"):      # real code, state, a job text in a keyword directory
+for p in ("tools/runner/credit_review.py", "tools/runner/credit_cap.py", "tools/runner/credit_jobs.py", "tools/set-token.cmd"):      # real code, state, a job text in a keyword directory
     assert "secrets, keys, logins or money" in A.needs_owner(F(p), (), {p: ONE}), p
     assert "secrets, keys, logins or money" in A.needs_owner(F(TC, p), (), {TC: ONE, p: ONE}), p      # next to the test change
 KEYISH = ONE + "+KEY = 'sk-" + "a1" * 12 + "'\n"
-assert A.needs_owner(F(TC)) and A.needs_owner(F(TC), (), {TC: KEYISH}) and A.needs_owner(F(TC), (), {TC: ONE}, narrow=False), "no patch, a key-looking string, the audit rule: as before"
+assert A.approver_first(F(TC)) == "sensitive-file-name"
+assert A.needs_owner(F(TC), (), {TC: KEYISH})
 for st, old in (("removed", ""), ("renamed", "tools/runner/credit_review.py")):
     assert A.needs_owner([{"path": TC, "previous": old, "status": st}], (), {TC: ONE}), (st, old)
 # a rename counts by its OLD path too: moving a rule file away is still the owner's
@@ -226,6 +250,8 @@ def _ask_started(pr, sha, issues, d, log=None):
     m = R._approver_mark(pr, sha, issues); m.parent.mkdir(parents=True, exist_ok=True); m.write_text(K, encoding="utf-8"); return True
 R.APPROVER_ASK = _ask_started
 R.APPROVER_STUCK = lambda pr, sha, issues, now=None: ""
+_files_before_wait = R._approver_files_read
+R._approver_files_read = lambda *a, **k: (F(".github/workflows/ci.yml"), {".github/workflows/ci.yml": "+      - run: echo hi"}, "ok")
 H5 = "e" * 40
 try: R._merge_ok_wait(21, H5); raise AssertionError("no wait")
 except R.MergeOkWaiting as e: assert e.model is True
@@ -236,9 +262,11 @@ except R.MergeOkWaiting as e: pass
 assert len(posted) == 1 and posted[0] == R.APPROVER_WHY_HE["rejected"], posted   # stuck: the card, with the reason
 R.APPROVER_ASK = lambda *a, **k: False                                   # owner-only area: no approver code -> card at once
 posted.clear()
+R._approver_files_read = lambda *a, **k: (F("tools/runner/credit_cap.py"), {}, "ok")
 try: R._merge_ok_wait(22, "f" * 40); raise AssertionError("no wait")
 except R.MergeOkWaiting as e: pass
 assert posted == [None], posted
+R._approver_files_read = _files_before_wait
 print("ok #1607 agent merge approval")
 # #3771: a line with a quote before a trailing '#' makes _comment_split return None (unclear); _kind_of crashed with TypeError. None = a code line (strict side).
 Q = '    x = "a" if y else b  # why'          # quote before a trailing '#': _comment_split -> None

@@ -17,6 +17,7 @@ R._approver_carried = R._approver_reject_carried = lambda *a, **k: ""
 R._pr_comments = lambda pr, log=None: []
 R._MO.pr_field = lambda pr, field: {"comments": []}
 R.gh = lambda *a, **k: (0, '{"body": "Fixes #5720", "labels": [{"name": "owner-merge"}], "comments": []}')
+R.ISSUE_LABELS = lambda n, log=None: ["keep-owner"] if n == 61 else []
 def passed(pr, head): review_log.record(pr, head, "opus", "medium", "review", "pass", R.RUNS)
 
 # 1. same-head Opus PASS + owner-merge: the approver starts, once for that head
@@ -48,6 +49,17 @@ H5 = "f" * 40; passed(5700, H5)
 try: R.merge_ok_wait(5700, H5); raise SystemExit("did not wait")
 except R.MergeOkWaiting as e: assert e.model and e.kind == "owner-label" and cards == [], (e.kind, cards); R.merge_ok_hold(5720, e)
 assert starts[-1] == "approver-5700" and R.held_merge_ok(5720, {"sha": H5}) is True, starts
+
+# #5806 / PR 5783: workflow paths can be Tier R without an explicit label or a named kind.
+from unittest.mock import patch
+wf = ".github/workflows/ci.yml"
+workflow = ([{"path": wf}], {wf: "+      - run: echo hi"})
+H7 = "7" * 40
+passed(5783, H7)
+with (patch.object(R, "_approver_files_read", return_value=(*workflow, "ok")),
+      patch.object(R, "_approver_files", return_value=workflow)):
+    assert step(row(5783, 5806, H7, [])) == ([], [])
+assert starts[-1] == "approver-5783", starts
 
 # 2. owner-only: no approver run, the owner card stays
 starts.clear(); H3 = "c" * 40; passed(60, H3)

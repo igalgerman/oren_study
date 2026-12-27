@@ -77,7 +77,7 @@ def card_info(pr):
         import json, runner as R, owner_areas, merge_rules
         files, pt, state = R._approver_files_read(pr)
         if state == "failed": return "failed", "", ""
-        rc, out = R.gh("pr", "view", str(pr), "--json", "labels,baseRefName,headRefOid")
+        rc, out = R.gh("pr", "view", str(pr), "--json", "labels,body,baseRefName,headRefOid")
         if rc: return "failed", "", ""
         d = json.loads(out or "{}")
         labels = d.get("labels") or []
@@ -87,7 +87,10 @@ def card_info(pr):
             if rc: return "failed", "", ""
             on_main = set(o.split())
             files = [f for f in files if (f.get("path") if isinstance(f, dict) else f) in on_main]
-        why = owner_areas.plain_he(merge_rules.owner_reason(files, labels, pt), labels) or "קובץ של מנגנון המיזוג או תהליכי העבודה"
+        labels, bad = R.effective_labels({**d, "files": files, "patches": pt}, R.ISSUE_LABELS)
+        if bad: return "failed", "", ""
+        reason = merge_rules.owner_reason(files, labels, pt)
+        why = (owner_areas.plain_he(reason, labels) or "קובץ של מנגנון המיזוג או תהליכי העבודה") if reason else ""
         plain = plain_change(files)
         return state, why, (STACKED_NOTE + " " + plain).strip() if stacked else plain
     except Exception: return "failed", "", ""
@@ -927,9 +930,15 @@ def approver_working(pr, head, issues=None, repo=None):
             d = json.loads(out or "{}")
         if not issues: issues = R.pr_issues(d.get("body") or "")
         kind = R.APPROVER_FIRST(pr, d.get("labels") or [])
-        if not kind or (kind == "owner-label" and not R._approver_code(pr, head, [int(n) for n in issues])): return False      # #5937: the PR's own labels miss a keep-owner on the issue: moot only while a run of ours works
-        st = R.approver_first_stuck(pr, head, [int(n) for n in issues])
-        return None if st == UNREAD else st in ("", "not started")   # #3615: no approver PASS on this head and not rejected / silent: the card is moot (the sweep starts the approver)
+        if kind is None: return None
+        if not kind: return False
+        issues = [int(n) for n in issues]
+        for n in issues:
+            names = R.ISSUE_LABELS(n)
+            if names is None: return None
+            if "keep-owner" in names: return False
+        st = R.approver_first_stuck(pr, head, issues)
+        return None if st == UNREAD else st not in R.CARD_STUCK
     except Exception: return False
 
 def log_verdict(pr, head, runs=None):
@@ -1036,6 +1045,7 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
         state, area, plain = card_info(pr)
         if state == "failed": _read_failed(pr, head, state); return None      # #4242: a failed read is no reason to ask the owner: nothing is recorded, the next pass reads again
         _read_ok(pr, head)
+        if not area and not after: return ""
         why_text = ". ".join(x for x in (WHY_AFTER_NO, area) if x) if after or changed_after_no(pr, head, issues) else area      # #5685: the card says why he is asked after a 'no', and why this kind of PR is his
     else: why_text, plain = (why or ""), (card_plain(pr, repo) if post is None else "")
     if post is None:                                                # #4864: a NEW card only for a final PR (PASS on this head, all checks green, no FIX or failed test after it); read only here, after every early return and the file-list read
