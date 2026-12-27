@@ -466,6 +466,7 @@ OTHER["effort_trial.json"] = "#4913: {start, before, counts, acted, done}, read 
 OTHER["eta.jsonl"] = APPEND_LOG
 OTHER["ev_cache.json"] = PRIVATE_FOLDER   # #4886 ev_cache.json: game_health_tick reads it with a {} default; a bad file = one full 24 h read
 OTHER["events.jsonl"] = APPEND_LOG
+OTHER["file-timing.jsonl"] = APPEND_LOG
 OTHER["events.lock"] = LOCK_BEAT
 OTHER["fable_guard_cache.json"] = "#4803: {issue: {at, issue}} gh reads of the Fable guard, read with a {} default and dropped after 10 min; a missing or bad file means one more gh read"
 OTHER["filed.json"] = "#5283: [{repo, number, title, body, at}] filed in the last hour, read with a [] default; a missing or bad file means a duplicate is judged by the gh cache alone"

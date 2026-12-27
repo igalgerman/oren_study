@@ -165,8 +165,9 @@ def _mode():
 # ---------- gh shell (run(args, capture_output=True, text=True) -> .returncode .stdout; tools/file.py passes its own gh) ----------
 def _epoch(s): return calendar.timegm(time.strptime(s, "%Y-%m-%dT%H:%M:%SZ")) if s else None
 
-def _page(run, repo, query, page):
-    r = run(["api", f"repos/{repo}/issues?{query}&per_page=100&page={page}"], capture_output=True, text=True)
+def _page(run, endpoint, page):
+    separator = "" if endpoint.endswith("?") else "&"
+    r = run(["api", f"{endpoint}{separator}per_page=100&page={page}"], capture_output=True, text=True)
     if r.returncode: raise RuntimeError(f"gh api issues exit {r.returncode}")
     got = json.loads(r.stdout or "")
     if not isinstance(got, list): raise RuntimeError("unexpected gh output")
@@ -176,7 +177,7 @@ def fetch_created(repo, run, now, hours=24, max_pages=10):
     """Issues (no PRs) created in the last `hours`, newest first. Unreadable -> raises."""
     cut, out = now - hours * HOUR, []
     for p in range(1, max_pages + 1):
-        got = _page(run, repo, "state=all&sort=created&direction=desc", p)
+        got = _page(run, f"repos/{repo}/issues?state=all&sort=created&direction=desc", p)
         for i in got:
             if "pull_request" in i: continue
             c = _epoch(i.get("created_at"))
@@ -188,7 +189,7 @@ def fetch_closed(repo, run, now, hours=48, max_pages=10):
     """Close times (epochs) of issues closed in the last `hours`."""
     cut, out = now - hours * HOUR, []
     for p in range(1, max_pages + 1):
-        got = _page(run, repo, "state=closed&sort=updated&direction=desc", p)
+        got = _page(run, f"repos/{repo}/issues?state=closed&sort=updated&direction=desc", p)
         out += [c for i in got if "pull_request" not in i for c in [_epoch(i.get("closed_at"))] if c is not None and c >= cut]
         if len(got) < 100 or (_epoch(got[-1].get("updated_at")) or 0) < cut: return out
     return out
@@ -209,13 +210,9 @@ def find_list_line(repo, run, creator, marker):
 
 
 def _pages(run, query):
-    separator = "" if query.endswith("?") else "&"
     page = 1
     while True:
-        r = run(["api", f"{query}{separator}per_page=100&page={page}"], capture_output=True, text=True)
-        if r.returncode: raise RuntimeError("rolling list unreadable")
-        items = json.loads(r.stdout)
-        if not isinstance(items, list): raise ValueError("unexpected rolling list response")
+        items = _page(run, query, page)
         yield from items
         if len(items) < 100: return
         page += 1
@@ -225,7 +222,7 @@ def gh_append_line(repo, run):
     """-> append_line(creator, line) -> list ref (the URL of the creator's rolling list issue). One open issue `Rolling list: <creator>` per creator, a comment per line."""
     def append(creator, line):
         title = LIST_TITLE.format(creator)
-        for i in _page(run, repo, f"state=open&labels={LIST_LABEL},{PREFIX}{creator}", 1):
+        for i in _page(run, f"repos/{repo}/issues?state=open&labels={LIST_LABEL},{PREFIX}{creator}", 1):
             if i.get("title") == title and "pull_request" not in i:
                 r = run(["api", "-X", "POST", f"repos/{repo}/issues/{i['number']}/comments", "-f", f"body={line}"], capture_output=True, text=True)
                 return (i.get("html_url") or f"#{i['number']}") if r.returncode == 0 else None

@@ -236,7 +236,11 @@ class FilingTiming:
         self.steps["imports"] = _IMPORTS_S if cli else 0.0
         self.kind = None
         self.wait = self.owner_order = self.dry_run = False
+        self.outcome = "failed"
+
+    def refuse(self):
         self.outcome = "refused"
+        return 2
 
     @contextmanager
     def step(self, name):
@@ -268,10 +272,7 @@ class FilingTiming:
 def main(argv=None, *, cli=False):
     timing = FilingTiming(cli)
     try:
-        rc = _main(argv, timing)
-        if rc == 0 and timing.dry_run:
-            timing.outcome = "dry-run"
-        return rc
+        return _main(argv, timing)
     finally:
         timing.append()
 
@@ -292,14 +293,19 @@ def _main(argv, timing):
     a.add_argument("--keep", default="", help="question only (#3399): money|secret|privacy|delete|account-click|merge-system|judgment; none = refused")
     a.add_argument("--owner-order", choices=["A", "B", "C"], help="issue only (#3359): lane of the owner order (A read-only, B owner script, C repo code); needs --quote")
     a.add_argument("--quote", default="", help="with --owner-order: the owner's words")
-    o = a.parse_args(argv)
+    try:
+        o = a.parse_args(argv)
+    except SystemExit as exc:
+        if exc.code == 0:
+            timing.outcome = "help"
+        raise
     timing.kind, timing.wait = o.kind, o.wait
     timing.owner_order, timing.dry_run = bool(o.owner_order), o.dry_run
     if o.kind == "comment":
-        if not o.issue or not o.body.strip(): print("comment needs --issue N and --body", file=sys.stderr); return 2
+        if not o.issue or not o.body.strip(): print("comment needs --issue N and --body", file=sys.stderr); return timing.refuse()
         repo = P.issue_repo(resolve(o.project, o.path)[0])
         cmd = ["api", "-X", "POST", f"repos/{repo}/issues/{o.issue}/comments", *_fields(body=o.body)]
-        if o.dry_run: print(scrub.scrub(json.dumps({"repo": repo, "issue": o.issue, "body": o.body}, ensure_ascii=False))); return 0
+        if o.dry_run: timing.outcome = "dry-run"; print(scrub.scrub(json.dumps({"repo": repo, "issue": o.issue, "body": o.body}, ensure_ascii=False))); return 0
         with timing.step("queue_write"):
             q = queue({"args": cmd, "repo": repo, "comment": {"n": o.issue, "body": o.body}}, o.wait)
         if q:
@@ -312,25 +318,25 @@ def _main(argv, timing):
         if r.stderr: print(r.stderr, file=sys.stderr, end="")
         return r.returncode
     with timing.step("prepare"):
-        if not o.title.strip(): print(f"{o.kind} needs --title", file=sys.stderr); return 2
+        if not o.title.strip(): print(f"{o.kind} needs --title", file=sys.stderr); return timing.refuse()
         if o.owner_order or o.quote:
-            if o.kind != "issue" or not o.owner_order or not o.quote.strip(): print("--owner-order A|B|C needs --quote '<owner words>' and is only for `issue`", file=sys.stderr); return 2
+            if o.kind != "issue" or not o.owner_order or not o.quote.strip(): print("--owner-order A|B|C needs --quote '<owner words>' and is only for `issue`", file=sys.stderr); return timing.refuse()
             import owner_order
             o.label = [*o.label, owner_order.LABEL, *LANE_LABELS[o.owner_order]]
             o.body = (o.body + "\n\nOwner order (his words): " + o.quote.strip()).strip()
         if o.kind == "question":                              # #3399: the Owner load rule in code: no KEEP kind = no owner question
             import owner_why
-            if owner_why.check(o.keep): print(owner_why.REFUSAL, file=sys.stderr); return 2
+            if owner_why.check(o.keep): print(owner_why.REFUSAL, file=sys.stderr); return timing.refuse()
             o.body = (o.body + "\n\n" + "\n".join(owner_why.lines_he({"why": owner_why.plain(o.why), "why_you": owner_why.KEEP[o.keep]}))).strip()
-        elif o.why or o.keep: print("--why / --keep are only for `question`", file=sys.stderr); return 2
+        elif o.why or o.keep: print("--why / --keep are only for `question`", file=sys.stderr); return timing.refuse()
         if o.round or o.min is not None:
-            if o.kind != "question" or not o.round: print("--round KIND [--min N] is only for `question`", file=sys.stderr); return 2
+            if o.kind != "question" or not o.round: print("--round KIND [--min N] is only for `question`", file=sys.stderr); return timing.refuse()
             import owner_round
             try: o.body = (o.body + "\n\n" + owner_round.marker(o.round, o.min)).strip()
-            except ValueError as e: print(e, file=sys.stderr); return 2
+            except ValueError as e: print(e, file=sys.stderr); return timing.refuse()
         if o.kind == "issue": o.label = drop_ready(o.title, o.label)
         if o.kind == "issue" and not ACCEPT_RE.search(o.body) and not ACCEPT_EXEMPT & set(o.label):   # #3845: nothing is filed without the list triage needs
-            print("refused, nothing filed: the body has no '## Acceptance' heading. Add `## Acceptance` with one checkable line per point (or label needs-triage / manual / later / P0).", file=sys.stderr); return 2
+            print("refused, nothing filed: the body has no '## Acceptance' heading. Add `## Acceptance` with one checkable line per point (or label needs-triage / manual / later / P0).", file=sys.stderr); return timing.refuse()
         proj, warn = resolve(o.project, o.path)
         if warn: print(warn, file=sys.stderr)
         if o.area: o.label = [*o.label, mission.AREA + o.area]
@@ -338,7 +344,7 @@ def _main(argv, timing):
         if o.kind == "issue":                                 # #4834: model/effort for the rows the named files decide; the rest stays for the inbox
             import triage_auto; o.label = triage_auto.labels_for(o.path, o.label, o.title, write=not o.dry_run)
         try: pl = plan(o.kind, proj, o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator)
-        except ValueError as e: print(e, file=sys.stderr); return 2
+        except ValueError as e: print(e, file=sys.stderr); return timing.refuse()
         items = []
         if o.kind == "issue" and not o.owner_order:           # #5068 (g4): asks for a Files line, never refuses, never changes the exit code
             try: w = files_warning(o.title, o.body, pl["labels"], P.get(proj).get("kind", "infra"))
@@ -372,16 +378,16 @@ def _main(argv, timing):
                 why = TH.measured_refusal(pl["labels"], o.creator, o.body, o.title)
                 if why:
                     if not o.dry_run: __import__("hygiene_flags").acted("measured")
-                    print(why, file=sys.stderr); return 2
+                    print(why, file=sys.stderr); return timing.refuse()
                 current_ids = {id(i) for i in items}
                 current_matches = None if matches is None else [i for i in matches if id(i) in current_ids]
                 st1 = stage1(o, pl, items, current_matches)
                 if st1 == 2:
                     if not o.dry_run: __import__("hygiene_flags").acted("intake-rules")
-                    return 2
+                    return timing.refuse()
                 if st1: pl = st1
-        if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, [{"number": i["number"], "state": i["state"]} for i in d], src), ensure_ascii=False)); return 0
-        if d: print(f"duplicate of #{d[0]['number']} ({d[0]['state']}) in {pl['repo']}: comment there instead", file=sys.stderr); return 2
+        if o.dry_run: timing.outcome = "dry-run"; print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, [{"number": i["number"], "state": i["state"]} for i in d], src), ensure_ascii=False)); return 0
+        if d: print(f"duplicate of #{d[0]['number']} ({d[0]['state']}) in {pl['repo']}: comment there instead", file=sys.stderr); return timing.refuse()
     if o.kind == "issue" and not o.dry_run:
         with timing.step("cap"):
             try:                                              # #4343 1D: the cap on machine-made issues (log mode: counts only); any failure = file as today
@@ -417,7 +423,7 @@ def _main(argv, timing):
         with timing.step("overlap"):
             near = overlap_note(pl["repo"], o.title, o.body, items=items)
             if near: print(f"note: overlaps open {', '.join(f'#{n}' for n in near)}; no Blocked by added (Blocked by is only for a real dependency)", file=sys.stderr)
-    if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, []), ensure_ascii=False)); return 0
+    if o.dry_run: timing.outcome = "dry-run"; print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, []), ensure_ascii=False)); return 0
     if o.kind != "question" and not o.owner_order:      # owner questions and owner orders (their triage line needs the number) are never queued
         payload = {"args": pl["cmd"], "repo": pl["repo"], "title": o.title, "labels": pl["labels"],
                    **({"pr": True} if o.kind == "pr" else {"body": o.body})}
@@ -463,7 +469,7 @@ def value_gate_step(o, pl, items, timing):
         if v["verdict"] == "dropped":
             record("dropped", "")
             if not o.dry_run: hygiene_flags.acted("value-gate")
-            print(f"refused, nothing filed: {v['why']} (#5716; an owner order: --owner-order A|B|C --quote)", file=sys.stderr); return 2
+            print(f"refused, nothing filed: {v['why']} (#5716; an owner order: --owner-order A|B|C --quote)", file=sys.stderr); return timing.refuse()
         record("parked", v["tier"])
         if not o.dry_run: hygiene_flags.acted("value-gate")
         print(f"parked, no task filed: {v['why']} (#5716)", file=sys.stderr)
@@ -519,6 +525,8 @@ def queue_list(o, pl, line, timing, *, cap_reason=None):
         })
     timing.outcome = "listed" if cap_reason else "parked"
     print(f"parked: queued {jid}")
+    if cap_reason:
+        print(f"over the intake cap ({cap_reason}): the finding was queued for its rolling list", file=sys.stderr)
     return jid
 
 

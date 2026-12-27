@@ -367,3 +367,14 @@ with patch.object(TH, "similar", wraps=TH.similar) as similar:
         rc = F.main(["issue", "--title", "Cloud backups skip the final checkpoints. ", "--body", _body])
 assert rc == 2 and not calls and similar.call_count == 1
 assert "#98 (closed)" in err.getvalue() and "near-same as closed #98" in err.getvalue(), err.getvalue()
+
+# Failed GitHub writes and help have their own outcomes.
+with patch.object(F, "gh", return_value=subprocess.CompletedProcess([], 2, "", "")):
+    assert F.main(["comment", "--issue", "1", "--body", "fixture", "--wait"]) == 2
+assert json.loads(timings.read_text().splitlines()[-1])["outcome"] == "failed"
+with contextlib.redirect_stdout(io.StringIO()):
+    try:
+        F.main(["--help"])
+    except SystemExit as exc:
+        assert exc.code == 0
+assert json.loads(timings.read_text().splitlines()[-1])["outcome"] == "help"

@@ -230,7 +230,7 @@ print("test_jobq_5283: ok")
 
 # #6348: retry a list comment after its response and the verification read fail.
 # The same marker can also be found in the initial body of a new rolling list.
-for existing in (True, False):
+for existing, timeout in ((True, False), (False, False), (True, True)):
     list_runs = tempfile.mkdtemp(prefix="rolling-list-retry-")
     item = {"number": 7, "title": "Rolling list: agent", "body": ""}
     issues = [item] if existing else []
@@ -244,11 +244,12 @@ for existing in (True, False):
             else:
                 item["body"] = body
                 issues.append(item)
+            if timeout: raise subprocess.TimeoutExpired(args, 60)
             return subprocess.CompletedProcess(args, 1, "", "lost response")
         url = args[1]
         if "state=all&labels=" in url and len(writes) == 1 and not read_failed:
             read_failed.append(True)
-            return subprocess.CompletedProcess(args, 1, "", "failed verification")
+            return subprocess.CompletedProcess(args, 0 if timeout else 1, "[]", "failed verification")
         if "/comments?" in url:
             out = comments
         elif "labels=" in url:
@@ -261,7 +262,7 @@ for existing in (True, False):
     payload = {"repo": "test/repo", "title": "Fallback task", "body": "Full finding",
                "args": ["api", "-X", "POST", "repos/test/repo/issues",
                         "title=Fallback task", "body=Full finding"],
-               "rolling_list": {"creator": "agent", "line": "Finding summary", "cap_reason": None}}
+               "rolling_list": {"creator": "agent", "line": "Finding summary", "cap_reason": "daily cap" if timeout else None}}
     read_failed = []
     jid = Q.enqueue("gh", payload, runs=list_runs)
     F.gh = list_gh
@@ -281,9 +282,11 @@ writes = []
 def broken_list(args, **kw):
     if "-X" not in args:
         if "state=open&labels=" in args[1]:
-            return subprocess.CompletedProcess(args, 1, "", "list unusable")
+            return subprocess.CompletedProcess(args, 0, '[{"number":7,"title":"Rolling list: agent"}]', "")
         return subprocess.CompletedProcess(args, 0, "[]", "")
     writes.append(args)
+    if args[3].endswith("/comments"):
+        return subprocess.CompletedProcess(args, 1, "", "write rejected")
     return subprocess.CompletedProcess(args, 0, '{"number":17}', "")
 
 F.gh = broken_list
@@ -292,7 +295,7 @@ rc, out, _ = call(F.main, ["issue", "--title", "Lanes restart twice", "--body", 
                           "--area", "factory", "--label", "P2", "--label", "ready-for-agent"])
 assert rc == 0 and out.startswith("parked: queued ") and not writes, (rc, out, writes)
 assert Q.drain(Q.post, lambda job: False) == [out.split()[-1]]
-assert len(writes) == 1 and "title=Lanes restart twice" in writes[0], writes
-assert "labels[]=ready-for-agent" not in writes[0], writes
-assert any(a.startswith("body=") and "Measured: 4 failed runs" in a for a in writes[0]), writes
+assert len(writes) == 2 and writes[0][3].endswith("/comments") and "title=Lanes restart twice" in writes[1], writes
+assert "labels[]=ready-for-agent" not in writes[1], writes
+assert any(a.startswith("body=") and "Measured: 4 failed runs" in a for a in writes[1]), writes
 print("ok: #6348 rolling list retries and non-ready fallback")

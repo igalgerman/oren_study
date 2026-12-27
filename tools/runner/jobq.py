@@ -108,15 +108,20 @@ def _rolling_list(job, F):
         return F.gh(args, timeout=F.QUEUED_POST_S, **kw)
 
     ref = intake_cap.find_list_line(repo, run, creator, marker) if job["fails"] else None
+    timed_out = False
     if not ref:
         try:
             ref = intake_cap.gh_append_line(repo, run)(creator, f"{line}\n\n{marker}")
-        except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
+        except subprocess.TimeoutExpired:
+            timed_out = attempted_write
+        except (OSError, ValueError, RuntimeError):
             ref = None
     if not ref and attempted_write:
         # A failed response may follow a successful write. Verify that before falling back.
         # If verification fails, the queue keeps the job for retry.
         ref = intake_cap.find_list_line(repo, run, creator, marker)
+    if timed_out and not ref:
+        raise RuntimeError("rolling-list write timed out; check the marker on retry")
     if ref and item["cap_reason"]:
         intake_cap.log_list(ref, creator, p["title"], p["body"], line, item["cap_reason"])
     return ref
