@@ -175,6 +175,13 @@ def _placement():
     try: assert "torn" in P.why_not("control", RUNS, {}, alarm=lambda g, t: sent.append(g)) and not sent
     finally: P.local_error = old
 
+def _main_red_hold():
+    """#6273: an old main-red hold is still read: the PR keeps waiting while it cannot be read live."""
+    _sub("main_red_hold.json", "7"); R = m("runner")
+    try: R.main_red_gate(7, 5, data={})
+    except R.MainRedWaiting: return
+    raise AssertionError("the old hold was not read")
+
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
 def _temp_overrides():
     L = m("localcfg"); assert L.temp_tick(NOW, RUNS / "no-config", RUNS, lambda t: None) == ["budget_zero"]      # #5858: a record before its end: read, nothing done
@@ -284,6 +291,7 @@ STATE_FILES = {
     "main_idle.json": _main_idle,
     "main_only_carry.json": _wd("main_only_carry.json"),
     "main_red.json": lambda: m("main_red")._load(RUNS / "main_red.json"),
+    "main_red_hold.json": _main_red_hold,
     "mainsync.json": call("mainsync", "load"),
     "mem_restarts.json": lambda: m("watchdog").restarts_today(NOW),      # #5847
     "mergegap.json": lambda: m("mergegap")._load(RUNS / "mergegap.json"),

@@ -4,7 +4,7 @@ time (test_runner_split.py checks it). Tests: test_runner.py, test_fix_pr_bindin
 import json, re, sys
 from datetime import datetime, timezone
 
-import auto_wait, precheck
+import atomic_io, auto_wait, precheck
 
 def _R(): return sys.modules["runner"]
 
@@ -88,9 +88,7 @@ def main_red_pr(pr, log=None):
 
 def save_main_red_hold(path, hold):
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(hold), encoding="utf-8")
-    tmp.replace(path)
+    atomic_io.write_text(path, json.dumps(hold))
 
 
 def retry_main_red_checks(n, pr, d, checks, path, hold, log):
