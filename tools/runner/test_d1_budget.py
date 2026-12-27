@@ -31,8 +31,8 @@ def rows_per_hour_game_health(step_s=None, window_ms=None):
     if window_ms is not None: T.WINDOW_MS, old = window_ms, T.WINDOW_MS
     else: old = T.WINDOW_MS
     try:
-        with tempfile.TemporaryDirectory() as h:
-            T.tick(now=1_700_000_000, force=True, home=h, get=get, put=lambda *a, **k: 200, uni={}, site={}, s5=None)
+        h = tempfile.mkdtemp()
+        T.tick(now=1_700_000_000, force=True, home=h, get=get, put=lambda *a, **k: 200, uni={}, site={}, s5=None)
     finally: T.WINDOW_MS = old
     return served[0] * (3600 / (step_s or T.STEP_S))
 
@@ -72,7 +72,7 @@ def test_over_budget_fails_and_game_health_passes():                  # (2) (4)
     assert over_budget("game_health_tick", rows_per_hour_game_health(window_ms=10**13))   # reads the whole log (the other half of the #2623 cause) breaches it
 
 def test_console_now_reads_and_writes_inside_its_budget():            # #3397
-    """The state push goes on change (at most once a minute) and at least every 5 min; the command pull reads at most 20 queued rows every ~20 s (#4987). Fake API counts both."""
+    """The state push goes on change (at most once a minute) and at least every 5 min; the command pull reads at most 20 queued rows about once a minute (#6244). Fake API counts both."""
     import console_now as CN
     seen = {"read": 0, "push": 0}
     def http(method, url, key, body=None):
@@ -87,12 +87,11 @@ def test_console_now_reads_and_writes_inside_its_budget():            # #3397
     board = {"tiles": [{"key": "needs_you", "value": 0, "why": "w", "unknown": False, "at": 1}], "counts": {"working": 1, "allowed": 2, "can_start": 3}}
     for change in (True, False):
         seen.update(read=0, push=0)
-        try: os.remove(CN.STATE)
-        except OSError: pass
-        for i in range(180):                                        # #4987: the fast pass (#4980) starts the tick every ~20 s = 180 pulls an hour
+        CN.STATE = Path(os.environ["RUNNER_RUNS"]) / f"console_now_{change}.json"
+        for i in range(180):                                        # The 20 s fast passes give 60 command pulls an hour.
             b = json.loads(json.dumps(board)); b["tiles"][0]["why"] = f"w{i}" if change else "w"
             assert CN.tick(now=1_800_000_000 + i * 20, c={"url": "https://x.test", "push_key": "p", "read_key": "r"}, http=http, model_fn=lambda: {}, board_fn=lambda t, b=b: b, gov_fn=lambda: "", repo="o/x", ctl=Ctl()) is False
-        assert seen["read"] == 180 * 20 <= BUDGET["console_now_tick"], (seen, BUDGET["console_now_tick"])   # #4987: 3600 rows an hour
+        assert seen["read"] == 60 * 20 <= BUDGET["console_now_tick"], (seen, BUDGET["console_now_tick"])   # #6244: 1200 command rows an hour
         assert seen["push"] == (60 if change else 12), seen
     assert BUDGET["console_now_tick"] > 0, "the step is measured now, no longer declared as 0"
 
