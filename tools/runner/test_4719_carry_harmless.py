@@ -40,6 +40,8 @@ assert ok(head_after(lambda: write(dev, "HOWTO.md", "x\n"))) is False and ok(hea
 assert ok(head_after(lambda: write(dev, "oren2/tests/run.sh", "x\n"))) is False, "test runner is code"
 assert ok(head_after(lambda: write(dev, "oren2/tests/walk.js", "x\n"))) is False, "test helper is code"
 assert ok(head_after(lambda: write(dev, "oren2/tests/new.test.js", "x\n"))) is True
+assert ok(head_after(lambda: write(dev, "tools/runner/scenarios_5523/x.py", "x\n"))) is True, "#3557: a factory scenario is a test"
+assert ok(head_after(lambda: write(dev, "tools/runner/scenarios_5523/x.json", "x\n"))) is False and ok(head_after(lambda: write(dev, "tools/scenarios_5523/x.py", "x\n"))) is False, "only the scenario files themselves"
 assert ok(head_after(lambda: write(dev, ".claude/settings.json", "{}\n"))) is False
 assert ok(head_after(lambda: write(dev, "CLAUDE.md", "x\n"))) is False
 assert ok(head_after(lambda: write(dev, "ORCHESTRATOR.md", "x\n"))) is False, "role rules"

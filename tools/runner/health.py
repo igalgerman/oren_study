@@ -258,9 +258,9 @@ def t2(c):
 def t3(c):
     ca = c.get("cache") or {}
     if "open" not in ca: return None
-    cl = ca.get("closed") or []      # #4407: the kept closed list (ghcache CLOSED_KEEP) must reach back over the whole 7-day window, else unknown (grey), never a false red
-    if len(cl) < ca.get("closed_total", 0) and min((iso(i.get("closedAt")) or 1 << 60 for i in cl), default=0) > c["now"] - 7 * DAY: return None
-    items = [(iso(i.get("createdAt")), iso(i.get("closedAt")) or 1 << 60) for i in (ca.get("open") or []) + (ca.get("closed") or []) if labels(i) & {"P0", "P1", "P2"}]
+    cl, covered_from = ca.get("closed_history"), ca.get("closed_covered_from")
+    if cl is None or covered_from is None or covered_from > c["now"] - 7 * DAY: return None
+    items = [(iso(i.get("createdAt")), iso(i.get("closedAt")) or 1 << 60) for i in (ca.get("open") or []) + cl if labels(i) & {"P0", "P1", "P2"}]
     pts = [(k, sum(1 for a, b in items if a <= c["now"] - (7 - k) * DAY < b)) for k in range(8)]
     # #1730: MEDIAN daily change, so a few burst days of filings (a batch, an audit; 10 and 12 Dec both burst) are not a trend; a steady rise still is
     d = [pts[k + 1][1] - pts[k][1] for k in range(7)]

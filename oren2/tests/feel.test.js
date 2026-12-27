@@ -145,6 +145,29 @@ const PHONE = L.variant === 'phone';
   ok('#836 happy, all calm missions played today: no "let\'s try" button, only "not now"', !fr.go && fr.no && !fr.line, JSON.stringify(fr));
   await p.evaluate(() => { const d = window.TAL.dailyEnsure(); d.t = []; d.done = []; d.q = []; window.OREN.showMap(); });
 
+  // ================= #6131 a calm activity the parent switched off is never offered =================
+  const NAME = { 'mind-jar': 'צִנְצֶנֶת', 'mind-sounds': 'צְלִילִים', 'mind-breath': 'בּוּעָה', 'mind-scan': 'סְרִיקַת' };
+  const ask = (face, off, played) => p.evaluate(async ([face, off, played, NAME]) => { const O = window.OREN, T = window.TAL, d = T.dailyEnsure(); d.t = []; d.done = []; d.q = played.slice();
+    O.save.set.offA = Object.fromEntries(off.map(k => [k, 1])); O.persist(); T.ACT['mind-feel'].run(O.showMap); await new Promise(r => setTimeout(r, 100));
+    document.querySelectorAll('#sTal .face')[face].click(); await new Promise(r => setTimeout(r, 150));
+    const line = document.querySelector('#sTal .fresp .lsent'), go = document.querySelector('#sTal .bigbtn:not(.plain)');
+    const res = { reply: !!(document.querySelector('#sTal .fresp h2') || {}).textContent, line: line ? line.textContent : '', named: line ? Object.keys(NAME).filter(k => line.textContent.includes(NAME[k])).join() : '', go: !!go, buttons: document.querySelectorAll('#sTal .btnrow button').length, no: !!document.querySelector('#sTal .bigbtn.plain') };
+    if (go) { go.click(); await new Promise(r => setTimeout(r, 150)); res.opened = !document.querySelector('#sTal .fresp'); } return res; }, [face, off, played, NAME]);
+  // per feeling (in screen order): its calm list, best first
+  const LISTS = [['happy', ['mind-jar', 'mind-sounds', 'mind-breath']], ['calm', ['mind-sounds', 'mind-breath', 'mind-scan']], ['excited', ['mind-breath', 'mind-scan', 'mind-sounds']],
+    ['tired', ['mind-scan', 'mind-sounds', 'mind-breath']], ['sad', ['mind-breath', 'mind-sounds', 'mind-scan']], ['angry', ['mind-breath', 'mind-sounds', 'mind-scan']]];
+  for (const [i, [face, [a, b2, c]]] of LISTS.entries()) {
+    let x = await ask(i, [a], []);
+    ok(`#6131 ${face}: ${a} switched off, the next one (${b2}) is offered and opens`, x.go && x.named === b2 && x.opened, JSON.stringify(x));
+    x = await ask(i, [a], [b2]);
+    ok(`#6131 ${face}: ${a} off and ${b2} played today, ${c} is offered`, x.go && x.named === c, JSON.stringify(x));
+    x = await ask(i, [a, b2], [c]);
+    ok(`#6131 ${face}: all off or played: the reply shows, no offer, no try button, only "not now"`, x.reply && !x.line && !x.go && x.no && x.buttons === 1, JSON.stringify(x));
+    x = await ask(i, [], []);
+    ok(`#6131 ${face}: switched on again, ${a} is offered again`, x.go && x.named === a, JSON.stringify(x));
+  }
+  await p.evaluate(() => { const d = window.TAL.dailyEnsure(); d.t = []; d.done = []; d.q = []; window.OREN.save.set.offA = {}; window.OREN.showMap(); });
+
   // ================= #2728 calm sounds played again today (not the first time ever) still count as played today: the feel offer does not repeat them =================
   {const r = await p.evaluate(async () => { const O = window.OREN, T = window.TAL, d = T.dailyEnsure(); d.t = []; d.done = []; d.q = []; T.S().tl['mind-sounds'] = { s: 3, n: 4, b: 0 }; O.persist();
       const gemsBefore = O.save.gems;

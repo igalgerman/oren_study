@@ -148,11 +148,11 @@ class T(unittest.TestCase):
         issue = lambda n, t, *labels: {"number": n, "title": t, "labels": [{"name": l} for l in labels]}
         gh = {"ts": NOW, "open_complete": True, "open": [issue(1, "One", "P2", "bug"), issue(2, "Two", "P1"), issue(3, "Three"), issue(4, "Four", "P3"), issue(5, "Five", "P1"), issue(6, "Six")]}
         b = B.build(mk({"gh_cache.json": gh, "queue.json": {"at": NOW - 30, "order": [2, 1, 3, 4, 5]}, "governor.json": {"at": NOW, "ready": 99}}), NOW)
-        self.assertEqual(b["queue"], {"ready": 5, "held": 0, "next": [{"n": 2, "title": "Two", "p": "P1", "url": U + "/issues/2"}, {"n": 1, "title": "One", "p": "P2", "url": U + "/issues/1"}, {"n": 3, "title": "Three", "p": None, "url": U + "/issues/3"}, {"n": 4, "title": "Four", "p": "P3", "url": U + "/issues/4"}], "open": 6})
+        self.assertEqual(b["queue"], {"ready": 5, "held": 0, "next": [{"n": 2, "title": "Two", "p": "P1", "rung": "חשוב", "url": U + "/issues/2"}, {"n": 1, "title": "One", "p": "P2", "rung": "חשוב", "url": U + "/issues/1"}, {"n": 3, "title": "Three", "p": None, "rung": "חשוב", "url": U + "/issues/3"}, {"n": 4, "title": "Four", "p": "P3", "rung": "חשוב", "url": U + "/issues/4"}], "open": 6})
         gh["open_complete"] = False
         self.assertIsNone(B.build(mk({"gh_cache.json": gh, "queue.json": {"at": NOW, "order": [2]}}), NOW)["queue"]["open"])
         self.assertIsNone(B.build(mk({"gh_cache.json": gh, "queue.json": {"at": NOW - 601, "order": [2]}}), NOW)["queue"])
-        self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": [2]}}), NOW)["queue"], {"ready": 1, "held": None, "next": [{"n": 2, "title": "", "p": None, "url": U + "/issues/2"}], "open": None})   # cache stale: counts stay, no titles
+        self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": [2]}}), NOW)["queue"], {"ready": 1, "held": None, "next": [{"n": 2, "title": "", "p": None, "rung": "חשוב", "url": U + "/issues/2"}], "open": None})   # cache stale: counts stay, no titles
         self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": []}}), NOW)["queue"]["ready"], 0)
     def test_owner_workers_are_own_rows_and_one_warning(self):   # #2654
         d = mk({"owner_task.json": {"at": NOW, "panel_rows": [{"kind": "owner-worker", "name": "owner-task-9001", "issue": 9001, "where": "local", "pr": "#7", "state": "running"}],

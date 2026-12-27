@@ -49,6 +49,8 @@ blindtest
 sfx
 math6129
 voicecheck
+rqsync6161
 localpreview
 sudokuunique desktop
 touch6130
+calm6132

@@ -1555,6 +1555,46 @@ class ClosedHub:
         if "game:repository" in v["query"]: return 0, json.dumps({"data": {"game": None}})
         after = int(v["cc"]) if v.get("cc") else None; page = [k for k in reversed(nums) if after is None or k < after][:100]
         return 0, json.dumps({"data": {"repository": {"open": conn(s.open), "closed": conn([s.closed[k] for k in page], page[-1] > nums[0], str(page[-1]), len(nums)), "prs": {"nodes": []}, "refs": conn([])}}})
+# #1730: a cached outlier cannot fill holes in a fresh update-ordered scan.
+from datetime import datetime, timezone
+
+def history_stamp(days_ago):
+    return datetime.fromtimestamp(NOW - days_ago * 86400, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+def refresh_history(*, total=450, old=50, hole=False):
+    hub = ClosedHub(total)
+    for n, issue in hub.closed.items():
+        updated = history_stamp(8 if n <= old else 1)
+        issue.update(createdAt=history_stamp(10), updatedAt=updated,
+                     closedAt=history_stamp(9) if n == total else updated)
+    cursors = []
+
+    def run(cmd):
+        rc, out = hub(cmd)
+        if cmd[:3] != ["gh", "api", "graphql"] or rc:
+            return rc, out
+        data = json.loads(out)
+        page = data.get("data", {}).get("repository", {}).get("closed")
+        if page is not None:
+            cursors.append(page["pageInfo"]["endCursor"])
+            if hole and cursors[-1] == "251":
+                page["nodes"][0] = None
+        return rc, json.dumps(data)
+
+    return G.refresh(run, now=NOW), cursors
+
+_history, _cursors = refresh_history()
+assert _cursors == ["351", "251", "151", "51", "1"], _cursors
+assert len(_history["closed"]) == G.CLOSED_KEEP and len(_history["closed_history"]) == 450
+assert _history["closed_covered_from"] == 0
+_history, _cursors = refresh_history(total=650, old=250)
+assert len(_cursors) == 5 and len(_history["closed_history"]) == 500
+assert _history["closed_covered_from"] == NOW - 8 * 86400
+_history, _cursors = refresh_history(total=G.CLOSED_HISTORY_PAGES * 100 + 50, old=0)
+assert len(_cursors) == G.CLOSED_HISTORY_PAGES and "closed_history" not in _history
+_history, _cursors = refresh_history(hole=True)
+assert "closed_history" not in _history and "closed_covered_from" not in _history
+
 for _f in (G.CACHE, G.closed_index_path()): _f.unlink(missing_ok=True)
 _hub, _t = ClosedHub(950), NOW + 50_000
 _c = G.refresh(_hub, now=_t)

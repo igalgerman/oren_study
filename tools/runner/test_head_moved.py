@@ -113,7 +113,7 @@ print("ok ci_integrate head moved")
 # rc 8 is not a STUCK reason: process() re-reviews the new head once (cloud reviewer), then integrates again
 _src = Path(r.__file__).read_text(encoding="utf-8")
 _proc = _src.split("def process_locked", 1)[1].split("def close_windows", 1)[0]
-assert "in (8, 9)" in _proc and "rereview_prompt(" in _proc and "remote_review(" in _proc.split("in (8, 9)", 1)[1]   # #2142: rc 9 (no sha read before the review) re-reviews too
+assert "in (8, 9)" in _proc and "rereview_prompt(" in _proc and "cloud_review(" in _proc.split("in (8, 9)", 1)[1]   # #2142: rc 9 (no sha read before the review) re-reviews too
 assert "record the head at the verdict" not in _proc   # the sha comes from the pre-review read only
 assert "only the commits after" in r.rereview_prompt(344, 338, A, B) and A in r.rereview_prompt(344, 338, A, B)
 print("ok re-review on code change")
