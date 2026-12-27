@@ -44,7 +44,7 @@ def own_slot(core, seen, R, limit, used):
     off = {i["number"] for i in running if R.off_lane(i["number"])}
     big = 10 ** 6
     return {i["number"] for i in core if R.select(running + [i], big, limit, R.EXPRESS, used, R.BREAK_GLASS, off, None, None, R.CANARY_SLOT, R.FAST_LANES,
-                                                  open_nums=set(), history={"game": 0, "infra": 0}, order=lambda i: 0)}
+                                                  open_nums=set(), history={"game": 0, "infra": 0}, order=lambda i: (0,))}
 
 def holds(issues, R, prs, game_prs=None, resumes=lambda n: False, now=None):
     """-> {n: wait line} of the ready (or marked) tasks the pick cannot start for the core limit, a run cap, a merge-OK or their own PR: ready_hold.split's buckets.
