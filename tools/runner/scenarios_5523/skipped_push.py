@@ -2,6 +2,7 @@
 def scenario():
     """#5661 (26 Dec): the inbox skipped the same 'late task' push (its terminal was active) and was handed it about six times in a row. Now each session is
     asked once, the alert never counts as delivered, and the watchdog's next tries stay quiet."""
+    global CLOCK, R, WORLD, minutes, working
     import owner_push as OP
     asked = []
     def hc(*a, **k):
