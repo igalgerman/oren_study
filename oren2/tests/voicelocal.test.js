@@ -136,7 +136,7 @@ class WhisperModel:
       if (u.pathname === '/api/tts/fix' && q.method === 'POST') { const o = JSON.parse(b); seen.fix.push(o); clips[o.t] = GOOD; return J({ ok: true, changed: 1 }); }
       if (u.pathname === '/api/tts/listen/data') return J({ votes: {}, choose: [], marks: [...G10.map(t => ({ t, v: V0, r: 0.9, ok: true, at: 1 })), ...B10.map(t => ({ t, v: V0, r: 0.9, ok: false, at: 1 }))] });
       if (u.pathname === '/api/tts/fix') return J({});
-      if (u.pathname === '/api/tts/review' && q.method === 'POST') { seen.review = JSON.parse(b); return J({ ok: true }); }
+      if (u.pathname === '/api/tts/review' && q.method === 'POST') { seen.review = JSON.parse(b).filter(x => !x.voiceHealth); return J({ ok: true }); }
       seen.other.push(u.pathname); J({ ok: true }); }); });
     await new Promise(r => srv.listen(0, '127.0.0.1', r));
     const w = (f, o) => { f = path.join(H, f); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof o === 'string' ? o : JSON.stringify(o)); };

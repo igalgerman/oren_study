@@ -3875,6 +3875,9 @@ def live_check_tick():
     """#1827 (2): the live build equals the build the last deploy made, and the voice step reported (live_check.py; reads the cached deploy statuses + one page GET per 10 min; one LIVE-BUILD alarm per problem+sha)."""
     import live_check, ghcache; importlib.reload(live_check)
     live_check.tick(ghcache.view(), live_check.fetch_live, alarm, R.RUNS / "live_check.json", log=log, note=retain_event)     # #3513: one journal record per mismatch
+    if os.environ.get("OREN_TEST") != "1":
+        import voice_health
+        voice_health.tick(R.RUNS / voice_health.FILE, alarm)
 
 def automerge_check_tick():
     """#1827 (6 + b): merge-in-Actions is on, its workflow runs and it merges green reviewed PRs (automerge_check.py; every 30 min, a daily line, MERGE-ACTIONS alarms)."""
