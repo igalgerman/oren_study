@@ -29,8 +29,8 @@ def api(preview):
         elif path in ("repos/o/i", "repos/o/g"):
             data = {"permissions": {"push": True}}
         else:
-            assert "labels=P0" in path, path
-            data = []
+            assert path.startswith("repos/o/i/issues/"), path
+            data = {"state": "closed", "labels": []}
         return 0, json.dumps(data)
     return run
 
@@ -63,6 +63,11 @@ assert "last preview comparison green (#1372)" in message, message
 alarms = scenario("success")
 assert not alarms, alarms
 alarms = observe((hour * HOUR, "pending" if hour % 2 else "success") for hour in range(73))
+assert [elapsed for elapsed, _ in alarms] == [24 * HOUR], alarms
+
+# A blocker replaced by a different one after the alarm starts a new window and alarms again.
+alarms = observe([(0, "failure"), (24 * HOUR, "failure")],
+                 saved={"blockers": ["no deploy running"], "since": NOW - 24 * HOUR, "alarmed": True})
 assert [elapsed for elapsed, _ in alarms] == [24 * HOUR], alarms
 
 for saved in (

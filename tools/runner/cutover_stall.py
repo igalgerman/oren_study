@@ -35,7 +35,7 @@ def tick(runs, now, rows, alarm):
         baseline = set(previous.get("blockers", []))
         since = previous.get("since", now)
         alarmed = previous.get("alarmed", False)
-        if not baseline or blockers < baseline:
+        if not baseline or blockers < baseline or blockers.isdisjoint(baseline):
             baseline, since, alarmed = blockers, now, False
         if not alarmed and now - since >= STALL_S:
             details = "; ".join(f"{name} ({issue}): {detail}"
