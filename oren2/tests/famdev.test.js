@@ -89,7 +89,7 @@ function fakeD1() {
 
   // #5926 the parent's notification routes: under the switch only a connected device writes, and only a browser push service is ever called
   { const FCM = 'https://fcm.googleapis.com/fcm/send/abcdef123456', EVIL = 'https://elsewhere.test/hook-12345678';
-    const pp = (p, b, h = {}) => f('/api/pp/' + FAM + '/' + p, { method: 'POST', headers: h, body: JSON.stringify(b) });
+    const pp = (p, b, h = {}) => f('/api/pp/' + FAM + '/' + p, { method: 'POST', headers: Object.assign({ origin: SITE }, h), body: JSON.stringify(b) });   // #5772 from the family's own page
     for (const ep of [EVIL, 'https://fcm.googleapis.com.elsewhere.test/x1234567', 'https://fcm.googleapis.com@elsewhere.test/x1234567', 'https://fcm.googleapis.com:8443/x1234567'])
       ok('#5926 an address that is no push service is refused: ' + ep, (await pp('sub', { endpoint: ep })).status === 400);
     for (const ep of [FCM, 'https://web.push.apple.com/QGabcdefgh', 'https://updates.push.services.mozilla.com/wpush/v2/gAAAA', 'https://wns2-db5p.notify.windows.com/w/?token=abcd'])
@@ -99,13 +99,13 @@ function fakeD1() {
     const pair2 = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']), jwk = await crypto.subtle.exportKey('jwk', pair2.privateKey);
     const pub = Buffer.from(await crypto.subtle.exportKey('raw', pair2.publicKey)).toString('base64url'), V = Object.assign({ VAPID_PUBLIC_KEY: pub, VAPID_PRIVATE_KEY: jwk.d }, env);
     const called = [], real = globalThis.fetch; globalThis.fetch = async u => { called.push(String(u)); return new Response('', { status: 201 }); };
-    try { await f('/api/pp/' + FAM + '/ask', { method: 'POST', body: JSON.stringify({ i: 'q1', x: 'x' }) }, V); } finally { globalThis.fetch = real; }
+    try { await f('/api/pp/' + FAM + '/ask', { method: 'POST', headers: { origin: SITE }, body: JSON.stringify({ i: 'q1', x: 'x' }) }, V); } finally { globalThis.fetch = real; }
     ok('#5926 only the push service is called', called.length === 1 && called[0] === FCM, JSON.stringify(called));
     // #6122 a lock request is one write, and the phone that asks at once finds it although KV still answers with the old copy (up to a minute)
     { const B = 'https://fcm.googleapis.com/fcm/send/second-123456', old = new Map(kv); let puts = [], gone = [];
       const LAG = { ...V, SAVES: { ...env.SAVES, get: async k => old.has(k) ? old.get(k) : null, put: async (k, v) => { puts.push(k); kv.set(k, v); } },
         DB: Object.assign({}, D1, { prepare: q => { if (/^\s*(INSERT|UPDATE)/i.test(q) && /meta/.test(q)) puts.push('D1'); return D1.prepare(q); } }) };
-      const ask = async (i, status) => { puts = []; globalThis.fetch = async u => new Response('', { status: String(u) === gone[0] ? 410 : status }); try { return await (await f('/api/pp/' + FAM + '/ask', { method: 'POST', body: JSON.stringify({ i, x: 'why ' + i }) }, LAG)).json(); } finally { globalThis.fetch = real; } };
+      const ask = async (i, status) => { puts = []; globalThis.fetch = async u => new Response('', { status: String(u) === gone[0] ? 410 : status }); try { return await (await f('/api/pp/' + FAM + '/ask', { method: 'POST', headers: { origin: SITE }, body: JSON.stringify({ i, x: 'why ' + i }) }, LAG)).json(); } finally { globalThis.fetch = real; } };
       const waits = async ep => (await (await f('/api/pp/pending?ep=' + encodeURIComponent(ep), {}, LAG)).json()).i;
       const r1 = await ask('n1', 201); ok('#6122 a lock request with no dead subscription writes once', r1.sent === 1 && puts.length === 1, JSON.stringify([r1, puts]));
       ok('#6122 the phone finds the request at once, also while KV is behind', await waits(FCM) === 'n1', await waits(FCM));
@@ -180,7 +180,7 @@ function fakeD1() {
         ok('#6120 ' + n + ': the pause is stored once', Object.keys(cur.set.rcpt).length === 1 && cur.set.mcpLog.length === 1); }
       { const e = mk(); let k = 0; const D = e.DB, busy = Object.assign({}, e, { DB: { exec: D.exec, prepare: q => { const s = D.prepare(q), r = {}; for (const m of ['run', 'all', 'first']) r[m] = async () => { if (/INTO (saves|famsave)/.test(q)) for (const t of ['saves', 'famsave']) D.db.prepare('UPDATE ' + t + ' SET data=?').run(JSON.stringify(Object.assign({}, start, { gems: 100 + ++k }))); return s[m](); }; r.bind = (...a) => { s.bind(...a); return r; }; return r; } } });
         const p = await pause(busy); ok('#6120 ' + n + ': a save that changes on every try: the connector says it failed, never "sent"', p.isError && !paused(await read(e)), JSON.stringify(p)); }
-      { const e = mk(); await pause(e); const r = await up(e, Object.assign({}, start, { gems: 77, rst: Date.now() }));
+      { const e = mk(); await pause(e); const r = await f('/api/savehist/restore', { method: 'POST', headers: Object.assign({ origin: SITE, 'content-type': 'application/json' }, C), body: JSON.stringify({ save: Object.assign({}, start, { gems: 77, rst: Date.now() }) }) }, e);   // #5772 an import goes through the restore route
         ok('#6120 ' + n + ': a backup import (newer restore stamp, older settings) is still stored', r.status === 200 && (await read(e)).gems === 77, r.status); }
       { const e = mk(), a = await up(e, Object.assign({}, start, { gems: 14 })), b = await up(e, Object.assign({}, start, { gems: 15, setT: 6 }));
         ok('#6120 ' + n + ': the same or newer settings time: stored as before', a.status === 200 && b.status === 200 && (await read(e)).gems === 15 && (enf ? rowOf(e, 'saves').gems === 10 : rowOf(e, 'saves').gems === 15 && rowOf(e, 'famsave').gems === 15), [a.status, b.status].join()); } }
