@@ -85,7 +85,7 @@ assert K.load_token(h) == local(h) and K.OWNER == m.ME
 # nothing it printed holds a value
 for s in SECRETS: assert not any(s in o for o in OUT), "a secret was printed"
 # registry: owner-only, reason secret; an unknown flag stops with exit 2
-e = next(x for x in json.loads((SCRIPT.parent / "registry.json").read_text(encoding="utf-8"))["scripts"] if x["id"] == "5728")
+e = json.loads((SCRIPT.parent / "registry" / "5728.json").read_text(encoding="utf-8"))
 assert e["file"] == SCRIPT.name and e["kind"] == "owner-only" and e["reason"] == "secret" and e["secret"] is True, e
 c = next(x for x in json.loads((SCRIPT.parents[1] / "runner" / "owner_todo_seed.json").read_text(encoding="utf-8")) if x["slug"] == "console-key-store-5728")
 assert c["steps_he"][0] == "ONE_COMMAND:5728" and len(c["steps_he"]) <= 3 and c["check"] == "pages-secret:" + T, "his to-do card: one command, closes by itself"

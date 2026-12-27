@@ -13,5 +13,6 @@ if S.MARK not in text:
     d = S.unified(text, new); assert d.startswith("--- a/CLAUDE.md") and "+wording-only" not in d[:0] and W.refusal(d), "its own diff is owner-only"
 assert S.apply("nothing here")[1] and S.apply(text + text)[1] if S.MARK not in text else True        # a missing / doubled sentence = error
 p = subprocess.run([sys.executable, str(R / "tools/owner_scripts/4112_wording_gate_rule.py"), "--bogus"], capture_output=True); assert p.returncode == 2
-assert any(e["file"] == "4112_wording_gate_rule.py" and e["kind"] == "owner-only" for e in json.loads((R / "tools/owner_scripts/registry.json").read_text(encoding="utf-8"))["scripts"])
+import sys as _sys; _sys.path.insert(0, str(R / "tools/owner_scripts")); from _registry import load as _load_registry   # #5281: one file per script
+assert any(e["file"] == "4112_wording_gate_rule.py" and e["kind"] == "owner-only" for e in _load_registry(R / "tools/owner_scripts" / "registry"))
 print("owner script 4112: ok")
