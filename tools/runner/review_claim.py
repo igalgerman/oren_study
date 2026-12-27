@@ -8,7 +8,7 @@ import hashlib, json, os, time
 from pathlib import Path
 import review_cut, review_log
 
-TTL_S = 5400            # a bit over the 3600 s review wait plus its start retries
+TTL_S = 7200            # a bit over the 5400 s review wait (runner.REVIEW_WAIT_S) plus its start retries
 
 def _dir(runs): return Path(runs) / "review_claims"
 def _lock(runs, pr, key): return _dir(runs) / f"{int(pr)}_{key}.lock"
@@ -66,6 +66,11 @@ def take(runs, pr, head, diff, who, local=False, now=None):
                 p.unlink(missing_ok=True)                                    # ended or dead claim: take it (one more try)
         return "held", key
     except Exception: return "go", ""
+
+def claimed_at(runs, pr, key):
+    """#6256: ISO UTC start of the live claim, the time its review's comments count from; '' when unknown."""
+    try: return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(float(_read(_lock(runs, pr, key))["at"])))
+    except (TypeError, KeyError, ValueError): return ""
 
 def release(runs, pr, key, who):
     """Free the claim of `who` (its review ended, or nothing started). -> True when `who` held it."""

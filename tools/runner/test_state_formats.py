@@ -179,7 +179,12 @@ def _placement():
 def _temp_overrides():
     L = m("localcfg"); assert L.temp_tick(NOW, RUNS / "no-config", RUNS, lambda t: None) == ["budget_zero"]      # #5858: a record before its end: read, nothing done
 
+def _pass_holds():
+    assert m("ready_hold")._pass_holds(m("runner"), now=NOW) == {"80": "pr_wait", "81": "same_file"}
+
+
 STATE_FILES = {
+    "pass_holds.json": _pass_holds,
     "temp_overrides.json": _temp_overrides,      # #5858
     "lean_start.json": lambda: (m("lean_start").unused("inbox", runs=RUNS, now=1700000100), m("lean_start").report_tick(lambda *a: (0, ""), now=1700000100, runs=RUNS, root=RUNS)),      # #5717
     "value_gate.json": lambda: m("value_gate").weekly_line(1797000200.0, RUNS),      # #5716

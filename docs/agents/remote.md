@@ -37,7 +37,7 @@ Script: `tools/runner/remote.py start|status|send` (test: `python tools/runner/t
 - The id (`session_...`) and URL come only from the start output. `claude agents --json [--all]` and `claude logs <id>`
   do **not** know cloud sessions (`No session matching ...`).
 - A session that waits on a permission card (#6034) looks the same to the runner as a silent one. The service has the state (`SESSION_STATUS_REQUIRES_ACTION`), but only the session tools inside a cloud session show it;
-  the CLI the runner uses does not (checked again with 2.1.358). So there is no card alarm: the silence rules replace the run (a worker after `nudge_minutes` + `nudge_grace_minutes`, a review after 60 min, a tester after 90 min at most), and the old session keeps its card.
+  the CLI the runner uses does not (checked again with 2.1.358). So there is no card alarm: the silence rules replace the run (a worker after `nudge_minutes` + `nudge_grace_minutes`, a review after 90 min, a tester after 90 min at most), and the old session keeps its card.
 - So the state comes from GitHub: `remote.py status <n>` reads the issue's comments (last `RESULT: DONE|STUCK` or
   `QUESTION:` line wins; none = `working`) and the PR on `lane/<n>`.
   Only comments from the latest `Runner: started` comment on count (the runner also passes its start time), so a reopened
@@ -65,7 +65,8 @@ Seen: 403 (wrong token). **Not seen:** a usage-limit refusal (cannot be forced o
 An issue whose worker ran in the cloud is also reviewed in the cloud: the runner starts a fresh cloud session with
 `remote_review_prompt` (read-only, same four colours as FLOW.md). It posts ONE PR comment; the runner polls
 `remote.review_status(pr, since=<round start>)` and takes the last `VERDICT:` line (on its own line) of a comment from this round.
-No verdict within 60 min (or a refused start) -> the issue is blocked for the orchestrator.
+No verdict within 90 min (`REVIEW_WAIT_S`, #6256) or a refused start -> the issue is blocked for the orchestrator.
+A review report (`FINDING:` / `TEST: T<n>` lines) still with no `VERDICT:` line after 10 min is asked again once, in a new session (#6256).
 RED (`VERDICT: FIX`) goes back to the worker's session (`remote.py send`, id kept in `.runs/<n>/remote.json`); if there is no
 session or the send fails, a new cloud fix session checks out `lane/<n>`. The fix reports `RESULT: DONE` on the issue as before.
 Narrow fix rounds (#4338, config `fix_narrow`, default on): the fix run is a NEW session whose prompt holds only the review points and the PR diff (`narrow_fix.prompt`; no issue body, no Acceptance, no history), on the same model and effort as before (`fix_rung` unchanged). Points a script can fix (`WORDING <path>: "old" -> "new"`, the two built copies, the missing `Fixes #n` line) are fixed first in a temp worktree with no model (`fix_session = script`). Measure: `python3 tools/runner/narrow_fix.py measure --days 3` (before and after the switch); the guard (`narrow_fix.py guard`, also after every fix round) switches it off when the second-FIX share rises more than 5 points over 30 rounds (`.runs/fix_narrow_guard.json`). A FIX whose only point is a conflict with main that is already merged runs no fix model: the next review starts (#5829, `runner.merge_only_done`). A head-branch read refused for now (budget guard, rate limit) ends the run as a retry, never as blocked (#5829).
