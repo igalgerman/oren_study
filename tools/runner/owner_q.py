@@ -45,6 +45,7 @@ GH = R.gh             # tests swap in a fake gh
 KEY_RE = re.compile(r"<!-- owner-q:([0-9a-f]{12}) -->")
 MARK = "<!-- owner_q -->"  # #211: every post of this tool (same GitHub account as the owner) -> never counted as his answer
 QUICK_S = 10        # #469: an owner question never waits longer than this on GitHub (a limit -> other identity, else queued); UI only (panel, dashboard)
+SLOW_S = 30         # #6319: the budget of a queue pass that starts with a card whose own check did not fit in QUICK_S (a PR with many tasks)
 LONG_S = 60         # #912: gate / open reads and answer-record writes wait this long per try (a PC at 100% CPU is slow, not down)
 CACHE_TTL = 60      # #912: the #205 comments are read from GitHub at most once per this many seconds (our own writes make it dirty)
 CACHE = R.RUNS / "owner_q_comments.json"
@@ -1101,7 +1102,7 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
         _log(f"post pending {key} ({window}): {R.redact(reason)}")
     s = _state(); pend = [p for p in s.get("pending", []) if (p["window"], p["question"]) != (window, question)]
     if r is None: pend.append({"window": window, "question": question, "tail": tail[-1500:], "gates": list(gates), "he": he,
-                               "tries": (old or {}).get("tries", 0) + 1, "alarmed": (old or {}).get("alarmed", False), "tried": (old or {}).get("tried", 0)})
+                               "tries": (old or {}).get("tries", 0) + 1, "alarmed": (old or {}).get("alarmed", False), "tried": (old or {}).get("tried", 0), "slow": (old or {}).get("slow", False)})
     elif _round_on() and not is_test_window(window):      # #4597: marked forwarded ONLY after _post worked
         try: import owner_auto; owner_auto.mark_forwarded(key, now, AUTO_HOME)
         except Exception as e: _log(f"mark_forwarded failed: {type(e).__name__}: {e}")
@@ -1164,6 +1165,14 @@ def _note_tried(p):
         if (q["window"], q["question"]) == (p["window"], p["question"]): q["tried"] = time.time()
     _save(s)
 
+def _note_skipped(p):
+    """#6319: this queued card could not be checked in its turn: one log line, and it counts as a failed try (the not-posted alarm); `slow` gives its next turn SLOW_S."""
+    why = "GitHub could not be read" if ghcache.quick_left() else "its check used up the time"
+    s = _state()
+    for q in s.get("pending", []):
+        if (q["window"], q["question"]) == (p["window"], p["question"]): q["tries"] = q.get("tries", 0) + 1; q["slow"] = True
+    _save(s); _log(f"skipped pending {key_of(p['window'], p['question'])} ({p['window']}): {why}")
+
 def drop_pending(key, reason):
     """#1117: remove ONE pending question (never answers, answer records, posted keys or gates) and log why. -> True when it existed."""
     s = _state(); pend = s.get("pending", [])
@@ -1204,9 +1213,10 @@ def _release_held(now):
 
 def _flush_one(gh=None, now=None):
     import merge_ok as MO
-    with ghcache.quick(QUICK_S):                              # #2633: ONE budget for all queued questions (post() nests quick(), the smaller deadline wins)
-        # #5993: give worker questions first use of the shared budget. #6317: then the one tried longest ago (a new one first), so a slow card uses up one pass, never every pass.
-        pending = sorted(_state().get("pending", []), key=lambda p: (MO.is_merge_ok(p["question"]), p.get("tried", 0)))
+    # #5993: give worker questions first use of the shared budget. #6317: then the one tried longest ago (a new one first), so a slow card uses up one pass, never every pass.
+    pending = sorted(_state().get("pending", []), key=lambda p: (MO.is_merge_ok(p["question"]), p.get("tried", 0)))
+    first = next((p for p in pending if not p.get("held_until_round")), {})
+    with ghcache.quick(SLOW_S if first.get("slow") else QUICK_S):      # #2633: ONE budget for all queued questions (post() nests quick(), the smaller deadline wins)
         for p in pending:
             if not ghcache.quick_left(): break
             if p.get("held_until_round"): continue            # #4597: waits for the round
@@ -1214,11 +1224,11 @@ def _flush_one(gh=None, now=None):
             if ref and _issue_closed(ref[1:], gh): drop_pending(key_of(p["window"], p["question"]), f"issue {ref} is closed"); continue
             _note_tried(p)
             why = MO.pending_stale(p["question"])            # #1389: recheck the PR state and head before posting
-            if why is None: continue
+            if why is None or (not why and not ghcache.quick_left()): _note_skipped(p); continue      # #6319: also a worker question whose issue read used up the time
             if why: drop_pending(key_of(p["window"], p["question"]), f"merge-OK question is stale: {why}"); continue
             if (mk := MO.mark_of(p["question"]) if MO.is_merge_ok(p["question"]) else None):  # #3935: a head already answered is never posted again
                 a = MO.answered_head(mk[0], mk[1], p.get("gates") or None)
-                if a is None: continue
+                if a is None or (not a and not ghcache.quick_left()): _note_skipped(p); continue
                 if a: drop_pending(key_of(p["window"], p["question"]), "the owner already answered this head (#3935)"); continue
             if not ghcache.quick_left(): break
             post(p["window"], p["question"], p.get("tail", ""), gh, p.get("gates", ()), **({"release": True, "now": now} if _round_on() else {}))
