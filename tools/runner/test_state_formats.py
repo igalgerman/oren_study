@@ -447,7 +447,7 @@ OTHER["date_checks.json"] = "#4486 rule 33: {issue: {date, cmd, judge, result, t
 OTHER["status_comment_log.jsonl"] = "#4486 rule 35: append-only history of status comments (status_comment.py), never read by code"
 OTHER["hygiene_history.json"] = "#4343: {day: waste numbers} for the 7-days-before value, read with a default; a missing or bad file prints no data"
 OTHER["push_no_tool.json"] = "#1419: [session names] that reported no PushNotification tool, read with a [] default; a missing or bad file means every session may be tried again for a push"
-OTHER["push_has_tool.json"] = "#1419: [session names] that confirmed a sent PushNotification, read with a [] default; a missing or bad file means no session is known to have the tool (a push then counts as not sent)"
+OTHER["push_state.json"] = "#5661: {\"<alert id> <session>\": {state: pending|sent|skipped, at}} of the phone push, read with a {} default; a missing or bad file means nothing was handed over yet, so a push may be asked again (never counted as sent)"
 OTHER["actions_told.json"] = "#4349: [[PR, head sha]] already alarmed for one head with no check suite, read with a set() default; a missing or bad file means each such head may alarm once more after a restart (the old in-memory behaviour)"
 OTHER["review_effort_guard.json"] = "#4339: {off, why, ts, since}, read with a {} default and .get per key; a missing or bad file means the new review effort rule on (config [review_effort] decides) and the switch time is written again at the next review"
 OTHER["fix_narrow_guard.json"] = "#4338: {off, why, ts, since}, read with a {} default and .get per key; a missing or bad file means narrow fix rounds on (config fix_narrow decides) and the switch time is written again at the next round"
@@ -514,6 +514,8 @@ _other("append-only log (a line per event; readers skip a bad line)",
        "idle_lanes.jsonl metrics.jsonl records.jsonl refreshes.jsonl rollup.jsonl script_gate.jsonl wording_gate.jsonl sessions.jsonl silence.jsonl "
        "stats.jsonl usage_cuts.jsonl usage_headless.jsonl usage_hist.jsonl usage_sessions.jsonl task_requests.jsonl disk_stops.jsonl")
 OTHER["control_usage.jsonl"] = "#5674: append-only, one row a day {at, roles: {role: counts}}; control_usage.compare skips a bad line; a missing file means nothing to compare yet"
+OTHER["rule_trial.json"] = "#5907: {month, trial, done}, read with a {} default; a missing or bad file means this month starts again, a rule left off by `_trial` goes back on by its time"
+OTHER["rule_acts.jsonl"] = "#5907: append-only {ts, rule}; readers skip a bad line; a missing file or one younger than 30 days shows unknown, not 0"
 _other("rebuilt each pass from the live warnings; an unreadable file means a warning is routed to the governor once more (#3311)", "gov_route.json")
 _other("one date a day; an unreadable file means the canary is sent once more (#3151)", "game_canary_day.json")
 _other("rotation memory (issue -> last intake open time); unreadable = empty, every issue counts as never tried (#3296)", "intake_tried.json")

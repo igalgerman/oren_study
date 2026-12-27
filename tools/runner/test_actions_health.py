@@ -94,3 +94,40 @@ assert A.new_heads([5], {"5": "bbb"}, told) == [5], "new head: alarm again"
 assert A.new_heads([5, 6], {"5": "bbb", "6": "ccc"}, told) == [6]
 assert "those heads" in A.head_text([1, 2], {}) and "that head" in A.head_text([1], {})
 print("ok")
+
+# The watchdog's bulk PR read supplies fresh merge state. Only the immutable
+# head commit date is reused, and a suite appearing on that head is seen.
+reads = []
+state = {"sha": "first", "mergeable": "MERGEABLE", "suite": False}
+dates = {}
+
+
+def live_prs():
+    return [{"number": 123, "headRefOid": state["sha"], "mergeable": state["mergeable"],
+             "updatedAt": "2023-01-01T00:00:00Z"}]
+
+
+def read_api(path):
+    reads.append(path)
+    if path.endswith("/check-suites"):
+        return {"check_suites": [{"app": {"slug": "github-actions"}}] if state["suite"] else []}
+    if path.startswith("commits/"):
+        return {"commit": {"committer": {"date": "2023-01-01T00:00:00Z"}}}
+    return {}
+
+
+def scan():
+    return A.read_full(T, read_api, open_prs=live_prs, commit_dates=dates)["no_suite"]
+
+
+assert scan() == [123]
+reads.clear()
+state["suite"] = True
+assert scan() == []
+assert reads == ["actions/runs?per_page=20", "commits/first/check-suites"], reads
+reads.clear()
+state["mergeable"] = "CONFLICTING"
+assert scan() == [] and reads == ["actions/runs?per_page=20"], reads
+state.update(sha="second", mergeable="MERGEABLE")
+assert scan() == [] and "commits/second" in reads, reads
+print("ok #5847 Actions scan reuses commit dates and reads suite and conflicts live")

@@ -667,7 +667,7 @@ print("ok owner_q #5993 worker question posts first and refusals log the cause")
 # #6317: a merge card whose checks use up the whole budget never keeps the other cards waiting (27 Dec: 12 cards stood still behind one with 8 gate issues)
 import merge_ok as _MO
 _ah0, _ps0, _tm0 = _MO.answered_head, _MO.pending_stale, OQ.time.time
-def _slow_head(pr, head, issues): _clk[0] += 12 if pr == 911 else 2; return None if not _GC2.quick_left() else False
+def _slow_head(pr, head, issues): _clk[0] += {911: 40, 920: 14}.get(pr, 2); return None if not _GC2.quick_left() else False
 fair = FakeGH(); fair.issues[205] = {"title": OQ.TITLE, "comments": []}
 card = lambda n: f"אישור מיזוג\n<!-- merge-ok PR #{n} head {'a' * 40} -->"
 _GC2._clock = OQ.time.time = lambda: _clk[0]; _MO.answered_head, _MO.pending_stale = _slow_head, lambda q, live=None: ""
@@ -679,6 +679,15 @@ try:
     # a new card does not wait behind the slow one either
     s = OQ._state(); s["pending"].append({"window": "pr-930", "question": card(930), "gates": [930], "he": None}); OQ._save(s)
     OQ.flush_pending(fair); assert _left() == ["pr-911"] and len(posts(fair)) == 13, _left()
+    # #6319: a card whose own check needs 14 s gets a longer turn and goes out; one that never fits is logged and reaches the not-posted alarm
+    lines = lambda n: [l for l in OQ.LOG.read_text(encoding="utf-8").splitlines() if "skipped pending" in l and f"(pr-{n})" in l]
+    assert len(lines(920)) == 1 and "used up the time" in lines(920)[0], lines(920)
+    stuck = OQ._state()["pending"][0]; assert stuck["tries"] == len(lines(911)) >= OQ.ALARM_TRIES, (stuck, lines(911))
+    # ... and so does a worker question whose issue read uses up the time
+    def hang(*a, **k): _clk[0] += 40; return 1, "timeout"
+    OQ._save({"issue": 205, "pending": [{"window": "issue-905", "question": worker, "he": None}]})
+    for _ in range(OQ.ALARM_TRIES): OQ.flush_pending(hang)
+    assert OQ._state()["pending"][0]["tries"] == OQ.ALARM_TRIES == sum("skipped pending" in l and "(issue-905)" in l for l in OQ.LOG.read_text(encoding="utf-8").splitlines()), OQ._state()["pending"]
 finally: _GC2._clock, OQ.time.time = _c0, _tm0; _MO.answered_head, _MO.pending_stale = _ah0, _ps0
 _pend("orchestrator")
 print("ok owner_q #6317 a slow card does not starve the queue")
@@ -728,8 +737,8 @@ al = [t for t in told1329 if "not posted after" in t]
 assert len(al) == 1 and "#1329b" in al[0], told1329
 # the headless call loads no tools
 OQ.TRANSLATE = None; seen1329 = []; _rs = OQ.subprocess.run; _ot = os.environ.pop("OREN_TEST")
-OQ.subprocess.run = lambda cmd, **k: (seen1329.append(cmd), type("P", (), {"returncode": 0, "stdout": "שלום עולם", "stderr": ""})())[1]
-try: OQ._claude_hebrew("hello")
+OQ.subprocess.run = lambda cmd, **k: (seen1329.append(cmd), type("P", (), {"returncode": 0, "stdout": json.dumps({"type": "result", "subtype": "success", "result": "שלום עולם"}), "stderr": ""})())[1]
+try: assert OQ._claude_hebrew("hello") == "שלום עולם"
 finally: OQ.subprocess.run = _rs; os.environ["OREN_TEST"] = _ot
 assert "--tools" in seen1329[0] and seen1329[0][seen1329[0].index("--tools") + 1] == "", seen1329
 # graphql call of the real wrapper: no --repo (also a reloaded runner)
@@ -962,14 +971,14 @@ for name, a, b, n, cards in (("plain", ("#50", ()), ("inspector", (50,)), 50, 2)
                              ("fewer", ("intake", (50, 70)), ("inspector", (50,)), 50, 2)):      # #6060: an answer meant for gate 50 alone must not open 70
     g = _two(name, a, b)
     assert OQ.merge_state(n, [], OQ.comments(OQ.find_issue(g), g)) == "closed" and len(posts(g)) == cards, (name, len(posts(g)))
-# #6060: a question without gates never joins a card that holds a gate (posted now, or while the round holds): its answer opens nothing
+# #6060: a question without gates never joins a card that holds a gate (the class list approved or not): its answer opens nothing
 _bot60 = {"login": "oren-study-bot"}; _Out60 = type('B', (io.StringIO,), {'reconfigure': lambda self, **k: None})
 _ans60 = lambda q, text, at: {"body": OQ.answer_body(q["key"], text), "author": _bot60, "createdAt": at}
 for held in (False, True):
     g = FakeGH(); OQ.STATE = tmp / f"owner_q_6060_{held}.json"; OQ.GH = g
     OQ.post("intake", "QUESTION: לשחרר את הגרסה?", gates=(50, 70))
     OQ._round_on = lambda: held; r = OQ.post("#50", "QUESTION: עם מוזיקה או בלי?"); OQ._round_on = _ro
-    if held: assert isinstance(r, OQ.Held) and "more" not in OQ._state() and OQ._state()["pending"], (r, OQ._state()); OQ._save({**OQ._state(), "pending": []}); OQ.post("#50", "QUESTION: עם מוזיקה או בלי?")
+    assert r and "more" not in OQ._state(), (r, OQ._state())
     gate60, plain60 = OQ.open_list(g); qcs60 = OQ.comments(OQ.find_issue(g), g)
     assert len(posts(g)) == 2 and gate60["gates"] == [50, 70] and plain60["gates"] == [] and "more" not in gate60, (gate60, plain60)
     plain_yes = _ans60(plain60, "כן", "2026-12-24T10:00:00Z"); gate_no, gate_yes = (_ans60(gate60, t, "2026-12-24T09:00:00Z") for t in ("לא", "כן"))

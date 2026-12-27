@@ -27,6 +27,9 @@ def run(home=None, opener=urllib.request.urlopen, now=None, out=print):
     home = Path(home or playlog.HOME)
     gh = home / "game_health"
     now = time.time() if now is None else now
+    from d1_meter_tick import cf_tests_resume_at
+    if cf_tests_resume_at(now=now, state_file=home / "d1_meter_tick.json"):
+        return 0
     today = day_of(now)
     mark = gh / "game_canary_day.json"
     try: st = json.loads(mark.read_text(encoding="utf-8"))
