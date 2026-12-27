@@ -155,6 +155,45 @@ assert val("F4", {**base, "events": e5, "ready_seen": {100 + i: T0 - 20 * HR + i
 # #3161: brake / full-lane time before the start is not wait: F4 uses the free-lane clock when there is one
 assert val("F4", {**base, "events": e5, "ready_seen": {100 + i: T0 - 20 * HR + i * 600 - 600 * M for i in range(5)}, "ready_free_seen": {100 + i: T0 - 20 * HR + i * 600 - 60 * M for i in range(5)}}) == (140.0, "g")
 assert val("F4", {**base, "events": runs(5, 200, 200)})[1] == "r"      # 400 min >= 6 h
+# #1864: resumes keep the first start and first completion of the cycle.
+resumed = []
+ready_before, ready_after = {}, {}
+for n in range(100, 105):
+    start = T0 - 4 * HR
+    resumed.extend([
+        ev(start, n, "start"),
+        ev(start + 50 * M, n, "worker_done"),
+        ev(start + 60 * M, n, "start"),
+        ev(start + 90 * M, n, "worker_done"),
+        ev(start + 100 * M, n, "start"),
+        ev(start + 100 * M, n, "worker_done"),
+        ev(start + 130 * M, n, "merged"),
+    ])
+    ready_before[n] = start - 20 * M
+    ready_after[n] = start + 10 * M
+resumed_ctx = {**base, "events": resumed}
+assert val("F2", resumed_ctx) == (50.0, "y")
+assert val("F3", resumed_ctx) == (80.0, "y")
+assert val("F4", resumed_ctx) == (130.0, "g")
+assert val("F8", resumed_ctx) == (0.0, "g")  # F8 still measures the latest worker attempt.
+assert val("F4", {**resumed_ctx, "ready_free_seen": ready_before}) == (150.0, "g")
+assert val("F4", {**resumed_ctx, "ready_free_seen": ready_after}) == (130.0, "g")
+
+# A merge ends the previous cycle. The reopened issue can resume again.
+previous_cycle = runs(5, 10, 10, start0=T0 - 8 * HR)
+reopened_ctx = {**base, "events": previous_cycle + resumed}
+assert val("F2", reopened_ctx) == (50.0, "y")
+assert val("F3", reopened_ctx) == (80.0, "y")
+assert val("F4", reopened_ctx) == (130.0, "g")
+
+# The merge is in the window even when the cycle started before it.
+long_cycle = runs(5, 1500, 60, start0=T0 - 27 * HR)
+long_cycle.extend(ev(T0 - 90 * M, n, "start") for n in range(100, 105))
+long_ctx = {**base, "events": long_cycle}
+assert val("F2", long_ctx) == (1500.0, "r")
+assert val("F3", long_ctx) == (60.0, "y")
+assert val("F4", long_ctx) == (1560.0, "r")
+
 # F5 / S4: oldest blocked issue without ready-for-human; the per-state counts ride along
 lab = lambda *n: [{"name": x} for x in n]
 c5 = {"open": [{"number": 1, "labels": lab("blocked")}, {"number": 2, "labels": lab("blocked", "ready-for-human")}, {"number": 3, "labels": lab("in-progress")}, {"number": 4, "labels": lab("ready-for-agent")}]}
