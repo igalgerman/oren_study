@@ -4,7 +4,7 @@ minutes, or its blocker is named in ONE alarm to the orchestrator. Cause of the 
 waiting for a lane or for a usage hold, nothing else looked at a PR that was already reviewed and green ("no automatic re-check exists").
 Every watchdog tick (watchdog.mergegap_tick): list the open PRs, take the ones due (stalled), P0 first, then the longest wait:
 - held by a gate or a hold (Tier R / owner-merge / no-automerge, a `blocked` PR or issue = a usage or start-limit park, a tester that has
-  not said TEST: PASS): never merged here, named once per head;
+  not said TEST: PASS): never merged here, named once per head; #5314: an issue that only carries the wait mark (`auto-wait`) is not held;
 - else the PR's diff is read (#5691, tester_hold): the runner's tester level (sync / speech code = T3) without a TEST: PASS on this head = held as 'tester';
 - else `merge.merge_pr` (the same guard as the runner, `runner.merge_block`, head pinned; nothing is loosened): the merge, or GitHub
   auto-merge; a REFUSED line is the blocker and is named once per head; an auto-merge that is armed and still open is named too.
@@ -16,6 +16,7 @@ from pathlib import Path
 import conflicts, pr_list, tester, trust
 import merge_rules as MR
 import runner as R
+import auto_wait
 import pc_down as PD
 
 MERGE_AFTER_MIN = 15   # #3874: not longer than the canary merge deadline (canary.STEPS, 20 min)
@@ -24,6 +25,11 @@ FIELDS = "number,title,isDraft,labels,mergeable,autoMergeRequest,statusCheckRoll
 VERDICT = re.compile(r"^\s*VERDICT:\s*(\S+)", re.M)
 
 def _labels(p): return {l.get("name") if isinstance(l, dict) else l for l in p.get("labels") or []}
+
+def _task_labels(issue_labels, n):
+    """#5314: the labels of the PR's task without the wait mark (auto_wait.view, #5830): it says why no run starts, often only 'its open PR', and never holds that PR's merge.
+    A `blocked` label on the PR itself, a bare one on the task, or another hold next to the mark still holds it."""
+    return set(auto_wait.view([{"number": n, "labels": (issue_labels or {}).get(n, ())}])[0]["labels"])
 
 def _path_owner(p):
     """#2855: the merge guard holds a PR by its PATHS too (runner.tier_r_files: merge gate, owner questions, workflows, secrets, owner areas).
@@ -78,7 +84,7 @@ def stalled(prs, now, issue_labels=None, minutes=MERGE_AFTER_MIN, state=None):
         info = R.pr_resume_info({**p, "mergeable": p.get("mergeable", "")})
         if R.parse_verdict(info["verdict"])[0] not in ("pass", "notes"): continue
         n = conflicts.issue_of(p)
-        L = _labels(p) | set((issue_labels or {}).get(n, ()))
+        L = _labels(p) | _task_labels(issue_labels, n)
         if _path_owner(p): L = L | {"owner-merge"}                      # #2855: path-derived Tier R = the owner's merge-OK, like the guard
         passed, since = _ready_since(p, info)
         if PD.up_age(since, now, PD.load()) < minutes * 60: continue      # #3564
@@ -100,7 +106,7 @@ def snapshot(prs, issue_labels=None, refused=None, declined=None, state=None):
         red = [] if p.get("isDraft") else info.get("ci_red") or []      # #3492: a failed check on the head: listed with or without a PASS, held for an OK or not
         if not red and R.parse_verdict(info["verdict"])[0] not in ("pass", "notes"): continue
         n = conflicts.issue_of(p)
-        L = _labels(p) | set((issue_labels or {}).get(n, ()))
+        L = _labels(p) | _task_labels(issue_labels, n)
         if _path_owner(p): L = L | {"owner-merge"}
         passed, since = _ready_since(p, info)
         needs_test = _needs_test(p, info, state)

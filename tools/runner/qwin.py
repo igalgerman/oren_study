@@ -235,7 +235,9 @@ def is_inspector(chain_pids, terminals, inspector_dir):
     ins = [t for t in terminals if t.get("state", "live") == "live" and recover.control_role(t) == "inspector"]
     if len(ins) != 1: return False
     t = ins[0]; a = recover._argv(t)
-    if not a or not re.match(r"claude(\.exe|\.cmd)?$", re.split(r"[\\/]", a[0])[-1].lower()): return False
+    if not a: return False
+    exe = re.split(r"[\\/]", a[0])[-1].lower()
+    if not re.match(r"claude(\.exe|\.cmd)?$", exe): return False
     if not any(x == "--remote-control" and re.fullmatch(re.escape(recover.RC_PREFIX) + r"inspector(-\d{4}-\d{4})?", a[i + 1]) for i, x in enumerate(a[:-1])): return False
     if _norm(_term_cwd(t)) != _norm(inspector_dir): return False
     pid = _term_pid(t)
@@ -321,6 +323,14 @@ def live_terminals():
 
 def _inspector_dir(): return Path(R.MAIN_CHECKOUT).parent
 def _chain(): return chain_pids()
+def _on_codex(): import codex_role; return codex_role.on_codex("inspector", R.RUNS)
+
+def _not_inspector():
+    """Why the caller may not record an answer of the owner's chat ('' = it may): it is not the live inspector, or (#6177) the inspector runs on Codex."""
+    if _on_codex():
+        import role_switch; log(f"chat-answer REFUSED: {role_switch.NO_ANSWER}"); return f"refused: {role_switch.NO_ANSWER}"
+    if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return "refused: not the inspector"
+    return ""
 
 def whoami():
     """#907 read-only self-test: the caller's parent chain, the inspector terminal herdr shows, and the verdict chat-answer
@@ -332,7 +342,7 @@ def whoami():
     lines.append("herdr: unreadable" if ts is None else "inspector terminals: " + (", ".join(
         f"{t.get('address') or t.get('name')} pid {_term_pid(t)} cwd {_term_cwd(t)}" for t in ins) or "none"))
     lines.append(f"inspector folder: {d}")
-    ok = is_inspector([p for p, _ in chain], ts, d)
+    ok = not _on_codex() and is_inspector([p for p, _ in chain], ts, d)
     lines.append("verdict: INSPECTOR (chat-answer would run)" if ok else "verdict: NOT the inspector (chat-answer would refuse)")
     return (0 if ok else 1), "\n".join(lines)
 
@@ -357,7 +367,7 @@ def chat_answer(keys, text, quote):
 def _chat_answer(keys, text, quote):
     if not (quote or "").strip(): return 2, "--quote is required (1-500 characters: the owner's exact words)"
     if not keys: return 2, "a question key is required"
-    if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return 1, "refused: not the inspector"
+    if no := _not_inspector(): return 1, no
     rc, out, ql = 0, [], OQ.open_list()                   # #4959: one read (or cache hit) for all the keys
     for k in keys:
         r = _record(k, text, quote, "inspector-chat", ql)
@@ -428,7 +438,7 @@ def owner_answer(channel, ref, text, quote, verified=False):
     quote = R.redact((quote or "").strip())
     if not quote or len(quote) > 500: return 2, "the owner's exact words are required (1-500 characters)"
     if channel == "inspector":
-        if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return 1, "refused: not the inspector"
+        if no := _not_inspector(): return 1, no
     elif not verified: return 1, f"refused: the {channel} caller did not verify the words are the owner's"
     with R.ghcache.quick(FG_BUDGET_S), OQ.cache_age(CACHE_OK_S): return _owner_answer(channel, ref, text, quote)     # #4959: GitHub posts wait for the watchdog
 
@@ -519,7 +529,7 @@ def chat_standing(issues, quote, mode=""):
     nums = [int(x) for x in re.findall(r"\d+", issues or "")] if re.fullmatch(r"[\s#,\d]+", issues or "") else []
     if not nums: return 2, "issue numbers are required, like 61,62"
     if not quote or len(quote) > 500: return 2, "--quote is required (1-500 characters: the owner's exact words)"
-    if not is_inspector(_chain(), live_terminals(), _inspector_dir()): refuse("the caller is not the inspector"); return 1, "refused: not the inspector"
+    if no := _not_inspector(): return 1, no
     recs = OQ.local_standing()
     recs.append({"issues": sorted(set(nums)), "quote": quote, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **({"revoked": True} if mode == "revoke" else {})})
     if mode == "revoke":                                 # a revoke closes every earlier record that names one of these issues: the list keeps no stale approval

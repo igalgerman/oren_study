@@ -48,6 +48,13 @@ const P = (rows, t = 'w') => E.fromRows(rows, t);
   await p.evaluate(() => { window.__evs = []; const O = window.OREN, t0 = O.track; O.track = function (k, d) { if (k === 'cgame') window.__evs.push(Object.assign({}, d)); return t0 && t0.apply(this, arguments); }; }); // #3131
   const ovOpen = () => p.evaluate(() => !document.querySelector('#ov').hidden);
 
+  const missingVoice = await p.evaluate(() => {
+    const T = window.TAL;
+    const clips = new Set(T.choiceList());
+    return [...Object.values(window.CHECKERS.TEXT), 'הַמְשֵׁךְ'].filter(line => !clips.has(T.spk(line)));
+  });
+  ok('checkers text and demo button are registered for voice pre-generation', missingVoice.length === 0, missingVoice.join(' | '));
+
   // ---- B1. the hub shows the checkers tile and it starts the tutorial ----
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; const T = window.TAL; T.openBuilding(T.BUILD.find(b => b.id === 'games')); }); await L.sleep(150);
   const tiles = await p.evaluate(() => [...document.querySelectorAll('#sTal .gameshub .actc')].map(c => c.dataset.act));
@@ -61,7 +68,11 @@ const P = (rows, t = 'w') => E.fromRows(rows, t);
 
   // ---- B3. walk every screen: one main action, a visible way back, the board fits, no horizontal scroll ----
   const SC = ['demo', 'cap1', 'cap2', 'game'];
-  const w = await W.walkScreens(SC, async id => { await p.evaluate(id => { document.querySelector('#ov').hidden = true; window.CHECKERS.run(() => {}, id); }, id); await L.sleep(250); },
+  const openScr = async id => {
+    await p.evaluate(id => { document.querySelector('#ov').hidden = true; window.CHECKERS.run(() => {}, id); }, id);
+    await L.sleep(250);
+  };
+  const w = await W.walkScreens(SC, openScr,
     async id => p.evaluate(() => {
       const vis = e => e && e.offsetParent !== null && getComputedStyle(e).visibility !== 'hidden';
       const btns = [...document.querySelectorAll('#sTal button')].filter(vis);                     // buttons inside the screen
@@ -75,6 +86,24 @@ const P = (rows, t = 'w') => E.fromRows(rows, t);
       if (!document.querySelector('#sTal .cksay') || !document.querySelector('#sTal .cksay').textContent.trim()) return 'no sentence';
       return true; }));
   res.push(W.walkLine('every checkers screen: board fits, one main action, back control, a sentence, no horizontal scroll', w));
+
+  const voiceWalk = await W.walkScreens([...SC, 'demo-complete'], async id => {
+    if (id === 'demo-complete') {
+      await openScr('demo');
+      await p.locator('#sTal .ckn').waitFor({ state: 'visible', timeout: 5000 });
+    } else {
+      await p.evaluate(id => window.CHECKERS.run(() => {}, id), id);
+    }
+  }, async () => p.evaluate(() => {
+    const T = window.TAL;
+    const clips = new Set(T.choiceList());
+    const sentence = document.querySelector('#sTal .cksay')?.textContent.trim();
+    if (!sentence) return 'no sentence';
+    const lines = [sentence, ...[...document.querySelectorAll('#sTal .ckn:not([hidden])')].map(e => e.textContent.trim())];
+    const missing = lines.filter(line => !clips.has(T.spk(line)));
+    return missing.length ? 'missing voice registration for ' + missing.join(' | ') : true;
+  }));
+  res.push(W.walkLine('every checkers screen has its shown lines registered for voice pre-generation', voiceWalk));
 
   // ---- B4. the tutorial ----
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.CHECKERS.run(() => {}, 'demo'); }); await L.sleep(100);
