@@ -103,10 +103,10 @@ for f in ("tools/a.ini", "tools/a.cfg", "tools/a.txt"):
     assert not c(f, patch("-password = abc  #x", "+password = abc  #yz")), f
     assert c(f, patch("-# a", "+# b")), f                                    # a full-line comment is still fine
 assert c("tools/a.py", patch("-x = 1  # a", "+x = 1  # b")) and c("tools/a.yml", patch("-a: 1  # a", "+a: 1  # b"))
-# (d) runner.py: no function-scope narrowing; #4806: edits of effective_labels / tier_of / process_locked go to the Opus approver (kind merge-system), never the review alone
-RUN = "tools/runner/runner.py"
+# (d) merge.py: no function-scope narrowing; #4806: edits of effective_labels / tier_of / parse_verdict go to the Opus approver (kind merge-system), never the review alone (#5713: the gate moved here from runner.py)
+RUN = "tools/runner/merge.py"
 for head, ch in (("def effective_labels(d, issue_labels, log=None):", ("-    labels = list(d.get(\"labels\") or [])", "+    labels = []")),
-                 ("def tier_of(x):", ("-    return 2", "+    return 1")), ("def process_locked(x):", ("-    if kind in ('pass', 'notes'):", "+    if kind in ('pass', 'notes', 'purple'):")),
+                 ("def tier_of(x):", ("-    return 2", "+    return 1")), ("def parse_verdict(x):", ("-    if kind in ('pass', 'notes'):", "+    if kind in ('pass', 'notes', 'purple'):")),
                  ("def sos_text(x):", ("-    return 1", "+    return 2"))):
     pt = "@@ -10,6 +10,6 @@ " + head + "\n" + "\n".join(ch) + "\n"
     assert A.needs_owner(F(RUN), (), {RUN: pt}) == "" and A.approver_first(F(RUN), (), {RUN: pt}) == "merge-system", head

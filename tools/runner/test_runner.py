@@ -780,9 +780,9 @@ assert "pregen.js" not in _src.split("def deploy_text", 1)[1].split("def pregen_
 print("ok pregen outside the merge lock")
 # #166: merge straight on green; update the branch only on a real conflict; lock only around `gh pr merge`
 _src = (r.HERE / "runner.py").read_text(encoding="utf-8")
-_ci = _src.split("def ci_integrate", 1)[1].split("def find_pr_merged", 1)[0]
+_ci = (r.HERE / "merge.py").read_text(encoding="utf-8").split("def ci_integrate", 1)[1]      # #5713
 assert "mech_update" in _ci and "FileLock" not in _ci          # #185: no lock for merging (GitHub merges); deploy keeps its lock
-_ib = _src.split("def integrate():", 1)[1].split("rounds = [0]", 1)[0]
+_ib = (r.HERE / "merge.py").read_text(encoding="utf-8").split("def merge_round(", 1)[1].split("\ndef ", 1)[0]      # #5713
 assert _ib.index("kind[\"ci\"] = rc == 6") < _ib.index("FileLock(\"integrate\"")   # CI path takes no lock; only the fallback does
 print("ok #166 merge on green, lock only around gh pr merge")
 # #181 merge lock watch: the lock says who/why/since; dead holders cleared; held > 20 min -> alarm
@@ -1068,10 +1068,10 @@ assert _am([_ck("pending")] * 99, ["open"] * 9 + ["merged"], timeout_s=60, poll_
 assert _am([[]] * 99, ["open"] * 99, timeout_s=60, poll_s=30)[0] == ("timeout",)
 # order: --auto only after the review passed; a FIX verdict disables it; no lock around merging; failure disables auto
 _src = (r.HERE / "runner.py").read_text(encoding="utf-8")
-_ci = _src.split("def ci_integrate", 1)[1].split("def find_pr_merged", 1)[0]
+_ci = (r.HERE / "merge.py").read_text(encoding="utf-8").split("def ci_integrate", 1)[1]      # #5713
 assert '"--auto"' in _ci and "auto_refused_clean" in _ci and "disable_auto(pr, log)" in _ci and "FileLock" not in _ci
 _proc = _src.split("verdict = \"\"; red = \"\"", 1)[1]
-assert _proc.index('stat(n, lane, "review_pass", **me, review_model=rmodel, where=where)') < _proc.index("ci_integrate(")
+assert _proc.index('stat(n, lane, "review_pass", **me, review_model=rmodel, where=where)') < _proc.index("merge_round(")
 _fix = _proc.split('stat(n, lane, "review_fix", **me, review_model=rmodel)', 1)[0].rsplit("if kind != \"fix\":", 1)[1]
 assert "disable_auto(pr, log)" in _fix
 assert '"--auto"' not in _src.split("def ci_integrate", 1)[0]                                 # nothing marks a PR before the review
@@ -1163,11 +1163,11 @@ def _mg(js, gate="none"):
     def g(*a, **k):
         calls.append(a)
         return (0, js) if a[:2] == ("pr", "view") else (0, '{"labels":[]}') if a[:2] == ("issue", "view") else (0, "")   # #1390: issue labels
-    _M.R.gh, _g1, _G1, _N1 = g, _M.R.gh, _M.R.GATE, _OQ.gate_no_owner_ok
-    _M.R.GATE = lambda n: gate
+    _M._R().gh, _g1, _G1, _N1 = g, _M._R().gh, _M._R().GATE, _OQ.gate_no_owner_ok
+    _M._R().GATE = lambda n: gate
     _OQ.gate_no_owner_ok = lambda n, pr, head: gate
     try: rc = _M.main(["557"])
-    finally: _M.R.gh, _M.R.GATE, _OQ.gate_no_owner_ok = _g1, _G1, _N1
+    finally: _M._R().gh, _M._R().GATE, _OQ.gate_no_owner_ok = _g1, _G1, _N1
     return rc, [x for x in calls if x[:2] == ("pr", "merge")]
 assert _mg('{"isDraft":false,"labels":[{"name":"blocked"}],"body":"Refs #64"}') == (1, [])
 assert _mg('{"isDraft":false,"labels":[],"body":"Refs #64"}', "closed") == (1, [])
@@ -1197,7 +1197,7 @@ for _p in (r.ci_fix_prompt(236, ["tests"], _CL), r.resolve_prompt(236, ["a.js"],
     assert _CL in _p and "lane/236" not in _p, _p
 assert "lane/7" in r.ci_fix_prompt(7, []) and "lane/7" in r.resolve_prompt(7, []) and "lane/7" in r.remote_fix_prompt(7, "x")   # default: lane/<n>
 _src = (r.HERE / "runner.py").read_text(encoding="utf-8")
-_ci = _src.split("def ci_integrate", 1)[1].split("def find_pr_merged", 1)[0]
+_ci = (r.HERE / "merge.py").read_text(encoding="utf-8").split("def ci_integrate", 1)[1]      # #5713
 assert 'f"lane/{n}"' not in _ci and "f\"{REMOTE}/lane/{n}\"" not in _ci, "ci_integrate uses the PR's head branch"
 _pl = _src.split("def process_locked", 1)[1].split("def close_windows", 1)[0]
 assert '"tools/integrate.sh", f"lane/{n}"' not in _pl and "no open PR for lane/%d" not in _pl
@@ -2056,8 +2056,8 @@ assert r.integrate_failure(7, "CI green but `gh pr merge` failed: GraphQL: Head 
 assert r.integrate_failure(8, "HEAD MOVED after the review: abc1234 has new commits") == "head moved again after the re-review (exit 8): HEAD MOVED after the review: abc1234 has new commits"   # #2033
 assert r.integrate_failure(3, "") == "merge step failed (exit 3, no output)"
 assert "integrate.sh exit" not in _src.split("def process_locked", 1)[1].split("def close_windows", 1)[0]
-_int = _src.split("def integrate():", 1)[1].split("def resolve(", 1)[0]
-assert 'if CFG.get("ci_merge", True):' in _int and "find_pr(n)" not in _int   # ci_merge=true + no PR found: rc 4, not the local full suite
+_int = (r.HERE / "merge.py").read_text(encoding="utf-8").split("def merge_round(", 1)[1].split("\ndef ", 1)[0]      # #5713
+assert 'if _R().CFG.get("ci_merge", True):' in _int and "find_pr(n)" not in _int   # ci_merge=true + no PR found: rc 4, not the local full suite
 # #302: `gh pr merge` fails on a green PR because GitHub's auto-merge merged it a moment earlier -> merged, not blocked
 def _ci_race(merge_out, final_state):
     st = {"merged": False}

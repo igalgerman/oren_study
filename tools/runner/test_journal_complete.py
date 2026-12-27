@@ -94,7 +94,7 @@ r7 = fresh()
 for rc in (6, 5, 0, 2, 4): E.on_ci(r7, 8004, rc)
 ci = evs(r7, event="ci_result", task=8004)
 check([(e["detail"]["result"], e["severity"]) for e in ci] == [("red", "warn"), ("timeout", "warn"), ("green", "info"), ("conflict", "warn"), ("failed", "warn")], "CI results: %r" % ci)
-check("on_ci(RUNS, n, rc)" in src[src.index("def integrate():"):src.index("rounds = [0]")], "the runner's integrate step reports every CI round")
+check("return merge_round(" in src[src.index("def integrate():"):src.index("rounds = [0]")] and "on_ci(_R().RUNS, n, rc)" in (Path(__file__).with_name("merge.py").read_text(encoding="utf-8").split("def merge_round(", 1)[1].split("\ndef ", 1)[0]), "the runner's integrate step reports every CI round")
 # restarts
 r8 = fresh()
 E.on_restart(r8, "control", "orchestrator", 0, "closed"); E.on_restart(r8, "control", "inspector", 1, "finished"); E.on_restart(r8, "watchdog", "watchdog", 0, "new code on main")

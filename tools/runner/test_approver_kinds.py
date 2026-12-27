@@ -40,7 +40,8 @@ neutral = patch("-  a = 1", "+  a = 2")
 for p in ("tools/runner/trust.py", "tools/runner/ghauth.py", "CLAUDE.md", ".claude/hooks/x.py"):      # #3596: merge.py, merge_ok.py, approver.py, owner_q.py, qwin.py, console_mirror.py are narrowed (kind 4 below)
     assert "approval rules" in owner(p, neutral), p
     assert A.relaxed_kinds(F(p), {p: neutral}) == {}, p
-for p in ("tools/runner/runner.py", "tools/runner/config.toml", "tools/split/guards.py"):      # #4806: the rest of the merge system: the Opus approver (kind merge-system)
+assert owner("tools/runner/runner.py", neutral) == ""      # #5713: off the list, the merge gate is in merge.py
+for p in ("tools/runner/config.toml", "tools/split/guards.py"):      # #4806: the rest of the merge system: the Opus approver (kind merge-system); #5713: config.toml when the patch does not show the setting's table
     assert owner(p, neutral) == "approver:merge-system", p
     assert A.relaxed_kinds(F(p), {p: neutral}) == {}, p
 for p in (".claude/settings.json", "tools/runner/merge_rules.py", "tools/runner/tester.py"): assert M.owner_reason(F(p), (), {p: neutral}), p
@@ -250,10 +251,11 @@ for gone in ("-    if not green: return 'red checks'", "-    if verdict != 'PASS
 for new in ("+    gh('pr', 'merge', pr, '--admin')", "+    run(['git', 'push', '--no-verify'])", "+    auto_merge = True", "+    skip_ci = True", "+    return gate_open(pr, head) or True",
             "+    ok = ('approved')", "+    TOKEN = 'ghp_abcdefghij0123456789'", "+    OPEN_ALWAYS = 'OPEN'", "+    gh('api', '-X', 'PUT', f'repos/x/pulls/{pr}/merge')", "+    post_app(owner_answer)"):
     for p in TI: assert owner(p, patch(new)) == "approver:merge-system" or "secrets" in owner(p, patch(new)), (p, new)
-# never narrowed: trust / identity, runner.py, config, guards, CLAUDE.md, hooks, and a PR that also touches a rule / settings file
+# never narrowed: trust / identity, guards, CLAUDE.md, hooks, and a PR that also touches a rule / settings file
 for p in ("tools/runner/trust.py", "tools/runner/ghauth.py", "CLAUDE.md"):
     assert "approval rules" in owner(p, alarm), p
-for p in ("tools/runner/runner.py", "tools/runner/config.toml", "tools/split/guards.py"):      # #4806: the Opus approver
+assert owner("tools/runner/runner.py", alarm) == ""      # #5713
+for p in ("tools/runner/config.toml", "tools/split/guards.py"):      # #4806: the Opus approver
     assert owner(p, alarm) == "approver:merge-system", p
 mixed = [{"path": TI[0], "status": "modified"}, {"path": "tools/runner/trust.py", "status": "modified"}]
 assert "approval rules" in A.needs_owner(mixed, (), {TI[0]: alarm, "tools/runner/trust.py": alarm})
