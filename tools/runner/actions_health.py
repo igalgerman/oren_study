@@ -76,6 +76,8 @@ def read(now, get):
 
 def _rest_prs(get):
     """Fallback when the bulk read cannot supply live mergeability."""
+    # Conflicting PRs do not start pull_request workflows. An unreadable PR
+    # is also left out of this pass (#3590).
     live = []
     for p in get("pulls?state=open&per_page=30") or []:
         d = get(f"pulls/{p['number']}")
@@ -88,7 +90,9 @@ def _rest_prs(get):
 
 def read_full(now, get, *, open_prs=None, commit_dates=None):
     """Read Actions health. open_prs() can supply a live bulk list with mergeability.
-    commit_dates keeps only immutable commit timestamps, keyed by full head SHA."""
+    commit_dates keeps only immutable commit timestamps, keyed by full head SHA.
+    Return no_suite PR numbers, startup failures, others_ok, started and the
+    heads of PRs without suites. An unreadable response is unknown (#3590)."""
     try:
         rows = open_prs() if open_prs is not None else None
         if rows is None:
@@ -107,7 +111,7 @@ def read_full(now, get, *, open_prs=None, commit_dates=None):
             if at is None:
                 c = get(f"commits/{sha}")
                 if c is None:
-                    continue
+                    continue  # unreadable commit: skip the PR this pass (#3590)
                 at = _epoch(((c.get("commit") or {}).get("committer") or {}).get("date") or "")
                 if at is not None:
                     dates[sha] = at

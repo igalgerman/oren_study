@@ -61,8 +61,8 @@ def reusing(s):
     finally: _ctx.s = prev
 
 SCAN_DETAILS = ("body", "comments", "commits", "files")
-SCAN_SIGN = ("headRefOid", "baseRefName", "baseRefOid", "updatedAt")
-_scan_details = {}
+SCAN_SIGN = ("headRefOid", "baseRefName", "updatedAt")
+_scan_details: dict[tuple[str, int], tuple[tuple, float, dict]] = {}
 _scan_small = {"until": 0.0}
 
 
@@ -98,13 +98,34 @@ def _scan(gh, fields, limit, now, repo):
 
     from ghcache import COMMENTS_KEEP
 
-    todo = []
+    # Older gh versions cannot select baseRefOid. REST exposes the base
+    # SHA in the open list, without requiring one extra request per PR.
+    from repos import pr_repo
+    bases = {}
+    if any(any(f not in p for f in details) for p in prs):
+        rc, out = gh("api", f"repos/{repo or pr_repo()}/pulls?state=open&per_page=100")
+        if not rc:
+            bases = {p["number"]: p for p in (_load(out) or []) if isinstance(p, dict) and "number" in p}
+    entries = []
+    stale = []
     for p in prs:
         key = (repo, p["number"])
-        sig = tuple(p.get(f) for f in SCAN_SIGN)
+        rest = bases.get(p["number"], {})
+        base = rest.get("base") or {}
+        version = tuple(p.get(f) for f in SCAN_SIGN)
+        base_sha = base.get("sha") if (rest.get("head") or {}).get("sha") == version[0] and base.get("ref") == version[1] else None
+        sig = (*version, base_sha)
         old_sig, at, saved = _scan_details.get(key, ((), 0, {}))
-        # Edited comments do not always move updatedAt. Use the same age bound as #5777.
-        if sig != old_sig or not 0 <= now - at < COMMENTS_KEEP:
+        entries.append((p, key, sig, old_sig, at, saved))
+        if all(sig) and sig == old_sig and now - at >= COMMENTS_KEEP:
+            stale.append((at, key))
+    refresh_keys = {key for _, key in sorted(stale)[:REFILL_MAX]}
+    todo = []
+
+    for p, key, sig, old_sig, at, saved in entries:
+        # Refresh unchanged entries oldest first so a single tick does
+        # not reread every comment after the edit-detection interval.
+        if not all(sig) or sig != old_sig or now < at or key in refresh_keys:
             saved = {}
         missing = [f for f in details if f not in saved and f not in p]
         p.update({f: saved[f] for f in details if f in saved})
@@ -124,11 +145,18 @@ def _scan(gh, fields, limit, now, repo):
             return False
         if not isinstance(more, dict) or not all(f in more for f in missing):
             return False
-        if added_details and all(sig) and tuple(more.get(f) for f in SCAN_SIGN) != sig:
-            return False  # the PR moved between the list and the detail read
+        moved = added_details and all(sig) and tuple(more.get(f) for f in SCAN_SIGN) != sig[:-1]
+        if moved:
+            for field in saved:
+                p.pop(field, None)
         p.update({f: more[f] for f in missing})
         added = {f: more[f] for f in missing if f in details}
-        if added and all(sig):
+        if moved:
+            p.update({f: more[f] for f in SCAN_SIGN if f in more})
+            # The list's checks belong to the previous version. Defer
+            # decisions for this PR until the next live scan.
+            p["statusCheckRollup"] = []
+        if added and all(sig) and not moved:
             _scan_details[key] = (sig, at, {**saved, **added})
         return True
 

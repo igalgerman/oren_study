@@ -21,7 +21,12 @@ calls = []
 
 
 def gh(*args):
+    if args[0] == "api":
+        return 0, json.dumps([{"number": row["number"], "head": {"sha": row["headRefOid"]},
+                              "base": {"ref": row["baseRefName"], "sha": row["baseRefOid"]}}])
     fields = args[args.index("--json") + 1].split(",")
+    if "baseRefOid" in fields:
+        return 1, 'Unknown JSON field: "baseRefOid"'
     calls.append((args[1], set(fields)))
     data = {field: row[field] for field in fields}
     return 0, json.dumps([data] if args[1] == "list" else data)
@@ -52,6 +57,8 @@ assert any(fields & DETAILS for _, fields in calls), "a normal decision read sti
 # A node-limit refusal switches to a small list, with live point reads
 # for checks only after the scan has already filled the detail cache.
 def limited_gh(*args):
+    if args[0] == "api":
+        return gh(*args)
     fields = args[args.index("--json") + 1].split(",")
     if args[1] == "list" and "statusCheckRollup" in fields:
         return 1, "GraphQL query exceeds node limit"
@@ -100,6 +107,8 @@ def fake_gh(*args, **kwargs):
         return 0, "diff --git a/example b/example"
     if args[:2] == ("pr", "list") or args[:2] == ("pr", "view"):
         assert W.R.ghcache.fresh_needed()
+        return gh(*args)
+    if args[0] == "api" and "per_page=100" in args[1]:
         return gh(*args)
     if args[0] == "api":
         return fake_run(["gh", *args], **kwargs)
@@ -162,6 +171,44 @@ assert [path for path in api_reads if path.startswith("commits/")] == [
     f"commits/{row['headRefOid']}/check-suites"], api_reads
 print("ok #5847 watchdog ticks reuse details and see decisions change on the same head")
 
+# Make a Tier R candidate eligible only when its list checks turn green.
+# The same-head check can then turn red again at the actual card gate.
+row.update(headRefOid="a1" * 20, labels=[{"name": "owner-merge"}],
+           statusCheckRollup=[{"name": "tests", "conclusion": "FAILURE"}],
+           comments=[{"author": {"login": "igalgerman"}, "body": "TEST: T0\nVERDICT: PASS",
+                      "createdAt": "2023-01-03T00:00:00Z"}],
+           commits=[{"committedDate": "2023-01-01T00:00:00Z"}])
+gate_reads, cards = [], []
+original_sweep = W.R.merge_ok_sweep
+original_gh = W.R.gh
+
+
+def card_gh(*args, **kwargs):
+    if args[:2] == ("pr", "view") and args[-1] == W.MO.FINAL_FIELDS:
+        assert W.R.ghcache._live_pr(["gh", "pr", "view"]) and not pr_list.is_scanning()
+        gate_reads.append(args)
+        result = {f: row[f] for f in W.MO.FINAL_FIELDS.split(",")}
+        result["statusCheckRollup"] = [{"name": "tests", "conclusion": "FAILURE"}]
+        return 0, json.dumps(result)
+    return original_gh(*args, **kwargs)
+
+
+def post_card(pr, head, issues, title, verdict):
+    if W.MO._final(pr, head) == "":
+        cards.append(pr)
+        return "card"
+    return ""
+
+
+W.R.gh = card_gh
+W.R.merge_ok_sweep = lambda prs, **kwargs: original_sweep(
+    prs, post=post_card, first=lambda *args: False, issue_labels=lambda n: [])
+sweep()
+assert not gate_reads
+row["statusCheckRollup"] = [{"name": "tests", "conclusion": "SUCCESS"}]
+sweep()
+assert len(gate_reads) == 1 and not cards, (gate_reads, cards)
+
 # Watchdog timing keeps its existing slow line and includes real endpoint
 # counts, including repeats, without printing query values.
 logs = []
@@ -177,3 +224,48 @@ def note_reads():
 
 W.step("ci_gate_tick", note_reads, limit=10)
 assert any("ci_gate_tick took " in line and "repos/{o}/{r}/issues/{n}/comments 2" in line for line in logs), logs
+
+# Refresh unchanged entries in batches, and keep the rest of the scan when
+# one PR changes after the list request.
+batch = {n: dict(row, number=n) for n in range(100, 100 + pr_list.REFILL_MAX + 3)}
+views = []
+move = False
+
+
+def batch_gh(*args):
+    if args[0] == "api":
+        return 0, json.dumps([{"number": n, "head": {"sha": p["headRefOid"]},
+                              "base": {"ref": p["baseRefName"], "sha": p["baseRefOid"]}}
+                             for n, p in batch.items()])
+    fields = args[-1].split(",")
+    if args[1] == "list":
+        return 0, json.dumps([{f: p[f] for f in fields} for p in batch.values()])
+    n = int(args[2])
+    if DETAILS.intersection(fields):
+        views.append(n)
+    p = batch[n]
+    if move and n == 100:
+        p = dict(p, body="Updated", headRefOid="moved")
+    return 0, json.dumps({f: p[f] for f in fields})
+
+
+def read_batch(now):
+    return pr_list.read(batch_gh, FIELDS, repo="test/batch", now=now, scan=True)
+
+
+assert len(read_batch(1000)) == len(batch)
+views.clear()
+expiry = 1000 + W.R.ghcache.COMMENTS_KEEP
+assert len(read_batch(expiry)) == len(batch)
+assert len(views) == pr_list.REFILL_MAX, views
+views.clear()
+assert len(read_batch(expiry + 1)) == len(batch)
+assert len(views) == 3, views
+views.clear()
+batch[100]["updatedAt"] = "changed"
+move = True
+got = {p["number"]: p for p in read_batch(expiry + 2)}
+assert len(got) == len(batch) and views == [100], views
+assert got[100]["body"] == "Updated" and got[100]["statusCheckRollup"] == []
+views.clear()
+assert len(read_batch(expiry + 3)) == len(batch) and views == [100], views

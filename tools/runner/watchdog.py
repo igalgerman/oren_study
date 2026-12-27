@@ -1998,8 +1998,6 @@ def step(name, fn, *a, now=None, limit=None, **k):
         f"{endpoint} {n}" for endpoint, n in sorted(call_mix.items(), key=lambda item: (-item[1], item[0]))[:6])
     if took > STEP_SLOW_S:
         log(f"step {name} took {took:.0f} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)}); {R.ghcache.slow_text(waits, took=took)}{mix}")
-    elif call_mix:
-        log(f"step {name} gh calls {counts.get('gh', 0)}{mix}")
     e = box.get("e")
     if e is None:
         try: import crash_issue; crash_issue.ok(name)      # #1827 (4): a step that ran fine starts its crash count again
