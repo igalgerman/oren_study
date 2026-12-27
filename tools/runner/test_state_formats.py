@@ -411,12 +411,14 @@ OTHER_TOOL = "another tool's file (skill_eval, game_health, owner_run, vapid_sec
 # sorted-list: start (#5281: one entry per line, sorted; tools/runner/test_list_files.py)
 OTHER[".claude.json"] = "#5605: not runner state: Claude Code's own file of answered dialogs; harden.py only reads its remoteDialogSeen flag; a missing or bad file is named as a missing step"
 OTHER[".credentials.json"] = "#5722: not runner state: the Claude CLI's own login file; login_watch reads only the refresh token's expiry time; a missing or changed file means 'expiry cannot be read'"
+OTHER[".factory-hook.jsonl"] = "#6184: not runner state: the check's own folder holds it for one run (what agy asked, what the hook answered) and removes it"
 OTHER[".meta.json"] = OTHER_TOOL
 OTHER["actions.jsonl"] = APPEND_LOG
 OTHER["actions_told.json"] = "#4349: [[PR, head sha]] already alarmed for one head with no check suite, read with a set() default; a missing or bad file means each such head may alarm once more after a restart (the old in-memory behaviour)"
 OTHER["agy.json"] = "#6183: the Antigravity CLI's settings {user, agy}, written by the owner script and the daily update, read with .get; missing or bad = refused, nothing starts"
 OTHER["agy.lock"] = "#6183: a lock file (one agy start at a time), no content to read"
 OTHER["agy_login.json"] = "#6183: {boot} = the machine's boot number at the last agy login, read with a default; a missing or bad file means 'restart since the login: unknown'"
+OTHER["agy_proof.json"] = "#6184: {key, at} = the last good run of agy_safety.py check, read with a default; a missing, bad or other-version file means 'not proven': agy is not started"
 OTHER["alarm_text.json"] = "#4343: {counts, passes} of the alarm-text still-true check, read with a default; a missing or bad file means no history (the alarm is held until it passes twice again)"
 OTHER["api_credit.json"] = "#5489: not runner state: a private-folder file of the owner; switch.py only copies its bytes to the other machine (board.py reads it with a fallback)"
 OTHER["applied.jsonl"] = "#4594: append-only log of owner cards applied by the written rule (private data folder), readers skip a bad line; a missing file means an empty digest"

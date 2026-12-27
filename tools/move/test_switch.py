@@ -490,6 +490,7 @@ STAYS = {      # one file per line, sorted: the merge step keeps both sides' add
     # sorted-list: start
     ".claude.json": MACHINE,
     ".credentials.json": MACHINE,
+    ".factory-hook.jsonl": NOT_STATE,
     ".meta.json": NOT_STATE,
     "3319_signin_after_update.json": OWNER_SCRIPTS,
     "3381.json": OWNER_SCRIPTS,
@@ -498,6 +499,7 @@ STAYS = {      # one file per line, sorted: the merge step keeps both sides' add
     "actions_health.json": CACHE,
     "agy.json": MACHINE,
     "agy_login.json": MACHINE,
+    "agy_proof.json": MACHINE,
     "alive.json": MACHINE,
     "answerer_profile.json": OWNER_KEYS,
     "area_done.json": CACHE,
@@ -558,6 +560,7 @@ STAYS = {      # one file per line, sorted: the merge step keeps both sides' add
     "harden_watch.json": MACHINE,
     "headless_starts.jsonl": HISTORY,
     "held_prs.json": CACHE,
+    "hooks.json": NOT_STATE,
     "idle_lanes.jsonl": HISTORY,
     "inspector_mod.json": CACHE,
     "installed_plugins.json": MACHINE,
