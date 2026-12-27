@@ -60,6 +60,14 @@ del missing["cwd"]
 assert ask(missing)["decision"] == "deny", missing
 assert says("run_command", CommandLine="ls", Cwd=str(ws)) == "allow"
 
+for option in ("BypassSandbox", "IsDaemon"):
+    for value in (True, None, "false", 0):
+        assert says("run_command", CommandLine="pwd", **{option: value}) == "deny"
+    assert says("run_command", CommandLine="pwd", **{option: False}) == "allow"
+for path in ("~/.gem*/antigravity-cli/*token", "../.gem*/antigravity-cli/*token", "/home/*/.gemini/x"):
+    assert run(f"cat {path}") == "deny", path
+assert run("ls *.py") == "allow"
+
 # the file tools, under the documented and the real names, with every path key
 for t, k in (("write_file", "Path"), ("edit_file", "Path"), ("write_to_file", "TargetFile"), ("replace_file_content", "TargetFile"), ("multi_replace_file_content", "TargetFile")):
     assert says(t, **{k: str(ws / "a/b.txt"), "Content": "see ~/.ssh"}) == "allow" and says(t, **{k: "a.txt"}) == "allow", t

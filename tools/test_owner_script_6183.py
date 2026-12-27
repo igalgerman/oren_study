@@ -137,6 +137,24 @@ assert "lock is taken back" in out and not any((g / f).exists() for f in rules) 
 assert not (b.root / S.SUDOERS).exists() and not (b.priv / "agy.json").exists() and (b.priv / "agy.json.off").exists() and exe.exists()
 rc, out = b.go("--undo"); assert rc == 0 and "Nothing changed" in out, out
 
+# AppArmor changes are dry-run visible, backed up, and reversible.
+for previous in (None, "previous profile"):
+    b = Box()
+    profile, backup = b.root / S.PROFILE_PATH, b.root / S.PROFILE_BACKUP
+    profile.parent.mkdir(parents=True)
+    if previous is not None:
+        profile.write_text(previous)
+    was = b.files()
+    rc, out = b.go("--check")
+    assert rc == 0 and "WOULD the AppArmor" in out and b.files() == was, out
+    assert b.go()[0] == 0 and profile.read_text() == S.PROFILE
+    assert [a[1] for a in b.calls if a[0] == "apparmor_parser"] == ["-Q", "-r"]
+    assert (backup.read_text() if backup.exists() else None) == previous
+    assert b.go()[0] == 0 and not any(a[0] == "apparmor_parser" for a in b.calls)
+    assert b.go("--undo")[0] == 0 and not backup.exists()
+    assert [a[1] for a in b.calls if a[0] == "apparmor_parser"] == (["-R", "-r"] if previous else ["-R"])
+    assert (profile.read_text() if profile.exists() else None) == previous
+
 # stops before any change: a foreign sudo rule, an admin or shared group, no factory user, unreadable settings
 def foreign(b): (b.root / S.SUDOERS).parent.mkdir(parents=True); (b.root / S.SUDOERS).write_text("other")
 def group(g): return lambda b: (b.users.update(agy="/home/agy"), setattr(b, "groups", f"agy {g}"))

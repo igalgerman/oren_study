@@ -2,7 +2,7 @@
 started by the shell launcher `hook` next to it. stdin = one call as JSON {cwd, workspacePaths, toolCall {name, args}}; stdout = one line {"decision": "allow"} or
 {"decision": "deny", "reason"}, always exit 0: since agy 1.5.25 a hook that crashes, is late or says nothing readable lets the call run. So every error here is a deny.
 Commands: command_stops.py, the same rules as Claude's guard and Codex's hook. File tools: no secret, no login; writing only inside the run's folder. A tool not named here is refused."""
-import json, os, re, sys
+import json, os, re, shlex, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import command_stops, guard
@@ -35,6 +35,13 @@ def refused(d):
     if name == "run_command":
         cmd = args["CommandLine"]
         if not isinstance(cmd, str) or not cmd.strip(): return "", "a command the guard cannot read"
+        for option in ("BypassSandbox", "IsDaemon"):
+            if args.get(option, False) is not False:
+                return cmd, f"{option} must be false"
+        # A shell glob can hide a protected path component from the text guard.
+        for word in shlex.split(cmd):
+            if ("/" in word or word.startswith((".", "~"))) and re.search(r"[*?\[]", word):
+                return cmd, "a wildcard in a path can expose a secret or a login"
         home = os.path.realpath(os.path.expanduser("~"))
         folders = [d.get("cwd")]
         if "Cwd" in args:

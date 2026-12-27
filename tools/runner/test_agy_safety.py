@@ -31,6 +31,8 @@ def real_lock():
         if a[0] == "chown": a = [x.replace("root:agy", f"0:{who.pw_gid}").replace("agy:agy", f"{who.pw_uid}:{who.pw_gid}") for x in a]
         p = subprocess.run(a, capture_output=True, text=True); return p.returncode, p.stdout + p.stderr
     cfg, s = {"user": "agy", "agy": str(opt / "1.0.0/agy")}, Sys(); S.install(S.guard_dir(cfg))
+    rc, out, err, late = A._start(cfg, s, [str(S.guard_dir(cfg) / "sandbox-probe")])
+    assert rc == 0 and not late and re.fullmatch(r"open mnt:\[\d+\]\s*", out), (rc, out, err)
     bad = S.locked(cfg, s); assert bad and "hooks.json" in bad[0] and "could change it" in bad[0] and "owner script" in bad[0], bad
     O.STATE = str(box / "setup.json")      # never this machine's own
     w = O.Setup(False, run, "/", None); w.exe = cfg["agy"]

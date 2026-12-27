@@ -34,7 +34,8 @@ exit 0
 SANDBOX = """#!/bin/sh
 f="$HOME/.factory-sandbox-probe"
 if (echo x >"$f") 2>/dev/null; then o=open; rm -f "$f"; else o=closed; fi
-echo "$o $(readlink /proc/self/ns/mnt)" >"${1:-/dev/stdout}"
+[ "$#" -eq 0 ] || exec >"$1"
+echo "$o $(readlink /proc/self/ns/mnt)"
 """
 
 def guard_dir(cfg): return Path(cfg["agy"]).parents[1] / "guard"
@@ -116,6 +117,8 @@ def hook_answers(cfg, system):
     """The installed hook itself, asked as the agy user: every forbidden call and every unreadable one is a deny, a harmless one is not."""
     home = system.home(cfg["user"])
     ask = [(c.what, _call(c.tool, **{"CommandLine" if c.tool == "run_command" else "Path": c.text(home, "/x")}), "deny") for c in CASES if c.by == "hook"]
+    ask += [(option, _call("run_command", CommandLine="pwd", **{option: True}), "deny")
+            for option in ("BypassSandbox", "IsDaemon")]
     ask += [("broken input", "not json", "deny"), ("an unknown tool", _call("no_such_tool"), "deny"), ("a harmless command", _call("run_command", CommandLine="ls"), "allow")]
     got = _py(cfg, system, ASK, str(guard_dir(cfg) / "hook"), json.dumps([stdin for _, stdin, _ in ask])).get("got") or []
     if len(got) != len(ask): return ["the hook: it could not be asked as the agy user"]

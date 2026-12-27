@@ -24,6 +24,17 @@ RULE = f"{FACTORY} ALL=({AGY}) NOPASSWD: ALL\n"
 STATE = "etc/factory-agy-setup.json"
 ONE = f"ssh -t root@factory python3 -B ~factory/factory/a/tools/owner_scripts/{Path(__file__).name}"
 
+PROFILE_PATH = "etc/apparmor.d/factory-agy"
+PROFILE_BACKUP = "etc/factory-agy.apparmor.before"
+PROFILE = """abi <abi/4.0>,
+include <tunables/global>
+
+profile factory-agy /opt/agy/*/agy flags=(unconfined) {
+  userns,
+  include if exists <local/factory-agy>
+}
+"""
+
 class Failed(Exception): pass
 
 def _run(argv, show=False):
@@ -200,8 +211,57 @@ class Setup:
         if rc != 0: self.unlock_files(home); raise Failed("agy does not work with the locked files, so they are taken back: " + out.strip())
         self.note("locked")
 
+    def apparmor(self):
+        profile, backup = self.path(PROFILE_PATH), self.path(PROFILE_BACKUP)
+        if not profile.parent.is_dir():
+            return
+        if profile.is_symlink() or backup.is_symlink():
+            raise Failed("the agy AppArmor profile or backup is a symlink")
+        state = self.state()
+        same = profile.is_file() and profile.read_text(encoding="utf-8") == PROFILE
+        if same and state.get("apparmor_loaded"):
+            return
+        self.say("the AppArmor user namespace profile for /opt/agy/*/agy")
+        if self.check:
+            return
+        if backup.exists() and not state.get("apparmor_had_profile"):
+            raise Failed("an untracked agy AppArmor backup already exists")
+        part = self.path("etc/factory-agy.apparmor.part")
+        with part.open("x", encoding="utf-8") as f:
+            f.write(PROFILE)
+        try:
+            self.ok("apparmor_parser", "-Q", part)
+            if "apparmor_had_profile" not in state:
+                self.note("apparmor_had_profile", profile.exists())
+            if self.state()["apparmor_had_profile"] and not backup.exists():
+                os.replace(profile, backup)
+            os.replace(part, profile)
+            self.ok("apparmor_parser", "-r", profile)
+            self.note("apparmor_loaded")
+        finally:
+            part.unlink(missing_ok=True)
+
+    def undo_apparmor(self):
+        state = self.state()
+        if "apparmor_had_profile" not in state:
+            return
+        profile, backup = self.path(PROFILE_PATH), self.path(PROFILE_BACKUP)
+        if profile.is_symlink() or backup.is_symlink():
+            raise Failed("the agy AppArmor profile or backup is a symlink")
+        if profile.exists() and profile.read_text(encoding="utf-8") == PROFILE:
+            if state.get("apparmor_loaded"):
+                self.ok("apparmor_parser", "-R", profile)
+                self.note("apparmor_loaded", None)
+            profile.unlink()
+        elif profile.exists() and (backup.exists() or not state["apparmor_had_profile"]):
+            raise Failed("the agy AppArmor profile changed after setup")
+        if backup.exists():
+            self.ok("apparmor_parser", "-r", backup)
+            os.replace(backup, profile)
+        self.note("apparmor_had_profile", None)
+
     def apply(self):
-        self.look(); self.user(); self.program(); self.sudo_rule(); self.settings(); self.lock()
+        self.look(); self.user(); self.program(); self.sudo_rule(); self.settings(); self.lock(); self.apparmor()
         if not self.check and not self.state().get("done"): self.note("done")
 
     def undo(self):
@@ -215,6 +275,7 @@ class Setup:
         if real.is_file(): os.replace(real, real.with_name("agy.json.off")); print(f"Settings put aside: {real}.off (agy is off)")
         if new.is_file(): new.unlink(); print("The settings of the unfinished run are removed.")
         if self.path(SUDOERS).is_file() and self.path(SUDOERS).read_text(encoding="utf-8") == RULE: self.path(SUDOERS).unlink(); print("The sudo rule is removed.")
+        self.undo_apparmor()
         self.path(STATE).unlink()
         print("Undone. The user agy and the program stay.")
 
