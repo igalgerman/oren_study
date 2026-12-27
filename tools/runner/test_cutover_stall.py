@@ -6,6 +6,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
+os.environ["OREN_TEST"] = "1"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "split"))
 import go_line
 
