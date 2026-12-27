@@ -2,6 +2,7 @@
 // Browser only. Synthetic data only. Usage: node tests/gameshub.test.js
 // A. the hub tiles (8, at most 8, Hebrew names with nikud, one name each)   B. no scrolling at 960x450, 1280x550 and phone 390x844
 // C. each new tile opens its game and one Back returns to the hub           D. the games also stay where they are today (the thinking tower, the same act ids)
+// F. #6131 a switched-off activity or hidden building has no puzzle tile
 // E. the hub is walked on every viewport (tests/walk.js, #745): the failure line lists the screens that break the rule
 const { chromium } = require('playwright');
 const L = require('./lib.js');
@@ -54,6 +55,18 @@ const VIEWS = [['960x450', { width: 960, height: 450 }], ['1280x550', { width: 1
     ok(`C2 ${tile}: one Back returns to the hub`, await p.evaluate(() => !!document.querySelector('#sTal .gameshub')));
   }
   ok('C3 one more Back from the hub leaves the world (no second hub)', (await p.click('#btnBack'), await L.sleep(250), await p.evaluate(() => !document.querySelector('#sTal .gameshub'))));
+
+  // ---- F. #6131 the parent's switches: a switched-off puzzle (or its hidden building) has no tile ----
+  const tilesWith = async (offA, hide) => { await p.evaluate(([offA, hide]) => { const S = window.OREN.save.set; S.offA = offA; S.hide = hide; }, [offA, hide]); await showHub(p); return (await hubInfo(p)).ids; };
+  const ALL = OLD.concat(Object.keys(NEW));
+  for (const [tile, act] of Object.entries(NEW)) {
+    const ids = await tilesWith({ [act]: 1 }, {});
+    ok(`F1 ${act} switched off: only its tile is gone, the others keep their order`, ids.join() === ALL.filter(x => x !== tile).join(), ids.join());
+  }
+  const hid = await tilesWith({}, { think: 1 });
+  ok('F2 the thinking tower hidden by the parent: the puzzle tiles are gone, the board games stay', hid.join() === OLD.join(), hid.join());
+  const back = await tilesWith({}, {});
+  ok('F3 switched on again (same save, no reload): all 8 tiles', back.join() === ALL.join(), back.join());
 
   // ---- D. the games also stay where they are today ----
   const D = await p.evaluate(() => { const T = window.TAL, th = T.BUILD.find(x => x.id === 'think'), g = T.BUILD.find(x => x.id === 'games');

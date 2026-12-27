@@ -765,12 +765,15 @@ function clockSetSVG(T){const a=HANDS.ang(T);return `<svg class="clock set" view
   `<line class="hh" x1="100" y1="100" x2="100" y2="56" stroke="#23303b" stroke-width="11" stroke-linecap="round" transform="rotate(${a.h} 100 100)"/>`+
   `<line class="mh" x1="100" y1="100" x2="100" y2="26" stroke="#3a8fc4" stroke-width="6" stroke-linecap="round" transform="rotate(${a.m} 100 100)"/><circle cx="100" cy="100" r="7" fill="#e4572e"/></svg>`;}
 function clockSetT(s,T){s.dataset.t=T;const a=HANDS.ang(T);s.querySelector('.hh').setAttribute('transform',`rotate(${a.h} 100 100)`);s.querySelector('.mh').setAttribute('transform',`rotate(${a.m} 100 100)`);}
-addEventListener('pointerdown',e=>{const s=e.target&&e.target.closest&&e.target.closest('svg.clock.set');if(!s||s.dataset.lock)return;e.preventDefault();
+let clockDrag=null;/* #6130 the one finger turning a clock */
+addEventListener('pointerdown',e=>{if(clockDrag&&(e.pointerId===clockDrag.id||!clockDrag.s.isConnected))clockDrag.end();/* its lift never came */
+  const s=e.target&&e.target.closest&&e.target.closest('svg.clock.set');if(!s||s.dataset.lock)return;e.preventDefault();if(clockDrag)return;const id=e.pointerId;
   const pos=ev=>{const r=s.getBoundingClientRect();const x=(ev.clientX-r.left)/r.width*200-100,y=(ev.clientY-r.top)/r.height*200-100;return {x,y,deg:(Math.atan2(x,-y)*180/Math.PI+360)%360};};
   const p0=pos(e),a=HANDS.ang(+s.dataset.t),tip=(d,r)=>Math.hypot(p0.x-r*Math.sin(d*Math.PI/180),p0.y+r*Math.cos(d*Math.PI/180));
   const hand=tip(a.h,44)<tip(a.m,74)?'h':'m';
-  const move=ev=>{if(s.dataset.lock)return;const q=pos(ev),T0=+s.dataset.t;const T=hand==='m'?HANDS.min(T0,HANDS.snap(q.deg)):HANDS.hour(T0,q.deg/30);if(T!==T0){clockSetT(s,T);sfx.key();}};
-  const up=()=>{removeEventListener('pointermove',move);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);};
+  const move=ev=>{if(ev.pointerId!==id||s.dataset.lock)return;const q=pos(ev),T0=+s.dataset.t;const T=hand==='m'?HANDS.min(T0,HANDS.snap(q.deg)):HANDS.hour(T0,q.deg/30);if(T!==T0){clockSetT(s,T);sfx.key();}};
+  const end=()=>{clockDrag=null;removeEventListener('pointermove',move);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);};
+  const up=ev=>{if(ev.pointerId===id)end();};clockDrag={id,s,end};
   addEventListener('pointermove',move);addEventListener('pointerup',up);addEventListener('pointercancel',up);move(e);});
 function clockSVG(hr,mn){const cx=100,cy=100;let s=`<svg class="clock" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="94" fill="#fffaf0" stroke="#23303b" stroke-width="8"/>`;
   for(let i=0;i<60;i++){const a=i*Math.PI/30,r1=i%5?84:78;s+=`<line x1="${(cx+86*Math.sin(a)).toFixed(1)}" y1="${(cy-86*Math.cos(a)).toFixed(1)}" x2="${(cx+r1*Math.sin(a)).toFixed(1)}" y2="${(cy-r1*Math.cos(a)).toFixed(1)}" stroke="#23303b" stroke-width="${i%5?1.5:4}"/>`;}
@@ -1175,7 +1178,7 @@ const GUARD={turtle:SPR.turtle,owl:SPR.owl,dwarf:SPR.dwarf,eagle:SPR.eagle,whale
 
 /* ---------- storage: browser + private cloud copy ---------- */
 const KEY='oren4-v1';
-const blank=()=>({v:4,snd:1,sndMig610:1,t:0,s:{},m:{},seen:{},story:{},met:{},rq:[],days:[],ans:0,ok:0,trains:0,music:true,gems:0,av:{hair:'lightbrown',skin:'light',shirt:'black',pants:'olive',pet:'cat'},owned:{},k:{},tc:[],sp:{},made:{}});
+const blank=()=>({v:4,snd:1,sndMig610:1,t:0,s:{},m:{},seen:{},story:{},met:{},rq:[],rqx:{},days:[],ans:0,ok:0,trains:0,music:true,gems:0,av:{hair:'lightbrown',skin:'light',shirt:'black',pants:'olive',pet:'cat'},owned:{},k:{},tc:[],sp:{},made:{}});
 let save=blank();
 function migrateOld(o){if(!o||!o.s)return;const mapB={'add-16':'add-boss','sub-15':'sub-boss','mul-15':'mul-boss','div-13':'div-boss','word-10':'word-boss','fin-0':'fin-boss'};
   for(const [k,v] of Object.entries(o.s)){if(mapB[k]){save.s[mapB[k]]=Math.max(save.s[mapB[k]]|0,v|0);continue;}if(ALLU.find(u=>u.id===k&&!u.boss))for(const j of [0,1,2])save.s[k+'-'+j]=Math.max(save.s[k+'-'+j]|0,v|0);}
@@ -1217,12 +1220,24 @@ function partSync(o){const mine=save.rsp||{},his=o.rsp&&typeof o.rsp==='object'?
     if(b>a){partClear(save,k);if(k==='b:type'){save.ft.typ=0;ftBase.typ=JSON.stringify(save.typ);}/* not a change of this device: the other copy's typing record wins */(save.rsp=save.rsp||{})[k]=b;}
     else if(a>b){if(!c){c=Object.assign({},o);for(const m of ['s','story','st','tl'])if(c[m])c[m]=Object.assign({},c[m]);}partClear(c,k);if(k==='b:type')delete c.typ;}}
   return c||o;}
+/* #6161 the maths review list (save.rq): a question answered right leaves a removal stamp in save.rqx (a short hash of its key -> time), a miss puts its time on the entry (x.t).
+   Per question the newer of the two wins in a merge, so an older copy never brings a removed question back. An entry with no time (an older save) stays unless its question has a stamp. */
+const RQX=120;/* the newest stamps kept: twice the longest list (60) */
+const rqId=q=>evHash(qkey(q));
+const rqGone=q=>+(save.rqx||{})[rqId(q)]||0;
+function rqxTrim(){const e=Object.entries(save.rqx);if(e.length>RQX)save.rqx=Object.fromEntries(e.sort((a,b)=>b[1]-a[1]).slice(0,RQX));}
+function rqMerge(o){const m=save.rqx=save.rqx||{},at={},out=[],has=new Set();
+  if(o.rqx&&typeof o.rqx==='object')for(const [k,v] of Object.entries(o.rqx))if(+v>(+m[k]||0))m[k]=+v;
+  const mine=save.rq.filter(x=>x&&x.q),his=(Array.isArray(o.rq)?o.rq:[]).filter(x=>x&&x.q);
+  for(const x of [...mine,...his]){const k=qkey(x.q);at[k]=Math.max(at[k]||0,+x.t||0);}
+  for(const x of [...mine,...his]){const k=qkey(x.q),r=rqGone(x.q);if(has.has(k)||(r&&r>=at[k]))continue;has.add(k);out.push(at[k]?Object.assign({},x,{t:at[k]}):x);}
+  save.rq=out.slice(-60);rqxTrim();}
 function mergeIn(o){if(!o||typeof o!=='object')return;{const oR=+o.rst||0,sR=+save.rst||0;if(oR>sR){restoreTake(o);return;}if(oR<sR)return;}ftStamp();/* #1613 a change made in memory and not saved yet (addGems per answer, before the end-of-mission persist) is stamped before the other copy is compared with it */
   o=partSync(o);
   for(const [k,v] of Object.entries(o.s||{}))if((v|0)>(save.s[k]|0))save.s[k]=v|0;
   for(const [k,v] of Object.entries(o.m||{}))save.m[k]=(save.m[k]|0)|(v|0);
   for(const k of Object.keys(o.seen||{}))save.seen[k]=1;for(const k of Object.keys(o.story||{}))save.story[k]=1;if(o.met&&typeof o.met==='object'){if(!save.met||typeof save.met!=='object')save.met={};for(const k of Object.keys(o.met))save.met[k]=1;}/* #3191 the families he has met (an introduction plays once): both devices' marks, never one replacing the other */
-  const keys=new Set(save.rq.map(x=>qkey(x.q)));for(const x of (o.rq||[]))if(x&&x.q&&!keys.has(qkey(x.q))){save.rq.push(x);keys.add(qkey(x.q));}save.rq=save.rq.slice(-60);
+  rqMerge(o);
   save.days=[...new Set([...(save.days||[]),...(o.days||[])])].sort().slice(-400);
   for(const k of ['ans','ok','trains'])save[k]=Math.max(save[k]|0,o[k]|0);
   for(const [k,v] of Object.entries(o.sp||{}))save.sp[k]=Math.max(save.sp[k]|0,v|0);
@@ -1285,7 +1300,7 @@ function mergeLoose(o){
 /* #1613 THE merge rule of every top-level save field (the test fails on a field missing here): max = the larger number / union = both lists or maps /
    ft = newest own change wins (FT) / newer = newer stamp or day wins / local = stays on its device */
 const MERGE={v:'local',snd:'local',sndMig610:'local',music:'local',hold:'local',t:'newer',ft:'ft',
-  s:'max',m:'union',seen:'union',story:'union',met:'union',rq:'union',days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
+  s:'max',m:'union',seen:'union',story:'union',met:'union',rq:'union'/* less the removed ones (rqMerge) */,rqx:'max'/* #6161 the removal stamps of the review list, the newest 120 */,days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
   en2:'max',trio:'union',mix:'newer',mixIntro:'max',th:'union',alog:'union',now:'newer',time:'max',st:'max',set:'newer',setT:'newer',iss:'max',last:'ft',dom:'max',rw:'max',coach:'max',cnt:'max',tg:'max',pcA:'max',pcU:'max',pcE:'max',pcN:'max',pk:'max',pkx:'max',hb:'max',lrn:'union',kn:'union',help:'union',health:'union',
   gems:'ft',av:'ft',k:'ft',bw:'ft',tc:'ft',made:'ft',art:'ft',tunes:'ft',daily:'ft',typ:'ft',kpic:'ft',jar:'ft',mood:'ft',prof:'ft',arc:'ft',togL:'ft',ship:'ft',garden:'ft',bag:'ft',mom:'ft',
   frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'ft',lk:'local',bd:'local',/* #3190 the quests paid today: this device only *//* #1077 today's "did you like it?" count: this device only */carryK:'ft',fwk:'ft',frk:'ft',frb:'ft',ez:'ft',inv:'ft',rd:'ft',artT:'max',kpicT:'max',moodT:'max',profT:'max',jarT:'max',askw:'union',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union',ck:'max'/* #2392 checkers tutorial done */,fo:'max'/* #3395 four in a row: the tutorial done and the friend's strength: the larger wins */,bg:'max'/* #2393 backgammon wins and games: the larger count wins */,rl:'newer'/* #3186 the reading ladder rung: the newer device's */,rst:'newer'/* #4474 the restore stamp: a copy with a higher one replaces the whole save (restoreTake) */,rsp:'max'/* #5928 the reset stamps per math world and building (partSync) */};
@@ -2751,10 +2766,10 @@ function showHint(manual){const p=play;if(!p||p.lock||p.mode==='speed')return;co
   setBubble('הִנֵּה רֶמֶז');}
 function praise(text){const qa=$('#qa');const pr=h('div','praise',text);qa.appendChild(pr);setTimeout(()=>pr.remove(),1000);}
 function recordDay(){const d=today();if(!save.days.includes(d))save.days.push(d);}
-function addRq(q){if(!q||!q.k)return;if(q.k==='ch'&&/<svg/.test(q.pr))return;const k=qkey(q);if(save.rq.some(x=>qkey(x.q)===k))return;const c=Object.assign({},q);delete c.fromRq;
+function addRq(q){if(!q||!q.k)return;if(q.k==='ch'&&/<svg/.test(q.pr))return;const k=qkey(q),t=Math.max(Date.now(),rqGone(q)+1),on=save.rq.filter(x=>qkey(x.q)===k);if(on.length){on.forEach(x=>{x.t=Math.max(t,+x.t||0);});return;}/* #6161 a miss is always newer than the removal */const c=Object.assign({},q);delete c.fromRq;
   for(const f of ['h1','h2'])if(typeof c[f]==='string')c[f]=c[f].replace(/<div class="(share|bt|tf|pairs|btwrap)">[\s\S]*$/,'').replace(/<svg[\s\S]*?<\/svg>/g,'');
-  if(JSON.stringify(c).length>3000)return;save.rq.push({q:c,u:play.u.id});save.rq=save.rq.slice(-60);}
-function removeRq(q){const k=qkey(q);save.rq=save.rq.filter(x=>qkey(x.q)!==k);}
+  if(JSON.stringify(c).length>3000)return;save.rq.push({q:c,u:play.u.id,t});save.rq=save.rq.slice(-60);}
+function removeRq(q){const k=qkey(q);let t=Math.max(Date.now(),rqGone(q));save.rq=save.rq.filter(x=>{if(qkey(x.q)!==k)return true;t=Math.max(t,+x.t||0);return false;});(save.rqx=save.rqx||{})[rqId(q)]=t;rqxTrim();}
 function questionDone(ok){const p=play,q=p.qs[p.i];save.ans++;if(ok&&p.tries===0&&p.hint===0)save.ok++;recordDay();emit('ans',p.lv&&p.lv.u?p.lv.u.id:null,!!(ok&&p.tries===0&&p.hint===0));
   if(p.lv&&p.lv.u&&p.lv.u.id&&p.lv.type!=='train'&&p.mode!=='speed'){save.st=save.st||{};const sid=p.lv.u.id;const r=save.st[sid]||(save.st[sid]={a:0,o:0});r.a++;if(ok&&p.tries===0&&p.hint===0)r.o++;}
   if(p.mode!=='speed'){if(p.tries>0||p.revealed)addRq(q);else if(q.fromRq)removeRq(q);}persist();}

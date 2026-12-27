@@ -820,12 +820,15 @@ function clockSetSVG(T){const a=HANDS.ang(T);return `<svg class="clock set" view
   `<line class="hh" x1="100" y1="100" x2="100" y2="56" stroke="#23303b" stroke-width="11" stroke-linecap="round" transform="rotate(${a.h} 100 100)"/>`+
   `<line class="mh" x1="100" y1="100" x2="100" y2="26" stroke="#3a8fc4" stroke-width="6" stroke-linecap="round" transform="rotate(${a.m} 100 100)"/><circle cx="100" cy="100" r="7" fill="#e4572e"/></svg>`;}
 function clockSetT(s,T){s.dataset.t=T;const a=HANDS.ang(T);s.querySelector('.hh').setAttribute('transform',`rotate(${a.h} 100 100)`);s.querySelector('.mh').setAttribute('transform',`rotate(${a.m} 100 100)`);}
-addEventListener('pointerdown',e=>{const s=e.target&&e.target.closest&&e.target.closest('svg.clock.set');if(!s||s.dataset.lock)return;e.preventDefault();
+let clockDrag=null;/* #6130 the one finger turning a clock */
+addEventListener('pointerdown',e=>{if(clockDrag&&(e.pointerId===clockDrag.id||!clockDrag.s.isConnected))clockDrag.end();/* its lift never came */
+  const s=e.target&&e.target.closest&&e.target.closest('svg.clock.set');if(!s||s.dataset.lock)return;e.preventDefault();if(clockDrag)return;const id=e.pointerId;
   const pos=ev=>{const r=s.getBoundingClientRect();const x=(ev.clientX-r.left)/r.width*200-100,y=(ev.clientY-r.top)/r.height*200-100;return {x,y,deg:(Math.atan2(x,-y)*180/Math.PI+360)%360};};
   const p0=pos(e),a=HANDS.ang(+s.dataset.t),tip=(d,r)=>Math.hypot(p0.x-r*Math.sin(d*Math.PI/180),p0.y+r*Math.cos(d*Math.PI/180));
   const hand=tip(a.h,44)<tip(a.m,74)?'h':'m';
-  const move=ev=>{if(s.dataset.lock)return;const q=pos(ev),T0=+s.dataset.t;const T=hand==='m'?HANDS.min(T0,HANDS.snap(q.deg)):HANDS.hour(T0,q.deg/30);if(T!==T0){clockSetT(s,T);sfx.key();}};
-  const up=()=>{removeEventListener('pointermove',move);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);};
+  const move=ev=>{if(ev.pointerId!==id||s.dataset.lock)return;const q=pos(ev),T0=+s.dataset.t;const T=hand==='m'?HANDS.min(T0,HANDS.snap(q.deg)):HANDS.hour(T0,q.deg/30);if(T!==T0){clockSetT(s,T);sfx.key();}};
+  const end=()=>{clockDrag=null;removeEventListener('pointermove',move);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);};
+  const up=ev=>{if(ev.pointerId===id)end();};clockDrag={id,s,end};
   addEventListener('pointermove',move);addEventListener('pointerup',up);addEventListener('pointercancel',up);move(e);});
 function clockSVG(hr,mn){const cx=100,cy=100;let s=`<svg class="clock" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="94" fill="#fffaf0" stroke="#23303b" stroke-width="8"/>`;
   for(let i=0;i<60;i++){const a=i*Math.PI/30,r1=i%5?84:78;s+=`<line x1="${(cx+86*Math.sin(a)).toFixed(1)}" y1="${(cy-86*Math.cos(a)).toFixed(1)}" x2="${(cx+r1*Math.sin(a)).toFixed(1)}" y2="${(cy-r1*Math.cos(a)).toFixed(1)}" stroke="#23303b" stroke-width="${i%5?1.5:4}"/>`;}
@@ -1338,7 +1341,7 @@ const GUARD={turtle:SPR.turtle,owl:SPR.owl,dwarf:SPR.dwarf,eagle:SPR.eagle,whale
 
 /* ---------- storage: browser + private cloud copy ---------- */
 const KEY='oren4-v1';
-const blank=()=>({v:4,snd:1,sndMig610:1,t:0,s:{},m:{},seen:{},story:{},met:{},rq:[],days:[],ans:0,ok:0,trains:0,music:true,gems:0,av:{hair:'lightbrown',skin:'light',shirt:'black',pants:'olive',pet:'cat'},owned:{},k:{},tc:[],sp:{},made:{}});
+const blank=()=>({v:4,snd:1,sndMig610:1,t:0,s:{},m:{},seen:{},story:{},met:{},rq:[],rqx:{},days:[],ans:0,ok:0,trains:0,music:true,gems:0,av:{hair:'lightbrown',skin:'light',shirt:'black',pants:'olive',pet:'cat'},owned:{},k:{},tc:[],sp:{},made:{}});
 let save=blank();
 function migrateOld(o){if(!o||!o.s)return;const mapB={'add-16':'add-boss','sub-15':'sub-boss','mul-15':'mul-boss','div-13':'div-boss','word-10':'word-boss','fin-0':'fin-boss'};
   for(const [k,v] of Object.entries(o.s)){if(mapB[k]){save.s[mapB[k]]=Math.max(save.s[mapB[k]]|0,v|0);continue;}if(ALLU.find(u=>u.id===k&&!u.boss))for(const j of [0,1,2])save.s[k+'-'+j]=Math.max(save.s[k+'-'+j]|0,v|0);}
@@ -1380,12 +1383,24 @@ function partSync(o){const mine=save.rsp||{},his=o.rsp&&typeof o.rsp==='object'?
     if(b>a){partClear(save,k);if(k==='b:type'){save.ft.typ=0;ftBase.typ=JSON.stringify(save.typ);}/* not a change of this device: the other copy's typing record wins */(save.rsp=save.rsp||{})[k]=b;}
     else if(a>b){if(!c){c=Object.assign({},o);for(const m of ['s','story','st','tl'])if(c[m])c[m]=Object.assign({},c[m]);}partClear(c,k);if(k==='b:type')delete c.typ;}}
   return c||o;}
+/* #6161 the maths review list (save.rq): a question answered right leaves a removal stamp in save.rqx (a short hash of its key -> time), a miss puts its time on the entry (x.t).
+   Per question the newer of the two wins in a merge, so an older copy never brings a removed question back. An entry with no time (an older save) stays unless its question has a stamp. */
+const RQX=120;/* the newest stamps kept: twice the longest list (60) */
+const rqId=q=>evHash(qkey(q));
+const rqGone=q=>+(save.rqx||{})[rqId(q)]||0;
+function rqxTrim(){const e=Object.entries(save.rqx);if(e.length>RQX)save.rqx=Object.fromEntries(e.sort((a,b)=>b[1]-a[1]).slice(0,RQX));}
+function rqMerge(o){const m=save.rqx=save.rqx||{},at={},out=[],has=new Set();
+  if(o.rqx&&typeof o.rqx==='object')for(const [k,v] of Object.entries(o.rqx))if(+v>(+m[k]||0))m[k]=+v;
+  const mine=save.rq.filter(x=>x&&x.q),his=(Array.isArray(o.rq)?o.rq:[]).filter(x=>x&&x.q);
+  for(const x of [...mine,...his]){const k=qkey(x.q);at[k]=Math.max(at[k]||0,+x.t||0);}
+  for(const x of [...mine,...his]){const k=qkey(x.q),r=rqGone(x.q);if(has.has(k)||(r&&r>=at[k]))continue;has.add(k);out.push(at[k]?Object.assign({},x,{t:at[k]}):x);}
+  save.rq=out.slice(-60);rqxTrim();}
 function mergeIn(o){if(!o||typeof o!=='object')return;{const oR=+o.rst||0,sR=+save.rst||0;if(oR>sR){restoreTake(o);return;}if(oR<sR)return;}ftStamp();/* #1613 a change made in memory and not saved yet (addGems per answer, before the end-of-mission persist) is stamped before the other copy is compared with it */
   o=partSync(o);
   for(const [k,v] of Object.entries(o.s||{}))if((v|0)>(save.s[k]|0))save.s[k]=v|0;
   for(const [k,v] of Object.entries(o.m||{}))save.m[k]=(save.m[k]|0)|(v|0);
   for(const k of Object.keys(o.seen||{}))save.seen[k]=1;for(const k of Object.keys(o.story||{}))save.story[k]=1;if(o.met&&typeof o.met==='object'){if(!save.met||typeof save.met!=='object')save.met={};for(const k of Object.keys(o.met))save.met[k]=1;}/* #3191 the families he has met (an introduction plays once): both devices' marks, never one replacing the other */
-  const keys=new Set(save.rq.map(x=>qkey(x.q)));for(const x of (o.rq||[]))if(x&&x.q&&!keys.has(qkey(x.q))){save.rq.push(x);keys.add(qkey(x.q));}save.rq=save.rq.slice(-60);
+  rqMerge(o);
   save.days=[...new Set([...(save.days||[]),...(o.days||[])])].sort().slice(-400);
   for(const k of ['ans','ok','trains'])save[k]=Math.max(save[k]|0,o[k]|0);
   for(const [k,v] of Object.entries(o.sp||{}))save.sp[k]=Math.max(save.sp[k]|0,v|0);
@@ -1448,7 +1463,7 @@ function mergeLoose(o){
 /* #1613 THE merge rule of every top-level save field (the test fails on a field missing here): max = the larger number / union = both lists or maps /
    ft = newest own change wins (FT) / newer = newer stamp or day wins / local = stays on its device */
 const MERGE={v:'local',snd:'local',sndMig610:'local',music:'local',hold:'local',t:'newer',ft:'ft',
-  s:'max',m:'union',seen:'union',story:'union',met:'union',rq:'union',days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
+  s:'max',m:'union',seen:'union',story:'union',met:'union',rq:'union'/* less the removed ones (rqMerge) */,rqx:'max'/* #6161 the removal stamps of the review list, the newest 120 */,days:'union',ans:'max',ok:'max',trains:'max',sp:'max',owned:'union',avT:'newer',tl:'max',code:'max',wr:'max',m2:'max',cz:'max',
   en2:'max',trio:'union',mix:'newer',mixIntro:'max',th:'union',alog:'union',now:'newer',time:'max',st:'max',set:'newer',setT:'newer',iss:'max',last:'ft',dom:'max',rw:'max',coach:'max',cnt:'max',tg:'max',pcA:'max',pcU:'max',pcE:'max',pcN:'max',pk:'max',pkx:'max',hb:'max',lrn:'union',kn:'union',help:'union',health:'union',
   gems:'ft',av:'ft',k:'ft',bw:'ft',tc:'ft',made:'ft',art:'ft',tunes:'ft',daily:'ft',typ:'ft',kpic:'ft',jar:'ft',mood:'ft',prof:'ft',arc:'ft',togL:'ft',ship:'ft',garden:'ft',bag:'ft',mom:'ft',
   frt:'max',wrT:'max',petMig:'max',avOren:'max',frtch:'ft',lk:'local',bd:'local',/* #3190 the quests paid today: this device only *//* #1077 today's "did you like it?" count: this device only */carryK:'ft',fwk:'ft',frk:'ft',frb:'ft',ez:'ft',inv:'ft',rd:'ft',artT:'max',kpicT:'max',moodT:'max',profT:'max',jarT:'max',askw:'union',mixw:'union',mixs:'newer',gls:'union',jw:'union',frh:'union',lc:'union',ck:'max'/* #2392 checkers tutorial done */,fo:'max'/* #3395 four in a row: the tutorial done and the friend's strength: the larger wins */,bg:'max'/* #2393 backgammon wins and games: the larger count wins */,rl:'newer'/* #3186 the reading ladder rung: the newer device's */,rst:'newer'/* #4474 the restore stamp: a copy with a higher one replaces the whole save (restoreTake) */,rsp:'max'/* #5928 the reset stamps per math world and building (partSync) */};
@@ -2914,10 +2929,10 @@ function showHint(manual){const p=play;if(!p||p.lock||p.mode==='speed')return;co
   setBubble('הִנֵּה רֶמֶז');}
 function praise(text){const qa=$('#qa');const pr=h('div','praise',text);qa.appendChild(pr);setTimeout(()=>pr.remove(),1000);}
 function recordDay(){const d=today();if(!save.days.includes(d))save.days.push(d);}
-function addRq(q){if(!q||!q.k)return;if(q.k==='ch'&&/<svg/.test(q.pr))return;const k=qkey(q);if(save.rq.some(x=>qkey(x.q)===k))return;const c=Object.assign({},q);delete c.fromRq;
+function addRq(q){if(!q||!q.k)return;if(q.k==='ch'&&/<svg/.test(q.pr))return;const k=qkey(q),t=Math.max(Date.now(),rqGone(q)+1),on=save.rq.filter(x=>qkey(x.q)===k);if(on.length){on.forEach(x=>{x.t=Math.max(t,+x.t||0);});return;}/* #6161 a miss is always newer than the removal */const c=Object.assign({},q);delete c.fromRq;
   for(const f of ['h1','h2'])if(typeof c[f]==='string')c[f]=c[f].replace(/<div class="(share|bt|tf|pairs|btwrap)">[\s\S]*$/,'').replace(/<svg[\s\S]*?<\/svg>/g,'');
-  if(JSON.stringify(c).length>3000)return;save.rq.push({q:c,u:play.u.id});save.rq=save.rq.slice(-60);}
-function removeRq(q){const k=qkey(q);save.rq=save.rq.filter(x=>qkey(x.q)!==k);}
+  if(JSON.stringify(c).length>3000)return;save.rq.push({q:c,u:play.u.id,t});save.rq=save.rq.slice(-60);}
+function removeRq(q){const k=qkey(q);let t=Math.max(Date.now(),rqGone(q));save.rq=save.rq.filter(x=>{if(qkey(x.q)!==k)return true;t=Math.max(t,+x.t||0);return false;});(save.rqx=save.rqx||{})[rqId(q)]=t;rqxTrim();}
 function questionDone(ok){const p=play,q=p.qs[p.i];save.ans++;if(ok&&p.tries===0&&p.hint===0)save.ok++;recordDay();emit('ans',p.lv&&p.lv.u?p.lv.u.id:null,!!(ok&&p.tries===0&&p.hint===0));
   if(p.lv&&p.lv.u&&p.lv.u.id&&p.lv.type!=='train'&&p.mode!=='speed'){save.st=save.st||{};const sid=p.lv.u.id;const r=save.st[sid]||(save.st[sid]={a:0,o:0});r.a++;if(ok&&p.tries===0&&p.hint===0)r.o++;}
   if(p.mode!=='speed'){if(p.tries>0||p.revealed)addRq(q);else if(q.fromRq)removeRq(q);}persist();}
@@ -5022,6 +5037,9 @@ svg.tl{width:60px;height:60px;display:block}
 /* #6108 every keypad row stays on screen: what is above it scrolls (#6102 had this on a phone only). Not in a very low window (a laptop zoomed to 150%): there the keypad would cover the buttons */
 @media (max-width:440px),(min-height:600px){#sPlay .pad{position:sticky;bottom:0;z-index:2}}
 @media (min-width:761px){#sPlay .pad{bottom:8px}}/* room for a pressed key and its shadow */
+/* #6208 help tap 3: the keypad is away while the solved example is open, so every step can be seen */
+#sPlay .play:has(.helpq.sim) .pad{display:none}
+#sPlay .helpbox{scroll-margin:10px}#sPlay .hq-go{margin:8px auto 4px}
 /* #6108 a low window or a small phone: lesson, help and skip side by side and a lower keypad, so the keypad covers none of them */
 @media (max-width:440px) and (max-height:700px),(min-width:761px) and (max-height:800px){
  #sPlay .left{width:100%;max-width:760px;flex-flow:row wrap;justify-content:center;gap:8px 10px}
@@ -5039,6 +5057,11 @@ svg.tl{width:60px;height:60px;display:block}
  #sPlay .scn.build{padding-top:18px}
 }
 @media (min-width:761px) and (max-height:800px){#sPlay .pad{grid-template-columns:repeat(6,62px);gap:8px}#sPlay .key{height:54px;font-size:27px}}
+/* #6212 keep the sticky keypad beside the question controls in short desktop windows. */
+@media (min-width:761px) and (min-height:600px) and (max-height:680px){
+ #sPlay .play:has(>.pad:not([hidden])):not(:has(.helpq.sim)){grid-template-columns:minmax(0,1fr) auto}
+ #sPlay .pad{grid-template-columns:repeat(3,62px);align-self:start;top:8px;bottom:auto}
+}
 /* #6108 the runner's scene: chase.css has its own .run (a 44 px runner, position:absolute, scaled down on a phone), which took the scene out of its place and over the buttons */
 #sPlay .scn.run{position:relative;bottom:auto;transform:none;width:min(640px,100%);height:96px}
 #sPlay .left:has(>.scn.run){width:100%}
@@ -5733,7 +5756,7 @@ O.timeTick=timeTick;setInterval(timeTick,15000);
 const breakTime=()=>window.HEALTH&&window.HEALTH.breakNow();
 
 /* exports for other chunks */
-window.TAL={FREE_B,storyStepPick,dry,endQ,setQ,kindOf,quickBack,QUICK_BACK_MS,kindHidden,chLog,evq,eva,hideList,winHTML,winRun,fitPick,ADAPT,ansSay,READ_ACT,fits,vary,spk,orList,choiceSay,choiceList,addChoices,addSay,openGroup,GROUPS,bState,dailyPool,pathPool,S,X,ALLSPR,FACES,quiz,result,record,finishAct,settleCard,stay,settleAct,building,ACT,BUILD,openHub,openBuilding,hudT,progressBar,starsHTML,plainHe,L_,nb,dailyEnsure,setKey:f=>{KEY=f;},get key(){return KEY;},breakTime,artSVG:(...a)=>artSVG(...a)};Object.assign(window.TAL,{actTried,newDot,markVisit});/* #1017 the stories list uses them */
+window.TAL={actOff,FREE_B,storyStepPick,dry,endQ,setQ,kindOf,quickBack,QUICK_BACK_MS,kindHidden,chLog,evq,eva,hideList,winHTML,winRun,fitPick,ADAPT,ansSay,READ_ACT,fits,vary,spk,orList,choiceSay,choiceList,addChoices,addSay,openGroup,GROUPS,bState,dailyPool,pathPool,S,X,ALLSPR,FACES,quiz,result,record,finishAct,settleCard,stay,settleAct,building,ACT,BUILD,openHub,openBuilding,hudT,progressBar,starsHTML,plainHe,L_,nb,dailyEnsure,setKey:f=>{KEY=f;},get key(){return KEY;},breakTime,artSVG:(...a)=>artSVG(...a)};Object.assign(window.TAL,{actTried,newDot,markVisit});/* #1017 the stories list uses them */
 function artSVG(str){return window.TAL_artSVG?window.TAL_artSVG(str):'';}
 
 })();
@@ -6355,7 +6378,7 @@ function sounds(back){clearT();stopAmb();const bk=leave(back);O.setScreen('sTal'
 const REPLY={happy:['אֵיזֶה כֵּיף! 🌞',['mind-jar','mind-sounds','mind-breath']],calm:['נִפְלָא. רֹגַע זֶה כֹּחַ.',['mind-sounds','mind-breath','mind-scan']],excited:['וָאוּ, יֵשׁ לְךָ הַרְבֵּה אֵנֶרְגִּיָּה!',['mind-breath','mind-scan','mind-sounds']],
   tired:['זֶה בְּסֵדֶר לִהְיוֹת עָיֵף.',['mind-scan','mind-sounds','mind-breath']],sad:['זֶה בְּסֵדֶר לִהְיוֹת עָצוּב. כָּל רֶגֶשׁ עוֹבֵר.',['mind-breath','mind-sounds','mind-scan']],angry:['גַּם כַּעַס הוּא רֶגֶשׁ רָגִיל.',['mind-breath','mind-sounds','mind-scan']]};
 const OFFER={'mind-jar':'רוֹצֶה לְהוֹסִיף מַשֶּׁהוּ לְצִנְצֶנֶת הַתּוֹדָה?','mind-sounds':'אֶפְשָׁר לְהַקְשִׁיב לִצְלִילִים מַרְגִּיעִים.','mind-breath':'בּוֹא נִנְשֹׁם לְאַט כְּמוֹ בּוּעָה.','mind-scan':'אוּלַי סְרִיקַת גּוּף קְטַנָּה, שֶׁהַגּוּף יָנוּחַ?'};
-function feelPick(k){const d=T.S().daily,played=d&&d.d===O.today()?[].concat(d.t||[],d.q||[]):[];return (REPLY[k][1]).find(id=>!played.includes(id))||null;}
+function feelPick(k){const d=T.S().daily,played=d&&d.d===O.today()?[].concat(d.t||[],d.q||[]):[];return (REPLY[k][1]).find(id=>!T.actOff(id)&&!played.includes(id))||null;/* #6131 never offer a switched-off activity */}
 function logMood(k){const s=T.S();s.mood.push({d:O.today(),f:k,t:Date.now()});if(s.mood.length>120)s.mood=s.mood.slice(-120);s.moodT=Date.now();O.persist();}
 function feel(back){clearT();O.setScreen('sTal','forest',back);T.hudT('אֵיךְ אֲנִי מַרְגִּישׁ?');O.sayNow='אֵיךְ אַתָּה מַרְגִּישׁ הַיּוֹם?';const s=$('#sTal');s.innerHTML='';
   s.appendChild(h('div','whead',`<h1>אֵיךְ אַתָּה מַרְגִּישׁ עַכְשָׁו?</h1>`));const g=h('div','faces');
@@ -6510,8 +6533,9 @@ const GAMES=[{id:'chess',name:'שַׁחְמָט',icon:()=>window.CHESS&&CHESS.pi
   ...[['code','code-maze'],['sudoku','think-sudoku'],['maze','think-maze'],['memory','think-mem']].map(([id,act])=>({id,act,name:null,icon:()=>T.ACT[act].icon(),run:b=>T.ACT[act].run(b)}))];
 function gamesHub(back){O.setScreen('sTal','valley',back);T.hudT('עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה');O.sayNow='עוֹלַם מִשְׂחֲקֵי הַחֲשִׁיבָה. בַּחֲרוּ מִשְׂחָק.';
   const s=$('#sTal');s.innerHTML='';const grid=h('div','acts gameshub');
-  GAMES.forEach(g=>{const c=h('button','actc',`<span class="ai">${g.icon()}</span><span class="an">${g.name||T.ACT[g.act].name}</span>`);c.dataset.act='game:'+g.id;c.onclick=()=>{sfx.pop(2);if(!g.act&&O.evMission)O.evMission(g.id);/* #4064 a game opened from the hub is its own mission in the log (the puzzles with an act start theirs through wire.js) */g.run(()=>gamesHub(back));};grid.appendChild(c);});
-  s.appendChild(grid);window.__gamesHub={tiles:GAMES.map(g=>g.id)};}
+  const open=GAMES.filter(g=>!g.act||!(T.actOff(g.act)||T.S().set.hide[T.ACT[g.act].b.id]));/* #6131 the parent's switch: a switched-off puzzle or its hidden building has no tile (a building only locked keeps it) */
+  open.forEach(g=>{const c=h('button','actc',`<span class="ai">${g.icon()}</span><span class="an">${g.name||T.ACT[g.act].name}</span>`);c.dataset.act='game:'+g.id;c.onclick=()=>{sfx.pop(2);if(!g.act&&O.evMission)O.evMission(g.id);/* #4064 a game opened from the hub is its own mission in the log (the puzzles with an act start theirs through wire.js) */g.run(()=>gamesHub(back));};grid.appendChild(c);});
+  s.appendChild(grid);window.__gamesHub={tiles:open.map(g=>g.id)};}
 /* --- memory --- */
 function memory(back){const lv=Math.min(2,plays('think-mem'));const pairs=[4,6,8][lv];const pool=shuffle(['apple','ball','fish','sun','heart','car','bird','cake','boat','hat','key','cup','egg','shoe']).slice(0,pairs);
   const deck=shuffle([...pool,...pool]);let open=[],moves=0,found=0,lock=false;O.setScreen('sTal','city',back);T.hudT('זִכָּרוֹן');O.sayNow='מִצְאוּ זוּגוֹת';const s=$('#sTal');s.innerHTML='';
@@ -6567,7 +6591,7 @@ function trace(i0,back,queue){let qi=0,err=0,gems=0;const mback=()=>menu(back);O
     const ink=new Uint8Array(1e4);let inkN=0;
     const bg=()=>{c.clearRect(0,0,R,R);c.fillStyle='#fffaf0';c.fillRect(0,0,R,R);c.strokeStyle='#e3d6b8';c.lineWidth=2;c.setLineDash([8,8]);c.beginPath();c.moveTo(0,R*.25);c.lineTo(R,R*.25);c.moveTo(0,R*.82);c.lineTo(R,R*.82);c.stroke();c.setLineDash([]);
       c.font=FONT;c.textAlign='center';c.textBaseline='middle';c.fillStyle='rgba(120,130,140,.28)';c.fillText(l,150,160);};
-    bg();let down=false,last=null;
+    bg();let down=false,last=null,pid=null/* #6130 the first finger */,passed=false,failed=false/* #6130 'done' already judged */,was=false;
     const pt=e=>{const r=cv.getBoundingClientRect();return [(e.clientX-r.left)/r.width*R,(e.clientY-r.top)/r.height*R];};
     const mark=(x,y)=>{const gx=Math.round(x/3),gy=Math.round(y/3);for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++){if(dx*dx+dy*dy>16)continue;const xx=gx+dx,yy=gy+dy;if(xx>=0&&yy>=0&&xx<100&&yy<100){const k=yy*100+xx;if(!ink[k]){ink[k]=1;inkN++;}}}};
     const strokes=[];let cur=null;
@@ -6577,18 +6601,18 @@ function trace(i0,back,queue){let qi=0,err=0,gems=0;const mback=()=>menu(back);O
     const redraw=()=>{ink.fill(0);inkN=0;bg();for(const st of strokes)for(let k=0;k<st.length;k++)seg(st[Math.max(0,k-1)],st[k]);};
     const dropStray=()=>{let n=0;for(let k=strokes.length-1;k>=0;k--)if(strayStroke(strokes[k])){strokes.splice(k,1);n++;}if(n)redraw();return n;};
     const say=t=>{fb.innerHTML=t;O.say&&O.say(T.plainHe(t));};
-    const pdown=p0=>{down=true;last=p0;cur=[p0];strokes.push(cur);seg(last,last);};
+    const pdown=p0=>{was=failed;failed=false;down=true;last=p0;cur=[p0];strokes.push(cur);seg(last,last);};
     const pmove=p=>{if(!down)return;cur.push(p);seg(last,p);last=p;};
-    const pup=()=>{if(!down)return;down=false;if(cur&&strayStroke(cur)){const i=strokes.indexOf(cur);if(i>=0)strokes.splice(i,1);redraw();sfx.pop(1);say('הַקַּו יָצָא מִן הָאוֹת. נְנַסֶּה שׁוּב אֶת הַקַּו הַזֶּה.');}cur=null;};
-    cv.onpointerdown=e=>{e.preventDefault();try{cv.setPointerCapture(e.pointerId);}catch(_){}pdown(pt(e));};
-    cv.onpointermove=e=>pmove(pt(e));cv.onpointerup=cv.onpointercancel=pup;
+    const pup=()=>{if(!down)return;down=false;if(cur&&strayStroke(cur)){const i=strokes.indexOf(cur);if(i>=0)strokes.splice(i,1);failed=was;redraw();sfx.pop(1);say('הַקַּו יָצָא מִן הָאוֹת. נְנַסֶּה שׁוּב אֶת הַקַּו הַזֶּה.');}cur=null;};
+    cv.onpointerdown=e=>{e.preventDefault();if(pid!==null)return;pid=e.pointerId;try{cv.setPointerCapture(e.pointerId);}catch(_){}pdown(pt(e));};
+    cv.onpointermove=e=>{if(e.pointerId===pid)pmove(pt(e));};cv.onpointerup=cv.onpointercancel=cv.onlostpointercapture=e=>{if(e.pointerId!==pid)return;pid=null;pup();};
     const score=()=>{let cov=0,out=0;for(let k=0;k<1e4;k++){if(guide[k]&&ink[k])cov++;if(ink[k]&&!near[k])out++;}return {cov:cov/gN,out:inkN?out/inkN:1};};
     /* which part of the letter is still empty: top, bottom, right or left half */
     const gap=()=>{const m={t:0,b:0,r:0,l:0};for(let k=0;k<1e4;k++)if(guide[k]&&!ink[k]){const x=k%100,y=(k/100)|0;if(y<50)m.t++;else m.b++;if(x<50)m.l++;else m.r++;}const q=Object.entries(m).sort((a,b)=>b[1]-a[1])[0][0];return {t:'הָעֶלְיוֹן',b:'הַתַּחְתּוֹן',r:'הַיְמָנִי',l:'הַשְּׂמָאלִי'}[q];};
-    clr.onclick=()=>{strokes.length=0;ink.fill(0);inkN=0;bg();sfx.pop(1);fb.textContent='';};
-    ok.onclick=()=>{/* #3132: a tap left over from the previous screen (menu letter / again button) lands on this button with nothing drawn: not a wrong */if(!inkN)return;let {cov,out}=score();if(out>.3&&dropStray())({cov,out}=score());if(cov>=.62&&out<=.3){T.eva('write-trace',1,0,tries);const st=tries===0&&cov>.75?3:tries<=1?2:1;const w=W();w[l]=Math.max(w[l]|0,st);T.S().wrT=Date.now();const g=tries?1:3;gems+=g;O.addGems(g,ok);sfx.ok(qi);
+    clr.onclick=()=>{failed=false;strokes.length=0;ink.fill(0);inkN=0;bg();sfx.pop(1);fb.textContent='';};
+    ok.onclick=()=>{/* #3132: a tap left over from the previous screen (menu letter / again button) lands on this button with nothing drawn: not a wrong */if(!inkN||passed||failed)return;let {cov,out}=score();if(out>.3&&dropStray())({cov,out}=score());if(cov>=.62&&out<=.3){passed=true;T.eva('write-trace',1,0,tries);const st=tries===0&&cov>.75?3:tries<=1?2:1;const w=W();w[l]=Math.max(w[l]|0,st);T.S().wrT=Date.now();const g=tries?1:3;gems+=g;O.addGems(g,ok);sfx.ok(qi);
         box.classList.add('done');O.say&&O.say(name);fb.innerHTML='מְצֻיָּן! ✨';const card=qi+1>=queue.length?T.settleCard('write-trace',err,queue.length*2,gems,mback,()=>trace(i0,back,queue)):null;T.stay(box,()=>{qi++;if(card)card();else run();},D(1100));}
-      else{T.eva('write-trace',0,0,tries);tries++;err++;sfx.no();if(out>.3){clr.click();say('כִּמְעַט בְּתוֹךְ הָאוֹת! נְנַסֶּה שׁוּב?');}else say('עוֹד קְצָת! עִבְרוּ גַּם עַל הַחֵלֶק '+gap()+' שֶׁל הָאוֹת.');}};
+      else{T.eva('write-trace',0,0,tries);tries++;err++;sfx.no();if(out>.3){clr.click();say('כִּמְעַט בְּתוֹךְ הָאוֹת! נְנַסֶּה שׁוּב?');}else say('עוֹד קְצָת! עִבְרוּ גַּם עַל הַחֵלֶק '+gap()+' שֶׁל הָאוֹת.');failed=out<=.3;/* an outside-the-line drawing was just erased: it changed */}};
     window.__wr={mask:()=>guide.slice(),guide:()=>{const o=[];for(let k=0;k<1e4;k+=37)if(guide[k])o.push([(k%100)*3,((k/100)|0)*3]);return o;},stroke:pts=>{pdown(pts[0]);pts.slice(1).forEach(pmove);pup();},strokes:()=>strokes.length,fb:()=>fb.textContent,inkN:()=>inkN,fill:()=>{for(let k=0;k<1e4;k++)if(guide[k]){ink[k]=1;}inkN=ink.reduce((a,v)=>a+v,0);},score,ok:()=>ok.click(),scribble:()=>{for(let k=0;k<1e4;k+=3)ink[k]=1;inkN=ink.reduce((a,v)=>a+v,0);}};};
   run();}
 building({id:'write',name:'בֵּית הַכְּתִיבָה',color:'#c27c4e',bg:'meadow',icon:()=>X.pen,blurb:'לוֹמְדִים לִכְתֹּב אֶת כָּל הָאוֹתִיּוֹת.',acts:[
@@ -8307,6 +8331,7 @@ async function readSeq(els,mark){const tok=++seqTok;for(let i=0;i<els.length;i++
 const FOLLOW='.qq:not(.tqi),.sent,.lsent,.hbub2,#bText,.wcard,.e2q,.lcap,#sTal .rule';/* #1421 + the caption of rhythm / circuit and the arcade rule line */
 const fs=s=>{try{return window.__fullSpell?window.__fullSpell(String(s).replace(/\d/g,d=>String.fromCharCode(0xE000+ +d))).replace(/[\uE000-\uE009]/g,c=>c.charCodeAt(0)-0xE000):String(s);}catch(e){return String(s);}};/* compare as the voice says it (full spelling, #405) */
 const nw=s=>fs(String(s).replace(/🔊/g,' ')).replace(/[\u0591-\u05C7]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim().split(' ').filter(Boolean);
+const bone=s=>nw(s).join(' ').replace(/[וי]/g,'');   /* the same text without ו/י: the plain spelling on the screen may differ in them from the voice's (#6112, #6157) */
 const at=(a,b)=>{if(!b.length||b.length>a.length)return -1;for(let i=0;i+b.length<=a.length;i++)if(b.every((x,j)=>a[i+j]===x))return i;return -1;};
 let fol=null;
 function folStop(){if(!fol)return;const r=fol;fol=null;r.timers.forEach(clearTimeout);r.words.forEach(w=>w.classList.remove('on'));}
@@ -8341,14 +8366,14 @@ function clearQ(){if(Q){Q.timers.forEach(clearTimeout);Q.timers=[];}}
 T.rdQ=(q,card,o)=>{clearQ();decorateAll();const target=o&&o.read&&!q.play?card.querySelector('.sent')||card.querySelector('.bigw'):null;
   Q={q,card,heard:false,answered:false,timers:[],target};if(!Q.target)return;const m=RH().m;
   /* #6112 read to him: the text to read is said once, before its question. With no q.say the line is the card itself and holds it already. The author's own q.say holds it only
-     when the whole line is that text (a story question): compared without ו/י, the plain spelling on the screen may differ in them from the voice's; never searched by its letters. */
-  if(m==='read'){const bone=s=>nw(s).join(' ').replace(/[וי]/g,'');if(q.say&&bone(q.say)!==bone(target.textContent))O.sayNow=T.spk(target.textContent.replace(/🔊/g,' '))+' '+(O.sayNow||'');return;}
+     when the whole line is that text (a story question): compared by bone(), never searched by its letters. */
+  if(m==='read'){if(q.say&&bone(q.say)!==bone(target.textContent))O.sayNow=T.spk(target.textContent.replace(/🔊/g,' '))+' '+(O.sayNow||'');return;}
   /* #6105 the text to read is taken out where it stands, never by searching its letters (אִי is also inside אֵיזוֹ): with no q.say the line is the card itself, said again
-     without that element; the author's own q.say never holds it, except when the question itself is the text to read (a story question): then nothing of it is said.
+     without that element; the author's own q.say never holds it, except when the question itself is the text to read (a story question, compared by bone(): it may be shown without nikud): then nothing of it is said.
      Whatever is before and after the question's line (a story line, the answers) stays as it is. */
   if(O.sayNow){const line=q.say||fs(q.pr),k=O.sayNow.indexOf(line);let rest=q.say;
     if(!q.say){const c=document.createElement('template');c.innerHTML=q.pr;c.content.querySelector(target.matches('.sent')?'.sent':'.bigw').remove();rest=fs(c.innerHTML);if(window.__nikKeep)window.__nikKeep(rest,c.innerHTML,'\u2064');}
-    else if(nw(q.say).join(' ')===nw(target.textContent).join(' '))rest='';
+    else if(bone(q.say)===bone(target.textContent))rest='';
     if(k>=0){const ns=(O.sayNow.slice(0,k)+rest+O.sayNow.slice(k+line.length)).replace(/\s+/g,' ').trim();O.sayNow=/[א-ת]/.test(ns)?ns:'';}
   }
   if(m==='alone'){Q.target.classList.add('rdhide');return;}
@@ -8636,22 +8661,53 @@ T.addSay&&T.addSay([NUDGE]);T.addChoices&&T.addChoices(['לְהַמְשִׁיך�
 const PPK='oren4-pp';
 const ppOn=()=>{try{return localStorage.getItem(PPK)==='1';}catch(e){return false;}};
 const ppCan=()=>!!(O.family&&navigator.serviceWorker&&window.PushManager&&window.Notification);
-let ppBusy=false,ppFail=false,ppPanelOpen=false;
-O.on('screen',id=>{ppPanelOpen=id==='sPar';if(!ppPanelOpen)ppFail=false;});
-H.pushSub=async on=>{if(!ppCan())return false;const fam=O.family,post=(p,b)=>fetch('/api/pp/'+fam+'/'+p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});
+const ppPost=(fam,p,b)=>fetch('/api/pp/'+fam+'/'+p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});
+const ppClear=()=>{try{localStorage.removeItem(PPK);}catch(e){}};
+let ppBusy=false,ppFail='',ppPanelOpen=false,ppVersion=0;
+async function ppCheck(fam,current){
+  if(window.Notification?.permission!=='granted')return true;
+  if(!ppCan())return false;
+  const reg=await navigator.serviceWorker.getRegistration();
+  const sub=await reg?.pushManager.getSubscription();
+  if(!sub)return true;
+  if(!current())return false;
+  const reply=await ppPost(fam,'sub',{endpoint:sub.endpoint});
+  return reply.status>=400&&reply.status<500;
+}
+O.on('screen',id=>{
+  if(id!=='sPar'){ppPanelOpen=false;ppFail='';return;}
+  if(ppPanelOpen)return;
+  ppPanelOpen=true;
+  const version=++ppVersion,fam=O.family;
+  if(ppBusy||!ppOn())return;
+  // A tap or a later opening owns the switch once the version changes.
+  const current=()=>ppPanelOpen&&ppVersion===version&&O.family===fam;
+  ppCheck(fam,current).catch(()=>false).then(invalid=>{
+    if(!invalid||!current())return;
+    ppClear();
+    window.PDAY?.refresh();
+  });
+});
+H.pushSub=async on=>{if(!ppCan()||(on&&Notification.permission==='denied'))return false;const fam=O.family;
   const reg=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;
   if(on){const k=(await(await fetch('/api/pp/key')).json()).key;if(!k)return false;if(await Notification.requestPermission()!=='granted')return false;
     const b=atob(k.replace(/-/g,'+').replace(/_/g,'/')),a=new Uint8Array(b.length);for(let n=0;n<b.length;n++)a[n]=b.charCodeAt(n);
-    const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:a});if(!(await post('sub',{endpoint:sub.endpoint})).ok)return false;try{localStorage.setItem(PPK,'1');}catch(e){}return true;}
-  const sub=await reg.pushManager.getSubscription();if(sub){await post('unsub',{endpoint:sub.endpoint});await sub.unsubscribe();}try{localStorage.removeItem(PPK);}catch(e){}return true;};
+    const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:a});if(!(await ppPost(fam,'sub',{endpoint:sub.endpoint})).ok)return false;try{localStorage.setItem(PPK,'1');}catch(e){}return true;}
+  const sub=await reg.pushManager.getSubscription();if(sub){await ppPost(fam,'unsub',{endpoint:sub.endpoint});await sub.unsubscribe();}ppClear();return true;};
 H.lqView=(box,d,sec,re)=>{const L=H.lq().filter(x=>x.d===d).sort((a,b)=>b.t-a.t),can=ppCan();if(!L.length&&!can)return;
   const s=sec(box,'🔔 בקשות נעילה','<div class="pnote">המשחק אף פעם לא נועל לבד: הוא שואל אתכם. בלי תשובה — לא ננעל.</div>');
   if(can&&d===O.today()){const b=h('button','pchip hppbtn'+(ppOn()?' on':''),ppOn()?'🔔 התראות פועלות · לבטל':'🔔 לקבל התראות');
     b.disabled=ppBusy;
-    b.onclick=()=>{if(ppBusy)return;const on=!ppOn();ppBusy=b.disabled=true;
-      H.pushSub(on).catch(()=>false).then(done=>{ppBusy=false;ppFail=ppPanelOpen&&on&&!done;re&&re();});};
+    b.onclick=()=>{if(ppBusy)return;const on=!ppOn();ppBusy=b.disabled=true;++ppVersion;
+      H.pushSub(on).catch(()=>false).then(done=>{
+        ppBusy=false;ppFail='';
+        if(ppPanelOpen&&on&&!done)ppFail=window.Notification?.permission==='denied'
+          ?'ההתראות חסומות בדפדפן. צריך לאשר אותן בהגדרות הדפדפן לאתר הזה, ואז לנסות שוב.'
+          :'ההתראות לא הופעלו. אפשר לנסות שוב.';
+        re&&re();
+      });};
     s.appendChild(b);
-    if(ppFail)s.appendChild(h('div','pnote hpperr','ההתראות לא הופעלו. אפשר לנסות שוב.'));}
+    if(ppFail)s.appendChild(h('div','pnote hpperr',ppFail));}
   L.forEach(x=>{const r=h('div','hlqrow'),hh=new Date(x.t),tm=String(hh.getHours()).padStart(2,'0')+':'+String(hh.getMinutes()).padStart(2,'0');
     r.appendChild(h('div','hlqx',tm+' · '+x.x));
     if(lqOpen(x)&&d===O.today()){const g=h('div','popt');Object.entries(LQ_WHAT).forEach(([a,n])=>{const b=h('button','pchip big hlq-'+a,n);b.onclick=()=>{H.lqAnswer(x.i,a);sfx.yes&&sfx.yes(1);re&&re();};g.appendChild(b);});r.appendChild(g);}
@@ -9260,7 +9316,7 @@ const OOPS='חוֹזְרִים לַמַּסָּע!';
 FR.oops=()=>{FR.mount();anim('sad');return talk(OOPS,{ms:3000,force:1});};
 /* #53 what the friend says in his own voice (voice()), and the friend's lines the narrator says (in the screen's instruction) */
 const HB=()=>window.HELP&&HELP.BT;
-FR.voiceList=()=>{const hl=HB()?[HB().clue,HB().offer].flatMap(h=>[HB().elim,HB().again,...new Set(window.HELP_TEXTS||[])].map(c=>h+': '+c)):[];
+FR.voiceList=()=>{const G=HB()?Object.values(HELP.GEN):[],hl=HB()?[HB().clue,HB().offer].flatMap(h=>[HB().elim,HB().again,...G.map(g=>g.think),...new Set(window.HELP_TEXTS||[])].map(c=>h+': '+c)).concat([HB().elim,...G.map(g=>g.narrow)].map(c=>HB().narrow+': '+c)):[];/* #6118 the generic lines of help steps 1 and 2 */
   return [...new Set([...Object.values(EVENTS).map(e=>e.line),...KINDS.flatMap(k=>[k.intro,k.ok]),...Object.values(POSL),START,HARD,...Object.values(SUDHINT),OOPS,RXL.hint,RXL.yday,LISTEN,...HINTS,
     EZ.q,HERO.ask,...games().map(BRK.ask),TCH.claim,TCH.ask,TCH.thanks,TCH.gentle,...hl,
     ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([,b])=>[b,b+' '+ALL])):[]),...chaseSays(),...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay({c:c+1,s:i+1}))):[])])];};
@@ -17259,10 +17315,14 @@ function button(host,o){if(!host)return null;o=o||{};(host.isConnected?document:
   const lbl=()=>{try{return o.ansText?o.ansText():'';}catch(e){return '';}};
   const safe=(f,g,free)=>{let c='';try{c=f?f():'';}catch(e){}return c&&!/undefined|null|NaN/.test(plain(c))&&(free||!leaks(c,lbl()))?c:g;};/* a step never shows the answer: fall back to the generic one */
   const S=o.steps===3?3:4;/* #2464 chess: 3 taps (look, idea, the exact move last and once) */
-  function tap(auto){if(n>=S||!w.isConnected)return;n++;track({h:'btn',n,auto:auto?1:0});try{o.onStep&&o.onStep(n,auto);}catch(e){}
+  /* #6208 the solved example is taller than the room above the keypad: the keypad is away while it is open (learn.css .sim), its button brings the keypad back */
+  const aside=()=>{const pad=document.querySelector('#sPlay:not([hidden]) #pad:not([hidden])');if(!pad||!pad.parentNode.contains(w))return;
+    box.appendChild(btn('bigbtn hq-go','<span>עַכְשָׁו תּוֹרִי!</span>',()=>{box.hidden=true;w.classList.remove('sim');try{O().hush&&O().hush();}catch(e){}}));
+    w.classList.add('sim');box.scrollIntoView({block:'nearest'});};
+  function tap(auto){if(n>=S||!w.isConnected)return;n++;w.classList.remove('sim');track({h:'btn',n,auto:auto?1:0});try{o.onStep&&o.onStep(n,auto);}catch(e){}
     if(n===1){const c=safe(o.clue,gen(o,'think')),head=auto?BT.offer:BT.clue,t=`<b>${head}:</b> ${c}`;hint(t);}
     else if(n===2){const c=safe(o.narrow,gen(o,'narrow')),t=`<b>${o.head2||BT.narrow}:</b> ${c}`;hint(t);}
-    else if(n===3&&S>3){const c=safe(o.example,gen(o,'same'),true);show(`<b>${o.exHead||BT.same}:</b> ${c}<div class="hq-x">${BT.try}</div>`);}
+    else if(n===3&&S>3){const c=safe(o.example,gen(o,'same'),true);show(`<b>${o.exHead||BT.same}:</b> ${c}<div class="hq-x">${BT.try}</div>`);aside();}
     else{let e='';try{e=o.answer?o.answer():'';}catch(x){}b.disabled=true;w.classList.remove('offer');w.classList.add('done');show(e||BT.ans);}}
   const api={el:w,box,btn:b,o,tap:()=>tap(false),offer(){if(n===0&&w.isConnected){w.classList.add('offer');tap(true);}},answer(){if(n<S&&w.isConnected){n=S-1;tap(true);}},get step(){return n;},get ans(){return o.ans;}};
   w._help=api;return api;}
