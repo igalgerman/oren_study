@@ -57,7 +57,7 @@ def known_issues(repo, since, runs=None):
     """Issues the GitHub list may not show yet: still in the queue, or filed here after `since`."""
     iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
     out = [{"number": j["id"], "title": j["payload"]["title"], "state": "OPEN", "created_at": iso(j["at"]), "body": "", "labels": []}
-           for _, j in jobs(runs) if j.get("kind") == "gh" and j["payload"].get("repo") == repo and j["payload"].get("title") and not j["payload"].get("pr")]
+           for _, j in jobs(runs) if j.get("kind") == "gh" and j["payload"].get("repo") == repo and j["payload"].get("title") and not j["payload"].get("pr") and not j["payload"].get("rolling_list")]
     return out + [{"number": e["number"], "title": e["title"], "state": "OPEN", "created_at": iso(e["at"]), "body": e.get("body", ""), "labels": []}
                   for e in _read(_dir(runs) / "filed.json", []) if e.get("repo") == repo and e.get("at", 0) >= since]
 
@@ -91,6 +91,37 @@ def _open_pr(p, F):
     if r.returncode: raise RuntimeError("list unreadable")
     return next(iter(json.loads(r.stdout or "")), None)
 
+def _rolling_list(job, F):
+    """Append once, or let the caller file the saved non-ready issue."""
+    import intake_cap
+
+    p = job["payload"]
+    repo, item = p["repo"], p["rolling_list"]
+    creator, line = item["creator"], item["line"]
+    marker = f"<!-- file-job:{job['id']} -->"
+
+    attempted_write = False
+
+    def run(args, **kw):
+        nonlocal attempted_write
+        attempted_write |= args[:3] == ["api", "-X", "POST"]
+        return F.gh(args, timeout=F.QUEUED_POST_S, **kw)
+
+    ref = intake_cap.find_list_line(repo, run, creator, marker) if job["fails"] else None
+    if not ref:
+        try:
+            ref = intake_cap.gh_append_line(repo, run)(creator, f"{line}\n\n{marker}")
+        except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired):
+            ref = None
+    if not ref and attempted_write:
+        # A failed response may follow a successful write. Verify that before falling back.
+        # If verification fails, the queue keeps the job for retry.
+        ref = intake_cap.find_list_line(repo, run, creator, marker)
+    if ref and item["cap_reason"]:
+        intake_cap.log_list(ref, creator, p["title"], p["body"], line, item["cap_reason"])
+    return ref
+
+
 def post(job, runs=None, hc=None):
     """Post one job -> (ok, short reason). Raises Unknown when it may have been posted."""
     p = job["payload"]
@@ -107,6 +138,9 @@ def post(job, runs=None, hc=None):
     if job["fails"]:
         if p.get("pr"): got = _open_pr(p, F)      # found = posted: only its labels are left
         elif _posted_already(job, F): return True, "already posted"
+    if p.get("rolling_list"):
+        ref = _rolling_list(job, F)
+        if ref: return True, ref
     if got is None:
         try: r = F.gh(p["args"], capture_output=True, text=True, timeout=F.QUEUED_POST_S)
         except subprocess.TimeoutExpired: raise Unknown(f"gh was cut after {F.QUEUED_POST_S} s: it may have been posted")
