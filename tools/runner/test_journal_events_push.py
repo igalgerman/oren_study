@@ -78,12 +78,14 @@ assert tick(s, NOW) is False; s.reqs.clear()                                # th
 for k in range(1, 16):                                                     # 5 minutes: a pass every 20 s, 4 new events before each
     for j in range(4): add(k * 10 + j, NOW + k * 20 - 5 + j, correlation_id=f"m{k}-{j}")
     assert tick(s, NOW + k * 20) is False
+    assert len(s.reqs) == k // 3, f"unexpected request count at {k * 20}s"
 assert [len(r["events"]) for r in s.reqs] == [12] * 5, f"60 events in 5 minutes = 5 requests, not 60: {[len(r['events']) for r in s.reqs]}"
 reset(); s = Site(); want = {add(i, NOW - 1000 + i, ts=NOW - 1000 + i, correlation_id=f"f{i}")["id"] for i in range(250)}      # more than one batch
 def lost_answer(*a): Site.http(s, *a); return 0, None                       # the console stored the batch, its answer never came
 def broken(*a): raise OSError("connection reset")
 for k, http in enumerate([lambda *a: (503, {"error": "console"}), broken, lost_answer]):
     assert JV.events_tick(now=NOW + k * 20, c=C, http=http, runs=TMP) is True, "a failed push says so"
+    assert {e["id"] for e in J.read(since=NOW - 2000, runs=TMP)} == want, "the full log stays local during failed pushes"
 assert tick(s, NOW + 60) is False and tick(s, NOW + 121) is False and tick(s, NOW + 182) is False
 assert s.ids == want, "every event is in the diary after the failures"
 assert {e["id"] for e in J.read(since=NOW - 2000, runs=TMP)} == want, "the full log stays on this machine, sent or not"
