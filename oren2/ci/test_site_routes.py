@@ -76,7 +76,7 @@ ok('a day outside the two weeks is not stored', !!db.prepare('SELECT v FROM meta
 // 2. everything else: 401 without a key, with a wrong key, and nothing changes
 const OPEN = new Set(['GET /api/tts', 'HEAD /api/tts', 'GET /api/tts/status', 'GET /api/tts/health', 'GET /api/tts/list', 'POST /api/tts/stats']);
 const BODY = { '/api/tts/fix': { t: 'שלום', words: { 'שלום': 'שָׁלוּם' } }, '/api/tts/listen/vote': { w: 'שלום', v: 'שָׁלוּם' }, '/api/tts/listen/marks': [{ t: 'x', ok: false }], '/api/tts/listen/q': { choose: [], sample: [] },
-  '/api/tts/queue': ['אַחַת'], '/api/tts/list': ['אַחַת'], '/api/tts/pregen': { texts: ['אַחַת'] }, '/api/tts/review': [], '/api/tts/verify': { t: 'שלום' }, '/api/tts/nikud': { texts: ['שלום'] }, '/api/tts/respell': { w: 'שלום' } };
+  '/api/tts/queue': ['אַחַת'], '/api/tts/list': ['אַחַת'], '/api/tts/pregen': { texts: ['אַחַת'] }, '/api/tts/review': [], '/api/tts/verify': { t: 'שלום', fresh: true }, '/api/tts/nikud': { texts: ['שלום'] }, '/api/tts/respell': { w: 'שלום' } };
 const before = dump(), g0 = google.length;
 for (const p of [...JSON.parse(ROUTES), '/api/tts/try?t=x', '/api/tts/listen/data?marks', '/api/tts/some-new-route', '/api/ttsx']) for (const M of ['GET', 'POST', 'PUT', 'DELETE']) { if (OPEN.has(M + ' ' + p)) continue;
   if (p === '/api/tts/listen/blind') continue;   // its own keys, checked below
