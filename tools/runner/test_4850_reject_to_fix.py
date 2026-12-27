@@ -51,6 +51,13 @@ comments["cs"] = [{"body": approver_body("no"), "author": {"login": "igalgerman"
 assert not M.reject_to_fix(7, H1, [5], post=lambda t: 1), "a failed post is no hand-back (the owner path stands, retried next pass)"
 assert not (R.RUNS / "5" / f"approver_fix_{H1[:12]}").exists()
 
+# #6316: the PR 6288 wording in a rejection of the current head.
+comments["cs"] = [{"body": approver_body("no", extra="the owner-only registry entry are fine\n"),
+                   "author": {"login": "igalgerman"}}]
+posted = []
+assert M.reject_to_fix(7, H1, [5], post=lambda text: posted.append(text) or 0)
+assert len(posted) == 1 and posted[0].startswith(f"VERDICT: FIX head {H1[:7]}:"), posted
+
 # ---- 3) no owner card for a fixable REJECT, the card for an owner-only one ----
 why = M.rejection_why("הבדיקה החדשה לא רצה בכלל")
 M.REJECT_FIX = lambda pr, head, issues: True
