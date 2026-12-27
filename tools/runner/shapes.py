@@ -101,6 +101,8 @@ class RepoCache(TypedDict, total=False):
 class GhCache(RepoCache, total=False):
     """The whole cache: INFRA at the top level, the GAME repo's PRs and lanes under `game`."""
     ts: float
+    closed_history: list[Task]         # fresh closed issues for T3
+    closed_covered_from: float         # update-time boundary, or 0 for an exhausted list
     game: RepoCache
     deploys: dict[str, list[Deploy]]    # repo -> its last main commits
     deploy_runs: dict[str, list[dict[str, Any]]]
