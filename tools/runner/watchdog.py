@@ -69,7 +69,7 @@ _pr_snap_last = {}     # #4172: repo key -> (epoch, prs) of the newest GOOD read
 SNAP_KEEP_S = 240      # #4172: how old that kept snapshot may be for the stall alarm (it runs every 2 min; branch heads are kept 5 min)
 SNAP_WAIT_S = 30
 PR_HEAVY_REUSE_S = 300   # #3949: unchanged PRs keep their comments/commits/files/checks between loops (the list call still sees every change: updatedAt, head, merge state). #5068: 90 -> 300 s: a loop takes 120-200 s, so 90 s re-read every PR every loop (22 PRs x ~5 REST calls = ~100 s). #5930: past it only pr_list.REFILL_MAX per pass are read again, the rest up to pr_list.WAITED_REUSE_S
-LIVE_PR_STEPS = frozenset(("merge_ok_sweep_tick", "review_gap_tick", "ci_gate_tick"))   # #5068: every other step reads the open-PR list with the PR_HEAVY_REUSE_S reuse (pr_list.reusing, set in step()); these decide on a head (a merge-OK card, a review start, the CI merge) and read it live
+LIVE_PR_STEPS = frozenset(("merge_ok_sweep_tick", "review_gap_tick", "ci_gate_tick"))   # #5068: every other step reads the open-PR list with the PR_HEAVY_REUSE_S reuse (pr_list.reusing, set in step()); these read live PR state, with separate reuse of versioned scan details
 NOMEMO_STEPS = frozenset(("ghcache_tick", "merge_ok_sweep_tick", "ci_gate_tick"))   # #3949: the cache refresh and the merge path always read live (#4422: mergegap_tick reuses its reads; only its merge call reads live)
 
 def _pr_snap_reset():
@@ -168,7 +168,14 @@ def _pr_snap_done(key):
 def _pl_read(fields):
     """#3274: an open-PR list with heavy fields (comments, commits, files, checks) through pr_list.read: a refused (too large) read retries on the small form. -> (rc, json text) like _gh_read; unreadable = rc 1, never an empty list.
     #3153: inside a tick the list is the loop's one snapshot, cut to the asked fields. Outside it (a tail step) the read reuses the heavy fields of unchanged PRs (step() sets pr_list.reusing, #5068)."""
-    if not _in_tick["on"]:
+    if pr_list.is_scanning():
+        with R.ghcache.live_prs():
+            prs = pr_list.read(_gh_read, fields)
+        if prs is None:
+            # Older gh versions or a refused scan can still use the original live read.
+            with R.ghcache.live_prs():
+                prs = pr_list.read(_gh_read, fields, reuse_s=0, scan=False)
+    elif not _in_tick["on"]:
         prs = pr_list.read(_gh_read, fields)
     else:
         snap = _pr_snap("", _gh_read)
@@ -1941,6 +1948,7 @@ def step(name, fn, *a, now=None, limit=None, **k):
         _abandoned.pop(name, None)
     limit = limit or STEP_LIMITS.get(name, STEP_LIMIT_S)
     box, down, cap = {}, bool(getattr(R.ghcache._TICK, "gh_down", False)), R.ghcache.tick_cap()   # the thread-local tick cap is copied into the worker
+    call_mix = {} if name in LIVE_PR_STEPS else None
     counts = {}                     # #3949: this step's real gh calls ('gh') and answers from the tick memo ('memo')
     waits = R.ghcache.new_waits()   # #5068: the timed calls of this step (ghcache.waiting); its 'took' / 'abandoned' line names the slowest and (#5638) the time per kind
     nomemo = name in NOMEMO_STEPS
@@ -1948,9 +1956,10 @@ def step(name, fn, *a, now=None, limit=None, **k):
     soft = budget_of(name) if name in SOFT_BUDGET_STEPS else None   # #3632: gh reads of these steps end at the step budget (skip, no sleep), not at the abandon limit
     def work():
         R.ghcache._TICK.cancel = cancel
+        R.ghcache._TICK.call_mix = call_mix
         R.ghcache._TICK.count = counts; R.ghcache._TICK.nomemo = nomemo; R.ghcache._TICK.waits = waits
         R.ghcache._TICK.soft = bool(soft)     # #3632: only these steps get the quiet quick-budget skip in runner.run
-        with (R.ghcache.quick(soft) if soft else contextlib.nullcontext()), R.tick_mode(cap), (contextlib.nullcontext() if name in LIVE_PR_STEPS else pr_list.reusing(PR_HEAVY_REUSE_S)):
+        with (R.ghcache.quick(soft) if soft else contextlib.nullcontext()), R.tick_mode(cap), (R.ghcache.live_prs() if name in LIVE_PR_STEPS else pr_list.reusing(PR_HEAVY_REUSE_S)):
             R.ghcache._TICK.gh_down = down                      # one gh timeout in the tick: the later steps' gh calls fail at once (#365)
             try: box["v"] = fn(*a, **k)
             except BaseException as e: box["e"] = e
@@ -1985,7 +1994,10 @@ def step(name, fn, *a, now=None, limit=None, **k):
     _abandon_n.pop(name, None)
     if box.get("down"): R.ghcache._TICK.gh_down = True
     _record_time(name, round(took, 1)); _gh_counts[name] = dict(counts)
-    if took > STEP_SLOW_S: log(f"step {name} took {took:.0f} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)}); {R.ghcache.slow_text(waits, took=took)}")   # #3949: the measured cause; #5068: and the slowest call
+    mix = "" if not call_mix else "; gh endpoints: " + ", ".join(
+        f"{endpoint} {n}" for endpoint, n in sorted(call_mix.items(), key=lambda item: (-item[1], item[0]))[:6])
+    if took > STEP_SLOW_S:
+        log(f"step {name} took {took:.0f} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)}); {R.ghcache.slow_text(waits, took=took)}{mix}")
     e = box.get("e")
     if e is None:
         try: import crash_issue; crash_issue.ok(name)      # #1827 (4): a step that ran fine starts its crash count again
@@ -2541,7 +2553,8 @@ def merge_ok_sweep_tick():
     if os.environ.get("OREN_TEST") == "1": return                  # #2157: a test run never makes the real gh read (runner.real_gh_blocked raised RuntimeError: the step crashed every pass)
     if not sweep_due(_sweep_last[0], time.time()): return
     _sweep_last[0] = time.time()
-    rc, out = _pl_read("number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files,baseRefName")
+    with pr_list.scanning():
+        rc, out = _pl_read("number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files,baseRefName")
     if rc: return
     by = {}                                                        # #3632: the issue labels of ALL PRs from ONE issue list (it was one `issue view` per PR: 40 PRs = 40 reads)
     rc2, out2 = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels")   # #4692: shared REST list
@@ -2552,7 +2565,9 @@ def merge_ok_sweep_tick():
         if n in by: return by[n]
         fallback[0] += 1                                           # an issue not in the open list (closed): a few single reads per pass, then it is read next pass
         return R.ISSUE_LABELS(n) if fallback[0] <= SWEEP_FALLBACK_READS else None
-    for n in R.merge_ok_sweep(json.loads(out), issue_labels=labels_of): log(f"#1769: merge-OK card asked for PR #{n}")
+    with R.ghcache.live_prs():
+        for n in R.merge_ok_sweep(json.loads(out), issue_labels=labels_of):
+            log(f"#1769: merge-OK card asked for PR #{n}")
 
 def merge_ok_open(prs, questions):
     """Pure (#542, 1 Dec): -> {PR numbers} that have an OPEN merge-OK question for exactly their current head (headRefOid).
@@ -2822,7 +2837,9 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
         k = hand_review.settle_pending(_one, runs=R.RUNS)
         if k: log(f"#4720 review log: {k} verdict(s) of a cloud review start logged before the PR list read")
     except Exception as e: log(f"#4720 review log settle failed: {e!r}")
-    try: rc, out = _pl_read("number,isDraft,labels,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,comments,commits")
+    try:
+        with pr_list.scanning():
+            rc, out = _pl_read("number,isDraft,labels,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,comments,commits")
     except RuntimeError as e:
         if os.environ.get("OREN_TEST") == "1" and "#1161" in str(e): return   # #2153: a test run never makes the real gh read (runner.real_gh_blocked raised: the step crashed every pass); a test with a fake gh still runs
         raise
@@ -3289,6 +3306,9 @@ _cig = {"last": 0.0, "hour": 0, "idle": None}
 CI_GATE_GET_S = 20
 _ah_told = set()                                                   # #4232: (PR, head sha) already alarmed for "no suite while others run"
 
+_ci_commit_dates = {}  # immutable committer timestamps, keyed by head SHA
+
+
 def ci_gate_tick():
     """#2358: every 5 min the CI/merge-backlog signals (.runs/ci_signals.json; the runner's governor reads them), the alarms (cap older than 6 h, lanes far
     below allowed with ready work) and, hourly, one line: lanes running, allowed, reason. Own step (#445)."""
@@ -3305,7 +3325,13 @@ def ci_gate_tick():
         except ValueError: return None
     try:                                                           # #2856: no Actions check suite / startup_failure -> one alarm, state for the runner's CI wait
         import actions_health as AH
-        r = AH.read_full(now, get); ns, sf, ok, st, hd = r["no_suite"], r["startup"], r["others_ok"], r["started"], r["heads"]; AH.write_state(ns, sf, now, R.RUNS, ok, st, hd)
+        def open_prs():
+            with R.ghcache.live_prs():
+                return pr_list.read(lambda *args: R.gh(*args, timeout=CI_GATE_GET_S),
+                                    "number,headRefOid,mergeable,updatedAt", limit=30)
+        r = AH.read_full(now, get, open_prs=open_prs, commit_dates=_ci_commit_dates)
+        ns, sf, ok, st, hd = r["no_suite"], r["startup"], r["others_ok"], r["started"], r["heads"]
+        AH.write_state(ns, sf, now, R.RUNS, ok, st, hd)
         txt = AH.alarm_text(ns, sf, ok, st, hd)
         if txt and ns and not sf and st:                           # #4232: one head with no suite while other runs start: its own line, once per head
             if not _ah_told: _ah_told.update(AH.load_told(R.RUNS))     # #4349: after a restart the told heads come back from the file
