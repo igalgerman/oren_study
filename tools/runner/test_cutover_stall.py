@@ -9,6 +9,8 @@ from unittest.mock import patch
 os.environ["OREN_TEST"] = "1"
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "split"))
 import go_line
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import cutover_stall
 
 HOUR = 3600
 NOW = 1_800_000_000
@@ -29,6 +31,8 @@ def api(preview):
             data = {"value": "1"}
         elif path in ("repos/o/i", "repos/o/g"):
             data = {"permissions": {"push": True}}
+        elif path.startswith("repos/o/i/issues?"):
+            data = []      # no open canary P0
         else:
             assert path.startswith("repos/o/i/issues/"), path
             data = {"state": "closed", "labels": []}
@@ -70,6 +74,15 @@ assert [elapsed for elapsed, _ in alarms] == [24 * HOUR], alarms
 alarms = observe([(0, "failure"), (24 * HOUR, "failure")],
                  saved={"blockers": ["no deploy running"], "since": NOW - 24 * HOUR, "alarmed": True})
 assert [elapsed for elapsed, _ in alarms] == [24 * HOUR], alarms
+
+# Two blockers that keep replacing each other keep the clock and alarm.
+alarms = []
+runs = tempfile.mkdtemp(prefix="cutover-stall-")
+for hour in (0, 12, 24):
+    name = "no deploy running" if hour == 12 else "mirror lag 0"
+    cutover_stall.tick(runs, NOW + hour * HOUR, [(name, "#1", "bad")],
+                       lambda *_: alarms.append(hour))
+assert alarms == [24], alarms
 
 for saved in (
     {"blockers": None, "since": NOW, "alarmed": False},

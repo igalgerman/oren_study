@@ -35,8 +35,10 @@ def tick(runs, now, rows, alarm):
         baseline = set(previous.get("blockers", []))
         since = previous.get("since", now)
         alarmed = previous.get("alarmed", False)
-        if not baseline or blockers < baseline or blockers.isdisjoint(baseline):
+        if not baseline or blockers < baseline or (alarmed and blockers.isdisjoint(baseline)):
             baseline, since, alarmed = blockers, now, False
+        elif blockers.isdisjoint(baseline):
+            baseline = blockers      # replaced before any alarm: no progress, the clock keeps running
         if not alarmed and now - since >= STALL_S:
             details = "; ".join(f"{name} ({issue}): {detail}"
                                 for name, (issue, detail) in sorted(failures.items()))
