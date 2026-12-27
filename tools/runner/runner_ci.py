@@ -6,7 +6,45 @@ import precheck
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['ci_verdict', 'failed_checks', 'merge_grace', 'ci_merge', 'parse_checks', 'read_refused', 'pr_gone', 'pr_branch', 'run_branch', 'merge_only_done']
+__all__ = ['ci_verdict', 'failed_checks', 'merge_grace', 'ci_merge', 'ci_rerunner', 'parse_checks', 'read_refused', 'pr_gone', 'pr_branch', 'run_branch', 'merge_only_done']
+
+def ci_rerunner(call, say, repo, br, head, rerun_call):
+    """#2939: (stamp, rerun) for ci_merge. call(cmd) -> (rc, out) for the run list; say(text) logs; head() = the PR head sha.
+    stamp() = id:status:updatedAt of the FAILED run (the one rerun() picks), so a green workflow finishing is not mistaken for the rerun starting.
+    rerun_call(run_id) -> (rc, out) = the rerun itself (the runner: rerun_failed).
+    rerun() -> True on success, False on a failed read, missing failed run, or refusal."""
+    target = {"id": None}
+    def runs():
+        rc, out = call(["gh", "run", "list", "--repo", repo, "--branch", br, "--limit", "30", "--json", "databaseId,status,conclusion,headSha,updatedAt"])
+        if rc != 0:
+            say(f"[runner] #2939: failed to read run list for {br} (exit {rc})")
+            return None
+        try:
+            rows = json.loads(out)
+        except ValueError:
+            rows = None
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            say(f"[runner] #2939: failed to read run list for {br} (invalid run list JSON)")
+            return None
+        return rows
+    def stamp():
+        rs = runs()
+        if rs is None: return ""
+        x = next((x for x in rs if x.get("databaseId") == target["id"]), None) if target["id"] else None
+        x = x or _R().pick_failed_run(rs, head())
+        if x is None: return ""
+        target["id"] = x.get("databaseId")
+        return f"{x.get('databaseId')}:{x.get('status')}:{x.get('updatedAt')}"
+    def rerun():
+        rs = runs()
+        if rs is None: return False
+        x = _R().pick_failed_run(rs, head())
+        if x is None: say(f"[runner] #2939: no failed run of {br} to rerun: the red goes to the fix round at once"); return False
+        target["id"] = x.get("databaseId")
+        rc, out = rerun_call(x["databaseId"])
+        if rc != 0: say(f"[runner] #2939: rerun of run {x['databaseId']} REFUSED ({' '.join((out or '').split())[:160]}): not waiting for a new run"); return False
+        say(f"[runner] #2939: reran the failed jobs of run {x['databaseId']}"); return True
+    return stamp, rerun
 
 def ci_verdict(checks):
     """Pure (#74): read_checks() list -> 'none' (no checks yet) | 'pending' | 'red' | 'green' | 'unread' (None: the read failed, #5949).
