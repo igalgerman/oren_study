@@ -2,7 +2,7 @@
 def scenario():
     """#5915 (25 Dec, #5881 and #5314): 161 queued runs, every new task and every merge of main into a PR added more and the reviews stopped on pending tests.
     While the queue is over the limit no new task starts, one line says why; a shorter queue and the work starts by itself."""
-    global CLOCK, R, json, steady, working, minutes, WORLD
+    global CLOCK, R, json, steady, working, minutes, WORLD, alarm_keys
     steady()
     import ci_queue
     queued, told = {"n": 161}, []

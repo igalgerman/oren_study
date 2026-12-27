@@ -25,6 +25,7 @@ def why(R, now=None, read=None):
     f = R.RUNS / "ci_queue.json"
     try: st = json.loads(f.read_text(encoding="utf-8"))
     except (OSError, ValueError): st = {}
+    if not isinstance(st, dict): st = {}
     if now - st.get("at", 0) >= TTL_S:
         st["at"] = now
         n = read()

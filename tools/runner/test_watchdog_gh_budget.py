@@ -75,7 +75,7 @@ def lanes_case():
     finally: R.governor_now, R.local_lanes_now = gv0, loc0
 TICKS = {   # name: (call, cap of gh calls per loop)
     "sos_tick": (lambda: (setattr(W, "_sos", {**W._sos, "last": 0.0}), W.sos_tick([], now=1e10)), 3),
-    "conflicts_tick": (lambda: W.conflicts_tick([]), 1),
+    "conflicts_tick": (lambda: W.conflicts_tick([]), 2),      # #5915: + the queued-runs count, read at most once per 5 min (ci_queue.py)
     "review_gap_tick": (lambda: W.review_gap_tick(now=1e10, ts=[], launch=lambda *a, **k: {"ok": True}, seen_path=pathlib.Path(tempfile.mkdtemp()) / "seen.json"), 3),
     "console_views_tick": (W.console_views_tick, 2),
     "mergegap_tick": (gap, 3),

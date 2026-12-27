@@ -8,10 +8,52 @@ import hygiene_flags
 def _R(): return sys.modules["runner"]
 
 __all__ = ['TESTS_HOLD_ALARM_S', 'TESTS_HOLD_RECHECK_S', 'tests_wait', 'ci_queue', 'held_tests',
+           'ci_queue_why', 'queue_holds', 'queue_start_wait', 'queue_holds_update', 'queue_merge_hold', 'main_moved_while_held',
            'TesterHeld', 'tester_check', 'tester_told', 'tester_wait', 'held_tester', 'test_held', '_held_file', 'wait_for_cf_tests']
 
 TESTS_HOLD_ALARM_S = 3 * 3600      # checks still not done after this long: one alarm
 TESTS_HOLD_RECHECK_S = 60          # several start checks of one pass share one live read
+
+def ci_queue_why():
+    """#5915: '' or why new starts and main-into-PR merges are paused (ci_queue.why)."""
+    return __import__("ci_queue").why(_R())
+
+def queue_holds(n):
+    """#5915: True = the CI queue is long and n would be a new start (no PR yet)."""
+    R = _R()
+    return bool(R.ci_queue_why()) and not R.find_pr(n)
+
+def queue_start_wait(n):
+    """#5915 (start_waits): '' or the WAITING result of a held new start. No refusal memory: the next pass starts it once the queue is short."""
+    R = _R()
+    if not R.queue_holds(n): return ""
+    why = R.ci_queue_why()
+    R.set_labels(n, remove=["in-progress"]); R.log_line(f"{R.now()} #{n} not started: {why}")
+    return "WAITING: " + why
+
+def queue_holds_update(pr, log=None):
+    """#5915 (mech_update): None, or its answer while the CI queue is long: a merge of main queues one more run."""
+    R = _R()
+    why = R.ci_queue_why()
+    if not why: return None
+    R.log_to(log, f"[runner] #5915 #{pr}: main not merged in. {why}")
+    return 0, "held: " + why, ""
+
+def queue_merge_hold(pr, sha):
+    """#5915: while the CI queue is long a PR behind main (or unreadable) waits for the next pass: main is not merged in and it is never merged without main."""
+    R = _R()
+    why = R.ci_queue_why()
+    if why and R.BEHIND_BY(pr, sha) != 0: raise R.GateUnreadable(f"PR #{pr} waits, it is behind main. {why}")
+
+def main_moved_while_held(n, h):
+    """#3830: a head held for the Opus approver while main moved on is released ONCE per head: the run then merges main in (mech_update) and the new head gets its own
+    approver run at once, instead of only after the old head's approver run (two runs back to back missed the canary's 20 min). Not again for the
+    same head (a sync that changes nothing must not loop). Unreadable = stays held."""
+    R = _R()
+    mark = R._resume_file(n, "behind_released")
+    if mark.exists() and mark.read_text(encoding="utf-8") == h.get("sha"): return False
+    if R.ci_queue_why() or not (R.BEHIND_BY(h.get("pr"), h.get("sha")) or 0) > 0: return False      # #5915: held: the one release per head is not spent
+    mark.write_text(h.get("sha") or "", encoding="utf-8"); return True
 
 def tests_wait(n, lane, e, log):
     """A run that ends on still-pending tests (TestsPending) holds the issue for its head and releases the lane."""
