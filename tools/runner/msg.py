@@ -124,16 +124,15 @@ def send(frm, to, kind, text, re=None, runs=None, hc=None, now=None, mid=None, c
     return out
 
 def _count_chat(mid, text, runs, now):
-    """#5723: a chat line that needs the owner is one of his asks (owner_count.py). Only the id, the owner-only kind and the issue number are kept, never the text."""
+    """#5723: a chat line that needs the owner is one of his asks (owner_count.py). Only the id, the owner-only kind and reference numbers are kept, never the text."""
     try:
         import re, owner_count
-        m = re.search(r"\b(issue|card|pr)\s+#?(\d+)\b|#(\d+)\b", text, re.I)
-        refs = {}
-        if m:
-            label = (m[1] or "").lower()
-            refs[{"pr": "pr", "issue": "issue"}.get(label, "ref")] = int(m[2] or m[3])
+        refs = [
+            ({"pr": "pr", "issue": "issue"}.get((label or "").lower(), "ref"), int(number or bare))
+            for label, number, bare in re.findall(r"\b(issue|card|pr)\s+#?(\d+)\b|#(\d+)\b", text, re.I)
+        ]
         owner_count.note("chat", mid, now, path=Path(_runs(runs)) / "owner_count.json",
-                         keep=owner_count.keep_of_text(text), **refs)
+                         keep=owner_count.keep_of_text(text), refs=refs)
     except Exception: pass
 
 def _away(to, frm, re, runs, cfg=None):

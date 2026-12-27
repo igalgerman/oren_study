@@ -105,14 +105,17 @@ assert len(loud) == 2 and "chat m7" in loud[1][1], loud
 assert one("question", "q77", "judgment", 77) == 2 and len(loud) == 2, "once"
 
 # #6356: all supported chat references use the real message sender.
-for label, number, kind in (("PR ", 5560, "merge-ok"), ("PR #", 5560, "merge-ok"),
-                            ("card ", 6165, "step"), ("issue ", 6165, "step"), ("PR ", 6165, "step"),
-                            ("#", 6165, "merge-ok"), ("card ", 5560, "merge-ok")):
+for wording, kind in (("approve PR 5560", "merge-ok"), ("approve PR #5560", "merge-ok"),
+                      ("approve card 6165", "step"), ("approve issue 6165", "step"),
+                      ("approve PR 6165", "step"), ("approve #6165", "merge-ok"),
+                      ("approve card 5560", "merge-ok"),
+                      ("run it for PR 5560 (issue #6165)", "step"),
+                      ("card 2 of 3, #6165", "step")):
     for chat_first in (True, False):
         runs = Path(tempfile.mkdtemp())
         path = runs / "owner_count.json"
         def send_chat():
-            msg.send("executor", "inspector", "ASK", f"NEEDS YOU: approve {label}{number}",
+            msg.send("executor", "inspector", "ASK", f"NEEDS YOU: {wording}",
                      runs=runs, hc=hc, now=T)
         if chat_first:
             send_chat()
@@ -121,13 +124,18 @@ for label, number, kind in (("PR ", 5560, "merge-ok"), ("PR #", 5560, "merge-ok"
         if not chat_first:
             send_chat()
         rep = C.report(path=path)
-        assert "2026-12-23: 1 (" in rep and "faults:" not in rep, (label, chat_first, rep)
+        assert "2026-12-23: 1 (" in rep and "faults:" not in rep, (wording, chat_first, rep)
         assert "approve" not in path.read_text(), "the counter stores references and kinds only"
 
 for wording in ("cannot be undone", "can't be undone", "אי אפשר להחזיר"):
     assert C.keep_of_text(wording) == "delete" and C.keep_of_merge(wording) == "delete"
 for wording in ("only you can click", "only your account can approve", "לחיצה שרק החשבון שלך יכול לעשות"):
     assert C.keep_of_text(wording) == "account-click" and C.keep_of_merge(wording) == "account-click"
+for reason in ("the login test is flaky", "token count is wrong", "misses the limit case",
+               "the test deletes the wrong file"):
+    assert C.keep_of_merge(reason) == "", reason
+assert C.keep_of_merge("rotate the backup keys") == "secret"
+assert C.keep_of_merge("requires access to secrets") == "secret"
 assert C.keep_of_text("please click or approve") == ""
 assert C.keep_of_merge("קובץ של מנגנון המיזוג או תהליכי העבודה") == ""
 

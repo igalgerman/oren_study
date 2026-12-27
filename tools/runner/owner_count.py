@@ -18,15 +18,16 @@ KEEP_DAYS = 14
 
 # the owner-only kinds (CLAUDE.md 'Owner load', owner_why.KEEP without owner_why.DECIDED)
 OWNER_ONLY = ("money", "secret", "privacy", "delete", "account-click", "settings")
+_ACCOUNT_CLICK = (r"\bonly (?:you|your account) can (?:click|approve)\b|"
+                      r"\b(?:you|your account) (?:alone can|can exclusively) (?:click|approve)\b|"
+                      r"\b(?:click|approve)\b[^.!?]*\bonly (?:you|your account) can\b|"
+                      r"רק (?:אתה|החשבון שלך) יכול[^.!?]*(?:ללחוץ|לאשר)|לחיצה שרק החשבון שלך יכול לעשות")
 _WORDS = (
     ("secret", r"secret|\bkeys?\b|token|login|password|סוד|מפת(?:ח|חות)|סיסמ|התחבר"),
     ("money", r"money|paid|budget|\bUSD\b|\$|credit|limit|כסף|תשלום"),
     ("privacy", r"privacy|פרטיות"),
     ("delete", r"delete|irreversible|(?:cannot|can['’]t) be undone|אי אפשר להחזיר|מחיק|מחוק"),
-    ("account-click", r"\bonly (?:you|your account) can (?:click|approve)\b|"
-                      r"\b(?:you|your account) (?:alone can|can exclusively) (?:click|approve)\b|"
-                      r"\b(?:click|approve)\b[^.!?]*\bonly (?:you|your account) can\b|"
-                      r"רק (?:אתה|החשבון שלך) יכול[^.!?]*(?:ללחוץ|לאשר)|לחיצה שרק החשבון שלך יכול לעשות"),
+    ("account-click", _ACCOUNT_CLICK),
     ("settings", r"settings|permission|הגדר|הרשא"),
 )
 _LOGIN_CHECKS = ("cloud-login", "console-login", "drive-connected", "login-days")
@@ -37,7 +38,16 @@ def keep_of_text(text):
 
 def keep_of_merge(why_you):
     """Classify the merge card's own reason, including the approver's reason on rejection cards."""
-    return keep_of_text(why_you) or ("settings" if "חוקי האישור" in (why_you or "") else "")
+    reason = why_you or ""
+    if re.search(r"\bsecrets?\b|\bbackup keys?\b|סודות|מפתחות גיבוי", reason, re.I):
+        return "secret"
+    if re.search(r"(?:cannot|can['’]t) be undone|אי אפשר להחזיר|מחיקה|\birreversible delet(?:e|ion)\b", reason, re.I):
+        return "delete"
+    if re.search(_ACCOUNT_CLICK, reason, re.I):
+        return "account-click"
+    if any(phrase in reason for phrase in ("הגדרות", "הרשאות", "חוקי האישור")):
+        return "settings"
+    return ""
 
 def of_script(entry):
     """The owner-only kind of an owner script from its registry `reason` ('gate' = an approval rule = permissions)."""
@@ -111,7 +121,13 @@ def _matches(kind, issue, pr, ref, number, prs, chat):
         return False
     return bool((issue and issue == number) or (pr and (pr in prs or not prs and pr == number)))
 
-def note(kind, key, now=None, path=None, limit=None, alarm=None, keep="", issue=None, pr=None, ref=None):
+def _matches_refs(refs, issue, prs):
+    return any(_matches("chat", number if label == "issue" else None,
+                        number if label == "pr" else None,
+                        number if label == "ref" else None, issue, prs, None)
+               for label, number in refs)
+
+def note(kind, key, now=None, path=None, limit=None, alarm=None, keep="", issue=None, pr=None, ref=None, refs=()):
     """Count a delivered ask. A bare #N or card N is an issue or PR reference."""
     try:
         p, limit = _path(path), _limit(limit)
@@ -140,6 +156,9 @@ def note(kind, key, now=None, path=None, limit=None, alarm=None, keep="", issue=
             k for k in today
             if _matches(kind, issue, pr, ref, seen.get(k), prs.get(k, []),
                         chats.get(k) if not card_kind(k) else None)
+            or _matches_refs(refs, seen.get(k), prs.get(k, []))
+            or (kind != "chat" and not card_kind(k)
+                and _matches_refs(chats.get(k, {}).get("refs", ()), issue, [pr] if pr else []))
         ]
         if kind == "chat":
             same = matched[:1]
@@ -158,6 +177,8 @@ def note(kind, key, now=None, path=None, limit=None, alarm=None, keep="", issue=
                 chats[root] = {"fault": int(fault)}
                 if ref is not None:
                     chats[root]["ref"] = ref
+                if refs:
+                    chats[root]["refs"] = refs
         else:
             if same and not card_kind(root):
                 chats.setdefault(root, {"fault": int(root in bad)})
