@@ -101,7 +101,10 @@ const S={
       const L=await p.evaluate(()=>({n:window.__code.L.n,opt:window.__code.L.opt,len:window.__code.L.len,rep:window.__code.L.rep}));await p.evaluate(()=>window.__code.solve());for(let k=0;k<150&&!(await ovOpen());k++)await sleep(50);if(await ovOpen())ok++;console.log('  code lvl',i+1,JSON.stringify(L));}
     return 'levels '+ok+'/15 stars '+JSON.stringify(await p.evaluate(()=>window.TAL.S().code));},
   'think-sudoku':async()=>{for(let k=0;k<3;k++){await p.evaluate(()=>window.__sud.solve());await sleep(300);}},
-  'think-maze':async()=>{await p.evaluate(()=>window.__maze.solve());await sleep(400);},
+  /* #6214 the opening voice line and the sentence on screen: the same words and vowel signs (only the arrows hint is screen-only) */
+  'think-maze':async()=>{const m=await p.evaluate(()=>({say:window.OREN.sayNow.split('\u2063').pop().trim()/* a first-time lesson sentence is spoken before it */,line:[...document.querySelector('#sTal .lsent').childNodes].filter(n=>!(n.classList&&n.classList.contains('rdb'))).map(n=>n.textContent).join('').replace(' (אֶפְשָׁר גַּם עִם הַחִצִּים)','')}));
+    res.push((m.line&&m.say===m.line?'PASS':'FAIL')+' #6214 maze: the spoken line is the sentence on screen: '+JSON.stringify(m));
+    await p.evaluate(()=>window.__maze.solve());await sleep(400);},
   'think-mem':async()=>{await p.evaluate(()=>window.__mem.solve());await sleep(3000);},
   'write-trace':async()=>{await p.evaluate(()=>window.__wr.scribble());await p.evaluate(()=>window.__wr.ok());const f=await p.evaluate(()=>document.querySelector('#sTal .lcap').textContent);
     let r='scribble-> '+f;await click('#sTal .bigbtn.plain');
