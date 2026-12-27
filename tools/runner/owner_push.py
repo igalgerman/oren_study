@@ -6,13 +6,13 @@ send(text, silent=False) -> 1 when delivered, else 0 (same shape as the old tele
 Nothing here records an answer or opens a gate (owner_q.py counts only its own answer records)."""
 import runner as R
 
-def console_notice(text):
-    """POST one notice to the console; False when it is not set up or refuses."""
+def console_notice(text, ring=False):
+    """POST one notice to the console; False when it is not set up or refuses. ring=True: the owner's phone rings too (a plain notice is only listed there)."""
     import console_mirror as CM
     c = CM.conf()
     if not c: return False
     code, _ = CM.http("POST", c["url"].rstrip("/") + "/api/console/notice", c["push_key"],
-                      {"repo": R.REPO, "project": R.CFG.get("console_project", "oren"), "text_he": text})
+                      {"repo": R.REPO, "project": R.CFG.get("console_project"), "text_he": text, **({"ring": True} if ring else {})})
     return code == 200
 
 NO_TOOL = "push_no_tool.json"   # #1419: sessions that said they have no PushNotification tool: never chosen again for a push
@@ -66,6 +66,10 @@ def phone_push(text, hc=None, alarm=None, log=None):
     try: (alarm or _default_alarm)("Phone push failed: " + why)
     except Exception: pass
     return False
+
+def ring(text):
+    """One line that needs the owner now: the console notice AND his phone."""
+    return send(text, console=lambda t: console_notice(t, ring=True))
 
 def send(text, silent=False, console=None, phone=None):
     """-> 1 when the console card or (not silent) the phone push took it, else 0. Never raises."""
