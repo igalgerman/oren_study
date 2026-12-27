@@ -144,6 +144,18 @@ const S={
    const each=await round(false),one=await round(true);
    res.push((each.m==='מְעֻלֶּה! בְּדִיּוּק בַּקֶּצֶב.'?'PASS':'FAIL')+` #6205 mus-rhythm: a press on every beat, each held a little, is a perfect round (${each.n} beats): `+each.m);
    res.push((one.n>1&&one.m===`פָּגַעְתָּ בְּ-1 מִתּוֹךְ ${one.n}`?'PASS':'FAIL')+` #6205 mus-rhythm: one Space held through ${one.n} beats is one tap: `+one.m);}
+ /* #6233 drum round, real keyboard: a held Enter on the focused drum is one tap; separate presses, a held Space, a click and a touch count one each. Real speed, so the round stays open (~6 s) */
+ if(!only||only==='mus-rhythm'){await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.TAL.ACT['mus-rhythm'].run(()=>{});window.__fast=false;const s=document.querySelector('#sTal'),d=s.querySelector('.drum'),add=d.classList.add.bind(d.classList);
+     window.__taps=0;d.classList.add=(...c)=>{if(c.includes('hit'))window.__taps++;add(...c);};s.querySelector(':scope > .bigbtn').click();d.focus();});
+   const cdp=await ctx.newCDPSession(p),box=await p.locator('#sTal .drum').boundingBox(),got={};
+   const count=async(n,act)=>{const a=await p.evaluate(()=>window.__taps);await act();await sleep(80);got[n]=await p.evaluate(()=>window.__taps)-a;};
+   const held=async k=>{for(let i=0;i<4;i++)await p.keyboard.down(k);await p.keyboard.up(k);};
+   await count('heldEnter',()=>held('Enter'));await count('threeEnter',async()=>{for(let i=0;i<3;i++)await p.keyboard.press('Enter');});
+   await count('heldSpace',()=>held('Space'));await count('click',()=>p.click('#sTal .drum'));
+   await count('touch',async()=>{await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x:box.x+box.width/2,y:box.y+box.height/2}]});await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});await sleep(200);});
+   await p.evaluate(()=>{window.__fast=true;window.OREN.showMap();});
+   for(const [n,want,what] of [['heldEnter',1,'a held Enter is one tap'],['threeEnter',3,'three Enter presses are three taps'],['heldSpace',1,'a held Space is one tap'],['click',1,'a click counts'],['touch',1,'a touch counts']])
+     res.push((got[n]===want?'PASS':'FAIL')+` #6233 mus-rhythm: ${what} (${got[n]})`);}
  /* #6205 the reason the plant did not grow is said once by itself, the voice button says it again, and it is gone once the plant is looked after. A page of its own: real speed and a voice that only writes down */
  if(!only||only==='sci-plant'){const c2=await b.newContext({viewport:{width:1366,height:700}});
    await c2.addInitScript(()=>{try{localStorage.clear()}catch(e){};window.__fast=true;window.__noFamily=true;
