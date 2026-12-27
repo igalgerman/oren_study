@@ -3,7 +3,7 @@
    heard  = the clip -> sounds, by a local open speech model (voicelocal.py);
    judge()  compares the two word by word: a wrong word, a missing word or an extra word fails the clip.
    Used by voicecheck.js --local (every clip) and --local --measure (against the parent's marks). Test: tests/voicelocal.test.js */
-const path = require('path'), { spawn } = require('child_process');
+const path = require('path'), { spawn } = require('child_process'), { sid } = require('./shortid.js'), { asLetter } = require('./nikud.js');
 
 /* ---- Hebrew text (also used by voicecheck.js) ---- */
 const plain = s => s.replace(/[֑-ׇ]/g, '');
@@ -41,13 +41,14 @@ function listed(w, prev, next, say) {   // prev, next: the neighbour with only a
 const within = (a, b) => { let i = 0; for (const c of b) if (c === a[i]) i++; return i === a.length; }, spelling = (a, b) => within(a, b) || within(b, a);
 function reading(t, n, words) {
   const say = words.say, nfd = Object.fromEntries(Object.entries(say).map(([k, v]) => [k.normalize('NFD'), v]));
-  const said = heNum(t), W = [...said.matchAll(/[\u05D0-\u05EA]+|=/g)], A = tokens(n); let j = 0;
+  const said = heNum(t), W = [...said.matchAll(/[\u05D0-\u05EA]+(?:\u05F4[\u05D0-\u05EA]+)*|=/g)]   /* ״ keeps a short form (ס״מ) one word */, A = tokens(n); let j = 0;
   const and = L => [...new Set(L.flatMap(v => { const e = v.normalize('NFD').replace(/^ו[\u05B7\u05B8\u05BC](?=[א-ת])/, 'וְ'); return e === v.normalize('NFD') ? [v] : [v, e.normalize('NFC')]; }))];   // "and": ve is said for u and va too
   const out = W.map((m, i) => { const w = m[0]; if (w === '=') return { w, n: null }; const joined = k => W[k] && W[k + 1] && said.slice(W[k].index + W[k][0].length, W[k + 1].index) === ' ';
     const k = mat(w) ? A.slice(j, j + 4).findIndex(a => mat(a) === mat(w) && spelling(plain(a), w) && (plain(a).endsWith('ו') || !w.endsWith('ו'))) : A.slice(j, j + 2).findIndex(a => plain(a) === w);
     if (k >= 0) { const a = A[j + k]; j += k + 1; if (/[\u05B0-\u05BC\u05C7]/.test(a)) return { w, n: (nfd[a.normalize('NFD')] || a).split('|') }; }
     const prev = joined(i - 1) ? W[i - 1][0] : '', next = joined(i) ? W[i + 1][0] : '';
     const own = listed(w, prev, next, say); if (own) return { w, n: own };
+    if (Object.hasOwn(words.names, w) && (w.length > 1 || asLetter(said, m.index))) return { w, n: [words.names[w]] };   // a letter or a short form, said by its name
     const rest = PRE[w[0]] && listed(w.slice(1), prev, next, say);
     const pre = w[0] === 'ו' && rest && /^([בומפ]|.[\u05C1\u05C2\u05BC]*\u05B0)/.test(rest[0].normalize('NFD')) ? ['וּ', 'וְ'] : PRE[w[0]];   // וּשְׁתֵּי, וְאַרְבַּע
     return { w, n: rest ? pre.flatMap(p => rest.map(r => p + r)) : null }; });
@@ -62,7 +63,7 @@ const missingSay = words => { const S = new Set(Object.values(words.cmd));
 const sounds = ipa => ipa.normalize('NFD').replace(/tʃ/g, 'C').replace(/dʒ/g, 'J').replace(/ts/g, 'c').replace(/[ɡ]/g, 'g').replace(/[χxħ]/g, 'X').replace(/[ʁrɾʀ]/g, 'R').replace(/ʃ/g, 'S').replace(/ʒ/g, 'Z').replace(/w/g, 'v')
   .replace(/ej(?![aeiou])/g, 'e').replace(/[^a-zCJXRSZ]/g, '').replace(/h/g, '').replace(/([a-zA-Z])\1+/g, '$1');
 const targets = (words, ipa) => words.map((x, i) => ({ w: x.w, alts: ipa[i] ? [...new Set(ipa[i].map(sounds))].filter(Boolean) : null }));
-const VOWEL = 'aeiou', LIMIT = 1;   // LIMIT: the sound errors that make a word wrong
+const VOWEL = 'aeiou', LIMITS = [1, 1.5, 2];   // the sound errors that make a word wrong, strictest first; tune() picks one on the parent's marks
 const sub = (a, b) => a === b ? 0 : VOWEL.includes(a) !== VOWEL.includes(b) ? 1.5 : 1;
 /* sounds between words that are a word of their own: three of them, or a short syllable ("lo", "ze", "im"): an added "lo" turns a sentence around.
    Not caught: one sound alone ("a", also what is left of "ha"), and a short word that melts into its neighbour ("lo or" is heard as "lor") */
@@ -87,7 +88,7 @@ function align(P, H) {   // P = one list of sounds a word (null = no reading: ta
     else { err[t.w] += delc(i); i--; } }
   return { cost: D[n][m], err, gap: [...gap.values()] };
 }
-function judge(words, heard, limit = LIMIT) {
+function judge(words, heard, limit = LIMITS[0]) {
   const H = sounds(heard), P = words.map(x => x.alts && x.alts.length ? x.alts[0] : null); let best = align(P, H);
   words.forEach((x, i) => (x.alts || []).slice(1).forEach(a => { const Q = P.slice(); Q[i] = a; const r = align(Q, H); if (r.cost < best.cost) { best = r; P[i] = a; } }));
   /* a missing word: without it the rest fits, better by most of its own sounds */
@@ -104,6 +105,24 @@ function measure(rows) {
   const B = rows.filter(r => !r.good), G = rows.filter(r => r.good), caught = B.filter(r => !r.passed).length, alarms = G.filter(r => !r.passed).length;
   const few = B.length < 10 || G.length < 10, sharp = caught >= 0.9 * B.length, calm = alarms <= 0.1 * G.length;   // "9 of 10" needs ten
   return { bad: B.length, caught, good: G.length, alarms, few, sharp, calm, pass: !few && sharp && calm };
+}
+
+/* #6016 rows {t, good, passed: {limit: heard as right}} cut in two halves, good and bad alike; the marks of one sentence stay together */
+function parts(rows) {
+  const by = new Map(), out = [[], []]; for (const r of rows) by.set(r.t, (by.get(r.t) || []).concat(r));
+  for (const [, g] of [...by].sort(([a], [b]) => sid(a) < sid(b) ? -1 : 1)) { const has = p => g.reduce((s, r) => s + p.filter(o => o.good === r.good).length, 0); out[has(out[1]) < has(out[0]) ? 1 : 0].push(...g); }
+  return out;
+}
+/* the limit is chosen on the first half only (both bars met, then the most caught for the fewest alarms, then the strictest) and checked on the half
+   kept aside: PASS = ten marks of each kind, some of each kept aside, and both bars met on that half and on all marks */
+function tune(rows) {
+  const [first, aside] = parts(rows), at = (L, limit) => measure(L.map(r => ({ good: r.good, passed: r.passed[limit] })));
+  const share = (n, of) => of ? n / of : 0, score = m => (m.sharp && m.calm ? 10 : 0) + share(m.caught, m.bad) - share(m.alarms, m.good);
+  const limit = LIMITS.reduce((a, b) => score(at(first, b)) > score(at(first, a)) ? b : a);
+  const all = at(rows, limit), held = at(aside, limit), part = ({ bad, caught, good, alarms }) => ({ bad, caught, good, alarms });
+  const sharp = all.sharp && held.sharp, calm = all.calm && held.calm;
+  const few = all.few || !held.bad || !held.good;   // nothing of a kind kept aside = nothing was checked there
+  return { ...all, few, sharp, calm, pass: !few && sharp && calm, limit, tune: part(at(first, limit)), held: part(held) };
 }
 
 /* the parent's marks as evidence: the newest mark of each Hebrew clip; remade(x) = the clip was made again after the mark, so it is not what he heard */
@@ -129,10 +148,10 @@ function retryForms(words, r) {   // other input forms of the words that failed 
   add(x => x.n[0].normalize('NFC')); for (const k of [0, 1]) add(x => variants(x.w, x.n[0]).filter(v => v !== x.w && !/[\u05B0-\u05BC]/.test(v))[k]);
   return out;
 }
-async function checkClip(t, n, dict, io) {
+async function checkClip(t, n, dict, io, limit) {
   const words = reading(t, n, dict), flat = await io.target(words.flatMap(x => x.n || [])); let k = 0;
-  const T = targets(words, words.map(x => x.n && x.n.map(() => flat[k++]))), test = async b => { const r = judge(T, await io.hear(b)); if (r.ok) return r;
-    const q = judge(T, await io.hear(b, true)), at = new Set([...q.wrong, ...q.missing]), both = L => L.filter(i => at.has(i));   // a second listen: the model mishears a sound here and there, a real error is there again
+  const T = targets(words, words.map(x => x.n && x.n.map(() => flat[k++]))), test = async b => { const r = judge(T, await io.hear(b), limit); if (r.ok) return r;
+    const q = judge(T, await io.hear(b, true), limit), at = new Set([...q.wrong, ...q.missing]), both = L => L.filter(i => at.has(i));   // a second listen: the model mishears a sound here and there, a real error is there again
     const wrong = both(r.wrong), missing = both(r.missing), extra = Math.min(r.extra, q.extra);
     return { ...r, wrong, missing, extra, ok: !wrong.length && !missing.length && !extra && !!(r.heard || q.heard) }; };
   const live = await io.clip(); if (!live) return { st: 'none', words: [] };
@@ -155,4 +174,4 @@ function ear({ python = process.env.VOICE_PY || 'python3', env = process.env } =
   return { target: L => ask({ target: L }), hear: (b, again) => ask({ hear: b.toString('base64'), again: !!again }), close: () => p.stdin.end() };
 }
 
-module.exports = { plain, tokens, mat, variants, heNum, reading, missingSay, sounds, targets, judge, measure, marked, repaired, nikudOf, checkClip, ear };
+module.exports = { plain, tokens, mat, variants, heNum, reading, missingSay, sounds, targets, judge, LIMITS, measure, parts, tune, marked, repaired, nikudOf, checkClip, ear };

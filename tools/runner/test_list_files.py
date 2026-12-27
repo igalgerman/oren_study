@@ -43,7 +43,8 @@ def check_sorted(path, text):
     json.loads(text) if path.endswith(".json") else compile(text, path, "exec")
 
 def test_list_files_hold_one_entry_per_line_sorted():
-    assert set(mechsync.LIST_FILES) == {"tools/runner/alarm_names.py", "tools/runner/hygiene_flags.py", "tools/runner/test_state_formats.py", "tools/runner/owner_todo_seed.json"}
+    assert set(mechsync.LIST_FILES) == {"tools/runner/alarm_names.py", "tools/runner/hygiene_flags.py", "tools/runner/test_state_formats.py", "tools/runner/owner_todo_seed.json",
+                                       "tools/move/test_switch.py"}
     for path in mechsync.LIST_FILES: check_sorted(path, (ROOT / path).read_text(encoding="utf-8"))
 
 # ---- two branches that each add an entry to every one of these files. A temp "origin" repo gets its main commits directly; the clone
@@ -57,7 +58,8 @@ def sh(cwd, *cmd):
     return r.stdout
 
 NEW_LINE = {"tools/runner/alarm_names.py": '    "{k}": "x",', "tools/runner/hygiene_flags.py": '    "{k}": "off",',
-            "tools/runner/test_state_formats.py": 'OTHER["{k}"] = "x"', "tools/runner/owner_todo_seed.json": '{{"slug": "{k}"}}'}
+            "tools/runner/test_state_formats.py": 'OTHER["{k}"] = "x"', "tools/runner/owner_todo_seed.json": '{{"slug": "{k}"}}',
+            "tools/move/test_switch.py": '    "{k}": CACHE,'}
 
 def add(repo, path, key, line=None):
     """Add one entry at its sorted place, as a task would."""
@@ -79,10 +81,10 @@ def identity(repo):
 
 def commit(repo, msg): sh(repo, "git", "add", "-A"); sh(repo, "git", "commit", "-qm", msg)
 
-def branches(edit_lane, edit_main):
+def branches(edit_lane, edit_main, extra=()):
     d = Path(tempfile.mkdtemp()); origin, work = d / "origin", d / "work"
     sh(d, "git", "init", "-q", "-b", "main", str(origin)); identity(origin)
-    for path in mechsync.LIST_FILES:
+    for path in {*mechsync.LIST_FILES, *extra}:
         (origin / path).parent.mkdir(parents=True, exist_ok=True); shutil.copy(ROOT / path, origin / path)
     (origin / "tools/owner_scripts/registry").mkdir(parents=True); add_script(origin, "1")
     (origin / "other.txt").write_text("a\n", encoding="utf-8"); commit(origin, "base")
