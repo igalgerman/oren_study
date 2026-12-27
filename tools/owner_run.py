@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Owner runner (#2547, #1486, #1673): the PERMANENT way the owner applies owner scripts. Agents never apply anything with THIS file (an agent runs an
 agent-kind script through tools/runner/script_gate.py after the Opus approver, #2422); they use only --cmd (#3972), which runs no script.
-The list is tools/owner_scripts/registry.json: per script id, file, status (pending / done / blocked / retired: not needed any more / standing: on-demand tool, never part of a run), kind ('agent' by default; 'owner-only' needs a
+The list is tools/owner_scripts/registry/<id>.json, one file per script (#5281): id, file, status (pending / done / blocked / retired: not needed any more / standing: on-demand tool, never part of a run), kind ('agent' by default; 'owner-only' needs a
 named KEEP reason or reason 'gate' (the gate refused it; run-time refusals live in gate_refused.json in the private home, #2648): money, secret, privacy, delete, force-push, or settings = edits CLAUDE.md or settings), secret (own prompted step), needs (id of a script that must be applied first, #3021: it runs after that one as its own step, or stays pending with the reason printed), added (UTC).
 Every script in tools/owner_scripts/ must be in the registry (CI: tools/test_owner_run.py). A new script = one registry entry.
 Run: step 1 runs --check of every pending script and prints a table; a failed check stops it (nothing changed). Step 2: ONE y/n for the routine pending
@@ -24,8 +24,8 @@ import argparse, calendar, hashlib, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SCRIPTS = HERE / "owner_scripts"
-REGISTRY = SCRIPTS / "registry.json"
-sys.path.insert(0, str(SCRIPTS)); import _py   # #2431: the python path to print
+REGISTRY = SCRIPTS / "registry"      # #5281: one file per script, read by owner_scripts/_registry.py
+sys.path.insert(0, str(SCRIPTS)); import _py, _registry   # #5281 / #2431: the python path to print
 KEEP = ("money", "secret", "privacy", "delete", "force-push", "settings")   # the only reasons for kind owner-only (CLAUDE.md "Owner load")
 GATE = "gate"     # #2648: reason of a script the script gate refused (the text is in gate_reason)
 STATUS = ("pending", "done", "blocked", "standing", "retired")   # retired (#875) = not needed any more: registered (its file stays), never listed, checked, run or alarmed; standing (#2799) = a use-only-when-you-want tool: registered, never listed, checked, run or alarmed as a pending task
@@ -66,7 +66,7 @@ def held_text(e):
     return f"{e['id']} is held: {e.get('note') or 'no reason written'}"
 
 def load_registry(path=None):
-    return json.loads(Path(path or REGISTRY).read_text(encoding="utf-8"))["scripts"]
+    return _registry.load(path or REGISTRY)
 
 def pc_problems(e):
     """#4119: what a kind pc-setting entry must say: its scope, why an agent may run it, the ONE config key or task; never a secret."""
@@ -104,7 +104,7 @@ def problems(reg, scripts_dir=None):
         if n == i and need[i] != i: bad.append(f"{i}: needs chain is a cycle")
     for p in sorted(sd.glob("*.py")):
         if p.name.startswith("_") or p.name in SKIP_FILES: continue
-        if p.name not in files: bad.append(f"{p.name}: not in the registry (the script has its entry in tools/owner_scripts/registry.json: add one entry)")
+        if p.name not in files: bad.append(f"{p.name}: not in the registry (the script has its entry in tools/owner_scripts/registry/<id>.json: add one file)")
     return bad
 
 def home_dir(home=None, backup_root=None):
