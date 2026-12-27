@@ -79,11 +79,11 @@ def cached_lookup(prs, R, game=None):
 PASS_HOLDS = "pass_holds.json"
 PASS_HOLD_S = 10 * 60      # #6271: same freshness window as the start guard's refusal memory
 
-def _pass_holds(R):
+def _pass_holds(R, now=None):
     """The latest real fill's local refusals. Older or unreadable evidence leaves the queue count alone."""
     try:
         record = json.loads((R.RUNS / PASS_HOLDS).read_text(encoding="utf-8"))
-        if 0 <= time.time() - record["at"] < PASS_HOLD_S:
+        if 0 <= (time.time() if now is None else now) - record["at"] < PASS_HOLD_S:
             holds = record["holds"]
             if isinstance(holds, dict): return holds
     except (AttributeError, OSError, ValueError, KeyError, TypeError):
@@ -257,6 +257,7 @@ def reasons(issues, prs, max_core, core_held=0, runner=None, waits=None, game_pr
         elif n in sp["owner"]: out[n] = "held by the owner (Tier R label or PR waiting for the merge-OK)" + (" [open PR]" if n in held else "")
         elif n in sp.get("approver", []): out[n] = "held by the Opus approver (no owner card needed)"
         elif n in sp.get("refused", []): out[n] = "the owner answered 'not now' on its merge card"
+        elif n in sp.get("same_file", []): out[n] = "waits for another task that names the same file"
         elif n in sp.get("pr_wait", []): out[n] = "its open PR waits (no resume step: an owner question on the PR)"
         elif n in sp.get("stacked", []): out[n] = "held: " + _stack_fn(prs, R, game_prs)(n)
         elif n in sp.get("due", []): out[n] = R.due_hold(n, i.get("body"))

@@ -358,6 +358,7 @@ print("ok #1832")
 
 # #6271: the pass refused a pick whose cached PR cannot tell us whether it can resume.
 from unittest.mock import patch
+from runner_fill import save_pass_holds
 
 _recent = time.time()
 _pr_issue = iss(80, "pack", body="## Acceptance\n- Done")
@@ -372,7 +373,7 @@ def _split6271():
 
 assert _split6271()["startable"] == [80, 81], "cut comments alone do not hold ready work"
 with patch.object(time, "time", return_value=_recent):
-    _RN.save_pass_holds([], {80: "pr-wait"}, _pick_drops)
+    save_pass_holds([], {80: "pr-wait"}, _pick_drops)
 with patch.object(_RN, "gh", side_effect=AssertionError("unexpected GitHub read")) as failed_gh, \
      patch.object(_RN.remote, "sh", side_effect=AssertionError("unexpected remote command")) as failed_remote, \
      patch.object(_RN, "total_lanes", return_value=4), patch.object(_RN, "core_held", return_value=0), \
@@ -380,6 +381,7 @@ with patch.object(_RN, "gh", side_effect=AssertionError("unexpected GitHub read"
      patch.object(idle_kind, "check", return_value=None) as idle_check:
     split = _split6271()
     assert split.get("pr_wait") == [80] and split.get("same_file") == [81] and split["startable"] == [], split
+    assert "same file" in RH.reasons(_cut_cache["open"], [_cut], 1)[81]
     # The health snapshot has separate GitHub-backed metrics. Deny their read budget for this C2 sample.
     snapshot = H.snapshot(_recent, _RN.RUNS, {}, cache=_live_cache, R=_RN, conf={},
                           gh=failed_gh, allow=lambda *a, **k: False, git=lambda *a: "")
@@ -393,11 +395,19 @@ with patch.object(_RN, "gh", side_effect=AssertionError("unexpected GitHub read"
 assert RH.split([_pr_issue], [_done(80)], max_core=1)["startable"] == [80], "complete PR evidence takes precedence"
 with patch.object(time, "time", return_value=_recent + 600):
     assert _split6271()["startable"] == [80, 81], "expired pass refusals stop counting"
-_RN.save_pass_holds([_file_issue], {}, _pick_drops)
+save_pass_holds([_file_issue], {}, _pick_drops)
 assert _split6271()["startable"] == [80, 81], "a later fill clears holds, including a clash that resolved during the fill"
-_RN.save_pass_holds([], {}, {80: "start check (pr-wait)", 81: "start check (same-file)"})
+save_pass_holds([], {}, {80: "start check (pr-wait)", 81: "start check (same-file)"})
 split = _split6271()
 assert split.get("pr_wait") == [80] and split.get("same_file") == [81], split
-_RN.save_pass_holds([], {}, {})
+save_pass_holds([], {}, {})
 assert _split6271()["startable"] == [80, 81], "an empty later fill replaces the previous refusals"
 print("ok #6271")
+
+# A watchdog check can refuse every pick, leaving no runner pass to renew the hold.
+with patch.object(time, "time", return_value=_recent + 1200), \
+     patch.object(_RN, "PICK_WHY", ["start checks: all 1 pick(s) refused"]), \
+     patch.object(_RN, "PICK_REFUSED", {80: "start check (pr-wait)"}), \
+     patch.object(W, "_gov_file", return_value={}):
+    W.note_all_refused([_pr_issue])
+    assert _split6271().get("pr_wait") == [80]

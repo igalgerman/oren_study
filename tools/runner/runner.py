@@ -6306,25 +6306,6 @@ def dprint(*a):
     enc = getattr(sys.stdout, "encoding", None) or "utf-8"
     print(*[x.encode(enc, "replace").decode(enc) if isinstance(x, str) else x for x in a])
 
-def save_pass_holds(chosen, dropped, pick_drops):
-    """#6271: publish the latest fill's PR and file refusals before releasing the pass lock."""
-    import atomic_io
-    from ready_hold import PASS_HOLDS
-
-    accepted = {c["number"] for c in chosen}
-    holds = {}
-    for n, why in {**pick_drops, **dropped}.items():
-        if n in accepted: continue      # a provisional file clash can clear within the fill
-        if why == "pr-wait" or why == "start check (pr-wait)":
-            holds[n] = "pr_wait"
-        elif why in ("same-file", "start check (same-file)") or doublework.SAME_FILE in why:
-            holds[n] = "same_file"
-    try:
-        atomic_io.write_text(RUNS / PASS_HOLDS, json.dumps({"at": time.time(), "holds": holds}))
-    except OSError as e:
-        log_line(f"{now()} could not save pass refusals: {e!r}")
-
-
 def run_pass():
     """#5527: one pass = fill the free lanes (short: the list, local checks, one live check per pick), free the 'pass' lock, then report and housekeeping."""
     SKIPPED.clear(); TIMED.clear()
@@ -6384,7 +6365,6 @@ def run_pass():
         after = lambda iss, pairs: __import__("provider_run").after_pass(sys.modules[__name__], iss, pairs, gv, dw or pw or "", _rf)      # #5061: Claude may start nothing: one task on another provider
         with PL.step("fill"), due_once(): got = fill_pass(issues, gv, _rf, after)
         chosen, wmap, picked, dropped, pick_drops, results = (got[k] for k in ("chosen", "wmap", "picked", "dropped", "drops", "results"))      # #3206: what was picked and which step dropped it
-        save_pass_holds(chosen, dropped, pick_drops)
         save_unread(_in, REFUSED); log_reads()      # #2294; #5504: where the time went
         __import__("provider_run").unpicked(RUNS, picked, chosen)      # #5113: a dropped pick frees the extra slot
     cutoff = CFG["stuck_hours"] * 3600
