@@ -664,6 +664,34 @@ finally:
 _pend("orchestrator")
 print("ok owner_q #5993 worker question posts first and refusals log the cause")
 
+# #6317: a merge card whose checks use up the whole budget never keeps the other cards waiting (27 Dec: 12 cards stood still behind one with 8 gate issues)
+import merge_ok as _MO
+_ah0, _ps0, _tm0 = _MO.answered_head, _MO.pending_stale, OQ.time.time
+def _slow_head(pr, head, issues): _clk[0] += {911: 40, 920: 14}.get(pr, 2); return None if not _GC2.quick_left() else False
+fair = FakeGH(); fair.issues[205] = {"title": OQ.TITLE, "comments": []}
+card = lambda n: f"אישור מיזוג\n<!-- merge-ok PR #{n} head {'a' * 40} -->"
+_GC2._clock = OQ.time.time = lambda: _clk[0]; _MO.answered_head, _MO.pending_stale = _slow_head, lambda q, live=None: ""
+try:
+    OQ._save({"issue": 205, "pending": [{"window": f"pr-{n}", "question": card(n), "gates": [n], "he": None} for n in range(911, 924)]})
+    turns = []
+    for _ in range(8): OQ.flush_pending(fair); turns.append(len(posts(fair))); _clk[0] += 60
+    assert _left() == ["pr-911"] and turns[0] == 0 and turns[1] > 0 and turns[-1] == 12, (turns, _left())
+    # a new card does not wait behind the slow one either
+    s = OQ._state(); s["pending"].append({"window": "pr-930", "question": card(930), "gates": [930], "he": None}); OQ._save(s)
+    OQ.flush_pending(fair); assert _left() == ["pr-911"] and len(posts(fair)) == 13, _left()
+    # #6319: a card whose own check needs 14 s gets a longer turn and goes out; one that never fits is logged and reaches the not-posted alarm
+    lines = lambda n: [l for l in OQ.LOG.read_text(encoding="utf-8").splitlines() if "skipped pending" in l and f"(pr-{n})" in l]
+    assert len(lines(920)) == 1 and "used up the time" in lines(920)[0], lines(920)
+    stuck = OQ._state()["pending"][0]; assert stuck["tries"] == len(lines(911)) >= OQ.ALARM_TRIES, (stuck, lines(911))
+    # ... and so does a worker question whose issue read uses up the time
+    def hang(*a, **k): _clk[0] += 40; return 1, "timeout"
+    OQ._save({"issue": 205, "pending": [{"window": "issue-905", "question": worker, "he": None}]})
+    for _ in range(OQ.ALARM_TRIES): OQ.flush_pending(hang)
+    assert OQ._state()["pending"][0]["tries"] == OQ.ALARM_TRIES == sum("skipped pending" in l and "(issue-905)" in l for l in OQ.LOG.read_text(encoding="utf-8").splitlines()), OQ._state()["pending"]
+finally: _GC2._clock, OQ.time.time = _c0, _tm0; _MO.answered_head, _MO.pending_stale = _ah0, _ps0
+_pend("orchestrator")
+print("ok owner_q #6317 a slow card does not starve the queue")
+
 # drop KEY reason
 s = OQ._state(); s["pending_answers"] = [{"n": 5, "text": "x <!-- owner-answer:abcdef012345 -->", "at": 1}]; s["posted"] = ["abcdef012345"]; OQ._save(s)
 before = {k: v for k, v in OQ._state().items() if k != "pending"}
