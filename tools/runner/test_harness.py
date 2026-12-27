@@ -117,7 +117,7 @@ got, m = go((0, ""), ["provider:codex", *OPUS], only="claude"); check(got["claud
 # the hooks: a launcher that breaks, and a review whose chosen harness has no way to run it yet
 def fake_runner(cfg, **k):
     f = types.SimpleNamespace(CFG=cfg, RUNS=tmp(), said=[], now=lambda: "now", log_line=lambda t: f.said.append(t), log_to=lambda *a: None, tell_orchestrator=lambda t: f.said.append(t), lane_of=lambda l: "pack", fast_ok=lambda l: False,
-                              pending_answer=lambda n: False, find_pr=lambda n: None, set_labels=lambda *a, **k: None, blip_until=lambda e: None, smart_start=lambda m: m)
+                              pending_answer=lambda n: False, find_pr=lambda n: None, set_labels=lambda *a, **k: None, issue_by_number=lambda n: {"body": ""}, blip_until=lambda e: None, smart_start=lambda m: m)
     return f
 def boom(*a): raise FileNotFoundError("no program")
 P.usage_now, real_usage = (lambda *a, **k: USE), P.usage_now

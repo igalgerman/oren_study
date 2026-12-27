@@ -47,6 +47,17 @@ r = tmp(); P.note_block("claude", "online", "outage", "x", r, NOW)
 got, r, said, *_ = go((1, "RESULT: FAILED another Codex run is going: one at a time"), runs=r)
 check("wait" in got and not said and {x["name"]: x["state"] for x in P.view(ON, r, NOW, USE)["rows"]}["codex"] == "working", "busy with another task is no alarm and no block on the panel")
 
+# #6177: the owner put the worker step on Codex: Claude's pick moves to its one slot, Claude takes the next one
+def _6177(value, *labels):
+    c, r, two = {**ON, "role_routing": {**ON["role_routing"], "worker": value}}, tmp(), [{"number": n, "labels": ["ready-for-agent", *OPUS, *labels], "title": "t"} for n in (5, 6)]
+    first = lambda issues, g: [(i, "remote") for i in issues if "ready-for-agent" in i["labels"] and "in-progress" not in i["labels"]][:1]
+    got = X.pass_pick(two, first(two, {}), {"stop": False, "week_pct": 30, "lanes": 1}, "", c, first, r, NOW, USE)
+    return [i["number"] for i, _ in got], sorted(X.extras(r))
+check(_6177("codex") == ([6, 5], [5]) and _6177("codex:sol:high") == ([6, 5], [5]), f"worker = codex: Codex has the first task, Claude the next: {_6177('codex')}")
+check(_6177("router") == ([5, 6], [6]), f"worker = router: as before, Claude's pick stays: {_6177('router')}")
+check(_6177("codex", "provider:claude")[0][0] == 5, "a task that is for Claude stays with Claude")
+check("P.routed(" in (HERE / "codex_task.py").read_text(encoding="utf-8").split("self.standing =")[1].split("\n")[0], "a start by the row codex is a standing start too")
+
 # the pass, off and with Claude stopped (#5061)
 def iss(n, *l): return {"number": n, "author": {"login": "igalgerman"}, "labels": ["ready-for-agent", *(l or OPUS)], "title": "t", "body": "## Acceptance\n1. it works", "createdAt": f"2026-01-01T00:00:{n:02d}Z"}
 I = [iss(5)]
@@ -100,7 +111,7 @@ import inspect, runner as _runner; check('tier=__import__("providers").need_of(i
 def fake(cfg, **k):
     f = types.SimpleNamespace(CFG=cfg, RUNS=tmp(), stats=[], stat=lambda n, lane, ev, **k: f.stats.append((n, ev, k)), said=[], labels=[], refusals=[], now=lambda: "now", log_line=lambda t: f.said.append(t), log_to=lambda *a: None, tell_orchestrator=lambda t: f.said.append(t),
                               lane_of=lambda l: "review" if "review" in l else "pack", fast_ok=lambda l: False, pending_answer=lambda n: False, find_pr=lambda n: None, lane_fix_state=lambda i: ((), None),
-                              set_labels=lambda n, add=(), remove=(): f.labels.append((n, tuple(add), tuple(remove))), record_refusal=lambda n, e: f.refusals.append(n), blip_until=lambda e: None, smart_start=lambda m: m)
+                              set_labels=lambda n, add=(), remove=(): f.labels.append((n, tuple(add), tuple(remove))), record_refusal=lambda n, e: f.refusals.append(n), blip_until=lambda e: None, smart_start=lambda m: m, issue_by_number=lambda n: {"body": ""})
     f.__dict__.update(k); return f
 issue = {"number": 9, "labels": OPUS}
 real_usage, P.usage_now = P.usage_now, lambda *a, **k: {"claude": {"pct": 30}, "codex": {"pct": 0}}
@@ -148,6 +159,90 @@ for err, most in (("connect ECONNREFUSED 1.2.3.4:443", 5), ("cloud down", 15)): 
 
 f = fake({**ON, "providers": {**ON["providers"], "codex": {**ON["providers"]["codex"], "enabled": False}}}); check(X.refused(f, issue, "opus", "medium", None, "cloud down") == "" and not any("in-progress" in x[2] for x in f.labels), f"refused and nobody took it: the runner goes on with the task, its label stays: {f.labels}")
 
+# #6176: normal worker starts use the configured share while Codex is behind pace.
+share = copy.deepcopy(ON)
+share["providers"]["codex"]["worker_share_pct"] = 100
+clock = __import__("time").time()
+behind = {"claude": {"pct": 30}, "codex": {"pct": 15, "at": clock, "reset": clock + 3 * 86400}}
+P.usage_now = lambda *a, **k: behind
+tried = []
+X.RUN["codex"] = lambda n, *a: (tried.append(n), DONE)[1]
+for task in (issue, {**issue, "labels": ["model:sonnet", "pack"]}):
+    f = fake(share)
+    check("opened" in X.hook(f, task, "opus", "medium", False, None).get("text", ""), "a sampled worker goes to Codex even without a grade tie")
+check(tried == [9, 9], "100% takes both suitable starts")
+import lanes
+queue_attempts = len(tried)
+for body in ("Files: .github/workflows/tests.yml", "Files: oren2/core.html", "Files: CLAUDE.md", "Update the rule in CLAUDE.md.",
+             "Files: CLAUDE.md/FLOW.md", None, ""):
+    f = fake(share, issue_by_number=lambda n: {"body": body})
+    lanes.queue(f.RUNS, issue)
+    queued, = lanes.queued(f.RUNS)
+    result = X.hook(f, queued, "opus", "medium", False, None)
+    check(("opened" in result.get("text", "")) == (body == ""), f"queued task uses the live body: {body!r}")
+check(tried[queue_attempts:] == [9], "only the queued task with a readable, eligible body launches")
+del tried[queue_attempts:]
+for task in ({**issue, "labels": ["core", *OPUS]}, *(
+        {**issue, "body": "Files: " + path} for path in
+        (".github/workflows/tests.yml", ".claude/skills/example/SKILL.md", ".githooks/pre-commit",
+         "AGENTS.md", "tools/CLAUDE.md", "oren2/core.html"))):
+    f = fake(share)
+    check("text" not in X.hook(f, task, "opus", "medium", False, None), f"excluded task starts on Claude: {task}")
+f = fake(share)
+P.note_block("claude", "online", "governor", "stop", f.RUNS)
+result = X.hook(f, {**issue, "body": "Files: CLAUDE.md"}, "opus", "medium", False, None)
+check(result.get("text", "").startswith("WAITING: no provider") and tried == [9, 9]
+      and (9, (), ("in-progress",)) in f.labels, "a protected task waits while Claude is blocked")
+row = C["providers"]["codex"]
+check(row["stop_pct"] == 50 and row["limit_pct"] == 60, "the configured stop and running limit stay at 50% and 60%")
+lim = codex_task.limits(types.SimpleNamespace(limits={"start_pct": row["stop_pct"], "max_pct": row["limit_pct"]}))
+check(not codex_task.check_plan("fix", 59, clock, clock, lim)
+      and "stops at 60%" in codex_task.check_plan("fix", 60, clock, clock, lim), "a Codex fix is refused at the unchanged running limit")
+for pct, reset in ((15, clock + 6 * 86400), (50, clock + 3 * 86400), (60, clock + 3 * 86400)):
+    P.usage_now = lambda *a, **k: {**behind, "codex": {**behind["codex"], "pct": pct, "reset": reset}}
+    f = fake(share)
+    check(X.hook(f, issue, "opus", "medium", False, None).get("model") == "sonnet", f"Claude starts at Codex usage {pct}% and reset {reset}")
+# an old or missing reading (idle past max_age_min, or the week reset) still offers the task; the launcher reads again and refuses at the stop line
+unsure = {"idle 4 h": {"pct": 40, "at": clock - 4 * 3600, "reset": clock + 6 * 86400},
+          "week reset": {"pct": None, "at": 0.0, "reset": None},
+          "kept reading of the old week": {"pct": 70, "at": clock - 3600, "reset": clock - 60},
+          "no reading at all": {}}
+for name, row_ in unsure.items():
+    P.usage_now = lambda *a, **k: {**behind, "codex": row_}
+    del tried[:]
+    X.RUN["codex"] = lambda n, *a: (tried.append(n), DONE)[1]
+    f = fake(share)
+    check("opened" in X.hook(f, issue, "opus", "medium", False, None).get("text", "") and tried == [9], f"{name}: the sampled task is offered to Codex")
+    X.RUN["codex"] = lambda n, *a: (tried.append(n), (1, "RESULT: LIMIT the Codex plan week is at 55% (no new task from 50%): refused"))[1]
+    f = fake(share)
+    check(X.hook(f, issue, "opus", "medium", False, None).get("model") == "sonnet" and tried == [9, 9], f"{name}: the launcher's 50% refusal gives it to Claude")
+X.RUN["codex"] = lambda n, *a: (tried.append(n), DONE)[1]
+tried[:] = [9, 9]
+P.usage_now = lambda *a, **k: behind
+f = fake(share); X.begin_extra(8, f.RUNS)
+check(X.hook(f, issue, "opus", "medium", False, None).get("model") == "sonnet" and tried == [9, 9], "a busy extra slot or excluded task makes no Codex attempt")
+f = fake(share); P.note_block("codex", "local", "outage", "offline", f.RUNS)
+check(X.hook(f, issue, "opus", "medium", False, None).get("model") == "sonnet" and tried == [9, 9], "an unavailable provider makes no Codex attempt")
+X.RUN["codex"] = lambda *a: (1, "RESULT: FAILED another Codex run is going: one at a time")
+f = fake(share)
+check(X.hook(f, issue, "opus", "medium", False, None).get("model") == "sonnet" and not X.extras(f.RUNS), "a launcher refusal falls back in the same worker start")
+share["providers"]["codex"]["worker_share_pct"] = row["worker_share_pct"]
+X.RUN["codex"] = lambda *a: DONE
+sample = [n for n in range(1, 101) if "opened" in X.hook(fake(share), {**issue, "number": n}, "opus", "medium", False, None).get("text", "")]
+check(15 <= len(sample) <= 35, f"25% routes a share of suitable starts: {len(sample)}")
+# A second registered launcher can use the same setting without a router code change.
+alternate = copy.deepcopy(share)
+alternate["providers"]["codex"]["enabled"] = False
+alternate["providers"]["alternate"] = {**row, "worker_share_pct": 100}
+X.HN.ADAPTERS["alternate"] = X.HN.ADAPTERS["codex"]      # #6179: a provider with no adapter is refused
+X.RUN["alternate"] = lambda *a: DONE
+P.usage_now = lambda *a, **k: {"claude": behind["claude"], "alternate": behind["codex"]}
+f = fake(alternate)
+X.hook(f, issue, "opus", "medium", False, None)
+check(P.record(9, f.RUNS)["implementer"]["provider"] == "alternate", "a configured alternate launcher gets the sampled start")
+del X.RUN["alternate"], X.HN.ADAPTERS["alternate"]
+P.usage_now = lambda *a, **k: {"claude": {"pct": 30}, "codex": {"pct": 0}}
+
 # #5098: a dead extra run is freed; the watchdog's check; the start label
 import time as _t
 class Lock:
@@ -180,7 +275,7 @@ X.RUN["codex"] = lambda *a: DONE
 f = fake({"providers": None, "role_routing": {"worker": "router"}}); check(X.hook(f, issue, "opus", "medium", False, None) == {} or f.said, "a broken table never loses the task")
 
 plan = {"model": "opus", "effort": "high", "light": False}
-for cfg in (C, ON):
+for cfg in (C, ON, share):
     f = fake(cfg); check(X.review(f, 9, plan) == plan and X.tester(f, 9, "sonnet") == "sonnet", "review stays Opus high, the tester Sonnet")
     X.note_review(f, 9, plan); rec = P.record(9, f.RUNS); check(rec["reviewers"][0]["model"] == "opus" and rec["tester"]["model"] == "sonnet", f"reviewer and tester in the record: {rec}")
 P.usage_now = real_usage; X.RUN.update(real_run)

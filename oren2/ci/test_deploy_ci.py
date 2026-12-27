@@ -2,6 +2,7 @@
 import shutil
 import subprocess, json, os, sys, tempfile, threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest.mock import patch
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import deploy_ci as d
 
@@ -25,10 +26,15 @@ STORE = {}
 class H(BaseHTTPRequestHandler):
     broken = set()
     def log_message(self, *a): pass
-    def _send(self, code, body, ct="application/json"):
-        b = body.encode(); self.send_response(code); self.send_header("content-type", ct); self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def _send(self, code, body, ct="application/json", h={}):
+        b = body.encode(); self.send_response(code); self.send_header("content-type", ct); [self.send_header(k, v) for k, v in h.items()]; self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b)
     def do_GET(self):
-        if self.path == "/" and "page" not in H.broken: return self._send(200, "<html><body><div id=app>game</div></body></html>", "text/html")
+        page = "<html><body><div id=app>game</div></body></html>"      # #6242 the static files, with the headers of the live site
+        if self.path == "/" and "page" not in H.broken: return self._send(200, page, "text/html; charset=utf-8", {"Cache-Control": "public, max-age=60" if "pagecache" in H.broken else "no-cache",
+            "X-Content-Type-Options": "nosniff", **({} if "referrer" in H.broken else {"Referrer-Policy": "no-referrer"})})
+        if self.path == "/sw.js" and "sw" not in H.broken: return self._send(200, "sw", "text/javascript; charset=utf-8", {"Cache-Control": "no-cache"})
+        if self.path == "/sfx/tap.mp3" and "sound" not in H.broken: return self._send(200, "mp3", "text/html" if "soundtype" in H.broken else "audio/mpeg", {"Cache-Control": "public, max-age=86400"})
+        if self.path.startswith("/sfx/") and "no404" in H.broken: return self._send(200, page, "text/html; charset=utf-8")   # Pages with no 404.html
         if self.path.startswith("/api/save/") and self.path in STORE and "save" not in H.broken: return self._send(200, STORE[self.path])
         if self.path == "/api/tts/status": return self._send(200, json.dumps({"ok": "tts" not in H.broken, "ver": 3, "d1": "d1" not in H.broken}))
         self._send(404, "{}")
@@ -41,10 +47,10 @@ class H(BaseHTTPRequestHandler):
 srv = ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
 URL = f"http://127.0.0.1:{srv.server_address[1]}"
 res = d.smoke(URL, tries=1)
-assert all(r[1] for r in res) and [r[0] for r in res] == ["page loads", "save round trip", "D1 bound", "/api/tts/status"], res
+assert all(r[1] for r in res) and [r[0] for r in res] == ["page loads", "static files", "save round trip", "D1 bound", "/api/tts/status"], res
 assert STORE == {}, STORE                                    # no test data left behind
 STORE["/api/save/" + "ab" * 16] = json.dumps({"v": 4, "gems": 7})      # a family save is never touched
-for part, name in (("page", "page loads"), ("save", "save round trip"), ("delete", "save round trip"), ("d1", "D1 bound"), ("tts", "/api/tts/status")):
+for part, name in (("sw", "static files"), ("sound", "static files"), ("soundtype", "static files"), ("pagecache", "static files"), ("referrer", "static files"), ("no404", "static files"), ("save", "save round trip"), ("delete", "save round trip"), ("d1", "D1 bound"), ("tts", "/api/tts/status")):
     H.broken = {part}; [STORE.pop(k) for k in list(STORE) if "smoke" in STORE[k]]
     res = dict(d.smoke(URL, tries=1)); assert res[name] is False and sum(not v for v in res.values()) == 1, (part, res)
     assert ("delete" in H.broken) or list(STORE) == ["/api/save/" + "ab" * 16], (part, STORE)   # cleaned up even when a check fails
@@ -57,7 +63,12 @@ def _spy(m, u, b=None):
 d._req = _spy; d.smoke(URL, tries=1); d.smoke(URL, tries=1); d._req = _orig
 assert len(ids) == 2 and all(len(i) == 32 for i in ids), ids    # a fresh random test id each run
 H.broken = set()
-assert [n for n, _ in d.smoke(URL, tries=1, skip=("/api/tts/status",))] == ["page loads", "save round trip", "D1 bound"]
+assert [n for n, _ in d.smoke(URL, tries=1, skip=("/api/tts/status",))] == ["page loads", "static files", "save round trip", "D1 bound"]
+# the page down: both its checks fail; #6242 the reason names the path and the header, and a failed static check fails the deploy job (exit 1)
+H.broken = {"page"}; assert [n for n, o in d.smoke(URL, tries=1) if not o] == ["page loads", "static files"]
+for part, want in (("no404", "unknown path: HTTP 200, not 404"), ("pagecache", "/: wrong cache-control"), ("sound", "/sfx/tap.mp3: HTTP 404")):
+    H.broken = {part}; why = {}; d.smoke(URL, tries=1, why=why); assert why == {"static files": want}, why
+os.environ["SMOKE_TRIES"] = "1"; assert d.main(["smoke", URL]) == 1; H.broken = set(); assert d.main(["smoke", URL]) == 0; del os.environ["SMOKE_TRIES"]
 print("ok smoke")
 # #2675: reasons, 90 s of retries, no sleep when healthy
 _rs, _rq = d.time.sleep, d._req
@@ -79,7 +90,7 @@ def _seq_req(codes):
         d.LAST[0] = f"HTTP {c}"; return c, "secret-body-xyz"
     return f
 for codes, want in (([404] * 3, "HTTP 404"), ([500] * 3, "HTTP 500"), (["refused"] * 3, "ConnectionRefusedError")):
-    d._req = _seq_req(codes); why = {}; d.smoke(URL, tries=3, wait=0, skip=("save round trip", "D1 bound", "/api/tts/status"), why=why)
+    d._req = _seq_req(codes); why = {}; d.smoke(URL, tries=3, wait=0, skip=("static files", "save round trip", "D1 bound", "/api/tts/status"), why=why)
     assert why == {"page loads": want}, (why, want)
 d._req = _rq; d.time.sleep = _rs
 print("ok smoke reasons")
@@ -150,19 +161,65 @@ print("ok main")
 
 # plan: which sha this run deploys ("" = skip). attempted(sha) = a deploy of that sha was already tried (cache marker)
 never, always = (lambda s: False), (lambda s: True)
-assert d.plan("workflow_run", "b", "b", "b", never)[0] == "b"
-sha, why = d.plan("workflow_run", "a", "b", "a", never); assert sha == "" and "main moved on" in why, why      # a newer commit deploys after its tests
-sha, why = d.plan("workflow_run", "b", "b", "b", always); assert sha == "" and "already" in why, why           # a re-run of tests: no second deploy
-assert d.plan("schedule", "", "c", "b", never)[0] == "b"                       # 15-min check: the newest GREEN main, even while main's newest tests run
-sha, why = d.plan("schedule", "", "c", "b", always); assert sha == "" and "already" in why, why                # never redeploy (or re-fail) the same sha every 15 min
-sha, why = d.plan("schedule", "", "c", "", never); assert sha == "" and "no green" in why, why
-assert d.plan("workflow_dispatch", "", "c", "b", always)[0] == "c"            # manual run: always the newest main
+assert d.plan("workflow_run", "b", "b", "b", never, always)[0] == "b"
+sha, why = d.plan("workflow_run", "a", "b", "a", never, always); assert sha == "" and "main moved on" in why, why
+sha, why = d.plan("workflow_run", "b", "b", "b", always, always); assert sha == "" and "already" in why, why
+assert d.plan("schedule", "", "c", "b", never, always)[0] == "b"              # the newest green main, even while main's newest tests run
+sha, why = d.plan("schedule", "", "c", "b", always, always); assert sha == "" and "already" in why, why
+sha, why = d.plan("schedule", "", "c", "", never, always); assert sha == "" and "no green" in why, why
+assert d.plan("workflow_dispatch", "", "c", "b", always, never)[0] == "c"    # manual run: always the newest main
 os.environ.update(GITHUB_OUTPUT=outp, EVENT="schedule", RUN_SHA="", MAIN_SHA="c", GREEN_SHA="b")
 open(outp, "w").close()
-assert d.main(["plan"], attempted=never) == 0 and "sha=b" in open(outp).read() and "Deploy b" in open(summ).read()
+with patch.object(d.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, '{"actions_caches": []}', "")):
+    assert d.main(["plan"], attempted=never) == 0 and "sha=b" in open(outp).read() and "Deploy b" in open(summ).read()
 open(outp, "w").close()
 assert d.main(["plan"], attempted=always) == 0 and "sha=\n" in open(outp).read() and "Skipped" in open(summ).read()
 print("ok plan")
+
+# The workflow's production deploy job (including both live walks) runs only with a nonempty plan SHA.
+def plan_for_changes(files, event="workflow_run", status="ahead", last_attempt_failed=False):
+    candidate, previous = "b" * 40, "a" * 40
+    os.environ.update(EVENT=event, RUN_SHA=candidate, MAIN_SHA=candidate, GREEN_SHA=candidate)
+    open(outp, "w").close()
+
+    def api(args, **kwargs):
+        assert args[:2] == ["gh", "api"], args
+        route = args[2]
+        if "key=tour-last-" in route:
+            data = {"actions_caches": [{"key": "tour-last-123-1"}]}
+        elif "/actions/caches?" in route and "sort=created_at" in route:
+            created = "2026-12-26T15:00:00Z" if last_attempt_failed else "2026-12-26T14:01:00Z"
+            data = {"actions_caches": [{"key": f"deploy-attempt-{previous}", "created_at": created}]}
+        elif "/actions/caches?" in route:
+            data = [f"deploy-attempt-{previous}"]
+        elif "/actions/runs/" in route:
+            data = {"jobs": [{"name": "deploy", "conclusion": "success",
+                              "started_at": "2026-12-26T14:00:00Z", "completed_at": "2026-12-26T14:10:00Z"}]}
+        else:
+            assert route.endswith(f"/compare/{previous}...{candidate}"), route
+            data = {"status": status, "files": files}
+        return subprocess.CompletedProcess(args, 0, json.dumps(data), "")
+
+    with patch.object(d.subprocess, "run", side_effect=api):
+        assert d.main(["plan"]) == 0
+    return open(outp).read().strip().split("=", 1)[1]
+
+production = wf.split("\n  deploy:")[1].split("\n  voice-move:")[0]
+assert "if: needs.plan.outputs.sha != ''" in production
+assert all(command in production for command in ("bash cf/tools/deploy.sh", "deploy_ci.py smoke", "node oren2/ci/tour.js", "node oren2/ci/screens.js"))
+for event in ("workflow_run", "schedule"):
+    assert plan_for_changes([{"filename": "README.md"}], event, last_attempt_failed=True) == "b" * 40
+    assert plan_for_changes([{"filename": name} for name in (
+        "tools/runner/runner.py", "oren2/tests/walk.js", "oren2/ci/tour.js",
+        "tools/console/tests/test_console.py", "oren2/docs/manual.md",
+    )], event) == ""
+    for path in ("oren2/core.html", "oren2/cf/public/sfx/tap.mp3", "oren2/cf/migrations/0001.sql",
+                 "tools/console/console_page.html", "tools/console/migrations/0001.sql"):
+        assert plan_for_changes([{"filename": path}], event) == "b" * 40
+    assert plan_for_changes([{"filename": "docs/old.js", "previous_filename": "oren2/arcade.js"}], event) == "b" * 40
+assert plan_for_changes([], "workflow_dispatch") == "b" * 40
+assert plan_for_changes([{"filename": "README.md"}], status="diverged") == "b" * 40
+assert plan_for_changes([{"filename": f"docs/{i}.md"} for i in range(300)]) == "b" * 40
 
 # guard (deploy job, before the marker/deploy): an older planned sha never overwrites a newer one
 assert d.guard("workflow_run", "b", "b", "b")[0] is True
@@ -389,8 +446,8 @@ def _fake(save_ok):
             store.pop(url, None); return 200, "{}"
         return 200, "<html>"
     return req
-_real_req, _real_sleep = d._req, d.time.sleep
-d.time.sleep = lambda s: None
+_real_req, _real_sleep, _real_files = d._req, d.time.sleep, d._files
+d.time.sleep = lambda s: None; d._files = lambda base: True   # these fakes send no headers; the static check has its own test above
 try:
     d._req = _fake(True)
     assert d.compare("P", "P", fetch=pages.get, wait=0)[0] == 0                       # 503 no key on the preview: passes
@@ -399,7 +456,7 @@ try:
     d._req = _fake(False)
     assert d.compare("P", "P", fetch=pages.get, wait=0)[0] == 1                       # a real save failure still fails
 finally:
-    d._req, d.time.sleep = _real_req, _real_sleep
+    d._req, d.time.sleep, d._files = _real_req, _real_sleep, _real_files
 print("ok preview of main + compare (#815)")
 # #4078: a preview URL that is not ready yet is waited for (bounded), and a failed smoke names the check + last try
 def _late(ready_after):
@@ -409,8 +466,8 @@ def _late(ready_after):
         if n["i"] <= ready_after: d.LAST[0] = "HTTP 404"; return 404, "not ready"
         return inner(method, url, body, headers)
     return req
-_real_req, _real_sleep = d._req, d.time.sleep
-d.time.sleep = lambda s: None
+_real_req, _real_sleep, _real_files = d._req, d.time.sleep, d._files
+d.time.sleep = lambda s: None; d._files = lambda base: True   # these fakes send no headers; the static check has its own test above
 try:
     d._req = _late(12)                                                                  # 404 for the first calls: more than the old 3 tries
     assert d.compare("P", "P", fetch=pages.get, wait=0)[0] == 0, "a slow preview URL must be waited for"
@@ -421,7 +478,7 @@ try:
     rc, line = d.compare("P", "P", fetch=pages.get, wait=0); assert rc == 1 and "save round trip" in line, line
     d._req = _fake(True); assert d.compare("P", "L", fetch=pages.get, wait=0, tries=2)[0] == 1   # a real sentence difference still fails
 finally:
-    d._req, d.time.sleep = _real_req, _real_sleep
+    d._req, d.time.sleep, d._files = _real_req, _real_sleep, _real_files
 print("ok preview not ready + failed check named (#4078)")
 
 
@@ -469,7 +526,7 @@ CF["projects"] = {"oren-game": bound3(VOICE1="id1")}; assert d.voice(env, "id1")
 assert d.voice(dict(env, PREVIEW="1"), "id1")[0] and not CF["patch"]
 assert d.voice(dict(env, CF_API="http://127.0.0.1:1/x"), "id1")[0] is False
 dsh = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "cf", "tools", "deploy.sh"), encoding="utf-8").read()
-assert dsh.index('deploy_ci.py voice "$DBID"') < dsh.index("/pages/projects/$PROJECT/deployments"), "deploy.sh binds the voice databases before the deployment"
+assert dsh.index('deploy_ci.py voice "$DBID"') < dsh.index("deploy_ci.py upload cf/dist/site"), "deploy.sh binds the voice databases before the deployment"
 # voicemove: calls until done; a failing call is retried with smaller batches; an unverified clip = failed
 def mover(answers, seen):
     def req(method, url): seen.append((method, url)); a = answers.pop(0); return (a, "") if isinstance(a, int) else (200, json.dumps(a))
@@ -520,3 +577,26 @@ assert not runs("", "") and not runs("", "", daily=True, on="0") and not runs("t
 dep = wfy.split("\n  deploy:")[1].split("  voice-move:")[0]
 assert "smoke: ${{ steps.smoke.outputs.smoke }}" in dep.split("    steps:")[0] and "id: smoke" in dep.split("- name: Live smoke check")[1].split("- name:")[0], "the deploy job hands the smoke result on"
 print("ok voice clip databases + move (#5789)")
+
+# #6242 upload: the folder goes up with the pinned wrangler; its real answer lines -> 'ok <url>' as the last line; anything else = not deployed
+class R:
+    def __init__(self, code, out="", err=""): self.returncode, self.stdout, self.stderr = code, out, err
+def wr(answer, seen):
+    def run(cmd, **k): seen.append((cmd, k)); return answer
+    return run
+DONE = "\u2728 Success! Uploaded 22 files (0.41 sec)\n\n\u2728 Uploading _headers\n\u2728 Uploading _routes.json\n\U0001f30e Deploying...\n\u2728 Deployment complete! Take a peek over at https://abc123.oren-game.pages.dev\n"
+seen = []; ok_, line = d.upload({"CLOUDFLARE_API_TOKEN": "tok", "KID_NAME": "secret", "PATH": "x"}, "cf/dist/site", wr(R(0, DONE), seen)); cmd, k = seen[0]
+assert ok_ and line == "ok https://abc123.oren-game.pages.dev" and d.parse("save history: 7" + NL + line)["ok"], line
+import re
+assert re.fullmatch(r"wrangler@\d+\.\d+\.\d+", cmd[2]) and cmd[3:5] == ["pages", "deploy"] and cmd[5].endswith("/cf/dist/site") and k["cwd"].endswith("/cf/dist"), (cmd, k["cwd"])
+assert cmd[cmd.index("--project-name") + 1] == "oren-game" and cmd[cmd.index("--branch") + 1] == "main" and "tok" not in cmd and k["env"]["CLOUDFLARE_API_TOKEN"] == "tok" and "KID_NAME" not in k["env"]
+seen = []; d.upload({"PAGES_PROJECT": "pv"}, "x", wr(R(0, DONE), seen)); assert seen[0][0][seen[0][0].index("--project-name") + 1] == "pv", "the preview goes to its own project"
+for ans in (R(1, "", "\x1b[31mX [ERROR] A request to the Cloudflare API failed.\x1b[0m\n  Project not found. [code: 8000007]\n"), R(1, DONE), R(0, "nothing")):
+    ok_, line = d.upload({}, "x", wr(ans, [])); assert not ok_ and line.startswith("STOPPED: upload failed") and not d.parse(line)["ok"], line
+assert "8000007" in d.upload({}, "x", wr(R(1, "", "Project not found. [code: 8000007]"), []))[1]
+def gone(cmd, **k): raise FileNotFoundError("npx")
+assert d.upload({}, "x", gone) == (False, "STOPPED: upload failed (FileNotFoundError)")
+assert dsh.rstrip().endswith('python3 ci/deploy_ci.py upload cf/dist/site') and 'PAGES_PROJECT="$PROJECT"' in dsh and "manifest={}" not in dsh, "the upload is deploy.sh's last line (its answer is the result)"
+for job in (wfy.split("\n  deploy:")[1].split("\n  voice-move:")[0], wfy.split("\n  preview-main:")[1].split("\n  pregen:")[0]):
+    assert job.index("actions/setup-node@") < job.index("bash cf/tools/deploy.sh"), "deploy.sh needs node (npx) before it runs"
+print("ok static files upload (#6242)")
