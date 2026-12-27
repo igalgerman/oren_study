@@ -1170,7 +1170,8 @@ def _refresh(run, now=None, run_owner=None) -> GhCache:
          "lanes": {n["name"]: (n.get("target") or {}).get("committedDate", "") for n in _nn(refs)},
          "lanes_complete": not (refs.get("pageInfo") or {}).get("hasNextPage"), "rate": dict(prev.get("rate") or {})}
     if history is not None:
-        c.update(closed_history=history, closed_covered_from=covered_from)
+        c["closed_history"] = history
+        c["closed_covered_from"] = covered_from
     if GAME and repo.get("game"):                                       # #792: GAME's PRs ride in the same query; PR numbers are GAME's own (they restart at 1)
         g = repo["game"]; gn = _nn(g.get("prs")); gr = g.get("refs") or {}
         c["game"] = {"prs": _heal([_flat(p) for p in gn], (prev.get("game") or {}).get("prs")), "open_prs": (g.get("openPrs") or {}).get("totalCount", 0), "prs_complete": g.get("prs") is not None and len((g.get("prs") or {}).get("nodes") or []) < GAME_PRS,     # #3834: null nodes count (a refused part is a missing PR)
