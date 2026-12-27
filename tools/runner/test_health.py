@@ -219,11 +219,11 @@ c2 = {"open": [iss(createdAt=iso(T0 - HR)) for _ in range(5)], "closed": [iss(cr
 assert val("T2", {**base, "cache": c2}) == (-4.0, "y")
 assert val("T2", {**base, "cache": {"open": [iss(createdAt=iso(T0 - HR)) for _ in range(30)], "closed": []}})[1] == "y"
 # T3 slope of open P0-P2 over 7 days
-grow = {"open": [iss(createdAt=iso(T0 - 7 * 86400 + i * 3600 * 4)) for i in range(40)], "closed": []}   # 6 per day
+grow = {"open": [iss(createdAt=iso(T0 - 7 * 86400 + i * 3600 * 4)) for i in range(40)], "closed_covered_from": 0, "closed_history": []}   # 6 per day
 assert val("T3", {**base, "cache": grow})[1] == "r"
-flat = {"open": [iss(createdAt=iso(T0 - 20 * 86400)) for _ in range(10)], "closed": []}
+flat = {"open": [iss(createdAt=iso(T0 - 20 * 86400)) for _ in range(10)], "closed_covered_from": 0, "closed_history": []}
 assert val("T3", {**base, "cache": flat}) == (0.0, "g")
-assert val("T3", {**base, "cache": {"open": [{"number": 1, "labels": lab("P3"), "createdAt": iso(T0 - 5 * 86400)}], "closed": []}}) == (0.0, "g"), "P3 is not counted"
+assert val("T3", {**base, "cache": {"open": [{"number": 1, "labels": lab("P3"), "createdAt": iso(T0 - 5 * 86400)}], "closed_covered_from": 0, "closed_history": []}}) == (0.0, "g"), "P3 is not counted"
 
 # ---------- H3: QUALITY + OWNER + GAME ----------
 def run(name="tests", branch="main", event="push", conc="success", end=T0 - HR, att=1, sha="a", status="completed", dur=600):
@@ -530,12 +530,15 @@ table("F2", lambda x: {**base, "events": runs(5, x, 5)}, [(44, "g"), (45, "y"), 
 table("F3", lambda x: {**base, "events": runs(5, 10, x)}, [(39, "g"), (40, "y"), (89, "y"), (90, "r")], [base, {**base, "events": runs(4, 10, 50)}])
 table("F4", lambda x: {**base, "events": runs(5, 100, x - 100)}, [(179, "g"), (180, "y"), (359, "y"), (360, "r")], [base, {**base, "events": runs(4, 100, 100)}])
 blk = {"open": [{"number": 1, "labels": lab("blocked")}]}
-# #4407 T3: a closed list that does not reach back 7 days is unknown, one that does (or is complete) counts
-short = {**grow, "closed": [iss(createdAt=iso(T0 - 9 * 86400), closedAt=iso(T0 - 2 * 86400))], "closed_total": 400}
-assert val("T3", {**base, "cache": short}) is None or val("T3", {**base, "cache": short})[1] not in "gyr", "short closed list: unknown"
-longc = {**short, "closed": [iss(createdAt=iso(T0 - 9 * 86400), closedAt=iso(T0 - 8 * 86400))]}
-assert val("T3", {**base, "cache": longc})[1] == "r", "closed list covers the window: counted"
-assert val("T3", {**base, "cache": {**short, "closed_total": 1}})[1] == "r", "complete closed list: counted"
+# #1730: a stale closed issue among recent results cannot prove coverage.
+short = {"open": grow["open"], "closed": [
+    iss(createdAt=iso(T0 - 9 * 86400), closedAt=iso(T0 - 8 * 86400)),
+    iss(createdAt=iso(T0 - 9 * 86400), closedAt=iso(T0 - 2 * 86400)),
+], "closed_total": 400}
+assert val("T3", {**base, "cache": short})[0] is None, "old outlier with holes: unknown"
+assert val("T3", {**base, "cache": {**grow, "closed_covered_from": T0 - 6 * 86400}})[0] is None
+assert val("T3", {**base, "cache": {**grow, "closed_covered_from": T0 - 7 * 86400}})[1] == "r"
+
 
 for id in ("F5", "S4"):
     table(id, lambda x: {**base, "cache": blk, "blocked_seen": {1: T0 - x * M}}, [(359, "g"), (360, "y"), (1439, "y"), (1440, "r")], [base, {**base, "cache": None}])
@@ -544,13 +547,13 @@ table("F8", lambda x: {**base, "events": runs(5, x, 5)}, [(44, "g"), (45, "y"), 
 table("T2", lambda x: {**base, "cache": {"open": [iss(createdAt=iso(T0 - HR))] * x, "closed": []}}, [(3, "g"), (4, "y"), (9, "y"), (10, "y")], [base])
 def slope(x):
     """open P0-P2 that change by exactly x per day over the 7 days (x < 0: one closed per day)"""
-    if x >= 0: return {"open": [iss(createdAt=iso(T0 - (7 - k) * DAY_)) for k in range(1, 8) for _ in range(x)] + [iss(createdAt=iso(T0 - 20 * DAY_))], "closed": []}
-    return {"open": [iss(createdAt=iso(T0 - 20 * DAY_))], "closed": [iss(createdAt=iso(T0 - 20 * DAY_), closedAt=iso(T0 - (7 - k) * DAY_)) for k in range(1, 8) for _ in range(-x)]}
+    if x >= 0: return {"open": [iss(createdAt=iso(T0 - (7 - k) * DAY_)) for k in range(1, 8) for _ in range(x)] + [iss(createdAt=iso(T0 - 20 * DAY_))], "closed_covered_from": 0, "closed_history": []}
+    return {"open": [iss(createdAt=iso(T0 - 20 * DAY_))], "closed_covered_from": 0, "closed_history": [iss(createdAt=iso(T0 - 20 * DAY_), closedAt=iso(T0 - (7 - k) * DAY_)) for k in range(1, 8) for _ in range(-x)]}
 DAY_ = 86400
 table("T3", lambda x: {**base, "cache": slope(x)}, [(-1, "g"), (0, "g"), (1, "y"), (5, "y"), (6, "r")], [base])
-burst = {"open": [iss(createdAt=iso(T0 - 20 * DAY_))] + [iss(createdAt=iso(T0 - 2 * DAY_ + 100)) for _ in range(120)], "closed": []}   # #1730: ONE day of 120 filings, nothing else
+burst = {"open": [iss(createdAt=iso(T0 - 20 * DAY_))] + [iss(createdAt=iso(T0 - 2 * DAY_ + 100)) for _ in range(120)], "closed_covered_from": 0, "closed_history": []}   # #1730: ONE day of 120 filings, nothing else
 assert val("T3", {**base, "cache": burst}) == (0.0, "g"), "a one-day burst of filings is not a trend (the largest daily jump is left out)"
-two = {"open": [iss(createdAt=iso(T0 - 20 * DAY_))] + [iss(createdAt=iso(T0 - d * DAY_ + 100)) for d in (5, 2) for _ in range(120)], "closed": []}   # #1730: TWO burst days (10 and 12 Dec), nothing else
+two = {"open": [iss(createdAt=iso(T0 - 20 * DAY_))] + [iss(createdAt=iso(T0 - d * DAY_ + 100)) for d in (5, 2) for _ in range(120)], "closed_covered_from": 0, "closed_history": []}   # #1730: TWO burst days (10 and 12 Dec), nothing else
 assert val("T3", {**base, "cache": two}) == (0.0, "g"), "two burst days are not a trend either (the middle daily change decides)"
 assert val("T3", {**base, "cache": slope(20)})[1] == "r", "a steady rise is still red"
 assert val("T3", {**base, "cache": slope(5)})[0] == 5.0 and val("T3", {**base, "cache": slope(-1)})[0] == -1.0
