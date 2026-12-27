@@ -104,9 +104,11 @@ import re as _re
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "runner.py")).read()
 start = src.index("def process_locked(")
 loop = src[start:src.index("\ndef ", start + 20)]
-assert loop.count("run_branch(n, pr)") >= 5, loop.count("run_branch(n, pr)")
+assert loop.count("run_branch(n, pr)") >= 4, loop.count("run_branch(n, pr)")
+_mr = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "merge.py")).read().split("def merge_round(", 1)[1].split("\ndef ", 1)[0]      # #5713: the fifth place, the local merge
+assert '"tools/integrate.sh", _R().run_branch(n, pr)' in _mr and "branch_of(n)" not in _mr
 for line in loop.splitlines():
-    if "resolve_prompt(" in line or "tools/integrate.sh" in line or "_pbr = " in line: assert "branch_of(n)" not in line and "run_branch(n, pr)" in line, line
+    if "resolve_prompt(" in line or "_pbr = " in line: assert "branch_of(n)" not in line and "run_branch(n, pr)" in line, line
 
 # 4: DONE without a commit on that PR's head = blocked, the message names PR and head branch
 m = r.fix_no_push_msg(82, "lane/7-waiting", "abc1234def"); assert "#82" in m and "lane/7-waiting" in m and "abc1234" in m, m

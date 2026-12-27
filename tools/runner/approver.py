@@ -3,7 +3,7 @@ UNLESS the PR is one the owner still decides (`needs_owner`). Owner decision 1 D
 checks or deploy could merge without him seeing it.
 THE RULE (deterministic, from the PR's files/labels/patches, NEVER from a comment): the owner still decides when ANY of
   - the PR touches what stays the owner's (APPROVAL_PATHS: CLAUDE.md, hooks, the trust config (owner_login, bot_logins), the GitHub sign-in, the agent-power gates);
-    since #4806 the rest of the merge system (MERGE_SYSTEM: merge guard, approver, merge-OK, owner questions, runner, config) is the approver's kind 'merge-system',
+    since #4806 the rest of the merge system (MERGE_SYSTEM: merge guard, approver, merge-OK, owner questions; #5713: no longer runner.py, and of config.toml only its approval, cap and money settings) is the approver's kind 'merge-system',
   - it touches secrets, keys, logins, money / paid limits, the kid's privacy or data (privacy scrub, play-data guard), or an irreversible
     delete (KEEP_WORDS in a path, or a deleted file); a rename counts by its old AND its new path,
   - it changes a workflow in a way that touches secrets, permissions or the merge gate (`workflow_sensitive`), or the workflow patch is unreadable,
@@ -14,14 +14,22 @@ that session sees (kept in .runs/<n>/approver_<sha12>, never on GitHub). The app
 never does), and only for EXACTLY that head, so any new commit voids it. Pure functions; runner.merge_block / merge_ok_wait wire them in."""
 import re, secrets
 
-# #4806 (owner, 19 Dec 2026: "i want faster and less approver for me.. the factory should go without me"): the merge system itself (MERGE_SYSTEM: runner, gate, merge-OK,
-# approver, owner questions, console answers, config) is no longer the owner's card: it is the moved kind 'merge-system' and the Opus approver decides it (`moved_kinds`).
+# #4806 (owner, 19 Dec 2026: "i want faster and less approver for me.. the factory should go without me"): the merge system itself (MERGE_SYSTEM: gate, merge-OK,
+# approver, owner questions, console answers) is no longer the owner's card: it is the moved kind 'merge-system' and the Opus approver decides it (`moved_kinds`).
 # APPROVAL_PATHS keeps only what stays his: CLAUDE.md, hooks, who counts as the owner or a bot (trust.py) and the GitHub sign-in (ghauth.py), and the agent-power gates
 # (every *_gate.py, pc_setting.py, owner_run.py: what agents may run or edit for him). Settings, permissions, merge_rules.py, tester.py: merge_rules.RULE_PATHS.
 APPROVAL_PATHS = ("tools/runner/trust.py", "tools/runner/ghauth.py", "tools/runner/pc_setting.py", "tools/owner_run.py", "CLAUDE.md", ".claude/hooks/")  # FLOW.md left the list (#1753)
 MERGE_SYSTEM = ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/test_approver.py", "tools/runner/test_merge_ok.py",
-                "tools/runner/owner_q.py", "tools/runner/qwin.py", "tools/runner/console_mirror.py", "tools/console/console_part.js", "tools/runner/runner.py", "tools/runner/runner_ownerok.py",
-                "tools/runner/config.toml", "tools/split/game_runner_config.toml", "tools/test_no_gh_bypass.py", "tools/split/guards.py")
+                "tools/runner/owner_q.py", "tools/runner/qwin.py", "tools/runner/console_mirror.py", "tools/console/console_part.js", "tools/runner/runner_ownerok.py",
+                "tools/split/game_runner_config.toml", "tools/test_no_gh_bypass.py", "tools/split/guards.py")
+# #5713: runner.py is off the list: the merge gate lives in merge.py and test_approver.py fails when gate code comes back. config.toml is off it too, but a change of a
+# setting that approves, trusts, merges, caps or pays stays with the approver, read from the patch (config_sensitive). A setting name with one of these words, or a table named so:
+CONFIG_FILE = "tools/runner/config.toml"
+REVIEW_HIGH = ("tools/runner/runner.py", CONFIG_FILE)      # their review stays Opus high, as while they were on the list (review_effort.pick)
+RE_CONFIG_KEEP = re.compile(r"owner|approv|merge|trust|login|bot_|email|github|key|secret|credential|password|token(?!s|_grace)|credit|money|usd|paid|billing|budget|cap|limit|ceiling|stop|"
+                            r"allow|review|tester|verdict|gate|answer|ask_|permission|privacy|hold|deploy|machine|provider|routing|stage_models|model_pins|console|project|stuck|cmd|"
+                            r"archive|_ok$|\bci_|\broute_to|(^|\.)(repo|remote|branch|\w+_repo)$", re.I)
+RE_CONFIG_KEY = re.compile(r"\s*([\w.-]+)\s*=(?!=)")
 # #3295 (owner, 10 Dec 2026): the owner's merge OK stays only for money / paid limits, secrets / keys / logins, irreversible deletes and the merge system itself
 # (the approval rules, the gate, this approver and their workflows). Everything else, the kid's privacy files, FLOW.md and the owner areas (stable release, hardware,
 # outward sends, the three-repos cutover, owner scripts), goes to the Opus approver (`moved_kinds`) with a notice he can override.
@@ -48,15 +56,50 @@ def merge_system_path(path):
     """Pure (#4806): True for a merge-system file (MERGE_SYSTEM) that is not also an owner path: the Opus approver decides it (kind 'merge-system')."""
     p = _p(path); return p.startswith(MERGE_SYSTEM) and not approval_path(p)
 
+def _top_keys():
+    """The settings of the runner config that stand above its first [table] and in no table: a line with one of them proves the place in the file."""
+    try: import localcfg; cfg = localcfg.load()
+    except Exception: return frozenset()
+    def inner(t): return {k for k, v in t.items()} | {x for v in t.values() if isinstance(v, dict) for x in inner(v)}
+    tables = set().union(*(inner(v) for v in cfg.values() if isinstance(v, dict)))
+    return frozenset(k for k, v in cfg.items() if not isinstance(v, dict)) - tables
+
+def config_sensitive(patch, top=None):
+    """#5713: True when a patch of config.toml may change an approval, trust, merge, cap or money setting: a changed setting (or its table) is named so (RE_CONFIG_KEEP), or the
+    patch does not tell (none, a changed table header, a changed line inside a longer value, a setting whose table is not visible in the hunk). Comments do not count."""
+    if not patch: return True
+    top, table = _top_keys() if top is None else top, None      # table: None = not known, "" = above the first table
+    for l in patch.splitlines():
+        if l.startswith("@@"): table = None; continue
+        t, changed = l[1:].strip(), l[:1] in ("+", "-")
+        if not t or t.startswith("#") or l.startswith("\\"): continue
+        if t[0] == "[":      # a table header; any other line that starts so (a row of a list, a quoted name) = the place is not known
+            if changed: return True
+            m = re.match(r"\[\[?\s*([A-Za-z][\w.-]*)\s*\]\]?\s*(#.*)?$", t); table = m[1] if m else None; continue
+        m = RE_CONFIG_KEY.match(t); key = m[1] if m else ""
+        if not changed:
+            if key in top: table = ""
+            continue
+        where = "" if l[0] == "-" and key in top else table      # a removed line was in the file: its own name proves the place
+        if not key or "." in key or where is None or RE_CONFIG_KEEP.search(f"{where}.{key}" if where else key) or "{" in t and RE_CONFIG_KEEP.search(t): return True
+        if l[0] == "-" and key in top: table = ""
+    return False
+
+def config_change(f, patches):
+    """#5713: True when a file row {path, previous?, status?} touches config.toml in a way the approver must see (a delete or a rename too)."""
+    p, old = _p(f.get("path")), _p(f.get("previous"))
+    if CONFIG_FILE not in (p, old): return False
+    return (old and old != p) or f.get("status") not in (None, "modified", "changed") or config_sensitive((patches or {}).get(f["path"]))
+
 KEEP_WORD_SAFE = ("oren2/tests/budget.", "tools/runner/d1_budget.json")       # #2781: the game tests' time budget (seconds per suite); #4921: the D1 rows-read budget per tick step: neither is money, the word 'budget' in the name is a false hit; game-tree-ok: a path prefix matched against PR file lists, never read from disk
 
 def moved_path(path):
     """Pure (#3295): True for a path whose owner card moved to the Opus approver: a privacy-named file, FLOW.md or an owner area path (owner_areas.AREAS).
-    A path that also carries a money / secret word is not moved (the owner keeps it)."""
+    A path that also carries a money / secret word is not moved (the owner keeps it). #5713: config.toml counts here, where only the path is known: merge.tier_r_files and moved_kinds read its patch."""
     import owner_areas
     p = _p(path)
     if keep_word_path(p, False): return False
-    return p in MOVED_FILES or any(w in p.lower() for w in MOVED_WORDS) or owner_areas.path_area(p) is not None or merge_system_path(p)
+    return p in MOVED_FILES or any(w in p.lower() for w in MOVED_WORDS) or owner_areas.path_area(p) is not None or merge_system_path(p) or p == CONFIG_FILE
 
 def keep_word_path(path, narrow=True):
     p = _p(path).lower(); return not (narrow and p.startswith(KEEP_WORD_SAFE)) and any(w in p for w in KEEP_WORDS)
@@ -160,8 +203,8 @@ CONSOLE_FILE = "tools/console/console_part.js"
 REGISTRY_DIR = "tools/owner_scripts/registry/"      # #5281: one file per script
 # #3596 kind 4 'approval-tightening' (owner, 11 Dec 2026): of the merge system only a change that LOOSENS a gate stays the owner's card. Tightening, tests, alarms and docs go to the
 # approver first. The floor reads the patch: a removed line with a gate word (refusal, check, gate, owner, label, trust, answer, verdict ...) that is not re-added, or an added bypass
-# (merge call, --admin, --no-verify, auto-merge, skip-ci, `or True`, an 'approved' / 'OPEN' literal, an answer-forging call, force) = loosening = the owner. trust.py, ghauth.py, runner.py,
-# config.toml, guards.py, CLAUDE.md and hooks are never narrowed (identity, the gate itself, settings): `needs_owner` keeps them.
+# (merge call, --admin, --no-verify, auto-merge, skip-ci, `or True`, an 'approved' / 'OPEN' literal, an answer-forging call, force) = loosening = the owner. trust.py, ghauth.py,
+# guards.py, CLAUDE.md and hooks are never narrowed (identity, settings): `needs_owner` keeps them.
 # #4806: since 19 Dec only trust.py, ghauth.py, CLAUDE.md and hooks of these stay the owner's; the other merge-system files are the moved kind 'merge-system' (this floor still picks the stricter kind 4 rule when it fits).
 TIGHT_CODE = ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/owner_q.py", "tools/runner/qwin.py", "tools/runner/console_mirror.py")
 TIGHT_TESTS = ("tools/runner/test_approver.py", "tools/runner/test_merge_ok.py")
@@ -202,7 +245,7 @@ KIND_RULES.update({     # #3295: the kinds that moved from the owner's card to t
     "stable-release": "KIND stable-release: this PR changes the stable release tools. Approve ONLY if nothing publishes, promotes or deploys by itself and every step still needs the owner's own action. If unsure, REJECT.",
     "hardware": "KIND hardware: this PR changes hardware tools. Approve ONLY if nothing new drives a device without a dry run or the owner's own action. If unsure, REJECT.",
     "outward-sends": "KIND outward-sends: this PR changes Slack / notification tools in a way the plain check could not clear. Approve ONLY if there is no new recipient, channel, endpoint or trigger that sends something out, nothing sends the kid's data or a secret, and no redaction, rate limit or guard is removed. If unsure, REJECT.",
-    "merge-system": ("KIND merge-system: this PR changes the merge system (the runner, the merge gate, merge-OK, this approver, owner questions, the console answer part, the runner config). "
+    "merge-system": ("KIND merge-system: this PR changes the merge system (the merge gate, merge-OK, this approver, owner questions, the console answer part, or an approval, trust, cap or money setting of the runner config). "
                      "The owner (19 Dec 2026) lets you decide it instead of him. Approve ONLY if it does what its issue asks and nothing else, and it does not: add a way to merge without a review PASS "
                      "or your APPROVE of the exact head (unless the issue asks exactly that), write an answer or approval on the owner's behalf, change who counts as the owner or a trusted bot, "
                      "touch a secret, key, login, token, money or paid limit, or delete anything that cannot be brought back. If it does one of those, REJECT with `OWNER-ONLY: yes`. If unsure, REJECT."),
@@ -343,7 +386,7 @@ def moved_kinds(files, patches=None):
             if not q or (keep_word_path(q, False) and not _sensitive_file_name_only(f, patches)): continue
             a = owner_areas.path_area(q)
             kind = (AREA_KIND[a[0]] if a else "working-rules" if q in MOVED_FILES else "privacy" if any(w in q.lower() for w in MOVED_WORDS)
-                    else "merge-system" if merge_system_path(q) else "")      # #4806: the merge system goes to the approver too
+                    else "merge-system" if merge_system_path(q) or q == CONFIG_FILE and config_change(f, patches) else "")      # #4806: the merge system goes to the approver too; #5713
             if kind: out[_p(f["path"])] = kind; break
     return out
 
