@@ -56,9 +56,9 @@ ISSUE[5] = ["keep-owner"]; assert R.merge_block(7, sha=H1), "keep-owner alone (n
 ISSUE[5] = ["owner-merge", "keep-owner"]
 state["merge_ok"] = "open"; assert R.merge_block(7, sha=H1) == "", "the merge-OK card of this head opens it"
 state["merge_ok"] = "closed"
-_no = R.APPROVER_OK; R.APPROVER_OK = lambda *a, **k: True
+_no, _ga = R.APPROVER_OK, R.GATE_APPROVED; R.APPROVER_OK = lambda *a, **k: True; R.GATE_APPROVED = lambda n, pr=None, head=None: "none"
 assert R.merge_block(7, sha=H1) == "", "#5299: the Opus approver's APPROVE of this head opens it too, with no owner card"
-R.APPROVER_OK = _no
+R.APPROVER_OK, R.GATE_APPROVED = _no, _ga
 
 # --- 3. an answer to a different question is no merge approval
 ISSUE[5] = ["owner-merge"]

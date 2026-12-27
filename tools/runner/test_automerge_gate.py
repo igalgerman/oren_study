@@ -110,11 +110,12 @@ assert "תווית" in A.plain_he("", [{"name": "owner-merge"}])
 q = M.question(7, H1, "t", "VERDICT: PASS", "r/x", "סודות, מפתחות, כניסות או כסף")
 assert "אצלך כי: סודות" in q and "merge-ok PR #7 head " + H1 in q and M.is_merge_ok(q) and "אצלך כי" not in M.question(7, H1, "t", "PASS", "r/x")
 
-# --- dry run: three PR shapes (docs-only with Opus ok, tooling with Sonnet review, a settings change)
+# --- dry run: docs-only with Opus ok, tooling with Sonnet review, #5299: a kind only the approver may merge (also after an Opus review), a label, the owner's fixed list
 assert D.decide(F("docs/a.md"), [], {}, True) == ("auto", "")
 assert D.decide(F("tools/runner/watchdog.py"), [], {}, False) == ("approver-first", "")
-k, area = D.decide(F("tools/runner/watchdog.py", "CLAUDE.md"), [], {}, True); assert k == "owner" and "חוקי" in area, (k, area)
-assert D.decide(F("oren2/talents.js"), [{"name": "owner-merge"}], {}, True)[0] == "owner"
+assert D.decide(F("tools/runner/watchdog.py", "CLAUDE.md"), [], {}, True) == ("approver-first", "")
+assert D.decide(F("oren2/talents.js"), [{"name": "owner-merge"}], {}, True) == ("approver-first", "")
+k, area = D.decide(F("tools/runner/watchdog.py", ".claude/hooks/x.py"), [], {}, True); assert k == "owner" and "חוקי" in area, (k, area)
 
 # --- daily count
 ev = [{"event": "merged", "ts": 100}, {"event": "merged", "ts": 100, "by": "owner"}, {"event": "merged", "ts": 100, "by": "approver"}, {"event": "merged", "ts": 1}, {"event": "deployed", "ts": 100}]
