@@ -47,7 +47,9 @@ await f('/api/tts/status');
 // 1. the game's own calls work with no key
 const clip = '/api/tts?t=' + T('שָׁלוֹם') + '&r=0.9';
 ok('status', (await f('/api/tts/status')).status === 200);
-{ const r = await f(clip); ok('a new clip is made for the game', r.status === 200 && r.headers.get('content-type') === 'audio/mpeg'); }
+{ const r = await f(clip); ok('a new clip is staged for review', r.status === 409);
+  const c = await f(clip.replace('/api/tts?', '/api/tts/candidate?'), { headers: K });
+  ok('the checked candidate can be published', (await post('/api/tts/publish', { t: 'שָׁלוֹם', candidate: c.headers.get('x-voice-candidate'), verdict: 'pass' }, K)).status === 200); }
 { const n = google.length; ok('a stored clip is served', (await f(clip)).status === 200 && google.length === n); }
 ok('download all: a clip that is not made yet is 404, never made', (await f('/api/tts?t=' + T('לא קיים'), { headers: { 'x-cache-only': '1' } })).status === 404);
 ok('the clip list', (await f('/api/tts/list')).status === 200);
@@ -58,7 +60,7 @@ ok('a day outside the two weeks is not stored', !!db.prepare('SELECT v FROM meta
 // 2. everything else: 401 without a key, with a wrong key, and nothing changes
 const OPEN = new Set(['GET /api/tts', 'HEAD /api/tts', 'GET /api/tts/status', 'GET /api/tts/list', 'POST /api/tts/stats']);
 const BODY = { '/api/tts/fix': { t: 'שלום', words: { 'שלום': 'שָׁלוּם' } }, '/api/tts/listen/vote': { w: 'שלום', v: 'שָׁלוּם' }, '/api/tts/listen/marks': [{ t: 'x', ok: false }], '/api/tts/listen/q': { choose: [], sample: [] },
-  '/api/tts/queue': ['אַחַת'], '/api/tts/list': ['אַחַת'], '/api/tts/pregen': { texts: ['אַחַת'] }, '/api/tts/review': [], '/api/tts/verify': { t: 'שלום' }, '/api/tts/nikud': { texts: ['שלום'] }, '/api/tts/respell': { w: 'שלום' } };
+  '/api/tts/queue': ['אַחַת'], '/api/tts/list': ['אַחַת'], '/api/tts/pregen': { texts: ['אַחַת'] }, '/api/tts/review': [], '/api/tts/verify': { t: 'שלום', fresh: true }, '/api/tts/nikud': { texts: ['שלום'] }, '/api/tts/respell': { w: 'שלום' } };
 const before = dump(), g0 = google.length;
 for (const p of [...JSON.parse(ROUTES), '/api/tts/try?t=x', '/api/tts/listen/data?marks', '/api/tts/some-new-route', '/api/ttsx']) for (const M of ['GET', 'POST', 'PUT', 'DELETE']) { if (OPEN.has(M + ' ' + p)) continue;
   if (p === '/api/tts/listen/blind') continue;   // its own keys, checked below
@@ -95,7 +97,7 @@ const { makeKey, TTL } = createRequire(import.meta.url)(path.join(ROOT, 'cf/tool
 { const D = 'ttsopen:' + today, LIM = +/const TTS_OPEN_DAY=(\d+)/.exec(fs.readFileSync(WORKER, 'utf8'))[1]; ok('the allowance of a whole month stays below the monthly cap', LIM * 31 < 950000, LIM);
   db.prepare('UPDATE meta SET v=? WHERE k=?').run(String(LIM - 3), D); const n = google.length;
   ok('allowance used up: 429, Google not called', (await f('/api/tts?t=' + T('עוד משפט'))).status === 429 && google.length === n);
-  ok('a stored clip still plays', (await f(clip)).status === 200); ok('with the key a new one is made', (await f('/api/tts?t=' + T('עוד משפט'), { headers: K })).status === 200 && google.length === n + 1); }
+  ok('a stored clip still plays', (await f(clip)).status === 200); ok('with the key a new one is made', (await f('/api/tts?t=' + T('עוד משפט'), { headers: K })).status === 409 && google.length === n + 1); }
 
 // 6. the family save: an upload cannot raise the restore stamp
 const FAM = 'a0'.repeat(16), O = { origin: S }, put = (id, o, h = O) => f('/api/save/' + id, { method: 'PUT', headers: h, body: JSON.stringify(o) }), fam = () => JSON.parse(db.prepare('SELECT data FROM famsave WHERE id=?').get(FAM).data);

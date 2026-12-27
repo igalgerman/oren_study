@@ -40,6 +40,9 @@ global.fetch = async (url, opts) => {
   const json = (obj, status = 200) => Response.json(obj, { status });
   if (route === '/api/tts/fix') return json(body ? { ok: true, changed: Object.keys(body.words).length > 0 } : {});
   if (route === '/api/tts/listen/data') return json(JSON.parse(process.env.FIXTURE_CHOICES));
+  if (route === '/api/tts/candidate') return new URL(url).searchParams.get('v').startsWith('en-')
+    ? new Response(null, { headers: { 'x-voice-candidate': 'english-candidate' } })
+    : json({}, 404);
   if (route === '/api/tts/verify') return json({ res: { heard: body.t } });
   if (route === '/api/tts/nikud') return json({}, 400);
   return json({ ok: true });
@@ -90,7 +93,8 @@ const cases = {
     // Compare the write count with the same sweep without the English clip.
     const withoutEnglish = fixture(clips)('2026-12-01', { choices: { votes: { שלום: 'שאלום' } } });
     assert.equal(result.state.writes, withoutEnglish.state.writes);
-    assert.ok(result.calls.some(x => x.route === '/api/tts/verify' && x.body.v === english.v));
+    assert.ok(result.calls.some(x => x.route === '/api/tts/verify' && x.body.v === english.v && x.body.candidate === 'english-candidate'));
+    assert.ok(result.calls.some(x => x.route === '/api/tts/publish' && x.body.candidate === 'english-candidate' && x.body.verdict === 'pass'));
   },
   nikud() {
     const run = fixture(['שלום חבר']);

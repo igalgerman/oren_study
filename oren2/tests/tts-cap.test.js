@@ -64,10 +64,10 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
 
   // 3. the cap: exactly at the cap is allowed, one character more is refused with no Google call
   { const S = 'אַחַת שְׁתַּיִם', n = S.length; setUsed(CAP - n); const c0 = calls.length;
-    const a = await f('/api/tts?t=' + T(S) + '&r=0.9'); ok('a sentence that ends exactly on the cap is made', a.status === 200 && used() === CAP, a.status + ' ' + used());
+    const a = await f('/api/tts?t=' + T(S) + '&r=0.9'); ok('a sentence that ends exactly on the cap is made', a.status === 409 && used() === CAP, a.status + ' ' + used());
     const S2 = 'עוֹד מִשְׁפָּט'; const b = await f('/api/tts?t=' + T(S2) + '&r=0.9'); const bj = await b.json();
     ok('one more is refused (429, monthly cap), no Google call, counter unchanged', b.status === 429 && bj.why === 'monthly cap' && calls.length === c0 + 1 && used() === CAP, b.status + ' ' + JSON.stringify(bj));
-    ok('a cached sentence is still served at the cap (no Google, no count)', (await f('/api/tts?t=' + T(S) + '&r=0.9')).status === 200 && calls.length === c0 + 1);
+    ok('a staged clip is reused at the cap (no Google, no count)', (await f('/api/tts?t=' + T(S) + '&r=0.9')).status === 409 && calls.length === c0 + 1);
     const c1 = calls.length;
     ok('try, fix, pregen also refused at the cap with no Google call', (await f('/api/tts/try?t=' + T('לֹא יוֹצֵא') + '&r=0.9')).status === 429 &&
       (await f('/api/tts/fix', { method: 'POST', body: JSON.stringify({ t: 'לֹא יוֹצֵא תִּקּוּן', words: {} }) })).status === 429 &&
@@ -76,7 +76,7 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
   // 4. atomic: many calls at once near the cap; exactly the ones that fit go through (a read-then-write counter lets them all pass)
   { const S = i => 'מִשְׁפָּט ' + 'אבגדהוזחטיכלמנסעפצקרשת'[i] + ' מַקְבִּיל'; const per = S(0).length; setUsed(CAP - per * 7); const c0 = calls.length; gDelay = 5;
     const r = await Promise.all(Array.from({ length: 22 }, (_, i) => f('/api/tts?t=' + T(S(i)) + '&r=0.9').then(x => x.status)));
-    gDelay = 0; const okn = r.filter(s => s === 200).length;
+    gDelay = 0; const okn = r.filter(s => s === 409).length;
     ok('22 concurrent new sentences with room for 7: exactly 7 reach Google, the rest get 429', okn === 7 && r.filter(s => s === 429).length === 15 && calls.length - c0 === 7, JSON.stringify(r) + ' calls ' + (calls.length - c0));
     ok('and the counter never passes the cap', used() <= CAP && used() === CAP, String(used())); }
 
@@ -120,14 +120,14 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
   { const P = async texts => (await (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts }) })).json());
     const A = ['פְּרֶגֶן נוֹפֵל אֶחָד', 'פְּרֶגֶן נוֹפֵל שְׁנַיִם', 'פְּרֶגֶן נוֹפֵל שָׁלוֹשׁ'];
     setUsed(0); googleDown = true; let c0 = calls.length; let j = await P(A); googleDown = false;
-    ok('#4077 3 new texts, Google 500: exactly 1 Google call, the month counter grows by that one text only', calls.length - c0 === 1 && used() === calls[c0].input.text.length && j.ok === true && j.res[0] === 'google 500' && !j.res.some(x => x === 'new' || x === 'hit'), JSON.stringify(j.res) + ' calls ' + (calls.length - c0) + ' used ' + used());
+    ok('#4077 3 new texts, Google 500: exactly 1 Google call, the month counter grows by that one text only', calls.length - c0 === 1 && used() === calls[c0].input.text.length && j.ok === true && j.res[0] === 'google 500' && !j.res.some(x => x === 'staged' || x === 'hit'), JSON.stringify(j.res) + ' calls ' + (calls.length - c0) + ' used ' + used());
     const B = ['פְּרֶגֶן זוֹרֵק אֶחָד', 'פְּרֶגֶן זוֹרֵק שְׁנַיִם', 'פְּרֶגֶן זוֹרֵק שָׁלוֹשׁ'];
     setUsed(0); googleDown = 'throw'; c0 = calls.length; j = await P(B); googleDown = false;
-    ok('#4077 a thrown fetch (502) stops the batch the same way', calls.length - c0 === 1 && used() === calls[c0].input.text.length && j.res[0] === 'google 502' && !j.res.some(x => x === 'new' || x === 'hit'), JSON.stringify(j.res) + ' calls ' + (calls.length - c0));
+    ok('#4077 a thrown fetch (502) stops the batch the same way', calls.length - c0 === 1 && used() === calls[c0].input.text.length && j.res[0] === 'google 502' && !j.res.some(x => x === 'staged' || x === 'hit'), JSON.stringify(j.res) + ' calls ' + (calls.length - c0));
     const C = ['פְּרֶגֶן חֵלֶק אֶחָד', 'פְּרֶגֶן חֵלֶק שְׁנַיִם', 'פְּרֶגֶן חֵלֶק שָׁלוֹשׁ']; setUsed(0); c0 = calls.length;
     const gf = globalThis.fetch; let gn = 0; globalThis.fetch = async (u, o) => (++gn === 2 ? new Response('{}', { status: 500 }) : gf(u, o));
     j = await P(C); globalThis.fetch = gf; const j2 = await P([C[0]]);
-    ok('#4077 made before the failure is kept and answered ok; the failed text reads google 500; none after it reads new or hit', j.ok === true && j.res[0] === 'new' && j.res[1] === 'google 500' && !j.res.slice(2).some(x => x === 'new' || x === 'hit') && gn === 2, JSON.stringify(j.res));
+    ok('#4077 made before the failure is kept and answered ok; the failed text reads google 500; none after it reads new or hit', j.ok === true && j.res[0] === 'staged' && j.res[1] === 'google 500' && !j.res.slice(2).some(x => x === 'staged' || x === 'hit') && gn === 2, JSON.stringify(j.res));
     ok('#4077 a repeat call reads hit for the first text (stored)', j2.res[0] === 'hit', JSON.stringify(j2.res));
     const Dd = ['פְּרֶגֶן אַרְבַּע אֶחָד', 'פְּרֶגֶן אַרְבַּע שְׁנַיִם']; setUsed(0); googleDown = 400; c0 = calls.length; j = await P(Dd); googleDown = false;
     ok('#4077 Google 4xx does not stop the batch: 2 calls, month counter unchanged', calls.length - c0 === 2 && used() === 0 && j.res.join() === 'google 400,google 400', JSON.stringify(j.res) + ' used ' + used()); }
@@ -150,7 +150,7 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
       const w2 = (await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href + '?iso6123')).default; now += 5000; await w2.fetch(new Request('https://oren.test/api/save/x'), env, ctx); await Promise.all(pend.splice(0));
       ok('#6123 queue: the time of a failed try is stored, another worker instance waits the 30 seconds too', n === 1, 'calls ' + n); globalThis.fetch = gf; await visit(); }
     { globalThis.fetch = async (u, o) => /שֵׁנִי רֵיק/.test(o.body) ? js({ audioContent: '' })() : gf(u, o); const j = await (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: ['פְּרֶגֶן שֵׁנִי רֵיק', 'פְּרֶגֶן אַחֲרָיו'] }) })).json(); globalThis.fetch = gf;
-      ok('#6123 pregen: empty audio is reported and the next text is still made', j.res.join() === 'google 204,new', JSON.stringify(j.res)); }
+      ok('#6123 pregen: empty audio is reported and the next text is still made', j.res.join() === 'google 204,staged', JSON.stringify(j.res)); }
     Date.now = Date0; }
 
   globalThis.fetch = realFetch; L.finish('tts-cap', res);
