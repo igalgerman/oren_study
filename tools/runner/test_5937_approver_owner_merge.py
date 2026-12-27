@@ -58,6 +58,17 @@ assert [c["pr"] for c in cards] == [60] and starts == [] and alarms == [], (card
 # ... also when keep-owner sits only on the issue (the PR's own labels show owner-merge alone): the card is not retired
 assert merge_ok.approver_working(60, H3, [61]) is False
 
+# ... #6000: the log says the owner-only reason, never "the Opus review carries" (that line hid the cause of #5937)
+logs = []; real_log, R.log_to = R.log_to, lambda log, m: logs.append(m)
+H6 = "9" * 40; passed(62, H6)
+assert R._approver_ask(62, H6, [63], {"labels": ko}) is False and starts == []
+assert any("stays with the owner: labelled keep-owner" in m for m in logs) and not any("carries" in m for m in logs), logs
+assert "carries" not in R.approver_not_started_why(62, H6, [63])
+# ... a PR with no owner reason and no approver kind still says that the review carries
+logs.clear(); passed(64, H6)
+assert R._approver_ask(64, H6, [65], {"labels": []}) is False and any("the Opus review carries" in m for m in logs), logs
+R.log_to = real_log
+
 # 3. a carried APPROVE or one already given for the head: no second run
 H4 = "d" * 40; passed(70, H4)
 R._approver_carried = lambda *a, **k: "e" * 40

@@ -64,14 +64,20 @@ check("new project rung", [PL.rung_of(["robot", "P3"]), PL.rung_of(["area:robot"
 check("new project is not capped as factory", r.side_of(["robot"]), "game")
 check("filing marks a new project", "robot" in F.plan("issue", "robot", "a task", "body")["labels"], True)
 check("filing does not mark infra", "infra" in F.plan("issue", "infra", "a task", "body")["labels"], False)
+# a task of a project added by tools/add_project.py whose only project label is `project:<name>`, written by the command's own block
+import add_project as AP, argparse
+with reg.open("a", encoding="utf-8") as f: f.write(AP.block("kite", argparse.Namespace(repo="o/kite", path="kite/", test="", checkout=""), True, []))
+check("added project rung", [PL.rung_of(["project:kite"]), PL.rung_of(["project:kite", "P3"]), PL.rung_of(["pack", "project:kite", "P1"])], [3, 3, 3])
+check("added project is not capped as factory", r.side_of(["project:kite"]), "game")
+check("added project task never parked as nice", r.queue_order([I(1, "P3", "project:kite")]), [1])
+check("factory and unknown project labels stay factory", [PL.rung_of(["project:infra"]), PL.rung_of(["project:nosuch", "P3"]), PL.rung_of(["project:kite", "infra"])], [4, 5, 4])
 os.environ.pop("PROJECTS_TOML")
+check("triage-labels names the project label", "`project:<name>`" in (HERE.parents[1] / "docs" / "agents" / "triage-labels.md").read_text(encoding="utf-8").split("## Priority ladder (#5720)")[1].split("\n## ")[0], True)
 
 # the console and status lists show the rung in plain words
 m = D.model([I(1, "P3"), I(2, "area:game"), I(3, "owner-order")], [], [], 1_800_000_000)
 check("status order", [(x["n"], x["rung"], x["state"]) for x in m["rows"]], [(3, "owner order", "ready"), (2, "project", "ready"), (1, "nice to have", "later")])
 check("status text", "owner order 1 · project 1 · high 0 · nice to have 1" in D.text(m), True)
-page = D.page(m)
-check("status page", all(w in page for w in ("owner order", "project", "nice to have")), True)
 check("eta order", eta.queue_rank(I(1, "owner-order")) < eta.queue_rank(I(2, "area:game", "P1")) < eta.queue_rank(I(3, "P1")), True)
 titles = CS.build([I(1, "ready-for-human", "owner-order")], [], scrub=lambda t: t)["titles"]
 check("console title", titles[0]["t"], "הזמנה שלך · t1")

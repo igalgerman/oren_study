@@ -23,7 +23,8 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
   const kvm = new Map(); const KV = { get: async k => kvm.get(k) || null, put: async (k, v) => { kvm.set(k, v); }, delete: async k => { kvm.delete(k); }, list: async () => ({ keys: [] }) };
   const D1 = fakeD1(); const env = { DIAG_KEY: 'sekret', GOOGLE_TTS_KEY: 'k', SAVES: KV, DB: D1 };
   const pend = []; const ctx = { waitUntil: p => pend.push(p) };
-  const f = (u, o, e = env) => m.default.fetch(new Request('https://oren.test' + u, o), e, ctx);
+  // #5772 the voice routes need the parent key (who is refused: oren2/ci/test_site_routes.py)
+  const f = (u, o, e = env) => m.default.fetch(new Request('https://oren.test' + u, { ...o, headers: { 'x-admin-key': 'sekret', ...((o || {}).headers || {}) } }), e, ctx);
   const calls = []; let gDelay = 0; let googleDown = false; const realFetch = globalThis.fetch;
   globalThis.fetch = async (u, o) => { const b = JSON.parse(o.body); calls.push(b); if (gDelay) await new Promise(r => setTimeout(r, gDelay));
     if (googleDown === 'throw') throw new Error('network'); if (googleDown) return new Response('{}', { status: googleDown === true ? 500 : googleDown });

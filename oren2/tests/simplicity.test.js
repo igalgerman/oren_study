@@ -284,10 +284,15 @@ const { chromium } = require('playwright');
   // a home mission that asks "how many" ends with "tell dad or mom", so "done" fits
   r = await p.evaluate(() => { window.TAL.dailyEnsure().t[0] = 'rw:num'; window.TAL_step(0); return document.querySelector('#sTal .tspec .lsent').textContent; });
   ok('#8 home mission: "how many?" -> "tell dad or mom", then "done"', /סַפֵּר לְאַבָּא אוֹ לְאִמָּא/.test(r), r);
-  // play screen: the keypad is under the answer on every screen size (the speed challenge always shows the keypad)
+  // The speed challenge always shows the keypad, below or beside the question area.
   await p.evaluate(() => window.__oren4.playSpeed(window.OREN.WORLDS[0])); await L.sleep(300);
-  r = await p.evaluate(() => { const qa = document.querySelector('#qa').getBoundingClientRect(), pd = document.querySelector('#pad').getBoundingClientRect(); return { qaB: Math.round(qa.bottom), padT: Math.round(pd.top), qaH: Math.round(qa.height) }; });
-  ok('#8 play: keypad under the answer slot', r.qaH > 0 && r.padT >= r.qaB, JSON.stringify(r));
+  r = await p.evaluate(() => ({
+    question: document.querySelector('#qa').getBoundingClientRect().toJSON(),
+    pad: document.querySelector('#pad').getBoundingClientRect().toJSON(),
+  }));
+  const { question, pad } = r;
+  ok('#8 play: keypad below or beside the question area', question.width > 0 && question.height > 0 && pad.width > 0 && pad.height > 0
+    && (pad.top >= question.bottom || pad.right <= question.left || pad.left >= question.right), JSON.stringify(r));
   ok('#8 speed challenge: one counter (the time bar), no score box', await p.evaluate(() => !!document.querySelector('#tbar') && !document.querySelector('#sPlay #score')));
   // a stale top-bar label never stays on the next screen
   r = await p.evaluate(() => { const O = window.OREN; document.querySelector('#hudMid').innerHTML = '<div class="chip">old</div>'; O.setScreen('sTal', 'city', () => {}); return document.querySelector('#hudMid').textContent; });

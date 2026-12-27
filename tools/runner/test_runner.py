@@ -780,9 +780,9 @@ assert "pregen.js" not in _src.split("def deploy_text", 1)[1].split("def pregen_
 print("ok pregen outside the merge lock")
 # #166: merge straight on green; update the branch only on a real conflict; lock only around `gh pr merge`
 _src = (r.HERE / "runner.py").read_text(encoding="utf-8")
-_ci = _src.split("def ci_integrate", 1)[1].split("def find_pr_merged", 1)[0]
+_ci = (r.HERE / "merge.py").read_text(encoding="utf-8").split("def ci_integrate", 1)[1]      # #5713
 assert "mech_update" in _ci and "FileLock" not in _ci          # #185: no lock for merging (GitHub merges); deploy keeps its lock
-_ib = _src.split("def integrate():", 1)[1].split("rounds = [0]", 1)[0]
+_ib = (r.HERE / "merge.py").read_text(encoding="utf-8").split("def merge_round(", 1)[1].split("\ndef ", 1)[0]      # #5713
 assert _ib.index("kind[\"ci\"] = rc == 6") < _ib.index("FileLock(\"integrate\"")   # CI path takes no lock; only the fallback does
 print("ok #166 merge on green, lock only around gh pr merge")
 # #181 merge lock watch: the lock says who/why/since; dead holders cleared; held > 20 min -> alarm
@@ -1068,10 +1068,10 @@ assert _am([_ck("pending")] * 99, ["open"] * 9 + ["merged"], timeout_s=60, poll_
 assert _am([[]] * 99, ["open"] * 99, timeout_s=60, poll_s=30)[0] == ("timeout",)
 # order: --auto only after the review passed; a FIX verdict disables it; no lock around merging; failure disables auto
 _src = (r.HERE / "runner.py").read_text(encoding="utf-8")
-_ci = _src.split("def ci_integrate", 1)[1].split("def find_pr_merged", 1)[0]
+_ci = (r.HERE / "merge.py").read_text(encoding="utf-8").split("def ci_integrate", 1)[1]      # #5713
 assert '"--auto"' in _ci and "auto_refused_clean" in _ci and "disable_auto(pr, log)" in _ci and "FileLock" not in _ci
 _proc = _src.split("verdict = \"\"; red = \"\"", 1)[1]
-assert _proc.index('stat(n, lane, "review_pass", **me, review_model=plan["model"], where=where)') < _proc.index("ci_integrate(")
+assert _proc.index('stat(n, lane, "review_pass", **me, review_model=plan["model"], where=where)') < _proc.index("merge_round(")
 _fix = _proc.split('stat(n, lane, "review_fix", **me, review_model=plan["model"])', 1)[0].rsplit("if kind != \"fix\":", 1)[1]
 assert "disable_auto(pr, log)" in _fix
 assert '"--auto"' not in _src.split("def ci_integrate", 1)[0]                                 # nothing marks a PR before the review
@@ -1163,11 +1163,11 @@ def _mg(js, gate="none"):
     def g(*a, **k):
         calls.append(a)
         return (0, js) if a[:2] == ("pr", "view") else (0, '{"labels":[]}') if a[:2] == ("issue", "view") else (0, "")   # #1390: issue labels
-    _M.R.gh, _g1, _G1, _N1 = g, _M.R.gh, _M.R.GATE, _OQ.gate_no_owner_ok
-    _M.R.GATE = lambda n: gate
+    _M._R().gh, _g1, _G1, _N1 = g, _M._R().gh, _M._R().GATE, _OQ.gate_no_owner_ok
+    _M._R().GATE = lambda n: gate
     _OQ.gate_no_owner_ok = lambda n, pr, head: gate
     try: rc = _M.main(["557"])
-    finally: _M.R.gh, _M.R.GATE, _OQ.gate_no_owner_ok = _g1, _G1, _N1
+    finally: _M._R().gh, _M._R().GATE, _OQ.gate_no_owner_ok = _g1, _G1, _N1
     return rc, [x for x in calls if x[:2] == ("pr", "merge")]
 assert _mg('{"isDraft":false,"labels":[{"name":"blocked"}],"body":"Refs #64"}') == (1, [])
 assert _mg('{"isDraft":false,"labels":[],"body":"Refs #64"}', "closed") == (1, [])
@@ -1197,7 +1197,7 @@ for _p in (r.ci_fix_prompt(236, ["tests"], _CL), r.resolve_prompt(236, ["a.js"],
     assert _CL in _p and "lane/236" not in _p, _p
 assert "lane/7" in r.ci_fix_prompt(7, []) and "lane/7" in r.resolve_prompt(7, []) and "lane/7" in r.remote_fix_prompt(7, "x")   # default: lane/<n>
 _src = (r.HERE / "runner.py").read_text(encoding="utf-8")
-_ci = _src.split("def ci_integrate", 1)[1].split("def find_pr_merged", 1)[0]
+_ci = (r.HERE / "merge.py").read_text(encoding="utf-8").split("def ci_integrate", 1)[1]      # #5713
 assert 'f"lane/{n}"' not in _ci and "f\"{REMOTE}/lane/{n}\"" not in _ci, "ci_integrate uses the PR's head branch"
 _pl = _src.split("def process_locked", 1)[1].split("def close_windows", 1)[0]
 assert '"tools/integrate.sh", f"lane/{n}"' not in _pl and "no open PR for lane/%d" not in _pl
@@ -1744,14 +1744,28 @@ try:
         for _ in range(8):                                        # it fails again as soon as each pause ends
             r.record_refusal(7, _net, now=_t5); _lens.append(_paused_s(_t5)); _t5 += _lens[-1] + 60
         assert _lens[0] <= 300 and _lens[1] > _lens[0] and _lens == sorted(_lens) and _lens[-1] == _lens[-2] == 3600, (_net, _lens)
-        assert "paused 3 min" in _told[0], _told
+        assert "cloud start network error" in _told[0] and _net in _told[0] and "paused 3 min" in _told[0], _told
     for _real in ("Error: login revoked", "Error: Cloud session create failed: Request failed with status code 403", "Error: Cloud session create failed: limit"):
         _blip_runs(); r.record_refusal(7, _real, now=1000); assert _paused_s(1000) == 3600 and not r.answer_lost(_real), _real
     # a create whose answer was lost may have made a session; one that never connected did not
     assert r.answer_lost("Error: Cloud session create failed: timeout of 15000ms exceeded") and r.answer_lost("read ECONNRESET") and r.answer_lost("socket hang up")
     assert not r.answer_lost("connect ETIMEDOUT 1.2.3.4:443") and not r.answer_lost("connect ECONNREFUSED 1.2.3.4:443") and not r.answer_lost("getaddrinfo ENOTFOUND x")
-    r.note_started(); r.record_refusal(7, "read ECONNRESET", now=_t5)        # a start that worked ends the row
-    assert _paused_s(_t5) <= 300, _paused_s(_t5)
+    import runner_pause
+    _write_pause = runner_pause.write_refusal
+    def _checked_pause_write(state):
+        assert r.FileLock("remote_refused").info()[0] == os.getpid()
+        _write_pause(state)
+    runner_pause.write_refusal = _checked_pause_write
+    try:
+        _blip_runs()
+        r.record_refusal(7, "read ECONNRESET", now=1000)
+        r.record_refusal(7, "read ECONNRESET", now=1180)
+        assert _paused_s(1180) == 360
+        r.note_started()
+        r.record_refusal(7, "read ECONNRESET", now=1540)
+        assert _paused_s(1540) == 180
+    finally:
+        runner_pause.write_refusal = _write_pause
     _blip_runs(); r.record_refusal(7, "read ECONNRESET", now=1000); r.record_refusal(7, "read ECONNRESET", now=1000 + 86400)
     assert _paused_s(1000 + 86400) <= 300                          # a day later: a new single blip
     _blip_runs(); _told.clear(); r.record_refusal(7, "read ECONNRESET", now=1000)
@@ -1791,14 +1805,20 @@ try:
     try:
         _did.clear()
         _res = r.process_locked({"number": 7, "labels": ["pack"]}, "remote")
-        assert _res.startswith("WAITING: cloud start refused") and "agent" not in _did and "other provider" not in _did, (_res, _did)
+        assert _res.startswith("WAITING: cloud start network error") and "agent" not in _did and "other provider" not in _did, (_res, _did)
         assert ("refused", "Error: Cloud session create failed: timeout of 15000ms exceeded") in _did and _lab[-1] == ((), ("in-progress",)), (_did, _lab)
         assert r.issue_held(7) and not r.issue_held(8), r.holds_state()
-        _said = [str(c[-1]) for c in _did if c[:2] == ("gh", "issue") and "Runner: cloud start refused" in str(c[-1])]
-        assert len(_said) == 1 and "held 1 h" in _said[0] and "back in the queue" in _said[0], _said
+        _said = [str(c[-1]) for c in _did if c[:2] == ("gh", "issue") and "Runner: cloud start network error" in str(c[-1])]
+        assert len(_said) == 1 and "timeout of 15000ms exceeded" in _said[0] and "held 1 h" in _said[0] and "back in the queue" in _said[0], _said
         _did.clear(); r.remote.start = lambda *a, **k: {"ok": False, "error": "connect ECONNREFUSED 1.2.3.4:443"}      # never reached the cloud: no session, the old way
         r.process_locked({"number": 8, "labels": ["pack"]}, "remote")
         assert "other provider" in _did and "agent" in _did and not r.issue_held(8), _did
+        from unittest.mock import patch
+        _did.clear()
+        with patch.object(r, "project_start_where", return_value="remote"):
+            _res = r.process_locked({"number": 8, "labels": ["pack"]}, "remote")
+        assert _res.startswith("WAITING: cloud start network error (connect ECONNREFUSED"), _res
+        assert "other provider" in _did and "agent" not in _did, _did
     finally:
         r.RUNS, r.tell_orchestrator, _pr5596.refused = _sv5596
     # #1343: the wait ended because GitHub closed the issue at merge (`Fixes #n`): the Ended branch runs the LIVE gate (merged) or skips it (not merged)
@@ -2036,8 +2056,8 @@ assert r.integrate_failure(7, "CI green but `gh pr merge` failed: GraphQL: Head 
 assert r.integrate_failure(8, "HEAD MOVED after the review: abc1234 has new commits") == "head moved again after the re-review (exit 8): HEAD MOVED after the review: abc1234 has new commits"   # #2033
 assert r.integrate_failure(3, "") == "merge step failed (exit 3, no output)"
 assert "integrate.sh exit" not in _src.split("def process_locked", 1)[1].split("def close_windows", 1)[0]
-_int = _src.split("def integrate():", 1)[1].split("def resolve(", 1)[0]
-assert 'if CFG.get("ci_merge", True):' in _int and "find_pr(n)" not in _int   # ci_merge=true + no PR found: rc 4, not the local full suite
+_int = (r.HERE / "merge.py").read_text(encoding="utf-8").split("def merge_round(", 1)[1].split("\ndef ", 1)[0]      # #5713
+assert 'if _R().CFG.get("ci_merge", True):' in _int and "find_pr(n)" not in _int   # ci_merge=true + no PR found: rc 4, not the local full suite
 # #302: `gh pr merge` fails on a green PR because GitHub's auto-merge merged it a moment earlier -> merged, not blocked
 def _ci_race(merge_out, final_state):
     st = {"merged": False}

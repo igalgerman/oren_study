@@ -153,6 +153,20 @@ const CALLS = { ok: 'right', no: 'wrong', pop: 'tap', yes: 'confirm', star: 'sta
     await p.evaluate(() => { window.OREN.save.snd = 0; }); await world(p, 'sea'); await button(p, 2); const x = await heard(p, 2500);
     ok('offline after a reload: every sound file is there, the loop and the background play', !got.length && loops(x).length === 1 && x.some(y => y.secs && !y.loop) && !oscs(x).length, got.join() + JSON.stringify(x)); await p.context().close(); },
 
+  // #6138 the parent's preview of the produced music waits for a slow loop: no generated music meanwhile, 8 s from the first sound; a failed load = the generated music; leaving ends it
+  ...['slow', 'failed', 'left'].map(how => async () => { const p = await open(); await p.evaluate(() => { window.OREN.save.snd = 0; TAL.parentPanel('parts'); });
+    await p.context().route('**/sfx/music-*', async r => { await new Promise(s => setTimeout(s, how === 'left' ? 4000 : 7000)); try { how === 'failed' ? await r.fulfill({ status: 503, body: '' }) : await r.continue(); } catch (e) {} });
+    const now = () => p.evaluate(() => ({ demo: window.__oren4.mus.demo, loop: !!window.__oren4.mus.src, tones: window.__started.filter(x => x.osc).length }));
+    await p.evaluate(() => { window.__started.length = 0; }); await p.locator('.popt.bgmab button').nth(1).click();
+    if (how === 'left') { await p.waitForTimeout(1000); await p.evaluate(() => window.OREN.showMap()); await p.waitForTimeout(5000); const a = await now();
+      ok('preview: leaving the panel while the loop is loading ends it', !a.demo && !a.loop && !a.tones, JSON.stringify(a)); }
+    else { await p.waitForTimeout(6300); const wait = await now();
+      ok(`preview, ${how} loop: no generated music while it loads`, wait.demo && !wait.loop && !wait.tones, JSON.stringify(wait));
+      await p.waitForTimeout(6500); const mid = await now();   // about 6 s after the load ended
+      ok(`preview, ${how} loop: then ${how === 'slow' ? 'the produced loop' : 'the generated music'} plays, the 8 s counted from there`, mid.demo && (how === 'slow' ? mid.loop && !mid.tones : !mid.loop && mid.tones > 5), JSON.stringify(mid));
+      await p.waitForTimeout(3500); const end = await now(); ok(`preview, ${how} loop: it ends after 8 s`, !end.demo && !end.loop, JSON.stringify(end)); }
+    await p.context().close(); }),
+
   async () => { const p = await open(); await p.evaluate(() => { window.OREN.save.snd = 0; TAL.parentPanel('parts'); });
     const row = p.locator('.popt.bgmab'), B = row.locator('button');
     ok('the parent panel has the quiet / produced music pick, produced is chosen', await B.count() === 2 && /on/.test(await B.nth(1).getAttribute('class')) && !/on/.test(await B.nth(0).getAttribute('class')), '');

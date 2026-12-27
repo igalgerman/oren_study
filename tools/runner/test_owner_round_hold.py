@@ -1,4 +1,4 @@
-"""#4597 hold owner cards for ONE daily round (09:00 Israel) without losing any. Run: python3 tools/runner/test_owner_round_hold.py"""
+"""An owner card is posted at once at any hour (#6312, owner order 27 Dec, replaces the 09:00 hold of #4597), and a full queue never loses one. Run: python3 tools/runner/test_owner_round_hold.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 import json, re, sys, calendar
 from pathlib import Path
@@ -14,42 +14,32 @@ tmp = Path(tempfile.mkdtemp()); OQ.CARD_CHECK = False; OQ.STATE = tmp / "owner_q
 OQ.CACHE = tmp / "c.json"; OQ.CACHE_TTL = 0; OQ.hebrew_of = lambda q: "HEB:" + q[:12]
 HOME = Path(tempfile.mkdtemp()); OQ.AUTO_HOME = HOME
 g = FakeGH(); OQ.GH = g
-T7 = calendar.timegm((2026, 12, 17, 5, 0, 0)); T905 = calendar.timegm((2026, 12, 17, 7, 5, 0))   # 07:00 / 09:05 Israel
-W, Q = "intake-77", "QUESTION: Design 77: should the star be blue? Recommend: yes"
+T7 = calendar.timegm((2026, 12, 17, 5, 0, 0)); T14 = T7 + 7 * 3600   # 07:00 / 14:00 Israel
 def posted(): return [c for i in g.issues.values() for c in i["comments"] if OQ.KEY_RE.search(c["body"])]
-KEY = OQ.key_of(W, Q)
+def queued(): return OQ._state().get("pending", [])
 
-# class list NOT approved: the old behaviour, posted at once
-r = OQ.post("intake-1", "QUESTION: Design 1: other thing? Recommend: no"); assert r and len(posted()) == 1, r
-# approved: held
+# with the class list approved a card leaves at once, before and after 09:00, and is marked forwarded
 OA.approve(home=HOME, gate_open=True)
-r = OQ.post(W, Q, now=T7); assert isinstance(r, OQ.Held) and not r and r != "", repr(r)
-assert len(posted()) == 1, "(a) a card at 07:00 is not posted"
-p = [x for x in OQ._state()["pending"] if x["window"] == W]; assert p and p[0].get("held_until_round"), "kept in pending with the mark"
-assert isinstance(OQ.post(W, Q, now=T7 + 60), OQ.Held) and len([x for x in OQ._state()["pending"] if x["window"] == W]) == 1, "no duplicate"
-OQ.flush_pending(now=T7 + 120); assert len(posted()) == 1, "before the round hour nothing leaves"
-OQ.flush_pending(now=T905); assert len(posted()) == 2, "(a) posted at 09:05"
-assert "HEB:" in OQ._state()["texts"][KEY]["text"], "released held card carries the Hebrew (private text store)"
-assert OA.already_forwarded(HOME, KEY), "forwarded only after the post worked"
-assert not any(x["window"] == W for x in OQ._state()["pending"])
-OQ.flush_pending(now=T905 + 900); assert len(posted()) == 2, "(c) not forwarded twice in one round"
-# a card after the round waits for the next day
-W2, Q2 = "intake-78", "QUESTION: Design 78: bigger button? Recommend: yes"
-assert isinstance(OQ.post(W2, Q2, now=T905 + 3600), OQ.Held)
-OQ.flush_pending(now=T905 + 7200); assert len(posted()) == 2, "late card waits for the next round"
-OQ.flush_pending(now=T905 + 86400); assert len(posted()) == 3, "next day's round posts it"
-# (b) a failed post after 09:00 is retried and tries grow
-W3, Q3 = "intake-79", "QUESTION: Design 79: round corners? Recommend: no"
-nd = T905 + 2 * 86400
-assert isinstance(OQ.post(W3, Q3, now=nd - 7200), OQ.Held)
-g.fail = True; OQ.flush_pending(now=nd)
-p = next(x for x in OQ._state()["pending"] if x["window"] == W3); assert p["tries"] == 1 and not p.get("held_until_round"), p
-assert not OA.already_forwarded(HOME, OQ.key_of(W3, Q3)), "not marked forwarded after a failed post"
-OQ.flush_pending(now=nd + 600); assert next(x for x in OQ._state()["pending"] if x["window"] == W3)["tries"] == 2, "tries grow"
-g.fail = False; OQ.flush_pending(now=nd + 1200); assert len(posted()) == 4 and OA.already_forwarded(HOME, OQ.key_of(W3, Q3)), "(b) posted on the next retry"
-# the CLI line
+for n, at in ((77, T7), (78, T14)):
+    before = len(posted()); r = OQ.post(f"intake-{n}", f"QUESTION: Design {n}: blue? Recommend: yes", now=at)
+    assert r and len(posted()) == before + 1 and not queued(), (n, r)
+    assert OA.already_forwarded(HOME, OQ.key_of(f"intake-{n}", f"QUESTION: Design {n}: blue? Recommend: yes"))
+# a failed post is queued and leaves in a later pass
+g.fail = True; W, Q = "intake-79", "QUESTION: Design 79: round corners? Recommend: no"
+assert OQ.post(W, Q, now=T7) is None and queued()[0]["tries"] == 1 and not OA.already_forwarded(HOME, OQ.key_of(W, Q))
+g.fail = False; OQ.flush_pending(now=T7 + 600); assert len(posted()) == 3 and not queued() and OA.already_forwarded(HOME, OQ.key_of(W, Q))
+# cards the older code still holds: more than 50, and every pass is cut short by the GitHub budget: each is posted once, none is lost
+OQ._save({**OQ._state(), "pending": [{"window": f"intake-{n}", "question": f"QUESTION: Old {n}: x? Recommend: yes", "tail": "", "gates": [], "tries": 0, "alarmed": False,
+                                      "held_until_round": True, "held_at": T14} for n in range(100, 165)]})
+left, calls = OQ.ghcache.quick_left, [0]
+def short(): calls[0] += 1; return calls[0] % 21 != 0
+OQ.ghcache.quick_left = short
+for k in range(20): OQ.flush_pending(now=T14 + k * 60)
+OQ.ghcache.quick_left = left
+assert len(posted()) == 3 + 65 and not queued(), (len(posted()), len(queued()))
+# the CLI prints the link of the card, not a promise for later
 import io, contextlib
 b = io.TextIOWrapper(io.BytesIO(), encoding='utf-8')
 with contextlib.redirect_stdout(b): OQ.main(["ask", "intake-80", "Design 80: x? Recommend: yes", "--why", "w", "--keep", "money"])
-b.flush(); out = b.buffer.getvalue().decode(); assert "held for the 09:00 round" in out, out
+b.flush(); out = b.buffer.getvalue().decode(); assert "held" not in out and len(posted()) == 69, out
 print("test_owner_round_hold: ok")

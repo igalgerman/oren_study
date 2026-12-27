@@ -73,6 +73,7 @@ class NoKept(Db):
 nk = NoKept(); rc, o = run(nk, h, restore=nk("SELECT hid FROM save_hist WHERE src='famsave' ORDER BY at LIMIT 1")[0]["hid"])
 assert "none (there was no current save)" not in o and "could not be read back" in o and "--list" in o, o
 # registry
-reg = [x for x in json.loads((HERE / "owner_scripts" / "registry.json").read_text())["scripts"] if x["id"] == "4474"]
+import sys as _sys; _sys.path.insert(0, str(HERE / "owner_scripts")); from _registry import load as _load_registry   # #5281: one file per script
+reg = [x for x in _load_registry(HERE / "owner_scripts" / "registry") if x["id"] == "4474"]
 assert len(reg) == 1 and reg[0]["file"] == SCRIPT.name and reg[0]["kind"] == "owner-only" and reg[0]["reason"] and reg[0]["status"] == "standing"
 print("ok #4474 restore of the family save owner script")

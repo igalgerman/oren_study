@@ -138,7 +138,7 @@ async function consoleApi(req,env,u){
   if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
   if(!conRepo(o.repo)||!conStr(o.text_he,2000)||(o.project!=null&&!conStr(o.project,60))||(o.issue!=null&&!Number.isInteger(o.issue)))return J({error:'bad request'},400);
   const now=Date.now();
-  if(p==='/api/console/notice'){const r=await env.DB.prepare('INSERT INTO notices(repo,project,at,text_he,issue) VALUES(?,?,?,?,?)').bind(o.repo,o.project||null,now,o.text_he,o.issue==null?null:o.issue).run();return J({ok:true,id:r&&r.meta?r.meta.last_row_id:null});}
+  if(p==='/api/console/notice'){const r=await env.DB.prepare('INSERT INTO notices(repo,project,at,text_he,issue) VALUES(?,?,?,?,?)').bind(o.repo,o.project||null,now,o.text_he,o.issue==null?null:o.issue).run();if(o.ring===true)await conPushAll(env,u.origin);/* #6312 a step that needs him now rings; a plain notice never does */return J({ok:true,id:r&&r.meta?r.meta.last_row_id:null});}
   const g=conGates(o.gates);if(!conKey(o.key)||g===null||(o.options!=null&&(!Array.isArray(o.options)||o.options.length>10))||(o.recommended!=null&&!conStr(o.recommended,200)))return J({error:'bad request'},400);
   /* the same (repo,key) is one row: a second push updates the text of a question still open; an answered one is never touched */
   await conSaveWhy(env,o.repo,o.key,o.why);/* #3399 why / why-you / keep / what it blocks: a side table, like the merge card link */
@@ -522,12 +522,13 @@ async function conPushNew(env,repo,key,origin){
   if(!q||q.answered_at!=null)return;
   await conPushAll(env,origin);
  }catch(e){}}
+/* urgency high: a sleeping phone gets it now, not at its next wake-up; ttl one day: a phone that was off still gets it */
 async function conPushAll(env,origin){
  try{
   if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY)return;
   const subs=((await env.DB.prepare('SELECT endpoint FROM (SELECT endpoint,0 AS rk,at FROM push_subs UNION ALL SELECT endpoint,1 AS rk,at FROM push_subs_key) ORDER BY rk,at DESC,endpoint LIMIT 20').all()).results)||[];
   await Promise.all(subs.map(async s=>{try{
-   const r=await fetch(s.endpoint,{method:'POST',headers:{authorization:await conVapid(env,s.endpoint,origin),ttl:'3600',urgency:'normal','content-length':'0'},signal:typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(4000):undefined});
+   const r=await fetch(s.endpoint,{method:'POST',headers:{authorization:await conVapid(env,s.endpoint,origin),ttl:'86400',urgency:'high','content-length':'0'},signal:typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(4000):undefined});
    if(r.status===404||r.status===410){await env.DB.prepare('DELETE FROM push_subs WHERE endpoint=?').bind(s.endpoint).run();await env.DB.prepare('DELETE FROM push_subs_key WHERE endpoint=?').bind(s.endpoint).run();}
   }catch(e){}}));
  }catch(e){}}

@@ -120,6 +120,19 @@ assert w.tree() == was and w.on() == ["pc"]
 assert w.to("server") == 0; was = w.tree(); assert w.back(check=True) == 0 and w.tree() == was and w.on() == ["server"]
 w.cut = {"server"}; assert w.back(check=True) == 1 and "--target-is-off" in w.text() and w.tree() == was
 
+# ---- 3b. #5660: a server without the herdr app is no gap any more: its own check (the real Machine.missing) and the move say nothing about show_sessions
+import alive
+class NoApp:
+    HERDR_APP, CFG = str(T / "no-herdr-app"), {"herdr_app": str(T / "no-herdr-app"), "show_sessions": ["inspector"]}
+    def run(self, argv, timeout=0): return (1, "") if argv[0] == self.HERDR_APP else (0, "")
+    def hc(self, *a, timeout=0): return 0, '{"terminals": []}'
+w = World(); srv = w.m["server"]; real = S.Machine.__new__(S.Machine); real.R, real.runs = NoApp(), srv.runs
+report, alive.report = alive.report, lambda **k: {"tools": {}}
+srv.missing = real.missing
+for check in (True, False):
+    assert w.to("server", check=check) == 0 and "show_sessions" not in w.text() and "MISSING" not in w.text(), w.text()
+assert w.on() == ["server"]; alive.report = report
+
 # ---- 4. refused before anything is touched
 for spoil, word in ((lambda w: w.m["server"].bad.append("no hc"), "no hc"), (lambda w: w.cut.add("server"), "does not answer"), (lambda w: w.cfgs["pc"]["machines"].update(server={}), "`switch` command"),
                     (lambda w: w.cfgs["pc"].update(this_machine="typo"), "this_machine"),
@@ -442,30 +455,225 @@ try:
 finally: testguard.run = guard
 assert "view: cloud.json: timed out" in err.getvalue() and "banner" not in err.getvalue(), err.getvalue()
 
-# ---- 25. #5260: every state file the tools write goes along (switch.py: ALLOW, PRIVATE_HOME, OWNER_WORD) or is listed here with why it stays.
+# ---- 26. #5661: the owner-asks ledger goes along. A token the owner pasted in a message is replaced in the COPY (and only there), so the ledger is not left behind;
+# a real secret never crosses, and every other file with one is still left at home
+w = World(); pc, srv = w.m["pc"], w.m["server"]; private(pc); private(srv); private(w.m["laptop"])
+ledger = json.dumps({"items": [{"id": "a1", "words": "make the clock bigger"}, {"id": "a2", "words": f"use {KEY} for it"}, {"id": "a3", "words": "x", "answer": "sk-ant-api03-" + "q" * 30}]})
+put(pc.home / "ask_ledger.json", ledger); pc.put(**{"ask_ledger.json": ledger, "owner_todo.json": KEY})
+got = w.side("pc").do("read")
+assert {"home/ask_ledger.json", "runs/ask_ledger.json"} <= set(got["files"]) and "runs/owner_todo.json" in got["left"], got["left"]
+assert any("home/ask_ledger.json" in n and "a2, a3" in n for n in got["notes"]) and KEY not in json.dumps(got["notes"]), got["notes"]
+assert w.to("server") == 0 and KEY not in w.text(), w.text()
+for f in (srv.home / "ask_ledger.json", srv.runs / "ask_ledger.json"):
+    items = json.loads(f.read_text(encoding="utf-8"))["items"]
+    assert [i["id"] for i in items] == ["a1", "a2", "a3"] and items[0]["words"] == "make the clock bigger", items
+    assert KEY not in f.read_text() and "a1B2" not in f.read_text() and "qqqq" not in f.read_text() and items[1]["words"].startswith("use [") , items
+assert (pc.home / "ask_ledger.json").read_text() == ledger, "the original is not touched"
+# a private key is more than one token: the ledger with one stays at home, as every other file
+w = World(); pc = w.m["pc"]; private(pc)
+put(pc.home / "ask_ledger.json", json.dumps({"items": [{"id": "a1", "words": "-----BEGIN RSA PRIVATE KEY-----"}]}))
+assert "home/ask_ledger.json" in w.side("pc").do("read")["left"]
+
+# ---- 25. #5260: every state file the tools write goes along (switch.py: ALLOW, PRIVATE_HOME, OWNER_WORD) or is listed here with why it stays (one line each, in its sorted place).
 # A new one that holds a guard mark or an `already told` mark belongs on the copy list: without it the other machine repeats the alarm or the work.
-STAYS = {
-    "this machine's own: its checkout, disk, load, processes, terminals, sessions, logins and installed tools": """alive.json away_care.json beatcheck.json
-        control_health.json control_sessions.json control_state.json disk.json disk_check.json freeze.json freeze.recovered.json gh_app_token.json gitid_alarm.json handoff.json
-        harden_watch.json selfcheck.json login_days.json login_revoked.json mainsync.json moved_away.json orphans_seen.json owner_task_idle.json owner_task_orphans.json owner_task_homes.json
-        pc.json pc_alarm.json pc_down.json pc_fail.json refresh_defer.json refresh_pending.json refreshing.json role_answer.json slack_bridge_watch.json sos_starts.json
-        tool_update.json tool_update_installs.json codex_role.json watchdog_self_restart.json mem_restarts.json placement.json temp_overrides.json push_no_tool.json push_has_tool.json codex.json agy.json agy_login.json installed_plugins.json .claude.json .credentials.json""",
-    "the backup of this machine: its own login, archive list and file counts": "backup_drive.json drive_token.json",
-    "a cache, or written new at every pass or reload": """actions_health.json ci_signals.json cloud.json conflict_skips.json console_fresh.json desks.json due_skip.json fable_guard_cache.json
-        filler_facts.json gh_budget.json gh_cache.json gh_cache_error.json gh_closed.json guess_files_would.json held_prs.json journal_view.json mergegap_prs.json mergegap_why.json
-        owner_q_comments.json owner_task_looks.json pr_conflicts.json pr_numbers.json questions.json show_sessions.json state_packet.json stuck_lanes.json tree_state.json unread_picks.json usage_by_entity.json
-        windows.json working.json card.json board.json meta.json area_done.json queue.json todos.json mod.json inspector_mod.json lanes.json main_ci.json pass.json pass_holds.json pass_start.json""",
-    "history and logs, no guard reads them": """churn.jsonl control_usage.jsonl disk_stops.jsonl doublework.jsonl headless_starts.jsonl idle_lanes.jsonl loop_gate_log.jsonl metrics.jsonl
-        pc_mem.jsonl prestart_rules_log.jsonl refreshes.jsonl script_gate.jsonl silence.jsonl skill_usage.jsonl slack_delivery.jsonl sos_ticks.jsonl spam_dropped.jsonl
-        status_comment_log.jsonl unblock_priority.jsonl usage_headless.jsonl usage_sessions.jsonl wording_gate.jsonl events.jsonl result.json""",
-    "the factory journal stays with its machine, its marks too": "items.json journal_merges.json journal_state.json newest.json trim.json",
-    "play data or its jobs: they have their own user on a server (data_user.py)": """conclusions.json coverage.json ev_cache.json game_canary_day.json game_health_weekly.json game_retro.json
-        page.json presence.json rollup.jsonl sessions.jsonl state.json tick.json trial_conclusions.json""",
-    "keys and the owner's switches in the private folder: put there by him": "console.json console_key_store.json vapid_backup.json answerer_profile.json relay_owner_order_pending.json relay_owner_order_verified.json",
-    "the owner scripts' and one-time tools' records and backups": """3381.json 5699_undo.json 3319_signin_after_update.json 3732_console_login.json counts.json factory-codex-setup.json factory-agy-setup.json firebase.json gate_refused.json
-        gate_refused_hash.json manifest.json map.json names.json note.json owner_run_alarm.json owner_run_state.json privacy_cleanup_plan.json rename_backup.json state-before.json undone.json wait.json""",
-    "not state: a file of the repo, of Claude Code or agy, or a name in a text": """.meta.json config.json cases.json reviewer_eval_cases.json bench_issues.json d1_budget.json owner_apply_allow.json owner_notice_seed.json owner_todo_seed.json parent_actions.json
-        registry.json settings.json settings.local.json slack_allow.json step_budget.json task_watch.json tiers.json trials.json universe.json""",
+# why a state file stays on its machine
+MACHINE = "this machine's own: its checkout, disk, load, processes, terminals, sessions, logins and installed tools"
+BACKUP = "the backup of this machine: its own login, archive list and file counts"
+CACHE = "a cache, or written new at every pass or reload"
+HISTORY = "history and logs, no guard reads them"
+JOURNAL = "the factory journal stays with its machine, its marks too"
+PLAY = "play data or its jobs: they have their own user on a server (data_user.py)"
+OWNER_KEYS = "keys and the owner's switches in the private folder: put there by him"
+OWNER_SCRIPTS = "the owner scripts' and one-time tools' records and backups"
+NOT_STATE = "not state: a file of the repo, of Claude Code or agy, or a name in a text"
+STAYS = {      # one file per line, sorted: the merge step keeps both sides' added lines (mechsync.LIST_FILES, #5931)
+    # sorted-list: start
+    ".claude.json": MACHINE,
+    ".credentials.json": MACHINE,
+    ".factory-hook.jsonl": NOT_STATE,
+    ".meta.json": NOT_STATE,
+    "3319_signin_after_update.json": OWNER_SCRIPTS,
+    "3381.json": OWNER_SCRIPTS,
+    "3732_console_login.json": OWNER_SCRIPTS,
+    "5699_undo.json": OWNER_SCRIPTS,
+    "actions_health.json": CACHE,
+    "agy.json": MACHINE,
+    "agy_login.json": MACHINE,
+    "agy_proof.json": MACHINE,
+    "alive.json": MACHINE,
+    "answerer_profile.json": OWNER_KEYS,
+    "area_done.json": CACHE,
+    "away_care.json": MACHINE,
+    "backup_drive.json": BACKUP,
+    "beatcheck.json": MACHINE,
+    "bench_issues.json": NOT_STATE,
+    "board.json": CACHE,
+    "card.json": CACHE,
+    "cases.json": NOT_STATE,
+    "churn.jsonl": HISTORY,
+    "ci_signals.json": CACHE,
+    "cloud.json": CACHE,
+    "codex.json": MACHINE,
+    "codex_role.json": MACHINE,
+    "conclusions.json": PLAY,
+    "config.json": NOT_STATE,
+    "conflict_skips.json": CACHE,
+    "console.json": OWNER_KEYS,
+    "console_fresh.json": CACHE,
+    "console_key_store.json": OWNER_KEYS,
+    "control_health.json": MACHINE,
+    "control_sessions.json": MACHINE,
+    "control_state.json": MACHINE,
+    "control_usage.jsonl": HISTORY,
+    "counts.json": OWNER_SCRIPTS,
+    "coverage.json": PLAY,
+    "d1_budget.json": NOT_STATE,
+    "desks.json": CACHE,
+    "disk.json": MACHINE,
+    "disk_check.json": MACHINE,
+    "disk_stops.jsonl": HISTORY,
+    "doublework.jsonl": HISTORY,
+    "drive_token.json": BACKUP,
+    "due_skip.json": CACHE,
+    "ev_cache.json": PLAY,
+    "events.jsonl": HISTORY,
+    "fable_guard_cache.json": CACHE,
+    "factory-agy-setup.json": OWNER_SCRIPTS,
+    "factory-codex-setup.json": OWNER_SCRIPTS,
+    "filler_facts.json": CACHE,
+    "firebase.json": OWNER_SCRIPTS,
+    "freeze.json": MACHINE,
+    "freeze.recovered.json": MACHINE,
+    "game_canary_day.json": PLAY,
+    "game_health_weekly.json": PLAY,
+    "game_retro.json": PLAY,
+    "gate_refused.json": OWNER_SCRIPTS,
+    "gate_refused_hash.json": OWNER_SCRIPTS,
+    "gh_app_token.json": MACHINE,
+    "gh_budget.json": CACHE,
+    "gh_cache.json": CACHE,
+    "gh_cache_error.json": CACHE,
+    "gh_closed.json": CACHE,
+    "gitid_alarm.json": MACHINE,
+    "guess_files_would.json": CACHE,
+    "handoff.json": MACHINE,
+    "harden_watch.json": MACHINE,
+    "headless_starts.jsonl": HISTORY,
+    "held_prs.json": CACHE,
+    "hooks.json": NOT_STATE,
+    "idle_lanes.jsonl": HISTORY,
+    "inspector_mod.json": CACHE,
+    "installed_plugins.json": MACHINE,
+    "items.json": JOURNAL,
+    "journal_merges.json": JOURNAL,
+    "journal_state.json": JOURNAL,
+    "journal_view.json": CACHE,
+    "lanes.json": CACHE,
+    "login_days.json": MACHINE,
+    "login_revoked.json": MACHINE,
+    "loop_gate_log.jsonl": HISTORY,
+    "main_ci.json": CACHE,
+    "mainsync.json": MACHINE,
+    "manifest.json": OWNER_SCRIPTS,
+    "map.json": OWNER_SCRIPTS,
+    "mem_restarts.json": MACHINE,
+    "mergegap_prs.json": CACHE,
+    "mergegap_why.json": CACHE,
+    "meta.json": CACHE,
+    "metrics.jsonl": HISTORY,
+    "mod.json": CACHE,
+    "moved_away.json": MACHINE,
+    "names.json": OWNER_SCRIPTS,
+    "newest.json": JOURNAL,
+    "note.json": OWNER_SCRIPTS,
+    "orphans_seen.json": MACHINE,
+    "owner_apply_allow.json": NOT_STATE,
+    "owner_notice_seed.json": NOT_STATE,
+    "owner_q_comments.json": CACHE,
+    "owner_run_alarm.json": OWNER_SCRIPTS,
+    "owner_run_state.json": OWNER_SCRIPTS,
+    "owner_task_homes.json": MACHINE,
+    "owner_task_idle.json": MACHINE,
+    "owner_task_looks.json": CACHE,
+    "owner_task_orphans.json": MACHINE,
+    "owner_todo_seed.json": NOT_STATE,
+    "page.json": PLAY,
+    "parent_actions.json": NOT_STATE,
+    "pass.json": CACHE,
+    "pass_holds.json": CACHE,
+    "pass_start.json": CACHE,
+    "pc.json": MACHINE,
+    "pc_alarm.json": MACHINE,
+    "pc_down.json": MACHINE,
+    "pc_fail.json": MACHINE,
+    "pc_mem.jsonl": HISTORY,
+    "placement.json": MACHINE,
+    "pr_conflicts.json": CACHE,
+    "pr_numbers.json": CACHE,
+    "presence.json": PLAY,
+    "prestart_rules_log.jsonl": HISTORY,
+    "privacy_cleanup_plan.json": OWNER_SCRIPTS,
+    "push_no_tool.json": MACHINE,
+    "push_state.json": MACHINE,
+    "questions.json": CACHE,
+    "queue.json": CACHE,
+    "refresh_defer.json": MACHINE,
+    "refresh_pending.json": MACHINE,
+    "refreshes.jsonl": HISTORY,
+    "refreshing.json": MACHINE,
+    "registry.json": NOT_STATE,
+    "relay_owner_order_pending.json": OWNER_KEYS,
+    "relay_owner_order_verified.json": OWNER_KEYS,
+    "rename_backup.json": OWNER_SCRIPTS,
+    "result.json": HISTORY,
+    "reviewer_eval_cases.json": NOT_STATE,
+    "role_answer.json": MACHINE,
+    "rollup.jsonl": PLAY,
+    "script_gate.jsonl": HISTORY,
+    "selfcheck.json": MACHINE,
+    "sessions.jsonl": PLAY,
+    "settings.json": NOT_STATE,
+    "settings.local.json": NOT_STATE,
+    "show_sessions.json": CACHE,
+    "silence.jsonl": HISTORY,
+    "skill_usage.jsonl": HISTORY,
+    "slack_allow.json": NOT_STATE,
+    "slack_bridge_watch.json": MACHINE,
+    "slack_delivery.jsonl": HISTORY,
+    "sos_starts.json": MACHINE,
+    "sos_ticks.jsonl": HISTORY,
+    "spam_dropped.jsonl": HISTORY,
+    "state-before.json": OWNER_SCRIPTS,
+    "state.json": PLAY,
+    "state_packet.json": CACHE,
+    "status_comment_log.jsonl": HISTORY,
+    "step_budget.json": NOT_STATE,
+    "stuck_lanes.json": CACHE,
+    "task_watch.json": NOT_STATE,
+    "temp_overrides.json": MACHINE,
+    "tick.json": PLAY,
+    "tiers.json": NOT_STATE,
+    "todos.json": CACHE,
+    "tool_update.json": MACHINE,
+    "tool_update_installs.json": MACHINE,
+    "tree_state.json": CACHE,
+    "trial_conclusions.json": PLAY,
+    "trials.json": NOT_STATE,
+    "trim.json": JOURNAL,
+    "unblock_priority.jsonl": HISTORY,
+    "undone.json": OWNER_SCRIPTS,
+    "universe.json": NOT_STATE,
+    "unread_picks.json": CACHE,
+    "usage_by_entity.json": CACHE,
+    "usage_headless.jsonl": HISTORY,
+    "usage_sessions.jsonl": HISTORY,
+    "vapid_backup.json": OWNER_KEYS,
+    "wait.json": OWNER_SCRIPTS,
+    "watchdog_self_restart.json": MACHINE,
+    "windows.json": CACHE,
+    "wording_gate.jsonl": HISTORY,
+    "working.json": CACHE,
+    # sorted-list: end
 }
 import fnmatch, re
 def state_names():
@@ -477,7 +685,7 @@ def state_names():
     return out
 goes_along = [k.rsplit("/", 1)[-1] for k in (*S.ALLOW, *S.PRIVATE_HOME, *S.OWNER_WORD) if not k.endswith(("/*.jsonl", "/[0-9]*.json"))] + "actions.jsonl dot_ops.jsonl dot_do.jsonl task_requests.jsonl".split()      # audit/
 def copied(n): return any(fnmatch.fnmatchcase(n, g) for g in goes_along)
-stays_here = {n for names in STAYS.values() for n in names.split()}; found = state_names()
+stays_here = set(STAYS); found = state_names()
 lost = [f"{n} ({w})" for n, w in sorted(found.items()) if not copied(n) and n not in stays_here]
 assert not lost, f"put each on the copy list of tools/move/switch.py, or in STAYS here with the reason: {lost}"
 both = [n for n in stays_here if copied(n)]; assert not both, f"on both lists: {both}"
