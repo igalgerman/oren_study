@@ -141,12 +141,14 @@ G(dev, "add", "-A"); G(dev, "commit", "-qm", "lane"); G(dev, "push", "-q", "orig
 G(dev, "checkout", "-q", "main"); (dev / "oren2" / "talents.js").write_text("t2 main\n")
 G(dev, "commit", "-qam", "main moves talents.js"); G(dev, "push", "-q", "origin", "main")
 G(dev, "checkout", "-q", "lane/77")
-saved_run = r.run
+saved_run = r.run; lane_head = G(dev, "rev-parse", "HEAD")
 r.run = lambda cmd, cwd=None, **k: (lambda p: (p.returncode, p.stdout + p.stderr))(subprocess.run(cmd, cwd=cwd, capture_output=True, text=True))
 try: rc, msg, sha = r.update_lane(str(dev), "lane/77", None)
 finally: r.run = saved_run
 assert rc == 0, msg
 assert sha == G(dev, "rev-parse", "origin/lane/77"), "the merge + rebuild were pushed"
+import script_heads
+assert script_heads.links(r.RUNS)[sha]["old"] == lane_head and script_heads.links(r.RUNS)[sha]["how"] == "main", "#5719: the head a script pushed is recorded"
 pushed = G(dev, "show", "origin/lane/77:oren2/index.html")
 assert pushed == "<html>t2 main\na2 lane", pushed                       # rebuilt: main's talents.js + the lane's arcade.js
 assert G(dev, "show", "origin/lane/77:oren2/cf/public/index.html") == "site " + pushed
