@@ -63,7 +63,7 @@ if "exec" in a:
     for rel in mode.get("closed", []): os.chmod(rel, 0o600)
     for rel in mode.get("gone", []): os.unlink(rel)
     tokens(14.0)
-    for e in ({"type": "thread.started", "thread_id": "abc-123"}, {"type": "item.completed", "item": {"type": "agent_message", "text": mode.get("say", "RESULT: DONE")}}, {"type": mode.get("end", "turn.completed")}): print(json.dumps(e))
+    for e in ({"type": "thread.started", "thread_id": "abc-123"}, {"type": "item.completed", "item": {"type": "agent_message", "text": mode.get("say", mode.get("final", "RESULT: DONE"))}}, {"type": mode.get("end", "turn.completed")}): print(json.dumps(e))
     sys.exit(mode.get("rc", 0))
 sys.exit(2)
 ''')
@@ -218,6 +218,7 @@ class Env(T.Env):
     def points(self, pr): return "fix this"
     def tester_points(self, n): return ""
     def mergeable(self, pr): return "MERGEABLE"
+    def ci_going(self, n, pr): return False
     def sh(self, cmd, cwd=None):
         if cmd[0] == "gh":
             if cmd[1:3] == ["issue", "view"]: return 0, json.dumps({"title": "Tidy a.txt", "state": "OPEN", "labels": []})

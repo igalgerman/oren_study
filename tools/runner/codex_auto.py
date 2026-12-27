@@ -2,6 +2,7 @@
 """#4156 A Codex PR is fixed by itself, as a Claude PR is: a review FIX, a failed check, a failed tester run or a conflict starts `codex_task fix`
 (same model and effort as the approved run), within the plan limits of #4152 (codex_task refuses at 80%), at most FIX_ROUNDS rounds (the runner's number).
 Only an approved task (the owner's words of its first `run`) is ever touched; nothing here starts a new task. docs/agents/codex.md.
+#6272: a fix run that started and pushed nothing is no round, and Codex starts no other one on that task: provider_run.to_claude hands the PR to a Claude lane.
   tick(env, run_fix)  one pass over the approved tasks; run_fix(n, model, effort) -> exit code of codex_task fix. Pure decisions in why_fix / next_step."""
 import json, os, sys, time
 from pathlib import Path
@@ -39,18 +40,27 @@ def tester_due(info, step, level, marked):
 
 HELD = 75      # run_test: no tester may start now (#6245): the PR waits, nothing failed
 
-def tick(env, run_fix, limit, info_of, step_of, comment, run_test=None, level_of=None, park=None, now=time.time):
+def tick(env, run_fix, limit, info_of, step_of, comment, run_test=None, level_of=None, park=None, now=time.time, handoff=None, alive=None, ci_going=None):
     """One pass. info_of(n) -> the open PR's resume info or None; step_of(info) -> its resume step; comment(n, text) posts the fixed words.
     #4181: run_test(n, pr, level) -> exit code starts the tester session of a game PR (as a runner lane does for a Claude PR); level_of(info) -> T0..T3 (the one level rule, tester.effective_level).
+    #6272: handoff(n) -> True once the PR is Claude's; alive(pid) says whether a marked fix run still lives; ci_going(n, pr) holds a fix from a failed check.
     #4183: park(n) labels the issue blocked + needs-orchestrator at the stop (as Claude's flow); now() is the clock of the refused-fix wait.
     -> [(n, what)] of what happened, for the log."""
     import codex_task as T
     out = []
+    if alive is None: from runner import pid_alive as alive
+    def give(n):
+        if handoff and handoff(n): T.note_handed(env, n); out.append((n, "the fix run pushed nothing: Claude takes over the PR"))
+        else: T.end_fix_mark(env, n)      # not handed yet: the run is over, the next pass tries again
     for f in sorted(Path(env.runs).glob("approved-*.json")):
         try: n = int(f.stem.split("-", 1)[1])
         except ValueError: continue
+        if T.handed(env, n): continue      # #6272: a lane's now: no Codex fix, no tester from here
         a = T.approval(env, n)
         info = info_of(n)
+        if info and (mark := T.fix_mark(env, n)):
+            if now() - mark.get("at", 0) > LOCK_S or not alive(mark.get("pid")): give(n)      # else: that run is going
+            continue
         if run_test and level_of and info:
             level = level_of(info)
             if tester_due(info, step_of(info), level, tested_file(env, n, info.get("sha")).exists()):
@@ -58,14 +68,17 @@ def tick(env, run_fix, limit, info_of, step_of, comment, run_test=None, level_of
                 if rc == 0: tested_file(env, n, info["sha"]).write_text(json.dumps({"issue": n, "pr": info.get("pr"), "level": level, "at": time.time()}), encoding="utf-8")      # once per head; a failed start is tried again next pass
                 out.append((n, f"tester {level} for PR #{info.get('pr')}: " + ("started" if rc == 0 else "waits (#6245)" if rc == HELD else f"start failed ({rc})")))
         if not info or not a.get("model") or not a.get("effort"): continue      # no open ready PR, or approved before the model was recorded: by hand
-        act = next_step(why_fix(step_of(info), info.get("ci_red")), T.rounds(env, n), limit)
+        reason = why_fix(step_of(info), info.get("ci_red"))
+        act = next_step(reason, T.rounds(env, n), limit)
         if act == "fix":
+            if reason != "conflict" and ci_going and ci_going(n, info.get("pr")): continue      # #6272: nothing to read yet: no round, no wait
             try: rec = json.loads(waitfile(env, n).read_text(encoding="utf-8"))
             except (OSError, ValueError): rec = None
             if refuse_wait(rec, info.get("sha"), now(), REFUSE_WAIT_S): continue
             before = T.rounds(env, n)
             rc = run_fix(n, a['model'], a['effort'])
-            if rc != 0 and T.rounds(env, n) == before:      # refused before it started: no round, so wait instead of retrying every pass
+            if (mark := T.fix_mark(env, n)) and mark.get("pid") == os.getpid(): give(n)      # #6272: it started and pushed nothing
+            elif rc != 0 and T.rounds(env, n) == before:      # refused before it started: no round, so wait instead of retrying every pass
                 waitfile(env, n).write_text(json.dumps({"issue": n, "sha": info.get("sha"), "at": now()}), encoding="utf-8")
                 out.append((n, f"fix refused before it started ({rc}); waits {REFUSE_WAIT_S // 60} min or a new head"))
             else:
@@ -114,7 +127,8 @@ def one_pass():
             s = R.remote.start(n, tester.prompt(n, pr, level, tester.preview_url(pr)) + R.TOKEN_NOTE, R.CFG.get("main_checkout", "."), name=tester.session_name(n), model=R.tester_model(level), effort=R.floors("tester", "sonnet")[1])
             if s.get("ok"): R.gh("issue", "comment", str(n), "--body", f"Runner: tester started ({level}, PR #{pr}): {s.get('url', '?')}")
             return 0 if s.get("ok") else 1
-        for n, what in tick(env, run_fix, R.FIX_ROUNDS, R.resume_lookup, lambda i: R.resume_of(i)[0], comment, run_test, level_of, park): env.say(f"Codex #{n}: {what}")
+        for n, what in tick(env, run_fix, R.FIX_ROUNDS, R.resume_lookup, lambda i: R.resume_of(i)[0], comment, run_test, level_of, park,
+                            handoff=lambda n: provider_run.to_claude(R, n), alive=R.pid_alive, ci_going=lambda n, pr: env.ci_going(n, pr)): env.say(f"Codex #{n}: {what}")
     finally: (Path(env.runs) / "auto.lock").unlink(missing_ok=True)
 
 if __name__ == "__main__" and sys.argv[1:] == ["pass"]: one_pass()
