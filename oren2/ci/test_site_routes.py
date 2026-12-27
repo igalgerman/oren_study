@@ -2,6 +2,7 @@
 #  - every voice route except the game's own (version, clip, clip list, play counts) answers 401 without the key and changes nothing;
 #  - the parent key (header, or a page opened with ?key=) and the short-lived key of the deploy's voice tools open them;
 #  - limits: new clips a day for callers without the key, the Gemini model list, test saves, pairing tries, push addresses, the restore stamp.
+# (noindex and robots.txt: static files of the site, checked in oren2/tests/worker.test.js)
 # Needs node 22; skipped without. Run: python3 oren2/ci/test_site_routes.py
 import json, os, pathlib, re, shutil, subprocess, sys, tempfile
 G = pathlib.Path(__file__).resolve().parents[1]
@@ -138,8 +139,6 @@ ok('an honest device can still save', (await put(FAM, { v: 4, gems: 3, ft: { gem
   for (const e of [good.endpoint, 'https://updates.push.services.mozilla.com/wpush/v2/abc', 'https://web.push.apple.com/abcdef', 'https://wns2-par02p.notify.windows.com/w/?token=abc']) ok('address accepted: ' + e, (await pp({ endpoint: e })).status === 200);
   db.prepare("INSERT INTO meta(k,v) VALUES('fam_enforce','1')").run(); ok('with connected devices only: refused without one', (await pp({ i: 'a', x: 'b' }, 'ask')).status === 401); db.prepare("DELETE FROM meta WHERE k='fam_enforce'").run(); }
 
-// 10. search engines
-{ const h = await f('/'), t = await h.text(), r = await (await f('/robots.txt')).text(); ok('the page says noindex (header and meta)', /noindex/.test(h.headers.get('x-robots-tag') || '') && /<meta name="robots" content="noindex,nofollow">/.test(t.slice(0, 2000))); ok('robots.txt', /User-agent: \*\nDisallow: \/\n/.test(r), r); }
 console.log(bad ? 'RESULT ' + bad + ' failed' : 'RESULT ok'); process.exit(bad ? 1 : 0);
 """
 tmp = pathlib.Path(tempfile.mkdtemp(prefix="site-routes-"))
@@ -151,4 +150,4 @@ try:
     assert r.returncode == 0 and r.stdout.strip().endswith("RESULT ok"), (r.stdout + r.stderr)[-6000:]
 finally:
     shutil.rmtree(tmp, ignore_errors=True)
-print(f"ok: {len(routes)} voice routes checked, the key, the limits, test saves, pairing, notifications, noindex")
+print(f"ok: {len(routes)} voice routes checked, the key, the limits, test saves, pairing, notifications")
