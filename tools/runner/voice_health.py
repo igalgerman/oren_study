@@ -4,8 +4,11 @@ from pathlib import Path
 import time
 import urllib.request
 
+import atomic_io as AW
+
 URL = "https://oren-game.pages.dev/api/tts/health"
 FILE = "voice_health.json"
+UA = "factory-voice-health"  # Cloudflare answers the default Python-urllib User-Agent with 403
 POLL_S = 600
 DAY_S = 86400
 FIELDS = ("missing", "unchecked", "bad", "waiting", "uncheckedSince", "waitingSince")
@@ -35,7 +38,7 @@ def latest(path, now=None):
 
 def fetch_report():
     try:
-        with urllib.request.urlopen(URL, timeout=5) as response:
+        with urllib.request.urlopen(urllib.request.Request(URL, headers={"user-agent": UA}), timeout=5) as response:
             return json.loads(response.read(4096))
     except (OSError, ValueError):
         return None
@@ -63,6 +66,4 @@ def tick(path, alarm, *, now=None, fetch=fetch_report):
                     alarm("VOICE-HEALTH", key, f"The oldest of {report[key]} items is over {days} days old "
                           f"({label}). Orchestrator, {action}.", every=0)
         state["overdue"] = overdue
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state), encoding="utf-8")
-    tmp.replace(path)
+    AW.write_text(path, json.dumps(state))

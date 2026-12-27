@@ -316,6 +316,7 @@ function voiceHealth() {
   const now = Math.floor(Date.now() / 1000), prev = S.healthSince || {};
   const unchecked = Object.create(null), waiting = Object.create(null);
   let bad = 0, missing = 0;
+  const made = PREGEN.done;   // no pregen state (voice-local run): what was recorded is unknown here
   for (const x of SAID) {
     const k = id(x), o = S.items[k] || {}, local = (S.local || {})[k]?.st;
     const failed = o.st === 'bad' || local === 'bad' || local === 'wait';
@@ -323,11 +324,9 @@ function voiceHealth() {
     const verified = heard && !(o.st === 'fix' && !o.at && local !== 'fix' && local !== 'ok');
     if (failed) bad++;
     // A successful listen or repair can discover audio after pregen saved its snapshot.
-    if (!(PREGEN.done || {})[pregenKey(x)] && !heard) missing++;
-    else if (!verified) {
-      const ageKey = healthKey(k);
-      unchecked[ageKey] = prev.unchecked?.[ageKey] ?? now;
-    }
+    const ageKey = healthKey(k), since = prev.unchecked?.[ageKey];
+    if (made && !made[pregenKey(x)] && !heard) missing++;
+    else if (!verified && (made || heard || since !== undefined)) unchecked[ageKey] = since ?? now;
   }
   for (const q of S.queue) {
     if (q.id in votesForHealth || q.id in S.applied) continue;
@@ -335,6 +334,7 @@ function voiceHealth() {
     waiting[k] = prev.waiting?.[k] ?? now;
   }
   S.healthSince = { unchecked, waiting };
+  if (made) S.healthMissing = missing; else missing = S.healthMissing || 0;
   const summary = { missing, bad };
   for (const [name, entries] of Object.entries(S.healthSince)) {
     const times = Object.values(entries);

@@ -4,6 +4,8 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+os.environ["OREN_TEST"] = "1"
 import voice_health as V
 
 day = 86400
@@ -35,8 +37,12 @@ report.update(waiting=1, waitingSince=now - 7 * day)
 tick(now + 5 * V.POLL_S)
 assert len(calls) == 3 and calls[-1][1] == "waiting"
 
+# Cloudflare answers the default urllib User-Agent with 403.
+with patch.object(V.urllib.request, "urlopen", side_effect=OSError) as opened:
+    assert V.fetch_report() is None
+assert opened.call_args[0][0].get_header("User-agent") == V.UA
+
 # The night report uses the checker result even if the earlier pregen status said zero.
-os.environ.update(OREN_TEST="1", RUNNER_RUNS=str(path.parent))
 import dashboard
 import nightly
 

@@ -81,3 +81,10 @@ run("voicecheck.js", "--pages")
 again = json.loads(snapshot.read_text())
 assert again["uncheckedSince"] == health["uncheckedSince"] - 86400
 assert again["waitingSince"] == health["waitingSince"] - 86400
+
+# A run without pregen state (voice-local) keeps the missing count and the ages.
+(pregen / "state.json").unlink()
+run("voicecheck.js", "--pages")
+local = json.loads(snapshot.read_text())
+for key in ("missing", "unchecked", "uncheckedSince"):
+    assert local[key] == again[key], (key, local, again)

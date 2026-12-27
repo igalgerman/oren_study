@@ -102,6 +102,9 @@ def _site_grades():      # #6188
     assert P.live_grades(c, RUNS)["sol.low"]["grade"] == 87.0 and P.measured(c, RUNS, NOW)["guess"] == {"sol.low": 3} and m("site_grades").undo(c, RUNS)
 def _record(): _sub("record.json", "1"); assert m("providers").record(1, RUNS)["implementer"]["model"] == "sol"
 def _waitcp(): _sub("wait_checkpoint.json", "1"); assert m("waitcp")._take(1, RUNS)
+def _voice_health():
+    V = m("voice_health"); assert V.latest(RUNS / V.FILE, NOW)["bad"] == 1
+    V.tick(RUNS / V.FILE, lambda *a, **k: None, now=NOW + V.POLL_S, fetch=lambda: None)
 def _ctl_sessions(): m("recover").record_session(RUNS, "orchestrator", "s2", "/x"); m("usage_entities").control_session_map(RUNS)
 def _usage_mon(name): return lambda: m("usage_monitor")._read(name, {})
 def _pc_tick(): m("pcload").tick([], lambda *a: None, lambda *a: None, now=NOW, sample={"cpu": 1, "ram_free": 5, "procs": []}, runs=RUNS, st={})
@@ -384,6 +387,7 @@ STATE_FILES = {
     "usage_roles.json": call("usage_roles", "load", RUNS),
     "use_it_owner.json": lambda: m("use_it").owner_route(RUNS, NOW),
     "value_gate.json": lambda: m("value_gate").weekly_line(1797000200.0, RUNS),      # #5716
+    "voice_health.json": _voice_health,                                      # #5768
     "wait_checkpoint.json": _waitcp,
     "watchdog_self_restart.json": _self_restart,
     "week_fill.json": lambda: m("week_fill").load(RUNS),          # #3121
