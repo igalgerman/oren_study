@@ -86,7 +86,12 @@ assert JV.build(TMP, NOW, model(), NOW, {"retro_hour": 0})["forecast"]["windows"
 s = JV.build(TMP, NOW, model(), None, {})
 assert s["forecast"]["state"] == "unknown", "a model with no build time is unknown"
 s = JV.build(TMP, NOW, model(), NOW - 7200, {})
-assert s["forecast"]["state"] == "stale", "a model built over 30 min ago is stale (the ETA is shown with its age, flagged)"
+assert s["forecast"]["state"] == "stale", "a model built over 90 min ago is stale (the ETA is shown with its age, flagged)"
+# #5696 the model is built once an hour: 'stale' starts later than that, else every forecast would be stale for half of each hour
+aged = lambda m: JV.build(TMP, NOW, model(), NOW - m * 60, {})["forecast"]["state"]
+assert (aged(70), aged(100)) == ("ok", "stale"), (aged(70), aged(100))
+import console_now as CN
+assert JV.FORECAST_STALE_S == 90 * 60 > CN.BUILD_EVERY_S
 
 # ---- 3a. the console takes whole seconds: runner.override_make stores a FLOAT until (time.time() + 3 h), an empty plan reason is never sent
 w = JV.build(TMP, NOW, model(), NOW, {"override": {"mode": "fast", "set": NOW, "until": NOW + 10800.5}})["forecast"]["windows"]

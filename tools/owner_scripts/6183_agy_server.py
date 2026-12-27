@@ -4,12 +4,14 @@ Run it as root, from the PC (PowerShell):  ssh -t root@factory python3 -B ~facto
 It makes: the user `agy` (closed home, in no shared or admin group), the program in /opt/agy/<version> (the maker's release, checksum checked), the sudo
 rule factory -> agy, and AI credit overages off. Then it shows one address: open it in your browser, sign in with the Google account of the plan
 and paste the code here. agy.json goes into the factory user's private data folder only after the launcher's `check` says PASS.
+#6184 Last it writes agy's rules, its hook and its settings and locks them: they and the folders around them belong to root, so the agy user cannot change them
+(tools/runner/agy_safety.py; the files that were there are kept as <name>.before-lock).
 No task runs on agy because of this: [providers.agy] stays off. It stores no password. A second run does only what is missing (a lost login too).
 Test with fakes: tools/test_owner_script_6183.py
   --check   dry run: changes nothing, prints what a run would do and, once set up, whether the login is good and AI credit overages are off
-  --undo    logs agy out, takes back the sudo rule and the settings; the user and the program stay
+  --undo    logs agy out, takes back the lock, the sudo rule and the settings; the user and the program stay
 Any other flag stops with exit code 2 before any change."""
-import argparse, json, os, subprocess, sys, urllib.request
+import argparse, json, os, stat, subprocess, sys, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -21,6 +23,17 @@ SUDOERS = "etc/sudoers.d/factory-agy"
 RULE = f"{FACTORY} ALL=({AGY}) NOPASSWD: ALL\n"
 STATE = "etc/factory-agy-setup.json"
 ONE = f"ssh -t root@factory python3 -B ~factory/factory/a/tools/owner_scripts/{Path(__file__).name}"
+
+PROFILE_PATH = "etc/apparmor.d/factory-agy"
+PROFILE_BACKUP = "etc/factory-agy.apparmor.before"
+PROFILE = """abi <abi/4.0>,
+include <tunables/global>
+
+profile factory-agy /opt/agy/*/agy flags=(unconfined) {
+  userns,
+  include if exists <local/factory-agy>
+}
+"""
 
 class Failed(Exception): pass
 
@@ -48,9 +61,11 @@ class Setup:
 
     def say(self, what): self.changed += 1; print(("WOULD " if self.check else "CHANGED ") + what, flush=True)
 
-    def note(self, key):
-        f = self.path(STATE); f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps({**self.state(), key: True}, indent=1), encoding="utf-8"); os.chmod(f, 0o644)      # the factory user reads "done" (owner_todo)
+    def note(self, key, value=True):
+        """value None = the key goes."""
+        f = self.path(STATE); f.parent.mkdir(parents=True, exist_ok=True); part = f.with_name(f.name + ".part")
+        part.write_text(json.dumps({k: v for k, v in {**self.state(), key: value}.items() if v is not None}, indent=1), encoding="utf-8"); os.chmod(part, 0o644)      # the factory user reads "done" (owner_todo)
+        os.replace(part, f)
 
     def state(self):
         try: return json.loads(self.path(STATE).read_text(encoding="utf-8"))
@@ -139,8 +154,114 @@ class Setup:
         if not have: os.replace(use, real)
         self.note("settings")
 
+    def owned(self, who, p):
+        """root changes the owner of the thing itself, never of what a link points to; after that only root can swap it."""
+        self.ok("chown", "-h", who, p)
+        if p.is_symlink(): raise Failed(f"{p} is a link: nothing is written through it. Look at it first")
+
+    def is_locked(self, home):
+        import agy_safety as G
+        def same(p, text):
+            try: return not p.is_symlink() and p.read_text(encoding="utf-8") == text
+            except (OSError, ValueError): return False
+        return all(same(home / p, t) for p, t in G.files(str(self.home(AGY)), str(Path(self.exe).parents[1])).items()) and all((home / d).stat().st_mode & stat.S_ISVTX for d in G.DIRS)
+
+    def lock_files(self, home):
+        """#6184 outermost folder first: root's, with the sticky bit, so the agy user can add files (its login, its log) but not replace or move root's.
+        Before the first change `locking` notes which of the files were there, so a run stopped anywhere in here can be taken back."""
+        import agy_safety as G
+        if self.state().get("locking") is None: self.note("locking", [p for p in G.files("", "") if os.path.lexists(home / p)])
+        had = self.state()["locking"]
+        for d in (home / x for x in G.DIRS):
+            if not d.exists() and not d.is_symlink(): d.mkdir()
+            self.owned(f"root:{AGY}", d); os.chmod(d, 0o1770)
+        for p, text in G.files(str(self.home(AGY)), str(Path(self.exe).parents[1])).items():
+            f = home / p; keep, part = f.with_name(f.name + ".before-lock"), f.with_name(f.name + ".part")
+            if p in had and os.path.lexists(f) and not os.path.lexists(keep): os.replace(f, keep)      # the agy user's own, not an older lock's
+            part.unlink(missing_ok=True)
+            with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640), "w", encoding="utf-8") as h: h.write(text)
+            self.owned(f"root:{AGY}", part); os.chmod(part, 0o640); os.replace(part, f)
+
+    def unlock_files(self, home):
+        """Also after a lock that stopped halfway. First root takes each folder (never through a link), so nothing is swapped while the files are put back."""
+        import agy_safety as G
+        had, mine = self.state().get("locking") or [], []
+        for d in G.DIRS:
+            q = home / d
+            if (d and q.parent not in mine) or not os.path.lexists(q): continue
+            self.ok("chown", "-h", f"root:{AGY}", q)
+            if q.is_symlink(): self.ok("chown", "-h", f"{AGY}:{AGY}", q); continue
+            if q.is_dir(): os.chmod(q, 0o1770); mine.append(q)
+        for p in G.files("", ""):
+            f = home / p
+            if f.parent not in mine: continue
+            keep = f.with_name(f.name + ".before-lock"); f.with_name(f.name + ".part").unlink(missing_ok=True)
+            if os.path.lexists(keep): self.ok("chown", "-h", f"{AGY}:{AGY}", keep); os.replace(keep, f)
+            elif p not in had: f.unlink(missing_ok=True)      # in `had` with nothing kept = the lock did not reach it: it is still the agy user's own
+        for q in reversed(mine): os.chmod(q, 0o750); self.ok("chown", "-h", f"{AGY}:{AGY}", q)
+        self.note("locked", None); self.note("locking", None)
+
+    def lock(self):
+        home = self.home(AGY) and self.path(self.home(AGY))
+        if self.state().get("locked") and self.is_locked(home): return
+        self.say("agy's rules, hook and settings, locked: they belong to root, the agy user cannot change them")
+        if self.check: return
+        self.lock_files(home)
+        rc, out = self.launcher("check", self.settings_file())
+        if rc != 0: self.unlock_files(home); raise Failed("agy does not work with the locked files, so they are taken back: " + out.strip())
+        self.note("locked")
+
+    def apparmor(self):
+        profile, backup = self.path(PROFILE_PATH), self.path(PROFILE_BACKUP)
+        if not profile.parent.is_dir():
+            return
+        if profile.is_symlink() or backup.is_symlink():
+            raise Failed("the agy AppArmor profile or backup is a symlink")
+        state = self.state()
+        same = profile.is_file() and profile.read_text(encoding="utf-8") == PROFILE
+        if same and state.get("apparmor_loaded"):
+            return
+        self.say("the AppArmor user namespace profile for /opt/agy/*/agy")
+        if self.check:
+            return
+        if backup.exists() and not state.get("apparmor_had_profile"):
+            raise Failed("an untracked agy AppArmor backup already exists")
+        part = self.path("etc/factory-agy.apparmor.part")
+        with part.open("x", encoding="utf-8") as f:
+            f.write(PROFILE)
+        try:
+            self.ok("apparmor_parser", "-Q", part)
+            if "apparmor_had_profile" not in state:
+                self.note("apparmor_had_profile", profile.exists())
+            if self.state()["apparmor_had_profile"] and not backup.exists():
+                os.replace(profile, backup)
+            os.replace(part, profile)
+            self.ok("apparmor_parser", "-r", profile)
+            self.note("apparmor_loaded")
+        finally:
+            part.unlink(missing_ok=True)
+
+    def undo_apparmor(self):
+        state = self.state()
+        if "apparmor_had_profile" not in state:
+            return
+        profile, backup = self.path(PROFILE_PATH), self.path(PROFILE_BACKUP)
+        if profile.is_symlink() or backup.is_symlink():
+            raise Failed("the agy AppArmor profile or backup is a symlink")
+        if profile.exists() and profile.read_text(encoding="utf-8") == PROFILE:
+            if state.get("apparmor_loaded"):
+                self.ok("apparmor_parser", "-R", profile)
+                self.note("apparmor_loaded", None)
+            profile.unlink()
+        elif profile.exists() and (backup.exists() or not state["apparmor_had_profile"]):
+            raise Failed("the agy AppArmor profile changed after setup")
+        if backup.exists():
+            self.ok("apparmor_parser", "-r", backup)
+            os.replace(backup, profile)
+        self.note("apparmor_had_profile", None)
+
     def apply(self):
-        self.look(); self.user(); self.program(); self.sudo_rule(); self.settings()
+        self.look(); self.user(); self.program(); self.sudo_rule(); self.settings(); self.lock(); self.apparmor()
         if not self.check and not self.state().get("done"): self.note("done")
 
     def undo(self):
@@ -150,9 +271,11 @@ class Setup:
         if use:
             out = self.launcher("logout", use)[0] == 0
             print("agy is logged out." if out else "agy could NOT be logged out: its login stays in the closed home of its user.")
+        if (self.state().get("locked") or self.state().get("locking") is not None) and self.home(AGY): self.unlock_files(self.path(self.home(AGY))); print("The lock is taken back: agy's rule files are as they were before.")
         if real.is_file(): os.replace(real, real.with_name("agy.json.off")); print(f"Settings put aside: {real}.off (agy is off)")
         if new.is_file(): new.unlink(); print("The settings of the unfinished run are removed.")
         if self.path(SUDOERS).is_file() and self.path(SUDOERS).read_text(encoding="utf-8") == RULE: self.path(SUDOERS).unlink(); print("The sudo rule is removed.")
+        self.undo_apparmor()
         self.path(STATE).unlink()
         print("Undone. The user agy and the program stay.")
 
@@ -160,7 +283,7 @@ def main(argv, run=_run, root="/", euid=None, get=_web):
     ap = argparse.ArgumentParser(prog=Path(__file__).name, allow_abbrev=False, description="set up the Antigravity CLI on the server")
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--check", action="store_true", help="dry run: change nothing, print what would be done")
-    g.add_argument("--undo", action="store_true", help="log out, take back the sudo rule and the settings")
+    g.add_argument("--undo", action="store_true", help="log out, take back the lock, the sudo rule and the settings")
     try: a = ap.parse_args(argv)
     except SystemExit as e: return e.code
     if (getattr(os, "geteuid", lambda: -1)() if euid is None else euid) != 0:

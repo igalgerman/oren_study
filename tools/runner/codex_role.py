@@ -129,7 +129,7 @@ def _stamp(exe):
     def at(p):
         try: s = os.stat(p); return [s.st_mtime_ns, s.st_size]
         except OSError: return None
-    return [str(exe), *(at(p) for p in (exe, HERE / "codex_guard.py", HERE / "codex_role.py", HERE.parents[1] / ".claude" / "hooks" / "guard.py", _owner_file()))]
+    return [str(exe), *(at(p) for p in (exe, HERE / "codex_guard.py", HERE / "command_stops.py", HERE / "codex_role.py", HERE.parents[1] / ".claude" / "hooks" / "guard.py", _owner_file()))]
 
 def _owner_file():
     import localcfg; return localcfg.OWNER_FILE
