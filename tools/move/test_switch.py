@@ -120,6 +120,19 @@ assert w.tree() == was and w.on() == ["pc"]
 assert w.to("server") == 0; was = w.tree(); assert w.back(check=True) == 0 and w.tree() == was and w.on() == ["server"]
 w.cut = {"server"}; assert w.back(check=True) == 1 and "--target-is-off" in w.text() and w.tree() == was
 
+# ---- 3b. #5660: a server without the herdr app is no gap any more: its own check (the real Machine.missing) and the move say nothing about show_sessions
+import alive
+class NoApp:
+    HERDR_APP, CFG = str(T / "no-herdr-app"), {"herdr_app": str(T / "no-herdr-app"), "show_sessions": ["inspector"]}
+    def run(self, argv, timeout=0): return (1, "") if argv[0] == self.HERDR_APP else (0, "")
+    def hc(self, *a, timeout=0): return 0, '{"terminals": []}'
+w = World(); srv = w.m["server"]; real = S.Machine.__new__(S.Machine); real.R, real.runs = NoApp(), srv.runs
+report, alive.report = alive.report, lambda **k: {"tools": {}}
+srv.missing = real.missing
+for check in (True, False):
+    assert w.to("server", check=check) == 0 and "show_sessions" not in w.text() and "MISSING" not in w.text(), w.text()
+assert w.on() == ["server"]; alive.report = report
+
 # ---- 4. refused before anything is touched
 for spoil, word in ((lambda w: w.m["server"].bad.append("no hc"), "no hc"), (lambda w: w.cut.add("server"), "does not answer"), (lambda w: w.cfgs["pc"]["machines"].update(server={}), "`switch` command"),
                     (lambda w: w.cfgs["pc"].update(this_machine="typo"), "this_machine"),
