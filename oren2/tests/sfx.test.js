@@ -23,7 +23,7 @@ const CALLS = { ok: 'right', no: 'wrong', pop: 'tap', yes: 'confirm', star: 'sta
   ok('the licence file lists the source and the licence of every sound', !bad.length, bad.join());
 
   // ---- the site ----
-  const m = await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href);
+  const m = L.site(await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href));
   const KV = { get: async () => null, put: async () => {}, delete: async () => {}, list: async () => ({ keys: [] }) };
   const srv = http.createServer(async (q, r) => { q.resume();
     try { const x = await m.default.fetch(new Request('http://' + q.headers.host + q.url, { headers: q.headers }), { SAVES: KV }, { waitUntil() {} });
@@ -101,7 +101,7 @@ const CALLS = { ok: 'right', no: 'wrong', pop: 'tap', yes: 'confirm', star: 'sta
   await Promise.all([   // independent pages, side by side
   async () => { const p = await open();
     await states(p, 'produced', x => loops(x).length === 1);
-    await button(p, 1); const kinds = {}; for (const w of ['meadow', 'valley', 'cave', 'mount', 'sea', 'city', 'clock']) { await p.evaluate(() => { window.__started.length = 0; }); await world(p, w); await p.waitForTimeout(1200); kinds[w] = await p.evaluate(() => window.__started.slice()); }
+    await button(p, 1); const kinds = {}; for (const w of ['valley', 'cave', 'mount', 'sea', 'city', 'clock', 'meadow']) { await p.evaluate(() => { window.__started.length = 0; }); await world(p, w); await p.waitForTimeout(1200); kinds[w] = await p.evaluate(() => window.__started.slice()); }
     ok('the background of every world is a sound file, seven different ones', Object.values(kinds).every(x => x.some(y => y.secs) && !oscs(x).length) && new Set(Object.values(kinds).map(x => x[0] && x[0].id)).size === 7, JSON.stringify(kinds));
     await button(p, 0); await world(p, 'meadow'); await button(p, 2); const seen = [loops(await heard(p, 900))[0] || await p.evaluate(() => window.__oren4.mus.src.what)];
     for (const w of ['sea', 'valley']) { await world(p, w); await p.waitForTimeout(1000); }
@@ -111,6 +111,23 @@ const CALLS = { ok: 'right', no: 'wrong', pop: 'tap', yes: 'confirm', star: 'sta
         const i = Math.round(S.from * 44100), j = Math.round((S.from + S.secs) * 44100), n = 4000; let ab = 0, aa = 0, bb = 0; for (let k = 0; k < n; k++) { const x = d[i + k], y = d[j + k]; ab += x * y; aa += x * x; bb += y * y; } out[f] = +(ab / Math.sqrt(aa * bb)).toFixed(3); } return out; }, LOOPS);
     ok('a loop has no seam: the sound after its end is the sound at its start', Object.values(seam).every(x => x > .95), JSON.stringify(seam));
     await p.context().close(); },
+
+  // #6146 whatever sets the music level respects a speaking line (duck) and an overlay (musicLow): a theme change, the sound button, a direct musicStart
+  ...['theme', 'button', 'start'].map(how => async () => { const p = await open(); await world(p, 'forest'); await button(p, 0); await button(p, 2); await p.waitForTimeout(2500); const full = (await level(p)).mus;
+    // the highest music level from the change until it has settled, and the level then (a part of the full level)
+    const settle = () => p.evaluate(async full => { const g = window.OREN.A.musicBus.gain; let top = 0; for (let i = 0; i < 50; i++) { await new Promise(r => setTimeout(r, 50)); top = Math.max(top, g.value); } return { top: top / full, end: g.value / full }; }, full);
+    let n = 0;
+    const change = async hold => { if (how !== 'theme') { await button(p, 1); await p.waitForTimeout(1200); }   // the music is off before it starts again
+      if (hold) { await p.evaluate(h => window.OREN[h](true), hold); if (how === 'theme') await p.waitForTimeout(1500); }
+      if (how === 'theme') await p.evaluate(t => window.__oren4.setTheme(t), ['sea', 'valley', 'cave'][n++]);
+      else if (how === 'button') await button(p, 2); else await p.evaluate(() => { window.OREN.save.snd = 2; window.OREN.musicStart(); });
+      return settle(); };
+    const is = (x, v) => Math.abs(x - v) < .03, name = { theme: 'a theme change', button: 'the sound button', start: 'a music start' }[how];
+    for (const [hold, what] of [['duck', 'a line speaks'], ['musicLow', 'an overlay holds the music low']]) { const low = await change(hold); await p.evaluate(h => window.OREN[h](false), hold); const back = await settle();
+      ok(`${name} while ${what}: the music stays low`, full > .1 && is(low.end, .35) && low.top < .4, JSON.stringify([full, low]));
+      ok(`${name} while ${what}: full again after it`, is(back.end, 1), JSON.stringify([full, back])); }
+    const plain = await change(''); ok(`${name} with nothing speaking: the music reaches full level`, is(plain.end, 1), JSON.stringify([full, plain]));
+    await p.context().close(); }),
 
   ...['pick', '503', 'junk'].map(how => async () => { const p = await open(how === 'pick' ? {} : { fail: how }); if (how === 'pick') await p.evaluate(() => { TAL.S().set.bgm = 'quiet'; });
     const name = how === 'pick' ? 'quieter generated' : `the files do not load (${how}), generated`; await states(p, name, x => !loops(x).length && oscs(x).length > 3);
@@ -135,6 +152,20 @@ const CALLS = { ok: 'right', no: 'wrong', pop: 'tap', yes: 'confirm', star: 'sta
     const got = await p.evaluate(async fs => { const bad = []; for (const f of fs) { try { const r = await fetch('/sfx/' + f); if (!r.ok) bad.push(f); } catch (e) { bad.push(f); } } return bad; }, on);
     await p.evaluate(() => { window.OREN.save.snd = 0; }); await world(p, 'sea'); await button(p, 2); const x = await heard(p, 2500);
     ok('offline after a reload: every sound file is there, the loop and the background play', !got.length && loops(x).length === 1 && x.some(y => y.secs && !y.loop) && !oscs(x).length, got.join() + JSON.stringify(x)); await p.context().close(); },
+
+  // #6138 the parent's preview of the produced music waits for a slow loop: no generated music meanwhile, 8 s from the first sound; a failed load = the generated music; leaving ends it
+  ...['slow', 'failed', 'left'].map(how => async () => { const p = await open(); await p.evaluate(() => { window.OREN.save.snd = 0; TAL.parentPanel('parts'); });
+    await p.context().route('**/sfx/music-*', async r => { await new Promise(s => setTimeout(s, how === 'left' ? 4000 : 7000)); try { how === 'failed' ? await r.fulfill({ status: 503, body: '' }) : await r.continue(); } catch (e) {} });
+    const now = () => p.evaluate(() => ({ demo: window.__oren4.mus.demo, loop: !!window.__oren4.mus.src, tones: window.__started.filter(x => x.osc).length }));
+    await p.evaluate(() => { window.__started.length = 0; }); await p.locator('.popt.bgmab button').nth(1).click();
+    if (how === 'left') { await p.waitForTimeout(1000); await p.evaluate(() => window.OREN.showMap()); await p.waitForTimeout(5000); const a = await now();
+      ok('preview: leaving the panel while the loop is loading ends it', !a.demo && !a.loop && !a.tones, JSON.stringify(a)); }
+    else { await p.waitForTimeout(6300); const wait = await now();
+      ok(`preview, ${how} loop: no generated music while it loads`, wait.demo && !wait.loop && !wait.tones, JSON.stringify(wait));
+      await p.waitForTimeout(6500); const mid = await now();   // about 6 s after the load ended
+      ok(`preview, ${how} loop: then ${how === 'slow' ? 'the produced loop' : 'the generated music'} plays, the 8 s counted from there`, mid.demo && (how === 'slow' ? mid.loop && !mid.tones : !mid.loop && mid.tones > 5), JSON.stringify(mid));
+      await p.waitForTimeout(3500); const end = await now(); ok(`preview, ${how} loop: it ends after 8 s`, !end.demo && !end.loop, JSON.stringify(end)); }
+    await p.context().close(); }),
 
   async () => { const p = await open(); await p.evaluate(() => { window.OREN.save.snd = 0; TAL.parentPanel('parts'); });
     const row = p.locator('.popt.bgmab'), B = row.locator('button');

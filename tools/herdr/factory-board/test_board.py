@@ -148,11 +148,11 @@ class T(unittest.TestCase):
         issue = lambda n, t, *labels: {"number": n, "title": t, "labels": [{"name": l} for l in labels]}
         gh = {"ts": NOW, "open_complete": True, "open": [issue(1, "One", "P2", "bug"), issue(2, "Two", "P1"), issue(3, "Three"), issue(4, "Four", "P3"), issue(5, "Five", "P1"), issue(6, "Six")]}
         b = B.build(mk({"gh_cache.json": gh, "queue.json": {"at": NOW - 30, "order": [2, 1, 3, 4, 5]}, "governor.json": {"at": NOW, "ready": 99}}), NOW)
-        self.assertEqual(b["queue"], {"ready": 5, "held": 0, "next": [{"n": 2, "title": "Two", "p": "P1", "url": U + "/issues/2"}, {"n": 1, "title": "One", "p": "P2", "url": U + "/issues/1"}, {"n": 3, "title": "Three", "p": None, "url": U + "/issues/3"}, {"n": 4, "title": "Four", "p": "P3", "url": U + "/issues/4"}], "open": 6})
+        self.assertEqual(b["queue"], {"ready": 5, "held": 0, "next": [{"n": 2, "title": "Two", "p": "P1", "rung": "חשוב", "url": U + "/issues/2"}, {"n": 1, "title": "One", "p": "P2", "rung": "חשוב", "url": U + "/issues/1"}, {"n": 3, "title": "Three", "p": None, "rung": "חשוב", "url": U + "/issues/3"}, {"n": 4, "title": "Four", "p": "P3", "rung": "חשוב", "url": U + "/issues/4"}], "open": 6})
         gh["open_complete"] = False
         self.assertIsNone(B.build(mk({"gh_cache.json": gh, "queue.json": {"at": NOW, "order": [2]}}), NOW)["queue"]["open"])
         self.assertIsNone(B.build(mk({"gh_cache.json": gh, "queue.json": {"at": NOW - 601, "order": [2]}}), NOW)["queue"])
-        self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": [2]}}), NOW)["queue"], {"ready": 1, "held": None, "next": [{"n": 2, "title": "", "p": None, "url": U + "/issues/2"}], "open": None})   # cache stale: counts stay, no titles
+        self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": [2]}}), NOW)["queue"], {"ready": 1, "held": None, "next": [{"n": 2, "title": "", "p": None, "rung": "חשוב", "url": U + "/issues/2"}], "open": None})   # cache stale: counts stay, no titles
         self.assertEqual(B.build(mk({"queue.json": {"at": NOW, "order": []}}), NOW)["queue"]["ready"], 0)
     def test_owner_workers_are_own_rows_and_one_warning(self):   # #2654
         d = mk({"owner_task.json": {"at": NOW, "panel_rows": [{"kind": "owner-worker", "name": "owner-task-9001", "issue": 9001, "where": "local", "pr": "#7", "state": "running"}],
@@ -1348,6 +1348,22 @@ class Snapshot3397(unittest.TestCase):
         self.LC.tick(NOW, issues, d, logs.append, lambda *a: None)
         return logs[0]
 
+
+    def test_one_build_reads_the_cache_and_the_stats_once(self):
+        """#5696: gh_cache.json (3 MB) and stats.jsonl (5 MB) are read once per board.build(); every open() of the process is counted."""
+        d = self.fixture()
+        (d / "stats.jsonl").write_text("".join(json.dumps(e) + "\n" for e in ({"ts": NOW - 500, "issue": 3, "event": "start"}, {"ts": NOW - 400, "issue": 2, "event": "merged"})), encoding="utf-8")
+        seen, on = [], [True]
+        def hook(ev, args):
+            if on[0] and ev == "open" and isinstance(args[0], (str, os.PathLike)): seen.append(Path(args[0]))
+        sys.addaudithook(hook)      # cannot be removed again: `on` stops it
+        try: b = B.build(d, NOW)
+        finally: on[0] = False
+        reads = {n: seen.count(d / n) for n in ("gh_cache.json", "stats.jsonl")}
+        self.assertEqual(reads, {"gh_cache.json": 1, "stats.jsonl": 1})
+        self.assertIn(2, b["done"])                       # the merged record of the one read still counts
+        self.assertEqual(b["today"]["started"][0], 1)
+        self.assertEqual((b["gh_at"], b["work"]["total"]), (NOW, 9))
     def test_one_fixture_same_numbers_in_lane_line_and_board(self):
         d = self.fixture()
         line = self.lane_line(d)
@@ -2258,6 +2274,15 @@ class Provider5061(unittest.TestCase):
         self.assertEqual((rows["claude"]["mode"], rows["claude"]["week"], rows["claude"]["state"]), ("online", 34, "working"))
         self.assertEqual((rows["codex"]["mode"], rows["codex"]["week"]), ("local", None), "no reading = unknown, never 0")
         self.assertEqual((b["providers"]["move"], b["providers"]["stuck"]), (None, None))
+    def test_every_step_shows_which_tool_runs_it(self):
+        """#6177: the owner's switch: one row per step, with why Claude stands in."""
+        import role_switch as RS
+        with mock.patch.dict(self.CFG, {"role_routing": {"worker": "codex:astra:high", "tester": "router", "inbox": "codex"}}), mock.patch.object(RS, "_standing_in", return_value="no login"):
+            d, b = self.build({"governor.json": {"at": NOW, "week_pct": 34, "lanes": 2}})
+        rows = {r["role"]: r for r in b["providers"]["roles"]}
+        self.assertEqual(sorted(rows), sorted(["inspector", "orchestrator", "inbox", "executor", "worker", "reviewer", "tester", "approver", "groomer", "checkers"]))
+        self.assertEqual((rows["worker"]["tool"], rows["worker"]["model"], rows["tester"]["tool"], rows["inspector"]["tool"]), ("codex", "astra", "router", "claude"))
+        self.assertEqual((rows["inbox"]["why"], rows["inspector"]["why"]), ("no login", ""))
     def test_an_old_week_reading_is_unknown(self):
         d, b = self.build({"governor.json": {"at": NOW - 7200, "week_pct": 34, "lanes": 2}})
         self.assertIsNone({r["name"]: r for r in b["providers"]["rows"]}["claude"]["week"])

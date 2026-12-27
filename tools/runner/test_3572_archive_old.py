@@ -156,7 +156,8 @@ assert S.main(cmd=cmd, root=root, backup_dir=bk) == 0, "already done"
 assert S.main(cmd=["tool", "{session}"], root=root, backup_dir=bk) == 1 and tomllib.loads(loc.read_text(encoding="utf-8"))["archive_cmd"] == cmd, "another one set: --undo first"
 assert S.main(undo=True, root=root, backup_dir=Path(tempfile.mkdtemp()) / "u") == 0 and tomllib.loads(loc.read_text(encoding="utf-8")) == tomllib.loads(before)
 assert S.main(undo=True, root=root, backup_dir=bk) == 0, "nothing to undo"
-reg = [x for x in json.loads((HERE / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"] if x["id"] == "3572"]
+import sys as _sys; _sys.path.insert(0, str(HERE / "owner_scripts")); from _registry import load as _load_registry   # #5281: one file per script
+reg = [x for x in _load_registry(HERE / "owner_scripts" / "registry") if x["id"] == "3572"]
 assert len(reg) == 1 and reg[0]["file"] == SC.name and reg[0]["status"] == "standing" and reg[0]["kind"] == "owner-only" and reg[0]["reason"] == "settings", reg
 print("ok owner script")
 

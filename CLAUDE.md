@@ -4,7 +4,7 @@
 This replaces any older rule that says otherwise, in any file.
 - Ask the owner only about: money or paid limits; his logins, keys and secrets; the kid's privacy; deletes that cannot be undone; settings and permissions.
 - Everything else: decide by the recommended option, do it, and report it in one line. This includes reversible design choices, merges of reviewed and tested changes, and wording changes to instruction files (after an independent Opus review, with a backup).
-- Anything not urgent waits for one short round a day, at most.
+- What needs him reaches his phone at once, never held (#6312).
 - Never give him a step an agent can do. If only he can do it, give one command.
 
 ## Be proactive (every role; owner, 26 Nov 2026)

@@ -6,7 +6,45 @@ import precheck
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['ci_verdict', 'failed_checks', 'merge_grace', 'ci_merge', 'parse_checks', 'read_refused', 'pr_gone', 'pr_branch', 'run_branch', 'merge_only_done']
+__all__ = ['ci_verdict', 'failed_checks', 'merge_grace', 'ci_merge', 'ci_rerunner', 'parse_checks', 'read_refused', 'pr_gone', 'pr_branch', 'run_branch', 'merge_only_done']
+
+def ci_rerunner(call, say, repo, br, head, rerun_call):
+    """#2939: (stamp, rerun) for ci_merge. call(cmd) -> (rc, out) for the run list; say(text) logs; head() = the PR head sha.
+    stamp() = id:status:updatedAt of the FAILED run (the one rerun() picks), so a green workflow finishing is not mistaken for the rerun starting.
+    rerun_call(run_id) -> (rc, out) = the rerun itself (the runner: rerun_failed).
+    rerun() -> True on success, False on a failed read, missing failed run, or refusal."""
+    target = {"id": None}
+    def runs():
+        rc, out = call(["gh", "run", "list", "--repo", repo, "--branch", br, "--limit", "30", "--json", "databaseId,status,conclusion,headSha,updatedAt"])
+        if rc != 0:
+            say(f"[runner] #2939: failed to read run list for {br} (exit {rc})")
+            return None
+        try:
+            rows = json.loads(out)
+        except ValueError:
+            rows = None
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            say(f"[runner] #2939: failed to read run list for {br} (invalid run list JSON)")
+            return None
+        return rows
+    def stamp():
+        rs = runs()
+        if rs is None: return ""
+        x = next((x for x in rs if x.get("databaseId") == target["id"]), None) if target["id"] else None
+        x = x or _R().pick_failed_run(rs, head())
+        if x is None: return ""
+        target["id"] = x.get("databaseId")
+        return f"{x.get('databaseId')}:{x.get('status')}:{x.get('updatedAt')}"
+    def rerun():
+        rs = runs()
+        if rs is None: return False
+        x = _R().pick_failed_run(rs, head())
+        if x is None: say(f"[runner] #2939: no failed run of {br} to rerun: the red goes to the fix round at once"); return False
+        target["id"] = x.get("databaseId")
+        rc, out = rerun_call(x["databaseId"])
+        if rc != 0: say(f"[runner] #2939: rerun of run {x['databaseId']} REFUSED ({' '.join((out or '').split())[:160]}): not waiting for a new run"); return False
+        say(f"[runner] #2939: reran the failed jobs of run {x['databaseId']}"); return True
+    return stamp, rerun
 
 def ci_verdict(checks):
     """Pure (#74): read_checks() list -> 'none' (no checks yet) | 'pending' | 'red' | 'green' | 'unread' (None: the read failed, #5949).
@@ -29,7 +67,7 @@ def merge_grace(by_workflow, timeout_s, poll_s):
 
 def ci_merge(get_checks, rerun, merge, sleep, timeout_s=3600, poll_s=30, max_reruns=1, stamp=None, max_stale=10, ended=None, mark=None, state=None, grace=4, pending_poll_s=None, note=None):
     """Pure decision loop (#74): wait for the PR checks, then merge. Red -> rerun the failed jobs once (flaky), still red -> send back to the worker.
-    stamp() = run id/status/attempt of the latest run: after a rerun, red is ignored until it changes (the old failed run is still shown for a while).
+    stamp() identifies the selected run and its state: after a rerun, red is ignored until it changes (the old failed run is still shown for a while).
     merge() -> True | False | 'conflict' (#160: main moved after green CI -> the caller resolves and retries).
     ended() True (#234: PR merged / issue closed elsewhere) -> ('ended',).
     #185: mark() (called once, only after the review passed) = GitHub auto-merge -> 'auto' | 'merged' (clean status: merged directly) | 'conflict' | False;
@@ -38,7 +76,7 @@ def ci_merge(get_checks, rerun, merge, sleep, timeout_s=3600, poll_s=30, max_rer
     #911: pending_poll_s = the poll interval while the checks are pending (60 s: the cache refreshes once a minute).
     #5829, #6056: ('timeout',) requires timeout_s in a row with no non-skipped gate checks, or timeout_s in a row of failed reads (#5949).
     Time spent with checks present counts only toward the long-wait notes (note(waited) once per timeout_s).
-    #2939: rerun() -> False = the rerun was refused or there was no failed run to rerun: red goes back to the worker at once (None / True = a run was started).
+    #2939: rerun() -> False = no rerun started: red goes back to the worker at once (None / True = a run was started).
     Returns ('merged',) | ('red', [names]) | ('timeout',) | ('conflict',) | ('merge-failed',) | ('ended',) | ('moved',)."""
     waited, reruns, old, stale = 0, 0, None, 0
     noted, last_verdict, verdict_since = 0, None, 0

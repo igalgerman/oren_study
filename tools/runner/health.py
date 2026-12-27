@@ -233,8 +233,19 @@ def f7(c):
 @metric("F8", "FLOW", "worker time, slowest model median 24 h (min)", th=(45, 90))
 def f8(c):
     by = {}
-    for p in run_table(c.get("events") or [], c["now"]):
-        if "wd" in p and c["now"] - DAY < p["wd"] <= c["now"]: by.setdefault(p.get("model") or "sonnet", []).append((p["wd"] - p["start"]) / 60)
+    now = c["now"]
+    runner_events = []
+    for e in c.get("events") or []:
+        if e.get("lane") == "codex" and e.get("event") == "worker_done":
+            # This producer has no runner start. Legacy completions have no measured time.
+            elapsed = e.get("worker_elapsed_s")
+            if elapsed is not None and now - DAY < e["ts"] <= now:
+                by.setdefault(e.get("model") or "unknown", []).append(elapsed / 60)
+        else:
+            runner_events.append(e)
+    for p in run_table(runner_events, now):
+        if "wd" in p and now - DAY < p["wd"] <= now:
+            by.setdefault(p.get("model") or "sonnet", []).append((p["wd"] - p["start"]) / 60)
     meds = [m for m in (_med(v) for v in by.values()) if m is not None]
     return max(meds) if meds else None
 
@@ -258,9 +269,9 @@ def t2(c):
 def t3(c):
     ca = c.get("cache") or {}
     if "open" not in ca: return None
-    cl = ca.get("closed") or []      # #4407: the kept closed list (ghcache CLOSED_KEEP) must reach back over the whole 7-day window, else unknown (grey), never a false red
-    if len(cl) < ca.get("closed_total", 0) and min((iso(i.get("closedAt")) or 1 << 60 for i in cl), default=0) > c["now"] - 7 * DAY: return None
-    items = [(iso(i.get("createdAt")), iso(i.get("closedAt")) or 1 << 60) for i in (ca.get("open") or []) + (ca.get("closed") or []) if labels(i) & {"P0", "P1", "P2"}]
+    cl, covered_from = ca.get("closed_history"), ca.get("closed_covered_from")
+    if cl is None or covered_from is None or covered_from > c["now"] - 7 * DAY: return None
+    items = [(iso(i.get("createdAt")), iso(i.get("closedAt")) or 1 << 60) for i in (ca.get("open") or []) + cl if labels(i) & {"P0", "P1", "P2"}]
     pts = [(k, sum(1 for a, b in items if a <= c["now"] - (7 - k) * DAY < b)) for k in range(8)]
     # #1730: MEDIAN daily change, so a few burst days of filings (a batch, an audit; 10 and 12 Dec both burst) are not a trend; a steady rise still is
     d = [pts[k + 1][1] - pts[k][1] for k in range(7)]
@@ -748,9 +759,24 @@ def _game_repo():
     except Exception: return None
 
 def undeployed(git, sha, paths):
-    """Commit times of the game commits on main after `sha` (newest last); None when `sha` is not in the local history (unknown)."""
+    """Commit times for pending shipped changes, or None when their history is unavailable."""
     if not git(["rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"]).strip(): return None
-    return [m["ts"] for m in _commits(git(["log", "--format=%ct%x09%s", f"{sha}..main", "--", *paths]))]   # game-tree-ok: git pathspec only, reads no file
+    helper = HERE.parent.parent / "oren2" / "ci" / "deploy_ci.py"  # game-tree-optional: G2 is unknown when the helper is absent
+    if not helper.is_file():
+        return None
+    sys.path.insert(0, str(helper.parent))
+    try:
+        from deploy_ci import shipped_file
+    except ImportError:
+        return None
+    finally:
+        sys.path.pop(0)
+    out = git(["log", "--first-parent", "--diff-merges=first-parent", "--no-renames",
+               "--format=%x00commit:%ct", "--name-only", "-z", f"{sha}..main", "--", *paths, "tools/console/"])
+    records = re.split(r"(?:^|\0)commit:(\d+)\0", out)
+    return [int(ts) for ts, files in zip(records[1::2], records[2::2])
+            if any(shipped_file(path.lstrip("\n")) for path in files.split("\0"))]
+
 
 def ready_numbers(cache, R=None):
     """Startable issues: the runner's own gate and ready rule when it can be loaded, else the plain label rule."""
@@ -979,8 +1005,8 @@ def tick(now=None, runs=None, snap=None, **kw):
         except OSError: pass
         return None
 
-def text(runs=None):
-    """The latest value and colour of every metric (from state.json), grouped; first line = the overall colour."""
+def text(runs=None, conf=None):
+    """The latest value and colour of every metric (from state.json), grouped; first line = the overall colour. The last line says when Slack is off on this machine (#5696)."""
     st = load_state(hdir(runs)); ms = st.get("metrics") or {}
     names = {"g": "green", "y": "yellow", "r": "red", "n": "no data"}
     lines = [f"overall: {names[overall([m['c'] for m in ms.values()])]} ({sum(1 for m in ms.values() if m['c'] == 'g')} of {len(ms)} green)"]
@@ -990,6 +1016,11 @@ def text(runs=None):
                 m = ms[id]; lines.append(f"{id:3} [{m['c']}] {'-' if m['v'] is None else m['v']} {spec['unit']}  {spec['label']}" + (f"; no ready task can start: {st['lanes_held']}" if id == "C1" and st.get("lanes_held") else ""))
     fx = flaky_text(st)
     if fx: lines.append(fx)
+    if conf is None:
+        try: conf = localcfg.load(HERE)
+        except Exception: conf = {}
+    import slack_bridge
+    if slack_bridge.conf_here(conf) is None: lines.append("Slack: off on this machine (no tokens in the private folder, or [slack] enabled = false)")
     return "\n".join(lines)
 
 if __name__ == "__main__":

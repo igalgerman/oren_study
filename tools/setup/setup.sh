@@ -67,6 +67,14 @@ program git "have git" git "apt-get install git (or rerun with --install)"
 program gh "have gh" gh "install the GitHub CLI: https://cli.github.com"
 program "node >= 22" node_ok "" "install node 22 or newer: https://nodejs.org"
 program "python >= 3.12" python_ok python3 "install python 3.12 or newer"
+# #5661: tools and notes call plain `python`; a distribution may ship python3 only. A link of this user (no root); his own file there is kept
+PYLINK="$HOME/.local/bin/python"
+if [ -x "$(command -v python 2>/dev/null)" ]; then ok "python link"      # bash also names a file that cannot run
+elif ! have python3 || { [ -e "$PYLINK" ] && [ ! -L "$PYLINK" ]; }; then missing "python link: ln -s \"\$(command -v python3)\" $PYLINK"
+elif [ "$CHECK" = 1 ]; then would "python link $PYLINK -> python3"
+elif mkdir -p "$HOME/.local/bin" && ln -sfn "$(command -v python3)" "$PYLINK"; then hash -r; done_ "python link $PYLINK -> python3"
+else missing "python link: cannot write $PYLINK"
+fi
 program "python psutil" psutil_ok python3-psutil "apt-get install python3-psutil (or rerun with --install)"
 # #5511: the SDK of the reviews on API credit. No apt package, and not in requirements.txt (setup.ps1 installs that file): pip, for this user only
 sdk_ok()    { have python3 && python3 -B -c 'import claude_agent_sdk' >/dev/null 2>&1; }
@@ -87,11 +95,19 @@ else
   if have claude; then done_ "claude (npm)"; else missing "claude: npm install -g --prefix ~/.local @anthropic-ai/claude-code"; fi
 fi
 program "herdr core (hc)" hc_ok "" "install herdr core: https://herdr.dev"
-# #5511: provider rows of config.toml that no code can start yet, on Linux or Windows: named only, never a reason to fail
-for p in agy opencode; do
-  if have $p; then state="program $p found"; else state="program $p not found"; fi
-  echo "SKIP    provider $p: the factory has no launcher for it yet, so there is no login to check ($state)"
-done
+# #6183 Antigravity CLI: its version and `agy login --status`, asked as its own user (agy_launch.py). Not set up = named only
+if [ -s "${AGY_SETTINGS:-${PRIV}agy.json}" ]; then
+  said=$(python3 -B "$(dirname "${BASH_SOURCE[0]}")/../runner/agy_launch.py" check 2>/dev/null); rc=$?
+  case $rc in
+    0) ok "provider agy: $said" ;;
+    3) echo "SKIP    provider agy: an agy run is going, not checked now" ;;
+    *) missing "provider agy: ${said:-no answer from agy_launch.py}. Repair (root): tools/owner_scripts/6183_agy_server.py" ;;
+  esac
+else echo "SKIP    provider agy: not set up on this machine (root: tools/owner_scripts/6183_agy_server.py)"
+fi
+# #5511: a provider row of config.toml that no code can start yet, on Linux or Windows: named only, never a reason to fail
+if have opencode; then state="program opencode found"; else state="program opencode not found"; fi
+echo "SKIP    provider opencode: the factory has no launcher for it yet, so there is no login to check ($state)"
 
 # 1b #5688: the factory's processes set Israel time themselves; every other tool on this machine reads the machine's own zone
 if have python3; then

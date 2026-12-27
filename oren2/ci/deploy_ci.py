@@ -1,6 +1,6 @@
 """Deploy workflow helper (#192), used by .github/workflows/deploy.yml. Stdlib only.
   python3 oren2/ci/deploy_ci.py report <deploy.log>   parse deploy.sh output -> job summary + outputs ok/url/d1; exit 1 if not deployed
-  python3 oren2/ci/deploy_ci.py smoke <url> [<url>..] live check (#150): page loads, save round trip (random id, then deleted), D1 bound,
+  python3 oren2/ci/deploy_ci.py smoke <url> [<url>..] live check (#150): page loads, static files (#6242), save round trip (random id, then deleted), D1 bound,
                                                       /api/tts/status; exit 1 on a failure. Workers: run it on demand against
                                                       https://oren-game.pages.dev to verify a fix on the live site; it leaves no data behind.
   python3 oren2/ci/deploy_ci.py tour <tour.log>         #618: the regression tour's result (oren2/ci/tour.js output) -> outputs tour=pass|fail, repro
@@ -15,8 +15,9 @@
                                                       (found by exact title or created, never production's); one line (no id), exit 1 on a failure
   python3 oren2/ci/deploy_ci.py voice <db id>         #5789: deploy.sh, production: the voice clip databases, created once and bound as VOICE1 / VOICE2
   python3 oren2/ci/deploy_ci.py voicemove <url>       #5789: move the old voice clips into them (POST <url>/api/tts/move until done, the daily limit or 38 minutes)
+  python3 oren2/ci/deploy_ci.py upload <folder>       #6242: deploy.sh's last step: the folder (cf/dist/site) to the Pages project (wrangler, pinned); prints 'ok <url>'
   python3 oren2/ci/deploy_ci.py plan                  which sha to deploy (env EVENT, RUN_SHA, MAIN_SHA, GREEN_SHA) -> output sha ("" = skip)"""
-import json, os, secrets, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import json, os, re, secrets, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 UA = {"user-agent": "oren-deploy-smoke"}
 
@@ -38,14 +39,15 @@ def summary(r):
     return (f"## Deploy: {'ok' if r['ok'] else 'FAILED'}\n\n"
             f"- deployment URL: {r['url'] or '-'}\n- D1 bound: {'yes' if r['d1'] else 'no'}\n")
 
+HDRS = {}      # the headers of the last answer (names in lower case)
 LAST = [""]    # #2675: why the last request failed: "HTTP 404" or the error type. Never a body, never a save id.
 
 def _req(method, url, body=None, headers=None):
-    data = body.encode() if body is not None else None
+    HDRS.clear(); data = body.encode() if body is not None else None
     h = dict(UA, **({"content-type": "application/json"} if data else {}), **(headers or {}))
     try:
         with urllib.request.urlopen(urllib.request.Request(url, data=data, method=method, headers=h), timeout=30) as r:
-            LAST[0] = f"HTTP {r.status}"; return r.status, r.read().decode("utf-8", "replace")
+            LAST[0] = f"HTTP {r.status}"; HDRS.update((k.lower(), v) for k, v in r.headers.items()); return r.status, r.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         LAST[0] = f"HTTP {e.code}"; return e.code, e.read().decode("utf-8", "replace")
     except Exception as e:
@@ -53,6 +55,20 @@ def _req(method, url, body=None, headers=None):
 
 def _page(base):
     s, t = _req("GET", base + "/"); return s == 200 and "<html" in t.lower()
+
+# #6242 the static files and the headers the live site must send: the same values as STATIC in cf/tools/make_worker.py
+FILES = {"/": {"content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-robots-tag": "noindex, nofollow"},
+         "/sw.js": {"content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache"},
+         "/sfx/tap.mp3": {"content-type": "audio/mpeg", "cache-control": "public, max-age=86400"}}
+NO_FILE = "/sfx/no-such-file.mp3"    # under /sfx/ no worker answers: the 404 comes from the uploaded 404.html (without it: 200 with the game page)
+
+def _files(base):
+    for p, want in FILES.items():
+        if _req("GET", base + p)[0] != 200: LAST[0] = f"{p}: {LAST[0]}"; return False
+        for k, v in want.items():
+            if HDRS.get(k, "").lower() != v: LAST[0] = f"{p}: wrong {k}"; return False
+    if _req("GET", base + NO_FILE)[0] != 404: LAST[0] = f"unknown path: {LAST[0]}, not 404"; return False
+    return True
 
 def _save(base):
     """A fresh random save id each run: PUT, read back, DELETE (the worker deletes only saves marked smoke), then it must be gone."""
@@ -73,11 +89,25 @@ def _tts(base): return _status(base).get("ok") is True
 
 SMOKE_TRIES, SMOKE_WAIT = 16, 6    # #2675: 15 waits x 6 s = 90 s before a check fails (a new deployment URL can be slow)
 
+# #5772: routes that must refuse a caller without a key. Each request is harmless if a route is open by mistake: a read, or a write with an empty
+# body that the route itself turns down (POST review would store it, so only its GET is here; test_site_routes.py checks the rest). Only the status is looked at, never the answer.
+CLOSED = (("GET", "/api/tts/stats"), ("GET", "/api/tts/review"), ("GET", "/api/tts/fix"), ("POST", "/api/tts/fix"), ("GET", "/api/tts/try"), ("GET", "/api/tts/queue"), ("POST", "/api/tts/queue"),
+          ("GET", "/api/tts/pregen"), ("POST", "/api/tts/pregen"), ("POST", "/api/tts/list"), ("GET", "/api/tts/move"), ("GET", "/api/tts/listen"), ("GET", "/api/tts/listen/data"),
+          ("POST", "/api/tts/listen/q"), ("POST", "/api/tts/listen/vote"), ("POST", "/api/tts/listen/marks"), ("GET", "/api/tts/ver"),
+          ("GET", "/api/tts/verify"), ("GET", "/api/tts/nikud"), ("GET", "/api/tts/respell"),
+          ("POST", "/api/tts/ver"), ("POST", "/api/tts/verify"), ("POST", "/api/tts/nikud"), ("POST", "/api/tts/respell"), ("GET", "/api/log/summary"), ("GET", "/api/diag"))
+
+def _closed(base):
+    for m, p in CLOSED:
+        s, _ = _req(m, base + p, "" if m == "POST" else None)
+        if s != 401: LAST[0] = f"{m} {p}: HTTP {s}, must be 401"; return False
+    return True
+
 def smoke(base, tries=SMOKE_TRIES, wait=SMOKE_WAIT, skip=(), why=None):
     """-> [(name, passed)]. Each check is retried for ~90 s: a brand-new deployment URL can take a while to answer. skip: check names left out.
     why: optional dict, filled with name -> the HTTP status or error type of the last try of a failed check (#2675)."""
     base = base.rstrip("/"); res = []
-    for name, f in (("page loads", _page), ("save round trip", _save), ("D1 bound", _d1), ("/api/tts/status", _tts)):
+    for name, f in (("page loads", _page), ("static files", _files), ("save round trip", _save), ("D1 bound", _d1), ("/api/tts/status", _tts), ("closed routes refuse", _closed)):
         if name in skip: continue
         ok = False
         for i in range(tries):
@@ -105,7 +135,7 @@ def smoke_recover(urls, check, redeploy=None):
         return True, "Smoke failed, one recovery redeploy ran and the smoke passes now: recovered; production answers now: yes" + note
     return False, "ALARM: smoke failed, the one recovery redeploy did not help; production answers now: NO. Check the site by hand" + note
 
-def plan(event, run_sha, main_sha, green_sha, attempted):
+def plan(event, run_sha, main_sha, green_sha, attempted, shipped_changed):
     """Pure: -> (sha to deploy or "", why). workflow_run: the commit whose tests just went green, only if it is still the newest main.
     schedule (every 15 min): the newest green main, so a skipped/cancelled run never leaves merged work off the site.
     Both skip a sha whose deploy was already tried (no double deploy, no failing again every 15 min). Manual run: always the newest main."""
@@ -114,6 +144,7 @@ def plan(event, run_sha, main_sha, green_sha, attempted):
     if not sha: return "", "no green commit on main yet"
     if event == "workflow_run" and sha != main_sha: return "", f"main moved on to {main_sha}; that commit deploys after its tests"
     if attempted(sha): return "", f"{sha} was already deployed (or tried)"
+    if not shipped_changed(sha): return "", "shipped files match the last successful production deploy"
     return sha, "newest green main" if event == "schedule" else "tests green on the newest main"
 
 def guard(event, sha, main_sha, green_sha):
@@ -250,37 +281,82 @@ def voice(env, db_id):
     return True, "bound: VOICE1 + VOICE2"
 
 MOVE_S = 38 * 60      # the move stops itself here: deploy.yml ends the voice-move job at 45 minutes, and a cancelled job prints no result
-MOVE_COUNTS = 20      # `left=1` reads every clip row (5M rows read a day are free): asked at the start and after a failed call only, at most this often
+WRANGLER = "4.177.0"   # Cloudflare's upload tool, pinned; npx fetches it
+
+def upload(env, folder, run=subprocess.run):
+    """#6242: the upload folder (static files + _worker.js, _headers, _routes.json) to the Pages project, as its production deployment. -> (ok, last line for parse()).
+    --no-bundle: the worker goes up as built. The commit message is fixed (Cloudflare refuses some texts). Runs inside dist/, so wrangler sees no other project file."""
+    folder = os.path.abspath(folder)
+    e = {k: v for k, v in env.items() if not k.startswith("KID_NAME")}
+    e.update(CLOUDFLARE_ACCOUNT_ID=env.get("CLOUDFLARE_ACCOUNT_ID") or "4c3b50ff49c164a76d735099e5d0e932", WRANGLER_SEND_METRICS="false", CI="true",
+             CLOUDFLARE_API_TOKEN=env.get("CLOUDFLARE_API_TOKEN") or "none")   # wrangler does not start without one (a cloud session's proxy puts in the real one)
+    try:
+        p = run(["npx", "--yes", "wrangler@" + WRANGLER, "pages", "deploy", folder, "--project-name", env.get("PAGES_PROJECT") or "oren-game", "--branch", "main",
+                 "--no-bundle", "--commit-dirty", "--commit-message", "deploy"], cwd=os.path.dirname(folder), env=e, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+    except (OSError, subprocess.TimeoutExpired) as x: return False, f"STOPPED: upload failed ({type(x).__name__})"
+    out = p.stdout + p.stderr
+    m = re.search(r"Deployment complete!.*?(https://[a-z0-9.-]+\.pages\.dev)", out, re.S)
+    if p.returncode == 0 and m: return True, "ok " + m.group(1)
+    why = " / ".join(l.strip() for l in re.sub(r"\x1b\[[0-9;]*m", "", out).splitlines() if "ERROR" in l or "[code:" in l)[:300]
+    return False, f"STOPPED: upload failed (exit {p.returncode}) {why}".rstrip()
+
 def voicemove(base, req=None, sleep=time.sleep, max_calls=3000, clock=time.monotonic):
     """#5789 the voice-move job (after a deploy, and daily): POST /api/tts/move until nothing is left, the worker's daily limit or MOVE_S -> (ok, one line:
     clip counts only). Prints "moved, left" after each batch.
-    A failed call is tried again with smaller batches (the free plan's CPU limit per call); 5 in a row = failed."""
-    req = req or _req
+    A failed call is tried again with smaller batches (the free plan's CPU limit per call); 5 in a row = failed. #5772 the route needs VOICE_KEY
+    (cf/tools/voicekey.js); refused (401) = failed at once."""
+    key = os.environ.get("VOICE_KEY", "")
+    req = req or (lambda m, u: _req(m, u, headers={"x-voice-key": key} if key else None))
     after, n, moved, bad, fails, why = "", 8, 0, 0, 0, "call limit"
-    left, counts, end = None, 0, clock() + MOVE_S
-    known, unsure = None, False      # #6052 the last count of clips left; a call failed since then: the next count tells how many it moved, they join the total ("at least" when no count could tell)
-    for _ in range(max_calls):
-        if clock() >= end: why = "time limit, the rest on the next run"; break
-        ask = left is None and counts < MOVE_COUNTS; counts += ask
+    left, start_left, had_failure = None, None, False
+    end = clock() + MOVE_S
+    no_databases = "the site has no voice databases"
+    refused = "the site refused the voice key (VOICE_KEY, made by cf/tools/voicekey.js)"
+
+    def move_batch(size, ask):
         try:
-            s, t = req("POST", "%s/api/tts/move?n=%d&after=%s%s" % (base.rstrip("/"), n, urllib.parse.quote(after), "&left=1" if ask else ""))
-            j = json.loads(t) if s == 200 else {}
-        except Exception: j = {}
-        if j.get("why") == "no voice databases": why = "the site has no voice databases"; break
+            s, t = req("POST", "%s/api/tts/move?n=%d&after=%s%s" % (base.rstrip("/"), size, urllib.parse.quote(after), "&left=1" if ask else ""))
+            if s == 401: return {"refused": True}
+            return json.loads(t) if s == 200 else {}
+        except Exception:
+            return {}
+
+    # Each count reads every clip row. Ask on the first batch and once at
+    # the end if a call failed or we still have no number for clips left.
+    for i in range(max_calls):
+        if clock() >= end: why = "time limit, the rest on the next run"; break
+        j = move_batch(n, ask=i == 0)
+        if j.get("refused"): why = refused; break
+        if j.get("why") == "no voice databases": why = no_databases; break
         if not j.get("ok"):
-            fails += 1; n = 2; left = None; unsure = True      # it may have moved clips before it failed: count again
+            fails += 1; n = 2; left = None; had_failure = True
             if fails >= 5: why = "the move call failed 5 times"; break
             sleep(5); continue
-        fails = 0; moved += j.get("moved", 0); bad += j.get("bad", 0); after = j.get("last") or after
-        known = None if known is None else known - j.get("moved", 0)      # what must be left if the failed calls moved nothing
-        left = j["left"] if "left" in j else None if left is None else known
-        if left is not None:
-            if unsure and known is not None: moved += max(0, known - left); unsure = False
-            known = left
+        batch_moved = j.get("moved", 0)
+        fails = 0; moved += batch_moved; bad += j.get("bad", 0); after = j.get("last") or after
+        if i == 0:
+            left = j.get("left")
+            # The worker counts after moving the first batch.
+            if left is not None: start_left = left + batch_moved
+        elif left is not None:
+            left -= batch_moved
         print("voice move: %d moved, %s left" % (moved, "?" if left is None else left), flush=True)
         if not j.get("more"): why = "daily limit, the rest on the next run" if j.get("why") == "daily" else "done"; break
+
+    if why not in (no_databases, refused) and (had_failure or left is None):
+        j = move_batch(1, ask=True)
+        if j.get("refused"): why = refused
+        if j.get("why") == "no voice databases": why = no_databases
+        if j.get("ok"):
+            moved += j.get("moved", 0)
+            bad += j.get("bad", 0)
+            left = j.get("left")
+
+    exact = start_left is not None and left is not None
+    if exact and had_failure:
+        moved = start_left - left
     ok = not bad and why in ("done", "daily limit, the rest on the next run", "time limit, the rest on the next run", "call limit")
-    return ok, "voice move: %s%d moved, %s left, %d not verified (kept in the game database): %s" % ("at least " if unsure else "", moved, "?" if left is None else left, bad, why)
+    return ok, "voice move: %s%d moved, %s left, %d not verified (kept in the game database): %s" % ("" if exact else "at least ", moved, "?" if left is None else left, bad, why)
 
 def attempted_cache(sha):
     """A deploy of `sha` was tried: the deploy job saves the Actions cache key deploy-attempt-<sha> before deploy.sh (needs actions: read)."""
@@ -289,6 +365,73 @@ def attempted_cache(sha):
                        capture_output=True, text=True)
     if p.returncode: raise SystemExit("could not read the Actions caches: " + p.stderr[:300])
     return key in json.loads(p.stdout or "[]")
+
+def shipped_file(path):
+    """Source inputs to the production workers and their database migrations."""
+    directory, _, name = path.rpartition("/")
+    if directory == "oren2":
+        return name.endswith((".js", ".css")) or name in {
+            "core.html", "build_talents.py", "kidname.py", "kidname.json",
+            "pa_catalog.py", "parent_actions.json", "trials.json", "voice-words.json",
+        }
+    if directory == "oren2/cf/tools":
+        return name in {"make_worker.py", "deploy.sh", "fam_part.js", "mcp_part.js", "parentpush_part.js"}
+    if directory == "oren2/cf/public":
+        return name in {"sw.js", "icon-192.png", "icon-512.png"}
+    if directory == "oren2/cf/public/sfx":
+        return name.endswith(".mp3")
+    if directory in {"oren2/cf/migrations", "tools/console/migrations"}:
+        return name.endswith(".sql")
+    if directory == "tools/console":
+        return name in {"console_page.html", "console_part.js", "console_sw.js", "deploy.py",
+                        "ghhook_part.js", "make_console_worker.py", "worker_part.js"}
+    return path == "oren2/cf/manifest.webmanifest"
+
+def shipped_changed_since_deploy(sha):
+    """Compare only when the latest production attempt is confirmed successful."""
+    from datetime import datetime
+    import re
+
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    prefix = "deploy-attempt-"
+
+    def api(route):
+        response = subprocess.run(["gh", "api", f"repos/{repo}/{route}"],
+                                  capture_output=True, text=True, check=True, timeout=30)
+        return json.loads(response.stdout)
+
+    try:
+        def latest_cache(key):
+            rows = api(f"actions/caches?key={key}&ref=refs%2Fheads%2Fmain&sort=created_at&direction=desc&per_page=1")
+            return next(iter(rows["actions_caches"]), {})
+
+        attempt = latest_cache(prefix)
+        key = attempt.get("key", "")
+        if not re.fullmatch(prefix + r"[0-9a-f]{40}", key):
+            return True
+
+        # The existing workflow saves this cache after smoke and tour. Confirm that
+        # its production job succeeded and that it owns the latest attempt marker.
+        tour = re.fullmatch(r"tour-last-(\d+)-(\d+)", latest_cache("tour-last-").get("key", ""))
+        if not tour:
+            return True
+        run_id, run_attempt = tour.groups()
+        jobs = api(f"actions/runs/{run_id}/attempts/{run_attempt}/jobs")["jobs"]
+        created = datetime.fromisoformat(attempt["created_at"])
+        if not any(job["name"] == "deploy" and job["conclusion"] == "success"
+                   and datetime.fromisoformat(job["started_at"]) <= created < datetime.fromisoformat(job["completed_at"])
+                   for job in jobs):
+            return True
+        previous = key[len(prefix):]
+        comparison = api(f"compare/{previous}...{sha}")
+        files = comparison.get("files")
+        # GitHub caps this list at 300 files. A non-ancestor base or incomplete diff cannot prove a no-op.
+        if comparison.get("status") != "ahead" or files is None or len(files) >= 300:
+            return True
+        return any(shipped_file(file["filename"]) or shipped_file(file.get("previous_filename", "")) for file in files)
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError) as error:
+        print(f"Could not compare shipped files ({type(error).__name__}); keeping the deploy.")
+        return True
 
 def tour_result(log):
     """oren2/ci/tour.js prints `TOUR: PASS` or `TOUR: FAIL <id>: <repro>; ...` last -> (pass|fail, repro). No line = fail."""
@@ -467,11 +610,14 @@ def main(argv, attempted=attempted_cache):
         ok, line = bind(os.environ, argv[1]); print(line, file=sys.stderr); return 0 if ok else 1
     if len(argv) == 2 and argv[0] == "voice":
         ok, line = voice(os.environ, argv[1]); print(line, file=sys.stderr if ok else sys.stdout); return 0 if ok else 1
+    if len(argv) == 2 and argv[0] == "upload":
+        ok, line = upload(os.environ, argv[1]); print(line); return 0 if ok else 1
     if len(argv) == 2 and argv[0] == "voicemove":
         ok, line = voicemove(argv[1]); _append("GITHUB_STEP_SUMMARY", line + "\n"); print(line); return 0 if ok else 1
     if argv == ["plan"]:
         e = os.environ.get
-        sha, why = plan(e("EVENT", ""), e("RUN_SHA", ""), e("MAIN_SHA", ""), e("GREEN_SHA", ""), attempted)
+        sha, why = plan(e("EVENT", ""), e("RUN_SHA", ""), e("MAIN_SHA", ""), e("GREEN_SHA", ""),
+                        attempted, shipped_changed_since_deploy)
         _append("GITHUB_OUTPUT", f"sha={sha}\n")
         text = (f"Deploy {sha}: {why}\n" if sha else f"Skipped: {why}\n"); _append("GITHUB_STEP_SUMMARY", text); print(text)
         return 0

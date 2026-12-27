@@ -15,7 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(ROOT / "tools")); sys.path.insert(0, str(ROOT / ".claude" / "hooks"))
-import no_lane as NL, pr_rest
+import no_lane as NL, pr_rest, providers as P
 import codex_launch as L, gitid, run_facts, safety_box as B, scrub
 from safety_box import NO_HOOKS, guarded as _sh, leaks, secret_values
 
@@ -353,7 +353,7 @@ class Env:
         self.say = lambda t: print(t, flush=True)
         p = (R.CFG.get("providers") or {}).get("codex") or {}
         self.limits = {**(R.CFG.get("codex_limits") or {}), **{k: p[v] or 1000 for k, v in (("start_pct", "stop_pct"), ("max_pct", "limit_pct")) if v in p}}      # 0 = no line, as in providers.over()
-        self.standing = p.get("enabled") is True and p.get("local") is True and (R.CFG.get("role_routing") or {}).get("worker") == "router"
+        self.standing = p.get("enabled") is True and p.get("local") is True and P.routed(R.CFG, "worker")      # the owner's row: router, or Codex itself (#6177)
     def plan(self, cfg): return plan_now(cfg, self.system, self.owner_sessions)
     def sh(self, cmd, cwd=None): return self.R.run(cmd, cwd=str(cwd or self.main), timeout=600, env={"PYTHONUTF8": "1"})
     def stat(self, n, event, **fields): self.R.stat(n, "codex", event, **fields)
@@ -438,7 +438,7 @@ def issue_of(env, n):
     if str(d.get("state")).upper() != "OPEN": raise Refused(f"issue #{n} is not open")
     return d["title"], [x["name"] for x in d.get("labels") or []]
 
-STANDING = "standing order #5061"      # the router's start: allowed only while the owner's switch [role_routing] worker = "router" is on
+STANDING = "standing order #5061"      # the router's start: allowed only while the owner's switch [role_routing] worker is off "claude"
 
 def save_unfinished(env, cfg, n, title, model, effort, wt, pr, task, manifest, made, out_dir, files):
     """#5061: the plan limit ended the run: what it wrote goes to a draft PR / saved branch, through the same push checks -> where it is, '' = nothing saved."""
@@ -449,14 +449,8 @@ def save_unfinished(env, cfg, n, title, model, effort, wt, pr, task, manifest, m
     except (Refused, OSError) as e:
         env.say(f"the unfinished work was not saved to a branch: {e}"); return ""
 
-def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
-    """-> 0 done (PR pushed, review started), 1 anything else. The last line printed is the RESULT line."""
-    import owner_task
-    title, labels = issue_of(env, n)
-    first = mode == "run" or not approved(env, n)      # a fix of an already approved task needs no new owner words (#4152)
-    if first:
-        why = "" if quote == STANDING and getattr(env, "standing", False) else owner_task.refuse(title, "" if quote == STANDING else quote, {"via": "chat"}, env.owner_id)
-        if why: raise Refused(f"not the owner's start: {why}")
+def may_start(env, cfg, n, mode, model):
+    """Every check before a run, the same for a task and for one model call (#6180) -> (the plan percent now, the limits). Refuses with the reason."""
     L.need_host(cfg, env.system)      # #5997: before the ping, which is a model call too
     lim = limits(env)
     before, read_at = plan_now(cfg, env.system, env.owner_sessions)
@@ -468,6 +462,17 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     if why := env.busy(): raise Refused(f"the PC is busy ({why if isinstance(why, str) else 'memory or CPU'}): try later")
     bad = [name for name, ok, _ in L.checks(cfg, env.system) if not ok]
     if bad: raise Refused("the Codex user check fails: " + ", ".join(bad))
+    return before, lim
+
+def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
+    """-> 0 done (PR pushed, review started), 1 anything else. The last line printed is the RESULT line."""
+    import owner_task
+    title, labels = issue_of(env, n)
+    first = mode == "run" or not approved(env, n)      # a fix of an already approved task needs no new owner words (#4152)
+    if first:
+        why = "" if quote == STANDING and getattr(env, "standing", False) else owner_task.refuse(title, "" if quote == STANDING else quote, {"via": "chat"}, env.owner_id)
+        if why: raise Refused(f"not the owner's start: {why}")
+    before, lim = may_start(env, cfg, n, mode, model)
     wt, pr = prepare(env.sh, env.main, n, mode, env.repo)
     points = unread = ""
     if mode == "fix":
@@ -519,9 +524,14 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
                 session = "new session (resume failed)"
                 env.say(f"Codex #{n}: the session {thread} could not be resumed: starting a new session")
                 thread = None
+    worker_timing = {}
     if not thread:
+        started_at = time.monotonic()
         (rc, out, err, late), stopped = go(None)
+        elapsed = time.monotonic() - started_at
         res = parse(out, err, rc, late)
+        if mode == "run" and stopped is None and res["status"] == "ok":
+            worker_timing["worker_elapsed_s"] = elapsed
     env.say(f"Codex #{n}: {session}")
     (out_dir / "events.jsonl").write_text(out, encoding="utf-8"); (out_dir / "stderr.txt").write_text(err, encoding="utf-8")
     if res["thread"]: save_session(env, n, res["thread"], task)
@@ -532,7 +542,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     tokens = {k: use[k] for k in run_facts.TOK if use[k] is not None}
     after = use["week_pct"]
     env.stat(n, "fix_done" if mode == "fix" else "worker_done", harness="codex", model=model, effort=effort, where="pc", session=session,      # Codex's own plan, not Claude's
-             plan_week_before=before, plan_week_after=after, plan_5h_before=None, plan_5h_after=use["five_h_pct"], **tokens)
+             plan_week_before=before, plan_week_after=after, plan_5h_before=None, plan_5h_after=use["five_h_pct"], **tokens, **worker_timing)
     counts = " ".join(f"{k}={v}" for k, v in run_facts.usage_fields(tokens).items())
     usage = (f"harness=codex model={model} effort={effort} {counts} "
              f"plan_week_before={pct_text(before)} plan_week_after={pct_text(after)}")

@@ -17,6 +17,11 @@ A review that was not an Opus medium+ run on the head (docs-only Sonnet review, 
 **Opus approver** (`approver.py`, #1607; it logs model + effort too) does a merge check first: the diff matches the issue, no owner-only area, review
 verdict and CI ok. It merges only if the approver approves; otherwise it goes back to review, or to the owner as one card.
 
+## The command guard (#5449, owner 24 Dec 2026)
+Agents may change `.claude/hooks/guard.py` and its tests by a reviewed change. It is an agent PR of its own task that needs ALL of: `tools/runner/test_guard_dangerous.py` and `tools/runner/test_guard.py` green, the change made on Opus with
+effort high, and an independent Opus review with effort high. Edit the file with the edit tool. Dropping or weakening a row of the dangerous-commands test, or a refused row (`BLOCK`, `BYPASS`) of `test_guard.py`, is not covered: that goes to the owner. So do the settings, permissions and the other hooks.
+A refusal by the guard stays final: changing the guard is never a way round a block of the task at hand. The merge code still asks the owner for the merge OK of a `.claude/hooks` file (lists below).
+
 ## The merge system goes to the Opus approver (#4806, owner 19 Dec 2026)
 Owner's words: "i want faster and less approver for me.. the factory should go without me". The merge system is no longer an owner card. The separate Opus approver decides it
 as the moved kind `merge-system` (`approver.MERGE_SYSTEM`, `approver.moved_kinds`). The approver must APPROVE the exact head: a review alone never merges it. The owner gets the usual notice after the merge
@@ -49,12 +54,14 @@ Code: areas 1-3 and 5 `approver.needs_owner` + `merge_rules.owner_reason`; 6-10 
 
 ## The narrower rule (#2781)
 Areas 1-5 and 6-9 are decided by file path, which sent harmless edits to the owner (PR 2716: one character in a comment of a file named `budget.txt`).
-Two cases no longer reach the owner (`approver.comment_only`, `approver.KEEP_WORD_SAFE`; a PR that is not the owner's still gets the Opus approver, #1607):
+Three cases no longer reach the owner (`approver.comment_only`, `approver.KEEP_WORD_SAFE`; a PR that is not the owner's still gets the Opus approver, #1607):
 - A plain modification (no rename, delete or new file) of a keyword-named file (secrets, money) or an area 6-9 file whose patch changes ONLY comments or
   blank lines: full-line comments (`#` in `.py .sh .toml .yml .yaml .txt .cfg .ini`, `//` or one single `/* */` in `.js .mjs .cjs .ts`), and a trailing comment
   (only `.py .sh .toml .yml .yaml`, `//` in JS) whose code part stays the same. Code lines are compared block by block, in order: a moved or reordered line never
   passes. Text that looks like a secret in the new comment (keys, tokens, `password: ...`, 32+ character strings) keeps it with the owner.
 - `oren2/tests/budget.*` is the game tests' time budget, not money.
+- #6000 / #6193: a test, scenario or document whose file NAME alone has a money or secret word (`approver._sensitive_file_name_only`; PR 5620: `test_credit_review.py`) goes to the Opus approver.
+  No patch, a secret-looking added line, a keyword directory or the real credit / billing code keeps it with the owner.
 `tools/runner/runner.py` is NOT narrowed: it holds the merge gate, so every change to it stays an approval-rule change (the review showed gate logic in neutral-named functions).
 Never narrowed here: the approval-rule files (merge.py, merge_ok.py, approver.py, owner_q.py, qwin.py, trust.py, ghauth.py, guards.py, console_mirror.py, runner.py, config.toml,
 CLAUDE.md, `.claude/hooks/`); since #3596 a purely ADDED, non-loosening change of merge.py, merge_ok.py, approver.py, owner_q.py, qwin.py and console_mirror.py goes to the approver (section below), the rule and settings files (FLOW.md, `.claude/settings`, merge_rules.py, tester.py), workflows (`workflow_sensitive` decides), deletes, renames,
@@ -79,7 +86,7 @@ override and a line in the weekly round. Code: `approver.TIGHT_CODE` / `TIGHT_TE
 - Cards per day by class, and cards asked again because the head moved: `python3 tools/runner/owner_card_stats.py [days]` (numbers only; test `test_owner_card_stats.py`).
 - A yes carries to a new head when main was merged in and the PR's OWN diff is the same (`mechsync.pr_diff_unchanged`; main may change other lines, even of the same files), also when a worker or resolver session
   made the merge (`merge_ok.auto_carry`, read at the gate and before a card is posted; one try per head). The way from the asked head must be clean merges of main only (`only_clean_merges`: every first-parent commit is a
-  two-parent merge whose tree is git's own merge, second parent already in main, or what `mechsync.sync` adds, #5149: a difference or conflict only in the built files and `budget.txt`, or a one-parent rebuild commit of those files only): any other plain commit, a hand-edited or conflict-resolved merge, a merge of another branch, any extra PR line, a new or removed file,
+  two-parent merge whose tree is git's own merge, second parent already in main, or what `mechsync.sync` adds, #5149: a difference or conflict only in the built files and `budget.txt` (or in a list file of `mechsync.LIST_FILES`, holding exactly what the keep-both script `resolve_list` makes, #5281), or a one-parent rebuild commit of those files only): any other plain commit, a hand-edited or conflict-resolved merge, a merge of another branch, any extra PR line, a new or removed file,
   or unreadable git = a new head = a new card. Test: `test_hold_forward.py`.
 - The cards left for the day are ONE table in the owner round (`python3 tools/runner/owner_cards.py table`; a row per PR and a table id, one digit per row: 1 approve, 2 not now; `owner_cards.py answer <table id> "1,2,1" --quote "..."` records each row, only while the list still has the id he saw, through the inspector's chat path). Test: `test_owner_table.py`.
 
@@ -96,7 +103,7 @@ after the merge that he can override (an override is a new issue; the Sunday rou
    merge call, no registry `"kind": "agent"`, and no removed `--check`, backup, undo, `exit(2)` or registry reason. Only the owner still runs the scripts.
 Kind 1 is deliberately ONE file. #3046 also judged `config.toml` (PR 2992) as no change to approvals, but it holds the approval settings (owner login, trust, merge place), so a patch-text check cannot tell safely;
 a second file is added only by a new issue with its own test. A PR that ALSO touches a rule or settings file (`merge_rules.RULE_PATHS`: FLOW.md, `.claude/settings`, permissions, hooks, merge_rules.py, tester.py) is never moved: it keeps its old answer.
-Kind 3 needs `"kind": "owner-only"` on every NEW registry entry (`owner_run.py` reads an entry with no kind as agent-run). No card while the approver works: `runner._merge_ok_wait` and `merge_ok_sweep` hold such a PR
+Kind 3 needs `"kind": "owner-only"` on every NEW registry entry (a file `tools/owner_scripts/registry/<id>.json`, #5281) (`owner_run.py` reads an entry with no kind as agent-run). No card while the approver works: `runner._merge_ok_wait` and `merge_ok_sweep` hold such a PR
 (`APPROVER_FIRST`) and post the owner card only when `APPROVER_STUCK` says the approver rejected, never started or never answered. All four skips (also `mergegap.tier_r_step` and `held_merge_ok`) use the
 one check `runner.approver_first_stuck`: a head with no approver code of this runner (moved after the lane, a cloud or manual PR, a failed file read) gets the approver started there, and if there is still no code
 it counts as "never started" (the card and the 2 h alarm), never a silent wait. Tests: `test_approver_first_wait.py`, `test_mergegap.py`.

@@ -557,3 +557,17 @@ assert c2 == [] and al2 == [], "the same reason still holds: named once"
 c1, al1, c2, al2 = again(pr(304), pr(304), merge_first=(1, "REFUSED: PR #304: touches a merge-gate path"))
 assert c1 == ["304"] and len(al1) == 1 and c2 == [] and al2 == [], "a real refusal stays named once, no retry"
 print("ok #5927 merge gap retries after a temporary reason")
+# ---- #5314: the wait mark (`blocked` + `auto-wait`, #5830) of a task that waits for its own open PR is no hold on that PR's merge ----
+MARK = ["blocked", "auto-wait"]
+acts, calls, alarms, path = run_tick([pr(310)], issues=[(310, MARK)])
+assert ids(acts) == [(310, "")] and calls == ["310"] and alarms == [], (acts, calls, alarms)
+assert reasons(path) == {310: "ready, merge not done yet"}, reasons(path)
+for held, on_pr in ((["blocked"], []), ([*MARK, "needs-orchestrator"], []), (MARK, ["blocked"])):      # a real hold still holds: a bare `blocked`, a second hold next to the mark, a `blocked` PR
+    acts, calls, alarms, path = run_tick([pr(311, labels=on_pr)], issues=[(311, held)])
+    assert ids(acts) == [(311, "blocked")] and calls == [] and len(alarms) == 1, (held, on_pr, acts, calls, alarms)
+    assert reasons(path) == {311: "blocked label"}, reasons(path)
+acts, calls, alarms, _ = run_tick([pr(312)], merge_rc={312: (1, "REFUSED: PR #312: touches a merge-gate path")}, issues=[(312, MARK)])
+assert calls == ["312"] and len(alarms) == 1 and "merge-gate path" in alarms[0][2], "the merge guard still decides"
+c1, al1, c2, al2 = again(pr(313, labels=["blocked"]), pr(313), issues2=[(313, MARK)])
+assert c1 == [] and c2 == ["313"], ("named as blocked before, only the wait mark is left", c1, c2)
+print("ok #5314 merge gap: a wait mark holds no merge")

@@ -47,6 +47,7 @@ ETAG_ERR_MAX = 25_000      # bytes: rl_error() takes at most 2000 characters, at
 ETAG_PAGES = 30            # pages of one paged read (a runaway Link chain ends here)
 MAX_AGE = 180              # s; the watchdog refreshes every ~60 s
 CLOSED_KEEP = 300          # closed issues kept across refreshes (the panel's/cleanup's 300)
+CLOSED_HISTORY_PAGES = 12  # #1730: bound the seven-day history read to 1200 issues
 TRIES = 5                  # rate-limited calls: tries before the caller gets the error
 ALARM_PCT = 20
 LIMITED = RUNS / "gh_limited.json"   # #469: {"until": {who: ts}, "hits": [[ts, who, kind], ...]}
@@ -470,12 +471,13 @@ def _gql_last(f):
     try: return json.loads(Path(f).read_text(encoding="utf-8")).get("at", 0)
     except (OSError, ValueError): return 0
 
-def gql_alarm(now=None, limit=GQL_ALARM_PER_H, tell=None, state=None, every_s=3600):
+def gql_alarm(now=None, limit=GQL_ALARM_PER_H, tell=None, state=None, every_s=3600, calls=None):
     """#2291: GraphQL calls of the last hour above `limit` -> ONE alarm (console + push through alerts.raise_alarm) naming the top caller, then silent for
-    `every_s`. Returns the alarm text, or '' (below the limit, or already told this hour). `tell(text)` is injectable (tests)."""
+    `every_s`. Returns the alarm text, or '' (below the limit, or already told this hour). `tell(text)` is injectable (tests).
+    `calls` = _calls() when the caller has just parsed the log (#5696)."""
     now = time.time() if now is None else now
     by = {}
-    for t, _w, caller, ep in _calls():
+    for t, _w, caller, ep in _calls() if calls is None else calls:
         if now - 3600 <= t <= now + 1 and _is_graphql(ep): by[caller] = by.get(caller, 0) + 1
     n = sum(by.values())
     if n <= limit: return ""
@@ -496,6 +498,10 @@ def gql_alarm(now=None, limit=GQL_ALARM_PER_H, tell=None, state=None, every_s=36
 def note_call(now=None, who="app", caller=None, endpoint="", status=""):
     """One real GitHub call. status '304' (#1102) = answered 'not modified': logged, but not a call that counts against the limit."""
     _tick_count("gh")      # #3949: the running watchdog step counts its real gh calls
+    mix = getattr(_TICK, "call_mix", None)
+    if mix is not None and endpoint:
+        with _WAITS_LOCK:
+            mix[endpoint] = mix.get(endpoint, 0) + 1
     _append(CALLS, f"{now if now is not None else time.time():.0f} {who} {caller or caller_of(['gh'])}" + (f" {endpoint.replace(' ', '_')}" if endpoint else "") + (f" {status}" if status else ""))
 
 def _lines(path):
@@ -1080,6 +1086,47 @@ def refresh(run, now=None, run_owner=None, clock=None) -> GhCache:
         return c
     finally: _refreshing = False; LIVE.clear()
 
+def _closed_history(first, next_page, open_nums, now):
+    """Prove coverage using only the contiguous UPDATED_AT prefix of this refresh."""
+    total = first.get("totalCount")
+    cutoff = datetime.datetime.fromtimestamp(now - 7 * 86400, datetime.timezone.utc)
+    issues, numbers, cursors = [], set(), set()
+    page, oldest = first, None
+    for _ in range(CLOSED_HISTORY_PAGES):
+        if not isinstance(page, dict):
+            return None, None
+        nodes, info = page.get("nodes"), page.get("pageInfo") or {}
+        more = info.get("hasNextPage")
+        if (not isinstance(total, int) or page.get("totalCount") != total
+                or not isinstance(nodes, list) or not isinstance(more, bool)
+                or len(nodes) != min(100, total - len(issues))
+                or more != (len(issues) + len(nodes) < total)):
+            return None, None
+        for node in nodes:
+            try:
+                n = node["number"]
+                updated = datetime.datetime.fromisoformat(node["updatedAt"].replace("Z", "+00:00"))
+                closed = datetime.datetime.fromisoformat(node["closedAt"].replace("Z", "+00:00"))
+                if (updated.tzinfo is None or closed.tzinfo is None or n in numbers or n in open_nums
+                        or closed > updated or (oldest is not None and updated > oldest)):
+                    return None, None
+            except (KeyError, TypeError, ValueError, AttributeError):
+                return None, None
+            oldest = updated
+            numbers.add(n)
+            issues.append(_flat(node))
+        if not more:
+            return issues, 0
+        if oldest <= cutoff:
+            return issues, oldest.timestamp()
+        cursor = info.get("endCursor")
+        if not cursor or cursor in cursors or len(cursors) == CLOSED_HISTORY_PAGES - 1:
+            break
+        cursors.add(cursor)
+        page = next_page(cursor)
+    return None, None
+
+
 def _refresh(run, now=None, run_owner=None) -> GhCache:
     """The ONE reader (watchdog, once a minute). run(cmd) -> (rc, out). Writes and returns the cache; raises on a gh error (old cache stays).
     #363: run_owner (set when the GitHub App is on) reads the owner's own budget too -> c['rate_owner']."""
@@ -1103,18 +1150,33 @@ def _refresh(run, now=None, run_owner=None) -> GhCache:
                 if f.get("comments_cut"): i["comments_cut"] = True
                 else: i.pop("comments_cut", None)
     refused = _refetch_comments(run, opn, prev.get("open"))             # #5802
+    closed_pages = {}
+
+    def closed_page(cursor):
+        if cursor not in closed_pages:
+            try:
+                closed_pages[cursor] = _query(run, False, closed_cur=cursor, want_open=False).get("closed")
+            except RuntimeError:
+                closed_pages[cursor] = None
+        return closed_pages[cursor]
+
     closed = merge_closed(prev.get("closed") or [], [_flat(i) for i in _nn(repo["closed"])], open_nums)
     total, ccur = repo["closed"].get("totalCount", len(closed)), repo["closed"]["pageInfo"]
     for _ in range(2):                                                  # first run: fill the closed list once (later: one page a minute)
         if len(closed) >= min(CLOSED_KEEP, total) or not ccur.get("hasNextPage"): break
-        page = _query(run, False, closed_cur=ccur["endCursor"], want_open=False)["closed"]
+        page = closed_page(ccur["endCursor"])
+        if not page or not page.get("pageInfo"): break
         closed = merge_closed(closed, [_flat(i) for i in _nn(page)], open_nums); ccur = page["pageInfo"]
+    history, covered_from = _closed_history(repo["closed"], closed_page, open_nums, now)
     refs = repo.get("refs") or {}
     c: GhCache = {"ts": now, "open": opn, "open_complete": not cur.get("hasNextPage"), "closed": closed, "closed_total": total,
          "prs": _heal([_flat(p) for p in _nn(repo.get("prs"))], prev.get("prs")), "open_prs": (repo.get("openPrs") or {}).get("totalCount", 0),
          "prs_complete": len((repo.get("prs") or {}).get("nodes") or []) < 100,
          "lanes": {n["name"]: (n.get("target") or {}).get("committedDate", "") for n in _nn(refs)},
          "lanes_complete": not (refs.get("pageInfo") or {}).get("hasNextPage"), "rate": dict(prev.get("rate") or {})}
+    if history is not None:
+        c["closed_history"] = history
+        c["closed_covered_from"] = covered_from
     if GAME and repo.get("game"):                                       # #792: GAME's PRs ride in the same query; PR numbers are GAME's own (they restart at 1)
         g = repo["game"]; gn = _nn(g.get("prs")); gr = g.get("refs") or {}
         c["game"] = {"prs": _heal([_flat(p) for p in gn], (prev.get("game") or {}).get("prs")), "open_prs": (g.get("openPrs") or {}).get("totalCount", 0), "prs_complete": g.get("prs") is not None and len((g.get("prs") or {}).get("nodes") or []) < GAME_PRS,     # #3834: null nodes count (a refused part is a missing PR)
@@ -1191,9 +1253,24 @@ def _section(c: GhCache, repo) -> RepoCache | None:
     if GAME and repo == GAME and c.get("game"): return {**c["game"], "open": [], "closed": [], "open_complete": True, "closed_total": 0}
     return None
 
+@contextmanager
+def live_prs():
+    """Watchdog decision reads bypass the shared PR snapshot and tick memo."""
+    prev = getattr(_TICK, "live_prs", False), getattr(_TICK, "nomemo", False)
+    _TICK.live_prs = _TICK.nomemo = True
+    try:
+        yield
+    finally:
+        _TICK.live_prs, _TICK.nomemo = prev
+
+
+def _live_pr(cmd):
+    return cmd[1] == "pr" and getattr(_TICK, "live_prs", False)
+
+
 def answer(cmd, now=None, max_age=None):
     """(0, json text) when the cache can answer this read exactly enough, else None (-> real gh). max_age: #911 a staler cache is fine."""
-    if len(cmd) < 3 or cmd[0] != "gh" or is_write(cmd): return None
+    if len(cmd) < 3 or cmd[0] != "gh" or is_write(cmd) or _live_pr(cmd): return None
     now = time.time() if now is None else now
     c = _usable(now, max_age)
     if not c:
@@ -1649,7 +1726,7 @@ def _call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     if not cmd or cmd[0] != "gh": return raw()
     hit = answer(cmd, now)
     if hit: return hit
-    if FRESH and cmd[1:3] == ["pr", "list"] and (hit := snapshot_list(cmd, FRESH, now)): return hit   # #2289: the shared snapshot after a write
+    if FRESH and not _live_pr(cmd) and cmd[1:3] == ["pr", "list"] and (hit := snapshot_list(cmd, FRESH, now)): return hit   # #2289: the shared snapshot after a write
     if cmd[1] in ("issue", "label") and (hit := rest_issue(cmd, raw, now, sleep, alt, who)) is not None: return hit   # #2290: REST (ETag) instead of GraphQL
     if repo := _open_list_repo(cmd):                             # #5777: one copy of the open PR list for every reader
         return shared_open_list(cmd, repo, lambda: _send(cmd, raw, now, sleep, alt, who), now)
@@ -1678,8 +1755,9 @@ def _send(cmd, raw, now, sleep, alt, who):
     if len(cmd) > 2 and cmd[1] == "pr" and not is_write(cmd): note_pr_miss(cmd, caller, now)   # #1248
     ok, why = read_allowed(cmd, who, now)                        # #1104: budget guard (slow < 40%, only merger/canary < 20%)
     if not ok: return 1, why
-    counted, saved = _parse_calls()
-    if budget.log_line(counted, now, saved=saved): gql_alarm(now)   # #2291 (once per 5 min); #1104: one rate-log line per 5 min (#1102: 304 answers apart)
+    if budget.log_due(now):                                      # #1104: one rate-log line per 5 min; #5696: the whole call log is parsed only for it
+        counted, saved = _parse_calls()
+        if budget.log_line(counted, now, saved=saved): gql_alarm(now, calls=counted)   # #2291; #1102: 304 answers apart
     plan = cond_plan(cmd) if cmd[1:3] != ["api", "rate_limit"] else None   # #1102: a plain REST read is a conditional request
     tries = 1 if tick_cap() or not waiting_allowed() else TRIES
     rc, out = 1, ""

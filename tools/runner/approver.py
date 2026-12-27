@@ -157,7 +157,7 @@ def file_list(raw, changed_files):
 # the owner. The Opus approver then judges the real change with the kind's own rule (KIND_RULES) and REJECTs when unsure; REJECT / no answer = one owner card.
 # The no-card rule (merge_rules.auto_merge_refusal) never merges these on a review alone: `approver_first` makes the approver's approval of the exact head a must.
 CONSOLE_FILE = "tools/console/console_part.js"
-REGISTRY_FILE = "tools/owner_scripts/registry.json"
+REGISTRY_DIR = "tools/owner_scripts/registry/"      # #5281: one file per script
 # #3596 kind 4 'approval-tightening' (owner, 11 Dec 2026): of the merge system only a change that LOOSENS a gate stays the owner's card. Tightening, tests, alarms and docs go to the
 # approver first. The floor reads the patch: a removed line with a gate word (refusal, check, gate, owner, label, trust, answer, verdict ...) that is not re-added, or an added bypass
 # (merge call, --admin, --no-verify, auto-merge, skip-ci, `or True`, an 'approved' / 'OPEN' literal, an answer-forging call, force) = loosening = the owner. trust.py, ghauth.py, runner.py,
@@ -287,7 +287,7 @@ def _kind_of(f, patch):
         return "slack-notify"
     if p.startswith(owner_areas.OWNER_SCRIPTS):
         if any(_secret_like(x) for x in add): return ""
-        if p == REGISTRY_FILE:      # owner_run.py reads an entry with no "kind" as agent-run: every new entry must say "owner-only", and no added "kind" may say anything else
+        if p.startswith(REGISTRY_DIR):      # owner_run.py reads an entry with no "kind" as agent-run: every new entry must say "owner-only", and no added "kind" may say anything else
             new = _new_only(add, rem)
             if sum(len(re.findall(r'"file"\s*:', x)) for x in new) > sum(len(RE_KIND_OWNER.findall(x)) for x in new): return ""
             if any(re.search(r'"kind"\s*:', x) and not RE_KIND_OWNER.search(x) for x in new): return ""
@@ -304,11 +304,16 @@ SWITCH_KINDS = {"instruction-wording", "instruction-script"}
 RE_INSTRUCTION_NAME = re.compile(r"\bCLAUDE\.md\b")
 KIND_HE.update({"instruction-wording": "ניסוח בקובצי ההוראות", "instruction-script": "סקריפט לשינוי ניסוח בהוראות"})
 
+RE_NO_BYPASS = re.compile(r"\bno brake bypass\b", re.I)      # #6000: the queue-order rule says orders do NOT bypass the brakes
+
 def _owner_words(patch):
-    """#5655: True when a changed line (old or new text) of one file patch hits wording_gate's owner-only word check (permission, spending, key, privacy, delete...)."""
+    """#5655: True when a changed line (old or new text) of one file patch hits wording_gate's owner-only word check (permission, spending, key, privacy, delete...).
+    #6000: the phrase "no brake bypass" is no hit when the old and the new lines have it equally often (the rule stays); dropped, added or without its "no" it is."""
     from wording_gate import OWNER_ONLY
     ch = _changed(patch)
-    return ch is not None and any(OWNER_ONLY.search(x) for x in ch[0] + ch[1])
+    if ch is None: return False
+    new, old = (sum(len(RE_NO_BYPASS.findall(x)) for x in side) for side in ch[:2])
+    return any(OWNER_ONLY.search(RE_NO_BYPASS.sub("", x) if new == old else x) for x in ch[0] + ch[1])
 
 def instruction_kinds(files, patches=None):
     """Pure (#5487): {path: kind} of the instruction-wording files of a PR, {} while the switch is off. No patch, a new name, a delete, or an owner-only word on a changed line of CLAUDE.md / FLOW.md (#5655) = no kind."""
@@ -321,7 +326,7 @@ def instruction_kinds(files, patches=None):
         ch = _changed((patches or {}).get(f["path"]))
         if ch is None: continue
         if p in INSTRUCTION_FILES and f.get("status") != "added" and not _owner_words(patches[f["path"]]): out[p] = "instruction-wording"
-        elif p.startswith("tools/owner_scripts/") and p != REGISTRY_FILE and any(RE_INSTRUCTION_NAME.search(x) for x in ch[0]): out[p] = "instruction-script"
+        elif p.startswith("tools/owner_scripts/") and not p.startswith(REGISTRY_DIR) and any(RE_INSTRUCTION_NAME.search(x) for x in ch[0]): out[p] = "instruction-script"
     return out
 
 def moved_kinds(files, patches=None):
@@ -370,7 +375,7 @@ def approver_kinds(files, labels=(), patches=None):
     kinds = {**moved_kinds(files, patches), **relaxed_kinds(files, patches)}       # #3295: the stricter per-file floor of a relaxed kind wins over the generic path kind
     kinds.update(instruction_kinds(files, patches))
     # the plain owner-scripts rule forbids CLAUDE.md: the script's own rule replaces it, but only when no other owner script is left (#5655)
-    if "instruction-script" in kinds.values() and not any(k == "owner-scripts" for p, k in kinds.items() if p != REGISTRY_FILE):
+    if "instruction-script" in kinds.values() and not any(k == "owner-scripts" for p, k in kinds.items() if not p.startswith(REGISTRY_DIR)):
         kinds = {p: k for p, k in kinds.items() if k != "owner-scripts"}
     if _self_managed():
         for x in files or []:

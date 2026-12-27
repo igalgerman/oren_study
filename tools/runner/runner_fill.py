@@ -1,7 +1,7 @@
 """#5402, #5527: the filler part of a runner pass: fill the free lanes, one pick at a time (check it, start it, then the next), with the start checks that read
 only what the decision needs. Housekeeping runs after it, in runner_house.py. New code beside runner.py (#4912), which re-exports every name here
 (`from runner_fill import *`); runner's names are read through _R() at call time."""
-import sys, threading
+import json, sys, threading
 from concurrent.futures import ThreadPoolExecutor
 import lane_count
 import passlog as PL
@@ -100,6 +100,26 @@ def fill_lanes(pick, check, start, holds_lane, first=(), late=lambda: False):
         if holds_lane(n): running[n] = w
     return running, checked, [c["number"] for c, _ in queue]
 
+def save_pass_holds(chosen, dropped, pick_drops, now=None):
+    """#6271: publish the latest PR and file refusals from a fill or a watchdog check."""
+    import atomic_io
+    from ready_hold import PASS_HOLDS
+
+    R = _R()
+    accepted = {c["number"] for c in chosen}
+    holds = {}
+    for n, why in {**pick_drops, **dropped}.items():
+        if n in accepted: continue      # a provisional file clash can clear within the fill
+        if why == "pr-wait" or why == "start check (pr-wait)":
+            holds[n] = "pr_wait"
+        elif why in ("same-file", "start check (same-file)") or R.doublework.SAME_FILE in why:
+            holds[n] = "same_file"
+    try:
+        atomic_io.write_text(R.RUNS / PASS_HOLDS, json.dumps({"at": R.time.time() if now is None else now, "holds": holds}))
+    except OSError as e:
+        R.log_line(f"{R.now()} could not save pass refusals: {e!r}")
+
+
 def fill_pass(issues, gv, safe, after=None):
     """The filler of one runner pass. safe(n) -> True = do not start n (the live check, asked once per issue); after = the other-provider step (#5061).
     -> {chosen, wmap, picked, dropped, drops, results}."""
@@ -149,4 +169,5 @@ def fill_pass(issues, gv, safe, after=None):
                         if check(c): picked.append(c["number"]); start(c, w)
         _FILL.memo = None
         results = [r for g in got for r in (g if isinstance(g, list) else g.result())]
+    save_pass_holds(chosen, dropped, drops)
     return {"chosen": chosen, "wmap": wmap, "picked": picked, "dropped": dropped, "drops": drops, "results": results}

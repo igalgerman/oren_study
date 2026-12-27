@@ -120,5 +120,23 @@ check([x["words"] for x in L.load(H3)["items"]] == ["make the map bigger"], "the
 i2 = L.add("Sent using Slack", home=H3, now=T0 + 5); L.add("other ask\nSent using Slack", home=H3, now=T0 + 6)
 check(not any(x.get("repeat") for x in L.load(H3)["items"]), "a signature line is never REPEAT")
 
+# #5661 `merge`: the ledger of the other machine is added to this one: nothing here is overwritten, no entry twice, no secret comes in
+KEY = "ghp_" + "a1B2" * 9
+pc, srv = tempfile.mkdtemp(prefix="ledger-pc-"), tempfile.mkdtemp(prefix="ledger-srv-")
+L.add("make the sun yellow", home=pc, now=T0); L.add("make the sun yellow", home=pc, now=T0 + 10); L.add(f"use {KEY} there", home=pc, now=T0 + 20)
+L.file_issue("a1", 2610, home=pc)
+L.add("a new ask on the server", home=srv, now=T0 + 500)
+src = Path(pc) / "ask_ledger.json"
+r = subprocess.run([sys.executable, str(HERE / "ask_ledger.py"), "merge", "-"], input=src.read_bytes(), capture_output=True, env={**os.environ, "OREN_HOME": srv})
+check(r.returncode == 0 and b"added 3" in r.stdout and b"removed from a4" in r.stdout and KEY.encode() not in r.stdout + r.stderr and b"sun" not in r.stdout + r.stderr, f"merge from stdin, numbers only: {r.stdout} {r.stderr}")
+got = L.load(srv)["items"]; by = {i["id"]: i for i in got}
+check(len(got) == 4 and len(by) == 4 and got[0]["words"] == "a new ask on the server", f"the server's own entry stays, ids are new and unique: {got}")
+suns = [i for i in got if i["words"] == "make the sun yellow"]
+check(len(suns) == 2 and suns[0]["issue"] == 2610 and suns[0]["status"] == "done" and suns[1]["repeat_of"] == suns[0]["id"], f"the entries keep their state and their repeat link: {suns}")
+check(KEY not in (Path(srv) / "ask_ledger.json").read_text(), "no token comes in")
+check(L.merge(src.read_bytes(), home=srv) == 0 and len(L.load(srv)["items"]) == 4, "a second merge adds nothing")
+r = subprocess.run([sys.executable, str(HERE / "ask_ledger.py"), "merge", "-"], input=b"not a ledger", capture_output=True, env={**os.environ, "OREN_HOME": srv})
+check(r.returncode == 2 and len(L.load(srv)["items"]) == 4, f"a bad file changes nothing: {r.returncode}")
+
 if fails: print(f"{len(fails)} failed"); sys.exit(1)
 print("ask_ledger: all ok")
