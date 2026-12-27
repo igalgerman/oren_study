@@ -67,7 +67,7 @@ const until = (pg, fn, arg, ms = 8000) => pg.waitForFunction(fn, arg, { timeout:
   /* the parent's phone: a stub push stack (a real subscription needs https + a push service) */
   await B.addInitScript(() => { const subs = { cur: null }; const reg = { pushManager: { getSubscription: async () => subs.cur, subscribe: async () => (subs.cur = { endpoint: 'https://push.example/abc123def', unsubscribe: async () => { subs.cur = null; return true; } }) } };
     Object.defineProperty(navigator, 'serviceWorker', { value: { register: async () => reg, ready: Promise.resolve(reg) }, configurable: true });
-    window.PushManager = window.PushManager || function () { }; window.Notification = { permission: 'default', requestPermission: async () => 'granted' }; });
+    window.PushManager = window.PushManager || function () { }; window.Notification = { permission: 'default', async requestPermission() { return this.permission = 'granted'; } }; });
   await B.reload(); await B.waitForFunction(() => window.OREN && window.OREN.family && window.TAL && window.TAL.S().daily && window.HEALTH, null, { timeout: 20000 }).catch(() => { }); await L.noCoach(B);
   await B.evaluate(() => localStorage.setItem('oren4-played', window.OREN.today()));
   const kidLock = () => A.evaluate(() => ({ t: [...document.querySelectorAll('.tlock h2')].map(x => x.textContent), h: [...document.querySelectorAll('.hlock h2')].map(x => x.textContent) }));
