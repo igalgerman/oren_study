@@ -129,6 +129,7 @@ for bad in (["--bogus"], ["--check", "--nope"]):
     r = subprocess.run([sys.executable, str(SCRIPT)] + bad, capture_output=True, text=True, timeout=30); assert r.returncode == 2, (bad, r.returncode, r.stderr)
 
 # ---- the registry: registered, owner-only for privacy (the support email is on Google's consent screen), needs the console's own site first
-reg = {e["id"]: e for e in json.loads((ROOT / "tools" / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"]}
+import sys as _sys; _sys.path.insert(0, str(ROOT / "tools" / "owner_scripts")); from _registry import load as _load_registry   # #5281: one file per script
+reg = {e["id"]: e for e in _load_registry(ROOT / "tools" / "owner_scripts" / "registry")}
 e = reg["3732"]; assert e["file"] == "3732_console_login.py" and e["kind"] == "owner-only" and e["reason"] == "privacy" and e.get("needs") == "3730" and e["status"] in ("pending", "done", "blocked", "retired"), e
 print("ok: test_owner_script_3732")

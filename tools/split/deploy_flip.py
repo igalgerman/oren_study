@@ -85,7 +85,7 @@ def default_todo(repo):
     if not c: return "not filed (no ~/.oren/console.json)"
     it = T.build("infra", repo, 815, f"להגדיר {VAR}=1 במאגר התשתית (אחרת אין עלייה לאתר)",
                  ["GitHub ← המאגר ← Settings ← Secrets and variables ← Actions", "Variables ← New repository variable", f"Name: {VAR}  Value: 1"],
-                 f"variable:{VAR}=1", slug="deploy-enabled-infra")
+                 f"variable:{VAR}=1", slug="deploy-enabled-infra", keep="settings")
     return T.add(c, it, T.Ctx())
 
 def init(infra, game, run=None, todo=None):

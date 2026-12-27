@@ -8,6 +8,7 @@ The owner can talk to it: `gov_agent.py talk --quote "<owner words>"` opens a He
 Commands: brief | run [--trigger <text>] | talk --quote Q | decisions. Config: [governor_agent] in config.toml (enabled = false = off).
 Pure functions take their inputs; file IO and the model call only in snapshot()/run()/tick()/talk()."""
 import atomic_io as AW
+import model_pins
 import json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -125,9 +126,23 @@ def h_week_ending(s, mem, c):
     if s["reset"] and 0 < s["reset"] - s["now"] <= float(c["week_ending_h"]) * 3600:
         return str(int(s["reset"])), f"the week ends in {(s['reset'] - s['now']) / 3600:.0f} h: use what is left, no stall and no burst"
 
+ALARM_QUIET_S = 24 * 3600                       # #5700: PACE, IDLE and STOPPED go off and on: an alarm is new only when it was not active this long
+PACE_ALARMS = ("PACE", "PROJECTION")            # #5700: while an owner rule overrides the pace, the agent cannot act on these
+
+def overridden(s):
+    """pure: the alarms an owner rule already overrides (an owner rule in force, or the owner's lane override the governor obeys)."""
+    import gov_rules
+    owner = any(r.get("by") == gov_rules.OWNER for r in gov_rules.active(s["rules"], s["now"]))
+    return PACE_ALARMS if owner or ((s.get("gv") or {}).get("override") or {}).get("mode") in ("lanes", "save") else ()
+
+def new_alarms(s, mem):
+    """pure: the alarms worth a look: not overridden and not active in the last 24 h (mem alarm_last = {alarm: when last seen active})."""
+    last, skip = mem.get("alarm_last") or {}, overridden(s)
+    return [a for a in s["alarms"] if a not in skip and s["now"] - last.get(a, 0) >= ALARM_QUIET_S]
+
 def h_usage_alarm(s, mem, c):
-    new = [a for a in s["alarms"] if a not in (mem.get("alarms") or [])]
-    if new: return ",".join(new), "new usage alarm: " + ", ".join(new)
+    new = new_alarms(s, mem)
+    if new: return f"{','.join(new)}@{int(s['now'])}", "new usage alarm: " + ", ".join(new)      # the time: the same alarm after a quiet day is a new occurrence
 
 def h_forecast_change(s, mem, c):
     v, was = s.get("view"), _num(mem.get("forecast"))
@@ -192,13 +207,15 @@ def may_run(mem, now, c):
     """pure: the brakes on the agent's own cost: '' or why not now."""
     if now - max(mem.get("last_run") or 0, mem.get("last_start") or 0) < float(c["min_gap_min"]) * 60: return "too soon after the last run"      # last_start: a run that crashed still counts
     if len([t for t in mem.get("runs") or [] if now - t < 86400]) >= int(c["max_per_day"]): return "the daily number of runs is used"
-    if mem.get("running_since") and now - mem["running_since"] < float(c["timeout_s"]) + 60: return "a run is going on"
+    if mem.get("running_since") and now - mem["running_since"] < 2 * float(c["timeout_s"]) + 120: return "a run is going on"
     return ""
 
 def remember(mem, s, hits, now):
     """pure: what the next hooks compare with."""
     seen = dict(mem.get("seen") or {}); seen.update({n: k for n, k, _ in hits})
-    return {**mem, "seen": seen, "alarms": s["alarms"], "reset": s["reset"] or mem.get("reset"), "last_run": now, "running_since": None,
+    last = {a: t for a, t in (mem.get("alarm_last") or {}).items() if now - t < ALARM_QUIET_S}
+    last.update({a: now for a in [*s["alarms"], *(mem.get("woke_for") or [])] if a not in overridden(s)})      # woke_for: off again before the run read the page, still handled
+    return {**mem, "seen": seen, "alarm_last": last, "woke_for": [], "reset": s["reset"] or mem.get("reset"), "last_run": now, "running_since": None,
             "forecast": s["view"]["recent"] if s.get("view") else mem.get("forecast"),
             "zero_since": (mem.get("zero_since") or now) if (s["gv"] or {}).get("budget_zero") else None, "runs": [t for t in mem.get("runs") or [] if now - t < 86400] + [now]}
 
@@ -338,23 +355,13 @@ def apply_actions(actions, st, now, week_reset, cfg, c):
     return st, results, notes
 
 # ---------- the run ----------
-def command(c):
-    import shutil
-    return [shutil.which("claude") or "claude", "-p", "--model", str(c["model"]), "--effort", str(c["effort"]), "--no-session-persistence", "--tools", "",
-            "--strict-mcp-config", "--output-format", "json"]
-
 def ask(text, c):
     """-> (ok, answer or why). Plan usage only: the API key variables are taken out of the child's environment. Never in a test."""
     if os.environ.get("OREN_TEST"): return False, "no model call in a test"
-    import runner as R, usage_entities as UE
-    env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
-    UE.log_start("governor", c["model"])
-    try: p = subprocess.run(command(c), input=text, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=float(c["timeout_s"]),
-                            cwd=tempfile.gettempdir(), env=env, creationflags=R.no_window())
-    except subprocess.TimeoutExpired: return False, "timeout"
-    except OSError as e: return False, f"could not start claude: {e!r}"
-    if p.returncode: return False, f"claude exit {p.returncode}"
-    return True, UE.unwrap(p.stdout or "", "governor", c["model"])
+    import model_call
+    a = model_call.ask(text, step="checkers", entity="governor", model=str(c["model"]), effort=str(c["effort"]), private=False, flags=("--tools", "", "--strict-mcp-config"),
+                       timeout=float(c["timeout_s"]), cwd=tempfile.gettempdir(), plan_only=True)
+    return a.ok, a.text
 
 def load_decisions(runs=None): return _jsonl(Path(runs or RUNS) / DECISIONS)
 
@@ -435,9 +442,13 @@ def tick(now, runs=None, cfg=None, alarm=None, log=lambda m: None, spawn=None, s
     if text and alarm:
         alarm("GOV-WORKERS-OFF", "gov_agent", text); mem["off_alarmed"] = now; _write(runs / STATE, json.dumps(mem))
     silent_alarm()
+    last = mem.get("alarm_last") or {}       # #5700: every tick keeps the 24 h clock of a known alarm running (an unknown one waits for a run: the brakes must not swallow it)
+    still = {a: now for a in s["alarms"] if now - last.get(a, 0) < ALARM_QUIET_S}
+    if still: mem["alarm_last"] = {**last, **still}; _write(runs / STATE, json.dumps(mem))
     if may_run(mem, now, c): return []
     hits = fired(s, mem, c)
     if not hits: return []
+    mem["woke_for"] = new_alarms(s, mem)
     mem["running_since"] = mem["last_start"] = now; _write(runs / STATE, json.dumps(mem))
     why = "; ".join(r for _, _, r in hits)
     log(f"governor agent starts: {why}")
@@ -472,9 +483,9 @@ def talk(quote, runs=None, cfg=None, run_cmd=None, page=None):
         run_cmd = lambda cmd: R.hc(*cmd[1:], timeout=30)      # #4996: cmd starts with term_adapter.CMD
         try: space = recover.pick_space(recover.spaces(R), recover.control_space(R))
         except Exception: space = ""
-    cmd = [TA.CMD, "run", "--bg", "--outlive-parent", "--no-parent", "--name", "governor", "--cwd", str(HERE.parent.parent), "--label", "role=governor",
+    cmd = model_pins.pin([TA.CMD, "run", "--bg", "--outlive-parent", "--no-parent", "--name", "governor", "--cwd", str(HERE.parent.parent), "--label", "role=governor",
            *(["--label", f"herdr.space={space}"] if space else []), "claude", "--model", str(c["model"]), "--effort", str(c["effort"]),
-           "--disallowedTools=" + ",".join(TALK_DENY), TALK.format(quote=" ".join(quote.split()), page=str(runs / BRIEF).replace("\\", "/"))]
+           "--disallowedTools=" + ",".join(TALK_DENY), TALK.format(quote=" ".join(quote.split()), page=str(runs / BRIEF).replace("\\", "/"))])
     rc = run_cmd(cmd)[0]
     return (True, "the governor is open in the Herdr tab `governor`") if rc == 0 else (False, f"could not open the tab (hc run rc={rc}); is one already open?")
 

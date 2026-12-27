@@ -47,7 +47,7 @@ print("ok no phone push line")
 runs = []
 W.R.gh = lambda *a, **k: (0, '[{"number":3,"title":"t3","labels":[{"name":"needs-info"}],"createdAt":"2026-11-03"}]')
 W.R.run = lambda cmd, **k: (runs.append(cmd), (0, ""))[1]
-W.R.space_args = lambda: []
+W.R.space_args = lambda name="": []
 W.tell = W.log = lambda m: None
 W.check_intake([])
 assert runs; single(runs[0])
@@ -63,7 +63,7 @@ got = []
 RM.start(7, "Do this.\nThen that.\n", ".", run=lambda a, **k: (got.append(a), (0, "Created cloud session https://claude.ai/code/session_ab"))[1])
 start_cmd = next(a for a in got if "--bg" in a)
 single(start_cmd)
-assert start_cmd[-1].endswith("Do this. Then that."), start_cmd[-1]
+assert start_cmd[-1].endswith("Do this. Then that. " + RM.NO_CARDS), start_cmd[-1]
 print("ok remote start")
 
 print("ok oneline")

@@ -90,7 +90,7 @@ def tick(now=None, force=False, home=None, get=None, put=None, uni=None, site=No
         kf = Path(home) / "diag.key"
         if not key and kf.is_file(): key = kf.read_text(encoding="utf-8").strip()
         if not key: return {"ok": False, "skipped": "no key"}   # no read key on this machine: nothing to fetch, nothing to log
-        get = playlog.http_get(key)
+        get = playlog.http_get(key, "health-tick")
     meta["last"] = now; GH.jsave(d / "tick.json", meta)   # the hourly gate (#2623) holds also when the fetch fails: a failing fetch is retried at most once an hour
     try:
         ms = int(now * 1000)

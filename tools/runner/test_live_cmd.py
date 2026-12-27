@@ -1,5 +1,6 @@
 """#4915: the worker's `LIVE-CHECK: <command>` line; the runner runs it after the merge of a not-game issue and closes it with no model wake.
 Run: python3 tools/runner/test_live_cmd.py"""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg   # #5832: no added projects
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-livecmd-"); os.environ["OREN_TEST"] = "1"
 import json, sys
 import fakegh; fakegh.install()
@@ -27,7 +28,7 @@ def fake(rc, out=""):
     def r(a, cwd=None, timeout=None): seen.append((a, cwd, timeout)); return rc, out
     return r
 okc, line = L.run_check("grep -n def tools/runner/x.py", fake(0, "12:def x"), "C:/main", "py.exe", "2026-12-20")
-assert okc is True and line.startswith("LIVE: LIVE-CHECK ok on main (2026-12-20)") and "12:def x" in line and seen[-1] == (["grep", "-n", "def", "tools/runner/x.py"], "C:/main", 60)
+assert okc is True and line.startswith("LIVE: LIVE-CHECK ok on main (2026-12-20)") and "12:def x" not in line and seen[-1] == (["grep", "-n", "def", "tools/runner/x.py"], "C:/main", 60)
 okc, line = L.run_check("grep -n def tools/runner/x.py", fake(1), "C:/main", "py.exe", "2026-12-20")
 assert okc is False and not line.startswith("LIVE:"), line
 n = len(seen); okc, line = L.run_check("rm -r tools", fake(0), "C:/main", "py.exe", "d")
@@ -36,6 +37,9 @@ L.run_check("python3 tools/owner_scripts/a.py --check", fake(0), "C:/main", "py.
 def boom(a, cwd=None, timeout=None): raise TimeoutError("timed out")
 assert L.run_check("grep -n x tools/a.py", boom, "C:/m", "p", "d")[0] is False
 
+assert "def x" not in L.run_check("grep -n def tools/runner/x.py", fake(1, "12:def x"), "C:/main", "py.exe", "d")[1]      # #5924: nor on a failure
+def leak(argv, cwd=None, timeout=None): raise OSError("12:def x")
+assert "def x" not in L.run_check("grep -n def tools/runner/x.py", leak, "C:/main", "py.exe", "d")[1]
 # ---- #5159: the PC's PATH has Git\cmd but no grep: the grep that ships with Git is used; a missing program is "not run", by name
 import shutil, pathlib
 real_which = shutil.which

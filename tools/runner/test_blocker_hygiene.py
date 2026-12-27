@@ -134,13 +134,13 @@ def func(path, name):
     raise AssertionError(f"{name} not found in {path}")
 def lift(path, name):
     n, src = func(path, name); ns = {"re": re, "BH": BH}; exec(ast.get_source_segment(src, n), ns); return ns[name]
-runner_blockers, board_blockers = lift("runner.py", "blockers"), lift("../herdr/factory-board/board.py", "_blockers")
+runner_blockers, board_blockers = lift("runner_picks.py", "blockers"), lift("../herdr/factory-board/board.py", "_blockers")
 CORPUS = ["Blocked by: #1, #2", "- blocked by #3", "> Blocked by #4", "**Blocked by:** #5", "blocked by none", "Blocked bystander #6", "text Blocked by #7", "  *  Blocked by: #8 and #9",
           "\tBlocked by: #10", "BLOCKED BY #11", "x\nBlocked by: #12\nBlocked by: #13, #14\n#15", "Blocked by#16", "Blocked by: #17 (was #18)", "> - Blocked by #19", "Not blocked by #20", "Blocked by: owner/repo#21, #22", "Blocked by owner/repo#23 and #24", "Blocked by: a-b/c.d#25"]
 bad = [c for c in CORPUS if not (BH.in_line(c) == runner_blockers(c) == board_blockers(c))]
 assert not bad, "in_line, runner.blockers and board._blockers read different lines:\n  " + "\n  ".join(map(repr, bad))
 # the picker, the board and the live blocker read ALL use never_blocks (a text check: no import of runner or board)
-for path, name in (("runner.py", "pending_nums"), ("runner.py", "blocker_open"), ("../herdr/factory-board/board.py", "_work"), ("runner.py", "stall_counts")):      # #5068: the stall alarm's own open list too
+for path, name in (("runner_picks.py", "pending_nums"), ("runner.py", "blocker_open"), ("../herdr/factory-board/board.py", "_work"), ("runner.py", "stall_counts")):      # #5068: the stall alarm's own open list too
     n, src = func(path, name)
     assert "never_blocks" in ast.get_source_segment(src, n), f"{path}: {name} does not use blocker_hygiene.never_blocks: a rolling list or a later issue could block again"
 # the rolling titles are the ones the creators write

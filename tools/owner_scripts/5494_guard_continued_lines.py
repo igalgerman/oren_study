@@ -73,6 +73,7 @@ _CHECK = "def check(cmd, branch=current_branch, depth=0):\n"
 _NOTE = "          # a `$(...)`, a subshell, a process substitution, backticks: their inside is a command too\n"
 _EXPAND = r'''re.sub(r"\$\(|<\(|>\(|[()`]", ";", '''
 _HEAD = "# ---------- #5449: false stops that pass now"
+_COMBINED_JOIN = "    texts = [cmd] + [drop_lane_push(t if depth else drop_comment_post(t)) for t in joined(cmd)]          # #5494\n"
 EDITS = {
     GUARD: [(_CHECK, BLOCK + _CHECK),
             ("    expanded = " + _EXPAND + "cmd)" + _NOTE + "    for text in dict.fromkeys((cmd, expanded)):\n",
@@ -83,7 +84,11 @@ EDITS = {
 
 def plan(files):
     """files: {path: text or None} -> ('done', None), ('change', {path: new text}) or (why it is not as expected, None)."""
-    if NEEDS not in (files.get(GUARD) or ""): return "the guard fixes of #5449 are not in (run 5449_guard_fixes.py and merge its PR first)", None
+    guard = files.get(GUARD) or ""
+    tests = files.get(GUARD_TEST) or ""
+    if _COMBINED_JOIN in guard and "def joined(cmd):\n" in guard and ROWS in tests:
+        return "done", None
+    if NEEDS not in guard: return "the guard fixes of #5449 are not in (run 5449_guard_fixes.py and merge its PR first)", None
     if all(files.get(f) and all(new in files[f] for _, new in ed) for f, ed in EDITS.items()): return "done", None
     out = {}
     for f, ed in EDITS.items():

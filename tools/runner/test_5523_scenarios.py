@@ -1,21 +1,62 @@
 """#5523: real-world failures of the factory, end to end: the watchdog, the governor and the runner together on a fake clock. Each scenario ends with workers
 running while work is ready, or with exactly one alarm. Only the outside world is fake (GitHub, the windows, the usage reader, the worker start, the clock).
-Rule: a fix for a live factory failure adds its scenario HERE (docs/agents/worker-sheet.md point 2).
-Run: python3 tools/runner/test_5523_scenarios.py [scenario]   (no argument: all, each in its own process with its own empty .runs)"""
-import os, subprocess, sys, tempfile
+Rule: a fix for a live factory failure adds its scenario as a NEW file tools/runner/scenarios_5523/<name>.py with one `def scenario():` (docs/agents/worker-sheet.md
+point 2); its first line after the docstring is `global <the names it takes from this file>` (else the names check #5724 fails). This file is only the shared
+world: nothing is listed or appended here per scenario, so two fix PRs never collide on it (#3557).
+Run: python3 tools/runner/test_5523_scenarios.py [<name> | --list]   (no argument: all, side by side, each in its own process with its own empty .runs)"""
+import ast, os, shutil, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-SCENARIOS = ("plain", "pc_sleep", "usage_reset", "usage_reader_dead", "github_down", "github_slow", "stuck_session", "hand_starts", "slow_checks")
+DIR = Path(__file__).resolve().parent / "scenarios_5523"
+SCENARIOS = sorted(p.stem for p in DIR.glob("*.py"))
+HELPERS = ("layout", "iso", "run", "tick", "minutes", "alarm_keys", "working", "one_alarm", "steady")      # every other function is a scenario and belongs in DIR
+_stray = [n.name for n in ast.parse(Path(__file__).read_text(encoding="utf-8")).body if isinstance(n, ast.FunctionDef) and n.name not in HELPERS]
+assert not _stray, f"a scenario here never runs: move it to tools/runner/scenarios_5523/<name>.py as `def scenario():` ({_stray})"
+assert SCENARIOS, f"no scenario files in {DIR}"
+if sys.argv[1:] == ["--list"]: print("\n".join(SCENARIOS)); sys.exit(0)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg   # #5832: no added projects; after --list, which layout() runs in a bare copy
+
+def layout():
+    """#3557: every open fix PR added its scenario to this one file (the list line + the end of the file), so any two of them conflicted: a model resolve run and a new
+    review each time. Two branches that each add a scenario now merge clean and both run; a scenario left in this file is refused (it would never run)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        repo = Path(tmp); here = Path(__file__).resolve(); copy = repo / here.name
+        shutil.copy(here, copy); shutil.copytree(here.parent / "scenarios_5523", repo / "scenarios_5523")
+        def git(*a):
+            p = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", *a], cwd=repo, capture_output=True, text=True, encoding="utf-8", errors="replace")
+            assert p.returncode == 0, f"git {a[0]}: {p.stdout}{p.stderr}"
+        listed = lambda: subprocess.run([sys.executable, str(copy), "--list"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
+        git("init", "-q", "-b", "main"); git("add", "."); git("commit", "-qm", "base")
+        for branch, name in (("a", "zz_a"), ("b", "zz_b")):
+            git("checkout", "-q", "-b", branch, "main")
+            (repo / "scenarios_5523" / f"{name}.py").write_text("def scenario(): pass\n", encoding="utf-8")
+            git("add", "."); git("commit", "-qm", name)
+        git("merge", "-q", "--no-edit", "a")
+        both = listed()
+        assert both.returncode == 0 and {"zz_a", "zz_b", "plain"} <= set(both.stdout.split()), both.stdout + both.stderr
+        copy.write_text(copy.read_text(encoding="utf-8") + "\ndef stray():\n    pass\n", encoding="utf-8")
+        bad = listed()
+        assert bad.returncode and "stray" in bad.stderr and "scenarios_5523" in bad.stderr, bad.stdout + bad.stderr
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
-    assert "live factory failure" in sheet and f"`tools/runner/{Path(__file__).name}`" in sheet, "the worker sheet no longer says: a fix for a live factory failure adds its scenario here"
-    bad = [s for s in SCENARIOS if subprocess.run([sys.executable, __file__, s], timeout=600).returncode]
+    assert "live factory failure" in sheet and f"`tools/runner/{DIR.name}/<name>.py`" in sheet, "the worker sheet no longer says: a fix for a live factory failure adds its scenario file"
+    # side by side: one after another they passed the 90 s per-file budget of run_tool_tests.py (#5547)
+    with ThreadPoolExecutor(4) as ex: done = list(ex.map(lambda s: subprocess.run([sys.executable, __file__, s], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600, env={**os.environ, "PYTHONIOENCODING": "utf-8"}), SCENARIOS))
+    for p in done: print(p.stdout + p.stderr, end="")
+    bad = [s for s, p in zip(SCENARIOS, done) if p.returncode]
     assert not bad, f"failed scenarios: {bad}"
+    layout()
     print("ok #5523 factory scenarios"); sys.exit(0)
 
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_HOME"] = tempfile.mkdtemp(prefix="home-test-")
-import calendar, contextlib, io, json, time
+import calendar, contextlib, functools, io, json, pickle, threading, time, tomllib
+
+# the ticks re-read the same config files hundreds of times per scenario; parsing was most of this file's time on CI (FILE_BUDGET_S). Keyed by the text, a fresh copy per call.
+_loads = tomllib.loads
+_parsed = functools.lru_cache(maxsize=None)(lambda text: pickle.dumps(_loads(text)))
+tomllib.loads = tomllib._parser.loads = lambda text, **k: _loads(text, **k) if k else pickle.loads(_parsed(text))
 
 T0 = calendar.timegm((2026, 12, 23, 8, 0, 0))      # a fixed Wednesday morning: the same run every time
 CLOCK = [T0]
@@ -24,6 +65,7 @@ time.sleep = lambda s: None
 
 class NoProcess:
     def __init__(self, cmd, *a, **k): raise FileNotFoundError("no processes in tests")
+REAL_PROCESSES = subprocess.run, subprocess.Popen      # for a scenario on a real git repo (stays_list)
 subprocess.run = lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, 1, "", "no processes in tests")
 subprocess.Popen = NoProcess
 
@@ -89,6 +131,9 @@ def run(cmd, *a, **k):
     return 0, "[]" if "--json" in cmd else ""
 
 R.DRY, R.USE_HERDR, R.TERM, R.CANARY_SLOT, R.FACTORY_MAX = False, True, "t", 0, 100
+REAL_GH, REAL_RUN = R.gh, R.run
+REAL_WAITS = R.pr_waits, R.held_refuse
+REAL_RESUMES = R.open_pr_resumes
 R.gh, R.run = WORLD.gh, run
 R.hc = lambda *a, **k: (0, "")
 R.hc_json = lambda *a, **k: {"terminals": WORLD.terms()} if a[:1] == ("ls",) else {}
@@ -107,6 +152,7 @@ R.hold_fresh = lambda chosen, *a, **k: chosen
 provider_run.refusal_watch = lambda *a: None
 provider_run.extra_ready = lambda *a: []
 ghcache.refresh = WORLD.refresh
+pc_down.IS_PC = True  # simulate a Windows PC
 pc_down.start_beater = lambda *a, **k: None      # the beater thread is what a sleeping PC stops
 W.log = lambda *a: None
 W.tell = lambda text: WORLD.notes.append(str(text))
@@ -145,89 +191,6 @@ def steady():
     """A healthy factory: workers started, nothing raised."""
     minutes(5); working("steady"); return WORLD.workers()
 
-def plain():
-    started = steady()
-    for n in started: WORLD.finish(n)
-    minutes(5); working("free lanes are refilled"); assert not set(started) & set(WORLD.workers())
-    assert not alarm_keys(), alarm_keys()
-
-def pc_sleep():
-    for n in steady(): WORLD.finish(n)
-    CLOCK[0] += 3 * 3600                     # asleep 3 h: no tick, no reading; the runs ended meanwhile
-    WORLD.reader = False; minutes(1)         # awake: the watchdog ticks before the panel has read again (the 23 Dec order)
-    WORLD.reader = True; minutes(10)
-    working("after the sleep")
-    assert any("PC was off" in t for t in WORLD.notes), WORLD.notes
-
-def usage_reset():
-    WORLD.week = 99.5; WORLD.week_reset = CLOCK[0] + 1800
-    minutes(10); assert not WORLD.workers(), "the week is used up: no start"
-    CLOCK[0] = WORLD.week_reset + 60         # the reset passes; the reader still shows the old week's numbers
-    WORLD.reader = False; minutes(3)
-    WORLD.reader, WORLD.week, WORLD.five = True, 0.0, 0.0; WORLD.week_reset = CLOCK[0] + 7 * 86400
-    minutes(10); working("after the weekly reset")
-
-def usage_reader_dead():
-    for n in steady(): WORLD.finish(n)
-    WORLD.reader = False                     # the reading goes stale and never comes back
-    minutes(90)
-    working("a dead usage reader holds the floor")
-    assert len(alarm_keys()) >= 1, "a dead reader is named"
-
-def github_down():
-    for n in steady(): WORLD.finish(n)
-    WORLD.github = "down"; minutes(45)
-    one_alarm("GitHub down 45 min")
-    WORLD.github = "ok"; minutes(70)         # the longest backoff wait is 1 h
-    working("GitHub is back")
-
-def github_slow():
-    for n in steady(): WORLD.finish(n)
-    WORLD.github = "slow"; minutes(12)
-    if not WORLD.workers(): assert len(alarm_keys()) <= 1, alarm_keys()
-    minutes(20)
-    if not WORLD.workers(): one_alarm("GitHub slow 30+ min")
-    WORLD.github = "ok"; minutes(70)
-    working("GitHub is fast again")
-
-def stuck_session():
-    stuck = steady()
-    for n in stuck[1:]: WORLD.finish(n)
-    minutes(5)
-    before = set(WORLD.workers())
-    n = stuck[0]                             # its hook hangs: the window lives, its files never move again
-    for _ in range(200):
-        tick()
-        for m in before - {n}: WORLD.finish(m)
-        before = set(WORLD.workers())
-    working("one stuck session does not stop the others")
-    assert n in WORLD.workers()
-    assert [k for k in alarm_keys() if k == f"STUCK run-{n}"], alarm_keys()
-    assert sum(1 for r, s, _ in WORLD.alarms if (r, s) == ("STUCK", f"run-{n}")) <= 2, "first alarm + one 'still stuck'"
-
-def hand_starts():
-    for n in (701, 702, 703, 704, 705): WORLD.add_run(n, extra=("manual",))      # started by hand, more than the cap
-    minutes(5)
-    lanes = R.governor_now(CLOCK[0])["lanes"]
-    assert 5 > lanes, f"the case needs hand starts over the cap: {lanes} lanes"
-    assert WORLD.workers() == [701, 702, 703, 704, 705], f"the pass started more on top of a full factory: {WORLD.workers()}"
-    minutes(30)
-    assert WORLD.workers() == [701, 702, 703, 704, 705], WORLD.workers()
-    working("hand starts")
-    assert len(alarm_keys()) <= 1, alarm_keys()
-
-def slow_checks():
-    """#5486 (23 Dec): the start checks run out of time, work is ready and the lanes stay empty: the pass records TIME-LIMIT and ONE idle alarm says it within 10 minutes."""
-    import runner_spent
-    for n in steady(): WORLD.finish(n)
-    runner_spent.START_CHECK_S = 0                             # the time limit of the start checks is used up before the first pick is read
-    R.cache_fresh = lambda n: False                            # and the cache does not clear the unread ones
-    W._idle.clear()
-    minutes(12)                                                # 10 min after the first idle tick
-    assert not WORLD.workers(), WORLD.workers()
-    d = json.loads((R.RUNS / "pass.json").read_text(encoding="utf-8"))
-    assert d.get("code") == "TIME-LIMIT", d
-    assert any(r == "STARVE" and "TIME-LIMIT" in t for r, _, t in WORLD.alarms), f"{alarm_keys()} {WORLD.alarms}"
-
-globals()[sys.argv[1]]()
+exec(compile((DIR / f"{sys.argv[1]}.py").read_text(encoding="utf-8"), str(DIR / f"{sys.argv[1]}.py"), "exec"), globals())
+globals()["scenario"]()      # the exec above defines it (a bare name fails the names check, #5724)
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")

@@ -27,7 +27,14 @@ for j in ("changes", "shard", "tools", "console"):
     assert "needs.reuse.outputs.reused != 'true'" in cond, j
     assert "!cancelled()" in cond and "needs.reuse.result != 'failure'" in cond, j + ": must still run when `reuse` is skipped (PR runs)"
 # #5547: on a PR `reuse` does nothing, so it takes no runner (it cost every PR run one more wait in the runner queue)
-assert re.search(r"^    if: github\.event_name == 'push'$", J["reuse"], re.M), "reuse runs on pushes only"
+assert re.search(r"^    if: github\.event_name == 'push' \|\| github\.event\.action == 'ready_for_review'$", J["reuse"], re.M), "reuse runs on a push and when a draft PR is marked ready"
+# --- #2468 (26 Dec): the game shards wait while the PR is a draft; marking it ready starts the full run
+assert re.search(r"^    types: \[opened, synchronize, reopened, ready_for_review\]", wfhead, re.M), "marking a PR ready must start a run, or its shards never run"
+assert "github.event.pull_request.draft != true" in re.search(r"^    if: (.+)$", J["shard"], re.M).group(1), "a draft PR runs no shards"
+for j in ("changes", "tools", "console"):
+    assert "draft" not in re.search(r"^    if: (.+)$", J[j], re.M).group(1), j + " runs on every push, draft or not"
+DEFER = "github.event.pull_request.draft == true && needs.changes.outputs.game == 'true'"
+assert re.search(r"^    name: \$\{\{ " + re.escape(DEFER) + r" && 'tests-draft' \|\| 'tests' \}\}", J["tests"], re.M), "a run without its shards must not report the required check `tests`"
 assert "needs.changes.result == 'success'" in re.search(r"^    if: (.+)$", J["shard"], re.M).group(1)
 assert 'needs.reuse.result }}" = skipped' in J["tests"] and "github.event_name }}\" = pull_request" in J["tests"], "a skipped reuse counts only on a PR"
 assert "needs: [reuse, changes]" in J["shard"]
@@ -37,6 +44,7 @@ assert re.search(r"^    if: always\(\)", t, re.M) and "needs: [reuse, changes, s
 for must in ("needs.changes.result", "needs.shard.result", "needs.tools.result", "needs.console.result", "needs.reuse.result"):
     assert must in t, "tests no longer checks " + must
 rec = t[t.index("Record the green merged tree"):]
+assert "!(" + DEFER + ")" in rec, "a draft run without shards must never record a green tree: the run after `ready` would reuse it"
 assert "github.event_name == 'pull_request'" in rec and "steps.checks.conclusion == 'success'" in rec
 assert 'GAME" = true' in rec and 'GAME" = false' in rec and "game=$GAME" in rec, "#2667: every green run records its game flag"
 assert re.search(r"statuses: write", t) and re.search(r"statuses: read", J["reuse"])
@@ -65,9 +73,9 @@ esac
 exit 1
 ''')
 fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
-def run(pr="12", status="1", parent="1", queued="90 95 120 130", started=""):
+def run(pr="12", status="1", parent="1", queued="90 95 120 130", started="", event="push"):
     out = work / "out"; out.write_text(""); log = work / "log"; log.write_text("")
-    env = dict(os.environ, PATH=f"{work/'bin'}:{os.environ['PATH']}", GITHUB_OUTPUT=str(out), GITHUB_SHA=SHA, GITHUB_RUN_ID="100", REPO="o/r",
+    env = dict(os.environ, PATH=f"{work/'bin'}:{os.environ['PATH']}", GITHUB_OUTPUT=str(out), GITHUB_SHA=SHA, GITHUB_RUN_ID="100", REPO="o/r", EVENT=event, PR_HEAD="prhead" if event == "pull_request" else "",
                GH_TOKEN="x", FAKE_PR=pr, FAKE_STATUS=status, FAKE_PARENT=parent, FAKE_QUEUED=queued, FAKE_STARTED=started, FAKE_LOG=str(log))
     p = subprocess.run([shutil.which("bash") or "bash", "-e", "-c", step], cwd=work / "repo", env=env, capture_output=True, text=True)
     assert p.returncode == 0, p.stderr
@@ -89,5 +97,12 @@ assert not run(status="false", parent="fail")[0], "game=false + parent API failu
 assert run(status="true", parent="0")[0], "game=true needs no parent check"
 assert not run(status="0")[0], "no matching green status -> full run"
 assert not run(pr="")[0], "no PR for the commit -> full run"
+# #2468: a draft marked ready: the green result of the same head and the same merged tree is reused (a tools-only draft ran everything already)
+r, log = run(event="pull_request", status="false", parent="0")
+assert r and "commits/prhead/statuses" in log, "ready: the status of the PR head itself is read, the same head and tree need no parent check"
+assert "/cancel" not in log, "a PR run never cancels a main run"
+assert run(event="pull_request", status="true")[0]
+assert not run(event="pull_request", status="0")[0], "ready with no green full run of this tree (a game draft) -> full run"
+assert not run(event="pull_request", status="fail")[0], "ready + API failure -> full run"
 assert not run(pr="fail")[0] and not run(status="fail")[0], "an API failure -> full run, never a reuse"
 print("ok")

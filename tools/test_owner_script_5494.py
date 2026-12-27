@@ -33,7 +33,7 @@ def untouched(files, name, word):
 
 # the input: the guard with the #5449 fixes in. Until the owner ran that script, they are applied here in memory.
 s5449 = load("owner5449", BEFORE) if BEFORE.exists() else None
-status, base = s5449.plan(real) if s5449 else ("done", None)
+status, base = s5449.plan(real) if s5449 and m.plan(real)[0] != "done" else ("done", None)
 if status == "change":
     untouched(real, "z", "5449")                         # a. today's guard: the #5449 fixes are not in yet
 else: base = real
@@ -63,8 +63,10 @@ if status == "change":
     untouched({**base, m.GUARD: base[m.GUARD].replace(m.NEEDS, "    pass\n")}, "e9", "5449")
     patched = new
 else: patched = base
-# g. already on main: nothing to do; and the #5449 script still sees its own fixes as in (its test runs in CI after this one is merged)
-assert m.plan(patched)[0] == "done" and (not s5449 or s5449.plan(patched)[0] == "done")
+# g. already on main: nothing to do, including when the combined #5449 delivery installed it
+assert m.plan(patched) == ("done", None)
+partial_status, partial_plan = m.plan({**patched, m.GUARD_TEST: patched[m.GUARD_TEST].replace(m.ROWS, "")})
+assert partial_status not in ("done", "change") and partial_plan is None
 co = fake(patched); before = state(co); rc, opened, out = go(co, tmp / "f"); assert rc == 0 and not opened and state(co) == before, out
 # h. an unknown flag: exit 2
 assert subprocess.run([sys.executable, str(SCRIPT), "--bogus"], capture_output=True).returncode == 2

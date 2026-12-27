@@ -1,6 +1,6 @@
 """#5504: a runner pass reaches its start-check limit and leaves ready tasks unread.
 (1) pass_choice asks off(n) once per issue and call (off starts `tasklist` on the PC); (2) the pass log says the seconds per kind of read;
-(3) 30 ready picks on fakes with the measured read times (scaled 1:100) are all read, or fill the lanes. Run: python3 tools/runner/test_5504_pass_time.py"""
+(3) 30 ready picks on fakes with the measured read times (scaled 1:100) are all read, or fill the lanes (#5527: one at a time, no read ahead). Run: python3 tools/runner/test_5504_pass_time.py"""
 import collections, os, sys, tempfile, time; os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import runner as R, ghcache, runner_spent as SP
@@ -33,7 +33,7 @@ R.resume_lookup = lookup
 R.remote.live_session = live
 R.remote.branch_dates = lambda n, run=None, git=None: []
 R.overlap_probe = lambda n: (read(("files", n)), "")[1]
-SP.START_CHECK_S = 1.5
+SP.START_CHECK_S = 6
 NUMS = list(range(1, 31))
 
 def one_pass():
@@ -42,9 +42,7 @@ def one_pass():
     out = []
     def body():
         R.reads_start()
-        ahead = R.read_ahead(issues)
         def check(n):
-            ahead(n)
             if R.pr_waits(n) or R.fresh_probe(n): R.REFUSED[n] = "stale-session"
             return n in R.REFUSED
         out.extend(run_pass_choice(issues, R.once(R.refuse_safe("start-checks", check))))
@@ -59,8 +57,8 @@ print("ok 30 refused picks are all read in one pass")
 R.log_reads()
 text = LOG[-1]
 assert "pass start-check reads: " in text, text
-for kind in ("PR", "branch", "session", "same file", "read ahead"): assert f"{kind} " in text and " s" in text, text
-assert float(text.split("PR ")[1].split(" s")[0]) >= 30 * S * 0.9, f"the reads made ahead count in their kind: {text}"
+for kind in ("PR", "branch", "session"): assert f"{kind} " in text and " s" in text, text
+assert float(text.split("PR ")[1].split(" s")[0]) >= 30 * S * 0.9, f"the reads count in their kind: {text}"
 print("ok", text)
 
 SESSION.clear(); SESSION.update(NUMS[:-3])
@@ -69,5 +67,5 @@ print("ok the three lanes are filled by the last three picks")
 
 src = open(R.__file__, encoding="utf-8").read()
 body = src[src.index("def run_pass("):src.index("for _m in (remote, ghcache")]
-assert "read_ahead(issues)" in body and "ahead(n)" in body and "log_reads()" in body, "run_pass reads ahead and logs where the time went"
+assert "log_reads()" in body, "run_pass logs where the time went"
 print("test_5504_pass_time OK")

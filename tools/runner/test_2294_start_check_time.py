@@ -82,6 +82,6 @@ hold(model=True); held()
 assert held() is True and "lookup" in reads, reads                # a wait for the approver (not the owner) is never cached
 # run_pass really uses it
 src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "runner.py"), encoding="utf-8").read()
-assert "auto_resume(issues, timed_lookup('resume', resume_lookup_safe)" in src
+assert "auto_resume(issues, R.timed_lookup('resume', R.resume_lookup_safe)" in open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "runner_house.py"), encoding="utf-8").read()
 assert "_in.first = load_unread()" in src and "once(_in)" in src and "save_unread(_in, REFUSED)" in src
 print("ok #2294")

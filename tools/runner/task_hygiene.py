@@ -19,6 +19,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import hygiene_flags as HF
+import rundir
 import task_class as TC
 import start_gate as SG
 
@@ -43,8 +44,7 @@ def mode_prestart(): return HF.state("prestart-rules")
 def _names(labels): return sorted({(l.get("name") if isinstance(l, dict) else l) for l in labels or [] if l})
 def _runs():
     if IO.get("runs"): return Path(IO["runs"])
-    R = sys.modules.get("runner")      # #5283: never import the runner just to find the run folder
-    return R.RUNS if R else Path(os.environ.get("RUNNER_RUNS") or Path(__file__).resolve().parent / ".runs")
+    return rundir.runs()
 def _read(p, default):
     try: return json.loads(Path(p).read_text(encoding="utf-8"))
     except (OSError, ValueError): return default

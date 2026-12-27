@@ -1,4 +1,5 @@
 # #792: three-repo support: python tools/runner/test_repos.py
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg   # #5832: no added projects
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 import json, re, subprocess, sys, textwrap
 from pathlib import Path
@@ -23,7 +24,7 @@ class Fake:
         return 0, "[]"
 
 CONSOLE_SITE_FILES = {"tools/runner/console_copy.py", "tools/owner_scripts/3730_console_project.py", "tools/owner_scripts/3732_console_login.py", "tools/owner_scripts/3445_factory_read_key.py", "tools/console/worker_part.js", "tools/console/deploy.py", ".github/workflows/console-deploy.yml",
-                      "tools/console/make_console_worker.py", "tools/owner_scripts/registry.json",
+                      "tools/console/make_console_worker.py",
                       "tools/runner/owner_todo.py"}   # #4562: the default Pages project of the `pages-secret` check is the console's own   # by PATH, not by bare name (a same-named file elsewhere is still checked)
 # ---- the config names, repo = INFRA, no hardcoded name anywhere else (rename readiness)
 def test_no_hardcoded_repo():
@@ -239,12 +240,13 @@ assert r.pr_where(5, f) == (5, "lane/5", G)
 cm = lambda body, who: {"body": body, "createdAt": "2026-11-28T12:00:00Z", "author": {"login": who}}
 f = Fake((f"pr view 5 --repo {G}", {"comments": [cm("VERDICT: PASS", "mallory"), cm("VERDICT: FIX x", "igalgerman")]}))
 st = r.review_status(5, f, repo=G)
-assert st["line"] == "VERDICT: FIX x" and f"--repo {G}" in f.calls[0], st                 # the stranger's PASS is ignored; the GAME repo was read
+of_game = lambda c: f"--repo {G}" in c or f"repos/{G}/" in c or ("api graphql" in c and f"o={G.split('/')[0]} -f r={G.split('/')[1]} " in c)   # #5758: the PR itself may be read by GraphQL
+assert st["line"] == "VERDICT: FIX x" and f.calls and all(map(of_game, f.calls)), (st, f.calls)   # the stranger's PASS is ignored; only the GAME repo was read
 f = Fake((f"pr view 5 --repo {G}", {"comments": [cm("VERDICT: PASS", "mallory")]}))
 assert r.review_status(5, f, repo=G)["state"] == "working"
 repos.set_pr_repo(G)
 f = Fake(("pr view 5", {"comments": []}))
-r.review_status(5, f); assert f"--repo {G}" in f.calls[0]; repos.set_pr_repo(None)    # default = the lane's PR repo
+r.review_status(5, f); assert f.calls and all(map(of_game, f.calls)), f.calls; repos.set_pr_repo(None)    # default = the lane's PR repo
 
 # ---- deploy readers read GAME (INFRA in one-repo mode)
 repos.ROUTE_GAME = False

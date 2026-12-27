@@ -14,6 +14,7 @@ STATE = "blocker_hygiene.json"
 EVERY_S, SHARE_PCT, EDITS_MAX, SKIP_S = 60, 30, 5, 86400
 ROLLING = ("Polish backlog (", "Follow-up (")
 HOLDS = ("later", *sorted(NL.NO_LANE), "blocked", "ready-for-human", "needs-info")
+AUTO = "auto-wait"      # = auto_wait.MARK (#5830)
 RUNS_NOW = ("in-progress", "owner-worker")      # work that goes on, or an owner task with its own checks (owner_task.py)
 REASON = re.compile(r"^[\s>*-]*(?:Hold:|Parked\b|Blocked by\b|Due:|Waits for\b|OWNER-ACTION:)[ \t]*\S+", re.I | re.M)
 LINE = re.compile(r"^[ \t>*-]*blocked by", re.I)      # exactly runner.blockers: line.lstrip(" \t-*>").lower().startswith("blocked by")
@@ -60,10 +61,10 @@ def review(open_issues, held=None, closed=()):
     roots = []
     for b, ns in deps.items():
         L = names(by[b])
-        if live[b] or L & set(RUNS_NOW): continue
+        if live[b] or L & set(RUNS_NOW) or AUTO in L: continue      # #5830: an auto-wait mark is no hold of its own
         why = [x for x in HOLDS if x in L] + ([f"picker: {kind[b]}"] if b in kind else [])
         if why: roots.append({"n": b, "blocks": sorted(ns), "why": ", ".join(why)})
-    blocked = sorted(n for n, i in by.items() if live[n] or "blocked" in names(i))
+    blocked = sorted(n for n, i in by.items() if AUTO not in names(i) and (live[n] or "blocked" in names(i)))      # #5830: a file wait ends by itself: not in the share
     ready = sorted(n for n, i in by.items() if "ready-for-agent" in names(i) and not live[n] and not names(i) & ({"later", "blocked", "in-progress"} | NL.NO_LANE))
     return {"stale": {n: v for n, v in stale.items() if v}, "roots": sorted(roots, key=lambda r: (-len(r["blocks"]), r["n"])), "chains": sorted(b for b in deps if live[b]),
             "no_reason": sorted(n for n, i in by.items() if names(i) & ({"later", "blocked"} | NL.NO_LANE) and not names(i) & set(RUNS_NOW) and not has_reason(i)),

@@ -23,19 +23,26 @@ assert T.model_for("T2") == "sonnet" and T.model_for("T3") == "opus"
 import runner as _R
 assert _R.floors("tester", T.model_for("T3"), "low") == ("opus", "medium") and _R.floors("tester", T.model_for("T2")) == ("sonnet", "medium")   # #714
 assert T.session_name(618) == "test-618"
-assert T.preview_url(640) == "https://pr-640.oren-game.pages.dev"
+assert T.preview_url(640) == "http://localhost:8788"   # #6163: never a Cloudflare address
 print("ok roles")
 
 # the tester's prompt: preview URL, both viewports, the regression tour, the fit check, the result line
 p = T.prompt(618, 640, "T2", T.preview_url(640))
-assert "https://pr-640.oren-game.pages.dev/?auto=1" in p   # #1604 the tester opens the game with auto=1
-for s in ("https://pr-640.oren-game.pages.dev", "1366x768", "390x844", "TEST: PASS", "TEST: FAIL",
+assert "http://localhost:8788/?auto=1" in p   # #1604 the tester opens the game with auto=1
+for s in ("node oren2/ci/local_preview.js --pr 640", "PREVIEW READY http://localhost:8788", "never deploy", "1366x768", "390x844", "TEST: PASS", "TEST: FAIL",
           "3 missions", "help", "music", "story", "parent panel", "parent message", "time limit", "+minutes",
-          "duplicate", "one main action", "node oren2/ci/tour.js https://pr-640.oren-game.pages.dev", "nikud", "open PR", "Polish backlog", "gh pr comment 640"):
+          "duplicate", "one main action", "node oren2/ci/tour.js http://localhost:8788", "nikud", "open PR", "Polish backlog", "gh pr comment 640"):
     assert s in p, s
 assert "two browsers" not in p                                  # only T3 plays kid + parent at once
 assert "two browsers" in T.prompt(618, 640, "T3", T.preview_url(640))
+assert "pages.dev" not in p and "pages.dev" not in T.prompt(618, 640, "T3", T.preview_url(640))   # #6163: no PR test on a Cloudflare site or database
 assert len(T.TOUR) == 7
+# #5906: scenarios from the Acceptance list alone, written before the PR is opened; one is a case the list does not name; each reported pass/fail
+assert "## Acceptance" in p and "3-5 scenarios" in p and "added in the issue comments" in p
+assert p.index("3-5 scenarios") < p.index("gh pr diff") and p.index("3-5 scenarios") < p.index("local_preview.js") and p.index("gh pr diff") < p.index("local_preview.js"), "scenarios come before the code and the preview"
+assert "Only after" in p and "do not open the PR" in p and "At least one scenario is a case the Acceptance list does not name" in p
+assert "each scenario" in p and "pass or fail" in p
+assert "read only the issue's `## Acceptance` list" in T.prompt(618, 640, "T3", T.preview_url(640))
 print("ok prompt")
 
 # the tester's result: only PASS / FAIL count (not the reviewer's `TEST: T2` level line)
@@ -43,7 +50,8 @@ assert T.parse_result("TEST: PASS") == ("pass", "")
 assert T.parse_result("TEST: FAIL tap skip on mission 2 -> nothing") == ("fail", "tap skip on mission 2 -> nothing")
 assert T.parse_result("TEST: T2") == ("none", "") and T.parse_result("") == ("none", "")
 c = ["review\nTEST: T2\nVERDICT: PASS", "shots...\nTEST: FAIL help -> read is silent", "TEST: PASS"]
-assert T.result_from(c) == ("TEST: PASS", "TEST: PASS")
+assert T.result_from(c) == ("TEST: FAIL help -> read is silent", c[1])
+assert T.result_from(c[::-1]) == T.result_from(c)
 assert T.result_from(c[:2])[0] == "TEST: FAIL help -> read is silent"
 assert T.result_from(c[:1]) == ("", "")
 print("ok result")
@@ -55,8 +63,12 @@ class Fake:
     def _raw(self, cmd, env=None): self.calls.append(cmd); return 0, self.out
 import json, restfake
 f = Fake(json.dumps({"comments": [{"body": "TEST: FAIL old", "createdAt": "2026-11-27T09:00:00Z"},
-                                  {"body": "TEST: PASS", "createdAt": "2026-11-27T10:00:00Z"}]}))
-assert T.status(640, run=f, since="2026-11-27T09:30:00Z") == {"state": "done", "line": "TEST: PASS", "body": "TEST: PASS"}
+                                  {"body": "TEST: PASS", "createdAt": "2026-11-27T10:00:00Z"},
+                                  {"body": "TOKENS: input=7 output=2 cache_read=30", "createdAt": "2026-11-27T10:01:00Z"}]}))
+assert T.status(640, run=f, since="2026-11-27T09:30:00Z") == {
+    "state": "done", "line": "TEST: PASS", "body": "TEST: PASS",
+    "comments": ["TEST: PASS", "TOKENS: input=7 output=2 cache_read=30"],
+}
 assert T.status(640, run=f, since="2026-11-27T11:00:00Z")["state"] == "working"
 print("ok status")
 
@@ -119,6 +131,193 @@ b = T.tour_fail_actions("story: no question", "abc1234def", "x", prev="fail")
 assert b["undo"] is False and "express" not in b["labels"] and "git revert" not in b["body"] and {"P0", "bug"} <= set(b["labels"])
 assert T.tour_fail_actions("x", "abc", "x", prev="")["undo"] is False        # no earlier tour: never undo blindly
 print("ok tour")
+
+# #6364: the PR snapshot, the cloud command and the lane share one result and claim.
+from contextlib import ExitStack, nullcontext
+from unittest.mock import patch
+from threading import Event, Thread
+import merge_rules, merge_ok, mergegap, provider_run
+
+tested, merged, empty, changed, unreadable = (f"{i:040x}" for i in range(1, 6))
+first_at, fail_at, merged_at, empty_at, changed_at = (f"2030-01-0{i}T00:00:00Z" for i in range(1, 6))
+dates = dict(zip((tested, merged, empty, changed, unreadable), (first_at, merged_at, empty_at, changed_at, changed_at)))
+game_diff = d("oren2/talents.js", "old code")
+fail = "TEST: FAIL open the shop and tap back twice"
+def said(body, at=fail_at):
+    return {"body": body, "createdAt": at, "author": {"login": "igalgerman"}}
+
+def snapshot(head, *tests):
+    return {"number": 17, "state": "OPEN", "headRefOid": head, "mergeable": "MERGEABLE",
+            "commits": [{"committedDate": dates[head]}], "comments": [
+                *tests, said(f"head {head}\nTEST: T2\nVERDICT: PASS", "2030-01-06T00:00:00Z")],
+            "files": [{"path": "oren2/talents.js"}], "statusCheckRollup": [{"conclusion": "SUCCESS"}]}
+
+def run_fixture(cmd, **kwargs):
+    # The command boundary models each head's merge base and added lines.
+    verb, *args = cmd[1:]
+    if verb == "log": return 0, f"{args[-2]} 1893715200\n{tested} 1893456000"
+    if verb == "merge-base": return 0, "main-after" if args[0] != tested else "main-before"
+    if verb == "diff":
+        if args[-1] == unreadable: return 1, ""
+        diff = d("oren2/talents.js", "fixed code") if args[-1] == changed else game_diff
+        return 0, diff.replace("@@ -1 +1 @@", "@@ -8 +8 @@") if args[-1] != tested else diff
+    if verb == "rev-parse" and args[0] == "--verify": return 0, args[1].split("^")[0]
+    return 0, ""
+
+class Clock:
+    def __init__(self): self.t = 1893456000
+    def __call__(self): return self.t
+    def sleep(self, seconds): self.t += seconds
+
+with ExitStack() as stack:
+    current = snapshot(tested)
+    clock = Clock()
+    def gh_fixture(*args, **kwargs):
+        if args[:2] == ("pr", "view"): return 0, json.dumps(current)
+        if args[:2] == ("pr", "diff"): return 0, game_diff
+        assert args[:2] == ("issue", "comment"), args
+        return 0, ""
+    for name, value in {
+        "mech_root": lambda: (os.environ["RUNNER_RUNS"], ""), "run": run_fixture, "gh": gh_fixture,
+        "find_pr": lambda n: current["number"], "tester_check": lambda pr, at: T,
+        "TOKEN_GRACE_S": 0, "note_tokens": lambda *a: None, "log_line": lambda line: None,
+        "DRY": True, "USE_HERDR": False,
+    }.items(): stack.enter_context(patch.object(_R, name, value))
+    stack.enter_context(patch.object(_R.time, "time", clock))
+    stack.enter_context(patch.object(_R.starts, "for_pr", lambda pr: nullcontext()))
+    stack.enter_context(patch.object(provider_run.P, "routed", lambda *a: False))
+    starts = []
+    def start(n, task, cwd, **kwargs):
+        starts.append((n, task))
+        return {"ok": True, "url": "session"}
+    stack.enter_context(patch.object(_R.remote, "start", start))
+
+    def hand():
+        import io, sys
+        from contextlib import redirect_stdout
+        out = io.StringIO()
+        with patch.object(sys, "argv", ["runner.py", "7", "--cloud-test"]), redirect_stdout(out):
+            rc = _R.main()
+        return rc, out.getvalue()
+
+    def wait(sleep=None, **kwargs):
+        return _R.claimed_tester(7, current["number"], "T2", start, sleep or clock.sleep, clock,
+                                 timeout_s=6, poll_s=1, **kwargs)
+
+    def verify_fail():
+        info = _R.pr_resume_info(current)
+        assert info["test"] == fail, info
+        step, red = _R.resume_of(info)
+        assert step == "fix" and "tap back twice" in red, (step, red)
+        assert _R.fix_resume(red, info)[:2] == ("fix", red)
+        assert merge_rules.review_refusal(current, game_diff)
+        assert merge_ok.not_final(current, current["headRefOid"]) == "TEST: FAIL on this head"
+        assert mergegap.tester_hold(current, gh_fixture) == "tester"
+
+    assert hand()[0] == 0 and len(starts) == 1
+    rc, message = hand()
+    assert rc == 1 and "already running" in message and len(starts) == 1
+
+    def post_results(seconds):
+        assert len(starts) == 1
+        current["comments"].extend([said(fail), said("TEST: PASS")])
+        clock.sleep(seconds)
+    assert wait(post_results)[1] == fail and len(starts) == 1
+    for order in ((fail, "TEST: PASS"), ("TEST: PASS", fail)):
+        for head in (tested, merged, empty, unreadable):
+            # Legacy comments predate the main-only merge and its following empty commit.
+            current = snapshot(head, *map(said, order))
+            if head == merged: current["comments"].append(said("TEST: PASS", merged_at))
+            verify_fail()
+            assert wait()[1] == fail
+            rc, message = hand()
+            assert rc == 1 and "already answered" in message and len(starts) == 1
+        current = snapshot(changed, *map(said, order))
+        fixed_info = _R.pr_resume_info(current)
+        assert not fixed_info["test"] and _R.fix_resume(_R.tester.fail_red(fail), fixed_info)[0] == "merge"
+    for head in (tested, merged):
+        current = snapshot(head, said("TEST: PASS"))
+        assert _R.pr_resume_info(current)["test"] == "TEST: PASS"
+        assert hand()[0] == 1 and len(starts) == 1
+    current = snapshot(changed, said(f"Tested head {tested}\n{fail}", at="2030-01-07T00:00:00Z"))
+    assert not _R.pr_resume_info(current)["test"], "a late result names the head the tester played"
+    current = snapshot(tested, {**said(fail), "author": {"login": "untrusted"}})
+    assert not _R.pr_resume_info(current)["test"]
+
+    # A running claim on a completed head ends and lets a later genuinely changed head start.
+    current = snapshot(changed, said(f"Tested head {tested}\n{fail}"))
+    assert hand()[0] == 0 and len(starts) == 2
+
+    current = {**snapshot(tested), "number": 18}
+    starts.clear()
+    # Two concurrent start requests share a real file claim. Keep the winning provider in its start call.
+    starting, finish = Event(), Event()
+    def slow_start(*args, **kwargs):
+        result = start(*args, **kwargs)
+        starting.set()
+        assert finish.wait(5)
+        return result
+    responses = []
+    running = Thread(target=lambda: responses.append(_R.start_cloud_tester(7, 18, "T2", start=slow_start)))
+    running.start()
+    try:
+        assert starting.wait(5)
+        assert hand()[0] == 1 and len(starts) == 1
+    finally:
+        finish.set()
+        running.join(5)
+    assert responses[0][0]
+
+    current = {**snapshot(tested), "number": 19}
+    refused = lambda *a, **k: {"ok": False, "error": "service unavailable"}
+    assert "start failed" in _R.start_cloud_tester(7, 19, "T2", start=refused)[1]
+    assert hand()[0] == 0
+
+    current = {**snapshot(tested), "number": 20}
+    assert "no TEST line" in wait()[0]
+    assert hand()[0] == 0, "the lane timeout released its own claim"
+
+    current = {**snapshot(tested), "number": 21}
+    assert _R.tester_claim(21, ttl=1, clock=clock)[0] == "go"
+    clock.sleep(2)
+    assert _R.tester_claim(21, ttl=1, clock=clock)[0] == "go"
+
+    current = {**snapshot(tested), "number": 22}
+    starts.clear()
+    def second_answers(seconds):
+        if len(starts) == 2: current["comments"].append(said("TEST: PASS"))
+        clock.sleep(seconds)
+    assert wait(second_answers, life=lambda: "unchanged", dead_s=2)[1] == "TEST: PASS"
+    assert len(starts) == 2
+print("ok #6364 tester claim, waiting, retry, resume and merge gates")
+
+# #5842: the command file's own `git log` picks the newest change that changed a game file: not a tooling-only or tests-only one, a squash commit as well as an old merge
+import shlex, subprocess
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[2]
+UNDO = (ROOT / ".claude/commands/undo.md").read_text(encoding="utf-8")
+pick = shlex.split(re.search(r"`(git log [^`]+)`", UNDO)[1])
+repo = Path(tempfile.mkdtemp(prefix="undo-test-"))
+def git(*a):
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + os.devnull, *a],
+                          cwd=repo, check=True, capture_output=True, encoding="utf-8").stdout
+def commit(path, msg):
+    (repo / path).parent.mkdir(parents=True, exist_ok=True); (repo / path).write_text(msg, encoding="utf-8")
+    git("add", "-A"); git("commit", "-qm", msg)
+def picked():
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    return git(*pick[1:]).strip()
+git("init", "-q"); git("checkout", "-qb", "trunk"); commit("tools/a.py", "start")
+git("checkout", "-qb", "side"); commit("oren2/talents.js", "side work"); git("checkout", "-q", "trunk"); git("merge", "-q", "--no-ff", "-m", "old merge", "side")
+assert picked().endswith("old merge"), picked()
+commit("oren2/talents.js", "squash game change (#7)"); commit("tools/a.py", "tooling only (#8)"); commit("oren2/tests/x.js", "tests only (#9)")
+assert picked().endswith("squash game change (#7)"), picked()
+assert [x for x in pick[pick.index("--") + 1:] if not x.startswith(":")] == ["oren2/"], "the game the site serves"
+# the revert goes through an issue and a PR; the reverted change's issue is reopened
+for s in ("ask for a yes", "tools/file.py issue", "lane/<n>", "git revert", "PR", "reopen", "comment", "No push to main"):
+    assert s in UNDO, s
+assert "last merge" not in UNDO.lower()   # the old words in tester.py, flow-ci.md and console_now.py: #5842 Acceptance 4, waits for #5787
+print("ok undo command")
 
 # dashboard: bugs found by the tester vs bugs the owner reports from the live game
 iss = [{"number": 1, "labels": [{"name": "bug"}], "body": "found by the tester\n" + T.TESTER_MARK},

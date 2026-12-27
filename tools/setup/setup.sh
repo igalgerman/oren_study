@@ -3,7 +3,8 @@
 #   bash tools/setup/setup.sh [--install] [--check]
 #   --install  also installs the missing programs that apt (root, or sudo without a password) / npm (into ~/.local, no root) can give
 #   --check    dry run: changes nothing
-# Each step prints OK / FIXED / MISSING <what to do> (SKIP = a provider that cannot run yet); exit 1 when something is MISSING, 2 on an unknown flag.
+# Each step prints OK / FIXED / MISSING <what to do> (SKIP = a provider that cannot run yet); exit 1 when something is MISSING or a step
+# is left that only the owner can do (listed at the end), 2 on an unknown flag.
 # Never prints, copies or creates a secret or a login. Starts no factory process and switches on no service (#5489: the autostart files
 # are written only; the first move here, or tools/recover.sh --install, switches them on).
 # Test: tools/test_setup_linux.py
@@ -37,7 +38,13 @@ would()   { missing "$1 (rerun without --check)"; }
 
 SUDO=""; [ "$(id -u)" = 0 ] || SUDO="sudo -n"
 may_install() { [ "$INSTALL" = 1 ] && [ "$CHECK" = 0 ]; }
-apt_install() { $SUDO apt-get install -y "$1" >/dev/null 2>&1; hash -r; }
+APT_LISTS=0
+apt_install() {   # #5260: a fresh machine has no package lists: read them once, before the first install; an install that fails says why
+  local out
+  [ "$APT_LISTS" = 1 ] || { $SUDO apt-get update >/dev/null 2>&1; APT_LISTS=1; }
+  out=$($SUDO apt-get install -y "$1" 2>&1) || echo "        apt-get install $1: ${out##*$'\n'}"
+  hash -r
+}
 
 # program <name> <probe command> <apt package or ""> <hint>
 program() {
@@ -60,6 +67,14 @@ program git "have git" git "apt-get install git (or rerun with --install)"
 program gh "have gh" gh "install the GitHub CLI: https://cli.github.com"
 program "node >= 22" node_ok "" "install node 22 or newer: https://nodejs.org"
 program "python >= 3.12" python_ok python3 "install python 3.12 or newer"
+# #5661: tools and notes call plain `python`; a distribution may ship python3 only. A link of this user (no root); his own file there is kept
+PYLINK="$HOME/.local/bin/python"
+if [ -x "$(command -v python 2>/dev/null)" ]; then ok "python link"      # bash also names a file that cannot run
+elif ! have python3 || { [ -e "$PYLINK" ] && [ ! -L "$PYLINK" ]; }; then missing "python link: ln -s \"\$(command -v python3)\" $PYLINK"
+elif [ "$CHECK" = 1 ]; then would "python link $PYLINK -> python3"
+elif mkdir -p "$HOME/.local/bin" && ln -sfn "$(command -v python3)" "$PYLINK"; then hash -r; done_ "python link $PYLINK -> python3"
+else missing "python link: cannot write $PYLINK"
+fi
 program "python psutil" psutil_ok python3-psutil "apt-get install python3-psutil (or rerun with --install)"
 # #5511: the SDK of the reviews on API credit. No apt package, and not in requirements.txt (setup.ps1 installs that file): pip, for this user only
 sdk_ok()    { have python3 && python3 -B -c 'import claude_agent_sdk' >/dev/null 2>&1; }
@@ -80,11 +95,28 @@ else
   if have claude; then done_ "claude (npm)"; else missing "claude: npm install -g --prefix ~/.local @anthropic-ai/claude-code"; fi
 fi
 program "herdr core (hc)" hc_ok "" "install herdr core: https://herdr.dev"
-# #5511: provider rows of config.toml that no code can start yet, on Linux or Windows: named only, never a reason to fail
-for p in agy opencode; do
-  if have $p; then state="program $p found"; else state="program $p not found"; fi
-  echo "SKIP    provider $p: the factory has no launcher for it yet, so there is no login to check ($state)"
-done
+# #6183 Antigravity CLI: its version and `agy login --status`, asked as its own user (agy_launch.py). Not set up = named only
+if [ -s "${AGY_SETTINGS:-${PRIV}agy.json}" ]; then
+  said=$(python3 -B "$(dirname "${BASH_SOURCE[0]}")/../runner/agy_launch.py" check 2>/dev/null); rc=$?
+  case $rc in
+    0) ok "provider agy: $said" ;;
+    3) echo "SKIP    provider agy: an agy run is going, not checked now" ;;
+    *) missing "provider agy: ${said:-no answer from agy_launch.py}. Repair (root): tools/owner_scripts/6183_agy_server.py" ;;
+  esac
+else echo "SKIP    provider agy: not set up on this machine (root: tools/owner_scripts/6183_agy_server.py)"
+fi
+# #5511: a provider row of config.toml that no code can start yet, on Linux or Windows: named only, never a reason to fail
+if have opencode; then state="program opencode found"; else state="program opencode not found"; fi
+echo "SKIP    provider opencode: the factory has no launcher for it yet, so there is no login to check ($state)"
+
+# 1b #5688: the factory's processes set Israel time themselves; every other tool on this machine reads the machine's own zone
+if have python3; then
+  il=$(python3 "$(dirname "${BASH_SOURCE[0]}")/../runner/israel_time.py" --offset 2>/dev/null)
+  here=$(unset TZ; date +%z)
+  if [ -n "$il" ] && [ "$here" = "$il" ]; then ok "local time is Israel time"
+  else missing "local time is not Israel time (this machine $here, Israel ${il:-unknown}): sudo timedatectl set-timezone Asia/Jerusalem"
+  fi
+fi
 
 # 2 folders
 folder() {   # <path> [mode]
@@ -163,7 +195,7 @@ github_app_key = "${PRIV}app.pem"
 # max_core = 8
 # auto_week_reserve = 0
 # fast_local = 1
-# this_machine = "server"                  # this machine's name in [machines] (needed by tools/move/switch.py, on both machines)
+# this_machine = "server"                  # this machine's name in [machines]; tools/owner_scripts/5605_machines.py on the PC writes it and the table below
 # [machines.server]                        # see "#5322 the machines of the factory" in config.toml; tables go below the plain keys
 # sessions = []
 # [slack.channels]
@@ -192,6 +224,23 @@ elif mkdir -p "$(dirname "$SETTINGS")" && printf '{\n  "enabledPlugins": {"mattp
 else missing "Claude settings $SETTINGS: cannot write it"
 fi
 
+# 5b the servers of the settings are in the herdr window here (#5510); a machine whose settings name none prints nothing
+if [ -f "$MAIN/tools/move/window.py" ] && have python3; then
+  flag=""; [ "$CHECK" = 1 ] && flag="--check"
+  out=$(python3 -B "$MAIN/tools/move/window.py" $flag 2>&1); rc=$?
+  [ -z "$out" ] || echo "$out"
+  if [ "$rc" != 0 ]; then missing "servers in the herdr window: python3 $MAIN/tools/move/window.py --check"; fi
+fi
+
+# 5c #5514: what the role sessions need from the user's Claude Code, and the first-start dialogs. Read only, names only: the owner's command writes them
+seen=0
+if have python3; then
+  while IFS=$'\t' read -r state text; do
+    case "$state" in OK) ok "$text"; seen=1 ;; MISSING) missing "$text"; seen=1 ;; esac
+  done < <(python3 "$(dirname "${BASH_SOURCE[0]}")/claude_user.py" "$ROOT" "$MAIN" 2>/dev/null)
+fi
+[ "$seen" = 1 ] || missing "Claude user settings: the check did not run (python3 tools/setup/claude_user.py)"
+
 # 6 autostart: the user timers, written and NOT switched on (a second factory must not start by itself before the move)
 UNITS="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 for unit in recover beatcheck; do
@@ -205,7 +254,7 @@ for unit in recover beatcheck; do
 done
 
 # 7 the private files that a tool may need: named when missing or empty, never read out. Only the two in step 8 stop the setup.
-#   Not asked for: the play log and its read key stay on the PC (the kid's privacy).
+#   Not asked for: the play log and its read key: the factory never holds them (a server: their own user, tools/move/data_user.py, #5516).
 has() {   # <name under the private folder> [other places the tool accepts]
   local f; for f in "$@"; do [ -s "${PRIV}$f" ] && return 0; done; return 1
 }
@@ -219,14 +268,17 @@ want "Slack bridge" slack/dot_id slack/dot_id.txt
 want "Slack bridge" slack/dot_channel slack/dot_channel.txt
 want "Slack bridge" slack/dot_from_channel slack/dot_from_channel.txt
 want "Slack bridge" slack/owner_channel slack/owner_channel.txt
+want "Slack bridge" slack/roy_id slack/roy_id.txt
+want "Slack bridge" slack/bot_id slack/bot_id.txt
+want "Codex, if wanted here (docs/agents/codex.md, \"On Linux\")" codex.json
 want "backup" backup.toml
 want "backup (made by backup.py new-key)" backup.pub
 want "daily backup upload (drive.py connect)" drive_token.json
 want "reviews on API credit" anthropic_key
 want "Cloudflare database meter" cf_read.token
 want "push key restore (vapid_secrets.py)" vapid_backup.json
-want "private projects, if any" projects.local.toml
-want "names of the private projects, if any" private_projects.txt
+want "private projects, if any (or comes with the move)" projects.local.toml
+want "names of the private projects, if any (or comes with the move)" private_projects.txt
 grep -q '^[[:space:]]*\(export \)\{0,1\}CLOUDFLARE_API_TOKEN=["'"'"']\{0,1\}[^"'"'"' ]' "$MAIN/.env" 2>/dev/null || OPTIONAL+=("CLOUDFLARE_API_TOKEN in $MAIN/.env: deploy and Cloudflare owner scripts")
 
 # 8 what only the owner can do: is the file there, nothing is read. gh / claude are not run: they write into the home folder.

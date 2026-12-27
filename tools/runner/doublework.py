@@ -16,7 +16,7 @@ def fresh_branch(branches, n, now, epoch, hours=FRESH_H):
     return ""
 
 LIVE_MIN = 20   # #2751: a cloud session with no comment for this long is stale (never hold an issue for hours)
-REFUSED = "Runner: cloud start refused"
+REFUSED = ("Runner: cloud start refused", "Runner: cloud start network error")
 
 CANARY = "Canary run"   # #3523: the canary's own trigger comment is not a sign of life of a worker
 
@@ -40,6 +40,12 @@ def skip_fresh(chosen, probe):
         if why: skipped.append((c["number"], why))
         else: keep.append(c)
     return keep, skipped
+
+def ready_orders(issues):
+    """Pure (#5597): [(n, body)] of the ready owner orders (label names): they keep the files they name, also one marked as waiting for a file (#5830, auto_wait)."""
+    import auto_wait
+    return [(i["number"], i.get("body") or "") for i in issues if "owner-order" in i["labels"] and "in-progress" not in i["labels"]
+            and (("ready-for-agent" in i["labels"] and "blocked" not in i["labels"]) or auto_wait.file_marked(i))]
 
 def keep_one(prs):
     """Pure: the open PRs of ONE issue [{number, createdAt, verdict}] (verdict = the head's VERDICT line or '') -> (keep, [drop]).
@@ -82,20 +88,37 @@ def draft_comment(n, keep, why):
 # #2881: two issues that build the same change must not run at once.
 PATH_RE = r"(?<![\w/.])((?:[\w.-]+/)+[\w.-]+\.(?:js|mjs|ts|tsx|css|html|py|md|json|jsonl|toml|sh|cmd|ps1|sql|svg|txt|yml|yaml))\b"
 
+ROOT_MD = r"(?<![\w/.-])[A-Z]+\.md\b"      # CLAUDE.md, FLOW.md: read on a Files line only
+
 def files_of(text):
-    """Pure: the file paths an issue text names (dir/file.ext). #5068 (g4): the groomer's guessed Files line is not read here: a guess never makes a task wait."""
+    """Pure: the file paths an issue text names (dir/file.ext). #5068 (g4): the groomer's guessed Files line is not read here: a guess never makes a task wait.
+    #5758: the author's own `Files:` line decides (a path only mentioned elsewhere, 'as X does', locks nothing); with no such line, every path in the text counts."""
     import churn
-    return set(re.findall(PATH_RE, churn.strip_guess(text)))
+    body = churn.strip_guess(text)
+    own = "\n".join(l for l in body.splitlines() if churn.FILES_ANY.match(l))
+    return set(re.findall(PATH_RE, own)) | set(re.findall(ROOT_MD, own)) or set(re.findall(PATH_RE, body))
 
 SAME_FILE = "names the same file"      # #5047: the words that tell a same-file refusal from a live session
 
-def overlap_why(n, body, others):
+def red_p0(labels):
+    """#5576: the fix of a red main = labels P0 AND main-red (names or REST label dicts). It skips the same-file wait."""
+    return {"P0", "main-red"} <= {l.get("name") if isinstance(l, dict) else l for l in labels or ()}
+
+# #5758: files many tasks touch in different places. SHARED (lists, config, docs, the CI file, the script template) never make a task wait: a conflict there is a small one the resolve step fixes.
+# SLOTS: the big files hold this many tasks at once (24 Dec: 20 ready tasks named runner.py and ran one by one while 17 lanes stood empty). Every other file: one task.
+SHARED = re.compile(r"^(docs/.+\.md|tools/owner_scripts/(registry\.json|TEMPLATE\.py)|tools/runner/config\.toml|\.github/workflows/tests\.yml)$")
+SLOTS = {"tools/runner/runner.py": 3, "tools/runner/watchdog.py": 3}
+
+def overlap_why(n, body, others, what="is in progress and", one=False):
     """Pure: others = [(number, body)] of in-progress items. -> why issue n must wait ('' = no overlap): one of them names the same file or the same
-    `rule` words (the Acceptance title is not compared, only named files). The caller does not start n now, so only one runs (#5268: no Blocked by line)."""
-    mine = files_of(body)
+    `rule` words (the Acceptance title is not compared, only named files). The caller does not start n now, so only one runs (#5268: no Blocked by line).
+    #5758: a SHARED file never counts; a SLOTS file is taken when that many different issues name it. one=True: every file has one place (a waiting owner order keeps its files)."""
+    mine = {f for f in files_of(body) if not SHARED.match(f)}
     if not mine: return ""
+    users = {}
     for m, b in others:
         if m == n: continue
-        same = sorted(mine & files_of(b))
-        if same: return f"#{m} is in progress and {SAME_FILE} {same[0]}"
+        for f in sorted(mine & files_of(b)):
+            users.setdefault(f, set()).add(m)
+            if len(users[f]) >= (1 if one else SLOTS.get(f, 1)): return f"#{m} {what} {SAME_FILE} {f}"
     return ""

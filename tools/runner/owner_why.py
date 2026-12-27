@@ -7,6 +7,7 @@ import re
 KEEP = {                                                  # the KEEP kinds of CLAUDE.md 'Owner load' -> the plain Hebrew reason shown on the card
     "money": "כסף או מגבלת תשלום", "secret": "סוד, מפתח או התחברות", "privacy": "פרטיות הילד",
     "delete": "מחיקה שאי אפשר להחזיר", "account-click": "לחיצה שרק החשבון שלך יכול לעשות",
+    "settings": "הגדרות או הרשאות",
     "merge-system": "אישור מיזוג של מנגנון המערכת", "judgment": "שיפוט שלך (קול, סיפור או מסך)"}
 REFUSAL = "not an owner question: the orchestrator decides"
 NO_REASON = "אין סיבה רשומה"
@@ -17,6 +18,8 @@ from owner_card import CARD_KEYS      # #3737 the card fields kept next to why /
 def check(keep):
     """-> '' when `keep` is a KEEP kind, else the refusal line (exit 2 at the CLI)."""
     return "" if keep in KEEP else REFUSAL
+
+DECIDED = ("judgment", "merge-system")   # #5487: while the owner's self-managed rules are on, the agents decide these
 
 def split_flags(argv):
     """Pure: take `--why TEXT` and `--keep KIND` out of an argv list -> (rest, why, keep). A flag without a value gives ''."""

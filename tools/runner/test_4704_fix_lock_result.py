@@ -14,10 +14,14 @@ def lock(n, started=True): (runs / "fixlock" / f"{n}-{H[:12]}.json").write_text(
 lock(10); lock(11)
 heads = {10: H, 11: H}
 assert L.fix_rounds(runs, T + 60, heads=heads) == {10, 11}
-cm = {10: [{"body": "RESULT: DONE old", "createdAt": iso(T - 3600)}],                                  # older RESULT: another run's
-      11: [{"body": "nothing to push\nRESULT: DONE already on the branch", "createdAt": iso(T + 60)}]}  # RESULT after the lock, head unmoved
+ME = {"login": "oren-study-bot[bot]"}
+cm = {10: [{"author": ME, "body": "RESULT: DONE old", "createdAt": iso(T - 3600)}],                                  # older RESULT: another run's
+      11: [{"author": ME, "body": "nothing to push\nRESULT: DONE already on the branch", "createdAt": iso(T + 60)}]}  # RESULT after the lock, head unmoved
 assert L.sweep_fix_locks(runs, T + 120, lambda n: cm.get(n)) == [11]
 assert L.fix_rounds(runs, T + 120, heads=heads) == {10}, "finished no-push round holds no lane; running round still counts"
 assert L.sweep_fix_locks(runs, T + 130, lambda n: None) == [] and L.fix_rounds(runs, T + 130, heads=heads) == {10}, "unreadable comments: keeps counting"
-lock(12, started=False); assert L.sweep_fix_locks(runs, T + 140, lambda n: [{"body": "RESULT: DONE", "createdAt": iso(T + 100)}]) == [10]
+lock(12, started=False); assert L.sweep_fix_locks(runs, T + 140, lambda n: [{"author": ME, "body": "RESULT: DONE", "createdAt": iso(T + 100)}]) == [10]
+# #5924: the repo is public: a RESULT line from another author ends no round
+lock(10)
+assert L.sweep_fix_locks(runs, T + 150, lambda n: [{"author": {"login": "someone-else"}, "body": "RESULT: DONE", "createdAt": iso(T + 100)}]) == [] and 10 in L.fix_rounds(runs, T + 150, heads=heads)
 print("ok test_4704_fix_lock_result")

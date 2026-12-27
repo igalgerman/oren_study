@@ -1,81 +1,157 @@
-"""Resumes of an open PR (auto_resume, orphan_resumes), what its comments say about its current head (pr_resume_info), and the review PASS and tester PASS that a main-only merge keeps (#5149). runner.py re-exports every name
+"""Resumes of an open PR (auto_resume, orphan_resumes), what its comments say about its current head (pr_resume_info), the one claim before a review start (review_start, #5578), and the review PASS and tester PASS that a main-only merge keeps (#5149). runner.py re-exports every name
 here (`from runner_resume import *`); names of runner are read through _R() at call time (test_runner_split.py checks it). Tests: test_5149_test_carry.py."""
-import json, sys
+import json, os, sys
+from contextlib import contextmanager
 from datetime import datetime, timezone
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['pr_resume_info', 'carried_test', 'carried_verdict', 'auto_resume', 'orphan_resumes', 'ORPHAN_GRACE_S', 'MAX_ORPHAN_RESUMES']
+__all__ = ['pr_resume_info', 'tester_result', 'carried_test', 'carried_verdict', 'auto_resume', 'orphan_resumes', 'ORPHAN_GRACE_S', 'MAX_ORPHAN_RESUMES', 'review_start', 'fix_resume', 'fresh_tester', '_tester_file', 'tester_hooks', 'tester_life', 'live_tester_snapshot', 'tester_claim', 'start_cloud_tester', 'cloud_test_job', 'claimed_tester', 'remote_tester']
 
 _CARRIED = set()      # (current head, VERDICT or TEST comment time) pairs proved main-only; only a yes is kept (a failed read is tried again)
 _FETCHED = {}         # checkout -> time.monotonic() of the last fetch of main here (#5284)
 MAIN_FRESH_S = 60
 
-def _head_carries(body, created, new):
-    """True when head `new` is the head the VERDICT / TEST comment (`body`, made at `created`) judged plus merges of main only, by the test the review and the owner's
-    yes are carried by (mechsync.pr_diff_unchanged). The judged head comes from git (the cached PR list has no commit ids): the newest commit of the branch's
-    own line that the comment belongs to (_on_head). Reads in the PR's checkout (mech_root; a shallow one, as in merge.yml, is completed first).
-    Anything unreadable = False (a new review / test). Never raises.
-    #5284: main is fetched at most once per MAIN_FRESH_S and a commit that is here is never fetched again. An older main can only say False, never a
-    wrong True; the merge step fetches main itself."""
-    if (new, created) in _CARRIED: return True
+def review_start(n, pr, sha, who, local=False):
+    """#5578: every review start takes ONE claim keyed by PR and diff first -> ('go' | 'held' | 'pass', key) (review_claim.take). The diff is used only while
+    the PR head is still `sha` (else the claim is keyed by `sha`, so a PASS of an older head never covers a diff it did not see). Never raises."""
+    R = _R()
+    try:
+        diff = R.pr_diff(pr)
+        if diff and R.head_oid_live(pr) != sha: diff = ""
+    except Exception: diff = ""
+    return __import__("review_claim").take(R.RUNS, pr, sha, diff, who, local=local)
+
+def fix_resume(red0, info, pr=0):
+    """#1467: a resume at 'fix' re-reads the PR's own VERDICT for the head. PASS / PASS-NOTES -> ('merge', that verdict, BLUE notes text to
+    post once); a fix with no FIX or TEST: FAIL line to work from -> ('review', '', ''); else ('fix', the red text, '').
+    #6217: a pre-check bounce is no review and its text may be out of date (a corrected PR body moves no head) -> 'review': the loop runs the pre-check first,
+    on the PR as it is now, and starts a fix round with the fresh text only when it still fails. The cached `info` may miss a newer PASS of the head (#5892), so
+    GitHub itself is asked first (head_pass of `pr`): a PASS there -> 'merge', and info["sha"] becomes the head it was read from."""
+    R = _R()
+    v = (info or {}).get("verdict", "")
+    kind, text, _ = R.parse_verdict(v)
+    if R.tester.parse_result((info or {}).get("test"))[0] == "fail":
+        return "fix", R.tester.fail_red(info["test"]), ""
+    if kind in ("pass", "notes"): return "merge", v, (text if kind == "notes" else "")
+    if R.precheck.is_bounce(v or red0):
+        live = R.head_pass(pr) if pr else None
+        if not live: return "review", "", ""
+        info["sha"], kind, text = live[0], *R.parse_verdict(R.remote.verdict_from([live[1]])[0])[:2]
+        return "merge", live[1], (text if kind == "notes" else "")
+    if kind == "fix" and R.has_points(v): return "fix", v, ""           # #2618: a FIX with no point is no fix round: the review starts
+    if info and "test" in info and ((red0 or "").startswith("VERDICT: FIX tester") or R.tester.parse_result(red0)[0] == "fail"):
+        return "review", "", ""
+    if (R.parse_verdict(red0)[0] == "fix" and R.has_points(red0)) or R.tester.parse_result((red0 or "").splitlines()[0] if red0 else "")[0] == "fail": return "fix", red0, ""
+    return "review", "", ""
+
+def _ask(body, created, new, test, own_diff=False):
+    """test(git, judged head, new, main) -> bool, asked for the head the VERDICT / TEST comment (`body`, made at `created`) judged. The judged head comes from git (the
+    cached PR list has no commit ids): the newest commit of the branch's own line that the comment belongs to (_on_head). Reads in the PR's checkout (mech_root; a
+    shallow one, as in merge.yml, is completed first). For tester results, None means the diff comparison could not be made.
+    #5284: review carries cache the main fetch. A tester comparison refreshes main because treating incoming main lines as PR lines could clear a FAIL."""
     try:
         R = _R()
         root, err = R.mech_root()
-        if err: return False
+        if err: return None if own_diff else False
         main = f"{R.REMOTE}/{R.BRANCH}"
-        git = lambda a: R.run(["git", *a], cwd=str(root))[:2]
-        if git(["rev-parse", "--is-shallow-repository"])[1].strip() == "true": git(["fetch", "-q", "--unshallow", R.REMOTE])
+        def git(args):
+            opts = {"timeout": 30} if own_diff else {}
+            return R.run(["git", *args], cwd=str(root), **opts)[:2]
+        if git(["rev-parse", "--is-shallow-repository"])[1].strip() == "true":
+            if git(["fetch", "-q", "--unshallow", R.REMOTE])[0] and own_diff: return None
         want = [] if R.time.monotonic() - _FETCHED.get(str(root), -MAIN_FRESH_S) < MAIN_FRESH_S else [R.BRANCH]
-        if want: _FETCHED[str(root)] = R.time.monotonic()
+        if own_diff and R.BRANCH not in want: want.append(R.BRANCH)
+        if want and not own_diff: _FETCHED[str(root)] = R.time.monotonic()
         if git(["cat-file", "-e", new + "^{commit}"])[0]: want.append(new)
-        if want: git(["fetch", "-q", R.REMOTE, *want])
+        if want and git(["fetch", "-q", R.REMOTE, *want])[0] and own_diff: return None
+        if own_diff:
+            from reviewed_head import reviewed_head
+            named = reviewed_head(body)
+            if named:
+                rc, old = git(["rev-parse", "--verify", named + "^{commit}"])
+                if rc and len(named) == 40:
+                    git(["fetch", "-q", R.REMOTE, named])
+                    rc, old = git(["rev-parse", "--verify", named + "^{commit}"])
+                return None if rc else test(git, old.strip(), new, main)
         rc, out = git(["log", "--first-parent", "--format=%H %ct", new, f"^{main}"])
         rows = [] if rc else [r.split() for r in out.split("\n") if r.strip()]
         old = next((h for h, t in rows if R._on_head(body, created, datetime.fromtimestamp(int(t), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), h)), "")
-        same = bool(old) and old != new and R.mechsync.pr_diff_unchanged(git, old, new, main)
-    except Exception: return False
+        if own_diff: return test(git, old, new, main) if old else None
+        return bool(old) and old != new and bool(test(git, old, new, main))
+    except Exception: return None if own_diff else False
+
+def _head_carries(body, created, new):
+    """True when head `new` is the head the comment judged plus merges of main only, by the test the review and the owner's yes are carried by
+    (mechsync.pr_diff_unchanged)."""
+    if (new, created) in _CARRIED: return True
+    same = _ask(body, created, new, _R().mechsync.pr_diff_unchanged)
     if same: _CARRIED.add((new, created))
     return same
 
-def carried_test(pj):
-    """The `TEST: PASS` line of an older head of the PR that the current head keeps (only main was merged since), else ''. Only the NEWEST trusted TEST result
-    counts: a later FAIL is never skipped."""
+def _same_test_diff(git, old, new, main):
+    if old == new: return True
+    mechsync = _R().mechsync
+    diffs = mechsync._own_diffs(git, old, new, main)
+    if diffs is None: return None
+    before, after = diffs
+    return mechsync._own_lines(before) == mechsync._own_lines(after)
+
+
+def tester_result(pj):
     R = _R()
-    for c in reversed(R.trust.only(pj.get("comments") or [])):
-        line = R.tester.result_from([c.get("body", "")])[0]
-        if not line: continue
-        new = pj.get("headRefOid", "")
-        ok = R.tester.parse_result(line)[0] == "pass" and bool(new) and _head_carries(c.get("body", ""), c.get("createdAt", ""), new)
-        return line if ok else ""
-    return ""
+    return R.tester.snapshot_status(pj, R._on_head, lambda body, at, head: _ask(body, at, head, _same_test_diff, own_diff=True))
+
+
+def carried_test(pj):
+    """Compatibility entry point for the tester result that applies to this PR head."""
+    return tester_result(pj)["line"]
+
 
 def carried_verdict(pj):
-    """(VERDICT line, comment body) of the review PASS / PASS-NOTES of an older head that the current head keeps (only main was merged since), else ('', '').
-    Only the NEWEST trusted VERDICT counts: a later FIX or PURPLE is never skipped. A pre-check bounce is no review (precheck.is_bounce) and is passed over."""
-    R = _R()
+    """(VERDICT line, comment body) of the review PASS / PASS-NOTES of an older head that the current head keeps (only main was merged since, or #5719 only the runner's
+    scripts changed it), else ('', ''). Only the NEWEST trusted VERDICT counts: a later FIX or PURPLE is never skipped, except a FIX whose points a script did
+    completely (script_heads.fix_done). A pre-check bounce is no review (precheck.is_bounce) and is passed over."""
+    R = _R(); SH = __import__("script_heads")
+    keeps = lambda git, old, new, main: SH.keeps(git, pj.get("number") or 0, old, new, main, R.RUNS)
+    fixed = lambda git, old, new, main: SH.fix_done(git, old, new, main, R.RUNS)
     for c in reversed(R.trust.only(pj.get("comments") or [])):
         line, body = R.remote.verdict_from([c.get("body", "")])
         if not line or R.precheck.is_bounce(line): continue
-        new = pj.get("headRefOid", "")
-        ok = R.parse_verdict(line)[0] in ("pass", "notes") and bool(new) and _head_carries(body, c.get("createdAt", ""), new)
+        new, kind = pj.get("headRefOid", ""), R.parse_verdict(line)[0]
+        if kind == "fix" and new and _ask(body, c.get("createdAt", ""), new, fixed): continue
+        ok = kind in ("pass", "notes") and bool(new) and (_head_carries(body, c.get("createdAt", ""), new) or _ask(body, c.get("createdAt", ""), new, keeps))
         return (line, body) if ok else ("", "")
     return "", ""
 
 def pr_resume_info(pj):
     """Pure but for the two carries: `gh pr view --json number,mergeable,headRefOid,commits,comments` -> {pr, mergeable, verdict, sha, review, test}.
-    review = the body of the head's VERDICT comment (its TEST level line, #618); test = the head's last `TEST: PASS|FAIL` line. #5149: a head with no
-    VERDICT / TEST line of its own keeps the older head's PASS when only main was merged since."""
+    review = the body of the head's VERDICT comment (its TEST level line, #618); test = the applicable `TEST: PASS|FAIL` line (FAIL takes precedence). #5149: a head with no
+    VERDICT / TEST line of its own keeps the older head's PASS when only main was merged since. #5680: with a green statusCheckRollup a pre-check
+    FIX that only says 'CI check failed' does not hide an earlier PASS of this head."""
     R = _R()
     head = max((c.get("committedDate", "") for c in pj.get("commits") or []), default="")
     since = [c.get("body", "") for c in R.trust.only(pj.get("comments") or []) if R._on_head(c.get("body", ""), c.get("createdAt", ""), head, pj.get("headRefOid", ""))]
     line, body = R.remote.verdict_from(since)
+    if R.precheck.only_ci_failed(line) and R.merge_rules.rollup_green(pj.get("statusCheckRollup")):      # #5680: the checks are green now: the 'CI failed' pre-check is out of date, a PASS of this head behind it counts
+        older = R.remote.verdict_from([b for b in since if not R.precheck.only_ci_failed(R.remote.verdict_from([b])[0])])
+        if R.parse_verdict(older[0])[0] in ("pass", "notes"): line, body = older
     if not line or R.precheck.is_bounce(line):      # #5149: a bounce started no review: a carried PASS beats it, else it stands
         kept = carried_verdict(pj)
         if kept[0]: line, body = kept
     return {"pr": pj.get("number"), "mergeable": pj.get("mergeable", ""), "verdict": line,
-            "sha": pj.get("headRefOid", ""), "review": body, "test": R.tester.result_from(since)[0] or carried_test(pj), **({"base": pj["baseRefName"]} if pj.get("baseRefName") else {}),
+            "sha": pj.get("headRefOid", ""), "review": body, "test": tester_result(pj)["line"], **({"base": pj["baseRefName"]} if pj.get("baseRefName") else {}),
             "ci_red": R.merge_rules.red_checks(R.gate_checks(pj.get("statusCheckRollup"), R.cur_repo()))}      # #3492: the GATING checks of the head that failed ([] when the rollup was not asked for); #4009: gate_checks as held_red, a red non-gating check is not due
+
+def step_held(n, info):
+    """#5279: True while the PR step that used up its brake still has the same head. #5857: the brake may be on another PR of the task than info's: that
+    PR's own head counts, while it is open; a refused read = held (looked at again next pass)."""
+    R = _R(); d = R.starts._read(n); head, pr = d.get("step_blocked"), d.get("step_blocked_pr")
+    if not head: return False
+    if not pr or pr == info["pr"]: return head == (info.get("sha") or "-")
+    rc, out = R.gh("pr", "view", str(pr), "--json", "headRefOid,state")
+    try: p = json.loads(out); return bool(rc) or (p["state"] == "OPEN" and p["headRefOid"] == head)
+    except (ValueError, TypeError, KeyError): return True
 
 def auto_resume(issues, lookup, set_labels, comment, tell):
     """#264, each pass: OPEN issues labelled blocked (not an owner question, not manual, not running) whose PR is open
@@ -85,7 +161,7 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
     out = []
     for i in issues:
         n, L = i["number"], i["labels"]
-        if "blocked" not in L or {"ready-for-human", "in-progress"} & set(L): continue
+        if "blocked" not in L or {"ready-for-human", "in-progress", "auto-wait"} & set(L): continue   # #5830: auto-wait is auto_wait.py's own mark, it lifts it
         cap = R.run_cap.limit_hold(n)                                # #5279: a limit's own hold (run cap, parked for good, day limit) may be left for a PR step
         if R.NL.no_lane(L) and not cap: continue                     # a hand manual hold is never resumed
         info = lookup(n)
@@ -96,7 +172,8 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
         if step in ("review", "merge") and not R.fix_due(info) and R.open_uncovered_blockers(n, i.get("body")): continue   # #5459: it still waits for an open task: stays blocked, nothing counted (#3492: a red PR still gets its run)
         if R.stack_waits(n, info): continue                          # #5066: its parent PR is unmerged: resuming would only meet the same refusal and use up the auto-resumes
         if cap and step == "fix": continue                         # #5279: a fix round is work: the limit's hold stays
-        if R.starts._read(n).get("step_blocked") == (info.get("sha") or "-"): continue   # #5279: a PR step already ran twice on this head: it waits for a new head
+        if R.starts.stays_parked(n, step, info.get("sha", "")): continue   # #5575: parked once (its fix was refused), or confirmed by the orchestrator
+        if step_held(n, info): continue                              # #5279: a PR step already ran twice on this head: it waits for a new head
         if step == "fix" and R.run_cap.fix_repeats(n, info.get("sha", "")): continue   # #4032: a fix round on this head pushed nothing: it stays blocked, never a second one
         k = R._count(n, "resumes")
         if k >= R.AUTO_RESUMES and not (cap and (R.NL.no_lane(L) or "parked-final" in L)):   # #5279: the hold of a limit is left for a PR step whatever the resume count
@@ -131,7 +208,10 @@ def orphan_resumes(issues, live, lookup, queue, log, seen, now, locked=None, whe
     for i in issues:
         n, L = i["number"], i["labels"]
         if "in-progress" not in L or R.NL.no_lane(L) or n in live or locked(n) or where(n) != "remote": continue
-        info = lookup(n)
+        try: info = lookup(n)
+        except R.remote.ReadRefused:                                       # #5857: one refused read skips this issue only; it ended the whole step, so after a restart no run was picked up and no poller came back
+            if str(n) in seen: now_orph.add(str(n))                        # unknown is not 'no longer runless': its first-seen time stays
+            continue
         if R._resume_file(n, "merge_ok_hold").exists():
             try: h = json.loads(R._resume_file(n, "merge_ok_hold").read_text(encoding="utf-8"))
             except (OSError, ValueError): h = {}
@@ -157,3 +237,163 @@ def orphan_resumes(issues, live, lookup, queue, log, seen, now, locked=None, whe
         out.append((n, step))
     for k in [k for k in seen if k not in now_orph and k not in {str(n) for n, _ in out}]: seen.pop(k, None)    # not runless any more: forget it
     return out
+
+
+def fresh_tester():
+    """#618 (#364): tester.py as it is on disk now."""
+    R = _R()
+    return R.fresh(R.tester, R.log_line)
+
+def _tester_file(n): return _R().RUNS / str(n) / "tester_wait"
+
+@contextmanager
+def _waiting_for_tester(path):
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(str(os.getpid()), encoding="utf-8")
+    except OSError:
+        pass
+    try: yield
+    finally: path.unlink(missing_ok=True)
+
+def tester_hooks(n, pr):
+    """#1396: what a waiting tester needs from the runner: the issue comment, its signs of life (the issue's and the PR's comment counts: the tester
+    posts a STATUS line on the PR), the silence after which it is dead and the one nudge before that (same numbers as the cloud worker, #1057)."""
+    R = _R()
+    return {"comment": lambda b: R.gh("issue", "comment", str(n), "--body", b), "life": lambda: R.tester_life(n, pr), "dead_s": R.silent_dead_s(),
+            "nudge": lambda session: R.send_nudge(session, n), "nudge_s": R.NUDGE_MINUTES * 60 if R.NUDGE_MINUTES > 0 else None}
+
+def tester_life(n, pr):
+    """#1396: signature of the tester's signs of life: comment counts of the issue and the PR. Raises when GitHub cannot be read (no news, never death)."""
+    R = _R()
+    sig = []
+    for kind, num in (("issue", n), ("pr", pr)):
+        rc, out = R.gh(kind, "view", str(num), "--json", "comments")
+        if rc != 0: raise OSError(f"gh {kind} view: {(out or '')[:100]}")
+        sig.append(len(json.loads(out).get("comments", [])))
+    return json.dumps(sig)
+
+def live_tester_snapshot(pr):
+    R = _R()
+    with R.ghcache.live_prs():
+        return R.tester.pr_snapshot(pr, lambda *args: R.gh(*args, timeout=30))
+
+
+def tester_claim(pr, expected="", ttl=5400, clock=None):
+    R = _R()
+    return R.tester.claim(R.RUNS, R.cur_repo(), pr, lambda: R.live_tester_snapshot(pr), R.tester_result, R._on_head,
+                        expected=expected, ttl=ttl, clock=clock or R.time.time)
+
+
+def start_cloud_tester(n, pr, level, expected="", start=None):
+    """Start an asynchronous tester for the hand command or Codex pass."""
+    R = _R()
+    state, pj, result, token = R.tester_claim(pr, expected)
+    if state == "answered": return False, f"already answered ({result['line']})"
+    if state == "running": return False, "a tester is already running"
+    if state != "go": return False, state
+    repo = R.cur_repo()
+    started = False
+    try:
+        T = R.tester_check(pr, R.time.time())
+        start = start or R.with_effort(R.remote.start, R.floors("tester", "sonnet")[1], R.floors("tester", "sonnet")[0])
+        with R.starts.for_pr(pr):
+            s = start(n, T.prompt(n, pr, level, T.preview_url(pr), head=pj["headRefOid"]) + R.TOKEN_NOTE,
+                      R.CFG.get("main_checkout", "."), name=T.session_name(n), model=R.tester_model(level))
+        if not s.get("ok"): return False, f"tester start failed: {s.get('error', '?')}"
+        started = True
+        message = f"tester started ({level}, PR #{pr}): {s.get('url', '?')}"
+        try: R.gh("issue", "comment", str(n), "--body", f"Runner: {message}")
+        except Exception as e: R.log_line(f"{R.now()} #{n}: tester start comment failed: {e!r}")
+        return True, message
+    finally:
+        if not started: R.tester.release(R.RUNS, repo, pr, token)
+
+
+def cloud_test_job(n):
+    R = _R()
+    try:
+        pr = R.find_pr(n)
+        if not pr: return False, f"no open PR for #{n}"
+        pj = R.live_tester_snapshot(pr)
+        if not pj: return False, f"cannot read PR #{pr}"
+        level = R.tester.effective_level(R.pr_resume_info(pj)["review"], R.pr_diff(pr))
+        return R.start_cloud_tester(n, pr, level if R.tester.needs_test(level) else "T2", pj["headRefOid"])
+    except (R.TesterHeld, R.remote.ReadRefused) as e:
+        return False, str(e)
+
+
+def claimed_tester(n, pr, level, start, sleep, clock, timeout_s=5400, poll_s=60, ended=None, expected="", **hooks):
+    """Use a recorded result, wait for the existing tester, or hold the claim across both providers and the dead-session retry."""
+    R = _R()
+    state, pj, result, token = R.tester_claim(pr, expected, 2 * timeout_s + 600, clock)
+    if state == "answered": return result["body"], result["line"]
+    if state not in ("go", "running"): return f"tester refused: {state}", ""
+    head, repo = pj["headRefOid"], R.cur_repo()
+    from provider_run import test as provider_test
+    since = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def status():
+        snapshot = R.live_tester_snapshot(pr)
+        if not snapshot: return {"state": "working"}
+        if snapshot["headRefOid"] != head:
+            return {"state": "stuck", "body": "PR head moved while waiting for the tester", "line": ""}
+        st = R.tester_result(snapshot)
+        st["comments"] = [c.get("body", "") for c in R.trust.only(snapshot["comments"]) if c.get("createdAt", "") >= since]
+        return st
+
+    if state == "running":
+        with _waiting_for_tester(R._tester_file(n)):
+            st = R.wait_remote(status, sleep, clock, timeout_s, poll_s, ended)
+        if st["state"] == "ended": raise R.Ended("cloud test")
+        return st.get("body") or "running tester posted no TEST line before timeout", st.get("line", "")
+    try:
+        got = provider_test(R, n, pr, level, head=head)
+        if got:
+            st = status()
+            if st["state"] == "stuck": return st["body"], ""
+            return (st["body"], st["line"]) if st["state"] == "done" else got
+        return R.remote_tester(n, pr, level, start, status, sleep, clock, timeout_s, poll_s, ended=ended, head=head, **hooks)
+    finally:
+        R.tester.release(R.RUNS, repo, pr, token)
+
+
+def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400, poll_s=60, ended=None, comment=None, life=None, dead_s=None, nudge=None, nudge_s=None, head=""):
+    """#618: the Tester as a cloud session `test-<n>` (Sonnet; Opus for T3) on the PR's preview; its result is a
+    `TEST: PASS|FAIL` PR comment (get_status = tester.status of this round). -> (comment, TEST line); '' line = none.
+    #1396: a start is logged (run.log) and commented on the issue with the session link; the wait leaves `.runs/<n>/tester_wait` (the no-progress alarm names
+    the run); a session that shows no sign of life (life() unchanged for dead_s, one nudge before) is dead: ONE new tester, the second dead = no TEST line."""
+    R = _R()
+    urls = []
+    for attempt in (1, 2):
+        if head:
+            st = get_status()
+            if st["state"] in ("done", "stuck"): return st.get("body") or st["line"], st["line"]
+        T = R.tester_check(pr, clock())              # #6245: raises TesterHeld while no tester may play a Cloudflare preview
+        with R.starts.for_pr(pr):                    # #5885: the test starts count on this PR's head
+            s = start(n, T.prompt(n, pr, level, T.preview_url(pr), head=head) + R.TOKEN_NOTE, R.CFG.get("main_checkout", "."),
+                  name=R.tester.session_name(n), model=__import__("provider_run").tester(R, n, R.tester_model(level)))
+        if not s.get("ok"): return f"tester start failed: {s.get('error', '?')}", ""
+        urls.append(s.get("url", "") or "?")
+        R.log_line(f"{R.now()} #{n}: tester ({level}) started for PR #{pr}: {urls[-1]}")
+        if comment:
+            try: comment(f"Runner: tester started ({level}, PR #{pr}): {urls[-1]}")
+            except Exception as e: R.log_line(f"{R.now()} #{n}: tester start comment failed: {e!r}")
+        with _waiting_for_tester(R._tester_file(n)):
+            st = R.wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s,
+                               (lambda: nudge(s.get("session"))) if nudge and s.get("session") else None, nudge_s)
+        if st["state"] == "ended": raise R.Ended("cloud test")
+        if st["state"] == "timeout": return f"tester posted no TEST line in {timeout_s // 60} min ({urls[-1]})", ""
+        if st["state"] == "dead":
+            R.log_line(f"{R.now()} #{n}: tester {urls[-1]} showed no sign of life for {st['minutes']} min")
+            if attempt == 2: return f"tester session dead twice, no TEST line ({', '.join(urls)})", ""
+            if comment:
+                try: comment(f"Runner: the tester session {urls[-1]} showed no sign of life for {st['minutes']} min; starting a new tester (once).")
+                except Exception as e: R.log_line(f"{R.now()} #{n}: tester dead comment failed: {e!r}")
+            continue
+        R.note_tokens(n, "tester", R.token_grace(st, get_status, sleep, clock).get("comments") or [st.get("body") or ""])         # #2051
+        if head and st["line"]:
+            latest = get_status()
+            if latest["state"] in ("done", "stuck"): st = latest
+        return st.get("body") or st["line"], st["line"]
+

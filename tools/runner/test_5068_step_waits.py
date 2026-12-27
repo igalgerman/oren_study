@@ -33,7 +33,7 @@ for n in (3, 20):
 
 # 3. the console model (dashboard.gather: ~25-35 gh calls) never runs inside the console views step: tick starts it in a thread and returns; it is retried after BUILD_RETRY_S, not every tick
 assert CN.build_due({}, 1000.0) and not CN.build_due({"tried": 900.0}, 1000.0), "a failed / first build is tried again after BUILD_RETRY_S only"
-assert not CN.build_due({"model": {}, "built": 900.0, "tried": 900.0}, 1100.0) and CN.build_due({"model": {}, "built": 100.0, "tried": 100.0}, 1000.0)
+assert not CN.build_due({"model": {}, "built": 900.0, "tried": 900.0}, 1100.0) and CN.build_due({"model": {}, "built": 100.0, "tried": 100.0}, 100.0 + CN.BUILD_EVERY_S)
 started = threading.Event(); release = threading.Event()
 def slow_gather(): started.set(); release.wait(10); return {"plan": {}}
 import dashboard; g0 = dashboard.gather; dashboard.gather = slow_gather

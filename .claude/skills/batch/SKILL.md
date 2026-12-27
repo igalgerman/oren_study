@@ -1,6 +1,6 @@
 ---
 name: batch
-description: Group small open issues of the game backlog into batch issues (5-8 per area) so one worker closes many in one PR. Use in the inbox when the owner or orchestrator asks to batch, or when many small P2/P3 issues are ready.
+description: Group small open issues of the game backlog into batch issues (3-8 per area) so one worker closes many in one PR. Use in the inbox when the owner or orchestrator asks to batch, or when many small P2/P3 issues are ready.
 ---
 # Batch small issues (inbox skill)
 
@@ -10,7 +10,7 @@ Goal: fewer runs close more issues. One worker does a whole batch in ONE PR; ind
 1. `gh issue list -R igalgerman/oren_study --state open --limit 200 --json number,title,labels,body`
 2. Candidates: P2 or P3, labelled `ready-for-agent`, NOT `cloud`, `in-progress`, `blocked`, `manual`, and with no open PR (`gh pr list -R igalgerman/oren_study --search "#<n>"`).
 3. Never batch P0/P1, design/spec issues, an issue another one is `Blocked by`, or one an open `Batch:` issue already lists (title or list line, #5435).
-4. Group by AREA (same screen, same files or same kind of change: simplicity items, content fixes, parent panel polish, voice text, tests). 5-8 per batch; fewer than 3 = do not batch.
+4. Group by AREA (same screen, same files or same kind of change: simplicity items, content fixes, parent panel polish, voice text, tests). 3 to 8 per batch; fewer than 3 = do not batch.
 
 ## Make the batch issue
 Title: `Batch: <area> (#a, #b, #c, ...)`. Labels: `P2` (or `P3` if all members are P3), `ready-for-agent`, the members' lane (`core` if any member is core, else `pack`), `model:sonnet` unless a member needs more, and one `area:` label plus, where that project has sub-projects, one `sub:` label (the members' most common ones). The body gets one line of its own: `שם בעברית: <short Hebrew title in plain words>`.

@@ -37,7 +37,7 @@ const NIK = /[ְ-ׇּׁׂ]/;
   // #4243: a wrong picture that breaks no visible rule: the 2nd miss still gives a concrete hint (lights the cell itself)
   let found = false;
   for (let t = 0; t < 40 && !found; t++) {
-    await p.evaluate(() => { window.TAL.ACT['think-sudoku'].run(() => {}); window.FRIEND.said.length = 0; }); await sleep(300);
+    await p.evaluate(() => { window.TAL.S().tl['think-sudoku'] = { n: 3, s: 0 }; /* #6128 8 hidden cells: with 5 a one-solution puzzle rarely has two such places */ window.TAL.ACT['think-sudoku'].run(() => {}); window.FRIEND.said.length = 0; }); await sleep(300);
     const quiet = () => p.evaluate(() => {
       const S = window.__sud, cur = S.cur(), sol = S.sol(); const cells = [...document.querySelectorAll('#sTal .sud .sdc')];
       for (let i = 0; i < 16; i++) if (cur[i] < 0) for (let v = 0; v < 4; v++) {

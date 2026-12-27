@@ -1,6 +1,7 @@
 """#3632: the watchdog ticks that went over their time budget read GitHub live, one call per PR. Inside one loop the open PRs are read ONCE
 (the shared snapshot) and each named tick makes at most a fixed number of gh calls, however many PRs are open.
 Run: python3 tools/runner/test_watchdog_gh_budget.py"""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg   # #5832: no added projects
 import os, re, sys, json, tempfile, pathlib; os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import watchdog as W, runner as R, pr_list, conflicts, mergegap
@@ -29,6 +30,7 @@ def run_loop(*ticks):
     return len(calls)
 
 # conflicts_tick + mergegap_tick + the snapshot readers together read the PR list once (no per-PR view calls)
+W.mech_first = lambda a: False   # #5281: no real git here
 W.resolve_start = lambda a: True; W.tell = lambda *a, **k: None
 W.R.repos.GAME = None
 def conf(): W.conflicts_tick([])
@@ -141,7 +143,7 @@ finally: R.run = real_run; os.environ["OREN_TEST"] = real_test
 import owner_todo
 def todo_cases():
     checked = []
-    items = [{"key": f"k{i}", "check": "x", "status": "open", "title_he": f"t{i}", "project": "game"} for i in range(40)]
+    items = [{"key": f"k{i}", "check": f"x{i}", "status": "open", "title_he": f"t{i}", "project": "game", "why": {"keep": "secret"}} for i in range(40)]
     owner_todo.CM.conf = lambda: {"read_key": "k"}; owner_todo.fetch = lambda c, kind: items; owner_todo.seed = lambda *a, **k: None
     owner_todo.run_item = lambda it, ctx: checked.append(it["key"]) or False
     owner_todo.merge_ok_batch = lambda *a, **k: None

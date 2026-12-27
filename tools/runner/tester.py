@@ -1,12 +1,16 @@
 """#618: test levels and the Tester role (FLOW.md, Reviewer + Tester sections).
 
 The reviewer ends its comment with `TEST: T0|T1|T2|T3` (missing = T2). After a review PASS, T2+ gets a cloud Tester session
-`test-<n>` (Sonnet; Opus for T3) that plays the changed flows + the regression tour on the PR's Cloudflare Pages preview
-and posts `TEST: PASS` or `TEST: FAIL <repro>` on the PR. FAIL goes back to the worker like a RED review (#303 loop).
+`test-<n>` (Sonnet; Opus for T3) that first writes 3-5 scenarios from the Acceptance list alone (#5906), then plays them, the changed flows
++ the regression tour on the PR's local preview (#6163: oren2/ci/local_preview.js in its own session) and posts `TEST: PASS` or `TEST: FAIL <repro>` on the PR. FAIL goes back to the worker like a RED review (#303 loop).
 After deploy the scripted tour (oren2/ci/tour.js) runs on production; a fail -> the commit status `deploy-tour`, and the watchdog
 (deploy_watch.py, #815) opens a P0 bug in INFRA (tour_fail_actions)."""
-import json, os, re, sys
-import remote, trust
+import json, os, re, subprocess, time, uuid
+from contextlib import contextmanager
+from pathlib import Path
+
+import atomic_io
+import hygiene_flags, remote, trust
 
 UNDO_TITLE = "Live tour failed after deploy"    # #3501: the title of the post-deploy tour's bug issue; with the express label and TESTER_MARK it marks the automatic undo (budget_zero.is_undo)
 TESTER_MARK = "<!-- found-by: tester -->"   # #618: in every bug the tester / the post-deploy tour opens (dashboard count)
@@ -97,26 +101,39 @@ def model_for(level):
     """T1/T2 Sonnet, T3 Opus; effort medium (#714: runner.floors, via with_effort in the runner)."""
     return "opus" if level == "T3" else "sonnet"
 def session_name(n): return f"test-{n}"
-def preview_url(pr): return f"https://pr-{pr}.oren-game.pages.dev"   # .github/workflows/preview.yml deploys branch pr-<n>
+def preview_url(pr): return "http://localhost:8788"   # #6163: the tester starts it itself (local_preview.js), with a temporary database; nothing of a PR is on Cloudflare
 
-def prompt(n, pr, level, url, repo=None):
-    repo = repo or remote.repos.pr_repo()          # #792: the PR may be in GAME
+def play(level, url):
+    """What a tester does on the preview, the same for every tester (a cloud session, or Codex #6174)."""
     two = ("This is T3: use two browsers at once, the kid on the laptop (1366x768) and the parent on the phone (390x844), "
            "same test family, and play every kid <-> parent step across them. " if level == "T3" else "")
     tour = "".join(f"\n  {i}. {t}" for i, t in enumerate(TOUR, 1))
-    return (f"You are the Tester (#618) for PR #{pr} (issue #{n}) in {repo}, unattended in a cloud session. Change NO files in the repo, "
-            f"push nothing. Read CLAUDE.md, the issue (`python3 tools/runner/view.py issue {n}` (trusted authors only)) and the diff (`gh pr diff {pr} --repo {repo}`). "
-            f"Test level {level}. The PR's preview site is {url} (wait up to 10 min for it to answer with this PR's build). Always open the game as {url}/?auto=1 (#1604: the mark that keeps tester sessions out of the play log numbers). "
+    return ("Test only there: never deploy, and never test on the live site or any other address. Voice clips there are one stand-in sound, so judge that a line is asked for and played, not how it is spoken. "
+            f"The preview site is {url}. Always open the game as {url}/?auto=1 (#1604: the mark that keeps tester sessions out of the play log numbers). "
             "With Playwright (require('playwright'), chromium.launch()) in a real browser, at desktop 1366x768 AND phone 390x844: "
-            "play the changed flows like the kid (6-7, taps, no reading) and like the parent. " + two +
+            "play your scenarios and the changed flows like the kid (6-7, taps, no reading) and like the parent. " + two +
             "Use a throwaway test family code, never a real family. Then the fixed regression tour of the core experience: first the scripted "
             f"part, `node oren2/ci/tour.js {url}` (the same tour runs on production after deploy), then play it yourself:" + tour +   # game-tree-ok (#1378): prompt text for a session that starts in the GAME checkout
-            "\nFit check (on the changed screens and the tour): " + "; ".join(FIT) + " (list the open PRs with "
+            "\nFit check (on the changed screens and the tour): " + "; ".join(FIT))
+
+def prompt(n, pr, level, url, repo=None, head=""):
+    repo = repo or remote.repos.pr_repo()          # #792: the PR may be in GAME
+    return (f"You are the Tester (#618) for PR #{pr} (issue #{n}) in {repo}, unattended in a cloud session. Change NO files in the repo, "
+            f"push nothing. Read CLAUDE.md. Test level {level}. "
+            f"Scenarios first (#5906): from the issue (`python3 tools/runner/view.py issue {n}` (trusted authors only)) read only the issue's `## Acceptance` list "
+            "(plus Acceptance points the owner added in the issue comments) and write 3-5 scenarios (steps + expected result) to a file in your scratch dir. "
+            "At least one scenario is a case the Acceptance list does not name. Until they are written do not open the PR: no diff, PR body, comments, branch or preview. "
+            f"Only after that, open the PR: the rest of the issue and the diff (`gh pr diff {pr} --repo {repo}`). Do not drop or soften a scenario because of the code. "
+            f"Then start the PR's preview in this session, from the repo folder, as a background command that keeps running: `node oren2/ci/local_preview.js --pr {pr}` "   # game-tree-ok (#1378): prompt text for a session that starts in the GAME checkout
+            f"(#6163: the PR's real page and server code with a temporary database of its own; it is ready when it prints `PREVIEW READY {url} <commit>`, and that commit must be the PR's head; a restart begins with an empty database). "
+            + play(level, url) + " (list the open PRs with "
             f"`gh pr list --repo {repo}` and look for one on the same screen). Fit issues are FAIL only for wrong behaviour; "
             "polish goes as a note to the rolling 'Polish backlog' issue of the lane. "
             f"Right when you start playing, post a one-line PR comment `STATUS: <what you are testing>` (`gh pr comment {pr} --repo {repo} --body \"STATUS: ...\"`), and another if the runner asks for one: it is how the runner sees you are alive (#1396). "
             f"Post ONE result comment on the PR (`gh pr comment {pr} --repo {repo} --body-file <file>`, file in your scratch dir) with the "
-            "screenshots (attach or link them) and, on its own last line, `TEST: PASS` or `TEST: FAIL <exact repro steps>` (no backticks). "
+            "screenshots (attach or link them), each scenario with pass or fail (`SCENARIO 1: <steps> -> pass|fail`; wrong behaviour in one is FAIL) and, on its own last line, `TEST: PASS` or `TEST: FAIL <exact repro steps>` (no backticks). "
+            + (f"Test head {head}. If the preview reports a different commit, stop without posting a TEST line. "
+               f"Begin the result comment with `Tested head {head}`. " if head else "")
             + remote.NO_MERGE)
 
 def parse_result(line):
@@ -124,11 +141,109 @@ def parse_result(line):
     return (m.group(1).lower(), m.group(2).strip()) if m else ("none", "")
 
 def result_from(comments):
-    """(last `TEST: PASS|FAIL` line, that comment's body) from PR comment bodies; ('', '') when none yet."""
+    """Latest FAIL if present, otherwise latest PASS, with its comment body."""
+    passed = ("", "")
     for body in reversed(comments):
-        hits = [h.group(0).strip() for h in RESULT.finditer(body or "")]
-        if hits: return hits[-1], body
-    return "", ""
+        for hit in reversed(list(RESULT.finditer(body or ""))):
+            line = hit.group(0).strip()
+            if hit.group(1) == "FAIL": return line, body
+            if not passed[0]: passed = line, body
+    return passed
+
+
+def pr_snapshot(pr, gh):
+    """Read the head and trusted-result inputs together. A failed read cannot authorize a start."""
+    try:
+        rc, out = gh("pr", "view", str(pr), "--json", "number,state,isDraft,headRefOid,commits,comments")
+        data = json.loads(out) if not rc else {}
+        if isinstance(data, dict) and data.get("headRefOid") and isinstance(data.get("comments"), list):
+            return data
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        pass
+    return None
+
+
+def head_time(pj):
+    return max((c.get("committedDate", "") for c in pj.get("commits") or []), default="")
+
+
+def snapshot_status(pj, on_head, compare):
+    """One result for starts, waits, resumes and merge gates. An unreadable older FAIL stands."""
+    head, committed = pj.get("headRefOid", ""), head_time(pj)
+    comments = trust.only(pj.get("comments") or [])
+    selected = ("", "")
+    for c in reversed(comments):
+        body, at = c.get("body", ""), c.get("createdAt", "")
+        line, _ = result_from([body])
+        kind, _ = parse_result(line)
+        if kind == "none" or (kind == "pass" and selected[0]): continue
+        same = True if on_head(body, at, committed, head) else compare(body, at, head)
+        if kind == "fail" and same is not False:
+            selected = line, body
+            break
+        if same: selected = line, body
+    line, body = selected
+    return {"state": "done" if line else "working", "line": line, "body": body,
+            "comments": [c.get("body", "") for c in comments]}
+
+
+@contextmanager
+def _claim_file(runs, repo, pr):
+    # The guard file stays in place so every process locks the same file, even during expiry.
+    path = Path(runs) / "tester_claims" / repo.replace("/", "_") / f"{int(pr)}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_suffix(".guard").open("a+b") as guard:
+        if os.name == "nt":
+            import msvcrt
+            msvcrt.locking(guard.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(guard.fileno(), fcntl.LOCK_EX)
+        yield path
+
+
+def _read_claim(path):
+    try: return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError: return {}
+
+
+def claim(runs, repo, pr, read, result, on_head, expected="", ttl=5400, clock=time.time):
+    """Reserve a tester before starting either provider. Returns (state, snapshot, result, token)."""
+    try:
+        with _claim_file(runs, repo, pr) as path:
+            pj = read()
+            if not pj: return "unreadable", {}, {}, ""
+            if pj.get("state") != "OPEN" or pj.get("isDraft"): return "not ready", pj, {}, ""
+            head = pj["headRefOid"]
+            if expected and head != expected: return "head moved", pj, {}, ""
+            now = clock()
+            previous = _read_claim(path)
+            if previous:
+                answered = any(
+                    result_from([c.get("body", "")])[0]
+                    and on_head(c.get("body", ""), c.get("createdAt", ""), previous["since"], previous["head"])
+                    for c in trust.only(pj.get("comments") or [])
+                )
+                if answered or previous["until"] <= now:
+                    path.unlink()
+                    previous = {}
+            st = result(pj)
+            if st["line"]: return "answered", pj, st, ""
+            if previous: return "running", pj, st, ""
+            token = uuid.uuid4().hex
+            since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
+            atomic_io.write_text(path, json.dumps({"token": token, "head": head, "since": since, "until": now + ttl}))
+            return "go", pj, st, token
+    except (OSError, ValueError, KeyError):
+        return "claim unavailable", {}, {}, ""
+
+
+def release(runs, repo, pr, token):
+    """Only the current holder may release its claim."""
+    with _claim_file(runs, repo, pr) as path:
+        if _read_claim(path).get("token") == token:
+            path.unlink()
+
 
 def status(pr, run=remote.sh, since=None):
     """The tester's result comment on the PR since this round -> {state: done|working, line, body} (like remote.review_status)."""
@@ -136,22 +251,36 @@ def status(pr, run=remote.sh, since=None):
     try: comments = [c.get("body", "") for c in trust.only(json.loads(out).get("comments", [])) if not since or c.get("createdAt", "") >= since] if rc == 0 else []
     except ValueError: comments = []
     line, body = result_from(comments)
-    return {"state": "done" if line else "working", "line": line, "body": body}
+    return {"state": "done" if line else "working", "line": line, "body": body, "comments": comments}
 
 def fail_red(line, body="", level=""):
     """A `TEST: FAIL <repro>` -> the red text the #303 FIX loop takes (like a reviewer's VERDICT: FIX)."""
     return f"VERDICT: FIX tester{f' ({level})' if level else ''} found: {parse_result(line)[1]}\n\n{(body or '')[-3000:]}"
 
-def gate(review, run_tester, diff=""):
+def gate(review, run_tester, diff="", existing=None):
     """Pure order after a review PASS: T0 and T1 -> merge; T2+ -> run_tester(level) -> (body, line); PASS -> merge,
     FAIL -> fix (the red text for the #303 loop), no line -> blocked. -> (step, level, text)."""
     level = effective_level(review, diff)   # #746 + #1478: no oren2/ file in the diff -> T0
+    if existing and parse_result(existing["line"])[0] == "fail":
+        return "fix", level, fail_red(existing["line"], existing["body"], level)
     if not needs_test(level): return ("merge", level, "")
-    body, line = run_tester(level)
+    body, line = (existing["body"], existing["line"]) if existing and existing["line"] else run_tester(level)
     kind, repro = parse_result(line)
     if kind == "pass": return ("merge", level, line)
     if kind == "fail": return ("fix", level, fail_red(line, body, level))
     return ("blocked", level, body or "tester gave no TEST line")
+
+HOLD_FROM = 1798329600   # #6245: 27 Dec 2026 02:00 Israel (00:00 UTC), when Cloudflare's daily limit starts again
+def hold(pr, now):
+    """#6245 (owner): why the tester of PR pr must not start now ('' = it may): from HOLD_FROM nobody plays a Cloudflare preview. preview_url is the site the
+    tester would get, so the hold ends by itself when the local preview (PR 6173) is on main. Switch: hygiene flag `tester-hold`."""
+    from d1_meter_tick import cf_tests_resume_at
+    if cf_tests_resume_at(now=now):      # #6247: 80 percent of the daily requests used, no flag turns this off
+        return ("Runner: this PR waits for its test: the factory's Cloudflare tests are stopped, 80 percent of the daily request limit is used. "
+                "The test starts by itself after 00:00 UTC (#6247).")
+    if now < HOLD_FROM or ".pages.dev" not in preview_url(pr) or not hygiene_flags.on("tester-hold"): return ""
+    return ("Runner: this PR waits for its test: tests on Cloudflare previews are paused so the live game does not run out of its daily limit (#6245). "
+            "The test starts by itself once the local preview (PR 6173) is on main.")
 
 OWNER = re.compile(r"!\[[^\]]*\]\(|<img\b|\bOwner\b")
 

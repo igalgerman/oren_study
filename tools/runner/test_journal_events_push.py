@@ -72,6 +72,24 @@ add(3, NOW + 101, ts=NOW - 20 * 86400, correlation_id="old20")     # older than 
 assert tick(s, NOW + 130) is False
 assert [e["c"] for e in s.reqs[-1]["events"]] == ["old5"], s.reqs[-1]["events"]
 
+# ---- 2b. #6164 one request a minute carries all the minute's events (the watchdog passes every ~20 s), and a failed or unanswered push loses none
+reset(); s = Site()
+assert tick(s, NOW) is False; s.reqs.clear()                                # the first run (its purge) is done
+for k in range(1, 16):                                                     # 5 minutes: a pass every 20 s, 4 new events before each
+    for j in range(4): add(k * 10 + j, NOW + k * 20 - 5 + j, correlation_id=f"m{k}-{j}")
+    assert tick(s, NOW + k * 20) is False
+    assert len(s.reqs) == k // 3, f"unexpected request count at {k * 20}s"
+assert [len(r["events"]) for r in s.reqs] == [12] * 5, f"60 events in 5 minutes = 5 requests, not 60: {[len(r['events']) for r in s.reqs]}"
+reset(); s = Site(); want = {add(i, NOW - 1000 + i, ts=NOW - 1000 + i, correlation_id=f"f{i}")["id"] for i in range(250)}      # more than one batch
+def lost_answer(*a): Site.http(s, *a); return 0, None                       # the console stored the batch, its answer never came
+def broken(*a): raise OSError("connection reset")
+for k, http in enumerate([lambda *a: (503, {"error": "console"}), broken, lost_answer]):
+    assert JV.events_tick(now=NOW + k * 20, c=C, http=http, runs=TMP) is True, "a failed push says so"
+    assert {e["id"] for e in J.read(since=NOW - 2000, runs=TMP)} == want, "the full log stays local during failed pushes"
+assert tick(s, NOW + 60) is False and tick(s, NOW + 121) is False and tick(s, NOW + 182) is False
+assert s.ids == want, "every event is in the diary after the failures"
+assert {e["id"] for e in J.read(since=NOW - 2000, runs=TMP)} == want, "the full log stays on this machine, sent or not"
+
 # ---- 3. no play data, no kid name, no question text
 reset(); s = Site()
 add(1, NOW - 50, ts=NOW - 50)
@@ -125,6 +143,22 @@ reset(); (Path(TMP) / "journal_view.json").write_text(json.dumps({"digest": "x",
 s = Site(); add(1, NOW - 50, ts=NOW - 50); assert tick(s, NOW) is False and len(s.reqs) == 1
 st = json.loads((Path(TMP) / "journal_view.json").read_text(encoding="utf-8")); assert st["digest"] == "x" and st["events"]["ms"] > 0
 
+# ---- 7b. #5818 the daily cap (UTC day, the day of the D1 limit): past EVENTS_DAY_INFO only problems (warn and up) go, past EVENTS_DAY nothing; a skipped event is not sent later, the next day starts anew
+reset(); s = Site(); d0 = NOW - NOW % 86400 + 3600; _cap = (JV.EVENTS_DAY, JV.EVENTS_DAY_INFO); JV.EVENTS_DAY, JV.EVENTS_DAY_INFO = 5, 3
+try:
+    logs = []; CM_log, JV.CM.log = JV.CM.log, logs.append
+    for i in range(6): add(i, d0 + i, ts=d0 + i, correlation_id=f"i{i}")
+    for i in range(3): add(10 + i, d0 + 10 + i, ts=d0 + 10 + i, correlation_id=f"w{i}", severity="warn")
+    assert tick(s, d0 + 60) is False and [e["c"] for e in s.reqs[-1]["events"]] == ["i0", "i1", "i2", "w0", "w1"], s.reqs[-1]
+    assert sum("daily cap" in l for l in logs) == 1, logs
+    add(20, d0 + 100, ts=d0 + 100, correlation_id="late", severity="warn"); n = len(s.reqs)
+    assert tick(s, d0 + 130) is False and len(s.reqs) == n and sum("daily cap" in l for l in logs) == 1, "the cap is reached: no request, one log line a day"
+    add(21, d0 + 86400, ts=d0 + 86400, correlation_id="next"); assert tick(s, d0 + 86460) is False
+    assert [e["c"] for e in s.reqs[-1]["events"]] == ["next"], s.reqs[-1]
+    reset(); s = Site(); s.code = 503; add(1, d0, ts=d0); tick(s, d0 + 60); s.code = 200; tick(s, d0 + 130)
+    assert JV._load(Path(TMP))["events"]["sent"] == 1, "a failed push does not use the cap up"
+finally: JV.EVENTS_DAY, JV.EVENTS_DAY_INFO = _cap; JV.CM.log = CM_log
+
 # the migration really has the four indexes the budget counts (kind+ts and project+ts carry the chip and project filters: no table scan)
 mig = (ROOT / "tools/console/migrations/0015_events.sql").read_text(encoding="utf-8")
 assert len(re.findall(r"CREATE INDEX IF NOT EXISTS", mig)) == 5 and "events(severity,ts)" in mig and "events(kind,ts)" in mig and "events(project,ts)" in mig and "events(issue,ts)" in mig and "events(ts)" in mig, mig
@@ -135,9 +169,15 @@ cj = lambda n: int(re.search(n + r"=(\d+)", src).group(1))
 assert B["batch"] == JV.EVENTS_BATCH == cj("CON_EVT_BATCH") and B["page"] == cj("CON_EVT_PAGE") and B["keep_days"] == JV.EVENTS_KEEP_DAYS == cj("CON_EVT_KEEP_DAYS") and B["cache_s"] == cj("CON_EVT_CACHE_S"), (B, JV.EVENTS_BATCH)
 a, F = B["assume"], B["free_tier"]
 per_event = 1 + a["index_rows_per_event"]                                  # the row and its index entries all count as rows written
+assert a["events_per_day"] == JV.EVENTS_DAY and JV.EVENTS_DAY_INFO < JV.EVENTS_DAY, "#5818 the budget is the cap the push keeps, not a guess"
+import sqlite3; _db = sqlite3.connect(":memory:"); _db.executescript(mig)
+assert a["index_rows_per_event"] == _db.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND tbl_name='events'").fetchone()[0], "#5818 every index counts, also the one SQLite makes for the TEXT key"
+# #6164 the measured rows written per event: the same one by one and in a batch (each row and each index entry counts), so only fewer rows or fewer indexes lower it
+M = B["measured_rows_per_event"]
+assert M["one_by_one"] == M["batch"] == per_event == 7, M
+assert M["proposal"]["minute_row"] < M["batch"] and M["says"].startswith("batching does not lower"), M
 writes = a["events_per_day"] * per_event * 2                               # written once, deleted once by the daily purge
 assert writes <= 0.7 * F["rows_written_per_day"], f"{writes} rows written a day is over 70% of the free tier (the rest of the console writes too)"
-assert a["index_rows_per_event"] == len(re.findall(r"CREATE INDEX IF NOT EXISTS", mig)), "the budget counts the indexes the migration has"
 assert a["events_per_day"] <= JV.EVENTS_BATCH * (86400 // JV.EVENTS_EVERY_S), "the batches can carry that many events a day"
 reads = (a["paged_reads_per_day"] + a["chip_reads_per_day"]) * B["page"] + a["text_scans_per_day"] * a["events_per_day"] * B["keep_days"]       # a word search reads the whole window: one row per kept event
 assert reads <= 0.5 * F["rows_read_per_day"], f"{reads} rows read a day is over 50% of the free tier"

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* Pronunciation check of every game sentence in the game voice (Kore 0.9). Run after pregen.js.
+/* Pronunciation check of every game sentence in its recorded voice and rate. Run after pregen.js.
    Lessons so far: Gemini that is told the intended text "hears" what it expects (it passed אחדות read as אַחְדוּת),
    and Chirp mostly ignores nikud — respellings work (אחדות → אחאדות). So:
    1. Gemini vocalizes every sentence by its meaning (text only, /api/tts/nikud, 25 a call) = the intended reading.
@@ -17,11 +17,16 @@
            node oren2/cf/tools/voicecheck.js --pages   only apply choices + update the listening page and the review
            node oren2/cf/tools/voicecheck.js --again   check every sentence again
            node oren2/cf/tools/voicecheck.js --report  no network: coverage + static findings over every sentence (#405)
+           node oren2/cf/tools/voicecheck.js --local            #5761 every Hebrew clip against the author's nikud, by local models only (voicelocal.js); acts only after --measure passed
+           node oren2/cf/tools/voicecheck.js --local --measure  the same check on the clips the parent marked: PASS or FAIL here, the numbers in ~/.oren/voicecheck-local.json
    Runs in CI after pregen (deploy.yml, #405), state kept in the Actions cache: every sentence gets checked over the days.
    #570: the full check runs once a day (a second run that day only applies choices + updates the pages) and stops
    while RESERVE (default 5) of each model's DAILY (default 20) Gemini calls are left for targeted runs (--pages).
    Env: SITE, PER_MIN (default 8), WRITES (KV writes this script may use a day, default 250), MAX_MIN (stop after n min)                    */
 const path = require('path'), fs = require('fs'), os = require('os');
+const { createHash } = require('node:crypto');
+const { sid, errLine } = require('./shortid.js');   // #5770 output holds counts and short ids only; full findings go to the review page
+const VL = require('./voicelocal.js'), { plain, tokens, mat, variants } = VL;   // #5761 the local checker and the shared Hebrew helpers
 const MAIN = require.main === module;   // required by tests: only the functions, no run
 if (MAIN && process.env.HTTPS_PROXY && !process.env.NODE_USE_ENV_PROXY) {   // Node's fetch reads the proxy only with this flag
   const c = require('child_process').spawn(process.execPath, process.argv.slice(1), { stdio: 'inherit', env: { ...process.env, NODE_USE_ENV_PROXY: '1', NODE_NO_WARNINGS: '1' } });
@@ -42,14 +47,14 @@ const qday = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'Amer
 const log = m => { const l = new Date().toISOString().slice(11, 19) + ' ' + m; console.log(l); fs.appendFileSync(LOG, l + '\n'); };
 let S = { items: {}, nik: {}, applied: {}, queue: [], day: '', writes: 0 };
 const HAD = fs.existsSync(STATE);   // #815 no state file = an empty cache (the first run in a new repo)
+// Cached state can be uploaded by CI. Keep measurement counts in the private report.
+const cachedMeasure = ({ pass, few, limit, by, sig }) => ({ pass, few, limit, by, sig });
 try { S = { ...S, ...JSON.parse(fs.readFileSync(STATE, 'utf8')) }; } catch (e) {}
+if (S.measure) S.measure = cachedMeasure(S.measure);
 const save = () => fs.writeFileSync(STATE, JSON.stringify(S));
 if (S.day !== today()) { S.day = today(); S.writes = 0; }
 
 /* ---- Hebrew helpers ---- */
-const plain = s => s.replace(/[֑-ׇ]/g, '');
-const tokens = s => (s.match(/[\u0590-\u05BD\u05BF-\u05FF]+/g) || [])   /* maqaf splits words */.filter(t => /[א-ת]/.test(t));
-const mat = s => plain(s).replace(/[^א-ת]/g, '').replace(/[וי]/g, '').replace(/[ךםןףץ]/g, c => 'כמנפצ'['ךםןףץ'.indexOf(c)]);
 const VW = { 'ִ': 'i', 'ֵ': 'e', 'ֶ': 'e', 'ַ': 'a', 'ָ': 'a', 'ֹ': 'o', 'ֺ': 'o', 'ֻ': 'u', 'ֱ': 'e', 'ֲ': 'a', 'ֳ': 'o', 'ׇ': 'o' };
 const CN = { 'ב': 'b', 'ג': 'g', 'ד': 'd', 'ו': 'v', 'ז': 'z', 'ח': 'k', 'ט': 't', 'י': 'y', 'כ': 'k', 'ך': 'k', 'ל': 'l', 'מ': 'm', 'ם': 'm', 'נ': 'n', 'ן': 'n', 'ס': 's', 'פ': 'p', 'ף': 'p', 'צ': 'c', 'ץ': 'c', 'ק': 'k', 'ר': 'r', 'ת': 't' };
 /* rough sound of a vocalized word; b/v k/kh p/f, ח/כ, ט/ת, א/ע/ה and shva are not told apart (transcription noise) */
@@ -76,68 +81,67 @@ function sameWords(t, v) { const B = tokens(v).map(mat), A = tokens(t).filter(w 
 /* number words: checked and reported, never respelled (synth() makes them from digits) */
 const NUMW = new Set('אפס אחד אחת שניים שתיים שתים שני שתי שלוש שלושה שלושת ארבע ארבעה ארבעת חמש חמישה חמשת שש שישה ששת שבע שבעה שבעת שמונה שמונת תשע תשעה תשעת עשר עשרה עשרים שלושים ארבעים חמישים שישים שבעים שמונים תשעים מאה מאות מאתיים אלף אלפים אלפיים'.split(' '));
 const isNum = w => NUMW.has(w) || (w[0] === 'ו' && NUMW.has(w.slice(1)));
-/* respelling variants for the parent: plain, vowel letters (a → א in an open syllable, like אחאדות; i → י; o/u → ו), nikud */
-function variants(word, want) {
-  const g = want.normalize('NFD').match(/[א-ת][֑-ׇ]*/g) || [];
-  const isV = k => /[ִ-ׇֻ]/.test(k);
-  const mk = all => g.map((x, i) => { const l = x[0], k = x.slice(1), n = g[i + 1]; if (!n || l === 'ו' || l === 'י') return l;
-    const open = isV(n.slice(1)) || 'וי'.includes((g[i + 2] || ' ')[0]);
-    if (/[ַָ]/.test(k) && !'אהע'.includes(n[0]) && (all || open)) return l + 'א';
-    if (/ִ/.test(k) && n[0] !== 'י') return l + 'י';
-    if (/[ֹֻ]/.test(k) && n[0] !== 'ו') return l + 'ו';
-    return l; }).join('');
-  const L = [word, mk(false), mk(true), want.normalize('NFC')].filter(v => v && /^[֑-״'\- ]{1,60}$/.test(v));
-  return [...new Set(L)].slice(0, 4);
-}
-
 /* ---- site calls ---- */
 let lastG = 0, gStreak = 0;
+const KEY = () => process.env.VOICE_KEY ? { 'x-voice-key': process.env.VOICE_KEY } : {};   // #5772 the site's voice routes need it (voicekey.js makes it in the deploy)
 async function call(p, body, headers) {
   for (let i = 0; ; i++) {
-    try { const r = await fetch(SITE + p, body === undefined ? {} : { method: 'POST', headers: { 'content-type': 'application/json', ...(headers || {}) }, body: JSON.stringify(body) });
-      const tx = await r.text(); let j = null; try { j = JSON.parse(tx); } catch (e) {} return { status: r.status, j, tx };
-    } catch (e) { if (i >= 3) return { status: 0, j: null, tx: String(e) }; await sleep(5000 * (i + 1)); }
+    try { const r = await fetch(SITE + p, body === undefined ? { headers: KEY() } : { method: 'POST', headers: { 'content-type': 'application/json', ...KEY(), ...(headers || {}) }, body: JSON.stringify(body) });
+      const tx = await r.text(); if (r.status === 401) throw new NoKey(p); let j = null; try { j = JSON.parse(tx); } catch (e) {} return { status: r.status, j, tx };
+    } catch (e) { if (e instanceof NoKey) throw e; if (i >= 3) return { status: 0, j: null, tx: String(e) }; await sleep(5000 * (i + 1)); }
   }
 }
 class Stop extends Error {}
+class NoKey extends Error { constructor(p) { super('the site refused ' + p + ': no valid voice key (VOICE_KEY, made by cf/tools/voicekey.js)'); } }
 /* #570 the full sweep (CI, after every deploy) runs once a day and leaves a reserve of each model's daily calls,
    so targeted runs (--pages, the parent's picks, regen) still work on a day with many deploys */
 const sweepDue = (st, day, had = true) => had && st.swept !== day;   // #815 never on the first run with an empty cache
 const usedOf = (st, day, m) => (st.used && st.used.day === day && st.used[m]) || 0;
 const mayCall = (st, day, m, sweep, daily = DAILY, reserve = RESERVE) => !sweep || usedOf(st, day, m) < daily - reserve;
 function countCall(st, day, m) { if (!st.used || st.used.day !== day) st.used = { day }; st.used[m] = (st.used[m] || 0) + 1; }
-const sweepNote = (why, n) => why === 'ran' ? 'sweep skipped: ran today' : why === 'first' ? "sweep skipped: first run with an empty cache (starts from the site's marks)" : `reserve kept: ${n} calls per model`;
+const sweepNote = (why, n) => {
+  if (why === 'ran') return 'sweep skipped: ran today';
+  if (why === 'first') return "sweep skipped: first run with an empty cache (starts from the site's marks)";
+  if (why === 'reserve') return `reserve kept: ${n} calls per model`;
+  return 'sweep complete';
+};
 let SWEEP = false;
+const AUDIO_PENDING = Symbol('audio pending');
 async function gemini(p, body) {      // paced; another model when one is busy or at its daily limit (free tier: ~20 a day each)
   const live = () => MODELS.filter(m => (S.gone || {})[m] !== qday() && mayCall(S, qday(), m, SWEEP));
-  if (SWEEP && !live().length) throw new Stop(sweepNote('reserve', RESERVE));
+  if (SWEEP && !live().length && MODELS.some(m => (S.gone || {})[m] !== qday())) {
+    throw new Stop(sweepNote('reserve', RESERVE));
+  }
   const next = () => { const L = live(); if (!L.length) return false; mi = (L.indexOf(MODELS[mi]) + 1) % L.length; mi = MODELS.indexOf(L[mi]); return true; };
   if (!live().includes(MODELS[mi]) && !next()) throw new Stop('every Gemini model is at its daily limit');
   for (let i = 0, busy = 0; i < 12; i++) {
     const w = lastG + 60000 / PER_MIN - Date.now(); if (w > 0) await sleep(w); lastG = Date.now();
-    countCall(S, qday(), MODELS[mi]); const { status, j, tx } = await call(p, { ...body, m: MODELS[mi] });
+    const { status, j, tx } = await call(p, { ...body, m: MODELS[mi] });
+    if (p === '/api/tts/verify' && j?.why === 'audio 409') return AUDIO_PENDING;
+    countCall(S, qday(), MODELS[mi]);
     if (j && j.res) { gStreak = 0; return j.res; }
     const why = String((j && (j.err || j.why || j.raw)) || tx);
     if (j && j.status === 429 && /per ?day|PerDay|daily|requests per day/i.test(why)) {
       S.gone = S.gone || {}; S.gone[MODELS[mi]] = qday(); save(); log(`  ${MODELS[mi]}: daily limit reached`);
       if (!next()) throw new Stop('every Gemini model is at its daily limit'); continue; }
     if (j && (j.status === 429 || j.status === 503 || j.status === 404)) {
-      if (++gStreak > 40) throw new Stop('Gemini keeps refusing: ' + why.slice(0, 200));
+      if (++gStreak > 40) throw new Stop('Gemini keeps refusing: ' + j.status);
       if (j.status === 404) { S.gone = S.gone || {}; S.gone[MODELS[mi]] = qday(); if (!next()) throw new Stop('no Gemini model'); continue; }
       if (++busy % 2 === 0 && next()) { log(`  gemini busy, trying ${MODELS[mi]}`); continue; }
-      log(`  gemini ${j.status} (${MODELS[mi]}), waiting… ${why.slice(0, 80)}`); await sleep(20000 * Math.min(4, busy)); continue;
+      log(`  gemini ${j.status} (${MODELS[mi]}), waiting…`); await sleep(20000 * Math.min(4, busy)); continue;
     }
-    log(`  ${p} failed (${status}): ${why.slice(0, 160)}`);
+    log(`  ${p} failed (${status})`);
     if (status >= 500 || status === 0 || (j && j.status >= 500)) { await sleep(20000); continue; }
     return null;
   }
   return null;
 }
-async function fix(t, words, only) {
+async function fix({ t, v, r }, words, only) {
+  for (const k of Object.keys(S.local || {})) if (S.local[k].t === t) delete S.local[k];   // #5761 a clip made again is heard again
   for (let i = 0; i < 4; i++) {
-    const { status, j, tx } = await call('/api/tts/fix', { t, words: words || {}, only: only || {} });
-    if (j && j.ok) { S.writes += 1 + (j.changed ? 1 : 0); S.dirty = 1; save(); await sleep(3500); return j; }   // Google: 20 a minute, shared
-    log(`  fix failed (${status}): ${(j && j.why) || tx.slice(0, 160)}`);
+    const { status, j, tx } = await call('/api/tts/fix', { t, v, r, words, only });
+    if (j && j.ok) { S.writes += 1 + (j.changed ? 1 : 0); const o = S.items[id(item({ t, v, r }))]; if (o) { o.at = 0; o.st = 'err'; } save(); await sleep(3500); return j; }   // Google: 20 a minute, shared
+    log(`  fix failed (${status}) ${sid(t)}`);
     if (status === 502 || status === 429 || status === 0 || status >= 500) { await sleep(60000); continue; }
     return null;
   }
@@ -169,12 +173,14 @@ const RISKY = [
   { w: 'למלה', s: 'תפוח איזו תמונה מתאימה למלה?', want: 'לַמִּלָּה', vars: ['למלה', 'למילה', 'לַמִּלָּה'], ctx: false, hint: 'המילה מילה לא נכונה' },
 ];
 
-let SAID = [], DICT = {};
+let SAID = [], DICT = {}, PREGEN = {}, votesForHealth = {};
 const item = x => typeof x === 'string' ? { t: x.slice(0, 400).trim(), v: VOICE, r: RATE } : { t: String(x.t).slice(0, 400).trim(), v: x.v || VOICE, r: +x.r || RATE };
 const id = it => it.v + '|' + it.r.toFixed(2) + '|' + it.t;
+// Pregen uses bare text for the default clip and an unpadded rate for other clips.
+const pregenKey = x => x.v === VOICE && x.r === RATE ? x.t : x.v + '|' + x.r + '|' + x.t;
 const has = (t, w) => tokens(t).includes(w);
-const rec = t => { const k = id({ t, v: VOICE, r: RATE }); return S.items[k] || (S.items[k] = { t, v: VOICE, r: RATE, n: S.nik[t] || t }); };
-function markFix(t, w, v) { const o = rec(t); o.note = (o.st === 'fix' && o.note ? o.note + ', ' : 'תוקן: ') + w + ' → ' + v; o.st = 'fix'; o.pend = (o.pend || []).filter(p => p.word !== w); }
+const rec = x => { const it = item(x), k = id(it); return S.items[k] || (S.items[k] = { ...it, n: S.nik[it.t] || it.t }); };
+function markFix(it, w, v) { const o = rec(it); o.note = (o.st === 'fix' && o.note ? o.note + ', ' : 'תוקן: ') + w + ' → ' + v; o.st = 'fix'; o.pend = (o.pend || []).filter(p => p.word !== w); }
 
 /* which entry a vote answers, for the whole word (global) or one sentence, and whether its note gets new variants (ask).
    A follow-up (word#1xx) missing from this machine's queue (the state lives on the machine that made it) takes the scope
@@ -202,18 +208,43 @@ async function applyVotes() {
       const vars = [...new Set([...own, ...(vo.half || []), ...fresh])].slice(0, 4);
       S.retry = S.retry || []; const nid = w + '#' + (100 + S.retry.length);
       if (vars.length) S.retry.push({ id: nid, w, s: q.s, want: q.want, vars, global, t: q.t, forms: q.forms, hint: vo.note || 'חצי נכון: ' + vo.half.join(', ') });
-      S.applied[k] = sig; log(`choice ${k}: half/comment "${vo.note}" → new variants ${vars.join(', ')}`); save(); continue; }
-    if (v === w) { S.applied[k] = sig; if (q && (q.t || q.s)) { const o = rec(q.t || q.s); if (!o.st) o.st = 'ok'; } log(`choice ${k}: as it is`); save(); continue; }   // the plain one is right
-    if (!v) { S.applied[k] = sig; if (q && (q.t || q.s)) { const o = rec(q.t || q.s); o.st = 'bad'; o.note = w + ': אף גרסה לא נשמעה נכון — צריך לבדוק'; } log(`choice ${k}: none is right`); save(); continue; }
-    if (S.writes + 3 > WRITES) { log('write budget for today used up; the other choices are applied next run'); break; }
-    if (!global) { if (!q) continue; const r = await fix(q.t || q.s, {}, { [w]: v }); if (r) { S.applied[k] = sig; markFix(q.t || q.s, w, v); log(`choice ${k} → ${v}: ${r.sent}`); } save(); continue; }
-    const forms = { [w]: v }; for (const [f, fv] of Object.entries((q && q.forms) || {})) forms[f] = fv;   // only forms listed by hand: מפתח is not מ+פתח
-    // (no automatic prefixed forms)
-    const L = SAID.filter(x => x.v.startsWith('he-') && (tokens(x.t).some(t => t in forms) || (q && q.t === x.t)));   // q.t: a word made from digits
-    log(`choice ${w} → ${v}: ${Object.keys(forms).join(', ')} in ${L.length} sentences`);
-    let first = true, all = true;
-    for (const x of L) { if (S.writes + 1 > WRITES) { all = false; break; } const r = await fix(x.t, first ? forms : {}, {}); if (!r) { all = false; break; } first = false; markFix(x.t, w, v); }
-    if (all && L.length) S.applied[k] = sig; save();
+      S.applied[k] = sig; log(`choice ${sid(k)}: half/comment → ${vars.length} new variants`); save(); continue; }
+    if (v === w) { S.applied[k] = sig; if (q && (q.t || q.s)) { const o = rec(q.t || q.s); if (!o.st) o.st = 'ok'; } log(`choice ${sid(k)}: as it is`); save(); continue; }   // the plain one is right
+    if (!v) { S.applied[k] = sig; if (q && (q.t || q.s)) { const o = rec(q.t || q.s); o.st = 'bad'; o.note = w + ': אף גרסה לא נשמעה נכון — צריך לבדוק'; } log(`choice ${sid(k)}: none is right`); save(); continue; }
+    const t = q && (q.t || q.s);
+    if (!global && !t) continue;
+    const forms = global ? { [w]: v, ...((q && q.forms) || {}) } : {};
+    const only = global ? {} : { [w]: v };
+    // A contextual choice applies to every recorded version of that text.
+    let L = SAID.filter(x => global
+      ? x.v.startsWith('he-') && (x.t === t || tokens(x.t).some(word => word in forms))
+      : x.t === t);
+    if (!global && !L.length) L = [item(t)];
+    if (!L.length) continue;
+    S.voteProgress = S.voteProgress || {};
+    const prev = S.voteProgress[k];
+    const progress = prev && prev.sig === sig ? prev : { sig, done: {} };
+    S.voteProgress[k] = progress;
+    log(`choice ${sid(k)}: ${Object.keys(forms).length} forms in ${L.length} sentences`);
+    let words = Object.keys(progress.done).length ? {} : forms;
+    for (const x of L) {
+      const key = id(x);
+      if (progress.done[key]) continue;
+      if (S.writes + 1 + (Object.keys(words).length ? 1 : 0) > WRITES) {
+        log('write budget for today used up; the other choices are applied next run');
+        return { marks: j.marks || [], votes: j.votes || {} };
+      }
+      if (!await fix(x, words, only)) break;
+      progress.done[key] = 1;
+      words = {};
+      markFix(x, w, v);
+      save();
+    }
+    if (L.every(x => progress.done[id(x)])) {
+      S.applied[k] = sig;
+      delete S.voteProgress[k];
+      save();
+    }
   }
   return { marks: j.marks || [], votes: j.votes || {} };
 }
@@ -228,7 +259,7 @@ async function pages(votes, marks) {
     choose.push({ id: o ? o.id : (ctx ? w + '#' : w), w, s, want, vars, global: !ctx, hint: hint || undefined, ...(x || {}) }); };
   // the intended reading of the sentences the parent flagged (one Gemini call), so their variants make sense
   const flagged = [...new Set((marks || []).filter(m => !m.ok && (m.w || []).length && !S.nik[m.t]).map(m => m.t))].slice(0, 25);
-  if (flagged.length) { try { const r = await gemini('/api/tts/nikud', { texts: flagged }); if (Array.isArray(r) && r.length === flagged.length) flagged.forEach((t, q) => { if (typeof r[q] === 'string' && sameWords(t, r[q])) S.nik[t] = r[q]; }); save(); } catch (e) { if (!(e instanceof Stop)) throw e; } }
+  if (flagged.length && !arg('--local')) { try { const r = await gemini('/api/tts/nikud', { texts: flagged }); if (Array.isArray(r) && r.length === flagged.length) flagged.forEach((t, q) => { if (typeof r[q] === 'string' && sameWords(t, r[q])) S.nik[t] = r[q]; }); save(); } catch (e) { if (!(e instanceof Stop)) throw e; } }
   for (const r of RISKY) { const s = r.s || (SAID.find(x => has(x.t, r.w)) || {}).t; if (s) add(r.w, s, r.want, r.vars, r.ctx != null ? r.ctx : !!r.s, r.hint, r.t ? { t: r.t, forms: r.forms } : r.forms ? { forms: r.forms } : null); }
   for (const x of Object.values(S.items)) for (const p of (x.pend || []).filter(p => !isNum(p.word))) add(p.word, x.t, p.want, variants(p.word, p.want), false);
   for (const m of marks || []) { if (m.ok) continue;
@@ -240,6 +271,7 @@ async function pages(votes, marks) {
   const ids = new Set(choose.filter(c => !c.id.endsWith('#')).map(c => c.id)); let n = 1;
   for (const c of choose) if (c.id.endsWith('#')) { while (ids.has(c.w + '#' + n)) n++; c.id = c.w + '#' + n; ids.add(c.id); }
   S.queue = choose;
+  votesForHealth = votes || {};
   // spot-check: risky sentences first (math words, homographs, numbers, short items, English), then a random sample
   const RISK = /עשרות|אחדות|מאות|ספר|עשר|שארית|כפול|חילוק|חיסור|חיבור|שווה|שוה|זוגי|חצי|רבע|שליש|ישן|פתח|שמה|אחר|שמונה/;
   const score = x => (/\d/.test(x.t) ? 6 : 0) + (x.st === 'bad' ? 9 : 0) + (x.st === 'fix' ? 5 : 0) + (RISK.test(x.t) ? 3 : 0) + (/\d/.test(x.t) ? 1 : 0) + (tokens(x.t).length <= 2 ? 2 : 0) + (/[A-Za-z]/.test(x.t) ? 2 : 0);
@@ -272,27 +304,89 @@ async function bump() {
     const m = `audio version bump failed: ${e.why || e.name}`; log(m); if (process.env.GITHUB_ACTIONS) console.log('::warning::' + m); }
 }
 async function review() {
-  const L = Object.values(S.items).filter(x => ['ok', 'fix', 'bad'].includes(x.st)).map(x => ({ t: x.t, n: x.n || x.t, st: x.st, note: x.note || '', v: x.v, r: x.r }));
+  const ng = readNG(), MARK = ' · בדיקה: ';   // #5770 the static findings are shown here, not in the CI output
+  const found = x => x.v.startsWith('he-') ? lint(x.t, ng).map(f => f.rule + ' ' + f.word + (f.fix ? ' → ' + f.fix : '')).join(', ') : '';
+  const L = Object.values(S.items).filter(x => checked(x) && (x.st !== 'fix' || x.at)).map(x => { const f = found(x), note = (x.note || '').split(MARK)[0];
+    return { t: x.t, n: x.n || x.t, st: x.st, note: f ? note + MARK + f : note, v: x.v, r: x.r }; });
   const order = { bad: 0, fix: 1, ok: 2 }; L.sort((a, b) => order[a.st] - order[b.st]);
-  const { status, j } = await call('/api/tts/review', L); S.writes++; save();
-  log(`review: ${L.length} sentences (${status} ${j && j.ok ? 'ok' : 'failed'}) → ${SITE}/api/tts/review`);
+  const m = S.measure; if (m) L.unshift({ t: '', n: `הבודק המקומי מול הסימונים שלך: ${m.pass ? 'עבר' : m.few ? 'אין עדיין מספיק סימונים' : 'לא עבר'}`, st: m.pass ? 'ok' : 'bad', note: '' });   // #5761 this page has no login: the verdict only, the numbers stay in the private file
+  const { status, j } = await call('/api/tts/review', [{ t: '', voiceHealth: voiceHealth() }, ...L]); S.writes++; save();
+  log(`review: ${L.length - (m ? 1 : 0)} sentences (${status} ${j && j.ok ? 'ok' : 'failed'}) → ${SITE}/api/tts/review`);
+}
+
+const healthKey = key => createHash('sha256').update(key).digest('hex');
+function voiceHealth() {
+  const now = Math.floor(Date.now() / 1000), prev = S.healthSince || {};
+  const unchecked = Object.create(null), waiting = Object.create(null);
+  let bad = 0, missing = 0;
+  const made = PREGEN.done;   // no pregen state (voice-local run): what was recorded is unknown here
+  for (const x of SAID) {
+    const k = id(x), o = S.items[k] || {}, local = (S.local || {})[k]?.st;
+    const failed = o.st === 'bad' || local === 'bad' || local === 'wait';
+    const heard = checked(o) || ['ok', 'fix', 'bad', 'wait'].includes(local);
+    const verified = heard && !(o.st === 'fix' && !o.at && local !== 'fix' && local !== 'ok');
+    if (failed) bad++;
+    // A successful listen or repair can discover audio after pregen saved its snapshot.
+    const ageKey = healthKey(k), since = prev.unchecked?.[ageKey];
+    if (made && !made[pregenKey(x)] && !heard) missing++;
+    else if (!verified && (made || heard || since !== undefined)) unchecked[ageKey] = since ?? now;
+  }
+  for (const q of S.queue) {
+    if (q.id in votesForHealth || q.id in S.applied) continue;
+    const k = healthKey(q.global ? q.id : JSON.stringify([q.id, q.t || q.s]));
+    waiting[k] = prev.waiting?.[k] ?? now;
+  }
+  S.healthSince = { unchecked, waiting };
+  if (made) S.healthMissing = missing; else missing = S.healthMissing || 0;
+  const summary = { missing, bad };
+  for (const [name, entries] of Object.entries(S.healthSince)) {
+    const times = Object.values(entries);
+    summary[name] = times.length;
+    summary[name + 'Since'] = times.length ? Math.min(...times) : 0;
+  }
+  return summary;
 }
 
 /* one sentence: blind listen (twice when something differs), compare with the intended reading */
+const candidateUrl = it => SITE + '/api/tts/candidate?' + new URLSearchParams({ t: it.t, v: it.v, r: it.r });
+async function candidateOf(it, method = 'GET') {
+  const r = await fetch(candidateUrl(it), { method, headers: KEY() });
+  if (r.status === 401) throw new NoKey('/api/tts/candidate');
+  if (r.status === 404) return null;
+  const id = r.headers.get('x-voice-candidate');
+  if (!r.ok || !id) throw new Error('candidate unavailable');
+  return { id, bytes: method === 'HEAD' ? null : Buffer.from(await r.arrayBuffer()) };
+}
+async function publishChecked(it, candidate) {
+  if (!candidate) return true;
+  const { j } = await call('/api/tts/publish', { ...it, candidate, verdict: 'pass' });
+  return !!(j && j.ok);
+}
 async function check(it) {
-  const want = S.nik[it.t], listen = () => gemini('/api/tts/verify', { t: it.t, v: it.v, r: it.r, blind: 1 });
-  const h1 = await listen(); if (!h1 || !h1.heard) return { st: 'err' };
+  const want = S.nik[it.t];
+  if (it.v.startsWith('he-') && !want) return { st: 'err' };
+  let candidate;
+  try { candidate = (await candidateOf(it, 'HEAD'))?.id; } catch (e) { if (e instanceof NoKey) throw e; return { st: 'err' }; }
+  const listen = () => gemini('/api/tts/verify', { t: it.t, v: it.v, r: it.r, blind: 1, candidate });
+  const pass = async result => await publishChecked(it, candidate) ? result : { st: 'err' };
+  let h1 = await listen();
+  if (h1 === AUDIO_PENDING) {
+    try { candidate = (await candidateOf(it, 'HEAD'))?.id; } catch (e) { if (e instanceof NoKey) throw e; return { st: 'err' }; }
+    if (candidate) h1 = await listen();
+  }
+  if (!h1 || !h1.heard) return { st: 'err' };
   if (it.v.startsWith('en-')) { const n = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-    return n(h1.heard) === n(it.t) ? { st: 'ok', n: h1.heard } : { st: 'bad', n: it.t, note: 'נשמע: ' + h1.heard }; }
-  if (!want) return { st: 'ok', n: h1.heard, note: 'לא נבדק מול ניקוד' };
-  let d = diff(want, h1.heard); if (!d.length) return { st: 'ok', n: want };
+    return n(h1.heard) === n(it.t) ? pass({ st: 'ok', n: h1.heard }) : { st: 'bad', n: it.t, note: 'נשמע: ' + h1.heard }; }
+  if (!want) return { st: 'err' };
+  let d = diff(want, h1.heard); if (!d.length) return pass({ st: 'ok', n: want });
   const h2 = await listen(); if (!h2 || !h2.heard) return { st: 'err' };
   const d2 = diff(want, h2.heard); d = d.filter(x => d2.some(y => y.word === x.word && phon(y.heard) === phon(x.heard)));
-  if (!d.length) return { st: 'ok', n: want };                         // the two listens disagree: transcription noise
+  if (!d.length) return pass({ st: 'ok', n: want });                         // the two listens disagree: transcription noise
   const note = d.map(x => `${x.word}: נשמע ${x.heard} במקום ${x.want}`).join('; ');
   if (d.every(x => DICT[x.word]) && S.writes + 1 <= WRITES) {          // the dictionary already knows them: make it again
-    if (await fix(it.t, {}, {})) { const h3 = await listen();
-      if (h3 && h3.heard && !diff(want, h3.heard).length) return { st: 'fix', n: want, note: 'תוקן: ' + d.map(x => x.word + ' → ' + DICT[x.word]).join(', ') }; }
+    const staged = await fix(it, {}, {});
+    if (staged?.candidate) { candidate = staged.candidate; const h3 = await listen();
+      if (h3 && h3.heard && !diff(want, h3.heard).length) return pass({ st: 'fix', n: want, note: 'תוקן: ' + d.map(x => x.word + ' → ' + DICT[x.word]).join(', ') }); }
   }
   return { st: 'bad', n: want, note: note + ' — לבחירה בדף ההאזנה', pend: d.map(x => ({ word: x.word, want: x.want })) };
 }
@@ -304,47 +398,112 @@ const sigOf = raw => String(typeof raw === 'string' ? raw : raw.at || raw.v);
 const reviewData = html => { const m = /const D=(\[[\s\S]*?\]);let a,/.exec(html || ''); try { return m ? JSON.parse(m[1]) : []; } catch (e) { return []; } };
 function seed(st, { votes, choose, review }, said, made) {
   for (const [k, raw] of Object.entries(votes || {})) st.applied[k] = sigOf(raw);
-  for (const x of review || []) if (x && x.t && (x.st === 'ok' || x.st === 'fix')) { const it = item(x); st.items[id(it)] = { ...it, st: x.st, n: x.n || x.t, note: x.note || '', pend: [], at: 1 }; }
-  st.queue = choose || []; st.regen = st.regen || {}; for (const x of said) if (made[x.t]) st.regen[x.t] = 'num2';
+  for (const x of review || []) if (x && x.t && checked(x)) { const it = item(x); st.items[id(it)] = { ...it, st: x.st, n: x.n || x.t, note: x.note || '', pend: [], at: x.st === 'bad' ? 0 : 1 }; }
+  st.queue = choose || []; st.regen = st.regen || {}; for (const x of said) if (made[pregenKey(x)]) st.regen[pregenKey(x)] = 'num2';
   return st; }
+// Old runs labeled a listen without the intended reading as ok.
+const unverified = x => x.st === 'ok' && (x.note || '').startsWith('לא נבדק מול ניקוד');
+const checked = x => ['ok', 'fix', 'bad'].includes(x.st) && !unverified(x);
 /* #405: what to listen to = every sentence of the pregen list not checked yet (plain, English, not only risky/new ones) */
-const todo = (said, items, again) => said.filter(x => { const o = items[id(x)]; return again || !o || !o.st || o.st === 'err' || (o.st === 'fix' && !o.at); });
+const todo = (said, items, again) => said.filter(x => { const o = items[id(x)]; return again || !o || !o.st || unverified(o) || o.st === 'err' || (o.st === 'fix' && !o.at) || (o.st === 'bad' && o.at === 0); });
 /* #405: a static pass over every sentence (no network): what the voice is likely to misread.
    spell = a spelling the voice reads wrong (fix it at the source); num-noun = a digit before a plural noun the worker's
-   number gender list (NG in make_worker.py) does not know (the number may get the wrong gender); risky = a homograph
+   number gender list (ng in numbers.js) does not know (the number may get the wrong gender); risky = a homograph
    the parent picks on the listening page; latin = Latin letters inside a Hebrew sentence */
-const SPELL = { 'שוה': 'שווה', 'מלה': 'מילה', 'למלה': 'למילה', 'המלה': 'המילה', 'כסא': 'כיסא', 'הכסא': 'הכיסא', 'מידי': 'מדי' };
-function readNG() { const g = {}; try { const s = fs.readFileSync(path.join(__dirname, 'make_worker.py'), 'utf8');
-  for (const m of s.matchAll(/add\('([^']+)','([mf])'\)/g)) for (const w of m[1].split(' ')) g[w] = m[2]; } catch (e) {} return g; }
+const SPELL = require('../../voice-words.json').check;   /* #5760 the one word list */
+const readNG = () => require('../../numbers.js').ng;   /* #5765 the one list */
 function lint(t, ng) {
   const out = [], P = plain(t), W = tokens(P);
   for (const w of W) if (SPELL[w]) out.push({ rule: 'spell', word: w, fix: SPELL[w] });
-  for (const m of P.matchAll(/\d+\s+([א-ת]+)/g)) { const n = m[1]; if (/(ים|ות|יים)$/.test(n) && !ng[n]) out.push({ rule: 'num-noun', word: n }); }
+  for (const m of P.matchAll(/\d+\s+([א-ת]+)/g)) { const n = m[1]; if (/(ים|ות|יים)$/.test(n) && !(n in ng)) out.push({ rule: 'num-noun', word: n }); }
   const R = new Set(RISKY.map(r => r.w)); for (const w of W) if (R.has(w)) out.push({ rule: 'risky', word: w });
   if (/[א-ת]/.test(P) && /[A-Za-z]/.test(P)) out.push({ rule: 'latin', word: (P.match(/[A-Za-z]+/) || [''])[0] });
   return out.filter((f, i) => out.findIndex(g => g.rule === f.rule && g.word === f.word) === i);
 }
-/* the findings list (markdown): coverage of the pregen list, then each finding with its sentences */
+/* the findings list (markdown) of the CI output: coverage of the pregen list, then counts and short ids only (#5770) */
 function report(said, items, ng) {
-  const he = said.filter(x => x.v.startsWith('he-')), done = said.filter(x => { const o = items[id(x)]; return o && ['ok', 'fix', 'bad'].includes(o.st); });
-  const F = {}; for (const x of he) for (const f of lint(x.t, ng)) { const k = f.rule + ' ' + f.word; (F[k] = F[k] || { ...f, s: [] }).s.push(x.t); }
+  const he = said.filter(x => x.v.startsWith('he-')), done = said.filter(x => { const o = items[id(x)]; return o && checked(o); });
+  const F = {}; for (const x of he) for (const f of lint(x.t, ng)) { const G = F[f.rule] || (F[f.rule] = { n: 0, ids: new Set() }); G.n++; G.ids.add(sid(x.t)); }
   const bad = said.filter(x => (items[id(x)] || {}).st === 'bad');
+  const some = ids => ids.slice(0, 20).join(' ') + (ids.length > 20 ? ` (+${ids.length - 20})` : '');
   const L = [`voicecheck: ${said.length} sentences in the pregen list · ${done.length} checked · ${said.length - done.length} to check`, ''];
   const names = { spell: 'spelling the voice misreads', 'num-noun': 'number before a noun of unknown gender', risky: 'homograph (parent picks on the listen page)', latin: 'Latin letters in Hebrew' };
-  for (const r of Object.keys(names)) { const G = Object.values(F).filter(f => f.rule === r).sort((a, b) => b.s.length - a.s.length); if (!G.length) continue;
-    L.push(`### ${names[r]} (${G.length})`); for (const f of G) L.push(`- ${f.word}${f.fix ? ' → ' + f.fix : ''} · ${f.s.length}× · e.g. ${f.s[0].slice(0, 90)}`); L.push(''); }
-  if (bad.length) { L.push(`### heard wrong (${bad.length})`); for (const x of bad) L.push(`- ${x.t.slice(0, 90)} — ${(items[id(x)] || {}).note || ''}`); L.push(''); }
+  for (const r of Object.keys(names)) if (F[r]) L.push(`### ${names[r]} (${F[r].n} in ${F[r].ids.size} sentences)`, some([...F[r].ids]), '');
+  if (bad.length) L.push(`### heard wrong (${bad.length})`, some(bad.map(x => sid(x.t))), '');
   return L.join('\n');
 }
-if (!MAIN) module.exports = { voteScope, variants, diff, todo, lint, report, sweepDue, mayCall, countCall, sweepNote, qday, sigOf, reviewData, seed, bump, S };
+
+/* ---- #5761 the local check: no sentence and no clip goes to an outside service; the output holds counts and short ids only ---- */
+const clipOf = async (it, p = '/api/tts') => { for (let i = 0; i < 3; i++) { try {
+  const r = await fetch(SITE + p + '?t=' + encodeURIComponent(it.t) + '&v=' + it.v + '&r=' + it.r, { headers: p === '/api/tts' ? { 'x-cache-only': '1' } : {} });
+  if (r.ok && /audio/.test(r.headers.get('content-type') || '')) return Buffer.from(await r.arrayBuffer()); if (r.status < 500) return null; } catch (e) {} await sleep(3000); } return null; };
+const localIo = (ear, it, make) => ({ target: L => ear.target(L), hear: (b, again) => ear.hear(b, again), clip: () => clipOf(it),
+  make: make && (t => clipOf({ ...it, t }, '/api/tts/try')), store: (t, only) => S.writes + 1 <= WRITES ? fix({ ...it, t }, {}, only) : null });
+const WORDLIST = require('../../voice-words.json'), TRIES = +process.env.TRIES || 60;   // TRIES: clips made to try another input form, a run
+async function local() {
+  const NK = require('./nikud.js'); let pairs = []; try { pairs = JSON.parse(fs.readFileSync(path.join(NK.DIR, NK.FILE), 'utf8')).pairs; } catch (e) {}
+  if (!pairs.length && !arg('--measure')) { log('local check: no nikud pairs on this machine: run pregen.js --collect first'); process.exitCode = 1; return; }
+  const nik = VL.nikudOf(pairs.concat(Object.entries(require('../../voice-marked.json').nikud).map(([t, n]) => ({ t, n })))), ear = VL.ear(), T0 = Date.now(), late = () => MAX_MIN && Date.now() - T0 > MAX_MIN * 60000; S.local = S.local || {};
+  try {
+    /* only a checker that passed against the parent's marks may change or list clips; its pass holds until the checker changes (the clips it mends are no evidence any more) */
+    const stands = S.measure && S.measure.pass && S.measure.by === checker();
+    if (!stands) { S.measure = await measureLocal(nik, ear); save(); } else if (arg('--measure')) log('measure: PASS (an earlier run, same checker)');
+    if (arg('--measure')) { if (S.measure && process.env.GITHUB_OUTPUT) { process.exitCode = 0; if (S.measure.pass) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'pass=1\n'); } return; }   // CI: a finished fail only closes the next steps
+    if (!S.measure || !S.measure.pass) { await review(); return; }
+    const he = SAID.filter(x => x.v.startsWith('he-') && nik(x.t)), sig = x => sid(nik(x.t)), C = {}; let tries = 0, n = 0;
+    const Q = he.filter(x => { const o = S.local[id(x)]; return arg('--again') || !o || o.n !== sig(x) || o.st === 'wait'; });
+    log(`local check: ${Q.length} to hear of ${he.length}`);
+    for (const x of Q) { if (late()) break; const io = localIo(ear, x, tries < TRIES), mk = io.make; if (mk) io.make = t => tries++ < TRIES ? mk(t) : null;
+      let candidate;
+      io.clip = async () => {
+        candidate = await candidateOf(x);
+        return candidate ? candidate.bytes : clipOf(x);
+      };
+      let r;
+      try { r = await VL.checkClip(x.t, nik(x.t), WORDLIST, io, S.measure.limit); }
+      catch (e) { if (e instanceof NoKey) throw e; r = { st: 'wait' }; }
+      if ((r.st === 'ok' || r.st === 'fix') && !await publishChecked(x, candidate?.id)) r = { st: 'wait' };
+      C[r.st] = (C[r.st] || 0) + 1; n++;
+      if (r.st !== 'none') S.local[id(x)] = { t: x.t, st: r.st, n: sig(x) };
+      if (r.st === 'fix') {
+        for (const [w, v] of Object.entries(r.only)) markFix(x, w, v);
+        rec(x).at = Date.now();
+      }
+      if (r.st === 'bad') { const o = rec(x); o.st = 'bad'; o.n = nik(x.t); o.note = 'הבודק המקומי: ' + (r.words.join(', ') || 'מילה מיותרת'); o.pend = r.words.map(w => ({ word: w, want: S.nik[x.t] && tokens(S.nik[x.t]).find(t => plain(t) === w) || w })); }
+      if (r.st === 'fix' || r.st === 'bad') log(`${r.st.padEnd(3)} ${sid(x.t)}`); save(); }
+    log(`local check: ${n} heard ${JSON.stringify(C)}, ${Q.length - n} left`); await bump();
+    const { j } = await call('/api/tts/listen/data?marks'); if (j) await pages(j.votes || {}, j.marks || []); await review();   // the failed ones: on the parent's pages
+  } finally { ear.close(); }
+}
+const checker = () => sid(['voicelocal.js', 'voicelocal.py'].map(f => fs.readFileSync(path.join(__dirname, f), 'utf8')).join() + (process.env.VOICE_EAR || ''));
+/* the parent's marks against the local check: the numbers and the clips go to a private file only */
+async function measureLocal(nik, ear) {
+  const { j } = await call('/api/tts/listen/data?marks'); if (!j) { log('measure: the site did not answer'); process.exitCode = 1; return; }
+  const dict = (await call('/api/tts/fix')).j; if (!dict) { log('measure: the site did not answer'); process.exitCode = 1; return; }
+  const L = VL.marked(j.marks || [], x => (S.items[id(x)] || {}).st === 'fix' || !x.ok && !!(S.regen || {})[pregenKey(x)] || VL.repaired(x, dict, j.votes || {})), rows = [];
+  const sig = sid(JSON.stringify([checker(), L])); if (S.measure && S.measure.sig === sig) { log(`measure: ${S.measure.pass ? 'PASS' : 'FAIL'} (an earlier run: same checker, same marks)`); if (!S.measure.pass) process.exitCode = 1; return S.measure; }
+  for (const x of L) { const n = nik(x.t); if (!n) continue;   // judged under every limit, the clip fetched and heard once
+    const io = localIo(ear, x, false), heard = {}, passed = {}; let clip, r;
+    const once = { ...io, clip: () => clip = clip || io.clip(), hear: (b, again) => heard[!!again] = heard[!!again] || io.hear(b, again) };
+    for (const limit of VL.LIMITS) { r = await VL.checkClip(x.t, n, WORDLIST, once, limit); if (r.st === 'none') break; passed[limit] = r.st === 'ok'; }
+    if (r.st !== 'none') rows.push({ t: sid(x.t), good: x.good, passed }); }
+  const m = VL.tune(rows), dir = '~/.oren/'.replace('~', os.homedir()), file = path.join(dir, 'voicecheck-local.json'); fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...m, marks: L.length, judged: rows.length, rows }, null, 1));
+  log(`measure: ${m.pass ? 'PASS' : 'FAIL'}${m.few ? ', too few marks to judge' : ''} (bad caught: ${m.sharp ? 'pass' : 'fail'}, false alarms: ${m.calm ? 'pass' : 'fail'}; the numbers: ${file})`); if (!m.pass) process.exitCode = 1;
+  return cachedMeasure({ ...m, by: checker(), sig });
+}
+if (!MAIN) module.exports = { clipOf, localIo, voteScope, variants, diff, todo, lint, report, sweepDue, mayCall, countCall, sweepNote, qday, sigOf, reviewData, seed, bump, S };
 else (async () => {
+  if (arg('--local') && arg('--measure')) return local();   // reads the site only, so a dummy-name build may run it
   try { SAID = JSON.parse(fs.readFileSync(path.join(PRE, 'said.json'), 'utf8')).map(item).filter(x => x.t); } catch (e) { log('no said.json — run pregen.js --collect first'); return; }
   /* #791: a voice list collected from a dummy-name build (said.kind, written by pregen.js) never goes to the site; --report stays local */
   if (!arg('--report')) { let k = ''; try { k = fs.readFileSync(path.join(PRE, 'said.kind'), 'utf8').trim(); } catch (e) {}
     if (k !== 'real') { console.log('voicecheck ' + require('./kidname.js').REFUSE); process.exitCode = 1; return; } }
   const rep = () => { const r = report(SAID, S.items, readNG()); console.log(r); if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '## Voice check\n\n' + r + '\n'); };
   if (arg('--report')) return rep();   // no network: the findings list over every sentence
-  let made = {}; try { made = JSON.parse(fs.readFileSync(path.join(PRE, 'state.json'), 'utf8')).done || {}; } catch (e) {}
+  try { PREGEN = JSON.parse(fs.readFileSync(path.join(PRE, 'state.json'), 'utf8')); } catch (e) {}
+  if (arg('--local')) return local();   // #5761
+  const made = PREGEN.done || {};
   DICT = (await call('/api/tts/fix')).j || {};
   const note = m => { log(m); if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, m + '\n\n'); };
   if (!HAD) { const { j } = await call('/api/tts/listen/data'), rv = await call('/api/tts/review');   // #815 the site's marks, before anything is applied
@@ -356,39 +515,41 @@ else (async () => {
   if (!sweepDue(S, qday(), HAD) && !arg('--again')) { note(sweepNote(HAD ? 'ran' : 'first')); await review(); return rep(); }   // #570 once a day; #815 not on the first run
   S.swept = qday(); save(); SWEEP = true;
   // 0. make again the sentences made before synth() learned numbers in words and dropping emoji (one write each)
-  const RG = S.regen || {}, REGEN = 'num2', R = SAID.filter(x => x.v.startsWith('he-') && made[x.t] && (((/\d/.test(x.t) || /\p{Extended_Pictographic}/u.test(x.t)) && !RG[x.t]) || (/[\u2190-\u21FF]/.test(x.t) && RG[x.t] !== 'num2')));   // num2: arrows → a pause
+  const RG = S.regen || {}, REGEN = 'num2', R = SAID.filter(x => x.v.startsWith('he-') && made[pregenKey(x)] && (((/\d/.test(x.t) || /\p{Extended_Pictographic}/u.test(x.t)) && !RG[pregenKey(x)]) || (/[\u2190-\u21FF]/.test(x.t) && RG[pregenKey(x)] !== 'num2')));   // num2: arrows → a pause
   S.regen = S.regen || {}; let rn = 0;
   for (const x of R) { if (S.writes + 1 > WRITES) { log(`regen: write budget used up, ${R.length - rn} left for the next run`); break; }
-    const r = await fix(x.t, {}, {}); if (!r) { log('regen stopped (KV/Google refused)'); break; } S.regen[x.t] = REGEN; rn++;
+    const r = await fix(x, {}, {}); if (!r) { log('regen stopped (KV/Google refused)'); break; } S.regen[pregenKey(x)] = REGEN; rn++;
     const o = S.items[id(x)]; if (o && o.at) o.at = 0; save(); }
   if (R.length) log(`regen: ${rn}/${R.length} sentences with numbers/emoji made again`); await bump();
+  let stopReason = sweepNote('complete');
   try {
     // 1. what to listen to: risky ones first (numbers, math words, what the parent flagged), made ones before not-yet-made
     const RISK = /עשרות|אחדות|מאות|ספר|עשר|שארית|כפול|חילוק|חיסור|חיבור|שווה|שוה|זוגי|חצי|רבע|שליש|ישן|פתח|שמה|אחר|שמונה/;
-    const pr = x => (/\d/.test(x.t) ? 4 : 0) + (RISK.test(x.t) ? 3 : 0) + (tokens(x.t).length <= 2 ? 1 : 0) + (made[x.t] ? 2 : 0);
+    const pr = x => (/\d/.test(x.t) ? 4 : 0) + (RISK.test(x.t) ? 3 : 0) + (tokens(x.t).length <= 2 ? 1 : 0) + (made[pregenKey(x)] ? 2 : 0);
     const Q = todo(SAID, S.items, arg('--again')).sort((a, b) => pr(b) - pr(a));
     log(`voicecheck: ${Q.length} to check of ${SAID.length}; dictionary ${Object.keys(DICT).length} words; ${S.writes}/${WRITES} writes today`);
     // 2. the intended reading (Gemini vocalizes by meaning, 25 a call), just before those sentences are listened to
     const nikud = async k => { const L = Q.slice(k, k + 25).filter(x => x.v.startsWith('he-') && !S.nik[x.t]).map(x => x.t); if (!L.length) return;
       const r = await gemini('/api/tts/nikud', { texts: L });
       if (Array.isArray(r) && r.length === L.length) L.forEach((t, q) => { if (typeof r[q] === 'string' && sameWords(t, r[q])) S.nik[t] = r[q]; }); save(); };
-    let n = 0; const T0 = Date.now();
+    const T0 = Date.now();
+    let n = 0;
     for (const it of Q) {
       if (MAX_MIN && Date.now() - T0 > MAX_MIN * 60000) throw new Stop(`time box of ${MAX_MIN} min used up`);   // CI: stop before the job's timeout
       if (n % 25 === 0) await nikud(n);
-      n++; if (!made[it.t]) S.writes += 2;
+      n++; if (!made[pregenKey(it)] && (!it.v.startsWith('he-') || S.nik[it.t])) S.writes += 2;
       const r = await check(it); const o = S.items[id(it)] || {};
       S.items[id(it)] = { t: it.t, v: it.v, r: it.r, st: r.st, n: r.n, note: r.note || '', pend: r.pend || [], at: Date.now() };
       if (o.st === 'fix' && r.st === 'ok') { S.items[id(it)].st = 'fix'; S.items[id(it)].note = o.note; }   // fixed by a choice, now heard right
-      save(); log(`${n}/${Q.length} ${r.st.padEnd(3)} ${it.t.slice(0, 70)}${r.note ? '  — ' + r.note : ''}`);
-      if (n % 20 === 0) { const c = {}; for (const x of Object.values(S.items)) c[x.st] = (c[x.st] || 0) + 1;
+      save(); log(`${n}/${Q.length} ${r.st.padEnd(3)} ${sid(it.t)}`);
+      if (n % 20 === 0) { const c = {}; for (const x of Object.values(S.items)) { const st = unverified(x) ? 'err' : x.st; c[st] = (c[st] || 0) + 1; }
         log(`progress ${n}/${Q.length} · ${Math.round((Date.now() - T0) / 60000)} min · ${JSON.stringify(c)} · writes ${S.writes}`);
         SWEEP = false; const nv = await applyVotes(); await bump(); DICT = (await call('/api/tts/fix')).j || DICT; marks = nv.marks; votes = nv.votes; await pages(votes, marks); SWEEP = true; }   // the parent may be choosing right now
     }
-  } catch (e) { if (!(e instanceof Stop)) throw e; log('stopped: ' + e.message + ' — run again later to continue'); }
-  SWEEP = false; note(sweepNote('reserve', RESERVE));
+  } catch (e) { if (!(e instanceof Stop)) throw e; stopReason = 'sweep stopped: ' + e.message; }
+  SWEEP = false; note(stopReason);
   await bump(); await pages(votes, marks); await review();
-  const c = {}; for (const x of Object.values(S.items)) c[x.st] = (c[x.st] || 0) + 1;
-  log('done: ' + JSON.stringify(c) + ' · dictionary: ' + JSON.stringify(DICT));
+  const c = {}; for (const x of Object.values(S.items)) { const st = unverified(x) ? 'err' : x.st; c[st] = (c[st] || 0) + 1; }
+  log('done: ' + JSON.stringify(c) + ` · dictionary: ${Object.keys(DICT).length} words`);
   rep();
-})().catch(e => { log('crashed: ' + (e && e.stack || e)); save(); process.exitCode = 1; });
+})().catch(e => { log('crashed: ' + (e instanceof NoKey ? e.message : errLine(e))); save(); process.exitCode = 1; });

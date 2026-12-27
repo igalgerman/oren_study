@@ -137,7 +137,7 @@ for e in R.load_registry():
     if e.get("kind", "agent") == "agent" and (R.SCRIPTS / e["file"]).is_file(): assert G.eligible(R.SCRIPTS / e["file"]) == "", f"{e['id']}: agent kind but the gate refuses it: {G.eligible(R.SCRIPTS / e['file'])}"
 # the TEMPLATE tells every new owner script to register itself (Acceptance line for owner-script issues)
 tpl = (R.SCRIPTS / "TEMPLATE.py").read_text(encoding="utf-8")
-assert "registry.json" in tpl and "Acceptance line" in tpl and "owner_run.py" in tpl, "TEMPLATE.py must state the registry rule"
+assert "owner_scripts/registry/<id>.json" in tpl and "Acceptance line" in tpl and "owner_run.py" in tpl, "TEMPLATE.py must state the registry rule"
 print("ok #2547 owner_run")
 
 # #2799: a 'standing' script (use-only-when-you-want-to tool) is registered but never pending: not checked, not run, not asked, not alarmed
@@ -203,7 +203,7 @@ assert R.problems([dict(reg[1], needs="1")] + [reg[0]] + reg[2:], sd) == []
 # the real registry: 2807 needs the key made by 2091 (a secret step), and the file ends with a newline
 by = {e["id"]: e for e in R.load_registry()}
 assert by["2807"].get("needs") == "2091" and by["2091"].get("secret"), by["2807"]
-assert R.REGISTRY.read_text(encoding="utf-8").endswith("}\n"), "registry.json must end with a newline"
+assert all(f.read_text(encoding="utf-8").endswith("}\n") for f in R.REGISTRY.glob("*.json")), "every registry entry file must end with a newline"
 print("#3021 ok")
 
 # ---- #3972: --only = one script (plus the pending one it needs); --cmd = the owner's one command, copied ----
@@ -232,9 +232,62 @@ rc, out = give("1", clip_ok=False); assert rc == 0 and "Not copied" in out and g
 n = len(got)
 rc, out = give("3"); assert rc == 1 and "script_gate.py" in out and len(got) == n, out            # agent-kind: not the owner's, nothing copied
 assert give("4")[0] == 1 and give("nope")[0] == 1 and len(got) == n
-R.mark_gate_refused("3_x.py", "approver DENY: x", t / "bak"); rc, out = give("3"); assert rc == 0 and got[-1].endswith("--only 3 --yes"), out   # refused by the gate = his
+R.mark_gate_refused("3_x.py", "approver DENY: x", t / "bak"); rc, out = give("3"); assert rc == 0 and got[-1].endswith("--only 3"), out   # refused by the gate = his, and it keeps its own question (#5968)
 # a script that is not pending or not registered: the script itself
 assert R.one_command("4_x.py", registry=sd / "registry.json", cfg=cfg) == "P:/py.exe M:/repo/tools/owner_scripts/4_x.py"
 assert R.one_command("new.py", registry=sd / "registry.json", cfg=cfg) == "P:/py.exe M:/repo/tools/owner_scripts/new.py"
 assert subprocess.run([sys.executable, str(Path(R.__file__)), "--cmd"], capture_output=True).returncode == 2
 print("#3972 ok")
+
+# ---- #5968: --yes never answers for a money / privacy / gate-refused / waits (or secret / delete) script: its own question is still asked ----
+E8 = lambda i, **k: dict({"id": i, "file": f"{i}_x.py", "status": "pending", "kind": "owner-only", "reason": "settings", "added": "2026-12-06T00:00:00Z"}, **k)
+KINDS = {"money": dict(reason="money"), "force-push": dict(reason="force-push"), "privacy": dict(reason="privacy"), "delete": dict(reason="delete"), "gate": dict(reason="gate", gate_reason="never: test reason"),
+         "waits": dict(waits="a device first"), "secret": dict(reason="secret", secret=True), "gate at run time": dict(kind="agent", reason=None)}
+def one(reg, sid, yes=False, answer="n", refuse=None):
+    """One --only run on a fake registry -> (exit code, questions asked, scripts applied, printed text, the ready command)."""
+    t, sd, root, home = setup6(reg); asked = []; ran = []
+    if refuse: R.mark_gate_refused(refuse, "approver DENY: x", t / "bak")
+    def run(p, flags, cwd, env=None, interactive=False): ran.append((p.name, tuple(flags))); return R.run_script(p, flags, cwd, env)
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        rc = R.main(root=root, scripts_dir=sd, home=home, backup_root=t / "bak", ask=lambda q: asked.append(q) or answer, run=run, only=sid, yes=yes, cfg=cfg)
+    return rc, asked, [n for n, f in ran if not f], out.getvalue(), R.one_command(sid, registry=sd / "registry.json", cfg=cfg)
+for kind, extra in KINDS.items():
+    ref = "1_x.py" if kind == "gate at run time" else None
+    for reg8, sid in (([E8("1", **extra)], "1"), ([E8("1", **extra), E8("2", needs="1")], "2")):      # the script itself, and a plain one that needs it
+        rc, asked, ran, out, cmd = one(reg8, sid, yes=True, refuse=ref)
+        assert rc == 1 and ran == [] and "terminal" in out and "--yes" not in cmd and f"owner_run.py --only {sid}\n" in out, (kind, sid, rc, ran, out, cmd)
+        rc, asked, ran, out, cmd = one(reg8, sid, refuse=ref)
+        assert len(asked) == 1 and "1" in asked[0] and "[y/N]" in asked[0] and ran == [], (kind, sid, asked, ran)      # asked; n = not run
+        rc, asked, ran, out, cmd = one(reg8, sid, answer="y", refuse=ref)
+        assert rc == 0 and len(asked) == len(reg8) and "1_x.py" in ran, (kind, sid, asked, ran, out)
+# a plain settings script still takes --yes, with no question to the owner
+rc, asked, ran, out, cmd = one([E8("1")], "1", yes=True); assert rc == 0 and asked == [] and ran == ["1_x.py"] and cmd.endswith("--only 1 --yes"), (rc, asked, ran, out, cmd)
+# the gate's to-do card is written BEFORE the refusal is recorded (script_gate.py): the command of an agent-kind script has no --yes even then
+t, sd, root, home = setup6([E8("1", kind="agent", reason=None), E8("2", kind="pc-setting")])
+assert not any("--yes" in R.one_command(i, registry=sd / "registry.json", cfg=cfg) for i in "12")
+print("#5968 ok")
+
+# ---- #6055: force-push and money scripts always keep their own question; a refused script is the owner's own in every place that reads the registry ----
+# a full run: money and force-push are not in the batch y/N; each is its own y/N that says why, and n skips only that one
+reg9 = [E8("1"), E8("2", reason="money"), E8("3", reason="force-push")]
+t, sd, root, home = setup6(reg9); rc, asked, ran = go(t, sd, root, home, answers=("y", "n", "y"))
+assert rc == 0 and len(asked) == 3 and "apply 1 in" in asked[0], asked
+assert "Own step 2" in asked[1] and "money" in asked[1] and "Own step 3" in asked[2] and "force push" in asked[2], asked
+assert [n for n, f, _ in ran if f == ()] == ["1_x.py", "3_x.py"] and set(R.read_state(t / "bak")) == {"1", "3"}, ran
+# the docstring says the same: both are named in the "own y/N step" list and in the "no --yes" list
+own_text = next(l for l in R.__doc__.splitlines() if "ONE y/n for the routine" in l) + next(l for l in R.__doc__.splitlines() if "each their own y/N step" in l)
+yes_text = next(l for l in R.__doc__.splitlines() if "the ready command adds --yes" in l)
+for w in ("money", "force-push", "privacy", "delete", "gate-refused"): assert w in own_text and w in yes_text, w
+# once the refusal is recorded the command is built from the owner's entry, not from the registry's "agent" (before it: still agent)
+t, sd, root, home = setup6([E8("1", kind="agent", reason=None)]); rp = sd / "registry.json"; seen = []; real_flag = R.yes_flag
+R.yes_flag = lambda es: seen.append([(e["kind"], e.get("reason")) for e in es]) or real_flag(es)
+try:
+    before = R.one_command("1", registry=rp, cfg=cfg, backup_root=t / "bak"); R.mark_gate_refused("1_x.py", "never: a force push", t / "bak")
+    after = R.one_command("1", registry=rp, cfg=cfg, backup_root=t / "bak")
+finally: R.yes_flag = real_flag
+assert seen == [[("agent", None)], [("owner-only", "gate")]], seen
+assert before == after == "P:/py.exe M:/repo/tools/owner_run.py --only 1", (before, after)      # never --yes, before or after
+buf = io.StringIO()
+with contextlib.redirect_stdout(buf): go(t, sd, root, home, check=True)
+assert "owner-only" in buf.getvalue() and "agent" not in buf.getvalue(), buf.getvalue()
+print("#6055 ok")

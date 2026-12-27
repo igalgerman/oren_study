@@ -223,12 +223,12 @@ function showTopic(dm){const r=day(),d=DOM(dm);r.sug[dm]=1;O.persist();
   return chooser('',dm,topicHead(d),TOPSUB);}
 const TOPSUB='רוֹצֶה לְנַסּוֹת גַּם מַשֶּׁהוּ אַחֵר?';
 function topicHead(d){return d.id==='arcade'?'שִׂחַקְנוּ הַמּוֹן בָּאַרְקֵייד הַיּוֹם!':`עָשִׂינוּ הַמּוֹן ${d.w} הַיּוֹם!`;}
-/* #266 the chooser's fixed clips, for pregen */
-T.addChoices&&T.addChoices(DOMS.map(d=>d.n).concat(['לְהַמְשִׁיךְ לְשַׂחֵק']));T.addSay&&T.addSay(DOMS.map(d=>topicHead(d)+' '+TOPSUB));
+/* #266 the chooser's fixed clips, for pregen; #6013 a free topic is never suggested (topicDue), so it has no line */
+T.addChoices&&T.addChoices(DOMS.map(d=>d.n).concat(['לְהַמְשִׁיךְ לְשַׂחֵק']));T.addSay&&T.addSay(DOMS.filter(d=>!d.free).map(d=>topicHead(d)+' '+TOPSUB));
 H.showTopic=showTopic;
 
 /* ---------- #1727 the game never locks by itself: it asks the parent (a phone notification: לנעול / לא לנעול / לנדנד); no answer = no lock ----------
-   set.lq.q = [{i, d (day), t, x (reason), a (0 | lock | no | nudge), at, by, k (1 = the kid's device acted)}]; synced like set.rem; only the kid's play device
+   set.lq.q = [{i, d (day), t, x (reason), a (0 | lock | no | nudge), at, by, k (1 = the kid's device acted)}]; both devices' lists are joined by id (core lqJoin, #6153); only the kid's play device
    asks and acts (O.kidDev, #617); the parent's phone only answers. At most 3 requests a day, one open at a time (2 h), a reason the parent refused is not asked again today. */
 const LQ_MAX=3,LQ_OLD=2*3600e3,NUDGE='אוּלַי נְנַסֶּה מַשֶּׁהוּ אַחֵר?',LQ_WHAT={lock:'לנעול',no:'לא לנעול',nudge:'לנדנד'};
 H.lq=()=>{const l=(T.S().set||{}).lq;return l&&Array.isArray(l.q)?l.q:[];};
@@ -250,15 +250,53 @@ T.addSay&&T.addSay([NUDGE]);T.addChoices&&T.addChoices(['לְהַמְשִׁיך�
 const PPK='oren4-pp';
 const ppOn=()=>{try{return localStorage.getItem(PPK)==='1';}catch(e){return false;}};
 const ppCan=()=>!!(O.family&&navigator.serviceWorker&&window.PushManager&&window.Notification);
-H.pushSub=async on=>{if(!ppCan())return false;const fam=O.family,post=(p,b)=>fetch('/api/pp/'+fam+'/'+p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});
+const ppPost=(fam,p,b)=>fetch('/api/pp/'+fam+'/'+p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});
+const ppClear=()=>{try{localStorage.removeItem(PPK);}catch(e){}};
+let ppBusy=false,ppFail='',ppPanelOpen=false,ppVersion=0;
+async function ppCheck(fam,current){
+  if(window.Notification?.permission!=='granted')return true;
+  if(!ppCan())return false;
+  const reg=await navigator.serviceWorker.getRegistration();
+  const sub=await reg?.pushManager.getSubscription();
+  if(!sub)return true;
+  if(!current())return false;
+  const reply=await ppPost(fam,'sub',{endpoint:sub.endpoint});
+  return reply.status>=400&&reply.status<500;
+}
+O.on('screen',id=>{
+  if(id!=='sPar'){ppPanelOpen=false;ppFail='';return;}
+  if(ppPanelOpen)return;
+  ppPanelOpen=true;
+  const version=++ppVersion,fam=O.family;
+  if(ppBusy||!ppOn())return;
+  // A tap or a later opening owns the switch once the version changes.
+  const current=()=>ppPanelOpen&&ppVersion===version&&O.family===fam;
+  ppCheck(fam,current).catch(()=>false).then(invalid=>{
+    if(!invalid||!current())return;
+    ppClear();
+    window.PDAY?.refresh();
+  });
+});
+H.pushSub=async on=>{if(!ppCan()||(on&&Notification.permission==='denied'))return false;const fam=O.family;
   const reg=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;
   if(on){const k=(await(await fetch('/api/pp/key')).json()).key;if(!k)return false;if(await Notification.requestPermission()!=='granted')return false;
     const b=atob(k.replace(/-/g,'+').replace(/_/g,'/')),a=new Uint8Array(b.length);for(let n=0;n<b.length;n++)a[n]=b.charCodeAt(n);
-    const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:a});await post('sub',{endpoint:sub.endpoint});try{localStorage.setItem(PPK,'1');}catch(e){}return true;}
-  const sub=await reg.pushManager.getSubscription();if(sub){await post('unsub',{endpoint:sub.endpoint});await sub.unsubscribe();}try{localStorage.removeItem(PPK);}catch(e){}return true;};
+    const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:a});if(!(await ppPost(fam,'sub',{endpoint:sub.endpoint})).ok)return false;try{localStorage.setItem(PPK,'1');}catch(e){}return true;}
+  const sub=await reg.pushManager.getSubscription();if(sub){await ppPost(fam,'unsub',{endpoint:sub.endpoint});await sub.unsubscribe();}ppClear();return true;};
 H.lqView=(box,d,sec,re)=>{const L=H.lq().filter(x=>x.d===d).sort((a,b)=>b.t-a.t),can=ppCan();if(!L.length&&!can)return;
   const s=sec(box,'🔔 בקשות נעילה','<div class="pnote">המשחק אף פעם לא נועל לבד: הוא שואל אתכם. בלי תשובה — לא ננעל.</div>');
-  if(can&&d===O.today()){const b=h('button','pchip hppbtn'+(ppOn()?' on':''),ppOn()?'🔔 התראות פועלות · לבטל':'🔔 לקבל התראות');b.onclick=()=>{b.disabled=true;H.pushSub(!ppOn()).catch(()=>{}).then(()=>re&&re());};s.appendChild(b);}
+  if(can&&d===O.today()){const b=h('button','pchip hppbtn'+(ppOn()?' on':''),ppOn()?'🔔 התראות פועלות · לבטל':'🔔 לקבל התראות');
+    b.disabled=ppBusy;
+    b.onclick=()=>{if(ppBusy)return;const on=!ppOn();ppBusy=b.disabled=true;++ppVersion;
+      H.pushSub(on).catch(()=>false).then(done=>{
+        ppBusy=false;ppFail='';
+        if(ppPanelOpen&&on&&!done)ppFail=window.Notification?.permission==='denied'
+          ?'ההתראות חסומות בדפדפן. צריך לאשר אותן בהגדרות הדפדפן לאתר הזה, ואז לנסות שוב.'
+          :'ההתראות לא הופעלו. אפשר לנסות שוב.';
+        re&&re();
+      });};
+    s.appendChild(b);
+    if(ppFail)s.appendChild(h('div','pnote hpperr',ppFail));}
   L.forEach(x=>{const r=h('div','hlqrow'),hh=new Date(x.t),tm=String(hh.getHours()).padStart(2,'0')+':'+String(hh.getMinutes()).padStart(2,'0');
     r.appendChild(h('div','hlqx',tm+' · '+x.x));
     if(lqOpen(x)&&d===O.today()){const g=h('div','popt');Object.entries(LQ_WHAT).forEach(([a,n])=>{const b=h('button','pchip big hlq-'+a,n);b.onclick=()=>{H.lqAnswer(x.i,a);sfx.yes&&sfx.yes(1);re&&re();};g.appendChild(b);});r.appendChild(g);}

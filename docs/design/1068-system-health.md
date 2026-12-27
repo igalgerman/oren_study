@@ -44,13 +44,13 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 | ID | Metric | Source | Formula | G | Y | R | Action when red |
 |---|---|---|---|---|---|---|---|
 | F1 | ready wait | ghcache + own first-seen-ready time | oldest age of an open `ready-for-agent` issue not blocked, not in-progress; the clock runs only while it can really start (free lane, not owner/core held, daily budget not used up: #1832, #2712) and only for as many tasks as there are free lanes, in the pass's queue order (#1832: the rest wait their turn) | < 60 min | < 180 | >= 180 | see C1/C2 (same cause list); E |
-| F2 | start to PR | stats | median over 24 h of `worker_done.ts - start.ts` | < 45 min | < 90 | >= 90 | E (names slowest model/lane) |
-| F3 | PR to merge | stats | median of `merged.ts - worker_done.ts` | < 40 min | < 90 | >= 90 | S1/S2 actions, else E |
-| F4 | issue to merge | stats + F1 | median of F1 wait + `merged.ts - start.ts` | < 3 h | < 6 h | >= 6 h | E |
+| F2 | start to PR | stats | median over 24 h from the first start of the cycle to its first `worker_done` | < 45 min | < 90 | >= 90 | E (names slowest model/lane) |
+| F3 | PR to merge | stats | median from the first `worker_done` after the first start of the cycle to `merged` | < 40 min | < 90 | >= 90 | S1/S2 actions, else E |
+| F4 | issue to merge | stats + F1 | median of F1 wait up to the first start of the cycle plus elapsed time from that start to `merged` | < 3 h | < 6 h | >= 6 h | E |
 | F5 | time per state | ghcache sampled each tick | minutes spent per state (ready, running, review, blocked, waiting-owner) accumulated per hour; shown as a stacked series; red = oldest age in `blocked` (not owner); not counted: held on purpose (`manual`, `later`, `parked-final`, `owner-merge`, `no-automerge`, or a future Due line, #5078) or behind an open blocker | < 6 h | < 24 h | >= 24 h | A: runner re-evaluates blocked reason (`trends`); else E |
 | F6 | review fix rate | stats | `review_fix` runs / `review_pass+review_fix` runs, 24 h (>= 5 reviews) | <= 0.25 | <= 0.40 | > 0.40 | E (existing trends rule `FIX_MAX` is this metric: reused, no second alarm) |
 | F7 | CI duration | PR `statusCheckRollup` started/completed | median of `tests` check wall time, 24 h | < 10 min | < 18 | >= 18 | E (`test_garden` proposal) |
-| F8 | worker time | stats | median `worker_done - start` per `model:` label (#717) | < 45 min | < 90 | >= 90 | E |
+| F8 | worker time | stats | slowest per-model median of `worker_done - start` for runner workers and measured elapsed time for Codex | < 45 min | < 90 | >= 90 | E |
 
 ### THROUGHPUT
 | ID | Metric | Source | Formula | G | Y | R | Action |
@@ -74,7 +74,7 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 ### CAPACITY
 | ID | Metric | Source | Formula | G | Y | R | Action |
 |---|---|---|---|---|---|---|---|
-| C1 | lanes busy vs allowed | `governor.json` + live runs | busy / allowed while ready >= allowed | >= 0.8 | >= 0.5 | < 0.5 for 20 min | this IS the #1067 IDLE rule (live data): health reads its decision, no second computation (but with no free lane now, busy >= allowed, a stored decision is out of date: green, #3574); its cause list (cap `max_core`, governor 0, rate limit, held lock, empty queue) is copied into the express issue |
+| C1 | lanes busy vs allowed | `governor.json` + live runs | busy / allowed while ready >= allowed | >= 0.8 | >= 0.5 | < 0.5 for 20 min | this IS the #1067 IDLE rule (live data): health reads its decision, no second computation (but with no free lane now, busy >= allowed, a stored decision is out of date: green, #3574; also green when no ready task can start now, and the C1 line of `health.py --text` names the holders; busy = `lane_count.held`, the runner pass's own count, hand-started runs included); its cause list (cap `max_core`, governor 0, rate limit, held lock, empty queue) is copied into the express issue |
 | C2 | idle minutes | usage_hist + ghcache | minutes per 24 h with busy < allowed and ready > 0 | <= 60 | <= 180 | > 180 | E (cause list) |
 | C3 | pass.lock hold | `lock_state()` | minutes the current pass holds the lock | <= 3 | <= 10 | > 10 | A: exists (#1067 `pass_lock_tick` ends the pass; own thread, every 30 s, #5374); health logs it as a fixed event |
 | C4 | GitHub budget | `budget.py` | level and minutes in `critical` per 24 h | normal | slow | critical > 10 min | exists (#1105 `budget_watch_tick`: one push, files fix 7); health shows it, never alarms twice |
@@ -85,14 +85,14 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 | ID | Metric | Source | Formula | G | Y | R | Action |
 |---|---|---|---|---|---|---|---|
 | S1 | silent cloud runs | `remote.py status` data (as #1057) | minutes since last comment/commit of an active run | < 20 | < 45 | >= 45 after nudge and restart | A: exists (#1057: nudge, restart once, then one owner push); health reports "cloud minutes lost to silence" (the #1057 daily line) as a metric, not a second poller |
-| S2 | PRs open too long | ghcache | oldest open PR not held for the owner (`no-automerge`/`owner-merge`, a Tier R path, or stacked (#3047) on an open blocker that waits for the owner, #5028) | < 4 h | < 12 h | >= 12 h | A: `review_gap_tick` / merge path nudge; E |
+| S2 | PRs open too long | ghcache | oldest open PR not held for the owner (`no-automerge`/`owner-merge`, a Tier R path, or stacked (#3047) on an open blocker that waits for the owner, #5028; not when the merge guard found the PR rebuilt from main, #5425) | < 4 h | < 12 h | >= 12 h | A: `review_gap_tick` / merge path nudge; E |
 | S3 | conflicting PRs | ghcache `mergeable` | PRs DIRTY, minutes since first seen | 0 | >= 1 for < 30 min | >= 1 for >= 30 min | A: exists (`conflicts_tick`, resolve run); E when two rounds failed |
 | S4 | blocked age | ghcache | oldest `blocked` issue without `ready-for-human`; not counted: held on purpose (`manual`, `later`, `parked-final`, `owner-merge`, `no-automerge`, or a future Due line, #5078) or behind an open blocker | < 6 h | < 24 h | >= 24 h | E to the orchestrator |
 
 ### INFRA
 | ID | Metric | Source | Formula | G | Y | R | Action |
 |---|---|---|---|---|---|---|---|
-| I1 | watchdog pass age | `watchdog.beat` | now - beat | < 2 min | < 5 | >= 5 | A: exists (`beatcheck` restarts it once, #365) |
+| I1 | watchdog pass age | `watchdog.beat` | now - beat | < 2 min | < 5 | >= 5 | A: exists (`beatcheck` restarts it once, #365; still stale 15 min later: again + owner push, at most hourly, #5689) |
 | I2 | runner pass age | `last_pass_start()` | now - last pass start, only while ready >= 1, no rate-limit skip and no governor 0 held on purpose (budget 0, pace brake, night 0; #3534) | < 15 min | < 30 | >= 30 | A: start one pass through the normal entry (never kill), recorded in pass_start.json (#3534); E |
 | I3 | control sessions | `control_health` state, `handoff.log` | alive count; context tokens / `handoff_context_tokens` | 4 alive, < 80% | < 100% | any dead, or over the limit | A: exists (`control_health.restart_gate`, `handoff_auto`) |
 | I4 | PC RAM / CPU | `pcload` sample | RAM %, CPU % (and top 3 owners) | < 75 / < 80 | < 90 / < 95 | >= 90 or >= 95 for 10 min | no safe fix (never kill by pattern): E with the top-3 causes from `pcload.causes` |
@@ -142,7 +142,7 @@ Known A actions (all exist or use an existing mechanism): end a pass holding the
 Three layers, one shared engine (`health_regress.py`, pure functions on `rollup.jsonl`).
 
 ### 7.1 Before merge: CI benchmark for infra PRs
-`tools/runner/bench.py` runs on fixed inputs (fixtures in `tools/runner/testdata/`, `fakegh`, no network): (a) one runner pass over a fixed queue (time), (b) gh/GraphQL calls counted by the fake in that pass, (c) lock hold time of the same pass, (d) one `watchdog.tick()` over fake steps (time), (e) peak RSS (`resource.getrusage`), (f) the tests workflow time (from `times.tsv`). A CI job on PRs that touch `tools/runner/**` runs it on `main` and on the PR head, 3 times each (minimum of the 3), and compares. Flag = a PR comment + yellow check at +25% (and above an absolute floor); fail = the check fails at +60%, or calls-per-pass > +10% (that number is deterministic, so no noise margin). An orchestrator may add the label `bench-ok` with a one-line reason to pass a justified increase; the PR comment names the metric and both numbers. No LLM.
+`tools/runner/bench.py` runs on fixed inputs (fixtures in `tools/runner/testdata/`, `fakegh`, no network): (a) one runner pass over a fixed queue (time), (b) gh/GraphQL calls counted by the fake in that pass, (c) lock hold time of the same pass, (d) one `watchdog.tick()` over fake steps (time), (e) peak RSS (`resource.getrusage`), (f) the tests workflow time (from `times.tsv`). A CI job on PRs that touch `tools/runner/**` runs it on `main` and on the PR head, 3 times each (time and memory: the median of the 3; every run is in the job log), and compares. Flag = a PR comment + yellow check at +25% (and above an absolute floor); fail = the check fails at +60%, or calls-per-pass > +10% (that number is deterministic, so no noise margin). An orchestrator may add the label `bench-ok` with a one-line reason to pass a justified increase; the PR comment names the metric and both numbers. No LLM.
 
 ### 7.2 After merge: step change matched to PRs
 Every hour, for each metric with >= 24 h of rollup: B = median of the 24 h before time t, A = median of the 3 h after t; t is the change point that minimises the squared error of a two-level fit over the last 12 h. A step = worse by more than `max(25%, 3 x MAD(B))` in two consecutive hourly checks. Matching: the infra PRs merged in `[t - 1 h, t + 30 min]`, ranked first by relevance (a path-to-metric map in code, e.g. `ghcache.py`/`budget.py` -> C4, F-calls; `runner.py` -> F*, C*; `watchdog.py` -> I*, S*; `merge.py` -> F3, Q*), then by closeness to t. Several equally relevant PRs -> no single suspect: the issue lists all, blames none. Output: ONE neutral issue `Health regression: <id>` (numbers, change time, the suspect list, `express` only when the metric is red), searched open/closed first as in section 6.
@@ -150,7 +150,7 @@ Every hour, for each metric with >= 24 h of rollup: B = median of the 24 h befor
 **Revert: use /undo** (#3377). The automatic revert PR (H12) was removed: it never opened a PR; the review gate and /undo cover the same failure. A step that matches ONE suspect stays a neutral issue naming the PR.
 
 ### 7.3 Live infra flow: drift with no PR needed
-Every hour each FLOW / THROUGHPUT / QUALITY / CAPACITY / STUCK metric (last 1 h and last 6 h median) is compared with its own baselines: the same hour of day on the last 5 days (when >= 3 days exist) and the rolling 7-day median. Drift = worse than BOTH by more than `max(25%, 3 x MAD)` for 2 consecutive hours. Each drift names the likely cause, first match wins:
+Every hour each FLOW / THROUGHPUT / QUALITY / CAPACITY / STUCK metric (last 1 h and last 6 h median) is compared with its own baselines: the same hour of day on the last 5 days (when >= 3 days exist) and the rolling 7-day median. Drift = worse than BOTH by more than `max(25%, 3 x MAD)` for 2 consecutive hours. C4 has a floor of 10 min, its red line, for drift and step (#2162): its baseline is 0, so one 5-min tick in critical would count. Each drift names the likely cause, first match wins:
 1. a PR merged in the window whose paths map to the metric -> `PR #n` (feeds 7.2);
 2. a config change: the job stores a hash of `config.toml` and the governor inputs (`max_core`, lanes, `express_lanes`, stops) each tick -> `config: <key> changed`;
 3. an outside change: GitHub budget level changed (C4), `usage.json` plan changed (#710 PLAN CHANGED), the `model:` label mix changed (#717 `models_data`), or worker time per model rose with unchanged PR size (stats carries lines/files) -> `outside: budget | plan | model mix | model speed`;

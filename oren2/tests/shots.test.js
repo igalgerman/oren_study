@@ -21,7 +21,7 @@ function fakeD1() {
 const WR = /^\s*(INSERT|UPDATE|DELETE|REPLACE)/i;
 const JPG = 'data:image/jpeg;base64,' + Buffer.alloc(900, 7).toString('base64');
 (async () => {
-  const m = await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href);
+  const m = L.site(await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href));
   const kv = new Map(); const KV = { get: async k => kv.get(k) || null, put: async (k, v) => { kv.set(k, v); }, delete: async k => { kv.delete(k); }, list: async o => ({ keys: [...kv.keys()].filter(k => k.startsWith(o.prefix)).map(name => ({ name })) }) };
   const D1 = fakeD1(); const env = { DIAG_KEY: 'sekret', SAVES: KV, DB: D1 };
   const f = (u, o) => m.default.fetch(new Request('https://oren.test' + u, o), env);
@@ -37,7 +37,7 @@ const JPG = 'data:image/jpeg;base64,' + Buffer.alloc(900, 7).toString('base64');
     const r = await post({ fam, sid: 'ses00001', tz: 0, ev, sh: [{ i: 1, d: JPG }, { i: 3, d: JPG }, { i: 4, d: 'data:image/png;base64,AAAA' }, { i: 0, d: JPG }, { i: 2, d: 'data:image/jpeg;base64,' + 'A'.repeat(61000) }] });
     const j = await r.json(); const R = rows();
     ok('batch with screenshots: stored in the same row, bad ones dropped (png, too big, no event id)', r.status === 200 && j.sh === 2 && R.length === 1 && R[0].ns === 2 && R[0].si === '1,3' && JSON.parse(R[0].sh).every(s => s.d === JPG), JSON.stringify(j));
-    ok('write budget: a batch with screenshots is still ONE write', D1.log.slice(w0).filter(s => WR.test(s) && !/^\s*DELETE FROM evlog WHERE at</.test(s) && !/UPDATE evlog SET sh=NULL/.test(s) && !/INTO meta\(k,v\) VALUES\('evprune'/.test(s) /* #4886 hourly prune slot claim */).length === 1, JSON.stringify(D1.log.slice(w0).filter(s => WR.test(s))));
+    ok('write budget: a batch with screenshots is still ONE write', D1.log.slice(w0).filter(s => WR.test(s) && !/^\s*DELETE FROM evlog WHERE at</.test(s) && !/UPDATE evlog SET sh=NULL/.test(s) && !/^DELETE FROM meta WHERE k>='raw:'/.test(s) /* #5391 the same hourly prune */ && !/INTO meta\(k,v\) VALUES\('evprune'/.test(s) /* #4886 hourly prune slot claim */).length === 1, JSON.stringify(D1.log.slice(w0).filter(s => WR.test(s))));
     const w1 = D1.log.length; await post({ fam, sid: 'ses00001', tz: 0, ev: [{ i: 5, t: now + 3000, k: 'help', h: 'tip' }], sh: [{ i: 5, d: JPG }] });
     ok('write budget: the next batch within the hour = exactly one INSERT', D1.log.slice(w1).filter(s => WR.test(s)).length === 1, JSON.stringify(D1.log.slice(w1).filter(s => WR.test(s))));
     // #5379 the hourly shot prune reads only the rows that have shots: a partial index, added to this old table too
@@ -130,6 +130,12 @@ const JPG = 'data:image/jpeg;base64,' + Buffer.alloc(900, 7).toString('base64');
       const inp = document.createElement('input'); document.getElementById('sWorld').appendChild(inp); out.typed = S.allowed(); inp.remove();
       window.OREN.parentPlay(true); out.pplay = S.allowed(); window.OREN.parentPlay(false); O.showMap(); out.back = S.allowed(); return out; });
     ok('privacy: kid screens allowed; parent panel, PIN/login, typed text and parent play never', r.map && !r.par && r.parSkip && !r.pin && !r.typed && !r.pplay && r.back, JSON.stringify(r)); }
+  // #5926 the problem report's screen text follows the same privacy rule
+  { const r = await p.evaluate(() => { const O = window.OREN, out = {}; O.showMap(); out.map = O.diagSnap().length;
+      O.setScreen('sPar', 'valley', () => {}); document.getElementById('sPar').textContent = 'parent only words'; out.par = O.diagSnap();
+      O.showMap(); const ov = document.getElementById('ov'); ov.hidden = false; ov.innerHTML = '<div class="card plog"><h2>PIN</h2><input type="password"></div>'; out.pin = O.diagSnap(); ov.hidden = true; ov.innerHTML = '';
+      return out; });
+    ok('privacy: the problem report takes the text of a kid screen only, never the parent panel or login', r.map > 20 && r.par === '' && r.pin === '', JSON.stringify(r)); }
   // the six moments, each linked to its event
   { await p.evaluate(() => { const O = window.__oren4; O.save.story.intro = 1; O.playLevel(O.ALLLV[0]); }); await sleep(3500);
     await p.evaluate(() => window.SHOTS._set({ q: [] }));

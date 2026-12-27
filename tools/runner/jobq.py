@@ -4,7 +4,7 @@
 - A job is marked `running` before its post: found so again (restart in the middle) it is never posted again. A job that fails twice stays in the queue. Both raise ONE alarm with the id.
 - State: .runs/jobq/<time>-<id>.json (the job, with its text: local only, deleted once posted), .runs/jobq/filed.json (titles filed here, newer than the GitHub cache), .runs/jobq/done.log.
   python3 tools/runner/jobq.py list | retry <id> | drop <id>"""
-import calendar, json, os, secrets, sys, threading, time
+import calendar, json, os, secrets, subprocess, sys, threading, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
@@ -75,12 +75,21 @@ def _posted_already(job, F):
     c = p.get("comment")
     if not c and not (p.get("title") and not p.get("pr")): return False
     url = f"repos/{p['repo']}/issues/{int(c['n'])}/comments?per_page=100&since={time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(since))}" if c else f"repos/{p['repo']}/issues?state=all&per_page=100"
-    r = F.gh(["api", url], capture_output=True, text=True)
+    r = F.gh(["api", url], capture_output=True, text=True, timeout=F.QUEUED_POST_S)
     if r.returncode: raise RuntimeError("list unreadable")
     got = json.loads(r.stdout or "")
     if c: return any((i.get("body") or "").strip() == F.scrub.scrub_all(c["body"]).strip() for i in got)
     want = F.scrub.scrub_all(p["title"]).strip()
     return any(i.get("title", "").strip() == want and calendar.timegm(time.strptime(i["created_at"], "%Y-%m-%dT%H:%M:%SZ")) >= since for i in got if "pull_request" not in i)
+
+def _open_pr(p, F):
+    """#5309: the open PR of the job's branch (gh may report an error after creating it), or None. An unreadable list raises (nothing is posted)."""
+    head = next((a[5:] for a in p["args"] if a.startswith("head=")), "")
+    if not head: return None
+    if ":" not in head: head = f"{p['repo'].split('/')[0]}:{head}"
+    r = F.gh(["api", f"repos/{p['repo']}/pulls?state=open&head={head}"], capture_output=True, text=True, timeout=F.QUEUED_POST_S)
+    if r.returncode: raise RuntimeError("list unreadable")
+    return next(iter(json.loads(r.stdout or "")), None)
 
 def post(job, runs=None, hc=None):
     """Post one job -> (ok, short reason). Raises Unknown when it may have been posted."""
@@ -94,12 +103,16 @@ def post(job, runs=None, hc=None):
         import journal_events as E
         return bool(E.note(_root(runs), p["source"], "note", detail={"note": p["text"]}, ts=job["at"])), "journal refused it"
     import file as F
-    if job["fails"] and _posted_already(job, F): return True, "already posted"
-    args, body = p["args"], p.get("body")
-    r = F.gh(args, capture_output=True, text=True)
-    if r.returncode: return False, f"gh exit {r.returncode}"
-    try: got = json.loads(r.stdout)
-    except (ValueError, TypeError): got = {}
+    body, got = p.get("body"), None
+    if job["fails"]:
+        if p.get("pr"): got = _open_pr(p, F)      # found = posted: only its labels are left
+        elif _posted_already(job, F): return True, "already posted"
+    if got is None:
+        try: r = F.gh(p["args"], capture_output=True, text=True, timeout=F.QUEUED_POST_S)
+        except subprocess.TimeoutExpired: raise Unknown(f"gh was cut after {F.QUEUED_POST_S} s: it may have been posted")
+        if r.returncode: return False, f"gh exit {r.returncode}"
+        try: got = json.loads(r.stdout)
+        except (ValueError, TypeError): got = {}
     n = got.get("number") if isinstance(got, dict) else None
     if p.get("pr") and p.get("labels"):
         if n is None: raise Unknown("the PR was created but its number is unreadable: labels not added")

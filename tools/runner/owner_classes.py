@@ -3,6 +3,9 @@ The groups are decided by groom.group_of (the script, never the model). For the 
   (a) proven done or a duplicate  -> D4: ask him before closing; the question carries the proof and the recommendation "close". No answer = keep.
   (b) unclear or too big          -> rewritten or split after both keys, his words kept in full under "Owner's words"; every part keeps his label and priority; at most 5 a day.
   (c) doubtful                    -> nothing changes, nothing is held or closed; it may become a question. No answer = keep.
+#5656, the self-managed switch on (#5487, owner_auto.self_managed): he is asked NOTHING. A proven done or duplicate close (rule 1 or 2) that passed both keys is applied (groom.run)
+and listed in the daily summary with its undo number; a split of his task closes the parent (every point is in a part); every other close, merge, shelf or doubt leaves the task open.
+The rules of (a), (b) and (c) above that ask him are those of the switch off.
   (d) protected                   -> money, privacy, secrets, the kid's safety (D5): never closed, rewritten, split, merged, held, re-ordered or asked about.
 Questions: at most 1 a day (inside the daily summary) AND at most 5 a week (with the weekly line); the costliest first; a question asked once is never asked again;
 the other doubtful tasks wait untouched and the summary says how many. His reply (read by the session that reads his channel, never text from an outside account):
@@ -35,8 +38,20 @@ def klass(group, action):
     if action in ("REWRITE", "SPLIT"): return "b"
     return "c"
 
+OWNER_GROUPS = ("owner", "owner-game", "game")
+
+def self_on():
+    import owner_auto; return owner_auto.self_managed()
+
+def proven(p, target_group=None):
+    """#5656: proven done (rule 1) or a duplicate (rule 2). A merge into his (or a game) task rewrites that text: never by itself."""
+    a = p.get("action")
+    if p.get("rule") not in ((1, 2) if a == "CLOSE" else (2,)): return False
+    return a == "CLOSE" or (a in ("MERGE-INTO", "FOLD-LEFTOVER") and target_group not in OWNER_GROUPS)
+
 def queue_questions(props, now, runs):
     """Confirmed close / merge / shelf / doubt proposals on his tasks and game tasks become waiting questions (never asked twice). -> how many were queued."""
+    if self_on(): return 0
     runs = Path(runs); st = load(runs); q = st.setdefault("waiting", {}); asked = st.setdefault("asked", {})
     k = 0
     for p in props:
@@ -53,6 +68,7 @@ def _week_start(now):
 
 def question_for_today(now, runs, titles=None):
     """The ONE question of today's summary (or None): at most 1 a day and 5 a week; the costliest first. Marks it asked (never again). -> {"text", "more", "issue"}."""
+    if self_on(): return None
     runs = Path(runs); st = load(runs); d = G.day(now); wk = _week_start(now)
     if st.get("today", {}).get("day") == d: return st["today"].get("q")
     asked = st.setdefault("asked", {})
@@ -76,7 +92,9 @@ def weekly_line(now, runs, rec=None):
     st = load(runs); wk = _week_start(now)
     asked = sum(1 for a in (st.get("asked") or {}).values() if a.get("day", "") >= wk)
     nn = (rec or {}).get("not_needed")
-    return f"שבועי: מעבר מלא על כל המשימות{'' if nn is None else f', {nn} נמצאו לא נחוצות'}; {asked} שאלות השבוע (עד 5); {len(st.get('waiting') or {})} ממתינות. בלי תשובה: הכל נשאר."
+    head = f"שבועי: מעבר מלא על כל המשימות{'' if nn is None else f', {nn} נמצאו לא נחוצות'}"
+    if self_on(): return head + "."
+    return f"{head}; {asked} שאלות השבוע (עד 5); {len(st.get('waiting') or {})} ממתינות. בלי תשובה: הכל נשאר."
 
 # ---------- the owner's reply ----------
 UNDO, DROP, KEEP = (re.compile(rf"^\s*{w}\s+#?(\d+)\s*$", re.I) for w in ("undo", "drop", "keep"))

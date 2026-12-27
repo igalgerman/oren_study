@@ -56,7 +56,7 @@ Check yourself:
 - Are the blocking edges correct: does each ticket only depend on tickets that genuinely gate it?
 - Should any tickets be merged or split further?
 
-Iterate until the user approves the breakdown.
+Do not wait for approval: take the recommended breakdown and report it in one line (CLAUDE.md 'Self-managed').
 
 ### 5. Publish the tickets to the configured tracker
 
