@@ -101,7 +101,7 @@ const CALLS = { ok: 'right', no: 'wrong', pop: 'tap', yes: 'confirm', star: 'sta
   await Promise.all([   // independent pages, side by side
   async () => { const p = await open();
     await states(p, 'produced', x => loops(x).length === 1);
-    await button(p, 1); const kinds = {}; for (const w of ['meadow', 'valley', 'cave', 'mount', 'sea', 'city', 'clock']) { await p.evaluate(() => { window.__started.length = 0; }); await world(p, w); await p.waitForTimeout(1200); kinds[w] = await p.evaluate(() => window.__started.slice()); }
+    await button(p, 1); const kinds = {}; for (const w of ['valley', 'cave', 'mount', 'sea', 'city', 'clock', 'meadow']) { await p.evaluate(() => { window.__started.length = 0; }); await world(p, w); await p.waitForTimeout(1200); kinds[w] = await p.evaluate(() => window.__started.slice()); }
     ok('the background of every world is a sound file, seven different ones', Object.values(kinds).every(x => x.some(y => y.secs) && !oscs(x).length) && new Set(Object.values(kinds).map(x => x[0] && x[0].id)).size === 7, JSON.stringify(kinds));
     await button(p, 0); await world(p, 'meadow'); await button(p, 2); const seen = [loops(await heard(p, 900))[0] || await p.evaluate(() => window.__oren4.mus.src.what)];
     for (const w of ['sea', 'valley']) { await world(p, w); await p.waitForTimeout(1000); }
