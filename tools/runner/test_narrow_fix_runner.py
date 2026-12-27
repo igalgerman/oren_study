@@ -36,4 +36,22 @@ assert R.fix_not_fresh(7, "remote", {"fix_session": "resumed"})
 # narrow_script: no script point = the text unchanged and no worktree is made
 rest, done = R.narrow_script(7, 70, "lane/7", REVIEW)
 assert rest == REVIEW and done is None, (rest, done)
+
+# #5719: a script fix records the head it pushed (script_heads), and whether it did ALL the points; a failed push records nothing. git is faked
+import script_heads as SH, narrow_fix as NF
+HEADS, real = [], (R.run, R.mech_root, NF.run_actions)
+def fake_run(a, **k):
+    if a[1:3] == ["worktree", "add"]: os.makedirs(a[-2], exist_ok=True)
+    return (0, HEADS.pop(0) + "\n") if a[1:2] == ["rev-parse"] else (0, "")
+R.run, R.mech_root = fake_run, lambda *a, **k: (tempfile.gettempdir(), "")
+WORDING = 'VERDICT: FIX WORDING a.md: "old" -> "new"'
+def script_round(old, new, text, **res):
+    HEADS[:] = [old, new]; NF.run_actions = lambda *a, **k: {"done": 1, "failed": [], "pushed": True, **res}
+    return R.narrow_script(7, 70, "lane/7", text)[0], SH.links(R.RUNS).get(new)
+rest, row = script_round("a1", "a2", WORDING)
+assert not rest and row and (row["old"], row["how"], row["all"]) == ("a1", "fix", True), (rest, row)
+rest, row = script_round("b1", "b2", WORDING, failed=["WORDING b.md"])
+assert rest and row and row["all"] is False, ("points left for the model", rest, row)
+assert script_round("c1", "c2", WORDING, pushed=False)[1] is None, "nothing pushed, nothing recorded"
+R.run, R.mech_root, NF.run_actions = real
 print("ok test_narrow_fix_runner")

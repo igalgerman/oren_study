@@ -102,6 +102,9 @@ def _site_grades():      # #6188
     assert P.live_grades(c, RUNS)["sol.low"]["grade"] == 87.0 and P.measured(c, RUNS, NOW)["guess"] == {"sol.low": 3} and m("site_grades").undo(c, RUNS)
 def _record(): _sub("record.json", "1"); assert m("providers").record(1, RUNS)["implementer"]["model"] == "sol"
 def _waitcp(): _sub("wait_checkpoint.json", "1"); assert m("waitcp")._take(1, RUNS)
+def _voice_health():
+    V = m("voice_health"); assert V.latest(RUNS / V.FILE, NOW)["bad"] == 1
+    V.tick(RUNS / V.FILE, lambda *a, **k: None, now=NOW + V.POLL_S, fetch=lambda: None)
 def _ctl_sessions(): m("recover").record_session(RUNS, "orchestrator", "s2", "/x"); m("usage_entities").control_session_map(RUNS)
 def _usage_mon(name): return lambda: m("usage_monitor")._read(name, {})
 def _pc_tick(): m("pcload").tick([], lambda *a: None, lambda *a: None, now=NOW, sample={"cpu": 1, "ram_free": 5, "procs": []}, runs=RUNS, st={})
@@ -126,6 +129,9 @@ def _d1_size():
 
 def _wd(name): return lambda: m("watchdog").read_state(RUNS / name)
 def _changed(): _sub("changed.json", "owner_apply"); m("owner_apply").last_notice(RUNS / "owner_apply" / "changed.json")
+def _script_heads():
+    L = m("script_heads").links(RUNS); assert L["def5678"]["old"] == "abc1234" and len(L) == 2, L      # a broken line is passed over
+
 def _review_log():
     R = m("review_log"); assert R.opus_pass(7, "abc1234", RUNS) and not R.opus_pass(8, "fed4321", RUNS); R.carry(7, "abc1234", "new9999", RUNS)
 def _skill_usage():
@@ -354,6 +360,7 @@ STATE_FILES = {
     "role_answer.json": lambda: (m("role_answer").late(m("role_answer").load(RUNS).get("open", {}), NOW), m("role_answer").slow(m("role_answer").load(RUNS).get("lat", [])), m("role_answer").tick(RUNS, {"orchestrator": None}, lambda *a: None, now=NOW)),      # #3205
     "roy_push.json": lambda: m("roy_push").load_state(RUNS / "roy_push.json"),
     "script_gate_pending.json": lambda: m("script_gate")._pending(RUNS),
+    "script_heads.jsonl": _script_heads,                                      # #5719
     "selfcheck.json": _selfcheck,                                             # #5520 (written by tools/move/selfcheck.py)
     "site_grades.json": _site_grades,
     "skeptic_log.jsonl": _skeptic_log,                                        # #4344 2A
@@ -392,6 +399,7 @@ STATE_FILES = {
     "usage_roles.json": call("usage_roles", "load", RUNS),
     "use_it_owner.json": lambda: m("use_it").owner_route(RUNS, NOW),
     "value_gate.json": lambda: m("value_gate").weekly_line(1797000200.0, RUNS),      # #5716
+    "voice_health.json": _voice_health,                                      # #5768
     "wait_checkpoint.json": _waitcp,
     "watchdog_self_restart.json": _self_restart,
     "week_fill.json": lambda: m("week_fill").load(RUNS),          # #3121

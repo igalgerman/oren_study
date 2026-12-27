@@ -191,7 +191,7 @@ RU.run = lambda cmd, **k: seen.append(cmd[2]) or (0, '{"changed_files": 0}' if "
 with RU.in_repo(NEW): RU._approver_files_read(9)
 RU.run = real_run
 assert seen and all(s.startswith(f"repos/{NEW}/pulls/9") for s in seen), seen
-assert "pr_repo=cur_repo()" in src
+assert "pr_repo=_R().cur_repo()" in (Path(RU.__file__).with_name("merge.py")).read_text(encoding="utf-8")      # #5713
 
 # ---- LIVE-CHECK: runs on the project's own fresh main (a real git repo), not in the factory checkout
 def git(*a, cwd): subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *a], cwd=cwd, check=True, capture_output=True)

@@ -245,6 +245,13 @@ t('3954 / 3401: health: five rows with their words; a failing one says who, sinc
   assert.equal(sum(fold(L({ ...full, health: withRow('deploy', 'unknown', 'אין רישום') }), 'health')), 'בדיקה אחת בלי נתון'); assert.equal(sum(fold(L({ ...full, health: HEALTH_OK }), 'health')), 'הכול תקין')
   const none = fold(L({ ...full, health: null, agent_alarms: null }), 'health'); assert.deepEqual([sum(none), none.rows.length, none.foot], ['אין נתוני בריאות', 0, 'אין נתוני התראות סוכנים'])
 })
+t('5768: the voice health line shows all four counts, including zero', () => {
+  const voice_health = { missing: 0, unchecked: 2, bad: 3, waiting: 4 }
+  const rows = fold(L({ ...full, voice_health }), 'health').rows
+  const voice = rows.filter(r => r.name === 'הקלטות קול')
+  assert.equal(voice.length, 1)
+  assert.equal(voice[0].detail, 'חסרות 0 · טרם נבדקו 2 · נכשלו בבדיקה 3 · ממתינות לאדם 4')
+})
 t('3954 / 3404: all tasks: one bar in five parts, the legend with every count, the next ready ones, and why the others wait', () => {
   const f = fold(L(), 'tasks')
   assert.equal(sum(f), '21 פתוחות · 7 אפשר להתחיל')

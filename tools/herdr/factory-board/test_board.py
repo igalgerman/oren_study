@@ -1843,6 +1843,15 @@ class Snapshot3397(unittest.TestCase):
         self.assertEqual({r["key"]: r["since"] for r in b["health"]}["deploy"], NOW - 600)   # since = the deploy, the source's own time
         h = {x["key"]: x for x in b["tiles"]}["health"]; self.assertEqual(h["value"], "תקין")
 
+    def test_5768_voice_counts_come_from_the_watchdog_report(self):
+        d = self.ok_fixture()
+        report = dict(missing=1, unchecked=2, bad=3, waiting=4,
+                      uncheckedSince=NOW - 3600, waitingSince=NOW - 7200)
+        self.assertIsNone(B.build(d, NOW)["voice_health"])
+        (d / "voice_health.json").write_text(json.dumps({"received": NOW, "report": report}))
+        self.assertEqual(B.build(d, NOW)["voice_health"], report)
+        self.assertIsNone(B.build(d, NOW + 1801)["voice_health"])
+
     def test_3401_since_is_when_the_condition_began_not_the_last_time_it_was_seen(self):
         d = self.ok_fixture()
         (d / "main_ci.json").write_text(json.dumps({"state": "FAILURE", "oid": "b", "committedDate": iso(3600)[:19] + "Z", "at": NOW, "run": "tests"}), encoding="utf-8")

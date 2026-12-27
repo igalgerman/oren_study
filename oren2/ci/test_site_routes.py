@@ -1,5 +1,5 @@
 # #5772 / #5708 the game site's routes, on the real built worker with a real SQLite database (node:sqlite) and fake Google / Gemini / push services:
-#  - every voice route except the game's own (version, clip, clip list, play counts) answers 401 without the key and changes nothing;
+#  - every voice route except the game's own (version, clip, clip list, aggregate health, play counts) answers 401 without the key and changes nothing;
 #  - the parent key (header, or a page opened with ?key=) and the short-lived key of the deploy's voice tools open them;
 #  - limits: new clips a day for callers without the key, the Gemini model list, test saves, pairing tries, push addresses, the restore stamp.
 # (noindex and robots.txt: static files of the site, checked in oren2/tests/worker.test.js)
@@ -8,6 +8,29 @@ import json, os, pathlib, re, shutil, subprocess, sys, tempfile
 G = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(G / "ci"))
 import deploy_ci
+# #5772 / #6334 every workflow job that runs a voice tool makes the key in an earlier step. pregen.js --collect alone calls no voice route.
+NEEDS_KEY = re.compile(r"\bnode\b[^\n]*?\b(?:pregen|voicecheck)\.js\b(?! +--collect\b)|\bdeploy_ci\.py +voicemove\b")
+def keyless(yml):
+    """(job, line) of every step that runs a voice tool with no voice-key step (node ...voicekey.js with the token) before it in its job"""
+    bad, parts = [], re.split(r"(?m)^  ([\w-]+):[ \t]*(?:#.*)?$", yml.split("\njobs:", 1)[-1])
+    for job, body in zip(parts[1::2], parts[2::2]):
+        made = False
+        for step in re.split(r"(?m)^      - ", re.sub(r"(?m)(^|[ \t])#.*", "", body)):
+            hit = NEEDS_KEY.search(step)
+            if hit and not made: bad.append((job, hit.group(0)))
+            made = made or bool(re.search(r"\bnode\b[^\n]*\bvoicekey\.js\b", step) and "secrets.CLOUDFLARE_API_TOKEN" in step)
+    return bad
+key = "      - env:\n          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}\n        run: node oren2/cf/tools/voicekey.js\n"
+for tool in ("node oren2/cf/tools/voicecheck.js --local --measure", "node oren2/cf/tools/pregen.js", "python3 oren2/ci/deploy_ci.py voicemove https://x"):
+    step = "      - run: " + tool + "\n"
+    assert keyless("on:\njobs:\n  a:\n    steps:\n" + step + key), tool                        # no key, or only after the tool
+    assert keyless("on:\njobs:\n  a:\n    steps:\n" + key + "  b:\n    steps:\n" + step), tool   # a key of another job does not count
+    assert not keyless("on:\njobs:\n  a:\n    steps:\n" + key + step), tool
+assert not keyless("on:\njobs:\n  a:\n    steps:\n      - run: node oren2/cf/tools/pregen.js --collect   # then node voicecheck.js\n")
+# a new tool that reads VOICE_KEY has to be added to NEEDS_KEY
+assert {p.name for p in (G / "cf" / "tools").glob("*.js") if "process.env.VOICE_KEY" in p.read_text(encoding="utf-8")} == {"pregen.js", "voicecheck.js"}
+for wf in sorted((G.parent / ".github" / "workflows").glob("*.yml")):
+    assert not keyless(wf.read_text(encoding="utf-8")), (wf.name, "a voice tool runs with no voice key step before it", keyless(wf.read_text(encoding="utf-8")))
 if not shutil.which("node"):
     print("skip: no node"); sys.exit(0)
 src = (G / "cf" / "tools" / "make_worker.py").read_text(encoding="utf-8")
@@ -17,11 +40,6 @@ allowed = re.search(r"const GM_OK=new Set\(\[([^\]]*)\]\)", src).group(1)
 missing = set(re.findall(r"'([^']+)'", models)) - set(re.findall(r"'([^']+)'", allowed)); assert not missing, missing
 routes = sorted(set(re.findall(r"'(/api/tts(?:/[a-z0-9/]+)?)'", src.split("async function ttsRoute", 1)[1])))
 assert len(routes) >= 15, routes
-wf = (G.parent / ".github" / "workflows" / "deploy.yml")
-if wf.is_file():
-    y = wf.read_text(encoding="utf-8")
-    for job, tool in (("\n  pregen:", "pregen.js"), ("\n  voicecheck:", "voicecheck.js")):
-        part = y.split(job, 1)[1]; assert 0 < part.index("cf/tools/voicekey.js") < part.index("cf/tools/" + tool), (job, "the key is made before the tool runs")
 JS = r"""
 import fs from 'node:fs'; import path from 'node:path'; import { DatabaseSync } from 'node:sqlite'; import { createRequire } from 'node:module';
 const [, , WORKER, ROOT, ROUTES, CLOSED] = process.argv; const m = (await import('file://' + WORKER)).default;
@@ -56,7 +74,7 @@ ok('the play counts are accepted', (await post('/api/tts/stats', { days: { [toda
 ok('a day outside the two weeks is not stored', !!db.prepare('SELECT v FROM meta WHERE k=?').get('vstat:' + today) && !db.prepare('SELECT v FROM meta WHERE k=?').get('vstat:' + old));
 
 // 2. everything else: 401 without a key, with a wrong key, and nothing changes
-const OPEN = new Set(['GET /api/tts', 'HEAD /api/tts', 'GET /api/tts/status', 'GET /api/tts/list', 'POST /api/tts/stats']);
+const OPEN = new Set(['GET /api/tts', 'HEAD /api/tts', 'GET /api/tts/status', 'GET /api/tts/health', 'GET /api/tts/list', 'POST /api/tts/stats']);
 const BODY = { '/api/tts/fix': { t: 'שלום', words: { 'שלום': 'שָׁלוּם' } }, '/api/tts/listen/vote': { w: 'שלום', v: 'שָׁלוּם' }, '/api/tts/listen/marks': [{ t: 'x', ok: false }], '/api/tts/listen/q': { choose: [], sample: [] },
   '/api/tts/queue': ['אַחַת'], '/api/tts/list': ['אַחַת'], '/api/tts/pregen': { texts: ['אַחַת'] }, '/api/tts/review': [], '/api/tts/verify': { t: 'שלום' }, '/api/tts/nikud': { texts: ['שלום'] }, '/api/tts/respell': { w: 'שלום' } };
 const before = dump(), g0 = google.length;
@@ -75,6 +93,14 @@ for (const [M, p] of JSON.parse(CLOSED)) ok('smoke list: ' + M + ' ' + p, (await
 // 3. with the parent key they work; a page opened with ?key= leaves a cookie that the page's own calls carry
 ok('key: fix', (await post('/api/tts/fix', BODY['/api/tts/fix'], K)).status === 200);
 for (const p of ['/api/tts/queue', '/api/tts/list', '/api/tts/pregen', '/api/tts/listen/q', '/api/tts/listen/vote', '/api/tts/listen/marks', '/api/tts/review', '/api/tts/nikud', '/api/tts/respell', '/api/tts/verify']) ok('key: ' + p, (await post(p, BODY[p], K)).status === 200);
+ok('voice health unavailable before the first report', (await f('/api/tts/health')).status === 404);
+{
+  const health = { missing: 1, unchecked: 2, bad: 3, waiting: 4, uncheckedSince: 100, waitingSince: 200 };
+  await post('/api/tts/review', [{ t: '', voiceHealth: { ...health, extra: 'private' } }, { t: 'Fixture sentence', st: 'bad' }], K);
+  const r = await f('/api/tts/health');
+  ok('voice health returns only the six aggregate fields', r.status === 200 && JSON.stringify(await r.json()) === JSON.stringify(health));
+  ok('voice health metadata is hidden on the pronunciation page', !(await (await f('/api/tts/review', { headers: K })).text()).includes('voiceHealth'));
+}
 ok('key: an unknown route is 404', (await f('/api/tts/top3', { headers: K })).status === 404);
 { const r = await f('/api/tts/listen?key=parent-key'), c = r.headers.get('set-cookie') || ''; ok('listen page opens with ?key=', r.status === 200 && /^dk=parent-key; Path=\/api\/tts;.*HttpOnly; Secure; SameSite=Lax/.test(c), c);
   const h = { cookie: c.split(';')[0] }; ok('its calls work with the cookie', (await f('/api/tts/listen/data', { headers: h })).status === 200 && (await post('/api/tts/listen/marks', [{ t: 'x', ok: true }], h)).status === 200);

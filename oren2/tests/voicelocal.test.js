@@ -15,6 +15,9 @@ const say = (t, n) => V.reading(t, n, WORDS), forms = (t, n) => say(t, n).map(x 
   ok('"and" may be said ve, also where the book says u or va', say('ומורידים ויום', 'וּמוֹרִידִים וָיוֹם').map(x => x.n[1]).join(' ') === 'וְמוֹרִידִים וְיוֹם' && say('שלום', 'שָׁלוֹם')[0].n.length === 1, JSON.stringify(say('ומורידים ויום', 'וּמוֹרִידִים וָיוֹם')));
   ok('a sign the voice may read aloud (=) is a place for any word, not an extra word', say('זוגי = אפשר', 'זוּגִי = אֶפְשָׁר').map(x => x.n ? 1 : 0).join('') === '101', JSON.stringify(say('זוגי = אפשר', 'זוּגִי = אֶפְשָׁר')));
   ok('a word with no nikud and no entry has no reading (never guessed)', say('גלגל', 'גלגל')[0].n === null);
+  ok('a letter said by its name takes the names list, and another sound fails', forms('האות א', 'הָאוֹת א') === 'הָאוֹת אָלֶף' && forms('5 ס״מ', '5 ס״מ').endsWith(' סֶנְטִימֶטֶר')
+    && !V.judge(V.targets(say('א', 'א'), [['ʔˈalef']]), 'bet').ok, JSON.stringify([say('האות א', 'הָאוֹת א'), say('5 ס״מ', '5 ס״מ')]));
+  ok('a bare letter that does not stand for itself takes no name', say('גלגל ה גדול', 'x')[1].n === null, JSON.stringify(say('גלגל ה גדול', 'x')));
 
   /* 2. heard against target */
   const T = V.targets([{ w: 'ספרת', n: ['a'] }, { w: 'האחדות', n: ['b'] }], [['sifʁˈat'], ['haʔaχadˈot']]);
@@ -44,6 +47,28 @@ const say = (t, n) => V.reading(t, n, WORDS), forms = (t, n) => say(t, n).map(x 
   ok('2 of 10 false alarms is a fail, of that half only', (m => !m.pass && m.sharp && !m.calm)(V.measure([...many(10, row(false, false)), ...many(8, row(true, true)), ...many(2, row(true, false))])));
   ok('fewer than 10 bad or 10 good marks is never a pass, and says so', [[], many(5, row(false, false)), [...many(9, row(false, false)), ...many(30, row(true, true))], [...many(30, row(false, false)), ...many(9, row(true, true))]].every(L => (m => !m.pass && m.few)(V.measure(L))) && !m.few);
 
+  /* 3b. #6016 the limit is tuned on one part of the marks and checked on the other, which was kept aside */
+  const mk = (good, n, passed, from = 0) => [...Array(n)].map((_, i) => ({ t: (good ? 'g' : 'b') + (from + i), good, passed: typeof passed === 'function' ? passed(from + i) : passed }));
+  const at = (a, b, c) => ({ 1: a, 1.5: b, 2: c });
+  const P10 = V.parts([...mk(true, 10, at(true, true, true)), ...mk(false, 10, at(false, false, false))]);
+  ok('the marks are cut in two halves, good and bad alike, the same way in any order', P10.every(p => p.filter(r => r.good).length === 5 && p.filter(r => !r.good).length === 5)
+    && JSON.stringify(V.parts([...P10[1], ...P10[0]].reverse()).map(p => p.map(r => r.t).sort())) === JSON.stringify(P10.map(p => p.map(r => r.t).sort())), JSON.stringify(P10.map(p => p.map(r => r.t))));
+  ok('two marks of one sentence never sit in both parts', (p => p.every(x => !x.some(r => p.find(y => y !== x).some(o => o.t === r.t))))(V.parts([...mk(true, 10, at(true, true, true)), ...mk(true, 10, at(true, true, true))])));
+  const T1b = V.tune([...mk(true, 10, at(false, true, true)), ...mk(false, 10, at(false, false, true))]);
+  ok('tune: the strictest limit that does best on the tune part is taken', T1b.pass && T1b.limit === 1.5 && T1b.held.caught === 5 && T1b.held.alarms === 0 && T1b.tune.bad === 5 && T1b.bad === 10, JSON.stringify(T1b));
+  /* the kept-aside part alone decides which of its clips are wrong: the choice of limit does not see them */
+  const rows = [...mk(true, 10, at(true, true, true)), ...mk(false, 10, at(false, true, true))], [, held] = V.parts(rows);
+  held.filter(r => !r.good).forEach(r => r.passed = at(true, true, true));
+  const T2 = V.tune(rows);
+  ok('a limit that fits the tune part but misses on the kept-aside part is not a pass', !T2.pass && T2.limit === 1 && T2.tune.caught === 5 && T2.held.caught === 0 && !T2.sharp && T2.calm, JSON.stringify(T2));
+  const rows3 = [...mk(true, 10, at(true, true, true)), ...mk(false, 10, at(false, false, false))]; V.parts(rows3)[1].filter(r => r.good)[0].passed = at(false, false, false);
+  ok('a false alarm in a kept-aside part of five is too many (1 in 10), though 1 in all 10 would do', (r => !r.pass && !r.calm && r.sharp && r.alarms === 1)(V.tune(rows3)));
+  ok('tune: fewer than 10 bad or good marks is never a pass', (r => !r.pass && r.few)(V.tune([...mk(true, 30, at(true, true, true)), ...mk(false, 9, at(false, false, false))])) && !V.tune([]).pass);
+
+  /* one sentence holds every mark of a kind: the kept-aside part has none of it, so nothing was checked there */
+  const one = good => [...Array(10)].map(() => ({ t: 'same', good, passed: at(good, good, good) }));
+  ok('tune: a kept-aside part with no bad or no good mark is too few, never a pass', [[false, true], [true, false]].every(([lone, other]) => (r => !r.pass && r.few)(V.tune([...one(lone), ...mk(other, 10, at(other, other, other))]))));
+
   /* 4. one clip: heard, made again in another input form, or listed for a person. The clip is fake: its bytes are the sounds it says */
   const IPA = { 'סִפְרַת': 'sifʁˈat', 'הָאֲחָדוֹת': 'haʔaχadˈot' }, BAD = 'sifʁat haʔaχdut', GOOD = 'sifʁat haʔaχadot';
   const world = (first, tries) => { const w = { live: first, tried: [], stored: [] };
@@ -58,6 +83,7 @@ const say = (t, n) => V.reading(t, n, WORDS), forms = (t, n) => say(t, n).map(x 
   { const w = world(BAD, () => BAD), r = await run(w); ok('still wrong in every form: listed with its word, the live clip is not touched', r.st === 'bad' && r.words.join() === 'האחדות' && w.tried.length >= 2 && w.tried.length <= 3 && !w.stored.length, JSON.stringify([r, w.tried])); }
   { const w = world(BAD, () => GOOD); w.io.store = async () => true; const r = await run(w); ok('the stored clip is heard again: still wrong = listed, not called fixed', r.st === 'bad', JSON.stringify(r)); }
   { const w = world(BAD, () => GOOD); w.io.make = null; const r = await run(w); ok('no budget to make a clip: it waits, it is not listed as beyond repair', r.st === 'wait', JSON.stringify(r)); }
+  { const w = world('sifʁut haʔaχadot', () => GOOD), a = await run(w), b = await V.checkClip(T1, N1, WORDS, w.io, 1.5); ok('the limit of the clip check is the tuned one', a.st !== 'ok' && b.st === 'ok', JSON.stringify([a, b])); }
   { const w = world('', () => GOOD), r = await run(w); ok('a clip that was not made yet is not judged', r.st === 'none'); }
 
   /* 5. the author's nikud of a sent text: the pair, or the same sentence with other numbers */
@@ -101,8 +127,8 @@ class WhisperModel:
   ok('voicelocal.py: the second listen hears the clip slower (longer), as float32', (await ear2.hear(Buffer.from('x'.repeat(92)), true)) === 'n100 float32'); ear2.close(); fs.rmSync(D, { recursive: true, force: true });
   /* 8. the real command on a fake site: measure first, then check, store and list; the output holds counts and short ids only */
   const http = require('http'), cp = require('child_process'), GOODMARK = 'שלום', V0 = 'he-IL-Chirp3-HD-Kore';
-  const cli = async (badHeard, args, state) => { const H = fs.mkdtempSync(path.join(os.tmpdir(), 'vlh-')), seen = { try: [], fix: [], review: null, other: [] };
-    const G10 = [...'אבגדהוזחטי'].map(c => 'שלום ' + c), B10 = [...'אבגדהוזחטי'].map(c => 'ספרת ' + c), clips = { [T1]: BAD, [GOODMARK]: 'ʃalom' }; G10.forEach(t => clips[t] = '~ʃalom'); B10.forEach(t => clips[t] = badHeard || 'x'); const SAID = [T1, GOODMARK].map(t => ({ t, v: V0, r: 0.9 }));
+  const cli = async (badHeard, args, state, goodHeard) => { const H = fs.mkdtempSync(path.join(os.tmpdir(), 'vlh-')), seen = { try: [], fix: [], review: null, other: [] };
+    const G10 = [...'אבגדהוזחטי'].map(c => 'שלום ' + c), B10 = [...'אבגדהוזחטי'].map(c => 'ספרת ' + c), clips = { [T1]: BAD, [GOODMARK]: goodHeard || 'ʃalom' }; G10.forEach(t => clips[t] = goodHeard || '~ʃalom'); B10.forEach(t => clips[t] = badHeard || 'x'); const SAID = [T1, GOODMARK].map(t => ({ t, v: V0, r: 0.9 }));
     const srv = http.createServer((q, a) => { const u = new URL(q.url, 'http://x'), t = u.searchParams.get('t'); let b = ''; q.on('data', d => b += d).on('end', () => {
       const J = o => { a.setHeader('content-type', 'application/json'); a.end(JSON.stringify(o)); }, A = x => { a.setHeader('content-type', 'audio/mpeg'); a.end(x); };
       if (u.pathname === '/api/tts') { if (!q.headers['x-cache-only'] || !clips[t]) { a.statusCode = 404; return J({ ok: false }); } return A(clips[t]); }
@@ -110,7 +136,7 @@ class WhisperModel:
       if (u.pathname === '/api/tts/fix' && q.method === 'POST') { const o = JSON.parse(b); seen.fix.push(o); clips[o.t] = GOOD; return J({ ok: true, changed: 1 }); }
       if (u.pathname === '/api/tts/listen/data') return J({ votes: {}, choose: [], marks: [...G10.map(t => ({ t, v: V0, r: 0.9, ok: true, at: 1 })), ...B10.map(t => ({ t, v: V0, r: 0.9, ok: false, at: 1 }))] });
       if (u.pathname === '/api/tts/fix') return J({});
-      if (u.pathname === '/api/tts/review' && q.method === 'POST') { seen.review = JSON.parse(b); return J({ ok: true }); }
+      if (u.pathname === '/api/tts/review' && q.method === 'POST') { seen.review = JSON.parse(b).filter(x => !x.voiceHealth); return J({ ok: true }); }
       seen.other.push(u.pathname); J({ ok: true }); }); });
     await new Promise(r => srv.listen(0, '127.0.0.1', r));
     const w = (f, o) => { f = path.join(H, f); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof o === 'string' ? o : JSON.stringify(o)); };
@@ -137,7 +163,12 @@ class WhisperModel:
   ok('--measure: numbers in the private file, nothing written to the site', run3.code === 0 && run3.priv && run3.priv.bad === 10 && run3.priv.caught === 10 && run3.priv.good === 10 && run3.priv.alarms === 0 && !run3.seen.fix.length && !run3.seen.review, run3.out + JSON.stringify(run3.priv));
   const run6 = await cli('sifʁat', ['--local', '--measure'], run4.st);
   ok('--measure: same checker and same marks = nothing is heard again', run6.code === 0 && /measure: FAIL \(an earlier run/.test(run6.out) && !run6.priv && run6.step === '', run6.out);
-  ok('output: counts and short ids only, no Hebrew and no sounds', [run1, run2, run3, run4, run5].every(r => r.out && !/[\u0590-\u05FF]|ʃ|ʁ|sif/.test(r.out)), run1.out + run2.out + run3.out);
+  /* #6016 every good mark has one sound misheard and every bad one two: the tuned limit is 1.5, and the run that acts uses it */
+  const run7 = await cli('sufʁut', ['--local'], undefined, 'ʃalum');
+  ok('--local: acts with the limit tuned on the marks; the numbers of both parts are in the private file only', run7.code === 0 && /measure: PASS/.test(run7.out) && run7.priv.limit === 1.5 && run7.priv.tune.bad === 5 && run7.priv.held.bad === 5 && run7.seen.try.every(t => t !== GOODMARK) && run7.seen.fix.length === 1 && !/limit|1\.5|tune|held/.test(run7.out + JSON.stringify(run7.seen.review)), run7.out + JSON.stringify([run7.seen, run7.priv]));
+  ok('cached measurement contains only the verdict, limit and cache keys', [run3, run4, run7].every(r =>
+    Object.keys(JSON.parse(r.st).measure).sort().join(',') === 'by,few,limit,pass,sig'));
+  ok('output: counts and short ids only, no Hebrew and no sounds', [run1, run2, run3, run4, run5, run7].every(r => r.out && !/[\u0590-\u05FF]|ʃ|ʁ|sif/.test(r.out)), run1.out + run2.out + run3.out);
   for (const x of res) console.log(x);
   const f = res.filter(x => x.startsWith('FAIL')).length; console.log(`RESULT voicelocal ${res.length - f} ${f}`); process.exit(f ? 1 : 0);
 })().catch(e => { console.log('FAIL crashed ' + e.stack); console.log('RESULT voicelocal 0 1'); process.exit(1); });
