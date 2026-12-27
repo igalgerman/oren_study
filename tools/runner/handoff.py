@@ -156,6 +156,8 @@ def _tail(path, max_bytes=TAIL_BYTES):
         try: o = json.loads(l)
         except ValueError: continue
         if isinstance(o, dict): out.append(o)
+    if Path(path).name.startswith("rollout-"):      # #6177: a Codex session file
+        import codex_role; out = [c for o in out if (c := codex_role.as_claude(o))]
     return out
 
 def _n(x): return x if isinstance(x, (int, float)) and not isinstance(x, bool) else 0
@@ -260,6 +262,7 @@ def find_transcript(role, sessions, root, cwd, now, known, classify, window_s=60
     """control_sessions.json entry first (when its file exists); else (#3431: also when the recorded session has no file) a session started by hand or not yet recorded:
     the newest .jsonl of the cwd folder changed in the last 10 min whose first prompt is the role's, never an earlier session of the role (its `history`). -> Path|None"""
     e = (sessions or {}).get(role) or {}
+    if e.get("harness") == "codex": return Path(e["transcript"]) if e.get("transcript") and Path(e["transcript"]).exists() else None      # #6177: never a Claude file of an earlier session
     skip = {*(e.get("history") or []), e.get("session")} - {None}      # #3431: an earlier session of the role is never "the real one" (a just-refreshed session has no file yet)
     if e.get("session"):
         rec = transcript_path(root, e.get("cwd") or cwd, e["session"])
@@ -541,13 +544,14 @@ def _tick(d):
         if not addr: mem.pop(role, None); continue
         tp = find_transcript(role, d["sessions"], d["root"], d["cwd"](role), now, d["known"], d["classify"])
         if tp and not tp.exists(): tp = None      # #3350: the recorded session has no file: the same as no transcript
+        moved = bool(d.get("moved")) and d["moved"](role)      # #6177: the owner's row (or the plan) says another tool now: the normal hand-off restarts it there
         fb = ""      # #3350: the fallback used when the context cannot be read ("" = the real reading)
         lastr0 = st.get(role) if isinstance(st.get(role), (int, float)) else None
         if not tp:
             if not mem.setdefault("_nolog", {}).get(role): mem["_nolog"][role] = 1; d["log"](f"handoff: no transcript found for {role}, using the time fallback")
             first = mem.setdefault("_blind", {}).setdefault(role, now)
             age_h = (now - (lastr0 if lastr0 is not None else first)) / 3600
-            if age_h < float(cfg.get("handoff_blind_h", 6)): ctx[role] = None; continue      # #3350: no transcript at all: after handoff_blind_h since the last refresh the session counts as over the limit
+            if age_h < float(cfg.get("handoff_blind_h", 6)) and not moved: ctx[role] = None; continue      # #3350: no transcript at all: after handoff_blind_h since the last refresh the session counts as over the limit
             tokens, fb = role_limit(cfg, role), "time since the last refresh"
         else: mem.get("_blind", {}).pop(role, None)
         if tp and d.get("adopt") and tp.stem != ((d["sessions"] or {}).get(role) or {}).get("session"):      # #1812: a hand-started/resumed session is recorded too (recover.record_session), so its tokens are attributed, not 'unknown'
@@ -568,6 +572,7 @@ def _tick(d):
         lastr = st.get(role) if isinstance(st.get(role), (int, float)) else None
         pending = (st.get("_req") or {}).get(role, 0) > (lastr or 0)      # #1087: usage alarm asked for it (older than the last refresh = stale)
         if pending and not (tokens is not None and tokens >= req_min): pending = False      # #1482: a usage alarm never refreshes a session smaller than this (a fresh session costs more than it saves); the request stays and counts once the context has grown
+        pending = pending or moved
         if role in hard_st and not (bool(tokens) and tokens >= hard_thr > 0): hard_st.pop(role); hard_dirty = True      # #1383: back under the hard size: the episode is over
         rthr = role_limit(cfg, role)      # #1758
         if not pending and (tokens is None or tokens < rthr):

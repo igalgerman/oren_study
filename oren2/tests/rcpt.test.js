@@ -20,12 +20,13 @@ function fakeD1() {
   const PREV = { d: day, min: 45 };
   kv.set(FAM, REAL); kv.set(TEST, JSON.stringify({ v: 4, smoke: true, t: now, setT: 1, time: { [day]: 600 }, set: { lim: { daily: 30, bed: 0, today: PREV } } }));
   let n = 0;
-  const call = async (name, prof = 'test') => { const h = { 'content-type': 'application/json', authorization: 'Bearer ' + TOK }; if (prof) h['x-test-profile'] = prof;
-    const r = await m.default.fetch(new Request('https://site.test/api/mcp', { method: 'POST', headers: h, body: JSON.stringify({ jsonrpc: '2.0', id: ++n, method: 'tools/call', params: { name, arguments: {} } }) }), env);
+  const call = async (name, prof = 'test', args = {}) => { const h = { 'content-type': 'application/json', authorization: 'Bearer ' + TOK }; if (prof) h['x-test-profile'] = prof;
+    const r = await m.default.fetch(new Request('https://site.test/api/mcp', { method: 'POST', headers: h, body: JSON.stringify({ jsonrpc: '2.0', id: ++n, method: 'tools/call', params: { name, arguments: args } }) }), env);
     const j = await r.json(); const t = j.result.content[0].text; return { err: !!j.result.isError, text: t, j: (() => { try { return JSON.parse(t); } catch (e) { return {}; } })() }; };
   const D = env.DB.db; D.exec('CREATE TABLE IF NOT EXISTS famsave(id TEXT PRIMARY KEY, data TEXT, updated INTEGER)');
-  const get = id => { const r = D.prepare('SELECT data FROM famsave WHERE id=?').get(id); return r ? r.data : kv.get(id); };
-  const put = (id, v) => D.prepare('INSERT INTO famsave(id,data,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').run(id, v, Date.now());
+  const T = id => id === FAM ? 'famsave' : 'saves';   // #6143 the TEST save lives in saves, like the TEST page's
+  const get = id => { let r = null; try { r = D.prepare('SELECT data FROM ' + T(id) + ' WHERE id=?').get(id); } catch (e) {} return r ? r.data : kv.get(id); };
+  const put = (id, v) => D.prepare('INSERT INTO ' + T(id) + '(id,data,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').run(id, v, Date.now());
   const save = () => JSON.parse(get(TEST));
   // the device code as shipped in core.html (the block between the markers)
   const src = fs.readFileSync(path.join(L.ROOT, 'core.html'), 'utf8'); const a = src.indexOf('/*PA_RCPT*/'), b = src.indexOf('/*/PA_RCPT*/');
@@ -64,7 +65,7 @@ function fakeD1() {
   ok('test profile with no test save: error, never falls back to the real save', none.err && get(FAM) === REAL, none.text);
   for (const t of ['get_day_summary', 'get_play_log']) { const x = await call(t); ok(t + ' refused on the test profile', x.err && /test profile/.test(x.text)); }
   // #2799 the TEST profile is the Dot's TEST-only entry: pause_today / resume_today ONLY, no code, revocable, every call audited, family save never touched
-  { kv.set(TEST, JSON.stringify({ v: 4, smoke: true, t: now, setT: 1, time: { [day]: 600 }, set: { lim: { daily: 30, bed: 0, today: PREV } } })); D.prepare('DELETE FROM famsave WHERE id=?').run(TEST); put(FAM, REAL);
+  { kv.set(TEST, JSON.stringify({ v: 4, smoke: true, t: now, setT: 1, time: { [day]: 600 }, set: { lim: { daily: 30, bed: 0, today: PREV } } })); D.prepare('DELETE FROM saves WHERE id=?').run(TEST); put(FAM, REAL);
     const raw = async (body, prof) => { const h = { 'content-type': 'application/json', authorization: 'Bearer ' + TOK }; if (prof !== undefined) h['x-test-profile'] = prof;
       const r = await m.default.fetch(new Request('https://site.test/api/mcp', { method: 'POST', headers: h, body: JSON.stringify(body) }), env); return { st: r.status, j: await r.json() }; };
     const audit = () => { try { return D.prepare('SELECT route, ok FROM dot_audit ORDER BY id').all().filter(x => /^test:/.test(x.route)); } catch (e) { return []; } };
@@ -96,7 +97,7 @@ function fakeD1() {
 
   // ===== #2806 the general Dot route on the TEST profile: every reversible catalog action with NO code, device receipts, exact undo; words to the child only after a yes =====
   { const SAVE0 = () => JSON.stringify({ v: 4, smoke: true, t: now, setT: 1, time: { [day]: 600 }, set: { lim: { daily: 30, bed: 0, today: PREV } } });
-    const reset = () => { kv.set(TEST, SAVE0()); D.prepare('DELETE FROM famsave WHERE id=?').run(TEST); try { D.prepare('DELETE FROM saves WHERE id=?').run(TEST); } catch (e) {} put(FAM, REAL); delete env.MCP_TEST_OFF; };
+    const reset = () => { kv.set(TEST, SAVE0()); try { D.prepare('DELETE FROM saves WHERE id=?').run(TEST); } catch (e) {} put(FAM, REAL); delete env.MCP_TEST_OFF; };
     const callA = async (name, args, prof = 'test') => { const h = { 'content-type': 'application/json', authorization: 'Bearer ' + TOK }; if (prof) h['x-test-profile'] = prof;
       const r = await m.default.fetch(new Request('https://site.test/api/mcp', { method: 'POST', headers: h, body: JSON.stringify({ jsonrpc: '2.0', id: ++n, method: 'tools/call', params: { name, arguments: args || {} } }) }), env);
       const j = await r.json(); const t = j.result.content[0].text; return { err: !!j.result.isError, text: t, j: (() => { try { return JSON.parse(t); } catch (e) { return {}; } })() }; };
@@ -104,8 +105,8 @@ function fakeD1() {
     // the device pass: stamp receipts the way the kid's device does (core.html paRcpt), with the commands it took (pcA), whose effect it saw (pcE), that did nothing (pcN) or that it undid (pcU)
     const dev = (t, pcA, pcU, pcE, pcN) => { const S = save(); paRcpt(S.set, day, t, pcA || {}, pcU || {}, pcE || {}, pcN || {}); putAll(S); };
     const rc = id => save().set.rcpt[id];
-    // the device's upload: the worker reads the `saves` copy until the family has ever synced, so every store gets the stamped save
-    const putAll = S => { const j = JSON.stringify(S); put(TEST, j); kv.set(TEST, j); D.prepare('INSERT INTO saves(id,data,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').run(TEST, j, Date.now()); };
+    // the device's upload
+    const putAll = S => put(TEST, JSON.stringify(S));
     reset();
     // family route: the four test-only tools do not exist there (not listed, refused), send_message there keeps sending without a yes (unchanged)
     const fl = await (async () => { const r = await m.default.fetch(new Request('https://site.test/api/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + TOK }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }), env); return (await r.json()).result.tools.map(x => x.name); })();
@@ -187,5 +188,21 @@ function fakeD1() {
     ok('audit rows hold only the route and ok (no params, no text)', audit().every(x => Object.keys(x).sort().join() === 'ok,route'));
     ok('through all of #2806 the family save was never changed', get(FAM) === REAL);
   }
+  // ===== #6143 the TEST page (GET / PUT /api/save/<TEST>) and the connector use the SAME save: before the family switch was ever on, with it on, and with it off again =====
+  { const page = async (method, body) => { const x = await m.default.fetch(new Request('https://site.test/api/save/' + TEST, { method, headers: { 'content-type': 'application/json', origin: 'https://site.test' }, body }), env); return { st: x.status, s: await x.json() }; };
+    const sw = (k, v) => D.prepare('INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v').run(k, v);
+    const fresh = { v: 4, smoke: true, t: now, setT: 1, time: { [day]: 600 }, set: { lim: { daily: 30, bed: 0, today: PREV } } };
+    const famRow = () => JSON.stringify(D.prepare('SELECT data FROM famsave WHERE id=?').get(FAM)); const fam0 = famRow();
+    await page('PUT', JSON.stringify(fresh));
+    for (const [when, set] of [['switch never on', () => {}], ['switch on', () => { sw('fam_enforce', '1'); sw('fam_enforce_at', String(now)); }], ['switch off again', () => sw('fam_enforce', '0')]]) {
+      set();
+      const p6 = await call('pause_today'), g6 = await page('GET'), r6 = ((g6.s.set || {}).rcpt || {})[p6.j.id];
+      ok('#6143 ' + when + ': a pause on the TEST profile reaches the TEST page', !p6.err && g6.st === 200 && !!r6 && r6.s === 'sent' && g6.s.set.lim.today.min === 10, p6.text + ' ' + JSON.stringify(g6.s.set));
+      if (!r6) continue;
+      paRcpt(g6.s.set, day, Date.now()); const u6 = await page('PUT', JSON.stringify(g6.s));
+      // the connector's own view: undo is refused as 'not applied yet' until it sees the receipt the page uploaded
+      const z6 = await call('undo_action', 'test', { id: p6.j.id }), h6 = await page('GET');
+      ok('#6143 ' + when + ": the page's receipt reaches the connector (its undo is accepted) and the undo reaches the page", u6.st === 200 && !z6.err && JSON.stringify(h6.s.set.lim.today) === JSON.stringify(PREV), z6.text); }
+    ok('#6143 the family save is untouched by all of it', famRow() === fam0); }
   L.finish('rcpt', res);   // prints the RESULT line run.sh needs (without it the suite counts as failed)
 })().catch(e => { console.log(res.join('\n')); console.log('FAIL crashed — ' + e.stack); console.log('RESULT rcpt 0 1'); process.exitCode = 1; });
