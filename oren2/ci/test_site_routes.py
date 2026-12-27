@@ -8,6 +8,29 @@ import json, os, pathlib, re, shutil, subprocess, sys, tempfile
 G = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(G / "ci"))
 import deploy_ci
+# #5772 / #6334 every workflow job that runs a voice tool makes the key in an earlier step. pregen.js --collect alone calls no voice route.
+NEEDS_KEY = re.compile(r"\bnode\b[^\n]*?\b(?:pregen|voicecheck)\.js\b(?! +--collect\b)|\bdeploy_ci\.py +voicemove\b")
+def keyless(yml):
+    """(job, line) of every step that runs a voice tool with no voice-key step (node ...voicekey.js with the token) before it in its job"""
+    bad, parts = [], re.split(r"(?m)^  ([\w-]+):[ \t]*(?:#.*)?$", yml.split("\njobs:", 1)[-1])
+    for job, body in zip(parts[1::2], parts[2::2]):
+        made = False
+        for step in re.split(r"(?m)^      - ", re.sub(r"(?m)(^|[ \t])#.*", "", body)):
+            hit = NEEDS_KEY.search(step)
+            if hit and not made: bad.append((job, hit.group(0)))
+            made = made or bool(re.search(r"\bnode\b[^\n]*\bvoicekey\.js\b", step) and "secrets.CLOUDFLARE_API_TOKEN" in step)
+    return bad
+key = "      - env:\n          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}\n        run: node oren2/cf/tools/voicekey.js\n"
+for tool in ("node oren2/cf/tools/voicecheck.js --local --measure", "node oren2/cf/tools/pregen.js", "python3 oren2/ci/deploy_ci.py voicemove https://x"):
+    step = "      - run: " + tool + "\n"
+    assert keyless("on:\njobs:\n  a:\n    steps:\n" + step + key), tool                        # no key, or only after the tool
+    assert keyless("on:\njobs:\n  a:\n    steps:\n" + key + "  b:\n    steps:\n" + step), tool   # a key of another job does not count
+    assert not keyless("on:\njobs:\n  a:\n    steps:\n" + key + step), tool
+assert not keyless("on:\njobs:\n  a:\n    steps:\n      - run: node oren2/cf/tools/pregen.js --collect   # then node voicecheck.js\n")
+# a new tool that reads VOICE_KEY has to be added to NEEDS_KEY
+assert {p.name for p in (G / "cf" / "tools").glob("*.js") if "process.env.VOICE_KEY" in p.read_text(encoding="utf-8")} == {"pregen.js", "voicecheck.js"}
+for wf in sorted((G.parent / ".github" / "workflows").glob("*.yml")):
+    assert not keyless(wf.read_text(encoding="utf-8")), (wf.name, "a voice tool runs with no voice key step before it", keyless(wf.read_text(encoding="utf-8")))
 if not shutil.which("node"):
     print("skip: no node"); sys.exit(0)
 src = (G / "cf" / "tools" / "make_worker.py").read_text(encoding="utf-8")
@@ -17,11 +40,6 @@ allowed = re.search(r"const GM_OK=new Set\(\[([^\]]*)\]\)", src).group(1)
 missing = set(re.findall(r"'([^']+)'", models)) - set(re.findall(r"'([^']+)'", allowed)); assert not missing, missing
 routes = sorted(set(re.findall(r"'(/api/tts(?:/[a-z0-9/]+)?)'", src.split("async function ttsRoute", 1)[1])))
 assert len(routes) >= 15, routes
-wf = (G.parent / ".github" / "workflows" / "deploy.yml")
-if wf.is_file():
-    y = wf.read_text(encoding="utf-8")
-    for job, tool in (("\n  pregen:", "pregen.js"), ("\n  voicecheck:", "voicecheck.js")):
-        part = y.split(job, 1)[1]; assert 0 < part.index("cf/tools/voicekey.js") < part.index("cf/tools/" + tool), (job, "the key is made before the tool runs")
 JS = r"""
 import fs from 'node:fs'; import path from 'node:path'; import { DatabaseSync } from 'node:sqlite'; import { createRequire } from 'node:module';
 const [, , WORKER, ROOT, ROUTES, CLOSED] = process.argv; const m = (await import('file://' + WORKER)).default;
