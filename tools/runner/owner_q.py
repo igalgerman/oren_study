@@ -1101,7 +1101,7 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
         _log(f"post pending {key} ({window}): {R.redact(reason)}")
     s = _state(); pend = [p for p in s.get("pending", []) if (p["window"], p["question"]) != (window, question)]
     if r is None: pend.append({"window": window, "question": question, "tail": tail[-1500:], "gates": list(gates), "he": he,
-                               "tries": (old or {}).get("tries", 0) + 1, "alarmed": (old or {}).get("alarmed", False)})
+                               "tries": (old or {}).get("tries", 0) + 1, "alarmed": (old or {}).get("alarmed", False), "tried": (old or {}).get("tried", 0)})
     elif _round_on() and not is_test_window(window):      # #4597: marked forwarded ONLY after _post worked
         try: import owner_auto; owner_auto.mark_forwarded(key, now, AUTO_HOME)
         except Exception as e: _log(f"mark_forwarded failed: {type(e).__name__}: {e}")
@@ -1195,14 +1195,22 @@ def _release_held(now):
                 if p.get("held_until_round") and key_of(p["window"], p["question"]) in out: p.pop("held_until_round", None)
             _save(s)
 
+def _note_tried(p):
+    """#6317: remember when this queued question last had its turn; the queue starts with the one that waited longest."""
+    s = _state()
+    for q in s.get("pending", []):
+        if (q["window"], q["question"]) == (p["window"], p["question"]): q["tried"] = time.time()
+    _save(s)
+
 def _flush_one(gh=None, now=None):
     import merge_ok as MO
     with ghcache.quick(QUICK_S):                              # #2633: ONE budget for all queued questions (post() nests quick(), the smaller deadline wins)
-        # #5993: give worker questions first use of the shared budget.
-        pending = sorted(_state().get("pending", []), key=lambda p: MO.is_merge_ok(p["question"]))
+        # #5993: give worker questions first use of the shared budget. #6317: then the one tried longest ago (a new one first), so a slow card uses up one pass, never every pass.
+        pending = sorted(_state().get("pending", []), key=lambda p: (MO.is_merge_ok(p["question"]), p.get("tried", 0)))
         for p in pending:
             if not ghcache.quick_left(): break
             if p.get("held_until_round"): continue            # #4597: waits for the round
+            _note_tried(p)
             ref = issue_ref(p["window"])
             if ref and _issue_closed(ref[1:], gh): drop_pending(key_of(p["window"], p["question"]), f"issue {ref} is closed"); continue
             why = MO.pending_stale(p["question"])            # #1389: recheck the PR state and head before posting
