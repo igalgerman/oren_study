@@ -40,6 +40,7 @@ SCENARIOS += ("backup_dies",)      # #6017
 SCENARIOS += ("dead_launches",)      # #3574
 SCENARIOS += ("tester_held",)      # #6245
 SCENARIOS += ("review_verdict",)      # #6256
+SCENARIOS += ("stays_list",)      # #5931
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -66,6 +67,7 @@ time.sleep = lambda s: None
 
 class NoProcess:
     def __init__(self, cmd, *a, **k): raise FileNotFoundError("no processes in tests")
+REAL_PROCESSES = subprocess.run, subprocess.Popen      # for a scenario on a real git repo (stays_list)
 subprocess.run = lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, 1, "", "no processes in tests")
 subprocess.Popen = NoProcess
 
@@ -1276,6 +1278,20 @@ def dead_launches():
     assert dead and all(f"started #{n} holds no lane: ended (WAITING: cloud start refused" in log for n in dead), log
     assert json.loads((R.RUNS / "pass.json").read_text(encoding="utf-8"))["free"] >= len(dead), "a lane whose run ended is free"
     R.start_chosen = real; minutes(5); working("the free lanes are filled")
+
+def stays_list():
+    """#5931 (25-27 Dec): PRs that each added a state file edited the same long line of STAYS in tools/move/test_switch.py, so the merge step ended in CONFLICTS.
+    Two such branches on real git, through the merge step's own main merge: both names are kept and no model is asked."""
+    import test_list_files as L, mechsync
+    subprocess.run, subprocess.Popen = REAL_PROCESSES
+    path = "tools/move/test_switch.py"
+    adds = lambda name: lambda repo: L.add(repo, path, name)
+    work = L.branches(adds("~a.json"), adds("~b.json"), extra=(path,))
+    rc, out, new = mechsync.sync(L.run, work, "origin", "main", "lane/1")
+    assert rc == 0 and new, (rc, out)
+    text = (work / path).read_text(encoding="utf-8")
+    assert '"~a.json": CACHE,' in text and '"~b.json": CACHE,' in text, "both new names are kept"
+    L.check_sorted(path, text)
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")
