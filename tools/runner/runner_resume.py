@@ -40,14 +40,12 @@ def fix_resume(red0, info, pr=0):
     if (R.parse_verdict(red0)[0] == "fix" and R.has_points(red0)) or R.tester.parse_result((red0 or "").splitlines()[0] if red0 else "")[0] == "fail": return "fix", red0, ""
     return "review", "", ""
 
-def _head_carries(body, created, new):
-    """True when head `new` is the head the VERDICT / TEST comment (`body`, made at `created`) judged plus merges of main only, by the test the review and the owner's
-    yes are carried by (mechsync.pr_diff_unchanged). The judged head comes from git (the cached PR list has no commit ids): the newest commit of the branch's
-    own line that the comment belongs to (_on_head). Reads in the PR's checkout (mech_root; a shallow one, as in merge.yml, is completed first).
-    Anything unreadable = False (a new review / test). Never raises.
+def _ask(body, created, new, test):
+    """test(git, judged head, new, main) -> bool, asked for the head the VERDICT / TEST comment (`body`, made at `created`) judged. The judged head comes from git (the
+    cached PR list has no commit ids): the newest commit of the branch's own line that the comment belongs to (_on_head). Reads in the PR's checkout (mech_root; a
+    shallow one, as in merge.yml, is completed first). No older head or anything unreadable = False (a new review / test). Never raises.
     #5284: main is fetched at most once per MAIN_FRESH_S and a commit that is here is never fetched again. An older main can only say False, never a
     wrong True; the merge step fetches main itself."""
-    if (new, created) in _CARRIED: return True
     try:
         R = _R()
         root, err = R.mech_root()
@@ -62,8 +60,14 @@ def _head_carries(body, created, new):
         rc, out = git(["log", "--first-parent", "--format=%H %ct", new, f"^{main}"])
         rows = [] if rc else [r.split() for r in out.split("\n") if r.strip()]
         old = next((h for h, t in rows if R._on_head(body, created, datetime.fromtimestamp(int(t), timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), h)), "")
-        same = bool(old) and old != new and R.mechsync.pr_diff_unchanged(git, old, new, main)
+        return bool(old) and old != new and bool(test(git, old, new, main))
     except Exception: return False
+
+def _head_carries(body, created, new):
+    """True when head `new` is the head the comment judged plus merges of main only, by the test the review and the owner's yes are carried by
+    (mechsync.pr_diff_unchanged)."""
+    if (new, created) in _CARRIED: return True
+    same = _ask(body, created, new, _R().mechsync.pr_diff_unchanged)
     if same: _CARRIED.add((new, created))
     return same
 
@@ -80,14 +84,18 @@ def carried_test(pj):
     return ""
 
 def carried_verdict(pj):
-    """(VERDICT line, comment body) of the review PASS / PASS-NOTES of an older head that the current head keeps (only main was merged since), else ('', '').
-    Only the NEWEST trusted VERDICT counts: a later FIX or PURPLE is never skipped. A pre-check bounce is no review (precheck.is_bounce) and is passed over."""
-    R = _R()
+    """(VERDICT line, comment body) of the review PASS / PASS-NOTES of an older head that the current head keeps (only main was merged since, or #5719 only the runner's
+    scripts changed it), else ('', ''). Only the NEWEST trusted VERDICT counts: a later FIX or PURPLE is never skipped, except a FIX whose points a script did
+    completely (script_heads.fix_done). A pre-check bounce is no review (precheck.is_bounce) and is passed over."""
+    R = _R(); SH = __import__("script_heads")
+    keeps = lambda git, old, new, main: SH.keeps(git, pj.get("number") or 0, old, new, main, R.RUNS)
+    fixed = lambda git, old, new, main: SH.fix_done(git, old, new, main, R.RUNS)
     for c in reversed(R.trust.only(pj.get("comments") or [])):
         line, body = R.remote.verdict_from([c.get("body", "")])
         if not line or R.precheck.is_bounce(line): continue
-        new = pj.get("headRefOid", "")
-        ok = R.parse_verdict(line)[0] in ("pass", "notes") and bool(new) and _head_carries(body, c.get("createdAt", ""), new)
+        new, kind = pj.get("headRefOid", ""), R.parse_verdict(line)[0]
+        if kind == "fix" and new and _ask(body, c.get("createdAt", ""), new, fixed): continue
+        ok = kind in ("pass", "notes") and bool(new) and (_head_carries(body, c.get("createdAt", ""), new) or _ask(body, c.get("createdAt", ""), new, keeps))
         return (line, body) if ok else ("", "")
     return "", ""
 
