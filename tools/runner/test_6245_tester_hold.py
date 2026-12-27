@@ -4,7 +4,7 @@ import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-t
 import calendar, json, sys, time
 from pathlib import Path
 sys.argv.append("--dry-run")
-import runner as R, tester as T, codex_auto as A, codex_task as CT
+import runner as R, tester as T, codex_auto as A, codex_task as CT, hygiene_flags as HF
 
 START = calendar.timegm((2026, 12, 27, 0, 0, 0))      # 27 Dec 02:00 in Israel (UTC+2)
 CLOUD, LOCAL = "https://pr-5.oren-game.pages.dev", "http://localhost:8788"      # before / after PR 6173
@@ -37,7 +37,9 @@ def step(): return T.gate("TEST: T2\nVERDICT: PASS", lambda lv: R.remote_tester(
 def held():
     try: return step() and None
     except R.TesterHeld as e: return e
+acts = []; HF.acted = lambda name, key=None, **k: acts.append((name, key))
 err = held()
+assert acts == [("tester-hold", 5)], ("the monthly rule trial counts the hold (#5907)", acts)
 assert err and not isinstance(err, R.Blocked) and started == [], (err, started)
 got = R.tester_wait(7, "pack", err, None)
 assert got.startswith("WAITING:"), got
@@ -48,6 +50,9 @@ assert src.index("    except TesterHeld as e") < src.index("    except Exception
 # 3. one line on the PR, once: not again on a second hold of the same PR
 assert len(posts) == 1 and posts[0][0] == "5" and "6173" in posts[0][1] and "\n" not in posts[0][1] and not T.RESULT.search(posts[0][1]), posts
 R.tester_wait(7, "pack", held(), None); assert len(posts) == 1, posts
+import d1_meter_tick as M; real = M.cf_tests_resume_at; M.cf_tests_resume_at = lambda **k: START + 9e6
+acts.clear(); assert "#6247" in str(held()) and acts == [], ("the 80 percent stop is not this rule's act", acts)
+M.cf_tests_resume_at = real
 
 # 4. while held: no run and no lane slot, also when GitHub cannot be read
 INFO = {"pr": 5, "sha": H1, "mergeable": "MERGEABLE", "verdict": "VERDICT: PASS", "test": ""}
