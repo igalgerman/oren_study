@@ -57,8 +57,8 @@ function run(back){const LN=window.LEARN;let lv=1;
     setVal(0);say.textContent=first?INTRO:sayT(t)+' '+sayF(f);T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;helpBtn();
     O.sayNow=(first?INTRO+SEP:'')+sayT(t)+SEP+sayF(f)+SEP+ASK+SEP+HOW;};
   const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>HC,narrow:()=>HN,answer:()=>{if(!lock){/* #3157 the help answer is a miss, like a wrong check; #3180 hp:1 = not a wrong attempt for the topic rank */if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0,hp:1}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}setVal(cur().e);}return `<b class="hq-a">${cur().e}</b>`;}});}};
-  const finish=()=>{if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();say.textContent=DONE;O.say(T.spk(DONE));
-    setTimeout(()=>{if(!wrap.isConnected)return;T.finishAct(ID,err,N,gems,back,()=>run(back),TITLE);},O.D(1500));};
+  const finish=result=>{say.textContent=DONE;O.say(T.spk(DONE));
+    T.stay(wrap,result,O.D(1500));};
   q('.pzminus').onclick=()=>{if(!lock)setVal(val-1);};q('.pzplus').onclick=()=>{if(!lock)setVal(val+1);};
   chk.onclick=()=>{if(lock||!wrap.isConnected)return;const {f,e}=cur();
     if(val!==e){if(!missed){missed=true;err++;if(LN&&LN.record)try{(O.evAns&&O.evAns(0,{m:ID,lv,tr:0}),LN.record(SK,false,true,Date.now()-t0));}catch(x){}}
@@ -71,7 +71,9 @@ function run(back){const LN=window.LEARN;let lv=1;
     for(let k=0;k<f;k++){party.insertAdjacentHTML('beforeend',`<span class="pzguest">${faceSVG(joined+k).replace('class="pzface"','class="pzface happy"')}</span>`);}
     joined+=f;
     say.textContent=OK;O.say(T.spk(OK));
-    setTimeout(()=>{if(!wrap.isConnected)return;i++;if(i>=N)finish();else show(false);},O.D(2400));};
+    let result;
+    if(i===N-1){if(LN&&LN.done)try{LN.done(SK);}catch(e){}O.persist();result=T.settleCard(ID,err,N,gems,back,()=>run(back),TITLE);}
+    T.stay(wrap,()=>{i++;if(result)finish(result);else show(false);},O.D(2400));};
   show(true);}
 const act={id:ID,name:'מְסִבַּת פִּיצָה',icon:()=>'<span style="font-size:34px">🍕</span>',run};
 const addAct=(bid,a)=>{const b=T.BUILD.find(x=>x.id===bid);if(!b||T.ACT[a.id])return;a.b=b;b.acts.push(a);T.ACT[a.id]=a;};

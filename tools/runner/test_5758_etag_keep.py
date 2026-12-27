@@ -26,7 +26,7 @@ os.utime(G.ETAGS / "pruned", (T - 61, T - 61)); read(7)
 assert len(list(G.ETAGS.glob("*.json"))) == 3 and f(7).exists()
 # the purge of stored error answers opens only files small enough to be one
 import json
-err = json.dumps({"etag": '"x"', "out": "API rate limit exceeded " + "\x01" * 1900, "ts": T})
+err = json.dumps({"etag": '"x"', "out": ("API rate limit exceeded " + chr(0x1F600) * 2000)[:2000], "ts": T})      # one emoji = 12 bytes as JSON
 assert len(err) < G.ETAG_ERR_MAX, "the longest error answer is still opened"
 f(8).write_text(err, encoding="utf-8"); f(9).write_text(json.dumps({"etag": '"x"', "out": "x" * G.ETAG_ERR_MAX, "ts": T}), encoding="utf-8")
 assert G.purge_rate_limited() == 1 and not f(8).exists() and f(9).exists()

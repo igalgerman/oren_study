@@ -52,6 +52,16 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('the first meeting is once: not repeated on the next home', !again.a && again.met === 1);
   const sync = await p.evaluate(() => { const o = window.OREN; const keep = o.save.trio; o.save.trio = {}; o.mergeIn({ trio: { met: 1, n: 3 } }); const r = o.save.trio.met === 1; o.save.trio = keep; return r; });
   ok('the flag syncs: a save from another device with it set stops the meeting here', sync);
+  // --- #6047 the home hint bubble never shows while the friends visit scene is open ---
+  { await p.evaluate(() => { const R = window.TRIO, O = window.OREN; if (R.active()) R.skip(); window.__keepTrio = O.save.trio; window.__keepCoach = window.TAL.S().coach; O.save.trio = {}; window.TAL.S().coach = { tour: 1 }; window.__trioAuto = 60000;
+      window.__both = 0; window.__sawTrio = 0; window.__bw = setInterval(() => { const t = !!document.querySelector('.trio'); if (t) window.__sawTrio++; if (t && document.querySelector('.coach')) window.__both++; }, 10); O.showMap(); });
+    await p.waitForSelector('.trio', { timeout: 5000 }).catch(() => {}); await sleep(600);
+    const A = await p.evaluate(() => { const T = window.TAL, b = document.querySelector('#sHome .bigbtn.huge'); const open = !!document.querySelector('.trio'); T.coach(b, 'רֶמֶז', 'c6047', 1);
+      return { open, btn: !!b, saw: window.__sawTrio, both: window.__both, now: !!document.querySelector('.coach'), used: T.S().coach.c6047 | 0, home: T.S().coach.home | 0 }; });
+    ok('#6047 the visit opens on home with the hint due: no hint bubble over the scene, and a hint asked for during it is not shown and not used up', A.open && A.btn && A.saw > 0 && !A.both && !A.now && !A.used && !A.home, JSON.stringify(A));
+    const B = await p.evaluate(async () => { const T = window.TAL; window.TRIO.skip(); window.OREN.showMap(); for (let i = 0; i < 40 && !document.querySelector('.coach'); i++) await new Promise(r => setTimeout(r, 50)); clearInterval(window.__bw);
+      const r = { trio: !!document.querySelector('.trio'), hint: !!document.querySelector('.coach'), home: T.S().coach.home | 0 }; window.OREN.save.trio = window.__keepTrio; T.S().coach = window.__keepCoach; delete window.__trioAuto; window.OREN.showMap(); return r; });
+    ok('#6047 after the visit the next home shows the hint', !B.trio && B.hint && B.home === 1, JSON.stringify(B)); }
   // --- #2707 polish: sound button, replay, layout, pacing on the end of speech, finite pulse, one day source ---
   const P = await p.evaluate(async () => { const R = window.TRIO, t = R.state(); R._setDue(0); t.used = R.SCENES.filter(s => s.id !== 'tower').map(s => s.id); window.__trioAuto = 60000; R.visit(() => {});
     for (let i = 0; i < 60 && !(document.querySelector('.trio .tbub') && !document.querySelector('.trio .tbub').hidden); i++) await new Promise(r => setTimeout(r, 100)); const ov = document.querySelector('.trio'), q = s => ov.querySelector(s);

@@ -1,7 +1,7 @@
 """#4343 one place for the switches of the task-hygiene parts (Build 1). No model, no owner config file.
-state(name) -> a string from env HYGIENE_<NAME> (upper case, - as _), else .runs/hygiene_flags.json, else the default of FLAGS.
+state(name) -> a string from env HYGIENE_<NAME> (upper case, - as _), else .runs/hygiene_flags.json (a value by name, then a running rule trial, rule_trial.py), else the default of FLAGS.
 on(name) is True unless the state is "off"; log_only(name) is True when the state is "log". A fix flag set to "off" restores today's behaviour."""
-import json, os, sys
+import json, os, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import rundir
@@ -30,6 +30,7 @@ FLAGS = {   # name -> default state
     "prestart-rules": "log",      # #4485 stage 2: the light check, rule 30 and the card refresh at a pick: off | log | on (log: only the would-be goes to .runs/prestart_rules_log.jsonl)
     "unblock-priority": "on",     # #5068 (i) (owner, 21 Dec): a task that blocks others is ordered by the most urgent task it blocks (unblock_priority.py; computed, no label is changed): on | off
     "split-blocked": "off",       # #5068 (g): the groomer splits a blocked task whose files differ from the blocker's (split_blocked.py; proposals take the groomer's two keys): off | on (lands off; the groomer's own mode still decides shadow or apply)
+    "tester-hold": "on",          # #6245: no tester session on a Cloudflare preview from 27 Dec 2026 02:00 (tester.hold); ends by itself with PR 6173: on | off (off = testers start as before)
     "guess-files": "log",         # #5068 (g4): the groomer adds ONE `Files (groomer-guessed): a, b` line to a blocked task or a blocker that names no file (guess_files.py; the script first, the proposer for the rest; two keys, undo): off | log | on (log: the would-be lines go to .runs/guess_files_would.json, nothing is written on GitHub)
     "board-rules": "off",         # #4486 Build 3b: the board upkeep rules 9, 20, 27, 28, 32, 33, 34 (board_rules.py; their proposals take the groomer's two keys): off | log | on (lands off; the groomer's own mode still decides shadow or apply)
 }
@@ -37,14 +38,30 @@ FLAGS = {   # name -> default state
 def _runs():
     return rundir.runs()
 
-def state(name, path=None):
+ACTS = "rule_acts.jsonl"     # #5907: one line each time a rule that leaves no other trace acted (rule_trial.py counts them)
+
+def acted(name, now=None, runs=None, key=None):
+    """Never raises. A test (OREN_TEST) that names no folder writes nothing. `key` = the case (a task, a day): a rule asked again and again about one case counts once."""
+    try:
+        if runs is None and os.environ.get("OREN_TEST"): return
+        p = Path(runs or _runs()) / ACTS; p.parent.mkdir(parents=True, exist_ok=True)
+        row = {"rule": name, **({} if key is None else {"key": str(key)})}
+        tail = json.dumps(row)[1:]
+        if key is not None and p.exists() and tail in p.read_text(encoding="utf-8"): return
+        with open(p, "a", encoding="utf-8") as f: f.write(json.dumps({"ts": time.time() if now is None else now, **row}) + "\n")
+    except Exception: pass
+
+def state(name, path=None, now=None):
+    """#5907: a running rule trial (`_trial` {rule, until} in the file, rule_trial.py) reads "off" until it expires; a value set by name wins."""
     if name not in FLAGS: raise KeyError(f"unknown hygiene flag {name!r}")
     v = os.environ.get("HYGIENE_" + name.upper().replace("-", "_"))
     if v: return v.strip().lower()
     try:
         d = json.loads((Path(path) if path else _runs() / "hygiene_flags.json").read_text(encoding="utf-8"))
         if isinstance(d, dict) and isinstance(d.get(name), str): return d[name].strip().lower()
-    except (OSError, ValueError): pass
+        t = d.get("_trial") if isinstance(d, dict) else None
+        if isinstance(t, dict) and t.get("rule") == name and (time.time() if now is None else now) < float(t.get("until") or 0): return "off"
+    except (OSError, ValueError, TypeError): pass
     return FLAGS[name]
 
 def on(name, path=None): return state(name, path) != "off"

@@ -97,6 +97,6 @@ print("ok #840 other conflict -> resolver")
 # the runner uses it: before the review, before the merge, with a log line + one PR comment
 src, gate = ((Path(__file__).parent / f).read_text(encoding="utf-8") for f in ("runner.py", "merge.py"))      # #5713: the merge gate is in merge.py
 assert "mech_update(" in gate.split("def _ci_integrate", 1)[1]
-assert src.index("mech_update(pr, _br or branch_of(n), log)") < src.index('return remote_review(n, pr, rred')
+assert src.index("mech_update(pr, _br or branch_of(n), log)") < src.index('cloud_review(n, pr, rred')
 assert "Runner: merged main + rebuilt" in gate and "[runner] #840" in gate
 print("ok #840 wired before review and merge")

@@ -31,13 +31,13 @@ def owner_allow(pr, head, d, body):
     if st != "open" and not by_approver and (rj := R.approver_head_rejected_why(pr, head, R.pr_issues(body))): return False, False, rj      # #4871: name the rejecting head; #4870: also on the #1910 path (only the owner's own yes beats an approver REJECT)
     return allow, by_approver, ""
 
-def head_gate(pr, head, body, check_body, by_approver, plain):
+def head_gate(pr, head, body, check_body, by_approver, plain, no_log=False):
     """#636/#4523/#5429: the owner gate of the issues of `check_body` for head `head` -> None (open / not gated) or (n, 'closed'|'error').
-    `body` = the PR body (the standing approval covers the whole PR)."""
+    `body` = the PR body (the standing approval covers the whole PR). #5314: no_log=True (the disarm sweep without a review log) reads the plain gate."""
     import owner_q as OQ
     R = _R()
     if by_approver: bad = R.gate_status(check_body, R.GATE_APPROVED, pr, head)      # #3520: an approver-approved head ignores an unanswered merge-OK card of an older head
-    else: bad = R.gate_status(check_body, OQ.plain_gate(pr, head, R.GATE) if plain else R.GATE)
+    else: bad = R.gate_status(check_body, OQ.plain_gate(pr, head, R.GATE) if plain and not no_log else R.GATE)
     if bad and bad[1] == "closed" and R.STANDING(pr, head, R.pr_issues(body)) == "open": return None   # #4523: the owner's standing chat approval (merge_ok.standing_state, the same _standing as gate_state); a 'no' / 'not now' on any gated question, an unnamed issue, another unanswered gated question or an unreadable record keeps it CLOSED
     return bad
 

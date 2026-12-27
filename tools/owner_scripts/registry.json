@@ -445,7 +445,8 @@
    "kind": "owner-only",
    "reason": "secret",
    "added": "2026-12-13T00:30:00Z",
-   "retired": "#3503: the owner said to skip this key (13 Dec); the console card is dropped"
+   "retired": "#3503: the owner said to skip this key (13 Dec); the console card is dropped",
+   "note": "a new key is made by an agent with tools/console_key.py CONSOLE_SUBSCRIBE_KEY (#5728), not with this script"
   },
   {
    "id": "3586",
@@ -525,7 +526,7 @@
    "reason": "secret",
    "secret": true,
    "added": "2026-12-13T17:30:00Z",
-   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script)"
+   "note": "done: found finished by the executor check of 14 Dec (#4108); its own --check can be run on the owner's PC to confirm (--ready does not re-check a done script); a new key is made by an agent with tools/console_key.py CONSOLE_WATCH_KEY (#5728), not with this script"
   },
   {
    "id": "3972",
@@ -673,6 +674,15 @@
    "note": "standing tool for a server move: writes [machines.<name>] and this_machine on the PC and on the server (backup, --check); not run by agents"
   },
   {
+   "id": "5623",
+   "file": "5623_guard_test_file.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-24T11:00:00Z",
+   "note": "#5623: the command guard lets `cat` write a python test file whose text names a push; run AFTER the 5449 PR is merged; on main via branch + PR; agents never run it; --check changes nothing"
+  },
+  {
    "id": "5665",
    "pc_only": true,
    "file": "5665_pc_board.py",
@@ -681,6 +691,16 @@
    "reason": "settings",
    "added": "2026-12-24T15:00:00Z",
    "note": "updates the installed herdr panel on the PC with the server section (backup, --check, --undo); run after git pull"
+  },
+  {
+   "id": "5699",
+   "file": "5699_credit_key.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "secret",
+   "secret": true,
+   "pc_only": true,
+   "added": "2026-12-24T16:41:00Z"
   },
   {
    "id": "5728",
@@ -700,6 +720,24 @@
    "reason": "settings",
    "added": "2026-12-24T16:30:00Z",
    "note": "#5755: sets up the Codex user on the server, run once as root over ssh (its to-do card has the command; --check, --undo); not run by agents or by owner_run"
+  },
+  {
+   "id": "6183",
+   "file": "6183_agy_server.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-26T09:20:00Z",
+   "note": "#6183: sets up the Antigravity CLI on the server under its own user and logs it in, #6184: and locks its rules and hook, run as root over ssh (its to-do card has the command; --check, --undo); not run by agents or by owner_run"
+  },
+  {
+   "id": "6177",
+   "file": "6177_role_switch.py",
+   "status": "standing",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-26T09:00:00Z",
+   "note": "#6177: which tool runs each step (claude, codex, a model); run as root over ssh, only by the owner (--check, --undo); not run by agents or by owner_run"
   }
  ]
 }

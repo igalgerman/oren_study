@@ -12,15 +12,27 @@ concurrency:
   group: screens-nightly
   cancel-in-progress: true
 jobs:
+  quota:   # #6247: from 80 percent of the daily Cloudflare requests until the reset this run is skipped (never a pass or a fail)
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      paused: ${{ steps.q.outputs.paused }}
+    steps:
+      - id: q
+        env:
+          STOP_UNTIL: ${{ vars.CF_TESTS_STOP_UNTIL }}
+        run: if [ "$(date +%s)" -lt "${STOP_UNTIL:-0}" ]; then echo paused=true >> "$GITHUB_OUTPUT"; fi
   screens:
+    needs: quota
+    if: needs.quota.outputs.paused != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: Every screen on production

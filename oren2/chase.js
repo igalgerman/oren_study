@@ -16,7 +16,7 @@ function chase(){const F=K.frame('chase');const t=K.tune('chase');let k=0,caught
   const next=()=>setTimeout(()=>{if(!alive||!road.isConnected)return;k++;if(k>=R)done();else round();},D(1300));
   const loop=now=>{if(!alive||!road.isConnected){alive=false;return;}if(!running)return;if(O.paused){last=now;requestAnimationFrame(loop);return;}const dt=Math.min(50,now-last);last=now;rn=Math.min(1,rn+dt*(1-t.chGap)/D(t.chT));him.classList.toggle('s2',Math.floor(now/160)%2===0);put();check();if(running)requestAnimationFrame(loop);};
   go.onpointerdown=e=>{e.preventDefault();step();};go.onclick=e=>{if(e.detail===0)step();};/* keyboard Enter on the button */
-  T.setKey(e=>{if(e.key===' '||e.key==='Enter'||e.key.startsWith('Arrow')){e.preventDefault();step();}});
+  T.setKey(e=>{if(e.key===' '||e.key==='Enter'||e.key.startsWith('Arrow')){e.preventDefault();if(!e.repeat)step();}});
   function done(){if(!alive)return;alive=false;running=false;const st=caught>=3?3:caught>=2?2:1;K.finish('chase',caught,st,` מִתּוֹךְ ${R}`);}
   K.setCur({stop:()=>{alive=false;running=false;},finish:sc=>{if(sc!=null)caught=sc;done();},hit:()=>{step();},get score(){return caught;}});
   F.rule('🏃 תְּפֹס אֶת הָרַצָּץ לִפְנֵי קַו הַסִּיּוּם!',RULE);K.countdown(F,round);}

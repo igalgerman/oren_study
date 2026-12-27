@@ -22,6 +22,10 @@ assert any("too big" in x for x in bad(files=[f("a.py", 6000, 1)])) and not any(
 assert P.check({**GOOD, "files": [f("a.md", 6001)]}, 7, max_lines=0) == [], "cap 0 = off"
 assert any("node_modules" in x for x in bad(files=[f("oren2/node_modules/x/y.js")])) and any("package" in x for x in bad(files=[f("package-lock.json")]))
 assert any("only one of" in x for x in bad(files=[f("oren2/index.html")]))
+# #3557: a factory scenario file is the test of its fix: code + only a scenario is not "no test in the PR", and scenarios do not count toward the file cap
+SCN = "tools/runner/scenarios_5523/%s.py"
+assert any("no test in the PR" in x for x in bad(files=[f("tools/runner/x.py")])) and bad(files=[f("tools/runner/x.py"), f(SCN % "a")]) == [] and bad(files=[f(SCN % "a")]) == []
+assert P.new_fails({**GOOD, "files": [f(SCN % i) for i in range(P.MAX_FILES + 5)]}) == [] and P.new_fails({**GOOD, "files": [f(f"tools/m{i}.py") for i in range(P.MAX_FILES + 1)]})
 assert any("Fixes #7" in x for x in bad(body="no link")) and not bad(body="Closes #7") and any("Fixes #7" in x for x in bad(body="Fixes #77"))
 assert any("blocked" in x for x in bad(labels=[{"name": "blocked"}]))
 # the FIX text is a normal RED verdict the runner's loop understands, says no review was started, and a pass text never exists
@@ -63,6 +67,11 @@ assert src.index("(pc := tests_gate(n, pr, log)) is not None") < src.index("(api
 T_PENDING = {**GOOD, "statusCheckRollup": [{"name": "tools", "status": "IN_PROGRESS", "conclusion": ""}]}
 assert P.tests_pending(T_PENDING) and not P.tests_pending(GOOD) and not P.tests_pending({**GOOD, "statusCheckRollup": []})
 assert P.tests_pending({"statusCheckRollup": [{"name": "tools", "status": "QUEUED"}]}), "queued = pending"
+_DRAFT = [{"name": "tools", "status": "COMPLETED", "conclusion": "SUCCESS"}, {"name": "tests-draft", "status": "COMPLETED", "conclusion": "SUCCESS"}]   # #2468: a draft run without the game shards
+assert P.tests_pending({"statusCheckRollup": _DRAFT}) and not P.ci_green({"statusCheckRollup": _DRAFT}), "a head with only its draft run waits for `tests`"
+assert P.review_gate({**GOOD, "statusCheckRollup": _DRAFT}, 1) == ("wait", "the full test run (game shards) has not finished since the PR was a draft"), P.review_gate({**GOOD, "statusCheckRollup": _DRAFT}, 1)
+_READY = _DRAFT + [{"name": "tests", "status": "COMPLETED", "conclusion": "SUCCESS"}]
+assert not P.tests_pending({"statusCheckRollup": _READY}) and P.ci_green({"statusCheckRollup": _READY}), "the full run after `ready` ends the wait"
 assert not P.tests_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "SUCCESS"}]})
 assert not P.tests_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE"}]}), "red is not pending: item 1 sends it back at once"
 assert any("CI check failed: tools" in x for x in P.check({**GOOD, "statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE"}]}, 7))
@@ -176,6 +185,29 @@ _FINDING = "- [4/minor] @tools/x.py:3 the CI run called \"feel phone\" is named 
 assert P.needs_refs([], _acc("a test covers it") + _FINDING + "\n") == "", "M: a finding line is skipped"
 assert P.needs_refs([], _acc('the run "feel phone" is named')), "N: the same word in a normal point still counts"
 assert P.needs_refs([], _acc("a test covers it") + _FINDING + "\n- [ ] test on the phone\n"), "O: a normal point next to a finding still counts"
+# ---- #6217: a suite name in backticks, `<one word> phone`, is a name and no owner phone step ----
+import re, pathlib
+CASE_A = "the suites `flow desktop` and `flow phone` pass"
+assert P.needs_refs([], _acc(CASE_A)) == "", "#6217 A"
+assert P.needs_refs([], _acc("the `lessoncard phone` suite passes")) == "", "#6217 B"
+assert P.needs_refs([], _acc("test on the phone")), "#6217 C"
+assert P.needs_refs([], _acc("on the owner's phone.")), "#6217 D"
+assert P.needs_refs([], _acc("`flow phone` passes, then test on the phone")), "#6217 E: the plain phone step beside a suite name still counts"
+assert P.needs_refs([], _acc("`flow phone` passes, then a live check")), "the other step words beside a suite name still count"
+assert P.needs_refs([], _acc("`test on the phone`")) and P.needs_refs([], _acc("the flow phone suite passes")), "more than one word, or no backticks: no suite name"
+_suites = {"day-path phone", "lessoncard phone", "chess9 phone"}
+_ot = pathlib.Path(P.__file__).resolve().parents[2] / "oren2" / "tests"      # game-tree-ok: guarded, only the three names above without the game tree
+if _ot.is_dir():
+    _real = set(re.findall(r'"([^"\s]+ phone)"', (_ot / "run.sh").read_text(encoding="utf-8"))) | {l for l in (_ot / "suites-extra.txt").read_text(encoding="utf-8").splitlines() if re.fullmatch(r"\S+ phone", l)}
+    assert len(_real) > 30 and _suites <= _real, _real
+    _suites = _real
+for _s in sorted(_suites): assert P.needs_refs([], _acc(f"the `{_s}` suite passes")) == "", _s
+# the proof rule reads the same cleaned text: such a point needs a proof line, a real phone step still does not
+_pt = lambda body, *points: P.new_fails({"body": body, "files": []}, {"labels": [], "body": "## Acceptance\n" + "".join(f"- [ ] {t}\n" for t in points)})
+_got = _pt("Fixes o/r#7", CASE_A, "test on the phone")
+assert len(_got) == 1 and "point 1 (" in _got[0] and "2 (" not in _got[0], _got
+assert _pt("Fixes o/r#7\n\nAcceptance:\n1. `oren2/tests/run.sh`\n", CASE_A) == []
+print("test_precheck #6217 ok")
 info = {"labels": [], "body": LIVE_BODY}
 assert not P.check({**GOOD, "body": "Summary\nRefs o/r#7"}, 7, info=info), "Refs is right for a live step"
 assert any("Refs" in x and "live" in x for x in P.check({**GOOD, "body": "Fixes o/r#7"}, 7, info=info)), "a closing word is refused"
@@ -221,4 +253,10 @@ assert not P.conflict_only(_cf(labels=[{"name": "blocked"}])) and not P.conflict
 assert P.conflict_only("VERDICT: FIX merge conflict in tools/x.py")
 for t in ("merge conflict in x.py; add a test", "it conflicts with main and add a test for y", "conflicts with main. The parser drops a line", "two lanes conflict in the scheduler"): assert not P.conflict_only("VERDICT: FIX " + t), t
 assert not P.conflict_only("FINDING: 1 @a.py:3 the parser drops a line\nVERDICT: FIX merge conflict with main") and P.conflict_only("FINDING: 1 @a.py:3 merge conflict\nVERDICT: FIX merge conflict with main")
+for separator in (", ", ": "):
+    text = "merge conflict in x.py" + separator + "the parser drops a line"
+    assert not P.conflict_only("VERDICT: FIX " + text), text
+    assert not P.conflict_only("FINDING: 1 @x.py:3 " + text + "\nVERDICT: FIX merge conflict"), text
+    assert not P.conflict_only(_cf().replace("\n", separator + "add a test\n", 1))
+assert P.conflict_only("VERDICT: FIX merge conflict: merge origin/main")
 print("ok #5829 conflict_only")

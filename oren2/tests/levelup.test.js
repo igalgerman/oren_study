@@ -115,6 +115,18 @@ const NO_LEVELS = {
       ok(lv0 === 1 && lv1 === 2, `the bonus question answered right: the level goes ${lv0} → ${lv1}`);
     }
     await closeOv(); await p.evaluate(() => { window.OREN.showMap(); });
+    /* #6047 the saved level record is gone or unreadable when the bonus question ends: nothing throws, the round ends and is logged */
+    for (const how of ['missing', 'broken']) {
+      const e0 = errs.length;
+      await p.evaluate(() => { const LN = window.LEARN; LN.setLevel('a:world-flag', 1); LN.state().k['a:world-flag'].q = 1; window.TAL.S().dq = null; window.TAL.ACT['world-flag'].run(() => window.OREN.showMap()); }); await sleep(200);
+      for (let k = 0; k < 3; k++) { await act(); await sleep(1300); }
+      const r = await p.evaluate(async how => { const LN = window.LEARN, O = window.OREN, b = document.querySelector('.frhero .bigbtn'); if (!b) return { offer: false }; b.click(); const sl = ms => new Promise(r => setTimeout(r, ms)); await sl(200);
+        const w = window.__quiz.wrap, on = w.classList.contains('hero'), st = LN.state, rows = () => (O.save.alog[O.today()].e || []).filter(e => e[1] === 'world-flag' && e[6] === 'h').length, n0 = rows();
+        for (let k = 0; k < 6 && w.classList.contains('hero'); k++) { if (how === 'missing') delete LN.state().k['a:world-flag']; else LN.state = () => ({ v: 1 }); const c = w.querySelector('.chs'); if (c && !c.children[window.__quiz.ans].disabled) c.children[window.__quiz.ans].click(); await sl(100); LN.state = st; await sl(1200); }
+        return { offer: true, on, off: !w.classList.contains('hero'), logged: rows() - n0 }; }, how);
+      ok(r.offer && r.on && r.off && r.logged === 1 && errs.length === e0, `#6047 path state ${how} at the end of the hero screen: no error, the round ends and is logged`, JSON.stringify([r, errs.slice(e0)]));
+      await closeOv(); await p.evaluate(() => { window.OREN.showMap(); });
+    }
     /* the band missions (7-question 'yr-gk'): three right + the bonus answered right + the last one wrong = under 90%: the level still goes up */
     await p.evaluate(() => { window.LEARN.state().ad = {}; delete window.TAL.S().tl['yr-gk']; });
     const l0 = await p.evaluate(() => window.EXPLORE2.level('yr-gk'));

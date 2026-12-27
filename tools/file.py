@@ -44,6 +44,7 @@ def with_defaults(lab, paths, given=None):
     if not any(l.startswith("model:") for l in lab): lab.append("model:sonnet")
     if not any(l.startswith("effort:") for l in lab): lab.append("effort:medium")
     is_core = any(Path(p).name in CORE_FILES and str(p).replace("\\", "/").startswith("oren2/") for p in paths)   # game-tree-ok: only the path text is compared, nothing is read
+    if set(LANES) & set(given or ()): lab = [l for l in lab if l not in LANES or l in given]   # #5795: a lane the caller named replaces the project's standard one (one lane label)
     if is_core and given is not None and not set(LANES) & set(given): lab = [l for l in lab if l not in LANES]   # the project's standard lane label (pack) gives way to core when the caller named no lane
     if not set(LANES) & set(lab): lab.append("core" if any(Path(p).name in CORE_FILES and str(p).replace("\\", "/").startswith("oren2/") for p in paths) else "pack")   # game-tree-ok: only the path text is compared, nothing is read
     return lab
@@ -53,13 +54,15 @@ def _fields(**kv): return [x for k, v in kv.items() for x in ("-f", f"{k}={v}")]
 def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), creator_name="agent", drop=()):
     """#1448: REST only (`gh api`): a cloud session has no GraphQL, so no `gh issue create` / `gh pr create` porcelain.
     cmd creates the issue/PR; a PR takes its labels through the issues API afterwards (label_args)."""
-    pr = P.get(project, reg); repo = pr["repo"]
+    pr = P.get(project, reg); repo = pr["repo"] if kind == "pr" else P.issue_repo(project, reg)   # #5832
     lab = [l for l in dict.fromkeys([*pr.get("labels", []), *labels, *(["question"] if kind == "question" else [])]) if l not in drop]   # drop: standard labels the caller takes off (#4343)
     if kind == "issue":
+        if pr.get("kind") != "infra" and not {project, f"area:{project}"} & set(mission.with_tags(list(lab), title, paths, project)): lab.append(project)   # #5720: the project's label: it ranks at the project rung
         lab = with_defaults(lab, paths, labels)
         if not NL.is_task({"title": title, "labels": [l for l in lab if l != "ready-for-agent" or l in labels]}):      # #5344: not work: the one mark, never picked by a lane
             lab = [l for l in lab if l != "ready-for-agent"] + [NL.NOT_TASK]
     if kind != "pr": lab = mission.with_tags(lab, title, paths, project); lab = [l for l in lab if not l.startswith(creator.PREFIX)] + [creator.label(creator_name)]   # #3957: one `area:` and (when that project has them) one `sub:` tag on every new issue; #4315: exactly one `creator:` tag
+    if kind != "pr": import task_hygiene as TH; lab += TH.priority_for(title, lab)   # #5711: a P on every new issue, whatever `intake-rules` says; after the creator: tag, which the rule reads
     if kind == "pr":
         cmd = ["api", "-X", "POST", f"repos/{repo}/pulls", *_fields(title=title, body=body, base="main", head=head or current_branch())]
     else:
@@ -223,7 +226,7 @@ def main(argv=None):
     o = a.parse_args(argv)
     if o.kind == "comment":
         if not o.issue or not o.body.strip(): print("comment needs --issue N and --body", file=sys.stderr); return 2
-        repo = P.get(resolve(o.project, o.path)[0])["repo"]
+        repo = P.issue_repo(resolve(o.project, o.path)[0])
         cmd = ["api", "-X", "POST", f"repos/{repo}/issues/{o.issue}/comments", *_fields(body=o.body)]
         if o.dry_run: print(scrub.scrub(json.dumps({"repo": repo, "issue": o.issue, "body": o.body}, ensure_ascii=False))); return 0
         q = queue({"args": cmd, "repo": repo, "comment": {"n": o.issue, "body": o.body}}, o.wait)
@@ -281,9 +284,13 @@ def main(argv=None):
             if w: print(w, file=sys.stderr)
             import task_hygiene as TH                    # #4916: an agent's factory issue names its measured problem (flag `measured`)
             why = TH.measured_refusal(pl["labels"], o.creator, o.body, o.title)
-            if why: print(why, file=sys.stderr); return 2
+            if why:
+                if not o.dry_run: __import__("hygiene_flags").acted("measured")
+                print(why, file=sys.stderr); return 2
             st1 = stage1(o, pl, items)                          # #4485 stage 1: rules 10 and 21, no tiny tasks, the card, a priority (off | log | on)
-            if st1 == 2: return 2
+            if st1 == 2:
+                if not o.dry_run: __import__("hygiene_flags").acted("intake-rules")
+                return 2
             if st1: pl = st1
         if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, [{"number": i["number"], "state": i["state"]} for i in d], src), ensure_ascii=False)); return 0
         if d: print(f"duplicate of #{d[0]['number']} ({d[0]['state']}) in {pl['repo']}: comment there instead", file=sys.stderr); return 2
@@ -332,7 +339,7 @@ def main(argv=None):
     return gh(label_args(pl["repo"], n, pl["labels"]), capture_output=True, text=True).returncode
 
 def value_gate_step(o, pl, items):
-    """#5716 (value_gate.py, flag `value-gate`). -> None = file it (an accepted one gets its `value:` label), else the exit code: 2 dropped, 0 parked on the creator's rolling list
+    """#5716 (value_gate.py, flag `value-gate`). -> None = file it (an accepted one gets its `value:` label and the priority of its rung, #5712), else the exit code: 2 dropped, 0 parked on the creator's rolling list
     (no worker starts a list). A parked line that cannot be written is filed as a task that is not ready, never lost. Any fault in the gate = file as today."""
     try:
         import hygiene_flags, value_gate as VG, intake_cap
@@ -340,15 +347,21 @@ def value_gate_step(o, pl, items):
         v = VG.judge(o.title, o.body, pl["labels"], o.creator, used=VG.used_today(items))
         if v is None: return None
         record = (lambda *a: None) if o.dry_run else VG.record
+        def relabel(labels):                                  # o.label and o.body too: a later re-plan keeps them
+            o.label, o.body = labels, VG.with_reason(o.body, labels)
+            pl.clear(); pl.update(plan(o.kind, resolve(o.project, o.path)[0], o.title, o.body, o.label, o.head, paths=o.path, creator_name=o.creator))
         if v["verdict"] == "accepted":
-            o.vg_tier = v["tier"]; lab = VG.LABEL + v["tier"]
-            o.label = [*o.label, lab]; pl["labels"].append(lab); pl["cmd"] += ["-f", f"labels[]={lab}"]      # o.label too: a later re-plan keeps it
+            o.vg_tier = v["tier"]
+            relabel([*VG.rung_labels(o.label, v["tier"], o.title), VG.LABEL + v["tier"]])      # #5712: the verdict sets the rung of the ladder
             return None
         if v["verdict"] == "dropped":
             record("dropped", "")
+            if not o.dry_run: hygiene_flags.acted("value-gate")
             print(f"refused, nothing filed: {v['why']} (#5716; an owner order: --owner-order A|B|C --quote)", file=sys.stderr); return 2
         record("parked", v["tier"])
+        if not o.dry_run: hygiene_flags.acted("value-gate")
         print(f"parked, no task filed: {v['why']} (#5716)", file=sys.stderr)
+        relabel(VG.rung_labels(o.label, v["tier"], o.title))
         if o.dry_run: return None                            # the dry run report still follows
         ref = intake_cap.gh_append_line(pl["repo"], gh)(o.creator, intake_cap.list_line(o.creator, o.title, o.body, __import__("time").time()))
         if ref: print(ref); return 0

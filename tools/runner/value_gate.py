@@ -5,6 +5,7 @@ Called by tools/file.py before the create of an issue. The body lines:
   Repeated: <3 or more> times + Target: <number> + Check date: YYYY-MM-DD (not past)                            -> tier proven gain
   anything else                                                                                                -> nice to have: PARKED (a rolling list, no worker starts it)
 The script places the tier from those facts; a tier the filer writes is not read. A new alarm / step / setting, or a repair of one, also needs `Why not remove: <reason>` (else parked).
+The tier sets the rung of the priority ladder (#5712, rung_labels): stopper = `showstopper` + `Reason:`, proven gain = P1 / P2, nice to have = P3.
 At most 5 accepted a day (rolling 24 h); a stopper is counted and the cap never parks it. Not gated: owner orders, game tasks, needs-triage (the inbox triages it), lists, hands-off
 (money, privacy, security) and the owner's own tasks, and machine creators (alarms, groomer parts). Switch: hygiene flag `value-gate` off | on.
 State: .runs/value_gate.json, only times, verdicts and tiers."""
@@ -74,6 +75,23 @@ def judge(title, body, labels, creator, used=0, now=None):
     if heavy(): return out("parked", "nice", weigh)
     if used >= CAP_DAY: return out("parked", "gain", f"the {CAP_DAY} a day are used up")
     return out("accepted", "gain", "proven gain")
+
+# ---------- the rung (#5712) ----------
+def rung_labels(labels, tier, title=""):
+    """The labels with the priority that puts the tier on its rung of the ladder (prio_ladder.py): stopper = showstopper (P0 / main-red are rung 1 already),
+    gain = P1 or P2, nice = P3. The verdict decides: a showstopper, P1 or P2 the filer gave to a lower tier is taken off."""
+    if tier == "stopper": return list(labels) if {"P0", "main-red", "showstopper"} & set(labels) else [*labels, "showstopper"]
+    keep = [l for l in labels if l != "showstopper" and l not in TH.PRIOS]
+    if tier == "nice": return [*keep, "P3"]
+    given = [l for l in labels if l in ("P1", "P2")] or [l for l in TH.priority_for(title, keep) if l != "P3"]
+    return [*keep, *(given[:1] or ["P2"])]
+
+def with_reason(body, labels):
+    """A showstopper needs a `Reason: <why>` line (express_cap.py): taken from the `Stopper:` line when the filer wrote none."""
+    import express_cap
+    why = _said(body, "Stopper")
+    if "showstopper" not in labels or express_cap.reason_of(body) or not why: return body
+    return f"{body.rstrip()}\n\nReason: {why}"
 
 # ---------- the counts ----------
 def runs_dir():

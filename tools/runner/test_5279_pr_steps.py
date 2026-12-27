@@ -1,7 +1,7 @@
 """#5279: a task with an open PR is never stopped by the starts limit, the day limit or the token ceiling at its resolve, review,
 approver, test and merge steps; those steps have their own brake (same step, same head: twice); the token ceiling counts only
 worker and fix tokens. Run: python3 tools/runner/test_5279_pr_steps.py"""
-import os, sys, json, time, tempfile
+import os, re, sys, json, time, tempfile
 from pathlib import Path
 RUNS = Path(tempfile.mkdtemp(prefix="runs-5279-")); os.environ["RUNNER_RUNS"] = str(RUNS); os.environ["OREN_TEST"] = "1"; os.environ["HYGIENE_DIAGNOSIS"] = "off"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -115,15 +115,34 @@ R.head_oid, R.find_pr = lambda pr: mine.get(pr, ""), lambda n: 501
 starts.HEAD_OF = R.step_head
 views = lambda pr: {"number": pr, "headRefName": "lane/404-b", "body": "Fixes #404", "headRefOid": mine[pr], "labels": []}
 def begin(n, t, cwd, model=None, effort=None, take_as=None): return remote.launch(n, t, "/tmp", run=fake_run, name=f"review-{n}", take_as=take_as)
-def hand(pr): return R.cloud_job(404, "review", pr=pr, start=begin, pr_view=views)
+def hand(pr):      # the reviews here run one after another: each ends (its #5578 claim is freed) before the next start
+    try: return R.cloud_job(404, "review", pr=pr, start=begin, pr_view=views)
+    finally: __import__("review_claim").release_mine(RUNS, "hand")
 try:
     del told[:]
     got = [hand(501), hand(502), hand(502)]
     check(all(g.startswith("started") for g in got) and not told, f"one review of the first PR and two of the second: no brake, got {got}, told {told}")
     check(starts._read(404, RUNS)["steps"] == {"review@" + "e" * 12: 1, "review@" + "f" * 12: 2}, f"each PR has its own count, got {starts._read(404, RUNS)['steps']}")
+    held = lambda info: __import__("runner_resume").step_held(404, info)
+    check(not held({"pr": 501, "sha": mine[501]}), "no brake: not held")
     check("LIMIT" in hand(502) and told == [(404, "review")] and hand(501).startswith("started"), f"the brake holds the PR that used it up and only that one, told {told}")
+    # the brake is on PR 502; auto_resume looks the task up through its first PR 501: held until 502 moves or is no longer open
+    ghs, state = R.gh, [0, "OPEN"]
+    R.gh = lambda *a, **k: (state[0], json.dumps({"headRefOid": mine[502], "state": state[1]}) if not state[0] else "GitHub budget guard")
+    try:
+        first = {"pr": 501, "sha": mine[501]}
+        check(held(first), "the second PR still has the braked head: held")
+        state[0] = 1; check(held(first), "a refused read is held, looked at again next pass")
+        state[:] = [0, "MERGED"]; check(not held(first), "the braked PR is merged: the task goes on")
+        state[:] = [0, "OPEN"]; mine[502] = "9" * 40; check(not held(first), "the braked PR has a new head: the task goes on")
+        check(held({"pr": 502, "sha": "f" * 40}) and not held({"pr": 502, "sha": mine[502]}), "looked up by the braked PR itself: its own head counts")
+    finally: R.gh = ghs
+    check("could not be read" in R.cloud_job(404, "review", pr=502, start=begin, pr_view=lambda pr: None), "a refused read is said as such, not as 'does not belong'")
 finally:
     R.head_oid, R.find_pr, os.environ["OREN_TEST"] = keep; starts.HEAD_OF = real
+# every cloud review start inside a run (lane, second security review, re-review) names its PR, so step_pr finds the right head
+starts_ = re.findall(r'with_effort\(remote\.start, plan\["effort"\], plan\["model"\](.*?)\)', open(R.__file__, encoding="utf-8").read())
+check(len(starts_) == 3 and all(re.fullmatch(r', take_as=f"review-\{n\}(-sec)?-pr\{pr\}"', s_) for s_ in starts_), f"a review start without its PR: {starts_}")
 
 # ---------- 2b. #5342: a limit refusal on a RETRY of the review start stops at once, as on the first try (no "start failed" block)
 answers = [{"ok": False, "error": "timeout"}, {"ok": False, "limit": True, "error": "LIMIT: #403"}, {"ok": False, "error": "asked again"}]
@@ -155,7 +174,8 @@ view = lambda pr: {"number": pr, "headRefName": "lane/%d-b" % (pr // 10000), "he
 def hand(n, pr=None):
     """--cloud-review [--pr=<pr>] through cloud_job; the start is the real remote.launch with a fake terminal."""
     start = lambda k, task, cwd, take_as=None, **kw: remote.launch(k, task, cwd, run=fake_run, name=take_as)
-    return R.cloud_job(n, "review", start=start, pr=pr, pr_view=view, pr_for=lambda k: (5865, "lane/%d" % k), prs_of=lambda k: [])
+    try: return R.cloud_job(n, "review", start=start, pr=pr, pr_view=view, pr_for=lambda k: (5865, "lane/%d" % k), prs_of=lambda k: [])
+    finally: __import__("review_claim").release_mine(RUNS, "hand")      # #5578: each review ends before the next start
 def heads(k): return [e["head"] for e in starts._read(k, RUNS).get("log", [])]
 def steps(k): return starts._read(k, RUNS).get("steps", {})
 

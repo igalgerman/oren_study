@@ -83,6 +83,13 @@ const RND = seeded(11);
   const reset = () => p.evaluate(() => { document.querySelector('#ov').hidden = true; });
   const cur = f => p.evaluate(f);
 
+  const missingVoice = await p.evaluate(() => {
+    const T = window.TAL;
+    const clips = new Set(T.choiceList());
+    return Object.values(window.FOUR.TEXT).filter(line => !clips.has(T.spk(line)));
+  });
+  ok('all four-in-a-row text is registered for voice pre-generation', missingVoice.length === 0, missingVoice.join(' | '));
+
   // ---- B1. the hub shows the tile and it opens the first teaching step ----
   await p.evaluate(() => { document.querySelector('#ov').hidden = true; const T = window.TAL; T.openBuilding(T.BUILD.find(b => b.id === 'games')); }); await L.sleep(150);
   const tiles = await p.evaluate(() => [...document.querySelectorAll('#sTal .gameshub .actc')].map(c => c.dataset.act));
@@ -117,6 +124,18 @@ const RND = seeded(11);
     if (main.length > 1) return main.length + ' buttons on a board screen (at most the one hint button)';
     return true; }, id));
   res.push(W.walkLine('every four-in-a-row screen: board fits, back control, a sentence, one main action, no horizontal scroll', w));
+
+  const voiceWalk = await W.walkScreens(SC, openScr, async () => p.evaluate(() => {
+    const T = window.TAL;
+    const clips = new Set(T.choiceList());
+    const sentence = document.querySelector('#sTal .fosay')?.textContent.trim();
+    if (!sentence) return 'no sentence';
+    const labels = [...document.querySelectorAll('#sTal .fofriend, #sTal .fotwo, #sTal .fohint span:last-child')];
+    const lines = [sentence, ...labels.map(e => e.textContent.trim())];
+    const missing = lines.filter(line => !clips.has(T.spk(line)));
+    return missing.length ? 'missing voice registration for ' + missing.join(' | ') : true;
+  }));
+  res.push(W.walkLine('every four-in-a-row screen has its shown lines registered for voice pre-generation', voiceWalk));
 
   // ---- B3b. the fit walk (#3389): the same screens in the short windows and at three zoom levels (desktop run only: the windows are desktop sizes) ----
   if (process.argv[2] !== 'phone') {
@@ -190,10 +209,21 @@ const RND = seeded(11);
   ok('the end event of a win says win, and carries the strength', ev3.some(e => e.a === 'end' && e.res === 'win' && e.lv === 2), JSON.stringify(ev3));
   // loss: the friend (moon) has an open win; the strength is 1 so it takes it. The strength does not change.
   const moonWin = ['.......', '.......', '.......', '.......', 'ss.....', 'mmm....'];
-  await startAt(moonWin, 's', 1); await p.evaluate(() => window.FOUR.cur.tapCol(6)); await L.sleep(2200);
-  ok('loss: a kind card (no blame, no sad sound), "again" is offered, and the strength stays', await ovOpen() && await cardText() === await p.evaluate(() => window.FOUR.TEXT.lose) && await lvNow() === 1 && await p.evaluate(() => !!document.querySelector('#ov [data-act="again"]')), await cardText());
+  await startAt(moonWin, 's', 1);
+  await p.evaluate(() => {
+    // The local game plays synthesized effects. Record them through the last moves and the result card.
+    const raw = window.OREN.RAW;
+    const originals = Object.entries(raw);
+    const played = [];
+    for (const [name, effect] of originals) raw[name] = (...args) => { played.push(name); return effect(...args); };
+    window.__stopFourSounds = () => { Object.assign(raw, Object.fromEntries(originals)); return played; };
+    window.FOUR.cur.tapCol(6);
+  });
+  await L.sleep(2200);
+  const lossSounds = await p.evaluate(() => window.__stopFourSounds());
+  ok('loss: a kind card (no blame), "again" is offered, and the strength stays', await ovOpen() && await cardText() === await p.evaluate(() => window.FOUR.TEXT.lose) && await lvNow() === 1 && await p.evaluate(() => !!document.querySelector('#ov [data-act="again"]')), await cardText());
   ok('the loss is logged as lose', (await p.evaluate(() => window.__evs.slice())).some(e => e.a === 'end' && e.res === 'lose'));
-  ok('no sad sound: the result code plays none of the sad sounds', await p.evaluate(() => { const S = window.OREN.sfx; return !S.sad && !S.fail && !S.lose; }));
+  ok('no sad sound: the loss plays only pops and the calm chime', lossSounds.includes('pop') && lossSounds.every(name => name === 'pop' || name === 'calm'), lossSounds.join(', '));
   // draw: a full board but one square; the friend (moon) plays the last piece
   const drawRows = await (async () => { // the node side builds a seeded drawn board and returns the rows before its last piece
     const rnd = seeded(7); let last = null, tries = 0;

@@ -14,6 +14,10 @@ assert MT.select(files("oren2/talents.js", "docs/a.md"), [], exists) == []      
 assert MT.select(files("tools/runner/test_gone.py"), [], exists) == []                           # a deleted test is not run
 assert MT.select(files("tools/runner/test_foo.py", "tools/runner/foo.py"), [], exists) == ["tools/runner/test_foo.py"]   # no double
 assert MT.select(files("tools/split/common.py"), [], exists) == ["tools/split/test_common.py"]            # tools/split tests run in the tools CI too (review of PR 2159)
+scn = files("tools/runner/scenarios_5523/a.py", "tools/runner/scenarios_5523/b.py")                    # #3557: a scenario file, from either side, runs the scenario suite once
+suite = "tools/runner/test_5523_scenarios.py"
+assert MT.select(scn, [], lambda p: p == suite) == MT.select([], scn, lambda p: p == suite) == [suite] and MT.select(scn, [], exists) == []
+assert (Path(__file__).resolve().parents[2] / MT.SCENARIO_TEST).is_file(), "the scenario suite moved: fix SCENARIO_TEST"
 assert MT.touches_tools(files("tools/runner/foo.py")) and not MT.touches_tools(files("oren2/a.js", "docs/a.md"))
 
 # ---- real git: green alone, red merged ----

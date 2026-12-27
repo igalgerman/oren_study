@@ -50,6 +50,7 @@ for refusal in ((1, GUARD), (1, "gh: API rate limit exceeded (HTTP 403)"), (124,
     r.gh = lambda *a, **k: refusal
     try: r.run_branch(7, 82); assert False, "must not go on without a branch"
     except remote.ReadRefused as e: assert r.is_transient(e) and "PR #82" in str(e), e
+alarms = []; import alerts; alerts.raise_alarm = lambda rule, subject, text, **k: alarms.append((rule, subject, text))      # #5982: the repeat alarm of the reads below
 # #5851: only 'PR not found' and 'no access' block, at once; every other failure (an empty answer with exit 0 too) is retried, then tried again next pass. Each failed read is logged
 logged = []; real_log, r.log_line = r.log_line, logged.append
 def failing(answer):
@@ -76,6 +77,27 @@ answers = iter([(0, ""), (0, "lane/7-waiting\n")]); r.gh = lambda *a, **k: next(
 assert r.run_branch(7, 82) == "lane/7-waiting" and len(logged) == 1, logged      # the retry gets the branch
 r.gh = lambda *a, **k: (0, "lane/7-waiting\n"); logged.clear()
 assert r.run_branch(7, 82) == "lane/7-waiting" and not logged, logged           # a good read logs nothing
+# #5982: a TypeError / AttributeError is a code mismatch, not a failed read: it leaves at once, unread as a refusal, for the runner's full reload (#2591)
+for boom in (TypeError("gh() got an unexpected keyword argument 'log'"), AttributeError("module 'remote' has no attribute 'x'")):
+    logged.clear()
+    def gh(*a, **k): raise boom
+    r.gh = gh
+    try: r.run_branch(7, 82); assert False, "must not be swallowed"
+    except (TypeError, AttributeError) as e: assert e is boom and not r.is_transient(e) and not logged, (e, logged)
+# #5982: a read that fails in 3 runs in a row raises the alarm; a good read or a final answer starts the count again
+def alarms_after(*answers):
+    alarms.clear(); __import__("runner_ci").READ_FAILS.clear()
+    for a in answers:
+        r.gh = lambda *_, **k: a
+        try: r.run_branch(7, 82)
+        except (r.Blocked, remote.ReadRefused): pass
+    return alarms
+BAD, GOOD, GONE = (1, "gh: Bad credentials (HTTP 401)"), (0, "lane/7-waiting\n"), (1, "gh: Not Found (HTTP 404)")
+assert not alarms_after(BAD, BAD), alarms
+assert [a[:2] for a in alarms_after(BAD, BAD, BAD)] == [("HEAD-READ", "#82")] and "HTTP 401" in alarms[0][2] and "3 runs" in alarms[0][2], alarms
+assert not alarms_after(BAD, BAD, GOOD, BAD, BAD) and not alarms_after(BAD, BAD, GONE, BAD, BAD), alarms
+def dead(*a, **k): raise RuntimeError("alerts is down")
+alerts.raise_alarm = dead; alarms_after(BAD, BAD, BAD)      # an alarm that cannot be sent changes nothing: still a ReadRefused
 r.log_line = real_log
 # the run loop code of every round names run_branch, and none looks the branch up by issue number any more
 import re as _re

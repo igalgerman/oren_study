@@ -313,3 +313,101 @@ assert _src5.count("ready_hold.split(") + _src5.count('__import__("ready_hold").
 assert "baseRefName" in _GC._PRS and "baseRefName" in _GC._prs(5, 5, 5)
 _RN.stack_refusal, _RN.run_cap.refused, _RN.trust.only = _old5
 print("ok #5222")
+
+# #1832: a task rule 11 stopped (3 failed worker attempts, loops.retry_stopped: the pick refuses it) is not startable and does not age in F1
+import loops as _L, stats as _S6, copy as _cp
+_log6 = Path(_S6.LOG); _old6 = _log6.read_text(encoding="utf-8") if _log6.exists() else None
+assert str(_log6).startswith(os.environ["RUNNER_RUNS"]), _log6      # the test's own log, never the live one
+def _fails(n, k): return [{"ts": int(now) - 9000 + i, "issue": n, "lane": "pack", "event": "blocked", "why": "stuck"} for i in range(k)]
+def _log(evs): _log6.write_text("".join(_j3.dumps(e) + "\n" for e in evs), encoding="utf-8")
+_env6 = {k: os.environ.get(k) for k in ("HYGIENE_GROOM", "HYGIENE_OWNER_RULES")}
+os.environ["HYGIENE_GROOM"] = "on"; os.environ["HYGIENE_OWNER_RULES"] = "on"
+try:
+    _log(_fails(71, 3) + _fails(72, 2))      # 71 stopped, 72 one attempt left, 73 never failed
+    r = RH.split([iss(71, "pack"), iss(72, "pack"), iss(73, "pack")], [], max_core=1)
+    assert r["startable"] == [72, 73] and r["stopped"] == [71], r
+    assert "#71 stopped" in RH.text(r) and "1 held" in RH.text(r), RH.text(r)
+    why = RH.reasons([iss(71, "pack"), iss(73, "pack")], [], 1)
+    assert "rule 11" in why[71] and why[73].startswith("startable"), why
+    assert RH.owner_line([iss(71, "pack"), iss(73, "pack")], [], 1).startswith("1 issue can run now of 2")
+    r = RH.split([iss(71, "core"), iss(74, "core")], [], max_core=1)      # a stopped core task takes no core slot from the next one
+    assert r["startable"] == [74] and r["core"] == [] and r["stopped"] == [71], r
+    assert RH.split([iss(71, "pack")], [pr(71, "owner-merge")], max_core=1)["owner"] == [71], "a merge-OK hold keeps its own name"
+    _sc = _RN.stall_counts([{**iss(71, "pack", body="do x\n\n## Acceptance\n- done\n"), "title": "t", "updatedAt": "2026-12-07T00:00:00Z", "author": {"login": "oren-study-bot", "is_bot": True}}])
+    assert "rule 11" in _sc["held"].get(71, "") and _sc["raw"] == 0, ("the stall alarm names the holder", _sc)
+    # F1 over two hours with free lanes: the stopped task has no clock, the normal one ages
+    _c6 = {"open": [{"number": n, "labels": [{"name": "ready-for-agent"}, {"name": "pack"}], "body": ""} for n in (71, 73)], "prs": []}
+    _only = {**_c6, "open": _c6["open"][:1]}
+    def _f1(cache, st, t): return H.SPECS["F1"]["fn"](H.snapshot(t, _rn2, st, cache=_cp.deepcopy(cache), conf={}, R=FreeR))
+    _s6, _s7 = {}, {}
+    _f1(_c6, _s6, now - 7200); assert abs(_f1(_c6, _s6, now) - 120) < .01 and set(_s6["ready_free"]) == {"73"}, _s6["ready_free"]
+    _f1(_only, _s7, now - 7200); assert _f1(_only, _s7, now) == 0.0, "only a stopped task = no ready wait"
+    # it counts again once rule 11 no longer stops it: the groomer off, or its attempts cleared; the clock starts then
+    os.environ["HYGIENE_GROOM"] = "off"
+    r = RH.split([iss(71, "pack")], [], max_core=1); assert r["startable"] == [71] and "stopped" not in r, r
+    assert _f1(_only, _s7, now + 600) == 0.0 and abs(_f1(_only, _s7, now + 1800) - 20) < .01, "ages from the moment it can start"
+    os.environ["HYGIENE_GROOM"] = "on"
+    assert _f1(_only, _s7, now + 2400) == 0.0, "stopped again: the clock is dropped"
+    _L.mark_decided(71, _log6.parent, now)      # the groomer's decision clears the attempts
+    r = RH.split([iss(71, "pack")], [], max_core=1); assert r["startable"] == [71] and "stopped" not in r, r
+    assert _f1(_only, _s7, now + 3000) == 0.0 and abs(_f1(_only, _s7, now + 3600) - 10) < .01
+finally:
+    for k, v in _env6.items(): os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    _log6.unlink(missing_ok=True) if _old6 is None else _log6.write_text(_old6, encoding="utf-8")
+print("ok #1832")
+
+# #6271: the pass refused a pick whose cached PR cannot tell us whether it can resume.
+from unittest.mock import patch
+from runner_fill import save_pass_holds
+
+_recent = time.time()
+_pr_issue = iss(80, "pack", body="## Acceptance\n- Done")
+_file_issue = iss(81, "pack", body="## Acceptance\n- Done")
+_cut = {**pr(80), "comments_cut": True}
+_cut_cache = {"ts": _recent, "open": [_pr_issue, _file_issue], "prs": [_cut]}
+_live_cache = {**_cut_cache, "open": [{**i, "labels": [{"name": l} for l in i["labels"]]} for i in _cut_cache["open"]]}
+_pick_drops = {81: "#82 names the same file tools/example.py"}
+
+def _split6271():
+    return RH.split(_cut_cache["open"], _cut_cache["prs"], max_core=1)
+
+assert _split6271()["startable"] == [80, 81], "cut comments alone do not hold ready work"
+with patch.object(time, "time", return_value=_recent):
+    save_pass_holds([], {80: "pr-wait"}, _pick_drops)
+with patch.object(_RN, "gh", side_effect=AssertionError("unexpected GitHub read")) as failed_gh, \
+     patch.object(_RN.remote, "sh", side_effect=AssertionError("unexpected remote command")) as failed_remote, \
+     patch.object(_RN, "total_lanes", return_value=4), patch.object(_RN, "core_held", return_value=0), \
+     patch.object(ghcache, "view", return_value=_live_cache), patch.object(ghcache, "load", return_value=_live_cache), \
+     patch.object(idle_kind, "check", return_value=None) as idle_check:
+    split = _split6271()
+    assert split.get("pr_wait") == [80] and split.get("same_file") == [81] and split["startable"] == [], split
+    assert "same file" in RH.reasons(_cut_cache["open"], [_cut], 1)[81]
+    # The health snapshot has separate GitHub-backed metrics. Deny their read budget for this C2 sample.
+    snapshot = H.snapshot(_recent, _RN.RUNS, {}, cache=_live_cache, R=_RN, conf={},
+                          gh=failed_gh, allow=lambda *a, **k: False, git=lambda *a: "")
+    assert H.SPECS["C2"]["fn"](snapshot) == 0.0, snapshot
+    assert W.live_idle_data() == (0, 0, 4)
+    W.idle_tick(_recent)
+    assert idle_check.call_args.args[3] == 0, idle_check.call_args
+    failed_gh.assert_not_called()
+    failed_remote.assert_not_called()
+
+assert RH.split([_pr_issue], [_done(80)], max_core=1)["startable"] == [80], "complete PR evidence takes precedence"
+with patch.object(time, "time", return_value=_recent + 600):
+    assert _split6271()["startable"] == [80, 81], "expired pass refusals stop counting"
+save_pass_holds([_file_issue], {}, _pick_drops)
+assert _split6271()["startable"] == [80, 81], "a later fill clears holds, including a clash that resolved during the fill"
+save_pass_holds([], {}, {80: "start check (pr-wait)", 81: "start check (same-file)"})
+split = _split6271()
+assert split.get("pr_wait") == [80] and split.get("same_file") == [81], split
+save_pass_holds([], {}, {})
+assert _split6271()["startable"] == [80, 81], "an empty later fill replaces the previous refusals"
+print("ok #6271")
+
+# A watchdog check can refuse every pick, leaving no runner pass to renew the hold.
+with patch.object(time, "time", return_value=_recent + 1200), \
+     patch.object(_RN, "PICK_WHY", ["start checks: all 1 pick(s) refused"]), \
+     patch.object(_RN, "PICK_REFUSED", {80: "start check (pr-wait)"}), \
+     patch.object(W, "_gov_file", return_value={}):
+    W.note_all_refused([_pr_issue])
+    assert _split6271().get("pr_wait") == [80]

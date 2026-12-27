@@ -1,7 +1,7 @@
 """#142 dashboard: pure model() and text(). Run: python3 tools/runner/test_dashboard.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # #229: tests never write to the live .runs
 os.environ["OREN_TEST"] = "1"   # #325: start_pregen never launches a real pregen.js under tests
-import calendar, re, sys, time
+import calendar, sys
 sys.argv.append("--dry-run")
 import dashboard as D
 now = calendar.timegm((2026, 11, 26, 8, 0, 0, 0, 0, 0))
@@ -16,37 +16,15 @@ m = D.model(issues, prs, ev, now)
 assert m["open"] == 6 and m["by_prio"] == {"P0": 1, "P1": 1, "P2": 2, "P3": 0, "-": 2}, m["by_prio"]
 assert {k: [r["n"] for r in v] for k, v in m["by_state"].items()} == {"running": [1], "ready": [5], "waiting": [3, 4], "needs_you": [2], "later": [6]}, m["by_state"]
 assert (m["closed_24h"], m["closed_7d"], m["closed_total"], m["merged_24h"], m["open_prs"]) == (1, 2, 2, 1, 1), (m["closed_24h"], m["closed_7d"], m["closed_total"], m["merged_24h"], m["open_prs"])
-assert len(m["days"]) == 14 and m["days"][0]["label"] == "13 Nov" and m["days"][-1]["closed"] == 1 and m["days"][-1]["open_end"] == 6, m["days"][-1]
 t = D.text(m)
 assert t.startswith("Open issues: 6  (P0 1, P1 1, P2 2, P3 0, no priority 2)") and "Needs you: #2 t2" in t and "Last deploy:" in t, t
-assert "<svg" in D.page(m) and "#2</a>" in D.page(m)
 # #5414: needs-info is in the same group as on the board (not "waits for you"; blocked still wins, and it never reads as ready to start)
 assert D.state_of(I(11, "OPEN", ["needs-info"]), set()) == "later" and D.state_of(I(11, "OPEN", ["needs-info", "ready-for-agent"]), set()) == "later"
 assert D.state_of(I(11, "OPEN", ["needs-info", "blocked"]), set()) == "waiting"
 assert D.why_of(I(11, "OPEN", ["needs-info"]), "later", set(), {}, set()) == "waits for more information"
-# #293: the PC load line (pcload.py's .runs/pc.json), red on the page when alarmed
+# #293: the PC load line (pcload.py's .runs/pc.json)
 mp = {**m, "pc": "PC: CPU 91% · RAM 12% free · ALARM"}
 assert "PC: CPU 91% · RAM 12% free · ALARM" in D.text(mp) and "PC: CPU" not in t
-assert 'style="color:var(--bad)">PC: CPU 91%' in D.page(mp)
-# the answer at the top (verdict): worst thing first, every sentence from the model's own numbers
-v = D.verdict(m)
-assert (v["level"], v["head"]) == ("you", "1 issue needs you") and "1 issue waits for your answer or decision." in v["why"], v
-pg = D.page(m)
-assert "NEEDS YOU" in pg and "<h2>Needs you" in pg and "Is the system healthy?" in pg and "Watcher status is not available" in pg
-calm = [i for i in issues if i["number"] != 2]
-v = D.verdict(D.model(calm, prs, ev, now))
-assert v["level"] == "ok" and v["head"] == "On track" and "closing 0.2 per hour, new 0.0 per hour" in v["why"][0], v      # 1 closed in the last 6 h, none opened
-idle = D.model([i for i in calm if i["number"] != 1], prs, ev, now)                    # nothing runs, #5 is ready
-v = D.verdict(idle)
-assert v["level"] == "slow" and v["head"] == "Nothing is being worked on right now", v
-pg = D.page(idle)
-assert "<h2>Needs you" not in pg and "Nothing is being worked on right now.</p>" in pg  # no empty 'Needs you' card; honest empty state
-grow = D.verdict(D.model(calm + [I(20 + k, "OPEN", ["ready-for-agent"], c="2026-11-26T07:30:00Z") for k in range(3)], prs, ev, now))
-assert grow["level"] == "slow" and grow["why"] == ["In the last 24 hours 1 issue was closed and 3 new ones came in."], grow
-failed = D.verdict(D.model(calm, prs, ev[:2] + [{"ts": now - 600, "issue": 0, "event": "deploy", "ok": False}], now))
-assert failed["level"] == "bad" and "failed" in failed["why"][0], failed
-esc = D.page(D.model([{**I(31, "OPEN", ["ready-for-agent"]), "title": "<i>x</i> & y"}], prs, ev, now))
-assert "&lt;i&gt;x&lt;/i&gt; &amp; y" in esc and "<i>x" not in esc                       # issue titles are escaped
 print("ok dashboard")
 # v2 (#169): forecast ranges and honesty, truth numbers, running step
 f = D.forecast(10, [now - 600 * k for k in range(12)], [now - 3600], now, 48)     # 12 closed in the last 2 h, 1 opened
@@ -61,20 +39,13 @@ m2 = D.model(issues, prs, ev2, now, log)
 assert (m2["truth"]["started"], m2["truth"]["finished"], m2["truth"]["fixes"], m2["truth"]["passes"]) == (2, 1, 1, 1), m2["truth"]
 assert m2["truth"]["stuck"] == [("integrate.sh exit 4", [3, 4])], m2["truth"]["stuck"]
 assert [(r["n"], r["step"]) for r in m2["running"]] == [(1, "deploying")], m2["running"]
-assert len(m2["hours"]) == 24 and m2["recent"][0]["n"] == 7
 t2 = D.text(m2)
 assert "Forecast (estimate" in t2 and "merged 1 (50%; by the runner alone 1)" in t2, t2
-pg = D.page(m2)
-assert "ESTIMATE" in pg and "How the work really gets done" in pg and "Recently finished" in pg
-# #148: the finish-rate tile on the first screen, with the top stuck reasons from runner.log
+# #148: the finish rate
 assert D.S.finish_rate(ev2, now) == (1, 2) and D.S.finish_rate([], now) == (0, 0)
 assert D.S.finish_rate(ev2 + [{"ts": now - 90000, "issue": 9, "event": "start"}], now) == (1, 2)      # older than 24 h: not counted
-first = pg.split("More details")[0]
-assert "1 of 2" in first and "started issues merged" in first and "integrate.sh exit 4 (2)" in first, first
-low = D.page(D.model(issues, prs, ev2 + [{"ts": now - 500, "issue": 5, "event": "start"}], now, log))     # 1 of 3: under 50%
-assert re.search(r'<div class="card attn"><div class="big">1 of 3</div>', low)
 print("ok dashboard v2")
-# #171 oversight + AI card
+# #171 oversight
 wl = "\n".join(["2026-11-26 07:30:00 told orchestrator: IDLE ALARM (watchdog): PR #31 quiet", "2026-11-26 07:40:00 told orchestrator: TREND ALARM: x",
                 "2026-11-26 07:50:00 closed window issue-5 (t1, was live)", "2026-11-26 07:55:00 error: boom", "2026-11-26 07:56:00 trends: 24h: started 3",
                 "2026-11-24 07:00:00 told orchestrator: too old", "garbage"])
@@ -82,14 +53,6 @@ o = D.oversight(wl, now - 30, now - 600, "09:32 · 0 actions", now - 4000, now)
 assert (o["told"], o["idle"], o["trend"], o["closed_windows"], o["errors"]) == (2, 1, 1, 1, 1), o
 assert o["last_told"][0][1].startswith("TREND") and o["trends_last"] == "trends: 24h: started 3"
 assert "STOPPED" not in D.ov_text(o) and "STOPPED" in D.ov_text(D.oversight("", now - 900, None, "", None, now))
-m2["ov"] = o
-pg = D.page(m2)
-assert "Oversight: who watches the system" in pg and "STOPPED?" in pg     # observer last ran 67 min ago > 60
-vb = D.verdict(m2)
-assert vb["level"] == "bad" and vb["head"] == "Something looks wrong" and vb["why"][0].startswith("The observer looks stopped"), vb
-assert "PROBLEM" in pg and "2 of 6 checks need a look" in pg and "1 idle alarm and 1 trend alarm" in pg     # observer stopped + #3 blocked
-assert [(n, ok) for n, _, _, ok in D.watcher_health(o)] == [("runner", True), ("watchdog", True), ("observer", False)]
-assert "AI assessment" not in pg   # #2485: no hourly AI assessment card
 assert not any(hasattr(D, n) for n in ("ai_refresh", "ai_tick", "ai_load")) and "dashboard-ai" not in open(D.__file__, encoding="utf-8").read().replace("dashboard-ai\" not in", "")   # #2485: nothing starts a dashboard-ai headless run
 print("ok dashboard oversight")
 # #173 merge ETA per issue + bottom line
@@ -108,12 +71,6 @@ assert D.eta_str("waits for you", now) == "waits for you" and "–" in D.eta_str
 mm = {"plan": pl, "rows": [{**r, "title": "t"} for r in rows0], "now": now}
 bl = dict(D.bottom_line(mm))
 assert "all 1 P0" in bl and "2 without an estimate" in bl["everything open now"], bl
-pg = D.page(m2)
-assert "When will it be finished?" in pg and "<h2>Timeline" in pg and "ESTIMATE" in pg and "Next in line" in pg
-assert "≈ " + D.eta_str(m2["plan"][1], now) in pg and "merged, now going live" in pg     # the running issue: its estimate and its step in plain words
-assert "No estimate for" in pg and "(waits for you)" in pg                              # the P0 that waits for the owner is named, not hidden
-assert pg.count("<details") >= 6 and "How these numbers are made" in pg and "stats.jsonl" in pg.split("How these numbers are made")[1]
-assert "stats.jsonl" not in pg.split("More details")[0]                                # no internal file names on the first screen
 assert D.last_eta(mm, mm["rows"])[0] == (max(x[0] for x in pl.values() if isinstance(x, tuple)), max(x[1] for x in pl.values() if isinstance(x, tuple)))
 assert "Bottom line (estimate)" in D.text(m2)
 pl1 = D.eta_plan(rows0, run0, t0, {"c6": 50.0, "c24": 50.0}, now, lanes=1)        # 1 lane, busy until #6 merges
@@ -129,16 +86,12 @@ assert [r["n"] for r in m3["running"]] == [1], m3["running"]
 t3 = D.text(m3)
 assert "Lanes: local 1/" in t3 and "cloud #11 t11 — working · last " in t3 and " · STALE · https://claude.ai/code/session_01A" in t3, t3
 assert "cloud #12" not in t3 and "Cloud done: #12 t12" in t3, t3                         # #263: done goes to DONE, not the lanes
-pg3 = D.page(m3)
-assert "Cloud lanes" in pg3 and ">session</a>" in pg3 and "STALE" in pg3
-assert "Cloud lanes" not in D.page(m)
-assert "Cloud lanes" in pg3 and "Cloud done" in pg3 and "pull/201" not in pg3.split("Cloud lanes")[1].split("</section>")[0]
 assert [c["n"] for c in m3["cloud"]] == [11] and [c["n"] for c in m3["cloud_done"]] == [12]
 # #263: all cloud sessions done -> no cloud lane, count 0; a manual session still working gets a 'manual' tag
 m5 = D.model(ic, prs, ev, now, "", [{**cl[0], "state": "done"}, cl[1]])
-assert m5["cloud_n"] == 0 and m5["cloud"] == [] and "Cloud lanes" not in D.page(m5), m5["lanes"]
+assert m5["cloud_n"] == 0 and m5["cloud"] == [], m5["lanes"]
 m6 = D.model(ic, prs, ev, now, "", [{**cl[0], "manual": True}, cl[1]])
-assert "cloud #11 t11 — working · manual · last " in D.text(m6) and '<span class="tag">manual</span>' in D.page(m6)
+assert "cloud #11 t11 — working · manual · last " in D.text(m6)
 print("ok dashboard cloud")
 # #192: with deploy_in_ci the deploys come from the GitHub deployments of the deploy workflow (environment production), not stats.jsonl
 st = [{"state": "success", "created_at": "2026-11-26T07:50:00Z", "environment_url": "https://ab.oren-game.pages.dev"},
@@ -169,24 +122,20 @@ D.R.run = _r0
 assert sum("deployments?" in c for c in _calls) == 1 and len(_ev) == 1 and _v["n"] == 5, (_calls, _ev, _v)
 mv = D.model(issues, prs, ev, now); mv["voice"] = D.voice_missing(vs)
 assert "Voice: 22 of 3400 kid sentences have no recording yet (first 20 in the deploy log)" in D.text(mv)
-hc = D._health_card(mv)
-assert "Voice recordings" in hc and "22 of 3400 kid sentences" in hc and "MISSING" in hc
 mv0 = D.model(issues, prs, ev, now); mv0["voice"] = D.voice_missing([{"context": "voice-missing", "description": "0 of 3400 kid sentences have no recording yet"}])
-assert "Voice:" not in D.text(mv0) and "no recording yet" not in D._health_card(mv0)
-bad = lambda h: re.search(r"(\d+) of \d+ checks need", h)
-assert (bad(hc).group(1) if bad(hc) else "0") == (bad(D._health_card(mv0)).group(1) if bad(D._health_card(mv0)) else "0")   # not a failure
+assert "Voice:" not in D.text(mv0)
 print("ok dashboard voice missing (#400)")
 m3["governor"] = "governor: 6 lanes (5h 40% -> ~89% at 19:00)"
-assert "Lanes: " in D.text(m3) and "· governor: 6 lanes (5h 40% -> ~89% at 19:00)" in D.text(m3) and "governor: 6 lanes" in D.page(m3)
+assert "Lanes: " in D.text(m3) and "· governor: 6 lanes (5h 40% -> ~89% at 19:00)" in D.text(m3)
 m3["governor"] = "governor: 4 lanes · efficiency 1.00 merged/10% (last 0.75) · wasted 1 (last 3)"   # #245
-assert "efficiency 1.00 merged/10% (last 0.75) · wasted 1 (last 3)" in D.text(m3) and "efficiency 1.00 merged/10%" in D.page(m3)
+assert "efficiency 1.00 merged/10% (last 0.75) · wasted 1 (last 3)" in D.text(m3)
 print("ok dashboard governor")
 
 m3["github"] = "GitHub: 12 calls/min · graphql 900/5000 (18%) · core 4900/5000 (98%) · cache 20 s old · ALARM GitHub budget < 20%"   # #329
-assert m3["github"] in D.text(m3) and "graphql 900/5000 (18%)" in D.page(m3)
+assert m3["github"] in D.text(m3)
 print("ok dashboard GitHub line (#329)")
 m3["canary"] = "flow ok 14:45"   # #330: .runs/canary.json text
-assert "Canary: flow ok 14:45" in D.text(m3) and "Canary: flow ok 14:45" in D.page(m3)
+assert "Canary: flow ok 14:45" in D.text(m3)
 m3["canary"] = "NEEDS-ATTENTION: canary #401 step pr late (30 min)"
 assert "Canary: NEEDS-ATTENTION: canary #401 step pr late (30 min)" in D.text(m3)
 print("ok dashboard canary line (#330)")
@@ -199,7 +148,6 @@ mc = D.model(ci, cprs, cev, now, log)
 assert (mc["truth"]["started"], mc["truth"]["finished"], mc["truth"]["canary"]) == (2, 1, 2), mc["truth"]
 assert mc["merged_24h"] == 1, "the canary PRs are not in the merged count either"
 assert "canary PRs merged 2 (not counted above)" in D.text(mc), D.text(mc)
-assert "2</b> canary pull requests" in D.page(mc)
 print("ok dashboard canary PRs apart (#538)")
 # #236: an in-progress issue running remote without the cloud label is a cloud lane (a remote.cloud() row), not local
 ic4 = issues + [I(13, "OPEN", ["in-progress", "P0"])]
@@ -212,7 +160,7 @@ print("ok dashboard remote lanes")
 cl7 = [{"n": 13, "title": "t13", "state": "waiting for core slot", "line": "", "last": "2026-11-26T07:50:00Z", "stale": False, "pr": "", "session": ""}]
 m7 = D.model(ic4, prs, ev, now, "", cl7)
 assert m7["cloud_n"] == 0 and 13 not in [r["n"] for r in m7["running"]], (m7["cloud_n"], m7["running"])
-assert "cloud #13 t13 — waiting for core slot" in D.text(m7) and "waiting for core slot" in D.page(m7)
+assert "cloud #13 t13 — waiting for core slot" in D.text(m7)
 assert m7["lanes"] == f"local 1/{D.R.CFG.get('local_lanes', 3)} · cloud 0/{D.R.CFG.get('remote_lanes', 0)}" + (f" · canary slot 0/{D.R.CANARY_SLOT} free" if D.R.CANARY_SLOT else ""), m7["lanes"]
 print("ok dashboard core wait (#277)")
 # #282: batch members count under their batch; manual and later have their own counts, not 'not triaged'
@@ -223,7 +171,6 @@ assert {k: [r["n"] for r in v] for k, v in mp["by_state"].items() if v} == {"rea
 assert [r["batch"] for r in mp["by_state"]["waiting"]] == [40, 40] and mp["plan"][41] == "waits inside batch #40" and mp["plan"][43] == "your manual step, no card yet"
 tp = D.text(mp)
 assert "waits for another task 2" in tp and "later 3" in tp and "In batches: #40 (#41 #42)" in tp, tp
-assert "Waits for another task" in D.page(mp)
 print("dashboard #282 OK")
 # #280: 'not triaged' counts only the leftovers (no live state); an open PR or an open owner question is a live state
 lf = [I(50, "OPEN", []), I(51, "OPEN", []), I(52, "OPEN", ["later"]), I(53, "OPEN", ["needs-triage"]), I(54, "OPEN", ["later"])]
@@ -251,7 +198,6 @@ _bm = D.model(issues + [I(30, "OPEN", ["bug", "P0"], body="tour failed\n<!-- fou
                         I(33, "OPEN", ["enhancement"], body="Owner wants")], prs, ev, now)
 assert _bm["bug_sources"] == {"tester": 1, "owner": 2}, _bm["bug_sources"]
 assert "Bugs found by the tester: 1 · reported by the owner from the live game: 2" in D.text(_bm), D.text(_bm)
-assert "found by the tester" in D.page(_bm)
 # #1213: control session context against the refresh limit
 assert D.ctx_line({"_ctx": {"orchestrator": 90000, "inbox": 160000}, "_ctx_limit": 150000}) == "Control context: inbox 160k/150k NEEDS-ATTENTION · orchestrator 90k/150k"
 assert D.ctx_line({}) == "" and D.ctx_line({"_ctx": {"inbox": 1}}) == ""
@@ -267,3 +213,16 @@ for _t in tokenize.generate_tokens(io.StringIO(Path(D.__file__).read_text(encodi
     elif _t.type == tokenize.FSTRING_END: _st.pop()
 assert not _bad, f"dashboard.py f-string nests its own quote (needs Python 3.12) at lines {sorted(set(_bad))}"
 print("dashboard #618 OK")
+# #5696: the HTML page and its browser are gone; the command prints the text and writes no file
+import io as _io
+_src = Path(D.__file__).read_text(encoding="utf-8")
+assert not any(w in _src for w in ("webbrowser", "<html", "<div", "dashboard.html")) and not hasattr(D, "page"), "dashboard.py holds no page"
+_g, _argv, _so = D.gather, sys.argv, sys.stdout
+D.gather = lambda: {**m, "ov": o}
+try:
+    for _a in (["dashboard.py", "--text"], ["dashboard.py"]):
+        sys.argv = _a; sys.stdout = _io.TextIOWrapper(_io.BytesIO(), encoding="utf-8"); D.main(); sys.stdout.seek(0); _out = sys.stdout.read(); sys.stdout = _so
+        assert _out == D.text(m) + "\n" + D.ov_text(o) + "\n", _out
+finally: D.gather, sys.argv, sys.stdout = _g, _argv, _so
+assert not list(D.R.RUNS.glob("*.html"))
+print("ok dashboard text only (#5696)")

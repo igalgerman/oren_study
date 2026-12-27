@@ -45,7 +45,7 @@ Drill (#866 Acceptance 'Live'): once the owner saved the secret (to-do card) and
 Test: `tools/console/tests/api.test.js` ('pc-watch'); the push line the phone shows for it is the neutral console line of `oren2/cf/public/sw.js` (a neutral line, no word about a question), the notice says what happened.
 
 ## Play log (#715, #1567)
-Run `python3 tools/runner/logkey_check.py` first. The read-only log key is a network secret of the cloud environment (see docs/agents/remote.md): the proxy adds it, so send no key header. Read the log with
+Run `python3 tools/runner/logkey_check.py` first. The read-only log key is a network secret of the cloud environment (see docs/agents/remote.md): the proxy adds the `x-admin-key` header. Keep `LOG_READ_KEY` out of the session environment and send no key header. Read the log with
 `python3 tools/playlog.py day <date> --by <worker|review|tester|retro|other>` (what started the read, #5974; the retro says `--by retro`) or `curl https://oren-game.pages.dev/api/log/summary?days=1`. Never ask for the key. If the check prints
 `cloud log key missing`, go on without the log. Post aggregates only (counts, ids, times), never raw events or kid answers.
 
@@ -73,7 +73,7 @@ You are the NIGHTLY RETRO of the Oren study flow for today (Asia/Jerusalem date)
 Follow docs/agents/skills/retro.md for the DAY (today's issues, PRs, runner/reviewer comments, `Deploy failed`/canary issues,
 the `ai-observer` issue comments), then docs/agents/skills/handoff.md for the two handoffs. Every proposal points to a concrete
 moment (an issue/PR #n, a comment time HH:MM); no evidence -> leave it out. Play log: read today's with the section "Play log"
-above (summary endpoint or tools/playlog.py with `LOG_READ_KEY` from the environment, never ask for the key) and end the issue
+above (summary endpoint or `tools/playlog.py` with `--by retro`, using the proxy key) and end the issue
 body with `PLAYLOG: HTTP <status>, <n> sessions` (status code and session count only, never the key or raw events).
 #4313: there is ONE standing issue `Daily retro` (labels `retro`, `P2`, never closed); each day's report is a COMMENT on it, never a new issue. Write the report below to a file
 (first line `<!-- retro-day <date> -->`, then `Daily retro <date>`) and post it with `python3 tools/runner/nightly.py post-retro <date> <file>` (REST only; it creates the standing issue when missing,

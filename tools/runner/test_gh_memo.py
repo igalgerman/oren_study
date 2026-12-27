@@ -40,7 +40,7 @@ calls.clear(); r2 = PL.read(gh, F, now=130.0, reuse_s=90)
 assert sum(1 for c in calls if c[1] == "view") == 0 and all("comments" in p for p in r2), "unchanged PRs: no view"
 PRS[3] = {**PRS[3], "updatedAt": "T2"}; calls.clear(); PL.read(gh, F, now=140.0, reuse_s=90)
 assert [c[2] for c in calls if c[1] == "view"] == ["4"], "only the changed PR is read again"
-calls.clear(); PL.read(gh, F, now=400.0, reuse_s=90); assert sum(1 for c in calls if c[1] == "view") == 20, "older than reuse_s: all read again"
+calls.clear(); PL.read(gh, F, now=400.0, reuse_s=90); assert sum(1 for c in calls if c[1] == "view") == PL.REFILL_MAX, "older than reuse_s: a bounded part is read again (#5930)"
 calls.clear(); PL.read(gh, F, now=401.0); assert sum(1 for c in calls if c[1] == "view") == 20, "reuse_s=0 (merge path): always live"
 
 # 3. a step counts its real gh calls and memo hits, and logs them when slow

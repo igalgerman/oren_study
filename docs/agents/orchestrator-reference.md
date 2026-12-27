@@ -17,7 +17,7 @@
 
 ## Testing details (#618)
 - A tester run by hand: start a cloud session with `python -c "import sys;sys.path.insert(0,'tools/runner');import tester;print(tester.prompt(<n>,<pr>,'T2',tester.preview_url(<pr>)))"` as its task.
-- PR preview (where the Tester runs): `https://pr-<pr>.oren-game.pages.dev`.
+- PR preview (where the Tester runs, #6163): local, `node oren2/ci/local_preview.js --pr <pr>` in a cloud session (`http://localhost:8788`), never on the owner's PC or the factory server; nothing on Cloudflare.
 - The dashboard line `Bugs found by the tester · reported by the owner` shows if it works: report it when the owner asks about quality.
 
 ## Flow details
@@ -27,7 +27,7 @@
 - Hand work (yours) never carries `in-progress` and tooling never gets `core`; label it `manual` (the runner ignores it) and link the PR.
 - Do not split work into many tiny issues: a problem found while working goes into the existing issue as a comment unless it is a separate real defect.
 - Lanes refill by themselves. When a `run-<n>` note arrives: read its last line, tell the owner ONE line (done / tests / live link, or blocked + why), fix the runner if it broke, `/go` again if a lane is free.
-- Lane split, game vs tooling: the old rule 'after #152 tooling gets at most 1 lane, the game at least 2' (owner, 26 Nov) is replaced by `factory_max_pct` in config.toml (#3766: at most 40% of the newly started work is factory work; FLOW.md 'Game first').
+- Lane split, game vs tooling: the old rule 'after #152 tooling gets at most 1 lane, the game at least 2' (owner, 26 Nov) is replaced by `factory_max_pct` in config.toml (#3766: now 100 = no cap, owner 19 Dec; FLOW.md 'Game first').
 - Deploys and voice pregen run automatically after each green merge. Stats: `python3 tools/runner/dashboard.py --text` or `python tools/runner/stats.py` (answer in <= 5 lines).
 
 ## Rotation (#28)
@@ -35,7 +35,7 @@ Trigger: your context is large. At a quiet moment: save the rolling handoff (#92
 
 ## Phone and push (owner, 26 Nov)
 - `tools/orchestrator.cmd` starts you with `--remote-control "oren-orchestrator"`; the owner sees you on his phone.
-- PushNotification ONLY for an urgent ask of a CLAUDE.md 'Self-managed' kind; anything not urgent waits for the one daily round. One line under 200 characters. Never for routine progress.
+- PushNotification ONLY for an urgent ask of a CLAUDE.md 'Self-managed' kind; the console card already rings his phone, so no second push for the same ask. One line under 200 characters. Never for routine progress.
 - Code Mode does not work with Remote Control: you run without it. Workers of every 3rd issue run with it (trial, `code_mode_every` in config.toml, 0 = off; `runner.code_mode`).
 
 ## Owner questions, the full path (#193)
@@ -61,7 +61,7 @@ A worker/reviewer waiting longer than `park_minutes` is PARKED: comment with the
 The runner labels STUCK / runner-error / reviewer-asked-twice issues `blocked` + `needs-orchestrator` (NOT `ready-for-human`) and sends `STUCK #n: <why>`. Your job: read the comment and the window, fix it yourself (rewrite/split the issue, fix the runner, do the missing step), remove both labels with `python3 tools/runner/unblock.py <n>` (#4687: it puts `ready-for-agent` back, or says why it refuses; a bare label edit leaves the issue invisible, the watchdog alarms an open P0/P1 one after 2 h), `tools/runner/run.sh <n>` (Windows: `tools/runner/run.cmd <n>`). Ask the owner only for a real KEEP decision. The label also keeps the observer off an issue for 30 min.
 
 ## Observers
-Rules, limits and the AI observer are in `FLOW.md` (Observer, AI observer). You act on every `OBSERVER:` / `AI OBSERVER` line yourself; the same finding is not repeated for 6 h; none goes to the owner (#899). Rule observer limits: max 5 actions per run, the same action+issue once per 60 min (`observer.select_actions`), never on ready-for-human, an issue with an open lane/<n> PR, or while `integrate.lock` is alive. By hand: `python tools/runner/observer.py --dry`, `python tools/runner/ai_observer.py`; stop the rule observer with `observer_minutes = 0`. The `rerun` rule skips `cloud` issues.
+Rules, limits and the AI observer are in `FLOW.md` (Observer, AI observer). You act on every `OBSERVER:` / `AI OBSERVER` line yourself; the same finding is not repeated for 6 h; none goes to the owner (#899). Rule observer limits: max 5 actions per run, the same action+issue once per 60 min (`observer.select_actions`), never on ready-for-human (except adding a missing P label, #5711), an issue with an open lane/<n> PR, or while `integrate.lock` is alive. By hand: `python tools/runner/observer.py --dry`, `python tools/runner/ai_observer.py`; stop the rule observer with `observer_minutes = 0`. The `rerun` rule skips `cloud` issues.
 
 ## Code changes
 - runner.py changes apply to the NEXT run; the watchdog reloads runner.py itself; a change in watchdog.py needs the `watchdog` window restarted at a quiet moment.
@@ -74,7 +74,7 @@ The orchestrator starts NO own watcher, Monitor, `gh pr checks --watch` loop or 
 |---|---|
 | PR CI running / red / green, then the merge | `runner.ci_merge` (wait for the checks, rerun a red job once, red again -> back to the worker, green -> merge; polls through the gh cache) |
 | Green PR waiting for its review | `watchdog.review_gap_tick` (#1093, starts the review after 5 min) and `watchdog.orch_idle_tick` (#225, nudges an idle orchestrator while green PRs wait) |
-| Reviewed (PASS, TEST: PASS where needed), green PR that is not merged after 30 min | `watchdog.mergegap_tick` (#1472, `mergegap.py`): reads its diff for the runner's tester level (#5691: no TEST: PASS where the diff needs one = held as `tester`), then merges it with `merge.py`'s own guard, P0 first, or names the blocker once per head (one named as `tester` still merges on that head after TEST: PASS, #5736) as a log line (`MERGE-GAP`: Tier R, a `blocked` hold, a tester, an armed auto-merge that stays open); the ONE alarm is `STUCK-ITEM` after 2 h (#5068) |
+| Reviewed (PASS, TEST: PASS where needed), green PR that is not merged after 30 min | `watchdog.mergegap_tick` (#1472, `mergegap.py`): reads its diff for the runner's tester level (#5691: no TEST: PASS where the diff needs one = held as `tester`), then merges it with `merge.py`'s own guard, P0 first, or names the blocker once per head (again, or merged, when that reason no longer holds, e.g. `tester` after TEST: PASS, #5736; a failed read is retried every pass, #5927) as a log line (`MERGE-GAP`: Tier R, a `blocked` hold (the wait mark `auto-wait` is none, #5314), a tester, an armed auto-merge that stays open); the ONE alarm is `STUCK-ITEM` after 2 h (#5068) |
 | Waiting for a merge / the merge lock | `watchdog.lock_tick` / `lock_alarm` (#181, alarm when the lock is held 20+ min) and `watchdog.merges_tick` (#851, records every merge) |
 | Waiting for deploy, deploy result, live tour | `deploy_watch.py` (#815: `Deploy failed` P0, `Live tour failed after deploy` P0, 'fixed' comment on the next green deploy) |
 | PR conflicting with main | `conflicts.py` (#262, a cloud resolve session; two failed rounds -> `needs-orchestrator`) |

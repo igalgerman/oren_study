@@ -55,9 +55,7 @@ const { chromium } = require('playwright');
   // #1083 daily canary (ci/canary.js): the clip rule, then a real Edge + tablet walk of two screens against the local page; broken clips make it red
   { const C = require('../ci/canary'), fs = require('fs'), path = require('path');
     const good = [{ text: 'a', status: 200, type: 'audio/mpeg', bytes: 10 }], played = [{ text: 'a', ok: true }];
-    const said = C.clipVerdict([{ text: 'שלום', status: 404, type: '', bytes: 0 }], played).join(' ');
-    ok('#5924 the canary report holds no spoken text', !/[\u0590-\u05FF]/.test(said) && /^http 404: clip [0-9a-f]{8}/.test(said), said);
-    ok('#5924 hush removes Hebrew from a failure reason', require('../ci/hush').hush('{"sayNow":"שלום לך","n":1}') === '{"sayNow":"… …","n":1}');
+    await require('../ci/hush.test');
     ok('#1083 clip rule: good clips pass', C.clipVerdict(good, played).length === 0);
     ok('#1083 clip rule: http error, empty, non-audio, failed play are red', C.clipVerdict([...good, { text: 'b', status: 404, type: 'audio/mpeg', bytes: 5 }, { text: 'c', status: 200, type: 'audio/mpeg', bytes: 0 }, { text: 'd', status: 200, type: 'text/html', bytes: 9 }], [...played, { text: 'e', ok: 'play refused NotAllowedError' }]).length === 4);
     ok('#1083 clip rule: an aborted clip (the game stopped it) is not red, but a walk with only aborted clips is', C.clipVerdict(good, [...played, { text: 'f', ok: 'aborted' }]).length === 0 && C.clipVerdict(good, [{ text: 'f', ok: 'aborted' }]).length === 1);

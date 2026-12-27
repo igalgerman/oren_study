@@ -16,7 +16,7 @@ node oren2/tests/arcade.test.js phone   # one suite; desktop|phone variant where
 Logs: `tests/.tmp/logs/<suite>.log`. Every suite prints `PASS …` / `FAIL …` lines and a final `RESULT <name> <pass> <fail>`.
 
 Time budget (#187): run.sh times every suite into `tests/.tmp/times.tsv` and FAILS a suite slower than its line in `tests/budget.txt`
-(default 60 s; a bigger budget needs a `# why`); hard timeout 120 s per suite; CI fails a shard over 8 min (`RUN_BUDGET=480`) and shows the
+(default 60 s; a bigger budget needs a `# why`); hard timeout 120 s per suite; CI fails a shard over 8 min (`RUN_BUDGET=480`, the rerun-alone time not counted) and shows the
 times in the step summary. New test? Add it to an existing suite unless a new one is clearly needed, and give a new suite a budget line.
 Shards (#846): `tests/shards.txt` (suite, shard, seconds) decides which of the 6 CI shards runs a suite; regenerate from the latest `times-*` artifacts with `python3 tests/shards.py regen 6 times-*/times.tsv`. A suite missing there goes to the shortest shard.
 The test gardener (`python3 tools/test_garden.py`, weekly from the watchdog) proposes trims in ONE issue 'Test trim proposal (week N)'; it never deletes a test.
@@ -42,7 +42,7 @@ Needs Node and the `playwright` package with Chromium (no npm install inside the
 | health | body breaks (water, toilet, movement, eyes) at the end of an activity, meal pauses by the clock, the once-a-day topic suggestion, parent settings and log, family merge |
 | timelimit | what is left in the top bar, spoken reminders, finish-the-current-activity grace, count-based limits, the parent's "⏱️ היום" block, a grant from the parent's phone unlocking the kid's device |
 | helpbtn (desktop/phone) | #54 one help button on every question of every pack and the math levels: tap 1 = clue, tap 2 = answer + explanation, offered by itself after 2 wrong; texts with nikud and in pregen |
-| worker | the Cloudflare `_worker.js` bundle: page, icons, manifest, save API (GET/PUT/400/404/405/413), Google voice cache and `/api/tts/pregen` (fake Google) |
+| worker | the website as Cloudflare serves it: the static upload folder `cf/dist/site` (page, icons, manifest, sounds, headers, 404; #6242, `ci/pages_site.js`) and the `_worker.js` bundle: save API (GET/PUT/400/404/405/413), Google voice cache and `/api/tts/pregen` (fake Google) |
 | instructions | every activity (and the code-robot level, piano song and typing lesson behind a menu) speaks a short instruction when it opens (#55) |
 | eventlog | #348 game event log: `track()` batches to `/api/log` (one D1 row per batch), session cap, capped offline buffer, no retry loop, `/api/log/summary` (daily summary, raw events), 30-day prune; #675 every GET under `/api/log` is 401 without the parent key or the `LOG_READ_KEY` read token; plays two questions through the real worker |
 | shots | #462 session screenshots: the six moments linked to their events, the privacy rule (never the parent panel, PIN, typed text or parent play), size and count caps (30/session, 100/day, 14 days), skipped when busy/offline, one write per batch, the key-protected review page (desktop + phone, 401 without key) after playing 3 questions with 2 wrong in a row, the 'where the kid got stuck' digest |

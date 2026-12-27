@@ -17,7 +17,7 @@ RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 DAY = 86400
 # role -> skills it MUST have loaded (short names; 'mattpocock-skills:tdd' counts as 'tdd'). Same list as FLOW.md / test_role_skills.py.
 REQUIRED = {"worker": ["tdd", "pr"], "worker-bug": ["diagnosing-bugs", "tdd", "pr"], "worker-review": [], "reviewer": ["code-review"], "reviewer-light": []}
-# first-prompt markers (the runner prompts); a light review (docs-only, #1478) says "Skip the code-review skill"
+# first-prompt markers (the runner prompts); a light review (docs-only, #1478) says "Skip the code-review skill"; a one-context review (#5615) needs no skill either
 MARKERS = (("reviewer", "fresh, read-only reviewer"), ("worker", "unattended worker for GitHub issue"))
 
 def short(name):
@@ -31,7 +31,7 @@ def role_of(first_prompt):
     p = first_prompt or ""
     for role, m in MARKERS:
         if m in p[:600]:
-            if role == "reviewer" and "Skip the code-review skill" in p: return "reviewer-light"
+            if role == "reviewer" and ("Skip the code-review skill" in p or "ONE CONTEXT (A/B trial" in p): return "reviewer-light"      # #5615: the one-context prompt forbids the skill (review_cut.ONE_CONTEXT_MARK)
             if role == "worker" and "This is a read-only review issue" in p: return "worker-review"
             if role == "worker" and "This is a BUG" in p: return "worker-bug"
             return role

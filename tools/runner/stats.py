@@ -1,4 +1,4 @@
-"""Timing stats from .runs/stats.jsonl. `python stats.py` prints a short report."""
+"""Timing stats from .runs/stats.jsonl. `python stats.py` prints a short report; `--models` the model audit; `--machines` cloud against per-machine lane runs (#5325)."""
 import calendar, json, os, sys, threading, time
 from pathlib import Path
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
@@ -205,6 +205,34 @@ def models_lists(data):
     """-> (UNDER issues, OVER issues)"""
     return [p for p in data if p["under"]], [p for p in data if p["over"]]
 
+# ---------- #5325: cloud runs against the runs on each machine ----------
+PLACE_DAYS = 30
+
+def places_table(events, now=None, days=PLACE_DAYS):
+    """One line per place (cloud, or the machine a local run was on; a cloud start that was refused and ran local counts as local): runs started, first review that passed, median minutes from start to the worker's end,
+    average tokens of the worker and its fix rounds (input + output, no cache reads) over the runs that reported them. A number nobody recorded is '-', never 0."""
+    now = time.time() if now is None else now
+    rows, runs, cur = {}, [], {}
+    local = lambda e: e.get("machine") or "local (no machine name)"
+    for e in sorted(events, key=lambda e: e.get("ts", 0)):
+        n, ev = e.get("issue"), e.get("event")
+        if ev == "start":
+            place = "not recorded" if not e.get("where") else "cloud" if e["where"] != "local" else local(e)
+            cur[n] = {"place": place, "start": e["ts"], "work": None, "first": None, "tokens": 0}
+            if e["ts"] > now - days * 86400: runs.append(cur[n])
+        elif r := cur.get(n):
+            if ev == "worker_done" and e.get("where") == "local" and r["place"] == "cloud": r["place"] = local(e)
+            if ev == "worker_done" and r["work"] is None: r["work"] = e["ts"] - r["start"]
+            if ev in ("review_pass", "review_fix") and r["first"] is None: r["first"] = ev == "review_pass"
+            if ev in ("worker_done", "fix_done"): r["tokens"] += (e.get("input") or 0) + (e.get("output") or 0)
+    for r in runs: rows.setdefault(r["place"], []).append(r)
+    lines = [f"lane runs of the last {days} days", f"{'place':<24} {'runs':>5}  {'first review passed':>20}  {'minutes':>8}  tokens per run"]
+    for place in sorted(rows, key=lambda p: (p != "cloud", p)):
+        rs = rows[place]; seen = [r["first"] for r in rs if r["first"] is not None]; tk = [r["tokens"] for r in rs if r["tokens"]]; work = _median([r["work"] for r in rs if r["work"] is not None])
+        lines.append(f"{place:<24} {len(rs):>5}  {f'{100 * sum(seen) // len(seen)}% ({sum(seen)} of {len(seen)})' if seen else '-':>20}  {'-' if work is None else round(work / 60):>8}  "
+                     + (f"{round(sum(tk) / len(tk))} ({len(tk)} of {len(rs)} runs)" if tk else "-"))
+    return "\n".join(lines if rows else ["no lane runs in the last " + str(days) + " days"])
+
 MODELS_DOC = Path(__file__).resolve().parents[2] / "docs" / "agents" / "models.md"
 HIT_DAYS = 7
 
@@ -342,4 +370,5 @@ def _orders_now():
 
 if __name__ == "__main__":
     if "--backfill" in sys.argv: print(backfill(apply="--apply" in sys.argv))
+    elif "--machines" in sys.argv: print(places_table(read_events()))
     else: print(models_report(read_events(), issue_labels()) if "--models" in sys.argv else report(read_events(), orders=_orders_now()))

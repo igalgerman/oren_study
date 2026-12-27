@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """#5715 the machine the factory moved away from (the PC) keeps its own code and tools current, without the watchdog. beatcheck.py (every
-5 min) calls run(): the code is fetched and fast-forwarded at most once an hour (runner.sync_main: local changes are never overwritten) and
+5 min) calls run(): the code is fast-forwarded at most once an hour (first one cheap question to GitHub; only when main moved
+runner.sync_main fetches: local changes are never overwritten) and
 tool_update.py runs once a day. Each is one short child process: hidden, below-normal priority, never two at once, a hard time limit that
 ends its child processes too. No model, no runner pass, nothing stays running. Alarms go to the orchestrator (msg.py carries them across).
 Log with run time and CPU seconds: .runs/away_care.log. Usage: away_care.py measure (run both now, print time, CPU and processes left)."""
@@ -10,6 +11,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import atomic_io
+sys.path.insert(0, str(HERE.parent))
+import utf8run
 
 EVERY = {"code": 3600, "tools": 86400}
 LIMITS = {"code": 180, "tools": 1800}          # seconds, hard
@@ -84,6 +87,16 @@ def run_job(argv, limit):
             except ValueError: pass
     return {"rc": rc, "out": got, "s": time.monotonic() - t, "cpu": cpu, "left": left}
 
+def unchanged(checkout, remote, branch):
+    """True = the checkout is on `branch` at the very commit GitHub has: nothing to do. Under 5 CPU seconds is the owner's limit, and importing
+    runner.py plus a fetch of every branch cost 7: this asks for the one branch only. Anything else, also no answer: False (the full check decides)."""
+    try:
+        git = lambda *a: utf8run.run(["git", "-C", str(checkout), *a], capture_output=True, stdin=subprocess.DEVNULL, timeout=60)
+        here = git("rev-parse", "HEAD", "--abbrev-ref", "HEAD")
+        there = git("ls-remote", remote, f"refs/heads/{branch}")
+    except (OSError, subprocess.TimeoutExpired): return False
+    return here.returncode == there.returncode == 0 and here.stdout.split() == [*there.stdout.split()[:1], branch]
+
 def code_job(R, checkout=None):
     info = {}; msg = R.sync_main(info=info, checkout=checkout)
     if info.get("act") == "net": info["why"] = msg
@@ -138,8 +151,10 @@ def tick(runs, now, job, send, log, force=False):
     st["queue"] = [t for t in st.get("queue", []) if send(t) != 0][-20:]
     save()
 
-def _child(kind):
-    return run_job([sys.executable, str(Path(__file__).resolve()), kind], LIMITS[kind])
+def child(R):
+    """The real job of tick(). The code check gets the checkout, remote and branch from here, so its process need not import runner.py."""
+    more = {"code": [str(R.MAIN_CHECKOUT), R.REMOTE, R.BRANCH]}
+    return lambda kind: run_job([sys.executable, str(Path(__file__).resolve()), kind, *more.get(kind, [])], LIMITS[kind])
 
 def deliver(alarm, msg_send):
     """One queued alarm to the orchestrator. A tool alarm keeps its rule (#3374: the removed-rules list and the per-rule counts). -> rc."""
@@ -167,10 +182,11 @@ def sender():
     return lambda alarm: deliver(alarm, msg.send)
 
 def run(R):
-    locked(R, _child, sender())
+    locked(R, child(R), sender())
 
 def main(argv):
     if argv[:1] == ["code"]:
+        if len(argv) == 4 and unchanged(*argv[1:]): print(MARK + json.dumps({"act": "none", "behind": 0})); return 0
         import runner as R
         print(MARK + json.dumps(code_job(R))); return 0
     if argv[:1] == ["tools"]:
@@ -178,7 +194,7 @@ def main(argv):
     if argv[:1] == ["measure"]:
         import runner as R
         try:
-            with R.FileLock(LOCK): tick(R.RUNS, time.time(), _child, sender(), print, force=True)      # the same path as a timed run: no alarm is lost
+            with R.FileLock(LOCK): tick(R.RUNS, time.time(), child(R), sender(), print, force=True)      # the same path as a timed run: no alarm is lost
         except R.Blocked: print("a check is running right now: try again in a minute"); return 1
         return 0
     print("usage: away_care.py measure | code | tools"); return 2
