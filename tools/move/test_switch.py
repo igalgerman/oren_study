@@ -486,6 +486,7 @@ PLAY = "play data or its jobs: they have their own user on a server (data_user.p
 OWNER_KEYS = "keys and the owner's switches in the private folder: put there by him"
 OWNER_SCRIPTS = "the owner scripts' and one-time tools' records and backups"
 NOT_STATE = "not state: a file of the repo, of Claude Code or agy, or a name in a text"
+GAMEFRONT = "the game's server copy (tools/gamefront): its own data folder, not the factory's state"
 STAYS = {      # one file per line, sorted: the merge step keeps both sides' added lines (mechsync.LIST_FILES, #5931)
     # sorted-list: start
     ".claude.json": MACHINE,
@@ -586,6 +587,7 @@ STAYS = {      # one file per line, sorted: the merge step keeps both sides' add
     "names.json": OWNER_SCRIPTS,
     "newest.json": JOURNAL,
     "note.json": OWNER_SCRIPTS,
+    "now.json": GAMEFRONT,
     "orphans_seen.json": MACHINE,
     "owner_apply_allow.json": NOT_STATE,
     "owner_notice_seed.json": NOT_STATE,
@@ -597,6 +599,7 @@ STAYS = {      # one file per line, sorted: the merge step keeps both sides' add
     "owner_task_looks.json": CACHE,
     "owner_task_orphans.json": MACHINE,
     "owner_todo_seed.json": NOT_STATE,
+    "package.json": NOT_STATE,
     "page.json": PLAY,
     "parent_actions.json": NOT_STATE,
     "pass.json": CACHE,

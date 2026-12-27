@@ -93,9 +93,9 @@ assert "why" not in modcache.qs_of([{"text": "ישן", "window": "#6"}])[0], "ol
 # ---- 5) to-do items ----
 import owner_todo as T
 def _B(*a, **k): k.setdefault("no_check_why", "test item"); return T.build(*a, **k)   # #4083
-it = _B("infra", "o/r", 7, "לאשר את המפתח", ["שלב"], why="כי צריך מפתח", why_you="סוד שרק אצלו")
-assert it["why"] == {"why": "כי צריך מפתח", "why_you": "סוד שרק אצלו"}, it
-assert "why" not in _B("infra", "o/r", 7, "ישן", ["שלב"]), "an old to-do has no fields"
+it = _B("infra", "o/r", 7, "לאשר את המפתח", ["שלב"], why="כי צריך מפתח", why_you="סוד שרק אצלו", keep="secret")
+assert it["why"] == {"why": "כי צריך מפתח", "keep": "secret", "why_you": "סוד שרק אצלו"}, it
+assert _B("infra", "o/r", 7, "קצר", ["שלב"], keep="secret")["why"] == {"keep": "secret", "why_you": OW.KEEP["secret"]}, "#5668: the kind alone says why it is his"
 assert OW.lines_he({}) == [OW.NO_REASON] == ["אין סיבה רשומה"] and OW.lines_he(None) == ["אין סיבה רשומה"]
 ls = OW.lines_he(oq); assert ls[0].startswith("למה: ") and ls[1].startswith("למה אצלך: ") and ls[2].startswith("חוסם: 2 משימות") and OW.lines_he({"blocks": {"n": 1}})[0] == "חוסם: משימה אחת" and "#64 Fix the build" in ls[2], ls
 
@@ -149,7 +149,7 @@ bad_docs = [f"{d.relative_to(ROOT)}:{n}" for d in docs if d.is_file() for n, l i
 assert not bad_docs, "a doc tells the reader to ask without --keep: " + ", ".join(bad_docs)
 # the dot: ask_owner needs why + keep in the allow-list, owner_todo_add may carry its why fields
 tj = json.loads((HERE / "tiers.json").read_text(encoding="utf-8"))["dot_ops"]
-assert {"why", "keep"} <= set(tj["ask_owner"]["args"]) and {"why", "why_you"} <= set(tj["owner_todo_add"]["optional"]), tj["ask_owner"]
+assert {"why", "keep"} <= set(tj["ask_owner"]["args"]) and {"why", "why_you"} <= set(tj["owner_todo_add"]["optional"]) and "keep" in tj["owner_todo_add"]["args"], tj["ask_owner"]
 import tiers as TI
 ok_args = {"window": "orchestrator", "question": "q?", "why": "x", "keep": "account-click", "title": "t", "reco": "r", "yes": "y", "no": "n"}
 assert all(TI._typed(tj["ask_owner"]["args"][k], v) for k, v in ok_args.items()), "the dot's ask_owner arguments pass the allow-list types"

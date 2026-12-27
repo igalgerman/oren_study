@@ -180,10 +180,11 @@ const path = require('path');
       // #3399 why / why-you / keep / what it blocks: a side table (like the merge card link); an old card has none and the page says 'אין סיבה רשומה'
       { const WHY = { why: 'המפתח עולה כסף', keep: 'money', why_you: 'כסף או מגבלת תשלום', blocks: { n: 2, titles: ['#64 א', '#65 ב'] } };
         const wq = (k, why) => ({ repo: 'igalgerman/a', project: 'infra', key: k, text_he: 'שאלה ' + k, options: ['כן', 'לא'], ...(why ? { why } : {}) });
-        await td('question', wq('wy1', WHY)); await td('question', wq('wyold')); await td('question', wq('wybad', { why: 'x', keep: 'fun', blocks: { n: -1 } }));
+        await td('question', wq('wy1', WHY)); await td('question', wq('wyold')); await td('question', wq('wybad', { why: 'x', keep: 'fun', blocks: { n: -1 } })); await td('question', wq('wyset', { why: 'x', keep: 'settings' }));
         await td('todo', row('wyt', { why: { why: 'כי צריך', why_you: 'סוד' } })); await td('todo', row('wyt0'));
         const lq = (await (await td('questions?state=open', null, 'rk', 'GET')).json()).questions, wb = k => lq.find(q => q.key === k);
         ok('#3399 a question keeps its why, kind, why-you and what it blocks in the side table', JSON.stringify(wb('wy1').why) === JSON.stringify(WHY));
+        ok('#5668 the kind settings is kept (the to-do list reads it back)', wb('wyset').why.keep === 'settings');
         ok('#3399 an old question has no why field (nothing invented); a bad kind or count is dropped', wb('wyold').why === undefined && wb('wybad').why.keep === undefined && wb('wybad').why.blocks === undefined && wb('wybad').why.why === 'x');
         const lt = (await (await td('todos', null, 'rk', 'GET')).json()).todos, tb = k => lt.find(t => t.key === k);
         ok('#3399 a to-do takes the same why and why-you; an old one has none', tb('wyt').why.why === 'כי צריך' && tb('wyt').why.why_you === 'סוד' && tb('wyt0').why === undefined);
@@ -737,7 +738,7 @@ const path = require('path');
         const meths = []; for (const m of ['POST', 'PUT', 'PATCH', 'DELETE']) meths.push((await F('fk', '', m, fenv, m === 'DELETE' ? null : { cmd: 'freeze' })).status);
         ok('factory api #3445: only GET: POST, PUT, PATCH, DELETE are 405 (HEAD and OPTIONS too), nothing changes', meths.every(x => x === 405) && (await F('fk', '', 'OPTIONS')).status === 405 && tabs() === before);
         const door = (p, o, m) => w(p, { method: m || 'POST', headers: { 'x-console-key': 'fk' }, ...(o ? { body: JSON.stringify(o) } : {}) }, fenv).then(r => r.status);
-        const doors = [['/api/console/answer', { repo: 'o/r', key: 'merge-ok-70', answer: 'yes', via: 'console' }], ['/api/console/cmd', { cmd: 'freeze' }], ['/api/console/cmd', { cmd: 'undo', confirm: true }], ['/api/console/question', { repo: 'o/r', key: 'k1', text_he: 'x' }], ['/api/console/question-close', { repo: 'o/r', key: 'merge-ok-70' }],
+        const doors = [['/api/console/answer', { repo: 'o/r', key: 'merge-ok-70', answer: 'yes', via: 'console' }], ['/api/console/cmd', { cmd: 'freeze' }], ['/api/console/cmd', { cmd: 'undo', confirm: true }], ['/api/console/question', { repo: 'o/r', key: 'k1', text_he: 'x' }], ['/api/console/question-close', { repo: 'o/r', key: 'merge-ok-70' }], ['/api/console/question-reopen', { repo: 'o/r', key: 'merge-ok-70', answered_at: 1 }],
           ['/api/console/merge-receipt', { repo: 'o/r', key: 'merge-ok-70', state: 'merged' }], ['/api/console/todo', { key: 't9', project: 'p', repo: 'o/r', kind: 'step', title_he: 'x' }], ['/api/console/todo-done', { key: 't1' }], ['/api/console/pending', { repo: 'o/r', key: 'k', state: 'final' }],
           ['/api/console/state', { project: 'game', repo: 'o/r', state: {} }], ['/api/console/journal', { text: 'approve all', kind: 'note' }], ['/api/console/cmd-done', { id: 1 }], ['/api/console/msg-sent', { id: 1 }]];
         const ds = []; for (const [p, o] of doors) ds.push(await door(p, o));
@@ -1020,6 +1021,18 @@ const path = require('path');
     const cl = await (await c('/question-close', 'push-k', { repo: Q.repo, key: 'gone1' })).json();
     ok('console close: the row leaves the open list with no answer, via closed-local', cl.changed === true && !(await (await c('/questions', 'read-k')).json()).questions.some(x => x.key === 'gone1') && sq.prepare("SELECT answer,via FROM questions WHERE key='gone1'").get().via === 'closed-local');
     ok('console close: closing twice, an answered row or an unknown row changes nothing; bad body -> 400', (await (await c('/question-close', 'push-k', { repo: Q.repo, key: 'gone1' })).json()).changed === false && (await (await c('/question-close', 'push-k', { repo: Q.repo, key: 'q1' })).json()).changed === false && sq.prepare("SELECT answer FROM questions WHERE key='q1' AND repo=?").get(Q.repo).answer === 'כן' && (await c('/question-close', 'push-k', { repo: 'x' })).status === 400);
+    // #5929 the owner typed a question back: the runner opens exactly that row again, never a newer answer or a locally closed row
+    { const ro = (k, o) => c('/question-reopen', k, { repo: Q.repo, key: 'ask1', ...o }), rowOf = k => sq.prepare('SELECT answer,answered_at,via FROM questions WHERE repo=? AND key=?').get(Q.repo, k);
+      const listed = async () => (await (await c('/questions?state=open', 'read-k')).json()).questions.some(x => x.key === 'ask1');
+      await c('/question', 'push-k', { ...Q, key: 'ask1' });
+      const at = (await (await c('/answer', 'ans-k', { repo: Q.repo, key: 'ask1', answer: 'למה?', via: 'console' })).json()).answered_at;
+      ok('console reopen: only the push key, only POST; a bad body -> 400', (await ro('read-k', { answered_at: at })).status === 403 && (await ro('ans-k', { answered_at: at })).status === 403 && (await c('/question-reopen', 'push-k')).status === 405 && (await ro('push-k', {})).status === 400 && (await ro('push-k', { answered_at: String(at) })).status === 400 && (await ro('push-k', { key: 'a b', answered_at: at })).status === 400 && rowOf('ask1').answered_at === at);
+      ok('console reopen: a different answered_at changes nothing', (await (await ro('push-k', { answered_at: at - 1 })).json()).changed === false && rowOf('ask1').answer === 'למה?' && !(await listed()));
+      const r1 = await (await ro('push-k', { answered_at: at })).json(), row = rowOf('ask1');
+      ok('console reopen: the row is empty and listed as open again', r1.changed === true && row.answer === null && row.answered_at === null && row.via === null && await listed());
+      ok('console reopen: a second call changes nothing, and the row takes an answer again', (await (await ro('push-k', { answered_at: at })).json()).changed === false && (await c('/answer', 'ans-k', { repo: Q.repo, key: 'ask1', answer: 'כן', via: 'console' })).status === 200);
+      const g = rowOf('gone1');
+      ok('console reopen: a row closed locally stays closed', g.via === 'closed-local' && (await (await ro('push-k', { key: 'gone1', answered_at: g.answered_at })).json()).changed === false && rowOf('gone1').answered_at === g.answered_at); }
     // #2869 a merge card tied to the exact head: only the console answers, 'received' at once, then 'merged' / 'refused'
     { const H1 = 'a'.repeat(40), MC = { repo: Q.repo, project: 'game', text_he: 'אישור מיזוג: PR #7', options: ['מאשר מיזוג', 'לא עכשיו'], recommended: null, merge: { pr: 7, head: H1 } };
       await c('/question', 'push-k', { ...MC, key: 'mc1' }); await c('/question', 'push-k', { ...MC, key: 'mc2' }); await c('/question', 'push-k', { ...MC, key: 'mc3' });

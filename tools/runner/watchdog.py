@@ -3647,20 +3647,14 @@ def week_fill_tick():
 
 _mission = {"last": 0.0}
 def mission_tick():
-    """#2019: every 5 min the live status line per owner topic (.runs/mission.json), the 60-min stall step (#2021: starts the topic's next ready issue as express + ONE line to the orchestrator; progress line per merge; no route = ONE owner to-do item) and the daily owner line. Own step (#445)."""
+    """#2019: every 5 min the live status line per owner topic (.runs/mission.json), the 60-min stall step (#2021: starts the topic's next ready issue as express + ONE line to the orchestrator; progress line per merge; no route = ONE line to the orchestrator, #5668) and the daily owner line. Own step (#445)."""
     if time.time() - _mission["last"] < 300: return
     _mission["last"] = time.time()
-    import ghcache, mission as MI, owner_push, owner_todo as OT, console_mirror as CM2, eta as ETA, stats, credit_pace; importlib.reload(MI)
+    import ghcache, mission as MI, owner_push, eta as ETA, stats, credit_pace; importlib.reload(MI)
     c = ghcache.view()
     if not c: return
     now = time.time()
-    def todo(key, text):
-        n = re.search(r"#(\d+)", text); conf = CM2.conf()
-        if not (n and conf): return
-        proj = next((k for k, v in OT.projects().items() if ghcache.REPO in v), None)
-        if not proj: return
-        it = OT.build(proj, ghcache.REPO, int(n.group(1)), "משימת בעלים: " + text.split(":")[0], ["לפתוח את הכרטיס #" + n.group(1), "להריץ את הסקריפט שבו"], slug=f"mission-{key}-{n.group(1)}", no_check_why="a stalled topic step: the owner taps done when it is sorted")
-        OT.add(conf, it, OT.Ctx(gh=lambda path: (1, None)))
+    def todo(key, text): alarm("MISSION", text[:60], text + " The orchestrator files his card with its KEEP kind (owner_todo.py add --keep), or does it.")      # #5668: a stalled step has no KEEP kind by itself, so it is not an owner card
     def eta_text(n):
         issues = {i["number"]: {**i, "state": "OPEN"} for i in c.get("open") or []}
         issues.update({i["number"]: {**i, "state": "CLOSED"} for i in c.get("closed") or [] if i["number"] not in issues})
@@ -3881,6 +3875,9 @@ def live_check_tick():
     """#1827 (2): the live build equals the build the last deploy made, and the voice step reported (live_check.py; reads the cached deploy statuses + one page GET per 10 min; one LIVE-BUILD alarm per problem+sha)."""
     import live_check, ghcache; importlib.reload(live_check)
     live_check.tick(ghcache.view(), live_check.fetch_live, alarm, R.RUNS / "live_check.json", log=log, note=retain_event)     # #3513: one journal record per mismatch
+    if os.environ.get("OREN_TEST") != "1":
+        import voice_health
+        voice_health.tick(R.RUNS / voice_health.FILE, alarm)
 
 def automerge_check_tick():
     """#1827 (6 + b): merge-in-Actions is on, its workflow runs and it merges green reviewed PRs (automerge_check.py; every 30 min, a daily line, MERGE-ACTIONS alarms)."""

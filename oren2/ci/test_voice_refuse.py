@@ -64,7 +64,7 @@ try:
     assert not gem, ("first run: no Gemini call and no choice made again", gem)
     vs = json.loads((home / ".cache" / "oren-voicecheck" / "state.json").read_text(encoding="utf-8"))
     assert vs.get("swept") and vs["applied"].get("רבע") == "7" and any(x.get("st") == "ok" for x in vs["items"].values()), vs
-    posted = [b for p, b in calls if p == "/api/tts/review"]
+    posted = [[x for x in b if "voiceHealth" not in x] for p, b in calls if p == "/api/tts/review"]
     assert posted and posted[-1][0]["t"] == "רבע עוגה", posted                     # the review page is not wiped
     r = vrun(); out = r.stdout + r.stderr                                            # a second run that day: the state is there now
     assert r.returncode == 0 and "sweep skipped: ran today" in out and "first run" not in out, out
