@@ -15,6 +15,7 @@ import creator   # #4315: creator:<name> tag on every issue
 import desks     # #3499: desks.MARK marks the pinned phone-links issue (a standing issue)
 import hygiene_flags as HF   # #4343 part 1B: flags `batch` (row 10) and `polish` (row 11); "off" = today's behaviour
 import hygiene_log
+import prio_ladder
 
 WEEK_S = int(R.CFG.get("polish_list_days", 7)) * 86400   # #4343 row 11 / #4344: one polish list per lane per week (config polish_list_days)
 NON_CODE = re.compile(r"(?i)\b(ci (has )?(not|n't) (run|ran|started)|ci (is )?(still )?(pending|running)|no change(s)? (needed|required)|nothing to (do|change)|looks good|lgtm|n/?a|already (fixed|done)|not a (code )?(task|change)|tests? (still )?(pass|green))\b")
@@ -371,6 +372,7 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
     for i in polish:
         lane = _lane(i)
         if _BUSY & set(i["labels"]) or lane in busy: continue
+        if not prio_ladder.is_project(i["labels"]): continue      # #5720: factory polish is rung 5 (nice to have): it stays a list, no worker starts it
         cs = list_comments(i["number"], api)
         if cs is None or not polish_due(i, cs, now, pat.get(lane), done): continue
         head, rest = split_list(i, cs, done)

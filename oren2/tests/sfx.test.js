@@ -23,7 +23,7 @@ const CALLS = { ok: 'right', no: 'wrong', pop: 'tap', yes: 'confirm', star: 'sta
   ok('the licence file lists the source and the licence of every sound', !bad.length, bad.join());
 
   // ---- the site ----
-  const m = await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href);
+  const m = L.site(await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href));
   const KV = { get: async () => null, put: async () => {}, delete: async () => {}, list: async () => ({ keys: [] }) };
   const srv = http.createServer(async (q, r) => { q.resume();
     try { const x = await m.default.fetch(new Request('http://' + q.headers.host + q.url, { headers: q.headers }), { SAVES: KV }, { waitUntil() {} });

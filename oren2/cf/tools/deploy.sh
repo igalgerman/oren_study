@@ -10,7 +10,7 @@ export CONSOLE_DIR="${CONSOLE_DIR:-../tools/console}"
 WHY=$(python3 ci/deploy_ci.py branchguard 2>/dev/null) || { echo "STOPPED: ${WHY:-the branch check failed}"; exit 1; }
 [ "${PREVIEW:-}" = 1 ] || [ -d "$CONSOLE_DIR/migrations" ] || { echo "STOPPED: console folder missing ($CONSOLE_DIR), no production deploy"; exit 1; }   # the PREVIEW project of a game-only checkout may go without it
 BUILD_ID=1 python3 build_talents.py # index.html + cf/public/index.html, with the build id (#1456; the committed copies keep the placeholder)
-python3 cf/tools/make_worker.py     # cf/dist/_worker.js (site + save API in one file)
+python3 cf/tools/make_worker.py     # cf/dist/site: the static files + _worker.js (the /api routes)
 ACC="${CLOUDFLARE_ACCOUNT_ID:-4c3b50ff49c164a76d735099e5d0e932}"
 # D1 (free plan): create the database "oren-game" once, make the tables, bind it as DB to the Pages project (idempotent).
 # Needs the token permission "D1: Edit" (Account). The worker also creates the tables itself if they are missing.
@@ -45,7 +45,5 @@ fi
 if [ "${PREVIEW:-}" != 1 ]; then
   python3 ci/deploy_ci.py voice "$DBID" || { echo "STOPPED: voice databases failed, nothing deployed"; exit 1; }
 fi
-curl -sS -X POST "https://api.cloudflare.com/client/v4/accounts/$ACC/pages/projects/$PROJECT/deployments" \
-  ${CLOUDFLARE_API_TOKEN:+-H "Authorization: Bearer $CLOUDFLARE_API_TOKEN"} \
-  -F 'manifest={}' -F 'branch=main' -F '_worker.js=@cf/dist/_worker.js;filename=_worker.js;type=application/javascript+module' \
-  | python3 -c "import sys,json;d=json.load(sys.stdin);print('ok' if d.get('success') else d.get('errors'),(d.get('result') or {}).get('url'))"
+# #6242: the static files and the worker, one folder; prints 'ok <deployment url>' as the last line (needs node: npx)
+PAGES_PROJECT="$PROJECT" CLOUDFLARE_ACCOUNT_ID="$ACC" python3 ci/deploy_ci.py upload cf/dist/site
