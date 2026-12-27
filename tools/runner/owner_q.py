@@ -33,7 +33,7 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import runner as R
 import creator   # #4315: creator:<name> tag on every issue
-import ghcache, ghauth, trust, remote
+import ghcache, ghauth, trust, remote, testguard
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 TITLE = NL.OWNER_Q_TITLE
@@ -572,7 +572,7 @@ def _gate_read(n, secs):
     finally: _T.focus = prev
     return ics, qcs
 
-def gate_read(n, tries=None, backoff=None, sleep=time.sleep):
+def gate_read(n, tries=None, backoff=None, sleep=testguard.retry_sleep):
     """#908: (issue comments, question comments) of issue n; a failed read is retried with a longer timeout and backoff. (None, ...) = still unreadable."""
     tries, backoff = tries or GATE_TRIES, GATE_BACKOFF if backoff is None else backoff
     wait = ghcache.waiting_allowed() and not ghcache.tick_cap()     # #4745: a watchdog tick (answers_tick's retire pass) never sleeps either: it slept 5+15 s backoff and reset waits per unreadable card
@@ -835,7 +835,7 @@ def _is_real_gh(f):
     try: return f is R.gh or (f.__name__ == "gh" and f.__code__.co_filename == R.gh.__code__.co_filename)
     except AttributeError: return False
 
-READ_SLEEP = lambda s: time.sleep(s)                 # #2127: tests set it to a no-op (the 1 s + 2 s retry waits cost ~70 s in test_owner_q)
+READ_SLEEP = testguard.retry_sleep                   # #2127 / #5547: the 1 s + 2 s retry waits take no time under a test
 READ_TRIES = 3                                       # #2093: a failed GraphQL read is tried again before comments() gives up
 
 def _read_retry(call, args, tries=None):

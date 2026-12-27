@@ -23,7 +23,7 @@ NOT_TESTS = ("tools/test_garden.py",)   # #5547: the test gardener script, named
 GAME_WORDS = (bytes((111, 114, 101, 110, 50)).decode(), "game_tree")   # game-tree-ok: the game folder name, spelled in bytes so this file does not carry it
 JOBS = int(os.environ.get("TOOLS_JOBS", "4"))
 FILE_TIMEOUT = int(os.environ.get("TOOLS_FILE_TIMEOUT", "300"))   # seconds; a hung file is killed here, a merely slow one fails at FILE_BUDGET_S
-# #5547: a file slower than this fails the run. The usual cause is a real retry sleep against a fake gh: stub it in the test (owner_q.GATE_BACKOFF = (), remote._sleep).
+# #5547: a file slower than this fails the run. The usual cause is a real sleep against a fake gh: a retry wait goes through testguard.retry_sleep (no time under a test), stub any other.
 FILE_BUDGET_S = 90
 RETRY_MAX = 3
 KILLED = "killed"     # the rc of a file stopped at FILE_TIMEOUT
