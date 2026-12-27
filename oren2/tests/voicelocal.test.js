@@ -15,6 +15,9 @@ const say = (t, n) => V.reading(t, n, WORDS), forms = (t, n) => say(t, n).map(x 
   ok('"and" may be said ve, also where the book says u or va', say('ומורידים ויום', 'וּמוֹרִידִים וָיוֹם').map(x => x.n[1]).join(' ') === 'וְמוֹרִידִים וְיוֹם' && say('שלום', 'שָׁלוֹם')[0].n.length === 1, JSON.stringify(say('ומורידים ויום', 'וּמוֹרִידִים וָיוֹם')));
   ok('a sign the voice may read aloud (=) is a place for any word, not an extra word', say('זוגי = אפשר', 'זוּגִי = אֶפְשָׁר').map(x => x.n ? 1 : 0).join('') === '101', JSON.stringify(say('זוגי = אפשר', 'זוּגִי = אֶפְשָׁר')));
   ok('a word with no nikud and no entry has no reading (never guessed)', say('גלגל', 'גלגל')[0].n === null);
+  ok('a letter said by its name takes the names list, and another sound fails', forms('האות א', 'הָאוֹת א') === 'הָאוֹת אָלֶף' && forms('5 ס״מ', '5 ס״מ').endsWith(' סֶנְטִימֶטֶר')
+    && !V.judge(V.targets(say('א', 'א'), [['ʔˈalef']]), 'bet').ok, JSON.stringify([say('האות א', 'הָאוֹת א'), say('5 ס״מ', '5 ס״מ')]));
+  ok('a bare letter that does not stand for itself takes no name', say('גלגל ה גדול', 'x')[1].n === null, JSON.stringify(say('גלגל ה גדול', 'x')));
 
   /* 2. heard against target */
   const T = V.targets([{ w: 'ספרת', n: ['a'] }, { w: 'האחדות', n: ['b'] }], [['sifʁˈat'], ['haʔaχadˈot']]);
@@ -54,13 +57,17 @@ const say = (t, n) => V.reading(t, n, WORDS), forms = (t, n) => say(t, n).map(x 
   const T1b = V.tune([...mk(true, 10, at(false, true, true)), ...mk(false, 10, at(false, false, true))]);
   ok('tune: the strictest limit that does best on the tune part is taken', T1b.pass && T1b.limit === 1.5 && T1b.held.caught === 5 && T1b.held.alarms === 0 && T1b.tune.bad === 5 && T1b.bad === 10, JSON.stringify(T1b));
   /* the kept-aside part alone decides which of its clips are wrong: the choice of limit does not see them */
-  const rows = [...mk(true, 10, at(true, true, true)), ...mk(false, 10, at(false, true, true))], [tn, held] = V.parts(rows);
+  const rows = [...mk(true, 10, at(true, true, true)), ...mk(false, 10, at(false, true, true))], [, held] = V.parts(rows);
   held.filter(r => !r.good).forEach(r => r.passed = at(true, true, true));
   const T2 = V.tune(rows);
   ok('a limit that fits the tune part but misses on the kept-aside part is not a pass', !T2.pass && T2.limit === 1 && T2.tune.caught === 5 && T2.held.caught === 0 && !T2.sharp && T2.calm, JSON.stringify(T2));
   const rows3 = [...mk(true, 10, at(true, true, true)), ...mk(false, 10, at(false, false, false))]; V.parts(rows3)[1].filter(r => r.good)[0].passed = at(false, false, false);
   ok('a false alarm in a kept-aside part of five is too many (1 in 10), though 1 in all 10 would do', (r => !r.pass && !r.calm && r.sharp && r.alarms === 1)(V.tune(rows3)));
   ok('tune: fewer than 10 bad or good marks is never a pass', (r => !r.pass && r.few)(V.tune([...mk(true, 30, at(true, true, true)), ...mk(false, 9, at(false, false, false))])) && !V.tune([]).pass);
+
+  /* one sentence holds every mark of a kind: the kept-aside part has none of it, so nothing was checked there */
+  const one = good => [...Array(10)].map(() => ({ t: 'same', good, passed: at(good, good, good) }));
+  ok('tune: a kept-aside part with no bad or no good mark is too few, never a pass', [[false, true], [true, false]].every(([lone, other]) => (r => !r.pass && r.few)(V.tune([...one(lone), ...mk(other, 10, at(other, other, other))]))));
 
   /* 4. one clip: heard, made again in another input form, or listed for a person. The clip is fake: its bytes are the sounds it says */
   const IPA = { 'סִפְרַת': 'sifʁˈat', 'הָאֲחָדוֹת': 'haʔaχadˈot' }, BAD = 'sifʁat haʔaχdut', GOOD = 'sifʁat haʔaχadot';
