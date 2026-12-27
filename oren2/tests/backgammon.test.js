@@ -170,9 +170,20 @@ ok('lesson 3: a closed point (two enemy checkers) is never a legal landing', (()
   ok('#6135 from the second wrong try the hint line is spoken instead', lg.join() === 'split,again,hint', lg.join());
   // "your turn": not at the first turn of a game, yes at the next ones
   await v.evaluate(() => { speechSynthesis.log = []; }); await setPlay(v, null, [[2, 1], [2, 1], [2, 1], [2, 1], [2, 1]]); await heard('play'); await L.sleep(700); lg = await log();
-  ok('#6135 the first turn of a game does not cut the opening sentence', lg.join() === 'play' && await v.evaluate(() => window.BGM.cur.kidTurn && speechSynthesis.speaking), lg.join());
+  ok('#6251 the first turn of a game does not cut the opening sentence', lg.join() === 'play' && await v.evaluate(() => window.BGM.cur.kidTurn && speechSynthesis.speaking), lg.join());
   await v.evaluate(() => window.BGM.cur.auto()); await heard('turn'); await v.evaluate(() => window.BGM.cur.auto()); await heard('turn', 2); lg = await log();
-  ok('#6135 "your turn" is spoken at each later kid turn', lg.join() === 'play,turn,turn', lg.join());
+  ok('#6251 "your turn" is spoken on later kid turns with legal moves', lg.join() === 'play,turn,turn', lg.join());
+  // Two checkers enter on the opening roll, but the third cannot enter on the later roll.
+  await v.evaluate(() => { speechSynthesis.log = []; });
+  await setPlay(v, P({}, { 1: 1, 23: 2, 24: 2 }, { bar: { w: 3 } }), [[3, 4], [6, 6], [1, 2]]);
+  await heard('play');
+  await v.evaluate(() => { speechSynthesis.end(); window.BGM.cur.auto(); });
+  const blockedCaption = await v.waitForFunction(() => {
+    const dice = [...document.querySelectorAll('#sTal .bgdice .bgd.w')].map(d => d.textContent).join();
+    if (dice === '1,2') return { isTurn: document.querySelector('#sTal .bgmsg').textContent === window.BGM.TEXT.turn };
+  }, null, { timeout: 9000 });
+  await lineIs(v, 'noMove'); await heard('noMove'); lg = await log();
+  ok('#6251 a later blocked turn shows and speaks only "no move"', !(await blockedCaption.jsonValue()).isTurn && lg.join() === 'play,noMove', lg.join());
   // no legal move: the line stays until 2.5 s passed AND the voice ended (6 s at most). `gone` = ms from the line until the other side starts, measured in the page
   const stuck = async set => { await v.evaluate(set => { window.OREN.save.set.autoRead = set; speechSynthesis.end(); /* the last check's voice */ speechSynthesis.log = []; window.__t = {};
       clearInterval(window.__w); window.__w = setInterval(() => { const m = (document.querySelector('#sTal .bgmsg') || {}).textContent, X = window.BGM.TEXT, t = window.__t; if (m === X.noMove && !t.on) t.on = Date.now(); if (m === X.black && t.on && !t.off) t.off = Date.now(); }, 10); }, set);

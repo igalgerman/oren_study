@@ -16,7 +16,7 @@ JOBS = ("archive", "digest", "health", "review", "weekly")
 
 class Server:
     def __init__(self):
-        self.root = Path(tempfile.mkdtemp(prefix="server-")); self.users = {"factory": {"factory"}}; self.sudo = self.codex_sudo = ""; self.claude = True
+        self.root = Path(tempfile.mkdtemp(prefix="server-")); self.users = {"factory": {"factory"}}; self.sudo = ""; self.user_sudo = {}; self.claude = True
         self.changes, self.owner, self.enabled = [], {}, set()
     def p(self, path): return self.root / str(path).lstrip("/")
     def put(self, path, text, mode=0o644):
@@ -26,7 +26,7 @@ class Server:
     def run(self, argv):
         line = " ".join(argv)
         if argv[:2] == ["id", "-nG"]: return (0, " ".join(sorted(self.users[argv[2]]))) if argv[2] in self.users else (1, "no such user")
-        if argv[:4] == ["sudo", "-n", "-l", "-U"]: return 0, self.sudo if argv[4] == "factory" else self.codex_sudo
+        if argv[:4] == ["sudo", "-n", "-l", "-U"]: return 0, self.sudo if argv[4] == "factory" else self.user_sudo.get(argv[4], "")
         if argv[0] == "useradd": self.users[argv[-1]] = {argv[-1]}; self.changes.append(line); return 0, ""
         if argv[0] == "install":      # install -d -o U -g U -m MODE path
             p = self.p(argv[-1]); p.mkdir(parents=True, exist_ok=True); p.chmod(int(argv[-2], 8)); self.owner[argv[-1]] = argv[3]; self.changes.append(line); return 0, ""
@@ -88,12 +88,37 @@ for spoil, word in ((lambda s: s.users.__setitem__("factory", {"factory", U}), "
 TOP = "Matching Defaults entries for factory on box:\n    env_reset\n\nUser factory may run the following commands on box:\n"
 RULE = "    (codex) NOPASSWD: ALL\n"
 def codex(sudo, groups=("codex",), codex_sudo=""):
-    s = Server(); s.users["codex"] = set(groups); s.sudo, s.codex_sudo = TOP + sudo, codex_sudo; return s
-s = codex(RULE); s.setup(code=1); assert U in s.users, "set up; exit 1 = the owner's key is still missing"
+    s = Server(); s.users["codex"] = set(groups); s.sudo, s.user_sudo["codex"] = TOP + sudo, codex_sudo; return s
+
+def agy(sudo, groups=("agy",), agy_sudo=""):
+    s = codex(sudo)
+    s.users["agy"] = set(groups)
+    s.user_sudo["agy"] = agy_sudo
+    return s
+
+AGY_RULE = "    (agy) NOPASSWD: ALL\n"
+for rules in (RULE + AGY_RULE, AGY_RULE, RULE, ""):
+    s = agy(rules)
+    out = s.setup(code=1)
+    assert U in s.users and "FAILED" not in out, out  # exit 1 = the owner's key is still missing
 for bad in (codex(RULE + "    (root) NOPASSWD: ALL\n"), codex("    (codex) NOPASSWD: ALL, (root) ALL\n"), codex("    (codex) NOPASSWD: ALL,\n        (root) ALL\n"), codex("    (codex, root) NOPASSWD: ALL\n"),
             codex("    (codex : root) NOPASSWD: ALL\n"), codex("    (ALL) NOPASSWD: ALL\n"), codex(RULE, ("codex", "docker")), codex(RULE, ("codex", U)), codex(RULE, codex_sudo="    (ALL) NOPASSWD: ALL\n"),
             codex(RULE, codex_sudo=RULE)):
-    out = bad.setup(code=1); assert "FAILED" in out and bad.changes == [] and bad.files() == {}, (bad.sudo, bad.codex_sudo, out)
+    out = bad.setup(code=1); assert "FAILED" in out and bad.changes == [] and bad.files() == {}, (bad.sudo, bad.user_sudo, out)
+
+for rule in ("(root) NOPASSWD: ALL", "(ALL) NOPASSWD: ALL", "(agy, root) NOPASSWD: ALL",
+             "(agy : root) NOPASSWD: ALL", "(agy) NOPASSWD: ALL, (root) ALL"):
+    s = agy(RULE + f"    {rule}\n")
+    out = s.setup(code=1)
+    assert "FAILED factory" in out and rule in out and s.changes == [] and s.files() == {}, out
+for group in (U, "root", "disk", "docker", "lxd"):
+    s = agy(RULE + AGY_RULE, groups=("agy", group))
+    out = s.setup(code=1)
+    assert f"FAILED agy is in the group {group}" in out and s.changes == [] and s.files() == {}, out
+for rule in ("(root) NOPASSWD: ALL", "(codex) NOPASSWD: ALL", "(agy) NOPASSWD: ALL"):
+    s = agy(RULE + AGY_RULE, agy_sudo=f"    {rule}\n")
+    out = s.setup(code=1)
+    assert "FAILED agy" in out and rule in out and s.changes == [] and s.files() == {}, out
 s = Server(); out = io.StringIO()
 with contextlib.redirect_stdout(out): assert D.main(["--factory", U], run=s.run, root=s.root, euid=0, url="x") == 1
 assert s.changes == []

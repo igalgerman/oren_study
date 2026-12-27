@@ -22,6 +22,10 @@ assert any("too big" in x for x in bad(files=[f("a.py", 6000, 1)])) and not any(
 assert P.check({**GOOD, "files": [f("a.md", 6001)]}, 7, max_lines=0) == [], "cap 0 = off"
 assert any("node_modules" in x for x in bad(files=[f("oren2/node_modules/x/y.js")])) and any("package" in x for x in bad(files=[f("package-lock.json")]))
 assert any("only one of" in x for x in bad(files=[f("oren2/index.html")]))
+# #3557: a factory scenario file is the test of its fix: code + only a scenario is not "no test in the PR", and scenarios do not count toward the file cap
+SCN = "tools/runner/scenarios_5523/%s.py"
+assert any("no test in the PR" in x for x in bad(files=[f("tools/runner/x.py")])) and bad(files=[f("tools/runner/x.py"), f(SCN % "a")]) == [] and bad(files=[f(SCN % "a")]) == []
+assert P.new_fails({**GOOD, "files": [f(SCN % i) for i in range(P.MAX_FILES + 5)]}) == [] and P.new_fails({**GOOD, "files": [f(f"tools/m{i}.py") for i in range(P.MAX_FILES + 1)]})
 assert any("Fixes #7" in x for x in bad(body="no link")) and not bad(body="Closes #7") and any("Fixes #7" in x for x in bad(body="Fixes #77"))
 assert any("blocked" in x for x in bad(labels=[{"name": "blocked"}]))
 # the FIX text is a normal RED verdict the runner's loop understands, says no review was started, and a pass text never exists
@@ -63,6 +67,11 @@ assert src.index("(pc := tests_gate(n, pr, log)) is not None") < src.index("(api
 T_PENDING = {**GOOD, "statusCheckRollup": [{"name": "tools", "status": "IN_PROGRESS", "conclusion": ""}]}
 assert P.tests_pending(T_PENDING) and not P.tests_pending(GOOD) and not P.tests_pending({**GOOD, "statusCheckRollup": []})
 assert P.tests_pending({"statusCheckRollup": [{"name": "tools", "status": "QUEUED"}]}), "queued = pending"
+_DRAFT = [{"name": "tools", "status": "COMPLETED", "conclusion": "SUCCESS"}, {"name": "tests-draft", "status": "COMPLETED", "conclusion": "SUCCESS"}]   # #2468: a draft run without the game shards
+assert P.tests_pending({"statusCheckRollup": _DRAFT}) and not P.ci_green({"statusCheckRollup": _DRAFT}), "a head with only its draft run waits for `tests`"
+assert P.review_gate({**GOOD, "statusCheckRollup": _DRAFT}, 1) == ("wait", "the full test run (game shards) has not finished since the PR was a draft"), P.review_gate({**GOOD, "statusCheckRollup": _DRAFT}, 1)
+_READY = _DRAFT + [{"name": "tests", "status": "COMPLETED", "conclusion": "SUCCESS"}]
+assert not P.tests_pending({"statusCheckRollup": _READY}) and P.ci_green({"statusCheckRollup": _READY}), "the full run after `ready` ends the wait"
 assert not P.tests_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "SUCCESS"}]})
 assert not P.tests_pending({"statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE"}]}), "red is not pending: item 1 sends it back at once"
 assert any("CI check failed: tools" in x for x in P.check({**GOOD, "statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "FAILURE"}]}, 7))

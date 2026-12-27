@@ -329,6 +329,15 @@ function providersOf(b, now) {
   const text = m && m.text ? `ספק נחסם, המשימה עברה: ${m.text}${isN(m.issue) ? ` (#${m.issue})` : ''}` : st ? `אין ספק פנוי${isN(st.issue) ? ` למשימה #${st.issue}` : ''}: היא מחכה` : ''
   return { rows, alarm: text ? { text, tone: 'need', hover: hov(now, at, text) } : null }
 }
+// #6177: which tool runs each step (the owner's switch), one line per value in the budget fold, and one line per step where Claude stands in now
+const ROLE_HE = { inspector: 'מפקח', orchestrator: 'מתאם', inbox: 'תיבת הכניסה', executor: 'מבצע', worker: 'עובדים', reviewer: 'סקירה', tester: 'בדיקות', approver: 'מאשר', groomer: 'מסדר המשימות', checkers: 'בודקים' }
+function roleLines(b) {
+  const rows = (b.providers && Array.isArray(b.providers.roles) ? b.providers.roles : []).filter(r => r && typeof r === 'object' && r.role && r.tool), by = new Map()
+  const val = r => r.tool === 'router' ? 'לפי הטבלה' : [PROV_NAME[r.tool] || r.tool, r.model, r.effort].filter(Boolean).join(' ')
+  for (const r of rows) by.set(val(r), [...(by.get(val(r)) || []), ROLE_HE[r.role] || r.role])
+  return [...[...by].map(([v, names]) => ({ t: `${v} מריץ: ${names.join(', ')}.`.replace('לפי הטבלה מריץ', 'לפי טבלת הספקים'), tone: 'text' })),
+    ...rows.filter(r => r.why).map(r => ({ t: `${ROLE_HE[r.role] || r.role}: בינתיים Claude מחליף את ${val(r)} (${r.why}).`, tone: 'need' }))]
+}
 const byOk = x => x && typeof x === 'object' && x.model
 const byText = x => byOk(x) ? `${PROV_ICON[x.provider] ? '' : `${x.provider || ''} · `}${x.model}${x.effort ? ` · ${x.effort}` : ''}` : ''   // owner 21 Dec: the icon says the provider, no word next to it
 const byIcon = x => byOk(x) ? PROV_ICON[x.provider] || '' : ''
@@ -454,7 +463,7 @@ function tasksFold(b) {
   const P = moved ? { ...W.parts, waits_for_you: { ...W.parts.waits_for_you, n: W.parts.waits_for_you.n - moved },
     parked: { ...W.parts.parked, n: W.parts.parked.n + moved, groups: [...(W.parts.parked.groups || W.parts.parked.reasons || []), { why: 'שלך, אבל אין כרגע מה לעשות', n: moved }] } } : W.parts
   const ready = isN(cn.can_start) ? cn.can_start : P.can_start.n
-  const next = (P.can_start.items || []).slice(0, 3).map(x => ({ title: cutWord(x.title || 'שם לא שמור', 66), ref: `(#${x.n})`, chip: x.p ? `עדיפות ${String(x.p).replace(/^P/, '')}` : '', url: issueUrl(b, x.n) }))
+  const next = (P.can_start.items || []).slice(0, 3).map(x => ({ title: cutWord(x.title || 'שם לא שמור', 66), ref: `(#${x.n})`, chip: x.rung || (x.p ? `עדיפות ${String(x.p).replace(/^P/, '')}` : ''), url: issueUrl(b, x.n) }))
   const all = link(b.repo_url ? `${b.repo_url}/issues` : '')
   // #5260: a running row that only waits (#5272) has its own part of the bar, so "running" here is the workers number, not more
   const idle = Math.min(P.working.n, (Array.isArray(b.running) ? b.running : []).filter(r => r && r.waits).length)
@@ -491,6 +500,7 @@ function budgetFold(b, showPaid, now) {
     summary.push({ t: `· קרדיט API: נשארו ${dolr(C.balance)}`, tone: 'mute' })
     lines.push({ t: `קרדיט API: נשארו בערך ${dolr(C.balance)}${isN(C.next_refill_days) ? `, מילוי בעוד ${plh(C.next_refill_days, 'יום', 'ימים')}` : ''}. זו הערכה.`, tone: 'text' })
   } else lines.push({ t: 'קרדיט API: אין נתון.', tone: 'mute' })
+  lines.push(...roleLines(b))
   const paid = []
   if (showPaid && C && typeof C.lane === 'string') {
     const ok = isN(C.today_ok) ? C.today_ok : 0, unread = isN(C.today_unread) ? C.today_unread : 0

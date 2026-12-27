@@ -54,6 +54,7 @@ async function readSeq(els,mark){const tok=++seqTok;for(let i=0;i<els.length;i++
 const FOLLOW='.qq:not(.tqi),.sent,.lsent,.hbub2,#bText,.wcard,.e2q,.lcap,#sTal .rule';/* #1421 + the caption of rhythm / circuit and the arcade rule line */
 const fs=s=>{try{return window.__fullSpell?window.__fullSpell(String(s).replace(/\d/g,d=>String.fromCharCode(0xE000+ +d))).replace(/[\uE000-\uE009]/g,c=>c.charCodeAt(0)-0xE000):String(s);}catch(e){return String(s);}};/* compare as the voice says it (full spelling, #405) */
 const nw=s=>fs(String(s).replace(/🔊/g,' ')).replace(/[\u0591-\u05C7]/g,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim().split(' ').filter(Boolean);
+const bone=s=>nw(s).join(' ').replace(/[וי]/g,'');   /* the same text without ו/י: the plain spelling on the screen may differ in them from the voice's (#6112, #6157) */
 const at=(a,b)=>{if(!b.length||b.length>a.length)return -1;for(let i=0;i+b.length<=a.length;i++)if(b.every((x,j)=>a[i+j]===x))return i;return -1;};
 let fol=null;
 function folStop(){if(!fol)return;const r=fol;fol=null;r.timers.forEach(clearTimeout);r.words.forEach(w=>w.classList.remove('on'));}
@@ -88,14 +89,14 @@ function clearQ(){if(Q){Q.timers.forEach(clearTimeout);Q.timers=[];}}
 T.rdQ=(q,card,o)=>{clearQ();decorateAll();const target=o&&o.read&&!q.play?card.querySelector('.sent')||card.querySelector('.bigw'):null;
   Q={q,card,heard:false,answered:false,timers:[],target};if(!Q.target)return;const m=RH().m;
   /* #6112 read to him: the text to read is said once, before its question. With no q.say the line is the card itself and holds it already. The author's own q.say holds it only
-     when the whole line is that text (a story question): compared without ו/י, the plain spelling on the screen may differ in them from the voice's; never searched by its letters. */
-  if(m==='read'){const bone=s=>nw(s).join(' ').replace(/[וי]/g,'');if(q.say&&bone(q.say)!==bone(target.textContent))O.sayNow=T.spk(target.textContent.replace(/🔊/g,' '))+' '+(O.sayNow||'');return;}
+     when the whole line is that text (a story question): compared by bone(), never searched by its letters. */
+  if(m==='read'){if(q.say&&bone(q.say)!==bone(target.textContent))O.sayNow=T.spk(target.textContent.replace(/🔊/g,' '))+' '+(O.sayNow||'');return;}
   /* #6105 the text to read is taken out where it stands, never by searching its letters (אִי is also inside אֵיזוֹ): with no q.say the line is the card itself, said again
-     without that element; the author's own q.say never holds it, except when the question itself is the text to read (a story question): then nothing of it is said.
+     without that element; the author's own q.say never holds it, except when the question itself is the text to read (a story question, compared by bone(): it may be shown without nikud): then nothing of it is said.
      Whatever is before and after the question's line (a story line, the answers) stays as it is. */
   if(O.sayNow){const line=q.say||fs(q.pr),k=O.sayNow.indexOf(line);let rest=q.say;
     if(!q.say){const c=document.createElement('template');c.innerHTML=q.pr;c.content.querySelector(target.matches('.sent')?'.sent':'.bigw').remove();rest=fs(c.innerHTML);if(window.__nikKeep)window.__nikKeep(rest,c.innerHTML,'\u2064');}
-    else if(nw(q.say).join(' ')===nw(target.textContent).join(' '))rest='';
+    else if(bone(q.say)===bone(target.textContent))rest='';
     if(k>=0){const ns=(O.sayNow.slice(0,k)+rest+O.sayNow.slice(k+line.length)).replace(/\s+/g,' ').trim();O.sayNow=/[א-ת]/.test(ns)?ns:'';}
   }
   if(m==='alone'){Q.target.classList.add('rdhide');return;}

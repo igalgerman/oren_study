@@ -415,6 +415,14 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   const gbad = (gt.lines || []).filter(t => t.replace(/[^א-ת֑-ׇ ]/g, '').split(' ').some(w => w.length > 1 && !NIK.test(w)) || t.length > 70);
   ok('#414 goal lines: short, kid text with nikud on every word', gt.lines && gt.lines.length >= 100 && !gbad.length, gbad.join(' | '));
   ok('#414 every goal line is in the friend\'s pregen list', gt.lines && gt.lines.every(t => gt.fl.includes(t)));
+  // --- #6144 no key twice in the goals table (read from the source text: the loaded object has already dropped the first one) ---
+  const gsrc = require('fs').readFileSync(L.ROOT + '/goals.js', 'utf8'), gtab = gsrc.slice(gsrc.indexOf('const G={T:{'), gsrc.indexOf('G.key=')).replace(/\/\*[\s\S]*?\*\//g, '');
+  const gkeys = [...gtab.matchAll(/'([^']+)'\s*:/g)].map(m => m[1]), gdup = [...new Set(gkeys.filter((k, i) => gkeys.indexOf(k) !== i))];
+  const gload = await p.evaluate(() => Object.keys(window.GOALS.T));
+  ok('#6144 no key appears twice in the goals table (goals.js)', gload.every(k => gkeys.includes(k)) && gkeys.every(k => gload.includes(k)) && !gdup.length, 'repeated: ' + gdup.join(', '));
+  const hub = await p.evaluate(() => window.GOALS.line('games-hub'));
+  ok('#6144 thinking games hub: the goal says "to play", and it is in the pregen list', hub === 'הַיּוֹם נִלְמַד לִבְחֹר מִשְׂחָק חֲשִׁיבָה וּלְשַׂחֵק בּוֹ.' && gt.lines.includes(hub) && gt.fl.includes(hub), hub);
+  ok('#6144 no goal line ends with the old wrong sentence', !gt.lines.some(t => t.endsWith('לִשְׂחֹק בּוֹ.')), gt.lines.filter(t => t.endsWith('לִשְׂחֹק בּוֹ.')).join(' | '));
   // free play: an activity opens -> its goal is said before the instruction, once a day
   const goalRun = async id => { let o; const s = await said(async () => { o = await p.evaluate(id => { const O = window.OREN, T = window.TAL; O.showMap(); T.ACT[id].run(O.showMap); return { line: window.GOALS.line(id) }; }, id); }, 900);
     o.bub = await p.evaluate(() => [...document.querySelectorAll('.frb, #bText')].map(e => e.textContent).join(' ')); o.s = s; return o; };
@@ -786,6 +794,33 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
       if (!lead || !(lead.includes(sc.open) || lead.includes(M.neutral)) || (!fit && lead.includes(sc.open))) bad.push(id + '@' + sc.c + '.' + sc.s); }
     O.save.mix = { c: 1, s: 1 }; return { n, bad: bad.slice(0, 8) }; });
   ok('#2352 story intro matches the mission that plays on every screen (' + si2352.n + ' mission x scene pairs)', si2352.n > 20 /* the walk is capped for time */ && !si2352.bad.length, JSON.stringify(si2352));
+  // --- #6118 help steps 1 and 2 with the friend shown: every generic line he says is in his own voice list ---
+  const hv6118 = await p.evaluate(() => { const O4 = window.__oren4, H = window.HELP, F = window.FRIEND, said = [], orig = F.hint; O4.playLevel(O4.ALLLV.find(l => l.id === 'add-2-0')); H.stop();
+    const host = document.querySelector('#sPlay .left'), row = document.createElement('div'); row.innerHTML = '<button>1</button><button>2</button><button>3</button>'; let refused = 0;
+    F.hint = (h, sp) => { const r = orig(h, sp); if (r) said.push(sp); else refused++; return r; };
+    try { for (const topic of ['math', 'read', 'know']) for (const auto of [0, 1]) { const b = H.button(host, { topic }); if (auto) b.offer(); else b.tap(); b.tap(); }
+      const m = H.mc(host, { row, ans: 0, topic: 'know' }); m.tap(); m.tap(); m.el.remove(); } finally { F.hint = orig; }
+    const v = F.voiceList(); return { n: new Set(said).size, refused, elim: said.some(x => x.includes(H.BT.elim)), miss: [...new Set(said)].filter(x => !v.includes(x)) }; });
+  ok('#6118 every generic help line of steps 1 and 2 (math, read, know; tapped and offered; one answer removed) is in the friend\'s voice list', hv6118.n === 10 && !hv6118.refused && hv6118.elim && !hv6118.miss.length, JSON.stringify(hv6118));
+  // --- #6206 the 'did you like it?' strip on home never sits on a button: the usual home, a home taller than the window (a long friend line), home with the doors (no daily path); scrolled up and down ---
+  { const c6 = await b.newContext(L.VIEWPORT); await L.fixedClock(c6);
+    await c6.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; window.__moments = false; });
+    const p6 = await c6.newPage(); p6.on('pageerror', e => errs.push(e.message)); await p6.goto(L.URL); await L.noCoach(p6);
+    for (const st of ['usual', 'tall', 'doors']) {
+      const r = await p6.evaluate(async st => { const O = window.OREN, T = window.TAL, DL = window.DAYLOG, w = ms => new Promise(r => setTimeout(r, ms));
+        O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; T.S().set.noDaily = st === 'doors' ? 1 : 0; O.save.lk = null;
+        if (DL.cur()) DL.end('b'); DL.begin(T.dailyPool()[0]); DL.cur().n = 2; O.showMap();
+        if (st === 'tall') { const t = document.querySelector('#sHome .hbub2'); t.textContent = (t.textContent + ' ').repeat(6); }
+        await w(500); const el = document.querySelector('.lkq'), sc = document.querySelector('.screens'); if (!el) return { strip: false };
+        const hits = () => { const k = el.getBoundingClientRect(); return [...document.querySelectorAll('button,[role=button]')].filter(x => x.offsetParent !== null && !el.contains(x))
+          .filter(x => { const q = x.getBoundingClientRect(); return q.width && q.left < k.right && q.right > k.left && q.top < k.bottom && q.bottom > k.top; }).map(x => x.className); };
+        const again = !!document.querySelector('#sHome .againbtn'), out = { strip: true, again, top: hits() }; sc.scrollTop = 1e5; await w(50); out.end = hits();
+        const reach = [...el.querySelectorAll('button')].every(x => { const q = x.getBoundingClientRect(); return x.contains(document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)); });
+        sc.scrollTop = 0; const k = el.getBoundingClientRect(); return Object.assign(out, { reach, seen: k.top >= 0 && k.bottom <= sc.getBoundingClientRect().bottom /* the ground is drawn over what is below */ && k.left >= 0 && k.right <= innerWidth }); }, st);
+      if (st === 'usual') await L.shot(p6, { path: L.SHOTDIR + '/like-home-' + L.variant + '.png' });
+      ok('#6206 the like strip covers no button on home (' + st + ')', r.strip && r.again && !r.top.length && !r.end.length, JSON.stringify(r));
+      ok('#6206 both strip buttons can be tapped on home (' + st + ')', r.reach && (st !== 'usual' || r.seen), JSON.stringify(r)); }
+    await c6.close(); }
   ok('#572 no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('friend', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT friend 0 1'); process.exitCode = 1; });

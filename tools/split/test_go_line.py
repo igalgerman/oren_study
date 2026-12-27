@@ -9,7 +9,7 @@ import deploy_flip as F, go_line as GL, three_repos as T
 
 H, NOW = 3600, 1_800_000_000.0
 writes = []
-def world(p0=(), tests=("completed", "success"), preview="success", running=False, merged=0, var=None, perms=None):
+def world(p0=(), tests=("completed", "success"), preview="success", running=False, merged=0, var=None, perms=None, open_non_p0=(), unreadable_issue=None, canary_p0=()):
     """a fake gh: every repo green by default; records any write (must stay empty for --check)."""
     def run(cmd, input=None):
         if "-X" in cmd: writes.append(cmd); return 0, "{}"
@@ -20,7 +20,16 @@ def world(p0=(), tests=("completed", "success"), preview="success", running=Fals
         if "/workflows/tests.yml/runs" in path: return 0, json.dumps({"workflow_runs": [{"status": tests[0], "conclusion": tests[1], "head_sha": "h1"}]})
         if path.endswith("/commits/h1/status"): return 0, json.dumps({"statuses": [{"context": "preview-compare", "state": preview}]})
         if "/workflows/deploy.yml/runs?status=" in path: return 0, json.dumps({"total_count": 1 if running else 0})
-        if "/issues?" in path and "labels=P0" in path: return 0, json.dumps([{"number": n} for n in p0])
+        if path == f"repos/{repo}/issues?state=open&labels=P0,creator%3Acanary&per_page=100&page=1":
+            return 0, json.dumps([{"number": number} for number in canary_p0])
+        if "/issues/" in path:
+            number = int(path.rsplit("/", 1)[-1])
+            if number == unreadable_issue:
+                return 1, "HTTP 502"
+            return 0, json.dumps({
+                "state": "open" if number in p0 or number in open_non_p0 else "closed",
+                "labels": [] if number in open_non_p0 else [{"name": "P0"}],
+            })
         if "/pulls?" in path: return 0, json.dumps([{"merged_at": "2030-01-01T00:00:00Z", "labels": [{"name": "mirror"}]}] * merged)
         return 1, "HTTP 404 " + path
     return run
@@ -34,8 +43,28 @@ assert go and bad == [], bad
 for name in ("mirror", "tests", "preview", "deploy", "P0", "cutover"): assert name.lower() in text.lower(), (name, text)
 assert not writes, writes
 # one test per refusal; each names its reason
-for kw, word in (({"tests": ("completed", "failure")}, "tests"), ({"preview": "failure"}, "preview"), ({"running": True}, "deploy.yml"), ({"p0": [7]}, "#7")):
+for kw, word in (({"tests": ("completed", "failure")}, "tests"), ({"preview": "failure"}, "preview"), ({"running": True}, "deploy.yml")):
     go, bad, _ = chk(**kw); assert not go and len(bad) >= 1 and word in " ".join(bad), (kw, bad)
+# #6270: the other P0s can stay open while each cutover blocker independently holds NO-GO.
+other_p0s = (5789, 4671, 5772, 5708)
+go, bad, _ = chk(p0=other_p0s)
+assert go and not bad, bad
+go, bad, lines = chk(p0=(*other_p0s, 6282), canary_p0=(6282,))
+assert not go and bad == ["open P0 issue #6282"] and lines[-1] == "NO-GO: open P0 issue #6282", lines
+for blocker in (5314, 6260, 6240):
+    go, bad, _ = chk(p0=(*other_p0s, blocker))
+    assert not go and bad == [f"open P0 issue #{blocker}"], bad
+go, bad, _ = chk(p0=(*other_p0s, 5314, 6260, 6240))
+assert not go and bad == ["open P0 issue #5314, #6260, #6240"], bad
+go, bad, _ = chk(p0=other_p0s, open_non_p0=(5314, 6260, 6240))
+assert go and not bad, bad
+go, bad, _ = chk(unreadable_issue=6260)
+assert not go and bad == ["cutover P0 issue #6260 in o/i could not be read"], bad
+for blocker, unreadable in ((5314, 6260), (6260, 5314)):
+    go, bad, lines = chk(p0=(blocker,), unreadable_issue=unreadable)
+    assert not go and lines[-1] == (
+        f"NO-GO: open P0 issue #{blocker}; cutover P0 issue #{unreadable} in o/i could not be read"
+    ), lines
 go, bad, _ = chk(lag0=lambda: False); assert not go and "lag 0" in " ".join(bad)
 # a watch item that FAILS blocks, except merges in the game repo (that one is expected before the flip)
 go, bad, _ = chk(watch=lambda s, n, f: {"merges": ("FAIL", "o/g: 0"), "access": ("FAIL", "o/g missing")}); assert not go and "access" in " ".join(bad) and "merges" not in " ".join(bad), bad
@@ -103,7 +132,7 @@ def tick(now, go=True, merged=3, open_q=False, wait=False, running=False):
     """go=False = a real failure (red tests); wait=True = a passing state (the mirror PR in flight, #4984)."""
     return GL.tick("o/i", "o/g", lambda: not wait, world(merged=merged, running=running, tests=("completed", "success" if go else "failure")), OKW,
                    ask=lambda w, q: asked.append((w, q)) or "url", open_q=lambda: open_q, now=now)
-(tmp / "runs" / GL.STATE).unlink()
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-", dir=tmp)
 tick(NOW); assert not asked, "just became GO"
 tick(NOW + 7 * H + 3000); assert not asked, "GO for less than 8 h"
 tick(NOW + 8 * H, merged=2); assert not asked, "only 2 mirrored merges"
@@ -121,9 +150,9 @@ tick(NOW + 42 * H, open_q=True); assert len(asked) == 2
 for why, w in (("tests of o/i are not green for the current main yet", True), ("tests are not green in o/i (in_progress/None)", True),
                ("a deploy.yml run is active in o/i (in_progress)", True), ("the mirror is not at lag 0 (#854)", True),
                ("no preview comparison for the current main of o/g", True), ("tests are not green in o/i (completed/failure)", False),
-               ("the preview comparison is not green (failure)", False), ("open P0 issue #7", False), ("cutover watch FAIL: access (x)", False)):
+               ("the preview comparison is not green (failure)", False), ("open P0 issue #6260", False), ("cutover watch FAIL: access (x)", False)):
     assert F.is_wait(why) is w, why
-(tmp / "runs" / GL.STATE).unlink(); asked.clear()
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-", dir=tmp); asked.clear()
 T0 = NOW + 100 * H
 tick(T0); tick(T0 + 2 * H, wait=True); st = GL.load(); assert st["go"] and st["since"] == T0 and st["wait_since"] == T0 + 2 * H, st
 assert "passing state" in T.deploy_go_line() and T.deploy_go_line().startswith("deploy flip: GO since "), T.deploy_go_line()
@@ -131,10 +160,10 @@ tick(T0 + 3 * H, running=True); assert GL.load()["since"] == T0 and GL.load()["w
 tick(T0 + 4 * H); st = GL.load(); assert st["go"] and st["since"] == T0 and "wait_since" not in st, st             # GO again: the episode ends, clock kept
 tick(T0 + 8 * H, wait=True); assert not asked, "no question while waiting"
 tick(T0 + 9 * H); assert len(asked) == 1, "8 h of GO with passing states in between -> the ONE question"
-asked.clear(); (tmp / "runs" / GL.STATE).unlink()
+asked.clear(); os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-", dir=tmp)
 tick(T0); tick(T0 + 1 * H, wait=True); tick(T0 + 4 * H + 1, wait=True); st = GL.load()
 assert not st["go"] and st["since"] == T0 + 4 * H + 1, "waiting longer than WAIT_MAX_S in a row is a real NO-GO"
-(tmp / "runs" / GL.STATE).unlink()
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-", dir=tmp)
 tick(T0); tick(T0 + H, go=False); assert not GL.load()["go"], "a real failure resets at once"
 tick(T0 + 2 * H, wait=True); assert not GL.load()["go"] and "wait_since" not in GL.load(), "a passing state never turns NO-GO into GO"
 print("ok go_line (#3364, #4984)")
