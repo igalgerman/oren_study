@@ -388,6 +388,9 @@ def check(cmd, branch=current_branch, depth=0):
             if r: return r
     return ""
 
+# ---------- #5623: a python test file written by `cat` is data too: only `git add/status` may follow it, so nothing in the same command runs it ----------
+TO_DOC = re.compile(TO_DOC.pattern + r"|[ \t]*>>?[ \t]*tools/(?:runner/)?test_\w+\.py[ \t]*")
+
 # ---------- #1860 lane A ----------
 MARKS = Path(os.environ.get("LANE_A_MARKS") or Path(tempfile.gettempdir()) / "claude-lane-a")
 

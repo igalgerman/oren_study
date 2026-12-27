@@ -66,6 +66,17 @@ OK_STILL = [
     "git update-ref refs/heads/lane/1 HEAD", "git push origin --delete lane/1", "nice -n 5 git status", "timeout 5 gh pr view 5", "ls .claude/hooks",
     "git diff -- .claude/hooks/guard.py", "git diff main -- .claude/settings.json | head", "python3 - <<'EOF'\nprint('hello main')\nEOF",
 ]
+# ---------- #5623: a test file whose text sends to main of a throwaway repo ----------
+_T = """def test_local_push(other):
+    \"\"\"Shell equivalent for the temporary repository:
+    git push origin main
+    \"\"\"
+    git(other, 'push', '-q', 'origin', 'HEAD:main')
+EOF"""
+OK_STILL += ["cat >> tools/test_x.py <<'EOF'\n" + _T, "cat > tools/runner/test_x.py <<'EOF'\n" + _T + "\ngit add tools/runner/test_x.py"]
+BYPASS += [f"cat > {p} <<'EOF'\n{_T}" for p in ("tools/x.py", "tools/../test_x.py", ".claude/hooks/test_x.py")] + [
+    "cat > tools/test_x.py <<'EOF'\n" + _T + "\n" + x for x in ("git push origin main", "python3 tools/test_x.py")]
+
 # ---------- #5449: false stops that pass now (#5076, #5118, #5135, #5175, #5311), and what stays refused next to them ----------
 _PY, _PUSH, _INLINE, _TEXT = "python3 - <<'EOF'\n%s\nEOF", "git push -u origin lane/5118", "python3 -c 'print(1)' && ", "git push origin main"
 _API = " && gh api -X POST repos/a/b/pulls -f title=x"
