@@ -683,6 +683,11 @@ try:
     lines = lambda n: [l for l in OQ.LOG.read_text(encoding="utf-8").splitlines() if "skipped pending" in l and f"(pr-{n})" in l]
     assert len(lines(920)) == 1 and "used up the time" in lines(920)[0], lines(920)
     stuck = OQ._state()["pending"][0]; assert stuck["tries"] == len(lines(911)) >= OQ.ALARM_TRIES, (stuck, lines(911))
+    # ... and so does a worker question whose issue read uses up the time
+    def hang(*a, **k): _clk[0] += 40; return 1, "timeout"
+    OQ._save({"issue": 205, "pending": [{"window": "issue-905", "question": worker, "he": None}]})
+    for _ in range(OQ.ALARM_TRIES): OQ.flush_pending(hang)
+    assert OQ._state()["pending"][0]["tries"] == OQ.ALARM_TRIES == sum("skipped pending" in l and "(issue-905)" in l for l in OQ.LOG.read_text(encoding="utf-8").splitlines()), OQ._state()["pending"]
 finally: _GC2._clock, OQ.time.time = _c0, _tm0; _MO.answered_head, _MO.pending_stale = _ah0, _ps0
 _pend("orchestrator")
 print("ok owner_q #6317 a slow card does not starve the queue")

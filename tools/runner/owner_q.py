@@ -1102,7 +1102,7 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
         _log(f"post pending {key} ({window}): {R.redact(reason)}")
     s = _state(); pend = [p for p in s.get("pending", []) if (p["window"], p["question"]) != (window, question)]
     if r is None: pend.append({"window": window, "question": question, "tail": tail[-1500:], "gates": list(gates), "he": he,
-                               "tries": (old or {}).get("tries", 0) + 1, "alarmed": (old or {}).get("alarmed", False), "tried": (old or {}).get("tried", 0)})
+                               "tries": (old or {}).get("tries", 0) + 1, "alarmed": (old or {}).get("alarmed", False), "tried": (old or {}).get("tried", 0), "slow": (old or {}).get("slow", False)})
     elif _round_on() and not is_test_window(window):      # #4597: marked forwarded ONLY after _post worked
         try: import owner_auto; owner_auto.mark_forwarded(key, now, AUTO_HOME)
         except Exception as e: _log(f"mark_forwarded failed: {type(e).__name__}: {e}")
@@ -1224,7 +1224,7 @@ def _flush_one(gh=None, now=None):
             if ref and _issue_closed(ref[1:], gh): drop_pending(key_of(p["window"], p["question"]), f"issue {ref} is closed"); continue
             _note_tried(p)
             why = MO.pending_stale(p["question"])            # #1389: recheck the PR state and head before posting
-            if why is None: _note_skipped(p); continue
+            if why is None or (not why and not ghcache.quick_left()): _note_skipped(p); continue      # #6319: also a worker question whose issue read used up the time
             if why: drop_pending(key_of(p["window"], p["question"]), f"merge-OK question is stale: {why}"); continue
             if (mk := MO.mark_of(p["question"]) if MO.is_merge_ok(p["question"]) else None):  # #3935: a head already answered is never posted again
                 a = MO.answered_head(mk[0], mk[1], p.get("gates") or None)
