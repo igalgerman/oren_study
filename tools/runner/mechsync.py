@@ -13,7 +13,7 @@ BUDGET = "oren2/tests/budget.txt"
 MARK = re.compile(r"^(<{7}|={7}|>{7})")
 # #5281: THE short list of files that hold one entry per line in sorted order (test_list_files.py checks it). The owner script registry
 # needs none: it is one file per script.
-LIST_FILES = ("tools/runner/alarm_names.py", "tools/runner/hygiene_flags.py", "tools/runner/test_state_formats.py", "tools/runner/owner_todo_seed.json")
+LIST_FILES = ("tools/runner/alarm_names.py", "tools/runner/hygiene_flags.py", "tools/runner/test_state_formats.py", "tools/runner/owner_todo_seed.json", "tools/move/test_switch.py")
 ENTRY = re.compile(r'^(?:    "([^"]+)"\s*:|OTHER\["([^"]+)"\]\s*=)')
 
 def entry_key(line):
