@@ -8,7 +8,7 @@ from time import gmtime, strftime, time as _clock
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['AFTER_SEEN', 'after_hold', 'after_ok', 'after_step', 'after_pending', 'after_merge_step', 'reopened_at', 'CANARY_RUN']
+__all__ = ['AFTER_SEEN', 'after_hold', 'after_ok', 'after_step', 'after_pending', 'after_merge_step', 'reopened_at', 'CANARY_RUN', 'record_canary_run']
 
 AFTER_SEEN = {}      # {n: (read at, why)}: every start path asks; the answer costs GitHub reads
 SEEN_TTL_S = 60      # a merge can happen at any moment
@@ -16,6 +16,16 @@ CANARY_RUN = "Canary run "      # canary.py starts its comment of a new run with
 DUE = "waits for the after-merge step: its reviewed PR #%s is merged (#5562)"
 
 def _marker(n): return _R().RUNS / str(n) / "after_merge"
+
+def _canary_marker(n): return _R().RUNS / str(n) / "canary_run_since"
+
+def record_canary_run(n, since):
+    """Publish the new run boundary before the watchdog reopens the rolling issue."""
+    import atomic_io
+    marker = _canary_marker(n)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    atomic_io.write_text(marker, since)
+    AFTER_SEEN.pop(n, None)
 
 def _done_until(n):
     """The time (ISO) until which every merged PR of issue n had its step, else ''."""
@@ -76,6 +86,9 @@ def reopened_at(n, min_closed=3600, strict=False):
     of a new run (CANARY_RUN, trusted author) counts as a reopen too."""
     R = _R()
     try:
+        # #6359: the rolling issue's timeline can omit the new run comment as well as the reopen.
+        try: return _canary_marker(n).read_text(encoding="utf-8").strip()
+        except FileNotFoundError: pass
         items = []
         for page in range(1, 51):
             rc, out = R.gh("api", f"repos/{R.REPO}/issues/{n}/timeline?per_page=100&page={page}")
