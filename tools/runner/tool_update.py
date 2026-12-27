@@ -13,18 +13,21 @@ role sessions always run: the new version is installed BESIDE the running one (~
 then ~/.local/bin/claude is pointed at it (atomic; health fails -> pointed back); running sessions keep their files, a version a process uses
 is never removed. herdr-core (`hc`): `hc update` runs also while terminals run when config.toml says herdr_update_live = true
 (set only after a live test showed that they survive it); without it a running local terminal holds it back: nothing is installed and
-HERDR-NOT-UPDATED alarms once per release. Alarms: TOOL-BEHIND (behind
+HERDR-NOT-UPDATED alarms once per release. #6183 the Antigravity CLI (`agy`, Linux, once agy_launch.py is set up): its own updater is off; the
+maker's release is checked by its checksum, put beside the running one, and its settings point at it; a failing agy_launch check points them back;
+while an agy run goes on nothing is updated. Alarms: TOOL-BEHIND (behind
 > 3 days), TOOL-UPDATE-IDLE (no run for 2 days). Status for the owner: `python3 tools/runner/tool_update.py status` (private file
 <private home>/tool_update.json; also one watchdog log line per run). Installs: built-in owner defaults, or <private home>/tool_update_installs.json
 (a list of {name, tool, codex_user?, models_cmd?}). Cloud sessions run the environment's own image (managed there, not by this job).
 Usage: tool_update.py run | status | check     (check = look only, installs nothing)
 Every system call goes through Sys; the tests replace it."""
-import json, os, platform, re, shutil, subprocess, sys, time
+import contextlib, json, os, platform, re, shutil, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import scrub, atomic_io as AW, localcfg
+import agy_launch as AG
 import codex_launch as _CL          # the real module at import time (tests swap sys.modules["codex_launch"] for the Sys calls only)
 sys.path.insert(0, str(HERE.parent))
 import utf8run
@@ -33,11 +36,11 @@ STATE, SETTINGS = "tool_update.json", "tool_update_installs.json"
 BEHIND_DAYS, IDLE_DAYS, DAY = 3, 2, 86400
 PKG = {"claude": "@anthropic-ai/claude-code", "codex": "@openai/codex"}
 BIN = {"claude": "claude", "codex": "codex"}
-TOOLS = (*PKG, "herdr")          # #5715 herdr-core is not an npm package
+TOOLS = (*PKG, "herdr", "agy")   # #5715 herdr-core is not an npm package, #6183 agy neither
 HERDR_LATEST = "https://releases.herdr.dev/core/latest.json"      # its field `version`; the GitHub releases address answers 404
 DEFAULT_INSTALLS = [{"name": "owner-claude", "tool": "claude"}, {"name": "owner-codex", "tool": "codex"},
                     {"name": "codex-user", "tool": "codex", "codex_user": True},
-                    {"name": "herdr-core", "tool": "herdr"}]
+                    {"name": "herdr-core", "tool": "herdr"}, {"name": "agy", "tool": "agy"}]
 VER = re.compile(r"\d+\.\d+\.\d+")
 WIN_ASSET = "codex-x86_64-pc-windows-msvc.exe.zip"                  # #4953 the public Codex release asset for Windows
 DOWNLOADS = "https://github.com/openai/codex/releases/download/rust-v{v}/"
@@ -70,6 +73,7 @@ def load_installs(path=None, os_name=None):
     """The installs to keep up to date. #5525: on Linux the only Codex this job updates is the Codex user's, and only once the Codex settings file
     is there (#5318: else it is not looked for and never alarms)."""
     rows = [i for i in _installs(path) if i["tool"] != "herdr" or hc_path()]
+    rows = [i for i in rows if i["tool"] != "agy" or ((os_name or os.name) != "nt" and AG.set_up())]      # #6183
     if (os_name or os.name) == "nt": return rows
     return [i for i in rows if i["tool"] != "codex" or (i.get("codex_user") and _CL.set_up(os_name))]
 
@@ -115,7 +119,17 @@ class Sys:
         self.linux = (os_name or os.name) != "nt"
         self.machine = (machine or platform.machine()).lower()
         self.proc = Path("/proc")
+        self.agy_free = False                  # #6183: this process holds the one agy turn
         self.switched, self.seen = {}, {}      # #5715: per install: (version before the switch, old link target) / the latest release read
+    @contextlib.contextmanager
+    def turn(self, i):
+        """#6183 agy: hold its one-run-at-a-time lock over the whole update, so no run starts between the steps. Taken = busy() says so."""
+        turn = AG.one_at_a_time(AG.System()) if i["tool"] == "agy" else contextlib.nullcontext()
+        try: turn.__enter__()
+        except AG.Refused: yield; return
+        self.agy_free = i["tool"] == "agy"
+        try: yield
+        finally: self.agy_free = False; turn.__exit__(None, None, None)
     def beside(self, i):
         """#5715 a new version can go next to the running one: Claude Code on Linux (its files are this job's own link)."""
         return self.linux and i["tool"] == "claude" and not i.get("codex_user")
@@ -147,12 +161,18 @@ class Sys:
         try: return any(t.get("state") not in recover.FINISHED for t in json.loads(term_adapter.local_rows(out))["terminals"]) if rc == 0 else None
         except (ValueError, KeyError, TypeError, AttributeError): return None
     def installed(self, i):
+        if i["tool"] == "agy":
+            try: return AG.version(AG.load_settings(), AG.System())
+            except (AG.Refused, OSError): return None
         if i["tool"] == "herdr":
             rc, out = self._run(i, [hc_path() or "hc", "--version"], 60); m = VER.search(out or "")
             return m.group() if rc == 0 and m else None
         rc, out = self._run(i, [BIN[i["tool"]], "--version"], 60); m = VER.search(out or "")
         return m.group() if rc == 0 and m else None
     def latest_of(self, i):
+        if i["tool"] == "agy":
+            rel = self.seen[i["name"]] = AG.release(self.download, self.machine)
+            return rel and rel["version"]
         if i["tool"] == "herdr":
             try: m = VER.search(str(json.loads(self.download(HERDR_LATEST) or b"")["version"]))
             except (ValueError, KeyError, TypeError): return None
@@ -162,6 +182,7 @@ class Sys:
         except Exception: return None
         m = VER.search(out or ""); return m.group() if m else None
     def busy(self, i):
+        if i["tool"] == "agy": return not self.agy_free
         if i["tool"] == "herdr":      # a terminal holds the update back until the setting says that terminals survive it; cannot tell = running
             return localcfg.load().get("herdr_update_live") is not True and self._hc_live(i) is not False
         try:
@@ -172,6 +193,7 @@ class Sys:
     def install(self, i, version):
         """-> (ok, the reason: npm's error code only, so no local path reaches the status; "" when ok)."""
         self.err = ""
+        if i["tool"] == "agy": return self._agy(i, version)
         if i["tool"] == "herdr":
             if version != self.seen.get(i["name"]): return False, "herdr-core cannot be set back to an older version"
             rc, _ = self._run(i, [hc_path() or "hc", "update"], 600)
@@ -182,6 +204,23 @@ class Sys:
             return self._install_beside(i, version)
         own = "" if i.get("codex_user") else user_prefix()
         return self._npm(i, own, version)
+    def _agy(self, i, version):
+        """#6183 the new version goes beside the old one, must answer --version, then the settings point at it. A version still there (the roll
+        back) is only pointed at. The current and the previous one stay."""
+        try:
+            system, cfg, path = AG.System(), AG.load_settings(), AG.settings_path()
+            root = codex_root(cfg["agy"]); exe, rel = root / version / "agy", self.seen.get(i["name"]) or {}
+            if not exe.is_file():
+                if rel.get("version") != version: return False, f"the release list has no {version}"
+                AG.save(AG.fetch(self.download, rel), root, version)
+            if AG.version(cfg, system, str(exe)) != version: return False, f"the program did not answer --version with {version}"
+            raw = path.read_text(encoding="utf-8")
+            path.with_name(path.name + ".bak").write_text(raw, encoding="utf-8")
+            AW.write_text(path, json.dumps({**cfg, "agy": str(exe)}, indent=1), tmp=path.with_name(path.name + ".part"))
+        except (AG.Refused, OSError) as e: return False, str(e) if isinstance(e, AG.Refused) else type(e).__name__
+        for d in root.iterdir():
+            if VER.fullmatch(d.name) and d.is_dir() and d not in (exe.parent, Path(cfg["agy"]).parent): shutil.rmtree(d, ignore_errors=True)
+        return True, ""
     def _npm(self, i, prefix, version):
         rc, _ = self._run(i, ["npm", "install", "-g", *(["--prefix", prefix] if prefix else []), f"{PKG[i['tool']]}@{version}"], 600)
         code = re.search(r"npm (?:error|ERR!) code (\w+)", self.err)
@@ -213,6 +252,10 @@ class Sys:
         return True, ""
     def health(self, i):
         """-> (ok, the failing check by name; "" when ok)."""
+        if i["tool"] == "agy":
+            try: bad = AG.failing(AG.load_settings(), AG.System())
+            except (AG.Refused, OSError) as e: bad = str(e)
+            return not bad, bad
         if i["tool"] == "herdr":
             if self.installed(i) is None: return False, "hc --version unreadable"
             return (True, "") if self._hc_live(i) is not None else (False, "hc ls unreadable")
@@ -373,7 +416,7 @@ def one(i, now, system, prev, alarm, log, dry=False):
         row["result"] = f"not updated: the health check already fails before the update ({pre[1]}); nothing installed"
     elif not (done := system.install(i, latest))[0]:
         # #5235 e.g. a background service holds files: the old version must still work, else it is reinstalled
-        said = f"installing {latest} with npm failed ({done[1]})"
+        said = f"installing {latest}{' with npm' if i['tool'] in PKG else ''} failed ({done[1]})"
         if system.health(i)[0]: after = f"{cur} left as it was"
         else: after = f"{cur} restored" if system.install(i, cur)[0] else f"restoring {cur} FAILED"
         row["result"] = f"not updated: {said}; {after}"
@@ -444,7 +487,8 @@ def tick(now, system, alarm, log, installs=None, state=None, force=False, dry=Fa
         if not full: rows = [i for i in rows if i["name"] not in st]      # #5715 a tool new in the list does not wait a day for its first check
         if not rows: return st
         for i in rows:
-            try: st[i["name"]] = one(i, now, system, st.get(i["name"], {}), alarm, log, dry)
+            try:
+                with getattr(system, "turn", contextlib.nullcontext)(i): st[i["name"]] = one(i, now, system, st.get(i["name"], {}), alarm, log, dry)
             except Exception as e: st.setdefault(i["name"], {}); log(f"tool update {i.get('name')} failed: {e!r}"[:200])
         if full: st["_last_run"] = now
         log("TOOL UPDATES: " + "; ".join(f"{n} {v.get('version')} {v.get('result')}" for n, v in sorted(st.items()) if not n.startswith("_")))

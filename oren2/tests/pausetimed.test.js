@@ -24,16 +24,17 @@ function fakeD1() {
     const r = await m.default.fetch(new Request('https://site.test/api/mcp', { method: 'POST', headers: h, body: JSON.stringify({ jsonrpc: '2.0', id: ++n, method: 'tools/call', params: { name, arguments: {} } }) }), env);
     const j = await r.json(); const t = j.result.content[0].text; return { err: !!j.result.isError, text: t, j: (() => { try { return JSON.parse(t); } catch (e) { return {}; } })() }; };
   const D = env.DB.db; D.exec('CREATE TABLE IF NOT EXISTS famsave(id TEXT PRIMARY KEY, data TEXT, updated INTEGER)');
-  const get = id => { const r = D.prepare('SELECT data FROM famsave WHERE id=?').get(id); return r ? r.data : kv.get(id); };
-  const put = (id, v) => D.prepare('INSERT INTO famsave(id,data,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').run(id, v, Date.now());
+  const T = id => id === FAM ? 'famsave' : 'saves';   // #6143 the TEST save lives in saves, like the TEST page's
+  const get = id => { let r = null; try { r = D.prepare('SELECT data FROM ' + T(id) + ' WHERE id=?').get(id); } catch (e) {} return r ? r.data : kv.get(id); };
+  const put = (id, v) => D.prepare('INSERT INTO ' + T(id) + '(id,data,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').run(id, v, Date.now());
   const save = () => JSON.parse(get(TEST));
   // the device code as shipped in core.html (the block between the markers)
   const src = fs.readFileSync(path.join(L.ROOT, 'core.html'), 'utf8'); const a = src.indexOf('/*PA_RCPT*/'), b = src.indexOf('/*/PA_RCPT*/');
   ok('core.html has the device receipt code', a > 0 && b > a);
   const { paRcpt, rcptJoin, paResume } = new Function(src.slice(a, b) + '; return {paRcpt, rcptJoin, paResume};')();
 
-  const putAll = S => { const j = JSON.stringify(S); put(TEST, j); kv.set(TEST, j); D.prepare('INSERT INTO saves(id,data,updated) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data').run(TEST, j, Date.now()); };
-  const reset = () => { const j = JSON.stringify({ v: 4, smoke: true, t: now, setT: 1, time: { [day]: 600 }, set: { lim: { daily: 30, bed: 0, today: PREV } } }); kv.set(TEST, j); D.prepare('DELETE FROM famsave WHERE id=?').run(TEST); try { D.prepare('DELETE FROM saves WHERE id=?').run(TEST); } catch (e) {} put(FAM, REAL); delete env.MCP_TEST_OFF; };
+  const putAll = S => put(TEST, JSON.stringify(S));
+  const reset = () => { const j = JSON.stringify({ v: 4, smoke: true, t: now, setT: 1, time: { [day]: 600 }, set: { lim: { daily: 30, bed: 0, today: PREV } } }); kv.set(TEST, j); try { D.prepare('DELETE FROM saves WHERE id=?').run(TEST); } catch (e) {} put(FAM, REAL); delete env.MCP_TEST_OFF; };
   const callA = async (name, args, prof = 'test') => { const h = { 'content-type': 'application/json', authorization: 'Bearer ' + TOK }; if (prof) h['x-test-profile'] = prof;
     const r = await m.default.fetch(new Request('https://site.test/api/mcp', { method: 'POST', headers: h, body: JSON.stringify({ jsonrpc: '2.0', id: ++n, method: 'tools/call', params: { name, arguments: args || {} } }) }), env);
     const j = await r.json(); const t = j.result.content[0].text; return { err: !!j.result.isError, text: t, j: (() => { try { return JSON.parse(t); } catch (e) { return {}; } })() }; };
