@@ -38,16 +38,34 @@ def record(go, now, runs=None):
     return st
 
 def open_p0(infra, run):
-    """-> '' or the open cutover-blocking P0 issues (or an unreadable issue)."""
+    """-> '' or the open cutover-blocking P0 issues and any read failures."""
     import deploy_flip as F
     blockers = []
+    read_failures = []
     for number in CUTOVER_P0_ISSUES:
         issue = F._api(run, f"repos/{infra}/issues/{number}")
         if not isinstance(issue, dict) or issue.get("state") not in ("open", "closed") or not isinstance(issue.get("labels"), list):
-            return f"cutover P0 issue #{number} in {infra} could not be read"
+            read_failures.append(f"cutover P0 issue #{number} in {infra} could not be read")
+            continue
         if issue["state"] == "open" and any(label.get("name") == "P0" for label in issue["labels"]):
             blockers.append(f"#{number}")
-    return ("open P0 issue " + ", ".join(blockers)) if blockers else ""
+    page = 1
+    while True:
+        issues = F._api(run, f"repos/{infra}/issues?state=open&labels=P0,creator%3Acanary&per_page=100&page={page}")
+        if not isinstance(issues, list) or any(
+            not isinstance(issue, dict) or type(issue.get("number")) is not int for issue in issues
+        ):
+            read_failures.append(f"open canary P0 issues in {infra} could not be read")
+            break
+        for issue in issues:
+            number = f"#{issue['number']}"
+            if "pull_request" not in issue and number not in blockers:
+                blockers.append(number)
+        if len(issues) < 100:
+            break
+        page += 1
+    reasons = ["open P0 issue " + ", ".join(blockers)] if blockers else []
+    return "; ".join(reasons + read_failures)
 
 
 def watch_fails(watch, now):
