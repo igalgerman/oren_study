@@ -281,7 +281,6 @@ def voice(env, db_id):
     return True, "bound: VOICE1 + VOICE2"
 
 MOVE_S = 38 * 60      # the move stops itself here: deploy.yml ends the voice-move job at 45 minutes, and a cancelled job prints no result
-MOVE_COUNTS = 20      # `left=1` reads every clip row (5M rows read a day are free): asked at the start and after a failed call only, at most this often
 WRANGLER = "4.177.0"   # Cloudflare's upload tool, pinned; npx fetches it
 
 def upload(env, folder, run=subprocess.run):
@@ -309,31 +308,55 @@ def voicemove(base, req=None, sleep=time.sleep, max_calls=3000, clock=time.monot
     key = os.environ.get("VOICE_KEY", "")
     req = req or (lambda m, u: _req(m, u, headers={"x-voice-key": key} if key else None))
     after, n, moved, bad, fails, why = "", 8, 0, 0, 0, "call limit"
-    left, counts, end = None, 0, clock() + MOVE_S
-    known, unsure = None, False      # #6052 the last count of clips left; a call failed since then: the next count tells how many it moved, they join the total ("at least" when no count could tell)
-    for _ in range(max_calls):
-        if clock() >= end: why = "time limit, the rest on the next run"; break
-        ask = left is None and counts < MOVE_COUNTS; counts += ask
+    left, start_left, had_failure = None, None, False
+    end = clock() + MOVE_S
+    no_databases = "the site has no voice databases"
+    refused = "the site refused the voice key (VOICE_KEY, made by cf/tools/voicekey.js)"
+
+    def move_batch(size, ask):
         try:
-            s, t = req("POST", "%s/api/tts/move?n=%d&after=%s%s" % (base.rstrip("/"), n, urllib.parse.quote(after), "&left=1" if ask else ""))
-            j = json.loads(t) if s == 200 else {}
-        except Exception: s, j = 0, {}
-        if s == 401: why = "the site refused the voice key (VOICE_KEY, made by cf/tools/voicekey.js)"; break
-        if j.get("why") == "no voice databases": why = "the site has no voice databases"; break
+            s, t = req("POST", "%s/api/tts/move?n=%d&after=%s%s" % (base.rstrip("/"), size, urllib.parse.quote(after), "&left=1" if ask else ""))
+            if s == 401: return {"refused": True}
+            return json.loads(t) if s == 200 else {}
+        except Exception:
+            return {}
+
+    # Each count reads every clip row. Ask on the first batch and once at
+    # the end if a call failed or we still have no number for clips left.
+    for i in range(max_calls):
+        if clock() >= end: why = "time limit, the rest on the next run"; break
+        j = move_batch(n, ask=i == 0)
+        if j.get("refused"): why = refused; break
+        if j.get("why") == "no voice databases": why = no_databases; break
         if not j.get("ok"):
-            fails += 1; n = 2; left = None; unsure = True      # it may have moved clips before it failed: count again
+            fails += 1; n = 2; left = None; had_failure = True
             if fails >= 5: why = "the move call failed 5 times"; break
             sleep(5); continue
-        fails = 0; moved += j.get("moved", 0); bad += j.get("bad", 0); after = j.get("last") or after
-        known = None if known is None else known - j.get("moved", 0)      # what must be left if the failed calls moved nothing
-        left = j["left"] if "left" in j else None if left is None else known
-        if left is not None:
-            if unsure and known is not None: moved += max(0, known - left); unsure = False
-            known = left
+        batch_moved = j.get("moved", 0)
+        fails = 0; moved += batch_moved; bad += j.get("bad", 0); after = j.get("last") or after
+        if i == 0:
+            left = j.get("left")
+            # The worker counts after moving the first batch.
+            if left is not None: start_left = left + batch_moved
+        elif left is not None:
+            left -= batch_moved
         print("voice move: %d moved, %s left" % (moved, "?" if left is None else left), flush=True)
         if not j.get("more"): why = "daily limit, the rest on the next run" if j.get("why") == "daily" else "done"; break
+
+    if why not in (no_databases, refused) and (had_failure or left is None):
+        j = move_batch(1, ask=True)
+        if j.get("refused"): why = refused
+        if j.get("why") == "no voice databases": why = no_databases
+        if j.get("ok"):
+            moved += j.get("moved", 0)
+            bad += j.get("bad", 0)
+            left = j.get("left")
+
+    exact = start_left is not None and left is not None
+    if exact and had_failure:
+        moved = start_left - left
     ok = not bad and why in ("done", "daily limit, the rest on the next run", "time limit, the rest on the next run", "call limit")
-    return ok, "voice move: %s%d moved, %s left, %d not verified (kept in the game database): %s" % ("at least " if unsure else "", moved, "?" if left is None else left, bad, why)
+    return ok, "voice move: %s%d moved, %s left, %d not verified (kept in the game database): %s" % ("" if exact else "at least ", moved, "?" if left is None else left, bad, why)
 
 def attempted_cache(sha):
     """A deploy of `sha` was tried: the deploy job saves the Actions cache key deploy-attempt-<sha> before deploy.sh (needs actions: read)."""

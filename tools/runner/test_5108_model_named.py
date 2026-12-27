@@ -85,7 +85,7 @@ assert scan_text('`"C:\\x\\hc.exe" run --bg --name a claude "/grill-me"`', "x")[
 # ---- the walk over the real files ----
 bad, seen = [], 0
 for p in sorted((ROOT / "tools").rglob("*.py")):
-    if p.name.startswith("test_") or "node_modules" in p.parts: continue
+    if p.name.startswith("test_") or "node_modules" in p.parts or "scenarios_5523" in p.parts: continue      # #3557: the scenario files are test code
     b, k = scan(p.read_text(encoding="utf-8"), p.name); bad += b; seen += k
 for p in [q for d in (".claude/commands", ".claude/skills", "docs/agents", "docs/roles") for q in sorted((ROOT / d).rglob("*.md"))] + [ROOT / "ORCHESTRATOR.md", ROOT / "FLOW.md", ROOT / "HOWTO.md"]:
     b, k = scan_text(p.read_text(encoding="utf-8"), p.name); bad += b; seen += k

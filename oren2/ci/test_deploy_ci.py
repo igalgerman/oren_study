@@ -535,12 +535,6 @@ assert dsh.index('deploy_ci.py voice "$DBID"') < dsh.index("deploy_ci.py upload 
 def mover(answers, seen):
     def req(method, url): seen.append((method, url)); a = answers.pop(0); return (a, "") if isinstance(a, int) else (200, json.dumps(a))
     return req
-seen = []; ok_, line = d.voicemove("https://x/", mover([{"ok": True, "moved": 8, "bad": 0, "last": "tts:a", "more": True}, 503, {"ok": True, "moved": 2, "bad": 0, "last": "tts:b", "more": False}], seen), sleep=lambda s: None)
-assert ok_ and "10 moved" in line and "done" in line and seen[0] == ("POST", "https://x/api/tts/move?n=8&after=&left=1") and seen[2] == ("POST", "https://x/api/tts/move?n=2&after=tts%3Aa&left=1"), (line, seen)
-ok_, line = d.voicemove("https://x", mover([{"ok": True, "moved": 0, "bad": 0, "more": False, "why": "daily"}], []), sleep=lambda s: None); assert ok_ and "daily limit" in line, line
-assert d.voicemove("https://x", mover([{"ok": True, "moved": 1, "bad": 1, "more": False}], []))[0] is False
-assert d.voicemove("https://x", mover([503] * 5, []), sleep=lambda s: None)[0] is False
-assert d.voicemove("https://x", mover([{"ok": False, "why": "no voice databases"}], []))[0] is False
 ok_, line = d.voicemove("https://x", mover([401], [])); assert not ok_ and "voice key" in line, line   # #5772 refused = stop at once
 wfy = open(os.path.join(WFDIR, "deploy.yml"), encoding="utf-8").read()
 vm = wfy.split("  voice-move:")[1].split("  preview-main:")[0]
@@ -559,16 +553,37 @@ def clock(): now[0] += 600; return now[0]             # every look at the clock 
 assert ok_ and "time limit, the rest on the next run" in line and len(seen) == 3 and "24 moved, 76 left" in line, (line, len(seen))
 assert prog == ["voice move: 8 moved, 92 left", "voice move: 16 moved, 84 left", "voice move: 24 moved, 76 left"], prog
 assert [u.endswith("&left=1") for _, u in seen] == [True, False, False], "the clips are counted once, not on every call (a count reads every row)"
-(ok_, line), prog, seen = run_move([more(left=92), 503, more(moved=2, left=82, more=False)])      # the failed call may have moved clips: count again
-assert ok_ and prog == ["voice move: 8 moved, 92 left", "voice move: 18 moved, 82 left"] and line.endswith("done"), (line, prog)      # #6052 92 -> 82 = 10 clips: 2 by this call, 8 by the failed one
-(ok_, line), prog, _ = run_move([more(left=92), 503, more(moved=2, left=90, more=False)]); assert ok_ and "voice move: 10 moved, 90 left" in line, line      # the failed call moved nothing
-(ok_, line), prog, _ = run_move([more(left=92), 503, more(moved=2, left=82), 503, more(moved=1, left=80), more(moved=1, more=False)]); assert ok_ and "voice move: 21 moved, 79 left" in line, line      # two failed calls
-(ok_, line), _, _ = run_move([503, more(left=50, more=False)]); assert ok_ and "at least 8 moved, 50 left" in line, line      # failed before the first count: the total cannot be known, and says so
-(ok_, line), _, _ = run_move([more(left=92)] + [503] * 5); assert not ok_ and "at least 8 moved, ? left" in line, line
-(ok_, line), prog, _ = run_move([more(moved=0, more=False)]); assert ok_ and prog == ["voice move: 0 moved, ? left"], prog      # a live worker from before this change
+(ok_, line), prog, seen = run_move([
+    more(left=92), 503, more(moved=2), 503, more(moved=1, more=False),
+    more(moved=1, bad=1, left=79),
+])
+assert not ok_ and "21 moved, 79 left, 1 not verified" in line and line.endswith("done"), line
+assert prog[-1] == "voice move: 11 moved, ? left", prog
+assert [u.endswith("&left=1") for _, u in seen] == [True, False, False, False, False, True], seen
+assert seen[0] == ("POST", "https://x/api/tts/move?n=8&after=&left=1"), seen
+assert seen[2] == ("POST", "https://x/api/tts/move?n=2&after=tts%3Aa"), seen
+assert seen[-1] == ("POST", "https://x/api/tts/move?n=1&after=tts%3Aa&left=1"), seen
+
+(ok_, line), _, seen = run_move([more(left=92)] + [503] * 5 + [more(moved=1, left=87)])
+assert not ok_ and "13 moved, 87 left, 0 not verified" in line and line.endswith("failed 5 times"), line
+assert [u.endswith("&left=1") for _, u in seen] == [True] + [False] * 5 + [True], seen
+(ok_, line), _, _ = run_move([more(left=92)] + [503] * 6)
+assert not ok_ and "at least 8 moved, ? left, 0 not verified" in line, line
+(ok_, line), _, seen = run_move([503, more(more=False), more(moved=1, left=50)])
+assert ok_ and "at least 9 moved, 50 left, 0 not verified" in line, line
+assert [u.endswith("&left=1") for _, u in seen] == [True, False, True], seen
+(ok_, line), _, seen = run_move([more(moved=0, left=92, more=False, why="daily")])
+assert ok_ and "0 moved, 92 left, 0 not verified" in line and "daily limit" in line, line
+assert len(seen) == 1 and seen[0][1].endswith("&left=1"), seen
+(ok_, line), _, seen = run_move([more(moved=0, more=False), more(moved=0)])
+assert ok_ and "at least 0 moved, ? left, 0 not verified" in line and len(seen) == 2, (line, seen)
+(ok_, line), _, seen = run_move([503, {"ok": False, "why": "no voice databases"}])
+assert not ok_ and "no voice databases" in line and len(seen) == 2, (line, seen)
+(ok_, line), _, seen = run_move([more(left=92), 503, more(more=False), 401])
+assert not ok_ and "voice key" in line and len(seen) == 4, (line, seen)   # #5772 the closing count is refused too
 vm = wfy.split("  voice-move:")[1].split("  preview-main:")[0]
 job_s = int(re.search(r"timeout-minutes: (\d+)", vm)[1]) * 60
-assert d.MOVE_S + 5 * (30 + 5) + 120 <= job_s, "the move must end before the job's timeout (room for the checkout and slow last calls)"
+assert d.MOVE_S + 5 * (30 + 5) + 30 + 120 <= job_s, "the move must end before the job's timeout (room for the checkout and slow last calls)"
 # it also runs once a day without a game deploy: its cron is in the workflow's schedule, and a skipped deploy job does not skip it
 cron = re.search(r"github\.event\.schedule == '([^']+)'", vm)[1]
 assert "- cron: '%s'" % cron in wfy.split("jobs:")[0] and re.fullmatch(r"\d+ \d+ \* \* \*", cron) and "!cancelled()" in vm and "vars.DEPLOY_ENABLED == '1'" in vm, cron

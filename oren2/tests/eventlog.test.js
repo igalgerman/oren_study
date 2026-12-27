@@ -584,9 +584,14 @@ function fakeD1() {
   { const im = ((await summary(100)).raw || []).filter(x => x.k === 'err' && x.rs === 'img');
     ok('#1226 broken images: one err per path, rs img, path without the query string', im.length === 2 && im.some(x => x.at === '/g9-missing.png') && im.some(x => x.at === '/g9-other.png') && im.every(x => !/[?#]/.test(x.at) && !x.msg), JSON.stringify(im));
     // cap respected: broken images go through track(), so past EV.cap they stop and are counted in EV.drop
-    await p.evaluate(() => { const E = window.__EV; E.cap = E.n + 3; window.__g9d0 = E.drop; for (let k = 0; k < 7; k++) { const j = document.createElement('img'); j.src = '/g9-cap' + k + '.png'; document.body.appendChild(j); } }); await sleep(600);
-    const c = await p.evaluate(() => { const E = window.__EV, n = E.buf.filter(e => e.k === 'err' && e.rs === 'img' && /^\/g9-cap/.test(e.at)).length, d = E.drop - window.__g9d0; E.cap = 20000; return { n, d }; });
-    ok('#1226 broken images respect the event cap (3 kept, the other 4 counted in EV.drop)', c.n === 3 && c.d >= 4, JSON.stringify(c)); }
+    // #6299 all of it is ONE synchronous task: the 7 `error` events are dispatched here (handled by the game's listener when dispatchEvent returns; the
+    // images' own later errors are the same paths, so not logged again) and the buffer is set aside, so a slow response, a send or another event cannot change the result
+    const c = await p.evaluate(() => { const E = window.__EV, old = { cap: E.cap, buf: E.buf, n: E.n, drop: E.drop }, imgs = [];
+      try { E.buf = []; E.cap = E.n + 3;
+        for (let k = 0; k < 7; k++) { const j = document.createElement('img'); j.src = '/g9-cap' + k + '.png'; imgs.push(document.body.appendChild(j)); j.dispatchEvent(new Event('error')); }
+        return { n: E.buf.filter(e => e.k === 'err' && e.rs === 'img' && /^\/g9-cap/.test(e.at)).length, d: E.drop - old.drop }; }
+      finally { Object.assign(E, old); imgs.forEach(j => j.remove()); } });
+    ok('#1226 broken images respect the event cap (3 kept, the other 4 counted in EV.drop)', c.n === 3 && c.d === 4, JSON.stringify(c)); }
   // batching: at most one send per ~60 s besides page hide
   { await p.evaluate(() => { window.__logGap = 60000; window.OREN.evFlush('hide'); }); await sleep(300); const n0 = posts;
     await p.evaluate(() => { for (let k = 0; k < 3; k++) { window.OREN.track('tap', { s: 'x', tg: '#a' }); window.OREN.persist(); window.OREN.evFlush('tick'); } }); await sleep(500);
