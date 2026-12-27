@@ -12,7 +12,7 @@ def scenario():
             if "/actions/runs?" in cmd[-1]: return 0, json.dumps({"workflow_runs": [{"check_suite_id": 1, "name": "tests"}, {"check_suite_id": 2, "name": "deploy"}]})
             return 0, "[]"
     io = MR.default_io(GH, lambda m: None)._replace(file=lambda title, body, labels: filed.append(title) or 900, rerun=None)
-    state = R.RUNS / "main_red_5694.json"
+    state = R.RUNS / "main_red.json"
     look = lambda minutes: MR.run(GH, lambda m: None, now=T0 + minutes * 60, state_file=state, io=io)
     assert [look(m) for m in (0, 31, 90)] == ["green"] * 3 and not filed, f"a failed deploy opened a main-red task: {filed}"
     checks["tools"] = "failure"
