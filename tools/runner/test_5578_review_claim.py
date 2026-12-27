@@ -127,6 +127,6 @@ for resume in ("review", "merge"):          # a resume at merge on a moved head 
 # --- 7. the re-review of a moved head at merge takes the same claim; a run's claims end with the run
 src = (Path(__file__).parent / "runner.py").read_text(encoding="utf-8")
 blk = src.split("if outcome[0] == \"failed\" and outcome[1] in (8, 9):", 1)[1].split("kind_, text_, extra_ = parse_verdict(verdict)", 1)[0]
-assert blk.index("review_start(") < blk.index("remote_review("), "re-review: claim before the start"
+assert blk.index("review_start(") < blk.index("cloud_review("), "re-review: claim before the start"
 assert "release_mine" in src.split("def process_one(", 1)[1].split("\ndef ", 1)[0]
 print("OK test_5578_review_claim")

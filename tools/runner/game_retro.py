@@ -11,8 +11,7 @@ Helpers:
   slot_ts / idle_due                   the slot 23:30 Israel; no game retro 24 h after the last one = ONE alarm per missed day
   due / run_once / tick                the watchdog step: start the run when the slot is due, write the drop, idle alarm; old-issue checks
 """
-import re, subprocess, sys
-import model_pins, testguard
+import re, sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -40,7 +39,6 @@ Never a number, a sentence or a word of the kid in an ACTION line: Python files 
 TOOLS = ["Read", "Grep", "Glob", "Bash(python3 tools/playlog.py:*)", "Bash(git log:*)"]
 TIMEOUT_S = 900
 RETRY_S = 6 * 3600
-RUN = subprocess.run         # tests swap in a fake claude
 
 def drop_name(date):
     return "game-retro-" + date
@@ -48,22 +46,12 @@ def drop_name(date):
 def build_prompt(date):
     return PROMPT.format(date=date, checks=", ".join(F.CHECKS), kinds=", ".join(F.KINDS))
 
-def command(model="opus", effort="medium"):
-    import shutil
-    return model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", model, "--effort", effort, "--no-session-persistence",
-            "--tools", "Read,Grep,Glob,Bash", "--allowedTools", *TOOLS])
-
 def ask_claude(prompt, cwd=None):
-    """-> (ok, text). One headless read-only run on the PC (the subscription, like nightly.py)."""
-    if testguard.real_claude(RUN): return False, "BLOCKED (#5974): a test started a real claude"
-    import runner as R
-    import usage_entities as UE; UE.log_start("game_retro", "opus")   # #1482
-    try:
-        p = RUN(command(), input=prompt, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=TIMEOUT_S, cwd=str(cwd or R.ROOT), creationflags=R.no_window())
-    except subprocess.TimeoutExpired: return False, "timeout"
-    except OSError: return False, "could not start claude"
-    if p.returncode or not (p.stdout or "").strip(): return False, f"claude exit {p.returncode}"
-    return True, p.stdout.strip()
+    """-> (ok, text or why). One headless read-only run on the PC (the subscription, like nightly.py). private: it reads the play log."""
+    import model_call
+    a = model_call.ask(prompt, step="checkers", entity="game_retro", model="opus", effort="medium", private=True, needs="commands", flags=("--tools", "Read,Grep,Glob,Bash", "--allowedTools", *TOOLS),
+                       timeout=TIMEOUT_S, cwd=cwd or HERE.parents[1])
+    return a.ok, a.text
 
 def date_of(now):
     return IT.now_il(now).strftime("%Y-%m-%d")
@@ -208,3 +196,10 @@ def tick(now, st, gh, repo, alarm, forms=None, launch=None, ask=None, put=None, 
         return "ok"
     except Exception:
         return "error"
+
+def main(argv):
+    """`game_retro.py report <YYYY-MM-DD>`: the day's report on stdout, for the play-data user's timer (tools/move/data_jobs.py)."""
+    if len(argv) != 2 or argv[0] != "report" or not re.fullmatch(r"\d{4}-\d\d-\d\d", argv[1]): print("usage: game_retro.py report <YYYY-MM-DD>", file=sys.stderr); return 2
+    ok, text = ask_claude(build_prompt(argv[1])); print(text); return 0 if ok else 1
+
+if __name__ == "__main__": sys.exit(main(sys.argv[1:]))
