@@ -19,7 +19,7 @@ Only when the owner wants the game itself on a public address of this server:
 
 ## The family devices switch (#6257)
 
-Before the switch is turned on, this server is connected like any family device: `python3 setup.py pair` (asks for the family code; only the connection is kept, in `data/save/fam.key`, readable by this user only). The server copy then goes on getting the save with the switch on. The switch script refuses while a running copy is not connected. Put the new `front.js` in place first (`python3 setup.py install`). With the switch on, `verify` and `open` stop (they read Cloudflare without a connection): run them before, or with the switch off.
+Before the switch is turned on, this server is connected like any family device: `python3 setup.py pair` (asks for the family code; only the connection is kept, in `data/save/fam.key`, readable by this user only). The server copy then goes on getting the save with the switch on. **Put the new `front.js` in place first** (`python3 setup.py install`): an older running copy does not name itself, so the switch script cannot see it and does not refuse for it. With the new one, the script refuses while the running copy is not connected. Pages from before the device names are noted by browser type only: of two identical devices, connecting one drops the note of the other until that one uploads again, so connect each device on your own list. With the switch on, `verify` and `open` stop (they read Cloudflare without a connection): run them before, or with the switch off.
 
 Any `STOP` line: change nothing by hand, report the line. The game stays on Cloudflare as before.
 

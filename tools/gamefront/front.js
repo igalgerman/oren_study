@@ -135,9 +135,10 @@ async function settle(h) {
   if (!S.wait) return;
   const g = await up('GET', '/api/save/' + FAM, { headers: h, save: 1 }); if (g.s === 401) return;
   const t = g.s === 200 ? g.b.toString() : '';
+  const { 'x-game-dev': who, ...asker } = h, put = who === 'server' ? h : asker;      // #6257 the kept save is not the asking device's upload: it is never marked ready by it
   if (isSave(parse(t)) && print(t) === print(now)) return theirs(t);
   if (g.s === 200 && (print(t) === S.base || S.sent.includes(print(t)))) {
-    const p = await up('PUT', '/api/save/' + FAM, { headers: { 'content-type': 'application/json', ...h, origin: UP }, body: now, save: 1 });
+    const p = await up('PUT', '/api/save/' + FAM, { headers: { 'content-type': 'application/json', ...put, origin: UP }, body: now, save: 1 });
     if (p.s === 200) { S.base = print(now); S.wait = 0; S.sent = []; state(); say('the save kept here is up'); return; }
     if (p.s !== 409) return say('Cloudflare did not take the save:', p.s);
   }
@@ -229,5 +230,5 @@ async function tick() {
     if (qBytes) await drain();
   } catch (e) { if (!(e instanceof Down)) say('tick:', e.message); }
 }
-srv.listen(+E.PORT || 8790, '127.0.0.1', () => { say('FRONT READY', srv.address().port, HOST || '(this machine only)'); tick(); setInterval(tick, MS.tick); });
+srv.listen(E.PORT ? +E.PORT : 8790, '127.0.0.1', () => { say('FRONT READY', srv.address().port, HOST || '(this machine only)'); tick(); setInterval(tick, MS.tick); });
 for (const s of ['SIGTERM', 'SIGINT']) process.on(s, () => { srv.close(); chain.finally(() => process.exit(0)); setTimeout(() => process.exit(0), 5000).unref(); });
