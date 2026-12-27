@@ -180,10 +180,11 @@ const path = require('path');
       // #3399 why / why-you / keep / what it blocks: a side table (like the merge card link); an old card has none and the page says 'אין סיבה רשומה'
       { const WHY = { why: 'המפתח עולה כסף', keep: 'money', why_you: 'כסף או מגבלת תשלום', blocks: { n: 2, titles: ['#64 א', '#65 ב'] } };
         const wq = (k, why) => ({ repo: 'igalgerman/a', project: 'infra', key: k, text_he: 'שאלה ' + k, options: ['כן', 'לא'], ...(why ? { why } : {}) });
-        await td('question', wq('wy1', WHY)); await td('question', wq('wyold')); await td('question', wq('wybad', { why: 'x', keep: 'fun', blocks: { n: -1 } }));
+        await td('question', wq('wy1', WHY)); await td('question', wq('wyold')); await td('question', wq('wybad', { why: 'x', keep: 'fun', blocks: { n: -1 } })); await td('question', wq('wyset', { why: 'x', keep: 'settings' }));
         await td('todo', row('wyt', { why: { why: 'כי צריך', why_you: 'סוד' } })); await td('todo', row('wyt0'));
         const lq = (await (await td('questions?state=open', null, 'rk', 'GET')).json()).questions, wb = k => lq.find(q => q.key === k);
         ok('#3399 a question keeps its why, kind, why-you and what it blocks in the side table', JSON.stringify(wb('wy1').why) === JSON.stringify(WHY));
+        ok('#5668 the kind settings is kept (the to-do list reads it back)', wb('wyset').why.keep === 'settings');
         ok('#3399 an old question has no why field (nothing invented); a bad kind or count is dropped', wb('wyold').why === undefined && wb('wybad').why.keep === undefined && wb('wybad').why.blocks === undefined && wb('wybad').why.why === 'x');
         const lt = (await (await td('todos', null, 'rk', 'GET')).json()).todos, tb = k => lt.find(t => t.key === k);
         ok('#3399 a to-do takes the same why and why-you; an old one has none', tb('wyt').why.why === 'כי צריך' && tb('wyt').why.why_you === 'סוד' && tb('wyt0').why === undefined);
