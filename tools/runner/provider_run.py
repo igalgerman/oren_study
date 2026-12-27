@@ -534,13 +534,13 @@ def review(R, n, pr, sha, round1, plan, log):
 
 TESTED = {}      # issue -> what the last test really ran with, for its one stats line
 
-def test(R, n, pr, level):
+def test(R, n, pr, level, head=""):
     """One tester run on the PR's head -> (comment, TEST line) or None. `tester_wait` tells the no-progress alarm that a test runs, as for a cloud tester."""
     TESTED.pop(n, None)
     try:
         if not P.routed(R.CFG, "tester"): return None
         mark = R._tester_file(n); mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text(str(os.getpid()), encoding="utf-8")
-        try: got = _judge(R, n, "test", pr, R.head_oid(pr), R.tester_model(level), "medium", test_ask(R, n, pr, level), lambda t: R.log_line(f"{R.now()} #{n}: {t}"))
+        try: got = _judge(R, n, "test", pr, head or R.head_oid(pr), R.tester_model(level), "medium", test_ask(R, n, pr, level), lambda t: R.log_line(f"{R.now()} #{n}: {t}"))
         finally: mark.unlink(missing_ok=True)
         if not got: return None
         TESTED[n] = got[1]; P.note_record(n, "tester", got[1], R.RUNS)

@@ -98,7 +98,9 @@ def review_refusal(p, diff):
     if parse_verdict(info["verdict"])[0] not in ("pass", "notes"): return "no review PASS (VERDICT) for this head from a trusted author"
     if "diff --git" not in (diff or ""): return "cannot read the PR diff (the tester level needs it)"
     level = level_of(p, info["review"], diff)
-    if tester.needs_test(level) and tester.parse_result(info["test"])[0] != "pass": return f"waiting for the tester: no TEST: PASS for this head (level {level})"
+    kind = tester.parse_result(info["test"])[0]
+    if kind == "fail": return f"the tester found a bug: TEST: FAIL stands for this head (level {level}, no TEST: PASS applies)"
+    if tester.needs_test(level) and kind != "pass": return f"waiting for the tester: no TEST: PASS for this head (level {level})"
     if not green(p): return "the tests are not green yet (a check is red, pending or missing)"
     return ""
 

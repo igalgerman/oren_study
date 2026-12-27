@@ -1969,3 +1969,76 @@ assert OQ.merge_state(64, [_57r("it is in the drawer", T1, _57p)], [_mother, _57
 # no readable time: an unclear answer never lets a timed yes stand
 assert OQ.merge_state(64, [_57r("כן", T1), {**_57r("cancel"), "createdAt": None}], [_57q]) == "closed"
 print("ok owner_q #5701 free text opens no gate")
+
+# #6356: real card post and watchdog retirement, with GitHub at the fake boundary.
+from contextlib import ExitStack
+from unittest.mock import patch
+import msg as msg6356
+
+def test_counted_merge_retirement():
+    pr, issue = 5560, 6165
+    head, next_head = "a" * 40, "b" * 40
+    for case in ("conflict", "reroute", "closed", "reject", "reject-pass", "answer",
+                 "local answer", "replacement", "chat", "secret", "counter failure"):
+        g = FakeGH()
+        runs = tmp / f"count-{case}"
+        runs.mkdir()
+        state = runs / "owner_count.json"
+        with ExitStack() as stack:
+            stack.enter_context(patch.object(R, "RUNS", runs))
+            stack.enter_context(patch.object(OQ, "STATE", runs / "owner_q.json"))
+            stack.enter_context(patch.object(OQ, "CACHE", runs / "comments.json"))
+            stack.enter_context(patch.object(OQ, "GH", g))
+            stack.enter_context(patch.object(OQ, "all_repos", lambda: [R.cur_repo()]))
+            stack.enter_context(patch.object(_MO, "pr_live", lambda *a: (
+                "CLOSED" if case == "closed" else "OPEN", next_head if case == "replacement" else head)))
+            stack.enter_context(patch.object(_MO, "pr_conflicting", lambda *a: case in (
+                "conflict", "answer", "local answer", "chat")))
+            stack.enter_context(patch.object(_MO, "approver_working", lambda *a, **k: case == "reroute"))
+            stack.enter_context(patch.object(_MO, "approver_rejected", lambda *a: case == "reject-pass"))
+            stack.enter_context(patch.object(_MO, "declined", lambda *a: False))
+            stack.enter_context(patch.object(_MO, "reject_to_fix", lambda *a: case == "reject"))
+            stack.enter_context(patch.object(_MO, "REJECT_FIX", lambda *a: case == "reject-pass"))
+            reason = {
+                "reject": _MO.rejection_why("needs another test"),
+                "secret": _MO.rejection_why("Only the owner can rotate the backup keys"),
+            }.get(case, "קובץ של מנגנון המיזוג או תהליכי העבודה")
+            text = _MO.question(pr, head, "Change", "PASS", R.cur_repo(), reason)
+            window = f"#{issue}"
+            key = OQ.key_of(window, text)
+            if case == "counter failure":
+                with patch.object(OC57, "note", side_effect=OSError("counter unavailable")):
+                    assert OQ.post(window, text, gh=g, gates=[issue]).startswith("https://")
+                assert len(posts(g)) == 1 and not state.exists()
+                continue
+            assert OQ.post(window, text, gh=g, gates=[issue]).startswith("https://"), case
+            before = OC57.report(path=state)
+            assert "1 (1 merge-ok)" in before, (case, before)
+            if case == "secret":
+                assert "faults:" not in before, before
+                continue
+            assert f"faults: {key}" in before, (case, before)
+            if case == "answer":
+                _thumb(g, key, "")
+            if case == "local answer":
+                stack.enter_context(patch.object(OQ, "CHAT_STATE", runs / "chat.json"))
+                OQ.CHAT_STATE.write_text(json.dumps({key: {"answer": _MO.OK, "final": True}}))
+            if case == "replacement":
+                newer = _MO.question(pr, next_head, "Change", "PASS", R.cur_repo(), "מחיקה שאי אפשר להחזיר")
+                assert OQ.post(window, newer, gh=g, gates=[issue]).startswith("https://")
+            if case == "chat":
+                msg6356.send("executor", "inspector", "ASK", f"NEEDS YOU: approve PR {pr}",
+                             runs=runs, hc=lambda *a, **k: (0, ""))
+            gone = OQ.retire_merge_ok(g)
+            report = OC57.report(path=state)
+            if case in ("conflict", "reroute", "closed", "reject", "reject-pass"):
+                assert gone == [key] and "0 withdrawn: 1" in report and "faults:" not in report, (case, gone, report)
+            elif case == "replacement":
+                assert gone == [key] and "1 (1 merge-ok)" in report and "faults:" not in report, (gone, report)
+            elif case == "chat":
+                assert gone == [key] and "1 (1 chat)" in report and "withdrawn" not in report, (gone, report)
+            else:
+                assert report == before, (case, gone, report)
+
+test_counted_merge_retirement()
+print("ok owner_q #6356 owner count through card post and retirement")

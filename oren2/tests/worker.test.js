@@ -74,10 +74,10 @@ const path = require('path');
   ok('tts bad voice rejected', (await f('/api/tts?t=x&v=evil')).status === 400);
   const n0 = writes();
   const pg = await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: ['שָׁלוֹם', 'אַחַת', 'שְׁתַּיִם ', ''] }) }); const pj = await pg.json();
-  ok('pregen skips cached and creates new', pg.status === 200 && pj.res.join() === 'hit,new,new,empty' && calls.length === 4, JSON.stringify(pj));
-  ok('pregen: one KV write per new sentence, month and day counters once', writes() - n0 === 2 && +kv.get('ttsuse:' + new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7)) === 'שָׁלוֹם'.length + 1 + 'אַחַת'.length + 'שְׁתַּיִם'.length);
+  ok('pregen skips cached and creates new', pg.status === 200 && pj.res.join() === 'hit,staged,staged,empty' && calls.length === 4, JSON.stringify(pj));
+  ok('pregen: two KV writes per staged sentence, month and day counters once', writes() - n0 === 4 && +kv.get('ttsuse:' + new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7)) === 'שָׁלוֹם'.length + 1 + 'אַחַת'.length + 'שְׁתַּיִם'.length);
   const a3 = await f('/api/tts?t=' + encodeURIComponent('שְׁתַּיִם') + '&v=he-IL-Chirp3-HD-Kore&r=0.9');
-  ok('pregen sentence served from cache with the client key', a3.status === 200 && calls.length === 4);
+  ok('pregen sentence is staged with the client key', a3.status === 409 && calls.length === 4);
   ok('pregen rejects >15 texts / GET / bad json', (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: Array(16).fill('a') }) })).status === 400 && (await f('/api/tts/pregen')).status === 405 && (await f('/api/tts/pregen', { method: 'POST', body: 'x' })).status === 400);
   // English voices (Chirp3-HD en-US) and the "download all voices" cache-only fetch
   const ae = await f('/api/tts?t=cat&v=en-US-Chirp3-HD-Kore&r=0.85');
@@ -97,9 +97,9 @@ const path = require('path');
   // English game voice (Despina 0.85): pregen and the download list take {t,v,r} items; the cache key matches the client URL
   const EN = { t: 'A. apple', v: 'en-US-Chirp3-HD-Despina', r: 0.85 };
   const pe = await (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: [EN, { t: 'x', v: 'evil' }] }) })).json();
-  ok('pregen makes an English item in its voice', pe.res.join() === 'new,bad voice' && calls.at(-1).voice.name === EN.v && calls.at(-1).voice.languageCode === 'en-US' && calls.at(-1).audioConfig.speakingRate === 0.85, JSON.stringify(pe));
+  ok('pregen makes an English item in its voice', pe.res.join() === 'staged,bad voice' && calls.at(-1).voice.name === EN.v && calls.at(-1).voice.languageCode === 'en-US' && calls.at(-1).audioConfig.speakingRate === 0.85, JSON.stringify(pe));
   const enUrl = '/api/tts?t=' + encodeURIComponent('A. apple') + '&v=en-US-Chirp3-HD-Despina&r=0.85'; const enK = enUrl + '&k=1';
-  const ce = calls.length; ok('English pregen sentence served from cache with the client URL', (await f(enUrl)).status === 200 && calls.length === ce);
+  const ce = calls.length; ok('English pregen sentence stays staged with the client URL', (await f(enUrl)).status === 409 && calls.length === ce);
   await f('/api/tts/list', { method: 'POST', body: JSON.stringify(['שָׁלוֹם', EN, EN]) });
   ok('list keeps English items with their voice', JSON.stringify((await (await f('/api/tts/list')).json()).urls) === JSON.stringify([lu[0], enK]));
   // automatic pregen queue: processed in the background of ordinary requests, budget, gap, dedupe, few KV writes
@@ -116,7 +116,7 @@ const path = require('path');
   ok('#6242 a page load never reaches the worker; a save call schedules the background work', (await fc('/')) === 0 && (await fc('/api/save/x')) === 1);
   let q = await qs();
   ok('batch: at most 5 new, cached ones skipped free', calls.length - c0 === 5 && q.left === 4 && q.doneToday === 5, JSON.stringify(q));
-  ok('batch: KV writes = new sentences + queue + month counter (one per sentence now, #3870: reserved before each Google call) + day counter', puts === 12, 'puts ' + puts);
+  ok('batch: KV writes = new sentences + queue + month counter (one per sentence now, #3870: reserved before each Google call) + day counter', puts === 17, 'puts ' + puts);
   c0 = calls.length; now += 5000; await fc('/api/save/' + id);
   ok('no new batch within the gap', calls.length === c0);
   now += 31000; await fc('/api/save/' + id); q = await qs();
@@ -149,11 +149,11 @@ const path = require('path');
   const fx = await (await f('/api/tts/fix', { method: 'POST', body: JSON.stringify({ t: S1, words: { 'עשרות': 'עֲשָׂרוֹת', 'אחדות': 'אֲחָדוֹת' } }) })).json();
   const want = 'יש עֲשָׂרוֹת, אֲחָדוֹת, ועשרות.';
   ok('fix: dictionary applied to whole words only (ועשרות untouched)', fx.ok && fx.sent === want && calls.at(-1).input.text === want, JSON.stringify(fx));
-  ok('fix: 4 KV writes (dictionary + audio + month counter, #3870 counted now + day counter)', puts === 4, 'puts ' + puts);
+  ok('fix: 5 KV writes (dictionary + candidate and pointer + month counter, #3870 counted now + day counter)', puts === 5, 'puts ' + puts);
   const c1 = calls.length; const a4 = await f(u1);
-  ok('fix: game URL now plays the fixed audio from cache', calls.length === c1 && Buffer.from(await a4.arrayBuffer()).toString() === 'MP3' + want);
+  ok('fix: the preview plays the replacement while the game keeps the old clip', calls.length === c1 && a4.status === 200 && Buffer.from(await a4.arrayBuffer()).toString() !== 'MP3' + want && Buffer.from(await (await f(u1.replace('/api/tts?', '/api/tts/candidate?'))).arrayBuffer()).toString() === 'MP3' + want);
   puts = 0; await f('/api/tts/fix', { method: 'POST', body: JSON.stringify({ t: S1, words: { 'עשרות': 'עֲשָׂרוֹת' } }) });
-  ok('fix: same words again does not rewrite the dictionary', puts === 3, 'puts ' + puts);
+  ok('fix: same words again does not rewrite the dictionary', puts === 4, 'puts ' + puts);
   await f('/api/tts?t=' + encodeURIComponent('כמה עשרות?') + '&r=0.9');
   ok('new sentences get the dictionary', calls.at(-1).input.text === 'כמה עֲשָׂרוֹת?');
   await f('/api/tts?t=' + encodeURIComponent('three עשרות') + '&v=en-US-Chirp3-HD-Kore&r=0.85');
@@ -207,11 +207,11 @@ const path = require('path');
   // daily budget (#68): pregen and new single sentences stop at the budget; cached audio and saves keep working
   kv.set(DK, '498'); const cb = calls.length;
   const pb = await (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: ['בּוּדְגֶט 1', 'בּוּדְגֶט 2', 'בּוּדְגֶט 3'] }) })).json();
-  ok('pregen: stops 100 before the daily budget (the game keeps its share)', pb.res.join() === 'new,new,budget' && calls.length - cb === 2 && kv.get(DK) === '500', JSON.stringify(pb) + ' ' + kv.get(DK));
+  ok('pregen: stops 100 before the daily budget (the game keeps its share)', pb.res.join() === 'staged,staged,budget' && calls.length - cb === 2 && kv.get(DK) === '500', JSON.stringify(pb) + ' ' + kv.get(DK));
   kv.set(DK, '600');
   const nb = await f('/api/tts?t=' + encodeURIComponent('משפט חדש לגמרי') + '&r=0.9'); const nbj = await nb.json().catch(() => null);
   ok('single new sentence: 429 with a clear message, no Google call', nb.status === 429 && nbj && /daily voice budget used, retry tomorrow/.test(nbj.error) && calls.length - cb === 2, nb.status + ' ' + JSON.stringify(nbj));
-  ok('cached sentence still served over the budget', (await f('/api/tts?t=' + encodeURIComponent('בּוּדְגֶט 1') + '&r=0.9')).status === 200 && calls.length - cb === 2);
+  ok('cached sentence still served over the budget', (await f('/api/tts?t=' + encodeURIComponent('בּוּדְגֶט 1') + '&r=0.9')).status === 409 && calls.length - cb === 2);
   const sv = await f('/api/save/' + id, { method: 'PUT', headers: O, body: JSON.stringify({ v: 4, gems: 9 }) });
   ok('family save is never blocked by the voice budget', sv.status === 200 && JSON.parse(kv.get(id)).gems === 9);
   const fx2 = await f('/api/tts/fix', { method: 'POST', body: JSON.stringify({ t: 'עוד משפט', words: {} }) });
@@ -357,16 +357,16 @@ const path = require('path');
   // D1 storage (#71): writes go to D1 only, reads fall back to KV and copy lazily
   {
     globalThis.fetch = async (u, o) => { const b = JSON.parse(o.body); calls.push(b); return new Response(JSON.stringify({ audioContent: Buffer.from('MP3' + b.input.text).toString('base64') })); };
-    const T = { tts_audio: new Map(), saves: new Map(), meta: new Map(), hist: new Map() }; const kv2 = new Map();
-    const tb = q => /save_hist/.test(q) ? 'hist' : /tts_audio/.test(q) ? 'tts_audio' : /saves/.test(q) ? 'saves' : 'meta'; const DG = [];
+    const T = { tts_pending: new Map(), tts_audio: new Map(), saves: new Map(), meta: new Map(), hist: new Map() }; const kv2 = new Map();
+    const tb = q => /tts_pending/.test(q) ? 'tts_pending' : /save_hist/.test(q) ? 'hist' : /tts_audio/.test(q) ? 'tts_audio' : /saves/.test(q) ? 'saves' : 'meta'; const DG = [];
     const DB = { prepare: q => /diag/.test(q) ? { bind: (...a) => ({
       run: async () => { if (/^DELETE.*NOT IN/.test(q)) DG.splice(0, Math.max(0, DG.length - 200)); if (/^INSERT/.test(q)) DG.push({ id: DG.length + 1, fam: a[0], at: a[1], log: a[2], snap: a[3] }); return { meta: { last_row_id: DG.length } }; },
       first: async () => DG.find(x => x.id === +a[0]) || null,
-      all: async () => ({ results: DG.slice().reverse().map(x => ({ id: x.id, fam: x.fam, at: x.at, log: x.log, snapLen: x.snap.length })) }) }) } : ({ bind: (...a) => ({
+      all: async () => ({ results: DG.slice().reverse().map(x => ({ id: x.id, fam: x.fam, at: x.at, log: x.log, snapLen: x.snap.length })) }) }) } : ({ all: async () => ({ results: [] }), bind: (...a) => ({
       first: async () => { const r = T[tb(q)].get(a[0]); return r === undefined ? null : r; },
       run: async () => { const t = tb(q); if (/^DELETE/.test(q)) { T[t].delete(a[0]); return {}; }
         if (/ON CONFLICT\(k\) DO UPDATE SET v=CAST\(CAST\(v AS INTEGER\)\+CAST/.test(q)) { const cur = T.meta.get(a[0]), u = cur ? +cur.v : 0, n = +a[1]; if (u + n > a[2]) return { meta: { changes: 0 } }; T.meta.set(a[0], { v: String(u + n) }); return { meta: { changes: 1 } }; }   // #3870 the month counter's one atomic statement (the real SQL runs in the tts-cap suite)
-        T[t].set(a[0], t === 'tts_audio' ? { bin: a[1] } : t === 'saves' ? { data: a[1] } : { v: a[1] }); return {}; } }) }) };
+        T[t].set(a[0], t === 'tts_pending' ? { clip: a[1] } : t === 'tts_audio' ? { bin: a[1] } : t === 'saves' ? { data: a[1] } : { v: a[1] }); return { meta: { changes: 1 } }; } }) }) };
     const env2 = { DB, SAVES: { get: async (k, t) => kv2.get(k) || null, put: async (k, v) => { kv2.set(k, v); } }, GOOGLE_TTS_KEY: 'k', DIAG_KEY: 'sekret' };
     const g = (u, o) => m.default.fetch(new Request('https://oren.test' + u, withKey(u, o)), env2);
     const id2 = 'cd'.repeat(16);
@@ -397,7 +397,7 @@ const path = require('path');
       T.meta.set(DK2, { v: '600' }); const n1 = await g('/api/tts?t=' + encodeURIComponent('אֵיךְ טָסִים לֶחָלָל?') + '&r=0.9');
       ok('D1: the game still gets a new sentence after 600 new ones today (#610)', n1.status === 200 && calls.length === c3 + 1, n1.status);
       T.meta.set(DK2, { v: '4400' }); const pb2 = await (await g('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: ['בַּחֲלָלִית', 'בְּסִירָה'] }) })).json();
-      ok('D1: pregen keeps going up to 4500 a day, the game keeps 500 (#610)', pb2.res.join() === 'new,new', JSON.stringify(pb2));
+      ok('D1: pregen keeps going up to 4500 a day, the game keeps 500 (#610)', pb2.res.join() === 'staged,staged', JSON.stringify(pb2));
       T.meta.set(DK2, { v: '4500' }); const pb3 = await (await g('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: ['בְּאוֹפַנַּיִם'] }) })).json();
       const n2 = await g('/api/tts?t=' + encodeURIComponent('בְּאוֹפַנַּיִם') + '&r=0.9');
       ok('D1: at 4500 pregen stops, the game still gets its sentence (#610)', pb3.res.join() === 'budget' && n2.status === 200, JSON.stringify(pb3) + ' ' + n2.status);

@@ -15,13 +15,14 @@ const DATA = { sid: 'S1', choose: [{ w: 'בדיקה', s: 'זו בדיקה קטנ
   // a fake server that remembers the votes and the marks, like the worker does
   const srv = { votes: {}, marks: [], fail: false };
   const ctx = await b.newContext(L.VIEWPORT);
-  await ctx.addInitScript(() => { window.__played = []; Math.random = () => 0.5; window.Audio = class { constructor(u) { this.u = u; } play() { window.__played.push(this.u); return Promise.resolve(); } pause() {} };
+  await ctx.addInitScript(() => { window.__played = []; Math.random = () => 0.5; window.Audio = class { constructor(u) { this.u = u; } play() { window.__played.push(this.u); setTimeout(() => this.onended && this.onended(), 20); /* #5762 'good' opens when the clip ended */ return Promise.resolve(); } pause() {} };
     navigator.sendBeacon = (u, d) => { fetch(u, { method: 'POST', body: d, keepalive: true }); return true; }; });
   await ctx.route(ORIGIN + '/**', async r => { const u = new URL(r.request().url()), p = u.pathname;
     if (p === '/api/tts/listen') return r.fulfill({ contentType: 'text/html; charset=utf-8', body: PAGE });
     if (p === '/api/tts/listen/data') return srv.fail ? r.fulfill({ status: 500, body: 'x' }) : r.fulfill({ contentType: 'application/json', body: JSON.stringify({ ...DATA, votes: srv.votes }) });
     if (p === '/api/tts/listen/vote') { const o = JSON.parse(r.request().postData()); srv.votes[o.w] = o; return r.fulfill({ body: '{}' }); }
     if (p === '/api/tts/listen/marks') { srv.marks.push(...JSON.parse(r.request().postData())); return r.fulfill({ body: '{}' }); }
+    if (p === '/api/tts/candidate') return r.fulfill({ status: 404, body: '' });   // #5762 no recording waits for review
     return r.fulfill({ body: '' }); });
   const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message));
   const text = () => p.evaluate(() => document.getElementById('m').innerText);
@@ -73,6 +74,7 @@ const DATA = { sid: 'S1', choose: [{ w: 'בדיקה', s: 'זו בדיקה קטנ
   await open(); const t3 = await text();
   if (!t3.includes(DATA.sample[2].t) || t3.includes(DATA.sample[0].t) || t3.includes(DATA.sample[1].t)) flag('resume', 'after reopening it does not continue at sentence 3');
   // ---- screen: finished
+  await p.locator('#pl').click(); await sleep(100);   // #5762 reopened, nothing auto-played: listen, then 'good' opens
   await p.locator('#g').click(); await sleep(300); const S4 = 'finished';
   await next(S4, /סיימת/); await next(S4, /אפשר לסגור/); await sizes(S4);
 

@@ -1459,7 +1459,7 @@ def resume_of(info):
                 step = "merge"
                 v = f"VERDICT: {'PASS-NOTES' if r['verdict'] == 'notes' else 'PASS'} (from the review log, head {info['sha'][:7]}, #3494)" + (f"\nTEST: {r['level']}" if r.get("level") else "")
         except Exception: pass
-    if step == "merge" and tester.parse_result(t)[0] == "fail": return "fix", tester.fail_red(t)      # #3902: also after a PASS taken from the log
+    if step in ("merge", "review") and tester.parse_result(t)[0] == "fail": return "fix", tester.fail_red(t)      # #3902: also after a PASS taken from the log
     return step, v
 
 def _resume_file(n, name):
@@ -2931,60 +2931,6 @@ def remote_review(n, pr, round1, start, get_verdict, sleep, clock, timeout_s=REV
     note_skills(task, [st.get("body") or ""], s.get("url") or f"pr{pr}")      # #1597: the cloud reviewer's SKILLS-USED / SKILL-LOAD-FAILED lines -> a usage row here
     return st.get("body") or st["line"], st["line"]
 
-def fresh_tester():
-    """#618 (#364): tester.py as it is on disk now."""
-    return fresh(tester, log_line)
-
-def _tester_file(n): return RUNS / str(n) / "tester_wait"
-
-def tester_hooks(n, pr):
-    """#1396: what a waiting tester needs from the runner: the issue comment, its signs of life (the issue's and the PR's comment counts: the tester
-    posts a STATUS line on the PR), the silence after which it is dead and the one nudge before that (same numbers as the cloud worker, #1057)."""
-    return {"comment": lambda b: gh("issue", "comment", str(n), "--body", b), "life": lambda: tester_life(n, pr), "dead_s": silent_dead_s(),
-            "nudge": lambda session: send_nudge(session, n), "nudge_s": NUDGE_MINUTES * 60 if NUDGE_MINUTES > 0 else None}
-
-def tester_life(n, pr):
-    """#1396: signature of the tester's signs of life: comment counts of the issue and the PR. Raises when GitHub cannot be read (no news, never death)."""
-    sig = []
-    for kind, num in (("issue", n), ("pr", pr)):
-        rc, out = gh(kind, "view", str(num), "--json", "comments")
-        if rc != 0: raise OSError(f"gh {kind} view: {(out or '')[:100]}")
-        sig.append(len(json.loads(out).get("comments", [])))
-    return json.dumps(sig)
-
-def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400, poll_s=60, ended=None, comment=None, life=None, dead_s=None, nudge=None, nudge_s=None):
-    """#618: the Tester as a cloud session `test-<n>` (Sonnet; Opus for T3) on the PR's preview; its result is a
-    `TEST: PASS|FAIL` PR comment (get_status = tester.status of this round). -> (comment, TEST line); '' line = none.
-    #1396: a start is logged (run.log) and commented on the issue with the session link; the wait leaves `.runs/<n>/tester_wait` (the no-progress alarm names
-    the run); a session that shows no sign of life (life() unchanged for dead_s, one nudge before) is dead: ONE new tester, the second dead = no TEST line."""
-    urls = []
-    for attempt in (1, 2):
-        T = tester_check(pr, clock())              # #6245: raises TesterHeld while no tester may play a Cloudflare preview
-        with starts.for_pr(pr):                    # #5885: the test starts count on this PR's head
-            s = start(n, T.prompt(n, pr, level, T.preview_url(pr)) + TOKEN_NOTE, CFG.get("main_checkout", "."),
-                  name=tester.session_name(n), model=__import__("provider_run").tester(sys.modules[__name__], n, tester_model(level)))
-        if not s.get("ok"): return f"tester start failed: {s.get('error', '?')}", ""
-        urls.append(s.get("url", "") or "?")
-        log_line(f"{now()} #{n}: tester ({level}) started for PR #{pr}: {urls[-1]}")
-        if comment:
-            try: comment(f"Runner: tester started ({level}, PR #{pr}): {urls[-1]}")
-            except Exception as e: log_line(f"{now()} #{n}: tester start comment failed: {e!r}")
-        try: _tester_file(n).parent.mkdir(parents=True, exist_ok=True); _tester_file(n).write_text(str(os.getpid()))
-        except OSError: pass
-        try: st = wait_remote(get_status, sleep, clock, timeout_s, poll_s, ended, life, dead_s, (lambda: nudge(s.get("session"))) if nudge and s.get("session") else None, nudge_s)
-        finally: _tester_file(n).unlink(missing_ok=True)
-        if st["state"] == "ended": raise Ended("cloud test")
-        if st["state"] == "timeout": return f"tester posted no TEST line in {timeout_s // 60} min ({urls[-1]})", ""
-        if st["state"] == "dead":
-            log_line(f"{now()} #{n}: tester {urls[-1]} showed no sign of life for {st['minutes']} min")
-            if attempt == 2: return f"tester session dead twice, no TEST line ({', '.join(urls)})", ""
-            if comment:
-                try: comment(f"Runner: the tester session {urls[-1]} showed no sign of life for {st['minutes']} min; starting a new tester (once).")
-                except Exception as e: log_line(f"{now()} #{n}: tester dead comment failed: {e!r}")
-            continue
-        note_tokens(n, "tester", token_grace(st, get_status, sleep, clock).get("comments") or [st.get("body") or ""])         # #2051
-        return st.get("body") or st["line"], st["line"]
-
 FIX_TAIL_LINES = int(CFG.get("fix_log_tail_lines", 30))     # #1997: log lines per failing check in a fix round that has no reviewer points
 
 FIX_PLACEHOLDER = "see the last VERDICT comment on PR"
@@ -4343,7 +4289,7 @@ def process_locked(issue, where="local"):
             gh("issue", "close", str(n), "--comment", "Review report posted above (runner).")
             set_labels(n, remove=["in-progress"]); close_windows(n); return "DONE report posted"
 
-        verdict = ""; red = ""; reviewed = {"sha": ""}; model_sha = ""; model_red = ""; tfail0 = False; sev_stronger = [False]; lg_last_fix = [False]; lg_finish = [False]
+        verdict = ""; red = ""; reviewed = {"sha": ""}; model_sha = ""; model_red = ""; tfail0 = step == "fix" and red0.startswith("VERDICT: FIX tester"); sev_stronger = [False]; lg_last_fix = [False]; lg_finish = [False]
         if step in ("resolve", "merge"):                 # #264: the head already has a PASS (or must be resolved first): straight to integrate
             mark_pass(n)
             pr = find_pr(n)
@@ -4356,14 +4302,12 @@ def process_locked(issue, where="local"):
         if step == "merge":
             try: hi = pr_resume_info(json.loads(gh("pr", "view", str(pr), "--json", "number,mergeable,headRefOid,commits,comments")[1]))
             except (ValueError, TypeError, AttributeError): hi = {}
-            if tester.parse_result(hi.get("test", ""))[0] != "pass":   # #618: never merge a T2+ head without a TEST: PASS (auto-resume, #295)
-                since = utc()
-                go, level, ttext = fresh_tester().gate(hi.get("review") or red0 or "", lambda lv: __import__("provider_run").test(sys.modules[__name__], n, pr, lv) or remote_tester(
-                    n, pr, lv, rstart_test, lambda: fresh_tester().status(pr, since=since), poll_sleep, time.time, 5400, 60, ended=over, **tester_hooks(n, pr)),
-                    diff=pr_diff(pr))
-                if go == "blocked": raise Blocked(f"tester ({level}): {ttext[:300]}")
-                stat(n, lane, "test_pass" if go == "merge" and tester.needs_test(level) else "test_skip" if go == "merge" else "test_fail", **({"cause": "test"} if go != "merge" else {}), level=level, **__import__("provider_run").test_fields(n, tester_model(level)), **me)
-                if go == "fix": step, red0, tfail0 = "fix", ttext, True  # the #303 FIX loop below, round 1 = this fail
+            go, level, ttext = fresh_tester().gate(hi.get("review") or red0 or "", lambda lv: claimed_tester(
+                n, pr, lv, rstart_test, poll_sleep, time.time, ended=over, expected=reviewed["sha"], **tester_hooks(n, pr)),
+                diff=pr_diff(pr), existing=tester_result(live_tester_snapshot(pr) or {}))
+            if go == "blocked": raise Blocked(f"tester ({level}): {ttext[:300]}")
+            stat(n, lane, "test_pass" if go == "merge" and tester.needs_test(level) else "test_skip" if go == "merge" else "test_fail", **({"cause": "test"} if go != "merge" else {}), level=level, **__import__("provider_run").test_fields(n, tester_model(level)), **me)
+            if go == "fix": step, red0, tfail0 = "fix", ttext, True  # the #303 FIX loop below, round 1 = this fail
         reviews = []
         plan = review_plan(issue["labels"], issue.get("title"), "", reff0)     # #1478: default (full review); the cloud review below re-plans from the diff
         if step == "merge" and polish0 and not plan["polish"]: post_polish(n, lane, pr, polish0)   # #1467: BLUE notes of the newer PASS-NOTES, once
@@ -4494,10 +4438,9 @@ def process_locked(issue, where="local"):
                 ask_owner(n, pr, text, extra)
                 if extra != "merge-safe": raise Parked(f"owner question: {text[:200]}")
             if kind in ("pass", "notes", "purple"):  # #618: review -> test (T2+, cloud tester on the preview) -> merge
-                since = utc()
-                go, level, ttext = fresh_tester().gate(rv or verdict, lambda lv: __import__("provider_run").test(sys.modules[__name__], n, pr, lv) or remote_tester(
-                    n, pr, lv, rstart_test, lambda: fresh_tester().status(pr, since=since), poll_sleep, time.time, 5400, 60, ended=over, **tester_hooks(n, pr)),
-                    diff=pr_diff(pr))
+                go, level, ttext = fresh_tester().gate(rv or verdict, lambda lv: claimed_tester(
+                    n, pr, lv, rstart_test, poll_sleep, time.time, ended=over, expected=reviewed["sha"], **tester_hooks(n, pr)),
+                    diff=pr_diff(pr), existing=tester_result(live_tester_snapshot(pr) or {}))
                 if go == "merge":
                     stat(n, lane, "test_pass" if tester.needs_test(level) else "test_skip", level=level, **__import__("provider_run").test_fields(n, tester_model(level)), **me); break
                 if go == "blocked": raise Blocked(f"tester ({level}): {ttext[:300]}")
@@ -4826,6 +4769,10 @@ def main():
     if freeze.why_off(RUNS) and not DRY: print(freeze.why_off(RUNS)); return 0      # frozen, or the factory moved away (#5326)
     if not DRY and (why := not_here()): print(why); return 0      # #5323: another machine holds the runner
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
+    if args and "--cloud-test" in sys.argv:
+        ok, message = cloud_test_job(int(args[0].lstrip("#")))
+        print(message if ok else f"refused: {message}")
+        return 0 if ok else 1
     if args and ("--cloud-review" in sys.argv or any(a.startswith("--cloud-fix=") for a in sys.argv)):   # #289: orchestrator review/fix in the cloud
         fix = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--cloud-fix=")), None)
         _pr = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--pr=")), None)      # #4033: the PR the round is for
