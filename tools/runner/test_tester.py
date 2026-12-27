@@ -131,6 +131,34 @@ assert b["undo"] is False and "express" not in b["labels"] and "git revert" not 
 assert T.tour_fail_actions("x", "abc", "x", prev="")["undo"] is False        # no earlier tour: never undo blindly
 print("ok tour")
 
+# #5842: the command file's own `git log` picks the newest change that changed a game file: not a tooling-only or tests-only one, a squash commit as well as an old merge
+import shlex, subprocess
+from pathlib import Path
+ROOT = Path(__file__).resolve().parents[2]
+UNDO = (ROOT / ".claude/commands/undo.md").read_text(encoding="utf-8")
+pick = shlex.split(re.search(r"`(git log [^`]+)`", UNDO)[1])
+repo = Path(tempfile.mkdtemp(prefix="undo-test-"))
+def git(*a):
+    return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=" + os.devnull, *a],
+                          cwd=repo, check=True, capture_output=True, encoding="utf-8").stdout
+def commit(path, msg):
+    (repo / path).parent.mkdir(parents=True, exist_ok=True); (repo / path).write_text(msg, encoding="utf-8")
+    git("add", "-A"); git("commit", "-qm", msg)
+def picked():
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    return git(*pick[1:]).strip()
+git("init", "-q"); git("checkout", "-qb", "trunk"); commit("tools/a.py", "start")
+git("checkout", "-qb", "side"); commit("oren2/talents.js", "side work"); git("checkout", "-q", "trunk"); git("merge", "-q", "--no-ff", "-m", "old merge", "side")
+assert picked().endswith("old merge"), picked()
+commit("oren2/talents.js", "squash game change (#7)"); commit("tools/a.py", "tooling only (#8)"); commit("oren2/tests/x.js", "tests only (#9)")
+assert picked().endswith("squash game change (#7)"), picked()
+assert [x for x in pick[pick.index("--") + 1:] if not x.startswith(":")] == ["oren2/"], "the game the site serves"
+# the revert goes through an issue and a PR; the reverted change's issue is reopened
+for s in ("ask for a yes", "tools/file.py issue", "lane/<n>", "git revert", "PR", "reopen", "comment", "No push to main"):
+    assert s in UNDO, s
+assert "last merge" not in UNDO.lower()   # the old words in tester.py, flow-ci.md and console_now.py: #5842 Acceptance 4, waits for #5787
+print("ok undo command")
+
 # dashboard: bugs found by the tester vs bugs the owner reports from the live game
 iss = [{"number": 1, "labels": [{"name": "bug"}], "body": "found by the tester\n" + T.TESTER_MARK},
        {"number": 2, "labels": [{"name": "bug"}], "body": "Owner (27 Nov): no voice ![photo](https://x/y.jpg)"},
