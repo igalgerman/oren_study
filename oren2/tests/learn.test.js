@@ -563,7 +563,7 @@ async function ui(variant) {
         const visibility = await seen('#sPlay ' + selector);
         ok(visibility === true, V + '#6212 1366x641 with a long word problem: ' + selector + ' is fully visible and clickable', visibility);
       }
-      for (const height of [681, 700, 800]) {
+      for (const height of [681, 700, 800, 850]) {
         await p.setViewportSize({ width: 1366, height });
         for (const id of ['mul-0-1', 'word-0-1']) {
           await open(id, 'long');
