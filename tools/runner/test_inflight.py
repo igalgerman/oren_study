@@ -138,8 +138,8 @@ import recover as _rc
 for st_ in ("finished", "exited", "dead", "failed"):
     assert _rc.finished([{"state": st_, "address": "a"}]) == ["a"], st_
 assert _rc.finished([{"state": "live", "address": "a"}, {"state": "done", "address": "b"}]) == []
-_src = Path(r.__file__).read_text(encoding="utf-8")
-assert "return fresh_self().pr_state(" in _src, "#2244: ci_merge state() must use fresh_self().pr_state"
+_src = Path(r.__file__).with_name("merge.py").read_text(encoding="utf-8")      # #5713
+assert "return _R().fresh_self().pr_state(" in _src, "#2244: ci_merge state() must use fresh_self().pr_state"
 print("ok finished + fresh pr_state")
 
 # #289: a virtual run-<n> (a lane of the ONE poller, no address) is not killed: the poller is asked to stop that lane

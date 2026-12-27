@@ -18,7 +18,7 @@ STALL_MIN, REPEAT_MIN, SAME_N, KILL_GAP_MIN, KILL_GRACE_MIN, KEEP = 30, 10, 3, 3
 DRAIN_ALARM_S = 300        # #2878: a queued pick that waited this long behind a poller drain is an alarm (the poller itself retires after lanes.DRAIN_MAX_S; an older poller cannot)
 
 # result texts of a lanes run (runner.py `done`) that mean the worker session never started
-START_FAILED = ("WAITING: cloud start refused", "BLOCKED: lanes error", "BLOCKED: runner error")
+START_FAILED = ("WAITING: cloud start refused", "WAITING: cloud start network error", "BLOCKED: lanes error", "BLOCKED: runner error")
 
 def start_failed(res):
     """-> True when a lanes run result says its start failed (a refused cloud start, a crashed lane, or any 'start failed')."""

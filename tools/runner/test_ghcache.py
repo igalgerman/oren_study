@@ -913,6 +913,20 @@ line = B2.log_line(G._calls(), NOW + 9400, saved=G._saved_calls())
 assert "readers: watchdog:api=1" in line and "304: merge:api=1 watchdog:api=3" in line, line
 import budget_watch as BW
 assert BW.week_stats({}, [line], NOW + 9401)[0] == 1, "the weekly call count ignores the 304 group"
+# #5696 the call log (2 h, 17,000 lines) is parsed only by the call that writes the 5-minute rate line; that line has the numbers of the whole log, as before
+T0 = NOW + 9400; parses, real_parse = [], G._parse_calls
+G.CALLS.write_text("".join(f"{T0 + 299} app {c}{e}\n" for c, e in (("watchdog:api", ""), ("watchdog:api", ""), ("merge:api", ""), ("watchdog:api", " x 304"))), encoding="utf-8")
+G._parse_calls = lambda: parses.append(1) or real_parse()
+try:
+    for k in range(5): assert G._call(["gh", "issue", "comment", "5", "--body", "x"], lambda: (0, "ok"), now=T0 + 10 + k)[0] == 0
+    assert parses == [] and len(B2.LOG.read_text(encoding="utf-8").splitlines()) == 1, "inside 5 minutes: no parse, no line"
+    want = f"{T0 + 300} "
+    assert G._call(["gh", "issue", "comment", "5", "--body", "x"], lambda: (0, "ok"), now=T0 + 300)[0] == 0
+    assert G._call(["gh", "issue", "comment", "5", "--body", "x"], lambda: (0, "ok"), now=T0 + 301)[0] == 0
+finally: G._parse_calls = real_parse
+due = B2.LOG.read_text(encoding="utf-8").splitlines()[-1]
+assert parses == [1], ("the due call: one parse, the next one none", parses)
+assert due.startswith(want) and "watchdog:api=2" in due and "merge:api=1" in due and due.endswith("304: watchdog:api=1"), due
 print("ok #1102 per-reader counts: 200 and 304 calls apart")
 
 # ---------- #1108: PR lists with checks and merge state come from the one refresh query ----------

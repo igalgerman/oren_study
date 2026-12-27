@@ -33,10 +33,11 @@ def _task_labels(issue_labels, n):
 
 def _path_owner(p):
     """#2855: the merge guard holds a PR by its PATHS too (runner.tier_r_files: merge gate, owner questions, workflows, secrets, owner areas).
-    A workflow-only PR is left to the guard (a caps-only patch is not Tier R and needs the patch to tell)."""
+    A workflow-only PR is left to the guard (a caps-only patch is not Tier R and needs the patch to tell); so is config.toml (#5713: approver.config_sensitive reads its patch)."""
+    import approver
     paths = [(f.get("path") or "") for f in p.get("files") or []]
     if paths and all(x.startswith(".github/workflows/") for x in paths): return False
-    return bool(R.tier_r_files(p.get("files")))
+    return bool(R.tier_r_files([f for f in p.get("files") or [] if f.get("path") != approver.CONFIG_FILE]))
 
 def _ts(iso):
     from datetime import datetime

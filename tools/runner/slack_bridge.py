@@ -1069,6 +1069,10 @@ def read_private_channels(d):
     except OSError: return DEFAULT_PRIVATE
     return tuple(l.split("#")[0].strip() for l in txt.splitlines() if l.split("#")[0].strip())
 
+def conf_here(cfg):
+    """#5696: the Slack settings this machine runs with, or None = Slack is off here (no tokens in the private folder, or [slack] enabled = false). cfg = the runner config."""
+    return load_conf() if ((cfg or {}).get("slack") or {}).get("enabled", True) else None
+
 def load_conf(home=None):
     """Tokens from the private folder <OREN_HOME or ~/.oren>/slack: bot_token, app_token, owner_id (+ optional channel). None when anything is missing."""
     top = Path(home or os.environ.get("OREN_HOME") or Path.home() / ".oren"); d = top / "slack"

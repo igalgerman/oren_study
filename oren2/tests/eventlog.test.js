@@ -304,13 +304,55 @@ function fakeD1() {
     { const DAY = 864e5, up = async t => { const r = await f('/api/save/' + fam, { method: 'PUT', headers: { origin: 'https://oren.test' }, body: JSON.stringify({ v: 4, upT: t, gems: 7 }) }); return r.status; };
       const see = async () => { const r = await f('/api/save/' + fam), s = await r.json(); return { sf: +r.headers.get('x-sync-fail'), upT: s.upT, gems: s.gems }; };
       const fail = (i, t, next) => post({ fam, sid: 'kid00002', tz: -120, ev: [{ i, t, k: 'sync', why: 'net', n: 1, kid: 1 }, { i: i + 1, t: next, k: 'tap' }] });
-      const a = Date.now(), st = await up(a + DAY), b = Date.now(), s1 = await see();
-      ok('#6121 an upload stamped one day ahead is stored as server time, the rest of the save unchanged', st === 200 && s1.upT >= a && s1.upT <= b && s1.gems === 7, JSON.stringify({ a, b, s1 }));
-      await sleep(20); await fail(1, Date.now() + DAY, Date.now() + DAY); const s2 = await see();
-      ok('#6121 clock ahead, then uploads fail: the failure is later than the last upload (warning)', s2.sf > s2.upT, JSON.stringify(s2));
-      await sleep(20); const t = Date.now() + DAY; await up(t); await sleep(20); await fail(3, t - 10, Date.now() + DAY); const s3 = await see();
-      ok('#6121 clock ahead, the upload works again and the log arrives after it: no warning', s3.sf > s2.sf && s3.sf < s3.upT, JSON.stringify(s3));
-      const past = Date.now() - 5000; await up(past); ok('#6121 an upload time that is not in the future is kept as sent', (await see()).upT === past); }
+      const realNow = Date.now;
+      let now = realNow();
+      Date.now = () => now;
+      try {
+        const st = await up(now + DAY), s1 = await see();
+        ok('#6121 an upload stamped one day ahead is stored as server time, the rest of the save unchanged', st === 200 && s1.upT === now && s1.gems === 7, JSON.stringify({ now, s1 }));
+
+        now += 20;
+        await fail(1, now + DAY, now + DAY);
+        const s2 = await see();
+        ok('#6121 clock ahead, then uploads fail: the failure is later than the last upload (warning)', s2.sf > s2.upT, JSON.stringify(s2));
+
+        now += 20;
+        const recoveredAt = now;
+        await up(recoveredAt + DAY);
+        // The failure happened before recovery, but its batch arrives after it.
+        now += 20;
+        await fail(3, recoveredAt + DAY - 10, now + DAY);
+        const s3 = await see();
+        ok('#6121 clock ahead, the upload works again and the log arrives after it: no warning', s3.sf > s2.sf && s3.sf < s3.upT, JSON.stringify(s3));
+      } finally {
+        Date.now = realNow;
+      }
+      const past = Date.now() - 5000; await up(past); ok('#6121 an upload time that is not in the future is kept as sent', (await see()).upT === past);
+      /* #5772 a backup import goes through the restore route: the same rule there */
+      D1.db.exec('CREATE TABLE IF NOT EXISTS save_hist(hid INTEGER PRIMARY KEY AUTOINCREMENT, src TEXT, id TEXT, data TEXT, at INTEGER)');
+      const a2 = Date.now(), rr = await f('/api/savehist/restore', { method: 'POST', headers: { origin: 'https://oren.test' }, body: JSON.stringify({ save: { v: 4, upT: a2 + DAY, gems: 8 } }) }), b2 = Date.now(), s4 = await see();
+      ok('#6121 a restore upload stamped one day ahead is stored as server time', rr.status === 200 && s4.upT >= a2 && s4.upT <= b2 && s4.gems === 8, JSON.stringify({ st: rr.status, a2, b2, s4 })); }
+    // #6235 device clock one day ahead, the batch arrives late: the batch's send time (sent) gives the real clock offset
+    { const DAY = 864e5, MIN = 6e4, realNow = Date.now; let now = realNow(); Date.now = () => now;
+      const see = async () => { const r = await f('/api/save/' + fam), s = await r.json(); return { sf: +r.headers.get('x-sync-fail'), upT: s.upT, rst: s.rst }; };
+      const { rst } = await see(); // #5772 the restore above stamped the family save: like a real device, upload with the stamp it pulled (else 409)
+      const up = () => f('/api/save/' + fam, { method: 'PUT', headers: { origin: 'https://oren.test' }, body: JSON.stringify({ v: 4, rst, upT: now + DAY }) });
+      const reset = () => D1.db.prepare("DELETE FROM meta WHERE k=?").run('sf:' + fam);
+      // fail at the device time of now; wait `late` ms; then the batch is sent (sent = device time then, or `sent` as given)
+      const scene = async (late, recover, sent) => { reset(); await up(); now += MIN; const failAt = now; now += MIN; if (recover) await up(); now += late;
+        const b = { fam, sid: 'kid00003', tz: -120, ev: [{ i: 1, t: failAt + DAY, k: 'sync', why: 'net', n: 1, kid: 1 }, { i: 2, t: failAt + DAY + 100, k: 'tap' }] };
+        if (sent !== null) b.sent = sent === undefined ? now + DAY : sent;
+        const st = (await post(b)).status; return { st, failAt, arrived: now, ...(await see()) }; };
+      try {
+        const a = await scene(10 * MIN, true);
+        ok('#6235 clock ahead, a failure, a good upload, the log 10 minutes late: no warning', a.st === 200 && a.sf === a.failAt && a.sf <= a.upT, JSON.stringify(a));
+        const b1 = await scene(0, false), b2 = await scene(10 * MIN, false);
+        ok('#6235 clock ahead, a failure after the last upload, the log on time or late: the warning stays', b1.sf === b1.failAt && b1.sf > b1.upT && b2.sf === b2.failAt && b2.sf > b2.upT, JSON.stringify([b1, b2]));
+        const bad = []; // without the send time, or with a bad one: stored as before (the newest event is taken as "now")
+        for (const sent of [null, 'x', -5, 0, 1e300, 9e15]) { const r = await scene(10 * MIN, false, sent); if (!(r.st === 200 && r.sf === r.arrived - 100)) bad.push({ sent, ...r }); }
+        ok('#6235 a batch without the send time, or with a bad one, is stored as before and not refused', !bad.length, JSON.stringify(bad));
+      } finally { Date.now = realNow; }
+      reset(); }
     D1.db.exec('DELETE FROM evlog'); }
   // (after the summary checks: it adds an event to the shared in-memory log)
     // #1080 a parent watch-along mark is an ordinary private event: stored in the same D1 row kind, read only with a key
@@ -325,7 +367,7 @@ function fakeD1() {
     let release = null;
     if (q.url === '/api/log' && q.method === 'POST') { posts++; if (FAIL) { r.writeHead(503); return r.end('{}'); }
       let j = null; try { j = JSON.parse(Buffer.concat(b).toString()); } catch (e) {}
-      if (j && j.sid && j.sid !== MODE.skip) { WIRE.push({ sid: j.sid, ver: j.ver, ev: (j.ev || []).length, sh: (j.sh || []).length, dup: j.dup || 0, len: Buffer.concat(b).length });
+      if (j && j.sid && j.sid !== MODE.skip) { WIRE.push({ sent: j.sent, sid: j.sid, ver: j.ver, ev: (j.ev || []).length, sh: (j.sh || []).length, dup: j.dup || 0, len: Buffer.concat(b).length });
         if (MODE.fail > 0) { MODE.fail--; r.writeHead(503); return r.end('{}'); }
         if (MODE.hang > 0) { MODE.hang--; return; }
         if (MODE.poison && (j.ev || []).some(e => e.k === 'pzn')) { r.writeHead(400); return r.end('{"error":"bad request"}'); }   // #1728 a batch the server refuses for good
@@ -563,9 +605,14 @@ function fakeD1() {
   { const im = ((await summary(100)).raw || []).filter(x => x.k === 'err' && x.rs === 'img');
     ok('#1226 broken images: one err per path, rs img, path without the query string', im.length === 2 && im.some(x => x.at === '/g9-missing.png') && im.some(x => x.at === '/g9-other.png') && im.every(x => !/[?#]/.test(x.at) && !x.msg), JSON.stringify(im));
     // cap respected: broken images go through track(), so past EV.cap they stop and are counted in EV.drop
-    await p.evaluate(() => { const E = window.__EV; E.cap = E.n + 3; window.__g9d0 = E.drop; for (let k = 0; k < 7; k++) { const j = document.createElement('img'); j.src = '/g9-cap' + k + '.png'; document.body.appendChild(j); } }); await sleep(600);
-    const c = await p.evaluate(() => { const E = window.__EV, n = E.buf.filter(e => e.k === 'err' && e.rs === 'img' && /^\/g9-cap/.test(e.at)).length, d = E.drop - window.__g9d0; E.cap = 20000; return { n, d }; });
-    ok('#1226 broken images respect the event cap (3 kept, the other 4 counted in EV.drop)', c.n === 3 && c.d >= 4, JSON.stringify(c)); }
+    // #6299 all of it is ONE synchronous task: the 7 `error` events are dispatched here (handled by the game's listener when dispatchEvent returns; the
+    // images' own later errors are the same paths, so not logged again) and the buffer is set aside, so a slow response, a send or another event cannot change the result
+    const c = await p.evaluate(() => { const E = window.__EV, old = { cap: E.cap, buf: E.buf, n: E.n, drop: E.drop }, imgs = [];
+      try { E.buf = []; E.cap = E.n + 3;
+        for (let k = 0; k < 7; k++) { const j = document.createElement('img'); j.src = '/g9-cap' + k + '.png'; imgs.push(document.body.appendChild(j)); j.dispatchEvent(new Event('error')); }
+        return { n: E.buf.filter(e => e.k === 'err' && e.rs === 'img' && /^\/g9-cap/.test(e.at)).length, d: E.drop - old.drop }; }
+      finally { Object.assign(E, old); imgs.forEach(j => j.remove()); } });
+    ok('#1226 broken images respect the event cap (3 kept, the other 4 counted in EV.drop)', c.n === 3 && c.d === 4, JSON.stringify(c)); }
   // batching: at most one send per ~60 s besides page hide
   { await p.evaluate(() => { window.__logGap = 60000; window.OREN.evFlush('hide'); }); await sleep(300); const n0 = posts;
     await p.evaluate(() => { for (let k = 0; k < 3; k++) { window.OREN.track('tap', { s: 'x', tg: '#a' }); window.OREN.persist(); window.OREN.evFlush('tick'); } }); await sleep(500);
@@ -713,9 +760,11 @@ function fakeD1() {
     const sid3 = await p3.evaluate(() => window.OREN.evlog().sid);
     await p3.evaluate(() => { for (let k = 0; k < 150; k++) window.OREN.track('tap', { s: 'x', tg: '#h' + k + 'x'.repeat(100) }); });
     const w1 = WIRE.length; MODE.fail = 0;
-    await p3.evaluate(() => { window.__bc = []; const o = navigator.sendBeacon.bind(navigator); navigator.sendBeacon = (u, d) => { window.__bc.push(d.size); return o(u, d); }; dispatchEvent(new Event('pagehide')); }); await sleep(700);
+    await p3.evaluate(() => { window.__bc = []; window.__bcb = []; const o = navigator.sendBeacon.bind(navigator); navigator.sendBeacon = (u, d) => { window.__bc.push(d.size); window.__bcb.push([d, Date.now()]); return o(u, d); }; dispatchEvent(new Event('pagehide')); }); await sleep(700);
     const bc = await p3.evaluate(() => window.__bc), kept = await p3.evaluate(() => window.OREN.evlog().kept);
     ok('#1602 the page-hide beacon fits the 64 KB limit and its events stay on the device', bc.length === 1 && bc[0] < 64000 && kept >= 150, JSON.stringify({ bc, kept }));
+    { const bs = await p3.evaluate(async () => Promise.all(window.__bcb.map(async ([d, at]) => ({ sent: JSON.parse(await d.text()).sent, at }))));
+      ok('#6235 the page-hide beacon carries the device send time', bs.length === 1 && Math.abs(bs[0].sent - bs[0].at) < 5000, JSON.stringify(bs)); }
     const got1 = ((await (await fetch(BASE + '/api/log/raw?sid=' + sid3 + '&n=5000', H)).json()).ev || []).filter(e => e.k === 'tap').length;
     // reload the same page (same storage): the stored events are sent again (dup:1) and the server keeps one copy; the new page's session start lands
     await p3.reload(); await p3.waitForFunction(() => window.OREN && window.OREN.family && window.OREN.evlog().ss === 1, null, { timeout: 20000 });
@@ -813,6 +862,9 @@ function fakeD1() {
     const rl = await p6.evaluate(() => ({ m: window.__marker1681, g: window.OREN.save.k1681, b: window.__BUILD })); ok('#1681 back at home the page reloads onto the new build, and the progress is still there', rl.m === undefined && rl.g === 77 && rl.b === 'bbbbbbb', JSON.stringify(rl));
     const seen = WIRE.filter(w => w.sid === sid6); ok('#1681 every log batch of the old page carries its build id', seen.length > 0 && seen.every(w => w.ver === 'aaaaaaa'), JSON.stringify(seen));
     await c6.close(); MODE.build = ''; }
+  // #6235 every batch of this whole run (session start, tick, retry, beacon, screenshot alone, a second tab) carried the device send time
+  { const no = WIRE.filter(w => !(typeof w.sent === 'number' && w.sent > 0));
+    ok('#6235 every log batch carries the device send time', WIRE.length > 30 && WIRE.some(w => w.sh) && WIRE.some(w => w.dup) && !no.length, JSON.stringify({ n: WIRE.length, no: no.slice(0, 3) })); }
   // #1604 the test setup stubs the production log address: a page on an artifact host that posts there lands on the stub (never the network), and the suite would fail at exit
   { const c9 = await b.newContext(L.VIEWPORT); await c9.addInitScript(() => { window.__fast = true; window.TAL_noHome = true; window.__ssWait = 100; }); await c9.route('https://claude.ai/**', async r => { const x = await fetch(BASE + '/'); await r.fulfill({ status: 200, contentType: 'text/html', body: await x.text() }); });
     const p9 = await c9.newPage(); L.prodLogClear(); await p9.goto('https://claude.ai/guard1604');

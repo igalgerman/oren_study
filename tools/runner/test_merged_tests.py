@@ -14,6 +14,10 @@ assert MT.select(files("oren2/talents.js", "docs/a.md"), [], exists) == []      
 assert MT.select(files("tools/runner/test_gone.py"), [], exists) == []                           # a deleted test is not run
 assert MT.select(files("tools/runner/test_foo.py", "tools/runner/foo.py"), [], exists) == ["tools/runner/test_foo.py"]   # no double
 assert MT.select(files("tools/split/common.py"), [], exists) == ["tools/split/test_common.py"]            # tools/split tests run in the tools CI too (review of PR 2159)
+scn = files("tools/runner/scenarios_5523/a.py", "tools/runner/scenarios_5523/b.py")                    # #3557: a scenario file, from either side, runs the scenario suite once
+suite = "tools/runner/test_5523_scenarios.py"
+assert MT.select(scn, [], lambda p: p == suite) == MT.select([], scn, lambda p: p == suite) == [suite] and MT.select(scn, [], exists) == []
+assert (Path(__file__).resolve().parents[2] / MT.SCENARIO_TEST).is_file(), "the scenario suite moved: fix SCENARIO_TEST"
 assert MT.touches_tools(files("tools/runner/foo.py")) and not MT.touches_tools(files("oren2/a.js", "docs/a.md"))
 
 # ---- real git: green alone, red merged ----
@@ -107,7 +111,7 @@ ran = []
 res = MG.merged_results(["10", "11", "12", "7"], gh=gh_who, test=lambda sha, dl: ran.append(sha[0]) or "tools tests fail on the PR merged with main: tools/test_n.py", deadline=5000.0, now=lambda: 1000.0)
 assert ran == ["a"] and set(res) == {"7"}, (ran, res)      # only the App bot's PR 7 ran: a stranger, a fork and a PR with no author never did (no test(), so never fetched)
 # the CLI: --merged-tests lists the PRs and prints one `result=<json>` line (pc mode: nothing)
-MG.merge_where = lambda: "actions"; MG.open_prs = lambda gh=None: ["7"]; MG.R.gh = gh
+MG.merge_where = lambda: "actions"; MG.open_prs = lambda gh=None: ["7"]; MG._R().gh = gh
 import merged_tests as _mt; _mt.refusal = lambda sha, deadline=None, **k: "tools tests fail on the PR merged with main: tools/test_n.py"
 import io, contextlib
 buf = io.StringIO()
@@ -126,7 +130,7 @@ def gh2(*a):
     if a[:2] == ("pr", "diff"): return 0, "diff --git a/tools/x.py b/tools/x.py\n"
     if a[:2] == ("pr", "merge"): gh2.merged.append(a); return 0, ""
     return 0, ""
-gh2.merged = []; MG.R.merge_block = lambda pr, sha=None: ""
+gh2.merged = []; MG._R().merge_block = lambda pr, sha=None: ""
 os.environ["MERGED_TESTS"] = json.dumps({"7": {"sha": "a" * 40, "why": "tools tests fail on the PR merged with main: tools/test_new.py"}})
 rc, line = MG.merge_in_actions("7", gh2); assert rc == 1 and line.startswith("REFUSED") and "tools/test_new.py" in line and gh2.merged == [], (rc, line)
 os.environ["MERGED_TESTS"] = json.dumps({"7": {"sha": "f" * 40, "why": "old head failed"}}); rc, line = MG.merge_in_actions("7", gh2); assert rc == 0 and gh2.merged, (rc, line)

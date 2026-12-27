@@ -79,7 +79,8 @@ _pl.HOME = _old
 assert "pages-secret:FACTORY_READ_KEY" in T.RETIRED and T.run_check("pages-secret:FACTORY_READ_KEY", "o/a", ctx()) is True
 assert _seed["factory-read-key-3969"]["check"] == "factory-key-shown" and "factory-read-key" not in _seed
 # #3972: a card for a pending owner script holds ONE ready command (never "--check then without"), and the id is a registered one
-_reg = _json.load(open(Path(__file__).resolve().parents[1] / "owner_scripts" / "registry.json", encoding="utf-8"))["scripts"]
+import owner_run as _OR0
+_reg = _OR0.load_registry()
 _pending = [e for e in _reg if e["status"] == "pending"]
 for _s in _seed.values():
     _txt = " ".join(_s["steps_he"])
@@ -340,7 +341,7 @@ assert "שינוי אחד" in _SP.weekly_line(sun, home=_h2, path=_lst)
 
 # #5250/#5255: no seed step names a script that is not in the tree (a path, a bare file name, or `--only <registry id>` / `ONE_COMMAND:<id>`)
 _root = T.HERE.parents[1]
-_reg_files = {e["id"]: e["file"] for e in _json.loads((_root / "tools/owner_scripts/registry.json").read_text(encoding="utf-8"))["scripts"]}
+_reg_files = {e["id"]: e["file"] for e in _OR0.load_registry()}
 def missing_scripts(steps):
     txt = " ".join(steps).replace("\\", "/"); bad = []
     for n in re.findall(r"[\w./:-]*\w\.(?:py|ps1|sh|js)\b", txt):
@@ -460,6 +461,11 @@ assert len(fk.rows) == total - _held
 done = {r["title_he"] for r in fk.rows.values() if r["status"] == "done"}
 for need in ("PRIVATE_NAMES", "כלל ענף", "מאגר המשחק", "מאגר הנתונים", "All repositories"): assert any(need in t for t in done), (need, done)
 assert all(len(r["steps_he"]) <= 3 for r in fk.rows.values())
+# ---- #6184: a card with `after` comes only when the other card is done (both name the same command) ----
+_lk, _sv = (T.make_key("infra", "o/i", s) for s in ("agy-lock-6184", "agy-server-6183"))
+assert fk.rows[_sv]["status"] == "open" and _lk not in fk.rows
+fk.rows[_sv]["status"] = "dropped"; T.seed(C, x); assert _lk not in fk.rows
+fk.rows[_sv]["status"] = "done"; T.seed(C, x); assert _lk in fk.rows
 # ---- #4544: the full read fails -> the seed pushes nothing (no empty 'have') and says failed ----
 _fe = T.fetch; _pushed = []; _pp = T.push
 T.fetch = lambda c, state="open": None; T.push = lambda c, it: _pushed.append(it) or True

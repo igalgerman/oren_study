@@ -233,8 +233,19 @@ def f7(c):
 @metric("F8", "FLOW", "worker time, slowest model median 24 h (min)", th=(45, 90))
 def f8(c):
     by = {}
-    for p in run_table(c.get("events") or [], c["now"]):
-        if "wd" in p and c["now"] - DAY < p["wd"] <= c["now"]: by.setdefault(p.get("model") or "sonnet", []).append((p["wd"] - p["start"]) / 60)
+    now = c["now"]
+    runner_events = []
+    for e in c.get("events") or []:
+        if e.get("lane") == "codex" and e.get("event") == "worker_done":
+            # This producer has no runner start. Legacy completions have no measured time.
+            elapsed = e.get("worker_elapsed_s")
+            if elapsed is not None and now - DAY < e["ts"] <= now:
+                by.setdefault(e.get("model") or "unknown", []).append(elapsed / 60)
+        else:
+            runner_events.append(e)
+    for p in run_table(runner_events, now):
+        if "wd" in p and now - DAY < p["wd"] <= now:
+            by.setdefault(p.get("model") or "sonnet", []).append((p["wd"] - p["start"]) / 60)
     meds = [m for m in (_med(v) for v in by.values()) if m is not None]
     return max(meds) if meds else None
 
@@ -994,8 +1005,8 @@ def tick(now=None, runs=None, snap=None, **kw):
         except OSError: pass
         return None
 
-def text(runs=None):
-    """The latest value and colour of every metric (from state.json), grouped; first line = the overall colour."""
+def text(runs=None, conf=None):
+    """The latest value and colour of every metric (from state.json), grouped; first line = the overall colour. The last line says when Slack is off on this machine (#5696)."""
     st = load_state(hdir(runs)); ms = st.get("metrics") or {}
     names = {"g": "green", "y": "yellow", "r": "red", "n": "no data"}
     lines = [f"overall: {names[overall([m['c'] for m in ms.values()])]} ({sum(1 for m in ms.values() if m['c'] == 'g')} of {len(ms)} green)"]
@@ -1005,6 +1016,11 @@ def text(runs=None):
                 m = ms[id]; lines.append(f"{id:3} [{m['c']}] {'-' if m['v'] is None else m['v']} {spec['unit']}  {spec['label']}" + (f"; no ready task can start: {st['lanes_held']}" if id == "C1" and st.get("lanes_held") else ""))
     fx = flaky_text(st)
     if fx: lines.append(fx)
+    if conf is None:
+        try: conf = localcfg.load(HERE)
+        except Exception: conf = {}
+    import slack_bridge
+    if slack_bridge.conf_here(conf) is None: lines.append("Slack: off on this machine (no tokens in the private folder, or [slack] enabled = false)")
     return "\n".join(lines)
 
 if __name__ == "__main__":
