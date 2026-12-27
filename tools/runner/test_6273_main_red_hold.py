@@ -204,7 +204,7 @@ with (patch.object(r, "find_pr", return_value=7),
 from types import SimpleNamespace
 import codex_auto
 import codex_task
-env = SimpleNamespace(runs=r.RUNS, say=lambda text: None)
+env = SimpleNamespace(runs=r.RUNS, say=lambda text: None, ci_going=lambda n, pr: False)
 codex_task.record_approval(env, 46, "approved", "m1", "high")
 info = {"pr": 7, "ci_red": ["tools"], "sha": "old"}
 with (patch.object(codex_task, "Env", return_value=env),
