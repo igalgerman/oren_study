@@ -128,7 +128,7 @@ def one_pass():
             if s.get("ok"): R.gh("issue", "comment", str(n), "--body", f"Runner: tester started ({level}, PR #{pr}): {s.get('url', '?')}")
             return 0 if s.get("ok") else 1
         for n, what in tick(env, run_fix, R.FIX_ROUNDS, R.resume_lookup, lambda i: R.resume_of(i)[0], comment, run_test, level_of, park,
-                            handoff=lambda n: provider_run.to_claude(R, n), alive=R.pid_alive, ci_going=env.ci_going): env.say(f"Codex #{n}: {what}")
+                            handoff=lambda n: provider_run.to_claude(R, n), alive=R.pid_alive, ci_going=lambda n, pr: env.ci_going(n, pr)): env.say(f"Codex #{n}: {what}")
     finally: (Path(env.runs) / "auto.lock").unlink(missing_ok=True)
 
 if __name__ == "__main__" and sys.argv[1:] == ["pass"]: one_pass()
