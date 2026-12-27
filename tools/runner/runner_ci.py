@@ -29,7 +29,7 @@ def merge_grace(by_workflow, timeout_s, poll_s):
 
 def ci_merge(get_checks, rerun, merge, sleep, timeout_s=3600, poll_s=30, max_reruns=1, stamp=None, max_stale=10, ended=None, mark=None, state=None, grace=4, pending_poll_s=None, note=None):
     """Pure decision loop (#74): wait for the PR checks, then merge. Red -> rerun the failed jobs once (flaky), still red -> send back to the worker.
-    stamp() = run id/status/attempt of the latest run: after a rerun, red is ignored until it changes (the old failed run is still shown for a while).
+    stamp() identifies the selected run and its state: after a rerun, red is ignored until it changes (the old failed run is still shown for a while).
     merge() -> True | False | 'conflict' (#160: main moved after green CI -> the caller resolves and retries).
     ended() True (#234: PR merged / issue closed elsewhere) -> ('ended',).
     #185: mark() (called once, only after the review passed) = GitHub auto-merge -> 'auto' | 'merged' (clean status: merged directly) | 'conflict' | False;
@@ -38,7 +38,7 @@ def ci_merge(get_checks, rerun, merge, sleep, timeout_s=3600, poll_s=30, max_rer
     #911: pending_poll_s = the poll interval while the checks are pending (60 s: the cache refreshes once a minute).
     #5829, #6056: ('timeout',) requires timeout_s in a row with no non-skipped gate checks, or timeout_s in a row of failed reads (#5949).
     Time spent with checks present counts only toward the long-wait notes (note(waited) once per timeout_s).
-    #2939: rerun() -> False = the rerun was refused or there was no failed run to rerun: red goes back to the worker at once (None / True = a run was started).
+    #2939: rerun() -> False = no rerun started: red goes back to the worker at once (None / True = a run was started).
     Returns ('merged',) | ('red', [names]) | ('timeout',) | ('conflict',) | ('merge-failed',) | ('ended',) | ('moved',)."""
     waited, reruns, old, stale = 0, 0, None, 0
     noted, last_verdict, verdict_since = 0, None, 0
