@@ -140,10 +140,12 @@ _i = r.pr_resume_info(pj2)
 assert _i["test"] == "TEST: FAIL help -> read is silent", _i
 st, red = r.resume_of(_i)
 assert st == "fix" and red.startswith("VERDICT: FIX") and "help -> read is silent" in red, (st, red)
-assert r.resume_of(r.pr_resume_info(dict(pj2, comments=pj2["comments"] + [{"body": "TEST: PASS", "createdAt": "2026-11-26T13:00:00Z"}]))) == ("merge", "VERDICT: PASS")
+assert r.resume_of(r.pr_resume_info(dict(pj2, comments=pj2["comments"] + [{"body": "TEST: PASS", "createdAt": "2026-11-26T13:00:00Z"}]))) == (st, red)
 assert r.resume_of(r.pr_resume_info(dict(pj, mergeable="MERGEABLE"))) == ("merge", "VERDICT: PASS")   # no test yet: merge step, which runs the tester gate
 old_fail = dict(pj, mergeable="MERGEABLE", comments=[{"body": "TEST: FAIL old head", "createdAt": "2026-11-26T09:00:00Z"}, *pj["comments"]])
-assert r.resume_of(r.pr_resume_info(old_fail))[0] == "merge"      # a FAIL on an older head does not count
+from unittest.mock import patch
+with patch.object(r, "mech_root", return_value=(None, "diff unavailable")):
+    assert r.resume_of(r.pr_resume_info(old_fail))[0] == "fix"  # an unreadable older FAIL stands
 print("ok #618 resume_of: TEST: FAIL for the head -> fix")
 
 # #3494: a head that already has a review PASS in the review log is never reviewed again, even when its VERDICT comment is not found; a new head still is
@@ -200,6 +202,8 @@ def e2e(n, step, verdicts, integ, where="remote", stored="", real_review=False, 
     def _gh(*a, **k):
         if a[:2] == ("issue", "comment"): calls["comments"].append(a[3])
         if rest and (a[0] == "api" or a[:2] == ("issue", "view")): return __import__("prfake").gh(rest)(*a, **k)      # #6217: the PR as it is NOW, for the real pre-check
+        if a[:2] == ("pr", "view") and "state,isDraft,headRefOid,commits,comments" in a[-1]:
+            return 0, json.dumps({"number": 99, "state": "OPEN", "headRefOid": "sha1", "comments": [], **(prview or {})})
         if prview and a[:2] == ("pr", "view"): return 0, json.dumps({k_: v_ for k_, v_ in prview.items() if k_ in a[a.index("--json") + 1].split(",")})
         return 0, "sha1"
     r.gh = _gh
