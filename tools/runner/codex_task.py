@@ -225,13 +225,14 @@ def record_approval(env, n, quote, model="", effort=""):
     f = approval_file(env, n); f.parent.mkdir(parents=True, exist_ok=True)      # a hash of the words, not the words; model + effort: the automatic fix (#4156) reuses them
     f.write_text(json.dumps({"issue": n, "at": time.time(), "model": model, "effort": effort,
                              "quote_sha256": hashlib.sha256(" ".join(quote.split()).encode()).hexdigest()}), encoding="utf-8")
+    handed_file(env, n).unlink(missing_ok=True); fix_file(env, n).unlink(missing_ok=True)      # #6272: a new start on the owner's word is Codex's again
 
 def approval(env, n):
     """-> the recorded approval of task n ({} when none)."""
     try: return json.loads(approval_file(env, n).read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
 
-# #4156: fix rounds of a task, counted when a fix run really starts (a refusal before it is no round); the limit is the runner's FIX_ROUNDS, as for Claude
+# #4156: fix rounds of a task, counted only when a fix run pushed a new head to the PR branch (#6272); the limit is the runner's FIX_ROUNDS, as for Claude
 def rounds_file(env, n): return Path(env.runs) / f"fixrounds-{n}.json"
 
 def rounds(env, n):
@@ -241,6 +242,34 @@ def rounds(env, n):
 def note_round(env, n):
     f = rounds_file(env, n); f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps({"issue": n, "rounds": rounds(env, n) + 1, "at": time.time()}), encoding="utf-8")
+
+# #6272: a fix run that started is marked until it pushed. A mark whose run is over = nothing pushed: codex_auto.py hands the PR to Claude, once (`handed`)
+def fix_file(env, n): return Path(env.runs) / f"fixrun-{n}.json"
+
+def handed_file(env, n): return Path(env.runs) / f"toclaude-{n}.json"
+
+def start_fix_mark(env, n):
+    f = fix_file(env, n); f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"issue": n, "pid": os.getpid(), "at": time.time()}), encoding="utf-8")
+
+def end_fix_mark(env, n): fix_file(env, n).write_text(json.dumps({"issue": n, "pid": 0, "at": 0}), encoding="utf-8")
+
+def fix_mark(env, n):
+    try: return json.loads(fix_file(env, n).read_text(encoding="utf-8"))
+    except FileNotFoundError: return None
+    except (OSError, ValueError): return {"issue": n, "pid": 0, "at": 0}      # half written: its run died
+
+def note_handed(env, n):
+    handed_file(env, n).write_text(json.dumps({"issue": n, "at": time.time()}), encoding="utf-8"); fix_file(env, n).unlink(missing_ok=True)
+
+def handed(env, n): return handed_file(env, n).exists()
+
+def public_line(status, why):
+    """#6272, pure: the RESULT line that goes to GitHub for a run that pushed nothing: the kind from a fixed list, never a word of Codex's, a figure or a path."""
+    if status == "limit" or why.startswith("stopped:"): return "RESULT: LIMIT plan limit"
+    kind = {"question": "question", "refused": "push check"}.get(status) or {"timed out": "timed out", NO_HOST: "tool host missing", "no RESULT line": "no RESULT line"}.get(why)
+    if not kind: kind = "Codex ended early" if why.startswith(("codex exit", "old folder")) else "Codex reported FAILED"
+    return "RESULT: FAILED " + kind
 
 def watch(env, cfg, n, run, lim):
     """Run `run()` (the Codex start, blocking) while polling the plan: at max_pct, or with no fresh reading on two polls in a row (#4160),
@@ -370,6 +399,13 @@ class Env:
         """#4156: the tester's `TEST: FAIL` on the head of the PR, as the red text of a fix (as for Claude); '' when none."""
         info = self.R.resume_lookup(n) or {}
         return self.R.tester.fail_red(info["test"]) if info.get("test") and self.R.tester.parse_result(info["test"])[0] == "fail" else ""
+    def ci_going(self, n, pr):
+        """#6272: True while the fix would come from a failed check whose CI log cannot be read yet. A review FIX and a tester FAIL do not wait."""
+        review = self.R.head_fix_points(pr)
+        if review and not self.R.precheck.only_ci_failed(self.R.remote.verdict_from([review])[0]): return False
+        if self.tester_points(n): return False
+        try: return self.R.ci_run_going(pr)
+        except pr_rest.ChecksUnread: return False      # the fix run itself says the checks cannot be read (#5949)
     def mergeable(self, pr):
         rc, out = self.R.gh("pr", "view", str(pr), "--json", "mergeable")
         try: return str(json.loads(out).get("mergeable") or "").upper() if rc == 0 else ""
@@ -490,6 +526,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
         env.sh([*NO_HOOKS, "merge", "--no-commit", "--no-ff", "origin/main"], cwd=wt)
         points += "\nThe branch conflicts with main. main is merged into the files already: resolve every conflict marker (<<<<<<<, =======, >>>>>>>), keep both sides' intent.\n"
     if mode == "fix" and not points.strip(): raise Refused(unread or f"PR #{pr} has no review points, no failing check, no tester failure and no conflict for its current head")
+    if mode == "fix" and not conflict and env.ci_going(n, pr): raise Refused("the CI run of the failed check is still going: its log cannot be read yet")      # #6272
     if not NL.no_lane(labels): _sh(env.sh, ["gh", "issue", "edit", n, "--repo", env.repo, "--add-label", NL.HAND])      # no lane takes it too (#5068: hand = an agent outside the lanes works on it)
     text = _sh(env.sh, [sys.executable, env.main / "tools" / "runner" / "view.py", "issue", n])
     stamp = time.strftime("%m%d-%H%M%S")
@@ -497,10 +534,8 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     task, out_dir = old or Path(cfg["work"]) / "ws" / f"t{n}-{stamp}", env.runs / f"{n}-{stamp}"      # a resume works in the same folder path
     out_dir.mkdir(parents=True, exist_ok=True)
     files = [f for f in _sh(env.sh, ["git", "ls-files", "-z"], wt).split("\0") if f.strip()]
-    try: clear_folder(task, env.system, files, env.say)
-    except Refused:
-        if mode == "fix": note_round(env, n)      # #4158: a round, so the automatic fix stops after FIX_ROUNDS instead of retrying every pass
-        raise
+    if mode == "fix": start_fix_mark(env, n)      # #6272: from here on, ending with nothing pushed hands the PR to Claude
+    clear_folder(task, env.system, files, env.say)
     manifest = hand_in(wt, task, files)      # the updated branch files
     task.parent.mkdir(parents=True, exist_ok=True)
     _base_file(task).write_text(_sh(env.sh, ["git", "rev-parse", "HEAD"], wt).strip(), encoding="utf-8")      # #4669
@@ -508,7 +543,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     ask = prompt(n, text, points)
     (out_dir / "prompt.txt").write_text(ask, encoding="utf-8")
     if first: record_approval(env, n, quote, model, effort)
-    if mode == "fix": note_round(env, n)
+    if mode == "fix": start_fix_mark(env, n)      # again: a new approval clears the mark
     env.say(f"Codex #{n}: starting. Plan week used before: {pct_text(before)}")
     def go(resume):
         argv = exec_argv(cfg, task, model, effort, resume=resume)
@@ -538,7 +573,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     if res["thread"]: save_session(env, n, res["thread"], task)
     if stopped is not None:      # #4152/#4160: at max_pct, or with no fresh reading, a run in progress is stopped; whatever it wrote is not used, nothing is pushed
         res = {**res, "status": stopped[0], "why": stopped[1]}
-    if kept: res = {**res, "status": "failed", "why": kept}
+    if kept: res = {**res, "status": "failed", "why": f"old folder: {kept}"}
     use = run_facts.codex_lines(worker_lines(cfg, env.system, f"*{res['thread']}.jsonl") if res["thread"] else [])
     tokens = {k: use[k] for k in run_facts.TOK if use[k] is not None}
     after = use["week_pct"]
@@ -556,6 +591,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
             if marked: raise Refused("a conflict marker is left in: " + ", ".join(marked[:5]))
             values = known_secrets(env, cfg)
             url = deliver(env.sh, wt, n, env.repo, title, changed, model, effort, values, pr, out_dir)
+            if mode == "fix": note_round(env, n); fix_file(env, n).unlink(missing_ok=True)      # #6272: the new head is on the PR branch
         except Refused as e: status, why = "refused", str(e)
     saved = save_unfinished(env, cfg, n, title, model, effort, wt, pr, task, manifest, made, out_dir, files) if status == "limit" else ""
     (out_dir / "result.json").write_text(json.dumps({"status": status, "why": why, "pr": url, "usage": usage, "session": session, "final": res["final"]}), encoding="utf-8")
@@ -569,8 +605,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
         line = {"limit": "RESULT: LIMIT", "question": "QUESTION:"}.get(status, "RESULT: FAILED") + f" {why}"
     env.say(usage); env.say(said)
     # the public comment is fixed text: no word of Codex's, no usage figure, no local path (#3709)
-    public = {"ok": line, "limit": "RESULT: LIMIT the Codex plan limit", "question": "RESULT: FAILED Codex asked a question (read on the PC)",
-              "refused": "RESULT: FAILED a push check refused the run"}.get(status, "RESULT: FAILED the Codex run (details on the PC)")
+    public = line if status == "ok" else public_line(status, why)
     with contextlib.suppress(Refused):
         _sh(env.sh, ["gh", "issue", "comment", str(n), "--repo", env.repo, "--body", f"{public}\nCodex run: model {model}, effort {effort}."])
     env.say(line)

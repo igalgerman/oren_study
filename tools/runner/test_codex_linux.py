@@ -218,6 +218,7 @@ class Env(T.Env):
     def points(self, pr): return "fix this"
     def tester_points(self, n): return ""
     def mergeable(self, pr): return "MERGEABLE"
+    def ci_going(self, n, pr): return False
     def sh(self, cmd, cwd=None):
         if cmd[0] == "gh":
             if cmd[1:3] == ["issue", "view"]: return 0, json.dumps({"title": "Tidy a.txt", "state": "OPEN", "labels": []})

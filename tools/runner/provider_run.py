@@ -256,6 +256,17 @@ def give_back(R, n, skip_until=None):
     """An extra run that did not open a PR: the task is a normal ready task again."""
     end_extra(n, R.RUNS, skip_until); R.set_labels(n, remove=[NL.HAND])
 
+CLAUDE_TAKES = "Runner: the Codex fix run pushed nothing; Claude takes over this PR with its own fix rounds."
+
+def to_claude(R, n):
+    """#6272, called by codex_auto.py: a Codex PR whose fix run pushed nothing goes to a Claude lane: no `hand`, ready, and the record says Claude, so the
+    executor does not get it (has_it, task_trigger). -> False when GitHub did not take the labels (tried again next pass)."""
+    if not R.set_labels(n, add=["ready-for-agent"], remove=[NL.HAND, "in-progress"]): return False
+    end_extra(n, R.RUNS)
+    P.note_record(n, "worker", _claude("sonnet", "medium"), R.RUNS)      # Codex stays in `moves`: it never reviews its own code
+    R.gh("issue", "comment", str(n), "--body", CLAUDE_TAKES)
+    return True
+
 def to_executor(R, n):
     """#5945, called by runner.start_waits: a fresh task that needs a private report (no_lane.private_report) leaves the lanes. Label `hand`: the watchdog's task trigger
     sends it to the executor on the PC. The mark of another provider's earlier try would keep it from the executor (has_it): cleared. -> the end text of the start."""
