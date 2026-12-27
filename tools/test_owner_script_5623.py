@@ -67,10 +67,7 @@ if fixed:   # what #5449 alone does: the edit step passes already, the `cat` for
 
 assert m.plan(patched)[0] == "done"
 assert m.plan({m.GUARD: patched[m.GUARD]})[1] is None
-entry = next(
-    entry for entry in json.loads((SCRIPTS / "registry.json").read_text(encoding="utf-8"))["scripts"]
-    if entry["id"] == "5623"
-)
+entry = json.loads((SCRIPTS / "registry" / "5623.json").read_text(encoding="utf-8"))
 assert entry["kind"] == "owner-only" and entry["file"] == SCRIPT.name, entry
 if sys.argv[1:] == ["--guard-only"]:
     print("ok #5623 guard decisions and patch plan")
