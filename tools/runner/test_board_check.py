@@ -68,6 +68,25 @@ assert any("#9013 is shown as working, but its worker tab is gone" in m for m in
 # #5260: the count against the lane line itself (working.json), not only against the rows it was made from: an owner's worker counted as a lane one keeps the sum right
 got = [m for m in broken(lambda x: (x["counts"].update(working=1, extra=1), tile(x, "workers").update(value="1 מתוך 1 ועוד 1"))) if m.startswith("workers:")]
 assert got == ["workers: 1 lane workers are counted, the lane line (working.json) and the cloud records give 0 of the listed rows"], got
+
+# A live cloud fix round accounts for a working row absent from the lane line.
+fix_runs = Path(tempfile.mkdtemp(prefix="runs-5969-"))
+fix_pr = dict(pr(79, 9014, "OPEN"), body="Fixes #9014", headRefOid="a" * 40)
+write(fix_runs, dict(GH, prs=GH["prs"] + [fix_pr]))
+fix_board = copy.deepcopy(b)
+fix_board["running"].append({"n": 9014, "title": "plain", "state": "review"})
+fix_board["counts"]["working"] = 1
+tile(fix_board, "workers")["value"] = "1 מתוך 1 ועוד 2"
+
+def fix_worker_mismatches():
+    return [m for m in BC.workers(fix_board, BC.sources(fix_runs, fix_board, NOW)) if m.startswith("workers:")]
+
+assert fix_worker_mismatches() == got
+fixlock = fix_runs / "fixlock"
+fixlock.mkdir()
+(fixlock / "9014-nohead.json").write_text(json.dumps({"at": NOW - 60}), encoding="utf-8")
+assert fix_worker_mismatches() == [], fix_worker_mismatches()
+
 pv = RUNS.joinpath(*BC.PREVIEW); pv.parent.mkdir(parents=True); p = copy.deepcopy(b); tile(p, "health").update(value=1, unknown=False); tile(b, "health").update(value="תקין", unknown=False)
 pv.write_text(json.dumps(p), encoding="utf-8")
 assert [m for m in BC.mismatches(RUNS, b, NOW) if m.startswith("installed panel: tile health")]
