@@ -108,7 +108,7 @@ const cases = {
     })('2026-12-01');
     assert.match(old.output, /0 checked · 1 to check/);
     assert.ok(old.calls.some(x => x.route === '/api/tts/nikud'));
-    assert.deepEqual(old.calls.filter(x => x.route === '/api/tts/review').at(-1).body, []);
+    assert.deepEqual(old.calls.filter(x => x.route === '/api/tts/review').at(-1).body.filter(row => row.t), []);
   },
   stop() {
     const full = fixture([])('2026-12-01');

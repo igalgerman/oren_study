@@ -567,9 +567,18 @@ def voice_line(get=None):
     """#994: the day's voice counts (made / missing / bad) from the 'voice-missing' status of the newest deploy; '' when unreadable."""
     try:
         if get is None:
-            import dashboard; get = dashboard.ci_voice
-        v = get()
-        return ("Voice recordings: " + v["text"]) if v and "made" in v["text"] else ""
+            import dashboard
+            import voice_health
+            v = dashboard.ci_voice()
+            health = voice_health.latest(R.RUNS / voice_health.FILE)
+        else:
+            v, health = get(), None
+        if not v or "made" not in v["text"]:
+            return ""
+        line = v["text"]
+        if health is not None:
+            line = re.sub(r"(· bad )(?:\d+|unknown)\b", lambda m: m[1] + str(health["bad"]), line)
+        return "Voice recordings: " + line
     except Exception: return ""
 
 # ---------- #849: game vs system share of the merged PRs ----------

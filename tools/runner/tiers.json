@@ -132,6 +132,7 @@
       "tier": "T1",
       "args": {
         "project": "word",
+        "keep": "word",
         "title": "text",
         "steps": "text"
       },
