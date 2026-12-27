@@ -10,6 +10,7 @@ MAX_BYTES = 2_000_000
 _clock = time.monotonic      # tests swap in a fake
 _LOCK = threading.Lock()
 _CALLS = [0, 0.0]            # gh/git calls of this process and their seconds
+_BEGAN = [None]
 
 def runs(): return Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 
@@ -21,6 +22,7 @@ def note(text):
 
 def begin(free_gb=None):
     """The pass's first line, with the PC's free memory, CPU (the watchdog's pc.json) and disk."""
+    _BEGAN[0] = _clock()
     try:
         if (runs() / FILE).stat().st_size > MAX_BYTES: os.replace(runs() / FILE, runs() / (FILE + ".1"))
     except OSError: pass
@@ -29,6 +31,8 @@ def begin(free_gb=None):
     note(f"start | {pc} | disk {'unknown' if free_gb is None else f'{free_gb:.1f} GB'} free")
 
 def end(): note("end")
+
+def age(): return 0.0 if _BEGAN[0] is None else _clock() - _BEGAN[0]      # seconds since this pass began
 
 @contextlib.contextmanager
 def step(name):

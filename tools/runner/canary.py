@@ -51,7 +51,7 @@ def due(st, now, changed_at, gap_min=None):
     """-> why a new canary starts now, or None. #538: never within gap_min (canary_minutes) of the last start."""
     if st.get("run"): return None
     if not st.get("started"): return "first run"
-    if HF.on("canary") and now - st["started"] < DAY_S: return None      # #4343 row 12: once a day (a tools change no longer starts one, the daily run covers it)
+    if HF.on("canary") and now - st["started"] < DAY_S: HF.acted("canary", key=st["started"]); return None      # #4343 row 12: once a day (a tools change no longer starts one, the daily run covers it)
     if now - st["started"] < (GAP_MIN if gap_min is None else gap_min) * 60: return None
     if changed_at and changed_at > st["started"]: return "tools/runner or tools/mods changed"
     if now - st["started"] >= cadence_h(gap_min) * 3600: return f"every {cadence_h(gap_min):g} h"
@@ -247,6 +247,7 @@ def _open(run, st, now, why, log):
         import starts
         try: starts.reset(n); starts.clear_day(n)      # #3866: the rolling issue's start counter is per run; the cap still stops one run that loops. #4957: its day count and wait throttle are per run too
         except OSError as e: log(f"canary #{n} start counter not reset: {e}")
+        __import__("loops").mark_decided(n, now=now, event="unblocked")   # #5666: rules 11/31 count per run: the earlier runs' failed attempts never refuse this one or raise its model
         run(["gh", "issue", "comment", str(n), "--repo", R.REPO, "--body", f"Canary run {stamp} ({why}): append `canary {stamp}` to `{FILE}` (see the body)."])
     else:
         creator.ensure(lambda a: run([*a, "--repo", R.REPO]), "canary")

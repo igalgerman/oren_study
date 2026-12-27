@@ -32,6 +32,13 @@ issues = {10: {"title": "credit lane", "body": "x\nOWNER-ACTION: להפעיל א
           12: {"title": "label one", "body": "", "labels": [{"name": "owner-action"}], "user": OWN, "updated_at": "u1"},
           13: {"title": "c", "body": "", "labels": [], "user": OWN, "updated_at": "u1", "comments": [{"body": "OWNER-ACTION: לאשר מפתח", "user": OWN}]}}
 sent = []
+# #5654: with the self-managed rules on a new step is a card but no push of its own (the 09:00 text counts it)
+import owner_auto as OA
+OA.self_managed = lambda home=None: True
+assert A.scan(C, "o/g", "game", gh_for([pr(100, "Fixes #10")], issues), send=sent.append, now=NOW) == {"added": 1, "exists": 0, "none": 0}
+assert len(rows) == 1 and not sent, ("switch on: no push of its own", sent)
+assert T.daily_text(list(rows.values()), NOW + 86400 * 2), "the step is in the 09:00 text"
+rows.clear(); OA.self_managed = lambda home=None: False
 # marker present -> one card + one notice (script linked as a step)
 g = gh_for([pr(100, "Fixes #10")], issues)
 assert A.scan(C, "o/g", "game", g, send=sent.append, now=NOW) == {"added": 1, "exists": 0, "none": 0}

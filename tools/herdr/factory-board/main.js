@@ -55,7 +55,7 @@ class BoardPart extends View {
   render() { return OWNER ? OWNER.draw(this.name) : div(); }
 }
 const ROWS_MAX = 26, TODO_CHUNK = 4, TODO_CHUNKS = 8, AREAS_MAX = 14;
-const PARTS = ["head", "tiles", "workers", "needs", ...Array.from({ length: TODO_CHUNKS }, (_, i) => "todo" + i), "fold-health", "fold-tasks", "fold-budget", "dayhead",
+const PARTS = ["head", "tiles", "fold-server", "workers", "needs", ...Array.from({ length: TODO_CHUNKS }, (_, i) => "todo" + i), "fold-health", "fold-tasks", "fold-budget", "dayhead",
   ...Array.from({ length: ROWS_MAX }, (_, i) => "row" + i), "thead", ...Array.from({ length: AREAS_MAX }, (_, i) => "tr" + i), "tfoot", "foot"];
 
 export default class FactoryBoard extends View {
@@ -174,9 +174,9 @@ export default class FactoryBoard extends View {
   // the sections of this board, top to bottom (the children of the scroll area, so a jump can reach each)
   sections(L) {
     const P = L.panel;
-    if (!P) return ["head", "foot"];
+    if (!P) return ["head", "foot", "fold-server"];
     const todos = Math.min(TODO_CHUNKS, Math.ceil(P.needs.todo.length / TODO_CHUNK));
-    return ["head", "tiles", "workers", "needs", ...Array.from({ length: todos }, (_, i) => "todo" + i), "fold-health", "fold-tasks", "fold-budget", "dayhead",
+    return ["head", "tiles", ...(P.server ? ["fold-server"] : []), "workers", "needs", ...Array.from({ length: todos }, (_, i) => "todo" + i), "fold-health", "fold-tasks", "fold-budget", "dayhead",
       ...P.day.rows.slice(0, ROWS_MAX).map((_, i) => "row" + i), "thead", ...P.table.rows.slice(0, AREAS_MAX).map((_, i) => "tr" + i), "tfoot"];
   }
 
@@ -285,6 +285,18 @@ export default class FactoryBoard extends View {
         row_([["w_full"], ["items_center"], ["gap", 8]], flat(D.kind, { s: 12.5, c: C.need, bold: true }), grow(S(div(), ["child", T(D.waits, { s: 12.5, c: C.mute })])), flat(D.position, { s: 12.5, c: C.mute }), clickable(flat(D.closeText, { s: 13, c: C.run }), "dialog-close", () => { this.dialog = null; this.changed(); })),
         T(D.title, { s: 16, bold: true, w: inner }), ...D.details.map((d) => T(d, { s: 13, c: C.mute, w: inner })), box(D.recommended), box(D.why), box(D.whyYou), box(D.blocks), ...D.options.map(optBtn), T(D.notice, { s: 12, c: C.mute, w: inner }),
         row_([["w_full"], ["items_center"], ["justify_between"], ["gap", 8]], nav(D.prevText, D.prev, "dialog-prev"), linked(flat(D.other.text, { s: 13, c: C.run }), D.other.url, "other", false), linked(flat(D.detailsLink.text, { s: 13, c: C.run }), D.detailsLink.url, "details", false), nav(D.nextText, D.next, "dialog-next"))), D.hover));
+    }
+    // #5665: the SERVER section, drawn also when the rest of the board is stale or the server does not answer
+    if (name === "fold-server") {
+      const f = P ? P.server : L.server;
+      if (!f) return null;
+      const head = clickable(row_([["w_full"], ["items_center"], ["gap", 10], ["py", 10]], S(div(), ["flex_none"], ["child", T(f.title, { s: 13.5, bold: true })]),
+        grow(S(div(), ["child", rich(f.summary.map((s) => ({ t: s.t, c: col(s.tone), s: 12.5 })), inner - 90, 12.5)])), chev(f.open)), "fold-server", () => this.toggle("server", f.open));
+      const entry = (title, small, x) => row_([["w_full"], ["items_start"], ["gap", 8], ["py", 3], ["border_t_1"], ["border_color", C.line]], pill(x.pill),
+        grow(col_([["w_full"]], rich([{ t: title }, { t: small, c: C.mute, s: 12.5 }], inner - 80, 13), T(x.seen, { s: 11.5, c: x.red ? C.bad : C.dim, w: inner - 80 }))));
+      const body = f.open ? [...f.rows.map((r) => entry(r.name, `· ${r.value}`, r)), S(div(), ["w_full"], ["mt", 6], ["child", T(f.tasksTitle, { s: 12, c: C.mute, bold: true })]),
+        ...f.tasks.map((t, i) => linked(entry(t.title, `${t.ref} · ${t.where} · ${t.value}`, t), t.url, "task" + i))] : null;
+      return done(col_([["w_full"], ["px", 14], ["border_b_1"], ["border_color", C.line]], head, body ? col_([["w_full"], ["pb", 12]], ...body) : null));
     }
     if (!P) return null;
 

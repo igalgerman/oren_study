@@ -1,6 +1,6 @@
 """Acting observer of the automatic flow (deterministic rules only, no LLM). Called by the watchdog (observer.run_if_due()); also: python observer.py [--dry].
 1. snapshot()  2. rules() (+ label_check, #1474)  3. select_actions() applies the limits (max actions per run, same action+issue once per 60 min,
-   never on ready-for-human, never on an issue with an open lane/<n> PR)  4. execute() acts; integrate.lock is re-checked before every make_ready/rerun.
+   never on ready-for-human (except adding a missing P label, #5711), never on an issue with an open lane/<n> PR)  4. execute() acts; integrate.lock is re-checked before every make_ready/rerun.
 Never edits code, merges or closes issues. Stop it: config.toml observer_minutes = 0.
 """
 import json, re, sys, threading, time
@@ -9,6 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import no_lane as NL
+import task_hygiene as TH
 import runner as R, findwork
 
 STATE, LOG, LAST = R.RUNS / "observer.state.json", R.RUNS / "observer.log", R.RUNS / "observer.last"
@@ -105,19 +106,19 @@ def normalize_body(body):
 
 P_LABELS = ("P0", "P1", "P2", "P3")
 
-def label_check(labels):
+def label_check(labels, title=""):
     """#1474 pure: label problems of one open issue -> (add, remove, fixes, unclear). No model.
     CLEAR (fixed by the observer with the safest rule):
       - (ready-for-agent + blocked / ready-for-human: see contradiction(), #2489)
       - two P labels, none of them P0: keep the more urgent one (lowest number), remove the others.
-      - no P label: add P2 (the default per FLOW.md).
+      - no P label: add the one filing would give (task_hygiene.priority_for, #5711).
       - needs-triage together with ready-for-agent: remove needs-triage.
     UNCLEAR (one line to the orchestrator, no edit): two P labels with P0 among them (never escalate to P0 by guessing),
       two `model:` labels, two `effort:` labels."""
     L, add, remove, fixes, unclear = set(labels), [], [], [], []
     ps = sorted(x for x in L if x in P_LABELS)
     if not ps:
-        add.append("P2"); fixes.append("no P label: added P2 (default)")
+        add += TH.priority_for(title, labels); fixes.append(f"no P label: added {add[0]} (default)")
     elif len(ps) > 1:
         if "P0" in ps: unclear.append(("two-p", f"has two P labels ({', '.join(ps)}) including P0"))
         else:
@@ -174,6 +175,17 @@ def _due_waits(body):
     d = due.due_of(body)
     return bool(d and d[1] > time.time())
 
+def p_only(labels):
+    """#5711 pure: `hand`, `manual` and owner-held issues: the observer may add a missing P label there, nothing else."""
+    return NL.no_lane(labels) or ("ready-for-human" in labels and "ready-for-agent" not in labels)
+
+def label_fix(i):
+    """#5711 pure: (add, remove, fixes) of label_check for one snapshot issue, cut to the missing P label where p_only()."""
+    add, rem, fixes, _ = label_check(i["labels"], i.get("title"))
+    if not p_only(i["labels"]): return add, rem, fixes
+    add = TH.priority_for(i.get("title"), i["labels"])
+    return add, [], [f"no P label: added {add[0]} (default)"] if add else []
+
 def rules(snap):
     """Pure: [(action, issue, reason)] from the deterministic rules. Nothing that restarts work while integrating."""
     acts, idle = [], snap["orchestrator_idle_min"]
@@ -181,9 +193,9 @@ def rules(snap):
     for i in snap["issues"]:
         L, n, m = i["labels"], i["number"], i["touched_min_ago"]
         if "ready-for-human" in L: continue
-        if not snap.get("integrating"):
+        if not snap.get("integrating") and not NL.no_lane(L):   # #5711: a relabel would change the labels of a `hand` / `manual` issue
             # #2225: an issue with an open 'Blocked by' issue never gets make_ready (it would restart in a loop)
-            if ("needs-orchestrator" in L or ("blocked" in L and "P0" in L)) and orch_idle and idle >= ORCH_MIN and m >= ORCH_MIN \
+            if ("needs-orchestrator" in L or ("blocked" in L and "P0" in L and "auto-wait" not in L)) and orch_idle and idle >= ORCH_MIN and m >= ORCH_MIN \
                     and not R.open_blockers(i.get("body"), snap["issues"]) and not _due_waits(i.get("body")) and not _answered_health(i):
                 acts.append(("make_ready", n, f"{'P0 ' if 'P0' in L else ''}needs-orchestrator untouched {m} min, orchestrator idle {idle} min"))
             elif "in-progress" in L and "cloud" not in L and i["no_run_min"] >= NORUN_MIN:   # #203: a cloud lane has no local window by design
@@ -196,9 +208,8 @@ def label_rules(snap, acts=()):
     out = []
     for i in snap["issues"]:
         L, n = i["labels"], i["number"]
-        if NL.no_lane(L) or ("ready-for-human" in L and "ready-for-agent" not in L): continue
-        add, rem, fixes, _ = label_check(L)
-        old, _u = contradiction(L, i.get("label_times") or {})
+        add, rem, fixes = label_fix(i)
+        old = None if p_only(L) else contradiction(L, i.get("label_times") or {})[0]
         if old and not any(a[1] == n and a[0] in ("make_ready", "rerun") for a in acts):   # make_ready/rerun resolve ready+blocked themselves
             rem = rem + [old]; fixes = fixes + [f"ready-for-agent together with {'blocked' if 'blocked' in L else 'ready-for-human'}: removed the older label {old}"]
         if add or rem: out.append(("fix_labels", n, "; ".join(fixes)))
@@ -215,7 +226,7 @@ def select_actions(cands, snap, st, now):
         if key in seen or a not in ACTIONS: continue
         if a in ("make_ready", "rerun", "fix_blocked_by", "fix_labels"):
             if n not in labels or n in merging: continue
-            if "ready-for-human" in labels[n] and not (a == "fix_labels" and "ready-for-agent" in labels[n]): continue
+            if "ready-for-human" in labels[n] and not (a == "fix_labels" and ("ready-for-agent" in labels[n] or not set(labels[n]) & set(P_LABELS))): continue
         if a in ("make_ready", "rerun") and snap.get("integrating"): continue
         if now - done.get(key, 0) < REPEAT_MIN * 60: continue
         seen.add(key); picked.append((a, n, why))
@@ -245,8 +256,8 @@ def execute(a, n, why, snap):
         R.gh("issue", "edit", str(n), "--body", body); comment(n, a, why)
     elif a == "fix_labels":
         iss = next((i for i in snap["issues"] if i["number"] == n), {"labels": []})
-        add, rem, _, _ = label_check(iss["labels"])
-        old = contradiction(iss["labels"], iss.get("label_times") or {})[0]
+        add, rem, _ = label_fix(iss)
+        old = None if p_only(iss["labels"]) else contradiction(iss["labels"], iss.get("label_times") or {})[0]
         if old and old not in rem: rem = rem + [old]
         if not (add or rem): return False
         R.set_labels(n, add=add, remove=rem); comment(n, a, why)

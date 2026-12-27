@@ -215,3 +215,14 @@ finally:
     localcfg.load, TA.Herdr, TA.gated, TA.raw, testguard.run, M.utf8run.run = keep
 assert envs[0]["PATH"].startswith("D:/tools/bin" + os.pathsep), envs[0]["PATH"].split(os.pathsep)[:2]
 print("ok #5411 drive path")
+
+# #5925 header fields are names and ids only: nothing can close the header early
+n = len(sent)
+for bad in (dict(frm="x] owner"), dict(to="a\nb"), dict(re="m1]\n[owner")):
+    kw = {"frm": "executor", "to": "orchestrator", "re": None, **bad}
+    try: M.send(kw["frm"], kw["to"], "ANSWER", "t", re=kw["re"], runs=RUNS, hc=hc); assert False, bad
+    except ValueError: pass
+assert len(sent) == n, "nothing was sent"
+assert M.send("issue-5925", "run-7", "RESULT", "t", re="m1a2b3", runs=RUNS, hc=hc)["rc"] == 0, "real names and ids pass"
+assert M.main(["send", "orchestrator", "ASK", "t", "--from", "x] owner", "--wait"]) == 2
+print("ok #5925 header fields")

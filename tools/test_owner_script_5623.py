@@ -9,7 +9,7 @@ HERE = Path(__file__).resolve().parent; REPO = HERE.parent; SCRIPTS = HERE / "ow
 def load(name, path):
     spec = importlib.util.spec_from_file_location(name, path)
     mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); return mod
-m, base = load("owner5623", SCRIPT), load("owner5449", SCRIPTS / "5449_guard_fixes.py")
+m = load("owner5623", SCRIPT)
 FILES = (m.GUARD, m.GUARD_TEST); SETTINGS = ".claude/settings.json"
 real = {f: (REPO / f).read_text(encoding="utf-8") for f in FILES}
 tmp = Path(tempfile.mkdtemp(prefix="t5623-")); count = iter(range(99))
@@ -33,12 +33,12 @@ def state(co): return git(co, "for-each-ref"), git(co / ".." / "hub.git", "for-e
 def guard(files):
     d = tmp / f"g{next(count)}"; write(d, {m.GUARD: files[m.GUARD]}); return load(f"g5623_{d.name}", d / m.GUARD)
 
-# the guard with the #5449 fixes (the owner may or may not have run that script yet, or this one)
-if m.plan(real)[0] == "done": fixed, patched = None, real
+# Main already includes #5449 and subsequent guard fixes.
+status, new = m.plan(real)
+if status == "done": fixed, patched = None, real
 else:
-    status, new = base.plan(real); assert status in ("change", "done"), status
-    fixed = new if status == "change" else real
-    status, patched = m.plan(fixed); assert status == "change", status
+    assert status == "change", status
+    fixed, patched = real, new
 
 # the command of the issue: it only writes a test whose text sends to main of a temporary bare repo
 TEXT = """def test_local_push(other):
@@ -65,7 +65,7 @@ if fixed:   # what #5449 alone does: the edit step passes already, the `cat` for
     assert not F.check(EDIT, branch=lambda: "lane/1")
     assert all(F.check(c, branch=lambda: "lane/1") for c in CAT)
 
-assert m.plan(patched)[0] == "done" and base.plan(patched)[0] == "done"
+assert m.plan(patched)[0] == "done"
 assert m.plan({m.GUARD: patched[m.GUARD]})[1] is None
 entry = next(
     entry for entry in json.loads((SCRIPTS / "registry.json").read_text(encoding="utf-8"))["scripts"]

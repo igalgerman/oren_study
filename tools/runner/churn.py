@@ -4,6 +4,7 @@ Pure functions plus a tiny event log (.runs/churn.jsonl); no model tokens."""
 import json, os, re, sys, time
 from collections import Counter
 from pathlib import Path
+import rundir
 
 BUILT = ("oren2/index.html", "oren2/cf/public/index.html")      # game-tree-ok: names of paths in PR file lists, never read from disk (#503)
 PATH = re.compile(r"\b((?:oren2|tools|docs|\.github|\.claude)/[\w./-]*\w)")
@@ -24,8 +25,7 @@ def shared_files(pr, others):
     return sorted({f for o in others if o is not pr for f in mine & set(o.get("files", []))})
 
 def log_path():
-    R = sys.modules.get("runner")      # #5283, #5068 (g4): file.py and the pure readers below must not load the runner just to find the run folder
-    return (R.RUNS if R else Path(os.environ.get("RUNNER_RUNS") or Path(__file__).resolve().parent / ".runs")) / "churn.jsonl"
+    return rundir.runs() / "churn.jsonl"
 
 def record(pr_number, cause, now=None, path=None, files=None):
     p = Path(path or log_path())

@@ -1,6 +1,6 @@
 // #616 the kid can skip a question or a task: one small "⏭️ דַּלֵּג" next to the help button on every question screen.
 // A skip = the next question; from the first question, or the 2nd skip in a row = the whole activity ("בְּסֵדֶר, נַעֲבֹר לְמַשֶּׁהוּ אַחֵר!"
-// and the next mission). Not a failure: no level change, no stars; the item comes back on a later day (due in 1 day, #360).
+// and the next mission). Not a failure: no level change, no stars for it (a math level with a skip ends with 2 at most, #6115); the item comes back on a later day (due in 1 day, #360).
 // Parent setting "דילוג לנועם": כבוי / עד 3 ביום / בלי הגבלה (default, #634 no play limits); the day view shows "דילג ×N".
 const { chromium } = require('playwright');
 const L = require('./lib.js');
@@ -112,6 +112,21 @@ const P = t => String(t || '').replace(/[֑-ׇ]/g, '');
     for (let k = 0; k < 60 && O.tapTooSoon && O.tapTooSoon(); k++) await wait(30); const sb = document.querySelector('#sPlay .skipbtn'); if (!sb) return { err: 'no button', i: pl.i };
     const i0 = pl.i, e0 = pl.errors, s0 = O.stars(lv.id); sb.click(); await wait(300); return { i0, i1: o4.play.i, e0, e1: o4.play.errors, s0, s1: O.stars(lv.id), ov: !!document.querySelector('.pdskip') }; });
   ok('math level: skip → the next question, no error counted, no stars', m.i1 === m.i0 + 1 && m.e1 === m.e0 && m.s1 === m.s0 && !m.ov, JSON.stringify(m));
+
+  // 9b. #6115 a level with skipped questions is not a perfect level: 1, 3, 5 right on the first try, 2 and 4 skipped → 2 stars and the 2-star bonus, no error counted
+  const lvl = skips => p.evaluate(async skips => { const O = window.OREN, o4 = window.__oren4, $ = s => document.querySelector(s); const wait = ms => new Promise(r => setTimeout(r, ms));
+    const until = async f => { for (let t = 0; t < 200 && !f(); t++) await wait(10); }; const calm = () => until(() => !(O.tapTooSoon && O.tapTooSoon()));
+    $('#ov').hidden = true; const lv = O.WORLDS[1].levels[0]; delete O.save.s[lv.id]; O.save.bd = null;
+    o4.playLevel(lv, Array.from({ length: 5 }, (_, i) => ({ k: 'bin', l: 2 + i, op: '+', r: 3, res: 5 + i, miss: 'res', ans: 5 + i }))); const pl = o4.play;
+    for (let i = 0; i < 5; i++) { await until(() => pl.i === i && !pl.lock); await calm();
+      if (skips.includes(i + 1)) { const sb = $('#sPlay .skipbtn'); if (!sb) return { err: 'no skip button', i }; sb.click(); }
+      else { String(pl.boxes[0].ans).split('').forEach(k => $('#pad .key[data-k="' + k + '"]').click()); $('#pad .key[data-k="go"]').click(); } }
+    await until(() => !$('#ov').hidden && $('#ov .stars')); const g = $('#ov .gain'); const r = { stars: O.stars(lv.id), gain: g ? parseInt(g.textContent.replace(/\D/g, ''), 10) : 0, errors: pl.errors, hints: pl.hints };
+    $('#ov').hidden = true; return r; }, skips);
+  const l0 = await lvl([]), l2 = await lvl([2, 4]), l5 = await lvl([5]);
+  ok('#6115 no skip, all right: 3 stars, 10 + 14 gems', l0.stars === 3 && l0.gain === 24, JSON.stringify(l0));
+  ok('#6115 questions 2 and 4 skipped, the rest right: 2 stars, 6 + 11 gems, no error counted', l2.stars === 2 && l2.gain === 17 && l2.errors === 0, JSON.stringify(l2));
+  ok('#6115 only the last question skipped: 2 stars too', l5.stars === 2, JSON.stringify(l5));
 
   // 10. screenshot of a question screen with the button at 390x844 (the PR's picture)
   if (process.env.SKIP_SHOT) { const ph = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }); await ph.addInitScript(() => { window.__fast = true; window.__noFamily = true; });

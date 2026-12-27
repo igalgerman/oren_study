@@ -246,6 +246,15 @@ async function browser() {
       const g = await p.evaluate(() => { const q = window.__quiz, w = q.wrap; const n0 = w.querySelectorAll('.tqc .sent').length; const c = w.querySelector('.chs'); c.children[(q.ans + 1) % 3].click(); return { n0, n1: w.querySelectorAll('.tqc .sent').length, n3: w.querySelectorAll('.chs button').length }; });
       ok(g.n0 === 1 && g.n1 === 2 && g.n3 === 3, '#3197 detective: one clue at first, a wrong guess adds the second (' + g.n0 + '->' + g.n1 + ')');
       await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); }); }
+    /* #5961 one game = 3 different cases, also when the random draw gives the same case again and again and when cases were asked earlier today */
+    { const g = await p.evaluate(() => { const D = window.READBANK2.detective, real = D.item, games = []; let n = 0;
+        D.item = (i, fx) => real(Math.floor(n++ / 5) % D.cases.length, fx);   /* each case is drawn 5 times in a row */
+        try { for (let k = 0; k < 12; k++) { window.TAL.ACT['read-detective'].run(() => { }); games.push(window.__quiz.keys.slice()); } } finally { D.item = real; }
+        for (let k = 0; k < 12; k++) { window.TAL.ACT['read-detective'].run(() => { }); games.push(window.__quiz.keys.slice()); }
+        return games; });
+      const rep = g.filter(k => k.length !== 3 || new Set(k).size !== 3);
+      ok(g.length === 24 && !rep.length, '#5961 a 3-round detective game never repeats a case ' + JSON.stringify(rep.slice(0, 2)));
+      await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.OREN.showMap(); }); }
     /* #3186 fix: at rung 3 the picture answers ('@dog') are pictures, never the raw '@' text */
     { let raw = [], pics = 0;
       for (let k = 0; k < 12; k++) {
@@ -410,6 +419,40 @@ async function browser() {
     chk(c.clues.slice(0, 1).every(x => new Set(x.out).size < 2), 'the first clue alone does not solve it ' + c.id);
   }
   flush('#3197 clue fixtures lead to the right answer');
+  /* #5961 the facts, written by hand and apart from the game's own `out` lists: for which animals each clue is true.
+     'yes' = surely true, 'no' = surely false; an animal in neither is in doubt (a whale may be awake at night), and a clue may not rely on it. */
+  const FACTS = {
+    'הוא לא גר במים.': { yes: ['dog', 'bird'], no: ['fish'] },
+    'יש לו ארבע רגלים.': { yes: ['dog'], no: ['bird', 'fish'] },
+    'הוא אומר הב הב.': { yes: ['dog'], no: ['bird', 'fish'] },
+    'הוא לא גר בים.': { yes: ['cat', 'owl'], no: ['whale'] },
+    'יש לו כנפיים.': { yes: ['owl'], no: ['cat', 'whale'] },
+    'הוא אומר הו הו.': { yes: ['owl'], no: ['cat', 'whale'] },
+    'הוא רץ מהר.': { yes: ['cat'], no: ['turtle'] },
+    'אין לו כנפיים.': { yes: ['cat', 'turtle'], no: ['bird'] },
+    'הוא אומר מיאו.': { yes: ['cat'], no: ['bird', 'turtle'] },
+    'הוא לא שוחה.': { yes: ['owl'], no: ['fish'] },
+    'הוא לא הולך לאט.': { yes: ['owl'], no: ['turtle'] },
+    'הוא טס בשמים.': { yes: ['owl'], no: ['fish', 'turtle'] } };
+  const unusedFacts = new Set(Object.keys(FACTS));
+  for (const c of Dt.cases) {
+    const left = new Set(c.opts);
+    for (const x of c.clues) {
+      unusedFacts.delete(x.p);
+      const f = FACTS[x.p]; if (!f) { chk(false, c.id + ': no facts for the clue ' + x.p); continue; }
+      chk(tok(x.t).length === tok(x.p).length && tok(x.t).every((w, i) => !plainOK(w, tok(x.p)[i])), c.id + ': the nikud and the plain text differ: ' + x.p);
+      chk(f.yes.includes(c.opts[c.ans]), c.id + ': the clue is not surely true for the answer: ' + x.p);
+      x.out.forEach(i => chk(f.no.includes(c.opts[i]), c.id + ': "' + x.p + '" does not surely rule out ' + c.opts[i]));
+      f.no.forEach(a => left.delete(a));
+    }
+    chk(left.size === 1 && left.has(c.opts[c.ans]), c.id + ': after the 3 clues left: ' + [...left]);
+  }
+  flush('#5961 every clue surely rules out what it says, after the 3 clues only the answer is left');
+  for (const clue of unusedFacts) chk(false, 'unused facts for the clue ' + clue);
+  flush('#5961 every facts row is used by a case');
+  const spoken = R.speakList();
+  for (const c of Dt.cases) c.clues.forEach(x => chk(spoken.includes(x.t), x.p));
+  flush('#5961 every clue is in the list the audio is made from after a deploy');
   const c0 = Dt.cases[0];
   const it = Dt.item(Dt.cases.indexOf(c0));
   ok(it.pr.includes(c0.clues[0].t) && !it.pr.includes(c0.clues[1].t), '#3197 only the first clue shows at the start');

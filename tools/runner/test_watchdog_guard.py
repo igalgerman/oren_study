@@ -1,5 +1,5 @@
 """#229: watchdog flags/lock, remote.py reload, tests never touch the live .runs. Run: python3 tools/runner/test_watchdog_guard.py"""
-import os, re, subprocess, sys, tempfile, time
+import os, re, subprocess, sys, tempfile, threading, time
 from pathlib import Path
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 os.environ["OREN_TEST"] = "1"   # #325: start_pregen never launches a real pregen.js under tests
@@ -46,12 +46,25 @@ with tempfile.TemporaryDirectory() as d:
     p = wd("--once", runs=d); assert p.returncode == 1 and "already running" in (p.stdout + p.stderr), (p.returncode, p.stdout, p.stderr)
     assert "watchdog started" not in (d / "watchdog.log").read_text(encoding="utf-8") if (d / "watchdog.log").exists() else True
 
+# #5650: the Clock's fake sleep is only for the thread that made it; any other thread really sleeps
+from loopclock import Clock   # #2080: the loop's own clock (never the global time.sleep)
+faked, slept = [], []
+c = Clock(faked.append)
+def other():
+    t0 = time.monotonic(); c.sleep(0.05); slept.append(time.monotonic() - t0)
+t = threading.Thread(target=other); t.start(); t.join()
+assert faked == [] and slept and slept[0] >= 0.04, ("#5650 another thread must really sleep", faked, slept)
+c.sleep(7); assert faked == [7], ("#5650 the creating thread gets the fake", faked)
+
 # 2. main() reloads a changed remote.py (and the other runner modules), before runner.py
 import importlib, watchdog as W
 import remote, owner_q
-from loopclock import Clock   # #2080: the loop's own clock (never the global time.sleep)
 calls, reloaded = [], []
-W.tick = lambda: calls.append("tick"); W.log = calls.append
+def tick():
+    calls.append("tick")
+    if calls.count("tick") == 1:   # #5650: another thread (like the pass-lock one) sleeps on the loop's clock before the loop's own first sleep
+        t = threading.Thread(target=lambda: W.time.sleep(0.01), daemon=True); t.start(); t.join()
+W.tick = tick; W.log = calls.append
 real_reload = importlib.reload
 def fake_reload(mod):
     reloaded.append(mod.__name__)

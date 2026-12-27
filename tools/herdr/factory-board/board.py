@@ -6,7 +6,7 @@ import calendar, json, os, re, sys, time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import no_lane as NL, blocker_hygiene as BH   # #5067: the picker's own rule for what can block; #5068: the one label rule (pure, no I/O)
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import no_lane as NL, blocker_hygiene as BH, prio_ladder as PL   # #5067: the picker's own rule for what can block; #5068: the one label rule (pure, no I/O)
 
 STALE_S = 600            # a source older than 10 min is unknown
 LOOP_STALE_S = 1200      # #2786: files the watchdog writes once per loop (a loop can take over 10 min): 20 min, and the board says how old the GitHub read is
@@ -21,12 +21,12 @@ RESTART_EVENTS = ("start", "resolve", "retry")
 FINISH_KEEP_S = 86400    # a finish record older than this no longer hides anything
 CLOSED_TRUST_S = 3600    # the cached closed list may hide work while the cache is this young (it is only read, never fetched here)
 
-def _src(runs, name, now, key="ts", max_age=STALE_S):
+def _src(runs, name, now, key="ts", max_age=STALE_S, d=None):
     """-> data when fresh, else None. Freshness = the file's own timestamp field `key` (epoch s); most usage.json / governor.json
-    files carry no epoch field, so then the file's modified time is used (that is intended)."""
+    files carry no epoch field, so then the file's modified time is used (that is intended). `d` = the file's data when the caller already read it (#5696)."""
     p = Path(runs) / name
     try:
-        d = json.loads(p.read_text(encoding="utf-8"))
+        if d is None: d = json.loads(p.read_text(encoding="utf-8"))
         if not isinstance(d, dict): return None
         at = d.get(key)
         if not isinstance(at, (int, float)): at = p.stat().st_mtime
@@ -127,7 +127,7 @@ def _queue(runs, gh, now, base=""):
     order = [n for n in q["order"] if isinstance(n, int)]
     by = {i.get("number"): i for i in (gh or {}).get("open") or []}
     tasks = [i for i in (gh or {}).get("open") or [] if NL.is_task(i)]      # #5344: every number counts tasks only
-    nxt = [{"n": n, "title": str(by.get(n, {}).get("title") or ""), "p": _plabel(by.get(n, {})), "url": _url(by.get(n, {}), base, "issues", n)} for n in order[:4]]
+    nxt = [{"n": n, "title": str(by.get(n, {}).get("title") or ""), "p": _plabel(by.get(n, {})), "rung": PL.RUNGS_HE[PL.rung_of(_names(by.get(n, {})), raised=1)], "url": _url(by.get(n, {}), base, "issues", n)} for n in order[:4]]
     held = None   # #2786: marked ready but not startable (a blocker or a hold): said apart, never mixed into `ready`
     if gh and gh.get("open_complete"):
         held = sum(1 for i in tasks if "ready-for-agent" in _names(i) and not _names(i) & ({"in-progress", "blocked"} | NL.NO_LANE) and i.get("number") not in order)
@@ -346,15 +346,16 @@ def _still_on(gh, windows, ow):
     said_done = {r.get("issue") for r in (ow or {}).get("panel_rows") or [] if isinstance(r, dict) and r.get("reported_done")}
     return {int(m[1]) for m in on if m} - said_done
 
-def _finished(runs, now, windows=None):
+def _finished(runs, now, windows, raw, events):
     """#2786: issue numbers whose work is over, from local files only. (a) closed in the cached GitHub list (cache younger than CLOSED_TRUST_S);
     (b) the runner's own `merged` / `ended` record in stats.jsonl with no later restart: not when a lock was taken after it, and not when a
-    GitHub read made AFTER it still shows an open PR for the issue. #5090: never an issue of _still_on (live owner-task terminal, open lane/<n>-* PR) unless it reported done."""
-    raw = _raw(runs, "gh_cache.json") or {}
+    GitHub read made AFTER it still shows an open PR for the issue. #5090: never an issue of _still_on (live owner-task terminal, open lane/<n>-* PR) unless it reported done.
+    raw = gh_cache.json however old, events = _events(): build() reads each file once (#5696)."""
+    raw = raw or {}
     ts = raw.get("ts") if isinstance(raw.get("ts"), (int, float)) else 0
     by_num = lambda k: {i.get("number") for i in raw.get(k) or [] if isinstance(i, dict)}
     out = by_num("closed") - by_num("open") if now - ts <= CLOSED_TRUST_S else set()
-    events = [e for e in _jsonl(Path(runs) / "stats.jsonl") if isinstance(e.get("ts"), (int, float)) and isinstance(e.get("issue"), int)
+    events = [e for e in events or [] if isinstance(e.get("issue"), int)
               and e.get("event") in FINISH_EVENTS + RESTART_EVENTS and now - e["ts"] <= FINISH_KEEP_S]
     done = {}
     for e in sorted(events, key=lambda e: e["ts"]):
@@ -434,21 +435,18 @@ def _runner_only(ev, gh_issues, floor):
             out.append(e["ts"]); known.append((e["issue"], e["ts"]))
     return out
 
-def _today(runs, gh_merged, now, gh_issues=(), floor=None):
+def _events(runs):
+    """The events of stats.jsonl that carry a time; None when the file is missing or unreadable. build() reads it ONCE (5 MB, #5696)."""
+    try: text = (Path(runs) / "stats.jsonl").read_text(encoding="utf-8")
+    except (OSError, ValueError): return None
+    return [e for e in _json_lines(text) if isinstance(e.get("ts"), (int, float))]
+
+def _today(ev, gh_merged, now, gh_issues=(), floor=None):
     """#1233: {merged, started, blocked, tests_failed}, each [today, yesterday] by ISRAEL calendar day. gh_merged = {PR key: merge time} of the gh cache
-    (None when it is stale); #2786: stats.jsonl `merged` events add the PRs that fell out of the cache's last-100 list. The rest from stats.jsonl (None
-    when the file is missing)."""
+    (None when it is stale); #2786: stats.jsonl `merged` events add the PRs that fell out of the cache's last-100 list. The rest from stats.jsonl
+    (`ev` = _events(); None when the file is missing)."""
     t0, y0 = _midnight(now), _midnight(now, 1)
     pair = lambda ts: [sum(1 for t in ts if t0 <= t <= now), sum(1 for t in ts if y0 <= t < t0)]
-    ev = None
-    try:
-        ev = []
-        for line in (Path(runs) / "stats.jsonl").read_text(encoding="utf-8").splitlines():
-            try:
-                e = json.loads(line)
-                if isinstance(e, dict) and isinstance(e.get("ts"), (int, float)): ev.append(e)
-            except ValueError: pass
-    except Exception: ev = None
     of = lambda name: None if ev is None else pair([e["ts"] for e in ev if e.get("event") == name])
     merged = None
     if gh_merged is not None:
@@ -537,7 +535,7 @@ def _split_check(gh, rows):
     """#2416: one source of truth for the split (the labels core / game). -> {mismatch, game_labelled, alarm} or None without a cache.
     mismatch = open issues with no game label whose title or body names a game path (the game folder): filed on the wrong side. alarm = the game row
     shows fewer issues than the open game-labelled ones (counted again here straight from the labels). The real wrong-side case is `mismatch`
-    (game text, no game label): any such issue raises the alarm."""
+    (game text, no game label): any such issue raises the alarm, except a rolling mixed list and a health regression (#2857)."""
     if not isinstance(gh, dict) or not isinstance(gh.get("open"), list): return None
     op = [i for i in gh["open"] if isinstance(i, dict) and NL.is_task(i)]
     lab = [i for i in op if _names(i) & GAME_LABELS]
@@ -646,8 +644,13 @@ def _providers(runs, now):
     An old reading is None = unknown (providers.shown, the console's rule too). None = the provider table cannot be read (the panel shows no provider rows)."""
     try:
         _il(); import providers as P
-        v = P.view(P.cfg(), runs, now)
-        return {"rows": v["rows"], "move": v["move"], "stuck": v["stuck"]}
+        c = P.cfg(); v = P.view(c, runs, now)
+        return {"rows": v["rows"], "move": v["move"], "stuck": v["stuck"], "roles": _roles(c)}
+    except Exception: return None
+
+def _roles(c):
+    """#6177: which tool runs each step of the factory (the owner's rows, tools/runner/role_switch.view); None = cannot be read: nothing is shown."""
+    try: import role_switch; return role_switch.view(c)
     except Exception: return None
 
 def _by(runs, n):
@@ -679,6 +682,10 @@ def _epoch(iso):
 
 BUSY_STATES = ("running", "draft", "review")      # #5272: a row in one of these words has a worker on it; the others (a PR waiting for checks, a merge, the owner...) only wait
 
+def _where(runs, n):
+    try: return (Path(runs) / str(n) / "where").read_text(encoding="utf-8").strip()
+    except OSError: return ""
+
 def _waits(runs, r, fixing):
     """#5272: True when the row only waits and uses no worker. A fix or review round (stage-<n>, live fix lock) is a worker again, whatever its PR says."""
     if r.get("own"): return r.get("state") != "running"
@@ -689,6 +696,8 @@ def _waits(runs, r, fixing):
     try:
         _il(); import remote
         if remote.waiting_core(n, Path(runs)): return True      # #277: waits for a core slot, nothing runs yet
+        if remote.waiting_core(n, Path(runs), "tester_wait"): return False      # #1396: its tester runs now
+        if _where(runs, n) == "remote" and remote.waiting_core(n, Path(runs), "post_pass"): return True      # #5260: a cloud run with its PR open holds no lane (#1219, #2329); its reviews and fixes write stage-<n> (a local review does not)
     except Exception: pass
     return r.get("state") not in BUSY_STATES
 
@@ -806,16 +815,18 @@ def _config_table():
         return localcfg.load_file(os.environ.get("OREN_CREDIT_CONFIG") or localcfg.CONFIG)
     except Exception: return {}
 
-def _jsonl(p):
+def _json_lines(text):
     out = []
-    try:
-        for line in Path(p).read_text(encoding="utf-8").splitlines():
-            try:
-                e = json.loads(line)
-                if isinstance(e, dict): out.append(e)
-            except ValueError: pass
-    except OSError: pass
+    for line in text.splitlines():
+        try:
+            e = json.loads(line)
+            if isinstance(e, dict): out.append(e)
+        except ValueError: pass
     return out
+
+def _jsonl(p):
+    try: return _json_lines(Path(p).read_text(encoding="utf-8"))
+    except OSError: return []
 
 def _credit_spend(runs):
     """(reviews done, [(epoch, usd)]) from the lane's ledger (#1460) and #1352's call log: local estimates only."""
@@ -945,7 +956,8 @@ TILE_KEYS = ("needs_you", "workers", "can_start", "done_today", "health", "week"
 PARTS = ("working", "can_start", "waits_for_you", "blocked", "parked")
 # #5344: the hold rules of ready_hold.split that have no line of their own in _work, in words
 HOLD_HE = {"factory": "תקרת עבודת התשתית", "run_cap": "תקרת הריצות או הטוקנים", "guard": "שומר ההתחלה סירב לה", "parked": "הגיעה לתקרת ההתחלות",
-           "same_file": "משימה רצה נוגעת באותו קובץ", "stacked": "ה-PR שלה נשען על PR שלא מוזג", "pr_wait": "ה-PR הפתוח שלה מחכה", "day": "מגבלת היום"}
+           "same_file": "משימה רצה נוגעת באותו קובץ", "stacked": "ה-PR שלה נשען על PR שלא מוזג", "pr_wait": "ה-PR הפתוח שלה מחכה", "day": "מגבלת היום",
+           "stopped": "נעצרה אחרי 3 ניסיונות שנכשלו, מחכה להחלטה"}
 ITEMS_MAX, REASONS_MAX = 10, 4
 
 def _lane_line(runs, now):
@@ -957,9 +969,9 @@ def _lane_line(runs, now):
     if r.get("unknown") or at is None or now - at > LANE_LINE_FRESH_S: return "stale", at
     return "ok", r
 
-def _last_at(runs, name, key="at"):
-    """The time a local source was last written, however old (for 'unknown since <time>'); None when there is no file."""
-    d = _raw(runs, name)
+def _last_at(runs, name, key="at", d=None):
+    """The time a local source was last written, however old (for 'unknown since <time>'); None when there is no file. `d` = its data when already read (#5696)."""
+    d = _raw(runs, name) if d is None else d
     at = (d or {}).get(key)
     if isinstance(at, (int, float)) and not isinstance(at, bool): return at
     try: return (Path(runs) / name).stat().st_mtime
@@ -982,11 +994,12 @@ def _batch_of(op):
                 if int(m) != i.get("number") and int(m) not in _blockers(i.get("body")): out[int(m)] = i["number"]
     return out
 
-def _held_cards(runs):
-    """#5056: the issues whose owner card exists and waits for the ONE daily round (owner_q.json pending, held_until_round, #4597)."""
+def _held_cards(runs, now):
+    """#5056: the issues whose owner card exists and waits for the ONE daily round (owner_q.json pending, held_until_round, #4597); #5953: only until its round hour, then a card still not posted is a gap again."""
+    import owner_auto
     try: pend = json.loads((Path(runs) / "owner_q.json").read_text(encoding="utf-8")).get("pending") or []
     except (OSError, ValueError, AttributeError): return set()
-    held = [p for p in pend if isinstance(p, dict) and p.get("held_until_round")]
+    held = [p for p in pend if isinstance(p, dict) and owner_auto.round_held(p, now)]
     return {_window_n(p.get("window")) for p in held} | {g for p in held for g in p.get("gates") or [] if isinstance(g, int)}
 
 GROUP_HE = (("מחכה לאצווה", "חלק מקבוצת משימות"), ("נדחתה בכוונה", "סומנו לאחר כך"), ("עוד לא מוכנה", "עוד לא מוינו"), ("מחכה שמשימת ליבה", "מעל מגבלת העבודה על הליבה"),
@@ -1025,7 +1038,8 @@ def _carded_holder(n, gh, cards, runs):
 
 def _real_holds(n, open_blk, gh, runs):
     """#5458: the open blockers that hide issue n's missing card: those the runner holds it on. Not one that waits for the owner's merge OK (runner.owner_waiting and
-    _unchained: a merge_ok_hold that is not the approver's, on a blocker itself stacked on nothing open), and not one n is stacked on (runner_stack.stack_holders)."""
+    _unchained: a merge_ok_hold that is not the approver's, on a blocker itself stacked on nothing open), and not one n is stacked on (runner_stack.stack_holders; also a
+    record the merge guard released, #5425: the runner's start cover asks the record alone)."""
     if not runs or not open_blk: return []
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import runner_stack
     open_ = {i.get("number") for i in gh.get("open") or [] if isinstance(i, dict) and not BH.never_blocks(i)}
@@ -1036,8 +1050,20 @@ def _real_holds(n, open_blk, gh, runs):
     def waits_owner(b):
         h = read(b, "merge_ok_hold")
         return bool(h.get("pr") and h.get("sha") and not h.get("model")) and not any(int(g) != b and int(g) in open_ for g in read(b, "stacked_on"))
-    stacked = runner_stack.stack_holders(n, gh.get("prs"), open_, Path(runs))
+    stacked = runner_stack.stack_holders(n, gh.get("prs"), open_, Path(runs), released=False)
     return [b for b in open_blk if b not in stacked and not waits_owner(b)]
+
+def _auto_wait_why(body, carded, waits_on, by):
+    """#5830: (part, why) of the runner's wait line in the body (auto_wait.py), None = no line of a kind said here (an open 'Blocked by' is named by its own rule)."""
+    body = body or ""
+    if m := re.search(r"(?m)^Waits for #(\d+): same file (\S+) \(auto\)", body):
+        b = int(m[1])
+        return "blocked", (waits_on([b]) if b in by else f"מחכה ל-#{b}") + f" (אותו קובץ: {m[2]})"
+    if "Waits for a core slot (auto)" in body: return "blocked", "מחכה שמשימת ליבה אחרת תסתיים"
+    if "Waits for room under a run cap (auto)" in body: return "blocked", "מחכה למקום במכסת ההרצות"
+    if "Waits for: the merge OK of its open PR (auto)" in body: return ("waits_for_you", "ה-PR שלה מחכה לאישור מיזוג שלך") if carded else ("blocked", "ה-PR שלה מחכה לאישור מיזוג")
+    if "Waits for: its open PR (auto)" in body: return "blocked", "ה-PR שלה מחכה"
+    return None
 
 def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=None):
     """#3397: the ONE work breakdown. Every open issue is in exactly one of five parts, so they sum to the open count:
@@ -1054,11 +1080,13 @@ def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=No
     by = {i["number"]: i for i in gh["open"] if isinstance(i, dict) and isinstance(i.get("number"), int)}; batch = _batch_of(op); held = held or {}; rv = BH.review(op)
     parts = {k: [] for k in PARTS}; no_card = []
     title = lambda n: str(by[n].get("title") or "")[:70]
+    idle = {r["n"] for r in running or [] if isinstance(r, dict) and r.get("waits")}; at_work = lambda n: "מחכה, בלי עובד" if n in idle else "סוכן עובד עליה"      # #5260: a row that only waits has no agent on it (#5272)
     waits_on = lambda bs: "מחכה ל-" + " ול-".join(f"#{b} {title(b)}" for b in bs[:2])
     for i in sorted(op, key=lambda i: i["number"]):
         n, L = i["number"], _names(i)
         open_blk = [b for b in _blockers(i.get("body")) if b in by and b != n and not BH.never_blocks(by[b])]
-        if n in working: k, why = "working", "סוכן עובד עליה"
+        rung = PL.rung_of(L, raised=1 if ready is not None and n in ready else None)      # #5720
+        if n in working: k, why = "working", at_work(n)
         elif "ready-for-human" in L and (cards is None or n in cards): k, why = "waits_for_you", "מחכה להחלטה שלך"
         elif "ready-for-human" in L: k, why = "parked", "מסומנת כמחכה לך, אבל אין שאלה פתוחה"; no_card.append(n)   # #3727
         elif n in set(held.get("owner") or []) and (cards is None or n in cards): k, why = "waits_for_you", "ה-PR שלה מחכה לאישור מיזוג שלך"
@@ -1067,7 +1095,9 @@ def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=No
         elif n in set(held.get("owner") or []): k, why = "parked", "מחכה לאישור שלך, אבל אין עדיין כרטיס (ה-PR בביקורת או שעוד אין PR)"; no_card.append(n)   # #3727
         elif n in set(held.get("approver") or []): k, why = "blocked", "הבודק (Opus) בודק את ה-PR, אין כרטיס עד שיחליט"      # #4408: no owner card by design, never a no-card alarm
         elif n in set(held.get("refused") or []): k, why = "parked", "ענית ״לא עכשיו״ על המיזוג, אין מה לשאול"      # #4408
+        elif rung == 5 and not L & {"in-progress", "blocked", "later"}: k, why = "parked", "נחמד שיהיה: אף עובד לא מתחיל אותה"
         elif ready is not None and n in ready or (ready is None and "ready-for-agent" in L and not L & ({"in-progress", "blocked"} | NL.NO_LANE)): k, why = "can_start", "מוכנה, מחכה לנתיב פנוי"   # the lane line's ready rule first: a ready batch member still counts as can start (the one number)
+        elif BH.AUTO in L and (w := _auto_wait_why(i.get("body"), cards is None or n in cards, waits_on, by)): k, why = w      # #5830: the wait line names what it waits for
         elif n in batch and not L & {"in-progress"}: k, why = "blocked", f"מחכה לאצווה #{batch[n]}, שהיא חלק ממנה"
         elif open_blk or "blocked" in L:
             k = "blocked"
@@ -1078,11 +1108,11 @@ def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=No
         elif "ready-for-agent" in L: k, why = "parked", "מוכנה, אבל כלל מעכב אותה: " + next((HOLD_HE[r] for r, v in held.items() if r in HOLD_HE and n in (v or [])), "לא ידוע איזה")
         elif "in-progress" in L: k, why = "blocked", "הריצה שלה נגמרה, מחכה למיזוג"
         else: k, why = "parked", "עוד לא מוכנה (צריכה מיון או מידע)"
-        parts[k].append({"n": n, "title": title(n), "why": why, "p": _plabel(i), "project": _side(proj, L)})   # #3734 the project of the task (the same rule as the running rows)
+        parts[k].append({"n": n, "title": title(n), "why": why, "p": _plabel(i), "rung": PL.RUNGS_HE[rung], "project": _side(proj, L)})   # #3734 the project of the task (the same rule as the running rows)
     names = _project_names(proj)
     out, part_of = {}, {x["n"]: k for k, items in parts.items() for x in items}
     extra = [r for r in running or [] if isinstance(r, dict) and isinstance(r.get("n"), int) and r["n"] in working and r["n"] not in by]
-    parts["working"] += [{"n": r["n"], "title": str(r.get("title") or "")[:70], "why": "סוכן עובד עליה", "p": None, "project": r.get("project")} for r in sorted(extra, key=lambda r: r["n"])]
+    parts["working"] += [{"n": r["n"], "title": str(r.get("title") or "")[:70], "why": at_work(r["n"]), "p": None, "project": r.get("project")} for r in sorted(extra, key=lambda r: r["n"])]
     for k, items in parts.items():
         cnt = {}
         for x in items: cnt[x["why"]] = cnt.get(x["why"], 0) + 1
@@ -1114,7 +1144,7 @@ def _why_no_worker(runs, now, plan, counts, work):
     p = _pass(runs)
     if p and now - p["at"] <= LOOP_STALE_S and p["idle_cause"]: return f"אין עוד: {_idle_he(p['idle_cause'])}."
     if w is not None and a is not None and cs:
-        since = f": מאז {_when(p['at'], now)}" if p else ""
+        since = f" (נכון ל־{_when(p['at'], now)})" if p else ""      # #5260: the time of the last runner pass, not since when a worker is missing
         return f"אין עוד: הנתיבים פנויים והריצה לא התחילה עבודה{since}."
     if p and p["idle_cause"]: return f"אין עוד: {_idle_he(p['idle_cause'])} (נכון ל־{_when(p['at'], now)})."
     return "למה אין עוד: הסיבה עדיין לא ידועה."
@@ -1384,7 +1414,8 @@ def _hebrew_titles(gh):
 
 def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles=None, prev_done=None, todos=None):
     now = time.time() if now is None else now
-    gh = _hebrew_titles(_src(runs, "gh_cache.json", now, max_age=LOOP_STALE_S))
+    gh_raw, events = _raw(runs, "gh_cache.json"), _events(runs)      # #5696: the two big files, read once per build; gh = the cache while it is fresh, gh_raw = however old
+    gh = None if gh_raw is None else _hebrew_titles(_src(runs, "gh_cache.json", now, max_age=LOOP_STALE_S, d=gh_raw))
     reg = _registry(); base = _base_url(reg)
     prs = merged = gh_merged = open_prs = issues_closed = None
     if gh is not None:
@@ -1401,7 +1432,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
         open_prs = total(gh, len(prs)) + total(game, sum(1 for p in game.get("prs") or [] if str(p.get("state", "")).upper() == "OPEN"))
         # #2786: "no merge for N min" is judged only on time we have data for: up to the GitHub read, or since a newer merge the runner recorded
         read = gh["ts"] if isinstance(gh.get("ts"), (int, float)) else now
-        local = max((e["ts"] for e in _jsonl(Path(runs) / "stats.jsonl") if e.get("event") == "merged" and isinstance(e.get("ts"), (int, float)) and e["ts"] <= now), default=None)
+        local = max((e["ts"] for e in events or [] if e.get("event") == "merged" and e["ts"] <= now), default=None)
         ages = [a for a in (read - ts[-1] if ts else None, None if local is None else now - local) if a is not None]
         merged = {"last_age_s": max(0, int(min(ages))) if ages else None,
                   "last24": sum(1 for t in ts if now - 86400 <= t <= now), "prev24": _prev(ts, now)}
@@ -1430,7 +1461,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     lanes = _lanes(runs, now, alive, windows)
     work = _working(gh)    # #2645: every working lane (local and cloud) is in the ONE list; the header, Running now and Agents all read it
     if work: lanes = {"issues": sorted(set((lanes or {}).get("issues") or []) | set(work))}
-    done = _finished(runs, now, windows)    # #2786: a held lock or an old label never keeps finished work on the board
+    done = _finished(runs, now, windows, gh_raw, events)    # #2786: a held lock or an old label never keeps finished work on the board
     if lanes is not None: lanes = {"issues": [n for n in lanes["issues"] if n not in done]}
     counted = set()
     ll_mode, ll = _lane_line(runs, now)    # #3397: the lane line's own count wins: the working lanes are the ones it counted (the 10 Dec board said 2 where the lane line said 0)
@@ -1439,7 +1470,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
         held = {n for n in _locked(runs, alive) | _windowed(windows) if n not in done}
         counted = {n for n in ll.get("labels") or [] if isinstance(n, int) and not isinstance(n, bool)}
         lanes = {"issues": sorted(counted | held)}
-    gh_at = (_raw(runs, "gh_cache.json") or {}).get("ts")
+    gh_at = (gh_raw or {}).get("ts")
     gh_at = int(gh_at) if isinstance(gh_at, (int, float)) else None
     running = _running(lanes, gh, base, (gh or {}).get("prs"), reg)
     ow = _src(runs, "owner_task.json", now, "at", LOOP_STALE_S)    # #2654: the owner workers (owner_task.py); ONE warning when the week projection goes over the line
@@ -1472,12 +1503,12 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
               "extra": None if working_n is None or running is None else sum(not r["waits"] for r in running) - working_n}   # #5068, #5272: busy rows outside the lane count (owner workers, hand-started runs): working + extra = the rows that use a worker
     cards = None if ny is None else {_window_n(i["q"].get("window")) for i in ny + not_yet if i["kind"] != "todo"} | {g for i in ny + not_yet if i["kind"] != "todo" for g in i["q"].get("gates") or [] if isinstance(g, int)} | {i["issue"] for i in ny + not_yet if i["kind"] == "todo" and isinstance(i.get("issue"), int)}   # #3933: a card also covers every issue it gates    # #3727: the issues that have an open question or merge card (the console's list); #4408: an open to-do step of the issue is its card too
     wk, part_of = _work(gh, set((lanes or {}).get("issues") or []) | {r["n"] for r in own}, ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, reg, cards, running, runs)
-    if wk: wk["no_card"] = [n for n in wk.get("no_card") or [] if n not in _approver_retrying(runs) | _held_cards(runs)]     # #4672: an issue whose approver step is mid-retry is no WAITS-NO-CARD gap; #5056: nor one whose card waits for the daily round
+    if wk: wk["no_card"] = [n for n in wk.get("no_card") or [] if n not in _approver_retrying(runs) | _held_cards(runs, now)]     # #4672: an issue whose approver step is mid-retry is no WAITS-NO-CARD gap; #5056: nor one whose card waits for the daily round
     if wk: wk["tree"] = _tree(runs, now)      # #5068 h: the work line also says how many tasks stand in the tree and how many are outside it
     yours = part_of if wk is None else yours_now(wk, part_of, asked_issues(ny, base))
     est_note = " (ספירה לפי הנתיבים והמנעולים: שורת הנתיבים לא התעדכנה)" if working_est else ""
     areas, area_done = _areas(runs, gh, yours, now, prev_done)
-    today = _today(runs, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh))
+    today = _today(events, gh_merged, now, [(_issue_of(p), _epoch(p.get("mergedAt"))) for p in (gh or {}).get("prs") or [] if p.get("mergedAt")], _list_floor(gh))
     deploys = _deploys(gh)    # #3725: from the GitHub cache the watchdog already reads
     dep = max(deploys, key=lambda e: e["ts"], default=None)
     dep_ok = max((e for e in deploys if e["ok"]), key=lambda e: e["ts"], default=None)
@@ -1485,7 +1516,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     health = _health(runs, now, {"why_no": why_no, "part_of": part_of, "dep": dep, "dep_ok": dep_ok, "counts": counts, "work": wk, "plan": plan, "gh": gh, "ci": ci, "ci_state": None if ci is None else _ci_state(ci), "usage": u, "reg": reg}, prev_health)
     tiles = _tiles(runs, now, {"why_no": why_no, "est_note": est_note, "part_of": part_of, "dep": dep, "insp": insp, "waiting": waiting, "counts": counts, "work": wk, "plan": plan, "at_working": at_working, "at_gov": at_gov, "at_ready": at_ready,
                                "at_ready_last": at_ready if at_ready is not None else _last_at(runs, "queue.json") or _last_at(runs, "working.json"),
-                               "today": today, "merged": merged, "gh": gh, "gh_at": gh_at, "gh_last": _last_at(runs, "gh_cache.json", "ts"),
+                               "today": today, "merged": merged, "gh": gh, "gh_at": gh_at, "gh_last": _last_at(runs, "gh_cache.json", "ts", gh_raw),
                                "health": health, "health_at": int(now), "usage": u, "at_usage": int(ra) if ra is not None else _last_at(runs, "usage.json")})
     tiles = carry_last(tiles, prev_tiles)   # #3602: the last known value of a tile that is unknown now
     for r in running or []:
@@ -1493,7 +1524,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
         if by_rec: r["by"] = by_rec      # #5061: the row says who runs it, when its record says so
     for r in running or []: r["since"] = _lock_since(runs, r["n"])   # #3404: the panel row says how long a task has run (the PC lock's start; a cloud lane has none = None)
     by_issue = _by_number(gh)   # #2867: an owner worker row sits under its issue's project (same rule as the running rows)
-    owner_workers = None if ow is None else {"rows": [{**r, "title": str(r.get("title") or (by_issue.get(r.get("issue")) or {}).get("title") or ""), "project": _side(reg, _names(by_issue.get(r.get("issue"))))} for r in ow.get("panel_rows") or [] if isinstance(r, dict)], "warn": str(ow.get("warn") or ""),
+    owner_workers = None if ow is None else {"rows": [{**r, "title": str(r.get("title") or (by_issue.get(r.get("issue")) or {}).get("title") or ""), "project": _side(reg, _names(by_issue.get(r.get("issue")))), **({"still_on": True} if r.get("issue") in still else {})} for r in ow.get("panel_rows") or [] if isinstance(r, dict)], "warn": str(ow.get("warn") or ""),
                                              "usage_line": str(ow.get("usage_line") or "")}
     out = {"areas": areas, "area_done": area_done, "owner_workers": owner_workers, "at": int(now), "at_local": _hhmm(now), "repo_url": base,
             "lanes": lanes, "running": running, "plan": plan, "done": sorted(done), "leave_min": LEAVE_S // 60,
@@ -1592,8 +1623,8 @@ def write(runs, out, now=None, alive=None, notify=None, windows=None, alarm=None
         import board_topics as BT
         BT.watch(runs, BT.load_config(), now, min_age_s=BT.WATCH_EVERY_S)
     except Exception: pass
-    try: old = json.loads(out.read_text(encoding="utf-8")); prev, prev_t = old.get("health"), old.get("tiles")
-    except Exception: prev, prev_t = None, None
+    try: old = json.loads(out.read_text(encoding="utf-8")); prev, prev_t, prev_server = old.get("health"), old.get("tiles"), old.get("server")
+    except Exception: prev, prev_t, prev_server = None, None, None
     if isinstance(prev, list) and (time.time() if now is None else now) - (_num_of(old.get("at")) or 0) > LOOP_STALE_S:
         prev = [r for r in prev if not (isinstance(r, dict) and r.get("key") == "this_pc")]   # #3954: nobody looked meanwhile, so "running without a break since" starts again
     df = out.parent / DONE_FILE
@@ -1604,6 +1635,11 @@ def write(runs, out, now=None, alive=None, notify=None, windows=None, alarm=None
     if done is not None:
         try: dtmp = df.with_suffix(".tmp"); dtmp.write_text(json.dumps(done), encoding="utf-8"); os.replace(dtmp, df)
         except OSError: pass
+    try:   # #5665: the SERVER section (only a server writes it; its failure never stops the board)
+        import server_status as SS
+        if SS.enabled(runs): b["server"] = SS.snapshot(runs, b.get("at"), windows, prev_server, (b.get("owner_workers") or {}).get("rows"))
+    except Exception as e:
+        if view_log is not None: view_log(f"panel server section failed: {e!r}")
     body = json.dumps(_strip(runs, _nocard_gap(out, _name_gap(out, b))), ensure_ascii=False)
     tmp.write_text(body, encoding="utf-8"); os.replace(tmp, out)
     try:   # #3398: the view reads the mirror in its own folder (a file watch on a folder that holds only this file)

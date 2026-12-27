@@ -38,6 +38,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   // --- a day path: math done, now "first letter" ---
   await p.evaluate(() => { const T = window.TAL, d = T.dailyEnsure(); d.t = ['math', 'read-first', 'read-wp', 'eng-word']; d.done = [1, 0, 0, 0]; d.ch = 'readg'; window.OREN.persist(); });
   const said = async (f, ms = 700) => { await p.evaluate(() => { speechSynthesis.log = []; window.__fast = false; }); await f(); await sleep(ms);
+    if (await p.evaluate(() => speechSynthesis.log.some(x => /^[A-Za-z ]+$/.test(x)))) await sleep(900);   // #6138 a line with an English word is several utterances, one after the other
     return p.evaluate(() => { window.__fast = true; return speechSynthesis.log.slice(); }); };
   const V = t => p.evaluate(t => (window.__fullSpell ? window.__fullSpell(t) : t).replace(/[\u0591-\u05C7]/g, ''), t);   // how a line sounds in the voice log
   const has = async (s, t) => { const v = await V(t); return s.some(x => x.replace(/[\u0591-\u05C7]/g, '').includes(v)); };
@@ -390,7 +391,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     sparts.filter(t => !spec.voice.includes(t)).slice(0, 4).join(' | '));
   hm = await p.evaluate(() => { const M = window.STORYMIX, O = window.OREN, T = window.TAL, E = window.ENGLISH2; O.save.alog = {}; O.save.mixw = { [M.WORDS()[0]]: E.day() - 1 };
     O.save.mix = { c: 1, s: 2 }; O.save.daily = null; const d = T.dailyEnsure(); d.t = []; d.done = []; d.ch = 0; O.persist(); window.__fast = false; speechSynthesis.log = []; O.showMap();
-    return new Promise(r => setTimeout(() => { window.__fast = true; r({ bub: (document.querySelector('#sHome .hbub2') || { textContent: '' }).textContent, said: speechSynthesis.log.slice(), want: M.dayStart() }); }, 900)); });
+    return new Promise(r => setTimeout(() => { window.__fast = true; r({ bub: (document.querySelector('#sHome .hbub2') || { textContent: '' }).textContent, said: speechSynthesis.log.slice(), want: M.dayStart() }); }, 1900)); });   // #6138 the English word in the line makes it several utterances
   ok('#407 home at the start of the day: the friend shows and says the specific line (one bubble)', /לָמַדְנוּ בְּאַנְגְּלִית/.test(hm.bub) && await voiced(hm.said, hm.want.split(SEP)[0]) && await voiced(hm.said, hm.want.split(SEP).slice(-1)[0]), JSON.stringify(hm).slice(0, 400));
   await L.shot(p, { path: L.SHOTDIR + '/memory-specific-' + L.variant + '.png' });
   await p.evaluate(() => { window.OREN.save.mixw = {}; window.OREN.save.alog = {}; });
@@ -415,6 +416,14 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   const gbad = (gt.lines || []).filter(t => t.replace(/[^א-ת֑-ׇ ]/g, '').split(' ').some(w => w.length > 1 && !NIK.test(w)) || t.length > 70);
   ok('#414 goal lines: short, kid text with nikud on every word', gt.lines && gt.lines.length >= 100 && !gbad.length, gbad.join(' | '));
   ok('#414 every goal line is in the friend\'s pregen list', gt.lines && gt.lines.every(t => gt.fl.includes(t)));
+  // --- #6144 no key twice in the goals table (read from the source text: the loaded object has already dropped the first one) ---
+  const gsrc = require('fs').readFileSync(L.ROOT + '/goals.js', 'utf8'), gtab = gsrc.slice(gsrc.indexOf('const G={T:{'), gsrc.indexOf('G.key=')).replace(/\/\*[\s\S]*?\*\//g, '');
+  const gkeys = [...gtab.matchAll(/'([^']+)'\s*:/g)].map(m => m[1]), gdup = [...new Set(gkeys.filter((k, i) => gkeys.indexOf(k) !== i))];
+  const gload = await p.evaluate(() => Object.keys(window.GOALS.T));
+  ok('#6144 no key appears twice in the goals table (goals.js)', gload.every(k => gkeys.includes(k)) && gkeys.every(k => gload.includes(k)) && !gdup.length, 'repeated: ' + gdup.join(', '));
+  const hub = await p.evaluate(() => window.GOALS.line('games-hub'));
+  ok('#6144 thinking games hub: the goal says "to play", and it is in the pregen list', hub === 'הַיּוֹם נִלְמַד לִבְחֹר מִשְׂחָק חֲשִׁיבָה וּלְשַׂחֵק בּוֹ.' && gt.lines.includes(hub) && gt.fl.includes(hub), hub);
+  ok('#6144 no goal line ends with the old wrong sentence', !gt.lines.some(t => t.endsWith('לִשְׂחֹק בּוֹ.')), gt.lines.filter(t => t.endsWith('לִשְׂחֹק בּוֹ.')).join(' | '));
   // free play: an activity opens -> its goal is said before the instruction, once a day
   const goalRun = async id => { let o; const s = await said(async () => { o = await p.evaluate(id => { const O = window.OREN, T = window.TAL; O.showMap(); T.ACT[id].run(O.showMap); return { line: window.GOALS.line(id) }; }, id); }, 900);
     o.bub = await p.evaluate(() => [...document.querySelectorAll('.frb, #bText')].map(e => e.textContent).join(' ')); o.s = s; return o; };
@@ -429,7 +438,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   await p.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.gls = null; O.showMap(); const d = T.dailyEnsure(); d.t = ['math', 'read-wp', 'read-pw']; d.done = [1, 0, 0]; O.persist(); });
   s = await said(() => p.evaluate(() => window.TAL_step(1)), 900);
   const gp = await p.evaluate(() => window.GOALS.line('read-wp'));
-  ok('#414 path mission: the goal is said at its start, after the story line', (await voiced(s, gp) || s.some(x => x.replace(/[\u0591-\u05C7]/g, '').includes(gp.replace(/[\u0591-\u05C7]/g, '')))) && s.some(x => /^(נקח אתנו[^⁣]+⁣)?([^⁣]+ ⁣)+היום נלמד/.test(x.replace(/[\u0591-\u05C7]/g, ''))), JSON.stringify({ gp, s }));
+  ok('#414 path mission: the goal is said at its start, after the story line', (await voiced(s, gp) || s.some(x => x.replace(/[\u0591-\u05C7]/g, '').includes(gp.replace(/[\u0591-\u05C7]/g, '')))) && /[^⁣]⁣ ?היום נלמד/.test(s.join('\u2063').replace(/[\u0591-\u05C7]/g, ''))   /* #6138 one entry, or one per part when the story line has an English word */, JSON.stringify({ gp, s }));
   // finished -> the goal goes into the day log line (parent text, no nikud); left in the middle -> not learned
   const grec = await p.evaluate(() => { const O = window.OREN, T = window.TAL, G = window.GOALS; O.emit('tlDone', 'read-wp', 2);
     T.ACT['sci-mag'].run(O.showMap); O.showMap();
@@ -786,6 +795,83 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
       if (!lead || !(lead.includes(sc.open) || lead.includes(M.neutral)) || (!fit && lead.includes(sc.open))) bad.push(id + '@' + sc.c + '.' + sc.s); }
     O.save.mix = { c: 1, s: 1 }; return { n, bad: bad.slice(0, 8) }; });
   ok('#2352 story intro matches the mission that plays on every screen (' + si2352.n + ' mission x scene pairs)', si2352.n > 20 /* the walk is capped for time */ && !si2352.bad.length, JSON.stringify(si2352));
+  // --- #6118 help steps 1 and 2 with the friend shown: every generic line he says is in his own voice list ---
+  const hv6118 = await p.evaluate(() => { const O4 = window.__oren4, H = window.HELP, F = window.FRIEND, said = [], orig = F.hint; O4.playLevel(O4.ALLLV.find(l => l.id === 'add-2-0')); H.stop();
+    const host = document.querySelector('#sPlay .left'), row = document.createElement('div'); row.innerHTML = '<button>1</button><button>2</button><button>3</button>'; let refused = 0;
+    F.hint = (h, sp) => { const r = orig(h, sp); if (r) said.push(sp); else refused++; return r; };
+    try { for (const topic of ['math', 'read', 'know']) for (const auto of [0, 1]) { const b = H.button(host, { topic }); if (auto) b.offer(); else b.tap(); b.tap(); }
+      const m = H.mc(host, { row, ans: 0, topic: 'know' }); m.tap(); m.tap(); m.el.remove(); } finally { F.hint = orig; }
+    const v = F.voiceList(); return { n: new Set(said).size, refused, elim: said.some(x => x.includes(H.BT.elim)), miss: [...new Set(said)].filter(x => !v.includes(x)) }; });
+  ok('#6118 every generic help line of steps 1 and 2 (math, read, know; tapped and offered; one answer removed) is in the friend\'s voice list', hv6118.n === 10 && !hv6118.refused && hv6118.elim && !hv6118.miss.length, JSON.stringify(hv6118));
+  // #6250 tap the help button on the activity itself and capture speech accepted by the friend.
+  const activityHelp = await p.evaluate(async () => {
+    const F = window.FRIEND, T = window.TAL, original = F.hint;
+    const listed = new Set(F.voiceList()), failures = [];
+    let said = [];
+    F.hint = (html, line, ms) => {
+      const accepted = original(html, line, ms);
+      if (accepted) said.push(line);
+      return accepted;
+    };
+    const tapHelp = label => {
+      const help = document.querySelector('#sTal .helpbtn');
+      if (!help) {
+        failures.push(label + ': no help button');
+        return;
+      }
+      said = [];
+      help.click();
+      help.click();
+      if (said.length !== 2) failures.push(label + ': friend said ' + said.length + ' of 2 lines');
+      for (const line of said) {
+        if (!listed.has(line)) failures.push(label + ': ' + line);
+      }
+    };
+    try {
+      for (const id of ['sci-phys', 'sci-bio', 'sci-chem', 'shop-coins', 'bridge-measure', 'pizza-share',
+        'place-blocks', 'array-share', 'fraction-forms', 'chess-board']) {
+        document.querySelector('#ov').hidden = true;
+        T.ACT[id].run(() => {});
+        if (id !== 'chess-board') {
+          tapHelp(id);
+          continue;
+        }
+        for (let task = 0; task < 6; task++) {
+          tapHelp(id + ' task ' + (task + 1));
+          if (task === 5) break;
+          window.CHESS.cur.solve();
+          for (let tries = 0; tries < 100 && window.__quiz.i === task; tries++) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+          }
+          if (window.__quiz.i !== task + 1) {
+            failures.push(id + ': could not reach task ' + (task + 2));
+            break;
+          }
+        }
+      }
+    } finally { F.hint = original; }
+    return failures;
+  });
+  ok('#6250 both activity help lines are in the friend\'s voice list', !activityHelp.length, activityHelp.join(' | '));
+  // --- #6206 the 'did you like it?' strip on home never sits on a button: the usual home, a home taller than the window (a long friend line), home with the doors (no daily path); scrolled up and down ---
+  { const c6 = await b.newContext(L.VIEWPORT); await L.fixedClock(c6);
+    await c6.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; window.__moments = false; });
+    const p6 = await c6.newPage(); p6.on('pageerror', e => errs.push(e.message)); await p6.goto(L.URL); await L.noCoach(p6);
+    for (const st of ['usual', 'tall', 'doors']) {
+      const r = await p6.evaluate(async st => { const O = window.OREN, T = window.TAL, DL = window.DAYLOG, w = ms => new Promise(r => setTimeout(r, ms));
+        O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; T.S().set.noDaily = st === 'doors' ? 1 : 0; O.save.lk = null;
+        if (DL.cur()) DL.end('b'); DL.begin(T.dailyPool()[0]); DL.cur().n = 2; O.showMap();
+        if (st === 'tall') { const t = document.querySelector('#sHome .hbub2'); t.textContent = (t.textContent + ' ').repeat(6); }
+        await w(500); const el = document.querySelector('.lkq'), sc = document.querySelector('.screens'); if (!el) return { strip: false };
+        const hits = () => { const k = el.getBoundingClientRect(); return [...document.querySelectorAll('button,[role=button]')].filter(x => x.offsetParent !== null && !el.contains(x))
+          .filter(x => { const q = x.getBoundingClientRect(); return q.width && q.left < k.right && q.right > k.left && q.top < k.bottom && q.bottom > k.top; }).map(x => x.className); };
+        const again = !!document.querySelector('#sHome .againbtn'), out = { strip: true, again, top: hits() }; sc.scrollTop = 1e5; await w(50); out.end = hits();
+        const reach = [...el.querySelectorAll('button')].every(x => { const q = x.getBoundingClientRect(); return x.contains(document.elementFromPoint(q.left + q.width / 2, q.top + q.height / 2)); });
+        sc.scrollTop = 0; const k = el.getBoundingClientRect(); return Object.assign(out, { reach, seen: k.top >= 0 && k.bottom <= sc.getBoundingClientRect().bottom /* the ground is drawn over what is below */ && k.left >= 0 && k.right <= innerWidth }); }, st);
+      if (st === 'usual') await L.shot(p6, { path: L.SHOTDIR + '/like-home-' + L.variant + '.png' });
+      ok('#6206 the like strip covers no button on home (' + st + ')', r.strip && r.again && !r.top.length && !r.end.length, JSON.stringify(r));
+      ok('#6206 both strip buttons can be tapped on home (' + st + ')', r.reach && (st !== 'usual' || r.seen), JSON.stringify(r)); }
+    await c6.close(); }
   ok('#572 no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('friend', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.message); console.log('RESULT friend 0 1'); process.exitCode = 1; });

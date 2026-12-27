@@ -38,6 +38,10 @@ def approve(p): return "VERDICT: APPROVE wording only"
 def deny(p): return "VERDICT: DENY changes meaning"
 yes_ok = lambda dh: dh == h
 none_yes = lambda dh: False
+# #5487: with the owner's self-managed rules on, the independent approval is enough; the owner-only refusals stay
+r = W.decide(OK, approver=approve, owner_yes=none_yes, home=HOME, managed=True); assert r["status"] == "allowed", r
+r = W.decide(OK, approver=deny, owner_yes=none_yes, home=HOME, managed=True); assert r["status"] == "refused", r
+r = W.decide(REFUSED["approval"], approver=approve, owner_yes=none_yes, home=HOME, managed=True); assert r["status"] == "refused" and "owner-only" in r["why"], r
 # missing approval -> refused
 r = W.decide(OK, approver=deny, owner_yes=yes_ok, home=HOME); assert r["status"] == "refused" and "approv" in r["why"], r
 r = W.decide(OK, approver=lambda p: "maybe", owner_yes=yes_ok, home=HOME); assert r["status"] == "refused", r

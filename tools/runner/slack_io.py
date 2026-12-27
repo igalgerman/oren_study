@@ -96,7 +96,7 @@ class WS:
 def bridge_p0_open():
     """#1971 True when an open P0 issue names the Slack bridge (gh; any failure = False, the alarm stays as it was)."""
     try:
-        r = subprocess.run(["gh", "issue", "list", "-R", __import__("projects").repo_for("infra", __import__("projects").load()), "--state", "open", "--label", "P0", "--limit", "100", "--json", "title,body"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, creationflags=__import__("runner").no_window())   # #1861: no console window
+        with __import__("ghcache").waiting("gh issue list"): r = subprocess.run(["gh", "issue", "list", "-R", __import__("projects").repo_for("infra", __import__("projects").load()), "--state", "open", "--label", "P0", "--limit", "100", "--json", "title,body"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, creationflags=__import__("runner").no_window())   # #1861: no console window
         return r.returncode == 0 and any(re.search(r"slack.?bridge", (i.get("title") or "") + " " + (i.get("body") or ""), re.I) for i in json.loads(r.stdout))
     except Exception: return False
 
@@ -105,7 +105,7 @@ def api(method, token, **params):
     form = {k: ("true" if v is True else "false" if v is False else str(v)) for k, v in params.items()}      # form-encoded: read methods ignore a JSON body
     req = urllib.request.Request("https://slack.com/api/" + method, data=urllib.parse.urlencode(form).encode(), headers={"Authorization": "Bearer " + token})
     try:
-        with urllib.request.urlopen(req, timeout=30) as r: d = json.loads(r.read().decode("utf-8"))
+        with __import__("ghcache").waiting("http slack " + method), urllib.request.urlopen(req, timeout=30) as r: d = json.loads(r.read().decode("utf-8"))
     except Exception as e: raise RuntimeError(f"slack {method}: {type(e).__name__}") from None    # never include the URL or headers
     if not d.get("ok"): raise RuntimeError(f"slack {method}: {d.get('error', 'error')}")
     return d

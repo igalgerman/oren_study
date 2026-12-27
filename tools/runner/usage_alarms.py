@@ -2,7 +2,8 @@
 Rules (pure, evaluate()): LANES-SHORT (#5529), UNDERUSE, STOPPED, IDLE, BEHIND, OVERUSE, STALE, PLAN CHANGED (info only). Inputs: the governor dict
 (.runs/governor.json: week_pct, week_reset, need, n_hi, lanes, b, b0, mode, stale_since), the last busy-lane count and the
 usage_hist samples. Sent by the watchdog's usage_tick (watchdog tell + owner push), each rule at most once per `every_h` hours;
-active alarms are kept in .runs/usage_alarms.json and appended to the governor line (panel + dashboard). Never fixes anything."""
+active alarms are kept in .runs/usage_alarms.json and appended to the governor line (panel + dashboard). Never fixes anything.
+#5683: at 95% of the week one NEEDS OWNER message goes to the inspector (time to reset), once per week window."""
 import json, os, time
 from pathlib import Path
 import localcfg   # #1837
@@ -16,6 +17,7 @@ CFG = {"every_h": float(_C.get("usage_alarm_every_h", 3)), "underuse": float(_C.
        "behind_ratio": float(_C.get("usage_behind_ratio", 0.5)),
        "behind_h": float(_C.get("usage_behind_h", 3)), "short_min": float(_C.get("usage_lanes_short_min", 30)), "overuse": float(_C.get("usage_overuse_pct", 100))}
 STATE = "usage_alarms.json"
+RESET_ASK_PCT = 95      # #5683: the owner resets the week by hand; he is told before the weekly stop
 
 def burn_3h(hist, now, w, reset, cfg):
     """Pure: week-% per hour burned over the last behind_h hours (same week only), None when the samples do not cover ~85% of it."""
@@ -56,6 +58,20 @@ def _cloud_estimated():
     try:
         import usage_split; return bool(((usage_split.load() or {}).get("coverage") or {}).get("cloud"))
     except Exception: return False
+
+def reset_ask(gv, now, told, cfg=_C):
+    """#5683 pure: -> (message for the inspector or "", told). `told` = this week window had its message; a meter below RESET_ASK_PCT (a reset) arms it again.
+    An unknown meter or a window that already ended changes nothing."""
+    W, reset = gv.get("week_pct"), gv.get("week_reset")
+    if W is None or (reset is not None and reset <= now): return "", told
+    if W < RESET_ASK_PCT: return "", False
+    if told: return "", True
+    return (f"NEEDS OWNER: time to reset. The week usage is at {W:.0f}%; new runs stop at {float(cfg.get('governor_week_stop', 97)):.0f}% "
+            "until the weekly reset. Tell the owner to reset now."), True
+
+def _to_inspector(text):
+    import msg
+    return msg.send("watchdog", "inspector", "ALARM", text)["rc"]
 
 def evaluate(gv, busy, hist, now, st, cfg=CFG, live=None, split="", estimated=False):
     """Pure: -> ([(rule, text, info_only)], new idle/mode state). `st` = {idle_since, mode}. A rule's text names the number and one fix.
@@ -204,7 +220,7 @@ def _owner_line():
     import ready_hold
     return ready_hold.owner_line_cached()
 
-def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm=None, live=None, frozen=None, frozen_s=None, wake=None):
+def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm=None, live=None, frozen=None, frozen_s=None, wake=None, inspector=None):
     """#3311: governor kinds (gov_route.KINDS) go to the governor (wake + `active` in usage_alarms.json, which its usage_alarm hook reads), never to the owner or inspector; an alarm only if still true after 1 h.
     Watchdog hook: read governor.json + usage_hist.jsonl, send the due alarms, write usage_alarms.json.
     #1288: frozen time never counts. The STOPPED / IDLE clocks move forward by the frozen seconds since the last tick (the watchdog skips
@@ -241,6 +257,12 @@ def tick(tell=print, log=print, now=None, send=None, busy=None, hist=None, alarm
     texts, sent = due([f for f in found if not (repair and f[0] == "STALE")], d.get("sent", {}), now)
     firing = sorted({r for r, _, info in found if not info})
     resolve_ended(d.get("firing"), firing, now)         # #3401
+    ask, told = reset_ask(gv, now, st.get("reset_told", False))      # #5683
+    if ask:
+        try: rc = (inspector or _to_inspector)(ask)
+        except Exception as e: rc = 1; log(f"usage reset ask failed: {e!r}")
+        told = rc == 0      # not delivered: the next tick asks again
+    st["reset_told"] = told
     try:
         RUNS.mkdir(exist_ok=True)
         (RUNS / STATE).write_text(json.dumps({"state": st, "sent": sent, "active": active(sent, found, now) + [r for r, _, _ in found if repair and r == "STALE"], "firing": firing, "at": now}), encoding="utf-8")

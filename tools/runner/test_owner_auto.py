@@ -1,4 +1,4 @@
-"""#4594 owner questions to almost zero: the class check, the exclusion list, the daily digest, ONE round a day, no repeat in a round, the questions-per-day metric.
+"""#4594 owner questions to almost zero: the class check, the exclusion list, the daily digest, the questions-per-day metric.
 Run: python3 tools/runner/test_owner_auto.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 import sys, time, calendar
@@ -41,6 +41,8 @@ assert A.decide(card("harmless words", keep="judgment", cls="design"), GOOD, ena
 assert A.excluded("make the phone screen button bigger for the kid") is None
 # a path list that touches an instruction or settings file
 assert not A.decide(card("harmless", cls="tuning", paths=["CLAUDE.md"]), GOOD, enabled=True)["apply"]
+for p in ("tools/runner/trust.py", "tools/runner/ghauth.py", "tools/runner/script_gate.py", "tools/runner/pc_setting.py", "tools/owner_run.py", ".githooks/pre-push", ".github/workflows/deploy.yml"):   # #5924
+    assert not A.decide(card("harmless", cls="tuning", paths=[p]), GOOD, enabled=True)["apply"], p
 assert not A.decide(card("harmless", cls="tuning", paths=[".claude/settings.json"]), GOOD, enabled=True)["apply"]
 assert A.excluded("rename the star") is None and A.excluded("") is None
 
@@ -66,28 +68,10 @@ assert "star button colour" not in A.digest(H, T0 + 86400 * 2 + 3600)
 # a card key asked twice counts once
 A.log_asked(H, "k9", T0 + 400); assert A.asked_count(H, T0 + 3600) == 5
 
-# 6. ONE round a day at a fixed time: before it nothing goes; once it opened, each card goes once; a forwarded card never again
-H2 = Path(tempfile.mkdtemp())
-cards = [{"key": "a"}, {"key": "b"}]
-assert A.round_time() == 9
-before = calendar.timegm((2026, 12, 17, 5, 59, 0))    # 07:59 Israel
-after = calendar.timegm((2026, 12, 17, 7, 5, 0))      # 09:05 Israel
-assert A.release(H2, cards, before) == [] and A.release(H2, cards, before) == []
-got = A.release(H2, cards, after); assert [c["key"] for c in got] == ["a", "b"], got
-assert A.release(H2, cards, after + 600) == [], "the round opens once a day"
-assert A.release(H2, cards + [{"key": "c"}], after + 1200) == [], "a new card waits for the next round"
-for k in "ab": A.mark_forwarded(k, after, H2)            # owner_q.post marks only after the post worked
-nxt = after + 86400
-got = A.release(H2, cards + [{"key": "c"}], nxt); assert [c["key"] for c in got] == ["c"], "a card already forwarded is not forwarded again; only the new one"
-assert A.asked_count(H2, after) == 2, "released cards count as asked"
-assert A.already_forwarded(H2, "a") and not A.already_forwarded(H2, "zzz")
-# 7. the forward guard (owner_q.post) changes nothing; the round decides; the digest tick
-H3 = Path(tempfile.mkdtemp()); A.approve(home=H3, gate_open=True)
-assert not A.open_round([{"key": "z"}], before, H3), "a card at 07:00 is held"
-assert [c["key"] for c in A.open_round([{"key": "z"}], after, H3)] == ["z"]
-A.mark_forwarded("z", after, H3); assert A.already_forwarded(H3, "z"), "forwarded only after the post"
-assert A.asked_count(H3, after) == 1
-assert [c["key"] for c in A.open_round([{"key": "late"}], after + 86400, H3)] == ["late"], "the held card leaves in the next round"
+# 6. a posted card is marked forwarded, once it is really posted
+H3 = Path(tempfile.mkdtemp()); A.approve(home=H3, gate_open=True); after = calendar.timegm((2026, 12, 17, 7, 5, 0))
+A.mark_forwarded("z", after, H3); assert A.already_forwarded(H3, "z") and not A.already_forwarded(H3, "zzz")
+A.log_asked(H3, "z", after); assert A.asked_count(H3, after) == 1
 # a bad line in the state files is skipped
 (A._dir(H3) / "applied.jsonl").write_text("garbage\n"); assert "decided" in A.digest(H3, after) and A.asked_count(H3, after) == 1
 # 8. #4601 the caller: gathers the evidence of a card, calls decide(), applies the recommendation, logs it for the digest

@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
-"""#5335 (server move, #5303): harden a new factory server (Debian / Ubuntu) and tell the PC about a login it does not expect.
+"""#5335 (server move, #5303): harden a new factory server (Debian / Ubuntu) and tell the owner about a login it does not expect.
 
 On the server, as root (the factory user is in no admin group), with the factory's checkout:
     python3 -B ~factory/factory/a/tools/move/harden.py --user factory --check      dry run: changes nothing, prints what a run would do
     python3 -B ~factory/factory/a/tools/move/harden.py --user factory              does it, prints what it changed; a second run prints `nothing to change`
 It turns off password logins over SSH (root gets in by key only), closes incoming ports but SSH (older ufw allow rules stay and are listed),
 turns on automatic security updates (prints how to undo) and starts the login watch (cron, every minute: `harden.py --watch`).
-Expected logins = this user and root, each with the SSH keys it has at the FIRST run, kept in /etc/factory-harden/expected_logins (root's file,
-so the factory user cannot add to it). After you add a key on purpose: delete that file and run again.
+Expected logins = this user, root and the admin users (#5652: the members of the groups sudo / admin), each with the SSH keys it has at the FIRST run,
+kept in /etc/factory-harden/expected_logins (root's file, so the factory user cannot add to it). A later run adds an admin user only with a key
+that is already on the list, never a new key. After you add a key on purpose: delete that file and run again.
 Root with no key in authorized_keys: the run says MISSING (nobody gets in as root over SSH); add the key, delete that file, run again.
 #5605 The alarm reaches the owner with the PC off: the server itself pushes it (owner_push.py: the phone push through a local session, and the console
 card). The run says MISSING when the factory user's Claude settings lack the phone push or remote control. When the push cannot go from here (the factory
@@ -35,7 +36,7 @@ BACKUP = "etc/factory-harden/20auto-upgrades.before"
 GUARDED = {"passwordauthentication": ("no",), "kbdinteractiveauthentication": ("no",), "challengeresponseauthentication": ("no",),
            # what a Match block may set: nothing here lets a password in
            "permitrootlogin": ("no", "prohibit-password", "without-password", "forced-commands-only")}
-FAILS = 5                # the watch runs every minute: this many failures in a row are told to the PC
+FAILS = 5                # the watch runs every minute: this many failures in a row are told to the owner
 AGAIN_S = 24 * 3600      # the same stranger is told once a day, not at every knock
 CMD_S = 600
 # only at the start of sshd's own message (short-unix: time host ident[pid]:): a user name a stranger types is logged inside it
@@ -82,7 +83,7 @@ class Hardening:
 
     def read(self, rel):
         try: return (self.root / rel).read_text(encoding="utf-8")
-        except FileNotFoundError: return None
+        except (FileNotFoundError, NotADirectoryError): return None      # a home of /dev/null holds no files (#5260)
 
     def write(self, rel, text):
         p = self.root / rel; p.parent.mkdir(parents=True, exist_ok=True)
@@ -92,6 +93,14 @@ class Hardening:
 
     def keys(self, user): return fingerprints(self.read(f"{self.home(user)}/.ssh/authorized_keys") or "")
 
+    def admins(self):
+        """#5652: the members of the admin (sudo) groups that have an account, without the factory user and root."""
+        found = []
+        for group in ("sudo", "admin"):
+            rc, out = self._run(["getent", "group", group])
+            if rc == 0: found += out.strip().split(":")[3].split(",")
+        return [u for u in dict.fromkeys(found) if u and u not in (self.user, "root") and self._run(["getent", "passwd", u])[0] == 0]
+
     def push_missing(self):
         """#5605: what the server's own phone push needs from the factory user's Claude Code -> the missing steps."""
         def has(rel, key):
@@ -99,7 +108,7 @@ class Hardening:
             except (ValueError, AttributeError, OSError): return False
         out = []
         if not has(".claude/settings.json", "agentPushNotifEnabled"):
-            out.append("on the PC run `python3 tools/owner_scripts/5514_claude_user.py` (it turns the phone push on here)")
+            out.append("on the PC run `python tools/owner_scripts/5514_claude_user.py` (it turns the phone push on here)")
         if not has(".claude.json", "remoteDialogSeen"):
             out.append(f"as {self.user} on the server run `claude`, type /remote-control and answer yes")
         return out
@@ -174,6 +183,26 @@ class Hardening:
             undo = f"sudo cp /{BACKUP} /{AUTO}"
         self.file(AUTO, UPDATES, "unattended-upgrades: security updates install by themselves", undo)
 
+    def expected_logins(self, keys):
+        """Written at the first run: a key added later is a stranger until the owner says otherwise. A later run only adds an admin
+        user's login with a key that is already on the list (#5652: a server hardened before admin users were listed)."""
+        text = self.read(EXPECTED)
+        known = (text or "").splitlines()
+        admins = self.admins()
+        have = list(dict.fromkeys([f"{self.user} {k}" for k in keys] + [f"root {k}" for k in self.root_keys]
+                                  + [f"{u} {k}" for u in admins for k in self.keys(u)]))
+        if text is None: new, undo = have, None
+        else:
+            trusted = {l.split()[-1] for l in known if l.split()}
+            new = [l for l in have if l not in known and l.split()[0] in admins and l.split()[1] in trusted]
+            undo = f"sudo sed -i '{len(known) + 1},$d' /{EXPECTED}"      # the added lines are the last ones
+            for l in have:
+                if l not in known and l not in new:
+                    print("NOTE unexpected SSH key in authorized_keys of {}: {}. ".format(*l.split())
+                          + f"Next: check the key; if it is right, delete /{EXPECTED} and run this again (else its login raises the alarm)")
+        if text is None or new:
+            self.file(EXPECTED, "".join(f"{l}\n" for l in known + new), "expected logins: " + ", ".join(new), undo)
+
     def apply(self):
         keys = self.keys(self.user)
         if not keys: raise Failed(f"{self.user} has no SSH key in authorized_keys: passwords off would lock you out. Nothing changed.")
@@ -187,9 +216,7 @@ class Hardening:
         self.firewall()
         self.auto_upgrades()
         self.root_keys = self.keys("root")
-        if self.read(EXPECTED) is None:      # written once: a key added later is a stranger until the owner says otherwise
-            known = [(self.user, k) for k in keys] + [("root", k) for k in self.root_keys]
-            self.file(EXPECTED, "".join(f"{u} {k}\n" for u, k in known), "expected logins: " + ", ".join(f"{u} {k}" for u, k in known))
+        self.expected_logins(keys)
         if "systemd-journal" not in self.ok(["id", "-nG", self.user]).split():
             self.do(f"{self.user} may read the login log", ["usermod", "-aG", "systemd-journal", self.user])
             self.undo.append(f"sudo gpasswd -d {self.user} systemd-journal")
@@ -220,8 +247,8 @@ def send(text, cfg=None, runs=None, phone=_phone, card=_card):
     me, all_ = link.machines(link.load_cfg() if cfg is None else cfg)
     other = "pc" if "pc" in all_ and me != "pc" else next((n for n in all_ if n != me), "")
     if other:
-        mid = "m" + hashlib.sha256(text.encode()).hexdigest()[:16]
-        mark = runs / "link" / "alarmed" / mid      # one copy for the PC, not one per retry
+        mark = runs / "link" / "alarmed" / ("m" + hashlib.sha256(text.encode()).hexdigest()[:16])      # one copy for the PC, not one per retry
+        mid = f"m{os.urandom(8).hex()}"      # a new id each time: the PC drops an id it saw in the last 30 days (#5260)
         try:
             if not (mark.exists() and time.time() - mark.stat().st_mtime < AGAIN_S):
                 link.put({"id": mid, "origin": me, "dest": other, "at": time.time(), "from": "watchdog", "to": "orchestrator",
@@ -269,7 +296,7 @@ def watch(run=_run, send=send, expected=Path("/") / EXPECTED, state=None, now=No
             if not (method == "publickey" and key and f"{user} {key}" in known) and who not in told:
                 how = f"{method}, key {key}" if key else method
                 if not send(f"NEEDS YOU (#5335): a login the server does not expect: user {user} from {ip} ({how}). "
-                            f"Next: ask the owner if it was them; if not, cut the server off and remove that key or account. (login #{int(at)})"):
+                            f"Next: if this was not you, cut the server off and remove that key or account. (login #{int(at)})"):
                     print("the alarm could not be sent"); code, read = 1, since; break      # all is read again; `told` skips the sent ones
                 told[who] = now
         read = max(read, min(at, now))
@@ -297,7 +324,8 @@ def main(argv, run=_run, root="/", euid=None):
     if not h.changed: print("nothing to change")
     code = 0
     if not h.root_keys:
-        print("MISSING root has no SSH key in authorized_keys: root access over SSH would not exist (root gets in by key only)"); code = 1
+        print("MISSING root has no SSH key in authorized_keys: root access over SSH would not exist (root gets in by key only). "
+              f"Next: add root's key, delete /{EXPECTED} and run this again (else root's login raises the alarm)"); code = 1
     for m in h.push_missing(): print(f"MISSING the login alarm cannot reach the owner's phone while the PC is off: {m}"); code = 1
     return code
 

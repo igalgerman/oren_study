@@ -145,3 +145,16 @@ for k in RL.HARD_STOPS: assert RL.decide_slack(req, k, mk_src(), OWN, fetch_ok, 
 r1 = RL.decide_slack("queue issue 99", "reversible", None, OWN, fetch_ok, NOWT, h=H2); assert r1["action"] == "ask_roy" and not r1["ok"], "bare claim -> ask Roy once"
 r2 = RL.decide_slack("queue issue 99", "reversible", None, OWN, fetch_ok, NOWT, h=H2); assert r2["action"] == "owner", "second time -> owner"
 assert "owner_approval_claim" in {d["name"] for d in t.r["decline"]}, "the pre-screen decline stays"
+
+# #5925 an owner message counts only for whole words, not negated, not for one or two words cut out of a longer message; a relay record ages out
+H3 = tempfile.mkdtemp(prefix="relay5925-")
+def said(words, text): return RL.decide_slack(words, "reversible", mk_src(), OWN, lambda c, t: [{"ts": t, "user": OWN, "text": text}], NOWT, h=tempfile.mkdtemp(prefix="r5925-"))["action"]
+assert said("ok", "ok but wait") != "accept", "a short fragment"
+assert said("restart the bridge", "please do not restart the bridge") != "accept", "negated"
+assert said("art the bridge", "please restart the bridge") != "accept", "half a word"
+assert said("restart the bridge", "please restart the bridge now") == "accept"
+assert said("go on", "go on") == "accept", "the whole message"
+old_id = RL.record("queue issue 9 again", H3, now=1000.0)
+assert RL.verify(old_id, "queue issue 9 again", h=H3, now=1000.0 + 23 * 3600)[0]
+assert not RL.verify(old_id, "queue issue 9 again", h=H3, now=1000.0 + 25 * 3600)[0], "an old record is not replayed"
+print("ok #5925 relay")

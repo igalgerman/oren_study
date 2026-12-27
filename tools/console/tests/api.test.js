@@ -276,7 +276,11 @@ const path = require('path');
         // #5017 the list is replaced in ONE D1 batch (a failure partway leaves the old list, never half a list); a waiting question card leaves the chat card too and is marked on the page's read
         { const calls = [], benv = { ...tenv, DB: { ...tenv.DB, batch: async ss => { calls.push(ss.length); sq.exec('BEGIN'); try { const out = []; for (const x of ss) out.push(await x.run()); sq.exec('COMMIT'); return out; } catch (e) { sq.exec('ROLLBACK'); throw e; } } } };
           const wb = o => w('/api/console/waits', { method: 'POST', headers: { 'x-console-key': 'pk' }, body: JSON.stringify(o) }, benv);
-          ok('#5017 waits: the delete and the inserts go in one batch', (await wb({ waits: [{ repo: R, key: 'wt1' }, { repo: R, key: 'wt2' }] })).status === 200 && calls.join() === '3' && sq.prepare('SELECT COUNT(*) n FROM con_waits').get().n === 2, calls.join());
+          ok('#5017 waits: the delete and the inserts go in one batch', (await wb({ waits: [{ repo: R, key: 'wt0' }] })).status === 200 && (await wb({ waits: [{ repo: R, key: 'wt1' }, { repo: R, key: 'wt2' }] })).status === 200 && calls.join() === '1,3' && sq.prepare('SELECT COUNT(*) n FROM con_waits').get().n === 2, calls.join());
+          { const tot = () => Number(sq.prepare('SELECT total_changes() n').get().n), L = Array.from({ length: 30 }, (_, i) => ({ repo: R, key: 'wn' + i, on: '#1', when: 'היום' })); await wb({ waits: L });
+            const t1 = tot(), c1 = calls.length; await wb({ waits: L }); const t2 = tot(); L[3].when = 'מחר'; await wb({ waits: L }); const t3 = tot(); L.pop(); await wb({ waits: L });
+            ok('#5818 waits: the same list again writes nothing, one changed row writes one row, one gone row deletes one', t2 === t1 && calls.length === c1 + 2 && t3 === t2 + 1 && tot() === t3 + 1 && sq.prepare("SELECT until_when w FROM con_waits WHERE key='wn3'").get().w === 'מחר' && sq.prepare('SELECT COUNT(*) n FROM con_waits').get().n === 29, [t1, t2, t3, tot(), calls.length - c1].join());
+            await wb({ waits: [{ repo: R, key: 'wt1' }, { repo: R, key: 'wt2' }] }); }
           await td('question', { repo: R, project: 'infra', key: 'wq1', text_he: 'שאלה שמחכה', options: ['כן', 'לא'] });
           const q0 = await card(); await wt({ waits: [{ repo: R, key: 'wt1' }, { repo: R, key: 'wt2' }, { repo: R, key: 'wq1', on: '#1', when: 'x' }] }); const q1 = await card();
           ok('#5017 waits: a waiting question card leaves the chat card and its count', q0.questions.some(q => q.key === 'wq1') && !q1.questions.some(q => q.key === 'wq1') && q1.count === q0.count - 1, JSON.stringify([q0.count, q1.count]));
@@ -1085,12 +1089,15 @@ const path = require('path');
     { const h = sent[0].o.headers, hv = k => h[k] || h[k.toLowerCase()] || (h.get && h.get(k)), au = hv('authorization') || hv('Authorization');
       const mm = /^vapid t=([\w-]+)\.([\w-]+)\.([\w-]+), k=([\w-]+)$/.exec(au || ''), claims = mm ? JSON.parse(Buffer.from(mm[2], 'base64url')) : {};
       ok('push: VAPID header: k is the public key, the JWT is ES256 signed by the private key, aud = the push service, exp within a day', !!mm && mm[4] === PUB && JSON.parse(Buffer.from(mm[1], 'base64url')).alg === 'ES256' && claims.aud === 'https://push.example.test' && claims.exp > Date.now() / 1000 && claims.exp <= Date.now() / 1000 + 86400 && claims.sub === 'mailto:ops@example.test' && cr.verify('sha256', Buffer.from(mm[1] + '.' + mm[2]), { key: kp.publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(mm[3], 'base64url')), au);
-      ok('push: asks for a short life (TTL) so an old question is not delivered days later', Number(hv('TTL') || hv('ttl')) > 0 && Number(hv('TTL') || hv('ttl')) <= 86400); }
+      ok('push: asks for a short life (TTL) so an old question is not delivered days later', Number(hv('TTL') || hv('ttl')) > 0 && Number(hv('TTL') || hv('ttl')) <= 86400);
+      ok('push: urgency high (a sleeping phone gets it at once) and kept a day for a phone that was off', hv('urgency') === 'high' && Number(hv('ttl')) === 86400); }
     sent.length = 0;
     await c('/question', 'push-k', { ...Q, text_he: 'שאלה מעודכנת?' });
     ok('push: the same question pushed again (an update) sends nothing', sent.length === 0);
     await c('/notice', 'push-k', { repo: Q.repo, project: 'game', text_he: 'עדכון' });
     ok('push: a notice sends nothing', sent.length === 0);
+    await c('/notice', 'push-k', { repo: Q.repo, project: 'game', text_he: 'צעד מחכה', ring: true });
+    ok('push: a notice with ring (a step that needs him now) rings every phone once', sent.length === 2); sent.length = 0;
     await c('/answer', 'ans-k', { repo: Q.repo, key: 'p1', answer: 'כן', via: 'console' });
     await c('/question', 'push-k', { ...Q, text_he: 'שוב' });
     ok('push: nothing after the question was answered', sent.length === 0);
@@ -1129,51 +1136,51 @@ const path = require('path');
       const self = { addEventListener: (t, fn) => { ev[t] = fn; }, registration: { showNotification: async (t, o) => { shown.push({ t, o }); } }, clients: { matchAll: async () => [], openWindow: async () => {} }, location: { origin: 'https://oren.test' }, skipWaiting() {}, navigator: {} };
       vm.runInNewContext(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'public', 'sw.js'), 'utf8'), { self, caches: {}, fetch: async () => {}, URL, Response, setTimeout, location: self.location });
       let waited; ev.push({ waitUntil: p => { waited = p; } }); await waited;
-      ok('pc-watch push: the line the phone shows for a console push does not say "question" (silent PC / back arrive through it)', shown.length === 1 && !/שאלה/.test(shown[0].t + ' ' + shown[0].o.body) && /קונסולה/.test(shown[0].t + shown[0].o.body) && shown[0].o.data.url === '/console'); }
+      ok('pc-watch push: the line the phone shows for a console push does not say "question" (silent PC / back arrive through it)', shown.length === 1 && !/שאלה/.test(shown[0].t + ' ' + shown[0].o.body) && !/קונסולה/.test(shown[0].t + shown[0].o.body)); }
     { sq.exec('DELETE FROM push_subs; DELETE FROM console_state; DELETE FROM notices'); await own(SUB(1)); await own(SUB(2)); sent.length = 0; pushStatus = 201;
       const wd = (key, e) => c('/pc-watch', key, null, null, e), notes = () => sq.prepare("SELECT project,text_he FROM notices WHERE project LIKE 'pcwatch%' ORDER BY id").all();
       const setAt = ms => sq.prepare('UPDATE console_state SET at=?').run(ms);
       // #5567 flaky (Q6): the episode is decided by 'last push > notice time', so this block owns the clock and never asks the runner's (a stepped or stalled clock failed it)
       const realNow = Date.now; let clock = realNow(); Date.now = () => clock;
       try {
-      ok('pc-watch api: only its own watch key opens it (the read key gets 403)', (await wd(null)).status === 403 && (await wd('bad')).status === 403 && (await wd('push-k')).status === 403 && (await wd('ans-k')).status === 403 && (await wd('read-k')).status === 403 && (await wd('watch-k', { ...penv, CONSOLE_WATCH_KEY: undefined })).status === 403);
-      { const pw = await m.default.fetch(new Request('https://oren.test/api/console/pc-watch', { method: 'POST', headers: { 'x-console-key': 'watch-k' } }), penv); ok('pc-watch api: a POST with an empty body is not 400', pw.status === 200); }
-      ok('pc-watch api: no console push in the table -> no verdict, no push', (await (await wd('watch-k')).json()).action === 'no' && sent.length === 0);
-      sq.prepare("INSERT INTO console_state(project,repo,json,at) VALUES('infra','o/r','{}',?)").run(Date.now() - 10 * 6e4);
-      ok('pc-watch api: PC pushed 10 min ago -> nothing', (await (await wd('watch-k')).json()).action === 'no' && sent.length === 0 && notes().length === 0);
-      setAt(clock - 31 * 6e4);
-      const r1 = await (await wd('watch-k')).json();
-      ok('pc-watch api: 31 min without a push -> ONE notice and one push per device (no body), from outside the PC', r1.action === 'send' && sent.length === 2 && sent.every(x => !x.o.body) && notes().length === 1 && /המחשב/.test(notes()[0].text_he) && !/\d/.test(notes()[0].text_he.replace(/30/g, '')));
-      sent.length = 0; setAt(clock - 5 * 36e5);
-      const again = [await (await wd('watch-k')).json(), await (await wd('watch-k')).json()];
-      ok('pc-watch api: asked again while still silent (also 5 h on) -> no second notice, no push', again.every(x => x.action === 'no') && sent.length === 0 && notes().length === 1);
-      clock += 6e4; setAt(clock); sent.length = 0;   // the PC pushes again, one minute later
-      const r2 = await (await wd('watch-k')).json();
-      ok('pc-watch api: the PC pushes again -> ONE back line and one push', r2.action === 'back' && sent.length === 2 && notes().length === 2 && notes()[1].project === 'pcwatch-back');
-      sent.length = 0; const r3 = await (await wd('watch-k')).json();
-      ok('pc-watch api: after back nothing repeats', r3.action === 'no' && sent.length === 0 && notes().length === 2);
-      setAt(clock - 40 * 6e4); sent.length = 0;
-      ok('pc-watch api: a second silence is a new episode with its own notice', (await (await wd('watch-k')).json()).action === 'send' && notes().length === 3 && sent.length === 2);
-      sq.exec('DELETE FROM notices'); setAt(clock - 40 * 6e4); sent.length = 0;
-      const race = await Promise.all([wd('watch-k'), wd('watch-k')]);
-      const rj = await Promise.all(race.map(x => x.json()));
-      ok('pc-watch api: two callers at once still give ONE notice and one send', notes().length === 1 && rj.filter(x => x.action === 'send').length === 1, JSON.stringify(rj));
-      // a real race: the second caller read the table BEFORE the first one inserted (stale read) -> the guarded insert refuses, no push, 'raced'
-      { sent.length = 0; let stale = true; const sdb = { ...penv.DB, prepare: q => { const s0 = st(q); return /ORDER BY id DESC LIMIT 1/.test(q) && /pcwatch/.test(q) ? { first: async () => { if (stale) { stale = false; return null; } return s0.first(); } } : s0; } };
-        const rr = await (await wd('watch-k', { ...penv, DB: sdb })).json();
-        ok('pc-watch api: a stale read (another caller wrote first) -> the guarded insert writes nothing, no push, says raced', rr.raced === true && rr.action === 'no' && notes().length === 1 && sent.length === 0, JSON.stringify(rr)); }
-      ok('pc-watch api: the pc-watch notices are plain notices (listed for the console page)', (await (await c('/notices', 'read-k')).json()).notices.some(n => n.project === 'pcwatch-silent'));
-      sq.exec('DELETE FROM push_subs'); sq.exec('DELETE FROM notices'); setAt(clock - 40 * 6e4); sent.length = 0;
-      ok('pc-watch api: no VAPID secret or no device -> the notice is still written, nothing breaks', (await (await wd('watch-k')).json()).action === 'send' && sent.length === 0 && notes().length === 1);
+        ok('pc-watch api: only its own watch key opens it (the read key gets 403)', (await wd(null)).status === 403 && (await wd('bad')).status === 403 && (await wd('push-k')).status === 403 && (await wd('ans-k')).status === 403 && (await wd('read-k')).status === 403 && (await wd('watch-k', { ...penv, CONSOLE_WATCH_KEY: undefined })).status === 403);
+        { const pw = await m.default.fetch(new Request('https://oren.test/api/console/pc-watch', { method: 'POST', headers: { 'x-console-key': 'watch-k' } }), penv); ok('pc-watch api: a POST with an empty body is not 400', pw.status === 200); }
+        ok('pc-watch api: no console push in the table -> no verdict, no push', (await (await wd('watch-k')).json()).action === 'no' && sent.length === 0);
+        sq.prepare("INSERT INTO console_state(project,repo,json,at) VALUES('infra','o/r','{}',?)").run(Date.now() - 10 * 6e4);
+        ok('pc-watch api: PC pushed 10 min ago -> nothing', (await (await wd('watch-k')).json()).action === 'no' && sent.length === 0 && notes().length === 0);
+        setAt(clock - 31 * 6e4);
+        const r1 = await (await wd('watch-k')).json();
+        ok('pc-watch api: 31 min without a push -> ONE notice and one push per device (no body), from outside the PC', r1.action === 'send' && sent.length === 2 && sent.every(x => !x.o.body) && notes().length === 1 && /המחשב/.test(notes()[0].text_he) && !/\d/.test(notes()[0].text_he.replace(/30/g, '')));
+        sent.length = 0; setAt(clock - 5 * 36e5);
+        const again = [await (await wd('watch-k')).json(), await (await wd('watch-k')).json()];
+        ok('pc-watch api: asked again while still silent (also 5 h on) -> no second notice, no push', again.every(x => x.action === 'no') && sent.length === 0 && notes().length === 1);
+        clock += 6e4; setAt(clock); sent.length = 0;   // the PC pushes again, one minute later
+        const r2 = await (await wd('watch-k')).json();
+        ok('pc-watch api: the PC pushes again -> ONE back line and one push', r2.action === 'back' && sent.length === 2 && notes().length === 2 && notes()[1].project === 'pcwatch-back');
+        sent.length = 0; const r3 = await (await wd('watch-k')).json();
+        ok('pc-watch api: after back nothing repeats', r3.action === 'no' && sent.length === 0 && notes().length === 2);
+        setAt(clock - 40 * 6e4); sent.length = 0;
+        ok('pc-watch api: a second silence is a new episode with its own notice', (await (await wd('watch-k')).json()).action === 'send' && notes().length === 3 && sent.length === 2);
+        sq.exec('DELETE FROM notices'); setAt(clock - 40 * 6e4); sent.length = 0;
+        const race = await Promise.all([wd('watch-k'), wd('watch-k')]);
+        const rj = await Promise.all(race.map(x => x.json()));
+        ok('pc-watch api: two callers at once still give ONE notice and one send', notes().length === 1 && rj.filter(x => x.action === 'send').length === 1, JSON.stringify(rj));
+        // a real race: the second caller read the table BEFORE the first one inserted (stale read) -> the guarded insert refuses, no push, 'raced'
+        { sent.length = 0; let stale = true; const sdb = { ...penv.DB, prepare: q => { const s0 = st(q); return /ORDER BY id DESC LIMIT 1/.test(q) && /pcwatch/.test(q) ? { first: async () => { if (stale) { stale = false; return null; } return s0.first(); } } : s0; } };
+          const rr = await (await wd('watch-k', { ...penv, DB: sdb })).json();
+          ok('pc-watch api: a stale read (another caller wrote first) -> the guarded insert writes nothing, no push, says raced', rr.raced === true && rr.action === 'no' && notes().length === 1 && sent.length === 0, JSON.stringify(rr)); }
+        ok('pc-watch api: the pc-watch notices are plain notices (listed for the console page)', (await (await c('/notices', 'read-k')).json()).notices.some(n => n.project === 'pcwatch-silent'));
+        sq.exec('DELETE FROM push_subs'); sq.exec('DELETE FROM notices'); setAt(clock - 40 * 6e4); sent.length = 0;
+        ok('pc-watch api: no VAPID secret or no device -> the notice is still written, nothing breaks', (await (await wd('watch-k')).json()).action === 'send' && sent.length === 0 && notes().length === 1);
       } finally { Date.now = realNow; } }
-    // the service worker: one visible notification per push (browsers require it), tapping it opens the console
+    // the service worker: one visible notification per push (browsers require it), tapping it opens the game (#6122)
     { const vm = require('vm'), ev = {}, shown = [], opened = [], focused = [];
       const self = { addEventListener: (t, fn) => { ev[t] = fn; }, registration: { showNotification: async (t, o) => { shown.push({ t, o }); } }, clients: { matchAll: async () => [], openWindow: async u => { opened.push(u); } }, location: { origin: 'https://oren.test' }, skipWaiting() {}, navigator: {} };
       vm.runInNewContext(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'public', 'sw.js'), 'utf8'), { self, caches: {}, fetch: async () => {}, URL, Response, setTimeout, location: self.location });
       let waited; ev.push && ev.push({ waitUntil: p => { waited = p; } }); await waited;
-      ok('push: sw.js shows one Hebrew notification for a push (tag, no personal text)', !!ev.push && shown.length === 1 && /[֐-׿]/.test(shown[0].t) && !!shown[0].o.tag && shown[0].o.data && shown[0].o.data.url === '/console');
+      ok('push: sw.js shows one Hebrew notification for a push (tag, no personal text)', !!ev.push && shown.length === 1 && /[֐-׿]/.test(shown[0].t) && !!shown[0].o.tag);
       let closed = 0, w2; ev.notificationclick && ev.notificationclick({ notification: { close: () => { closed++; }, data: { url: '/console' } }, waitUntil: p => { w2 = p; } }); await w2;
-      ok('push: tapping the notification closes it and opens /console', closed === 1 && opened[0] === '/console'); }
+      ok('push: tapping a notification of the game site closes it and opens the game, never the console address (#6122)', closed === 1 && opened[0] === '/'); }
     { const o = require('child_process').execFileSync('node', [path.join(L.ROOT, 'cf', 'tools', 'vapid_keys.js')], { encoding: 'utf8' }), kv2 = Object.fromEntries(o.trim().split('\n').map(l => l.split('=')));
       const e2 = { ...penv, VAPID_PUBLIC_KEY: kv2.VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY: kv2.VAPID_PRIVATE_KEY }; sent.length = 0; pushStatus = 201; await own(SUB(4), e2);
       await c('/question', 'push-k', { ...Q, key: 'p6' }, null, e2);
@@ -1194,7 +1201,10 @@ const path = require('path');
     ok('webhook: nothing stored by a refused call', (await (await evs(0)).json()).events.length === 0);
     ok('webhook: good signature stored', (await hook(pay)).status === 200);
     await hook(pay);   /* same delivery id again (GitHub redelivery) */
-    await hook({ action: 'closed', pull_request: { number: 9 }, repository: { full_name: 'o/r' } }, { ev: 'pull_request', dl: 'd-2' });
+    const pr9 = { action: 'closed', pull_request: { number: 9 }, repository: { full_name: 'o/r' } }, tot = () => Number(sq.prepare('SELECT total_changes() n').get().n), t9 = tot();
+    ok('#5818 webhook: an event less than a minute after the last stored one is taken (200) and writes no row', (await hook(pr9, { ev: 'pull_request', dl: 'd-2' })).status === 200 && tot() === t9 && sq.prepare('SELECT COUNT(*) n FROM gh_events').get().n === 1);
+    sq.exec('UPDATE gh_events SET at=at-61000');
+    await hook(pr9, { ev: 'pull_request', dl: 'd-2' });   /* a minute later the next one is stored */
     const got = (await (await evs(0)).json()).events;
     ok('webhook: redelivery stored once; fields event/repo/action/number', got.length === 2 && got[0].event === 'issues' && got[0].repo === 'o/r' && got[0].action === 'opened' && got[0].num === 7 && got[1].num === 9, JSON.stringify(got));
     ok('webhook: the payload text is never stored', !JSON.stringify(sq.prepare('SELECT * FROM gh_events').all()).includes('private words'));
@@ -1233,5 +1243,44 @@ const path = require('path');
     ok('push-count: 0 on a new site', (await (await pc('rk')).json()).n === 0);
     sq.prepare("INSERT INTO push_subs(endpoint,p256dh,auth,at) VALUES('https://push.example/secret-endpoint','k','a',1)").run();
     const j = await (await pc('rk')).text(); ok('push-count: counts one subscription and shows no endpoint or key', JSON.parse(j).n === 1 && !/secret-endpoint/.test(j)); }
+  // ----- #5728 key store: a write-only door with its own token; allow-listed names only, encrypted in the database, no route gives a value back -----
+  { const { DatabaseSync } = require('node:sqlite'); const sq = new DatabaseSync(':memory:');
+    const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = sq.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: sq.prepare(sql).all(...a) }; }, async first() { return sq.prepare(sql).get(...a) || null; } }; };
+    const TOKEN = 'cst_' + 't'.repeat(40), V1 = 'ck_' + 'a'.repeat(40), V2 = 'ck_' + 'b'.repeat(40), SEAL = 'seal-secret-1';
+    const kenv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_STORE_TOKEN: TOKEN, CONSOLE_STORE_SEAL: SEAL, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk', CONSOLE_ANSWER_KEY: 'ak', CONSOLE_SIGN_KEY: 'sk', FACTORY_READ_KEY: 'fk', JOURNAL_READ_KEY: 'jr', JOURNAL_ADD_KEY: 'ja' };
+    const seen = [];   // the text of every answer in this block: no key value may ever be in one
+    const go = async (p, k, o, e, mt) => { const r = await m.default.fetch(new Request('https://sw.test' + p, { method: mt || 'POST', headers: { ...(k ? { 'x-console-key': k } : {}) }, ...(mt === 'GET' ? {} : { body: JSON.stringify(o || {}) }) }), e || kenv); const t = await r.text(); seen.push(t); let j = null; try { j = JSON.parse(t); } catch (x) {} return { status: r.status, j }; };
+    const put = (o, k, e) => go('/api/console/key-store', k === undefined ? TOKEN : k, o, e), W = 'CONSOLE_WATCH_KEY', S = 'CONSOLE_SUBSCRIBE_KEY';
+    const rows = () => sq.prepare('SELECT * FROM site_keys ORDER BY name').all();
+    const watch = async (k, e) => (await go('/api/console/pc-watch', k, null, e)).status;
+    ok('key-store: before anything is stored the watch door is shut', (await watch(V1)) === 403);
+    { const st1 = []; for (const k of ['', 'wrong', 'pk', 'rk', 'ak', 'sk', 'fk']) st1.push((await put({ name: W, value: V1 }, k)).status);
+      ok('key-store: only its own token opens it (no key, a wrong one and every other site key -> 403), nothing written', st1.every(x => x === 403) && rows().length === 0, st1.join()); }
+    { const a = await put({ name: W, value: V1 }, TOKEN, { ...kenv, CONSOLE_STORE_TOKEN: undefined }), b = await put({ name: W, value: V1 }, TOKEN, { ...kenv, CONSOLE_STORE_SEAL: undefined });
+      ok('key-store: without the token or the sealing secret on the site -> 503 "not set up", nothing written', a.status === 503 && b.status === 503 && /not set up/.test(a.j.error) && rows().length === 0); }
+    { const names = ['CONSOLE_ANSWER_KEY', 'CONSOLE_SIGN_KEY', 'CONSOLE_STORE_TOKEN', 'CONSOLE_STORE_SEAL', 'CONSOLE_PUSH_KEY', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'OWNER_EMAIL', 'CONSOLE_OWNER_EMAIL', 'CONSOLE_MAIL_KEY', 'GH_WEBHOOK_SECRET', 'VAPID_PRIVATE_KEY', 'DB', 'ANYTHING_ELSE', 'constructor', '', null, 7, [W]], bad = [];
+      for (const e of [kenv, { ...kenv, CONSOLE_ANSWER_KEY: undefined, CONSOLE_SIGN_KEY: undefined }]) for (const n of names) { const r = await put({ name: n, value: V1, replace: true }, TOKEN, e); if (r.status !== 400 || r.j.error !== 'name not allowed') bad.push(n + ':' + r.status); }
+      ok('key-store: a name outside the allow list is refused; the answer key, the sign key, the sign-in secrets and the store\'s own two can never be stored or replaced', bad.length === 0 && rows().length === 0, bad.join()); }
+    { const bad = []; for (const v of ['short', '', null, 5, 'x'.repeat(201), 'a b'.repeat(20), TOKEN]) { const r = await put({ name: W, value: v }); if (r.status !== 400) bad.push(String(v).slice(0, 5)); }
+      ok('key-store: a weak or odd value, or the store token itself as a value (it would open another door), is refused', bad.length === 0 && rows().length === 0, bad.join()); }
+    { const r = await put({ name: W, value: V1 }); ok('key-store: an allowed name is stored; the answer holds the name only', r.status === 200 && JSON.stringify(r.j) === JSON.stringify({ ok: true, name: W }), JSON.stringify(r.j)); }
+    ok('key-store: the stored key opens its own door, another value does not, and it opens no other door', (await watch(V1)) === 200 && (await watch(V2)) === 403 && (await go('/api/console/questions', V1, null, null, 'GET')).status === 403 && (await go('/api/console/push-subscribe', V1, {})).status === 403);
+    { const d = JSON.stringify(rows()), one = rows()[0]; ok('key-store: the database holds no readable value (encrypted with the site secret)', rows().length === 1 && one.name === W && !d.includes(V1) && !d.includes(Buffer.from(V1).toString('base64').slice(0, 30)), d); }
+    ok('key-store: with another sealing secret (or none) the stored key opens nothing', (await watch(V1, { ...kenv, CONSOLE_STORE_SEAL: 'other' })) === 403 && (await watch(V1, { ...kenv, CONSOLE_STORE_SEAL: undefined })) === 403);
+    { const sealed = rows()[0].sealed; sq.prepare('INSERT INTO site_keys(name,sealed,at) VALUES(?,?,1)').run(S, sealed);
+      ok('key-store: a row copied to another name does not decrypt there', (await go('/api/console/push-subscribe', V1, {})).status === 403); sq.prepare('DELETE FROM site_keys WHERE name=?').run(S); }
+    { const r = await put({ name: W, value: V2 }); ok('key-store: a stored key is never replaced by accident (409), only with replace:true', r.status === 409 && (await watch(V1)) === 200 && (await put({ name: W, value: V2, replace: true })).status === 200 && (await watch(V2)) === 200 && (await watch(V1)) === 403); }
+    { const e = { ...kenv, CONSOLE_WATCH_KEY: 'site-watch' }, r = await put({ name: W, value: V1, replace: true }, TOKEN, e);
+      ok('key-store: a site secret wins: the store refuses its name (409) and the door takes the site secret, not the stored key', r.status === 409 && (await watch('site-watch', e)) === 200 && (await watch(V2, e)) === 403); }
+    { await put({ name: S, value: V1 }); const sub = { endpoint: 'https://push.example/1', keys: { p256dh: 'p', auth: 'a' } };
+      ok('key-store: the subscribe key works from the store too', (await go('/api/console/push-subscribe', V1, sub)).status === 200 && (await go('/api/console/push-subscribe', V2, sub)).status === 403); }
+    { const src = require('fs').readFileSync(L.WORKER, 'utf8'), paths = [...new Set(src.match(/\/api\/(?:console|gh)[\w-]*(?:\/[\w-]+)*/g))].filter(p => p !== '/api/console/key-store' && p !== '/api/console'), opened = [];
+      for (const p of [...paths, '/mcp', '/oauth/token']) for (const mt of ['GET', 'POST']) { if (/\/auth\//.test(p)) continue; const r = await go(p, TOKEN, {}, null, mt); if (r.status === 200 || r.status === 201) opened.push(mt + ' ' + p); }
+      ok('key-store: the token opens no other route of the site (' + paths.length + ' routes tried)', paths.length > 25 && opened.length === 0, opened.join());
+      const leaks = []; for (const k of ['pk', 'rk', 'ak', 'fk', 'jr', 'ja']) for (const p of paths) for (const mt of ['GET', 'POST']) await go(p, k, {}, null, mt);
+      for (const v of [V1, V2, TOKEN, SEAL, ...rows().map(r => r.sealed)]) if (seen.some(t => t.includes(v))) leaks.push(v.slice(0, 4));
+      ok('key-store: no answer of any route, with any key, holds a value (' + seen.length + ' answers read); GET on the store -> 405', leaks.length === 0 && (await go('/api/console/key-store', TOKEN, null, null, 'GET')).status === 405, leaks.join()); }
+    { const mg = require('fs').readFileSync(path.join(L.CON, 'migrations', '0021_site_keys.sql'), 'utf8'), d = new DatabaseSync(':memory:'); d.exec(mg); d.exec(mg);
+      ok('key-store migration 0021: runs twice, the same columns as the worker makes', JSON.stringify(d.prepare('PRAGMA table_info(site_keys)').all()) === JSON.stringify(sq.prepare('PRAGMA table_info(site_keys)').all())); } }
   L.finish('api', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT api 0 1'); process.exit(1); });

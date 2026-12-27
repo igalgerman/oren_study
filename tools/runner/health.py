@@ -258,9 +258,9 @@ def t2(c):
 def t3(c):
     ca = c.get("cache") or {}
     if "open" not in ca: return None
-    cl = ca.get("closed") or []      # #4407: the kept closed list (ghcache CLOSED_KEEP) must reach back over the whole 7-day window, else unknown (grey), never a false red
-    if len(cl) < ca.get("closed_total", 0) and min((iso(i.get("closedAt")) or 1 << 60 for i in cl), default=0) > c["now"] - 7 * DAY: return None
-    items = [(iso(i.get("createdAt")), iso(i.get("closedAt")) or 1 << 60) for i in (ca.get("open") or []) + (ca.get("closed") or []) if labels(i) & {"P0", "P1", "P2"}]
+    cl, covered_from = ca.get("closed_history"), ca.get("closed_covered_from")
+    if cl is None or covered_from is None or covered_from > c["now"] - 7 * DAY: return None
+    items = [(iso(i.get("createdAt")), iso(i.get("closedAt")) or 1 << 60) for i in (ca.get("open") or []) + cl if labels(i) & {"P0", "P1", "P2"}]
     pts = [(k, sum(1 for a, b in items if a <= c["now"] - (7 - k) * DAY < b)) for k in range(8)]
     # #1730: MEDIAN daily change, so a few burst days of filings (a batch, an audit; 10 and 12 Dec both burst) are not a trend; a steady rise still is
     d = [pts[k + 1][1] - pts[k][1] for k in range(7)]
@@ -406,11 +406,11 @@ def _sustained(c, key, bad):
 def c1(c):
     """The colour is READ from .runs/usage_alarms.json (#710/#1067, no second computation): IDLE active = red, its idle clock running
     (state.idle_since) = yellow, else green; no file = grey. busy / allowed is the shown value; at >= 1 (no free lane now, so no IDLE) the stored decision is
-    out of date (written by an earlier tick) and the colour is green."""
+    out of date (written by an earlier tick) and the colour is green. #3574: so too when no ready task can start now (`lanes_held` names the holders)."""
     allowed, busy, ua = c.get("lanes_allowed"), c.get("lanes_busy"), c.get("usage_alarms")
     v = busy / allowed if allowed and busy is not None else None
     if ua is None: return None if v is None else (v, "n")
-    if v is not None and v >= 1: return v, "g"
+    if v is not None and (v >= 1 or c.get("lanes_held")): return v, "g"
     col = "r" if "IDLE" in (ua.get("active") or []) else "y" if (ua.get("state") or {}).get("idle_since") else "g"
     return (0.0 if v is None else v), col
 
@@ -710,7 +710,7 @@ def probe_site(st, now, url, http):
 
 def _http(url):
     t0 = time.time()
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "health-probe"}), timeout=5) as r:
+    with __import__("ghcache").waiting("http health probe"), urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "health-probe"}), timeout=5) as r:
         first = r.read(1); ttfb = time.time() - t0; r.read()
         return r.status, ttfb, time.time() - t0
 
@@ -725,7 +725,8 @@ def _beat(path):
     except (OSError, ValueError): return None
 
 def _git(args):
-    r = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, cwd=str(HERE), creationflags=__import__("runner").no_window())
+    G = __import__("ghcache")
+    with G.waiting("git " + " ".join(args[:1]), G.kind_of(["git", *args])): r = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, cwd=str(HERE), creationflags=__import__("runner").no_window())
     return r.stdout if r.returncode == 0 else ""
 
 def _commits(out):
@@ -747,9 +748,24 @@ def _game_repo():
     except Exception: return None
 
 def undeployed(git, sha, paths):
-    """Commit times of the game commits on main after `sha` (newest last); None when `sha` is not in the local history (unknown)."""
+    """Commit times for pending shipped changes, or None when their history is unavailable."""
     if not git(["rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"]).strip(): return None
-    return [m["ts"] for m in _commits(git(["log", "--format=%ct%x09%s", f"{sha}..main", "--", *paths]))]   # game-tree-ok: git pathspec only, reads no file
+    helper = HERE.parent.parent / "oren2" / "ci" / "deploy_ci.py"  # game-tree-optional: G2 is unknown when the helper is absent
+    if not helper.is_file():
+        return None
+    sys.path.insert(0, str(helper.parent))
+    try:
+        from deploy_ci import shipped_file
+    except ImportError:
+        return None
+    finally:
+        sys.path.pop(0)
+    out = git(["log", "--first-parent", "--diff-merges=first-parent", "--no-renames",
+               "--format=%x00commit:%ct", "--name-only", "-z", f"{sha}..main", "--", *paths, "tools/console/"])
+    records = re.split(r"(?:^|\0)commit:(\d+)\0", out)
+    return [int(ts) for ts, files in zip(records[1::2], records[2::2])
+            if any(shipped_file(path.lstrip("\n")) for path in files.split("\0"))]
+
 
 def ready_numbers(cache, R=None):
     """Startable issues: the runner's own gate and ready rule when it can be loaded, else the plain label rule."""
@@ -809,8 +825,8 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         Rr = R or __import__("runner")
         cache = ctx.get("cache") or {}
         iss = [{**i, "labels": labels(i)} for i in cache.get("open") or []]
-        import lane_count      # #3574: the ONE lane count (#3422) the IDLE alarm uses; the raw in-progress count showed 2 of 1 lanes while IDLE (counted < lanes) was red
-        busy = len(lane_count.counted(iss, runs, now, cache.get("prs"), off_lane=getattr(Rr, "off_lane", None), canary_slot=getattr(Rr, "CANARY_SLOT", 0) > 0))
+        import lane_count      # #3574: the ONE lane count, the runner pass's own (what it starts, what it logs as busy): lane_count.holders
+        busy = len(lane_count.held(iss, runs, now, cache.get("prs"), off_lane=getattr(Rr, "off_lane", None), canary_slot=getattr(Rr, "CANARY_SLOT", 0) > 0))
         allowed = Rr.total_lanes()
         ctx["lanes_allowed"], ctx["lanes_busy"] = allowed, busy
         _dh = []
@@ -823,7 +839,9 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         rf = {int(k): v for k, v in (st.get("ready_free") or {}).items()}
         rdy = set(ctx.get("ready") or [])
         sp = ready_split(ctx.get("cache"), R) if rdy and free else None      # #2712: F1 clock only for work that can really start (owner / core held ready issues are not a wait)
-        if sp is not None: rdy = set(sp["startable"])
+        if sp is not None:
+            if not sp["startable"]: ctx["lanes_held"] = __import__("ready_hold").text(sp)      # #3574: C1 names who holds the ready work
+            rdy = set(sp["startable"])
         if rdy and free:
             if day_held(): rdy = set()      # #2712 (19 Dec step): the daily budget stops the start (C2 rule #4429): not a wait, the clock restarts
             else: rdy = set(queue_head(rdy, iss, allowed - busy, Rr))      # #1832: only as many tasks as there are free lanes wait on the runner; the rest wait their turn
@@ -951,6 +969,7 @@ def tick(now=None, runs=None, snap=None, **kw):
         if prev_beat is not None: ctx.setdefault("beat_age", {})["health"] = now - prev_beat
         rows, errs = collect(ctx)
         if ctx.get("idle_ticks") is not None: st["idle_split"] = idle_split(ctx)      # #2724: C2 minutes by cause + the main cause, in state.json
+        st["lanes_held"] = ctx.get("lanes_held", "")      # #3574: text() prints it on the C1 line
         if "sust" in ctx and snap is None: trk["sust"] = ctx["sust"]
         first = not (d / "rollup.jsonl").exists() and not st.get("backfilled")
         if first:
@@ -975,17 +994,22 @@ def tick(now=None, runs=None, snap=None, **kw):
         except OSError: pass
         return None
 
-def text(runs=None):
-    """The latest value and colour of every metric (from state.json), grouped; first line = the overall colour."""
+def text(runs=None, conf=None):
+    """The latest value and colour of every metric (from state.json), grouped; first line = the overall colour. The last line says when Slack is off on this machine (#5696)."""
     st = load_state(hdir(runs)); ms = st.get("metrics") or {}
     names = {"g": "green", "y": "yellow", "r": "red", "n": "no data"}
     lines = [f"overall: {names[overall([m['c'] for m in ms.values()])]} ({sum(1 for m in ms.values() if m['c'] == 'g')} of {len(ms)} green)"]
     for g in GROUPS:
         for id, spec in SPECS.items():
             if spec["group"] == g and id in ms:
-                m = ms[id]; lines.append(f"{id:3} [{m['c']}] {'-' if m['v'] is None else m['v']} {spec['unit']}  {spec['label']}")
+                m = ms[id]; lines.append(f"{id:3} [{m['c']}] {'-' if m['v'] is None else m['v']} {spec['unit']}  {spec['label']}" + (f"; no ready task can start: {st['lanes_held']}" if id == "C1" and st.get("lanes_held") else ""))
     fx = flaky_text(st)
     if fx: lines.append(fx)
+    if conf is None:
+        try: conf = localcfg.load(HERE)
+        except Exception: conf = {}
+    import slack_bridge
+    if slack_bridge.conf_here(conf) is None: lines.append("Slack: off on this machine (no tokens in the private folder, or [slack] enabled = false)")
     return "\n".join(lines)
 
 if __name__ == "__main__":

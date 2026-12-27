@@ -63,9 +63,8 @@ got = R.token_grace(byp, get_status, lambda s: clock.__setitem__(0, clock[0] + s
 assert R.usage_monitor.parse_tokens(got["comments"]) == {"input": 7, "output": 2, "cache_read": 30} and polls[0] == 3, (got, polls)
 polls[0] = -99; clock[0] = 0; assert R.token_grace(byp, get_status, lambda s: clock.__setitem__(0, clock[0] + s), lambda: clock[0], grace_s=100) is byp      # nothing came: unchanged, bounded
 assert clock[0] >= 100
-ok_st = {"state": "done", "line": "RESULT: DONE https://p", "comments": []}
-polls[0] = 0; assert R.token_grace(ok_st, get_status, lambda s: 1 / 0, lambda: 0, grace_s=300) is ok_st      # a worker that posted its RESULT line is not waited for
-have = {**byp, "comments": ["TOKENS: input=1 output=1 cache_read=1"]}; assert R.token_grace(have, get_status, lambda s: 1 / 0, lambda: 0, grace_s=300) is have
+ok_st = {"state": "done", "line": "RESULT: DONE https://p", "comments": ["TOKENS: input=1 output=1 cache_read=1"]}
+assert R.token_grace(ok_st, get_status, lambda s: 1 / 0, lambda: 0, grace_s=300) is ok_st      # a complete report takes no grace
 assert "token_grace(st, get_status, sleep, clock)" in body("remote_worker"), "remote_worker must wait the grace before it copies the TOKENS line"
 assert body("remote_worker").index("token_grace(") < body("remote_worker").index('note_tokens(n, "worker"'), "grace first, then the copy"
 # 7. (#4976) token_grace_min is in config.toml, and a by-PR end never blocks the worker thread longer than the cap, whatever the setting
@@ -75,4 +74,31 @@ assert R.TOKEN_GRACE_CAP_S == 300      # #4870: TOKEN_GRACE_S is the raw setting
 clock[0] = 0; polls[0] = -10**6
 assert R.token_grace(byp, get_status, lambda s: clock.__setitem__(0, clock[0] + s), lambda: clock[0], grace_s=3 * 3600, poll_s=70) is byp
 assert clock[0] <= 300, f"a 3 h setting blocked the worker {clock[0]} s (cap 300 s)"
+assert "run_tokens.py" in R.remote_worker_prompt(12, "review", labels=[R.OWNER_ORDER]), "the lane A cloud prompt must request tokens"
+
+# A complete zero report must not displace a real count from the same run.
+assert M.parse_tokens([
+    "TOKENS: input=7 output=2 cache_read=30",
+    "TOKENS: input=0 output=0 cache_read=0",
+]) == {"input": 7, "output": 2, "cache_read": 30}
+assert M.parse_tokens(["TOKENS: input=0 output=0 cache_read=0"]) is None
+sample = {"event": "worker_done", "input": 1, "output": 0, "cache_read": 0}
+gap = {**sample, "input": 0}
+assert M.zero_token_check([gap] + [sample] * 49)[0], "1 in 50 is within the 2% limit"
+assert not M.zero_token_check([gap] + [sample] * 48)[0], "1 in 49 is over the 2% limit"
+
+# Claude can keep the transcript under a custom configuration directory.
+import run_tokens as RT
+config = Path(RUNS) / "claude-config"
+project = config / "projects" / "-checkout"
+project.mkdir(parents=True)
+main = project / "active.jsonl"
+main.write_text(json.dumps({"type": "assistant", "message": {"id": "m", "usage": {"input_tokens": 7, "output_tokens": 2}}}))
+subs = project / "active" / "subagents"
+subs.mkdir(parents=True)
+(subs / "agent.jsonl").write_text(json.dumps({"type": "assistant", "message": {"id": "sub", "usage": {"input_tokens": 3, "cache_read_input_tokens": 30}}}))
+os.environ["CLAUDE_CONFIG_DIR"] = str(config)
+assert RT.line(sid="active") == "TOKENS: input=10 output=2 cache_read=30", RT.line(sid="active")
+assert RT.line(sid="missing") == "TOKENS: input=0 output=0 cache_read=0", "never report a different session when the ID is known"
+assert RT.line(path=main) == RT.line(sid="active"), "an explicit main transcript must include its subagents"
 print("ok")

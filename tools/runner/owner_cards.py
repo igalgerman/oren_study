@@ -71,7 +71,7 @@ def _rows(days=None, state="open"):
         # 'cut' (GitHub lists fewer files than the PR changed, over 3000) -> [] -> 'no readable file list' -> the owner; still 'failed' -> unread: a retry line, not the owner's
         return {"number": p["number"], "title": p["title"], "files": files or [], "patches": pt, "labels": p.get("labels") or [], "unread": st == "failed"}
     from concurrent.futures import ThreadPoolExecutor
-    with ThreadPoolExecutor(max_workers=8) as ex: rows = list(ex.map(one, prs))   # map keeps the PR order
+    with ThreadPoolExecutor(max_workers=8) as ex: rows = list(ex.map(__import__("ghcache").carry(one), prs))   # map keeps the PR order
     return rows
 
 # ---- #3596 point 4: the merge-OK cards left for the day are ONE table in the owner round, one answer per row ----

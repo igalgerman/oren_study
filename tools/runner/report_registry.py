@@ -8,6 +8,8 @@ Pure + injected (gh, files, notify): no network here.
 import hashlib, json, re, sys, time, tomllib, urllib.parse
 from datetime import datetime, timezone
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import private_jobs   # #5516
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
@@ -87,6 +89,7 @@ def tick(now, st, gh, repo, notify, reg=None, root=ROOT, runs=None, log=None):
         sent = st.setdefault("sent", [])
         for n, r in reg.items():
             if r.get("pending"): continue       # the job is not built yet (named issue); listed, not checked
+            if n in private_jobs.REPORTS and not private_jobs.on_pc(): continue   # #5516: a server's factory does not write this report
             try: misses = check(n, r, now, gh, repo, root, runs)
             except Exception as e:              # one broken report never hides the others; say it once per kind
                 if log and f"err-{n}-{type(e).__name__}" not in sent: sent.append(f"err-{n}-{type(e).__name__}"); log(f"report_registry: {n}: {type(e).__name__}: {str(e)[:120]}")

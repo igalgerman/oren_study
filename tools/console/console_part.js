@@ -3,11 +3,35 @@
    #866 exception, on purpose: /api/console/pc-watch takes only its own CONSOLE_WATCH_KEY (#3503: the READ key gets 403 there) and WRITES one notice row (and sends the push) when the PC has been silent 30 min / is back; it can write nothing else. */
 /* #3401 an update is owner-facing unless it is an agent alarm (the alarm push line, ALARM / NEEDS-ATTENTION / WATCHDOG lines): the agents handle those, they live in the journal and in the panel's one folded line */
 const CON_AGENT_NOTICE=/^\s*(?:\u26a0\ufe0f?\s*\u05d4\u05ea\u05e8\u05d0\u05d4|ALARM\b|NEEDS-ATTENTION\b|WATCHDOG\b)/;
-const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_questions_answered ON questions(answered_at);CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE INDEX IF NOT EXISTS idx_todos_status_created ON todos(status,created_at);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS push_subs_key(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS console_cmds(id INTEGER PRIMARY KEY AUTOINCREMENT,cmd TEXT NOT NULL,arg TEXT,confirm INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'queued',created_at INTEGER,done_at INTEGER,result TEXT);CREATE TABLE IF NOT EXISTS merge_cards(repo TEXT NOT NULL,key TEXT NOT NULL,pr INTEGER NOT NULL,head TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'asked',detail TEXT,at INTEGER,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_todos_created ON todos(created_at);CREATE INDEX IF NOT EXISTS idx_merge_cards_at ON merge_cards(at);CREATE INDEX IF NOT EXISTS idx_merge_cards_key ON merge_cards(key);CREATE INDEX IF NOT EXISTS idx_todos_done_at ON todos(done_at);CREATE TABLE IF NOT EXISTS merge_card_links(repo TEXT NOT NULL,key TEXT NOT NULL,link TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS question_why(repo TEXT NOT NULL,key TEXT NOT NULL,why TEXT,keep TEXT,why_you TEXT,blocks TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS question_card(repo TEXT NOT NULL,key TEXT NOT NULL,card TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS journal_adds(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,source TEXT NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,task INTEGER,corrects INTEGER);CREATE INDEX IF NOT EXISTS journal_adds_at ON journal_adds(at);CREATE TRIGGER IF NOT EXISTS journal_adds_no_update BEFORE UPDATE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TRIGGER IF NOT EXISTS journal_adds_no_delete BEFORE DELETE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TABLE IF NOT EXISTS con_sessions(hash TEXT PRIMARY KEY,at INTEGER NOT NULL,exp INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS con_login(at INTEGER NOT NULL,ip TEXT);CREATE INDEX IF NOT EXISTS idx_questions_answered ON questions(answered_at);CREATE INDEX IF NOT EXISTS idx_questions_asked ON questions(asked_at);CREATE INDEX IF NOT EXISTS idx_questions_answered_asked ON questions(answered_at,asked_at);CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,ts INTEGER NOT NULL,source TEXT NOT NULL,project TEXT,kind TEXT NOT NULL,event TEXT NOT NULL,severity TEXT NOT NULL,worker TEXT,issue INTEGER,cid TEXT,text TEXT NOT NULL,detail TEXT,icon TEXT);CREATE INDEX IF NOT EXISTS events_ts ON events(ts);CREATE INDEX IF NOT EXISTS events_issue ON events(issue,ts);CREATE INDEX IF NOT EXISTS events_kind_ts ON events(kind,ts);CREATE INDEX IF NOT EXISTS events_project_ts ON events(project,ts);CREATE INDEX IF NOT EXISTS events_sev_ts ON events(severity,ts);CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT,'events is append only'); END;CREATE TRIGGER IF NOT EXISTS events_keep_14d BEFORE DELETE ON events WHEN OLD.ts > CAST(strftime('%s','now') AS INTEGER) - 14*86400 BEGIN SELECT RAISE(ABORT,'events: only rows older than 14 days can go'); END;CREATE TABLE IF NOT EXISTS con_later(repo TEXT NOT NULL,key TEXT NOT NULL,until INTEGER NOT NULL,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS con_waits(repo TEXT NOT NULL,key TEXT NOT NULL,on_what TEXT,until_when TEXT,PRIMARY KEY(repo,key));";
+const CON_SQL="CREATE TABLE IF NOT EXISTS questions(repo TEXT NOT NULL,key TEXT NOT NULL,project TEXT,issue INTEGER,gates TEXT,text_he TEXT,options TEXT,recommended TEXT,asked_at INTEGER,answer TEXT,answered_at INTEGER,via TEXT,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_questions_answered ON questions(answered_at);CREATE TABLE IF NOT EXISTS notices(id INTEGER PRIMARY KEY AUTOINCREMENT,repo TEXT,project TEXT,at INTEGER,text_he TEXT,issue INTEGER);CREATE TABLE IF NOT EXISTS todos(key TEXT PRIMARY KEY,project TEXT NOT NULL,repo TEXT NOT NULL,issue INTEGER,kind TEXT NOT NULL,title_he TEXT NOT NULL,steps_he TEXT,\"check\" TEXT,status TEXT NOT NULL DEFAULT 'open',created_at INTEGER,done_at INTEGER,done_by TEXT,tap_at INTEGER,missing TEXT);CREATE INDEX IF NOT EXISTS idx_todos_status_created ON todos(status,created_at);CREATE TABLE IF NOT EXISTS console_msgs(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL,text_he TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'draft',created_at INTEGER,sent_at INTEGER,issue INTEGER,title TEXT,reply TEXT,replied_at INTEGER,project TEXT,repo TEXT);CREATE TABLE IF NOT EXISTS console_projects(name TEXT PRIMARY KEY,repo TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS pending_answers(repo TEXT NOT NULL,key TEXT NOT NULL,answer TEXT,quote TEXT,at INTEGER,until INTEGER,state TEXT NOT NULL DEFAULT 'pending',decision TEXT,decided_at INTEGER,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS topics_view(id INTEGER PRIMARY KEY CHECK(id=1),at INTEGER,body TEXT);CREATE TABLE IF NOT EXISTS push_subs(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS push_subs_key(endpoint TEXT PRIMARY KEY,p256dh TEXT NOT NULL,auth TEXT NOT NULL,at INTEGER);CREATE TABLE IF NOT EXISTS console_state(project TEXT PRIMARY KEY,repo TEXT NOT NULL,json TEXT NOT NULL,at INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS console_cmds(id INTEGER PRIMARY KEY AUTOINCREMENT,cmd TEXT NOT NULL,arg TEXT,confirm INTEGER NOT NULL DEFAULT 0,status TEXT NOT NULL DEFAULT 'queued',created_at INTEGER,done_at INTEGER,result TEXT);CREATE TABLE IF NOT EXISTS merge_cards(repo TEXT NOT NULL,key TEXT NOT NULL,pr INTEGER NOT NULL,head TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'asked',detail TEXT,at INTEGER,PRIMARY KEY(repo,key));CREATE INDEX IF NOT EXISTS idx_todos_created ON todos(created_at);CREATE INDEX IF NOT EXISTS idx_merge_cards_at ON merge_cards(at);CREATE INDEX IF NOT EXISTS idx_merge_cards_key ON merge_cards(key);CREATE INDEX IF NOT EXISTS idx_todos_done_at ON todos(done_at);CREATE TABLE IF NOT EXISTS merge_card_links(repo TEXT NOT NULL,key TEXT NOT NULL,link TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS question_why(repo TEXT NOT NULL,key TEXT NOT NULL,why TEXT,keep TEXT,why_you TEXT,blocks TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS question_card(repo TEXT NOT NULL,key TEXT NOT NULL,card TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS journal_adds(id INTEGER PRIMARY KEY AUTOINCREMENT,at INTEGER NOT NULL,source TEXT NOT NULL,kind TEXT NOT NULL,text TEXT NOT NULL,task INTEGER,corrects INTEGER);CREATE INDEX IF NOT EXISTS journal_adds_at ON journal_adds(at);CREATE TRIGGER IF NOT EXISTS journal_adds_no_update BEFORE UPDATE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TRIGGER IF NOT EXISTS journal_adds_no_delete BEFORE DELETE ON journal_adds BEGIN SELECT RAISE(ABORT,'journal_adds is append only'); END;CREATE TABLE IF NOT EXISTS con_sessions(hash TEXT PRIMARY KEY,at INTEGER NOT NULL,exp INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS con_login(at INTEGER NOT NULL,ip TEXT);CREATE INDEX IF NOT EXISTS idx_questions_answered ON questions(answered_at);CREATE INDEX IF NOT EXISTS idx_questions_asked ON questions(asked_at);CREATE INDEX IF NOT EXISTS idx_questions_answered_asked ON questions(answered_at,asked_at);CREATE TABLE IF NOT EXISTS events(id TEXT PRIMARY KEY,ts INTEGER NOT NULL,source TEXT NOT NULL,project TEXT,kind TEXT NOT NULL,event TEXT NOT NULL,severity TEXT NOT NULL,worker TEXT,issue INTEGER,cid TEXT,text TEXT NOT NULL,detail TEXT,icon TEXT);CREATE INDEX IF NOT EXISTS events_ts ON events(ts);CREATE INDEX IF NOT EXISTS events_issue ON events(issue,ts);CREATE INDEX IF NOT EXISTS events_kind_ts ON events(kind,ts);CREATE INDEX IF NOT EXISTS events_project_ts ON events(project,ts);CREATE INDEX IF NOT EXISTS events_sev_ts ON events(severity,ts);CREATE TRIGGER IF NOT EXISTS events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT,'events is append only'); END;CREATE TRIGGER IF NOT EXISTS events_keep_14d BEFORE DELETE ON events WHEN OLD.ts > CAST(strftime('%s','now') AS INTEGER) - 14*86400 BEGIN SELECT RAISE(ABORT,'events: only rows older than 14 days can go'); END;CREATE TABLE IF NOT EXISTS con_later(repo TEXT NOT NULL,key TEXT NOT NULL,until INTEGER NOT NULL,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS con_waits(repo TEXT NOT NULL,key TEXT NOT NULL,on_what TEXT,until_when TEXT,PRIMARY KEY(repo,key));CREATE TABLE IF NOT EXISTS site_keys(name TEXT PRIMARY KEY,sealed TEXT NOT NULL,at INTEGER NOT NULL);";
 /* #4989 "open OR done since" as two indexed branches: an OR (and the ORDER BY with it) walked the whole table on every poll. Bind: the done cut in ms. */
 const conTodoSince=(cols,limit)=>"SELECT * FROM (SELECT "+cols+" FROM todos WHERE status='open' ORDER BY created_at DESC LIMIT "+limit+") UNION ALL SELECT * FROM (SELECT "+cols+" FROM todos INDEXED BY idx_todos_done_at WHERE done_at>? AND status<>'open') ORDER BY created_at DESC LIMIT "+limit;
 const conDbs=new WeakSet();/* tables created once per DB binding */
 async function conAuth(req,secret){const k=req.headers.get('x-console-key')||'';if(!k||!secret)return false;return (await sha(k))===(await sha(secret));}
+/* #5728 the key store: an agent makes a console-site key and stores it here through POST /api/console/key-store (tools/console_key.py), with no owner step per key. Write only: no route returns a stored value.
+   Its own token CONSOLE_STORE_TOKEN opens this one door. Only the names below can be stored: machine doors. NEVER add a key that decides who the owner is or speaks for him: the answer key, the sign key,
+   the sign-in secrets (Google, owner address, mail), the push key (its import can write answers), the hook secret, or the store's own two. A new door's key: add its name here and read it with conSiteKey.
+   Values are encrypted (AES-GCM) with the site secret CONSOLE_STORE_SEAL, tied to their name. Weaker than a site secret: whoever has BOTH the database and that secret can read them. */
+const CON_STORE_NAMES=['CONSOLE_WATCH_KEY','CONSOLE_SUBSCRIBE_KEY'];
+const conSealKey=async env=>crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',new TextEncoder().encode('console-key-store|'+env.CONSOLE_STORE_SEAL)),'AES-GCM',false,['encrypt','decrypt']);
+const conSealOpt=(iv,name)=>({name:'AES-GCM',iv,additionalData:new TextEncoder().encode(name)});
+async function conSeal(env,name,value){const iv=crypto.getRandomValues(new Uint8Array(12)),c=new Uint8Array(await crypto.subtle.encrypt(conSealOpt(iv,name),await conSealKey(env),new TextEncoder().encode(value)));
+ return btoa(String.fromCharCode(...iv,...c));}
+/* the value of a storable key: the site secret first, then the store; undefined (= the door stays shut) when it is in neither or does not decrypt. No key in the request = no database read. */
+async function conSiteKey(req,env,name){
+ if(env[name])return env[name];
+ if(!req.headers.get('x-console-key')||!env.CONSOLE_STORE_SEAL)return undefined;
+ const r=await env.DB.prepare('SELECT sealed FROM site_keys WHERE name=?').bind(name).first();if(!r)return undefined;
+ try{const b=conB64u(r.sealed);return new TextDecoder().decode(await crypto.subtle.decrypt(conSealOpt(b.slice(0,12),name),await conSealKey(env),b.slice(12)));}catch(e){return undefined;}}
+async function conStoreKey(req,env,o){
+ if(!env.CONSOLE_STORE_TOKEN||!env.CONSOLE_STORE_SEAL)return J({error:'key store not set up'},503);
+ if(!(await conAuth(req,env.CONSOLE_STORE_TOKEN)))return J({error:'forbidden'},403);
+ const name=o.name,v=o.value;
+ if(typeof name!=='string'||!CON_STORE_NAMES.includes(name))return J({error:'name not allowed'},400);
+ if(typeof v!=='string'||!/^[\w-]{32,200}$/.test(v)||v===env.CONSOLE_STORE_TOKEN)return J({error:'bad value'},400);/* the token as a value would make it open a second door */
+ if(env[name])return J({error:'set as a site secret'},409);/* the site secret wins, so a stored one would do nothing */
+ const w=await env.DB.prepare('INSERT INTO site_keys(name,sealed,at) VALUES(?,?,?) ON CONFLICT(name) DO '+(o.replace===true?'UPDATE SET sealed=excluded.sealed,at=excluded.at':'NOTHING')).bind(name,await conSeal(env,name,v),Date.now()).run();
+ return w&&w.meta&&w.meta.changes===1?J({ok:true,name}):J({error:'already stored'},409);}
 /* #3732 sign in with Google, the owner's account only. The worker runs the server-side OAuth code flow (state + PKCE in a short cookie), checks Google's ID token itself
    (RS256 against Google's published keys, aud, issuer, expiry, email_verified, nonce, email = OWNER_EMAIL) and starts a session: a random cookie (HttpOnly, Secure, SameSite=Strict, 30 days),
    stored only as its hash in D1. A session opens the page's own doors (read and answer, like the read and answer keys did); it never opens a push door, the journal add door or the mcp door.
@@ -100,6 +124,9 @@ const conKey=x=>conStr(x,120)&&/^[\w.:#-]+$/.test(x);
 const conCheck=x=>typeof x==='string'&&/^[\w:.=#\/-]{0,80}$/.test(x);/* #4431 a done check: a strict allow-list (letters, digits, _ : . - and = # / for a `main-has:path=text` or `variable:NAME=VALUE` check); no space, quote, backtick, $ or ; ; the checks are read back and run by the watchdog */
 /* gates: repo#n strings; a plain n (number or "n") = the question's own repo */
 function conGates(g){if(g==null)return [];if(!Array.isArray(g)||g.length>20)return null;const o=[];for(const x of g){const s=String(x);if(!/^(\d{1,7}|[\w.-]+\/[\w.-]+#\d{1,7})$/.test(s))return null;o.push(s);}return o;}
+/* Messages to deliver, and delivered tasks still waiting for an issue number (for a week). */
+async function conQueuedMsgs(env){return ((await env.DB.prepare("SELECT id,kind,text_he,status,created_at,sent_at,issue,project,repo FROM console_msgs WHERE status='queued' OR (status='sent' AND kind='task' AND issue IS NULL AND sent_at>?) ORDER BY status='queued' DESC,id LIMIT 50").bind(Date.now()-7*864e5).all()).results)||[];}
+
 async function consoleApi(req,env,u){
  if(!env.DB)return J({error:'no db'},503);
  if(!conDbs.has(env.DB)){if(env.DB.exec)await env.DB.exec(CON_SQL);conDbs.add(env.DB);}
@@ -111,7 +138,7 @@ async function consoleApi(req,env,u){
   if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
   if(!conRepo(o.repo)||!conStr(o.text_he,2000)||(o.project!=null&&!conStr(o.project,60))||(o.issue!=null&&!Number.isInteger(o.issue)))return J({error:'bad request'},400);
   const now=Date.now();
-  if(p==='/api/console/notice'){const r=await env.DB.prepare('INSERT INTO notices(repo,project,at,text_he,issue) VALUES(?,?,?,?,?)').bind(o.repo,o.project||null,now,o.text_he,o.issue==null?null:o.issue).run();return J({ok:true,id:r&&r.meta?r.meta.last_row_id:null});}
+  if(p==='/api/console/notice'){const r=await env.DB.prepare('INSERT INTO notices(repo,project,at,text_he,issue) VALUES(?,?,?,?,?)').bind(o.repo,o.project||null,now,o.text_he,o.issue==null?null:o.issue).run();if(o.ring===true)await conPushAll(env,u.origin);/* #6312 a step that needs him now rings; a plain notice never does */return J({ok:true,id:r&&r.meta?r.meta.last_row_id:null});}
   const g=conGates(o.gates);if(!conKey(o.key)||g===null||(o.options!=null&&(!Array.isArray(o.options)||o.options.length>10))||(o.recommended!=null&&!conStr(o.recommended,200)))return J({error:'bad request'},400);
   /* the same (repo,key) is one row: a second push updates the text of a question still open; an answered one is never touched */
   await conSaveWhy(env,o.repo,o.key,o.why);/* #3399 why / why-you / keep / what it blocks: a side table, like the merge card link */
@@ -121,10 +148,11 @@ async function consoleApi(req,env,u){
   if(o.merge&&Number.isInteger(o.merge.pr)&&/^[0-9a-f]{40}$/.test(o.merge.head||'')){await env.DB.prepare('INSERT OR IGNORE INTO merge_cards(repo,key,pr,head,at) VALUES(?,?,?,?,?)').bind(o.repo,o.key,o.merge.pr,o.merge.head,now).run();await env.DB.prepare('INSERT OR IGNORE INTO merge_card_links(repo,key,link) VALUES(?,?,?)').bind(o.repo,o.key,conLink(o.merge.link)).run();}/* #2869 a merge card: tied to this exact head */
   await conPushNew(env,o.repo,o.key,u.origin);/* #879 one push per NEW question (never for an update, a notice or an answered one) */
   return J({ok:true,created:true});}
+ if(p==='/api/console/key-store')return post?conStoreKey(req,env,o):J({error:'method'},405);/* #5728 write only */
  /* #866 the silent-PC tick (see conPcSilence): its own watch key, GET or POST, no body */
  if(p==='/api/console/pc-watch'){
   if(!(get||post))return J({error:'method'},405);
-  if(!(await conAuth(req,env.CONSOLE_WATCH_KEY)))return J({error:'forbidden'},403);
+  if(!(await conAuth(req,await conSiteKey(req,env,'CONSOLE_WATCH_KEY'))))return J({error:'forbidden'},403);
   return conPcWatch(env,u);}
  /* #879 Web Push: the page asks the public key, then stores its browser subscription (#3424: login session, never the read key) */
  if(p==='/api/console/vapid-key'){
@@ -139,7 +167,7 @@ async function consoleApi(req,env,u){
  if(p==='/api/console/push-subscribe'){
   if(!post)return J({error:'method'},405);
   /* #3424 its own door: the owner's login session (his phone, table push_subs) or the dedicated CONSOLE_SUBSCRIBE_KEY (a script, table push_subs_key). The read key is refused. */
-  if(!(await conAuthS(req,env,env.CONSOLE_SUBSCRIBE_KEY)))return J({error:'forbidden'},403);
+  if(!(await conAuthS(req,env,await conSiteKey(req,env,'CONSOLE_SUBSCRIBE_KEY'))))return J({error:'forbidden'},403);
   const tbl=req.headers.get('x-console-key')?'push_subs_key':'push_subs';
   const k=o.keys||{};
   if(!conStr(o.endpoint,600)||!/^https:\/\/[^\s]+$/.test(o.endpoint)||!conStr(k.p256dh,200)||!conStr(k.auth,100))return J({error:'bad request'},400);
@@ -189,8 +217,13 @@ async function consoleApi(req,env,u){
   if(!post)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
   const ws=o.waits;if(!Array.isArray(ws)||ws.length>400||!ws.every(x=>x&&conRepo(x.repo)&&conKey(x.key)&&(x.on==null||typeof x.on==='string')&&(x.when==null||typeof x.when==='string')))return J({error:'bad request'},400);
-  /* #5017 one D1 batch (one transaction): a failure partway leaves the old list, never half of it; long texts are cut, never a refused list */
-  const sts=[env.DB.prepare('DELETE FROM con_waits')].concat(ws.map(x=>env.DB.prepare('INSERT OR REPLACE INTO con_waits(repo,key,on_what,until_when) VALUES(?,?,?,?)').bind(x.repo,x.key,(x.on||'').slice(0,300)||null,(x.when||'').slice(0,300)||null)));
+  /* #5017 one D1 batch (one transaction): a failure partway leaves the old list, never half of it; long texts are cut, never a refused list
+     #5818 only the rows that differ are written (the whole list on every change was rows x 4 of the account's 100,000 free row writes a day) */
+  const id=x=>x.repo+'|'+x.key,want=new Map(ws.map(x=>[id(x),[x.repo,x.key,(x.on||'').slice(0,300)||null,(x.when||'').slice(0,300)||null]]));
+  const had=new Map((((await env.DB.prepare('SELECT repo,key,on_what,until_when FROM con_waits').all()).results)||[]).map(r=>[id(r),r]));
+  const sts=[...had.values()].filter(r=>!want.has(id(r))).map(r=>env.DB.prepare('DELETE FROM con_waits WHERE repo=? AND key=?').bind(r.repo,r.key))
+   .concat([...want].filter(([k,v])=>{const r=had.get(k);return !r||r.on_what!==v[2]||r.until_when!==v[3];}).map(([,v])=>env.DB.prepare('INSERT INTO con_waits(repo,key,on_what,until_when) VALUES(?,?,?,?) ON CONFLICT(repo,key) DO UPDATE SET on_what=excluded.on_what,until_when=excluded.until_when').bind(...v)));
+  if(!sts.length)return J({ok:true,count:ws.length});
   if(typeof env.DB.batch==='function')await env.DB.batch(sts);else for(const s of sts)await s.run();
   return J({ok:true,count:ws.length});}
  if(p==='/api/console/todos'){
@@ -280,8 +313,7 @@ async function consoleApi(req,env,u){
  if(p==='/api/console/msgs'){
   if(!get)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
-  /* to deliver, and delivered tasks that still wait for their issue number (a week) */
-  return J({msgs:((await env.DB.prepare("SELECT id,kind,text_he,status,created_at,sent_at,issue,project,repo FROM console_msgs WHERE status='queued' OR (status='sent' AND kind='task' AND issue IS NULL AND sent_at>?) ORDER BY status='queued' DESC,id LIMIT 50").bind(Date.now()-7*864e5).all()).results)||[]});}
+  return J({msgs:await conQueuedMsgs(env)});}
  if(p==='/api/console/msg-sent'||p==='/api/console/msg-issue'||p==='/api/console/msg-reply'){
   if(!post)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
@@ -339,11 +371,16 @@ async function consoleApi(req,env,u){
   return J({ok:true,id:r&&r.meta?r.meta.last_row_id:null,queued:true});}
  if(p==='/api/console/cmds'){
   if(!get)return J({error:'method'},405);
-  if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  const q=u.searchParams.get('queued')==='1',msgs=q&&u.searchParams.get('msgs')==='1';
+  /* The joined response includes the message queue, which requires the read key. */
+  const allowed=msgs?await conAuth(req,env.CONSOLE_READ_KEY):await conAuthS(req,env,env.CONSOLE_READ_KEY);
+  if(!allowed)return J({error:'forbidden'},403);
   /* ?queued=1 (the watchdog): only the queued rows, oldest first; plain (the page): the last 20 of any status */
-  const q=u.searchParams.get('queued')==='1';
   const rows=((await env.DB.prepare(q?"SELECT id,cmd,arg,confirm,status,created_at,done_at,result FROM console_cmds WHERE status='queued' ORDER BY id LIMIT 20":'SELECT id,cmd,arg,confirm,status,created_at,done_at,result FROM console_cmds ORDER BY id DESC LIMIT 20').all()).results)||[];
-  const out=rows.map(r=>({...r,confirm:r.confirm===1}));return J({cmds:q?out:out.reverse()});}
+  const out={cmds:rows.map(r=>({...r,confirm:r.confirm===1}))};
+  if(!q)out.cmds.reverse();
+  if(msgs)out.msgs=await conQueuedMsgs(env);
+  return J(out);}
  if(p==='/api/console/cmd-done'){
   if(!post)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
@@ -365,10 +402,10 @@ async function consoleApi(req,env,u){
   const smax=o.project==='journal'?CON_JOURNAL_IN_MAX:CON_STATE_MAX,sz=x=>new TextEncoder().encode(JSON.stringify(x==null?null:x)).length;if(sz(o.state)>smax)return J({error:'too big (max '+smax+' bytes)'},413);
   const v=(o.project==='health'?conHealthClean:o.project==='now'?conNowClean:o.project==='weekly'?conWeeklyClean:o.project==='journal'?conJournalClean:conStateClean)(o.state);if(!v)return J({error:'bad request'+(o.project==='journal'&&conJWhy?' ('+conJWhy+')':'')},400);
   if(o.project==='journal'&&sz(v)>CON_JOURNAL_MAX)return J({error:'too big (max '+CON_JOURNAL_MAX+' bytes)'},413);/* #4264 the stored row is checked AFTER the clean: an old-shape push (its 48 h events inside, up to 26000 B) is accepted, the events are dropped */
-  await env.DB.prepare('INSERT OR REPLACE INTO console_state(project,repo,json,at) VALUES(?,?,?,?)').bind(o.project,o.repo,JSON.stringify(v),Date.now()).run();
+  await env.DB.prepare('INSERT INTO console_state(project,repo,json,at) VALUES(?,?,?,?) ON CONFLICT(project) DO UPDATE SET repo=excluded.repo,json=excluded.json,at=excluded.at')/* #5818 one row written, a REPLACE is a delete and an insert */.bind(o.project,o.repo,JSON.stringify(v),Date.now()).run();
   return J({ok:true});}
  /* #3736 the console DIARY: every journal event the PC pushes, in the console's own D1 table `events` (migration 0015). PUSH (push key): a batch of at most 200 events a minute, deduped by event id (INSERT OR IGNORE:
-    append only, the table refuses UPDATE), `purge:true` once a day drops rows older than 14 days. READ (session, journal read key or console read key): filters + text search on the plain sentence + cursor paging (at most 100 rows),
+    append only, the table refuses UPDATE), `purge:true` once a day drops rows older than 14 days (at most CON_EVT_PURGE). READ (session, journal read key or console read key): filters + text search on the plain sentence + cursor paging (at most 100 rows),
     one answer cached 60 s per query AFTER the key check. The numbers are in tools/runner/d1_budget.json (`events`, a test compares them with the constants here). No play data: an event with a secret shape, a private-looking
     field (answer, text, question, kid, play ...), free text or a bad shape is SKIPPED, a question event keeps no detail. */
  if(p==='/api/console/events'){
@@ -382,7 +419,7 @@ async function consoleApi(req,env,u){
    const rs=rows.length?(typeof env.DB.batch==='function'?await env.DB.batch(rows.map(ins)):await Promise.all(rows.map(r=>ins(r).run()))):[];
    for(const r of rs){if(r&&r.meta&&r.meta.changes>0)added++;else dup++;}
    const out={ok:true,added,dup,skipped};
-   if(o.purge===true){/* a 1 h margin: a row only just past 14 days is left for the next purge, so the table's own 14-day rule never meets a clock a little apart */const r=await env.DB.prepare('DELETE FROM events WHERE ts<?').bind(Math.floor(Date.now()/1000)-CON_EVT_KEEP_DAYS*86400-3600).run();out.purged=r&&r.meta?r.meta.changes:0;}
+   if(o.purge===true){/* a 1 h margin: a row only just past 14 days is left for the next purge, so the table's own 14-day rule never meets a clock a little apart. #5818 at most CON_EVT_PURGE rows, the oldest first: each drop is 7 row writes of the free 100,000 a day */const r=await env.DB.prepare('DELETE FROM events WHERE id IN (SELECT id FROM events WHERE ts<? ORDER BY ts LIMIT ?)').bind(Math.floor(Date.now()/1000)-CON_EVT_KEEP_DAYS*86400-3600,CON_EVT_PURGE).run();out.purged=r&&r.meta?r.meta.changes:0;}
    return J(out);}
   if(!((await conAuth(req,env.JOURNAL_READ_KEY))||(await conAuthS(req,env,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
   const qy=conEvQuery(u);if(qy.err)return J({error:'bad request: '+qy.err},400);
@@ -452,7 +489,7 @@ async function consoleApi(req,env,u){
   const wr=((await env.DB.prepare([wb("severity='warn'"),wb("severity='error'"),wb("severity='critical'"),wb("kind='prob' AND severity NOT IN ('warn','error','critical')")].join(' UNION ALL ')+' ORDER BY ts DESC,id DESC LIMIT 121').bind(wsince,wsince,wsince,wsince).all()).results)||[],wrCut=wr.length>120;if(wrCut)wr.pop();/* warn+ rows and every incident_* row (kind prob, an incident_resolved row is info) of the whole 48 h next to the newest rows */
   const seenE=new Set(er.map(r=>r.id)),rfT=erCut?er[er.length-1].ts:null,pfT=erCut&&wrCut?wr[wr.length-1].ts:null,erAll=er.concat(wr.filter(r=>!seenE.has(r.id))).sort((a,b)=>b.ts-a.ts||(a.id<b.id?1:-1));
   const evs=erAll.map(r=>({t:r.ts,s:r.source,v:r.severity,e:r.event,c:r.cid,...(r.project?{p:r.project}:{}),...(r.worker!=null?{w:r.worker}:{}),...(r.issue!=null?{k:r.issue}:{}),...(r.detail?{d:r.detail}:{})}));
-  const qs=((await env.DB.prepare(['answered_at IS NULL','answered_at IS NOT NULL'].map((w,i)=>'SELECT * FROM (SELECT repo,key,project,issue,gates,asked_at,answered_at,via FROM questions'+(i?' INDEXED BY idx_questions_asked':'')+' WHERE '+w+' ORDER BY asked_at DESC LIMIT 50)').join(' UNION ALL ')+' LIMIT 50').all()).results)||[];/* pending first; the answer and the text are never read */
+  const qs=((await env.DB.prepare('SELECT * FROM ('+['answered_at IS NULL','answered_at IS NOT NULL'].map((w,i)=>'SELECT * FROM (SELECT repo,key,project,issue,gates,asked_at,answered_at,via FROM questions'+(i?' INDEXED BY idx_questions_asked':'')+' WHERE '+w+' ORDER BY asked_at DESC LIMIT 50)').join(' UNION ALL ')+') ORDER BY answered_at IS NOT NULL,asked_at DESC LIMIT 50').all()).results)||[];/* pending first; the answer and the text are never read */
   const mc={};if(qs.length)for(const x of(((await env.DB.prepare('SELECT m.repo,m.key,m.pr,m.head,m.state FROM merge_cards m WHERE m.key IN ('+qs.map(()=>'?').join(',')+')').bind(...qs.map(r=>r.key)).all()).results)||[]))mc[x.repo+'|'+x.key]=x;/* only the shown questions */
   const questions=qs.map(r=>{const m=mc[r.repo+'|'+r.key],g=[];try{for(const x of JSON.parse(r.gates||'[]'))g.push(String(x));}catch(e){}
    return {repo:r.repo,key:r.key,project:r.project,issue:r.issue,gates:g,state:r.answered_at==null?'pending':r.via==='closed-local'?'closed':'answered',asked_at:r.asked_at,answered_at:r.answered_at,via:r.answered_at==null?null:r.via,
@@ -485,12 +522,13 @@ async function conPushNew(env,repo,key,origin){
   if(!q||q.answered_at!=null)return;
   await conPushAll(env,origin);
  }catch(e){}}
+/* urgency high: a sleeping phone gets it now, not at its next wake-up; ttl one day: a phone that was off still gets it */
 async function conPushAll(env,origin){
  try{
   if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY)return;
   const subs=((await env.DB.prepare('SELECT endpoint FROM (SELECT endpoint,0 AS rk,at FROM push_subs UNION ALL SELECT endpoint,1 AS rk,at FROM push_subs_key) ORDER BY rk,at DESC,endpoint LIMIT 20').all()).results)||[];
   await Promise.all(subs.map(async s=>{try{
-   const r=await fetch(s.endpoint,{method:'POST',headers:{authorization:await conVapid(env,s.endpoint,origin),ttl:'3600',urgency:'normal','content-length':'0'},signal:typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(4000):undefined});
+   const r=await fetch(s.endpoint,{method:'POST',headers:{authorization:await conVapid(env,s.endpoint,origin),ttl:'86400',urgency:'high','content-length':'0'},signal:typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(4000):undefined});
    if(r.status===404||r.status===410){await env.DB.prepare('DELETE FROM push_subs WHERE endpoint=?').bind(s.endpoint).run();await env.DB.prepare('DELETE FROM push_subs_key WHERE endpoint=?').bind(s.endpoint).run();}
   }catch(e){}}));
  }catch(e){}}
@@ -829,7 +867,7 @@ function conJournalAddClean(o){
  if(!id(o.task)||!id(o.corrects)||(o.corrects!=null&&o.kind!=='correction'))return null;
  return {text:o.text.trim(),kind:o.kind,task:o.task==null?null:o.task,corrects:o.corrects==null?null:o.corrects};}
 /* #3736 the diary: limits (tools/runner/d1_budget.json `events` says the same numbers; a test compares), the plain-sentence builder (the wording of the page's #3408 table, as text) and the checks */
-const CON_EVT_BATCH=200,CON_EVT_PAGE=100,CON_EVT_KEEP_DAYS=14,CON_EVT_CACHE_S=60;
+const CON_EVT_BATCH=200,CON_EVT_PAGE=100,CON_EVT_KEEP_DAYS=14,CON_EVT_CACHE_S=60,CON_EVT_PURGE=2500;
 const CON_EVT_CHIPS=['prob','merge','work','q','restart'],CON_EVT_SEV=['debug','info','warn','error','critical'];
 const conEvOn=(T,w)=>T?' '+w+' '+T:'',conEvOf=T=>T||'משימה',conEvRs=e=>((/\bresult=(\w+)/.exec(e.d||'')||[])[1]||''),conEvDv=(e,k)=>((new RegExp('\\b'+k+'=(\\S+)').exec(e.d||'')||[])[1]||'');
 const CON_PVN={claude:'Claude',codex:'Codex',agy:'Agy',opencode:'OpenCode'},CON_PVW={limit:'הגיע לגבול',error:'שגיאה',outage:'תקלה אצל הספק',login:'כניסה נכשלה',timeout:'לא ענה בזמן',busy:'עסוק'},conPvw=w=>CON_PVW[w]?' ('+CON_PVW[w]+')':'';      /* #5061 a fallback or a dead end of the provider router, one line in the hour it happened */
@@ -859,6 +897,7 @@ const CON_EVT={
  owner_answer:['q','i-bell',()=>'ענית על שאלה'],
  restarted:['restart','i-redo',(T,e)=>{const w=conEvDv(e,'what'),n=conEvDv(e,'name'),rc=conEvDv(e,'rc'),bad=rc!==''&&rc!=='0',who=w==='control'?'חלון בקרה'+(n?' '+n:''):w==='watchdog'?'השומר':'';
   return who?(bad?'ההפעלה מחדש של '+who+' נכשלה':who+' הופעל מחדש'):bad?'ההפעלה מחדש נכשלה':'המערכת הופעלה מחדש';}],
+ watchdog_outage:['restart','i-redo',(T,e)=>{const m=/\bminutes=(\d+)/.exec(e.d||'');return m?'השומר לא פעל במשך '+m[1]+' דקות וחזר לפעול':'השומר הפסיק לפעול וחזר לפעול';}],
  pc_down:['restart','i-redo',(T,e)=>{const m=/\bminutes=(\d+)/.exec(e.d||'');return m?'המחשב היה כבוי '+m[1]+' דקות וחזר לפעול':'המחשב היה כבוי וחזר לפעול';}],
  poller_exit:['restart','i-redo',()=>'מנגנון ההפעלה נעצר'],
  poller_replaced:['restart','i-redo',()=>'מנגנון ההפעלה הוחלף בגרסה חדשה'],
@@ -948,7 +987,7 @@ function conNowClean(o){
  if(o.projects!=null){if(!Array.isArray(o.projects)||o.projects.length>8||!o.projects.every(x=>typeof x==='string'&&x.length>0&&x.length<=60))return null;out.projects=o.projects;}
  if(o.by_project!=null){const b=o.by_project;if(typeof b!=='object'||Array.isArray(b)||Object.keys(b).length>8)return null;out.by_project={};
   for(const k of Object.keys(b)){const x=b[k];if(!k||k.length>60||!x||typeof x!=='object'||Array.isArray(x))return null;const r={};
-   for(const f of ['working','can_start','waits_for_you','blocked','parked','prs','done_today','needs_you']){const v=x[f]==null?null:x[f];if(v!==null&&!nn(v))return null;r[f]=v;}out.by_project[k]=r;}}
+   for(const f of ['working','can_start','waits_for_you','blocked','parked','prs','done_today','needs_you','idle']){const v=x[f]==null?null:x[f];if(v!==null&&!nn(v))return null;r[f]=v;}out.by_project[k]=r;}}
  /* #5333 the status table per sub-project: per row the name and six numbers, plus the 'the 7-day count is partial' mark. Optional (an older push has none; null = unknown) */
  if(o.areas!=null){const a=o.areas;if(typeof a!=='object'||!Array.isArray(a.rows)||a.rows.length>12||typeof a.partial!=='boolean')return null;out.areas={rows:[],partial:a.partial};
   for(const x of a.rows){if(!x||!x.name||!sx(x.name,40))return null;const r={name:x.name};for(const k of ['open','working','waits','blocked','done_24h','done_7d']){if(!nn(x[k]))return null;r[k]=x[k];}out.areas.rows.push(r);}}

@@ -33,7 +33,7 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 - Every turn: green PRs to review/merge, `RESULT:` lines, blocked issues (CLAUDE.md 'Be proactive'). Per finished run: ONE line to the owner (done / live link, or blocked + why).
 - SOS (#2595): `SOS #n` from the watchdog is a standing task (re-sent every 10 min; a receipt does not close it) until a lane runs + an issue starts. Each cycle say the first blocker and what you tried; fix it yourself (restart, lock, config, fix PR); the owner only for a hard-stop.
 - Guide the owner only when needed. Never ask him to run what you can.
-- Stats: `python3 tools/runner/dashboard.py --text`.
+- An alarm with a `Do:` line (#5674): run it, tell its result.
 - Token saving (#1513): run independent reads together in one turn, the time in the same command; leave the watchdog's checks to it.
 - No own watcher (#1592): never start a Monitor, a background `gh pr checks --watch` or any polling loop for PR checks, CI, merges or deploys, and never a session cron: the watchdog and the runner already watch these (table: `docs/agents/orchestrator-reference.md`, 'What the watchdog already watches'). A later check is a `Due: YYYY-MM-DD HH:MM` line on the issue (#241, time from `israel_time.py`), never a cron. After a restart do NOT re-create watchers or crons; the Due: lines are still there.
 

@@ -31,8 +31,8 @@ def rows_per_hour_game_health(step_s=None, window_ms=None):
     if window_ms is not None: T.WINDOW_MS, old = window_ms, T.WINDOW_MS
     else: old = T.WINDOW_MS
     try:
-        with tempfile.TemporaryDirectory() as h:
-            T.tick(now=1_700_000_000, force=True, home=h, get=get, put=lambda *a, **k: 200, uni={}, site={}, s5=None)
+        h = tempfile.mkdtemp()
+        T.tick(now=1_700_000_000, force=True, home=h, get=get, put=lambda *a, **k: 200, uni={}, site={}, s5=None)
     finally: T.WINDOW_MS = old
     return served[0] * (3600 / (step_s or T.STEP_S))
 
@@ -45,6 +45,22 @@ def test_every_step_has_a_budget():                                   # (3)
     assert not missing, f"watchdog steps with no D1 rows-read budget (add them to d1_budget.json): {missing}"
     assert all(isinstance(v, int) and v >= 0 for v in BUDGET.values())
 
+def test_all_writers_fit_the_daily_write_limit():                     # #5818
+    """The sum of every writer, the voice clip move (#5789) included, leaves room for the family saves; the caps in the budget are the caps in the code."""
+    import journal_view as JV, owner_todo as OT
+    W = json.loads((HERE / "d1_budget.json").read_text(encoding="utf-8"))["writes"]; P = W["per_day"]; root = HERE.parents[1]
+    total = sum(v["times"] * v["rows"] for v in P.values())
+    assert W["limit"] == 100_000 and W["family_room"] >= 15_000 and total <= W["limit"] - W["family_room"], total
+    purge = int(re.search(r"CON_EVT_PURGE=(\d+)", (root / "tools/console/console_part.js").read_text(encoding="utf-8"))[1])
+    assert P["console_diary"]["times"] == JV.EVENTS_DAY + purge and P["console_diary"]["rows"] == 7
+    assert purge > JV.EVENTS_DAY, "the purge drops more than a full day adds, so the uncapped days from before #5818 shrink also when every day is full"
+    gap = int(re.search(r"GH_GAP_MS=(\d+)", (root / "tools/console/ghhook_part.js").read_text(encoding="utf-8"))[1])
+    assert P["console_gh_webhook"]["times"] == 86_400_000 // gap
+    assert 86400 // OT.WAITS_WHEN_S <= P["console_waits"]["times"]
+    mk = root / "oren2/cf/tools/make_worker.py"      # game-tree-ok: read only when the game is here
+    m = re.search(r"MOVE_DAY=(\d+)", mk.read_text(encoding="utf-8")) if mk.exists() else None      # MOVE_DAY is there once #5789 is in
+    assert m is None or int(m[1]) <= P["voice_move"]["times"], "the voice move writes more a day than the budget has for it"
+
 def test_missing_entry_fails():                                       # (3) the check itself
     try: over_budget("brand_new_tick", 0)
     except AssertionError: return
@@ -56,7 +72,7 @@ def test_over_budget_fails_and_game_health_passes():                  # (2) (4)
     assert over_budget("game_health_tick", rows_per_hour_game_health(window_ms=10**13))   # reads the whole log (the other half of the #2623 cause) breaches it
 
 def test_console_now_reads_and_writes_inside_its_budget():            # #3397
-    """The state push goes on change (at most once a minute) and at least every 5 min; the command pull reads at most 20 queued rows every ~20 s (#4987). Fake API counts both."""
+    """The state push goes on change (at most once a minute) and at least every 5 min; the command pull reads at most 20 queued rows about once a minute (#6244). Fake API counts both."""
     import console_now as CN
     seen = {"read": 0, "push": 0}
     def http(method, url, key, body=None):
@@ -71,12 +87,11 @@ def test_console_now_reads_and_writes_inside_its_budget():            # #3397
     board = {"tiles": [{"key": "needs_you", "value": 0, "why": "w", "unknown": False, "at": 1}], "counts": {"working": 1, "allowed": 2, "can_start": 3}}
     for change in (True, False):
         seen.update(read=0, push=0)
-        try: os.remove(CN.STATE)
-        except OSError: pass
-        for i in range(180):                                        # #4987: the fast pass (#4980) starts the tick every ~20 s = 180 pulls an hour
+        CN.STATE = Path(os.environ["RUNNER_RUNS"]) / f"console_now_{change}.json"
+        for i in range(180):                                        # The 20 s fast passes give 60 command pulls an hour.
             b = json.loads(json.dumps(board)); b["tiles"][0]["why"] = f"w{i}" if change else "w"
             assert CN.tick(now=1_800_000_000 + i * 20, c={"url": "https://x.test", "push_key": "p", "read_key": "r"}, http=http, model_fn=lambda: {}, board_fn=lambda t, b=b: b, gov_fn=lambda: "", repo="o/x", ctl=Ctl()) is False
-        assert seen["read"] == 180 * 20 <= BUDGET["console_now_tick"], (seen, BUDGET["console_now_tick"])   # #4987: 3600 rows an hour
+        assert seen["read"] == 60 * 20 <= BUDGET["console_now_tick"], (seen, BUDGET["console_now_tick"])   # #6244: 1200 command rows an hour
         assert seen["push"] == (60 if change else 12), seen
     assert BUDGET["console_now_tick"] > 0, "the step is measured now, no longer declared as 0"
 

@@ -38,8 +38,8 @@ assert "A different bug" in p and "duplicate check" in p and "every new ticket" 
 assert "ready-for-agent" in p and "'Out of scope'" in p, p
 # #3521: a window that waits for the owner is told once, via the normal waiting line
 assert W.needs_you_line("intake-3", "QUESTION: which one?", "").startswith("NEEDS YOU: intake-3 which one?")
-# #29: every new ticket goes through the triage steps (mattpocock-skills:triage)
-for step in ("mattpocock-skills:triage", "docs/agents/triage-labels.md", "P-level", "lane label", "Blocked by", "duplicate check", "CLAUDE.md"):
+# #29: every new ticket goes through the triage steps (mp-triage)
+for step in ("mp-triage", "docs/agents/triage-labels.md", "P-level", "lane label", "Blocked by", "duplicate check", "CLAUDE.md"):
     assert step in c[-1], (step, c[-1])
 W.check_intake([{"name": "intake-3", "state": "live"}])
 assert len(runs) == 1
@@ -49,14 +49,64 @@ assert "שם בעברית: <short Hebrew title" in c[-1], c[-1]                 
 for need in ("שם בעברית: <short Hebrew title", "area:<key>", "sub:<slug>", "[mission.subs.<key>]", "On EVERY new task also check whether a new project or sub-project is needed",
              "propose it to the owner", "Never create a project, a sub-project or an area: or sub: label on your own: only after his OK"):
     assert need in RC.INBOX_PROMPT, need                                                  # #3957
-for step in ("mattpocock-skills:triage", "docs/agents/triage-labels.md", "P-level", "lane label", "Blocked by", "duplicate check"):
+for step in ("mp-triage", "docs/agents/triage-labels.md", "P-level", "lane label", "Blocked by", "duplicate check"):
     assert step in RC.INBOX_PROMPT, (step, RC.INBOX_PROMPT)
 _cmds = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", ".claude", "commands")
 for f in ("task.md", "bug.md", "idea.md"):
     t = open(os.path.join(_cmds, f), encoding="utf-8").read()
-    for step in ("mattpocock-skills:triage", "docs/agents/triage-labels.md", "P-level", "Blocked by", "One backlog, no duplicates"):
+    for step in ("mp-triage", "docs/agents/triage-labels.md", "P-level", "Blocked by", "One backlog, no duplicates"):
         assert step in t, (f, step)
+    assert "follow the `mp-triage` skill" in t.replace("Follow", "follow"), f                   # #5795: a skill an agent can start
+assert "Follow the mp-triage skill" in RC.INBOX_PROMPT, RC.INBOX_PROMPT
+_tri = open(os.path.join(_cmds, "..", "skills", "mp-triage", "SKILL.md"), encoding="utf-8").read()
+assert "disable-model-invocation" not in _tri.split("---")[1], "mp-triage must stay a skill agents can start"
+# #5795: /bug and /task file through tools/file.py; the command they show is run for real as a dry run (no network: an empty issue list)
+import contextlib, io, json as _json, re, shlex
+sys.path.insert(0, os.path.join(_cmds, "..", "..", "tools"))
+import file as FILE
+FILE.issue_list = lambda repo, run=None: ([], "cache")
+for f, kind in (("bug.md", "bug"), ("task.md", "")):
+    t = open(os.path.join(_cmds, f), encoding="utf-8").read()
+    cmd = re.findall(r"`python3 tools/file\.py (issue --wait [^`]*)`", t)
+    assert len(cmd) == 1 and "gh issue create" not in t and "Create a GitHub issue" not in t and "create a GitHub issue" not in t, (f, cmd)
+    for opt in ("--title", "--body", "--label", "--path"): assert opt in cmd[0], (f, opt)
+    assert "`--project <name>`" in t and "comment there" in t, f                                 # no file known; a duplicate is refused
+    sample = {"title": "Sample", "what happens, with the sections below": "x\n\n## Acceptance\n- [ ] y", "the task, with the sections below": "x\n\n## Acceptance\n- [ ] y",
+              "file": "tools/file.py", "lane": "pack", "P0-P3": "P2", "key": "factory"}
+    argv = shlex.split(re.sub(r"<([^>]+)>", lambda m: sample[m[1]], cmd[0]))
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err): rc = FILE.main([*argv, "--dry-run"])
+    assert rc == 0 and out.getvalue().startswith("{"), (f, rc, err.getvalue())                    # the value gate (#5716) would drop it without --creator owner
+    d = _json.loads(out.getvalue())
+    assert {"ready-for-agent", "pack", "P2", "area:factory", "creator:owner"} <= set(d["labels"]) and ("bug" in d["labels"]) == bool(kind), (f, d["labels"])
+    for path, lane in (("oren2/reading.js", "core"), ("oren2/talents.js", "review"), ("oren2/packs/x.js", "pack")):   # game-tree-ok: path text only. One lane label: the named lane replaces the game's standard `pack`
+        sample.update(file=path, lane=lane, key="game"); argv = shlex.split(re.sub(r"<([^>]+)>", lambda m: sample[m[1]], cmd[0]))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()): rc = FILE.main([*argv, "--dry-run"])
+        assert rc == 0 and [l for l in _json.loads(out.getvalue())["labels"] if l in FILE.LANES] == [lane], (f, path, lane, out.getvalue())
+_bug = open(os.path.join(_cmds, "bug.md"), encoding="utf-8").read()
+assert "FLOW.md 'Lanes'" in _bug and "`index.html` is a build output" in _bug and "index.html/talents.js" not in _bug, _bug
+# #5795: /to-tickets is person-only: every intake prompt says what to follow instead (idea.md: inside the window's own prompt, a double-quoted shell text)
+_FALL = "cannot start /to-tickets, follow docs/agents/skills/to-tickets.md"
+_win = open(os.path.join(_cmds, "idea.md"), encoding="utf-8").read().split('"/grill-me $ARGUMENTS', 1)[1].split('"`', 1)[0]
+assert _FALL in _win and "`" not in _win and '"' not in _win, _win
+assert _FALL in c[-1], c[-1]                                                                  # the watchdog's own intake window
 print("ok intake")
+
+# #5794: the factory runs on Linux: the owner's start commands name run.sh; run.cmd is only named as the Windows one
+import re
+_root = os.path.join(_cmds, "..", "..")
+def _read(*p): return open(os.path.join(_root, *p), encoding="utf-8").read()
+def only_windows_cmd(t): return "run.cmd" not in re.sub(r"Windows: `tools/runner/run\.cmd(?: <n>)?`", "", t)
+cmds = {f: _read(".claude", "commands", f) for f in ("go.md", "bug.md", "task.md")}
+for f, t in cmds.items():
+    assert "`tools/runner/run.sh`" in t and "Windows: `tools/runner/run.cmd`" in t and only_windows_cmd(t), f
+    assert not re.search(r"run\.(sh|cmd)[ \t]+[<#$\d]", t), f                    # no issue number: it starts a local run past the cap
+assert "window issue-" not in cmds["bug.md"] and "<number>" not in cmds["bug.md"], cmds["bug.md"]
+assert "3 lanes" not in cmds["go.md"] and "max 1 core" not in cmds["go.md"] and "config decides the lanes and `core`" in cmds["go.md"], cmds["go.md"]
+ref = _read("docs", "agents", "orchestrator-reference.md")
+assert ref.count("`tools/runner/run.sh <n>`") == 3 and only_windows_cmd(ref), "orchestrator-reference.md"
+for t in (cmds["bug.md"], ref): assert "past the queue and the parallel cap" in t, t
 
 # #3296 reviewer: the first check_intake run remembered #3; it is in cooldown, so the next tick opens #4, then nothing
 W.check_intake([])

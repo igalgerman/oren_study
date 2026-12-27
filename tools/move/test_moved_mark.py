@@ -42,8 +42,11 @@ def start(prog, *args, moved, prepare=lambda runs: None):
 def stale_beat(runs):      # a watchdog that stopped long ago, seen once already: the heartbeat check restarts it now
     old = int(time.time()) - 3600; (runs / "watchdog.beat").write_text(str(old)); (runs / "beatcheck.json").write_text(json.dumps({"seen": old}))
 
+def checked_just_now(runs):      # #5715: the moved machine's code and tool checks are not due (their own test: tools/runner/test_away_care.py)
+    stale_beat(runs); (runs / "away_care.json").write_text(json.dumps({"code_at": time.time(), "tools_at": time.time()}))
+
 CASES = [("runner", (), None), ("runner", ("42",), None), ("runner", ("--lanes",), None), ("watchdog", ("--once",), None), ("watchdog", (), None),
-         ("recover", (), None), ("recover", ("--open",), None), ("recover", ("refresh", "inbox"), None), ("beatcheck", (), stale_beat)]
+         ("recover", (), None), ("recover", ("--open",), None), ("recover", ("refresh", "inbox"), None), ("beatcheck", (), checked_just_now)]
 for prog, args, prep in CASES:
     rc, out, calls = start(prog, *args, moved=True, prepare=prep or (lambda r: None))
     assert rc == 0 and calls == [], (prog, args, rc, out[-600:], calls)

@@ -53,6 +53,11 @@ assert baks and (baks[0] / "dot_channel").read_text() == "COLDTO\n", "backup of 
 assert any(str(baks[0]) in l for l in lines), "backup path printed"
 assert "xoxb" not in " ".join(lines)
 
+# #5925 the backup holds only the files this run rewrites, never the rest of the private folder
+h2 = home(); (h2 / "other_private_file").write_text("x"); rc, _ = P.run(old(), h2, NAMES, OWNER, DOT, apply=True); assert rc == 0
+b2 = [p for p in h2.parent.iterdir() if p.name.startswith(h2.name + ".bak")]
+assert len(b2) == 1 and sorted(p.name for p in b2[0].iterdir()) == ["dot_channel", "dot_from_channel"], [p.name for p in b2[0].iterdir()]
+
 # second run: already public with matching ids -> nothing changes
 n = len(api.calls); rc, lines = P.run(api, h, NAMES, OWNER, DOT, apply=True)
 assert rc == 0 and not [m for m, _ in api.calls[n:] if m != "conversations.list"], "idempotent"

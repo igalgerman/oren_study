@@ -59,6 +59,21 @@ function fakeD1() {
   ok('get_day_summary: a bad day is an error', (await call('get_day_summary', { day: '2026-13-99x' })).err);
   { const r = await call('get_play_log', { limit: 2 }); const j = JSON.parse(r.text); ok('get_play_log: newest events, limited', Array.isArray(j.events) && j.events.length === 2 && j.events[0].k === 'ans', r.text.slice(0, 200));
     ok('get_play_log: a huge limit is capped', JSON.parse((await call('get_play_log', { limit: 99999 })).text).events.length <= 200); }
+  // #6121 a day read finds the day's events whatever came after them, however old the day is, and says so when the log cannot know
+  { const ins = (sid, t, k) => D1.db.prepare('INSERT INTO evlog(fam,sid,at,tz,n,ev) VALUES(?,?,?,?,?,?)').run('x', sid, t, 0, 1, JSON.stringify([{ i: 1, t, k, m: 'mul-' + sid }]));
+    const D = n => new Date(now - n * 864e5).toISOString().slice(0, 10), noon = n => Date.parse(D(n) + 'T12:00:00Z');
+    const log = async d => { const r = await call('get_play_log', { day: d }); return r.err ? r.text : JSON.parse(r.text).events.map(e => e.sid).join(); };
+    const sum = async d => { const r = await call('get_day_summary', { day: d }); return r.err ? r.text : JSON.parse(r.text); };
+    ins('old40', noon(40), 'q'); ins('yday1', noon(1), 'q'); ins('yday2', noon(1) + 1000, 'q'); for (let i = 0; i < 100; i++) ins('newer', now - 1000 + i, 'tap');
+    ok('#6121 100 newer batches: get_play_log of yesterday gives yesterday (newest first), get_day_summary counts it', await log(D(1)) === 'yday2,yday1' && (await sum(D(1))).questions === 2, await log(D(1)));
+    const s40 = await sum(D(40)); ok('#6121 a day 40 days back: both tools return its events', await log(D(40)) === 'old40' && s40.day === D(40) && s40.questions === 1 && s40.sessions === 1, JSON.stringify(s40));
+    ok('#6121 a kept day with no play is still an empty day, not an error', await log(D(30)) === '' && (await sum(D(30))).questions === 0);
+    for (const [nm, d, re] of [['a future day', D(-1), /future/], ['a day past the 365 kept days', D(367), /365/]]) { const a = await call('get_play_log', { day: d }), b = await call('get_day_summary', { day: d });
+      ok('#6121 ' + nm + ' is an error in both tools', a.err && b.err && re.test(a.text) && re.test(b.text), a.text.slice(0, 80) + ' | ' + b.text.slice(0, 80)); }
+    // a batch that arrives now with play of 5 days ago; the game puts a fresh marker (snd) in front of the old events
+    await m.default.fetch(new Request('https://oren.test/api/log', { method: 'POST', body: JSON.stringify({ fam: FAM, sid: 'late0005', tz: 0, ev: [{ i: 9, t: now, k: 'snd' }, { i: 1, t: noon(5), k: 'q', m: 'add-0' }] }) }), env);
+    ok('#6121 a batch 5 days late is on its own day in both tools', await log(D(5)) === 'late0005' && (await sum(D(5))).questions === 1, await log(D(5))); 
+    D1.db.exec("DELETE FROM evlog WHERE sid<>'sess1234'"); }
   { const r = await call('get_progress'); const j = JSON.parse(r.text);
     ok('get_progress: gems, missions, minutes per day', j.gems === 12 && JSON.stringify(j).includes('add-0-0') && j.minutes && j.minutes[day] === 10, r.text.slice(0, 300));
     ok('get_progress: NEVER the parent password, family id or settings', !/SECRETPW|a0a0a0a0|"pw"|sekret|MCP_TOKEN|tok-x/.test(r.text), r.text.slice(0, 300)); }

@@ -17,8 +17,8 @@ def qualifies(model, effort):
     """Pure: Opus (any 'opus' model id or alias) with effort medium+ . Fable / Sonnet / Haiku / unknown / no effort never count."""
     return "opus" in str(model or "").lower() and str(effort or "").lower() in EFFORTS
 
-def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, tokens=None, narrow=False, task=None, level="", why=""):
-    """Append one line. #4339: why = the reason of the review effort (review_effort.pick), when known. kind = review | rereview | approver; verdict = pass | notes | purple | fix | '' (approver: approve | reject).
+def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, tokens=None, narrow=False, task=None, level="", why="", arm=""):
+    """Append one line. #5615: arm = the half of the one-context trial (one | today; '' = in neither). #4339: why = the reason of the review effort (review_effort.pick), when known. kind = review | rereview | approver; verdict = pass | notes | purple | fix | '' (approver: approve | reject).
     #2880: tokens = {input, output, cache_read} of the run (the reviewer's TOKENS line) when known; the cost report reads them.
     #3902: level = the reviewer's own `TEST: Tn` line ('' = none written; never the T2 default), so a resume from the log keeps it."""
     try:
@@ -27,7 +27,10 @@ def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, token
         if narrow: row["narrow"] = True      # #2901: a delta / points-only review
         if level: row["level"] = str(level).upper()
         if why: row["why"] = str(why)[:200]
-        if isinstance(tokens, dict): row["tokens"] = {k: int(tokens.get(k) or 0) for k in ("input", "output", "cache_read")}
+        if arm: row["arm"] = arm
+        if isinstance(tokens, dict):
+            row["tokens"] = {k: int(tokens.get(k) or 0) for k in ("input", "output", "cache_read")}
+            if tokens.get("model"): row["model_id"] = str(tokens["model"])      # #5110: `model` stays the short name the merge gate reads
         with open(d / "review_log.jsonl", "a", encoding="utf-8") as f: f.write(json.dumps(row) + "\n")
         try:
             if kind != "gate": import journal_events; journal_events.on_review(d, row["pr"], head, model, effort, kind, verdict, row["ts"], task=task)      # #2895: every review in the factory journal; never raises; #4324: a loop-gate row is no finished review
@@ -84,14 +87,16 @@ def head_covered(pr, head, runs=None):
     return bool(mine) and mine[-1].get("verdict") in COVERED
 
 def opus_pass(pr, head, runs=None):
-    """True when the log holds a qualifying Opus medium+ review (not an approver line) with PASS / PASS-NOTES on EXACTLY this head.
+    """True when the log holds a qualifying Opus medium+ review (not an approver line) with PASS / PASS-NOTES on EXACTLY this head,
+    and no later FIX on that head (#5927: a FIX by any model cancels the earlier PASS; a `none` row changes nothing).
     #2901: a narrowed (delta) PASS counts only when a full (not narrowed) model review of the PR was logged before it."""
     if not head: return False
-    rs = rows(runs)
+    rs, ok = rows(runs), False
     for i, r in enumerate(rs):
-        if (_review_rows(pr, [r], head, passes=True)
-                and qualifies(r.get("model"), r.get("effort")) and (not r.get("narrow") or _full_before(pr, rs[:i]))): return True
-    return False
+        if not _review_rows(pr, [r], head): continue
+        if r.get("verdict") == "fix": ok = False
+        elif r.get("verdict") in PASSES and qualifies(r.get("model"), r.get("effort")) and (not r.get("narrow") or _full_before(pr, rs[:i])): ok = True
+    return ok
 
 def last_opus_pass_head(pr, runs=None):
     """#4611: the newest head of this PR that has a qualifying Opus medium+ review PASS (a carried row counts), '' when none."""
@@ -106,6 +111,7 @@ def carry(pr, old, new, runs=None):
     """A head that is ONLY a merge of main on top of a reviewed head counts as reviewed (#344): copy the old head's qualifying PASS row to the new head
     (kind review, same model + effort, `carried_from`). Only when the old head has one; the caller proves the move is main-only. -> True when a row was written."""
     if not old or not new or old == new or opus_pass(pr, new, runs) or not opus_pass(pr, old, runs): return False
+    if any(r.get("verdict") == "fix" for r in _review_rows(pr, rows(runs), new)[-1:]): return False      # #5927: a copy never cancels the new head's own FIX
     src = [r for r in _review_rows(pr, rows(runs), old, passes=True) if qualifies(r.get("model"), r.get("effort"))][-1]
     return record(pr, new, src["model"], src["effort"], "review", src["verdict"], runs, level=src.get("level", "")) and _mark_carried(pr, new, old, runs)
 
