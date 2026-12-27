@@ -224,13 +224,20 @@ const INIT = () => {
         const s = getComputedStyle(d.firstChild), v = { color: s.color, stroke: s.webkitTextStrokeColor }; d.remove(); return v; });
       ok('#5414 a lit outlined heading stays white inside its dark outline', c.color === 'rgb(255, 255, 255)' && c.stroke === 'rgb(35, 48, 59)', JSON.stringify(c)); }
     // #6050 the 🔊 added inside a lit outlined heading (white text) has a dark icon on its light button, on every outlined heading of the game
+    // #6139 OUTLINED: selector -> [class of the heading, class of its parent]; the check below fails when the stylesheets outline a text this list lacks
+    const OUTLINED = { '.title': ['title'], '.whead h1': ['', 'whead'], '.learn h1': ['', 'learn'], '.hgt': ['hgt'], '.whot': ['whot'], '.aghead .agt': ['agt', 'aghead'] };
+    { const css = await p.evaluate(() => { const out = new Set(), walk = rs => { for (const r of rs) { if (r.style && /text-stroke/.test(r.style.cssText)) r.selectorText.split(',').forEach(x => out.add(x.trim())); if (r.cssRules) walk(r.cssRules); } };
+        for (const s of document.styleSheets) if (!s.href) walk(s.cssRules);   // a sheet with an address is the web font, not the game's
+        return [...out]; });
+      const miss = css.filter(x => !OUTLINED[x]), gone = Object.keys(OUTLINED).filter(x => !css.includes(x));
+      ok('#6139 the list of outlined heading styles is the one in the stylesheets', css.length > 0 && !miss.length && !gone.length, JSON.stringify({ miss, gone })); }
     await show('חסרסר כּוֹתֶרֶת', 'h1'); await speak(p, 'חסרסר כּוֹתֶרֶת'); await p.waitForFunction(() => document.querySelector('.t404 .vmissb'), null, { timeout: 3000 }).catch(() => {});
-    { const c = await p.evaluate(() => { const e = document.querySelector('.t404'), b = e.querySelector('.vmissb'); if (!b) return [];
+    { const c = await p.evaluate(list => { const e = document.querySelector('.t404'), b = e.querySelector('.vmissb'); if (!b) return [];
         const lum = s => { const [r, g, bl] = s.match(/[\d.]+/g).map(v => (v /= 255) <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * bl; };
-        return [['title'], ['', 'whead'], ['', 'learn'], ['hgt'], ['whot'], ['agt', 'aghead']].map(([k, par]) => { e.className = 't404 vmiss ' + k; const box = document.createElement('div'); box.className = par || ''; e.before(box); box.append(e);
+        return list.map(([k, par]) => { e.className = 't404 vmiss ' + k; const box = document.createElement('div'); box.className = par || ''; e.before(box); box.append(e);
           const text = getComputedStyle(e).color, icon = getComputedStyle(b.querySelector('svg')).stroke, bg = getComputedStyle(b).backgroundColor, l = [lum(icon), lum(bg)].sort((x, y) => y - x);
-          box.replaceWith(e); return { h: k || par, text, icon, bg, ratio: +((l[0] + .05) / (l[1] + .05)).toFixed(1) }; }); });
-      ok('#6050 the 🔊 in a lit outlined heading: dark icon on the light button (contrast 4.5 or more), the heading text stays white', c.length === 6 && c.every(x => x.text === 'rgb(255, 255, 255)' && x.ratio >= 4.5), JSON.stringify(c)); }
+          box.replaceWith(e); return { h: k || par, text, icon, bg, ratio: +((l[0] + .05) / (l[1] + .05)).toFixed(1) }; }); }, Object.values(OUTLINED));
+      ok('#6050 the 🔊 in a lit outlined heading: dark icon on the light button (contrast 4.5 or more), the heading text stays white', c.length === Object.keys(OUTLINED).length && c.every(x => x.text === 'rgb(255, 255, 255)' && x.ratio >= 4.5), JSON.stringify(c)); }
     // #635 the log says why the server had no audio (status + its reason); a missing line counts one failed try and one retry;
     //      the same line said again by itself within a minute makes no request (it lights up at once); a 🔊 tap tries again;
     //      a timeout is not retried

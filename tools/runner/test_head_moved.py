@@ -113,7 +113,7 @@ print("ok ci_integrate head moved")
 # rc 8 is not a STUCK reason: process() re-reviews the new head once (cloud reviewer), then integrates again
 _src = Path(r.__file__).read_text(encoding="utf-8")
 _proc = _src.split("def process_locked", 1)[1].split("def close_windows", 1)[0]
-assert "in (8, 9)" in _proc and "rereview_prompt(" in _proc and "remote_review(" in _proc.split("in (8, 9)", 1)[1]   # #2142: rc 9 (no sha read before the review) re-reviews too
+assert "in (8, 9)" in _proc and "rereview_prompt(" in _proc and "cloud_review(" in _proc.split("in (8, 9)", 1)[1]   # #2142: rc 9 (no sha read before the review) re-reviews too
 assert "record the head at the verdict" not in _proc   # the sha comes from the pre-review read only
 assert "only the commits after" in r.rereview_prompt(344, 338, A, B) and A in r.rereview_prompt(344, 338, A, B)
 print("ok re-review on code change")
@@ -463,7 +463,7 @@ for what, lv, vs, res0, nn in (("no verdict", pr_now(said(OLD_CI, before)), [], 
                                ("unreadable", lambda head, seen: (1, "HTTP 502"), [], FIX, 5905), ("no commit read", lambda head, seen: (0, json.dumps({"number": 9, "headRefOid": head, "commits": [], "comments": [said("VERDICT: PASS", before)]})), [], FIX, 5906),
                                ("this run's FIX is newer", pr_now(said("VERDICT: PASS", passed)), [FIX], None, 5907)):
     for name in ("resume", "resume_verdict", "resume_sha"): r._resume_file(nn, name).unlink(missing_ok=True)
-    out, seen = flow1219(vs, push=False, resume=res0, live=lv, n=nn)
+    out, seen = flow1219(vs, push=False, resume=res0, live=lv, n=nn, bounce=int(res0 == OLD_CI))      # #6217: a resume on a bounce runs the pre-check again: the check is still red there
     assert out.startswith("BLOCKED") and "pushed no new commit" in out and steps(seen) == ["review"] * len(vs) + ["fix", "blocked"], (what, out, seen)
     assert r.run_cap.fix_repeats(nn, "a" * 40), what
 # the tester failed the passed head in this very run (its comment is not read yet): the fix round runs, the PASS does not cancel it

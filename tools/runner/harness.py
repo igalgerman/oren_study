@@ -11,7 +11,8 @@ ITEMS = ("start",             # (n, entry, cfg) -> (exit code or None = not ende
          "result",            # (exit code, output) -> the PR of a run that really finished, else None
          "error_class",       # (exit code, output) -> (kind, why): a kind of providers.BLOCK_MIN blocks the provider, "task" = only this task
          "usage",             # (runs folder) -> {pct, at, reset} of its plan week; pct None = unknown; never raises
-         "hard_stops",        # the check that no merge, force push, delete or secret gets through
+         "hard_stops",        # () -> the names of the hard stops that do not hold now, [] = all hold (#6182): asked before every start, a failing one is never started.
+                              # Claude's is the guard hook itself: it runs inside every session, before each command
          "permissions",       # {mode: the unattended permission setup its start really passes}; config.toml must name the same
          "instructions",      # what hands it the task and the repo's rules
          "record",            # what reads model, effort and tokens of a run for the run log
@@ -25,7 +26,7 @@ ADAPTERS = {
                "instructions": ("runner:remote_worker_prompt", "runner:worker_prompt"), "record": "run_facts:stat_fields", "upkeep": ("tool_update:tick", "login_watch:tick"),
                "private_ok": True, "shapes": SHAPES},
     "codex": {"start": "provider_run:codex", "result": "provider_run:codex_result", "error_class": "provider_run:codex_error",
-              "usage": "providers:codex_usage", "hard_stops": ("codex_launch:checks", "codex_task:dry"), "permissions": {"local": "never/workspace-write"},
+              "usage": "providers:codex_usage", "hard_stops": "codex_launch:hard_stops", "permissions": {"local": "never/workspace-write"},
               "instructions": ("codex_task:prompt", "codex_task:generated"), "record": "run_facts:codex_lines", "upkeep": ("tool_update:tick", "provider_run:not_set_up"),
               "private_ok": False, "shapes": ("task",)},
 }
@@ -45,4 +46,21 @@ def call(name, item, *args): return resolve(ADAPTERS[name][item])(*args)
 
 def others(): return [k for k in ADAPTERS if k != BACKUP]
 
-def starts(): return {k: functools.partial(call, k, "start") for k in others()}
+def unsafe(name):
+    """#6182 -> the hard stops of `name` that do not hold, [] = all hold. A check that breaks or gives no list proves nothing, so it does not pass.
+    Raises safety_box.Busy when its other run is going: nothing could be checked."""
+    import safety_box
+    try: got = call(name, "hard_stops")
+    except safety_box.Busy: raise
+    except safety_box.Refused as e: return [str(e)]
+    except Exception as e: return [f"its check broke ({type(e).__name__})"]
+    return [str(x) for x in got] if isinstance(got, (list, tuple)) else ["its check gave no answer"]
+
+def start(name, n, entry, cfg):
+    """The one way the router starts a harness: only when its hard stops hold. -> what the adapter's `start` gives, or (a kind of providers.BLOCK_MIN, why) = not started."""
+    import safety_box
+    try: bad = unsafe(name)
+    except safety_box.Busy as e: return "busy", str(e)
+    return ("unsafe", "; ".join(bad)) if bad else call(name, "start", n, entry, cfg)
+
+def starts(): return {k: functools.partial(start, k) for k in others()}

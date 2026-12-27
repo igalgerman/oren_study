@@ -709,16 +709,21 @@ def dirty_lines_now(api=_rest):
 PRECHECK_LOG_S = 3 * 86400      # #5282: the size and proof rules run in log mode this long, then the count is posted on the issue
 
 def precheck_log_report(st, events, now, mode, post):
-    """#5282: once, 3 days after the first night in log mode, `post` the count of would-be refusals. st (saved by the caller) keeps the start and the done mark."""
-    if mode != "log" or st.get("precheck_log_posted"): return
-    since = st.setdefault("precheck_log_since", now)
-    if now - since < PRECHECK_LOG_S: return
+    """Post the new three-day sample after the proof matcher changes (#5282)."""
     import precheck
-    n, by = precheck.would_counts(events, since)
-    try: post(f"Pre-check log mode, {int((now - since) // 86400)} days: would have refused {n} PRs (over 10 files: {by['files']}, missing proof line: {by['proof']}). "
-              'Nothing was refused. To switch both checks on set `precheck_new = "on"` in tools/runner/config.toml.')
+    rules = [rule for rule in precheck.NEW_RULES if (mode if isinstance(mode, str) else mode[rule]) == "log"]
+    if not rules or st.get("precheck_log_v2_posted"): return
+    since = st.setdefault("precheck_log_v2_since", now)
+    if now - since < PRECHECK_LOG_S: return
+    n, by = precheck.would_counts(events, since, rules)
+    labels = {"files": "over 10 files", "proof": "missing proof line"}
+    counts = ", ".join(f"{labels[rule]}: {by[rule]}" for rule in rules)
+    switches = ", ".join(f'`precheck_{rule} = "on"`' for rule in rules)
+    try: post(f"Pre-check log mode, {int((now - since) // 86400)} days: would have refused {n} PRs ({counts}). "
+              f'After reviewing the sample, use {switches} in tools/runner/config.toml to enable enforcement.')
     except Exception: return       # not posted: tried again the next night
-    st["precheck_log_posted"] = True
+    st["precheck_log_v2_posted"] = True
+
 
 def _post_5282(text):
     rc, out = R.gh("issue", "comment", "5282", "--body", text)
@@ -752,7 +757,7 @@ def night_report_if_due(tell, log, hour=None, now=None, data=parked_data, prs=No
     if d is None: log("night report: GitHub unreadable"); return None
     st["parked_day"] = time.strftime("%Y-%m-%d", time.localtime(now)); save_state(st)
     try:
-        import stats; precheck_log_report(st, stats.read_events(R.RUNS / "stats.jsonl"), now, R.CFG.get("precheck_new", "log"), _post_5282); save_state(st)      # #5282
+        import precheck, stats; precheck_log_report(st, stats.read_events(R.RUNS / "stats.jsonl"), now, precheck.cfg_new_mode(R.CFG), _post_5282); save_state(st)      # #5282
     except Exception as e: log(f"night report: #5282 pre-check log report failed: {e!r}")
     try:
         import stats; weak_log_report(st, stats.read_events(R.RUNS / "stats.jsonl"), now, R.CFG.get("precheck_tests", "log"), _post_5904); save_state(st)      # #5904
