@@ -526,7 +526,9 @@ for bad in (_pt(' allow = ["x"]', '+  "python3 tools/runner/run_cap.py reset",')
             _pt("-daily_mult = 1.5", "+daily_mult = 9"), _pt("-enabled = false", "+enabled = true"),                   # a key of a table whose header the patch does not show: cannot tell
             _pt(" [stuck]", "-idle_min = 10", "+idle_min = 1"), _pt("+[credit_cap]"), _pt("-[stuck]"),
             _pt("+remote_lanes = 20", "+tries = 9"),                                                               # an added line proves no place in the file
-            _pt("+credit_cap.x = 5"), _pt("+a_new_min = 1"), _pt(" fast_lanes = 1", " [\"x\"]", "+a_new_min = 1"), _pt(" [game_health]", "+m = {login = 1}"), "", None):
+            _pt("+credit_cap.x = 5"), _pt("+a_new_min = 1"), _pt(" fast_lanes = 1", " [\"x\"]", "+a_new_min = 1"), _pt(" [game_health]", "+m = {login = 1}"), "", None,
+            _pt(" [site_grades]", "-author_ok = \"\"", "+author_ok = \"2026-12-24\""),                                  # set only on the owner's word
+            _pt(" governor_floor = 1", "-cloud_archive = false", "+cloud_archive = true")):                        # costs money, owner OK first
     assert _gate([CFG_], {CFG_: bad}) == ("merge-system", True), bad
 assert _gate([CFG_], {CFG_: _pt(" [game_health]", "+x_min = 5")}) == ("", False) and _gate([CFG_], {CFG_: _pt(" governor_floor = 1", "+a_new_min = 1", "+# a note")}) == ("", False)
 for f_ in ({"path": CFG_, "status": "removed"}, {"path": "tools/runner/old.toml", "previous": CFG_, "status": "renamed"}):

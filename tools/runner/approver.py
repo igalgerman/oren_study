@@ -28,7 +28,7 @@ CONFIG_FILE = "tools/runner/config.toml"
 REVIEW_HIGH = ("tools/runner/runner.py", CONFIG_FILE)      # their review stays Opus high, as while they were on the list (review_effort.pick)
 RE_CONFIG_KEEP = re.compile(r"owner|approv|merge|trust|login|bot_|email|github|key|secret|credential|password|token(?!s|_grace)|credit|money|usd|paid|billing|budget|cap|limit|ceiling|stop|"
                             r"allow|review|tester|verdict|gate|answer|ask_|permission|privacy|hold|deploy|machine|provider|routing|stage_models|model_pins|console|project|stuck|cmd|"
-                            r"\bci_|\broute_to|(^|\.)(repo|remote|branch|\w+_repo)$", re.I)
+                            r"archive|_ok$|\bci_|\broute_to|(^|\.)(repo|remote|branch|\w+_repo)$", re.I)
 RE_CONFIG_KEY = re.compile(r"\s*([\w.-]+)\s*=(?!=)")
 # #3295 (owner, 10 Dec 2026): the owner's merge OK stays only for money / paid limits, secrets / keys / logins, irreversible deletes and the merge system itself
 # (the approval rules, the gate, this approver and their workflows). Everything else, the kid's privacy files, FLOW.md and the owner areas (stable release, hardware,
