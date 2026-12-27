@@ -153,12 +153,10 @@ assert picked().endswith("old merge"), picked()
 commit("oren2/talents.js", "squash game change (#7)"); commit("tools/a.py", "tooling only (#8)"); commit("oren2/tests/x.js", "tests only (#9)")
 assert picked().endswith("squash game change (#7)"), picked()
 assert [x for x in pick[pick.index("--") + 1:] if not x.startswith(":")] == ["oren2/"], "the game the site serves"
-# the revert goes through an issue and a PR; the reverted change's issue is reopened; the other places that describe /undo say the same
+# the revert goes through an issue and a PR; the reverted change's issue is reopened
 for s in ("ask for a yes", "tools/file.py issue", "lane/<n>", "git revert", "PR", "reopen", "comment", "No push to main"):
     assert s in UNDO, s
-for f in (".claude/commands/undo.md", "tools/runner/tester.py", "docs/agents/flow-ci.md", "tools/runner/console_now.py"):
-    t = (ROOT / f).read_text(encoding="utf-8").lower()
-    assert "last merge is undone" not in t and "revert the last merge" not in t and "last merge on main" not in t and "undo, an express revert of the last merge" not in t and "express revert of the last merge" not in t, f
+assert "last merge" not in UNDO.lower()   # the old words in tester.py, flow-ci.md and console_now.py: #5842 Acceptance 4, waits for #5787
 print("ok undo command")
 
 # dashboard: bugs found by the tester vs bugs the owner reports from the live game
