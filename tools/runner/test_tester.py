@@ -152,8 +152,7 @@ git("checkout", "-qb", "side"); commit("oren2/talents.js", "side work"); git("ch
 assert picked().endswith("old merge"), picked()
 commit("oren2/talents.js", "squash game change (#7)"); commit("tools/a.py", "tooling only (#8)"); commit("oren2/tests/x.js", "tests only (#9)")
 assert picked().endswith("squash game change (#7)"), picked()
-import deploy_watch as DW
-assert [x for x in pick[pick.index("--") + 1:] if not x.startswith(":")] == [x for x in DW._game_prefixes() if (ROOT / x).is_dir()], "the game folders of deploy_watch.is_game_file that are in this tree"
+assert [x for x in pick[pick.index("--") + 1:] if not x.startswith(":")] == ["oren2/"], "the game the site serves"
 # the revert goes through an issue and a PR; the reverted change's issue is reopened; the other places that describe /undo say the same
 for s in ("ask for a yes", "tools/file.py issue", "lane/<n>", "git revert", "PR", "reopen", "comment", "No push to main"):
     assert s in UNDO, s
