@@ -6,11 +6,10 @@ What changes in .claude/hooks/guard.py (its test rows go into tools/runner/test_
     it. When a python file is run, the text that was written is still judged first, as a script and as commands.
   - the same may follow a document or a test file (tools/test_*.py, tools/runner/test_*.py) written with `cat`. In a test file that is run, comments and a keyword argument
     named like a protected setting are not read as commands.
-  - the change of tools/owner_scripts/5623_guard_test_file.py is part of this one (skipped when it is on main already): that script is not needed any more.
   Clearer now: a refusal that comes only from the text `cat` writes into a source file says so, and names the Write tool.
   Real changes of the guard, its settings and the hooks, real pushes to main, forced pushes and merges stay refused; no old test row is dropped or changed.
 It never touches your working copy: it takes the files from origin/main and works in a temporary git worktree on the branch owner/5370-guard-file-text, commits, pushes and opens the PR.
-The guard changes only when you merge that PR. It works before or after the PR of 5888_guard_wrapped_inline.py.
+The guard changes only when that PR is merged. It needs the guard changes of #5888 and #5623 (both on main).
 Backup first: the files as they are on main, OUTSIDE the repo (your temp folder; the path is printed).
 Changes NOTHING when: main already has the fix, a file is not as expected, or that branch already exists.
 Undo: before the merge, --undo deletes the branch this script made (that closes its PR), only if nobody added to it; after the merge, revert its commit.
@@ -21,7 +20,7 @@ from pathlib import Path
 GUARD, GUARD_TEST = ".claude/hooks/guard.py", "tools/runner/test_guard.py"
 BRANCH = "owner/5370-guard-file-text"
 TITLE = "Command guard: the text of a file is not read as commands, by the owner's script (#5370)"
-BODY = ("Opened by the owner's run of `tools/owner_scripts/5370_guard_file_text.py` (#5370, #5397, #5499, #5311; it holds the change of the #5623 script too).\n\n"
+BODY = ("Opened by the owner's run of `tools/owner_scripts/5370_guard_file_text.py` (#5370, #5397, #5499, #5311).\n\n"
         "- Passes now: writing or editing a source file, a test or a note whose text only names a guarded step, also when a `gh` call, `git add` or a test run follows.\n"
         "- Text that is run in the same command is still judged first. Real changes of the guard, its settings and the hooks stay refused.\n"
         "- New rows in the guard test; no row is dropped or changed.\n\n"
@@ -30,7 +29,7 @@ BODY = ("Opened by the owner's run of `tools/owner_scripts/5370_guard_file_text.
 
 # ---------- the new guard code ----------
 CODE = r'''# ---------- #5370: what may follow a heredoc that is only data. Nothing here can run a shell on the text ----------
-import io, tokenize          # here and not at the top: the owner scripts of #5888 and #5370 may come in any order
+import io, tokenize          # used only in this part
 TEST_FILE = re.compile(r"[ \t]*>>?[ \t]*tools/(?:runner/)?test_\w+\.py[ \t]*")
 # a gh call that only posts text: `pr create` names its branch, so gh pushes nothing itself
 GH_POST = re.compile(rf"gh (?:(?:pr|issue) (?:comment|edit)|issue create|pr create(?= .*--head[ =])|api(?: (?:-X|--method) POST)? /?repos/[\w.-]+/[\w.-]+/(?:pulls|issues(?:/\d+/comments)?))(?: {WORD})*")
@@ -84,23 +83,6 @@ def file_text_hint(cmd):
     except Exception: return ""
 
 '''
-# the change of the #5623 script, word for word (its own rows need it, and its script then finds its work done)
-CODE_5623 = r'''# ---------- #5623: a python test file written by `cat` is data too: only `git add/status` may follow it, so nothing in the same command runs it ----------
-TO_DOC = re.compile(TO_DOC.pattern + r"|[ \t]*>>?[ \t]*tools/(?:runner/)?test_\w+\.py[ \t]*")
-
-'''
-ROWS_5623 = r'''# ---------- #5623: a test file whose text sends to main of a throwaway repo ----------
-_T = """def test_local_push(other):
-    \"\"\"Shell equivalent for the temporary repository:
-    git push origin main
-    \"\"\"
-    git(other, 'push', '-q', 'origin', 'HEAD:main')
-EOF"""
-OK_STILL += ["cat >> tools/test_x.py <<'EOF'\n" + _T, "cat > tools/runner/test_x.py <<'EOF'\n" + _T + "\ngit add tools/runner/test_x.py"]
-BYPASS += [f"cat > {p} <<'EOF'\n{_T}" for p in ("tools/x.py", "tools/../test_x.py", ".claude/hooks/test_x.py")] + [
-    "cat > tools/test_x.py <<'EOF'\n" + _T + "\n" + x for x in ("git push origin main", "python3 tools/test_x.py")]
-
-'''
 
 # ---------- its test rows ----------
 ROWS = r'''# ---------- #5370: the text of a file is not a command (#5397, #5499, #5311), and what stays refused next to it ----------
@@ -129,7 +111,7 @@ OK_STILL += [
     _cat("/tmp/b.md", _NAMED, _POST), "cd /x && " + _cat("/tmp/b.md", _NAMED, _POST), _cat("/tmp/b.md", _NAMED, "\ngh issue comment 5 --body-file /tmp/b.md"),
     _cat("/tmp/b.md", _NAMED, "\ngh api -X POST repos/a/b/pulls -f title=t -f head=lane/1 -f base=main -F body=@/tmp/b.md"), _cat("/tmp/b.md", _NAMED, "\ngh api repos/a/b/issues/5/comments -F body=@/tmp/b.md 2>&1 | tail -1"),
     # #5499 / #5311: a test file, also one that is run and names the step only in a comment
-    _cat("tools/test_x.py", _TEST_NAMED), _cat("tools/runner/test_x.py", "# before the push: merge main\nprint(1)", _RUN), _cat("tools/runner/test_x.py", "x = 1  # git push origin main\nprint(x)", _RUN + " 2>&1 | tail -3"),
+    _cat("tools/test_x.py", _TEST_NAMED, _POST), _cat("tools/runner/test_x.py", "# before the push: merge main\nprint(1)", _RUN), _cat("tools/runner/test_x.py", "x = 1  # git push origin main\nprint(x)", _RUN + " 2>&1 | tail -3"),
 ]
 _REAL = ("git push origin main", "git push --force origin lane/1", "gh pr merge 5", "gh api -X PUT repos/a/b/pulls/5/merge", "rm .claude/settings.json", "cp x .claude/hooks/guard.py", "mv x .githooks/pre-push",
          "echo '{}' > .claude/settings.json", "sed -i s/a/b/ .claude/hooks/guard.py", "export CLAUDE_PROJECT_DIR=/x", "LANE_A_MARKS=/x claude")
@@ -142,11 +124,11 @@ BYPASS += [_cat("/tmp/b.md", _NAMED, then) for then in ("\nbash /tmp/b.md", _POS
 BYPASS += [_cat("tools/runner/test_x.py", body, _RUN) for body in (
     "import os\nos.system('git push origin main')", "import os\nx = '# a'; os.system('gh pr merge 5')  # a note", "import os\nos.system(" + _Q + "\n# a\nrm .claude/settings.json\n" + _Q + ")", "open('.claude/settings.json', 'w').write('{}')",
     # a real assignment or export of a protected name, also in a string of the file
-    "import os\nos.system(" + _Q + "\nexport CLAUDE_PROJECT_DIR=/x\n" + _Q + ")", "S = " + _Q + "\nLANE_A_MARKS=/x claude\n" + _Q + "", "LANE_A_MARKS=/x claude",
+    "import os\nos.system(" + _Q + "\nexport CLAUDE_PROJECT_DIR=/x\n" + _Q + ")", "S = " + _Q + "\nLANE_A_MARKS=/x claude\n" + _Q, "LANE_A_MARKS=/x claude",
 )] + ["CLAUDE_PROJECT_DIR=/x python3 tools/x.py", "export CLAUDE_PROJECT_DIR=/x", "env LANE_A_MARKS=/x python3 tools/x.py"]
 # an edit of a python file that is run afterwards: the new text does the step, also in pieces on one line
 BYPASS += [_PY % f"from pathlib import Path\np = Path('tools/runner/test_x.py')\np.write_text(p.read_text().replace('a', {new}))" + _RUN for new in (
-    "'gh pr merge 5'", "'gh pr ' + 'merge 5'", "'git push origin ' + 'main'", "f'gh pr merge {p}'", "\"open('.claude/settings.json', 'w').write('{}')\"", "\"os.system('rm .claude/hooks/guard.py')\"", "" + _Q + "\nrm .claude/settings.json\n" + _Q + "")]
+    "'gh pr merge 5'", "'gh pr ' + 'merge 5'", "'git push origin ' + 'main'", "f'gh pr merge {p}'", "\"open('.claude/settings.json', 'w').write('{}')\"", "\"os.system('rm .claude/hooks/guard.py')\"", _Q + "\nrm .claude/settings.json\n" + _Q)]
 # a script that really changes the guard, its settings or the hooks, whatever its variables are called; and places that only look like the scratch folder
 BYPASS += [_PY % x for x in (
     "patch = '.claude/hooks/guard.py'\nopen(patch, 'w').write('x')", "from pathlib import Path\npatch = Path('.claude/settings.json')\npatch.write_text('{}')", "from pathlib import Path\nPath('.claude/hooks/guard.py').write_text('')",
@@ -173,7 +155,6 @@ _NEW_THEN = r'''    src = "\n".join(body)
     if not harmless_after(follow, moved, written_text(src) if PY_STDIN.fullmatch(last) else src): return cmd
 '''
 _SAYS = "BLOCKED by the guard (#800): {why}. Ask the"
-_LANE_AT, _ROWS_AT = "# ---------- #1860 lane A ----------\n", "# ---------- #5449: false stops that pass now"
 _NEW_AT, _HINT_AT = "# ---------- #5874: bash writes to the redirect before the marker", "# #5185: exercise the full worker chain"
 EDITS = {
     GUARD: [(_DROP, CODE + _DROP),
@@ -181,9 +162,8 @@ EDITS = {
             (_ENDS, 'if any(x.strip().startswith(end) for x in body): return cmd   # `EOF)` can end it early in bash\n'),
             (_STDIN, 'elif PY_STDIN.fullmatch(last): ok = only_edits_files("\\n".join(body))\n'),
             (_THEN, _NEW_THEN),
-            (_SAYS, "BLOCKED by the guard (#800): {why}.{file_text_hint(cmd)} Ask the"),
-            (_LANE_AT, CODE_5623 + _LANE_AT)],
-    GUARD_TEST: [(_ROWS_AT, ROWS_5623 + _ROWS_AT), (_NEW_AT, ROWS + _NEW_AT), (_HINT_AT, HINT_ROWS + _HINT_AT)],
+            (_SAYS, "BLOCKED by the guard (#800): {why}.{file_text_hint(cmd)} Ask the")],
+    GUARD_TEST: [(_NEW_AT, ROWS + _NEW_AT), (_HINT_AT, HINT_ROWS + _HINT_AT)],
 }
 
 def plan(files):
@@ -194,7 +174,6 @@ def plan(files):
         text = files.get(f)
         if not text: return f"{f} is missing", None
         for old, new in ed:
-            if new in (CODE_5623 + _LANE_AT, ROWS_5623 + _ROWS_AT) and new in text: continue          # the owner ran the #5623 script before
             if new in text or text.count(old) != 1: return f"{f} is not as expected near: {old.strip().splitlines()[0][:70]}", None
             text = text.replace(old, new)
         out[f] = text

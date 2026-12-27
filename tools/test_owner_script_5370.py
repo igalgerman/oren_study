@@ -1,6 +1,6 @@
 """#5370 (also #5397, #5499, #5494 and what was left of #5311): the owner script that stops the command guard from reading the text of a file as commands works on a fake repo:
 --check changes nothing, backup first, an unexpected file = nothing changed, already done = untouched, --undo deletes only what the script made, unknown flag = exit 2, the live files are
-never written. The patched guard then passes the whole tools/runner/test_guard.py and the dangerous-commands test in a fake tree, in either order with the scripts of #5888 and #5623;
+never written. The patched guard then passes the whole tools/runner/test_guard.py and the dangerous-commands test in a fake tree, and still holds the changes of #5888 and #5623;
 today's guard refuses every new allowed row. Everything runs in temp folders. Run: python3 tools/test_owner_script_5370.py"""
 import contextlib, importlib.util, io, json, shutil, subprocess, sys, tempfile
 from pathlib import Path
@@ -42,7 +42,10 @@ def tests_pass(files, why):
 def rows(test_text):
     """(must stay refused, must pass) of a guard test text, without running its asserts."""
     space = {"__name__": "rows", "__file__": str(REPO / m.GUARD_TEST)}
-    exec(compile(test_text.split("\nbad = [c for c in BYPASS")[0], "test_guard_rows", "exec"), space); return space["BLOCK"] + space["BYPASS"], space["ALLOW"] + space["OK_STILL"]
+    exec(compile(test_text.split("\nbad = [c for c in BYPASS")[0], "test_guard_rows", "exec"), space)
+    folder = Path(space["_F"]).parent.name          # a temp folder with a random name: one fixed name, so rows of two runs can be compared
+    fixed = lambda cmds: [c.replace(folder, "guard-test-x") for c in cmds]
+    return fixed(space["BLOCK"] + space["BYPASS"]), fixed(space["ALLOW"] + space["OK_STILL"])
 
 # before the owner ran it: the real files are the input. After (the fix is on main): only the guard tests below are checked, so a later reviewed edit of the guard does not turn this test red.
 only = lambda files: {f: files[f] for f in FILES}
@@ -95,15 +98,9 @@ if status == "change":
     assert not set(old_no) - set(no) and not set(old_ok) - set(ok) and len(no) > len(old_no) and len(ok) > len(old_ok)
     assert not set(real[m.GUARD_TEST].splitlines()) - set(patched[m.GUARD_TEST].splitlines())
     today = load(REPO / m.GUARD, "guard_today"); passes = [c for c in ok if c not in old_ok and not today.check(c, branch=lane)]; assert not passes, ("no false stop today", passes)
-    # l. the other two guard scripts of the owner: in either order the result passes both guard tests, and #5623 is part of this one
+    # l. the guard changes of #5888 and #5623 (on main) are still whole after this one: their scripts find their work done
     for name in ("5888_guard_wrapped_inline.py", "5623_guard_test_file.py"):
-        if not (SCRIPTS / name).exists(): continue
-        o = load(SCRIPTS / name, "other_" + name[:4]); st, one = o.plan({f: real[f] for f in o.EDITS})
-        if st != "change": continue          # already on main
-        st, both = m.plan(only({**real, **one})); assert st == "change", (name, "first", st)
-        a = {**real, **one, **both}; tests_pass(a, name + " first")
-        st, after = o.plan({f: patched[f] for f in o.EDITS}); assert st == ("done" if name.startswith("5623") else "change"), (name, "after", st)
-        if after: assert {**patched, **after}[m.GUARD] == a[m.GUARD]; tests_pass({**patched, **after}, name + " after")
+        o = load(SCRIPTS / name, "other_" + name[:4]); assert o.plan({f: patched[f] for f in o.EDITS})[0] == "done", name
 # m. the owner's only, never run by an agent
 e = json.loads((SCRIPTS / "registry" / "5370.json").read_text(encoding="utf-8"))
 assert e["kind"] == "owner-only" and e["reason"] == "settings" and e["file"] == SCRIPT.name, e
