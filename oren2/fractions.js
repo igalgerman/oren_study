@@ -65,6 +65,13 @@ function run(back){const LN=window.LEARN;let lv=1;
   const wrap=h('div','fr');s.appendChild(wrap);
   wrap.innerHTML=`<div class="frq"></div><div class="frref"></div><div class="frmine"></div><button class="bigbtn frsw"></button><div class="frsay"></div><div class="frstep"><button class="bigbtn frminus" aria-label="-">−</button><b class="frnum ltr">0</b><button class="bigbtn frplus" aria-label="+">+</button></div><button class="bigbtn frcheck">${BTN}</button>`;
   const q=c=>wrap.querySelector(c),qq=q('.frq'),ref=q('.frref'),mine=q('.frmine'),sw=q('.frsw'),say=q('.frsay'),num=q('.frnum'),chk=q('.frcheck');
+  if(lv>=4){
+    // Keep room below the two pictures for Check and the friend's help bubble.
+    wrap.classList.add('fr-equivalence');
+    const header=h('div','frhead');
+    wrap.prepend(header);
+    header.append(qq,sw);
+  }
   const cur=()=>tasks[i],eq=()=>cur().d!==cur().d2||cur().n!==cur().n2&&lv>=4;
   const paint=()=>{const c=cur();mine.innerHTML=picture(form,val,c.d2);ref.innerHTML=eq()?picture(form,c.n,c.d):'';ref.style.display=eq()?'':'none';
     sw.textContent=NAMEF[form];num.textContent=val;};
