@@ -184,7 +184,12 @@ P = T.parse
 for why in ("stopped: tests are red", "codex exit"):
     got = P(events(f"RESULT: FAILED {why}"), "", 0, False)
     check((got["status"], got["kind"], got["why"]) == ("failed", "reported", why), f"worker text stays a reported failure: {got}")
+    check(T.public_line(got["status"], got["kind"]) == "RESULT: FAILED Codex reported FAILED", f"fixed public line for {why}")
 check(P("", "", 1, False)["kind"] == "exit", "a genuine early exit")
+check(T.public_line("failed", "exit") == "RESULT: FAILED Codex ended early", "a genuine early exit has a distinct public line")
+check(T.public_line("failed", "kept") == "RESULT: FAILED Codex ended early", "a retained folder has the early-end public line")
+check(T.public_line("failed", "stopped") == "RESULT: FAILED the Codex run (details on the PC)", "a failed watch stop is not a plan limit")
+check(T.public_line("limit", "stopped") == "RESULT: LIMIT the Codex plan limit", "the watch confirmed a plan limit")
 check(P("", "Your workspace is out of credits", 1, False)["kind"] == "limit", "a genuine plan limit")
 check(P(events("SUMMARY: x\nRESULT: DONE"), "", 0, False)["status"] == "ok", "a completed turn with RESULT: DONE")
 check(P(events("I cannot write, the workspace is read-only."), "", 0, False)["status"] == "failed", "exit 0 alone is not success")

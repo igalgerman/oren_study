@@ -451,6 +451,15 @@ def save_unfinished(env, cfg, n, title, model, effort, wt, pr, task, manifest, m
     except (Refused, OSError) as e:
         env.say(f"the unfinished work was not saved to a branch: {e}"); return ""
 
+def public_line(status, kind):
+    """Fixed public text for runs that did not succeed."""
+    if status == "limit": return "RESULT: LIMIT the Codex plan limit"
+    if status == "question": return "RESULT: FAILED Codex asked a question (read on the PC)"
+    if status == "refused": return "RESULT: FAILED a push check refused the run"
+    if kind in ("exit", "kept"): return "RESULT: FAILED Codex ended early"
+    if kind == "reported": return "RESULT: FAILED Codex reported FAILED"
+    return "RESULT: FAILED the Codex run (details on the PC)"
+
 def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     """-> 0 done (PR pushed, review started), 1 anything else. The last line printed is the RESULT line."""
     import owner_task
@@ -528,8 +537,8 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     (out_dir / "events.jsonl").write_text(out, encoding="utf-8"); (out_dir / "stderr.txt").write_text(err, encoding="utf-8")
     if res["thread"]: save_session(env, n, res["thread"], task)
     if stopped is not None:      # #4152/#4160: at max_pct, or with no fresh reading, a run in progress is stopped; whatever it wrote is not used, nothing is pushed
-        res = {**res, "status": stopped[0], "why": stopped[1]}
-    if kept: res = {**res, "status": "failed", "why": kept}
+        res = {**res, "status": stopped[0], "kind": "stopped", "why": stopped[1]}
+    if kept: res = {**res, "status": "failed", "kind": "kept", "why": kept}
     use = run_facts.codex_lines(worker_lines(cfg, env.system, f"*{res['thread']}.jsonl") if res["thread"] else [])
     tokens = {k: use[k] for k in run_facts.TOK if use[k] is not None}
     after = use["week_pct"]
@@ -560,8 +569,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
         line = {"limit": "RESULT: LIMIT", "question": "QUESTION:"}.get(status, "RESULT: FAILED") + f" {why}"
     env.say(usage); env.say(said)
     # the public comment is fixed text: no word of Codex's, no usage figure, no local path (#3709)
-    public = {"ok": line, "limit": "RESULT: LIMIT the Codex plan limit", "question": "RESULT: FAILED Codex asked a question (read on the PC)",
-              "refused": "RESULT: FAILED a push check refused the run"}.get(status, "RESULT: FAILED the Codex run (details on the PC)")
+    public = line if status == "ok" else public_line(status, res["kind"])
     with contextlib.suppress(Refused):
         _sh(env.sh, ["gh", "issue", "comment", str(n), "--repo", env.repo, "--body", f"{public}\nCodex run: model {model}, effort {effort}."])
     env.say(line)
