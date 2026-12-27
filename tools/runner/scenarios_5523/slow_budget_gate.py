@@ -11,7 +11,7 @@ def scenario():
     fake = prfake.gh(lambda: green if slept else running)
     def guarded(*a, **k):
         if a and a[0] == "api":
-            ok, why = ghcache.read_allowed(["gh", *a], "owner")
+            ok, why = ghcache.read_allowed(["gh", "api", a[1], *a[2:]], "owner")
             if not ok: return 1, why
         return fake(*a, **k)
     R.gh = guarded
