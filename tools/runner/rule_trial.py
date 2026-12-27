@@ -24,7 +24,7 @@ STATE = "rule_trial.json"
 SOURCES = {"alarm_text": "alarm-text", "crash_issue": "bug-reports", "diagnosis_rule": "diagnosis", "health_act": "health", "intake_cap": "intake-cap",
            "start_gate": "start-gate", "loop_gate": "loop-gate", "groomer": "groom", "skeptic": "skeptic"}      # hygiene_log source -> flag (`parked`: batch or polish, by its text)
 OWN_LOGS = {"unblock-priority": "unblock_priority.jsonl", "prestart-rules": "prestart_rules_log.jsonl"}
-RECORDED = ("owner-summary", "still-true", "main-red", "auto-batch", "measured", "value-gate", "intake-rules",      # they call hygiene_flags.acted()
+RECORDED = ("tester-hold", "owner-summary", "still-true", "main-red", "auto-batch", "measured", "value-gate", "intake-rules",      # they call hygiene_flags.acted()
             "canary", "flag-holds", "done-lines", "severity-levels", "owner-rules", "repair", "learning", "split-blocked", "guess-files", "board-rules",
             "free_lane_at_pass", "flaky_rerun", "merge_ok_hold", "fix_narrow", "orch_notes_batch", "control_health", "handoff_auto", "handoff_owner_task_restart",
             "handoff_overdue_force", "handoff_never_idle", "stuck.act", "budget_zero", "credit_cap.enabled")
