@@ -751,7 +751,7 @@ def _approver_ask(pr, sha, issues, d, log=None):
             _approver_note(pr, sha, issues, log, f"only main moved since head {old[:7]}: its approver is still pending, no new approver run"); return False
         files, pt = _approver_files(pr, log)
         why = approver.needs_owner(files, d.get("labels"), pt)
-        if (why_ := skip_model_run(pr, sha, log, opus_only=True)) and not (files is not None and not why and (_MO.owner_labels(d.get("labels")) or approver.approver_first(files, d.get("labels"), pt))):      # #4611: only main moved on an Opus-PASSed head: its PASS is carried, no approver run; #4649 / #5937: NOT for an approver-first or owner-labelled PR (a carried Opus PASS is no approver APPROVE for this head)
+        if (why_ := skip_model_run(pr, sha, log, opus_only=True)) and not (files is not None and (why or _MO.owner_labels(d.get("labels")) or approver.approver_first(files, d.get("labels"), pt))):      # #6000: an owner-only reason is logged below, not hidden here; #4611: only main moved on an Opus-PASSed head: its PASS is carried, no approver run; #4649 / #5937: NOT for an approver-first or owner-labelled PR (a carried Opus PASS is no approver APPROVE for this head)
             log_to(log, f"[runner] #4611 #{pr}: head {sha[:7]}: {why_}: no approver run, the Opus review carries")
             _approver_note(pr, sha, issues, log, f"{why_}: only main moved on an Opus-PASSed head, the Opus review carries"); return False
         if files is None: _approver_note(pr, sha, issues, log, "the file list could not be read (retried next pass)")
@@ -1735,8 +1735,8 @@ def live_proof(base="https://oren-game.pages.dev"):
     """#744: the automatic live check, run by the runner itself after the deploy (never the owner). -> (ok, line):
     ok True = `LIVE: ...` seen on production; ok False = a check failed (the issue stays open, back to a worker);
     ok None = could not run (#1343: the issue stays open; live_proof_retry tries again, then finish_issue alarms the orchestrator). The None line never starts with `LIVE:`."""
+    smoke = wait_for_cf_tests(game_tree_file("oren2/ci/deploy_ci.py"))      # #6247: no live check while the factory's tests are stopped
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    smoke = game_tree_file("oren2/ci/deploy_ci.py")
     if not smoke: return None, f"LIVE check could not run ({day}): the game tree is not in this checkout and `game_checkout` is not set"
     try:
         rc, out = run([sys.executable, str(smoke), "smoke", base], timeout=300)

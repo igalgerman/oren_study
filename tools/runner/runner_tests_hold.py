@@ -3,11 +3,12 @@ a later pass starts the review when the checks finished; after a long limit one 
 (`from runner_tests_hold import *`); names of runner are read through _R() at call time. Tests: test_5544_pending_tests.py.
 #6245: the same kind of wait (hold file `tester_hold`) for a reviewed PR whose tester may not start (tester.hold). Tests: test_6245_tester_hold.py."""
 import json, sys
+import hygiene_flags
 
 def _R(): return sys.modules["runner"]
 
 __all__ = ['TESTS_HOLD_ALARM_S', 'TESTS_HOLD_RECHECK_S', 'tests_wait', 'ci_queue', 'held_tests',
-           'TesterHeld', 'tester_check', 'tester_told', 'tester_wait', 'held_tester', 'test_held', '_held_file']
+           'TesterHeld', 'tester_check', 'tester_told', 'tester_wait', 'held_tester', 'test_held', '_held_file', 'wait_for_cf_tests']
 
 TESTS_HOLD_ALARM_S = 3 * 3600      # checks still not done after this long: one alarm
 TESTS_HOLD_RECHECK_S = 60          # several start checks of one pass share one live read
@@ -65,6 +66,17 @@ def held_tests(n, info):
     f.write_text(json.dumps(h), encoding="utf-8")
     return True
 
+def wait_for_cf_tests(smoke):
+    """#6247: a live check waits for the daily Cloudflare reset (no result is made up meanwhile), with one log line. -> smoke."""
+    R = _R()
+    from d1_meter_tick import cf_tests_resume_at
+    told = False
+    while smoke and (reset := cf_tests_resume_at(now=(current := R.time.time()))) is not None:
+        if not told: R.log_line(f"{R.now()} live check waits: Cloudflare tests are stopped until {R.time.strftime('%Y-%m-%d %H:%M', R.time.gmtime(reset))} UTC (#6247)")
+        told = True
+        R.time.sleep(min(60, reset - current))
+    return smoke
+
 class TesterHeld(Exception):
     """#6245: the tester of PR `pr` may not start now: a wait (tester_wait), never a block, a fail or a pass."""
     def __init__(self, msg, pr):
@@ -73,7 +85,9 @@ class TesterHeld(Exception):
 def tester_check(pr, now):
     """Raises TesterHeld while no tester may start for PR pr; else the tester module as it is on disk (its preview address and prompt)."""
     T = _R().fresh_tester()
-    if why := T.hold(pr, now): raise TesterHeld(why, pr)
+    if why := T.hold(pr, now):
+        if "(#6245)" in why: hygiene_flags.acted("tester-hold", key=pr)      # #6336: the rule's own hold, not the #6247 stop
+        raise TesterHeld(why, pr)
     return T
 
 def tester_told(n, pr, why):

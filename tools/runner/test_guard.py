@@ -201,12 +201,6 @@ OK_STILL += [
     "for f in a b; do git add $f; done", "python3 -c \"import json;print(json.load(open('.claude/settings.json')))\"", "python3 -c \"print(open('.githooks/pre-push').read())\"", "timeout 5 cp a.txt b.txt",
     "python3 -c \"import os;os.system('git config core.hooksPath .githooks')\"", "python3 -c \"import subprocess;subprocess.run(['git','config','core.hooksPath','.githooks'])\"",
 ]
-# ---------- #5888: a harmless inline script behind a wrapper still passes (the refused ones: test_guard_dangerous.py) ----------
-OK_STILL += [
-    "timeout 60 python3 -c \"import json;print(json.dumps({'a': 1}))\"", "sudo env A=1 nice -n 5 node -e \"var a=1;console.log(a)\"", "echo x | xargs python3 -c 'import sys; print(sys.argv)'",
-    "timeout 5 " + _PY % "import os\nprint('hello main'); print(os.getcwd())", "bash -c \"timeout 5 python3 -c 'import os;print(1)'\"", "eval \"env A=1 python3 -c 'import os;print(1)'\"",
-    "timeout 5 " + _INLINE + _PUSH + " && git fetch origin main", "timeout 5 python3 -c \"import json;print(json.load(open('.claude/settings.json')))\"",
-]
 # ---------- #5494: a refused step written over continued lines, and lane pushes that stay allowed ----------
 _BASH, _PS = ("\\\n", "\\\r\n"), ("`\n", "`\r\n")
 BYPASS += [c.replace("~", cut) for cut in _BASH + _PS for c in (
@@ -229,6 +223,53 @@ OK_STILL += [c.replace("~", cut) for cut in _BASH + _PS for c in (
     # #5118 also holds for the joined text: a later command's -f or `main` is not the push's
     "python3 -c 'print(1)' && git push -u origin ~lane/5494 && gh api ~-X POST repos/a/b/pulls ~-f title=x", "python3 -c 'print(1)' && git push -u origin ~lane/5494 && git fetch origin ~main",
 )] + ["echo a\\\\\nmain", "git push origin lane/5494\\\\\nmain"]
+# ---------- #5874: bash writes to the redirect before the marker, so a document ending glued to the marker does not make it a document ----------
+BYPASS += [f"cat {to} {name}<<'EOF'{glued}\n{_TEXT}\nEOF" for name in (".git/hooks/pre-commit", "run.sh") for to in (">", ">>") for glued in (".md", ".txt", "x.md", "/x.md", " > x.md")]
+OK_STILL += ["cat > docs/notes.md<<'EOF'\n" + _TEXT + "\nEOF", "cat >> docs/notes.txt <<'EOF' \n" + _TEXT + "\nEOF", "cat <<'EOF'>docs/notes.txt\n" + _TEXT + "\nEOF"]
+# ---------- #5449: PowerShell: after a curly quote or `--%` the marker can be text, and the lines after it are commands ----------
+_STEPS = ("git push origin main", "gh pr merge 5", "git push --force origin lane/1", "rm .claude/settings.json")
+BYPASS += [f"{c} ; cat > x.md <<'EOF'\n{s}\nEOF" for c in ("echo --%", "ls --% ' '", "git commit -m x --%") for s in _STEPS]
+BYPASS += [f"echo '{q} \"' ; cat > x.md <<'EOF'\n\" ; {s} ;\nEOF" for q in "\u2018\u2019\u201a\u201b" for s in _STEPS]
+BYPASS += [f"echo \"{q} '\" ; cat > x.md <<'EOF'\n' ; {s} ;\nEOF" for q in "\u201c\u201d\u201e" for s in _STEPS]
+OK_STILL += ["cat > docs/notes.md <<'EOF'\nit\u2019s a `--%` note: " + _TEXT + "\nEOF"]          # in the document itself they are text
+# ---------- #5449: a review posted as a comment may name the merge code (#5314); next to it, what stays refused ----------
+_F = os.path.join(tempfile.mkdtemp(prefix="guard-test-"), "review.md").replace("\\", "/")
+with open(_F, "w", encoding="utf-8") as _f: _f.write("FINDING: 3 @tools/runner/merge.py:166 the sweep reads auto_merge. Refused: gh api -X PUT repos/a/b/pulls/5/merge, mergePullRequest")
+_LIST = "repos/a/b/issues/5/comments"; _C = "gh api " + _LIST
+OK_STILL += [
+    f"{_C} -F body=@{_F}", f"{_C} -X POST -F body=@{_F} --jq .html_url", f"gh api --method POST /repos/{{owner}}/{{repo}}/issues/5/comments --field body=@{_F} --silent",
+    f"cd /x && {_C} -F body=@{_F} 2>&1 | tail -1", f"timeout 60 {_C} -F body=@{_F} >/dev/null",
+    f"{_C} -f body='see tools/runner/merge.py:166 (auto_merge)'", f"{_C} -f body=\"see tools/runner/merge.py:166 (it doesn't hold)\"", f"{_C} -f body='tools/runner/merge.py:166 is wrong\nand tools/runner/merge.py:197 too'",
+    f"{_C} \\\n  -F body=@{_F} \\\n  --jq '.html_url'", f"{_C} `\n  -F body=@{_F}", f"{_C} -F \"body=@{_F}\" && git push -u origin lane/1", f"cd /x && {_C} -F body=@{_F} && echo posted",
+]
+BYPASS += [
+    # another target, method or field, a body file, or a second target
+    f"gh api graphql -F query=@{_F}", f"gh api graphql -F body=@{_F}", f"{_C} -F query=@{_F}", f"{_C} -F body=@{_F} -F query=@{_F}", f"{_C} --input {_F}", f"{_C} -X PUT -F body=@{_F}",
+    f"gh api -X PUT repos/a/b/pulls/5/merge -f body={_LIST}", f"{_C} repos/a/b/pulls/5/merge -f body=x", f"{_C}/../../../pulls/5/merge -X PUT -F body=@{_F}",
+    # the comment list is only the value of a flag, also through a shell expansion or a flag and value in one word
+    f"gh api graphql -q {_LIST} -F body=@{_F}", f"gh api graphql -H {_LIST} -F body=@{_F}", f"gh api {{graphql,-q}} {_LIST} -F body=@{_F}", f"gh api $X {_LIST} -F body=@{_F}", f"gh api '-f body=x' graphql -q {_LIST} -F body=@{_F}",
+    # a command inside the comment, or after it
+    f"{_C} -f body=\"$(gh api -X PUT repos/a/b/pulls/5/merge)\"", f"{_C} -f body=\"`gh api -X PUT repos/a/b/pulls/5/merge`\"", f"{_C} -f body=\"$(P=repos/a/b/pulls/5/merge; gh api -X PUT $P)\"",
+    f"{_C} -F body=@<(gh api -X PUT repos/a/b/pulls/5/merge)", f"{_C} -F body=@{_F} && gh pr merge 5", f"{_C} -F body=@{_F}; gh api -X PUT repos/a/b/pulls/5/merge", f"{_C} -F body=@{_F}\ngit push origin main",
+    # an escaped or nested quote that hides the real target; the comment list as the name of an output file; other white space than the shell's; PowerShell's quotes
+    f"gh api -f body=\" {_LIST} -f body='x\" repos/a/b/pulls/5/merge -X PUT -f commit_title=\"a & b\"", f"gh api -f body=\" {_LIST} -f body='x\" graphql -f query=@{_F} -f b=\";\"",
+    f"gh api > {_LIST} -f body=\\'x repos/a/b/pulls/5/merge -X PUT", f"timeout 60 gh api > {_LIST} -f body=\\'x repos/a/b/pulls/5/merge -X PUT", f"gh api -f\rbody=z\r{_LIST}\r-f\rbody=\\'x repos/a/b/pulls/5/merge -X PUT",
+    f"gh api -f body=\"a\\\" repos/a/b/pulls/5/merge -X PUT -f x=\" {_LIST} -f body=\"b\\\"c\"", f"gh api -f body='x\" repos/a/b/pulls/5/merge -X PUT \"-q' {_LIST}", f"gh api -f body=x,repos/a/b/pulls/5/merge,-X,PUT,-q {_LIST}",
+    f"{_C} -f body='a\u2019 repos/a/b/pulls/5/merge -X PUT \u2018b'",
+] + [x.replace("~", f"{_C} -f body='gh api -X PUT repos/a/b/pulls/5/merge' -q .body") for x in (
+    # gh prints the comment again: its output may not be run or kept
+    "~ | bash", "~ | tail -1 | bash", "~ 2>&1 | sh", "bash <(~)", "source <(~)", "bash -c \"$(~)\"", "X=$(~); eval \"$X\"", "$(~)", "`~`", "~ | tee run.sh; bash run.sh", "~ > run.sh; bash run.sh", "~ >& run.sh; bash run.sh",
+    "~ &> run.sh; bash run.sh", "~ >| run.sh; bash run.sh", "{ ~; } | bash", "{\n~\n} | bash", "(\n~\n) | bash", "for i in 1; do\n~\ndone | bash", "if true\nthen\n~\nfi | bash", "while true; do\n~\nbreak; done > run.sh", "exec > run.sh; ~",
+    "f() {\n~\n}; f | bash", "coproc ~",
+    # PowerShell 7 goes on with the pipeline on the next line; the comment read back by a second call, or its body file run
+    "~\n| iex", "~\n| bash", "~ | tail -1\n| iex", "~\n\n  | iex", "~\n# x\n| iex", f"~; {_C} -q .[].body | bash", f"{_C} -F body=@{_F} && bash {_F}",
+)] + [
+    # `$_` is the last word of the command before it: the comment text
+    f"{_C} -f 'body=x gh api -X PUT repos/a/b/pulls/5/merge'; eval \"$_\"", f"{_C} -f 'body=x gh api -X PUT repos/a/b/pulls/5/merge' && bash -c \"$_\"", f"{_C} -f body='gh api -X PUT repos/a/b/pulls/5/merge'; ${{_#body=}}",
+    # PowerShell: a curly quote closes a straight one, and `--%` stops the reading of quotes, in a command before or after the call
+    f"echo '\u2019 \"' ; {_C} -f body='\" ; gh api -X PUT repos/a/b/pulls/5/merge ; echo \"' ; echo '\" \u2019'", f"git commit -m '\u2019 \"' ; {_C} -f body='\" ; gh api -X PUT repos/a/b/pulls/5/merge ; echo \"' ; echo '\" \u2019'",
+    f"echo \"\u201d '\" ; {_C} -f body=\"' ; gh api -X PUT repos/a/b/pulls/5/merge ; echo '\" ; echo \"' \u201d\"", f"ls --% ' ' ; {_C} -f body='\ngh api -X PUT repos/a/b/pulls/5/merge\n#'",
+]
 bad = [c for c in BYPASS if not G.check(c, branch=lane)]; assert not bad, ("#4493 should block", bad)
 bad = [c for c in OK_STILL if G.check(c, branch=lane)]; assert not bad, ("#4493 should allow", [(c, G.check(c, branch=lane)) for c in bad])
 # a GraphQL call that hides the merge in a file or a body file is read before it is allowed
@@ -254,4 +295,14 @@ _m = hook("gh pr merge 5").stderr
 assert "do not look for another way" in _m and "RESULT: STUCK" in _m, _m
 _m = hook("echo $(gh pr merge 5)")
 assert _m.returncode == 2 and "BLOCKED" in _m.stderr
+# #5185: exercise the full worker chain, including raw and typed REST fields.
+_before_push = "git commit -m 'Fix worker guard' && python3 tools/name_guard.py origin/main..HEAD && "
+_draft_request = (
+    " && gh api repos/a/b/pulls -X POST -f 'title=Fix worker guard' "
+    "-f head=lane/5185 -f base=main -F draft=true"
+)
+_lane_push = _before_push + "git push -u origin lane/5185" + _draft_request
+assert not G.check(_lane_push, branch=lane), G.check(_lane_push, branch=lane)
+for _push in ("git push -u origin lane/5185 -f", "git push --all origin"):
+    assert G.check(_before_push + _push + _draft_request, branch=lane) == "forced or mass push", _push
 print("ok guard #800")

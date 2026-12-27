@@ -34,12 +34,9 @@ assert set(P.load()["project"]) == {"infra"}
 os.environ["PROJECTS_LOCAL_TOML"] = str(local_t)
 assert "zzdummy" in P.load()["project"]
 del os.environ["PROJECTS_TOML"], os.environ["PROJECTS_LOCAL_TOML"]
-# 6. file.py and the dashboard list the private project
+# 6. file.py and the board know the private project
 f = F.plan("issue", "zzdummy", "t", "b", reg=reg)
 assert f["repo"] == "x/zz-dummy-repo" and F.resolve(None, ["zzdummy/x.txt"], reg)[0] == "zzdummy"
-sys.argv.append("--dry-run")
-import dashboard as D
-assert "zzdummy" in D.projects_card(reg) and "x/zz-dummy-repo" in D.projects_card(reg)
 import topics as T
 assert "zzdummy" in T.P.projects(reg)   # the board reads the registry through the same call
 

@@ -638,6 +638,15 @@
    "note": "#5449 (owner yes 23 Dec): the command guard fixes of PR 5400 (#5076 #5118 #5135 #5175 #5311) without its two holes, on main via branch + PR; agents never run it; --check changes nothing"
   },
   {
+   "id": "5888",
+   "file": "5888_guard_wrapped_inline.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-27T13:00:00Z",
+   "note": "#5888: a wrapped inline script is judged whole by the command guard, on main via branch + PR; agents never run it; --check changes nothing"
+  },
+  {
    "id": "5487",
    "file": "5487_self_managed.py",
    "status": "pending",
@@ -672,6 +681,15 @@
    "reason": "settings",
    "added": "2026-12-24T09:00:00Z",
    "note": "standing tool for a server move: writes [machines.<name>] and this_machine on the PC and on the server (backup, --check); not run by agents"
+  },
+  {
+   "id": "5623",
+   "file": "5623_guard_test_file.py",
+   "status": "pending",
+   "kind": "owner-only",
+   "reason": "settings",
+   "added": "2026-12-24T11:00:00Z",
+   "note": "#5623: the command guard lets `cat` write a python test file whose text names a push; run AFTER the 5449 PR is merged; on main via branch + PR; agents never run it; --check changes nothing"
   },
   {
    "id": "5665",
@@ -719,7 +737,7 @@
    "kind": "owner-only",
    "reason": "settings",
    "added": "2026-12-26T09:20:00Z",
-   "note": "#6183: sets up the Antigravity CLI on the server under its own user and logs it in, run as root over ssh (its to-do card has the command; --check, --undo); not run by agents or by owner_run"
+   "note": "#6183: sets up the Antigravity CLI on the server under its own user and logs it in, #6184: and locks its rules and hook, run as root over ssh (its to-do card has the command; --check, --undo); not run by agents or by owner_run"
   },
   {
    "id": "6177",

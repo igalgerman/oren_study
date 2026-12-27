@@ -185,6 +185,7 @@ def drop_lane_push(cmd):
     cmds, rest = plain_commands(cmd)
     return "".join((" true " if LANE_PUSH.fullmatch(squeeze(c)) else c) + s for c, s in cmds) + rest
 
+PS_QUOTING = re.compile(r"[\u2018-\u201e]|--%")          # PowerShell only: a curly quote closes a straight one, and `--%` stops the reading of quotes
 DATA_HEREDOC = re.compile(r"<<[ \t]*(['\"])(\w{1,40})\1([^\n]{0,500})\n")
 # What may stand before the heredoc: an allow list of written-out commands, nothing that can run the text later, write a file or change what `cat` is. So no other script (tools/runner/quiet.py
 # runs its arguments), no `git diff/log/show` (--output writes any file), no `git checkout/switch` or `gh` (they can bring in another name_guard.py), no fetch, no long git option.
@@ -269,6 +270,7 @@ def drop_data_heredoc(cmd):
     body, after = lines[:lines.index(end)], "\n".join([""] + lines[lines.index(end) + 1:])
     if any(x.strip().startswith(end) or re.search(r"LANE_A_MARKS|CLAUDE_PROJECT_DIR", x) for x in body): return cmd   # `EOF)` can end it early in bash; #5397 is not decided
     head, tail, follow = cmd[:m.start()], m[3], after
+    if PS_QUOTING.search(head): return cmd                                                             # in PowerShell the marker can then be text, and the lines after it are commands
     text = re.search(r' "\$\(cat[ \t]*$', head)                                                      # `--body "$(cat <<'EOF'` ... `)"`
     redirect = None if text else REDIRECT.search(head)
     before, rest = plain_commands(head[:text.start()] if text else head[:redirect.start()] if redirect else head)
@@ -279,7 +281,7 @@ def drop_data_heredoc(cmd):
     if text:
         ok = not tail.strip() and TEXT_FLAG.fullmatch(last) and re.match(r"\n[ \t]*\)\"(?=[ \t\n;&]|$)", after)
         follow = re.sub(r"^[ \t]*(?:" + WORD + r"[ \t]*)*", "", after[ok.end():]) if ok else ""        # more flags of the same command
-    elif last == "cat": ok = TO_DOC.fullmatch((redirect[0] if redirect else "") + tail)
+    elif last == "cat": ok = TO_DOC.fullmatch(redirect[0]) and not tail.strip(" \t") if redirect else TO_DOC.fullmatch(tail)   # #5874: `cat > run.sh<<'EOF'.md` writes run.sh
     elif tail.strip(): ok = False                                                                    # something else reads it on that line
     elif PY_STDIN.fullmatch(last): ok = not after.strip() and only_edits_files("\n".join(body))
     else: ok = BODY_FILE.fullmatch(last)
@@ -304,6 +306,26 @@ def joined(cmd):
                 run, i = "", m.end()
                 while (n := rx.search(cmd, i)) and "\n" not in cmd[i:n.start()]: run += cmd[i:n.start()] + n[1]; i = n.end()
                 out.append(run + cmd[i:].split("\n", 1)[0])
+    return out
+
+# ---------- #5449: a review that names the merge code, posted as a comment (#5314) ----------
+# Read from the text as typed, not from split words (there an escaped quote looks like a real one). The target stands before any text of the comment, so nothing in that text can take its place (gh takes
+# one target). The curly quotes are quotes in PowerShell.
+GH_OPT = r"[ \t]+(?:(?:-X|--method)[ \t]+POST|-XPOST|--method=POST|--silent|(?:-q|--jq)[ \t]+(?:[\w.]+|'[\w.]+'))"
+IN_1, IN_2 = r"[^'\u2018-\u201b]*", r'[^"$`\\\u201c-\u201e]*'
+BODY = rf"""[ \t]+(?:-f|-F|--field|--raw-field)[ \t]+(?:body=@?(?:[\w./:=%+~-]+|'{IN_1}'|"{IN_2}")|'body={IN_1}'|"body={IN_2}")"""
+COMMENT_POST = re.compile(rf"[ \t]*(?:timeout[ \t]+[0-9]+[ \t]+)?gh[ \t]+api(?:{GH_OPT})*[ \t]+/?repos/(?:[\w.-]+|\{{owner\}})/(?:[\w.-]+|\{{repo\}})/issues/[0-9]+/comments(?:{GH_OPT}|{BODY})*"
+                          r"(?:[ \t]+(?:2>&1|[12]?>[ \t]*/dev/null))*(?:[ \t]*\|[ \t]*(?:tail|head)(?:[ \t]+-(?:n[ \t]*)?[0-9]+)?)?[ \t]*(?=\Z|&&|\|\||[;\n])")
+
+def drop_comment_post(cmd):
+    """A `gh api` call that can only post a comment on an issue or PR is replaced by `true`: what the comment says, or the file it comes from, is text. gh prints the comment again, so its output may only
+    be shown or dropped. Only when the WHOLE line is such calls and BEFORE_OK commands: a loop or group could run the output, `$_` after it is the comment text, PowerShell goes on with a line that starts
+    with `|`, and a curly quote or `--%` changes there what is quoted."""
+    out, i, s = "", 0, True
+    while s:
+        post = COMMENT_POST.match(cmd, i); c = post or PLAIN.match(cmd, i); s = SEP.match(cmd, c.end())
+        if not post and (s and s[0] == "|" or not s and c.end() < len(cmd) or PS_QUOTING.search(c[0]) or squeeze(c[0]) and not BEFORE_OK.fullmatch(squeeze(c[0]))): return cmd
+        out += (" true " if post else c[0]) + (s[0] if s else ""); i = s.end() if s else len(cmd)
     return out
 
 def base(t): return re.sub(r"\.exe$", "", t.replace("\\", "/").rsplit("/", 1)[-1]).lower()
@@ -354,9 +376,9 @@ def check_tok(tok, full, branch, depth):
 
 def check(cmd, branch=current_branch, depth=0):
     if depth > 4: return "commands nested too deep for the guard to read"
-    if not depth: cmd = drop_lane_push(drop_data_heredoc(cmd))          # #5449: only on the command as it was typed
+    if not depth: cmd = drop_lane_push(drop_comment_post(drop_data_heredoc(cmd)))          # #5449: only on the command as it was typed
     if any(len(rx.findall(cmd)) > MANY for rx in CONTINUED): return "too many continued lines for the guard to read"
-    texts = [cmd] + [drop_lane_push(t) for t in joined(cmd)]          # #5494
+    texts = [cmd] + [drop_lane_push(t if depth else drop_comment_post(t)) for t in joined(cmd)]          # #5494
     expanded = [re.sub(r"\$\(|<\(|>\(|[()`]", ";", t) for t in texts]          # a `$(...)`, a subshell, a process substitution, backticks: their inside is a command too
     for text in dict.fromkeys(texts + expanded):
         for part in SPLIT.split(text):
