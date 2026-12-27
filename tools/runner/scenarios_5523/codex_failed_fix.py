@@ -2,7 +2,7 @@
 def scenario():
     """#6272 (26 Dec): 8 Codex fix runs that ended FAILED with nothing pushed used up the fix rounds of 4 PRs, two of them while the failed check's CI was still going.
     The real automatic pass and the real handoff: no start while the log cannot be read, one failed run, no second one, the task is a Claude lane's and nobody alarms."""
-    global R, WORLD, minutes, alarm_keys
+    global CLOCK, R, REAL_RESUMES, WORLD, alarm_keys, iso, minutes
     import codex_auto as A, codex_task as T, provider_run as X, providers as P, types
     env = types.SimpleNamespace(runs=R.RUNS / "codex")
     labels = WORLD.issues[701]["labels"]; labels.remove("ready-for-agent"); labels.append("hand")
