@@ -5844,10 +5844,6 @@ def process_locked(issue, where="local"):
         if outcome[0] == "main_red":                 # #4842: retain the merge step's evidence even if main has since turned green.
             stat(n, lane, "resolve_skip", cause="main_red", checks=list(outcome[1])[:10])
             main_red_gate(n, pr, log, confirmed=outcome[1])
-            stat(n, lane, "waiting", why="main red")
-            set_labels(n, remove=["in-progress"])
-            log_to(log, f"[runner] #4842 #{n}: CI red only on checks red on main ({', '.join(outcome[1][:5])}): no resolver, waiting for main")
-            return f"WAITING: CI red only from main ({', '.join(outcome[1][:5])})"
         if outcome[0] == "giveup":
             stat(n, lane, "blocked", why="resolve gave up")
             files = outcome[1]

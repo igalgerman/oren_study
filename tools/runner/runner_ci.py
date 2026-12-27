@@ -59,16 +59,22 @@ def main_red_admission(n, log):
     return ""
 
 
-def main_red_checks(repo=None):
-    """Names of checks failing on main's current head, or an empty list when unreadable."""
+def main_red_checks(repo=None, *, finished=False):
+    """Failed checks on main, [] for finished green CI, or None if main cannot yet be judged."""
     R = _R()
     try:
         rc, out = R.run(["gh", "api", f"repos/{repo or R.REPO}/commits/{R.BRANCH}/check-runs?per_page=100"])
         if not rc:
-            return [c["name"] for c in json.loads(out)["check_runs"] if c.get("conclusion") in R.FAILED_CONCLUSIONS]
+            from main_red import classify, is_gate
+            runs = json.loads(out)["check_runs"]
+            if finished and any(is_gate(c) and c.get("status") != "completed" for c in runs):
+                return None
+            kind, names, _ = classify({"runs": runs})
+            if kind in ("red", "green"):
+                return names
     except Exception:
         pass
-    return []
+    return None
 
 
 def main_red_pr(pr, log=None):
@@ -94,6 +100,10 @@ def retry_main_red_checks(n, pr, d, checks, path, hold, log):
     if not hold.get("refresh"):
         branch = d.get("headRefName") or R.run_branch(n, pr)
         rc, out, new = R.mech_update(pr, branch, log)
+        if rc == 2:
+            # A real conflict needs normal PR handling before CI can run.
+            release_main_red_hold(n, head, path)
+            return
         if rc or (not new and (out or R.head_oid_live(pr) != head)):
             raise R.MainRedWaiting(f"PR #{pr}: waiting to sync current main for fresh CI")
         hold["refresh"] = new or head
@@ -103,41 +113,47 @@ def retry_main_red_checks(n, pr, d, checks, path, hold, log):
         if new:
             raise R.MainRedWaiting(f"PR #{pr}: main synced, waiting for fresh CI")
 
-    # Original failed jobs must all appear on the refreshed head (or run again on
-    # the same head). A different workflow finishing cannot release the hold.
+    # A synced head has its own check set. On the same head, require evidence
+    # that the failed jobs ran again before considering their results.
     by_key = {(c.get("workflowName") or "", c.get("name")): c for c in checks}
     ready = True
-    for workflow, name, link in hold["checks"]:
+    for workflow, name, link in (() if hold["updated"] else hold["checks"]):
         check = by_key.get((workflow, name))
         if check is None and not workflow:
             check = next((c for c in checks if c.get("name") == name), None)
-        if not hold["updated"]:
-            current_link = (check or {}).get("detailsUrl") or (link if head == hold["head"] else "")
-            match = re.search(r"/actions/runs/(\d+)", current_link)
-            if not match:
-                raise R.MainRedWaiting(f"PR #{pr}: cannot identify the workflow to rerun for {name}")
-            run_id = match[1]
-            if run_id not in hold["reruns"]:
-                requested = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-                # A check may already have turned green, so this workflow can
-                # have no failed jobs to rerun.
-                all_jobs = bool(check) and not precheck.failed_names({"statusCheckRollup": [check]})
-                if R.rerun_failed(run_id, R.cur_repo(), log, all_jobs=all_jobs)[0]:
-                    raise R.MainRedWaiting(f"PR #{pr}: rerun for {name} has not been accepted")
-                hold["reruns"][run_id] = requested
-                save_main_red_hold(path, hold)
-            if ((check or {}).get("startedAt") or "") < hold["reruns"][run_id]:
-                ready = False
+        current_link = (check or {}).get("detailsUrl") or (link if head == hold["head"] else "")
+        match = re.search(r"/actions/runs/(\d+)", current_link)
+        if not match:
+            raise R.MainRedWaiting(f"PR #{pr}: cannot identify the workflow to rerun for {name}")
+        run_id = match[1]
+        if run_id not in hold["reruns"]:
+            requested = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            # A check may already have turned green, so this workflow can
+            # have no failed jobs to rerun.
+            all_jobs = bool(check) and not precheck.failed_names({"statusCheckRollup": [check]})
+            if R.rerun_failed(run_id, R.cur_repo(), log, all_jobs=all_jobs)[0]:
+                raise R.MainRedWaiting(f"PR #{pr}: rerun for {name} has not been accepted")
+            hold["reruns"][run_id] = requested
+            save_main_red_hold(path, hold)
+        if ((check or {}).get("startedAt") or "") < hold["reruns"][run_id]:
+            ready = False
         if not check or (check.get("status") or check.get("state") or "").upper() not in precheck.DONE:
             ready = False
-    if not ready or any((c.get("status") or c.get("state") or "").upper() not in precheck.DONE for c in checks):
+    if not checks or not ready or any((c.get("status") or c.get("state") or "").upper() not in precheck.DONE for c in checks):
         raise R.MainRedWaiting(f"PR #{pr}: waiting for fresh CI")
-    R.set_resume(n, "review", sha=head)
+    release_main_red_hold(n, head, path)
+
+
+def release_main_red_hold(n, head, path):
+    R = _R()
+    if not R._resume_file(n, "resume").exists():
+        R.set_resume(n, "review", sha=head)
     path.unlink(missing_ok=True)
 
 
 def main_red_gate(n, pr, log=None, *, data=None, recover=False, confirmed=()):
-    """Defer model work when all PR failures are shared with main. Only admission can release a saved hold after fresh CI."""
+    """Remember main-only red CI in the issue's main_red_hold.json for auto-wait.
+    Admission clears the hold after fresh CI, or hands a sync conflict to normal PR handling."""
     R = _R()
     path = R._resume_file(n, auto_wait.MAIN_RED_STATE)
     try: hold = json.loads(path.read_text(encoding="utf-8"))
@@ -154,7 +170,7 @@ def main_red_gate(n, pr, log=None, *, data=None, recover=False, confirmed=()):
                                         if c.get("workflowName") != R.merge_rules.OWN_WORKFLOW])
     red = confirmed or precheck.failed_names({"statusCheckRollup": checks})
     if not (red or hold): return
-    main = confirmed or R.main_red_checks(R.cur_repo())
+    main = confirmed or R.main_red_checks(R.cur_repo(), finished=bool(hold))
     if R.red_from_main(6, red, main):
         if not hold or hold.get("refresh"):
             failures = [[c.get("workflowName") or "", c.get("name"), c.get("detailsUrl") or ""]
@@ -167,7 +183,7 @@ def main_red_gate(n, pr, log=None, *, data=None, recover=False, confirmed=()):
         # A PR-specific failure can be fixed even while main is red.
         path.unlink(missing_ok=True)
         return
-    if not recover:
+    if not recover or main is None or main:
         raise R.MainRedWaiting(f"PR #{pr}: waiting for fresh CI after main was red")
     if hold.get("refresh") and head != hold["refresh"]:
         if head == hold["head"]:
