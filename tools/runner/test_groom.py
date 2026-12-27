@@ -486,6 +486,25 @@ for stage in ("nightly", "weekly"):
           set(batches[1][:len(deferred)]) == deferred and rec["applied"] == len(deferred)
           and not {str(n) for n in deferred} & G._read(r / G.STATE, {}).get("queue", {}).keys(), (batches, rec))
 
+# #6369: a full weekly backlog can have long bodies as well as costly reviews.
+def weekly_propose(text):
+    scope_line = next(line for line in text.splitlines() if line.startswith("STAGE:"))
+    selected = [int(n) for n in scope_line.rsplit(": ", 1)[1].split(", ")]
+    decisions = [line(issue=n, action="IMPORTANCE", importance="low", reason="only untidy") for n in selected]
+    return True, "\n".join(decisions), 60_000 + len(text) // 3 + 15_000 * len(selected)
+
+def weekly_review(text, effort):
+    ok, verdicts, _ = K.confirm_all(text, effort)
+    return ok, verdicts, 40_000 + 15_000 * len(verdicts.splitlines())
+
+gh = FakeGH([issue(n, body=("Long acceptance criteria and context. " * 160) + str(n)) for n in range(1, 162)])
+r = K.setup(G, gh, propose=weekly_propose, review=weekly_review, root=ROOT)
+rec = G.run("weekly", NOW, r)
+deferred = G._read(r / G.STATE, {}).get("queue", {})
+check("#6369 weekly with long bodies: both passes fit and decisions apply",
+      0 < rec["applied"] == rec["scope"] and rec["tokens"] <= G.RUN_TOKENS
+      and 0 < len(deferred) == rec.get("deferred") == 161 - rec["scope"], rec)
+
 # 5. rule 36: a task 3 or more deep in a blocked chain waits in every stage, not only the weekly pass
 iss36 = [issue(1, age=60), issue(2, body="Blocked by: #1", age=60), issue(3, body="Blocked by: #2", age=60), issue(4, body="Blocked by: #3", age=60),
          issue(5, body="Blocked by: #4", labels=("creator:agent", "P1"), age=60), issue(6, body="Blocked by: #4", labels=("owner-order",), age=60)]

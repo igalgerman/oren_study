@@ -47,7 +47,7 @@ CEILING = 4_000_000                          # weighted tokens a day for every n
 ENTITIES = ("skeptic", "groom", "groom-review")
 RUN_TOKENS = 600_000                         # rule 24: one run's limit; a run over it is cut and its decisions dropped
 BATCH_BASE_TOKENS = 100_000                  # shared session overhead, including both reviewer effort groups
-BATCH_TASK_TOKENS = 30_000                    # allowance for both passes, including output and read-tool calls
+BATCH_TASK_TOKENS = 30_000                    # per-task allowance for both passes, including output and read-tool calls
 PACKET_CHARS = 240_000                       # the packet's size limit (full bodies stop being added past it)
 TIMEOUT_S = 600                              # 10 minutes, then the run is cut and changes nothing
 MODEL, EFFORT = "opus", "medium"
@@ -555,11 +555,19 @@ def night_batch(stage, ctx, st, candidates):
         entry = queue.get(str(n))
         return (entry is None, (entry or {}).get("ts") or 0, n)
 
-    # Charge for the board and instructions as well as a per-task allowance
-    # (which includes the task's prompt text). The board is sent even for a small batch.
+    # The board is sent even for a small batch.
     overhead = BATCH_BASE_TOKENS + len(prompt(packet(ctx, [], stage, st))) // 3
     count = max(0, (RUN_TOKENS - overhead) // BATCH_TASK_TOKENS)
-    return sorted(candidates, key=order)[:count]
+    batch = sorted(candidates, key=order)[:count]
+    if stage == "weekly":
+        # A full pass can select long issue bodies. Charge for the scoped
+        # prompt while keeping the per-task allowance for both model passes.
+        while batch:
+            prompt_tokens = len(prompt(packet(ctx, batch, stage, st))) // 3
+            if prompt_tokens + BATCH_BASE_TOKENS + len(batch) * BATCH_TASK_TOKENS <= RUN_TOKENS:
+                break
+            batch.pop()
+    return batch
 
 
 def flag_first_blockers(ctx, n_min=5):
