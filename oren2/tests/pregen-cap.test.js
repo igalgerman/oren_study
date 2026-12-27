@@ -11,7 +11,7 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
   let mode = 'ok', n = 0, queued = [];
   const srv = http.createServer((q, r) => { let b = ''; q.on('data', d => b += d); q.on('end', () => { n++;
     if (mode === '500') { r.statusCode = 500; return r.end('{}'); }
-    let j = {}; if (q.url === '/api/tts/queue') { queued = JSON.parse(b); j = { ok: true, added: queued.length }; } if (q.url === '/api/tts/pregen') { const t = JSON.parse(b).texts; j = { ok: true, used: 10, cap: 20, res: mode === '5xx' ? t.map((x, i) => n <= 2 && i === 1 ? 'google 503' : 'new').slice(0, n <= 2 ? 2 : 99) : mode === 'down' ? ['google 503'] : mode === 'budget' ? t.map(() => 'budget') : (mode === 'partial' ? t.slice(0, 1) : t).map(() => mode === 'partial' ? 'new' : mode === 'cap' ? 'cap' : mode === 'counter' ? 'counter' : mode === '403' ? 'google 403' : 'hit') }; }
+    let j = {}; if (q.url === '/api/tts/queue') { queued = JSON.parse(b); j = { ok: true, added: queued.length }; } if (q.url === '/api/tts/pregen') { const t = JSON.parse(b).texts; j = { ok: true, used: 10, cap: 20, res: mode === '5xx' ? t.map((x, i) => n <= 2 && i === 1 ? 'google 503' : 'staged').slice(0, n <= 2 ? 2 : 99) : mode === 'down' ? ['google 503'] : mode === 'budget' ? t.map(() => 'budget') : (mode === 'partial' ? t.slice(0, 1) : t).map(() => mode === 'partial' ? 'staged' : mode === 'cap' ? 'cap' : mode === 'counter' ? 'counter' : mode === '403' ? 'google 403' : 'hit') }; }
     r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(j)); }); });
   await new Promise(r => srv.listen(0, r)); const site = 'http://127.0.0.1:' + srv.address().port;
   // the child's timers are cut to 5 ms: the tool's own waits (a minute after a failed call) are not waited out
@@ -37,7 +37,7 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
   ok(c.code === 0 && /^::error/m.test(c.log) && c.state.capMonth === month, '#3903 a stale capMonth (another month) alarms again', c.log.slice(0, 200));
   // 4. no cap: as before, green, no alarm, no capMonth
   const d = await run(tmp(), 'ok');
-  ok(d.code === 0 && !/::error/.test(d.log) && !d.state.capMonth && /done: all 3 sentences exist/.test(d.log), '#3903 no cap: unchanged, green', d.code + ' ' + d.log.slice(0, 200));
+  ok(d.code === 0 && !/::error/.test(d.log) && !d.state.capMonth && /done: all 3 sentences are recorded/.test(d.log), '#3903 no cap: unchanged, green', d.code + ' ' + d.log.slice(0, 200));
   // 5. daily-limit stop: as before (queue, green, no cap alarm)
   const e = await run(tmp(), 'ok', { day, newToday: 400, done: {} });
   ok(e.code === 0 && /daily limit reached/.test(e.log) && !/::error/.test(e.log) && !e.state.capMonth, '#3903 daily-limit stop unchanged', e.code + ' ' + e.log.slice(0, 200));
@@ -55,16 +55,16 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
   // 8. #4077 the site answers for only part of a batch (it stopped on a Google 5xx): #6118 the unanswered texts are tried once more, then handed to the queue; never "all exist" while one is missing
   { n = 0; const r = await run(tmp(), 'partial'); const ids = Object.keys(r.state.done || {});
     ok(ids.length === 2 && ids[0].includes(LIST[0]) && ids[1].includes(LIST[1]) && JSON.stringify(queued) === JSON.stringify([LIST[2]]), '#4077 #6118 an unanswered text is tried once more, then queued, never marked done', JSON.stringify([r.state.done, queued]));
-    ok(!/sentences exist/.test(r.log) && /1 of 3 sentences still missing/.test(r.log), '#6118 a missing sentence: no all-exist line, the real count is printed', r.log);
+    ok(!/sentences are recorded/.test(r.log) && /1 of 3 sentences still missing/.test(r.log), '#6118 a missing sentence: no all-exist line, the real count is printed', r.log);
     n = 0; const x = await run(tmp(), '5xx', null, 'k5');
-    ok(Object.keys(x.state.done).length === 3 && /done: all 3 sentences exist/.test(x.log) && x.state.complete === 'k5', '#6118 one 5xx in a batch: the failed and the unanswered text are made by the second try', x.log);
+    ok(Object.keys(x.state.done).length === 3 && /done: all 3 sentences are recorded/.test(x.log) && x.state.complete === 'k5', '#6118 one 5xx in a batch: the failed and the unanswered text are made by the second try', x.log);
     queued = []; const y = await run(tmp(), 'down', null, 'k5');
-    ok(queued.length === 3 && !y.state.complete && !/sentences exist/.test(y.log), '#6118 Google stays down: all are queued, not complete', y.log);
+    ok(queued.length === 3 && !y.state.complete && !/sentences are recorded/.test(y.log), '#6118 Google stays down: all are queued, not complete', y.log);
     n = 0; queued = []; const z = await run(tmp(), 'budget', null, 'k5');
-    ok(n === 3 && queued.length === 3 && !z.state.complete && !/sentences exist/.test(z.log), '#6118 the site\'s daily budget is used: stops after one call and queues the rest', n + ' ' + z.log); }
+    ok(n === 3 && queued.length === 3 && !z.state.complete && !/sentences are recorded/.test(z.log), '#6118 the site\'s daily budget is used: stops after one call and queues the rest', n + ' ' + z.log); }
   // 8b. #6118 a site that always answers 500: the run ends after 5 calls in a row, with the state saved
   { n = 0; const r = await run(tmp(), '500', { day, newToday: 7, done: { x: 1 } }, 'k5');
-    ok(r.code === 0 && n === 6 && r.state.newToday === 7 && r.state.done.x === 1 && !r.state.complete && /^::warning.*5 calls in a row/m.test(r.log) && !/sentences exist/.test(r.log), '#6118 always 500: ends after 5 pregen calls (+1 list), state saved, one warning', 'calls ' + n + ' ' + r.log); }
+    ok(r.code === 0 && n === 6 && r.state.newToday === 7 && r.state.done.x === 1 && !r.state.complete && /^::warning.*5 calls in a row/m.test(r.log) && !/sentences are recorded/.test(r.log), '#6118 always 500: ends after 5 pregen calls (+1 list), state saved, one warning', 'calls ' + n + ' ' + r.log); }
   // 8c. #6118 a failed counter read is no cap: no capMonth, no ::error; a real cap stop later in the month still alarms
   { const h = tmp(); const r = await run(h, 'counter', null, 'k5');
     ok(!r.state.capMonth && !/^::error/m.test(r.log) && !/monthly cap/.test(r.log) && /counter.*stopping/.test(r.log), '#6118 a counter stop leaves the month cap unset and says why it stopped', r.log);

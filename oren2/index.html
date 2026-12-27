@@ -2177,8 +2177,9 @@ function googleSay(t,lang,again,part,slow,done){if(MISS.size>300)MISS.clear();do
   if(!part&&window.__nikLog&&!(it&&it.keep)&&ownScrub(t)===t)window.__nikLog(t,en,en?GEN.v:it&&it.voice||GVOICE,en?(slow?GEN.slow:GEN.r):GRATE);/* #5760 never the parent's words */
   const ep=en||partEn(parts[part]),url=ttsUrl(parts[part],ep,slow,it&&it.voice);/* #53 a friend line carries the friend's own voice (friend.js), else the game voice */
   const sn=evHash(rp);/* #641 sentence id = hash of its text */
-  const miss=(why,o)=>{/* #404 one rule: the browser voice only when the whole session is offline; online the text lights up with a 🔊 that tries again */
-    if(navigator.onLine===false){const rest=raw.length===parts.length?raw.slice(part).join(' '):t;/* #2793 the parts before this one already played: the browser voice reads only the rest */browserSay(rest,en?'en':'he',why,slow,done);if(why!=='blocked')logIssue('voice',why);return;}
+  const miss=(why,o)=>{/* #404 ordinary online failures keep the retry speaker. A confirmed pending recording uses the device voice. */
+    const awaiting=o.st===409&&o.sv==='awaiting voice approval';
+    if(navigator.onLine===false||awaiting){const rest=raw.length===parts.length?raw.slice(part).join(' '):t;/* #2793 the parts before this one already played: the browser voice reads only the rest */browserSay(rest,en?'en':'he',awaiting?'voice-approval':why,slow,done);if(!awaiting&&why!=='blocked')logIssue('voice',why);return;}
     if(why!=='blocked'){logIssue('voice',why+' (missing)');MISS.set(url,Date.now());}track('au',Object.assign({ev:'missing',src:'google',why,sn,bid:BUILD},o,sqTag(it)));vmMark(rp,lang,slow);
     if(!last){googleSay(t,lang,0,part+1,slow,done);return;}if(VO.k)vo(0,VO.k,1);done();};
   /* #635 a line still missing a minute ago is not asked for again by itself (it was 2 failed requests on every re-say): it lights up at once; a 🔊 tap tries again */

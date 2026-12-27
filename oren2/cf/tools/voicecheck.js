@@ -106,6 +106,7 @@ const sweepNote = (why, n) => {
   return 'sweep complete';
 };
 let SWEEP = false;
+const AUDIO_PENDING = Symbol('audio pending');
 async function gemini(p, body) {      // paced; another model when one is busy or at its daily limit (free tier: ~20 a day each)
   const live = () => MODELS.filter(m => (S.gone || {})[m] !== qday() && mayCall(S, qday(), m, SWEEP));
   if (SWEEP && !live().length && MODELS.some(m => (S.gone || {})[m] !== qday())) {
@@ -115,7 +116,9 @@ async function gemini(p, body) {      // paced; another model when one is busy o
   if (!live().includes(MODELS[mi]) && !next()) throw new Stop('every Gemini model is at its daily limit');
   for (let i = 0, busy = 0; i < 12; i++) {
     const w = lastG + 60000 / PER_MIN - Date.now(); if (w > 0) await sleep(w); lastG = Date.now();
-    countCall(S, qday(), MODELS[mi]); const { status, j, tx } = await call(p, { ...body, m: MODELS[mi] });
+    const { status, j, tx } = await call(p, { ...body, m: MODELS[mi] });
+    if (p === '/api/tts/verify' && j?.why === 'audio 409') return AUDIO_PENDING;
+    countCall(S, qday(), MODELS[mi]);
     if (j && j.res) { gStreak = 0; return j.res; }
     const why = String((j && (j.err || j.why || j.raw)) || tx);
     if (j && j.status === 429 && /per ?day|PerDay|daily|requests per day/i.test(why)) {
@@ -137,7 +140,7 @@ async function fix({ t, v, r }, words, only) {
   for (const k of Object.keys(S.local || {})) if (S.local[k].t === t) delete S.local[k];   // #5761 a clip made again is heard again
   for (let i = 0; i < 4; i++) {
     const { status, j, tx } = await call('/api/tts/fix', { t, v, r, words, only });
-    if (j && j.ok) { S.writes += 1 + (j.changed ? 1 : 0); S.dirty = 1; save(); await sleep(3500); return j; }   // Google: 20 a minute, shared
+    if (j && j.ok) { S.writes += 1 + (j.changed ? 1 : 0); const o = S.items[id(item({ t, v, r }))]; if (o) { o.at = 0; o.st = 'err'; } save(); await sleep(3500); return j; }   // Google: 20 a minute, shared
     log(`  fix failed (${status}) ${sid(t)}`);
     if (status === 502 || status === 429 || status === 0 || status >= 500) { await sleep(60000); continue; }
     return null;
@@ -303,7 +306,7 @@ async function bump() {
 async function review() {
   const ng = readNG(), MARK = ' · בדיקה: ';   // #5770 the static findings are shown here, not in the CI output
   const found = x => x.v.startsWith('he-') ? lint(x.t, ng).map(f => f.rule + ' ' + f.word + (f.fix ? ' → ' + f.fix : '')).join(', ') : '';
-  const L = Object.values(S.items).filter(checked).map(x => { const f = found(x), note = (x.note || '').split(MARK)[0];
+  const L = Object.values(S.items).filter(x => checked(x) && (x.st !== 'fix' || x.at)).map(x => { const f = found(x), note = (x.note || '').split(MARK)[0];
     return { t: x.t, n: x.n || x.t, st: x.st, note: f ? note + MARK + f : note, v: x.v, r: x.r }; });
   const order = { bad: 0, fix: 1, ok: 2 }; L.sort((a, b) => order[a.st] - order[b.st]);
   const m = S.measure; if (m) L.unshift({ t: '', n: `הבודק המקומי מול הסימונים שלך: ${m.pass ? 'עבר' : m.few ? 'אין עדיין מספיק סימונים' : 'לא עבר'}`, st: m.pass ? 'ok' : 'bad', note: '' });   // #5761 this page has no login: the verdict only, the numbers stay in the private file
@@ -345,22 +348,45 @@ function voiceHealth() {
 }
 
 /* one sentence: blind listen (twice when something differs), compare with the intended reading */
+const candidateUrl = it => SITE + '/api/tts/candidate?' + new URLSearchParams({ t: it.t, v: it.v, r: it.r });
+async function candidateOf(it, method = 'GET') {
+  const r = await fetch(candidateUrl(it), { method, headers: KEY() });
+  if (r.status === 401) throw new NoKey('/api/tts/candidate');
+  if (r.status === 404) return null;
+  const id = r.headers.get('x-voice-candidate');
+  if (!r.ok || !id) throw new Error('candidate unavailable');
+  return { id, bytes: method === 'HEAD' ? null : Buffer.from(await r.arrayBuffer()) };
+}
+async function publishChecked(it, candidate) {
+  if (!candidate) return true;
+  const { j } = await call('/api/tts/publish', { ...it, candidate, verdict: 'pass' });
+  return !!(j && j.ok);
+}
 async function check(it) {
   const want = S.nik[it.t];
   if (it.v.startsWith('he-') && !want) return { st: 'err' };
-  const listen = () => gemini('/api/tts/verify', { t: it.t, v: it.v, r: it.r, blind: 1 });
-  const h1 = await listen(); if (!h1 || !h1.heard) return { st: 'err' };
+  let candidate;
+  try { candidate = (await candidateOf(it, 'HEAD'))?.id; } catch (e) { if (e instanceof NoKey) throw e; return { st: 'err' }; }
+  const listen = () => gemini('/api/tts/verify', { t: it.t, v: it.v, r: it.r, blind: 1, candidate });
+  const pass = async result => await publishChecked(it, candidate) ? result : { st: 'err' };
+  let h1 = await listen();
+  if (h1 === AUDIO_PENDING) {
+    try { candidate = (await candidateOf(it, 'HEAD'))?.id; } catch (e) { if (e instanceof NoKey) throw e; return { st: 'err' }; }
+    if (candidate) h1 = await listen();
+  }
+  if (!h1 || !h1.heard) return { st: 'err' };
   if (it.v.startsWith('en-')) { const n = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-    return n(h1.heard) === n(it.t) ? { st: 'ok', n: h1.heard } : { st: 'bad', n: it.t, note: 'נשמע: ' + h1.heard }; }
+    return n(h1.heard) === n(it.t) ? pass({ st: 'ok', n: h1.heard }) : { st: 'bad', n: it.t, note: 'נשמע: ' + h1.heard }; }
   if (!want) return { st: 'err' };
-  let d = diff(want, h1.heard); if (!d.length) return { st: 'ok', n: want };
+  let d = diff(want, h1.heard); if (!d.length) return pass({ st: 'ok', n: want });
   const h2 = await listen(); if (!h2 || !h2.heard) return { st: 'err' };
   const d2 = diff(want, h2.heard); d = d.filter(x => d2.some(y => y.word === x.word && phon(y.heard) === phon(x.heard)));
-  if (!d.length) return { st: 'ok', n: want };                         // the two listens disagree: transcription noise
+  if (!d.length) return pass({ st: 'ok', n: want });                         // the two listens disagree: transcription noise
   const note = d.map(x => `${x.word}: נשמע ${x.heard} במקום ${x.want}`).join('; ');
   if (d.every(x => DICT[x.word]) && S.writes + 1 <= WRITES) {          // the dictionary already knows them: make it again
-    if (await fix(it, {}, {})) { const h3 = await listen();
-      if (h3 && h3.heard && !diff(want, h3.heard).length) return { st: 'fix', n: want, note: 'תוקן: ' + d.map(x => x.word + ' → ' + DICT[x.word]).join(', ') }; }
+    const staged = await fix(it, {}, {});
+    if (staged?.candidate) { candidate = staged.candidate; const h3 = await listen();
+      if (h3 && h3.heard && !diff(want, h3.heard).length) return pass({ st: 'fix', n: want, note: 'תוקן: ' + d.map(x => x.word + ' → ' + DICT[x.word]).join(', ') }); }
   }
   return { st: 'bad', n: want, note: note + ' — לבחירה בדף ההאזנה', pend: d.map(x => ({ word: x.word, want: x.want })) };
 }
@@ -428,9 +454,21 @@ async function local() {
     const Q = he.filter(x => { const o = S.local[id(x)]; return arg('--again') || !o || o.n !== sig(x) || o.st === 'wait'; });
     log(`local check: ${Q.length} to hear of ${he.length}`);
     for (const x of Q) { if (late()) break; const io = localIo(ear, x, tries < TRIES), mk = io.make; if (mk) io.make = t => tries++ < TRIES ? mk(t) : null;
-      const r = await VL.checkClip(x.t, nik(x.t), WORDLIST, io, S.measure.limit); C[r.st] = (C[r.st] || 0) + 1; n++;
+      let candidate;
+      io.clip = async () => {
+        candidate = await candidateOf(x);
+        return candidate ? candidate.bytes : clipOf(x);
+      };
+      let r;
+      try { r = await VL.checkClip(x.t, nik(x.t), WORDLIST, io, S.measure.limit); }
+      catch (e) { if (e instanceof NoKey) throw e; r = { st: 'wait' }; }
+      if ((r.st === 'ok' || r.st === 'fix') && !await publishChecked(x, candidate?.id)) r = { st: 'wait' };
+      C[r.st] = (C[r.st] || 0) + 1; n++;
       if (r.st !== 'none') S.local[id(x)] = { t: x.t, st: r.st, n: sig(x) };
-      if (r.st === 'fix') for (const [w, v] of Object.entries(r.only)) markFix(x, w, v);
+      if (r.st === 'fix') {
+        for (const [w, v] of Object.entries(r.only)) markFix(x, w, v);
+        rec(x).at = Date.now();
+      }
       if (r.st === 'bad') { const o = rec(x); o.st = 'bad'; o.n = nik(x.t); o.note = 'הבודק המקומי: ' + (r.words.join(', ') || 'מילה מיותרת'); o.pend = r.words.map(w => ({ word: w, want: S.nik[x.t] && tokens(S.nik[x.t]).find(t => plain(t) === w) || w })); }
       if (r.st === 'fix' || r.st === 'bad') log(`${r.st.padEnd(3)} ${sid(x.t)}`); save(); }
     log(`local check: ${n} heard ${JSON.stringify(C)}, ${Q.length - n} left`); await bump();
@@ -494,7 +532,8 @@ else (async () => {
     const nikud = async k => { const L = Q.slice(k, k + 25).filter(x => x.v.startsWith('he-') && !S.nik[x.t]).map(x => x.t); if (!L.length) return;
       const r = await gemini('/api/tts/nikud', { texts: L });
       if (Array.isArray(r) && r.length === L.length) L.forEach((t, q) => { if (typeof r[q] === 'string' && sameWords(t, r[q])) S.nik[t] = r[q]; }); save(); };
-    let n = 0; const T0 = Date.now();
+    const T0 = Date.now();
+    let n = 0;
     for (const it of Q) {
       if (MAX_MIN && Date.now() - T0 > MAX_MIN * 60000) throw new Stop(`time box of ${MAX_MIN} min used up`);   // CI: stop before the job's timeout
       if (n % 25 === 0) await nikud(n);
