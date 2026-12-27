@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """TEMPLATE for a new owner script (#1486, #1673). Copy it to tools/owner_scripts/<issue>_<name>.py. Never run the template itself.
-Registry rule (#2547): every new owner script adds ONE entry to tools/owner_scripts/registry.json in the same PR (id, file, status pending, kind
+Registry rule (#2547): every new owner script adds ONE file tools/owner_scripts/registry/<id>.json in the same PR (id, file, status pending, kind
   'agent' or 'owner-only' + a KEEP reason, secret if it asks for a secret, added UTC); 'agent' unless a hard stop applies. CI (tools/test_owner_run.py)
-  fails on an unregistered script. Acceptance line for every owner-script issue: "the script has its entry in tools/owner_scripts/registry.json".
+  fails on an unregistered script. Acceptance line for every owner-script issue: "the script has its entry in tools/owner_scripts/registry/<id>.json".
 Settings rule (#2049): a script that sets a runner setting writes the untracked tools/runner/config.local.toml, never the tracked config.toml.
 Who runs a copy (#3972): the agents, through tools/runner/script_gate.py (Opus approver first, #2422), wherever the hard stops allow. It is the
   owner's only when a hard stop keeps it his (registry kind 'owner-only') or the gate refuses it; he then gets ONE ready command, never manual

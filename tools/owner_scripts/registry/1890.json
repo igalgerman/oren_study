@@ -1,0 +1,11 @@
+{
+ "id": "1890",
+ "file": "1890_recover_task.py",
+ "status": "pending",
+ "kind": "pc-setting",
+ "added": "2026-12-06T05:56:00Z",
+ "scope": "own-task",
+ "task": "recover",
+ "reason": "re-creates our own logon recover scheduled task (pythonw, no window); backup of its XML and undo; no other task, no keys, permissions, deletes or money",
+ "note": "re-marked #4119 (owner yes 14 Dec): the PC-setting class; agents run it through script_gate.py after an independent approver"
+}

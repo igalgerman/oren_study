@@ -65,6 +65,7 @@ time.sleep = lambda s: None
 
 class NoProcess:
     def __init__(self, cmd, *a, **k): raise FileNotFoundError("no processes in tests")
+REAL_PROCESSES = subprocess.run, subprocess.Popen      # for a scenario on a real git repo (stays_list)
 subprocess.run = lambda cmd, *a, **k: subprocess.CompletedProcess(cmd, 1, "", "no processes in tests")
 subprocess.Popen = NoProcess
 
