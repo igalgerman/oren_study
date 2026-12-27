@@ -15,7 +15,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-import scrub
+import safety_box, scrub
 import codex_launch as L
 
 SETTINGS, LOCK, LOGIN = "agy.json", "agy.lock", "agy_login.json"
@@ -30,7 +30,7 @@ LOGIN_CALLS = (["login", "--status"], ["logout"])
 KERNEL = ("kernel/apparmor_restrict_unprivileged_userns", "kernel/unprivileged_userns_clone", "user/max_user_namespaces")      # these switch agy's sandbox off, silently
 
 Refused = L.Refused
-class Busy(Refused): pass
+class Busy(safety_box.Busy): pass      # so harness.unsafe() sees a busy check as busy, not as unsafe
 
 # run as the agy user: what the factory's user cannot read itself. Prints no token and no account name.
 PROBE = r'''import glob, grp, json, os, sys

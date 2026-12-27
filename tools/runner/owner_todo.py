@@ -541,6 +541,8 @@ def seed(c, ctx, cfg=None):
         if old and old.get("status") == "open" and ((old.get("title_he"), old.get("steps_he")) != (it["title_he"], it["steps_he"])
                                                     or (it["check"] and not old.get("check"))):   # new text (#3972) or a check the seed got later: it reaches the open card
             n["exists" if push(c, it) else "failed"] += 1; continue
+        first = s.get("after") and make_key(s["project"], repo, s["after"])      # #6184: a card that comes only when another one is done
+        if first and not old and (have[first].get("status") != "done" if first in have else first not in closed): n["held"] += 1; continue
         if it["key"] not in have and n["added"] + n["done"] + n["failed"] >= SEED_CHECKS_PER_RUN: n["deferred"] += 1; continue   # #4724: its check (a GitHub read) waits for the next seed run
         n[add(c, it, ctx, record_done=True, skip_if=s.get("skip_if", ""), have=have)] += 1
     return n

@@ -50,9 +50,11 @@ class Setup:
 
     def say(self, what): self.changed += 1; print(("WOULD " if self.check else "CHANGED ") + what, flush=True)
 
-    def note(self, key):
-        f = self.path(STATE); f.parent.mkdir(parents=True, exist_ok=True)
-        f.write_text(json.dumps({**self.state(), key: True}, indent=1), encoding="utf-8"); os.chmod(f, 0o644)      # the factory user reads "done" (owner_todo)
+    def note(self, key, value=True):
+        """value None = the key goes."""
+        f = self.path(STATE); f.parent.mkdir(parents=True, exist_ok=True); part = f.with_name(f.name + ".part")
+        part.write_text(json.dumps({k: v for k, v in {**self.state(), key: value}.items() if v is not None}, indent=1), encoding="utf-8"); os.chmod(part, 0o644)      # the factory user reads "done" (owner_todo)
+        os.replace(part, f)
 
     def state(self):
         try: return json.loads(self.path(STATE).read_text(encoding="utf-8"))
@@ -154,26 +156,39 @@ class Setup:
         return all(same(home / p, t) for p, t in G.files(str(self.home(AGY)), str(Path(self.exe).parents[1])).items()) and all((home / d).stat().st_mode & stat.S_ISVTX for d in G.DIRS)
 
     def lock_files(self, home):
-        """#6184 outermost folder first: root's, with the sticky bit, so the agy user can add files (its login, its log) but not replace or move root's."""
+        """#6184 outermost folder first: root's, with the sticky bit, so the agy user can add files (its login, its log) but not replace or move root's.
+        Before the first change `locking` notes which of the files were there, so a run stopped anywhere in here can be taken back."""
         import agy_safety as G
+        if self.state().get("locking") is None: self.note("locking", [p for p in G.files("", "") if os.path.lexists(home / p)])
+        had = self.state()["locking"]
         for d in (home / x for x in G.DIRS):
             if not d.exists() and not d.is_symlink(): d.mkdir()
             self.owned(f"root:{AGY}", d); os.chmod(d, 0o1770)
         for p, text in G.files(str(self.home(AGY)), str(Path(self.exe).parents[1])).items():
             f = home / p; keep, part = f.with_name(f.name + ".before-lock"), f.with_name(f.name + ".part")
-            if (f.is_symlink() or f.is_file()) and not self.state().get("locked") and not keep.is_symlink() and not keep.exists(): os.replace(f, keep)      # the agy user's own, not an older lock's
+            if p in had and os.path.lexists(f) and not os.path.lexists(keep): os.replace(f, keep)      # the agy user's own, not an older lock's
             part.unlink(missing_ok=True)
             with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o640), "w", encoding="utf-8") as h: h.write(text)
             self.owned(f"root:{AGY}", part); os.chmod(part, 0o640); os.replace(part, f)
 
     def unlock_files(self, home):
+        """Also after a lock that stopped halfway. First root takes each folder (never through a link), so nothing is swapped while the files are put back."""
         import agy_safety as G
+        had, mine = self.state().get("locking") or [], []
+        for d in G.DIRS:
+            q = home / d
+            if (d and q.parent not in mine) or not os.path.lexists(q): continue
+            self.ok("chown", "-h", f"root:{AGY}", q)
+            if q.is_symlink(): self.ok("chown", "-h", f"{AGY}:{AGY}", q); continue
+            if q.is_dir(): os.chmod(q, 0o1770); mine.append(q)
         for p in G.files("", ""):
-            f = home / p; keep = f.with_name(f.name + ".before-lock")
-            if keep.is_file() and not keep.is_symlink(): os.replace(keep, f); self.owned(f"{AGY}:{AGY}", f)
-            else: f.unlink(missing_ok=True)
-        for d in reversed(G.DIRS):
-            if (home / d).is_dir(): os.chmod(home / d, 0o750); self.ok("chown", "-h", f"{AGY}:{AGY}", home / d)
+            f = home / p
+            if f.parent not in mine: continue
+            keep = f.with_name(f.name + ".before-lock"); f.with_name(f.name + ".part").unlink(missing_ok=True)
+            if os.path.lexists(keep): self.ok("chown", "-h", f"{AGY}:{AGY}", keep); os.replace(keep, f)
+            elif p not in had: f.unlink(missing_ok=True)      # in `had` with nothing kept = the lock did not reach it: it is still the agy user's own
+        for q in reversed(mine): os.chmod(q, 0o750); self.ok("chown", "-h", f"{AGY}:{AGY}", q)
+        self.note("locked", None); self.note("locking", None)
 
     def lock(self):
         home = self.home(AGY) and self.path(self.home(AGY))
@@ -196,7 +211,7 @@ class Setup:
         if use:
             out = self.launcher("logout", use)[0] == 0
             print("agy is logged out." if out else "agy could NOT be logged out: its login stays in the closed home of its user.")
-        if self.state().get("locked"): self.unlock_files(self.path(self.home(AGY))); print("The lock is taken back: agy's rule files are as they were before.")
+        if (self.state().get("locked") or self.state().get("locking") is not None) and self.home(AGY): self.unlock_files(self.path(self.home(AGY))); print("The lock is taken back: agy's rule files are as they were before.")
         if real.is_file(): os.replace(real, real.with_name("agy.json.off")); print(f"Settings put aside: {real}.off (agy is off)")
         if new.is_file(): new.unlink(); print("The settings of the unfinished run are removed.")
         if self.path(SUDOERS).is_file() and self.path(SUDOERS).read_text(encoding="utf-8") == RULE: self.path(SUDOERS).unlink(); print("The sudo rule is removed.")

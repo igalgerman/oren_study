@@ -107,7 +107,29 @@ def with_old(a, show=False):
     if a[0] == "useradd": (c.root / "home/agy/.gemini/config").mkdir(parents=True); (c.root / "home/agy/.gemini/config/config.json").write_text("mine")
     return r
 c.run = with_old; rc, out = c.go(); assert rc == 1 and "taken back" in out and (c.root / "home/agy/.gemini/config/config.json").read_text() == "mine" and not (c.root / "home/agy/.gemini/config/hooks.json").exists(), out
-assert "locked" not in json.loads((c.root / S.STATE).read_text())
+assert not {"locked", "locking"} & set(json.loads((c.root / S.STATE).read_text()))
+# the same when an older lock was there: `locked` goes, so the to-do card is open again and a later --undo leaves the files that are back
+def undo_keeps(c):
+    rc, out = c.go("--undo"); assert rc == 0 and "Undone" in out, out
+    cg = c.root / "home/agy/.gemini"
+    assert (cg / "config/config.json").read_text() == "mine" and sorted(p.name for p in cg.rglob("*") if p.is_file()) == ["config.json"] and all(d.stat().st_mode & 0o7777 == 0o750 for d in (cg.parent, cg, cg / "config")), c.files().keys()
+seen[:] = [1, 1, 1]; rc, out = c.go(); assert rc == 0 and json.loads((c.root / S.STATE).read_text())["locked"], out
+(c.root / "home/agy/.gemini/config/hooks.json").write_text("older"); seen.clear(); rc, out = c.go(); assert rc == 1 and "taken back" in out and "locked" not in json.loads((c.root / S.STATE).read_text()), out
+undo_keeps(c)
+# stopped inside the lock, before any of its owner changes: --undo gives back what was there; so does --undo after a second run
+def stopped(at, again):
+    c = Box(); fake, left = c.run, [at]
+    def run(a, show=False):
+        if a[0] == "useradd": r = fake(a, show); (c.root / "home/agy/.gemini/config").mkdir(parents=True); (c.root / "home/agy/.gemini/config/config.json").write_text("mine"); return r
+        if a[:3] == ["chown", "-h", "root:agy"]:
+            left[0] -= 1
+            if left[0] == 0: return 1, "stopped"
+        return fake(a, show)
+    c.run = run; rc, out = c.go(); assert rc == 1 and "stopped" in out, (at, out)
+    st = json.loads((c.root / S.STATE).read_text()); assert "locked" not in st and st["locking"] == [".gemini/config/config.json"], st
+    if again: rc, out = c.go(); assert rc == 0 and json.loads((c.root / S.STATE).read_text())["locked"], out
+    undo_keeps(c)
+for at in range(1, 8): stopped(at, False); stopped(at, True)
 b.busy = True; was = b.files(); rc, out = b.go(); assert rc == 1 and "run is going" in out and b.files() == was; b.busy = False
 
 rc, out = b.go("--undo"); assert rc == 0 and "Undone" in out and "logged out" in out and not b.logged, out

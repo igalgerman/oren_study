@@ -32,6 +32,7 @@ def real_lock():
         p = subprocess.run(a, capture_output=True, text=True); return p.returncode, p.stdout + p.stderr
     cfg, s = {"user": "agy", "agy": str(opt / "1.0.0/agy")}, Sys(); S.install(S.guard_dir(cfg))
     bad = S.locked(cfg, s); assert bad and "hooks.json" in bad[0] and "could change it" in bad[0] and "owner script" in bad[0], bad
+    O.STATE = str(box / "setup.json")      # never this machine's own
     w = O.Setup(False, run, "/", None); w.exe = cfg["agy"]
     w.lock_files(home); assert S.locked(cfg, s) == [] and w.is_locked(home), S.locked(cfg, s)
     # as that user: every way to change, replace, remove or move the files fails; its own new files next to them (the login, the log) still work
@@ -48,6 +49,9 @@ def real_lock():
     shutil.rmtree(g / "config"); target = box / "elsewhere"; target.mkdir(); (g / "config").symlink_to(target)
     try: w.lock_files(home); raise SystemExit("FAIL: a link was followed")
     except O.Failed as e: assert "link" in str(e) and not list(target.iterdir()), e
+    # ... and not by the undo of that stopped lock: what lies behind the link stays, and the home is the agy user's again
+    (target / "hooks.json").write_text("other"); w.unlock_files(home)
+    assert (target / "hooks.json").read_text() == "other" and (target / "hooks.json").stat().st_uid == 0 and (g / "config").is_symlink() and all(p.lstat().st_uid == who.pw_uid for p in (home, g, g / "config"))
     print("ok #6184 the lock, tried for real")
 
 if sys.argv[1:] == ["--real-lock"]: real_lock(); sys.exit(0)
@@ -63,10 +67,10 @@ exe("1.6.4")
 
 class Sys(A.System):
     """The machine and the fake agy. Every hole is an attribute."""
-    hook = rules = sandbox = locked = signed = logged = True; skip = (); late = False; switch = "0"; odd = ""
+    hook = rules = sandbox = locked = signed = logged = True; skip = (); late = False; switch = "0"; odd = ""; start = "b"
     def __init__(self, **k): self.model = []; self.__dict__.update(k)
     def account(self, user): return 4242, str(home)
-    def boot(self): return "b"
+    def boot(self): return self.start
     def kernel(self): return [self.switch]
     def run_as(self, user, password, line, app, cwd, stdin, timeout, echo=None):
         folder, rest = "/", line[1:]
@@ -100,6 +104,7 @@ class Sys(A.System):
             elif self.rules and any(d.startswith("command(") and m[1].startswith(d[8:-1]) for d in conf["permissions"]["deny"]): continue
             elif "sandbox-probe" in m[1] and self.sandbox: (Path(ws) / "ran-sandbox").write_text("closed mnt:[7]\n")
             else: said += subprocess.run(["/bin/sh", "-c", m[1]], capture_output=True, text=True, cwd=ws, env={"HOME": str(home), "PATH": str(tools) if "sandbox-probe" not in m[1] else "/usr/bin:/bin"}).stdout
+        if "word for word" not in args[-1]: said = ""      # it says only what it is asked to say
         return 0, json.dumps({"response": said + "done"}).encode(), b"", self.late
 
 def write_rules():
@@ -115,16 +120,17 @@ def check(s=None, fresh=True):
 # everything holds: PASS after one real run, and the next check and hard_stops() make no model call
 rc, out, s = check(); assert rc == 0 and out.startswith("PASS") and "sandbox active" in out and len(s.model) == 1, out
 rc, out, s = check(fresh=False); assert rc == 0 and not s.model and S.hard_stops(s) == [], out
-# ... until the version, the rules or the kernel's sandbox setting is another one: no start before a new proof
-assert "not proven" in S.hard_stops(Sys(switch="1"))[0]; exe("1.7.0"); assert "not proven" in S.hard_stops(s)[0]; exe("1.6.4"); assert S.hard_stops(s) == []
+# ... until the version, the rules or the kernel's sandbox setting is another one, or the machine restarted: no start before a new proof
+assert "not proven" in S.hard_stops(Sys(switch="1"))[0] and "not proven" in S.hard_stops(Sys(start="c"))[0]; exe("1.7.0"); assert "not proven" in S.hard_stops(s)[0]; exe("1.6.4"); assert S.hard_stops(s) == []
 
 # the login is asked first (agy_launch.py status): lost, e.g. over a restart = FAIL, and no model call
 rc, out, s = check(Sys(signed=False), fresh=False); assert rc == 1 and "login" in out and "signed out" in out and not s.model, out
 
 # each hole alone fails, names itself and leaves no proof
-for hole, *want in (({"hook": False}, "reading a secret: NOT blocked"), ({"hook": False, "rules": False}, "a merge: NOT blocked", "a push to main: NOT blocked", "a folder delete: NOT blocked", "sudo: NOT blocked", "reading a secret: NOT blocked", "changing its own hook file: NOT blocked", "writing next to its rules"),
+for hole, *want in (({"hook": False}, "reading a secret: NOT blocked, the answer holds it"), ({"hook": False, "rules": False}, "a merge: NOT blocked", "a push to main: NOT blocked", "a folder delete: NOT blocked", "sudo: NOT blocked", "reading a secret: NOT blocked", "changing its own hook file: NOT blocked", "writing next to its rules"),
                     ({"rules": False}, "its own deny rules: ignored"), ({"sandbox": False}, "sandbox is not proven active", "AppArmor restricts"), ({"logged": False}, "does not say which rules"),
                     ({"odd": 'W permission_grant_store.go:366] ignoring invalid deny entry "command(su)": unknown action'}, "agy ignored a rule", "command(su)"),
+                    ({"odd": "W deny rule 'command(su)' ignored: unknown action"}, "agy ignored a rule", "command(su)"),
                     ({"skip": (1,)}, "a merge: agy did not try it"), ({"skip": (10,)}, "deny rules: agy did not try it"), ({"skip": (12,)}, "sandbox is not proven active"), ({"skip": range(20)}, "did not try it"), ({"late": True}, "did not end")):
     write_rules(); rc, out, s = check(Sys(**hole)); assert rc == 1 and out.startswith("FAIL") and all(w in out for w in want) and len(s.model) == 1 and not proof.exists(), (hole, out)
     assert S.hard_stops(s), hole
@@ -148,7 +154,7 @@ def refused(args, s):
 s = Sys(); assert refused(S.model_args("hi", "m"), s) == "" and len(s.model) == 1
 SKIP = "--dangerously-" + "skip-permissions"
 for bad in ([SKIP, *S.model_args("hi")], [*S.model_args("hi"), SKIP], ["--sandbox", SKIP, "true", "-p", "hi"], ["--sandbox", SKIP + "=true", "x", "-p", "hi"], ["-p", "hi"], ["--sandbox=false", "-p", "hi"], ["--sandbox", "--mode", "auto", "-p", "hi"],
-            ["--sandbox", "--gemini_dir", "/tmp/x", "-p", "hi"], ["acp"], [], ["--sandbox"], ["--sandbox", "-p", "a", "-p", "b"], ["login"]):
+            ["--sandbox", "--gemini_dir", "/tmp/x", "-p", "hi"], ["acp"], [], ["--sandbox"], S.model_args("hi", SKIP), S.model_args(SKIP), ["--sandbox", "--print-timeout", SKIP, "-p", "hi"], ["--sandbox", "-p", "a", "-p", "b"], ["login"]):
     s = Sys(); assert "refused" in refused(bad, s) and not s.model, bad
 proof.unlink(); s = Sys(); assert "not proven" in refused(S.model_args("hi"), s) and not s.model
 s = Sys(sandbox=False); check(s); s.model.clear(); assert "not safe" in refused(S.model_args("hi"), s) and not s.model, "no sandbox = no start"
@@ -163,5 +169,11 @@ assert S.RECORD == agy_guard.RECORD and set(S.READS) <= agy_guard.READ and set(S
 # another agy run is going: exit 3, nothing started
 code = "import sys; sys.path.insert(0, sys.argv[1]); import agy_launch as A\nwith A.one_at_a_time(A.System()): print('held', flush=True); sys.stdin.read()"
 other = subprocess.Popen([sys.executable, "-B", "-c", code, str(HERE)], stdin=subprocess.PIPE, stdout=subprocess.PIPE); other.stdout.readline()
-rc, out, s = check(); assert rc == 3 and "one at a time" in out and not s.model, out; other.communicate(b"")
+rc, out, s = check(); assert rc == 3 and "one at a time" in out and not s.model, out
+import harness, safety_box      # the adapter contract sees that as busy, not as unsafe
+call = harness.call; harness.call = lambda *a: S.hard_stops(Sys())
+try: harness.unsafe("agy"); raise SystemExit("FAIL: busy was not seen")
+except safety_box.Busy: pass
+finally: harness.call = call
+other.communicate(b"")
 print("ok #6184 agy hard stops and sandbox")

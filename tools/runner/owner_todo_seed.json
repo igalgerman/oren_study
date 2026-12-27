@@ -619,6 +619,7 @@
  },
  {
   "slug": "agy-lock-6184",
+  "after": "agy-server-6183",
   "project": "infra",
   "issue": 6184,
   "title_he": "לנעול את כללי הבטיחות של Antigravity בשרת",
