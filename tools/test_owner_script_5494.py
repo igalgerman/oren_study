@@ -80,7 +80,7 @@ if status == "change":
     refused = [c for c in rows["BYPASS"] if old.check(c, branch=lambda: "lane/1")]; assert rows["BYPASS"] and not refused, ("already refused today, so the row proves nothing", refused)
     assert subprocess.run([sys.executable, str(tree / m.GUARD_TEST)], capture_output=True).returncode != 0
 # k. the owner's only, never run by an agent
-e = next(x for x in json.loads((HERE / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"] if x["id"] == "5494")
+e = json.loads((HERE / "owner_scripts" / "registry" / "5494.json").read_text(encoding="utf-8"))
 assert e["kind"] == "owner-only" and e["file"] == SCRIPT.name, e
 assert {f: (REPO / f).read_text(encoding="utf-8") for f in FILES} == real, "the live files are never written"
 shutil.rmtree(tmp, ignore_errors=True)
