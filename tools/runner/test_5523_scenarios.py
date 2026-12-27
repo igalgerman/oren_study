@@ -40,6 +40,7 @@ SCENARIOS += ("backup_dies",)      # #6017
 SCENARIOS += ("dead_launches",)      # #3574
 SCENARIOS += ("tester_held",)      # #6245
 SCENARIOS += ("review_verdict",)      # #6256
+SCENARIOS += ("skipped_push",)      # #5661
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -1276,6 +1277,19 @@ def dead_launches():
     assert dead and all(f"started #{n} holds no lane: ended (WAITING: cloud start refused" in log for n in dead), log
     assert json.loads((R.RUNS / "pass.json").read_text(encoding="utf-8"))["free"] >= len(dead), "a lane whose run ended is free"
     R.start_chosen = real; minutes(5); working("the free lanes are filled")
+
+def skipped_push():
+    """#5661 (26 Dec): the inbox skipped the same 'late task' push (its terminal was active) and was handed it about six times in a row. Now each session is
+    asked once, the alert never counts as delivered, and the watchdog's next tries stay quiet."""
+    import owner_push as OP
+    asked = []
+    def hc(*a, **k):
+        asked.append(a[1]); OP.mark(a[1], OP.alert_id("late task #6183"), "skipped", now=CLOCK[0]); return 0, ""
+    R.RUNS.mkdir(parents=True, exist_ok=True)
+    got = []
+    for _ in range(60): CLOCK[0] += 60; got.append(OP.phone_push("late task #6183", hc=hc, log=lambda m: None, now=CLOCK[0]))
+    assert asked == ["inbox", "orchestrator"] and not any(got), (asked, got)
+    WORLD.usage(); minutes(10); working("the factory goes on")
 
 globals()[sys.argv[1]]()
 print(f"ok {sys.argv[1]}: workers {WORLD.workers()}, alarms {alarm_keys()}")

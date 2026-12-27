@@ -442,6 +442,25 @@ try:
 finally: testguard.run = guard
 assert "view: cloud.json: timed out" in err.getvalue() and "banner" not in err.getvalue(), err.getvalue()
 
+# ---- 26. #5661: the owner-asks ledger goes along. A token the owner pasted in a message is replaced in the COPY (and only there), so the ledger is not left behind;
+# a real secret never crosses, and every other file with one is still left at home
+w = World(); pc, srv = w.m["pc"], w.m["server"]; private(pc); private(srv); private(w.m["laptop"])
+ledger = json.dumps({"items": [{"id": "a1", "words": "make the clock bigger"}, {"id": "a2", "words": f"use {KEY} for it"}, {"id": "a3", "words": "x", "answer": "sk-ant-api03-" + "q" * 30}]})
+put(pc.home / "ask_ledger.json", ledger); pc.put(**{"ask_ledger.json": ledger, "owner_todo.json": KEY})
+got = w.side("pc").do("read")
+assert {"home/ask_ledger.json", "runs/ask_ledger.json"} <= set(got["files"]) and "runs/owner_todo.json" in got["left"], got["left"]
+assert any("home/ask_ledger.json" in n and "a2, a3" in n for n in got["notes"]) and KEY not in json.dumps(got["notes"]), got["notes"]
+assert w.to("server") == 0 and KEY not in w.text(), w.text()
+for f in (srv.home / "ask_ledger.json", srv.runs / "ask_ledger.json"):
+    items = json.loads(f.read_text(encoding="utf-8"))["items"]
+    assert [i["id"] for i in items] == ["a1", "a2", "a3"] and items[0]["words"] == "make the clock bigger", items
+    assert KEY not in f.read_text() and "a1B2" not in f.read_text() and "qqqq" not in f.read_text() and items[1]["words"].startswith("use [") , items
+assert (pc.home / "ask_ledger.json").read_text() == ledger, "the original is not touched"
+# a private key is more than one token: the ledger with one stays at home, as every other file
+w = World(); pc = w.m["pc"]; private(pc)
+put(pc.home / "ask_ledger.json", json.dumps({"items": [{"id": "a1", "words": "-----BEGIN RSA PRIVATE KEY-----"}]}))
+assert "home/ask_ledger.json" in w.side("pc").do("read")["left"]
+
 # ---- 25. #5260: every state file the tools write goes along (switch.py: ALLOW, PRIVATE_HOME, OWNER_WORD) or is listed here with why it stays.
 # A new one that holds a guard mark or an `already told` mark belongs on the copy list: without it the other machine repeats the alarm or the work.
 STAYS = {
@@ -449,7 +468,7 @@ STAYS = {
         control_health.json control_sessions.json control_state.json disk.json disk_check.json freeze.json freeze.recovered.json gh_app_token.json gitid_alarm.json handoff.json
         harden_watch.json selfcheck.json login_days.json login_revoked.json mainsync.json moved_away.json orphans_seen.json owner_task_idle.json owner_task_orphans.json owner_task_homes.json
         pc.json pc_alarm.json pc_down.json pc_fail.json refresh_defer.json refresh_pending.json refreshing.json role_answer.json slack_bridge_watch.json sos_starts.json
-        tool_update.json tool_update_installs.json codex_role.json watchdog_self_restart.json mem_restarts.json placement.json temp_overrides.json push_no_tool.json push_has_tool.json codex.json agy.json agy_login.json installed_plugins.json .claude.json .credentials.json""",
+        tool_update.json tool_update_installs.json codex_role.json watchdog_self_restart.json mem_restarts.json placement.json temp_overrides.json push_no_tool.json push_state.json codex.json agy.json agy_login.json installed_plugins.json .claude.json .credentials.json""",
     "the backup of this machine: its own login, archive list and file counts": "backup_drive.json drive_token.json",
     "a cache, or written new at every pass or reload": """actions_health.json ci_signals.json cloud.json conflict_skips.json console_fresh.json desks.json due_skip.json fable_guard_cache.json
         filler_facts.json gh_budget.json gh_cache.json gh_cache_error.json gh_closed.json guess_files_would.json held_prs.json journal_view.json mergegap_prs.json mergegap_why.json
