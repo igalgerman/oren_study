@@ -74,9 +74,9 @@ def answer(iid, text, home=None, now=None):
     if not str(text or "").strip(): raise ValueError("empty answer")
     return _close(iid, home, answer=str(text).strip())
 
-def merge(data, home=None):
+def merge(data, home=None, blanked=None):
     """#5661: add the entries of another machine's ledger (its file's bytes) -> how many were added. Nothing here is changed or written
-    twice; ids are new; a token that looks like a secret does not come in. ValueError: not a ledger."""
+    twice; ids are new; a token that looks like a secret does not come in (blanked: gets the new ids of those). ValueError: not a ledger."""
     sys.path.append(str(HERE.parent / "backup")); import backup
     theirs = json.loads(data.decode("utf-8-sig"))
     if not isinstance(theirs, dict) or not isinstance(theirs.get("items"), list): raise ValueError("not a ledger file")
@@ -88,6 +88,7 @@ def merge(data, home=None):
         k = (it.get("at"), it.get("words"))
         if k in have: new_id[old["id"]] = have[k]; continue
         n += 1; new_id[old["id"]] = have[k] = it["id"] = f"a{n}"; added.append(it)
+        if blanked is not None and any(it.get(f) != old.get(f) for f in it if f != "id"): blanked.append(it["id"])
     for it in added:
         if it.get("repeat_of"): it["repeat_of"] = new_id.get(it["repeat_of"], it["repeat_of"])
     if added: items.extend(added); save(d, home)
@@ -128,7 +129,8 @@ def main(argv):
         elif c == "file" and len(a) == 2: file_issue(a[0], a[1]); print(gate()[1])
         elif c == "answer" and len(a) == 2: answer(a[0], a[1]); print(gate()[1])
         elif c == "merge" and len(a) == 1:
-            print(f"added {merge(sys.stdin.buffer.read() if a[0] == '-' else Path(a[0]).read_bytes())} entries; {gate()[1]}")
+            cut = []; got = merge(sys.stdin.buffer.read() if a[0] == "-" else Path(a[0]).read_bytes(), blanked=cut)
+            print(f"added {got} entries; {gate()[1]}" + (f"; a secret-shaped word was removed from {', '.join(cut)}" if cut else ""))
         elif c == "list" and not a: print(render() or "(nothing open)")
         elif c == "check" and not a:
             ok, line = gate(); print(line); return 0 if ok else 1

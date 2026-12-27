@@ -128,7 +128,7 @@ L.file_issue("a1", 2610, home=pc)
 L.add("a new ask on the server", home=srv, now=T0 + 500)
 src = Path(pc) / "ask_ledger.json"
 r = subprocess.run([sys.executable, str(HERE / "ask_ledger.py"), "merge", "-"], input=src.read_bytes(), capture_output=True, env={**os.environ, "OREN_HOME": srv})
-check(r.returncode == 0 and b"added 3" in r.stdout and KEY.encode() not in r.stdout + r.stderr and b"sun" not in r.stdout + r.stderr, f"merge from stdin, numbers only: {r.stdout} {r.stderr}")
+check(r.returncode == 0 and b"added 3" in r.stdout and b"removed from a4" in r.stdout and KEY.encode() not in r.stdout + r.stderr and b"sun" not in r.stdout + r.stderr, f"merge from stdin, numbers only: {r.stdout} {r.stderr}")
 got = L.load(srv)["items"]; by = {i["id"]: i for i in got}
 check(len(got) == 4 and len(by) == 4 and got[0]["words"] == "a new ask on the server", f"the server's own entry stays, ids are new and unique: {got}")
 suns = [i for i in got if i["words"] == "make the sun yellow"]
