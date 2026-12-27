@@ -1,5 +1,5 @@
 // node tools/gamefront/test_front.js : the front (front.js) against the game's REAL worker, run here as "Cloudflare" with an empty database in memory. No network, no real save.
-// WORKER=<file> uses a worker that was built already.
+// WORKER=<file> and SITE=<folder> use a worker and a static folder that were built already.
 'use strict';
 const http = require('node:http'), fs = require('node:fs'), os = require('node:os'), path = require('node:path'), assert = require('node:assert'), { spawn, execFileSync } = require('node:child_process'), { pathToFileURL } = require('node:url');
 const ROOT = path.resolve(__dirname, '../..'), TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'front-')), FAM = 'a0'.repeat(16), HOST = 'game.example.ts.net', OWN = 'https://' + HOST;
@@ -34,8 +34,9 @@ const sv = (n, x = {}) => JSON.stringify({ v: 4, n, gems: n, ft: { gems: n }, se
 const tests = []; const t = (n, f) => tests.push([n, f]);
 
 (async () => {
-  let file = process.env.WORKER; if (!file) { file = path.join(TMP, '_worker.mjs'); execFileSync('python3', ['cf/tools/make_worker.py'], { cwd: path.join(ROOT, 'oren2'), env: { ...process.env, WORKER_OUT: file }, stdio: ['ignore', 'ignore', 'inherit'] }); }      // game-tree-ok: guarded above
-  const worker = (await import(pathToFileURL(file).href)).default, DB = d1(), env = { DB, SAVES: kv(), LOG_READ_KEY: 'k', GOOGLE_TTS_KEY: 'k' };
+  let file = process.env.WORKER; if (!file) { file = path.join(TMP, '_worker.mjs'); execFileSync('python3', ['cf/tools/make_worker.py'], { cwd: path.join(ROOT, 'oren2'), env: { ...process.env, WORKER_OUT: file, SITE_OUT: path.join(TMP, 'site') }, stdio: ['ignore', 'ignore', 'inherit'] }); }      // game-tree-ok: guarded above
+  // the website as Pages serves it (#6242): the fixed files are static, the worker answers the rest
+  const made = (await import(pathToFileURL(file).href)).default, worker = require(path.join(ROOT, 'oren2/ci/pages_site.js')).site(process.env.SITE || path.join(TMP, 'site'), made), DB = d1(), env = { DB, SAVES: kv(), LOG_READ_KEY: 'k', GOOGLE_TTS_KEY: 'k' };      // game-tree-ok: guarded above
   for (const f of fs.readdirSync(path.join(ROOT, 'oren2/cf/migrations')).sort()) DB.raw.exec(fs.readFileSync(path.join(ROOT, 'oren2/cf/migrations', f), 'utf8'));      // game-tree-ok: guarded above
   globalThis.fetch = async u => { if (/text:synthesize/.test(String(u.url || u))) { ttsCalls++; return Response.json({ audioContent: MP3.toString('base64') }); } throw new Error('no call out: ' + u); };
   const cf = await cloudflare(worker, env), cport = cf.address().port, direct = (m, p, b, h = {}) => worker.fetch(new Request('http://127.0.0.1:' + cport + p, { method: m, body: b, headers: { origin: 'http://127.0.0.1:' + cport, ...h } }), env, { waitUntil() {} });
