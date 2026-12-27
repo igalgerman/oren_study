@@ -980,6 +980,13 @@ t('5061 (owner 21 Dec): one row per enabled provider in the BUDGET fold (icon, n
   assert.ok(sum.includes('Codex 4%'), 'the closed budget line names the other provider\'s week: ' + sum)
   assert.equal(l.tiles.length, 6, 'no new tile'); assert.equal(l.workers.num, '2', 'the count is the running rows')
 })
+t('6177: the budget fold says which tool runs every step, and where Claude stands in; no rows = nothing invented', () => {
+  const row = (role, tool = 'claude', model = '', effort = '', why = '') => ({ role, tool, model, effort, why })
+  const roles = [row('inspector', 'codex', 'sol', 'high', 'no login'), row('orchestrator'), row('inbox'), row('executor'), row('worker', 'router'), row('reviewer', 'codex', 'sol', 'high'), row('tester'), row('approver'), row('groomer'), row('checkers')]
+  const l = L({ ...full, providers: { ...PROV, roles } }).panel, f = l.folds.find(x => x.id === 'budget'), base = L({ ...full, providers: PROV }).panel.folds.find(x => x.id === 'budget')
+  assert.deepEqual(f.lines.slice(base.lines.length).map(x => [x.t, x.tone]), [['Codex sol high מריץ: מפקח, סקירה.', 'text'], ['Claude מריץ: מתאם, תיבת הכניסה, מבצע, בדיקות, מאשר, מסדר המשימות, בודקים.', 'text'], ['לפי טבלת הספקים: עובדים.', 'text'], ['מפקח: בינתיים Claude מחליף את Codex sol high (no login).', 'need']])
+  assert.equal(l.tiles.length, 6, 'no new tile'); assert.ok(L({ ...full, providers: { ...PROV, roles: 'x' } }))
+})
 t('5346: a refused provider says why on its row', () => {
   const rows = L({ ...full, providers: { rows: [{ name: 'codex', title: 'Codex', mode: 'local', week: 4, state: 'blocked', why: 'זיכרון פנוי 8% בלבד' }], move: null, stuck: null } }).panel.folds.find(f => f.id === 'budget').prov
   assert.equal(rows[0].pill.text, 'חסום: זיכרון פנוי 8% בלבד')

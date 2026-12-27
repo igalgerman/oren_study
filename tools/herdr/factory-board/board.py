@@ -646,8 +646,13 @@ def _providers(runs, now):
     An old reading is None = unknown (providers.shown, the console's rule too). None = the provider table cannot be read (the panel shows no provider rows)."""
     try:
         _il(); import providers as P
-        v = P.view(P.cfg(), runs, now)
-        return {"rows": v["rows"], "move": v["move"], "stuck": v["stuck"]}
+        c = P.cfg(); v = P.view(c, runs, now)
+        return {"rows": v["rows"], "move": v["move"], "stuck": v["stuck"], "roles": _roles(c)}
+    except Exception: return None
+
+def _roles(c):
+    """#6177: which tool runs each step of the factory (the owner's rows, tools/runner/role_switch.view); None = cannot be read: nothing is shown."""
+    try: import role_switch; return role_switch.view(c)
     except Exception: return None
 
 def _by(runs, n):

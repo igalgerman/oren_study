@@ -6,7 +6,7 @@ The reviewer ends its comment with `TEST: T0|T1|T2|T3` (missing = T2). After a r
 After deploy the scripted tour (oren2/ci/tour.js) runs on production; a fail -> the commit status `deploy-tour`, and the watchdog
 (deploy_watch.py, #815) opens a P0 bug in INFRA (tour_fail_actions)."""
 import json, os, re, sys
-import remote, trust
+import hygiene_flags, remote, trust
 
 UNDO_TITLE = "Live tour failed after deploy"    # #3501: the title of the post-deploy tour's bug issue; with the express label and TESTER_MARK it marks the automatic undo (budget_zero.is_undo)
 TESTER_MARK = "<!-- found-by: tester -->"   # #618: in every bug the tester / the post-deploy tour opens (dashboard count)
@@ -159,6 +159,14 @@ def gate(review, run_tester, diff=""):
     if kind == "pass": return ("merge", level, line)
     if kind == "fail": return ("fix", level, fail_red(line, body, level))
     return ("blocked", level, body or "tester gave no TEST line")
+
+HOLD_FROM = 1798329600   # #6245: 27 Dec 2026 02:00 Israel (00:00 UTC), when Cloudflare's daily limit starts again
+def hold(pr, now):
+    """#6245 (owner): why the tester of PR pr must not start now ('' = it may): from HOLD_FROM nobody plays a Cloudflare preview. preview_url is the site the
+    tester would get, so the hold ends by itself when the local preview (PR 6173) is on main. Switch: hygiene flag `tester-hold`."""
+    if now < HOLD_FROM or ".pages.dev" not in preview_url(pr) or not hygiene_flags.on("tester-hold"): return ""
+    return ("Runner: this PR waits for its test: tests on Cloudflare previews are paused so the live game does not run out of its daily limit (#6245). "
+            "The test starts by itself once the local preview (PR 6173) is on main.")
 
 OWNER = re.compile(r"!\[[^\]]*\]\(|<img\b|\bOwner\b")
 

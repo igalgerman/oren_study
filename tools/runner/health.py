@@ -258,9 +258,9 @@ def t2(c):
 def t3(c):
     ca = c.get("cache") or {}
     if "open" not in ca: return None
-    cl = ca.get("closed") or []      # #4407: the kept closed list (ghcache CLOSED_KEEP) must reach back over the whole 7-day window, else unknown (grey), never a false red
-    if len(cl) < ca.get("closed_total", 0) and min((iso(i.get("closedAt")) or 1 << 60 for i in cl), default=0) > c["now"] - 7 * DAY: return None
-    items = [(iso(i.get("createdAt")), iso(i.get("closedAt")) or 1 << 60) for i in (ca.get("open") or []) + (ca.get("closed") or []) if labels(i) & {"P0", "P1", "P2"}]
+    cl, covered_from = ca.get("closed_history"), ca.get("closed_covered_from")
+    if cl is None or covered_from is None or covered_from > c["now"] - 7 * DAY: return None
+    items = [(iso(i.get("createdAt")), iso(i.get("closedAt")) or 1 << 60) for i in (ca.get("open") or []) + cl if labels(i) & {"P0", "P1", "P2"}]
     pts = [(k, sum(1 for a, b in items if a <= c["now"] - (7 - k) * DAY < b)) for k in range(8)]
     # #1730: MEDIAN daily change, so a few burst days of filings (a batch, an audit; 10 and 12 Dec both burst) are not a trend; a steady rise still is
     d = [pts[k + 1][1] - pts[k][1] for k in range(7)]
@@ -748,9 +748,24 @@ def _game_repo():
     except Exception: return None
 
 def undeployed(git, sha, paths):
-    """Commit times of the game commits on main after `sha` (newest last); None when `sha` is not in the local history (unknown)."""
+    """Commit times for pending shipped changes, or None when their history is unavailable."""
     if not git(["rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"]).strip(): return None
-    return [m["ts"] for m in _commits(git(["log", "--format=%ct%x09%s", f"{sha}..main", "--", *paths]))]   # game-tree-ok: git pathspec only, reads no file
+    helper = HERE.parent.parent / "oren2" / "ci" / "deploy_ci.py"  # game-tree-optional: G2 is unknown when the helper is absent
+    if not helper.is_file():
+        return None
+    sys.path.insert(0, str(helper.parent))
+    try:
+        from deploy_ci import shipped_file
+    except ImportError:
+        return None
+    finally:
+        sys.path.pop(0)
+    out = git(["log", "--first-parent", "--diff-merges=first-parent", "--no-renames",
+               "--format=%x00commit:%ct", "--name-only", "-z", f"{sha}..main", "--", *paths, "tools/console/"])
+    records = re.split(r"(?:^|\0)commit:(\d+)\0", out)
+    return [int(ts) for ts, files in zip(records[1::2], records[2::2])
+            if any(shipped_file(path.lstrip("\n")) for path in files.split("\0"))]
+
 
 def ready_numbers(cache, R=None):
     """Startable issues: the runner's own gate and ready rule when it can be loaded, else the plain label rule."""
