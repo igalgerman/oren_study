@@ -497,6 +497,10 @@ def gql_alarm(now=None, limit=GQL_ALARM_PER_H, tell=None, state=None, every_s=36
 def note_call(now=None, who="app", caller=None, endpoint="", status=""):
     """One real GitHub call. status '304' (#1102) = answered 'not modified': logged, but not a call that counts against the limit."""
     _tick_count("gh")      # #3949: the running watchdog step counts its real gh calls
+    mix = getattr(_TICK, "call_mix", None)
+    if mix is not None and endpoint:
+        with _WAITS_LOCK:
+            mix[endpoint] = mix.get(endpoint, 0) + 1
     _append(CALLS, f"{now if now is not None else time.time():.0f} {who} {caller or caller_of(['gh'])}" + (f" {endpoint.replace(' ', '_')}" if endpoint else "") + (f" {status}" if status else ""))
 
 def _lines(path):
@@ -1248,9 +1252,24 @@ def _section(c: GhCache, repo) -> RepoCache | None:
     if GAME and repo == GAME and c.get("game"): return {**c["game"], "open": [], "closed": [], "open_complete": True, "closed_total": 0}
     return None
 
+@contextmanager
+def live_prs():
+    """Watchdog decision reads bypass the shared PR snapshot and tick memo."""
+    prev = getattr(_TICK, "live_prs", False), getattr(_TICK, "nomemo", False)
+    _TICK.live_prs = _TICK.nomemo = True
+    try:
+        yield
+    finally:
+        _TICK.live_prs, _TICK.nomemo = prev
+
+
+def _live_pr(cmd):
+    return cmd[1] == "pr" and getattr(_TICK, "live_prs", False)
+
+
 def answer(cmd, now=None, max_age=None):
     """(0, json text) when the cache can answer this read exactly enough, else None (-> real gh). max_age: #911 a staler cache is fine."""
-    if len(cmd) < 3 or cmd[0] != "gh" or is_write(cmd): return None
+    if len(cmd) < 3 or cmd[0] != "gh" or is_write(cmd) or _live_pr(cmd): return None
     now = time.time() if now is None else now
     c = _usable(now, max_age)
     if not c:
@@ -1706,7 +1725,7 @@ def _call(cmd, raw, now=None, sleep=None, alt=None, who="app"):
     if not cmd or cmd[0] != "gh": return raw()
     hit = answer(cmd, now)
     if hit: return hit
-    if FRESH and cmd[1:3] == ["pr", "list"] and (hit := snapshot_list(cmd, FRESH, now)): return hit   # #2289: the shared snapshot after a write
+    if FRESH and not _live_pr(cmd) and cmd[1:3] == ["pr", "list"] and (hit := snapshot_list(cmd, FRESH, now)): return hit   # #2289: the shared snapshot after a write
     if cmd[1] in ("issue", "label") and (hit := rest_issue(cmd, raw, now, sleep, alt, who)) is not None: return hit   # #2290: REST (ETag) instead of GraphQL
     if repo := _open_list_repo(cmd):                             # #5777: one copy of the open PR list for every reader
         return shared_open_list(cmd, repo, lambda: _send(cmd, raw, now, sleep, alt, who), now)
