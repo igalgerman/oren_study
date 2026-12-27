@@ -97,34 +97,6 @@ def conflict_files(out):
             return [x.strip() for x in lines[k + 1:] if x.strip() and not x.startswith(("[", "$"))]
     return []
 
-def red_from_main(rc, checks, main_red):
-    """Pure (#4842): True when a CI-red round (rc 6) fails only on checks that are also red on main now: a resolver cannot fix that; wait for main."""
-    return rc == 6 and bool(checks) and set(checks) <= set(main_red or ())
-
-def integrate_with_resolve(integrate, resolve, max_rounds=2, main_red=None):
-    """integrate() -> (rc, out); resolve(files) -> True when the worker merged main in and pushed.
-    rc 2 (merge conflict), 5 (push rejected / CI timeout) or 6 (CI red after one rerun, #74) -> up to max_rounds resolve rounds, each followed by a retry.
-    #4842: main_red() -> names of the checks red on main; a CI-red round whose failed checks are all among them -> ('main_red', checks, out), no resolver.
-    Returns ('merged', out) | ('giveup', files, out, rc) | ('failed', rc, out) | ('main_red', checks, out)."""
-    files, last_rc, rounds, free = [], None, 0, 0
-    while True:
-        rc, out = integrate()
-        if rc == 0:
-            return ("merged", out)
-        if rc not in (2, 5, 6):
-            return ("failed", rc, out)
-        files = conflict_files(out) or (files if rc == last_rc else [])      # #931: never show check names of an earlier red round as conflicting files
-        last_rc = rc
-        if rc == 2 and (out or "").startswith("CONFLICT: main moved") and free < 2:
-            free += 1; continue                      # #931: a race with another merge: integrate() merges main again mechanically first; no resolver spent
-        if rc == 6 and main_red and red_from_main(rc, files, main_red()):
-            return ("main_red", files, out)          # #4842: the red is main's: no resolver run, the issue waits for main
-        if rounds == max_rounds:
-            return ("giveup", files, out, rc)
-        rounds += 1
-        if not resolve(files):
-            return ("failed", rc, out)
-
 def giveup_text(rc, files):
     """Pure (#931): -> (kind, issue comment) of a giveup after the resolve rounds. Only rc 2 is a merge conflict; rc 6 lists CI check names (not files), rc 5 is a push failure."""
     fl = ", ".join(files) or "(see log)"
@@ -168,11 +140,12 @@ def pick_failed_run(runs, sha=""):
             return x
     return None
 
-def rerun_failed(run_id, repo, log=None):
+def rerun_failed(run_id, repo, log=None, *, all_jobs=False):
     """#2939: rerun the failed jobs of one Actions run, through the scrubbing run(), as the owner's own login (ghauth.OWNER drops the
     App token). GitHub refuses `gh run rerun` for the App token ('Resource not accessible by integration'); the owner's existing login
     can do it, so no token or app permission is widened. -> (rc, out) of run()."""
-    return run(["gh", "run", "rerun", str(run_id), "--failed", "--repo", repo], log=log, env={ghauth.OWNER: "1"})
+    jobs = [] if all_jobs else ["--failed"]
+    return run(["gh", "run", "rerun", str(run_id), *jobs, "--repo", repo], log=log, env={ghauth.OWNER: "1"})
 
 def cached_checks(pr, real, rollup, clock=time.time, safety=120):
     """#911: the get_checks() of the CI wait, answered from the cache. rollup(pr) = ghcache.pr_rollup. The real `gh pr checks` runs only when
@@ -2559,6 +2532,9 @@ def open_pr_resumes(chosen, lookup, gate=None):
     out = []
     for c in chosen:
         n = c["number"]
+        if _resume_file(n, auto_wait.MAIN_RED_STATE).is_file():
+            out.append(c)
+            continue
         if _resume_file(n, "merge_ok_hold").exists() and held_merge_ok(n, lookup(n), gate): continue
         if test_held(n, lookup): continue                                # #5544: its test checks are not done yet; #6245: its tester may not start yet
         if stacked_on(n) and stack_waits(n, lookup(n)): continue         # #5066: only the merge is left and its parent PR is unmerged
@@ -2582,6 +2558,7 @@ def pr_waits(n, lookup=None, gate=None):
     """#2001: True when a pass can start nothing for issue n because its PR waits: the head is held for the owner's merge-OK, or an open PR has no step to
     resume (open_pr_resumes drops it), or only its merge is left and the PR it is stacked on is unmerged (#5066) or its base is not main (#5222). Used as a pass_choice refusal (run_pass AND the watchdog): such an issue takes no lane slot, the next ready issue starts,
     and a pass that starts nothing only for them is no failure. A stored resume step or a pending owner answer is real work: never True."""
+    if _resume_file(n, auto_wait.MAIN_RED_STATE).is_file(): return False  # recovery needs a script pass after auto-wait lifts
     lookup = lookup or resume_lookup
     if held_refuse(gate, lookup)(n) or gate_backoff_wait(n, lookup): return True
     if test_held(n, lookup): return True      # #5544, #6245
@@ -3099,14 +3076,6 @@ def gh(*args, **kw):
     if args and args[0] == "api": return run(["gh", *args], **kw)   # #2725: `gh api` rejects --repo (the repo is in the path)
     return run(["gh", *args, "--repo", cur_repo() if args and args[0] in ("pr", "run") else REPO], **kw)
 
-def main_red_checks():
-    """#2526: names of the checks failing on main's head now (a FIX for the same check is main's fault, not the worker's); [] when unknown."""
-    try:
-        rc, out = run(["gh", "api", f"repos/{REPO}/commits/main/check-runs?per_page=100", "--jq",
-                       '[.check_runs[] | select(.conclusion=="failure" or .conclusion=="timed_out") | .name] | join(",")'])
-        return [x for x in (out or "").strip().split(",") if x] if not rc else []
-    except Exception: return []
-
 def fixes_ref(n):
     """#792: what a worker writes after Fixes/Closes in its PR body: the bare #n in one-repo mode; with a GAME repo the full ref
     (a bare #n in a GAME PR points at a GAME number). The runner closes the INFRA issue itself after merge + deploy; `Closes` is a bonus."""
@@ -3132,10 +3101,11 @@ def precheck_text(n, pr, log=None):
     """#1755: the deterministic pre-check of PR `pr` (precheck.py) -> None (passes, off, or unreadable: the review starts as before) or the VERDICT: FIX text. Never raises."""
     try:
         if CFG.get("precheck", True) is False: return None
-        rc, out = pr_rest.view(pr, cur_repo(), ["state", "isDraft", "labels", "body", "files", "statusCheckRollup", "mergeable"], lambda c: gh(*c[1:], log=log))   # #4275: a live REST read in the PR's own repo; the shared snapshot (`pr view`, up to 180 s old, a worker's `gh pr edit` never marks it dirty) would judge the old body/labels
+        rc, out = pr_rest.view(pr, cur_repo(), ["state", "isDraft", "labels", "body", "files", "statusCheckRollup", "mergeable", "headRefOid"], lambda c: gh(*c[1:], log=log))   # #4275: a live REST read in the PR's own repo; the shared snapshot (`pr view`, up to 180 s old, a worker's `gh pr edit` never marks it dirty) would judge the old body/labels
         if rc or not (out or "").strip(): return None
         d = {**json.loads(out), "project": pr_project()}      # #5832: an added project's PR has its own file rules
         if str(d.get("state", "OPEN")).upper() != "OPEN": log_to(log, f"[runner] #2303 #{pr}: PR is {d.get('state')}, no pre-check, no fix round"); return None   # a merged/closed PR cannot be fixed by the worker
+        main_red_gate(n, pr, log, data=d)
         if CFG.get("flaky_rerun", True) and (names := precheck.failed_names(d)):       # #3676: a failed check that passes on ONE rerun is flaky: quarantined, no fix round
             try: res = flaky_rerun(n, pr, names, log)
             except Exception as e: log_to(log, f"[runner] #3676 #{pr}: flaky rerun skipped: {e!r}"); res = {}
@@ -3389,6 +3359,10 @@ class Ended(Exception):
 
 class EndedMerged(Ended):
     """#1841: the worker's DONE names a PR that is already MERGED for this issue (or the issue is closed): done, not 'no open PR'."""
+
+class MainRedWaiting(Blocked):
+    """CI has an outside failure or its replacement run has yet to finish."""
+
 
 class TestsPending(Blocked):
     """#5544: the test checks of PR `pr` are still queued or running: a wait (tests_wait), never a block."""
@@ -5406,6 +5380,7 @@ def process_locked(issue, where="local"):
     repos.set_pr_repo(None)                                 # #792: a new run starts with no PR repo (the lane thread may have run another issue)
     n = issue["number"]; lane = lane_of(issue["labels"])
     d = RUNS / str(n); d.mkdir(parents=True, exist_ok=True)
+    if wait := main_red_admission(n, d / "run.log"): return wait
     for old in d.glob("worker*.out"): old.unlink(missing_ok=True)       # #2668: an earlier run's RESULT line must not make this live run look finished (lane_count.finished)
     set_where(n, where)
     log = d / "run.log"
@@ -5613,6 +5588,7 @@ def process_locked(issue, where="local"):
                 set_labels(n, remove=["in-progress"]); close_windows(n); return "DONE no change needed, no PR"
             if not pr: raise Blocked("worker said DONE but no open PR for #%d (lane/%d, the RESULT line's PR, or a PR body 'Fixes #%d')" % (n, n, n))
             mark_pass(n)                         # #2329: the PR is open: the lane is free at once (review, CI, tester and merge wait hold none); a FIX takes it back (clear_pass below)
+            main_red_gate(n, pr, log)
             if rnd == 1 and step != "fix" and not passed:    # #840: the review sees the up-to-date head (a main merge counts as reviewed, #344); a conflict is for the resolver
                 try:
                     _p, _br, _repo = remote.pr_where(n, run=run)
@@ -5730,6 +5706,7 @@ def process_locked(issue, where="local"):
                 pr = _np; rnd -= 1; step = "review"; tfail0 = False; reviews = []; model_sha = model_red = ""; continue
             if run_cap.fix_repeats(n, reviewed["sha"]): raise Blocked(f"a fix round on head {reviewed['sha'][:7]} pushed no new commit: not repeated (#4032)")
             if not wait_fix_lane(n, issue["labels"], log, over): raise Ended("fix round: the run ended while it waited for a lane")      # #2977: no lane free = the fix waits (the run holds none while past PASS)
+            main_red_gate(n, pr, log)
             hold_rules.reviewed(n, rv, text); clear_pass(n)                          # #1219: a fix is worker time again
             disable_auto(pr, log)                  # #185: FIX after a (hand) auto-merge mark: never merge the unfixed PR
             fcause = causes.fix_cause(tfail, precheck.ci_rule_fix(verdict))
@@ -5796,6 +5773,7 @@ def process_locked(issue, where="local"):
 
         kind = {"ci": False}
         def integrate():
+            main_red_gate(n, pr, log)
             if CFG.get("ci_merge", True):                    # #74: CI decides, no local full suite; #302: no PR -> rc 4, never the local integrate.sh
                 rc, out = ci_integrate(n, wt, log, over, reviewed["sha"], since=started)           # #166: takes the lock itself, only around `gh pr merge`
                 kind["ci"] = rc == 6; kind["rc"] = rc
@@ -5815,6 +5793,7 @@ def process_locked(issue, where="local"):
             try: return shared_fix_wait(n, pr, log, over) or (ci_fix_round(n, issue["labels"], lambda: resolve_round(files), log, over) if kind.get("rc") == 6 else resolve_round(files))      # #5913: a shared PR: wait, then merge again; #3894: a CI-red round waits for a lane like a review fix round
             finally: __import__("fixlock").end(pr, n); rounds[0] != r0 and stat(n, lane, "resolve_done", where=where, model=resolver(rounds[0])[0], effort=resolver(rounds[0])[1])      # #1654: the real end of a resolve run (the usage rows were booked until the next event)   # #4870: a lane wait that ended ran none: no line
         def resolve_round(files):
+            main_red_gate(n, pr, log)
             rounds[0] += 1
             stat(n, lane, "resolve", model=resolver(rounds[0])[0], effort=resolver(rounds[0])[1], where=where, cause="conflict" if kind.get("rc") == 2 else "ci" if kind.get("rc") == 6 else "push", **({"checks": list(files)[:10]} if kind.get("rc") == 6 else {}))   # #903: only a merge conflict counts for the core limit rule; #4842: a CI round logs its failing checks
             if where == "remote":                        # #289: a cloud lane resolves in the cloud too (never a local worker)
@@ -5828,16 +5807,17 @@ def process_locked(issue, where="local"):
                 return r_.startswith("RESULT: DONE")
             with starts.for_pr(pr): o, r_ = staged_call("fix", n, agent, f"issue-{n}-resolve{rounds[0]}", ci_fix_prompt(n, files, run_branch(n, pr)) if kind["ci"] else resolve_prompt(n, files, run_branch(n, pr)), wt, WORKER_TOOLS, d / f"resolve{rounds[0]}.log", "RESULT:", n, "worker", resolver(rounds[0])[0], over=over, effort=resolver(rounds[0])[1], take_as=None if kind["ci"] else f"resolve-{n}-{rounds[0]}")   # #4311: a merge-main resolve is free
             return r_.startswith("RESULT: DONE")
-        outcome = integrate_with_resolve(integrate, resolve, 2, main_red=main_red_checks)
+        outcome = integrate_with_resolve(integrate, resolve, 2, main_red=lambda: main_red_checks(cur_repo()))
         if outcome[0] == "failed" and outcome[1] in (8, 9):       # #344: new code after the PASS; #2142: rc 9 = no recorded sha -> the same one re-review (once per head: it records the new sha) -> one quick cloud re-review of the new head, never STUCK for it
             pr = find_pr(n)
             new = head_oid(pr) if pr else ""
             if not new: raise Blocked(integrate_failure(outcome[1], outcome[2]))
+            main_red_gate(n, pr, log)
             if why := skip_model_run(pr, new, log, git_factory=lambda: loop_gate_git(n, pr, wt, log)) or ("same-diff" if (tk := review_start(n, pr, new, f"run-{n}"))[0] == "pass" else ""):      # #5578: the re-review start takes the claim ('same-diff': this diff already has a PASS, carried to the new head)
                 log_to(log, f"[runner] #4356 #{pr}: head {new[:7]}: {why}: no re-review, CI decides")
                 skip_stat(n, lane, why, **me, where="rereview")      # #4444: a skip is counted as a skip, not as a second PASS
                 reviewed["sha"] = new
-                outcome = integrate_with_resolve(integrate, resolve, 2, main_red=main_red_checks)
+                outcome = integrate_with_resolve(integrate, resolve, 2, main_red=lambda: main_red_checks(cur_repo()))
             else:
                 stat(n, lane, "rereview")
                 plan = __import__("provider_run").review(sys.modules[__name__], n, review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0))   # #1478
@@ -5860,9 +5840,10 @@ def process_locked(issue, where="local"):
                   raise Blocked(f"re-review of the moved head {new[:7]}: " + (verdict or "reviewer gave no VERDICT line"))
                 stat(n, lane, "review_pass", **me, colour="rereview")
                 reviewed["sha"] = new
-                outcome = integrate_with_resolve(integrate, resolve, 2, main_red=main_red_checks)
-        if outcome[0] == "main_red":                 # #4842: every failed check is red on main too: no resolver; the next pass retries the merge (no model run)
+                outcome = integrate_with_resolve(integrate, resolve, 2, main_red=lambda: main_red_checks(cur_repo()))
+        if outcome[0] == "main_red":                 # #4842: retain the merge step's evidence even if main has since turned green.
             stat(n, lane, "resolve_skip", cause="main_red", checks=list(outcome[1])[:10])
+            main_red_gate(n, pr, log, confirmed=outcome[1])
             stat(n, lane, "waiting", why="main red")
             set_labels(n, remove=["in-progress"])
             log_to(log, f"[runner] #4842 #{n}: CI red only on checks red on main ({', '.join(outcome[1][:5])}): no resolver, waiting for main")
@@ -5911,6 +5892,12 @@ def process_locked(issue, where="local"):
     except starts.LimitHit as e:                # #1259: model start limit: already parked (blocked + manual) with its one alarm
         stat(n, lane, "parked", why="model start limit")
         return f"PARKED: {e}"
+    except MainRedWaiting as e:
+        __import__("fixlock").end(pr, n, drop=True)
+        stat(n, lane, "waiting", why="main red")
+        set_labels(n, remove=["in-progress"])
+        log_to(log, f"[runner] #6273 #{n}: {e}")
+        return f"WAITING: {e}"
     except TestsPending as e:                    # #5544: queued / running tests are a wait: no label, the lane is free, a later pass starts the review
         settle_waiting(n, base0, resumed[0], fixed[0], "tests")
         return tests_wait(n, lane, e, log)
