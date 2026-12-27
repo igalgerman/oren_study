@@ -37,7 +37,7 @@ const shot = async (page, name) => { if (!process.env.SHOTS) return; fs.mkdirSyn
     const hidden = sel => g.evaluate(sel => { const end = [...document.querySelectorAll('.ground')].find(x => x.offsetParent !== null).getBoundingClientRect().top, l = [...document.querySelectorAll(sel)], pad = document.querySelector('#pad').getBoundingClientRect();
       if (!l.length) return ['missing ' + sel];
       return l.filter(e => { const r = e.getBoundingClientRect(), at = y => { const x = document.elementFromPoint((r.left + r.right) / 2, y); return !!x && (e.contains(x) || x.contains(e)); };
-        return !(r.height && r.top >= 0 && r.bottom <= end + 1 && at(r.top + 2) && at(r.bottom - 2)) || (!e.closest('#pad') && pad.height && r.bottom > pad.top + 1 && r.top < pad.bottom - 1); }).map(e => (e.dataset.k || e.className || e.tagName) + '@' + Math.round(e.getBoundingClientRect().bottom) + ' pad ' + Math.round(pad.top)); }, sel);
+        return !(r.height && r.top >= 0 && r.bottom <= end + 1 && at(r.top + 2) && at(r.bottom - 2)) || (!e.closest('#pad') && pad.height && r.bottom > pad.top + 1 && r.top < pad.bottom - 1 && r.right > pad.left + 1 && r.left < pad.right - 1); }).map(e => (e.dataset.k || e.className || e.tagName) + '@' + Math.round(e.getBoundingClientRect().bottom) + ' pad ' + Math.round(pad.top)); }, sel);
     const cut = [], back = [];
     for (const t of types) { await play(t); await L.sleep(420);   // the box's own entrance (.35 s)
       const h = await hidden('#sPlay .helpbox, #sPlay .helpbox > *, #sPlay .helpbox li'); if (h.length) cut.push(t + ': ' + h.join(' '));
