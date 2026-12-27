@@ -84,11 +84,44 @@ db = Fake({}, devs=1, use={"bbbb2222": (0, 1), "cccc3333": (0, 1)})
 rc, o = run(db, h2, forget="bbbb2222", check=True); assert rc == 0 and not db.writes() and "Nothing changed" in o, o
 rc, o = run(db, h2, forget="bbbb2222"); assert rc == 0 and [r["dev"] for r in db.c.execute("SELECT dev FROM famuse")] == ["cccc3333"] and "fam_enforce" not in db.meta, o
 rc, o = run(db, h2, forget="nosuch00"); assert rc == 1 and "Nothing changed" in o, o
+# the whole row is backed up BEFORE the delete, with one undo command that puts the same row back
+def famuse(db): return [dict(r) for r in db.c.execute("SELECT * FROM famuse ORDER BY dev")]
+class Seen(Fake):
+    """notes the forget backups that exist at the moment of the DELETE"""
+    def __call__(self, sql, params=()):
+        if sql.startswith("DELETE FROM famuse"): self.at_delete = [json.loads(f.read_text())["famuse"] for f in self.home.rglob("forget-*.json")]
+        return super().__call__(sql, params)
+for dev in ("bbbb2222", "ua:abc123"):
+    h3 = Path(tempfile.mkdtemp()); db = Seen({}, devs=1, use={dev: (0, 1, "phone"), "cccc3333": (0, 1)}); db.home = h3
+    before = famuse(db); row = [r for r in before if r["dev"] == dev][0]
+    assert set(S.COLS) == set(row)
+    rc, o = run(db, h3, forget=dev); bk = list(h3.rglob("forget-*.json"))
+    assert rc == 0 and len(bk) == 1 and db.at_delete == [row] and str(bk[0]) in o and '--restore "%s"' % bk[0].as_posix() in o, o
+    n = len(db.writes()); rc, o = run(db, h3, restore=str(bk[0]), check=True); assert rc == 0 and len(db.writes()) == n and "Nothing changed" in o and len(famuse(db)) == 1, o
+    rc, o = run(db, h3, restore=str(bk[0])); assert rc == 0 and famuse(db) == before, o
+    rc, o = run(db, h3, restore=str(bk[0])); assert rc == 0 and famuse(db) == before and "Already" in o, o
+    db.c.execute("UPDATE famuse SET ok=1 WHERE dev=?", (dev,)); newer = famuse(db)
+    rc, o = run(db, h3, restore=str(bk[0])); assert rc == 1 and famuse(db) == newer and "Nothing changed" in o, o
+rc, o = run(db, h3, restore=str(h3 / "none.json")); assert rc == 1 and "Nothing changed" in o, o
+# a backup that cannot be written: the row stays
+bad = Path(tempfile.mkdtemp()) / "file"; bad.write_text("x")   # a file where the private folder should be
+db = Fake({}, devs=1, use={"bbbb2222": (0, 1)}); before = famuse(db)
+rc, o = run(db, bad, forget="bbbb2222"); assert rc == 1 and famuse(db) == before and not db.writes() and "Nothing changed" in o, o
 # #6257 no play lost at the first switch-on: a save that is only in the old table goes to the family table BEFORE the switch; nothing of it is printed
 db = Fake({}, devs=1, use={"aaaa1111": (1, 0)})
 db.c.execute("INSERT INTO saves(id,data,updated) VALUES(?,'{\"new\":1}',2)", (S.FAM,)); db.c.execute("INSERT INTO famsave(id,data,updated) VALUES(?,'{\"old\":1}',1)", (S.FAM,))
 rc, o = run(db, h2); assert rc == 0 and db.save("famsave") == '{"new":1}' == db.save("saves") and "new" not in o, o
-q = [x[0] for x in db.writes()]; assert q[0].startswith("INSERT INTO famsave"), q
+q = [x[0] for x in db.writes()]; assert q[0].startswith("INSERT INTO save_hist") and q[1].startswith("INSERT INTO famsave"), q
+# the family row that was replaced is kept in the history, also when an entry from a minute ago makes the history trigger skip
+def hist(db): return [r["data"] for r in db.c.execute("SELECT data FROM save_hist WHERE src='famsave' AND id=? ORDER BY hid", (S.FAM,))]
+assert hist(db) == ['{"old":1}'] and "old" not in o
+db2 = Fake({}, devs=1)
+db2.c.execute("INSERT INTO saves(id,data,updated) VALUES(?,'{\"new\":1}',2)", (S.FAM,)); db2.c.execute("INSERT INTO famsave(id,data,updated) VALUES(?,'{\"old\":1}',1)", (S.FAM,))
+db2.c.execute("INSERT INTO save_hist(src,id,data,at) VALUES('famsave',?,'{\"older\":1}',(CAST(strftime('%s','now') AS INTEGER)-60)*1000)", (S.FAM,))
+assert run(db2, h2)[0] == 0 and hist(db2) == ['{"older":1}', '{"old":1}'] and db2.save("famsave") == '{"new":1}'
+db2 = Fake({}, devs=1)   # the two saves are the same: nothing is added
+for t in ("saves", "famsave"): db2.c.execute("INSERT INTO %s(id,data,updated) VALUES(?,'{}',1)" % t, (S.FAM,))
+assert run(db2, h2)[0] == 0 and hist(db2) == []
 # undo, then on again: the family table is the save by then and the old table never replaces it
 db.c.execute("UPDATE famsave SET data='{\"later\":1}'"); assert run(db, h2, off=True)[0] == 0 and db.meta["fam_enforce"] == "0"
 rc, o = run(db, h2); assert rc == 0 and db.meta["fam_enforce"] == "1" and db.save("famsave") == '{"later":1}', o

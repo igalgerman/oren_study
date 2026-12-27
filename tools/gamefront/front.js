@@ -165,8 +165,9 @@ async function save(q, r, id) {
     } catch (e) { if (!(e instanceof Down)) throw e; }
     if (!now) return json(r, 503, { error: 'no copy yet' });      // without the last copy we cannot tell what this upload replaces: the device keeps it and tries again
     if (!mayUse(q)) return json(r, 503, { error: 'device not known here' });
-    const c = parse(now);      // the worker's own rules (cf/tools/fam_part.js: famRestored, famStale, famOldSet)
+    const c = parse(now);      // the worker's own rules (cf/tools/fam_part.js: famRestored, famStale, famRaise, famOldSet)
     if ((+c.rst || 0) > (+o.rst || 0)) return json(r, 409, { error: 'restored' });
+    if ((+o.rst || 0) > (+c.rst || 0)) return json(r, 409, { error: 'stamp' });      // #5772 only a restore raises the stamp
     if (c.ft && typeof c.ft === 'object' && !(o.ft && typeof o.ft === 'object')) return json(r, 409, { error: 'old build' });
     if (c.set && (+c.setT || 0) > (+o.setT || 0) && (+c.rst || 0) >= (+o.rst || 0)) return json(r, 409, { error: 'changed' });
     S.wait = S.wait || Date.now(); S.sent = [...S.sent.slice(-200), print(t)]; state(); keep(t); json(r, 200, { ok: true }); });      // the mark first: a stop in between never hides that ours is ahead

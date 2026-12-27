@@ -5,15 +5,17 @@ It is REFUSED (#6257) while: no parent device is connected (table famdev empty);
 last 14 days (table famuse) is not connected with its play uploaded. Each such device is listed: connect it (parent panel, or <site>/pair) and open the game there.
   --check   = dry run: only READS (the switch, the NUMBER of connected devices, the devices in use); changes NOTHING (no database row, no file) and prints what it would do.
   (none)    = back up the previous values (a small json in <private folder>/backups/2785_fam_switch/, no secret, no save content); on the FIRST switch-on copy the newest
-              family save into the family table (inside the database, nothing is read out), then switch on.
+              family save into the family table (inside the database, nothing is read out), then switch on. The family row it replaces is kept in save_hist (src famsave).
   --off     = the undo: switch off (fam_enforce = 0). Works with no device connected.
-  --forget ID = drop one device from the list of devices in use (not the family's, or gone). It comes back if it is used again.
+  --forget ID = drop one device from the list of devices in use (not the family's, or gone). Its row is first written to the backup folder (no backup = nothing deleted)
+              and the undo command is printed.
+  --restore FILE = the undo of --forget: put the row of that backup file back.
   any other flag stops with exit code 2 BEFORE any change. Needs CLOUDFLARE_API_TOKEN (Pages read + D1 edit) in the environment or in <repo>/.env.
 Notes: a database READ error counts as enforced on the site (nothing is served to a device that is not connected), so a failed read here changes nothing and says so.
   The family save stays in its own table famsave after the FIRST switch-on (meta fam_enforce_at is kept by --off): switching off does not bring the old saves table back as the family save.
 Prints only flags, a device count and device ids with their kind and day of last use: never a secret, a save or child data.
-Run from the repo root: python3 tools/owner_scripts/2785_fam_switch.py [--check | --off | --forget ID]"""
-import argparse, importlib.util, json, sys, time
+Run from the repo root: python3 tools/owner_scripts/2785_fam_switch.py [--check] [--off | --forget ID | --restore FILE]"""
+import argparse, datetime, importlib.util, json, re, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py   # #2431: the python path to print
 _s = importlib.util.spec_from_file_location("owner2091", Path(__file__).resolve().parent / "2091_dot_read_key.py")
@@ -25,6 +27,41 @@ IN_USE_DAYS, WATCH_DAYS, DAY_MS = 14, 7, 86_400_000
 # before the first switch-on saves is the family save and famsave only follows it (a refused copy leaves it behind): bring it up to date, inside the database
 COPY = ("INSERT INTO famsave(id,data,updated) SELECT id,data,updated FROM saves WHERE id=? "
         "ON CONFLICT(id) DO UPDATE SET data=excluded.data,updated=excluded.updated WHERE famsave.data IS NOT excluded.data")
+
+COLS = ("dev", "kind", "ua", "ok", "seen")   # a whole famuse row
+SEL_ROW = "SELECT %s FROM famuse WHERE dev=?" % ",".join(COLS)
+# the family row the first switch-on replaces goes to the history first: the history trigger skips when an entry is under an hour old
+KEEP = ("INSERT INTO save_hist(src,id,data,at) SELECT 'famsave',f.id,f.data,CAST(strftime('%s','now') AS INTEGER)*1000 "
+        "FROM famsave f JOIN saves s ON s.id=f.id WHERE f.id=? AND f.data IS NOT s.data")
+
+def forget_device(db, dev, check, home, out):
+    r = db(SEL_ROW, (dev,))
+    if r is None: out("Cannot read the devices in use (database read error). Nothing changed."); return 1
+    if not r: out("No device with that id is listed. Nothing changed."); return 1
+    if check: out("CHECK: would back up the row of %s, then drop it from the devices in use. Nothing changed." % dev); return 0
+    bk = home / "backups" / "2785_fam_switch" / ("forget-%s-%s.json" % (datetime.datetime.now().strftime("%Y%m%d-%H%M%S-%f"), re.sub(r"[^A-Za-z0-9._-]", "_", dev)))
+    try:
+        bk.parent.mkdir(parents=True, exist_ok=True)
+        with bk.open("x", encoding="utf-8") as f: json.dump({"famuse": r[0]}, f)
+    except OSError as e: out("Cannot write the backup (%s). Nothing changed." % e); return 1
+    out("Backup (the device's row): %s" % bk)
+    undo = _py.cmd('%s --restore "%s"' % (ME, bk.as_posix()))
+    if db("DELETE FROM famuse WHERE dev=?", (dev,)) is None: out("The write failed. Check / undo: " + undo); return 2
+    out("Done: %s is off the list (it also comes back if it is used again). Undo: %s" % (dev, undo)); return 0
+
+def restore_device(db, path, check, out):
+    try:
+        row = json.loads(Path(path).read_text(encoding="utf-8"))["famuse"]
+        vals = [row[c] for c in COLS]
+    except (OSError, ValueError, KeyError, TypeError): out("Not a --forget backup file: %s. Nothing changed." % path); return 1
+    r = db(SEL_ROW, (row["dev"],))
+    if r is None: out("Cannot read the devices in use (database read error). Nothing changed."); return 1
+    if r:
+        if r[0] == row: out("Already back. Nothing changed."); return 0
+        out("That device is on the list again with newer values (it was used since). Nothing changed."); return 1
+    if check: out("CHECK: would put %s back on the devices in use. Nothing changed." % row["dev"]); return 0
+    if db("INSERT INTO famuse(%s) VALUES(?,?,?,?,?)" % ",".join(COLS), vals) is None: out("The write failed. Nothing changed."); return 1
+    out("Done: %s is back on the list." % row["dev"]); return 0
 
 def make_db(tok):
     """-> db(sql, params) -> list of row dicts, or None on any error / no database id. Uses the D1 query API of the database bound as DB to the Pages project."""
@@ -67,7 +104,7 @@ def not_ready(db, ms):
 
 def put(db, k, v): return db("INSERT INTO meta(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v", (k, v)) is not None
 
-def main(check=False, off=False, db=None, home=None, tok=None, now=None, out=print, forget=None):
+def main(check=False, off=False, db=None, home=None, tok=None, now=None, out=print, forget=None, restore=None):
     """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
     if db is None:
         tok = B.token() if tok is None else tok
@@ -80,12 +117,8 @@ def main(check=False, off=False, db=None, home=None, tok=None, now=None, out=pri
     on = enf == "1"
     out("The family devices switch is %s; connected parent devices: %d; first switch-on %s." % ("ON" if on else "OFF", devs, "done" if at else "not yet"))
     ms = int((time.time() if now is None else now) * 1000)
-    if forget:
-        r = db("SELECT dev FROM famuse WHERE dev=?", (forget,))
-        if not r: out("No device with that id is listed. Nothing changed."); return 1
-        if check: out("CHECK: would drop %s from the devices in use. Nothing changed." % forget); return 0
-        if db("DELETE FROM famuse WHERE dev=?", (forget,)) is None: out("The write failed. Nothing changed."); return 1
-        out("Done: %s is off the list (it comes back if it is used again)." % forget); return 0
+    if forget: return forget_device(db, forget, check, Path(home or B.HOME), out)
+    if restore: return restore_device(db, restore, check, out)
     if off:
         if not on: out("Already off. Nothing changed."); return 0
         if check: out("CHECK: would set fam_enforce = 0 (fam_enforce_at stays). Nothing changed."); return 0
@@ -112,7 +145,7 @@ def main(check=False, off=False, db=None, home=None, tok=None, now=None, out=pri
         (home / MARKER).unlink(missing_ok=True)
         out("Done: the switch is OFF. The family save stays in its own table famsave (it is not moved back). To turn on again: " + _py.cmd(ME)); return 0
     ok = True
-    if not at: ok = db(COPY, (FAM,)) is not None and put(db, "fam_enforce_at", str(ms))
+    if not at: ok = db(KEEP, (FAM,)) is not None and db(COPY, (FAM,)) is not None and put(db, "fam_enforce_at", str(ms))
     ok = ok and put(db, "fam_enforce", "1")
     if not ok: out("The write failed. Undo / check: " + _py.cmd(ME + " --off")); return 2
     home.mkdir(parents=True, exist_ok=True); (home / MARKER).write_text("on\n", encoding="utf-8")
@@ -122,11 +155,13 @@ def main(check=False, off=False, db=None, home=None, tok=None, now=None, out=pri
 def parse(argv):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
     ap.add_argument("--check", action="store_true", help="dry run: change nothing, print what would be done")
-    ap.add_argument("--off", action="store_true", help="the undo: switch off")
-    ap.add_argument("--forget", metavar="ID", help="drop one device from the list of devices in use")
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--off", action="store_true", help="the undo: switch off")
+    g.add_argument("--forget", metavar="ID", help="drop one device from the list of devices in use (backed up first)")
+    g.add_argument("--restore", metavar="FILE", help="the undo of --forget: put the backed up row back")
     return ap.parse_args(argv)
 
 if __name__ == "__main__":
     try: import _start; _start.begin(__file__)   # #4100: repo root from this file, not the current folder; #4113: a held script refuses
     except ModuleNotFoundError: pass   # a lone copy of the script (no _start.py next to it) runs as before
-    a = parse(sys.argv[1:]); sys.exit(main(check=a.check, off=a.off, forget=a.forget))
+    a = parse(sys.argv[1:]); sys.exit(main(check=a.check, off=a.off, forget=a.forget, restore=a.restore))
