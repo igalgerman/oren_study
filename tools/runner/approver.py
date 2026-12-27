@@ -18,7 +18,7 @@ import re, secrets
 # approver, owner questions, console answers) is no longer the owner's card: it is the moved kind 'merge-system' and the Opus approver decides it (`moved_kinds`).
 # APPROVAL_PATHS keeps only what stays his: CLAUDE.md, hooks, who counts as the owner or a bot (trust.py) and the GitHub sign-in (ghauth.py), and the agent-power gates
 # (every *_gate.py, pc_setting.py, owner_run.py: what agents may run or edit for him). Settings, permissions, merge_rules.py, tester.py: merge_rules.RULE_PATHS.
-APPROVAL_PATHS = ("tools/runner/trust.py", "tools/runner/ghauth.py", "tools/runner/pc_setting.py", "tools/owner_run.py", "CLAUDE.md", ".claude/hooks/")  # FLOW.md left the list (#1753)
+APPROVAL_PATHS = ("tools/runner/trust.py", "tools/runner/ghauth.py", "tools/runner/pc_setting.py", "tools/owner_run.py", "tools/runner/manager_answer.py", "CLAUDE.md", ".claude/hooks/")  # FLOW.md left the list (#1753)
 MERGE_SYSTEM = ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/test_approver.py", "tools/runner/test_merge_ok.py",
                 "tools/runner/owner_q.py", "tools/runner/qwin.py", "tools/runner/console_mirror.py", "tools/console/console_part.js", "tools/runner/runner_ownerok.py",
                 "tools/split/game_runner_config.toml", "tools/test_no_gh_bypass.py", "tools/split/guards.py")

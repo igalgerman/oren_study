@@ -477,12 +477,18 @@ def _reads(pr, head, issues, read):
     local = OQ.local_chat()      # #2780: the same local chat record as owner_q.merge_state (#2634): the GitHub record may still be queued
     return ics, qcs, (lambda n, i, q: OQ.gate(n, i, q, local)), local
 
+def _manager_open(pr, head, issues, ics, qcs, ans):
+    """The manager's OWN approval (manager_answer, off by default) of a head whose merge card exists; a refusal of the owner on the card beats it."""
+    import manager_answer
+    mine = cards_of(pr, head, qcs)
+    return bool(issues and mine) and not any(refused(n, ics.get(n), mine, ans) for n in issues) and manager_answer.approves(pr, head, issues)
+
 def _standing(pr, head, issues, ics, qcs, ans, local):
     """#4523: the ONE standing decision of gate_state and standing_state (runner.merge_block): standing_open (every issue named, the head's card exists), no owner
     'no' / 'not now' as the latest answer of ANY question gated on an issue (the head's card, an older head's card of this PR, carried or not, another `--gates n`
     question; each read on its own; #5701: nor any other words that are no approval), and owner_q.merge_state over the questions other than this PR's merge cards is none/open (an unanswered other question still waits)."""
     import owner_q as OQ
-    if not standing_open(pr, head, issues, ics, qcs, ans, OQ.local_standing(), carry_map()): return False
+    if not (standing_open(pr, head, issues, ics, qcs, ans, OQ.local_standing(), carry_map()) or _manager_open(pr, head, issues, ics, qcs, ans)): return False
     for n in issues:
         if any(OQ.verdict(n, ics[n], [c], local) == "closed" for c in gated_on(n, pr, qcs)): return False
         if OQ.merge_state(n, ics[n], [c for c in qcs if not pr_card(pr, c)], local) not in ("none", "open"): return False
