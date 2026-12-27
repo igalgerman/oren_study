@@ -59,8 +59,8 @@ g = job("tests")
 assert re.search(r"^    needs: \[[^\]]*\bchanges\b[^\]]*\bshard\b|^    needs: \[[^\]]*\bshard\b[^\]]*\bchanges\b", g, re.M), "tests needs changes and shard"
 assert re.search(r"^    if: always\(\)", g, re.M), "tests must run even when a needed job fails or is skipped"
 script = re.search(r"run: \|\n((?:          .*\n)+)", g).group(1)
-def gate(event="pull_request", **res):
-    s = script.replace("${{ github.event_name }}", event)
+def gate(event="pull_request", draft="false", **res):
+    s = script.replace("${{ github.event_name }}", event).replace("${{ github.event.pull_request.draft }}", draft)
     for k, v in res.items(): s = s.replace("${{ needs.%s.result }}" % k.replace("__", "."), v).replace("${{ needs.%s }}" % k, v)
     s = s.replace("${{ needs.changes.outputs.game }}", res.get("game", "true")).replace("${{ needs.reuse.outputs.reused }}", res.get("reused", "false"))
     assert "${{" not in s, s
@@ -75,6 +75,12 @@ assert gate(**{**ok, "changes": "failure", "shard": "skipped", "game": ""}) != 0
 assert gate(**{**ok, "changes": "cancelled", "shard": "skipped", "game": ""}) != 0
 for k in ("tools", "console"):
     assert gate(**{**ok, k: "failure"}) != 0 and gate(**{**ok, k: "skipped"}) != 0, f"{k} must still gate"
+# #2468: a draft PR defers its shards (the job is then named `tests-draft`, never the required `tests`); every other part still counts
+wait = {**ok, "shard": "skipped"}
+assert gate(draft="true", **wait) == 0, "a draft game PR waits for its shards"
+assert gate(draft="", **wait) != 0 and gate("push", draft="", **wait) != 0, "only a draft may skip them"
+for k in ("tools", "console", "changes"): assert gate(draft="true", **{**wait, k: "failure"}) != 0, f"{k} still counts on a draft"
+for v in ("failure", "cancelled"): assert gate(draft="true", **{**ok, "shard": v}) != 0
 assert gate(**{**ok, "reuse": "failure"}) != 0, "a failed reuse job fails tests"
 assert gate(**{**ok, "reuse": "skipped"}) == 0, "#5547: on a PR the reuse job is skipped"
 assert gate("push", **{**ok, "reuse": "skipped"}) != 0, "on a push the reuse job must have run"
