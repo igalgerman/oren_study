@@ -1,0 +1,9 @@
+{
+ "id": "3317",
+ "file": "3317_inspector_slim.py",
+ "status": "pending",
+ "kind": "owner-only",
+ "reason": "settings",
+ "added": "2026-12-19T08:30:00Z",
+ "note": "#3361: turns the Playwright and mattpocock plugins off in the inspector folder's .claude/settings.local.json; backup, --check, --undo"
+}
