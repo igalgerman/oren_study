@@ -1157,6 +1157,13 @@ def warn_no_choices(window, question, key):
 def _log(text):
     R.RUNS.mkdir(parents=True, exist_ok=True); R.log_to(LOG, f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}")
 
+def _note_tried(p):
+    """#6317: remember when this queued question last had its turn; the queue starts with the one that waited longest."""
+    s = _state()
+    for q in s.get("pending", []):
+        if (q["window"], q["question"]) == (p["window"], p["question"]): q["tried"] = time.time()
+    _save(s)
+
 def drop_pending(key, reason):
     """#1117: remove ONE pending question (never answers, answer records, posted keys or gates) and log why. -> True when it existed."""
     s = _state(); pend = s.get("pending", [])
@@ -1195,13 +1202,6 @@ def _release_held(now):
                 if p.get("held_until_round") and key_of(p["window"], p["question"]) in out: p.pop("held_until_round", None)
             _save(s)
 
-def _note_tried(p):
-    """#6317: remember when this queued question last had its turn; the queue starts with the one that waited longest."""
-    s = _state()
-    for q in s.get("pending", []):
-        if (q["window"], q["question"]) == (p["window"], p["question"]): q["tried"] = time.time()
-    _save(s)
-
 def _flush_one(gh=None, now=None):
     import merge_ok as MO
     with ghcache.quick(QUICK_S):                              # #2633: ONE budget for all queued questions (post() nests quick(), the smaller deadline wins)
@@ -1210,9 +1210,9 @@ def _flush_one(gh=None, now=None):
         for p in pending:
             if not ghcache.quick_left(): break
             if p.get("held_until_round"): continue            # #4597: waits for the round
-            _note_tried(p)
             ref = issue_ref(p["window"])
             if ref and _issue_closed(ref[1:], gh): drop_pending(key_of(p["window"], p["question"]), f"issue {ref} is closed"); continue
+            _note_tried(p)
             why = MO.pending_stale(p["question"])            # #1389: recheck the PR state and head before posting
             if why is None: continue
             if why: drop_pending(key_of(p["window"], p["question"]), f"merge-OK question is stale: {why}"); continue
