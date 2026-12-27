@@ -4,7 +4,7 @@ import json, re
 
 HEAVY = {"commits", "comments", "files", "statusCheckRollup"}
 LIGHT = {"number", "state", "isDraft", "mergeable", "headRefOid", "headRefName", "title", "body", "createdAt", "updatedAt", "mergedAt", "closedAt",
-         "labels", "author", "url", "baseRefName", "isCrossRepository"}
+         "labels", "author", "url", "baseRefName", "baseRefOid", "isCrossRepository"}
 PAGES = 30
 
 def cross(pr):
@@ -42,7 +42,7 @@ def _pages(call, path, key=None):
     return got
 
 _PR_Q = ("query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){number url title body state isDraft mergeable createdAt "
-         "updatedAt mergedAt closedAt headRefName headRefOid baseRefName headRepository{nameWithOwner} baseRepository{nameWithOwner} "
+         "updatedAt mergedAt closedAt headRefName headRefOid baseRefName baseRefOid headRepository{nameWithOwner} baseRepository{nameWithOwner} "
          "author{__typename login} labels(first:100){nodes{name}}}} viewer{login} rateLimit{cost remaining limit resetAt}}")
 
 def _pull_gql(call, repo, n):
@@ -65,7 +65,7 @@ def _pull_gql(call, repo, n):
                 "merged": p["state"] == "MERGED", "draft": p["isDraft"], "mergeable": {"MERGEABLE": True, "CONFLICTING": False}.get(p["mergeable"]),
                 "created_at": p["createdAt"], "updated_at": p["updatedAt"], "merged_at": p["mergedAt"], "closed_at": p["closedAt"],
                 "head": {"ref": p["headRefName"], "sha": p["headRefOid"], "repo": full("headRepository")},
-                "base": {"ref": p["baseRefName"], "repo": full("baseRepository")},
+                "base": {"ref": p["baseRefName"], "sha": p.get("baseRefOid"), "repo": full("baseRepository")},
                 "user": {"login": a.get("login", "") + ("[bot]" if a.get("__typename") == "Bot" else "")}, "labels": p["labels"]["nodes"]}
     except (ValueError, TypeError, KeyError, AttributeError): return None
 
@@ -104,7 +104,8 @@ def view(n, repo, fields, call, default_repo=None):
         full = {"number": pr.get("number"), "url": pr.get("html_url", ""), "title": pr.get("title", ""), "body": pr.get("body") or "",
                 "state": "MERGED" if pr.get("merged") or pr.get("merged_at") else (pr.get("state") or "open").upper(),
                 "isDraft": bool(pr.get("draft")), "headRefOid": sha, "headRefName": (pr.get("head") or {}).get("ref", ""),
-                "baseRefName": (pr.get("base") or {}).get("ref", ""), "mergeable": "UNKNOWN" if mg is None else ("MERGEABLE" if mg else "CONFLICTING"),
+                "baseRefName": (pr.get("base") or {}).get("ref", ""), "baseRefOid": (pr.get("base") or {}).get("sha", ""),
+                "mergeable": "UNKNOWN" if mg is None else ("MERGEABLE" if mg else "CONFLICTING"),
                 "createdAt": pr.get("created_at"), "updatedAt": pr.get("updated_at"), "mergedAt": pr.get("merged_at"), "closedAt": pr.get("closed_at"),
                 "author": {"login": (pr.get("user") or {}).get("login", "")}, "labels": [{"name": l.get("name", "")} for l in pr.get("labels") or []],
                 "isCrossRepository": cross(pr)}

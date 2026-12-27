@@ -60,7 +60,102 @@ def reusing(s):
     try: yield
     finally: _ctx.s = prev
 
-def read(gh, fields, limit=100, now=None, repo="", reuse_s=None) -> list[PullRequest] | None:
+SCAN_DETAILS = ("body", "comments", "commits", "files")
+SCAN_SIGN = ("headRefOid", "baseRefName", "baseRefOid", "updatedAt")
+_scan_details = {}
+_scan_small = {"until": 0.0}
+
+
+@contextlib.contextmanager
+def scanning():
+    """Reuse only versioned PR details during a watchdog scan."""
+    prev = getattr(_ctx, "scan", False)
+    _ctx.scan = True
+    try:
+        yield
+    finally:
+        _ctx.scan = prev
+
+
+def is_scanning():
+    return getattr(_ctx, "scan", False)
+
+
+def _scan(gh, fields, limit, now, repo):
+    """The list, merge state and checks are live. A point read fills only missing fields."""
+    details = [f for f in SCAN_DETAILS if f in fields]
+    extra = ["number", *(f for f in SCAN_SIGN if f not in fields)]
+    light = [f for f in fields if f not in details]
+    ask = list(dict.fromkeys(light + extra))
+    checks = "statusCheckRollup" in ask
+    prs, big = (None, True) if checks and now < _scan_small["until"] else _list(gh, ask, limit, repo)
+    if big and checks:
+        if now >= _scan_small["until"]:
+            _scan_small["until"] = now + SMALL_FOR_S
+        prs, _ = _list(gh, [f for f in ask if f != "statusCheckRollup"], limit, repo)
+    if prs is None:
+        return None
+
+    from ghcache import COMMENTS_KEEP
+
+    todo = []
+    for p in prs:
+        key = (repo, p["number"])
+        sig = tuple(p.get(f) for f in SCAN_SIGN)
+        old_sig, at, saved = _scan_details.get(key, ((), 0, {}))
+        # Edited comments do not always move updatedAt. Use the same age bound as #5777.
+        if sig != old_sig or not 0 <= now - at < COMMENTS_KEEP:
+            saved = {}
+        missing = [f for f in details if f not in saved and f not in p]
+        p.update({f: saved[f] for f in details if f in saved})
+        if checks and "statusCheckRollup" not in p:
+            missing.append("statusCheckRollup")
+        if missing:
+            todo.append((p, key, sig, at if saved else now, missing, saved))
+
+    def fill(item):
+        p, key, sig, at, missing, saved = item
+        added_details = any(f in details for f in missing)
+        ask = list(dict.fromkeys([*missing, *SCAN_SIGN])) if added_details and all(sig) else missing
+        rc, out = gh("pr", "view", str(p["number"]), *(["--repo", repo] if repo else []), "--json", ",".join(ask))
+        try:
+            more = json.loads(out) if rc == 0 else None
+        except (ValueError, TypeError):
+            return False
+        if not isinstance(more, dict) or not all(f in more for f in missing):
+            return False
+        if added_details and all(sig) and tuple(more.get(f) for f in SCAN_SIGN) != sig:
+            return False  # the PR moved between the list and the detail read
+        p.update({f: more[f] for f in missing})
+        added = {f: more[f] for f in missing if f in details}
+        if added and all(sig):
+            _scan_details[key] = (sig, at, {**saved, **added})
+        return True
+
+    if not _fill(todo, fill):
+        return None
+    if len(_scan_details) > 300:
+        _scan_details.clear()
+    return [{f: p[f] for f in fields if f in p} for p in prs]
+
+
+def _fill(todo, fill):
+    """Use the existing per-list worker pool, stopping new reads after a failure."""
+    failed = threading.Event()
+
+    def work(item):
+        if not failed.is_set() and not fill(item):
+            failed.set()
+
+    if len(todo) > 1:
+        with ThreadPoolExecutor(min(WORKERS, len(todo)), thread_name_prefix="pr-read", initializer=_context()) as pool:
+            list(pool.map(work, todo))
+    elif todo:
+        work(todo[0])
+    return not failed.is_set()
+
+
+def read(gh, fields, limit=100, now=None, repo="", reuse_s=None, *, scan=None) -> list[PullRequest] | None:
     """-> list of PR dicts with every asked field, or None (unreadable). repo = exactly one `--repo` for the list and the per-PR views.
     #3949: reuse_s > 0 (the watchdog only, never the merge path): a PR whose SIGN fields (updatedAt, head, merge state) are unchanged keeps its heavy fields read at most reuse_s seconds ago,
     so a loop makes ONE list call plus a view only for the PRs that changed (it was one `gh pr view` per open PR, one after the other, every loop)."""
@@ -68,6 +163,10 @@ def read(gh, fields, limit=100, now=None, repo="", reuse_s=None) -> list[PullReq
     own_clock = now is None
     now = time.time() if now is None else now
     fields = [f for f in (fields.split(",") if isinstance(fields, str) else fields) if f]
+    if scan is None:
+        scan = is_scanning()
+    if scan:
+        return _scan(gh, fields, limit, now, repo)
     heavy = [f for f in fields if f in HEAVY]
     light = [f for f in fields if f not in HEAVY]
     if not heavy: return _list(gh, fields, limit, repo)[0]                # nothing that can be too large
@@ -113,19 +212,15 @@ def _fill_heavy(gh, prs, heavy, reuse_s, now, repo, own_clock=False):
     spent[repo] = spent.get(repo, 0) + len(part)
     todo += [item for _, item, _ in part]
     for _, (p, _, _), old in stale: p.update({f: old.data[f] for f in heavy})      # the part is read again below and overwrites this
-    failed = threading.Event()
     def fill(item):
-        if failed.is_set(): return
         p, k, sig = item
         rc, out = gh("pr", "view", str(p["number"]), *(["--repo", repo] if repo else []), "--json", ",".join(HEAVY if reuse_s > 0 else heavy))      # #5068: with the reuse ALL heavy fields are read once, so the next reader finds the ones it needs
         try: more = json.loads(out) if rc == 0 else None
         except (ValueError, TypeError): more = None
-        if not isinstance(more, dict): failed.set(); return          # a PR that cannot be read: the whole read is unreadable, not "no heavy data"
+        if not isinstance(more, dict): return False          # a PR that cannot be read: the whole read is unreadable, not "no heavy data"
         p.update({f: v for f, v in more.items() if f in heavy})
         if reuse_s > 0 and sig[0] and sig[1]: _heavy[k] = Entry(*sig, time.time() if own_clock else now, {f: more[f] for f in HEAVY if f in more})
-    if len(todo) > 1:
-        with ThreadPoolExecutor(min(WORKERS, len(todo)), thread_name_prefix="pr-read", initializer=_context()) as pool: list(pool.map(fill, todo))
-    elif todo: fill(todo[0])
-    if failed.is_set(): return None
+        return True
+    if not _fill(todo, fill): return None
     if len(_heavy) > 300: _heavy.clear()
     return prs

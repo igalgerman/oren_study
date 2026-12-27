@@ -8,7 +8,7 @@ from issue_rest import _opts, _repo, _labels
 import pr_rest
 FIELDS = pr_rest.LIGHT | pr_rest.HEAVY      # what a view can answer (#2274 builds every one of them from REST)
 LIST_ONLY = {"autoMergeRequest"}
-LIST_FIELDS = (FIELDS - {"comments", "commits", "files", "statusCheckRollup", "mergeable", "baseRefName"}) | LIST_ONLY      # one REST read per PR: a list keeps those on the old path
+LIST_FIELDS = (FIELDS - {"comments", "commits", "files", "statusCheckRollup", "mergeable", "baseRefName", "baseRefOid"}) | LIST_ONLY      # one REST read per PR: a list keeps those on the old path
 PAGES = 10
 
 def _state(p): return "MERGED" if p.get("merged_at") else str(p.get("state", "")).upper()
