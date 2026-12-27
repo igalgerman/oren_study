@@ -312,6 +312,7 @@ function findTask(pc){return (wrap,done)=>{const u=pc.toUpperCase(),c=side(pc),[
   const hb=boardHelp(wrap,{clue:()=>`${c==='w'?'הַכֵּלִים הַלְּבָנִים לְמַטָּה.':'הַכֵּלִים הַשְּׁחֹרִים לְמַעְלָה.'} ${LOOKS[u]}`,
     answer:()=>{end();return `הִנֵּה ${def} ${COL[c][1][fem]}, בַּמִּשְׁבֶּצֶת הַיְּרֻקָּה. ${LOOKS[u]}`;},wrong:()=>{if(!lock)miss(b.findIndex(x=>x!==pc));}});
   return {solve:()=>el.querySelector(`[data-s="${b.indexOf(pc)}"]`).click()};};}
+const ROW_CLUE='שׁוּרָה: מִשְּׁמֹאל לַמֶּלֶךְ וּמִיָּמִין לוֹ, עַד הַקָּצֶה.', COL_CLUE='עַמּוּד: יָשָׁר מֵעַל הַמֶּלֶךְ וּמִתַּחְתָּיו, עַד הַקָּצֶה.';
 /* #1742 the board itself: a row goes side to side, a column up and down (tap every square of the king's row / column) */
 function lineTask(col){return (wrap,done)=>{const b=empty();const s=at(1+Math.floor(Math.random()*6),1+Math.floor(Math.random()*6));b[s]='K';
   const tgt=new Set([...Array(8).keys()].map(j=>col?at(s&7,j):at(j,s>>3)).filter(x=>x!==s));
@@ -322,7 +323,7 @@ function lineTask(col){return (wrap,done)=>{const b=empty();const s=at(1+Math.fl
   const el=boardEl(t=>{if(lock||t===s||got.has(t))return;if(tgt.has(t)){got.add(t);sfx.pop(2);paint(el,b,{sel:s,good:got});
     if(got.size===tgt.size){lock=true;msg.textContent=col?'מְצֻיָּן! זֶה עַמּוּד!':'מְצֻיָּן! זוֹ שׁוּרָה!';sfx.ok(errs);done(Math.max(errs>3?2:errs>1?1:0,helped(hb)),el);}return;}miss(t);});
   paint(el,b,{sel:s});wrap.appendChild(el);
-  const hb=boardHelp(wrap,{clue:()=>col?'עַמּוּד: יָשָׁר מֵעַל הַמֶּלֶךְ וּמִתַּחְתָּיו, עַד הַקָּצֶה.':'שׁוּרָה: מִשְּׁמֹאל לַמֶּלֶךְ וּמִיָּמִין לוֹ, עַד הַקָּצֶה.',
+  const hb=boardHelp(wrap,{clue:()=>col?COL_CLUE:ROW_CLUE,
     answer:()=>{end();return col?'הִנֵּה כָּל הַמִּשְׁבָּצוֹת בָּעַמּוּד שֶׁל הַמֶּלֶךְ.':'הִנֵּה כָּל הַמִּשְׁבָּצוֹת בַּשּׁוּרָה שֶׁל הַמֶּלֶךְ.';},wrong:()=>{if(!lock)miss([...Array(64).keys()].find(x=>x!==s&&!tgt.has(x)));}});
   return {el,col,sq:s,target:tgt,lit:[...tgt],get got(){return got;},solve:()=>[...tgt].forEach(t=>{if(!lock&&!got.has(t))el.querySelector(`[data-s="${t}"]`).click();})};};}
 /* light or dark: the colour of the king's square (a1 is dark) */
@@ -936,7 +937,7 @@ function lead(id){const l=id==='chess-rmate'?leadsTo(ST()):null;return l&&!fin0(
 function daySteps(){const out=[];const a=dayStep();if(a)out.push(a);if(DAILY.avail()&&!dailyDone())out.push('chess-daily');return out;}
 /* the parent day view: the level vs the friend, the games vs the friend on day d [games, wins], the chapters done (with a sticker) */
 function parentInfo(d){const cz=ST(),g=(cz.gd||{})[d]||[0,0];const st=stickers();return {lvl:Math.max(1,Math.min(BOT_MAX,cz.gl|0||1)),max:BOT_MAX,games:g[0],wins:g[1],played:stars('chess-play')>0||!!cz.gd,chapters:st.filter(x=>x.got).length,total:st.length};}
-Object.assign(window.CHESS,{GAME_MAX_PLY,PRAC_MAX_PLY,DUO_MAX_PLY,START_TXT,speakList:()=>[START_TXT],tryNote,easedOn,FAIL_MAX,CMP_TXT,RPL_TXT,teachOf,PRACTICE,PRACTICE_TXT,practiceCh,SAFE,SAFE_TXT,SAFE_TRACE,RESCUE_TXT,STICK,stickers,ISL,dailyItems,dailyPick,dailyDone,daySteps,parentInfo,TIP,LVL_UP,LVL_DOWN,DUO_HI,LOCKED,runMap,TACT,ENDG,DEAD_MSG,STALE_MSG,QSTEP,RSTEP,STALETRAP,endTask,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
+Object.assign(window.CHESS,{GAME_MAX_PLY,PRAC_MAX_PLY,DUO_MAX_PLY,START_TXT,boardHelpVoiceList:bt=>[bt.clue+': '+LOOK_BOARD,bt.offer+': '+LOOK_BOARD,bt.idea+': '+ROW_CLUE,bt.idea+': '+COL_CLUE],speakList:()=>[START_TXT],tryNote,easedOn,FAIL_MAX,CMP_TXT,RPL_TXT,teachOf,PRACTICE,PRACTICE_TXT,practiceCh,SAFE,SAFE_TXT,SAFE_TRACE,RESCUE_TXT,STICK,stickers,ISL,dailyItems,dailyPick,dailyDone,daySteps,parentInfo,TIP,LVL_UP,LVL_DOWN,DUO_HI,LOCKED,runMap,TACT,ENDG,DEAD_MSG,STALE_MSG,QSTEP,RSTEP,STALETRAP,endTask,tdemo,tactTask,register,skills,SKILLS,ST,piece,NM,ORDER,botMove,progress,dayStep,COACH,COACHED,NOW,hintLine,SHOW,MINI,miniWords,bestLine,
   unlockAll:()=>{const cz=ST();cz.mv=6;cz.mate=1;['chess-board','chess-moves','chess-mini','chess-capture','chess-check','chess-mate','chess-open',...TACT.map(t=>t.id),...ENDG.map(t=>t.id)].forEach(id=>{if(stars(id)<2)T.record(id,2);});},
   solve:()=>CUR&&CUR.solve&&CUR.solve()});
 Object.defineProperty(window.CHESS,'SAFE_N',{get:()=>safeN});
