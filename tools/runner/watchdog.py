@@ -564,7 +564,10 @@ def note_all_refused(issues, now=None):
         if R.FileLock("pass").held_by_other(): return
         gv = _gov_file()
         held = gv.get("stop") or R.night_zero_held(gv, now) or R.pace_brake_held(gv, now) or R.budget_zero.held(gv, now)
-        import dot_snapshot; dot_snapshot.note_refused(R.RUNS, {} if held else __import__("reason").refused_all(R.PICK_WHY, R.PICK_REFUSED), R.ready_count(issues), R.PICK_WHY[0] if R.PICK_WHY else "", now)
+        import dot_snapshot, runner_fill
+        refusals = {} if held else __import__("reason").refused_all(R.PICK_WHY, R.PICK_REFUSED)
+        if refusals: runner_fill.save_pass_holds([], {}, refusals, now=now)
+        dot_snapshot.note_refused(R.RUNS, refusals, R.ready_count(issues), R.PICK_WHY[0] if R.PICK_WHY else "", now)
     except Exception as e: log(f"all-refused note failed: {e!r}")
 
 PASS_LOCK_GRACE_S = 60      # #5527: a run-pass window just started has not taken pass.lock yet

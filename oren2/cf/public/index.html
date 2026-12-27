@@ -1405,7 +1405,7 @@ function mergeIn(o){if(!o||typeof o!=='object')return;{const oR=+o.rst||0,sR=+sa
   if(window.DAYLOG&&(o.alog||o.now)){save.alog=save.alog||{};window.DAYLOG.merge(save,o);}/* the heartbeat (save.now) comes even without a day log (#352) */
   for(const [k,v] of Object.entries(o.time||{})){save.time=save.time||{};save.time[k]=Math.max(save.time[k]|0,v|0);}
   for(const [k,v] of Object.entries(o.st||{})){save.st=save.st||{};const c=save.st[k]||{a:0,o:0};save.st[k]={a:Math.max(c.a|0,v.a|0),o:Math.max(c.o|0,v.o|0)};}
-  {const clean=setJ()===lastSetJ,mine=(save.set||{}).pc,mineRc=(save.set||{}).rcpt,mineShow=(save.set||{}).show;
+  {const clean=setJ()===lastSetJ,mine=(save.set||{}).pc,mineRc=(save.set||{}).rcpt,mineShow=(save.set||{}).show,mineLq=lqOf(save);
   if(o.set&&(+o.setT||0)>(+save.setT||0)){save.set=o.set;save.setT=o.setT;lastSetJ=setJ();}
   /* #614: the parent's commands (set.pc) are a list, not one setting: both copies are joined by id. With the whole set newer-wins, a later
      save from another copy (a second tab or phone, or the kid's device answering a message) dropped a skip that copy had not seen yet */
@@ -1414,7 +1414,9 @@ function mergeIn(o){if(!o||typeof o!=='object')return;{const oR=+o.rst||0,sR=+sa
     const st=kidHere()&&paRcpt(save.set,today(),Date.now(),save.pcA,save.pcU,save.pcE,save.pcN),chg=JSON.stringify(save.set.rcpt||{})!==before;if(chg&&was)lastSetJ=setJ();if(st)try{cloudSave();}catch(e){}}
   const pc=pcJoin(mine,(o.set||{}).pc);if(save.set&&pc.length&&JSON.stringify(pc)!==JSON.stringify(save.set.pc||[])){const took=setJ()===lastSetJ;save.set.pc=pc;if(clean||took)lastSetJ=setJ();}
   /* #679: what he showed (set.show) is a list too: joined by id, so a parent edit to set never drops it (and the answer r stays) */
-  const sh=showJoin(mineShow,(o.set||{}).show);if(save.set&&sh.length&&JSON.stringify(sh)!==JSON.stringify(save.set.show||[])){const took=setJ()===lastSetJ;save.set.show=sh;if(clean||took)lastSetJ=setJ();}}
+  const sh=showJoin(mineShow,(o.set||{}).show);if(save.set&&sh.length&&JSON.stringify(sh)!==JSON.stringify(save.set.show||[])){const took=setJ()===lastSetJ;save.set.show=sh;if(clean||took)lastSetJ=setJ();}
+  /* #6153: the lock requests (set.lq.q) too: a newer save from a device that had not seen a request, its answer or its "done" mark (k) dropped it, and the same "lock" answer was applied again */
+  const lq=lqJoin(mineLq,lqOf(o));if(save.set&&lq.length&&JSON.stringify(lq)!==JSON.stringify(lqOf(save))){const took=setJ()===lastSetJ;save.set.lq={q:lq};if(clean||took)lastSetJ=setJ();}}
   for(const x of (o.iss||[])){if(!x||!x.d||!x.k)continue;save.iss=save.iss||[];const e=save.iss.find(y=>y.d===x.d&&y.k===x.k);if(e)e.n=Math.max(e.n|0,x.n|0);else save.iss.push(x);}if(save.iss)save.iss=save.iss.sort((a,b)=>a.d<b.d?-1:1).slice(-30);
   for(const k of ['prof','last'])if(o[k]&&!save[k])save[k]=o[k];
   for(const m of ['dom','rw','coach','cnt','tg','pcA','pcU','pcE','pcN','pk','pkx','hb'])for(const [k,v] of Object.entries(o[m]||{})){save[m]=save[m]||{};save[m][k]=Math.max(+save[m][k]||0,+v||0);}
@@ -1470,6 +1472,12 @@ function setJ(){const lim=(save.set||{}).lim;return JSON.stringify(save.set||{},
   if(v&&typeof v==='object'&&!Array.isArray(v)){if(!Object.keys(v).length)return undefined;if(this===(save.set||{})&&k==='lim'&&Object.keys(v).every(x=>(x==='daily'||x==='bed'||x==='today')&&(v[x]===0||v[x]==null)))return undefined;if(k==='grad'&&Object.keys(SET_GRAD0).every(x=>v[x]===SET_GRAD0[x])&&Object.keys(v).length===6)return undefined;}
   if(this===lim&&lim&&(k==='daily'||k==='bed')&&(v===0||v==null))return undefined;if(this===lim&&lim&&k==='today'&&v==null)return undefined;return v;});}
 function showJoin(a,b){const m=new Map();for(const c of [...(a||[]),...(b||[])])if(c&&c.i){const e=m.get(c.i);if(!e)m.set(c.i,c);else if(c.r&&!e.r)m.set(c.i,Object.assign({},e,{r:c.r}));}return [...m.values()].sort((x,y)=>(+x.t||0)-(+y.t||0)).slice(-5);}
+/* #6153 the lock requests of a save, and both copies joined by id: a field already set is never lost (a+at+by are one answer, k = the kid's device acted);
+   two different answers: the earlier one wins (same moment: the same one on every device). The newest 20, in one fixed order, so all copies end the same */
+const lqOf=x=>{const l=((x&&x.set)||{}).lq;return l&&Array.isArray(l.q)?l.q:[];};
+function lqJoin(a,b){const m=new Map();for(const c of [...a,...b])if(c&&c.i){const e=m.get(c.i);if(!e){m.set(c.i,c);continue;}const n=Object.assign({},e),ca=+c.at||0,ea=+e.at||0;
+    if(c.a&&(!e.a||ca<ea||(ca===ea&&String(c.a)<String(e.a)))){n.a=c.a;n.at=c.at;n.by=c.by;}if(c.k&&!e.k)n.k=c.k;m.set(c.i,n);}
+  return [...m.values()].sort((x,y)=>(+x.t||0)-(+y.t||0)||(x.i<y.i?-1:1)).slice(-20);}
 /*PA_RCPT*/
 /* #2619 device receipts for the parent's pause/resume (worker writes set.rcpt[id]={id,a,s:'sent',t}): the kid's device marks 'seen' when it takes the setting,
    then 'applied' ONLY when the effect is visible in its own save (pause: today's limit is today's; resume: no pause left to undo). Id, action, state and times only. */
@@ -1761,12 +1769,15 @@ const LOAD_T=Date.now();
 function famFresh(){if(kidSave)return;let f=null;try{f=localStorage.getItem('oren4-family');}catch(e){}if(f===FAMILY)return;save.t=0;if((+save.setT||0)<=LOAD_T)save.setT=0;if((+save.avT||0)<=LOAD_T)save.avT=0;save.ft={};for(const k of FT)ftBase[k]=JSON.stringify(save[k]===undefined?null:save[k]);}
 /* an older version gave each device family its own random id; that save is merged in once */
 function oldFamId(){if(FAMILY!=='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0')return null;/* #3133 a test profile never merges the real family id into the TEST save */let o=null;try{o=localStorage.getItem('oren4-family');}catch(e){}return o&&o!==FAMILY&&/^[a-f0-9]{32}$/.test(o)?o:null;}
+/* #6246 "no family save yet" is the server's own answer: 404 with a JSON body. A 404 page (the server is down: static files answer /api/*, #6242) is a
+   failed read, else a new device marks itself synced and later uploads its empty save over the family's */
+const famNone=async r=>r.status===404&&await r.json().then(j=>!!j&&typeof j==='object',()=>false);
 function famRef(id){const url='/api/save/'+id;return {
-  get:async()=>{let r;try{r=await famFetch(url,{cache:'no-store'});}catch(e){fsLog('pull','fail',0);throw e;}if(id===FAMILY)famSeen(r);else if(r.status===401)famNeed();if(r.status===404){fsLog('pull','nf',404);return {exists:false};}if(!r.ok){fsLog('pull','fail',r.status);throw Object.assign(new Error('http '+r.status),{st:r.status});}const sf=+r.headers.get('x-sync-fail')||0;let d;try{d=await r.json();}catch(e){fsLog('pull','fail',r.status);throw e;}fsLog('pull','ok',r.status);return {exists:true,data:()=>d,sf};},
+  get:async()=>{let r;try{r=await famFetch(url,{cache:'no-store'});}catch(e){fsLog('pull','fail',0);throw e;}if(id===FAMILY)famSeen(r);else if(r.status===401)famNeed();if(await famNone(r)){fsLog('pull','nf',404);return {exists:false};}if(!r.ok){fsLog('pull','fail',r.status);throw Object.assign(new Error('http '+r.status),{st:r.status});}const sf=+r.headers.get('x-sync-fail')||0;let d;try{d=await r.json();}catch(e){fsLog('pull','fail',r.status);throw e;}fsLog('pull','ok',r.status);return {exists:true,data:()=>d,sf};},
   set:async body=>{const GAP=window.__famGap!=null?window.__famGap:25000;if(Date.now()-FAM.last<GAP&&!FAM.force){cloud.dirty=true;clearTimeout(FAM.tm);FAM.tm=setTimeout(()=>{FAM.force=true;cloudFlush().finally(()=>{FAM.force=false;});},GAP-(Date.now()-FAM.last));return 'later';}
     /* #1613 never upload before a successful pull: a failed read (network, server error, unreadable answer) stops this upload (it is retried with the usual backoff);
        only a clean "no family copy yet" (404) uploads without a merge */
-    let upT=FAM.upT;try{const cur=await famFetch(url,{cache:'no-store'});famSeen(cur);if(!cur.ok)fsLog('pull',cur.status===404?'nf':'fail',cur.status,1);if(cur.ok){const cj=await cur.json();fsLog('pull','ok',cur.status,1);/* #1073 ok only once the answer reads: an unreadable one logs one fail row, not ok then fail */upT=+(cj&&cj.upT)||0;mergeIn(cj);famKeep();body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;}else if(cur.status!==404)throw Object.assign(new Error('http '+cur.status),{st:cur.status});}catch(e){if(!e||!e.st)fsLog('pull','fail',0,1);const x=new Error('pull: '+(e&&e.message||'network'));x.st=e&&e.st||0;x.why=syncWhy(e&&e.st||0);diagLog('GET /api/save (before upload)',e&&e.st||0,x.message);throw x;}
+    let upT=FAM.upT;try{const cur=await famFetch(url,{cache:'no-store'});famSeen(cur);const none=await famNone(cur);if(!cur.ok)fsLog('pull',none?'nf':'fail',cur.status,1);if(cur.ok){const cj=await cur.json();fsLog('pull','ok',cur.status,1);/* #1073 ok only once the answer reads: an unreadable one logs one fail row, not ok then fail */upT=+(cj&&cj.upT)||0;mergeIn(cj);famKeep();body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;}else if(!none)throw Object.assign(new Error('http '+cur.status),{st:cur.status});}catch(e){if(!e||!e.st)fsLog('pull','fail',0,1);const x=new Error('pull: '+(e&&e.message||'network'));x.st=e&&e.st||0;x.why=syncWhy(e&&e.st||0);diagLog('GET /api/save (before upload)',e&&e.st||0,x.message);throw x;}
     /* upT: when the kid's device last uploaded (the panel compares it with the newest failure); another device (the parent's phone) keeps
        the server's value, so its own saves never hide the "no update since" line (#612 review); keepalive only while the page hides (#612: the
        browser allows 64 KB of keepalive requests at once, shared with the event log, so an everyday save could fail at random) */
@@ -1778,7 +1789,7 @@ function famRef(id){const url='/api/save/'+id;return {
    the copy is older than the one this device just uploaded (FAM.upFt) was overwritten by the other upload, so it is uploaded again (the merge before it keeps the other
    device's newer fields). Compared with what was uploaded, not with memory: a change waiting for the 25 s gap is not a reason for an extra upload. */
 /* #3135 every successful PUT re-arms this timer (clearTimeout first), so a busy skip is safe: the last upload always gets its check and the loop converges */
-function famVerify(){clearTimeout(FAM.vt);FAM.vt=setTimeout(async()=>{if(!FAM.on||kidSave||cloud.busy)return;try{const r=await famFetch('/api/save/'+FAM.id,{cache:'no-store'});if(!r.ok)return;const j=await r.json();const c=+(j&&j.setT)||0,m=+save.setT||0;const u=FAM.upFt;if(c<m||(u&&j&&typeof j==='object'&&(FT.some(k=>(+u[k]||0)>ftOf(j,k))||Object.entries(save.rsp||{}).some(([k,v])=>+v>(+(j.rsp||{})[k]||0))/* #5928 a parent reset the other upload overwrote */))){FAM.rev=1;try{await famNow();}finally{FAM.rev=0;}}}catch(e){}},window.__famVerify!=null?window.__famVerify:5000);}
+function famVerify(){clearTimeout(FAM.vt);FAM.vt=setTimeout(async()=>{if(!FAM.on||kidSave||cloud.busy)return;try{const r=await famFetch('/api/save/'+FAM.id,{cache:'no-store'});if(!r.ok)return;const j=await r.json();const c=+(j&&j.setT)||0,m=+save.setT||0;const u=FAM.upFt;if(c<m||(u&&j&&typeof j==='object'&&(FT.some(k=>(+u[k]||0)>ftOf(j,k))||Object.entries(save.rsp||{}).some(([k,v])=>+v>(+(j.rsp||{})[k]||0))/* #5928 a parent reset the other upload overwrote */))||(j&&typeof j==='object'&&JSON.stringify(lqJoin(lqOf(j),lqOf(save)))!==JSON.stringify(lqOf(j)))/* #6153 a lock request, answer or "done" mark it overwrote */){FAM.rev=1;try{await famNow();}finally{FAM.rev=0;}}}catch(e){}},window.__famVerify!=null?window.__famVerify:5000);}
 /* sync diagnostics (#129): a short rolling log of save attempts on this device (time, endpoint, status, retry, error);
    when all retries fail it is sent once (with a snapshot of the visible screen) to /api/diag for the orchestrator */
 /* #1000 the parent's own words (set.words, #683) are private: wherever page or sentence text leaves the device for a log (the problem report, the voice stats, the
@@ -4160,6 +4171,9 @@ button.shake{animation:holdshake .5s}
 .lkq{position:fixed;left:50%;bottom:10px;transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:10px;padding:6px 14px;border-radius:30px;background:#fffaf0;border:3px solid #e0d3a8;box-shadow:0 2px 8px rgba(0,0,0,.15);animation:fadein .35s}
 .lkt{font-size:18px;font-weight:800}
 .lkb{min-width:48px;min-height:48px;border-radius:50%;border:2px solid #e0d3a8;background:#fff;font-size:28px;line-height:1;cursor:pointer;padding:0}
+/* #6206 on home: inside the 72px bottom padding of #sHome (no button is ever there, nothing moves when it goes); on a wide window in the empty bottom corner just above the ground, in view without scrolling */
+#sHome{position:relative}#sHome .lkq{position:absolute;bottom:3px;box-sizing:border-box;height:66px}
+@media (min-width:900px){#sHome .lkq{position:fixed;left:auto;right:16px;bottom:38px;transform:none}}
 
 /* ===== the block trio (#1558) ===== */
 .trio{position:fixed;inset:0;z-index:60;background:linear-gradient(#8ccbea,#cfeef7 60%,#7fcf6a 60%);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:0 10px 18px;overflow:hidden;direction:ltr}
@@ -5194,6 +5208,9 @@ svg.tl{width:60px;height:60px;display:block}
 .fr .frstep .bigbtn{min-width:56px;min-height:56px;font-size:30px;padding:0 14px}
 .fr .frnum{min-width:64px;text-align:center;font-size:40px;font-weight:900;background:#ffe27a;border-radius:12px;padding:0 10px;box-shadow:inset 0 0 0 2px #b8860b}
 .fr .frcheck{min-width:140px;min-height:48px}
+.fr-equivalence .frhead{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px 14px}
+.fr-equivalence .frref,.fr-equivalence .frmine{padding-block:4px}
+.fr-equivalence .frmine>.frcircle,.fr-equivalence .frref>.frcircle{width:min(36vw,104px)}
 @media (max-width:480px){.fr .frsay{font-size:18px}.fr .frsym{font-size:30px}}
 @media (prefers-reduced-motion:reduce){.fr .frpart{transition:none}}
 /* #3194 the fraction bridge: planks (pieces) fill a river gap of one whole */
@@ -8597,7 +8614,7 @@ T.addChoices&&T.addChoices(DOMS.map(d=>d.n).concat(['לְהַמְשִׁיךְ ל
 H.showTopic=showTopic;
 
 /* ---------- #1727 the game never locks by itself: it asks the parent (a phone notification: לנעול / לא לנעול / לנדנד); no answer = no lock ----------
-   set.lq.q = [{i, d (day), t, x (reason), a (0 | lock | no | nudge), at, by, k (1 = the kid's device acted)}]; synced like set.rem; only the kid's play device
+   set.lq.q = [{i, d (day), t, x (reason), a (0 | lock | no | nudge), at, by, k (1 = the kid's device acted)}]; both devices' lists are joined by id (core lqJoin, #6153); only the kid's play device
    asks and acts (O.kidDev, #617); the parent's phone only answers. At most 3 requests a day, one open at a time (2 h), a reason the parent refused is not asked again today. */
 const LQ_MAX=3,LQ_OLD=2*3600e3,NUDGE='אוּלַי נְנַסֶּה מַשֶּׁהוּ אַחֵר?',LQ_WHAT={lock:'לנעול',no:'לא לנעול',nudge:'לנדנד'};
 H.lq=()=>{const l=(T.S().set||{}).lq;return l&&Array.isArray(l.q)?l.q:[];};
@@ -9114,7 +9131,7 @@ O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.cla
   setTimeout(()=>{likeOff();const el=h('div','lkq',`<span class="lkt">${LIKE.q}</span>`);el.setAttribute('role','group');
     [['y','👍'],['n','👎']].forEach(([a,e])=>{const b=h('button','lkb',e);b.dataset.act='like-'+a;b.setAttribute('aria-label',a==='y'?'כֵּן':'לֹא');
       b.onclick=()=>{O.track&&O.track('like',{m:String(id),a});O.sfx.pop&&O.sfx.pop(a==='y'?3:1);if(likeEl===el)likeOff();};el.appendChild(b);});
-    document.body.appendChild(el);likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
+    const hm=document.getElementById('sHome');(hm&&!hm.hidden?hm:document.body).appendChild(el);/* #6206 on home it lives in the screen's own empty bottom strip (friend.css), never over a button */likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
 O.on('screen',likeOff);O.on('dlBegin',likeOff);/* the strip belongs to the screen it was drawn on */
 /* ---------- friend moments: after 'continue' on a scene's result card, before the story goes on (one at a time) ----------
    #428 every third scene (save.frb counts the scenes): ONE short arcade round as a break; the friend picks the game, one tap yes / skip.
@@ -12979,6 +12996,8 @@ const TEXT={
   wait:'תּוֹר הַמַּחְשֵׁב…',
   win:'נִצַּחְתָּ! כָּל הַכָּבוֹד!',
   end:'שִׂחַקְתָּ יָפֶה מְאֹד!'};
+const DEMO_NEXT='הַמְשֵׁךְ';
+T.addSay([...Object.values(TEXT),DEMO_NEXT]);
 /* ---------- tutorial positions (synthetic) ---------- */
 const POS={demo:{rows:['......','......','...b..','..w...','......','w.....'],jumper:3*N+2,landing:1*N+4,decoy:5*N},
   cap1:{rows:['.....b','......','......','..b...','...w..','....w.'],jumper:4*N+3,landing:2*N+1,decoy:5*N+4},
@@ -13030,7 +13049,7 @@ function run(back,screen){
   function finish(won,delay=0){if(over)return;over=true;ST().done=1;if(glog)glog(won?'win':'lose');sfx.build&&sfx.build();
     T.stay(bd,T.settleCard(GAME_ID,err,10,3,back,()=>run(back,'game'),won?TEXT.win:TEXT.end),delay+D(600));}
   if(id==='demo'){const P=POS.demo;p=fromRows(P.rows,'w');Object.assign(st,P);show();setText(TEXT.demo);
-    const btn=h('button','ckn','הַמְשֵׁךְ');btn.hidden=true;btn.onclick=()=>run(back,'cap1');wrap.appendChild(btn);
+    const btn=h('button','ckn',DEMO_NEXT);btn.hidden=true;btn.onclick=()=>run(back,'cap1');wrap.appendChild(btn);
     T.stay(bd,()=>{const m=moves(p)[0];p=make(p,m);show({last:[m.f,m.t]});sfx.ok&&sfx.ok(0);setText(TEXT.demo2);btn.hidden=false;},D(1800));}
   else if(guided){const P=POS[id];p=fromRows(P.rows,'w');Object.assign(st,P);show();setText(id==='cap1'?TEXT.cap1:TEXT.cap2);}
   else{p=fromRows(START_ROWS,'w');show();setText(TEXT.game);glog=gameLog('checkers',bd,()=>over,()=>kidMoves);}
@@ -13301,6 +13320,7 @@ const TEXT={
   draw:'תֵּיקוּ! הַלּוּחַ מָלֵא. שִׂחַקְתֶּם יָפֶה!',
   sunWins:'הַשֶּׁמֶשׁ נִצְּחָה! כָּל הַכָּבוֹד!',
   moonWins:'הַיָּרֵחַ נִצֵּחַ! כָּל הַכָּבוֹד!'};
+T.addSay(Object.values(TEXT));
 /* ---------- art (original): the sun has rays, the moon is a crescent; the board is a blue frame with round holes ---------- */
 const piece=t=>t==='s'
   ?`<svg class="fp s" viewBox="0 0 100 100" aria-hidden="true"><g stroke="#e08a00" stroke-width="7" stroke-linecap="round">${[0,45,90,135,180,225,270,315].map(a=>`<line x1="50" y1="12" x2="50" y2="20" transform="rotate(${a} 50 50)"/>`).join('')}</g><circle cx="50" cy="50" r="30" fill="#ffc83d" stroke="#e08a00" stroke-width="5"/><circle cx="41" cy="44" r="4" fill="#7a4a00"/><circle cx="59" cy="44" r="4" fill="#7a4a00"/><path d="M38 58 Q50 69 62 58" fill="none" stroke="#7a4a00" stroke-width="4" stroke-linecap="round"/></svg>`
@@ -16570,6 +16590,7 @@ window.ARR={says,gen,stages,arrayH,shareH,LEVELS};
    (no limit, only the first check is marked). Three fractions = one mission (a mission of the thinking tower). Skill 'a:fraction-forms', levels 1-5. No timer.
      FR.gen(l,rand)       three tasks {n,d,n2,d2,form} of level l (rand(min,max) injectable: synthetic tests); n2/d2 is what he colours
      FR.picture(form,n,d) the html of one picture; forms: 'circle' | 'bar' | 'line'
+     FR.EQ                the list of equivalence pairs [n,d,n2,d2]
      FR.says()            every kid sentence (registered with T.addSay for the voice pregen) */
 (()=>{'use strict';const O=window.OREN,T=window.TAL;if(!O||!T)return;const {h,$}=O;
 const ID='fraction-forms',SK='a:'+ID,N=3,SEP='⁣',LEVELS=5,FORMS=['circle','bar','line'];
@@ -16582,7 +16603,9 @@ const OK='יָפֶה! אוֹתָהּ כַּמּוּת, בְּשָׁלוֹשׁ צ
 const DONE='כָּל הַשְּׁבָרִים צְבוּעִים! אוֹתָהּ כַּמּוּת, בְּכָל צוּרָה.';
 const HC='סְפֹר כַּמָּה חֲלָקִים יֵשׁ בַּצּוּרָה, וּצְבַע כַּמָּה שֶׁאוֹמֵר הַמִּסְפָּר שֶׁלְּמַעְלָה.',HN='הַמִּסְפָּר שֶׁלְּמַטָּה אוֹמֵר כַּמָּה חֲלָקִים שָׁוִים יֵשׁ. הַמִּסְפָּר שֶׁלְּמַעְלָה אוֹמֵר כַּמָּה לִצְבֹּעַ.';
 const HCE='הַחֲלָקִים לְמַטָּה קְטַנִּים יוֹתֵר. צְבַע עַד שֶׁהַצֶּבַע יַגִּיעַ לְאוֹתוֹ מָקוֹם כְּמוֹ לְמַעְלָה.',HNE='בַּצּוּרָה שֶׁלְּמַטָּה יֵשׁ יוֹתֵר חֲלָקִים. הַמִּסְפָּר לִצְבֹּעַ לֹא כְּמוֹ לְמַעְלָה, אֲבָל הַכַּמּוּת אוֹתָהּ כַּמּוּת.';
-window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HN,HCE,HNE]);
+/* #6145 the same two lines when the picture below has fewer parts (two quarters as one half) */
+const HCF='הַחֲלָקִים לְמַטָּה גְּדוֹלִים יוֹתֵר. צְבַע עַד שֶׁהַצֶּבַע יַגִּיעַ לְאוֹתוֹ מָקוֹם כְּמוֹ לְמַעְלָה.',HNF='בַּצּוּרָה שֶׁלְּמַטָּה יֵשׁ פָּחוֹת חֲלָקִים. הַמִּסְפָּר לִצְבֹּעַ לֹא כְּמוֹ לְמַעְלָה, אֲבָל הַכַּמּוּת אוֹתָהּ כַּמּוּת.';
+window.HELP_TEXTS=(window.HELP_TEXTS||[]).concat([HC,HN,HCE,HNE,HCF,HNF]);
 /* the written fraction and its name: one half, two quarters ... (only the ones a child meets; the rest are read as numbers) */
 const NAME={'1/2':'חֲצִי','1/3':'שְׁלִישׁ','2/3':'שְׁנֵי שְׁלִישִׁים','1/4':'רֶבַע','2/4':'שְׁנֵי רְבָעִים','3/4':'שְׁלוֹשָׁה רְבָעִים'};
 const nameOf=(n,d)=>NAME[n+'/'+d]||'';
@@ -16615,7 +16638,7 @@ function line(n,d){const X=k=>(14+192*k/d).toFixed(1);let s=`<line class="frfill
   return `<svg class="frsvg frline" viewBox="0 0 220 60" aria-hidden="true">${s}</svg>`;}
 const picture=(form,n,d)=>form==='bar'?bar(n,d):form==='line'?line(n,d):circle(n,d);
 const symH=(n,d)=>`<span class="frsym ltr"><b>${n}</b><i></i><b>${d}</b></span>`;
-const says=()=>[INTRO,TITLE,BTN,OF,PARTS,SAME,ASK,LOOK,LOOKE,OK,DONE,HC,HN,HCE,HNE,...Object.values(NAMEF),...Object.values(NAME),...Array.from({length:10},(_,k)=>sayN(k))];
+const says=()=>[INTRO,TITLE,BTN,OF,PARTS,SAME,ASK,LOOK,LOOKE,OK,DONE,HC,HN,HCE,HNE,HCF,HNF,...Object.values(NAMEF),...Object.values(NAME),...Array.from({length:10},(_,k)=>sayN(k))];
 function run(back){const LN=window.LEARN;let lv=1;
   if(LN&&LN.start)try{LN.setMax(SK,LEVELS);lv=LN.start(SK,1)|0||1;}catch(e){lv=1;}
   let HB=null;const tasks=gen(lv);let i=0,err=0,gems=0,lock=false,missed=false,misses=0,t0=Date.now(),val=0,form=tasks[0].form;
@@ -16623,6 +16646,13 @@ function run(back){const LN=window.LEARN;let lv=1;
   const wrap=h('div','fr');s.appendChild(wrap);
   wrap.innerHTML=`<div class="frq"></div><div class="frref"></div><div class="frmine"></div><button class="bigbtn frsw"></button><div class="frsay"></div><div class="frstep"><button class="bigbtn frminus" aria-label="-">−</button><b class="frnum ltr">0</b><button class="bigbtn frplus" aria-label="+">+</button></div><button class="bigbtn frcheck">${BTN}</button>`;
   const q=c=>wrap.querySelector(c),qq=q('.frq'),ref=q('.frref'),mine=q('.frmine'),sw=q('.frsw'),say=q('.frsay'),num=q('.frnum'),chk=q('.frcheck');
+  if(lv>=4){
+    // Keep room below the two pictures for Check and the friend's help bubble.
+    wrap.classList.add('fr-equivalence');
+    const header=h('div','frhead');
+    wrap.prepend(header);
+    header.append(qq,sw);
+  }
   const cur=()=>tasks[i],eq=()=>cur().d!==cur().d2||cur().n!==cur().n2&&lv>=4;
   const paint=()=>{const c=cur();mine.innerHTML=picture(form,val,c.d2);ref.innerHTML=eq()?picture(form,c.n,c.d):'';ref.style.display=eq()?'':'none';
     sw.textContent=NAMEF[form];num.textContent=val;};
@@ -16634,7 +16664,8 @@ function run(back){const LN=window.LEARN;let lv=1;
     qq.innerHTML=symH(c.n,c.d)+`<span class="frname">${nm||c.n+' '+OF+' '+c.d+' '+PARTS}</span>`;
     setV(0);say.textContent=first?INTRO:eq()?SAME:ASK;T.hudT(TITLE,T.progressBar(i,N));hook();chk.disabled=false;helpBtn();
     O.sayNow=(first?INTRO+SEP:'')+(nm?nm:sayN(c.n)+SEP+OF+SEP+sayN(c.d)+SEP+PARTS)+SEP+(eq()?SAME:ASK);};
-  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>eq()?HCE:HC,narrow:()=>eq()?HNE:HN,answer:()=>{if(!lock){note(false);setV(cur().n2);}return `<b class="hq-a">${cur().n2}</b>`;}});}};
+  const fewer=()=>cur().d2<cur().d;
+  const helpBtn=()=>{if(window.HELP&&HELP.button){HB=HELP.button(wrap,{steps:3,clue:()=>eq()?fewer()?HCF:HCE:HC,narrow:()=>eq()?fewer()?HNF:HNE:HN,answer:()=>{if(!lock){note(false);setV(cur().n2);}return `<b class="hq-a">${cur().n2}</b>`;}});}};
   const finish=result=>{sayLine(DONE);
     T.stay(wrap,result,O.D(1500));};
   /* the same amount in all three pictures, side by side */
@@ -16696,7 +16727,7 @@ const actB={id:FID,name:FTITLE,icon:()=>'<span style="font-size:34px">🌉</span
 addAct('think',actB);
 T.addSay&&T.addSay(fsays());T.addChoices&&T.addChoices([FTITLE]);
 window.FB={says:fsays,gen:genB,units,WHOLE};
-window.FR={says,gen,picture,LEVELS,FORMS};
+window.FR={says,gen,picture,LEVELS,FORMS,EQ};
 })();
 
 /* ===== HELP LADDER — automatic help when the kid is stuck (no help button) =====
@@ -17362,7 +17393,6 @@ const G={T:{
  'think-ana':'לִמְצֹא אֶת הַקֶּשֶׁר בֵּין שְׁנֵי זוּגוֹת','think-ser':'אֵיךְ סִדְרַת מִסְפָּרִים מַמְשִׁיכָה','think-rel':'לִמְצֹא מָה הַקֶּשֶׁר בֵּין דְּבָרִים',
  'think-mat':'לִמְצֹא מָה חָסֵר בַּלּוּחַ','think-sen':'לִבְחֹר מִלָּה שֶׁמַּשְׁלִימָה מִשְׁפָּט','think-test':'לַחְשֹׁב לְאַט עַל שְׁאֵלוֹת קָשׁוֹת',
  'ln-math':'לִפְתֹּר תַּרְגִּילִים בְּרֹאשׁ','shop-coins':'לְשַׁלֵּם בְּמַטְבְּעוֹת בַּחֲנוּת שֶׁל הַנָּמָל','bridge-measure':'לִמְדֹּד רֶוַח וְלִבְנוֹת גֶּשֶׁר','pizza-share':'לְחַלֵּק פִּיצָה בְּשָׁוֶה בֵּין חֲבֵרִים','place-blocks':'לְחַבֵּר וּלְחַסֵּר עִם מוֹטוֹת וְקֻבִּיּוֹת','array-share':'לְסַדֵּר שׁוּרוֹת וּלְחַלֵּק בְּשָׁוֶה','fraction-bridge':'לִבְנוֹת גֶּשֶׁר מִשְּׁבָרִים','fraction-forms':'לִרְאוֹת שֶׁבֶר בְּשָׁלוֹשׁ צוּרוֹת','ln-paper':'לִפְתֹּר תַּרְגִּילִים עַל דַּף',
- 'games-hub':'לְבַחֵר מִשְׂחָק שֶׁל חֲשִׁיבָה וְלִשְׂחֹק בּוֹ',
  'chess-board':'עַל הַלּוּחַ וְהַכֵּלִים שֶׁל שַׁחְמָט','chess-moves':'אֵיךְ כָּל כְּלִי זָז','chess-capture':'מָתַי כְּלִי יָכוֹל לֶאֱכֹל כְּלִי אַחֵר',
  'chess-mini':'לָדַעַת אֵיךְ כְּלִי מַגִּיעַ הֲכִי מַהֵר','chess-open':'מָה עוֹשִׂים בִּתְחִלַּת מִשְׂחָק שַׁחְמָט','chess-check':'מָה זֶה שַׁח','chess-mate':'לָתֵת מַט בְּמַהֲלָךְ אֶחָד','chess-play':'לַחְשֹׁב לִפְנֵי כָּל מַהֲלָךְ',
  'chess-fork':'לִתְקֹף שְׁנֵי כֵּלִים בְּבַת אַחַת','chess-pin':'מָה זֶה כְּלִי תָּקוּעַ בְּשַׁחְמָט','chess-skewer':'מָה זֶה שִׁפּוּד בְּשַׁחְמָט','chess-disc':'לְגַלּוֹת הַתְקָפָה בְּמַהֲלָךְ אֶחָד','chess-guard':'לִשְׁמֹר עַל כְּלִי וְלִסְפֹּר מִי תּוֹקֵף','chess-trade':'כַּמָּה שָׁוֶה כָּל כְּלִי בְּשַׁחְמָט',

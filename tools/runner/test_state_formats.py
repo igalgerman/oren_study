@@ -179,6 +179,10 @@ def _placement():
 def _temp_overrides():
     L = m("localcfg"); assert L.temp_tick(NOW, RUNS / "no-config", RUNS, lambda t: None) == ["budget_zero"]      # #5858: a record before its end: read, nothing done
 
+def _pass_holds():
+    assert m("ready_hold")._pass_holds(m("runner"), now=NOW) == {"80": "pr_wait", "81": "same_file"}
+
+
 STATE_FILES = {
     # sorted-list: start (#5281: one entry per line, sorted; tools/runner/test_list_files.py)
     "act.json": lambda: m("health_act").load_act(RUNS),
@@ -315,6 +319,7 @@ STATE_FILES = {
     "owner_waits.json": lambda: m("owner_wait").update([{"key": "k", "repo": "o/i"}], [], "o/i", RUNS, NOW),        # #3954: the explicit waits (CLI)
     "pace.json": _pace,
     "parked-at.json": lambda: m("parked")._last_at({}, disk=True),
+    "pass_holds.json": _pass_holds,
     "pass_start.json": _last_pass,
     "pc.json": _pc,
     "pc_alarm.json": _pc_tick,
