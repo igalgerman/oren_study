@@ -305,7 +305,7 @@ class Look(Sys):
         if "exec" in argv: self.env.sees = {str(p.relative_to(cwd)): p.read_text(encoding="utf-8", errors="replace") for p in Path(cwd).rglob("*") if p.is_file()}; self.env.names = {p.name for p in Path(cwd).rglob("*")}
         return super().popen(argv, cwd)
 def judge(role, final, env=None, extra=(), ask="ASK-TEXT", **m):
-    mode(final=final, **m); env = env or Judge(); env.system = Look(env)
+    mode(say=final, **m); env = env or Judge(); env.system = Look(env)
     f = TMP / "ask.txt"; f.write_text(ask, encoding="utf-8")
     return J.main([role, "77", "--issue", "1", "--head", HEAD, "--model", "some-model", "--effort", "medium", "--ask", str(f), *extra], env=env, settings=settings()), env
 GOOD = "Both axes checked, nothing wrong.\nREAD: diff=ok issue=ok gate=ok\nTEST: T1\nVERDICT: PASS"
@@ -359,10 +359,9 @@ class Quota(Sys):      # the fake pkill -u: ends the one fake codex of this test
 Sys_, Sys = Sys, Quota; reading(12.0); t0 = time.time()
 rc, env = go(5, hang=True, pct=61.0)
 check(rc == 1 and env.said[-1].startswith("RESULT: LIMIT") and time.time() - t0 < 30 and not alive(int((WORK / "bin" / "pid").read_text())), f"the plan limit ends a run in the middle: {env.said[-1]}")
-reading(12.0); (WORK / "bin" / "pid").unlink(); t0 = time.time(); mode(final=GOOD, hang=True, pct=61.0); env = Judge(); env.system = Quota(); (TMP / "ask.txt").write_text("x")
+reading(12.0); (WORK / "bin" / "pid").unlink(); t0 = time.time(); mode(say=GOOD, hang=True, pct=61.0); env = Judge(); env.system = Quota(); (TMP / "ask.txt").write_text("x")
 rc = J.main(["review", "77", "--issue", "1", "--head", HEAD, "--model", "some-model", "--effort", "medium", "--ask", str(TMP / "ask.txt")], env=env, settings=settings())
 check(rc == 1 and env.said[-1].startswith("RESULT: LIMIT") and not env.posted and time.time() - t0 < 30, f"#6174: it ends a review too, and nothing is posted: {env.said[-1]}")
-os.umask(umask)
 Sys = Sys_
 
 # ---------------------------------------------------------------- one model call (#6180): the harness's `ask`, its child process run here with this machine

@@ -12,15 +12,25 @@ marks the session; from then on every PreToolUse call that writes (owner_order.h
 scripts, redirects ...) is blocked. The report comment and reads pass; #5134: over REST (`gh api`) only a new comment on the order's own issue,
 read from the task and kept with the mark. The mark lives in a temp folder per session id.
 #5345: the inspector's main session may not wait on slow work: filing (#5729: not `file.py issue|pr` while the write queue is drained) and sub-agents run in the background, any other foreground command for 15 s at most, and (#5398) LOOKUPS gh / owner_q.py look-ups per message to it."""
-import ast, json, os, re, shlex, subprocess, sys, tempfile
+import ast, functools, json, os, re, shlex, subprocess, sys, tempfile
 from pathlib import Path
 
 PROTECTED = ("main", "master")
 SPLIT = re.compile(r"\|\||&&|[;|&\n]")
 MERGE_API = re.compile(r"(/merge\b|auto_merge|mergePullRequest|enablePullRequestAutoMerge|merge_pull_request)", re.I)
 
+# ---------- #5888: separators inside closed quotes belong to the script, not to the shell ----------
+QUOTED = re.compile(r"""\\[^\r\n]|'[^']*'|"(?:\\.|[^"\\])*"|(\|\||&&|[;|&\n])""", re.S)
+
+def quoted_parts(cmd):
+    """`cmd` cut only at the separators outside closed quotes. Judged next to the plain cut, never in its place."""
+    out, i = [], 0
+    for m in QUOTED.finditer(cmd):
+        if m[1]: out.append(cmd[i:m.start()]); i = m.end()
+    return out + [cmd[i:]]
+
 def segments(cmd):
-    for part in SPLIT.split(cmd):
+    for part in dict.fromkeys(SPLIT.split(cmd) + quoted_parts(cmd)):
         part = part.strip().strip("()`{}")
         if not part: continue
         try: yield shlex.split(part, posix=True)
@@ -334,6 +344,11 @@ def known(t):
     b = base(t)
     return b in WRAPPERS or b in SHELLS or b in ("git", "gh", "eval", "curl", "wget", "export", "unset") or bool(INTERP.fullmatch(b))
 
+def runs_inline(args, text):
+    """Does an interpreter with these arguments take its script from the command itself?"""
+    return "<<" in text or any(re.fullmatch(r"-[a-zA-Z]*[ceEp]|--eval|-", t) for t in args)
+
+@functools.lru_cache(maxsize=32)          # #5888: one long command is read once, however many wrappers it holds
 def check_inline(text):
     """An inline script (python -c, node -e, a heredoc) that names a refused step."""
     for rx, why in INLINE_BAD:
@@ -350,6 +365,10 @@ def check_tok(tok, full, branch, depth):
     if exe in ("export", "unset", "declare", "typeset", "readonly") or exe in WRAPPERS:
         if any(OWN_SETTINGS.match(t) for t in tok[1:]): return "changing the guard's own settings"
     if exe in WRAPPERS:
+        k = next((j for j in range(1, len(tok)) if INTERP.fullmatch(base(tok[j]))), 0)          # #5888: the piece is cut at the first separator, so judge the whole text too
+        if k and runs_inline(tok[k + 1:], full):
+            r = check_inline(full)
+            if r: return r
         first = {base(t): j for j, t in reversed(list(enumerate(tok)))}
         for j in range(1, len(tok)):
             if known(tok[j]) and base(tok[j]) not in WRAPPERS or base(tok[j]) in MUTATORS | {"sed"} and first[base(tok[j])] == j:
@@ -368,7 +387,7 @@ def check_tok(tok, full, branch, depth):
             if re.fullmatch(r"-[A-Za-z]*c[A-Za-z]*|-command", t, re.I) and i + 1 < len(tok): return check(" ".join(tok[i + 1:]), branch, depth + 1)
         if len(tok) > 2: return check(" ".join(tok[2:]), branch, depth + 1)
     elif INTERP.fullmatch(exe):
-        if "<<" in full or any(re.fullmatch(r"-[a-zA-Z]*[ceEp]|--eval|-", t) for t in tok[1:]): return check_inline(full)
+        if runs_inline(tok[1:], full): return check_inline(full)
     elif exe in ("curl", "wget"):
         line = " ".join(tok)
         if MERGE_API.search(line) and re.search(r"api\.github\.com|graphql", line): return "merge via the API"
@@ -387,6 +406,9 @@ def check(cmd, branch=current_branch, depth=0):
             r = check_tok(tok, text, branch, depth)
             if r: return r
     return ""
+
+# ---------- #5623: a python test file written by `cat` is data too: only `git add/status` may follow it, so nothing in the same command runs it ----------
+TO_DOC = re.compile(TO_DOC.pattern + r"|[ \t]*>>?[ \t]*tools/(?:runner/)?test_\w+\.py[ \t]*")
 
 # ---------- #1860 lane A ----------
 MARKS = Path(os.environ.get("LANE_A_MARKS") or Path(tempfile.gettempdir()) / "claude-lane-a")
