@@ -65,6 +65,9 @@ BREAK = {"workers": lambda x: x["running"].append({"n": 9013, "own": True, "titl
 silent = [k for k, fn in BREAK.items() if not any(m.startswith(k + ":") for m in broken(fn))]
 assert not silent, f"screens whose wrong number the check does not see: {silent}"
 assert any("#9013 is shown as working, but its worker tab is gone" in m for m in broken(BREAK["workers"]))
+# #5260: the count against the lane line itself (working.json), not only against the rows it was made from: an owner's worker counted as a lane one keeps the sum right
+got = [m for m in broken(lambda x: (x["counts"].update(working=1, extra=1), tile(x, "workers").update(value="1 מתוך 1 ועוד 1"))) if m.startswith("workers:")]
+assert got == ["workers: 1 lane workers are counted, the lane line (working.json) and the cloud records give 0 of the listed rows"], got
 pv = RUNS.joinpath(*BC.PREVIEW); pv.parent.mkdir(parents=True); p = copy.deepcopy(b); tile(p, "health").update(value=1, unknown=False); tile(b, "health").update(value="תקין", unknown=False)
 pv.write_text(json.dumps(p), encoding="utf-8")
 assert [m for m in BC.mismatches(RUNS, b, NOW) if m.startswith("installed panel: tile health")]

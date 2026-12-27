@@ -299,8 +299,12 @@ gl = []
 def fgit(a):
     gl.append(a)
     if a[0] == "rev-parse": return "" if "zz" in a[-1] else "abc\n"
-    return f"{T0 - 40 * 60}\tgame b\n{T0 - 70 * 60}\tgame a\n"
-assert H.undeployed(fgit, "s2", ["g1/", "g2/"]) == [T0 - 40 * 60, T0 - 70 * 60] and gl[-1][-4:] == ["s2..main", "--", "g1/", "g2/"], gl
+    return f"\0commit:{T0 - 40 * 60}\0\noren2/core.html\0\0commit:{T0 - 70 * 60}\0\noren2/arcade.js\0"
+has_deploy_helper = (H.HERE.parent.parent / "oren2" / "ci" / "deploy_ci.py").is_file()  # game-tree-optional: CI also runs without the game tree
+assert H.undeployed(fgit, "s2", ["oren2/"]) == ([T0 - 40 * 60, T0 - 70 * 60] if has_deploy_helper else None), gl
+assert H.undeployed(lambda args: "abc" if args[0] == "rev-parse" else
+                    f"\0commit:{T0 - 61 * 60}\0\noren2/tests/a.test.js\0oren2/docs/manual.md\0",
+                    "s2", ["oren2/"]) == ([] if has_deploy_helper else None)
 assert H.undeployed(fgit, "zz", ["g1/"]) is None, "a sha not in the local history = unknown (grey), not 0"
 assert H._game_paths() and all(x.endswith("/") for x in H._game_paths()), "the game paths come from projects.toml"
 # G3 audio coverage from the voice-missing status line the deploy workflow already posts
@@ -613,10 +617,12 @@ def gh_(path):
     gh_calls.append(path)
     return json.dumps({"workflow_runs": [run()]})
 trk = {}
-cx = H.snapshot(T0, sd, trk, cache=cache_, gh=gh_, http=lambda u: 200, allow=lambda r: (True, ""), git=lambda a: "dep1\n" if a[0] == "rev-parse" else f"{T0 - 100}\tfix\n{T0 - 200}\tRevert x\n", conf={"health_site_url": "http://site/"})
+cx = H.snapshot(T0, sd, trk, cache=cache_, gh=gh_, http=lambda u: 200, allow=lambda r: (True, ""), git=lambda a: "dep1\n" if a[0] == "rev-parse" else
+    (f"\0commit:{T0 - 100}\0\noren2/core.html\0\0commit:{T0 - 200}\0\noren2/arcade.js\0"
+     if "--name-only" in a else f"{T0 - 100}\tfix\n{T0 - 200}\tRevert x\n"), conf={"health_site_url": "http://site/"})
 assert cx["ready"] == [9] and cx["beat_age"]["watchdog"] == 20 and cx["pass_age_min"] == 10 and cx["usage_alarms"]["active"] == ["UNDERUSE"], {k: cx.get(k) for k in ("ready", "beat_age", "_errors")}
 assert cx["audio_pct"] == 99.0 and cx["main_commits"] and len(cx["runs"]) == 1 and len(gh_calls) == 1 and "status" not in gh_calls[0], gh_calls
-assert cx["deploy_states"] == ["SUCCESS"] and cx["game_pending"] == [T0 - 100, T0 - 200], cx.get("_errors")
+assert cx["deploy_states"] == ["SUCCESS"] and cx["game_pending"] == ([T0 - 100, T0 - 200] if has_deploy_helper else None), cx.get("_errors")
 assert len(cx["probes"]) == 1 and cx["ready_seen"] == {9: T0}
 rows_, errs_ = H.collect(cx)
 assert {r["id"]: r["c"] for r in rows_}["I1"] == "g" and {r["id"]: r["c"] for r in rows_}["Q4"] == "y" and {r["id"]: r["c"] for r in rows_}["C5"] == "y"

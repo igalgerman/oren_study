@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / "herdr" / "factory-board"))
-import board as B, journal_events as JE, owner_task as OT, no_lane as NL
+import board as B, journal_events as JE, lane_count as LC, owner_task as OT, no_lane as NL
 
 EVERY_S = 600
 PREVIEW = ("panel-preview", "panel", "board.json")      # a panel version installed for the owner's review (PR 3984) reads its own file
@@ -36,6 +36,12 @@ def workers(b, src):
         busy = sum(not r.get("waits") for r in rows)      # #5272: a row that only waits uses no worker
         if n != busy: out.append(f"workers: the tile counts {n}, the work screen lists {busy} working rows")
         if v is not None and not str(v).lstrip("≈").startswith(f"{cn['working']} "): out.append(f"workers: the tile says {v!r}, the count is {cn['working']}")
+    ll = src["lane_line"]
+    if rows is not None and cn.get("working") is not None and ll:      # #5260: `extra` is made from the rows, so the sum above cannot catch a wrong split: the count against the lane line itself
+        labels = {i.get("number"): B._names(i) for i in src["gh"].get("open") or [] if isinstance(i, dict)}
+        lane = [r["n"] for r in rows if not r.get("waits") and not r.get("own") and not labels.get(r["n"], set()) & set(NL.NO_LANE)]
+        k = len(set(lane) & set(ll.get("labels") or []) | set(LC.cloud_nums(src["runs"], lane)))
+        if k != cn["working"]: out.append(f"workers: {cn['working']} lane workers are counted, the lane line (working.json) and the cloud records give {k} of the listed rows")
     own = {w.get("issue"): w for w in src["owner"].get("workers") or []}
     gone = {a.get("issue") for a in src["owner"].get("alarms") or [] if a.get("kind") == "stale"}
     gh = src["gh"]; open_n = {i.get("number") for i in gh.get("open") or []}
@@ -167,7 +173,8 @@ def sources(runs, b, now):
         import factory_journal as J
         samples = J.read(since=now - JOURNAL_S, runs=runs, event="sample")
     except Exception as e: samples, samples_error = [], f"{type(e).__name__}: {e}"
-    return {"now": now, "runs": runs, "same_tree": old("tree_state.json"), "gh": gh, "same_gh": isinstance(gh.get("ts"), (int, float)) and int(gh["ts"]) == b.get("gh_at") and bool(gh.get("open_complete")), "owner": _json(runs / "owner_task.json"),
+    mode, ll = B._lane_line(runs, b["at"])
+    return {"now": now, "runs": runs, "lane_line": ll if mode == "ok" and old("working.json") else None, "same_tree": old("tree_state.json"), "gh": gh, "same_gh": isinstance(gh.get("ts"), (int, float)) and int(gh["ts"]) == b.get("gh_at") and bool(gh.get("open_complete")), "owner": _json(runs / "owner_task.json"),
             "insp": _json(runs / "inspector_mod.json"), "same_insp": old("inspector_mod.json"), "journal": _json(runs / "journal_state.json"), "same_journal": old("journal_state.json"),
             "usage": _json(runs / "usage.json"), "same_usage": old("usage.json"), "samples": samples, "samples_error": samples_error, "preview": _json(runs.joinpath(*PREVIEW))}
 
