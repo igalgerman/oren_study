@@ -541,6 +541,7 @@ STAYS = {      # one file per line, sorted: the merge step keeps both sides' add
     "fable_guard_cache.json": CACHE,
     "factory-agy-setup.json": OWNER_SCRIPTS,
     "factory-codex-setup.json": OWNER_SCRIPTS,
+    "file-timing.jsonl": HISTORY,
     "filler_facts.json": CACHE,
     "firebase.json": OWNER_SCRIPTS,
     "freeze.json": MACHINE,
