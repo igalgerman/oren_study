@@ -55,7 +55,7 @@ Line numbers are from the stacked branch; they will drift, so each PR moves by f
 | 15 | `runner_slots.py` | `core_limit_now` .. `start_refused_text` (core slots, pass marks, where, start waits) | ~240 | slots |
 
 Done differently (#5713): the merge gate of rows 3, 4, 5 and 14 went into the existing `merge.py`, not into new `runner_*.py` modules, so the gate has one home.
-Still in runner.py: the local fallback for `ci_merge = false` (the `integrate()` closure in `process_locked`). `test_approver.py` fails when other gate code comes back.
+The local fallback for `ci_merge = false` moved too (`merge.merge_round`). `test_approver.py` fails when gate code comes back to runner.py.
 
 What stays in runner.py (~1,700 lines): imports and constants (~260), the patch-list I/O (~300), `process_locked` (534, the
 pipeline for one issue), `main`, `run_issue`, `one_pass`, `spawn_lanes`, `start_chosen`, `run_pass` (~420), and the re-export lines.

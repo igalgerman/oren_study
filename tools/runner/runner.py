@@ -4630,20 +4630,7 @@ def process_locked(issue, where="local"):
         if where == "remote": prep_worktree()        # #134: after the cloud review/fix rounds, so the worktree has the final pushed branch
 
         kind = {"ci": False}
-        def integrate():
-            if CFG.get("ci_merge", True):                    # #74: CI decides, no local full suite; #302: no PR -> rc 4, never the local integrate.sh
-                rc, out = ci_integrate(n, wt, log, over, reviewed["sha"], since=started)           # #166: takes the lock itself, only around `gh pr merge`
-                kind["ci"] = rc == 6; kind["rc"] = rc
-                try: import journal_events; journal_events.on_ci(RUNS, n, rc)      # #2895: the CI result of this round in the factory journal
-                except Exception: pass
-                return rc, out
-            with FileLock("integrate", wait=True, note=f"#{n} local merge"):          # fallback: local merge + full suite
-                rc, out = run([BASH, "tools/integrate.sh", run_branch(n, pr), BRANCH], cwd=ROOT,
-                              env={"REMOTE": REMOTE, "JOBS": "4", "RUNNER": "1"}, log=log, timeout=3600)
-                if rc:
-                    run(["git", "merge", "--abort"], cwd=INTEG, log=log)
-                kind["rc"] = rc
-                return rc, out
+        def integrate(): return merge_round(n, pr, wt, log, over, reviewed["sha"], started, kind)      # #5713: merge.py
         rounds = [0]
         def resolve(files):
             r0 = rounds[0]

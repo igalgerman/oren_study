@@ -38,7 +38,7 @@ __all__ = ['head_modified', '_marker_ranges', 'BUILT_FILES', 'head_moved', 'merg
            'CARD_STUCK', 'model_gate_wait', 'MODEL_GATE_REFUSAL', 'carry_main_moves', 'merge_ok_wait', '_merge_ok_wait', 'parse_verdict', '_on_head', 'head_verdict', 'merge_ok_hold',
            '_behind_by', 'BEHIND_BY', 'main_moved_while_held', '_mark_refused', 'held_main_only_rule', '_held_main_only', 'HELD_MAIN_ONLY', 'MAIN_RED', '_main_red_safe', 'red_releases',
            'held_follows', 'held_merge_ok', 'GateUnreadable', 'merge_rules_where_pc', 'MergeOkWaiting', 'GATE_CHECK', 'gate_checks', 'disable_auto', 'mech_update', 'HeldRed', 'held_red',
-           'ci_integrate', '_ci_integrate']
+           'merge_round', 'ci_integrate', '_ci_integrate']
 
 PR_FIELDS = "number,state,isDraft,mergeable,headRefOid,commits,comments,files,statusCheckRollup,autoMergeRequest"
 
@@ -470,13 +470,16 @@ def caps_only_patch(patch):
     return bool(add) and all(add.count(k) >= rem.count(k) for k in set(rem))   # a cap may be changed or added, never only removed
 
 def tier_r_files(files, patches=None):
-    """Pure (#1945): True when any file is a Tier R path, except a workflow file whose patch is caps-only AND every file of the PR is a workflow (patches = {path: patch})."""
+    """Pure (#1945): True when any file is a Tier R path, except a workflow file whose patch is caps-only AND every file of the PR is a workflow (patches = {path: patch}).
+    #5713: config.toml only when its patch may change an approval, trust, merge, cap or money setting (no patch = it may)."""
+    import approver
     patches = patches or {}
     paths = [(f.get("path", "") or "").replace("\\", "/") for f in files or []]
     only_wf = bool(paths) and all(p.startswith(".github/workflows/") and p.endswith((".yml", ".yaml")) for p in paths)   # a file outside the workflows: no exception
     for p in paths:
         if not tier_r_path(p): continue
         if only_wf and "secret" not in p.lower() and caps_only_patch(patches.get(p)): continue
+        if p == approver.CONFIG_FILE and not approver.config_sensitive(patches.get(p)): continue      # #5713
         return True
     return False
 
@@ -497,10 +500,11 @@ def effective_labels(d, issue_labels, log=None):
     return labels, ""
 
 def with_patches(pr, d, log=None):
-    """#1945: when every file of the PR is a workflow, read the file patches so a caps-only diff can be told apart. A failed read leaves
-    d without patches (-> still Tier R)."""
+    """#1945: when every file of the PR is a workflow, read the file patches so a caps-only diff can be told apart; #5713: also when config.toml is one of
+    them (config_sensitive). A failed read leaves d without patches (-> still Tier R)."""
+    import approver
     fs = d.get("files") or []
-    if fs and all(f.get("path", "").startswith(".github/workflows/") for f in fs):
+    if fs and all(f.get("path", "").startswith(".github/workflows/") for f in fs) or any(f.get("path") == approver.CONFIG_FILE for f in fs):
         try: d["patches"] = _R()._approver_files(pr, log)[1]
         except (ValueError, AttributeError, TypeError, KeyError): pass
     return d
@@ -827,7 +831,7 @@ def merge_ok_sweep(prs, post=None, issue_labels=None, first=None, limit=SWEEP_CA
     No live lane hold is needed: a head that moved (main merged in) gets its card here. Once per head: `post` (default merge_ok.ensure_item) de-dups.
     `prs` = `gh pr list --json number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files`. -> the PR numbers asked.
     #5300: `unread` (a list) gets the PRs where something could not be read (issue labels, or `post` answered None): no card is not 'none is due' there."""
-    import merge_ok
+    import approver, merge_ok
     default = post is None
     post = post or (lambda pr, sha, issues, title, verdict: "" if merge_ok.recorded(pr, sha) else    # #1816: a head already asked is not asked or reported again (ensure_item hands back the stored card)
                     merge_ok.ensure_item(pr, issues, sha, title, verdict, _R().cur_repo(), live=lambda: merge_ok.pr_live(pr), conflicting=lambda: merge_ok.pr_conflicting(pr), why=merge_ok.owner_only_why(pr, sha, issues)))
@@ -849,6 +853,9 @@ def merge_ok_sweep(prs, post=None, issue_labels=None, first=None, limit=SWEEP_CA
         issues = _R().pr_issues(p.get("body"))
         if not issues: continue
         if default and merge_ok.recorded(p["number"], info["sha"]): continue      # #3632: asked already (a local record): no live read at all
+        if any(f.get("path") == approver.CONFIG_FILE for f in p.get("files") or []):      # #5713: its patch says whether the PR is Tier R at all (read last: only a PR that is due a card)
+            labels = merge_ok.sweep_labels(p, _R().effective_labels(_R().with_patches(p["number"], dict(p)), issue_labels or _R().ISSUE_LABELS)[0], issues)
+            if not merge_ok.owner_labels(labels): continue
         cand.append((p, labels, info, issues))
     if default and limit is not None and len(cand) > limit:     # #3632: the live reads per PR (files, approver state, card) are limited per pass; the longest unvisited go first
         ow = lambda iss: "owner-worker" in ((issue_labels or _R().ISSUE_LABELS)(iss[0]) or [])      # #4865: an owner-task PR has no lane that asks its card: it goes first
@@ -1381,6 +1388,22 @@ def held_red(pr, log=None):
         rc, out = _R().gh("pr", "view", str(pr), "--json", "statusCheckRollup", log=log)
         return merge_rules.red_checks(gate_checks(json.loads(out).get("statusCheckRollup"), _R().cur_repo())) if rc == 0 and (out or "").strip() else []
     except (ValueError, TypeError, AttributeError): return []
+
+def merge_round(n, pr, wt, log, over, sha, started, kind):
+    """One merge try of a run (process_locked's integrate()) -> (rc, out). `kind` gets rc and ci (True = red CI) for the resolver."""
+    if _R().CFG.get("ci_merge", True):                    # #74: CI decides, no local full suite; #302: no PR -> rc 4, never the local integrate.sh
+        rc, out = _R().ci_integrate(n, wt, log, over, sha, since=started)           # #166: takes the lock itself, only around `gh pr merge`
+        kind["ci"] = rc == 6; kind["rc"] = rc
+        try: import journal_events; journal_events.on_ci(_R().RUNS, n, rc)      # #2895: the CI result of this round in the factory journal
+        except Exception: pass
+        return rc, out
+    with _R().FileLock("integrate", wait=True, note=f"#{n} local merge"):          # fallback: local merge + full suite
+        rc, out = _R().run([_R().BASH, "tools/integrate.sh", _R().run_branch(n, pr), _R().BRANCH], cwd=_R().ROOT,
+                           env={"REMOTE": _R().REMOTE, "JOBS": "4", "RUNNER": "1"}, log=log, timeout=3600)
+        if rc:
+            _R().run(["git", "merge", "--abort"], cwd=_R().INTEG, log=log)
+        kind["rc"] = rc
+        return rc, out
 
 def ci_integrate(n, wt, log, over=None, sha="", since=None):
     """CI-based integrate (#74): update the lane with main, push, wait for the PR checks, `gh pr merge --squash`. -> (rc, out) like integrate.sh:
