@@ -125,6 +125,7 @@ busy = [x for x in ws["running"] if not x["waits"]]
 assert [x["n"] for x in busy] == [7, 8], "the cut of the list never drops a working row for a waiting one"
 assert len(busy) == ws["counts"]["running"] + wr["counts"]["extra"], (ws["counts"], busy)
 assert {p: x["working"] for p, x in ws["by_project"].items()} == {p: sum(x["project"] == p for x in busy) for p in ("alpha", "beta")}, ws["by_project"]
+assert {p: x["idle"] for p, x in ws["by_project"].items()} == {"alpha": CN.MAX_RUNNING, "beta": 0} and sum(x["waits"] for x in ws["running"]) < CN.MAX_RUNNING, "#5260 the waiting rows are counted before the list is cut"
 assert len(ws["running"]) == CN.MAX_RUNNING and all(x["waits"] for x in ws["running"][2:]), ws["running"]
 
 # a source that is old is 'unknown since <time>' in the payload too, never a number

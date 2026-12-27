@@ -100,7 +100,7 @@ DUE_MAX_S = 30        # #4209: per-pass cap on the time spent in due() PR reads
 
 def fix_due_lookup(lookup, now=_time.time, has_pr=None, max_calls=DUE_MAX_CALLS, max_s=DUE_MAX_S):
     """#3492: -> due(n) for ready_issues / select: True when issue n's open PR is red or conflicting (`lookup(n)` -> pr_resume_info or None). Asked only for an issue that
-    waits for an open blocker (ready_issues), at most once per DUE_TTL_S; a failed read = False (the old rule: it keeps waiting).
+    waits for an open blocker (ready_issues) or for a running task on the same file (pick_clashes), at most once per DUE_TTL_S; a failed read = False (the old rule: it keeps waiting).
     #4209: has_pr(n) (the already-read open-PR list) False = no lookup at all; one pass (one due() built per pass) makes at most max_calls reads and spends at most max_s
     seconds on them, past the cap the answer is False."""
     st = {"calls": 0, "t0": None}

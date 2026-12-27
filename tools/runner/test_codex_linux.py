@@ -158,6 +158,16 @@ for sysm, m, word in ((Sys(who="someoneelse\nx\n"), {}, "runs as the Codex user"
                       (Sys(), {"sandbox_broken": True}, "sandbox writes in its folder"), (Sys(), {"sandbox_off": True}, "sandbox closes the rest")):
     rc, said, log = cli("check", sysm, **m)
     check(rc == 1 and said == ["FAIL"] and word in log, f"check fails and names it ({word}): {said} {log}")
+# #6182 what the router asks before every start (harness.start): the hard stops only; a lost login is no hard stop, the run itself refuses that
+def stops(sysm=None, **m): mode(**m); return L.hard_stops(sysm or Sys(), settings())
+check(stops() == [] and stops(login=1) == [], f"a good setup holds, also without a login: {stops()} {stops(login=1)}")
+for sysm, m, word in ((Sys(closed=0), {}, "closed 1"), (Sys(who=f"{USER}\n{USER} sudo\n"), {}, "runs as the Codex user"), (None, {"sandbox_off": True}, "sandbox closes the rest")):
+    check(stops(sysm, **m) == [word], f"it names what does not hold ({word})")
+refused(lambda: L.hard_stops(Sys(), TMP / "none.json"), "missing", "no settings, nothing proven"); settings()
+held = L.here().lock(L.scrub.HOME / L.LOCK)
+try: L.hard_stops(Sys(), settings()); check(False, "checked while another run holds the lock")
+except L.B.Busy as e: check("another Codex run is going" in str(e), f"its other run is going: busy, not unsafe: {e}")
+finally: L.here().unlock(held)
 # #5997 Codex's tools need the host program next to it, readable and runnable by the Codex user
 for spoil in (lambda: MODE_HOST.unlink(), lambda: MODE_HOST.mkdir()):
     spoil(); rc, said, log = cli("check"); check(rc == 1 and said == ["FAIL"] and [l.split(":")[0] for l in log.splitlines()[1:]] == ["code mode host"], f"check fails for the host only, and names it: {said} {log}")

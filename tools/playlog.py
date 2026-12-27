@@ -112,7 +112,7 @@ def starter(by=None):
 
 
 def http_get(key, who="playlog", by=None):
-    ua = f"game-{who}/{'pc' if key else 'cloud'}/{starter(by)}"   # #5391 the server counts raw log reads per caller: which script, with a local key (pc) or not (cloud)
+    ua = f"game-{who}/{'pc' if key and key != os.environ.get('LOG_READ_KEY', '').strip() else 'cloud'}/{starter(by)}"   # (#5260) a key from the environment is a cloud session's (#715). #5391 the server counts raw log reads per caller: which script, with a key saved on the machine (pc) or not (cloud)
     def get(q):
         testguard.play_read()   # #5974
         req = urllib.request.Request(SITE + "/api/log/raw?" + urllib.parse.urlencode(q),
