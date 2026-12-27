@@ -21,6 +21,16 @@ const isSave = o => !!o && typeof o === 'object' && o.v === 4;
 // A call that Cloudflare did not really answer (no answer, slow, 429, 5xx, or the bare 404 page of a used-up limit) throws Down; then nobody asks again for a minute.
 class Down extends Error {}
 let downUntil = 0, day = { d: '', n: 0 }, lastDown = '';
+// The family devices switch (#6257): this server is a device of its own. It names itself in its own calls, and keeps the family connection (the cookie) it saw
+// Cloudflare give: to `setup.py pair`, or to a connected device that passed through. It goes only on the server's own calls, never on a device's request.
+const KEY_FILE = path.join(DATA, 'save', 'fam.key');
+let famKey = null, mineDue = false;
+const key = () => famKey === null ? (famKey = (() => { try { return fs.readFileSync(KEY_FILE, 'utf8'); } catch (e) { return ''; } })()) : famKey;
+const mine = () => ({ 'x-game-dev': 'server', ...(key() ? { cookie: key() } : {}) });
+function learn(sent, r) {
+  if (key() && sent === key() && (r.status === 401 || r.headers.get('x-fam-dev') === '0')) { famKey = ''; fs.rmSync(KEY_FILE, { force: true }); }      // no longer a connection
+  const got = !key() && r.headers.getSetCookie().map(c => /^__Host-fam=[^;]+/.exec(c)).find(Boolean); if (got) { write(KEY_FILE, famKey = got[0]); mineDue = true; }
+}
 const down = why => { if (Date.now() >= downUntil) say('Cloudflare is out:', why); lastDown = why; downUntil = Date.now() + MS.rest; return new Down(why); };
 async function up(method, url, o = {}) {
   if (Date.now() < downUntil) throw new Down(lastDown);
@@ -29,6 +39,7 @@ async function up(method, url, o = {}) {
   let r, b;
   try { r = await fetch(UP + url, { method, headers: o.headers, body: o.body, redirect: 'manual', signal: AbortSignal.timeout(o.ms || MS.call) }); b = Buffer.from(await r.arrayBuffer()); }
   catch (e) { throw down(e.name === 'TimeoutError' ? 'slow' : 'no answer'); }
+  learn(o.headers && o.headers.cookie, r);
   const json = /json/.test(r.headers.get('content-type') || '');
   if (r.status === 429 && !json) throw down('429');
   if (r.status >= 500) { if (json && !o.save) return { s: r.status, h: r.headers, b }; throw down(String(r.status)); }      // one failing route with its own answer is not an outage
@@ -36,7 +47,7 @@ async function up(method, url, o = {}) {
   return { s: r.status, h: r.headers, b };
 }
 function headers(q, own) {      // what goes on to Cloudflare; its same-origin check gets its own address, only for a request that came from our page
-  const h = {}; for (const k of ['content-type', 'cookie', 'accept', 'accept-language']) if (q.headers[k]) h[k] = q.headers[k];
+  const h = {}; for (const k of ['content-type', 'cookie', 'accept', 'accept-language', 'x-game-dev']) if (q.headers[k]) h[k] = q.headers[k];
   h['user-agent'] = String(q.headers['user-agent'] || 'game-front').slice(0, 300); if (own) h.origin = UP; return h;
 }
 
@@ -115,7 +126,7 @@ function theirs(t) { keep(t); S.base = print(t); S.wait = 0; S.sent = []; state(
 let chain = Promise.resolve(); const alone = f => { const p = chain.then(f); chain = p.catch(() => {}); return p; };      // one save step at a time
 const cookieOf = q => { const m = /__Host-fam=([^;]+)/.exec(q.headers.cookie || ''); return m ? sha(m[1]) : ''; };
 function seen(q, x) {      // is the family lock (connected devices only) on, and which devices passed it
-  const c = cookieOf(q), e = x.s === 401 ? 1 : S.enf; if (c && x.s === 200 && x.h.get('x-fam-dev') === '1' && !S.ok[c]) { S.ok[c] = 1; state(); } if (e !== S.enf) { S.enf = e; state(); }
+  const c = cookieOf(q), e = x.s === 401 ? 1 : x.s === 200 && x.h.get('x-fam-dev') !== '1' ? 0 : S.enf; if (c && x.s === 200 && x.h.get('x-fam-dev') === '1' && !S.ok[c]) { S.ok[c] = 1; state(); } if (e !== S.enf) { S.enf = e; state(); }
 }
 const mayUse = q => !S.enf || !!S.ok[cookieOf(q)];
 /* what was stored here while Cloudflare was out goes up, unless its copy changed meanwhile: then that copy wins here, ours stays in the history, and the device
@@ -174,7 +185,7 @@ async function drain() {
   if (draining) return; draining = true;
   try { for (const f of queued()) { const o = parse(read(at('log', f), 'utf8')), n = fs.statSync(at('log', f)).size;
     if (o) { o.dup = 1;      // events that did arrive before the cut are skipped by the worker
-      const x = await up('POST', '/api/log', { headers: { 'content-type': 'application/json', origin: UP }, body: JSON.stringify(o) });
+      const x = await up('POST', '/api/log', { headers: { 'content-type': 'application/json', origin: UP, ...mine() }, body: JSON.stringify(o) });
       if (x.s >= 400 && x.s !== 400 && x.s !== 413) return; if (x.s >= 400) say('a log batch was refused:', x.s); }
     fs.unlinkSync(at('log', f)); qBytes -= n; } qBytes = queued().length ? qBytes : 0; }
   catch (e) { if (!(e instanceof Down)) say('log queue:', e.message); } finally { draining = false; }
@@ -212,7 +223,8 @@ async function tick() {
   try {
     const fill = async l => { for (const p of l) if (!fs.existsSync(siteFile(p))) await look(p).catch(e => { if (Date.now() < downUntil) throw e; }); };
     await fill(Object.keys(TYPES)); await fill([...(read(siteFile('/sw.js'), 'utf8') || '').matchAll(/'((?:music|back)-[a-z]+|right|wrong|tap|confirm|star|win)'/g)].map(x => `/sfx/${x[1]}.mp3`));
-    await alone(async () => { if (S.wait) await settle({}); else if (!now || Date.now() - lastCopy > MS.copy) { const x = await up('GET', '/api/save/' + FAM, { save: 1 }); const t = x.b.toString();
+    await alone(async () => { if (S.wait) await settle(mine()); else if (mineDue || !now || Date.now() - lastCopy > MS.copy) { const h = mine(), x = await up('GET', '/api/save/' + FAM, { headers: h, save: 1 }); const t = x.b.toString(); mineDue = false;
+      if (x.s === 401 && !S.enf) { S.enf = 1; state(); } else if (x.s === 200 && !h.cookie && S.enf) { S.enf = 0; state(); }
       if (x.s === 200 && isSave(parse(t))) theirs(t); else lastCopy = Date.now(); } });
     if (qBytes) await drain();
   } catch (e) { if (!(e instanceof Down)) say('tick:', e.message); }

@@ -6,13 +6,14 @@
   python3 setup.py login      only for a public address: downloads the tunnel program (fixed version and checksum), starts it, and prints the link the owner opens: first to sign the server in to his own free Tailscale account, then (run it again) to allow a public address
   python3 setup.py verify     compares page and save here with Cloudflare, line by line OK or STOP (changes nothing)
   python3 setup.py open       verify, then the public address; checks it from outside and prints it. Any STOP leaves the game on Cloudflare only
+  python3 setup.py pair       only before the family devices switch is turned on: connects this server like a family device (asks for the family code, keeps only the connection it gets)
   python3 setup.py close      THE WAY BACK: closes the public address. What was saved here still goes up to Cloudflare; the old address never stopped working
   python3 setup.py remove     close, then removes both services and the programs; the folder with the copies of the saves stays
 
 The front (front.js) and the tunnel each run in a sandbox (bubblewrap) that shows them the system's own programs and one folder of their own: not the home folder of this
 user, not its keys, not its processes. Without a working sandbox nothing is installed. The saves stay in Cloudflare's database, with a full copy here (data/save).
 Exit code 0 = fine, 1 = STOP (the last line says why), 3 = waits for the owner's link."""
-import hashlib, json, os, re, shutil, subprocess, sys, tarfile, time, urllib.error, urllib.request
+import getpass, hashlib, json, os, re, shutil, subprocess, sys, tarfile, time, urllib.error, urllib.request
 from pathlib import Path
 
 VERSION, SHA = "1.106.6", "c5913f5e0ffe507759df6bdc318c6668b808dd798dd48ccdb085403c3b702eb7"
@@ -27,7 +28,7 @@ SOCK = BASE / "ts" / "ts.sock"
 
 class Stop(Exception): pass
 def run(argv, timeout=60, check=True):
-    try: p = subprocess.run([str(a) for a in argv], capture_output=True, text=True, timeout=timeout); rc, out = p.returncode, p.stdout + p.stderr
+    try: p = subprocess.run([str(a) for a in argv], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)); rc, out = p.returncode, p.stdout + p.stderr
     except FileNotFoundError: rc, out = 127, "not found: " + str(argv[0])
     except subprocess.TimeoutExpired as e: rc, out = 124, "".join(x.decode() if isinstance(x, bytes) else x or "" for x in (e.stdout, e.stderr))
     if check and rc: raise Stop(f"{Path(str(argv[0])).name} {' '.join(map(str, argv[1:4]))}: {out.strip()[-300:] or rc}")
@@ -152,6 +153,19 @@ def allowed(st):
     ok("signed in as " + st["Self"]["DNSName"].rstrip("."))
     if not is_open(): funnel(); ts("funnel", "reset"); ok("public addresses are allowed in the account (closed again until: open)")
 
+# ---------------------------------------------------------------- connect this server as a family device (#6257)
+def pair():
+    if not health(): raise Stop("the game does not answer on this server (install first)")
+    code = getpass.getpass("Family code: ") if sys.stdin.isatty() else sys.stdin.readline()
+    here = f"http://localhost:{PORT}"
+    r = urllib.request.Request(here + "/api/pair", data=json.dumps({"code": code.strip(), "label": "server"}).encode(), headers={"content-type": "application/json", "origin": here, "user-agent": "game-front-setup"}, method="POST")
+    try:
+        with urllib.request.urlopen(r, timeout=30) as f: s = f.status
+    except urllib.error.HTTPError as e: s = e.code
+    except OSError: s = 0
+    if s != 200: raise Stop({403: "the family code is wrong", 429: "too many wrong codes: try again in an hour"}.get(s, f"not connected (answer {s}): Cloudflare does not answer now, or connecting is not set up yet"))
+    ok("this server is connected; it copies the save with its connection within two minutes")
+
 # ---------------------------------------------------------------- verify, open, close
 def verify():
     h = health()
@@ -211,7 +225,7 @@ def remove():
     ctl("daemon-reload", check=False); shutil.rmtree(BASE / "app", ignore_errors=True); ok(f"removed; the copies of the saves stay in {BASE / 'data/save'}")
 
 if __name__ == "__main__":
-    todo = {"check": check, "install": install, "login": login, "verify": verify, "open": open_, "close": close, "remove": remove}
+    todo = {"check": check, "install": install, "login": login, "verify": verify, "pair": pair, "open": open_, "close": close, "remove": remove}
     if len(sys.argv) != 2 or sys.argv[1] not in todo: sys.exit(__doc__)
     try: todo[sys.argv[1]]()
     except Stop as e: print("STOP  " + str(e)); sys.exit(1)

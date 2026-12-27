@@ -188,6 +188,34 @@ function fakeD1() {
     { const e = fresh6(), r = await put({ v: 4, gems: 1 }, {}, FAM, broken(q => /^INSERT INTO (fam)?save/.test(q), e)), j = await J6(r); ok('#6120 a refused upload still answers 503 with the reason', r.status === 503 && j.error === 'store' && j.why === REFUSED, r.status); }
     Date.now = realNow; }
 
+  // ---------- #6257 which devices are in use: the switch waits until each one is connected and has uploaded ----------
+  { const e = fresh6(), rows = () => Object.fromEntries(e.DB.db.prepare('SELECT dev,kind,ok FROM famuse').all().map(r => [r.dev, r.ok + ':' + r.kind]));
+    const G = (dev, h = {}) => f('/api/save/' + FAM, { headers: Object.assign({ 'user-agent': 'UA-tab' }, dev ? { 'x-game-dev': dev } : {}, h) }, e), U = (o, dev, h = {}) => put(o, Object.assign({ 'user-agent': 'UA-tab' }, dev ? { 'x-game-dev': dev } : {}, h), FAM, e);
+    ok('#6257 the migration starts the watch', +(e.DB.db.prepare("SELECT v FROM meta WHERE k='fam_use_at'").get() || {}).v > 0);
+    await U({ v: 4, gems: 1 }, 'kidtab01.tablet'); await G('mumphone.phone'); await G('server'); await G('');
+    ok('#6257 a device that is not connected is noted on a read and on an upload; a bare read with no device id is not (a tool, not the game)', JSON.stringify(rows()) === JSON.stringify({ 'kidtab01': '0:tablet', 'mumphone': '0:phone', server: '0:' }), JSON.stringify(rows()));
+    await G('<script>.tablet'); ok('#6257 a device id of another shape is not stored', Object.keys(rows()).length === 3, JSON.stringify(rows()));
+    const p2 = await f('/api/pair', { method: 'POST', headers: { origin: SITE, 'cf-connecting-ip': '7.7.7.7' }, body: JSON.stringify({ code: CODE, label: 'טאבלט' }) }, e), K = { cookie: ck(p2) };
+    await G('kidtab01.tablet', K);
+    ok('#6257 connected but nothing uploaded yet: still waiting (what it holds has not gone up)', rows().kidtab01 === '0:tablet', rows().kidtab01);
+    const held = await U({ v: 4, gems: 40 }, 'kidtab01.tablet', K);
+    ok('#6257 the held play goes up and the device is ready', held.status === 200 && rowOf(e, 'famsave').gems === 40 && rows().kidtab01 === '1:tablet', JSON.stringify(rows()));
+    await G('server', K); ok('#6257 the server copy only reads: a connected read makes it ready', rows().server === '1:', rows().server);
+    ok('#6257 an upload that is not stored does not make a device ready', (await put({ v: 4, gems: 1 }, Object.assign({ 'x-game-dev': 'mumphone.phone' }, K), FAM, broken(q => /^INSERT INTO (fam)?save/.test(q), e))).status === 503 && rows().mumphone === '0:phone');
+    await U({ v: 4, gems: 41 }, '', { origin: SITE }); const ua = Object.keys(rows()).find(k => k.startsWith('ua:'));
+    ok('#6257 a page from before this change (no device id) that uploads is noted by its browser', !!ua && rows()[ua] === '0:', JSON.stringify(rows()));
+    await U({ v: 4, gems: 42 }, 'kidtab01.tablet', K); ok('#6257 once that browser is connected the old note goes', !rows()[ua], JSON.stringify(rows()));
+    const bad = await f('/api/save/' + FAM, { headers: { 'x-game-dev': 'newdev01.phone' } }, broken(q => /famuse/.test(q), e));
+    ok('#6257 a refused note never fails the read', bad.status === 200, bad.status);
+    const before = e.DB.db.prepare('SELECT seen FROM famuse WHERE dev=?').get('mumphone').seen; await G('mumphone.phone');
+    ok('#6257 the note is written at most once an hour', e.DB.db.prepare('SELECT seen FROM famuse WHERE dev=?').get('mumphone').seen === before);
+    // held play and the undo
+    e.DB.db.prepare("INSERT INTO meta(k,v) VALUES('fam_enforce','1'),('fam_enforce_at','1')").run();
+    ok('#6257 switch on: a connected device that was offline uploads what it holds', (await U({ v: 4, gems: 50 }, 'kidtab01.tablet', K)).status === 200 && rowOf(e, 'famsave').gems === 50);
+    ok('#6257 switch on: the server copy still reads with its connection', (await G('server', K)).status === 200);
+    e.DB.db.prepare("UPDATE meta SET v='0' WHERE k='fam_enforce'").run();
+    ok('#6257 undo: every device reads and uploads again, the newest save stays', (await (await G('mumphone.phone')).json()).gems === 50 && (await U({ v: 4, gems: 51 }, 'mumphone.phone')).status === 200 && rowOf(e, 'famsave').gems === 51 && rowOf(e, 'saves').gems === 51); }
+
   // ---------- the page and the built files ----------
   const pg = await f('/pair'); const ph = await pg.text();
   ok('/pair page: parent form, not kept in caches', pg.status === 200 && /text\/html/.test(pg.headers.get('content-type')) && pg.headers.get('cache-control') === 'no-store' && /id="c"/.test(ph) && /\/api\/pair/.test(ph) && !ph.includes(CODE));

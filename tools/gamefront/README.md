@@ -17,6 +17,10 @@ Only when the owner wants the game itself on a public address of this server:
 3. After 02:05: `python3 setup.py verify`. Every line must be OK. Then `python3 setup.py open`. It compares again, opens the address, checks it from outside and prints `OPEN https://...`. It can take ten minutes the first time.
 4. Report the output of 3 as it is, with the `PLAY` line. The family gets the new address only after today's play on the old address has gone up: open the game once at the old address on the child's device, online, after 02:00, then `verify` again and look at `PLAY`.
 
+## The family devices switch (#6257)
+
+Before the switch is turned on, this server is connected like any family device: `python3 setup.py pair` (asks for the family code; only the connection is kept, in `data/save/fam.key`, readable by this user only). The server copy then goes on getting the save with the switch on. The switch script refuses while a running copy is not connected. Put the new `front.js` in place first (`python3 setup.py install`). With the switch on, `verify` and `open` stop (they read Cloudflare without a connection): run them before, or with the switch off.
+
 Any `STOP` line: change nothing by hand, report the line. The game stays on Cloudflare as before.
 
 Way back, one command: `python3 setup.py close`. Leave the services running so that anything saved here still goes up. `remove` deletes the programs and keeps the copies of the saves.

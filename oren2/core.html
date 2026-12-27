@@ -1580,7 +1580,7 @@ const myBeat=()=>{const dv=(save.now||{}).dv;return dv?dv===DEV:kidHere();};
 /* c is a command/reminder record; its c.to and c.by are informational only, kidDev decides by device (#1430) */
 function kidDev(c){if(kidSave)return false;if(!FAM.on)return true;const sp=document.getElementById('sPar');return myBeat()&&!(sp&&!sp.hidden);}
 /* #612: a save request never hangs (a stuck request kept cloud.busy and stopped every later save) */
-function famFetch(url,o){const c=typeof AbortController==='function'?new AbortController():null;const tm=c?setTimeout(()=>c.abort(),window.__famTimeout||20000):0;
+function famFetch(url,o){if(url.startsWith('/api/save/'))o=Object.assign({},o,{headers:Object.assign({'x-game-dev':DEV+'.'+evDevice().dev},o&&o.headers)});/* #6257 the site knows which devices are in use, before the family devices switch */const c=typeof AbortController==='function'?new AbortController():null;const tm=c?setTimeout(()=>c.abort(),window.__famTimeout||20000):0;
   return fetch(url,Object.assign({},o,c?{signal:c.signal}:{})).finally(()=>clearTimeout(tm));}
 /* #3133 test-only switch: a browser profile that holds 'oren4-testsave' (a 32-hex test id) syncs that TEST save instead of the family save, but only on localhost or a pr-<n> preview host.
    The family site ignores the flag (it is not read from the page address either), so the family save is never read or written by a test profile. */

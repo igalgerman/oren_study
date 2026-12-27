@@ -37,7 +37,7 @@ const tests = []; const t = (n, f) => tests.push([n, f]);
   const worker = (await import(pathToFileURL(file).href)).default, DB = d1(), env = { DB, SAVES: kv(), LOG_READ_KEY: 'k', GOOGLE_TTS_KEY: 'k' };
   for (const f of fs.readdirSync(path.join(ROOT, 'oren2/cf/migrations')).sort()) DB.raw.exec(fs.readFileSync(path.join(ROOT, 'oren2/cf/migrations', f), 'utf8'));
   globalThis.fetch = async u => { if (/text:synthesize/.test(String(u.url || u))) { ttsCalls++; return Response.json({ audioContent: MP3.toString('base64') }); } throw new Error('no call out: ' + u); };
-  const cf = await cloudflare(worker, env), cport = cf.address().port, direct = (m, p, b) => worker.fetch(new Request('http://127.0.0.1:' + cport + p, { method: m, body: b, headers: { origin: 'http://127.0.0.1:' + cport } }), env, { waitUntil() {} });
+  const cf = await cloudflare(worker, env), cport = cf.address().port, direct = (m, p, b, h = {}) => worker.fetch(new Request('http://127.0.0.1:' + cport + p, { method: m, body: b, headers: { origin: 'http://127.0.0.1:' + cport, ...h } }), env, { waitUntil() {} });
   const stored = async () => (await direct('GET', P)).json(), D = path.join(TMP, 'data'), S0 = sv(1); let F;
 
   t('started while Cloudflare is out: no page and no made-up empty save', async () => { mode = '404'; F = await front(cport, D);
@@ -76,6 +76,26 @@ const tests = []; const t = (n, f) => tests.push([n, f]);
   t('family lock on: an unknown device gets nothing, not in an outage either; a known one goes on', async () => { Object.assign(env, { FAMILY_SIGN: 's', FAMILY_CODE: '1234' }); const pr = await F.ask('POST', '/api/pair', { b: '{"code":"1234","label":"x"}' }); assert.equal(pr.s, 200); const cookie = pr.h['set-cookie'][0].split(';')[0]; DB.raw.exec("INSERT OR REPLACE INTO meta(k,v) VALUES('fam_enforce','1'),('fam_enforce_at','1')");
     assert.equal((await F.ask('GET', P)).s, 401); assert.equal((await F.ask('GET', P, { h: { cookie } })).s, 200); mode = '404'; await wait(300); assert.equal((await F.ask('GET', P)).s, 503); assert.equal((await F.ask('GET', P, { h: { cookie } })).s, 200);
     const s = (await F.ask('GET', P, { h: { cookie } })).j(); s.n = 900; s.setT = 9e12; assert.equal((await F.ask('PUT', P, { b: JSON.stringify(s) })).s, 503); assert.equal((await F.ask('PUT', P, { b: JSON.stringify(s), h: { cookie } })).s, 200); mode = 'ok'; await wait(500); assert.equal((await F.ask('GET', P, { h: { cookie } })).j().n, 900); assert.equal(JSON.parse(DB.raw.prepare('SELECT data FROM famsave').get().data).n, 900); });
+  // #6257 the family devices switch: the server copy is a device of its own and has to be connected like the others
+  const lock = on => DB.raw.exec(`INSERT OR REPLACE INTO meta(k,v) VALUES('fam_enforce','${on ? 1 : 0}'),('fam_enforce_at','1')`), note = () => (DB.raw.prepare("SELECT ok FROM famuse WHERE dev='server'").get() || {}).ok;
+  const here = d => JSON.parse(fs.readFileSync(path.join(d, 'save/now.json'), 'utf8')).n;
+  const setup = code => new Promise(ok => { const c = spawn('python3', [path.join(__dirname, 'setup.py'), 'pair'], { env: { ...process.env, GAME_PORT: String(F.port), GAME_BASE: path.join(TMP, 'game') } }); let out = ''; c.stdout.on('data', d => { out += d; }); c.stderr.on('data', d => { out += d; }); c.on('exit', rc => ok({ rc, out })); c.stdin.end(code + '\n'); });      // the command the owner runs on the server
+  const phone = async () => (await direct('POST', '/api/pair', '{"code":"1234","label":"phone"}')).headers.getSetCookie()[0].split(';')[0];
+  const change = async (ck, k) => { const o = await (await direct('GET', P, undefined, { cookie: ck })).json(); o.n = k; assert.equal((await direct('PUT', P, JSON.stringify(o), { cookie: ck, 'x-game-dev': 'mumsphone.phone' })).status, 200, 'the change on the old address'); };
+  t('#6257 lock on: the server copy keeps getting the save, with the connection it saw pass, also after a restart', async () => { await F.stop(); F = await front(cport, D, { T_COPY: '200' });
+    await change(await phone(), 901); await until(() => here(D) === 901, 'the copy'); assert.equal(fs.statSync(path.join(D, 'save/fam.key')).mode & 0o777, 0o600);
+    assert.equal((await F.ask('GET', P)).s, 401, 'a device that is not connected never gets the save on the connection of the server'); await F.stop(); });
+  const D2 = path.join(TMP, 'data2'); let cookie2;
+  t('#6257 a server copy that is not connected yet is noted, and one connect call on the server connects it', async () => { lock(false); DB.raw.exec('DELETE FROM famuse'); F = await front(cport, D2, { T_COPY: '200' });
+    await until(() => note() === 0, 'noted as not connected');
+    const bad = await setup('9999'); assert.equal(bad.rc, 1); assert.match(bad.out, /STOP .*code is wrong/); assert.equal(note(), 0);
+    const r = await setup('1234'); assert.equal(r.rc, 0, r.out); assert.match(r.out, /OK .*connected/); assert(!r.out.includes('1234'));
+    assert.equal(DB.raw.prepare("SELECT label FROM famdev WHERE label='server'").get().label, 'server');
+    await until(() => note() === 1, 'noted as connected'); lock(true); cookie2 = await phone(); await change(cookie2, 902); await until(() => here(D2) === 902, 'the copy with the lock on'); });
+  t('#6257 lock on: play log batches kept here during an outage go up with the connection of the server', async () => { lock(false); mode = '404'; await wait(300);
+    assert.equal((await F.ask('POST', '/api/log', { b: JSON.stringify({ fam: FAM, sid: 'sesslocked', ev: [{ i: 1, k: 'tap', t: Date.now() }] }) })).s, 200); lock(true); mode = 'ok';
+    await until(async () => !(await F.health()).log, 'the batch'); assert.equal(DB.raw.prepare("SELECT count(*) AS n FROM evlog WHERE sid='sesslocked'").get().n, 1); });
+  t('#6257 undo: the copy goes on, and an unknown device is served again, in an outage too', async () => { lock(false); await change('', 903); await until(() => here(D2) === 903, 'the copy'); assert.equal((await F.ask('GET', P)).s, 200); mode = '404'; await wait(300); assert.equal((await F.ask('GET', P)).s, 200); mode = 'ok'; await wait(300); });
   let bad = 0; for (const [name, f] of tests) try { await f(); console.log('ok  ', name); } catch (e) { bad++; console.log('FAIL', name, '\n    ', String(e.stack || e).split('\n').slice(0, 4).join('\n     ')); mode = 'ok'; await wait(300); }
   for (const c of kids) c.kill(); cf.closeAllConnections(); cf.close(); fs.rmSync(TMP, { recursive: true, force: true }); console.log(bad ? `${bad} of ${tests.length} FAILED` : `all ${tests.length} passed`); process.exit(bad ? 1 : 0);
 })();
