@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Bundle the website (index.html, manifest, icons) and the save API into one Pages _worker.js.
-Used for deploys where the asset-upload step is not available."""
-import base64,json,os,pathlib,sys
+"""Build the website for Cloudflare Pages: the worker (cf/dist/_worker.js: every /api route and /pair) and the upload folder cf/dist/site.
+#6242: the fixed files (STATIC: page, sw.js, manifest, icons, sounds) are static Pages assets, excluded from the worker in _routes.json, so they use none of its
+daily requests and the page stays up when the limit is reached. The folder holds exactly those files + 404.html, _headers, _routes.json and _worker.js."""
+import json,os,pathlib,shutil,sys
 d=pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0,str(d.parent))
 import kidname   # #791: the worker's own texts hold the kid-name tokens; filled like build_talents.py
@@ -9,11 +10,16 @@ try: FORMS,KIND=kidname.forms()
 except RuntimeError as e: sys.exit('worker build stopped: '+str(e))
 pub=d/'public'
 html=(pub/'index.html').read_text(encoding='utf-8')
-man=(pub/'manifest.webmanifest').read_text(encoding='utf-8')
-i192=base64.b64encode((pub/'icon-192.png').read_bytes()).decode()
-i512=base64.b64encode((pub/'icon-512.png').read_bytes()).decode()
-sw=(pub/'sw.js').read_text(encoding='utf-8')
-sfx={'/sfx/'+f.name:base64.b64encode(f.read_bytes()).decode() for f in sorted((pub/'sfx').glob('*.mp3'))}   # #5766 the feedback sounds, #5767 music and background
+# the fixed list: path -> its headers (as the worker sent them before #6242)
+SFX='right wrong tap confirm star win music-day music-deep music-boss back-birds back-crickets back-drip back-waves back-wind back-hum back-tick'.split()   # #5766 the feedback sounds, #5767 music and background
+DAY='public, max-age=86400'
+STATIC={'/':{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'},
+ '/sw.js':{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-cache'},
+ '/manifest.webmanifest':{'Content-Type':'application/manifest+json'},
+ **{f'/icon-{n}.png':{'Content-Type':'image/png','Cache-Control':DAY} for n in (192,512)},
+ **{f'/sfx/{f}.mp3':{'Content-Type':'audio/mpeg','Cache-Control':DAY} for f in SFX}}
+odd={f.stem for f in (pub/'sfx').glob('*.mp3')}^set(SFX)
+if odd: sys.exit('worker build stopped: public/sfx and the SFX list differ: '+', '.join(sorted(odd)))
 # offline mode on the website only: register the service worker (this copy of the page is never used in Claude or file://)
 REG="<script>if('serviceWorker' in navigator&&location.protocol==='https:')addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));</script>"
 k=html.rindex('</body>');html=html[:k]+REG+html[k:]
@@ -248,7 +254,7 @@ async function ghHealth(req,env,u){const week=u.searchParams.get('week');
  if(u.searchParams.get('fmt')==='json')return J(stale?Object.assign({},o,{stale:true}):o);
  return new Response(healthHtml(o,stale),{headers:Object.assign(evHd(u),{'content-security-policy':"default-src 'none'; style-src 'unsafe-inline'"})});}
 '''
-js='''const HTML=%s;const LISTEN=%s;%s%sconst MAN=%s;const SW=%s;const IC={'/icon-192.png':'%s','/icon-512.png':'%s'};const SFX=%s;
+js='''const LISTEN=%s;%s%s
 const JH={'content-type':'application/json','cache-control':'no-store'};
 /* Storage (#71): Cloudflare D1 (free ~100k row writes a day) instead of Workers KV (1k writes a day). Reads: D1 first, then the old KV
    data (copied to D1 on read); writes: D1 only. No D1 binding (tests, old deploys) = plain KV. Tables: saves(id,data,updated),
@@ -292,7 +298,7 @@ async function sfGet(env,id){if(!env.DB)return 0;try{await dbInit(env);const r=a
 async function sfPut(env,id,ev){const now=Date.now(),f=Math.max(0,...ev.filter(e=>e.k==='sync'&&e.kid===1).map(e=>+e.t||0));if(!f)return;
  const t=f-Math.max(0,Math.max(...ev.map(e=>+e.t||0))-now);
  try{const old=await sfGet(env,id);if(t>old||old>now)await dbPut(env,'sf:'+id,t);}catch(e){}}
-const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+
 /* /api/diag (#129): when all save retries fail, the game posts {fam,log,snap} (rolling sync log + DOM snapshot) for the orchestrator.
    D1 table diag (kept 30 days); no D1 or D1 refuses (e.g. its write limit) = KV key diag:<time>. GET (needs the DIAG_KEY secret) = newest 20 without snapshots, ?id= = one record; at most 200 records are kept. */
 async function diag(req,env,u){
@@ -761,7 +767,7 @@ async function vstats(req,env,u){const bad=()=>J({error:'bad request'},400);
  const ev=L.flatMap(x=>x.ev.map(e=>({d:x.d,...e}))).slice(0,60).map(e=>'<tr><td>'+e.d+'</td><td>'+esc(e.r)+'</td><td dir="rtl">'+esc(e.k)+'</td><td>'+esc(e.h)+'</td><td>'+(e.ms|0)+'</td></tr>').join('');
  return new Response('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Voice stats</title><style>body{font:15px system-ui,sans-serif;margin:16px;background:#fff;color:#222}table{border-collapse:collapse;margin:8px 0 20px}td,th{border:1px solid #ccc;padding:4px 8px;text-align:left}.sc{overflow-x:auto}</style></head><body><h1>Game voice: Google vs browser</h1><p>Per day: sentences spoken and how many by the Google game voice, Claude&#39;s voice and the browser (backup) voice, with the reasons for the browser voice.</p><div class="sc"><table><tr><th>Day</th><th>Browser share</th><th>Sentences</th><th>Google</th><th>Browser</th><th>Claude</th><th>Reasons</th></tr>'+(rows||'<tr><td colspan="7">No data yet</td></tr>')+'</table></div><h2>Latest browser-voice uses</h2><div class="sc"><table><tr><th>Day</th><th>Reason</th><th>Sentence</th><th>Host</th><th>Wait ms</th></tr>'+ev+'</table></div></body></html>',{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}});}
 /* Automatic pregen queue (no cron, no person): cf/tools/pregen.js POSTs the sentences the server does not have yet
-   (JSON array of texts, or {t,v,r}) to /api/tts/queue. Ordinary visits (the page, /api/save) then make a few in the
+   (JSON array of texts, or {t,v,r}) to /api/tts/queue. Ordinary save requests (/api/save; the page itself is a static file, #6242) then make a few in the
    background with ctx.waitUntil: at most QN new per batch, a batch at most every QGAP ms (Google: 20 a minute, shared
    with the game itself), at most QDAY new a day (KV free tier: 1000 writes a day, shared with family saves).
    All state is one KV key 'ttsq' = {q:[item...],at,day,n,f}; item = text (game voice) or [text,voice,rate].
@@ -831,10 +837,9 @@ async function oldConsole(req,env,u,ctx){const k=ocKind(u.pathname),base=ocBase(
 /*GHHOOK_PART*/
 export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathname;
  {const dg=await dotGate(req,u,env);if(dg)return dg;}/* #2091 the dot's read-only key: refused on everything but the read routes */
- if(ctx&&ctx.waitUntil&&(p==='/'||p==='/index.html'||p.startsWith('/api/save/')))ctx.waitUntil(qRun(env).catch(()=>{}));
+ if(ctx&&ctx.waitUntil&&p.startsWith('/api/save/'))ctx.waitUntil(qRun(env).catch(()=>{}));
  if(p==='/api/dot/act')return dotAct(req,env).catch(e=>J({error:'dot'},503));/* #2807 */
  if(p.startsWith('/api/drop/'))return dropReq(req,u,env).catch(e=>new Response('drop error',{status:503,headers:dropH}));/* #2240 */
- if(p==='/sw.js')return new Response(SW,{headers:{'content-type':'text/javascript; charset=utf-8','cache-control':'no-cache'}});
  if(p.startsWith('/api/tts'))return tts(req,env,u).then(r=>listenShut(req,u,r)).catch(e=>J({ok:false,why:String(e&&e.message||e).slice(0,200)},503));/* a failing KV write (daily limit) used to be Cloudflare error 1101 */
  if(p==='/api/log'&&req.method==='OPTIONS')return new Response(null,{status:204,headers:{'access-control-allow-origin':'*','access-control-allow-methods':'POST','access-control-allow-headers':'content-type','access-control-max-age':'86400'}});/* #1602 a copy of the game on another address (the Claude artifact, a local file) logs to the family site */
  /* #1650 guard: keep this route BEFORE any later catch-all; a catch-all must itself answer prod /api/log (POST and OPTIONS), or the game's event log is lost */
@@ -847,12 +852,8 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  if(p==='/api/savehist'||p==='/api/savehist/restore')return famHist(req,env,u).catch(e=>J({error:'hist',why:String(e&&e.message||e).slice(0,200)},503));/* #4474 */
  if(p==='/api/pair')return famPair(req,env,u).catch(()=>J({error:'pair'},503));/* #1614 */
  if(p==='/pair')return new Response(PAIR,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','referrer-policy':'no-referrer'}});
- if(p==='/manifest.webmanifest')return new Response(MAN,{headers:{'content-type':'application/manifest+json'}});
- if(Object.hasOwn(SFX,p))return new Response(b64(SFX[p]),{headers:{'content-type':'audio/mpeg','cache-control':'public, max-age=86400'}});/* #5766 */
- if(IC[p])return new Response(b64(IC[p]),{headers:{'content-type':'image/png','cache-control':'public, max-age=86400'}});
- if(p==='/'||p==='/index.html')return new Response(HTML,{headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-cache','x-content-type-options':'nosniff','referrer-policy':'no-referrer'}});
- return new Response('Not found',{status:404});}};
-'''%(json.dumps(html,ensure_ascii=False),json.dumps(LISTEN,ensure_ascii=False),NUMJS,SHOTSJS,json.dumps(man,ensure_ascii=False),json.dumps(sw,ensure_ascii=False),i192,i512,json.dumps(sfx))
+ return new Response('Not found',{status:404});}};/* #6242 the page, sw.js, manifest, icons and sounds never come here: static files, excluded in _routes.json */
+'''%(json.dumps(LISTEN,ensure_ascii=False),NUMJS,SHOTSJS)
 js=js.replace('/*FAM_PART*/',(d/'tools'/'fam_part.js').read_text(encoding='utf-8'))
 # #2397 tools/list = the typed catalog (oren2/parent_actions.json), built in oren2/pa_catalog.py
 import pa_catalog
@@ -873,4 +874,15 @@ js=kidname.fill(js,FORMS)
 # WORKER_OUT=<file>: write the bundle there instead of cf/dist/_worker.js (#1379: test builds never overwrite the build another run reads)
 out=pathlib.Path(os.environ.get('WORKER_OUT') or d/'dist'/'_worker.js');out.parent.mkdir(parents=True,exist_ok=True)
 out.write_text(js,encoding='utf-8')
+if not os.environ.get('WORKER_OUT'):   # the upload folder, new on every build
+  site=out.parent/'site';shutil.rmtree(site,ignore_errors=True);(site/'sfx').mkdir(parents=True)
+  text=lambda name,t:(site/name).write_text(kidname.fill(t,FORMS),encoding='utf-8')
+  text('index.html',html)
+  for f in ('sw.js','manifest.webmanifest'): text(f,(pub/f).read_text(encoding='utf-8'))
+  for f in STATIC:
+    if f.endswith(('.png','.mp3')): shutil.copyfile(pub/f[1:],site/f[1:])
+  text('404.html','<!doctype html><meta charset="utf-8"><title>404</title>Not found')   # without it Pages answers an unknown path (and /api/* past a used-up worker) with 200 and the game page
+  text('_headers',''.join(p+'\n'+''.join(f'  {k}: {v}\n' for k,v in h.items()) for p,h in STATIC.items()))
+  text('_routes.json',json.dumps({'version':1,'include':['/*'],'exclude':[p for p in STATIC if not p.startswith('/sfx/')]+['/index.html','/sfx/*']}))
+  shutil.copyfile(out,site/'_worker.js')
 print('worker',len(js.encode()))

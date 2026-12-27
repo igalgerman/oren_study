@@ -1,7 +1,7 @@
 """#3293 daily backlog upkeep: pure rules + the tick with fakes. Run: python3 tools/runner/test_backlog_upkeep.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 os.environ["OREN_TEST"] = "1"
-import sys, time
+import json, sys, time
 from pathlib import Path
 sys.argv.append("--dry-run")
 import nightly as N
@@ -78,27 +78,40 @@ def fake_gh(*a):
     return 0, ""
 U.GH = fake_gh
 send = lambda who, text: (sent.append((who, text)), 0)[1]
-r = U.tick(NOW, send, lambda *a: alarms.append(a), logs.append, lanes=6, hour=7)
+r = U.tick(NOW, send, lambda *a: alarms.append(a), logs.append, hour=7)
 assert r, logs
 assert r.startswith("BACKLOG UPKEEP"), r
 assert closed == ["4"], closed
 assert any(w == "inbox" and "#1" in t for w, t in sent), sent
-assert any(w == "orchestrator" and "ready" in t for w, t in sent), sent     # 1 ready < 12
+assert any(w == "orchestrator" and "ready" in t for w, t in sent), sent     # 1 ready < 2
 assert N.load_state()["upkeep_day"] == "2026-12-11"
-assert U.tick(NOW + 60, send, lambda *a: alarms.append(a), logs.append, lanes=6, hour=7) is None   # once a day
+assert U.tick(NOW + 60, send, lambda *a: alarms.append(a), logs.append, hour=7) is None   # once a day
 assert alarms == []
 N.save_state({"upkeep_at": NOW - 27 * 3600})
-U.tick(NOW, send, lambda *a: alarms.append(a), logs.append, lanes=6, hour=23)             # before the hour, but 26 h missed
+U.tick(NOW, send, lambda *a: alarms.append(a), logs.append, hour=23)             # before the hour, but 26 h missed
 assert len(alarms) == 1 and alarms[0][0] == "BACKLOG-UPKEEP-IDLE", alarms
 # never ran: the first tick seeds the 26 h clock, so a hook that never gets due still alarms later
 N.save_state({}); al = []
-U.tick(NOW, send, lambda *a: al.append(a), logs.append, lanes=6, hour=23)
+U.tick(NOW, send, lambda *a: al.append(a), logs.append, hour=23)
 assert N.load_state()["upkeep_at"] == NOW and al == []
-U.tick(NOW + 27 * 3600, send, lambda *a: al.append(a), logs.append, lanes=6, hour=30)
+U.tick(NOW + 27 * 3600, send, lambda *a: al.append(a), logs.append, hour=30)
 assert len(al) == 1, al
 
+# #6305: the daily threshold follows the saved governor decision.
+PRS = []
+for allowed, ready, should_warn in [(1, 16, False), (1, 2, False), (1, 1, True), (0, 1, True)]:
+    (N.R.RUNS / "governor.json").write_text(json.dumps({"at": NOW, "lanes": allowed, "stop": False}), encoding="utf-8")
+    ISS = [I(n, ["ready-for-agent"]) for n in range(1, ready + 1)]
+    N.save_state({"upkeep_at": NOW})
+    sent.clear()
+    line = U.tick(NOW, send, lambda *a: alarms.append(a), logs.append)
+    assert bool(sent) == should_warn, sent
+    if should_warn:
+        assert sent[0][0] == "orchestrator" and "ready work is low (1 ready, the lanes can use ~2 in 24 h)" in sent[0][1], sent
+    assert line and f"ready {ready}/2 needed" in line, line
+
 # ---------- #5704: the shared classifier, the snapshot log, undo ----------
-import json, hygiene_log as HL, groom_apply as GA, rundir
+import hygiene_log as HL, groom_apply as GA, rundir
 # neither path closes a hands-off, owner or game task; the controls (plain factory tasks) still close
 PRIV, GAMET = I(60, ["privacy"]), I(61, ["area:game"])
 OWN = {**I(62), "labels": ["creator:owner"]}
@@ -130,7 +143,7 @@ class Hub:
         return 0, ""
 def upkeep(hub, now=NOW):
     U.GH = hub; N.save_state({"upkeep_at": now}); out = []
-    return U.tick(now, lambda w, t: 0, lambda *a: None, out.append, lanes=6, hour=0), out
+    return U.tick(now, lambda w, t: 0, lambda *a: None, out.append, hour=0), out
 def fresh_log(): (rundir.runs() / HL.NAME).unlink(missing_ok=True)
 
 fresh_log()

@@ -99,13 +99,15 @@ def here(now):
         return os.getpid()
     return start
 def tick(now, card_ok=True):
-    drive.tick(state=STATE, now=now, start=here(now), alarm=lambda *a: alarms.append(a) or "told", card=lambda mb: cards.append(mb) or card_ok, log=lambda m: None)
+    drive.tick(state=STATE, now=now, start=here(now), alarm=lambda *a: alarms.append(a) or "told", card=lambda mb, since=0: cards.append(mb) or card_ok, log=lambda m: None)
     return json.loads(STATE.read_text(encoding="utf-8"))
 
 # 1. not connected: nothing goes to Google; ONE owner to-do item that carries the size; a failed card is tried again
 tick(NOW, card_ok=False); tick(NOW + 300); tick(NOW + H + 1); tick(NOW + 100 * H)
 assert g.log == [] and alarms == [] and len(cards) == 2 and cards[0] > 0, (g.log, alarms, cards)
 item = drive.card_item(12.34, repo="o/a")
+assert item["key"] == "infra:o.a:backup-drive-connect", item
+assert drive.card_item(12.34, repo="o/a", since=NOW)["key"] == "infra:o.a:backup-drive-connect-1800000000"
 assert len(item["steps_he"]) == 3 and all(len(s) <= 200 for s in item["steps_he"]) and "12.3" in item["title_he"] and "checkout" in item["title_he"] and item["check"] == "drive-connected", item
 rc, out, err = cli("upload"); assert rc == 1 and "connect" in err and g.log == [], (rc, out, err)
 
@@ -217,7 +219,7 @@ put(drive.token_file(), token)
 def deferred_once(first, second):
     answers = iter(["deferred", "told", "told"]); got = []
     for t in (first, second, second + H):
-        drive.tick(state=STATE, now=t, start=here(t), alarm=lambda *a: got.append(a) or next(answers), card=lambda mb: True, log=lambda m: None)
+        drive.tick(state=STATE, now=t, start=here(t), alarm=lambda *a: got.append(a) or next(answers), card=lambda mb, since=0: True, log=lambda m: None)
     return got
 STATE.unlink(); g.fail = {"upload"}; tick(NOW)
 assert len(deferred_once(NOW + 27 * H, NOW + 28 * H)) == 2
@@ -269,6 +271,22 @@ for old in ({"carded": True}, {"carded": NOW - 50 * H}):
     STATE.write_text(json.dumps({**old, "connected_at": NOW - 40 * H, "checked_at": NOW - 30 * H})); cards.clear(); alarms.clear()
     for t in range(0, 80, 2): tick(NOW + t * H)
     assert len(cards) == 1 and len(alarms) == 1 and "drive.py connect" in alarms[0][2] and "drive.py upload" not in alarms[0][2], (cards, alarms)
+# A finished first-connect item must not absorb the reconnect request.
+import console_mirror as CM
+first = dict(drive.card_item(1), status="done")
+rows = {first["key"]: first.copy()}
+connected_at = NOW - 40 * H
+STATE.write_text(json.dumps({"carded": NOW - 50 * H, "connected_at": connected_at, "checked_at": NOW - 30 * H}))
+with patch.object(CM, "conf", return_value={"url": "x"}), \
+     patch.object(OT, "fetch", side_effect=lambda c, what: list(rows.values())), \
+     patch.object(OT, "push", side_effect=lambda c, item: rows.__setitem__(item["key"], dict(item)) or True) as push:
+    drive.tick(state=STATE, now=NOW, alarm=lambda *a: "told")
+    assert push.call_count == 1, "the restored machine needs one new open item"
+    assert rows[first["key"]] == first
+    _, reconnect = rows.values()
+    assert reconnect.get("status", "open") == "open", reconnect
+    assert drive.card(drive.size_mb(), connected_at) is True
+    assert push.call_count == 1 and list(rows.values()) == [first, reconnect], rows
 # connected again, then lost again: again one item
 drive.token_file().write_text(json.dumps({**json.loads(token), "daily": True})); tick(NOW + 90 * H); tick(NOW + 91 * H)
 drive.token_file().unlink(); cards.clear(); tick(NOW + 92 * H); tick(NOW + 94 * H); assert len(cards) == 1, cards
@@ -374,7 +392,7 @@ put(shr["runs"] / "big.txt", "x" * 100_000); st = tick(T + 120 * H)
 for i in range(10): (shr["runs"] / f"secretname{i}.txt").unlink(missing_ok=True)
 old_copy(22); answers = iter(["deferred", "told"]); got = []
 for t in (T + 144 * H, T + 144 * H + 300, T + 144 * H + 600):
-    drive.tick(state=STATE, now=t, start=here(t), alarm=lambda *a: got.append(a) or next(answers), card=lambda mb: True, log=lambda m: None)
+    drive.tick(state=STATE, now=t, start=here(t), alarm=lambda *a: got.append(a) or next(answers), card=lambda mb, since=0: True, log=lambda m: None)
 assert len(got) == 2 and "old22" in g.files, got
 drive._save(drive.state_file(), json.loads(STATE.read_text()))
 rc, out, err = cli("upload"); assert rc == 0 and "nothing was pruned" in out and "old22" in g.files, (out, err)
