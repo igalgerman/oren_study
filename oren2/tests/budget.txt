@@ -138,3 +138,4 @@ localpreview 30             # #6163 two local previews (worker + SQLite in memor
 math6129 60                 # #6129 generators + the review list played on one page + 16 page loads with other seeds: ~13 s alone
 rqsync6161 90               # #6161 the review list over two copies: real misses and right answers, merges in a fixed order, a fake family save: ~25 s alone
 touch6130 60                 # #6130 real two-finger touches (CDP) + every letter's triple tap on done: ~6 s
+calm6132 60                 # #6132 one page: the calm minute on a test clock, silent / mute / lock / pause, the maze line: ~25 s alone

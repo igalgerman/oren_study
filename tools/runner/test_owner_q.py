@@ -664,6 +664,25 @@ finally:
 _pend("orchestrator")
 print("ok owner_q #5993 worker question posts first and refusals log the cause")
 
+# #6317: a merge card whose checks use up the whole budget never keeps the other cards waiting (27 Dec: 12 cards stood still behind one with 8 gate issues)
+import merge_ok as _MO
+_ah0, _ps0, _tm0 = _MO.answered_head, _MO.pending_stale, OQ.time.time
+def _slow_head(pr, head, issues): _clk[0] += 12 if pr == 911 else 2; return None if not _GC2.quick_left() else False
+fair = FakeGH(); fair.issues[205] = {"title": OQ.TITLE, "comments": []}
+card = lambda n: f"אישור מיזוג\n<!-- merge-ok PR #{n} head {'a' * 40} -->"
+_GC2._clock = OQ.time.time = lambda: _clk[0]; _MO.answered_head, _MO.pending_stale = _slow_head, lambda q, live=None: ""
+try:
+    OQ._save({"issue": 205, "pending": [{"window": f"pr-{n}", "question": card(n), "gates": [n], "he": None} for n in range(911, 924)]})
+    turns = []
+    for _ in range(8): OQ.flush_pending(fair); turns.append(len(posts(fair))); _clk[0] += 60
+    assert _left() == ["pr-911"] and turns[0] == 0 and turns[1] > 0 and turns[-1] == 12, (turns, _left())
+    # a new card does not wait behind the slow one either
+    s = OQ._state(); s["pending"].append({"window": "pr-930", "question": card(930), "gates": [930], "he": None}); OQ._save(s)
+    OQ.flush_pending(fair); assert _left() == ["pr-911"] and len(posts(fair)) == 13, _left()
+finally: _GC2._clock, OQ.time.time = _c0, _tm0; _MO.answered_head, _MO.pending_stale = _ah0, _ps0
+_pend("orchestrator")
+print("ok owner_q #6317 a slow card does not starve the queue")
+
 # drop KEY reason
 s = OQ._state(); s["pending_answers"] = [{"n": 5, "text": "x <!-- owner-answer:abcdef012345 -->", "at": 1}]; s["posted"] = ["abcdef012345"]; OQ._save(s)
 before = {k: v for k, v in OQ._state().items() if k != "pending"}

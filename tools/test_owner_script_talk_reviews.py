@@ -15,6 +15,8 @@ for i in ("talk_rule", "reviews_to_plan"):
 
 # --- talk_rule: the 12 JARVES copies only (#3690: this repo's role files already have the rule, #3205)
 assert len(t.TARGETS) == 12, len(t.TARGETS)
+# #5661: the PC's folder of the copies only on Windows; elsewhere the factory's work folder, never a relative "C:/work" path
+assert all(x[0].is_absolute() for x in t.TARGETS), t.TARGETS
 assert not [x for x in t.TARGETS if REPO in x[0].parents], "no file of this repo is a target"
 tmp = Path(tempfile.mkdtemp(prefix="ttr-")); tg = []
 jv = "# x\n\n## JARVES: one manager, the workflow ledger decides\n- a\n- b\n\n## PRs\n- c\n"
