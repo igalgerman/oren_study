@@ -15,7 +15,7 @@ SCRIPT = TOOLS / "setup" / "setup.sh"
 CONFIG = localcfg.CONFIG
 REPO = localcfg.load_file(CONFIG)["repo"]
 BASH = shutil.which("bash")
-REAL = ("bash", "sed", "mkdir", "chmod", "cat", "dirname", "id", "grep", "cp")   # the plain tools; everything else is a fake
+REAL = ("bash", "sed", "mkdir", "chmod", "cat", "dirname", "id", "grep", "cp", "ln")   # the plain tools; everything else is a fake
 PRIVATE = "~/.oren/"[2:]      # the private folder, under the temp home
 SECRET = "SECRET-MARKER-do-not-print"
 
@@ -116,6 +116,15 @@ before = m.snapshot()
 out = m.run("--check", code=1)
 assert m.snapshot() == before, m.snapshot()
 assert "MISSING" in states(out) and "FIXED" not in states(out), out
+
+# #5661: plain `python` on a clean machine: the dry run names it, a run links it to python3 for this user (no root), and it is kept
+link = m.home / ".local" / "bin" / "python"
+assert re.search(r"(?m)^MISSING python link.*rerun without --check", out) and not link.is_symlink(), out
+first = Machine(); got = first.run(code=1); link = first.home / ".local" / "bin" / "python"
+assert re.search(r"(?m)^FIXED +python link", got) and os.readlink(link) == str(first.bin / "python3"), got
+assert re.search(r"(?m)^OK +python link", first.run("--check", code=1))
+other = Machine(); (other.home / ".local" / "bin").mkdir(parents=True); own = other.home / ".local" / "bin" / "python"; own.write_text("the user's own")
+assert re.search(r"(?m)^MISSING python link", other.run(code=1)) and own.read_text() == "the user's own"
 
 # a first run: folders, checkout, settings file; a second run: nothing to do
 out = m.run(code=1)      # the key files are the owner's, so they are still MISSING
@@ -270,6 +279,9 @@ out = m.run("--install", code=1)
 assert "FIXED   python psutil (apt python3-psutil)" in out and "E: openssl is held back" in out and re.search(r"(?m)^MISSING openssl", out), out
 assert [c for c in m.calls() if c.startswith("apt-get")].count("apt-get update") == 1, m.calls()
 
+# #5661: the owner's guide names the checkout this setup makes, not the old Windows folder
+howto = (TOOLS.parent / "HOWTO.md").read_text(encoding="utf-8").splitlines()[2]
+assert "~/factory/a" in howto and "C:" not in howto, howto
 print("setup.sh OK")
 
 # #5514: the role sessions need the permission mode and rules, the phone push, the user instructions and no first-start dialog; each is MISSING until present, no private text printed

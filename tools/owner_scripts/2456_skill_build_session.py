@@ -10,19 +10,25 @@ Rules: backup first (an existing file of the same name is copied to the private 
   --check  = dry run: changes NOTHING (no file, no backup) and prints what it would write.
   --undo   = removes the two files (and puts a backed-up older copy back, if one was made).
   any other flag stops with an error and exit code 2 BEFORE any change (strict argparse below).
-Run from the repo root: C:/Users/97254/miniforge3/python.exe tools/owner_scripts/2456_skill_build_session.py [--check | --undo]
+Run from the repo root (the PC's python: config owner_python): python3 tools/owner_scripts/2456_skill_build_session.py [--check | --undo]
 Start the build session afterwards by double-clicking the private folder/skill-build/start-build-session.cmd (or run it from a terminal)."""
 import argparse, json, os, shutil, sys, time
 from pathlib import Path
 
-PY = "C:/Users/97254/miniforge3/python.exe"
 PLUGIN = "skill-creator@claude-plugins-official"
 REPO = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(REPO / "tools" / "runner"))
 try:
     from scrub import HOME   # the private folder (one definition, #1824: no name literal here)
 except ImportError:          # a bare copy of the script (the flags test): same default folder
     HOME = Path.home() / ".o" "ren"
+
+try:
+    import _py               # #2431: the python and the full script path of a printed line
+    def printed(args): return _py.cmd(args)
+except ImportError:          # a bare copy of the script
+    def printed(args): return "python3 " + args
 
 def paths(home=None):
     d = Path(home or HOME) / "skill-build"
@@ -75,9 +81,9 @@ def main(check=False, undo=False, home=None, repo=None, user_home=None, claude=N
             out("Backup: %s" % bkdir)
         st.write_text(want_settings, encoding="utf-8"); cmd.write_bytes(want_cmd.encode("utf-8"))
     except OSError as e:
-        out("Could not write the files (%s). Undo: %s tools/owner_scripts/2456_skill_build_session.py --undo" % (type(e).__name__, PY)); return 2
+        out("Could not write the files (%s). Undo: %s" % (type(e).__name__, printed("tools/owner_scripts/2456_skill_build_session.py --undo"))); return 2
     out("Done. Start the build session with: %s" % cmd)
-    out("Undo: %s tools/owner_scripts/2456_skill_build_session.py --undo" % PY)
+    out("Undo: %s" % printed("tools/owner_scripts/2456_skill_build_session.py --undo"))
     return 0
 
 def parse(argv):
