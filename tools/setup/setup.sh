@@ -67,6 +67,14 @@ program git "have git" git "apt-get install git (or rerun with --install)"
 program gh "have gh" gh "install the GitHub CLI: https://cli.github.com"
 program "node >= 22" node_ok "" "install node 22 or newer: https://nodejs.org"
 program "python >= 3.12" python_ok python3 "install python 3.12 or newer"
+# #5661: tools and notes call plain `python`; a distribution may ship python3 only. A link of this user (no root); his own file there is kept
+PYLINK="$HOME/.local/bin/python"
+if [ -x "$(command -v python 2>/dev/null)" ]; then ok "python link"      # bash also names a file that cannot run
+elif ! have python3 || { [ -e "$PYLINK" ] && [ ! -L "$PYLINK" ]; }; then missing "python link: ln -s \"\$(command -v python3)\" $PYLINK"
+elif [ "$CHECK" = 1 ]; then would "python link $PYLINK -> python3"
+elif mkdir -p "$HOME/.local/bin" && ln -sfn "$(command -v python3)" "$PYLINK"; then hash -r; done_ "python link $PYLINK -> python3"
+else missing "python link: cannot write $PYLINK"
+fi
 program "python psutil" psutil_ok python3-psutil "apt-get install python3-psutil (or rerun with --install)"
 # #5511: the SDK of the reviews on API credit. No apt package, and not in requirements.txt (setup.ps1 installs that file): pip, for this user only
 sdk_ok()    { have python3 && python3 -B -c 'import claude_agent_sdk' >/dev/null 2>&1; }

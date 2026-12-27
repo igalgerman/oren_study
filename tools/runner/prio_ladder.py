@@ -2,7 +2,7 @@
 owner-now, express, the project labels): no new label. Every task has exactly one rung:
   1 show stopper   showstopper / main-red / P0 (blocks work, breaks the product, safety or privacy)
   2 owner order    owner-order / owner-now / express
-  3 project        a project of projects.toml whose kind is not infra (label <name> or area:<name>; `core` = the game core): a new block there needs no code change
+  3 project        a project of projects.toml whose kind is not infra (label <name>, area:<name> or project:<name>; `core` = the game core): a new block there needs no code change
   4 high           factory work P1 / P2 (P2 = no P label)
   5 nice to have   factory work P3: NO worker starts it (#5716); one that blocks a more urgent task is raised (unblock_priority.py) and starts
 Used by: the start order and the ready list (runner_rungs.py, runner.py), the factory cap (runner.side_of), eta.py, startable.py, dashboard.py, console_state.py,
@@ -24,7 +24,7 @@ def project_marks(reg=None):
     try: names = [n for n, p in PJ.projects(reg).items() if p.get("kind") != "infra"]
     except Exception as e:
         sys.stderr.write(f"#5720: projects.toml unreadable ({e!r:.100}): only the game ranks as a project\n"); names = ["game"]
-    for n in names: marks |= {n, f"area:{n}"}
+    for n in names: marks |= {n, f"area:{n}", PJ.tag(n)}      # PJ.tag = `project:<n>`, the only project label of a task of an added project (tools/add_project.py)
     return marks
 
 def is_project(labels, marks=None):

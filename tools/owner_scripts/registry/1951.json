@@ -1,0 +1,9 @@
+{
+ "id": "1951",
+ "file": "1951_credit_snapshot.py",
+ "status": "done",
+ "kind": "owner-only",
+ "note": "old script (issue closed), registered as done",
+ "reason": "gate",
+ "gate_reason": "never: money or a paid limit"
+}

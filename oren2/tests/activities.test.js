@@ -101,7 +101,10 @@ const S={
       const L=await p.evaluate(()=>({n:window.__code.L.n,opt:window.__code.L.opt,len:window.__code.L.len,rep:window.__code.L.rep}));await p.evaluate(()=>window.__code.solve());for(let k=0;k<150&&!(await ovOpen());k++)await sleep(50);if(await ovOpen())ok++;console.log('  code lvl',i+1,JSON.stringify(L));}
     return 'levels '+ok+'/15 stars '+JSON.stringify(await p.evaluate(()=>window.TAL.S().code));},
   'think-sudoku':async()=>{for(let k=0;k<3;k++){await p.evaluate(()=>window.__sud.solve());await sleep(300);}},
-  'think-maze':async()=>{await p.evaluate(()=>window.__maze.solve());await sleep(400);},
+  /* #6214 the opening voice line and the sentence on screen: the same words and vowel signs (only the arrows hint is screen-only) */
+  'think-maze':async()=>{const m=await p.evaluate(()=>({say:window.OREN.sayNow.split('\u2063').pop().trim()/* a first-time lesson sentence is spoken before it */,line:[...document.querySelector('#sTal .lsent').childNodes].filter(n=>!(n.classList&&n.classList.contains('rdb'))).map(n=>n.textContent).join('').replace(' (אֶפְשָׁר גַּם עִם הַחִצִּים)','')}));
+    res.push((m.line&&m.say===m.line?'PASS':'FAIL')+' #6214 maze: the spoken line is the sentence on screen: '+JSON.stringify(m));
+    await p.evaluate(()=>window.__maze.solve());await sleep(400);},
   'think-mem':async()=>{await p.evaluate(()=>window.__mem.solve());await sleep(3000);},
   'write-trace':async()=>{await p.evaluate(()=>window.__wr.scribble());await p.evaluate(()=>window.__wr.ok());const f=await p.evaluate(()=>document.querySelector('#sTal .lcap').textContent);
     let r='scribble-> '+f;await click('#sTal .bigbtn.plain');
@@ -144,6 +147,22 @@ const S={
    const each=await round(false),one=await round(true);
    res.push((each.m==='מְעֻלֶּה! בְּדִיּוּק בַּקֶּצֶב.'?'PASS':'FAIL')+` #6205 mus-rhythm: a press on every beat, each held a little, is a perfect round (${each.n} beats): `+each.m);
    res.push((one.n>1&&one.m===`פָּגַעְתָּ בְּ-1 מִתּוֹךְ ${one.n}`?'PASS':'FAIL')+` #6205 mus-rhythm: one Space held through ${one.n} beats is one tap: `+one.m);}
+ /* #6233 drum round with the real keyboard, mouse and finger (the browser itself clicks a focused button on Enter, again on every repeat). The clock is pinned to the beat for each press; the round runs at real speed, so the presses always fit in it */
+ if(!only||only==='mus-rhythm'){const cdp=await ctx.newCDPSession(p);await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:true});
+   const round=async press=>{await p.waitForSelector('#sTal > .bigbtn:not([disabled])');
+     const on=await p.evaluate(()=>{window.__fast=false;const real=performance.now.bind(performance);window.__pin=null;performance.now=()=>window.__pin??real();document.querySelector('#sTal > .bigbtn').click();return window.__rhythm.onsets();});
+     await p.focus('#sTal .drum');for(let i=0;i<on.length;i++){await p.evaluate(t=>{window.__pin=t;},on[i]);await press(i);}
+     const msg=await p.waitForFunction(()=>{const t=document.querySelector('#sTal .lcap').textContent;return /בְּדִיּוּק|פָּגַעְתָּ/.test(t)&&t;},null,{timeout:15000}).then(h=>h.jsonValue());
+     await p.evaluate(()=>{delete performance.now;window.__fast=true;});return {m:msg,n:on.length};};
+   const perfect='מְעֻלֶּה! בְּדִיּוּק בַּקֶּצֶב.',onlyOne=r=>r.n>1&&r.m===`פָּגַעְתָּ בְּ-1 מִתּוֹךְ ${r.n}`,t=(c,n,r)=>res.push((c?'PASS':'FAIL')+` #6233 mus-rhythm: ${n} (${r.n} beats): ${r.m}`);
+   const held=async key=>{const r=await round(()=>p.keyboard.down(key));await p.keyboard.up(key);return r;};
+   await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.TAL.ACT['mus-rhythm'].run(()=>{});});
+   const enter=await held('Enter');t(onlyOne(enter),'one Enter held on the drum is one tap',enter);
+   const each=await round(async()=>{await p.keyboard.down('Enter');await p.keyboard.down('Enter');await p.keyboard.up('Enter');});t(each.m===perfect,'separate Enter presses count one each',each);
+   const space=await held(' ');t(onlyOne(space),'one Space held on the drum is one tap',space);
+   const box=await p.locator('#sTal .drum').boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
+   const hand=await round(async i=>{if(i%2){await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});}else await p.mouse.click(x,y);});t(hand.m===perfect,'a click or a touch on the drum counts',hand);
+   await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:false});await cdp.detach();}
  /* #6205 the reason the plant did not grow is said once by itself, the voice button says it again, and it is gone once the plant is looked after. A page of its own: real speed and a voice that only writes down */
  if(!only||only==='sci-plant'){const c2=await b.newContext({viewport:{width:1366,height:700}});
    await c2.addInitScript(()=>{try{localStorage.clear()}catch(e){};window.__fast=true;window.__noFamily=true;
