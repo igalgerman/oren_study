@@ -52,3 +52,4 @@ voicecheck
 rqsync6161
 localpreview
 sudokuunique desktop
+touch6130
