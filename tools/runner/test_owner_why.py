@@ -124,7 +124,7 @@ assert rc == 0 and len(ev) == 1 and ev[0]["detail"] == {"key": key, "via": "insp
 CALL_RE = re.compile(r"\b(owner_q|OQ|oq)\.post\)?\(|owner_q\.py\W.{0,30}\bask\b")
 callers, missed, nocard = [], [], []
 for f in sorted((ROOT / "tools").rglob("*")):
-    if f.suffix not in (".py", ".sh") or f.name.startswith("test_") or f.name in ("owner_q.py", "owner_why.py") or any(x in f.parts for x in (".runs", "node_modules", "__pycache__")): continue
+    if f.suffix not in (".py", ".sh") or f.name.startswith("test_") or f.name in ("owner_q.py", "owner_why.py") or any(x in f.parts for x in (".runs", "node_modules", "__pycache__", "scenarios_5523")): continue      # scenario files are test code (#3557)
     lines = f.read_text(encoding="utf-8", errors="replace").splitlines()
     for n, line in enumerate(lines, 1):
         if CALL_RE.search(line) and not line.lstrip().startswith(("#", '"""')) and "(owner_q.py ask --round" not in line:
