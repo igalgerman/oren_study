@@ -55,14 +55,16 @@ def _head_comments(p):
 def _needs_test(p, info, state):
     """The tester level on the file list, or the diff of this head already said so on an earlier look (#5691, state 'thead')."""
     seen = ((state or {}).get(str(p["number"])) or {}).get("thead")
-    return tester.needs_test(level_of(p, info["review"])) or bool(seen) and seen == p.get("headRefOid")
+    return tester.parse_result(info["test"])[0] == "fail" or tester.needs_test(level_of(p, info["review"])) or bool(seen) and seen == p.get("headRefOid")
 
 DIFF_UNREAD = "the PR diff could not be read (the tester level needs it)"
 
 def tester_hold(p, gh):
     """#5691: the look right before a merge -> '' (may merge) | 'tester' (the runner's rule on the diff needs a test and this head has no TEST: PASS) | DIFF_UNREAD... (no merge, tried again next pass)."""
     info = R.pr_resume_info({**p, "mergeable": p.get("mergeable", "")})
-    if tester.parse_result(info["test"])[0] == "pass": return ""
+    kind = tester.parse_result(info["test"])[0]
+    if kind == "pass": return ""
+    if kind == "fail": return "tester"
     rc, diff = gh("pr", "diff", str(p["number"]))
     if rc or "diff --git" not in (diff or ""): return f"{DIFF_UNREAD}: {(diff or '').strip()[:200]}"
     return "tester" if tester.needs_test(level_of(p, info["review"], diff)) else ""
