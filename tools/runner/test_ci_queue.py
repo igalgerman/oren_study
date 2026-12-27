@@ -71,6 +71,7 @@ for sha in ("behind", "unread"):
     try: R.queue_merge_hold(7, sha); raise AssertionError("not held: " + sha)
     except R.GateUnreadable as e: assert "CI queue" in str(e) and R.is_transient(e)
 R.queue_merge_hold(7, "current")
+assert R.main_moved_while_held(7, {"pr": 7, "sha": "behind"}) is False and not R._resume_file(7, "behind_released").exists(), "the one release per head is spent while main cannot be merged in"
 import review_log
 review_log.head_covered = lambda *a: True
 R.carry_main_moves = lambda pr, br, wt, sha, log: sha
@@ -98,5 +99,7 @@ ticked = []
 conflicts.tick = lambda *a, **k: (ticked.append(1), [])[1]
 W.log = lambda *a: None
 W.conflicts_tick([]); assert ticked == [], "a resolve run was looked for while the CI queue is long"
+QUEUE[0] = ""
+W.conflicts_tick([]); assert ticked == [1], "the resolver runs again once the queue is short"
 shutil.rmtree(os.environ["RUNNER_RUNS"], ignore_errors=True)
 print("ok #5915 long CI queue: no new start, no main into a PR, said once")

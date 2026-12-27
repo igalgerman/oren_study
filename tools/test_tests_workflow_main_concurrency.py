@@ -52,12 +52,12 @@ assert res == {"s1": "success", "s2": "cancelled", "s3": "success"}, "running ru
 many = simulate(txt, [f"s{i}" for i in range(12)])
 assert many["s0"] == many["s11"] == "success" and list(many.values()).count("success") >= 3, many
 # a PR branch keeps ONE group per ref and cancels its older runs
-pr = simulate(txt, shas, ref="refs/pull/7/merge")
+pr = simulate(txt, ["s1", "s2", "s3"], ref="refs/pull/7/merge")
 assert list(pr.values()).count("success") == 1 and pr["s3"] == "success", "PR runs of one ref must cancel each other: " + str(pr)
 # #2468: marking a draft ready starts a second run on the SAME head. If it cancelled the draft run, that run's failed `tests-draft` would stay on the head for good
 # (the ready run reports `tests`), so the two never share a group; a newer push still cancels the older run of its own kind.
 G = lambda sha, draft: expr(group, sha, "refs/pull/7/merge", draft)
 assert G("s1", True) != G("s1", False), "the ready run must not cancel the draft run of the same head"
 assert G("s1", True) == G("s2", True) and G("s1", False) == G("s2", False), "a newer push cancels the older run"
-assert expr(group, "s1", "refs/heads/main") == "tests-s1", "main keeps its group per sha"
+assert expr(group, "s1", "refs/heads/main") == expr(group, "s2", "refs/heads/main") == "tests-refs/heads/main", "every main commit is in one group"
 print("ok")

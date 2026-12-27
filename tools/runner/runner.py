@@ -2472,13 +2472,26 @@ def _behind_by(pr, sha):
     except (ValueError, TypeError): return None
 BEHIND_BY = _behind_by          # tests swap in a fake (#3830)
 
+def ci_queue_why():
+    """#5915: '' or why new starts and main-into-PR merges are paused (ci_queue.why)."""
+    return __import__("ci_queue").why(sys.modules[__name__])
+
+def queue_holds(n):
+    """#5915: True = the CI queue is long and n would be a new start (no PR yet)."""
+    return bool(ci_queue_why()) and not find_pr(n)
+
+def queue_merge_hold(pr, sha):
+    """#5915: while the CI queue is long a PR behind main (or unreadable) waits for the next pass: main is not merged in and it is never merged without main."""
+    why = ci_queue_why()
+    if why and BEHIND_BY(pr, sha) != 0: raise GateUnreadable(f"PR #{pr} waits, it is behind main. {why}")
+
 def main_moved_while_held(n, h):
     """#3830: a head held for the Opus approver while main moved on is released ONCE per head: the run then merges main in (mech_update) and the new head gets its own
     approver run at once, instead of only after the old head's approver run (two runs back to back missed the canary's 20 min). Not again for the
     same head (a sync that changes nothing must not loop). Unreadable = stays held."""
     mark = _resume_file(n, "behind_released")
     if mark.exists() and mark.read_text(encoding="utf-8") == h.get("sha"): return False
-    if not (BEHIND_BY(h.get("pr"), h.get("sha")) or 0) > 0: return False
+    if ci_queue_why() or not (BEHIND_BY(h.get("pr"), h.get("sha")) or 0) > 0: return False      # #5915: held: the one release per head is not spent
     mark.write_text(h.get("sha") or "", encoding="utf-8"); return True
 
 def _mark_refused(f, h):
@@ -2686,6 +2699,7 @@ def refusal_code(now=None):
         if diskwatch.stop_lanes_now(RUNS): out.append("disk-stop")
         if remote_paused(refusal_state(), now): out.append("login-revoked" if login_watch.active() else "cloud-pause")   # #2749: name the cause
         if dead_paused(dead_state(), now): out.append("dead-lanes")
+        if ci_queue_why(): out.append("ci-queue")
         if pcload.busy(RUNS):      # #4031: pc-load only when the waiting start is LOCAL (the governor allows a lane and no cloud lane can take it), the #3136 rule of the pass
             gv = governor_now(now)
             if __import__("reason").pc_blocks(True, LOCAL_LANES, lanes_now(gv["lanes"], refusal_state(), now, dead_state()), allowed=0 if gv.get("stop") else gv["lanes"]): out.append("pc-load")
@@ -2711,7 +2725,7 @@ def _stall_counts(issues, refuse=None):
     minus owner merge-OK holds (Tier R label) and factory-cap holds (#4384, named in `held`); ready = what pass_now would start now; refusal = refusal_code() when raw work waits and nothing is startable."""
     issues, _ = gate(untrusted_not_ready(issues))
     sp = __import__("ready_hold").split(issues, None, 99, runner=sys.modules[__name__], waits=lambda n: bool(refuse and refuse(n)))
-    raw, ready = len(sp["startable"]) + len(sp["core"]), len(_pass_now_cached(issues, refuse))      # #4638: cache-only due (no live PR reads); #4384: factory-capped issues are held by a written rule, not ready work
+    raw, ready = len(sp["startable"]) + len(sp["core"]), 0 if ci_queue_why() else len(_pass_now_cached(issues, refuse))      # #4638: cache-only due (no live PR reads); #4384: factory-capped issues are held by a written rule, not ready work
     code = (refusal_code() or ("core-slots" if sp["core"] and not sp["startable"] else "other")) if raw and not ready else ""
     held = {n: ("owner merge-OK (Tier R)" if OWNER_HOLD_LABELS & set(i["labels"]) else "PR wait or live cloud session" if refuse and refuse(n) else "PR waits for the owner merge-OK")
             for n in sp["owner"] for i in issues if i["number"] == n}
@@ -4931,6 +4945,9 @@ def mech_update(pr, br, log=None):
     """#840: before a review and before a merge: a PR behind main or with a stale build gets main merged in + a rebuild, in a temp worktree (no model).
     One runner.log line and one PR comment per push. -> (rc, text, new_sha) like update_lane; rc 2 (a conflict in another file) is left to the resolver.
     #1376: for a GAME PR the worktree is made from the GAME checkout, so the rebuild (oren2/build_talents.py) runs inside the GAME tree."""
+    if why := ci_queue_why():                                  # #5915: a merge of main queues one more run
+        log_to(log, f"[runner] #5915 #{pr}: main not merged in. {why}")
+        return 0, "held: " + why, ""
     root, err = mech_root()
     if not root:
         log_to(log, f"[runner] #1376 #{pr}: {err}; no mechanical update")
@@ -5000,6 +5017,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         def update_unless_red():                                 # #3492: the update merges main in and pushes a NEW head with pending checks: a red head is judged BEFORE that
             red = held_red(pr, log)
             if red: raise HeldRed(red)
+            queue_merge_hold(pr, sha)
             return mech_update(pr, br, log)
         try: merge_ok_wait(pr, sha, log, update=update_unless_red)   # #904: a Tier R PR waits for the owner's merge-OK (raises MergeOkWaiting)
         except MergeOkUpdated as u:                              # #1252: main merged in / a conflict BEFORE the question
@@ -5016,6 +5034,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         log_to(log, guard_wait_line(pr, why, ghcache.reset_wait())); raise GateUnreadable(why)
     if why:                                                      # #185/#636: never a draft / no-automerge / blocked / owner-merge PR, nor a CLOSED owner gate
         disable_auto(pr, log); return 7, f"PR #{pr}: {why}"
+    queue_merge_hold(pr, sha)
     rc, out, new = mech_update(pr, br, log)                      # #840 (+#991): behind main or a stale build -> main merged + rebuilt, no model; CI then runs on the combined code
     if rc: return rc, out                                        # 2 = a conflict in another file: integrate_with_resolve sends it to the resolver (#262)
     if new:
@@ -5320,6 +5339,8 @@ def start_waits(issue):
     bl = open_uncovered_blockers(n, body)
     why = "" if bl else same_file_wait(n, body)      # #5268
     if d := due_hold(n, body): set_labels(n, remove=["in-progress"]); log_line(f"{now()} #{n}: not started: {d}"); return "WAITING: " + d      # #5455: no refusal memory: it is no refused start
+    if not (bl or why) and queue_holds(n):      # #5915: no refusal memory, the next pass starts it once the queue is short
+        set_labels(n, remove=["in-progress"]); q = ci_queue_why(); log_line(f"{now()} #{n} not started: {q}"); return "WAITING: " + q
     if not (bl or why) and NL.private_report(issue.get("title"), body) and not find_pr(n): return __import__("provider_run").to_executor(sys.modules[__name__], n)      # #5945
     if not (bl or why) or find_pr(n):
         _resume_file(n, "start_refused").unlink(missing_ok=True)      # #3109: the blockers are gone: no refusal memory
@@ -6315,6 +6336,7 @@ def run_pass():
         if guard_refused(n): REFUSED[n] = "start-guard"      # #3109: the guard refused it a moment ago: the pass picks other work
         elif not drop_over([_byn.get(n) or {"number": n}]): REFUSED[n] = "closed"      # #1662
         elif pr_waits(n): REFUSED[n] = "pr-wait"
+        elif queue_holds(n): REFUSED[n] = "ci-queue"      # #5915
         elif read_timed("start gate")(HH.refuse)(n): REFUSED[n] = "start-gate"          # #4344: a clock hold or a script close; any error or slow check = False
         elif read_timed("quality gate")(_lg_hold)(n): REFUSED[n] = "acceptance-quality"   # #4324: an ordinary task with no checkable Acceptance line (or over 8 points) goes to the inbox for a rewrite
         elif (why := refuse_logged(n)): REFUSED[n] = why if isinstance(why, str) else "stale-session"

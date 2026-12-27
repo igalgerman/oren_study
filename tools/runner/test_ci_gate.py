@@ -15,7 +15,7 @@ S = lambda w=0, c=0, m=2.0, f=2.0: C.signals(w, c, m, f)
 a, why, st = C.decide({}, S(w=9), 8, 1, T); assert a == 7 and "9 PRs" in why, (a, why)
 a, _, st = C.decide(st, S(w=9), 8, 1, T + 60); assert a == 7                                # too soon: held
 a, _, st = C.decide(st, S(w=9), 8, 1, T + 300); assert a == 6
-a, _, st = C.decide(st, S(c=3), 8, 1, T + 600); assert a == 5 and "cancelled" in _                # main runs cancelled
+a, _, st = C.decide(st, S(c=3), 8, 1, T + 600); assert a == 5 and "main runs queued" in _         # main runs queued
 a, _, st = C.decide(st, S(w=0), 8, 1, T + 900); assert a == 6                               # clear: +1 only
 a, _, st = C.decide(st, S(w=0), 8, 1, T + 1200); assert a == 7
 a, _, st = C.decide(st, S(w=0), 8, 1, T + 1500); assert a == 8
@@ -26,7 +26,7 @@ assert C.pressure(S(w=4))[0] == "hold"
 # reaction: a change in the signals shows in the lanes within 10 min (two steps of 5 min)
 # #2606: the gate never cuts lanes; busy/red CI is only a warning (reason named, lanes = the formula number)
 gv, st = C.apply(g(), {"allowed": 8, "at": T - 400}, S(w=9), T); assert gv["lanes"] == 8 and gv["ci_gate"]["allowed"] == 8 and gv["ci_gate"]["warning"] and "9 PRs" in gv["ci_gate"]["reason"] and "CI gate" not in gv["why"], gv
-gv, _ = C.apply(g(), {}, S(w=7, c=2), T); assert gv["lanes"] == 8 and gv["ci_gate"]["warning"] and "cancelled" in gv["ci_gate"]["reason"], gv   # waiting >= 6 and cancelled >= 2
+gv, _ = C.apply(g(), {}, S(w=7, c=2), T); assert gv["lanes"] == 8 and gv["ci_gate"]["warning"] and "queued" in gv["ci_gate"]["reason"], gv   # waiting >= 6 and queued >= 2
 gv, _ = C.apply(g(), {}, S(w=0), T); assert gv["lanes"] == 8 and not gv["ci_gate"]["warning"]
 assert C.apply(g(stop=True), {}, S(w=9), T)[0]["lanes"] == 8                                 # a stop is not touched
 gv, _ = C.apply(g(), {}, None, T); assert gv["lanes"] == 8                                   # no signals: unchanged
@@ -62,5 +62,5 @@ def get(path):
     if path.startswith("actions"): return {"workflow_runs": [{"conclusion": "cancelled"}, {"status": "queued"}, {"conclusion": "success"}]}
     return {"state": "closed"} if path.endswith("2328") else {"state": "open"}
 ev = [{"ts": T - 60, "event": "merged"}] * 3 + [{"ts": T - 60, "event": "worker_done"}] * 6
-s = C.read(T, get, ev, [2328, 2329]); assert s["waiting"] == 7 and s["cancelled"] == 2 and s["closed"] == {"2328": True, "2329": False} and s["merges_h"] == 1.0 and s["finishes_h"] == 2.0, s
+s = C.read(T, get, ev, [2328, 2329]); assert s["waiting"] == 7 and s["cancelled"] == 1 and s["closed"] == {"2328": True, "2329": False} and s["merges_h"] == 1.0 and s["finishes_h"] == 2.0, s   # #5915: the cancelled (superseded) run does not count, the queued one does
 print("ok")
