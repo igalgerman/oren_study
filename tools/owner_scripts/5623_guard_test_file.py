@@ -24,7 +24,12 @@ TO_DOC = re.compile(TO_DOC.pattern + r"|[ \t]*>>?[ \t]*tools/(?:runner/)?test_\w
 
 '''
 ROWS = r'''# ---------- #5623: a test file whose text sends to main of a throwaway repo ----------
-_T = "def t():\n    git(other, 'push', '-q', 'origin', 'HEAD:main')\n    git push origin main\nEOF"
+_T = """def test_local_push(other):
+    \"\"\"Shell equivalent for the temporary repository:
+    git push origin main
+    \"\"\"
+    git(other, 'push', '-q', 'origin', 'HEAD:main')
+EOF"""
 OK_STILL += ["cat >> tools/test_x.py <<'EOF'\n" + _T, "cat > tools/runner/test_x.py <<'EOF'\n" + _T + "\ngit add tools/runner/test_x.py"]
 BYPASS += [f"cat > {p} <<'EOF'\n{_T}" for p in ("tools/x.py", "tools/../test_x.py", ".claude/hooks/test_x.py")] + [
     "cat > tools/test_x.py <<'EOF'\n" + _T + "\n" + x for x in ("git push origin main", "python3 tools/test_x.py")]

@@ -1,6 +1,7 @@
 """#5623: a command that only writes a test file, whose text sends to main of a throwaway repo, passes the guard; a real send to main stays refused.
 The #5449 fixes cover the python edit step; `cat >> tools/test_x.py <<'EOF'` needs the owner script of #5623, on top of them. Everything runs in temp folders:
-the live guard is never written. Run: python3 tools/test_owner_script_5623.py"""
+the live guard is never written. Run: python3 tools/test_owner_script_5623.py
+Pass --guard-only to exercise the guard and patch plan without running Git or the owner script."""
 import contextlib, importlib.util, io, json, shutil, subprocess, sys, tempfile
 from pathlib import Path
 HERE = Path(__file__).resolve().parent; REPO = HERE.parent; SCRIPTS = HERE / "owner_scripts"; SCRIPT = SCRIPTS / "5623_guard_test_file.py"
@@ -40,9 +41,17 @@ else:
     status, patched = m.plan(fixed); assert status == "change", status
 
 # the command of the issue: it only writes a test whose text sends to main of a temporary bare repo
-LINE = "git(other, 'push', '-q', 'origin', 'HEAD:main')   # main of the test's bare repo\n    git push origin main\n"
-TEXT = "def t():\n    " + LINE
-EDIT = "python3 - <<'EOF'\nfrom pathlib import Path\np = Path('tools/test_x.py')\np.write_text(p.read_text() + \"git push origin main\\n\")\nEOF"
+TEXT = """def test_local_push(other):
+    \"\"\"Shell equivalent for the temporary repository:
+    git push origin main
+    \"\"\"
+    git(other, 'push', '-q', 'origin', 'HEAD:main')
+"""
+compile(TEXT, "tools/test_x.py", "exec")
+EDIT = (
+    "python3 - <<'EOF'\nfrom pathlib import Path\np = Path('tools/test_x.py')\n"
+    f"p.write_text(p.read_text() + {TEXT!r})\nEOF"
+)
 CAT = [f"cat {op} {path} <<'EOF'\n{TEXT}EOF{after}" for op, path, after in ((">>", "tools/test_x.py", ""), (">", "tools/runner/test_x.py", "\ngit add tools/runner/test_x.py"))]
 REFUSED = ["git push origin main", "git push origin HEAD:main", CAT[0] + "\ngit push origin main", CAT[0] + "\npython3 tools/test_x.py",
            f"cat > tools/x.py <<'EOF'\n{TEXT}EOF", f"cat > .claude/hooks/test_x.py <<'EOF'\n{TEXT}EOF", f"cat > tools/../test_x.py <<'EOF'\n{TEXT}EOF",
@@ -50,11 +59,24 @@ REFUSED = ["git push origin main", "git push origin HEAD:main", CAT[0] + "\ngit 
 G = guard(patched)
 for c in (EDIT, *CAT): assert not G.check(c, branch=lambda: "lane/1"), ("passes", c)
 for c in REFUSED: assert G.check(c, branch=lambda: "lane/1"), ("refused", c)
+assert "protected branch" in G.check("git push origin main", branch=lambda: "lane/1")
 if fixed:   # what #5449 alone does: the edit step passes already, the `cat` form is why this script exists
     F = guard(fixed)
     assert not F.check(EDIT, branch=lambda: "lane/1")
     assert all(F.check(c, branch=lambda: "lane/1") for c in CAT)
 
+assert m.plan(patched)[0] == "done" and base.plan(patched)[0] == "done"
+assert m.plan({m.GUARD: patched[m.GUARD]})[1] is None
+entry = next(
+    entry for entry in json.loads((SCRIPTS / "registry.json").read_text(encoding="utf-8"))["scripts"]
+    if entry["id"] == "5623"
+)
+assert entry["kind"] == "owner-only" and entry["file"] == SCRIPT.name, entry
+if sys.argv[1:] == ["--guard-only"]:
+    print("ok #5623 guard decisions and patch plan")
+    sys.exit(0)
+
+if fixed:
     co = fake(fixed); before = state(co)
     # --check changes nothing
     rc, opened, out = go(co, tmp / "b0", check=True)
@@ -76,7 +98,6 @@ if fixed:   # what #5449 alone does: the edit step passes already, the `cat` for
         assert rc == 1 and not opened and state(co) == before and not (tmp / f"e{i}").exists() and "Nothing changed" in out and "5449" in out, (i, out)
 
 # already on main: nothing to do; the #5449 script still sees its own fixes there
-assert m.plan(patched)[0] == "done" and base.plan(patched)[0] == "done"
 co = fake(patched); before = state(co); rc, opened, out = go(co, tmp / "f"); assert rc == 0 and not opened and state(co) == before, out
 assert subprocess.run([sys.executable, str(SCRIPT), "--bogus"], capture_output=True).returncode == 2
 # the patched guard passes the whole guard test, old rows and new
@@ -84,8 +105,6 @@ tree = tmp / "tree"; write(tree, {**patched, SETTINGS: (REPO / SETTINGS).read_te
 p = subprocess.run([sys.executable, str(tree / m.GUARD_TEST)], capture_output=True, text=True, encoding="utf-8"); assert p.returncode == 0, p.stderr[-3000:]
 if fixed:   # the new rows bite
     write(tree, {m.GUARD: fixed[m.GUARD]}); assert subprocess.run([sys.executable, str(tree / m.GUARD_TEST)], capture_output=True).returncode != 0
-e = next(x for x in json.loads((SCRIPTS / "registry.json").read_text(encoding="utf-8"))["scripts"] if x["id"] == "5623")
-assert e["kind"] == "owner-only" and e["file"] == SCRIPT.name, e
 assert {f: (REPO / f).read_text(encoding="utf-8") for f in FILES} == real, "the live files are never written"
 shutil.rmtree(tmp, ignore_errors=True)
 print("ok #5623 owner script")
