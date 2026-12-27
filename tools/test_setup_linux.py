@@ -192,11 +192,20 @@ idle = [n for n in ("agy", "opencode") if not CFG["providers"][n]["enabled"]]
 assert idle == ["agy", "opencode"], "a provider that is switched off today stays switched off"
 m = Machine()
 out = m.run(code=1)
-for n in idle: assert re.search(rf"(?m)^SKIP +provider {n}: .*no launcher.*program {n} not found", out), (n, out)
+assert re.search(r"(?m)^SKIP +provider opencode: .*no launcher.*program opencode not found", out), out
+assert re.search(r"(?m)^SKIP +provider agy: not set up .*6183_agy_server.py", out), out
 for n in idle: m.add(n, "exit 0")
 out = m.run(code=1)
-for n in idle: assert re.search(rf"(?m)^SKIP +provider {n}: .*program {n} found", out), (n, out)
+assert re.search(r"(?m)^SKIP +provider opencode: .*program opencode found", out), out
 assert not [c for c in m.calls() if c.split()[0] in idle], m.calls()
+
+# #6183: once agy is set up, the check of its launcher (version + `agy login --status`, as its own user) is the setup line; also in a dry run
+(m.home / PRIVATE).mkdir(exist_ok=True); (m.home / PRIVATE / "agy.json").write_text(json.dumps({"user": "agy", "agy": "/opt/agy/1.9.0/agy"}), encoding="utf-8")
+for args in ((), ("--check",)):
+    for rc, said, want in ((0, "PASS agy 1.9.0: signed in", r"^OK +provider agy: PASS agy 1\.9\.0: signed in"), (1, "FAIL agy 1.9.0: login: signed out", r"^MISSING provider agy: FAIL.*signed out.*6183_agy_server"),
+                           (3, "agy: busy", r"^SKIP +provider agy: an agy run is going")):
+        m.add("python3", FAKES["python3"].replace("-B) case", f'-B) case "$2 $3" in */agy_launch.py" check") echo "{said}"; exit {rc} ;; esac; case', 1))
+        out = m.run(*args, code=1); assert re.search("(?m)" + want, out), (args, rc, out)
 
 # #5489: what else lived only on the PC
 m = Machine(); before = m.snapshot()
@@ -226,10 +235,11 @@ assert all(c.endswith("--install --write-only") for c in m.calls() if c.startswi
 # every private file a tool needs: the missing ones are named, no value is printed; the PC-only ones are not asked for
 NEEDS = ("console.json", "slack/bot_token", "slack/app_token", "slack/owner_id", "slack/dot_id", "slack/dot_channel",
          "slack/dot_from_channel", "slack/owner_channel", "backup.toml", "backup.pub", "drive_token.json", "anthropic_key", "cf_read.token",
-         "vapid_backup.json", "projects.local.toml", "private_projects.txt")
+         "vapid_backup.json", "projects.local.toml", "private_projects.txt", "slack/roy_id", "slack/bot_id", "codex.json")
 out = m.run(code=1)
 for name in (*NEEDS, "CLOUDFLARE_API_TOKEN"): assert name in out, name
 assert "diag.key" not in out and "playlog" not in out
+for name in ("projects.local.toml", "private_projects.txt"): assert re.search(rf"(?m)^  optional {re.escape(name)}: .*comes with the move", out), out      # #5260: switch.py copies them
 for f in ("app.pem", "private_names.txt", *NEEDS):
     p = m.home / PRIVATE / f; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(SECRET, encoding="utf-8")
 (m.root / "a" / ".env").write_text(f"CLOUDFLARE_API_TOKEN={SECRET}\n", encoding="utf-8")
@@ -248,6 +258,17 @@ m.add("sudo", "exit 1")
 out = m.run("--install", code=1)
 assert "FIXED   claude (npm)" in out and not [c for c in m.calls() if c.startswith("sudo ") and "claude" in c], (out, m.calls())
 assert "OK      claude" in m.run("--check", code=1)
+
+# #5260: a fresh machine has no package lists: they are read once, before the first install; an install that fails says why
+m = Machine(without=("openssl",)); m.add("sudo", '[ "$1" = -n ] && shift; exec "$@"')
+(m.fake / "no-psutil").touch()
+m.add("apt-get", r'''[ "$1" = update ] && { : > "$FAKE/lists"; exit 0; }
+[ -e "$FAKE/lists" ] || { echo "E: Unable to locate package $3" >&2; exit 100; }
+[ "$3" = openssl ] && { echo "E: openssl is held back" >&2; exit 100; }
+: > "$FAKE/psutil-installed"''')
+out = m.run("--install", code=1)
+assert "FIXED   python psutil (apt python3-psutil)" in out and "E: openssl is held back" in out and re.search(r"(?m)^MISSING openssl", out), out
+assert [c for c in m.calls() if c.startswith("apt-get")].count("apt-get update") == 1, m.calls()
 
 print("setup.sh OK")
 

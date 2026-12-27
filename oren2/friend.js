@@ -238,7 +238,7 @@ O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.cla
   setTimeout(()=>{likeOff();const el=h('div','lkq',`<span class="lkt">${LIKE.q}</span>`);el.setAttribute('role','group');
     [['y','👍'],['n','👎']].forEach(([a,e])=>{const b=h('button','lkb',e);b.dataset.act='like-'+a;b.setAttribute('aria-label',a==='y'?'כֵּן':'לֹא');
       b.onclick=()=>{O.track&&O.track('like',{m:String(id),a});O.sfx.pop&&O.sfx.pop(a==='y'?3:1);if(likeEl===el)likeOff();};el.appendChild(b);});
-    document.body.appendChild(el);likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
+    const hm=document.getElementById('sHome');(hm&&!hm.hidden?hm:document.body).appendChild(el);/* #6206 on home it lives in the screen's own empty bottom strip (friend.css), never over a button */likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
 O.on('screen',likeOff);O.on('dlBegin',likeOff);/* the strip belongs to the screen it was drawn on */
 /* ---------- friend moments: after 'continue' on a scene's result card, before the story goes on (one at a time) ----------
    #428 every third scene (save.frb counts the scenes): ONE short arcade round as a break; the friend picks the game, one tap yes / skip.
@@ -367,7 +367,7 @@ const OOPS='חוֹזְרִים לַמַּסָּע!';
 FR.oops=()=>{FR.mount();anim('sad');return talk(OOPS,{ms:3000,force:1});};
 /* #53 what the friend says in his own voice (voice()), and the friend's lines the narrator says (in the screen's instruction) */
 const HB=()=>window.HELP&&HELP.BT;
-FR.voiceList=()=>{const hl=HB()?[HB().clue,HB().offer].flatMap(h=>[HB().elim,HB().again,...new Set(window.HELP_TEXTS||[])].map(c=>h+': '+c)):[];
+FR.voiceList=()=>{const G=HB()?Object.values(HELP.GEN):[],hl=HB()?[HB().clue,HB().offer].flatMap(h=>[HB().elim,HB().again,...G.map(g=>g.think),...new Set(window.HELP_TEXTS||[])].map(c=>h+': '+c)).concat([HB().elim,...G.map(g=>g.narrow)].map(c=>HB().narrow+': '+c)):[];/* #6118 the generic lines of help steps 1 and 2 */
   return [...new Set([...Object.values(EVENTS).map(e=>e.line),...KINDS.flatMap(k=>[k.intro,k.ok]),...Object.values(POSL),START,HARD,...Object.values(SUDHINT),OOPS,RXL.hint,RXL.yday,LISTEN,...HINTS,
     EZ.q,HERO.ask,...games().map(BRK.ask),TCH.claim,TCH.ask,TCH.thanks,TCH.gentle,...hl,
     ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([,b])=>[b,b+' '+ALL])):[]),...chaseSays(),...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay({c:c+1,s:i+1}))):[])])];};

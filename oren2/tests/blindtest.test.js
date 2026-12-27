@@ -14,6 +14,7 @@ const wave = Buffer.concat([Buffer.from(
   '52494646a4bb000057415645666d74201000000001000100c05d000080bb0000020010006461746180bb0000', 'hex'), pcm]);
 const ffmpeg = cp.spawnSync('ffmpeg', ['-version'], { stdio: 'ignore' });
 if (ffmpeg.error || ffmpeg.status !== 0) {
+  delete process.env.NODE_OPTIONS;  // #6128 run.sh's --require mute.js would load Playwright in every one of the fake's ~200 starts (CI has no FFmpeg): over budget
   // CI can exercise the FFmpeg command and the saved WAV without a system FFmpeg.
   fs.writeFileSync(path.join(HOME, 'ffmpeg'), `#!/usr/bin/env node
 const assert = require('node:assert/strict');

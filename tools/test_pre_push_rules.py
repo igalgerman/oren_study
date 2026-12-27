@@ -1,6 +1,8 @@
 """#2027: the repo-rule tests that fail most often in a PR's own CI (state-file fixture, no_window lint, infra/game split, utf8, projects, watchdog guard) run BEFORE
 every worker push (GIT_PUSH), when the diff touches tools/, docs/ or a root .md file. Run: python3 tools/test_pre_push_rules.py"""
 import os, subprocess, sys, tempfile
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools")); sys.path.insert(0, str(ROOT / "tools" / "runner"))
@@ -25,6 +27,12 @@ for t in ("tools/runner/test_three_repos.py", "tools/test_owner_scripts_caps_353
           "tools/runner/test_term_adapter_4647.py", "tools/split/test_owner_scripts.py"):
     assert t in P.RULE_TESTS, f"{t}: failed in a PR's own CI, must run before the push"
 for t in P.RULE_TESTS: assert (ROOT / t).is_file(), f"{t}: listed in RULE_TESTS but missing"
+
+# #3985: infrastructure changes must run the same machine-path check as CI.
+plan = StringIO()
+with redirect_stdout(plan):
+    assert P.main(["--check", "--files", "tools/pre_push_rules.py"]) == 0
+assert "tools/test_machine_paths.py" in plan.getvalue().split(), plan.getvalue()
 
 # a failing rule test stops the push (exit 1) and the failure names the file and shows its message; a passing one does not
 tmp = Path(tempfile.mkdtemp())

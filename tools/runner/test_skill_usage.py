@@ -16,6 +16,11 @@ assert S.role_of(R.remote_worker_prompt(1, "pack", bug=True)) == "worker-bug"
 assert S.role_of(R.remote_review_prompt(1, 2)) == "reviewer"
 assert S.role_of(R.remote_review_prompt(1, 2, plan={"light": True})) == "reviewer-light"
 assert S.role_of("hello") == ""
+import review_cut      # #5615: a one-context reviewer must NOT load code-review: nothing is missing, no alarm; the even half still needs it
+one = R.remote_review_prompt(1, 2) + review_cut.one_context_text("- a", 1, 3, "o/r")
+assert S.role_of(one) == S.role_of(one.replace("\n", " ")) == "reviewer-light"
+row1 = S.row_from_comments(S.role_of(one), ["SKILLS-USED: none\nVERDICT: PASS"]); assert row1["missing"] == [] and S.alarm_text([row1]) == "", row1
+assert S.row_from_comments(S.role_of(R.remote_review_prompt(1, 2)), ["SKILLS-USED: none\nVERDICT: PASS"])["missing"] == ["code-review"]
 
 # scan: full name or short, failed load not counted as used
 assert S.scan([use("a", "mattpocock-skills:tdd"), res("a"), use("b", "pr"), res("b", True)]) == (["tdd"], ["pr"])
