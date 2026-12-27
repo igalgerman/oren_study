@@ -1,5 +1,5 @@
 """#5068: tail steps of the watchdog made one gh call per open PR several times over: a refused heavy PR list = one `gh pr view` per PR (~5 REST calls each) on EVERY step that reads the list
-(orch_idle, main_only_carry, mergegap, red_stale, automerge_check, name_redo: abandoned at their 120 s limit), plus orch_idle_tick's own `gh issue view` per issue of every PASSed PR and
+(orch_idle, main_only_carry, mergegap, red_stale, name_redo: abandoned at their 120 s limit), plus orch_idle_tick's own `gh issue view` per issue of every PASSed PR and
 `gh pr view --json comments` per approver-marked PR. Now step() reads the list with the heavy-field reuse (all steps but LIVE_PR_STEPS), one reader refills for all, the issue labels
 come from the ONE open-issue list and the approver's comments from the PR list.
 This test counts the gh calls with a fake gh and fails with the list of steps whose calls grow with the number of PRs. It sends nothing (alarm, tell, hc are fakes).
@@ -85,7 +85,6 @@ def step_reads(n):
              "main_only_carry_tick": lambda: W._pl_read("number,isDraft,headRefName,headRefOid,body"),
              "mergegap_tick": lambda: W._pl_read(mergegap.FIELDS),
              "red_stale_tick": lambda: pr_list.read(W.R.gh, red_stale.FIELDS),
-             "automerge_check_tick": lambda: pr_list.read(W.R.gh, mergegap.FIELDS),
              "name_redo_tick": lambda: name_redo.list_prs(W.R.gh)}
     live = {"review_gap_tick": lambda: W._pl_read("number,isDraft,labels,autoMergeRequest,statusCheckRollup,updatedAt,createdAt,headRefName,headRefOid,body,comments,commits"),
             "merge_ok_sweep_tick": lambda: W._pl_read("number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files,baseRefName")}

@@ -200,7 +200,6 @@ STATE_FILES = {
     "approved.json": _approved,
     "ask_ledger.json": call("ask_ledger", "tick", lambda *a: None, RUNS, NOW),
     "asks.json": call("ask_registry", "load", RUNS),
-    "automerge_check.json": lambda: m("automerge_check")._load(RUNS / "automerge_check.json"),
     "away.json": lambda: m("away").active(1.0e9, RUNS),
     "away_care.json": lambda: m("away_care").load_state(RUNS / "away_care.json"),
     "backoff.json": call("backoff", "load", RUNS / "backoff.json"),

@@ -103,7 +103,7 @@ check(any(c[1] == "POST" and c[0].endswith("/issues") for c in g.calls) and any(
 class IOm:
     def __init__(self, rerun=True):
         self.filed, self.reruns, self.logs, self.red = [], [], [], True
-        self.io = MR.IO(read=lambda: {"sha": "abcdef123", "runs": [{"name": "tests", "conclusion": "failure" if self.red else "success", "status": "completed", "html_url": "https://x/actions/runs/5/job/1"}]},
+        self.io = MR.IO(read=lambda: {"sha": "abcdef123", "runs": [{"name": "tests", "workflow": "tests", "conclusion": "failure" if self.red else "success", "status": "completed", "html_url": "https://x/actions/runs/5/job/1"}]},
                         find_open=lambda: [], file=lambda t, b, l: self.filed.append((t, l)) or 321, close=lambda n, t: True, log=self.logs.append,
                         comment=lambda n, t: True, reopen=lambda n: True, rerun=(lambda runs: self.reruns.append(len(runs)) or True) if rerun else None)
 sf = Path(tempfile.mkdtemp()) / "mr.json"; m = IOm()

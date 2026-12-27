@@ -6,7 +6,7 @@ import precheck
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['ci_verdict', 'failed_checks', 'merge_grace', 'ci_merge', 'ci_rerunner', 'parse_checks', 'read_refused', 'pr_gone', 'pr_branch', 'run_branch', 'merge_only_done']
+__all__ = ['ci_verdict', 'failed_checks', 'ci_merge', 'ci_rerunner', 'parse_checks', 'read_refused', 'pr_gone', 'pr_branch', 'run_branch', 'merge_only_done']
 
 def ci_rerunner(call, say, repo, br, head, rerun_call):
     """#2939: (stamp, rerun) for ci_merge. call(cmd) -> (rc, out) for the run list; say(text) logs; head() = the PR head sha.
@@ -59,11 +59,6 @@ def ci_verdict(checks):
 
 def failed_checks(checks):
     return [c.get("name", "?") for c in checks or [] if c.get("bucket") in ("fail", "cancel")]
-
-def merge_grace(by_workflow, timeout_s, poll_s):
-    """Pure (#862): the polls ci_merge waits for GitHub's / the workflow's own merge before the runner merges directly. Runner merge: 4 (as before);
-    by_workflow (merge_where = actions): the merge workflow merges and the runner never does, so it waits for the whole CI timeout."""
-    return int(timeout_s // poll_s) + 1 if by_workflow else 4
 
 def ci_merge(get_checks, rerun, merge, sleep, timeout_s=3600, poll_s=30, max_reruns=1, stamp=None, max_stale=10, ended=None, mark=None, state=None, grace=4, pending_poll_s=None, note=None):
     """Pure decision loop (#74): wait for the PR checks, then merge. Red -> rerun the failed jobs once (flaky), still red -> send back to the worker.

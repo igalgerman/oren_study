@@ -2,14 +2,9 @@
 owner-merge, and a PR whose issue is owner-gated with its gate CLOSED (owner_q.py gate #n) - the same guard as the runner.
 Otherwise it marks `gh pr merge <pr> --auto --squash` (GitHub merges when the checks are green); a PR that is already clean is squash-merged directly (#1036). Head pinned.
 Usage: python tools/runner/merge.py <pr>
-#862 the merge workflow (.github/workflows/merge.yml) runs `merge.py --pr <n>` (or `--issue <n>`: every open PR that names the issue, after an
-owner answer): with config `merge_where = "actions"` it applies the runner's rules (merge_rules.review_refusal: VERDICT PASS for the head, TEST: PASS
-for T2+, tests green, not draft; then runner.merge_block: no-automerge / blocked / owner-merge unless the owner's merge-OK, owner gate, trusted
-authors) and squash-merges with --match-head-commit (the workflow's App token, so the push workflows start). `merge_where = "pc"` (default): does nothing.
-`--all` (the 15-minute schedule backstop) tries every open, non-draft PR; #3061: after the first merge of a batch the rest are held (their merged-tests ran on the older main) and re-tested next run.
-#1827 (3): the merge job never runs PR code. `merge.py --merged-tests <--all | --pr n | --issue n ...>` runs in the separate `merged-tools` job (no App token, no secrets) and prints
-`result=<json>` {pr: {sha, why}} of the PRs whose tools tests FAIL on the PR merged with main (merged_tests.py); the merge job reads it from env MERGED_TESTS and refuses those heads. Exit: 0 merged / nothing to do, 1 not ready (REFUSED line, no merge; also a head
-that moved or a PR merged a moment earlier), 2 bad usage, 3 the merge itself failed.
+#2972 `merge.py --sweep` (.github/workflows/merge.yml, every 15 minutes and after a VERDICT: FIX): merges nothing; takes the auto-merge off every armed PR whose current head the rules
+refuse (sweep_armed). It needs no live runner. The runner on the PC does the merging.
+Exit: 0 merged or armed / swept, 1 not ready (REFUSED line, no merge), 2 bad usage, 3 an armed PR was refused and its auto-merge could not be taken off.
 """
 import json, re, shutil, sys, tempfile, time
 from pathlib import Path
@@ -37,7 +32,7 @@ __all__ = ['head_modified', '_marker_ranges', 'BUILT_FILES', 'head_moved', 'merg
            '_approver_stuck', 'APPROVER_STUCK', '_approver_retry_file', '_approver_alarmed_file', 'approver_retrying', 'approver_silent_step', 'approver_first_stuck', '_not_started_tail',
            'CARD_STUCK', 'model_gate_wait', 'MODEL_GATE_REFUSAL', 'carry_main_moves', 'merge_ok_wait', '_merge_ok_wait', 'parse_verdict', '_on_head', 'head_verdict', 'merge_ok_hold',
            '_behind_by', 'BEHIND_BY', 'main_moved_while_held', '_mark_refused', 'held_main_only_rule', '_held_main_only', 'HELD_MAIN_ONLY', 'MAIN_RED', '_main_red_safe', 'red_releases',
-           'held_follows', 'held_merge_ok', 'GateUnreadable', 'merge_rules_where_pc', 'MergeOkWaiting', 'GATE_CHECK', 'gate_checks', 'disable_auto', 'mech_update', 'HeldRed', 'held_red',
+           'held_follows', 'held_merge_ok', 'GateUnreadable', 'MergeOkWaiting', 'GATE_CHECK', 'gate_checks', 'disable_auto', 'mech_update', 'HeldRed', 'held_red',
            'merge_round', 'ci_integrate', '_ci_integrate']
 
 PR_FIELDS = "number,state,isDraft,mergeable,headRefOid,commits,comments,files,statusCheckRollup,autoMergeRequest"
@@ -111,33 +106,26 @@ def refuse(pr, line, gh, armed=None):
     if not err: return 1, f"{line} (auto-merge was armed: disarmed)"
     import alerts; alarm(alerts.disarm_failed_text(pr, err), pr, gh)
     return 3, f"{line} ALARM: disarm failed: {err[:200]}"
-def merge_where(): return MR.where(_R().CFG)
 
-def merge_pr(pr, gh=None, block=None, direct=False, sha=None, armed=None):
+def merge_pr(pr, gh=None, block=None, sha=None):
     """#1036: returns (rc, line). Head pinned (--match-head-commit); GitHub refuses --auto for a PR already clean -> merge directly."""
     gh = gh or _R().gh
     if why := _R().not_here(): return 1, f"REFUSED: PR #{pr}: {why}"      # #5323: before refuse(): the auto-merge may be armed by the machine that holds the merges
     if block and (why := block(pr)):          # injected guard: refuse before any gh call
-        return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh, armed)
+        return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh)
     sha = sha or _R().pr_field(gh("pr", "view", pr, "--json", "headRefOid")[1], "headRefOid")   # #904: merge exactly the head the gate was checked for
     if not re.fullmatch(r"[0-9a-f]{40}", sha or ""):
         return 1, f"REFUSED: PR #{pr}: cannot read the head commit"
     why = "" if block else _R().merge_block(pr, sha=sha)
     if why:
-        return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh, armed)
-    if not block and armed is not False:                       # #3809: merge_in_actions checked it on its own read already (armed=False)
+        return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh)
+    if not block:                                              # #3809
         rc_, o = gh("pr", "view", str(pr), "--json", "files,statusCheckRollup")
         try: pv = json.loads(o) if rc_ == 0 else {}
         except (ValueError, TypeError): pv = {}
         why = stale_ci_refusal(pv, gh) if isinstance(pv, dict) else ""
-        if why: return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh, armed)
+        if why: return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh)
     pin = ["--match-head-commit", sha]
-    if direct:                                # #862: the workflow checked everything just now: merge, no auto-merge arming
-        rc, out = gh("pr", "merge", pr, "--squash", *pin)
-        if rc == 0: return 0, f"PR #{pr}: merged (squash, head {sha[:7]})"
-        out = out.strip() or f"gh pr merge failed (exit {rc})"
-        race = _R().head_modified(out) or _R().merge_conflict(out) or "already merged" in out.lower()     # a normal race with another run / a push: not ready, not an error
-        return (1, f"REFUSED: PR #{pr}: {out}") if race else (3, out)
     rc, out = gh("pr", "merge", pr, "--auto", "--squash", *pin)
     if rc == 0:
         return 0, f"PR #{pr}: auto-merge armed (not merged yet; GitHub merges when the checks are green)"
@@ -147,41 +135,6 @@ def merge_pr(pr, gh=None, block=None, direct=False, sha=None, armed=None):
             return 0, f"PR #{pr}: merged (squash; it was already clean, auto-merge not needed)"
     return 1, out.strip() or f"gh pr merge failed (exit {rc})"
 
-def current_main(gh=None):
-    """#3061: the SHA main has right now ('' when unreadable)."""
-    rc, out = (gh or _R().gh)("api", f"repos/{_R().REPO}/git/ref/heads/{_R().BRANCH}", "--jq", ".object.sha")
-    out = (out or "").strip()
-    return out if rc == 0 and re.fullmatch(r"[0-9a-f]{40}", out) else ""
-
-def merge_in_actions(pr, gh=None, tests=None, tested_main=None, current_main=None):
-    """#862: (rc, line) for one PR in the merge workflow. 'pc' mode: nothing (the runner on the PC merges).
-    #1827 (3): after the review rules and before the squash, the result of the tools tests on the PR MERGED with main is checked: `tests(pr, sha)` -> '' | why. This job
-    holds the App token, so it NEVER runs PR code: the result comes from the separate token-free `merged-tools` job (env MERGED_TESTS, merged_results)."""
-    if merge_where() != "actions": return 0, f"PR #{pr}: merge_where is pc, the runner on the PC merges; nothing to do"
-    gh = gh or _R().gh
-    rc, out = gh("pr", "view", pr, "--json", PR_FIELDS)
-    try: p = json.loads(out)
-    except (ValueError, TypeError): return 1, f"REFUSED: PR #{pr}: cannot read the PR"
-    if rc or not isinstance(p, dict): return 1, f"REFUSED: PR #{pr}: cannot read the PR"
-    armed = is_armed(p)
-    if (p.get("state") or "OPEN").upper() != "OPEN": return 0, f"PR #{pr}: already {p['state'].lower()}; nothing to do"
-    drc, diff = gh("pr", "diff", pr)
-    why = MR.review_refusal(p, diff if drc == 0 else "")
-    if why: return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh, armed)
-    if tests is None:
-        res = merged_results_env(); tested_main = res.get("_main")
-        tests = lambda n, sha: (res.get(str(n)) or {}).get("why", "") if (res.get(str(n)) or {}).get("sha") == sha else ""
-    why = tests(pr, p.get("headRefOid") or "")
-    if why: return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh, armed)
-    if tested_main:                       # #3061: separate runs (one per --pr) must not merge on a merged-tests result from an older main; the PR head stays untouched
-        cur = (current_main or (lambda: globals()["current_main"](gh)))()
-        if cur != tested_main: return refuse(pr, f"REFUSED: PR #{pr}: main moved since its merged-tests ({tested_main[:7]} -> {(cur or 'unreadable')[:7]}); re-tested next run", gh, armed)
-    why = stale_ci_refusal(p, gh)                                      # #3809
-    if why: return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh, armed)
-    rc, line = merge_pr(pr, gh, direct=True, sha=p.get("headRefOid"), armed=False)    # armed=False: merge_pr does not disarm, this wrapper does it once
-    if rc == 1 and line.startswith("REFUSED"): return refuse(pr, line, gh, armed)   # #2972: also a race refusal of the direct merge
-    return (1 if line.startswith("REFUSED") and rc != 3 else rc), line
-
 def armed_for_head(p):
     """Pure (#5314): did the factory's own bot arm auto-merge after the newest commit of the PR (so the runner's guard judged this head, not an older one)? Armed by hand, anything missing, or a commit list that
     may be cut (100) = False. Limit: a commit made before the arming and pushed after it looks the same; it still needs its own review PASS."""
@@ -190,14 +143,13 @@ def armed_for_head(p):
     return bool(at) and trust.is_bot({"author": am.get("enabledBy") or {}}) and 0 < len(cs) < 100 and all(c.get("committedDate") and c["committedDate"] <= at for c in cs)
 
 def sweep_armed(gh=None):
-    """#2972, the mechanism that needs no live runner pass: the 15-minute `--all` backstop (any merge_where) looks at every OPEN PR whose auto-merge is armed and applies the guard to its
-    CURRENT head (draft, no review PASS / tester PASS for this head, Tier R label without the merge-OK, owner gate: merge_rules.review_refusal + runner.merge_block). A refused head is disarmed, so
-    an arming made for an older head cannot merge a head that moved (main merged in, a push) before the checks went green. Pending / red checks alone keep the arming (GitHub waits for green).
-    #5314: GitHub Actions has no review log and could not read the owner gate, so two answers there say nothing about the PR: "not an Opus review" and "cannot read the owner gate". Where no log exists they do
-    not disarm a PR that was armed for this very head (armed_for_head): the runner's own guard judged both when it armed it (a gate that closes after that is not seen here). Every other rule disarms, and so does everything on a Tier R PR or a head that moved.
+    """#2972, the mechanism that needs no live runner pass: merge.yml looks at every OPEN PR whose auto-merge is armed and applies the guard to its
+    CURRENT head (draft, no review PASS / tester PASS for this head, Tier R label without the merge-OK, owner gate, stale CI: merge_rules.review_refusal + runner.merge_block + stale_ci_refusal). A refused head is
+    disarmed, so an arming made for an older head cannot merge a head that moved (main merged in, a push) before the checks went green. Pending / red checks alone keep the arming (GitHub waits for green).
+    #5694: it judges only what a GitHub runner can read. The review log is on the runner's machine, so "was it an Opus review" is not asked here (no_log=True): the runner's guard asks it at every merge and arming.
+    #5314: an owner gate that cannot be read says nothing about the PR: it does not disarm one the factory's bot armed for this very head (armed_for_head), any other arming it does. A Tier R PR stays strict.
     -> (0, [lines]); a failed disarm is a ::warning:: line + an alarm, never rc 3 (#3093)."""
     gh = gh or _R().gh
-    has_log = (_R().RUNS / "review_log.jsonl").exists()      # once, before the reads below can write a row to it
     rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", "number")
     try: rows = json.loads(out) if rc == 0 else []
     except ValueError: rows = []
@@ -213,9 +165,8 @@ def sweep_armed(gh=None):
         why = MR.review_refusal(p, diff if drc == 0 else "")
         if why.startswith("the tests are not green"): why = ""      # pending / red checks: GitHub's own wait
         if not why:
-            no_log = not has_log and armed_for_head(p)
-            why = _R().merge_block(pr, sha=sha, no_log=no_log)
-            if no_log and why.startswith("cannot read the owner gate of #"): why = ""      # #5314: the last rule of merge_block; a Tier R PR's own card reads "of PR #"
+            why = _R().merge_block(pr, sha=sha, no_log=True)
+            if why.startswith("cannot read the owner gate of #") and armed_for_head(p): why = ""      # #5314: the last rule of merge_block; a Tier R PR's own card reads "of PR #"
         why = why or stale_ci_refusal(p, gh)     # #3809: an arming made on a CI that did not see main's change to the same file
         if not why: continue
         rc2, line = refuse(pr, f"PR #{pr}: armed auto-merge refused for head {sha[:7]}: {why}", gh, True)
@@ -223,104 +174,12 @@ def sweep_armed(gh=None):
         lines.append(line)
     return 0, lines
 
-def merged_results_env(env=None):
-    """The merged-tools job's result from env MERGED_TESTS: {pr: {sha, why}} (failures only); anything unreadable = {} (nothing refused)."""
-    try: d = json.loads((env if env is not None else __import__("os").environ).get("MERGED_TESTS") or "{}")
-    except ValueError: return {}
-    return d if isinstance(d, dict) else {}
-
-def fair_deadline(now, deadline, left):
-    """Pure: the deadline for the next PR = now + the time still available / the PRs still to test (min 1), never past the shared deadline."""
-    return min(deadline, now + max(0.0, deadline - now) / max(1, left))
-
-def merged_results(prs, gh=None, test=None, deadline=None, now=None, main_sha=None):
-    """#1827 (3), run by the token-free `merged-tools` job (merge.py --merged-tests): the tools tests on each open non-draft PR of a TRUSTED author (#800: the owner login or the App bot; never a fork, never a stranger: the tests are the PR's own code) merged with main -> {pr: {sha, why}} for
-    the ones that FAIL. ONE deadline for the whole call, shared fairly (fair_deadline), so many PRs never pass the job limit and a red PR cannot starve the later ones.
-    `test(sha, deadline)` -> '' | why (default merged_tests.refusal)."""
-    import time, merged_tests
-    gh, test, now = gh or _R().gh, test or (lambda sha, dl: merged_tests.refusal(sha, deadline=dl)), now or time.time
-    end = deadline if deadline is not None else now() + merged_tests.BUDGET_S
-    out = {}
-    for i, pr in enumerate(prs):
-        rc, o = gh("pr", "view", pr, "--json", "state,isDraft,headRefOid,author,isCrossRepository")
-        try: p = json.loads(o) if rc == 0 else {}
-        except ValueError: p = {}
-        sha = p.get("headRefOid") or ""
-        if (p.get("state") or "").upper() != "OPEN" or p.get("isDraft") or not re.fullmatch(r"[0-9a-f]{40}", sha): continue
-        if p.get("isCrossRepository") or not trust.ok(p):      # review of PR 2159: this job runs the PR's code in the repo's own context: only the #800 trusted authors, never a fork or a stranger
-            print(f"::notice::merged tools tests: PR #{pr} is from an untrusted author or a fork; not fetched, not run"); continue
-        if now() >= end: print(f"::notice::merged tools tests: no time left for PR #{pr}; not run (the tools CI job runs them)"); continue
-        why = test(sha, fair_deadline(now(), end, len(prs) - i))
-        if why: out[str(pr)] = {"sha": sha, "why": why}
-    m = (main_sha or _main_sha)() if prs else ""
-    if m: out["_main"] = m      # #3061: the main these results ran on (merge_in_actions refuses when main moved)
-    return out
-
-def _main_sha():
-    import merged_tests
-    r = merged_tests._git(None, "rev-parse", "origin/main")
-    return r.stdout.strip() if r.returncode == 0 else ""
-
-def merge_batch(prs, merge=None):
-    """#3061: the merged-tools result of every PR in the batch was computed against the main from BEFORE the batch (two PRs green alone, red together: main broke).
-    So after the first PR merges, the others are held (rc 0, 'main moved'): the next run (the 15-minute backstop, or the next workflow trigger) re-tests them on the new main.
-    Nothing touches a PR head (no update-branch), so an owner merge-OK for that head stays valid. A refused PR does not move main, so it does not hold the rest. -> (rc, [lines])."""
-    merge, rcs, lines, merged = merge or merge_in_actions, [], [], False
-    for pr in prs:
-        if merged and len(prs) > 1:
-            lines.append(f"PR #{pr}: held: main moved (a PR of this batch merged); its tests ran on the older main, so the next run tests it on the new one"); continue
-        rc, line = merge(pr); lines.append(line); rcs.append(rc)
-        merged = merged or (rc == 0 and " merged" in line and "already" not in line and "nothing to do" not in line)
-    return max(rcs + [0]), lines
-
-def targets(argv, gh=None):
-    """PR numbers named by `--all` | `--pr n` | `--issue n` (possibly several groups, as the workflow passes them); None on bad usage."""
-    num = lambda x: x.lstrip("#").isdigit()
-    prs, i = [], 0
-    while i < len(argv):
-        if argv[i] == "--all": prs += open_prs(gh); i += 1
-        elif argv[i] in ("--pr", "--issue") and i + 1 < len(argv) and num(argv[i + 1]):
-            n = argv[i + 1].lstrip("#"); prs += [n] if argv[i] == "--pr" else issue_prs(int(n), gh); i += 2
-        else: return None
-    return list(dict.fromkeys(prs))
-
-def issue_prs(n, gh=None):
-    """Open PR numbers whose body names issue n (Fixes / Closes / ...)."""
-    rc, out = (gh or _R().gh)("pr", "list", "--state", "open", "--limit", "100", "--json", "number,body")
-    try: rows = json.loads(out) if rc == 0 else []
-    except ValueError: rows = []
-    return [str(r["number"]) for r in rows if n in _R().pr_issues(r.get("body"))]
-
-def open_prs(gh=None):
-    """Open, non-draft PR numbers (the schedule backstop of the merge workflow)."""
-    rc, out = (gh or _R().gh)("pr", "list", "--state", "open", "--limit", "100", "--json", "number,isDraft")
-    try: rows = json.loads(out) if rc == 0 else []
-    except ValueError: rows = []
-    return [str(r["number"]) for r in rows if not r.get("isDraft")]
-
 def main(argv):
-    if argv[:1] == ["--merged-tests"]:      # the token-free `merged-tools` job: prints one line, `result=<json>` (also written to $GITHUB_OUTPUT by the workflow step)
-        prs = targets(argv[1:]) if merge_where() == "actions" else []
-        if prs is None: print(__doc__); return 2
-        print("result=" + json.dumps(merged_results(prs), separators=(",", ":"))); return 0
-    num = lambda x: x.lstrip("#").isdigit()
-    sweep_rc = 0
-    if argv == ["--sweep"]:                # #2972: only the disarm sweep, any merge_where (the workflow runs it with the job's own token, no App key needed)
-        rc, sl = sweep_armed()
-        for l in sl: print(l)
-        return rc
-    if argv == ["--all"]:                  # #2972: the backstop disarms an armed PR whose current head the guard refuses, in every merge_where mode
-        sweep_rc, sl = sweep_armed()
-        for l in sl: print(l)
-    if argv == ["--all"] or (len(argv) == 2 and argv[0] in ("--pr", "--issue") and num(argv[1])):
-        if argv[0] == "--all": prs = open_prs() if merge_where() == "actions" else []
-        elif argv[0] == "--pr": prs = [argv[1].lstrip("#")]
-        else: prs = issue_prs(int(argv[1].lstrip("#"))) if merge_where() == "actions" else []
-        if not prs: print(f"no open PR to merge ({' '.join(argv)}, merge_where={merge_where()})"); return sweep_rc
-        rc, lines = merge_batch(prs)
+    if argv == ["--sweep"]:                # #2972: only the disarm sweep (the workflow runs it with the job's own token, no App key needed)
+        rc, lines = sweep_armed()
         for l in lines: print(l)
-        return max(rc, sweep_rc)
-    if len(argv) != 1 or not num(argv[0]):
+        return rc
+    if len(argv) != 1 or not argv[0].lstrip("#").isdigit():
         print(__doc__); return 2
     rc, line = merge_pr(argv[0].lstrip("#"))
     print(line)
@@ -767,7 +626,7 @@ def merge_block(pr, log=None, repo=None, sha="", no_log=False):
 def _merge_block(pr, log=None, repo=None, sha="", no_log=False):
     """#636: the one guard before any merge (runner and tools/runner/merge.py): draft, blocked / no-automerge / owner-merge, owner gate.
     #814: a GAME PR (repo=) also needs neutral commit e-mails; an INFRA PR that changes the game tree is held during the flip and
-    refused after it (tools/split/guards.py). #5314: no_log=True (only the disarm sweep where no review log exists, never a merge) skips the Opus review rule of a PR with no Tier R label (#2644); a closed gate is not read a second time."""
+    refused after it (tools/split/guards.py). #5314: no_log=True (only the disarm sweep, never a merge) skips the Opus review rule of a PR with no Tier R label (#2644); a closed gate is not read a second time."""
     if repo and repo != _R().REPO:
         js = _R().remote.rest(_R().run, "pr", "view", pr, "--repo", repo, "--json", "isDraft,labels,isCrossRepository")[1]
         why = merge_refusal(js)
@@ -789,7 +648,7 @@ def _merge_block(pr, log=None, repo=None, sha="", no_log=False):
     if merge_ok_labels(d.get("labels")):                        # #904: Tier R: only the owner's merge-OK for THIS head lets it through
         allow, by_approver, why = _R().owner_allow(pr, sha or d.get("headRefOid") or "", d, body)
         if why: return why
-    elif not no_log and _R().merge_rules_where_pc() and not _handoff_pr(pr, d, log) and not _R().model_gate_cleared(pr, sha or d.get("headRefOid") or "", _R().pr_issues(body)) and _R().MERGE_OK(pr, sha or d.get("headRefOid") or "", _R().pr_issues(body)) != "open":
+    elif not no_log and not _handoff_pr(pr, d, log) and not _R().model_gate_cleared(pr, sha or d.get("headRefOid") or "", _R().pr_issues(body)) and _R().MERGE_OK(pr, sha or d.get("headRefOid") or "", _R().pr_issues(body)) != "open":
         return "the review was not an Opus medium+ run on this head: the Opus approver must approve it first (#2644)"
     why = merge_refusal(js, allow_owner=allow)
     if why: return merge_ok_hint(why) if merge_ok_labels(d.get("labels")) else why     # #1301: say where the owner answers
@@ -1160,7 +1019,7 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
     if d.get("baseRefName") not in (None, "", _R().BRANCH):           # #3615: stacked on another open PR: no card, no approver; the base merges first
         raise _R().MergeOkWaiting(f"PR #{pr} is stacked on {d.get('baseRefName')}: waits for its base (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
     if not merge_ok.owner_labels(d.get("labels")):
-        if _R().merge_rules_where_pc(): model_gate_wait(pr, sha, d, issues, log, update)     # #2644: Opus medium+ review on this head, or the Opus approver first
+        model_gate_wait(pr, sha, d, issues, log, update)     # #2644: Opus medium+ review on this head, or the Opus approver first
         return
     st = _R().MERGE_OK(pr, sha, issues)
     if st == "error":                                           # #4974: 3 unreadable passes in a row: 30 min before the next try (one orchestrator line)
@@ -1312,10 +1171,6 @@ def held_merge_ok(n, info, gate=None):
 
 class GateUnreadable(Exception):
     """#908: the owner gate could not be read (GitHub slow under load): not the issue's fault, the merge step retries next pass."""
-
-def merge_rules_where_pc():
-    """#2644: the review log lives on the runner's machine; with merge_where = actions the merge workflow cannot read it, so the gate is the runner's alone."""
-    import merge_rules; return merge_rules.where(_R().CFG) == "pc"
 
 class MergeOkWaiting(GateUnreadable):
     """#904/#1259: hold a Tier R PR for a readable merge-OK wait, or retry on the next pass if the gate is unreadable."""
@@ -1479,17 +1334,14 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
             w = _R().merge_block(pr, log, sha=sha)
         if w: why["merge"] = w[:160]; _R().log_to(log, f"[runner] #2943: PR #{pr}: merge refused: {w[:200]}")   # the real reason in the run log and the blocked note
         return w
-    actions = merge_rules.where(_R().CFG) == "actions" and _R().cur_repo() == _R().REPO   # #862: the merge workflow (INFRA repo only) merges with the App token; the runner only waits for it. A GAME PR keeps the runner merge
     def merge():                                                 # #185: no lock: GitHub merges atomically; the deploy keeps its own lock
         if refused(): return False
-        if actions: why["merge"] = "merge_where = actions: the merge workflow has not merged it"; return False
         rc_, o_ = _R().gh("pr", "merge", str(pr), "--squash", "--match-head-commit", sha, log=log)
         if rc_ == 0 or state() == "merged": return True          # #302: GitHub's auto-merge may have merged it a moment earlier
         why["merge"] = " ".join(o_.split())[:160]
         return "moved" if head_modified(o_) else "conflict" if merge_conflict(o_) else False
     def mark():                                                  # #185: only reached after VERDICT PASS (process() calls us after the review loop)
         if refused(): return False
-        if actions: return "auto"                                # #862: no gh pr merge here; the workflow merges once review, tests and gates are in
         rc_, o_ = _R().gh("pr", "merge", str(pr), "--auto", "--squash", "--match-head-commit", sha, log=log)
         if rc_ == 0: return "auto"
         if auto_refused_clean(o_):                               # already green and clean: GitHub refuses --auto -> merge directly
@@ -1511,7 +1363,6 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
             sha = cur
         timeout_s = int(_R().CFG.get("ci_timeout_minutes", 60)) * 60
         res = _R().ci_merge(get_checks, rerun, merge, _R().time.sleep, timeout_s, stamp=stamp, ended=over, mark=mark, state=state, pending_poll_s=60,
-                       grace=_R().merge_grace(actions, timeout_s, 30),
                        note=lambda w: _R().log_to(log, f"[runner] #5829 #{pr}: the checks are still queued or running after {w // 60} min: waiting on"))
         if res[0] != "moved": break
     if res[0] == "ended": raise _R().Ended("CI merge")

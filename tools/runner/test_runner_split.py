@@ -23,7 +23,7 @@ def _ceiling_in(src):
 def check_growth(root, ceiling, base="origin/main", in_ci=False, fail=True):
     """#5450: '' when runner.py is not longer than at the merge base of HEAD and `base`, or CEILING changed since then. Longer: AssertionError
     (fail=False: the message is returned). Merge base unreadable: AssertionError in CI, else the 'not checked' note is returned.
-    The working file is measured, so a tree with the PR merged but not committed (merged_tests.py) is judged too."""
+    The working file is measured, so a tree with the PR merged but not committed is judged too."""
     mb = _git(root, "merge-base", base, "HEAD")
     old, guard = (_git(root, "show", f"{mb.stdout.strip()}:{f}") for f in (RUNNER, GUARD))
     if mb.returncode or old.returncode or guard.returncode:

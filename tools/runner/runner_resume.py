@@ -43,7 +43,7 @@ def fix_resume(red0, info, pr=0):
 def _ask(body, created, new, test):
     """test(git, judged head, new, main) -> bool, asked for the head the VERDICT / TEST comment (`body`, made at `created`) judged. The judged head comes from git (the
     cached PR list has no commit ids): the newest commit of the branch's own line that the comment belongs to (_on_head). Reads in the PR's checkout (mech_root; a
-    shallow one, as in merge.yml, is completed first). No older head or anything unreadable = False (a new review / test). Never raises.
+    shallow one, as in the sweep of merge.yml, is completed first). No older head or anything unreadable = False (a new review / test). Never raises.
     #5284: main is fetched at most once per MAIN_FRESH_S and a commit that is here is never fetched again. An older main can only say False, never a
     wrong True; the merge step fetches main itself."""
     try:
