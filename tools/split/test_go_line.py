@@ -9,7 +9,7 @@ import deploy_flip as F, go_line as GL, three_repos as T
 
 H, NOW = 3600, 1_800_000_000.0
 writes = []
-def world(p0=(), tests=("completed", "success"), preview="success", running=False, merged=0, var=None, perms=None, open_non_p0=(), unreadable_issue=None):
+def world(p0=(), tests=("completed", "success"), preview="success", running=False, merged=0, var=None, perms=None, open_non_p0=(), unreadable_issue=None, canary_p0=()):
     """a fake gh: every repo green by default; records any write (must stay empty for --check)."""
     def run(cmd, input=None):
         if "-X" in cmd: writes.append(cmd); return 0, "{}"
@@ -20,6 +20,8 @@ def world(p0=(), tests=("completed", "success"), preview="success", running=Fals
         if "/workflows/tests.yml/runs" in path: return 0, json.dumps({"workflow_runs": [{"status": tests[0], "conclusion": tests[1], "head_sha": "h1"}]})
         if path.endswith("/commits/h1/status"): return 0, json.dumps({"statuses": [{"context": "preview-compare", "state": preview}]})
         if "/workflows/deploy.yml/runs?status=" in path: return 0, json.dumps({"total_count": 1 if running else 0})
+        if path == f"repos/{repo}/issues?state=open&labels=P0,creator%3Acanary&per_page=100&page=1":
+            return 0, json.dumps([{"number": number} for number in canary_p0])
         if "/issues/" in path:
             number = int(path.rsplit("/", 1)[-1])
             if number == unreadable_issue:
@@ -47,6 +49,8 @@ for kw, word in (({"tests": ("completed", "failure")}, "tests"), ({"preview": "f
 other_p0s = (5789, 4671, 5772, 5708)
 go, bad, _ = chk(p0=other_p0s)
 assert go and not bad, bad
+go, bad, lines = chk(p0=(*other_p0s, 6282), canary_p0=(6282,))
+assert not go and bad == ["open P0 issue #6282"] and lines[-1] == "NO-GO: open P0 issue #6282", lines
 for blocker in (5314, 6260, 6240):
     go, bad, _ = chk(p0=(*other_p0s, blocker))
     assert not go and bad == [f"open P0 issue #{blocker}"], bad
@@ -56,6 +60,11 @@ go, bad, _ = chk(p0=other_p0s, open_non_p0=(5314, 6260, 6240))
 assert go and not bad, bad
 go, bad, _ = chk(unreadable_issue=6260)
 assert not go and bad == ["cutover P0 issue #6260 in o/i could not be read"], bad
+for blocker, unreadable in ((5314, 6260), (6260, 5314)):
+    go, bad, lines = chk(p0=(blocker,), unreadable_issue=unreadable)
+    assert not go and lines[-1] == (
+        f"NO-GO: open P0 issue #{blocker}; cutover P0 issue #{unreadable} in o/i could not be read"
+    ), lines
 go, bad, _ = chk(lag0=lambda: False); assert not go and "lag 0" in " ".join(bad)
 # a watch item that FAILS blocks, except merges in the game repo (that one is expected before the flip)
 go, bad, _ = chk(watch=lambda s, n, f: {"merges": ("FAIL", "o/g: 0"), "access": ("FAIL", "o/g missing")}); assert not go and "access" in " ".join(bad) and "merges" not in " ".join(bad), bad

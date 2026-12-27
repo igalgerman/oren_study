@@ -51,6 +51,35 @@ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
  await setV(E.z.n2);await p.evaluate(()=>document.querySelector('#sTal .fr .frcheck').click());
  const E2=await p.evaluate(()=>({dis:document.querySelector('#sTal .fr .frcheck').disabled,all:document.querySelectorAll('#sTal .fr .frall svg').length}));
  ok('equivalence: a different amount is not accepted; the same amount (n2 of d2) is, and all three pictures show it',E1===false&&E2.dis&&E2.all===3,JSON.stringify([E1,E2]));
+ // #6200 measure before scrolling: even a partially clipped Check button can have a full DOM rect.
+ const originalViewport=p.viewportSize();
+ for(const [width,height] of [[1366,768],[390,844]]){
+   await p.setViewportSize({width,height});
+   await open(4);await sleep(250);
+   const layout=await p.evaluate(isPhone=>{
+     const screens=document.querySelector('#screens');
+     const check=document.querySelector('#sTal .frcheck').getBoundingClientRect();
+     const clip=screens.getBoundingClientRect();
+     const visible=check.width>0&&check.height>0&&
+       check.top>=Math.max(0,clip.top)&&check.bottom<=Math.min(innerHeight,clip.bottom)&&
+       check.left>=Math.max(0,clip.left)&&check.right<=Math.min(innerWidth,clip.right);
+     const taps=[];
+     if(isPhone)for(let tap=1;tap<=2;tap++){
+       document.querySelector('#sTal .helpbtn').click();
+       const bubble=document.querySelector('.frc .frb');
+       bubble?.getAnimations().forEach(animation=>animation.finish());
+       const box=bubble?.getBoundingClientRect();
+       const button=document.querySelector('#sTal .frcheck').getBoundingClientRect();
+       const clear=box&&box.width>0&&box.height>0&&(
+         box.bottom<=button.top||box.top>=button.bottom||box.right<=button.left||box.left>=button.right);
+       taps.push({tap,clear,bubble:box?.toJSON(),check:button.toJSON()});
+     }
+     return {visible,check:check.toJSON(),clip:clip.toJSON(),taps};
+   },width===390);
+   ok('#6200 '+width+'x'+height+' equivalence: Check is fully visible',layout.visible,JSON.stringify(layout));
+   for(const tap of layout.taps)ok('#6200 phone help tap '+tap.tap+': the visible bubble clears Check',tap.clear,JSON.stringify(tap));
+ }
+ await p.setViewportSize(originalViewport);
  // (d2) #6145 the two help lines match the pictures: every pair of the list itself (O.rand is steered so that pair k is the first task), through the help button
  const HL=await p.evaluate(async()=>{const O=window.OREN,F=window.FR,T=window.TAL,bad=[],more=new Set(),fewer=new Set(),r0=O.rand,sl=ms=>new Promise(r=>setTimeout(r,ms));
    const list=F.EQ||[],flat=t=>String(t||'').replace(/<b>.*?<\/b>\s*/,''),bare=t=>t.replace(/[\u0591-\u05c7]/g,'');

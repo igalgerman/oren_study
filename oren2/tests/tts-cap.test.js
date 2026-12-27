@@ -51,7 +51,7 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
   await countedBy('/api/tts/pregen (2 new sentences)', () => f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: ['פְּרֶגֶן אֶחָד', 'פְּרֶגֶן שְׁנַיִם'] }) }), 2);
   { const Date0 = Date.now; let now = Date0() + 3600e3; Date.now = () => now;   // the site's queue runs when the page is opened (30 s apart)
     await f('/api/tts/queue', { method: 'POST', body: JSON.stringify(['תּוֹר אֶחָד']) });
-    await countedBy('the queue (made while the game is used)', async () => { now += 31000; await f('/'); }); Date.now = Date0; }
+    await countedBy('the queue (made while the game is used)', async () => { now += 31000; await f('/api/save/x'); }); Date.now = Date0; }
   await countedBy('/api/tts/verify with fresh audio (goes through try)', async () => { env.GEMINI_KEY = 'g'; const c = calls.length;
     const gf = globalThis.fetch; globalThis.fetch = async (u, o) => /generativelanguage/.test(String(u)) ? new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"heard":"x","ok":true}' }] } }] })) : gf(u, o);
     await f('/api/tts/verify', { method: 'POST', body: JSON.stringify({ t: 'וֵרִיפַיי טָרִי', fresh: true }) }); globalThis.fetch = gf; delete env.GEMINI_KEY; });
@@ -133,7 +133,7 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
 
   // 10. #6123 a sentence that always fails does not hold the background queue: the next one is still made, and the bad one reaches Google at most 3 times, then it is dropped
   { const Date0 = Date.now; let now = Date0() + 48 * 3600e3; Date.now = () => now; const gf = globalThis.fetch;
-    const left = async () => (await (await f('/api/tts/queue')).json()).left, visit = async () => { now += 31000; await f('/'); await Promise.all(pend.splice(0)); };
+    const left = async () => (await (await f('/api/tts/queue')).json()).left, visit = async () => { now += 31000; await f('/api/save/x'); await Promise.all(pend.splice(0)); };
     const run = async (name, bad, answer, stop) => { const good = bad + ' טוֹב'; let nb = 0, ng = 0; setUsed(0); D1.down = stop || null;
       globalThis.fetch = async (u, o) => { const t = JSON.parse(o.body).input.text; if (t === bad) { nb++; return answer(u, o); } if (t === good) ng++; return gf(u, o); };
       await f('/api/tts/queue', { method: 'POST', body: JSON.stringify([bad, good]) });
@@ -146,7 +146,7 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
     { let r = await run('403', 'תּוֹר סָגוּר', () => new Response('{}', { status: 403 })); ok('#6123 queue, Google 403 (key or quota, not the sentence): nothing is dropped and the month is not used', r.left === 2 && r.ng === 0 && used() === 0, JSON.stringify(r) + ' used ' + used());
       await visit(); ok('#6123 queue: both are made once Google answers again', (await left()) === 0); }
     { let n = 0; globalThis.fetch = async () => { n++; return new Response('{}', { status: 500 }); }; await f('/api/tts/queue', { method: 'POST', body: JSON.stringify(['תּוֹר זְמַן']) }); await visit();
-      const w2 = (await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href + '?iso6123')).default; now += 5000; await w2.fetch(new Request('https://oren.test/'), env, ctx); await Promise.all(pend.splice(0));
+      const w2 = (await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href + '?iso6123')).default; now += 5000; await w2.fetch(new Request('https://oren.test/api/save/x'), env, ctx); await Promise.all(pend.splice(0));
       ok('#6123 queue: the time of a failed try is stored, another worker instance waits the 30 seconds too', n === 1, 'calls ' + n); globalThis.fetch = gf; await visit(); }
     { globalThis.fetch = async (u, o) => /שֵׁנִי רֵיק/.test(o.body) ? js({ audioContent: '' })() : gf(u, o); const j = await (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: ['פְּרֶגֶן שֵׁנִי רֵיק', 'פְּרֶגֶן אַחֲרָיו'] }) })).json(); globalThis.fetch = gf;
       ok('#6123 pregen: empty audio is reported and the next text is still made', j.res.join() === 'google 204,new', JSON.stringify(j.res)); }

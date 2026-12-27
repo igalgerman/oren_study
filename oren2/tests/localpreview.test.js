@@ -10,6 +10,8 @@ const start = () => new Promise((yes, no) => { const p = spawn(process.execPath,
 (async () => {
   const a = await start(), b = await start(), f = (s, u, o) => fetch(s.url + u, o), U = '/api/save/' + '6b'.repeat(16);
   ok('the page is the game', (await (await f(a, '/')).text()).includes('window.OREN'));
+  const hd = async u => { const r = await f(a, u); return [r.status, r.headers.get('content-type'), r.headers.get('cache-control')].join(' | '); }, want = { '/sw.js': '200 | text/javascript; charset=utf-8 | no-cache', '/sfx/tap.mp3': '200 | audio/mpeg | public, max-age=86400', '/sfx/none.mp3': '404 | text/html; charset=utf-8 | no-store' };
+  for (const u in want) ok('#6242 static as on the live site: ' + u, await hd(u) === want[u], await hd(u));
   ok('a missing save is 404', (await f(a, U)).status === 404);
   ok('a test save is stored and read back', (await f(a, U, { method: 'PUT', body: JSON.stringify({ v: 4, smoke: 'x', gems: 7 }) })).status === 200 && (await (await f(a, U)).json()).gems === 7);
   ok('another preview does not see it: each has its own database', (await f(b, U)).status === 404);
