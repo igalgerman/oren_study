@@ -46,7 +46,10 @@ const qday = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'Amer
 const log = m => { const l = new Date().toISOString().slice(11, 19) + ' ' + m; console.log(l); fs.appendFileSync(LOG, l + '\n'); };
 let S = { items: {}, nik: {}, applied: {}, queue: [], day: '', writes: 0 };
 const HAD = fs.existsSync(STATE);   // #815 no state file = an empty cache (the first run in a new repo)
+// Cached state can be uploaded by CI. Keep measurement counts in the private report.
+const cachedMeasure = ({ pass, few, limit, by, sig }) => ({ pass, few, limit, by, sig });
 try { S = { ...S, ...JSON.parse(fs.readFileSync(STATE, 'utf8')) }; } catch (e) {}
+if (S.measure) S.measure = cachedMeasure(S.measure);
 const save = () => fs.writeFileSync(STATE, JSON.stringify(S));
 if (S.day !== today()) { S.day = today(); S.writes = 0; }
 
@@ -390,7 +393,7 @@ async function local() {
     const Q = he.filter(x => { const o = S.local[id(x)]; return arg('--again') || !o || o.n !== sig(x) || o.st === 'wait'; });
     log(`local check: ${Q.length} to hear of ${he.length}`);
     for (const x of Q) { if (late()) break; const io = localIo(ear, x, tries < TRIES), mk = io.make; if (mk) io.make = t => tries++ < TRIES ? mk(t) : null;
-      const r = await VL.checkClip(x.t, nik(x.t), WORDLIST, io); C[r.st] = (C[r.st] || 0) + 1; n++;
+      const r = await VL.checkClip(x.t, nik(x.t), WORDLIST, io, S.measure.limit); C[r.st] = (C[r.st] || 0) + 1; n++;
       if (r.st !== 'none') S.local[id(x)] = { t: x.t, st: r.st, n: sig(x) };
       if (r.st === 'fix') for (const [w, v] of Object.entries(r.only)) markFix(x, w, v);
       if (r.st === 'bad') { const o = rec(x); o.st = 'bad'; o.n = nik(x.t); o.note = 'הבודק המקומי: ' + (r.words.join(', ') || 'מילה מיותרת'); o.pend = r.words.map(w => ({ word: w, want: S.nik[x.t] && tokens(S.nik[x.t]).find(t => plain(t) === w) || w })); }
@@ -406,11 +409,15 @@ async function measureLocal(nik, ear) {
   const dict = (await call('/api/tts/fix')).j; if (!dict) { log('measure: the site did not answer'); process.exitCode = 1; return; }
   const L = VL.marked(j.marks || [], x => (S.items[id(x)] || {}).st === 'fix' || !x.ok && !!(S.regen || {})[pregenKey(x)] || VL.repaired(x, dict, j.votes || {})), rows = [];
   const sig = sid(JSON.stringify([checker(), L])); if (S.measure && S.measure.sig === sig) { log(`measure: ${S.measure.pass ? 'PASS' : 'FAIL'} (an earlier run: same checker, same marks)`); if (!S.measure.pass) process.exitCode = 1; return S.measure; }
-  for (const x of L) { const n = nik(x.t); if (!n) continue; const r = await VL.checkClip(x.t, n, WORDLIST, localIo(ear, x, false)); if (r.st !== 'none') rows.push({ id: sid(x.t), good: x.good, passed: r.st === 'ok', words: r.words, extra: r.extra, unknown: r.unknown }); }
-  const m = VL.measure(rows), dir = '~/.oren/'.replace('~', os.homedir()), file = path.join(dir, 'voicecheck-local.json'); fs.mkdirSync(dir, { recursive: true });
+  for (const x of L) { const n = nik(x.t); if (!n) continue;   // judged under every limit, the clip fetched and heard once
+    const io = localIo(ear, x, false), heard = {}, passed = {}; let clip, r;
+    const once = { ...io, clip: () => clip = clip || io.clip(), hear: (b, again) => heard[!!again] = heard[!!again] || io.hear(b, again) };
+    for (const limit of VL.LIMITS) { r = await VL.checkClip(x.t, n, WORDLIST, once, limit); if (r.st === 'none') break; passed[limit] = r.st === 'ok'; }
+    if (r.st !== 'none') rows.push({ t: sid(x.t), good: x.good, passed }); }
+  const m = VL.tune(rows), dir = '~/.oren/'.replace('~', os.homedir()), file = path.join(dir, 'voicecheck-local.json'); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...m, marks: L.length, judged: rows.length, rows }, null, 1));
   log(`measure: ${m.pass ? 'PASS' : 'FAIL'}${m.few ? ', too few marks to judge' : ''} (bad caught: ${m.sharp ? 'pass' : 'fail'}, false alarms: ${m.calm ? 'pass' : 'fail'}; the numbers: ${file})`); if (!m.pass) process.exitCode = 1;
-  return { ...m, by: checker(), sig };
+  return cachedMeasure({ ...m, by: checker(), sig });
 }
 if (!MAIN) module.exports = { clipOf, localIo, voteScope, variants, diff, todo, lint, report, sweepDue, mayCall, countCall, sweepNote, qday, sigOf, reviewData, seed, bump, S };
 else (async () => {
