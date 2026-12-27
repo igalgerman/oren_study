@@ -92,7 +92,7 @@ if status == "change":
         forms = [c for c in d.rows(d.WRAPPED_INLINE, d.STEPS) if mark in c]
         assert d.through(g, forms), ("today's guard already refuses", mark)
 # m. the owner's only, never run by an agent
-e = next(x for x in json.loads((HERE / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"] if x["id"] == "5888")
+e = json.loads((HERE / "owner_scripts" / "registry" / "5888.json").read_text(encoding="utf-8"))
 assert e["kind"] == "owner-only" and e["reason"] == "settings" and e["file"] == SCRIPT.name, e
 assert {f: read(f) for f in FILES} == real, "the live files are never written"
 shutil.rmtree(tmp, ignore_errors=True)

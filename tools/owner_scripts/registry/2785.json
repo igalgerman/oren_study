@@ -1,0 +1,10 @@
+{
+ "id": "2785",
+ "file": "2785_fam_switch.py",
+ "status": "retired",
+ "kind": "owner-only",
+ "reason": "gate",
+ "gate_reason": "never: a kid-data access switch (privacy); the owner turns it on after a parent device is connected",
+ "added": "2026-12-07T15:40:00Z",
+ "note": "retired (#4113): the owner declined the family devices switch on 11 Dec (#3540); the file stays"
+}
