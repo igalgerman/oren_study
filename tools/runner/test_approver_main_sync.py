@@ -17,6 +17,7 @@ def fake_gh(*a, **k):
     if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": []})
     return 0, ""
 R.gh = fake_gh
+R.HIS_FILE_RENAMED = lambda pr, log=None: False      # #5299: tested in test_5299_no_merge_card.py
 R.time.sleep = lambda s: None
 asked, order = [], []
 R.APPROVER_ASK = lambda pr, sha, issues, d, log=None: order.append("ask") or asked.append((pr, sha)) or True

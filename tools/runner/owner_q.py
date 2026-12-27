@@ -1189,7 +1189,9 @@ def _flush_one(gh=None, now=None):
                 a = MO.answered_head(mk[0], mk[1], p.get("gates") or None)
                 if a is None or (not a and not ghcache.quick_left()): _note_skipped(p); continue
                 if a: drop_pending(key_of(p["window"], p["question"]), "the owner already answered this head (#3935)"); continue
-            if not ghcache.quick_left(): break
+                his = MO.CARD_ALLOWED(mk[0], mk[1], p.get("gates"))      # #5299: a queued card of a change the Opus approver decides never goes out
+                if his is None: _note_skipped(p); continue
+                if not his: drop_pending(key_of(p["window"], p["question"]), MO.NOT_HIS); continue
             post(p["window"], p["question"], p.get("tail", ""), gh, p.get("gates", ()), **({} if now is None else {"now": now}))
     flush_answers(gh)
 
@@ -1743,7 +1745,7 @@ def _retire_merge_ok(gh=None):
         try:
             with in_repo(repo), MO.pass_reads():             # #4587: one PR read per card (pr_live keeps the body and labels approver_working needs)
                 qs = open_list(gh) or []
-                gone = MO.retire_stale(qs, MO.pr_live, lambda key, text="": mark_answered(key, text, gh), rejected=MO.approver_rejected, rerouted=MO.approver_working, declined_head=MO.declined, conflicting=MO.pr_conflicting, fixed=MO.reject_to_fix,
+                gone = MO.retire_stale(qs, MO.pr_live, lambda key, text="": mark_answered(key, text, gh), rejected=MO.approver_rejected, rerouted=MO.approver_working, declined_head=MO.declined, conflicting=MO.pr_conflicting, fixed=MO.reject_to_fix, not_owners=MO.not_owners,
                                      escalate=lambda q, pr, head: MO.escalate_rejected(q, pr, head, gh=gh))      # #3015: a rejected head's PASS card is replaced by the card that says the approver rejected
                 out += gone + MO.retire_duplicates([q for q in qs if q["key"] not in gone], lambda key, text="": mark_answered(key, text, gh))      # #3935: a second card for a head the owner answered leaves his list (no answer recorded)
         except Exception as e: _log(f"retire_merge_ok {repo}: {type(e).__name__}: {e}")

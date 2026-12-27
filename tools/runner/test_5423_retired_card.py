@@ -4,6 +4,7 @@ import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-t
 import json, sys
 sys.argv.append("--dry-run")
 import runner as R, owner_q as OQ, merge_ok as M
+M.CARD_ALLOWED = lambda *a: True      # #5299: an owner-only change; which changes are the owner's: test_5299_no_merge_card.py
 
 H1, H2 = "a" * 40, "b" * 40
 BOT, OWNER = "oren-study-bot", "igalgerman"

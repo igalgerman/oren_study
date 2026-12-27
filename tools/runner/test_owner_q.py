@@ -665,6 +665,7 @@ print("ok owner_q #5993 worker question posts first and refusals log the cause")
 
 # #6317: a merge card whose checks use up the whole budget never keeps the other cards waiting (27 Dec: 12 cards stood still behind one with 8 gate issues)
 import merge_ok as _MO
+_MO.CARD_ALLOWED = lambda *a: True      # #5299: owner-only changes; which changes are the owner's: test_5299_no_merge_card.py
 _ah0, _ps0, _tm0 = _MO.answered_head, _MO.pending_stale, OQ.time.time
 def _slow_head(pr, head, issues): _clk[0] += {911: 40, 920: 14}.get(pr, 2); return None if not _GC2.quick_left() else False
 fair = FakeGH(); fair.issues[205] = {"title": OQ.TITLE, "comments": []}
