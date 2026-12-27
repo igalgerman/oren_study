@@ -139,9 +139,18 @@ assert "OSError" in out.getvalue() and "Zorblat" not in out.getvalue(), out.getv
 del calls[:]; job("archive"); job("digest"); job("review")
 import time
 today, yday = (time.strftime("%Y-%m-%d", time.localtime(1_800_000_000.0 - d)) for d in (0, 86400))
-assert calls[0][0][-2:] == ["day", yday] and calls[1][0][-2:] == ["day", yday] and yday in calls[2][1] and today not in calls[2][1], calls
+assert calls[0][0][-2:] == ["day", yday] and calls[1][0][-2:] == ["day", yday] and calls[2][0][-2:] == ["report", yday], calls
 import game_retro
-slot = game_retro.slot_ts(1_800_000_000.0); assert f"{yday}" in J.command("review", slot + 5)[1] and J.command("review", slot + 9 * 3600)[2] == game_retro.drop_name(yday), "on time and nine hours late: the same day"
+slot = game_retro.slot_ts(1_800_000_000.0); assert J.command("review", slot + 5)[0][-1] == yday and J.command("review", slot + 9 * 3600)[0][-1] == yday and J.command("review", slot + 9 * 3600)[2] == game_retro.drop_name(yday), "on time and nine hours late: the same day"
+# 10. #6180: the two reviews print their report through the one model call: the prompt of that day, exit 1 and no report when there is no whole answer
+import claude_call as CC, claude_fake as CF, game_retro as G, game_health_weekly as W
+for mod, args, say in ((G, ["report", today], today), (W, ["report", "2027-W03", today], "Week 2027-W03")):
+    for fake, rc in ((CF.Fake("the report"), 0), (CF.Fake("half a rep", stop_reason="max_tokens"), 1)):
+        CC.RUN = fake; out = io.StringIO()
+        with contextlib.redirect_stdout(out): got = mod.main(args)
+        assert got == rc and (out.getvalue() == "the report\n") == (rc == 0) and "half" not in out.getvalue() and say in fake.calls[0][1]["input"], (mod.__name__, got, out.getvalue())
+    with contextlib.redirect_stderr(io.StringIO()): assert mod.main([]) == mod.main(["report", "--x"]) == 2, "anything else is refused"
+CC.RUN = None
 print("ok jobs")
 
 # #6165: the daily saves service runs the backup directly as the private user.

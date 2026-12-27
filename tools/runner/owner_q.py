@@ -26,13 +26,12 @@ and any other free text (unclear) keep it CLOSED, so a question needs no "do not
 """
 import atomic_io as AW
 import no_lane as NL
-import calendar, contextlib, hashlib, json, os, re, shutil, subprocess, sys, threading, time
+import calendar, contextlib, hashlib, json, os, re, subprocess, sys, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import runner as R
-import model_pins
 import creator   # #4315: creator:<name> tag on every issue
 import ghcache, ghauth, trust, remote
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
@@ -148,15 +147,10 @@ def is_hebrew(t):
 def _claude_hebrew(text):
     """#696: one short plain Hebrew version of an English text (haiku, no tools); None when it fails or under tests."""
     if os.environ.get("OREN_TEST"): return None
-    import usage_entities as UE; UE.log_start("owner-q-hebrew", "haiku")   # #1482
-    try:
-        p = subprocess.run(model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", "haiku", "--no-session-persistence", "--tools", ""]),   # #1329: no tools loaded
-                           input="Write this text for a parent in short, plain Hebrew (no nikud). Keep every option, number and #issue as is. "
-                                 "Output only the Hebrew text.\n\n" + text, capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=TR_TIMEOUT_S, stdin=None, cwd=str(R.ROOT), creationflags=R.no_window())
-    except (OSError, subprocess.TimeoutExpired): return None
-    out = (p.stdout or "").strip()
-    return out if p.returncode == 0 and out and is_hebrew(out) else None
+    import model_call
+    a = model_call.ask("Write this text for a parent in short, plain Hebrew (no nikud). Keep every option, number and #issue as is. Output only the Hebrew text.\n\n" + text,
+                       step="checkers", entity="owner-q-hebrew", model="haiku", effort="", private=True, flags=("--tools", ""), timeout=TR_TIMEOUT_S, cwd=R.ROOT)   # #1329: no tools loaded
+    return a.text if a.ok and is_hebrew(a.text) else None
 
 def _bounded(fn, text, secs):
     """#699: fn(text) in a daemon thread, at most `secs` s; a slow or failing translator -> None."""

@@ -709,8 +709,8 @@ al = [t for t in told1329 if "not posted after" in t]
 assert len(al) == 1 and "#1329b" in al[0], told1329
 # the headless call loads no tools
 OQ.TRANSLATE = None; seen1329 = []; _rs = OQ.subprocess.run; _ot = os.environ.pop("OREN_TEST")
-OQ.subprocess.run = lambda cmd, **k: (seen1329.append(cmd), type("P", (), {"returncode": 0, "stdout": "שלום עולם", "stderr": ""})())[1]
-try: OQ._claude_hebrew("hello")
+OQ.subprocess.run = lambda cmd, **k: (seen1329.append(cmd), type("P", (), {"returncode": 0, "stdout": json.dumps({"type": "result", "subtype": "success", "result": "שלום עולם"}), "stderr": ""})())[1]
+try: assert OQ._claude_hebrew("hello") == "שלום עולם"
 finally: OQ.subprocess.run = _rs; os.environ["OREN_TEST"] = _ot
 assert "--tools" in seen1329[0] and seen1329[0][seen1329[0].index("--tools") + 1] == "", seen1329
 # graphql call of the real wrapper: no --repo (also a reloaded runner)
