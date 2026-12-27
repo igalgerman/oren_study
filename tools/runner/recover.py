@@ -529,6 +529,29 @@ def not_here(R):
     """#5323: '' = this machine holds the control block, else why not."""
     import placement; return placement.why_not("control", R.RUNS)
 
+def codex_start(R, role):
+    """#6177: {program, id, model, effort} when the owner's row puts this role on Codex and it can run there now, else None = Claude. Claude standing in = one journal line."""
+    import codex_role, providers, role_switch
+    try:
+        c = {**R.CFG, **{k: v for k, v in providers.cfg().items() if k in ("role_routing", "providers", "grades")}}      # as the files say now: the watchdog loaded R.CFG at its start
+        tool, why = codex_role.choose(role, c, R.RUNS)
+        if tool == "codex":
+            mid, effort, model = codex_role.model_of(role, c)
+            return {"program": codex_role.program(), "id": mid, "model": model, "effort": effort}
+    except Exception as e: why = f"the check failed ({type(e).__name__}: {e})"
+    if why:
+        print(f"{role}: starts on Claude: {why}"); providers.journal(R.RUNS, "role_on_claude", "warn", None, {"role": role, "why": why})
+    return None
+
+def own_model(R, role, models):
+    """#6177: [control_models] with the model of the owner's row "claude:<model>[:<effort>]" for this role."""
+    try:
+        import providers, role_switch
+        tool, model, effort = role_switch.row(providers.cfg(), role)
+        if tool == "claude" and model: return {**(models or {}), role: {"model": model, "effort": effort or role_model(role, models)[1]}}
+    except Exception as e: print(f"{role}: the owner's row was not read: {e!r}")
+    return models
+
 def start_control(R, name, space_id=None):
     """Start orchestrator / inbox / inspector or the watchdog. Used by recover and by the watchdog's restart check."""
     import freeze
@@ -545,12 +568,17 @@ def start_control(R, name, space_id=None):
     sid = str(uuid.uuid4()) if name in CONTROL else None
     models = control_models(R)
     pack = write_start_pack(R, name, mc) if name in CONTROL else None      # #4810: one file with the handoff, packet and live state; None = the old prompt
+    cx = codex_start(R, name) if name in CONTROL else None      # #6177: the owner's row for this role
+    if name in CONTROL and not cx: models = own_model(R, name, models)
     cwd, argv = control_argv(name, mc, Path(mc) / "tools" / "mods" / "oren-lanes", shutil.which("claude") or "claude",
                              R.pythonw(), R.HERE / "watchdog.py", Path(mc) / "tools" / "mods" / "oren-model", session_id=sid, models=models,
                              subagent_model=str(R.CFG.get("control_subagent_model", "") or ""), no_tab=True, role_env=True, pack=pack,
                              lean=lean_start.lean(name) if name in CONTROL else None)      # #5717
-    if sid:
-        changed = record_session(R.RUNS, name, sid, cwd, model=role_model(name, models), title=next(iter(_rc_names(argv)), ""))
+    if cx:
+        import codex_role
+        argv, sid = codex_role.argv(name, cwd, argv[-1], cx["program"], cx["id"], cx["effort"], R.RUNS, R.pythonw()), ""      # its own hook records the session file (codex_guard.py)
+    if sid is not None:
+        changed = record_session(R.RUNS, name, sid, cwd, model=(cx["model"], cx["effort"]) if cx else role_model(name, models), title=next(iter(_rc_names(argv)), ""), **({"harness": "codex"} if cx else {}))
         if changed:                                   # #1128: a role's model never changes silently
             import handoff
             handoff._log(R.RUNS, changed); print(changed)
@@ -584,17 +612,19 @@ def clear_tab(hc, addr):
     if not isinstance(d, dict): return True      # cannot look: do not block the start, its rc tells
     return not any(t.get("address") == addr and t.get("state") == "live" for t in d.get("terminals", []))
 
-def record_session(runs, role, session, cwd, now=None, model=None, title=None):
+def record_session(runs, role, session, cwd, now=None, model=None, title=None, harness="", transcript=""):
     """#924: .runs/control_sessions.json {role: {session, cwd, started}} so the watchdog knows each role's transcript.
     #1128: model = (model, effort) is stored too; -> the line to log when it differs from the last start, else "".
-    #3572: title = the session's Remote Control title (unique since #3554), so a later handover can name the session it archives."""
+    #3572: title = the session's Remote Control title (unique since #3554), so a later handover can name the session it archives.
+    #6177: harness "codex" = a Codex session; its file (transcript) and id are known only once it runs: its own hook records them."""
     p = Path(runs) / "control_sessions.json"
     try: d = json.loads(p.read_text(encoding="utf-8"))
     except (OSError, ValueError): d = {}
     prev = d.get(role) or {}
     d[role] = {"session": session, "cwd": str(cwd), "started": now or time.time(),
-               "history": (list(dict.fromkeys(x for x in [*(prev.get("history") or []), prev.get("session")] if x and x != session)) + [session])[-50:]}   # #955: the usage table knows old sessions too
+               "history": (list(dict.fromkeys(x for x in [*(prev.get("history") or []), prev.get("session")] if x and x != session)) + ([session] if session else []))[-50:]}   # #955: the usage table knows old sessions too
     if title: d[role]["title"] = title
+    if harness: d[role].update(harness=harness, transcript=str(transcript))
     changed = ""
     if not model and prev.get("model"):      # #1812: an adopted (hand-started/resumed) session has no model of its own: keep the last start's, so the next start logs no false change
         d[role]["model"], d[role]["effort"] = prev["model"], prev.get("effort", "")
@@ -896,6 +926,7 @@ def _outgoing(R, role, t):
     import archive_old
     try: rec = json.loads((Path(R.RUNS) / "control_sessions.json").read_text(encoding="utf-8")).get(role) or {}
     except (OSError, ValueError, AttributeError): rec = {}
+    if rec.get("harness") == "codex": return {}      # #6177: a Codex session has nothing to archive at claude.ai
     return {"session": rec.get("session") or "", "title": archive_old.rc_title(t) or rec.get("title") or "", "addr": (t or {}).get("address", "")}
 
 def _archive_old(R, role, old):

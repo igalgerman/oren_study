@@ -531,9 +531,9 @@ def alarm_text():
         import usage_alarms; return usage_alarms.line()
     except Exception: return ""
 
-def governor_now(now=None):
+def governor_now(now=None, *, fallback_lanes=None):
     """#279: the last governor decision (.runs/governor.json, < 15 min old) without taking a new usage sample -> {lanes, stop, pct};
-    missing or stale -> config remote_lanes. A stop from before the 5h reset is over (#269)."""
+    missing or stale -> the supplied fallback, or the configured governor fallback. A stop from before the 5h reset is over (#269)."""
     now = _R().time.time() if now is None else now
     try:
         gv = json.loads((_R().RUNS / "governor.json").read_text(encoding="utf-8"))
@@ -542,4 +542,6 @@ def governor_now(now=None):
                     "week_pct": gv.get("week_pct"), "limit_hit": bool(gv.get("limit_hit")), "shift": 1 if gv.get("shift") == 1 else 0,
                     "pace_far": bool(gv.get("pace_far"))}
     except Exception: pass      # #1491: a stale night 0 is NOT kept here (it would start no pass, so no new governor value until 07:00): watchdog.refresh_governor recomputes it
-    return {"lanes": GOV_FIX_FLOOR() if _R().GOV["fix_inputs"] else _R().REMOTE_LANES, "stop": False, "pct": None, "week_pct": None, "limit_hit": False, "shift": 0, "pace_far": False}
+    if fallback_lanes is None:
+        fallback_lanes = GOV_FIX_FLOOR() if _R().GOV["fix_inputs"] else _R().REMOTE_LANES
+    return {"lanes": fallback_lanes, "stop": False, "pct": None, "week_pct": None, "limit_hit": False, "shift": 0, "pace_far": False}

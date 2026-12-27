@@ -47,6 +47,8 @@ DAY, WEEK = 86400, 7 * 86400
 CEILING = 4_000_000                          # weighted tokens a day for every new model part together (skeptic, groomer, reviewer)
 ENTITIES = ("skeptic", "groom", "groom-review")
 RUN_TOKENS = 600_000                         # rule 24: one run's limit; a run over it is cut and its decisions dropped
+BATCH_BASE_TOKENS = 100_000                  # shared session overhead, including both reviewer effort groups
+BATCH_TASK_TOKENS = 30_000                    # allowance for both passes, including output and read-tool calls
 PACKET_CHARS = 240_000                       # the packet's size limit (full bodies stop being added past it)
 TIMEOUT_S = 600                              # 10 minutes, then the run is cut and changes nothing
 MODEL, EFFORT = "opus", "medium"
@@ -546,6 +548,22 @@ def scope_for(stage, ctx, st):
     waits = lambda n: blocked_depth(n, ctx["blockers"]) >= 3 and not ("P1" in iss[n].get("labels", []) or group_in(ctx, n) in ("protected", "owner", "owner-game"))
     return sorted({n for n in out if not waits(n)})
 
+def night_batch(stage, ctx, st, candidates):
+    """Admit an oldest-first batch using a shared estimate for both model passes.
+    The actual-usage cutoff still applies because read-tool use varies by task."""
+    queue = st.get("queue") or {}
+
+    def order(n):
+        entry = queue.get(str(n))
+        return (entry is None, (entry or {}).get("ts") or 0, n)
+
+    # Charge for the board and instructions as well as a per-task allowance
+    # (which includes the task's prompt text). The board is sent even for a small batch.
+    overhead = BATCH_BASE_TOKENS + len(prompt(packet(ctx, [], stage, st))) // 3
+    count = max(0, (RUN_TOKENS - overhead) // BATCH_TASK_TOKENS)
+    return sorted(candidates, key=order)[:count]
+
+
 def flag_first_blockers(ctx, n_min=5):
     """Rule 36: a first task (no open blocker itself) that blocks many others is flagged. -> [(n, how many it holds)]."""
     out = []
@@ -557,7 +575,7 @@ def flag_first_blockers(ctx, n_min=5):
 
 # ---------- the packet and the prompt (method check 1) ----------
 def packet(ctx, scope, stage, st):
-    """One line per open issue (the whole board), the problems, creators and projects parts, and full text only for the issues in scope; the weekly pass reads all open bodies."""
+    """One line per open issue (the whole board), the problems, creators and projects parts, and full text only for the issues in scope; scheduled runs include full bodies for their selected batch."""
     iss, wm = ctx["issues"], ctx.get("map") or {}
     lines = []
     for n in ctx["open"]:
@@ -750,6 +768,29 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
                 import guess_files as GF
                 gprops, gask, ginfo = GF.proposals(ctx, runs, now, "log" if gst == "log" else "on"); rec["gf"] = {**ginfo, "applied": 0}
             except Exception as e: rec["dropped"].append({"why": f"guess-files failed: {e!r}"[:120]})
+        if stage in ("nightly", "weekly"):
+            candidates = set(scope) | set(moved) | set(gask)
+            candidates.update(p["issue"] for group in (stuck, bprops, sbprops, gprops) for p in group)
+            batch = night_batch(stage, ctx, st, candidates)
+            selected = set(batch)
+            deferred = candidates - selected
+            if deferred:
+                queue = st.setdefault("queue", {})
+                for n in deferred:
+                    queue.setdefault(str(n), {"ts": now})
+                rec["deferred"] = len(deferred)
+            scope_set = set(scope)
+            scope = [n for n in batch if n in scope_set]
+            rec["scope"] = len(scope)
+            stuck, bprops, sbprops, gprops = (
+                [p for p in group if p["issue"] in selected] for group in (stuck, bprops, sbprops, gprops)
+            )
+            moved_set, gask_set = set(moved), set(gask)
+            moved = [n for n in batch if n in moved_set]
+            gask = [n for n in batch if n in gask_set]
+            if deferred and not batch:
+                rec["line"] = "deferred: no task fits the estimated run budget"
+                return end(rec, runs, st, True, base, ctx=ctx)
         if not scope and not stuck and not bprops and not moved and not sbprops and not gprops and not gask: rec["line"] = "nothing in scope"; return end(rec, runs, st, True, base, ctx=ctx)      # review of 5093: a quiet night still asks the file lists (review of 5332: the return stands before this comment)
         props = proof_proposals(ctx, scope)
         props += [p for p in stuck if p["issue"] not in {q["issue"] for q in props}]
@@ -764,7 +805,7 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
             pk = packet(ctx, rest, stage, st)
             if bst is not None:
                 import board_rules as BR
-                pk += BR.due_request(ctx, bst)
+                pk += BR.due_request({**ctx, "open": moved}, bst)
             if gask: import guess_files as GF; pk += GF.request(gask, ctx)      # #5068 (g4): the proposer's one extra job: a file list (with a supporting sentence) for what the script could not fill
             try:
                 import loops as LP
@@ -873,7 +914,7 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
             rec["not_needed"] = nn
             fl = flag_first_blockers(ctx)
             if fl: _tell(f"Groomer (rule 36): first task(s) that hold many others: " + ", ".join(f"#{n} holds {h}" for n, h in fl[:5]))
-            if not st.get("first_full"):
+            if not rec.get("deferred") and not st.get("first_full"):
                 st["first_full"] = now
                 _tell(f"Groomer, first full pass: {nn} of {len(scope)} tasks judged not needed (closed, folded, shelved or asked); no target number of closes.")
         return end(rec, runs, st, True, base, ctx=ctx)

@@ -124,6 +124,9 @@ const conKey=x=>conStr(x,120)&&/^[\w.:#-]+$/.test(x);
 const conCheck=x=>typeof x==='string'&&/^[\w:.=#\/-]{0,80}$/.test(x);/* #4431 a done check: a strict allow-list (letters, digits, _ : . - and = # / for a `main-has:path=text` or `variable:NAME=VALUE` check); no space, quote, backtick, $ or ; ; the checks are read back and run by the watchdog */
 /* gates: repo#n strings; a plain n (number or "n") = the question's own repo */
 function conGates(g){if(g==null)return [];if(!Array.isArray(g)||g.length>20)return null;const o=[];for(const x of g){const s=String(x);if(!/^(\d{1,7}|[\w.-]+\/[\w.-]+#\d{1,7})$/.test(s))return null;o.push(s);}return o;}
+/* Messages to deliver, and delivered tasks still waiting for an issue number (for a week). */
+async function conQueuedMsgs(env){return ((await env.DB.prepare("SELECT id,kind,text_he,status,created_at,sent_at,issue,project,repo FROM console_msgs WHERE status='queued' OR (status='sent' AND kind='task' AND issue IS NULL AND sent_at>?) ORDER BY status='queued' DESC,id LIMIT 50").bind(Date.now()-7*864e5).all()).results)||[];}
+
 async function consoleApi(req,env,u){
  if(!env.DB)return J({error:'no db'},503);
  if(!conDbs.has(env.DB)){if(env.DB.exec)await env.DB.exec(CON_SQL);conDbs.add(env.DB);}
@@ -310,8 +313,7 @@ async function consoleApi(req,env,u){
  if(p==='/api/console/msgs'){
   if(!get)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
-  /* to deliver, and delivered tasks that still wait for their issue number (a week) */
-  return J({msgs:((await env.DB.prepare("SELECT id,kind,text_he,status,created_at,sent_at,issue,project,repo FROM console_msgs WHERE status='queued' OR (status='sent' AND kind='task' AND issue IS NULL AND sent_at>?) ORDER BY status='queued' DESC,id LIMIT 50").bind(Date.now()-7*864e5).all()).results)||[]});}
+  return J({msgs:await conQueuedMsgs(env)});}
  if(p==='/api/console/msg-sent'||p==='/api/console/msg-issue'||p==='/api/console/msg-reply'){
   if(!post)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
@@ -369,11 +371,16 @@ async function consoleApi(req,env,u){
   return J({ok:true,id:r&&r.meta?r.meta.last_row_id:null,queued:true});}
  if(p==='/api/console/cmds'){
   if(!get)return J({error:'method'},405);
-  if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  const q=u.searchParams.get('queued')==='1',msgs=q&&u.searchParams.get('msgs')==='1';
+  /* The joined response includes the message queue, which requires the read key. */
+  const allowed=msgs?await conAuth(req,env.CONSOLE_READ_KEY):await conAuthS(req,env,env.CONSOLE_READ_KEY);
+  if(!allowed)return J({error:'forbidden'},403);
   /* ?queued=1 (the watchdog): only the queued rows, oldest first; plain (the page): the last 20 of any status */
-  const q=u.searchParams.get('queued')==='1';
   const rows=((await env.DB.prepare(q?"SELECT id,cmd,arg,confirm,status,created_at,done_at,result FROM console_cmds WHERE status='queued' ORDER BY id LIMIT 20":'SELECT id,cmd,arg,confirm,status,created_at,done_at,result FROM console_cmds ORDER BY id DESC LIMIT 20').all()).results)||[];
-  const out=rows.map(r=>({...r,confirm:r.confirm===1}));return J({cmds:q?out:out.reverse()});}
+  const out={cmds:rows.map(r=>({...r,confirm:r.confirm===1}))};
+  if(!q)out.cmds.reverse();
+  if(msgs)out.msgs=await conQueuedMsgs(env);
+  return J(out);}
  if(p==='/api/console/cmd-done'){
   if(!post)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);

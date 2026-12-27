@@ -48,7 +48,7 @@ From a checkout:
     bash tools/setup/setup.sh --install   # also installs what apt / npm can give (Claude Code into the user's ~/.local, no root)
 
 - Checks git, gh, node 22, python 3.12 + psutil, openssl, claude and herdr core (`hc`); `node` comes from `server_users.py` (day one, step 1), elsewhere by hand; `hc` is installed by hand.
-- Reviews on API credit: checks `claude-agent-sdk` (`--install` adds it with pip, for this user); the key file is named with the other private files. `agy` and `opencode` have no launcher yet: a `SKIP` line says whether the program is there.
+- Reviews on API credit: checks `claude-agent-sdk` (`--install` adds it with pip, for this user); the key file is named with the other private files. `agy` (Antigravity CLI): its version and `agy login --status`, asked as its own user, once it is set up (`docs/agents/antigravity.md`); before that a `SKIP` line. `opencode` has no launcher yet: a `SKIP` line says whether the program is there.
 - Makes `~/factory` (with `bin`, `shots`, `reports`) and `~/.oren/`, clones the checkout to `~/factory/a` (the game and data repos next to it) with the git e-mail and, when the machine has none, a git user name, and writes its `tools/runner/config.local.toml` once (never overwritten). The owner's override keys are in it, commented out.
 - Writes `~/.claude/settings.json` (the plugins, no key) when there is none.
 - Names as MISSING until present (names only, no private text): the permission mode and rules, the phone-push setting, the user-level `CLAUDE.md` and the first-start dialogs (login, folder trust, remote control). The owner brings the first three over with `python3 tools/owner_scripts/5514_claude_user.py` on the old machine (backup, `--check`, `--undo`); `switch.py to NAME --check` names the same points.
@@ -67,7 +67,7 @@ Run `to` from a plain terminal on the machine that runs the factory now, and `ba
 - It waits up to 3 hours for running work to end (`--wait-min`). If a step fails, the factory runs again where it was.
 - While the factory is away, nothing starts it here, also after a restart (the mark `tools/runner/.runs/moved_away.json`).
 - If the other machine does not answer, `back` starts nothing. Switch that machine off first, then `back --target-is-off`: work goes on with the state from before the move, and that machine must stay off.
-- Not copied, and said by the move and its `--check`: a `[role_routing]` of the machine's own `config.local.toml`.
+- Not copied, and said by the move and its `--check`: a `[role_routing]` of the machine's own `config.local.toml`. Not copied either: the owner's `/etc/factory-routing.toml` (#6177); the owner sets it there with `6177_role_switch.py`.
 - Copied: the allow list in `tools/move/switch.py`, and from outside the checkout: private role notes and reports under `~/.oren/`, Claude memory of the work folder, the work folder's `*.md` notes and the reports folder. These are only added to: a newer file replaces an older one, nothing is deleted. Play data, secrets, keys and transcripts stay, and so do uncommitted changes in work folders. What a copy replaced is kept once, in `.runs/before_move`.
 - While it is away, the PC's board and lanes pane show the other machine. What stays on the PC, what does not work yet and the first-day checklist: `docs/agents/two-machines.md`.
 

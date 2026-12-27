@@ -87,11 +87,19 @@ else
   if have claude; then done_ "claude (npm)"; else missing "claude: npm install -g --prefix ~/.local @anthropic-ai/claude-code"; fi
 fi
 program "herdr core (hc)" hc_ok "" "install herdr core: https://herdr.dev"
-# #5511: provider rows of config.toml that no code can start yet, on Linux or Windows: named only, never a reason to fail
-for p in agy opencode; do
-  if have $p; then state="program $p found"; else state="program $p not found"; fi
-  echo "SKIP    provider $p: the factory has no launcher for it yet, so there is no login to check ($state)"
-done
+# #6183 Antigravity CLI: its version and `agy login --status`, asked as its own user (agy_launch.py). Not set up = named only
+if [ -s "${AGY_SETTINGS:-${PRIV}agy.json}" ]; then
+  said=$(python3 -B "$(dirname "${BASH_SOURCE[0]}")/../runner/agy_launch.py" check 2>/dev/null); rc=$?
+  case $rc in
+    0) ok "provider agy: $said" ;;
+    3) echo "SKIP    provider agy: an agy run is going, not checked now" ;;
+    *) missing "provider agy: ${said:-no answer from agy_launch.py}. Repair (root): tools/owner_scripts/6183_agy_server.py" ;;
+  esac
+else echo "SKIP    provider agy: not set up on this machine (root: tools/owner_scripts/6183_agy_server.py)"
+fi
+# #5511: a provider row of config.toml that no code can start yet, on Linux or Windows: named only, never a reason to fail
+if have opencode; then state="program opencode found"; else state="program opencode not found"; fi
+echo "SKIP    provider opencode: the factory has no launcher for it yet, so there is no login to check ($state)"
 
 # 1b #5688: the factory's processes set Israel time themselves; every other tool on this machine reads the machine's own zone
 if have python3; then
