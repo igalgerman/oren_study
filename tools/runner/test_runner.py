@@ -31,11 +31,11 @@ assert sp([I(1,[R,N]), I(4,[R,G]), I(2,[R,N])], 1, history=H(0,0)) == [4], "a ga
 assert sp([I(1,[R,N]), I(2,[R,N])], history=H(0,0)) == [1,2], "#4458: no game issue startable and lanes free: the cap does not leave them idle"
 assert sp([I(1,[R,N]), I(2,[R,N])], 1, history=H(0,0)) == [1], "#4458: only the free lanes are filled"
 assert sp([I(1,[R,N]), I(4,[R,G])], 1, history=H(6,4)) == [4], "10 starts, 4 infra: one more infra would be 45%: held while a game issue can start"
-assert sp([I(1,[R,N]), I(2,[R,N]), I(4,[R,G])], 2, history=H(6,3)) == [1,4], "exactly 40% is allowed (4 of 10), the next one is not"
+assert sp([I(1,[R,N]), I(2,[R,N]), I(4,[R,G])], 2, history=H(6,3)) == [4,1], "exactly 40% is allowed (4 of 10), the next one is not"
 assert sp([I(4,[R,G]), I(5,[R,G])], history=H(0,50)) == [4,5], "game work is never held"
-r.FACTORY_MAX = 100; assert sp(q, history=H(0,0)) == [1,2,3,4,5,6], "100 = cap off: the plain order"; r.FACTORY_MAX = 40
-assert sp(q + [I(7,[R,N,"P0"]), I(8,[R,G,"express"]), I(9,[R,N,"owner-order"])], history=H(0,0))[:3] == [9,8,7], "owner order / express / P0 start at once, cap or not"
-assert sp([I(1,[R,N,"owner-order"]), I(2,[R,N,"express"]), I(3,[R,N,"P0"])], history=H(0,100)) == [1,2,3], "exempt work starts even when the share is blown"
+r.FACTORY_MAX = 100; assert sp(q, history=H(0,0)) == [4,5,6,1,2,3], "100 = cap off: the ladder order (#5720: game before factory)"; r.FACTORY_MAX = 40
+assert sp(q + [I(7,[R,N,"P0"]), I(8,[R,G,"express"]), I(9,[R,N,"owner-order"])], history=H(0,0))[:3] == [7,9,8], "P0, owner order, express start at once, cap or not (#5720 ladder order)"
+assert sp([I(1,[R,N,"owner-order"]), I(2,[R,N,"express"]), I(3,[R,N,"P0"])], history=H(0,100)) == [3,1,2], "exempt work starts even when the share is blown"
 # the history of the starts: only the first start of an issue counts (a restart or fix round is not new work), last 7 days, exempt starts are not counted
 NOW0 = 1_800_000_000
 ev = lambda **k: {"event": "start", "ts": NOW0 - 3600, "cause": "first", "side": "game", **k}
@@ -44,7 +44,7 @@ assert r.side_counts([ev(issue=7), ev(issue=7), ev(issue=8, side="infra"), ev(is
 assert r.exempt_labels([R, N, "owner-order"]) and r.exempt_labels([R, N, "express"]) and r.exempt_labels([R, N, "P0"]) and r.exempt_labels([R, N, "canary"]) and r.exempt_labels([R, N, "fast-path"]) and not r.exempt_labels([R, N, "P1"]) and not r.exempt_labels([R, G])
 # select() takes the cap from the history of stats.jsonl; the cap off = the plain order
 r.FACTORY_MAX = 100
-assert nums(r.select(q, 3, 5)) == [1,2,3], "cap off: plain order"
+assert nums(r.select(q, 3, 5)) == [4,5,6], "cap off: the ladder order"
 r.FACTORY_MAX = 40
 q1 = [I(1,[R,N,"P1"]), I(2,[R,N,"P1"]), I(4,[R,G,"P3"]), I(5,[R,G,"P3"])]
 assert nums(r.select(q1, 3, 5, history=H(0,0))) == [4,5,1], "game first, then the first infra issue"
@@ -54,8 +54,8 @@ assert nums(r.select(qp, 3, 1, history=H(0,0))) == [4,1,2], "core limit 1: only 
 qs = [I(1,[R,N,"pack"]), I(4,[R,G]), I(5,[R,G])]; busy_core = I(9,["in-progress",G])
 assert nums(r.select(qs + [busy_core], 3, 1, history=H(6,4))) == [1], "core limit full: no game issue can start, a lane is free: #4458 the factory issue starts"
 assert nums(r.select(qs + [busy_core], 3, 1, history=H(6,3))) == [1], "same, 4 of 10 = 40% is allowed"
-assert nums(r.select(qs, 1, 5, history=H(6,3))) == [1] and nums(r.select(qs, 1, 5, history=H(6,4))) == [4], "one lane: the infra issue is first in the queue and allowed at 40%; at 45% the game issue takes the lane"
-assert nums(r.select(qs, 3, 5, history=H(6,3))) == [1,4,5] and nums(r.select(qs, 3, 5, history=H(6,4))) == [4,5,1], "game picks that really start are counted: 8 game, 4 infra -> a 5th infra is 5 of 13 = 38%"
+assert nums(r.select(qs, 1, 5, history=H(6,3))) == [4] and nums(r.select(qs, 1, 5, history=H(6,4))) == [4], "#5720: one lane goes to the game issue (project before factory), whatever the share"
+assert nums(r.select(qs, 3, 5, history=H(6,3))) == [4,5,1] and nums(r.select(qs, 3, 5, history=H(6,4))) == [4,5,1], "game picks that really start are counted: 8 game, 4 infra -> a 5th infra is 5 of 13 = 38%"
 r.FACTORY_MAX = 100   # the older cases below test the plain order rules (tier, bugs, priority, age)
 # core one at a time, oldest first; pack/review parallel
 assert nums(r.select([I(1,[R,"core"]), I(2,[R,"core"]), I(3,[R,"pack"]), I(4,[R])], 3)) == [1,3]
@@ -334,17 +334,15 @@ ob.integrating = lambda: False; assert ob.execute("make_ready", 1, "r", {"termin
 ob.integrating, ob.R.set_labels, ob.comment = _old
 print("observer ok")
 # priority: P0, then bug, then P1<P2<P3 (missing = P2), then oldest (#437: P0 now before bugs)
-assert nums(r.select([I(1,[R,"pack","P3"]), I(2,[R,"pack"]), I(3,[R,"pack","P1"]), I(4,[R,"pack","P0"])], 4)) == [4,3,2,1]
-assert nums(r.select([I(1,[R,"pack","P0"]), I(2,[R,"pack","bug","P3"]), I(3,[R,"pack","P1"])], 3)) == [1,2,3]
+assert nums(r.select([I(1,[R,"pack","P3"]), I(2,[R,"pack"]), I(3,[R,"pack","P1"]), I(4,[R,"pack","P0"])], 4)) == [4,3,2]
+assert nums(r.select([I(1,[R,"pack","P0"]), I(2,[R,"pack","bug","P3"]), I(3,[R,"pack","P1"])], 3)) == [1,3]
 assert nums(r.select([I(5,[R,"pack","P1"]), I(3,[R,"pack","P1"])], 2)) == [3,5]
 assert r.priority_of(["P1", "x"]) == 1 and r.priority_of([]) == 2
 print("ok priority")
-# #437 tiers: express, then P0 (any tier), then tier-1 (no label) < tier-2 < tier-3, then bug, then P1..P3, then oldest
-assert r.tier_of([]) == 1 and r.tier_of(["tier-2"]) == 2 and r.tier_of(["tier-3", "P1"]) == 3
-assert nums(r.select([I(1,[R,"pack","P1","tier-2"]), I(2,[R,"pack","P2"])], 2)) == [2,1]               # P1 tier-2 after P2 tier-1
-assert nums(r.select([I(1,[R,"pack","P1"]), I(2,[R,"pack","P0","tier-2"])], 2)) == [2,1]               # P0 tier-2 before P1 tier-1
-assert nums(r.select([I(1,[R,"pack","P0"]), I(2,[R,"pack","P3","tier-3","express"])], 1, express_lanes=0)) == [2]   # express first
-assert nums(r.select([I(1,[R,"pack","tier-2","bug"]), I(2,[R,"pack","P3"]), I(3,[R,"pack","tier-3"])], 3)) == [2,1,3]   # tier before bug
+# #5720 the ladder: show stopper (P0) > owner order (express) > project > high > nice to have; inside a rung bug, then P0..P3, then oldest
+assert nums(r.select([I(1,[R,"pack","P0"]), I(2,[R,"pack","express"])], 1, express_lanes=0)) == [1]   # show stopper before express
+assert nums(r.select([I(1,[R,"pack","P1"]), I(2,[R,"pack","area:game","P2"])], 2)) == [2,1]               # project before factory high
+assert nums(r.select([I(1,[R,"pack","bug"]), I(2,[R,"pack","P1"]), I(3,[R,"pack","P3"])], 3)) == [1,2]   # factory P3 is nice to have: not started
 print("ok tiers")
 # stale window on resume: a finished (done/idle) window is stale, because every window found at the start of a run is older than this run
 # (and than the latest push); only working / blocked / waiting-for-an-answer windows are re-attached
@@ -782,9 +780,9 @@ assert "pregen.js" not in _src.split("def deploy_text", 1)[1].split("def pregen_
 print("ok pregen outside the merge lock")
 # #166: merge straight on green; update the branch only on a real conflict; lock only around `gh pr merge`
 _src = (r.HERE / "runner.py").read_text(encoding="utf-8")
-_ci = _src.split("def ci_integrate", 1)[1].split("def find_pr_merged", 1)[0]
+_ci = (r.HERE / "merge.py").read_text(encoding="utf-8").split("def ci_integrate", 1)[1]      # #5713
 assert "mech_update" in _ci and "FileLock" not in _ci          # #185: no lock for merging (GitHub merges); deploy keeps its lock
-_ib = _src.split("def integrate():", 1)[1].split("rounds = [0]", 1)[0]
+_ib = (r.HERE / "merge.py").read_text(encoding="utf-8").split("def merge_round(", 1)[1].split("\ndef ", 1)[0]      # #5713
 assert _ib.index("kind[\"ci\"] = rc == 6") < _ib.index("FileLock(\"integrate\"")   # CI path takes no lock; only the fallback does
 print("ok #166 merge on green, lock only around gh pr merge")
 # #181 merge lock watch: the lock says who/why/since; dead holders cleared; held > 20 min -> alarm
@@ -1070,11 +1068,11 @@ assert _am([_ck("pending")] * 99, ["open"] * 9 + ["merged"], timeout_s=60, poll_
 assert _am([[]] * 99, ["open"] * 99, timeout_s=60, poll_s=30)[0] == ("timeout",)
 # order: --auto only after the review passed; a FIX verdict disables it; no lock around merging; failure disables auto
 _src = (r.HERE / "runner.py").read_text(encoding="utf-8")
-_ci = _src.split("def ci_integrate", 1)[1].split("def find_pr_merged", 1)[0]
+_ci = (r.HERE / "merge.py").read_text(encoding="utf-8").split("def ci_integrate", 1)[1]      # #5713
 assert '"--auto"' in _ci and "auto_refused_clean" in _ci and "disable_auto(pr, log)" in _ci and "FileLock" not in _ci
 _proc = _src.split("verdict = \"\"; red = \"\"", 1)[1]
-assert _proc.index('stat(n, lane, "review_pass", **me, review_model=plan["model"], where=where)') < _proc.index("ci_integrate(")
-_fix = _proc.split('stat(n, lane, "review_fix", **me, review_model=plan["model"])', 1)[0].rsplit("if kind != \"fix\":", 1)[1]
+assert _proc.index('stat(n, lane, "review_pass", **me, review_model=rmodel, where=where)') < _proc.index("merge_round(")
+_fix = _proc.split('stat(n, lane, "review_fix", **me, review_model=rmodel)', 1)[0].rsplit("if kind != \"fix\":", 1)[1]
 assert "disable_auto(pr, log)" in _fix
 assert '"--auto"' not in _src.split("def ci_integrate", 1)[0]                                 # nothing marks a PR before the review
 print("ok #185 auto-merge after PASS")
@@ -1165,11 +1163,11 @@ def _mg(js, gate="none"):
     def g(*a, **k):
         calls.append(a)
         return (0, js) if a[:2] == ("pr", "view") else (0, '{"labels":[]}') if a[:2] == ("issue", "view") else (0, "")   # #1390: issue labels
-    _M.R.gh, _g1, _G1, _N1 = g, _M.R.gh, _M.R.GATE, _OQ.gate_no_owner_ok
-    _M.R.GATE = lambda n: gate
+    _M._R().gh, _g1, _G1, _N1 = g, _M._R().gh, _M._R().GATE, _OQ.gate_no_owner_ok
+    _M._R().GATE = lambda n: gate
     _OQ.gate_no_owner_ok = lambda n, pr, head: gate
     try: rc = _M.main(["557"])
-    finally: _M.R.gh, _M.R.GATE, _OQ.gate_no_owner_ok = _g1, _G1, _N1
+    finally: _M._R().gh, _M._R().GATE, _OQ.gate_no_owner_ok = _g1, _G1, _N1
     return rc, [x for x in calls if x[:2] == ("pr", "merge")]
 assert _mg('{"isDraft":false,"labels":[{"name":"blocked"}],"body":"Refs #64"}') == (1, [])
 assert _mg('{"isDraft":false,"labels":[],"body":"Refs #64"}', "closed") == (1, [])
@@ -1199,7 +1197,7 @@ for _p in (r.ci_fix_prompt(236, ["tests"], _CL), r.resolve_prompt(236, ["a.js"],
     assert _CL in _p and "lane/236" not in _p, _p
 assert "lane/7" in r.ci_fix_prompt(7, []) and "lane/7" in r.resolve_prompt(7, []) and "lane/7" in r.remote_fix_prompt(7, "x")   # default: lane/<n>
 _src = (r.HERE / "runner.py").read_text(encoding="utf-8")
-_ci = _src.split("def ci_integrate", 1)[1].split("def find_pr_merged", 1)[0]
+_ci = (r.HERE / "merge.py").read_text(encoding="utf-8").split("def ci_integrate", 1)[1]      # #5713
 assert 'f"lane/{n}"' not in _ci and "f\"{REMOTE}/lane/{n}\"" not in _ci, "ci_integrate uses the PR's head branch"
 _pl = _src.split("def process_locked", 1)[1].split("def close_windows", 1)[0]
 assert '"tools/integrate.sh", f"lane/{n}"' not in _pl and "no open PR for lane/%d" not in _pl
@@ -1746,14 +1744,28 @@ try:
         for _ in range(8):                                        # it fails again as soon as each pause ends
             r.record_refusal(7, _net, now=_t5); _lens.append(_paused_s(_t5)); _t5 += _lens[-1] + 60
         assert _lens[0] <= 300 and _lens[1] > _lens[0] and _lens == sorted(_lens) and _lens[-1] == _lens[-2] == 3600, (_net, _lens)
-        assert "paused 3 min" in _told[0], _told
+        assert "cloud start network error" in _told[0] and _net in _told[0] and "paused 3 min" in _told[0], _told
     for _real in ("Error: login revoked", "Error: Cloud session create failed: Request failed with status code 403", "Error: Cloud session create failed: limit"):
         _blip_runs(); r.record_refusal(7, _real, now=1000); assert _paused_s(1000) == 3600 and not r.answer_lost(_real), _real
     # a create whose answer was lost may have made a session; one that never connected did not
     assert r.answer_lost("Error: Cloud session create failed: timeout of 15000ms exceeded") and r.answer_lost("read ECONNRESET") and r.answer_lost("socket hang up")
     assert not r.answer_lost("connect ETIMEDOUT 1.2.3.4:443") and not r.answer_lost("connect ECONNREFUSED 1.2.3.4:443") and not r.answer_lost("getaddrinfo ENOTFOUND x")
-    r.note_started(); r.record_refusal(7, "read ECONNRESET", now=_t5)        # a start that worked ends the row
-    assert _paused_s(_t5) <= 300, _paused_s(_t5)
+    import runner_pause
+    _write_pause = runner_pause.write_refusal
+    def _checked_pause_write(state):
+        assert r.FileLock("remote_refused").info()[0] == os.getpid()
+        _write_pause(state)
+    runner_pause.write_refusal = _checked_pause_write
+    try:
+        _blip_runs()
+        r.record_refusal(7, "read ECONNRESET", now=1000)
+        r.record_refusal(7, "read ECONNRESET", now=1180)
+        assert _paused_s(1180) == 360
+        r.note_started()
+        r.record_refusal(7, "read ECONNRESET", now=1540)
+        assert _paused_s(1540) == 180
+    finally:
+        runner_pause.write_refusal = _write_pause
     _blip_runs(); r.record_refusal(7, "read ECONNRESET", now=1000); r.record_refusal(7, "read ECONNRESET", now=1000 + 86400)
     assert _paused_s(1000 + 86400) <= 300                          # a day later: a new single blip
     _blip_runs(); _told.clear(); r.record_refusal(7, "read ECONNRESET", now=1000)
@@ -1793,14 +1805,20 @@ try:
     try:
         _did.clear()
         _res = r.process_locked({"number": 7, "labels": ["pack"]}, "remote")
-        assert _res.startswith("WAITING: cloud start refused") and "agent" not in _did and "other provider" not in _did, (_res, _did)
+        assert _res.startswith("WAITING: cloud start network error") and "agent" not in _did and "other provider" not in _did, (_res, _did)
         assert ("refused", "Error: Cloud session create failed: timeout of 15000ms exceeded") in _did and _lab[-1] == ((), ("in-progress",)), (_did, _lab)
         assert r.issue_held(7) and not r.issue_held(8), r.holds_state()
-        _said = [str(c[-1]) for c in _did if c[:2] == ("gh", "issue") and "Runner: cloud start refused" in str(c[-1])]
-        assert len(_said) == 1 and "held 1 h" in _said[0] and "back in the queue" in _said[0], _said
+        _said = [str(c[-1]) for c in _did if c[:2] == ("gh", "issue") and "Runner: cloud start network error" in str(c[-1])]
+        assert len(_said) == 1 and "timeout of 15000ms exceeded" in _said[0] and "held 1 h" in _said[0] and "back in the queue" in _said[0], _said
         _did.clear(); r.remote.start = lambda *a, **k: {"ok": False, "error": "connect ECONNREFUSED 1.2.3.4:443"}      # never reached the cloud: no session, the old way
         r.process_locked({"number": 8, "labels": ["pack"]}, "remote")
         assert "other provider" in _did and "agent" in _did and not r.issue_held(8), _did
+        from unittest.mock import patch
+        _did.clear()
+        with patch.object(r, "project_start_where", return_value="remote"):
+            _res = r.process_locked({"number": 8, "labels": ["pack"]}, "remote")
+        assert _res.startswith("WAITING: cloud start network error (connect ECONNREFUSED"), _res
+        assert "other provider" in _did and "agent" not in _did, _did
     finally:
         r.RUNS, r.tell_orchestrator, _pr5596.refused = _sv5596
     # #1343: the wait ended because GitHub closed the issue at merge (`Fixes #n`): the Ended branch runs the LIVE gate (merged) or skips it (not merged)
@@ -2038,8 +2056,8 @@ assert r.integrate_failure(7, "CI green but `gh pr merge` failed: GraphQL: Head 
 assert r.integrate_failure(8, "HEAD MOVED after the review: abc1234 has new commits") == "head moved again after the re-review (exit 8): HEAD MOVED after the review: abc1234 has new commits"   # #2033
 assert r.integrate_failure(3, "") == "merge step failed (exit 3, no output)"
 assert "integrate.sh exit" not in _src.split("def process_locked", 1)[1].split("def close_windows", 1)[0]
-_int = _src.split("def integrate():", 1)[1].split("def resolve(", 1)[0]
-assert 'if CFG.get("ci_merge", True):' in _int and "find_pr(n)" not in _int   # ci_merge=true + no PR found: rc 4, not the local full suite
+_int = (r.HERE / "merge.py").read_text(encoding="utf-8").split("def merge_round(", 1)[1].split("\ndef ", 1)[0]      # #5713
+assert 'if _R().CFG.get("ci_merge", True):' in _int and "find_pr(n)" not in _int   # ci_merge=true + no PR found: rc 4, not the local full suite
 # #302: `gh pr merge` fails on a green PR because GitHub's auto-merge merged it a moment earlier -> merged, not blocked
 def _ci_race(merge_out, final_state):
     st = {"merged": False}
@@ -2522,7 +2540,7 @@ try:
 finally: r.stat = _old_stat
 assert _ev713 == [("parked", {"model": "sonnet", "effort": "medium", "colour": "purple"}),
                   ("review_pass", {"model": "sonnet", "effort": "medium", "colour": "purple"})], _ev713
-assert 'stat_purple(n, lane, extra, {**me, "review_model": plan["model"], "where": where})' in inspect.getsource(r.process_locked)
+assert 'stat_purple(n, lane, extra, {**me, "review_model": rmodel, "where": where})' in inspect.getsource(r.process_locked)
 
 # #747: draft PR early; a draft PR without RESULT = resume at worker; DONE without PR -> the runner opens it
 _p = r.remote_worker_prompt(7, "pack")
@@ -2889,7 +2907,7 @@ _qs = [I(1, [R], "2026-01-05"), I(2, [R, "express"], "2026-01-09"), I(3, ["in-pr
 assert r.queue_order(_qs) == [2, 5, 1], r.queue_order(_qs)
 _qp = __import__("pathlib").Path(_t.mkdtemp()) / "queue.json"
 r.write_queue(_qs, _qp, now=123)
-assert _j.loads(_qp.read_text()) == {"at": 123, "order": [2, 5, 1]}
+_q = _j.loads(_qp.read_text()); assert (_q["at"], _q["order"], [n for n, _ in _q["ladder"] if n in _q["order"]]) == (123, [2, 5, 1], [2, 5, 1]), _q
 r.write_queue(_qs, _qp.parent / "no" / "x.json")   # unwritable path: never raises
 print("ok #1120 queue.json written from the ready order")
 

@@ -138,7 +138,7 @@ async function consoleApi(req,env,u){
   if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
   if(!conRepo(o.repo)||!conStr(o.text_he,2000)||(o.project!=null&&!conStr(o.project,60))||(o.issue!=null&&!Number.isInteger(o.issue)))return J({error:'bad request'},400);
   const now=Date.now();
-  if(p==='/api/console/notice'){const r=await env.DB.prepare('INSERT INTO notices(repo,project,at,text_he,issue) VALUES(?,?,?,?,?)').bind(o.repo,o.project||null,now,o.text_he,o.issue==null?null:o.issue).run();return J({ok:true,id:r&&r.meta?r.meta.last_row_id:null});}
+  if(p==='/api/console/notice'){const r=await env.DB.prepare('INSERT INTO notices(repo,project,at,text_he,issue) VALUES(?,?,?,?,?)').bind(o.repo,o.project||null,now,o.text_he,o.issue==null?null:o.issue).run();if(o.ring===true)await conPushAll(env,u.origin);/* #6312 a step that needs him now rings; a plain notice never does */return J({ok:true,id:r&&r.meta?r.meta.last_row_id:null});}
   const g=conGates(o.gates);if(!conKey(o.key)||g===null||(o.options!=null&&(!Array.isArray(o.options)||o.options.length>10))||(o.recommended!=null&&!conStr(o.recommended,200)))return J({error:'bad request'},400);
   /* the same (repo,key) is one row: a second push updates the text of a question still open; an answered one is never touched */
   await conSaveWhy(env,o.repo,o.key,o.why);/* #3399 why / why-you / keep / what it blocks: a side table, like the merge card link */
@@ -193,6 +193,13 @@ async function consoleApi(req,env,u){
   if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
   if(!conRepo(o.repo)||!conKey(o.key))return J({error:'bad request'},400);
   const r=await env.DB.prepare("UPDATE questions SET answer='',answered_at=?,via='closed-local' WHERE repo=? AND key=? AND answered_at IS NULL").bind(Date.now(),o.repo,o.key).run();
+  return J({ok:true,changed:!!(r&&r.meta&&r.meta.changes)});}
+ /* #5929 the owner typed a question back, not an answer: the push key opens exactly that row again (the same answered_at: a newer answer is never wiped; a row closed locally stays closed). No phone push. */
+ if(p==='/api/console/question-reopen'){
+  if(!post)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
+  if(!conRepo(o.repo)||!conKey(o.key)||!Number.isInteger(o.answered_at))return J({error:'bad request'},400);
+  const r=await env.DB.prepare("UPDATE questions SET answer=NULL,answered_at=NULL,via=NULL WHERE repo=? AND key=? AND answered_at=? AND COALESCE(via,'')<>'closed-local'").bind(o.repo,o.key,o.answered_at).run();
   return J({ok:true,changed:!!(r&&r.meta&&r.meta.changes)});}
  /* #895 owner to-do list: push key writes (upsert; a done row is never reopened), read key lists, same key closes */
  if(p==='/api/console/todo'||p==='/api/console/todo-done'){
@@ -522,12 +529,13 @@ async function conPushNew(env,repo,key,origin){
   if(!q||q.answered_at!=null)return;
   await conPushAll(env,origin);
  }catch(e){}}
+/* urgency high: a sleeping phone gets it now, not at its next wake-up; ttl one day: a phone that was off still gets it */
 async function conPushAll(env,origin){
  try{
   if(!env.VAPID_PUBLIC_KEY||!env.VAPID_PRIVATE_KEY)return;
   const subs=((await env.DB.prepare('SELECT endpoint FROM (SELECT endpoint,0 AS rk,at FROM push_subs UNION ALL SELECT endpoint,1 AS rk,at FROM push_subs_key) ORDER BY rk,at DESC,endpoint LIMIT 20').all()).results)||[];
   await Promise.all(subs.map(async s=>{try{
-   const r=await fetch(s.endpoint,{method:'POST',headers:{authorization:await conVapid(env,s.endpoint,origin),ttl:'3600',urgency:'normal','content-length':'0'},signal:typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(4000):undefined});
+   const r=await fetch(s.endpoint,{method:'POST',headers:{authorization:await conVapid(env,s.endpoint,origin),ttl:'86400',urgency:'high','content-length':'0'},signal:typeof AbortSignal!=='undefined'&&AbortSignal.timeout?AbortSignal.timeout(4000):undefined});
    if(r.status===404||r.status===410){await env.DB.prepare('DELETE FROM push_subs WHERE endpoint=?').bind(s.endpoint).run();await env.DB.prepare('DELETE FROM push_subs_key WHERE endpoint=?').bind(s.endpoint).run();}
   }catch(e){}}));
  }catch(e){}}
@@ -586,7 +594,7 @@ const conH=(env,k,v)=>sha((env.CONSOLE_SIGN_KEY||'')+'|'+k+'|'+v);
 const conOrigin=u=>u.origin;
 async function conMergeCards(env){const m={};for(const x of(((await env.DB.prepare('SELECT m.repo,m.key,m.pr,m.head,m.state,m.detail,l.link FROM merge_cards m LEFT JOIN merge_card_links l ON l.repo=m.repo AND l.key=m.key ORDER BY m.at DESC LIMIT 400').all()).results)||[]))m[x.repo+'|'+x.key]={pr:x.pr,head:x.head,state:x.state,detail:x.detail||'',link:x.link||null};return m;}
 /* #3399 why / why-you / keep / what it blocks of a card or to-do: ONE side table row per (repo,key); the page shows 'אין סיבה רשומה' when a card has none */
-const conWhyIn=w=>{if(!w||typeof w!=='object')return null;const t=(x,n)=>typeof x==='string'?x.replace(/\s+/g,' ').trim().slice(0,n):'';const b=w.blocks&&Number.isInteger(w.blocks.n)&&w.blocks.n>0?{n:w.blocks.n,titles:(Array.isArray(w.blocks.titles)?w.blocks.titles:[]).slice(0,8).map(x=>t(x,100)).filter(Boolean)}:null;const r={why:t(w.why,400),keep:/^(money|secret|privacy|delete|account-click|merge-system|judgment)$/.test(w.keep||'')?w.keep:'',why_you:t(w.why_you,400),blocks:b};const cd=w.card&&typeof w.card==='object'?{}:null;if(cd){for(const k of['title','asked','reco','yes','no']){const v=t(w.card[k],200);if(v)cd[k]=v;}}r.card=cd&&Object.keys(cd).length?cd:null;/* #3737 the Hebrew card fields */return r.why||r.why_you||r.keep||r.blocks||r.card?r:null;};
+const conWhyIn=w=>{if(!w||typeof w!=='object')return null;const t=(x,n)=>typeof x==='string'?x.replace(/\s+/g,' ').trim().slice(0,n):'';const b=w.blocks&&Number.isInteger(w.blocks.n)&&w.blocks.n>0?{n:w.blocks.n,titles:(Array.isArray(w.blocks.titles)?w.blocks.titles:[]).slice(0,8).map(x=>t(x,100)).filter(Boolean)}:null;const r={why:t(w.why,400),keep:/^(money|secret|privacy|delete|account-click|settings|merge-system|judgment)$/.test(w.keep||'')?w.keep:'',why_you:t(w.why_you,400),blocks:b};const cd=w.card&&typeof w.card==='object'?{}:null;if(cd){for(const k of['title','asked','reco','yes','no']){const v=t(w.card[k],200);if(v)cd[k]=v;}}r.card=cd&&Object.keys(cd).length?cd:null;/* #3737 the Hebrew card fields */return r.why||r.why_you||r.keep||r.blocks||r.card?r:null;};
 async function conSaveWhy(env,repo,key,w){const r=conWhyIn(w);if(!r)return;await env.DB.prepare('INSERT OR REPLACE INTO question_why(repo,key,why,keep,why_you,blocks) VALUES(?,?,?,?,?,?)').bind(repo,key,r.why||null,r.keep||null,r.why_you||null,r.blocks?JSON.stringify(r.blocks):null).run();if(r.card)await env.DB.prepare('INSERT OR REPLACE INTO question_card(repo,key,card) VALUES(?,?,?)').bind(repo,key,JSON.stringify(r.card)).run();}
 async function conWhyMap(env,cards){/* #4671 only the shown cards: one indexed read per repo and 40 keys (the old newest-800 read of each table cost ~1600 D1 rows on every poll) */const m={},by={};for(const c of cards||[])if(c&&c.repo&&c.key!=null)(by[c.repo]=by[c.repo]||new Set()).add(c.key);const get=async(tbl,cols,repo,ks)=>((await env.DB.prepare('SELECT '+cols+' FROM '+tbl+' WHERE repo=? AND key IN ('+ks.map(()=>'?').join(',')+')').bind(repo,...ks).all()).results)||[];for(const repo of Object.keys(by)){const all=[...by[repo]];for(let i=0;i<all.length;i+=40){const ks=all.slice(i,i+40);for(const x of await get('question_why','repo,key,why,keep,why_you,blocks',repo,ks)){const v={};if(x.why)v.why=x.why;if(x.keep)v.keep=x.keep;if(x.why_you)v.why_you=x.why_you;if(x.blocks){try{v.blocks=JSON.parse(x.blocks);}catch(e){}}m[x.repo+'|'+x.key]=v;}for(const x of await get('question_card','repo,key,card',repo,ks)){try{const c=JSON.parse(x.card);if(c){const k=x.repo+'|'+x.key;m[k]=m[k]||{};m[k].card=c;}}catch(e){}}}}return m;}
 /* #3405 the facts of ONE card, the same for the page and the chat card (pure, self-contained: it is injected as source): the kind (word + icon id), the recommended answer, why, why it is his, what it blocks.

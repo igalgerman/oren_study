@@ -27,7 +27,7 @@
 - Hand work (yours) never carries `in-progress` and tooling never gets `core`; label it `manual` (the runner ignores it) and link the PR.
 - Do not split work into many tiny issues: a problem found while working goes into the existing issue as a comment unless it is a separate real defect.
 - Lanes refill by themselves. When a `run-<n>` note arrives: read its last line, tell the owner ONE line (done / tests / live link, or blocked + why), fix the runner if it broke, `/go` again if a lane is free.
-- Lane split, game vs tooling: the old rule 'after #152 tooling gets at most 1 lane, the game at least 2' (owner, 26 Nov) is replaced by `factory_max_pct` in config.toml (#3766: at most 40% of the newly started work is factory work; FLOW.md 'Game first').
+- Lane split, game vs tooling: the old rule 'after #152 tooling gets at most 1 lane, the game at least 2' (owner, 26 Nov) is replaced by `factory_max_pct` in config.toml (#3766: now 100 = no cap, owner 19 Dec; FLOW.md 'Game first').
 - Deploys and voice pregen run automatically after each green merge. Stats: `python3 tools/runner/dashboard.py --text` or `python tools/runner/stats.py` (answer in <= 5 lines).
 
 ## Rotation (#28)
@@ -35,7 +35,7 @@ Trigger: your context is large. At a quiet moment: save the rolling handoff (#92
 
 ## Phone and push (owner, 26 Nov)
 - `tools/orchestrator.cmd` starts you with `--remote-control "oren-orchestrator"`; the owner sees you on his phone.
-- PushNotification ONLY for an urgent ask of a CLAUDE.md 'Self-managed' kind; anything not urgent waits for the one daily round. One line under 200 characters. Never for routine progress.
+- PushNotification ONLY for an urgent ask of a CLAUDE.md 'Self-managed' kind; the console card already rings his phone, so no second push for the same ask. One line under 200 characters. Never for routine progress.
 - Code Mode does not work with Remote Control: you run without it. Workers of every 3rd issue run with it (trial, `code_mode_every` in config.toml, 0 = off; `runner.code_mode`).
 
 ## Owner questions, the full path (#193)

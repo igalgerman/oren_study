@@ -343,14 +343,16 @@ const INIT = () => {
   // 6. source check: no screen makes its own browser utterance (only browserSay does), so one screen never mixes two voices
   { const src = fs.readFileSync(require('path').join(L.ROOT, 'index.html'), 'utf8');
     const n = (src.match(/new SpeechSynthesisUtterance/g) || []).length;
-    ok('only browserSay creates a browser utterance', n === 1 && /function browserSay[^\n]*new SpeechSynthesisUtterance/.test(src), n + ' found');
+    ok('only browserSay creates a browser utterance', n === 1 && /function browserSay\b(?:(?!\nfunction )[\s\S])*?new SpeechSynthesisUtterance/.test(src), n + ' found');
     // #2793: offline after the first part played, the browser voice reads only the rest, not the whole text again
-    ok('#2793 offline fallback after part k reads only the rest of the text', /browserSay\(rest,en\?'en':'he',why/.test(src) && /rest=raw\.length===parts\.length\?raw\.slice\(part\)\.join\(' '\):t/.test(src)); }
+    ok('#2793 offline fallback after part k reads only the rest of the text', /browserSay\(rest,en\?'en':'he',awaiting\?'voice-approval':why/.test(src) && /rest=raw\.length===parts\.length\?raw\.slice\(part\)\.join\(' '\):t/.test(src)); }
   // #400: after pregen, a read-only report counts the kid sentences with no recording yet (fake sentence list, no network)
   { const path = require('path'), os = require('os'), cp = require('child_process');
     const tool = path.join(L.ROOT, 'cf', 'tools', 'voicemissing.js');
+    const site = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'vsite-')), 'site.cjs');   // #5768: a fake health report, never the live site
+    fs.writeFileSync(site, "global.fetch = async () => Response.json({ bad: 0 });\n");
     const run = (dir, extra = {}) => { const sum = path.join(dir, 'summary.md'), out = path.join(dir, 'out.txt'); fs.writeFileSync(sum, ''); fs.writeFileSync(out, '');
-      const r = cp.spawnSync(process.execPath, [tool], { encoding: 'utf8', env: { ...process.env, PREGEN_DIR: dir, GITHUB_STEP_SUMMARY: sum, GITHUB_OUTPUT: out, ...extra } });
+      const r = cp.spawnSync(process.execPath, ['--require', site, tool], { encoding: 'utf8', env: { ...process.env, PREGEN_DIR: dir, GITHUB_STEP_SUMMARY: sum, GITHUB_OUTPUT: out, ...extra } });
       return { code: r.status, log: r.stdout + r.stderr, sum: fs.readFileSync(sum, 'utf8'), out: fs.readFileSync(out, 'utf8') }; };
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vmiss-'));
     const list = Array.from({ length: 24 }, (_, i) => 'מִשְׁפָּט ' + (i + 1) + '.').concat([{ t: 'Hello Noam', v: 'en-US-Chirp3-HD-Despina', r: 0.85 }]);

@@ -97,7 +97,7 @@ T.rdQ=(q,card,o)=>{clearQ();decorateAll();const target=o&&o.read&&!q.play?card.q
   if(O.sayNow){const line=q.say||fs(q.pr),k=O.sayNow.indexOf(line);let rest=q.say;
     if(!q.say){const c=document.createElement('template');c.innerHTML=q.pr;c.content.querySelector(target.matches('.sent')?'.sent':'.bigw').remove();rest=fs(c.innerHTML);if(window.__nikKeep)window.__nikKeep(rest,c.innerHTML,'\u2064');}
     else if(bone(q.say)===bone(target.textContent))rest='';
-    if(k>=0){const ns=(O.sayNow.slice(0,k)+rest+O.sayNow.slice(k+line.length)).replace(/\s+/g,' ').trim();O.sayNow=/[א-ת]/.test(ns)?ns:'';}
+    if(k>=0){const ns=(O.sayNow.slice(0,k)+rest+O.sayNow.slice(k+line.length)).replace(/\s+/g,' ').trim().replace(/^\. /,'');O.sayNow=/[א-ת]/.test(ns)?ns:'';}
   }
   if(m==='alone'){Q.target.classList.add('rdhide');return;}
   const lv=level(),btn=Q.target.querySelector('.rdb');if(lv===3)return;
@@ -112,7 +112,9 @@ T.rdA=(q,tries,b)=>{if(!Q||Q.q!==q||!Q.target)return;clearQ();if(tries||Q.heard|
   else if(r.solo%4===1)O.floatText(Q.card,'קָרָאתָ לְבַד! ⭐');
   O.persist();};
 O.on('screen',()=>{clearQ();Q=null;seqTok++;stop();folStop();});
-O.on('tq',(id,right)=>{if(!right&&Q&&Q.target)Q.target.classList.remove('rdhide');});   /* reads alone: a wrong answer brings the 🔊 */
+O.on('tq',(id,right)=>{if(!right&&Q?.target?.classList.contains('rdhide')){
+  decorate(Q.target);Q.target.classList.remove('rdhide');
+}});   /* reads alone: reveal the 🔊, adding it for a word that decorateAll skips */
 
 /* ---- parent: one setting "עזרה בקריאה" (#613): the main choice in one row, the rest folded under "עוד"; defaults = the game as it was ---- */
 let moreOpen=false;

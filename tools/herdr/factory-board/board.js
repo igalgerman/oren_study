@@ -443,7 +443,16 @@ function healthFold(b) {
     return { pill: failing ? { text: 'נכשל', tone: 'bad' } : r.state === 'ok' ? { text: 'תקין', tone: 'ok' } : { text: 'אין נתון', tone: 'quiet' }, name: HEALTH_NAME[r.key] || r.label, detail: failing ? '' : healthWords(r, b, Hr), failing, handler, expected,
       chips: failing ? [{ t: handler ? `מטפל: ${handler}` : 'אין מטפל רשום', tone: 'mute' }, ...(r.since_local ? [{ t: `מאז ${r.since_local}`, tone: 'mute' }] : []), { t: expected ? `צפוי עד ${expected}` : 'צפוי: לא ידוע', tone: 'bad' }, ...(fix ? [{ t: `תקלה #${fix[1]}`, tone: 'mute' }] : [])] : [] }
   })
-  const bad = rows.filter(r => r.failing), unknown = rows.filter(r => r.pill.text === 'אין נתון').length, first = bad[0]
+  const unknown = rows.filter(r => r.pill.text === 'אין נתון').length
+  const voice = b.voice_health
+  const pendingVoice = voice && (voice.missing || voice.unchecked || voice.bad || voice.waiting)
+  if ('voice_health' in b) rows.push({
+    pill: !voice ? { text: 'אין נתון', tone: 'quiet' } : pendingVoice ? { text: 'ממתין לטיפול', tone: 'quiet' } : { text: 'תקין', tone: 'ok' },
+    name: 'הקלטות קול',
+    detail: voice ? `חסרות ${voice.missing} · טרם נבדקו ${voice.unchecked} · נכשלו בבדיקה ${voice.bad} · ממתינות לאדם ${voice.waiting}` : '',
+    chips: [],
+  })
+  const bad = rows.filter(r => r.failing), first = bad[0]
   // #5061: the block says whom a failing row is for (#5068 prefixes the row's text with 'בשבילך: ' when it is the owner's)
   const failing = Hr.filter(r => r.state === 'failing' && HEALTH_SHOWN.includes(r.key)), mine = failing.filter(r => String(r.text).startsWith('בשבילך: '))
   const whoLine = !failing.length ? null : mine.length ? { t: `בשבילך: ${mine.map(r => r.label).join(', ')}`, tone: 'need' } : { t: 'לא בשבילך: הסוכנים מטפלים בזה', tone: 'mute' }
@@ -463,7 +472,7 @@ function tasksFold(b) {
   const P = moved ? { ...W.parts, waits_for_you: { ...W.parts.waits_for_you, n: W.parts.waits_for_you.n - moved },
     parked: { ...W.parts.parked, n: W.parts.parked.n + moved, groups: [...(W.parts.parked.groups || W.parts.parked.reasons || []), { why: 'שלך, אבל אין כרגע מה לעשות', n: moved }] } } : W.parts
   const ready = isN(cn.can_start) ? cn.can_start : P.can_start.n
-  const next = (P.can_start.items || []).slice(0, 3).map(x => ({ title: cutWord(x.title || 'שם לא שמור', 66), ref: `(#${x.n})`, chip: x.p ? `עדיפות ${String(x.p).replace(/^P/, '')}` : '', url: issueUrl(b, x.n) }))
+  const next = (P.can_start.items || []).slice(0, 3).map(x => ({ title: cutWord(x.title || 'שם לא שמור', 66), ref: `(#${x.n})`, chip: x.rung || (x.p ? `עדיפות ${String(x.p).replace(/^P/, '')}` : ''), url: issueUrl(b, x.n) }))
   const all = link(b.repo_url ? `${b.repo_url}/issues` : '')
   // #5260: a running row that only waits (#5272) has its own part of the bar, so "running" here is the workers number, not more
   const idle = Math.min(P.working.n, (Array.isArray(b.running) ? b.running : []).filter(r => r && r.waits).length)

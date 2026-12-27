@@ -8,12 +8,15 @@ def load(name):
     sp = importlib.util.spec_from_file_location("os_" + name, HERE / "owner_scripts" / (name + ".py"))
     m = importlib.util.module_from_spec(sp); sp.loader.exec_module(m); return m
 t, r = load("talk_rule"), load("reviews_to_plan")
-reg = {e["id"]: e for e in json.loads((HERE / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"]}
+import sys as _sys; _sys.path.insert(0, str(HERE / "owner_scripts")); from _registry import load as _load_registry   # #5281: one file per script
+reg = {e["id"]: e for e in _load_registry(HERE / "owner_scripts" / "registry")}
 for i in ("talk_rule", "reviews_to_plan"):
     assert reg[i]["kind"] == "owner-only" and reg[i]["reason"] == "settings" and reg[i]["status"] in ("pending", "done", "blocked", "retired"), i
 
 # --- talk_rule: the 12 JARVES copies only (#3690: this repo's role files already have the rule, #3205)
 assert len(t.TARGETS) == 12, len(t.TARGETS)
+# #5661: the PC's folder of the copies only on Windows; elsewhere the factory's work folder, never a relative "C:/work" path
+assert all(x[0].is_absolute() for x in t.TARGETS), t.TARGETS
 assert not [x for x in t.TARGETS if REPO in x[0].parents], "no file of this repo is a target"
 tmp = Path(tempfile.mkdtemp(prefix="ttr-")); tg = []
 jv = "# x\n\n## JARVES: one manager, the workflow ledger decides\n- a\n- b\n\n## PRs\n- c\n"

@@ -12,7 +12,7 @@ The rule: one side is started only after the other one said that it is stopped. 
 (freeze.py) keeps a side off, also after a restart. If a step fails, the side that ran runs again and the other one is off; if the other one does not confirm that
 it stopped, nothing is started here. `back` first updates this checkout (fast-forward to origin/main, #5516). Copied: ALLOW, and the private places of
 Side._private (#5489: private notes, Claude memory, work-folder notes and reports), and of all that nothing with play data, a secret or a session transcript;
-keys and logins are never copied. A file that names the child stays too, except the exact keys of NAME_OK (#5604). The private places are only added to: a newer file
+keys and logins are never copied (#5661: in the ask ledger a pasted token is replaced in the copy). A file that names the child stays too, except the exact keys of NAME_OK (#5604). The private places are only added to: a newer file
 replaces an older one, nothing is deleted there. Except the owner's approval files (OWNER_WORD, #5551): they are as on the machine that ran.
 Not tried with a real second machine yet (there is none): test_switch.py uses fakes."""
 import argparse, base64, fnmatch, json, os, re, shutil, subprocess, sys, time
@@ -41,8 +41,8 @@ owner_q.json owner_action.json owner_days.json owner_issues.json owner_round.jso
 owner_weekly.json owner_order_alarm.json qwin.json qwin_chat.json qwin_standing.json orch_*.json away.json
 governor.json override.json gov_*.json gov_decisions.jsonl pace.json week_fill.json usage.json usage_hist.jsonl usage_calib.json usage_roles.json freeze_spans.json
 credit_*.json credit_*.jsonl core_limit.json core_wait.json express_cap.json model_starts.json stats.jsonl eta.jsonl providers.json grades.json grades_proposal.json site_grades.json
-review_log.jsonl hand_reviews.jsonl review_gap.json review_effort_guard.json fix_narrow_guard.json severity_shadow.jsonl issue_held.json dead_lanes.json remote_refused.json
-cap_skip.json conflicts.json conflict_refused.json behind_fix.json red_stale.json ci_gate.json main_only_carry.json live_check.json date_checks.json p0_watch.json
+review_log.jsonl script_heads.jsonl hand_reviews.jsonl review_gap.json review_effort_guard.json fix_narrow_guard.json severity_shadow.jsonl issue_held.json dead_lanes.json remote_refused.json
+cap_skip.json conflicts.json conflict_refused.json behind_fix.json red_stale.json ci_gate.json main_only_carry.json live_check.json voice_health.json date_checks.json p0_watch.json
 stuck.json stuck_ladder.json loop_gate_state.json loops_state.json loop_cases.json loop_causes.jsonl lessons.json repair_gate.json
 groom_*.json groom_*.jsonl ticket_groom.json hygiene_*.json skeptic_*.json skeptic_log.jsonl start_gate_*.json start_gate_log.jsonl needs_update.json world_map.json
 prestart_rules.json unblock_priority.json blocker_hygiene.json label_first_seen.json sweep_seen.json task_trigger.json creator_score.json
@@ -71,6 +71,8 @@ PRIVATE_HOME = ("roles/*.md", "relay/records.jsonl", "asks.json", "dot_tasks.jso
 OWNER_WORD = ("owner_auto/approved.json", "owner_auto/self_managed.json", "owner_apply/approved.json")
 NAME_OK = backup.NAME_OK      # #5604: the one list of the exact keys that skip the name check, here both ways; the backup uses it too
 NOTES = (".md", ".txt", ".json", ".jsonl", ".csv")      # what counts as a report
+# #5661: the owner's own words; he may paste a token into a message. It is replaced in the copy, so the ledger is not left behind. No other file.
+LEDGER = ("runs/ask_ledger.json", "home/ask_ledger.json")
 
 STEPS = ("check the setup of {dst}: programs, logins, terminal tool; no factory runs there; add it to the herdr app here",
          "freeze {src}: no new work starts, and wait for the running work to end",
@@ -309,18 +311,31 @@ class Side:
 
     def op_read(self):
         """-> {files: {key: [text in base64, time]}, left: {key: why}}. The backup's rules (tools/backup) judge path and content of every file."""
-        names, files, left = scrub.names(), {}, {}
+        names, files, left, notes = scrub.names(), {}, {}, []
         if not names: raise Failed(f"{self.name}: the private names list is empty, so nothing is copied")
         tracked = {k: (self.runs if k.startswith("runs/") else p, p) for k, p in self._tracked().items()}
         for key, (top, p) in {**tracked, **self._private()}.items():
             got = self._fetch(p)
             if got is None: continue      # nothing to copy
             at, data = got
+            if key in LEDGER: data = self._blanked(key, data, notes)
             why = backup.by_path(p.resolve(), top.resolve()) or backup.by_rules(data, b"", names, key in NAME_OK)
             if not why and backup.SECRET.search(backup.decode(data)): why = "looks like a secret"
             if why: left[key] = why
             else: files[key] = [base64.b64encode(data).decode(), at]
-        return {"files": files, "left": left, "notes": self._own_settings()}
+        return {"files": files, "left": left, "notes": self._own_settings() + notes}
+
+    def _blanked(self, key, data, notes):
+        """#5661: the ledger's bytes for the copy, without secret tokens; the note names the items (ids only), never a word of them."""
+        try: ledger = json.loads(data.decode("utf-8-sig")); items = [i for i in ledger["items"]]
+        except (ValueError, KeyError, TypeError): return data      # not the ledger's shape: the normal check judges it
+        ids = []
+        for i in items:
+            if backup.blank_secrets(json.dumps(i, ensure_ascii=False))[1]: ids.append(str(i.get("id", "?")))
+        text, n = backup.blank_secrets(data.decode("utf-8-sig"))
+        if not n: return data
+        notes.append(f"{key}: {n} secret-shaped word(s) replaced in the copy (items {', '.join(ids) or '?'}); {self.name}'s own file is unchanged")
+        return text.encode("utf-8")
 
     def _own_settings(self):
         """#5755: the provider routing of this machine's own config.local.toml stays here, so say it: else the workers change provider unnoticed."""
@@ -384,7 +399,7 @@ class Side:
         def text(p):
             try: return p.read_text(encoding="utf-8", errors="replace")
             except OSError: return None
-        for name in ("gh_cache.json", "governor.json", "desks.json", "progress_alarm.json", "canary.json", "control_health.json", "pc.json", "remote_refused.json"):
+        for name in ("gh_cache.json", "governor.json", "desks.json", "progress_alarm.json", "canary.json", "control_health.json", "pc.json", "remote_refused.json", "queue.json"):
             files[name] = text(self.runs / name)
         files.update({p.relative_to(self.runs).as_posix(): text(p) for p in self.runs.glob("[0-9]*/where")})
         stats = text(self.runs / "stats.jsonl")
