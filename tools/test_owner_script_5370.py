@@ -45,7 +45,7 @@ def rows(test_text):
     exec(compile(test_text.split("\nbad = [c for c in BYPASS")[0], "test_guard_rows", "exec"), space)
     folder = Path(space["_F"]).parent.name          # a temp folder with a random name: one fixed name, so rows of two runs can be compared
     fixed = lambda cmds: [c.replace(folder, "guard-test-x") for c in cmds]
-    return fixed(space["BLOCK"] + space["BYPASS"]), fixed(space["ALLOW"] + space["OK_STILL"])
+    return fixed(space["BLOCK"] + space["BYPASS"]), fixed(space["ALLOW"] + space["OK_STILL"]), fixed(space.get("_ALONE", []))
 
 # before the owner ran it: the real files are the input. After (the fix is on main): only the guard tests below are checked, so a later reviewed edit of the guard does not turn this test red.
 only = lambda files: {f: files[f] for f in FILES}
@@ -60,7 +60,7 @@ if status == "change":
     assert rc == 0 and not opened and "Nothing changed" in out and state(co) == before and not (tmp / "b0").exists(), out
     # b. the real run: backup of the old bytes, one branch with exactly the script's files, main and the checkout untouched, one PR, the undo is printed
     rc, opened, out = go(co, tmp / "b1")
-    assert rc == 0 and opened == [m.BRANCH] and "Backup" in out and "Undo" in out, out
+    assert rc == 0 and opened == [m.BRANCH] and "Backup" in out and "5370_guard_file_text.py --undo" in out and "when that PR is merged" in out, out
     for f in FILES:
         for at in (tmp / "b1" / Path(f).name, co / f): assert at.read_text(encoding="utf-8") == real[f], f
         assert git(co, "show", f"origin/{m.BRANCH}:{f}") == new[f], f
@@ -76,8 +76,12 @@ if status == "change":
     # e. after the merge --undo changes nothing and says to revert
     assert go(co, tmp / "u2")[0] == 0; git(co, "merge", "-q", "--ff-only", m.BRANCH); git(co, "push", "-q", "origin", "main"); snap = state(co)
     rc, out = undo(co); assert rc == 1 and "evert" in out and state(co) == snap, out
-    # f. the PR could not be opened: exit 2 and how to undo
-    rc, opened, out = go(fake(base), tmp / "b3", pr_rc=1); assert rc == 2 and "Undo" in out, out
+    # f. the PR could not be opened, or GitHub refuses the push: exit 2, and the printed --undo works
+    for i, pushed in enumerate((True, False)):
+        co = fake(base); before = state(co)
+        if not pushed: git(co, "config", "remote.origin.pushurl", str(tmp / "no-such-hub.git"))
+        rc, opened, out = go(co, tmp / f"b3{i}", pr_rc=1); assert rc == 2 and bool(opened) == pushed and "--undo" in out, out
+        rc, out = undo(co); assert rc == 0 and state(co) == before, out
     # g. a file that is not as expected (an anchor gone or there twice, a half applied change): nothing changed, no backup
     first = m.EDITS[m.GUARD][0][0]
     for i, bad in enumerate(({**base, m.GUARD: real[m.GUARD].replace(first, "# gone\n")}, {**base, m.GUARD: real[m.GUARD] + first}, {**base, m.GUARD_TEST: "print(1)\n"}, {**base, m.GUARD: new[m.GUARD]})):
@@ -93,11 +97,11 @@ for flags in (["--bogus"], ["--check", "--undo"]): assert subprocess.run([sys.ex
 # j. the patched guard passes the whole guard test and refuses every dangerous command
 tree = tests_pass(patched, "patched")
 if status == "change":
-    # k. no old row is dropped or weakened, and every new allowed row is a false stop of today's guard
-    (old_no, old_ok), (no, ok) = rows(real[m.GUARD_TEST]), rows(patched[m.GUARD_TEST])
+    # k. no old row is dropped or weakened, and every new allowed row is a false stop of today's guard, but for the few that must keep passing (_ALONE)
+    (old_no, old_ok, _), (no, ok, alone) = rows(real[m.GUARD_TEST]), rows(patched[m.GUARD_TEST])
     assert not set(old_no) - set(no) and not set(old_ok) - set(ok) and len(no) > len(old_no) and len(ok) > len(old_ok)
     assert not set(real[m.GUARD_TEST].splitlines()) - set(patched[m.GUARD_TEST].splitlines())
-    today = load(REPO / m.GUARD, "guard_today"); passes = [c for c in ok if c not in old_ok and not today.check(c, branch=lane)]; assert not passes, ("no false stop today", passes)
+    today = load(REPO / m.GUARD, "guard_today"); passes = [c for c in ok if c not in old_ok and not today.check(c, branch=lane)]; assert alone and passes == alone, ("no false stop today", passes)
     # l. the guard changes of #5888 and #5623 (on main) are still whole after this one: their scripts find their work done
     for name in ("5888_guard_wrapped_inline.py", "5623_guard_test_file.py"):
         o = load(SCRIPTS / name, "other_" + name[:4]); assert o.plan({f: patched[f] for f in o.EDITS})[0] == "done", name

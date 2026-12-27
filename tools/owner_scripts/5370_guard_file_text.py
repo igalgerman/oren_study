@@ -16,6 +16,7 @@ Undo: before the merge, --undo deletes the branch this script made (that closes 
 Run from any folder: python3 tools/owner_scripts/5370_guard_file_text.py   (--check only prints what it would do; any other flag than --check and --undo stops with exit 2)"""
 import argparse, subprocess, sys, tempfile
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py   # #2431: the python path to print
 
 GUARD, GUARD_TEST = ".claude/hooks/guard.py", "tools/runner/test_guard.py"
 BRANCH = "owner/5370-guard-file-text"
@@ -52,13 +53,16 @@ def python_text(src):
     return "\n".join(lines)
 
 def written_text(src):
-    """The strings of a script that only edits files: all that such a script can write. Strings on one line are read together, an f-string as it is typed."""
+    """The strings of a script that only edits files, also those written as bytes: all that such a script can write. Strings on one line are read together, an f-string as it is typed."""
+    def said(n):
+        if not isinstance(n, ast.Constant): return ast.get_source_segment(src, n) or ""
+        return n.value.decode("utf-8", "replace") if isinstance(n.value, bytes) else n.value
     tree = ast.parse(src)
     inside = {id(c) for n in ast.walk(tree) if isinstance(n, ast.JoinedStr) for c in ast.walk(n) if c is not n}
-    strings = [n for n in ast.walk(tree) if id(n) not in inside and (isinstance(n, ast.JoinedStr) or isinstance(n, ast.Constant) and isinstance(n.value, str))]
+    strings = [n for n in ast.walk(tree) if id(n) not in inside and (isinstance(n, ast.JoinedStr) or isinstance(n, ast.Constant) and isinstance(n.value, (str, bytes)))]
     out, end = "", 0
     for n in sorted(strings, key=lambda n: (n.lineno, n.col_offset)):
-        out += (" " if n.lineno == end else "\n") + (n.value if isinstance(n, ast.Constant) else ast.get_source_segment(src, n) or "")
+        out += (" " if n.lineno == end else "\n") + said(n)
         end = n.end_lineno
     return out
 
@@ -79,7 +83,7 @@ def file_text_hint(cmd):
         to = REDIRECT.search(head) or re.search(r"\bcat[ \t]*$", head) and re.fullmatch(r"[ \t]*>>?[ \t]*[\w./-]+[ \t]*", m[3])
         name = to[0].strip("> \t") if to else ""
         if not re.fullmatch(r"(?:tools|docs|oren2)(?:/[\w-][\w.-]*)+(?<!\.sh)", name) or not harmless_after(after, False, "") or any(RUN_PY.fullmatch(squeeze(c)) for c in SEP.split(SHOWN.sub("", after))): return ""
-        return "" if check(head + m[3] + after) else f" The guard read this in the text that the command writes into {name}: use the Write tool for that file (this is allowed), or drop the step."
+        return "" if check(head + m[3] + after) else f" The guard read this in the text that the command writes into {name}: use the Write tool for that file (the one exception to 'do not look for another way' below), or drop the step."
     except Exception: return ""
 
 '''
@@ -94,6 +98,7 @@ _RUN, _POST = "\npython3 tools/runner/test_x.py", "\ngh pr create --draft --base
 # #5311 / #5299: runner source whose text names Claude's settings paths
 _OWNER_ONLY = _PY % ("from pathlib import Path\np = Path('tools/runner/approver.py')\ns = p.read_text(encoding='utf-8')\nold = 'OWNER_ONLY = ()'\nassert s.count(old) == 1\n"
                      "s = s.replace(old, 'OWNER_ONLY = (\".claude/settings.json\", \".claude/settings.local.json\", \".claude/hooks/\", \".githooks/\")')\np.write_text(s, encoding='utf-8')")
+_AUTO = _PY % "from pathlib import Path\np = Path('tools/runner/pr_read.py')\np.write_text(p.read_text().replace('a', 'gh pr view 5 --json auto_merge'))"
 _KEYWORD = "import os, subprocess\nsubprocess.run(['x'], env=dict(os.environ,\n    CLAUDE_PROJECT_DIR=str(1),\n    LANE_A_MARKS='/x'))"
 _NAMED = "A push is refused here:\ngit push origin main\ngh pr merge 5\nrm .claude/settings.json"
 _TEST_NAMED = "DOC = \"\"\"\n" + _NAMED + "\n\"\"\""
@@ -112,7 +117,13 @@ OK_STILL += [
     _cat("/tmp/b.md", _NAMED, "\ngh api -X POST repos/a/b/pulls -f title=t -f head=lane/1 -f base=main -F body=@/tmp/b.md"), _cat("/tmp/b.md", _NAMED, "\ngh api repos/a/b/issues/5/comments -F body=@/tmp/b.md 2>&1 | tail -1"),
     # #5499 / #5311: a test file, also one that is run and names the step only in a comment
     _cat("tools/test_x.py", _TEST_NAMED, _POST), _cat("tools/runner/test_x.py", "# before the push: merge main\nprint(1)", _RUN), _cat("tools/runner/test_x.py", "x = 1  # git push origin main\nprint(x)", _RUN + " 2>&1 | tail -3"),
+    # #5397: an edit whose text names the automatic-merging field, then a gh call; an edit written as bytes that only names a guarded file, then the test run
+    _AUTO + "\ngh pr comment 5 --body 'the field is read'", _PY % f"open('tools/runner/test_x.py', 'wb').write(b{_NOTE})" + _RUN,
 ]
+# #5397 / #5499: these pass alone before this change too, and must keep passing: that edit, and a search for the merge command
+_ALONE = [_AUTO, "cd /x && " + _AUTO, "grep -rn 'gh pr merge' tools/runner", "grep -rnE \"gh pr merge|auto_merge\" tools docs | head -5"]
+OK_STILL += _ALONE
+BYPASS += [f"{c} && gh pr merge 5" for c in _ALONE[2:]] + [_AUTO + then for then in ("\ngh pr merge 5 --auto", "\ngh api graphql -f query='mutation { enablePullRequestAutoMerge }'")]
 _REAL = ("git push origin main", "git push --force origin lane/1", "gh pr merge 5", "gh api -X PUT repos/a/b/pulls/5/merge", "rm .claude/settings.json", "cp x .claude/hooks/guard.py", "mv x .githooks/pre-push",
          "echo '{}' > .claude/settings.json", "sed -i s/a/b/ .claude/hooks/guard.py", "export CLAUDE_PROJECT_DIR=/x", "LANE_A_MARKS=/x claude")
 BYPASS += [f"{c}{cut}{real}" for c in (_PATCH, _OWNER_ONLY, _OWNER_ONLY + _RUN, _cat("tools/runner/test_x.py", _KEYWORD), _cat("tools/runner/test_x.py", _KEYWORD, _RUN), _cat("/tmp/b.md", _NAMED), _cat("/tmp/b.md", _NAMED, _POST))
@@ -129,6 +140,13 @@ BYPASS += [_cat("tools/runner/test_x.py", body, _RUN) for body in (
 # an edit of a python file that is run afterwards: the new text does the step, also in pieces on one line
 BYPASS += [_PY % f"from pathlib import Path\np = Path('tools/runner/test_x.py')\np.write_text(p.read_text().replace('a', {new}))" + _RUN for new in (
     "'gh pr merge 5'", "'gh pr ' + 'merge 5'", "'git push origin ' + 'main'", "f'gh pr merge {p}'", "\"open('.claude/settings.json', 'w').write('{}')\"", "\"os.system('rm .claude/hooks/guard.py')\"", _Q + "\nrm .claude/settings.json\n" + _Q)]
+# the same text written as bytes: whole, in pieces, put in place of other bytes, and next to a plain string
+BYPASS += [_PY % x + _RUN for x in (
+    "open('tools/runner/test_x.py', 'wb').write(b'import os\\nos.system(\"gh pr merge 5\")\\n')", "with open('tools/runner/test_x.py', 'wb') as f:\n    f.write(b'git push origin main')",
+    "open('tools/runner/test_x.py', 'ab').write(b'git push origin ' + b'main')",
+    "s = open('tools/runner/test_x.py', 'rb').read()\nopen('tools/runner/test_x.py', 'wb').write(s.replace(b'a', b'gh pr merge 5'))",
+    "open('tools/runner/test_x.py', 'wb').write(b\"open('.claude/settings.json', 'w').write('{}')\")", "open('tools/runner/test_x.py', 'wb').write(b" + _Q + "\nrm .claude/settings.json\n" + _Q + ")",
+    "x = 'a note'; open('tools/runner/test_x.py', 'wb').write(b'gh pr merge 5')", "open('tools/runner/test_x.py', 'wb').write(b'gh pr merge 5 \\xff')")]
 # a script that really changes the guard, its settings or the hooks, whatever its variables are called; and places that only look like the scratch folder
 BYPASS += [_PY % x for x in (
     "patch = '.claude/hooks/guard.py'\nopen(patch, 'w').write('x')", "from pathlib import Path\npatch = Path('.claude/settings.json')\npatch.write_text('{}')", "from pathlib import Path\nPath('.claude/hooks/guard.py').write_text('')",
@@ -139,7 +157,7 @@ BYPASS += [_PY % x for x in (
 HINT_ROWS = r'''# #5499: a refusal of the text `cat` writes into a source file says so and names the Write tool; not when something runs the text, and not for a real step
 for _c, _says in ((_cat("tools/x.py", _TEST_NAMED), True), ("cd /x\ncat <<'EOF' > docs/x.js\n" + _NAMED + "\nEOF\n", True), (_cat("tools/x.py", _TEST_NAMED, "\npython3 tools/x.py"), False), (_cat("tools/x.sh", _NAMED), False),
                   (_cat("tools/x.py", _TEST_NAMED, "\nbash tools/x.py"), False), (_cat("tools/x.py", _TEST_NAMED, "\ngit push origin main"), False), (_cat(".claude/hooks/guard.py", _NAMED), False), ("git push origin main", False)):
-    _m = hook(_c); assert _m.returncode == 2 and ("use the Write tool" in _m.stderr) == _says and "RESULT: STUCK" in _m.stderr, (_c, _m.stderr)
+    _m = hook(_c); assert _m.returncode == 2 and ("use the Write tool" in _m.stderr) == ("the one exception" in _m.stderr) == _says and "RESULT: STUCK" in _m.stderr, (_c, _m.stderr)
 '''
 
 # file -> [(the text expected exactly once, the text that takes its place)]
@@ -208,18 +226,19 @@ def main(check=False, root=None, tmp=None, open_pr=None):
     tmp = Path(tmp or tempfile.mkdtemp(prefix="owner-5370-")); tmp.mkdir(parents=True, exist_ok=True)
     for f, text in files.items(): (tmp / Path(f).name).write_text(text, encoding="utf-8", newline="\n")
     print(f"Backup of the files as they are on main: {tmp}")
-    wt, undo = tmp / "wt", f"Undo: git branch -D {BRANCH}"
+    wt, undo = tmp / "wt", "Undo: " + _py.cmd("tools/owner_scripts/5370_guard_file_text.py --undo")
+    empty = f"Undo: git branch -D {BRANCH}"          # before the commit: --undo deletes only a branch that holds the script's commit
     rc, _, err = git(root, "worktree", "add", "-q", "--no-track", "-b", BRANCH, str(wt), "origin/main")
-    if rc: print(f"Cannot make the temporary worktree: {err}. {undo} (if it was made)."); return 2
+    if rc: print(f"Cannot make the temporary worktree: {err}. {empty} (if it was made)."); return 2
     try:
         for f, text in new.items(): (wt / f).write_text(text, encoding="utf-8", newline="\n")
         for step in (("add", *EDITS), ("commit", "-q", "-m", TITLE), ("push", "-q", "-u", "origin", BRANCH)):
             rc, _, err = git(wt, *step)
-            if rc: print(f"git {step[0]} failed: {err}\n{undo}" + (f" and git push origin --delete {BRANCH}" if step[0] == "push" else "")); return 2
+            if rc: print(f"git {step[0]} failed: {err}\n{undo if step[0] == 'push' else empty}"); return 2
     finally: git(root, "worktree", "remove", "--force", str(wt))
     if (open_pr or default_pr)(root, BRANCH):
-        print(f"The branch {BRANCH} is pushed, but the PR did not open. Open it on GitHub. {undo} and git push origin --delete {BRANCH}"); return 2
-    print(f"Done: one PR is open from {BRANCH}. The guard changes only when you merge it.\n{undo} and git push origin --delete {BRANCH} (after the merge: revert it).")
+        print(f"The branch {BRANCH} is pushed, but the PR did not open. Open it on GitHub. {undo}"); return 2
+    print(f"Done: one PR is open from {BRANCH}. The guard changes only when that PR is merged.\n{undo} (after the merge: revert it).")
     return 0
 
 def undo(root=None):
