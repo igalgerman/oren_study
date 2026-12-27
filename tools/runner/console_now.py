@@ -1,6 +1,6 @@
 """#880 owner console, screens 'עכשיו' (now), 'משימות' (tasks) and 'שליטה' (control). A plain script, NO model, run by the watchdog tick.
 PUSH: ONE small json (about 10 KB at most) goes to the console API (the state endpoint of #888, project `now`, the push key) through the SAME writer as
-#888 (`console_state.post`). #3397: it is a CUT of the ONE factory snapshot, `board.build()` (the panel's builder, local files only): the counts (working / allowed /
+#888 (`console_state.post`). #3397: it is a CUT of the ONE factory snapshot, board.json (written every minute by the panel's builder `board.build()`, local files only; built here only when that file is missing or old, #5696): the counts (working / allowed /
 can start), the six tiles (value + why + source time) and the work breakdown (working, can start, waits for you, blocked, parked; they sum to the open issues);
 this file builds no model of its own for them. Pushed when something changed (at most once a minute, MIN_GAP_S) and at least every PUSH_EVERY_S (5 min); a change of
 only a source time is no change. The old dashboard model is still read every BUILD_EVERY_S, but ONLY for the journal's forecast (`plan`, journal_view.py), never for this payload.
@@ -20,12 +20,14 @@ import console_mirror as CM
 import console_state as CS
 import runner as R
 import scrub as SC
+import prio_ladder as PL
 
 PROJECT = "now"               # the console_state row of this push (like `health`)
 PUSH_EVERY_S = 300            # #3397: at least every 5 min, even when nothing changed (the console says 'old' after that)
 MIN_GAP_S = 60                # #3397: and on a change at most once a minute (the watchdog ticks every minute; a flapping number never pushes faster)
+BOARD_FRESH_S = 120           # #5696: board.json (written every 60 s) is the snapshot while it is younger than this
 PULL_MIN_GAP_S = 55           # #6244: let the 20 s fast pass pull if it lands up to 5 s before the minute
-BUILD_EVERY_S = 600
+BUILD_EVERY_S = 3600          # #5696: the old dashboard model (~30 gh calls) at most once an hour; journal_view.FORECAST_STALE_S is longer than this
 MAX_BYTES = CS.MAX_BYTES      # 10240: the API refuses more with 413
 MAX_TASKS, MAX_RUNNING, MAX_BLOCKED = 30, 12, 10
 SHOWN = (("waits_for_you", "needs_you"), ("can_start", "ready"), ("parked", "waiting"))   # work part -> the console's task state; working and blocked have their own lists
@@ -76,7 +78,7 @@ def build_model(now, model_fn=None):
     finally: _BUILDING.release()
 
 def build_due(st, now):
-    """Pure (#5068): True when the model is to be built now: BUILD_EVERY_S after the last good build, BUILD_RETRY_S after the last try when there is none or it failed."""
+    """Pure (#5068): True when the model is to be built now: BUILD_EVERY_S (an hour) after the last good build, BUILD_RETRY_S after the last try when there is none or it failed."""
     last_try = st.get("tried", 0)
     return now - last_try >= BUILD_RETRY_S and (now - st.get("built", 0) >= BUILD_EVERY_S or "model" not in st)
 
@@ -135,7 +137,7 @@ def payload(repo, b, gov, frozen, mode, scrub=None, mission="", ask_ai=False, pr
     running.sort(key=lambda x: x["waits"])      # #5278 the cuts below drop waiting rows before working ones
     blocked = [{"n": x["n"], "t": t(x), "w": CS.cut(scrub(x.get("why") or ""), 100), "project": CS.cut(str(x.get("project") or ""), 60)} for x in (parts.get("blocked") or {}).get("items", [])]
     tasks = []
-    for part, k in SHOWN: tasks += [{"n": x["n"], "t": t(x, 80), "s": k, "p": x.get("p") or "-", "w": CS.cut(scrub(x.get("why") or ""), 70), "project": CS.cut(str(x.get("project") or ""), 60)} for x in (parts.get(part) or {}).get("items", [])]   # #3410: each row says its own reason
+    for part, k in SHOWN: tasks += [{"n": x["n"], "t": t(x, 80), "s": k, "p": x.get("p") or "-", "w": CS.cut(" · ".join(w for w in (x.get("rung"), scrub(x.get("why") or "")) if w), 70), "project": CS.cut(str(x.get("project") or ""), 60)} for x in (parts.get(part) or {}).get("items", [])]   # #3410: each row says its own reason
     names = [x["name"] for x in b.get("projects") or [] if isinstance(x, dict) and x.get("name")]      # #3734 the switcher's buttons: the registry's names (a private project's name comes from the data at run time, never from this repo)
     by_project = by_project_of(names, parts, b, cn) if names else None
     num = lambda v: "?" if v is None else v
@@ -185,9 +187,15 @@ def stable(body):
     return s
 
 def board_build(now):
-    """The ONE builder: board.build() (tools/herdr/factory-board), local files only, no gh, no model. The panel's writer (board_tick) uses the same function."""
-    board = CM.board()
-    return board.build(R.RUNS, now, R.pid_alive)
+    """The ONE snapshot: .runs/board.json, which the watchdog's board_tick writes every minute (#5696: taken as it is while it is under BOARD_FRESH_S old). Missing or old: built here
+    by the same board.build() (local files only, no gh, no model), given the old file's health and tiles, so 'OK since' and the last known values keep their time."""
+    try: old = json.loads((R.RUNS / "board.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError): old = None
+    if not isinstance(old, dict): old = {}
+    at = old.get("at")
+    if isinstance(at, (int, float)) and abs(now - at) < BOARD_FRESH_S: return old
+    rows = lambda k: old[k] if isinstance(old.get(k), list) else None
+    return CM.board().build(R.RUNS, now, R.pid_alive, prev_health=rows("health"), prev_tiles=rows("tiles"))
 
 # ---------- local, cheap parts ----------
 def mode_text(now):

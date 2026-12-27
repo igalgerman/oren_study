@@ -12,7 +12,7 @@ The rule: one side is started only after the other one said that it is stopped. 
 (freeze.py) keeps a side off, also after a restart. If a step fails, the side that ran runs again and the other one is off; if the other one does not confirm that
 it stopped, nothing is started here. `back` first updates this checkout (fast-forward to origin/main, #5516). Copied: ALLOW, and the private places of
 Side._private (#5489: private notes, Claude memory, work-folder notes and reports), and of all that nothing with play data, a secret or a session transcript;
-keys and logins are never copied. A file that names the child stays too, except the exact keys of NAME_OK (#5604). The private places are only added to: a newer file
+keys and logins are never copied (#5661: in the ask ledger a pasted token is replaced in the copy). A file that names the child stays too, except the exact keys of NAME_OK (#5604). The private places are only added to: a newer file
 replaces an older one, nothing is deleted there. Except the owner's approval files (OWNER_WORD, #5551): they are as on the machine that ran.
 Not tried with a real second machine yet (there is none): test_switch.py uses fakes."""
 import argparse, base64, fnmatch, json, os, re, shutil, subprocess, sys, time
@@ -53,7 +53,7 @@ nightly.state.json trends.state.json observer.state.json ai_observer.state.json 
 codex/approved-[0-9]*.json codex/fix*-[0-9]*.json codex/tested-[0-9]*.json codex/sessions/[0-9]*.json
 mirror.json split_flip.json deploy_go.json deploy_watch.json main_red.json main_idle.json pool_wait.json pool_wait.gate crash_issue.json name_redo.json close_by_symptom.json
 gate_unreadable.json actions_told.json automerge_check.json mergegap.json canary.json backoff.json cutover_watch.json move_check.json effort_trial.json fold_followups_undo.json
-alerts.json pending_alarms.json alarm_text.json idle_alarm.json zero_lanes.json lane_count.json progress_alarm.json finish_alarm.json stall_alarm.json startable_alarm.json gap_check.json sos.json sos_held.json
+alerts.json pending_alarms.json alarm_text.json idle_alarm.json zero_lanes.json lane_count.json progress_alarm.json finish_alarm.json stall_alarm.json cutover_stall.json startable_alarm.json gap_check.json sos.json sos_held.json
 usage_alarm.json usage_alarms.json usage_monitor.json usage_cuts.jsonl usage_prompt_last.json usage_report.json usage_review.json plan.json use_it_owner.json ramp_check.json lean_start.json
 gh_limited.json gh_budget_watch.json gh_gql_alarm.json gh_webhook.json interaction_limit.json repo_access.json cloud_probe.json desks_state.json models_seen.json findwork.json
 console_mirror.json console_msgs.json console_now.json console_probe.json console_state.json console_fastclose.json owner_count.json report_registry.json logkey_check.json
@@ -71,6 +71,8 @@ PRIVATE_HOME = ("roles/*.md", "relay/records.jsonl", "asks.json", "dot_tasks.jso
 OWNER_WORD = ("owner_auto/approved.json", "owner_auto/self_managed.json", "owner_apply/approved.json")
 NAME_OK = backup.NAME_OK      # #5604: the one list of the exact keys that skip the name check, here both ways; the backup uses it too
 NOTES = (".md", ".txt", ".json", ".jsonl", ".csv")      # what counts as a report
+# #5661: the owner's own words; he may paste a token into a message. It is replaced in the copy, so the ledger is not left behind. No other file.
+LEDGER = ("runs/ask_ledger.json", "home/ask_ledger.json")
 
 STEPS = ("check the setup of {dst}: programs, logins, terminal tool; no factory runs there; add it to the herdr app here",
          "freeze {src}: no new work starts, and wait for the running work to end",
@@ -309,18 +311,31 @@ class Side:
 
     def op_read(self):
         """-> {files: {key: [text in base64, time]}, left: {key: why}}. The backup's rules (tools/backup) judge path and content of every file."""
-        names, files, left = scrub.names(), {}, {}
+        names, files, left, notes = scrub.names(), {}, {}, []
         if not names: raise Failed(f"{self.name}: the private names list is empty, so nothing is copied")
         tracked = {k: (self.runs if k.startswith("runs/") else p, p) for k, p in self._tracked().items()}
         for key, (top, p) in {**tracked, **self._private()}.items():
             got = self._fetch(p)
             if got is None: continue      # nothing to copy
             at, data = got
+            if key in LEDGER: data = self._blanked(key, data, notes)
             why = backup.by_path(p.resolve(), top.resolve()) or backup.by_rules(data, b"", names, key in NAME_OK)
             if not why and backup.SECRET.search(backup.decode(data)): why = "looks like a secret"
             if why: left[key] = why
             else: files[key] = [base64.b64encode(data).decode(), at]
-        return {"files": files, "left": left, "notes": self._own_settings()}
+        return {"files": files, "left": left, "notes": self._own_settings() + notes}
+
+    def _blanked(self, key, data, notes):
+        """#5661: the ledger's bytes for the copy, without secret tokens; the note names the items (ids only), never a word of them."""
+        try: ledger = json.loads(data.decode("utf-8-sig")); items = [i for i in ledger["items"]]
+        except (ValueError, KeyError, TypeError): return data      # not the ledger's shape: the normal check judges it
+        ids = []
+        for i in items:
+            if backup.blank_secrets(json.dumps(i, ensure_ascii=False))[1]: ids.append(str(i.get("id", "?")))
+        text, n = backup.blank_secrets(data.decode("utf-8-sig"))
+        if not n: return data
+        notes.append(f"{key}: {n} secret-shaped word(s) replaced in the copy (items {', '.join(ids) or '?'}); {self.name}'s own file is unchanged")
+        return text.encode("utf-8")
 
     def _own_settings(self):
         """#5755: the provider routing of this machine's own config.local.toml stays here, so say it: else the workers change provider unnoticed."""
@@ -384,7 +399,7 @@ class Side:
         def text(p):
             try: return p.read_text(encoding="utf-8", errors="replace")
             except OSError: return None
-        for name in ("gh_cache.json", "governor.json", "desks.json", "progress_alarm.json", "canary.json", "control_health.json", "pc.json", "remote_refused.json"):
+        for name in ("gh_cache.json", "governor.json", "desks.json", "progress_alarm.json", "canary.json", "control_health.json", "pc.json", "remote_refused.json", "queue.json"):
             files[name] = text(self.runs / name)
         files.update({p.relative_to(self.runs).as_posix(): text(p) for p in self.runs.glob("[0-9]*/where")})
         stats = text(self.runs / "stats.jsonl")

@@ -132,6 +132,18 @@ NAME_OK = frozenset((QUEUE, "work/executor_queue.md", "runs/owner_todo.json", "m
                        one-pr-path plan-table-replies quality-over-usage talk-in-english""".split())))
 SECRET = re.compile(r"\bgh[opsur]_\w{20}|\bgithub_pat_\w{20}|\bxox[a-z]-[\w-]{10}|\bxapp-[\w-]{10}|\bsk-ant-[\w-]{10}|\bAKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY")
 
+_TOKEN = re.compile(f"(?:{SECRET.pattern})[\\w-]*")      # a SECRET match with the rest of the token after it
+
+def blank_secrets(text):
+    """Pure (#5661): text with every token that looks like a secret replaced -> (text, how many). A private key header is left: its
+    body follows it, so the SECRET check must go on refusing that text."""
+    n = 0
+    def one(m):
+        nonlocal n
+        if m[0].startswith("-----"): return m[0]
+        n += 1; return "[secret removed]"
+    return _TOKEN.sub(one, text), n
+
 def slug(work):
     """Pure: the start of the name of Claude's memory folders for the checkouts in the work folder: the path with - for every other sign."""
     return re.sub(r"[^A-Za-z0-9]", "-", str(work)) if work else ""
