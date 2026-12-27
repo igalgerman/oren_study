@@ -2,15 +2,18 @@
 A ready issue (runner.ready_issues: label ready-for-agent, no blocked / manual / later / open 'Blocked by') is
   owner   - held by the owner: its own Tier R label (no-automerge / owner-merge) or an open PR of it with one, or the runner's merge_ok_hold file for it (#2730, no label needed) (waits for the owner's merge-OK),
   core    - a core issue while the core limit is full (max_core, core_held),
-  pr_wait - an open PR with no resume step (the same pr_waits rule the pass refuses it with, from the gh cache, #4707),
+  pr_wait - an open PR with no resume step (the pass's pr_waits rule, #4707, or its recent refusal when cached comments are cut, #6271),
+  same_file - the file-overlap rule or a recent same-file refusal from the pass (#6271),
   stacked - its open PR is stacked on an unmerged one or sits inside a held PR (the pass's stack_why, #5222),
   due     - its PR is merged and its `Due:` time is ahead (runner.due_hold, #5455),
   run_cap - the run cap or token ceiling refuses it (run_cap.refused, as the pass, #5222),
   stopped - rule 11 stopped it after 3 failed worker attempts (loops.retry_stopped, as the pass, #1832): it waits for the groomer's decision,
   locked  - a live run holds its lock, or it is held for 1 h after its own refused cloud start (the pass's `locked` check, #3574),
   startable - the rest. Only startable work makes a free lane an idle minute; the alarm names the holder, not the governor."""
+import json
 import no_lane as NL
 import re
+import time
 
 OWNER_LABELS = {"no-automerge", "owner-merge"}
 FIXES = re.compile(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?)\s*:?\s+(?:\S*#)(\d+)")
@@ -44,33 +47,60 @@ def _hold_file(R, n):
     f = R._resume_file(n, "merge_ok_hold")
     if not f.exists(): return None
     try:
-        import json; d = json.loads(f.read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
+        d = json.loads(f.read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
     except (OSError, ValueError): return {}
 
 def game_prs(cache):
     """#5047: the GAME repo's PR list of the gh cache (None when both projects share one repo)."""
     return ((cache or {}).get("game") or {}).get("prs")
 
-def cached_lookup(prs, R, game=None):
-    """#4707: runner.resume_lookup's answer built from the gh cache's PR list (no gh read): n -> pr_resume_info of n's open PR, None when n has no open PR,
-    the PR is a draft (resume_info: a draft resumes at the worker) or its cached comments are cut (unknown: the issue keeps its old reading)."""
+def _cached_pr_lookup(prs, R, game):
     by_n = {}
     for p in prs or []:
         if p.get("state", "OPEN") != "OPEN": continue
         for n in open_pr_issues([p]): by_n.setdefault(n, p)
     def f(n):
-        p = by_n.get(n) or next((g for g in game or [] if g.get("state", "OPEN") == "OPEN"      # #5047: a GAME PR (its bare #n is a GAME number: remote.belongs)
-                                 and R.remote.belongs(n, g.get("headRefName"), g.get("body"), R.remote.repos.GAME)), None)
-        if not p or p.get("isDraft") or p.get("comments_cut") or p.get("_nocomments"): return None
+        return by_n.get(n) or next((g for g in game or [] if g.get("state", "OPEN") == "OPEN"
+                                   and R.remote.belongs(n, g.get("headRefName"), g.get("body"), R.remote.repos.GAME)), None)
+    return f
+
+def _comments_cut(p):
+    return p.get("comments_cut") or p.get("_nocomments")
+
+def cached_lookup(prs, R, game=None):
+    """#4707: cached resume info. Missing PRs, drafts and PRs with cut comments give no resume info."""
+    find = _cached_pr_lookup(prs, R, game)
+    def f(n):
+        p = find(n)
+        if not p or p.get("isDraft") or _comments_cut(p): return None
         return R.pr_resume_info(p)
     return f
 
-def _pr_wait_fn(prs, R, game=None):
-    """#4707: n -> True when runner.pr_waits would refuse n (an open PR with no resume step), from the cache. Same rule, same function as the pass."""
+PASS_HOLDS = "pass_holds.json"
+PASS_HOLD_S = 10 * 60      # #6271: same freshness window as the start guard's refusal memory
+
+def _pass_holds(R):
+    """The latest real fill's local refusals. Older or unreadable evidence leaves the queue count alone."""
+    try:
+        record = json.loads((R.RUNS / PASS_HOLDS).read_text(encoding="utf-8"))
+        if 0 <= time.time() - record["at"] < PASS_HOLD_S:
+            holds = record["holds"]
+            if isinstance(holds, dict): return holds
+    except (AttributeError, OSError, ValueError, KeyError, TypeError):
+        pass
+    return {}
+
+def _pr_wait_fn(prs, R, game, holds):
+    """Use the pass's own PR rule, with its recent refusal as evidence when cached comments are cut."""
     if prs is None or not (hasattr(R, "pr_waits") and hasattr(R, "pr_resume_info")): return lambda n: False
     look = cached_lookup(prs, R, game)
+    find = _cached_pr_lookup(prs, R, game) if "pr_wait" in holds.values() else None
     def f(n):
-        try: return bool(R.pr_waits(n, lookup=look))
+        try:
+            if find and holds.get(str(n)) == "pr_wait":
+                p = find(n)
+                if p and not p.get("isDraft") and _comments_cut(p): return True
+            return bool(R.pr_waits(n, lookup=look))
         except Exception: return False
     return f
 
@@ -116,7 +146,8 @@ def split(issues, prs, max_core, core_held=0, runner=None, waits=None, game_prs=
     waits = waits or (lambda n: _hold_file(R, n) is not None)      # #2730: the runner's own hold file = the PR waits for the owner's merge-OK, whatever labels the PR has
     out, core = {"startable": [], "owner": [], "core": []}, core_held
     refused = getattr(R, "guard_refused", lambda n: False)      # #3109: the start guard refused it a moment ago: not startable work
-    parked, same_file, pr_wait = _parked_fn(R), _same_file_fn(issues), _pr_wait_fn(prs, R, game_prs)
+    pass_holds = _pass_holds(R)
+    parked, same_file, pr_wait = _parked_fn(R), _same_file_fn(issues), _pr_wait_fn(prs, R, game_prs, pass_holds)
     stacked = _stack_fn(prs, R, game_prs)
     due = getattr(R, "due_hold", lambda n, body: "")
     for i in sorted(R.ready_issues(issues), key=lambda i: i["number"]):
@@ -124,7 +155,7 @@ def split(issues, prs, max_core, core_held=0, runner=None, waits=None, game_prs=
         elif due(i["number"], i.get("body")): out.setdefault("due", []).append(i["number"])      # #5455: merged, waits for its Due time
         elif parked(i["number"]): out.setdefault("parked", []).append(i["number"])      # #3626: at the model-start cap: the start would be refused / parked
         elif _cap_why(i["number"], i["labels"], R): out.setdefault("run_cap", []).append(i["number"])      # #5222
-        elif same_file(i): out.setdefault("same_file", []).append(i["number"])          # #3626: names a file an in-progress issue names: it waits for that one
+        elif pass_holds.get(str(i["number"])) == "same_file" or same_file(i): out.setdefault("same_file", []).append(i["number"])          # #3626: names a file an in-progress issue names: it waits for that one
         elif stacked(i["number"]): out.setdefault("stacked", []).append(i["number"])      # #5222: before the owner bucket: a stacked PR's merge step leaves a hold file too
         elif waits(i["number"]) or i["number"] in held or (OWNER_LABELS & set(i["labels"]) and (with_pr is None or i["number"] in with_pr)):
             h = {} if custom else (_hold_file(R, i["number"]) or {})      # #4408: who holds it

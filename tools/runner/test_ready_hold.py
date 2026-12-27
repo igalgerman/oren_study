@@ -355,3 +355,49 @@ finally:
     for k, v in _env6.items(): os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
     _log6.unlink(missing_ok=True) if _old6 is None else _log6.write_text(_old6, encoding="utf-8")
 print("ok #1832")
+
+# #6271: the pass refused a pick whose cached PR cannot tell us whether it can resume.
+from unittest.mock import patch
+
+_recent = time.time()
+_pr_issue = iss(80, "pack", body="## Acceptance\n- Done")
+_file_issue = iss(81, "pack", body="## Acceptance\n- Done")
+_cut = {**pr(80), "comments_cut": True}
+_cut_cache = {"ts": _recent, "open": [_pr_issue, _file_issue], "prs": [_cut]}
+_live_cache = {**_cut_cache, "open": [{**i, "labels": [{"name": l} for l in i["labels"]]} for i in _cut_cache["open"]]}
+_pick_drops = {81: "#82 names the same file tools/example.py"}
+
+def _split6271():
+    return RH.split(_cut_cache["open"], _cut_cache["prs"], max_core=1)
+
+assert _split6271()["startable"] == [80, 81], "cut comments alone do not hold ready work"
+with patch.object(time, "time", return_value=_recent):
+    _RN.save_pass_holds([], {80: "pr-wait"}, _pick_drops)
+with patch.object(_RN, "gh", side_effect=AssertionError("unexpected GitHub read")) as failed_gh, \
+     patch.object(_RN.remote, "sh", side_effect=AssertionError("unexpected remote command")) as failed_remote, \
+     patch.object(_RN, "total_lanes", return_value=4), patch.object(_RN, "core_held", return_value=0), \
+     patch.object(ghcache, "view", return_value=_live_cache), patch.object(ghcache, "load", return_value=_live_cache), \
+     patch.object(idle_kind, "check", return_value=None) as idle_check:
+    split = _split6271()
+    assert split.get("pr_wait") == [80] and split.get("same_file") == [81] and split["startable"] == [], split
+    # The health snapshot has separate GitHub-backed metrics. Deny their read budget for this C2 sample.
+    snapshot = H.snapshot(_recent, _RN.RUNS, {}, cache=_live_cache, R=_RN, conf={},
+                          gh=failed_gh, allow=lambda *a, **k: False, git=lambda *a: "")
+    assert H.SPECS["C2"]["fn"](snapshot) == 0.0, snapshot
+    assert W.live_idle_data() == (0, 0, 4)
+    W.idle_tick(_recent)
+    assert idle_check.call_args.args[3] == 0, idle_check.call_args
+    failed_gh.assert_not_called()
+    failed_remote.assert_not_called()
+
+assert RH.split([_pr_issue], [_done(80)], max_core=1)["startable"] == [80], "complete PR evidence takes precedence"
+with patch.object(time, "time", return_value=_recent + 600):
+    assert _split6271()["startable"] == [80, 81], "expired pass refusals stop counting"
+_RN.save_pass_holds([_file_issue], {}, _pick_drops)
+assert _split6271()["startable"] == [80, 81], "a later fill clears holds, including a clash that resolved during the fill"
+_RN.save_pass_holds([], {}, {80: "start check (pr-wait)", 81: "start check (same-file)"})
+split = _split6271()
+assert split.get("pr_wait") == [80] and split.get("same_file") == [81], split
+_RN.save_pass_holds([], {}, {})
+assert _split6271()["startable"] == [80, 81], "an empty later fill replaces the previous refusals"
+print("ok #6271")
