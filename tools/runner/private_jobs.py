@@ -57,3 +57,53 @@ def ready(cfg=None, run=_run):
     if rc: return None
     got = dict(l.split("=", 1) for l in out.splitlines() if "=" in l)
     return got.get("Result") == "success" and got.get("ActiveState") == "inactive" and bool(got.get("ExecMainExitTimestamp"))
+
+
+def saves_ready(cfg, run=_run, now=None):
+    """The factory sees only systemd status and the last completion time."""
+    if on_pc(cfg):
+        return None
+    from datetime import timedelta
+    from israel_time import now_il
+
+    if run(["systemctl", "is-enabled", "play-data-saves-copy.timer"])[0] != 0:
+        return False
+    rc, out = run(["systemctl", "--timestamp=unix", "show", "play-data-saves-copy.service",
+                   "-p", "Result", "-p", "ActiveState", "-p", "ExecMainExitTimestamp"])
+    if rc:
+        return False
+    status = dict(line.split("=", 1) for line in out.splitlines() if "=" in line)
+    if status.get("ActiveState") == "activating":
+        return None
+    stamp = status.get("ExecMainExitTimestamp", "")
+    if status.get("Result") == "success" and stamp in ("", "n/a"):
+        if hasattr(time, "CLOCK_BOOTTIME") and time.clock_gettime(time.CLOCK_BOOTTIME) < 6 * 60:
+            return None
+    if status.get("Result") != "success":
+        return False
+    local = now_il(now)
+    # Give the timer and service until 07:00 to finish the 06:40 copy.
+    due = (local - timedelta(hours=7)).date()
+    try:
+        finished = int(stamp.removeprefix("@"))
+    except ValueError:
+        return False
+    return now_il(finished).date() >= due
+
+
+_saves_checked = 0.0
+
+
+def saves_tick(cfg, alarm, run=_run, now=None):
+    """Raise a single daily alarm for a disabled, missed or failed backup."""
+    global _saves_checked
+    now = time.time() if now is None else now
+    if on_pc(cfg) or now - _saves_checked < CHECK_S:
+        return None
+    ready = saves_ready(cfg, run, now)
+    if ready is None:
+        return None
+    _saves_checked = now
+    if not ready:
+        return alarm("SAVES-COPY", "family-saves", "The daily private family saves copy failed or is missing.",
+                     every=24 * 60)

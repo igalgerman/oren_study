@@ -125,4 +125,45 @@ const S={
    for(let k=0;k<12&&!(await ovOpen());k++){await click('#sTal .bigbtn');await sleep(30);await p.evaluate(()=>{const on=window.__rhythm.onsets();on.forEach(t=>setTimeout(()=>window.__rhythm.tap(),Math.max(0,t-performance.now())));});await sleep(1500);}
    const evs=await p.evaluate(n=>window.OREN.evBuf().filter(e=>e.i>n),n0),qs=evs.filter(e=>e.k==='q'),as=evs.filter(e=>e.k==='ans');
    res.push((qs.length===4&&as.length===4&&as.every(e=>(e.ok===0||e.ok===1)&&e.ms>=0&&e.lv>=1)&&qs.every(e=>e.lv>=1)?'PASS':'FAIL')+` #1924 mus-rhythm: q ${qs.length} ans ${as.length} ${JSON.stringify(as[0]||{})}`);}
+ /* #6117 the plant experiment says why it did not grow, and the line stays on the screen; a day with water and sun says nothing of the kind */
+ if(!only||only==='sci-plant'){const btn=t=>p.locator('#sTal .btnrow .bigbtn',{hasText:t}).click(),cap=async()=>{await sleep(100);const l=p.locator('#sTal .lcap');return await l.isVisible()?l.textContent():'(hidden)';};
+   await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.TAL.ACT['sci-plant'].run(()=>{});});
+   await btn('הַיּוֹם הַבָּא');const dry=await cap();
+   await btn('לְהַשְׁקוֹת');await btn('שֶׁמֶשׁ');await btn('הַיּוֹם הַבָּא');const dark=await cap();
+   await btn('שֶׁמֶשׁ');await btn('לְהַשְׁקוֹת');await btn('הַיּוֹם הַבָּא');const grew=await cap();
+   res.push((dry==='הַצֶּמַח צָמֵא! צָרִיךְ מַיִם.'?'PASS':'FAIL')+' #6117 plant, next day without water: the thirsty line stays: '+dry);
+   res.push((dark==='בְּלִי שֶׁמֶשׁ הַצֶּמַח לֹא גָּדֵל.'?'PASS':'FAIL')+' #6117 plant, next day without sun: the no-sun line stays: '+dark);
+   res.push((grew==='הָאֲדָמָה יְבֵשָׁה'?'PASS':'FAIL')+' #6117 plant, a day with water and sun: no reason line: '+grew);}
+ /* #6205 drum round: a held Space (one keydown, then repeats) is one tap; separate presses count one each. The clock is pinned to the beat for each key event, so a slow machine changes nothing */
+ if(!only||only==='mus-rhythm'){const round=held=>p.evaluate(async held=>{const wait=ms=>new Promise(r=>setTimeout(r,ms));const s=document.querySelector('#sTal');for(let k=0;k<100&&!(s.querySelector(':scope > .bigbtn')&&!s.querySelector(':scope > .bigbtn').disabled);k++)await wait(20);
+     const msg=s.querySelector('.lcap');s.querySelector(':scope > .bigbtn').click();const on=window.__rhythm.onsets(),real=performance.now;
+     const key=(t,repeat)=>{performance.now=()=>t;try{document.dispatchEvent(new KeyboardEvent('keydown',{code:'Space',key:' ',repeat,bubbles:true,cancelable:true}));}finally{performance.now=real;}};
+     on.forEach((t,i)=>{key(t,held&&i>0);if(!held){key(t+1,true);key(t+2,true);}});
+     for(let k=0;k<200&&!/בְּדִיּוּק|פָּגַעְתָּ/.test(msg.textContent);k++)await wait(20);return {m:msg.textContent,n:on.length};},held);
+   await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.TAL.ACT['mus-rhythm'].run(()=>{});});
+   const each=await round(false),one=await round(true);
+   res.push((each.m==='מְעֻלֶּה! בְּדִיּוּק בַּקֶּצֶב.'?'PASS':'FAIL')+` #6205 mus-rhythm: a press on every beat, each held a little, is a perfect round (${each.n} beats): `+each.m);
+   res.push((one.n>1&&one.m===`פָּגַעְתָּ בְּ-1 מִתּוֹךְ ${one.n}`?'PASS':'FAIL')+` #6205 mus-rhythm: one Space held through ${one.n} beats is one tap: `+one.m);}
+ /* #6205 the reason the plant did not grow is said once by itself, the voice button says it again, and it is gone once the plant is looked after. A page of its own: real speed and a voice that only writes down */
+ if(!only||only==='sci-plant'){const c2=await b.newContext({viewport:{width:1366,height:700}});
+   await c2.addInitScript(()=>{try{localStorage.clear()}catch(e){};window.__fast=true;window.__noFamily=true;
+     const v={log:[],speaking:false,speak(u){this.log.push(u.text);setTimeout(()=>u.onend&&u.onend(),20);},cancel(){},getVoices(){return [];},onvoiceschanged:null,addEventListener(){}};Object.defineProperty(window,'speechSynthesis',{value:v,configurable:true});});
+   const q=await c2.newPage();q.on('pageerror',e=>errs.push(e.message));await q.goto(URL);await L.noCoach(q);
+   await q.evaluate(()=>{const O=window.OREN;O.save.story.intro=1;Object.assign(O.save.set,{brk:0});O.save.prof={an:'cat',col:'#3a8fc4',love:'art'};O.showMap();});await sleep(500);
+   const heard=async(f,none)=>{await q.evaluate(()=>{speechSynthesis.log=[];});await f();if(!none)await q.waitForFunction(()=>speechSynthesis.log.length>0,null,{timeout:5000}).catch(()=>{});await sleep(900);return q.evaluate(()=>speechSynthesis.log.map(x=>x.trim()));};
+   const btn=t=>q.locator('#sTal .btnrow .bigbtn',{hasText:t}).click(),day=()=>btn('הַיּוֹם הַבָּא'),voice=()=>q.click('#btnSay');
+   const open=await heard(()=>q.evaluate(()=>{window.__fast=false;window.TAL.ACT['sci-plant'].run(()=>{});}));
+   const dry=await heard(day),dryBtn=await heard(voice),dry2=await heard(day);
+   const wet=await heard(()=>btn('לְהַשְׁקוֹת'),true),wetBtn=await heard(voice);
+   await btn('שֶׁמֶשׁ');const dark=await heard(day),darkBtn=await heard(voice);
+   await btn('שֶׁמֶשׁ');await btn('לְהַשְׁקוֹת');const grew=await heard(day,true);
+   const is=(a,re)=>a.length===1&&re.test(a[0]),t=(c,n,i)=>res.push((c?'PASS':'FAIL')+' #6205 plant: '+n+': '+JSON.stringify(i));
+   const DRY=/^הצמח צמא! צריך מים\.$/,DARK=/^בלי שמש הצמח לא גדל\.$/;
+   t(is(open,/השקה את הצמח/),'the opening instruction is still said',open);
+   t(is(dry,DRY)&&is(dryBtn,DRY),'no water: the reason is said once, the voice button says it again',[dry,dryBtn]);
+   t(is(dry2,DRY),'a second dry day says it again',dry2);
+   t(is(dark,DARK)&&is(darkBtn,DARK),'no sun: the reason is said once, the voice button says it again',[dark,darkBtn]);
+   t(!wet.length&&is(wetBtn,/^השקה/)&&!grew.length,'after watering no old reason: nothing said by itself, the voice button has the instruction; a day it grows says nothing',[wet,wetBtn,grew]);
+   const miss=await q.evaluate(()=>{const l=window.TAL.choiceList();return ['הַצֶּמַח צָמֵא! צָרִיךְ מַיִם.','בְּלִי שֶׁמֶשׁ הַצֶּמַח לֹא גָּדֵל.'].filter(x=>!l.includes(x));});
+   t(!miss.length,'both reasons are in the list pregen records (TAL.choiceList)',miss);await c2.close();}
  res.push((errs.length?'FAIL':'PASS')+' no JS errors '+errs.slice(0,8).join(' | '));await b.close();L.finish('activities',res);})();

@@ -101,7 +101,7 @@ def needs_second(findings):
 
 def _report(post):
     """How the answer reaches the runner: a cloud run posts ONE PR comment (the runner waits for it); a local run just ends with it."""
-    return (f" Then post ONE comment on the PR (`{post}`, file in your scratch dir) holding exactly those lines: the runner reads ONLY that comment." if post
+    return (f" Then post ONE comment on the PR (`{post}`, file in your scratch dir) with those lines: the runner reads ONLY that comment." if post
             else " Your final message is read by the runner.")
 
 def second_prompt(pr, repo, found, post=""):

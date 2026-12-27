@@ -270,7 +270,8 @@ def harmless_path(path):
     if p.startswith(("docs/agents/", "docs/adr/", "docs/roles/")) or b in ("HOWTO.md", "GLOSSARY.md"): return False      # rule docs (the approval rules among them) ask again
     if "/" not in p or b.endswith("CLAUDE.md") or any(part.startswith(".") for part in p.split("/")): return False   # root rule files (ORCHESTRATOR.md, ...), any CLAUDE.md copy, hidden files
     if p.startswith("tools/") and b.endswith((".md", ".rst")): return False      # #4731: an .md under tools/ is an agent prompt (a rule), not a doc
-    is_test = b.startswith("test_") or ".test." in b      # test infrastructure (run.sh, walk.js, other helpers in a tests/ folder) is code, not a test
+    scenario = p.startswith("tools/runner/scenarios_5523/") and b.endswith(".py")      # #3557: a factory scenario is a test
+    is_test = b.startswith("test_") or ".test." in b or scenario      # test infrastructure (run.sh, walk.js, other helpers in a tests/ folder) is code, not a test
     is_doc = p.startswith("docs/") or b.endswith((".md", ".rst"))
     return is_test or is_doc
 
@@ -1080,6 +1081,7 @@ def recorded(pr, head, cs=None):
 
 # ---- #2869: the owner console merge card: refusals and receipts (the answer path is the console card only) ----
 CONSOLE_VIA = ("console", "chat-card")      # the owner's own console login: the page (answer key) or the card in the Claude chat (OAuth + one-time code)
+VIA_SINCE = 1797732424.0                    # #4882: 2026-12-20 02:07 UTC, when note_answer began keeping `via` (#4792 merged); a note with no via written after it is a relayed answer
 WHY_RELAY = "התשובה לא הגיעה מהקונסולה של הבעלים ולכן לא נספרה"
 WHY_MOVED = "הגרסה השתנתה אחרי הכרטיס; כרטיס חדש יישלח אחרי שהגרסה החדשה נבדקת"
 WHY_CLOSED = "ה-PR נסגר"

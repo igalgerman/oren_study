@@ -415,7 +415,7 @@ ALLOW_DIRS = {"owner_scripts": "owner runs it himself in his own terminal (#1486
 _tools_bad = []
 for fp in sorted(TOOLS.rglob("*.py")):
     rel = fp.relative_to(TOOLS).as_posix()
-    if fp.name.startswith("test_") or "/test" in rel or rel in ALLOW_TOOLS or rel.split("/")[0] in ALLOW_DIRS or "__pycache__" in rel: continue
+    if fp.name.startswith("test_") or "/test" in rel or "/scenarios_5523/" in rel or rel in ALLOW_TOOLS or rel.split("/")[0] in ALLOW_DIRS or "__pycache__" in rel: continue
     src = fp.read_text(encoding="utf-8")
     aliases = re.findall(r"^\s*(\w+)\s*=\s*subprocess\.(?:run|Popen|call|check_output|check_call)\b", src, re.M)
     names = "|".join([r"subprocess\.(?:run|Popen|call|check_output|check_call)", r"os\.(?:system|popen|startfile)", r"anyio\.open_process",

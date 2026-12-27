@@ -108,6 +108,17 @@ with tempfile.TemporaryDirectory() as d, tempfile.TemporaryDirectory() as origin
     commit(d, "new.md", "Zivo\n", "a new leak")
     rc, out = run("main..HEAD", names=NAMES, env={}, cwd=d)
     assert rc == 1 and "new.md: 1" in out, (rc, out)                             # an unpushed finding still blocks
+    # #5260: a line of a commit MESSAGE that looks like a commit header or a diff header must not move the finding to a pushed commit or hide it
+    pushed = subprocess.run(["git", "log", "-1", "--format=%h", "origin/lane/9"], cwd=d, capture_output=True, text=True, encoding="utf-8").stdout.strip()
+    git(d, "reset", "-q", "--hard", "HEAD~1")
+    for fake in (f"COMMIT {pushed}", "diff --git a/x b/x"):
+        commit(d, "msg.md", fake + "\n", f"title\n\n{fake}\nZivo\n")
+        rc, out = run("main..HEAD", names=NAMES, env={}, cwd=d)
+        assert rc == 1 and "<message>: 1" in out, (fake, rc, out)
+        git(d, "reset", "-q", "--hard", "HEAD~1")
+    rc, out = run("main..HEAD", names=NAMES, env={}, cwd=d)
+    assert rc == 0 and "old.md: 1" in out and "ok, the commits to push hold no real name" in out, (rc, out)      # only old findings: the last line speaks of the commits to push
+    commit(d, "new.md", "Zivo\n", "a new leak")
     git(d, "checkout", "-q", "-b", "other", "lane/9")                             # no origin/other: the whole range blocks
     assert run("main..HEAD", names=NAMES, env={}, cwd=d)[0] == 1
     # a private project name still blocks, also in an already pushed commit (CI --strict may not know the list)

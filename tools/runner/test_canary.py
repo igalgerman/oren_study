@@ -1,4 +1,5 @@
 # Unit test for canary.py (#330) with a fake gh and a fake clock: python tools/runner/test_canary.py
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg   # #5832: no added projects
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # tests never write to the live .runs
 os.environ["OREN_TEST"] = "1"; os.environ["HYGIENE_CANARY"] = "off"   # #4343 row 12: this suite pins today's 6 h cadence = the flag `canary` off; the daily rule is in test_creator_fixes.py
 import json, time
@@ -249,7 +250,7 @@ can = {"number": 401, "labels": "canary,express,P3,pack,ready-for-agent".split("
 ch = R.select(busy + queued + [can], 8, 1, 2)
 assert [i["number"] for i in ch] == [401], ch
 assert [(i["number"], w) for i, w in R.assign_where(ch, 0, 8, 0, 8)] == [(401, "remote")], "all lanes busy: the express slot"
-assert [i["number"] for i in R.select(queued + [can], 8, 1, 2)][0] == 401, "ahead of queued work"
+assert [i["number"] for i in R.select(queued + [can], 8, 1, 2)] == [20, 401], "#5720: only a show stopper (P0) is ordered ahead of it"
 # #1261: with the config break-glass rule (only P0 express gets the extra lane) the canary keeps its own lane, also at 0 lanes
 assert [i["number"] for i in R.select(busy + [can], 8, 1, 4, 0, R.BREAK_GLASS)] == [401], "canary: extra lane under break-glass"
 assert [i["number"] for i in R.select([can], 0, 1, 4, 0, R.BREAK_GLASS)] == [401], "canary: starts at 0 lanes"

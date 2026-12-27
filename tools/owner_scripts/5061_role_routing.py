@@ -5,12 +5,14 @@ Sets [role_routing] in the untracked tools/runner/config.local.toml. No flags = 
   --off                         every role back to "claude" (the old rules)
   --check                       dry run: changes NOTHING and prints what it would do
 Backup first (outside the repo, path printed); changes nothing if the file is unexpected; reads it back before it says Done; prints the undo.
+Once the owner's own file is there (#6177, 6177_role_switch.py: every step, any tool), that file decides and this script changes nothing.
 Any other flag stops with an error and exit code 2 before any change. The next start of a task uses it; running tasks are not touched."""
 import argparse, sys, time, tomllib
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py
 
 ROLES, TABLE = ("worker", "reviewer", "tester"), "role_routing"
+OWNER_FILE = "/etc/factory-routing.toml"      # localcfg.OWNER_FILE
 
 def edit(text, want):
     """Pure: the file text with the whole [role_routing] table replaced (or added at the end); every other line stays."""
@@ -25,6 +27,7 @@ def main(on=("worker",), check=False, root=None, backup_dir=None):
     """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
     loc = Path(root or _py.main_checkout()) / "tools" / "runner" / "config.local.toml"
     if not (loc.parent / "localcfg.py").is_file(): print(f"{loc.parent} is not the runner folder. Nothing changed."); return 1
+    if Path(OWNER_FILE).exists(): print(f"Already done: the owner's own file {OWNER_FILE} decides every step (change it with 6177_role_switch.py). Nothing changed."); return 0
     want = {r: "router" if r in on else "claude" for r in ROLES}
     old_b = loc.read_bytes() if loc.is_file() else None
     try: old = tomllib.loads(old_b.decode("utf-8")) if old_b is not None else {}

@@ -1,4 +1,5 @@
 """#2478 credit cap: the API credit lane (reviews #1460 and jobs #1870) must not burn the month in a few days. Deterministic, no model call.
+- #5699 Monthly stop (hard, not part of the rollback): ledger spend since the cycle start + reserved budgets + this run's budget never passes credit_monthly_usd.
 Rules (config `[credit_cap]`, rollback: `enabled = false`):
 - Daily cap: at most `daily_mult` (1.5) x the linear pace = daily_mult * credit_monthly_usd / days of the cycle (about 5 percent of the month). Spend of the
   local calendar day comes from the lane's ledger (reviews and jobs). A run starts only when spent + the average run cost still fits.
@@ -54,6 +55,11 @@ def spent_today(runs, now):
     d0 = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
     return sum(c for ts, c in _rows(runs) if ts >= d0)
 
+def spent_cycle(cfg, runs, now, today=None):
+    """#5699 ledger spend since the start of the current credit cycle."""
+    start, _ = P.cycle(today or date.fromtimestamp(now), int(P.settings(cfg)["credit_day"]) or 29)
+    return sum(c for ts, c in _rows(runs) if ts >= P._ts(start))
+
 def avg_cost(runs, cfg):
     mx = float(P.settings(cfg)["max_budget_usd"]); paid = [min(c, mx) for _, c in _rows(runs) if c > 0][-20:]       # a run never costs more than its budget
     return sum(paid) / len(paid) if paid else mx / 2
@@ -80,13 +86,15 @@ def _reserved(st, now): return [x for x in st.get("reserved", []) if isinstance(
 def skip_reason(cfg, runs, now, pace_state=None, today=None, need=None):
     """'' when a credit run may start, else the reason it must not (the caller runs the review on the plan / starts no job).
     HARD cap: today's spend + the budgets reserved by runs already started + this run's full budget `need` (default max_budget_usd) must fit the cap."""
-    c = settings(cfg)
+    c = settings(cfg); s = P.settings(cfg)
+    need = float(s["max_budget_usd"]) if need is None else float(need)
+    held = sum(float(x[2]) for x in _reserved(_state(runs), now))
+    if spent_cycle(cfg, runs, now, today) + held + need > float(s["credit_monthly_usd"]): return "approved monthly amount reached"
     if not c["enabled"]: return ""
     if c["plan_first"] and plan_under_pace(pace_state, now): return "plan is under its pace: plan first"
     if now < float(_state(runs).get("pause_until", 0)): return "paused after repeated errors"
     cap = daily_cap(cfg, today, runs, now)
-    need = float(P.settings(cfg)["max_budget_usd"]) if need is None else float(need)
-    if spent_today(runs, now) + sum(float(x[2]) for x in _reserved(_state(runs), now)) + need > cap: return "daily credit cap reached"
+    if spent_today(runs, now) + held + need > cap: return "daily credit cap reached"
     return ""
 
 class _Lock:
@@ -113,7 +121,6 @@ class _Lock:
 
 def reserve(cfg, runs, now, pace_state=None, today=None, need=None):
     """-> (reason, token). Reason '' = the run may start and its full budget is now reserved (call release(token) after its ledger row is written)."""
-    if not settings(cfg)["enabled"]: return "", None
     with _Lock(runs):
         why = skip_reason(cfg, runs, now, pace_state, today, need)
         if why: return why, None

@@ -174,7 +174,7 @@ assert mergegap.tick(fake_gh, lambda pr: 1 / 0, lambda *a: 1 / 0, os.path.join(o
 from pathlib import Path
 wf = (Path(__file__).resolve().parents[2] / ".github/workflows/merge.yml").read_text(encoding="utf-8")
 assert "schedule:" in wf and "--all" in wf, "a backstop trigger: a check that finishes after `tests` (kidname, preview, game-only) or a gate that opens later re-runs the sweep"
-for need in ("workflow_run:", "workflows: [tests]", "issue_comment:", "actions/create-github-app-token@v1.11.0", "MERGE_APP_ID", "MERGE_APP_KEY",
+for need in ("workflow_run:", "workflows: [tests]", "issue_comment:", "actions/create-github-app-token@5d869da34e18e7287c1daad50e0b8ea0f506ce69 # v1.11.0", "MERGE_APP_ID", "MERGE_APP_KEY",
              "tools/runner/merge.py", "default_branch", "merge_where", "OREN_NO_APP_MINT"):
     assert need in wf, need
 assert "github.event.pull_request.head" not in wf and "pull_request_target" not in wf, "never runs the PR's own code"

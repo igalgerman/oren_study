@@ -25,6 +25,20 @@ const g=async(p,o)=>{{const r=await m.fetch(new Request('https://sw.test'+p,o),{
 const res={{}};
 for(const p of ['/','/console','/console.webmanifest','/api/save/abc','/api/tts/status','/api/log','/pair','/index.html','/sw.js','/api/console/now','/.well-known/oauth-authorization-server','/api/gh-events'])res[p]=await g(p);
 res.post=await g('/api/save/abc',{{method:'POST',body:'{{}}'}});
+const cmds=[{{id:1,status:'queued',confirm:1}}], msgs=[{{id:2,status:'queued'}}];
+const DB={{prepare(sql){{
+    if(sql.includes('con_sessions'))return {{bind:()=>({{first:async()=>({{x:1}})}})}};
+    if(sql.includes('console_cmds'))return {{all:async()=>({{results:cmds}})}};
+    if(sql.includes('console_msgs'))return {{bind:()=>({{all:async()=>({{results:msgs}})}})}};
+    throw Error(sql);
+}}}};
+async function queues(query, headers){{
+    const r=await m.fetch(new Request('https://sw.test/api/console/cmds'+query,{{headers}}),{{DB,CONSOLE_READ_KEY:'rk'}});
+    return [r.status,await r.json()];
+}}
+res.joined=await queues('?queued=1&msgs=1',{{'x-console-key':'rk'}});
+res.commands=await queues('?queued=1',{{'x-console-key':'rk'}});
+res.session=await queues('?queued=1&msgs=1',{{cookie:'con_sess='+'a'.repeat(64)}});
 console.log(JSON.stringify(res));""", encoding="utf-8")
 r = subprocess.run(["node", str(smoke)], capture_output=True, text=True, cwd=tmp)
 assert r.returncode == 0, r.stdout + r.stderr
@@ -36,4 +50,8 @@ for p in ("/api/save/abc", "/api/tts/status", "/api/log", "/pair", "/index.html"
     assert res[p][0] == 404, f"{p} must be 404 on the console worker, got {res[p]}"
 for p in ("/api/console/now", "/api/gh-events"):   # the console API answers (no key, no db: a refusal or 'no db', never 404)
     assert res[p][0] in (401, 403, 503), (p, res[p])
+commands = {"cmds": [{"id": 1, "status": "queued", "confirm": True}]}
+assert res["joined"] == [200, {**commands, "msgs": [{"id": 2, "status": "queued"}]}], res["joined"]
+assert res["commands"] == [200, commands], res["commands"]
+assert res["session"] == [403, {"error": "forbidden"}], res["session"]
 print("ok: test_console_worker")

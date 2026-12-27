@@ -71,7 +71,7 @@ check(R.set_labels(20, add=["ready-for-agent"], remove=["blocked"]) is False and
 R.set_labels(20, add=["blocked"], remove=["in-progress"])
 check(len(wrote) == 1, "adding to the hold is still written")
 starts._write(21, {**starts._read(20, RUNS), "stage": "replanned", "why": "token ceiling"}, RUNS)
-check(run_cap.release_token(21, starts._read(21, RUNS), RUNS, 6) is False, "release_token freed a confirmed park")
+check(run_cap.release_token(21, RUNS, 6) is False, "release_token freed a confirmed park")
 starts.reset(20, RUNS)
 wrote.clear(); R.set_labels(20, remove=["blocked"])
 check(len(wrote) == 1, "a hand reset ends the confirmation")

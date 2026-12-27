@@ -2,7 +2,7 @@
 Three lanes, chosen by the inspector in ONE message (triage_line, with the ETA and its basis from eta.py):
   A  read-only investigation: labels `owner-order` + `review`; a worker starts at once; its task starts with LANE_A_MARK, so the repo guard hook refuses every write (cloud and local), and locally only Read/Grep/Glob/Bash exist (LANE_A_CLI), no PR, no code change.
   B  PC-local change: labels `owner-order` + `manual` (the runner ignores `manual`); the executor writes an owner script (tools/owner_scripts/TEMPLATE.py), no PR, the owner runs it.
-  C  repo code: label `owner-order` + pack/core; goes to the FRONT of the runner queue (runner.queue_key), takes the next free lane, no batch.
+  C  repo code: label `owner-order` + pack/core; rung 2 of the priority ladder (#5720; only a show stopper goes first, runner.queue_key), takes the next free lane, no batch.
      The normal Opus review and tester stay; no merge without them.
 NO usage brake bypass: the governor lane number, max_core, the pace hold and the stop filter apply as before; the label only changes the queue order.
 Metric: owner-order to done = issue open to issue closed (metric_line: status output, nightly retro). Alarm: open over 2 h and not in a normal wait -> orchestrator, ONE batched line with each state, once per order (#3237).
@@ -155,7 +155,8 @@ def lane_a_prompt(n, repo, cloud=False):
     api = rest_comment((repo, n))
     return (head + f"`{api}` (the text inline in single quotes, with no apostrophe inside; no file). " + tail
             + f"Read the issue's comments with `gh api repos/{repo}/issues/{n}/comments`. "
-            f"Then post `{api.replace('<text>', 'RESULT: DONE')}` (or `RESULT: STUCK <why>`) as its own comment; no branch, no PR.")
+            f"Then run `{RUN_TOKENS}` as its own command. In the final comment, use `{api}` with two plain lines in the inline body: "
+            "`RESULT: DONE` (or `RESULT: STUCK <why>`) and the exact TOKENS line printed by the command. No branch, no PR.")
 
 # ---------- lane B: owner script ----------
 def lane_b_task(n):

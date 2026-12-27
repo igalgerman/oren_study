@@ -418,9 +418,13 @@ def compare(pairs, cfg, env=None, runs=None, query_fn=None, out=print, old_verdi
     s = settings(cfg); key = read_key(key_file(env)); res = []
     for n, pr in pairs:
         model, effort = runner.floors("reviewer", None, None, ())
-        r = run_once(runner.api_review_prompt(n, pr, ""), cfg.get("main_checkout", "."), model, effort, key, s, query_fn, env)
-        ledger({"ts": int(time.time()), "issue": n, "pr": pr, "model": model, "status": r["status"], "cost_usd": r.get("cost"), "turns": r.get("turns"),
-                "budget_usd": s["max_budget_usd"], "compare": True, **{k: r[k] for k in ("denied", "read_line") if r.get(k)}}, runs)
+        why, tok = credit_cap.reserve(cfg, runs or RUNS, time.time(), pace.load(runs or RUNS), None, s["max_budget_usd"])      # #5699: the same caps as a live run
+        if why: out(f"#{n} PR {pr}: not run: {why}"); continue
+        try:
+            r = run_once(runner.api_review_prompt(n, pr, ""), cfg.get("main_checkout", "."), model, effort, key, s, query_fn, env)
+            ledger({"ts": int(time.time()), "issue": n, "pr": pr, "model": model, "status": r["status"], "cost_usd": r.get("cost"), "turns": r.get("turns"),
+                    "budget_usd": s["max_budget_usd"], "compare": True, **{k: r[k] for k in ("denied", "read_line") if r.get(k)}}, runs)
+        finally: credit_cap.release(runs or RUNS, tok)
         new = (VERDICT_RE.findall(r["text"]) or ["(no complete verdict: " + r["status"] + ")"])[-1].strip()
         old = (old_verdict or (lambda p: runner.remote.review_status(p)["line"]))(pr) or "(none recorded)"
         out(f"#{n} PR {pr}: api={new} | current={old} | {'SAME' if new.split()[:2] == old.split()[:2] else 'DIFFERENT'}"); res.append((n, pr, new, old))

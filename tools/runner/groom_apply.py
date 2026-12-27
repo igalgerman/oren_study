@@ -36,7 +36,7 @@ def new_pr(n, ctx, gh):
     """#5704: '' or why not: issue n has an open PR (backlog or game repo) it did not have when the proposal was made. Unreadable = not touched."""
     import repos
     had = (ctx.get("prs_named") or {}).get(n) or set()
-    for kind, repo in zip(("infra", "game"), repos.both()):
+    for kind, repo in zip(("infra", "game"), repos.both(repos.INFRA, repos.GAME)):
         rc, out = gh(["pr", "list", "--repo", repo, "--state", "open", "--limit", "200", "--json", "number,title,body,headRefName,closingIssuesReferences"])
         try: prs = json.loads(out) if rc == 0 else None
         except (ValueError, TypeError): prs = None

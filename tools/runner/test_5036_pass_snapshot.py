@@ -2,6 +2,7 @@
 cache does not hold), so each pass re-read the PRs one by one. Now both answer from ONE per-pass snapshot of the cache ghcache_tick keeps (open PRs + open issues);
 only a field the cache does not hold (comments cut off before the verdict, a PR written after the refresh) is read, and the snapshot is dropped at the end of the pass.
 Run: python3 tools/runner/test_5036_pass_snapshot.py"""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg   # #5832: no added projects
 import os, sys, json, tempfile, time
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))

@@ -12,13 +12,13 @@ R, OO = "ready-for-agent", "owner-order"
 def I(n, labels, t=None): return {"number": n, "labels": labels, "createdAt": t or f"2026-01-{n:02d}"}
 def nums(x): return [i["number"] for i in x]
 
-# --- Lane C: an owner-order issue is picked before an older P0 (and before express); it takes the next free lane without a batch ---
+# --- Lane C: an owner-order issue is picked before express; #5720: only a show stopper (P0) goes first; it takes the next free lane without a batch ---
 q = [I(1, [R, "pack", "P0"], "2026-01-01"), I(2, [R, "pack", "express"], "2026-01-02"), I(3, [R, "pack", "P3", OO], "2026-02-01")]
-assert nums(sorted(q, key=r.queue_key)) == [3, 2, 1], "owner-order first, then express, then P0"
-assert nums(r.select(q, 3, 5, history={"game": 0, "infra": 0})) == [3, 2, 1], "the factory cap keeps it in front (and holds none of them)"
-assert nums(r.select(q, 1)) == [3], "the one free lane goes to the owner order"
-assert sorted(nums(r.select(q + [I(4, [R, "core", OO], "2026-03-01")], 2, max_core=1))) == [3, 4], "two orders, two free lanes (P0 and express wait)"
-assert r.queue_order(q)[0] == 3, "the board queue shows it first"
+assert nums(sorted(q, key=r.queue_key)) == [1, 3, 2], "show stopper, then owner orders: owner-order before express"
+assert nums(r.select(q, 3, 5, history={"game": 0, "infra": 0})) == [1, 3, 2], "the factory cap keeps it in front (and holds none of them)"
+assert nums(r.select(q[1:], 1)) == [3], "the one free lane goes to the owner order"
+assert sorted(nums(r.select(q[1:] + [I(4, [R, "core", OO], "2026-03-01")], 2, max_core=1))) == [3, 4], "two orders, two free lanes (express waits)"
+assert r.queue_order(q)[1] == 3, "the board queue shows it first"
 # the order in front of the older orders: oldest owner order first
 assert nums(sorted([I(5, [R, "pack", OO], "2026-05-02"), I(6, [R, "pack", OO], "2026-05-01")], key=r.queue_key)) == [6, 5]
 # ... and an order that is blocked, running, or labelled manual (lane B) is not started by the runner
@@ -160,8 +160,8 @@ for t in (wp, cp): assert O.LANE_A_MARK in t and "OWNER ORDER, lane A" in t and 
 assert "gh pr create" not in cp and "lane/1860" not in cp, "the cloud lane A worker has no branch and no PR"
 assert "OWNER ORDER" not in r.worker_prompt(1860, "review") and "gh pr create" in r.remote_worker_prompt(1860, "pack", labels=[OO, "pack"]), "lane C builds and opens a PR as before"
 REST = f"gh api repos/{r.REPO}/issues/1860/comments -f body="
-assert REST + "'<text>'" in cp and REST + "'RESULT: DONE'" in cp and "as its own comment" in cp and "gh issue comment" not in cp, "#5134: the cloud lane A worker posts over REST, RESULT as its own comment"
-assert "The very last line" in wp and "as its own comment" not in wp
+assert REST + "'<text>'" in cp and "`RESULT: DONE`" in cp and "gh issue comment" not in cp, "#5134: the cloud lane A worker posts over REST"
+assert O.RUN_TOKENS in cp and "two plain lines" in cp and "The very last line" in wp
 # both prompts carry the lane A mark at their head (the guard hook keys on it), also behind the runner's start prefixes
 assert O.is_lane_a_task(wp) and O.is_lane_a_task(cp) and O.is_lane_a_task(r.gitid.prompt_prefix() + r.remote.sibling_line("a/b", "../x", "/c") + cp)
 assert not O.is_lane_a_task(r.worker_prompt(1860, "pack", labels=[OO, "pack"])) and not O.is_lane_a_task(r.remote_worker_prompt(1860, "review"))

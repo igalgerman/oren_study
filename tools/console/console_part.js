@@ -124,6 +124,9 @@ const conKey=x=>conStr(x,120)&&/^[\w.:#-]+$/.test(x);
 const conCheck=x=>typeof x==='string'&&/^[\w:.=#\/-]{0,80}$/.test(x);/* #4431 a done check: a strict allow-list (letters, digits, _ : . - and = # / for a `main-has:path=text` or `variable:NAME=VALUE` check); no space, quote, backtick, $ or ; ; the checks are read back and run by the watchdog */
 /* gates: repo#n strings; a plain n (number or "n") = the question's own repo */
 function conGates(g){if(g==null)return [];if(!Array.isArray(g)||g.length>20)return null;const o=[];for(const x of g){const s=String(x);if(!/^(\d{1,7}|[\w.-]+\/[\w.-]+#\d{1,7})$/.test(s))return null;o.push(s);}return o;}
+/* Messages to deliver, and delivered tasks still waiting for an issue number (for a week). */
+async function conQueuedMsgs(env){return ((await env.DB.prepare("SELECT id,kind,text_he,status,created_at,sent_at,issue,project,repo FROM console_msgs WHERE status='queued' OR (status='sent' AND kind='task' AND issue IS NULL AND sent_at>?) ORDER BY status='queued' DESC,id LIMIT 50").bind(Date.now()-7*864e5).all()).results)||[];}
+
 async function consoleApi(req,env,u){
  if(!env.DB)return J({error:'no db'},503);
  if(!conDbs.has(env.DB)){if(env.DB.exec)await env.DB.exec(CON_SQL);conDbs.add(env.DB);}
@@ -310,8 +313,7 @@ async function consoleApi(req,env,u){
  if(p==='/api/console/msgs'){
   if(!get)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
-  /* to deliver, and delivered tasks that still wait for their issue number (a week) */
-  return J({msgs:((await env.DB.prepare("SELECT id,kind,text_he,status,created_at,sent_at,issue,project,repo FROM console_msgs WHERE status='queued' OR (status='sent' AND kind='task' AND issue IS NULL AND sent_at>?) ORDER BY status='queued' DESC,id LIMIT 50").bind(Date.now()-7*864e5).all()).results)||[]});}
+  return J({msgs:await conQueuedMsgs(env)});}
  if(p==='/api/console/msg-sent'||p==='/api/console/msg-issue'||p==='/api/console/msg-reply'){
   if(!post)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
@@ -369,11 +371,16 @@ async function consoleApi(req,env,u){
   return J({ok:true,id:r&&r.meta?r.meta.last_row_id:null,queued:true});}
  if(p==='/api/console/cmds'){
   if(!get)return J({error:'method'},405);
-  if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
+  const q=u.searchParams.get('queued')==='1',msgs=q&&u.searchParams.get('msgs')==='1';
+  /* The joined response includes the message queue, which requires the read key. */
+  const allowed=msgs?await conAuth(req,env.CONSOLE_READ_KEY):await conAuthS(req,env,env.CONSOLE_READ_KEY);
+  if(!allowed)return J({error:'forbidden'},403);
   /* ?queued=1 (the watchdog): only the queued rows, oldest first; plain (the page): the last 20 of any status */
-  const q=u.searchParams.get('queued')==='1';
   const rows=((await env.DB.prepare(q?"SELECT id,cmd,arg,confirm,status,created_at,done_at,result FROM console_cmds WHERE status='queued' ORDER BY id LIMIT 20":'SELECT id,cmd,arg,confirm,status,created_at,done_at,result FROM console_cmds ORDER BY id DESC LIMIT 20').all()).results)||[];
-  const out=rows.map(r=>({...r,confirm:r.confirm===1}));return J({cmds:q?out:out.reverse()});}
+  const out={cmds:rows.map(r=>({...r,confirm:r.confirm===1}))};
+  if(!q)out.cmds.reverse();
+  if(msgs)out.msgs=await conQueuedMsgs(env);
+  return J(out);}
  if(p==='/api/console/cmd-done'){
   if(!post)return J({error:'method'},405);
   if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
@@ -482,7 +489,7 @@ async function consoleApi(req,env,u){
   const wr=((await env.DB.prepare([wb("severity='warn'"),wb("severity='error'"),wb("severity='critical'"),wb("kind='prob' AND severity NOT IN ('warn','error','critical')")].join(' UNION ALL ')+' ORDER BY ts DESC,id DESC LIMIT 121').bind(wsince,wsince,wsince,wsince).all()).results)||[],wrCut=wr.length>120;if(wrCut)wr.pop();/* warn+ rows and every incident_* row (kind prob, an incident_resolved row is info) of the whole 48 h next to the newest rows */
   const seenE=new Set(er.map(r=>r.id)),rfT=erCut?er[er.length-1].ts:null,pfT=erCut&&wrCut?wr[wr.length-1].ts:null,erAll=er.concat(wr.filter(r=>!seenE.has(r.id))).sort((a,b)=>b.ts-a.ts||(a.id<b.id?1:-1));
   const evs=erAll.map(r=>({t:r.ts,s:r.source,v:r.severity,e:r.event,c:r.cid,...(r.project?{p:r.project}:{}),...(r.worker!=null?{w:r.worker}:{}),...(r.issue!=null?{k:r.issue}:{}),...(r.detail?{d:r.detail}:{})}));
-  const qs=((await env.DB.prepare(['answered_at IS NULL','answered_at IS NOT NULL'].map((w,i)=>'SELECT * FROM (SELECT repo,key,project,issue,gates,asked_at,answered_at,via FROM questions'+(i?' INDEXED BY idx_questions_asked':'')+' WHERE '+w+' ORDER BY asked_at DESC LIMIT 50)').join(' UNION ALL ')+' LIMIT 50').all()).results)||[];/* pending first; the answer and the text are never read */
+  const qs=((await env.DB.prepare('SELECT * FROM ('+['answered_at IS NULL','answered_at IS NOT NULL'].map((w,i)=>'SELECT * FROM (SELECT repo,key,project,issue,gates,asked_at,answered_at,via FROM questions'+(i?' INDEXED BY idx_questions_asked':'')+' WHERE '+w+' ORDER BY asked_at DESC LIMIT 50)').join(' UNION ALL ')+') ORDER BY answered_at IS NOT NULL,asked_at DESC LIMIT 50').all()).results)||[];/* pending first; the answer and the text are never read */
   const mc={};if(qs.length)for(const x of(((await env.DB.prepare('SELECT m.repo,m.key,m.pr,m.head,m.state FROM merge_cards m WHERE m.key IN ('+qs.map(()=>'?').join(',')+')').bind(...qs.map(r=>r.key)).all()).results)||[]))mc[x.repo+'|'+x.key]=x;/* only the shown questions */
   const questions=qs.map(r=>{const m=mc[r.repo+'|'+r.key],g=[];try{for(const x of JSON.parse(r.gates||'[]'))g.push(String(x));}catch(e){}
    return {repo:r.repo,key:r.key,project:r.project,issue:r.issue,gates:g,state:r.answered_at==null?'pending':r.via==='closed-local'?'closed':'answered',asked_at:r.asked_at,answered_at:r.answered_at,via:r.answered_at==null?null:r.via,
@@ -889,6 +896,7 @@ const CON_EVT={
  owner_answer:['q','i-bell',()=>'ענית על שאלה'],
  restarted:['restart','i-redo',(T,e)=>{const w=conEvDv(e,'what'),n=conEvDv(e,'name'),rc=conEvDv(e,'rc'),bad=rc!==''&&rc!=='0',who=w==='control'?'חלון בקרה'+(n?' '+n:''):w==='watchdog'?'השומר':'';
   return who?(bad?'ההפעלה מחדש של '+who+' נכשלה':who+' הופעל מחדש'):bad?'ההפעלה מחדש נכשלה':'המערכת הופעלה מחדש';}],
+ watchdog_outage:['restart','i-redo',(T,e)=>{const m=/\bminutes=(\d+)/.exec(e.d||'');return m?'השומר לא פעל במשך '+m[1]+' דקות וחזר לפעול':'השומר הפסיק לפעול וחזר לפעול';}],
  pc_down:['restart','i-redo',(T,e)=>{const m=/\bminutes=(\d+)/.exec(e.d||'');return m?'המחשב היה כבוי '+m[1]+' דקות וחזר לפעול':'המחשב היה כבוי וחזר לפעול';}],
  poller_exit:['restart','i-redo',()=>'מנגנון ההפעלה נעצר'],
  poller_replaced:['restart','i-redo',()=>'מנגנון ההפעלה הוחלף בגרסה חדשה'],
@@ -978,7 +986,7 @@ function conNowClean(o){
  if(o.projects!=null){if(!Array.isArray(o.projects)||o.projects.length>8||!o.projects.every(x=>typeof x==='string'&&x.length>0&&x.length<=60))return null;out.projects=o.projects;}
  if(o.by_project!=null){const b=o.by_project;if(typeof b!=='object'||Array.isArray(b)||Object.keys(b).length>8)return null;out.by_project={};
   for(const k of Object.keys(b)){const x=b[k];if(!k||k.length>60||!x||typeof x!=='object'||Array.isArray(x))return null;const r={};
-   for(const f of ['working','can_start','waits_for_you','blocked','parked','prs','done_today','needs_you']){const v=x[f]==null?null:x[f];if(v!==null&&!nn(v))return null;r[f]=v;}out.by_project[k]=r;}}
+   for(const f of ['working','can_start','waits_for_you','blocked','parked','prs','done_today','needs_you','idle']){const v=x[f]==null?null:x[f];if(v!==null&&!nn(v))return null;r[f]=v;}out.by_project[k]=r;}}
  /* #5333 the status table per sub-project: per row the name and six numbers, plus the 'the 7-day count is partial' mark. Optional (an older push has none; null = unknown) */
  if(o.areas!=null){const a=o.areas;if(typeof a!=='object'||!Array.isArray(a.rows)||a.rows.length>12||typeof a.partial!=='boolean')return null;out.areas={rows:[],partial:a.partial};
   for(const x of a.rows){if(!x||!x.name||!sx(x.name,40))return null;const r={name:x.name};for(const k of ['open','working','waits','blocked','done_24h','done_7d']){if(!nn(x[k]))return null;r[k]=x[k];}out.areas.rows.push(r);}}

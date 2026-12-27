@@ -14,21 +14,32 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
    const before=await p.evaluate(id=>{
      const arc=window.__arc;
      window.__resumedBreak=false;
-     arc.brk(id,()=>{window.__resumedBreak=true;});
-     if(id==='tower')document.querySelector('.tw-m.together').click();
-     if(id==='soccer'||id==='frog')arc.hit(); // Leave while the response is pending.
-     const started=!!arc.cur&&arc.inBreak;
-     const plays=arc.state().plays;
-     document.querySelector('#btnHome').click();
+     const blur=new Set(),add=window.addEventListener,remove=window.removeEventListener;
+     if(id==='tower'){
+       window.addEventListener=function(type,fn,...args){if(type==='blur')blur.add(fn);return add.call(this,type,fn,...args);};
+       window.removeEventListener=function(type,fn,...args){if(type==='blur')blur.delete(fn);return remove.call(this,type,fn,...args);};
+     }
+     let started,plays;
+     try{
+       arc.brk(id,()=>{window.__resumedBreak=true;});
+       if(id==='tower')document.querySelector('.tw-m.together').click();
+       if(id==='soccer'||id==='frog')arc.hit(); // Leave while the response is pending.
+       started=!!arc.cur&&arc.inBreak;
+       plays=arc.state().plays;
+       document.querySelector('#btnHome').click();
+     }finally{
+       if(id==='tower'){window.addEventListener=add;window.removeEventListener=remove;}
+     }
      const input=document.createElement('input');
      document.querySelector('#sHome').append(input);
      input.focus();
      const blocked=['ArrowLeft','ArrowRight','ArrowUp','KeyA','KeyD','KeyW'].some(code=>
        !input.dispatchEvent(new KeyboardEvent('keydown',{code,key:code.startsWith('Key')?code[3].toLowerCase():code,bubbles:true,cancelable:true})));
      input.remove();
-     return {started,plays,blocked};
+     return {started,plays,blocked,blurHandlers:blur.size};
    },id);
    await sleep(250);
+   if(id==='tower')ok('#6136 tower: leaving removes its window blur listener',before.blurHandlers===0);
    const after=await p.evaluate(()=>({
      running:!!window.__arc.cur,inBreak:window.__arc.inBreak,resumed:window.__resumedBreak,plays:window.__arc.state().plays,
      home:!document.querySelector('#sHome').hidden,card:!document.querySelector('#ov').hidden
@@ -121,9 +132,28 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
  // #665 chase: real tap + Space step the chaser; speed capped; calm base
  await p.evaluate(()=>{document.querySelector('#ov').hidden=true;window.__arc.start('chase');});await sleep(300);
  ok('chase: instructions shown (one rule line, one main button)',/תְּפֹס/.test(await p.locator('.rule').innerText())&&await p.locator('.rungo').count()===1);
- for(let k=0;k<160&&await p.locator('.cdown').count();k++)await sleep(50);await sleep(100);const x0=await p.evaluate(()=>parseFloat(document.querySelector('.run.me').style.left)||0);
- await p.locator('.rungo').click();await p.keyboard.press('Space');const xf=()=>p.evaluate(()=>parseFloat(document.querySelector('.run.me').style.left)||0);let x1=await xf();for(let k=0;k<40&&!(x1>x0+4);k++){await sleep(50);x1=await xf();}
- ok('chase: click and Space both move the chaser',x1>x0+4,x0+' -> '+x1);await p.evaluate(()=>window.__arc.finish());await sleep(200);await p.evaluate(()=>{document.querySelector('#ov').hidden=true;});
+ await p.locator('.cdown').waitFor({state:'detached'});
+ const chase=await p.evaluate(()=>{
+   const x=()=>parseFloat(document.querySelector('.run.me').style.left);
+   const send=(type,key,repeat=false)=>document.dispatchEvent(new KeyboardEvent(type,{key,repeat,bubbles:true,cancelable:true}));
+   const steps=[];
+   for(const key of [' ','Enter','ArrowRight']){
+     const start=x();
+     send('keydown',key);
+     const first=x()-start;
+     for(let i=0;i<30;i++)send('keydown',key,true);
+     steps.push({first,held:x()-start});
+     send('keyup',key);
+   }
+   return {steps,after:x()};
+ });
+ const oneStep=dx=>Math.abs(dx-2.58)<.001;
+ ok('#6136 chase: each press moves one step and 30 repeats add no steps',
+   chase.steps.every(({first,held})=>oneStep(first)&&oneStep(held)),JSON.stringify(chase.steps));
+ await p.locator('.rungo').click();
+ ok('#6136 chase: the on-screen run button moves one step',
+   oneStep(await p.locator('.run.me').evaluate(el=>parseFloat(el.style.left))-chase.after));
+ await p.evaluate(()=>window.__arc.finish());await sleep(200);await p.evaluate(()=>{document.querySelector('#ov').hidden=true;});
  const ch=await p.evaluate(()=>{const a=window.__arc.state();a.lv={chase:999};const top=window.__arc.tune('chase');a.lv={};return {top,base:window.__arc.tune('chase')};});
  ok('chase: runner speed hard-capped (>=13000 ms) and calm base slower',ch.top.chT>=13000&&ch.base.chT>ch.top.chT&&ch.base.chGap>=.25,JSON.stringify(ch));
  // #1020 invention machine: a cabinet in the hall; 8 big parts; 2-3 parts make a creature that moves, makes its sound and says its words; saved with a cap; no score
@@ -254,6 +284,36 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
      ok('#1557 the whole world (ground, both bodies, door, key) is drawn inside its box, above the pads and not stretched, at '+SZ.map(x=>x.join('x')).join(', '),!bad.length,bad.join(' | '));}
    await L.shot(p,{path:L.SHOTDIR+`/tower-${tag}-level${nm}.png`});
    if(nm==='1'){ // real keys: hero on D, friend on the right arrow, to the door
+     const towerBlur=await p.evaluate(async()=>{
+       const positions=()=>window.__tw.s.p.map(player=>player.x);
+       const frames=async()=>{const until=window.__tw.s.t+.1;
+         while(window.__tw.s.t<until)await new Promise(requestAnimationFrame);};
+       const results=[];
+       for(const source of ['keyboard','pointer']){
+         window.__tw.restart();
+         const input=down=>{
+           if(source==='keyboard'){
+             for(const code of ['KeyD','ArrowRight'])window.dispatchEvent(new KeyboardEvent(down?'keydown':'keyup',{code,cancelable:true}));
+           }else{
+             for(const button of document.querySelectorAll('.tw-pad .tw-b.r'))button.dispatchEvent(new PointerEvent(down?'pointerdown':'pointerup',{cancelable:true}));
+           }
+         };
+         const start=positions();
+         input(true);await frames();
+         window.dispatchEvent(new Event('blur'));
+         const atBlur=positions();
+         await frames();
+         const stopped=positions();
+         input(true);await frames();input(false);
+         results.push({source,start,atBlur,stopped,resumed:positions()});
+       }
+       window.__tw.restart();
+       return results;
+     });
+     for(const {source,start,atBlur,stopped,resumed} of towerBlur){
+       ok('#6136 tower: blur releases both '+source+' controls and a new press moves again',
+         start.every((x,i)=>atBlur[i]>x&&stopped[i]===atBlur[i]&&resumed[i]>stopped[i]));
+     }
      await p.evaluate(()=>{window.__fast=true;});await p.keyboard.down('KeyD');await p.keyboard.down('ArrowRight');
      for(let k=0;k<40&&!(await p.evaluate(()=>window.__tw.done>=1));k++)await sleep(150);await p.keyboard.up('KeyD');await p.keyboard.up('ArrowRight');
      ok('#1557 level 1 played with real keys (WASD + arrows): both reach the door, 2/2, next level follows',await p.evaluate(()=>window.__tw.done===1));await sleep(1200);
