@@ -548,6 +548,22 @@ async function ui(variant) {
         for (let t = 0; t < 20 && !document.querySelector('#sPlay .hlp'); t++) await wait(25); if (!document.querySelector('#sPlay .hlp')) throw new Error('no tip box'); });
       await walk('1366x768, every keypad row is on screen with the help clue open', pads, async id => { await draw(id); await tapHelp(); await sleep(60); if (id === 'num-pv3-1') await shot(p, '4-place-value-clue'); }, () => seen('#pad .key'));
       await walk('1366x768, every keypad row is on screen with the tip and the help clue open', pads, async id => { await draw(id); await tip(); await tapHelp(); await sleep(60); if (id === 'sub-2-2') await shot(p, '4-keypad-tip'); }, () => seen('#pad .key'));
+      await p.setViewportSize({ width: 1366, height: 641 });
+      await p.evaluate(() => {
+        const level = window.OREN.ALLLV.find(x => x.id === 'word-8-0');
+        const tx = ['לְדָנָה יֵשׁ שְׁלוֹשָׁה תַּפּוּחִים.',
+          'הִיא קִבְּלָה עוֹד שְׁנֵי תַּפּוּחִים.',
+          'אַחַר כָּךְ הִיא נָתְנָה תַּפּוּחַ אֶחָד לְחָבֵר.',
+          'דָּנָה סוֹפֶרֶת אֶת הַתַּפּוּחִים שֶׁנִּשְׁאֲרוּ.',
+          'כַּמָּה תַּפּוּחִים נִשְׁאֲרוּ לָהּ?'].join('<br>');
+        window.__oren4.playLevel(level, [{ k: 'word', tx, ans: 4 }]);
+      });
+      await sleep(400);
+      for (const selector of ['.hintrow .lsn:enabled', '.helpbtn:enabled', '.skipbtn:enabled', '#pad:not([hidden]) .key']) {
+        const visibility = await seen('#sPlay ' + selector);
+        ok(visibility === true, V + '#6212 1366x641 with a long word problem: ' + selector + ' is fully visible and clickable', visibility);
+      }
+      await p.setViewportSize(before);
     }
     await p.evaluate(() => window.OREN.showMap()); await sleep(100); }
   // the day path
