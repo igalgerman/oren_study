@@ -60,6 +60,14 @@ A review `FIX`, a failed check, a failed tester run or a conflict on a Codex PR 
 - Never on Codex, always Claude: a step with private data, a step that runs the factory's commands, and a call with a time limit under 2 minutes (the skeptic: 60 s; Codex's checks alone take many seconds).
 - So today: both gates, both groomer steps and the governor agent can move. Usage is in the run log as `codex_call`.
 
+## One model call (#6180)
+`tools/runner/codex_call.py`, reached only through `model_call.ask` (`providers.md`, "One model call"), and only while a row (`approver`, `groomer`, `checkers`) names Codex.
+- Same checks, plan lines, sandbox and hard stops as a task, and it is the one Codex run at a time: while a task runs on Codex, the call goes to Claude.
+- Codex gets the text on stdin, in an empty folder; the groomer's steps also get a plain copy of the tracked files. Nothing comes back but its last message, and the folder is removed.
+- The answer counts only from a completed turn, with exit code 0, and when its last line is `RESULT: DONE` (Codex is told to write it; the factory takes it off). An answer with a known secret in it is not used.
+- Never on Codex, always Claude: a step with private data, a step that runs the factory's commands, and a call with a time limit under 2 minutes (the skeptic: 60 s; Codex's checks alone take many seconds).
+- So today: both gates, both groomer steps and the governor agent can move. Usage is in the run log as `codex_call`.
+
 ## Claude task vs Codex task, step by step (#4156)
 Only the start rules (the owner's word per task, for now) and the plan limits (#4152) may differ; both will change later.
 

@@ -57,7 +57,7 @@ def _page(base):
     s, t = _req("GET", base + "/"); return s == 200 and "<html" in t.lower()
 
 # #6242 the static files and the headers the live site must send: the same values as STATIC in cf/tools/make_worker.py
-FILES = {"/": {"content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer"},
+FILES = {"/": {"content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-robots-tag": "noindex, nofollow"},
          "/sw.js": {"content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache"},
          "/sfx/tap.mp3": {"content-type": "audio/mpeg", "cache-control": "public, max-age=86400"}}
 NO_FILE = "/sfx/no-such-file.mp3"    # under /sfx/ no worker answers: the 404 comes from the uploaded 404.html (without it: 200 with the game page)
@@ -89,11 +89,25 @@ def _tts(base): return _status(base).get("ok") is True
 
 SMOKE_TRIES, SMOKE_WAIT = 16, 6    # #2675: 15 waits x 6 s = 90 s before a check fails (a new deployment URL can be slow)
 
+# #5772: routes that must refuse a caller without a key. Each request is harmless if a route is open by mistake: a read, or a write with an empty
+# body that the route itself turns down (POST review would store it, so only its GET is here; test_site_routes.py checks the rest). Only the status is looked at, never the answer.
+CLOSED = (("GET", "/api/tts/stats"), ("GET", "/api/tts/review"), ("GET", "/api/tts/fix"), ("POST", "/api/tts/fix"), ("GET", "/api/tts/try"), ("GET", "/api/tts/queue"), ("POST", "/api/tts/queue"),
+          ("GET", "/api/tts/pregen"), ("POST", "/api/tts/pregen"), ("POST", "/api/tts/list"), ("GET", "/api/tts/move"), ("GET", "/api/tts/listen"), ("GET", "/api/tts/listen/data"),
+          ("POST", "/api/tts/listen/q"), ("POST", "/api/tts/listen/vote"), ("POST", "/api/tts/listen/marks"), ("GET", "/api/tts/ver"),
+          ("GET", "/api/tts/verify"), ("GET", "/api/tts/nikud"), ("GET", "/api/tts/respell"),
+          ("POST", "/api/tts/ver"), ("POST", "/api/tts/verify"), ("POST", "/api/tts/nikud"), ("POST", "/api/tts/respell"), ("GET", "/api/log/summary"), ("GET", "/api/diag"))
+
+def _closed(base):
+    for m, p in CLOSED:
+        s, _ = _req(m, base + p, "" if m == "POST" else None)
+        if s != 401: LAST[0] = f"{m} {p}: HTTP {s}, must be 401"; return False
+    return True
+
 def smoke(base, tries=SMOKE_TRIES, wait=SMOKE_WAIT, skip=(), why=None):
     """-> [(name, passed)]. Each check is retried for ~90 s: a brand-new deployment URL can take a while to answer. skip: check names left out.
     why: optional dict, filled with name -> the HTTP status or error type of the last try of a failed check (#2675)."""
     base = base.rstrip("/"); res = []
-    for name, f in (("page loads", _page), ("static files", _files), ("save round trip", _save), ("D1 bound", _d1), ("/api/tts/status", _tts)):
+    for name, f in (("page loads", _page), ("static files", _files), ("save round trip", _save), ("D1 bound", _d1), ("/api/tts/status", _tts), ("closed routes refuse", _closed)):
         if name in skip: continue
         ok = False
         for i in range(tries):
@@ -267,7 +281,6 @@ def voice(env, db_id):
     return True, "bound: VOICE1 + VOICE2"
 
 MOVE_S = 38 * 60      # the move stops itself here: deploy.yml ends the voice-move job at 45 minutes, and a cancelled job prints no result
-MOVE_COUNTS = 20      # `left=1` reads every clip row (5M rows read a day are free): asked at the start and after a failed call only, at most this often
 WRANGLER = "4.177.0"   # Cloudflare's upload tool, pinned; npx fetches it
 
 def upload(env, folder, run=subprocess.run):
@@ -290,33 +303,60 @@ def upload(env, folder, run=subprocess.run):
 def voicemove(base, req=None, sleep=time.sleep, max_calls=3000, clock=time.monotonic):
     """#5789 the voice-move job (after a deploy, and daily): POST /api/tts/move until nothing is left, the worker's daily limit or MOVE_S -> (ok, one line:
     clip counts only). Prints "moved, left" after each batch.
-    A failed call is tried again with smaller batches (the free plan's CPU limit per call); 5 in a row = failed."""
-    req = req or _req
+    A failed call is tried again with smaller batches (the free plan's CPU limit per call); 5 in a row = failed. #5772 the route needs VOICE_KEY
+    (cf/tools/voicekey.js); refused (401) = failed at once."""
+    key = os.environ.get("VOICE_KEY", "")
+    req = req or (lambda m, u: _req(m, u, headers={"x-voice-key": key} if key else None))
     after, n, moved, bad, fails, why = "", 8, 0, 0, 0, "call limit"
-    left, counts, end = None, 0, clock() + MOVE_S
-    known, unsure = None, False      # #6052 the last count of clips left; a call failed since then: the next count tells how many it moved, they join the total ("at least" when no count could tell)
-    for _ in range(max_calls):
-        if clock() >= end: why = "time limit, the rest on the next run"; break
-        ask = left is None and counts < MOVE_COUNTS; counts += ask
+    left, start_left, had_failure = None, None, False
+    end = clock() + MOVE_S
+    no_databases = "the site has no voice databases"
+    refused = "the site refused the voice key (VOICE_KEY, made by cf/tools/voicekey.js)"
+
+    def move_batch(size, ask):
         try:
-            s, t = req("POST", "%s/api/tts/move?n=%d&after=%s%s" % (base.rstrip("/"), n, urllib.parse.quote(after), "&left=1" if ask else ""))
-            j = json.loads(t) if s == 200 else {}
-        except Exception: j = {}
-        if j.get("why") == "no voice databases": why = "the site has no voice databases"; break
+            s, t = req("POST", "%s/api/tts/move?n=%d&after=%s%s" % (base.rstrip("/"), size, urllib.parse.quote(after), "&left=1" if ask else ""))
+            if s == 401: return {"refused": True}
+            return json.loads(t) if s == 200 else {}
+        except Exception:
+            return {}
+
+    # Each count reads every clip row. Ask on the first batch and once at
+    # the end if a call failed or we still have no number for clips left.
+    for i in range(max_calls):
+        if clock() >= end: why = "time limit, the rest on the next run"; break
+        j = move_batch(n, ask=i == 0)
+        if j.get("refused"): why = refused; break
+        if j.get("why") == "no voice databases": why = no_databases; break
         if not j.get("ok"):
-            fails += 1; n = 2; left = None; unsure = True      # it may have moved clips before it failed: count again
+            fails += 1; n = 2; left = None; had_failure = True
             if fails >= 5: why = "the move call failed 5 times"; break
             sleep(5); continue
-        fails = 0; moved += j.get("moved", 0); bad += j.get("bad", 0); after = j.get("last") or after
-        known = None if known is None else known - j.get("moved", 0)      # what must be left if the failed calls moved nothing
-        left = j["left"] if "left" in j else None if left is None else known
-        if left is not None:
-            if unsure and known is not None: moved += max(0, known - left); unsure = False
-            known = left
+        batch_moved = j.get("moved", 0)
+        fails = 0; moved += batch_moved; bad += j.get("bad", 0); after = j.get("last") or after
+        if i == 0:
+            left = j.get("left")
+            # The worker counts after moving the first batch.
+            if left is not None: start_left = left + batch_moved
+        elif left is not None:
+            left -= batch_moved
         print("voice move: %d moved, %s left" % (moved, "?" if left is None else left), flush=True)
         if not j.get("more"): why = "daily limit, the rest on the next run" if j.get("why") == "daily" else "done"; break
+
+    if why not in (no_databases, refused) and (had_failure or left is None):
+        j = move_batch(1, ask=True)
+        if j.get("refused"): why = refused
+        if j.get("why") == "no voice databases": why = no_databases
+        if j.get("ok"):
+            moved += j.get("moved", 0)
+            bad += j.get("bad", 0)
+            left = j.get("left")
+
+    exact = start_left is not None and left is not None
+    if exact and had_failure:
+        moved = start_left - left
     ok = not bad and why in ("done", "daily limit, the rest on the next run", "time limit, the rest on the next run", "call limit")
-    return ok, "voice move: %s%d moved, %s left, %d not verified (kept in the game database): %s" % ("at least " if unsure else "", moved, "?" if left is None else left, bad, why)
+    return ok, "voice move: %s%d moved, %s left, %d not verified (kept in the game database): %s" % ("" if exact else "at least ", moved, "?" if left is None else left, bad, why)
 
 def attempted_cache(sha):
     """A deploy of `sha` was tried: the deploy job saves the Actions cache key deploy-attempt-<sha> before deploy.sh (needs actions: read)."""
