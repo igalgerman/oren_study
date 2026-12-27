@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/* #5772 A short-lived key for the voice tools (pregen.js, voicecheck.js) in the deploy: the site's voice routes refuse a caller without one.
+/* #5772 A short-lived key for the voice tools (pregen.js, voicecheck.js) in Actions (deploy.yml, voice-local.yml): the site's voice routes refuse a caller without one.
    Makes a random key, stores only its SHA-256 in the site's database (meta 'ttskey:<hash>' = the time it stops working, 3 hours from now), removes
    the ones that ran out, and hands the key to the next steps of the job as VOICE_KEY (masked in the log). It uses the deploy's CLOUDFLARE_API_TOKEN,
    so there is no secret to set or rotate by hand. One row per key: two jobs that overlap do not disturb each other.

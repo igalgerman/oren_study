@@ -108,8 +108,8 @@ def last_pass_head(pr, runs=None):
 
 def _would_carry(pr, old, new, runs, cfg, git, main_ref):
     """review_cut.skip_main_merge's test without its carry write (shadow reads only)."""
-    import mechsync, review_cut, review_log
-    return bool(review_cut.enabled(cfg) and review_log.opus_pass(pr, old, runs) and mechsync.only_main_moved(git, old, new, main_ref))
+    import review_cut
+    return review_cut.still_covers(pr, old, new, runs, cfg, git, main_ref)
 
 def skip_review(pr, head, runs, cfg, git, main_ref, write=True):
     """-> why a review of `head` is not needed ('same-head' | 'main-merge'), '' = review it. A head with a verdict is not reviewed again; a head that is only clean

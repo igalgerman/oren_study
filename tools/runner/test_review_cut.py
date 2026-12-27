@@ -54,6 +54,31 @@ RL.record(8, old, "opus", "medium", "review", "pass", RUNS)
 assert RC.skip_main_merge(8, old, merged, RUNS, OFF, git, "main") is False, "flag off"
 print("OK")
 
+# 4. #5719: a head the runner's own scripts made (recorded in script_heads) keeps the PASS; the same commit with no record is a model change
+import script_heads as SH
+def on(parent, text, msg="fix"): g("checkout", "-q", "--detach", parent); w("pr.txt", text); return c(msg)
+def skip(pr, new): return RC.skip_head(pr, new, RUNS, ON, lambda: git, "main")
+def passed(pr): RL.record(pr, old, "opus", "medium", "review", "pass", RUNS)
+fixed = on(merged, "one\ntwo\nthree\nPR-WORD\n", "Fix round by script, no model (#4338)")
+passed(20); assert skip(20, fixed) == "", "no record: a commit message proves nothing"
+SH.note(merged, fixed, "fix", True, RUNS)
+passed(21); assert skip(21, fixed) == "main-merge" and RL.opus_pass(21, fixed, RUNS), "a clean main merge, then a script fix"
+passed(22); assert skip(22, on(fixed, "one\ntwo\nthree\nMODEL\n")) == "", "a model change on top of a script head is reviewed"
+below = on(changed, "one\ntwo\nthree\nPR-LINE\nMORE\nX\n"); SH.note(changed, below, "fix", True, RUNS)
+passed(23); assert skip(23, below) == "", "a model change below a script head is reviewed"
+# a FIX on the way: only the script fix that did ALL its points answers it
+passed(24); RL.record(24, merged, "opus", "medium", "review", "fix", RUNS); assert skip(24, fixed) == "main-merge"
+part = on(merged, "one\ntwo\nthree\nPART\n"); SH.note(merged, part, "fix", False, RUNS)
+passed(25); RL.record(25, merged, "opus", "medium", "review", "fix", RUNS); assert skip(25, part) == "", "points are left"
+passed(26); RL.record(26, merged, "opus", "medium", "review", "purple", RUNS); assert skip(26, fixed) == "", "an owner question is not answered by a script"
+RL.record(27, old, "sonnet", "medium", "review", "pass", RUNS); assert skip(27, fixed) == "", "a Sonnet PASS never carries"
+import mechsync as MS
+assert not MS.only_main_moved(git, old, fixed, "main"), "the test the approver and the owner's yes carry by is unchanged"
+# the count: a model review of a script-made head with a PASS below it; carried rows are no review
+SH.note(old, merged, "main", runs=RUNS); n0 = SH.count(RUNS, 0); RL.record(21, fixed, "opus", "medium", "review", "pass", RUNS); assert SH.count(RUNS, 0) == n0 + 1, (n0, SH.count(RUNS, 0))
+assert SH.main(["count", "--hours", "48"]) == 0 and SH.main(["--bogus"]) == 2
+print("ok #5719 a script-made head keeps the PASS, a model change does not")
+
 # #4858 / #5615: the A/B switch review_one_context: on = odd PR numbers get ONE context (the Acceptance list pasted in, never the diff), even ones today's review
 import json, review_trial as RT
 TRIAL = {"review_one_context": True}

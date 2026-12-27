@@ -4,7 +4,7 @@ import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-5
 import json, shutil, time
 import fakegh; fakegh.install()
 import runner as r, review_log
-REAL_PR_FOR, REAL_FIND = r.remote.pr_for, r.remote.find_pr_repo
+REAL_PR_FOR, REAL_FIND, REAL_REOPENED = r.remote.pr_for, r.remote.find_pr_repo, r.reopened_at
 
 NOW = time.time()
 def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
@@ -126,6 +126,20 @@ for kw in ({"open_pr": True}, {"reopened": iso(NOW - 3600)}, {"verdict": ""}, {"
     w.step(); assert not w.wrote(), (kw, w.calls)
 w = W(); (r.RUNS / "stats.jsonl").write_text("", encoding="utf-8")
 assert w.waits() == {}, "the runner never brought it to a review PASS"
+
+# ---- #6349: GitHub stops recording close/reopen events on a long-lived issue (#653: none after 15 Dec), so the canary's own comment is the reopen
+def canary_case(author="oren-study-bot[bot]", merged=MERGED):
+    w = W(); w.merged = {"number": 88, "mergedAt": merged}
+    tl = [{"event": "closed", "created_at": iso(NOW - 900000)}, {"event": "reopened", "created_at": iso(NOW - 800000)},
+          {"event": "commented", "created_at": iso(NOW - 3600), "user": {"login": author}, "body": "Canary run 2026-12-27 18:13 (test): append the line."}]
+    r.reopened_at, r.gh = REAL_REOPENED, lambda *a, **k: (0, json.dumps(tl)) if a[0] == "api" and "/timeline" in a[1] else w.gh(*a, **k)
+    return w
+w = canary_case()
+assert w.waits() == {} and r.after_pending([w.issue]) == [] and r.start_waits(w.issue) == "", "the run before's PR does not count: the new run starts"
+w.step(); assert not w.wrote(), w.calls
+w = canary_case(merged=iso(NOW - 600))
+assert 7 in w.waits(), "a PR merged in THIS run still gets its after-merge step"
+assert 7 in canary_case(author="someone-else").waits(), "a stranger's comment is no reopen"
 
 # ---- a future Due: neither the step nor a worker; after it passes the step runs
 w = W(body="## Acceptance\n- [ ] x\n\nDue: 2999-01-01 09:00\n")

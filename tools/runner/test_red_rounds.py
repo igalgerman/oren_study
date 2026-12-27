@@ -65,7 +65,7 @@ assert r.next_rung(*r.read_rung(n_)) == ("opus", "medium")
 src = inspect.getsource(r.process_locked)
 assert "Runner: upgraded to" in src and "upgraded=up" in src and "fix_rung(rnd, wm, eff, concrete=" in src and "fix_model" not in src
 for ev_ in ('stat(n, lane, "review_pass", **me, review_model=', 'stat(n, lane, "review_fix", cause=fcause, sent=causes.sent_cause(verdict, main_red_checks()), tags=causes.point_tags(verdict), **me, review_model='): assert ev_ in src, ev_      # #1340: real reviewer model
-assert src.count("tester_model=tester_model(level)") == 3 and "tester.model_for(level)" not in src             # #1340: real tester model
+assert src.count(".test_fields(n, tester_model(level))") == 3 and "tester.model_for(level)" not in src             # #1340: real tester model
 assert "tester.model_for(level)" not in inspect.getsource(r.remote_tester) and "tester_model(level)" in inspect.getsource(r.remote_tester)
 assert r.rung_name("opus", "high") == "opus-high" and r.rung_name("claude-fable-5-2", "high") == "fable-high"
 print("ok ladder")
@@ -165,18 +165,19 @@ r.write_rung(n_, "opus", "high"); assert r.restart_pick(n_, "opus", "high")[:2] 
 assert r.restart_pick(n_ + 1000, "sonnet", "medium") == ("sonnet", "medium", None, None, None)   # no earlier run: untouched
 print("ok restart_pick")
 
-# #3852: drift guard: every `raise Blocked(<text>)` in runner.py and its split modules is classified by block_kind; the model failures are exactly the listed ones
+# #3852: drift guard: every `raise Blocked(<text>)` in runner.py and its split modules (#5019: `R.Blocked` and `TestsPending` too) is classified by block_kind; the model failures are exactly the listed ones
 import ast, causes
+def _exc(f): return f.id if isinstance(f, ast.Name) else f.attr if isinstance(f, ast.Attribute) else ""      # Blocked or R.Blocked
 trees = [ast.parse(p.read_text(encoding="utf-8")) for p in sorted(Path(r.__file__).parent.glob("runner*.py"))]      # #4912: raises move to runner_*.py
 def _text(node):
     if isinstance(node, ast.Constant) and isinstance(node.value, str): return node.value
     if isinstance(node, ast.JoinedStr): return "".join(_text(v) if isinstance(v, ast.Constant) else "{}" for v in node.values)
     if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Add, ast.Mod)): return _text(node.left)
     return None                                                              # a computed reason (res, verdict ...): not checkable here
-texts = [t for tree in trees for nd in ast.walk(tree) if isinstance(nd, ast.Raise) and isinstance(nd.exc, ast.Call)
-         and getattr(nd.exc.func, "id", getattr(nd.exc.func, "attr", "")) == "Blocked"
+texts = [t for tree in trees for nd in ast.walk(tree) if isinstance(nd, ast.Raise) and isinstance(nd.exc, ast.Call) and _exc(nd.exc.func) in ("Blocked", "TestsPending")
          and nd.exc.args and (t := _text(nd.exc.args[0])) is not None]
 assert len(texts) > 15, texts
+assert sum("no review is started" in t for t in texts) == 2, texts      # #5019: both texts of the tests gate are seen
 MODEL_TEXTS = {"cloud worker silent {} min ({}); already auto-resumed {} times",
                "auto-resume: no open PR for #{}",
                "worker said DONE but no open PR for #%d (lane/%d, the RESULT line's PR, or a PR body 'Fixes #%d')"}

@@ -4,6 +4,7 @@ Test: tools/runner/test_alarm_names.py (every rule the code raises has an entry)
 import re
 
 RULE_HE = {
+    "VOICE-HEALTH": "הקלטות קול ממתינות לטיפול",
     # sorted-list: start (#5281: one entry per line, sorted; tools/runner/test_list_files.py)
     "ACTIONS-DOWN": "בעיה בבדיקות של GitHub",
     "ALL-PICKS-REFUSED": "כל המשימות שנבחרו נדחו חצי שעה",
@@ -77,6 +78,7 @@ RULE_HE = {
     "OWNER-ANSWER": "תשובת בעלים",
     "OWNER-ASKS-HIGH": "יותר מדי פניות לבעלים היום",
     "OWNER-CARD-NOT-PUSHED": "כרטיס לבעלים לא נשלח",
+    "OWNER-CARD-RETIRED": "כרטיס שלא שייך לבעלים",
     "OWNER-CARD-UNSEEN": "כרטיס לבעלים לא נראה",
     "OWNER-Q-CARD-INCOMPLETE": "כרטיס שאלה חסר חלקים",
     "OWNER-Q-NO-RECORD": "שאלה בלי רשומת תשובה",

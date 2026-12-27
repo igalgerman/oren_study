@@ -2,7 +2,8 @@
 The kid's real name never lives in the repo: the list is read from `private_names.txt` in the private data folder
 (`OREN_HOME`, default ~/.oren, same as tools/playlog.py) or env PRIVATE_NAMES_FILE; env PRIVATE_NAMES (comma list) also works.
 Hebrew word -> הילד, Latin word -> the kid (possessive: the kid's); Hebrew one-letter prefixes keep working.
-Protected, never touched: a name inside a longer word, a path, a URL, a repo/branch/label name.
+Protected: a name inside a longer word, path, URL, or identifier marked with "/", "_" or ".".
+A name at the start of a bare hyphenated word is replaced (#5921).
 No names: nothing changes, ONE warning per day, the dashboard shows an ALARM line."""
 import calendar, json, os, re, sys, time
 from pathlib import Path
@@ -60,9 +61,9 @@ def require(ns=None):
     if not ns: raise RuntimeError(MISSING)
     return len(ns)
 
-# a match must not touch a word/path character before, and not continue into a word, path, URL or hyphenated name after
+# Allow bare hyphenated words, but check for path and URL markers after their suffixes.
 _BEFORE = r"(?<![\w/\\@#~.\-])"
-_AFTER = r"(?![\w" + _NIKUD + r"]|[/\\_\-]\w|\.\w|://)"
+_AFTER = r"(?![\w" + _NIKUD + r"]|(?:-\w+)*(?:[/\\_.]\w|://))"
 _HEB_PREFIX = r"(?:של|[ולבכמהש]{1,2})?"
 
 def _compile(ns):
