@@ -181,6 +181,16 @@ def events(text="", done=True, extra=()):
     if done: ev.append({"type": "turn.completed", "usage": {}})
     return "\n".join(json.dumps(e) for e in ev)
 P = T.parse
+for why in ("stopped: tests are red", "codex exit"):
+    got = P(events(f"RESULT: FAILED {why}"), "", 0, False)
+    check((got["status"], got["kind"], got["why"]) == ("failed", "reported", why), f"worker text stays a reported failure: {got}")
+    check(T.public_line(got["status"], got["kind"]) == "RESULT: FAILED Codex reported FAILED", f"fixed public line for {why}")
+check(P("", "", 1, False)["kind"] == "exit", "a genuine early exit")
+check(T.public_line("failed", "exit") == "RESULT: FAILED Codex ended early", "a genuine early exit has a distinct public line")
+check(T.public_line("failed", "kept") == "RESULT: FAILED Codex ended early", "a retained folder has the early-end public line")
+check(T.public_line("failed", "stopped") == "RESULT: LIMIT plan limit", "a watch stop with no plan reading is published as the plan limit (#6272)")
+check(T.public_line("limit", "stopped") == "RESULT: LIMIT plan limit", "the watch confirmed a plan limit")
+check(P("", "Your workspace is out of credits", 1, False)["kind"] == "limit", "a genuine plan limit")
 check(P(events("SUMMARY: x\nRESULT: DONE"), "", 0, False)["status"] == "ok", "a completed turn with RESULT: DONE")
 check(P(events("I cannot write, the workspace is read-only."), "", 0, False)["status"] == "failed", "exit 0 alone is not success")
 check(P(events("RESULT: DONE", done=False), "", 0, False)["status"] == "failed", "no completed turn is not success")
@@ -831,9 +841,9 @@ check(go(env, 1, "fix") == 0 and "conflicts with main" in env.codex.prompt, f"a 
 for want, out, err, rc, late in (("timed out", "", "", 0, True), ("tool host missing", events("RESULT: DONE", extra=[HOSTLESS]), "", 0, False), ("Codex ended early", events(done=False), "boom", 1, False),
                                  ("no RESULT line", events("I did it"), "", 0, False), ("Codex reported FAILED", events("RESULT: FAILED Zorblat"), "", 0, False),
                                  ("question", events("QUESTION: Zorblat?"), "", 0, False), ("plan limit", "", "usage limit reached", 1, False)):
-    got = T.parse(out, err, rc, late); line = T.public_line(got["status"], got["why"])
+    got = T.parse(out, err, rc, late); line = T.public_line(got["status"], got["kind"])
     check(line == ("RESULT: LIMIT " if want == "plan limit" else "RESULT: FAILED ") + want, f"the public line of {want}: {line}")
-check(T.public_line("refused", "a secret in C:\\x") == "RESULT: FAILED push check" and T.public_line("failed", "old folder C:\\x stays") == "RESULT: FAILED Codex ended early", "a push check; a resume whose folder stays")
+check(T.public_line("refused", "reported") == "RESULT: FAILED push check" and T.public_line("failed", "kept") == "RESULT: FAILED Codex ended early", "a push check; a resume whose folder stays")
 # the real reading of "still going": the failed check's own CI run, by gh's own words
 import types, runner_checks as RC, precheck, remote
 GOING = "run 7 is still in progress; logs will be available when it is complete\n"
