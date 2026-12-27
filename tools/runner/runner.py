@@ -49,7 +49,7 @@ from runner_stack import *   # #5066: note_stack, stacked_on, stack_note, stack_
 from runner_resume import *   # #5149: pr_resume_info, carried_test; #5418: auto_resume, orphan_resumes
 from runner_spent import *   # #5047: spent_fresh, local_refuse, live_elsewhere, cache_fresh
 from runner_ownerok import *   # #5429: gate_message, owner_allow, head_gate, pr_owner_gate
-from runner_tests_hold import *   # #5544: tests_wait, held_tests
+from runner_tests_hold import *   # #5544: tests_wait, held_tests; #6245: tester_check, tester_wait, test_held (both holds)
 from runner_ci import *   # #5829: ci_verdict, ci_merge, parse_checks, pr_branch, run_branch, merge_only_done
 from runner_followup import *   # #5340: body_file, followup_write, followup_create
 from runner_samefile import *   # #5268: overlap_probe, files_going, pick_clashes, same_file_wait
@@ -1950,7 +1950,7 @@ def remote_worker_prompt(n, lane, bug=False, retry=False, labels=(), tools=False
                  f"continue from it (`git fetch {REMOTE} lane/{n}` and check it out; its draft PR may already exist, do not open a second one) instead of starting over.\n")
     return base + REBUILD + (f"Work on branch lane/{n} (create it from {BRANCH}). Follow the worker sheet: run the tests you touched, commit "
                    f"(after `python3 build_talents.py` in oren2/, WITH the rebuilt oren2/index.html and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503)), `{GIT_PUSH} -u {REMOTE} lane/{n}`, and open a PR to {BRANCH} "
-                   f"with `gh pr create --draft --repo {REPO} --base {BRANCH} --head lane/{n}` (#3836: load the mp-pr skill, .claude/skills/mp-pr, BEFORE this command, also for the first draft body, and write the body in its shape: Summary, Evidence, Merge danger) whose body contains `{precheck.close_word(n, gh)} {fixes_ref(n)}` (#747: push the branch and open this DRAFT PR right after your first green commit, so a dead session does not lose the work; keep pushing to it; at the very end mark it ready with `gh pr ready <PR>`, or `gh api -X POST repos/{REPO}/pulls/<PR>/ccr/ready_for_review` if GraphQL is refused) (if you may only push claude/* branches, use your claude/* branch instead; the runner finds the PR by that line). Never deploy, never force-push, never push to {BRANCH}.\n"
+                   f"with `gh pr create --draft --repo {REPO} --base {BRANCH} --head lane/{n}` (#3836: load the mp-pr skill, .claude/skills/mp-pr, BEFORE this command, also for the first draft body, and write the body in its shape: Summary, Evidence, Merge danger) whose body contains `{precheck.close_word(n, gh)} {fixes_ref(n)}` (#747: push the branch and open this DRAFT PR right after your first green commit, so a dead session does not lose the work; keep pushing to it; #2468: on a draft PR CI runs no game shards (check `tests-draft`), they start when it is ready; at the very end mark it ready with `gh pr ready <PR>`, or `gh api -X POST repos/{REPO}/pulls/<PR>/ccr/ready_for_review` if GraphQL is refused) (if you may only push claude/* branches, use your claude/* branch instead; the runner finds the PR by that line). Never deploy, never force-push, never push to {BRANCH}.\n"
                    f"You have no terminal the owner can see, so report ONLY through an issue comment (that line on its own line): "
                    f"if blocked post `RESULT: STUCK <why>`; if you need the owner post `QUESTION: <short question, with options>` and stop. Never wait silently (#1057): anything you need from the owner is a QUESTION: comment, and a runner nudge is answered with a `STATUS:` comment.\n"
                    + TOKEN_NOTE + f"LAST STEP (mandatory), after the PR is open: post `RESULT: DONE <PR url>` and the printed TOKENS line together with `gh issue comment {n} --repo {REPO} --body-file <file>`. "
@@ -2389,10 +2389,6 @@ def resume_of(info):
 def _resume_file(n, name):
     return RUNS / str(n) / name
 
-def _held_file(n):
-    """#4643: True when issue n has a merge-OK or tests (#5544) hold file (a resume of its held PR is no worker start; its GitHub read waits for the fresh picks)."""
-    return _resume_file(n, "merge_ok_hold").exists() or _resume_file(n, "tests_hold").exists()
-
 def started_count(results, chosen):
     """#4643: the pass's start count: a resume of a held PR (waits for the merge-OK, no worker) is no start."""
     return sum(r == 'started' and not _held_file(n) for n, r in results) if results else len([c for c in chosen if not _held_file(c["number"])])
@@ -2590,7 +2586,7 @@ def open_pr_resumes(chosen, lookup, gate=None):
     for c in chosen:
         n = c["number"]
         if _resume_file(n, "merge_ok_hold").exists() and held_merge_ok(n, lookup(n), gate): continue
-        if _resume_file(n, "tests_hold").exists() and held_tests(n, lookup(n)): continue      # #5544: its test checks are not done yet
+        if test_held(n, lookup): continue                                # #5544: its test checks are not done yet; #6245: its tester may not start yet
         if stacked_on(n) and stack_waits(n, lookup(n)): continue         # #5066: only the merge is left and its parent PR is unmerged
         if gate_backoff_wait(n, lookup): continue                       # #4974: its owner gate stayed unreadable: next try after the back-off
         if _resume_file(n, "resume").exists() or pending_answer(n): out.append(c); continue
@@ -2614,7 +2610,7 @@ def pr_waits(n, lookup=None, gate=None):
     and a pass that starts nothing only for them is no failure. A stored resume step or a pending owner answer is real work: never True."""
     lookup = lookup or resume_lookup
     if held_refuse(gate, lookup)(n) or gate_backoff_wait(n, lookup): return True
-    if _resume_file(n, "tests_hold").exists() and held_tests(n, lookup(n)): return True      # #5544
+    if test_held(n, lookup): return True      # #5544, #6245
     if stacked_on(n) and stack_waits(n, lookup(n)): return True       # #5066: also with a stored merge step
     if _resume_file(n, "resume").exists() or pending_answer(n): return False
     info = lookup(n)
@@ -4033,8 +4029,9 @@ def remote_tester(n, pr, level, start, get_status, sleep, clock, timeout_s=5400,
     the run); a session that shows no sign of life (life() unchanged for dead_s, one nudge before) is dead: ONE new tester, the second dead = no TEST line."""
     urls = []
     for attempt in (1, 2):
+        T = tester_check(pr, clock())              # #6245: raises TesterHeld while no tester may play a Cloudflare preview
         with starts.for_pr(pr):                    # #5885: the test starts count on this PR's head
-            s = start(n, tester.prompt(n, pr, level, tester.preview_url(pr)) + TOKEN_NOTE, CFG.get("main_checkout", "."),
+            s = start(n, T.prompt(n, pr, level, T.preview_url(pr)) + TOKEN_NOTE, CFG.get("main_checkout", "."),
                   name=tester.session_name(n), model=__import__("provider_run").tester(sys.modules[__name__], n, tester_model(level)))
         if not s.get("ok"): return f"tester start failed: {s.get('error', '?')}", ""
         urls.append(s.get("url", "") or "?")
@@ -5948,6 +5945,9 @@ def process_locked(issue, where="local"):
     except TestsPending as e:                    # #5544: queued / running tests are a wait: no label, the lane is free, a later pass starts the review
         settle_waiting(n, base0, resumed[0], fixed[0], "tests")
         return tests_wait(n, lane, e, log)
+    except TesterHeld as e:                      # #6245: a wait at the test step: no label, the lane is free, the tester starts when the hold ends
+        settle_waiting(n, base0, resumed[0], fixed[0], "tester hold")
+        return tester_wait(n, lane, e, log)
     except Blocked as e:
         if starts.hit(n) and not starts._read(n).get("rereview_out"):   # #5279: out for a PR step, its failure is a normal block; #1259: a start refused at the limit surfaced as a failure: parked, no second alarm
             stat(n, lane, "parked", why="model start limit"); return f"PARKED: model start limit ({e})"

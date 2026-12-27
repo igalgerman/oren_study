@@ -1,4 +1,4 @@
-/* Offline mode for the family website (served at /sw.js by cf/dist/_worker.js; never used inside Claude or file://).
+/* Offline mode for the family website (a static file at /sw.js, #6242; never used inside Claude or file://).
    - the page '/': network first (4 s), else (no answer or an error answer) the saved copy;  manifest, icons, sounds and music (/sfx), Google fonts: saved copy first
    - /api/tts/status: network first, else the saved answer (so offline the game keeps the Google voice it has saved);
      also saved at install (#434: the first visit asks it before this worker runs, so an offline reload had no saved answer)

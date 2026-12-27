@@ -299,19 +299,21 @@ def size_mb(say=lambda line: None):
     """-> MB of the listed files before packing, at most: from file sizes only, no file is read."""
     return backup.listed_bytes(backup.settings()[1], say) / 1e6
 
-def card_item(mb, repo=None):
+def card_item(mb, repo=None, since=0):
+    """Key the reconnect item to the last connection time (0 means never connected)."""
     import owner_todo as OT
+    slug = "backup-drive-connect" + (f"-{int(since)}" if since else "")
     return OT.build("infra", repo or OT.repo_of("infra"), 5321, f"לחבר את Google Drive לגיבוי היומי (גודל הגיבוי: עד {mb:.1f} MB; את הפקודות מריצים מתיקיית ה-checkout)", [
         "ב-Google Cloud Console: להפעיל Drive API, להעביר את מסך ההסכמה ל-In production וליצור OAuth client מסוג TVs and Limited Input devices",
         "אם עוד אין מפתח: python tools/backup/backup.py new-key <קובץ חדש על דיסק-און-קי>",
         "להריץ python tools/backup/drive.py connect, להדביק client id ו-secret ולאשר בדף של Google"],
-        "drive-connected", "step", "backup-drive-connect", why="הגיבוי צריך לשבת מחוץ למחשב", why_you="רק החשבון שלך יכול לאשר גישה ל-Drive")
+        "drive-connected", "step", slug, why="הגיבוי צריך לשבת מחוץ למחשב", why_you="רק החשבון שלך יכול לאשר גישה ל-Drive")
 
-def card(mb):
+def card(mb, since=0):
     """The ONE owner to-do item (#895). -> True when it is on the list."""
     import owner_todo as OT, console_mirror as CM
     c = CM.conf()
-    return bool(c) and OT.add(c, card_item(mb), OT.Ctx()) in ("added", "exists", "done")
+    return bool(c) and OT.add(c, card_item(mb, since=since), OT.Ctx()) in ("added", "exists", "done")
 
 def tick(alarm, state=None, now=None, card=card, log=print, start=start_upload):
     """The watchdog's step: starts the daily upload once `connect` turned it on, else the one to-do item; one alarm when no checked backup for over 26 h.
@@ -334,7 +336,7 @@ def tick(alarm, state=None, now=None, card=card, log=print, start=start_upload):
         st = _load(state)
     elif st.get("carded", 0) <= st.get("connected_at", 0) and now - st.get("card_at", 0) >= RETRY_S:
         mine = {"card_at": now}
-        try: mine["carded"] = now if card(size_mb()) else 0      # an item older than the last connect is used up: a restored machine gets its own (#5260)
+        try: mine["carded"] = now if card(size_mb(), st.get("connected_at", 0)) else 0
         except Refused as e:       # the settings or the names list are missing: an agent's step, not the owner's
             if not st.get("setup_said") and alarm("BACKUP", "setup", f"BACKUP (#5321): the backup cannot be set up: {e}. Who must act: the orchestrator: copy tools/backup/backup.example.toml to the private folder and set this machine's paths.") not in NOT_SENT:
                 mine["setup_said"] = True
