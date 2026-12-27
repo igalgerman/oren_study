@@ -34,6 +34,7 @@ RULE_TESTS = [
     "tools/runner/test_no_telegram.py",           # no Telegram path comes back (#896)
     "tools/runner/test_term_adapter_4647.py",     # herdr calls go through term_adapter (#4647)
     "tools/split/test_owner_scripts.py",        # an owner script has its registry entry
+    "tools/test_machine_paths.py",              # machine-specific paths must come from local settings (#3985)
 ]
 
 def no_window():

@@ -23,19 +23,23 @@ const res = []; const ok = (n, c, i = '') => res.push((c ? 'PASS ' : 'FAIL ') + 
 /* #6013 the clips that say a bug value, in any voice (the baseline audit below skips the English clips) */
 const bugs = clips => [...new Set(clips.filter(x => /\b(undefined|null|NaN)\b/.test(x.t)).map(x => `${x.v}: ${x.t}` + (x.n ? ` (${NK.unmark(x.n)})` : '')))];
 /* #6051 one action of the kid in the open activity (runs in the page). An open question gets a wrong answer first, then the right one. Else, in turn: the typing key asked for (a wrong
-   key first), the main button (check, next, go) and the other things to tap or drag. The help, skip and speaker buttons are left out. Returns wrong / right / tap, or null: nothing to do. */
+   key first), the main button (check, next, go) and the other things to tap or drag. The help, skip and speaker buttons are left out. Returns wrong / right / tap, or null: nothing to do.
+   #6107 an answer counts only when the game got it: the tapped button changes (its classes, its text or disabled), or the game took the key; else 'ignored',
+   and the next action is the button that goes on (or 'wait'), never a second answer. */
 const TAP = ([k, did]) => { const seen = e => e.getClientRects().length && !e.disabled && getComputedStyle(e).visibility !== 'hidden', ov = document.querySelector('#ov'), box = ov.hidden ? document.querySelector('#sTal') : ov;
+  const answer = (e, r) => { const look = () => [e.className, e.disabled, e.isConnected, e.innerHTML].join('|'), was = look(); e.click(); return look() !== was ? r : 'ignored'; };
   const q = ov.hidden && [window.__quiz, window.__think, window.__learn].find(q => q && q.wrap && q.wrap.isConnected && q.wrap.querySelector('.chs') && q.ans !== undefined);
-  if (q) { const c = [...q.wrap.querySelector('.chs').children], right = c[q.ans], wrong = c.find(x => x !== right && seen(x));
-    if (!did.includes('wrong') && wrong && right) { wrong.click(); return 'wrong'; }
-    if (right && seen(right)) { right.click(); return 'right'; } }
+  const stuck = q && did[did.length - 1] === 'ignored';
+  if (q && !stuck) { const c = [...q.wrap.querySelector('.chs').children], right = c[q.ans], wrong = c.find(x => x !== right && seen(x));
+    if (!did.includes('wrong') && wrong && right) return answer(wrong, 'wrong');
+    if (right && seen(right)) return answer(right, 'right'); }
   const key = box.querySelector('.tstage .cur[data-k]'), rain = window.__rain && window.__rain.blocks.find(o => o.b.isConnected), ch = key ? key.dataset.k : rain && rain.ch;
-  if (ch) { const x = did.includes('wrong') ? ch : ch === 'ש' ? 'ד' : 'ש'; dispatchEvent(new KeyboardEvent('keydown', { key: x, bubbles: true })); return did.includes('wrong') ? 'right' : 'wrong'; }
+  if (ch) { const x = did.includes('wrong') ? ch : ch === 'ש' ? 'ד' : 'ש'; return dispatchEvent(new KeyboardEvent('keydown', { key: x, bubbles: true, cancelable: true })) ? 'ignored' : did.includes('wrong') ? 'right' : 'wrong'; }
   const drag = box.querySelector('input[type=range]'); if (drag && k < 4) { drag.value = [drag.max, drag.min, (+drag.max + +drag.min) / 2, drag.max][k]; drag.dispatchEvent(new Event('input', { bubbles: true })); drag.dispatchEvent(new Event('change', { bubbles: true })); return 'tap'; }
-  const all = [...box.querySelectorAll('button,.cq')].filter(e => seen(e) && !e.matches('.rdb,.helpbtn,.hintbtn,.skipbtn') && (!e.matches('.cq') || e.children.length || e.classList.length > 2));
+  const all = [...box.querySelectorAll('button,.cq')].filter(e => seen(e) && !e.matches('.rdb,.helpbtn,.hintbtn,.skipbtn') && !(stuck && !e.matches('.bigbtn')) && (!e.matches('.cq') || e.children.length || e.classList.length > 2));
   const main = all.filter(e => e.matches('.bigbtn') && !/(plus|minus)$/.test(e.className)), check = main.find(e => /check/.test(e.className)) || main[0], move = box.querySelector('.cq .dot,.cq .ring'), other = move ? [move] : all.filter(e => e !== check);
   const e = check && (k % 2 === 0 || !other.length) ? check : other[(k >> 1) % (other.length || 1)];
-  if (!e) return null; e.dispatchEvent(new MouseEvent('click', { bubbles: true })); return 'tap'; };
+  if (!e) return stuck ? 'wait' : null; e.dispatchEvent(new MouseEvent('click', { bubbles: true })); return 'tap'; };
 /* #6051 nothing to answer or tap: breathing and a song run by themselves, the gallery of a new save is empty. The walk listens to them for as long as it plays the others */
 const ALONE = ['mind-breath', 'eng-song', 'art-gal'];
 const INIT = () => {
@@ -78,7 +82,7 @@ async function part(b, html, seed0, body) {
   const p = await open(b, html); await p.clock.pauseAt(new Date('2026-03-02T11:00:00')); let seed = seed0;
   const start = () => p.evaluate(n => { window.OREN.hush(); document.querySelector('#ov').hidden = true; document.querySelector('#dlg').hidden = true; window.__quiz = window.__think = window.__learn = null; window.__seed(n); }, ++seed);
   const walk = await body(p, start); await p.clock.resume();
-  const out = await p.evaluate(() => { const pairs = window.__nikPairs(); return { pairs, clips: window.__clips, wrong: pairs.filter(x => window.__nikGives(x.n, /^en-/.test(x.v || '')).trim() !== x.t.trim()).map(x => JSON.stringify([x.t, x.n])) }; });
+  const out = await p.evaluate(() => { const pairs = window.__nikPairs(); return { pairs, clips: window.__clips, wrong: window.__nikWrong(pairs) }; });
   await p.context().close(); return { ...out, walk };
 }
 /* the speaker buttons of the open screen */
@@ -86,19 +90,30 @@ const speak = async p => { await p.evaluate(() => { for (const s of ['#btnSay', 
   document.querySelectorAll('.rdb').forEach(x => { if (x.offsetParent) x.click(); }); }); await p.clock.runFor(100); return true; };
 /* open every screen of the list and tap its speakers */
 const opens = ids => (p, start) => W.walkScreens(ids, async s => { await start(); await W.openGameScreen(p, s); await p.clock.runFor(s.startsWith('level-') ? 500 : 900); }, () => speak(p));
-/* #6051 play every activity of the list: up to 12 actions, done after two right answers. The clock goes in steps of 100 ms (runFor would run every animation frame: 3 times slower) */
+/* #6107 the first tap comes 600 ms after opening: a new question ignores taps for 400 ms (core tapTooSoon).
+   #6051 play every activity of the list: up to 12 actions, done after two right answers. The clock goes in steps of 100 ms (runFor would run every animation frame: 3 times slower) */
 const go = async (p, ms) => { for (let t = 0; t < ms; t += 100) await p.clock.fastForward(100); };
 const plays = ids => async (p, start) => { const acts = {};
-  const w = await W.walkScreens(ids, async s => { await start(); await W.openGameScreen(p, s); await go(p, 300); }, async s => { const did = acts[s] = [];
+  const w = await W.walkScreens(ids, async s => { await start(); await W.openGameScreen(p, s); await go(p, 600); }, async s => { const did = acts[s] = [];
     for (let k = 0; k < 12 && did.filter(x => x === 'right').length < 2; k++) { const d = await p.evaluate(TAP, [k, did]); if (d) did.push(d); await go(p, 900); }
     return did.length > 0 || ALONE.includes(s.slice(4)) || 'nothing to answer or tap'; });
   return { ...w, acts }; };
+/* #6107 true when the menu of the building is on the screen (emptied before) with a button for each activity it lists, else what is missing. A building with one activity opens it straight away */
+const menuOpen = (p, id) => p.evaluate(id => { const on = c => !!c && c.getClientRects().length > 0, acts = window.TAL.BUILD.find(b => b.id === id).acts.filter(a => !a.noMenu && (!a.avail || a.avail()));
+  if (acts.length === 1) return on(document.querySelector('#sTal > *')) || 'its one activity did not open';
+  const miss = acts.filter(a => !on(document.querySelector(`#sTal .actc[data-act="a:${a.id}"]`)));
+  return acts.length > 0 && !miss.length || 'no button for ' + miss.map(a => a.id).join(' '); }, id);
 /* #6051 the menu of every building, with all its activities listed, then the profile screen question by question to its last card */
 const menus = async (p, start) => { const blds = await p.evaluate(() => { window.TAL.S().set.all = 1; return window.TAL.BUILD.map(b => b.id); });
-  const w = await W.walkScreens(blds, async id => { await start(); await p.evaluate(id => window.TAL.openBuilding(window.TAL.BUILD.find(b => b.id === id)), id); await p.clock.runFor(900); }, () => speak(p));
+  const walk = ids => W.walkScreens(ids, async id => { await start(); await p.evaluate(id => { document.querySelector('#sTal').innerHTML = ''; window.TAL.openBuilding(window.TAL.BUILD.find(b => b.id === id)); }, id); await p.clock.runFor(900); }, async id => { const r = await menuOpen(p, id); await speak(p); return r; });
+  const w = await walk(blds);
   await start(); await p.evaluate(() => window.TAL.profile(window.TAL.openHub)); let asked = 0;
   for (; asked < 9 && await p.locator('#sTal .pfb').count(); asked++) { await speak(p); await p.evaluate(() => document.querySelector('#sTal .pfb').click()); await p.clock.runFor(900); }
-  return { ...w, asked, card: await p.locator('#sTal .pcard').count() }; };
+  const card = await p.locator('#sTal .pcard').count();
+  // #6107 the checks themselves: a menu that does not open is a broken one, a tap in the ignore time is not an answer
+  await p.evaluate(() => { window.__open = window.TAL.openBuilding; window.TAL.openBuilding = () => {}; }); const shut = await walk(blds); await p.evaluate(() => { window.TAL.openBuilding = window.__open; });
+  await start(); await W.openGameScreen(p, 'act:read-first'); const early = await p.evaluate(TAP, [0, []]); await go(p, 600); const late = await p.evaluate(TAP, [0, []]);
+  return { ...w, asked, card, shut, early, late }; };
 
 (async () => {
   const list = NK.listed(WORDS);
@@ -120,10 +135,17 @@ const menus = async (p, start) => { const blds = await p.evaluate(() => { window
   reported('a word with only a part of its nikud is not a pointed word',
     ['סֵפר', 'שָׁלום', 'מַתּן', 'שֶׁלי', 'בּוא', 'הַילד', 'יֵשׁ לִי סֵפר יָפֶה'],
     ['סֵפֶר', 'שָׁלוֹם', 'לֹא', 'הוּא', 'הִיא', 'רֹאשׁ', 'עַכְשָׁיו', 'בֵּיתוֹ', 'לִקְרֹא', 'אֵלֶיךָ', 'רוּחַ', 'מְלָאכָה', 'יְרוּשָׁלַיִם', 'גִּ׳ירָפָה', 'מִצְווֹת', 'אֲוִויר', 'שָׁווָה', 'אַרְקֵייד']);
+  reported('a missing vowel before yod or alef is not a silent letter (#6107)',
+    ['בַּית', 'שְׁתַּים', 'שְׁתַּיים', 'לַילָה', 'עוּגִיה', 'הָיה', 'בִּנְין', 'נִשְׁאר', 'רָאה', 'שָׁאל', 'רוֹאה', 'שׁוֹאל', 'מֵאיר', 'שֶׁאנַחְנוּ', 'מֵאשֶׁר', 'שֶׁיהְיֶה', 'זוּגִיים'],
+    ['בַּיִת', 'שְׁתַּיִם', 'לַיְלָה', 'עִיר', 'בֵּיתוֹ', 'עָלֶיהָ', 'עָלָיו', 'שְׁנֵיהֶם', 'רִאשׁוֹן', 'זֹאת', 'שְׂמֹאל', 'קָרָאתִי', 'מָצָאנוּ', 'יוֹצֵאת', 'כְּדַאי', 'כָּאן', 'צַוָּאר', 'לַפַּארְק', 'הַיי']);
   reported('a letter before a hyphen after a number word is a lost prefix, not a letter name',
     ['שָׁלוֹשׁ פְּעָמִים ב-אַרְבַּע', 'כָּל ב-אַרְבַּע', 'שָׁלוֹשׁ ל-אַרְבַּע', 'שָׁלוֹשׁ ב-4'], ['שָׁלוֹשׁ בְּ-אַרְבַּע', 'שָׁלוֹשׁ בְּ-4']);
-  { const bad = ['שלושה דקות', 'יש שלוש כדורים', 'שתיים מדבקות', 'שניים ילדים', 'עשרים ושתיים כוכבים', 'שני דקות', 'ושתי כדורים', 'עשרים ושלוש ילדים', 'שלושה עשר דקות', 'שלוש עשרה ילדים', 'שלושה עשרה', 'דקה אחד', 'כדור אחת', 'שלושה ועוד ארבע שווה כמה?', 'שלוש ועוד ארבעה שווה כמה?'],
-      good = ['שלוש דקות', 'שלושה כדורים', 'שתי מדבקות', 'שני ילדים', 'ושתי דקות', 'עשרים ושלושה ילדים', 'שלוש עשרה דקות', 'שלושה עשר ילדים', 'עוד עשרים ושניים כוכבים', 'מאה ושתיים פרוסות', 'לפני הרבה שנים אנשים גרו כאן', 'עשר כבשים לבנות', 'עשרים ילדים', 'שלוש, עשר', 'דקה אחת', 'כדור אחד', 'שלוש ועוד ארבע שווה כמה?', 'שלושה ילדים ועוד ארבעה', 'שבע מאות', 'שלושת אלפים'];
+  { const bad = ['שלושה דקות', 'יש שלוש כדורים', 'שתיים מדבקות', 'שניים ילדים', 'עשרים ושתיים כוכבים', 'שני דקות', 'ושתי כדורים', 'עשרים ושלוש ילדים', 'שלושה עשר דקות', 'שלוש עשרה ילדים', 'שלושה עשרה', 'דקה אחד', 'כדור אחת', 'שלושה ועוד ארבע שווה כמה?', 'שלוש ועוד ארבעה שווה כמה?',
+        /* #6107 a noun outside the list of numbers.js, and arithmetic with tens, hundreds or כמה */ 'שלושה קפסאות', 'שלוש בקבוקים', 'שלוש וילונות', 'חמישה עשר מגבות', 'עשרים ושלושה כריות', 'פעם אחד', 'בפעם אחד', 'לילה אחת',
+        'שלושה ועוד עשרים שווה כמה?', 'עשרים ועוד שלושה שווה כמה?', 'עשרים ושלושה ועוד ארבע שווה כמה?', 'שלוש ועוד עשרים וארבעה שווה כמה?', 'מאה פחות שלושה שווה כמה?', 'שלושה ועוד כמה שווה שבע?', 'כמה ועוד שלושה שווה שבע?', 'שלוש ועוד כמה שווה שבעה?'],
+      good = ['שלוש דקות', 'שלושה כדורים', 'שתי מדבקות', 'שני ילדים', 'ושתי דקות', 'עשרים ושלושה ילדים', 'שלוש עשרה דקות', 'שלושה עשר ילדים', 'עוד עשרים ושניים כוכבים', 'מאה ושתיים פרוסות', 'לפני הרבה שנים אנשים גרו כאן', 'עשר כבשים לבנות', 'עשרים ילדים', 'שלוש, עשר', 'דקה אחת', 'כדור אחד', 'שלוש ועוד ארבע שווה כמה?', 'שלושה ילדים ועוד ארבעה', 'שבע מאות', 'שלושת אלפים',
+        /* #6107 the next word is not the counted noun */ 'פעם אחת ילד הלך לים', 'יום שני דקה', 'ביום שני ילדות רצות בגן', 'בשעה שלוש ילדים הולכים הביתה', 'בת שש ילדים אוהבים אותה', 'יום אחד עשר ילדות רצו', 'לכל אחד תמונה', 'נותנים שלוש לילדים', 'שתיים מהילדים', 'שניים רצים', 'רוצה אחד', 'בוחרת אחד', 'סופרים עד שלוש עוצרים',
+        'שלוש קפסאות', 'שלושה בקבוקים', 'פעם אחת', 'שלוש ועוד עשרים שווה כמה?', 'שלוש ועוד כמה שווה שבע?', 'שלוש מאות ועוד עשרים שווה כמה?', 'שלושה ועוד ארבעה ילדים', 'שלוש ועוד ארבע שווה שבעה ילדים', 'שלושת אלפים ועוד מאה שווה כמה?'];
     const miss = bad.filter(s => !NK.wrongNumber(s)), over = good.filter(NK.wrongNumber);
     ok('self-check #6051: a number word in the wrong form is found', !miss.length && !over.length, `not found: ${miss.join(' | ')}; found by mistake: ${over.join(' | ')}`); }
 
@@ -135,6 +157,12 @@ const menus = async (p, start) => { const blds = await p.evaluate(() => { window
   ok('the spelling rules of the page use every spell and cmd entry of voice-words.json', !badWords.length, badWords.join(', '));
   const VC = require('../cf/tools/voicecheck.js'), lint = t => VC.lint(t, {}).filter(f => f.rule === 'spell').map(f => f.word + '>' + f.fix).join();
   ok('#6051 voicecheck.js finds every misread spelling of the list, with its fix', lint('זאת מלה ארוכה') === 'מלה>מילה' && !lint('זאת מילה ארוכה') && Object.entries(WORDS.check).every(([k, v]) => lint('זה ' + k) === k + '>' + v));
+
+  // #6107 a math help line has nikud on its sign words, so the voice gets them as a pointed word and not as a guess
+  const signs = await p.evaluate(() => ['8 + 5 = ?', '13 − 6 = 7', '4 × 3 = 12', '12 : 3 = ?', '3 &lt; 5', '8 &gt; 5'].map(x => { const n = window.HELP._speech(x); return [n, window.__fullSpell(n)]; }));
+  const heard = ['שמונה ועוד חמש שווה כמה?', 'שלוש עשרה פחות שש שווה שבע', 'ארבע כפול שלוש שווה שתים עשרה', 'שתים עשרה חלקי שלוש שווה כמה?', 'שלוש קטן מחמש', 'שמונה גדול מחמש'];
+  const barePart = n => n.split(/[\s?]+/).some(w => /^[א-ת]+$/.test(w));
+  ok('#6107 the sign words of a math help line have nikud', signs.every(([n, t], i) => !barePart(n) && !NK.guessed(n, list) && t === heard[i]), JSON.stringify(signs));
 
   // the static lists, and what the game really asks the voice for (known sentences, not a copy of main)
   const data = PG.data({}), now = sentSet(await statics(p, data));
@@ -152,6 +180,8 @@ const menus = async (p, start) => { const blds = await p.evaluate(() => { window
   const [wRest, wLv, pl1, pl2, wMenu] = W4.map(x => x.walk), acts = { ...pl1.acts, ...pl2.acts }, sum = (x, y) => ({ total: x.total + y.total, broken: x.broken.concat(y.broken) });
   res.push(W.walkLine('every screen opens (walk ran)', sum(wRest, wLv)));
   res.push(W.walkLine('#6051 every building menu opens', wMenu));
+  ok('self-check #6107: a building menu that does not open fails the check', wMenu.shut.broken.length === wMenu.total, `${wMenu.shut.broken.length} of ${wMenu.total}`);
+  ok('self-check #6107: a tap in the ignore time of a new question is not counted as an answer, a later one is', wMenu.early === 'ignored' && wMenu.late === 'wrong', `${wMenu.early}, then ${wMenu.late}`);
   ok('#6051 the profile screen is walked to its last card', wMenu.asked === 2 && wMenu.card === 1, `${wMenu.asked} questions`);
   res.push(W.walkLine('#6051 every activity is played', sum(pl1, pl2)));
   const did = x => Object.values(acts).filter(a => a.includes(x)).length;
@@ -163,7 +193,9 @@ const menus = async (p, start) => { const blds = await p.evaluate(() => { window
   const clips = [own1, ...W4].flatMap(x => x.clips);
   const lost = [...sentSet(clips), ...now].filter(x => !have.has(x));
   ok('every collected sentence has a pair (walk and static lists)', clips.length > 100 && pairs.length > 1000 && !lost.length, `${clips.length} clips, ${pairs.length} pairs, without a pair: ${lost.slice(0, 5).join(' | ')}`);
-  const wrong = W4.flatMap(x => x.wrong).concat(await p.evaluate(L => L.filter(x => window.__nikGives(x.n, /^en-/.test(x.v || '')).trim() !== x.t.trim()).map(x => JSON.stringify([x.t, x.n])), own1.pairs));
+  const wrong = W4.flatMap(x => x.wrong).concat(await p.evaluate(L => window.__nikWrong(L), own1.pairs));
+  const planted = await p.evaluate(() => window.__nikWrong([{ t: 'שלום', n: 'שָׁלוֹם' }, { t: 'שלום', n: 'יֶלֶד' }]));
+  ok('self-check #6107: a pair that gives another text is found, a right one is not', planted.length === 1 && planted[0].includes('יֶלֶד'), planted.join());
   ok("each pair's nikud text gives exactly the sent text", !wrong.length, `${wrong.length}: ${wrong.slice(0, 5).join(' | ')}`);
   // #5765 every sentence with a digit or a Latin word (as the author wrote it) reached the voice in a spoken form
   const he = x => /^he-/.test(x.v || PG.GV), num = pairs.filter(x => /\d/.test(NK.unmark(x.n))).length, eng = pairs.filter(x => !he(x)).length;

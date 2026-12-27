@@ -20,9 +20,11 @@ SCENARIOS += ("private_report",)      # #5945
 SCENARIOS += ("create_timeout",)      # #5596
 SCENARIOS += ("lost_timer",)      # #5858
 SCENARIOS += ("two_prs",)
+SCENARIOS += ("poller_old_code",)      # #6209
 SCENARIOS += ("old_gh_checks",)
 SCENARIOS += ("owner_only_card",)      # #5680
 SCENARIOS += ("shared_pr_fix",)      # #5913
+SCENARIOS += ("own_pr_wait_mark",)      # #5314
 SCENARIOS += ("double_review",)      # #5578
 SCENARIOS += ("review_guard",)      # #5889
 SCENARIOS += ("answered_no",)      # #5685
@@ -36,6 +38,8 @@ SCENARIOS += ("codex_no_host",)      # #5997
 SCENARIOS += ("permission_cards",)      # #6034
 SCENARIOS += ("backup_dies",)      # #6017
 SCENARIOS += ("dead_launches",)      # #3574
+SCENARIOS += ("tester_held",)      # #6245
+SCENARIOS += ("review_verdict",)      # #6256
 
 if len(sys.argv) < 2:      # the watchdog and the runner keep state in module globals: one process per scenario
     sheet = (Path(__file__).resolve().parents[2] / "docs" / "agents" / "worker-sheet.md").read_text(encoding="utf-8")
@@ -311,6 +315,22 @@ def busy_ci_queue():
     state["status"] = "COMPLETED"; CLOCK[0] += 120
     assert not held() and not R._resume_file(n, "tests_hold").exists()
 
+def tester_held():
+    """#6245 (26 Dec, the live game stopped on Cloudflare's daily limit): no tester may play a Cloudflare preview. The reviewed PR waits, the other work runs,
+    and the PR is due again by itself once the tester gets a local preview."""
+    import calendar, tester as T
+    steady()
+    n, sha, site = 706, "a" * 40, ["https://pr-7.oren-game.pages.dev"]
+    T.preview_url, R.head_oid_live = lambda pr: site[0], lambda pr: sha
+    CLOCK[0] = max(CLOCK[0], calendar.timegm((2026, 12, 27, 0, 0, 0)))
+    info = {"pr": 7, "sha": sha, "verdict": "VERDICT: PASS", "mergeable": "MERGEABLE", "test": ""}
+    try: R.remote_tester(n, 7, "T2", lambda *a, **k: 1 / 0, None, None, time.time); raise AssertionError("a tester started")
+    except R.TesterHeld as e: R.tester_wait(n, "pack", e, None)
+    working("one held test does not stop the others")
+    assert R.held_tester(n, info)
+    site[0] = "http://localhost:8788"
+    assert not R.held_tester(n, info) and not R._held_file(n)
+
 def slow_starts():
     """#5527 (24 Dec): on a loaded PC each pick and start took minutes, the picks together passed the 10 min pass.lock limit, so no pass finished. A pass stops
     picking in time; the next ones fill the rest."""
@@ -423,6 +443,44 @@ def double_review():
     review_log.record(7010, "a" * 40, "opus", "high", "review", "pass", R.RUNS)
     got = [R.review_start(701, 7010, "a" * 40, who)[0] for who in starters]
     assert got == ["pass"] * 4, got
+
+def review_verdict():
+    """#6256 (26 Dec): three tasks blocked "reviewer posted no VERDICT": a full review report with no VERDICT line, a verdict that came after 63 minutes,
+    and a run that joined a claimed review but never saw its earlier verdict, or waited on a holder that said nothing."""
+    import remote, review_claim
+    comments, starts_ = [], []                     # (minute it appears, body)
+    def rest(run, *a, **k):
+        return 0, json.dumps({"comments": [{"createdAt": iso(T0 + m * 60), "body": b} for m, b in comments if T0 + m * 60 <= CLOCK[0]]})
+    remote.rest, remote.trust.only = rest, lambda cs: cs
+    def sleep(s): CLOCK[0] += s
+    def review(posts, join="", at=0):
+        """One cloud review: posts = per started session the [(minutes after its start, body)]. -> (verdict kind, sessions started, minutes it took)."""
+        CLOCK[0] = T0 + at * 60; starts_.clear(); todo = list(posts)
+        def start(*a, **k):
+            starts_.append(1)
+            comments.extend((int((CLOCK[0] - T0) // 60) + m, b) for m, b in (todo.pop(0) if todo else []))
+            return {"ok": True, "url": "u"}
+        rv, verdict, _ = R.cloud_review(701, 7010, "", start, lambda since: remote.review_status(7010, since=since, repo="o/r"), task="t", join=join, sleep=sleep, clock=lambda: CLOCK[0])
+        return R.parse_verdict(verdict)[0], len(starts_), (CLOCK[0] - T0) / 60 - at
+    report = "Review of the PR.\nFINDING: 4 [code] @a.py:1 small thing"
+    # #6143: the report has no VERDICT line: asked again after a few minutes, not after the whole wait
+    kind, n, took = review([[(10, report)], [(10, "VERDICT: PASS")]]); assert (kind, n) == ("pass", 2) and took <= 45, (kind, n, took)      # 10 + 10 grace + 10, and the TOKENS grace of each
+    comments.clear()
+    # ...and a verdict that follows the report in a second comment is taken, with no second session
+    kind, n, took = review([[(10, report), (14, "VERDICT: PASS")]]); assert (kind, n) == ("pass", 1), (kind, n, took)
+    comments.clear()
+    # #6182: the verdict of a slow reviewer (63 min) is still taken
+    kind, n, took = review([[(63, "VERDICT: PASS")]]); assert (kind, n) == ("pass", 1), (kind, n, took)
+    comments.clear()
+    # #6182: the holder of the claim posted its verdict before this run joined it
+    CLOCK[0] = T0; tk = review_claim.take(R.RUNS, 7010, "a" * 40, "diff --git a/f b/f\n+x\n", "gap", now=CLOCK[0])
+    join = review_claim.claimed_at(R.RUNS, 7010, tk[1]); assert join == iso(T0), join
+    comments.append((3, "VERDICT: PASS"))
+    kind, n, took = review([], join=join, at=5); assert (kind, n) == ("pass", 0), (kind, n, took)
+    comments.clear()
+    # #6107: the holder said nothing: this run starts its own review
+    kind, n, took = review([[(10, "VERDICT: PASS")]], join=join, at=5); assert (kind, n) == ("pass", 1), (kind, n, took)
+    assert review_claim.TTL_S > R.REVIEW_WAIT_S, "a claim outlives the wait for its review"
 
 def owner_order_night():
     """#5597 (23-24 Dec): the owner's server move did not finish overnight: move tasks kept waiting on each other's files and nothing alarmed. A waiting owner
@@ -785,6 +843,35 @@ def overloaded():
     hang.set()
 
 
+def poller_old_code():
+    """#6209 (26 Dec): a poller held on old code keeps taking picks. A merge changed review_claim.py, the old runner.py imported it for the first time after the pull:
+    AttributeError "module 'review_claim' has no attribute 'claim'", four tasks blocked. The real `runner.py --lanes` start on a copy of the code; the pull happens while it serves."""
+    import importlib, shutil
+    importlib.reload(subprocess)      # this scenario starts one real process: a fresh poller on the copy
+    here = Path(__file__).resolve().parent
+    root = Path(tempfile.mkdtemp(prefix="old-code-")); code = root / "tools" / "runner"
+    shutil.copytree(here.parent, root / "tools", ignore=shutil.ignore_patterns(".runs*", "__pycache__", "node_modules", "test_*"))
+    shutil.copytree(here.parents[1] / ".claude" / "hooks", root / ".claude" / "hooks"); shutil.copy(here.parents[1] / "projects.toml", root)
+    (code / "world_map.py").write_text("def broken(:\n", encoding="utf-8")      # a module that cannot load never stops the poller
+    (root / "poller.py").write_text("""import sys
+sys.path.insert(0, sys.argv.pop(1))
+import runner as R, lanes
+from pathlib import Path
+def serve(runs, process, done, **k):
+    f = Path(R.__file__).with_name("review_claim.py")
+    f.write_text(f.read_text(encoding="utf-8").replace("def take(", "def take_new("), encoding="utf-8")      # the pull: the new file has another name for it
+    R.pr_diff = lambda pr: ""
+    print("CLAIM", R.review_start(6177, 6192, "a" * 40, "run-6177"))
+    return 1
+lanes.serve = serve
+R.main()
+""", encoding="utf-8")
+    env = {**os.environ, "RUNNER_RUNS": str(root / "runs"), "PYTHONDONTWRITEBYTECODE": "1"}
+    p = subprocess.run([sys.executable, str(root / "poller.py"), str(code), "--lanes", "--term=lanes"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, env=env)
+    assert "CLAIM ('go', " in p.stdout, (p.stdout + p.stderr)[-1500:]
+    assert "poller: 1 module(s) not loaded at the start: world_map (SyntaxError)" in p.stdout, p.stdout[-1500:]
+
+
 def poller_names():
     """#5692 (24 Dec): three restart requests in 45 minutes of merges: every retired poller kept its window name until all five were taken and no pick started."""
     import types, sos
@@ -938,6 +1025,45 @@ def late_tester():
     pr["comments"].append(said("TEST: PASS", CLOCK[0]))
     for _ in range(8): step()      # the pass acts 30 min after the TEST: PASS
     assert merged and len(noted) == 1, (merged, noted)
+
+def own_pr_wait_mark():
+    """#5314 (26 Dec, canary #653, PR 6259): its run ended while the tests ran, so the task got the wait mark `blocked` + `auto-wait` for its own PR. Tests green, review PASS: the mark
+    never ended (the cached look answered for the live one) and the merge step took it for a hold, so nobody merged. Each of the two is enough to get the PR merged in the canary's 20 min."""
+    import merge
+    n, sha, live, merged = 702, "a" * 40, [False], []
+    task = {"number": n, "state": "OPEN", "labels": ["ready-for-agent", "pack", "canary"], "body": "## Acceptance\n- [ ] x"}
+    checks = lambda status, end: [{"name": "tools", "workflowName": "tests", "status": status, "conclusion": end}]
+    pr = {"number": 9, "state": "OPEN", "headRefName": f"lane/{n}", "headRefOid": sha, "isDraft": False, "mergeable": "MERGEABLE", "autoMergeRequest": None, "labels": [], "title": "canary",
+          "body": f"Fixes #{n}", "statusCheckRollup": checks("IN_PROGRESS", ""), "commits": [{"committedDate": iso(T0 - 600)}], "files": [{"path": "tools/runner/.canary.md"}], "comments": [], "updatedAt": iso(T0)}
+    def gh(*a, **k):
+        if a[:2] == ("issue", "list"): return 0, json.dumps([{"number": n, "labels": [{"name": l} for l in task["labels"]]}])
+        if a[:2] == ("pr", "diff"): return 0, "diff --git a/tools/runner/.canary.md b/tools/runner/.canary.md\n+canary\n"
+        if a[:2] == ("issue", "edit"):
+            for flag, val in zip(a[3::2], a[4::2]):
+                if flag == "--add-label": task["labels"].append(val)
+                elif flag == "--remove-label": task["labels"].remove(val)
+                else: task["body"] = Path(val).read_text(encoding="utf-8")
+        return 0, ""
+    R.gh, R.head_oid_live = gh, lambda p: sha
+    R.pr_waits, R.held_refuse = REAL_WAITS
+    R.resume_lookup = lambda k: R.pr_resume_info(pr) if live[0] and k == n else None
+    R.pr_rest.view = lambda p, repo, fields, *a, **k: (0, json.dumps({f: pr[f] for f in fields}))
+    W._pl_read = lambda fields: (0, json.dumps([pr]))
+    W.importlib.reload = lambda m: m
+    merge.merge_pr = lambda k: (merged.append(CLOCK[0]), (0, f"PR #{k}: merged"))[1]
+    def go(mins):
+        for _ in range(mins):
+            CLOCK[0] += 60
+            W.auto_wait_pass({"open": [json.loads(json.dumps(task))], "prs": [{**pr, "comments_cut": True}]}, lambda k: task, lambda t: None)      # GitHub refused the comments of the cached list
+            W.mergegap_tick()
+    held = {"blocked", "auto-wait"}
+    R.tests_wait(n, "pack", R.TestsPending("pending", 9), None)
+    go(9); assert held <= set(task["labels"]) and "its open PR" in task["body"], task
+    pr["statusCheckRollup"] = checks("COMPLETED", "SUCCESS"); passed = CLOCK[0]
+    pr["comments"] = [{"body": "TEST: T0\nVERDICT: PASS", "createdAt": iso(passed), "author": {"login": "igalgerman"}}]
+    go(20); assert held <= set(task["labels"]) and merged and merged[0] - passed <= 20 * 60, f"marked for its own PR, reviewed and green, not merged in 20 min: {merged}"
+    live[0] = True      # the live look at the PR works again: the mark ends and the lane can take the task
+    go(7); assert not held & set(task["labels"]) and "ready-for-agent" in task["labels"] and "Waits for" not in task["body"], task
 
 def private_report():
     """#5945 (25 Dec, tasks 5924-5926): a picked task that needs a private report starts no cloud worker (it could not send the report); the trigger hands it to the executor, once."""

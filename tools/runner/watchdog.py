@@ -564,7 +564,10 @@ def note_all_refused(issues, now=None):
         if R.FileLock("pass").held_by_other(): return
         gv = _gov_file()
         held = gv.get("stop") or R.night_zero_held(gv, now) or R.pace_brake_held(gv, now) or R.budget_zero.held(gv, now)
-        import dot_snapshot; dot_snapshot.note_refused(R.RUNS, {} if held else __import__("reason").refused_all(R.PICK_WHY, R.PICK_REFUSED), R.ready_count(issues), R.PICK_WHY[0] if R.PICK_WHY else "", now)
+        import dot_snapshot, runner_fill
+        refusals = {} if held else __import__("reason").refused_all(R.PICK_WHY, R.PICK_REFUSED)
+        if refusals: runner_fill.save_pass_holds([], {}, refusals, now=now)
+        dot_snapshot.note_refused(R.RUNS, refusals, R.ready_count(issues), R.PICK_WHY[0] if R.PICK_WHY else "", now)
     except Exception as e: log(f"all-refused note failed: {e!r}")
 
 PASS_LOCK_GRACE_S = 60      # #5527: a run-pass window just started has not taken pass.lock yet
@@ -951,7 +954,9 @@ def handoff_tick(ts):
     def logboth(m): log(m); handoff._log(R.RUNS, m)
     def red(role, text):          # #1213: a control session stays over the limit / unreadable: alarm + a Hebrew owner push (hourly at most, handoff.py); the send result is logged, a failed send alarms loudly
         handoff.over_alarm(role, text, lambda t: _send_to("orchestrator" if role == "inspector" else "inspector", t), logboth)      # #3350: agents only, never the owner
-    handoff.tick(dict(alarm=red, adopt=lambda role, sid, cwd: recover.record_session(R.RUNS, role, sid, cwd), roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
+    import codex_role, role_switch
+    role_switch.refresh(R.CFG)
+    handoff.tick(dict(moved=lambda role: codex_role.moved(role, R.CFG, R.RUNS), alarm=red, adopt=lambda role, sid, cwd: recover.record_session(R.RUNS, role, sid, cwd), roles=list(recover.CONTROL), live=live, cfg=R.CFG, now=time.time(), sessions=sessions, root=UE.projects_root(),
         cwd=lambda role: recover.control_argv(role, mc, "", model_dir=None)[0], known=UE.known_prompts(), classify=UE.classify,
         get=lambda a: R.hc_json("get", a, "--json") or {}, read=screen_of, busy=busy, frozen=freeze.is_frozen(R.RUNS),
         locked=R.FileLock("recover").held_by_other(), refresh=lambda role, force=False, **kw: recover.refresh_role(R, role, force=force, nowait=True, **kw), pending=lambda: recover.pending_roles(R.RUNS / "handoff.json", time.time()), tell=tell_role, orch_alarm=lambda role, t: alarm("HANDOFF", role, t), tg=_tg,
@@ -1034,20 +1039,24 @@ def topic_push(tid, status, tone="plain", owner=False):
         import board_topics; board_topics.push(R.RUNS, tid, status, tone, owner=owner)
     except Exception: pass
 
-def console_msgs_tick():
+def console_msgs_tick(c=None, msgs=None):
     """#887: console messages the owner confirmed -> inbox / inspector (shadow unless console_msgs = true), issue numbers back, projects list."""
     import console; importlib.reload(console)   # no BO.due wait: a failed send is retried next tick (backoff only gives the one alert)
-    (BO.failed if console.tick(alarm=alarm) else BO.ok)("console_msgs", alert=tell)
+    (BO.failed if console.tick(alarm=alarm, c=c, msgs=msgs) else BO.ok)("console_msgs", alert=tell)
 
 def topics_tick():
     """#949: the console topics table + the from-X-to-Y view, rebuilt from the gh cache by a plain script (no model); one REST search only after a new merge."""
     import topics; importlib.reload(topics)
     (BO.failed if topics.tick() else BO.ok)("topics", alert=tell)
 
+def console_messages_read(c, msgs):
+    """Deliver the messages from the command poll independently of the console views."""
+    bg_step("console_msgs_tick", console_msgs_tick, c, msgs)
+
 def console_now_tick():
     """#880: the 'עכשיו' / 'משימות' json pushed to the console, and the owner's 'שליטה' commands pulled (a plain script, no model)."""
     import console_now; importlib.reload(console_now)
-    (BO.failed if console_now.tick() else BO.ok)("console_now", alert=tell)
+    (BO.failed if console_now.tick(on_messages=console_messages_read) else BO.ok)("console_now", alert=tell)
 
 def console_views_tick():
     """#2803: console_now_tick then journal_view_tick (it reads that tick's saved model), together in ONE background step.
@@ -1061,8 +1070,7 @@ def console_close_tick():
     except Exception as e: log(f"console close_answered: {type(e).__name__}: {e}")
 
 def console_views_kick():
-    """#4980: the fast pass (every 20 s) starts console_views_tick when it is not running (the main loop's bg_step uses the same guard: never two at once), so the
-    console's now/tasks json follows board.json within a minute (console_now: MIN_GAP_S) and a tap on the console is pulled within ~20 s, not once per main loop (2-4 min)."""
+    """#4980: the 20 s fast pass keeps answered cards and views current. console_now pulls commands and messages about once a minute."""
     fast_bg("console_views_tick", console_views_tick)
 
 def console_state_tick():
@@ -1110,7 +1118,7 @@ def backup_tick():
     """#5321: starts the daily encrypted backup to Google Drive (its own process, #6017), its ONE owner to-do item while not connected, and the alarm when none was checked for 26 h."""
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "backup"))
     try:
-        import drive; importlib.reload(drive)
+        import backup, drive; importlib.reload(backup); importlib.reload(drive)      # drive takes names from backup, so backup first (#5260)
         drive.tick(state=R.RUNS / drive.STATE, alarm=lambda rule, subject, text: alarm(rule, subject, text, every=0), log=log)
     except Exception as e: log(f"backup_tick: {type(e).__name__}: {e}")
 
@@ -1173,6 +1181,7 @@ def nightly_tick():
     import tool_update; tool_update.tick(time.time(), tool_update.Sys(), alarm, log)   # #4144: daily Claude Code + Codex update
     import starts_per_pr; starts_per_pr.tick(log)   # #1825: once a day, usage line + starts per merged PR on the daily retro issue
     import usage_review; usage_review.tick(tell, log, alarm)   # #1483: weekly usage review (one Opus agent), first run 3 Dec
+    import site_grades; site_grades.run_if_due(tell, alarm, log)   # #6188: weekly model grades of the site (off until its author's OK)
     import reviewer_eval; reviewer_eval.tick(alarm, log)   # #5905: the reviewer eval set, only after its prompt, model or effort changed
 
 def parked_tick():
@@ -2151,10 +2160,10 @@ def tick():
         step("alarm_digest_flush", alarm_digest_flush)   # #1334
         bg_run("owner_q", owner_q_steps, ts)   # #4587: answers + qwin off the main loop (30 of 31 slow passes waited for them)
         step("console_tick", console_tick)
-        step("console_msgs_tick", console_msgs_tick)  # #887
         bg_step("topics_tick", topics_tick)  # #949, #4587: off the main loop (20-83 s)
         step("console_state_tick", console_state_tick)  # #888
-        bg_step("console_views_tick", console_views_tick)  # #880 + #2760 off the main loop (console_now took 34-49 s)
+        if not _fast["thread"] or not _fast["thread"].is_alive():
+            bg_step("console_views_tick", console_views_tick)  # #880 + #2760 also run in --once mode
         step("journal_merges_tick", journal_merges_tick)  # #2895
         step("resume_tick", resume_tick)
         step("fixlock_sweep", lambda: __import__("fixlock").sweep())   # #3137: a lock whose cloud session never started is dropped

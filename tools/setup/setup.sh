@@ -3,7 +3,8 @@
 #   bash tools/setup/setup.sh [--install] [--check]
 #   --install  also installs the missing programs that apt (root, or sudo without a password) / npm (into ~/.local, no root) can give
 #   --check    dry run: changes nothing
-# Each step prints OK / FIXED / MISSING <what to do> (SKIP = a provider that cannot run yet); exit 1 when something is MISSING, 2 on an unknown flag.
+# Each step prints OK / FIXED / MISSING <what to do> (SKIP = a provider that cannot run yet); exit 1 when something is MISSING or a step
+# is left that only the owner can do (listed at the end), 2 on an unknown flag.
 # Never prints, copies or creates a secret or a login. Starts no factory process and switches on no service (#5489: the autostart files
 # are written only; the first move here, or tools/recover.sh --install, switches them on).
 # Test: tools/test_setup_linux.py
@@ -37,7 +38,13 @@ would()   { missing "$1 (rerun without --check)"; }
 
 SUDO=""; [ "$(id -u)" = 0 ] || SUDO="sudo -n"
 may_install() { [ "$INSTALL" = 1 ] && [ "$CHECK" = 0 ]; }
-apt_install() { $SUDO apt-get install -y "$1" >/dev/null 2>&1; hash -r; }
+APT_LISTS=0
+apt_install() {   # #5260: a fresh machine has no package lists: read them once, before the first install; an install that fails says why
+  local out
+  [ "$APT_LISTS" = 1 ] || { $SUDO apt-get update >/dev/null 2>&1; APT_LISTS=1; }
+  out=$($SUDO apt-get install -y "$1" 2>&1) || echo "        apt-get install $1: ${out##*$'\n'}"
+  hash -r
+}
 
 # program <name> <probe command> <apt package or ""> <hint>
 program() {
@@ -80,11 +87,19 @@ else
   if have claude; then done_ "claude (npm)"; else missing "claude: npm install -g --prefix ~/.local @anthropic-ai/claude-code"; fi
 fi
 program "herdr core (hc)" hc_ok "" "install herdr core: https://herdr.dev"
-# #5511: provider rows of config.toml that no code can start yet, on Linux or Windows: named only, never a reason to fail
-for p in agy opencode; do
-  if have $p; then state="program $p found"; else state="program $p not found"; fi
-  echo "SKIP    provider $p: the factory has no launcher for it yet, so there is no login to check ($state)"
-done
+# #6183 Antigravity CLI: its version and `agy login --status`, asked as its own user (agy_launch.py). Not set up = named only
+if [ -s "${AGY_SETTINGS:-${PRIV}agy.json}" ]; then
+  said=$(python3 -B "$(dirname "${BASH_SOURCE[0]}")/../runner/agy_launch.py" check 2>/dev/null); rc=$?
+  case $rc in
+    0) ok "provider agy: $said" ;;
+    3) echo "SKIP    provider agy: an agy run is going, not checked now" ;;
+    *) missing "provider agy: ${said:-no answer from agy_launch.py}. Repair (root): tools/owner_scripts/6183_agy_server.py" ;;
+  esac
+else echo "SKIP    provider agy: not set up on this machine (root: tools/owner_scripts/6183_agy_server.py)"
+fi
+# #5511: a provider row of config.toml that no code can start yet, on Linux or Windows: named only, never a reason to fail
+if have opencode; then state="program opencode found"; else state="program opencode not found"; fi
+echo "SKIP    provider opencode: the factory has no launcher for it yet, so there is no login to check ($state)"
 
 # 1b #5688: the factory's processes set Israel time themselves; every other tool on this machine reads the machine's own zone
 if have python3; then
@@ -245,14 +260,17 @@ want "Slack bridge" slack/dot_id slack/dot_id.txt
 want "Slack bridge" slack/dot_channel slack/dot_channel.txt
 want "Slack bridge" slack/dot_from_channel slack/dot_from_channel.txt
 want "Slack bridge" slack/owner_channel slack/owner_channel.txt
+want "Slack bridge" slack/roy_id slack/roy_id.txt
+want "Slack bridge" slack/bot_id slack/bot_id.txt
+want "Codex, if wanted here (docs/agents/codex.md, \"On Linux\")" codex.json
 want "backup" backup.toml
 want "backup (made by backup.py new-key)" backup.pub
 want "daily backup upload (drive.py connect)" drive_token.json
 want "reviews on API credit" anthropic_key
 want "Cloudflare database meter" cf_read.token
 want "push key restore (vapid_secrets.py)" vapid_backup.json
-want "private projects, if any" projects.local.toml
-want "names of the private projects, if any" private_projects.txt
+want "private projects, if any (or comes with the move)" projects.local.toml
+want "names of the private projects, if any (or comes with the move)" private_projects.txt
 grep -q '^[[:space:]]*\(export \)\{0,1\}CLOUDFLARE_API_TOKEN=["'"'"']\{0,1\}[^"'"'"' ]' "$MAIN/.env" 2>/dev/null || OPTIONAL+=("CLOUDFLARE_API_TOKEN in $MAIN/.env: deploy and Cloudflare owner scripts")
 
 # 8 what only the owner can do: is the file there, nothing is read. gh / claude are not run: they write into the home folder.

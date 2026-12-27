@@ -21,7 +21,7 @@ function fakeD1() {
 const WR = /^\s*(INSERT|UPDATE|DELETE|REPLACE)/i;
 const JPG = 'data:image/jpeg;base64,' + Buffer.alloc(900, 7).toString('base64');
 (async () => {
-  const m = await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href);
+  const m = L.site(await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href));
   const kv = new Map(); const KV = { get: async k => kv.get(k) || null, put: async (k, v) => { kv.set(k, v); }, delete: async k => { kv.delete(k); }, list: async o => ({ keys: [...kv.keys()].filter(k => k.startsWith(o.prefix)).map(name => ({ name })) }) };
   const D1 = fakeD1(); const env = { DIAG_KEY: 'sekret', SAVES: KV, DB: D1 };
   const f = (u, o) => m.default.fetch(new Request('https://oren.test' + u, o), env);
