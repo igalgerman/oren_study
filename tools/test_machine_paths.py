@@ -1,6 +1,6 @@
 """#5315: no machine path in the code. Where things are on a machine (checkouts, work folders, python, bash, the terminal tool) comes from
 tools/runner/config.toml, with this machine's own values in the untracked config.local.toml over it (tools/runner/localcfg.py).
-Fails on any tracked text file under tools/ that holds a drive-letter path (C:/x, C:\\x, /c/x, /mnt/c) or a user-folder path (Users/x, /home/x),
+Fails on any tracked text file under tools/ that holds a drive-letter path (C:/x, C:\\x, /c/x, /mnt/c), a user-folder path (Users/x, /home/x) or a server work folder (/srv/x, /opt/x),
 comments included, outside ALLOWED. Test files are not scanned: they hold paths as examples.
 Fix: read the value with localcfg.load() (or runner.CFG); a new kind of path = a new key in config.toml.
 #5339: the instruction files sessions read (INSTRUCTIONS) are scanned too: they name the settings key or a path relative to the checkout.
@@ -21,7 +21,7 @@ ALLOWED = {
 }
 # a drive letter + : + a slash or backslash(es) + a name; not a URL (https://x), not a string escape (`x:\n`, `D:\b`)
 PATH = re.compile(r"""(?<![A-Za-z0-9])[A-Za-z]:(?:/|\\{1,2}(?![nrtdswbDSWB0](?![A-Za-z0-9])))[A-Za-z0-9_%{]
-                    | (?<![\w.~}/])/[a-z]/(?:work|Users|Program|Windows)\b | /mnt/[a-z]/ | (?<![\w}])[/\\]{1,2}(?:Users|home)[/\\]{1,2}[A-Za-z0-9_] | ["'][A-Z]:[/\\]{1,2}["']""", re.X)
+                    | (?<![\w.~}/])/[a-z]/(?:work|Users|Program|Windows)\b | /mnt/[a-z]/ | (?<![\w.~}/])/(?:srv|opt)/[A-Za-z0-9_] | (?<![\w}])[/\\]{1,2}(?:Users|home)[/\\]{1,2}[A-Za-z0-9_] | ["'][A-Z]:[/\\]{1,2}["']""", re.X)
 
 # #5339: instruction files (repo paths; a trailing / = the whole folder). HOWTO.md is the owner's own guide for his PC: not scanned.
 INSTRUCTIONS = ("FLOW.md", "docs/agents/worker-sheet.md", "docs/agents/orchestrator-reference.md", ".claude/commands/", ".claude/skills/owner-task/SKILL.md")
@@ -49,9 +49,9 @@ def scan(root, files, prefix="tools/"):
     return bad, used
 
 # the rule catches the shapes the code had, and leaves look-alikes alone
-for s in ('X = "C:/work/a"', r"X = r'C:\Users\me\x.exe'", r'"C:\\Users\\me"', "PATH=/c/work/bin:$PATH", '"D:/data"', "/mnt/c/work", "/home/me/a", "/Users/me/a", 'f"C:/{x}"', r"C:\new\x", 'p.replace("/c/", "C:/", 1)'):
+for s in ('X = "C:/work/a"', r"X = r'C:\Users\me\x.exe'", r'"C:\\Users\\me"', "PATH=/c/work/bin:$PATH", '"D:/data"', "/mnt/c/work", "/home/me/a", "/Users/me/a", 'X = "/srv/work"', "cd /opt/tool/bin", 'f"C:/{x}"', r"C:\new\x", 'p.replace("/c/", "C:/", 1)'):
     assert hits(s), f"not caught: {s}"
-for s in ("https://github.com/x", r'"Steps:\n"', r"re.compile(r'x:\d')", "~/.oren/x", "$HOME/x", "the C:/... form", r"b:\n", "a/c/work.py", "ui://console/x"):
+for s in ("https://github.com/x", r'"Steps:\n"', r"re.compile(r'x:\d')", "~/.oren/x", "$HOME/x", "the C:/... form", r"b:\n", "a/c/work.py", "ui://console/x", "https://x.io/srv/a", "a/opt/b.py", "/server/x", "/options/y"):
     assert not hits(s), f"false alarm: {s}"
 t = Path(tempfile.mkdtemp(prefix="mp-")); (t / "runner").mkdir(); (t / "owner_scripts").mkdir()
 for f in ("runner/new.py", "runner/test_new.py", "owner_scripts/9.py"): (t / f).write_text('import os\nP = "C:/work/x"\n', encoding="utf-8")

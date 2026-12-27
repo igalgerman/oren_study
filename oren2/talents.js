@@ -691,7 +691,7 @@ function rhythm(back){const rounds=shuffle(PATS.slice()).slice(0,4);let r=0,tota
   const run=()=>{const p=rounds[r];T.evq('mus-rhythm','r'+r+':'+p.join(''),patOnsets(p).length);T.hudT('קֶצֶב',T.progressBar(r,rounds.length));O.sayNow='לְחַץ הַתְחֵל, וְהַקֵּשׁ עַל הַתֹּף בַּקֶּצֶב.';s.innerHTML='';const bar=h('div','rbar',p.map((b,i)=>`<span class="rb2" data-i="${i}">${beatSVG(b)}</span>`).join(''));
     const msg=h('div','lcap','לְחַץ הַתְחֵל, וְהַקֵּשׁ עַל הַתֹּף בַּקֶּצֶב.');const drum=h('button','drum','🥁');const go=h('button','bigbtn',ICON.play+'<span>הַתְחֵל</span>');s.append(bar,msg,drum,go);
     let taps=[],t0=0,running=false;const beat=60/80;const tap=()=>{if(!running)return;taps.push(performance.now());drum.classList.remove('hit');void drum.offsetWidth;drum.classList.add('hit');if(O.audio()&&(O.save.snd|0)>=1)O.noise(O.A.ctx.currentTime,.12,{ft:'lowpass',f:600,vol:.5});};
-    drum.onclick=tap;T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();tap();}});
+    drum.onclick=tap;T.setKey(e=>{if(e.code==='Space'||e.key===' '){e.preventDefault();if(!e.repeat)tap();}});/* #6205 a held Space is one tap */
     go.onclick=()=>{go.disabled=true;running=true;taps=[];const now=performance.now();for(let k=0;k<4;k++){T.stay(bar,()=>{sfx.key();msg.textContent=['1','2','3','4'][k];},D(k*beat*1000));}
       t0=now+4*beat*1000*(window.__fast?1/15:1);
       p.forEach((b,i)=>setTimeout(()=>{const el=bar.querySelector(`[data-i="${i}"]`);if(el){el.classList.add('now');setTimeout(()=>el.classList.remove('now'),D(beat*900));}},D((4+i)*beat*1000)));
@@ -753,12 +753,14 @@ const BODY=[['רֹאשׁ',[50,34]],['שֵׂעָר',[50,19]],['עֵינַיִם',
 TAL.addChoices([...BODY.map(b=>b[0]),'תָּצוּף','תִּשְׁקַע','יָצוּף','יִשְׁקַע','כֵּן','לֹא']);   /* #1412 science answers (float, magnet, body) */
 /* plant simulator */
 const Q_PLANT=[['מָה צָרִיךְ צֶמַח כְּדֵי לִגְדֹּל?','מַיִם וְאוֹר',['רַק חֹשֶׁךְ','מוּזִיקָה']],['מָה קוֹרֶה לְצֶמַח בְּלִי מַיִם?','הוּא נוֹבֵל',['הוּא גָּדֵל מַהֵר','הוּא עָף']],['מֵאַיִן הַצֶּמַח מְקַבֵּל אוֹר?','מֵהַשֶּׁמֶשׁ',['מֵהָאֲדָמָה','מֵהַגֶּשֶׁם']]];
-function plant(back){let day=1,stage=0,water=false,sun=true;O.setScreen('sTal','forest',back);T.hudT('מָה צָרִיךְ צֶמַח?');O.sayNow='הַשְׁקֵה אֶת הַצֶּמַח, וּלְחַץ הַיּוֹם הַבָּא.';const s=$('#sTal');s.innerHTML='';
+const PLANT_SAY='הַשְׁקֵה אֶת הַצֶּמַח, וּלְחַץ הַיּוֹם הַבָּא.',PLANT_DRY='הַצֶּמַח צָמֵא! צָרִיךְ מַיִם.',PLANT_DARK='בְּלִי שֶׁמֶשׁ הַצֶּמַח לֹא גָּדֵל.';TAL.addSay([PLANT_DRY,PLANT_DARK]);   /* #6205 for pregen */
+function plant(back){let day=1,stage=0,water=false,sun=true,told=false;O.setScreen('sTal','forest',back);T.hudT('מָה צָרִיךְ צֶמַח?');O.sayNow=PLANT_SAY;const s=$('#sTal');s.innerHTML='';
   const view=h('div','plantv');const info=h('div','lcap');const row=h('div','btnrow');const wb=h('button','bigbtn blue sm','💧 <span>לְהַשְׁקוֹת</span>');const sb=h('button','bigbtn gold sm','☀️ <span>שֶׁמֶשׁ</span>');const nb2=h('button','bigbtn',ICON.play+'<span>הַיּוֹם הַבָּא</span>');row.append(wb,sb,nb2);s.append(view,info,row);
   const draw=()=>{const st=['🌰','🌱','🌿','🪴','🌷'][stage];view.innerHTML=`<div class="sky ${sun?'sunny':'dark'}">${sun?X.sun:X.cloud}</div><div class="pot"><span class="pl s${stage}">${st}</span><div class="soil ${water?'wet':''}"></div></div><div class="day">יוֹם ${day}</div>`;
-    info.innerHTML=stage>=4?'הַצֶּמַח פָּרַח! 🌷':water?'הָאֲדָמָה רְטֻבָּה':'הָאֲדָמָה יְבֵשָׁה';sb.classList.toggle('plain',!sun);};
+    info.innerHTML=stage>=4?'הַצֶּמַח פָּרַח! 🌷':water?'הָאֲדָמָה רְטֻבָּה':'הָאֲדָמָה יְבֵשָׁה';sb.classList.toggle('plain',!sun);
+    if(told){told=false;O.quiet(()=>{O.sayNow=PLANT_SAY;});}};/* #6205 the reason left the screen: the voice button has the instruction again, nothing is said by itself */
   wb.onclick=()=>{water=true;sfx.pop(2);draw();};sb.onclick=()=>{sun=!sun;sfx.pop(3);draw();};
-  nb2.onclick=()=>{day++;let why='';if(water&&sun){stage=Math.min(4,stage+1);sfx.ok(stage);}else{sfx.no();why=!water?'הַצֶּמַח צָמֵא! צָרִיךְ מַיִם.':'בְּלִי שֶׁמֶשׁ הַצֶּמַח לֹא גָּדֵל.';}water=false;draw();if(why)info.innerHTML=why;/* #6117 after draw(), which writes the soil line */
+  nb2.onclick=()=>{day++;let why='';if(water&&sun){stage=Math.min(4,stage+1);sfx.ok(stage);}else{sfx.no();why=!water?PLANT_DRY:PLANT_DARK;}water=false;draw();if(why){info.innerHTML=why;O.sayNow=why;told=true;}/* #6117 after draw(), which writes the soil line; #6205 a new sayNow is said once by itself */
     if(stage>=4){nb2.disabled=true;T.stay(view,()=>{const Q=Q_PLANT;
       quiz({id:'sci-plant',title:'מָה צָרִיךְ צֶמַח?',bg:'forest',back,n:3,gen:i=>{const [q,a,ds]=Q[i];const opts=shuffle([a,...ds]);return {pr:`<div class="sent">${q}</div>`,opts,ans:opts.indexOf(a),cls:'tx',key:q};}});},D(1400));}};
   draw();window.__plant={water:()=>wb.click(),next:()=>nb2.click(),get stage(){return stage;}};}
@@ -1190,7 +1192,7 @@ function trace(i0,back,queue){let qi=0,err=0,gems=0;const mback=()=>menu(back);O
     const ink=new Uint8Array(1e4);let inkN=0;
     const bg=()=>{c.clearRect(0,0,R,R);c.fillStyle='#fffaf0';c.fillRect(0,0,R,R);c.strokeStyle='#e3d6b8';c.lineWidth=2;c.setLineDash([8,8]);c.beginPath();c.moveTo(0,R*.25);c.lineTo(R,R*.25);c.moveTo(0,R*.82);c.lineTo(R,R*.82);c.stroke();c.setLineDash([]);
       c.font=FONT;c.textAlign='center';c.textBaseline='middle';c.fillStyle='rgba(120,130,140,.28)';c.fillText(l,150,160);};
-    bg();let down=false,last=null;
+    bg();let down=false,last=null,pid=null/* #6130 the first finger */,passed=false,failed=false/* #6130 'done' already judged */,was=false;
     const pt=e=>{const r=cv.getBoundingClientRect();return [(e.clientX-r.left)/r.width*R,(e.clientY-r.top)/r.height*R];};
     const mark=(x,y)=>{const gx=Math.round(x/3),gy=Math.round(y/3);for(let dy=-4;dy<=4;dy++)for(let dx=-4;dx<=4;dx++){if(dx*dx+dy*dy>16)continue;const xx=gx+dx,yy=gy+dy;if(xx>=0&&yy>=0&&xx<100&&yy<100){const k=yy*100+xx;if(!ink[k]){ink[k]=1;inkN++;}}}};
     const strokes=[];let cur=null;
@@ -1200,18 +1202,18 @@ function trace(i0,back,queue){let qi=0,err=0,gems=0;const mback=()=>menu(back);O
     const redraw=()=>{ink.fill(0);inkN=0;bg();for(const st of strokes)for(let k=0;k<st.length;k++)seg(st[Math.max(0,k-1)],st[k]);};
     const dropStray=()=>{let n=0;for(let k=strokes.length-1;k>=0;k--)if(strayStroke(strokes[k])){strokes.splice(k,1);n++;}if(n)redraw();return n;};
     const say=t=>{fb.innerHTML=t;O.say&&O.say(T.plainHe(t));};
-    const pdown=p0=>{down=true;last=p0;cur=[p0];strokes.push(cur);seg(last,last);};
+    const pdown=p0=>{was=failed;failed=false;down=true;last=p0;cur=[p0];strokes.push(cur);seg(last,last);};
     const pmove=p=>{if(!down)return;cur.push(p);seg(last,p);last=p;};
-    const pup=()=>{if(!down)return;down=false;if(cur&&strayStroke(cur)){const i=strokes.indexOf(cur);if(i>=0)strokes.splice(i,1);redraw();sfx.pop(1);say('הַקַּו יָצָא מִן הָאוֹת. נְנַסֶּה שׁוּב אֶת הַקַּו הַזֶּה.');}cur=null;};
-    cv.onpointerdown=e=>{e.preventDefault();try{cv.setPointerCapture(e.pointerId);}catch(_){}pdown(pt(e));};
-    cv.onpointermove=e=>pmove(pt(e));cv.onpointerup=cv.onpointercancel=pup;
+    const pup=()=>{if(!down)return;down=false;if(cur&&strayStroke(cur)){const i=strokes.indexOf(cur);if(i>=0)strokes.splice(i,1);failed=was;redraw();sfx.pop(1);say('הַקַּו יָצָא מִן הָאוֹת. נְנַסֶּה שׁוּב אֶת הַקַּו הַזֶּה.');}cur=null;};
+    cv.onpointerdown=e=>{e.preventDefault();if(pid!==null)return;pid=e.pointerId;try{cv.setPointerCapture(e.pointerId);}catch(_){}pdown(pt(e));};
+    cv.onpointermove=e=>{if(e.pointerId===pid)pmove(pt(e));};cv.onpointerup=cv.onpointercancel=cv.onlostpointercapture=e=>{if(e.pointerId!==pid)return;pid=null;pup();};
     const score=()=>{let cov=0,out=0;for(let k=0;k<1e4;k++){if(guide[k]&&ink[k])cov++;if(ink[k]&&!near[k])out++;}return {cov:cov/gN,out:inkN?out/inkN:1};};
     /* which part of the letter is still empty: top, bottom, right or left half */
     const gap=()=>{const m={t:0,b:0,r:0,l:0};for(let k=0;k<1e4;k++)if(guide[k]&&!ink[k]){const x=k%100,y=(k/100)|0;if(y<50)m.t++;else m.b++;if(x<50)m.l++;else m.r++;}const q=Object.entries(m).sort((a,b)=>b[1]-a[1])[0][0];return {t:'הָעֶלְיוֹן',b:'הַתַּחְתּוֹן',r:'הַיְמָנִי',l:'הַשְּׂמָאלִי'}[q];};
-    clr.onclick=()=>{strokes.length=0;ink.fill(0);inkN=0;bg();sfx.pop(1);fb.textContent='';};
-    ok.onclick=()=>{/* #3132: a tap left over from the previous screen (menu letter / again button) lands on this button with nothing drawn: not a wrong */if(!inkN)return;let {cov,out}=score();if(out>.3&&dropStray())({cov,out}=score());if(cov>=.62&&out<=.3){T.eva('write-trace',1,0,tries);const st=tries===0&&cov>.75?3:tries<=1?2:1;const w=W();w[l]=Math.max(w[l]|0,st);T.S().wrT=Date.now();const g=tries?1:3;gems+=g;O.addGems(g,ok);sfx.ok(qi);
+    clr.onclick=()=>{failed=false;strokes.length=0;ink.fill(0);inkN=0;bg();sfx.pop(1);fb.textContent='';};
+    ok.onclick=()=>{/* #3132: a tap left over from the previous screen (menu letter / again button) lands on this button with nothing drawn: not a wrong */if(!inkN||passed||failed)return;let {cov,out}=score();if(out>.3&&dropStray())({cov,out}=score());if(cov>=.62&&out<=.3){passed=true;T.eva('write-trace',1,0,tries);const st=tries===0&&cov>.75?3:tries<=1?2:1;const w=W();w[l]=Math.max(w[l]|0,st);T.S().wrT=Date.now();const g=tries?1:3;gems+=g;O.addGems(g,ok);sfx.ok(qi);
         box.classList.add('done');O.say&&O.say(name);fb.innerHTML='מְצֻיָּן! ✨';const card=qi+1>=queue.length?T.settleCard('write-trace',err,queue.length*2,gems,mback,()=>trace(i0,back,queue)):null;T.stay(box,()=>{qi++;if(card)card();else run();},D(1100));}
-      else{T.eva('write-trace',0,0,tries);tries++;err++;sfx.no();if(out>.3){clr.click();say('כִּמְעַט בְּתוֹךְ הָאוֹת! נְנַסֶּה שׁוּב?');}else say('עוֹד קְצָת! עִבְרוּ גַּם עַל הַחֵלֶק '+gap()+' שֶׁל הָאוֹת.');}};
+      else{T.eva('write-trace',0,0,tries);tries++;err++;sfx.no();if(out>.3){clr.click();say('כִּמְעַט בְּתוֹךְ הָאוֹת! נְנַסֶּה שׁוּב?');}else say('עוֹד קְצָת! עִבְרוּ גַּם עַל הַחֵלֶק '+gap()+' שֶׁל הָאוֹת.');failed=out<=.3;/* an outside-the-line drawing was just erased: it changed */}};
     window.__wr={mask:()=>guide.slice(),guide:()=>{const o=[];for(let k=0;k<1e4;k+=37)if(guide[k])o.push([(k%100)*3,((k/100)|0)*3]);return o;},stroke:pts=>{pdown(pts[0]);pts.slice(1).forEach(pmove);pup();},strokes:()=>strokes.length,fb:()=>fb.textContent,inkN:()=>inkN,fill:()=>{for(let k=0;k<1e4;k++)if(guide[k]){ink[k]=1;}inkN=ink.reduce((a,v)=>a+v,0);},score,ok:()=>ok.click(),scribble:()=>{for(let k=0;k<1e4;k+=3)ink[k]=1;inkN=ink.reduce((a,v)=>a+v,0);}};};
   run();}
 building({id:'write',name:'בֵּית הַכְּתִיבָה',color:'#c27c4e',bg:'meadow',icon:()=>X.pen,blurb:'לוֹמְדִים לִכְתֹּב אֶת כָּל הָאוֹתִיּוֹת.',acts:[

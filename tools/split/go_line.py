@@ -3,7 +3,7 @@
   python3 tools/split/deploy_flip.py --check [--game DIR]   prints every precondition and ends with `GO` or `NO-GO: <list>`; changes nothing
 Preconditions (the existing functions of deploy_flip.py, #1372, plus three): mirror lag 0; `tests` green on main in both repos; the last preview
 comparison green for GAME's main; no deploy running; DEPLOY_ENABLED readable in both repos, and the repo role allows write, for the login the flip uses (#5128);
-no open P0 issue in INFRA; no FAIL among the `cutover_watch.py` items of the last 24 h
+no open cutover-blocking P0 issue in INFRA (#6270); no FAIL among the `cutover_watch.py` items of the last 24 h
 (the `merges` item is left out: GAME has no merges before the flip).
 The watchdog step tick() records since when GO / NO-GO holds (.runs/deploy_go.json; `three_repos.py line` shows it) and, when GO has held
 8 h with at least 3 mirrored merges (the owner's proof rule of 4 Dec), asks ONE owner question (Hebrew, one recommended slot) through owner_q.
@@ -20,6 +20,7 @@ STATE = "deploy_go.json"
 GO_HOLD_S, MIN_MERGES, DAY = 8 * 3600, 3, 24 * 3600
 WAIT_MAX_S = 3 * 3600      # #4984: passing states longer than this in a row are a real NO-GO (each has its own shorter alarm: mirror lag 30 min, deploy 35 min)
 WINDOW = "deploy-go"
+CUTOVER_P0_ISSUES = (5314, 6260, 6240)  # #6270: end-to-end canary and live site outage
 
 def state_path(runs=None): return Path(runs or G.runs_dir()) / STATE
 
@@ -37,12 +38,35 @@ def record(go, now, runs=None):
     return st
 
 def open_p0(infra, run):
-    """-> '' or why not (an open P0 issue, or the list is unreadable)."""
+    """-> '' or the open cutover-blocking P0 issues and any read failures."""
     import deploy_flip as F
-    d = F._api(run, f"repos/{infra}/issues?labels=P0&state=open&per_page=100")
-    if d is None: return f"the open P0 issues of {infra} could not be read"
-    n = [str(i.get("number")) for i in d if isinstance(i, dict) and "pull_request" not in i]
-    return ("open P0 issue " + ", ".join("#" + x for x in n)) if n else ""
+    blockers = []
+    read_failures = []
+    for number in CUTOVER_P0_ISSUES:
+        issue = F._api(run, f"repos/{infra}/issues/{number}")
+        if not isinstance(issue, dict) or issue.get("state") not in ("open", "closed") or not isinstance(issue.get("labels"), list):
+            read_failures.append(f"cutover P0 issue #{number} in {infra} could not be read")
+            continue
+        if issue["state"] == "open" and any(label.get("name") == "P0" for label in issue["labels"]):
+            blockers.append(f"#{number}")
+    page = 1
+    while True:
+        issues = F._api(run, f"repos/{infra}/issues?state=open&labels=P0,creator%3Acanary&per_page=100&page={page}")
+        if not isinstance(issues, list) or any(
+            not isinstance(issue, dict) or type(issue.get("number")) is not int for issue in issues
+        ):
+            read_failures.append(f"open canary P0 issues in {infra} could not be read")
+            break
+        for issue in issues:
+            number = f"#{issue['number']}"
+            if "pull_request" not in issue and number not in blockers:
+                blockers.append(number)
+        if len(issues) < 100:
+            break
+        page += 1
+    reasons = ["open P0 issue " + ", ".join(blockers)] if blockers else []
+    return "; ".join(reasons + read_failures)
+
 
 def watch_fails(watch, now):
     """-> '' or why: a FAIL among the cutover_watch items of the last 24 h, except `merges`. `watch(start, now, final)` -> {item: (status, detail)}."""
@@ -60,7 +84,7 @@ def check(infra, game, lag0, run, watch, now=None):
             ("last preview comparison green", F.preview_green(game, run)),
             ("no deploy running", F.deploy_running(infra, run) or F.deploy_running(game, run)),
             ("deploy switch readable, and the role allows write, in both repos", "; ".join(w for w in (F.switch_access(infra, run), F.switch_access(game, run)) if w)),
-            ("no open P0 issue", open_p0(infra, run)),
+            ("no open cutover-blocking P0 issue", open_p0(infra, run)),
             ("cutover watch, last 24 h", watch_fails(watch, now))]
     bad = [w for _, w in rows if w]
     lines = [f"{'ok  ' if not w else 'FAIL'} {n}" + (f": {w}" if w else "") for n, w in rows]

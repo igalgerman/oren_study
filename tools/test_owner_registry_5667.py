@@ -1,7 +1,7 @@
 """#5667: after the server move the owner is not offered scripts that are done, moot or PC-only. Checks the REAL registry, then runs
 owner_run --check / --ready --check as a server on a copy of these seven entries (fake script files, fake runner: no owner script is run).
 Run: python3 tools/test_owner_registry_5667.py"""
-import contextlib, io, json, sys, tempfile
+import contextlib, io, json, shutil, sys, tempfile
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent)); import owner_run as R
 
@@ -25,4 +25,5 @@ for name, call in (("main", R.main), ("ready", R.ready)):
     with contextlib.redirect_stdout(io.StringIO()) as out:
         rc = call(check=True, root=root, scripts_dir=sd, home=home, backup_root=t / "bak", ask=lambda q: "n", run=fake, cfg={"this_machine": "server", "owner_python": "python3"})
     assert rc == 0 and ran == [], (name, rc, ran, out.getvalue())
+shutil.rmtree(t)      # (#5260)
 print("ok #5667 done scripts retired, PC-only scripts never offered on the server")

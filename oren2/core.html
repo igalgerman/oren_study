@@ -765,12 +765,15 @@ function clockSetSVG(T){const a=HANDS.ang(T);return `<svg class="clock set" view
   `<line class="hh" x1="100" y1="100" x2="100" y2="56" stroke="#23303b" stroke-width="11" stroke-linecap="round" transform="rotate(${a.h} 100 100)"/>`+
   `<line class="mh" x1="100" y1="100" x2="100" y2="26" stroke="#3a8fc4" stroke-width="6" stroke-linecap="round" transform="rotate(${a.m} 100 100)"/><circle cx="100" cy="100" r="7" fill="#e4572e"/></svg>`;}
 function clockSetT(s,T){s.dataset.t=T;const a=HANDS.ang(T);s.querySelector('.hh').setAttribute('transform',`rotate(${a.h} 100 100)`);s.querySelector('.mh').setAttribute('transform',`rotate(${a.m} 100 100)`);}
-addEventListener('pointerdown',e=>{const s=e.target&&e.target.closest&&e.target.closest('svg.clock.set');if(!s||s.dataset.lock)return;e.preventDefault();
+let clockDrag=null;/* #6130 the one finger turning a clock */
+addEventListener('pointerdown',e=>{if(clockDrag&&(e.pointerId===clockDrag.id||!clockDrag.s.isConnected))clockDrag.end();/* its lift never came */
+  const s=e.target&&e.target.closest&&e.target.closest('svg.clock.set');if(!s||s.dataset.lock)return;e.preventDefault();if(clockDrag)return;const id=e.pointerId;
   const pos=ev=>{const r=s.getBoundingClientRect();const x=(ev.clientX-r.left)/r.width*200-100,y=(ev.clientY-r.top)/r.height*200-100;return {x,y,deg:(Math.atan2(x,-y)*180/Math.PI+360)%360};};
   const p0=pos(e),a=HANDS.ang(+s.dataset.t),tip=(d,r)=>Math.hypot(p0.x-r*Math.sin(d*Math.PI/180),p0.y+r*Math.cos(d*Math.PI/180));
   const hand=tip(a.h,44)<tip(a.m,74)?'h':'m';
-  const move=ev=>{if(s.dataset.lock)return;const q=pos(ev),T0=+s.dataset.t;const T=hand==='m'?HANDS.min(T0,HANDS.snap(q.deg)):HANDS.hour(T0,q.deg/30);if(T!==T0){clockSetT(s,T);sfx.key();}};
-  const up=()=>{removeEventListener('pointermove',move);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);};
+  const move=ev=>{if(ev.pointerId!==id||s.dataset.lock)return;const q=pos(ev),T0=+s.dataset.t;const T=hand==='m'?HANDS.min(T0,HANDS.snap(q.deg)):HANDS.hour(T0,q.deg/30);if(T!==T0){clockSetT(s,T);sfx.key();}};
+  const end=()=>{clockDrag=null;removeEventListener('pointermove',move);removeEventListener('pointerup',up);removeEventListener('pointercancel',up);};
+  const up=ev=>{if(ev.pointerId===id)end();};clockDrag={id,s,end};
   addEventListener('pointermove',move);addEventListener('pointerup',up);addEventListener('pointercancel',up);move(e);});
 function clockSVG(hr,mn){const cx=100,cy=100;let s=`<svg class="clock" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="94" fill="#fffaf0" stroke="#23303b" stroke-width="8"/>`;
   for(let i=0;i<60;i++){const a=i*Math.PI/30,r1=i%5?84:78;s+=`<line x1="${(cx+86*Math.sin(a)).toFixed(1)}" y1="${(cy-86*Math.cos(a)).toFixed(1)}" x2="${(cx+r1*Math.sin(a)).toFixed(1)}" y2="${(cy-r1*Math.cos(a)).toFixed(1)}" stroke="#23303b" stroke-width="${i%5?1.5:4}"/>`;}
@@ -1242,7 +1245,7 @@ function mergeIn(o){if(!o||typeof o!=='object')return;{const oR=+o.rst||0,sR=+sa
   if(window.DAYLOG&&(o.alog||o.now)){save.alog=save.alog||{};window.DAYLOG.merge(save,o);}/* the heartbeat (save.now) comes even without a day log (#352) */
   for(const [k,v] of Object.entries(o.time||{})){save.time=save.time||{};save.time[k]=Math.max(save.time[k]|0,v|0);}
   for(const [k,v] of Object.entries(o.st||{})){save.st=save.st||{};const c=save.st[k]||{a:0,o:0};save.st[k]={a:Math.max(c.a|0,v.a|0),o:Math.max(c.o|0,v.o|0)};}
-  {const clean=setJ()===lastSetJ,mine=(save.set||{}).pc,mineRc=(save.set||{}).rcpt,mineShow=(save.set||{}).show;
+  {const clean=setJ()===lastSetJ,mine=(save.set||{}).pc,mineRc=(save.set||{}).rcpt,mineShow=(save.set||{}).show,mineLq=lqOf(save);
   if(o.set&&(+o.setT||0)>(+save.setT||0)){save.set=o.set;save.setT=o.setT;lastSetJ=setJ();}
   /* #614: the parent's commands (set.pc) are a list, not one setting: both copies are joined by id. With the whole set newer-wins, a later
      save from another copy (a second tab or phone, or the kid's device answering a message) dropped a skip that copy had not seen yet */
@@ -1251,7 +1254,9 @@ function mergeIn(o){if(!o||typeof o!=='object')return;{const oR=+o.rst||0,sR=+sa
     const st=kidHere()&&paRcpt(save.set,today(),Date.now(),save.pcA,save.pcU,save.pcE,save.pcN),chg=JSON.stringify(save.set.rcpt||{})!==before;if(chg&&was)lastSetJ=setJ();if(st)try{cloudSave();}catch(e){}}
   const pc=pcJoin(mine,(o.set||{}).pc);if(save.set&&pc.length&&JSON.stringify(pc)!==JSON.stringify(save.set.pc||[])){const took=setJ()===lastSetJ;save.set.pc=pc;if(clean||took)lastSetJ=setJ();}
   /* #679: what he showed (set.show) is a list too: joined by id, so a parent edit to set never drops it (and the answer r stays) */
-  const sh=showJoin(mineShow,(o.set||{}).show);if(save.set&&sh.length&&JSON.stringify(sh)!==JSON.stringify(save.set.show||[])){const took=setJ()===lastSetJ;save.set.show=sh;if(clean||took)lastSetJ=setJ();}}
+  const sh=showJoin(mineShow,(o.set||{}).show);if(save.set&&sh.length&&JSON.stringify(sh)!==JSON.stringify(save.set.show||[])){const took=setJ()===lastSetJ;save.set.show=sh;if(clean||took)lastSetJ=setJ();}
+  /* #6153: the lock requests (set.lq.q) too: a newer save from a device that had not seen a request, its answer or its "done" mark (k) dropped it, and the same "lock" answer was applied again */
+  const lq=lqJoin(mineLq,lqOf(o));if(save.set&&lq.length&&JSON.stringify(lq)!==JSON.stringify(lqOf(save))){const took=setJ()===lastSetJ;save.set.lq={q:lq};if(clean||took)lastSetJ=setJ();}}
   for(const x of (o.iss||[])){if(!x||!x.d||!x.k)continue;save.iss=save.iss||[];const e=save.iss.find(y=>y.d===x.d&&y.k===x.k);if(e)e.n=Math.max(e.n|0,x.n|0);else save.iss.push(x);}if(save.iss)save.iss=save.iss.sort((a,b)=>a.d<b.d?-1:1).slice(-30);
   for(const k of ['prof','last'])if(o[k]&&!save[k])save[k]=o[k];
   for(const m of ['dom','rw','coach','cnt','tg','pcA','pcU','pcE','pcN','pk','pkx','hb'])for(const [k,v] of Object.entries(o[m]||{})){save[m]=save[m]||{};save[m][k]=Math.max(+save[m][k]||0,+v||0);}
@@ -1307,6 +1312,12 @@ function setJ(){const lim=(save.set||{}).lim;return JSON.stringify(save.set||{},
   if(v&&typeof v==='object'&&!Array.isArray(v)){if(!Object.keys(v).length)return undefined;if(this===(save.set||{})&&k==='lim'&&Object.keys(v).every(x=>(x==='daily'||x==='bed'||x==='today')&&(v[x]===0||v[x]==null)))return undefined;if(k==='grad'&&Object.keys(SET_GRAD0).every(x=>v[x]===SET_GRAD0[x])&&Object.keys(v).length===6)return undefined;}
   if(this===lim&&lim&&(k==='daily'||k==='bed')&&(v===0||v==null))return undefined;if(this===lim&&lim&&k==='today'&&v==null)return undefined;return v;});}
 function showJoin(a,b){const m=new Map();for(const c of [...(a||[]),...(b||[])])if(c&&c.i){const e=m.get(c.i);if(!e)m.set(c.i,c);else if(c.r&&!e.r)m.set(c.i,Object.assign({},e,{r:c.r}));}return [...m.values()].sort((x,y)=>(+x.t||0)-(+y.t||0)).slice(-5);}
+/* #6153 the lock requests of a save, and both copies joined by id: a field already set is never lost (a+at+by are one answer, k = the kid's device acted);
+   two different answers: the earlier one wins (same moment: the same one on every device). The newest 20, in one fixed order, so all copies end the same */
+const lqOf=x=>{const l=((x&&x.set)||{}).lq;return l&&Array.isArray(l.q)?l.q:[];};
+function lqJoin(a,b){const m=new Map();for(const c of [...a,...b])if(c&&c.i){const e=m.get(c.i);if(!e){m.set(c.i,c);continue;}const n=Object.assign({},e),ca=+c.at||0,ea=+e.at||0;
+    if(c.a&&(!e.a||ca<ea||(ca===ea&&String(c.a)<String(e.a)))){n.a=c.a;n.at=c.at;n.by=c.by;}if(c.k&&!e.k)n.k=c.k;m.set(c.i,n);}
+  return [...m.values()].sort((x,y)=>(+x.t||0)-(+y.t||0)||(x.i<y.i?-1:1)).slice(-20);}
 /*PA_RCPT*/
 /* #2619 device receipts for the parent's pause/resume (worker writes set.rcpt[id]={id,a,s:'sent',t}): the kid's device marks 'seen' when it takes the setting,
    then 'applied' ONLY when the effect is visible in its own save (pause: today's limit is today's; resume: no pause left to undo). Id, action, state and times only. */
@@ -1598,12 +1609,15 @@ const LOAD_T=Date.now();
 function famFresh(){if(kidSave)return;let f=null;try{f=localStorage.getItem('oren4-family');}catch(e){}if(f===FAMILY)return;save.t=0;if((+save.setT||0)<=LOAD_T)save.setT=0;if((+save.avT||0)<=LOAD_T)save.avT=0;save.ft={};for(const k of FT)ftBase[k]=JSON.stringify(save[k]===undefined?null:save[k]);}
 /* an older version gave each device family its own random id; that save is merged in once */
 function oldFamId(){if(FAMILY!=='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0')return null;/* #3133 a test profile never merges the real family id into the TEST save */let o=null;try{o=localStorage.getItem('oren4-family');}catch(e){}return o&&o!==FAMILY&&/^[a-f0-9]{32}$/.test(o)?o:null;}
+/* #6246 "no family save yet" is the server's own answer: 404 with a JSON body. A 404 page (the server is down: static files answer /api/*, #6242) is a
+   failed read, else a new device marks itself synced and later uploads its empty save over the family's */
+const famNone=async r=>r.status===404&&await r.json().then(j=>!!j&&typeof j==='object',()=>false);
 function famRef(id){const url='/api/save/'+id;return {
-  get:async()=>{let r;try{r=await famFetch(url,{cache:'no-store'});}catch(e){fsLog('pull','fail',0);throw e;}if(id===FAMILY)famSeen(r);else if(r.status===401)famNeed();if(r.status===404){fsLog('pull','nf',404);return {exists:false};}if(!r.ok){fsLog('pull','fail',r.status);throw Object.assign(new Error('http '+r.status),{st:r.status});}const sf=+r.headers.get('x-sync-fail')||0;let d;try{d=await r.json();}catch(e){fsLog('pull','fail',r.status);throw e;}fsLog('pull','ok',r.status);return {exists:true,data:()=>d,sf};},
+  get:async()=>{let r;try{r=await famFetch(url,{cache:'no-store'});}catch(e){fsLog('pull','fail',0);throw e;}if(id===FAMILY)famSeen(r);else if(r.status===401)famNeed();if(await famNone(r)){fsLog('pull','nf',404);return {exists:false};}if(!r.ok){fsLog('pull','fail',r.status);throw Object.assign(new Error('http '+r.status),{st:r.status});}const sf=+r.headers.get('x-sync-fail')||0;let d;try{d=await r.json();}catch(e){fsLog('pull','fail',r.status);throw e;}fsLog('pull','ok',r.status);return {exists:true,data:()=>d,sf};},
   set:async body=>{const GAP=window.__famGap!=null?window.__famGap:25000;if(Date.now()-FAM.last<GAP&&!FAM.force){cloud.dirty=true;clearTimeout(FAM.tm);FAM.tm=setTimeout(()=>{FAM.force=true;cloudFlush().finally(()=>{FAM.force=false;});},GAP-(Date.now()-FAM.last));return 'later';}
     /* #1613 never upload before a successful pull: a failed read (network, server error, unreadable answer) stops this upload (it is retried with the usual backoff);
        only a clean "no family copy yet" (404) uploads without a merge */
-    let upT=FAM.upT;try{const cur=await famFetch(url,{cache:'no-store'});famSeen(cur);if(!cur.ok)fsLog('pull',cur.status===404?'nf':'fail',cur.status,1);if(cur.ok){const cj=await cur.json();fsLog('pull','ok',cur.status,1);/* #1073 ok only once the answer reads: an unreadable one logs one fail row, not ok then fail */upT=+(cj&&cj.upT)||0;mergeIn(cj);famKeep();body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;}else if(cur.status!==404)throw Object.assign(new Error('http '+cur.status),{st:cur.status});}catch(e){if(!e||!e.st)fsLog('pull','fail',0,1);const x=new Error('pull: '+(e&&e.message||'network'));x.st=e&&e.st||0;x.why=syncWhy(e&&e.st||0);diagLog('GET /api/save (before upload)',e&&e.st||0,x.message);throw x;}
+    let upT=FAM.upT;try{const cur=await famFetch(url,{cache:'no-store'});famSeen(cur);const none=await famNone(cur);if(!cur.ok)fsLog('pull',none?'nf':'fail',cur.status,1);if(cur.ok){const cj=await cur.json();fsLog('pull','ok',cur.status,1);/* #1073 ok only once the answer reads: an unreadable one logs one fail row, not ok then fail */upT=+(cj&&cj.upT)||0;mergeIn(cj);famKeep();body=JSON.parse(JSON.stringify(save));delete body.music;delete body.snd;delete body.sndMig610;}else if(!none)throw Object.assign(new Error('http '+cur.status),{st:cur.status});}catch(e){if(!e||!e.st)fsLog('pull','fail',0,1);const x=new Error('pull: '+(e&&e.message||'network'));x.st=e&&e.st||0;x.why=syncWhy(e&&e.st||0);diagLog('GET /api/save (before upload)',e&&e.st||0,x.message);throw x;}
     /* upT: when the kid's device last uploaded (the panel compares it with the newest failure); another device (the parent's phone) keeps
        the server's value, so its own saves never hide the "no update since" line (#612 review); keepalive only while the page hides (#612: the
        browser allows 64 KB of keepalive requests at once, shared with the event log, so an everyday save could fail at random) */
@@ -1615,7 +1629,7 @@ function famRef(id){const url='/api/save/'+id;return {
    the copy is older than the one this device just uploaded (FAM.upFt) was overwritten by the other upload, so it is uploaded again (the merge before it keeps the other
    device's newer fields). Compared with what was uploaded, not with memory: a change waiting for the 25 s gap is not a reason for an extra upload. */
 /* #3135 every successful PUT re-arms this timer (clearTimeout first), so a busy skip is safe: the last upload always gets its check and the loop converges */
-function famVerify(){clearTimeout(FAM.vt);FAM.vt=setTimeout(async()=>{if(!FAM.on||kidSave||cloud.busy)return;try{const r=await famFetch('/api/save/'+FAM.id,{cache:'no-store'});if(!r.ok)return;const j=await r.json();const c=+(j&&j.setT)||0,m=+save.setT||0;const u=FAM.upFt;if(c<m||(u&&j&&typeof j==='object'&&(FT.some(k=>(+u[k]||0)>ftOf(j,k))||Object.entries(save.rsp||{}).some(([k,v])=>+v>(+(j.rsp||{})[k]||0))/* #5928 a parent reset the other upload overwrote */))){FAM.rev=1;try{await famNow();}finally{FAM.rev=0;}}}catch(e){}},window.__famVerify!=null?window.__famVerify:5000);}
+function famVerify(){clearTimeout(FAM.vt);FAM.vt=setTimeout(async()=>{if(!FAM.on||kidSave||cloud.busy)return;try{const r=await famFetch('/api/save/'+FAM.id,{cache:'no-store'});if(!r.ok)return;const j=await r.json();const c=+(j&&j.setT)||0,m=+save.setT||0;const u=FAM.upFt;if(c<m||(u&&j&&typeof j==='object'&&(FT.some(k=>(+u[k]||0)>ftOf(j,k))||Object.entries(save.rsp||{}).some(([k,v])=>+v>(+(j.rsp||{})[k]||0))/* #5928 a parent reset the other upload overwrote */))||(j&&typeof j==='object'&&JSON.stringify(lqJoin(lqOf(j),lqOf(save)))!==JSON.stringify(lqOf(j)))/* #6153 a lock request, answer or "done" mark it overwrote */){FAM.rev=1;try{await famNow();}finally{FAM.rev=0;}}}catch(e){}},window.__famVerify!=null?window.__famVerify:5000);}
 /* sync diagnostics (#129): a short rolling log of save attempts on this device (time, endpoint, status, retry, error);
    when all retries fail it is sent once (with a snapshot of the visible screen) to /api/diag for the orchestrator */
 /* #1000 the parent's own words (set.words, #683) are private: wherever page or sentence text leaves the device for a log (the problem report, the voice stats, the
@@ -1791,7 +1805,7 @@ function mkPhrase(th,seed){let r=seed;const rnd=()=>{r=(r*9301+49297)%233280;ret
   for(let bar=0;bar<4;bar++){const rh=RH[Math.floor(rnd()*RH.length)];const ch=th.prog[bar];rh.forEach((st,k)=>{const last=k===rh.length-1;deg=last?ch+[0,2,4][Math.floor(rnd()*3)]:Math.max(0,Math.min(9,deg+Math.floor(rnd()*5)-2));out.push({s:bar*16+st,d:deg,len:last?16-st:rh[k+1]-st});});}
   return out;}
 const degNote=(th,deg,oct)=>{const sc=SC[th.sc];const o=Math.floor(deg/7),i=((deg%7)+7)%7;return th.root+12*(oct+o)+sc[i];};
-const musVol=on=>on||mus.low?MV*.35:MV;   /* low: under a speaking voice, or held low by an overlay (musicLow) */
+const musVol=()=>amb.hushed||mus.low?MV*.35:MV;   /* the one music level (#6146): low under a speaking voice (duck), or held low by an overlay (musicLow) */
 const mus={play:'map',src:null,wait:0,tried:false,demo:false,demoT:0,name:'',th:THEMES.map,step:0,next:0,timer:0,phrA:mkPhrase(THEMES.map,7),phrB:mkPhrase(THEMES.map,13)};
 function kick(t,b){tone(130,t,.16,{type:'sine',vol:.2,slide:42,bus:b});}
 function schedStep(th,step,t,spb){const b=A.musicBus,bar=Math.floor(step/16)%4,s=step%16,ph=Math.floor(step/64)%4,ch=th.prog[bar];
@@ -1809,8 +1823,8 @@ function setTheme(name){if(!THEMES[name])name='map';if(mus.name===name)return;mu
   if(!A||!musOn()){swap();return;}A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.12);setTimeout(swap,D(450));}
 function musicStart(){if(!musOn()||!audio())return;if(produced())loopLoad();clearInterval(mus.timer);mus.timer=setInterval(musicTick,50);A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.4);}
 function musicStop(){clearInterval(mus.timer);mus.timer=0;loopEnd();if(A)A.musicBus.gain.setTargetAtTime(0,A.ctx.currentTime,.15);}
-function duck(on){amb.hushed=!!on;ambSync();/* #1016 the ambience is silent while anything speaks */if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(on),A.ctx.currentTime,.2);}
-function musicLow(on){mus.low=!!on;if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(amb.hushed/* a line may still be playing */),A.ctx.currentTime,.2);}
+function duck(on){amb.hushed=!!on;ambSync();/* #1016 the ambience is silent while anything speaks */if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.2);}
+function musicLow(on){mus.low=!!on;if(A&&musOn())A.musicBus.gain.setTargetAtTime(musVol(),A.ctx.currentTime,.2);}
 /* #1016 quiet background sounds per world (idea 19 of #673): short, sparse, soft; birds in the forest, waves at sea.
    They follow the existing sound button (quiet = off, no new button), stop when the kid leaves the world (start screen,
    parent panel, another world) and are silent while anything speaks (duck). Original sounds only: files made by cf/tools/make_sfx.py (#5767), the tones below when a file is missing or the parent picked 'quiet'. */

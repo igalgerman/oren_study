@@ -10,7 +10,7 @@ class Server:
     """A fresh Debian-like server: root has one SSH key, no factory users, no programs."""
     def __init__(self, root_key="ssh-ed25519 AAAA owner@pc\n"):
         self.root = Path(tempfile.mkdtemp(prefix="server-"))
-        self.users, self.pkgs, self.groups, self.changes, self.node, self.broken = {"root": {"root"}}, set(), set(), [], "", set()
+        self.users, self.pkgs, self.groups, self.changes, self.node, self.broken = {"root": {"root"}}, set(), set(), [], "", set(); self.python = "Python 3.13.5"
         if root_key: self.put("root/.ssh/authorized_keys", root_key)
     def put(self, rel, text):
         p = self.root / rel; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(text, encoding="utf-8"); return p
@@ -21,6 +21,7 @@ class Server:
         cmd = argv[0]
         if cmd == "dpkg-query": return (0, "install ok installed") if argv[-1] in self.pkgs else (1, "")
         if line == "node --version": return (0, self.node + "\n") if self.node else (127, "")
+        if line == "python3 --version": return 0, self.python + "\n"
         if line.startswith("getent passwd"):
             u = argv[2]
             if u not in self.users: return 2, ""
@@ -75,6 +76,11 @@ assert (s.root / "home/factory/.ssh/authorized_keys").read_text() == "mine\n"
 # something looks wrong: a factory user with admin rights -> nothing at all is changed
 s = Server(); s.users["codex"] = {"codex", "sudo"}; before = s.files()
 assert "Nothing changed" in s.go(code=1) and s.changes == [] and s.files() == before
+
+# #5260: a release whose python is too old for the factory (setup.sh needs 3.12) is refused at once, naming the releases that fit
+s = Server(); s.python = "Python 3.11.2"; before = s.files()
+out = s.go(code=1); assert "Python 3.11 " in out and "Debian 13" in out and "Ubuntu 24.04" in out and "Nothing changed" in out and s.changes == [] and s.files() == before, out
+s.go("--check", code=1); s.python = "Python 3.12.3"; s.go()
 
 # root has no key: said, not a success
 s = Server(root_key=""); assert "MISSING" in s.go(code=1)
