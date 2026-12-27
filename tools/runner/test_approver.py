@@ -86,7 +86,14 @@ for p in ("tools/runner/credit_review.py", "tools/runner/credit_cap.py", "tools/
     assert "secrets, keys, logins or money" in A.needs_owner(F(TC, p), (), {TC: ONE, p: ONE}), p      # next to the test change
 KEYISH = ONE + "+KEY = 'sk-" + "a1" * 12 + "'\n"
 assert A.approver_first(F(TC)) == "sensitive-file-name"
-assert A.needs_owner(F(TC), (), {TC: KEYISH})
+assert not A.needs_owner(F(TC), (), {TC: KEYISH})
+assert A.approver_first(F(TC), (), {TC: KEYISH})
+scrub_test = "tools/runner/test_scrub.py"
+assert A.approver_first(F(scrub_test), (), {scrub_test: KEYISH}) == "privacy"
+for credential_file in ("private/.env.production", "private/credentials.json", "private/secrets.toml",
+                        "tools/owner_scripts/install_tokens_stop_hook.py"):
+    assert A.needs_owner(F(credential_file)) and R.tier_r_path(credential_file), credential_file
+assert A.approver_first(F("tools/billing.py")) == "sensitive-file-name"
 for st, old in (("removed", ""), ("renamed", "tools/runner/credit_review.py")):
     assert A.needs_owner([{"path": TC, "previous": old, "status": st}], (), {TC: ONE}), (st, old)
 # a rename counts by its OLD path too: moving a rule file away is still the owner's

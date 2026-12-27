@@ -219,6 +219,12 @@ def fake_ask(pr_, sha, issues, d, log=None):
 MG.R.APPROVER_ASK = fake_ask
 g[0] = "closed"
 cards, calls, alarms = tr_tick([tp(180)], g); assert ASKED == [9] and cards == [] and len(alarms) == 1 and "could not be started" in alarms[0][-1], (ASKED, cards, alarms)   # #3615: no code for the head -> the approver is asked again, never a card
+STUCK[0] = "refused"
+cards, calls, alarms = tr_tick([tp(180)], g, True)
+assert cards == [] and len(alarms) == 1 and "run cap" in alarms[0][2], (cards, alarms)
+cards, calls, alarms = tr_tick([tp(180)], g, True)
+assert cards == [] and alarms == [], (cards, alarms)
+STUCK[0] = ""
 ASKED.clear(); ASK_WRITES[0] = True
 cards, calls, alarms = tr_tick([tp(5)], g); assert ASKED == [9] and cards == [], (ASKED, cards)                                    # a head the lane never asked: the approver is started here, no card
 cards, calls, alarms = tr_tick([tp(5)], g); assert cards == [] and calls == [] and alarms == [], (cards, calls, alarms)           # waits for the approver: no card
@@ -342,6 +348,22 @@ def nocard_tick(prs, merge_res, stuck=None):
 _cards.clear(); nocard_tick([tp(5)], (0, "merged")); assert _cards == [9], _cards                      # PASS row: one card
 _cards.clear(); nocard_tick([pr(1, ago=90)], (1, MG.R.MODEL_GATE_REFUSAL), stuck=sorted(MG.R.CARD_STUCK)[0])   # model-gate refusal, stuck approver
 assert _cards == [1], _cards
+# Transient model-start retries leave merge capacity for ready PRs.
+path = Path(tempfile.mkdtemp()) / "mergegap.json"
+batch = [pr(n, ago=90 - n) for n in range(1, 5)]
+attempts, alarms, asked = [], [], []
+from unittest.mock import patch as mock
+def merge_with_model_wait(p, **kwargs):
+    attempts.append(int(p))
+    return (0, "merged") if p == "4" else (1, MG.R.MODEL_GATE_REFUSAL)
+with mock.object(MG.R, "approver_first_stuck",
+                 side_effect=lambda n, *_: asked.append(n) or ("refused" if len(asked) > 3 else "not started")):
+    for _ in range(3):
+        MG.tick(lambda *a: (0, json.dumps(batch)) if a[:2] == ("pr", "list") else (0, "[]"),
+                merge_with_model_wait, lambda *a: alarms.append(a), path, now=NOW)
+        assert attempts[-1] == 4, attempts
+assert len([a for a in alarms if "pr-1" == a[1]]) == 2, alarms
+assert not _cards[1:], _cards
 MG._default_card = _orig_dc
 
 # ---- #4004 reopened: tier_r_step with the REAL card/post path against a fake GitHub: a retired card is re-posted as a NEW card; an owner decline is never reopened ----

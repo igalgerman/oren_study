@@ -1,6 +1,6 @@
 # Owner-only areas and the auto-merge rule (#2644)
 
-**Merge-card routing (#5806).** The runner uses explicit paid-limit and credential files, credential material, and the existing permission and privacy checks. A word like `budget` or `login` in a file name sends a held change to Opus for a content decision. A start failure, run-cap refusal, or missing verdict stays with the orchestrator. The held-card sweep reclassifies open cards using the current PR and linked issue labels.
+**Merge-card routing (#5806).** The runner uses explicit paid-limit and credential paths and the existing permission and privacy checks. A word like `budget` or `login` in a file name sends a held change to Opus for a content decision. A start failure, run-cap refusal, or missing verdict stays with the orchestrator. The held-card sweep reclassifies open cards using the current PR and linked issue labels.
 
 **Self-managed (owner, 23 Dec 2026, CLAUDE.md) wins over everything below.** He is asked only about money or paid limits, logins / keys / secrets, the kid's privacy, deletes that cannot be undone,
 settings and permissions. Merges of reviewed and tested changes, and wording of instruction files (independent Opus review, backup), are the agents'. The lists below describe what the merge code
@@ -30,7 +30,7 @@ as the moved kind `merge-system` (`approver.MERGE_SYSTEM`, `approver.moved_kinds
 (he can undo it with a new issue). The kind covers runner.py, merge.py, merge_ok.py, approver.py and its tests, owner_q.py, qwin.py, console_mirror.py, `tools/console/console_part.js`, config.toml,
 game_runner_config.toml, guards.py and test_no_gh_bypass.py. The approver's rule (`KIND_RULES["merge-system"]`): REJECT with `OWNER-ONLY: yes` if the change adds a way to merge without a review PASS or its APPROVE,
 answers for the owner, changes who counts as the owner, or touches secrets, keys, logins, money or deletes.
-Still the owner's card (`approver.APPROVAL_PATHS`, `merge_rules.RULE_PATHS`, `KEEP_WORDS`): CLAUDE.md, `.claude/hooks`, `.claude/settings` and permissions, merge_rules.py, tester.py, trust.py (who counts as the owner),
+Still the owner's card (`approver.APPROVAL_PATHS`, `merge_rules.RULE_PATHS`, `KEEP_FILES` and credential file types): CLAUDE.md, `.claude/hooks`, `.claude/settings` and permissions, merge_rules.py, tester.py, trust.py (who counts as the owner),
 ghauth.py (the GitHub sign-in), the agent-power gates (`script_gate.py`, `wording_gate.py`, `pc_setting.py`, `owner_run.py`), money / paid limits, secrets / keys / logins, irreversible deletes, workflows that touch secrets,
 permissions or the merge gate, `keep-owner`, and an unreadable file list.
 Approver carry (#4806): if the approver APPROVEs head H and a later head only merged main (`mechsync.only_main_moved`: the PR's own diff is the same), the APPROVE carries to the new head
@@ -57,7 +57,7 @@ Code: areas 1-3 and 5 `approver.needs_owner` + `merge_rules.owner_reason`; 6-10 
 ## The narrower rule (#2781)
 Areas 1-5 and 6-9 are decided by file path, which sent harmless edits to the owner (PR 2716: one character in a comment of a file named `budget.txt`).
 Three cases no longer reach the owner (`approver.comment_only`, `approver.KEEP_WORD_SAFE`; a PR that is not the owner's still gets the Opus approver, #1607):
-- A plain modification (no rename, delete or new file) of a keyword-named file (secrets, money) or an area 6-9 file whose patch changes ONLY comments or
+- A plain modification (no rename, delete or new file) of a listed paid-limit or credential source file or an area 6-9 file whose patch changes ONLY comments or
   blank lines: full-line comments (`#` in `.py .sh .toml .yml .yaml .txt .cfg .ini`, `//` or one single `/* */` in `.js .mjs .cjs .ts`), and a trailing comment
   (only `.py .sh .toml .yml .yaml`, `//` in JS) whose code part stays the same. Code lines are compared block by block, in order: a moved or reordered line never
   passes. Text that looks like a secret in the new comment (keys, tokens, `password: ...`, 32+ character strings) keeps it with the owner.
@@ -106,18 +106,16 @@ after the merge that he can override (an override is a new issue; the Sunday rou
 Kind 1 is deliberately ONE file. #3046 also judged `config.toml` (PR 2992) as no change to approvals, but it holds the approval settings (owner login, trust, merge place), so a patch-text check cannot tell safely;
 a second file is added only by a new issue with its own test. A PR that ALSO touches a rule or settings file (`merge_rules.RULE_PATHS`: FLOW.md, `.claude/settings`, permissions, hooks, merge_rules.py, tester.py) is never moved: it keeps its old answer.
 Kind 3 needs `"kind": "owner-only"` on every NEW registry entry (`owner_run.py` reads an entry with no kind as agent-run). No card while the approver works: `runner._merge_ok_wait` and `merge_ok_sweep` hold such a PR
-(`APPROVER_FIRST`) and post the owner card only when `APPROVER_STUCK` says the approver rejected, never started or never answered. All four skips (also `mergegap.tier_r_step` and `held_merge_ok`) use the
-one check `runner.approver_first_stuck`: a head with no approver code of this runner (moved after the lane, a cloud or manual PR, a failed file read) gets the approver started there, and if there is still no code
-it counts as "never started" (the card and the 2 h alarm), never a silent wait. Tests: `test_approver_first_wait.py`, `test_mergegap.py`.
+(`APPROVER_FIRST`). The approver can flag a rejection as owner-only. Start failures and missing verdicts go to the orchestrator.
+Tests: `test_approver_first_wait.py`, `test_mergegap.py`.
 #5680: a head the approver rejected as owner-only (`OWNER-ONLY: yes`, also a carried one) on a PR with no owner label: `merge_ok_sweep` adds the label `owner-merge` and posts the owner card with the rejection,
 so his yes counts. A `FIX pre-check` that only says `CI check failed` hides no earlier PASS once that head's checks are green. Test: `test_5523_scenarios.py owner_only_card`.
 #5685: his 'no' to one option of a design question keeps the merge gate CLOSED. When the PR's own work changed after that 'no' (not only merges of main) and the approver approved the new head, the same check answers "approved after his no":
 that head gets one owner card; the gate opens on his yes to it (or, as before, on a later yes or picked option of his (#5701: never other free text) to another question gated on the issue). A failed read decides nothing: no new card, and an open card stays. While another question of the task is open, or he said 'not now' on that head's card, no card is asked (`merge_ok.changed_after_no`). Test: `test_5685_after_no.py`.
 These stayed owner cards in #3049 (the list is narrower since #3295, see the last section): money, secrets, the kid's privacy, irreversible deletes, settings and permissions, instruction files, real changes to the approval rules, hardware, stable release, force push
-or bypassing checks, workflow permissions, the repo cutover, `keep-owner`, anything unreadable. A keyword-named file (a script called `..._secret...`) still needs an owner card unless an existing exception applies.
-Under #6193, a money or secret keyword found only in the file name of a test, scenario or document goes to Opus if the patch is readable and no added line looks like a secret. The Opus task flags the filename hit and retains the applicable area rules. The existing comment-only exception still applies.
+or bypassing checks, workflow permissions, the repo cutover, `keep-owner`, anything unreadable. Ambiguous file names go to Opus for a content decision. During owner classification, apparent credentials outside test fixtures can also require the owner's decision.
 Approver-first: for these kinds a review alone (the no-card rule) never merges; only the approver's APPROVE for the exact head does. Its task carries the kind's own rule (`approver.KIND_RULES`) and says REJECT when unsure, and such a REJECT stands even with every CHECKS line ok (#5927);
-REJECT, no start or no answer = the usual one owner card. The notice names the kind (`approver.notice_text`). The floor is a patch-text check, so a doubtful change falls back to the owner, never the other way.
+The notice names the kind (`approver.notice_text`).
 
 ## What the owner sees
 - Every owner merge card says in plain Hebrew why it is his (`אצלך כי: ...`, `merge_ok.card_reason`).
@@ -140,8 +138,7 @@ Also still his: the label `keep-owner` (his own mark) and a file list nobody can
 Everything else goes to the separate Opus approver (#1607) on the exact head, with ONE notice after the merge that he can override (an override is a new issue; the weekly round lists it):
 `privacy` (kid-privacy-named files: playlog, scrub, ...), `working-rules` (FLOW.md), `stable-release`, `hardware`, `outward-sends`, `cutover` (the three-repos tools), and every owner-script change the plain kind 3 floor does not clear.
 Code: `approver.moved_kinds` (by path), `approver.approver_kinds` / `approver_first`, `approver.KIND_RULES` (the approver's rule per kind, REJECT when unsure), `runner.tier_r_path` (these paths still carry the Tier R label so the approver machinery handles them).
-Open merge cards of these kinds are retired by `merge_ok.retire_stale(rerouted=merge_ok.approver_working)` (the watchdog's `owner_q.retire_merge_ok`) once the approver works on the head; a REJECT or an approver that never started
-keeps / posts the one owner card as before. Unchanged: the rules about what agents may do themselves (external posts, owner-run scripts: `script_gate.py`, CLAUDE.md owner-load). CLAUDE.md wording: 'Self-managed' above.
+The watchdog reclassifies open cards using `merge_ok.retire_stale` and `merge_ok.approver_working`. An owner-only rejection can still require a card. Start failures and missing verdicts go to the orchestrator.
 Test: `tools/runner/test_owner_four_kinds.py` (a test per kept kind and per removed kind, the notice, the re-route).
 
 ## Tier R exception (#1945)

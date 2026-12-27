@@ -80,7 +80,7 @@ R._trusted = lambda c: True
 assert M.rejection_reason(7, H1, [5]) == "השינוי מוסיף שליחה חדשה של נתונים החוצה"
 R._approver_code = lambda pr, head, issues: ""
 assert M.rejection_reason(7, H1, [5]) == "", "no approver run of ours: nothing invented"
-assert R.approver_why(7, H1, [5], "no answer") == R.APPROVER_WHY_HE["no answer"]
+assert R.approver_why(7, H1, [5], M.AFTER_NO) == M.WHY_AFTER_NO
 R._approver_code = lambda pr, head, issues: "0123456789abcdef"
 assert R.approver_why(7, H1, [5], "rejected") == M.rejection_why("השינוי מוסיף שליחה חדשה של נתונים החוצה")
 print("ok #3500 merge card of a rejected change: names, reason, order, answers")

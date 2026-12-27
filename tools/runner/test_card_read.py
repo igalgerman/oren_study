@@ -80,6 +80,16 @@ try:
 finally: R.gh = _gh
 print("ok #4242 ensure_item: failed read posts nothing, then one card, or one alarm")
 
+# A changed head can need a card after an earlier no even with no owner-only area.
+from unittest.mock import patch as mock
+after_head = "9" * 40
+with (mock.object(M, "card_info", return_value=("ok", "", "plain")),
+      mock.object(M, "changed_after_no", return_value=True),
+      mock.object(M, "auto_carry_live", return_value=False)):
+    assert ask(17, after_head) == "url"
+assert M.WHY_AFTER_NO in posted[-1]
+posted.clear()
+
 # ---- a run-cap refusal stays with the orchestrator ----
 now = 2_000_000_000.0
 row = {"pr": 7, "n": 5, "sha": H, "held": "tier-r", "untested": False, "since": now - 600, "body": "Fixes #5", "title": "t", "verdict": "VERDICT: PASS", "p0": False, "auto": False}
@@ -95,10 +105,10 @@ M.ensure_item = lambda *a, **k: cap.append(k.get("why")) or "url"
 _rec, _iss = M.recorded, R.pr_issues
 M.recorded = lambda pr, sha: False
 try:
-    MG._default_card({**row, "why": R.APPROVER_WHY_HE["refused"]})
+    MG._default_card({**row, "why": M.WHY_AFTER_NO})
     MG._default_card(dict(row))
 finally: M.ensure_item, M.recorded = _ei, _rec
-assert cap == [R.APPROVER_WHY_HE["refused"], None], cap                              # the default card passes the reason on (none = the area)
+assert cap == [M.WHY_AFTER_NO, None], cap                              # the default card passes the reason on (none = the area)
 print("ok #5806 a run-cap refusal posts no card")
 
 # ---- #4242 fix round: the alarm counts as told only when it reached someone; a read that works clears the count; an unreadable approver-first kind waits ----

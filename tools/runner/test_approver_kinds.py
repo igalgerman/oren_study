@@ -287,7 +287,7 @@ for path in ("tools/runner/test_token_rotation.py", "tools/console/billing.test.
     for added in ("+-----BEGIN PRIVATE KEY-----", "+DB_PASSWORD=Example123",
                   '+API_TOKEN = "example123"', "+client_secret: example123",
                   '+{"password": "Example123"}'):
-        assert bool(M.owner_reason(files, (), {path: patch(added)})) == ("PRIVATE KEY" in added), (path, added)
+        assert bool(M.owner_reason(files, (), {path: patch(added)})) == ("PRIVATE KEY" in added and path == "docs/budget.md"), (path, added)
     assert M.approver_first_refusal(files), path
     assert M.owner_reason(files, ["keep-owner"], patches) == "labelled keep-owner", path
     assert M.owner_reason(files + F("tools/runner/credit_review.py"), (), patches), path

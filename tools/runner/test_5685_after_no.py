@@ -74,7 +74,7 @@ R.approver_head_rejected_why = lambda *a, **k: ""
 R._split_guards = lambda: type("G", (), {"tree_refusal": staticmethod(lambda *a: "")})
 M.approver_rejected = lambda pr, head, issues=None: False
 M.auto_carry_live = lambda pr, head, qcs: False
-M.card_info = lambda pr: ("ok", "tools", "plain")
+M.card_info = lambda pr: ("ok", "", "plain")
 M._final = M.FINAL = lambda pr, head: ""
 TEXTS = []
 def post(window, text, **k):

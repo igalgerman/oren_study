@@ -48,12 +48,21 @@ KEEP_FILES = frozenset({
     "tools/owner_scripts/2634_app_token.py", "tools/owner_scripts/2635_cf_read_token.py",
     "tools/owner_scripts/3381_delete_trigger_secrets.py", "tools/owner_scripts/3732_console_login.py",
     "tools/owner_scripts/3990_tts_budget_stop.py", "tools/owner_scripts/5699_credit_key.py",
+    "tools/owner_scripts/install_tokens_stop_hook.py",
     "tools/owner_scripts/1951_credit_snapshot.py", "tools/console/migrations/0014_console_login.sql",
 })
 
 def keep_file(path):
     p = PurePosixPath(_p(path).lower())
-    return str(p) in KEEP_FILES or p.name in {".env", "secrets.json"} or p.suffix in {".pem", ".key", ".p12", ".pfx"}
+    return (str(p) in KEEP_FILES or p.name.startswith((".env", "credentials.", "secrets."))
+            or p.suffix in {".pem", ".key", ".p12", ".pfx"})
+
+def _test_fixture_path(path):
+    parts = PurePosixPath(path.lower()).parts
+    name = parts[-1]
+    return (bool({"test", "tests", "testdata", "fixtures", "scenarios"} & set(parts[:-1]))
+            or name.startswith(("test_", "scenario_"))
+            or any(marker in name for marker in (".test.", ".spec.", ".scenario.")))
 
 def approval_path(path):
     p = _p(path)
@@ -415,7 +424,7 @@ def needs_owner(files, labels=(), patches=None, narrow=True):
             if keep_file(q) and not (q.lower() in KEEP_FILES and narrow and comment_only_file(f, patches)):
                 return f"touches secrets, keys, logins or money ({q})"
         changed = _changed(patches.get(p))
-        if changed and any(CREDENTIAL_LITERAL.search(line) for line in changed[0]):
+        if changed and not _test_fixture_path(p) and any(CREDENTIAL_LITERAL.search(line) for line in changed[0]):
             return f"adds apparent secrets or keys ({p})"
         if p in INSTRUCTION_FILES and _self_managed() and _owner_words(patches.get(f.get("path"))):      # #5655: FLOW.md would else reach the approver as 'working-rules'
             return f"a permission, money, privacy or delete line in an instruction file ({p})"

@@ -1045,8 +1045,9 @@ def _ensure_locked(pr, issues, head, title, verdict, repo, post, existing, retir
         state, area, plain = card_info(pr)
         if state == "failed": _read_failed(pr, head, state); return None      # #4242: a failed read is no reason to ask the owner: nothing is recorded, the next pass reads again
         _read_ok(pr, head)
-        if not area and not after: return ""
-        why_text = ". ".join(x for x in (WHY_AFTER_NO, area) if x) if after or changed_after_no(pr, head, issues) else area      # #5685: the card says why he is asked after a 'no', and why this kind of PR is his
+        after = after or changed_after_no(pr, head, issues)
+        if not area and not after: return None if after is None else ""
+        why_text = ". ".join(x for x in (WHY_AFTER_NO, area) if x) if after else area      # #5685: the card says why he is asked after a 'no', and why this kind of PR is his
     else: why_text, plain = (why or ""), (card_plain(pr, repo) if post is None else "")
     if post is None:                                                # #4864: a NEW card only for a final PR (PASS on this head, all checks green, no FIX or failed test after it); read only here, after every early return and the file-list read
         fin = FINAL(pr, head)

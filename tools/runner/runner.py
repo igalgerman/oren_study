@@ -890,9 +890,7 @@ def merged_by_kind(pr, sha, issues):
 APPROVER_START_MIN = int(CFG.get("approver_start_min", 15))       # #2644: no approver row in the review log this long after the marker = its start failed
 APPROVER_ANSWER_MIN = int(CFG.get("approver_answer_min", 240))    # #2644: a started approver silent this long = no answer
 _MO = __import__("merge_ok")
-APPROVER_WHY_HE = {"rejected": _MO.WHY_REJECTED, "not started": f"{_MO.APPROVER_NAME} לא הצליח להתחיל",
-                   "no answer": f"{_MO.APPROVER_NAME} לא ענה", _MO.AFTER_NO: _MO.WHY_AFTER_NO,      # #5685
-                   "refused": f"{_MO.APPROVER_NAME} לא התחיל: מגבלת ההרצות של המשימה"}   # #4004
+APPROVER_WHY_HE = {"rejected": _MO.WHY_REJECTED, _MO.AFTER_NO: _MO.WHY_AFTER_NO}
 
 def approver_why(pr, sha, issues, stuck):
     """#3500: the card's why for a stuck approver; a rejection also carries the approver's own reason (one plain sentence; none readable = the plain line)."""
@@ -2529,39 +2527,6 @@ def held_follows(h, info):
     if h.get("model") or info.get("mergeable") == "CONFLICTING" or not re.fullmatch(r"[0-9a-f]{40}", info.get("sha") or ""): return False
     try: return bool(HELD_MAIN_ONLY(h.get("pr"), h.get("sha"), info["sha"]))
     except Exception: return False
-
-def held_merge_ok(n, info, gate=None):
-    """#1259: True while issue n waits for the owner's merge-OK on the same head and the gate is still closed (no new run).
-    Head moved / gate open -> the hold is dropped; gate unreadable -> not held this pass (retry)."""
-    f = _resume_file(n, "merge_ok_hold")
-    try: h = json.loads(f.read_text(encoding="utf-8"))
-    except (OSError, ValueError): return False
-    if not info: f.unlink(missing_ok=True); return False
-    if info.get("sha") != h.get("sha"):
-        if not held_follows(h, info): f.unlink(missing_ok=True); return False
-        log_line(f"{now()} #{n}: held PR #{h.get('pr')} head {str(h.get('sha'))[:7]} -> {info['sha'][:7]} only merged main: still held for the merge-OK, no run (#4611)")
-        h["sha"] = info["sha"]; h.pop("refused", None); f.write_text(json.dumps(h), encoding="utf-8")
-    if parse_verdict(info.get("verdict"))[0] == "fix": f.unlink(missing_ok=True); return False      # #4850: a FIX on the held head (e.g. the approver's fixable REJECT sent back to the worker): the PR gets its fix run, no wait for an OK
-    if red_releases(h, info): f.unlink(missing_ok=True); return False      # #3492: a failed check on the held head: waiting for an OK is pointless, the PR gets its fix run (the merge step returns CI RED). #4611: see red_releases
-    if h.get("equivalent_wait") and not _approver_code(h["pr"], h["sha"], h["issues"]):
-        if not _approved_for(h["pr"], h["sha"], h["issues"]) and __import__("approver").pending_equivalent(sys.modules[__name__], h["pr"], h["sha"], h["issues"]): return True
-        f.unlink(missing_ok=True); return False  # #4611: the older approver answered or timed out
-    if h.get("model") and not _approver_code(h.get("pr"), h.get("sha"), h.get("issues") or [n]) and main_moved_while_held(n, h): f.unlink(missing_ok=True); return False   # #3830; #4611: only while NO approver works on this head: an approver run on it is not thrown away (a release made a main merge, a new head, a new approver + review every time main moved: 7 heads, 14 Opus runs in 5 h)
-    if h.get("model") and h.get("kind"):                     # #3049: a moved kind: an Opus review alone never releases it (the approver must approve), only the approval or a stuck approver (then the merge step posts the owner card)
-        if _approved_for(h.get("pr"), h.get("sha"), h.get("issues") or [n]) or approver_first_stuck(h.get("pr"), h.get("sha"), h.get("issues") or [n]) not in ("", _MO.UNREAD): f.unlink(missing_ok=True); return False   # no approver code for the head = stuck: the merge step asks again or posts the card
-        return True
-    if h.get("model"):                                       # #2644: waits for the Opus approver, no owner card; released by an Opus review on the head or the approval
-        if model_gate_cleared(h.get("pr"), h.get("sha"), h.get("issues") or [n]): f.unlink(missing_ok=True); return False
-        if APPROVER_STUCK(h.get("pr"), h.get("sha"), h.get("issues") or [n]):   # rejected / start failed / no answer: drop the hold; the merge step retries or handles the verdict
-            f.unlink(missing_ok=True); return False
-        return True
-    st = (gate or MERGE_OK)(h.get("pr"), h.get("sha"), h.get("issues") or [n])
-    if st == "closed":
-        MERGE_OK_POST(h.get("pr"), h.get("sha"), h.get("issues") or [n])     # #1349: checks that turned green after the hold started
-        _mark_refused(f, h)
-        return True
-    if st == "open": f.unlink(missing_ok=True)
-    return False
 
 def open_pr_resumes(chosen, lookup, gate=None):
     """#295: before a pass starts issue n, look up its open PR (lookup(n) -> pr_resume_info or None). PR open -> no new worker:

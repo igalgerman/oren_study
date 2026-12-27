@@ -82,7 +82,16 @@ start(41, H1, R.APPROVER_START_MIN + 1, logged=False)               # ... but af
 assert R.APPROVER_STUCK(41, H1, [41]) == "not started" and held(41, H1) is False
 e, p = card(41, H1); assert e.model and p == [], p
 start(42, H1, R.APPROVER_ANSWER_MIN + 1)                            # started, silent too long
-assert R.APPROVER_STUCK(42, H1, [42]) == "no answer" and held(42, H1) is False
+assert R.APPROVER_STUCK(42, H1, [42]) == "no answer" and held(42, H1) is True
+refused = R._approver_refused(44, H1, [44])
+refused.parent.mkdir(parents=True, exist_ok=True)
+refused.write_text("run cap", encoding="utf-8")
+wait, cap_cards = card(44, H1)
+assert wait.model and wait.equivalent_wait and not cap_cards
+assert R.merge_ok_hold(44, wait)
+for _ in range(4):
+    assert R.held_merge_ok(44, {"sha": H1})
+assert not R.held_merge_ok(44, {"sha": H2})
 comments[:] = [{"body": f"approver PR #43 head {H1} APPROVE fedcba9876543210"}]
 start(43, H1, R.APPROVER_ANSWER_MIN + 1); assert R.APPROVER_STUCK(43, H1, [43]) == ""                       # approved is never 'stuck'
 R.MERGE_OK = lambda *a: "open"; R.model_gate_wait(40, H1, d, [40])  # the owner tapped OK on that card: through (no endless re-hold)

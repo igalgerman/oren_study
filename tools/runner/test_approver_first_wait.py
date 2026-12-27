@@ -143,7 +143,9 @@ assert R.held_merge_ok(5, info) is True, "the review alone must not release a mo
 assert R._resume_file(5, "merge_ok_hold").exists()
 approved[0] = True; assert R.held_merge_ok(5, info) is False and not R._resume_file(5, "merge_ok_hold").exists()          # approved: released
 approved[0] = False; assert R.merge_ok_hold(5, E) and R.held_merge_ok(5, info) is True
-stuck[0] = "no answer"; assert R.held_merge_ok(5, info) is False and not R._resume_file(5, "merge_ok_hold").exists()      # stuck: released (the merge step posts the card)
+for status in ("no answer", "refused"):
+    stuck[0] = status
+    assert R.held_merge_ok(5, info), status
 stuck[0] = ""
 # (c) a moved-kind hold for a head with no approver code (failed first file read) is released at once: the merge step asks again or posts the card
 class E3(E): sha = "f" * 40
@@ -164,7 +166,6 @@ assert R._approver_ask(1690, H8, [5], D) is False
 assert R._approver_code(1690, H8, [5]) == "", "a refused start must leave no marker that counts as a working approver"
 assert R.approver_first_stuck(1690, H8, [5]) not in R.CARD_STUCK, "refused by the cap: the orchestrator handles it"
 assert R.approver_first_stuck(1690, H8, [5], D) == "refused", "asking again does not start (or log) a second time for the head"
-assert "refused" in R.APPROVER_WHY_HE and R.approver_why(1690, H8, [5], "refused")
 # the sweep leaves the cap refusal with the orchestrator
 cards.clear()
 assert R.merge_ok_sweep([sweep_pr(H8)], post=post, issue_labels=nolab, first=lambda pr, labels: "slack-notify") == [] and cards == [], cards

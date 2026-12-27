@@ -5,7 +5,7 @@ import json, sys
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['gate_message', 'owner_allow', 'head_gate', 'pr_owner_gate']
+__all__ = ['gate_message', 'owner_allow', 'head_gate', 'pr_owner_gate', 'held_merge_ok']
 
 def gate_message(n, st, pr=None, head=None):
     """The refusal text for gate_status: a CLOSED gate, or an unreadable one (#636: #557 was merged while the owner's #64 question was unanswered).
@@ -64,3 +64,45 @@ def pr_owner_gate(n, pr):
     bad = head_gate(pr, head, body, f"Fixes #{n}", by_approver, plain)
     if not bad: return "open", head, ""
     return bad[1], head, gate_message(n, bad[1], pr, head)
+
+def held_merge_ok(n, info, gate=None):
+    """Keep merge waits on the same head out of the runner lanes (#1259)."""
+    R = _R()
+    f = R._resume_file(n, "merge_ok_hold")
+    try: h = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError): return False
+    if not info: f.unlink(missing_ok=True); return False
+    if info.get("sha") != h.get("sha"):
+        if not R.held_follows(h, info): f.unlink(missing_ok=True); return False
+        R.log_line(f"{R.now()} #{n}: held PR #{h.get('pr')} head {str(h.get('sha'))[:7]} -> {info['sha'][:7]} only merged main: still held for the merge-OK, no run (#4611)")
+        h["sha"] = info["sha"]; h.pop("refused", None); f.write_text(json.dumps(h), encoding="utf-8")
+    if R.parse_verdict(info.get("verdict"))[0] == "fix": f.unlink(missing_ok=True); return False      # #4850: a FIX on the held head (e.g. the approver's fixable REJECT sent back to the worker): the PR gets its fix run, no wait for an OK
+    if R.red_releases(h, info): f.unlink(missing_ok=True); return False      # #3492: a failed check on the held head: waiting for an OK is pointless, the PR gets its fix run (the merge step returns CI RED). #4611: see R.red_releases
+    pr, head, issues = h.get("pr"), h.get("sha"), h.get("issues") or [n]
+    if h.get("model"):
+        status = R.APPROVER_STUCK(pr, head, issues)
+        if status in ("refused", "no answer"):
+            return True
+        code = R._approver_code(pr, head, issues)
+        if h.get("equivalent_wait") and not code:
+            import approver
+            if not R._approved_for(pr, head, issues) and approver.pending_equivalent(R, pr, head, issues):
+                return True
+        elif not code and R.main_moved_while_held(n, h):
+            pass
+        elif h.get("kind"):
+            if not R._approved_for(pr, head, issues) and R.approver_first_stuck(pr, head, issues) in ("", R._MO.UNREAD):
+                return True
+        elif not R.model_gate_cleared(pr, head, issues) and not status:
+            return True
+        f.unlink(missing_ok=True)
+        return False
+
+    st = (gate or R.MERGE_OK)(pr, head, issues)
+    if st == "closed":
+        R.MERGE_OK_POST(pr, head, issues)  # #1349: checks may have turned green during the hold.
+        R._mark_refused(f, h)
+        return True
+    if st == "open":
+        f.unlink(missing_ok=True)
+    return False

@@ -7,7 +7,7 @@
 |---|---|---|
 | merge card, PR the Opus approver decides today (75 of 137) | the merge-system / owner-area card, before #3295 and #4788 | already automated: the approver decides |
 | merge card: a file named for secrets, keys, logins or money (27) | `approver.needs_owner`, `keep_word_path` | his: keys and money |
-| merge card: the approval rules change (10) | `approver.needs_owner`, `approval_path`, the `*_gate.py` rule | his: permissions |
+| merge card: the approval rules change (10) | `approver.needs_owner`, `approval_path`, the explicit agent-power gates | his: permissions |
 | merge card: a file is deleted (6) | `approver.needs_owner`, "deletes a file" | **automated by the switch**: git restores it, so the Opus approver decides |
 | merge card: labelled owner-merge / no-automerge (7) | the label | his while the label is on; the agents add it only for the kinds in this table that stay his |
 | merge card: settings or workflow secrets and permissions (2) | `merge_rules.RULE_PATHS`, `workflow_sensitive` | his: settings and permissions |
