@@ -19,7 +19,9 @@ class Site(http.server.BaseHTTPRequestHandler):
     def send(self, out, status=200, ctype="application/json"):
         b = (out if isinstance(out, str) else json.dumps(out, ensure_ascii=False)).encode(); self.send_response(status); self.send_header("content-type", ctype)
         self.send_header("content-length", str(len(b))); self.end_headers(); self.wfile.write(b)
+    def do_HEAD(self): self.send("", 404 if self.path.startswith("/api/tts/candidate") else 200)
     def do_GET(self):
+        if self.path.startswith("/api/tts/candidate"): return self.send({}, 404)      # no recording waits for review
         if self.path.startswith("/api/tts/listen/data"):
             return self.send({"choose": [{"id": "רבע", "w": "רבע", "s": S[0], "want": "רֶבַע", "vars": ["רעבע"]}, {"id": "כלב", "w": "כלב", "s": S[4], "want": "כֶּלֶב", "vars": []}],
                               "votes": {"רבע": {"v": "רעבע", "at": 7}, "כלב": {"v": "", "half": ["קלב"], "note": ECHO, "at": 8}, "עוגה": {"v": "עוגה", "at": 9}, "דני": {"v": "", "at": 9}},

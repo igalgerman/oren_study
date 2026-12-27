@@ -127,13 +127,20 @@ class WhisperModel:
   ok('voicelocal.py: the second listen hears the clip slower (longer), as float32', (await ear2.hear(Buffer.from('x'.repeat(92)), true)) === 'n100 float32'); ear2.close(); fs.rmSync(D, { recursive: true, force: true });
   /* 8. the real command on a fake site: measure first, then check, store and list; the output holds counts and short ids only */
   const http = require('http'), cp = require('child_process'), GOODMARK = 'שלום', V0 = 'he-IL-Chirp3-HD-Kore';
-  const cli = async (badHeard, args, state, goodHeard) => { const H = fs.mkdtempSync(path.join(os.tmpdir(), 'vlh-')), seen = { try: [], fix: [], review: null, other: [] };
-    const G10 = [...'אבגדהוזחטי'].map(c => 'שלום ' + c), B10 = [...'אבגדהוזחטי'].map(c => 'ספרת ' + c), clips = { [T1]: BAD, [GOODMARK]: goodHeard || 'ʃalom' }; G10.forEach(t => clips[t] = goodHeard || '~ʃalom'); B10.forEach(t => clips[t] = badHeard || 'x'); const SAID = [T1, GOODMARK].map(t => ({ t, v: V0, r: 0.9 }));
+  const cli = async (badHeard, args, state, goodHeard) => { const H = fs.mkdtempSync(path.join(os.tmpdir(), 'vlh-')), seen = { try: [], fix: [], publish: [], review: null, other: [] };
+    const G10 = [...'אבגדהוזחטי'].map(c => 'שלום ' + c), B10 = [...'אבגדהוזחטי'].map(c => 'ספרת ' + c), clips = { [T1]: BAD, [GOODMARK]: goodHeard || 'ʃalom' }; G10.forEach(t => clips[t] = goodHeard || '~ʃalom'); B10.forEach(t => clips[t] = badHeard || 'x'); const pending = {}; const SAID = [T1, GOODMARK].map(t => ({ t, v: V0, r: 0.9 }));
     const srv = http.createServer((q, a) => { const u = new URL(q.url, 'http://x'), t = u.searchParams.get('t'); let b = ''; q.on('data', d => b += d).on('end', () => {
       const J = o => { a.setHeader('content-type', 'application/json'); a.end(JSON.stringify(o)); }, A = x => { a.setHeader('content-type', 'audio/mpeg'); a.end(x); };
       if (u.pathname === '/api/tts') { if (!q.headers['x-cache-only'] || !clips[t]) { a.statusCode = 404; return J({ ok: false }); } return A(clips[t]); }
+      if (u.pathname === '/api/tts/candidate') {
+        if (!pending[t]) { a.statusCode = 404; return J({}); }
+        a.setHeader('x-voice-candidate', 'local-candidate'); return A(pending[t]);
+      }
+      if (u.pathname === '/api/tts/publish') {
+        const o = JSON.parse(b); seen.publish.push(o); clips[o.t] = pending[o.t]; delete pending[o.t]; return J({ ok: true });
+      }
       if (u.pathname === '/api/tts/try') { seen.try.push(t); return A(GOOD); }
-      if (u.pathname === '/api/tts/fix' && q.method === 'POST') { const o = JSON.parse(b); seen.fix.push(o); clips[o.t] = GOOD; return J({ ok: true, changed: 1 }); }
+      if (u.pathname === '/api/tts/fix' && q.method === 'POST') { const o = JSON.parse(b); seen.fix.push(o); pending[o.t] = GOOD; return J({ ok: true, changed: 1, candidate: 'local-candidate' }); }
       if (u.pathname === '/api/tts/listen/data') return J({ votes: {}, choose: [], marks: [...G10.map(t => ({ t, v: V0, r: 0.9, ok: true, at: 1 })), ...B10.map(t => ({ t, v: V0, r: 0.9, ok: false, at: 1 }))] });
       if (u.pathname === '/api/tts/fix') return J({});
       if (u.pathname === '/api/tts/review' && q.method === 'POST') { seen.review = JSON.parse(b).filter(x => !x.voiceHealth); return J({ ok: true }); }
@@ -157,7 +164,7 @@ class WhisperModel:
     fs.rmSync(H, { recursive: true, force: true }); return { out, code, seen, priv, step, st }; };
   const [run1, run2, run3, run4, run5] = await Promise.all([cli('sifʁut', ['--local']), cli('sifʁat', ['--local']), cli('sifʁut', ['--local', '--measure']), cli('sifʁat', ['--local', '--measure']), cli(null, ['--local', '--measure'])]);
   ok('--measure in CI: a pass opens the next steps, a finished fail does not but is no error, a crash is one', run3.step === 'pass=1' && run4.code === 0 && run4.step === '' && /measure: FAIL/.test(run4.out) && run5.code !== 0 && run5.step === '' && !/secret/.test(run5.out), JSON.stringify([run4.code, run4.step, run5.code, run5.out]));
-  ok('--local: the measurement passes, the wrong clip is made again in another form and stored', run1.code === 0 && /measure: PASS \(bad caught: pass, false alarms: pass;/.test(run1.out) && run1.seen.try[0] === 'ספרת הָאֲחָדוֹת' && run1.seen.fix.length === 1 && run1.seen.fix[0].v === V0 && run1.seen.fix[0].r === 0.9 && run1.seen.fix[0].only['האחדות'] === 'הָאֲחָדוֹת', run1.out + JSON.stringify(run1.seen));
+  ok('--local: the measurement passes, the wrong clip is made again in another form and stored', run1.code === 0 && /measure: PASS \(bad caught: pass, false alarms: pass;/.test(run1.out) && run1.seen.try[0] === 'ספרת הָאֲחָדוֹת' && run1.seen.fix.length === 1 && run1.seen.publish.some(x => x.t === T1 && x.candidate === 'local-candidate') && run1.seen.fix[0].v === V0 && run1.seen.fix[0].r === 0.9 && run1.seen.fix[0].only['האחדות'] === 'הָאֲחָדוֹת', run1.out + JSON.stringify(run1.seen));
   ok('--local: the open review page says pass or fail only, no counts', [run1, run2].every(r => r.seen.review && !/\d/.test(r.seen.review[0].n)) && /עבר/.test(run1.seen.review[0].n) && /לא עבר/.test(run2.seen.review[0].n) && run1.seen.review[0].st === 'ok', JSON.stringify(run1.seen.review));
   ok('--local: a measurement that fails changes no clip and lists none, only the verdict is shown', run2.code === 1 && /measure: FAIL \(bad caught: fail, false alarms: pass;/.test(run2.out) && !run2.seen.try.length && !run2.seen.fix.length && run2.seen.review && run2.seen.review.length === 1 && run2.seen.review[0].st === 'bad', run2.out + JSON.stringify(run2.seen));
   ok('--measure: numbers in the private file, nothing written to the site', run3.code === 0 && run3.priv && run3.priv.bad === 10 && run3.priv.caught === 10 && run3.priv.good === 10 && run3.priv.alarms === 0 && !run3.seen.fix.length && !run3.seen.review, run3.out + JSON.stringify(run3.priv));

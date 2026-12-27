@@ -345,7 +345,7 @@ const INIT = () => {
     const n = (src.match(/new SpeechSynthesisUtterance/g) || []).length;
     ok('only browserSay creates a browser utterance', n === 1 && /function browserSay\b(?:(?!\nfunction )[\s\S])*?new SpeechSynthesisUtterance/.test(src), n + ' found');
     // #2793: offline after the first part played, the browser voice reads only the rest, not the whole text again
-    ok('#2793 offline fallback after part k reads only the rest of the text', /browserSay\(rest,en\?'en':'he',why/.test(src) && /rest=raw\.length===parts\.length\?raw\.slice\(part\)\.join\(' '\):t/.test(src)); }
+    ok('#2793 offline fallback after part k reads only the rest of the text', /browserSay\(rest,en\?'en':'he',awaiting\?'voice-approval':why/.test(src) && /rest=raw\.length===parts\.length\?raw\.slice\(part\)\.join\(' '\):t/.test(src)); }
   // #400: after pregen, a read-only report counts the kid sentences with no recording yet (fake sentence list, no network)
   { const path = require('path'), os = require('os'), cp = require('child_process');
     const tool = path.join(L.ROOT, 'cf', 'tools', 'voicemissing.js');
