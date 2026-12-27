@@ -44,6 +44,7 @@ sent = []
 def fake_run(argv, **k):
     sent.append(argv[argv.index("--steps") + 1]); return types.SimpleNamespace(returncode=0, stdout="", stderr="")
 real_run, AP.subprocess.run = AP.subprocess.run, fake_run      # one subprocess module: script_gate's too
+_reg0 = OR.load_registry; OR.load_registry = lambda path=None: [dict(e, status="pending") if e["id"] in ("3381", "3385") else e for e in _reg0(path)]      # this suite tests the paste sentence, not the live status of these two
 def cards(sid):
     f = next(e["file"] for e in OR.load_registry() if e["id"] == sid)
     del sent[:]

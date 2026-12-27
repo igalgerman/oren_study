@@ -1,10 +1,11 @@
 // clock-ok: the test advances a fixed clock relative to the publication time.
+require('./lib'); // #284 and #791: every suite loads it
 const assert = require('node:assert/strict');
 const { test, after } = require('node:test');
 const { DatabaseSync } = require('node:sqlite');
 
 let passed = 0;
-after(() => console.log(`RESULT voice-publish ${passed} ${3 - passed}`));
+after(() => console.log(`RESULT voice-publish ${passed} ${4 - passed}`));
 
 const worker = import(process.env.VOICE_TEST_WORKER || '../cf/dist/_worker.js').then(m => m.default);
 function database() {
@@ -37,6 +38,7 @@ async function fixture(t, shards = false) {
       method, headers: { 'x-admin-key': key }, body: body === undefined ? undefined : JSON.stringify(body),
     }), env);
   return {
+    env,
     req,
     audio: text => req('?t=' + text, undefined, ''),
     stage: texts => req('/pregen', { texts }),
@@ -46,13 +48,11 @@ async function fixture(t, shards = false) {
   };
 }
 
-test('a candidate stays private until the exact recording passes or is approved', async t => {
+test('a recording made ahead or again stays private until the exact one passes or is approved', async t => {
   const f = await fixture(t);
-  assert.equal((await f.audio('on-demand')).status, 409);
-  assert.equal((await f.req('/waiting', undefined, '')).status, 401);
-  assert.deepEqual((await (await f.req('/waiting')).json()).items, [
-    { t: 'on-demand', v: 'he-IL-Chirp3-HD-Kore', r: 0.9 },
-  ]);
+  const live = await f.audio('on-demand'); // no clip and nothing waiting: made, stored and played at once
+  assert.equal(live.status, 200);
+  assert.equal(await live.text(), 'first recording');
   assert.deepEqual((await (await f.stage(['hello'])).json()).res, ['staged']);
   assert.equal((await f.audio('hello')).status, 409);
   assert.equal((await f.req('/candidate?t=hello', undefined, '')).status, 401);
@@ -125,6 +125,7 @@ test('one switch restores multiple clips through the 30-day rollback window', as
 
 test('online speech uses the browser voice while an on-demand recording is pending', async t => {
   const f = await fixture(t);
+  await f.stage(['on-demand']);
   const vm = require('node:vm');
   const fs = require('node:fs');
   const core = fs.readFileSync(require('node:path').join(__dirname, '../core.html'), 'utf8');
@@ -144,5 +145,40 @@ test('online speech uses the browser voice while an on-demand recording is pendi
   const speak = vm.runInNewContext(googleSay + '\ngoogleSay', context);
   await new Promise(resolve => speak('on-demand', 'en', 0, 0, false, resolve));
   assert.deepEqual(spoken, [{ text: 'on-demand', lang: 'en', why: 'voice-approval' }]);
+  passed++;
+});
+
+test('a typed message the game asked for reaches no Gemini route in the check', async t => {
+  const f = await fixture(t);
+  const fs = require('node:fs'), os = require('node:os'), path = require('node:path'), http = require('node:http');
+  const { spawn } = require('node:child_process');
+  const typed = 'סבתא צפורה מחכה לך בגינה', listed = 'כלב גדול'; // made up
+  assert.equal((await f.audio(encodeURIComponent(typed))).status, 200);
+  await f.stage([listed]);
+  const gemini = [];
+  const srv = http.createServer((q, a) => {
+    const chunks = [];
+    q.on('data', d => chunks.push(d)).on('end', async () => {
+      const u = new URL(q.url, 'http://x'), body = Buffer.concat(chunks).toString();
+      const send = async r => { a.writeHead(r.status, Object.fromEntries(r.headers)); a.end(Buffer.from(await r.arrayBuffer())); };
+      if (u.pathname === '/api/tts/nikud') { gemini.push(body); return send(Response.json({ res: JSON.parse(body).texts })); }
+      if (u.pathname === '/api/tts/verify') { gemini.push(body); return send(Response.json({ res: { heard: JSON.parse(body).t } })); }
+      const app = await worker;
+      send(await app.fetch(new Request('https://voice.test' + q.url, { method: q.method,
+        headers: { ...q.headers, 'x-admin-key': 'parent' }, body: body || undefined }), f.env));
+    });
+  });
+  await new Promise(r => srv.listen(0, '127.0.0.1', r));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'vpriv-')), pre = path.join(home, '.cache', 'oren-pregen'), vc = path.join(home, '.cache', 'oren-voicecheck');
+  fs.mkdirSync(pre, { recursive: true }); fs.mkdirSync(vc, { recursive: true });
+  fs.writeFileSync(path.join(pre, 'said.json'), JSON.stringify([listed])); fs.writeFileSync(path.join(pre, 'said.kind'), 'real');
+  fs.writeFileSync(path.join(vc, 'state.json'), '{}');
+  const child = spawn(process.execPath, [path.join(__dirname, '../cf/tools/voicecheck.js')], { env: { PATH: process.env.PATH, HOME: home, USERPROFILE: home,
+    SITE: 'http://127.0.0.1:' + srv.address().port, NO_PROXY: '127.0.0.1', PER_MIN: '100000', DAILY: '1000' } });
+  const code = await new Promise(r => { child.stdout.resume(); child.stderr.resume(); child.on('close', r); });
+  srv.close();
+  assert.equal(code, 0);
+  assert.ok(gemini.some(b => b.includes(listed)), 'the check did run: the listed sentence was sent');
+  assert.equal(gemini.filter(b => b.includes('צפורה')).length, 0);
   passed++;
 });

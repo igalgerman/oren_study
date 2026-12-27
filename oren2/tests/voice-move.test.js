@@ -37,9 +37,7 @@ function d1() {
 
   // before the change: clips in the game database
   const DB = d1(); const old = mk({ DB });
-  // Seed pre-gate recordings at their original keys for the migration checks.
   for (const w of words) await say(old, w);
-  DB.s.exec('UPDATE tts_audio SET key=substr(key,1,68); DELETE FROM tts_pending;');
   DB.s.exec("INSERT INTO saves(id,data,updated) VALUES('s','{}',1);CREATE TABLE evlog(id INTEGER PRIMARY KEY,ev TEXT);INSERT INTO evlog(ev) VALUES('e');");
   ok('without voice databases the clips stay in the game database (as before)', DB.n() === words.length, DB.n());
   ok('move without voice databases: refused, nothing lost', (await move(old)).ok === false && DB.n() === words.length);
@@ -69,7 +67,7 @@ function d1() {
 
   // a clip made again after the change (a voice fix) is newer than the old row: the move keeps the new one
   { const D = d1(), e = mk({ DB: D }); await say(e, 'אבא'); const two = { ...e, VOICE1: d1(), VOICE2: d1() };
-    D.s.prepare('UPDATE tts_audio SET key=substr(key,1,68),created=1').run(); const row = D.s.prepare('SELECT key FROM tts_audio').get();
+    D.s.prepare('UPDATE tts_audio SET created=1').run(); const row = D.s.prepare('SELECT key FROM tts_audio').get();
     const to = [two.VOICE1, two.VOICE2][parseInt(row.key.slice(4, 6), 16) & 1];
     to.s.exec('CREATE TABLE IF NOT EXISTS tts_audio(key TEXT PRIMARY KEY,bin BLOB,created INTEGER)');
     to.s.prepare('INSERT INTO tts_audio VALUES(?,?,2)').run(row.key, Buffer.from('FIXED'));

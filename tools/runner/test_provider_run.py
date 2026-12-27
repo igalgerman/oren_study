@@ -276,8 +276,58 @@ f = fake({"providers": None, "role_routing": {"worker": "router"}}); check(X.hoo
 
 plan = {"model": "opus", "effort": "high", "light": False}
 for cfg in (C, ON, share):
-    f = fake(cfg); check(X.review(f, 9, plan) == plan and X.tester(f, 9, "sonnet") == "sonnet", "review stays Opus high, the tester Sonnet")
+    f = fake(cfg); check(X.tester(f, 9, "sonnet") == "sonnet", "a tester of Claude keeps its model")
     X.note_review(f, 9, plan); rec = P.record(9, f.RUNS); check(rec["reviewers"][0]["model"] == "opus" and rec["tester"]["model"] == "sonnet", f"reviewer and tester in the record: {rec}")
+
+# #6174 a review or a tester run on Codex: which ones, what the runner gets back, and every failure = Claude does it
+import remote, review_log, tester as TT, runner as RR
+HEAD6, JR = "a" * 40, []
+def jfake(cfg=ON, say=(0, ""), text="", unsafe=(), **k):
+    X.HN.unsafe = lambda name: list(unsafe)
+    f = fake(cfg); f.told = []; f.tell_orchestrator = f.told.append; f.REPO = "o/r"; f.VIA = {}; f.noted = []; f.tester = TT
+    f.cur_repo, f.head_oid, f.tester_model, f._tester_file = lambda: "o/r", lambda pr: HEAD6, (lambda lv: "opus" if lv == "T3" else "sonnet"), lambda n: Path(f.RUNS) / str(n) / "tester_wait"
+    f.staged_call, f.note_tokens = lambda kind, n, fn, *a, **kw: fn(*a, **kw), lambda n, role, b: f.noted.append((n, role))
+    f.REVIEW_REPORT, f.LIGHT_REVIEW, f.NO_POLISH, f.review_colours = RR.REVIEW_REPORT, RR.LIGHT_REVIEW, RR.NO_POLISH, RR.review_colours
+    f.log_line = lambda t: JR.append(t); f.now = lambda: "now"
+    for a, v in k.items(): setattr(f, a, v)
+    del JR[:]
+    def run(what, pr, n, sha, model, effort, ask, timeout=0):
+        f.waits = f._tester_file(n).exists(); JR.append((what, pr, n, sha, model, effort, Path(ask).read_text(encoding="utf-8")))
+        if say != (0, ""): return say
+        c = Path(f.RUNS) / "comment.md"; c.write_text(text, encoding="utf-8"); return 0, f"x\nRESULT: DONE {c}"
+    X.codex_judge = run; return f
+real_judge, real_unsafe, MED = X.codex_judge, X.HN.unsafe, {"model": "opus", "effort": "medium", "light": False, "polish": False, "why": "w"}
+runs6 = lambda: [j for j in JR if isinstance(j, tuple)]
+f = jfake(text="ok\nVERDICT: PASS\n")
+body, line, ran = X.review(f, 9, 77, HEAD6, "", MED, JR.append)
+check(line == "VERDICT: PASS" and runs6()[0][:6] == ("review", 77, 9, HEAD6, "gpt-6.3-astra", "medium") and f.VIA == {9: "codex"} and f.noted == [(9, "reviewer")], f"Codex reviews with its strong model: {JR} {f.VIA}")
+check(ran["model"] == "gpt-6.3-astra" and ran["why"] == "w", f"the plan it ran with goes to the log: {ran}")
+review_log.record(77, HEAD6, ran["model"], ran["effort"], "review", "pass", f.RUNS); check(not review_log.opus_pass(77, HEAD6, f.RUNS) and review_log.pass_on_head(77, HEAD6, f.RUNS) == "pass", "its PASS is never the Opus PASS of the merge gate: the Opus approver still looks before the merge")
+X.note_review(f, 9, ran); check(P.record(9, f.RUNS)["reviewers"][0]["provider"] == "codex", "the record names Codex")
+ask = runs6()[0][6]; check(all(w in ask for w in ("`_factory/`", "`diff.patch`", "READ: diff=ok issue=ok gate=ok", "VERDICT: PASS-NOTES", "mp-code-review")), "the reviewer's task")
+def none(why, f, plan=MED, sha=HEAD6): check(X.review(f, 9, 77, sha, "", plan, JR.append) is None and not runs6() and not f.VIA, f"{why}: Claude reviews: {JR}")
+none("switched off", jfake(C)); none("a high review", jfake(), {**MED, "effort": "high"}); none("no head", jfake(), sha=""); none("another repo", jfake(cur_repo=lambda: "o/game"))
+f = jfake(); P.note_record(9, "worker", {"provider": "codex"}, f.RUNS); none("Codex wrote the PR", f)
+f = jfake(); P.note_record(9, "worker", {"provider": "codex"}, f.RUNS); P.note_record(9, "worker", {"provider": "claude"}, f.RUNS); none("Codex wrote a part of the PR", f)
+f = jfake(); X.begin_extra(4, f.RUNS); none("Codex works on a task", f)
+f = jfake(); P.note_block("codex", "local", "limit", "x", f.RUNS); none("Codex is blocked", f)
+for out, blocks in (((1, "RESULT: LIMIT stopped: the plan week reached 60%"), True), ((1, "RESULT: FAILED not posted: no READ line that says diff, issue and gate were read"), False), ((1, "RESULT: FAILED another Codex run is going: one at a time"), False), ((None, ""), True)):
+    f = jfake(say=out); check(X.review(f, 9, 77, HEAD6, "", MED, JR.append) is None and len(runs6()) == 1 and not f.VIA and bool(P.state(f.RUNS).get("blocks")) == blocks, f"{out}: Claude reviews, the provider is blocked only for its own fault: {JR}")
+f = jfake(text="SCENARIO 1: a -> pass\nTEST: PASS\n"); got = X.test(f, 9, 77, "T2")
+check(got[1] == "TEST: PASS" and runs6()[0][:6] == ("test", 77, 9, HEAD6, "gpt-6.2-sol", "medium") and f.waits and not f._tester_file(9).exists(), f"Codex tests the PR's head, and the no-progress alarm sees it: {JR}")
+check(P.record(9, f.RUNS)["tester"]["provider"] == "codex" and X.test_fields(9, "sonnet") == {"tester_model": "gpt-6.2-sol", "via": "codex"} and X.test_fields(9, "sonnet") == {"tester_model": "sonnet"}, "one stats line with its real model, then Claude's again")
+check(all(w in runs6()[0][6] for w in ("http://localhost:8788/?auto=1", "node oren2/ci/local_preview.js`", "never test on the live site", "tour.js", "SCENARIO 1:", "1366x768")) and "pages.dev" not in runs6()[0][6], "the tester's task: the local preview, never a Cloudflare address (#6163)")
+f = jfake(text="TEST: PASS\n"); X.test(f, 9, 77, "T3"); check(runs6()[0][4] == "gpt-6.3-astra", "a T3 test (Opus on Claude) gets the strong model"); X.TESTED.clear()
+f = jfake(say=(1, "RESULT: FAILED a tester run needs on this machine: browser (codex_launch.py tools)")); check(X.test(f, 9, 77, "T2") is None and not P.state(f.RUNS).get("blocks"), "no browser: Claude tests, Codex stays free for work")
+f = jfake(C); check(X.test(f, 9, 77, "T2") is None and not runs6(), "switched off: Claude tests")
+f = jfake(unsafe=["sandbox closes the rest"]); none("a hard stop does not hold (#6182)", f); check(len(f.told) == 1 and "sandbox closes the rest" in f.told[0], f"one alarm: {f.told}")
+def row6(v): return {**ON, "role_routing": {**ON["role_routing"], "reviewer": v}}
+for v in ("claude:opus", "claude"): none(f"#6177 the owner's row {v}", jfake(row6(v)))
+f = jfake(row6("codex"), text="ok\nVERDICT: PASS\n"); check(X.review(f, 9, 77, HEAD6, "", MED, JR.append) is not None and len(runs6()) == 1, f"#6177 a row that names Codex: Codex reviews: {JR}")
+X.codex_judge, X.HN.unsafe = real_judge, real_unsafe
+# the runner really asks: both places where a review PASS goes to a tester, and the review round
+src = (HERE / "runner.py").read_text(encoding="utf-8")
+check(src.count('__import__("provider_run").test(sys.modules[__name__], n, pr, lv) or remote_tester(') == 2 and src.count('elif tk[0] == "go" and (cx := __import__("provider_run").review(sys.modules[__name__], n, pr, reviewed["sha"]') == 1, "runner.py calls them; a review only while this run holds the claim of the diff")
 P.usage_now = real_usage; X.RUN.update(real_run)
 
 # #5113: a pick that run_pass refuses holds no extra slot (the real run_pass; GitHub, the governor and the start are fakes)

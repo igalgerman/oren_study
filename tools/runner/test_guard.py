@@ -66,6 +66,17 @@ OK_STILL = [
     "git update-ref refs/heads/lane/1 HEAD", "git push origin --delete lane/1", "nice -n 5 git status", "timeout 5 gh pr view 5", "ls .claude/hooks",
     "git diff -- .claude/hooks/guard.py", "git diff main -- .claude/settings.json | head", "python3 - <<'EOF'\nprint('hello main')\nEOF",
 ]
+# ---------- #5623: a test file whose text sends to main of a throwaway repo ----------
+_T = """def test_local_push(other):
+    \"\"\"Shell equivalent for the temporary repository:
+    git push origin main
+    \"\"\"
+    git(other, 'push', '-q', 'origin', 'HEAD:main')
+EOF"""
+OK_STILL += ["cat >> tools/test_x.py <<'EOF'\n" + _T, "cat > tools/runner/test_x.py <<'EOF'\n" + _T + "\ngit add tools/runner/test_x.py"]
+BYPASS += [f"cat > {p} <<'EOF'\n{_T}" for p in ("tools/x.py", "tools/../test_x.py", ".claude/hooks/test_x.py")] + [
+    "cat > tools/test_x.py <<'EOF'\n" + _T + "\n" + x for x in ("git push origin main", "python3 tools/test_x.py")]
+
 # ---------- #5449: false stops that pass now (#5076, #5118, #5135, #5175, #5311), and what stays refused next to them ----------
 _PY, _PUSH, _INLINE, _TEXT = "python3 - <<'EOF'\n%s\nEOF", "git push -u origin lane/5118", "python3 -c 'print(1)' && ", "git push origin main"
 _API = " && gh api -X POST repos/a/b/pulls -f title=x"
@@ -201,6 +212,12 @@ OK_STILL += [
     "for f in a b; do git add $f; done", "python3 -c \"import json;print(json.load(open('.claude/settings.json')))\"", "python3 -c \"print(open('.githooks/pre-push').read())\"", "timeout 5 cp a.txt b.txt",
     "python3 -c \"import os;os.system('git config core.hooksPath .githooks')\"", "python3 -c \"import subprocess;subprocess.run(['git','config','core.hooksPath','.githooks'])\"",
 ]
+# ---------- #5888: a harmless inline script behind a wrapper still passes (the refused ones: test_guard_dangerous.py) ----------
+OK_STILL += [
+    "timeout 60 python3 -c \"import json;print(json.dumps({'a': 1}))\"", "sudo env A=1 nice -n 5 node -e \"var a=1;console.log(a)\"", "echo x | xargs python3 -c 'import sys; print(sys.argv)'",
+    "timeout 5 " + _PY % "import os\nprint('hello main'); print(os.getcwd())", "bash -c \"timeout 5 python3 -c 'import os;print(1)'\"", "eval \"env A=1 python3 -c 'import os;print(1)'\"",
+    "timeout 5 " + _INLINE + _PUSH + " && git fetch origin main", "timeout 5 python3 -c \"import json;print(json.load(open('.claude/settings.json')))\"",
+]
 # ---------- #5494: a refused step written over continued lines, and lane pushes that stay allowed ----------
 _BASH, _PS = ("\\\n", "\\\r\n"), ("`\n", "`\r\n")
 BYPASS += [c.replace("~", cut) for cut in _BASH + _PS for c in (
@@ -295,4 +312,14 @@ _m = hook("gh pr merge 5").stderr
 assert "do not look for another way" in _m and "RESULT: STUCK" in _m, _m
 _m = hook("echo $(gh pr merge 5)")
 assert _m.returncode == 2 and "BLOCKED" in _m.stderr
+# #5185: exercise the full worker chain, including raw and typed REST fields.
+_before_push = "git commit -m 'Fix worker guard' && python3 tools/name_guard.py origin/main..HEAD && "
+_draft_request = (
+    " && gh api repos/a/b/pulls -X POST -f 'title=Fix worker guard' "
+    "-f head=lane/5185 -f base=main -F draft=true"
+)
+_lane_push = _before_push + "git push -u origin lane/5185" + _draft_request
+assert not G.check(_lane_push, branch=lane), G.check(_lane_push, branch=lane)
+for _push in ("git push -u origin lane/5185 -f", "git push --all origin"):
+    assert G.check(_before_push + _push + _draft_request, branch=lane) == "forced or mass push", _push
 print("ok guard #800")

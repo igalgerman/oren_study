@@ -8,6 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import no_lane as NL, blocker_hygiene as BH, prio_ladder as PL   # #5067: the picker's own rule for what can block; #5068: the one label rule (pure, no I/O)
 
+import voice_health
+
 STALE_S = 600            # a source older than 10 min is unknown
 LOOP_STALE_S = 1200      # #2786: files the watchdog writes once per loop (a loop can take over 10 min): 20 min, and the board says how old the GitHub read is
 STRIP_STEP_S = 900       # #3402: the 24 h strip = the journal's samples in 15-min buckets (96); the board keeps no history points of its own
@@ -1537,7 +1539,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
             "owner_q_by_project": _owner_q_by_project(ny, gh, reg, oq),   # #3734 the same items per project (they add up to owner_q)
             "owner_later": _later(runs, now, not_yet, _by_number(gh), _console_base()), "providers": _providers(runs, now),   # #3954 folded, not counted (main's data: owner_todo's last tick); #5061
             "owner_qs": _questions(ny, _by_number(gh), _console_base()),   # #3726: questions, merge cards and steps, oldest first
-            "health": health, "agent_alarms": agent_alarms, "split_check": split, "held": _held(runs, gh),
+            "health": health, "voice_health": voice_health.latest(Path(runs) / voice_health.FILE, now), "agent_alarms": agent_alarms, "split_check": split, "held": _held(runs, gh),
             "gh_pct": gh_pct,
             "main_ci": None if ci is None else _ci_state(ci), "main_ci_run": ci.get("run") if ci and _ci_state(ci) == "fail" else None,
             "usage": u,

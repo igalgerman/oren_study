@@ -24,6 +24,7 @@
    while RESERVE (default 5) of each model's DAILY (default 20) Gemini calls are left for targeted runs (--pages).
    Env: SITE, PER_MIN (default 8), WRITES (KV writes this script may use a day, default 250), MAX_MIN (stop after n min)                    */
 const path = require('path'), fs = require('fs'), os = require('os');
+const { createHash } = require('node:crypto');
 const { sid, errLine } = require('./shortid.js');   // #5770 output holds counts and short ids only; full findings go to the review page
 const VL = require('./voicelocal.js'), { plain, tokens, mat, variants } = VL;   // #5761 the local checker and the shared Hebrew helpers
 const MAIN = require.main === module;   // required by tests: only the functions, no run
@@ -46,7 +47,10 @@ const qday = (d = new Date()) => d.toLocaleDateString('en-CA', { timeZone: 'Amer
 const log = m => { const l = new Date().toISOString().slice(11, 19) + ' ' + m; console.log(l); fs.appendFileSync(LOG, l + '\n'); };
 let S = { items: {}, nik: {}, applied: {}, queue: [], day: '', writes: 0 };
 const HAD = fs.existsSync(STATE);   // #815 no state file = an empty cache (the first run in a new repo)
+// Cached state can be uploaded by CI. Keep measurement counts in the private report.
+const cachedMeasure = ({ pass, few, limit, by, sig }) => ({ pass, few, limit, by, sig });
 try { S = { ...S, ...JSON.parse(fs.readFileSync(STATE, 'utf8')) }; } catch (e) {}
+if (S.measure) S.measure = cachedMeasure(S.measure);
 const save = () => fs.writeFileSync(STATE, JSON.stringify(S));
 if (S.day !== today()) { S.day = today(); S.writes = 0; }
 
@@ -169,7 +173,7 @@ const RISKY = [
   { w: 'למלה', s: 'תפוח איזו תמונה מתאימה למלה?', want: 'לַמִּלָּה', vars: ['למלה', 'למילה', 'לַמִּלָּה'], ctx: false, hint: 'המילה מילה לא נכונה' },
 ];
 
-let SAID = [], DICT = {};
+let SAID = [], DICT = {}, PREGEN = {}, votesForHealth = {};
 const item = x => typeof x === 'string' ? { t: x.slice(0, 400).trim(), v: VOICE, r: RATE } : { t: String(x.t).slice(0, 400).trim(), v: x.v || VOICE, r: +x.r || RATE };
 const id = it => it.v + '|' + it.r.toFixed(2) + '|' + it.t;
 // Pregen uses bare text for the default clip and an unpadded rate for other clips.
@@ -267,6 +271,7 @@ async function pages(votes, marks) {
   const ids = new Set(choose.filter(c => !c.id.endsWith('#')).map(c => c.id)); let n = 1;
   for (const c of choose) if (c.id.endsWith('#')) { while (ids.has(c.w + '#' + n)) n++; c.id = c.w + '#' + n; ids.add(c.id); }
   S.queue = choose;
+  votesForHealth = votes || {};
   // spot-check: risky sentences first (math words, homographs, numbers, short items, English), then a random sample
   const RISK = /עשרות|אחדות|מאות|ספר|עשר|שארית|כפול|חילוק|חיסור|חיבור|שווה|שוה|זוגי|חצי|רבע|שליש|ישן|פתח|שמה|אחר|שמונה/;
   const score = x => (/\d/.test(x.t) ? 6 : 0) + (x.st === 'bad' ? 9 : 0) + (x.st === 'fix' ? 5 : 0) + (RISK.test(x.t) ? 3 : 0) + (/\d/.test(x.t) ? 1 : 0) + (tokens(x.t).length <= 2 ? 2 : 0) + (/[A-Za-z]/.test(x.t) ? 2 : 0);
@@ -305,8 +310,41 @@ async function review() {
     return { t: x.t, n: x.n || x.t, st: x.st, note: f ? note + MARK + f : note, v: x.v, r: x.r }; });
   const order = { bad: 0, fix: 1, ok: 2 }; L.sort((a, b) => order[a.st] - order[b.st]);
   const m = S.measure; if (m) L.unshift({ t: '', n: `הבודק המקומי מול הסימונים שלך: ${m.pass ? 'עבר' : m.few ? 'אין עדיין מספיק סימונים' : 'לא עבר'}`, st: m.pass ? 'ok' : 'bad', note: '' });   // #5761 this page has no login: the verdict only, the numbers stay in the private file
-  const { status, j } = await call('/api/tts/review', L); S.writes++; save();
+  const { status, j } = await call('/api/tts/review', [{ t: '', voiceHealth: voiceHealth() }, ...L]); S.writes++; save();
   log(`review: ${L.length - (m ? 1 : 0)} sentences (${status} ${j && j.ok ? 'ok' : 'failed'}) → ${SITE}/api/tts/review`);
+}
+
+const healthKey = key => createHash('sha256').update(key).digest('hex');
+function voiceHealth() {
+  const now = Math.floor(Date.now() / 1000), prev = S.healthSince || {};
+  const unchecked = Object.create(null), waiting = Object.create(null);
+  let bad = 0, missing = 0;
+  const made = PREGEN.done;   // no pregen state (voice-local run): what was recorded is unknown here
+  for (const x of SAID) {
+    const k = id(x), o = S.items[k] || {}, local = (S.local || {})[k]?.st;
+    const failed = o.st === 'bad' || local === 'bad' || local === 'wait';
+    const heard = checked(o) || ['ok', 'fix', 'bad', 'wait'].includes(local);
+    const verified = heard && !(o.st === 'fix' && !o.at && local !== 'fix' && local !== 'ok');
+    if (failed) bad++;
+    // A successful listen or repair can discover audio after pregen saved its snapshot.
+    const ageKey = healthKey(k), since = prev.unchecked?.[ageKey];
+    if (made && !made[pregenKey(x)] && !heard) missing++;
+    else if (!verified && (made || heard || since !== undefined)) unchecked[ageKey] = since ?? now;
+  }
+  for (const q of S.queue) {
+    if (q.id in votesForHealth || q.id in S.applied) continue;
+    const k = healthKey(q.global ? q.id : JSON.stringify([q.id, q.t || q.s]));
+    waiting[k] = prev.waiting?.[k] ?? now;
+  }
+  S.healthSince = { unchecked, waiting };
+  if (made) S.healthMissing = missing; else missing = S.healthMissing || 0;
+  const summary = { missing, bad };
+  for (const [name, entries] of Object.entries(S.healthSince)) {
+    const times = Object.values(entries);
+    summary[name] = times.length;
+    summary[name + 'Since'] = times.length ? Math.min(...times) : 0;
+  }
+  return summary;
 }
 
 /* one sentence: blind listen (twice when something differs), compare with the intended reading */
@@ -324,7 +362,8 @@ async function publishChecked(it, candidate) {
   const { j } = await call('/api/tts/publish', { ...it, candidate, verdict: 'pass' });
   return !!(j && j.ok);
 }
-async function check(it, want = S.nik[it.t]) {
+async function check(it) {
+  const want = S.nik[it.t];
   if (it.v.startsWith('he-') && !want) return { st: 'err' };
   let candidate;
   try { candidate = (await candidateOf(it, 'HEAD'))?.id; } catch (e) { if (e instanceof NoKey) throw e; return { st: 'err' }; }
@@ -359,14 +398,14 @@ const sigOf = raw => String(typeof raw === 'string' ? raw : raw.at || raw.v);
 const reviewData = html => { const m = /const D=(\[[\s\S]*?\]);let a,/.exec(html || ''); try { return m ? JSON.parse(m[1]) : []; } catch (e) { return []; } };
 function seed(st, { votes, choose, review }, said, made) {
   for (const [k, raw] of Object.entries(votes || {})) st.applied[k] = sigOf(raw);
-  for (const x of review || []) if (x && x.t && checked(x) && x.st !== 'bad') { const it = item(x); st.items[id(it)] = { ...it, st: x.st, n: x.n || x.t, note: x.note || '', pend: [], at: 1 }; }
+  for (const x of review || []) if (x && x.t && checked(x)) { const it = item(x); st.items[id(it)] = { ...it, st: x.st, n: x.n || x.t, note: x.note || '', pend: [], at: x.st === 'bad' ? 0 : 1 }; }
   st.queue = choose || []; st.regen = st.regen || {}; for (const x of said) if (made[pregenKey(x)]) st.regen[pregenKey(x)] = 'num2';
   return st; }
 // Old runs labeled a listen without the intended reading as ok.
 const unverified = x => x.st === 'ok' && (x.note || '').startsWith('לא נבדק מול ניקוד');
 const checked = x => ['ok', 'fix', 'bad'].includes(x.st) && !unverified(x);
 /* #405: what to listen to = every sentence of the pregen list not checked yet (plain, English, not only risky/new ones) */
-const todo = (said, items, again) => said.filter(x => { const o = items[id(x)]; return again || !o || !o.st || unverified(o) || o.st === 'err' || (o.st === 'fix' && !o.at); });
+const todo = (said, items, again) => said.filter(x => { const o = items[id(x)]; return again || !o || !o.st || unverified(o) || o.st === 'err' || (o.st === 'fix' && !o.at) || (o.st === 'bad' && o.at === 0); });
 /* #405: a static pass over every sentence (no network): what the voice is likely to misread.
    spell = a spelling the voice reads wrong (fix it at the source); num-noun = a digit before a plural noun the worker's
    number gender list (ng in numbers.js) does not know (the number may get the wrong gender); risky = a homograph
@@ -421,7 +460,7 @@ async function local() {
         return candidate ? candidate.bytes : clipOf(x);
       };
       let r;
-      try { r = await VL.checkClip(x.t, nik(x.t), WORDLIST, io); }
+      try { r = await VL.checkClip(x.t, nik(x.t), WORDLIST, io, S.measure.limit); }
       catch (e) { if (e instanceof NoKey) throw e; r = { st: 'wait' }; }
       if ((r.st === 'ok' || r.st === 'fix') && !await publishChecked(x, candidate?.id)) r = { st: 'wait' };
       C[r.st] = (C[r.st] || 0) + 1; n++;
@@ -443,11 +482,15 @@ async function measureLocal(nik, ear) {
   const dict = (await call('/api/tts/fix')).j; if (!dict) { log('measure: the site did not answer'); process.exitCode = 1; return; }
   const L = VL.marked(j.marks || [], x => (S.items[id(x)] || {}).st === 'fix' || !x.ok && !!(S.regen || {})[pregenKey(x)] || VL.repaired(x, dict, j.votes || {})), rows = [];
   const sig = sid(JSON.stringify([checker(), L])); if (S.measure && S.measure.sig === sig) { log(`measure: ${S.measure.pass ? 'PASS' : 'FAIL'} (an earlier run: same checker, same marks)`); if (!S.measure.pass) process.exitCode = 1; return S.measure; }
-  for (const x of L) { const n = nik(x.t); if (!n) continue; const r = await VL.checkClip(x.t, n, WORDLIST, localIo(ear, x, false)); if (r.st !== 'none') rows.push({ id: sid(x.t), good: x.good, passed: r.st === 'ok', words: r.words, extra: r.extra, unknown: r.unknown }); }
-  const m = VL.measure(rows), dir = '~/.oren/'.replace('~', os.homedir()), file = path.join(dir, 'voicecheck-local.json'); fs.mkdirSync(dir, { recursive: true });
+  for (const x of L) { const n = nik(x.t); if (!n) continue;   // judged under every limit, the clip fetched and heard once
+    const io = localIo(ear, x, false), heard = {}, passed = {}; let clip, r;
+    const once = { ...io, clip: () => clip = clip || io.clip(), hear: (b, again) => heard[!!again] = heard[!!again] || io.hear(b, again) };
+    for (const limit of VL.LIMITS) { r = await VL.checkClip(x.t, n, WORDLIST, once, limit); if (r.st === 'none') break; passed[limit] = r.st === 'ok'; }
+    if (r.st !== 'none') rows.push({ t: sid(x.t), good: x.good, passed }); }
+  const m = VL.tune(rows), dir = '~/.oren/'.replace('~', os.homedir()), file = path.join(dir, 'voicecheck-local.json'); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...m, marks: L.length, judged: rows.length, rows }, null, 1));
   log(`measure: ${m.pass ? 'PASS' : 'FAIL'}${m.few ? ', too few marks to judge' : ''} (bad caught: ${m.sharp ? 'pass' : 'fail'}, false alarms: ${m.calm ? 'pass' : 'fail'}; the numbers: ${file})`); if (!m.pass) process.exitCode = 1;
-  return { ...m, by: checker(), sig };
+  return cachedMeasure({ ...m, by: checker(), sig });
 }
 if (!MAIN) module.exports = { clipOf, localIo, voteScope, variants, diff, todo, lint, report, sweepDue, mayCall, countCall, sweepNote, qday, sigOf, reviewData, seed, bump, S };
 else (async () => {
@@ -458,8 +501,9 @@ else (async () => {
     if (k !== 'real') { console.log('voicecheck ' + require('./kidname.js').REFUSE); process.exitCode = 1; return; } }
   const rep = () => { const r = report(SAID, S.items, readNG()); console.log(r); if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '## Voice check\n\n' + r + '\n'); };
   if (arg('--report')) return rep();   // no network: the findings list over every sentence
+  try { PREGEN = JSON.parse(fs.readFileSync(path.join(PRE, 'state.json'), 'utf8')); } catch (e) {}
   if (arg('--local')) return local();   // #5761
-  let made = {}; try { made = JSON.parse(fs.readFileSync(path.join(PRE, 'state.json'), 'utf8')).done || {}; } catch (e) {}
+  const made = PREGEN.done || {};
   DICT = (await call('/api/tts/fix')).j || {};
   const note = m => { log(m); if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, m + '\n\n'); };
   if (!HAD) { const { j } = await call('/api/tts/listen/data'), rv = await call('/api/tts/review');   // #815 the site's marks, before anything is applied
@@ -489,23 +533,6 @@ else (async () => {
       const r = await gemini('/api/tts/nikud', { texts: L });
       if (Array.isArray(r) && r.length === L.length) L.forEach((t, q) => { if (typeof r[q] === 'string' && sameWords(t, r[q])) S.nik[t] = r[q]; }); save(); };
     const T0 = Date.now();
-    // On-demand text stays out of the CI cache and review report.
-    const { j: waiting } = await call('/api/tts/waiting');
-    const listed = new Set(SAID.map(id));
-    const extra = (waiting?.items || []).map(item).filter(x => !listed.has(id(x)));
-    const hebrew = extra.filter(x => x.v.startsWith('he-'));
-    const intended = new Map();
-    for (let i = 0; i < hebrew.length; i += 25) {
-      const texts = hebrew.slice(i, i + 25).map(x => x.t);
-      const readings = await gemini('/api/tts/nikud', { texts });
-      if (Array.isArray(readings)) texts.forEach((t, n) => {
-        if (typeof readings[n] === 'string' && sameWords(t, readings[n])) intended.set(t, readings[n]);
-      });
-    }
-    for (const x of extra) {
-      if (MAX_MIN && Date.now() - T0 > MAX_MIN * 60000) break;
-      await check(x, intended.get(x.t) || '');
-    }
     let n = 0;
     for (const it of Q) {
       if (MAX_MIN && Date.now() - T0 > MAX_MIN * 60000) throw new Stop(`time box of ${MAX_MIN} min used up`);   // CI: stop before the job's timeout

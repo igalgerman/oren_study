@@ -152,4 +152,4 @@ function guessed(n, list) {
 /* one baseline line: numbers become # (random questions give new numbers every time) */
 const line = n => unmark(n).replace(/<[^>]+>/g, ' ').replace(/\d+/g, '#').replace(/[\s\u2063]+/g, ' ').trim();
 
-module.exports = { PAGE, keep, DIR, FILE, unmark, listed, guessed, unspoken, wrongNumber, line };
+module.exports = { PAGE, keep, DIR, FILE, unmark, listed, asLetter, guessed, unspoken, wrongNumber, line };

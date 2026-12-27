@@ -1,0 +1,9 @@
+{
+ "id": "5755",
+ "file": "5755_codex_server.py",
+ "status": "standing",
+ "kind": "owner-only",
+ "reason": "settings",
+ "added": "2026-12-24T16:30:00Z",
+ "note": "#5755: sets up the Codex user on the server, run as root over ssh (its to-do cards have the command; --check, --undo; #6174: a second run adds the browser and the reviewer and tester roles); not run by agents or by owner_run"
+}

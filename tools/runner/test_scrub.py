@@ -14,6 +14,8 @@ NS = [LAT, HEB]
 
 # ---------- 1: replacement ----------
 assert S.scrub(f"{LAT} finished the quest", NS) == "the kid finished the quest"
+assert S.scrub(f"{LAT}-recommended", NS) == "the kid-recommended"
+assert S.scrub(f"ל{HEB}-מומלץ", NS) == "לילד-מומלץ"
 assert S.scrub(f"{LAT.lower()} and {LAT.upper()}", NS) == "the kid and the kid", "case-insensitive"
 assert S.scrub(f"{LAT}'s game, {LAT}\u2019s turn", NS) == "the kid's game, the kid's turn"
 assert S.scrub(f"המשחק של {HEB} מוכן", NS) == "המשחק של הילד מוכן"
@@ -34,6 +36,7 @@ print("ok replacement")
 # ---------- 2: protected tokens ----------
 for t in (f"igalgerman/{LAT.lower()}-game", f"https://example.com/{LAT.lower()}/page", f"https://{LAT.lower()}.example.com/x", f"see tools/{LAT.lower()}/notes.md",
           f"~/.{LAT.lower()}/playlog/day.json", f"C:\\Users\\{LAT}\\x.txt", f"branch lane/{LAT.lower()}-fix", f"label {LAT.lower()}_pack", f"{LAT}Land", f"x{LAT}",
+          f"{LAT.lower()}-game.example.com", f"{LAT.lower()}-the-game/index.html", f"{LAT.lower()}-pack_a",
           f"{LAT.lower()}.md", f"/home/user/{HEB}/x", f"@{LAT.lower()}"):
     assert S.scrub(t, NS) == t, f"protected: {t!r} -> {S.scrub(t, NS)!r}"
 assert S.scrub(f"{LAT} in oren/{LAT}-x.", NS) == f"the kid in oren/{LAT}-x.", "a protected token does not stop a real match next to it"

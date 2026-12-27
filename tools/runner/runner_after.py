@@ -8,10 +8,11 @@ from time import gmtime, strftime, time as _clock
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['AFTER_SEEN', 'after_hold', 'after_ok', 'after_step', 'after_pending', 'after_merge_step', 'reopened_at']
+__all__ = ['AFTER_SEEN', 'after_hold', 'after_ok', 'after_step', 'after_pending', 'after_merge_step', 'reopened_at', 'CANARY_RUN']
 
 AFTER_SEEN = {}      # {n: (read at, why)}: every start path asks; the answer costs GitHub reads
 SEEN_TTL_S = 60      # a merge can happen at any moment
+CANARY_RUN = "Canary run "      # canary.py starts its comment of a new run with this
 DUE = "waits for the after-merge step: its reviewed PR #%s is merged (#5562)"
 
 def _marker(n): return _R().RUNS / str(n) / "after_merge"
@@ -70,7 +71,9 @@ def reopened_at(n, min_closed=3600, strict=False):
     """#4037: the time (ISO) of the latest reopen of issue n after it had stayed closed for an hour or more, else ''. The runner's own reopen minutes after
     a merge close (no LIVE line yet) is not one. Unreadable = ''. #4220: min_closed=0 = any reopen (limit_park: a failed LIVE check's quick reopen counts).
     #4052: the whole timeline is read, page by page (an issue with over 100 events); a reopen after a merge close (`commit_id` set) with no `LIVE:` line
-    posted between the close and the reopen is the runner's own (finish_issue, however slow the deploy), not one."""
+    posted between the close and the reopen is the runner's own (finish_issue, however slow the deploy), not one.
+    #6349: GitHub stops recording close/reopen events on a long-lived issue (the rolling canary #653: none after ~300), so the canary's own comment
+    of a new run (CANARY_RUN, trusted author) counts as a reopen too."""
     R = _R()
     try:
         items = []
@@ -83,6 +86,7 @@ def reopened_at(n, min_closed=3600, strict=False):
         for e in sorted(items, key=lambda e: e.get("created_at") or ""):
             t = e.get("created_at") or ""
             if e.get("event") == "closed": closed, merge_close, live = t, bool(e.get("commit_id")), False
+            elif e.get("event") == "commented" and (e.get("body") or "").startswith(CANARY_RUN) and R.trust.ok(e): last = t
             elif e.get("event") == "commented" and R.LIVE_RE.search(e.get("body") or ""): live = True
             elif e.get("event") == "reopened" and closed and (R.iso_ts(t) - R.iso_ts(closed)) >= min_closed and (min_closed == 0 or not merge_close or live): last = t
         return last
