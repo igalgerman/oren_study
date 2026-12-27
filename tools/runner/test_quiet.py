@@ -405,7 +405,6 @@ assert CJ.A is CRV and CJ.A._sdk_query is CRV._sdk_query                        
 # #2007: the guard covers EVERY window-opening start in tools/ (not only tools/runner/*.py): subprocess (also an alias), os.system / os.popen,
 # the SDK's anyio.open_process, asyncio subprocesses. Allow-list: only reviewed exceptions, each with its reason (owner-started tools only).
 ALLOW_TOOLS = {
-    "runner/dashboard.py": "the owner's own dashboard page is meant to open (webbrowser)",
     "runner/bench.py": "test harness: runs only in CI / from a console",
     "file.py": "kw: gets the flag via setdefault in the same file", "utf8run.py": "kw: gets the flag via setdefault",
     "move_to_data.py": "owner/agent one-off from a console, never a background task",
