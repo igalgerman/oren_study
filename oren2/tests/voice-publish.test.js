@@ -4,7 +4,7 @@ const { test, after } = require('node:test');
 const { DatabaseSync } = require('node:sqlite');
 
 let passed = 0;
-after(() => console.log(`RESULT voice-publish ${passed} ${2 - passed}`));
+after(() => console.log(`RESULT voice-publish ${passed} ${3 - passed}`));
 
 const worker = import(process.env.VOICE_TEST_WORKER || '../cf/dist/_worker.js').then(m => m.default);
 function database() {
@@ -48,6 +48,11 @@ async function fixture(t, shards = false) {
 
 test('a candidate stays private until the exact recording passes or is approved', async t => {
   const f = await fixture(t);
+  assert.equal((await f.audio('on-demand')).status, 409);
+  assert.equal((await f.req('/waiting', undefined, '')).status, 401);
+  assert.deepEqual((await (await f.req('/waiting')).json()).items, [
+    { t: 'on-demand', v: 'he-IL-Chirp3-HD-Kore', r: 0.9 },
+  ]);
   assert.deepEqual((await (await f.stage(['hello'])).json()).res, ['staged']);
   assert.equal((await f.audio('hello')).status, 409);
   assert.equal((await f.req('/candidate?t=hello', undefined, '')).status, 401);
@@ -115,5 +120,29 @@ test('one switch restores multiple clips through the 30-day rollback window', as
   assert.equal(swept.more, true);
   assert.equal(await (await f.audio('one')).text(), 'next one');
   assert.equal(await (await f.audio('two')).text(), 'first recording');
+  passed++;
+});
+
+test('online speech uses the browser voice while an on-demand recording is pending', async t => {
+  const f = await fixture(t);
+  const vm = require('node:vm');
+  const fs = require('node:fs');
+  const core = fs.readFileSync(require('node:path').join(__dirname, '../core.html'), 'utf8');
+  const googleSay = core.slice(core.indexOf('function googleSay('), core.indexOf('/* #435 emit'));
+  const spoken = [];
+  const noop = () => {};
+  const context = {
+    MISS: new Map(), GV: { ms: 100 }, navigator: { onLine: true }, GEN: { v: 'en-US-Chirp3-HD-Despina' },
+    Audio: class { pause() {} play() { return Promise.reject(new Error('no audio')); } },
+    fetch: (url, opts) => f.req(url, undefined, '', opts?.method),
+    ttsUrl: text => '?t=' + text, ttsParts: text => text.split(' '), plain: text => text, partEn: () => true,
+    evHash: text => text, speechSynthesis: { cancel: noop }, window: {}, sqOld: () => false,
+    setTimeout, clearTimeout, duck: noop, track: noop, clipLog: noop, vo: noop, logIssue: noop,
+    vmMark: noop, sqTag: () => ({}), BUILD: 'test',
+    browserSay: (text, lang, why, slow, done) => { spoken.push({ text, lang, why }); done(); },
+  };
+  const speak = vm.runInNewContext(googleSay + '\ngoogleSay', context);
+  await new Promise(resolve => speak('on-demand', 'en', 0, 0, false, resolve));
+  assert.deepEqual(spoken, [{ text: 'on-demand', lang: 'en', why: 'voice-approval' }]);
   passed++;
 });

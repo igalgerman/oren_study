@@ -102,6 +102,7 @@ const sweepNote = (why, n) => {
   return 'sweep complete';
 };
 let SWEEP = false;
+const AUDIO_PENDING = Symbol('audio pending');
 async function gemini(p, body) {      // paced; another model when one is busy or at its daily limit (free tier: ~20 a day each)
   const live = () => MODELS.filter(m => (S.gone || {})[m] !== qday() && mayCall(S, qday(), m, SWEEP));
   if (SWEEP && !live().length && MODELS.some(m => (S.gone || {})[m] !== qday())) {
@@ -111,7 +112,9 @@ async function gemini(p, body) {      // paced; another model when one is busy o
   if (!live().includes(MODELS[mi]) && !next()) throw new Stop('every Gemini model is at its daily limit');
   for (let i = 0, busy = 0; i < 12; i++) {
     const w = lastG + 60000 / PER_MIN - Date.now(); if (w > 0) await sleep(w); lastG = Date.now();
-    countCall(S, qday(), MODELS[mi]); const { status, j, tx } = await call(p, { ...body, m: MODELS[mi] });
+    const { status, j, tx } = await call(p, { ...body, m: MODELS[mi] });
+    if (p === '/api/tts/verify' && j?.why === 'audio 409') return AUDIO_PENDING;
+    countCall(S, qday(), MODELS[mi]);
     if (j && j.res) { gStreak = 0; return j.res; }
     const why = String((j && (j.err || j.why || j.raw)) || tx);
     if (j && j.status === 429 && /per ?day|PerDay|daily|requests per day/i.test(why)) {
@@ -321,14 +324,18 @@ async function publishChecked(it, candidate) {
   const { j } = await call('/api/tts/publish', { ...it, candidate, verdict: 'pass' });
   return !!(j && j.ok);
 }
-async function check(it) {
-  const want = S.nik[it.t];
+async function check(it, want = S.nik[it.t]) {
   if (it.v.startsWith('he-') && !want) return { st: 'err' };
   let candidate;
   try { candidate = (await candidateOf(it, 'HEAD'))?.id; } catch (e) { if (e instanceof NoKey) throw e; return { st: 'err' }; }
   const listen = () => gemini('/api/tts/verify', { t: it.t, v: it.v, r: it.r, blind: 1, candidate });
   const pass = async result => await publishChecked(it, candidate) ? result : { st: 'err' };
-  const h1 = await listen(); if (!h1 || !h1.heard) return { st: 'err' };
+  let h1 = await listen();
+  if (h1 === AUDIO_PENDING) {
+    try { candidate = (await candidateOf(it, 'HEAD'))?.id; } catch (e) { if (e instanceof NoKey) throw e; return { st: 'err' }; }
+    if (candidate) h1 = await listen();
+  }
+  if (!h1 || !h1.heard) return { st: 'err' };
   if (it.v.startsWith('en-')) { const n = s => String(s).toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
     return n(h1.heard) === n(it.t) ? pass({ st: 'ok', n: h1.heard }) : { st: 'bad', n: it.t, note: 'נשמע: ' + h1.heard }; }
   if (!want) return { st: 'err' };
@@ -481,7 +488,25 @@ else (async () => {
     const nikud = async k => { const L = Q.slice(k, k + 25).filter(x => x.v.startsWith('he-') && !S.nik[x.t]).map(x => x.t); if (!L.length) return;
       const r = await gemini('/api/tts/nikud', { texts: L });
       if (Array.isArray(r) && r.length === L.length) L.forEach((t, q) => { if (typeof r[q] === 'string' && sameWords(t, r[q])) S.nik[t] = r[q]; }); save(); };
-    let n = 0; const T0 = Date.now();
+    const T0 = Date.now();
+    // On-demand text stays out of the CI cache and review report.
+    const { j: waiting } = await call('/api/tts/waiting');
+    const listed = new Set(SAID.map(id));
+    const extra = (waiting?.items || []).map(item).filter(x => !listed.has(id(x)));
+    const hebrew = extra.filter(x => x.v.startsWith('he-'));
+    const intended = new Map();
+    for (let i = 0; i < hebrew.length; i += 25) {
+      const texts = hebrew.slice(i, i + 25).map(x => x.t);
+      const readings = await gemini('/api/tts/nikud', { texts });
+      if (Array.isArray(readings)) texts.forEach((t, n) => {
+        if (typeof readings[n] === 'string' && sameWords(t, readings[n])) intended.set(t, readings[n]);
+      });
+    }
+    for (const x of extra) {
+      if (MAX_MIN && Date.now() - T0 > MAX_MIN * 60000) break;
+      await check(x, intended.get(x.t) || '');
+    }
+    let n = 0;
     for (const it of Q) {
       if (MAX_MIN && Date.now() - T0 > MAX_MIN * 60000) throw new Stop(`time box of ${MAX_MIN} min used up`);   // CI: stop before the job's timeout
       if (n % 25 === 0) await nikud(n);

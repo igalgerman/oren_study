@@ -501,10 +501,11 @@ async function tts(req,env,u){const adm=await ttsAdmin(req,u,env);
  const r=await ttsRoute(req,env,u,adm),key=u.searchParams.get('key');
  if(!adm||!key||req.method!=='GET'||!/^text\\/html/.test(r.headers.get('content-type')||''))return r;
  const h=new Headers(r.headers);h.set('set-cookie','dk='+encodeURIComponent(key)+'; Path=/api/tts; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax');h.set('referrer-policy','no-referrer');return new Response(r.body,{status:r.status,headers:h});}
-async function ttsRoute(req,env,u,adm){if(u.pathname==='/api/tts/stats')return vstats(req,env,u);if(['/api/tts/candidate','/api/tts/publish','/api/tts/rollback'].includes(u.pathname))return releaseRoute(req,env,u);
+async function ttsRoute(req,env,u,adm){if(u.pathname==='/api/tts/stats')return vstats(req,env,u);if(['/api/tts/candidate','/api/tts/waiting','/api/tts/publish','/api/tts/rollback'].includes(u.pathname))return releaseRoute(req,env,u);
  if(!env.GOOGLE_TTS_KEY)return new Response('{"ok":false,"why":"no key"}',{status:503,headers:JH});
  if(u.pathname==='/api/tts/status'){let release=0,previous=0;if(env.DB){await releaseInit(env);
    const versions=(await env.DB.prepare('SELECT version FROM tts_release WHERE active=1 ORDER BY version DESC LIMIT 2').all()).results;
+   // Previous is one clip release back. Record the current release before a batch to undo that entire batch.
    release=versions[0]?.version||0;previous=versions[1]?.version||0;}
   return J({ok:true,ver:await ttsVer(env),release,previous,d1:!!env.DB,size:u.searchParams.has('size')&&env.DB?await sizes(env):undefined});/* #5789 size: the daily 80 percent alarm (tools/runner/d1_meter_tick.py) *//* the game adds &k=ver to its audio URLs: a bump = fresh audio everywhere */}
  if(u.pathname==='/api/tts/ver'&&req.method==='POST'){/* #2088 header only: x-admin-key = DIAG_KEY (like /api/diag); unset or wrong = 401, the version stays */if(!env.DIAG_KEY||(await sha(req.headers.get('x-admin-key')||''))!==(await sha(env.DIAG_KEY)))return J({error:'unauthorized'},401);if(env.DB){await releaseInit(env);const row=await env.DB.prepare(VOICE_BUMP+' RETURNING v').first();return J({ok:true,ver:+row.v});}
@@ -514,7 +515,7 @@ async function ttsRoute(req,env,u,adm){if(u.pathname==='/api/tts/stats')return v
   const b=await req.json();if(b.m&&!GM_OK.has(b.m))return J({error:'model'},400);const t=String(b.t||'').slice(0,400),v=b.v||'he-IL-Chirp3-HD-Kore',rt=+b.r||0.9,want=String(b.n||t);
   const c=b.candidate&&await candidateAudio(env,await ttsKey(v,rt,t.trim()),b.candidate);
   if(b.candidate&&!c)return J({ok:false,why:'candidate changed'},409);
-  const au=c?new Response(c.bin):b.fresh?await tryTts(env,t,v,rt):await clip(req,env,new URL(u.origin+'/api/tts?t='+encodeURIComponent(t)+'&v='+encodeURIComponent(v)+'&r='+rt),true);if(!au.ok)return new Response(JSON.stringify({ok:false,why:'audio '+au.status}),{status:502,headers:JH});
+  const au=c?new Response(c.bin):b.fresh?await tryTts(env,t,v,rt):await clip(req,env,new URL(u.origin+'/api/tts?t='+encodeURIComponent(t)+'&v='+encodeURIComponent(v)+'&r='+rt),true);if(!au.ok)return J({ok:false,why:'audio '+au.status},au.status===409?409:502);
   const buf=new Uint8Array(await au.arrayBuffer());let bin='';for(let i=0;i<buf.length;i+=8192)bin+=String.fromCharCode.apply(null,buf.subarray(i,i+8192));
   const prompt=b.blind?(v.startsWith('en-')?'Transcribe exactly what is said in this recording, by its sounds, even if a word sounds wrong or makes no sense. Do not correct or guess from context. Reply JSON {"heard":"<transcript>"}':
     'תמלל בדיוק את מה שנשמע בהקלטה, בניקוד מלא, לפי הצלילים בפועל — גם אם יוצאת מילה אחרת ממה שהגיוני או משפט בלי היגיון. אל תתקן ואל תנחש לפי ההקשר: אם נשמע אַחְדוּת כתוב אַחְדוּת, אם נשמע אֲחָדוֹת כתוב אֲחָדוֹת. מספרים כתוב במילים, בדיוק כפי שנאמרו (למשל שְׁלוֹשָׁה או שָׁלוֹשׁ). החזר JSON בלבד: {"heard":"<התמלול בניקוד מלא>"}'):v.startsWith('en-')?('Listen. The speaker should say exactly: "'+want+'". Reply JSON {"heard":"<exact transcript>","ok":true|false,"issues":[{"word":"","heard_as":"","note":""}]} — ok=false if any word is mispronounced, unclear, skipped or added, or the stress is clearly wrong.'):
@@ -565,7 +566,7 @@ const releaseReady=new WeakSet();
 async function releaseInit(env){
  await dbInit(env);
  if(releaseReady.has(env.DB)||!env.DB.exec)return;
- await env.DB.exec(`CREATE TABLE IF NOT EXISTS tts_pending(key TEXT PRIMARY KEY,clip TEXT NOT NULL,at INTEGER NOT NULL);
+ await env.DB.exec(`CREATE TABLE IF NOT EXISTS tts_pending(key TEXT PRIMARY KEY,clip TEXT NOT NULL,at INTEGER NOT NULL,item TEXT);
 CREATE TABLE IF NOT EXISTS tts_discard(clip TEXT PRIMARY KEY,at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS tts_release(version INTEGER PRIMARY KEY AUTOINCREMENT,key TEXT NOT NULL,clip TEXT NOT NULL,at INTEGER NOT NULL,active INTEGER NOT NULL DEFAULT 1,retired INTEGER,purged INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS tts_release_clip ON tts_release(key,active,version);
@@ -596,13 +597,13 @@ const publishedKey=async(env,key)=>{
  await releaseInit(env);
  return (await env.DB.prepare('SELECT clip FROM tts_release WHERE key=? AND active=1 ORDER BY version DESC LIMIT 1').bind(key).first())?.clip||key;
 };
-async function stageClip(env,key,bin,replace=false){
+async function stageClip(env,key,bin,replace=false,item=null){
  const id=crypto.randomUUID(), clip=key+':'+id;
  await kvPut(env,clip,bin);
  if(env.DB){
   await releaseInit(env);
   const conflict=replace?'DO UPDATE SET clip=excluded.clip,at=excluded.at':'DO NOTHING';
-  const r=await env.DB.prepare('INSERT INTO tts_pending(key,clip,at) VALUES(?,?,?) ON CONFLICT(key) '+conflict).bind(key,clip,Date.now()).run();
+  const r=await env.DB.prepare('INSERT INTO tts_pending(key,clip,at,item) VALUES(?,?,?,?) ON CONFLICT(key) '+conflict).bind(key,clip,Date.now(),item&&JSON.stringify(item)).run();
   if(!r.meta.changes)await deleteClip(env,clip);
  }else await kvPut(env,'ttspending:'+key,clip);
  return id;
@@ -650,6 +651,13 @@ async function publishCandidate(env,key,id){
    serves the pre-gate clips. The cache version always advances after a switch. */
 async function releaseRoute(req,env,u){
  const path=u.pathname;
+ if(path==='/api/tts/waiting'){
+  if(req.method!=='GET')return J({error:'method'},405);
+  if(!env.DB)return J({items:[]});
+  await releaseInit(env);
+  const rows=(await env.DB.prepare('SELECT item FROM tts_pending WHERE item IS NOT NULL ORDER BY at DESC LIMIT 40').all()).results;
+  return J({items:rows.map(row=>JSON.parse(row.item))});
+ }
  if(path==='/api/tts/candidate'&&(req.method==='GET'||req.method==='HEAD')){
   const x=qClean(Object.fromEntries(u.searchParams));if(x==null)return J({error:'bad request'},400);
   const c=await candidateAudio(env,await itemKey(x),u.searchParams.get('id'));
@@ -693,7 +701,7 @@ async function clip(req,env,u,adm){
  const du=await dayUsed(env);if(du>=dayBudget(env))return overBudget();
  if(!adm){const a=await ttsAdd(env,'ttsopen:'+new Date().toISOString().slice(0,10),Math.max(TTS_OPEN_MIN,text.length),TTS_OPEN_DAY);if(a==='cap')return overBudget();if(a!=='ok')return synthFail({length:0,status:503,why:'counter'});}
  const bin=await synth(env,voice,rate,text);if(!bin.length)return synthFail(bin);
- await stageClip(env,key,bin);
+ await stageClip(env,key,bin,false,{t:text,v:voice,r:rate});
  await dayPut(env,du+1);
  return waitingClip();}
 const AH={'content-type':'audio/mpeg','cache-control':'public, max-age=31536000, immutable'};/* fixed audio reaches devices through &k=ver (see /api/tts/status) */
@@ -856,7 +864,7 @@ async function move(req,env,u){if(req.method!=='POST')return J({error:'method'},
 /* #36 voice stats: the game counts every spoken sentence per day by voice (google / claude / browser) and records each use of the
    browser voice with its reason; it POSTs them in one batch (a beacon, text/plain, also from the Claude artifact) about once a minute.
    Kept per day in 'vstat:YYYY-MM-DD' = {n:{google,claude,browser},r:{reason:n},ev:[last 50]}. GET = the parent's page, ?json = data. */
-const VS_WHY=/^(status-failed|artifact-host|no-site|timeout|audio-error|no-audio|blocked|direct-call)$/,VS_DAY=/^\\d{4}-\\d\\d-\\d\\d$/,VS_HOW=['google','claude','browser'];
+const VS_WHY=/^(status-failed|artifact-host|no-site|timeout|audio-error|no-audio|blocked|direct-call|voice-approval)$/,VS_DAY=/^\\d{4}-\\d\\d-\\d\\d$/,VS_HOW=['google','claude','browser'];
 const esc=x=>String(x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c]);
 async function vstats(req,env,u){const bad=()=>J({error:'bad request'},400);
  if(req.method==='POST'){const og=req.headers.get('origin')||'';if(og&&og!=='null'&&!/^https?:\\/\\/([^\\/]+\\.)?(claude\\.ai|claudeusercontent\\.com|oren-game\\.pages\\.dev)(:\\d+)?$/.test(og)&&og!==u.origin&&!/^https?:\\/\\/(localhost|127\\.0\\.0\\.1)(:\\d+)?$/.test(og))return J({error:'origin'},403);const t=await req.text();if(t.length>30000)return J({error:'too big'},413);let o;

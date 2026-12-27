@@ -128,7 +128,7 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
     const gf = globalThis.fetch; let gn = 0; globalThis.fetch = async (u, o) => (++gn === 2 ? new Response('{}', { status: 500 }) : gf(u, o));
     j = await P(C); globalThis.fetch = gf; const j2 = await P([C[0]]);
     ok('#4077 made before the failure is kept and answered ok; the failed text reads google 500; none after it reads new or hit', j.ok === true && j.res[0] === 'staged' && j.res[1] === 'google 500' && !j.res.slice(2).some(x => x === 'staged' || x === 'hit') && gn === 2, JSON.stringify(j.res));
-    ok('#4077 a repeat call reads hit for the first text (stored)', j2.res[0] === 'hit', JSON.stringify(j2.res));
+    ok('#4077 a repeat call reads pending for the first text (staged)', j2.res[0] === 'pending', JSON.stringify(j2.res));
     const Dd = ['פְּרֶגֶן אַרְבַּע אֶחָד', 'פְּרֶגֶן אַרְבַּע שְׁנַיִם']; setUsed(0); googleDown = 400; c0 = calls.length; j = await P(Dd); googleDown = false;
     ok('#4077 Google 4xx does not stop the batch: 2 calls, month counter unchanged', calls.length - c0 === 2 && used() === 0 && j.res.join() === 'google 400,google 400', JSON.stringify(j.res) + ' used ' + used()); }
 

@@ -362,8 +362,7 @@ const path = require('path');
     const DB = { prepare: q => /diag/.test(q) ? { bind: (...a) => ({
       run: async () => { if (/^DELETE.*NOT IN/.test(q)) DG.splice(0, Math.max(0, DG.length - 200)); if (/^INSERT/.test(q)) DG.push({ id: DG.length + 1, fam: a[0], at: a[1], log: a[2], snap: a[3] }); return { meta: { last_row_id: DG.length } }; },
       first: async () => DG.find(x => x.id === +a[0]) || null,
-      all: async () => ({ results: DG.slice().reverse().map(x => ({ id: x.id, fam: x.fam, at: x.at, log: x.log, snapLen: x.snap.length })) }) }) } : ({ bind: (...a) => ({
-      all: async () => ({ results: [] }),
+      all: async () => ({ results: DG.slice().reverse().map(x => ({ id: x.id, fam: x.fam, at: x.at, log: x.log, snapLen: x.snap.length })) }) }) } : ({ all: async () => ({ results: [] }), bind: (...a) => ({
       first: async () => { const r = T[tb(q)].get(a[0]); return r === undefined ? null : r; },
       run: async () => { const t = tb(q); if (/^DELETE/.test(q)) { T[t].delete(a[0]); return {}; }
         if (/ON CONFLICT\(k\) DO UPDATE SET v=CAST\(CAST\(v AS INTEGER\)\+CAST/.test(q)) { const cur = T.meta.get(a[0]), u = cur ? +cur.v : 0, n = +a[1]; if (u + n > a[2]) return { meta: { changes: 0 } }; T.meta.set(a[0], { v: String(u + n) }); return { meta: { changes: 1 } }; }   // #3870 the month counter's one atomic statement (the real SQL runs in the tts-cap suite)

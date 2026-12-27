@@ -95,6 +95,7 @@ CLOSED = (("GET", "/api/tts/stats"), ("GET", "/api/tts/review"), ("GET", "/api/t
           ("GET", "/api/tts/pregen"), ("POST", "/api/tts/pregen"), ("POST", "/api/tts/list"), ("GET", "/api/tts/move"), ("GET", "/api/tts/listen"), ("GET", "/api/tts/listen/data"),
           ("POST", "/api/tts/listen/q"), ("POST", "/api/tts/listen/vote"), ("POST", "/api/tts/listen/marks"), ("GET", "/api/tts/ver"),
           ("GET", "/api/tts/verify"), ("GET", "/api/tts/nikud"), ("GET", "/api/tts/respell"),
+          ("GET", "/api/tts/candidate"), ("GET", "/api/tts/waiting"), ("POST", "/api/tts/publish"), ("POST", "/api/tts/rollback"),
           ("POST", "/api/tts/ver"), ("POST", "/api/tts/verify"), ("POST", "/api/tts/nikud"), ("POST", "/api/tts/respell"), ("GET", "/api/log/summary"), ("GET", "/api/diag"))
 
 def _closed(base):
