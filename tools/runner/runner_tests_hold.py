@@ -3,6 +3,7 @@ a later pass starts the review when the checks finished; after a long limit one 
 (`from runner_tests_hold import *`); names of runner are read through _R() at call time. Tests: test_5544_pending_tests.py.
 #6245: the same kind of wait (hold file `tester_hold`) for a reviewed PR whose tester may not start (tester.hold). Tests: test_6245_tester_hold.py."""
 import json, sys
+import hygiene_flags
 
 def _R(): return sys.modules["runner"]
 
@@ -84,7 +85,9 @@ class TesterHeld(Exception):
 def tester_check(pr, now):
     """Raises TesterHeld while no tester may start for PR pr; else the tester module as it is on disk (its preview address and prompt)."""
     T = _R().fresh_tester()
-    if why := T.hold(pr, now): raise TesterHeld(why, pr)
+    if why := T.hold(pr, now):
+        if "(#6245)" in why: hygiene_flags.acted("tester-hold", key=pr)      # #6336: the rule's own hold, not the #6247 stop
+        raise TesterHeld(why, pr)
     return T
 
 def tester_told(n, pr, why):
