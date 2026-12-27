@@ -10,50 +10,28 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE), str(HERE.parents[1] / ".claude" / "hooks")]
-import guard, role_switch, scrub
+import command_stops, guard, role_switch, scrub
 
 LATE_S = 8      # under the hook's own time limit (codex_role.HOOK_S)
 FINAL = "This block is final: do not look for another way. Stop this step, say so in one line and carry on with other work."
-# a login folder counts by its name alone (`cd ~/.ssh && cat x`, `grep -r . ~/.ssh`); only its harmless files are open
-SECRET = re.compile(r"(?<!\w)\.ssh(?![\w-])(?!/(?:config|known_hosts)(?![\w./-]))|\.credentials|(?<!\w)\.codex(?![\w-])(?!/(?:sessions|config\.toml)(?![\w-]|/\.\.))|\bauth\.json\b|\.config/gh(?![\w-])|\bhosts\.yml\b|\.git-credentials|\.netrc\b|/proc/[^\s/]+/environ|\bgh\s+auth\s+(token|status\b.*(-t\b|--show-token))"
-                    rf"|{re.escape(scrub.HOME.name)}/[^\s'\"]*(key|token|secret|\.pem)|\bcd\s[^\n;&|]*{re.escape(scrub.HOME.name)}\b[^\n]*(key|token|secret|\.pem)", re.I)      # the private data folder
+# the shared secret places (command_stops.py) and the private data folder
+SECRET = re.compile(command_stops.SECRET + rf"|{re.escape(scrub.HOME.name)}/[^\s'\"]*(key|token|secret|\.pem)|\bcd\s[^\n;&|]*{re.escape(scrub.HOME.name)}\b[^\n]*(key|token|secret|\.pem)", re.I)
 ANSWER = re.compile(r"\bowner_q\b.*\b(answered|record_answer)\b|\bqwin\b.*\b(chat[-_]answer|chat[-_]standing|approve|owner_answer)\b", re.S)      # recording the owner's answer opens a gate
 RECORD = re.compile(r"\bqwin(_standing|_chat)?\.json\b")      # the owner's approvals as the merge gate reads them. The text of a command is no full stop (a wildcard, a script): role_switch.held is
-OWN = re.compile(r"codex_guard|codex_role|factory-routing")      # this guard, its launcher, the owner's switch
+OWN = re.compile(r"codex_guard|codex_role|command_stops|factory-routing")      # this guard, its rules, its launcher, the owner's switch
 READERS = {"cat", "grep", "rg", "head", "tail", "less", "wc", "ls", "diff", "git", "python3", "python"}
-DENIED = {"sudo", "su", "doas", "pkexec", "runuser", "setpriv", "bw", "secret-tool", "pass", "keyctl", "printenv", "shred"}
 TOOLS = {"update_plan", "view_image"}      # besides commands and patches; any other tool is refused by name
 
-def _bare(tok, i):
-    """The program at tok[i] is a shell or an interpreter that would read its commands from the keyboard or a pipe."""
-    b, rest = guard.base(tok[i]), tok[i + 1:]
-    if b not in guard.SHELLS and not guard.INTERP.fullmatch(b): return False
-    return not any(not a.startswith("-") or re.fullmatch(r"-[a-zA-Z]*[cmeV]|--(version|help|eval)(=.*)?", a) for a in rest)
+def _text(cmd): return "recording an owner answer: " + role_switch.NO_ANSWER if ANSWER.search(cmd) or RECORD.search(cmd) else ""
+
+def _words(tok, b, rest, cmd):
+    if guard.INTERP.fullmatch(b) and (any("codex_guard" in t for t in rest) or "codex_guard" in cmd and any("<<" in t for t in rest)): return "running the Codex guard by hand"
+    if any(OWN.search(t) for t in tok) and (b not in READERS or any(re.match(r">|--output", t) for t in tok)): return "changing the Codex guard or the owner's switch"
+    return ""
 
 def command(cmd):
     """Pure but for guard.check: why this command is refused ('' = it runs)."""
-    if why := guard.check(cmd): return why
-    if SECRET.search(cmd): return "reading a secret or a login"
-    if ANSWER.search(cmd) or RECORD.search(cmd): return "recording an owner answer: " + role_switch.NO_ANSWER
-    text = re.sub(r"\$\(|<\(|>\(|[()`]", ";", guard._no_heredocs(cmd))
-    for tok in guard.segments(text):
-        i = 0
-        while i < len(tok) and (guard.ASSIGN.fullmatch(tok[i]) or guard.base(tok[i]) in guard.WRAPPERS - DENIED or tok[i].startswith("-") or re.fullmatch(r"\d+[smh]?", tok[i])): i += 1
-        words = {guard.base(t) for t in tok[:i + 1]}
-        if words & DENIED: return f"{sorted(words & DENIED)[0]}: another user, a secret tool or a delete"
-        if i >= len(tok):
-            if [guard.base(t) for t in tok] == ["env"]: return "env shows the whole environment"
-            continue
-        b, rest = guard.base(tok[i]), tok[i + 1:]
-        if _bare(tok, i): return f"a bare {b}: what is typed into it is not checked. Give it a script, -c, or a heredoc"
-        if b in ("export", "declare", "typeset", "set") and all(re.fullmatch(r"-[pxg]+", a) for a in rest): return f"{b} shows the whole environment"
-        if guard.INTERP.fullmatch(b) and (any("codex_guard" in t for t in rest) or "codex_guard" in cmd and any("<<" in t for t in rest)): return "running the Codex guard by hand"
-        if b == "rm" and any(re.fullmatch(r"-[a-zA-Z]*[rR][a-zA-Z]*|--recursive", a) for a in rest): return "deleting a whole folder"
-        if b in guard.SHELLS:
-            k = next((k for k, a in enumerate(rest) if re.fullmatch(r"-[a-zA-Z]*c", a)), None)
-            if k is not None and rest[k + 1:] and (why := command(rest[k + 1])): return why
-        if any(OWN.search(t) for t in tok) and (b not in READERS or any(re.match(r">|--output", t) for t in tok)): return "changing the Codex guard or the owner's switch"
-    return ""
+    return command_stops.command(cmd, SECRET, _text, _words)
 
 def patch(text):
     """Why this patch is refused: it touches the guard, its settings, a secret, the owner's switch or the records of his approvals."""
