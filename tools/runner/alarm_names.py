@@ -4,6 +4,7 @@ Test: tools/runner/test_alarm_names.py (every rule the code raises has an entry)
 import re
 
 RULE_HE = {
+    "CF-DAILY-USAGE": "מכסת קלאודפלייר היומית כמעט נגמרה",
     "ACTIONS-DOWN": "בעיה בבדיקות של GitHub", "ARCHIVE-FAILED": "ארכוב נכשל", "AUTO-MERGE-DISARM": "מיזוג אוטומטי לא בוטל",
     "BACKLOG-UPKEEP-IDLE": "ניקוי הרשימה לא רץ", "CANARY": "בדיקת המסלול נכשלה", "CONSOLE-TASK": "משימה מהקונסולה בלי מספר", "CONSOLE-CARD-REFUSED": "הקונסולה דחתה כרטיס", "CONTROL": "חלון בקרה בבעיה",
     "CONTROL-MISMATCH": "חלון בקרה לא תואם", "CONTROL-START-FAILED": "חלון בקרה לא עולה", "CREDIT-CAP": "תקרת הקרדיט", "CREDIT-LOW": "הקרדיט כמעט לא בשימוש", "CREDIT-STOP": "עצירה בגלל קרדיט",
@@ -16,7 +17,7 @@ RULE_HE = {
     "NIGHTLY-CI": "בדיקות הלילה", "OVERLAP": "שני חלונות על אותו תפקיד", "OWNER-ANSWER": "תשובת בעלים", "OWNER-CARD-NOT-PUSHED": "כרטיס לבעלים לא נשלח",
     "OWNER-CARD-UNSEEN": "כרטיס לבעלים לא נראה", "OWNER-Q-NO-RECORD": "שאלה בלי רשומת תשובה", "OWNER-Q-NON-DECISION": "תשובה שאינה החלטה",
     "OWNER-Q-STATE-UNREADABLE": "מצב השאלות לא נקרא", "OWNER-RUN-PENDING": "סקריפט בעלים מחכה", "OWNER-WORKER-": "עובד של הבעלים", "OWNER-WORKER-BURN": "עובד של הבעלים שורף שימוש",
-    "PARKED": "משימה בהמתנה", "PLAY-JOBS-OFF": "משימות יומן המשחק כבויות", "POOL-WAIT": "המתנה למחשבי הענן", "RESTARTED": "הפעלה מחדש", "REVIEW-GAP": "סקירה שלא התחילה", "REVIEWER-EVAL": "מבחן סוקר הקוד ירד", "ROLE-SILENT": "תפקיד שותק",
+    "PARKED": "משימה בהמתנה", "PLAY-JOBS-OFF": "משימות יומן המשחק כבויות", "SAVES-COPY": "גיבוי שמירות המשפחה נכשל או חסר", "POOL-WAIT": "המתנה למחשבי הענן", "RESTARTED": "הפעלה מחדש", "REVIEW-GAP": "סקירה שלא התחילה", "REVIEW-TRIAL": "ניסוי הסקירה הזולה נכבה", "REVIEWER-EVAL": "מבחן סוקר הקוד ירד", "ROLE-SILENT": "תפקיד שותק",
     "BACKUP": "הגיבוי היומי לא הצליח", "PLACEMENT": "לא ברור איזה מחשב מחזיק בתפקיד", "SCRIPT-GATE-CARD": "סקריפט מחכה לאישור", "SERVER-DOWN": "השרת הפסיק לדווח", "SERVER-LOGIN": "פג תוקף ההתחברות בשרת", "SERVER-UP": "השרת חזר לדווח", "SHOWSTOPPER": "תקלה שעוצרת הכול", "SLOW-THING": "פעולה איטית", "STARVE": "אין עבודה שמתחילה", "STEP-ABANDON": "שלב הופסק",
     "STUCK": "חלון תקוע", "TEMP-OVERRIDE": "מתג זמני לא הוחזר", "STUCK-LIST": "רשימת משימות תקועות", "SYNC": "סנכרון הענף הראשי", "THREE-REPOS-STALLED": "מעבר שלושת המאגרים תקוע",
     "TICK": "סבב איטי", "GROOM-FAILED": "המנקה נכשל או לא רץ", "TILE-STALE": "נתון ישן בלוח", "USAGE-": "שימוש", "USAGE-ENTITY": "שימוש גבוה של תפקיד",
@@ -27,8 +28,9 @@ RULE_HE = {
     "OWNER-Q-CARD-INCOMPLETE": "כרטיס שאלה חסר חלקים",
     "PHONE-PUSH": "הודעה לטלפון לא נשלחה",
     "OWNER-ASKS-HIGH": "יותר מדי פניות לבעלים היום",
-    "WAITS-NO-CARD": "מחכה לבעלים בלי כרטיס", "ALL-PICKS-REFUSED": "כל המשימות שנבחרו נדחו חצי שעה", "ZERO-LANES": "אין אף עובד כשיש עבודה",
+    "WAITS-NO-CARD": "מחכה לבעלים בלי כרטיס", "ALL-PICKS-REFUSED": "כל המשימות שנבחרו נדחו חצי שעה", "POLLER-NAMES": "אין שם פנוי למפעיל נתיבי הענן", "ZERO-LANES": "אין אף עובד כשיש עבודה",
     "STUCK-ITEM": "פריט תקוע (הפעולות האוטומטיות לא עזרו)", "BOARD-MISMATCH": "הלוח לא תואם למקור", "BLOCKED-SHARE": "יותר מדי משימות חסומות",
+    "SITE-GRADES": "ציוני המודלים לא התעדכנו שבועיים",
     "FIX-NOT-FRESH": "סבב תיקון בלי סשן חדש",
     "HEAD-READ": "הענף של בקשת מיזוג לא נקרא",
     "CREATOR-SCORE": "ציון יוצרי המשימות היומי", "HYGIENE": "ניקוי משימות: מפת העולם ישנה, מכסת משימות חדשות, סיכום יומי חסר או המנקה האוטומטי", "GROOM-IDLE": "המנקה האוטומטי לא רץ יממה", "GROOM-QUEUE": "משימה בתור הניקוי לא נבדקה יממה", "GROOM-PENDING": "הצעת ניקוי חיכתה לבודק יותר מ־8 שעות", "GROOM-REOPENED": "יותר מאחת מעשר סגירות של המנקה נפתחו מחדש", "GROOM-PROTECTED": "המנקה נגע במשימה מוגנת", "GROOM-LADDER": "המנקה הוגבל אוטומטית", "TASK-TRIGGER-MISSED": "משימה אוטומטית לא נשלחה", "P0-NO-WORKER": "משימה דחופה בלי עובד שעתיים", "TASK-TRIGGER-PASS-FAILED": "בדיקת המשימות האוטומטיות לא רצה שעתיים", "REPORT-UNREAD": "דוח שלא נקרא", "REPORT-MISSING": "דוח חסר", "LANE-CAP-OLD": "מגבלת נתיבים ישנה",

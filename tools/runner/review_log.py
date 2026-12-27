@@ -17,8 +17,8 @@ def qualifies(model, effort):
     """Pure: Opus (any 'opus' model id or alias) with effort medium+ . Fable / Sonnet / Haiku / unknown / no effort never count."""
     return "opus" in str(model or "").lower() and str(effort or "").lower() in EFFORTS
 
-def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, tokens=None, narrow=False, task=None, level="", why=""):
-    """Append one line. #4339: why = the reason of the review effort (review_effort.pick), when known. kind = review | rereview | approver; verdict = pass | notes | purple | fix | '' (approver: approve | reject).
+def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, tokens=None, narrow=False, task=None, level="", why="", arm=""):
+    """Append one line. #5615: arm = the half of the one-context trial (one | today; '' = in neither). #4339: why = the reason of the review effort (review_effort.pick), when known. kind = review | rereview | approver; verdict = pass | notes | purple | fix | '' (approver: approve | reject).
     #2880: tokens = {input, output, cache_read} of the run (the reviewer's TOKENS line) when known; the cost report reads them.
     #3902: level = the reviewer's own `TEST: Tn` line ('' = none written; never the T2 default), so a resume from the log keeps it."""
     try:
@@ -27,6 +27,7 @@ def record(pr, head, model, effort, kind, verdict="", runs=None, now=None, token
         if narrow: row["narrow"] = True      # #2901: a delta / points-only review
         if level: row["level"] = str(level).upper()
         if why: row["why"] = str(why)[:200]
+        if arm: row["arm"] = arm
         if isinstance(tokens, dict):
             row["tokens"] = {k: int(tokens.get(k) or 0) for k in ("input", "output", "cache_read")}
             if tokens.get("model"): row["model_id"] = str(tokens["model"])      # #5110: `model` stays the short name the merge gate reads

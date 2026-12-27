@@ -238,7 +238,7 @@ O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.cla
   setTimeout(()=>{likeOff();const el=h('div','lkq',`<span class="lkt">${LIKE.q}</span>`);el.setAttribute('role','group');
     [['y','👍'],['n','👎']].forEach(([a,e])=>{const b=h('button','lkb',e);b.dataset.act='like-'+a;b.setAttribute('aria-label',a==='y'?'כֵּן':'לֹא');
       b.onclick=()=>{O.track&&O.track('like',{m:String(id),a});O.sfx.pop&&O.sfx.pop(a==='y'?3:1);if(likeEl===el)likeOff();};el.appendChild(b);});
-    document.body.appendChild(el);likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
+    const hm=document.getElementById('sHome');(hm&&!hm.hidden?hm:document.body).appendChild(el);/* #6206 on home it lives in the screen's own empty bottom strip (friend.css), never over a button */likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
 O.on('screen',likeOff);O.on('dlBegin',likeOff);/* the strip belongs to the screen it was drawn on */
 /* ---------- friend moments: after 'continue' on a scene's result card, before the story goes on (one at a time) ----------
    #428 every third scene (save.frb counts the scenes): ONE short arcade round as a break; the friend picks the game, one tap yes / skip.
@@ -366,10 +366,20 @@ O.on('levelDone',lv=>{if(lv&&lv.type!=='train')setTimeout(finished,D(300));});O.
 const OOPS='חוֹזְרִים לַמַּסָּע!';
 FR.oops=()=>{FR.mount();anim('sad');return talk(OOPS,{ms:3000,force:1});};
 /* #53 what the friend says in his own voice (voice()), and the friend's lines the narrator says (in the screen's instruction) */
-const HB=()=>window.HELP&&HELP.BT;
-FR.voiceList=()=>{const hl=HB()?[HB().clue,HB().offer].flatMap(h=>[HB().elim,HB().again,...new Set(window.HELP_TEXTS||[])].map(c=>h+': '+c)):[];
+function helpVoiceList(){
+  const H=window.HELP;if(!H)return [];
+  const {BT,GEN}=H, generic=Object.values(GEN), texts=[...new Set(window.HELP_TEXTS||[])];
+  const clues=[BT.elim,BT.again,...generic.map(g=>g.think),...texts];
+  const narrows=[BT.elim,...generic.map(g=>g.narrow),...texts];
+  return [
+    ...[BT.clue,BT.offer].flatMap(head=>clues.map(text=>head+': '+text)),
+    ...narrows.map(text=>BT.narrow+': '+text),
+    ...(window.CHESS?.boardHelpVoiceList?.(BT)||[])
+  ];
+}
+FR.voiceList=()=>{
   return [...new Set([...Object.values(EVENTS).map(e=>e.line),...KINDS.flatMap(k=>[k.intro,k.ok]),...Object.values(POSL),START,HARD,...Object.values(SUDHINT),OOPS,RXL.hint,RXL.yday,LISTEN,...HINTS,
-    EZ.q,HERO.ask,...games().map(BRK.ask),TCH.claim,TCH.ask,TCH.thanks,TCH.gentle,...hl,
+    EZ.q,HERO.ask,...games().map(BRK.ask),TCH.claim,TCH.ask,TCH.thanks,TCH.gentle,...helpVoiceList(),
     ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([,b])=>[b,b+' '+ALL])):[]),...chaseSays(),...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay({c:c+1,s:i+1}))):[])])];};
 FR.speakList=()=>[...new Set([...FR.voiceList(),...(window.SHIP&&SHIP.carrySay?SHIP.PIECES.map((_,i)=>SHIP.carrySay(i)):[]),...(window.GOALS?window.GOALS.speakList():[]),RXL.back,READFIRST,FIRST,LAST,ALL,
   ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([a])=>[a,FIRST+' '+a,LAST+' '+a])):[]),...(SM()?SM().speakList():[]),...chaseSays(),

@@ -1101,7 +1101,7 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
         _log(f"post pending {key} ({window}): {R.redact(reason)}")
     s = _state(); pend = [p for p in s.get("pending", []) if (p["window"], p["question"]) != (window, question)]
     if r is None: pend.append({"window": window, "question": question, "tail": tail[-1500:], "gates": list(gates), "he": he,
-                               "tries": (old or {}).get("tries", 0) + 1, "alarmed": (old or {}).get("alarmed", False)})
+                               "tries": (old or {}).get("tries", 0) + 1, "alarmed": (old or {}).get("alarmed", False), "tried": (old or {}).get("tried", 0)})
     elif _round_on() and not is_test_window(window):      # #4597: marked forwarded ONLY after _post worked
         try: import owner_auto; owner_auto.mark_forwarded(key, now, AUTO_HOME)
         except Exception as e: _log(f"mark_forwarded failed: {type(e).__name__}: {e}")
@@ -1157,6 +1157,13 @@ def warn_no_choices(window, question, key):
 def _log(text):
     R.RUNS.mkdir(parents=True, exist_ok=True); R.log_to(LOG, f"{time.strftime('%Y-%m-%d %H:%M:%S')} {text}")
 
+def _note_tried(p):
+    """#6317: remember when this queued question last had its turn; the queue starts with the one that waited longest."""
+    s = _state()
+    for q in s.get("pending", []):
+        if (q["window"], q["question"]) == (p["window"], p["question"]): q["tried"] = time.time()
+    _save(s)
+
 def drop_pending(key, reason):
     """#1117: remove ONE pending question (never answers, answer records, posted keys or gates) and log why. -> True when it existed."""
     s = _state(); pend = s.get("pending", [])
@@ -1198,13 +1205,14 @@ def _release_held(now):
 def _flush_one(gh=None, now=None):
     import merge_ok as MO
     with ghcache.quick(QUICK_S):                              # #2633: ONE budget for all queued questions (post() nests quick(), the smaller deadline wins)
-        # #5993: give worker questions first use of the shared budget.
-        pending = sorted(_state().get("pending", []), key=lambda p: MO.is_merge_ok(p["question"]))
+        # #5993: give worker questions first use of the shared budget. #6317: then the one tried longest ago (a new one first), so a slow card uses up one pass, never every pass.
+        pending = sorted(_state().get("pending", []), key=lambda p: (MO.is_merge_ok(p["question"]), p.get("tried", 0)))
         for p in pending:
             if not ghcache.quick_left(): break
             if p.get("held_until_round"): continue            # #4597: waits for the round
             ref = issue_ref(p["window"])
             if ref and _issue_closed(ref[1:], gh): drop_pending(key_of(p["window"], p["question"]), f"issue {ref} is closed"); continue
+            _note_tried(p)
             why = MO.pending_stale(p["question"])            # #1389: recheck the PR state and head before posting
             if why is None: continue
             if why: drop_pending(key_of(p["window"], p["question"]), f"merge-OK question is stale: {why}"); continue
@@ -1563,6 +1571,21 @@ def repair(keys, gh=None):
             if src: post_or_queue(n, src["body"], gh); out[k] = out.get(k, 0) + 1
     return out
 
+# #4882 (PR 4932 review): the ONE answer record the legacy exception covers: the owner's yes on PR 4627's card, answered on 19 Dec before notes
+# kept `via`. Card key, PR, the head it was answered for, the OK option, and the note's own time: the note sits in the runner's private state
+# (not readable from here), so its `at` is bound to the bot's ANSWERED line for this card (issue 205 comment 7871605672, 2026-12-19 17:36:08 UTC)
+# +- 1 h, and must be before merge_ok.VIA_SINCE. Used once (legacy_reposted); any other note, key, head, time or answer is skipped.
+LEGACY = {"pr": "4627", "head": "ac38317f431ed0b3311d77ba2000a26e2b4f62e1", "key": "a95992af7467", "at": (1797701768.0 - 3600, 1797701768.0 + 3600)}
+
+def legacy_note(pr, head, proof, answer):
+    """#4882: the one narrow exception to the console proof of repost_lost: exactly the LEGACY record (PR 4627's card key, its head, the OK
+    option, a note without `via` written in LEGACY's time window before merge_ok.VIA_SINCE). The caller still demands the bot's ANSWERED line
+    and uses it once. Every other note without a channel is a relayed answer: never."""
+    import merge_ok as MO
+    at, lo_hi = proof.get("at"), LEGACY["at"]
+    return (str(pr) == LEGACY["pr"] and head == LEGACY["head"] and proof.get("key") == LEGACY["key"] and "via" not in proof
+            and answer == MO.OK and proof.get("answer") == MO.OK and isinstance(at, (int, float)) and lo_hi[0] <= at <= lo_hi[1] and at < MO.VIA_SINCE)
+
 def repost_lost(qcs=_UNSET, read=None, post=None, log=None):
     """#4790: the owner answered a merge-OK card (the App bot's `ANSWERED owner-q:<key> <OK|LATER>` line in the questions issue), but the answer
     record on a gated issue was lost (GitHub timeout, nothing queued): repost that record from the ANSWERED line, once, so the gate reads his answer.
@@ -1570,6 +1593,7 @@ def repost_lost(qcs=_UNSET, read=None, post=None, log=None):
     the runner's closing lines (`retired:`, CLOSED_BY_RUNNER, a bare marker) are never reposted. An unreadable issue repairs nothing (the next tick reads again).
     The ANSWERED line alone is no proof (`owner_q.py answered` writes it as the App for any caller): the local note of his answer to this card's head
     (merge_ok.note_answer) must name the same key and answer with a `via` in merge_ok.CONSOLE_VIA (his console login, #2869); a relayed answer is never reposted.
+    #4882: the one exception is legacy_note (exactly one old record: PR 4627's card, its head, OK, its note time), once.
     -> [(issue, key)] reposted (or queued) now; each is logged."""
     import merge_ok as MO
     qcs = question_comments() if qcs is _UNSET else qcs
@@ -1578,7 +1602,7 @@ def repost_lost(qcs=_UNSET, read=None, post=None, log=None):
     post = post or (lambda n, text: post_or_queue(n, text))
     st0 = _state()      # #4870: read once, not per card
     queued, out, ok = queued_keys(), [], set(st0.get("lost_ok") or [])   # lost_ok: `key:n` already seen with its record: never read again (no GraphQL per tick)
-    notes, seen = st0.get("merge_answers") or {}, []
+    notes, seen, used = st0.get("merge_answers") or {}, [], []
     # #4587: the bot's ANSWERED lines, read ONCE into {key: his answer, the first line per key} (was: every card searched every bot comment with its own regex)
     line_re = re.compile(rf"(?m)^\s*ANSWERED owner-q:([0-9a-f]{{12}})\s+({re.escape(MO.OK)}|{re.escape(MO.LATER)})\s*$")
     said = {}
@@ -1590,14 +1614,19 @@ def repost_lost(qcs=_UNSET, read=None, post=None, log=None):
         a = said.get(m[1])
         if not a: continue
         proof = notes.get(f"{mk[1]}:{mk[2]}")
-        if not (isinstance(proof, dict) and proof.get("key") == m[1] and proof.get("answer") == a and proof.get("via") in MO.CONSOLE_VIA): continue   # #4790 review: no console proof, no repost
+        if not (isinstance(proof, dict) and proof.get("key") == m[1] and proof.get("answer") == a): continue
+        legacy = f"{mk[1]}:{mk[2]}" if legacy_note(mk[1], mk[2], proof, a) else ""
+        if proof.get("via") not in MO.CONSOLE_VIA and not (legacy and legacy not in (st0.get("legacy_reposted") or [])): continue   # #4790 review: no console proof, no repost (#4882: one old note, once)
         for n in dict.fromkeys(gates_of(b)):
             if f"{m[1]}:{n}" in ok: continue
             cs = read(n)
             if cs is None: continue
             if any(trust.answer_ok(x) and (r := record_answer(x.get("body"))) and r[0] == m[1] for x in cs): seen.append(f"{m[1]}:{n}"); continue
             post(n, answer_body(m[1], a, "repair")); out.append((n, m[1]))
-            log(f"repost_lost owner-q:{m[1]} -> #{n} (record lost, reposted from the App's ANSWERED line, #4790)")
+            if legacy and proof.get("via") not in MO.CONSOLE_VIA: used.append(legacy)
+            log(f"repost_lost owner-q:{m[1]} -> #{n} (record lost, reposted from the App's ANSWERED line, #4790" + (", old note without via, #4882)" if legacy and proof.get("via") not in MO.CONSOLE_VIA else ")"))
+    if used:
+        s = _state(); s["legacy_reposted"] = list(dict.fromkeys((s.get("legacy_reposted") or []) + used))[-50:]; _save(s)
     if seen:
         s = _state(); s["lost_ok"] = list(dict.fromkeys((s.get("lost_ok") or []) + seen))[-500:]; _save(s)
     return out
@@ -1846,6 +1875,8 @@ def main(argv):
         rows = [f"{q['key']}  {q['window']}  {q['text']}  {q['url']}" for q in qs] + [f"{k}  answered, record queued (the App posts it when it can write)" for k in sorted(queued_keys())]   # #897
         print("\n".join(rows) or "no open questions"); return 0
     if len(argv) in (2, 3) and argv[0] == "answered":
+        import codex_role, role_switch
+        if (me := os.environ.get("OREN_ROLE")) and codex_role.on_codex(me, R.RUNS): print(f"refused: {role_switch.NO_ANSWER}"); return 2
         ok = mark_answered(argv[1], argv[2] if len(argv) == 3 else "")
         print("marked answered" if ok else "could not mark now (no App token or gh failed): queued, the watchdog posts it as the App"); return 0 if ok else 1
     if argv[:1] == ["notgate"]:                              # #3607: owner_q.py notgate KEY "reason"

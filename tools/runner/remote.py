@@ -15,7 +15,7 @@ State comes from GitHub (the CLI's agents/logs do not list cloud sessions)."""
 import json, os, re, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard, model_pins, owner_order
+import ghauth, ghcache, repos, trust, gitid, starts, localcfg, testguard, model_pins, owner_order, review_cut, severity
 from claude_path import claude
 import term_adapter as TA
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
@@ -182,6 +182,14 @@ def cap_prompt(task, limit):
         size = len(task.encode("utf-8", "replace"))
         if size <= MAX_ARG_BYTES: return task
         limit = len(task) * MAX_ARG_BYTES // size                  # #5686: Hebrew and symbols are 2-3 bytes a char: cap by bytes too
+    if (i := task.rfind(review_cut.ONE_CONTEXT_MARK)) >= 0 and (j := task.find(review_cut.ONE_CONTEXT_END, i)) >= 0:      # #5615: the block (the last one: a delta may quote it) and the severity rubric stay whole
+        j += len(review_cut.ONE_CONTEXT_END)
+        rest, rubric = task[:i] + task[j:], severity.RUBRIC_TEXT
+        keep = "\n" + (rubric + "\n" if rubric in rest else "") + task[i:j]
+        if limit - len(keep) >= MIN_TASK_CHARS:
+            out = cap_prompt(rest.replace(rubric, "").replace(review_cut.ONE_CONTEXT_MARK, "ONE CONTEXT"), limit - len(keep)) + keep
+            size = len(out.encode("utf-8", "replace"))
+            return out if size <= MAX_ARG_BYTES else cap_prompt(task, limit * MAX_ARG_BYTES // size * 9 // 10)
     keep_head, keep_tail, room = limit // 4, limit // 2, limit // 8
     mid = task[keep_head:len(task) - keep_tail]
     marks, used = [], 0

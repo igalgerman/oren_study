@@ -4,7 +4,7 @@ text file, the committed dummy builds too). The forms come from the KID_NAME sec
 case-insensitively, Hebrew with any nikud between and after the letters and an optional one/two-letter prefix.
 It NEVER prints a form or a matching line: only file paths and counts. A missing secret fails (the job needs it).
 ALLOW is the ONE list (#1369: the export verify step of tools/split reads it from here too, count_forms) of technical identifiers that contain the Latin form and are not renamed (plan decision #791):
-<n> = the Latin form in lower case, <U> = upper case, <N> = as written. Usage: python3 oren2/ci/kidname_check.py [dir]"""
+<n> = the Latin form in lower case (in any case for the entries in ANY_CASE), <U> = upper case, <N> = as written. Usage: python3 oren2/ci/kidname_check.py [dir]"""
 import os, pathlib, re, subprocess, sys
 
 G = pathlib.Path(__file__).resolve().parents[1]          # oren2/
@@ -23,6 +23,7 @@ ALLOW = [
     "<n>-study-bot", "~/.<n>/", "`<N> beatcheck`",   # #1371: the runner's bot login (trust.py, the GAME config stub), the private folder ~/.<n>/ and the Windows task name in FLOW.md
     "pushState({<n>:", "history.state.<n>",   # the back-button history marker
 ]
+ANY_CASE = {"<n>_study"}    # #5260: named here, not guessed from the entry's ending
 TEXT = re.compile(r"\.(js|mjs|py|sh|html|css|md|txt|json|toml|yml|yaml|webmanifest|svg|sql|csv)$", re.I)
 MARK = "[\u0591-\u05C7]*"
 
@@ -32,7 +33,7 @@ def allow_res(en):
         for ph, form in (("<n>", en.lower()), ("<U>", en.upper()), ("<N>", en)):
             if ph in e:
                 k = e.index(ph)
-                out.append((k, re.compile(re.escape(e[:k]) + re.escape(form) + re.escape(e[k + len(ph):]), re.I if e.endswith("_study") else 0)))
+                out.append((k, re.compile(re.escape(e[:k]) + re.escape(form) + re.escape(e[k + len(ph):]), re.I if e in ANY_CASE else 0)))
     return out
 
 def patterns(fs):
