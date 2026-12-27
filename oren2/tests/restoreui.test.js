@@ -128,6 +128,32 @@ const until = async (f, ms = 8000) => { for (let i = 0; i < ms / 100; i++) { if 
   }
   ok('no upload tried to raise the stamp by itself', RAISED === 0, String(RAISED));
 
+  // #5828 start an independent family with progress and no restore stamp on either device.
+  await A.context().close(); await B.context().close();
+  RST = 0; HIST.length = 0;
+  KV = JSON.stringify({ v: 4, gems: 0, s: { 'add-0-0': 3 } });
+  const C = await mk({ viewport: { width: 1366, height: 768 } });
+  const D = await mk({ viewport: { width: 1366, height: 768 } });
+  const pages = [C, D];
+  const unstamped = p => p.evaluate(() => {
+    const s = window.OREN.save;
+    return !s.rst && s.s['add-0-0'] === 3;
+  });
+  ok('both devices and the family start with unstamped progress', !kv().rst && (await Promise.all(pages.map(unstamped))).every(Boolean));
+  await C.evaluate(() => window.TAL.parentPanel('prog'));
+  const fullReset = C.locator('#sPar button').filter({ hasText: 'איפוס כל ההתקדמות' });
+  await fullReset.evaluate(button => { button.click(); button.click(); });
+  await sync(C);
+  const reset = await until(() => kv().rst > 0 && !kv().s['add-0-0']);
+  await D.evaluate(() => window.OREN.famPull());
+  const cleared = await Promise.all(pages.map(p => p.evaluate(() =>
+    [window.OREN.save, JSON.parse(localStorage.getItem('oren4-v1'))].every(s => s && !s.s['add-0-0'])
+  )));
+  ok('a full reset of unstamped progress clears both devices and their browser saves', reset && cleared.every(Boolean));
+  const kept = HIST.find(h => JSON.parse(h.data).s['add-0-0'] === 3);
+  const listed = await C.evaluate(() => window.OREN.famHist());
+  ok('the earlier versions list includes the save from before the full reset', !!kept && listed.some(h => h.h === kept.h));
+
   ok('no page errors', errs.length === 0, errs.slice(0, 3).join(' | '));
   console.log(res.join('\n')); const bad = res.filter(x => x.startsWith('FAIL')).length; console.log('RESULT restoreui ' + (res.length - bad) + ' ' + bad);
   await b.close(); srv.close(); process.exit(bad ? 1 : 0);
