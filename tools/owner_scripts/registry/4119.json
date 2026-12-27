@@ -1,0 +1,9 @@
+{
+ "id": "4119",
+ "file": "4119_pc_setting_rule.py",
+ "status": "pending",
+ "kind": "owner-only",
+ "reason": "settings",
+ "added": "2026-12-14T23:01:10Z",
+ "note": "wording of the CLAUDE.md 'Owner scripts' line: names the PC-setting class (the PR it makes needs his Merge)"
+}

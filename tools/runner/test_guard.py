@@ -295,4 +295,14 @@ _m = hook("gh pr merge 5").stderr
 assert "do not look for another way" in _m and "RESULT: STUCK" in _m, _m
 _m = hook("echo $(gh pr merge 5)")
 assert _m.returncode == 2 and "BLOCKED" in _m.stderr
+# #5185: exercise the full worker chain, including raw and typed REST fields.
+_before_push = "git commit -m 'Fix worker guard' && python3 tools/name_guard.py origin/main..HEAD && "
+_draft_request = (
+    " && gh api repos/a/b/pulls -X POST -f 'title=Fix worker guard' "
+    "-f head=lane/5185 -f base=main -F draft=true"
+)
+_lane_push = _before_push + "git push -u origin lane/5185" + _draft_request
+assert not G.check(_lane_push, branch=lane), G.check(_lane_push, branch=lane)
+for _push in ("git push -u origin lane/5185 -f", "git push --all origin"):
+    assert G.check(_before_push + _push + _draft_request, branch=lane) == "forced or mass push", _push
 print("ok guard #800")

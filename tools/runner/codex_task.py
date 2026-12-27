@@ -530,9 +530,14 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
                 session = "new session (resume failed)"
                 env.say(f"Codex #{n}: the session {thread} could not be resumed: starting a new session")
                 thread = None
+    worker_timing = {}
     if not thread:
+        started_at = time.monotonic()
         (rc, out, err, late), stopped = go(None)
+        elapsed = time.monotonic() - started_at
         res = parse(out, err, rc, late)
+        if mode == "run" and stopped is None and res["status"] == "ok":
+            worker_timing["worker_elapsed_s"] = elapsed
     env.say(f"Codex #{n}: {session}")
     (out_dir / "events.jsonl").write_text(out, encoding="utf-8"); (out_dir / "stderr.txt").write_text(err, encoding="utf-8")
     if res["thread"]: save_session(env, n, res["thread"], task)
@@ -543,7 +548,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     tokens = {k: use[k] for k in run_facts.TOK if use[k] is not None}
     after = use["week_pct"]
     env.stat(n, "fix_done" if mode == "fix" else "worker_done", harness="codex", model=model, effort=effort, where="pc", session=session,      # Codex's own plan, not Claude's
-             plan_week_before=before, plan_week_after=after, plan_5h_before=None, plan_5h_after=use["five_h_pct"], **tokens)
+             plan_week_before=before, plan_week_after=after, plan_5h_before=None, plan_5h_after=use["five_h_pct"], **tokens, **worker_timing)
     counts = " ".join(f"{k}={v}" for k, v in run_facts.usage_fields(tokens).items())
     usage = (f"harness=codex model={model} effort={effort} {counts} "
              f"plan_week_before={pct_text(before)} plan_week_after={pct_text(after)}")

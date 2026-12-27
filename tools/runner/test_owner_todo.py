@@ -79,7 +79,8 @@ _pl.HOME = _old
 assert "pages-secret:FACTORY_READ_KEY" in T.RETIRED and T.run_check("pages-secret:FACTORY_READ_KEY", "o/a", ctx()) is True
 assert _seed["factory-read-key-3969"]["check"] == "factory-key-shown" and "factory-read-key" not in _seed
 # #3972: a card for a pending owner script holds ONE ready command (never "--check then without"), and the id is a registered one
-_reg = _json.load(open(Path(__file__).resolve().parents[1] / "owner_scripts" / "registry.json", encoding="utf-8"))["scripts"]
+import owner_run as _OR0
+_reg = _OR0.load_registry()
 _pending = [e for e in _reg if e["status"] == "pending"]
 for _s in _seed.values():
     _txt = " ".join(_s["steps_he"])
@@ -340,7 +341,7 @@ assert "שינוי אחד" in _SP.weekly_line(sun, home=_h2, path=_lst)
 
 # #5250/#5255: no seed step names a script that is not in the tree (a path, a bare file name, or `--only <registry id>` / `ONE_COMMAND:<id>`)
 _root = T.HERE.parents[1]
-_reg_files = {e["id"]: e["file"] for e in _json.loads((_root / "tools/owner_scripts/registry.json").read_text(encoding="utf-8"))["scripts"]}
+_reg_files = {e["id"]: e["file"] for e in _OR0.load_registry()}
 def missing_scripts(steps):
     txt = " ".join(steps).replace("\\", "/"); bad = []
     for n in re.findall(r"[\w./:-]*\w\.(?:py|ps1|sh|js)\b", txt):

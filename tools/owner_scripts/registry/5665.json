@@ -1,0 +1,10 @@
+{
+ "id": "5665",
+ "pc_only": true,
+ "file": "5665_pc_board.py",
+ "status": "pending",
+ "kind": "owner-only",
+ "reason": "settings",
+ "added": "2026-12-24T15:00:00Z",
+ "note": "updates the installed herdr panel on the PC with the server section (backup, --check, --undo); run after git pull"
+}

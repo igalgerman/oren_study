@@ -1,0 +1,9 @@
+{
+ "id": "5449",
+ "file": "5449_guard_fixes.py",
+ "status": "pending",
+ "kind": "owner-only",
+ "reason": "settings",
+ "added": "2026-12-23T14:30:00Z",
+ "note": "#5449 (owner yes 23 Dec): the command guard fixes of PR 5400 (#5076 #5118 #5135 #5175 #5311) without its two holes, on main via branch + PR; agents never run it; --check changes nothing"
+}
