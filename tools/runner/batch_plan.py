@@ -95,7 +95,7 @@ def auto(issues, prs, gh, log=print):
         rc, out = gh(*args, input=p["body"])
         m = re.search(r"/issues/(\d+)", out or "")
         if rc or not m: log(f"auto-batch: could not file {p['title']}"); continue
-        n = int(m.group(1)); made.append(n)
+        n = int(m.group(1)); made.append(n); HF.acted("auto-batch")
         for x in p["members"]:
             gh("issue", "comment", str(x), "--body", f"In batch #{n} (auto-batch, #4917): the batch worker does this one; ready-for-agent is off so it is not started alone.")
             gh("issue", "edit", str(x), "--remove-label", "ready-for-agent")
