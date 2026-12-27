@@ -490,7 +490,7 @@ five_hour_limit = 0
 week_aim = 100
 stop_pct = 0
 limit_pct = 0                   # the governor's own week rules stay (governor_stop)
-roles = ["worker", "reviewer", "tester"]
+roles = ["worker", "reviewer", "tester", "approver", "groomer", "checkers"]
 review_models = ["opus"]        # a review on Claude is always Opus (#714)
 models = { haiku = ["medium", "high"], sonnet = ["medium", "high"], opus = ["medium", "high"] }   # never low (#713)
 permissions = { online = "bypassPermissions", local = "auto" }      # online: the cloud machine is the sandbox, guard.py denies the hard stops (#778)
@@ -504,7 +504,7 @@ week_aim = 50
 worker_share_pct = 25           # #6176: percent of suitable normal starts offered to Codex while behind its week pace
 stop_pct = 50                   # was 75 (#4152)
 limit_pct = 60                  # was 80 (#4152)
-roles = ["worker", "reviewer", "tester"]      # #6174: what it can do; who does a step is [role_routing]. A tester run needs a Linux machine with git, Node and the browser (codex_launch.py tools)
+roles = ["worker", "reviewer", "tester", "approver", "groomer", "checkers"]      # what it can do; who does a step is [role_routing]. A tester run needs a Linux machine with git, Node and the browser (codex_launch.py tools, #6174). The last three: one model call each (codex_call.py, #6180)
 review_models = ["astra"]       # only these review; and never one with a lower grade than the Claude model it replaces (provider_run.judge_pick)
 models = { astra = ["low", "medium", "high"], sol = ["low", "medium", "high"] }
 ids = { astra = "gpt-6.3-astra", sol = "gpt-6.2-sol" }
@@ -519,6 +519,7 @@ enabled = false
 # #6177 which tool runs each step: "claude", a tool of the table above ("codex", "codex:<model>", "codex:<model>:<effort>"), or for worker, reviewer and tester
 # "router" (#5061: the provider table and the grades). Only the owner changes a row: tools/owner_scripts/6177_role_switch.py writes his root-owned file, read last
 # (localcfg.OWNER_FILE). A row in config.local.toml counts only as the older router switch, and only while his file is not there. docs/agents/providers.md
+# #6180 approver, groomer, checkers = the steps that ask a model once (docs/agents/providers.md, "One model call")
 [role_routing]
 inspector = "claude"
 orchestrator = "claude"

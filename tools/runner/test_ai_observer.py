@@ -26,14 +26,8 @@ class _NoGh:   # #3759: the streak never reaches a real gh in these tests
 A.STREAK_IO = _NoGh()
 R.CFG["ai_observer_where"] = "local"     # the local (headless) mode first; #289's cloud relay is tested at the end
 
-class FakeClaude:
-    """Stands in for subprocess.run: records the command, answers with `out` (optionally waits for `gate`)."""
-    def __init__(self, out="no problems", rc=0, gate=None, timeout=False): self.out, self.rc, self.gate, self.timeout, self.calls = out, rc, gate, timeout, []
-    def __call__(self, cmd, **kw):
-        self.calls.append((cmd, kw))
-        if self.gate: self.gate.wait(5)
-        if self.timeout: raise subprocess.TimeoutExpired(cmd, kw.get("timeout"))
-        return subprocess.CompletedProcess(cmd, self.rc, self.out, "")
+import claude_call as CC
+from claude_fake import Fake as FakeClaude
 
 # ---- parsing ----
 out = ("Let me check.\nOBSERVER: #141 ready-for-human but still Blocked by #140 (open) -> orchestrator: label blocked\n"
@@ -73,7 +67,7 @@ def fake_gh(*a, **kw):
     if a[:2] == ("issue", "view"): return 0, json.dumps({"comments": []})
     return 0, "https://github.com/x/y/issues/193#c1\n"
 OQ.GH = fake_gh
-fc = A.RUN = FakeClaude("OBSERVER: #50 waits for a colour choice -> owner: choose blue or green\nOBSERVER: #51 red check -> worker: fix")
+fc = CC.RUN = FakeClaude("OBSERVER: #50 waits for a colour choice -> owner: choose blue or green\nOBSERVER: #51 red check -> worker: fix")
 assert A.run_once(told.append, logs.append, now=10**6) == ["OBSERVER: #50 waits for a colour choice -> owner: choose blue or green", "OBSERVER: #51 red check -> worker: fix"]
 cmd, kw = fc.calls[0]
 assert cmd[1:8] == ["-p", "--model", "sonnet", "--effort", "medium", "--no-session-persistence", "--output-format"] and "--tools" in cmd and cmd[cmd.index("--output-format") + 1] == "json" and kw["timeout"] == 600 and "OBSERVER:" in kw["input"]
@@ -85,17 +79,17 @@ n_comments = len([c for c in gh_calls if c[:2] == ("issue", "comment")])
 assert A.run_once(told.append, logs.append, now=10**6 + 3600) and len(told) == 1          # same findings an hour later: not sent again
 assert len([c for c in gh_calls if c[:2] == ("issue", "comment")]) == n_comments
 OQ.GH = lambda *a, **kw: (0, "[]") if a[:2] == ("issue", "list") else (_ for _ in ()).throw(AssertionError("posted without #193"))
-A.RUN = FakeClaude("OBSERVER: #60 decide the level -> owner: pick")
+CC.RUN = FakeClaude("OBSERVER: #60 decide the level -> owner: pick")
 A.run_once(told.append, logs.append, now=10**6 + 7200); assert len(told) == 2           # told the orchestrator, no post
-A.RUN = FakeClaude("no problems"); assert A.run_once(told.append, logs.append) == [] and len(told) == 2
+CC.RUN = FakeClaude("no problems"); assert A.run_once(told.append, logs.append) == [] and len(told) == 2
 assert "no problems" in A.LAST.read_text(encoding="utf-8")
-A.RUN = FakeClaude(timeout=True); assert A.run_once(told.append, logs.append) is None and "timeout" in A.LAST.read_text(encoding="utf-8")
-A.RUN = FakeClaude("blah", rc=1); assert A.run_once(told.append, logs.append) is None and "failed" in A.LAST.read_text(encoding="utf-8") and len(told) == 2
+CC.RUN = FakeClaude(timeout=True); assert A.run_once(told.append, logs.append) is None and "timeout" in A.LAST.read_text(encoding="utf-8")
+CC.RUN = FakeClaude("blah", rc=1); assert A.run_once(told.append, logs.append) is None and "failed" in A.LAST.read_text(encoding="utf-8") and len(told) == 2
 print("ok run")
 
 # ---- run_if_due: never two at once, hourly, off when 0 ----
 A.STATE.unlink()
-gate = threading.Event(); A.RUN = FakeClaude("no problems", gate=gate)
+gate = threading.Event(); CC.RUN = FakeClaude("no problems", gate=gate)
 assert A.run_if_due(told.append, logs.append, minutes=0) is False                        # off
 assert A.run_if_due(told.append, logs.append, minutes=60) is True
 assert A.run_if_due(told.append, logs.append, minutes=60, now=time.time() + 7200) is False   # first still running: never two
@@ -103,7 +97,7 @@ gate.set()
 for _ in range(100):
     if not A._running["v"]: break
     time.sleep(0.05)
-assert not A._running["v"] and len(A.RUN.calls) == 1
+assert not A._running["v"] and len(CC.RUN.calls) == 1
 assert A.run_if_due(told.append, logs.append, minutes=60) is False                       # ran < 60 min ago
 assert A.run_if_due(told.append, logs.append, minutes=60, now=time.time() + 3601) is True
 for _ in range(100):
@@ -125,8 +119,8 @@ print("ok cloud lanes")
 A.STATE = tmp / "ai_observer.cloud.json"
 A.LAUNCH = lambda *a, **kw: {"ok": True}; A.PUSH = lambda t: 1; A.WEEK_STOP = lambda: False   # #525: never a real cloud start / owner post here
 OQ.GH = lambda *a, **kw: (0, GQL([]) if a[:2] == ("api", "graphql") else "[]")
-claude = FakeClaude(out="OBSERVER: never used")
-A.RUN = claude
+claude = FakeClaude("OBSERVER: never used")
+CC.RUN = claude
 # round 2 of #485: gh has no `lastComment` JSON field (rc=1 on every call) and `--json comments` stops at 100. The fakes return
 # exactly what real gh returns: `gh issue list --json number` -> [{"number"}], REST `gh api .../comments?since=` -> [{created_at, body}]
 ISS = json.dumps([{"number": 600}])
@@ -304,7 +298,7 @@ assert posted == [], posted                                                     
 print("ok #603 owner questions only when the owner is the doer")
 
 # #714: the observer's command line carries --effort medium (sonnet)
-_c = A.command()
+CC.RUN = FakeClaude("no problems"); A.ask_claude("x"); _c = CC.RUN.calls[0][0]
 assert _c[_c.index("--effort") + 1] == "medium" and _c[_c.index("--model") + 1] == "sonnet", _c
 print("ok #714 observer effort")
 

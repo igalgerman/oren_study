@@ -1,6 +1,6 @@
 # How to work (owner)
 
-Open Claude in `C:\work\Oren_study\a` and type:
+Open Claude in the factory checkout (on the server: `~/factory/a`) and type:
 
 | I want to… | Type |
 |---|---|

@@ -456,7 +456,7 @@ def save_unfinished(env, cfg, n, title, model, effort, wt, pr, task, manifest, m
         env.say(f"the unfinished work was not saved to a branch: {e}"); return ""
 
 def may_start(env, cfg, n, mode, model):
-    """Every check before a run, the same for a worker, a review and a test (#6174) -> (the plan percent now, the limits). Refuses with the reason."""
+    """Every check before a run, the same for a worker, a review, a test (#6174) and one model call (#6180) -> (the plan percent now, the limits). Refuses with the reason."""
     L.need_host(cfg, env.system)      # #5997: before the ping, which is a model call too
     lim = limits(env)
     before, read_at = plan_now(cfg, env.system, env.owner_sessions)

@@ -304,13 +304,34 @@ function fakeD1() {
     { const DAY = 864e5, up = async t => { const r = await f('/api/save/' + fam, { method: 'PUT', headers: { origin: 'https://oren.test' }, body: JSON.stringify({ v: 4, upT: t, gems: 7 }) }); return r.status; };
       const see = async () => { const r = await f('/api/save/' + fam), s = await r.json(); return { sf: +r.headers.get('x-sync-fail'), upT: s.upT, gems: s.gems }; };
       const fail = (i, t, next) => post({ fam, sid: 'kid00002', tz: -120, ev: [{ i, t, k: 'sync', why: 'net', n: 1, kid: 1 }, { i: i + 1, t: next, k: 'tap' }] });
-      const a = Date.now(), st = await up(a + DAY), b = Date.now(), s1 = await see();
-      ok('#6121 an upload stamped one day ahead is stored as server time, the rest of the save unchanged', st === 200 && s1.upT >= a && s1.upT <= b && s1.gems === 7, JSON.stringify({ a, b, s1 }));
-      await sleep(20); await fail(1, Date.now() + DAY, Date.now() + DAY); const s2 = await see();
-      ok('#6121 clock ahead, then uploads fail: the failure is later than the last upload (warning)', s2.sf > s2.upT, JSON.stringify(s2));
-      await sleep(20); const t = Date.now() + DAY; await up(t); await sleep(20); await fail(3, t - 10, Date.now() + DAY); const s3 = await see();
-      ok('#6121 clock ahead, the upload works again and the log arrives after it: no warning', s3.sf > s2.sf && s3.sf < s3.upT, JSON.stringify(s3));
-      const past = Date.now() - 5000; await up(past); ok('#6121 an upload time that is not in the future is kept as sent', (await see()).upT === past); }
+      const realNow = Date.now;
+      let now = realNow();
+      Date.now = () => now;
+      try {
+        const st = await up(now + DAY), s1 = await see();
+        ok('#6121 an upload stamped one day ahead is stored as server time, the rest of the save unchanged', st === 200 && s1.upT === now && s1.gems === 7, JSON.stringify({ now, s1 }));
+
+        now += 20;
+        await fail(1, now + DAY, now + DAY);
+        const s2 = await see();
+        ok('#6121 clock ahead, then uploads fail: the failure is later than the last upload (warning)', s2.sf > s2.upT, JSON.stringify(s2));
+
+        now += 20;
+        const recoveredAt = now;
+        await up(recoveredAt + DAY);
+        // The failure happened before recovery, but its batch arrives after it.
+        now += 20;
+        await fail(3, recoveredAt + DAY - 10, now + DAY);
+        const s3 = await see();
+        ok('#6121 clock ahead, the upload works again and the log arrives after it: no warning', s3.sf > s2.sf && s3.sf < s3.upT, JSON.stringify(s3));
+      } finally {
+        Date.now = realNow;
+      }
+      const past = Date.now() - 5000; await up(past); ok('#6121 an upload time that is not in the future is kept as sent', (await see()).upT === past);
+      /* #5772 a backup import goes through the restore route: the same rule there */
+      D1.db.exec('CREATE TABLE IF NOT EXISTS save_hist(hid INTEGER PRIMARY KEY AUTOINCREMENT, src TEXT, id TEXT, data TEXT, at INTEGER)');
+      const a2 = Date.now(), rr = await f('/api/savehist/restore', { method: 'POST', headers: { origin: 'https://oren.test' }, body: JSON.stringify({ save: { v: 4, upT: a2 + DAY, gems: 8 } }) }), b2 = Date.now(), s4 = await see();
+      ok('#6121 a restore upload stamped one day ahead is stored as server time', rr.status === 200 && s4.upT >= a2 && s4.upT <= b2 && s4.gems === 8, JSON.stringify({ st: rr.status, a2, b2, s4 })); }
     D1.db.exec('DELETE FROM evlog'); }
   // (after the summary checks: it adds an event to the shared in-memory log)
     // #1080 a parent watch-along mark is an ordinary private event: stored in the same D1 row kind, read only with a key
@@ -563,9 +584,14 @@ function fakeD1() {
   { const im = ((await summary(100)).raw || []).filter(x => x.k === 'err' && x.rs === 'img');
     ok('#1226 broken images: one err per path, rs img, path without the query string', im.length === 2 && im.some(x => x.at === '/g9-missing.png') && im.some(x => x.at === '/g9-other.png') && im.every(x => !/[?#]/.test(x.at) && !x.msg), JSON.stringify(im));
     // cap respected: broken images go through track(), so past EV.cap they stop and are counted in EV.drop
-    await p.evaluate(() => { const E = window.__EV; E.cap = E.n + 3; window.__g9d0 = E.drop; for (let k = 0; k < 7; k++) { const j = document.createElement('img'); j.src = '/g9-cap' + k + '.png'; document.body.appendChild(j); } }); await sleep(600);
-    const c = await p.evaluate(() => { const E = window.__EV, n = E.buf.filter(e => e.k === 'err' && e.rs === 'img' && /^\/g9-cap/.test(e.at)).length, d = E.drop - window.__g9d0; E.cap = 20000; return { n, d }; });
-    ok('#1226 broken images respect the event cap (3 kept, the other 4 counted in EV.drop)', c.n === 3 && c.d >= 4, JSON.stringify(c)); }
+    // #6299 all of it is ONE synchronous task: the 7 `error` events are dispatched here (handled by the game's listener when dispatchEvent returns; the
+    // images' own later errors are the same paths, so not logged again) and the buffer is set aside, so a slow response, a send or another event cannot change the result
+    const c = await p.evaluate(() => { const E = window.__EV, old = { cap: E.cap, buf: E.buf, n: E.n, drop: E.drop }, imgs = [];
+      try { E.buf = []; E.cap = E.n + 3;
+        for (let k = 0; k < 7; k++) { const j = document.createElement('img'); j.src = '/g9-cap' + k + '.png'; imgs.push(document.body.appendChild(j)); j.dispatchEvent(new Event('error')); }
+        return { n: E.buf.filter(e => e.k === 'err' && e.rs === 'img' && /^\/g9-cap/.test(e.at)).length, d: E.drop - old.drop }; }
+      finally { Object.assign(E, old); imgs.forEach(j => j.remove()); } });
+    ok('#1226 broken images respect the event cap (3 kept, the other 4 counted in EV.drop)', c.n === 3 && c.d === 4, JSON.stringify(c)); }
   // batching: at most one send per ~60 s besides page hide
   { await p.evaluate(() => { window.__logGap = 60000; window.OREN.evFlush('hide'); }); await sleep(300); const n0 = posts;
     await p.evaluate(() => { for (let k = 0; k < 3; k++) { window.OREN.track('tap', { s: 'x', tg: '#a' }); window.OREN.persist(); window.OREN.evFlush('tick'); } }); await sleep(500);

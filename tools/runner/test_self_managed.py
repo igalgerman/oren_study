@@ -29,12 +29,12 @@ rc, out = ask("Judge 1? Recommend: yes", "judgment"); assert rc == 0 and len(car
 OA.turn_on(HOME)
 for k in ("judgment", "merge-system"):
     rc, out = ask(f"Judge {k}? Recommend: yes", k); assert rc == 2 and "not an owner question" in out and len(cards()) == 1, (k, rc, out)
-rc, out = ask("Settings? Recommend: yes", "settings", w="intake-7"); assert rc == 0 and "held for the 09:00 round" in out and len(cards()) == 1, out      # #5721: another topic (on #5 it would join its open card)
-rc, out = ask("Money stops now? Recommend: yes", "money", "--urgent", w="intake-6"); assert rc == 0 and len(cards()) == 2, ("urgent does not wait", out)
-assert "2 question" in C.report(limit=99), C.report(limit=99)
+rc, out = ask("Settings? Recommend: yes", "settings", w="intake-7"); assert rc == 0 and len(cards()) == 2, ("posted at once", out)      # #5721: another topic (on #5 it would join its open card)
+rc, out = ask("Money stops now? Recommend: yes", "money", "--urgent", w="intake-6"); assert rc == 0 and len(cards()) == 3, out
+assert "3 question" in C.report(limit=99), C.report(limit=99)
 # #5654: --urgent is remembered with the card (card_push reads it); another card is not marked
 urgent = [OQ.meta_of(OQ.KEY_RE.search(c["body"])[1]).get("urgent", False) for c in cards()]
-assert urgent == [False, True], urgent
+assert urgent == [False, False, True], urgent
 
 
 # 3. a file delete git can restore: the Opus approver decides it while on (never a review alone); off = the owner's as before
@@ -107,7 +107,7 @@ R.APPROVER_STUCK = lambda pr, sha, issues: ""
 assert R.approver_first_stuck(5496, H, [5488], {"labels": []}) == "" and asked == [H]
 assert not R._approver_rerun(5496, H, [5488]) and mark.read_text() == "d" * 16, "once: the new run's record stays"
 
-# 4. the to-do list: one push a day, at the round hour; a new step is counted
+# 4. the to-do list: a new step rings at once; one reminder a day, at 09:00; a new step is counted
 import owner_todo as T, console_mirror as CM, israel_time
 sent = []; rows = []
 question_items, T.question_items = T.question_items, lambda now: []
@@ -120,21 +120,24 @@ assert israel_time.now_il(T7).hour == 7
 tick = lambda now: T.tick(now=now, send=sent.append, ctx=T.Ctx(now=now), c={"url": "x", "push_key": "k"})
 rows.append(step("a")); tick(T7)
 rows.append(step("b")); tick(T7 + 600)
-assert sent == [], ("before the round hour nothing is pushed: no new-item ping, no merge list", sent)
-tick(T7 + 2 * 3600 + 60); assert len(sent) == 1, sent      # 09:01: the ONE round
-rows.append(step("c")); tick(T7 + 3 * 3600); tick(T7 + 10 * 3600); assert len(sent) == 1, ("one a day", sent)
+assert len(sent) == 1 and sent.pop().startswith("➕"), ("a new step rings at once; no merge list", sent)
+tick(T7 + 2 * 3600 + 60); assert len(sent) == 1, sent      # 09:01: the ONE reminder
+rows.append(step("c")); tick(T7 + 3 * 3600); tick(T7 + 10 * 3600); assert len(sent) == 2 and sent.pop().startswith("➕"), ("one ring for the new step, one reminder a day", sent)
 tick(T7 + day + 2 * 3600 + 60); assert len(sent) == 2, sent
 assert "step" in C.report(limit=99), C.report(limit=99)
 
-# 5. #5654 the 09:00 text counts every open item (a step of the day before at 10:00 too); nothing made after 09:00 leaves before the next round
+# 5. #5654 the 09:00 text counts every open item (a step of the day before at 10:00 too); one made after 09:00 rings then
 il = lambda d, h, m=0: calendar.timegm((2026, 12, d, h - 2, m, 0))          # Israel winter time
 assert israel_time.now_il(il(23, 9)).hour == 9
 def made(k, at): return {**step(k), "created_at": at * 1000}
 def fresh():
     T.STATE.unlink(missing_ok=True); sent.clear(); rows.clear()
 fresh(); tick(il(23, 9, 1)); assert sent == []                               # nothing open: nothing sent
-rows.append(made("late", il(23, 10))); tick(il(23, 10, 5)); assert sent == [], ("made after 09:00: waits for the next round", sent)
+rows.append(made("late", il(23, 10))); tick(il(23, 10, 5)); assert len(sent) == 1 and sent.pop().startswith("➕"), ("made after 09:00: rings at once", sent)
 tick(il(24, 9, 1)); assert len(sent) == 1 and "סה״כ 1" in sent[0], sent        # less than 24 h old, and counted
+# #6312: an early login warning never rings; it is only in the daily reminder
+fresh(); tick(il(23, 10)); rows.append({**made("login", il(23, 10)), "check": "login-days:x"}); tick(il(23, 10, 5)); assert sent == [], sent
+tick(il(24, 9, 1)); assert len(sent) == 1 and not sent[0].startswith("➕"), sent
 # 6. #5654 Sunday: the weekly text carries the open merge cards; an empty Sunday is not marked done
 import datetime
 assert datetime.date(2026, 12, 27).weekday() == 6
@@ -147,7 +150,7 @@ T.merge_ok_cards_now = lambda: []
 fresh()
 T.tick(now=il(27, 9, 1), send=sent.append, ctx=T.Ctx(now=il(27, 9, 1)), c=c, notices=[], unseen="")
 assert sent == [] and not T._st().get("weekly") and not T._st().get("daily_day"), ("nothing sent: the day is not done", T._st())
-# 7. #5654 one open non-urgent question and nothing else: exactly one text at the round, held or already posted; on Sunday too. An urgent one had its own push: not counted
+# 7. #5654 one open non-urgent question and nothing else: exactly one text at 09:00; on Sunday too. An urgent one had its own push: not counted
 T.question_items = question_items
 OA.turn_on(HOME)
 def one_question(*more):
@@ -159,9 +162,7 @@ def rounds(d):
     for t in (il(d, 9, 1), il(d, 11), il(d, 20)): T.tick(now=t, send=sent.append, ctx=T.Ctx(now=t), c=c, notices=[], unseen="")
     return sent
 for d, want in ((24, "סה״כ 1"), (27, "שאלות פתוחות אצלך: 1")):
-    one_question(); assert not cards(), "held for the round"
-    assert len(rounds(d)) == 1 and want in sent[0], (d, "held", sent)
-    one_question(); OQ.flush_pending(now=il(d, 9)); assert len(cards()) == 1, "released and posted"
+    one_question(); assert len(cards()) == 1, "posted at once"
     assert len(rounds(d)) == 1 and want in sent[0], (d, "posted", sent)
     one_question("--urgent"); assert rounds(d) == [], (d, "urgent", sent)
 print("test_self_managed: ok (all)")

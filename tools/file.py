@@ -44,6 +44,7 @@ def with_defaults(lab, paths, given=None):
     if not any(l.startswith("model:") for l in lab): lab.append("model:sonnet")
     if not any(l.startswith("effort:") for l in lab): lab.append("effort:medium")
     is_core = any(Path(p).name in CORE_FILES and str(p).replace("\\", "/").startswith("oren2/") for p in paths)   # game-tree-ok: only the path text is compared, nothing is read
+    if set(LANES) & set(given or ()): lab = [l for l in lab if l not in LANES or l in given]   # #5795: a lane the caller named replaces the project's standard one (one lane label)
     if is_core and given is not None and not set(LANES) & set(given): lab = [l for l in lab if l not in LANES]   # the project's standard lane label (pack) gives way to core when the caller named no lane
     if not set(LANES) & set(lab): lab.append("core" if any(Path(p).name in CORE_FILES and str(p).replace("\\", "/").startswith("oren2/") for p in paths) else "pack")   # game-tree-ok: only the path text is compared, nothing is read
     return lab
@@ -56,6 +57,7 @@ def plan(kind, project, title, body, labels=(), head=None, reg=None, paths=(), c
     pr = P.get(project, reg); repo = pr["repo"] if kind == "pr" else P.issue_repo(project, reg)   # #5832
     lab = [l for l in dict.fromkeys([*pr.get("labels", []), *labels, *(["question"] if kind == "question" else [])]) if l not in drop]   # drop: standard labels the caller takes off (#4343)
     if kind == "issue":
+        if pr.get("kind") != "infra" and not {project, f"area:{project}"} & set(mission.with_tags(list(lab), title, paths, project)): lab.append(project)   # #5720: the project's label: it ranks at the project rung
         lab = with_defaults(lab, paths, labels)
         if not NL.is_task({"title": title, "labels": [l for l in lab if l != "ready-for-agent" or l in labels]}):      # #5344: not work: the one mark, never picked by a lane
             lab = [l for l in lab if l != "ready-for-agent"] + [NL.NOT_TASK]
@@ -282,9 +284,13 @@ def main(argv=None):
             if w: print(w, file=sys.stderr)
             import task_hygiene as TH                    # #4916: an agent's factory issue names its measured problem (flag `measured`)
             why = TH.measured_refusal(pl["labels"], o.creator, o.body, o.title)
-            if why: print(why, file=sys.stderr); return 2
+            if why:
+                if not o.dry_run: __import__("hygiene_flags").acted("measured")
+                print(why, file=sys.stderr); return 2
             st1 = stage1(o, pl, items)                          # #4485 stage 1: rules 10 and 21, no tiny tasks, the card, a priority (off | log | on)
-            if st1 == 2: return 2
+            if st1 == 2:
+                if not o.dry_run: __import__("hygiene_flags").acted("intake-rules")
+                return 2
             if st1: pl = st1
         if o.dry_run: print(json.dumps(dry_report(o.kind, pl, o.title, o.body, o.head, [{"number": i["number"], "state": i["state"]} for i in d], src), ensure_ascii=False)); return 0
         if d: print(f"duplicate of #{d[0]['number']} ({d[0]['state']}) in {pl['repo']}: comment there instead", file=sys.stderr); return 2
@@ -347,8 +353,10 @@ def value_gate_step(o, pl, items):
             return None
         if v["verdict"] == "dropped":
             record("dropped", "")
+            if not o.dry_run: hygiene_flags.acted("value-gate")
             print(f"refused, nothing filed: {v['why']} (#5716; an owner order: --owner-order A|B|C --quote)", file=sys.stderr); return 2
         record("parked", v["tier"])
+        if not o.dry_run: hygiene_flags.acted("value-gate")
         print(f"parked, no task filed: {v['why']} (#5716)", file=sys.stderr)
         if o.dry_run: return None                            # the dry run report still follows
         ref = intake_cap.gh_append_line(pl["repo"], gh)(o.creator, intake_cap.list_line(o.creator, o.title, o.body, __import__("time").time()))
