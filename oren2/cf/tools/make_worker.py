@@ -294,10 +294,11 @@ async function kvPut(env,k,v,o){if(!env.DB)return env.SAVES.put(k,v,o);return db
 /* #612: the newest save failure the kid's device reported in its event log (meta sf:<family>, written only when a save fails);
    GET /api/save sends it as x-sync-fail, so the parent's panel can say "no update from the game since HH:MM" (save.upT is older) */
 async function sfGet(env,id){if(!env.DB)return 0;try{await dbInit(env);const r=await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind('sf:'+id).first();return r?+r.v||0:0;}catch(e){return 0;}}
-/* #6121 a device clock set ahead (the batch's newest event is later than the server's time): the failure moves back by that much, so it stays before an upload that
-   worked after it; never a time later than the server's (and a later one already stored is replaced) */
-async function sfPut(env,id,ev){const now=Date.now(),f=Math.max(0,...ev.filter(e=>e.k==='sync'&&e.kid===1).map(e=>+e.t||0));if(!f)return;
- const t=f-Math.max(0,Math.max(...ev.map(e=>+e.t||0))-now);
+/* #6121 a device clock set ahead: the failure moves back by that much, so it stays before an upload that worked after it; never a time later than the server's (and a later one already stored is replaced).
+   #6235 how far ahead = the batch's send time (sent, the device clock) minus the server's time, so a batch that arrives late measures the same. No sent, or a bad one (not a number, older than the newest event,
+   so far ahead that no time is left): the newest event stands for the send time, as before */
+async function sfPut(env,id,ev,sent){const now=Date.now(),f=Math.max(0,...ev.filter(e=>e.k==='sync'&&e.kid===1).map(e=>+e.t||0));if(!f)return;
+ const last=Math.max(...ev.map(e=>+e.t||0)),at=typeof sent==='number'&&sent>=last&&sent-now<f?sent:last,t=f-Math.max(0,at-now);
  try{const old=await sfGet(env,id);if(t>old||old>now)await dbPut(env,'sf:'+id,t);}catch(e){}}
 
 /* /api/diag (#129): when all save retries fail, the game posts {fam,log,snap} (rolling sync log + DOM snapshot) for the orchestrator.
@@ -443,7 +444,7 @@ async function evlog(req,env,u){const now=Date.now();
    ev=ev.filter(e=>!have.has(own(e)+':'+e.i));if(!ev.length&&!sh.length)return J({ok:true,n:0,dup:1});}
   const fam=(await sha(String(o.fam))).slice(0,6),tz=Math.max(-900,Math.min(900,Math.round(+o.tz||0)));/* only a short hash of the family id, as in /api/diag */
   await env.DB.prepare('INSERT INTO evlog(fam,sid,at,tz,n,ev,sh,si,ns,t0) VALUES(?,?,?,?,?,?,?,?,?,?)').bind(fam,String(o.sid),now,tz,ev.length,JSON.stringify(ev),sh.length?JSON.stringify(sh):null,sh.length?sh.map(x=>x.i).join(','):null,sh.length,evT0(ev,now)).run();
-  await sfPut(env,String(o.fam),ev);
+  await sfPut(env,String(o.fam),ev,o.sent);
   if(now-evPruneAt>36e5)await evPrune(env,now);
   return J({ok:true,n:ev.length,sh:sh.length});}
  if(u.pathname==='/api/log/summary'){if(req.method!=='GET')return J({error:'method'},405);

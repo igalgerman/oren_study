@@ -233,8 +233,19 @@ def f7(c):
 @metric("F8", "FLOW", "worker time, slowest model median 24 h (min)", th=(45, 90))
 def f8(c):
     by = {}
-    for p in run_table(c.get("events") or [], c["now"]):
-        if "wd" in p and c["now"] - DAY < p["wd"] <= c["now"]: by.setdefault(p.get("model") or "sonnet", []).append((p["wd"] - p["start"]) / 60)
+    now = c["now"]
+    runner_events = []
+    for e in c.get("events") or []:
+        if e.get("lane") == "codex" and e.get("event") == "worker_done":
+            # This producer has no runner start. Legacy completions have no measured time.
+            elapsed = e.get("worker_elapsed_s")
+            if elapsed is not None and now - DAY < e["ts"] <= now:
+                by.setdefault(e.get("model") or "unknown", []).append(elapsed / 60)
+        else:
+            runner_events.append(e)
+    for p in run_table(runner_events, now):
+        if "wd" in p and now - DAY < p["wd"] <= now:
+            by.setdefault(p.get("model") or "sonnet", []).append((p["wd"] - p["start"]) / 60)
     meds = [m for m in (_med(v) for v in by.values()) if m is not None]
     return max(meds) if meds else None
 

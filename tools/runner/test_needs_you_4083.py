@@ -79,7 +79,8 @@ assert opens()[0]["check"] == T.OLD_NO_CHECK and T.audit(opens()) == [], opens()
 
 # ---------------- 2. the same step asked twice is ONE item ----------------
 fk.rows.clear(); T._save({})
-reg = json.loads((HERE.parent / "owner_scripts" / "registry.json").read_text(encoding="utf-8"))["scripts"]
+import sys as _sys; _sys.path.insert(0, str(HERE.parent / "owner_scripts")); from _registry import load as _load_registry   # #5281: one file per script
+reg = _load_registry(HERE.parent / "owner_scripts" / "registry")
 assert next(e for e in reg if e["file"] == "3321_dot_powers.py")["done_check"] == "dot-powers-on", "the Dot switch script closes by its own state check"
 a = OA.card("infra", "o/i", 3945, "להפעיל את מתג הדוט", "tools/owner_scripts/3321_dot_powers.py")
 b = OA.card("infra", "o/i", 3716, "מתג הפקודות של הדוט", "3321_dot_powers.py")        # another issue, another words, the same owner script
