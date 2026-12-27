@@ -11,7 +11,7 @@ ROOT = Path(CHILD[1] if CHILD else tempfile.mkdtemp(prefix="workers-5325-")); ME
 NAMES = ("pc", "server", "vps")
 for n in NAMES: (ROOT / n / "runs").mkdir(parents=True, exist_ok=True)
 os.environ["RUNNER_RUNS"] = str(ROOT / ME / "runs")
-HERE = Path(__file__).resolve().parent; sys.path.insert(0, str(HERE))
+HERE = Path(__file__).resolve().parent.parent; sys.path.insert(0, str(HERE))
 import handoff as H, link as L, msg as M, owner_task as OT, placement as P, recover, runner as R, worker_place as WP
 ALL = {"control": "pc", "owner_tasks": "pc", "codex": "pc"}
 SETTINGS = {"worker_machines": ["server", "vps"], "groups": {}, "record": None}      # record None = never written

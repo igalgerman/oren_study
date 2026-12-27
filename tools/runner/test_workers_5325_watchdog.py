@@ -3,6 +3,10 @@ import json
 import os
 import sys
 import time
+from pathlib import Path
+
+os.environ["OREN_TEST"] = "1"
+sys.path.insert(0, str(Path(__file__).resolve().parent / "testdata"))
 from workers_5325_fixture import (
     ALL, HERE, L, M, OT, P, R, ROOT, T0, WP, alarms, asked, cfg, cli, configure, down,
     gh, issues, labels, lose, progress, real_run, runs_on, said, save, start, tab,

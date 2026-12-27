@@ -1,5 +1,11 @@
 """#5325 Owner-task workers on other machines: settings, starts and moves."""
 import json
+import os
+import sys
+from pathlib import Path
+
+os.environ["OREN_TEST"] = "1"
+sys.path.insert(0, str(Path(__file__).resolve().parent / "testdata"))
 from workers_5325_fixture import (
     ALL, HERE, L, OT, R, ROOT, WP, asked, cfg, cli, configure, down, drop, gh, git,
     issues, labels, lose, make, progress, runs_on, said, save, start, tab, terms, tick,
