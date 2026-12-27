@@ -303,17 +303,26 @@ def _reply(rest):
     if rest[:1] in (["issue"], ["pr"]): return rest[1:2] == ["comment"]
     return rest[:1] == ["api"] and any(re.search(r"/comments(/\d+/replies)?$", a) for a in rest) and any("body=" in a for a in rest)
 
+def _parts(text):
+    """The command's words, one list per simple command (split at ; | & < > and parentheses outside quotes). ValueError when a quote is left open."""
+    lex = shlex.shlex(text.replace("\n", " ; "), posix=True, punctuation_chars=True); lex.whitespace_split = True; lex.commenters = ""
+    parts = [[]]
+    for t in lex:
+        if t and all(c in "();<>|&" for c in t): parts.append([])
+        else: parts[-1].append(t)
+    return parts
+
+def _script(rest):
+    """The words after a shell's name -> the script of its `-c`, or ''."""
+    k = next((k for k, a in enumerate(rest) if re.fullmatch(r"-[a-z]*c", a)), None)
+    return rest[k + 1] if k is not None and rest[k + 1:] else ""
+
 def _lookups(cmd, depth=0):
     """How many gh / owner_q.py look-ups this command makes. A reply (a comment) and asking the owner are not look-ups; words inside quotes are not commands
     (but a `$(...)` in double quotes and a `bash -c` script are)."""
     if depth > 4: return 0
     text, subs = _scan(_no_heredocs(cmd))
-    try:
-        lex = shlex.shlex(text.replace("\n", " ; "), posix=True, punctuation_chars=True); lex.whitespace_split = True; lex.commenters = ""
-        parts = [[]]
-        for t in lex:
-            if t and all(c in "();<>|&" for c in t): parts.append([])
-            else: parts[-1].append(t)
+    try: parts = _parts(text)
     except ValueError: parts = list(segments(text))
     n = sum(_lookups(s, depth + 1) for s in subs)
     for tok in parts:
@@ -321,9 +330,7 @@ def _lookups(cmd, depth=0):
             b, rest = base(t), tok[i + 1:]
             if b == "gh": n += not _reply(rest)
             elif b == "owner_q.py": n += (rest[2:] if rest[:1] == ["--repo"] else rest)[:1] not in [[v] for v in TELLS]
-            elif b in SHELLS:
-                k = next((k for k, a in enumerate(rest) if re.fullmatch(r"-[a-z]*c", a)), None)
-                if k is not None and rest[k + 1:]: n += _lookups(rest[k + 1], depth + 1)
+            elif b in SHELLS: n += _lookups(_script(rest), depth + 1)
             elif ASSIGN.fullmatch(t) or b in WRAPPERS or INTERP.fullmatch(b) or re.fullmatch(r"-.*|\d+[smh]?|\$|then|do|if|elif|while|until|\{|!", t): continue
             break
     return n
@@ -345,12 +352,24 @@ def _role(d, ask_gate):
 def _turn(session):
     return MARKS / (_mark(session).name + ".lookups")
 
+def _posts_now(cmd, depth=0):
+    """Does a command with a filing in it carry --wait or --owner-order (argparse takes a shortened flag too)? #5672: also inside a `$(...)` in double quotes
+    and a `bash -c` script, each looked at only when it has a filing itself. Nested too deep = yes. ValueError when a quote is left open."""
+    if not FILING.search(cmd): return False
+    if depth > 4: return True
+    text, subs = _scan(_no_heredocs(cmd))
+    for tok in _parts(text):
+        for i, t in enumerate(tok):
+            if t.startswith(("--wa", "--owner")) or t.split("=")[0] in ("--o", "--ow", "--own", "--owne"): return True
+            if base(t) in SHELLS: subs.append(_script(tok[i + 1:]))
+    return any(_posts_now(s, depth + 1) for s in subs)
+
 def _queued_filing(cmd):
     """#5729: True when every filing in the command is a `file.py issue|pr` that only queues (the watchdog drains, #5283) and so returns at once.
     Posting at once (--wait, --owner-order), `file.py question`, `gh ... create`, a stale queue or any error -> False."""
     if any(not QUEUED.fullmatch(m.group()) for m in FILING.finditer(cmd)): return False
     try:
-        if any(t.startswith(("--wa", "--owner")) for t in shlex.split(_scan(_no_heredocs(cmd))[0])): return False   # argparse takes a shortened flag too
+        if _posts_now(cmd): return False
         sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools" / "runner")); import jobq
         return jobq.alive()
     except Exception: return False

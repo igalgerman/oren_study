@@ -774,17 +774,16 @@ def merge_ok_items(project=None):
     except Exception: return []
 
 def question_items(now):
-    """#5654: self-managed = an open question card that was not asked --urgent has no push of its own, so the daily round counts it. -> to-do-like rows over every console repo.
-    Posted cards plus queued ones; a held card counts while today's round is not opened yet (it leaves in this round), after that it is tomorrow's. Reads only: the owner_q state belongs to the owner_q steps."""
+    """#5654: self-managed = an open question card that was not asked --urgent is counted in the daily reminder. -> to-do-like rows over every console repo.
+    Posted cards plus queued ones. Reads only: the owner_q state belongs to the owner_q steps."""
     out = {}
     try:
-        import owner_q as OQ, owner_auto, merge_ok, israel_time, qwin as QW
-        opened = owner_auto._state(OQ.AUTO_HOME).get("round_day") == israel_time.day(now)
+        import owner_q as OQ, merge_ok, qwin as QW
         for project, repo in OQ.console_projects().items():
             with OQ.in_repo(repo):
                 qs = list(OQ.open_list() or [])
                 qs += [{"key": OQ.key_of(p["window"], p["question"]), "text": p["question"], "window": p["window"], **OQ.meta_of(OQ.key_of(p["window"], p["question"]))}
-                       for p in OQ._state().get("pending", []) if not (opened and p.get("held_until_round"))]
+                       for p in OQ._state().get("pending", [])]
                 bad = CM.unlisted(qs)
             for q in qs:
                 text, k = q.get("text") or "", q.get("key")
@@ -838,7 +837,7 @@ def merge_ok_cards_now():
     except Exception: return []
 
 def _round_hour_managed():
-    """#5487: the hour of the one daily round while the owner's self-managed rules are on, else None."""
+    """#5487: the hour of the daily reminder while the owner's self-managed rules are on, else None."""
     try:
         import owner_auto
         return owner_auto.ROUND_HOUR if owner_auto.self_managed() else None
@@ -921,10 +920,11 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
     _FAILS.clear()
     if not c: return False
     try:
+        ring = send
         if send is None:
-            import owner_push; send = owner_push.send
+            import owner_push; send, ring = owner_push.send, owner_push.ring
         ctx = ctx or Ctx(now=now)
-        rh = _round_hour_managed()      # #5487: self-managed = everything he is told leaves in the one daily round
+        rh = _round_hour_managed()      # #5487: self-managed = the daily reminder of what is still open leaves at this hour; a new item rings at once (#6312, owner order 27 Dec)
         done_line = (lambda t: send("✓ " + t)) if rh is None else (lambda t: st.setdefault("done_lines", []).append(t))      # #5668: the done lines too
         st0 = _st()
         if 0 <= now - st0.get("poll_at", 0) < POLL_MIN_S: return False   # #2628: never read the console list more often than once a minute
@@ -998,7 +998,7 @@ def tick(now=None, send=None, ctx=None, c=None, notices=None, dot=None, unseen=N
                 if i.get("kind") == "step":
                     kind, key, keep = owner_count.of_step(i)      # #5723: a script or a login request is named as such
                     owner_count.note(kind, key, now, keep=keep, issue=i.get("issue"))
-            if rh is None and any(pings_at_once(i) for i in new): send(f"➕ מחכה לך ({len(act)})")
+            if any(pings_at_once(i) for i in new): ring(f"➕ מחכה לך ({len(act)})")
         st["seen"] = sorted({i["key"] for i in act})
         st["later"], st["later_at"] = _later_of(items, waits, now), now      # #3954: the folded Later list of the panel
         st["merge_steps"] = [{k: i.get(k) for k in ("key", "repo", "check", "title_he")} for i in items if (i.get("check") or "").startswith("main-has:")]

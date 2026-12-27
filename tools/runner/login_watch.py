@@ -2,7 +2,7 @@
 this module (1) makes ONE owner to-do card + ONE push for it, none again within 3 h, (2) probes the login every 5 min and ends the pause at the
 first success, (3) gives the stall alarms the cause (`login-revoked`, runner.refusal_code). State: .runs/login_revoked.json {at, noted, probe}.
 #5722: the days left of each tool login (Claude, GitHub, Drive) on this machine, read once an hour; 7 days or less = ONE owner to-do item for the
-daily round, no push. Only expiry times are read and kept, never a token. `python3 tools/runner/login_watch.py` prints one line per login.
+daily reminder, no push. Only expiry times are read and kept, never a token. `python3 tools/runner/login_watch.py` prints one line per login.
 State: .runs/login_days.json {read_at, tools: {name: {ok, expiry, told}}}."""
 import json, math, os, re, subprocess, sys, time
 from datetime import datetime
@@ -97,8 +97,10 @@ def probe(now, check, clear, f=None):
 def resume(runs=None):
     """End the pause now: drop the refusal record so cloud starts resume on the next pass."""
     runs = Path(runs or RUNS)
-    try: (runs / "remote_refused.json").unlink()
-    except OSError: pass
+    from runner import FileLock
+    with FileLock("remote_refused", wait=True, runs=runs):
+        try: (runs / "remote_refused.json").unlink()
+        except OSError: pass
     f = runs / "login_revoked.json"; _write(_kept(_read(f)), f)
 
 def default_card(item):
@@ -166,7 +168,7 @@ def days_item(tool, expiry):
             "check": f"login-days:{tool}", "slug": f"login-days-{tool.lower()}-{date}"}
 
 def days_card(item):
-    """The ONE owner to-do item (#895); no push: the daily round carries it (owner_todo.pings_at_once). -> True when it is on the list."""
+    """The ONE owner to-do item (#895); no push: the daily reminder carries it (owner_todo.pings_at_once). -> True when it is on the list."""
     import owner_todo as OT, console_mirror as CM
     c = CM.conf()
     if not c: return False
