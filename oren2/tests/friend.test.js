@@ -802,6 +802,56 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
       const m = H.mc(host, { row, ans: 0, topic: 'know' }); m.tap(); m.tap(); m.el.remove(); } finally { F.hint = orig; }
     const v = F.voiceList(); return { n: new Set(said).size, refused, elim: said.some(x => x.includes(H.BT.elim)), miss: [...new Set(said)].filter(x => !v.includes(x)) }; });
   ok('#6118 every generic help line of steps 1 and 2 (math, read, know; tapped and offered; one answer removed) is in the friend\'s voice list', hv6118.n === 10 && !hv6118.refused && hv6118.elim && !hv6118.miss.length, JSON.stringify(hv6118));
+  // #6250 tap the help button on the activity itself and capture speech accepted by the friend.
+  const activityHelp = await p.evaluate(async () => {
+    const F = window.FRIEND, T = window.TAL, original = F.hint;
+    const listed = new Set(F.voiceList()), failures = [];
+    let said = [];
+    F.hint = (html, line, ms) => {
+      const accepted = original(html, line, ms);
+      if (accepted) said.push(line);
+      return accepted;
+    };
+    const tapHelp = label => {
+      const help = document.querySelector('#sTal .helpbtn');
+      if (!help) {
+        failures.push(label + ': no help button');
+        return;
+      }
+      said = [];
+      help.click();
+      help.click();
+      if (said.length !== 2) failures.push(label + ': friend said ' + said.length + ' of 2 lines');
+      for (const line of said) {
+        if (!listed.has(line)) failures.push(label + ': ' + line);
+      }
+    };
+    try {
+      for (const id of ['sci-phys', 'sci-bio', 'sci-chem', 'shop-coins', 'bridge-measure', 'pizza-share',
+        'place-blocks', 'array-share', 'fraction-forms', 'chess-board']) {
+        document.querySelector('#ov').hidden = true;
+        T.ACT[id].run(() => {});
+        if (id !== 'chess-board') {
+          tapHelp(id);
+          continue;
+        }
+        for (let task = 0; task < 6; task++) {
+          tapHelp(id + ' task ' + (task + 1));
+          if (task === 5) break;
+          window.CHESS.cur.solve();
+          for (let tries = 0; tries < 100 && window.__quiz.i === task; tries++) {
+            await new Promise(resolve => setTimeout(resolve, 50));
+          }
+          if (window.__quiz.i !== task + 1) {
+            failures.push(id + ': could not reach task ' + (task + 2));
+            break;
+          }
+        }
+      }
+    } finally { F.hint = original; }
+    return failures;
+  });
+  ok('#6250 both activity help lines are in the friend\'s voice list', !activityHelp.length, activityHelp.join(' | '));
   // --- #6206 the 'did you like it?' strip on home never sits on a button: the usual home, a home taller than the window (a long friend line), home with the doors (no daily path); scrolled up and down ---
   { const c6 = await b.newContext(L.VIEWPORT); await L.fixedClock(c6);
     await c6.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; window.__moments = false; });
