@@ -743,7 +743,7 @@ def merge_ok_cards_now():
     except Exception: return []
 
 def _round_hour_managed():
-    """#5487: the hour of the one daily round while the owner's self-managed rules are on, else None."""
+    """#5487: the hour of the daily reminder while the owner's self-managed rules are on, else None."""
     try:
         import owner_auto
         return owner_auto.ROUND_HOUR if owner_auto.self_managed() else None

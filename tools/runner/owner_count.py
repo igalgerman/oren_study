@@ -101,7 +101,7 @@ def note(kind, key, now=None, path=None, limit=None, alarm=None, keep="", issue=
         p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(st), encoding="utf-8")
         if over:
             listed = ", ".join(f"{today[k]} {k}" for k in bad if k in today)
-            tail = f"Faults to fix (not an owner-only kind): {listed}. Orchestrator: fix each at its source and decide it yourself." if listed else "Each is an owner-only kind, no fault to fix: keep them for the one daily round."
+            tail = f"Faults to fix (not an owner-only kind): {listed}. Orchestrator: fix each at its source and decide it yourself." if listed else "Each is an owner-only kind, no fault to fix: they already reached him, never ask them again."
             (alarm or _alarm)(day, f"OWNER ASKS: {len(today)} today, above the limit {limit} ({_kinds(today)}). {tail}")
         return len(today)
     except Exception: return 0

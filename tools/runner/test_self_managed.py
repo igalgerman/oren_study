@@ -135,6 +135,9 @@ def fresh():
 fresh(); tick(il(23, 9, 1)); assert sent == []                               # nothing open: nothing sent
 rows.append(made("late", il(23, 10))); tick(il(23, 10, 5)); assert len(sent) == 1 and sent.pop().startswith("➕"), ("made after 09:00: rings at once", sent)
 tick(il(24, 9, 1)); assert len(sent) == 1 and "סה״כ 1" in sent[0], sent        # less than 24 h old, and counted
+# #6312: an early login warning never rings; it is only in the daily reminder
+fresh(); tick(il(23, 10)); rows.append({**made("login", il(23, 10)), "check": "login-days:x"}); tick(il(23, 10, 5)); assert sent == [], sent
+tick(il(24, 9, 1)); assert len(sent) == 1 and not sent[0].startswith("➕"), sent
 # 6. #5654 Sunday: the weekly text carries the open merge cards; an empty Sunday is not marked done
 import datetime
 assert datetime.date(2026, 12, 27).weekday() == 6
