@@ -3,7 +3,7 @@
    heard  = the clip -> sounds, by a local open speech model (voicelocal.py);
    judge()  compares the two word by word: a wrong word, a missing word or an extra word fails the clip.
    Used by voicecheck.js --local (every clip) and --local --measure (against the parent's marks). Test: tests/voicelocal.test.js */
-const path = require('path'), { spawn } = require('child_process'), { sid } = require('./shortid.js');
+const path = require('path'), { spawn } = require('child_process'), { sid } = require('./shortid.js'), { asLetter } = require('./nikud.js');
 
 /* ---- Hebrew text (also used by voicecheck.js) ---- */
 const plain = s => s.replace(/[֑-ׇ]/g, '');
@@ -41,13 +41,14 @@ function listed(w, prev, next, say) {   // prev, next: the neighbour with only a
 const within = (a, b) => { let i = 0; for (const c of b) if (c === a[i]) i++; return i === a.length; }, spelling = (a, b) => within(a, b) || within(b, a);
 function reading(t, n, words) {
   const say = words.say, nfd = Object.fromEntries(Object.entries(say).map(([k, v]) => [k.normalize('NFD'), v]));
-  const said = heNum(t), W = [...said.matchAll(/[\u05D0-\u05EA]+|=/g)], A = tokens(n); let j = 0;
+  const said = heNum(t), W = [...said.matchAll(/[\u05D0-\u05EA]+(?:\u05F4[\u05D0-\u05EA]+)*|=/g)]   /* ״ keeps a short form (ס״מ) one word */, A = tokens(n); let j = 0;
   const and = L => [...new Set(L.flatMap(v => { const e = v.normalize('NFD').replace(/^ו[\u05B7\u05B8\u05BC](?=[א-ת])/, 'וְ'); return e === v.normalize('NFD') ? [v] : [v, e.normalize('NFC')]; }))];   // "and": ve is said for u and va too
   const out = W.map((m, i) => { const w = m[0]; if (w === '=') return { w, n: null }; const joined = k => W[k] && W[k + 1] && said.slice(W[k].index + W[k][0].length, W[k + 1].index) === ' ';
     const k = mat(w) ? A.slice(j, j + 4).findIndex(a => mat(a) === mat(w) && spelling(plain(a), w) && (plain(a).endsWith('ו') || !w.endsWith('ו'))) : A.slice(j, j + 2).findIndex(a => plain(a) === w);
     if (k >= 0) { const a = A[j + k]; j += k + 1; if (/[\u05B0-\u05BC\u05C7]/.test(a)) return { w, n: (nfd[a.normalize('NFD')] || a).split('|') }; }
     const prev = joined(i - 1) ? W[i - 1][0] : '', next = joined(i) ? W[i + 1][0] : '';
     const own = listed(w, prev, next, say); if (own) return { w, n: own };
+    if (Object.hasOwn(words.names, w) && (w.length > 1 || asLetter(said, m.index))) return { w, n: [words.names[w]] };   // a letter or a short form, said by its name
     const rest = PRE[w[0]] && listed(w.slice(1), prev, next, say);
     const pre = w[0] === 'ו' && rest && /^([בומפ]|.[\u05C1\u05C2\u05BC]*\u05B0)/.test(rest[0].normalize('NFD')) ? ['וּ', 'וְ'] : PRE[w[0]];   // וּשְׁתֵּי, וְאַרְבַּע
     return { w, n: rest ? pre.flatMap(p => rest.map(r => p + r)) : null }; });
@@ -113,14 +114,15 @@ function parts(rows) {
   return out;
 }
 /* the limit is chosen on the first half only (both bars met, then the most caught for the fewest alarms, then the strictest) and checked on the half
-   kept aside: PASS = ten marks of each kind, and both bars met on that half and on all marks */
+   kept aside: PASS = ten marks of each kind, some of each kept aside, and both bars met on that half and on all marks */
 function tune(rows) {
   const [first, aside] = parts(rows), at = (L, limit) => measure(L.map(r => ({ good: r.good, passed: r.passed[limit] })));
   const share = (n, of) => of ? n / of : 0, score = m => (m.sharp && m.calm ? 10 : 0) + share(m.caught, m.bad) - share(m.alarms, m.good);
   const limit = LIMITS.reduce((a, b) => score(at(first, b)) > score(at(first, a)) ? b : a);
   const all = at(rows, limit), held = at(aside, limit), part = ({ bad, caught, good, alarms }) => ({ bad, caught, good, alarms });
   const sharp = all.sharp && held.sharp, calm = all.calm && held.calm;
-  return { ...all, sharp, calm, pass: !all.few && sharp && calm, limit, tune: part(at(first, limit)), held: part(held) };
+  const few = all.few || !held.bad || !held.good;   // nothing of a kind kept aside = nothing was checked there
+  return { ...all, few, sharp, calm, pass: !few && sharp && calm, limit, tune: part(at(first, limit)), held: part(held) };
 }
 
 /* the parent's marks as evidence: the newest mark of each Hebrew clip; remade(x) = the clip was made again after the mark, so it is not what he heard */

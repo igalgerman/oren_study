@@ -77,6 +77,7 @@ RULE_HE = {
     "OWNER-ANSWER": "תשובת בעלים",
     "OWNER-ASKS-HIGH": "יותר מדי פניות לבעלים היום",
     "OWNER-CARD-NOT-PUSHED": "כרטיס לבעלים לא נשלח",
+    "OWNER-CARD-RETIRED": "כרטיס שלא שייך לבעלים",
     "OWNER-CARD-UNSEEN": "כרטיס לבעלים לא נראה",
     "OWNER-Q-CARD-INCOMPLETE": "כרטיס שאלה חסר חלקים",
     "OWNER-Q-NO-RECORD": "שאלה בלי רשומת תשובה",
