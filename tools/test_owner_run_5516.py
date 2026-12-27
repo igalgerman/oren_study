@@ -29,6 +29,12 @@ assert rc == 0 and clip == [] and "PowerShell" not in out and "terminal on the s
 rc, out, clip = cmd("2", SERVER)
 assert rc == 0 and clip == [] and "runs on the PC" in out and "owner_run.py --only 2" in out and str(R.HERE) not in out, out
 
+# #6055: one of our own Windows tasks (kind pc-setting) that the gate refused is the owner's own now, and it still runs on the PC, not on the server
+rc, out, clip = cmd("3", SERVER); assert rc == 1 and "not the owner's" in out, out
+rt = t / "refused"; R.mark_gate_refused("3_x.py", "approver DENY: x", rt)
+with contextlib.redirect_stdout(io.StringIO()) as o: rc = R.give("3", registry=reg_path, backup_root=rt, cfg=SERVER, clip=lambda x: True)
+assert rc == 0 and "runs on the PC" in o.getvalue() and str(R.HERE) not in o.getvalue(), o.getvalue()
+
 def run(cfg, **k):
     with contextlib.redirect_stdout(io.StringIO()) as out:
         rc = R.main(root=root, scripts_dir=sd, home=home, backup_root=t / "bak", ask=lambda q: "n", cfg=cfg, **k)

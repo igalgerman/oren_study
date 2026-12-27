@@ -68,6 +68,20 @@ try:
     assert posted and posted[-1][0]["t"] == "רבע עוגה", posted                     # the review page is not wiped
     r = vrun(); out = r.stdout + r.stderr                                            # a second run that day: the state is there now
     assert r.returncode == 0 and "sweep skipped: ran today" in out and "first run" not in out, out
+    # #5772 the tools send VOICE_KEY with every call to the site; a site that refuses them (401) stops them at once with an error, never the wait-a-minute loop
+    fenv["VOICE_KEY"] = "k" * 64; seen = []; deny = [False]; _get, _post = Site.do_GET, Site.do_POST
+    def gate(real):
+        def h(self):
+            seen.append(self.headers.get("x-voice-key"))
+            if not deny[0]: return real(self)
+            self.rfile.read(int(self.headers.get("content-length") or 0)); self.send_response(401); self.send_header("content-length", "2"); self.end_headers(); self.wfile.write(b"{}")
+        return h
+    Site.do_GET, Site.do_POST = gate(_get), gate(_post)
+    r = vrun(); assert r.returncode == 0 and seen and set(seen) == {"k" * 64}, (r.stdout + r.stderr, seen)
+    up = lambda: subprocess.run(["node", "-e", js, str(G / "cf" / "tools" / "pregen.js"), json.dumps(["משפט חדש"], ensure_ascii=False)], capture_output=True, text=True, encoding="utf-8", timeout=30, env=fenv)
+    seen.clear(); r = up(); assert r.returncode == 0 and seen and set(seen) == {"k" * 64}, (r.stdout + r.stderr, seen)
+    deny[0] = True; r = vrun(); out = r.stdout + r.stderr; assert r.returncode == 1 and "no valid voice key" in out, out
+    r = up(); out = r.stdout + r.stderr; assert r.returncode == 1 and "no valid voice key" in out and "waiting a minute" not in out, out
     srv.shutdown()
 finally:
     shutil.rmtree(tmp, ignore_errors=True)

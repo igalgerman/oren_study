@@ -327,11 +327,16 @@ function fakeD1() {
       } finally {
         Date.now = realNow;
       }
-      const past = Date.now() - 5000; await up(past); ok('#6121 an upload time that is not in the future is kept as sent', (await see()).upT === past); }
+      const past = Date.now() - 5000; await up(past); ok('#6121 an upload time that is not in the future is kept as sent', (await see()).upT === past);
+      /* #5772 a backup import goes through the restore route: the same rule there */
+      D1.db.exec('CREATE TABLE IF NOT EXISTS save_hist(hid INTEGER PRIMARY KEY AUTOINCREMENT, src TEXT, id TEXT, data TEXT, at INTEGER)');
+      const a2 = Date.now(), rr = await f('/api/savehist/restore', { method: 'POST', headers: { origin: 'https://oren.test' }, body: JSON.stringify({ save: { v: 4, upT: a2 + DAY, gems: 8 } }) }), b2 = Date.now(), s4 = await see();
+      ok('#6121 a restore upload stamped one day ahead is stored as server time', rr.status === 200 && s4.upT >= a2 && s4.upT <= b2 && s4.gems === 8, JSON.stringify({ st: rr.status, a2, b2, s4 })); }
     // #6235 device clock one day ahead, the batch arrives late: the batch's send time (sent) gives the real clock offset
     { const DAY = 864e5, MIN = 6e4, realNow = Date.now; let now = realNow(); Date.now = () => now;
-      const up = () => f('/api/save/' + fam, { method: 'PUT', headers: { origin: 'https://oren.test' }, body: JSON.stringify({ v: 4, upT: now + DAY }) });
-      const see = async () => { const r = await f('/api/save/' + fam), s = await r.json(); return { sf: +r.headers.get('x-sync-fail'), upT: s.upT }; };
+      const see = async () => { const r = await f('/api/save/' + fam), s = await r.json(); return { sf: +r.headers.get('x-sync-fail'), upT: s.upT, rst: s.rst }; };
+      const { rst } = await see(); // #5772 the restore above stamped the family save: like a real device, upload with the stamp it pulled (else 409)
+      const up = () => f('/api/save/' + fam, { method: 'PUT', headers: { origin: 'https://oren.test' }, body: JSON.stringify({ v: 4, rst, upT: now + DAY }) });
       const reset = () => D1.db.prepare("DELETE FROM meta WHERE k=?").run('sf:' + fam);
       // fail at the device time of now; wait `late` ms; then the batch is sent (sent = device time then, or `sent` as given)
       const scene = async (late, recover, sent) => { reset(); await up(); now += MIN; const failAt = now; now += MIN; if (recover) await up(); now += late;

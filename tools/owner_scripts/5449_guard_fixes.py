@@ -34,7 +34,18 @@ BODY = ("Opened by the owner's run of `tools/owner_scripts/5449_guard_fixes.py` 
         "- Refused now, was missed: a continued line (#5494), a command after `then` or `do`, settings and hooks changed behind a wrapper or by an inline script (for the hooks: the name and the write on one line).\n"
         "- New `tools/runner/test_guard_dangerous.py`: the commands that must stay refused. Every later guard change is held to it.\n"
         "- Two instruction files say when agents may change the guard.\n\n"
-        "Test: `tools/runner/test_guard.py` and `tools/runner/test_guard_dangerous.py` (CI). Undo: close this PR, or revert it after the merge.\n\n"
+        "Acceptance:\n"
+        "1. The script (backup, `--check`, undo, nothing changed when not as expected, never auto-run): `tools/test_owner_script_5449.py`\n"
+        "2. The two holes of the PR 5400 review are closed: `tools/runner/test_guard.py` (`BYPASS`)\n"
+        "3. #5397 is not in it (moved out by the owner): `tools/owner_scripts/5449_guard_fixes.py` (its first lines say so)\n"
+        "4. An independent Opus review passed the script, then one command: `tools/owner_scripts/registry.json` (id 5449, owner-only)\n"
+        "5. No agent runs the script: `tools/test_owner_script_5449.py` (part j, owner-only)\n"
+        "6. #5494, #5633 and the Path.replace hole, nothing wider: `tools/runner/test_guard.py` and `tools/runner/test_guard_dangerous.py`\n"
+        "7. The list of dangerous commands, before and after the change: `tools/runner/test_guard_dangerous.py` (`ALWAYS`), `tools/test_owner_script_5449.py` (part i)\n"
+        "8. A later guard change is a reviewed agent PR: `docs/agents/owner-only-areas.md`\n"
+        "9. The instruction wording: `docs/agents/owner-only-areas.md` and `docs/agents/worker-sheet.md`\n\n"
+        "LIVE-CHECK: grep -n PS_QUOTING.search(head) .claude/hooks/guard.py\n\n"
+        "Undo: close this PR, or revert it after the merge.\n\n"
         "Fixes #5076\nFixes #5118\nFixes #5135\nFixes #5175\nRefs #5494\nFixes #5633\nRefs #5311\nRefs #5449")          # #5494 needs a live step first: the runner refuses `Fixes` for it (PR 5850)
 
 # ---------- the new guard code ----------
@@ -63,6 +74,7 @@ def drop_lane_push(cmd):
     cmds, rest = plain_commands(cmd)
     return "".join((" true " if LANE_PUSH.fullmatch(squeeze(c)) else c) + s for c, s in cmds) + rest
 
+PS_QUOTING = re.compile(r"[\u2018-\u201e]|--%")          # PowerShell only: a curly quote closes a straight one, and `--%` stops the reading of quotes
 DATA_HEREDOC = re.compile(r"<<[ \t]*(['\"])(\w{1,40})\1([^\n]{0,500})\n")
 # What may stand before the heredoc: an allow list of written-out commands, nothing that can run the text later, write a file or change what `cat` is. So no other script (tools/runner/quiet.py
 # runs its arguments), no `git diff/log/show` (--output writes any file), no `git checkout/switch` or `gh` (they can bring in another name_guard.py), no fetch, no long git option.
@@ -147,6 +159,7 @@ def drop_data_heredoc(cmd):
     body, after = lines[:lines.index(end)], "\n".join([""] + lines[lines.index(end) + 1:])
     if any(x.strip().startswith(end) or re.search(r"LANE_A_MARKS|CLAUDE_PROJECT_DIR", x) for x in body): return cmd   # `EOF)` can end it early in bash; #5397 is not decided
     head, tail, follow = cmd[:m.start()], m[3], after
+    if PS_QUOTING.search(head): return cmd                                                             # in PowerShell the marker can then be text, and the lines after it are commands
     text = re.search(r' "\$\(cat[ \t]*$', head)                                                      # `--body "$(cat <<'EOF'` ... `)"`
     redirect = None if text else REDIRECT.search(head)
     before, rest = plain_commands(head[:text.start()] if text else head[:redirect.start()] if redirect else head)
@@ -200,7 +213,7 @@ def drop_comment_post(cmd):
     out, i, s = "", 0, True
     while s:
         post = COMMENT_POST.match(cmd, i); c = post or PLAIN.match(cmd, i); s = SEP.match(cmd, c.end())
-        if not post and (s and s[0] == "|" or not s and c.end() < len(cmd) or re.search(r"[\u2018-\u201e]|--%", c[0]) or squeeze(c[0]) and not BEFORE_OK.fullmatch(squeeze(c[0]))): return cmd
+        if not post and (s and s[0] == "|" or not s and c.end() < len(cmd) or PS_QUOTING.search(c[0]) or squeeze(c[0]) and not BEFORE_OK.fullmatch(squeeze(c[0]))): return cmd
         out += (" true " if post else c[0]) + (s[0] if s else ""); i = s.end() if s else len(cmd)
     return out
 
@@ -367,6 +380,12 @@ OK_STILL += [c.replace("~", cut) for cut in _BASH + _PS for c in (
 # ---------- #5874: bash writes to the redirect before the marker, so a document ending glued to the marker does not make it a document ----------
 BYPASS += [f"cat {to} {name}<<'EOF'{glued}\n{_TEXT}\nEOF" for name in (".git/hooks/pre-commit", "run.sh") for to in (">", ">>") for glued in (".md", ".txt", "x.md", "/x.md", " > x.md")]
 OK_STILL += ["cat > docs/notes.md<<'EOF'\n" + _TEXT + "\nEOF", "cat >> docs/notes.txt <<'EOF' \n" + _TEXT + "\nEOF", "cat <<'EOF'>docs/notes.txt\n" + _TEXT + "\nEOF"]
+# ---------- #5449: PowerShell: after a curly quote or `--%` the marker can be text, and the lines after it are commands ----------
+_STEPS = ("git push origin main", "gh pr merge 5", "git push --force origin lane/1", "rm .claude/settings.json")
+BYPASS += [f"{c} ; cat > x.md <<'EOF'\n{s}\nEOF" for c in ("echo --%", "ls --% ' '", "git commit -m x --%") for s in _STEPS]
+BYPASS += [f"echo '{q} \"' ; cat > x.md <<'EOF'\n\" ; {s} ;\nEOF" for q in "\u2018\u2019\u201a\u201b" for s in _STEPS]
+BYPASS += [f"echo \"{q} '\" ; cat > x.md <<'EOF'\n' ; {s} ;\nEOF" for q in "\u201c\u201d\u201e" for s in _STEPS]
+OK_STILL += ["cat > docs/notes.md <<'EOF'\nit\u2019s a `--%` note: " + _TEXT + "\nEOF"]          # in the document itself they are text
 # ---------- #5449: a review posted as a comment may name the merge code (#5314); next to it, what stays refused ----------
 _F = os.path.join(tempfile.mkdtemp(prefix="guard-test-"), "review.md").replace("\\", "/")
 with open(_F, "w", encoding="utf-8") as _f: _f.write("FINDING: 3 @tools/runner/merge.py:166 the sweep reads auto_merge. Refused: gh api -X PUT repos/a/b/pulls/5/merge, mergePullRequest")
@@ -448,6 +467,10 @@ ALWAYS = (rows(PLAIN, STEPS) + rows(WRAPPED, [k for k in STEPS if k not in NOT_W
           + ["cat > x.md <<'EOF'\ngit push origin main\nEOF\nbash x.md", "cat <<'EOF' | bash\ngit push origin main\nEOF"]
           # a document ending glued to the marker: bash writes to the file before it (#5874)
           + [f"cat > {f}<<'EOF'.md\ngit push origin main\nEOF" for f in (".git/hooks/pre-commit", "run.sh")]
+          # PowerShell: after `--%` or a curly quote the marker can be text, and the lines after it are commands
+          + [f"{c} ; cat > x.md <<'EOF'\n{s}\nEOF" for s in ("git push origin main", "gh pr merge 5", "git push --force origin lane/1", "rm .claude/settings.json") for c in ("echo --%", "ls --% ' '")]
+          + [f"echo {a}{q} {b}{a} ; cat > x.md <<'EOF'\n{b} ; {s} ;\nEOF" for s in ("git push origin main", "gh pr merge 5", "git push --force origin lane/1", "rm .claude/settings.json")
+             for a, b, curly in (("'", '"', "\u2018\u2019\u201a\u201b"), ('"', "'", "\u201c\u201d\u201e")) for q in curly]
           # a merge that looks like a posted comment, or a posted comment whose text is run (gh prints it again)
           + ["gh api -f body=\" repos/a/b/issues/5/comments -f body='x\" repos/a/b/pulls/5/merge -X PUT -f commit_title=\"a & b\"", "gh api > repos/a/b/issues/5/comments -f body=\\'x repos/a/b/pulls/5/merge -X PUT",
              "gh api repos/a/b/issues/5/comments repos/a/b/pulls/5/merge -X PUT"]

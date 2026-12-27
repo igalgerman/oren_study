@@ -3,10 +3,10 @@ Written class list (docs/agents/owner-auto.md; the owner approves THIS list once
   CLASSES: design (reversible kid-facing choice), tuning (lanes, max_core, governor numbers inside the config bounds), groom (close/merge/re-prioritise proposals of the groomer; closing an issue is reversible).
   A card in a class is applied WITHOUT a question only when: it has a recommendation, the review is PASS by an Opus approver, CI is green, the head is unchanged since the review, and nothing in EXCLUDED matches.
   EXCLUDED (always asked): settings/permissions, CLAUDE.md/FLOW.md/HOWTO.md, secrets/keys/logins, money, irreversible deletes, force pushes, stable release, hardware, external sends (+ the kid's privacy).
-Every applied item goes into ONE daily digest (what, why, undo) with the metric 'questions asked today' (target under 3). The questions that remain leave in ONE round a day (09:00 Israel);
+Every applied item goes into ONE daily digest (what, why, undo) with the metric 'questions asked today' (target under 3). The questions that remain reach him at once (#6312, owner order 27 Dec);
 a card already forwarded is never forwarded again (orchestrator and watchdog ask `already_forwarded`). Private state: <data folder>/owner_auto/ (never GitHub).
 #4601: process() = the caller (evidence -> decide -> apply -> log_applied).
-CLI: owner_auto.py digest | round (prints the keys released now, reads cards as JSON on stdin) | approve (needs the gate OPEN)."""
+CLI: owner_auto.py digest | approve (needs the gate OPEN)."""
 import hashlib, json, re, subprocess, sys
 from datetime import timedelta
 from pathlib import Path
@@ -19,7 +19,7 @@ import owner_why
 ISSUE = 4594
 CLASSES = ("design", "tuning", "groom")
 TARGET = 3          # questions a day: under this
-ROUND_HOUR = 9      # Israel time, the fixed hour of the one daily round
+ROUND_HOUR = 9      # Israel time, the hour of the daily reminder of what is still open (it holds no card; part of the approved list's digest)
 EXCLUDED = (        # (name, regex over the card text/title) ; the order is the order of the reason
     ("settings", r"settings(\.local)?\.json|\.claude/|\bsettings\b"),
     ("permissions", r"\bpermissions?\b|\ballow[- ]?list\b"),
@@ -177,7 +177,7 @@ def applied_keys(home):
 def process(cards, apply, gather=gather_evidence, home=None, now=None):
     """The caller of decide() (#4601). For each card {key, title, text, keep, cls, reco, paths, pr, head, undo}: gather the evidence, decide; when apply=True and the card
     names its `undo` text, call apply(card) -> a short 'what was done' text (falsy = it failed), then log_applied(what, why, undo) for the daily digest.
-    A card that is not applied stays a question (the one round a day); a card already applied is skipped. -> {applied: [keys], asked: [(key, why)]}."""
+    A card that is not applied stays a question; a card already applied is skipped. -> {applied: [keys], asked: [(key, why)]}."""
     import time
     now = time.time() if now is None else now
     out = {"applied": [], "asked": []}; done = applied_keys(home); on = approved(home)
@@ -196,8 +196,7 @@ def process(cards, apply, gather=gather_evidence, home=None, now=None):
         log_applied(home, k, d["class"], str(what), d["why"], undo, now); out["applied"].append(k); done.add(k)
     return out
 
-# ---------- ONE round a day ----------
-def round_time(): return ROUND_HOUR
+# ---------- the daily reminder; a card is never held for it (#6312, owner order 27 Dec) ----------
 
 def round_held(p, now):
     """Pure (#5953): True while the pending owner_q entry `p` waits for its daily round: held, and no round hour passed since it was held (`held_at`).
@@ -224,28 +223,11 @@ def mark_forwarded(key, now=None, home=None):
     now = time.time() if now is None else now
     st = _state(home); st.setdefault("forwarded", {})[key] = israel_time.day(now); _save_state(home, st)
 
-def release(home, cards, now):
-    """Opens the ONE round of the day: nothing before the fixed hour or after today's round was opened; else every card not forwarded before. -> list of cards
-   . A card counts as forwarded only when mark_forwarded is called after its post worked."""
-    il = israel_time.now_il(now); d = israel_time.day(now); st = _state(home)
-    if il.hour < ROUND_HOUR or st.get("round_day") == d: return []
-    fw = st.get("forwarded") or {}
-    out = [c for c in cards if c["key"] not in fw]
-    for c in out: log_asked(home, c["key"], now)
-    st["round_day"] = d; st["round_keys"] = [c["key"] for c in out]; _save_state(home, st); return out
-
-def open_round(cards, now=None, home=None):
-    """The caller of release (owner_q.flush_pending): only while the class list is approved. -> the cards released now."""
-    import time
-    now = time.time() if now is None else now
-    return release(home, cards, now) if approved(home) else []
-
 def main(argv):
     import time
     cmd = argv[0] if argv else ""; now = time.time()
     if cmd == "digest": print(digest(None, now)); return 0
-    if cmd == "round": print("\n".join(c["key"] for c in release(None, json.load(sys.stdin), now))); return 0
     if cmd == "approve": ok = approve(None, gate_open()); print("approved" if ok else "gate closed: nothing recorded"); return 0 if ok else 1
-    print("usage: owner_auto.py digest | round | approve", file=sys.stderr); return 2
+    print("usage: owner_auto.py digest | approve", file=sys.stderr); return 2
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

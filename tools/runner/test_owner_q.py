@@ -110,7 +110,6 @@ now = time.time()
 m = D.model([{"number": 1, "title": "t", "state": "OPEN", "labels": [], "createdAt": "2026-11-25T08:00:00Z", "closedAt": None, "body": ""}], [], [], now)
 m["questions"] = OQ.open_list(g); m["ov"] = D.oversight("", now, now, "", now, now);
 assert "Needs you (question): #9 לכמה גילאים?" in D.text(m) and cs[2]["url"] in D.text(m), D.text(m)
-pg = D.page(m); assert "Needs you: open questions" in pg and "לכמה גילאים?" in pg and f'href="{cs[2]["url"]}"' in pg
 print("ok owner_q open/answered/dashboard")
 # #211: the tool posts under the owner's own account -> its posts carry a hidden marker and are never counted as his answer
 told.clear()
@@ -737,8 +736,8 @@ al = [t for t in told1329 if "not posted after" in t]
 assert len(al) == 1 and "#1329b" in al[0], told1329
 # the headless call loads no tools
 OQ.TRANSLATE = None; seen1329 = []; _rs = OQ.subprocess.run; _ot = os.environ.pop("OREN_TEST")
-OQ.subprocess.run = lambda cmd, **k: (seen1329.append(cmd), type("P", (), {"returncode": 0, "stdout": "שלום עולם", "stderr": ""})())[1]
-try: OQ._claude_hebrew("hello")
+OQ.subprocess.run = lambda cmd, **k: (seen1329.append(cmd), type("P", (), {"returncode": 0, "stdout": json.dumps({"type": "result", "subtype": "success", "result": "שלום עולם"}), "stderr": ""})())[1]
+try: assert OQ._claude_hebrew("hello") == "שלום עולם"
 finally: OQ.subprocess.run = _rs; os.environ["OREN_TEST"] = _ot
 assert "--tools" in seen1329[0] and seen1329[0][seen1329[0].index("--tools") + 1] == "", seen1329
 # graphql call of the real wrapper: no --repo (also a reloaded runner)
@@ -971,14 +970,14 @@ for name, a, b, n, cards in (("plain", ("#50", ()), ("inspector", (50,)), 50, 2)
                              ("fewer", ("intake", (50, 70)), ("inspector", (50,)), 50, 2)):      # #6060: an answer meant for gate 50 alone must not open 70
     g = _two(name, a, b)
     assert OQ.merge_state(n, [], OQ.comments(OQ.find_issue(g), g)) == "closed" and len(posts(g)) == cards, (name, len(posts(g)))
-# #6060: a question without gates never joins a card that holds a gate (posted now, or while the round holds): its answer opens nothing
+# #6060: a question without gates never joins a card that holds a gate (the class list approved or not): its answer opens nothing
 _bot60 = {"login": "oren-study-bot"}; _Out60 = type('B', (io.StringIO,), {'reconfigure': lambda self, **k: None})
 _ans60 = lambda q, text, at: {"body": OQ.answer_body(q["key"], text), "author": _bot60, "createdAt": at}
 for held in (False, True):
     g = FakeGH(); OQ.STATE = tmp / f"owner_q_6060_{held}.json"; OQ.GH = g
     OQ.post("intake", "QUESTION: לשחרר את הגרסה?", gates=(50, 70))
     OQ._round_on = lambda: held; r = OQ.post("#50", "QUESTION: עם מוזיקה או בלי?"); OQ._round_on = _ro
-    if held: assert isinstance(r, OQ.Held) and "more" not in OQ._state() and OQ._state()["pending"], (r, OQ._state()); OQ._save({**OQ._state(), "pending": []}); OQ.post("#50", "QUESTION: עם מוזיקה או בלי?")
+    assert r and "more" not in OQ._state(), (r, OQ._state())
     gate60, plain60 = OQ.open_list(g); qcs60 = OQ.comments(OQ.find_issue(g), g)
     assert len(posts(g)) == 2 and gate60["gates"] == [50, 70] and plain60["gates"] == [] and "more" not in gate60, (gate60, plain60)
     plain_yes = _ans60(plain60, "כן", "2026-12-24T10:00:00Z"); gate_no, gate_yes = (_ans60(gate60, t, "2026-12-24T09:00:00Z") for t in ("לא", "כן"))

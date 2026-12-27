@@ -73,4 +73,13 @@ try:
     assert "PHONE-PUSH" in alerts.NO_PUSH
 finally:
     R.log_line, OP.console_notice = old_log, old_console
+# #6312: ring() reaches the console as a notice that rings his phone; a plain notice does not
+import console_mirror as CM
+old_conf, old_http, posts = CM.conf, CM.http, []
+CM.conf = lambda: {"url": "https://x.test/", "push_key": "k"}; CM.http = lambda m, url, key, body: posts.append((url, body)) or (200, {})
+try:
+    assert OP.console_notice("plain") and "ring" not in posts[-1][1], posts
+    assert OP.ring("step") == 1
+    assert posts[-1][0].endswith("/api/console/notice") and posts[-1][1]["ring"] is True and posts[-1][1]["text_he"] == "step", posts
+finally: CM.conf, CM.http = old_conf, old_http
 print("ok")

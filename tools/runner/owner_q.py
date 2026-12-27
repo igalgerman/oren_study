@@ -5,7 +5,7 @@ A question is answered when its comment has a reaction, or a comment `ANSWERED o
 Usage:
   python tools/runner/owner_q.py ask <window|#n> "<question>" --why "<one sentence>" --keep <kind> --title "<=60 chars>" --reco "<recommendation>" --yes "<on yes>" --no "<on no>" [--why-you "..."] [--gates 64,65]   # the orchestrator's own question (prints the url);
                                                                 # #3399: --keep = money|secret|privacy|delete|account-click|settings|merge-system|judgment (the KEEP kinds of CLAUDE.md 'Owner load');
-                                                                # #5487: while the owner's self-managed rules are on, judgment and merge-system are refused too; --urgent skips the one daily round (and keeps the 10-minute push, #5654);
+                                                                # #5487: while the owner's self-managed rules are on, judgment and merge-system are refused too; every card is posted at once; --urgent adds the 10-minute notice (#5654);
                                                                 # no kind = refused, exit 2, 'not an owner question: the orchestrator decides'; --why says why he is asked (shown on the card with why it is his and what it blocks)
                                                                 # #630: --gates = the issues whose owner gate this answer opens
   python tools/runner/owner_q.py ask --repo <project> <window|#n> "<question>" --why "..." --keep <kind> --title ... --reco ... --yes ... --no ...   # #977: the same, in another console project's repo (name from [console.projects] / ~/.oren/console.json)
@@ -26,13 +26,12 @@ and any other free text (unclear) keep it CLOSED, so a question needs no "do not
 """
 import atomic_io as AW
 import no_lane as NL
-import calendar, contextlib, hashlib, json, os, re, shutil, subprocess, sys, threading, time
+import calendar, contextlib, hashlib, json, os, re, subprocess, sys, threading, time
 from pathlib import Path
 
 HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import runner as R
-import model_pins
 import creator   # #4315: creator:<name> tag on every issue
 import ghcache, ghauth, trust, remote
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
@@ -149,15 +148,10 @@ def is_hebrew(t):
 def _claude_hebrew(text):
     """#696: one short plain Hebrew version of an English text (haiku, no tools); None when it fails or under tests."""
     if os.environ.get("OREN_TEST"): return None
-    import usage_entities as UE; UE.log_start("owner-q-hebrew", "haiku")   # #1482
-    try:
-        p = subprocess.run(model_pins.pin([shutil.which("claude") or "claude", "-p", "--model", "haiku", "--no-session-persistence", "--tools", ""]),   # #1329: no tools loaded
-                           input="Write this text for a parent in short, plain Hebrew (no nikud). Keep every option, number and #issue as is. "
-                                 "Output only the Hebrew text.\n\n" + text, capture_output=True, text=True, encoding="utf-8",
-                           errors="replace", timeout=TR_TIMEOUT_S, stdin=None, cwd=str(R.ROOT), creationflags=R.no_window())
-    except (OSError, subprocess.TimeoutExpired): return None
-    out = (p.stdout or "").strip()
-    return out if p.returncode == 0 and out and is_hebrew(out) else None
+    import model_call
+    a = model_call.ask("Write this text for a parent in short, plain Hebrew (no nikud). Keep every option, number and #issue as is. Output only the Hebrew text.\n\n" + text,
+                       step="checkers", entity="owner-q-hebrew", model="haiku", effort="", private=True, flags=("--tools", ""), timeout=TR_TIMEOUT_S, cwd=R.ROOT)   # #1329: no tools loaded
+    return a.text if a.ok and is_hebrew(a.text) else None
 
 def _bounded(fn, text, secs):
     """#699: fn(text) in a daemon thread, at most `secs` s; a slow or failing translator -> None."""
@@ -1033,31 +1027,20 @@ def non_decision(question, window=""):
 class Refused(str):
     """#2379: post() result for a refused question: falsy like '' (callers treat it as nothing posted), but the CLI can tell it apart from 'already posted'."""
 
-class Held(str):
-    """#4597: post() result for a card kept for the ONE daily round: falsy (nothing posted), but never '' ('already posted'); the CLI prints it."""
-    def __bool__(self): return False
-
+PENDING_MAX = 500     # a queued card is the owner's: a full round (over 50 at once) never drops one
 AUTO_HOME = None      # #4597: the private owner_auto folder (tests swap it; None = the real one)
 
-def _round_hour():
-    import owner_auto; return owner_auto.ROUND_HOUR
-
 def _round_on():
-    """#4597: the one-round hold is on only while the owner approved the class list (gate #4594)."""
+    """#4594: the owner approved the class list: a posted card is marked forwarded (owner_auto.mark_forwarded)."""
     try: import owner_auto; return owner_auto.approved(AUTO_HOME)
-    except Exception as e: _log(f"round hold off, owner_auto unreadable: {type(e).__name__}: {e}"); return False
+    except Exception as e: _log(f"owner_auto unreadable: {type(e).__name__}: {e}"); return False
 
 def _self_managed():
     """#5487: the owner's self-managed rules (owner_auto.self_managed)."""
     try: import owner_auto; return owner_auto.self_managed(AUTO_HOME)
     except Exception: return False
 
-def _cap_pending(pend):
-    """#4597: pending keeps its last 50 entries, but a held card is never dropped (it waits up to 24 h)."""
-    rest = [p for p in pend if not p.get("held_until_round")]; keep = {id(p) for p in rest[-50:]}
-    return [p for p in pend if p.get("held_until_round") or id(p) in keep]
-
-def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=None, why_you="", release=False, now=None, auto=None, urgent=False):
+def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=None, why_you="", now=None, auto=None, urgent=False):
     """Post the question once per window+question. #3399: `why` (one or two sentences) and `keep` (a KEEP kind, owner_why.KEEP) are kept in the private state with
     the 'what it blocks' list; a merge card gets them by itself from its own text. The CLI refuses a question with no kind; this function never does (old queued entries). -> comment url when posted now, '' when already there, None when gh failed:
     then it is queued (state 'pending') and answers_tick posts it later (#469: never lost, never more than QUICK_S s on GitHub).
@@ -1080,15 +1063,6 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
     if not old and key not in s.get("posted", []):      # #2895: a NEW question in the factory journal (window + key only, never the text); never raises
         try: import journal_events; journal_events.on_owner_question(R.RUNS, window, key)
         except Exception: pass
-    if (not release and not is_test_window(window) and key not in s.get("posted", []) and key not in queued_keys()
-            and (old is None or old.get("held_until_round")) and _round_on()):
-        # #4597: hold for the ONE daily round; a held card stays in pending (never '' / 'already posted'); flush_pending releases it at the round hour
-        if old is None and (url := _add_if_open(window, question, gates, gh, tail)): return url      # #5721: an open card of the topic takes it now, no round wait
-        if key in _state().get("posted", []): return ""      # #6060: _add_if_open found it answered
-        if old is None:
-            pend = s.get("pending", []) + [{"window": window, "question": question, "tail": tail[-1500:], "gates": list(gates), "tries": 0, "alarmed": False, "held_until_round": True, "held_at": time.time() if now is None else now}]      # no "he": post() translates it on release
-            s["pending"] = _cap_pending(pend); _save(s)
-        return Held(f"held for the {_round_hour():02d}:00 round")
     if old and "he" in old: he = old["he"]
     elif key in s.get("posted", []) or (old is None and key in queued_keys()): he = None      # already posted: nothing to translate
     elif _to_translate(question) and _in_comments(key): he = None                                          # #2927: already in the issue comments: nothing to translate
@@ -1106,7 +1080,7 @@ def post(window, question, tail="", gh=None, gates=(), why="", keep="", card=Non
     elif _round_on() and not is_test_window(window):      # #4597: marked forwarded ONLY after _post worked
         try: import owner_auto; owner_auto.mark_forwarded(key, now, AUTO_HOME)
         except Exception as e: _log(f"mark_forwarded failed: {type(e).__name__}: {e}")
-    if pend != s.get("pending", []): s["pending"] = _cap_pending(pend); _save(s)
+    if pend != s.get("pending", []): s["pending"] = pend[-PENDING_MAX:]; _save(s)
     return r
 
 def _auto_apply(window, question, tail, keep, card, auto):
@@ -1185,31 +1159,17 @@ def drop_pending(key, reason):
 def flush_pending(gh=None, now=None):
     """#469: post the questions that could not be posted earlier (GitHub limited); each stays queued until it is posted.
     #1117: a question whose issue is closed is dropped (logged), never posted."""
-    _release_held(now)
+    _release_held()
     for repo in all_repos():                                  # #977: each console project has its own queue
         with in_repo(repo): _flush_one(gh, now)
 
-def _release_held(now):
-    """#4597: at the round hour the held cards of ALL console repos leave ONCE through ONE owner_auto.open_round call (it has one round_day); they stay pending
-    (mark off) so a failed post is retried with its tries growing. Approval withdrawn: the marks are cleared, the cards post as before."""
-    held, on = [], _round_on()
+def _release_held():
+    """A card reaches the owner at once (#6312, owner order 27 Dec; it replaces the one daily round of #4597): a card queued by the older code as held leaves in this pass."""
     for repo in all_repos():
         with in_repo(repo):
             s = _state(); h = [p for p in s.get("pending", []) if p.get("held_until_round")]
-            if h and not on:
-                for p in h: p.pop("held_until_round", None)
-                _save(s)
-            held += [(repo, p["window"], p["question"]) for p in h]
-    if not held or not on: return
-    import owner_auto
-    out = {c["key"] for c in owner_auto.open_round([{"key": key_of(w, q)} for _, w, q in held], now, AUTO_HOME)}
-    if not out: return
-    for repo in dict.fromkeys(r for r, _, _ in held):
-        with in_repo(repo):
-            s = _state()
-            for p in s.get("pending", []):
-                if p.get("held_until_round") and key_of(p["window"], p["question"]) in out: p.pop("held_until_round", None)
-            _save(s)
+            for p in h: p.pop("held_until_round")
+            if h: _save(s)
 
 def _flush_one(gh=None, now=None):
     import merge_ok as MO
@@ -1219,7 +1179,6 @@ def _flush_one(gh=None, now=None):
     with ghcache.quick(SLOW_S if first.get("slow") else QUICK_S):      # #2633: ONE budget for all queued questions (post() nests quick(), the smaller deadline wins)
         for p in pending:
             if not ghcache.quick_left(): break
-            if p.get("held_until_round"): continue            # #4597: waits for the round
             ref = issue_ref(p["window"])
             if ref and _issue_closed(ref[1:], gh): drop_pending(key_of(p["window"], p["question"]), f"issue {ref} is closed"); continue
             _note_tried(p)
@@ -1231,7 +1190,7 @@ def _flush_one(gh=None, now=None):
                 if a is None or (not a and not ghcache.quick_left()): _note_skipped(p); continue
                 if a: drop_pending(key_of(p["window"], p["question"]), "the owner already answered this head (#3935)"); continue
             if not ghcache.quick_left(): break
-            post(p["window"], p["question"], p.get("tail", ""), gh, p.get("gates", ()), **({"release": True, "now": now} if _round_on() else {}))
+            post(p["window"], p["question"], p.get("tail", ""), gh, p.get("gates", ()), **({} if now is None else {"now": now}))
     flush_answers(gh)
 
 def flush_answers(gh=None, keys=None):
@@ -1851,7 +1810,7 @@ def main(argv):
         if OW.check(keep): print(OW.REFUSAL); return 2                         # the Owner load rule in code: no KEEP kind = the orchestrator decides
         if keep in OW.DECIDED and _self_managed():                             # #5487
             print(OW.REFUSAL + " (self-managed: take the recommended option and report it in one line)"); return 2
-        urgent = "--urgent" in argv; argv = [a for a in argv if a != "--urgent"]     # #5487: only this skips the one daily round
+        urgent = "--urgent" in argv; argv = [a for a in argv if a != "--urgent"]     # #5654: card_push adds its 10-minute notice
         import owner_card as OC
         argv, cf = OC.split_flags(argv)                                        # #3737: --title --reco --yes --no [--why-you]
     gates = []
@@ -1875,9 +1834,8 @@ def main(argv):
             print("refused: the card is not complete or not in Hebrew (" + "; ".join(bad) + "). " + OC.usage()); return 2
         card = OC.card_of(full)
     if len(argv) == 3 and argv[0] == "ask":
-        url = post(argv[1], "QUESTION: " + re.sub(r"^QUESTION:\s*", "", argv[2]) + rnd, gates=gates, why=why, keep=keep, card=card, why_you=(cf.get("why_you") or "") if card else "", release=urgent, urgent=urgent)
+        url = post(argv[1], "QUESTION: " + re.sub(r"^QUESTION:\s*", "", argv[2]) + rnd, gates=gates, why=why, keep=keep, card=card, why_you=(cf.get("why_you") or "") if card else "", urgent=urgent)
         if isinstance(url, Refused): print("refused: not an owner decision, sent to the orchestrator"); return 0
-        if isinstance(url, Held): print(url); return 0      # #4597: held for the 09:00 round
         print(url or ("already posted" if url == "" else _busy_text())); return 0
     if argv == ["open"]:
         qs = open_list()
