@@ -48,7 +48,7 @@ def fix_resume(red0, info, pr=0):
 def _ask(body, created, new, test, own_diff=False):
     """test(git, judged head, new, main) -> bool, asked for the head the VERDICT / TEST comment (`body`, made at `created`) judged. The judged head comes from git (the
     cached PR list has no commit ids): the newest commit of the branch's own line that the comment belongs to (_on_head). Reads in the PR's checkout (mech_root; a
-    shallow one, as in merge.yml, is completed first). For tester results, None means the diff comparison could not be made.
+    shallow one, as in the sweep of merge.yml, is completed first). For tester results, None means the diff comparison could not be made.
     #5284: review carries cache the main fetch. A tester comparison refreshes main because treating incoming main lines as PR lines could clear a FAIL."""
     try:
         R = _R()

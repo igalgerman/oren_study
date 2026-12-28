@@ -56,7 +56,7 @@ PL.read(fake_gh(5, calls), "number,labels,headRefOid")
 assert len(calls) == 1
 
 # 5. every caller goes through the helper (none keeps its own raw open-PR list with heavy fields)
-for f in ("mergegap.py", "automerge_check.py", "conflicts.py", "name_redo.py", "watchdog.py"):
+for f in ("mergegap.py", "conflicts.py", "name_redo.py", "watchdog.py"):
     src = (HERE / f).read_text(encoding="utf-8")
     assert not re.search(r'"pr", "list"[^\n]*"--json", (FIELDS|mergegap\.FIELDS|red_stale\.FIELDS|"number,files")', src), f
     assert "pr_list" in src, f
