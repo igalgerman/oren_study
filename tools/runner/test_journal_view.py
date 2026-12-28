@@ -227,7 +227,7 @@ assert JV.snapshot_tick(now=NOW, c=CONF, http=default.http, runs=TMP) is False a
 wd = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "watchdog.py"), encoding="utf-8").read()
 import re as _re
 body = _re.search(r"def console_views_tick\(\):.*?\n\n", wd, _re.S).group(0)
-assert body.index("console_now_tick()") < body.index("journal_view_tick()"), "the view tick runs after console_now (it reads that tick's model)"
+assert 0 <= body.find("console_now_tick),") < body.find("journal_view_tick)"), "the view tick runs after console_now (it reads that tick's model)"
 
 # ---- #2895: 90 days of history in the store; the console still gets a small row, with no events in it (#4264: the diary has them)
 reset()
