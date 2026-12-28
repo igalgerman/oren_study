@@ -2,16 +2,15 @@
 Every watchdog pass, from the shared gh cache (no model, no read of its own except for an edit):
   a. a closed issue leaves the 'Blocked by' line it stands in (the body is read live just before the edit, one short note, EDITS_MAX per pass);
   b. review() lists the held ROOT blockers (they block others, nothing open blocks them), the chains (a blocker that is itself blocked) and the holds with no written reason: the
-     clocks, the actions and the alarms for them are stuck_ladder.py's (#5067 area f), not this module's;
-  c. more than SHARE_PCT of the open issues blocked: ONE alarm per episode.
+     recovery actions are in stuck_ladder.py and the combined backlog alarm is in watchdog.py.
 never_blocks() is the ONE rule for what can block at all: a rolling list never closes and a `later` issue is put aside, so neither may hold other work (runner.pending_nums, the board, the filing check).
-Pure: review(), strip_closed(), tick() with every effect passed in. State .runs/blocker_hygiene.json {last, share_told, skip: {issue: time}}: an issue the live read could not clean is not read again for a day; a missing or bad file starts again (at worst one more share alarm and the reads again)."""
+Pure: review(), strip_closed(), tick() with every effect passed in. State .runs/blocker_hygiene.json {last, skip: {issue: time}}: an issue the live read could not clean is not read again for a day; a missing or bad file starts again."""
 import no_lane as NL
-import json, re, time
+import json, re
 from pathlib import Path
 
 STATE = "blocker_hygiene.json"
-EVERY_S, SHARE_PCT, EDITS_MAX, SKIP_S = 60, 30, 5, 86400
+EVERY_S, EDITS_MAX, SKIP_S = 60, 5, 86400
 ROLLING = ("Polish backlog (", "Follow-up (")
 HOLDS = ("later", *sorted(NL.NO_LANE), "blocked", "ready-for-human", "needs-info")
 AUTO = "auto-wait"      # = auto_wait.MARK (#5830)
@@ -82,7 +81,7 @@ def _load(p):
     except (OSError, ValueError): d = {}
     d = d if isinstance(d, dict) else {}
     sk = d.get("skip") if isinstance(d.get("skip"), dict) else {}
-    return {"last": d.get("last") or 0, "share_told": bool(d.get("share_told")), "skip": {int(k): v for k, v in sk.items() if str(k).isdigit() and isinstance(v, (int, float))}}
+    return {"last": d.get("last") or 0, "skip": {int(k): v for k, v in sk.items() if str(k).isdigit() and isinstance(v, (int, float))}}
 
 def clean(stale, read_issue, write_body, note, log=lambda t: None, limit=EDITS_MAX, skip=None, now=0):
     """a. read_issue(n) -> {state, body, labels} read LIVE or None; write_body(n, text) -> True when written. An issue with the `blocked` label is left to ticket_groom (it needs the line to give ready-for-agent back).
@@ -102,7 +101,7 @@ def clean(stale, read_issue, write_body, note, log=lambda t: None, limit=EDITS_M
         if write_body(n, body): note(n, f"Runner: {', '.join(f'#{b}' for b in gone)} closed, so removed from the 'Blocked by' line (#5067)."); done.append(n); log(f"blockers: #{n} no longer names closed {', '.join(f'#{b}' for b in gone)}")
     return done
 
-def tick(now, runs, open_issues, closed, working, alarm, read_issue, write_body, note, log=lambda t: None):
+def tick(now, runs, open_issues, closed, working, read_issue, write_body, note, log=lambda t: None):
     """One pass. open_issues None = GitHub not read: nothing is judged. working = working.json (its `held` names the picker's holds in review; None or `unknown` = not known). -> the review, or None."""
     p = Path(runs) / STATE; st = _load(p)
     if open_issues is None or now - st["last"] < EVERY_S: return None
@@ -113,8 +112,6 @@ def tick(now, runs, open_issues, closed, working, alarm, read_issue, write_body,
     st["skip"] = {n: t for n, t in st["skip"].items() if n in r["stale"] and now - t < SKIP_S}
     try: r["cleaned"] = clean({n: v for n, v in r["stale"].items() if n not in blk}, read_issue, write_body, note, log, skip=st["skip"], now=now)
     except Exception as e: r["cleaned"] = []; log(f"blockers: clean failed: {type(e).__name__}: {e}")
-    if r["share"] > SHARE_PCT and not st["share_told"]: alarm("BLOCKED-SHARE", "backlog", f"BLOCKED SHARE (#5067): {len(r['blocked'])} of {r['total']} open issues are blocked ({r['share']}%, line {SHARE_PCT}%), {r['free']} are free"); st["share_told"] = True
-    elif r["share"] <= SHARE_PCT: st["share_told"] = False
     try: p.parent.mkdir(parents=True, exist_ok=True); p.write_text(json.dumps(st), encoding="utf-8")
     except OSError: pass
     return r

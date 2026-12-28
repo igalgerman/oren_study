@@ -102,21 +102,24 @@ def prompt(n, issue_text, points=""):
             "`RESULT: DONE` or `RESULT: FAILED <reason>`. Only the factory's own fixed words go to GitHub; yours are read on this PC."
             f"{fix}\n\n--- the issue (trusted authors only) ---\n{issue_text}\n")
 
-def exec_argv(cfg, folder, model, effort, resume=None):
+def exec_argv(cfg, folder, model, effort, resume=None, browser=False):
     """`codex exec` (or `codex exec resume <thread>`, #4151), the prompt on stdin. Built here only: no caller can add a flag.
     Resume carries the same fences: every switch sits before the subcommand.
     #5061 windows.sandbox goes BEFORE `exec`: codex 0.177 ignores it after it (its log: "Windows sandbox selection: disabled"), and the run is then
     silently read-only. No -C: the launcher
-    starts it in the task folder (the line has to fit CMD_MAX). On Linux (#5324) -s alone turns the sandbox on: there is no Windows switch."""
+    starts it in the task folder (the line has to fit CMD_MAX). On Linux (#5324) -s alone turns the sandbox on: there is no Windows switch.
+    browser (#6174) = a tester run: its sandbox has the network and the path of the browser; every other run has neither."""
     off = [x for f in L.off_features(cfg) for x in ("--disable", f)]
     conf = [x for c in (f"model_reasoning_effort={effort}", f"approval_policy={APPROVAL}", "web_search=disabled",
-                        "shell_environment_policy.inherit=core", "project_doc_max_bytes=131072", L.AUTH_FILE[1]) for x in ("-c", c)]
+                        "shell_environment_policy.inherit=core", "project_doc_max_bytes=131072", L.AUTH_FILE[1],
+                        *([L.NET, "shell_environment_policy.set={" + ", ".join(f'{k}="{v}"' for k, v in L.BROWSER_ENV.items()) + "}"] if browser else [])) for x in ("-c", c)]
     box = [] if cfg.get("linux") else ["-c", f"windows.sandbox={cfg['sandbox']}"]
     return [cfg["codex"], *box, "exec", "--ignore-user-config", "--skip-git-repo-check", "--json", "-s", SANDBOX_MODE,
             "-m", model, *conf, *off, *(["resume", resume] if resume else []), "-"]
 
-def parse(out, err, rc, late):
-    """#3709 -> {status: ok | limit | question | failed, why, final, thread}. A zero exit alone is never success."""
+def parse(out, err, rc, late, judge=False):
+    """#3709 -> {status: ok | limit | question | failed, kind, why, final, thread}. A zero exit alone is never success.
+    judge (#6174): the last message is a review or a test comment, with no RESULT line; codex_judge.py checks it."""
     thread, final, errors, warned, completed, failed, started = None, "", [], [], False, False, False
     for line in out.splitlines():
         try: e = json.loads(line)
@@ -131,15 +134,18 @@ def parse(out, err, rc, late):
         elif kind == "item.completed" and (e.get("item") or {}).get("type") == "error": warned.append(str(e["item"].get("message")))
     res = {"thread": thread if re.fullmatch(r"[0-9A-Za-z-]+", str(thread or "")) else None, "final": final, "started": started}
     said = RESULT_RE.findall(final)
-    if NO_HOST_RE.search("\n".join(errors + warned)): return {**res, "status": "failed", "why": NO_HOST}      # #5997: before what Codex says of it
-    if late: return {**res, "status": "failed", "why": "timed out"}
+    if NO_HOST_RE.search("\n".join(errors + warned)): return {**res, "status": "failed", "kind": "no_host", "why": NO_HOST}      # #5997: before what Codex says of it
+    if late: return {**res, "status": "failed", "kind": "timeout", "why": "timed out"}
     if rc != 0 or failed or not completed:
         hit = LIMIT_RE.search("\n".join(errors + [err]))
-        return {**res, "status": "limit" if hit else "failed", "why": f"plan limit ({hit.group(0)})" if hit else f"codex exit {rc}, no completed turn"}
-    if q := QUESTION_RE.search(final): return {**res, "status": "question", "why": q.group(1).strip()}
-    if not said: return {**res, "status": "failed", "why": "no RESULT line"}
+        return {**res, "status": "limit" if hit else "failed", "kind": "limit" if hit else "exit",
+                "why": f"plan limit ({hit.group(0)})" if hit else f"codex exit {rc}, no completed turn"}
+    if judge: return {**res, "status": "ok", "kind": "judge", "why": ""}
+    if q := QUESTION_RE.search(final): return {**res, "status": "question", "kind": "question", "why": q.group(1).strip()}
+    if not said: return {**res, "status": "failed", "kind": "missing_result", "why": "no RESULT line"}
     word, rest = said[-1]
-    return {**res, "status": "ok" if word == "DONE" else "failed", "why": "" if word == "DONE" else rest.strip() or "Codex reports FAILED"}
+    return {**res, "status": "ok" if word == "DONE" else "failed", "kind": "reported",
+            "why": "" if word == "DONE" else rest.strip() or "Codex reports FAILED"}
 
 # ---------------------------------------------------------------- the session of an issue (#4151): a fix resumes the session that wrote the code
 def session_file(env, n): return Path(env.runs) / "sessions" / f"{n}.json"
@@ -221,13 +227,14 @@ def record_approval(env, n, quote, model="", effort=""):
     f = approval_file(env, n); f.parent.mkdir(parents=True, exist_ok=True)      # a hash of the words, not the words; model + effort: the automatic fix (#4156) reuses them
     f.write_text(json.dumps({"issue": n, "at": time.time(), "model": model, "effort": effort,
                              "quote_sha256": hashlib.sha256(" ".join(quote.split()).encode()).hexdigest()}), encoding="utf-8")
+    handed_file(env, n).unlink(missing_ok=True); fix_file(env, n).unlink(missing_ok=True)      # #6272: a new start on the owner's word is Codex's again
 
 def approval(env, n):
     """-> the recorded approval of task n ({} when none)."""
     try: return json.loads(approval_file(env, n).read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
 
-# #4156: fix rounds of a task, counted when a fix run really starts (a refusal before it is no round); the limit is the runner's FIX_ROUNDS, as for Claude
+# #4156: fix rounds of a task, counted only when a fix run pushed a new head to the PR branch (#6272); the limit is the runner's FIX_ROUNDS, as for Claude
 def rounds_file(env, n): return Path(env.runs) / f"fixrounds-{n}.json"
 
 def rounds(env, n):
@@ -237,6 +244,34 @@ def rounds(env, n):
 def note_round(env, n):
     f = rounds_file(env, n); f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(json.dumps({"issue": n, "rounds": rounds(env, n) + 1, "at": time.time()}), encoding="utf-8")
+
+# #6272: a fix run that started is marked until it pushed. A mark whose run is over = nothing pushed: codex_auto.py hands the PR to Claude, once (`handed`)
+def fix_file(env, n): return Path(env.runs) / f"fixrun-{n}.json"
+
+def handed_file(env, n): return Path(env.runs) / f"toclaude-{n}.json"
+
+def start_fix_mark(env, n):
+    f = fix_file(env, n); f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"issue": n, "pid": os.getpid(), "at": time.time()}), encoding="utf-8")
+
+def end_fix_mark(env, n): fix_file(env, n).write_text(json.dumps({"issue": n, "pid": 0, "at": 0}), encoding="utf-8")
+
+def fix_mark(env, n):
+    try: return json.loads(fix_file(env, n).read_text(encoding="utf-8"))
+    except FileNotFoundError: return None
+    except (OSError, ValueError): return {"issue": n, "pid": 0, "at": 0}      # half written: its run died
+
+def note_handed(env, n):
+    handed_file(env, n).write_text(json.dumps({"issue": n, "at": time.time()}), encoding="utf-8"); fix_file(env, n).unlink(missing_ok=True)
+
+def handed(env, n): return handed_file(env, n).exists()
+
+def public_line(status, kind):
+    """#6272, pure: the RESULT line that goes to GitHub for a run that pushed nothing: chosen by parse's kind from a fixed list, never a word of Codex's, a figure or a path."""
+    if status == "limit" or kind == "stopped": return "RESULT: LIMIT plan limit"
+    word = {"question": "question", "refused": "push check"}.get(status) or {"timeout": "timed out", "no_host": "tool host missing", "missing_result": "no RESULT line",
+                                                                             "exit": "Codex ended early", "kept": "Codex ended early"}.get(kind, "Codex reported FAILED")
+    return "RESULT: FAILED " + word
 
 def watch(env, cfg, n, run, lim):
     """Run `run()` (the Codex start, blocking) while polling the plan: at max_pct, or with no fresh reading on two polls in a row (#4160),
@@ -353,6 +388,8 @@ class Env:
         self.say = lambda t: print(t, flush=True)
         p = (R.CFG.get("providers") or {}).get("codex") or {}
         self.limits = {**(R.CFG.get("codex_limits") or {}), **{k: p[v] or 1000 for k, v in (("start_pct", "stop_pct"), ("max_pct", "limit_pct")) if v in p}}      # 0 = no line, as in providers.over()
+        on = p.get("enabled") is True and p.get("local") is True
+        self.roles = {r for r in P.ROLES if on and r in p.get("roles", P.ROLES) and P.routed(R.CFG, r)}      # #6174: the steps the owner's row takes off "claude" (router, or Codex itself, #6177)
         self.standing = p.get("enabled") is True and p.get("local") is True and P.routed(R.CFG, "worker")      # the owner's row: router, or Codex itself (#6177)
     def plan(self, cfg): return plan_now(cfg, self.system, self.owner_sessions)
     def sh(self, cmd, cwd=None): return self.R.run(cmd, cwd=str(cwd or self.main), timeout=600, env={"PYTHONUTF8": "1"})
@@ -364,6 +401,13 @@ class Env:
         """#4156: the tester's `TEST: FAIL` on the head of the PR, as the red text of a fix (as for Claude); '' when none."""
         info = self.R.resume_lookup(n) or {}
         return self.R.tester.fail_red(info["test"]) if info.get("test") and self.R.tester.parse_result(info["test"])[0] == "fail" else ""
+    def ci_going(self, n, pr):
+        """#6272: True while the fix would come from a failed check whose CI log cannot be read yet. A review FIX and a tester FAIL do not wait."""
+        review = self.R.head_fix_points(pr)
+        if review and not self.R.precheck.only_ci_failed(self.R.remote.verdict_from([review])[0]): return False
+        if self.tester_points(n): return False
+        try: return self.R.ci_run_going(pr)
+        except pr_rest.ChecksUnread: return False      # the fix run itself says the checks cannot be read (#5949)
     def mergeable(self, pr):
         rc, out = self.R.gh("pr", "view", str(pr), "--json", "mergeable")
         try: return str(json.loads(out).get("mergeable") or "").upper() if rc == 0 else ""
@@ -450,7 +494,7 @@ def save_unfinished(env, cfg, n, title, model, effort, wt, pr, task, manifest, m
         env.say(f"the unfinished work was not saved to a branch: {e}"); return ""
 
 def may_start(env, cfg, n, mode, model):
-    """Every check before a run, the same for a task and for one model call (#6180) -> (the plan percent now, the limits). Refuses with the reason."""
+    """Every check before a run, the same for a worker, a review, a test (#6174) and one model call (#6180) -> (the plan percent now, the limits). Refuses with the reason."""
     L.need_host(cfg, env.system)      # #5997: before the ping, which is a model call too
     lim = limits(env)
     before, read_at = plan_now(cfg, env.system, env.owner_sessions)
@@ -484,6 +528,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
         env.sh([*NO_HOOKS, "merge", "--no-commit", "--no-ff", "origin/main"], cwd=wt)
         points += "\nThe branch conflicts with main. main is merged into the files already: resolve every conflict marker (<<<<<<<, =======, >>>>>>>), keep both sides' intent.\n"
     if mode == "fix" and not points.strip(): raise Refused(unread or f"PR #{pr} has no review points, no failing check, no tester failure and no conflict for its current head")
+    if mode == "fix" and not conflict and env.ci_going(n, pr): raise Refused("the CI run of the failed check is still going: its log cannot be read yet")      # #6272
     if not NL.no_lane(labels): _sh(env.sh, ["gh", "issue", "edit", n, "--repo", env.repo, "--add-label", NL.HAND])      # no lane takes it too (#5068: hand = an agent outside the lanes works on it)
     text = _sh(env.sh, [sys.executable, env.main / "tools" / "runner" / "view.py", "issue", n])
     stamp = time.strftime("%m%d-%H%M%S")
@@ -491,10 +536,8 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     task, out_dir = old or Path(cfg["work"]) / "ws" / f"t{n}-{stamp}", env.runs / f"{n}-{stamp}"      # a resume works in the same folder path
     out_dir.mkdir(parents=True, exist_ok=True)
     files = [f for f in _sh(env.sh, ["git", "ls-files", "-z"], wt).split("\0") if f.strip()]
-    try: clear_folder(task, env.system, files, env.say)
-    except Refused:
-        if mode == "fix": note_round(env, n)      # #4158: a round, so the automatic fix stops after FIX_ROUNDS instead of retrying every pass
-        raise
+    if mode == "fix": start_fix_mark(env, n)      # #6272: from here on, ending with nothing pushed hands the PR to Claude
+    clear_folder(task, env.system, files, env.say)
     manifest = hand_in(wt, task, files)      # the updated branch files
     task.parent.mkdir(parents=True, exist_ok=True)
     _base_file(task).write_text(_sh(env.sh, ["git", "rev-parse", "HEAD"], wt).strip(), encoding="utf-8")      # #4669
@@ -502,7 +545,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     ask = prompt(n, text, points)
     (out_dir / "prompt.txt").write_text(ask, encoding="utf-8")
     if first: record_approval(env, n, quote, model, effort)
-    if mode == "fix": note_round(env, n)
+    if mode == "fix": start_fix_mark(env, n)      # again: a new approval clears the mark
     env.say(f"Codex #{n}: starting. Plan week used before: {pct_text(before)}")
     def go(resume):
         argv = exec_argv(cfg, task, model, effort, resume=resume)
@@ -514,7 +557,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
         (rc, out, err, late), stopped = go(thread)
         res = parse(out, err, rc, late)
         # #4158: only a session that never started (no thread.started) is gone; one that started and then crashed is a failed run, not run twice
-        if stopped is None and res["status"] == "failed" and res["why"].startswith("codex exit") and not res["started"]:
+        if stopped is None and res["kind"] == "exit" and not res["started"]:
             try: clear_folder(task, env.system, files, env.say)
             except Refused as e:
                 kept = str(e)
@@ -536,8 +579,8 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     (out_dir / "events.jsonl").write_text(out, encoding="utf-8"); (out_dir / "stderr.txt").write_text(err, encoding="utf-8")
     if res["thread"]: save_session(env, n, res["thread"], task)
     if stopped is not None:      # #4152/#4160: at max_pct, or with no fresh reading, a run in progress is stopped; whatever it wrote is not used, nothing is pushed
-        res = {**res, "status": stopped[0], "why": stopped[1]}
-    if kept: res = {**res, "status": "failed", "why": kept}
+        res = {**res, "status": stopped[0], "kind": "stopped", "why": stopped[1]}
+    if kept: res = {**res, "status": "failed", "kind": "kept", "why": f"old folder: {kept}"}
     use = run_facts.codex_lines(worker_lines(cfg, env.system, f"*{res['thread']}.jsonl") if res["thread"] else [])
     tokens = {k: use[k] for k in run_facts.TOK if use[k] is not None}
     after = use["week_pct"]
@@ -555,6 +598,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
             if marked: raise Refused("a conflict marker is left in: " + ", ".join(marked[:5]))
             values = known_secrets(env, cfg)
             url = deliver(env.sh, wt, n, env.repo, title, changed, model, effort, values, pr, out_dir)
+            if mode == "fix": note_round(env, n); fix_file(env, n).unlink(missing_ok=True)      # #6272: the new head is on the PR branch
         except Refused as e: status, why = "refused", str(e)
     saved = save_unfinished(env, cfg, n, title, model, effort, wt, pr, task, manifest, made, out_dir, files) if status == "limit" else ""
     (out_dir / "result.json").write_text(json.dumps({"status": status, "why": why, "pr": url, "usage": usage, "session": session, "final": res["final"]}), encoding="utf-8")
@@ -568,8 +612,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
         line = {"limit": "RESULT: LIMIT", "question": "QUESTION:"}.get(status, "RESULT: FAILED") + f" {why}"
     env.say(usage); env.say(said)
     # the public comment is fixed text: no word of Codex's, no usage figure, no local path (#3709)
-    public = {"ok": line, "limit": "RESULT: LIMIT the Codex plan limit", "question": "RESULT: FAILED Codex asked a question (read on the PC)",
-              "refused": "RESULT: FAILED a push check refused the run"}.get(status, "RESULT: FAILED the Codex run (details on the PC)")
+    public = line if status == "ok" else public_line(status, res["kind"])
     with contextlib.suppress(Refused):
         _sh(env.sh, ["gh", "issue", "comment", str(n), "--repo", env.repo, "--body", f"{public}\nCodex run: model {model}, effort {effort}."])
     env.say(line)

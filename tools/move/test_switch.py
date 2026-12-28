@@ -388,7 +388,7 @@ assert not A.ever_approved(home=pc.home) and (pc.runs / "before_move/home/owner_
 # ---- 18. #5755: the Codex task records go along; the machine's own provider routing does not, and the dry run and the move say so
 w = World(); pc, srv = w.m["pc"], w.m["server"]; pc.conf_dir = pc.runs.parent / "conf"; pc.conf_dir.mkdir()
 (pc.conf_dir / "config.local.toml").write_text('[role_routing]\nworker = "router"\n', encoding="utf-8")
-records = ("approved-7.json", "fixrounds-7.json", "fixstop-7.json", "fixwait-7.json", "tested-7-abc.json", "sessions/7.json")
+records = ("approved-7.json", "fixrounds-7.json", "fixstop-7.json", "fixwait-7.json", "tested-7-abc.json", "sessions/7.json", "toclaude-7.json")
 for rel in (*records, "7-0101-000000/events.json"): pc.put(**{"codex__" + rel.replace("/", "__"): "{}"})
 assert w.to("server", check=True) == 0 and 'worker="router"' in w.text() and "[role_routing]" in w.text(), w.text()
 assert w.to("server") == 0 and 'worker="router"' in w.text(), w.text()
@@ -486,6 +486,7 @@ PLAY = "play data or its jobs: they have their own user on a server (data_user.p
 OWNER_KEYS = "keys and the owner's switches in the private folder: put there by him"
 OWNER_SCRIPTS = "the owner scripts' and one-time tools' records and backups"
 NOT_STATE = "not state: a file of the repo, of Claude Code or agy, or a name in a text"
+GAMEFRONT = "the game's server copy (tools/gamefront): its own data folder, not the factory's state"
 STAYS = {      # one file per line, sorted: the merge step keeps both sides' added lines (mechsync.LIST_FILES, #5931)
     # sorted-list: start
     ".claude.json": MACHINE,
@@ -540,6 +541,7 @@ STAYS = {      # one file per line, sorted: the merge step keeps both sides' add
     "fable_guard_cache.json": CACHE,
     "factory-agy-setup.json": OWNER_SCRIPTS,
     "factory-codex-setup.json": OWNER_SCRIPTS,
+    "file-timing.jsonl": HISTORY,
     "filler_facts.json": CACHE,
     "firebase.json": OWNER_SCRIPTS,
     "freeze.json": MACHINE,
@@ -586,6 +588,7 @@ STAYS = {      # one file per line, sorted: the merge step keeps both sides' add
     "names.json": OWNER_SCRIPTS,
     "newest.json": JOURNAL,
     "note.json": OWNER_SCRIPTS,
+    "now.json": GAMEFRONT,
     "orphans_seen.json": MACHINE,
     "owner_apply_allow.json": NOT_STATE,
     "owner_notice_seed.json": NOT_STATE,
@@ -597,6 +600,7 @@ STAYS = {      # one file per line, sorted: the merge step keeps both sides' add
     "owner_task_looks.json": CACHE,
     "owner_task_orphans.json": MACHINE,
     "owner_todo_seed.json": NOT_STATE,
+    "package.json": NOT_STATE,
     "page.json": PLAY,
     "parent_actions.json": NOT_STATE,
     "pass.json": CACHE,

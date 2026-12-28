@@ -136,16 +136,27 @@ def iso(s):
 def labels(i): return {l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []}
 def _med(xs): return statistics.median(xs) if len(xs) >= MIN_N else None
 
-def run_table(events, now, hours=24):
-    """Per issue (latest start): {start, wd (first worker_done after it), merged, model}. Only issues with a worker_done or a merge in the window."""
+def run_table(events, now, hours=24, *, per_attempt=False):
+    """Keep the current cycle per issue, or the latest attempt for worker time."""
     per = {}
     for e in sorted(events, key=lambda e: e.get("ts", 0)):
         n, ev, ts = e.get("issue"), e.get("event"), e.get("ts", 0)
-        if ev == "start": per[n] = {"issue": n, "start": ts, "model": e.get("model")}; continue
         p = per.get(n)
-        if not p: continue
-        if ev == "worker_done" and "wd" not in p: p["wd"] = ts; p["model"] = e.get("model") or p.get("model")
-        elif ev == "merged" and "merged" not in p: p["merged"] = ts
+        if ev == "start":
+            if per_attempt or p is None or "merged" in p:
+                per[n] = {"issue": n, "start": ts, "model": e.get("model")}
+        elif p is not None and (per_attempt or "merged" not in p):
+            if ev == "worker_done" and "wd" not in p:
+                p["wd"] = ts
+                p["model"] = e.get("model") or p.get("model")
+            elif ev == "merged" and "merged" not in p:
+                p["merged"] = ts
+        # #6372: the time a PR waits for the owner (F3 leaves it out): from the first such wait to the next start or merge
+        if p is None: continue
+        if ev in ("start", "merged") and "held_at" in p:
+            p["held"] = p.get("held", 0) + ts - p.pop("held_at")
+        elif ev == "waiting" and "wd" in p and "merged" not in p and (e.get("why") == "owner gate" or e.get("owner")):
+            p.setdefault("held_at", ts)
     lo = now - hours * HOUR
     return [p for p in per.values() if lo < p.get("wd", 0) <= now or lo < p.get("merged", 0) <= now]
 
@@ -177,7 +188,7 @@ def f2(c):
 
 @metric("F3", "FLOW", "PR to merge, median 24 h (min)", th=(40, 90))
 def f3(c):
-    return _med([(p["merged"] - p["wd"]) / 60 for p in run_table(c.get("events") or [], c["now"]) if "merged" in p and "wd" in p and c["now"] - DAY < p["merged"] <= c["now"]])
+    return _med([(p["merged"] - p["wd"] - p.get("held", 0)) / 60 for p in run_table(c.get("events") or [], c["now"]) if "merged" in p and "wd" in p and c["now"] - DAY < p["merged"] <= c["now"]])
 
 @metric("F4", "FLOW", "issue to merge, median 24 h (min)", th=(180, 360))
 def f4(c):
@@ -243,7 +254,7 @@ def f8(c):
                 by.setdefault(e.get("model") or "unknown", []).append(elapsed / 60)
         else:
             runner_events.append(e)
-    for p in run_table(runner_events, now):
+    for p in run_table(runner_events, now, per_attempt=True):
         if "wd" in p and now - DAY < p["wd"] <= now:
             by.setdefault(p.get("model") or "sonnet", []).append((p["wd"] - p["start"]) / 60)
     meds = [m for m in (_med(v) for v in by.values()) if m is not None]

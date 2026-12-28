@@ -168,7 +168,7 @@ def own_usage(rule, subject):
     """The orchestrator's own usage alarm is dropped (#1334): the handoff/restart of #1087 does the work, the message only woke it."""
     return rule == "USAGE-ENTITY" and str(subject or "").startswith("orchestrator")
 
-INSPECTOR_ONLY = ("STUCK-ITEM", "BOARD-MISMATCH", "BLOCKED-SHARE", "USAGE-OVERUSE", "owner-q-state-unreadable", "CREATOR-SCORE", "HYGIENE", "GROOM-FAILED")    # #4343: a world map older than 26 h (world_map.stale_alarm), inspector only. #4315: the daily creator score alarm (never the orchestrator, never an owner push). #3278: an unreadable owner_q state goes to the inspector. #1587: the orchestrator cannot act on it (lanes already at the floor): digest / inspector only
+INSPECTOR_ONLY = ("STUCK-ITEM", "BOARD-MISMATCH", "USAGE-OVERUSE", "owner-q-state-unreadable", "CREATOR-SCORE", "HYGIENE", "GROOM-FAILED")    # #4343: a world map older than 26 h (world_map.stale_alarm), inspector only. #4315: the daily creator score alarm (never the orchestrator, never an owner push). #3278: an unreadable owner_q state goes to the inspector. #1587: the orchestrator cannot act on it (lanes already at the floor): digest / inspector only
 
 def _queue(st, key, text, count, since, now):
     """#5232: one held alarm in the digest queue, with its key and time, so the send can merge repeats and age them."""
@@ -394,6 +394,14 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
     return out
 
 NOTICE_RULES = ("USAGE-IDLE", "PASS-LOCK", "HEALTH", "MERGE-GAP", "D1-ROWS-READ", "D1-ROWS-WRITTEN", "D1-SIZE", "D1-MOVE", "CF-DAILY-USAGE")   # #1067; #1223: a health red is ONE console notice
+
+def send_inspector_alarm(text):
+    """Send a one-shot script alarm. The caller persists successful delivery."""
+    try:
+        rc, out = R.hc("send", "inspector", stamped(text), timeout=30)
+        return rc == 0 and not out.startswith("dropped by the spam gate")
+    except Exception:
+        return False
 
 def _console_notice(text):
     """POST one notice to the console (owner_push.py); False when the console is not set up or refuses."""

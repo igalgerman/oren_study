@@ -127,8 +127,8 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
     const C = ['פְּרֶגֶן חֵלֶק אֶחָד', 'פְּרֶגֶן חֵלֶק שְׁנַיִם', 'פְּרֶגֶן חֵלֶק שָׁלוֹשׁ']; setUsed(0); c0 = calls.length;
     const gf = globalThis.fetch; let gn = 0; globalThis.fetch = async (u, o) => (++gn === 2 ? new Response('{}', { status: 500 }) : gf(u, o));
     j = await P(C); globalThis.fetch = gf; const j2 = await P([C[0]]);
-    ok('#4077 made before the failure is kept and answered ok; the failed text reads google 500; none after it reads new or hit', j.ok === true && j.res[0] === 'new' && j.res[1] === 'google 500' && !j.res.slice(2).some(x => x === 'new' || x === 'hit') && gn === 2, JSON.stringify(j.res));
-    ok('#4077 a repeat call reads hit for the first text (stored)', j2.res[0] === 'hit', JSON.stringify(j2.res));
+    ok('#4077 made before the failure is kept and answered ok; the failed text reads google 500; none after it reads new or hit', j.ok === true && j.res[0] === 'staged' && j.res[1] === 'google 500' && !j.res.slice(2).some(x => x === 'staged' || x === 'hit') && gn === 2, JSON.stringify(j.res));
+    ok('#4077 a repeat call reads pending for the first text (staged)', j2.res[0] === 'pending', JSON.stringify(j2.res));
     const Dd = ['פְּרֶגֶן אַרְבַּע אֶחָד', 'פְּרֶגֶן אַרְבַּע שְׁנַיִם']; setUsed(0); googleDown = 400; c0 = calls.length; j = await P(Dd); googleDown = false;
     ok('#4077 Google 4xx does not stop the batch: 2 calls, month counter unchanged', calls.length - c0 === 2 && used() === 0 && j.res.join() === 'google 400,google 400', JSON.stringify(j.res) + ' used ' + used()); }
 
@@ -150,7 +150,7 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
       const w2 = (await import(require('url').pathToFileURL(path.join(L.ROOT, 'cf', 'dist', '_worker.js')).href + '?iso6123')).default; now += 5000; await w2.fetch(new Request('https://oren.test/api/save/x'), env, ctx); await Promise.all(pend.splice(0));
       ok('#6123 queue: the time of a failed try is stored, another worker instance waits the 30 seconds too', n === 1, 'calls ' + n); globalThis.fetch = gf; await visit(); }
     { globalThis.fetch = async (u, o) => /שֵׁנִי רֵיק/.test(o.body) ? js({ audioContent: '' })() : gf(u, o); const j = await (await f('/api/tts/pregen', { method: 'POST', body: JSON.stringify({ texts: ['פְּרֶגֶן שֵׁנִי רֵיק', 'פְּרֶגֶן אַחֲרָיו'] }) })).json(); globalThis.fetch = gf;
-      ok('#6123 pregen: empty audio is reported and the next text is still made', j.res.join() === 'google 204,new', JSON.stringify(j.res)); }
+      ok('#6123 pregen: empty audio is reported and the next text is still made', j.res.join() === 'google 204,staged', JSON.stringify(j.res)); }
     Date.now = Date0; }
 
   globalThis.fetch = realFetch; L.finish('tts-cap', res);

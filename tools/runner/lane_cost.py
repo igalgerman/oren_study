@@ -8,7 +8,7 @@ All three numbers come from the usage samples the governor keeps (usage_hist: `w
 Floor = the core's N_lo (1 while work is ready), maximum = the core's N_hi (ready work, 5h cap, ceiling); at most `step` lanes change per pass.
 A missing or too thin measure, a missing week reading, the pace target off (usage_pace_daily = 0) or no bounds: the core's own count, unchanged.
 Who may change the count: this step alone.
-The owner's override (runner.override_step, after this step) always wins, a stop is never lifted, and the pace brake / week hard stops stay separate.
+The resulting budget count goes to the lane decider, which also reads the owner order.
 Off switch: the existing lane override (`runner.py --lanes-mode <N>`). Pure functions, no IO, never raises."""
 import pace
 

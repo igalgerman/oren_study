@@ -40,7 +40,7 @@ def _limited():
     G = m("ghcache")
     assert G.is_limited("app", NOW) in (True, False) and G.is_limited("app", NOW, res="core") in (True, False)
     G.mark_limited("app", "secondary rate limit", now=NOW, res="core", caller="test")      # the writer reads the marker too
-def _override(): m("runner").override_step({"lanes": 3, "rule": "x"}, NOW)
+def _override(): m("runner").lane_order(NOW, None)
 def _pace(): m("pace").load(RUNS)
 def _pc(): m("pcload").busy(RUNS, NOW); m("pcload").load(RUNS)
 def _lanes():
@@ -102,6 +102,9 @@ def _site_grades():      # #6188
     assert P.live_grades(c, RUNS)["sol.low"]["grade"] == 87.0 and P.measured(c, RUNS, NOW)["guess"] == {"sol.low": 3} and m("site_grades").undo(c, RUNS)
 def _record(): _sub("record.json", "1"); assert m("providers").record(1, RUNS)["implementer"]["model"] == "sol"
 def _waitcp(): _sub("wait_checkpoint.json", "1"); assert m("waitcp")._take(1, RUNS)
+def _voice_health():
+    V = m("voice_health"); assert V.latest(RUNS / V.FILE, NOW)["bad"] == 1
+    V.tick(RUNS / V.FILE, lambda *a, **k: None, now=NOW + V.POLL_S, fetch=lambda: None)
 def _ctl_sessions(): m("recover").record_session(RUNS, "orchestrator", "s2", "/x"); m("usage_entities").control_session_map(RUNS)
 def _usage_mon(name): return lambda: m("usage_monitor")._read(name, {})
 def _pc_tick(): m("pcload").tick([], lambda *a: None, lambda *a: None, now=NOW, sample={"cpu": 1, "ram_free": 5, "procs": []}, runs=RUNS, st={})
@@ -126,6 +129,9 @@ def _d1_size():
 
 def _wd(name): return lambda: m("watchdog").read_state(RUNS / name)
 def _changed(): _sub("changed.json", "owner_apply"); m("owner_apply").last_notice(RUNS / "owner_apply" / "changed.json")
+def _script_heads():
+    L = m("script_heads").links(RUNS); assert L["def5678"]["old"] == "abc1234" and len(L) == 2, L      # a broken line is passed over
+
 def _review_log():
     R = m("review_log"); assert R.opus_pass(7, "abc1234", RUNS) and not R.opus_pass(8, "fed4321", RUNS); R.carry(7, "abc1234", "new9999", RUNS)
 def _skill_usage():
@@ -175,6 +181,15 @@ def _placement():
     try: assert "torn" in P.why_not("control", RUNS, {}, alarm=lambda g, t: sent.append(g)) and not sent
     finally: P.local_error = old
 
+def _main_red_hold():
+    """#6273: an old main-red hold is still read: the PR keeps waiting while it cannot be read live."""
+    _sub("main_red_hold.json", "7"); R = m("runner")
+    old, R.cur_repo = R.cur_repo, lambda: "o/r"      # the fixture names no real repo (test_repos.py)
+    try: R.main_red_gate(7, 5, data={})
+    except R.MainRedWaiting: return
+    finally: R.cur_repo = old
+    raise AssertionError("the old hold was not read")
+
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
 def _temp_overrides():
     L = m("localcfg"); assert L.temp_tick(NOW, RUNS / "no-config", RUNS, lambda t: None) == ["budget_zero"]      # #5858: a record before its end: read, nothing done
@@ -199,7 +214,6 @@ STATE_FILES = {
     "away_care.json": lambda: m("away_care").load_state(RUNS / "away_care.json"),
     "backoff.json": call("backoff", "load", RUNS / "backoff.json"),
     "beatcheck.json": lambda: m("beatcheck").load_state(RUNS / "beatcheck.json"),
-    "behind_fix.json": _read_json("behind_fix.json"),
     "canary.json": call("canary", "_load"),
     "changed.json": _changed,
     "ci_gate.json": _read_json("ci_gate.json"),
@@ -245,7 +259,7 @@ STATE_FILES = {
     "freeze_spans.json": lambda: m("freeze").frozen_seconds(RUNS, 0, NOW),
     "game_health_weekly.json": _wd("game_health_weekly.json"),
     "game_retro.json": _wd("game_retro.json"),
-    "gap_check.json": lambda: (m("gap_check").governor_cap(RUNS, NOW), m("gap_check").apply_cap({"lanes": 3}, RUNS, NOW), m("gap_check").status(RUNS, NOW)),     # #3731
+    "gap_check.json": lambda: m("gap_check").status(RUNS, NOW),     # #3731
     "gh_app_token.json": call("ghauth", "_read"),
     "gh_budget.json": call("budget", "_load"),
     "gh_budget_watch.json": lambda: m("budget_watch")._load(RUNS),
@@ -258,7 +272,7 @@ STATE_FILES = {
     "gov_agent.json": lambda: m("gov_agent").may_run(m("gov_agent")._json(RUNS / "gov_agent.json"), NOW, m("gov_agent").settings({})),
     "gov_decisions.jsonl": lambda: m("gov_agent").check(m("gov_agent").load_decisions(RUNS), {"hist": [], "reset": None, "gv": {"lanes": 2}}, NOW),
     "gov_rates.json": lambda: m("forecast").rates([], NOW, RUNS),          # #2875
-    "gov_rules.json": lambda: m("gov_rules").apply({"lanes": 3}, m("gov_rules").load(RUNS), NOW),
+    "gov_rules.json": lambda: m("gov_rules").owner_orders(m("gov_rules").load(RUNS), NOW),
     "governor.json": _gov_hold,
     "grades.json": _grades,
     "grades_proposal.json": _grades_proposal,
@@ -284,6 +298,7 @@ STATE_FILES = {
     "main_idle.json": _main_idle,
     "main_only_carry.json": _wd("main_only_carry.json"),
     "main_red.json": lambda: m("main_red")._load(RUNS / "main_red.json"),
+    "main_red_hold.json": _main_red_hold,
     "mainsync.json": call("mainsync", "load"),
     "mem_restarts.json": lambda: m("watchdog").restarts_today(NOW),      # #5847
     "mergegap.json": lambda: m("mergegap")._load(RUNS / "mergegap.json"),
@@ -347,6 +362,7 @@ STATE_FILES = {
     "role_answer.json": lambda: (m("role_answer").late(m("role_answer").load(RUNS).get("open", {}), NOW), m("role_answer").slow(m("role_answer").load(RUNS).get("lat", [])), m("role_answer").tick(RUNS, {"orchestrator": None}, lambda *a: None, now=NOW)),      # #3205
     "roy_push.json": lambda: m("roy_push").load_state(RUNS / "roy_push.json"),
     "script_gate_pending.json": lambda: m("script_gate")._pending(RUNS),
+    "script_heads.jsonl": _script_heads,                                      # #5719
     "site_grades.json": _site_grades,
     "skeptic_log.jsonl": _skeptic_log,                                        # #4344 2A
     "skeptic_recheck.json": lambda: _skeptic_tick([{"number": 5, "title": "Add the alpha counter", "body": "", "labels": [{"name": "creator:agent"}], "createdAt": "2023-11-14T20:00:00Z"}]),   # #4344 2C layer B
@@ -384,6 +400,7 @@ STATE_FILES = {
     "usage_roles.json": call("usage_roles", "load", RUNS),
     "use_it_owner.json": lambda: m("use_it").owner_route(RUNS, NOW),
     "value_gate.json": lambda: m("value_gate").weekly_line(1797000200.0, RUNS),      # #5716
+    "voice_health.json": _voice_health,                                      # #5768
     "wait_checkpoint.json": _waitcp,
     "watchdog_self_restart.json": _self_restart,
     "week_fill.json": lambda: m("week_fill").load(RUNS),          # #3121
@@ -393,7 +410,7 @@ STATE_FILES = {
 }
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
-OTHER = {}
+OTHER = {"free_lane_alarm.json": "New in #5714, with no older format to migrate."}
 APPEND_LOG = "append-only log (a line per event; readers skip a bad line)"
 GOV_ROUTE = "rebuilt each pass from the live warnings; an unreadable file means a warning is routed to the governor once more (#3311)"
 CANARY_DAY = "one date a day; an unreadable file means the canary is sent once more (#3151)"
@@ -468,6 +485,7 @@ OTHER["ev_cache.json"] = PRIVATE_FOLDER   # #4886 ev_cache.json: game_health_tic
 OTHER["events.jsonl"] = APPEND_LOG
 OTHER["events.lock"] = LOCK_BEAT
 OTHER["fable_guard_cache.json"] = "#4803: {issue: {at, issue}} gh reads of the Fable guard, read with a {} default and dropped after 10 min; a missing or bad file means one more gh read"
+OTHER["file-timing.jsonl"] = APPEND_LOG
 OTHER["filed.json"] = "#5283: [{repo, number, title, body, at}] filed in the last hour, read with a [] default; a missing or bad file means a duplicate is judged by the gh cache alone"
 OTHER["filler_facts.json"] = "#5527: {due: [issue numbers], ready, at} written by housekeeping each pass, read with defaults; a missing, old or bad file means blocked red PRs wait one more pass and the ready labels are counted"
 OTHER["fix_narrow_guard.json"] = "#4338: {off, why, ts, since}, read with a {} default and .get per key; a missing or bad file means narrow fix rounds on (config fix_narrow decides) and the switch time is written again at the next round"

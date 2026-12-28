@@ -945,6 +945,8 @@ def post_refusal(pr, head, verdict, why, live, rejected, conflicting=None, issue
     """(#3015) the ONE pre-check of every new card (ensure_item and reissue): '' = the card may be posted, a reason = it must not, None = the PR could not be read.
     The verdict must be PASS / PASS-NOTES; an approver REJECT stops it unless `why` is the deliberate rejection escalation; the PR must be open at `head` (read now).
     #4850: the rejection card is no card when the REJECT is fixable (`OWNER-ONLY: no`): REJECT_FIX sent it back to the worker as a FIX."""
+    import runner as R
+    if R.approver_cap_wait(pr, issues or ()): return R.APPROVER_CAP
     if not verdict_passes(verdict): return f"the verdict is not PASS ({(verdict or '')[:60]!r})"
     if why and is_rejection(why) and REJECT_FIX(pr, head, issues): return REJECT_FIXED
     if not (why and is_rejection(why)) and rejected(): return "the approver rejected this head"

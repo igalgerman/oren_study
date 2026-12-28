@@ -154,7 +154,7 @@ _bz = [{"name": "run-38", "state": "live", "status": "", "marker": False},
 assert W.leftovers(_bz, closed={38}, blocked=set(), busy={38}) == []
 assert sorted(W.leftovers(_bz, closed={38}, blocked=set())) == ["issue-38", "run-38"]
 print("ok busy run kept")
-# #117 idle alarm: free lanes 15+ min with ready work, PR quiet 60+ min, blocked 2+ h
+# #117 idle alarm: free lanes 15+ min with ready work, PR quiet 60+ min, blocked summary
 import calendar as _c
 _now = _c.timegm((2026, 11, 26, 6, 0, 0, 0, 0, 0))
 _iss = [{"number": 5, "labels": ["blocked", "ready-for-human"], "updatedAt": "2026-11-26T03:00:00Z"},
@@ -162,10 +162,10 @@ _iss = [{"number": 5, "labels": ["blocked", "ready-for-human"], "updatedAt": "20
         {"number": 7, "labels": ["in-progress"], "updatedAt": "2026-11-26T05:59:00Z"}]
 _prs = [{"number": 70, "title": "Observer v2", "updatedAt": "2026-11-26T04:30:00Z"}, {"number": 71, "title": "x", "updatedAt": "2026-11-26T05:30:00Z"}]
 _al = W.idle_alarms(_iss, _prs, _now, _now - 20 * 60, 3)
-assert [k for k, _ in _al] == ["free", "pr70", "bl5"], _al
+assert [k for k, _ in _al] == ["free", "pr70", "blocked"], _al
 assert _al[0][1] == "2 lane(s) free for 20 min while work is ready" and _al[1][1].startswith("PR #70 has not moved for 90 min"), _al
-assert _al[2][1] == "#5 blocked for 3.0 h (waits for the owner)", _al
-assert [k for k, _ in W.idle_alarms(_iss, [], _now, _now - 5 * 60, 3)] == ["bl5"]   # free only 5 min: no alarm yet
+assert "2 blocked tasks" in _al[2][1] and "#5 waiting for the owner" in _al[2][1] and "#6 no named reason" in _al[2][1], _al
+assert [k for k, _ in W.idle_alarms(_iss, [], _now, _now - 5 * 60, 3)] == ["blocked"]   # free only 5 min: no alarm yet
 # #3952: a PR whose CURRENT head got the owner's 'not now' raises no idle alarm; no answer, or a new head: it alarms again
 import stats as _S
 _pd = [{**_prs[0], "headRefOid": "h1"}, {**_prs[1], "number": 72, "updatedAt": "2026-11-26T04:30:00Z", "headRefOid": "h2"}]
@@ -175,11 +175,11 @@ assert [k for k, _ in W.idle_alarms([], _pd, _now, None, 3, owner_wait=_S.declin
 print("ok #3952 idle alarm skips 'not now' PRs")
 # #1410: an issue parked with 'later' raises no "blocked for" alarm; blocked without it still does; removing 'later' brings it back
 _lt = [{"number": 8, "labels": ["blocked", "later"], "updatedAt": "2026-11-26T01:00:00Z"}, {"number": 9, "labels": ["blocked"], "updatedAt": "2026-11-26T01:00:00Z"}]
-assert [k for k, _ in W.idle_alarms(_lt, [], _now, None, 3)] == ["bl9"], "later: no alarm; plain blocked: alarm"
+assert [k for k, _ in W.idle_alarms(_lt, [], _now, None, 3)] == ["blocked"], "later: no alarm; plain blocked: alarm"
 # #3952: a blocked issue whose PR the owner holds with 'not now' raises no blocked alarm either; without that answer it does
 _bl = [{"number": 9, "labels": ["blocked"], "updatedAt": "2026-11-20T00:00:00Z"}]
-assert W.idle_alarms(_bl, [], _now, None, 3, parked={9}) == [] and [k for k, _ in W.idle_alarms(_bl, [], _now, None, 3)] == ["bl9"]
-assert [k for k, _ in W.idle_alarms([{**_lt[0], "labels": ["blocked"]}], [], _now, None, 3)] == ["bl8"], "later removed: alarm again"
+assert W.idle_alarms(_bl, [], _now, None, 3, parked={9}) == [] and [k for k, _ in W.idle_alarms(_bl, [], _now, None, 3)] == ["blocked"]
+assert [k for k, _ in W.idle_alarms([{**_lt[0], "labels": ["blocked"]}], [], _now, None, 3)] == ["blocked"], "later removed: alarm again"
 print("ok #1410 later raises no blocked alarm")
 # #2329: runs past PR open (off) hold no lane: the idle alarm counts lanes running, not PRs waiting
 _o = [{"number": n, "labels": ["in-progress"], "updatedAt": "2026-11-26T05:59:00Z"} for n in (21, 22, 23)]
@@ -1071,8 +1071,8 @@ _src = (r.HERE / "runner.py").read_text(encoding="utf-8")
 _ci = (r.HERE / "merge.py").read_text(encoding="utf-8").split("def ci_integrate", 1)[1]      # #5713
 assert '"--auto"' in _ci and "auto_refused_clean" in _ci and "disable_auto(pr, log)" in _ci and "FileLock" not in _ci
 _proc = _src.split("verdict = \"\"; red = \"\"", 1)[1]
-assert _proc.index('stat(n, lane, "review_pass", **me, review_model=plan["model"], where=where)') < _proc.index("merge_round(")
-_fix = _proc.split('stat(n, lane, "review_fix", **me, review_model=plan["model"])', 1)[0].rsplit("if kind != \"fix\":", 1)[1]
+assert _proc.index('stat(n, lane, "review_pass", **me, review_model=rmodel, where=where)') < _proc.index("merge_round(")
+_fix = _proc.split('stat(n, lane, "review_fix", **me, review_model=rmodel)', 1)[0].rsplit("if kind != \"fix\":", 1)[1]
 assert "disable_auto(pr, log)" in _fix
 assert '"--auto"' not in _src.split("def ci_integrate", 1)[0]                                 # nothing marks a PR before the review
 print("ok #185 auto-merge after PASS")
@@ -1211,23 +1211,7 @@ _G = {"stale_s": 900}
 def _u(pct, reset_h, week=None, week_reset_h=24 * 6, age=60):
     return {"five_h_pct": pct, "five_h_reset": _iso(_now + reset_h * 3600), "week_pct": week, "week_reset": _iso(_now + week_reset_h * 3600), "at": _iso(_now - age)}
 def _ux(week, H, age=60): return {"five_h_pct": None, "week_pct": week, "week_reset": _iso(_now + H * 3600), "at": _iso(_now - age)}   # Ultra: week bucket only
-# #712 owner override: only the lane count moves, inside the core's bounds
-_g0 = r.governor(_ux(40, 80), [], _now, _G, busy=3, ready=9)
-_o = lambda m, **k: r.override_make(m, _now, **k)
-g = r.override_apply(_g0, _o("fast"), _now)[0]; assert g["lanes"] == _g0["n_hi"] == 12 and g["override"]["mode"] == "fast", g
-_gs = r.governor(_ux(98, 80), [], _now, _G, busy=3, ready=9); assert _gs["stop"], _gs                      # W 98 >= week_stop: fast cannot start anything
-g = r.override_apply(_gs, _o("fast"), _now)[0]; assert g["stop"] and g["lanes"] == _gs["lanes"], g
-g, ex = r.override_apply(_g0, _o("fast"), _now + 3 * 3600 + 1); assert ex == "expired" and g["lanes"] == _g0["lanes"] and "override" not in g   # expiry -> normal
-assert r.override_apply(_g0, _o("fast", until_reset=True), _now + 80 * 3600 + 1)[1] == "expired"
-g = r.override_apply(_g0, _o("fast", until_reset=True), _now + 3600)[0]; assert g["lanes"] == 12 and g["override"]["until_reset"]
-assert r.override_apply(_g0, _o("20"), _now)[0]["lanes"] == _g0["n_hi"]                                    # lanes 20 -> clamped to N_hi
-assert r.override_apply(_g0, _o("2"), _now)[0]["lanes"] == 2
-g = r.override_apply(_g0, _o("save"), _now)[0]; assert g["lanes"] == max(_g0["n_lo"], round(0.6 * _g0["n_week"])) < _g0["n_hi"], g
-for m in ("fast", "save", "5", "normal"):                                                                  # models and efforts are never touched
-    g = r.override_apply(_g0, _o(m), _now)[0]; assert {k: v for k, v in g.items() if k not in ("lanes", "why", "override")} == {k: v for k, v in _g0.items() if k not in ("lanes", "why")}, m
 assert r.override_make("bogus", _now) is None and r.parse_for("3h") == 10800 and r.parse_for("90m") == 5400 and r.parse_for("x") is None
-assert "mode FAST until" in r.governor_text(r.override_apply(_g0, _o("fast"), _now)[0])
-print("ok #712 owner override")
 # #705 even pacing: 80h left, week 40%, 3 busy lanes, 9 ready -> need (94-40-0.3)/80-0.1 = 0.57 %/h -> ~3 lanes
 g = r.governor(_ux(40, 80), [], _now, _G, busy=3, ready=9); assert g["lanes"] == 3 and g["mode"] == "week-only" and abs(g["need"] - 0.5712) < 0.001 and g["n_hi"] == 12, g
 t = r.governor_text(g); assert t == "governor: 3 lanes: week 40%, behind pace (need 0.6%/h), 9 ready, reserve 5% · b̂ 0.20%/h (prior) · p 0.24 budget: tight, fewer lanes", t
@@ -1480,13 +1464,13 @@ def _pass(week, ready):
     return r.governor_pass(0, ready=ready)
 _dry1134 = r.DRY
 for r.DRY in (False, True):
-    assert _pass(8, 63)["lanes"] == 1, r.DRY
+    assert _pass(8, 63)["lanes"] == 0, r.DRY
     _g = _pass(97.5, 63); assert _g["stop"] and r.governor_text(_g).startswith("governor: 0 lanes"), _g   # #698/#703 week hard stop unchanged
     assert _pass(8, 0)["lanes"] == 0
-r.DRY = False; _pass(8, 63); assert _json.loads((r.RUNS / "governor.json").read_text())["lanes"] == 1
+r.DRY = False; _pass(8, 63); assert _json.loads((r.RUNS / "governor.json").read_text())["lanes"] == 0
 r.DRY = _dry1134
 for _f in ("usage.json", "governor.json", "override.json", "usage_hist.jsonl"): (r.RUNS / _f).unlink(missing_ok=True)
-print("ok #1134 lane floor after override")
+print("ok #1134 budget floor and explicit owner zero")
 # #1138 replay of the night of 28 Nov 23:28 (the owner's 'why zero'): the real samples since the 17:00 weekly reset (testdata), week 9%,
 # 5h 11%, 1 busy cloud lane, 95 ready. The new algorithm gives at least 2 lanes.
 _rp = [_json.loads(l) for l in (__import__("pathlib").Path(r.__file__).parent / "testdata" / "governor_replay_1128.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
@@ -1521,10 +1505,10 @@ def _pass1137(week, override=None):
     return r.governor_pass(0, ready=63)
 _dry1137 = r.DRY
 for r.DRY in (False, True):
-    _g = _pass1137(8, "3"); assert _g["lanes"] == 3 and _g["override"]["n"] == 3, (r.DRY, _g)
+    _g = _pass1137(8, "3"); assert _g["lanes"] == min(3, _g["formula_lanes"]) and _g["override"]["n"] == 3, (r.DRY, _g)
     _g = _pass1137(97.5, "3"); assert _g["stop"] and r.governor_text(_g).startswith("governor: 0 lanes"), _g
 r.DRY = False
-_core = _pass1137(8); assert _core["lanes"] == 2 and "ai" not in _core, _core      # no override: the core's count
+_core = _pass1137(8); assert _core["lanes"] == _core["formula_lanes"] and "ai" not in _core, _core      # no override: the core's count
 r.DRY = _dry1137
 for _f in ("usage.json", "governor.json", "override.json", "usage_hist.jsonl"): (r.RUNS / _f).unlink(missing_ok=True)
 print("ok #1137 override on the core plan")
@@ -1680,10 +1664,10 @@ finally:
     for k, v in _saved.items(): setattr(r, k, v)
 import json, watchdog as _W
 _saved_gh = _W.R.gh; _W.R.gh = lambda *a, **k: (0, json.dumps([{"number": 2, "labels": [{"name": R}], "createdAt": "2", "updatedAt": "2", "title": "t", "body": "no section"}]) if a[0] == "issue" else "[]")
-_W._alarm["free_since"] = None
+_W.free_lane_since(r.RUNS, False, _now)
 try:
     _W.alarms_once(now=1000.0)
-    assert _W._alarm["free_since"] is None, "refused issue must not count as startable work"
+    assert _W.read_state(r.RUNS / "free_lane_alarm.json").get("since") is None, "refused issue must not count as startable work"
 finally:
     _W.R.gh = _saved_gh
 print("ok acceptance (#186)")
@@ -2540,7 +2524,7 @@ try:
 finally: r.stat = _old_stat
 assert _ev713 == [("parked", {"model": "sonnet", "effort": "medium", "colour": "purple"}),
                   ("review_pass", {"model": "sonnet", "effort": "medium", "colour": "purple"})], _ev713
-assert 'stat_purple(n, lane, extra, {**me, "review_model": plan["model"], "where": where})' in inspect.getsource(r.process_locked)
+assert 'stat_purple(n, lane, extra, {**me, "review_model": rmodel, "where": where})' in inspect.getsource(r.process_locked)
 
 # #747: draft PR early; a draft PR without RESULT = resume at worker; DONE without PR -> the runner opens it
 _p = r.remote_worker_prompt(7, "pack")

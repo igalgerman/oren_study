@@ -7,7 +7,7 @@ import watchdog as W, runner as R, passlog as PL, lane_count
 got = []
 W.alarm = lambda kind, key, text, *a, **k: got.append((kind, text))
 W.gh_stale_tick = lambda *a, **k: False
-W.live_idle_data = lambda: (9, 0, 12)      # 9 ready, nothing running
+W.live_idle_full = lambda: (9, 0, 12, {})      # 9 ready, nothing running
 R.governor_now = lambda *a, **k: {"lanes": 12}
 lane_count.started_recent = lambda *a, **k: []
 lane_count.recent_start = lambda *a, **k: False
@@ -25,8 +25,8 @@ starve = [t for k, t in got if k == "STARVE"]
 assert len(starve) == 1 and "12 allowed, 9 startable for 11 min" in starve[0] and "last pass not finished, in step 'pick #701'" in starve[0], got
 W.idle_tick(T + 20 * 60)
 assert len([k for k, _ in got if k == "STARVE"]) == 1, "once per episode, also across restarts"
-W.live_idle_data = lambda: (0, 0, 12)      # recovered: the episode ends on disk too
-W.idle_tick(T + 21 * 60); W.live_idle_data = lambda: (9, 0, 12); W.idle_tick(T + 22 * 60)
+W.live_idle_full = lambda: (0, 0, 12, {})      # recovered: the episode ends on disk too
+W.idle_tick(T + 21 * 60); W.live_idle_full = lambda: (9, 0, 12, {}); W.idle_tick(T + 22 * 60)
 assert len([k for k, _ in got if k == "STARVE"]) == 1, got
 print("ok the idle clock survives a restart and names the slow pass")
 

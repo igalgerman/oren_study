@@ -1,6 +1,6 @@
 """#5229 log rotation in the disk tick: above the size limit the old lines go to a compressed archive (nothing lost), the live file keeps the 48 h tail;
 a failed rotation leaves the log as it was and never stops the tick. Run: python3 tools/runner/test_log_rotate.py"""
-import gzip, os, tempfile, time; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+import gzip, json, os, tempfile, time; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 os.environ["OREN_TEST"] = "1"
 from pathlib import Path
 import diskwatch as D
@@ -11,18 +11,19 @@ CFG = {"log_rotate_mb": 0.01}      # 10 kB
 def stamp(hours_ago): return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(NOW - hours_ago * 3600))
 def text_log(rows): return "".join(f"{stamp(h)} {msg}\n" for h, msg in rows)
 def epoch_log(rows): return "".join(f"{NOW - h * 3600:.0f} {msg}\n" for h, msg in rows)
+def timing_log(rows): return "".join(json.dumps({"at": NOW - h * 3600, "sample": msg}) + "\n" for h, msg in rows)
 def archived(p): return b"".join(gzip.decompress(a.read_bytes()) for a in sorted(p.parent.glob(p.name + ".*.gz")))
 def run(d, logs=None):
     said = []
     D.tick(free_gb=100, cfg=CFG, path=d / "disk.json", log=said.append, notify=said.append)
     return said
 
-# the tick rotates each of the four logs: old lines compressed, the 48 h tail stays live, nothing is lost
+# the tick rotates each registered log: old lines compressed, the 48 h tail stays live, nothing is lost
 d = Path(tempfile.mkdtemp())
 old = [(100 - i * 0.01, f"old {i} " + "x" * 80) for i in range(300)]
 new = [(47, "new first"), (1, "new last")]
 whole = {}
-for name, make in (("runner.log", text_log), ("watchdog.log", text_log), ("gh_stale.log", epoch_log), ("gh_miss.log", epoch_log)):
+for name, make in (("runner.log", text_log), ("watchdog.log", text_log), ("gh_stale.log", epoch_log), ("gh_miss.log", epoch_log), ("file-timing.jsonl", timing_log)):
     body = make(old)
     if name == "runner.log": body += "Traceback line without a time (old)\n"
     body += make(new[:1]) + "continuation of the new first line\n" + make(new[1:])
@@ -35,7 +36,7 @@ for name, body in whole.items():
     assert b"old " not in live, name
     assert archived(p) + live == body, f"{name}: something lost"
     assert len(list(d.glob(name + ".*.gz"))) == 1 and sum(a.stat().st_size for a in d.glob(name + ".*.gz")) < len(body) / 3, name
-assert not list(d.glob("other.log.*")), "only the four named logs"
+assert not list(d.glob("other.log.*")), "only registered logs"
 
 # a second rotation makes a second archive, the first one is untouched
 p = d / "watchdog.log"; first = next(d.glob("watchdog.log.*.gz")); first_bytes = first.read_bytes()

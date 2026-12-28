@@ -265,12 +265,13 @@ def write_working(runs, now, nums=None, local=0, cloud=0, ready=None, held=None,
         f = Path(runs) / "working.json"
         try: old = json.loads(f.read_text(encoding="utf-8")).get("full_at", 0)
         except (OSError, ValueError, AttributeError): old = 0
-        rec["full_at"] = now if full else old      # #3626: the last minute every allowed lane was busy (an idle episode that began before it is over)
+        over = full or (nums is not None and ready is not None and not ready)      # #5263: also a minute with nothing startable
+        rec["full_at"] = now if over else old      # #3626: the last minute that ended an idle episode (every allowed lane busy, or nothing startable)
         AW.write_text(f, json.dumps(rec))
     except OSError: pass
 
 def full_at(runs):
-    """#3626: epoch of the last lane-line minute with every allowed lane busy (0 = never / unreadable)."""
+    """#3626, #5263: epoch of the last lane-line minute with every allowed lane busy or nothing startable (0 = never / unreadable)."""
     try: return float(json.loads((Path(runs) / "working.json").read_text(encoding="utf-8")).get("full_at") or 0)
     except (OSError, ValueError, TypeError, AttributeError): return 0.0
 
@@ -518,8 +519,11 @@ def fix_room(runs, n, now, labels, gv, express_label=("P0",), own=True, stale_ok
     and, for the first STALE_WAIT_S, stale_ok=False (an unread count is not a free lane: two runs took the one lane on a stale file, 12-13 Dec)."""
     if set(labels or []) & set(express_label): return True, ""
     r = read_working(runs, now)
+    if own and r and n in r.get("labels", []):
+        return True, ""
+    if (gv or {}).get("lane_changed_at") is not None and allowed_of(gv) == 0:
+        return False, f"0 lanes allowed: the fix round for #{n} waits for a lane"
     if not r: return (True, "") if stale_ok else (False, f"the lane count was not read; the fix round for #{n} waits for it (P0 goes at once)")
-    if own and n in r.get("labels", []): return True, ""
     held = r["n"] - (not own and n in r.get("labels", []))
     held += len(started_recent(runs, now, max(0.0, now - float(r.get("at") or now))) - set(r.get("labels", [])) - {n})      # #3894: a run started after the count minute is not in it yet: it holds a lane
     # (#4870: a run that started and already ended inside that minute still counts until the next count: the safe direction, the fix waits at most one minute longer)

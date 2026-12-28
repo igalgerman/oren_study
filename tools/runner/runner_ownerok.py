@@ -61,6 +61,6 @@ def pr_owner_gate(n, pr):
         OQ.carry_first(pr, head, R.pr_issues(body))
         why = OQ.plain_reject_why(pr, head, R.pr_issues(body))
     if why: return "error" if R.unreadable_gate(why) else "closed", head, why
-    bad = head_gate(pr, head, body, f"Fixes #{n}", by_approver, plain)
+    bad = R.head_gate(pr, head, body, f"Fixes #{n}", by_approver, plain)
     if not bad: return "open", head, ""
     return bad[1], head, gate_message(n, bad[1], pr, head)
