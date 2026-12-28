@@ -1,10 +1,12 @@
 """#5904: does a PR quietly test less? Pure, no model. Input: the REST file list of the PR (`repos/<repo>/pulls/<n>/files`: filename, status, patch,
-previous_filename). Finds a deleted test file, a net loss of checks in a test, and a new skip (also a quarantine line or a game suite taken off the list).
+previous_filename). Finds a deleted test file, a net loss of checks across the PR's test files, and a new skip (also a quarantine line or a game suite taken off the list).
 A move or rename is no removal, and a skip inside a brand-new test is none. Called by precheck.weak_fails."""
 import re
 from collections import Counter
 
-TEST_FILE = re.compile(r"(^|/)(test_[^/]*\.py|[^/]*\.test\.(?:m?js|sh))$|(^|/)tests/.*\.(?:py|m?js|sh)$")
+TEST_FILE = re.compile(r"(^|/)(test_[^/]*\.py|[^/]*\.test\.(?:m?js|sh))$"
+                       r"|(^|/)tests/.*\.(?:py|m?js|sh)$"
+                       r"|^tools/runner/scenarios_5523/.*\.py$")
 CHECK = re.compile(r"\bassert(?:[A-Z_]\w*)?\b|\b(?:ok|check|chk|eq|expect)\(|\bpytest\.raises\b")   # the check words of this repo's python and game tests
 SKIP = re.compile(r"(?:^|[;:{)]\s*)(?:(?:test|it|describe)\.skip(?:If)?\b|x(?:it|describe|test)\(|@(?:unittest\.)?skip|@?pytest\.(?:mark\.)?(?:skip(?:if)?|xfail)\b|raise (?:unittest\.)?SkipTest\b|self\.skipTest\()"   # at a statement's start, not inside a string
                   r"|\bskip.*\b(?:sys\.exit|process\.exit)\(0?\)\s*;?\s*\}?\s*(?:#.*|//.*)?$", re.I)
@@ -34,24 +36,23 @@ def findings(files):
         if name.endswith(RUN_SH):
             gone = _suites(_diff(f.get("patch"), "-")) - _suites(_diff(f.get("patch"), "+"))
             if gone: out.append(f"new skip: suite(s) taken off the list in {name}: {', '.join(sorted(gone))}")
-    tests_in = list(tests)
-    added = Counter(l for _, _, _, plus in tests for l in plus)
+    added = Counter(line for _, _, _, plus in tests for line in plus)
+    has_deleted_file = any(status == "removed" for _, status, _, _ in tests)
+    net_loss, loss_paths = 0, []
     for name, status, minus, plus in tests:
-        if status == "removed" and not (minus and sum((Counter(minus) & added).values()) >= MOVED_SHARE * len(minus)):
-            out.append(f"deleted test file: {name}")
-            tests = [t for t in tests if t[0] != name]
-    removed = Counter(l for _, _, minus, _ in tests for l in minus)
-    moved = removed & added                     # the same line removed somewhere and added somewhere: moved, counts on neither side
-    left_minus, left_plus = Counter(moved), Counter(moved)
-    rows = []
-    for name, status, minus, plus in tests:
-        m, p = Counter(minus), Counter(plus)
-        dm, dp = m & left_minus, p & left_plus; left_minus -= dm; left_plus -= dp
-        rows.append((name, status, list((m - dm).elements()), list((p - dp).elements()), minus, plus))
-    for name, status, minus, plus, all_minus, all_plus in rows:
-        if status != "removed":
-            lost = _count(CHECK, minus) - _count(CHECK, plus)
-            if lost > 0: out.append(f"{lost} fewer check(s) in {name}")
-        if status == "added" and not any(s == "removed" for _, s, _, _ in tests_in): continue      # a brand-new test cannot test less than main did
-        if _count(SKIP, all_plus) > _count(SKIP, all_minus): out.append(f"new skip in {name}")
+        if status == "removed":
+            shared = sum((Counter(minus) & added).values())
+            if not minus or shared < MOVED_SHARE * len(minus):
+                out.append(f"deleted test file: {name}")
+                continue
+        lost = _count(CHECK, minus) - _count(CHECK, plus)
+        net_loss += lost
+        if lost > 0:
+            loss_paths.append(name)
+        # A skip in a standalone new test does not reduce coverage.
+        if (status != "added" or has_deleted_file) and _count(SKIP, plus) > _count(SKIP, minus):
+            out.append(f"new skip in {name}")
+    if net_loss > 0:
+        location = loss_paths[0] if len(loss_paths) == 1 else "the changed tests"
+        out.append(f"{net_loss} fewer check(s) in {location}")
     return out
