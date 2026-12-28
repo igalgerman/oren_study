@@ -2,7 +2,7 @@
 description: Report a bug → issue in the backlog (goes first), then start the runner
 argument-hint: "what's wrong, where"
 ---
-First follow "One backlog, no duplicates" in CLAUDE.md (check open AND closed issues; comment instead of duplicating; Blocked by for overlaps).
+First follow "One backlog, no duplicates" in CLAUDE.md (check open AND closed issues; comment instead of duplicating; `Blocked by` only for a real dependency).
 Triage (#29): follow the `mp-triage` skill (.claude/skills/mp-triage) on every new issue: labels per docs/agents/triage-labels.md, a P-level (P0-P3), the Acceptance list, one lane label, `Blocked by: #n` lines.
 File this bug: $ARGUMENTS
 - Command: `python3 tools/file.py issue --wait --title '<title>' --body '<what happens, with the sections below>' --path <file> --label bug --label ready-for-agent --label <lane> --label <P0-P3> --area <key> --creator owner`. Repeat `--label` and `--path` as needed; an apostrophe inside the quotes is `'\''`; no file known: `--project <name>` (projects.toml) instead of `--path`. `--creator owner` = the owner's own words; leave it out for a finding of your own (a factory one then needs the value lines, docs/agents/triage-labels.md, Value gate). If it says duplicate, comment there and file nothing.
