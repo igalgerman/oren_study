@@ -201,6 +201,22 @@ process.stdout.write(Buffer.alloc(53334));
   ok('existing marks and map are available to agents while model ratings are pending',
     out.includes('Model ratings are pending.') && pending.marks.length === 1 &&
     JSON.stringify(pending.map) === JSON.stringify(st.map));
+  const resultPage = process.env.SITE + '/api/tts/listen?b=' + st.k + '&result=1';
+  await p.goto(resultPage);
+  await p.getByText('בדיקת הקול עדיין בעבודה.').waitFor();
+  const samples = D.s[0].c.slice(0, 2);
+  kv.set('ttsblind:result:' + st.k, JSON.stringify({
+    id: 'neither', samples, ratings: [{ n: samples[0], status: 'unknown' }],
+  }));
+  await p.reload();
+  await p.getByRole('heading', { name: 'אף אפשרות לא מתאימה' }).waitFor();
+  ok('result page shows sample clips and the unknown count', await p.locator('audio').count() === 2 &&
+    /1 מתוך 80/.test(await p.innerText('#m')));
+  await p.locator('#object').click();
+  await p.getByText('ההתנגדות נשמרה.').waitFor();
+  await p.reload();
+  await p.getByText('ההתנגדות נשמרה.').waitFor();
+  ok('the objection survives reopening the result page', await p.locator('#object').count() === 0);
   await p.goto(process.env.SITE + '/api/tts/listen?b=' + 'c'.repeat(32)); await p.waitForFunction(() => /שגיאה/.test(document.body.innerText));
   ok('page: a wrong link says there is an error', true); ok('page: no script errors', !errs.length, errs.join(' | ')); await b.close();
   ok('no call went to any other address', !calls.other.length, calls.other.join());

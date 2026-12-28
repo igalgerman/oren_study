@@ -176,13 +176,35 @@ const { measure, ear } = require('./voicelocal.js');
 const MODELS = ['local', 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3-flash-preview',
   'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite'];
 const ipaWords = ipa => ipa.trim().replace(/ɡ/g, 'g').replace(/[xħ]/g, 'χ')
-  .replace(/[rɾ]/g, 'ʁ').replace(/[.,!?;:]/g, '').split(/\s+/);
+  .replace(/[rɾ]/g, 'ʁ').replace(/ʔ/g, '').replace(/[.,!?;:]/g, '').split(/\s+/);
 const sound = word => word.replace(/[ˈˌ]/g, '');
 const stressAt = word => word.includes('ˈ') ? (word.split('ˈ')[0].match(/[aeiou]/g) || []).length : -1;
 function compare(want, heard) {
   if (typeof heard !== 'string' || heard.length > 2000 ||
       !/^[a-zɡχħʁɾʔʃʒˈˌ\s.,!?;:]+$/iu.test(heard) || !/[aeiou]/.test(heard)) return null;
   const expected = ipaWords(want), actual = ipaWords(heard), wrong = [], stress = [];
+  // Index stress by vowel in the continuous utterance so word breaks do not
+  // shift stress or turn a matching transcription into a pronunciation error.
+  if (sound(expected.join('')) === sound(actual.join(''))) {
+    const accents = new Set();
+    let vowel = 0;
+    for (const token of actual) {
+      if (stressAt(token) >= 0) accents.add(vowel + stressAt(token));
+      vowel += (token.match(/[aeiou]/g) || []).length;
+    }
+    vowel = 0;
+    let unclear = false;
+    expected.forEach((word, i) => {
+      const length = (word.match(/[aeiou]/g) || []).length;
+      const at = stressAt(word);
+      if (at >= 0 && !accents.has(vowel + at)) {
+        if ([...accents].some(x => x >= vowel && x < vowel + length)) stress.push(i);
+        else unclear = true;
+      }
+      vowel += length;
+    });
+    return unclear && !stress.length ? null : { wrong, stress };
+  }
   if (expected.length !== actual.length) return { wrong: null, stress: [], wordCount: actual.length };
   let unclear = false;
   expected.forEach((word, i) => {
@@ -205,11 +227,13 @@ async function rate({ rows, marks, controls, models, progress, listen, save, log
   const human = new Map(marks.flatMap(m => m.c.map(c => [c.n, { ...c, none: !!m.none, note: m.note || '' }])));
   const get = async (model, n) => {
     const heard = progress[model] ??= {};
-    if (Object.hasOwn(heard, n)) return heard[n];
+    if (heard[n]) return heard[n];
     const answer = await listen(model, n);
     if (answer?.deferred) return undefined;
-    heard[n] = answer && typeof answer.ipa === 'string' && answer.ipa.length <= 2000
-      ? { ipa: answer.ipa, natural: typeof answer.natural === 'boolean' ? answer.natural : null } : null;
+    if (!answer || !(answer.ipa === null || typeof answer.ipa === 'string' && answer.ipa.length <= 2000)) {
+      throw new Error(model + ' returned no transcription response; resume with --rate');
+    }
+    heard[n] = { ipa: answer.ipa, natural: typeof answer.natural === 'boolean' ? answer.natural : null };
     await save();
     return heard[n];
   };
@@ -243,10 +267,11 @@ async function rate({ rows, marks, controls, models, progress, listen, save, log
     if (judges.length === 3) break;
   }
   if (pending && judges.length < 3) return { complete: false };
+  if (judges.length < 2) return { complete: false, reason: 'no judge qualified' };
   const ratings = [];
   for (const row of rows) for (const n of row.c) {
     const votes = [];
-    if (judges.length >= 2) for (const model of judges) {
+    for (const model of judges) {
       const answer = await get(model, n);
       if (answer === undefined) return { complete: false };
       const reading = compare(row.ipa, answer?.ipa);
@@ -308,21 +333,14 @@ async function runRatings(set, log) {
   const st = load(), progress = st.rating?.k === r.k ? st.rating.progress : {};
   st.rating = { k: r.k, progress };
   const quotaDay = () => new Date().toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' });
-  const blocked = new Set();
+  const localModel = env.VOICE_EAR || path.join(os.homedir(), '.cache', 'voice-ear');
   let lastCall = 0, local;
   const listen = async (model, n) => {
     if (model === 'local') {
-      if (blocked.has(model)) return null;
-      try {
-        local ??= ear();
-        const response = await fetch(SITE + '/api/tts/listen/blind/clip?k=' + r.k + '&n=' + n);
-        if (!response.ok) throw new Error('clip unavailable');
-        return { ipa: await local.hear(Buffer.from(await response.arrayBuffer())) };
-      } catch {
-        blocked.add(model);
-        log('Local listener unavailable.');
-        return null;
-      }
+      local ??= ear();
+      const response = await fetch(SITE + '/api/tts/listen/blind/clip?k=' + r.k + '&n=' + n);
+      if (!response.ok) throw new Error('clip unavailable; resume with --rate');
+      return { ipa: await local.hear(Buffer.from(await response.arrayBuffer())) };
     }
     const wait = 7500 - (Date.now() - lastCall);
     if (wait > 0) await new Promise(resolve => setTimeout(resolve, wait));
@@ -344,13 +362,13 @@ async function runRatings(set, log) {
       save(st);
       return { deferred: true };
     }
-    if (answer.status >= 500) throw new Error('model temporarily unavailable');
-    return answer.ok ? answer.res : null;
+    if (!answer.ok) throw new Error(model + ' refused the listen (' + answer.status + '); resume with --rate');
+    return answer.res;
   };
   let result;
-  try { result = await rate({ rows, marks: r.marks, controls, models: MODELS, progress, listen, log, save: () => save(st) }); }
+  try { result = await rate({ rows, marks: r.marks, controls, models: MODELS.filter(model => model !== 'local' || fs.existsSync(localModel)), progress, listen, log, save: () => save(st) }); }
   finally { local?.close(); }
-  if (!result.complete) { log('Daily quota reached. Resume with --rate after the Pacific quota reset.'); return; }
+  if (!result.complete) { log(result.reason || 'Daily quota reached. Resume with --rate after the Pacific quota reset.'); return; }
   const { id } = decide(result.ratings, r.map);
   const natural = result.ratings.reduce((count, row) => {
     count[row.natural === null ? 'uncertain' : row.natural ? 'natural' : 'unnatural']++;

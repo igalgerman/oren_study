@@ -44,6 +44,31 @@ const { rate, decide } = require('../cf/tools/blindtest.js');
     listen: async (model, n) => ({ ipa: model === 'b' && n % 2 ? 'seˈfeʁ' : 'ˈsefeʁ', natural: true }),
   });
   assert.equal(disagree.ratings[1].status, 'unknown');
+  const interrupted = {};
+  const resumable = { rows, marks: [], controls, models: ['a', 'b'], progress: interrupted, save: async () => {}, log };
+  await assert.rejects(rate({ ...resumable, listen: async (model, n) => {
+    if (model === 'a' && n === 21) throw new Error('listener unavailable');
+    return { ipa: 'ˈsefeʁ' };
+  } }), /listener unavailable/);
+  assert.equal(Object.hasOwn(interrupted.a, 21), false);
+  assert.equal((await rate({ ...resumable, listen: async (model, n) => {
+    assert(!Object.hasOwn(interrupted[model], n));
+    return { ipa: 'ˈsefeʁ' };
+  } })).complete, true);
+  const failed = await rate({
+    rows, marks: [], controls, models: ['a', 'b'], progress: {}, save: async () => {}, log,
+    listen: async () => ({ ipa: null }),
+  });
+  assert.equal(failed.complete, false);
+  assert.equal(failed.reason, 'no judge qualified');
+  assert.equal(failed.ratings, undefined);
+  const joined = await rate({
+    rows: rows.map(row => ({ ...row, ipa: 'ʔaˈsefeʁ' })),
+    marks: [], controls: controls.map(c => ({ ...c, ipa: 'ʔaˈsefeʁ' })),
+    models: ['a', 'b'], progress: {}, save: async () => {}, log,
+    listen: async () => ({ ipa: 'a ˈsefeʁ' }),
+  });
+  assert.equal(joined.ratings.every(r => r.status === 'good'), true);
   console.log('PASS qualification, quota resume, 80 ratings, parent marks, disagreement and decision');
 
   const bundle = process.env.WORKER_OUT || path.join(__dirname, '../cf/dist/_worker.js');
@@ -90,7 +115,7 @@ const { rate, decide } = require('../cf/tools/blindtest.js');
   assert.equal(privateResult.result.ratings[0].parent.none, true);
   assert.deepEqual(privateResult.map, map);
   assert.equal(privateResult.ready, false);
-  assert.deepEqual(await (await call(B + '/result?k=' + k)).json(), { id: 'google-plain', samples: [0, 2, 4], objected: false });
+  assert.deepEqual(await (await call(B + '/result?k=' + k)).json(), { label: 'אותיות ללא ניקוד', samples: [0, 2, 4], unknown: 0, objected: false });
   assert.equal((await call(B + '/notified', { k }, true)).status, 200);
   assert.equal((await read()).ready, false);
   data.set('ttsblind:notified:' + k, JSON.stringify(Date.now() - 48 * 60 * 60 * 1000));
@@ -98,5 +123,5 @@ const { rate, decide } = require('../cf/tools/blindtest.js');
   assert.equal((await call(B + '/object', { k })).status, 200);
   assert.equal((await read()).ready, false);
   console.log('PASS blind audio request, mark and result privacy, notification and objection');
-  console.log('RESULT 2 0');
+  console.log('RESULT blindrating 2 0');
 })().catch(error => { console.error(error); process.exitCode = 1; });

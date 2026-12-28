@@ -100,8 +100,9 @@ const BK=new URLSearchParams(location.search).get('b'),BU='/api/tts/listen/blind
 const keepB=()=>{try{localStorage.setItem('blind',JSON.stringify({k:BK,i:bi}));}catch(e){}};
 async function blindResult(){
   const q=await fetch(BU+'/result?k='+encodeURIComponent(BK));if(!q.ok)throw 0;
-  const r=await q.json(),label={ 'google-plain':'אותיות ללא ניקוד','google-nikud':'ניקוד',neither:'אף אפשרות לא מתאימה' };
-  m.innerHTML='<h1>'+label[r.id]+'</h1>'+r.samples.map((n,i)=>'<p>דוגמה '+(i+1)+' <audio controls preload="none" src="'+BU+'/clip?k='+encodeURIComponent(BK)+'&n='+n+'"></audio></p>').join('')+
+  const r=await q.json();
+  if(r.pending){m.textContent='בדיקת הקול עדיין בעבודה.';return;}
+  m.innerHTML='<h1>'+esc(r.label)+'</h1>'+(r.unknown?'<p>'+r.unknown+' מתוך 80 הקלטות ללא הכרעה</p>':'')+r.samples.map((n,i)=>'<p>דוגמה '+(i+1)+' <audio controls preload="none" src="'+BU+'/clip?k='+encodeURIComponent(BK)+'&n='+n+'"></audio></p>').join('')+
     (r.objected?'<p>ההתנגדות נשמרה.</p>':'<button class="ok go" id="object">יש לי התנגדות</button><p id="objection" role="status"></p>');
   if(!r.objected)document.getElementById('object').onclick=async e=>{const b=e.target;b.disabled=true;
     try{const response=await fetch(BU+'/object',{method:'POST',body:JSON.stringify({k:BK})});if(!response.ok)throw 0;await blindResult();}
@@ -511,6 +512,16 @@ async function ttsAdmin(req,u,env){if(await evAuth(req,u,env,1))return true;cons
  return +(await kvGet(env,'ttskey:'+await sha(k)))>Date.now();}
 /* the Gemini models the voice tools may ask for (voicecheck.js MODELS takes turns between them, each has its own free daily limit) */
 const GM_OK=new Set(['gemini-2.5-flash','gemini-3.6-flash','gemini-3.5-flash','gemini-3-flash-preview','gemini-3.8-flash','gemini-flash-latest','gemini-3.5-flash-lite','gemini-3.1-flash-lite']);
+/* The listeners and text tools share the provider's Pacific-day quota. */
+async function geminiSlot(env,model,limit){
+ if(!env.DB)return true; /* KV-only test and preview workers rely on the provider limit. */
+ await dbInit(env);
+ const day=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'}).format(new Date());
+ const row=await env.DB.prepare("INSERT INTO meta(k,v) VALUES(?,'1') ON CONFLICT(k) DO UPDATE SET v=CAST(v AS INTEGER)+1 WHERE CAST(v AS INTEGER)<? RETURNING v")
+  .bind('gemini-quota:'+day+':'+model,limit).first();
+ return !!row;
+}
+const geminiQuota=()=>J({ok:false,status:429,err:'shared Gemini daily quota reached'});
 async function tts(req,env,u){const adm=await ttsAdmin(req,u,env);
  if(!TTS_OPEN.has(req.method+' '+u.pathname)&&!ttsOwnKey(req.method,u)&&!adm)return J({error:'unauthorized'},401);
  const r=await ttsRoute(req,env,u,adm),key=u.searchParams.get('key');
@@ -550,6 +561,7 @@ async function ttsRoute(req,env,u,adm){if(u.pathname==='/api/tts/stats')return v
    'Listen to this Hebrew clip. Transcribe the actual sounds, in broad Israeli Hebrew IPA, even for mistakes, unfamiliar words, or nonsense. Separate spoken words with spaces. Use ˈ before the stressed syllable of each multisyllabic word. Do not repair pronunciation or guess intended words from context. If unsure, set ipa to null. Separately give your opinion of naturalness: true if natural, false if unnatural, null if unsure. Return JSON only {"ipa":"<IPA>","natural":true}.':b.blind?(v.startsWith('en-')?'Transcribe exactly what is said in this recording, by its sounds, even if a word sounds wrong or makes no sense. Do not correct or guess from context. Reply JSON {"heard":"<transcript>"}':
     'תמלל בדיוק את מה שנשמע בהקלטה, בניקוד מלא, לפי הצלילים בפועל — גם אם יוצאת מילה אחרת ממה שהגיוני או משפט בלי היגיון. אל תתקן ואל תנחש לפי ההקשר: אם נשמע אַחְדוּת כתוב אַחְדוּת, אם נשמע אֲחָדוֹת כתוב אֲחָדוֹת. מספרים כתוב במילים, בדיוק כפי שנאמרו (למשל שְׁלוֹשָׁה או שָׁלוֹשׁ). החזר JSON בלבד: {"heard":"<התמלול בניקוד מלא>"}'):v.startsWith('en-')?('Listen. The speaker should say exactly: "'+want+'". Reply JSON {"heard":"<exact transcript>","ok":true|false,"issues":[{"word":"","heard_as":"","note":""}]} — ok=false if any word is mispronounced, unclear, skipped or added, or the stress is clearly wrong.'):
    ('הקשב להקלטה בעברית. הדובר אמור לומר בדיוק: "'+want+'". החזר JSON בלבד: {"heard":"<תמלול מדויק עם ניקוד מלא של מה שנאמר בפועל>","ok":true|false,"issues":[{"word":"<המילה בטקסט>","heard_as":"<איך נשמעה, בניקוד>","expected":"<ההגייה הנכונה בניקוד>","note":"<הסבר קצר>"}]}. ok=false אם מילה כלשהי נהגתה בתנועות שגויות, בהטעמה שגויה ברורה, דולגה, נוספה או לא ברורה. היה מחמיר — זה משחק לימודי לילד.');
+  if(!await geminiSlot(env,b.m||'gemini-2.5-flash',blindAudio?15:20))return geminiQuota();
   const g=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+(b.m||'gemini-2.5-flash')+':generateContent',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GEMINI_KEY},
    body:JSON.stringify({contents:[{parts:[{inline_data:{mime_type:blindAudio?blindAudio.headers.get('content-type'):'audio/mp3',data:btoa(bin)}},{text:prompt}]}],generationConfig:{responseMimeType:'application/json',temperature:0}})});
   const gj=await g.json();const txt=((((gj.candidates||[])[0]||{}).content||{}).parts||[]).map(x=>x.text||'').join('');let res=null;try{res=JSON.parse(txt);}catch(e){}
@@ -558,6 +570,7 @@ async function ttsRoute(req,env,u,adm){if(u.pathname==='/api/tts/stats')return v
   if(!env.GEMINI_KEY)return new Response('{"ok":false,"why":"no GEMINI_KEY"}',{status:503,headers:JH});
   const b=await req.json();if(b.m&&!GM_OK.has(b.m))return J({error:'model'},400);const L=(Array.isArray(b.texts)?b.texts:[]).slice(0,25).map(x=>String(x).slice(0,400));
   const prompt='אלה משפטים ממשחק לימודי בעברית לילד בכיתה א׳-ב׳ (חשבון, קריאה, סיפורים). נקד כל משפט בניקוד מלא ומדויק לפי המשמעות בהקשר (למשל: 4 עֲשָׂרוֹת ו-7 אֲחָדוֹת, סְפָרוֹת של מספר). אל תשנה אותיות, מילים או סימנים — רק הוסף ניקוד. מספרים בספרות כתוב במילים מנוקדות, כפי שצריך לומר אותם בקול בעברית תקנית (התאמת מין לשם העצם שאחריהם, ו-2 לפני שם עצם = שְׁנֵי/שְׁתֵּי; מספר בודד או בתרגיל — בצורת הספירה: שָׁלוֹשׁ, שְׁתַּיִם). סימני חשבון כתוב במילים (וְעוֹד, פָּחוֹת, כָּפוּל, חֶלְקִי, שָׁוֶה). החזר JSON בלבד: מערך של מחרוזות באותו סדר ובאותו אורך. המשפטים: '+JSON.stringify(L);
+  if(!await geminiSlot(env,b.m||'gemini-3-flash-preview',20))return geminiQuota();
   const g=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+(b.m||'gemini-3-flash-preview')+':generateContent',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GEMINI_KEY},
    body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',temperature:0}})});
   const gj=await g.json();const txt=((((gj.candidates||[])[0]||{}).content||{}).parts||[]).map(x=>x.text||'').join('');let res=null;try{res=JSON.parse(txt);}catch(e){}
@@ -566,6 +579,7 @@ async function ttsRoute(req,env,u,adm){if(u.pathname==='/api/tts/stats')return v
   if(!env.GEMINI_KEY)return new Response('{"ok":false,"why":"no GEMINI_KEY"}',{status:503,headers:JH});
   const b=await req.json();if(b.m&&!GM_OK.has(b.m))return J({error:'model'},400);const q=k=>String(b[k]||'').slice(0,300);
   const prompt='קול הקראה עברי (Google Chirp3) מתעלם כמעט לגמרי מניקוד, ולכן מתקנים הגייה בכתיב חלופי באותיות בלבד (למשל אחדות נקראה אַחְדוּת, והכתיב אחאדות נקרא נכון אֲחָדוֹת). המילה: "'+q('w')+'" במשפט: "'+q('s')+'". ההגייה הרצויה: '+q('want')+'. כתיבים שכבר נוסו: '+JSON.stringify(b.tried||[])+'. כתיבים שנשמעו "חצי נכון": '+JSON.stringify(b.half||[])+'. הערת ההורה שהאזין: "'+q('note')+'". הצע 3 כתיבים חדשים ושונים זה מזה (אותיות עבריות בלבד, מותר מקף), שלא נוסו, לפי ההערה — למשל אמות קריאה (א/ו/י), הכפלת אות, החלפת אות דומה בצליל (ס/ש, כ/ח, ת/ט), או מקף בין הברות כדי להזיז הטעמה. החזר JSON בלבד: מערך של 3 מחרוזות.';
+  if(!await geminiSlot(env,b.m||'gemini-3-flash-preview',20))return geminiQuota();
   const g=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+(b.m||'gemini-3-flash-preview')+':generateContent',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GEMINI_KEY},
    body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',temperature:0.4}})});
   const gj=await g.json();const txt=((((gj.candidates||[])[0]||{}).content||{}).parts||[]).map(x=>x.text||'').join('');let res=null;try{res=JSON.parse(txt);}catch(e){}
@@ -879,8 +893,9 @@ async function blind(req,env,u,p){
   return new Response(a,{headers:{'content-type':blindMime(a),'cache-control':'private, max-age=86400'}});
  }
  if(p==='/result'&&!post){
-  const result=await get('ttsblind:result:'+S.k);if(!result)return missing();
-  return J({id:result.id,samples:result.samples,objected:!!await get('ttsblind:objected:'+S.k)});
+  const result=await get('ttsblind:result:'+S.k);if(!result)return J({pending:true},202);
+  const label={'google-plain':'אותיות ללא ניקוד','google-nikud':'ניקוד',neither:'אף אפשרות לא מתאימה'}[result.id];
+  return J({label,samples:result.samples,unknown:result.ratings.filter(x=>x.status==='unknown').length,objected:!!await get('ttsblind:objected:'+S.k)});
  }
  if(p==='/object'&&post){
   if(!await get('ttsblind:result:'+S.k))return missing();
