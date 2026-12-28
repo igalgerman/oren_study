@@ -1360,7 +1360,7 @@ def held_merge_ok(n, info, gate=None):
         h["sha"] = info["sha"]; h.pop("refused", None); f.write_text(json.dumps(h), encoding="utf-8")
     if _R().parse_verdict(info.get("verdict"))[0] == "fix": f.unlink(missing_ok=True); return False      # #4850: a FIX on the held head (e.g. the approver's fixable REJECT sent back to the worker): the PR gets its fix run, no wait for an OK
     if red_releases(h, info): f.unlink(missing_ok=True); return False      # #3492: a failed check on the held head: waiting for an OK is pointless, the PR gets its fix run (the merge step returns CI RED). #4611: see red_releases
-    if _approver_budget(h["pr"], h["issues"]).get("blocked"): return True
+    if _approver_budget(h.get("pr"), h.get("issues") or [n]).get("blocked"): return True
     if h.get("equivalent_wait") and not _R()._approver_code(h["pr"], h["sha"], h["issues"]):
         if not _R()._approved_for(h["pr"], h["sha"], h["issues"]) and __import__("approver").pending_equivalent(_R(), h["pr"], h["sha"], h["issues"]): return True
         f.unlink(missing_ok=True); return False  # #4611: the older approver answered or timed out
