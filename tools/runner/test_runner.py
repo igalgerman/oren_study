@@ -1554,6 +1554,9 @@ def _cm2(seq, **kw):
     return r.ci_merge(lambda: next(it), lambda: log.append("rerun"), lambda: log.append("merge") or True, lambda s: log.append("sleep"), **kw), log
 assert _cm2([_ck("pending")] * 3, ended=iter([False, True]).__next__) == (("ended",), ["sleep"])
 assert _cm2([_ck("pass")], ended=lambda: True) == (("ended",), [])
+# #6469: already merged at the CI step = merged (deploy + close as usual); closed with no merge stays ended
+assert _cm2([_ck("pass")], ended=lambda: True, state=lambda: "merged") == (("merged",), [])
+assert _cm2([_ck("pass")], ended=lambda: True, state=lambda: "open") == (("ended",), [])
 # process_locked: a remote run whose issue got closed -> DONE, in-progress dropped, worktree + windows cleaned, no block
 import restfake
 _run_answers = restfake.wrap(lambda cmd, *a, **k: (0, '{"comments": []}' if cmd[1:3] == ["issue", "view"] else ""))   # #4301: the RESULT-line issue read is answered
