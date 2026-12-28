@@ -161,5 +161,7 @@ with patch.object(PJ.time, "clock_gettime", return_value=100000):
     item = OT.seed_item(seed[0], "o/r")
     assert sum("ssh -t " in line for line in item["steps_he"]) == 1
     assert all(len(line) <= 200 for line in item["steps_he"])  # console API limit
-    assert OT.run_check("saves-copy", "o/r", OT.Ctx(cfg=server, run=saves_units(finished=clock[0]))) is True
+    # run_check reads the real clock: pin it, so the test passes on any date
+    with patch.object(PJ.time, "time", return_value=clock[0]):
+        assert OT.run_check("saves-copy", "o/r", OT.Ctx(cfg=server, run=saves_units(finished=clock[0]))) is True
     print("ok: saves copy alarm and setup card")

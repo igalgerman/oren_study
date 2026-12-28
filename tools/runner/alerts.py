@@ -395,6 +395,14 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
 
 NOTICE_RULES = ("USAGE-IDLE", "PASS-LOCK", "HEALTH", "MERGE-GAP", "D1-ROWS-READ", "D1-ROWS-WRITTEN", "D1-SIZE", "D1-MOVE", "CF-DAILY-USAGE")   # #1067; #1223: a health red is ONE console notice
 
+def send_inspector_alarm(text):
+    """Send a one-shot script alarm. The caller persists successful delivery."""
+    try:
+        rc, out = R.hc("send", "inspector", stamped(text), timeout=30)
+        return rc == 0 and not out.startswith("dropped by the spam gate")
+    except Exception:
+        return False
+
 def _console_notice(text):
     """POST one notice to the console (owner_push.py); False when the console is not set up or refuses."""
     import owner_push; return owner_push.console_notice(text)
