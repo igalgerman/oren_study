@@ -72,7 +72,10 @@ old = sys.argv
 try:
     buf = io.StringIO()
     sys.argv = ["runner.py", "--lanes-mode", "2"]
+    previous = R._read_json("override.json")
     with contextlib.redirect_stdout(buf):
+        assert R.do_override() == 2 and R._read_json("override.json") == previous
+        sys.argv += ["--quote", "two lanes"]
         rc = R.do_override()
     assert rc == 0 and R.lane_order(__import__("time").time(), None)["n"] == 2
 finally:

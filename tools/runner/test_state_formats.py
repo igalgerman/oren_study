@@ -214,7 +214,6 @@ STATE_FILES = {
     "away_care.json": lambda: m("away_care").load_state(RUNS / "away_care.json"),
     "backoff.json": call("backoff", "load", RUNS / "backoff.json"),
     "beatcheck.json": lambda: m("beatcheck").load_state(RUNS / "beatcheck.json"),
-    "behind_fix.json": _read_json("behind_fix.json"),
     "canary.json": call("canary", "_load"),
     "changed.json": _changed,
     "ci_gate.json": _read_json("ci_gate.json"),

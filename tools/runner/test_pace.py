@@ -154,7 +154,9 @@ assert r.governor_pass(0, now=now_t, ready=20).get("pace_brake")
 
 # --- the governor never freezes the runner by itself: no stop from the pace, no frozen flag, no freeze.json
 for lv, d in (("ahead", 3), ("far", 30)):
-    put({**base, "level": lv, "diff": d}); g = r.governor_pass(0, now=now_t, ready=20); assert not g["stop"] and g["lanes"] >= 0, g
+    put({**base, "level": lv, "diff": d, "brake_until": now_t + 1800})
+    g = r.governor_pass(0, now=now_t, ready=20)
+    assert not g["stop"] and g["lanes"] == (0 if lv == "far" else 2), g
     assert not P.apply(G, {"level": lv, "diff": d, "target": 1, "far": 7, "at": NOW}, NOW)["stop"]
 assert not (Path(RUNS) / "frozen").exists() and not (Path(RUNS) / "freeze.json").exists() and not (Path(rd) / "frozen").exists()
 src = Path(P.__file__).read_text(encoding="utf-8")

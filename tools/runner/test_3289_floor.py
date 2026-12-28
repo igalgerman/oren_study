@@ -1,5 +1,5 @@
 """#3289: the governor never allows 0 lanes except a pace brake (at most 1 h) or the safety stop; a used-up day budget gives 1; a core ready count of 0
-while the queue has work still gives 1; a stale 0 is recomputed at once; a boost may lift the floor; every 0 says why and until when.
+while the queue has work still gives 1; an idle 0 is recomputed at once; an owner order stays within the budget; every 0 says why and until when.
 Run: python3 tools/runner/test_3289_floor.py (CI only)"""
 import os, tempfile; RUNS = tempfile.mkdtemp(prefix="runs-3289-"); os.environ["RUNNER_RUNS"] = RUNS; os.environ["OREN_TEST"] = "1"
 import fakegh; fakegh.install()
@@ -66,10 +66,20 @@ assert not W.gov_stale({**fresh, "lanes": 1}, now, startable=2)
 assert not W.gov_stale({**fresh, "stop": True}, now, startable=2)
 assert not W.gov_stale({**fresh, "pace_brake": True, "pace": {"brake_until": bu}}, now, startable=2)
 
-# 5. a boost of 1 gives 1 when n_hi is 0 (the floor is applied after the clamp)
-st = G.add_rule({"rules": [], "params": {}} if False else G.load(r.RUNS), "boost", 1, 3, "t", G.GOVERNOR, now)[0]
-out = G.apply({"lanes": 0, "stop": False, "n_hi": 0, "why": "w"}, st, now + 1, 1, 24)
+# 5. A new owner boost keeps the budget floor when ready work returns.
+st, rule, _ = G.add_rule(G.load(r.RUNS), "boost", 2, 3, "test", G.OWNER, now, quote="two lanes")
+assert rule
+order, = G.owner_orders(st, now + 1)
+out = r.decide_lanes({"lanes": 1, "stop": False}, {"lanes": 0, "lane_changed_at": now}, order, now + 1)
 assert out["lanes"] == 1, out
+# An empty queue can leave 0 lanes on a used-up day. A new task gets the budget floor.
+idle = used_up_pass(ready=0)
+assert idle["lanes"] == 0, idle
+(r.RUNS / "governor.json").write_text(json.dumps({**idle, "at": now}))
+assert W.gov_stale({**idle, "at": now}, now + 300, startable=1)
+assert r.governor_pass(2, now=now + 300, ready=1)["lanes"] == 1
+assert not W.gov_stale({**idle, "at": now, "owner_lanes": 0}, now + 300, startable=1)
+
 # 6. #3560: the same used-up-day pass at every hour (also :00 and :45) of every weekday: always 1 lane, never 0, never 2 (a 24 x 7 x 3 walk of the clock)
 bad = []
 for day in range(7):

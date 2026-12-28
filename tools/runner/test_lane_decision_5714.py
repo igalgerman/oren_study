@@ -69,6 +69,11 @@ alarms = watchdog.idle_alarms(issues, prs, NOW, None, 4, held={"pr_wait": [11]})
 assert alarms == [("blocked", "4 blocked tasks (1 blocked by task, 1 no named reason, 1 same file, 1 waiting PR)"
                   " | #7 behind #9, #8 no named reason, #10 behind #9: same file tools/runner/runner.py, #11 waiting for PR #12")], alarms
 
+more = [{"number": n, "labels": ["blocked"]} for n in range(20, 25)]
+line = watchdog.blocked_task_line(issues + more, prs, held={"pr_wait": [11]})
+assert line.startswith("9 blocked tasks") and "6 no named reason" in line
+assert line.endswith("#20 no named reason, and 4 more") and "#21" not in line
+
 assert watchdog.free_lane_since(runs, True, NOW) == NOW
 assert watchdog.free_lane_since(runs, True, NOW + 1200) == NOW
 assert watchdog.free_lane_since(runs, False, NOW + 1300) is None

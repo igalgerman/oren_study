@@ -4720,7 +4720,11 @@ def do_override():
     dur = parse_for(a[a.index("--for") + 1]) if "--for" in a and a.index("--for") + 1 < len(a) else 3 * 3600
     um = [int(x) for x in a[a.index("--until-merged") + 1].replace("#", "").split(",") if x.strip().isdigit()] if "--until-merged" in a and a.index("--until-merged") + 1 < len(a) else None
     ov = override_make(mode, time.time(), dur, "--until-reset" in a, um) if dur else None
-    if not ov: print("usage: runner.py --lanes-mode fast|normal|save|<N> [--for 3h|--until-reset|--until-merged 2328,2329]"); return 2
+    if not ov: print("usage: runner.py --lanes-mode fast|normal|save|<N> [--for 3h|--until-reset|--until-merged 2328,2329] --quote <owner words>"); return 2
+    quote_at = a.index("--quote") + 1 if "--quote" in a else len(a)
+    if quote_at == len(a) or not a[quote_at].strip() or a[quote_at].startswith("--"):
+        print('refused: a lane order requires --quote "<exact owner words>"')
+        return 2
     RUNS.mkdir(exist_ok=True)
     (RUNS / "override.json").write_text(json.dumps(ov), encoding="utf-8")
     print("override written:", override_text({**ov, "until": ov["until"]})); return 0

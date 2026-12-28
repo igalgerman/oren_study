@@ -462,7 +462,7 @@ def gov_stale(gv, now, startable=0, read_at=None):
     """Pure (#1491): governor.json missing or older than 15 min (the age governor_now() trusts); #1516 review: or a pace brake whose end has passed.
     #5498: or a 0 (lanes or stop) with a usage reading (`read_at`) newer than the decision, at most every ZERO_RECHECK_S."""
     try:
-        if startable and gv.get("lane_changed_at") is None and not gv.get("stop") and not gv.get("pace_brake") and not gv.get("budget_zero") and (gv.get("lanes") or 0) <= 0: return True      # #3289: a 0 with no stop and no brake while work is startable is recomputed at once; #3501: a budget 0 is a known 0
+        if startable and gv.get("owner_lanes") != 0 and not gv.get("lane_hold_until") and not gv.get("stop") and not gv.get("pace_brake") and not gv.get("budget_zero") and (gv.get("lanes") or 0) <= 0: return True      # #3289: a 0 with no stop and no brake while work is startable is recomputed at once; #3501: a budget 0 is a known 0
         if read_at and (gv.get("stop") or (gv.get("lanes") or 0) <= 0) and read_at > float(gv["at"]) and now - float(gv["at"]) >= ZERO_RECHECK_S: return True
         if PD.last_end(PD.load()) > float(gv["at"]): return True      # #3564: a pc_down since the reading: recompute at once
         return PD.up_age(float(gv["at"]), now, PD.load()) >= 15 * 60 or R.pace_brake_over(gv, now) or R.budget_zero.over(gv, now)
@@ -1501,7 +1501,10 @@ def blocked_task_line(issues, prs=(), held=None, parked=()):
     if not details:
         return None
     totals = ", ".join(f"{count} {kind}" for kind, count in sorted(counts.items()))
-    return f"{len(details)} blocked tasks ({totals}) | " + ", ".join(details)
+    shown = ", ".join(details[:5])
+    if len(details) > 5:
+        shown += f", and {len(details) - 5} more"
+    return f"{len(details)} blocked tasks ({totals}) | {shown}"
 
 
 def idle_alarms(issues, prs, now, free_since, max_parallel, finish=(0, 0), off=(), owner_wait=(), parked=(), held=None):

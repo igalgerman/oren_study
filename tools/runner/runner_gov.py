@@ -433,9 +433,11 @@ def decide_lanes(budget, previous, order, now):
     reason = f"{limit} allows {owner_count}, budget pace allows {budget_count}"
     changed_at = previous.get("lane_changed_at")
     prior = previous.get("lanes")
+    idle_zero = (prior == 0 and wanted > 0 and previous.get("owner_lanes") != 0
+                 and not any(previous.get(k) for k in ("stop", "pace_brake", "budget_zero", "lane_hold_until")))
     hold_until = None
     if (changed_at is not None and prior != wanted and now - changed_at < LANE_CHANGE_S
-            and not new_order and not budget.get("stop")):
+            and not new_order and not idle_zero and not budget.get("stop")):
         wanted = prior
         hold_until = changed_at + LANE_CHANGE_S
         reason = "30-minute hold, " + reason

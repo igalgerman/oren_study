@@ -23,6 +23,8 @@ The hourly lanes line (watchdog log, `governor hourly:`) is built from this log:
 
 **Lane orders (#5714).** The runner uses the lower of the latest active owner order and the budget pace count. With no active order it uses the configured ceiling as the owner limit. A new owner order applies on the next governor evaluation. Other count changes wait at least 30 minutes from the last change. Hard budget stops take effect immediately. The watchdog and runner share the saved decision and its change time across restarts.
 
+The budget capacity is independent of the ready queue size. The queue controls how many of those slots can be filled. When work returns after an idle zero, the budget floor is available without waiting for the cooldown.
+
 A timed `cap` or `boost` specifies the owner's count for its duration. A `pause` specifies zero. CI backlog and the gap check report why work waits. The governor agent calibrates budget parameters.
 
 ```
