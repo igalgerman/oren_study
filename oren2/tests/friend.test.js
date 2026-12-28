@@ -853,8 +853,9 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     return failures;
   });
   ok('#6250 both activity help lines are in the friend\'s voice list', !activityHelp.length, activityHelp.join(' | '));
-  // --- #6406 at 390×844, the chess light/dark hint leaves both controls clear ---
-  if (L.variant === 'phone') {
+  // --- #6406 at both phone heights, the chess light/dark hint leaves both controls clear ---
+  if (L.variant === 'phone') for (const height of [844, 780]) {
+    await p.setViewportSize({ width: 390, height });
     await p.evaluate(() => {
       window.OREN.save.set.skip = 'all';
       document.querySelector('#ov').hidden = true;
@@ -867,22 +868,24 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     await p.locator('#sTal .helpbtn').tap();
     const layout = await p.evaluate(() => {
       window.__fast = true;
-      const bubble = document.querySelector('.frc .frb:not([hidden])');
+      const bubble = document.querySelector('.frb:not([hidden])');
       if (bubble) bubble.getAnimations().forEach(animation => animation.finish());
       const rect = element => element && element.getBoundingClientRect().toJSON();
       return {
         bubble: rect(bubble),
         help: rect(document.querySelector('#sTal .helpbtn')),
         skip: rect(document.querySelector('#sTal .skipbtn')),
+        board: rect(document.querySelector('#sTal .cz .czb')),
         answers: rect(document.querySelector('#sTal .cz .chs'))
       };
     });
     const visible = box => box && box.width > 0 && box.height > 0;
     const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-    const controls = [layout.help, layout.skip, layout.answers];
-    ok('#6406 the chess light/dark hint clears help, skip and answers on a phone',
+    const controls = [layout.board, layout.help, layout.skip, layout.answers];
+    ok('#6406 the chess light/dark hint clears the board, answers, help and skip at 390×' + height,
       visible(layout.bubble) && controls.every(box => visible(box) && !overlaps(layout.bubble, box)), JSON.stringify(layout));
   }
+  if (L.variant === 'phone') await p.setViewportSize(L.VIEWPORT.viewport);
   // --- #6206 the 'did you like it?' strip on home never sits on a button: the usual home, a home taller than the window (a long friend line), home with the doors (no daily path); scrolled up and down ---
   { const c6 = await b.newContext(L.VIEWPORT); await L.fixedClock(c6);
     await c6.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; window.__moments = false; });
