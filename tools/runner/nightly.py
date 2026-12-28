@@ -730,15 +730,16 @@ def _post_5282(text):
 
 def weak_log_report(st, events, now, mode, post):
     """#5904: once, 3 days after the first night in log mode, `post` every PR the tests-weakened rule would have refused, to be judged. st keeps the start and the done mark."""
-    if mode != "log" or st.get("precheck_weak_posted"): return
-    since = st.setdefault("precheck_weak_since", now)
+    # The revised checker gets a fresh window, independent of the first rollout.
+    if mode != "log" or st.get("precheck_weak_v2_posted"): return
+    since = st.setdefault("precheck_weak_v2_since", now)
     if now - since < PRECHECK_LOG_S: return
     found = {e.get("pr"): e.get("found", "") for e in events if e.get("event") == "precheck_weak" and e.get("ts", 0) >= since}
     try: post("\n".join([f"Tests-weakened check, log mode, {int((now - since) // 86400)} days: would have refused {len(found)} PRs. Nothing was refused.",
                          *[f"- #{p}: {w[:200]}" for p, w in list(found.items())[:50]],
                          'Orchestrator: judge each line; if false alarms are under 1 in 10, set `precheck_tests = "on"` in tools/runner/config.toml, else file the fix.']))
     except Exception: return       # not posted: tried again the next night
-    st["precheck_weak_posted"] = True
+    st["precheck_weak_v2_posted"] = True
 
 def _post_5904(text):
     rc, out = R.gh("issue", "comment", "5904", "--body", text)
