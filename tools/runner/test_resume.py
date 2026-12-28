@@ -195,7 +195,7 @@ _names = ("gh", "run", "set_labels", "stat", "set_where", "issue_over", "tell_or
           "ci_integrate", "remote_review", "remote_tester", "remote_fix", "remote_worker", "remote_task", "find_pr_merged", "deploy_main", "sync_main", "remove_worktree", "close_windows", "live_proof")
 _saved = {k: getattr(r, k) for k in _names}
 def e2e(n, step, verdicts, integ, where="remote", stored="", real_review=False, tests=None, sha="", prview=None, rest=None, on_fix=None):
-    calls = {"agent": [], "cloud": [], "review": 0, "fix": 0, "worker": 0, "labels": [], "comments": [], "test": [], "fixtext": [], "ci": 0, "stat": []}
+    calls = {"agent": [], "cloud": [], "review": 0, "fix": 0, "worker": 0, "labels": [], "comments": [], "test": [], "fixtext": [], "ci": 0, "stat": [], "statx": []}
     ts = list(tests or [])
     __import__("shutil").rmtree(r.RUNS / "fixlock", ignore_errors=True)      # #5913: every run is its own world, all on PR 99
     r.remote_tester = lambda n, pr, level, *a, **k: calls["test"].append(level) or ("shots", ts.pop(0) if ts else "TEST: PASS")   # #618
@@ -208,7 +208,7 @@ def e2e(n, step, verdicts, integ, where="remote", stored="", real_review=False, 
         return 0, "sha1"
     r.gh = _gh
     r.run = __import__("restfake").wrap(lambda cmd, *a, **k: (0, '{"comments": []}' if cmd[1:3] == ["issue", "view"] else ""))  # #4301: the RESULT-line issue read is answered
-    r.stat = lambda n_, lane, ev, **k: calls["stat"].append(ev); r.set_where = lambda *a: None
+    r.stat = lambda n_, lane, ev, **k: (calls["stat"].append(ev), calls["statx"].append({"issue": n_, "event": ev, **k})); r.set_where = lambda *a: None
     r.issue_over = lambda n, since: False; r.tell_orchestrator = lambda t: None
     r.set_labels = lambda n, add=(), remove=(): calls["labels"].append((tuple(add), tuple(remove)))
     r.find_pr = lambda n: 99; r.branch_of = lambda n: f"lane/{n}"
@@ -489,6 +489,9 @@ _OLD = r.precheck.verdict_text(["an old point that is gone"])
 res, c = _bounced(6218, "Fixes o/r#6218", ["TEST: T0\nVERDICT: PASS"], stored=_OLD, test=False, on_fix=_repair)
 assert res.startswith("DONE") and (c["fix"], c["review"]) == (1, 1) and c["stat"].count("precheck_fix") == 1, (res, c)
 assert "no test in the PR" in c["fixtext"][0] and "old point" not in c["fixtext"][0], c["fixtext"]
+# #2026: the runner marks the bounce and the head, so F6 counts only what a reviewer sent back
+assert [(e.get("bounce"), e.get("head")) for e in c["statx"] if e["event"] == "review_fix"] == [(True, "h" * 40)], c["statx"]
+assert r.causes.review_counts(c["statx"])[1] == [], c["statx"]
 # ... and it is no review round: every real FIX round is still there after it
 _fixes = [f"VERDICT: FIX add the test {k}" for k in range(r.FIX_ROUNDS)]
 res, c = _bounced(6219, "Fixes o/r#6219", [*_fixes, "TEST: T0\nVERDICT: PASS"], test=False, on_fix=_repair)
@@ -497,6 +500,8 @@ assert res.startswith("DONE") and c["fix"] == r.FIX_ROUNDS + 1 and c["review"] =
 for _n, _st in ((6220, "VERDICT: FIX add test"), (6221, r.resume_of({"verdict": "VERDICT: PASS", "test": "TEST: FAIL help is silent"})[1])):      # the text a resume really stores
     res, c = _bounced(_n, f"Fixes o/r#{_n}", ["TEST: T0\nVERDICT: PASS"], stored=_st, on_fix=lambda rest: rest.update(body=rest["body"] + "."))
     assert res.startswith("DONE") and (c["fix"], c["review"]) == (1, 1) and ("add test" if _n == 6220 else "help is silent") in c["fixtext"][0] and "precheck_fix" not in c["stat"], (_n, res, c)
+    _f = [e for e in c["statx"] if e["event"] == "review_fix"]      # #2026: a real review FIX counts, a tester FAIL does not
+    assert len(_f) == 1 and not _f[0].get("bounce") and len(r.causes.review_counts(c["statx"])[1]) == (1 if _n == 6220 else 0), (_n, _f)
 print("ok #6217 a resume on a pre-check bounce runs the pre-check again")
 
 # ---- #1209: after a PC reboot an in-progress issue with an open lane PR and no live run is picked up again at the right step ----

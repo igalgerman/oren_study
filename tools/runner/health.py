@@ -16,7 +16,7 @@ sys.path.insert(0, str(HERE))
 import no_lane as NL
 import runner_stack       # #5191: stack_holders only (runner itself is not imported)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
-import stats, localcfg, pc_down as PD   # localcfg: #1837
+import stats, causes, localcfg, pc_down as PD   # localcfg: #1837
 
 STEP_S = 300                    # one tick per 5 min
 RAW_KEEP_S, ROLL_KEEP_S = 7 * 86400, 120 * 86400
@@ -229,7 +229,8 @@ def f5(c): return _blocked_age(c)
 @metric("F6", "FLOW", "review fix rate, 24 h", th=(0.25, 0.40), incl=True, unit="")
 def f6(c):
     ev = [e for e in c.get("events") or [] if c["now"] - DAY < e.get("ts", 0) <= c["now"]]
-    p, f = sum(e.get("event") == "review_pass" for e in ev), sum(e.get("event") == "review_fix" for e in ev)
+    p, fixes = causes.review_counts(ev)      # #2026: reviewer verdicts only (no pre-check bounce, no tester FAIL)
+    f = len(fixes)
     return f / (p + f) if p + f >= MIN_N else None
 
 @metric("F7", "FLOW", "CI duration of the tests workflow on PRs, median 24 h (min)", th=(10, 18))
