@@ -7,7 +7,7 @@ from pathlib import Path
 
 if os.name == "nt": print("skipped: agy runs on the Linux server"); sys.exit(0)
 TMP = Path(tempfile.mkdtemp(prefix="agy-task-")); SETTINGS = TMP / "agy.json"
-os.environ.update(OREN_TEST="1", OREN_HOME=str(TMP / "private"), PRIVATE_NAMES_FILE=str(TMP / "names.txt"), RUNNER_RUNS=str(TMP / "runner-runs"), AGY_SETTINGS=str(SETTINGS))
+os.environ["OREN_TEST"] = "1"; os.environ.update(OREN_HOME=str(TMP / "private"), PRIVATE_NAMES_FILE=str(TMP / "names.txt"), RUNNER_RUNS=str(TMP / "runner-runs"), AGY_SETTINGS=str(SETTINGS))
 (TMP / "names.txt").write_text("Zzdummykid\n", encoding="utf-8"); (TMP / "private").mkdir()
 os.environ.pop("KID_NAME", None)
 HERE = Path(__file__).resolve().parent

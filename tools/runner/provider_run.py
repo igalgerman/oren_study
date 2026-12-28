@@ -336,7 +336,7 @@ def hook(R, issue, model, effort, stepped, log, refused=""):
                      skip=others(R.CFG) if excluded else ())
         if "claude" in got: return {"model": got["claude"]["model"], "effort": got["claude"]["effort"]} if got["claude"] else {}
         if "done" in got: R.stat(n, R.lane_of(labels), "routed", tier=P.need_of(labels, R.CFG)[0])      # #6188: this task had no start line of the runner; its cost is measured per tier
-        name = (P.record(n, R.RUNS).get("implementer") or {}).get("provider") if "done" in got else ""
+        name = (P.record(n, R.RUNS).get("implementer") or {}).get("provider") or "codex" if "done" in got else ""
         if name: pr_open(R, n, name)
         elif extra: give_back(R, n)
         elif not refused: R.set_labels(n, remove=["in-progress"])      # refused and nobody took it: the runner goes on with this task, so the label stays
