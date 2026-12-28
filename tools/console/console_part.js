@@ -127,9 +127,25 @@ function conGates(g){if(g==null)return [];if(!Array.isArray(g)||g.length>20)retu
 /* Messages to deliver, and delivered tasks still waiting for an issue number (for a week). */
 async function conQueuedMsgs(env){return ((await env.DB.prepare("SELECT id,kind,text_he,status,created_at,sent_at,issue,project,repo FROM console_msgs WHERE status='queued' OR (status='sent' AND kind='task' AND issue IS NULL AND sent_at>?) ORDER BY status='queued' DESC,id LIMIT 50").bind(Date.now()-7*864e5).all()).results)||[];}
 
-/* #6393 the card read (conQuestions) is kept in this isolate for 300 s (QUESTIONS_CACHE_S, 0 = off), so old chat cards stop using up the D1 read limit. Every write of a row the card shows calls conBump: the next
-   card call, in ANY isolate, sees another number in con_gen (a one-row read) and reads again. A new writer of those rows must be added to CON_CARD_WRITES / CON_CARD_TOOLS (or call conBump itself). */
-const CON_Q_CACHE_S=300,conQMem=new WeakMap();
+/* #6393 the card read (conQuestions) is kept for 300 s (QUESTIONS_CACHE_S, 0 = off), so old chat cards stop using up the D1 read limit. #6401 one answer for ALL server instances (conShared: this isolate's memory, then the
+   Cache API), also for the merge card and reason lookups of the page's lists. Every write of a row the card shows calls conBump: the next call, in ANY instance, sees another number in con_gen (a one-row read) and reads again.
+   A new writer of those rows must be added to CON_CARD_WRITES / CON_CARD_TOOLS (or call conBump itself). */
+const CON_Q_CACHE_S=300,conShMem=new WeakMap();
+async function conShared(env,origin,name,compute){
+ const ttl=env.QUESTIONS_CACHE_S==null?CON_Q_CACHE_S:Math.max(0,Number(env.QUESTIONS_CACHE_S)||0),now=Date.now();if(!ttl)return compute(now);
+ const gen=((await env.DB.prepare('SELECT n FROM con_gen WHERE id=1').first())||{}).n||0;/* read BEFORE the rows: a write during the read reloads next time */
+ let mem=conShMem.get(env.DB);if(!mem)conShMem.set(env.DB,mem=new Map());
+ const fresh=e=>!!e&&e.gen===gen&&now-e.at<ttl*1e3,keep=e=>{if(mem.size>40)mem.clear();mem.set(name,e);return e.v;};
+ let e=mem.get(name);if(fresh(e))return e.v;
+ const cApi=typeof caches!=='undefined'&&caches.default?caches.default:null,ck=origin+'/__console-cache/'+name+'?gen='+gen;
+ if(cApi)try{const c=await cApi.match(new Request(ck));if(c){e=await c.json();if(fresh(e))return keep(e);}}catch(x){}/* a failing cache never breaks the read */
+ e={gen,at:now,v:await compute(now)};
+ if(cApi)try{await cApi.put(new Request(ck),new Response(JSON.stringify(e),{headers:{'content-type':'application/json','cache-control':'public, s-maxage='+ttl}}));}catch(x){}
+ return keep(e);}
+/* #6401 the merge cards (merge = true) and reasons of the shown cards, shared and cached by exactly which cards are shown */
+async function conLooks(env,origin,cards,merge){
+ if(!cards.length)return {mc:{},wm:{}};
+ return conShared(env,origin,(merge?'cards-':'why-')+await sha(JSON.stringify(cards.map(r=>r.repo+'|'+r.key).sort())),async()=>({mc:merge?await conMergeCards(env,cards):{},wm:await conWhyMap(env,cards)}));}
 const CON_CARD_WRITES=/^\/api\/console\/(question|question-close|question-reopen|todo|todo-done|todo-tap|later|pending|answer|merge-receipt|import)$/,CON_CARD_TOOLS=/^(answer_question|tap_todo|decide_answer)$/;
 async function conBump(env){try{await env.DB.prepare('INSERT INTO con_gen(id,n) VALUES(1,1) ON CONFLICT(id) DO UPDATE SET n=n+1').run();}catch(e){}/* the write itself stands; the cache time still ends */}
 async function consoleApi(req,env,u){
@@ -194,7 +210,7 @@ async function conRoute(req,env,u){
   /* #4886 with since the planner picked the asked_at index (no sort) and walked EVERY question on each mirror poll: the answered_at index reads only the newer answers */
   const stm=env.DB.prepare('SELECT repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via FROM questions'+(st==='answered'&&sc!=null?' INDEXED BY idx_questions_answered':'')+W+' ORDER BY asked_at DESC LIMIT 200');
   const rows=((await (st==='answered'&&sc!=null?stm.bind(Number(sc)):stm).all()).results)||[];
-  const mc=lite?{}:await conMergeCards(env,rows),wm=lite?{}:await conWhyMap(env,rows),lm=await conLaterMap(env),wt=lite?{}:await conWaitMap(env);/* #5017 a card that waits on other work is marked for the page (the mirror's lite read is unchanged) */
+  const {mc,wm}=lite?{mc:{},wm:{}}:await conLooks(env,u.origin,rows,true),lm=await conLaterMap(env),wt=lite?{}:await conWaitMap(env);/* #5017 a card that waits on other work is marked for the page (the mirror's lite read is unchanged) */
   return J({questions:rows.map(r=>({...r,...(wt[r.repo+'|'+r.key]?{waiting:wt[r.repo+'|'+r.key]}:{}),...(lm[r.repo+'|'+r.key]?{later_until:lm[r.repo+'|'+r.key]}:{}),gates:JSON.parse(r.gates||'[]'),options:JSON.parse(r.options||'[]'),...(mc[r.repo+'|'+r.key]?{merge:mc[r.repo+'|'+r.key]}:{}),...(wm[r.repo+'|'+r.key]?{why:wm[r.repo+'|'+r.key]}:{})}))});}
  /* #1619 a question closed on the owner's side (answered another way, merged or closed PR, stale): the push key takes it off the waiting list.
     It is NOT an owner answer: answer stays empty, via='closed-local'; the pull and the page's answered list skip it. Only an open row changes. */
@@ -251,7 +267,7 @@ async function conRoute(req,env,u){
   /* #2628: open = open rows; all = open OR done in the last 24 h (bounded, what the card shows); full = every row, only for the seed's duplicate check (once an hour) */
   const cols='key,project,repo,issue,kind,title_he,steps_he,"check",status,created_at,done_at,done_by,tap_at,missing';
   const q=env.DB.prepare(st==='all'?conTodoSince(cols,400):'SELECT '+cols+' FROM todos'+(st==='open'?" WHERE status='open'":'')+' ORDER BY created_at DESC LIMIT 400');
-  const trows=((await (st==='all'?q.bind(Date.now()-864e5):q).all()).results)||[];const wm=await conWhyMap(env,trows),lm=await conLaterMap(env),wt=await conWaitMap(env);
+  const trows=((await (st==='all'?q.bind(Date.now()-864e5):q).all()).results)||[];const {wm}=await conLooks(env,u.origin,trows,false),lm=await conLaterMap(env),wt=await conWaitMap(env);
   return J({todos:conTodoRows(trows).map(t=>({...t,...(wt[t.repo+'|'+t.key]?{waiting:wt[t.repo+'|'+t.key]}:{}),...(wm[t.repo+'|'+t.key]?{why:wm[t.repo+'|'+t.key]}:{}),...(lm[t.repo+'|'+t.key]?{later_until:lm[t.repo+'|'+t.key]}:{})}))});}
 /* #3730 the one-time copy from the old console site (tools/runner/console_copy.py): push key, rows in the shape of the read lists (questions with their answers, notices, to-dos).
    INSERT OR IGNORE: a second run inserts nothing twice, and a row already on this site (an answer given here) is never changed. Every row is checked first: one bad row = 400, nothing written.
@@ -663,11 +679,9 @@ function conTodoRows(rows){return rows.map(r=>({...r,steps_he:JSON.parse(r.steps
 const conTodoQ=t=>({repo:t.repo,key:t.key,project:t.project,issue:t.issue,gates:[],text_he:t.title_he,options:[],recommended:null,asked_at:t.created_at,answer:t.title_he,answered_at:t.status==='open'?null:(t.done_at||0),via:t.done_by,todo:true,steps:t.steps_he,check:t.check,missing:t.missing,tap_at:t.tap_at,kind:t.kind,why:t.why});
 function conRows(rows){return rows.map(r=>({...r,gates:JSON.parse(r.gates||'[]'),options:JSON.parse(r.options||'[]')}));}
 async function conaInit(env){if(!conaReady){if(env.DB.exec)await env.DB.exec(CONA_SQL+CON_SQL);conaReady=true;}}
-async function conQuestions(env){await conaInit(env);
- const ttl=env.QUESTIONS_CACHE_S==null?CON_Q_CACHE_S:Math.max(0,Number(env.QUESTIONS_CACHE_S)||0),now=Date.now();let c=null,gen=0;
- if(ttl){gen=((await env.DB.prepare('SELECT n FROM con_gen WHERE id=1').first())||{}).n||0;/* read BEFORE the rows: a write during the read reloads next time */c=conQMem.get(env.DB);}
- if(!c||c.gen!==gen||now-c.at>=ttl*1e3){c={gen,at:now,...await conQuestionRows(env,now)};if(ttl)conQMem.set(env.DB,c);}
- const v=conSortCollapse(c.raw,now);v.raw=c.raw;v.pending=c.pending;return v;}
+async function conQuestions(env,origin){await conaInit(env);
+ const c=await conShared(env,origin,'questions',now=>conQuestionRows(env,now));
+ const v=conSortCollapse(c.raw,Date.now());v.raw=c.raw;v.pending=c.pending;return v;}
 async function conQuestionRows(env,now){
  const since=now-864e5;/* #2628: only rows still needed (open, or answered in the last 24 h); the filter below stays as the safety net */
  const rows=((await env.DB.prepare(['FROM questions WHERE answered_at IS NULL ORDER BY asked_at DESC LIMIT 400','FROM questions INDEXED BY idx_questions_answered WHERE answered_at>?'].map(w=>'SELECT * FROM (SELECT repo,key,project,issue,gates,text_he,options,recommended,asked_at,answer,answered_at,via '+w+')').join(' UNION ALL ')+' ORDER BY asked_at DESC LIMIT 400').bind(since).all()).results)||[];
@@ -1197,19 +1211,19 @@ const CON_TOOLS=[
  {name:'submit_message',description:'App only: the owner taps "פתח" on the card.',inputSchema:{type:'object',properties:{id:{type:'integer'},code:{type:'string'},project:{type:'string'}},required:['id','code']},_meta:{ui:{resourceUri:CON_MSG_URI,visibility:['app']}}},
  {name:'drop_message',description:'App only: the owner taps "תקן" on the card.',inputSchema:{type:'object',properties:{id:{type:'integer'},code:{type:'string'}},required:['id','code']},_meta:{ui:{resourceUri:CON_MSG_URI,visibility:['app']}}}];
 const conMcpT=(text,sc,meta,err)=>({content:[{type:'text',text}],...(sc?{structuredContent:sc}:{}),...(meta?{_meta:meta}:{}),isError:!!err});
-async function conTool(name,a,env){
+async function conTool(name,a,env,origin){
  if(!env.DB)return conMcpT('no database',null,null,1);
- if(!CON_CARD_TOOLS.test(name))return conToolRun(name,a,env);
- try{return await conToolRun(name,a,env);}finally{await conBump(env);}}
-async function conToolRun(name,a,env){
- if(name==='show_questions'){const v=await conQuestions(env);return conMcpT(v.title,{count:v.count,questions:v.raw,pending:v.pending});}
+ if(!CON_CARD_TOOLS.test(name))return conToolRun(name,a,env,origin);
+ try{return await conToolRun(name,a,env,origin);}finally{await conBump(env);}}
+async function conToolRun(name,a,env,origin){
+ if(name==='show_questions'){const v=await conQuestions(env,origin);return conMcpT(v.title,{count:v.count,questions:v.raw,pending:v.pending});}
  if(name==='answer_card'){
   if(!a||typeof a.ref!=='string'||typeof a.quote!=='string'||!a.ref||!a.quote.trim()||a.quote.length>500||a.ref.length>80)return conMcpT('בקשה לא תקינה',{error:'bad request'},null,1);
   const arg=JSON.stringify({ref:a.ref,quote:a.quote,channel:'app'});
   const dup=await env.DB.prepare("SELECT id FROM console_cmds WHERE cmd='approve' AND IFNULL(arg,'')=? AND status='queued'").bind(arg).first();
   if(!dup)await env.DB.prepare("INSERT INTO console_cmds(cmd,arg,confirm,created_at) VALUES('approve',?,0,?)").bind(arg,Date.now()).run();
   return conMcpT('התשובה נשלחה; היא תיכנס לתוקף תוך דקה',{queued:true});}
- if(name==='refresh_questions'){const v=await conQuestions(env);return conMcpT(v.title,{count:v.count,questions:v.raw,pending:v.pending},{code:await conNewOtc(env)});}
+ if(name==='refresh_questions'){const v=await conQuestions(env,origin);return conMcpT(v.title,{count:v.count,questions:v.raw,pending:v.pending},{code:await conNewOtc(env)});}
  if(name==='show_status'||name==='refresh_status'){const pj=a&&typeof a.project==='string'&&a.project.length<=60?a.project:null;const v=await conStatus(env,pj);return conMcpT(v.text,v.sc);}
  if(name==='show_topics'||name==='refresh_topics'){const v=await conTopics(env);return conMcpT(v.text,v.sc);}
  if(name==='decide_answer'){
@@ -1346,7 +1360,7 @@ async function conMcp(req,env,u){
   const code=await conNewOtc(env);
   return conRpcR(id,{contents:[{uri,mimeType:'text/html;profile=mcp-app',text:uri===CON_URI?conCardHtml(code,conOrigin(u)):uri===CON_TOPICS_URI?conTopicsHtml():uri===CON_STATUS_URI?conStatusHtml():conMsgHtml(code),_meta:{ui:{prefersBorder:false}}}]});}
  if(m==='tools/call'){const n=b.params&&b.params.name;if(!CON_TOOLS.some(t=>t.name===n))return conRpcE(id,-32602,'unknown tool');
-  return conRpcR(id,await conTool(n,b.params.arguments||{},env));}
+  return conRpcR(id,await conTool(n,b.params.arguments||{},env,u.origin));}
  return conRpcE(id,-32601,'method not found');}
 async function consoleMcp(req,env,u){const p=u.pathname;if(p==='/mcp')return conMcp(req,env,u);return conOauth(req,env,u);}
 /* #873 the console page (tools/console/console_page.html): ONE html file; it holds no data, the read key (kept in the browser) opens /api/console/questions.
