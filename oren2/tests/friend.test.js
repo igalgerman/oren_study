@@ -854,7 +854,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   });
   ok('#6250 both activity help lines are in the friend\'s voice list', !activityHelp.length, activityHelp.join(' | '));
   // --- #6406 on tall and short phones, every help tap on the chess light/dark task keeps the controls on screen and clear ---
-  if (L.variant === 'phone') for (const [width, height] of [[390, 844], [390, 780], [375, 667], [360, 640]]) {
+  if (L.variant === 'phone') for (const [width, height] of [[390, 844], [390, 780], [390, 750], [375, 667], [360, 640]]) {
     await p.setViewportSize({ width, height });
     await p.evaluate(() => {
       window.__fast = true; window.OREN.save.set.skip = 'all';
