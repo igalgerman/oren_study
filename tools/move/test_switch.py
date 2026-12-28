@@ -502,6 +502,7 @@ STAYS = {      # one file per line, sorted: the merge step keeps both sides' add
     "agy.json": MACHINE,
     "agy_login.json": MACHINE,
     "agy_proof.json": MACHINE,
+    "agy_usage.json": MACHINE,
     "alive.json": MACHINE,
     "answerer_profile.json": OWNER_KEYS,
     "area_done.json": CACHE,
