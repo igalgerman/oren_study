@@ -38,7 +38,7 @@ class Box:
         if argv[0] == "ip":
             if not self.tailnet: return 1, ""             # no tailscale0 on this server
             return 0, "".join(f"3: tailscale0    {'inet6' if ':' in a else 'inet'} {a} scope global tailscale0\\       valid_lft forever\n" for a in self.tailnet)
-        if argv[0] == "ss": assert "--cgroup" in argv, "ss names the owner of a socket only when asked"
+        if argv[0] == "ss": assert "--cgroup" in argv and "-p" in argv, "ss names the owner of a socket only when asked"
         if argv[0] == "ss": return 0, "".join(f"LISTEN 0 128 {a} 0.0.0.0:*\n" for a in (self.listen if argv[-1] == "-ltn" else self.udp))
         if "diskwatch.py" in line: self.calls.append("SWEEP"); return 0, ""
         raise AssertionError(f"unknown command: {line}")
@@ -106,6 +106,16 @@ assert b.tick() == [] and b.tick() == [], b.got
 for line in ("100.101.102.103:9001", "100.101.102.103:9001 cgroup:/system.slice/nginx.service", "0.0.0.0:9001" + TS, "0.0.0.0%eth0:9001", "203.0.113.5:9001" + TS):
     b = Box(); b.listen.append(line); assert b.tick() == ["port-9001"], (line, b.got)
 b = Box(); b.tailnet = []; b.listen.append("100.101.102.103:9001" + TS); assert b.tick() == ["port-9001"], b.got
+
+# #6441: the outgoing tunnel's and Tailscale's UDP sockets (new port numbers on every restart) and Tailscale's standard port 41641 are not told
+def proc(name): return f' users:(("{name}",pid=812,fd=9))'
+b = Box(); b.udp += ["0.0.0.0:34801" + proc("cloudflared"), "[::]:35079" + proc("tailscaled"), "*:47308" + proc("cloudflared"), "0.0.0.0:49516" + proc("tailscaled"), "0.0.0.0:41641", "[::]:41641"]
+assert b.tick() == [] and b.tick() == [], b.got
+# ... an unknown public listener still is: another or no program over UDP, and over TCP also these programs and this port
+for line in ("0.0.0.0:9002", "0.0.0.0:9002" + proc("nginx"), "0.0.0.0:9002" + proc("cloudflared-x")):
+    b = Box(); b.udp.append(line); assert b.tick() == [] and b.tick() == ["port-udp-9002"], (line, b.got)
+for line, key in (("0.0.0.0:9003" + proc("cloudflared"), "port-9003"), ("0.0.0.0:41641", "port-41641")):
+    b = Box(); b.listen.append(line); assert b.tick() == [key], (line, b.got)
 
 # backup age: none set up, or old and the backup step has not told it itself
 b = Box(); b.backup = {}; assert b.tick() == ["backup"], b.got

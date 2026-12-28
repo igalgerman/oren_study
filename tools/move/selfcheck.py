@@ -6,7 +6,7 @@ security report (`harden.py --drift`, root's cron). ONE alarm per problem (rule 
 Safe fixes only, as the factory user: sweep old worktrees when the disk is low, restart a failed user service once. Security
 updates install by themselves (unattended-upgrades). A check that cannot run changes nothing.
 Test with fakes: tools/move/test_selfcheck.py"""
-import hashlib, json, shutil, subprocess, sys, time
+import hashlib, json, re, shutil, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -23,6 +23,8 @@ DRIFT_LATE_S = 8 * 86400        # the re-check is weekly
 MEM_LOW_PCT = 10
 CMD_S = 120
 TAILNET, TAILSCALED = "tailscale0", "tailscaled.service"
+TAILSCALE_UDP = "41641"
+OUTGOING = re.compile(r'\("(?:cloudflared|tailscaled)",pid=')
 
 def _run(argv):
     """-> (rc, output)."""
@@ -93,7 +95,7 @@ def ports(c, st):
     rc, out = c["run"](["ip", "-o", "addr", "show", "dev", TAILNET])
     tailnet = set() if rc else {w[3].split("/")[0] for w in (l.split() for l in out.splitlines()) if len(w) > 3}
     for proto, flag in (("tcp", "-ltn"), ("udp", "-lun")):
-        rc, out = c["run"](["ss", "-H", "--cgroup", flag])
+        rc, out = c["run"](["ss", "-H", "-p", "--cgroup", flag])
         if rc: return None
         for line in out.splitlines():
             w = line.split()
@@ -103,6 +105,8 @@ def ports(c, st):
             if dev == "lo" or addr.startswith("127.") or addr == "::1" or any(a <= int(port) <= b for a, b in known): continue
             # #6441: Tailscale's own sockets (its ports change on every restart). Another program there, or it on another address, is still told
             if addr in tailnet and any(x.startswith("cgroup:") and x.endswith("/" + TAILSCALED) for x in w[4:]): continue
+            # #6441: UDP of the outgoing tunnel and of Tailscale: new port numbers on every restart. ss names only this user's programs, so the system tailscaled shows by its port
+            if proto == "udp" and (port == TAILSCALE_UDP or any(OUTGOING.search(x) for x in w[4:])): continue
             key = f"port-{port}"
             if proto == "udp":
                 if port in ("68", "546"): continue          # the DHCP client
