@@ -580,8 +580,8 @@ def core_waiting(issues, gv, core_held_n=0):
         hold = lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))
     off = {i["number"] for i in pool if "in-progress" in i["labels"] and _R().off_lane(i["number"])}
     big = 10 ** 6
-    free_ = {i["number"] for i in _R().select(pool, big, big, _R().EXPRESS, core_held_n, _R().BREAK_GLASS, off, hold, None, _R().CANARY_SLOT, _R().FAST_LANES)}
-    lim = {i["number"] for i in _R().select(pool, big, _R().core_limit_now(), _R().EXPRESS, core_held_n, _R().BREAK_GLASS, off, hold, None, _R().CANARY_SLOT, _R().FAST_LANES)}
+    free_ = {i["number"] for i in _R().select(pool, big, big, _R().EXPRESS, core_held_n, None, off, hold, None, _R().CANARY_SLOT, _R().FAST_LANES)}
+    lim = {i["number"] for i in _R().select(pool, big, _R().core_limit_now(), _R().EXPRESS, core_held_n, None, off, hold, None, _R().CANARY_SLOT, _R().FAST_LANES)}
     return sorted(n for n in free_ - lim if any(i["number"] == n and _R().lane_of(i["labels"]) == "core" for i in pool))
 
 def core_limit_pass(issues, gv, now=None, core_held_n=0):
