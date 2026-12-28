@@ -122,7 +122,7 @@ const path = require('path');
     const sh = await call('show_questions', {});
     const order = sh.structuredContent.questions.map(q => q.key);
     ok('console card: count in the title and text fallback "מחכה לך (5)"', sh.content[0].text === 'מחכה לך (5)' && sh.structuredContent.count === 5);
-    // #977: the 30 s auto-refresh redraws the list; a half-typed free answer survives it (and keeps the cursor), a drawn-away question drops its draft
+    // #977: the auto-refresh redraws the list; a half-typed free answer survives it (and keeps the cursor), a drawn-away question drops its draft
     {
       const src = require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8');
       const fn = /function saveDrafts[\s\S]*?\nfunction restoreDrafts[^\n]*/.exec(src)[0];
@@ -147,7 +147,27 @@ const path = require('path');
     const rr = async () => (await (await mcp(T, 'resources/read', { uri: 'ui://console/questions.html' })).json()).result.contents[0];
     const c1 = await rr(), c2 = await rr(); const code1 = /__CODE__="([0-9a-f]{48})"/.exec(c1.text)[1], code2 = /__CODE__="([0-9a-f]{48})"/.exec(c2.text)[1];
     ok('console card: ui:// resource, RTL Hebrew, fresh code on every render', c1.mimeType === 'text/html;profile=mcp-app' && /dir="rtl"/.test(c1.text) && /מחכה לך/.test(c1.text) && code1 !== code2 && /viewport/.test(c1.text) && /overflow-x:hidden/.test(c1.text));
-    ok('console card: ⭐ מומלץ, details fold, free-text only without options are in the card script', /⭐ מומלץ/.test(c1.text) && /פרטים נוספים/.test(c1.text) && /textarea/.test(c1.text) && /setInterval\(/.test(c1.text) && /30000/.test(c1.text));
+    ok('console card: ⭐ מומלץ, details fold, free-text only without options are in the card script', /⭐ מומלץ/.test(c1.text) && /פרטים נוספים/.test(c1.text) && /textarea/.test(c1.text) && /setInterval\(/.test(c1.text));
+    { // #6386 the card script in a small sandbox: it refreshes every 300 s, and at once when the card becomes visible again
+      const vm = require('vm'), els = {}, lis = {}, doc = {}, ivs = [], calls = [], el = k => els[k] || (els[k] = { textContent: '', innerHTML: '', className: '', appendChild() {}, querySelectorAll: () => [] });
+      const host = m => { if (m.id == null) return; if (m.method === 'tools/call') calls.push(m.params.name); Promise.resolve().then(() => lis.message({ data: { jsonrpc: '2.0', id: m.id, result: {} } })); };
+      const document = { hidden: false, activeElement: null, querySelector: el, addEventListener: (k, f) => { doc[k] = f; } }, box = { document, addEventListener: (k, f) => { lis[k] = f; }, setInterval: (f, ms) => { ivs.push({ f, ms }); }, setTimeout() {}, localStorage: { getItem: () => null, setItem() {} }, parent: { postMessage: host } };
+      box.window = box; const tick = async () => { for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r)); };
+      vm.runInNewContext(/<script>([\s\S]*)<\/script>/.exec(c1.text)[1], box); await tick();
+      const n0 = calls.filter(n => n === 'refresh_questions').length;
+      ok('#6386 questions card: one refresh timer of 300 s, loads once at start', ivs.map(x => x.ms).join() === '300000' && n0 === 1, ivs.map(x => x.ms).join() + ' ' + n0);
+      document.hidden = true; ivs[0].f(); doc.visibilitychange(); await tick(); const hid = calls.length;
+      document.hidden = false; doc.visibilitychange(); await tick();
+      ok('#6386 questions card: hidden = no read; visible again = loads at once', hid === n0 && calls.length === hid + 1, hid + ' ' + calls.length); }
+    { // #6386 the one-time code purge uses the index on exp, also on a database made by the migrations only
+      const seen = [], prep = sq.prepare.bind(sq); sq.prepare = q => { if (/^DELETE FROM con_otc WHERE exp</.test(q)) seen.push(q); return prep(q); };
+      await rr(); sq.prepare = prep;
+      const plan = (db, q) => db.prepare('EXPLAIN QUERY PLAN ' + q).all(1).map(r => r.detail).join(' | ');
+      ok('#6386 con_otc: the purge query plan uses the index on exp (CONA_SQL)', seen.length === 1 && /USING (COVERING )?INDEX idx_con_otc_exp/.test(plan(sq, seen[0])), seen.length ? plan(sq, seen[0]) : 'no DELETE seen');
+      const mdir = path.join(L.CON, 'migrations'), m22 = new DatabaseSync(':memory:'), sqlOf = f => require('fs').readFileSync(path.join(mdir, f), 'utf8');
+      for (const f of require('fs').readdirSync(mdir).sort().filter(f => /console_auth|con_otc/.test(f))) m22.exec(sqlOf(f));
+      m22.exec(sqlOf('0022_con_otc_index.sql'));
+      ok('#6386 con_otc: migration 0022 runs twice and the purge uses its index', /idx_con_otc_exp/.test(plan(m22, 'DELETE FROM con_otc WHERE exp<?')), plan(m22, 'DELETE FROM con_otc WHERE exp<?')); }
     const wire = [JSON.stringify(tl), JSON.stringify(sh), JSON.stringify(await call('refresh_questions', {})), JSON.stringify(await (await mcp(T, 'tools/list')).json())];
     ok('console code: the card code is in no tool text, structuredContent or tools/list', wire.every(x => !x.includes(code1) && !x.includes(code2)));
     const ans = (code, o) => call('answer_question', { repo: 'igalgerman/a', key: 'new', answer: 'כן', code, ...o });
@@ -177,6 +197,20 @@ const path = require('path');
         ok('#3035 a link that is not https, or holds a query (key/token), is dropped; a plain question has none', by('lkbad1').merge.link === null && by('lkbad2').merge.link === null && !by('lkplain').merge);
         sq.prepare("DELETE FROM questions WHERE key LIKE 'lk%'").run(); sq.prepare("DELETE FROM merge_cards WHERE key LIKE 'lk%'").run(); sq.prepare("DELETE FROM merge_card_links WHERE key LIKE 'lk%'").run();
         ok('#3035 the chat card draws the link as "פתח בקונסולה" and opens it through the host (ui/open-link), never a plain navigation', /data-open/.test(c1.text) && /פתח בקונסולה/.test(c1.text) && /ui\/open-link/.test(c1.text) && /preventDefault/.test(c1.text)); }
+      // #6386 only the merge cards of the SHOWN keys are read (in chunks), for the card and for the list route: hundreds of other merge cards cost no row
+      { const R = 'igalgerman/a', H = 'e'.repeat(40), mine = [...Array(45)].map((_, i) => 'mk' + i), addM = sq.prepare('INSERT INTO merge_cards(repo,key,pr,head,at) VALUES(?,?,?,?,?)');
+        for (const k of mine) await td('question', { repo: R, project: 'infra', key: k, text_he: 'אישור מיזוג: PR #9', options: ['מאשר מיזוג', 'לא עכשיו'], merge: { pr: 9, head: H, link: 'https://c.test/console#' + k } });
+        for (let i = 0; i < 500; i++) addM.run(R, 'other' + i, 1, H, Date.now() + 1000);   // newer than the shown ones: the old newest-400 read lost the shown cards
+        addM.run('igalgerman/zz', 'mk0', 2, H, Date.now());                              // same key, another repo
+        const read = [], prep = sq.prepare.bind(sq);
+        sq.prepare = q => { const x = prep(q); return /FROM merge_cards\b/.test(q) ? { all: (...a) => { const r = x.all(...a); read.push(...r); return r; }, get: (...a) => x.get(...a), run: (...a) => x.run(...a) } : x; };
+        const same = q => q.merge && q.merge.pr === 9 && q.merge.head === H && q.merge.state === 'asked' && q.merge.link === 'https://c.test/console#' + q.key;
+        for (const [name, get] of [['card', async () => (await call('show_questions', {})).structuredContent.questions], ['list route', async () => (await (await td('questions', null, 'rk', 'GET')).json()).questions]]) {
+          read.length = 0; const got = (await get()).filter(q => /^mk/.test(q.key));
+          ok('#6386 ' + name + ': the 45 shown merge cards carry their merge data', got.length === 45 && got.every(same), got.length + ' ' + got.filter(same).length);
+          ok('#6386 ' + name + ': rows of keys that are not shown are not read', read.length === 45 && read.every(r => mine.includes(r.key) && r.repo === R), read.length + ' rows read'); }
+        sq.prepare = prep;
+        sq.prepare("DELETE FROM questions WHERE key LIKE 'mk%'").run(); sq.prepare("DELETE FROM merge_cards WHERE key LIKE 'mk%' OR key LIKE 'other%'").run(); sq.prepare("DELETE FROM merge_card_links WHERE key LIKE 'mk%'").run(); }
       // #3399 why / why-you / keep / what it blocks: a side table (like the merge card link); an old card has none and the page says 'אין סיבה רשומה'
       { const WHY = { why: 'המפתח עולה כסף', keep: 'money', why_you: 'כסף או מגבלת תשלום', blocks: { n: 2, titles: ['#64 א', '#65 ב'] } };
         const wq = (k, why) => ({ repo: 'igalgerman/a', project: 'infra', key: k, text_he: 'שאלה ' + k, options: ['כן', 'לא'], ...(why ? { why } : {}) });
@@ -997,8 +1031,8 @@ const path = require('path');
         sq.prepare = prep4;
         const bad = [...seen].filter(q => / OR |IS NULL\) DESC/.test(q) || /(^| \| )SCAN (questions|todos|merge_cards|events|m)( \||$)/.test(plan(q)));
         ok('#4989 poll queries: ' + seen.size + ' SELECTs, none scans a whole table or orders by what no index gives', fx.status === 200 && seen.size >= 9 && bad.length === 0, bad.map(q => q.slice(0, 160) + ' => ' + plan(q)).join(' ;; '));
-        const mcq = [...seen].find(q => /ORDER BY m\.at/.test(q)) || '', mcp4 = mcq ? plan(mcq) : '';
-        ok('#4989 merge cards newest first read the at index, no temp sort (' + mcp4 + ')', /idx_merge_cards_at/.test(mcp4) && !/TEMP B-TREE/.test(mcp4));
+        const mcq = [...seen].find(q => /FROM merge_cards m LEFT JOIN/.test(q)) || '', mcp4 = mcq ? plan(mcq) : '';
+        ok('#4989 #6386 merge cards are read by key through an index, no temp sort (' + mcp4 + ')', /SEARCH m USING (COVERING )?INDEX/.test(mcp4) && !/TEMP B-TREE/.test(mcp4));
         // the split reads give the same rows in the same order as the old one-piece reads
         sq.prepare("INSERT INTO todos(key,project,repo,kind,title_he,status,created_at,done_at) VALUES('p-done','infra','o/r','step','x','done',?,?)").run(Date.now() + 5, Date.now());
         sq.prepare("INSERT INTO todos(key,project,repo,kind,title_he,status,created_at,done_at) VALUES('p-old','infra','o/r','step','x','done',?,1)").run(Date.now() + 9);
