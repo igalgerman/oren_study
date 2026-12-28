@@ -40,7 +40,7 @@ def _limited():
     G = m("ghcache")
     assert G.is_limited("app", NOW) in (True, False) and G.is_limited("app", NOW, res="core") in (True, False)
     G.mark_limited("app", "secondary rate limit", now=NOW, res="core", caller="test")      # the writer reads the marker too
-def _override(): m("runner").override_step({"lanes": 3, "rule": "x"}, NOW)
+def _override(): m("runner").lane_order(NOW, None)
 def _pace(): m("pace").load(RUNS)
 def _pc(): m("pcload").busy(RUNS, NOW); m("pcload").load(RUNS)
 def _lanes():
@@ -214,7 +214,6 @@ STATE_FILES = {
     "away_care.json": lambda: m("away_care").load_state(RUNS / "away_care.json"),
     "backoff.json": call("backoff", "load", RUNS / "backoff.json"),
     "beatcheck.json": lambda: m("beatcheck").load_state(RUNS / "beatcheck.json"),
-    "behind_fix.json": _read_json("behind_fix.json"),
     "canary.json": call("canary", "_load"),
     "changed.json": _changed,
     "ci_gate.json": _read_json("ci_gate.json"),
@@ -260,7 +259,7 @@ STATE_FILES = {
     "freeze_spans.json": lambda: m("freeze").frozen_seconds(RUNS, 0, NOW),
     "game_health_weekly.json": _wd("game_health_weekly.json"),
     "game_retro.json": _wd("game_retro.json"),
-    "gap_check.json": lambda: (m("gap_check").governor_cap(RUNS, NOW), m("gap_check").apply_cap({"lanes": 3}, RUNS, NOW), m("gap_check").status(RUNS, NOW)),     # #3731
+    "gap_check.json": lambda: m("gap_check").status(RUNS, NOW),     # #3731
     "gh_app_token.json": call("ghauth", "_read"),
     "gh_budget.json": call("budget", "_load"),
     "gh_budget_watch.json": lambda: m("budget_watch")._load(RUNS),
@@ -273,7 +272,7 @@ STATE_FILES = {
     "gov_agent.json": lambda: m("gov_agent").may_run(m("gov_agent")._json(RUNS / "gov_agent.json"), NOW, m("gov_agent").settings({})),
     "gov_decisions.jsonl": lambda: m("gov_agent").check(m("gov_agent").load_decisions(RUNS), {"hist": [], "reset": None, "gv": {"lanes": 2}}, NOW),
     "gov_rates.json": lambda: m("forecast").rates([], NOW, RUNS),          # #2875
-    "gov_rules.json": lambda: m("gov_rules").apply({"lanes": 3}, m("gov_rules").load(RUNS), NOW),
+    "gov_rules.json": lambda: m("gov_rules").owner_orders(m("gov_rules").load(RUNS), NOW),
     "governor.json": _gov_hold,
     "grades.json": _grades,
     "grades_proposal.json": _grades_proposal,
@@ -411,7 +410,7 @@ STATE_FILES = {
 }
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
-OTHER = {}
+OTHER = {"free_lane_alarm.json": "New in #5714, with no older format to migrate."}
 APPEND_LOG = "append-only log (a line per event; readers skip a bad line)"
 GOV_ROUTE = "rebuilt each pass from the live warnings; an unreadable file means a warning is routed to the governor once more (#3311)"
 CANARY_DAY = "one date a day; an unreadable file means the canary is sent once more (#3151)"

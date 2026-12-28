@@ -37,14 +37,13 @@ assert not C.merged_done(ov, lambda n: "CLOSED" if n == 2328 else "OPEN")
 assert C.merged_done(ov, lambda n: "CLOSED") and not C.merged_done({"mode": "lanes"}, lambda n: "CLOSED")
 assert "#2328, #2329" in C.cap_text(ov, T) and "merged" in C.expired_text(ov)
 R.override_make("8", T)["set"]
-# runner.override_step: the cap holds while open, is gone once signals say both are closed (governor line says so)
-runs = R.RUNS; (runs / "override.json").write_text(json.dumps(ov))
+# The owner order remains active until both issues are closed.
+runs = R.RUNS
+(runs / "override.json").write_text(json.dumps(ov))
 (runs / "ci_signals.json").write_text(json.dumps({"closed": {"2328": True, "2329": False}, "at": T}))
-gv = R.override_step({**g(), "n_hi": 12, "n_lo": 1, "week_reset": T + 9999}, T)
-assert gv["lanes"] == 8 and "2328" in gv.get("cap_note", ""), gv
+assert R.lane_order(T, T + 9999) == ov
 (runs / "ci_signals.json").write_text(json.dumps({"closed": {"2328": True, "2329": True}, "at": T}))
-gv = R.override_step({**g(lanes=3), "n_hi": 12, "n_lo": 1, "week_reset": T + 9999}, T)
-assert gv["lanes"] == 3 and "override" not in gv                                             # cap no longer applied
+assert not R.lane_order(T, T + 9999)
 # alarms: cap older than 6 h; lanes far below allowed while ready work exists (for 15 min)
 _old = {"mode": "lanes", "n": 2, "set": T - 7 * 3600, "until": T + 3600}
 assert [r for r, _ in C.alarms(_old, 1, 1, 0, None, T)] == ["lane-cap-old"]

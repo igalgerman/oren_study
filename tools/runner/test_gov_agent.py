@@ -148,31 +148,30 @@ assert opts[0] < opts[2] < opts[8] and abs(opts[2] - F.project(40, 80, 0.25, 0.1
 assert A.options(snap(r=None)) == []
 
 # #4949: the page tells the agent the longest time of an action (its 20 Dec change was refused: "hours must be above 0 and at most 48")
-pg = A.brief({**snap(), "rule_max_h": 12.0}, "t", [])
-assert "hours above 0 and at most 48" in pg and "hours above 0 and at most 12" in pg, pg
-assert A.snapshot(RUNS, {"governor_cap_max_h": 12}, T)["rule_max_h"] == 12.0
+pg = A.brief(snap(), "t", [])
+assert "hours above 0 and at most 48" in pg, pg
 
-# actions: only these five; bounds hold; there is no action for a model, an effort, settings, parking or stopping
+# Budget parameters are bounded. Direct lane orders and model changes are refused.
 cfg = {"governor_floor": 1, "governor_ceiling": 24}
 acts = [{"type": "rule", "kind": "cap", "lanes": 2, "hours": 6, "reason": "over pace"}, {"type": "set_model", "model": "haiku"}, {"type": "note", "text": "control sessions burn most"},
         {"type": "param", "name": "day_max", "value": 99, "hours": 5, "reason": "r"}]
 st, results, notes = A.apply_actions(acts, G.load(RUNS / "none"), T, T + 80 * H, cfg, c)
-assert results[0].startswith("applied") and results[1].startswith("refused") and results[2].startswith("refused"), results
-assert notes == ["control sessions burn most"] and len(st["rules"]) == 1 and not st["params"]
+assert all(x.startswith("refused") for x in results), results
+assert notes == ["control sessions burn most"] and not st["rules"] and not st["params"]
 st, results, _ = A.apply_actions([{"type": "note", "text": "n"}] * 4 + [{"type": "rule", "kind": "cap", "lanes": 1, "hours": 1, "reason": "r"}], G.load(RUNS / "none"), T, None, cfg, c)
 assert not st["rules"] and "more than 4" in results[-1], results
 assert A.parse("here: " + json.dumps({"actions": []})) == {"actions": []} and A.parse("no json") is None and A.parse('{"x": 1}') is None
 
 # a whole run: page written, action applied, decision recorded with its expectation, orchestrator told
 told = []
-answer = {"assessment": "burn is over the budget", "actions": [{"type": "rule", "kind": "cap", "lanes": 2, "hours": 6, "reason": "over pace"}],
+answer = {"assessment": "burn is over the budget", "actions": [{"type": "param", "name": "day_max", "value": 12, "hours": 6, "reason": "over pace"}],
           "expect": {"metric": "week_pct", "op": "<=", "value": 43, "in_hours": 6}}
 seen = []
 def asker(text, c): seen.append(text); return True, json.dumps(answer)
 rec = A.run("usage_alarm", RUNS, cfg, T, asker=asker, tell=told.append, snap=snap(alarms=["OVERUSE"]))
 assert rec and rec["results"][0].startswith("applied") and rec["check_at"] == T + 6 * H and (RUNS / A.BRIEF).is_file(), rec
 assert "Never park or stop work" in seen[0] and "GOVERNOR PAGE" in seen[0]
-assert G.load(RUNS)["rules"][0]["lanes"] == 2 and told and "applied: rule 1 cap 2" in told[0], told
+assert G.load(RUNS)["params"]["day_max"]["value"] == 12 and told and "day_max" in told[0], told
 assert A.load_decisions(RUNS)[-1]["outcome"] is None
 # next time the script checks it
 later = snap(now=T + 7 * H, week=47.0)
