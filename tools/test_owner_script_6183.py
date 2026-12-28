@@ -1,6 +1,6 @@
 """#6183: the Antigravity setup owner script with a fake machine: --check changes nothing and shows the AI credit state, a run makes every piece in
 order (settings only after the check passes), a second run does nothing, a login lost or not on disk is asked again, --undo takes back (also a stopped run); #6184 the rules are locked last; no root / unknown flag = nothing."""
-import contextlib, hashlib, importlib.util, io, json, os, sys, tarfile, tempfile
+import contextlib, hashlib, importlib.util, io, itertools, json, os, sys, tarfile, tempfile, time
 from pathlib import Path
 
 if os.name == "nt": print("skipped: the script runs on the Linux server"); sys.exit(0)
@@ -9,9 +9,18 @@ spec = importlib.util.spec_from_file_location("s6183", HERE / "owner_scripts" / 
 S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)
 import agy_launch as A, scrub
 
-def get(url):
+# #2160: the slow machine, forced: every clock read is a new second. The release list and the download are two calls of `get`, and gzip stamps
+# the time into the archive, so an archive built per call gets another sha512 than the list names ("wrong checksum" before the first note of the state).
+time.time = itertools.count(1_800_000_000).__next__
+
+def archive():
     b = io.BytesIO()
     with tarfile.open(fileobj=b, mode="w:gz") as t: m = tarfile.TarInfo("antigravity"); m.size = 4; t.addfile(m, io.BytesIO(b"PROG"))
+    return b
+ARCHIVE = archive()      # built once, as a real release file is
+
+def get(url):
+    b = ARCHIVE
     if "/manifests/linux_" in url: return json.dumps({"version": "1.9.0", "url": A.FILES + "x/cli_linux_x64.tar.gz", "sha512": hashlib.sha512(b.getvalue()).hexdigest()}).encode()
     return b.getvalue() if url == A.FILES + "x/cli_linux_x64.tar.gz" else None
 
