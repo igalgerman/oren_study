@@ -153,9 +153,9 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
       const a = getComputedStyle(bub, '::after'), tail = br.left + bub.clientLeft + parseFloat(a.left) + parseFloat(a.marginLeft) + parseFloat(a.borderLeftWidth);
       return { scene: ov.dataset.scene, lines: window.TRIO.said.length, c, off: Math.round(tail - (sp.left + sp.width / 2)), inside: br.left >= o.left && br.right <= o.right }; });
     await q.close(); return r; };
-  const ids = await p.evaluate(() => window.TRIO.SCENES.map(s => s.id)), lines = [];
-  for (let i = 0; i < ids.length; i += 3) lines.push(...await Promise.all(ids.slice(i, i + 3).map(firstLine)));   // three pages at a time
-  for (const [i, id] of ids.entries()) { const TL = lines[i];
+  const all = await p.evaluate(() => window.TRIO.SCENES.map(s => s.id)), lines = [];
+  for (let i = 0; i < all.length; i += 3) lines.push(...await Promise.all(all.slice(i, i + 3).map(firstLine)));   // three pages at a time
+  for (const [i, id] of all.entries()) { const TL = lines[i];
     ok(`#5512 first line of scene ${id}: the bubble tail points at the speaker, the bubble is on the screen (real clock)`, TL.scene === id && TL.lines === 1 && Math.abs(TL.off) <= 2 && TL.inside, JSON.stringify(TL)); }
   await rc.close();
   ok('no page errors', !errs.length, errs.join(' | '));
