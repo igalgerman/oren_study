@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""#5494 owner script (agents never run it: it changes the command guard): the guard also judges a command that continues on the next line as ONE command. It opens ONE PR on GitHub.
-Today the guard cuts at every new line, so a protected push target, a force flag or a merge word on a continued line is not refused.
+"""#5494 owner script (agents never run it: it changes the command guard): the guard also judges a command that continues on the next line as ONE command.
+ALREADY DONE: PR 6262 (the run of 5449_guard_fixes.py) delivered this change to main. Nothing is left to run; on main this script only says so and changes nothing.
+What it did on a main without the change: it opens ONE PR on GitHub. Before it, the guard cut at every new line, so a protected push target, a force flag or a merge word on a continued line was not refused.
 What changes in .claude/hooks/guard.py (its test rows go into tools/runner/test_guard.py):
   - next to the text as written, the guard judges the same text with its continued lines joined: a backslash (bash) or a backtick (PowerShell) at the end of a line, LF and CRLF.
   It only adds text to judge, so nothing that is refused today becomes allowed.
-Run 5449_guard_fixes.py first and merge its PR: this one builds on it, and changes nothing until it is on main.
+It builds on the #5449 fixes and changes nothing when they are not on main.
 It never touches your working copy: it takes both files from origin/main and works in a temporary git worktree on the branch owner/5494-guard-continued-lines, commits, pushes and opens the PR.
 The guard changes only when you merge that PR.
 Backup first: both files as they are on main, OUTSIDE the repo (your temp folder; the path is printed).
 Changes NOTHING when: main already has it, the #5449 fixes are not on main, a file is not as expected, or that branch already exists.
 Undo: before the merge, close the PR (the branch delete command is printed); after the merge, revert its commit.
+Known limit: a command that mixes LF and CRLF line ends can hide a continued line.
 Run from any folder: python3 tools/owner_scripts/5494_guard_continued_lines.py   (--check only prints what it would do; any other flag stops with exit 2)"""
 import argparse, subprocess, sys, tempfile
 from pathlib import Path
@@ -117,7 +119,7 @@ def main(check=False, root=None, tmp=None, open_pr=None):
     shown = {f: git(root, "show", f"origin/main:{f}") for f in EDITS}
     files = {f: r[1] if r[0] == 0 else None for f, r in shown.items()}
     status, new = plan(files)
-    if status == "done": print("The guard on main already judges continued lines. Nothing changed."); return 0
+    if status == "done": print("Already done: the guard on main judges continued lines (PR 6262). Nothing changed."); return 0
     if status != "change": print(f"Not as expected on main: {status}. Nothing changed."); return 1
     if git(root, "rev-parse", "--verify", "-q", "refs/heads/" + BRANCH)[0] == 0 or git(root, "ls-remote", "--exit-code", "--heads", "origin", BRANCH)[0] != 2:
         print(f"The branch {BRANCH} already exists (an earlier run?), or GitHub did not answer: look for its PR. Nothing changed."); return 1

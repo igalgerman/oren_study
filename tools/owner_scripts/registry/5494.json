@@ -1,9 +1,9 @@
 {
  "id": "5494",
  "file": "5494_guard_continued_lines.py",
- "status": "pending",
+ "status": "done",
  "kind": "owner-only",
  "reason": "settings",
  "added": "2026-12-23T23:45:00Z",
- "note": "#5494: the command guard judges continued lines (backslash, PowerShell backtick) as one command, on main via branch + PR; needs 5449 merged first, else changes nothing; agents never run it; --check changes nothing"
+ "note": "done: PR 6262 (the owner's run of 5449_guard_fixes.py) put the change on main, no owner step is left; --check says Already done"
 }
