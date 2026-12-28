@@ -24,32 +24,54 @@ assert W.findings([f("tools/x_old.py", "", "renamed", "tools/test_x.py")]), "ren
 got = W.findings([f("tools/runner/test_x.py", lines("-", *OLD), "removed"), f("tools/test_y.py", lines("+", *OLD[:2]), "added"), f("tools/test_z.py", lines("+", "assert 1"), "added")])
 assert got, "half the text gone is no move"
 
-# Minimal fixtures for the failure patterns from the first log window.
-source = f("tools/runner/test_old.py", lines("-", "assert result == expected"))
-assert W.findings([source, f("tools/test_new.py", lines("+", "self.assertEqual(run(), expected)"), "added")]) == [], "#6036"
-helper = "tools/runner/scenarios_5523/new_case.py"
-assert W.findings([source, f(helper, lines("+", "assert run() == expected"), "added")]) == [], "#5774"
-assert W.relevant(helper)
-assert W.findings([
-    f("tools/test_source.py", lines("-", "assert 'set_limit(' in source")),
-    f("tools/test_limits.py", lines("+", "assert get_limit() == 5", "assert set_limit(7) == 7"), "added"),
-]) == [], "#5620"
-
-# Synthetic removal fixtures for the four true flags from the first report.
+# Synthetic patches model the shapes and test paths reported for the first log window.
+runner_loss = f("tools/runner/test_runner.py", lines("-", *(
+    "assert priority_of(item) == 1  # #5720 ladder order",
+    "assert select(pool) == expected",
+)))
+todo_loss = f("tools/runner/test_owner_todo.py", lines("-", *(
+    "assert entry is None  # #4083",
+    "assert result == expected",
+)))
 for pr, changes, message in (
     (5844, [f("tools/test_old.py", lines("-", *OLD), "removed")], "deleted test file"),
-    (5754, [source], "1 fewer check"),
-    (5853, [source, f("tools/production.py", lines("+", "assert run() == expected"))], "1 fewer check"),
+    (5754, [runner_loss, f("tools/runner/test_5720_ladder.py", lines("+", *(
+        f"assert rung_of({i}) == expected" for i in range(31)
+    )), "added")], "2 fewer check(s) in tools/runner/test_runner.py"),
+    (5853, [todo_loss, f("tools/runner/test_needs_you_4083.py", lines("+", *(
+        f"assert audit({i}) == expected" for i in range(28)
+    )), "added")], "2 fewer check(s) in tools/runner/test_owner_todo.py"),
     (6288, [f("tools/test_old.py", lines("+", "@unittest.skip('later')"))], "new skip"),
 ):
     verdict = P.weak_fails({"test_files": changes})
     assert verdict and message in verdict[0], (pr, verdict)
 
+source = f("oren2/ci/canary.test.js", lines("-", "assert.equal(hush(input), expected);"))
+assert W.findings([source, f("oren2/ci/hush.test.js", lines("+", "assert.deepEqual(hush(detail), expected);"), "added")]) == [], "#6036"
+helper = "tools/runner/scenarios_5523/new_case.py"
+source = f("tools/runner/test_5523_scenarios.py", lines("-", "assert result == expected"))
+assert W.findings([source, f(helper, lines("+", "assert run() == expected"), "added")]) == [], "#5774"
+assert W.relevant(helper)
+assert W.findings([
+    f("tools/runner/test_source.py", lines("-", "assert 'review_claim.take(' in source")),
+    f("tools/runner/test_5578_review_claim.py", lines("+", "assert claim_is_taken()", "assert another_claim_is_refused()"), "added"),
+]) == [], "#5620"
+
+got = W.findings([runner_loss, todo_loss])
+assert got == [
+    "2 fewer check(s) in tools/runner/test_runner.py",
+    "2 fewer check(s) in tools/runner/test_owner_todo.py",
+], got
+
 got = W.findings([
-    f("tools/test_old.py", lines("-", "assert a()", "assert b()")),
+    f("tools/runner/test_5523_scenarios.py", lines("-", "assert a()", "assert b()")),
     f(helper, lines("+", "assert run_a()"), "added"),
+    f("tools/runner/test_5523_extra.py", lines("-", "assert c()")),
 ])
-assert got == ["1 fewer check(s) in tools/test_old.py"], got
+assert got == [
+    "1 fewer check(s) in tools/runner/test_5523_scenarios.py",
+    "1 fewer check(s) in tools/runner/test_5523_extra.py",
+], got
 
 # net loss of checks in an existing test; a rewritten check is none; a commented-out check is a loss
 got = W.findings([f("oren2/tests/a.test.js", "@@\n-  ok('a', x);\n-  ok('b', y);\n+  ok('a', x || true);")])
