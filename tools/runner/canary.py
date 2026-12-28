@@ -251,7 +251,7 @@ def _open(run, st, now, why, log):
                        "--remove-label", "in-progress,blocked,manual,hand,parked-final"])   # #3866: a run the cap parked must not hold the next one
         if rc: log(f"canary #{n} not reused: {out.strip()[:200]}"); return False
         import starts
-        try: starts.reset(n); starts.clear_day(n)      # #3866: the rolling issue's start counter is per run; the cap still stops one run that loops. #4957: its day count and wait throttle are per run too
+        try: starts.reset(n, keep_approver=True); starts.clear_day(n)      # #3866: the rolling issue's start counter is per run; the cap still stops one run that loops. #4957: its day count and wait throttle are per run too
         except OSError as e: log(f"canary #{n} start counter not reset: {e}")
         __import__("loops").mark_decided(n, now=now, event="unblocked")   # #5666: rules 11/31 count per run: the earlier runs' failed attempts never refuse this one or raise its model
     else:

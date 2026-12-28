@@ -15,6 +15,7 @@ def scenario():
         assert cmd[:2] == ["gh", "api"] and "/pulls/7010/reviews" in cmd[2], cmd
         return 0, json.dumps([{"body": x["body"], "user": x["author"], "submitted_at": x["createdAt"]} for x in seen(reviews)])
     remote.rest, remote.sh = rest, sh
+    R.fresh_remote = lambda force=False: remote      # the code on disk does not change here; ~770 import walks took most of this scenario's time (reload itself: hot_reload.py, test_runner.py)
     def sleep(s): CLOCK[0] += s
     def review(*posts):
         """One cloud review. posts = per started session the [(box, minutes after its start, comment)]. -> (kind, sessions, minutes, the reason a block names)."""
