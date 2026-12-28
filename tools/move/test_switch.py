@@ -508,6 +508,7 @@ STAYS = {      # one file per line, sorted: the merge step keeps both sides' add
     "area_done.json": CACHE,
     "away_care.json": MACHINE,
     "backup_drive.json": BACKUP,
+    "beat.json": MACHINE,
     "beatcheck.json": MACHINE,
     "bench_issues.json": NOT_STATE,
     "board.json": CACHE,

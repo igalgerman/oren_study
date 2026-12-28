@@ -6,7 +6,7 @@ def scenario():
     rung = []
     owner_push.ring = lambda text: rung.append(text) or 1
     W.importlib.reload = lambda m: m                       # the step reloads progress_alarm, which would drop the fake beat path
-    PA.BEAT = os.path.join(str(R.RUNS), "no-beat.json")    # the manager is silent: no file
+    PA.BEAT = os.path.join(str(R.RUNS), "manager-silent")    # the manager is silent: no file
     for i in WORLD.issues.values(): i["labels"] = ["blocked", "pack", "P1"]
     for _ in range(180):
         tick(); W.progress_alarm_tick()

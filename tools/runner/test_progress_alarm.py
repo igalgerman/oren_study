@@ -147,7 +147,8 @@ print("ok #3044")
 
 # #6449 standstill at 0 ready tasks reaches the phone. Fake beat file, fake clock, fake senders.
 import json
-assert REAL_BEAT.replace("\\", "/") == "/home/factory/link/watch/beat.json"
+from pathlib import Path
+assert Path(REAL_BEAT) == Path.home() / "link" / "watch" / "beat.json"
 class Still(Fake):
     def __init__(s, ok=True):
         super().__init__(); s.phone, s.ok = [], ok; s.beat = os.path.join(s.runs, "beat.json")

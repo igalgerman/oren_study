@@ -18,7 +18,7 @@ QUIET = str(_C.get("progress_quiet_hours", ""))
 EVERY_S, AGAIN_H, REMIND_H = 300, 3, 6
 CACHE_MAX_AGE = 600           # an older cache = watchdog trouble, not a stall: no verdict
 STATE = "progress_alarm.json"
-BEAT = "/home/factory/link/watch/beat.json"   # #6449: the manager's own check writes it every minute {at, standing, id, since, told_at}
+BEAT = Path.home() / "link" / "watch" / "beat.json"   # #6449: the manager's own check writes it every minute {at, standing, id, since, told_at}; under the home of the user the watchdog runs as (#5315)
 BEAT_STALE_S, STANDING_S = 600, 1800
 SIGNAL = re.compile(r"^\s*(RESULT|VERDICT)\b", re.M)
 
