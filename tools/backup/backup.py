@@ -4,6 +4,7 @@
         thing that opens an archive. The public key stays in the private folder (backup.pub); it can only lock
   python3 tools/backup/backup.py size                      file count, size, what is left out, and packed files to look at; writes nothing. While it works it says
         where it is (stderr): each entry, every few seconds the file it is at, and each large file before it is searched
+  python3 tools/backup/backup.py size --counts             only numbers: files and bytes per entry of the list, packed and per reason left out; no file name (#6460)
   python3 tools/backup/backup.py make FILE                 packs the list into FILE (a new file); needs only the public key
   python3 tools/backup/backup.py restore FILE --key PRIVATE_KEY [--to DIR] [--overwrite]
         every entry goes back to its place in the settings file, or under DIR/<entry name> with --to; a target that holds files is refused without --overwrite
@@ -331,6 +332,21 @@ def collect(pack, mark=b"", stats=None, say=None, keep=lambda data: data):
         tell(lambda: f"{name}: {done} files, {read / 1e6:.1f} MB read, {time.monotonic() - began:.0f} s", True)
     return files, left
 
+def breakdown(pack, mark):
+    """#6460: the lines of `size --counts`: files and bytes per entry of the list, packed and per reason left out. No file name, no content."""
+    stats = {}
+    files, left = collect(pack, mark, stats, keep=len)
+    count, size = Counter(), Counter()
+    def add(entry, what, n): count[entry, what] += 1; size[entry, what] += n
+    for arc, _, n in files: add(arc.partition("/")[0], "", n)
+    for why, arc in left:
+        entry, _, rel = arc.partition("/"); f = pack[entry] / rel if rel else pack[entry]
+        n = 0
+        with contextlib.suppress(OSError):
+            if f.is_file(): n = f.stat().st_size
+        add(entry, why, n)
+    return [f"{e}: {'left out, ' + w if w else 'packed'}{':' if w else ''} {count[e, w]} files, {size[e, w]} bytes" for e in pack for w in sorted({w for x, w in count if x == e})]
+
 def make_again(): print("not in the archive, make new ones on a new machine:"); [print("  " + x) for x in MAKE_NEW]
 
 def some(title, arcs, names):
@@ -397,7 +413,8 @@ def restore(src, places, private, to=None, overwrite=False, mine=()):
 def main(argv):
     ap = argparse.ArgumentParser(prog="backup.py"); sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("new-key").add_argument("private_key", type=Path, help="a new file OFF this machine")
-    sub.add_parser("size"); sub.add_parser("make").add_argument("file", type=Path)
+    sub.add_parser("size").add_argument("--counts", action="store_true", help="numbers per entry and per reason left out, no file name")
+    sub.add_parser("make").add_argument("file", type=Path)
     r = sub.add_parser("restore"); r.add_argument("file", type=Path); r.add_argument("--key", type=Path, required=True, help="the private key file made by new-key")
     r.add_argument("--to", type=Path); r.add_argument("--overwrite", action="store_true")
     a = ap.parse_args(argv)
@@ -409,6 +426,7 @@ def main(argv):
             return 0
         public, pack = settings(a.cmd == "restore")
         if a.cmd == "make": make(a.file, pack, public)
+        elif a.cmd == "size" and a.counts: print("\n".join(breakdown(pack, private_mark(public) if public.exists() else b"")))
         elif a.cmd == "size":
             files, left = collect(pack, private_mark(public) if public.exists() else b"", say=lambda line: print(line, file=sys.stderr, flush=True), keep=summary)
             report([(arc, *s) for arc, _, s in files], left)

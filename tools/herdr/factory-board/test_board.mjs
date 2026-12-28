@@ -290,6 +290,14 @@ t('3954: the healthy rows use the mockup words: when it went up (checked), runni
   const quiet = budget({ ...full, credit: { ...CREDIT, today_ok: 0, today_unread: 0, today_usd: 0 } }).paid[0].t
   assert.ok(quiet.endsWith('היום: 0 בדיקות, 0 דולר.'), quiet)
 })
+t('6455: budget shows both limits: used, even pace, reset, the binding one, estimate, the split with unknown said', () => {
+  const limits = { week: { pct: 8, even: 5.2, reset: 'Sat 17:00' }, five: { pct: 14, even: 19, reset: '02:30' }, binding: '5h', estimate: true, split: { workers: 2.4, reviews: 1.35, control: 1.29, else: null, else_unknown: true } }
+  const f = budget({ ...full, usage: { week: 8 }, limits })
+  const text = f.lines.map(x => x.t).join('\n')
+  for (const w of ['8%', '5%', '14%', '19%', '02:30', '17:00', 'מגביל עכשיו: חלון 5 השעות', 'הערכה', 'כל השאר לא ידוע', 'עובדים 2.4']) assert.ok(text.includes(w), `${w} in ${text}`)
+  assert.ok(f.summary.some(x => x.t === '· 5 שעות 14%' && x.tone === 'need'))
+  assert.ok(budget({ ...full, limits: { ...limits, binding: 'week', estimate: false, five: null } }).lines.some(x => x.t === 'חלון 5 השעות: אין קריאה.'))
+})
 t('3612: a pace figure that is the month-limit headroom is labelled as such and shows the account balance beside it; a plain one is unchanged', () => {
   const lines = p => budget({ ...full, credit: { ...CREDIT, pace: p } }).lines.map(x => x.t).join('\n')
   const a = lines({ ...PACE, left: 5, by_limit: true, account: 31 })
