@@ -64,6 +64,8 @@ def classify(gv, ready, refused, skipped, disk, dead, pause, pc_busy, core_full,
     if unread and not (busy is not None and isinstance(gv.get("lanes"), int) and busy >= gv["lanes"]): return {"code": "TIME-LIMIT", "text": "not read, time limit of the start checks: " + " ".join(f"#{n}" for n in unread), "issues": unread}
     kinds = set(refused.values())
     lanes = gv.get("lanes")
+    if "ci-queue" in kinds and not (busy is not None and isinstance(lanes, int) and busy >= lanes):      # #5915: it holds every new start, other ready issues or not
+        return out("CI-QUEUE", "the CI queue is long, no new start: " + " ".join(f"#{n}" for n in iss))
     if refused and busy is not None and isinstance(lanes, int):      # #3643: refusal codes only when no other startable issue is hidden behind them
         if busy >= lanes: return out("GOV-LANES", (gv.get("why") or "no free lane") + f": {busy} of {lanes} lane(s) busy" + (" (" + ", ".join(f"#{n} ({k})" for n, k in busy_list) + ")" if busy_list else ""))
         if ready > len(refused): kinds = set()               # free lane + other ready issues: the refused ones are not the reason

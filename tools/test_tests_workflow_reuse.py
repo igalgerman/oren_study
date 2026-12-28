@@ -1,7 +1,7 @@
 """#2468: the tests workflow keeps the runner pool from filling, without weakening a check.
 Static: short jobs folded (no `ci`/`setup` job; their steps live in `tools`), every job waits for `reuse`, `tests` still fails on any failed part, the
 tree status is written only after a green run that ran the game shards. Dynamic: the `reuse` step script runs against a fake `gh`:
-identical green tree -> reused=true; other tree / no PR / no status / API failure -> reused=false (full run); older queued main runs are cancelled."""
+identical green tree -> reused=true; other tree / no PR / no status / API failure -> reused=false (full run); it cancels no run (#5915: the concurrency group does)."""
 import shutil
 import os, re, subprocess, sys, tempfile, pathlib, stat
 
@@ -61,33 +61,26 @@ TREE = sh("git", "rev-parse", "HEAD^{tree}"); SHA = sh("git", "rev-parse", "HEAD
 fake.write_text('''#!/bin/bash
 echo "$@" >> "$FAKE_LOG"
 case "$*" in
-  *"-X POST"*"/cancel"*) exit 0;;
   *"actions/workflows/tests.yml/runs?head_sha"*) [ "$FAKE_PARENT" = fail ] && exit 1; echo "$FAKE_PARENT"; exit 0;;
-  *"actions/workflows/tests.yml/runs"*) printf '%s\\n' $FAKE_QUEUED; exit 0;;
   *"/commits/"*"parents"*) echo parentsha; exit 0;;
   *"/commits/"*"/pulls"*) [ "$FAKE_PR" = fail ] && exit 1; echo "$FAKE_PR"; exit 0;;
   *"/pulls/"*) echo headsha; exit 0;;
-  *"/actions/runs/"*"/jobs"*) id=$(echo "$*" | sed 's|.*actions/runs/\\([0-9]*\\)/jobs.*|\\1|'); case " $FAKE_STARTED " in *" $id "*) echo 3;; *) echo 0;; esac; exit 0;;
   *"/statuses"*) [ "$FAKE_STATUS" = fail ] && exit 1; case "$FAKE_STATUS" in 0) echo 0;; 1) echo 1;; *) case "$*" in *"game=$FAKE_STATUS\\\""*) echo 1;; *) echo 0;; esac;; esac; exit 0;;
 esac
 exit 1
 ''')
 fake.chmod(fake.stat().st_mode | stat.S_IEXEC)
-def run(pr="12", status="1", parent="1", queued="90 95 120 130", started="", event="push"):
+def run(pr="12", status="1", parent="1", event="push"):
     out = work / "out"; out.write_text(""); log = work / "log"; log.write_text("")
     env = dict(os.environ, PATH=f"{work/'bin'}:{os.environ['PATH']}", GITHUB_OUTPUT=str(out), GITHUB_SHA=SHA, GITHUB_RUN_ID="100", REPO="o/r", EVENT=event, PR_HEAD="prhead" if event == "pull_request" else "",
-               GH_TOKEN="x", FAKE_PR=pr, FAKE_STATUS=status, FAKE_PARENT=parent, FAKE_QUEUED=queued, FAKE_STARTED=started, FAKE_LOG=str(log))
+               GH_TOKEN="x", FAKE_PR=pr, FAKE_STATUS=status, FAKE_PARENT=parent, FAKE_LOG=str(log))
     p = subprocess.run([shutil.which("bash") or "bash", "-e", "-c", step], cwd=work / "repo", env=env, capture_output=True, text=True)
     assert p.returncode == 0, p.stderr
     o = out.read_text(); return ("reused=true" in o), log.read_text()
 
 r, log = run(); assert r, "green PR with the identical tree must be reused"
 assert "--jq" in log and f"tree={TREE} game=true" in log, "the status description must carry the checked-out tree"
-assert "runs/90/cancel" in log and "runs/95/cancel" in log, "older queued main runs are cancelled"
-# the fake backlog is filtered by id < GITHUB_RUN_ID inside the jq (the fake ignores jq), so only check that cancel is called per listed id
-# #2667: a queued run with a started job is not cancelled; one with none is
-_, log = run(queued="90 95", started="95")
-assert "runs/90/cancel" in log and "runs/95/cancel" not in log, "a queued run that has a started job must not be cancelled"
+assert "/cancel" not in log and "actions: write" not in J["reuse"], "#5915: superseded main runs are cancelled by the concurrency group, not by this step"
 # #2667: a tools-only PR status (game=false) of the identical tree is accepted, and the jq filter names the tree
 _, log = run(status="false"); assert f"tree={TREE} game=false" in log, "the game=false status of the identical tree is accepted"
 # #2667 review: a game=false status is accepted only when main's parent has a green tests run
@@ -100,7 +93,6 @@ assert not run(pr="")[0], "no PR for the commit -> full run"
 # #2468: a draft marked ready: the green result of the same head and the same merged tree is reused (a tools-only draft ran everything already)
 r, log = run(event="pull_request", status="false", parent="0")
 assert r and "commits/prhead/statuses" in log, "ready: the status of the PR head itself is read, the same head and tree need no parent check"
-assert "/cancel" not in log, "a PR run never cancels a main run"
 assert run(event="pull_request", status="true")[0]
 assert not run(event="pull_request", status="0")[0], "ready with no green full run of this tree (a game draft) -> full run"
 assert not run(event="pull_request", status="fail")[0], "ready + API failure -> full run"

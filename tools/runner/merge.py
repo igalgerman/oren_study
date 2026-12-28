@@ -1306,7 +1306,7 @@ def main_moved_while_held(n, h):
     same head (a sync that changes nothing must not loop). Unreadable = stays held."""
     mark = _R()._resume_file(n, "behind_released")
     if mark.exists() and mark.read_text(encoding="utf-8") == h.get("sha"): return False
-    if not (_R().BEHIND_BY(h.get("pr"), h.get("sha")) or 0) > 0: return False
+    if _R().ci_queue_why() or not (_R().BEHIND_BY(h.get("pr"), h.get("sha")) or 0) > 0: return False      # #5915: held: the one release per head is not spent
     mark.write_text(h.get("sha") or "", encoding="utf-8"); return True
 
 def _mark_refused(f, h):
@@ -1419,6 +1419,7 @@ def mech_update(pr, br, log=None):
     """#840: before a review and before a merge: a PR behind main or with a stale build gets main merged in + a rebuild, in a temp worktree (no model).
     One runner.log line and one PR comment per push. -> (rc, text, new_sha) like update_lane; rc 2 (a conflict in another file) is left to the resolver.
     #1376: for a GAME PR the worktree is made from the GAME checkout, so the rebuild (oren2/build_talents.py) runs inside the GAME tree."""
+    if held := _R().queue_holds_update(pr, log): return held        # #5915
     root, err = _R().mech_root()
     if not root:
         _R().log_to(log, f"[runner] #1376 #{pr}: {err}; no mechanical update")
@@ -1504,7 +1505,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         def update_unless_red():                                 # #3492: the update merges main in and pushes a NEW head with pending checks: a red head is judged BEFORE that
             red = _R().held_red(pr, log)
             if red: raise HeldRed(red)
-            return _R().mech_update(pr, br, log)
+            _R().queue_merge_hold(pr, sha); return _R().mech_update(pr, br, log)      # #5915
         try: _R().merge_ok_wait(pr, sha, log, update=update_unless_red)   # #904: a Tier R PR waits for the owner's merge-OK (raises MergeOkWaiting)
         except MergeOkUpdated as u:                              # #1252: main merged in / a conflict BEFORE the question
             if u.rc: return u.rc, u.out                          # 2 = conflict: integrate_with_resolve sends it to the resolver; the question comes after
@@ -1521,7 +1522,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         _R().log_to(log, guard_wait_line(pr, why, _R().ghcache.reset_wait())); raise GateUnreadable(why)
     if why:                                                      # #185/#636: never a draft / no-automerge / blocked / owner-merge PR, nor a CLOSED owner gate
         _R().disable_auto(pr, log); return 7, f"PR #{pr}: {why}"
-    rc, out, new = _R().mech_update(pr, br, log)                      # #840 (+#991): behind main or a stale build -> main merged + rebuilt, no model; CI then runs on the combined code
+    _R().queue_merge_hold(pr, sha); rc, out, new = _R().mech_update(pr, br, log)      # #5915, #840 (+#991): behind main or a stale build -> main merged + rebuilt, no model; CI then runs on the combined code
     if rc: return rc, out                                        # 2 = a conflict in another file: integrate_with_resolve sends it to the resolver (#262)
     if new:
         sha = new                                                # #185: the runner's own merge-main commit is the new head to match
