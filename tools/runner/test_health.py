@@ -456,6 +456,19 @@ assert H.flaky_update(s9, [rx, ry], T0, gh=two, repo="o/r", allow=ok_) == {"x": 
 g, _ = gh_of(green); s9 = {"flaky": {"x": T0}}
 assert H.flaky_update(s9, [rx], T0, gh=g, repo="o/r", allow=ok_) == {}, "a commit counted before the rule drops when its run is read"
 st10 = {}; assert H.flaky_update(st10, [rx], T0, gh=lambda p: (_ for _ in ()).throw(OSError("net")), repo="o/r", allow=ok_) == {"x": T0} and not st10.get("flaky_why"), "a failing read keeps the count, retries next tick"
+# a failed or skipped lookup is retried after the run left the recent list
+def down(p): raise OSError("net")
+for skip in ({"gh": down, "allow": ok_}, {"gh": fake_jobs, "allow": lambda r: (False, "low")}):
+    g, seen = gh_of(green); s13 = {}; H.flaky_update(s13, [rx], T0, repo="o/r", **skip)
+    s13 = json.loads(json.dumps(s13))      # through the state file
+    assert H.flaky_update(s13, [], T0 + 60, gh=g, repo="o/r", allow=ok_) == {} and seen and not s13["flaky_todo"], s13
+s13 = {}; H.flaky_update(s13, [rx], T0, gh=down, repo="o/r", allow=ok_)
+assert H.flaky_update(s13, [], T0 + 60, gh=fake_jobs, repo="o/r", allow=ok_) == {"x": T0} and s13["flaky_why"]["x"]["job"] == "shard (2)" and not s13["flaky_todo"], s13
+# another run of the commit that is still unread keeps it counted
+def half(p):
+    if "/runs/78/" in p: raise OSError("net")
+    return json.dumps({"jobs": green})
+s13 = {}; assert H.flaky_update(s13, [rx, ry], T0, gh=half, repo="o/r", allow=ok_) == {"x": T0} and s13["flaky_todo"] == {"78": "x"}, s13
 n_ = len(jcalls); st11 = {}; H.flaky_update(st11, [rx], T0, gh=fake_jobs, repo="o/r", allow=lambda r: (False, "low")); assert not st11.get("flaky_why") and len(jcalls) == n_, "no lookup on a low budget"
 st12 = {"flaky": {"x": T0 - 8 * 86400}, "flaky_why": {"x": {"job": "a", "step": "b"}, "gone": {"job": "c", "step": "d"}}}
 H.flaky_update(st12, [], T0); assert st12["flaky_why"] == {}, "old causes dropped with their commit"

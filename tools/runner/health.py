@@ -683,26 +683,33 @@ def flaky_update(st, runs, now, gh=None, repo=None, allow=None):
     """A commit whose tests passed only on a re-run (run_attempt >= 2, success) counts once; kept 7 days. -> {sha: ts}.
     #2160: with `gh` attempt 1 is read once per run (budget-guarded). Flaky: its failed job + step is kept in st["flaky_why"] {sha: {job, step}}, dropped
     with its commit after 7 days. Not flaky (flaky_cause -> None): the run goes to st["flaky_no"] {run id: ts} and the commit is not counted, unless another
-    re-run of it failed. A failed read leaves the commit counted and is retried next tick."""
+    re-run of it failed. A failed or skipped read leaves the commit counted; the run waits in st["flaky_todo"] {run id: sha} and is retried on a later
+    tick, also after it left the recent-run list."""
     fl = {k: v for k, v in (st.get("flaky") or {}).items() if now - v <= 7 * DAY}
     no = {k: v for k, v in (st.get("flaky_no") or {}).items() if now - v <= 7 * DAY}
     reruns = [r for r in runs or [] if r.get("name") == TEST_WORKFLOW and (r.get("run_attempt") or 1) >= 2 and r.get("conclusion") == "success"]
     for r in reruns:
         if r.get("head_sha") not in fl and str(r.get("id")) not in no: fl[r["head_sha"]] = now
     why = {k: v for k, v in (st.get("flaky_why") or {}).items() if k in fl}
-    st["flaky"], st["flaky_why"], st["flaky_no"] = fl, why, no
+    todo = dict(st.get("flaky_todo") or {})
+    todo.update({str(r["id"]): r["head_sha"] for r in reruns if r.get("id") and str(r["id"]) not in no})
+    todo = {k: v for k, v in todo.items() if v in fl and v not in why}
+    st["flaky"], st["flaky_why"], st["flaky_no"], st["flaky_todo"] = fl, why, no, todo
     if gh and repo:
-        todo = [r for r in reruns if r.get("id") and str(r["id"]) not in no and r.get("head_sha") in fl and r["head_sha"] not in why]
-        for r in todo[:FLAKY_LOOKUPS]:
-            sha = r["head_sha"]
-            if sha in why: continue
+        for rid, sha in list(todo.items())[:FLAKY_LOOKUPS]:
+            if rid not in todo: continue
             if allow and not allow("health")[0]: break
-            try: cause = flaky_cause(gh, repo, r)
-            except Exception: continue
-            if cause: why[sha] = cause
+            try: cause = flaky_cause(gh, repo, {"id": rid})
+            except Exception:
+                todo[rid] = todo.pop(rid)      # to the back of the queue: a read that keeps failing must not hold up the others
+                continue
+            del todo[rid]
+            if cause:
+                why[sha] = cause
+                for k in [k for k, v in todo.items() if v == sha]: del todo[k]
             else:
-                no[str(r["id"])] = now
-                if all(str(x.get("id")) in no for x in reruns if x.get("head_sha") == sha): fl.pop(sha, None)
+                no[rid] = now
+                if sha not in todo.values(): fl.pop(sha, None)
     return fl
 
 def flaky_text(st):
