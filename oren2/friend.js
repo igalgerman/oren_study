@@ -81,20 +81,20 @@ FR.mount=()=>{if(petOnScreen())return FR.unmount();ensure();moodSet();const s=el
 FR.unmount=()=>{if(el){el.hidden=true;el.classList.remove('joy','sad');if(bub)bub.hidden=true;}document.body.classList.remove('fron');};
 FR.shown=()=>!!(el&&!el.hidden&&el.isConnected);
 function anim(c){if(!el)return;moodSet();el.classList.remove('joy','sad');void el.offsetWidth;el.classList.add(c);}
-/* #6406 reserve space between the chessboard and answers for the hint on phones. */
-function placeChessHint(){
-  if(!matchMedia('(max-width:520px)').matches)return;
-  const answers=$('#sTal:not([hidden]) .cz .czb + .chs');
-  if(answers){bub.setAttribute('aria-hidden','true');answers.before(bub);}
+/* #6406 on a phone the light/dark chess task has the bubble over the question card: not in the layout, so no button moves or is covered. */
+function placeChessBubble(){
+  const b=matchMedia('(max-width:520px)').matches&&$('#sTal:not([hidden]) .czb.clr'),card=b&&b.previousElementSibling;
+  bub.classList.toggle('over',!!card);
+  bub.style.top=card?Math.max(0,card.getBoundingClientRect().top)+'px':'';
 }
 /* show a line in the bubble (and on the math screen's own bubble when the friend there talks) */
-function bubble(t,ms,isHint){if(petOnScreen()){const b=$('#bText');if(b)b.innerHTML=t;return;}if(!FR.shown())return;
-  el.prepend(bub);bub.innerHTML=t;bub.hidden=false;bub.classList.remove('pop');
-  if(isHint)placeChessHint();
+function bubble(t,ms){if(petOnScreen()){const b=$('#bText');if(b)b.innerHTML=t;return;}if(!FR.shown())return;
+  bub.innerHTML=t;bub.hidden=false;bub.classList.remove('pop');
+  placeChessBubble();
   void bub.offsetWidth;bub.classList.add('pop');clearTimeout(bubT);bubT=setTimeout(()=>{if(bub)bub.hidden=true;},D(ms||2200));}
 const onAct=()=>['sTal','sPlay'].some(id=>{const e=$('#'+id);return e&&!e.hidden;});
 let hintAt=0;   /* #409 a hint just said keeps the bubble and the voice: a reaction line right after it is skipped */
-function talk(t,o){o=o||{};if(!o.hint&&!o.force&&Date.now()-hintAt<1500)return t;/* #1421 only a reaction to a mistake is skipped after a hint; praise and the oops line always show */last=t;FR.log.push(t);if(FR.log.length>50)FR.log.shift();if(!FR.shown()&&onAct())FR.mount();if(!o.nobub)bubble(t,o.ms,o.hint);if(!o.quiet)voice(o.sp||T.spk(t));return t;}
+function talk(t,o){o=o||{};if(!o.hint&&!o.force&&Date.now()-hintAt<1500)return t;/* #1421 only a reaction to a mistake is skipped after a hint; praise and the oops line always show */last=t;FR.log.push(t);if(FR.log.length>50)FR.log.shift();if(!FR.shown()&&onAct())FR.mount();if(!o.nobub)bubble(t,o.ms);if(!o.quiet)voice(o.sp||T.spk(t));return t;}
 /* #53 every friend line in the friend's own voice (s: the spoken text; FR.said keeps them for the tests) */
 let vSay='',vSayAt=0;
 function voice(s){if(s===vSay&&Date.now()-vSayAt<2500)return;vSay=s;vSayAt=Date.now();FR.said.push(s);if(FR.said.length>50)FR.said.shift();O.say(s,'he',0,VOICE);}

@@ -853,11 +853,11 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     return failures;
   });
   ok('#6250 both activity help lines are in the friend\'s voice list', !activityHelp.length, activityHelp.join(' | '));
-  // --- #6406 at both phone heights, the chess light/dark hint leaves both controls clear ---
-  if (L.variant === 'phone') for (const height of [844, 780]) {
-    await p.setViewportSize({ width: 390, height });
+  // --- #6406 on tall and short phones, every help tap on the chess light/dark task keeps the controls on screen and clear ---
+  if (L.variant === 'phone') for (const [width, height] of [[390, 844], [390, 780], [375, 667], [360, 640]]) {
+    await p.setViewportSize({ width, height });
     await p.evaluate(() => {
-      window.OREN.save.set.skip = 'all';
+      window.__fast = true; window.OREN.save.set.skip = 'all';
       document.querySelector('#ov').hidden = true;
       window.TAL.ACT['chess-board'].run(() => {});
       window.CHESS.cur.solve(); // Finish the row task to reach light/dark.
@@ -865,25 +865,31 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     await p.waitForFunction(() => window.__quiz.i === 1);
     // Keep the hint visible long enough to measure the bubble at full size.
     await p.evaluate(() => { window.__fast = false; });
-    await p.locator('#sTal .helpbtn').tap();
-    const layout = await p.evaluate(() => {
-      window.__fast = true;
+    const measure = () => p.evaluate(() => {
       const bubble = document.querySelector('.frb:not([hidden])');
       if (bubble) bubble.getAnimations().forEach(animation => animation.finish());
-      const rect = element => element && element.getBoundingClientRect().toJSON();
-      return {
-        bubble: rect(bubble),
-        help: rect(document.querySelector('#sTal .helpbtn')),
-        skip: rect(document.querySelector('#sTal .skipbtn')),
-        board: rect(document.querySelector('#sTal .cz .czb')),
-        answers: rect(document.querySelector('#sTal .cz .chs'))
-      };
+      const rect = element => element && element.getClientRects().length ? element.getBoundingClientRect().toJSON() : null;
+      const at = selector => rect(document.querySelector('#sTal ' + selector));
+      return { bubble: rect(bubble), board: at('.czb'), help: at('.helpbtn'), skip: at('.skipbtn'), answers: at('.cz .chs'), box: at('.helpbox'),
+        done: document.querySelector('#sTal .helpbtn').disabled };
     });
-    const visible = box => box && box.width > 0 && box.height > 0;
     const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-    const controls = [layout.board, layout.help, layout.skip, layout.answers];
-    ok('#6406 the chess light/dark hint clears the board, answers, help and skip at 390×' + height,
-      visible(layout.bubble) && controls.every(box => visible(box) && !overlaps(layout.bubble, box)), JSON.stringify(layout));
+    const inside = box => box && box.width > 0 && box.top >= 0 && box.left >= 0 && box.right <= width && box.bottom <= height;
+    const start = await measure(), bad = [];
+    for (let tap = 1; tap <= 3; tap++) {
+      await p.locator('#sTal .helpbtn').tap();
+      await sleep(500); // the help box slides in
+      const now = await measure(), names = ['board', 'help', 'skip', 'answers'].concat(tap === 3 ? ['box'] : []);
+      const moved = ['board', 'help', 'skip', 'answers'].filter(n => Math.abs(now[n].top - start[n].top) > 4);
+      const off = names.filter(n => !inside(now[n]) || (now.bubble && overlaps(now.bubble, now[n])));
+      if (!now.bubble || moved.length || off.length) bad.push(JSON.stringify({ tap, moved, off, now }));
+    }
+    await p.evaluate(() => { document.querySelector('.frb').hidden = true; });
+    const closed = await measure();
+    const jumped = ['board', 'help', 'skip', 'answers'].filter(n => Math.abs(closed[n].top - start[n].top) > 4);
+    ok('#6406 chess light/dark help keeps board, answers, help, skip and the answer box on screen and clear, nothing moves, at ' + width + '×' + height,
+      !bad.length && !jumped.length, bad.join(' | ') + ' ' + jumped.join(','));
+    await p.evaluate(() => { window.__fast = true; });
   }
   if (L.variant === 'phone') await p.setViewportSize(L.VIEWPORT.viewport);
   // --- #6206 the 'did you like it?' strip on home never sits on a button: the usual home, a home taller than the window (a long friend line), home with the doors (no daily path); scrolled up and down ---
