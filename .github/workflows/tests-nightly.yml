@@ -1,6 +1,7 @@
 name: tests-nightly
 # #2453: what a PR run does not repeat, so the PR run is shorter and nothing is lost:
 #   every night: ALL game suites (the phone twins of help, explore2, gaps, english2, health, music2, chess that a PR skips), and ALL tool tests (test_bench too);
+#   every night: ALL tool tests again with the clock 30 and 90 days ahead (#6465, job moved-clock): a date-bound test gets a task, the run stays green;
 #   every Sunday: the full second tool run with the game tree removed (a PR runs it only for files that name the game tree).
 # A failed run here is picked up by the watchdog (tools/runner/nightly_ci_watch.py) -> orchestrator + Slack + Dot. No secret is used.
 on:
@@ -85,3 +86,23 @@ jobs:
           else
             echo "not Sunday: the weekly full second run is skipped"
           fi
+  moved-clock:          # #6465: a test that passes today and fails on a later date gets a task (the watchdog reads the job's `date-bound` notice)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        offset: [30, 90]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: '3.12'
+      - name: All Python tool tests with the clock ${{ matrix.offset }} days ahead
+        if: hashFiles('tools/runner/runner.py') != ''
+        run: python3 tools/run_tool_tests.py --all --moved ${{ matrix.offset }}
