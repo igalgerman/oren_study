@@ -17,6 +17,20 @@ def fix_cause(tfail, ci_rule):
     """Pure: the cause of a review FIX round: test | ci_rule | review."""
     return "test" if tfail else "ci_rule" if ci_rule else "review"
 
+def is_review(e):
+    """Pure (#2026): a verdict a reviewer really gave: review_pass, or a review_fix that is no pre-check bounce ("no review was started", #3230) and no tester FAIL."""
+    ev = e.get("event")
+    return ev == "review_pass" or (ev == "review_fix" and not e.get("bounce") and e.get("cause") != "test")
+
+def review_counts(events):
+    """Pure (#2026): the reviewer verdicts behind every FIX rate -> (passes, [review_fix events]). One FIX per issue and head: a resumed run logs the same verdict again."""
+    passes, fixes = 0, {}
+    for i, e in enumerate(events):
+        if not is_review(e): continue
+        if e["event"] == "review_pass": passes += 1
+        else: fixes[(e.get("issue"), e.get("head") or i)] = e
+    return passes, list(fixes.values())
+
 SENT = (("main_red", "main red"), ("own_ci", "own CI"), ("reviewer", "reviewer points"), ("conflict", "conflict"))
 
 def sent_cause(verdict, main_red=()):
