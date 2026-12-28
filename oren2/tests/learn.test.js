@@ -509,8 +509,9 @@ async function ui(variant) {
   // #6108 maths screens: nothing hidden or too small. Each question is chosen, not left to the draw: the longest word problem, a sum with a bundle picture.
   { const { walkScreens, walkLine } = require('./walk'), before = p.viewportSize(), walk = async (name, ids, open, rule) => out.push(walkLine(V + '#6108 ' + name, await walkScreens(ids, open, rule)));
     const open = (id, pick) => p.evaluate(([id, pick]) => { const O = window.OREN, l = O.ALLLV.find(x => x.id === id), D = document; D.getElementById('dlg').hidden = true; D.getElementById('ov').hidden = true; let qs;
-      if (pick) { const pool = Array.from({ length: 150 }, () => l.gen(0)), len = q => { const e = D.createElement('div'); e.innerHTML = window.__oren4.questionHTML(q); return e.textContent.length; };
-        const q = pick === 'five' ? pool.find(q => q.f && q.f[0] === 5 && q.f[1] === 5) : pick === 'long' ? pool.filter(q => q.k !== 'ch').sort((a, b) => len(b) - len(a))[0] : pool.find(q => { const v = q.k === 'bin' && window.HELP.explain(q, { unit: l.u.id }); return v && v.visual && v.visual.svg && v.visual.svg.includes('<g') && !window.HELP.leaks(v.visual.cap + v.visual.svg, String(q.ans)); });
+      if (pick === 'five') qs = [{ k: 'bin', l: 5, op: '×', r: 5, res: 25, miss: 'res', ans: 25, pre: 'rep', f: [5, 5] }];   // #6411 fixed 5 x 5 (as the core's GM.rep builds it), no random draws
+      else if (pick) { const pool = Array.from({ length: 150 }, () => l.gen(0)), len = q => { const e = D.createElement('div'); e.innerHTML = window.__oren4.questionHTML(q); return e.textContent.length; };
+        const q = pick === 'long' ? pool.filter(q => q.k !== 'ch').sort((a, b) => len(b) - len(a))[0] : pool.find(q => { const v = q.k === 'bin' && window.HELP.explain(q, { unit: l.u.id }); return v && v.visual && v.visual.svg && v.visual.svg.includes('<g') && !window.HELP.leaks(v.visual.cap + v.visual.svg, String(q.ans)); });
         if (!q) throw new Error('no such question'); qs = [q]; }
       window.__oren4.playLevel(l, qs); }, [id, pick]);
     const tapHelp = () => p.evaluate(() => { const h = document.querySelector('#sPlay .helpbtn'); if (!h) throw new Error('no help button'); h.click(); });
