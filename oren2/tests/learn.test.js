@@ -523,8 +523,19 @@ async function ui(variant) {
       await p.setViewportSize({ width: 360, height: 640 });
       const words = await p.evaluate(() => window.OREN.ALLLV.filter(l => /^word-\d+-[12]$/.test(l.id)).map(l => l.id));
       await walk('360x640, the longest word problem: help, skip and the keypad are fully visible', words, async id => { await open(id, 'long'); await sleep(60); if (id === 'word-9-2') await shot(p, '4-long-word-360x640'); }, () => seen('#sPlay .helpbtn, #sPlay .skipbtn, #pad:not([hidden]) .key'));
+      // #6405 before any scroll the number pad covers none of the hint, help and skip buttons
+      for (const height of [844, 761, 720, 667]) {   // 761 and 720: a phone with the browser's bars, both sides of the 760 px step
+        await p.setViewportSize({ width: 390, height });
+        await open('mul-0-1', 'long'); await sleep(400);
+        ok(await p.evaluate(() => [window, ...document.querySelectorAll('#screens, #sPlay, #sPlay *')].every(e => !(e.scrollTop || e.scrollY))), V + '#6405 390x' + height + ': the screen is not scrolled');
+        for (const selector of ['.hintrow .lsn:enabled', '.helpbtn:enabled', '.skipbtn:enabled']) {
+          const visibility = await seen('#sPlay ' + selector);
+          ok(visibility === true, V + '#6405 390x' + height + ' mul-0-1: ' + selector + ' is not covered by the number pad', visibility);
+        }
+        await shot(p, '4-mul-0-1-390x' + height);
+      }
       await p.setViewportSize(before);
-      const runs = await p.evaluate(() => window.OREN.ALLLV.filter(l => l.mode === 'run').map(l => l.id));
+      const runs =await p.evaluate(() => window.OREN.ALLLV.filter(l => l.mode === 'run').map(l => l.id));
       // at the start line the figure is 3 px over the scene's edge; the scene cuts it there (overflow hidden)
       await walk('the runner stays in its own scene, over no button, with the help clue open', runs, async id => { await open(id); await tapHelp(); await sleep(60); if (id === 'num-pv3-1') { await p.evaluate(() => document.querySelector('.pvrow').scrollIntoView({ block: 'center' })); await shot(p, '4-place-value-clue'); } },
         () => p.evaluate(() => { const r = document.getElementById('runner').getBoundingClientRect(), s = document.querySelector('#sPlay .scn').getBoundingClientRect(); if (s.width < 200 || r.left < s.left - 4 || r.right > s.right + 4 || r.top < s.top - 1 || r.bottom > s.bottom + 1) return 'runner outside its scene ' + Math.round(s.width);

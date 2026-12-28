@@ -5058,8 +5058,9 @@ svg.tl{width:60px;height:60px;display:block}
 /* #6208 help tap 3: the keypad is away while the solved example is open, so every step can be seen */
 #sPlay .play:has(.helpq.sim) .pad{display:none}
 #sPlay .helpbox{scroll-margin:10px}#sPlay .hq-go{margin:8px auto 4px}
+/* #6405 every phone too: help and skip stacked were under the keypad before a scroll */
 /* #6108 a low window or a small phone: lesson, help and skip side by side and a lower keypad, so the keypad covers none of them */
-@media (max-width:440px) and (max-height:700px),(min-width:761px) and (max-height:800px){
+@media (max-width:440px),(min-width:761px) and (max-height:800px){
  #sPlay .left{width:100%;max-width:760px;flex-flow:row wrap;justify-content:center;gap:8px 10px}
  #sPlay .left>*{flex:0 1 100%}
  #sPlay .left>.talk{justify-content:center}
@@ -5068,8 +5069,9 @@ svg.tl{width:60px;height:60px;display:block}
  #sPlay .left>.helpq:has(>.helpbox:not([hidden])){flex:0 1 100%}
  #sPlay .play{gap:8px}
 }
-@media (max-width:440px) and (max-height:700px){
+@media (max-width:440px) and (max-height:760px){
  #sPlay .pad{grid-template-columns:repeat(6,1fr)}
+ #sPlay .key{height:46px}
  #sPlay .left{row-gap:6px}
  #sPlay .wcard{line-height:1.5;padding-block:7px}
  #sPlay .scn.build{padding-top:18px}
