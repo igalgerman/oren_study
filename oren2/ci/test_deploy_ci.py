@@ -241,6 +241,11 @@ for ev in ("workflow_run", "schedule"):
     ok, why = d.guard(ev, "b", "c", "b", always, never); assert not ok and "already" in why, why
     ok, why = d.guard(ev, "b", "c", "b", never, always); assert not ok and "older" in why, why
 assert d.guard("workflow_dispatch", "c", "c", "b", always, always)[0] is True
+with patch.object(d.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, '{"actions_caches": []}', "")):
+    assert d.older_than_deployed("b" * 40) is False                                  # no earlier deploy try
+with patch.object(d.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", "HTTP 502")):
+    try: d.older_than_deployed("b" * 40); raise AssertionError("an unreadable answer must stop the run")
+    except SystemExit as e: assert "last deploy" in str(e), e
 never_older = patch.object(d, "older_than_deployed", never)
 never_older.start()
 os.environ.update(EVENT="schedule", PLAN_SHA="a", MAIN_SHA="c", GREEN_SHA="b"); open(outp, "w").close()
