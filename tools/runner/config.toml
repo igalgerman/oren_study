@@ -68,6 +68,8 @@ reports_dir = "C:/work/Oren_study/reports"   # #5315: progress files of the owne
 system_root = "C:/Windows"      # #5315: Windows only (codex_launch.py), used when the SystemRoot variable is missing
 this_machine = "pc"             # #5322: the name of this machine in [machines] below; another machine sets its own in config.local.toml
 sync_minutes = 1   # #1877: every watchdog tick
+live_merge_tries = 10   # #5376: include the immediate check in the retry count
+live_merge_wait_s = 60   # seconds between checks while waiting for watchdog sync
 # game_checkout = "C:/work/Oren_study/game"   # #854: local GAME checkout; set it to start the mirror (tools/split/mirror.py); unset = mirror off
 stuck_hours = 2
 pass_lock_max_min = 10          # #1067: the watchdog ends a runner pass that holds pass.lock longer than this

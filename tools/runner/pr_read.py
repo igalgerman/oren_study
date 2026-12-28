@@ -17,7 +17,8 @@ def _shape(p):
     return {"number": p.get("number"), "title": p.get("title", ""), "body": p.get("body") or "", "state": _state(p), "isDraft": bool(p.get("draft")),
             "labels": _labels(p), "headRefName": (p.get("head") or {}).get("ref", ""), "headRefOid": (p.get("head") or {}).get("sha", ""),
             "createdAt": p.get("created_at") or "", "updatedAt": p.get("updated_at") or "", "mergedAt": p.get("merged_at"), "closedAt": p.get("closed_at"),
-            "url": p.get("html_url", ""), "author": {"login": (p.get("user") or {}).get("login", "")}, "autoMergeRequest": p.get("auto_merge")}
+            "url": p.get("html_url", ""), "author": {"login": (p.get("user") or {}).get("login", "")},
+            "mergeCommit": pr_rest.merge_commit(p), "autoMergeRequest": p.get("auto_merge")}
 
 def _commits(cm):
     return [{"oid": x.get("sha", ""), "committedDate": ((x.get("commit") or {}).get("committer") or {}).get("date", ""),

@@ -2,6 +2,7 @@
 Run: python3 tools/runner/test_live_cmd.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-livecmd-"); os.environ["OREN_TEST"] = "1"
 import json, sys
+from unittest.mock import patch
 import fakegh; fakegh.install()
 sys.argv.append("--dry-run")
 import live_cmd as L
@@ -85,14 +86,12 @@ try:
 finally:
     for k, v in saved.items(): setattr(r, k, v)
 
-# ---- pr_live_check: only a trusted author's merged PR; its body line is run in the main checkout
+# ---- pr_live_check: only a trusted author's merged PR
 sv = (r.remote.find_pr, r.run)
 try:
     ran = []
     r.run = lambda a, cwd=None, timeout=None, **k: (ran.append((a, cwd)), (0, "1:x"))[1]
-    r.remote.find_pr = lambda *a, **k: {"number": 5, "body": "x\nLIVE-CHECK: grep -n x tools/a.py\n", "author": {"login": r.trust.OWNER}, "mergeCommit": {"oid": "a" * 40}}
-    okc, line = r.pr_live_check(7); assert okc is True and ran and ran[-1][1] == str(r.MAIN_CHECKOUT), (okc, line, ran)
-    ran.clear(); r.remote.find_pr = lambda *a, **k: {"number": 5, "body": "LIVE-CHECK: grep -n x tools/a.py", "author": {"login": "someone-else"}}
+    r.remote.find_pr = lambda *a, **k: {"number": 5, "body": "LIVE-CHECK: grep -n x tools/a.py", "author": {"login": "someone-else"}}
     assert r.pr_live_check(7)[0] is None and not ran, "an untrusted PR's line is never run"
     r.remote.find_pr = lambda *a, **k: None; assert r.pr_live_check(7)[0] is None
     def refused(*a, **k): raise RuntimeError("read refused")
@@ -110,9 +109,13 @@ old_head = commit("old"); merge_sha = commit("fixed"); git(repo, "reset", "-q", 
 sv = (r.remote.find_pr, r.run, r.MAIN_CHECKOUT, dict(r.CFG))
 real_run = r.run
 try:
-    checks, naps = [], []
+    checks, naps, head_reads = [], [], []
     def run_spy(a, cwd=None, timeout=None, **k):
-        if a[0] == "git": return real_run(a, cwd=cwd, timeout=timeout, **k)
+        if a[0] == "git":
+            if a[1] == "rev-parse":
+                head_reads.append(a)
+            return real_run(a, cwd=cwd, timeout=timeout, **k)
+        assert pathlib.Path(cwd) == r.MAIN_CHECKOUT
         checks.append(a); return (0 if pathlib.Path(cwd, "a.txt").read_text() == "fixed" else 1), ""
     r.run, r.MAIN_CHECKOUT = run_spy, pathlib.Path(repo)
     r.CFG.update(live_merge_tries=4, live_merge_wait_s=7)
@@ -125,9 +128,10 @@ try:
         r.remote.find_pr = find
     # behind (the merge is known, or not fetched yet): every try, then "not run", the command never runs
     for sha in (merge_sha, "b" * 40):
-        pr(sha); checks.clear(); naps.clear()
+        pr(sha); checks.clear(); naps.clear(); head_reads.clear()
         okc, line = r.pr_live_check(7, sleep=naps.append)
         assert okc is None and not checks and naps == [7, 7, 7], (okc, line, checks, naps)
+        assert len(head_reads) == r.CFG["live_merge_tries"], head_reads
         assert line.startswith("LIVE-CHECK not run") and sha[:12] in line and old_head[:12] in line and "4 tries" in line, line
     # catches up during the wait
     pr(merge_sha); checks.clear(); naps.clear()
@@ -166,6 +170,11 @@ try:
         said = [a[-1] for a in posted if a[:2] == ("issue", "comment")]
         assert said and "LIVE-CHECK not run" in said[0] and merge_sha[:12] in said[0] and old_head[:12] in said[0] and "failed" not in said[0], said
         assert not any(a[:2] == ("issue", "close") for a in posted), posted
+        posted.clear()
+        with patch.object(r.time, "sleep", side_effect=lambda seconds: git(repo, "reset", "-q", "--hard", merge_sha)) as sleep:
+            assert r.finish_issue(7, "Merged.") is True and len(checks) == 1
+            sleep.assert_called_once_with(0)
+        assert any(a[:2] == ("issue", "close") and "\nLIVE: LIVE-CHECK ok" in a[-1] for a in posted), posted
     finally:
         for k, v in keep.items(): setattr(r, k, v)
 finally:
