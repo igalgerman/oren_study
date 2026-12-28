@@ -105,6 +105,13 @@ def post_how(post):
             "name ending in .md. Then run this command alone, the path written out in full in place of /FULL/PATH: no variable, no cd, no chain, never `--body`. "
             "The command guard can refuse other shapes)")
 
+def stuck_how(n, pr, repo):
+    """#6463: a cloud reviewer whose post is refused reports it the same file way. Near the end of the prompt, so the launch length cap keeps it."""
+    return (" If that comment cannot be posted (a refused or failed command), do not put the verdict anywhere else and try no other shape: "
+            f"with the Write tool put the one line `RESULT: STUCK review of PR #{pr}: <why>` in a new .md file in your scratch dir, "
+            f"run `gh issue comment {n} --repo {repo} --body-file /FULL/PATH/stuck.md` alone (that path written out in full) and stop. "
+            "<why> says in words which shape was refused; never quote the command.")
+
 def _report(post):
     """How the answer reaches the runner: a cloud run posts ONE PR comment (the runner waits for it); a local run just ends with it."""
     return (f" Then post ONE comment on the PR ({post_how(post)}) with those lines: the runner reads ONLY that comment." if post

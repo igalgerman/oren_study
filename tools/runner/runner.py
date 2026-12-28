@@ -2666,9 +2666,8 @@ def remote_review_prompt(n, pr, round1="", plan=None):
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mp-code-review skill (the project skill, .claude/skills/mp-code-review); if it cannot load, review the same way yourself "
             f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Then post ONE comment on the PR "
             f"({severity.post_how(f'gh pr comment {pr} --repo {cur_repo()} --body-file <file>')}). The runner reads ONLY that comment: put the verdict on its own line starting with VERDICT: (no backticks). "
-            f"If that comment cannot be posted (a refused or failed command), do not put the verdict anywhere else: post `RESULT: STUCK review of PR #{pr}: <why>` with `gh issue comment {n} --repo {REPO} --body <that line>` and stop. "
             + SKILL_NOTE_CLOUD + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1, n, pr)
-            + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else "") + plan.get("delta", "") + TOKEN_NOTE + block)
+            + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else "") + plan.get("delta", "") + severity.stuck_how(n, pr, REPO) + TOKEN_NOTE + block)
 
 def owner_phone_push(text):
     """#3447: the credit-lane stop alert must reach the PHONE (owner_push.send stops at the console notice)."""
