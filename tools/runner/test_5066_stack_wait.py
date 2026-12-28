@@ -133,3 +133,53 @@ for released in (True, False):
     assert RS.stack_holders(branch_issue, [pull], {root, *refs}, R.RUNS, released=released) == set()
     assert RS.stack_holders(branch_issue, [{**pull, "number": 6363}], {root, *refs}, R.RUNS, released=released) == {root}
 print("ok #6379 a PR cannot hold its own merge")
+
+# #6379 (reopened): the hand merge command passes the PR as text, the record holds a number.
+assert "stacked on #5370" in R.stack_refusal(pr_issues(body), pr="6363", **options)
+refusal = R.stack_refusal(pr_issues(body), pr=str(root_pr), **options)
+assert not refusal, refusal
+for released in (True, False):
+    assert RS.stack_holders(branch_issue, [{**pull, "number": str(root_pr)}], {root, *refs}, R.RUNS, released=released) == set()
+# the status line reads the cached PR list: the PR does not wait for itself there either
+R.blocker_open = lambda b: True
+for cached_number in (root_pr, str(root_pr)):
+    R.cached_prs = lambda: [{"number": cached_number}]
+    for pr in (root_pr, str(root_pr)):
+        assert not R.stack_waits(refs[0], {**ok, "pr": pr, "sha": CH}), repr(pr)
+    assert R.stack_waits(refs[0], {**ok, "pr": 6363, "sha": CH}), "another PR stacked on the open 6362 still waits"
+print("ok #6379 the text form of the PR number")
+
+# Exercise the same merge guard as the hand command, with the PR number as text.
+from unittest.mock import patch
+
+def read_merge_fixture(*args, **kwargs):
+    if args[:2] == ("issue", "view"):
+        return gh(*args, **kwargs)
+    if args[:3] == ("pr", "view", str(root_pr)) and "isDraft" in args[-1]:
+        return 0, json.dumps({
+            "isDraft": False, "labels": [{"name": "owner-merge"}], "body": body,
+            "files": [], "headRefName": f"lane/{root}", "headRefOid": CH,
+        })
+    if args[:3] == ("pr", "view", str(root_pr)):
+        return 0, json.dumps({"state": "OPEN"})
+    if args[0] == "api" and "/compare/" in args[1]:
+        return 0, "identical"
+    raise AssertionError(args)
+
+with patch.multiple(R, gh=read_merge_fixture, not_here=lambda: "",
+                    with_patches=lambda pr, data, log: data,
+                    ISSUE_LABELS=lambda *args: [],
+                    owner_allow=lambda *args: (True, False, "")), patch.object(R, "head_gate", return_value=None) as head_gate:
+    refusal = R.merge_block(str(root_pr))
+    assert not refusal, refusal
+    head_gate.assert_called_once_with(str(root_pr), CH, body, body, False, False, False)
+
+# Status reports only the real parent when both records are present.
+other_issue, other_pr = 5369, 6361
+R._resume_file(refs[0], "stacked_on").write_text(json.dumps({
+    str(root): {"pr": root_pr, "sha": CH},
+    str(other_issue): {"pr": other_pr, "sha": NEW},
+}))
+R.cached_prs = lambda: [{"number": root_pr}, {"number": other_pr}]
+why = R.stack_why(refs[0], look({**ok, "pr": str(root_pr), "sha": CH}))
+assert why == f"stacked on #{other_issue}, its PR is not merged", why
