@@ -255,11 +255,12 @@ def split(runs, nums, fix=()):
 
 WORKING_MAX_AGE_S = 300
 
-def write_working(runs, now, nums=None, local=0, cloud=0, ready=None, held=None, full=False):
+def write_working(runs, now, nums=None, local=0, cloud=0, ready=None, held=None, full=False, express=0, express_lanes=0):
     """#2614: the one count, in .runs/working.json (nums None = unknown: poller down). Governor log, over-cap alarm and panel read it.
     #3397: also the can-start list the lane line counted (`ready` = the startable numbers, `held` = {owner: [n], core: [n]}): board.build() reads the working AND the can-start
     number from here, so the lane line, board.json and the console cannot count them three ways."""
     rec = {"at": now, "unknown": True} if nums is None else {"at": now, "n": len(nums), "local": local, "cloud": cloud, "labels": list(nums)}
+    if nums is not None and express_lanes: rec["express"], rec["express_lanes"] = express, express_lanes      # #6440: express runs sit beside the normal lanes (fix_room)
     if nums is not None and ready is not None: rec["ready"] = len(ready); rec["ready_nums"] = sorted(ready); rec["held"] = {k: sorted(v) for k, v in (held or {}).items()}
     try:
         f = Path(runs) / "working.json"
@@ -497,7 +498,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         hs = [h for h in hand_started(issues, stale_owner(runs, now)) if h not in nums]      # #4860: hand-started runs the pass counts as busy: the line names them (was silent: 0 working, idle)
         if hs and len(nums) < m and rd and hand_text(hs) not in bl: bl = hand_text(hs) + (f"; {bl}" if bl else "")
         why = factor(gv, rd, True, pz, bl, len(nums))
-        loc, cl = split(runs, nums, fx); write_working(runs, now, nums, loc, cl, ready_nums(issues, rsp), {k: v for k, v in (rsp or {}).items() if k != "startable"}, full=bool(m) and len(nums) >= m)
+        loc, cl = split(runs, nums, fx); write_working(runs, now, nums, loc, cl, ready_nums(issues, rsp), {k: v for k, v in (rsp or {}).items() if k != "startable"}, full=bool(m) and len(nums) >= m, express=parts.get("express", 0), express_lanes=int(express_limit or 0))
         _journal(runs, now, nums, cloud_nums(runs, nums, fx))
         _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs)
         log(f"{state_line(nums, m, ex, parts=parts)} [local {loc}, cloud {cl}], limiting factor {why}, ready {rd if rsp is None else __import__('ready_hold').text(rsp)}")
@@ -513,7 +514,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
     except OSError: pass
 
 def fix_room(runs, n, now, labels, gv, express_label=("P0",), own=True, stale_ok=True):
-    """#2668: may `runner.py --cloud-fix` start a fix round for issue n? -> (ok, why). Reads the one working count (working.json). A P0 issue (#3478: express counts inside the cap, #1261) and an
+    """#2668: may `runner.py --cloud-fix` start a fix round for issue n? -> (ok, why). Reads the one working count (working.json). A P0 issue, an express issue with a free express lane (#6440) and an
     issue that already holds a lane always go (`own`); a stale or unknown count never blocks (`stale_ok`); otherwise working must be below allowed (stop = 0), else it says plainly it waits.
     #2977: a run past review PASS asks with own=False (its old entry in a lagging count is no lane held: it is not counted against itself, and does not let it through)
     and, for the first STALE_WAIT_S, stale_ok=False (an unread count is not a free lane: two runs took the one lane on a stale file, 12-13 Dec)."""
@@ -521,10 +522,12 @@ def fix_room(runs, n, now, labels, gv, express_label=("P0",), own=True, stale_ok
     r = read_working(runs, now)
     if own and r and n in r.get("labels", []):
         return True, ""
+    x = int((r or {}).get("express") or 0); g = gv or {}      # #6440: express runs in their own lanes take no normal lane; an express fix round with a free one goes (not on a stop, budget 0 or an override's 0)
+    if "express" in (labels or ()) and x < int((r or {}).get("express_lanes") or 0) and not (g.get("stop") or g.get("budget_zero")) and (g.get("pace_brake") or g.get("lane_changed_at") is None or allowed_of(g) > 0): return True, ""
     if (gv or {}).get("lane_changed_at") is not None and allowed_of(gv) == 0:
         return False, f"0 lanes allowed: the fix round for #{n} waits for a lane"
     if not r: return (True, "") if stale_ok else (False, f"the lane count was not read; the fix round for #{n} waits for it (P0 goes at once)")
-    held = r["n"] - (not own and n in r.get("labels", []))
+    held = r["n"] - x - (not own and n in r.get("labels", []))
     held += len(started_recent(runs, now, max(0.0, now - float(r.get("at") or now))) - set(r.get("labels", [])) - {n})      # #3894: a run started after the count minute is not in it yet: it holds a lane
     # (#4870: a run that started and already ended inside that minute still counts until the next count: the safe direction, the fix waits at most one minute longer)
     gv = gv or {}; m = allowed_of(gv)
@@ -543,7 +546,7 @@ def claim(runs, n, now):
     minute step, sees the lane taken. Never raises."""
     r = read_working(runs, now)
     if not r or n in r.get("labels", []): return
-    write_working(runs, now, sorted(r["labels"] + [n]), r.get("local", 0), r.get("cloud", 0) + 1)
+    write_working(runs, now, sorted(r["labels"] + [n]), r.get("local", 0), r.get("cloud", 0) + 1, express=r.get("express", 0), express_lanes=r.get("express_lanes", 0))
 
 FIX_WAIT_S = 300                  # #4694/#4870: a live waiter rewrites its marker every poll (60 s): one older than a few polls is a dead waiter (killed runner, `finally` never ran)
 
