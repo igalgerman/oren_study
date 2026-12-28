@@ -419,13 +419,42 @@ def fake_jobs(path): jcalls.append(path); return json.dumps(jobs1)
 ok_ = lambda r: (True, "")
 rx = dict(run(att=2, sha="x"), id=77)
 st6 = {}; H.flaky_update(st6, [rx], T0, gh=fake_jobs, repo="o/r", allow=ok_)
-assert st6["flaky_why"] == {"x": {"job": "shard (2)", "step": "Run suites"}} and jcalls == ["repos/o/r/actions/runs/77/attempts/1/jobs"], (st6, jcalls)
+assert st6["flaky_why"] == {"x": {"job": "shard (2)", "step": "Run suites"}} and jcalls == ["repos/o/r/actions/runs/77/attempts/1/jobs?per_page=100"], (st6, jcalls)
 H.flaky_update(st6, [rx], T0 + 60, gh=fake_jobs, repo="o/r", allow=ok_); assert len(jcalls) == 1, "one lookup per commit"
 st7 = {"flaky": {"x": T0}}; H.flaky_update(st7, [rx], T0 + 60, gh=fake_jobs, repo="o/r", allow=ok_); assert st7["flaky_why"]["x"]["job"] == "shard (2)", "a commit already counted gets its cause too"
 st8 = {}; H.flaky_update(st8, [rx], T0, gh=lambda p: json.dumps({"jobs": [jobs1["jobs"][2]]}), repo="o/r", allow=ok_)
 assert st8["flaky_why"]["x"] == {"job": "tests", "step": "gate"}, "only the gate job failed: the gate is named"
-st9 = {}; H.flaky_update(st9, [rx], T0, gh=lambda p: json.dumps({"jobs": [jobs1["jobs"][1]]}), repo="o/r", allow=ok_)
-assert st9["flaky_why"]["x"] == {"job": "?", "step": "?"}, "no failed job recorded"
+# #2160: a commit whose first attempt had no failed job and no job over its time limit is not flaky (green re-run, or cancelled by a newer request)
+def gh_of(jobs, notes=()):
+    seen = []
+    def gh(path):
+        seen.append(path)
+        return json.dumps([{"message": m} for m in notes]) if "/annotations" in path else json.dumps({"jobs": jobs})
+    return gh, seen
+green = [{"id": 1, "name": "tools", "conclusion": "success"}, {"id": 2, "name": "tests", "conclusion": "success"}]
+newer = [{"id": 3, "name": "changes", "conclusion": "cancelled", "steps": []}, {"id": 4, "name": "tests", "conclusion": "failure", "steps": [{"name": "gate", "conclusion": "failure"}]}]
+slow = [{"id": 5, "name": "changes", "conclusion": "cancelled", "steps": [{"name": "Checkout", "conclusion": "cancelled"}]}, newer[1]]
+for jobs, notes, why in ((green, (), "a green re-run"), (newer, ("Canceling since a higher priority waiting request for tests exists",), "cancelled by a newer request")):
+    g, seen = gh_of(jobs, notes); s9 = {}
+    assert H.flaky_update(s9, [rx], T0, gh=g, repo="o/r", allow=ok_) == {} and not s9["flaky_why"], (why, s9)
+    n9 = len(seen); assert H.flaky_update(s9, [rx], T0 + 60, gh=g, repo="o/r", allow=ok_) == {} and len(seen) == n9, (why, "not counted again, not read again")
+    assert val("Q6", {**base, "flaky": s9["flaky"]}) == (0.0, "g"), why
+g, seen = gh_of(slow, ("The job has exceeded the maximum execution time of 3m0s",)); s9 = {}
+assert H.flaky_update(s9, [rx], T0, gh=g, repo="o/r", allow=ok_) == {"x": T0} and s9["flaky_why"]["x"] == {"job": "changes", "step": "Checkout"}, ("a job over its time limit counts", s9)
+assert "repos/o/r/check-runs/5/annotations" in seen, seen
+s9 = {}; g, _ = gh_of(slow)
+def no_notes(p):
+    if "/annotations" in p: raise OSError("net")
+    return g(p)
+assert H.flaky_update(s9, [rx], T0, gh=no_notes, repo="o/r", allow=ok_) == {"x": T0} and not s9["flaky_why"], "a failed annotations read keeps the count"
+g, _ = gh_of(newer)
+assert H.flaky_update(s9, [rx], T0 + 60, gh=g, repo="o/r", allow=ok_) == {}, "... and the next tick reads it again"
+# another run of the same commit that did fail keeps the commit counted
+ry = dict(rx, id=78); s9 = {}
+def two(p): return json.dumps({"jobs": green}) if "/runs/77/" in p else json.dumps(jobs1)
+assert H.flaky_update(s9, [rx, ry], T0, gh=two, repo="o/r", allow=ok_) == {"x": T0} and s9["flaky_why"]["x"]["job"] == "shard (2)", s9
+g, _ = gh_of(green); s9 = {"flaky": {"x": T0}}
+assert H.flaky_update(s9, [rx], T0, gh=g, repo="o/r", allow=ok_) == {}, "a commit counted before the rule drops when its run is read"
 st10 = {}; assert H.flaky_update(st10, [rx], T0, gh=lambda p: (_ for _ in ()).throw(OSError("net")), repo="o/r", allow=ok_) == {"x": T0} and not st10.get("flaky_why"), "a failing read keeps the count, retries next tick"
 n_ = len(jcalls); st11 = {}; H.flaky_update(st11, [rx], T0, gh=fake_jobs, repo="o/r", allow=lambda r: (False, "low")); assert not st11.get("flaky_why") and len(jcalls) == n_, "no lookup on a low budget"
 st12 = {"flaky": {"x": T0 - 8 * 86400}, "flaky_why": {"x": {"job": "a", "step": "b"}, "gone": {"job": "c", "step": "d"}}}
