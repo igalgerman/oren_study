@@ -101,8 +101,17 @@ assert json.loads((b.priv / "agy.json").read_text())["work"] == S.WORK == "/srv/
 assert (b.priv / "agy.json").stat().st_mode & 0o777 == 0o600 and [c for c in b.calls if c[:2] == ["chown", "factory:factory"]][-1][-1].endswith("agy.json.part") and not (b.priv / "agy.json.part").exists()
 # a server that was set up before this step: only this is added, no new login
 d = json.loads((b.priv / "agy.json").read_text()); d.pop("work"); (b.priv / "agy.json").write_text(json.dumps(d)); (b.root / "srv/agy-work").rmdir()
+before, had = (b.priv / "agy.json").read_bytes(), set(b.priv.glob("agy.json.before-work-*"))
 was = b.files(); rc, out = b.go("--check"); assert rc == 0 and out.count("WOULD") == 1 and "/srv/agy-work" in out and b.files() == was and not (b.root / "srv/agy-work").exists(), out
 rc, out = b.go(); assert rc == 0 and "login" not in b.modes() and json.loads((b.priv / "agy.json").read_text()) == {**d, "work": "/srv/agy-work"} and (b.root / "srv/agy-work").is_dir(), out
+# the settings from before are kept first, byte for byte, closed to others, and the path is printed; an older backup stays
+new = set(b.priv.glob("agy.json.before-work-*")) - had; assert len(new) == 1 and had < set(b.priv.glob("agy.json.before-work-*")), new
+keep = new.pop(); assert keep.read_bytes() == before and keep.stat().st_mode & 0o777 == 0o600 and f"Backup of the settings: {keep}" in out, out
+order = [c[-1] for c in b.calls if c[0] in ("install", "chown")]; assert order.index(str(keep)) < order.index(str(b.root / "srv/agy-work")), order
+# the backup fails: the settings and the folder stay as they were
+d2 = Box(); assert d2.go()[0] == 0; (d2.priv / "agy.json").write_bytes(before); (d2.root / "srv/agy-work").rmdir(); fake3 = d2.run
+d2.run = lambda a, show=False: (1, "no backup") if a[0] == "chown" and ".before-work-" in a[-1] else fake3(a, show)
+rc, out = d2.go(); assert rc == 1 and "no backup" in out and (d2.priv / "agy.json").read_bytes() == before and not (d2.root / "srv/agy-work").exists(), out
 # a link where the folder goes is not followed
 (b.root / "srv/agy-work").rmdir(); (b.root / "srv/agy-work").symlink_to(b.root / "home/agy"); rc, out = b.go(); assert rc == 1 and "is a link" in out, out
 (b.root / "srv/agy-work").unlink(); assert b.go()[0] == 0

@@ -6,7 +6,8 @@ rule factory -> agy, and AI credit overages off. Then it shows one address: open
 and paste the code here. agy.json goes into the factory user's private data folder only after the launcher's `check` says PASS.
 #6184 Last it writes agy's rules, its hook and its settings and locks them: they and the folders around them belong to root, so the agy user cannot change them
 (tools/runner/agy_safety.py; the files that were there are kept as <name>.before-lock).
-#6185 Between the two it makes the folder of agy's task runs, /srv/agy-work (outside agy's home, closed to other users), and names it in agy.json.
+#6185 Between the two it makes the folder of agy's task runs, /srv/agy-work (outside agy's home, closed to other users), and names it in agy.json
+(the agy.json from before is kept beside it as agy.json.before-work-<time>, its path is printed).
 No task runs on agy because of this: [providers.agy] stays off. It stores no password. A second run does only what is missing (a lost login too).
 Test with fakes: tools/test_owner_script_6183.py
   --check   dry run: changes nothing, prints what a run would do and, once set up, whether the login is good and AI credit overages are off
@@ -164,6 +165,10 @@ class Setup:
         if cfg.get("work") == WORK and d.is_dir() and self.state().get("work"): return
         self.say(f"the folder of agy's task runs, {WORK}, named in agy.json")
         if self.check: return
+        if real.is_file():      # the backup comes before any change of this step; a new name each time, so an older backup is never written over
+            keep = real.with_name(f"{real.name}.before-work-{int(time.time())}")
+            with os.fdopen(os.open(keep, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as h: h.write(real.read_bytes())
+            self.ok("chown", f"{FACTORY}:{FACTORY}", keep); print(f"Backup of the settings: {keep}", flush=True)
         if not d.parent.is_dir(): self.ok("install", "-d", "-m", "755", d.parent)
         self.ok("install", "-d", "-o", FACTORY, "-g", AGY, "-m", "2770", d)
         part = real.with_name("agy.json.part"); part.unlink(missing_ok=True)
