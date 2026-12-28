@@ -166,5 +166,10 @@ def base_why(info):
 def stack_why(n, lookup):
     """#5222: '' or why the pass refuses issue n as stacked: the SAME two checks as pr_waits (stack_waits, base_why), so the start counters name it."""
     if stacked_on(n) and stack_waits(n, info := lookup(n)):
-        return "stacked on " + ", ".join(f"#{b}" for b, v in sorted(stacked_on(n).items()) if not _released(v, info.get("pr"), info.get("sha"))) + ", its PR is not merged"
+        pr, sha = info.get("pr"), info.get("sha")
+        parents = ", ".join(
+            f"#{b}" for b, v in sorted(stacked_on(n).items())
+            if not _own_pr(v, pr) and not _released(v, pr, sha)
+        )
+        return f"stacked on {parents}, its PR is not merged"
     return base_why(lookup(n))

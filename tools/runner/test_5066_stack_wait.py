@@ -173,3 +173,13 @@ with patch.multiple(R, gh=read_merge_fixture, not_here=lambda: "",
     refusal = R.merge_block(str(root_pr))
     assert not refusal, refusal
     head_gate.assert_called_once_with(str(root_pr), CH, body, body, False, False, False)
+
+# Status reports only the real parent when both records are present.
+other_issue, other_pr = 5369, 6361
+R._resume_file(refs[0], "stacked_on").write_text(json.dumps({
+    str(root): {"pr": root_pr, "sha": CH},
+    str(other_issue): {"pr": other_pr, "sha": NEW},
+}))
+R.cached_prs = lambda: [{"number": root_pr}, {"number": other_pr}]
+why = R.stack_why(refs[0], look({**ok, "pr": str(root_pr), "sha": CH}))
+assert why == f"stacked on #{other_issue}, its PR is not merged", why
