@@ -1059,8 +1059,13 @@ def console_msgs_tick(c=None, msgs=None):
     import console; importlib.reload(console)   # no BO.due wait: a failed send is retried next tick (backoff only gives the one alert)
     (BO.failed if console.tick(alarm=alarm, c=c, msgs=msgs) else BO.ok)("console_msgs", alert=tell)
 
+def rows_braked():
+    """#6442 the database rows brake is on (d1_meter_tick switches it on and it ends at the 00:00 UTC reset)."""
+    return bool(__import__("d1_meter_tick").rows_brake_until())
+
 def topics_tick():
     """#949: the console topics table + the from-X-to-Y view, rebuilt from the gh cache by a plain script (no model); one REST search only after a new merge."""
+    if rows_braked(): return      # #6442 a database job: it waits for the daily reset
     import topics; importlib.reload(topics)
     (BO.failed if topics.tick() else BO.ok)("topics", alert=tell)
 
@@ -1097,11 +1102,13 @@ def console_views_kick():
 
 def console_state_tick():
     """#888: the status card 'מה קורה': one small json per project from the gh cache pushed to the console (a plain script, no model)."""
+    if rows_braked(): return      # #6442 a database job: it waits for the daily reset
     import console_state; importlib.reload(console_state)
     (BO.failed if console_state.tick() else BO.ok)("console_state", alert=tell)
 
 def journal_view_tick():
     """#2760: the Factory journal view (events + next-24-hours forecast) pushed to the console as project `journal` (a plain script, no model, local files only)."""
+    if rows_braked(): return      # #6442 a database job: it waits for the daily reset
     import journal_view; importlib.reload(journal_view)
     (BO.failed if journal_view.tick() else BO.ok)("journal_view", alert=tell)
 
@@ -3744,7 +3751,7 @@ def _progress_send(m):
     return R.hc("send", "orchestrator", m, timeout=30)
 
 def progress_alarm_tick():
-    """#891: every 5 min, from the gh cache: no merge/PR/commit/close/RESULT for progress_alarm_min while work is ready -> owner push (Hebrew) + inspector + orchestrator."""
+    """#891: every 5 min, from the gh cache: no merge/PR/commit/close/RESULT for progress_alarm_min while work is ready -> owner push (Hebrew) + orchestrator. #6449: 0 ready with open work -> one ringing line per stop."""
     if time.time() - _palarm["last"] < 300: return
     _palarm["last"] = time.time()
     import ghcache, progress_alarm as PA, stats, owner_push; importlib.reload(PA)
@@ -3753,7 +3760,8 @@ def progress_alarm_tick():
     issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
     ready, busy = PA.startable_count(issues, c.get("prs"), R, R.core_limit_now(), R.core_held()), len(__import__("lane_count").working(issues))      # #3062
     PA.tick(time.time(), c, stats.read_events(R.RUNS / "stats.jsonl"), ready, busy, lambda: progress_signals(c, busy, R.total_lanes()),
-            owner_push.send, _progress_send, log, frozen=freeze.is_frozen(R.RUNS))   # #1278; #2885: one owner of the alarm, no copy to the inspector
+            owner_push.send, _progress_send, log, frozen=freeze.is_frozen(R.RUNS),   # #1278; #2885: one owner of the alarm, no copy to the inspector
+            ring=owner_push.ring, open_work=PA.open_work(issues))      # #6449: 0 ready with open work: one ringing line per stop
 
 _stall = {"last": 0.0}
 def stall_alarm_tick():
@@ -4084,6 +4092,7 @@ def play_jobs_tick():
 
 def game_health_tick():
     """#1069 (G3, G6, G11): game health, 5 min gate inside. The engine reads play data and writes only the private folder + the weekly page row; the ladder (game_health_act) then files neutral issues from ids only. Own step (#445)."""
+    if rows_braked(): return      # #6442 a database job: it waits for the daily reset
     import game_health_tick as GT; importlib.reload(GT)
     r = GT.tick()
     if not r.get("ok") and not r.get("skipped"): log(f"game_health_tick: {r.get('error', 'failed')}")
