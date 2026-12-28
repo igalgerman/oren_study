@@ -853,7 +853,7 @@ const path = require('path');
         ok('factory api #3445: least privilege: the factory key opens no other read door either (one door only)', reads.every(x => x === 403), reads.join());
         ok('factory api #3445: owner approvals still count only from the owner: the factory key cannot answer, and nothing it reads is an answer record', (await door('/api/console/answer', { repo: 'o/r', key: 'merge-ok-70', answer: 'yes', via: 'console' })) === 403 && sq.prepare("SELECT COUNT(*) n FROM questions WHERE key='merge-ok-70' AND answered_at IS NOT NULL").get().n === 0);
         // #3445 fix round: the read is cheap. Merge cards are looked up only for the questions that are shown, pending first, at most 50; and a second read inside 60 s costs no D1 read at all
-        { const sqls = []; const cdb = { ...cenv.DB, prepare: q => { sqls.push(q); return cenv.DB.prepare(q); } }; const cenvF = { ...fenv, DB: cdb };
+        { const sqls = []; const cdb = { ...cenv.DB, prepare: q => { if (!/con_gen WHERE id=2/.test(q)) sqls.push(q); /* #6442 the brake lookup, one row a minute, is no part of the factory read */ return cenv.DB.prepare(q); } }; const cenvF = { ...fenv, DB: cdb };
           sq.exec("DELETE FROM questions; DELETE FROM merge_cards; DELETE FROM merge_card_links");
           for (let i = 0; i < 70; i++) { sq.prepare("INSERT INTO questions(repo,key,project,issue,gates,asked_at,answer,answered_at,via) VALUES('o/r',?,?,?,'[]',?,?,?,?)").run('q' + i, 'infra', i, 5000 + i, i < 60 ? 'A' : null, i < 60 ? 6000 + i : null, i < 60 ? 'console' : null); }
           for (let i = 0; i < 70; i++) sq.prepare("INSERT INTO merge_cards(repo,key,pr,head,at) VALUES('o/r',?,?,?,1)").run('q' + i, 100 + i, 'b'.repeat(40));
@@ -1402,5 +1402,52 @@ const path = require('path');
       ok('key-store: no answer of any route, with any key, holds a value (' + seen.length + ' answers read); GET on the store -> 405', leaks.length === 0 && (await go('/api/console/key-store', TOKEN, null, null, 'GET')).status === 405, leaks.join()); }
     { const mg = require('fs').readFileSync(path.join(L.CON, 'migrations', '0021_site_keys.sql'), 'utf8'), d = new DatabaseSync(':memory:'); d.exec(mg); d.exec(mg);
       ok('key-store migration 0021: runs twice, the same columns as the worker makes', JSON.stringify(d.prepare('PRAGMA table_info(site_keys)').all()) === JSON.stringify(sq.prepare('PRAGMA table_info(site_keys)').all())); } }
+  // #6442 the database rows brake: POST /api/console/brake (push key) until the 00:00 UTC reset; the card, the console state and the diary then answer from a 15 min cache; the owner's answer is never slowed
+  { const { DatabaseSync } = require('node:sqlite'); const sq = new DatabaseSync(':memory:');
+    const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = sq.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: sq.prepare(sql).all(...a) }; }, async first() { return sq.prepare(sql).get(...a) || null; } }; };
+    const reads = [], benv = { DB: { prepare: q => { reads.push(q); return st(q); }, exec: async q => { sq.exec(q); } }, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk', CONSOLE_ANSWER_KEY: 'ak', CONSOLE_SIGN_KEY: 'sk', FACTORY_READ_KEY: 'fk', JOURNAL_READ_KEY: 'jr' };
+    for (const f of require('fs').readdirSync(path.join(L.CON, 'migrations')).sort()) sq.exec(require('fs').readFileSync(path.join(L.CON, 'migrations', f), 'utf8'));
+    const realNow = Date.now, T0 = Date.UTC(2031, 4, 5, 10, 0, 0), RESET = Date.UTC(2031, 4, 6); let now = T0; Date.now = () => now;
+    try {
+      const go = async (p, k, o) => { const r = await m.default.fetch(new Request('https://br.test' + p, { method: o ? 'POST' : 'GET', headers: k ? { 'x-console-key': k } : {}, ...(o ? { body: JSON.stringify(o) } : {}) }), benv); let j = null; try { j = await r.json(); } catch (x) {} return { status: r.status, j }; };
+      const q = key => ({ repo: 'o/r', key, text_he: 'שאלה ' + key, options: ['כן', 'לא'] });
+      await go('/api/console/question', 'pk', q('one'));
+      const stateOf = async () => { await go('/api/console/state', 'pk', { project: 'p1', repo: 'o/r', state: { open: { P1: 1 } } }); };
+      await stateOf();
+      // the reads that the factory makes: how many times each table is read over two polls 2 minutes apart
+      const PATHS = [['state', '/api/console/state', 'rk', /FROM console_state/], ['diary', '/api/console/events', 'jr', /FROM events/], ['journal', '/api/console/journal', 'jr', /FROM journal_adds/], ['factory', '/api/console/factory', 'fk', /FROM console_state/]];
+      const twice = async (p, k, re, gap) => { reads.length = 0; const a = await go(p, k); now += gap; const b = await go(p, k); return [a.status, b.status, reads.filter(x => re.test(x)).length]; };
+      const card = async () => { reads.length = 0; const r = await m.default.fetch(new Request('https://br.test/api/console/questions?state=open', { headers: { 'x-console-key': 'rk' } }), benv); await r.text(); return r.status; };
+      const free = {}; for (const [n, p, k, re] of PATHS) { now += 3600e3; free[n] = (await twice(p, k, re, 120e3))[2]; }
+      ok('brake off: state, diary, journal and factory reads two minutes apart each read the database again', PATHS.every(([n]) => free[n] >= 2), JSON.stringify(free));
+      ok('brake: only the push key switches it (read, answer or no key -> 403), a bad value -> 400', (await go('/api/console/brake', 'rk', { until: RESET })).status === 403 && (await go('/api/console/brake', 'ak', { until: RESET })).status === 403 && (await go('/api/console/brake', null, { until: RESET })).status === 403 && (await go('/api/console/brake', 'pk', { until: 'x' })).status === 400);
+      now = T0; const on = await go('/api/console/brake', 'pk', { until: RESET });
+      ok('brake: the push key switches it on until the reset', on.status === 200 && on.j.until === RESET, JSON.stringify(on.j));
+      const slow = {}; let t = T0 + 8 * 3600e3; for (const [n, p, k, re] of PATHS) { now = t; t += 3600e3; slow[n] = await twice(p, k, re, 600e3); }
+      ok('brake on: the console state, the diary, the journal and the factory read answer from the cache for 10 minutes and more (one database read, both answers 200)', PATHS.every(([n]) => slow[n][0] === 200 && slow[n][1] === 200 && slow[n][2] === 1), JSON.stringify(slow));
+      // the question card of an old open chat window (the server slows it, the window changes nothing)
+      const ccard = async () => (await m.default.fetch(new Request('https://br.test/api/console/notices', { headers: { 'x-console-key': 'rk' } }), benv)).status;
+      const mcpEnv = benv; const C = require('crypto'), tok = 'tk-brake'; sq.exec('CREATE TABLE IF NOT EXISTS con_tokens(hash TEXT PRIMARY KEY,kind TEXT,client TEXT,txn TEXT,exp INTEGER)');
+      const tool = async name => { const r = await m.default.fetch(new Request('https://br.test/mcp', { method: 'POST', headers: { authorization: 'Bearer ' + tok, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: {} } }) }), mcpEnv); return (await r.json()).result; };
+      await go('/api/console/questions', 'rk');
+      const h = C.createHash('sha256').update('sk|access|' + tok).digest('hex');
+      sq.prepare('INSERT OR REPLACE INTO con_tokens(hash,kind,exp) VALUES(?,?,?)').run(h, 'access', RESET + 864e5);
+      const cardReads = () => reads.filter(x => /FROM questions/.test(x)).length;
+      now = T0 + 12.5 * 3600e3; reads.length = 0; const c1 = await tool('refresh_questions'); now += 600e3; const c2 = await tool('refresh_questions');
+      ok('brake on: the question card of an open chat window reads the database once in 10 minutes', !!c1 && !!c2 && c2.structuredContent.questions.length === 1 && cardReads() === 1, cardReads() + ' ' + JSON.stringify(c1).slice(0, 200));
+      // the owner's own answer: taken at once, and the card shows it at once
+      const ans = await go('/api/console/answer', 'ak', { repo: 'o/r', key: 'one', answer: 'כן', via: 'console' });
+      const c3 = await tool('refresh_questions'), list = await go('/api/console/questions?state=all', 'rk');
+      ok('brake on: the owner\'s answer is taken (200, not refused), the card and the list show it at once', ans.status === 200 && c3.structuredContent.questions.every(x => x.key !== 'one' || x.answer === 'כן') && list.j.questions.find(x => x.key === 'one').answer === 'כן', JSON.stringify(ans.j));
+      await go('/api/console/question', 'pk', q('two'));
+      ok('brake on: a new question for the owner is on the card at once', (await tool('refresh_questions')).structuredContent.questions.some(x => x.key === 'two'));
+      ok('brake: the console has no game save or voice route at all (the game is another worker, never braked)', (await go('/api/save', 'pk', {})).status === 404 && (await go('/api/tts', 'pk', {})).status === 404);
+      // the reset ends it by itself
+      now = RESET + 1000; const after = {}; let u2 = RESET + 1000; for (const [n, p, k, re] of PATHS) { now = u2; u2 += 3600e3; after[n] = (await twice(p, k, re, 120e3))[2]; }
+      ok('brake: it ends by itself at the 00:00 UTC reset, no call needed', PATHS.every(([n]) => after[n] >= 2), JSON.stringify(after));
+      now = T0; const far = await go('/api/console/brake', 'pk', { until: RESET + 5 * 864e5 });
+      ok('brake: never past the next 00:00 UTC, whatever is pushed', far.j.until === RESET, JSON.stringify(far.j));
+      ok('brake: a time that already passed is refused', (await go('/api/console/brake', 'pk', { until: T0 - 1 })).status === 400);
+    } finally { Date.now = realNow; } }
   L.finish('api', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT api 0 1'); process.exit(1); });
