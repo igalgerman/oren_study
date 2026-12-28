@@ -35,7 +35,8 @@ ALLOWED = {
     "roy_push.py": 1, "dot_latency.py": None, "dot_ops.py": None, "dot_protocol.py": None,                                           # Dot routes, #3321
 }
 ALERTS_OK = ('(inspector or (lambda t: R.hc("send", "inspector", stamped(t), timeout=30)[0]))(text)', '(inspector or (lambda t: R.hc("send", "inspector", stamped(t), timeout=30)[0]))(text + suffix)',
-             'inspector = inspector or (lambda t: R.hc("send", "inspector", stamped(t), timeout=30)[0])')      # the fallback and INSPECTOR_ONLY routes: exactly these lines
+             'inspector = inspector or (lambda t: R.hc("send", "inspector", stamped(t), timeout=30)[0])',      # the fallback and INSPECTOR_ONLY routes: exactly these lines
+             'rc, out = R.hc("send", "inspector", stamped(text), timeout=30)')      # #6371: send_inspector_alarm, the one line per PR at the approver cap
 bad = []; seen = {}
 for p in sorted(HERE.glob("*.py")):
     if p.name.startswith("test_") or p.name == Path(__file__).name: continue
