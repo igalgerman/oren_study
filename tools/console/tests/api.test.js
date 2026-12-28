@@ -187,6 +187,32 @@ const path = require('path');
       ok('#6393 cache: the decision on it shows at once', (await card()).pending.find(x => x.key === 'qcp').decision === 'undo');
       reads.length = 0; await post('waits', { waits: [] }); await post('answer', { repo: R, key: 'qc1', answer: 'לא', via: 'console' }, 'qak'); reads.length = 0; await card();
       ok('#6393 cache: a write that changed nothing keeps the cache', reads.length === 0, reads.join(' ; '));
+      // #6401 the answer is shared between server instances (Cache API): two instances = two DB bindings, so two separate memories, over one database
+      { const store = new Map(), keepCaches = globalThis.caches, realNow = Date.now;
+        globalThis.caches = { default: { match: async r => { const x = store.get(r.url); return x ? x.clone() : undefined; }, put: async (r, x) => { store.set(r.url, x.clone()); } } };
+        const inst = () => ({ ...qenv, CONSOLE_READ_KEY: 'qrk', DB: { prepare: cenv.DB.prepare, exec: cenv.DB.exec } }), A = inst(), B = inst();
+        const cardOn = async e => (await (await mcp(T, 'tools/call', { name: 'show_questions', arguments: {} }, e)).json()).result.structuredContent;
+        const get = async (e, u) => (await w('/api/console/' + u, { headers: { 'x-console-key': 'qrk' } }, e)).json();
+        const look = () => reads.filter(q => /merge_cards|question_why|question_card/.test(q)).length;
+        try {
+          await post('question', { repo: R, key: 'qcs', text_he: 'משותפת', why: { why: 'כי' }, merge: { pr: 6, head: 'b'.repeat(40) } });
+          reads.length = 0; const a1 = await cardOn(A), n2 = reads.length, b1 = await cardOn(B);
+          ok('#6401 cache: two instances inside the cache time read the database once', n2 >= 6 && reads.length === n2 && JSON.stringify(a1) === JSON.stringify(b1), n2 + ' ' + reads.length);
+          await post('question', { repo: R, key: 'qcs', text_he: 'משותפת אחרת' });
+          ok('#6401 cache: a write still shows at once on the other instance', (await cardOn(B)).questions.find(q => q.key === 'qcs').text_he === 'משותפת אחרת');
+          await post('todo', { key: 'qcs-t', project: 'infra', repo: R, kind: 'step', title_he: 'צעד', why: { why: 'סיבה' } });
+          for (const [u, list] of [['questions', 'questions'], ['todos', 'todos']]) {
+            reads.length = 0; const p1 = await get(A, u), n3 = look(), p2 = await get(A, u), p3 = await get(B, u);
+            ok('#6401 cache: GET ' + u + ' does not repeat the card and reason lookups for unchanged cards (same and other instance)', n3 >= 2 && look() === n3 && JSON.stringify(p1) === JSON.stringify(p2) && JSON.stringify(p1) === JSON.stringify(p3) && p1[list].some(q => q.why), n3 + ' ' + look());
+            const t0 = realNow(); Date.now = () => t0 + 301e3; await get(B, u); Date.now = realNow;
+            ok('#6401 cache: GET ' + u + ' reads the lookups again after the cache time', look() === 2 * n3, n3 + ' ' + look()); }
+          await post('merge-receipt', { repo: R, key: 'qcs', state: 'merged' });
+          ok('#6401 cache: GET questions shows a merge receipt at once', (await get(B, 'questions')).questions.find(q => q.key === 'qcs').merge.state === 'merged');
+          await post('todo', { key: 'qcs-t', project: 'infra', repo: R, kind: 'step', title_he: 'צעד', why: { why: 'סיבה חדשה' } });
+          ok('#6401 cache: GET todos shows a new reason at once', (await get(A, 'todos')).todos.find(t => t.key === 'qcs-t').why.why === 'סיבה חדשה');
+          globalThis.caches = { default: { match: async () => { throw new Error('cache down'); }, put: async () => { throw new Error('cache down'); } } };
+          ok('#6401 cache: a failing Cache API never breaks the read', (await cardOn(inst())).questions.some(q => q.key === 'qcs'));
+        } finally { globalThis.caches = keepCaches; Date.now = realNow; } }
       sq.prepare = prep;
       for (const t of ['questions', 'todos', 'merge_cards', 'merge_card_links', 'question_why', 'pending_answers', 'con_later']) sq.prepare('DELETE FROM ' + t + " WHERE key LIKE 'qc%'").run(); }
     // one-time codes
