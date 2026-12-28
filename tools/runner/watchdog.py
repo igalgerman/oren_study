@@ -29,7 +29,7 @@ Every minute it checks, deterministically:
   5g. #1177 main_red.py, every 2 min: main red for 30+ min -> ONE P0 issue (tools/file.py), green again -> closed; an unreadable CI state changes nothing
   5h. #3121 week_fill.py, every 5 min: week forecast under target and startable work < allowed lanes for 30 min -> ONE request to the orchestrator to create startable work; forecast under target 2 checks in a row -> ONE alarm with the reason (orchestrator)
   5h. #3731 gap_check.py, every 5 min in its OWN thread (gap_check_tick only starts it): wanted lanes > running with startable work for 2 checks -> every unstarted task gets a reason code; all GOOD = EXPLAINED (request lowered, one log line); BAD = fixed remedy (max 3 per incident, 6 per day) then HELD (ONE alert, one reminder after 4 h, no push at night)
-  5h. #2328 main_idle.py, every 5 min: main head has no finished tests run after main_idle_min -> ONE alarm per sha (Slack dot, no owner tag, + orchestrator)
+  5h. #2328 main_idle.py, every 5 min: main head has no finished tests run after main_idle_min (asked again by head_sha first, #5302) -> ONE alarm per sha (Slack dot, no owner tag, + orchestrator)
   5h. #2595 sos.py, every 2 min: no lane for 30 min with ready work / every start failing the same / poller older than the code -> ONE standing SOS task to the orchestrator, re-sent every 10 min while open, cleared when a lane runs and an issue started; a stale poller is restarted with a log line: killed when idle, else asked to exit once its lanes finish (never cuts a live run)
   5h. #1209 orphan_tick, every 2 min: an in-progress cloud issue with an open lane PR and NO live run (PC reboot) -> handed to the lanes poller again at its step (review/fix/resolve/merge), logged
   5e. #2783 ticket_groom.py, once a day at ticket_groom_hour (no model): open tickets checked for duplicates, outdated text, blocked-label gaps, missing Acceptance/lane/model/effort,
@@ -1602,17 +1602,21 @@ def idle_tick(now=None):
     try:
         import idle_kind; now = time.time() if now is None else now
         if gh_stale_tick(): return      # #3643: stale cache = the check cannot count; the stale alarm names the cause
-        d = with_hand(live_idle_data(), now)
+        d = with_hand(live_idle_full(), now)
         if not d: return
-        ready, busy, _ = d
+        ready, busy = d[0], d[1]
+        names = d[4] if len(d) > 4 else []
+        code, refused = __import__("reason").saved(R.RUNS, now)
+        if code == "START-GATE":      # #5263: ready_hold.split does not know the start gate's clock hold: those are not startable
+            gated = set(names) & set(refused); names = [n for n in names if n not in gated]; ready -= len(gated)
         busy = max(busy, len(__import__("lane_count").started_recent(R.RUNS, now)))      # #3626: a run that just started counts as working (its start event), before the lock / label show it
         try: why = "GitHub reads limited" if __import__("ghcache").is_limited("app", now) else ""
         except Exception: why = ""
         rs = R.refusal_state()      # #2543: the issue of the last refused cloud start is the one blocking
-        cause = __import__("reason").alarm_why(R.RUNS, why or str(rs.get("error", ""))[:120] * R.remote_paused(rs, now))
+        cause = __import__("reason").alarm_why(R.RUNS, why or str(rs.get("error", ""))[:120] * R.remote_paused(rs, now), startable=names or None)
         cause = "; ".join(x for x in (__import__("pass_times").stuck_step(R.RUNS), cause) if x)      # #5527: a slow or killed pass is named
         f = R.RUNS / "idle_alarm.json"; st = read_state(f, {})      # #5527: the clock is on disk: a reload or restart does not start it again
-        msg = idle_kind.check(st, busy, R.governor_now(now)["lanes"], ready, now, cause, blocking=rs.get("issue") if R.remote_paused(rs, now) else None, last_start=now if __import__("lane_count").recent_start(R.RUNS, now) else None, full_at=max(__import__("lane_count").full_at(R.RUNS) or 0, woke_at()))
+        msg = idle_kind.check(st, busy, R.governor_now(now)["lanes"], ready, now, cause, names=names, blocking=rs.get("issue") if R.remote_paused(rs, now) else None, last_start=now if __import__("lane_count").recent_start(R.RUNS, now) else None, full_at=max(__import__("lane_count").full_at(R.RUNS) or 0, woke_at()))
         try: f.write_text(json.dumps(st), encoding="utf-8")
         except OSError as e: log(f"idle clock not saved: {e!r}")
         if msg:
@@ -3152,7 +3156,7 @@ def live_idle_data():
     return d[:3] if d else None
 
 def live_idle_full():
-    """#2724: live_idle_data + a 4th value {owner, core}: ready issues that cannot start, by holder. Only usage_alarms (IDLE-HELD) reads the 4th value."""
+    """#2724: live_idle_data + a 4th value {owner, core}: ready issues that cannot start, by holder (usage_alarms, findwork_tick read it); #5263: + a 5th, the startable numbers (idle_tick names them)."""
     try:
         import ghcache
         c = ghcache.view()
@@ -3162,7 +3166,7 @@ def live_idle_full():
         import ready_hold      # #2724: ready issues held by the owner's merge-OK or the core limit are not work ready (the alarm must not blame the governor for them)
         sp = ready_hold.split(issues, c.get("prs"), R.core_limit_now(), R.core_held(), runner=R, game_prs=ready_hold.game_prs(c))      # the live core limit (#903), not the slot ceiling MAX_CORE
         import stats; owp = len(stats.owner_wait_prs(c.get("prs") or [], read_state(R.RUNS / "mergegap.json", {})))      # #3200: open PRs that wait only for the owner's merge card
-        return len(sp["startable"]), busy, R.total_lanes(), {"owner": len(sp["owner"]), "core": len(sp["core"]), "factory": len(sp.get("factory", [])), "owner_prs": owp}
+        return len(sp["startable"]), busy, R.total_lanes(), {"owner": len(sp["owner"]), "core": len(sp["core"]), "factory": len(sp.get("factory", [])), "owner_prs": owp}, list(sp["startable"])
     except Exception as e:
         log(f"live idle data unreadable: {e!r}"); return None
 

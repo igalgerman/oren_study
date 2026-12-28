@@ -93,13 +93,13 @@ ghcache.load = ghcache.view = lambda *a, **k: fake; W.R.gate = lambda i: (i, [])
 try:
     live, full = W.live_idle_data(), W.live_idle_full()
     assert live == (1, 0, 4), live
-    assert full[:3] == live and full[3] == {"owner": 1, "core": 0, "factory": 0, "owner_prs": 0}, full
+    assert full[:3] == live and full[4] == [7] and full[3] == {"owner": 1, "core": 0, "factory": 0, "owner_prs": 0}, full
     ready, busy, lanes = live                                                              # the shape idle_tick / findwork / ramp / use_it unpack
     findwork.decide(["IDLE"], live, {})                                                    # unpacks 3: no ValueError
     ramp_check.tick(now, {"week_reset": now - 1800}, live, {}, lambda *a: None)
     called = []; use_it.retry_tick(now, {}, live, {}, lambda: called.append(1)); use_it.idle_tick(now, {}, live, now, {}, lambda *a: None)
     seen, _starve_check = [], idle_kind.check
-    idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None, full_at=None: seen.append((busy, ready)) or None
+    idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None, full_at=None, names=(): seen.append((busy, ready)) or None
     try: W.idle_tick(now)
     finally: idle_kind.check = _starve_check
     assert seen == [(0, 1)], seen                                                          # idle_tick reached the check (no swallowed ValueError)
@@ -108,7 +108,7 @@ try:
     _UA.tick, W.importlib.reload, W._ualarm["last"] = (lambda *a, **k: got.append(k["live"])), (lambda m: m), 0.0   # reload would undo the stub
     try: W.usage_alarm_tick()
     finally: _UA.tick, W.importlib.reload, W._ualarm["last"] = _tick, _reload, _last
-    assert got and len(got[0]) == 4 and got[0][3]["owner"] == 1, got                       # IDLE-HELD still gets the held counts
+    assert got and len(got[0]) == 5 and got[0][3]["owner"] == 1, got                       # IDLE-HELD still gets the held counts
 finally:
     ghcache.view = _view; ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
 print("ok4")
@@ -125,7 +125,7 @@ ghcache.load = ghcache.view = lambda *a, **k: fake2; W.R.gate = lambda i: (i, []
 _rs = W.R._resume_file; W.R._resume_file = lambda n, name: (_RN.RUNS / "22" / "merge_ok_hold") if (n == 30 and name == "merge_ok_hold") else _rs(n, name)
 try:
     assert W.live_idle_data() == (1, 0, 4), W.live_idle_data()        # 30 owner-held (no label), 31 core-held, only 32 is ready
-    seen = []; idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None, full_at=None: seen.append(ready) or None
+    seen = []; idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None, full_at=None, names=(): seen.append(ready) or None
     W.idle_tick(now); assert seen == [1], seen
 finally:
     W.R._resume_file = _rs; idle_kind.check = _starve_check
