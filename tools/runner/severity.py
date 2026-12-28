@@ -99,9 +99,15 @@ def needs_second(findings):
     """The security-exception blockers that need the second reviewer's run (one run for all of them)."""
     return [effective(f) for f in findings or [] if security_exception(effective(f))]
 
+def post_how(post):
+    """#6256: how a cloud reviewer posts its comment, in the one shape the command guard lets through (a refused post is a lost review)."""
+    return (f"`{post.replace('<file>', '/FULL/PATH/review.md')}` (first write the comment file with the Write tool, never with a shell command: in your scratch dir, outside the repo, "
+            "name ending in .md. Then run this command alone, the path written out in full in place of /FULL/PATH: no variable, no cd, no chain, never `--body`. "
+            "The command guard can refuse other shapes)")
+
 def _report(post):
     """How the answer reaches the runner: a cloud run posts ONE PR comment (the runner waits for it); a local run just ends with it."""
-    return (f" Then post ONE comment on the PR (`{post}`, file in your scratch dir) with those lines: the runner reads ONLY that comment." if post
+    return (f" Then post ONE comment on the PR ({post_how(post)}) with those lines: the runner reads ONLY that comment." if post
             else " Your final message is read by the runner.")
 
 def second_prompt(pr, repo, found, post=""):
