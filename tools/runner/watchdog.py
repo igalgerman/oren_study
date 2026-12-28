@@ -1058,8 +1058,13 @@ def console_msgs_tick(c=None, msgs=None):
     import console; importlib.reload(console)   # no BO.due wait: a failed send is retried next tick (backoff only gives the one alert)
     (BO.failed if console.tick(alarm=alarm, c=c, msgs=msgs) else BO.ok)("console_msgs", alert=tell)
 
+def rows_braked():
+    """#6442 the database rows brake is on (d1_meter_tick switches it on and it ends at the 00:00 UTC reset)."""
+    return bool(__import__("d1_meter_tick").rows_brake_until())
+
 def topics_tick():
     """#949: the console topics table + the from-X-to-Y view, rebuilt from the gh cache by a plain script (no model); one REST search only after a new merge."""
+    if rows_braked(): return      # #6442 a database job: it waits for the daily reset
     import topics; importlib.reload(topics)
     (BO.failed if topics.tick() else BO.ok)("topics", alert=tell)
 
@@ -1096,11 +1101,13 @@ def console_views_kick():
 
 def console_state_tick():
     """#888: the status card 'מה קורה': one small json per project from the gh cache pushed to the console (a plain script, no model)."""
+    if rows_braked(): return      # #6442 a database job: it waits for the daily reset
     import console_state; importlib.reload(console_state)
     (BO.failed if console_state.tick() else BO.ok)("console_state", alert=tell)
 
 def journal_view_tick():
     """#2760: the Factory journal view (events + next-24-hours forecast) pushed to the console as project `journal` (a plain script, no model, local files only)."""
+    if rows_braked(): return      # #6442 a database job: it waits for the daily reset
     import journal_view; importlib.reload(journal_view)
     (BO.failed if journal_view.tick() else BO.ok)("journal_view", alert=tell)
 
@@ -4075,6 +4082,7 @@ def play_jobs_tick():
 
 def game_health_tick():
     """#1069 (G3, G6, G11): game health, 5 min gate inside. The engine reads play data and writes only the private folder + the weekly page row; the ladder (game_health_act) then files neutral issues from ids only. Own step (#445)."""
+    if rows_braked(): return      # #6442 a database job: it waits for the daily reset
     import game_health_tick as GT; importlib.reload(GT)
     r = GT.tick()
     if not r.get("ok") and not r.get("skipped"): log(f"game_health_tick: {r.get('error', 'failed')}")

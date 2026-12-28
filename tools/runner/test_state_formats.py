@@ -479,6 +479,7 @@ OTHER["creator_score.json"] = "#4315: {day}, read with a default; a missing or b
 OTHER["credit_cap.lock"] = LOCK_BEAT
 OTHER["credit_review_ledger.jsonl"] = APPEND_LOG
 OTHER["cutover_stall.json"] = "#6265: {blockers, since, alarmed}; a missing or unreadable file restarts the 24-hour observation"
+OTHER["d1_budget.json"] = "#6442: config, not runner state: committed, read-only; d1_meter_tick.py reads its brake shares"
 OTHER["date_checks.json"] = "#4486 rule 33: {issue: {date, cmd, judge, result, ts, detail}} of date_check.py, read with a {} default; a missing or bad file means the dated checks are recorded again from the task texts (a check that already ran may run once more)"
 OTHER["day_starts.json"] = "#4957: {day, count, alarmed} read with a {} default; any other day, a missing or bad file means the count starts at 0 (one more day of starts is allowed)"
 OTHER["desks.json"] = DISPLAY_ONLY
