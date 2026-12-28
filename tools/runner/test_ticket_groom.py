@@ -36,31 +36,31 @@ assert any(n == 5 for n, _ in res["left"]), "already flagged ones are counted as
 res = G.analyze([issue(205, "Questions for the owner", labels=("pack", "P3"), body="x"), issue(206, "Questions for the owner", labels=("standing",), body="x")], [], NOW)
 assert res["fixes"] == [] and res["left"] == [], res
 
-# --- #4231: a followup waits on purpose: never needs-triage, but a closed blocker is still lifted
+# --- #4231: A follow-up never needs triage. The inbox owns its wait.
 res = G.analyze([issue(90, labels=("followup", "P3"), body="x"), issue(91, labels=("followup", "blocked", "pack"), body="Blocked by: #92"), issue(92, state="CLOSED")], [], NOW)
 assert not [f for f in res["fixes"] if f["number"] == 90], res
-assert kinds(res, 91) == ["blocker-closed"], res
+assert kinds(res, 91) == [], res
 
 # --- exempt issues are never touched (owner waits, parked on purpose, running, retro/alarm bookkeeping)
 ex = [issue(10 + i, labels=(l,), body="") for i, l in enumerate(("ready-for-human", "later", "manual", "in-progress", "retro", "ai-observer", "owner-order"))]
 assert G.analyze(ex, [], NOW)["fixes"] == [], "exempt"
 
-# --- blocked label with no Blocked-by line -> blocked removed (reversible) + comment; with a Blocked-by line nothing
+# --- Bare blocked tasks and dependency holds both belong to the inbox.
 res = G.analyze([issue(20, labels=("blocked", "pack", "model:sonnet", "effort:medium")), issue(21, labels=("blocked", "pack", "model:sonnet", "effort:medium"), body=GOOD + "\nBlocked by: #20\n")], [], NOW)
-assert kinds(res, 20) == ["blocked-no-line"] and "blocked" in res["fixes"][0]["remove"], res
+assert kinds(res, 20) == [], res
 assert kinds(res, 21) == []
 
-# --- #5703: blocked + needs-orchestrator / parked-final with no line is the runner's stuck / held state, not a forgotten label: never removed; a plain one beside them still is
+# --- The nightly ticket pass leaves all three bare holds to the inbox.
 st = ("pack", "model:sonnet", "effort:medium")
 res = G.analyze([issue(22, "Stuck", labels=("blocked", "needs-orchestrator") + st), issue(23, "Held for good", labels=("blocked", "parked-final") + st), issue(24, "Plain", labels=("blocked",) + st)], [], NOW)
-assert kinds(res, 22) == [] and kinds(res, 23) == [] and kinds(res, 24) == ["blocked-no-line"], res
+assert kinds(res, 22) == [] and kinds(res, 23) == [] and kinds(res, 24) == [], res
 
-# --- a closed blocker: blocked label + every blocker closed -> unblocked, ready-for-agent; a Blocked-by line naming a closed issue on an unlabelled issue -> a comment only
+# --- Closed blocker: diagnose outdated lines on unlabelled tasks. The inbox handles release.
 b = [issue(30, state="CLOSED"), issue(31, labels=("blocked", "pack", "model:sonnet", "effort:medium"), body=GOOD + "\nBlocked by: #30\n"),
      issue(32, body=GOOD + "\nBlocked by: #30\n")]
 res = G.analyze(b, [], NOW)
 f31 = [f for f in res["fixes"] if f["number"] == 31]; f32 = [f for f in res["fixes"] if f["number"] == 32]
-assert len(f31) == 1 and f31[0]["kind"] == "blocker-closed" and "blocked" in f31[0]["remove"] and "ready-for-agent" in f31[0]["add"], f31
+assert not f31, f31
 assert len(f32) == 1 and f32[0]["kind"] == "outdated-line" and not f32[0]["add"] and not f32[0]["remove"] and "#30" in f32[0]["comment"], f32
 res = G.analyze([issue(33, state="CLOSED"), issue(34, labels=("blocked", "pack", "model:sonnet", "effort:medium"), body=GOOD + "\nBlocked by: #33, #35\n")], [], NOW)
 assert kinds(res, 34) == [], "one blocker is unknown/open: stays blocked"
@@ -209,10 +209,10 @@ def tick4897(issues, events, view=True):
     gh = LimitGH(issues, view); filed = []
     out = G.tick(NOW, tempfile.mkdtemp(prefix="tg-"), gh, lambda t, b: (filed.append((t, b)), (0, "u"))[1], lambda t: None, hour=5, events=events, log=lambda *_: None)
     return out, gh, filed
-# an old open issue is checked: blocked label with no line gets its fix
+# An old open issue is checked and its bare hold is reported.
 old_blocked = issue(100, labels=("blocked", "pack", "model:sonnet", "effort:medium"))
 out, gh, _ = tick4897([old_blocked] + newer, [])
-assert out and out["fixed"].get("blocked-no-line") == 1 and any(c[:3] == ("issue", "edit", "100") for c in gh.calls), (out, gh.calls[:3])
+assert out and (100, "held with no written reason") in out["hygiene"] and not any(c[:3] == ("issue", "edit", "100") for c in gh.calls), (out, gh.calls[:3])
 # the #2051 case: an old OPEN issue with a failed run in the last 24 h files nothing
 out, gh, filed = tick4897([issue(2051)] + newer, [{"ts": NOW - 3600, "issue": 2051, "event": "blocked"}])
 assert filed == [] and out["filed"] == 0, filed

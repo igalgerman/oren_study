@@ -227,15 +227,13 @@ def acts(W, now):
         if R.FileLock("pass").held_by_other(): return None, "a pass is already running"
         rc, out = R.spawn_out([]); return rc == 0, f"runner pass started (rc {rc}); {f['why'][:120]}"
     def unpark(f):
-        if f.get("bare") and f.get("issue"):
-            ready = [] if f.get("triage") else ["--add-label", "ready-for-agent"]      # without it no lane may pick it: free, but still not startable
-            rc = R.gh("issue", "edit", str(f["issue"]), "--remove-label", "blocked", *ready)[0]
-            return rc == 0, "removed the bare `blocked` label (no written reason: it holds nothing by the daily rule)" + ("; it still needs triage" if f.get("triage") else " and made it ready-for-agent")
-        return None, "nothing to take off: the hold has a written reason"
+        return None, "the inbox owns wait releases (#6445)"
     def line(f):
         import msg
         t = f"STUCK {f['item']} ({f['rule']}): {f['why']}. Next: {f['next']}. (watchdog ladder #5068; it will not ask again)"
-        r = msg.send("watchdog", "orchestrator", "ALARM", t); return r.get("rc") == 0, f"line sent to the orchestrator (msg {r.get('id')})"
+        desk = "inbox" if f["rule"] in ("held", "chain") else "orchestrator"
+        r = msg.send("watchdog", desk, "ALARM", t)
+        return r.get("rc") == 0, f"line sent to {desk} (msg {r.get('id')})"
     def remind(f):
         if f.get("reminded"): return True, "already reminded by the 4 h reminder of stuck.py: no second push"
         import owner_push
