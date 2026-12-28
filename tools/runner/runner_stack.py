@@ -24,6 +24,10 @@ def stacked_on(n):
 
 PR_NAMES = re.compile(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?|part\s+of)\s*:?\s+(?:[\w.-]+/[\w.-]+)?#(\d+)")
 
+def _own_pr(v, pr):
+    """Pure (#6379): is `pr` the parent PR of the record `v`? It never holds itself. The hand merge command gives the number as text, the record holds a number."""
+    return bool(pr and isinstance(v, dict) and str(v.get("pr")) == str(pr))
+
 def _released(v, pr, sha):
     """Pure (#5425): the merge guard stored in the record `v` that child PR `pr` at head `sha` is not built on this parent (note_release)."""
     free = v.get("free") if isinstance(v, dict) else None
@@ -51,7 +55,7 @@ def stack_holders(n, prs, open_, runs, released=True):
         for b, v in d.items():
             if int(b) not in open_ or int(b) == n or (isinstance(v, dict) and v.get("pr") in merged): continue
             if via.get(i) and all(
-                (p.get("number") and isinstance(v, dict) and v.get("pr") == p["number"])
+                _own_pr(v, p.get("number"))
                 or (released and _released(v, p.get("number"), p.get("headRefOid")))
                 for p in via[i]
             ): continue
@@ -125,7 +129,7 @@ def stack_refusal(issue_nums, state=None, labels=None, merged=None, pr=None, sha
     why = ""
     for n in issue_nums:
         for b, v in stacked_on(n).items():
-            if pr and isinstance(v, dict) and v.get("pr") == pr: continue
+            if _own_pr(v, pr): continue
             if state(b) == "OPEN" and "later" not in (labels(b) or []) and not merged(b, v):
                 free = stack_rebuilt(b, v, pr, sha)
                 if free is not None: note_release(n, b, v, pr, sha, free)
@@ -148,7 +152,7 @@ def stack_waits(n, info):
     if prs is not None:      # #5857: a status line: the parent is open in the cached list and so is its PR, and the merge guard's stored answer did not release it (#5425); not kept for the pass, which reads live
         open_prs = {p.get("number") for p in prs}
         return bool(_R().stack_refusal([n], state=lambda b: "OPEN" if _R().blocker_open(b) else "CLOSED", labels=lambda b: [],
-                                       merged=lambda b, v: isinstance(v, dict) and bool(v.get("pr")) and (v["pr"] not in open_prs or _released(v, *at))))
+                                       merged=lambda b, v: isinstance(v, dict) and bool(v.get("pr")) and (v["pr"] not in open_prs or _own_pr(v, at[0]) or _released(v, *at))))
     t = _R().time.time(); hit = _STACK_CACHE.get(n)
     if not hit or t - hit[0] >= STACK_TTL_S or hit[2] != at: hit = _STACK_CACHE[n] = (t, _R().stack_refusal([n], pr=at[0], sha=at[1]), at)
     return bool(hit[1])

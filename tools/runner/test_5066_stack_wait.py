@@ -133,3 +133,17 @@ for released in (True, False):
     assert RS.stack_holders(branch_issue, [pull], {root, *refs}, R.RUNS, released=released) == set()
     assert RS.stack_holders(branch_issue, [{**pull, "number": 6363}], {root, *refs}, R.RUNS, released=released) == {root}
 print("ok #6379 a PR cannot hold its own merge")
+
+# #6379 (reopened): the hand merge command passes the PR as text, the record holds a number.
+assert "stacked on #5370" in R.stack_refusal(pr_issues(body), pr="6363", **options)
+refusal = R.stack_refusal(pr_issues(body), pr=str(root_pr), **options)
+assert not refusal, refusal
+for released in (True, False):
+    assert RS.stack_holders(branch_issue, [{**pull, "number": str(root_pr)}], {root, *refs}, R.RUNS, released=released) == set()
+# the status line reads the cached PR list: the PR does not wait for itself there either
+R.cached_prs = lambda: [{"number": root_pr}]
+R.blocker_open = lambda b: True
+for pr in (root_pr, str(root_pr)):
+    assert not R.stack_waits(refs[0], {**ok, "pr": pr, "sha": CH}), repr(pr)
+assert R.stack_waits(refs[0], {**ok, "pr": 6363, "sha": CH}), "another PR stacked on the open 6362 still waits"
+print("ok #6379 the text form of the PR number")
