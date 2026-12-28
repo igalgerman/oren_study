@@ -102,6 +102,7 @@ RULE_HE = {
     "ROLE-SILENT": "תפקיד שותק",
     "SAVES-COPY": "גיבוי שמירות המשפחה נכשל או חסר",
     "SCRIPT-GATE-CARD": "סקריפט מחכה לאישור",
+    "SERVER-CHECK": "השרת מצא בעיה אצלו",
     "SERVER-DOWN": "השרת הפסיק לדווח",
     "SERVER-LOGIN": "פג תוקף ההתחברות בשרת",
     "SERVER-UP": "השרת חזר לדווח",

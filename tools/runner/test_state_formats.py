@@ -171,6 +171,13 @@ def _harden():
                    state=RUNS / "harden_watch.json", now=NOW) == 0
     assert sent == [], sent
 
+def _selfcheck():
+    """#5520: the server self-check's memory (told problems) keeps a told low disk quiet in the old shape."""
+    sys.path.insert(0, str(HERE.parent / "move")); C = m("selfcheck"); sent = []
+    root = RUNS / "server"; (root / "etc/factory-harden").mkdir(parents=True, exist_ok=True)
+    C.tick(lambda rule, subject, text: sent.append(subject) or "told", run=lambda a: (127, ""), root=root, runs=RUNS, now=NOW, free_gb=lambda: 8.0)
+    assert "disk" not in sent, sent
+
 def _worker_place(check):
     """#5325: where a worker runs, who ordered it, and the last look at its tab."""
     def run(): assert check(m("worker_place"), lambda me: {"this_machine": me, "machines": {"pc": {}, "server": {}}})
@@ -362,6 +369,7 @@ STATE_FILES = {
     "roy_push.json": lambda: m("roy_push").load_state(RUNS / "roy_push.json"),
     "script_gate_pending.json": lambda: m("script_gate")._pending(RUNS),
     "script_heads.jsonl": _script_heads,                                      # #5719
+    "selfcheck.json": _selfcheck,                                             # #5520 (written by tools/move/selfcheck.py)
     "site_grades.json": _site_grades,
     "skeptic_log.jsonl": _skeptic_log,                                        # #4344 2A
     "skeptic_recheck.json": lambda: _skeptic_tick([{"number": 5, "title": "Add the alpha counter", "body": "", "labels": [{"name": "creator:agent"}], "createdAt": "2023-11-14T20:00:00Z"}]),   # #4344 2C layer B
