@@ -165,8 +165,9 @@ def _mode():
 # ---------- gh shell (run(args, capture_output=True, text=True) -> .returncode .stdout; tools/file.py passes its own gh) ----------
 def _epoch(s): return calendar.timegm(time.strptime(s, "%Y-%m-%dT%H:%M:%SZ")) if s else None
 
-def _page(run, repo, query, page):
-    r = run(["api", f"repos/{repo}/issues?{query}&per_page=100&page={page}"], capture_output=True, text=True)
+def _page(run, endpoint, page):
+    separator = "" if endpoint.endswith("?") else "&"
+    r = run(["api", f"{endpoint}{separator}per_page=100&page={page}"], capture_output=True, text=True)
     if r.returncode: raise RuntimeError(f"gh api issues exit {r.returncode}")
     got = json.loads(r.stdout or "")
     if not isinstance(got, list): raise RuntimeError("unexpected gh output")
@@ -176,7 +177,7 @@ def fetch_created(repo, run, now, hours=24, max_pages=10):
     """Issues (no PRs) created in the last `hours`, newest first. Unreadable -> raises."""
     cut, out = now - hours * HOUR, []
     for p in range(1, max_pages + 1):
-        got = _page(run, repo, "state=all&sort=created&direction=desc", p)
+        got = _page(run, f"repos/{repo}/issues?state=all&sort=created&direction=desc", p)
         for i in got:
             if "pull_request" in i: continue
             c = _epoch(i.get("created_at"))
@@ -188,16 +189,40 @@ def fetch_closed(repo, run, now, hours=48, max_pages=10):
     """Close times (epochs) of issues closed in the last `hours`."""
     cut, out = now - hours * HOUR, []
     for p in range(1, max_pages + 1):
-        got = _page(run, repo, "state=closed&sort=updated&direction=desc", p)
+        got = _page(run, f"repos/{repo}/issues?state=closed&sort=updated&direction=desc", p)
         out += [c for i in got if "pull_request" not in i for c in [_epoch(i.get("closed_at"))] if c is not None and c >= cut]
         if len(got) < 100 or (_epoch(got[-1].get("updated_at")) or 0) < cut: return out
     return out
+
+def find_list_line(repo, run, creator, marker):
+    """Find a queued line by its marker in list issues and their comments."""
+    query = f"state=all&labels={LIST_LABEL},{PREFIX}{creator}"
+    for i in _pages(run, f"repos/{repo}/issues?{query}"):
+        if i.get("title") != LIST_TITLE.format(creator) or "pull_request" in i:
+            continue
+        ref = i.get("html_url") or f"#{i['number']}"
+        if marker in (i.get("body") or ""):
+            return ref
+        for c in _pages(run, f"repos/{repo}/issues/{i['number']}/comments?"):
+            if marker in (c.get("body") or ""):
+                return ref
+    return None
+
+
+def _pages(run, query):
+    page = 1
+    while True:
+        items = _page(run, query, page)
+        yield from items
+        if len(items) < 100: return
+        page += 1
+
 
 def gh_append_line(repo, run):
     """-> append_line(creator, line) -> list ref (the URL of the creator's rolling list issue). One open issue `Rolling list: <creator>` per creator, a comment per line."""
     def append(creator, line):
         title = LIST_TITLE.format(creator)
-        for i in _page(run, repo, f"state=open&labels={LIST_LABEL},{PREFIX}{creator}", 1):
+        for i in _page(run, f"repos/{repo}/issues?state=open&labels={LIST_LABEL},{PREFIX}{creator}", 1):
             if i.get("title") == title and "pull_request" not in i:
                 r = run(["api", "-X", "POST", f"repos/{repo}/issues/{i['number']}/comments", "-f", f"body={line}"], capture_output=True, text=True)
                 return (i.get("html_url") or f"#{i['number']}") if r.returncode == 0 else None
@@ -213,9 +238,9 @@ def _issue_no(ref):
     return int(m.group(1)) if m else 0
 
 # ---------- the filing hook ----------
-def for_filing(repo, creator, title, body, labels, run, append_line=None, now=None, mode=None, path=None, fetch=None, log_path=None):
+def for_filing(repo, creator, title, body, labels, run, append_line=None, now=None, mode=None, path=None, fetch=None, log_path=None, defer=None):
     """Called by tools/file.py before the REST create of an issue. Never raises. -> None (file as today) | {"action": "list", "ref": list_ref} | {"action": "low", "labels": ["P3"]}.
-    Log mode records what would have been and returns None."""
+    A successful defer queues the line and returns {"action": "queued"}. Log mode records what would have been and returns None."""
     try:
         mode = _mode() if mode is None else mode
         if mode == "off": return None
@@ -226,15 +251,21 @@ def for_filing(repo, creator, title, body, labels, run, append_line=None, now=No
         if not d["blocks"]: _record_would(creator, d["action"], now, path); return None
         if d["action"] == "low": return {"action": "low", "labels": ["P3"], "reason": d["reason"]}
         line = list_line(creator, title, body, now)
+        if defer and defer(line, d["reason"]):
+            return {"action": "queued"}
         ref = (append_line or gh_append_line(repo, run))(creator, line)
         if not ref: return None          # nothing could be written: file as today, never drop
-        try:
-            import hygiene_log
-            hygiene_log.log_action("hold", _issue_no(ref), "intake_cap", f"{creator} finding put on its rolling list: {d['reason']}",
-                                   {"list": str(ref), "line": line, "creator": creator, "title": title, "body": str(body or "")[:2000]}, now=now, path=log_path)
-        except Exception: pass
+        log_list(ref, creator, title, body, line, d["reason"], now=now, path=log_path)
         return {"action": "list", "ref": ref, "reason": d["reason"]}
     except Exception: return None
+
+def log_list(ref, creator, title, body, line, reason, *, now=None, path=None):
+    try:
+        import hygiene_log
+        hygiene_log.log_action("hold", _issue_no(ref), "intake_cap", f"{creator} finding put on its rolling list: {reason}",
+                               {"list": str(ref), "line": line, "creator": creator, "title": title, "body": str(body or "")[:2000]}, now=now, path=path)
+    except Exception: pass
+
 
 # ---------- the hourly watchdog step ----------
 def tick(now, runs, send=None, fetch=None, mode=None, repo=None, run=None):

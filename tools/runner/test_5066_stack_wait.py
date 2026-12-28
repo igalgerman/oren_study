@@ -103,3 +103,25 @@ prs = [{"number": 5051, "state": "OPEN", "headRefName": f"lane/{N}", "headRefOid
 assert RS.stack_holders(N, prs, {N, PARENT}, R.RUNS) == {PARENT}, "the stored release is only for the head it was checked on"
 assert answers() == (True, True, True), answers()
 print("ok #5066 a stacked PR waits for its parent, never blocked")
+
+# #6379: issues named by a PR can carry records pointing back to that PR.
+from merge import pr_issues
+
+root, root_pr = 5370, 6362
+refs = (5397, 5499, 5494, 5311)
+for issue in refs:
+    (R.RUNS / str(issue)).mkdir(exist_ok=True)
+    R._resume_file(issue, "stacked_on").write_text(json.dumps({str(root): {"pr": root_pr, "sha": CH}}))
+body = f"Fixes #{root}\n" + "\n".join(f"Refs #{issue}" for issue in refs)
+options = {"state": lambda _: "OPEN", "labels": lambda _: [], "merged": lambda *_: False, "sha": CH}
+assert "stacked on #5370" in R.stack_refusal(pr_issues(body), pr=6363, **options)
+refusal = R.stack_refusal(pr_issues(body), pr=root_pr, **options)
+assert not refusal, refusal
+
+# Use a distinct branch issue so the reader must compare PR numbers.
+branch_issue = 6350
+pull = {"number": root_pr, "state": "OPEN", "headRefName": f"lane/{branch_issue}", "body": body}
+for released in (True, False):
+    assert RS.stack_holders(branch_issue, [pull], {root, *refs}, R.RUNS, released=released) == set()
+    assert RS.stack_holders(branch_issue, [{**pull, "number": 6363}], {root, *refs}, R.RUNS, released=released) == {root}
+print("ok #6379 a PR cannot hold its own merge")
