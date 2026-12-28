@@ -72,7 +72,7 @@ R.APPROVER_FIRST = lambda *a, **k: ""          # #5937: the cases below are the 
 try:
     R.merge_ok_wait(7, H1)
     raise SystemExit("closed gate did not wait")
-except R.MergeOkWaiting: pass
+except R.MergeOkWaiting as e0: assert e0.owner, "#6372: a wait for the owner's card is the owner's time"
 assert len(posted) == 1 and posted[0][:3] == (7, [5], H1) and posted[0][5] == R.REPO, posted
 assert posted[0][4] == "VERDICT: PASS"
 CHECKS[0] = [{"name": "tests", "bucket": "fail"}]            # red tests -> no item (still waits)

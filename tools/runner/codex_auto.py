@@ -38,11 +38,12 @@ def tester_due(info, step, level):
 
 HELD = 75      # run_test: a hold, existing result or running tester needs no start
 
-def tick(env, run_fix, limit, info_of, step_of, comment, run_test=None, level_of=None, park=None, now=time.time, handoff=None, alive=None, ci_going=None):
+def tick(env, run_fix, limit, info_of, step_of, comment, run_test=None, level_of=None, park=None, now=time.time, handoff=None, alive=None, ci_going=None, ci_waits=None):
     """One pass. info_of(n) -> the open PR's resume info or None; step_of(info) -> its resume step; comment(n, text) posts the fixed words.
     #4181: run_test(n, pr, level, head) -> exit code starts the tester session of a game PR (as a runner lane does for a Claude PR); level_of(info) -> T0..T3 (the one level rule, tester.effective_level).
     #6272: handoff(n) -> True once the PR is Claude's; alive(pid) says whether a marked fix run still lives; ci_going(n, pr) holds a fix from a failed check.
     #4183: park(n) labels the issue blocked + needs-orchestrator at the stop (as Claude's flow); now() is the clock of the refused-fix wait.
+    ci_waits(n, info, reason) defers model work while shared CI failures are held or being refreshed.
     -> [(n, what)] of what happened, for the log."""
     import codex_task as T
     out = []
@@ -59,13 +60,16 @@ def tick(env, run_fix, limit, info_of, step_of, comment, run_test=None, level_of
         if info and (mark := T.fix_mark(env, n)):
             if now() - mark.get("at", 0) > LOCK_S or not alive(mark.get("pid")): give(n)      # else: that run is going
             continue
-        if run_test and level_of and info:
+        if not info: continue      # no open ready PR
+        step = step_of(info)
+        reason = why_fix(step, info.get("ci_red"))
+        if ci_waits and ci_waits(n, info, reason): continue
+        if run_test and level_of:
             level = level_of(info)
-            if tester_due(info, step_of(info), level):
+            if tester_due(info, step, level):
                 rc = run_test(n, info.get("pr"), level, info["sha"])
                 out.append((n, f"tester {level} for PR #{info.get('pr')}: " + ("started" if rc == 0 else "waits" if rc == HELD else f"start failed ({rc})")))
-        if not info or not a.get("model") or not a.get("effort"): continue      # no open ready PR, or approved before the model was recorded: by hand
-        reason = why_fix(step_of(info), info.get("ci_red"))
+        if not a.get("model") or not a.get("effort"): continue      # approved before the model was recorded: by hand
         act = next_step(reason, T.rounds(env, n), limit)
         if act == "fix":
             if reason != "conflict" and ci_going and ci_going(n, info.get("pr")): continue      # #6272: nothing to read yet: no round, no wait
@@ -110,6 +114,15 @@ def one_pass():
         def run_fix(n, model, effort):
             if why := provider_run.refused_now("codex", R): env.say(f"Codex #{n}: no fix round: {why}"); return 1      # #6182: the same gate as a new task; the refused-fix wait follows
             return T.main(["fix", str(n), "--model", model, "--effort", effort], env=env)
+        def ci_waits(n, info, reason):
+            from auto_wait import MAIN_RED_STATE
+            held = (R.RUNS / str(n) / MAIN_RED_STATE).is_file()
+            if not held and reason != "failed check": return False
+            try:
+                R.main_red_gate(n, info["pr"], recover=True)
+            except R.MainRedWaiting:
+                return True
+            return held  # recovery may change the head or CI; decide from fresh info next pass
         def comment(n, text): R.gh("issue", "comment", str(n), "--body", text)
         def park(n): R.gh("issue", "edit", str(n), "--add-label", "blocked", "--add-label", "needs-orchestrator", "--remove-label", "in-progress")      # #4183: as conflicts.py parks a Claude issue
         import tester
@@ -124,7 +137,7 @@ def one_pass():
             if ok: return 0
             return 1 if why.startswith("tester start failed") else HELD
         for n, what in tick(env, run_fix, R.FIX_ROUNDS, R.resume_lookup, lambda i: R.resume_of(i)[0], comment, run_test, level_of, park,
-                            handoff=lambda n: provider_run.to_claude(R, n), alive=R.pid_alive, ci_going=lambda n, pr: env.ci_going(n, pr)): env.say(f"Codex #{n}: {what}")
+                            handoff=lambda n: provider_run.to_claude(R, n), alive=R.pid_alive, ci_going=lambda n, pr: env.ci_going(n, pr), ci_waits=ci_waits): env.say(f"Codex #{n}: {what}")
     finally: (Path(env.runs) / "auto.lock").unlink(missing_ok=True)
 
 if __name__ == "__main__" and sys.argv[1:] == ["pass"]: one_pass()

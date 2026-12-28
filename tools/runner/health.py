@@ -151,6 +151,12 @@ def run_table(events, now, hours=24, *, per_attempt=False):
                 p["model"] = e.get("model") or p.get("model")
             elif ev == "merged" and "merged" not in p:
                 p["merged"] = ts
+        # #6372: the time a PR waits for the owner (F3 leaves it out): from the first such wait to the next start or merge
+        if p is None: continue
+        if ev in ("start", "merged") and "held_at" in p:
+            p["held"] = p.get("held", 0) + ts - p.pop("held_at")
+        elif ev == "waiting" and "wd" in p and "merged" not in p and (e.get("why") == "owner gate" or e.get("owner")):
+            p.setdefault("held_at", ts)
     lo = now - hours * HOUR
     return [p for p in per.values() if lo < p.get("wd", 0) <= now or lo < p.get("merged", 0) <= now]
 
@@ -182,7 +188,7 @@ def f2(c):
 
 @metric("F3", "FLOW", "PR to merge, median 24 h (min)", th=(40, 90))
 def f3(c):
-    return _med([(p["merged"] - p["wd"]) / 60 for p in run_table(c.get("events") or [], c["now"]) if "merged" in p and "wd" in p and c["now"] - DAY < p["merged"] <= c["now"]])
+    return _med([(p["merged"] - p["wd"] - p.get("held", 0)) / 60 for p in run_table(c.get("events") or [], c["now"]) if "merged" in p and "wd" in p and c["now"] - DAY < p["merged"] <= c["now"]])
 
 @metric("F4", "FLOW", "issue to merge, median 24 h (min)", th=(180, 360))
 def f4(c):
