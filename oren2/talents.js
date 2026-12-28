@@ -1608,7 +1608,7 @@ function voiceTab(box){const st=SET();const g=(window.__gv||{}).ok;
     box2.appendChild(line);const send=h('button','bigbtn sm','✓ <span>שליחה</span>'),fail=h('div','pnote','לא הצלחנו לשלוח. אפשר לנסות שוב.');fail.hidden=true;/* #6117 the form stays when sending fails */
     /* #1000 the parent's own words are shown here as they are, and become ▫ only in what is sent */
     send.onclick=()=>{const sc=x=>O.ownScrub?O.ownScrub(x):x;const m=[{t:sc(c.t),v:c.v,r:c.r,ok:false,w:[...picked].map(sc)}];send.disabled=true;fail.hidden=true;
-      fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{if(!r.ok)throw r.status;box2.innerHTML='';box2.appendChild(h('div','pnote','נשלח, תודה. הקול יתוקן בבדיקה הבאה, ואת האיות הנכון בוחרים בדף ההאזנה.'));}).catch(e=>{send.disabled=false;fail.textContent=e===401?'כדי לשלוח מהמכשיר הזה, פותחים בו פעם אחת את דף ההאזנה עם מפתח ההורים.':'לא הצלחנו לשלוח. אפשר לנסות שוב.';fail.hidden=false;});};
+      fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{if(!r.ok)throw r.status;box2.innerHTML='';box2.appendChild(h('div','pnote','נשלח, תודה. הקול יתוקן בבדיקה הבאה, ואת האיות הנכון בוחרים בדף ההאזנה.'));}).catch(e=>{send.disabled=false;fail.innerHTML=e===401?'כדי לשלוח מהמכשיר הזה, פותחים בו פעם אחת את <a href="/api/tts/listen" target="_blank" rel="noopener">דף ההאזנה</a> עם מפתח ההורים.':'לא הצלחנו לשלוח. אפשר לנסות שוב.';/* #6419 the link: that page says how to add the key */fail.hidden=false;});};
     box2.append(send,fail);};
   vc.appendChild(h('div','btnrow')).appendChild(bad);}
   /* the explanations wait behind "עזרה" (G8) */
@@ -1679,12 +1679,14 @@ function progTab(box){const sv=O.save,s0=T.S();
   const rs=sec(box,'איפוס מלא','<div class="pnote">מוחק את כל ההתקדמות של {{KID_NAME}}. הסיסמה, ההגדרות והכרטיס האישי נשמרים.</div>');
   const rr=h('div','popt');rr.appendChild(armBtn('🗑️ איפוס כל ההתקדמות','bad',()=>{const keep={set:SET(),prof:prof()};O.resetAll(keep);}));rs.appendChild(rr);}
 /* --- #4474 bring back an earlier version of the family save: built only inside the parents' panel (after the parent login); no kid screen links here --- */
-function backTab(box){const two=n=>String(n).padStart(2,'0'),fmt=at=>{const d=new Date(+at);return two(d.getDate())+'.'+two(d.getMonth()+1)+'.'+d.getFullYear()+' '+two(d.getHours())+':'+two(d.getMinutes());};
+function backTab(box){const two=n=>String(n).padStart(2,'0'),fmt=(at,sec)=>{const d=new Date(+at);return two(d.getDate())+'.'+two(d.getMonth()+1)+'.'+d.getFullYear()+' '+two(d.getHours())+':'+two(d.getMinutes())+(sec?':'+two(d.getSeconds()):'');};
+  /* #6419 no two versions share a label: versions of one minute also show the seconds, of one second also a number */
+  const names=l=>{const n={},seen={},out=l.map(x=>fmt(x.at));out.forEach(t=>{n[t]=(n[t]||0)+1;});return out.map((t,i)=>{if(n[t]>1)t=fmt(l[i].at,true);seen[t]=(seen[t]||0)+1;return seen[t]>1?t+' ('+seen[t]+')':t;});};
   const s=sec(box,'שמירות קודמות','<div class="pnote">אפשר להחזיר את השמירה המשפחתית של {{KID_NAME}} למצב שהיה בתאריך קודם. לפני כל שחזור השמירה של עכשיו נשמרת, ואפשר לחזור אליה מאותה רשימה.</div>');
   const msg=h('div','pnote pbkmsg'),conf=h('div','pbkconf'),list=h('div','popt');s.append(msg,conf,list);msg.setAttribute('role','status');
   const fill=()=>{list.textContent='';O.famHist().then(l=>{list.textContent='';if(!l.length){list.textContent='אין עדיין שמירות קודמות.';return;}
-    l.forEach(x=>{const b=h('button','pchip pbk',fmt(x.at));b.dataset.h=x.h;b.onclick=()=>ask(x);list.appendChild(b);});}).catch(()=>{list.textContent='לא הצלחנו לקרוא את הרשימה. נסו שוב בעוד רגע.';});};
-  const ask=x=>{conf.textContent='';const q=h('div','pnote',`לשחזר את השמירה מ־${fmt(x.at)}? השמירה של עכשיו תישמר, ואפשר יהיה לחזור אליה מהרשימה הזאת. השחזור מחזיר גם את ההגדרות וזמן המשחק של היום לפי אותה שמירה.`),yes=h('button','pchip bad pbkyes','כן, לשחזר'),no=h('button','pchip pbkno','ביטול');
+    const name=names(l);l.forEach((x,i)=>{const b=h('button','pchip pbk',name[i]);b.dataset.h=x.h;b.onclick=()=>ask(x,name[i]);list.appendChild(b);});}).catch(()=>{list.textContent='לא הצלחנו לקרוא את הרשימה. נסו שוב בעוד רגע.';});};
+  const ask=(x,name)=>{conf.textContent='';const q=h('div','pnote',`לשחזר את השמירה מ־${name}? השמירה של עכשיו תישמר, ואפשר יהיה לחזור אליה מהרשימה הזאת. השחזור מחזיר גם את ההגדרות וזמן המשחק של היום לפי אותה שמירה.`),yes=h('button','pchip bad pbkyes','כן, לשחזר'),no=h('button','pchip pbkno','ביטול');
     no.onclick=()=>{conf.textContent='';};
     yes.onclick=()=>{yes.disabled=no.disabled=true;msg.textContent='משחזרים...';O.famRestore(x.h).then(()=>{sfx.ok(1);conf.textContent='';msg.textContent='השמירה שוחזרה. המכשיר של {{KID_NAME}} יתעדכן בסנכרון הבא.';fill();}).catch(()=>{yes.disabled=no.disabled=false;msg.textContent='לא הצלחנו לשחזר, כלום לא השתנה. אפשר לנסות שוב.';});};
     const r=h('div','btnrow');r.append(yes,no);conf.append(q,r);};
