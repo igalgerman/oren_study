@@ -533,6 +533,13 @@ async function ui(variant) {
           ok(visibility === true, V + '#6405 390x' + height + ' mul-0-1: ' + selector + ' is not covered by the number pad', visibility);
         }
         await shot(p, '4-mul-0-1-390x' + height);
+        // one tap on help, no scroll: the clue bubble lies over no key and no help/skip button (it lets taps through, so compare the boxes)
+        await tapHelp(); await sleep(60);
+        const under = await p.evaluate(() => { const c = [...document.querySelectorAll('.frb, #bText')].find(e => e.offsetParent !== null || e.getClientRects().length); if (!c) return 'no clue bubble'; const r = c.getBoundingClientRect();
+          const hit = [...document.querySelectorAll('#pad .key, #sPlay .helpbtn, #sPlay .skipbtn')].filter(k => { const x = k.getBoundingClientRect(); return x.left < r.right && x.right > r.left && x.top < r.bottom && x.bottom > r.top; });
+          return hit.length ? 'covers ' + hit.map(k => k.dataset.k || k.className).join(' ') : true; });
+        ok(under === true, V + '#6405 390x' + height + ' mul-0-1: the help clue covers no key, help or skip', under);
+        await shot(p, '4-mul-0-1-clue-390x' + height);
       }
       await p.setViewportSize(before);
       const runs =await p.evaluate(() => window.OREN.ALLLV.filter(l => l.mode === 'run').map(l => l.id));
