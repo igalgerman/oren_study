@@ -802,15 +802,59 @@ def merged_is_game(n):
         return any(projects.get(projects.project_for_path(x, warn=lambda m: None)[0]).get("kind") == "game" for x in paths)
     except Exception: return True
 
-def pr_live_check(n):
+LIVE_MERGE_NOT_RUN = "LIVE-CHECK not run: merge verification: "
+
+
+def live_merge_wait(sha, sleep, cwd):
+    """Return an explanation if the checkout `cwd` cannot prove it contains the merge."""
+    tries = max(1, int(CFG.get("live_merge_tries", 10)))
+    wait_s = max(0, int(CFG.get("live_merge_wait_s", 60)))
+    for attempt in range(tries):
+        try:
+            rc, head = run(["git", "rev-parse", "--verify", "HEAD^{commit}"], cwd=cwd, timeout=10)
+            if rc:
+                return f"git error reading checkout HEAD: {head.strip()[:120]}"
+            head = head.strip()
+            rc, obj = run(["git", "cat-file", "--batch-check=%(objectname) %(objecttype)"],
+                          cwd=cwd, input=sha + "\n", timeout=10)
+            if rc:
+                return f"git error reading merge commit {sha}: {obj.strip()[:120]}"
+            if obj.strip() != f"{sha} missing":
+                if obj.strip() != f"{sha} commit":
+                    return f"unreadable merge commit {sha}: expected a commit object"
+                rc, out = run(["git", "merge-base", "--is-ancestor", sha, head], cwd=cwd, timeout=10)
+                if rc == 0:
+                    return ""
+                if rc != 1:
+                    return f"git error checking merge commit {sha} against checkout HEAD {head}: {out.strip()[:120]}"
+        except (OSError, subprocess.SubprocessError) as e:
+            return f"git error checking merge commit {sha}: {str(e)[:120]}"
+        if attempt + 1 < tries:
+            sleep(wait_s)
+    return f"checkout HEAD {head} does not contain merge commit {sha} after {tries} tries"
+
+
+def pr_live_check(n, sleep=None):
     """#4915: run the merged PR's `LIVE-CHECK: <command>` line (live_cmd allow-list) on the main checkout. -> (ok, line):
     True = the `LIVE:` line to post; False = it ran and failed; None = no line, refused, not a trusted author, or unreadable."""
     try:
         import live_cmd
-        p = remote.find_pr(n, run=run, state="merged", fields="number,body,author")
+        p = remote.find_pr(n, run=run, state="merged", fields="number,body,author,mergeCommit")
         if not p or not trust.ok(p): return None, "LIVE-CHECK not run: no merged PR by a trusted author"
+        cmd = live_cmd.line(p.get("body") or "")
+        args, why = live_cmd.argv(cmd)
+        if args is None:
+            return None, f"LIVE-CHECK not run: {why}"
+        merge = p.get("mergeCommit")
+        sha = merge.get("oid") if isinstance(merge, dict) else None
+        if not isinstance(sha, str) or not re.fullmatch(r"[a-fA-F0-9]{40}(?:[a-fA-F0-9]{24})?", sha):
+            return None, LIVE_MERGE_NOT_RUN + "no merge commit with a valid object ID in the PR data"
         day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-        with live_tree(n) as cwd: return live_cmd.run_check(live_cmd.line(p.get("body") or ""), run, cwd, sys.executable, day, timeout=int(CFG.get("live_check_s", 60)))   # #5832: a project PR: its own repo's main
+        with live_tree(n) as cwd:   # #5832: a project PR: its own repo's main
+            why = live_merge_wait(sha.lower(), time.sleep if sleep is None else sleep, cwd)
+            if why:
+                return None, LIVE_MERGE_NOT_RUN + why
+            return live_cmd.run_check(cmd, run, cwd, sys.executable, day, timeout=int(CFG.get("live_check_s", 60)))
     except Exception as e: return None, f"LIVE-CHECK not run: {str(e)[:120]}"
 
 def iso_ts(t): return datetime.strptime(t, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
@@ -917,7 +961,8 @@ def finish_issue(n, text, live=None):
             body_c = redact(text + "\n" + line_c)
             return after_ok(n, gh("issue", "comment", str(n), "--body", body_c)[0] == 0) if closed else after_ok(n, gh("issue", "close", str(n), "--comment", body_c)[0] == 0)
         note = reopen_note(n, closed)
-        gh("issue", "comment", str(n), "--body", ("" if ok_c is None and "program not found:" not in line_c else redact(line_c) + "\n") + stays(note, "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it."))
+        detail = ok_c is False or "program not found:" in line_c or line_c.startswith(LIVE_MERGE_NOT_RUN)
+        gh("issue", "comment", str(n), "--body", (redact(line_c) + "\n" if detail else "") + stays(note, "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it."))
         after_ok(n, set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"]))
         tell_orchestrator(f"#{n}: merged, but it is not a game issue, so the game-site smoke is no proof. Left open (blocked + needs-orchestrator, no model start). Read its own Acceptance point, post `LIVE: <what was read, date>` and close it. No owner question.")
         return False

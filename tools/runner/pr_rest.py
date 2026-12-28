@@ -4,7 +4,7 @@ import json, re
 
 HEAVY = {"commits", "comments", "files", "statusCheckRollup"}
 LIGHT = {"number", "state", "isDraft", "mergeable", "headRefOid", "headRefName", "title", "body", "createdAt", "updatedAt", "mergedAt", "closedAt",
-         "labels", "author", "url", "baseRefName", "isCrossRepository"}
+         "labels", "author", "url", "baseRefName", "isCrossRepository", "mergeCommit"}
 PAGES = 30
 
 def cross(pr):
@@ -12,6 +12,11 @@ def cross(pr):
     head = pr.get("head") or {}
     if "repo" not in head: return False
     return not head["repo"] or head["repo"].get("full_name") != ((pr.get("base") or {}).get("repo") or {}).get("full_name")
+
+def merge_commit(pr):
+    """GitHub also supplies a test-merge SHA for some unmerged PRs."""
+    sha = pr.get("merge_commit_sha")
+    return {"oid": sha} if sha and (pr.get("merged") or pr.get("merged_at")) else None
 
 def parse(cmd):
     """`gh pr view <n> [--repo r] --json a,b` -> (n, repo|None, [fields]) when REST can build every field and a heavy one is asked, else None."""
@@ -106,6 +111,7 @@ def view(n, repo, fields, call, default_repo=None):
                 "isDraft": bool(pr.get("draft")), "headRefOid": sha, "headRefName": (pr.get("head") or {}).get("ref", ""),
                 "baseRefName": (pr.get("base") or {}).get("ref", ""), "mergeable": "UNKNOWN" if mg is None else ("MERGEABLE" if mg else "CONFLICTING"),
                 "createdAt": pr.get("created_at"), "updatedAt": pr.get("updated_at"), "mergedAt": pr.get("merged_at"), "closedAt": pr.get("closed_at"),
+                "mergeCommit": merge_commit(pr),
                 "author": {"login": (pr.get("user") or {}).get("login", "")}, "labels": [{"name": l.get("name", "")} for l in pr.get("labels") or []],
                 "isCrossRepository": cross(pr)}
         out = {f: full[f] for f in fields if f in full}

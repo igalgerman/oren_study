@@ -199,7 +199,8 @@ up = TMP / "up"; up.mkdir(); git("init", "-q", "-b", "main", cwd=up); git("commi
 os.rmdir(TMP / "tally"); git("clone", "-q", str(up), str(TMP / "tally"), cwd=TMP)
 (up / "total.txt").write_text("sum line"); git("add", ".", cwd=up); git("commit", "-q", "-m", "b", cwd=up)      # merged after the clone
 real_find, real_trust = r.find_pr, RU.trust.ok
-r.find_pr = lambda *a, **k: {"number": 9, "body": "LIVE-CHECK: grep -n sum total.txt"}; RU.trust.ok = lambda p: True
+merged = subprocess.run(["git", "rev-parse", "HEAD"], cwd=up, check=True, capture_output=True, text=True).stdout.strip()
+r.find_pr = lambda *a, **k: {"number": 9, "body": "LIVE-CHECK: grep -n sum total.txt", "mergeCommit": {"oid": merged}}; RU.trust.ok = lambda p: True
 ok_live, line = RU.pr_live_check(7)
 assert ok_live is True and "total.txt" in line, (ok_live, line)
 assert len(list((TMP / "tally" / ".git" / "worktrees").glob("*"))) == 0, "the throw-away worktree is gone"

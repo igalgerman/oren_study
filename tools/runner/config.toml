@@ -72,6 +72,8 @@ show_sessions = ["inspector"]    # #5510: the sessions that get a tab in the own
 this_machine = "pc"             # #5322: the name of this machine in [machines] below; another machine sets its own in config.local.toml
 worker_machines = []            # #5325: names of [machines] that may get an owner-task worker, e.g. ["server"]; [] = none, all as before (a worker still there is looked after until it ends or `owner_task.py move-to <issue> local`)
 sync_minutes = 1   # #1877: every watchdog tick
+live_merge_tries = 10   # #5376: include the immediate check in the retry count
+live_merge_wait_s = 60   # seconds between checks while waiting for watchdog sync
 # game_checkout = "C:/work/Oren_study/game"   # #854: local GAME checkout; set it to start the mirror (tools/split/mirror.py); unset = mirror off
 stuck_hours = 2
 pass_lock_max_min = 10          # #1067: the watchdog ends a runner pass that holds pass.lock longer than this
