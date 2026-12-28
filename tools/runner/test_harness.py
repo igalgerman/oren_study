@@ -20,15 +20,15 @@ USE = {"claude": {"pct": 30, "reset": NOW + 3.5 * 86400}, "codex": {"pct": 0, "r
 OPUS = ["pack", "model:opus", "effort:medium"]
 def tmp(): return Path(tempfile.mkdtemp())
 
-# 1. the registry: the stated list, for both harnesses; every reference names code that exists
+# 1. the registry: the stated list, for every harness; every reference names code that exists
 want = {"start", "ask", "result", "error_class", "usage", "hard_stops", "permissions", "instructions", "record", "upkeep", "private_ok", "shapes"}
-check(set(HN.ITEMS) == want and set(HN.ADAPTERS) == {"claude", "codex"}, f"the contract: {HN.ITEMS}")
+check(set(HN.ITEMS) == want and set(HN.ADAPTERS) == {"claude", "codex", "agy"}, f"the contract: {HN.ITEMS}")
 for name, a in HN.ADAPTERS.items():
     check(HN.lacks(name) == [] and set(a) == (want if "one-shot" in a["shapes"] else want - {"ask"}), f"{name} has every item its step shapes need and no other")
     for item in set(a) - {"permissions", "private_ok", "shapes"}:
         for ref in a[item] if isinstance(a[item], tuple) else (a[item],): check(callable(HN.resolve(ref)), f"{name}.{item}: {ref} is real code")
-check(set(HN.ADAPTERS["claude"]["shapes"]) == {"one-shot", "task", "resident"} and HN.ADAPTERS["codex"]["shapes"] == ("one-shot", "task"), "the step shapes each has today")
-check(HN.ADAPTERS["claude"]["private_ok"] is True and HN.ADAPTERS["codex"]["private_ok"] is False, "private data: Claude only")
+check(set(HN.ADAPTERS["claude"]["shapes"]) == {"one-shot", "task", "resident"} and HN.ADAPTERS["codex"]["shapes"] == ("one-shot", "task") and HN.ADAPTERS["agy"]["shapes"] == ("task",), "the step shapes each has today")
+check(HN.ADAPTERS["claude"]["private_ok"] is True and HN.ADAPTERS["codex"]["private_ok"] is HN.ADAPTERS["agy"]["private_ok"] is False, "private data: Claude only")
 check(set(HN.STEP_SHAPE) == set(C["role_routing"]) - set(role_switch.RESIDENT) and {k for k, v in HN.STEP_SHAPE.items() if v == "task"} == set(P.ROLES), "every row of [role_routing] has a shape; a role that stays is codex_role.py's")
 
 # a third harness = one adapter + its config table; nothing else in the router changes
@@ -41,7 +41,7 @@ F = copy.deepcopy(ON); F["providers"]["codex"]["enabled"] = False
 F["providers"]["fake"] = {"enabled": True, "local": True, "roles": ["worker", "reviewer", "tester"], "models": {"sol": ["low", "medium"]}, "permissions": {"local": "deny-all"}}
 def pick(role="worker", labels=(*OPUS, "provider:fake")): return P.pick(F, role, labels, {}, USE, NOW)["provider"]
 HN.ADAPTERS["fake"] = FULL
-check(pick() == "fake" and X.others(F) == {"codex", "fake"} and X.claude_side(F) == {"claude"}, "a full adapter: the harness is picked")
+check(pick() == "fake" and X.others(F) == {"codex", "agy", "fake"} and X.claude_side(F) == {"claude"}, "a full adapter: the harness is picked")
 got = X.worker(3, [*OPUS, "provider:fake"], F, None, None, None, r := tmp(), lambda: NOW, HN.starts(), USE)
 check(got == {"done": "https://g/pull/3"} and ended and P.record(3, r)["implementer"]["provider"] == "fake", f"it starts and ends through its adapter: {got}")
 check(P.usage_now(tmp(), NOW)["fake"]["pct"] == 12, "its usage reading comes through its adapter")
@@ -101,8 +101,8 @@ X.setup_watch(R, asked.append, raw=C, why=lambda: ""); X.setup_watch(R, asked.ap
 quiet = []; P.choose(4, "worker", OPUS, F, tmp(), NOW, USE, quiet.append); check(not quiet, f"the router adds no second alarm for it: {quiet}")
 HN.ADAPTERS["fake"] = {**FULL, "record": None}; X.setup_watch(R, asked.append, raw=F); check(len(asked) == 3 and "record" in asked[2], f"an adapter with a hole is said the same way: {asked[2:]}")
 del HN.ADAPTERS["fake"]
-stub = copy.deepcopy(C); stub["providers"]["agy"] = {"enabled": True}      # the shipped stub, only switched on
-X.setup_watch(types.SimpleNamespace(**{**vars(R), "RUNS": tmp()}), asked.append, raw=stub, why=lambda: ""); check(len(asked) == 4 and "agy" in asked[3], "a stub with no table at all is alarmed too")
+stub = copy.deepcopy(C); stub["providers"]["opencode"] = {"enabled": True}      # the shipped stub, only switched on
+X.setup_watch(types.SimpleNamespace(**{**vars(R), "RUNS": tmp()}), asked.append, raw=stub, why=lambda: ""); check(len(asked) == 4 and "opencode" in asked[3], "a stub with no table at all is alarmed too")
 off = []; X.setup_watch(types.SimpleNamespace(**{**vars(R), "RUNS": tmp()}), off.append, raw=C, why=lambda: ""); check(not off, "the shipped config: no alarm")
 
 # 5. the chosen harness cannot run -> Claude, ONE journal line
@@ -114,7 +114,7 @@ for out, why in (("RESULT: LIMIT x", "limit"), ("RESULT: FAILED the Codex user c
 got, m = go((0, "RESULT: DONE x")); check("done" in got and m == [], "it ran: no line")
 got, m = go((1, "RESULT: LIMIT x"), only="extra"); check("wait" in got and m == [("codex", "claude", "limit")], f"the extra slot: back to Claude's queue, one line: {m}")
 r = tmp(); P.note_block("claude", "online", "governor", "stop", r, NOW); X.worker(7, OPUS, ON, None, None, None, r, lambda: NOW, {"codex": lambda *a: (1, "RESULT: LIMIT x")}, USE); check(moved(r) == [], "Claude may not start either: nothing moved")
-got, m = go((0, ""), ["provider:agy", *OPUS], only="claude"); check(got["claude"]["provider"] == "claude" and m == [("agy", "claude", "adapter")], f"a task given to a harness with no adapter: {m}")
+got, m = go((0, ""), ["provider:opencode", *OPUS], only="claude"); check(got["claude"]["provider"] == "claude" and m == [("opencode", "claude", "adapter")], f"a task given to a harness with no adapter: {m}")
 got, m = go((0, ""), ["provider:codex", *OPUS], only="claude"); check(got["claude"]["provider"] == "claude" and m == [("codex", "claude", "refused")], f"a task given to a harness that cannot take it now: {m}")
 
 # the hooks: a launcher that breaks, and a review whose chosen harness does not finish it
@@ -128,6 +128,28 @@ X.RUN["codex"], real = boom, X.RUN["codex"]
 f = fake_runner(ON); P.note_block("claude", "online", "governor", "stop", f.RUNS)
 check(X.hook(f, {"number": 9, "labels": OPUS}, "opus", "medium", False, None) == {} and moved(f.RUNS) == [("codex", "claude", "error")], f"the launcher broke: the runner's own Claude start, one line: {moved(f.RUNS)}")
 X.RUN["codex"] = real
+# #6185 agy opened a PR: it has no fix rounds of its own, so the task is a ready one of Claude's lanes again (they find the PR: review, fixes, merge); a Codex PR stays with codex_auto.py
+AG = copy.deepcopy(ON); AG["providers"]["agy"]["enabled"] = True
+for name, want in (("agy", {"ready-for-agent"}), ("codex", {"hand"})):
+    for extra in (False, True):
+        now_l = {"hand"} if extra else {"in-progress"}
+        def labels(n, add=(), remove=()): now_l.difference_update(remove); now_l.update(add); return True
+        def ran(n, e, c): now_l.add("hand"); return 0, "RESULT: DONE https://g/pull/8"      # codex_task.py sets it itself
+        f = fake_runner(AG, stat=lambda *a, **k: None); f.set_labels = labels; extra and X.begin_extra(9, f.RUNS); keep, X.RUN[name] = X.RUN[name], ran
+        if not extra: P.note_block("claude", "online", "limit", "x", f.RUNS)
+        try: got = X.hook(f, {"number": 9, "labels": ["model:sonnet", f"provider:{name}"]}, "sonnet", "medium", False, None)
+        finally: X.RUN[name] = keep
+        check("https://g/pull/8" in got["text"] and now_l == want and not X.is_extra(9, f.RUNS) and P.record(9, f.RUNS)["implementer"]["provider"] == name, f"{name}, extra {extra}: {got} {now_l}")
+        check(P.NAMES[name] in got["text"], f"the end text names it: {got}")
+    # its run died after it opened the PR: the same end, and the record names the right provider
+    f = fake_runner(AG, pid_alive=lambda p: False, FileLock=lambda k: types.SimpleNamespace(held_by_other=lambda: False)); f.find_pr = lambda n: 8; now_l = {"hand"}; f.set_labels = labels
+    def dies(n, e, c): raise KeyboardInterrupt
+    X.begin_extra(9, f.RUNS); keep, X.RUN[name] = X.RUN[name], dies
+    try: X.worker(9, ["model:sonnet", f"provider:{name}"], AG, None, None, None, f.RUNS, time.time, None, USE, only="extra")
+    except KeyboardInterrupt: pass
+    finally: X.RUN[name] = keep
+    X.sweep(f, time.time() + 7200)
+    check(now_l == want and P.record(9, f.RUNS)["implementer"]["provider"] == name and not X.is_extra(9, f.RUNS), f"{name}, a dead run with a PR: {now_l} {P.record(9, f.RUNS)}")
 V = copy.deepcopy(ON); V["providers"]["codex"]["roles"] = ["worker", "reviewer"]
 f = fake_runner(V, REPO="o/r", cur_repo=lambda: "o/r", VIA={}, staged_call=lambda kind, n, fn, *a: fn(*a), REVIEW_REPORT="", review_colours=lambda *a: "", LIGHT_REVIEW="", NO_POLISH="")
 P.note_record(9, "worker", {"provider": "claude", "mode": "online", "model": "opus", "effort": "high"}, f.RUNS)

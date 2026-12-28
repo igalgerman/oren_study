@@ -31,7 +31,7 @@ class Box:
         if a[0] == "runuser":
             assert a[1:4] == ["-u", "factory", "--"] and a[-2].endswith("agy_launch.py"), a
             cfg = json.loads(Path(next(x for x in a if x.startswith("AGY_SETTINGS="))[13:]).read_text())
-            assert cfg == {"user": "agy", "agy": "/opt/agy/1.9.0/agy"} and (self.root / S.SUDOERS).is_file(), cfg
+            assert {k: v for k, v in cfg.items() if k != "work"} == {"user": "agy", "agy": "/opt/agy/1.9.0/agy"} and (self.root / S.SUDOERS).is_file(), cfg
             mode = a[-1]
             if mode == "credits-off": self.credits = "off"
             if mode == "login": assert show and self.credits == "off", "the owner's terminal, and credits are off before the login"; self.logged = True
@@ -52,7 +52,7 @@ class Box:
 
 CHANGES = ("useradd", "usermod", "install", "chown", "chmod", "visudo")
 b = Box(); rc, out = b.go("--check")
-assert rc == 0 and out.count("WOULD") == 5 and "CHECK only" in out and not b.files() and not any(c[0] in CHANGES or c[0] == "runuser" for c in b.calls), out
+assert rc == 0 and out.count("WOULD") == 6 and "CHECK only" in out and not b.files() and not any(c[0] in CHANGES or c[0] == "runuser" for c in b.calls), out
 
 # a failing check: no agy.json, so agy stays off
 b = Box(passes=False); rc, out = b.go(); assert rc == 1 and "FAIL" in out and not (b.priv / "agy.json").exists(), out
@@ -86,6 +86,17 @@ exe = b.root / "opt/agy/1.9.0/agy"; assert exe.read_bytes() == b"PROG" and exe.s
 assert ["chown", "-R", "factory:factory", str(exe.parent)] in b.calls and ["useradd", "-m", "-s", "/bin/bash", "agy"] in b.calls
 assert (b.root / S.SUDOERS).read_text() == "factory ALL=(agy) NOPASSWD: ALL\n" and json.loads((b.priv / "agy.json").read_text())["user"] == "agy"
 assert json.loads((b.root / S.STATE).read_text())["done"] and not (b.priv / "agy.json.new").exists()
+
+# #6185 the folder of the runs: outside agy's home, the factory's with agy's group, closed to others; its name is in the settings, which stay the factory's own
+assert json.loads((b.priv / "agy.json").read_text())["work"] == S.WORK == "/srv/agy-work" and ["install", "-d", "-o", "factory", "-g", "agy", "-m", "2770", str(b.root / "srv/agy-work")] in b.calls
+assert (b.priv / "agy.json").stat().st_mode & 0o777 == 0o600 and [c for c in b.calls if c[:2] == ["chown", "factory:factory"]][-1][-1].endswith("agy.json.part") and not (b.priv / "agy.json.part").exists()
+# a server that was set up before this step: only this is added, no new login
+d = json.loads((b.priv / "agy.json").read_text()); d.pop("work"); (b.priv / "agy.json").write_text(json.dumps(d)); (b.root / "srv/agy-work").rmdir()
+was = b.files(); rc, out = b.go("--check"); assert rc == 0 and out.count("WOULD") == 1 and "/srv/agy-work" in out and b.files() == was and not (b.root / "srv/agy-work").exists(), out
+rc, out = b.go(); assert rc == 0 and "login" not in b.modes() and json.loads((b.priv / "agy.json").read_text()) == {**d, "work": "/srv/agy-work"} and (b.root / "srv/agy-work").is_dir(), out
+# a link where the folder goes is not followed
+(b.root / "srv/agy-work").rmdir(); (b.root / "srv/agy-work").symlink_to(b.root / "home/agy"); rc, out = b.go(); assert rc == 1 and "is a link" in out, out
+(b.root / "srv/agy-work").unlink(); assert b.go()[0] == 0
 
 # a second run and --check: nothing to do, and the AI credit state is shown
 for argv in ((), ("--check",)):
@@ -132,7 +143,9 @@ def stopped(at, again):
 for at in range(1, 8): stopped(at, False); stopped(at, True)
 b.busy = True; was = b.files(); rc, out = b.go(); assert rc == 1 and "run is going" in out and b.files() == was; b.busy = False
 
+(b.root / "srv/agy-work/left").write_text("x")
 rc, out = b.go("--undo"); assert rc == 0 and "Undone" in out and "logged out" in out and not b.logged, out
+assert not (b.root / "srv/agy-work").exists() and [(p / "left").read_text() for p in (b.root / "srv").glob("agy-work.old-*")] == ["x"], "the folder of the runs is put aside, not deleted"
 assert "lock is taken back" in out and not any((g / f).exists() for f in rules) and g.stat().st_mode & 0o7777 == 0o750
 assert not (b.root / S.SUDOERS).exists() and not (b.priv / "agy.json").exists() and (b.priv / "agy.json.off").exists() and exe.exists()
 rc, out = b.go("--undo"); assert rc == 0 and "Nothing changed" in out, out

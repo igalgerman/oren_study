@@ -129,7 +129,7 @@ check(rec["implementer"]["model"] == "opus" and rec["implementer"]["weaker"] and
 # readings: Codex is read at most once in 5 minutes
 r, n = tmp(), []
 rd = lambda: n.append(1) or {"pct": 7, "at": NOW}
-P.usage_now(r, NOW, rd); P.usage_now(r, NOW + 100, rd); check(len(n) == 1 and P.usage_now(r, NOW + 400, rd)["codex"]["pct"] == 7 and len(n) == 2, "the Codex reading is cached")
+P.usage_now(r, NOW, rd); P.usage_now(r, NOW + 100, rd); check(len(n) == 2 and P.usage_now(r, NOW + 400, rd)["codex"]["pct"] == 7 and len(n) == 4, "the readings (Codex, agy) are cached")
 P.codex_usage = lambda: n.append(1); P.view(C, tmp(), NOW); check(len(n) == 2 and P.view(C, tmp(), NOW)["rows"][1]["week"] is None, "a screen never starts a Codex read; no reading = unknown, not 0")
 
 # #6188 the choice among good-enough models: measured cost per merged task, week pace as the tie break, never the lowest grade
