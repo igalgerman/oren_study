@@ -58,6 +58,25 @@ assert E.plan([run(i, "express") for i in range(1, X + 1)]) == [], "inside X nev
 assert E.plan([run(i, "express") for i in range(1, X + 1)] + [run(i) for i in range(10, 30)]) == []
 assert E.plan([run(i, "express") for i in range(1, X + 3)] + [run(9)]) == [X + 1, X + 2], "over X the newest go back to normal"
 
+# 3 express running, one of them past review PASS (no lane), plus one new express in its place: nothing is downgraded
+listed = json.dumps([{"number": i, "title": f"t{i}", "labels": [{"name": "express"}, {"name": "in-progress"}]} for i in (11, 12, 13, 14)])
+sv_e = R.gh, R.off_lane, E.labeled_at
+R.gh, R.off_lane, E.labeled_at = lambda *a, **k: (0, listed), lambda n: n == 11, lambda n, *a: n
+assert E.plan(E._running()) == [], "an express run past PASS holds no express lane: the new one keeps its label"
+R.off_lane = lambda n: False
+assert E.plan(E._running()) == [14], "four in the lanes: the newest goes back"
+R.gh, R.off_lane, E.labeled_at = sv_e
+
+# a P0 without `express` holds a normal lane; a granted express fix round takes its express lane at once
+p0 = [busy(1, "P0"), busy(2), busy(11, "express")]
+assert L.express_held(p0, [1, 2, 11], X, 1) == 1
+L.write_working(rd, T, [1, 2], 0, 2, express=L.express_held(p0, [1, 2], X, 1), express_lanes=X)
+assert not L.fix_room(rd, 9, T, ["pack"], {"lanes": 2})[0], "a P0 and a normal run fill 2 of 2 lanes"
+L.write_working(rd, T, [1, 12, 13], 0, 3, express=2, express_lanes=X)
+L.claim(rd, 9, T, ["express"])
+assert L.read_working(rd, T)["express"] == 3
+assert not L.fix_room(rd, 8, T, ["express"], {"lanes": 1})[0], "the last express lane is taken: the second express fix round waits"
+
 # ---------- review next to the checks ----------
 import watchdog as W
 NOW = 1_800_000_000
@@ -93,6 +112,11 @@ assert launched == [31] and alarms == [], (launched, alarms)
 prs = [dict(pr(31), headRefOid="b" * 40)]                  # a new push while the first review runs: no second early review
 W.review_gap_tick(now=NOW + 60, ts=[], launch=launch, seen_path=d / "seen.json")
 assert launched == [31], launched
+prs = [pr(33)]                                             # a failed early start leaves no mark: tried again on the next pass
+W.open_numbers_with_label = lambda label: {33} if label == "express" else set()
+W.review_gap_tick(now=NOW + 120, ts=[], launch=lambda *a, **k: {"ok": False}, seen_path=d / "seen.json")
+W.review_gap_tick(now=NOW + 180, ts=[], launch=launch, seen_path=d / "seen.json")
+assert launched == [31, 33], launched
 W._pl_read, W.open_numbers_with_label, W.alarm, W.locked_issues, W.log, W.R.gh, W.R.review_start, W.R.pr_diff, W.R.skip_model_run, W.R.hand_review_note = sv
 
 # the run's own review: the first one of an express PR does not wait for the checks; every other one does

@@ -3037,7 +3037,9 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
             free()
             res = "no issue number for the PR"
             retain_event("review_start_failed", f"review-gap|{pr}|{sha}", {"pr": pr, "head": sha[:7], "reason": "no_issue"})   # #3513
-        if pr in early: log(f"#6440 express PR #{pr}: first review with its checks: {res}"); continue
+        if pr in early:
+            if n and not s.get("ok"): seen.pop(str(pr), None); mine.pop(str(pr), None)      # a failed early start is tried again
+            log(f"#6440 express PR #{pr}: first review with its checks: {res}"); continue
         alarm("REVIEW-GAP", f"pr-{pr}", f"WATCHDOG (#1093): green PR #{pr} had no logged review after {REVIEW_GAP_MIN} min (a PASS not in review_log does not count, #4914); cloud review: {res}")
     open_nums = {str(p["number"]) for p in prs}
     seen = {k: v for k, v in {**read_state(path), **mine}.items() if k in open_nums}                  # closed PRs drop out

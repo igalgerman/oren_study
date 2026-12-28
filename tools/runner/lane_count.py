@@ -344,6 +344,13 @@ def express_extra(issues, nums, express_limit):
     """Express / P0 runs may go above allowed by at most `express_limit` lanes (same rule as governor.extra_in_use, #2461)."""
     return exempt_split(issues, nums, express_limit, 0).get("express", 0)
 
+def express_held(issues, nums, express_limit, fast_limit):
+    """#6440: how many of the working runs `nums` sit in an express lane: label express only (a P0 without it holds a normal lane, as in pass_choice), not the fast
+    path's own slot; at most `express_limit`."""
+    lab = {i["number"]: i["labels"] for i in issues or []}
+    n = sum("express" in lab.get(x, []) and not (fast_limit and exempt_kind(lab[x]) == "fast-path") for x in nums or [])
+    return min(n, int(express_limit or 0))
+
 def ready_nums(issues, sp=None):
     """#3397: the numbers `ready` counts. With a ready_hold split `sp` only the startable issues (held ones are not ready work)."""
     if sp is not None: return sorted(sp.get("startable", []))
@@ -498,7 +505,7 @@ def tick(now, issues, runs, log, alarm, off_lane=None, canary_slot=False, expres
         hs = [h for h in hand_started(issues, stale_owner(runs, now)) if h not in nums]      # #4860: hand-started runs the pass counts as busy: the line names them (was silent: 0 working, idle)
         if hs and len(nums) < m and rd and hand_text(hs) not in bl: bl = hand_text(hs) + (f"; {bl}" if bl else "")
         why = factor(gv, rd, True, pz, bl, len(nums))
-        loc, cl = split(runs, nums, fx); write_working(runs, now, nums, loc, cl, ready_nums(issues, rsp), {k: v for k, v in (rsp or {}).items() if k != "startable"}, full=bool(m) and len(nums) >= m, express=parts.get("express", 0), express_lanes=int(express_limit or 0))
+        loc, cl = split(runs, nums, fx); write_working(runs, now, nums, loc, cl, ready_nums(issues, rsp), {k: v for k, v in (rsp or {}).items() if k != "startable"}, full=bool(m) and len(nums) >= m, express=express_held(issues, nums, express_limit, fast_limit), express_lanes=int(express_limit or 0))
         _journal(runs, now, nums, cloud_nums(runs, nums, fx))
         _sample(runs, now, S, gv, issues, nums, rd, rsp, why, open_prs)
         log(f"{state_line(nums, m, ex, parts=parts)} [local {loc}, cloud {cl}], limiting factor {why}, ready {rd if rsp is None else __import__('ready_hold').text(rsp)}")
@@ -541,12 +548,13 @@ def fix_room(runs, n, now, labels, gv, express_label=("P0",), own=True, stale_ok
     if held >= m: return False, f"over the cap: working {held}, allowed {m}; the fix round for #{n} waits until a lane is free (P0 goes at once)"
     return True, ""
 
-def claim(runs, n, now):
+def claim(runs, n, now, labels=()):
     """#2977: a fix round that was granted a lane writes itself into the one count at once (working.json), so the next waiter, which reads it before the watchdog's next
-    minute step, sees the lane taken. Never raises."""
+    minute step, sees the lane taken. #6440: an express round with a free express lane takes that lane too. Never raises."""
     r = read_working(runs, now)
     if not r or n in r.get("labels", []): return
-    write_working(runs, now, sorted(r["labels"] + [n]), r.get("local", 0), r.get("cloud", 0) + 1, express=r.get("express", 0), express_lanes=r.get("express_lanes", 0))
+    x, lanes = int(r.get("express") or 0), int(r.get("express_lanes") or 0)
+    write_working(runs, now, sorted(r["labels"] + [n]), r.get("local", 0), r.get("cloud", 0) + 1, express=x + ("express" in (labels or ()) and x < lanes), express_lanes=lanes)
 
 FIX_WAIT_S = 300                  # #4694/#4870: a live waiter rewrites its marker every poll (60 s): one older than a few polls is a dead waiter (killed runner, `finally` never ran)
 
@@ -608,7 +616,7 @@ def wait_for_fix_lane(runs, n, labels, gv, clock, sleep, poll_s=60, max_wait_s=7
             ok, why = fix_room(runs, n, clock(), labels, gv() if callable(gv) else gv, own=False, stale_ok=clock() - t0 >= STALE_WAIT_S)
             if ok or clock() - t0 >= max_wait_s:
                 if not ok: log(f"#{n}: no lane free after {int((clock() - t0) / 60)} min: the fix round goes anyway (#2977)")
-                claim(runs, n, clock()); return True
+                claim(runs, n, clock(), labels); return True
             if not said: log(f"#{n}: {why}"); said = True
             mark_fix_wait(runs, n, labels, clock())
             sleep(poll_s)

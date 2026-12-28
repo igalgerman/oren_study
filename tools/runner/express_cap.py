@@ -97,13 +97,15 @@ def tick(running, now=None, downgrade=None, alarm=None, state=None, daily=None, 
     return drop
 
 def _running():
-    """Real read: open in-progress issues -> [{number, labels, labeled_at}]."""
+    """Real read: open in-progress issues -> [{number, labels, labeled_at}]. An express run that holds no lane (past review PASS, R.off_lane) gave its express
+    lane back (runner_picks.express_running), so it is left out; a show stopper stays (its one alarm)."""
     import runner as R
     rc, out = R.gh("issue", "list", "--state", "open", "--label", "in-progress", "--limit", "100", "--json", "number,labels,title")
     if rc != 0: return []
     res = []
     for i in json.loads(out):
         labels = [l["name"] for l in i["labels"]]
+        if EXPRESS in labels and SHOW not in labels and R.off_lane(i["number"]): continue
         res.append({"number": i["number"], "labels": labels, "title": i.get("title", ""), "labeled_at": labeled_at(i["number"], EXPRESS, R) if EXPRESS in labels else 0})
     return res
 
