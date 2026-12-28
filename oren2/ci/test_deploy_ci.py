@@ -162,16 +162,19 @@ assert "state=success" in pg and "state=failure" not in pg                     #
 srv.shutdown()
 print("ok main")
 
-# plan: which sha this run deploys ("" = skip). attempted(sha) = a deploy of that sha was already tried (cache marker)
+# plan: which sha this run deploys ("" = skip). attempted(sha) = a deploy of that sha was already tried (cache marker); older(sha) = behind the last tried one
 never, always = (lambda s: False), (lambda s: True)
-assert d.plan("workflow_run", "b", "b", "b", never, always)[0] == "b"
-sha, why = d.plan("workflow_run", "a", "b", "a", never, always); assert sha == "" and "main moved on" in why, why
-sha, why = d.plan("workflow_run", "b", "b", "b", always, always); assert sha == "" and "already" in why, why
-assert d.plan("schedule", "", "c", "b", never, always)[0] == "b"              # the newest green main, even while main's newest tests run
-sha, why = d.plan("schedule", "", "c", "b", always, always); assert sha == "" and "already" in why, why
-sha, why = d.plan("schedule", "", "c", "", never, always); assert sha == "" and "no green" in why, why
-assert d.plan("workflow_dispatch", "", "c", "b", always, never)[0] == "c"    # manual run: always the newest main
-os.environ.update(GITHUB_OUTPUT=outp, EVENT="schedule", RUN_SHA="", MAIN_SHA="c", GREEN_SHA="b")
+# #6376 (seen 27 Dec 17:45-18:07 and 16:38-17:02): tests of "b" are green, main already moved to "c" (still testing): "b" deploys now, not after a lull
+sha, why = d.plan("workflow_run", "c", "b", never, always, never); assert sha == "b", why
+assert d.plan("workflow_run", "b", "b", never, always, never)[0] == "b"
+sha, why = d.plan("workflow_run", "b", "b", always, always, never); assert sha == "" and "already" in why, why
+assert d.plan("schedule", "c", "b", never, always, never)[0] == "b"              # the newest green main, even while main's newest tests run
+sha, why = d.plan("schedule", "c", "b", always, always, never); assert sha == "" and "already" in why, why
+sha, why = d.plan("schedule", "c", "", never, always, never); assert sha == "" and "no green" in why, why
+for ev in ("workflow_run", "schedule"):                                       # never an older commit over a newer one (e.g. after a manual run of an untested main)
+    sha, why = d.plan(ev, "c", "b", never, always, always); assert sha == "" and "older" in why, why
+assert d.plan("workflow_dispatch", "c", "b", always, never, always)[0] == "c"    # manual run: always the newest main
+os.environ.update(GITHUB_OUTPUT=outp, EVENT="schedule", MAIN_SHA="c", GREEN_SHA="b")
 open(outp, "w").close()
 with patch.object(d.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, '{"actions_caches": []}', "")):
     assert d.main(["plan"], attempted=never) == 0 and "sha=b" in open(outp).read() and "Deploy b" in open(summ).read()
@@ -180,9 +183,9 @@ assert d.main(["plan"], attempted=always) == 0 and "sha=\n" in open(outp).read()
 print("ok plan")
 
 # The workflow's production deploy job (including both live walks) runs only with a nonempty plan SHA.
-def plan_for_changes(files, event="workflow_run", status="ahead", last_attempt_failed=False):
+def plan_for_changes(files, event="workflow_run", status="ahead", last_attempt_failed=False, main_sha=""):
     candidate, previous = "b" * 40, "a" * 40
-    os.environ.update(EVENT=event, RUN_SHA=candidate, MAIN_SHA=candidate, GREEN_SHA=candidate)
+    os.environ.update(EVENT=event, MAIN_SHA=main_sha or candidate, GREEN_SHA=candidate)
     open(outp, "w").close()
 
     def api(args, **kwargs):
@@ -194,7 +197,8 @@ def plan_for_changes(files, event="workflow_run", status="ahead", last_attempt_f
             created = "2026-12-26T15:00:00Z" if last_attempt_failed else "2026-12-26T14:01:00Z"
             data = {"actions_caches": [{"key": f"deploy-attempt-{previous}", "created_at": created}]}
         elif "/actions/caches?" in route:
-            data = [f"deploy-attempt-{previous}"]
+            key = route.rsplit("key=", 1)[1]
+            data = [f"deploy-attempt-{previous}"] if key == f"deploy-attempt-{previous}" else []
         elif "/actions/runs/" in route:
             data = {"jobs": [{"name": "deploy", "conclusion": "success",
                               "started_at": "2026-12-26T14:00:00Z", "completed_at": "2026-12-26T14:10:00Z"}]}
@@ -221,19 +225,34 @@ for event in ("workflow_run", "schedule"):
         assert plan_for_changes([{"filename": path}], event) == "b" * 40
     assert plan_for_changes([{"filename": "docs/old.js", "previous_filename": "oren2/arcade.js"}], event) == "b" * 40
 assert plan_for_changes([], "workflow_dispatch") == "b" * 40
+assert plan_for_changes([{"filename": "oren2/core.html"}], main_sha="c" * 40) == "b" * 40     # #6376: main moved on: still deploys
+for ev in ("workflow_run", "schedule"):                                                      # #6376: behind the last tried deploy = never deployed
+    for failed in (False, True):
+        assert plan_for_changes([{"filename": "oren2/core.html"}], ev, status="behind", last_attempt_failed=failed) == ""
 assert plan_for_changes([{"filename": "README.md"}], status="diverged") == "b" * 40
 assert plan_for_changes([{"filename": f"docs/{i}.md"} for i in range(300)]) == "b" * 40
 
-# guard (deploy job, before the marker/deploy): an older planned sha never overwrites a newer one
-assert d.guard("workflow_run", "b", "b", "b")[0] is True
-ok, why = d.guard("workflow_run", "a", "b", "a"); assert not ok and "no longer" in why, why
-assert d.guard("schedule", "b", "c", "b")[0] is True                          # newest green main, even while main's newest tests run
-assert d.guard("schedule", "a", "c", "b")[0] is False                         # a newer green commit appeared while this run waited
-assert d.guard("workflow_dispatch", "c", "c", "b")[0] is True
+# guard (deploy job, before the marker/deploy): an older planned sha never overwrites a newer one, and two runs never deploy the same one twice
+assert d.guard("workflow_run", "b", "b", "b", never, never)[0] is True
+assert d.guard("workflow_run", "b", "c", "b", never, never)[0] is True              # #6376: main moved on, "b" is still the newest green
+assert d.guard("schedule", "b", "c", "b", never, never)[0] is True
+for ev in ("workflow_run", "schedule"):
+    ok, why = d.guard(ev, "a", "c", "b", never, never); assert not ok and "no longer" in why, why     # a newer green commit appeared while this run waited
+    ok, why = d.guard(ev, "b", "c", "b", always, never); assert not ok and "already" in why, why
+    ok, why = d.guard(ev, "b", "c", "b", never, always); assert not ok and "older" in why, why
+assert d.guard("workflow_dispatch", "c", "c", "b", always, always)[0] is True
+with patch.object(d.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, '{"actions_caches": []}', "")):
+    assert d.older_than_deployed("b" * 40) is False                                  # no earlier deploy try
+with patch.object(d.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", "HTTP 502")):
+    try: d.older_than_deployed("b" * 40); raise AssertionError("an unreadable answer must stop the run")
+    except SystemExit as e: assert "last deploy" in str(e), e
+never_older = patch.object(d, "older_than_deployed", never)
+never_older.start()
 os.environ.update(EVENT="schedule", PLAN_SHA="a", MAIN_SHA="c", GREEN_SHA="b"); open(outp, "w").close()
-assert d.main(["guard"]) == 0 and "current=false" in open(outp).read()
+assert d.main(["guard"], attempted=never) == 0 and "current=false" in open(outp).read()
 os.environ.update(PLAN_SHA="b"); open(outp, "w").close()
-assert d.main(["guard"]) == 0 and "current=true" in open(outp).read()
+assert d.main(["guard"], attempted=never) == 0 and "current=true" in open(outp).read()
+never_older.stop()
 print("ok guard")
 
 # #618: the post-deploy regression tour: its TOUR line -> pass/fail + repro; a fail opens ONE P0 bug (+ the undo only after a passing tour)
