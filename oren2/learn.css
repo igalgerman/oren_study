@@ -90,6 +90,12 @@
  body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb::after{display:none}
  /* #6411 and it ends above the question: the clue's first words share the line with its label */
  body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb>b+.cap{display:inline}
+ /* #6411 the hundreds picture (800 + ? = 900) is drawn small in the bubble, or it reaches down over the keys */
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .bt{gap:4px 14px}
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .flat{grid-template-columns:repeat(10,2px)}
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .flat i{width:2px;height:2px}
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .rod i{width:6px;height:2px}
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .btlbl{font-size:16px;margin-top:0;line-height:1.2}
 }
 /* #6108 the runner's scene: chase.css has its own .run (a 44 px runner, position:absolute, scaled down on a phone), which took the scene out of its place and over the buttons */
 #sPlay .scn.run{position:relative;bottom:auto;transform:none;width:min(640px,100%);height:96px}
