@@ -511,6 +511,8 @@ async function ui(variant) {
     const open = (id, pick) => p.evaluate(([id, pick]) => { const O = window.OREN, l = O.ALLLV.find(x => x.id === id), D = document; D.getElementById('dlg').hidden = true; D.getElementById('ov').hidden = true; let qs;
       if (pick === 'hund') qs = [{ k: 'bin', l: 800, op: '+', r: 100, res: 900, miss: 'r', ans: 100 }];   // #6411 the tallest clue picture: 8 + 9 hundred squares
       else if (pick === 'five') qs = [{ k: 'bin', l: 5, op: '×', r: 5, res: 25, miss: 'res', ans: 25, pre: 'rep', f: [5, 5] }];   // #6411 fixed 5 x 5 (as the core's GM.rep builds it), no random draws
+      else if (pick === 'add10') qs = [{ k: 'bin', l: 7, op: '+', r: 8, res: 15, miss: 'res', ans: 15 }];   // #6411 make 10: the clue is two ten frames
+      else if (pick === 'sub10') qs = [{ k: 'bin', l: 16, op: '−', r: 9, res: 7, miss: 'res', ans: 7 }];
       else if (pick) { const pool = Array.from({ length: 150 }, () => l.gen(0)), len = q => { const e = D.createElement('div'); e.innerHTML = window.__oren4.questionHTML(q); return e.textContent.length; };
         const q = pick === 'long' ? pool.filter(q => q.k !== 'ch').sort((a, b) => len(b) - len(a))[0] : pool.find(q => { const v = q.k === 'bin' && window.HELP.explain(q, { unit: l.u.id }); return v && v.visual && v.visual.svg && v.visual.svg.includes('<g') && !window.HELP.leaks(v.visual.cap + v.visual.svg, String(q.ans)); });
         if (!q) throw new Error('no such question'); qs = [q]; }
@@ -552,6 +554,11 @@ async function ui(variant) {
         await open('add-14-1', 'hund'); await sleep(400);
         await clueClear('add-14-1', height);
         await shot(p, '4-add-14-1-clue-390x' + height);
+        for (const [id, pick] of [['add-2-1', 'add10'], ['sub-2-1', 'sub10']]) {
+          await open(id, pick); await sleep(400);
+          await clueClear(id, height);
+          await shot(p, '4-' + id + '-clue-390x' + height);
+        }
       }
       await p.setViewportSize(before);
       const runs =await p.evaluate(() => window.OREN.ALLLV.filter(l => l.mode === 'run').map(l => l.id));
