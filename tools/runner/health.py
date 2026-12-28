@@ -658,35 +658,59 @@ def fetch_runs(st, now, repo, gh, allow, every=RUNS_EVERY_S):
     except Exception as e: st["runs_err"] = repr(e)[:200]
     return st.get("runs") or []
 
-FLAKY_LOOKUPS = 5      # jobs-API reads per tick at most (the 14-commit backlog fills over a few ticks)
+FLAKY_LOOKUPS = 5      # re-run runs read per tick at most (the 14-commit backlog fills over a few ticks)
+TIME_LIMIT_NOTE = "exceeded the maximum execution time"      # GitHub's annotation on a job over timeout-minutes (the job itself shows `cancelled`)
+
+def over_time_limit(gh, repo, job):
+    """A `timed_out` job, or a `cancelled` one annotated as over its limit (a cancel by a newer request is not). Raises when the read fails."""
+    if job.get("conclusion") == "timed_out": return True
+    if job.get("conclusion") != "cancelled": return False
+    return any(TIME_LIMIT_NOTE in (a.get("message") or "") for a in json.loads(gh(f"repos/{repo}/check-runs/{job['id']}/annotations")) or [])
 
 def flaky_cause(gh, repo, run):
     """The job + step that failed in attempt 1 of a re-run `tests` run (job and step NAMES only, no logs, no play data). A real job wins over the final
-    gate job `tests` (it only echoes another job's result); nothing failed -> '?'. -> {"job", "step"}; raises when the read fails."""
-    jobs = (json.loads(gh(f"repos/{repo}/actions/runs/{run['id']}/attempts/1/jobs")) or {}).get("jobs") or []
+    gate job `tests` (it only echoes another job's result). -> {"job", "step"}, or None = not flaky (#2160: no failed job and no job over its time limit:
+    a green re-run, or cancelled by a newer request). Raises when a read fails."""
+    jobs = (json.loads(gh(f"repos/{repo}/actions/runs/{run['id']}/attempts/1/jobs?per_page=100")) or {}).get("jobs") or []
+    gates = (TEST_WORKFLOW, f"{TEST_WORKFLOW}-draft")
     bad = [j for j in jobs if j.get("conclusion") == "failure"]
-    j = next((j for j in bad if j.get("name") != TEST_WORKFLOW), bad[0] if bad else None)
-    if not j: return {"job": "?", "step": "?"}
-    step = next((x.get("name") for x in j.get("steps") or [] if x.get("conclusion") == "failure"), None)
+    j = next((j for j in bad if j.get("name") not in gates), None) or next((j for j in jobs if over_time_limit(gh, repo, j)), None)
+    if not j and not any(x.get("conclusion") == "cancelled" for x in jobs): j = bad[0] if bad else None      # the gate failed by itself
+    if not j: return None
+    step = next((x.get("name") for x in j.get("steps") or [] if x.get("conclusion") in ("failure", "timed_out", "cancelled")), None)
     return {"job": j.get("name") or "?", "step": step or "?"}
 
 def flaky_update(st, runs, now, gh=None, repo=None, allow=None):
     """A commit whose tests passed only on a re-run (run_attempt >= 2, success) counts once; kept 7 days. -> {sha: ts}.
-    #2160: with `gh` the failed job + step of attempt 1 is kept per commit in st["flaky_why"] {sha: {job, step}} (once per commit, budget-guarded,
-    a failed read is retried next tick), dropped with its commit after 7 days, so the next retro can name the cause."""
+    #2160: with `gh` attempt 1 is read once per run (budget-guarded). Flaky: its failed job + step is kept in st["flaky_why"] {sha: {job, step}}, dropped
+    with its commit after 7 days. Not flaky (flaky_cause -> None): the run goes to st["flaky_no"] {run id: ts} and the commit is not counted, unless another
+    re-run of it failed. A failed or skipped read leaves the commit counted; the run waits in st["flaky_todo"] {run id: sha} and is retried on a later
+    tick, also after it left the recent-run list."""
     fl = {k: v for k, v in (st.get("flaky") or {}).items() if now - v <= 7 * DAY}
-    for r in runs or []:
-        if r.get("name") == TEST_WORKFLOW and (r.get("run_attempt") or 1) >= 2 and r.get("conclusion") == "success" and r.get("head_sha") not in fl: fl[r["head_sha"]] = now
-    st["flaky"] = fl
+    no = {k: v for k, v in (st.get("flaky_no") or {}).items() if now - v <= 7 * DAY}
+    reruns = [r for r in runs or [] if r.get("name") == TEST_WORKFLOW and (r.get("run_attempt") or 1) >= 2 and r.get("conclusion") == "success"]
+    for r in reruns:
+        if r.get("head_sha") not in fl and str(r.get("id")) not in no: fl[r["head_sha"]] = now
     why = {k: v for k, v in (st.get("flaky_why") or {}).items() if k in fl}
-    st["flaky_why"] = why
+    todo = dict(st.get("flaky_todo") or {})
+    todo.update({str(r["id"]): r["head_sha"] for r in reruns if r.get("id") and str(r["id"]) not in no})
+    todo = {k: v for k, v in todo.items() if v in fl and v not in why}
+    st["flaky"], st["flaky_why"], st["flaky_no"], st["flaky_todo"] = fl, why, no, todo
     if gh and repo:
-        todo = [r for r in runs or [] if r.get("name") == TEST_WORKFLOW and (r.get("run_attempt") or 1) >= 2 and r.get("conclusion") == "success"
-                and r.get("head_sha") in fl and r["head_sha"] not in why and r.get("id")]
-        for r in todo[:FLAKY_LOOKUPS]:
+        for rid, sha in list(todo.items())[:FLAKY_LOOKUPS]:
+            if rid not in todo: continue
             if allow and not allow("health")[0]: break
-            try: why[r["head_sha"]] = flaky_cause(gh, repo, r)
-            except Exception: continue
+            try: cause = flaky_cause(gh, repo, {"id": rid})
+            except Exception:
+                todo[rid] = todo.pop(rid)      # to the back of the queue: a read that keeps failing must not hold up the others
+                continue
+            del todo[rid]
+            if cause:
+                why[sha] = cause
+                for k in [k for k, v in todo.items() if v == sha]: del todo[k]
+            else:
+                no[rid] = now
+                if sha not in todo.values(): fl.pop(sha, None)
     return fl
 
 def flaky_text(st):

@@ -97,4 +97,16 @@ assert run(event="pull_request", status="true")[0]
 assert not run(event="pull_request", status="0")[0], "ready with no green full run of this tree (a game draft) -> full run"
 assert not run(event="pull_request", status="fail")[0], "ready + API failure -> full run"
 assert not run(pr="fail")[0] and not run(status="fail")[0], "an API failure -> full run, never a reuse"
+# --- #2160: a hung or slow first checkout of `changes` does not fail the run: own limit, a second one only when it failed, job limit with room for both
+C = J["changes"]
+steps = re.split(r"^      - ", C, flags=re.M)[1:]
+co = [x for x in steps if "uses: actions/checkout@" in x]
+assert len(co) == 2 and steps[:2] == co, "two checkouts, before anything that needs the tree"
+limit = [int(re.search(r"^        timeout-minutes: (\d+)", x, re.M).group(1)) for x in co]
+assert re.search(r"^id: first\b", co[0], re.M) and re.search(r"^        continue-on-error: true", co[0], re.M), "a failed first checkout must not fail the job"
+assert re.search(r"^if: steps\.first\.outcome == 'failure'$|^        if: steps\.first\.outcome == 'failure'$", co[1], re.M), "the second runs only if the first failed"
+assert "continue-on-error" not in co[1], "a failed second checkout fails the job"
+assert all("fetch-depth: 0" in x for x in co) and co[0].count("actions/checkout@") == 1
+job = int(re.search(r"^    timeout-minutes: (\d+)", C, re.M).group(1))
+assert min(limit) >= 3 and job >= sum(limit) + 2, (limit, job)
 print("ok")
