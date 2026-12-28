@@ -9,7 +9,7 @@ M.CARD_ALLOWED = lambda *a: True      # #5299: an owner-only change; which chang
 H1, H2 = "a" * 40, "b" * 40
 BOT, OWNER = "oren-study-bot", "igalgerman"
 R.APPROVER_OK = R.APPROVER_ASK = R.AUTO_OK = lambda *a, **k: False
-R.merge_rules_where_pc = lambda: False
+R.REVIEW_OK = lambda *a, **k: True          # the model gate is not under test here
 R.stack_refusal = lambda issues, **k: ""
 R.MERGE_OK = lambda pr, head, issues: "closed"
 R.STANDING = lambda pr, head, issues: "closed"

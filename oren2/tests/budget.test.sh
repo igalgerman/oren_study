@@ -48,13 +48,19 @@ out=$(run "fixtures/budget-fast" 60); [ $? = 0 ] || fail "a run under RUN_BUDGET
 out=$(SUITES_LIST="fixtures/budget-slow" BUDGET_FILE=/dev/null RUN_BUDGET=1 bash tests/run.sh 2>&1); rc=$?
 [ "$rc" != 0 ] || fail "a run over RUN_BUDGET did not fail: $out"
 grep -qE "$run_over_budget" <<<"$out" || fail "no run-over-budget message: $out"
-# 3b) #2293: the rerun-alone time is not counted in RUN_BUDGET: a suite that failed under load and passed alone keeps the run green
-#     (the fixture fails at once, then takes 12 s alone: over the 10 s budget only when the rerun is counted); a first pass over the budget still fails
+# 3b) #2293: the rerun-alone time is not counted in RUN_BUDGET: a suite that failed under load and passed alone keeps the run green.
+#     #2160: on a virtual clock (run.sh reads `date +%s`; the shim adds what the fixture puts into clock/offset), so a slow machine cannot break it:
+#     the first pass takes 100 s more on purpose, the rerun alone 1000 s. Budget 500 s: green only while the rerun is not counted.
+clk=$(mktemp -d); echo 0 >"$clk/offset"; real_date=$(command -v date)
+printf '#!/bin/sh\n[ "$*" = +%%s ] && { echo $(( $(%s +%%s) + $(cat %s/offset) )); exit; }\nexec %s "$@"\n' "$real_date" "$clk" "$real_date" >"$clk/date"; chmod +x "$clk/date"
+printf 'default 60\nfixtures-budget-flaky 2000   # virtual seconds\n' >"$clk/budget.txt"
 rm -f tests/fixtures/.flaky-once
-out=$(SUITES_LIST="fixtures/budget-flaky" BUDGET_FILE=/dev/null RUN_BUDGET=10 RETRY_ALONE=1 bash tests/run.sh 2>&1); rc=$?
+out=$(PATH="$clk:$PATH" BUDGET_CLOCK="$clk/offset" SUITES_LIST="fixtures/budget-flaky" BUDGET_FILE="$clk/budget.txt" RUN_BUDGET=500 RETRY_ALONE=1 bash tests/run.sh 2>&1); rc=$?
 rm -f tests/fixtures/.flaky-once
 grep -q 'FLAKY (failed under load, passed alone): fixtures-budget-flaky' <<<"$out" || fail "the flaky fixture was not rerun alone: $out"
 [ "$rc" = 0 ] || fail "the rerun-alone time broke RUN_BUDGET: $out"
+read -r total rerun <<<"$(sed -nE 's/^time: ([0-9]+)s \(rerun alone: ([0-9]+)s\).*/\1 \2/p' <<<"$out")"
+[ "$rerun" -ge 1000 ] && [ "$total" -gt 1000 ] && [ $(( total - rerun )) -ge 100 ] || fail "the virtual clock did not run (total ${total}s, rerun ${rerun}s): $out"
 out=$(SUITES_LIST="fixtures/budget-slow" BUDGET_FILE=/dev/null RUN_BUDGET=1 RETRY_ALONE=1 bash tests/run.sh 2>&1) && fail "a first pass over RUN_BUDGET must still fail with RETRY_ALONE: $out"
 # 4) the CI step summary gets a table
 sum=$(mktemp); out=$(SUITES_LIST="fixtures/budget-fast" BUDGET_FILE=tests/fixtures/budget.txt GITHUB_STEP_SUMMARY="$sum" bash tests/run.sh 2>&1)

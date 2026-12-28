@@ -12,7 +12,7 @@ def scenario():
         if a[:2] == ("pr", "list"): return 0, json.dumps([{"number": 7}])
         if a[:2] == ("pr", "view"): return 0, json.dumps(pr)
         return 0, "diff --git a/tools/x.py b/tools/x.py\n+x = 1\n" if a[:2] == ("pr", "diff") else ""
-    R.gh, R.GATE, R.MERGE_OK, R.ISSUE_LABELS, R.merge_rules_where_pc = gh, lambda n: "none", lambda *a: "closed", lambda n, log=None: [], lambda: True
+    R.gh, R.GATE, R.MERGE_OK, R.ISSUE_LABELS = gh, lambda n: "none", lambda *a: "closed", lambda n, log=None: []
     got = MG.sweep_armed(); assert got == (0, []) and not off, f"the sweep took off an arming it cannot judge: {got}"
     assert "Opus" in R.merge_block(7, sha=head), "the merge itself still needs the Opus review"
     pr["comments"] = []; MG.sweep_armed(); assert off, "no review PASS on the head: disarmed, log or no log"

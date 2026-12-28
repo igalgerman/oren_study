@@ -32,6 +32,10 @@ def cfg():
 
 def for_machine(c, os_name=None):
     """#5318, #5324: the config as this machine can use it: on Linux the Codex row is off (no pick, no reading, no alarm) until the Codex settings file is there."""
+    row = (c.get("providers") or {}).get("agy")
+    if row and row.get("enabled"):      # #6185: the same for agy (it runs on the Linux server only)
+        import agy_launch
+        if os_name == "nt" or not agy_launch.set_up(): c = {**c, "providers": {**c["providers"], "agy": {**row, "enabled": False}}}
     row = (c.get("providers") or {}).get("codex")
     if not row: return c
     import codex_launch
@@ -272,6 +276,8 @@ def codex_usage(runs=None):
         system = L.here(); pct, at, reset = T.plan_reading(L.load_settings(None, system.linux), system)
         return {"pct": pct, "at": at, "reset": reset}
     except Exception as e: return {"pct": None, "at": None, "why": type(e).__name__}
+
+def agy_usage(runs=None): return {"pct": None, "at": None, "why": "not read yet (#6186)"}
 
 def usage_now(runs=None, now=None, read=True, max_age=300):
     """-> {provider: {pct, at, reset}}, each through its adapter. Claude's is the governor's own file; every other one is read at most once in 5 minutes (kept in providers.json);

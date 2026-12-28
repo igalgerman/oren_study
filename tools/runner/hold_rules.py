@@ -7,7 +7,7 @@
 State: the same .runs/<n>/model_starts.json as starts.py: np_head, np_moved, np_still, np_points, np_worked, extended (once), ext_on, owner_order, decide_by.
 Run: python3 tools/runner/test_hold_rules.py"""
 import math, time
-import starts
+import findwork, starts
 
 EXTRA = 1.5            # the second chance: 50% more
 OWNER_CEILING = 2      # owner-order: the token ceiling only warns below this multiple
@@ -38,10 +38,11 @@ def ran(n, head=None, moved=None, runs=None):
         still = d["np_still"]
     if still >= 2: _stop(n, "no progress: two worker or fix runs in a row with no new commit")
 
-def worker_ran(R, n):
-    """The worker run of n ended: the head of its PR, else of its pushed branch."""
+def worker_ran(R, n, title="", res=""):
+    """The worker run of n ended: the head of its PR, else of its pushed branch. A normal end without a PR (#6430) is not counted."""
     try:
         pr = R.find_pr(n)
+        if not pr and findwork.is_normal_end_without_pr(title, res): return
         if pr: head = R.head_oid_live(pr) or None
         else:
             rc, out = R.run(["git", "ls-remote", "--heads", R.REMOTE, R.branch_of(n)], cwd=R.ROOT)

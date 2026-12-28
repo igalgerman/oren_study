@@ -45,6 +45,16 @@ const USUAL = 'בְּחַר צְלִיל, עֲצֹם עֵינַיִם וְהַק
   await tap(2); await sleep(300);
   s = await st(); ok('#6132 effects on: the loop starts', s.loops === 1 && J(s.on) === '[2]', J(s));
 
+  // 6420: sound off leaves one speaker in the top bar (the one that turns it on); sound on: both, as before
+  const bar = () => p.evaluate(() => ['#btnSay', '#btnMusic'].map(s => { const e = document.querySelector(s), c = getComputedStyle(e); return c.display !== 'none' && c.visibility !== 'hidden' && !!e.offsetWidth; }));
+  await snd(0); await open();
+  ok('#6420 silent: only the sound button shows in the top bar', J(await bar()) === '[false,true]', J(await bar()));
+  await snd(1);
+  ok('#6420 effects on: read-aloud and the sound button both show', J(await bar()) === '[true,true]', J(await bar()));
+  await snd(2);
+  ok('#6420 music on: both show too', J(await bar()) === '[true,true]', J(await bar()));
+  await snd(1);
+
   // 3: muting, a time-up lock, a parent pause
   const stops = async (name, block, unblock) => {
     await snd(1); await open(); await tap(3); await pass(10);

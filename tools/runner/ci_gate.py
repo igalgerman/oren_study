@@ -1,8 +1,8 @@
 """#2358 the governor reads CI health and the merge backlog, and a manual lane cap expires by itself.
 Signals (.runs/ci_signals.json, written every 5 min by the watchdog's ci_gate_tick from GitHub): `waiting` = open PRs not merged yet, `cancelled` = main
-push runs cancelled or queued (last 10), `merges_h` / `finishes_h` = merges and finished worker runs per hour (stats events, last 3 h).
+push runs queued (last 10; #5915: a superseded waiting run is cancelled on purpose and does not count), `merges_h` / `finishes_h` = merges and finished worker runs per hour (stats events, last 3 h).
 Rule (pure `decide`, one step of 1 lane per STEP_S = 5 min, so a change shows in the lane number within 10 min): backlog up (waiting >= WAIT_HI, or
-main runs cancelled/queued >= CANCEL_HI, or finishes outrun merges 2:1 with a waiting backlog) -> one lane fewer; backlog clear (waiting <= WAIT_LO, no
+main runs queued >= CANCEL_HI, or finishes outrun merges 2:1 with a waiting backlog) -> one lane fewer; backlog clear (waiting <= WAIT_LO, no
 cancelled run) -> one lane more, up to what the other rules allow. #2606: the gate no longer lowers lanes: it only warns (log and panel); the PR/merge path handles busy or red CI.
 Manual cap: the override record may carry `until_merged: [issue numbers]`; it expires when all of them are closed (`merged_done`), not by a note. A cap older than
 CAP_ALARM_S, or lanes running far below allowed while ready work exists, is an alarm (no owner tag). Hourly line: lanes running, allowed, reason.
@@ -23,7 +23,7 @@ def pressure(sig):
     if not isinstance(sig, dict): return "hold", "no CI signals"
     w, c = sig.get("waiting", 0), sig.get("cancelled", 0)
     mh, fh = sig.get("merges_h", 0), sig.get("finishes_h", 0)
-    if c >= CANCEL_HI: return "up", f"{c} main runs cancelled/queued"
+    if c >= CANCEL_HI: return "up", f"{c} main runs queued"
     if w >= WAIT_HI: return "up", f"{w} PRs waiting for CI/merge"
     if w >= 3 and fh > 2 * mh: return "up", f"finishes {fh:.1f}/h outrun merges {mh:.1f}/h with {w} PRs waiting"
     if w <= WAIT_LO and c == 0: return "clear", f"backlog clear ({w} PRs waiting)"
@@ -102,7 +102,7 @@ def read(now, get, events, cap_numbers=()):
     try:
         prs = get("pulls?state=open&per_page=100")
         runs = (get("actions/runs?branch=main&event=push&per_page=10") or {}).get("workflow_runs") or []
-        cancelled = sum(r.get("conclusion") == "cancelled" or r.get("status") in ("queued", "waiting") for r in runs)
+        cancelled = sum(r.get("status") in ("queued", "waiting", "pending") for r in runs)
         closed = {}
         for n in cap_numbers:
             i = get(f"issues/{n}")

@@ -74,7 +74,7 @@ def digest_hours():
     """#1334: `alarm_digest_h` (3): non-urgent alarms to the orchestrator go in ONE message per this many hours; 0 = off (each at once)."""
     return float(R.CFG.get("alarm_digest_h", 3))
 
-INSTANT_RULES = ("STARVE", "LANES-COUNT", "IDLE-FREE", "STUCK", "WAITING", "CONTROL-START-FAILED", "CONTROL-MISMATCH", "CANARY", "MERGE-GAP", "D1-ROWS-READ", "D1-ROWS-WRITTEN", "D1-SIZE", "D1-MOVE", "CF-DAILY-USAGE", "MIRROR-PAUSED", "ALL-PICKS-REFUSED", "ZERO-LANES", "POLLER-NAMES", "SERVER-DOWN", "SERVER-UP", "SERVER-LOGIN", "PLACEMENT")      # #5056: no pick can start for 30 min: an action line at once; #3780: a paused mirror (and the lag of a paused mirror) is an action line at once, never only the digest; a stuck run, a window waiting for the owner, a control session that will not start, a broken flow step (canary files it as P0)
+INSTANT_RULES = ("STARVE", "LANES-COUNT", "IDLE-FREE", "STUCK", "WAITING", "CONTROL-START-FAILED", "CONTROL-MISMATCH", "CANARY", "MERGE-GAP", "D1-ROWS-READ", "D1-ROWS-WRITTEN", "D1-SIZE", "D1-MOVE", "CF-DAILY-USAGE", "MIRROR-PAUSED", "ALL-PICKS-REFUSED", "ZERO-LANES", "POLLER-NAMES", "SERVER-DOWN", "SERVER-UP", "SERVER-LOGIN", "SERVER-CHECK", "PLACEMENT")      # #5056: no pick can start for 30 min: an action line at once; #3780: a paused mirror (and the lag of a paused mirror) is an action line at once, never only the digest; a stuck run, a window waiting for the owner, a control session that will not start, a broken flow step (canary files it as P0)
 INSTANT_RE = re.compile(r"\bP0\b|main[ -]?(?:is )?red|OWNER|NEEDS YOU|PHONE PUSH|DUE REACHED", re.I)
 
 DIGEST_RULES = ("STUCK-LIST",)      # #2885: the list of stuck issues is read from the digest, never a wake
@@ -135,7 +135,6 @@ REMOVED_RULES = {
     "CONTEXT-OVER": "the handoff / restart (#1087, #3350) acts on its own; the line goes to the handoff log",
     "lane-cap-old": "the lane cap is read in the panel and the lane-count line; no one acted on the alarm",
     "PANEL-VIEW-OLD": "the watchdog copies a changed panel view into the mod folder itself and logs one line (#3398)",
-    "MERGE-ACTIONS": "merge-in-Actions problems show in the merge checks; the alarm had no owner step",
     "LIVE-BUILD": "the deploy status already carries the build id; the alarm had no owner step (#3513: a mismatch keeps one journal event, live_build_mismatch)",
     "REPORT-UNREAD": "the report is on the reports page; an unread mark is not an incident",
     "REPORT-MISSING": "a missing report is caught by the next scheduled run; the alarm had no owner step",

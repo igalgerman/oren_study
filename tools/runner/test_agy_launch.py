@@ -16,6 +16,8 @@ home.mkdir()
 class Sys(A.System):
     """The real lock and the real scripts of the check (on a temp home); agy itself is a fake that refuses a start without the fixed environment."""
     signed, broken, uid = True, (), 4242
+    usage_rc, usage = 0, json.dumps({"account": "someone@example.com", "weekly": {"usedPct": 73, "resetsAt": "2031-01-02T03:04:05Z"}, "models": [{"name": "m-secret", "left": 0.5}, {"name": "m2", "left": None, "off": True}],
+                                     "by": {"other@example.com": 9}}).encode()
     def __init__(self): self.ran = []
     def account(self, user): return (self.uid, str(home)) if user == "agy" else None
     def boot(self): return self.boot_id
@@ -32,6 +34,8 @@ class Sys(A.System):
         if rest[1:] == ["login", "--status"]:
             if v in self.broken: return 1, b"", b"", False
             return (0 if self.signed else 1), b"Signed in as someone@example.com\n", b"", False
+        if rest[1:] == ["usage", "--help"]: return 0, b"Usage: agy usage [--json]\n", b"", False
+        if rest[1:] == ["usage", "--json"]: return self.usage_rc, self.usage, b"boom someone@example.com\n" if self.usage_rc else b"", False
         raise AssertionError(f"unknown agy call {rest}")
     def terminal(self, argv, cwd): self.ran.append(("terminal", argv)); self.signed = True; token(); return 0
 
@@ -78,6 +82,23 @@ assert "AGY_CLI_DISABLE_AUTO_UPDATE=true" in s.ran[-1][1] and s.ran[-1][1][:5] =
 rc, out = go(s, "check"); assert rc == 0 and "no restart since the login" in out, out
 s.boot_id = "boot-2"; rc, out = go(s, "check"); assert rc == 0 and "kept over a restart" in out, out
 
+# #6186 the usage reading: exactly `usage --help` and `usage --json` run without a model gate; the output is kept private, only key paths and types are printed
+for args in (["usage", "--help"], ["usage", "--json"]): assert A.run(A.load_settings(), s, args)[0] == 0 and s.ran[-1][1][-2:] == args
+for args in (["usage"], ["usage", "-h"], ["usage", "--json", "--help"], ["usage", "--json", "-p", "hi"], ["--json", "usage"], ["-p", "usage"], ["usage", "--reset"]):
+    s.ran.clear()
+    try: A.run(A.load_settings(), s, args); raise SystemExit(f"FAIL: agy started with {args}")
+    except A.Refused: assert not s.ran, (args, s.ran)
+s.ran.clear(); rc, out = go(s, "usage"); assert rc == 0 and [line[-2:] for _, line in s.ran] == [["usage", "--help"], ["usage", "--json"]], (out, s.ran)
+assert out.splitlines()[1:] == ["account: string", "weekly: object", "weekly.usedPct: number", "weekly.resetsAt: string", "models: array", "models[]: object", "models[].name: string",
+                                "models[].left: number", "models[].left: null", "models[].off: boolean", "by: object", "by.<key>: number"], out
+assert not any(v in out for v in ("@", "73", "2031", "m-secret", "0.5")), out
+kept_help, kept_json = A.scrub.HOME / "agy_usage_help.txt", A.scrub.HOME / "agy_usage.json"
+assert "agy usage [--json]" in kept_help.read_text() and kept_json.read_bytes() == s.usage and all(f.stat().st_mode & 0o777 == 0o600 for f in (kept_help, kept_json))
+s.usage = b"Weekly: 73% someone@example.com"; rc, out = go(s, "usage"); assert rc == 1 and "not JSON" in out and "73" not in out and "@" not in out and kept_json.read_bytes() == s.usage, out
+s.usage_rc = 2; rc, out = go(s, "usage"); assert rc == 1 and "exit code 2" in out and "@" not in out and "73" not in out, out
+assert b"boom" in kept_json.read_bytes(), "the error text is kept private too"
+s.usage_rc = 0
+
 # its own user: root, the factory's own user, an admin group = refused / FAIL
 for uid in (0, os.getuid()): s.uid = uid; rc, out = go(s, "check"); assert rc == 1 and "refused" in out and "Codex" not in out, out
 s.uid = 4242; keep = A.probe; A.probe = lambda c, y: {**keep(c, y), "groups": ["agy", "docker"]}
@@ -90,7 +111,7 @@ code = "import sys, time; sys.path.insert(0, sys.argv[1]); import agy_launch as 
 other = subprocess.Popen([sys.executable, "-B", "-c", code, str(Path(A.__file__).parent)], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 assert other.stdout.readline().strip() == b"held"
 s.ran.clear()
-for mode in ("check", "status", "login", "credits-off"): rc, out = go(s, mode); assert rc == 3 and "one at a time" in out and not s.ran, (mode, out)
+for mode in ("check", "status", "login", "credits-off", "usage"): rc, out = go(s, mode); assert rc == 3 and "one at a time" in out and not s.ran, (mode, out)
 with contextlib.suppress(A.Refused): A.run(A.load_settings(), s, ["login", "--status"]); raise SystemExit("FAIL: a run started next to another one")
 
 # ---- the daily update

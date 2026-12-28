@@ -86,8 +86,8 @@ assert not R.pr_waits(11, look) and [c["number"] for c in R.open_pr_resumes([iss
 assert R._resume_file(11, "resume").read_text() == "merge"
 R._resume_file(11, "resume").unlink()
 # the real merge guard hands over the PR and its head
-seen, keep = [], {k: getattr(R, k) for k in ("stack_refusal", "gh", "effective_labels", "with_patches", "merge_rules_where_pc", "ISSUE_LABELS")}
-R.effective_labels = lambda *a, **k: ([], ""); R.with_patches = lambda pr, d, log=None: d; R.merge_rules_where_pc = lambda: False; R.ISSUE_LABELS = lambda *a, **k: []
+seen, keep = [], {k: getattr(R, k) for k in ("stack_refusal", "gh", "effective_labels", "with_patches", "REVIEW_OK", "ISSUE_LABELS")}
+R.effective_labels = lambda *a, **k: ([], ""); R.with_patches = lambda pr, d, log=None: d; R.REVIEW_OK = lambda *a, **k: True; R.ISSUE_LABELS = lambda *a, **k: []
 R.stack_refusal = lambda nums, **k: seen.append((nums, k)) or "stop here"
 R.gh = lambda *a, **k: (0, json.dumps({"isDraft": False, "labels": [], "body": "Fixes #11", "files": [], "headRefName": "lane/11", "headRefOid": C}))
 assert R.merge_block(3001, sha=C) == "stop here" and seen == [([11], {"pr": 3001, "sha": C})], seen

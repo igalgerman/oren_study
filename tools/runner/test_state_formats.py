@@ -171,6 +171,13 @@ def _harden():
                    state=RUNS / "harden_watch.json", now=NOW) == 0
     assert sent == [], sent
 
+def _selfcheck():
+    """#5520: the server self-check's memory (told problems) keeps a told low disk quiet in the old shape."""
+    sys.path.insert(0, str(HERE.parent / "move")); C = m("selfcheck"); sent = []
+    root = RUNS / "server"; (root / "etc/factory-harden").mkdir(parents=True, exist_ok=True)
+    C.tick(lambda rule, subject, text: sent.append(subject) or "told", run=lambda a: (127, ""), root=root, runs=RUNS, now=NOW, free_gb=lambda: 8.0)
+    assert "disk" not in sent, sent
+
 def _worker_place(check):
     """#5325: where a worker runs, who ordered it, and the last look at its tab."""
     def run(): assert check(m("worker_place"), lambda me: {"this_machine": me, "machines": {"pc": {}, "server": {}}})
@@ -209,7 +216,6 @@ STATE_FILES = {
     "approved.json": _approved,
     "ask_ledger.json": call("ask_ledger", "tick", lambda *a: None, RUNS, NOW),
     "asks.json": call("ask_registry", "load", RUNS),
-    "automerge_check.json": lambda: m("automerge_check")._load(RUNS / "automerge_check.json"),
     "away.json": lambda: m("away").active(1.0e9, RUNS),
     "away_care.json": lambda: m("away_care").load_state(RUNS / "away_care.json"),
     "backoff.json": call("backoff", "load", RUNS / "backoff.json"),
@@ -363,6 +369,7 @@ STATE_FILES = {
     "roy_push.json": lambda: m("roy_push").load_state(RUNS / "roy_push.json"),
     "script_gate_pending.json": lambda: m("script_gate")._pending(RUNS),
     "script_heads.jsonl": _script_heads,                                      # #5719
+    "selfcheck.json": _selfcheck,                                             # #5520 (written by tools/move/selfcheck.py)
     "site_grades.json": _site_grades,
     "skeptic_log.jsonl": _skeptic_log,                                        # #4344 2A
     "skeptic_recheck.json": lambda: _skeptic_tick([{"number": 5, "title": "Add the alpha counter", "body": "", "labels": [{"name": "creator:agent"}], "createdAt": "2023-11-14T20:00:00Z"}]),   # #4344 2C layer B
@@ -432,10 +439,11 @@ OTHER[".factory-hook.jsonl"] = "#6184: not runner state: the check's own folder 
 OTHER[".meta.json"] = OTHER_TOOL
 OTHER["actions.jsonl"] = APPEND_LOG
 OTHER["actions_told.json"] = "#4349: [[PR, head sha]] already alarmed for one head with no check suite, read with a set() default; a missing or bad file means each such head may alarm once more after a restart (the old in-memory behaviour)"
-OTHER["agy.json"] = "#6183: the Antigravity CLI's settings {user, agy}, written by the owner script and the daily update, read with .get; missing or bad = refused, nothing starts"
+OTHER["agy.json"] = "#6183: the Antigravity CLI's settings {user, agy, work = the folder of its task runs (#6185)}, written by the owner script and the daily update, read with .get; missing or bad = refused, nothing starts"
 OTHER["agy.lock"] = "#6183: a lock file (one agy start at a time), no content to read"
 OTHER["agy_login.json"] = "#6183: {boot} = the machine's boot number at the last agy login, read with a default; a missing or bad file means 'restart since the login: unknown'"
 OTHER["agy_proof.json"] = "#6184: {key, at} = the last good run of agy_safety.py check, read with a default; a missing, bad or other-version file means 'not proven': agy is not started"
+OTHER["agy_usage.json"] = "#6186: the raw answer of the last `agy usage --json`, private, for reading its field names; nothing reads it back"
 OTHER["alarm_text.json"] = "#4343: {counts, passes} of the alarm-text still-true check, read with a default; a missing or bad file means no history (the alarm is held until it passes twice again)"
 OTHER["api_credit.json"] = "#5489: not runner state: a private-folder file of the owner; switch.py only copies its bytes to the other machine (board.py reads it with a fallback)"
 OTHER["applied.jsonl"] = "#4594: append-only log of owner cards applied by the written rule (private data folder), readers skip a bad line; a missing file means an empty digest"
@@ -453,6 +461,7 @@ OTHER["cap_skip.json"] = "#4786: {issue: run-cap reason} already logged as skipp
 OTHER["card.json"] = DISPLAY_ONLY
 OTHER["cases.json"] = OTHER_TOOL
 OTHER["churn.jsonl"] = APPEND_LOG
+OTHER["ci_queue.json"] = "#5915: {at, count, count_at, paused, told_at} of the CI queue read, read with .get defaults; a missing or bad file means one new read and at worst one repeated note"
 OTHER["close_by_symptom.json"] = "#3338: {reopened: {ticket: epoch}}, read with a {} default; a missing or bad file means the count shows 0 and a still-there fix may be reopened once more"
 OTHER["cloud.json"] = "#5327: what the other machine's commands said, sent to the PC's lanes pane (switch.op_view, away_view.py) and rewritten every minute; the pane reads each in a try, a missing or bad file shows 'unavailable' until the next round"
 OTHER["codex.json"] = "#4087: the Codex user's settings, written by the owner's setup command and read with .get; missing or incomplete = refused, nothing starts"

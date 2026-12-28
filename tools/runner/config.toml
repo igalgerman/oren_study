@@ -5,7 +5,6 @@ game_repo = "igalgerman/learn-quest"    # #792: GAME repo, game PRs open here; u
 route_to_game = false   # #1122: issues route to GAME only when true (#796 part D turns it on at the cutover); false = all issues start in INFRA
 data_repo = "igalgerman/family-vault"   # #792: DATA repo (private)
 remote = "origin"
-merge_where = "pc"              # #862: who merges a reviewed, green PR: "pc" = the runner on the PC (as before); "actions" = .github/workflows/merge.yml (App token), the runner only waits. Switch to "actions" only after the repo secrets MERGE_APP_ID / MERGE_APP_KEY exist (owner to-do)
 branch = "main"
 model = "sonnet"
 git_email = "4981680+igalgerman@users.noreply.github.com"   # #889: the only address sessions commit with (GitHub e-mail privacy push-block)
@@ -109,6 +108,7 @@ ai_observer_period_h = 6   # #4827: the cloud observer task runs every N hours (
 ai_observer_where = "cloud"     # #289: "cloud" = a cloud scheduled task (every ai_observer_period_h) posts on the ai-observer issue, the watchdog relays it (no claude on the PC); "local" = headless run here
 progress_alarm_min = 60          # #891: ready work + no merge/PR/commit/close/RESULT this many minutes -> an owner push (owner_push.py, #896) (progress_alarm.py)
 main_red_min = 30                # #1177: main red this many minutes -> ONE P0 issue (main_red.py, watchdog main_red_tick); green again -> closed
+ci_queue_limit = 30              # #5915: over this many queued workflow runs: no new task start, no main into a PR (ci_queue.py); 0 = off
 main_idle_min = 40               # #2328: main has no finished tests run this many minutes after its head commit -> ONE alarm (Slack dot + orchestrator, no owner tag; main_idle.py)
 pool_wait_p90_min = 5            # #2468: job wait p90 (minutes) over this ...
 pool_wait_for_min = 30           # ... for this many minutes -> ONE alarm (Slack dot + orchestrator, no owner tag; pool_wait.py)
@@ -510,8 +510,18 @@ models = { astra = ["low", "medium", "high"], sol = ["low", "medium", "high"] }
 ids = { astra = "gpt-6.3-astra", sol = "gpt-6.2-sol" }
 permissions = { local = "never/workspace-write" }      # asks nothing, sandbox on, hard stops denied by a rules file; online = not set up (#5064): refused
 
-[providers.agy]
+[providers.agy]                 # #6185 Google's Antigravity CLI, docs/agents/antigravity.md. Off until the owner adds it ("Before it is switched on" there). NOT safe for private data (harness.py, private_ok)
 enabled = false
+local = true                    # the Linux server, its own user; off by itself where it is not set up
+online = false
+five_hour_limit = 0             # its usage is not read yet: #6186
+week_aim = 50
+stop_pct = 50
+limit_pct = 60
+roles = ["worker"]
+models = { neon = ["medium", "high"], hydrogen = ["medium", "high"] }
+ids = { neon = "gemini-4-neon", hydrogen = "gemini-4-hydrogen" }      # agy_task.py adds "-<effort>"; from search summaries, not yet compared with `agy models` on the server
+permissions = { local = "proceed-in-sandbox" }      # asks nothing: sandbox on, the hook and the deny rules stop the rest (agy_safety.py)
 
 [providers.opencode]
 enabled = false
@@ -555,6 +565,11 @@ need = { small = 40, standard = 60, strong = 80 }
 "sonnet.medium" = 86.35
 "haiku.high" = 74.2
 "haiku.medium" = 74.2
+# #6185 our own careful first values, no score of the site: under every working Claude and Codex row, hydrogen under the strong tier. Measured merges move them
+"neon.high" = 84.0
+"neon.medium" = 82.0
+"hydrogen.high" = 74.0
+"hydrogen.medium" = 72.0
 
 # #6188 the weekly read of aicodingdaily (site_grades.py): grades = its score + our own measured adjustment; its usage = a first cost guess only.
 # author_ok = the date (YYYY-MM-DD) of the site author's written OK, set only on the owner's word. "" = off: no request, and the start values above are used alone.

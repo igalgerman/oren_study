@@ -1,4 +1,4 @@
-"""#6179 The harness registry: one contract, one adapter per harness (the tool that runs a model: Claude Code, Codex). docs/agents/providers.md, "Add a harness".
+"""#6179 The harness registry: one contract, one adapter per harness (the tool that runs a model: Claude Code, Codex, Antigravity). docs/agents/providers.md, "Add a harness".
 Which provider does a step is decided in providers.py; how a harness is started, read and checked is said only here. A harness that lacks an item is never picked;
 a provider with no adapter is refused with one alarm, never treated as Claude. Claude is the backup: what a chosen harness cannot run, Claude runs.
 An item is "module:function" (loaded only when it is called), several in a tuple, or plain data."""
@@ -30,6 +30,10 @@ ADAPTERS = {
               "usage": "providers:codex_usage", "hard_stops": "codex_launch:hard_stops", "permissions": {"local": "never/workspace-write"},
               "instructions": ("codex_task:prompt", "codex_task:generated"), "record": "run_facts:codex_lines", "upkeep": ("tool_update:tick", "provider_run:not_set_up"),
               "private_ok": False, "shapes": ("one-shot", "task")},
+    "agy": {"start": "provider_run:agy", "result": "provider_run:codex_result", "error_class": "provider_run:agy_error",      # #6185 the Antigravity CLI, docs/agents/antigravity.md
+            "usage": "providers:agy_usage", "hard_stops": "agy_safety:hard_stops", "permissions": {"local": "proceed-in-sandbox"},
+            "instructions": ("codex_task:prompt", "codex_task:generated"), "record": "agy_task:tokens", "upkeep": ("tool_update:tick", "agy_launch:failing"),
+            "private_ok": False, "shapes": ("task",)},
 }
 
 def lacks(name, step=""):

@@ -10,12 +10,18 @@ fi
 git -C "$root" fetch -q "$remote"
 git -C "$root" worktree prune                      # #302: a deleted wt-<n> folder still registered blocks its branch
 # #974: lane/<n> checked out in ANOTHER worktree (hand work) makes 'worktree add' fail. Clean + pushed: detach it. Dirty/unpushed: stop, one message. Nothing is deleted.
+# #6434: pushed also means: HEAD is exactly the head of a merged PR of lane/<n> (the remote branch is gone, refs/pull/N/head keeps the commit). gh fails -> not pushed.
+merged_head() {
+  local sha out; sha="$(git -C "$other" rev-parse HEAD)"
+  out="$(cd "$root" && gh api "repos/{owner}/{repo}/commits/$sha/pulls" --jq '.[] | select(.merged_at != null) | .head.ref + " " + .head.sha' 2>/dev/null || true)"
+  grep -qxF "lane/$name $sha" <<<"$out"
+}
 other=""; cur=""
 while IFS= read -r line; do
   case "$line" in "worktree "*) cur="${line#worktree }";; "branch refs/heads/lane/$name") other="$cur";; esac
 done < <(git -C "$root" worktree list --porcelain)
 if [ -n "$other" ] && [ "$other" != "$wt" ]; then
-  if [ -n "$(git -C "$other" status --porcelain)" ] || [ -z "$(git -C "$other" branch -r --contains HEAD 2>/dev/null)" ]; then
+  if [ -n "$(git -C "$other" status --porcelain)" ] || { [ -z "$(git -C "$other" branch -r --contains HEAD 2>/dev/null)" ] && ! merged_head; }; then
     echo "lane.sh: lane/$name is checked out in $other with uncommitted or unpushed work. Commit and push it (or remove that worktree), then retry." >&2; exit 1
   fi
   git -C "$other" checkout -q --detach

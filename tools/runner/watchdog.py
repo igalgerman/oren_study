@@ -577,6 +577,8 @@ def note_all_refused(issues, now=None):
         gv = _gov_file()
         held = gv.get("stop") or R.night_zero_held(gv, now) or R.pace_brake_held(gv, now) or R.budget_zero.held(gv, now)
         import dot_snapshot, runner_fill
+        if not held and R.ci_queue_why():      # #5915: a hold, not a refusal; the idle alarms read this as their reason
+            return dot_snapshot.write_pass(R.RUNS, R.ready_count(issues), 0, "the CI queue is long", now=now, code="CI-QUEUE")
         refusals = {} if held else __import__("reason").refused_all(R.PICK_WHY, R.PICK_REFUSED)
         if refusals: runner_fill.save_pass_holds([], {}, refusals, now=now)
         dot_snapshot.note_refused(R.RUNS, refusals, R.ready_count(issues), R.PICK_WHY[0] if R.PICK_WHY else "", now)
@@ -599,12 +601,12 @@ def check_lanes(ts):
     zero_lanes_tick(issues)                         # #5498: still 0 with ready work = an alarm with the reason
     def waits(n):      # #5056: name a PR-wait pick's rule for ALL-PICKS-REFUSED, as run_pass does (REFUSED)
         guard = R.guard_refused(n)      # #5402: run_pass refuses it too: the check looks at the next task instead
-        w = guard or R.pr_waits(n); R.REFUSED.pop(n, None)
-        if w: R.REFUSED[n] = "start-guard" if guard else "pr-wait"
+        pr = guard or R.pr_waits(n); w = pr or R.queue_holds(n); R.REFUSED.pop(n, None)      # #5915: a long CI queue starts no pass for a new task
+        if w: R.REFUSED[n] = "start-guard" if guard else "pr-wait" if pr else "ci-queue"
         return w
     ready = [i for i, _ in R.pass_now(issues, refuse=refuse_unreadable(waits, budget_s=LANE_READ_BUDGET_S, unknown_ok=True))]   # #3949: slow or refused GitHub reads never stop a pass from starting     # #2001: an issue whose PR waits (merge-OK hold, no step) is no candidate and takes no slot; #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
     if not ready: note_all_refused(issues)          # #5056: before the extra slot's check (it runs pass_choice again)
-    ready = ready or __import__("provider_run").extra_ready(R, issues, refuse_unreadable(lambda n: R.pr_waits(n), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))      # #5098: nothing for Claude, maybe one for the extra slot
+    ready = ready or __import__("provider_run").extra_ready(R, issues, refuse_unreadable(lambda n: R.pr_waits(n) or R.queue_holds(n), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))      # #5098: nothing for Claude, maybe one for the extra slot
     ready = ready + R.after_pending(issues)      # #5562: a merge outside a run needs a pass for its closing step, with no start
     if not ready: return
     key, now = tuple(sorted(i["number"] for i in ready)), time.time()
@@ -1140,6 +1142,12 @@ def backup_tick():
         import backup, drive; importlib.reload(backup); importlib.reload(drive)      # drive takes names from backup, so backup first (#5260)
         drive.tick(state=R.RUNS / drive.STATE, alarm=lambda rule, subject, text: alarm(rule, subject, text, every=0), log=log)
     except Exception as e: log(f"backup_tick: {type(e).__name__}: {e}")
+
+def server_tick():
+    """#5520: a hardened factory server checks itself every 15 min (tools/move/selfcheck.py); ONE alarm per problem. Elsewhere it does nothing."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "move"))
+    import selfcheck; importlib.reload(selfcheck)
+    selfcheck.tick(lambda rule, subject, text: alarm(rule, subject, text, every=0), runs=R.RUNS, cfg=R.CFG, log=log)
 
 def todo_tick():
     """#895: owner to-do list: done checks per repo, 'עשיתי' taps, daily reminder, Sunday round. Bounded like every tick call."""
@@ -1959,7 +1967,7 @@ FROZEN_SKIP = frozenset(("check_intake", "conflicts_tick", "desks_tick", "canary
 # over the limit it is abandoned (ONE log line), the loop goes on and the beat keeps moving. watchdog.step ("<name> <epoch>") names the step that is
 # running (beatcheck's stale line reads it); a step over STEP_SLOW_S logs 'step X took N s'. Limits are under beatcheck's 5 min stale line.
 STEP_LIMIT_S = int(R.CFG.get("watchdog_step_timeout_seconds", 120))
-STEP_LIMITS = {n: 240 for n in ("conflicts_tick", "review_gap_tick", "canary_tick", "desks_tick", "resume_tick", "orphan_tick", "ghcache_tick", "sos_tick", "mergegap_tick", "health_tick", "alive_tick", "check_lanes")}   # start cloud sessions / read the whole cache; #3109: sos_tick reads PR/session state per ready issue (stall_refuse), 90 s in #2803, over the 120 s default about every 6 min; #5402: check_lanes reads up to 2 x LANE_READ_BUDGET_S and, cut off at 120 s, started no pass
+STEP_LIMITS = {n: 240 for n in ("conflicts_tick", "review_gap_tick", "canary_tick", "desks_tick", "resume_tick", "orphan_tick", "ghcache_tick", "sos_tick", "mergegap_tick", "health_tick", "alive_tick", "server_tick", "check_lanes")}   # start cloud sessions / read the whole cache; #3109: sos_tick reads PR/session state per ready issue (stall_refuse), 90 s in #2803, over the 120 s default about every 6 min; #5402: check_lanes reads up to 2 x LANE_READ_BUDGET_S and, cut off at 120 s, started no pass
 STEP_SLOW_S = 5
 SOFT_BUDGET_STEPS = ("sos_tick", "conflicts_tick", "review_gap_tick", "console_views_tick", "mergegap_tick", "todo_tick", "ci_gate_tick", "merge_ok_sweep_tick", "check_lanes", "issues_stuck_tick", "due_tick")   # #3632 (#4971: due_tick): the ticks that went over budget reading GitHub live
 ABANDON_ALARM_N = 3    # #3855: this many abandons of one step in a row raise ONE alarm (mergegap_tick was cut off 33 times a day, unseen)
@@ -1969,7 +1977,7 @@ _abandon_n = {}
 STEP_HUNG_EXIT_S = int(R.CFG.get("watchdog_step_hung_exit_seconds", 900))
 # #2803: one loop took ~500 s (todo_tick 80-120 s, sos_tick 90 s, check_lanes 75-90 s), so every-minute data was minutes old.
 # These steps run in their own thread (bg_step: never twice at once, the loop does not wait); _times = each step's last duration.
-BG_STEPS = frozenset(("check_lanes", "console_views_tick", "health_tick", "alive_tick"))   # todo_tick and sos_tick run in the tail groups (TAIL_GROUPS)
+BG_STEPS = frozenset(("check_lanes", "console_views_tick", "health_tick", "alive_tick", "server_tick"))   # todo_tick and sos_tick run in the tail groups (TAIL_GROUPS)
 LOOP_LIMIT_S = 120
 _times, _bg = {}, {}
 _gh_counts = {}   # #3949: step name -> {'gh': real gh calls, 'memo': memo hits} of its last run
@@ -1986,7 +1994,44 @@ _start_lock = globals().get("_start_lock") or threading.Lock()   # count and sta
 _abandon_times = globals().get("_abandon_times") or []           # #5847: when a step was abandoned (the overload alarm)
 
 def live_steps():
-    return sum(1 for t in threading.enumerate() if t.name.startswith("tick-step-") and t.is_alive())
+    return sum(1 for t in threading.enumerate() if getattr(t, "step_run", None) and t.is_alive())
+
+def _abandon(name, run):
+    """#1871: the step of this run is over its limit: cancel its further commands, keep its thread on record, one log line, count it."""
+    limit = run["limit"]
+    run["cancel"].set()
+    _abandoned[name] = (run["thread"], run["started"])
+    _abandon_times.append(time.time())
+    _record_time(name, float(limit))       # #3153: an abandoned step costs its whole limit (the old duration went stale)
+    _gh_counts[name] = dict(run["counts"])
+    log(f"step {name} abandoned after {limit} s (gh calls {run['counts'].get('gh', 0)}, memo hits {run['counts'].get('memo', 0)}; still running; the loop goes on); {R.ghcache.slow_text(run['waits'], took=time.monotonic() - run['t0'])}")
+    _abandon_n[name] = _abandon_n.get(name, 0) + 1
+    if _abandon_n[name] == ABANDON_ALARM_N:
+        alarm("STEP-ABANDON", name, f"WATCHDOG (#3855): step {name} was abandoned at its {limit} s limit {ABANDON_ALARM_N} runs in a row; its work is not done (raise its STEP_LIMITS entry or find the slow call). Who must act: the orchestrator.")
+
+def sweep_bg_steps(now=None):
+    """#5847: a background step runs in its own ONE thread (bg_step), so no waiter enforces its limit: turn() and the fast pass call this.
+    The runs are found on the live threads, so a code reload loses none. It never moves the loop's beat (#3747)."""
+    now = now or time.time()
+    for t in threading.enumerate():
+        run = getattr(t, "step_run", None)
+        if not run or not run["inline"] or not t.is_alive(): continue
+        name = run["name"]
+        with _start_lock:
+            if run["done"]: continue
+            first = not run["abandoned"] and time.monotonic() - run["t0"] >= run["limit"]
+            if first: run["abandoned"] = True
+        if first: _abandon(name, run)
+        elif run["abandoned"]:
+            if now - run["started"] >= STEP_HUNG_EXIT_S:
+                log(f"step {name} hung {int((now - run['started']) / 60)} min; exiting so beatcheck restarts the loop")
+                try: (R.RUNS / "watchdog.step").write_text(f"{name} {int(run['started'])}", encoding="utf-8")
+                except OSError: pass
+                _exit(3)
+            else:
+                key = (name, "still running")
+                if now - _step_err.get(key, -STEP_ERR_EVERY_S) >= STEP_ERR_EVERY_S:
+                    _step_err[key] = now; log(f"step {name} is still running from an abandoned run; skipped")
 
 def _beat_write(text=None):
     """liveness: the beat (an int, read by the dashboard, health and beatcheck) + the running step's name in watchdog.step. Never raises."""
@@ -2019,7 +2064,11 @@ def _record_time(name, secs):
 def step(name, fn, *a, now=None, limit=None, **k):
     """#445: run one tick step; an exception is logged once per error text per hour and the tick goes on. -> fn's value or None.
     #1268: a step in FROZEN_SKIP does nothing while the runner is frozen.
-    #1871: the step runs in a worker thread (tick_mode inside it) and is abandoned after its limit (STEP_LIMITS / STEP_LIMIT_S)."""
+    #1871: the step runs in a worker thread (tick_mode inside it) and is abandoned after its limit (STEP_LIMITS / STEP_LIMIT_S).
+    #5847: on a thread started for this one step (bg_run, fast_bg set inline_step) it runs right there, and sweep_bg_steps enforces the limit."""
+    cur = threading.current_thread()
+    inline = getattr(cur, "inline_step", None) == name
+    if inline: del cur.inline_step
     if name in FROZEN_SKIP and freeze.is_frozen(R.RUNS): return None
     if name in private_jobs.STEPS and private_jobs.skip(R.CFG, log): return None   # #5516: a server's factory reads no play log
     fast = threading.current_thread().name.startswith(FAST_THREAD)   # #4980: also a step the fast pass started in its own thread (fast_bg); #3747: the fast pass never moves the loop's beat (a stuck main loop must still show). The old between-steps board write (#2786) is gone: the fast thread is the only board writer
@@ -2058,10 +2107,13 @@ def step(name, fn, *a, now=None, limit=None, **k):
             except BaseException as e: box["e"] = e
             finally: box["down"] = bool(getattr(R.ghcache._TICK, "gh_down", False))
     t0, started = time.monotonic(), time.time(); beat(f"{name} {int(started)}")
-    t = threading.Thread(target=work, name=f"tick-step-{name}", daemon=True)
+    t = cur if inline else threading.Thread(target=work, name=f"tick-step-{name}", daemon=True)
+    run = dict(name=name, thread=t, started=started, t0=t0, limit=limit, cancel=cancel, counts=counts, waits=waits, inline=inline, done=False, abandoned=False)
     with _start_lock:
         full = not (fast or name in LIVE_PR_STEPS or name in FEED_STEPS) and _skips.get(name, 0) < MAX_STEP_SKIPS and live_steps() >= MAX_LIVE_STEPS
-        if not full: _skips.pop(name, None); t.start()
+        if not full:
+            _skips.pop(name, None); t.step_run = run
+            if not inline: t.start()
     if full:
         _skips[name] = _skips.get(name, 0) + 1
         key = (name, "too many live")
@@ -2069,18 +2121,15 @@ def step(name, fn, *a, now=None, limit=None, **k):
             _step_err[key] = now; log(f"step {name} skipped: {live_steps()} step threads are still running (limit {MAX_LIVE_STEPS}, #5847)")
         beat("")
         return None
-    t.join(limit)
+    if inline:
+        work()
+        with _start_lock: run["done"] = True
+        del cur.step_run
+        if run["abandoned"]: return None   # sweep_bg_steps recorded it
+    else: t.join(limit)
     took = time.monotonic() - t0
-    if t.is_alive():
-        cancel.set()
-        _abandoned[name] = (t, started)
-        _abandon_times.append(time.time())
-        _record_time(name, float(limit))       # #3153: an abandoned step costs its whole limit (the old duration went stale)
-        _gh_counts[name] = dict(counts)
-        log(f"step {name} abandoned after {limit} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)}; still running; the loop goes on); {R.ghcache.slow_text(waits, took=took)}")
-        _abandon_n[name] = _abandon_n.get(name, 0) + 1
-        if _abandon_n[name] == ABANDON_ALARM_N:
-            alarm("STEP-ABANDON", name, f"WATCHDOG (#3855): step {name} was abandoned at its {limit} s limit {ABANDON_ALARM_N} runs in a row; its work is not done (raise its STEP_LIMITS entry or find the slow call). Who must act: the orchestrator.")
+    if not inline and t.is_alive():
+        _abandon(name, run)
         beat("")
         return None
     beat("")
@@ -2108,6 +2157,7 @@ _fast = globals().get("_fast") or {"thread": None, "stop": threading.Event()}   
 
 def fast_pass():
     """#3747: run the fast steps once, each through step() (its own limit; an error is logged once per hour and the next one still runs)."""
+    sweep_bg_steps()
     if "here" not in _place: _place["here"] = _here("control")
     if _place["here"]: start_pass_lock()      # #5374: from here, so a watchdog that only reloaded its code gets the thread too, and a dead one comes back
     for name, fn in globals()["FAST_STEPS"]:
@@ -2180,6 +2230,7 @@ def fast_bg(name, fn):
     """#4980: like bg_step, from the fast pass: the thread is named after the fast thread, so its step never moves the loop's beat (#3747: a stuck main loop must still show)."""
     if _bg_alive(name): return None
     t = threading.Thread(target=step, args=(name, fn), name=f"{FAST_THREAD}-bg-{name}", daemon=True)
+    t.inline_step = name
     _bg[name] = t; t.start()
     return None
 
@@ -2187,6 +2238,7 @@ def bg_run(name, fn, *a, **k):
     """#2803: start fn in a plain daemon thread (no step() wrapper: no step limit, no hung exit) guarded by _bg."""
     if _bg_alive(name): return None
     t = threading.Thread(target=fn, args=a, kwargs=k, name=f"tick-bg-{name}", daemon=True)
+    if fn is step: t.inline_step = a[0]
     _bg[name] = t; t.start()
     return None
 
@@ -2230,6 +2282,7 @@ _place = globals().get("_place") or {}      # {"here": this machine holds the co
 def turn():
     """#5323: a full tick only on the machine that holds the control block. Any other one looks at no role and no task: it carries the messages (fast_pass),
     starts its Codex fixes, if it holds Codex, and looks after the owner-task workers (their check and context restart), if it holds them."""
+    sweep_bg_steps()
     here = _here("control")
     if _place.get("here") is not here:
         if not here: log("the control block is not held here (python3 tools/runner/placement.py says why): messages only")
@@ -2277,6 +2330,7 @@ def tick():
         step("console_probe_tick", console_probe_tick)   # #2642
         bg_step("check_lanes", check_lanes, ts)   # #2803
         bg_step("alive_tick", alive_tick)   # #5336: own thread every loop (an ssh can wait 60 s)
+        bg_step("server_tick", server_tick)   # #5520
         bg_run("backup_tick", backup_tick)   # #5321: own thread, no step limit (the size of the to-do item walks all files); #6017: the daily upload is its own process
         bg_step("health_tick", health_tick)   # #4783: own thread every loop (5 min gate inside); in a tail group it ran once per 18-23 min pass and health.beat went stale
         step("check_intake", check_intake, ts)
@@ -2336,6 +2390,7 @@ def mech_first(a):
     return not rc and bool(new)
 
 def conflicts_tick(ts):
+    if R.ci_queue_why(): return      # #5915: a resolve run merges main into a PR: none while the CI queue is long
     import conflicts
     def start(a):
         if mech_first(a): return True
@@ -3017,7 +3072,7 @@ def mergegap_tick(now=None):
     now = now or time.time()
     if now - _mergegap["last"] < 300: return
     _mergegap["last"] = now
-    import mergegap, merge, merge_rules; importlib.reload(mergegap)
+    import mergegap, merge; importlib.reload(mergegap)
     def snap():
         rc, out = _pl_read(mergegap.FIELDS)      # #3632: the loop's one PR snapshot
         return json.loads(out) if rc == 0 else None
@@ -3026,7 +3081,7 @@ def mergegap_tick(now=None):
         try: return merge.merge_pr(*a, **k)
         finally: R.ghcache._TICK.nomemo = prev
     R.ghcache.memo_clear()      # #4422: this run's reads start fresh (no answer from an earlier step's memo)
-    rows = mergegap.tick(R.gh, live_merge, merge_gap_note, R.RUNS / "mergegap.json", now=now, where=merge_rules.where(R.CFG), read_prs=snap, log=log)   # #862
+    rows = mergegap.tick(R.gh, live_merge, merge_gap_note, R.RUNS / "mergegap.json", now=now, read_prs=snap, log=log)   # #862
     if rows: log(f"#1472 merge gap: {len(rows)} PR(s) due: " + ", ".join(f"#{r['pr']}{' P0' if r['p0'] else ''}{' held:' + r['held'] if r['held'] else ''}" for r in rows))
 
 def lock_tick(now=None):
@@ -3971,12 +4026,6 @@ def live_check_tick():
         import voice_health
         voice_health.tick(R.RUNS / voice_health.FILE, alarm)
 
-def automerge_check_tick():
-    """#1827 (6 + b): merge-in-Actions is on, its workflow runs and it merges green reviewed PRs (automerge_check.py; every 30 min, a daily line, MERGE-ACTIONS alarms)."""
-    if os.environ.get("OREN_TEST") == "1": return                  # #2156: a test run never makes the real gh reads (runner.real_gh_blocked raised RuntimeError: the step crashed every pass)
-    import automerge_check, merge_rules; importlib.reload(automerge_check)
-    automerge_check.tick(R.gh, alarm, R.RUNS / "automerge_check.json", where=merge_rules.where(R.CFG), log=log)
-
 _red_stale = {"last": 0}
 def red_stale_tick(now=None):
     """#1827 (a): a PR with a RED head and no new commit for 6 h goes back to a worker at `fix` (once), then is closed for a re-split after 6 h more (red_stale.py). Every 10 min."""
@@ -4300,7 +4349,7 @@ def _tail_steps():
                          ("issues_stuck_tick", issues_stuck_tick), ("run_cap_tick", run_cap_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
                          ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("effort_trial_tick", effort_trial_tick), ("review_trial_tick", review_trial_tick), ("rule_trial_tick", rule_trial_tick), ("move_check_tick", move_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("diag_close_tick", diag_close_tick), ("ticket_groom_tick", ticket_groom_tick), ("blockers_tick", blockers_tick), ("stuck_ladder_tick", stuck_ladder_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("startable_tick", startable_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("gap_check_tick", gap_check_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("play_jobs_tick", play_jobs_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("review_gap_tick", review_gap_tick), ("main_only_carry_tick", main_only_carry_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
-                         ("stall_alarm_tick", stall_alarm_tick), ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick), ("skeptic_tick", skeptic_tick), ("groom_tick", groom_tick)))
+                         ("stall_alarm_tick", stall_alarm_tick), ("live_check_tick", live_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick), ("skeptic_tick", skeptic_tick), ("groom_tick", groom_tick)))
 
 def _split_tail():
     steps = _tail_steps(); return [steps[i::TAIL_N] for i in range(TAIL_N)]

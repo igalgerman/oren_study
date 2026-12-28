@@ -8,7 +8,7 @@ import atomic_io, auto_wait, precheck
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['ci_verdict', 'failed_checks', 'merge_grace', 'ci_merge', 'ci_rerunner', 'parse_checks', 'read_refused', 'pr_gone', 'pr_branch', 'run_branch', 'merge_only_done',
+__all__ = ['ci_verdict', 'failed_checks', 'ci_merge', 'ci_rerunner', 'parse_checks', 'read_refused', 'pr_gone', 'pr_branch', 'run_branch', 'merge_only_done',
            'red_from_main', 'integrate_with_resolve', 'main_red_checks', 'main_red_gate', 'main_red_admission']
 
 def red_from_main(rc, checks, main_red):
@@ -63,15 +63,13 @@ def main_red_checks(repo=None, *, finished=False):
     """Failed checks on main, [] for finished green CI, or None if main cannot yet be judged."""
     R = _R()
     try:
-        rc, out = R.run(["gh", "api", f"repos/{repo or R.REPO}/commits/{R.BRANCH}/check-runs?per_page=100"])
-        if not rc:
-            from main_red import classify, is_gate
-            runs = json.loads(out)["check_runs"]
-            if finished and any(is_gate(c) and c.get("status") != "completed" for c in runs):
-                return None
-            kind, names, _ = classify({"runs": runs})
-            if kind in ("red", "green"):
-                return names
+        from main_red import classify, gate_runs, read_head
+        d = read_head(lambda *a: R.run(["gh", *a]), repo or R.REPO, R.BRANCH)
+        if finished and any(c.get("status") != "completed" for c in gate_runs(d)):
+            return None
+        kind, names, _ = classify(d)      # #5694: the same checks as the main-red alarm
+        if kind in ("red", "green"):
+            return names
     except Exception:
         pass
     return None
@@ -241,11 +239,6 @@ def ci_verdict(checks):
 
 def failed_checks(checks):
     return [c.get("name", "?") for c in checks or [] if c.get("bucket") in ("fail", "cancel")]
-
-def merge_grace(by_workflow, timeout_s, poll_s):
-    """Pure (#862): the polls ci_merge waits for GitHub's / the workflow's own merge before the runner merges directly. Runner merge: 4 (as before);
-    by_workflow (merge_where = actions): the merge workflow merges and the runner never does, so it waits for the whole CI timeout."""
-    return int(timeout_s // poll_s) + 1 if by_workflow else 4
 
 def ci_merge(get_checks, rerun, merge, sleep, timeout_s=3600, poll_s=30, max_reruns=1, stamp=None, max_stale=10, ended=None, mark=None, state=None, grace=4, pending_poll_s=None, note=None):
     """Pure decision loop (#74): wait for the PR checks, then merge. Red -> rerun the failed jobs once (flaky), still red -> send back to the worker.

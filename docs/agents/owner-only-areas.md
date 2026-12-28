@@ -87,7 +87,7 @@ A Tier R PR whose issue also has an owner question (any state of its gate) is no
 - Daily count in the nightly health report: `AUTO-MERGE: auto-merged N, approver-first N, owner cards N (24 h)`; the health score has the 7-day counts.
 - Dry run on any PR: `python3 tools/runner/automerge_dry.py <pr> ...` (changes nothing).
 
-Limit: the review log lives on the runner's machine; with `merge_where = "actions"` the merge workflow cannot read it, so the runner's own gate applies.
+Limit: the review log lives on the runner's machine. The runner merges, so its own gate reads it; the disarm sweep of `merge.yml` runs on GitHub, cannot read it and does not ask which model reviewed (#5694).
 
 ## Fewer merge-OK asks (#3596)
 - Cards per day by class, and cards asked again because the head moved: `python3 tools/runner/owner_card_stats.py [days]` (numbers only; test `test_owner_card_stats.py`).
