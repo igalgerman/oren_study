@@ -122,5 +122,21 @@ check(stopped(lambda: H.worker_ran(r, 40)), "two worker runs that pushed nothing
 r.out = (1, "")
 check(not stopped(lambda: (H.worker_ran(r, 41), H.worker_ran(r, 41))), "a failed git read is not counted")
 
+# ---------- #6430: a normal end without a PR is no run without progress
+r.out = (0, "")
+def work(n, res, title="Fix the thing"): H.worker_ran(r, n, title, res)
+NONE = "RESULT: DONE no change needed: every point is already on main (checked)"
+for n, title, res in ((50, "Fix the thing", NONE), (51, "Health regression: F3", "RESULT: DONE the metric is as expected"),
+                      (52, "Health: F3", "RESULT: DONE EXPECTED the reading is as designed"), (53, "Find work: groom the backlog", "RESULT: DONE")):
+    check(not stopped(lambda: (work(n, res, title), work(n, res, title))), f"two normal ends without a PR do not stop: {title} / {res}")
+for n, res in ((54, "RESULT: DONE"), (55, "RESULT: STUCK cannot do it"), (56, "")):
+    check(not stopped(lambda: work(n, res)) and stopped(lambda: work(n, res)), f"the stop still holds: {res!r}")
+check(not stopped(lambda: work(57, "RESULT: STUCK x")) and not stopped(lambda: work(57, NONE)) and stopped(lambda: work(57, "RESULT: DONE")),
+      "a normal end is not counted and does not clear the count")
+r.find_pr = lambda n: 7
+r.head_oid_live = lambda pr: "abc"
+work(58, NONE)
+check(not stopped(lambda: work(58, NONE)) and stopped(lambda: work(58, NONE)), "with an open PR it is no end without a PR: counted")
+
 if fails: print("FAIL:\n  " + "\n  ".join(fails)); sys.exit(1)
 print("ok: test_hold_rules")
