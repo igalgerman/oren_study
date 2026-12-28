@@ -3,7 +3,7 @@ def scenario():
     """#6430 (#2540, 28 Dec): the second run in a row that ended `RESULT: DONE no change needed: <reason>` was blocked as no progress before its result was read."""
     global R, steady, working
     steady()
-    R.find_pr = lambda n: None
+    R.find_pr, R.branch_of = lambda n: None, lambda n: f"lane/{n}"
     R.run = lambda *a, **k: (0, "")
     res = "RESULT: DONE no change needed: every cause of the alarm is already fixed on main"
     stops = []
