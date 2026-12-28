@@ -3012,7 +3012,7 @@ assert _pl(["pack"], _docs + _d(".github/workflows/a.yml"))["model"] == "opus"
 assert _pl(["pack"], _code, "Polish backlog (pack)")["polish"] and not _pl(["pack"], _code)["polish"]
 assert "lighter review" in r.remote_review_prompt(7, 9, "", _pl(["pack"], _docs)) and "lighter review" not in r.remote_review_prompt(7, 9)
 assert "no new polish notes" in r.remote_review_prompt(7, 9, "", _pl([], _code, "Polish backlog (core)")) and "no new polish notes" not in r.remote_review_prompt(7, 9)
-assert r.remote_review_prompt(7, 9, "red1").endswith("---" + r.TOKEN_NOTE)
+assert r.remote_review_prompt(7, 9, "red1").endswith("---" + r.severity.stuck_how(7, 9, r.REPO) + r.TOKEN_NOTE)   # #6463: the STUCK way sits in the tail, the launch cap keeps it
 assert r.remote_review_prompt(7, 9, "", None) == r.remote_review_prompt(7, 9)
 # the run loop takes the plan for every cloud review and never posts polish notes from a polish PR
 _proc2 = _src2 = Path(r.__file__).read_text(encoding="utf-8").split("def process_locked", 1)[1].split("def close_windows", 1)[0]
