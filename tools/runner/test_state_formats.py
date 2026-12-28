@@ -452,6 +452,7 @@ OTHER["cap_skip.json"] = "#4786: {issue: run-cap reason} already logged as skipp
 OTHER["card.json"] = DISPLAY_ONLY
 OTHER["cases.json"] = OTHER_TOOL
 OTHER["churn.jsonl"] = APPEND_LOG
+OTHER["ci_queue.json"] = "#5915: {at, count, count_at, paused, told_at} of the CI queue read, read with .get defaults; a missing or bad file means one new read and at worst one repeated note"
 OTHER["close_by_symptom.json"] = "#3338: {reopened: {ticket: epoch}}, read with a {} default; a missing or bad file means the count shows 0 and a still-there fix may be reopened once more"
 OTHER["cloud.json"] = "#5327: what the other machine's commands said, sent to the PC's lanes pane (switch.op_view, away_view.py) and rewritten every minute; the pane reads each in a try, a missing or bad file shows 'unavailable' until the next round"
 OTHER["codex.json"] = "#4087: the Codex user's settings, written by the owner's setup command and read with .get; missing or incomplete = refused, nothing starts"

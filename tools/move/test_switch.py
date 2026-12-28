@@ -488,6 +488,7 @@ OWNER_SCRIPTS = "the owner scripts' and one-time tools' records and backups"
 NOT_STATE = "not state: a file of the repo, of Claude Code or agy, or a name in a text"
 GAMEFRONT = "the game's server copy (tools/gamefront): its own data folder, not the factory's state"
 STAYS = {      # one file per line, sorted: the merge step keeps both sides' added lines (mechsync.LIST_FILES, #5931)
+    "ci_queue.json": CACHE,
     # sorted-list: start
     ".claude.json": MACHINE,
     ".credentials.json": MACHINE,
