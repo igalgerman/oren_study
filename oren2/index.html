@@ -328,6 +328,8 @@ body:has(#ov:not([hidden])) .hud{z-index:8}/* #2794 back/home stay tappable over
 .wend{display:flex;justify-content:center;margin:6px 0 18px}
 .wcard2.next{box-shadow:0 0 0 5px var(--gold),0 8px 0 rgba(0,0,0,.25);animation:pulse 2s infinite}
 body.inpar #gemc,body.inpar #btnMusic{display:none}
+/* #6420 sound off: one speaker in the top bar, the one that turns it on (the parent screens have no sound button, so read-aloud stays there) */
+body.sndoff:not(.inpar) #btnSay{visibility:hidden}
 /* G1: kid activity screens show back + repeat + the music/sound button (title is spoken); #610 owner rule: a way to turn the music off on every screen */
 body.act #gemc,body.act #btnHome,body.act .hud-mid .chip,body.act .tpill{display:none!important}
 @media (max-width:760px){.lch .chb{min-width:84px;height:70px;font-size:28px}.mbo{grid-template-columns:repeat(5,14px)}.mbo .one{width:14px;height:14px}.mbt .rod i{width:13px;height:6px}}
@@ -2383,7 +2385,7 @@ $('#btnSay').innerHTML=ICON.say;$('#btnMusic').innerHTML=ICON.music;$('#icoStart
 if(!save.avOren){save.av=Object.assign({},save.av,OREN_LOOK);save.avOren=1;try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}}
 if(hatsBack())try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}
 if(save.snd==null)save.snd=1;
-const syncMusic=()=>{const b=$('#btnMusic');b.innerHTML=save.snd===2?ICON.music:save.snd===1?ICON.musicOff:ICON.mute;b.classList.toggle('off',save.snd===0);b.title=['שֶׁקֶט','רַק צְלִילִים','מוּזִיקָה וּצְלִילִים'][save.snd];b.setAttribute('aria-label',b.title);};syncMusic();
+const syncMusic=()=>{const b=$('#btnMusic');b.innerHTML=save.snd===2?ICON.music:save.snd===1?ICON.musicOff:ICON.mute;b.classList.toggle('off',save.snd===0);document.body.classList.toggle('sndoff',save.snd===0);b.title=['שֶׁקֶט','רַק צְלִילִים','מוּזִיקָה וּצְלִילִים'][save.snd];b.setAttribute('aria-label',b.title);};syncMusic();
 $('#btnMusic').onclick=()=>{save.snd=((save.snd|0)+2)%3;persist();syncMusic();ambSync();if(save.snd===2)musicStart();else musicStop();sfx.pop(2);};
 $('#btnSay').onclick=()=>VM.say?VM.say():say(sayNow);/* #404 lit: retry the missing line */
 /* #833: the ‹ button and the phone back gesture are "leave" (O.navBack is 1 while the screen's back runs); a path mission's own continue is not */
@@ -4105,6 +4107,8 @@ body.hlocked #ov{position:fixed;z-index:100}
   .hcards{gap:10px}.hcards .dcard{width:calc((100vw - 90px)/2);min-height:128px}}
 @media (prefers-reduced-motion:reduce){.hjump .hav svg,.hstretch .hav svg{animation:none}}
 
+.hppbtn:disabled{opacity:.55;cursor:default}
+
 /* ===== the friend on activity screens + the day's path strip ===== */
 .frc{position:fixed;left:max(10px,env(safe-area-inset-left));bottom:max(10px,env(safe-area-inset-bottom));z-index:6;pointer-events:none;display:flex;flex-direction:column;align-items:flex-start}
 .frc{direction:ltr}.frc[hidden]{display:none}
@@ -5056,8 +5060,9 @@ svg.tl{width:60px;height:60px;display:block}
 /* #6208 help tap 3: the keypad is away while the solved example is open, so every step can be seen */
 #sPlay .play:has(.helpq.sim) .pad{display:none}
 #sPlay .helpbox{scroll-margin:10px}#sPlay .hq-go{margin:8px auto 4px}
+/* #6405 every phone too: help and skip stacked were under the keypad before a scroll */
 /* #6108 a low window or a small phone: lesson, help and skip side by side and a lower keypad, so the keypad covers none of them */
-@media (max-width:440px) and (max-height:700px),(min-width:761px) and (max-height:800px){
+@media (max-width:440px),(min-width:761px) and (max-height:800px){
  #sPlay .left{width:100%;max-width:760px;flex-flow:row wrap;justify-content:center;gap:8px 10px}
  #sPlay .left>*{flex:0 1 100%}
  #sPlay .left>.talk{justify-content:center}
@@ -5066,8 +5071,9 @@ svg.tl{width:60px;height:60px;display:block}
  #sPlay .left>.helpq:has(>.helpbox:not([hidden])){flex:0 1 100%}
  #sPlay .play{gap:8px}
 }
-@media (max-width:440px) and (max-height:700px){
+@media (max-width:440px) and (max-height:760px){
  #sPlay .pad{grid-template-columns:repeat(6,1fr)}
+ #sPlay .key{height:46px}
  #sPlay .left{row-gap:6px}
  #sPlay .wcard{line-height:1.5;padding-block:7px}
  #sPlay .scn.build{padding-top:18px}
@@ -5077,6 +5083,11 @@ svg.tl{width:60px;height:60px;display:block}
 @media (min-width:761px) and (min-height:600px) and (max-height:960px){
  #sPlay .play:has(>.pad:not([hidden])):not(:has(.helpq.sim)){grid-template-columns:minmax(0,1fr) auto}
  #sPlay .pad{grid-template-columns:repeat(3,62px);align-self:start;top:8px;bottom:auto}
+}
+/* #6405 on a phone the corner friend's bubble sat on the number keys: with the keypad up it is at the top, over the scene */
+@media (max-width:520px){
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb{position:fixed;top:calc(env(safe-area-inset-top) + 88px);left:10px;right:10px;width:fit-content;max-width:calc(100vw - 20px);margin:0 auto}
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb::after{display:none}
 }
 /* #6108 the runner's scene: chase.css has its own .run (a 44 px runner, position:absolute, scaled down on a phone), which took the scene out of its place and over the buttons */
 #sPlay .scn.run{position:relative;bottom:auto;transform:none;width:min(640px,100%);height:96px}
@@ -7022,7 +7033,7 @@ function voiceTab(box){const st=SET();const g=(window.__gv||{}).ok;
     box2.appendChild(line);const send=h('button','bigbtn sm','✓ <span>שליחה</span>'),fail=h('div','pnote','לא הצלחנו לשלוח. אפשר לנסות שוב.');fail.hidden=true;/* #6117 the form stays when sending fails */
     /* #1000 the parent's own words are shown here as they are, and become ▫ only in what is sent */
     send.onclick=()=>{const sc=x=>O.ownScrub?O.ownScrub(x):x;const m=[{t:sc(c.t),v:c.v,r:c.r,ok:false,w:[...picked].map(sc)}];send.disabled=true;fail.hidden=true;
-      fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{if(!r.ok)throw r.status;box2.innerHTML='';box2.appendChild(h('div','pnote','נשלח, תודה. הקול יתוקן בבדיקה הבאה, ואת האיות הנכון בוחרים בדף ההאזנה.'));}).catch(e=>{send.disabled=false;fail.textContent=e===401?'כדי לשלוח מהמכשיר הזה, פותחים בו פעם אחת את דף ההאזנה עם מפתח ההורים.':'לא הצלחנו לשלוח. אפשר לנסות שוב.';fail.hidden=false;});};
+      fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{if(!r.ok)throw r.status;box2.innerHTML='';box2.appendChild(h('div','pnote','נשלח, תודה. הקול יתוקן בבדיקה הבאה, ואת האיות הנכון בוחרים בדף ההאזנה.'));}).catch(e=>{send.disabled=false;fail.innerHTML=e===401?'כדי לשלוח מהמכשיר הזה, פותחים בו פעם אחת את <a href="/api/tts/listen" target="_blank" rel="noopener">דף ההאזנה</a> עם מפתח ההורים.':'לא הצלחנו לשלוח. אפשר לנסות שוב.';/* #6419 the link: that page says how to add the key */fail.hidden=false;});};
     box2.append(send,fail);};
   vc.appendChild(h('div','btnrow')).appendChild(bad);}
   /* the explanations wait behind "עזרה" (G8) */
@@ -7093,12 +7104,14 @@ function progTab(box){const sv=O.save,s0=T.S();
   const rs=sec(box,'איפוס מלא','<div class="pnote">מוחק את כל ההתקדמות של נועם. הסיסמה, ההגדרות והכרטיס האישי נשמרים.</div>');
   const rr=h('div','popt');rr.appendChild(armBtn('🗑️ איפוס כל ההתקדמות','bad',()=>{const keep={set:SET(),prof:prof()};O.resetAll(keep);}));rs.appendChild(rr);}
 /* --- #4474 bring back an earlier version of the family save: built only inside the parents' panel (after the parent login); no kid screen links here --- */
-function backTab(box){const two=n=>String(n).padStart(2,'0'),fmt=at=>{const d=new Date(+at);return two(d.getDate())+'.'+two(d.getMonth()+1)+'.'+d.getFullYear()+' '+two(d.getHours())+':'+two(d.getMinutes());};
+function backTab(box){const two=n=>String(n).padStart(2,'0'),fmt=(at,sec)=>{const d=new Date(+at);return two(d.getDate())+'.'+two(d.getMonth()+1)+'.'+d.getFullYear()+' '+two(d.getHours())+':'+two(d.getMinutes())+(sec?':'+two(d.getSeconds()):'');};
+  /* #6419 no two versions share a label: versions of one minute also show the seconds, of one second also a number */
+  const names=l=>{const n={},seen={},out=l.map(x=>fmt(x.at));out.forEach(t=>{n[t]=(n[t]||0)+1;});return out.map((t,i)=>{if(n[t]>1)t=fmt(l[i].at,true);seen[t]=(seen[t]||0)+1;return seen[t]>1?t+' ('+seen[t]+')':t;});};
   const s=sec(box,'שמירות קודמות','<div class="pnote">אפשר להחזיר את השמירה המשפחתית של נועם למצב שהיה בתאריך קודם. לפני כל שחזור השמירה של עכשיו נשמרת, ואפשר לחזור אליה מאותה רשימה.</div>');
   const msg=h('div','pnote pbkmsg'),conf=h('div','pbkconf'),list=h('div','popt');s.append(msg,conf,list);msg.setAttribute('role','status');
   const fill=()=>{list.textContent='';O.famHist().then(l=>{list.textContent='';if(!l.length){list.textContent='אין עדיין שמירות קודמות.';return;}
-    l.forEach(x=>{const b=h('button','pchip pbk',fmt(x.at));b.dataset.h=x.h;b.onclick=()=>ask(x);list.appendChild(b);});}).catch(()=>{list.textContent='לא הצלחנו לקרוא את הרשימה. נסו שוב בעוד רגע.';});};
-  const ask=x=>{conf.textContent='';const q=h('div','pnote',`לשחזר את השמירה מ־${fmt(x.at)}? השמירה של עכשיו תישמר, ואפשר יהיה לחזור אליה מהרשימה הזאת. השחזור מחזיר גם את ההגדרות וזמן המשחק של היום לפי אותה שמירה.`),yes=h('button','pchip bad pbkyes','כן, לשחזר'),no=h('button','pchip pbkno','ביטול');
+    const name=names(l);l.forEach((x,i)=>{const b=h('button','pchip pbk',name[i]);b.dataset.h=x.h;b.onclick=()=>ask(x,name[i]);list.appendChild(b);});}).catch(()=>{list.textContent='לא הצלחנו לקרוא את הרשימה. נסו שוב בעוד רגע.';});};
+  const ask=(x,name)=>{conf.textContent='';const q=h('div','pnote',`לשחזר את השמירה מ־${name}? השמירה של עכשיו תישמר, ואפשר יהיה לחזור אליה מהרשימה הזאת. השחזור מחזיר גם את ההגדרות וזמן המשחק של היום לפי אותה שמירה.`),yes=h('button','pchip bad pbkyes','כן, לשחזר'),no=h('button','pchip pbkno','ביטול');
     no.onclick=()=>{conf.textContent='';};
     yes.onclick=()=>{yes.disabled=no.disabled=true;msg.textContent='משחזרים...';O.famRestore(x.h).then(()=>{sfx.ok(1);conf.textContent='';msg.textContent='השמירה שוחזרה. המכשיר של נועם יתעדכן בסנכרון הבא.';fill();}).catch(()=>{yes.disabled=no.disabled=false;msg.textContent='לא הצלחנו לשחזר, כלום לא השתנה. אפשר לנסות שוב.';});};
     const r=h('div','btnrow');r.append(yes,no);conf.append(q,r);};
@@ -8672,7 +8685,7 @@ T.addSay&&T.addSay([NUDGE]);T.addChoices&&T.addChoices(['לְהַמְשִׁיך�
 const PPK='oren4-pp';
 const ppOn=()=>{try{return localStorage.getItem(PPK)==='1';}catch(e){return false;}};
 const ppCan=()=>!!(O.family&&navigator.serviceWorker&&window.PushManager&&window.Notification);
-const ppPost=(fam,p,b)=>fetch('/api/pp/'+fam+'/'+p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b)});
+const ppPost=(fam,p,b,signal)=>fetch('/api/pp/'+fam+'/'+p,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b),signal});
 const ppClear=()=>{try{localStorage.removeItem(PPK);}catch(e){}};
 let ppBusy=false,ppFail='',ppPanelOpen=false,ppVersion=0;
 async function ppCheck(fam,current){
@@ -8699,26 +8712,85 @@ O.on('screen',id=>{
     window.PDAY?.refresh();
   });
 });
-H.pushSub=async on=>{if(!ppCan()||(on&&Notification.permission==='denied'))return false;const fam=O.family;
-  const reg=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;
-  if(on){const k=(await(await fetch('/api/pp/key')).json()).key;if(!k)return false;if(await Notification.requestPermission()!=='granted')return false;
-    const b=atob(k.replace(/-/g,'+').replace(/_/g,'/')),a=new Uint8Array(b.length);for(let n=0;n<b.length;n++)a[n]=b.charCodeAt(n);
-    const sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:a});if(!(await ppPost(fam,'sub',{endpoint:sub.endpoint})).ok)return false;try{localStorage.setItem(PPK,'1');}catch(e){}return true;}
-  const sub=await reg.pushManager.getSubscription();if(sub){await ppPost(fam,'unsub',{endpoint:sub.endpoint});await sub.unsubscribe();}ppClear();return true;};
+H.pushSub=async on=>{
+  if(!ppCan()||(on&&Notification.permission==='denied'))return false;
+  const fam=O.family,controller=new AbortController(),{signal}=controller;
+  let remaining=15000,started,timer;
+  const timeout=new Promise(resolve=>{
+    signal.addEventListener('abort',()=>resolve(false),{once:true});
+  });
+  const startTimer=()=>{
+    started=performance.now();
+    timer=setTimeout(()=>controller.abort(),remaining);
+  };
+  // A browser operation may finish after the timeout even if fetch was aborted.
+  const wait=async promise=>{
+    const value=await promise;
+    signal.throwIfAborted();
+    return value;
+  };
+  const change=async()=>{
+    const reg=await wait(navigator.serviceWorker.register('/sw.js'));
+    await wait(navigator.serviceWorker.ready);
+    if(on){
+      const reply=await wait(fetch('/api/pp/key',{signal}));
+      const {key}=await wait(reply.json());
+      if(!key)return false;
+      clearTimeout(timer);
+      remaining-=performance.now()-started;
+      if(remaining<=0)return false;
+      const permission=await Notification.requestPermission();
+      if(permission!=='granted')return false;
+      startTimer();
+      const b=atob(key.replace(/-/g,'+').replace(/_/g,'/')),a=new Uint8Array(b.length);
+      for(let n=0;n<b.length;n++)a[n]=b.charCodeAt(n);
+      const sub=await wait(reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:a}));
+      if(!(await wait(ppPost(fam,'sub',{endpoint:sub.endpoint},signal))).ok)return false;
+      try{localStorage.setItem(PPK,'1');}catch(e){}
+    }else{
+      const sub=await wait(reg.pushManager.getSubscription());
+      if(sub){
+        await wait(ppPost(fam,'unsub',{endpoint:sub.endpoint},signal));
+        await wait(sub.unsubscribe());
+      }
+      ppClear();
+    }
+    return true;
+  };
+  startTimer();
+  try{return await Promise.race([change(),timeout]);}
+  finally{clearTimeout(timer);}
+};
+const ppLabel=on=>ppBusy
+  ?(on?'⏳ מבטלים…':'⏳ מפעילים…')
+  :(on?'🔔 התראות פועלות · לבטל':'🔔 לקבל התראות');
 H.lqView=(box,d,sec,re)=>{const L=H.lq().filter(x=>x.d===d).sort((a,b)=>b.t-a.t),can=ppCan();if(!L.length&&!can)return;
   const s=sec(box,'🔔 בקשות נעילה','<div class="pnote">המשחק אף פעם לא נועל לבד: הוא שואל אתכם. בלי תשובה — לא ננעל.</div>');
-  if(can&&d===O.today()){const b=h('button','pchip hppbtn'+(ppOn()?' on':''),ppOn()?'🔔 התראות פועלות · לבטל':'🔔 לקבל התראות');
+  if(can&&d===O.today()){
+    const on=ppOn(),b=h('button','pchip hppbtn'+(on?' on':''),ppLabel(on));
+    const error=ppFail?h('div','pnote hpperr',ppFail):null;
     b.disabled=ppBusy;
-    b.onclick=()=>{if(ppBusy)return;const on=!ppOn();ppBusy=b.disabled=true;++ppVersion;
-      H.pushSub(on).catch(()=>false).then(done=>{
-        ppBusy=false;ppFail='';
-        if(ppPanelOpen&&on&&!done)ppFail=window.Notification?.permission==='denied'
-          ?'ההתראות חסומות בדפדפן. צריך לאשר אותן בהגדרות הדפדפן לאתר הזה, ואז לנסות שוב.'
-          :'ההתראות לא הופעלו. אפשר לנסות שוב.';
+    b.onclick=()=>{
+      if(ppBusy)return;
+      const wasOn=ppOn();
+      ppBusy=b.disabled=true;
+      ++ppVersion;
+      ppFail='';
+      error?.remove();
+      b.textContent=ppLabel(wasOn);
+      H.pushSub(!wasOn).catch(()=>false).then(done=>{
+        ppBusy=false;
+        if(ppPanelOpen&&!done)ppFail=wasOn
+          ?'ההתראות לא בוטלו. אפשר לנסות שוב.'
+          :window.Notification?.permission==='denied'
+            ?'ההתראות חסומות בדפדפן. צריך לאשר אותן בהגדרות הדפדפן לאתר הזה, ואז לנסות שוב.'
+            :'ההתראות לא הופעלו. אפשר לנסות שוב.';
         re&&re();
-      });};
+      });
+    };
     s.appendChild(b);
-    if(ppFail)s.appendChild(h('div','pnote hpperr',ppFail));}
+    if(error)s.appendChild(error);
+  }
   L.forEach(x=>{const r=h('div','hlqrow'),hh=new Date(x.t),tm=String(hh.getHours()).padStart(2,'0')+':'+String(hh.getMinutes()).padStart(2,'0');
     r.appendChild(h('div','hlqx',tm+' · '+x.x));
     if(lqOpen(x)&&d===O.today()){const g=h('div','popt');Object.entries(LQ_WHAT).forEach(([a,n])=>{const b=h('button','pchip big hlq-'+a,n);b.onclick=()=>{H.lqAnswer(x.i,a);sfx.yes&&sfx.yes(1);re&&re();};g.appendChild(b);});r.appendChild(g);}
@@ -9338,8 +9410,10 @@ function helpVoiceList(){
   ];
 }
 FR.voiceList=()=>{
+  const chess=window.CHESS;
   return [...new Set([...Object.values(EVENTS).map(e=>e.line),...KINDS.flatMap(k=>[k.intro,k.ok]),...Object.values(POSL),START,HARD,...Object.values(SUDHINT),OOPS,RXL.hint,RXL.yday,LISTEN,...HINTS,
     EZ.q,HERO.ask,...games().map(BRK.ask),TCH.claim,TCH.ask,TCH.thanks,TCH.gentle,...helpVoiceList(),
+    ...(chess?.COACH?[...Object.values(chess.COACH),chess.NOW]:[]),
     ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([,b])=>[b,b+' '+ALL])):[]),...chaseSays(),...(SM()?SM().SCRIPT.flatMap((ch,c)=>ch.sc.map((_,i)=>chaseSay({c:c+1,s:i+1}))):[])])];};
 FR.speakList=()=>[...new Set([...FR.voiceList(),...(window.SHIP&&SHIP.carrySay?SHIP.PIECES.map((_,i)=>SHIP.carrySay(i)):[]),...(window.GOALS?window.GOALS.speakList():[]),RXL.back,READFIRST,FIRST,LAST,ALL,
   ...(SM()?SM().SCRIPT.flatMap(ch=>ch.sc.flatMap(([a])=>[a,FIRST+' '+a,LAST+' '+a])):[]),...(SM()?SM().speakList():[]),...chaseSays(),
@@ -9500,7 +9574,18 @@ const said=[];TR.said=said;
 function say(c,t){if(blocked())return;said.push({c,t});if(said.length>60)said.shift();const v=c==='f'?FV:CH[c].voice;O.say(T.spk(t),'he',0,v);
   if(ov){const b=ov.querySelector('.tbub');if(b){b.innerHTML='';b.appendChild(h('span','ttx',t));const rp=h('button','trep',O.ICON.say);rp.type='button';rp.setAttribute('aria-label','שְׁמִיעָה');   /* #2707 replay, like the other bubbles */
     rp.onclick=()=>{if(blocked())return;try{O.hush&&O.hush();}catch(e){}O.say(T.spk(t),'he',0,v);};b.appendChild(rp);b.className='tbub pop '+c;b.hidden=false;
-    const e=ov.querySelector('.tch.'+c);if(e){const w=b.offsetWidth,x=e.parentNode.offsetLeft+e.offsetLeft+e.offsetWidth/2-b.offsetLeft-b.clientLeft;/* --tx counts from inside the border (#5583) */b.style.setProperty('--tx',Math.max(18,Math.min(w-18,x))+'px');}}}}   /* the tail points at who speaks; offset sizes ignore the pop animation's scale (#5512) */
+    const e=ov.querySelector('.tch.'+c);
+    if(e){
+      // Layout offsets ignore the pop animation's scale. The tail starts inside the border.
+      b.style.left='';
+      const x=e.parentNode.offsetLeft+e.offsetLeft+e.offsetWidth/2-b.offsetLeft-b.clientLeft;
+      const tail=Math.max(18,Math.min(b.offsetWidth-18,x));
+      // A short bubble may end before the speaker. Move it just far enough to keep the tail attached.
+      b.style.left=(x-tail)+'px';
+      b.style.setProperty('--tx',tail+'px');
+    }
+  }}
+}
 /* ---------- the overlay ---------- */
 function build(cast){close(true);if(T.uncoach)T.uncoach(true);/* #6047 no hint bubble over the visit */O.musicLow(true);ov=h('div','trio');ov.setAttribute('role','dialog');ov.setAttribute('aria-label','חֲבֵרִים בָּאִים לְבַקֵּר');
   ov.innerHTML=`<button class="tskip" aria-label="דִּלּוּג">✕</button><button class="tsnd" aria-label="צְלִילִים"></button><div class="tsky"></div><div class="tprop"></div><div class="tbub" hidden></div><div class="trow">${cast.map(c=>`<div class="tch ${c}" data-c="${c}">${sprite(c,1)}</div>`).join('')}<div class="tch f" data-c="f">${T.friend?T.friend():O.PET().s()}</div></div><div class="ttaps"></div>`;
@@ -16859,7 +16944,8 @@ const cfg={idle:25000,teachP:.5,keep:40};/* #347: teach-back only after a helped
 
 /* ---------- speech: numbers and signs as words with nikud (voice only, #6107) ---------- */
 function speech(html){let t=strip(html).replace(EMO,' ');
-  t=t.replace(/\s*\+\s*/g,' וְעוֹד ').replace(/\s*−\s*/g,' פָּחוֹת ').replace(/\s*×\s*/g,' כָּפוּל ').replace(/(\d)\s+:\s+(\d)/g,'$1 חֶלְקֵי $2')
+  t=t.replace(/\?\s+:\s+(?=\d)/g,'כַּמָּה חֶלְקֵי ').replace(/\?(?=\s*[+−×=<>])/g,'כַּמָּה')
+     .replace(/\s*\+\s*/g,' וְעוֹד ').replace(/\s*−\s*/g,' פָּחוֹת ').replace(/\s*×\s*/g,' כָּפוּל ').replace(/(\d)\s+:\s+(\d)/g,'$1 חֶלְקֵי $2')
      .replace(/\s*=\s*\?/g,' שָׁוֶה כַּמָּה?').replace(/\s*=\s*/g,' שָׁוֶה ').replace(/\s*<\s*/g,' קָטָן מִ-').replace(/\s*>\s*/g,' גָּדוֹל מִ-').replace(/←/g,',').replace(/·/g,',');
   return window.__num.text(t,true,window.__fullSpell).replace(/-/g,' ').replace(/\s+/g,' ').replace(/\s*:\s*$/,'').trim();}
 const say=t=>{try{const o=O();o.sayNow=speech(t);if(o.say)o.say(speech(t));}catch(e){}};

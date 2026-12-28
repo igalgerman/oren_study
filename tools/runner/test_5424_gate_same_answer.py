@@ -11,7 +11,7 @@ APPROVED = [True]
 R.APPROVER_OK = lambda *a, **k: APPROVED[0]
 R.APPROVER_ASK = R.AUTO_OK = lambda *a, **k: False
 R.approver_head_rejected_why = lambda *a, **k: ""
-R.merge_rules_where_pc = lambda: False
+R.REVIEW_OK = lambda *a, **k: True          # the model gate is not under test here
 R.stack_refusal = lambda issues, **k: ""
 R.ISSUE_LABELS = lambda n, log=None: []
 M.auto_carry_live = lambda *a, **k: False

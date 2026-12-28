@@ -135,7 +135,6 @@ REMOVED_RULES = {
     "CONTEXT-OVER": "the handoff / restart (#1087, #3350) acts on its own; the line goes to the handoff log",
     "lane-cap-old": "the lane cap is read in the panel and the lane-count line; no one acted on the alarm",
     "PANEL-VIEW-OLD": "the watchdog copies a changed panel view into the mod folder itself and logs one line (#3398)",
-    "MERGE-ACTIONS": "merge-in-Actions problems show in the merge checks; the alarm had no owner step",
     "LIVE-BUILD": "the deploy status already carries the build id; the alarm had no owner step (#3513: a mismatch keeps one journal event, live_build_mismatch)",
     "REPORT-UNREAD": "the report is on the reports page; an unread mark is not an incident",
     "REPORT-MISSING": "a missing report is caught by the next scheduled run; the alarm had no owner step",
@@ -168,7 +167,7 @@ def own_usage(rule, subject):
     """The orchestrator's own usage alarm is dropped (#1334): the handoff/restart of #1087 does the work, the message only woke it."""
     return rule == "USAGE-ENTITY" and str(subject or "").startswith("orchestrator")
 
-INSPECTOR_ONLY = ("STUCK-ITEM", "BOARD-MISMATCH", "BLOCKED-SHARE", "USAGE-OVERUSE", "owner-q-state-unreadable", "CREATOR-SCORE", "HYGIENE", "GROOM-FAILED")    # #4343: a world map older than 26 h (world_map.stale_alarm), inspector only. #4315: the daily creator score alarm (never the orchestrator, never an owner push). #3278: an unreadable owner_q state goes to the inspector. #1587: the orchestrator cannot act on it (lanes already at the floor): digest / inspector only
+INSPECTOR_ONLY = ("STUCK-ITEM", "BOARD-MISMATCH", "USAGE-OVERUSE", "owner-q-state-unreadable", "CREATOR-SCORE", "HYGIENE", "GROOM-FAILED")    # #4343: a world map older than 26 h (world_map.stale_alarm), inspector only. #4315: the daily creator score alarm (never the orchestrator, never an owner push). #3278: an unreadable owner_q state goes to the inspector. #1587: the orchestrator cannot act on it (lanes already at the floor): digest / inspector only
 
 def _queue(st, key, text, count, since, now):
     """#5232: one held alarm in the digest queue, with its key and time, so the send can merge repeats and age them."""
@@ -394,6 +393,14 @@ def _raise_alarm(rule, subject, text, info=False, now=None, path=None, orch_stat
     return out
 
 NOTICE_RULES = ("USAGE-IDLE", "PASS-LOCK", "HEALTH", "MERGE-GAP", "D1-ROWS-READ", "D1-ROWS-WRITTEN", "D1-SIZE", "D1-MOVE", "CF-DAILY-USAGE")   # #1067; #1223: a health red is ONE console notice
+
+def send_inspector_alarm(text):
+    """Send a one-shot script alarm. The caller persists successful delivery."""
+    try:
+        rc, out = R.hc("send", "inspector", stamped(text), timeout=30)
+        return rc == 0 and not out.startswith("dropped by the spam gate")
+    except Exception:
+        return False
 
 def _console_notice(text):
     """POST one notice to the console (owner_push.py); False when the console is not set up or refuses."""

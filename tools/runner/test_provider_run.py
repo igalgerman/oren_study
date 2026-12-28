@@ -327,7 +327,7 @@ f = jfake(row6("codex"), text="ok\nVERDICT: PASS\n"); check(X.review(f, 9, 77, H
 X.codex_judge, X.HN.unsafe = real_judge, real_unsafe
 # the runner really asks: both places where a review PASS goes to a tester, and the review round
 src = (HERE / "runner.py").read_text(encoding="utf-8")
-check(src.count('__import__("provider_run").test(sys.modules[__name__], n, pr, lv) or remote_tester(') == 2 and src.count('elif tk[0] == "go" and (cx := __import__("provider_run").review(sys.modules[__name__], n, pr, reviewed["sha"]') == 1, "runner.py calls them; a review only while this run holds the claim of the diff")
+check(src.count('lambda lv: claimed_tester(') == 2 and src.count('elif tk[0] == "go" and (cx := __import__("provider_run").review(sys.modules[__name__], n, pr, reviewed["sha"]') == 1, "runner.py calls them; a review only while this run holds the claim of the diff")
 P.usage_now = real_usage; X.RUN.update(real_run)
 
 # #5113: a pick that run_pass refuses holds no extra slot (the real run_pass; GitHub, the governor and the start are fakes)

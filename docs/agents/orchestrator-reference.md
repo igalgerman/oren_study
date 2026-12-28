@@ -16,7 +16,7 @@
 - Repo slash commands: /idea /bug /task /go /status /undo (`.claude/commands`).
 
 ## Testing details (#618)
-- A tester run by hand: start a cloud session with `python -c "import sys;sys.path.insert(0,'tools/runner');import tester;print(tester.prompt(<n>,<pr>,'T2',tester.preview_url(<pr>)))"` as its task.
+- To start a tester by hand, use only `python3 tools/runner/runner.py <n> --cloud-test`. It takes the same local PR claim as the runner and says why it refuses, including a running tester or an existing result.
 - PR preview (where the Tester runs, #6163): local, `node oren2/ci/local_preview.js --pr <pr>` in a cloud session (`http://localhost:8788`), never on the owner's PC or the factory server; nothing on Cloudflare.
 - The dashboard line `Bugs found by the tester · reported by the owner` shows if it works: report it when the owner asks about quality.
 

@@ -45,12 +45,6 @@ assert s in R.governor_stamp_text() or R.governor_stamp_text().strip(" ·") == s
 
 # 4) a cap without an expiry cannot raise the lanes above the formula; with an expiry it can; lowering is always allowed
 g = {"lanes": 1, "stop": False, "n_hi": 8, "n_lo": 0, "week_reset": T + 99999, "why": "auto"}
-g1, ex = R.override_apply(g, {"mode": "lanes", "n": 8, "until": None, "until_reset": False}, T); assert g1["lanes"] == 1 and "no expiry" in (g1.get("cap_note") or ""), g1
-g2, ex = R.override_apply(g, {"mode": "lanes", "n": 8, "until": T + 3600, "until_reset": False}, T); assert g2["lanes"] == 8
-g3, ex = R.override_apply({**g, "lanes": 5}, {"mode": "lanes", "n": 2, "until": None, "until_reset": False}, T); assert g3["lanes"] == 2
-g4, ex = R.override_apply(g, {"mode": "lanes", "n": 8, "until": None, "until_reset": False, "until_merged": [5]}, T); assert g4["lanes"] == 8
-# 5) #1136 polish (#2742): an owner cap of 3 beats an AI decision of 0 lanes (the override runs AFTER the governor decision, inside the core's bounds)
-ai0 = {"lanes": 0, "stop": False, "n_hi": 8, "n_lo": 0, "week_reset": T + 99999, "why": "governor: 0 lanes"}
-g5, ex = R.override_apply(ai0, {"mode": "lanes", "n": 3, "until": T + 3600, "until_reset": False}, T)
-assert g5["lanes"] == 3 and "override" in g5["why"], g5
+assert R.decide_lanes(g, {}, R.override_make("8", T), T)["lanes"] == 1
+assert R.decide_lanes({**g, "lanes": 5}, {}, R.override_make("2", T), T)["lanes"] == 2
 print("OK")

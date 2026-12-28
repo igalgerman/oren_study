@@ -28,7 +28,7 @@ R.stat = lambda n, lane, ev, **k: stats.append((ev, k.get("why")))
 R.log_to = R.log_line = lambda *a, **k: None
 def gh(*a, **k):
     if a[:2] == ("pr", "comment"): posts.append((a[2], a[a.index("--body") + 1])); return gh_rc[0], ""
-    if a[:2] == ("pr", "view"): return 0, json.dumps({"files": [{"path": "oren2/talents.js"}]})
+    if a[:2] == ("pr", "view"): return 0, json.dumps({"files": [{"path": "oren2/talents.js"}], "state": "OPEN", "headRefOid": H1, "comments": []})
     return 0, ""
 R.gh = gh
 def start(n, text, cwd, **k): started.append((n, text)); return {"ok": True, "url": "u"}
@@ -77,7 +77,8 @@ posts.clear(); gh_rc[0] = 1
 R._resume_file(7, "tester_told").unlink(); R.tester_wait(7, "pack", held(), None)
 gh_rc[0] = 0; R.pr_waits(7, lookup=look); R.pr_waits(7, lookup=look); assert len(posts) == 2, posts
 
-# 8. a Codex PR starts its tester on another path: the same hold and line, no 'tested' mark, and a start once the hold ended
+# 8. a Codex PR starts its tester on another path: the same hold and line, and a shared claim once the hold ended
+claims = Path(R.RUNS) / "tester_claims"
 env = CT.Env(); env.runs = Path(tempfile.mkdtemp(prefix="codex-hold-")); said = []; env.say = said.append
 CT.Env = lambda: env
 CT.record_approval(env, 8, "words", "m1", "high")
@@ -85,8 +86,10 @@ R.resume_lookup = lambda n: {**INFO, "review": "VERDICT: PASS\nTEST: T2"}
 R.remote.start = start
 posts.clear(); started.clear()
 A.one_pass(); A.one_pass()
-assert started == [] and len(posts) == 1 and not list(env.runs.glob("tested-*")), (started, posts)
+assert started == [] and len(posts) == 1 and not list(claims.rglob("*.json")), (started, posts)
 assert said and all("waits" in s and "failed" not in s for s in said), said
 site[0] = LOCAL; A.one_pass()
-assert len(started) == 1 and LOCAL in started[0][1] and list(env.runs.glob("tested-*")), started
+assert len(started) == 1 and LOCAL in started[0][1] and list(claims.rglob("*.json")), started
+A.one_pass()
+assert len(started) == 1, started
 print("ok test_6245_tester_hold")

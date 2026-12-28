@@ -40,7 +40,7 @@ def _limited():
     G = m("ghcache")
     assert G.is_limited("app", NOW) in (True, False) and G.is_limited("app", NOW, res="core") in (True, False)
     G.mark_limited("app", "secondary rate limit", now=NOW, res="core", caller="test")      # the writer reads the marker too
-def _override(): m("runner").override_step({"lanes": 3, "rule": "x"}, NOW)
+def _override(): m("runner").lane_order(NOW, None)
 def _pace(): m("pace").load(RUNS)
 def _pc(): m("pcload").busy(RUNS, NOW); m("pcload").load(RUNS)
 def _lanes():
@@ -181,6 +181,15 @@ def _placement():
     try: assert "torn" in P.why_not("control", RUNS, {}, alarm=lambda g, t: sent.append(g)) and not sent
     finally: P.local_error = old
 
+def _main_red_hold():
+    """#6273: an old main-red hold is still read: the PR keeps waiting while it cannot be read live."""
+    _sub("main_red_hold.json", "7"); R = m("runner")
+    old, R.cur_repo = R.cur_repo, lambda: "o/r"      # the fixture names no real repo (test_repos.py)
+    try: R.main_red_gate(7, 5, data={})
+    except R.MainRedWaiting: return
+    finally: R.cur_repo = old
+    raise AssertionError("the old hold was not read")
+
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
 def _temp_overrides():
     L = m("localcfg"); assert L.temp_tick(NOW, RUNS / "no-config", RUNS, lambda t: None) == ["budget_zero"]      # #5858: a record before its end: read, nothing done
@@ -200,12 +209,10 @@ STATE_FILES = {
     "approved.json": _approved,
     "ask_ledger.json": call("ask_ledger", "tick", lambda *a: None, RUNS, NOW),
     "asks.json": call("ask_registry", "load", RUNS),
-    "automerge_check.json": lambda: m("automerge_check")._load(RUNS / "automerge_check.json"),
     "away.json": lambda: m("away").active(1.0e9, RUNS),
     "away_care.json": lambda: m("away_care").load_state(RUNS / "away_care.json"),
     "backoff.json": call("backoff", "load", RUNS / "backoff.json"),
     "beatcheck.json": lambda: m("beatcheck").load_state(RUNS / "beatcheck.json"),
-    "behind_fix.json": _read_json("behind_fix.json"),
     "canary.json": call("canary", "_load"),
     "changed.json": _changed,
     "ci_gate.json": _read_json("ci_gate.json"),
@@ -251,7 +258,7 @@ STATE_FILES = {
     "freeze_spans.json": lambda: m("freeze").frozen_seconds(RUNS, 0, NOW),
     "game_health_weekly.json": _wd("game_health_weekly.json"),
     "game_retro.json": _wd("game_retro.json"),
-    "gap_check.json": lambda: (m("gap_check").governor_cap(RUNS, NOW), m("gap_check").apply_cap({"lanes": 3}, RUNS, NOW), m("gap_check").status(RUNS, NOW)),     # #3731
+    "gap_check.json": lambda: m("gap_check").status(RUNS, NOW),     # #3731
     "gh_app_token.json": call("ghauth", "_read"),
     "gh_budget.json": call("budget", "_load"),
     "gh_budget_watch.json": lambda: m("budget_watch")._load(RUNS),
@@ -264,7 +271,7 @@ STATE_FILES = {
     "gov_agent.json": lambda: m("gov_agent").may_run(m("gov_agent")._json(RUNS / "gov_agent.json"), NOW, m("gov_agent").settings({})),
     "gov_decisions.jsonl": lambda: m("gov_agent").check(m("gov_agent").load_decisions(RUNS), {"hist": [], "reset": None, "gv": {"lanes": 2}}, NOW),
     "gov_rates.json": lambda: m("forecast").rates([], NOW, RUNS),          # #2875
-    "gov_rules.json": lambda: m("gov_rules").apply({"lanes": 3}, m("gov_rules").load(RUNS), NOW),
+    "gov_rules.json": lambda: m("gov_rules").owner_orders(m("gov_rules").load(RUNS), NOW),
     "governor.json": _gov_hold,
     "grades.json": _grades,
     "grades_proposal.json": _grades_proposal,
@@ -290,6 +297,7 @@ STATE_FILES = {
     "main_idle.json": _main_idle,
     "main_only_carry.json": _wd("main_only_carry.json"),
     "main_red.json": lambda: m("main_red")._load(RUNS / "main_red.json"),
+    "main_red_hold.json": _main_red_hold,
     "mainsync.json": call("mainsync", "load"),
     "mem_restarts.json": lambda: m("watchdog").restarts_today(NOW),      # #5847
     "mergegap.json": lambda: m("mergegap")._load(RUNS / "mergegap.json"),
@@ -401,7 +409,7 @@ STATE_FILES = {
 }
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
-OTHER = {}
+OTHER = {"free_lane_alarm.json": "New in #5714, with no older format to migrate."}
 APPEND_LOG = "append-only log (a line per event; readers skip a bad line)"
 GOV_ROUTE = "rebuilt each pass from the live warnings; an unreadable file means a warning is routed to the governor once more (#3311)"
 CANARY_DAY = "one date a day; an unreadable file means the canary is sent once more (#3151)"
@@ -444,6 +452,7 @@ OTHER["cap_skip.json"] = "#4786: {issue: run-cap reason} already logged as skipp
 OTHER["card.json"] = DISPLAY_ONLY
 OTHER["cases.json"] = OTHER_TOOL
 OTHER["churn.jsonl"] = APPEND_LOG
+OTHER["ci_queue.json"] = "#5915: {at, count, count_at, paused, told_at} of the CI queue read, read with .get defaults; a missing or bad file means one new read and at worst one repeated note"
 OTHER["close_by_symptom.json"] = "#3338: {reopened: {ticket: epoch}}, read with a {} default; a missing or bad file means the count shows 0 and a still-there fix may be reopened once more"
 OTHER["cloud.json"] = "#5327: what the other machine's commands said, sent to the PC's lanes pane (switch.op_view, away_view.py) and rewritten every minute; the pane reads each in a try, a missing or bad file shows 'unavailable' until the next round"
 OTHER["codex.json"] = "#4087: the Codex user's settings, written by the owner's setup command and read with .get; missing or incomplete = refused, nothing starts"
@@ -476,6 +485,7 @@ OTHER["ev_cache.json"] = PRIVATE_FOLDER   # #4886 ev_cache.json: game_health_tic
 OTHER["events.jsonl"] = APPEND_LOG
 OTHER["events.lock"] = LOCK_BEAT
 OTHER["fable_guard_cache.json"] = "#4803: {issue: {at, issue}} gh reads of the Fable guard, read with a {} default and dropped after 10 min; a missing or bad file means one more gh read"
+OTHER["file-timing.jsonl"] = APPEND_LOG
 OTHER["filed.json"] = "#5283: [{repo, number, title, body, at}] filed in the last hour, read with a [] default; a missing or bad file means a duplicate is judged by the gh cache alone"
 OTHER["filler_facts.json"] = "#5527: {due: [issue numbers], ready, at} written by housekeeping each pass, read with defaults; a missing, old or bad file means blocked red PRs wait one more pass and the ready labels are counted"
 OTHER["fix_narrow_guard.json"] = "#4338: {off, why, ts, since}, read with a {} default and .get per key; a missing or bad file means narrow fix rounds on (config fix_narrow decides) and the switch time is written again at the next round"

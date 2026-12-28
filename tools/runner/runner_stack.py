@@ -24,6 +24,10 @@ def stacked_on(n):
 
 PR_NAMES = re.compile(r"(?i)\b(?:fix(?:e[sd])?|close[sd]?|resolve[sd]?|refs?|part\s+of)\s*:?\s+(?:[\w.-]+/[\w.-]+)?#(\d+)")
 
+def _own_pr(v, pr):
+    """Pure (#6379): is `pr` the parent PR of the record `v`? It never holds itself. The hand merge command gives the number as text, the record holds a number."""
+    return bool(pr and isinstance(v, dict) and str(v.get("pr")) == str(pr))
+
 def _released(v, pr, sha):
     """Pure (#5425): the merge guard stored in the record `v` that child PR `pr` at head `sha` is not built on this parent (note_release)."""
     free = v.get("free") if isinstance(v, dict) else None
@@ -32,8 +36,8 @@ def _released(v, pr, sha):
 def stack_holders(n, prs, open_, runs, released=True):
     """#5191, pure (health, board): the open issues (`open_`) that hold issue n's PR as a stack: the stacked_on records of n AND of every issue its open PR in `prs`
     names, followed through those issues' open PRs to any depth (a PR two or three steps up has no record of its own). A record whose PR `prs` shows merged holds
-    nothing (#5066: a rolling list's issue stays open). #5425: nor does a record the merge guard released for the head of every PR that leads to it (a PR rebuilt
-    from main). released=False: every record counts (what may start is asked of the record alone, runner's start cover)."""
+    nothing (#5066: a rolling list's issue stays open). A record holds no PR that is itself the recorded parent (#6379). #5425: a release applies to the PR
+    and head the guard checked (a PR rebuilt from main). released=False ignores those releases (runner's start cover)."""
     import conflicts
     names, todo, via, merged = {n}, [n], {}, {p.get("number") for p in prs or [] if p.get("mergedAt") or p.get("state") == "MERGED"}
     while todo:
@@ -50,7 +54,11 @@ def stack_holders(n, prs, open_, runs, released=True):
         if not isinstance(d, dict): continue
         for b, v in d.items():
             if int(b) not in open_ or int(b) == n or (isinstance(v, dict) and v.get("pr") in merged): continue
-            if released and via.get(i) and all(_released(v, p.get("number"), p.get("headRefOid")) for p in via[i]): continue
+            if via.get(i) and all(
+                _own_pr(v, p.get("number"))
+                or (released and _released(v, p.get("number"), p.get("headRefOid")))
+                for p in via[i]
+            ): continue
             out.add(int(b))
     return out
 
@@ -121,6 +129,7 @@ def stack_refusal(issue_nums, state=None, labels=None, merged=None, pr=None, sha
     why = ""
     for n in issue_nums:
         for b, v in stacked_on(n).items():
+            if _own_pr(v, pr): continue
             if state(b) == "OPEN" and "later" not in (labels(b) or []) and not merged(b, v):
                 free = stack_rebuilt(b, v, pr, sha)
                 if free is not None: note_release(n, b, v, pr, sha, free)
@@ -141,9 +150,9 @@ def stack_waits(n, info):
     at = (info["pr"], info.get("sha") or "")
     prs = _R().cached_prs()
     if prs is not None:      # #5857: a status line: the parent is open in the cached list and so is its PR, and the merge guard's stored answer did not release it (#5425); not kept for the pass, which reads live
-        open_prs = {p.get("number") for p in prs}
+        open_prs = {str(p.get("number")) for p in prs}
         return bool(_R().stack_refusal([n], state=lambda b: "OPEN" if _R().blocker_open(b) else "CLOSED", labels=lambda b: [],
-                                       merged=lambda b, v: isinstance(v, dict) and bool(v.get("pr")) and (v["pr"] not in open_prs or _released(v, *at))))
+                                       merged=lambda b, v: isinstance(v, dict) and bool(v.get("pr")) and (str(v["pr"]) not in open_prs or _own_pr(v, at[0]) or _released(v, *at))))
     t = _R().time.time(); hit = _STACK_CACHE.get(n)
     if not hit or t - hit[0] >= STACK_TTL_S or hit[2] != at: hit = _STACK_CACHE[n] = (t, _R().stack_refusal([n], pr=at[0], sha=at[1]), at)
     return bool(hit[1])
@@ -157,5 +166,10 @@ def base_why(info):
 def stack_why(n, lookup):
     """#5222: '' or why the pass refuses issue n as stacked: the SAME two checks as pr_waits (stack_waits, base_why), so the start counters name it."""
     if stacked_on(n) and stack_waits(n, info := lookup(n)):
-        return "stacked on " + ", ".join(f"#{b}" for b, v in sorted(stacked_on(n).items()) if not _released(v, info.get("pr"), info.get("sha"))) + ", its PR is not merged"
+        pr, sha = info.get("pr"), info.get("sha")
+        parents = ", ".join(
+            f"#{b}" for b, v in sorted(stacked_on(n).items())
+            if not _own_pr(v, pr) and not _released(v, pr, sha)
+        )
+        return f"stacked on {parents}, its PR is not merged"
     return base_why(lookup(n))

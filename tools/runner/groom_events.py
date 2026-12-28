@@ -14,7 +14,7 @@ out its cooldown. The ONE free first action left is the creator pause (stop the 
 One switch for all of them: the `groom` flag (off = no trigger fires). Ignored on purpose: a timer repeat with no change of state, anything inside its cooldown, usage and pace alarms, a first red main, a failed deploy, top priority filings,
 "PR is idle" alarms, alarms about the groomer itself, a task at the run cap. At 80 percent of the daily token ceiling only the stuck (blocked, fix2) and spam triggers queue.
 Each tick drops queued numbers that are not open issues (#5228).
-An open task queued over 26 h, and not deferred by the blocked-chain rule, raises ONE alarm. State `.runs/groom_events.json`."""
+An open, judgeable task raises ONE alarm after 26 h from queueing or the last intentional waiting tick, whichever is later. State `.runs/groom_events.json`."""
 import difflib, json, re, sys, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
@@ -167,7 +167,8 @@ def tick(now, runs, cache=None, alarm=None):
         live = {str(i["number"]) for i in c.get("open") or [] if isinstance(i, dict)}
         if live and c.get("open_complete", True):                       # #5228: closed tasks and PR numbers leave the queue; an empty, unreadable or partial list removes nothing
             for k in [k for k in q if k not in live]: del q[k]
-        old = [k for k, v in q.items() if k in live and now - v.get("ts", now) > QUEUE_ALARM_S]
+        waited_at = gst.get("waited_at") or 0
+        old = [k for k, v in q.items() if k in live and now - max(v.get("ts", now), waited_at) > QUEUE_ALARM_S]
         if old:                                                         # only what tonight's run would judge: not the ones the blocked-chain rule defers (rule 36)
             ctx = G.world(now, c); ctx["fp_of"] = lambda n: ""
             judgeable = set(G.scope_for("nightly", ctx, gst)); old = [k for k in old if int(k) in judgeable]

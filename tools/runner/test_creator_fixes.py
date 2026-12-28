@@ -103,7 +103,7 @@ check(any(c[1] == "POST" and c[0].endswith("/issues") for c in g.calls) and any(
 class IOm:
     def __init__(self, rerun=True):
         self.filed, self.reruns, self.logs, self.red = [], [], [], True
-        self.io = MR.IO(read=lambda: {"sha": "abcdef123", "runs": [{"name": "tests", "conclusion": "failure" if self.red else "success", "status": "completed", "html_url": "https://x/actions/runs/5/job/1"}]},
+        self.io = MR.IO(read=lambda: {"sha": "abcdef123", "runs": [{"name": "tests", "workflow": "tests", "conclusion": "failure" if self.red else "success", "status": "completed", "html_url": "https://x/actions/runs/5/job/1"}]},
                         find_open=lambda: [], file=lambda t, b, l: self.filed.append((t, l)) or 321, close=lambda n, t: True, log=self.logs.append,
                         comment=lambda n, t: True, reopen=lambda n: True, rerun=(lambda runs: self.reruns.append(len(runs)) or True) if rerun else None)
 sf = Path(tempfile.mkdtemp()) / "mr.json"; m = IOm()
@@ -328,7 +328,7 @@ class _P:
     returncode, stdout, stderr = 0, json.dumps({"html_url": "u", "number": 5}), ""
 def fake_gh8(args, **kw): calls8.append(list(args)); return _P()
 import io, contextlib
-FILE.gh = fake_gh8; FILE.issue_list = lambda repo, run=None: ([], "live"); FILE.duplicates = lambda repo, title, run=None, items=None: []; FILE.overlap_note = lambda repo, t, b, run=None, items=None: []
+FILE.gh = fake_gh8; FILE.issue_list = lambda repo, run=None, timing=None: ([], "live"); FILE.duplicates = lambda repo, title, run=None, items=None: []; FILE.overlap_note = lambda repo, t, b, run=None, items=None: []
 (R.RUNS / "alerts.json").write_text(json.dumps({"sent": {"WAITS-NO-CARD|x": {"last": time.time()}}}), encoding="utf-8")   # the alarm is raised now: the live fact
 openrows = []; FILE.open_issues = lambda repo, run=None, items=None: openrows
 try:
