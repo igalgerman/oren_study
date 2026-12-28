@@ -18,6 +18,7 @@ class Box:
         self.udp = ["127.0.0.53%lo:53", "0.0.0.0%eth0:68"]
         self.disk, self.mem = 50.0, 50                   # free GB, available memory %
         self.failed, self.user_failed, self.heals = [], [], True
+        self.tailnet = ["100.101.102.103/32", "fd7a:115c:a1e0::1/128"]   # the addresses of tailscale0
         self.pending, self.listen = [], ["0.0.0.0:22", "127.0.0.1:5432", "[::]:22", "127.0.0.53%lo:53", "[::1]:631"]
         self.put("etc/factory-harden/expected_logins", "factory x\n", T0)
         self.put("etc/factory-harden/open_ports", "22\n", T0)
@@ -34,6 +35,10 @@ class Box:
         if line.startswith("systemctl --user"): return 0, "".join(f"{u} loaded failed failed x\n" for u in self.user_failed)
         if line.startswith("systemctl"): return 0, "".join(f"{u} loaded failed failed x\n" for u in self.failed)
         if line.startswith("apt-get -s"): return 0, "".join(f"Inst {p} [1] (2 Debian-Security:13/stable-security [amd64])\n" for p in self.pending) + "Inst vim [1] (2 Debian:13/stable [amd64])\n"
+        if argv[0] == "ip":
+            if not self.tailnet: return 1, ""             # no tailscale0 on this server
+            return 0, "".join(f"3: tailscale0    {'inet6' if ':' in a else 'inet'} {a} scope global tailscale0\\       valid_lft forever\n" for a in self.tailnet)
+        if argv[0] == "ss": assert "--cgroup" in argv, "ss names the owner of a socket only when asked"
         if argv[0] == "ss": return 0, "".join(f"LISTEN 0 128 {a} 0.0.0.0:*\n" for a in (self.listen if argv[-1] == "-ltn" else self.udp))
         if "diskwatch.py" in line: self.calls.append("SWEEP"); return 0, ""
         raise AssertionError(f"unknown command: {line}")
@@ -91,6 +96,16 @@ b = Box(); b.put("etc/factory-harden/open_ports", "22\n6000:6007\n# ufw allow 99
 b.listen += ["0.0.0.0:6003", "0.0.0.0:9999"]; assert b.tick() == ["port-9999"], b.got
 # UDP too, but only a socket that is still there at the next check
 b = Box(); b.udp.append("0.0.0.0:5353"); assert b.tick() == [] and b.tick() == ["port-udp-5353"] and b.tick() == ["port-udp-5353"], b.got
+
+# #6441: a socket bound to the loopback interface, and Tailscale's own socket on the tailnet interface, are not open to the public
+TS = " cgroup:/system.slice/tailscaled.service"
+b = Box(); b.listen += ["0.0.0.0%lo:8053", "[::]%lo:8054", "100.101.102.103:41001" + TS, "[fd7a:115c:a1e0::1]:41002" + TS, "100.101.102.103%tailscale0:41003" + TS]
+b.udp += ["0.0.0.0%lo:8055", "100.101.102.103:41004" + TS]
+assert b.tick() == [] and b.tick() == [], b.got
+# ... a public listener still alarms: another program on the tailnet address, Tailscale's own on a public address, the same without the tailnet interface
+for line in ("100.101.102.103:9001", "100.101.102.103:9001 cgroup:/system.slice/nginx.service", "0.0.0.0:9001" + TS, "0.0.0.0%eth0:9001", "203.0.113.5:9001" + TS):
+    b = Box(); b.listen.append(line); assert b.tick() == ["port-9001"], (line, b.got)
+b = Box(); b.tailnet = []; b.listen.append("100.101.102.103:9001" + TS); assert b.tick() == ["port-9001"], b.got
 
 # backup age: none set up, or old and the backup step has not told it itself
 b = Box(); b.backup = {}; assert b.tick() == ["backup"], b.got

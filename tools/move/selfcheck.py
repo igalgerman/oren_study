@@ -22,6 +22,7 @@ BACKUP_LATE_S = 48 * 3600       # the backup step itself alarms at 26 h; this is
 DRIFT_LATE_S = 8 * 86400        # the re-check is weekly
 MEM_LOW_PCT = 10
 CMD_S = 120
+TAILNET, TAILSCALED = "tailscale0", "tailscaled.service"
 
 def _run(argv):
     """-> (rc, output)."""
@@ -89,14 +90,19 @@ def ports(c, st):
     except OSError: lines = ["22"]
     known = [(int(w.split(":")[0]), int(w.split(":")[-1])) for l in lines if not l.startswith("#") for w in l.split()]
     bad, udp = {}, []
+    rc, out = c["run"](["ip", "-o", "addr", "show", "dev", TAILNET])
+    tailnet = set() if rc else {w[3].split("/")[0] for w in (l.split() for l in out.splitlines()) if len(w) > 3}
     for proto, flag in (("tcp", "-ltn"), ("udp", "-lun")):
-        rc, out = c["run"](["ss", "-H", flag])
+        rc, out = c["run"](["ss", "-H", "--cgroup", flag])
         if rc: return None
         for line in out.splitlines():
             w = line.split()
             if len(w) < 4: continue
             host, port = w[3].rsplit(":", 1)
-            if host.startswith(("127.", "[::1]")) or any(a <= int(port) <= b for a, b in known): continue
+            addr, _, dev = host.replace("[", "").replace("]", "").partition("%")
+            if dev == "lo" or addr.startswith("127.") or addr == "::1" or any(a <= int(port) <= b for a, b in known): continue
+            # #6441: Tailscale's own sockets (its ports change on every restart). Another program there, or it on another address, is still told
+            if addr in tailnet and any(x.startswith("cgroup:") and x.endswith("/" + TAILSCALED) for x in w[4:]): continue
             key = f"port-{port}"
             if proto == "udp":
                 if port in ("68", "546"): continue          # the DHCP client
