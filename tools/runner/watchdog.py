@@ -1069,7 +1069,14 @@ def console_now_tick():
 def console_views_tick():
     """#2803: console_now_tick then journal_view_tick (it reads that tick's saved model), together in ONE background step.
     #4980: first the cards answered on this PC leave the console at once (console_mirror.close_answered: one POST per answered card, no read)."""
-    console_close_tick(); console_now_tick(); journal_view_tick()
+    t0, c0, took = time.monotonic(), time.thread_time(), {}
+    try:
+        for part, fn in (("close", console_close_tick), ("now", console_now_tick), ("journal", journal_view_tick)):
+            t = time.monotonic()
+            try: fn()
+            finally: took[part] = time.monotonic() - t
+    finally:      # #6378: one line per run, fast ones too: the median over ALL runs is read from watchdog.log. cpu far under the run time = it waited (network, or other threads)
+        log(f"console views run {time.monotonic() - t0:.1f} s, cpu {time.thread_time() - c0:.1f} s ({', '.join(f'{k} {v:.1f}' for k, v in took.items())})")
 
 def console_close_tick():
     """#4980: push on answer (see console_mirror.close_answered); a failure is logged there and close_gone closes it on the next mirror pass."""

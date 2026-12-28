@@ -116,11 +116,8 @@ def tick(now, io, state_file, min_s=MIN_S):
     io.log(f"main_red: main red {min_s // 60}+ min -> filed #{n}")
     return "filed"
 
-def default_io(R, log):
-    """The real gh calls (REST only). read/find_open give None when gh fails."""
-    def gh(*a):
-        rc, out = R.run(["gh", *a])
-        return rc, out
+def read_head(gh, repo, branch):
+    """The check runs of the head of `branch`, each with its `workflow` -> the dict classify() takes; None = a read failed. gh(*args) -> (rc, out)."""
     def pages(path, key):
         """Every row of a paged list (a main head collects one skipped check per comment, so one page can miss the tests); None = a read failed."""
         rows = []
@@ -132,14 +129,21 @@ def default_io(R, log):
             rows += got
             if len(got) < 100: break
         return rows
+    runs = pages(f"repos/{repo}/commits/{branch}/check-runs", "check_runs")
+    if not runs: return None if runs is None else {"sha": "", "runs": []}
+    sha = runs[0].get("head_sha") or ""
+    wf = pages(f"repos/{repo}/actions/runs?head_sha={sha}", "workflow_runs")      # #5694: a check run names only its suite; the workflow run of that suite has the workflow name
+    if wf is None: return None
+    names = {w.get("check_suite_id"): w.get("name") or "" for w in wf}
+    return {"sha": sha, "runs": [{**r, "workflow": names.get((r.get("check_suite") or {}).get("id"), "")} for r in runs]}
+
+def default_io(R, log):
+    """The real gh calls (REST only). read/find_open give None when gh fails."""
+    def gh(*a):
+        rc, out = R.run(["gh", *a])
+        return rc, out
     def read():
-        runs = pages(f"repos/{R.REPO}/commits/{R.CFG.get('branch', 'main')}/check-runs", "check_runs")
-        if not runs: return None if runs is None else {"sha": "", "runs": []}
-        sha = runs[0].get("head_sha") or ""
-        wf = pages(f"repos/{R.REPO}/actions/runs?head_sha={sha}", "workflow_runs")      # #5694: a check run names only its suite; the workflow run of that suite has the workflow name
-        if wf is None: return None
-        names = {w.get("check_suite_id"): w.get("name") or "" for w in wf}
-        return {"sha": sha, "runs": [{**r, "workflow": names.get((r.get("check_suite") or {}).get("id"), "")} for r in runs]}
+        return read_head(gh, R.REPO, R.CFG.get('branch', 'main'))
     def find_open():
         rows = []
         for page in range(1, 21):                                            # every page: issues and PRs share it, ~100 open
