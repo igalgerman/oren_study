@@ -987,12 +987,22 @@ def approver_retrying(pr, head, issues):
 
 APPROVER_AGAIN_H = 6      # #5299: no owner card stands in for a missing approver: this long after a refused start or a second silent run it is asked again
 
+def approver_answered(pr, sha, issues):
+    """#5299: True when an approver run of this head left a verdict (also a late one), False when none did, None when the comments could not be read (never 'no verdict')."""
+    import approver
+    codes = _R()._head_codes(pr, sha, issues)
+    if not codes: return False
+    cs = _R()._pr_comments(pr)
+    return None if cs is None else any(approver.approval_state(pr, sha, cs, c, _R()._trusted) != "none" for c in codes)
+
 def approver_again(pr, sha, issues, now=None):
-    """#5299: True when the approver of this head was refused by the run cap, or was silent twice, APPROVER_AGAIN_H hours ago: its markers are cleared, so the caller's next step starts it again. Never raises."""
+    """#5299: True when the approver of this head was refused by the run cap, or was silent twice, APPROVER_AGAIN_H hours ago: its markers are cleared, so the caller's next step starts it again.
+    A verdict that arrived late stands: with one (or with unreadable comments) nothing is cleared. Never raises."""
     try:
         old = (now or _R().time.time()) - APPROVER_AGAIN_H * 3600
         refused, alarmed = _R()._approver_refused(pr, sha, issues), _approver_alarmed_file(pr, sha, issues)
         if not any(f.exists() and f.stat().st_mtime <= old for f in (refused, alarmed)): return False
+        if approver_answered(pr, sha, issues) is not False: return False
         for f in (refused, alarmed, _approver_retry_file(pr, sha, issues), _R()._approver_mark(pr, sha, issues), _approver_lost(pr, sha, issues)): f.unlink(missing_ok=True)
         _R().log_line(f"#5299: PR #{pr} head {sha[:7]}: the approver is asked again ({APPROVER_AGAIN_H} h after a refused or silent run)")
         return True
@@ -1042,6 +1052,14 @@ CARD_STUCK = ("rejected", "no answer", "refused", _MO.AFTER_NO)      # #3615: th
 def _wait_for_approver_cap(pr, sha, issues):
     raise _R().MergeOkWaiting(f"PR #{pr}: {APPROVER_CAP}", pr=pr, sha=sha, issues=issues, model=True, equivalent_wait=True)
 
+def _start_again(pr, sha, issues):
+    """#5299: True when the approver of this head did not start and no owner card may stand in for it (merge_ok.card_allowed): the caller waits for the approver and the next pass
+    tries the start again (the marker that would stop it is removed). False = a card is allowed, or the run did leave a verdict."""
+    allowed, answered = _R()._MO.CARD_ALLOWED(pr, sha, issues), approver_answered(pr, sha, issues)
+    if allowed is True or answered: return False
+    if allowed is False and answered is False: _R()._approver_mark(pr, sha, issues).unlink(missing_ok=True)
+    return True
+
 def model_gate_wait(pr, sha, d, issues, log=None, update=None):
     """#2644: a PR with NO owner label whose review was not an Opus medium+ run on this head (docs-only Sonnet, canary, unlogged, old head): a separate Opus
     approver (#1607, logs model + effort) looks at it first. Cleared -> returns. Else start the approver (once per head); an owner-only reason makes it the owner's card
@@ -1054,12 +1072,15 @@ def model_gate_wait(pr, sha, d, issues, log=None, update=None):
     _R().APPROVER_ASK(pr, sha, issues, d, log)
     stuck = _R().approver_silent_step(pr, sha, issues, _R().APPROVER_STUCK(pr, sha, issues), d, log)     # #4672: one retry of a silent approver, then one alarm
     if stuck == APPROVER_CAP: _wait_for_approver_cap(pr, sha, issues)
+    no_code = not _R()._approver_code(pr, sha, issues)
+    if (stuck == "not started" or not stuck and no_code and not __import__("approver").pending_equivalent(_R(), pr, sha, issues, log)) and _start_again(pr, sha, issues):      # #5299: model + equivalent_wait with no code = held_merge_ok lets the next pass try the start again
+        raise _R().MergeOkWaiting(f"PR #{pr} waits for the Opus merge approver (head {sha[:7]}){_not_started_tail(pr, sha, issues, 'not started')}; tried again next pass", pr=pr, sha=sha, issues=issues, model=True, equivalent_wait=True)
     if stuck:                                                            # the approver rejected / never started / never answered: ONE owner card with that reason, never parked silently
         _R().log_to(log, f"[runner] #2644: PR #{pr} head {sha[:7]}: the Opus approver {stuck}: owner card")
         _R().MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log, why=approver_why(pr, sha, issues, stuck))
         raise _R().MergeOkWaiting(f"PR #{pr}: the Opus approver {stuck} (head {sha[:7]}): owner card", pr=pr, sha=sha, issues=issues, owner=True)
     why = approver_not_started_why(pr, sha, issues)                       # #4349: a start that failed (not the cap) is named, not only in the log
-    if (no_code := not _R()._approver_code(pr, sha, issues)) and not __import__("approver").pending_equivalent(_R(), pr, sha, issues, log):  # the approver may not decide this one: the owner does, with the reason on the card
+    if no_code and not __import__("approver").pending_equivalent(_R(), pr, sha, issues, log):  # the approver may not decide this one: the owner does, with the reason on the card
         _R().MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
         raise _R().MergeOkWaiting(f"PR #{pr}: review was not an Opus medium+ run and an owner-only area is touched: owner card (head {sha[:7]})" + (f"; approver not started: {why[:200]}" if why else ""), pr=pr, sha=sha, issues=issues, owner=True)
     raise _R().MergeOkWaiting(f"PR #{pr} waits for the Opus merge approver (review not an Opus medium+ run on head {sha[:7]})" + (f"; approver not started: {why[:200]}" if why else ""), pr=pr, sha=sha, issues=issues, model=True, equivalent_wait=no_code)
@@ -1259,7 +1280,8 @@ def held_merge_ok(n, info, gate=None):
         return True
     st = (gate or _R().MERGE_OK)(h.get("pr"), h.get("sha"), h.get("issues") or [n])
     if st == "closed":
-        if approver_again(h.get("pr"), h.get("sha"), h.get("issues") or [n]): f.unlink(missing_ok=True); return False      # #5299: the merge step asks the approver again
+        who = h.get("pr"), h.get("sha"), h.get("issues") or [n]
+        if approver_again(*who) or (_R()._approved_for(*who) and _R()._MO.CARD_ALLOWED(*who) is False): f.unlink(missing_ok=True); return False      # #5299: the merge step asks the approver again, or its APPROVE came late and nothing waits for the owner
         _R().MERGE_OK_POST(h.get("pr"), h.get("sha"), h.get("issues") or [n])     # #1349: checks that turned green after the hold started
         _mark_refused(f, h)
         return True

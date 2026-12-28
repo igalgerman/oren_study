@@ -40,8 +40,14 @@ approved[0] = True; R.model_gate_wait(1, H1, d, [9])                # the approv
 assert R.model_gate_cleared(1, H1, [9]) and R.merged_by_kind(1, H1, [9]) in ("approver", "owner", "auto")
 approved[0] = False
 R._approver_code = lambda pr, head, issues: ""                      # an owner-only reason: the approver may not decide -> the owner card, held as an owner wait
+_real_allowed, M.CARD_ALLOWED = M.CARD_ALLOWED, lambda *a: True
 try: R.model_gate_wait(1, H2, d, [9]); raise SystemExit("owner-only must wait")
 except R.MergeOkWaiting as e: assert not e.model and len(posts) == 1
+M.CARD_ALLOWED = lambda *a: False                                   # #5299: no owner-only reason, the start just failed: no card, the start is tried again
+posts.clear()
+try: R.model_gate_wait(1, H2, d, [9]); raise SystemExit("a failed start must wait")
+except R.MergeOkWaiting as e: assert e.model and e.equivalent_wait and not e.owner and posts == []
+M.CARD_ALLOWED = _real_allowed
 # the held wait is released by the review log or the approval, never posts a card for the approver wait
 R.MERGE_OK = lambda *a: "closed"
 R.BEHIND_BY = lambda pr, sha: 0                                      # #3830: a held head is not behind main here (the release on a main move: test_approver_main_sync.py)
@@ -77,7 +83,9 @@ start(41, H1, 1, logged=False)                                      # the start 
 assert R.APPROVER_STUCK(41, H1, [41]) == "" and held(41, H1) is True
 start(41, H1, R.APPROVER_START_MIN + 1, logged=False)               # ... but after APPROVER_START_MIN: not held forever
 assert R.APPROVER_STUCK(41, H1, [41]) == "not started" and held(41, H1) is False
-e, p = card(41, H1); assert not e.model and p[0][1] == R.APPROVER_WHY_HE["not started"], p
+M.CARD_ALLOWED = lambda *a: False
+e, p = card(41, H1); assert e.model and not e.owner and p == [] and not R._approver_mark(41, H1, [41]).exists(), p     # #5299: no card: started again on the next pass
+M.CARD_ALLOWED = _real_allowed
 start(42, H1, R.APPROVER_ANSWER_MIN + 1)                            # started, silent too long
 assert R.APPROVER_STUCK(42, H1, [42]) == "no answer" and held(42, H1) is False
 comments[:] = [{"body": f"approver PR #43 head {H1} APPROVE fedcba9876543210"}]

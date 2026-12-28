@@ -3,7 +3,7 @@ UNLESS the PR is one the owner still decides (`needs_owner`). Owner decision 1 D
 checks or deploy could merge without him seeing it.
 THE RULE (#5299, owner 24 Dec 2026; deterministic, from the PR's files/patches, NEVER from a comment or a label): the owner still decides when ANY of
   - the PR touches his fixed list (`owner_path`, `trust_config`): the command guard and hooks, Claude settings and permission files (merge_rules.RULE_PATHS), who counts as the
-    owner (trust.py, ghauth.py, the owner_login / bot_logins lines of the config), the gates that let agents run scripts (APPROVAL_PATHS); a rename counts by its old AND its new path,
+    owner (trust.py, ghauth.py, the owner_login / bot_logins / trust_since lines of the config), the gates that let agents run scripts (APPROVAL_PATHS); a rename counts by its old AND its new path,
   - a file named for money or secrets gets an added line that looks like a real secret (`_secret_like`),
   - its file list cannot be read in full (`file_list`), or it has no file at all: his list cannot be ruled out.
 Everything else is the approver's, the merge and approval machinery, CLAUDE.md, deletes, workflows and files that only have a money or secret word in their NAME included
@@ -57,11 +57,11 @@ def owner_path(path):
     return approval_path(path) or _p(path).startswith(merge_rules.RULE_PATHS)
 
 TRUST_CONFIGS = ("tools/runner/config.toml", "tools/split/game_runner_config.toml")
-RE_TRUST_KEY = re.compile(r"owner_login|bot_logins", re.I)
+RE_TRUST_KEY = re.compile(r"owner_login|bot_logins|trust_since", re.I)      # trust_since: until when an answer under the owner's login counts as his (trust.py)
 RE_TRUST_CTX = re.compile(r"\s*[\"']?([\w.-]+)[\"']?\s*=(?!=)")
 
 def trust_config(f, patches):
-    """Pure (#5299): True when a file row changes who counts as the owner inside a runner config: a changed line names owner_login / bot_logins, a changed line sits inside the
+    """Pure (#5299): True when a file row changes who counts as the owner inside a runner config: a changed line names owner_login / bot_logins / trust_since, a changed line sits inside the
     value of one of them, or that cannot be ruled out (no patch, a delete, a rename, a changed value line whose setting the patch does not show). Comments do not count."""
     p, old = _p(f.get("path")), _p(f.get("previous"))
     if p not in TRUST_CONFIGS and old not in TRUST_CONFIGS: return False

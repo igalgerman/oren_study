@@ -27,7 +27,7 @@ for path in HIS:
     assert A.needs_owner([f("tools/runner/x.py", "renamed", path)], (), {}), ("renamed away", path)
     assert R.tier_r_path(path), ("labelled, so the card path runs", path)
 for path in ("tools/runner/config.toml", "tools/split/game_runner_config.toml"):                    # who counts as the owner, inside a config file
-    for line in ('+owner_login = "someone"', '-bot_logins = ["a"]'):
+    for line in ('+owner_login = "someone"', '-bot_logins = ["a"]', '+trust_since = "2099-01-01T00:00:00Z"'):
         assert A.needs_owner([f(path)], (), {path: patch(line)}), (path, line)
     assert A.needs_owner([f(path)], (), {}), ("unreadable patch of the trust config", path)
 
@@ -113,6 +113,51 @@ old = R.time.time() - R.APPROVER_AGAIN_H * 3600 - 60
 os.utime(R._approver_alarmed_file(10, H5, [6]), (old, old))
 assert step() == "" and len(asked) >= 3 and not posted, ("asked again after 6 h, no card", asked)
 assert R.APPROVER_AGAIN_H == 6
+
+# ---- a verdict that arrives after the second silence stands: the 6 h step erases nothing (its code is what makes the verdict count) ----
+H6, late = "f" * 40, {"v": []}
+R._pr_comments = lambda pr, log=None: late["v"]
+M.pr_field = lambda pr, field: {"comments": late["v"]}
+def silent_twice():
+    for mark in (R._approver_mark(11, H6, [6]), R._approver_retry_file(11, H6, [6]), R._approver_alarmed_file(11, H6, [6])):
+        mark.write_text(CODE, encoding="utf-8"); os.utime(mark, (old, old))
+def verdict(word, extra=""): return [{"body": f"x.\napprover PR #11 head {H6} {word} {CODE}\n{extra}", "author": {"login": "x"}}]
+silent_twice(); late["v"] = verdict("REJECT", "OWNER-ONLY: yes\nOWNER-CARD: secret-or-money")
+assert M.card_allowed(11, H6, [6]) is True
+assert R.approver_again(11, H6, [6]) is False and R._approver_code(11, H6, [6]) == CODE, "a late REJECT is kept"
+assert M.card_allowed(11, H6, [6]) is True and M.not_owners(11, H6, [6]) is False, "his open card stays"
+late["v"] = None
+assert R.approver_again(11, H6, [6]) is False and R._approver_code(11, H6, [6]) == CODE, "unreadable comments clear nothing"
+late["v"] = []
+assert R.approver_again(11, H6, [6]) is True and not R._approver_code(11, H6, [6]), "still no verdict: asked again"
+# a late APPROVE ends the hold; without one it stays
+R.MERGE_OK, R.MERGE_OK_POST, M.refused_gate = lambda *a: "closed", lambda *a, **k: None, lambda *a: False
+def held(): R.merge_ok_hold(6, R.MergeOkWaiting("x", pr=11, sha=H6, issues=[6], owner=True)); return R.held_merge_ok(6, {"sha": H6})
+R._approver_mark(11, H6, [6]).write_text(CODE, encoding="utf-8")
+assert held() is True
+late["v"] = verdict("APPROVE")
+M.changed_after_no = lambda *a, **k: False
+assert held() is False, "a late APPROVE: the merge step goes on"
+
+# ---- no owner label, review not Opus, and the approver start fails: no card, no owner wait, the start is tried again on the next pass ----
+H7, tries, late["v"] = "1" * 40, [], []
+R.APPROVER_ASK = lambda pr, sha, issues, d, log=None: tries.append(sha) and False
+R.APPROVER_STUCK, R.REVIEW_OK = R._approver_stuck, lambda pr, sha: False
+def unlabelled():
+    try: R.model_gate_wait(12, H7, D, [6])
+    except R.MergeOkWaiting as e: R.merge_ok_hold(6, e); return e
+    raise SystemExit("must wait")
+def free(): return R.held_merge_ok(6, {"sha": H7}) is False
+FILES["v"] = ([f("tools/x.py")], {"tools/x.py": CODE_PATCH}, "ok")
+for want in (1, 2):
+    e = unlabelled()
+    assert e.model and not e.owner and len(tries) == want and free(), (want, tries)
+mk7 = R._approver_mark(12, H7, [6]); mk7.write_text(CODE, encoding="utf-8"); os.utime(mk7, (old, old))      # a marker with no start on record
+e = unlabelled(); assert e.model and not e.owner and not mk7.exists() and free(), "its marker goes, so the next pass can start"
+mk7.write_text("", encoding="utf-8")                                                                       # an old 'stays with the owner' mark
+e = unlabelled(); assert e.model and not mk7.exists() and free()
+FILES["v"] = (None, {}, "failed"); e = unlabelled(); assert e.model and not e.owner and free(), "unreadable now: tried again, not his"
+FILES["v"] = ([f(".claude/settings.json")], {}, "ok"); e = unlabelled(); assert e.owner and not e.model, "a fixed-list change is still his"
 
 # ---- already open cards: retired (no owner answer), and the empty 'stays with owner' mark goes, so the approver is started ----
 FILES["v"] = ([f("CLAUDE.md")], {}, "ok")

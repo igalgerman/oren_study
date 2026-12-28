@@ -541,7 +541,7 @@ for bad in (_pt(' allow = ["x"]', '+  "python3 tools/runner/run_cap.py reset",')
             _pt(" [site_grades]", "-author_ok = \"\"", "+author_ok = \"2026-12-24\""),                                  # set only on the owner's word
             _pt(" governor_floor = 1", "-cloud_archive = false", "+cloud_archive = true")):                        # costs money, owner OK first
     assert _gate([CFG_], {CFG_: bad}) == ("merge-system", True), bad
-for his in (_pt("-owner_login = \"a\"", "+owner_login = \"b\""), _pt("+bot_logins = []"), "", None):      # #5299: who counts as the owner, or no patch to rule it out: his card
+for his in (_pt("-owner_login = \"a\"", "+owner_login = \"b\""), _pt("+bot_logins = []"), _pt("+trust_since = \"2099-01-01T00:00:00Z\""), "", None):      # #5299: who counts as the owner, or no patch to rule it out: his card
     assert "who counts as the owner" in A.needs_owner(F(CFG_), (), {CFG_: his}) and R.tier_r_files(F(CFG_), {CFG_: his}), his
 assert _gate([CFG_], {CFG_: _pt(" [game_health]", "+x_min = 5")}) == ("", False) and _gate([CFG_], {CFG_: _pt(" governor_floor = 1", "+a_new_min = 1", "+# a note")}) == ("", False)
 for f_ in ({"path": CFG_, "status": "removed"}, {"path": "tools/runner/old.toml", "previous": CFG_, "status": "renamed"}):

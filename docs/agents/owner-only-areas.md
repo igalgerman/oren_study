@@ -7,7 +7,7 @@ His words: "The biggest delay is waiting for your merge OK ... i dont want the o
 ### What still asks the owner (one merge card)
 1. The command guard and hooks (`.claude/hooks/`).
 2. Claude settings and permission files (`merge_rules.RULE_PATHS`).
-3. Who counts as the owner: trust.py, ghauth.py (the GitHub sign-in), and the `owner_login` / `bot_logins` lines of a runner config (also when the patch cannot rule them out).
+3. Who counts as the owner: trust.py, ghauth.py (the GitHub sign-in), and the `owner_login` / `bot_logins` / `trust_since` lines of a runner config (also when the patch cannot rule them out).
 4. The gates that let agents run scripts: script_gate.py, wording_gate.py, pc_setting.py, owner_run.py, owner_apply.py and owner_apply_allow.json.
 5. Secrets or money, judged by what the change does, not by the file name: the approver reads the change and writes the line `OWNER-CARD: secret-or-money` only if it really reads, shows, sends or stores a secret or changes a paid limit.
    The scan for secret-looking text stays: such an added line in a money or secret-named file is his without the approver.
@@ -58,7 +58,7 @@ The merge gate is in `tools/runner/merge.py`, which stays on the list. `test_app
 A PR that changes only these two files needs what any PR needs: an Opus review PASS on its head (effort high, `approver.REVIEW_HIGH`) and green CI, no approver run.
 One part of `config.toml` stays with the approver, read from the patch (`approver.config_sensitive`): a change of a setting that approves, trusts, merges, caps or pays (`RE_CONFIG_KEEP`: owner_*, bot_logins, merge_*, *_limit,
 budget, credit tables, [stuck], [providers] ...). When the patch does not tell, it goes to the approver too: no patch, a delete or rename, a changed table header, a line inside a longer list, a setting whose table the patch does not show.
-The `owner_login` / `bot_logins` lines are the owner's (fixed list, point 3).
+The `owner_login` / `bot_logins` / `trust_since` lines are the owner's (fixed list, point 3).
 
 ## Kinds the approver judges
 Each kind has its own rule in the approver's task (`approver.KIND_RULES`, REJECT when unsure; such a REJECT stands even with every CHECKS line ok, #5927) and its own name in the notice (`approver.notice_text`).
