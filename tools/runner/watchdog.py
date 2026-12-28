@@ -577,6 +577,8 @@ def note_all_refused(issues, now=None):
         gv = _gov_file()
         held = gv.get("stop") or R.night_zero_held(gv, now) or R.pace_brake_held(gv, now) or R.budget_zero.held(gv, now)
         import dot_snapshot, runner_fill
+        if not held and R.ci_queue_why():      # #5915: a hold, not a refusal; the idle alarms read this as their reason
+            return dot_snapshot.write_pass(R.RUNS, R.ready_count(issues), 0, "the CI queue is long", now=now, code="CI-QUEUE")
         refusals = {} if held else __import__("reason").refused_all(R.PICK_WHY, R.PICK_REFUSED)
         if refusals: runner_fill.save_pass_holds([], {}, refusals, now=now)
         dot_snapshot.note_refused(R.RUNS, refusals, R.ready_count(issues), R.PICK_WHY[0] if R.PICK_WHY else "", now)
@@ -599,12 +601,12 @@ def check_lanes(ts):
     zero_lanes_tick(issues)                         # #5498: still 0 with ready work = an alarm with the reason
     def waits(n):      # #5056: name a PR-wait pick's rule for ALL-PICKS-REFUSED, as run_pass does (REFUSED)
         guard = R.guard_refused(n)      # #5402: run_pass refuses it too: the check looks at the next task instead
-        w = guard or R.pr_waits(n); R.REFUSED.pop(n, None)
-        if w: R.REFUSED[n] = "start-guard" if guard else "pr-wait"
+        pr = guard or R.pr_waits(n); w = pr or R.queue_holds(n); R.REFUSED.pop(n, None)      # #5915: a long CI queue starts no pass for a new task
+        if w: R.REFUSED[n] = "start-guard" if guard else "pr-wait" if pr else "ci-queue"
         return w
     ready = [i for i, _ in R.pass_now(issues, refuse=refuse_unreadable(waits, budget_s=LANE_READ_BUDGET_S, unknown_ok=True))]   # #3949: slow or refused GitHub reads never stop a pass from starting     # #2001: an issue whose PR waits (merge-OK hold, no step) is no candidate and takes no slot; #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
     if not ready: note_all_refused(issues)          # #5056: before the extra slot's check (it runs pass_choice again)
-    ready = ready or __import__("provider_run").extra_ready(R, issues, refuse_unreadable(lambda n: R.pr_waits(n), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))      # #5098: nothing for Claude, maybe one for the extra slot
+    ready = ready or __import__("provider_run").extra_ready(R, issues, refuse_unreadable(lambda n: R.pr_waits(n) or R.queue_holds(n), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))      # #5098: nothing for Claude, maybe one for the extra slot
     ready = ready + R.after_pending(issues)      # #5562: a merge outside a run needs a pass for its closing step, with no start
     if not ready: return
     key, now = tuple(sorted(i["number"] for i in ready)), time.time()
@@ -2336,6 +2338,7 @@ def mech_first(a):
     return not rc and bool(new)
 
 def conflicts_tick(ts):
+    if R.ci_queue_why(): return      # #5915: a resolve run merges main into a PR: none while the CI queue is long
     import conflicts
     def start(a):
         if mech_first(a): return True
@@ -3017,7 +3020,7 @@ def mergegap_tick(now=None):
     now = now or time.time()
     if now - _mergegap["last"] < 300: return
     _mergegap["last"] = now
-    import mergegap, merge, merge_rules; importlib.reload(mergegap)
+    import mergegap, merge; importlib.reload(mergegap)
     def snap():
         rc, out = _pl_read(mergegap.FIELDS)      # #3632: the loop's one PR snapshot
         return json.loads(out) if rc == 0 else None
@@ -3026,7 +3029,7 @@ def mergegap_tick(now=None):
         try: return merge.merge_pr(*a, **k)
         finally: R.ghcache._TICK.nomemo = prev
     R.ghcache.memo_clear()      # #4422: this run's reads start fresh (no answer from an earlier step's memo)
-    rows = mergegap.tick(R.gh, live_merge, merge_gap_note, R.RUNS / "mergegap.json", now=now, where=merge_rules.where(R.CFG), read_prs=snap, log=log)   # #862
+    rows = mergegap.tick(R.gh, live_merge, merge_gap_note, R.RUNS / "mergegap.json", now=now, read_prs=snap, log=log)   # #862
     if rows: log(f"#1472 merge gap: {len(rows)} PR(s) due: " + ", ".join(f"#{r['pr']}{' P0' if r['p0'] else ''}{' held:' + r['held'] if r['held'] else ''}" for r in rows))
 
 def lock_tick(now=None):
@@ -3971,12 +3974,6 @@ def live_check_tick():
         import voice_health
         voice_health.tick(R.RUNS / voice_health.FILE, alarm)
 
-def automerge_check_tick():
-    """#1827 (6 + b): merge-in-Actions is on, its workflow runs and it merges green reviewed PRs (automerge_check.py; every 30 min, a daily line, MERGE-ACTIONS alarms)."""
-    if os.environ.get("OREN_TEST") == "1": return                  # #2156: a test run never makes the real gh reads (runner.real_gh_blocked raised RuntimeError: the step crashed every pass)
-    import automerge_check, merge_rules; importlib.reload(automerge_check)
-    automerge_check.tick(R.gh, alarm, R.RUNS / "automerge_check.json", where=merge_rules.where(R.CFG), log=log)
-
 _red_stale = {"last": 0}
 def red_stale_tick(now=None):
     """#1827 (a): a PR with a RED head and no new commit for 6 h goes back to a worker at `fix` (once), then is closed for a re-split after 6 h more (red_stale.py). Every 10 min."""
@@ -4300,7 +4297,7 @@ def _tail_steps():
                          ("issues_stuck_tick", issues_stuck_tick), ("run_cap_tick", run_cap_tick), ("desks_tick", desks_tick), ("canary_tick", canary_tick),   # #280 #330
                          ("sync_tick", sync_tick), ("todo_tick", todo_tick), ("login_probe_tick", login_probe_tick), ("mirror_tick", mirror_tick), ("deploy_watch_tick", deploy_watch_tick), ("alarm_tick", alarm_tick), ("trends_tick", trends_tick), ("roy_push_tick", roy_push_tick), ("usage_tick", usage_tick), ("frozen_sample_tick", frozen_sample_tick), ("pace_tick", pace_tick), ("owner_task_tick", owner_task_tick), ("usage_alarm_tick", usage_alarm_tick), ("gov_agent_tick", gov_agent_tick), ("owner_run_tick", owner_run_tick), ("ramp_check_tick", ramp_check_tick), ("effort_trial_tick", effort_trial_tick), ("review_trial_tick", review_trial_tick), ("rule_trial_tick", rule_trial_tick), ("move_check_tick", move_check_tick), ("use_it_tick", use_it_tick), ("ci_gate_tick", ci_gate_tick), ("findwork_tick", findwork_tick), ("diag_close_tick", diag_close_tick), ("ticket_groom_tick", ticket_groom_tick), ("blockers_tick", blockers_tick), ("stuck_ladder_tick", stuck_ladder_tick), ("budget_watch_tick", budget_watch_tick), ("progress_alarm_tick", progress_alarm_tick), ("week_fill_tick", week_fill_tick), ("mission_tick", mission_tick), ("goal_tick", goal_tick), ("owner_order_tick", owner_order_tick), ("startable_tick", startable_tick), ("ask_ledger_tick", ask_ledger_tick), ("merges_tick", merges_tick), ("inspector_mod_tick", inspector_mod_tick), ("interaction_limit_tick", interaction_limit_tick), ("express_cap_tick", express_cap_tick), ("repo_access_tick", repo_access_tick), ("cutover_watch_tick", cutover_watch_tick), ("three_repos_tick", three_repos_tick), ("deploy_go_tick", deploy_go_tick), ("credit_watch_tick", credit_watch_tick), ("main_red_tick", main_red_tick), ("main_idle_tick", main_idle_tick), ("gap_check_tick", gap_check_tick), ("sos_tick", lambda: sos_tick(rts)), ("pool_wait_tick", pool_wait_tick), ("game_health_tick", game_health_tick), ("game_health_canary_tick", game_health_canary_tick), ("d1_meter_tick", d1_meter_tick), ("game_health_weekly_tick", game_health_weekly_tick), ("game_retro_tick", game_retro_tick), ("play_jobs_tick", play_jobs_tick), ("report_registry_tick", report_registry_tick), ("owner_weekly_tick", owner_weekly_tick), ("slack_bridge_tick", slack_bridge_tick),
                          ("lock_tick", lock_tick), ("review_gap_tick", review_gap_tick), ("main_only_carry_tick", main_only_carry_tick), ("merge_ok_sweep_tick", merge_ok_sweep_tick), ("orch_idle_tick", orch_idle_tick), ("mergegap_tick", mergegap_tick),
-                         ("stall_alarm_tick", stall_alarm_tick), ("live_check_tick", live_check_tick), ("automerge_check_tick", automerge_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick), ("skeptic_tick", skeptic_tick), ("groom_tick", groom_tick)))
+                         ("stall_alarm_tick", stall_alarm_tick), ("live_check_tick", live_check_tick), ("red_stale_tick", red_stale_tick), ("name_redo_tick", name_redo_tick), ("skeptic_tick", skeptic_tick), ("groom_tick", groom_tick)))
 
 def _split_tail():
     steps = _tail_steps(); return [steps[i::TAIL_N] for i in range(TAIL_N)]

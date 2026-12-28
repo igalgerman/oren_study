@@ -131,12 +131,6 @@ r = subprocess.run([sys.executable, "-c", "import sys; sys.argv.append('--dry-ru
 assert r.returncode == 0, ("#2153 review_gap_tick crashed in a test run", r.stderr[-400:])
 print("ok #2153 review_gap_tick: no crash in a test run")
 
-# #2156: automerge_check_tick must never reach the real gh in a test run either (same RuntimeError, the step crashed every pass).
-r = subprocess.run([sys.executable, "-c", "import sys; sys.argv.append('--dry-run'); import watchdog as W; assert W.automerge_check_tick() is None"],
-                   capture_output=True, text=True, timeout=60, cwd=str(HERE), env={**os.environ, "RUNNER_RUNS": tempfile.mkdtemp(prefix="runs-test-")})
-assert r.returncode == 0, ("#2156 automerge_check_tick crashed in a test run", r.stderr[-400:])
-print("ok #2156 automerge_check_tick: no crash in a test run")
-
 # #2959 (PR #545): the merge-OK sweep reads the open PRs at most every MERGE_OK_SWEEP_GAP_S, not every tick.
 r = subprocess.run([sys.executable, "-c", "import sys; sys.argv.append('--dry-run'); import watchdog as W; g = W.MERGE_OK_SWEEP_GAP_S; assert not W.sweep_due(100, 100 + g - 1) and W.sweep_due(100, 100 + g) and W.sweep_due(0, 1e9)"],
                    capture_output=True, text=True, timeout=60, cwd=str(HERE), env={**os.environ, "RUNNER_RUNS": tempfile.mkdtemp(prefix="runs-test-")})

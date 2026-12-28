@@ -44,7 +44,7 @@ def _ts(iso):
     try: return datetime.fromisoformat(iso.replace("Z", "+00:00")).timestamp()
     except (AttributeError, ValueError): return 0.0
 
-green, level_of = MR.green, MR.level_of      # #862: the rule functions live in merge_rules.py (the merge workflow uses the same)
+green, level_of = MR.green, MR.level_of      # #862: the rule functions live in merge_rules.py (the disarm sweep of merge.yml uses the same)
 
 def _head_comments(p):
     """Comments (trusted authors only, #800) that belong to the head commit: (time, body)."""
@@ -328,10 +328,9 @@ def owner_refusal(line):
     t = line or ""
     return bool(re.search(r"PR has label (no-automerge|owner-merge)\b|the owner gate of #\d+ is CLOSED", t))
 
-def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", card=None, gate=None, read_prs=None, log=None, declined=None):
+def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, card=None, gate=None, read_prs=None, log=None, declined=None):
     """One pass: merge what is due (P0 first) or name the blocker once per head. -> the list of rows acted on. A gh error does nothing.
-    #862: where == "actions" (config merge_where): the merge workflow merges, this pass never merges.
-    #2272: it still names the PR once per head after `minutes` (30) min, in plain words, with who must act (the owner's 5 Dec bottleneck)."""
+    #2272: it names the PR once per head after `minutes` (30) min, in plain words, with who must act (the owner's 5 Dec bottleneck)."""
     now = time.time() if now is None else now
     card = card or _default_card                                                  # #4004: the watchdog calls tick without card=
     prs = read_prs() if read_prs else pr_list.read(gh, FIELDS)                    # #3632: read_prs = the watchdog's one PR snapshot; #3274: a refused (too large) read retries on the small form
@@ -365,18 +364,17 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, where="pc", 
     except (OSError, ValueError, AttributeError, KeyError, TypeError): pass
     refused = {k: v[1] for k, v in refused.items() if any(str(p["number"]) == k and (p.get("headRefOid") or "") == v[0] for p in prs)}
     carry_not_now(prs, state)                                                     # #3952: before tier_r_step, which clears it when the gate is open
-    if where != "actions": tier_r_step(stalled(eligible, now, issue_labels, 0, state), state, merge, alarm, now, card, gate, limit=TIER_R_PER_TICK, declined=declined)      # #2132: Tier R has its own step (card, gate, 2 h alarm)
+    tier_r_step(stalled(eligible, now, issue_labels, 0, state), state, merge, alarm, now, card, gate, limit=TIER_R_PER_TICK, declined=declined)      # #2132: Tier R has its own step (card, gate, 2 h alarm)
     merges = 0
     for r in rows:
         if r["held"] == "tier-r": continue
         k, told = str(r["pr"]), state.get(str(r["pr"]), {})
-        now_why = r["held"] or ("actions" if where == "actions" and not r["auto"] else "auto" if r["auto"] else "merge")
+        now_why = r["held"] or ("auto" if r["auto"] else "merge")
         if told.get("head") == r["sha"] and told.get("told") and (r["held"] or told.get("why") == now_why): continue      # #5927: named for this head and it is still held or the same reason still holds (#5736: its TEST: PASS came since = go on to the merge)
         def name(why, kind=now_why):
             state[k] = {**{x: v for x, v in state.get(k, {}).items() if x in ("notnow", "declined", "thead")}, "head": r["sha"], "told": True, "why": kind}      # #3952: naming it keeps his 'not now'
             alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#1472): PR #{r['pr']} ({r['title'][:80] or 'no title'}) is ready (review PASS, green checks, no conflict) for {minutes}+ min and is not merged: {why} Who must act: the orchestrator.")
         if r["held"]: name(f"it {HOLD_TEXT[r['held']]}."); continue
-        if where == "actions" and not r["auto"]: name("the merge workflow (merge-in-Actions) has not merged it; open its latest run for the REFUSED line."); continue
         if r["auto"]: name("GitHub auto-merge is armed but the PR is still open (look at its merge state, e.g. a required review or a stale branch)."); continue
         if merges >= MERGES_PER_TICK: continue                                    # #3632: the rest waits for the next pass (P0 and the longest wait come first)
         merges += 1

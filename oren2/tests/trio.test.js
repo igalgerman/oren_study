@@ -142,17 +142,22 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('no tap: it goes on by itself (~8 s, scaled in tests) and ends', await waitGone() && await p.evaluate(() => window.__d2 === 1));
   const day = await p.evaluate(() => { const R = window.TRIO, t = R.state(); t.used = R.SCENES.map(s => s.id); R._setDue(0); const none = !R.due(); t.day = '2000-01-01'; const next = R.due(); return { none, next }; });
   ok('all scenes used today: no more visits; a new day brings a fresh set', day.none && day.next);
-  // #5512 the FIRST line of a visit, on the real clock (no __fast): the tail points at the speaker once the bubble's pop is over
-  // The prank opens with an outside speaker. Pick it independently of the calendar.
+  // #5512 the FIRST line of a visit, on the real clock (no __fast): the tail points at the speaker once the bubble's pop is over.
+  // Every scene, not only the one the date picks (the 'prank' scene was wrong, and only on its own day)
   const rc = await b.newContext(L.VIEWPORT);
   await rc.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__noFamily = true; });
-  const q = await rc.newPage(); q.on('pageerror', e => errs.push(e.message)); await q.goto(L.URL); await L.noCoach(q);
-  await q.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; delete T.S().set.noTrio; O.save.trio = { met: 1 }; window.TRIO.state().used = window.TRIO.SCENES.filter(s => s.id !== 'prank').map(s => s.id); window.TRIO._setDue(0); window.TRIO.visit(() => {}); });
-  await q.waitForSelector('.trio .tbub:not([hidden])', { timeout: 10000 }); await sleep(600);
-  const TL = await q.evaluate(() => { const bub = document.querySelector('.trio .tbub'), c = window.TRIO.said[window.TRIO.said.length - 1].c, sp = window.__zr(document.querySelector('.trio .tch.' + c)), br = window.__zr(bub);
-    const a = getComputedStyle(bub, '::after'), tail = br.left + bub.clientLeft + parseFloat(a.left) + parseFloat(a.marginLeft) + parseFloat(a.borderLeftWidth);
-    return { lines: window.TRIO.said.length, c, off: Math.round(tail - (sp.left + sp.width / 2)) }; });
-  ok('#5512 first line of a visit: the bubble tail points at the speaker (real clock)', TL.lines === 1 && TL.c === 'g' && Math.abs(TL.off) <= 2, JSON.stringify(TL));
+  const firstLine = async id => { const q = await rc.newPage(); q.on('pageerror', e => errs.push(e.message)); await q.goto(L.URL); await L.noCoach(q);
+    await q.evaluate(id => { const O = window.OREN, T = window.TAL, R = window.TRIO; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; delete T.S().set.noTrio; O.save.trio = { met: 1 }; R.state().used = R.SCENES.map(s => s.id).filter(x => x !== id); R._setDue(0); R.visit(() => {}); }, id);
+    await q.waitForSelector('.trio .tbub:not([hidden])', { timeout: 10000 }); await sleep(600);
+    const r = await q.evaluate(() => { const ov = document.querySelector('.trio'), bub = ov.querySelector('.tbub'), c = window.TRIO.said[window.TRIO.said.length - 1].c, sp = window.__zr(ov.querySelector('.tch.' + c)), br = window.__zr(bub), o = window.__zr(ov);
+      const a = getComputedStyle(bub, '::after'), tail = br.left + bub.clientLeft + parseFloat(a.left) + parseFloat(a.marginLeft) + parseFloat(a.borderLeftWidth);
+      return { scene: ov.dataset.scene, lines: window.TRIO.said.length, c, off: Math.round(tail - (sp.left + sp.width / 2)), inside: br.left >= o.left && br.right <= o.right }; });
+    await q.close(); return r; };
+  const all = await p.evaluate(() => window.TRIO.SCENES.map(s => s.id)), lines = [];
+  for (let i = 0; i < all.length; i += 3) lines.push(...await Promise.all(all.slice(i, i + 3).map(firstLine)));   // three pages at a time
+  for (const [i, id] of all.entries()) { const TL = lines[i];
+    ok(`#5512 first line of scene ${id}: the bubble tail points at the speaker, the bubble is on the screen (real clock)`, TL.scene === id && TL.lines === 1 && Math.abs(TL.off) <= 2 && TL.inside, JSON.stringify(TL)); }
+  ok('#5512 the prank opens with an outside speaker', lines[all.indexOf('prank')]?.c === 'g', JSON.stringify(lines[all.indexOf('prank')]));
   await rc.close();
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); L.finish('trio', res);

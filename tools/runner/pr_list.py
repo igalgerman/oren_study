@@ -1,7 +1,7 @@
 """#3274: the open-PR list read that GitHub refuses as too large (GraphQL node limit 500,000: comments + commits + files + checks of 100 PRs).
 read(gh, fields) asks for the full list first; a refusal is retried ONCE on the small form (list: light fields only; then one `gh pr view` per PR
 for the heavy ones, which go over REST, #2274). Still failing = None (unreadable), NEVER [] (no PRs). After a refusal the small form is used
-directly for SMALL_FOR_S seconds, so a tick does not pay a refused call first. Callers: mergegap, automerge_check, conflicts, name_redo, watchdog (red_stale)."""
+directly for SMALL_FOR_S seconds, so a tick does not pay a refused call first. Callers: mergegap, conflicts, name_redo, watchdog (red_stale)."""
 from __future__ import annotations
 import collections, contextlib, json, re, threading, time
 from concurrent.futures import ThreadPoolExecutor

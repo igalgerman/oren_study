@@ -65,7 +65,6 @@ RULE_HE = {
     "LOCK": "נעילת מיזוג",
     "LOOP-SLOW": "הסבב איטי",
     "MAIN-IDLE": "הענף הראשי עומד",
-    "MERGE-ACTIONS": "מיזוג בבדיקות",
     "MERGE-GAP": "אישור שלא מוזג",
     "MIRROR": "שיקוף המשחק",
     "MIRROR-PAUSED": "שיקוף המשחק נעצר",

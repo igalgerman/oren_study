@@ -25,7 +25,6 @@ R._approved_for = lambda pr, sha, issues: False                         # nobody
 R.REVIEW_OK = lambda pr, sha: False                                     # a Sonnet (canary) review: only the approver can clear the head
 R.MERGE_OK = lambda *a: "closed"
 R.held_red = lambda pr, log=None: []
-R.merge_rules_where_pc = lambda: True
 R.carry_main_moves = lambda pr, br, wt, sha, log=None: sha
 
 behind = [0]
