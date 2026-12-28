@@ -454,7 +454,9 @@ const path = require('path');
     ok('voicecheck #815: the summary line says the first run starts from the site', vc.sweepNote('first') === "sweep skipped: first run with an empty cache (starts from the site's marks)");
     const rv = [{ t: 'שלום', n: 'שָׁלוֹם', st: 'ok', note: '', v: K, r: 0.9 }, { t: 'יש 3 עפרונות', n: 'יֵשׁ', st: 'fix', note: 'תוקן', v: K, r: 0.9 }, { t: 'רבע', n: 'רֶבַע', st: 'bad', note: 'x', v: K, r: 0.9 }];
     const envJ = { ...env, SAVES: { ...env.SAVES, get: async (k, t) => { const v = kv.get(k); return v == null ? null : t === 'json' ? JSON.parse(v) : v; } } }, fj = (u, o) => m.default.fetch(new Request('https://oren.test' + u, withKey(u, o)), envJ);   // a KV that reads json
-    await fj('/api/tts/review', { method: 'POST', body: JSON.stringify(rv) }); const back = vc.reviewData(await (await fj('/api/tts/review')).text());
+    const post = await fj('/api/tts/review', { method: 'POST', body: JSON.stringify(rv) });
+    ok('#6418 the authenticated review POST still returns JSON', post.status === 200 && (await post.json()).ok === true);
+    const back = vc.reviewData(await (await fj('/api/tts/review')).text());
     ok('voicecheck #815: the review page on the site is read back', back.length === 3 && back[1].st === 'fix', JSON.stringify(back));
     // the voice review page shows the stored text as plain text: markup in a sentence, a note or a mark stays text, and the tools still read it back
     { const odd = [{ t: 'x', n: '</script><i>a</i>', st: 'ok" class="y', note: '<b class="x">n</b>', v: K, r: 0.9 }, null, 5];
@@ -539,6 +541,14 @@ const path = require('path');
     ok('#3733 no database (a preview) = still redirects and answers', (await loc('/console', { ...env })) === '302 ' + NEW + '/console' && (await h('/api/console/now', {}, { ...env })).status === 410);
     ok('#3733 a failing database never breaks the answer', (await h('/api/console/now', {}, { ...env, DB: { prepare: () => { throw new Error('d1 down'); } } })).status === 410); }
   globalThis.fetch = realFetch;
+  { const browser = { headers: { accept: 'text/html' } };
+    const review = await m.default.fetch(new Request('https://oren.test/api/tts/review', browser), env);
+    const listen = await m.default.fetch(new Request('https://oren.test/api/tts/listen', browser), env);
+    ok('#6418 the review and listen pages give the same parent-key instructions', review.status === 401 && listen.status === 401 &&
+      /text\/html/.test(review.headers.get('content-type')) && review.headers.get('cache-control') === 'no-store' &&
+      await review.text() === await listen.text());
+    const post = await m.default.fetch(new Request('https://oren.test/api/tts/review', { method: 'POST', body: '[]' }), env);
+    ok('#6418 a review POST without a key still returns a JSON 401', post.status === 401 && (await post.json()).error === 'unauthorized'); }
   // #6052 the listening page when the voice routes ask for the parent key: one short Hebrew line, never a bare error object
   { const fs = require('fs'), os = require('os'), src = fs.readFileSync(path.join(L.ROOT, 'cf', 'dist', '_worker.js'), 'utf8'), at = 'async function tts(req,env,u){';
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'w6052-')), file = path.join(dir, 'w.mjs');   // the built worker with its voice routes closed
