@@ -46,8 +46,16 @@ for pr, changes, message in (
     verdict = P.weak_fails({"test_files": changes})
     assert verdict and message in verdict[0], (pr, verdict)
 
-source = f("oren2/ci/canary.test.js", lines("-", "assert.equal(hush(input), expected);"))
-assert W.findings([source, f("oren2/ci/hush.test.js", lines("+", "assert.deepEqual(hush(detail), expected);"), "added")]) == [], "#6036"
+# #6036 removed two issue-labelled checks from walk.test.js and rewrote them in hush.test.js.
+source = f("oren2/tests/walk.test.js", lines("-",
+    "ok('#5924 hush removes Hebrew from errors', require('../ci/hush').hush(input) === expected);",
+    "ok('#5924 escaped text is redacted', redacted === expected);",
+))
+destination = f("oren2/ci/hush.test.js", lines("+",
+    "assert.equal(hush(input), expected);",
+    "assert.equal(hush(encoded), expected);",
+), "added")
+assert W.findings([source, destination]) == [], "#6036"
 helper = "tools/runner/scenarios_5523/new_case.py"
 source = f("tools/runner/test_5523_scenarios.py", lines("-", "assert result == expected"))
 assert W.findings([source, f(helper, lines("+", "assert run() == expected"), "added")]) == [], "#5774"

@@ -41,7 +41,7 @@ def _related(source, deleted_checks, destination):
     if re.search(rf"(?:^|_){re.escape(topic)}(?:_|$)", source_name):
         return True
     return not topic.isdecimal() and any(
-        re.search(rf"\b{re.escape(topic)}\b", re.split(r"#|//", line, maxsplit=1)[0], re.I)
+        re.search(rf"\b{re.escape(topic)}\b", re.split(r"\s(?:#|//)\s", line, maxsplit=1)[0], re.I)
         for line in deleted_checks
     )
 
