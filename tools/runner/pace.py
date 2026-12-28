@@ -95,7 +95,10 @@ def evaluate(week_pct, week_reset, hist, now, daily_pts, far=DEFAULT_FAR, limit=
     prev = prev or {}
     if not daily_pts or daily_pts <= 0: return {"level": "off", "at": now}
     if week_pct is None or week_reset is None or week_reset <= now: return {"level": "unknown", "at": now}
-    tg = target(week_reset, now, daily_pts)
+    import limits
+    drop = limits.last_drop(hist, now)                    # #6455: after a drop of the week % the pace counts from it, not from the week's start
+    if drop and drop[0] > week_start(week_reset) + DAY / 24: tg = drop[1] + daily_pts * (now - drop[0]) / DAY
+    else: tg = target(week_reset, now, daily_pts)
     diff = float(week_pct) - tg
     lv = level_of(diff, far, prev.get("level") if prev.get("week_reset") == week_reset else "behind")
     pv = prev if prev.get("week_reset") == week_reset and prev.get("level") == "far" else {}
