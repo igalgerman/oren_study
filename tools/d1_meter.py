@@ -15,6 +15,9 @@ QUERY = ("query($a:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag
 # #5818 rows written per statement and database, of all the account's databases (the write limit is the account's)
 WRITERS = ("query($a:String!,$s:Time!,$e:Time!){viewer{accounts(filter:{accountTag:$a}){"
            "d1QueriesAdaptiveGroups(limit:1000,orderBy:[sum_rowsWritten_DESC],filter:{datetimeHour_geq:$s,datetimeHour_lt:$e}){dimensions{query databaseId} sum{rowsWritten}}}}}")
+# #6442 the same for the rows read
+READERS = WRITERS.replace("sum_rowsWritten_DESC", "sum_rowsRead_DESC").replace("sum{rowsWritten}", "sum{rowsRead}")
+READ_FROM = re.compile(r"""\bFROM\s+["`]?([A-Za-z_]\w*)""", re.I)
 STATEMENT = re.compile(r"""^\s*(INSERT|REPLACE|UPDATE|DELETE)\b(?:\s+OR\s+\w+)?(?:\s+(?:INTO|FROM))?\s+["`]?(\w+)""", re.I)
 
 def read_token(home=None):
@@ -84,21 +87,37 @@ def read_daily_usage(home=None, call=None, now=None):
     return workers, counts("kvOperationsAdaptiveGroups", "actionType")
 
 
-def top_writers(home=None, call=None, now=None, window=86400, n=5):
-    """#5818 -> [("INSERT events @<database id, 8 characters>", percent of all rows written), ...] of the last `window` seconds, the biggest first; None when there is no token / no usable answer.
+def _top(query, stat, field, home, call, now, window, n):
+    """-> [("VERB table @<database id, 8 characters>", percent of all), ...] of the last `window` seconds, the biggest first; None when there is no token / no usable answer.
     Only the verb, the table and the database of a statement leave here, never its text."""
     tok = read_token(home)
     if not tok: return None
     t = time.time() if now is None else now; iso = lambda x: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(x))
-    st, d = (call or post)({"query": WRITERS, "variables": {"a": ACC, "s": iso(t - window), "e": iso(t)}}, tok)
+    st, d = (call or post)({"query": query, "variables": {"a": ACC, "s": iso(t - window), "e": iso(t)}}, tok)
     try:
         by = {}
         for g in d["data"]["viewer"]["accounts"][0]["d1QueriesAdaptiveGroups"]:
-            m = STATEMENT.match(g["dimensions"]["query"]); k = (f"{m[1].upper()} {m[2]}" if m else "other") + " @" + g["dimensions"]["databaseId"][:8]
-            by[k] = by.get(k, 0) + g["sum"]["rowsWritten"]
+            m = stat(g["dimensions"]["query"]); k = (m or "other") + " @" + g["dimensions"]["databaseId"][:8]
+            by[k] = by.get(k, 0) + g["sum"][field]
         total = sum(by.values())
         return [(k, round(v * 100 / total)) for k, v in sorted(by.items(), key=lambda x: (-x[1], x[0]))[:n] if v] if total else []
     except Exception: return None
+
+def _written_name(q):
+    m = STATEMENT.match(q)
+    return f"{m[1].upper()} {m[2]}" if m else None
+
+def _read_name(q):
+    m = READ_FROM.search(q)
+    return f"SELECT {m[1]}" if re.match(r"\s*(SELECT|WITH)\b", q, re.I) and m else _written_name(q)
+
+def top_writers(home=None, call=None, now=None, window=86400, n=5):
+    """#5818 the statements that wrote the most rows: [("INSERT events @1a2b3c4d", percent), ...]."""
+    return _top(WRITERS, _written_name, "rowsWritten", home, call, now, window, n)
+
+def top_readers(home=None, call=None, now=None, window=86400, n=5):
+    """#6442 the statements that read the most rows: [("SELECT questions @1a2b3c4d", percent), ...]."""
+    return _top(READERS, _read_name, "rowsRead", home, call, now, window, n)
 
 def writers_text(top): return ", ".join(f"{k} {p}%" for k, p in top)
 
