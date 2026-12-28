@@ -150,9 +150,9 @@ def stack_waits(n, info):
     at = (info["pr"], info.get("sha") or "")
     prs = _R().cached_prs()
     if prs is not None:      # #5857: a status line: the parent is open in the cached list and so is its PR, and the merge guard's stored answer did not release it (#5425); not kept for the pass, which reads live
-        open_prs = {p.get("number") for p in prs}
+        open_prs = {str(p.get("number")) for p in prs}
         return bool(_R().stack_refusal([n], state=lambda b: "OPEN" if _R().blocker_open(b) else "CLOSED", labels=lambda b: [],
-                                       merged=lambda b, v: isinstance(v, dict) and bool(v.get("pr")) and (v["pr"] not in open_prs or _own_pr(v, at[0]) or _released(v, *at))))
+                                       merged=lambda b, v: isinstance(v, dict) and bool(v.get("pr")) and (str(v["pr"]) not in open_prs or _own_pr(v, at[0]) or _released(v, *at))))
     t = _R().time.time(); hit = _STACK_CACHE.get(n)
     if not hit or t - hit[0] >= STACK_TTL_S or hit[2] != at: hit = _STACK_CACHE[n] = (t, _R().stack_refusal([n], pr=at[0], sha=at[1]), at)
     return bool(hit[1])
