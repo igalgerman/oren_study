@@ -853,6 +853,35 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     return failures;
   });
   ok('#6250 both activity help lines are in the friend\'s voice list', !activityHelp.length, activityHelp.join(' | '));
+  // --- #6406 at 390×844, the chess light/dark hint leaves both controls clear ---
+  if (L.variant === 'phone') {
+    await p.evaluate(() => {
+      window.OREN.save.set.skip = 'all';
+      document.querySelector('#ov').hidden = true;
+      window.TAL.ACT['chess-board'].run(() => {});
+      window.CHESS.cur.solve(); // Finish the row task to reach light/dark.
+    });
+    await p.waitForFunction(() => window.__quiz.i === 1);
+    // Keep the hint visible long enough to measure the bubble at full size.
+    await p.evaluate(() => { window.__fast = false; });
+    await p.locator('#sTal .helpbtn').tap();
+    const layout = await p.evaluate(() => {
+      window.__fast = true;
+      const bubble = document.querySelector('.frc .frb:not([hidden])');
+      if (bubble) bubble.getAnimations().forEach(animation => animation.finish());
+      const rect = element => element && element.getBoundingClientRect().toJSON();
+      return {
+        bubble: rect(bubble),
+        help: rect(document.querySelector('#sTal .helpbtn')),
+        skip: rect(document.querySelector('#sTal .skipbtn'))
+      };
+    });
+    const visible = box => box && box.width > 0 && box.height > 0;
+    const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    ok('#6406 the chess light/dark hint clears help and skip on a phone',
+      [layout.bubble, layout.help, layout.skip].every(visible)
+        && !overlaps(layout.bubble, layout.help) && !overlaps(layout.bubble, layout.skip), JSON.stringify(layout));
+  }
   // --- #6206 the 'did you like it?' strip on home never sits on a button: the usual home, a home taller than the window (a long friend line), home with the doors (no daily path); scrolled up and down ---
   { const c6 = await b.newContext(L.VIEWPORT); await L.fixedClock(c6);
     await c6.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; window.__moments = false; });
