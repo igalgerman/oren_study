@@ -6,7 +6,7 @@ Usage: python3 tools/runner/codex_task.py run <issue> --model M --effort E --quo
        python3 tools/runner/codex_task.py usage                                                     (plan percent now; no run)
 Codex runs as its own separate user (codex_launch.py; Windows, or Linux #5324) in a plain copy of the files: no .git, no token. The factory does the git work
 in its own worktree: copy back, push checks (protected files, the name guard, known secrets), commit, push to lane/<n> (never forced, every
-command through .claude/hooks/guard.py), PR, then the same cloud review as every PR; merge.yml merges as for any other. Nothing from the
+command through .claude/hooks/guard.py), PR, then the same cloud review as every PR; the runner merges as for any other. Nothing from the
 task folder is ever executed by the factory, and its git hooks are off.
 The rules have one source: AGENTS.md and .agents/skills are written into the copy from CLAUDE.md and .claude/skills, never committed."""
 import argparse, contextlib, hashlib, json, os, re, shutil, sys, threading, time

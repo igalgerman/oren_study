@@ -186,7 +186,8 @@ with (patch.object(r, "find_pr", return_value=7),
       patch.object(r, "mech_update", return_value=(2, "CONFLICTS\na.py", "")) as sync,
       patch.object(r, "set_where", side_effect=AdmissionPassed)):
     def main_checks(status, conclusion):
-        return 0, json.dumps({"check_runs": [{"name": "tools", "status": status, "conclusion": conclusion}]})
+        return 0, json.dumps({"check_runs": [{"name": "tools", "status": status, "conclusion": conclusion, "check_suite": {"id": 1}}],
+                              "workflow_runs": [{"check_suite_id": 1, "name": "tests"}]})
 
     api.return_value = main_checks("completed", "failure")
     assert r.process_locked(issue, "remote").startswith("WAITING:")
