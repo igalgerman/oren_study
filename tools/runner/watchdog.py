@@ -1465,7 +1465,7 @@ def blocked_task_line(issues, prs=(), held=None, parked=()):
     pr_by_issue = {stats.pr_issue(p): p["number"] for p in prs}
     going = runner_samefile.working_only(issues) if (held or {}).get("same_file") else []
     orders = doublework.ready_orders(issues) if (held or {}).get("same_file") else []
-    counts, details = {}, []
+    counts, details, unnamed = {}, [], []
     for n, i in sorted(by.items()):
         labels = set(i["labels"])
         if n in parked or labels & {"later", "in-progress"}:
@@ -1497,7 +1497,8 @@ def blocked_task_line(issues, prs=(), held=None, parked=()):
             else:
                 continue
         counts[kind] = counts.get(kind, 0) + 1
-        details.append(f"#{n} {detail}")
+        (unnamed if kind == "no named reason" else details).append(f"#{n} {detail}")
+    details = unnamed + details      # #5714: a task with no named reason is never cut off the shown five
     if not details:
         return None
     totals = ", ".join(f"{count} {kind}" for kind, count in sorted(counts.items()))

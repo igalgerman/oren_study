@@ -13,7 +13,6 @@ RULE_HE = {
     "AUTO-MERGE-DISARM": "מיזוג אוטומטי לא בוטל",
     "BACKLOG-UPKEEP-IDLE": "ניקוי הרשימה לא רץ",
     "BACKUP": "הגיבוי היומי לא הצליח",
-    "BLOCKED-SHARE": "יותר מדי משימות חסומות",
     "BOARD-MISMATCH": "הלוח לא תואם למקור",
     "CANARY": "בדיקת המסלול נכשלה",
     "CF-DAILY-USAGE": "מכסת קלאודפלייר היומית כמעט נגמרה",
