@@ -34,7 +34,7 @@ __all__ = ['head_modified', '_marker_ranges', 'BUILT_FILES', 'head_moved', 'merg
            'merge_block', '_merge_block', 'checks_green', 'merge_ok_post_if_green', 'SWEEP_CARDS_PER_PASS', '_SWEEP_LOOKED', 'merge_ok_sweep', '_pr_git', 'skip_model_run', '_approver_ask',
            'APPROVER_ASK', 'approver_cap_wait', 'APPROVER_CAP', '_approver_first_kind', 'APPROVER_FIRST', 'MERGE_OK_POST', '_approver_notice', 'APPROVER_NOTICE', 'guard_wait_line', 'MergeOkUpdated', 'review_level',
            'record_review', '_review_ok', 'REVIEW_OK', '_approved_for', 'approver_done', 'model_gate_cleared', 'merged_head', 'merged_by_kind', '_MO', 'APPROVER_WHY_HE', 'approver_why',
-           '_approver_stuck', 'APPROVER_STUCK', '_approver_retry_file', '_approver_alarmed_file', 'approver_retrying', 'approver_silent_step', 'approver_first_stuck', '_not_started_tail',
+           '_approver_stuck', 'APPROVER_STUCK', '_approver_retry_file', '_approver_alarmed_file', 'his_file_renamed', 'HIS_FILE_RENAMED', 'approver_retrying', 'APPROVER_AGAIN_H', 'approver_again', 'approver_silent_step', 'approver_first_stuck', '_not_started_tail',
            'CARD_STUCK', 'model_gate_wait', 'MODEL_GATE_REFUSAL', 'carry_main_moves', 'merge_ok_wait', '_merge_ok_wait', 'parse_verdict', '_on_head', 'head_verdict', 'merge_ok_hold',
            '_behind_by', 'BEHIND_BY', 'main_moved_while_held', '_mark_refused', 'held_main_only_rule', '_held_main_only', 'HELD_MAIN_ONLY', 'MAIN_RED', '_main_red_safe', 'red_releases',
            'held_follows', 'held_merge_ok', 'GateUnreadable', 'merge_rules_where_pc', 'MergeOkWaiting', 'GATE_CHECK', 'gate_checks', 'disable_auto', 'mech_update', 'HeldRed', 'held_red',
@@ -449,10 +449,10 @@ TIER_R_PATHS = (".github/workflows/", "tools/runner/merge.py", "tools/runner/mer
                 "tools/runner/trust.py", "tools/runner/console_mirror.py", "tools/console/console_part.js")
 
 def tier_r_path(path):
-    """Pure (#1390): True for a merge-gate / owner-question / workflow / secrets path (a change there needs the owner's merge-OK)."""
+    """Pure (#1390): True for a merge-gate / owner-question / workflow / money or secrets path (#5299: the Opus approver decides it) and for the owner's fixed list (approver.owner_path: his card)."""
     p = (path or "").replace("\\", "/")
     import approver         # #2644 / #3295: stable release, hardware, outward sends, the cutover, owner scripts, privacy files and FLOW.md are labelled so the Opus approver decides them first
-    return p.startswith(TIER_R_PATHS) or "secret" in p.lower() or approver.moved_path(p)
+    return p.startswith(TIER_R_PATHS) or "secret" in p.lower() or approver.owner_path(p) or approver.moved_path(p)
 
 # #1945: the ONE exception to the workflow Tier R path: a patch whose every changed line is a timeout-minutes / retry cap with a number
 RE_CAP_LINE = re.compile(r"^\s*(timeout-minutes|max[-_]attempts|retries|retry[-_]count|attempts)\s*:\s*\d+\s*(#.*)?$", re.I)
@@ -494,8 +494,8 @@ def effective_labels(d, issue_labels, log=None):
         names = issue_labels(n)
         if names is None: return labels, f"cannot read the PR issue labels of #{n}"
         for nm in names:
-            if nm in ("no-automerge", "owner-merge", "keep-owner"): add(nm)     # #2837: keep-owner = the issue needs the owner's merge-OK in its own words
-    if "keep-owner" in have: add("owner-merge")      # #2837: keep-owner (the PR's or its issue's) needs the owner's merge-OK card for the head, never the no-card route
+            if nm in ("no-automerge", "owner-merge", "keep-owner"): add(nm)     # #2837, #5299: keep-owner = the issue asks for a careful look before the merge
+    if "keep-owner" in have: add("owner-merge")      # #2837: keep-owner (the PR's or its issue's) never takes the no-card route; #5299: the Opus approver decides it (kind owner-label), not an owner card
     if tier_r_files(d.get("files"), d.get("patches")): add("owner-merge")      # #1945: d["patches"] = {path: patch}, set by with_patches
     return labels, ""
 
@@ -679,7 +679,7 @@ def _approver_carried(pr, head, issues, cs=None, log=None):
     except Exception: return ""
 
 def _approver_reject_carried(pr, head, issues, cs=None, log=None):
-    """#4962: the older head whose OWNER-ONLY approver REJECT carries to `head` ('' = none): only main moved since it (mechsync.only_main_moved: the PR's own diff is
+    """#4962: the older head whose owner-card approver REJECT (#5299: severity.owner_card) carries to `head` ('' = none): only main moved since it (mechsync.only_main_moved: the PR's own diff is
     unchanged), so the owner decides the same diff and a new Opus run would only say the same again. Remembered (approver_rcarry_<sha12>) and logged once in
     review_log.jsonl (kind approver_reject_carry). Only this runner's own approver codes count. Never raises (any doubt = '': the approver runs as before)."""
     import approver, mechsync, review_log
@@ -703,7 +703,7 @@ def _approver_reject_carried(pr, head, issues, cs=None, log=None):
         if not old: _CARRY_MISS[("r", pr, head)] = (_R().time.time(), cs); return ""
         f = _approver_rcarry(pr, head, issues); f.parent.mkdir(parents=True, exist_ok=True); f.write_text(old, encoding="utf-8")
         review_log.approver_reject_carry(pr, old, head, _R().RUNS)
-        msg = f"#4962: PR #{pr} head {head[:7]}: only main moved since head {old[:7]}, whose OWNER-ONLY approver REJECT stands: no new approver run, the owner card says so"
+        msg = f"#4962: PR #{pr} head {head[:7]}: only main moved since head {old[:7]}, whose approver REJECT (a real secret or paid limit) stands: no new approver run, the owner card says so"
         _R().log_to(log, "[runner] " + msg) if log else _R().log_line(msg)
         return old
     except Exception: return ""
@@ -1126,9 +1126,22 @@ def approver_retrying(pr, head, issues):
     """#4672: True while the one retry of a silent approver runs (retried, second answer not yet missing): no owner card is due and the board's WAITS-NO-CARD skips it."""
     return _approver_retry_file(pr, head, issues).exists() and not _approver_alarmed_file(pr, head, issues).exists()
 
+APPROVER_AGAIN_H = 6      # #5299: no owner card stands in for a missing approver: this long after a refused start or a second silent run it is asked again
+
+def approver_again(pr, sha, issues, now=None):
+    """#5299: True when the approver of this head was refused by the run cap, or was silent twice, APPROVER_AGAIN_H hours ago: its markers are cleared, so the caller's next step starts it again. Never raises."""
+    try:
+        old = (now or _R().time.time()) - APPROVER_AGAIN_H * 3600
+        refused, alarmed = _R()._approver_refused(pr, sha, issues), _approver_alarmed_file(pr, sha, issues)
+        if not any(f.exists() and f.stat().st_mtime <= old for f in (refused, alarmed)): return False
+        for f in (refused, alarmed, _approver_retry_file(pr, sha, issues), _R()._approver_mark(pr, sha, issues), _approver_lost(pr, sha, issues)): f.unlink(missing_ok=True)
+        _R().log_line(f"#5299: PR #{pr} head {sha[:7]}: the approver is asked again ({APPROVER_AGAIN_H} h after a refused or silent run)")
+        return True
+    except Exception: return False
+
 def approver_silent_step(pr, sha, issues, st, d=None, log=None):
     """#4672: a started approver that left no verdict ('no answer') is started again ONCE (fresh code; the state is '' = still working). A second silent run raises
-    ONE alarm naming the PR and head, then stays 'no answer' (the owner card). Only a caller with `d` (that can start a run) acts; any other state passes through."""
+    ONE alarm naming the PR and head, then stays 'no answer' (#5299: no owner card; approver_again asks it again hours later). Only a caller with `d` (that can start a run) acts; any other state passes through."""
     if _approver_budget(pr, issues).get("blocked"): return APPROVER_CAP
     if st != "no answer" or d is None: return st
     retry = _approver_retry_file(pr, sha, issues)
@@ -1144,7 +1157,7 @@ def approver_silent_step(pr, sha, issues, st, d=None, log=None):
     al = _approver_alarmed_file(pr, sha, issues)
     if not al.exists():
         al.write_text(str(int(_R().time.time())), encoding="utf-8")
-        try: __import__("alerts").raise_alarm("MERGE-GAP", f"approver-{pr}-{sha[:7]}", f"WATCHDOG (#4672): the merge approver of PR #{pr} head {sha[:7]} left no verdict twice (started again once): the owner card is made, look at the approver run.")
+        try: __import__("alerts").raise_alarm("MERGE-GAP", f"approver-{pr}-{sha[:7]}", f"WATCHDOG (#4672): the merge approver of PR #{pr} head {sha[:7]} left no verdict twice (started again once): no owner card is made (#5299), it is started again in {APPROVER_AGAIN_H} h. Who must act: the orchestrator, look at the approver run.")
         except Exception: pass
     return "no answer"
 
@@ -1156,6 +1169,7 @@ def approver_first_stuck(pr, sha, issues, d=None, log=None):
     if approver_cap_wait(pr, issues, log): return APPROVER_CAP
     _R()._approver_rerun(pr, sha, issues, (d or {}).get("labels") or (), log)
     if not _R()._approver_code(pr, sha, issues) and (w := _R()._MO.after_no(pr, sha, issues) if _R()._approver_carried(pr, sha, issues, log=log) else _R()._MO.UNREAD if _R()._head_codes(pr, sha, issues) and _R()._pr_comments(pr, log) is None else None) is not None: return w      # #4806: an older head's APPROVE carries (only main moved): nothing is stuck; #5685: only a lost code (#4391) is left and its verdict is unreadable: a failed read, not 'not started'
+    if d is not None: approver_again(pr, sha, issues)      # #5299
     if d is not None and not _R()._approver_code(pr, sha, issues): _R().APPROVER_ASK(pr, sha, issues, d, log)
     st = _R().approver_silent_step(pr, sha, issues, _R().APPROVER_STUCK(pr, sha, issues), d, log) or ("" if _R()._approver_code(pr, sha, issues) or __import__("approver").pending_equivalent(_R(), pr, sha, issues, log) else "not started")     # #4672: one retry of a silent approver
     if st == "not started" and d is not None: _R()._approver_mark(pr, sha, issues).unlink(missing_ok=True)       # #3615: a start that never ran is retried (APPROVER_ASK once the marker is gone), never an owner card; only a caller that can ask again clears it (a status read has no side effect)
@@ -1164,7 +1178,7 @@ def _not_started_tail(pr, sha, issues, stuck):
     """#4631: ' - approver NOT started: <reason>' for the WAITING line when the start did not happen (never the bare wait)."""
     if stuck != "not started": return ""
     return " - approver NOT started: " + (approver_not_started_why(pr, sha, issues) or "no start recorded (see the runner log)")
-CARD_STUCK = ("rejected", "no answer", "refused", _MO.AFTER_NO)      # #3615: the only approver states that give an approver-first PR an owner card: it decided or went silent on THIS head. 'not started' = start it again
+CARD_STUCK = ("rejected", "no answer", "refused", _MO.AFTER_NO)      # #3615: the approver states that end its wait on THIS head ('not started' = start it again). #5299: whether a card is made is merge_ok.card_allowed's: only a REJECT for a real secret or paid limit, or his own 'no'
 
 def _wait_for_approver_cap(pr, sha, issues):
     raise _R().MergeOkWaiting(f"PR #{pr}: {APPROVER_CAP}", pr=pr, sha=sha, issues=issues, model=True, equivalent_wait=True)
@@ -1212,6 +1226,14 @@ def merge_ok_wait(pr, sha, log=None, update=None):
     except _R().MergeOkWaiting:
         _R().disable_auto(pr, log); raise
 
+def his_file_renamed(pr, log=None):
+    """#5299: True when the PR renames a file of the owner's fixed list (approver.owner_path), or GitHub cuts its file list. An unreadable list raises GateUnreadable (tried again), never 'no'."""
+    import approver
+    files, _pt, state = _R()._approver_files_read(pr, log)
+    if state == "failed": raise GateUnreadable("cannot read PR files (a rename of the owner's fixed list cannot be ruled out)")
+    return files is None or any(approver.owner_path(f.get("previous") or "") for f in files)
+HIS_FILE_RENAMED = his_file_renamed          # tests swap in a fake (#5299)
+
 def _merge_ok_wait(pr, sha, log=None, update=None):
     """#904: Tier R PR (labels no-automerge / owner-merge) whose owner merge-OK for the reviewed head `sha` is not open yet: with green
     checks, post ONE owner-card item (merge-ok; the review PASS is a precondition of calling ci_integrate at all), then raise MergeOkWaiting
@@ -1228,6 +1250,9 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
     if approver_cap_wait(pr, issues, log): _wait_for_approver_cap(pr, sha, issues)
     if d.get("baseRefName") not in (None, "", _R().BRANCH):           # #3615: stacked on another open PR: no card, no approver; the base merges first
         raise _R().MergeOkWaiting(f"PR #{pr} is stacked on {d.get('baseRefName')}: waits for its base (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
+    if not merge_ok.owner_labels(d.get("labels")) and _R().HIS_FILE_RENAMED(pr, log):      # #5299: `gh pr view` shows only the new name: the label makes every later step (card, wait, guard) see it
+        if _R().gh("api", "-X", "POST", f"repos/{_R().cur_repo()}/issues/{pr}/labels", "-f", "labels[]=owner-merge", log=log)[0]: raise GateUnreadable(f"cannot label PR #{pr} owner-merge (a file of the owner's fixed list is renamed)")
+        d["labels"] = list(d.get("labels") or []) + [{"name": "owner-merge"}]
     if not merge_ok.owner_labels(d.get("labels")):
         if _R().merge_rules_where_pc(): model_gate_wait(pr, sha, d, issues, log, update)     # #2644: Opus medium+ review on this head, or the Opus approver first
         return
@@ -1375,6 +1400,7 @@ def held_merge_ok(n, info, gate=None):
         return True
     st = (gate or _R().MERGE_OK)(h.get("pr"), h.get("sha"), h.get("issues") or [n])
     if st == "closed":
+        if approver_again(h.get("pr"), h.get("sha"), h.get("issues") or [n]): f.unlink(missing_ok=True); return False      # #5299: the merge step asks the approver again
         _R().MERGE_OK_POST(h.get("pr"), h.get("sha"), h.get("issues") or [n])     # #1349: checks that turned green after the hold started
         _mark_refused(f, h)
         return True

@@ -87,6 +87,7 @@ R.MERGE_OK = lambda *a: "closed"
 R.BEHIND_BY = lambda pr, sha: 0                                      # #3830: a held head is not behind main here (the release on a main move: test_approver_main_sync.py)
 # the card's reason reaches the card text (ensure_item no longer shadows `why`)
 got = []
+M.CARD_ALLOWED = lambda *a: True      # #5299: an owner-only change; which changes are the owner's: test_5299_no_merge_card.py
 M.ensure_item(44, [44], H1, "t", "VERDICT: PASS", "r/x", post=lambda key, q, gates=(), **kw: got.append(q) or "u", live=lambda: ("OPEN", H1), existing=[], why="הבודק העצמאי (Opus) דחה את השינוי")
 assert got and "אצלך כי: הבודק העצמאי (Opus) דחה" in got[0], got
 # the merge guard has the same rule: tested in test_merge_ok.py (#2644)
@@ -99,20 +100,22 @@ assert R.tier_r_path("tools/runner/slack_bridge.py") and not R.tier_r_path("oren
 doc = (Path(__file__).resolve().parents[2] / "docs/agents/owner-only-areas.md").read_text(encoding="utf-8")
 for w in ("CLAUDE.md", "secrets", "money", "privacy", "force push", "stable release", "hardware", "outward sends", "three-repos"): assert w in doc, w
 import merge_rules
-for files, he in ((F("CLAUDE.md"), "חוקי"), (F("tools/kid_api_credit.py"), "סודות")):      # #3295: the kept kinds still name themselves
-    got = A.plain_he(merge_rules.owner_reason(files)); assert he in got, (files, got)
-for files in (F("tools/kid_name_x.py"), F("tools/release_stable.py"), F("tools/hardware/a.py"), F("tools/runner/owner_push.py"), F("tools/runner/three_repos.py")):      # #3295: moved to the approver
+KEY = {"tools/kid_api_credit.py": "@@ -1 +1 @@\n+password = 'hunter2hunter2'\n"}
+for files, he in ((F("tools/runner/trust.py"), "חוקי"), (F("tools/kid_api_credit.py"), "סודות")):      # #3295, #5299: the kept kinds still name themselves
+    got = A.plain_he(merge_rules.owner_reason(files, (), KEY)); assert he in got, (files, got)
+for files in (F("tools/kid_name_x.py"), F("tools/release_stable.py"), F("tools/hardware/a.py"), F("tools/runner/owner_push.py"), F("tools/runner/three_repos.py"), F("CLAUDE.md"), F("tools/kid_api_credit.py")):      # #3295, #5299: moved to the approver
     assert merge_rules.owner_reason(files) == "" and merge_rules.approver_first_refusal(files), files
 assert "תווית" in A.plain_he("", [{"name": "owner-merge"}])
 # the owner card carries the area
 q = M.question(7, H1, "t", "VERDICT: PASS", "r/x", "סודות, מפתחות, כניסות או כסף")
 assert "אצלך כי: סודות" in q and "merge-ok PR #7 head " + H1 in q and M.is_merge_ok(q) and "אצלך כי" not in M.question(7, H1, "t", "PASS", "r/x")
 
-# --- dry run: three PR shapes (docs-only with Opus ok, tooling with Sonnet review, a settings change)
+# --- dry run: docs-only with Opus ok, tooling with Sonnet review, #5299: a kind only the approver may merge (also after an Opus review), a label, the owner's fixed list
 assert D.decide(F("docs/a.md"), [], {}, True) == ("auto", "")
 assert D.decide(F("tools/runner/watchdog.py"), [], {}, False) == ("approver-first", "")
-k, area = D.decide(F("tools/runner/watchdog.py", "CLAUDE.md"), [], {}, True); assert k == "owner" and "חוקי" in area, (k, area)
-assert D.decide(F("oren2/talents.js"), [{"name": "owner-merge"}], {}, True)[0] == "owner"
+assert D.decide(F("tools/runner/watchdog.py", "CLAUDE.md"), [], {}, True) == ("approver-first", "")
+assert D.decide(F("oren2/talents.js"), [{"name": "owner-merge"}], {}, True) == ("approver-first", "")
+k, area = D.decide(F("tools/runner/watchdog.py", ".claude/hooks/x.py"), [], {}, True); assert k == "owner" and "חוקי" in area, (k, area)
 
 # --- daily count
 ev = [{"event": "merged", "ts": 100}, {"event": "merged", "ts": 100, "by": "owner"}, {"event": "merged", "ts": 100, "by": "approver"}, {"event": "merged", "ts": 1}, {"event": "deployed", "ts": 100}]
