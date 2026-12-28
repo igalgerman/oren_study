@@ -88,6 +88,24 @@ assert R.decide_lanes({**f, "n_week": 3}, prev, {}, NOW)["lanes"] == 0
 assert R.floor_clamp({**f, "need": 1.0}, 5, NOW)["lanes"] == 0
 assert R.zero_note(f, NOW)["text"].startswith("0 lanes because the 5-hour window")
 
+# --- through governor + cost_step: the week count holds no 5h cap, so the 5h window is named when it is the tighter one
+def step(five_pct):
+    usage = {"at": datetime.fromtimestamp(NOW, timezone.utc).isoformat(), "week_pct": 20.0, "week_reset": datetime.fromtimestamp(RESET, timezone.utc).isoformat(),
+             "five_h_pct": five_pct, "five_h_reset": datetime.fromtimestamp(NOW + 4 * H, timezone.utc).isoformat()}
+    rates = L.across({"cost": 0.30, "base_h": 0.05, "source": "measured", "k": 8.0}, NOW, RESET, {})
+    gv = R.governor(usage, [], NOW, g={"b": 0.30, "b0": 0.05, "budget_only": True}, ready=10)
+    return R.cost_step({**gv, "rates": rates}, gv["lanes"], [], NOW)
+saved_cfg = dict(R.CFG); R.CFG.pop("usage_double_until", None)
+empty, full = step(0.0), step(85.0)
+R.CFG.clear(); R.CFG.update(saved_cfg)
+assert full["auto"]["week_lanes"] == empty["auto"]["week_lanes"] == empty["lanes"], (empty["why"], full["why"])
+assert full["auto"]["binding"] == "5h" and full["lanes"] == full["auto"]["five_lanes"] < full["auto"]["week_lanes"], full["why"]
+
+# --- the calibration scales count once: both windows use the same cost
+scaled = L.across(F.scaled({"cost": 0.2, "base_h": 0.1, "k": 8.0}, 1.5, 2.0), NOW, RESET, {})
+fi = L.five_input({"rates": scaled, "pct": 50.0, "reset": NOW + 4 * H}, NOW, {"cap_5h": 97.0, "k": 8.0}, {})
+assert (fi["cost"], fi["base"]) == (scaled["cost"], scaled["base_h"]), fi
+
 # --- the line and the panel: both limits, percent, even pace since the drop, reset, binding one, measured or estimated
 gv = {"week_pct": 8.0, "week_reset": RESET, "pct": 14.0, "reset": NOW + 4 * H, "rates": {"source": "estimate"}, "auto": {"binding": "5h", "target": 100, "reserve": 0}}
 lim = L.summary(gv, old + new, NOW, 97.0, {"rows": [], "split": None})

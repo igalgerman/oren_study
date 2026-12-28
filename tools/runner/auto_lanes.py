@@ -145,12 +145,14 @@ def apply(gv, core_lanes, hist, now, g, prev=None):
         r = g.get("rates")
         m = {"control": r["base_h"], "cost": r["cost"]} if r else lane_cost.measure(hist, now)      # #2875: the weekly view's own two numbers
         cost = m["cost"] or PRIOR_COST
+        five_n = limits.five_lanes(g.get("five"), now)
+        if five_n is not None: hi = min(int(gv.get("n_hi_week", gv["n_hi"])), int(g.get("ceiling") or gv.get("n_hi_week", gv["n_hi"])))      # #6455: the week count holds no 5h cap; the 5h window is compared below
         n = plan(st, m["control"], cost, lo, hi)
         need_lanes = int(round(max(0.0, st["need_rate"] - (m["control"] or 0.0)) / cost))
         if prev is not None and st["room"] > 0:             # a burst day (no room) drops to the floor at once; otherwise at most `step` per pass
             s = int(g.get("step", 2)); n = max(int(prev) - s, min(int(prev) + s, n))
         n = max(lo, min(n, max(hi, lo)))
-        week_n, five_n, binding = n, limits.five_lanes(g.get("five"), now), "week"      # #6455: the smaller of what the two windows pay
+        week_n, binding = n, "week"      # #6455: the smaller of what the two windows pay
         if five_n is not None:
             five_n = min(five_n, max(hi, lo))
             if five_n < n: n, binding, need_lanes = five_n, "5h", min(need_lanes, five_n)      # no LANES-SHORT alarm over the 5h cut

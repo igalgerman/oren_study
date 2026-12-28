@@ -94,7 +94,7 @@ def five_input(gv, now, gov, cfg):
     cost, base = r.get("raw", (r["cost"], r["base_h"]))
     raw = across({"cost": cost, "base_h": base}, now, gv["reset"], cfg)
     return {"pct": gv["pct"], "reset": gv["reset"], "cap": gov["cap_5h"], "k": r.get("k") or gov["k"],
-            "cost": raw["cost"] * r.get("cost_scale", 1.0), "base": raw["base_h"] * r.get("base_scale", 1.0)}
+            "cost": raw["cost"], "base": raw["base_h"]}      # r already holds cost_scale / base_scale (forecast.scaled)
 
 def split(rows, sp):
     """usage table rows + the meter split -> week points {workers, reviews, control, else, else_unknown}; else None = unknown (never 0)."""

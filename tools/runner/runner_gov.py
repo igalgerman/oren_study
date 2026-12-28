@@ -265,11 +265,12 @@ def lane_plan(W, H, F, h5, L, Q, prev, g, now=None):
     n_hi = min(L + Q if Q is not None and not g.get("budget_only") else g["ceiling"], n_5h, g["ceiling"])
     n_lo = floor_now(g, need, now) if Q else (1 if need > 0 and Q is None else 0)           # #1138: the owner's floor while work is ready
     n_hi = max(n_hi, n_lo)
+    n_hi_week = max(min(L + Q if Q is not None and not g.get("budget_only") else g["ceiling"], g["ceiling"]), n_lo)      # #6455: the week's own ceiling, without the 5h cap
     raw = max(float(n_lo), min(n_week, n_hi))
     n = prev if prev is not None and abs(raw - prev) < g["hyst"] else int(round(raw))
     if prev is not None: n = max(prev - g["step"], min(prev + g["step"], n))
     n = max(n_lo, min(n, int(n_hi)))
-    return n, {"n_lo": n_lo, "need": need, "n_week": n_week, "n_hi": n_hi, "n_lo": n_lo, "reserve": R, "c": C, "n_5h": n_5h}
+    return n, {"n_lo": n_lo, "need": need, "n_week": n_week, "n_hi": n_hi, "n_hi_week": n_hi_week, "n_lo": n_lo, "reserve": R, "c": C, "n_5h": n_5h}
 
 def new_week(prev_week_reset, usage_week_reset, now):
     """Pure (#3740): True when the previous decision belongs to the OLD week: its weekly reset time has passed, or the reading's reset time jumped about a week ahead of it.
@@ -344,7 +345,7 @@ def governor(usage, hist, now, g=None, prev=None, wins=None, stale_since=None, b
             else "night floor 0 (over the week budget)" if ready and parts["n_lo"] == 0 and lanes == 0
             else "ready/5h cap" if parts["n_week"] > parts["n_hi"] else "week pace")
     rule = rule.replace("floor 2", f"floor {parts['n_lo']}")
-    gv = {"lanes": lanes, "stop": stop, "pct": pct, "reset": reset, "mode": mode, "rule": rule, "hours": H, "budget_h": left, "p": p, "shift": shift, "need": parts["need"], "n_hi": parts["n_hi"], "n_lo": parts["n_lo"], "n_week": parts["n_week"],
+    gv = {"lanes": lanes, "stop": stop, "pct": pct, "reset": reset, "mode": mode, "rule": rule, "hours": H, "budget_h": left, "p": p, "shift": shift, "need": parts["need"], "n_hi": parts["n_hi"], "n_hi_week": parts["n_hi_week"], "n_lo": parts["n_lo"], "n_week": parts["n_week"],
           "reserve": parts["reserve"], "c": parts["c"], "ready": ready, "b": g["b"], "b0": g["b0"], "k": g["k"], "fit": g["fit"] if "fit" in g else False, "target": g["cap_5h"], "week_pct": wk, "week_reset": wreset, "why": why, "now": now,
           "burn_b": g.get("b_meas"),
           "projected": None if pct is None else pct + g["k"] * g["b"] * max(lanes, busy) * h5,
