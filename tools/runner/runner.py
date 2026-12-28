@@ -2698,6 +2698,7 @@ def remote_review_prompt(n, pr, round1="", plan=None):
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mp-code-review skill (the project skill, .claude/skills/mp-code-review); if it cannot load, review the same way yourself "
             f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Then post ONE comment on the PR (`gh pr comment {pr} --repo {cur_repo()} --body-file <file>`, "
             "file in your scratch dir). The runner reads ONLY that comment: put the verdict on its own line starting with VERDICT: (no backticks). "
+            f"If that comment cannot be posted (a refused or failed command), do not put the verdict anywhere else: post `RESULT: STUCK review of PR #{pr}: <why>` with `gh issue comment {n} --repo {REPO} --body <that line>` and stop. "
             + SKILL_NOTE_CLOUD + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1, n, pr)
             + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else "") + plan.get("delta", "") + TOKEN_NOTE + block)
 
@@ -2925,8 +2926,8 @@ def remote_review(n, pr, round1, start, get_verdict, sleep, clock, timeout_s=REV
     st = wait_remote(until_reported(get_verdict, clock), sleep, clock, timeout_s, poll_s, ended, warn=long_run_warn(n, "review"), warn_s=long_run_warn_s())
     wait_done(n, {"type": "verdict", "verdict": st.get("line") or ""}, rebuild=rebuild_wait)      # #2471
     if st["state"] == "ended": raise Ended("cloud review")
-    if st["state"] == "timeout":
-        return f"remote reviewer posted no VERDICT in {timeout_s // 60} min ({s.get('url', '')})", ""
+    if st["state"] == "timeout": return silent_reason(st, timeout_s, s.get("url", "")), ""
+    if st["line"].startswith("remote reviewer"): return st["line"], ""      # #6384: no verdict can come: the block names this reason
     note_tokens(n, "reviewer", token_grace(st, get_verdict, sleep, clock).get("comments") or [st.get("body") or ""])                       # #2051
     note_skills(task, [st.get("body") or ""], s.get("url") or f"pr{pr}")      # #1597: the cloud reviewer's SKILLS-USED / SKILL-LOAD-FAILED lines -> a usage row here
     return st.get("body") or st["line"], st["line"]
@@ -4399,8 +4400,7 @@ def process_locked(issue, where="local"):
             if ran and not (rnd == 1 and step == "fix"):          # #3675: the verdict follows the 1-5 findings; security second run, frozen scope, escalation, follow-up
                 def side_review(tag, prompt):
                     if where == "remote":
-                        since_ = utc()
-                        return remote_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"], take_as=f"review-{n}-sec-pr{pr}"), lambda: fresh_remote().review_status(pr, since=since_), poll_sleep, time.time, ended=over, task=prompt, backoff=time.sleep)[0]
+                        return cloud_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"], take_as=f"review-{n}-sec-pr{pr}"), lambda s: fresh_remote().review_status(pr, since=s), task=prompt, ended=over)[0]
                     with starts.for_pr(pr): return agent(f"review-{n}-{tag}{rnd}", prompt, lane_cwd(n, wt, log), READ_TOOLS, d / f"{tag}{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)[0]
                 sv = severity_round(n, pr, rnd, rv, verdict, side=side_review, title=issue.get("title") or "", labels=issue["labels"], poster=post_followup, striker=strike_followups,
                                     last_head=model_sha, head=reviewed["sha"], delta_patch=plan.get("delta_patch"),
@@ -4448,7 +4448,7 @@ def process_locked(issue, where="local"):
                 (d / f"test{rnd}.out").write_text(redact(ttext), encoding="utf-8")
                 kind, rv, verdict, text = "fix", ttext, ttext.splitlines()[0], ttext.splitlines()[0][len("VERDICT: FIX "):]
             if kind != "fix":
-                raise Blocked(verdict or "reviewer gave no VERDICT line" + (f": {rv[:300]}" if where == "remote" else ""))
+                raise Blocked(verdict or "reviewer gave no VERDICT line" + (f": {rv[:600]}" if where == "remote" or rv.startswith("remote review") else ""))
             if (_np := follow_open_pr(n, pr, log)) != pr or shared_fix_wait(n, _np, log, over):      # #4686: closed and redone while reviewed: review the new PR; #5913: waited for a shared PR's fix run: review again
                 pr = _np; rnd -= 1; step = "review"; tfail0 = False; reviews = []; model_sha = model_red = ""; continue
             if run_cap.fix_repeats(n, reviewed["sha"]): raise Blocked(f"a fix round on head {reviewed['sha'][:7]} pushed no new commit: not repeated (#4032)")
@@ -4572,7 +4572,7 @@ def process_locked(issue, where="local"):
                   if extra_ != "merge-safe": raise Parked(f"owner question: {text_[:200]}")
                 if kind_ not in ("pass", "notes", "purple"):
                   disable_auto(pr, log)
-                  raise Blocked(f"re-review of the moved head {new[:7]}: " + (verdict or "reviewer gave no VERDICT line"))
+                  raise Blocked(f"re-review of the moved head {new[:7]}: " + (verdict or f"reviewer gave no VERDICT line: {rv[:600]}"))
                 stat(n, lane, "review_pass", **me, colour="rereview")
                 reviewed["sha"] = new
                 outcome = integrate_with_resolve(integrate, resolve, 2, main_red=lambda: main_red_checks(cur_repo()))
