@@ -162,8 +162,9 @@ def update_card(body, **new):
     return CARD.sub(lambda _m: card, body, count=1) if card_of(body) else body.rstrip() + "\n\n" + card + "\n"
 
 # ---------- stage 1 ----------
-def intake(title, body, labels, creator, pool, *, mode="on"):
+def intake(title, body, labels, creator, pool, *, mode="on", matches=None):
     """-> {ok, reason, would_refuse, title, body, add_labels, hints}. mode off: untouched. log: the verdict is reported (would_refuse), nothing changes. on: refuses, writes the card.
+    matches, when supplied, is the precomputed ranking for this title and pool.
     A hands-off (money, privacy, secret, kid-safety) or owner task is never refused: it opens with a hint (the limits of the epic)."""
     res = {"ok": True, "reason": "", "would_refuse": False, "title": title, "body": body, "add_labels": [], "hints": []}
     try:
@@ -174,7 +175,7 @@ def intake(title, body, labels, creator, pool, *, mode="on"):
         why, hints = [], []
         if never_line(b2) is None: why.append("no `If never done: <what goes wrong if this is never done>` line (rule 10)")
         if is_tiny(t2, b2): why.append(f"a tiny task (under {TINY_POINTS} Acceptance points and {TINY_WORDS} words): add it to the checklist of an open task on the same subject, or batch it (/batch)")
-        near = similar(t2, pool)
+        near = similar(t2, pool) if matches is None else matches
         closed = [i for i in near if str(i.get("state") or "").upper() == "CLOSED"]
         if closed: why.append(f"near-same as closed #{closed[0]['number']} ({_clip(closed[0].get('title'), 60)}): reopen it with a comment instead of opening a new task (rule 21)")
         hints += [f"near-same open task #{i['number']}" for i in near if str(i.get("state") or "").upper() != "CLOSED"][:2]

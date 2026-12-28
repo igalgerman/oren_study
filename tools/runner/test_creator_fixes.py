@@ -328,7 +328,7 @@ class _P:
     returncode, stdout, stderr = 0, json.dumps({"html_url": "u", "number": 5}), ""
 def fake_gh8(args, **kw): calls8.append(list(args)); return _P()
 import io, contextlib
-FILE.gh = fake_gh8; FILE.issue_list = lambda repo, run=None: ([], "live"); FILE.duplicates = lambda repo, title, run=None, items=None: []; FILE.overlap_note = lambda repo, t, b, run=None, items=None: []
+FILE.gh = fake_gh8; FILE.issue_list = lambda repo, run=None, timing=None: ([], "live"); FILE.duplicates = lambda repo, title, run=None, items=None: []; FILE.overlap_note = lambda repo, t, b, run=None, items=None: []
 (R.RUNS / "alerts.json").write_text(json.dumps({"sent": {"WAITS-NO-CARD|x": {"last": time.time()}}}), encoding="utf-8")   # the alarm is raised now: the live fact
 openrows = []; FILE.open_issues = lambda repo, run=None, items=None: openrows
 try:
