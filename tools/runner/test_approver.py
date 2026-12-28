@@ -337,7 +337,7 @@ _why = R.merge_block(7, sha=HD); assert HD[:7] in _why and "rejected" in _why, (
 R.AUTO_OK, R.model_gate_cleared, R.owner_question_open_or_answered = (lambda pr, head, d: False), _mgc, _oq
 import merge as MG
 _merges = []
-_rc, _line = MG.merge_pr("7", gh=lambda *a, **k: (_merges.append(a), R.gh(*a, **k))[1], sha=HD, armed=False)
+_rc, _line = MG.merge_pr("7", gh=lambda *a, **k: (_merges.append(a), R.gh(*a, **k))[1], sha=HD)
 assert _rc != 0 and "REFUSED" in _line and HD[:7] in _line and not [a for a in _merges if a[:2] == ("pr", "merge")], (_rc, _line)   # merge.py refuses too
 R.gh, R.MERGE_OK, R.AUTO_OK = _gh0, _mok, _aok
 # a remembered carry (from before the head's REJECT) never wins over that REJECT
@@ -521,7 +521,7 @@ assert _gate([RUN_, CFG_], {RUN_: _pt("-    a = 1", "+    a = 2"), CFG_: _tune})
 assert _gate([RUN_], {}) == ("", False) and _gate([CFG_], {CFG_: _tune}) == ("", False)
 assert _gate([RUN_, "tools/runner/merge.py"], {RUN_: _pt("+    a = 2")}) == ("merge-system", True)      # next to a merge file: the approver, as before
 # the settings of config.toml that approve, trust, cap or pay stay with the approver (the reject on PR 5082: a command pre-approved in [stuck] allow)
-for bad in (_pt(' allow = ["x"]', '+  "python3 tools/runner/run_cap.py reset",'), _pt("-owner_login = \"a\"", "+owner_login = \"b\""), _pt("+bot_logins = []"), _pt("-merge_where = \"pc\"", "+merge_where = \"actions\""),
+for bad in (_pt(' allow = ["x"]', '+  "python3 tools/runner/run_cap.py reset",'), _pt("-owner_login = \"a\"", "+owner_login = \"b\""), _pt("+bot_logins = []"),
             _pt("-model_start_limit = 6", "+model_start_limit = 60"), _pt("+run_cap_min = 9"), _pt("+github_app_key = \"x\""), _pt("-ci_merge = true", "+ci_merge = false"),
             _pt("-daily_mult = 1.5", "+daily_mult = 9"), _pt("-enabled = false", "+enabled = true"),                   # a key of a table whose header the patch does not show: cannot tell
             _pt(" [stuck]", "-idle_min = 10", "+idle_min = 1"), _pt("+[credit_cap]"), _pt("-[stuck]"),

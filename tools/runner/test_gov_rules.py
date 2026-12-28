@@ -23,21 +23,11 @@ assert G.add_rule(fresh(), "cap", 2, 3, "r", G.OWNER, T)[1] is None            #
 assert G.add_rule(fresh(), "boost", 8, 20, "r", G.GOVERNOR, T, week_reset=T + 5 * H)[1]["end"] == T + 5 * H
 assert G.add_rule(fresh(), "boost", 8, 20, "r", G.OWNER, T, week_reset=T + 5 * H, quote="go")[1]["end"] == T + 20 * H
 
-# obeyed: cap lowers, boost raises, both end by themselves
-gv = {"lanes": 6, "n_hi": 10, "why": "w"}
-out = G.apply(gv, st, T + H)
-assert out["lanes"] == 1 and out["rule"] == "governor rule" and "slow down tonight" in out["why"], out
-assert G.apply(gv, st, T + 3 * H) == gv
-boost = G.add_rule(fresh(), "boost", 9, 3, "week ends, much left", G.GOVERNOR, T)[0]
-assert G.apply(gv, boost, T)["lanes"] == 9
-# a boost never lifts a stop, the pace brake, the ready-work limit or the owner's own cap
-assert G.apply({**gv, "stop": True}, boost, T)["lanes"] == 6
-assert G.apply({**gv, "lanes": 0, "pace_brake": True}, boost, T)["lanes"] == 0
-assert G.apply({**gv, "n_hi": 7}, boost, T)["lanes"] == 7
-assert G.apply({**gv, "override": {"mode": "lanes"}}, boost, T)["lanes"] == 6
-# the owner's rule beats the governor's opposite one
-both = G.add_rule(G.add_rule(fresh(), "cap", 2, 3, "r", G.GOVERNOR, T)[0], "boost", 9, 3, "r", G.OWNER, T, quote="faster")[0]
-assert G.apply(gv, both, T)["lanes"] == 9
+# Only an active owner's rule supplies an order.
+assert G.owner_orders(st, T + H) == []
+both = G.add_rule(st, "boost", 9, 3, "r", G.OWNER, T, quote="faster")[0]
+assert [o["n"] for o in G.owner_orders(both, T)] == [9]
+assert G.owner_orders(both, T + 3 * H) == []
 
 # removing: the owner removes anything (and the agent cannot set it again until its old end); the agent only its own
 mine = G.add_rule(fresh(), "cap", 2, 3, "r", G.OWNER, T, quote="slow")[0]
@@ -71,52 +61,27 @@ rc, out = cmd("status"); assert "rule 1: cap 2" in out and "forecast" in out and
 assert any(x.get("cmd") == "rule" and "applied" in x["answer"] for x in GL.read(RUNS))               # audited
 assert cmd("rule", "remove", "1")[0] == 1                                    # without the owner's words an owner rule stays
 assert cmd("rule", "remove", "1", "--quote", "remove it")[0] == 0 and not G.load(RUNS)["rules"]
-assert cmd("param", "set", "step", "3", "--for", "2", "--reason", "ramp")[0] == 0 and G.param("step", 2, T + H, RUNS) == 3
-assert cmd("param", "reset", "step")[0] == 0 and G.param("step", 2, T + H, RUNS) == 2
+assert cmd("param", "set", "cost_scale", "1.5", "--for", "2", "--reason", "ramp")[0] == 0 and G.param("cost_scale", 1, T + H, RUNS) == 1.5
+assert cmd("param", "reset", "cost_scale")[0] == 0 and G.param("cost_scale", 1, T + H, RUNS) == 1
 assert cmd("rule", "cap", "2", "--bogus")[0] == 2 and cmd("rule", "nonsense")[0] == 2
 
-# --- #2873: under automatic lanes a manual mode that would be ignored is refused and nothing is written ---
+# Owner CLI orders use the same timed record in automatic mode.
 import runner as R
 assert R.auto_on()
 old = sys.argv
 try:
     buf = io.StringIO()
     sys.argv = ["runner.py", "--lanes-mode", "2"]
-    with contextlib.redirect_stdout(buf): rc = R.do_override()
-    assert rc == 2 and "refused" in buf.getvalue() and "governor.py rule" in buf.getvalue() and not (R.RUNS / "override.json").exists(), buf.getvalue()
-finally: sys.argv = old
-assert GL.obeyed({"mode": "lanes", "n": 8}, {"auto_lanes": True}) is False
-assert GL.obeyed({"mode": "lanes", "n": 8, "by": "governor_ask"}, {"auto_lanes": True}) and GL.obeyed({"mode": "lanes", "n": 8}, {"auto_lanes": False})
-(RUNS / "override.json").write_text(json.dumps({"mode": "lanes", "n": 8, "until": T + 9 * H}), encoding="utf-8")
-GL.write(GL.entry({"week_pct": 40, "week_reset": T + 80 * H, "lanes": 6, "why": "w"}, T), RUNS)
-rc, out = cmd("status"); assert "ignored" in out, out
-(RUNS / "override.json").unlink()
-
-assert G.add_rule(fresh(), "cap", 2.9, 3, "r", G.GOVERNOR, T)[1] is None            # never silently cut to 2
-# an override the pass did apply (fallback from the automatic count) is never called ignored
-assert GL.obeyed({"mode": "lanes", "n": 8}, {"auto_lanes": True}, {"override": {"mode": "lanes"}})
-
-# --- a whole governor pass: the rule comes after the owner cap and the floor ---
-now = __import__("time").time()
-iso = lambda t: __import__("datetime").datetime.fromtimestamp(t, __import__("datetime").timezone.utc).isoformat()
-R.credit_step = lambda gv, *a, **k: gv                       # no credit lane, no message, in a test
-R.tell_orchestrator = R.log_line = lambda *a, **k: None
-(R.RUNS / "usage.json").write_text(json.dumps({"at": iso(now), "buckets": [{"kind": "seven_day", "pct": 20, "reset": iso(now + 100 * H)}]}), encoding="utf-8")
-(R.RUNS / "override.json").write_text(json.dumps({"mode": "lanes", "n": 5, "until": now + H, "by": "governor_ask"}), encoding="utf-8")
-G.save(G.add_rule(fresh(), "cap", 1, 3, "whole pass", G.GOVERNOR, now)[0], R.RUNS)
-for p in ("governor.json", "usage_hist.jsonl"):
-    if (R.RUNS / p).exists(): (R.RUNS / p).unlink()
-free = R.governor_pass(0, now=now, ready=30)
-assert free["lanes"] == 1, free
-G.save(G.add_rule(fresh(), "boost", 7, 3, "whole pass", G.GOVERNOR, now)[0], R.RUNS)
-(R.RUNS / "override.json").unlink()
-up = R.governor_pass(0, now=now + 60, ready=30)
-assert up["lanes"] == 7 and up["rule"] == "governor rule" and "whole pass" in up["lane_rule"], up
-(R.RUNS / "governor.json").unlink()
-
-# --- the rules are the last step of the pass and really move the count ---
-G.save(G.add_rule(fresh(), "cap", 1, 3, "test", G.GOVERNOR, T)[0], R.RUNS)
-assert R.rules_step({"lanes": 6, "why": "w"}, T + H)["lanes"] == 1 and R.rules_step({"lanes": 6, "why": "w"}, T + 4 * H)["lanes"] == 6
+    previous = R._read_json("override.json")
+    with contextlib.redirect_stdout(buf):
+        assert R.do_override() == 2 and R._read_json("override.json") == previous
+        sys.argv += ["--quote", "two lanes"]
+        rc = R.do_override()
+    assert rc == 0 and R.lane_order(__import__("time").time(), None)["n"] == 2
+finally:
+    sys.argv = old
+assert cmd("rule", "cap", "2", "--for", "3", "--reason", "test")[0] == 1
+assert G.add_rule(fresh(), "cap", 2.9, 3, "r", G.GOVERNOR, T)[1] is None
 
 # --- the phone console's mode tap is an obeyed owner rule ---
 import console_now as CN
@@ -133,19 +98,6 @@ import notes
 G.save(G.set_param(fresh(), "orch_notes_minutes", 60, 2, "long session burns much", G.GOVERNOR, __import__("time").time())[0], R.RUNS)
 assert notes._cfg(None, None)[1] == 60
 print("test_gov_rules: ok")
-
-# #3118: a boost never makes lanes for empty work (n_hi = running + startable queue): with 1 running and nothing startable, boost 8 stays at 1
-_st, _r, _ = G.add_rule(fresh(), "boost", 8, 3, "use the week", G.GOVERNOR, T)
-assert G.apply({"lanes": 1, "n_hi": 1, "stop": False}, _st, T + 60)["lanes"] == 1
-assert G.apply({"lanes": 1, "n_hi": 4, "stop": False}, _st, T + 60)["lanes"] == 4      # with 3 startable issues behind it the boost works
-print("ok #3118")
-
-# #3206 Acceptance 1: an owner boost of 3 beats the pace-based count (1, "ahead of pace") in the same pass, but not the ready-work / 5h limit (n_hi)
-_st, _r, _ = G.add_rule(fresh(), "boost", 3, 3, "owner wants 3", G.OWNER, T, quote="3 lanes")
-assert _r and _r["by"] == G.OWNER, _
-assert G.apply({"lanes": 1, "n_hi": 5, "why": "ahead of pace", "stop": False}, _st, T + 60)["lanes"] == 3
-assert G.apply({"lanes": 1, "n_hi": 1, "why": "ahead of pace", "stop": False}, _st, T + 60)["lanes"] == 1
-print("ok #3206 owner boost beats pace, not n_hi")
 
 # #3543: two dials for the part-time worker (start share, stop share): range, stop below start, defaults, expiry, no power over the stops
 assert G.PARAMS["on_share"][:2] == (0.05, 0.70) and G.PARAMS["off_share"][:2] == (0.03, 0.50)      # #3994: wide enough for the 14 Dec case (0.10 / 0.09)
@@ -196,9 +148,9 @@ assert G.add_rule(fresh(), "pause", 0, 6, "week at 81%", G.GOVERNOR, T)[1] is No
 assert G.add_rule(fresh(), "pause", 2, 6, "r", G.OWNER, T, quote="B")[1] is None               # a pause is 0 lanes
 pst, pr, ptext = G.add_rule(fresh(), "pause", 0, 6, "week at 81%", G.OWNER, T, quote="allow 0 lanes", floor=1)
 assert pr and pr["lanes"] == 0 and pr["end"] == T + 6 * H, ptext
-pg = G.apply({"lanes": 3, "n_hi": 5, "why": "w"}, pst, T + H)
-assert pg["lanes"] == 0 and pg["pause_until"] == T + 6 * H, pg                                    # start
-assert G.apply({"lanes": 3}, pst, T + 6 * H + 1)["lanes"] == 3                                     # expiry: back to the normal count (floor 1)
+assert G.owner_orders(pst, T + H)[0]["n"] == 0
+assert G.owner_orders(pst, T + H)[0]["until"] == T + 6 * H
+assert not G.owner_orders(pst, T + 6 * H)
 assert any("pause 0 lanes" in l for l in G.lines(pst, T + H, str))                                 # shown with its end
 assert G.pause_line(pst, T + H, str) == "lane pause: 0 lanes until %s (week at 81%%)" % (T + 6 * H) and G.pause_line(pst, T + 7 * H, str) is None
 # the alarm: past its end, lanes still 0 -> text; in time or lanes back -> none

@@ -40,6 +40,8 @@ const CALLS = { ok: 'right', no: 'wrong', pop: 'tap', yes: 'confirm', star: 'sta
     if (o.fail) await ctx.route('**/sfx/*', r => o.fail === 'junk' ? r.fulfill({ status: 200, contentType: 'audio/mpeg', body: 'not a sound' }) : r.fulfill({ status: 503, body: '' }));
     const p = await ctx.newPage(); p.on('pageerror', e => errs.push(e.message)); p.on('dialog', d => d.dismiss());
     if (o.clock) await p.clock.install({ time: new Date('2026-03-02T10:00:00') });
+    // #2160: the slow machine on purpose: until window.__hold the game's timers do not tick, so no music starts
+    else await ctx.addInitScript(() => { const si = window.setInterval.bind(window); window.__hold = 0; window.setInterval = (f, ...a) => si((...x) => { if (Date.now() >= window.__hold) f(...x); }, ...a); });
     await p.goto(BASE + '/'); await L.noCoach(p); await p.waitForFunction(() => window.__oren4.SF.done, null, { timeout: 20000 });
     await p.evaluate(() => { const O = window.OREN; O.save.story.intro = 1; O.save.snd = 1; O.save.gems = 120; TAL.S().prof = { an: 'dragon', col: '#8e6fd1', love: 'code' }; });
     return p;
@@ -84,14 +86,18 @@ const CALLS = { ok: 'right', no: 'wrong', pop: 'tap', yes: 'confirm', star: 'sta
 
   // ---- #5767 music and background ----
   const heard = (p, ms) => p.evaluate(async ms => { window.__started.length = 0; await new Promise(r => setTimeout(r, ms)); return window.__started.slice(); }, ms);
+  // #2160 wait for what is asserted, not a fixed time: all that started since the last clear, once `there` holds and at least ms passed (gives up after 15 s)
+  const until = async (p, there, ms) => { const t0 = Date.now(); for (;;) { const x = await p.evaluate(() => window.__started.slice()), t = Date.now() - t0; if (t >= 15000 || t >= ms && there(x)) return x; await p.waitForTimeout(100); } };
+  const clear = p => p.evaluate(() => { window.__started.length = 0; });
   const world = (p, w) => p.evaluate(w => window.OREN.setScreen('sWorld', w, () => {}), w);
   // (the background: its own switch; Chromium does not update the gain value of a bus on which nothing plays)
   const level = p => p.evaluate(() => ({ mus: window.OREN.A.musicBus.gain.value, amb: window.__oren4.amb.on }));
-  const button = async (p, want) => { for (let i = 0; i < 3 && await p.evaluate(() => window.OREN.save.snd) !== want; i++) await p.evaluate(() => document.querySelector('#btnMusic').click()); };
+  const button = (p, want) => p.evaluate(want => { for (let i = 0; i < 3 && window.OREN.save.snd !== want; i++) document.querySelector('#btnMusic').click(); window.__started.length = 0; }, want);   // #2160: cleared in the same task as the press (its own pop is not the music)
   const loops = x => x.filter(y => y.loop), oscs = x => x.filter(y => y.osc);
   // the sound button's three states and the lowering under speech, the same for both picks
+  const slow = p => p.evaluate(() => { window.__hold = Date.now() + 2500; });   // #2160 the sound starts later than a fixed listen
   const states = async (p, what, isMusic) => {
-    await world(p, 'forest'); await button(p, 0); await button(p, 2); const on = await heard(p, 1500), a = await level(p);
+    await world(p, 'forest'); await button(p, 0); await slow(p); await button(p, 2); const on = await until(p, isMusic, 1500), a = await level(p);
     await p.evaluate(() => window.OREN.duck(true)); await p.waitForTimeout(1500); const low = await level(p); await p.evaluate(() => window.OREN.duck(false)); await p.waitForTimeout(1500); const back = await level(p);
     ok(what + ': music under speech goes down to about a third, the background is silent, both come back', a.mus > .1 && Math.abs(low.mus / back.mus - .35) < .03 && !low.amb && back.amb, JSON.stringify([a, low, back]));
     await button(p, 1); await p.waitForTimeout(1500); const fx = await level(p), left = await p.evaluate(() => !!window.__oren4.mus.src || !!window.__oren4.mus.timer);
@@ -138,12 +144,12 @@ const CALLS = { ok: 'right', no: 'wrong', pop: 'tap', yes: 'confirm', star: 'sta
 
   // the parent's pick reaches an open game through the family merge, while the music plays; the loops were never loaded there
   ...[false, true].map(broken => async () => { const p = await open(); await p.evaluate(() => { TAL.S().set.bgm = 'quiet'; window.OREN.persist(); }); await world(p, 'forest'); await button(p, 2);
-    const arrive = v => p.evaluate(v => { const s = JSON.parse(JSON.stringify(window.OREN.save)); s.set.bgm = v; s.setT = Math.max(Date.now(), s.setT || 0) + 1000; window.OREN.mergeIn(s); return window.OREN.save.set.bgm; }, v);
+    const arrive = v => p.evaluate(v => { window.__started.length = 0; const s = JSON.parse(JSON.stringify(window.OREN.save)); s.set.bgm = v; s.setT = Math.max(Date.now(), s.setT || 0) + 1000; window.OREN.mergeIn(s); return window.OREN.save.set.bgm; }, v);
     let asked = 0; p.on('request', r => { if (/\/sfx\/music-/.test(r.url())) asked++; }); if (broken) await p.context().route('**/sfx/*', r => r.fulfill({ status: 503, body: '' }));
     const was = await heard(p, 1500), took = await arrive('loop'); await p.waitForTimeout(broken ? 1500 : 0);
     if (broken) { const x = await heard(p, 2000); ok('produced arrives while the game is open but the loops do not load: the generated music goes on, each loop is asked for once', took === 'loop' && !loops(x).length && oscs(x).length > 3 && asked === 3, JSON.stringify([took, x.length, asked])); }
     else { const x = await heard(p, 3000), y = await heard(p, 1500); ok('produced arrives while the game is open: the loop starts by itself and the generated music stops', !loops(was).length && oscs(was).length > 3 && took === 'loop' && loops(x).length === 1 && !oscs(y).length && !loops(y).length && await p.evaluate(() => !!window.__oren4.mus.src), JSON.stringify([was.length, took, x.length, y.length, asked]));
-      await arrive('quiet'); await p.waitForTimeout(500); const z = await heard(p, 1500); await arrive('loop'); const w = await heard(p, 1500); ok('and back to quiet and to produced again, one music at a time', !loops(z).length && oscs(z).length > 3 && loops(w).length === 1 && asked === 3, JSON.stringify([z.length, w.length, asked])); }
+      await arrive('quiet'); await p.waitForTimeout(500); await slow(p); await clear(p); const z = await until(p, z => oscs(z).length > 3, 1500); await slow(p); await arrive('loop'); const w = await until(p, w => loops(w).length > 0, 1500); ok('and back to quiet and to produced again, one music at a time', !loops(z).length && oscs(z).length > 3 && loops(w).length === 1 && asked === 3, JSON.stringify([z.length, w.length, asked])); }
     await p.context().close(); }),
 
   async () => { const p = await open({ sw: true });

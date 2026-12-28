@@ -128,7 +128,7 @@ REJECT, no start or no answer = the usual one owner card. The notice names the k
 - Daily count in the nightly health report: `AUTO-MERGE: auto-merged N, approver-first N, owner cards N (24 h)`; the health score has the 7-day counts.
 - Dry run on any PR: `python3 tools/runner/automerge_dry.py <pr> ...` (changes nothing).
 
-Limit: the review log lives on the runner's machine; with `merge_where = "actions"` the merge workflow cannot read it, so the runner's own gate applies.
+Limit: the review log lives on the runner's machine. The runner merges, so its own gate reads it; the disarm sweep of `merge.yml` runs on GitHub, cannot read it and does not ask which model reviewed (#5694).
 
 ## An issue that needs the owner's merge-OK (#2837)
 An issue that requires the owner's merge-OK in its own words carries the label `keep-owner`. The merge guard carries that label from the issue to

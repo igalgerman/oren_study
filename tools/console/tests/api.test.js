@@ -11,7 +11,7 @@ const path = require('path');
   // #885 owner console in the Claude chat: /mcp + OAuth (email code), one-time card code, sort/collapse (fake D1 + fake mail API)
   { const { DatabaseSync } = require('node:sqlite'); const sq = new DatabaseSync(':memory:');
     const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = sq.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: sq.prepare(sql).all(...a) }; }, async first() { return sq.prepare(sql).get(...a) || null; } }; };
-    const cenv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_SIGN_KEY: 'sign-1', CONSOLE_OWNER_EMAIL: 'owner@secret.example', CONSOLE_MAIL_KEY: 'mailkey-secret' };
+    const cenv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_SIGN_KEY: 'sign-1', CONSOLE_OWNER_EMAIL: 'owner@secret.example', CONSOLE_MAIL_KEY: 'mailkey-secret', QUESTIONS_CACHE_S: '0' };   // #6393 the card read's cache is off here (these checks change rows behind the worker's back); it has its own checks below
     const mails = []; let mailOk = true; const keepFetch = globalThis.fetch;
     globalThis.fetch = async (u, o) => { mails.push({ u: String(u), o }); return new Response('{}', { status: mailOk ? 200 : 500 }); };
     const w = (u, o, e) => m.default.fetch(new Request('https://oren.test' + u, o), e || cenv);
@@ -122,7 +122,7 @@ const path = require('path');
     const sh = await call('show_questions', {});
     const order = sh.structuredContent.questions.map(q => q.key);
     ok('console card: count in the title and text fallback "מחכה לך (5)"', sh.content[0].text === 'מחכה לך (5)' && sh.structuredContent.count === 5);
-    // #977: the 30 s auto-refresh redraws the list; a half-typed free answer survives it (and keeps the cursor), a drawn-away question drops its draft
+    // #977: the auto-refresh redraws the list; a half-typed free answer survives it (and keeps the cursor), a drawn-away question drops its draft
     {
       const src = require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8');
       const fn = /function saveDrafts[\s\S]*?\nfunction restoreDrafts[^\n]*/.exec(src)[0];
@@ -143,11 +143,103 @@ const path = require('path');
     ok('console sort: answered collapses to one line and leaves the count', (() => { const a = sh.structuredContent.questions.map(q => q.key === 'old' ? { ...q, answer: 'כן', answered_at: now, via: 'x' } : q); const x = srt(a, now); return x.count === 4 && x.answered[0].line === '✓ נענה: כן' && !x.open.some(q => q.key === 'old'); })());
     ok('console card: a question closed locally (#1619) is neither open nor in the answered list', (v => v.count === 0 && v.answered.length === 0)(srt([{ repo: 'r', key: 'k', answered_at: now - 1000, via: 'closed-local', answer: '', gates: [] }], now)));
     ok('console card: a long-answered question drops off the card', srt([{ repo: 'r', key: 'k', answered_at: now - 3 * 864e5, answer: 'a', gates: [] }], now).answered.length === 0);
+    // #6393 the card read is cached in the worker (300 s); a write through the worker clears it, so a new, answered or replaced question shows at once
+    { const qenv = { ...cenv, QUESTIONS_CACHE_S: undefined, CONSOLE_PUSH_KEY: 'qpk', CONSOLE_ANSWER_KEY: 'qak' }, R = 'igalgerman/a';
+      const post = (u, o, k) => w('/api/console/' + u, { method: 'POST', headers: { 'x-console-key': k || 'qpk' }, body: JSON.stringify(o) }, qenv);
+      const tool = async (name, args) => (await (await mcp(T, 'tools/call', { name, arguments: args || {} }, qenv)).json()).result;
+      const reads = [], prep = sq.prepare.bind(sq); sq.prepare = q => { if (/^SELECT\b[\s\S]*\bFROM (\(SELECT[\s\S]*FROM )?(questions|todos|merge_cards|question_why|question_card|con_later|con_waits|pending_answers)\b/.test(q)) reads.push(q); return prep(q); };
+      const card = async (name) => (await tool(name || 'show_questions')).structuredContent;
+      const has = async k => (await card()).questions.find(q => q.key === k);
+      await post('question', { repo: R, key: 'qc1', text_he: 'שאלה', options: ['כן', 'לא'], why: { why: 'כי' }, merge: { pr: 5, head: 'a'.repeat(40) } });
+      reads.length = 0; const a = await card(), n1 = reads.length, b = await card('refresh_questions');
+      ok('#6393 cache: two card calls inside the cache time read the database once (questions, merge card, why)', n1 >= 6 && reads.some(q => /merge_cards/.test(q)) && reads.some(q => /question_why/.test(q)) && reads.length === n1 && JSON.stringify(a) === JSON.stringify(b), n1 + ' ' + reads.length);
+      const realNow = Date.now, t0 = realNow();
+      Date.now = () => t0 + 290e3; await card(); const at290 = reads.length; Date.now = () => t0 + 301e3; await card(); const at301 = reads.length; Date.now = realNow;
+      ok('#6393 cache: it lives 300 s, then the database is read again', at290 === n1 && at301 === 2 * n1, at290 + ' ' + at301);
+      await post('question', { repo: R, key: 'qc2', text_he: 'חדשה' });
+      ok('#6393 cache: a new question shows at once', !!(await has('qc2')));
+      await post('question', { repo: R, key: 'qc2', text_he: 'נוסח אחר' });
+      ok('#6393 cache: a replaced text shows at once', (await has('qc2')).text_he === 'נוסח אחר');
+      await post('answer', { repo: R, key: 'qc2', answer: 'כן', via: 'console' }, 'qak');
+      ok('#6393 cache: an answer from the console page shows at once', (await has('qc2')).answer === 'כן');
+      await post('question-reopen', { repo: R, key: 'qc2', answered_at: (await has('qc2')).answered_at });
+      ok('#6393 cache: a reopened question shows at once', (await has('qc2')).answered_at == null);
+      await post('question-close', { repo: R, key: 'qc2' });
+      ok('#6393 cache: a closed (replaced) question leaves at once', !(await has('qc2')) || (await has('qc2')).via === 'closed-local');
+      await post('merge-receipt', { repo: R, key: 'qc1', state: 'merged' });
+      ok('#6393 cache: a merge receipt shows at once', (await has('qc1')).merge.state === 'merged');
+      const code = async () => /__CODE__="(\w+)"/.exec((await (await mcp(T, 'resources/read', { uri: 'ui://console/questions.html' }, qenv)).json()).result.contents[0].text)[1];
+      await tool('answer_question', { repo: R, key: 'qc1', answer: 'כן', code: await code() });
+      ok('#6393 cache: an answer on the chat card shows at once', (await has('qc1')).answer === 'כן');
+      await post('todo', { key: 'qct', project: 'infra', repo: R, kind: 'step', title_he: 'צעד' });
+      ok('#6393 cache: a new to-do shows at once', !!(await has('qct')));
+      await post('later', { repo: R, key: 'qct' }, 'qak');
+      ok('#6393 cache: "later" shows at once', !!(await has('qct')).later);
+      await post('waits', { waits: [{ repo: R, key: 'qct', on: '#1' }] });
+      ok('#6393 cache: a step that now waits leaves at once', !(await has('qct')));
+      await post('waits', { waits: [] });
+      ok('#6393 cache: ...and comes back at once', !!(await has('qct')));
+      await tool('tap_todo', { repo: R, key: 'qct', code: await code() });
+      ok('#6393 cache: a tapped to-do shows at once', (await has('qct')).answered_at != null);
+      await post('pending', { repo: R, key: 'qcp', state: 'pending', answer: 'כן', quote: 'כן', at: Date.now(), until: Date.now() + 6e5 });
+      ok('#6393 cache: a pending answer shows at once', (await card()).pending.some(x => x.key === 'qcp'));
+      await tool('decide_answer', { repo: R, key: 'qcp', decision: 'undo', code: await code() });
+      ok('#6393 cache: the decision on it shows at once', (await card()).pending.find(x => x.key === 'qcp').decision === 'undo');
+      reads.length = 0; await post('waits', { waits: [] }); await post('answer', { repo: R, key: 'qc1', answer: 'לא', via: 'console' }, 'qak'); reads.length = 0; await card();
+      ok('#6393 cache: a write that changed nothing keeps the cache', reads.length === 0, reads.join(' ; '));
+      // #6401 the answer is shared between server instances (Cache API): two instances = two DB bindings, so two separate memories, over one database
+      { const store = new Map(), keepCaches = globalThis.caches, realNow = Date.now;
+        globalThis.caches = { default: { match: async r => { const x = store.get(r.url); return x ? x.clone() : undefined; }, put: async (r, x) => { store.set(r.url, x.clone()); } } };
+        const inst = () => ({ ...qenv, CONSOLE_READ_KEY: 'qrk', DB: { prepare: cenv.DB.prepare, exec: cenv.DB.exec } }), A = inst(), B = inst();
+        const cardOn = async e => (await (await mcp(T, 'tools/call', { name: 'show_questions', arguments: {} }, e)).json()).result.structuredContent;
+        const get = async (e, u) => (await w('/api/console/' + u, { headers: { 'x-console-key': 'qrk' } }, e)).json();
+        const look = () => reads.filter(q => /merge_cards|question_why|question_card/.test(q)).length;
+        try {
+          await post('question', { repo: R, key: 'qcs', text_he: 'משותפת', why: { why: 'כי' }, merge: { pr: 6, head: 'b'.repeat(40) } });
+          reads.length = 0; const a1 = await cardOn(A), n2 = reads.length, b1 = await cardOn(B);
+          ok('#6401 cache: two instances inside the cache time read the database once', n2 >= 6 && reads.length === n2 && JSON.stringify(a1) === JSON.stringify(b1), n2 + ' ' + reads.length);
+          await post('question', { repo: R, key: 'qcs', text_he: 'משותפת אחרת' });
+          ok('#6401 cache: a write still shows at once on the other instance', (await cardOn(B)).questions.find(q => q.key === 'qcs').text_he === 'משותפת אחרת');
+          await post('todo', { key: 'qcs-t', project: 'infra', repo: R, kind: 'step', title_he: 'צעד', why: { why: 'סיבה' } });
+          for (const [u, list] of [['questions', 'questions'], ['todos', 'todos']]) {
+            reads.length = 0; const p1 = await get(A, u), n3 = look(), p2 = await get(A, u), p3 = await get(B, u);
+            ok('#6401 cache: GET ' + u + ' does not repeat the card and reason lookups for unchanged cards (same and other instance)', n3 >= 2 && look() === n3 && JSON.stringify(p1) === JSON.stringify(p2) && JSON.stringify(p1) === JSON.stringify(p3) && p1[list].some(q => q.why), n3 + ' ' + look());
+            const t0 = realNow(); Date.now = () => t0 + 301e3; await get(B, u); Date.now = realNow;
+            ok('#6401 cache: GET ' + u + ' reads the lookups again after the cache time', look() === 2 * n3, n3 + ' ' + look()); }
+          await post('merge-receipt', { repo: R, key: 'qcs', state: 'merged' });
+          ok('#6401 cache: GET questions shows a merge receipt at once', (await get(B, 'questions')).questions.find(q => q.key === 'qcs').merge.state === 'merged');
+          await post('todo', { key: 'qcs-t', project: 'infra', repo: R, kind: 'step', title_he: 'צעד', why: { why: 'סיבה חדשה' } });
+          ok('#6401 cache: GET todos shows a new reason at once', (await get(A, 'todos')).todos.find(t => t.key === 'qcs-t').why.why === 'סיבה חדשה');
+          globalThis.caches = { default: { match: async () => { throw new Error('cache down'); }, put: async () => { throw new Error('cache down'); } } };
+          ok('#6401 cache: a failing Cache API never breaks the read', (await cardOn(inst())).questions.some(q => q.key === 'qcs'));
+        } finally { globalThis.caches = keepCaches; Date.now = realNow; } }
+      sq.prepare = prep;
+      for (const t of ['questions', 'todos', 'merge_cards', 'merge_card_links', 'question_why', 'pending_answers', 'con_later']) sq.prepare('DELETE FROM ' + t + " WHERE key LIKE 'qc%'").run(); }
     // one-time codes
     const rr = async () => (await (await mcp(T, 'resources/read', { uri: 'ui://console/questions.html' })).json()).result.contents[0];
     const c1 = await rr(), c2 = await rr(); const code1 = /__CODE__="([0-9a-f]{48})"/.exec(c1.text)[1], code2 = /__CODE__="([0-9a-f]{48})"/.exec(c2.text)[1];
     ok('console card: ui:// resource, RTL Hebrew, fresh code on every render', c1.mimeType === 'text/html;profile=mcp-app' && /dir="rtl"/.test(c1.text) && /מחכה לך/.test(c1.text) && code1 !== code2 && /viewport/.test(c1.text) && /overflow-x:hidden/.test(c1.text));
-    ok('console card: ⭐ מומלץ, details fold, free-text only without options are in the card script', /⭐ מומלץ/.test(c1.text) && /פרטים נוספים/.test(c1.text) && /textarea/.test(c1.text) && /setInterval\(/.test(c1.text) && /30000/.test(c1.text));
+    ok('console card: ⭐ מומלץ, details fold, free-text only without options are in the card script', /⭐ מומלץ/.test(c1.text) && /פרטים נוספים/.test(c1.text) && /textarea/.test(c1.text) && /setInterval\(/.test(c1.text));
+    { // #6386 the card script in a small sandbox: it refreshes every 300 s, and at once when the card becomes visible again
+      const vm = require('vm'), els = {}, lis = {}, doc = {}, ivs = [], calls = [], el = k => els[k] || (els[k] = { textContent: '', innerHTML: '', className: '', appendChild() {}, querySelectorAll: () => [] });
+      const host = m => { if (m.id == null) return; if (m.method === 'tools/call') calls.push(m.params.name); Promise.resolve().then(() => lis.message({ data: { jsonrpc: '2.0', id: m.id, result: {} } })); };
+      const document = { hidden: false, activeElement: null, querySelector: el, addEventListener: (k, f) => { doc[k] = f; } }, box = { document, addEventListener: (k, f) => { lis[k] = f; }, setInterval: (f, ms) => { ivs.push({ f, ms }); }, setTimeout() {}, localStorage: { getItem: () => null, setItem() {} }, parent: { postMessage: host } };
+      box.window = box; const tick = async () => { for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r)); };
+      vm.runInNewContext(/<script>([\s\S]*)<\/script>/.exec(c1.text)[1], box); await tick();
+      const n0 = calls.filter(n => n === 'refresh_questions').length;
+      ok('#6386 questions card: one refresh timer of 300 s, loads once at start', ivs.map(x => x.ms).join() === '300000' && n0 === 1, ivs.map(x => x.ms).join() + ' ' + n0);
+      document.hidden = true; ivs[0].f(); doc.visibilitychange(); await tick(); const hid = calls.length;
+      document.hidden = false; doc.visibilitychange(); await tick();
+      ok('#6386 questions card: hidden = no read; visible again = loads at once', hid === n0 && calls.length === hid + 1, hid + ' ' + calls.length); }
+    { // #6386 the one-time code purge uses the index on exp, also on a database made by the migrations only
+      const seen = [], prep = sq.prepare.bind(sq); sq.prepare = q => { if (/^DELETE FROM con_otc WHERE exp</.test(q)) seen.push(q); return prep(q); };
+      await rr(); sq.prepare = prep;
+      const plan = (db, q) => db.prepare('EXPLAIN QUERY PLAN ' + q).all(1).map(r => r.detail).join(' | ');
+      ok('#6386 con_otc: the purge query plan uses the index on exp (CONA_SQL)', seen.length === 1 && /USING (COVERING )?INDEX idx_con_otc_exp/.test(plan(sq, seen[0])), seen.length ? plan(sq, seen[0]) : 'no DELETE seen');
+      const mdir = path.join(L.CON, 'migrations'), m22 = new DatabaseSync(':memory:'), sqlOf = f => require('fs').readFileSync(path.join(mdir, f), 'utf8');
+      for (const f of require('fs').readdirSync(mdir).sort().filter(f => /console_auth|con_otc/.test(f))) m22.exec(sqlOf(f));
+      m22.exec(sqlOf('0022_con_otc_index.sql'));
+      ok('#6386 con_otc: migration 0022 runs twice and the purge uses its index', /idx_con_otc_exp/.test(plan(m22, 'DELETE FROM con_otc WHERE exp<?')), plan(m22, 'DELETE FROM con_otc WHERE exp<?')); }
     const wire = [JSON.stringify(tl), JSON.stringify(sh), JSON.stringify(await call('refresh_questions', {})), JSON.stringify(await (await mcp(T, 'tools/list')).json())];
     ok('console code: the card code is in no tool text, structuredContent or tools/list', wire.every(x => !x.includes(code1) && !x.includes(code2)));
     const ans = (code, o) => call('answer_question', { repo: 'igalgerman/a', key: 'new', answer: 'כן', code, ...o });
@@ -177,6 +269,20 @@ const path = require('path');
         ok('#3035 a link that is not https, or holds a query (key/token), is dropped; a plain question has none', by('lkbad1').merge.link === null && by('lkbad2').merge.link === null && !by('lkplain').merge);
         sq.prepare("DELETE FROM questions WHERE key LIKE 'lk%'").run(); sq.prepare("DELETE FROM merge_cards WHERE key LIKE 'lk%'").run(); sq.prepare("DELETE FROM merge_card_links WHERE key LIKE 'lk%'").run();
         ok('#3035 the chat card draws the link as "פתח בקונסולה" and opens it through the host (ui/open-link), never a plain navigation', /data-open/.test(c1.text) && /פתח בקונסולה/.test(c1.text) && /ui\/open-link/.test(c1.text) && /preventDefault/.test(c1.text)); }
+      // #6386 only the merge cards of the SHOWN keys are read (in chunks), for the card and for the list route: hundreds of other merge cards cost no row
+      { const R = 'igalgerman/a', H = 'e'.repeat(40), mine = [...Array(45)].map((_, i) => 'mk' + i), addM = sq.prepare('INSERT INTO merge_cards(repo,key,pr,head,at) VALUES(?,?,?,?,?)');
+        for (const k of mine) await td('question', { repo: R, project: 'infra', key: k, text_he: 'אישור מיזוג: PR #9', options: ['מאשר מיזוג', 'לא עכשיו'], merge: { pr: 9, head: H, link: 'https://c.test/console#' + k } });
+        for (let i = 0; i < 500; i++) addM.run(R, 'other' + i, 1, H, Date.now() + 1000);   // newer than the shown ones: the old newest-400 read lost the shown cards
+        addM.run('igalgerman/zz', 'mk0', 2, H, Date.now());                              // same key, another repo
+        const read = [], prep = sq.prepare.bind(sq);
+        sq.prepare = q => { const x = prep(q); return /FROM merge_cards\b/.test(q) ? { all: (...a) => { const r = x.all(...a); read.push(...r); return r; }, get: (...a) => x.get(...a), run: (...a) => x.run(...a) } : x; };
+        const same = q => q.merge && q.merge.pr === 9 && q.merge.head === H && q.merge.state === 'asked' && q.merge.link === 'https://c.test/console#' + q.key;
+        for (const [name, get] of [['card', async () => (await call('show_questions', {})).structuredContent.questions], ['list route', async () => (await (await td('questions', null, 'rk', 'GET')).json()).questions]]) {
+          read.length = 0; const got = (await get()).filter(q => /^mk/.test(q.key));
+          ok('#6386 ' + name + ': the 45 shown merge cards carry their merge data', got.length === 45 && got.every(same), got.length + ' ' + got.filter(same).length);
+          ok('#6386 ' + name + ': rows of keys that are not shown are not read', read.length === 45 && read.every(r => mine.includes(r.key) && r.repo === R), read.length + ' rows read'); }
+        sq.prepare = prep;
+        sq.prepare("DELETE FROM questions WHERE key LIKE 'mk%'").run(); sq.prepare("DELETE FROM merge_cards WHERE key LIKE 'mk%' OR key LIKE 'other%'").run(); sq.prepare("DELETE FROM merge_card_links WHERE key LIKE 'mk%'").run(); }
       // #3399 why / why-you / keep / what it blocks: a side table (like the merge card link); an old card has none and the page says 'אין סיבה רשומה'
       { const WHY = { why: 'המפתח עולה כסף', keep: 'money', why_you: 'כסף או מגבלת תשלום', blocks: { n: 2, titles: ['#64 א', '#65 ב'] } };
         const wq = (k, why) => ({ repo: 'igalgerman/a', project: 'infra', key: k, text_he: 'שאלה ' + k, options: ['כן', 'לא'], ...(why ? { why } : {}) });
@@ -278,7 +384,7 @@ const path = require('path');
         { const calls = [], benv = { ...tenv, DB: { ...tenv.DB, batch: async ss => { calls.push(ss.length); sq.exec('BEGIN'); try { const out = []; for (const x of ss) out.push(await x.run()); sq.exec('COMMIT'); return out; } catch (e) { sq.exec('ROLLBACK'); throw e; } } } };
           const wb = o => w('/api/console/waits', { method: 'POST', headers: { 'x-console-key': 'pk' }, body: JSON.stringify(o) }, benv);
           ok('#5017 waits: the delete and the inserts go in one batch', (await wb({ waits: [{ repo: R, key: 'wt0' }] })).status === 200 && (await wb({ waits: [{ repo: R, key: 'wt1' }, { repo: R, key: 'wt2' }] })).status === 200 && calls.join() === '1,3' && sq.prepare('SELECT COUNT(*) n FROM con_waits').get().n === 2, calls.join());
-          { const tot = () => Number(sq.prepare('SELECT total_changes() n').get().n), L = Array.from({ length: 30 }, (_, i) => ({ repo: R, key: 'wn' + i, on: '#1', when: 'היום' })); await wb({ waits: L });
+          { const tot = () => Number(sq.prepare('SELECT total_changes() - IFNULL((SELECT n FROM con_gen),0) n').get().n)/* #6393 the card cache's counter row is not a list row */, L = Array.from({ length: 30 }, (_, i) => ({ repo: R, key: 'wn' + i, on: '#1', when: 'היום' })); await wb({ waits: L });
             const t1 = tot(), c1 = calls.length; await wb({ waits: L }); const t2 = tot(); L[3].when = 'מחר'; await wb({ waits: L }); const t3 = tot(); L.pop(); await wb({ waits: L });
             ok('#5818 waits: the same list again writes nothing, one changed row writes one row, one gone row deletes one', t2 === t1 && calls.length === c1 + 2 && t3 === t2 + 1 && tot() === t3 + 1 && sq.prepare("SELECT until_when w FROM con_waits WHERE key='wn3'").get().w === 'מחר' && sq.prepare('SELECT COUNT(*) n FROM con_waits').get().n === 29, [t1, t2, t3, tot(), calls.length - c1].join());
             await wb({ waits: [{ repo: R, key: 'wt1' }, { repo: R, key: 'wt2' }] }); }
@@ -997,8 +1103,8 @@ const path = require('path');
         sq.prepare = prep4;
         const bad = [...seen].filter(q => / OR |IS NULL\) DESC/.test(q) || /(^| \| )SCAN (questions|todos|merge_cards|events|m)( \||$)/.test(plan(q)));
         ok('#4989 poll queries: ' + seen.size + ' SELECTs, none scans a whole table or orders by what no index gives', fx.status === 200 && seen.size >= 9 && bad.length === 0, bad.map(q => q.slice(0, 160) + ' => ' + plan(q)).join(' ;; '));
-        const mcq = [...seen].find(q => /ORDER BY m\.at/.test(q)) || '', mcp4 = mcq ? plan(mcq) : '';
-        ok('#4989 merge cards newest first read the at index, no temp sort (' + mcp4 + ')', /idx_merge_cards_at/.test(mcp4) && !/TEMP B-TREE/.test(mcp4));
+        const mcq = [...seen].find(q => /FROM merge_cards m LEFT JOIN/.test(q)) || '', mcp4 = mcq ? plan(mcq) : '';
+        ok('#4989 #6386 merge cards are read by key through an index, no temp sort (' + mcp4 + ')', /SEARCH m USING (COVERING )?INDEX/.test(mcp4) && !/TEMP B-TREE/.test(mcp4));
         // the split reads give the same rows in the same order as the old one-piece reads
         sq.prepare("INSERT INTO todos(key,project,repo,kind,title_he,status,created_at,done_at) VALUES('p-done','infra','o/r','step','x','done',?,?)").run(Date.now() + 5, Date.now());
         sq.prepare("INSERT INTO todos(key,project,repo,kind,title_he,status,created_at,done_at) VALUES('p-old','infra','o/r','step','x','done',?,1)").run(Date.now() + 9);
@@ -1157,6 +1263,7 @@ const path = require('path');
       const realNow = Date.now; let clock = realNow(); Date.now = () => clock;
       try {
         ok('pc-watch api: only its own watch key opens it (the read key gets 403)', (await wd(null)).status === 403 && (await wd('bad')).status === 403 && (await wd('push-k')).status === 403 && (await wd('ans-k')).status === 403 && (await wd('read-k')).status === 403 && (await wd('watch-k', { ...penv, CONSOLE_WATCH_KEY: undefined })).status === 403);
+        ok('pc-watch api #5520: the outside clock has its own key; with none set it opens nothing', (await wd('clock-k', { ...penv, CONSOLE_CLOCK_KEY: 'clock-k' })).status === 200 && (await wd('clock-k')).status === 403);
         { const pw = await m.default.fetch(new Request('https://oren.test/api/console/pc-watch', { method: 'POST', headers: { 'x-console-key': 'watch-k' } }), penv); ok('pc-watch api: a POST with an empty body is not 400', pw.status === 200); }
         ok('pc-watch api: no console push in the table -> no verdict, no push', (await (await wd('watch-k')).json()).action === 'no' && sent.length === 0);
         sq.prepare("INSERT INTO console_state(project,repo,json,at) VALUES('infra','o/r','{}',?)").run(Date.now() - 10 * 6e4);

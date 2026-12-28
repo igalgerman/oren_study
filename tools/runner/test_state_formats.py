@@ -40,7 +40,7 @@ def _limited():
     G = m("ghcache")
     assert G.is_limited("app", NOW) in (True, False) and G.is_limited("app", NOW, res="core") in (True, False)
     G.mark_limited("app", "secondary rate limit", now=NOW, res="core", caller="test")      # the writer reads the marker too
-def _override(): m("runner").override_step({"lanes": 3, "rule": "x"}, NOW)
+def _override(): m("runner").lane_order(NOW, None)
 def _pace(): m("pace").load(RUNS)
 def _pc(): m("pcload").busy(RUNS, NOW); m("pcload").load(RUNS)
 def _lanes():
@@ -171,6 +171,13 @@ def _harden():
                    state=RUNS / "harden_watch.json", now=NOW) == 0
     assert sent == [], sent
 
+def _selfcheck():
+    """#5520: the server self-check's memory (told problems) keeps a told low disk quiet in the old shape."""
+    sys.path.insert(0, str(HERE.parent / "move")); C = m("selfcheck"); sent = []
+    root = RUNS / "server"; (root / "etc/factory-harden").mkdir(parents=True, exist_ok=True)
+    C.tick(lambda rule, subject, text: sent.append(subject) or "told", run=lambda a: (127, ""), root=root, runs=RUNS, now=NOW, free_gb=lambda: 8.0)
+    assert "disk" not in sent, sent
+
 def _worker_place(check):
     """#5325: where a worker runs, who ordered it, and the last look at its tab."""
     def run(): assert check(m("worker_place"), lambda me: {"this_machine": me, "machines": {"pc": {}, "server": {}}})
@@ -180,6 +187,15 @@ def _placement():
     P = m("placement"); old, sent = P.local_error, []; P.local_error = lambda: "torn"
     try: assert "torn" in P.why_not("control", RUNS, {}, alarm=lambda g, t: sent.append(g)) and not sent
     finally: P.local_error = old
+
+def _main_red_hold():
+    """#6273: an old main-red hold is still read: the PR keeps waiting while it cannot be read live."""
+    _sub("main_red_hold.json", "7"); R = m("runner")
+    old, R.cur_repo = R.cur_repo, lambda: "o/r"      # the fixture names no real repo (test_repos.py)
+    try: R.main_red_gate(7, 5, data={})
+    except R.MainRedWaiting: return
+    finally: R.cur_repo = old
+    raise AssertionError("the old hold was not read")
 
 # the list the issue asks for: file name -> the call that reads it (the PR body prints this list)
 def _temp_overrides():
@@ -200,12 +216,10 @@ STATE_FILES = {
     "approved.json": _approved,
     "ask_ledger.json": call("ask_ledger", "tick", lambda *a: None, RUNS, NOW),
     "asks.json": call("ask_registry", "load", RUNS),
-    "automerge_check.json": lambda: m("automerge_check")._load(RUNS / "automerge_check.json"),
     "away.json": lambda: m("away").active(1.0e9, RUNS),
     "away_care.json": lambda: m("away_care").load_state(RUNS / "away_care.json"),
     "backoff.json": call("backoff", "load", RUNS / "backoff.json"),
     "beatcheck.json": lambda: m("beatcheck").load_state(RUNS / "beatcheck.json"),
-    "behind_fix.json": _read_json("behind_fix.json"),
     "canary.json": call("canary", "_load"),
     "changed.json": _changed,
     "ci_gate.json": _read_json("ci_gate.json"),
@@ -251,7 +265,7 @@ STATE_FILES = {
     "freeze_spans.json": lambda: m("freeze").frozen_seconds(RUNS, 0, NOW),
     "game_health_weekly.json": _wd("game_health_weekly.json"),
     "game_retro.json": _wd("game_retro.json"),
-    "gap_check.json": lambda: (m("gap_check").governor_cap(RUNS, NOW), m("gap_check").apply_cap({"lanes": 3}, RUNS, NOW), m("gap_check").status(RUNS, NOW)),     # #3731
+    "gap_check.json": lambda: m("gap_check").status(RUNS, NOW),     # #3731
     "gh_app_token.json": call("ghauth", "_read"),
     "gh_budget.json": call("budget", "_load"),
     "gh_budget_watch.json": lambda: m("budget_watch")._load(RUNS),
@@ -264,7 +278,7 @@ STATE_FILES = {
     "gov_agent.json": lambda: m("gov_agent").may_run(m("gov_agent")._json(RUNS / "gov_agent.json"), NOW, m("gov_agent").settings({})),
     "gov_decisions.jsonl": lambda: m("gov_agent").check(m("gov_agent").load_decisions(RUNS), {"hist": [], "reset": None, "gv": {"lanes": 2}}, NOW),
     "gov_rates.json": lambda: m("forecast").rates([], NOW, RUNS),          # #2875
-    "gov_rules.json": lambda: m("gov_rules").apply({"lanes": 3}, m("gov_rules").load(RUNS), NOW),
+    "gov_rules.json": lambda: m("gov_rules").owner_orders(m("gov_rules").load(RUNS), NOW),
     "governor.json": _gov_hold,
     "grades.json": _grades,
     "grades_proposal.json": _grades_proposal,
@@ -290,6 +304,7 @@ STATE_FILES = {
     "main_idle.json": _main_idle,
     "main_only_carry.json": _wd("main_only_carry.json"),
     "main_red.json": lambda: m("main_red")._load(RUNS / "main_red.json"),
+    "main_red_hold.json": _main_red_hold,
     "mainsync.json": call("mainsync", "load"),
     "mem_restarts.json": lambda: m("watchdog").restarts_today(NOW),      # #5847
     "mergegap.json": lambda: m("mergegap")._load(RUNS / "mergegap.json"),
@@ -354,6 +369,7 @@ STATE_FILES = {
     "roy_push.json": lambda: m("roy_push").load_state(RUNS / "roy_push.json"),
     "script_gate_pending.json": lambda: m("script_gate")._pending(RUNS),
     "script_heads.jsonl": _script_heads,                                      # #5719
+    "selfcheck.json": _selfcheck,                                             # #5520 (written by tools/move/selfcheck.py)
     "site_grades.json": _site_grades,
     "skeptic_log.jsonl": _skeptic_log,                                        # #4344 2A
     "skeptic_recheck.json": lambda: _skeptic_tick([{"number": 5, "title": "Add the alpha counter", "body": "", "labels": [{"name": "creator:agent"}], "createdAt": "2023-11-14T20:00:00Z"}]),   # #4344 2C layer B
@@ -401,7 +417,7 @@ STATE_FILES = {
 }
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
-OTHER = {}
+OTHER = {"free_lane_alarm.json": "New in #5714, with no older format to migrate."}
 APPEND_LOG = "append-only log (a line per event; readers skip a bad line)"
 GOV_ROUTE = "rebuilt each pass from the live warnings; an unreadable file means a warning is routed to the governor once more (#3311)"
 CANARY_DAY = "one date a day; an unreadable file means the canary is sent once more (#3151)"
@@ -423,10 +439,11 @@ OTHER[".factory-hook.jsonl"] = "#6184: not runner state: the check's own folder 
 OTHER[".meta.json"] = OTHER_TOOL
 OTHER["actions.jsonl"] = APPEND_LOG
 OTHER["actions_told.json"] = "#4349: [[PR, head sha]] already alarmed for one head with no check suite, read with a set() default; a missing or bad file means each such head may alarm once more after a restart (the old in-memory behaviour)"
-OTHER["agy.json"] = "#6183: the Antigravity CLI's settings {user, agy}, written by the owner script and the daily update, read with .get; missing or bad = refused, nothing starts"
+OTHER["agy.json"] = "#6183: the Antigravity CLI's settings {user, agy, work = the folder of its task runs (#6185)}, written by the owner script and the daily update, read with .get; missing or bad = refused, nothing starts"
 OTHER["agy.lock"] = "#6183: a lock file (one agy start at a time), no content to read"
 OTHER["agy_login.json"] = "#6183: {boot} = the machine's boot number at the last agy login, read with a default; a missing or bad file means 'restart since the login: unknown'"
 OTHER["agy_proof.json"] = "#6184: {key, at} = the last good run of agy_safety.py check, read with a default; a missing, bad or other-version file means 'not proven': agy is not started"
+OTHER["agy_usage.json"] = "#6186: the raw answer of the last `agy usage --json`, private, for reading its field names; nothing reads it back"
 OTHER["alarm_text.json"] = "#4343: {counts, passes} of the alarm-text still-true check, read with a default; a missing or bad file means no history (the alarm is held until it passes twice again)"
 OTHER["api_credit.json"] = "#5489: not runner state: a private-folder file of the owner; switch.py only copies its bytes to the other machine (board.py reads it with a fallback)"
 OTHER["applied.jsonl"] = "#4594: append-only log of owner cards applied by the written rule (private data folder), readers skip a bad line; a missing file means an empty digest"
@@ -444,6 +461,7 @@ OTHER["cap_skip.json"] = "#4786: {issue: run-cap reason} already logged as skipp
 OTHER["card.json"] = DISPLAY_ONLY
 OTHER["cases.json"] = OTHER_TOOL
 OTHER["churn.jsonl"] = APPEND_LOG
+OTHER["ci_queue.json"] = "#5915: {at, count, count_at, paused, told_at} of the CI queue read, read with .get defaults; a missing or bad file means one new read and at worst one repeated note"
 OTHER["close_by_symptom.json"] = "#3338: {reopened: {ticket: epoch}}, read with a {} default; a missing or bad file means the count shows 0 and a still-there fix may be reopened once more"
 OTHER["cloud.json"] = "#5327: what the other machine's commands said, sent to the PC's lanes pane (switch.op_view, away_view.py) and rewritten every minute; the pane reads each in a try, a missing or bad file shows 'unavailable' until the next round"
 OTHER["codex.json"] = "#4087: the Codex user's settings, written by the owner's setup command and read with .get; missing or incomplete = refused, nothing starts"

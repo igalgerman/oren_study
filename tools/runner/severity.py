@@ -147,7 +147,12 @@ def normalize_verdict(line, body, second=None):
 # (2) a text net over the free wording (English and Hebrew; the approver writes its reason in Hebrew), for a `no` that contradicts its own reason.
 RE_OWNER_FLAG = re.compile(r"^[ \t>*_`-]*OWNER-ONLY[ \t]*:[ \t]*(.*)$", re.I | re.M)
 RE_OWNER_ONLY = re.compile(
-    r"\bonly\s+(the\s+)?owner\b|\bowner[- ]only\b(?!\s+registry\b)|\bthe\s+owner\s+(alone|must|has\s+to)\b"
+    r"\bonly\s+(the\s+)?owner\b|\bthe\s+owner\s+(alone|must|has\s+to|decides)\b"
+    # #6387: "owner-only" counts only about the DECISION ("this change is owner-only", "an owner-only area"), never as a word for a script, file or entry
+    r"|\b(this|that|the)\s+(change|decision|call|merge|pr|approval|matter)(\s+#\d+)?\s+(is|stays|remains)\s+(an?\s+)?owner[- ]only\b"
+    r"|\b(this|that)\s+is\s+(an?\s+)?owner[- ]only\b(?!\s+(script|file|entry|registry)\b)"
+    r"|\bowner[- ]only\s+(decision|call|change|merge|approval|matter|area)s?\b"
+    r"|\b(decision|call)\s+is\s+(the\s+)?owner'?s\b|\b(is|stays|remains)\s+the\s+owner'?s\s+(decision|call)\b"
     r"|\b(may|must|can|should)\s*(not|never)\s+(be\s+)?approve[ds]?\b|\bcannot\s+approve\b|\bcan'?t\s+approve\b|\bnot\s+(allowed|permitted)\s+to\s+approve\b|\bnot\s+(mine|my\s+(call|decision))\b"
     r"|\bnot\s+(for\s+)?the\s+approver\b|\bnot\s+the\s+approver'?s?\b|\bnot\s+(for\s+)?an?\s+(automatic|automated)\b"
     r"|רק\s+ה?בעלים|הבעלים\s+בלבד|החלטה\s+של\s+הבעלים|אסור\s+לי\s+לאשר|לא\s+(יכול|רשאי)\s+(לאשר|לאשרו)"

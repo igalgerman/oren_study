@@ -84,11 +84,17 @@ const isNum = w => NUMW.has(w) || (w[0] === 'ו' && NUMW.has(w.slice(1)));
 /* ---- site calls ---- */
 let lastG = 0, gStreak = 0;
 const KEY = () => process.env.VOICE_KEY ? { 'x-voice-key': process.env.VOICE_KEY } : {};   // #5772 the site's voice routes need it (voicekey.js makes it in the deploy)
-async function call(p, body, headers) {
+async function call(p, body, headers, timeLeft) {
   for (let i = 0; ; i++) {
-    try { const r = await fetch(SITE + p, body === undefined ? { headers: KEY() } : { method: 'POST', headers: { 'content-type': 'application/json', ...KEY(), ...(headers || {}) }, body: JSON.stringify(body) });
+    const signal = timeLeft && AbortSignal.timeout(Math.ceil(timeLeft()));
+    try { const r = await fetch(SITE + p, body === undefined ? { headers: KEY(), signal } : { method: 'POST', headers: { 'content-type': 'application/json', ...KEY(), ...(headers || {}) }, body: JSON.stringify(body), signal });
       const tx = await r.text(); if (r.status === 401) throw new NoKey(p); let j = null; try { j = JSON.parse(tx); } catch (e) {} return { status: r.status, j, tx };
-    } catch (e) { if (e instanceof NoKey) throw e; if (i >= 3) return { status: 0, j: null, tx: String(e) }; await sleep(5000 * (i + 1)); }
+    } catch (e) {
+      if (e instanceof NoKey) throw e;
+      const left = timeLeft ? timeLeft() : Infinity;
+      if (i >= 3) return { status: 0, j: null, tx: String(e) };
+      await sleep(Math.min(5000 * (i + 1), left));
+    }
   }
 }
 class Stop extends Error {}
@@ -107,7 +113,9 @@ const sweepNote = (why, n) => {
 };
 let SWEEP = false;
 const AUDIO_PENDING = Symbol('audio pending');
-async function gemini(p, body) {      // paced; another model when one is busy or at its daily limit (free tier: ~20 a day each)
+async function gemini(p, body, timeLeft) {      // paced; another model when one is busy or at its daily limit (free tier: ~20 a day each)
+  const wait = ms => sleep(Math.min(ms, timeLeft ? timeLeft() : Infinity));
+  timeLeft?.();
   const live = () => MODELS.filter(m => (S.gone || {})[m] !== qday() && mayCall(S, qday(), m, SWEEP));
   if (SWEEP && !live().length && MODELS.some(m => (S.gone || {})[m] !== qday())) {
     throw new Stop(sweepNote('reserve', RESERVE));
@@ -115,8 +123,9 @@ async function gemini(p, body) {      // paced; another model when one is busy o
   const next = () => { const L = live(); if (!L.length) return false; mi = (L.indexOf(MODELS[mi]) + 1) % L.length; mi = MODELS.indexOf(L[mi]); return true; };
   if (!live().includes(MODELS[mi]) && !next()) throw new Stop('every Gemini model is at its daily limit');
   for (let i = 0, busy = 0; i < 12; i++) {
-    const w = lastG + 60000 / PER_MIN - Date.now(); if (w > 0) await sleep(w); lastG = Date.now();
-    const { status, j, tx } = await call(p, { ...body, m: MODELS[mi] });
+    const w = lastG + 60000 / PER_MIN - Date.now(); if (w > 0) await wait(w); lastG = Date.now();
+    const { status, j, tx } = await call(p, { ...body, m: MODELS[mi] }, undefined, timeLeft);
+    timeLeft?.();
     if (p === '/api/tts/verify' && j?.why === 'audio 409') return AUDIO_PENDING;
     countCall(S, qday(), MODELS[mi]);
     if (j && j.res) { gStreak = 0; return j.res; }
@@ -128,12 +137,13 @@ async function gemini(p, body) {      // paced; another model when one is busy o
       if (++gStreak > 40) throw new Stop('Gemini keeps refusing: ' + j.status);
       if (j.status === 404) { S.gone = S.gone || {}; S.gone[MODELS[mi]] = qday(); if (!next()) throw new Stop('no Gemini model'); continue; }
       if (++busy % 2 === 0 && next()) { log(`  gemini busy, trying ${MODELS[mi]}`); continue; }
-      log(`  gemini ${j.status} (${MODELS[mi]}), waiting…`); await sleep(20000 * Math.min(4, busy)); continue;
+      log(`  gemini ${j.status} (${MODELS[mi]}), waiting…`); await wait(20000 * Math.min(4, busy)); continue;
     }
     log(`  ${p} failed (${status})`);
-    if (status >= 500 || status === 0 || (j && j.status >= 500)) { await sleep(20000); continue; }
+    if (status >= 500 || status === 0 || (j && j.status >= 500)) { await wait(20000); continue; }
     return null;
   }
+  timeLeft?.();
   return null;
 }
 async function fix({ t, v, r }, words, only) {
@@ -362,12 +372,12 @@ async function publishChecked(it, candidate) {
   const { j } = await call('/api/tts/publish', { ...it, candidate, verdict: 'pass' });
   return !!(j && j.ok);
 }
-async function check(it) {
+async function check(it, timeLeft) {
   const want = S.nik[it.t];
   if (it.v.startsWith('he-') && !want) return { st: 'err' };
   let candidate;
   try { candidate = (await candidateOf(it, 'HEAD'))?.id; } catch (e) { if (e instanceof NoKey) throw e; return { st: 'err' }; }
-  const listen = () => gemini('/api/tts/verify', { t: it.t, v: it.v, r: it.r, blind: 1, candidate });
+  const listen = () => gemini('/api/tts/verify', { t: it.t, v: it.v, r: it.r, blind: 1, candidate }, timeLeft);
   const pass = async result => await publishChecked(it, candidate) ? result : { st: 'err' };
   let h1 = await listen();
   if (h1 === AUDIO_PENDING) {
@@ -528,17 +538,22 @@ else (async () => {
     const pr = x => (/\d/.test(x.t) ? 4 : 0) + (RISK.test(x.t) ? 3 : 0) + (tokens(x.t).length <= 2 ? 1 : 0) + (made[pregenKey(x)] ? 2 : 0);
     const Q = todo(SAID, S.items, arg('--again')).sort((a, b) => pr(b) - pr(a));
     log(`voicecheck: ${Q.length} to check of ${SAID.length}; dictionary ${Object.keys(DICT).length} words; ${S.writes}/${WRITES} writes today`);
+    const T0 = Date.now(), deadline = T0 + MAX_MIN * 60000;
+    const timeLeft = MAX_MIN ? () => {
+      const left = deadline - Date.now();
+      if (left <= 0) throw new Stop(`time box of ${MAX_MIN} min used up`);
+      return left;
+    } : undefined;
     // 2. the intended reading (Gemini vocalizes by meaning, 25 a call), just before those sentences are listened to
     const nikud = async k => { const L = Q.slice(k, k + 25).filter(x => x.v.startsWith('he-') && !S.nik[x.t]).map(x => x.t); if (!L.length) return;
-      const r = await gemini('/api/tts/nikud', { texts: L });
+      const r = await gemini('/api/tts/nikud', { texts: L }, timeLeft);
       if (Array.isArray(r) && r.length === L.length) L.forEach((t, q) => { if (typeof r[q] === 'string' && sameWords(t, r[q])) S.nik[t] = r[q]; }); save(); };
-    const T0 = Date.now();
     let n = 0;
     for (const it of Q) {
-      if (MAX_MIN && Date.now() - T0 > MAX_MIN * 60000) throw new Stop(`time box of ${MAX_MIN} min used up`);   // CI: stop before the job's timeout
+      timeLeft?.();   // CI: stop before the job's timeout
       if (n % 25 === 0) await nikud(n);
       n++; if (!made[pregenKey(it)] && (!it.v.startsWith('he-') || S.nik[it.t])) S.writes += 2;
-      const r = await check(it); const o = S.items[id(it)] || {};
+      const r = await check(it, timeLeft); const o = S.items[id(it)] || {};
       S.items[id(it)] = { t: it.t, v: it.v, r: it.r, st: r.st, n: r.n, note: r.note || '', pend: r.pend || [], at: Date.now() };
       if (o.st === 'fix' && r.st === 'ok') { S.items[id(it)].st = 'fix'; S.items[id(it)].note = o.note; }   // fixed by a choice, now heard right
       save(); log(`${n}/${Q.length} ${r.st.padEnd(3)} ${sid(it.t)}`);

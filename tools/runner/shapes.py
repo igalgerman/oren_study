@@ -199,8 +199,12 @@ class GovernorState(TypedDict, total=False):
     gov_rules: str
     pause_until: float
     budget_zero: BudgetZero | None      # runner.governor_now (not checked) returns a short form with a plain True here: only test it for truth there
+    budget_proposal_zero: BudgetZero
     budget_zero_capped: float
-    gap_uncapped: int
+    lane_changed_at: float
+    lane_hold_until: float
+    lane_order: dict[str, Any]
+    owner_lanes: int
     run_cap: int
     token_mult: float
     credit: Any

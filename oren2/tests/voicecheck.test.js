@@ -32,7 +32,7 @@ global.Date = class extends RealDate {
   constructor(...args) { super(...(args.length ? args : [now])); }
   static now() { now += 10; return now; }
 };
-global.setTimeout = cb => { cb(); };
+global.setTimeout = (cb, ms) => { now += ms; cb(); };
 let staged = false;
 global.fetch = async (url, opts) => {
   const route = new URL(url).pathname;
@@ -49,7 +49,9 @@ global.fetch = async (url, opts) => {
     staged = true; return json({why:'audio 409'}, 409);
   }
   if (route === '/api/tts/verify') return json({ res: { heard: body.t } });
-  if (route === '/api/tts/nikud') return json({}, 400);
+  if (route === '/api/tts/nikud') return process.env.FIXTURE_NIKUD_BUSY
+    ? json({ status: 503 }, 503)
+    : json({}, 400);
   return json({ ok: true });
 };
 `);
@@ -68,6 +70,7 @@ global.fetch = async (url, opts) => {
     });
     assert.equal(run.status, 0, run.stderr || run.stdout || String(run.error));
     return {
+      log: fs.readFileSync(path.join(cache, 'log.txt'), 'utf8'),
       output: fs.existsSync(summary) ? fs.readFileSync(summary, 'utf8') : '', state: JSON.parse(fs.readFileSync(state, 'utf8')),
       calls: fs.readFileSync(requests, 'utf8').trim().split('\n').map(line => JSON.parse(line)),
     };
@@ -135,6 +138,16 @@ const cases = {
     const reserve = fixture([english])('2026-12-01', { env: { DAILY: '5' } });
     assert.match(reserve.output, /reserve kept: 5 calls per model/);
     assert.doesNotMatch(reserve.output, /sweep complete/);
+  },
+  retryDeadline() {
+    const result = fixture(['שלום חבר'])('2026-12-01', {
+      env: { MAX_MIN: '1', FIXTURE_NIKUD_BUSY: '1' },
+    });
+    assert.match(result.output, /sweep stopped: time box of 1 min used up/);
+    assert.match(result.log, /^20:01:00 sweep stopped:/m);
+    const attempts = result.calls.filter(x => x.route === '/api/tts/nikud');
+    assert.equal(attempts.length, 3);
+    assert.match(result.output, /0 checked · 1 to check/);
   },
 };
 

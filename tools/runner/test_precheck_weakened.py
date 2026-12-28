@@ -24,6 +24,63 @@ assert W.findings([f("tools/x_old.py", "", "renamed", "tools/test_x.py")]), "ren
 got = W.findings([f("tools/runner/test_x.py", lines("-", *OLD), "removed"), f("tools/test_y.py", lines("+", *OLD[:2]), "added"), f("tools/test_z.py", lines("+", "assert 1"), "added")])
 assert got, "half the text gone is no move"
 
+# Synthetic patches model the shapes and test paths reported for the first log window.
+runner_loss = f("tools/runner/test_runner.py", lines("-", *(
+    "assert priority_of(item) == 1  # #5720 ladder order",
+    "assert select(pool) == expected",
+)))
+todo_loss = f("tools/runner/test_owner_todo.py", lines("-", *(
+    "assert entry is None  # #4083",
+    "assert result == expected",
+)))
+for pr, changes, message in (
+    (5844, [f("tools/test_old.py", lines("-", *OLD), "removed")], "deleted test file"),
+    (5754, [runner_loss, f("tools/runner/test_5720_ladder.py", lines("+", *(
+        f"assert rung_of({i}) == expected" for i in range(31)
+    )), "added")], "2 fewer check(s) in tools/runner/test_runner.py"),
+    (5853, [todo_loss, f("tools/runner/test_needs_you_4083.py", lines("+", *(
+        f"assert audit({i}) == expected" for i in range(28)
+    )), "added")], "2 fewer check(s) in tools/runner/test_owner_todo.py"),
+    (6288, [f("tools/test_old.py", lines("+", "@unittest.skip('later')"))], "new skip"),
+):
+    verdict = P.weak_fails({"test_files": changes})
+    assert verdict and message in verdict[0], (pr, verdict)
+
+# #6036 removed two issue-labelled checks from walk.test.js and rewrote them in hush.test.js.
+source = f("oren2/tests/walk.test.js", lines("-",
+    "ok('#5924 hush removes Hebrew from errors', require('../ci/hush').hush(input) === expected);",
+    "ok('#5924 escaped text is redacted', redacted === expected);",
+))
+destination = f("oren2/ci/hush.test.js", lines("+",
+    "assert.equal(hush(input), expected);",
+    "assert.equal(hush(encoded), expected);",
+), "added")
+assert W.findings([source, destination]) == [], "#6036"
+helper = "tools/runner/scenarios_5523/new_case.py"
+source = f("tools/runner/test_5523_scenarios.py", lines("-", "assert result == expected"))
+assert W.findings([source, f(helper, lines("+", "assert run() == expected"), "added")]) == [], "#5774"
+assert W.relevant(helper)
+assert W.findings([
+    f("tools/runner/test_source.py", lines("-", "assert 'review_claim.take(' in source")),
+    f("tools/runner/test_5578_review_claim.py", lines("+", "assert claim_is_taken()", "assert another_claim_is_refused()"), "added"),
+]) == [], "#5620"
+
+got = W.findings([runner_loss, todo_loss])
+assert got == [
+    "2 fewer check(s) in tools/runner/test_runner.py",
+    "2 fewer check(s) in tools/runner/test_owner_todo.py",
+], got
+
+got = W.findings([
+    f("tools/runner/test_5523_scenarios.py", lines("-", "assert a()", "assert b()")),
+    f(helper, lines("+", "assert run_a()"), "added"),
+    f("tools/runner/test_5523_extra.py", lines("-", "assert c()")),
+])
+assert got == [
+    "1 fewer check(s) in tools/runner/test_5523_scenarios.py",
+    "1 fewer check(s) in tools/runner/test_5523_extra.py",
+], got
+
 # net loss of checks in an existing test; a rewritten check is none; a commented-out check is a loss
 got = W.findings([f("oren2/tests/a.test.js", "@@\n-  ok('a', x);\n-  ok('b', y);\n+  ok('a', x || true);")])
 assert len(got) == 1 and "1 fewer check" in got[0] and "a.test.js" in got[0], got
@@ -87,11 +144,12 @@ finally: R._open_followups = _of
 
 # the 3-day log report: once, one line per flagged PR
 import nightly as N
-day, posts, st = 86400, [], {}
-ev = [{"event": "precheck_weak", "ts": t, "pr": p, "found": w} for t, p, w in ((10, 1, "deleted test file a"), (20, 1, "deleted test file a"), (30, 2, "new skip in b"))]
+day, posts = 86400, []
+st = {"precheck_weak_since": -3 * day, "precheck_weak_posted": True}
+ev = [{"event": "precheck_weak", "ts": t, "pr": p, "found": w} for t, p, w in ((-10, 99, "old window"), (10, 1, "deleted test file a"), (20, 1, "deleted test file a"), (30, 2, "new skip in b"))]
 N.weak_log_report(st, ev, 0, "log", posts.append); N.weak_log_report(st, ev, 2 * day, "log", posts.append); assert posts == []
 N.weak_log_report(st, ev, 3 * day, "log", posts.append)
-assert len(posts) == 1 and "2 PRs" in posts[0] and "#1: deleted test file a" in posts[0] and "#2: new skip in b" in posts[0] and 'precheck_tests = "on"' in posts[0] and "1 in 10" in posts[0], posts
+assert len(posts) == 1 and "#99:" not in posts[0] and "2 PRs" in posts[0] and "#1: deleted test file a" in posts[0] and "#2: new skip in b" in posts[0] and 'precheck_tests = "on"' in posts[0] and "1 in 10" in posts[0], posts
 N.weak_log_report(st, ev, 4 * day, "log", posts.append); assert len(posts) == 1
 st2 = {}; N.weak_log_report(st2, ev, 0, "on", posts.append); assert st2 == {}
 print("ok #5904")

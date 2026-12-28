@@ -467,6 +467,8 @@ _lk, _sv = (T.make_key("infra", "o/i", s) for s in ("agy-lock-6184", "agy-server
 assert fk.rows[_sv]["status"] == "open" and _lk not in fk.rows
 fk.rows[_sv]["status"] = "dropped"; T.seed(C, x); assert _lk not in fk.rows
 fk.rows[_sv]["status"] = "done"; T.seed(C, x); assert _lk in fk.rows
+_wk6 = T.make_key("infra", "o/i", "agy-work-6185"); assert _wk6 not in fk.rows      # #6185: the third run of the same command, after the second
+fk.rows[_lk]["status"] = "done"; T.seed(C, x); assert _wk6 in fk.rows and T.run_check("agy-work", "o/i", x) is (None if os.name == "nt" else False)
 # ---- #4544: the full read fails -> the seed pushes nothing (no empty 'have') and says failed ----
 _fe = T.fetch; _pushed = []; _pp = T.push
 T.fetch = lambda c, state="open": None; T.push = lambda c, it: _pushed.append(it) or True
