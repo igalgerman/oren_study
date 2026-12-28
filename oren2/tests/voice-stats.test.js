@@ -478,6 +478,10 @@ const INIT = () => {
     for (mode of ['offline', '500']) { const n = sent.length; await sendB.click({ timeout: 3000 }).catch(() => {}); await sleep(300);
       const f = { sent: sent.length - n, line: await p.locator('#sPar .vbad .pnote', { hasText: 'לא הצלחנו לשלוח. אפשר לנסות שוב.' }).filter({ visible: true }).count(), on: await p.locator('#sPar .vbad .vword.on').count(), can: await sendB.count() === 1 && await sendB.isEnabled() };
       ok('#6117 bad voice, ' + mode + ': one failure line, the form with the picked word stays, send is on again', f.sent === 1 && f.line === 1 && f.on === 1 && f.can, JSON.stringify(f)); }
+    // #6419 a device without the parent key: the message has a link to the listening page
+    mode = '401'; await p.unroute(marks); await p.route(marks, r => r.fulfill({ status: mode === '401' ? 401 : 200, body: '{}' })); await sendB.click({ timeout: 3000 }).catch(() => {}); await sleep(300);
+    const link = p.locator('#sPar .vbad .pnote a[href="/api/tts/listen"]').filter({ visible: true });
+    ok('#6419 bad voice, no parent key: the message links to the listening page (opens beside the game)', await link.count() === 1 && await link.getAttribute('target') === '_blank' && (await link.textContent()).includes('דף ההאזנה'), await p.locator('#sPar .vbad').innerHTML());
     mode = 'ok'; const n6 = sent.length; await sendB.click({ timeout: 3000 }).catch(() => {}); await sleep(300);
     const box6 = await p.locator('#sPar .vbad').textContent();
     ok('#6117 bad voice: sending again after a failure works, the form closes with the thanks line', sent.length === n6 + 1 && sent[n6][0].w.length === 1 && box6.includes('נשלח, תודה') && !box6.includes('לא הצלחנו') && await p.locator('#sPar .vword').count() === 0, box6);
