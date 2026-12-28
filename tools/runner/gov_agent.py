@@ -110,7 +110,7 @@ def snapshot(runs=None, cfg=None, now=None):
     except Exception: ledger = []
     credit = credit_state(_jsonl(runs / "stats.jsonl", now - 86400), _jsonl(runs / "credit_skips.jsonl", now - 86400), balance if enabled else None,
                           min_run, now, float(settings(cfg)["credit_share_min"]), ledger=ledger)
-    return {"now": now, "gv": gv, "hist": hist, "rates": rates, "view": forecast.view(week, reset, now, rates, target, kept), "busy_days": busy_days, "owner": owner, "rule_max_h": float(cfg.get("governor_cap_max_h", 24)), "week": week, "reset": reset,
+    return {"now": now, "gv": gv, "hist": hist, "rates": rates, "view": forecast.view(week, reset, now, rates, target, kept), "busy_days": busy_days, "owner": owner, "week": week, "reset": reset,
             "target": target, "alarms": sorted(_json(runs / "usage_alarms.json").get("active") or []), "rules": st, "credit": credit,
             "rows": _json(runs / "usage_by_entity.json").get("rows") or []}
 
@@ -300,7 +300,7 @@ def brief(s, why, past):
     out += blocks(s)
     out += ["EARLIER DECISIONS (newest last):"] + ([f"  {_il(d['at'])}: {'; '.join(d.get('results') or []) or 'no action'} | expected {_expect(d)} -> {d.get('outcome') or 'not due yet'}"
                                                     for d in past[-5:]] or ["  none"])
-    out += [f"LONGEST TIME OF ONE ACTION (anything else is refused): a rule: hours above 0 and at most {s.get('rule_max_h', 24):g}; a param: hours above 0 and at most {gov_rules.PARAM_MAX_H:g}; for longer, set it again later.",
+    out += [f"LONGEST TIME OF ONE ACTION (anything else is refused): a parameter: hours above 0 and at most {gov_rules.PARAM_MAX_H:g}; for longer, set it again later.",
             "PARAMETERS YOU MAY SET (range, meaning):"] + [f"  {k}: {lo:g}..{hi:g}, {what}" for k, (lo, hi, what) in gov_rules.PARAMS.items()]
     return "\n".join(out)
 
@@ -314,12 +314,11 @@ up after it; when the forecast is under the target near the end, speed up.
 The owner's own work comes first: read their use by day; raise margin_scale when they use more than is kept, lower it only when the history
 clearly shows less.
 Hard rules: quality first: never ask for a weaker model or less effort. Never park or stop work. Owner orders stay. Doing nothing is a good answer
-when the forecast is near the target: do not act to look busy. Prefer one small, short action over a big long one. Learn from MISSED expectations
+when the forecast is near the target: do not act to look busy. Calibrate budget parameters within their ranges. Only the owner can order a lane count. Learn from MISSED expectations
 (calibrate base_scale / cost_scale when the forecast itself was wrong).
 Answer with ONE JSON object and nothing else:
 {"assessment": "<2 plain sentences: what is going on and why you choose this>",
- "actions": [ {"type":"rule","kind":"cap"|"boost","lanes":N,"hours":H,"reason":"..."},
-              {"type":"param","name":"...","value":X,"hours":H,"reason":"..."},
+ "actions": [ {"type":"param","name":"...","value":X,"hours":H,"reason":"..."},
               {"type":"remove_rule","id":N}, {"type":"reset_param","name":"..."},
               {"type":"note","text":"<one finding for the orchestrator, e.g. a cause that needs code or a person>"} ],
  "expect": {"metric":"week_pct"|"week_projected"|"credit_share"|"lanes", "op":"<="|">=", "value":X, "in_hours":H}}
@@ -337,15 +336,14 @@ def parse(out):
     return d if isinstance(d, dict) and isinstance(d.get("actions"), list) else None
 
 def apply_actions(actions, st, now, week_reset, cfg, c):
-    """pure: -> (new rules state, result lines, notes). Only the five action types; everything else is refused."""
+    """pure: -> (new rules state, result lines, notes). Only the listed action types; everything else is refused."""
     import gov_rules as G
-    floor, ceil, max_h = int(cfg.get("governor_floor", 1)), int(cfg.get("governor_ceiling", 24)), float(cfg.get("governor_cap_max_h", 24))
     results, notes = [], []
     for k, a in enumerate(actions):
         if k >= int(c["max_actions"]): results.append(f"refused: more than {int(c['max_actions'])} actions"); break
         a = a if isinstance(a, dict) else {}
         t = a.get("type")
-        if t == "rule": st, _, text = G.add_rule(st, a.get("kind"), a.get("lanes"), a.get("hours"), a.get("reason"), G.GOVERNOR, now, week_reset, floor, ceil, max_h)
+        if t == "rule": text = "refused: lane orders come from the owner"
         elif t == "param": st, _, text = G.set_param(st, a.get("name"), a.get("value"), a.get("hours"), a.get("reason"), G.GOVERNOR, now, week_reset)
         elif t == "remove_rule": st, _, text = G.remove_rule(st, a.get("id"), G.GOVERNOR, now)
         elif t == "reset_param": st, _, text = G.reset_param(st, a.get("name"), G.GOVERNOR, now)
@@ -458,7 +456,7 @@ def tick(now, runs=None, cfg=None, alarm=None, log=lambda m: None, spawn=None, s
 TALK = ("You are the usage governor of this factory, woken by the owner to talk and calibrate. Their words: \"{quote}\". First read the page {page} "
         "(and `python3 tools/runner/governor.py status`), then answer in short plain words and propose one choice with its forecast. Change things only with "
         "`python3 tools/runner/governor.py rule cap|boost <lanes> --for <hours> --reason \"..\"`, `rule remove <id>`, `param set <name> <value> --for <hours> --reason \"..\"`, "
-        "`param reset <name>`. When the owner told you to, add --quote \"<their exact words>\" (it is then their rule); never invent a quote. Never change a model, "
+        "`param reset <name>`. A lane order requires --quote \"<their exact words>\" (it is then their rule); never invent a quote. Never change a model, "
         "an effort, settings or permissions, never use a paid API, never park their orders, never stop running work."
         " FREE TO TALK (#3205, standing rule): answer any message within 2 minutes; scans, fixes and checks run in background sub-agents (docs/agents/free-to-talk.md).")
 

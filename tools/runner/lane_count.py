@@ -519,8 +519,11 @@ def fix_room(runs, n, now, labels, gv, express_label=("P0",), own=True, stale_ok
     and, for the first STALE_WAIT_S, stale_ok=False (an unread count is not a free lane: two runs took the one lane on a stale file, 12-13 Dec)."""
     if set(labels or []) & set(express_label): return True, ""
     r = read_working(runs, now)
+    if own and r and n in r.get("labels", []):
+        return True, ""
+    if (gv or {}).get("lane_changed_at") is not None and allowed_of(gv) == 0:
+        return False, f"0 lanes allowed: the fix round for #{n} waits for a lane"
     if not r: return (True, "") if stale_ok else (False, f"the lane count was not read; the fix round for #{n} waits for it (P0 goes at once)")
-    if own and n in r.get("labels", []): return True, ""
     held = r["n"] - (not own and n in r.get("labels", []))
     held += len(started_recent(runs, now, max(0.0, now - float(r.get("at") or now))) - set(r.get("labels", [])) - {n})      # #3894: a run started after the count minute is not in it yet: it holds a lane
     # (#4870: a run that started and already ended inside that minute still counts until the next count: the safe direction, the fix waits at most one minute longer)

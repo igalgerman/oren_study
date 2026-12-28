@@ -235,7 +235,7 @@ class Ctl:
     def hc(self, *a, **k): return R.hc(*a, **k)
 
 def console_rule(mode, now):
-    """#2873/#2875: the automatic lanes ignore override.json, so the owner's tap is also an owner rule (3 h, obeyed): fast = up to the ceiling,
+    """#2873/#2875: the automatic lanes read override.json, and the owner's tap is also an owner rule (3 h, obeyed): fast = up to the ceiling,
     save = at most 60% of the lanes now, normal = the console's rules are gone."""
     import gov_rules
     st = gov_rules.load(R.RUNS)
