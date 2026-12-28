@@ -30,6 +30,11 @@ FIX = {"orchestrator": "shorten its turns / cut polling loops, hand work to the 
        "governor": "run the governor step less often",
        "issue": "split the issue or check for a fix loop (review rounds); park it if it keeps failing"}
 
+def other_account(model):
+    """#6455 pure: True for a model of another account (Codex, ...): its runs use none of the Claude quota. No model named = Claude."""
+    m = (model or "").lower()
+    return bool(m) and not any(k in m for k in (*WEIGHTS, "claude"))
+
 def weight(model):
     m = (model or "").lower()
     return next((w for k, w in WEIGHTS.items() if k in m), 1.0)
@@ -288,7 +293,7 @@ def cloud_rows(events, since, approvers=None):
             m = model or mdl
             real = run_units(e, m)      # #4337: a resolve run reports tokens too
             timed = st["at"] is not None and ts > st["at"]
-            if ts >= since and e.get("via") not in NO_MODEL_VIA and (timed or real):
+            if ts >= since and e.get("via") not in NO_MODEL_VIA and not other_account(m) and (timed or real):
                 mins = (ts - st["at"]) / 60 if timed else 0.0
                 zero = not real and mins <= SHORT_RUN_MIN and any(k in e for k in ("input", "output", "cache_read"))
                 if role == "resolve": mins = min(mins, RESOLVE_CAP_MIN)      # #1654: no resolve run is booked as a long block (a watchdog round has no end event: capped at its wait)
@@ -337,6 +342,7 @@ def build(rows, wk, day="", now=None):
     """Pure: raw rows -> the table. Rows are grouped by (entity, model, effort); shares are of the day's total units
     (units = tokens x model weight; proxy rows already carry their weight); week share = day share x wk (None when wk unknown)."""
     now = now or time.time()
+    rows = [r for r in rows if not other_account(r.get("model"))]      # #6455
     units = lambda r: r["tokens"] * (1.0 if r.get("proxy") else weight(r["model"]))
     tot = sum(units(r) for r in rows) or 1.0
     g = {}
