@@ -2,17 +2,15 @@
 gap = min(wanted, startable) - running. Act only when gap > 0 two checks in a row. Every unstarted task gets ONE reason code:
   GOOD (explained): SAME-FILE, BLOCKED-BY, WAIT-REVIEW, WAIT-MERGE, CAP, FREEZE, PACE-BRAKE, USAGE-RESET, DAY-LIMIT (#4031).
   BAD  (a fault):   GH-READ-FAILED, POLLER-DEAD, START-CRASH, USAGE-READ-FAILED, UNKNOWN.
-  WAIT (#5165):     WAIT-PASS: the free lane waits for a running or the next runner pass (pass_wait). Neither GOOD nor BAD: no alert, no cap (a cap would hold back that pass).
-Modes (.runs/gap_check.json, which is also the governor's request file):
+  WAIT (#5165):     WAIT-PASS: the free lane waits for a running or the next runner pass (pass_wait). Neither GOOD nor BAD. The checker waits for a pass.
+Modes in .runs/gap_check.json:
   OK        no gap, or the first check with one.
-  EXPLAINED every reason is GOOD: the governor request is lowered to what can run (running; a GOOD reason means that task cannot start), ONE log line per change, no alert.
-  HELD      a BAD reason the remedy did not fix (or UNKNOWN, which has none): ONE alert (no phone push at night), request = running, no more remedies, ONE reminder after 4 h.
-            UNKNOWN alone alerts but sets NO request (#5151): an unexplained gap never lowers the lanes.
-`running` is the factory's one lane count (lane_count.counted, fix rounds included) plus just-started workers. After a lane raise the check waits (mode OK, no request) until a
-runner pass has finished (pass.json newer than the raise) or RAISE_GRACE_S, then judges two checks in a row again (#5151).
+  EXPLAINED every reason is GOOD: log one line per change.
+  HELD      a BAD reason the remedy did not fix: alert once, and remind once after 4 h.
+After a lane raise, wait for a runner pass to finish (or for RAISE_GRACE_S) before judging the gap.
 A BAD reason has a fixed remedy (REMEDIES), then the check is read again to see that it worked; at most 3 rounds per incident and 6 per day.
 The incident key is the set of BAD reason codes (never task ids). HELD ends when that set changes, a worker starts, the gap closes, or by a manual clear (`gap_check.py clear`).
-The request is only honoured while fresh (REQUEST_TTL_S): a dead checker never keeps lanes capped. Runs in its own daemon thread (start_thread, one per process) so a slow watchdog loop
+Runs in its own daemon thread (start_thread, one per process) so a slow watchdog loop
 cannot delay it; `python3 tools/runner/gap_check.py once|loop|status|clear` runs it by hand. #3373 (one reason + one idle alarm) reuses GOOD / BAD / explain(). Never raises into the caller."""
 import no_lane as NL
 import atomic_io as AW
@@ -24,22 +22,15 @@ RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 STATE = "gap_check.json"
 CLEAR = "gap_clear"
 EVERY_S = 300
-REQUEST_TTL_S = 15 * 60
 REMIND_S = 4 * 3600
 RAISE_GRACE_S = 15 * 60     # #5151: the longest wait for a runner pass to finish after a lane raise
 MAX_ROUNDS, MAX_DAY = 3, 6
-def _floor():
-    """#3843: governor_floor from config.toml (default 1), so the two never drift."""
-    try:
-        import localcfg; return int(localcfg.load(HERE).get("governor_floor", 1))
-    except Exception: return 1
-FLOOR = _floor()           # #3289: governor_floor; HELD / EXPLAINED requests are never below it
 NIGHT = (23, 7)            # Israel hours with no phone push
 
 GOOD = ("SAME-FILE", "BLOCKED-BY", "WAIT-REVIEW", "WAIT-MERGE", "CAP", "FACTORY-CAP", "FREEZE", "PACE-BRAKE", "USAGE-RESET", "DAY-LIMIT")
 BAD = ("GH-READ-FAILED", "POLLER-DEAD", "START-CRASH", "USAGE-READ-FAILED", "PASS-KILLED", "UNKNOWN")
 WAIT = "WAIT-PASS"
-REMEDIES = {"GH-READ-FAILED": "backoff_retry", "POLLER-DEAD": "restart_poller", "START-CRASH": "requeue_once", "USAGE-READ-FAILED": "refresh_usage", "PASS-KILLED": "restart_poller"}
+REMEDIES = {"GH-READ-FAILED": "backoff_retry", "POLLER-DEAD": "restart_poller", "START-CRASH": "restart_poller", "USAGE-READ-FAILED": "refresh_usage", "PASS-KILLED": "restart_poller"}
 TASK_GOOD = (("same_file", "SAME-FILE"), ("blocked_by", "BLOCKED-BY"), ("wait_review", "WAIT-REVIEW"), ("wait_merge", "WAIT-MERGE"), ("core_full", "CAP"))
 GLOBAL_GOOD = (("frozen", "FREEZE"), ("pace_brake", "PACE-BRAKE"), ("usage_reset", "USAGE-RESET"), ("day_limit", "DAY-LIMIT"), ("factory_cap", "FACTORY-CAP"), ("cap", "CAP"))
 GLOBAL_BAD = (("gh_read_failed", "GH-READ-FAILED"), ("poller_dead", "POLLER-DEAD"), ("start_crash", "START-CRASH"), ("usage_read_failed", "USAGE-READ-FAILED"), ("pass_killed", "PASS-KILLED"))
@@ -70,19 +61,6 @@ def is_night(now):
 def day_key(now):
     import israel_time
     return israel_time.fmt(now)[:10]
-
-def apply_cap(gv, runs=None, now=None):
-    """The governor step: lower gv['lanes'] to the fresh request (never raises the count, never touches a stop); the uncapped number stays in gv['gap_uncapped'] for the next check."""
-    try:
-        gv = dict(gv); lanes = int(gv.get("lanes") or 0)
-        if gv.get("stop"): return gv
-        cap = governor_cap(runs, now)
-        if cap is not None: cap = max(cap, FLOOR)       # #3289: a gap-check request never goes below the floor of 1 (0 is only the pace brake or the safety stop, both already in gv)
-        gv["gap_uncapped"] = lanes
-        if cap is None or cap >= lanes: return gv
-        st = load(runs)
-        return {**gv, "lanes": cap, "lane_rule": f"gap check {st.get('mode', '')}: request {cap} of {lanes} ({', '.join(st.get('codes') or [])})"[:140]}
-    except Exception: return gv
 
 def day_limit(gv, running):
     """#4031: True when today's budget holds the lanes: the day room is used up (auto.room <= 0) and either the governor plans 0 lanes or the floor worker already runs
@@ -123,12 +101,6 @@ def save(runs, st):
         AW.write_text(p, json.dumps(st, ensure_ascii=False))
     except OSError: pass
 
-def governor_cap(runs=None, now=None):
-    """The lane count the governor must not exceed (None = no request, or an old one)."""
-    st = load(runs); now = time.time() if now is None else now
-    if st.get("request") is None or now - float(st.get("at", 0) or 0) > REQUEST_TTL_S: return None
-    return int(st["request"])
-
 def clear(runs=None):
     """Manual clear: the next check ends a HELD incident."""
     try: p = Path(runs or RUNS) / CLEAR; p.parent.mkdir(parents=True, exist_ok=True); p.write_text("1", encoding="utf-8"); return True
@@ -156,6 +128,7 @@ def tick(now, runs, collect, remedies, alert, log, settle=None):
 
 def _tick(now, runs, st, collect, remedies, alert, log, settle):
     st = dict(st); st.setdefault("mode", "OK"); st.setdefault("streak", 0)
+    st.pop("request", None)  # discard the old lane cap on upgrade
     cleared = (runs / CLEAR).exists()
     if cleared:
         try: (runs / CLEAR).unlink()
@@ -169,37 +142,36 @@ def _tick(now, runs, st, collect, remedies, alert, log, settle):
     g = gap(s)
     if g <= 0:
         if st["mode"] != "OK": log(f"gap check: gap closed ({st['mode']} -> OK), running {s.get('running')}")
-        st.update(mode="OK", streak=0, request=None, codes=[], rounds=0); save(runs, st); return st
+        st.update(mode="OK", streak=0, codes=[], rounds=0); save(runs, st); return st
     ex = explain(s); key = ex["codes"]
     if raising: ex, key = explain({**s, "global": {**(s.get("global") or {}), "pass_wait": True}}), [WAIT]      # #5151: the start pass for the new lanes is not finished
     waiting = raising or (WAIT in ex["per_task"].values() and not ex["bad"])
-    if waiting and not (st["mode"] == "HELD" and cleared):      # #5165: no verdict and no cap of ours; a HELD incident already running stays
+    if waiting and not (st["mode"] == "HELD" and cleared):      # #5165: no verdict while a pass is due; a HELD incident already running stays
         if st["mode"] != "HELD":
             if st.get("logged") != key: log(f"gap check {WAIT}: {_why(ex, s)}")
-            st.update(mode="OK", streak=0, request=None, codes=key, logged=key)
+            st.update(mode="OK", streak=0, codes=key, logged=key)
         save(runs, st); return st
     st["streak"] = int(st.get("streak", 0)) + 1
     if st["mode"] == "HELD":
         if cleared or key != st.get("codes") or st["running"] > int(st.get("held_running", 0)):
             log("gap check: HELD ended (" + ("manual clear" if cleared else "reasons changed" if key != st.get("codes") else "a worker started") + ")")
-            st.update(mode="OK", streak=1, request=None, codes=[], rounds=0, reminded=False, alerted_at=None)
+            st.update(mode="OK", streak=1, codes=[], rounds=0, reminded=False, alerted_at=None)
             save(runs, st); return st
-        st["request"] = _held_request(key, st["held_running"])
         if not st.get("reminded") and now - float(st.get("alerted_at") or now) >= REMIND_S:
-            st["reminded"] = True; alert(f"Gap check: still HELD after {int((now - st['alerted_at']) // 3600)} h [{', '.join(key)}]: {_why(ex, s)}. Nothing was fixed; {_held_text(st['request'])}.", not is_night(now))
+            st["reminded"] = True; alert(f"Gap check: still HELD after {int((now - st['alerted_at']) // 3600)} h [{', '.join(key)}]: {_why(ex, s)}. The startup fault persists.", not is_night(now))
         save(runs, st); return st
-    if st["mode"] == "EXPLAINED" and key != st.get("codes"):     # our own cap (request = running) may be why a new task did not start: lift it, one uncapped pass, then judge the new set (two checks in a row again)
-        log(f"gap check: reasons changed while EXPLAINED ({', '.join(st.get('codes') or [])} -> {', '.join(key)}): request lifted, judging again at the next check")
-        st.update(mode="OK", request=None, streak=1, codes=[], logged=None); save(runs, st); return st
+    if st["mode"] == "EXPLAINED" and key != st.get("codes"):
+        log(f"gap check: reasons changed while EXPLAINED ({', '.join(st.get('codes') or [])} -> {', '.join(key)}): judging again at the next check")
+        st.update(mode="OK", streak=1, codes=[], logged=None); save(runs, st); return st
     if st["streak"] < 2: save(runs, st); return st
     if key != st.get("codes"): st = _fresh_incident(st, key, now)
     if not ex["bad"]:
         if st.get("logged") != key: log(f"gap check EXPLAINED: gap {g}, running {s.get('running')}, {_why(ex, s)}"); st["logged"] = key
-        st.update(mode="EXPLAINED", request=max(int(s.get("running") or 0), FLOOR)); save(runs, st); return st
+        st.update(mode="EXPLAINED"); save(runs, st); return st
     st["logged"] = None
-    todo = [REMEDIES[c] for c in key if c in REMEDIES]
+    todo = list(dict.fromkeys(REMEDIES[c] for c in key if c in REMEDIES))
     if todo and st["rounds"] < MAX_ROUNDS and st["day_rounds"] < MAX_DAY:
-        st["rounds"] += 1; st["day_rounds"] += 1; st["mode"] = "OK"; st["request"] = None
+        st["rounds"] += 1; st["day_rounds"] += 1; st["mode"] = "OK"
         for name in todo:
             try: remedies[name](); log(f"gap check remedy {st['rounds']}/{MAX_ROUNDS}: {name} ({', '.join(key)})")
             except Exception as e: log(f"gap check remedy {name} failed: {e!r}")
@@ -214,17 +186,10 @@ def _tick(now, runs, st, collect, remedies, alert, log, settle):
         else: log(f"gap check: remedy did not fix it yet (round {st['rounds']}/{MAX_ROUNDS})")
         save(runs, st); return st
     why = "no remedy exists for it" if not todo else "3 remedy rounds did not fix it" if st["rounds"] >= MAX_ROUNDS else "the 6 remedies of the day are used"
-    st.update(mode="HELD", held_running=int(s.get("running") or 0), request=_held_request(key, s.get("running")), alerted_at=now, reminded=False)
-    alert(f"Gap check HELD [{', '.join(key)}]: {_why(ex, s)}; {why}. {_held_text(st['request']).capitalize()} until the reasons change, a worker starts or you clear it (python3 tools/runner/gap_check.py clear).", not is_night(now))
+    st.update(mode="HELD", held_running=int(s.get("running") or 0), alerted_at=now, reminded=False)
+    alert(f"Gap check HELD [{', '.join(key)}]: {_why(ex, s)}; {why}. The incident stays open until the reasons change, a worker starts or you clear it (python3 tools/runner/gap_check.py clear).", not is_night(now))
     log(f"gap check HELD: {', '.join(key)} ({why})")
     save(runs, st); return st
-
-def _held_request(codes, running):
-    """#5151: the cap of a HELD incident: none for UNKNOWN alone, else max(running, floor)."""
-    return None if codes == ["UNKNOWN"] else max(int(running or 0), FLOOR)
-
-def _held_text(request):
-    return "no lane cap is set (unexplained only)" if request is None else f"the governor request is held at max(running, floor {FLOOR}) = {request}"
 
 def _why(ex, s):
     c = {}
@@ -243,7 +208,7 @@ def collect(R, now=None, runs=None):
     c = ghcache.load()
     if not c: return None
     gv = _rj(runs, "governor.json")
-    wanted = 0 if gv.get("stop") else int(gv.get("gap_uncapped", gv.get("lanes", 0)) or 0)
+    wanted = 0 if gv.get("stop") else int(gv.get("lanes", 0) or 0)
     open_ = [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in c.get("open") or []]
     sp = health.ready_split(c, R) or {"startable": []}
     prs = [p for p in c.get("prs") or [] if p.get("state", "OPEN") == "OPEN"]
@@ -256,14 +221,16 @@ def collect(R, now=None, runs=None):
     started = just_started(stats.read_events(runs / "stats.jsonl"), now)      # #3893: a worker started a few minutes ago counts as running
     run = running_set(open_, started, runs, now, c.get("prs"), R.off_lane, R.CANARY_SLOT > 0)
     running = len(run)
-    progress = [(i["number"], i.get("body", "")) for i in open_ if "in-progress" in i["labels"]]
-    import doublework
+    import doublework, runner, runner_samefile
+    progress = runner_samefile.working_only(open_)      # #5758: the start rule: a run that only waits holds no files
+    orders = doublework.ready_orders([{**i, "labels": [x["name"] if isinstance(x, dict) else x for x in i.get("labels") or []]} for i in open_])      # #5597
+    labs = {i.get("number"): str(i.get("labels")) for i in open_}
     tasks = {}
     for n in sorted(set(sp.get("startable", []) + sp.get("same_file", [])) - started - run):      # #3626: same-file issues left "startable" but this check still names them SAME-FILE
         body = next((i.get("body", "") for i in open_ if i["number"] == n), "")
         f = {}
         try:
-            if doublework.overlap_why(n, body, progress): f["same_file"] = True
+            if doublework.overlap_why(n, body, progress) or ("owner-order" not in labs.get(n, "") and doublework.overlap_why(n, body, orders, one=True)): f["same_file"] = True
         except Exception: pass
         try:
             if blocked_fact(body, open_): f["blocked_by"] = True              # #3893: a named reason, not UNKNOWN
@@ -281,7 +248,7 @@ def collect(R, now=None, runs=None):
     except Exception: pass
     g = {"gh_read_failed": ghcache.freshness(now, max_age=600)[0] != "ok", "usage_read_failed": usage_age is None or usage_age > 7200,
          "poller_dead": bool(wanted and tasks) and bool(lanes.queued(runs)) and not lanes.primary_alive(runs, R.pid_alive), "start_crash": crash,
-         "frozen": freeze.is_frozen(runs) or bool(pause), "pace_brake": _rj(runs, "pace.json").get("level") == "far", "usage_reset": bool(gv.get("stop")), "day_limit": day_limit(gv, running), "pass_wait": pass_wait(R, runs, now), **pass_flags(runs, now)}
+         "frozen": freeze.is_frozen(runs) or bool(pause), "pace_brake": bool(gv.get("pace_brake")), "usage_reset": bool(gv.get("stop")), "day_limit": day_limit(gv, running), "pass_wait": pass_wait(R, runs, now), **pass_flags(runs, now)}
     return {"wanted": wanted, "pass_at": float(pass_.get("at") or 0), "startable": len(tasks), "running": running, "tasks": tasks, "global": g}
 
 PASS_STALE_S = 1800      # #4249: the runner pass writes pass.json each time; older than this = the pass was killed
@@ -309,17 +276,12 @@ def default_remedies(R, runs=None):
         if not backoff.due("gap_gh_retry"): return
         try: ghcache.refresh(R.run); backoff.ok("gap_gh_retry")
         except Exception as e: backoff.failed("gap_gh_retry", reason=repr(e)[:120])
-    def spawn_pass():              # a runner pass re-reads usage + governor and brings the lanes poller up for queued issues
+    def spawn_pass():              # a runner pass re-reads usage + governor and brings the lanes poller up for queued issues; a failed start gave its task back, so the pass picks it again (START-CRASH, #5692)
         if not R.FileLock("pass").held_by_other(): R.spawn_out([])
-    def requeue_once():            # hand a crashed start to the poller once more
-        import lanes
-        for n in (_rj(runs, "pass.json").get("issues") or [])[:3]:
-            if not lanes.is_queued(runs, n): lanes.queue(runs, n)
-        spawn_pass()
-    return {"backoff_retry": backoff_retry, "restart_poller": spawn_pass, "requeue_once": requeue_once, "refresh_usage": spawn_pass}
+    return {"backoff_retry": backoff_retry, "restart_poller": spawn_pass, "refresh_usage": spawn_pass}
 
 # ---------- own thread / process ----------
-_thread = {"t": None}
+_thread = globals().get("_thread") or {"t": None}      # #5690: survives a reload (else a second endless thread starts)
 
 def run_once(R, log, alert, now=None, runs=None, settle=None):
     runs = Path(runs or R.RUNS); now = time.time() if now is None else now
@@ -341,7 +303,7 @@ def start_thread(R, log, alert, every=EVERY_S):
 
 def status(runs=None, now=None):
     st = load(runs); now = time.time() if now is None else now
-    return f"gap check: {st.get('mode', 'OK')}, request {st.get('request')}, codes {', '.join(st.get('codes') or []) or '-'}, last check {int(now - st['at'])} s ago" if st.get("at") else "gap check: no check yet"
+    return f"gap check: {st.get('mode', 'OK')}, codes {', '.join(st.get('codes') or []) or '-'}, last check {int(now - st['at'])} s ago" if st.get("at") else "gap check: no check yet"
 
 def main(argv):
     cmd = argv[0] if argv else "status"

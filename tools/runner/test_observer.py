@@ -1,6 +1,6 @@
 """#1474 observer label check: ready-for-agent + blocked, two P labels, no P label, two model:/effort: labels. No network (fake gh).
 Run: python3 tools/runner/test_observer.py   (pytest works too)"""
-import os, sys, tempfile
+import json, os, sys, tempfile, time
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")   # #229: tests never write to the live .runs
 os.environ["OREN_TEST"] = "1"
 from pathlib import Path
@@ -99,8 +99,45 @@ def test_two_model_or_effort_labels():
         ob.run_once(now=NOW + 6 * 3600 + 60); assert len(f.told) == 1
         ob.run_once(now=NOW + 7 * 24 * 3600 + 60); assert len(f.told) == 2
 
+def test_hand_and_manual_get_only_the_missing_p():   # #5711
+    for mark in ("hand", "manual"):
+        for extra in ((), ("ready-for-human",)):
+            s = snap(issue(30, mark, *extra, "needs-triage", "ready-for-agent", "blocked", times={"ready-for-agent": 5, "blocked": 9}))
+            sel = ob.select_actions(ob.label_rules(s), s, {}, NOW)
+            assert [a[:2] for a in sel] == [("fix_labels", 30)], (mark, extra, sel)
+            with Fake() as f:
+                assert ob.execute("fix_labels", 30, "x", s) is True
+                assert f.labels == [(30, ["P2"], [])] and any(g[:2] == ("issue", "comment") for g in f.gh), (mark, extra, f.labels)
+        s = snap(issue(31, mark, "bug", "ready-for-human"))
+        with Fake() as f:
+            ob.execute("fix_labels", 31, "x", s); assert f.labels == [(31, ["P1"], [])]
+
+def test_hand_and_manual_change_no_other_label():   # #5711
+    for mark in ("hand", "manual"):
+        two_p = issue(32, mark, "P1", "P3", "ready-for-agent", "needs-triage")
+        both = issue(33, mark, "P2", "ready-for-agent", "blocked", times={"ready-for-agent": 5, "blocked": 9})
+        stuck = issue(34, mark, "P0", "blocked", "needs-orchestrator"); stuck["touched_min_ago"] = 99
+        lost = issue(35, mark, "P2", "in-progress"); lost["no_run_min"] = 99
+        s = {**snap(two_p, both, stuck, lost), "orchestrator": "idle", "orchestrator_idle_min": 99}
+        with Fake() as f:
+            ob.snapshot = lambda now=None, st=None: s
+            ob.run_once(now=NOW)
+            assert f.labels == [] and f.told == [], (mark, f.labels, f.told)
+
+def test_observer_gives_the_same_p_as_filing():   # #5711
+    import task_hygiene as TH
+    cases = [("Add a thing", ["core"]), ("Broken thing", []), ("Crash on start", ["pack"]), ("x", ["bug"]), ("x", ["main-red"]), ("x", ["creator:main-red"]),
+             ("x", ["polish"]), ("x", ["creator:polish"]), ("Polish the list", []), ("x", ["ready-for-human"]), ("Broken x", ["ready-for-human", "needs-triage"])]
+    for title, labels in cases:
+        i = issue(40, *labels); i["title"] = title
+        s = snap(i)
+        assert [a[:2] for a in ob.select_actions(ob.label_rules(s), s, {}, NOW)] == [("fix_labels", 40)], (title, labels)
+        with Fake() as f:
+            ob.execute("fix_labels", 40, "x", s)
+            assert f.labels == [(40, TH.priority_for(title, labels), [])], (title, labels, f.labels)
+
 def test_skips_and_limits():
-    assert not label_acts(issue(5, "ready-for-human"), issue(6, "manual"))
+    assert not label_acts(issue(5, "P2", "ready-for-human"), issue(6, "P2", "manual"))
     assert not ob.label_unclear(snap(issue(5, "ready-for-human", "model:opus", "model:low")), {}, NOW)
     sel = lambda s, st={}: ob.select_actions(ob.label_rules(s), s, st, NOW)
     s = snap(*[issue(n) for n in range(10, 20)])                      # ten fixes: the existing MAX_ACTIONS limit applies
@@ -213,6 +250,30 @@ def test_health_regression_done_no_restart():   # #4900: a 'Health regression:' 
     assert mk("Health regression: build minutes up", [{"body": "RESULT: DONE"}])     # bare DONE, no finding: as today
     assert mk("Other task", done)                                                    # not a health regression: as today
     assert mk("Health regression: build minutes up", [])                             # no RESULT yet: as today
+
+def acts_from_snapshot(body, *others):   # #5454: the real read path: gh issue list -> snapshot() -> rules()
+    listed = [{"number": n, "title": f"t{n}", "labels": [{"name": l} for l in labels], "body": b, "createdAt": "2000-01-01T00:00:00Z",
+               "updatedAt": "2000-01-01T00:00:00Z", "comments": []}
+              for n, labels, b in [(5280, ["P2", "needs-orchestrator"], body), *others]]
+    o = (R.gh, R.hc)
+    R.gh = lambda *a, **k: (0, json.dumps(listed if a[:2] == ("issue", "list") else []))
+    R.hc = lambda *a, **k: (0, json.dumps({"terminals": [{"name": "orchestrator", "status": "idle", "state": "live"}]}))
+    try: sn = ob.snapshot(time.time(), {"orch_idle_since": 1})
+    finally: R.gh, R.hc = o
+    return [a for a in ob.rules(sn) if a[0] == "make_ready" and a[1] == 5280]
+
+LONG = "## Acceptance\n" + "- x\n" * 500   # pushes what follows past character 1500
+
+def test_late_future_due_no_make_ready():   # #5454
+    assert not acts_from_snapshot(LONG + "Due: 2099-01-01 08:00\n")
+
+def test_late_open_blocker_no_make_ready():   # #5454
+    assert not acts_from_snapshot(LONG + "Blocked by: #2895\n", (2895, ["P2"], "## Acceptance\n- x"))
+    assert acts_from_snapshot(LONG + "Blocked by: #2895\n")   # the blocker is closed: as today
+
+def test_late_passed_due_as_early_one():   # #5454
+    assert acts_from_snapshot("Due: 2000-01-01 08:00\n" + LONG)
+    assert acts_from_snapshot(LONG + "Due: 2000-01-01 08:00\n")
 
 if __name__ == "__main__":
     for k, v in list(globals().items()):

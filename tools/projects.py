@@ -44,6 +44,20 @@ def get(name, reg=None):
 def repo_for(name, reg=None):
     return get(name, reg)["repo"]
 
+def tag(name):
+    """#5832: the label that marks a backlog task of project `name`."""
+    return f"project:{name}"
+
+def added(reg=None):
+    """#5832: the projects whose tasks carry their own `project:<name>` label (tools/add_project.py): their tasks live in the default
+    project's repo (the one backlog the runner reads), their PRs in their own repo."""
+    return {n: p for n, p in projects(reg).items() if tag(n) in p.get("labels", [])}
+
+def issue_repo(name, reg=None):
+    """#5832: the repo where an issue of project `name` is filed."""
+    reg = reg or load()
+    return repo_for(reg["default"] if name in added(reg) else name, reg)
+
 def project_for_path(path, reg=None, warn=None):
     """-> (project name, warning or ''). Absolute paths are taken relative to the repo root."""
     reg = reg or load()

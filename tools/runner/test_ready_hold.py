@@ -68,6 +68,19 @@ out, s = U.evaluate({}, 0, [], now + 3600, s, live=(0, 1, 4, {"owner": 3, "core"
 t = [x for x in out if x[0] == "IDLE-HELD"]
 assert t and "owner merge-OK on an open PR" in t[0][1] and "not the governor" in t[0][1], out
 assert not [x for x in U.evaluate({}, 0, [], now + 3600, {}, live=(0, 1, 4, {}))[0] if x[0] == "IDLE-HELD"]
+# #2726 notes: the hold clock stays when GitHub is unreadable (as stopped_since), and IDLE-HELD reaches the alarm path as info-only
+_, s = U.evaluate({}, 0, [], now, {}, live=(0, 1, 4, {"owner": 3}))
+_, s = U.evaluate({}, 0, [], now + 600, s, live=None)
+assert s.get("held_since") == now, s
+_, s = U.evaluate({}, 0, [], now + 700, s, live=(0, 1, 4, {}))
+assert "held_since" not in s, s      # a read that shows nothing held still ends the clock
+from pathlib import Path
+_runs, _ur, _got = Path(tempfile.mkdtemp()), U.RUNS, []
+U.RUNS = _runs
+(_runs / U.STATE).write_text(__import__("json").dumps({"state": {"held_since": now - 3600}, "at": now - 60}), encoding="utf-8")
+try: U.tick(tell=lambda t: None, log=lambda t: None, now=now, alarm=lambda r, sub, t, info=False: _got.append((r, info)), live=(0, 1, 4, {"owner": 3}), hist=[], frozen=False, frozen_s=lambda a, b: 0)
+finally: U.RUNS = _ur
+assert ("USAGE-IDLE-HELD", True) in _got, _got
 print("ok3")
 
 # round 2: live_idle_data keeps the 3-tuple every caller unpacks; only usage_alarms gets the held counts (live_idle_full)
@@ -75,24 +88,29 @@ import sys; sys.argv.append("--dry-run")
 import watchdog as W, ghcache, ramp_check, use_it, findwork, idle_kind
 fake = {"ts": __import__("time").time(), "open": [{"number": 7, "labels": [{"name": "ready-for-agent"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"},
                  {"number": 8, "labels": [{"name": "ready-for-agent"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"}], "prs": [pr(8, "owner-merge")]}
-_load, _gate, _lim, _held, _tot = ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes
-ghcache.load = lambda *a, **k: fake; W.R.gate = lambda i: (i, []); W.R.core_limit_now = lambda: 1; W.R.core_held = lambda: 0; W.R.total_lanes = lambda: 4
+_view = ghcache.view; _load, _gate, _lim, _held, _tot = ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes
+ghcache.load = ghcache.view = lambda *a, **k: fake; W.R.gate = lambda i: (i, []); W.R.core_limit_now = lambda: 1; W.R.core_held = lambda: 0; W.R.total_lanes = lambda: 4
 try:
     live, full = W.live_idle_data(), W.live_idle_full()
     assert live == (1, 0, 4), live
-    assert full[:3] == live and full[3] == {"owner": 1, "core": 0, "factory": 0, "owner_prs": 0}, full
+    assert full[:3] == live and full[4] == [7] and full[3] == {"owner": 1, "core": 0, "factory": 0, "owner_prs": 0}, full
     ready, busy, lanes = live                                                              # the shape idle_tick / findwork / ramp / use_it unpack
     findwork.decide(["IDLE"], live, {})                                                    # unpacks 3: no ValueError
     ramp_check.tick(now, {"week_reset": now - 1800}, live, {}, lambda *a: None)
     called = []; use_it.retry_tick(now, {}, live, {}, lambda: called.append(1)); use_it.idle_tick(now, {}, live, now, {}, lambda *a: None)
     seen, _starve_check = [], idle_kind.check
-    idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None, full_at=None: seen.append((busy, ready)) or None
+    idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None, full_at=None, names=(): seen.append((busy, ready)) or None
     try: W.idle_tick(now)
     finally: idle_kind.check = _starve_check
     assert seen == [(0, 1)], seen                                                          # idle_tick reached the check (no swallowed ValueError)
-    assert "live=live_idle_full()" in open(_o.path.join(_D, "watchdog.py")).read()                           # IDLE-HELD still gets the held counts
+    import usage_alarms as _UA
+    got, _tick, _reload, _last = [], _UA.tick, W.importlib.reload, W._ualarm["last"]
+    _UA.tick, W.importlib.reload, W._ualarm["last"] = (lambda *a, **k: got.append(k["live"])), (lambda m: m), 0.0   # reload would undo the stub
+    try: W.usage_alarm_tick()
+    finally: _UA.tick, W.importlib.reload, W._ualarm["last"] = _tick, _reload, _last
+    assert got and len(got[0]) == 5 and got[0][3]["owner"] == 1, got                       # IDLE-HELD still gets the held counts
 finally:
-    ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
+    ghcache.view = _view; ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
 print("ok4")
 
 # #2730: an issue whose PR waits for the owner's merge-OK is owner-held with NO label on the PR (the runner's hold file)
@@ -103,15 +121,15 @@ import runner as _RN
 assert RH.split([iss(22)], [pr(22)], max_core=1, runner=_RN)["owner"] == [22]       # the default rule reads the real hold file
 # #2730: LANES IDLE counts only startable work: owner-held and core-held issues are not 'ready'
 fake2 = {"ts": __import__("time").time(), "open": [{"number": n, "labels": [{"name": "ready-for-agent"}] + [{"name": "core" if n == 31 else "pack"}], "body": "", "createdAt": "2026-12-07T00:00:00Z"} for n in (30, 31, 32)], "prs": [pr(30)]}
-ghcache.load = lambda *a, **k: fake2; W.R.gate = lambda i: (i, []); W.R.total_lanes = lambda: 4; W.R.core_held = lambda: 1; W.R.core_limit_now = lambda: 1
+ghcache.load = ghcache.view = lambda *a, **k: fake2; W.R.gate = lambda i: (i, []); W.R.total_lanes = lambda: 4; W.R.core_held = lambda: 1; W.R.core_limit_now = lambda: 1
 _rs = W.R._resume_file; W.R._resume_file = lambda n, name: (_RN.RUNS / "22" / "merge_ok_hold") if (n == 30 and name == "merge_ok_hold") else _rs(n, name)
 try:
     assert W.live_idle_data() == (1, 0, 4), W.live_idle_data()        # 30 owner-held (no label), 31 core-held, only 32 is ready
-    seen = []; idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None, full_at=None: seen.append(ready) or None
+    seen = []; idle_kind.check = lambda st, busy, allowed, ready, now, why, blocking=None, last_start=None, full_at=None, names=(): seen.append(ready) or None
     W.idle_tick(now); assert seen == [1], seen
 finally:
     W.R._resume_file = _rs; idle_kind.check = _starve_check
-    ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
+    ghcache.view = _view; ghcache.load, W.R.gate, W.R.core_limit_now, W.R.core_held, W.R.total_lanes = _load, _gate, _lim, _held, _tot
 print("ok5")
 
 # #2712: F1 (ready wait) also counts only startable work: an owner-held ready issue (open Tier R PR) never starts, so its age is not a wait
@@ -130,6 +148,19 @@ _cache2["open"] = _cache2["open"][:1]
 _st3 = {}
 H.snapshot(now - 7200, _rn2, _st3, cache=_cache2, conf={}, R=FreeR); _c3 = H.snapshot(now, _rn2, _st3, cache=_cache2, conf={}, R=FreeR)
 assert H.SPECS["F1"]["fn"](_c3) == 0.0, "only owner-held ready work = no ready wait"
+# #2726 notes: the hold clock stays when GitHub is unreadable (as stopped_since), and IDLE-HELD reaches the alarm path as info-only
+_, s = U.evaluate({}, 0, [], now, {}, live=(0, 1, 4, {"owner": 3}))
+_, s = U.evaluate({}, 0, [], now + 600, s, live=None)
+assert s.get("held_since") == now, s
+_, s = U.evaluate({}, 0, [], now + 700, s, live=(0, 1, 4, {}))
+assert "held_since" not in s, s      # a read that shows nothing held still ends the clock
+from pathlib import Path
+_runs, _ur, _got = Path(tempfile.mkdtemp()), U.RUNS, []
+U.RUNS = _runs
+(_runs / U.STATE).write_text(__import__("json").dumps({"state": {"held_since": now - 3600}, "at": now - 60}), encoding="utf-8")
+try: U.tick(tell=lambda t: None, log=lambda t: None, now=now, alarm=lambda r, sub, t, info=False: _got.append((r, info)), live=(0, 1, 4, {"owner": 3}), hist=[], frozen=False, frozen_s=lambda a, b: 0)
+finally: U.RUNS = _ur
+assert ("USAGE-IDLE-HELD", True) in _got, _got
 print("ok3")
 
 # #3118: a reason for EVERY open ready-for-agent issue, and one owner line with the same startable count
@@ -164,12 +195,12 @@ print("ok6")
 # #3643: a stale cache is not a silent STARVE: one alarm that names the last error and says the check is blind
 _al = []; _alarm, _lerr = W.alarm, ghcache.last_error
 W.alarm = lambda *a: _al.append(a); ghcache.last_error = lambda: "boom text"; W._ghstale.clear()
-ghcache.load = lambda *a, **k: {"ts": 1.0, "open": []}
+ghcache.load = ghcache.view = lambda *a, **k: {"ts": 1.0, "open": []}
 try:
     assert W.gh_stale_tick(__import__("time").time()) is True and len(_al) == 1 and "boom text" in _al[0][2] and "cache stale" in _al[0][2], _al
     W.gh_stale_tick(__import__("time").time()); assert len(_al) == 1, "one per episode"
 finally:
-    W.alarm, ghcache.last_error, ghcache.load = _alarm, _lerr, _load; W._ghstale.clear()
+    W.alarm, ghcache.last_error, ghcache.load = _alarm, _lerr, _load; ghcache.view = _view; W._ghstale.clear()
 print("ok #3643 stale alarm")
 
 # #4408: an approver hold (model: true) is the Opus approver's, not the owner's; a refused ('not now') head is not waiting for a card; both are held, not startable
@@ -271,14 +302,112 @@ assert "token ceiling" in RH.reasons([iss(64)], [], 1, runner=_RN)[64]
 assert "#64 run_cap" in RH.text(r)
 # (d) the start counters read the cached open PRs, never an empty or missing list
 import ghcache as _GC
-_old_load = _GC.load
-_GC.load = lambda: {"prs": [_done(62, "lane/60")]}
+_old_load, _old_view = _GC.load, _GC.view
+_GC.load = _GC.view = lambda: {"prs": [_done(62, "lane/60")]}
 try:
     assert RH.startable_now([iss(62), iss(65)], 1, 0, runner=_RN) == 1
     assert _RN.ready_count([iss(62), iss(65)]) == 1
-finally: _GC.load = _old_load
+finally: _GC.load, _GC.view = _old_load, _old_view
 _src5 = open(_o.path.join(_D, "runner.py"), encoding="utf-8").read()
 assert _src5.count("ready_hold.split(") + _src5.count('__import__("ready_hold").split(') == 1, "only _stall_counts splits by itself; the counters go through startable_now"
 assert "baseRefName" in _GC._PRS and "baseRefName" in _GC._prs(5, 5, 5)
 _RN.stack_refusal, _RN.run_cap.refused, _RN.trust.only = _old5
 print("ok #5222")
+
+# #1832: a task rule 11 stopped (3 failed worker attempts, loops.retry_stopped: the pick refuses it) is not startable and does not age in F1
+import loops as _L, stats as _S6, copy as _cp
+_log6 = Path(_S6.LOG); _old6 = _log6.read_text(encoding="utf-8") if _log6.exists() else None
+assert str(_log6).startswith(os.environ["RUNNER_RUNS"]), _log6      # the test's own log, never the live one
+def _fails(n, k): return [{"ts": int(now) - 9000 + i, "issue": n, "lane": "pack", "event": "blocked", "why": "stuck"} for i in range(k)]
+def _log(evs): _log6.write_text("".join(_j3.dumps(e) + "\n" for e in evs), encoding="utf-8")
+_env6 = {k: os.environ.get(k) for k in ("HYGIENE_GROOM", "HYGIENE_OWNER_RULES")}
+os.environ["HYGIENE_GROOM"] = "on"; os.environ["HYGIENE_OWNER_RULES"] = "on"
+try:
+    _log(_fails(71, 3) + _fails(72, 2))      # 71 stopped, 72 one attempt left, 73 never failed
+    r = RH.split([iss(71, "pack"), iss(72, "pack"), iss(73, "pack")], [], max_core=1)
+    assert r["startable"] == [72, 73] and r["stopped"] == [71], r
+    assert "#71 stopped" in RH.text(r) and "1 held" in RH.text(r), RH.text(r)
+    why = RH.reasons([iss(71, "pack"), iss(73, "pack")], [], 1)
+    assert "rule 11" in why[71] and why[73].startswith("startable"), why
+    assert RH.owner_line([iss(71, "pack"), iss(73, "pack")], [], 1).startswith("1 issue can run now of 2")
+    r = RH.split([iss(71, "core"), iss(74, "core")], [], max_core=1)      # a stopped core task takes no core slot from the next one
+    assert r["startable"] == [74] and r["core"] == [] and r["stopped"] == [71], r
+    assert RH.split([iss(71, "pack")], [pr(71, "owner-merge")], max_core=1)["owner"] == [71], "a merge-OK hold keeps its own name"
+    _sc = _RN.stall_counts([{**iss(71, "pack", body="do x\n\n## Acceptance\n- done\n"), "title": "t", "updatedAt": "2026-12-07T00:00:00Z", "author": {"login": "oren-study-bot", "is_bot": True}}])
+    assert "rule 11" in _sc["held"].get(71, "") and _sc["raw"] == 0, ("the stall alarm names the holder", _sc)
+    # F1 over two hours with free lanes: the stopped task has no clock, the normal one ages
+    _c6 = {"open": [{"number": n, "labels": [{"name": "ready-for-agent"}, {"name": "pack"}], "body": ""} for n in (71, 73)], "prs": []}
+    _only = {**_c6, "open": _c6["open"][:1]}
+    def _f1(cache, st, t): return H.SPECS["F1"]["fn"](H.snapshot(t, _rn2, st, cache=_cp.deepcopy(cache), conf={}, R=FreeR))
+    _s6, _s7 = {}, {}
+    _f1(_c6, _s6, now - 7200); assert abs(_f1(_c6, _s6, now) - 120) < .01 and set(_s6["ready_free"]) == {"73"}, _s6["ready_free"]
+    _f1(_only, _s7, now - 7200); assert _f1(_only, _s7, now) == 0.0, "only a stopped task = no ready wait"
+    # it counts again once rule 11 no longer stops it: the groomer off, or its attempts cleared; the clock starts then
+    os.environ["HYGIENE_GROOM"] = "off"
+    r = RH.split([iss(71, "pack")], [], max_core=1); assert r["startable"] == [71] and "stopped" not in r, r
+    assert _f1(_only, _s7, now + 600) == 0.0 and abs(_f1(_only, _s7, now + 1800) - 20) < .01, "ages from the moment it can start"
+    os.environ["HYGIENE_GROOM"] = "on"
+    assert _f1(_only, _s7, now + 2400) == 0.0, "stopped again: the clock is dropped"
+    _L.mark_decided(71, _log6.parent, now)      # the groomer's decision clears the attempts
+    r = RH.split([iss(71, "pack")], [], max_core=1); assert r["startable"] == [71] and "stopped" not in r, r
+    assert _f1(_only, _s7, now + 3000) == 0.0 and abs(_f1(_only, _s7, now + 3600) - 10) < .01
+finally:
+    for k, v in _env6.items(): os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)
+    _log6.unlink(missing_ok=True) if _old6 is None else _log6.write_text(_old6, encoding="utf-8")
+print("ok #1832")
+
+# #6271: the pass refused a pick whose cached PR cannot tell us whether it can resume.
+from unittest.mock import patch
+from runner_fill import save_pass_holds
+
+_recent = time.time()
+_pr_issue = iss(80, "pack", body="## Acceptance\n- Done")
+_file_issue = iss(81, "pack", body="## Acceptance\n- Done")
+_cut = {**pr(80), "comments_cut": True}
+_cut_cache = {"ts": _recent, "open": [_pr_issue, _file_issue], "prs": [_cut]}
+_live_cache = {**_cut_cache, "open": [{**i, "labels": [{"name": l} for l in i["labels"]]} for i in _cut_cache["open"]]}
+_pick_drops = {81: "#82 names the same file tools/example.py"}
+
+def _split6271():
+    return RH.split(_cut_cache["open"], _cut_cache["prs"], max_core=1)
+
+assert _split6271()["startable"] == [80, 81], "cut comments alone do not hold ready work"
+with patch.object(time, "time", return_value=_recent):
+    save_pass_holds([], {80: "pr-wait"}, _pick_drops)
+with patch.object(_RN, "gh", side_effect=AssertionError("unexpected GitHub read")) as failed_gh, \
+     patch.object(_RN.remote, "sh", side_effect=AssertionError("unexpected remote command")) as failed_remote, \
+     patch.object(_RN, "total_lanes", return_value=4), patch.object(_RN, "core_held", return_value=0), \
+     patch.object(ghcache, "view", return_value=_live_cache), patch.object(ghcache, "load", return_value=_live_cache), \
+     patch.object(idle_kind, "check", return_value=None) as idle_check:
+    split = _split6271()
+    assert split.get("pr_wait") == [80] and split.get("same_file") == [81] and split["startable"] == [], split
+    assert "same file" in RH.reasons(_cut_cache["open"], [_cut], 1)[81]
+    # The health snapshot has separate GitHub-backed metrics. Deny their read budget for this C2 sample.
+    snapshot = H.snapshot(_recent, _RN.RUNS, {}, cache=_live_cache, R=_RN, conf={},
+                          gh=failed_gh, allow=lambda *a, **k: False, git=lambda *a: "")
+    assert H.SPECS["C2"]["fn"](snapshot) == 0.0, snapshot
+    assert W.live_idle_data() == (0, 0, 4)
+    W.idle_tick(_recent)
+    assert idle_check.call_args.args[3] == 0, idle_check.call_args
+    failed_gh.assert_not_called()
+    failed_remote.assert_not_called()
+
+assert RH.split([_pr_issue], [_done(80)], max_core=1)["startable"] == [80], "complete PR evidence takes precedence"
+with patch.object(time, "time", return_value=_recent + 600):
+    assert _split6271()["startable"] == [80, 81], "expired pass refusals stop counting"
+save_pass_holds([_file_issue], {}, _pick_drops)
+assert _split6271()["startable"] == [80, 81], "a later fill clears holds, including a clash that resolved during the fill"
+save_pass_holds([], {}, {80: "start check (pr-wait)", 81: "start check (same-file)"})
+split = _split6271()
+assert split.get("pr_wait") == [80] and split.get("same_file") == [81], split
+save_pass_holds([], {}, {})
+assert _split6271()["startable"] == [80, 81], "an empty later fill replaces the previous refusals"
+print("ok #6271")
+
+# A watchdog check can refuse every pick, leaving no runner pass to renew the hold.
+with patch.object(time, "time", return_value=_recent + 1200), \
+     patch.object(_RN, "PICK_WHY", ["start checks: all 1 pick(s) refused"]), \
+     patch.object(_RN, "PICK_REFUSED", {80: "start check (pr-wait)"}), \
+     patch.object(W, "_gov_file", return_value={}):
+    W.note_all_refused([_pr_issue])
+    assert _split6271().get("pr_wait") == [80]

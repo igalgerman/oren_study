@@ -1024,14 +1024,14 @@ function showCert(){
   const date=new Date().toLocaleDateString('he-IL');
   $('#sCert').innerHTML=`<div class="certcard">
     <div class="cert-top">תעודה</div>
-    <div class="cert-name">אורן גרמן</div>
+    <div class="cert-name">נועם</div>
     <div class="cert-role">בנאי המספרים של כיתה א׳</div>
     <div class="cert-stars">${SPR.star.repeat(6)}</div>
     <div class="cert-scene"><div class="oren">${SPR.oren}</div><div class="house">${house(6)}</div><div class="catbig">${SPR.cat}</div></div>
     <div class="cert-foot"><span>עבודת סיכום בחשבון</span><span>${date}</span></div>
   </div><div class="certhint">לשמירה: צלמו את המסך</div>`;
   sfx.win();rain();
-  lastInstr='אורן גרמן, אתה בנאי המספרים של כיתה א׳! כל הכבוד!';
+  lastInstr='נועם, אתה בנאי המספרים של כיתה א׳! כל הכבוד!';
   say(lastInstr);
 }
 

@@ -3,6 +3,7 @@ import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-t
 import fakegh; fakegh.install()
 import sys; sys.argv.append("--dry-run")
 import runner as r
+r.remote._sleep = lambda s: None   # #5547: no real retry waits in the test (they made the CI job slow)
 
 # pure: a known reason is kept
 assert r.block_reason("CI red: build", "") == "CI red: build"
@@ -52,3 +53,17 @@ import inspect
 src = inspect.getsource(r.process_locked)
 assert 'why_ = block_reason(str(e)' in src and 'stat(n, lane, "blocked", why=why_' in src, "stats get the computed reason"
 print("ok")
+
+# #5883: neither the run log nor a session screen is copied into the public issue comment
+calls.clear(); open(log, "w").write("output-line-zzz\n$ git push origin lane/1\nerror: failed\n")
+r.block(78, "CI red: build", log)
+body = " ".join(str(c) for c in calls if "comment" in c)
+assert "CI red: build" in body and "output-line-zzz" not in body, body
+r.issue_labels = lambda n: []; r.set_labels = lambda *a, **k: None
+r.pending_question = lambda t: next((l for l in t.splitlines() if l.startswith("QUESTION:")), "")
+for screen in ("screen-line-zzz\n", "screen-line-zzz\nQUESTION: which one?\n"):
+    calls.clear(); assert r.park_issue(79, "w79", screen, 0)
+    body = " ".join(str(c) for c in calls if "comment" in c)
+    assert "w79" in body and "screen-line-zzz" not in body, body
+    assert ("QUESTION: which one?" in body) == ("QUESTION:" in screen), body      # #264: the question line itself stays: without it the issue reads as 'no question'
+print("ok #5883 no output in comments")

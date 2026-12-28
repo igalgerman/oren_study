@@ -39,6 +39,31 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
     const hd = (O.realSave.health || {})[O.today()]; if (hd) hd.dom = {}; window.TAL.parentPanel('day'); }, stale); await until(P, () => /עוד לא שיחק היום/.test(document.querySelector('#sPar').textContent) && !/משחק עכשיו/.test(document.querySelector('#sPar').textContent), null, 8000);   // #1736
   { const t = await txt(); ok('#621 stale heartbeat, no rows: "עוד לא שיחק היום" again', /עוד לא שיחק היום/.test(t) && !/משחק עכשיו/.test(t), t.slice(0, 200)); }
   await P.context().close(); await K.context().close(); s2.close(); }
+// #6218: a long lesson goal in a day view row wraps inside its own column: at phone and desktop no two texts of the hour list overlap,
+// the goal is whole and on the screen, and the page does not scroll sideways. Synthetic rows; the text boxes are the drawn lines of every text node.
+async function longGoal(b, errs, w, hgt) { const at = `#6218 ${w}x${hgt}: `, s2 = serve(new Map()), phone = w < 700, goal = 'להבין מה קרה בתחילת הסיפור, מה קרה באמצע ומה קרה בסוף, ולספר את זה במילים שלו';
+  const P = await (await b.newContext({ viewport: { width: w, height: hgt }, isMobile: phone, hasTouch: phone })).newPage(); P.on('pageerror', e => errs.push('G ' + e.message));
+  await P.addInitScript(() => { window.__fast = true; window.__moments = false; });
+  await P.goto('http://localhost:' + s2.address().port + '/'); await P.waitForFunction(() => window.OREN && window.TAL && window.DAYLOG && window.PDAY, null, { timeout: 20000 }); await L.noCoach(P);
+  await P.evaluate(goal => { const O = window.OREN, D = window.DAYLOG, d = O.today(), t = 'הדרקון שאיבד את הכובע', id = 'story-new', other = window.TAL.dailyPool().find(i => !/^(ln|arc)-/.test(i));
+    O.save.story.intro = 1; D.add(d, [1, id, 0, 1, 4, 2, 'q', { t, g: goal, lv: 3, r: 'l', ra: 2, sc: 240 }]); D.add(d, [2, id, 0, 0, 0, 0, 'q', { t, g: goal }]);
+    D.add(d, [3, id, 3, 4, 4, 0, 'c', { t, g: goal, lv: 3, r: 'a' }]); D.add(d, [4, other, 0, 1, 3, 0, 'q']); D.add(d, [5, id, 0, 1, 4, 2, 'q', { t, g: 'א'.repeat(50), lv: 3, r: 'l' }]); /* one unbroken word breaks inside its column too */ O.persist(); window.TAL.parentPanel('day'); }, goal);
+  await until(P, () => document.querySelectorAll('#sPar .pday .dllog .dlgoal').length === 4);
+  const r = await P.evaluate(() => { const list = document.querySelector('#sPar .pday .dllog'), box = [], hit = [], W = document.documentElement.clientWidth; list.closest('details').open = true;
+    const tw = document.createTreeWalker(list, NodeFilter.SHOW_TEXT); let n, i = 0;
+    while ((n = tw.nextNode())) { if (!n.data.trim()) continue; i++; const g = document.createRange(); g.selectNodeContents(n); for (const c of g.getClientRects()) if (c.width > 1) box.push({ i, t: n.data.trim().slice(0, 24), l: c.left, r: c.right, y: c.top, b: c.bottom }); }
+    /* a line box is a little taller than its line step: up to 4 px of height shared by two neighbour lines is not an overlap of the letters */
+    box.forEach((p, k) => box.slice(k + 1).forEach(q => { if (p.i !== q.i && Math.min(p.r, q.r) - Math.max(p.l, q.l) > 1 && Math.min(p.b, q.b) - Math.max(p.y, q.y) > 4) hit.push(p.t + ' × ' + q.t); }));
+    const gs = [...list.querySelectorAll('.dlgoal')];
+    return { n: box.length, hit, mid: (list.textContent.match(/יצא באמצע/g) || []).length, goals: gs.map(e => e.textContent), apart: gs.every(e => e.parentElement.querySelector('small').getClientRects()[0].top >= e.getBoundingClientRect().bottom - 4), col: [...list.querySelectorAll('.dlrow .pn')].map(e => Math.round(e.getBoundingClientRect().width)), out: box.filter(c => c.l < 0 || c.r > W).map(c => c.t),
+      cut: gs.some(e => { for (let x = e; x && x !== list.parentElement; x = x.parentElement) if (getComputedStyle(x).overflowX !== 'visible' && x.scrollWidth > x.clientWidth + 1) return true; return false; }),
+      side: [document.scrollingElement, document.querySelector('#sPar')].some(e => e.scrollWidth > e.clientWidth + 1) }; });
+  if (process.env.SHOT_DIR) { await P.evaluate(() => document.querySelector('#sPar .pday .dllog').scrollIntoView({ block: 'center' })); await P.screenshot({ path: path.join(process.env.SHOT_DIR, `pday-${w}.png`) }); }
+  ok(at + 'long goals and "יצא באמצע" rows: no two texts of the list overlap', r.n > 8 && r.mid === 4 && !r.hit.length, r.hit.slice(0, 4).join(' | '));
+  ok(at + 'the goal is whole, not cut, inside the screen; no sideways scroll', r.goals.length === 4 && r.goals.every(g => g.includes(goal) || g.includes('א'.repeat(50))) && !r.cut && !r.out.length && !r.side, JSON.stringify({ cut: r.cut, out: r.out, side: r.side }));
+  ok(at + 'a long result text does not squeeze the name column (the goal stays readable)', r.col.length === 5 && r.col.every(c => c >= 120), r.col.join(','));
+  ok(at + 'the subject label starts on its own line, not as the last words of the goal', r.apart);
+  await P.context().close(); s2.close(); }
 (async () => { const b = await chromium.launch(); const errs = []; const BASE = 'http://localhost:' + srv.address().port + '/';
   const A = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage(); A.on('pageerror', e => errs.push('A ' + e.message)); A.setDefaultTimeout(8000);
   await A.addInitScript(() => { window.__fast = true; window.__moments = false; window.__famGap = 0; window.__pcGap = 300; window.__skipWait = 6000; });
@@ -338,6 +363,7 @@ async function playingNoRows(b, errs) { const KV2 = new Map(), s2 = serve(KV2); 
     ok('#2806 an undo of a fired skip that is too late restores nothing: no pcU, undo failed (never applied with nothing restored)', !r.late.pcU && r.late.pcN && r.late.done !== 0 && r.late.undo === 'failed', J);
     ok('#2806 a command called off before the device ran it: the plan is unchanged, the command fails, its undo applies', r.called.plan.includes(r.rm) && r.called.pcN && r.called.drop === 'failed' && r.called.undo === 'applied', J); }
   await playingNoRows(b, errs);
+  await longGoal(b, errs, 320, 640); await longGoal(b, errs, 390, 844); await longGoal(b, errs, 1366, 768);
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); srv.close(); L.finish('pday', res);
 })().catch(e => { console.error(e); srv.close(); L.finish('pday', res.concat(['FAIL crashed: ' + e.message])); });

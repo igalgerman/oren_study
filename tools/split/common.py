@@ -14,12 +14,14 @@ GAME_DIRS = ("oren2",)                                   # the game folder ...
 EXCLUDE = ("oren2/docs", "oren2/node_modules", "oren2/tests/.tmp")   # ... without its docs/ and build leftovers
 GAME_FILES = (".github/workflows/tests.yml", ".github/workflows/deploy.yml", ".github/workflows/preview.yml",   # the three game workflows
               ".github/workflows/canary-daily.yml",                    # #3363: the game canary the 24 h watch reads (cutover_watch game-canary); it skips its steps where there is no game tree
+              ".github/workflows/voice-local.yml",                     # #5761: the daily local pronunciation check of the game's clips
               ".github/actions/playwright/action.yml",                 # #1430: shared playwright step used by tests, deploy and game-only
               ".github/workflows/kidname.yml",                         # #1371: the name check (real name not in the game source); runs on GAME PRs and pushes
               "GLOSSARY.md", ".gitattributes",
               ".claude/settings.json", ".claude/hooks/guard.py",       # the session settings + guard hook of #800
               ".claude/hooks/ask_gate.py",                             # #2602: the Stop hook the settings call (fails open where the runner is missing)
               ".claude/hooks/usage_record.py",                         # #1371: the other hook script the settings call (fails open: it only records where the runner is)
+              ".claude/hooks/tokens_gate.py",                          # #5044: the tokens Stop hook the settings call (stdlib only; an error lets the reply end, but where the runner is missing it still stops once and asks for run_tokens.py)
               "FLOW.md", "tools/runner/view.py", "tools/runner/trust.py", "tools/runner/repos.py", "tools/runner/localcfg.py", "tools/utf8run.py",   # #1837: trust.py + repos.py read config through localcfg.py. #1111: view.py reads gh as UTF-8 through utf8run. #1371: the flow rules and the issue reader (view.py needs trust.py + repos.py); config.toml is the renamed stub below
               "oren2/docs/story-mixer.md", "oren2/docs/voice-map.md")  # #1369: two docs that game tests read (day-path, voice-stats); the rest of docs/ stays in INFRA
 GAME_CLAUDE_SRC = "tools/split/game_CLAUDE.md"           # INFRA path of the game CLAUDE.md; it is `CLAUDE.md` in GAME

@@ -54,7 +54,7 @@ assert begun(o) == [CANARY], o
 # 3. the old holds stay: governor stop, a canary that runs already, no slot of its own (then it is an ordinary pick)
 assert CANARY not in begun(one_pass([canary("ready-for-agent"), *TASKS], gv={**GV, "stop": True}))
 assert CANARY not in begun(one_pass([canary("ready-for-agent", "in-progress"), *TASKS]))
-assert begun(one_pass([canary("ready-for-agent"), *TASKS], ended_at=701, slot=0)) == []
+assert begun(one_pass([canary("ready-for-agent"), *TASKS], ended_at=701, slot=0)) == [CANARY]      # an express pick goes first and starts after its own check (#5527)
 # 4. an early start that fails never stops the pass: the other tasks start
 o = one_pass([canary("ready-for-agent"), *TASKS], fail=True)
 assert set(begun(o)) & {701, 702, 703}, o

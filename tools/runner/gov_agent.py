@@ -8,6 +8,7 @@ The owner can talk to it: `gov_agent.py talk --quote "<owner words>"` opens a He
 Commands: brief | run [--trigger <text>] | talk --quote Q | decisions. Config: [governor_agent] in config.toml (enabled = false = off).
 Pure functions take their inputs; file IO and the model call only in snapshot()/run()/tick()/talk()."""
 import atomic_io as AW
+import model_pins
 import json, os, re, subprocess, sys, tempfile, time
 from pathlib import Path
 
@@ -15,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
 STATE, DECISIONS, BRIEF = "gov_agent.json", "gov_decisions.jsonl", "gov_brief.txt"
 DEFAULTS = {"enabled": True, "model": "opus", "effort": "medium", "every_h": 6.0, "min_gap_min": 60.0, "max_per_day": 8, "week_ending_h": 36.0,
-            "forecast_change_pct": 10.0, "credit_share_min": 0.3, "silent_h": 24.0, "off_alarm_h": 24.0, "timeout_s": 600, "max_actions": 4}
+            "forecast_change_pct": 10.0, "credit_share_min": 0.3, "silent_h": 24.0, "off_alarm_h": 24.0, "off_alarm_end_h": 3.0, "end_window_h": 72.0, "timeout_s": 600, "max_actions": 4}
 STRONG = ("opus", "fable")                      # quality first: never a weaker model than Opus, never less than medium
 EFFORTS = ("medium", "high", "xhigh", "max")
 METRICS = ("week_pct", "week_projected", "credit_share", "lanes")
@@ -109,7 +110,7 @@ def snapshot(runs=None, cfg=None, now=None):
     except Exception: ledger = []
     credit = credit_state(_jsonl(runs / "stats.jsonl", now - 86400), _jsonl(runs / "credit_skips.jsonl", now - 86400), balance if enabled else None,
                           min_run, now, float(settings(cfg)["credit_share_min"]), ledger=ledger)
-    return {"now": now, "gv": gv, "hist": hist, "rates": rates, "view": forecast.view(week, reset, now, rates, target, kept), "busy_days": busy_days, "owner": owner, "rule_max_h": float(cfg.get("governor_cap_max_h", 24)), "week": week, "reset": reset,
+    return {"now": now, "gv": gv, "hist": hist, "rates": rates, "view": forecast.view(week, reset, now, rates, target, kept), "busy_days": busy_days, "owner": owner, "week": week, "reset": reset,
             "target": target, "alarms": sorted(_json(runs / "usage_alarms.json").get("active") or []), "rules": st, "credit": credit,
             "rows": _json(runs / "usage_by_entity.json").get("rows") or []}
 
@@ -125,9 +126,23 @@ def h_week_ending(s, mem, c):
     if s["reset"] and 0 < s["reset"] - s["now"] <= float(c["week_ending_h"]) * 3600:
         return str(int(s["reset"])), f"the week ends in {(s['reset'] - s['now']) / 3600:.0f} h: use what is left, no stall and no burst"
 
+ALARM_QUIET_S = 24 * 3600                       # #5700: PACE, IDLE and STOPPED go off and on: an alarm is new only when it was not active this long
+PACE_ALARMS = ("PACE", "PROJECTION")            # #5700: while an owner rule overrides the pace, the agent cannot act on these
+
+def overridden(s):
+    """pure: the alarms an owner rule already overrides (an owner rule in force, or the owner's lane override the governor obeys)."""
+    import gov_rules
+    owner = any(r.get("by") == gov_rules.OWNER for r in gov_rules.active(s["rules"], s["now"]))
+    return PACE_ALARMS if owner or ((s.get("gv") or {}).get("override") or {}).get("mode") in ("lanes", "save") else ()
+
+def new_alarms(s, mem):
+    """pure: the alarms worth a look: not overridden and not active in the last 24 h (mem alarm_last = {alarm: when last seen active})."""
+    last, skip = mem.get("alarm_last") or {}, overridden(s)
+    return [a for a in s["alarms"] if a not in skip and s["now"] - last.get(a, 0) >= ALARM_QUIET_S]
+
 def h_usage_alarm(s, mem, c):
-    new = [a for a in s["alarms"] if a not in (mem.get("alarms") or [])]
-    if new: return ",".join(new), "new usage alarm: " + ", ".join(new)
+    new = new_alarms(s, mem)
+    if new: return f"{','.join(new)}@{int(s['now'])}", "new usage alarm: " + ", ".join(new)      # the time: the same alarm after a quiet day is a new occurrence
 
 def h_forecast_change(s, mem, c):
     v, was = s.get("view"), _num(mem.get("forecast"))
@@ -177,11 +192,14 @@ def off_since(mem, s):
     if not off or week is None or week >= float(s.get("target") or 0): return None
     return mem.get("off_since") or s["now"]
 
-def off_alarm(mem, now, c):
-    """#3994 pure: the alarm text (once per off_alarm_h) when the workers have been off longer than off_alarm_h, else ''. It goes to the orchestrator, who tunes the dials."""
-    since, h = mem.get("off_since"), float(c["off_alarm_h"])
-    if not since or now - since <= h * 3600 or now - (mem.get("off_alarmed") or 0) < h * 3600: return ""
-    return (f"Workers have been off for more than a day ({(now - since) / 3600:.0f} h) while week budget remains. Fix (orchestrator, now, no owner): read python3 tools/runner/governor.py status, "
+def off_alarm(mem, now, c, reset=None):
+    """#3994 pure: the alarm text (once per off_alarm_h) when the workers have been off longer than off_alarm_h, else ''. It goes to the orchestrator, who tunes the dials.
+    #5529: in the last end_window_h before the weekly `reset` a day is too long: off_alarm_end_h is enough (still at most one per off_alarm_h)."""
+    since, every = mem.get("off_since"), float(c["off_alarm_h"])
+    late = bool(reset) and 0 < reset - now <= float(c["end_window_h"]) * 3600
+    h = float(c["off_alarm_end_h"]) if late else every
+    if not since or now - since <= h * 3600 or now - (mem.get("off_alarmed") or 0) < every * 3600: return ""
+    return (f"Workers have been off for more than {'a day' if h >= 24 else f'{h:g} h'}{' and the week is ending' if late else ''} ({(now - since) / 3600:.0f} h) while week budget remains. Fix (orchestrator, now, no owner): read python3 tools/runner/governor.py status, "
             "then lower the pacing dials inside their written ranges, e.g. python3 tools/runner/governor.py param set off_share <0.03-0.50> --for <h up to 48> --reason \"..\" first, then "
             "param set on_share <0.05-0.70> (the stop always stays below the start). Never the week stop, the owner's share, the end-of-week target or paid spend (no dial exists). See ORCHESTRATOR.md 'Budget pacing'.")
 
@@ -189,13 +207,15 @@ def may_run(mem, now, c):
     """pure: the brakes on the agent's own cost: '' or why not now."""
     if now - max(mem.get("last_run") or 0, mem.get("last_start") or 0) < float(c["min_gap_min"]) * 60: return "too soon after the last run"      # last_start: a run that crashed still counts
     if len([t for t in mem.get("runs") or [] if now - t < 86400]) >= int(c["max_per_day"]): return "the daily number of runs is used"
-    if mem.get("running_since") and now - mem["running_since"] < float(c["timeout_s"]) + 60: return "a run is going on"
+    if mem.get("running_since") and now - mem["running_since"] < 2 * float(c["timeout_s"]) + 120: return "a run is going on"
     return ""
 
 def remember(mem, s, hits, now):
     """pure: what the next hooks compare with."""
     seen = dict(mem.get("seen") or {}); seen.update({n: k for n, k, _ in hits})
-    return {**mem, "seen": seen, "alarms": s["alarms"], "reset": s["reset"] or mem.get("reset"), "last_run": now, "running_since": None,
+    last = {a: t for a, t in (mem.get("alarm_last") or {}).items() if now - t < ALARM_QUIET_S}
+    last.update({a: now for a in [*s["alarms"], *(mem.get("woke_for") or [])] if a not in overridden(s)})      # woke_for: off again before the run read the page, still handled
+    return {**mem, "seen": seen, "alarm_last": last, "woke_for": [], "reset": s["reset"] or mem.get("reset"), "last_run": now, "running_since": None,
             "forecast": s["view"]["recent"] if s.get("view") else mem.get("forecast"),
             "zero_since": (mem.get("zero_since") or now) if (s["gv"] or {}).get("budget_zero") else None, "runs": [t for t in mem.get("runs") or [] if now - t < 86400] + [now]}
 
@@ -280,7 +300,7 @@ def brief(s, why, past):
     out += blocks(s)
     out += ["EARLIER DECISIONS (newest last):"] + ([f"  {_il(d['at'])}: {'; '.join(d.get('results') or []) or 'no action'} | expected {_expect(d)} -> {d.get('outcome') or 'not due yet'}"
                                                     for d in past[-5:]] or ["  none"])
-    out += [f"LONGEST TIME OF ONE ACTION (anything else is refused): a rule: hours above 0 and at most {s.get('rule_max_h', 24):g}; a param: hours above 0 and at most {gov_rules.PARAM_MAX_H:g}; for longer, set it again later.",
+    out += [f"LONGEST TIME OF ONE ACTION (anything else is refused): a parameter: hours above 0 and at most {gov_rules.PARAM_MAX_H:g}; for longer, set it again later.",
             "PARAMETERS YOU MAY SET (range, meaning):"] + [f"  {k}: {lo:g}..{hi:g}, {what}" for k, (lo, hi, what) in gov_rules.PARAMS.items()]
     return "\n".join(out)
 
@@ -294,12 +314,11 @@ up after it; when the forecast is under the target near the end, speed up.
 The owner's own work comes first: read their use by day; raise margin_scale when they use more than is kept, lower it only when the history
 clearly shows less.
 Hard rules: quality first: never ask for a weaker model or less effort. Never park or stop work. Owner orders stay. Doing nothing is a good answer
-when the forecast is near the target: do not act to look busy. Prefer one small, short action over a big long one. Learn from MISSED expectations
+when the forecast is near the target: do not act to look busy. Calibrate budget parameters within their ranges. Only the owner can order a lane count. Learn from MISSED expectations
 (calibrate base_scale / cost_scale when the forecast itself was wrong).
 Answer with ONE JSON object and nothing else:
 {"assessment": "<2 plain sentences: what is going on and why you choose this>",
- "actions": [ {"type":"rule","kind":"cap"|"boost","lanes":N,"hours":H,"reason":"..."},
-              {"type":"param","name":"...","value":X,"hours":H,"reason":"..."},
+ "actions": [ {"type":"param","name":"...","value":X,"hours":H,"reason":"..."},
               {"type":"remove_rule","id":N}, {"type":"reset_param","name":"..."},
               {"type":"note","text":"<one finding for the orchestrator, e.g. a cause that needs code or a person>"} ],
  "expect": {"metric":"week_pct"|"week_projected"|"credit_share"|"lanes", "op":"<="|">=", "value":X, "in_hours":H}}
@@ -317,15 +336,14 @@ def parse(out):
     return d if isinstance(d, dict) and isinstance(d.get("actions"), list) else None
 
 def apply_actions(actions, st, now, week_reset, cfg, c):
-    """pure: -> (new rules state, result lines, notes). Only the five action types; everything else is refused."""
+    """pure: -> (new rules state, result lines, notes). Only the listed action types; everything else is refused."""
     import gov_rules as G
-    floor, ceil, max_h = int(cfg.get("governor_floor", 1)), int(cfg.get("governor_ceiling", 24)), float(cfg.get("governor_cap_max_h", 24))
     results, notes = [], []
     for k, a in enumerate(actions):
         if k >= int(c["max_actions"]): results.append(f"refused: more than {int(c['max_actions'])} actions"); break
         a = a if isinstance(a, dict) else {}
         t = a.get("type")
-        if t == "rule": st, _, text = G.add_rule(st, a.get("kind"), a.get("lanes"), a.get("hours"), a.get("reason"), G.GOVERNOR, now, week_reset, floor, ceil, max_h)
+        if t == "rule": text = "refused: lane orders come from the owner"
         elif t == "param": st, _, text = G.set_param(st, a.get("name"), a.get("value"), a.get("hours"), a.get("reason"), G.GOVERNOR, now, week_reset)
         elif t == "remove_rule": st, _, text = G.remove_rule(st, a.get("id"), G.GOVERNOR, now)
         elif t == "reset_param": st, _, text = G.reset_param(st, a.get("name"), G.GOVERNOR, now)
@@ -335,23 +353,13 @@ def apply_actions(actions, st, now, week_reset, cfg, c):
     return st, results, notes
 
 # ---------- the run ----------
-def command(c):
-    import shutil
-    return [shutil.which("claude") or "claude", "-p", "--model", str(c["model"]), "--effort", str(c["effort"]), "--no-session-persistence", "--tools", "",
-            "--strict-mcp-config", "--output-format", "json"]
-
 def ask(text, c):
     """-> (ok, answer or why). Plan usage only: the API key variables are taken out of the child's environment. Never in a test."""
     if os.environ.get("OREN_TEST"): return False, "no model call in a test"
-    import runner as R, usage_entities as UE
-    env = {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
-    UE.log_start("governor", c["model"])
-    try: p = subprocess.run(command(c), input=text, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=float(c["timeout_s"]),
-                            cwd=tempfile.gettempdir(), env=env, creationflags=R.no_window())
-    except subprocess.TimeoutExpired: return False, "timeout"
-    except OSError as e: return False, f"could not start claude: {e!r}"
-    if p.returncode: return False, f"claude exit {p.returncode}"
-    return True, UE.unwrap(p.stdout or "", "governor", c["model"])
+    import model_call
+    a = model_call.ask(text, step="checkers", entity="governor", model=str(c["model"]), effort=str(c["effort"]), private=False, flags=("--tools", "", "--strict-mcp-config"),
+                       timeout=float(c["timeout_s"]), cwd=tempfile.gettempdir(), plan_only=True)
+    return a.ok, a.text
 
 def load_decisions(runs=None): return _jsonl(Path(runs or RUNS) / DECISIONS)
 
@@ -428,13 +436,17 @@ def tick(now, runs=None, cfg=None, alarm=None, log=lambda m: None, spawn=None, s
         mem["off_since"] = since
         if since is None: mem.pop("off_alarmed", None)
         _write(runs / STATE, json.dumps(mem))
-    text = off_alarm(mem, now, c)
+    text = off_alarm(mem, now, c, s["reset"])
     if text and alarm:
         alarm("GOV-WORKERS-OFF", "gov_agent", text); mem["off_alarmed"] = now; _write(runs / STATE, json.dumps(mem))
     silent_alarm()
+    last = mem.get("alarm_last") or {}       # #5700: every tick keeps the 24 h clock of a known alarm running (an unknown one waits for a run: the brakes must not swallow it)
+    still = {a: now for a in s["alarms"] if now - last.get(a, 0) < ALARM_QUIET_S}
+    if still: mem["alarm_last"] = {**last, **still}; _write(runs / STATE, json.dumps(mem))
     if may_run(mem, now, c): return []
     hits = fired(s, mem, c)
     if not hits: return []
+    mem["woke_for"] = new_alarms(s, mem)
     mem["running_since"] = mem["last_start"] = now; _write(runs / STATE, json.dumps(mem))
     why = "; ".join(r for _, _, r in hits)
     log(f"governor agent starts: {why}")
@@ -444,7 +456,7 @@ def tick(now, runs=None, cfg=None, alarm=None, log=lambda m: None, spawn=None, s
 TALK = ("You are the usage governor of this factory, woken by the owner to talk and calibrate. Their words: \"{quote}\". First read the page {page} "
         "(and `python3 tools/runner/governor.py status`), then answer in short plain words and propose one choice with its forecast. Change things only with "
         "`python3 tools/runner/governor.py rule cap|boost <lanes> --for <hours> --reason \"..\"`, `rule remove <id>`, `param set <name> <value> --for <hours> --reason \"..\"`, "
-        "`param reset <name>`. When the owner told you to, add --quote \"<their exact words>\" (it is then their rule); never invent a quote. Never change a model, "
+        "`param reset <name>`. A lane order requires --quote \"<their exact words>\" (it is then their rule); never invent a quote. Never change a model, "
         "an effort, settings or permissions, never use a paid API, never park their orders, never stop running work."
         " FREE TO TALK (#3205, standing rule): answer any message within 2 minutes; scans, fixes and checks run in background sub-agents (docs/agents/free-to-talk.md).")
 
@@ -469,9 +481,9 @@ def talk(quote, runs=None, cfg=None, run_cmd=None, page=None):
         run_cmd = lambda cmd: R.hc(*cmd[1:], timeout=30)      # #4996: cmd starts with term_adapter.CMD
         try: space = recover.pick_space(recover.spaces(R), recover.control_space(R))
         except Exception: space = ""
-    cmd = [TA.CMD, "run", "--bg", "--outlive-parent", "--no-parent", "--name", "governor", "--cwd", str(HERE.parent.parent), "--label", "role=governor",
+    cmd = model_pins.pin([TA.CMD, "run", "--bg", "--outlive-parent", "--no-parent", "--name", "governor", "--cwd", str(HERE.parent.parent), "--label", "role=governor",
            *(["--label", f"herdr.space={space}"] if space else []), "claude", "--model", str(c["model"]), "--effort", str(c["effort"]),
-           "--disallowedTools=" + ",".join(TALK_DENY), TALK.format(quote=" ".join(quote.split()), page=str(runs / BRIEF).replace("\\", "/"))]
+           "--disallowedTools=" + ",".join(TALK_DENY), TALK.format(quote=" ".join(quote.split()), page=str(runs / BRIEF).replace("\\", "/"))])
     rc = run_cmd(cmd)[0]
     return (True, "the governor is open in the Herdr tab `governor`") if rc == 0 else (False, f"could not open the tab (hc run rc={rc}); is one already open?")
 

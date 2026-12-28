@@ -1,7 +1,7 @@
 """#282 nothing put aside is forgotten. Issues without ready-for-agent on purpose (batch members, labels manual/later,
 the rolling polish lists) each need a reason; the watchdog checks them once an hour, the nightly job lists them once a day.
-- Batch members ('In batch #N', from the batch issue's title/member list) are safe only while their batch is open and
-  ready-for-agent (or running). Batch closed while a member stays open -> the member gets ready-for-agent back.
+- Batch members ('In batch #N', from the batch issue's title/member list) are safe while their batch is open and
+  ready-for-agent, running or blocked (#5435). Batch closed while a member stays open -> the member gets ready-for-agent back.
 - later (not manual: manual is parked on purpose, #1028) for PARK_H+ with no open owner question, no live run/PR and no future 'until/due YYYY-MM-DD' date -> alarm.
 - 'Polish backlog (<lane>)' becomes ready-for-agent (P3) at POLISH_MAX notes or when the oldest note is POLISH_H old; a note a completed polish list already had as its task is never served again (#5225).
 Pure functions take gh JSON with labels as names; tick() does the side effects through an injected gh."""
@@ -15,6 +15,7 @@ import creator   # #4315: creator:<name> tag on every issue
 import desks     # #3499: desks.MARK marks the pinned phone-links issue (a standing issue)
 import hygiene_flags as HF   # #4343 part 1B: flags `batch` (row 10) and `polish` (row 11); "off" = today's behaviour
 import hygiene_log
+import prio_ladder
 
 WEEK_S = int(R.CFG.get("polish_list_days", 7)) * 86400   # #4343 row 11 / #4344: one polish list per lane per week (config polish_list_days)
 NON_CODE = re.compile(r"(?i)\b(ci (has )?(not|n't) (run|ran|started)|ci (is )?(still )?(pending|running)|no change(s)? (needed|required)|nothing to (do|change)|looks good|lgtm|n/?a|already (fixed|done)|not a (code )?(task|change)|tests? (still )?(pass|green))\b")
@@ -38,10 +39,15 @@ is_batch, is_polish, members, batch_map = BL.is_batch, BL.is_polish, BL.members,
 def batch_safe(b):
     return b is not None and b["state"] == "OPEN" and bool({"ready-for-agent", "in-progress"} & set(b["labels"]))
 
+def batch_holds(b, open_nums=frozenset()):
+    """#5435: the member waits with its batch: the batch is safe, or open and blocked (label, or an open blocker)."""
+    if b is None or b["state"] != "OPEN": return False
+    return batch_safe(b) or "blocked" in b["labels"] or any(x != b["number"] and x in open_nums for x in R.blockers(b.get("body")))
+
 def kind(i, bm):
-    """Dashboard bucket of a not-started issue: 'batch' (member of a safe batch), 'manual', 'later', or None."""
+    """Dashboard bucket of a not-started issue: 'batch' (member of a safe or blocked batch), 'manual', 'later', or None."""
     L = set(i["labels"])
-    if batch_safe(bm.get(i["number"])): return "batch"
+    if batch_holds(bm.get(i["number"])): return "batch"
     if NL.system_item(L): return "standing"      # #5068: a rolling list or a pinned mailbox is outside every task count
     if NL.no_lane(L): return NL.OWNER_STEP if NL.is_owner_step(L) else NL.HAND
     if "later" in L: return "later"
@@ -83,7 +89,7 @@ def unblockable(issues):
     out = []
     for i in _open(issues):
         L = set(i["labels"])
-        if "blocked" not in L or ({"ready-for-human", "later", "in-progress"} | NL.NO_LANE) & L: continue
+        if "blocked" not in L or ({"ready-for-human", "later", "in-progress", "auto-wait"} | NL.NO_LANE) & L: continue      # #5830: auto_wait lifts its own mark
         bl = [b for b in R.blockers(i.get("body")) if b != i["number"]]
         if bl and all(state.get(b) == "CLOSED" for b in bl): out.append((i["number"], bl))
     return out
@@ -215,7 +221,7 @@ def reason(i, issues, prs, qs, bm, now):
     if "ai-observer" in L: return "standing feed"       # #1287: the observer's feed issue is never worked, so it is never 'not triaged'
     p = pr_of(n, prs)
     if p: return f"PR #{p}"
-    if batch_safe(bm.get(n)): return f"batch #{bm[n]['number']}"
+    if batch_holds(bm.get(n), open_nums): return f"batch #{bm[n]['number']}"
     if i.get("title") == OWNER_Q_TITLE: return "owner questions list"
     if desks.MARK in (i.get("body") or ""): return "standing phone links"   # #3499: desks.py rewrites the body every few minutes, so a reason line there cannot stay
     if is_polish(i): return f"polish list (ready at {POLISH_MAX} notes or {POLISH_H} h)"
@@ -254,8 +260,9 @@ def owner_q_ref(q):
     import owner_q
     return owner_q.issue_ref(q.get("window") or q.get("source"))
 
-def fetch(gh):
-    rc, out = gh("issue", "list", "--state", "all", "--limit", "1000", "--json", "number,title,state,labels,body,createdAt,updatedAt")
+def fetch(gh, state="all"):
+    """-> (issues, open PRs) or None. #4587: state "open" when closed issues do not matter (the gh cache answers it: no live read)."""
+    rc, out = gh("issue", "list", "--state", state, "--limit", "1000", "--json", "number,title,state,labels,body,createdAt,updatedAt")
     rc2, out2 = gh("pr", "list", "--state", "open", "--limit", "200", "--json", "number,title,body,headRefName")
     if rc or rc2: return None
     return [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i["labels"]]} for i in json.loads(out)], json.loads(out2)
@@ -273,7 +280,7 @@ def _last_at(st, disk=False):
 def _mark(st, now, disk=False):
     st["at"] = now
     if not disk: return
-    try: R.RUNS.mkdir(exist_ok=True); AT_FILE.write_text(json.dumps({"at": now, "polish_at": st.get("polish_at") or {}}))   # #4343 row 11: the per-lane promotion times live in the same file
+    try: R.RUNS.mkdir(exist_ok=True); AT_FILE.write_text(json.dumps({"at": now, "polish_at": _polish_at(st, disk)}))   # #4343 row 11: the per-lane promotion times live in the same file; #4495: read them first, a restart must not erase them
     except OSError: pass
 
 def _id(out, pat):
@@ -365,6 +372,7 @@ def tick(gh=None, tell=print, log=print, now=None, questions=owner_q_issues, st=
     for i in polish:
         lane = _lane(i)
         if _BUSY & set(i["labels"]) or lane in busy: continue
+        if not prio_ladder.is_project(i["labels"]): continue      # #5720: factory polish is rung 5 (nice to have): it stays a list, no worker starts it
         cs = list_comments(i["number"], api)
         if cs is None or not polish_due(i, cs, now, pat.get(lane), done): continue
         head, rest = split_list(i, cs, done)

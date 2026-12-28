@@ -8,6 +8,7 @@ The owner console runs on its own Cloudflare Pages project `sw-factory` (address
 | Deploy, only when `tools/console/**` changes | `.github/workflows/console-deploy.yml` -> `tools/console/deploy.py` (a green no-op until the project exists) |
 | One owner script (creates project + database, makes and sets every key, switches `console.json`, copies once) | `tools/owner_scripts/3730_console_project.py` (`--check`, `--undo`) |
 | One-time copy and live check | `tools/runner/console_copy.py` (`--live`) |
+| Key store: agents make and store a console-site key by name, never shown (#5728) | `tools/console_key.py`, route `/api/console/key-store`; the owner turns it on once with `tools/owner_scripts/5728_console_key_store.py` (`--check`, `--undo`) |
 | Tests | `tools/test_console_worker.py`, `tools/test_console_deploy.py`, `tools/test_owner_script_3730.py`, `tools/runner/test_console_copy.py`, `tools/console/tests/` |
 
 - The watchdog pushes to the `url` in `~/.oren/console.json`; the script keeps the old address and read key there as `old_url` / `old_read_key`, so the old site keeps working and `--undo` puts the old file back.
@@ -24,3 +25,14 @@ The owner console runs on its own Cloudflare Pages project `sw-factory` (address
 - The watchdog no longer asks the old site anything (no answer relay, no receipts): every ask would be a counted hit, and nothing can be answered there any more.
 - Removal (the follow-up #3792, only after `old_console_hits.py` says QUIET and #3733 has been merged for 7 days): take the console paste out of `make_worker.py` and the console folder check and migrations loop out of `deploy.sh`; the game worker test then proves there is no `/api/console` route. The old console tables in the game D1 are NOT deleted by this (an irreversible delete: a separate owner item). The pending owner script `3445_factory_read_key.py` and its to-do card go with it.
 - CI: `tools/test_old_console_address.py` fails on any file that names the old address with a console route.
+
+## Key store (#5728)
+
+A new key for a door of this site needs no owner script: an agent runs `python3 tools/console_key.py <NAME>`. It makes a random key, stores it through the site's write-only route and keeps this machine's copy in `<private folder>/console_keys/<NAME>` (this user only); tools read it there. The value is never printed.
+
+- The route `POST /api/console/key-store` takes only its own token (`CONSOLE_STORE_TOKEN`), which opens no other door. It is not a Cloudflare token. The owner makes it once: `tools/owner_scripts/5728_console_key_store.py`. Without it the command changes nothing and names that one command.
+- Only the names in `CON_STORE_NAMES` (`tools/console/console_part.js`) can be stored. Never add a key that decides who the owner is or speaks for him: the answer key, the sign key, the sign-in secrets, the push key, the hook secret, the store's own two.
+- A new door: in the same PR add its key's name to `CON_STORE_NAMES` and read the key with `conSiteKey` (the site secret first, then the store).
+- No route returns a stored value. Values are encrypted in the table `site_keys` with the site secret `CONSOLE_STORE_SEAL`. This is weaker than a site secret: whoever has both the database and that secret can read them.
+- A stored key is replaced only with `--replace`. A name that is also a site secret is refused: the site secret wins.
+- Tests: `tools/console/tests/api.test.js` (key-store lines), `tools/test_console_key.py`, `tools/test_owner_script_5728.py`.

@@ -1,5 +1,5 @@
 // #422 Kid text checker: over ALL kid text (every Hebrew string literal with nikud in the game's source files) and the
-// question generators (every world level, many seeds; every Talents City activity screen, many runs) four rules:
+// question generators (every world level, many seeds; every Talents City activity screen, many runs) these rules:
 //   nonikud  a Hebrew word (2+ letters) without nikud inside kid text
 //   one      the number 1 before a plural noun ("1 תַּפּוּחִים")
 //   vav      the vav "and" with shva before a letter with shva ("וְשְׁ..." must be "וּשְׁ...")
@@ -7,6 +7,7 @@
 //   gender   a feminine verb/address to the kid (the kid is a boy): "אַתְּ", "לַחֲצִי", "אַתָּה רוֹצָה"
 //   latin    #1226 (game health N3) Latin letters (2+) or a placeholder leak (undefined, null, NaN, {{, ${, [object) inside kid Hebrew text, outside the
 //            allow-list of the English-learning words (ENGLISH, read from the game's own English word bank in the page)
+//   ten      #5947 the word for a unit of ten (aseret) with a wrong first vowel, also after a prefix: hataf patah under the ayin, and לַ/בַּ/כַּ/וַ before it
 // A finding fails the suite unless it is in ALLOW (false positive, with the reason) or KNOWN (real, listed in the
 // findings issue, fixed there). A KNOWN entry that no longer shows up also fails, so the list stays short.
 // Usage: node tests/kidtext.test.js
@@ -36,6 +37,7 @@ function check(raw, opts = {}) {
   for (const m of t.matchAll(/(?:^|[^\d.,:/])1\s+([א-ת][א-ת֑-ׇ]*)/g)) { const w = m[1], s = strip(w);
     if (s.length >= 4 && (/ִּ?ים$|ִיּ?ִ?ים$/.test(w) || /וֹת$/.test(w) || (!NIK.test(w) && /(ים|ות)$/.test(s)))) out.push({ rule: 'one', word: '1 ' + w }); }
   for (const w of ws) { const m = w.match(/^\u05D5\u05B0[א-ת]([\u05B0\u05BC\u05C1\u05C2]*)/); if (m && m[1].includes('\u05B0')) out.push({ rule: 'vav', word: w }); }   // marks in either order
+  for (const w of ws) if (NIK.test(w) && /^[והבכלמש]*עשרת$/.test(strip(w)) && (!/ע\u05B2ש/.test(w) || /[ובכל]\u05BC?\u05B0\u05BC?ע/.test(w))) out.push({ rule: 'ten', word: w });
   if (!opts.voice && NIK.test(t)) { const pl = strip(t); for (const [w, re] of BANRE) if (re.test(pl)) out.push({ rule: 'tone', word: w }); }   // parent text has no nikud: not checked
   for (let i = 0; i < ws.length; i++) { const w = ws[i], s = strip(w);
     if (w === 'אַתְּ' || FEM.has(s) && NIK.test(w) && /ִ?י$/.test(w)) out.push({ rule: 'gender', word: w });
@@ -113,6 +115,7 @@ function sources() {
   ok(has('יֵשׁ 1 בָּתִּים', 'one') && !has('יֵשׁ 1 בַּיִת', 'one'), 'rule one: dagesh after hiriq in the plural ending (#2954)');
   ok(has('אֶחָד וְשְׁנַיִם', 'vav') && has('וְכְּלָבִים', 'vav') && has('וְכְ\u05BCלָבִים', 'vav') && !has('אֶחָד וּשְׁנַיִם', 'vav') && !has('וְעַכְשָׁו', 'vav'), 'rule vav: וְ before shva');
   ok(has('לֹא נָכוֹן, נַסֵּה שׁוּב', 'tone') && has('אוֹי, טָעִיתָ', 'tone') && has('הַזְּמַן שֶׁל הַיּוֹם נִגְמַר', 'tone') && !has('כִּמְעַט! בּוֹא נְנַסֶּה שׁוּב', 'tone') && !has('אֲנִי טָעִיתִי 😄', 'tone') && !has('לא נכון', 'tone'), 'rule tone: banned negative words in kid text (not the friend\'s own "טָעִיתִי", not a nikud-less parent line)');
+  ok(['עֶשֶׂרֶת', 'הָעֶשֶׂרֶת', 'לָעֶשֶׂרֶת', 'לְעֶשֶׂרֶת', 'לְעֲשֶׂרֶת'].every(w => has('עוֹד ' + w, 'ten')) && !['עֲשֶׂרֶת', 'הָעֲשֶׂרֶת', 'לָעֲשֶׂרֶת', 'לַעֲשֶׂרֶת', 'עֶשֶׂר', 'עֲשָׂרוֹת', 'עשרת'].some(w => has('עוֹד ' + w, 'ten')), 'rule ten: a unit of ten is עֲשֶׂרֶת, also after a prefix (#5947)');
   const EN = new Set(['cat', 'dog']);   // #1226 latin: a seeded `undefined`, a leaked placeholder and stray Latin fail; the English-learning words pass
   ok(has('הַחָתוּל undefined', 'latin', { english: EN }) && has('שָׁלוֹם null', 'latin', { english: EN }) && has('שָׁלוֹם {{KID}}', 'latin', { english: EN }) && has('שָׁלוֹם ${x}', 'latin', { english: EN }) && has('שָׁלוֹם NaN', 'latin', { english: EN }) &&
      has('אֲנִי רוֹאֶה hello', 'latin', { english: EN }) && !has('אֲנִי רוֹאֶה cat', 'latin', { english: EN }) && !has('אֲנִי רוֹאֶה Dog', 'latin', { english: EN }) && !has('שָׁלוֹם 12 חֲבֵרִים', 'latin', { english: EN }), 'rule latin: undefined / stray Latin / placeholder, not the English bank');
@@ -148,7 +151,7 @@ function sources() {
   const isKnown = new Set(KNOWN), rows = [...found].filter(([k]) => !ALLOW[k] && !isKnown.has(k));
   if (process.env.KIDTEXT_DUMP) fs.writeFileSync(process.env.KIDTEXT_DUMP, JSON.stringify([...found].map(([k, v]) => [k, v.src, v.ctx]), null, 1));
   const byRule = r => rows.filter(([k]) => k.startsWith(r + '|'));
-  for (const r of ['nonikud', 'one', 'vav', 'gender', 'tone', 'latin']) { const x = byRule(r);
+  for (const r of ['nonikud', 'one', 'vav', 'gender', 'tone', 'latin', 'ten']) { const x = byRule(r);
     ok(!x.length, `${r}: no new findings (${x.length})` + (x.length ? ' — ' + x.slice(0, 12).map(([k, v]) => `${k.split('|')[1]} [${v.src}: ${v.ctx}]`).join(' | ') : '')); }
   const stale = KNOWN.filter(k => !found.has(k)), deadAllow = Object.keys(ALLOW).filter(k => !found.has(k));
   ok(!stale.length && !deadAllow.length, 'every KNOWN / ALLOW entry still shows up (remove fixed ones) ' + stale.concat(deadAllow).join(' | '));

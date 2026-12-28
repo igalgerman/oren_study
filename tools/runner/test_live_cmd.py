@@ -1,7 +1,9 @@
 """#4915: the worker's `LIVE-CHECK: <command>` line; the runner runs it after the merge of a not-game issue and closes it with no model wake.
 Run: python3 tools/runner/test_live_cmd.py"""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg   # #5832: no added projects
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-livecmd-"); os.environ["OREN_TEST"] = "1"
 import json, sys
+from contextlib import nullcontext
 from unittest.mock import patch
 import fakegh; fakegh.install()
 sys.argv.append("--dry-run")
@@ -28,7 +30,7 @@ def fake(rc, out=""):
     def r(a, cwd=None, timeout=None): seen.append((a, cwd, timeout)); return rc, out
     return r
 okc, line = L.run_check("grep -n def tools/runner/x.py", fake(0, "12:def x"), "C:/main", "py.exe", "2026-12-20")
-assert okc is True and line.startswith("LIVE: LIVE-CHECK ok on main (2026-12-20)") and "12:def x" in line and seen[-1] == (["grep", "-n", "def", "tools/runner/x.py"], "C:/main", 60)
+assert okc is True and line.startswith("LIVE: LIVE-CHECK ok on main (2026-12-20)") and "12:def x" not in line and seen[-1] == (["grep", "-n", "def", "tools/runner/x.py"], "C:/main", 60)
 okc, line = L.run_check("grep -n def tools/runner/x.py", fake(1), "C:/main", "py.exe", "2026-12-20")
 assert okc is False and not line.startswith("LIVE:"), line
 n = len(seen); okc, line = L.run_check("rm -r tools", fake(0), "C:/main", "py.exe", "d")
@@ -37,6 +39,9 @@ L.run_check("python3 tools/owner_scripts/a.py --check", fake(0), "C:/main", "py.
 def boom(a, cwd=None, timeout=None): raise TimeoutError("timed out")
 assert L.run_check("grep -n x tools/a.py", boom, "C:/m", "p", "d")[0] is False
 
+assert "def x" not in L.run_check("grep -n def tools/runner/x.py", fake(1, "12:def x"), "C:/main", "py.exe", "d")[1]      # #5924: nor on a failure
+def leak(argv, cwd=None, timeout=None): raise OSError("12:def x")
+assert "def x" not in L.run_check("grep -n def tools/runner/x.py", leak, "C:/main", "py.exe", "d")[1]
 # ---- #5159: the PC's PATH has Git\cmd but no grep: the grep that ships with Git is used; a missing program is "not run", by name
 import shutil, pathlib
 real_which = shutil.which
@@ -115,7 +120,7 @@ try:
             if a[1] == "rev-parse":
                 head_reads.append(a)
             return real_run(a, cwd=cwd, timeout=timeout, **k)
-        assert pathlib.Path(cwd) == r.MAIN_CHECKOUT
+        assert pathlib.Path(cwd) == pathlib.Path(repo)
         checks.append(a); return (0 if pathlib.Path(cwd, "a.txt").read_text() == "fixed" else 1), ""
     r.run, r.MAIN_CHECKOUT = run_spy, pathlib.Path(repo)
     r.CFG.update(live_merge_tries=4, live_merge_wait_s=7)
@@ -143,6 +148,9 @@ try:
     # already holds it (HEAD is the merge, or later): no wait; a really failing command is still "failed"
     def no_sleep(s): raise AssertionError("slept")
     assert r.pr_live_check(7, sleep=no_sleep)[0] is True
+    with patch.object(r, "MAIN_CHECKOUT", pathlib.Path(repo, "other")), patch.object(r, "live_tree", return_value=nullcontext(repo)) as tree:
+        assert r.pr_live_check(7, sleep=no_sleep)[0] is True
+        tree.assert_called_once_with(7)
     commit("broken later"); checks.clear()
     okc, line = r.pr_live_check(7, sleep=no_sleep)
     assert okc is False and line.startswith("LIVE-CHECK failed") and len(checks) == 1, (okc, line)
@@ -182,12 +190,14 @@ finally:
 
 # ---- #5376: the shipped defaults wait at least one watchdog sync; the REST PR reader answers mergeCommit
 assert int(r.CFG["live_merge_tries"]) >= 2 and (int(r.CFG["live_merge_tries"]) - 1) * int(r.CFG["live_merge_wait_s"]) >= int(r.CFG.get("watchdog_seconds", 60)) * int(r.CFG.get("sync_minutes", 1))
-import pr_read
+import pr_read, pr_rest
 def api(c):
+    assert c[2].startswith("repos/o/r/pulls"), c
     one = {"number": 5, "merged_at": "2026-12-23T04:45:00Z", "merge_commit_sha": "c" * 40, "state": "closed"}
     return 0, json.dumps(one if c[2].endswith("/pulls/5") else [one, {"number": 6, "state": "open", "merge_commit_sha": "d" * 40}])
 for cmd, pick in ((["gh", "pr", "view", "5", "--json", "mergeCommit"], lambda d: [d]), (["gh", "pr", "list", "--state", "all", "--json", "mergeCommit"], lambda d: d)):
-    res = pr_read.read(cmd, api, "o/r")
+    with patch.object(pr_rest, "_pull_gql", side_effect=AssertionError("mergeCommit requires the REST PR payload")):
+        res = pr_read.read(cmd, api, "o/r")
     assert res and res[0] == 0, (cmd, res)
     got = pick(json.loads(res[1]))
     assert got[0] == {"mergeCommit": {"oid": "c" * 40}} and all(x == {"mergeCommit": None} for x in got[1:]), got   # an open PR's test-merge sha is no merge commit

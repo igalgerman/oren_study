@@ -32,4 +32,17 @@ for w in ("the orchestrator decides inside the bounds", "Never `TZ=Asia/Jerusale
 # --check changes nothing
 r = fresh(); before = (r / "CLAUDE.md").read_bytes()
 assert S3290.main(check=True, root=r) == 0 and (r / "CLAUDE.md").read_bytes() == before
+# #3691: script 2885 never pushes FLOW.md over its cap, alone and with the other rule-text scripts (3295, 3290)
+S2885, FCAP = load("2885_wake_rule_text.py"), dict(startup.SHARED)["FLOW.md"]
+for order in (("2885",), ("3295", "3290", "2885"), ("2885", "3290", "3295")):
+    r = fresh()
+    for n in ("FLOW.md", "ORCHESTRATOR.md", "docs/roles/EXECUTOR.md"): (r / n).parent.mkdir(parents=True, exist_ok=True); shutil.copy2(REPO / n, r / n)
+    for n in order:
+        if n == "3295": run3295(r)
+        elif n == "3290": S3290.main(root=r)
+        else: assert S2885.main(root=r) == 0
+    got = len((r / "FLOW.md").read_text(encoding="utf-8"))
+    assert got <= FCAP, f"{'+'.join(order)}: FLOW.md is {got} chars, cap {FCAP}"
+    assert size(r) <= CAP, f"{'+'.join(order)}: CLAUDE.md is {size(r)} chars, cap {CAP}"
+print("ok #3691 owner script 2885 keeps FLOW.md within its cap")
 print("ok #3689 owner script 3290 keeps CLAUDE.md within its cap")

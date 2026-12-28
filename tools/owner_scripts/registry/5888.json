@@ -1,0 +1,9 @@
+{
+ "id": "5888",
+ "file": "5888_guard_wrapped_inline.py",
+ "status": "pending",
+ "kind": "owner-only",
+ "reason": "settings",
+ "added": "2026-12-27T13:00:00Z",
+ "note": "#5888: a wrapped inline script is judged whole by the command guard, on main via branch + PR; agents never run it; --check changes nothing"
+}

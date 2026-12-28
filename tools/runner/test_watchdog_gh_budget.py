@@ -1,6 +1,7 @@
 """#3632: the watchdog ticks that went over their time budget read GitHub live, one call per PR. Inside one loop the open PRs are read ONCE
 (the shared snapshot) and each named tick makes at most a fixed number of gh calls, however many PRs are open.
 Run: python3 tools/runner/test_watchdog_gh_budget.py"""
+import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import testreg   # #5832: no added projects
 import os, re, sys, json, tempfile, pathlib; os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import watchdog as W, runner as R, pr_list, conflicts, mergegap
@@ -29,6 +30,7 @@ def run_loop(*ticks):
     return len(calls)
 
 # conflicts_tick + mergegap_tick + the snapshot readers together read the PR list once (no per-PR view calls)
+W.mech_first = lambda a: False   # #5281: no real git here
 W.resolve_start = lambda a: True; W.tell = lambda *a, **k: None
 W.R.repos.GAME = None
 def conf(): W.conflicts_tick([])
@@ -73,7 +75,7 @@ def lanes_case():
     finally: R.governor_now, R.local_lanes_now = gv0, loc0
 TICKS = {   # name: (call, cap of gh calls per loop)
     "sos_tick": (lambda: (setattr(W, "_sos", {**W._sos, "last": 0.0}), W.sos_tick([], now=1e10)), 3),
-    "conflicts_tick": (lambda: W.conflicts_tick([]), 1),
+    "conflicts_tick": (lambda: W.conflicts_tick([]), 2),      # #5915: + the queued-runs count, read at most once per 5 min (ci_queue.py)
     "review_gap_tick": (lambda: W.review_gap_tick(now=1e10, ts=[], launch=lambda *a, **k: {"ok": True}, seen_path=pathlib.Path(tempfile.mkdtemp()) / "seen.json"), 3),
     "console_views_tick": (W.console_views_tick, 2),
     "mergegap_tick": (gap, 3),
@@ -141,7 +143,7 @@ finally: R.run = real_run; os.environ["OREN_TEST"] = real_test
 import owner_todo
 def todo_cases():
     checked = []
-    items = [{"key": f"k{i}", "check": "x", "status": "open", "title_he": f"t{i}", "project": "game"} for i in range(40)]
+    items = [{"key": f"k{i}", "check": f"x{i}", "status": "open", "title_he": f"t{i}", "project": "game", "why": {"keep": "secret"}} for i in range(40)]
     owner_todo.CM.conf = lambda: {"read_key": "k"}; owner_todo.fetch = lambda c, kind: items; owner_todo.seed = lambda *a, **k: None
     owner_todo.run_item = lambda it, ctx: checked.append(it["key"]) or False
     owner_todo.merge_ok_batch = lambda *a, **k: None

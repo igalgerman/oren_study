@@ -24,6 +24,10 @@ const DONE = 'כל המשימות של היום בוצעו';
   }
   ok('hero builder 1366x768: the continue button is above the ground strip on every tab', tabs > 0 && !bad.length, bad.join(' '));
 
+  // #5446 (#5194): the word under an age number stays readable when the builder is scaled down
+  const word = await desk.evaluate(() => parseFloat(getComputedStyle(document.querySelector('#sStudio .frow .fname small')).fontSize));
+  ok('hero builder: the word under an age number is 16 px or more', word >= 16, String(word));
+
   // phone: a path mission's strip and the top bar buttons
   const ph = await open({ width: 390, height: 844 });
   await ph.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.story.intro = 1; T.S().prof = { an: 'cat', col: '#3a8fc4', love: 'art' }; T.S().daily = null; const d = T.dailyEnsure(); d.t = ['ln-math', 'ln-math', 'ln-math']; d.done = [0, 0, 0]; d.ch = 'math'; O.showMap(); window.TAL_step(0); });
@@ -38,6 +42,9 @@ const DONE = 'כל המשימות של היום בוצעו';
     const d = T.dailyEnsure(); d.t = done.map(() => 'add-0'); d.done = done.slice(); T.parentPanel('day'); await new Promise(r => setTimeout(r, 800)); return document.querySelector('#sPar .pday').textContent; }, steps);
   const none = await view([]);
   ok('parent day view: no path yet does not say all missions are done', !none.includes(DONE), none.slice(0, 120));
+  const NOPATH = 'עדיין לא נבחר מסלול להיום';
+  ok('#5446 parent day view: with no path yet a line says so', none.includes(NOPATH), none.slice(0, 160));
+  ok('#5446 parent day view: with a path that line is not shown', !(await view([0, 0])).includes(NOPATH));
   ok('parent day view: a finished path still says all missions are done', (await view([1, 1])).includes(DONE));
   ok('no page errors', errs.length === 0, errs.join(';'));
   await b.close(); L.finish('polish5119', res); })();

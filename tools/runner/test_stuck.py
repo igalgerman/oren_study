@@ -73,6 +73,17 @@ assert S.question_actions(qlist, now, qm) == []           # each only once
 w = S.waiting(qlist, now)                                  # dashboard: 'waiting for owner Nh' (24 h+, not auto)
 assert w == [("#21", 30)], w
 
+# --- #5435: the stuck check never gives ready-for-agent back to a member of an open batch (fully triaged, batch blocked) ---
+full = ["P2", "pack", "model:sonnet", "effort:medium"]
+for bl in (["blocked"], ["needs-orchestrator"], []):               # blocked, or any other open state
+    iss = [I(600, bl, title="Batch: y (#601)"), I(601, full, body="## Acceptance\n- x"), I(602, full, body="## Acceptance\n- x")]
+    g = []
+    S.tick(gh=lambda *a: g.append(a) or ((0, json.dumps([{**i, "labels": [{"name": l} for l in i["labels"]]} for i in iss])) if a[:2] == ("issue", "list") else (0, "[]") if a[:2] == ("pr", "list") else (0, "")),
+           tell=lambda *_: None, log=lambda *_: None, now=now + 100000, questions=lambda: [], st={"x": 1}, mark=lambda k, t: True, owner=lambda t, silent=False: 1)
+    added = [a[2] for a in g if "--add-label" in a and "ready-for-agent" in a]
+    assert added == ["602"], (bl, g)                                # only the task no batch lists
+S.STATE.unlink(missing_ok=True)
+
 # --- tick: alarm + push to the orchestrator once, auto answer posted on the issue and marked ---
 calls, told = [], []
 def gh(*a):

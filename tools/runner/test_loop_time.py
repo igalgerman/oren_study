@@ -1,6 +1,6 @@
 """#2803: a normal watchdog loop is under 2 minutes: slow steps run off the main loop, step times are recorded, a slow loop alarms.
 Run: python3 tools/runner/test_loop_time.py"""
-import os, tempfile, threading, time, json; os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
+import os, re, tempfile, threading, time, json; os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 import sys
 sys.argv.append("--dry-run"); sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import watchdog as W, runner as R
@@ -91,6 +91,22 @@ assert "console_views_tick" in W.BG_STEPS, W.BG_STEPS
 src = inspect.getsource(W.tick)
 assert 'step("console_now_tick"' not in src and 'step("journal_view_tick"' not in src, "console_now_tick must not run in the main loop"
 assert 'bg_step("console_views_tick"' in src
+
+# 11b. #6378: EVERY console views run writes one line with its time and its parts, so an hour of watchdog.log gives the median over all runs
+keep = (W.console_close_tick, W.console_now_tick, W.journal_view_tick); W.log = logs.append
+W.console_close_tick, W.console_now_tick, W.journal_view_tick = (lambda: None), (lambda: time.sleep(0.2)), (lambda: None)
+try:
+    del logs[:]; W.console_views_tick(); W.console_views_tick()
+    lines = [l for l in logs if l.startswith("console views ")]
+    assert len(lines) == 2, logs
+    m = re.fullmatch(r"console views run (\d+\.\d) s, cpu (\d+\.\d) s \(close (\d+\.\d), now (\d+\.\d), journal (\d+\.\d)\)", lines[0])
+    assert m and float(m[1]) >= 0.2 and float(m[4]) >= 0.2 and float(m[3]) < 0.2 and float(m[5]) < 0.2, lines
+    def boom(): raise RuntimeError("x")
+    del logs[:]; W.console_now_tick = boom
+    try: W.console_views_tick()
+    except RuntimeError: pass
+    assert [l for l in logs if l.startswith("console views run ")], "a failed run is counted too"
+finally: W.console_close_tick, W.console_now_tick, W.journal_view_tick = keep
 
 # 12. #2803 (reopen 8 Dec): todo_tick = owner_todo.tick; its item checks run in parallel (8 items x 0.3 s must take well under 2.4 s)
 import owner_todo as T

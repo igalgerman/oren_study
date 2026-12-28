@@ -9,6 +9,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import runner as R
 import pc_down as PD
+import trust
 
 EVERY_S = 600
 DUE_RE = re.compile(r"(?im)^[\s*_>-]*Due:?[*_]*:?\s+(\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2})\b")
@@ -63,7 +64,7 @@ def _ask(window, question):
 def read_open(gh=None):
     """#4971: the ONE read of a pass: open issues with body and comments (labels as names); None when GitHub is unreadable.
     The watchdog shares it between this tick and task_trigger.tick."""
-    rc, out = (gh or R.gh)("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,title,state,labels,body,comments")
+    rc, out = (gh or R.gh)("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,title,state,labels,body,comments,author")
     if rc: return None
     return [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in json.loads(out or "[]")]
 
@@ -81,11 +82,11 @@ def tick(gh=None, tell=print, log=print, now=None, ask=_ask, st=None, issues=Fal
     if issues is None: log("due: GitHub unreadable"); return None
     done = []
     for i in issues:
-        if i.get("state", "OPEN") != "OPEN" : continue
-        lost = ignored_due(i.get("body"), i.get("comments"), now)
+        if i.get("state", "OPEN") != "OPEN" or not trust.ok(i): continue
+        lost = ignored_due(i.get("body"), trust.only(i.get("comments")), now)
         if lost and not gh("issue", "comment", str(i["number"]), "--body", warn_text(lost))[0]:
             tell(f"DUE IGNORED (#2894): #{i['number']} {i.get('title', '')} has a future Due ({', '.join(lost)}) the watchdog does not read. Fix the line.")
-    for i in candidates(issues, now):
+    for i in candidates(trust.only(issues), now):
         n, due = i["number"], due_of(i["body"])[0]
         if reminded(due, i.get("comments") or []): continue          # #4971: the listed comments already show it: no read per issue
         rc, out = gh("issue", "view", str(n), "--json", "comments")   # the list may hold only the last comments: confirm before posting

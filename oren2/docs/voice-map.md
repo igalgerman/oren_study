@@ -62,7 +62,7 @@ For each sentence the queue picks ONE voice, in this order:
 | `bag.js` | 30 (the bag: item name and effect line, #664; all through `say` via `O.say`) |
 | `moments.js` | 66, 81, 84-88 (the daily surprise line, the riddle and its answer, #680 / #1011; all through `say` via `O.say`) |
 | `bridge.js` | 43, 44, 49, 56 (the broken bridges, #998) |
-| `backgammon.js` | 64 (`say`: sets `O.sayNow` for each tutorial / game sentence, #2393), called at 112, 124 |
+| `backgammon.js` | 82 (`say`: sets `O.sayNow` for each tutorial / game / feedback sentence, #2393, #6135), called at 131, 136, 137, 152, 158, 162 |
 | `build.js` | 10, 83, 95, 100, 102, 107, 113, 130 (building world #64: block and area names, cards, hints; all through `say` via `O.say`) |
 | `checkers.js` | 64 (`say`: sets `O.sayNow` for each tutorial / game sentence, #2392), called at 71 |
 | `chess.js` | 95, 111, 115, 181, 258 |
@@ -102,16 +102,19 @@ For each sentence the queue picks ONE voice, in this order:
 
 ## 4. Audio files and fetches around the voice
 
-- `cf/public/sw.js` (website service worker): `/api/tts/status` network first (`cf/public/sw.js:51`), `/api/tts?…` audio
-  from the saved copy first (`cf/public/sw.js:52`), prefetch of the sentence list `/api/tts/list` (`cf/public/sw.js:66`),
-  status saved at install (`cf/public/sw.js:11`). This is how the Google voice keeps working offline.
+- `cf/public/sw.js` (website service worker): `/api/tts/status` network first (`cf/public/sw.js:58`), `/api/tts?…` audio
+  from the saved copy first (`cf/public/sw.js:59`), prefetch of the sentence list `/api/tts/list` (`cf/public/sw.js:74`),
+  status saved at install (`cf/public/sw.js:15`). This is how the Google voice keeps working offline.
 - Voice stats: `voiceLog` / `voiceFlush` `index.html:1628-1631` send counts to `/api/tts/stats` (no audio).
 - Server (Cloudflare worker, built by `cf/tools/make_worker.py`): `tts()` `cf/tools/make_worker.py:284`, Google synth
   `cf/tools/make_worker.py:467`; the parent listen page plays `/api/tts?…` and `/api/tts/try` (`cf/tools/make_worker.py:32-33`).
-- Build-time tools (not in the game): `cf/tools/pregen.js` (records every sentence in advance), `cf/tools/voicecheck.js`
-  (pronunciation check), `cf/tools/voicemissing.js` (missing-recording report).
+- Build-time tools (not in the game): `cf/tools/pregen.js` (records every sentence in advance), `cf/tools/blindtest.js` (the blind listening test that chooses the voice, #5759),
+  `cf/tools/voicecheck.js`
+  (pronunciation check; `--local`, #5761, once a day in `voice-local.yml`: a local open model hears every clip and `cf/tools/voicelocal.js` compares it with the
+  author's nikud; it acts only after it passed against the parent's marks (#6016: its limit is chosen on one half of the marks and checked on the other);
+  not caught: an extra word of one sound, and an extra short word that melts into its neighbour), `cf/tools/voicemissing.js` (missing-recording report).
 
 ## 5. Not speech
 
-- Sound effects and music: Web Audio (`AudioContext`) `index.html:1494` (`audio()`), `index.html:1559` (`renderAudio`);
+- Sound effects and music: Web Audio (`AudioContext`) `index.html:1494` (`audio()`), `index.html:1559` (`renderAudio`); Six feedback sounds (`sfx.ok`, `no`, `pop`, `yes`, `star`, `win`) are files in `cf/public/sfx/` on the website, with the tones as the fallback (#5766). Music and background: three loops and seven background sounds in the same folder; the parent can pick the quieter generated music instead, which is also the fallback (#5767).
   `duck()` `index.html:1558` lowers the music while a voice speaks.

@@ -86,27 +86,27 @@ print("ok #2747 reason codes")
 
 # the watchdog's idle_tick passes the saved code into the alarm text
 import watchdog as W, idle_kind, runner as R
-runs = Path(tempfile.mkdtemp()); sv = (R.RUNS, W.live_idle_data, W.alarm, R.governor_now)
+runs = Path(tempfile.mkdtemp()); sv = (R.RUNS, W.live_idle_full, W.alarm, R.governor_now)
 try:
     R.RUNS = runs; S.write_pass(runs, 4, 0, "t", code="PR-WAIT", issues=[11])
-    W.live_idle_data = lambda: (4, 0, 3); W.alarm = lambda *a: sent.append(a); R.governor_now = lambda now=None: {"lanes": 3}
-    sent = []; W._idle.clear(); W.idle_tick(now=0); W.idle_tick(now=16 * 60)
+    W.live_idle_full = lambda: (4, 0, 3, {}); W.alarm = lambda *a: sent.append(a); R.governor_now = lambda now=None: {"lanes": 3}
+    sent = []; (runs / "idle_alarm.json").unlink(missing_ok=True); W.idle_tick(now=0); W.idle_tick(now=16 * 60)
     assert sent and "PR-WAIT" in sent[0][2] and "#11" in sent[0][2], sent
 finally:
-    R.RUNS, W.live_idle_data, W.alarm, R.governor_now = sv
+    R.RUNS, W.live_idle_full, W.alarm, R.governor_now = sv
 print("ok #2747 stall alarm reads the saved code")
 
 # #3206 Acceptance 3: lanes below allowed with startable work for 10 min -> ONE alarm to the orchestrator AND Slack + Dot (and not before 10 min)
 assert idle_kind.STARVE_MIN == 10
 try:
     R.RUNS = runs
-    W.live_idle_data = lambda: (2, 0, 1); W.alarm = lambda *a: sent.append(("alarm", a)); R.governor_now = lambda now=None: {"lanes": 1}
-    sent = []; W._idle.clear(); W.idle_tick(now=0); W.idle_tick(now=9 * 60)
+    W.live_idle_full = lambda: (2, 0, 1, {}); W.alarm = lambda *a: sent.append(("alarm", a)); R.governor_now = lambda now=None: {"lanes": 1}
+    sent = []; (runs / "idle_alarm.json").unlink(missing_ok=True); W.idle_tick(now=0); W.idle_tick(now=9 * 60)
     assert not sent, sent
     W.idle_tick(now=10 * 60 + 1)
     assert [k for k, _ in sent] == ["alarm"], sent
 finally:
-    R.RUNS, W.live_idle_data, W.alarm, R.governor_now = sv
+    R.RUNS, W.live_idle_full, W.alarm, R.governor_now = sv
 print("ok #3206 idle alarm at 10 min reaches the orchestrator")
 
 # the SOS stall alarm (sos_tick): a live refusal of 'other' becomes the saved pass reason
@@ -169,10 +169,8 @@ assert _p["picked"] == [7, 8] and _p["dropped"] == {"8": "open-pr"} and _p["free
 print("ok #3643 reason and pass.json")
 
 # #4098: the lane count the pass reasons with is the lane state's count (runs off lane hold none); a full lane is named, never only the governor text
-assert X.lane_busy([4, 5, 6], lambda n: n in (4, 6)) == [5], "off-lane runs (core wait, past PASS) hold no lane"
-assert X.lane_busy([], lambda n: True) == [] and X.lane_busy([7], None) == [7]
 r = X.classify(**{**base, "gv": g1, "ready": 5, "busy": 1, "busy_list": [(9, "owner worker")]})
 assert r["code"] == "GOV-LANES" and "1 of 1 lane(s) busy" in r["text"] and "#9 (owner worker)" in r["text"], r      # no refusal: the full-lane fallthrough names who holds it
-r = X.classify(**{**base, "gv": g1, "ready": 5, "busy": len(X.lane_busy([4], lambda n: True))})
+r = X.classify(**{**base, "gv": g1, "ready": 5, "busy": 0})
 assert r["code"] == "NO-START" and "1 lane(s) allowed, 0 working, 5 ready" in r["text"], r      # the incident: the only 'busy' run was off lane, so the lane is free and the text says so
 print("ok #4098 lane count in the reason")

@@ -14,10 +14,16 @@ def members(b):
     out |= {int(x) for x in re.findall(r"(?m)^\s*-\s*\[[ xX]\]\s*#(\d+)", b.get("body") or "")}
     return out
 
+def _closed(i): return str(i.get("state") or "OPEN").upper() == "CLOSED"
+
+def open_members(issues):
+    """#5435: every number an OPEN batch lists (no state field = open)."""
+    return {n for b in issues if is_batch(b) and not _closed(b) for n in members(b) - {b["number"]}}
+
 def batch_map(issues):
-    """member number -> its batch issue (the newest batch that lists it)."""
+    """member number -> its batch issue: the newest OPEN batch that lists it, else the newest closed one (#5435)."""
     out = {}
-    for b in sorted((i for i in issues if is_batch(i)), key=lambda i: i["number"]):
+    for b in sorted((i for i in issues if is_batch(i)), key=lambda i: (not _closed(i), i["number"])):
         for n in members(b) - {b["number"]}: out[n] = b
     return out
 

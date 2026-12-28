@@ -1,6 +1,6 @@
 """Deploy workflow helper (#192), used by .github/workflows/deploy.yml. Stdlib only.
   python3 oren2/ci/deploy_ci.py report <deploy.log>   parse deploy.sh output -> job summary + outputs ok/url/d1; exit 1 if not deployed
-  python3 oren2/ci/deploy_ci.py smoke <url> [<url>..] live check (#150): page loads, save round trip (random id, then deleted), D1 bound,
+  python3 oren2/ci/deploy_ci.py smoke <url> [<url>..] live check (#150): page loads, static files (#6242), save round trip (random id, then deleted), D1 bound,
                                                       /api/tts/status; exit 1 on a failure. Workers: run it on demand against
                                                       https://oren-game.pages.dev to verify a fix on the live site; it leaves no data behind.
   python3 oren2/ci/deploy_ci.py tour <tour.log>         #618: the regression tour's result (oren2/ci/tour.js output) -> outputs tour=pass|fail, repro
@@ -9,17 +9,15 @@
   python3 oren2/ci/deploy_ci.py compare <preview> <live>  #815: the preview of main vs the live site: sentence list, voice-missing, smoke -> one line
   python3 oren2/ci/deploy_ci.py switch                #1 #815: env DEPLOY_ENABLED; not '1' -> output on=false + one summary line 'deploy off in this repo'
   python3 oren2/ci/deploy_ci.py branchguard           #1377: deploy.sh's first step (env DEPLOY_BRANCH, DEPLOY_ENABLED, PREVIEW): the production branch (main / empty)
-                                                      only with the switch on or in the separate PREVIEW project; pr-<n> branch previews always; exit 1 = stop
+                                                      only with the switch on or in the separate PREVIEW project; another branch never (#6163: a PR is tested on local_preview.js); exit 1 = stop
   python3 oren2/ci/deploy_ci.py dbguard               #3 #815: deploy.sh's database check; prints '<ok|create|rebind> <id>' or one line (no id) and exit 1
   python3 oren2/ci/deploy_ci.py bind <db id>          #815: deploy.sh's Pages binding PATCH: DB; PREVIEW=1 also its own KV '<project>-saves' as SAVES
                                                       (found by exact title or created, never production's); one line (no id), exit 1 on a failure
-  python3 oren2/ci/deploy_ci.py previewguard          #1682: deploy.sh's last check before a pr-<n> deployment: the Pages project's PREVIEW config has its own
-                                                      database + KV, never the production ones (empty / unreadable = refused); exit 1 = stop
-  python3 oren2/ci/deploy_ci.py isolation <deploy.log|preview url> <live>  #1682: after a preview deploy (the deployment URL from deploy.log, writes retried
-                                                      ~90 s): a save (then deleted) must not be on the live site, a log write must be in the preview D1 and not in
-                                                      the production D1 (counted with env CLOUDFLARE_API_TOKEN); exit 1 = leak or no proof
+  python3 oren2/ci/deploy_ci.py voice <db id>         #5789: deploy.sh, production: the voice clip databases, created once and bound as VOICE1 / VOICE2
+  python3 oren2/ci/deploy_ci.py voicemove <url>       #5789: move the old voice clips into them (POST <url>/api/tts/move until done, the daily limit or 38 minutes)
+  python3 oren2/ci/deploy_ci.py upload <folder>       #6242: deploy.sh's last step: the folder (cf/dist/site) to the Pages project (wrangler, pinned); prints 'ok <url>'
   python3 oren2/ci/deploy_ci.py plan                  which sha to deploy (env EVENT, RUN_SHA, MAIN_SHA, GREEN_SHA) -> output sha ("" = skip)"""
-import json, os, secrets, subprocess, sys, time, urllib.error, urllib.request
+import json, os, re, secrets, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 UA = {"user-agent": "oren-deploy-smoke"}
 
@@ -41,14 +39,15 @@ def summary(r):
     return (f"## Deploy: {'ok' if r['ok'] else 'FAILED'}\n\n"
             f"- deployment URL: {r['url'] or '-'}\n- D1 bound: {'yes' if r['d1'] else 'no'}\n")
 
+HDRS = {}      # the headers of the last answer (names in lower case)
 LAST = [""]    # #2675: why the last request failed: "HTTP 404" or the error type. Never a body, never a save id.
 
 def _req(method, url, body=None, headers=None):
-    data = body.encode() if body is not None else None
+    HDRS.clear(); data = body.encode() if body is not None else None
     h = dict(UA, **({"content-type": "application/json"} if data else {}), **(headers or {}))
     try:
         with urllib.request.urlopen(urllib.request.Request(url, data=data, method=method, headers=h), timeout=30) as r:
-            LAST[0] = f"HTTP {r.status}"; return r.status, r.read().decode("utf-8", "replace")
+            LAST[0] = f"HTTP {r.status}"; HDRS.update((k.lower(), v) for k, v in r.headers.items()); return r.status, r.read().decode("utf-8", "replace")
     except urllib.error.HTTPError as e:
         LAST[0] = f"HTTP {e.code}"; return e.code, e.read().decode("utf-8", "replace")
     except Exception as e:
@@ -56,6 +55,20 @@ def _req(method, url, body=None, headers=None):
 
 def _page(base):
     s, t = _req("GET", base + "/"); return s == 200 and "<html" in t.lower()
+
+# #6242 the static files and the headers the live site must send: the same values as STATIC in cf/tools/make_worker.py
+FILES = {"/": {"content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-robots-tag": "noindex, nofollow"},
+         "/sw.js": {"content-type": "text/javascript; charset=utf-8", "cache-control": "no-cache"},
+         "/sfx/tap.mp3": {"content-type": "audio/mpeg", "cache-control": "public, max-age=86400"}}
+NO_FILE = "/sfx/no-such-file.mp3"    # under /sfx/ no worker answers: the 404 comes from the uploaded 404.html (without it: 200 with the game page)
+
+def _files(base):
+    for p, want in FILES.items():
+        if _req("GET", base + p)[0] != 200: LAST[0] = f"{p}: {LAST[0]}"; return False
+        for k, v in want.items():
+            if HDRS.get(k, "").lower() != v: LAST[0] = f"{p}: wrong {k}"; return False
+    if _req("GET", base + NO_FILE)[0] != 404: LAST[0] = f"unknown path: {LAST[0]}, not 404"; return False
+    return True
 
 def _save(base):
     """A fresh random save id each run: PUT, read back, DELETE (the worker deletes only saves marked smoke), then it must be gone."""
@@ -76,11 +89,26 @@ def _tts(base): return _status(base).get("ok") is True
 
 SMOKE_TRIES, SMOKE_WAIT = 16, 6    # #2675: 15 waits x 6 s = 90 s before a check fails (a new deployment URL can be slow)
 
+# #5772: routes that must refuse a caller without a key. Each request is harmless if a route is open by mistake: a read, or a write with an empty
+# body that the route itself turns down (POST review would store it, so only its GET is here; test_site_routes.py checks the rest). Only the status is looked at, never the answer.
+CLOSED = (("GET", "/api/tts/stats"), ("GET", "/api/tts/review"), ("GET", "/api/tts/fix"), ("POST", "/api/tts/fix"), ("GET", "/api/tts/try"), ("GET", "/api/tts/queue"), ("POST", "/api/tts/queue"),
+          ("GET", "/api/tts/pregen"), ("POST", "/api/tts/pregen"), ("POST", "/api/tts/list"), ("GET", "/api/tts/move"), ("GET", "/api/tts/listen"), ("GET", "/api/tts/listen/data"),
+          ("POST", "/api/tts/listen/q"), ("POST", "/api/tts/listen/vote"), ("POST", "/api/tts/listen/marks"), ("GET", "/api/tts/ver"),
+          ("GET", "/api/tts/verify"), ("GET", "/api/tts/nikud"), ("GET", "/api/tts/respell"),
+          ("GET", "/api/tts/candidate"), ("POST", "/api/tts/publish"), ("POST", "/api/tts/rollback"),
+          ("POST", "/api/tts/ver"), ("POST", "/api/tts/verify"), ("POST", "/api/tts/nikud"), ("POST", "/api/tts/respell"), ("GET", "/api/log/summary"), ("GET", "/api/diag"))
+
+def _closed(base):
+    for m, p in CLOSED:
+        s, _ = _req(m, base + p, "" if m == "POST" else None)
+        if s != 401: LAST[0] = f"{m} {p}: HTTP {s}, must be 401"; return False
+    return True
+
 def smoke(base, tries=SMOKE_TRIES, wait=SMOKE_WAIT, skip=(), why=None):
     """-> [(name, passed)]. Each check is retried for ~90 s: a brand-new deployment URL can take a while to answer. skip: check names left out.
     why: optional dict, filled with name -> the HTTP status or error type of the last try of a failed check (#2675)."""
     base = base.rstrip("/"); res = []
-    for name, f in (("page loads", _page), ("save round trip", _save), ("D1 bound", _d1), ("/api/tts/status", _tts)):
+    for name, f in (("page loads", _page), ("static files", _files), ("save round trip", _save), ("D1 bound", _d1), ("/api/tts/status", _tts), ("closed routes refuse", _closed)):
         if name in skip: continue
         ok = False
         for i in range(tries):
@@ -108,7 +136,7 @@ def smoke_recover(urls, check, redeploy=None):
         return True, "Smoke failed, one recovery redeploy ran and the smoke passes now: recovered; production answers now: yes" + note
     return False, "ALARM: smoke failed, the one recovery redeploy did not help; production answers now: NO. Check the site by hand" + note
 
-def plan(event, run_sha, main_sha, green_sha, attempted):
+def plan(event, run_sha, main_sha, green_sha, attempted, shipped_changed):
     """Pure: -> (sha to deploy or "", why). workflow_run: the commit whose tests just went green, only if it is still the newest main.
     schedule (every 15 min): the newest green main, so a skipped/cancelled run never leaves merged work off the site.
     Both skip a sha whose deploy was already tried (no double deploy, no failing again every 15 min). Manual run: always the newest main."""
@@ -117,6 +145,7 @@ def plan(event, run_sha, main_sha, green_sha, attempted):
     if not sha: return "", "no green commit on main yet"
     if event == "workflow_run" and sha != main_sha: return "", f"main moved on to {main_sha}; that commit deploys after its tests"
     if attempted(sha): return "", f"{sha} was already deployed (or tried)"
+    if not shipped_changed(sha): return "", "shipped files match the last successful production deploy"
     return sha, "newest green main" if event == "schedule" else "tests green on the newest main"
 
 def guard(event, sha, main_sha, green_sha):
@@ -132,28 +161,18 @@ def switch(enabled):
     return on, "deploy on in this repo" if on else "deploy off in this repo"
 
 def branch_guard(branch, enabled, preview=False):
-    """#1377: -> (allowed?, one line). A pr-<n> branch deploy (a Pages preview of the same project) never needs the switch, so INFRA keeps
-    testing its open game PRs with the production deploy off. The production branch (main or empty) deploys only with the switch on
-    (DEPLOY_ENABLED=1) or in the separate PREVIEW project (its own project, never production: dbguard/bind refuse that)."""
-    if (branch or "main") != "main": return True, "branch preview"
+    """#1377: -> (allowed?, one line). The production branch (main or empty) deploys only with the switch on (DEPLOY_ENABLED=1) or in the separate
+    PREVIEW project (its own project, never production: dbguard/bind refuse that). #6163: any other branch is refused: a PR is tested on
+    oren2/ci/local_preview.js with a temporary local database, so no PR writes to a Cloudflare database (the daily write limit is the account's)."""
+    if (branch or "main") != "main": return False, "no branch deploys: a PR preview runs locally (node oren2/ci/local_preview.js --pr <n>)"
     if preview: return True, "separate preview project"
     on = switch(enabled)[0]
     return on, "deploy on in this repo" if on else "deploy off in this repo: no production deploy"
 
-def branch_mode(env):
-    """#1682: a pr-<n> branch preview of the production Pages project (DEPLOY_BRANCH set and not main, not the separate PREVIEW project).
-    It runs on the project's `preview` config, which gets its own database + KV; the production config is never touched."""
-    return (env.get("DEPLOY_BRANCH") or "main") != "main" and env.get("PREVIEW") != "1"
-
-BRANCH_DB = "oren-game-pr-preview"      # the one database of all pr-<n> previews (never the production one)
-
-def db_decision(found, bound, prod_id="", preview=False, allow_create=False, branch=False):
+def db_decision(found, bound, prod_id="", preview=False, allow_create=False):
     """#815: the save database is never created or rebound by itself. found = id of the database found by name ('' = none), bound = id the Pages
     project has bound today. -> (action ok|create|rebind|stop, one line; never an id). Preview mode (own project + own database) refuses the
-    production id (prod_id). branch (#1682, a pr-<n> preview): the same refusal, but a missing database is created (a new empty one, nothing live)."""
-    if branch:
-        if found and found == prod_id: return "stop", "branch preview database is the production database: refused"
-        return ("ok", "branch preview database found") if found else ("create", "branch preview database not found: creating")
+    production id (prod_id)."""
     if preview:
         if found and found == prod_id: return "stop", "preview database is the production database: refused"
         if not found: return ("create", "preview database not found: creating (ALLOW_DB_CREATE=1)") if allow_create else ("stop", "preview database not found: stopping")
@@ -179,8 +198,7 @@ def _prod_config(env, tok):
 def dbguard(env):
     """Reads the Cloudflare API (env CLOUDFLARE_API_TOKEN, CF_API, PAGES_PROJECT, DB_NAME, PREVIEW=1, PROD_PROJECT, ALLOW_DB_CREATE) -> (action, id, line)."""
     tok, name, proj = env.get("CLOUDFLARE_API_TOKEN", ""), env.get("DB_NAME", "oren-game"), env.get("PAGES_PROJECT", "oren-game")
-    preview, branch = env.get("PREVIEW") == "1", branch_mode(env)
-    if branch: name = env.get("BRANCH_DB_NAME", BRANCH_DB)         # #1682: a pr-<n> preview looks for its OWN database by name
+    preview = env.get("PREVIEW") == "1"
     if preview and proj == env.get("PROD_PROJECT", "oren-game"): return "stop", "", "preview project is the production project: refused, no deploy"
     try:
         r = _cf("/d1/database?name=" + name, tok, env=env).get("result") or []
@@ -188,26 +206,26 @@ def dbguard(env):
         def bound_of(pr):
             c = (_cf("/pages/projects/" + pr, tok, env=env).get("result") or {}).get("deployment_configs", {}).get("production", {})
             return ((c.get("d1_databases") or {}).get("DB") or {}).get("id", "")
-        bound = "" if preview or branch else bound_of(proj)
-        prod_id = bound_of(env.get("PROD_PROJECT", "oren-game")) if preview or branch else ""
+        bound = "" if preview else bound_of(proj)
+        prod_id = bound_of(env.get("PROD_PROJECT", "oren-game")) if preview else ""
     except Exception as e:
         return "stop", "", "Cloudflare API unreadable (%s): stopping, no deploy" % type(e).__name__
-    a, line = db_decision(found, bound, prod_id, preview, env.get("ALLOW_DB_CREATE") == "1", branch)
+    a, line = db_decision(found, bound, prod_id, preview, env.get("ALLOW_DB_CREATE") == "1")
     return a, found, line
 
 def bind_body(db_id, kv_id="", only=""):
     """Pure: the Pages PATCH body. DB on production + preview (the separate PREVIEW project, where both are its own); kv_id (the preview
     project only) adds its own KV as SAVES (the worker's save DELETE and a GET of a missing key use env.SAVES). The production project's
-    SAVES binding is never touched (no kv_id there). #1682: the production project binds `production` ONLY (only="production"), and a pr-<n>
-    branch preview binds `preview` ONLY (only="preview"): a preview config is never the production database."""
+    SAVES binding is never touched (no kv_id there). #1682: the production project binds `production` ONLY (only="production"):
+    its preview config is never the production database."""
     b = {"d1_databases": {"DB": {"id": db_id}}}
     if kv_id: b["kv_namespaces"] = {"SAVES": {"namespace_id": kv_id}}
     return {"deployment_configs": {only: b}} if only else {"deployment_configs": {"production": b, "preview": b}}
 
-def preview_kv(env, tok, prod_kv, suffix="-saves"):
+def preview_kv(env, tok, prod_kv):
     """PREVIEW=1: -> the id of the preview project's own KV namespace '<PAGES_PROJECT>-saves' (exact title, else created) or '' when it
-    would be the production KV (prod_kv). #1682: a pr-<n> preview uses '<PAGES_PROJECT>-pr-saves'."""
-    title = env.get("PAGES_PROJECT", "") + suffix
+    would be the production KV (prod_kv)."""
+    title = env.get("PAGES_PROJECT", "") + "-saves"
     kv = ""
     for page in range(1, 21):
         r = _cf(f"/storage/kv/namespaces?per_page=100&page={page}", tok, env=env).get("result") or []
@@ -220,114 +238,126 @@ def bind(env, db_id):
     """#815: deploy.sh's binding PATCH (only on create/rebind, or every run of the separate PREVIEW project). -> (ok, one line; never an id).
     PREVIEW=1: DB + its own KV as SAVES, both refused when equal to production's ids; the production project itself is refused."""
     tok, proj, preview = env.get("CLOUDFLARE_API_TOKEN", ""), env.get("PAGES_PROJECT", "oren-game"), env.get("PREVIEW") == "1"
-    branch = branch_mode(env)
     if not db_id: return False, "no database id: binding refused, no deploy"
     try:
         kv = ""
-        if branch:                                          # #1682: only the project's `preview` config, its own DB + KV, never production's
-            prod = _prod_config(env, tok)
-            if db_id == ((prod.get("d1_databases") or {}).get("DB") or {}).get("id"): return False, "branch preview database is the production database: refused"
-            kv = preview_kv(env, tok, ((prod.get("kv_namespaces") or {}).get("SAVES") or {}).get("namespace_id", ""), "-pr-saves")
-            if not kv: return False, "branch preview KV (SAVES) not found, not created or the production one: refused, no deploy"
-        elif preview:
+        if preview:
             if proj == env.get("PROD_PROJECT", "oren-game"): return False, "preview project is the production project: refused, no deploy"
             prod = _prod_config(env, tok)
             if db_id == ((prod.get("d1_databases") or {}).get("DB") or {}).get("id"): return False, "preview database is the production database: refused"
             kv = preview_kv(env, tok, ((prod.get("kv_namespaces") or {}).get("SAVES") or {}).get("namespace_id", ""))
             if not kv: return False, "preview KV (SAVES) not found, not created or the production one: refused, no deploy"
-        d = _cf("/pages/projects/" + proj, tok, "PATCH", bind_body(db_id, kv, "preview" if branch else "" if preview else "production"), env)
+        d = _cf("/pages/projects/" + proj, tok, "PATCH", bind_body(db_id, kv, "" if preview else "production"), env)
     except Exception as e:
         return False, "Cloudflare API unreadable (%s): binding failed, no deploy" % type(e).__name__
     if not d.get("success"): return False, "binding PATCH refused by Cloudflare: no deploy"
-    return True, "bound: DB" + (" + its own KV as SAVES (" + ("pr preview config only" if branch else "preview") + ")" if kv else "")
+    return True, "bound: DB" + (" + its own KV as SAVES (preview)" if kv else "")
 
-def preview_bound(cfgs):
-    """#1682: pure -> (ok, one line; never an id). cfgs = the Pages project's deployment_configs. A pr-<n> preview runs on the `preview` config:
-    it must have its own DB and its own KV (SAVES), neither the production one. Missing or equal = refused (a failed PATCH never deploys on a guess)."""
-    def ids(c): return (((c.get("d1_databases") or {}).get("DB") or {}).get("id", ""), ((c.get("kv_namespaces") or {}).get("SAVES") or {}).get("namespace_id", ""))
-    pdb, pkv = ids((cfgs or {}).get("production") or {}); vdb, vkv = ids((cfgs or {}).get("preview") or {})
-    if not vdb: return False, "preview config has no database: refused, no deploy"
-    if not vkv: return False, "preview config has no KV (SAVES): refused, no deploy"
-    if vdb == pdb: return False, "preview config is bound to the production database: refused, no deploy"
-    if vkv == pkv: return False, "preview config is bound to the production KV: refused, no deploy"
-    return True, "preview config has its own database + KV"
+VOICE_BINDINGS = ("VOICE1", "VOICE2")   # #5789 the worker's voice clip databases, '<database name>-voice1' / '-voice2'
 
-def previewguard(env):
-    """#1682: deploy.sh's check right before a deployment (env CLOUDFLARE_API_TOKEN, CF_API, PAGES_PROJECT). -> (ok, line).
-    #2268: two PR previews that start together both PATCH the shared `preview` config, and a read right after can see it half-written
-    (no database). So it reads again every 3 s for up to PREVIEWGUARD_WAIT s (default 30); it still only passes on a config with its own DB + KV."""
-    def once():
-        try: cfgs = (_cf("/pages/projects/" + env.get("PAGES_PROJECT", "oren-game"), env.get("CLOUDFLARE_API_TOKEN", ""), env=env).get("result") or {}).get("deployment_configs")
-        except Exception as e: return False, "Cloudflare API unreadable (%s): no deploy" % type(e).__name__
-        return preview_bound(cfgs)
-    last = []
-    def attempt():
-        r = once(); last[:] = [r]; return r if r[0] else None
-    _retry(attempt, float(env.get("PREVIEWGUARD_WAIT", "30")), 3)
-    return last[0]
+def voice(env, db_id):
+    """#5789 deploy.sh, production only: both voice databases bound to the Pages project. A bound one is KEPT (the clips live there); else it is found
+    by exact name or created, then bound together with DB. Never the game database, never twice the same one. -> (ok, one line; never an id)."""
+    tok, proj, name = env.get("CLOUDFLARE_API_TOKEN", ""), env.get("PAGES_PROJECT", "oren-game"), env.get("DB_NAME", "oren-game")
+    if env.get("PREVIEW") == "1": return True, "a preview has no voice databases"
+    if not db_id: return False, "no database id: voice binding refused, no deploy"
+    try:
+        cfg = ((_cf("/pages/projects/" + proj, tok, env=env).get("result") or {}).get("deployment_configs") or {}).get("production") or {}
+        have = {b: (((cfg.get("d1_databases") or {}).get(b) or {}).get("id", "")) for b in VOICE_BINDINGS}
+        ids = {}
+        for i, b in enumerate(VOICE_BINDINGS, 1):
+            uid = have[b]
+            if not uid:
+                n = "%s-voice%d" % (name, i)
+                r = _cf("/d1/database?name=" + n, tok, env=env).get("result") or []
+                uid = next((x.get("uuid", "") for x in r if x.get("name") == n), "") or ((_cf("/d1/database", tok, "POST", {"name": n}, env).get("result") or {}).get("uuid") or "")
+            if not uid or uid == db_id or uid in ids.values(): return False, "voice database %d not found, not created or not a database of its own: refused, no deploy" % i
+            ids[b] = uid
+        if ids == have: return True, "voice databases: bound already"
+        d1 = dict({"DB": {"id": db_id}}, **{b: {"id": u} for b, u in ids.items()})
+        d = _cf("/pages/projects/" + proj, tok, "PATCH", {"deployment_configs": {"production": {"d1_databases": d1}}}, env)
+    except Exception as e:
+        return False, "Cloudflare API unreadable (%s): voice binding failed, no deploy" % type(e).__name__
+    if not d.get("success"): return False, "voice binding PATCH refused by Cloudflare: no deploy"
+    return True, "bound: VOICE1 + VOICE2"
 
-def _retry(fn, budget, step):
-    """#1682: fn() -> truthy result or None; tried again every `step` s until it gives one or `budget` s passed (a new deployment can answer 404 at first)."""
-    t0 = time.monotonic()
-    while True:
-        r = fn()
-        if r or time.monotonic() - t0 + step > budget: return r
-        time.sleep(step)
+MOVE_S = 38 * 60      # the move stops itself here: deploy.yml ends the voice-move job at 45 minutes, and a cancelled job prints no result
+WRANGLER = "4.177.0"   # Cloudflare's upload tool, pinned; npx fetches it
 
-def _d1_count(env, tok, db, sid):
-    """#1682: the number of play-log rows of this (random, test-only) session written in the last hour in database `db` (#3419: filtered by `at` too, so the evlog_at index is used and not a full scan) (the Cloudflare D1 API, the job's token)."""
-    r = _cf("/d1/database/%s/query" % db, tok, "POST", {"sql": "SELECT count(*) AS n FROM evlog WHERE sid=? AND at>=?", "params": [sid, int((time.time() - 3600) * 1000)]}, env)
-    return int(((r.get("result") or [{}])[0].get("results") or [{}])[0].get("n", 0))
+def upload(env, folder, run=subprocess.run):
+    """#6242: the upload folder (static files + _worker.js, _headers, _routes.json) to the Pages project, as its production deployment. -> (ok, last line for parse()).
+    --no-bundle: the worker goes up as built. The commit message is fixed (Cloudflare refuses some texts). Runs inside dist/, so wrangler sees no other project file."""
+    folder = os.path.abspath(folder)
+    e = {k: v for k, v in env.items() if not k.startswith("KID_NAME")}
+    e.update(CLOUDFLARE_ACCOUNT_ID=env.get("CLOUDFLARE_ACCOUNT_ID") or "4c3b50ff49c164a76d735099e5d0e932", WRANGLER_SEND_METRICS="false", CI="true",
+             CLOUDFLARE_API_TOKEN=env.get("CLOUDFLARE_API_TOKEN") or "none")   # wrangler does not start without one (a cloud session's proxy puts in the real one)
+    try:
+        p = run(["npx", "--yes", "wrangler@" + WRANGLER, "pages", "deploy", folder, "--project-name", env.get("PAGES_PROJECT") or "oren-game", "--branch", "main",
+                 "--no-bundle", "--commit-dirty", "--commit-message", "deploy"], cwd=os.path.dirname(folder), env=e, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600)
+    except (OSError, subprocess.TimeoutExpired) as x: return False, f"STOPPED: upload failed ({type(x).__name__})"
+    out = p.stdout + p.stderr
+    m = re.search(r"Deployment complete!.*?(https://[a-z0-9.-]+\.pages\.dev)", out, re.S)
+    if p.returncode == 0 and m: return True, "ok " + m.group(1)
+    why = " / ".join(l.strip() for l in re.sub(r"\x1b\[[0-9;]*m", "", out).splitlines() if "ERROR" in l or "[code:" in l)[:300]
+    return False, f"STOPPED: upload failed (exit {p.returncode}) {why}".rstrip()
 
-def _save_took(url, mark):
-    """The save written at `url` reads back with this run's mark (a named helper, like `_retry`) -> True or None."""
-    s, t = _req("GET", url)
-    return s == 200 and json.loads(t).get("smoke") == mark or None
+def voicemove(base, req=None, sleep=time.sleep, max_calls=3000, clock=time.monotonic):
+    """#5789 the voice-move job (after a deploy, and daily): POST /api/tts/move until nothing is left, the worker's daily limit or MOVE_S -> (ok, one line:
+    clip counts only). Prints "moved, left" after each batch.
+    A failed call is tried again with smaller batches (the free plan's CPU limit per call); 5 in a row = failed. #5772 the route needs VOICE_KEY
+    (cf/tools/voicekey.js); refused (401) = failed at once."""
+    key = os.environ.get("VOICE_KEY", "")
+    req = req or (lambda m, u: _req(m, u, headers={"x-voice-key": key} if key else None))
+    after, n, moved, bad, fails, why = "", 8, 0, 0, 0, "call limit"
+    left, start_left, had_failure = None, None, False
+    end = clock() + MOVE_S
+    no_databases = "the site has no voice databases"
+    refused = "the site refused the voice key (VOICE_KEY, made by cf/tools/voicekey.js)"
 
-def isolation(preview, live, env=None, budget=90, step=5):
-    """#1682: the check after a preview deploy -> (ok, lines). `preview` is the deployment's own URL (deploy.log's 'ok <url>', not the pr-<n> alias,
-    which can still point at the old deployment for a while). A save (random id, marked smoke) and a one-event log batch (a random session, an automated
-    session start k:'ss' auto:1, #1455) are written on the PREVIEW; the writes are retried for up to `budget` s. The save must not be readable on the
-    LIVE address (and is removed again). The log row is counted by session id in the production database and in the preview config's database through the
-    Cloudflare D1 API (env CLOUDFLARE_API_TOKEN, no new secret): live 0, preview 1+ (else the check proves nothing). Only ok/FAIL lines, never an id."""
-    env = os.environ if env is None else env
-    preview, live = preview.rstrip("/"), live.rstrip("/"); lines, ok = [], True
-    sid, fam, mark = "iso" + secrets.token_hex(6), secrets.token_hex(16), str(time.time())
-    u = "/api/save/" + secrets.token_hex(16)
-    def took_save():
+    def move_batch(size, ask):
         try:
-            if _req("PUT", preview + u, json.dumps({"v": 4, "smoke": mark}))[0] != 200: return None
-            return _save_took(preview + u, mark)
-        except Exception: return None
-    try:
-        if not _retry(took_save, budget, step): ok = False; lines.append("FAIL save: the preview did not take its own test save (tried %d s)" % budget)
-        else:
-            s = _req("GET", live + u)[0]
-            if s == 200: ok = False; lines.append("FAIL save: a save written on the preview is readable on the live site")
-            elif s != 404: ok = False; lines.append("FAIL save: the live site answered %s (expected 404)" % s)
-            else: lines.append("ok save: not on the live site")
-    except Exception as e: ok = False; lines.append("FAIL save: check could not run (%s)" % type(e).__name__)
-    finally:
-        try: _req("DELETE", preview + u)
-        except Exception: pass
-    batch = json.dumps({"fam": fam, "sid": sid, "tz": 0, "ev": [{"i": 1, "t": 0, "k": "ss", "auto": 1}]})
-    def took_log():
-        try: return _req("POST", preview + "/api/log", batch)[0] == 200 or None
-        except Exception: return None
-    tok = env.get("CLOUDFLARE_API_TOKEN", "")
-    try:
-        if not _retry(took_log, budget, step): ok = False; lines.append("FAIL log: the preview did not take its own test log batch (tried %d s)" % budget)
-        elif not tok: lines.append("skipped log: no Cloudflare token, the databases were not read")
-        else:
-            cfgs = (_cf("/pages/projects/" + env.get("PROD_PROJECT", "oren-game"), tok, env=env).get("result") or {}).get("deployment_configs") or {}
-            db = lambda c: (((cfgs.get(c) or {}).get("d1_databases") or {}).get("DB") or {}).get("id", "")
-            pdb, vdb = db("production"), db("preview")
-            if not pdb or not vdb: ok = False; lines.append("FAIL log: the production or preview database id could not be read")
-            elif _d1_count(env, tok, pdb, sid): ok = False; lines.append("FAIL log: a log batch written on the preview is in the live log")
-            elif not _d1_count(env, tok, vdb, sid): ok = False; lines.append("FAIL log: the preview's test log batch is not in the preview database either (the check proves nothing)")
-            else: lines.append("ok log: in the preview database, not in the live log")
-    except Exception as e: ok = False; lines.append("FAIL log: check could not run (%s)" % type(e).__name__)
-    return ok, lines
+            s, t = req("POST", "%s/api/tts/move?n=%d&after=%s%s" % (base.rstrip("/"), size, urllib.parse.quote(after), "&left=1" if ask else ""))
+            if s == 401: return {"refused": True}
+            return json.loads(t) if s == 200 else {}
+        except Exception:
+            return {}
+
+    # Each count reads every clip row. Ask on the first batch and once at
+    # the end if a call failed or we still have no number for clips left.
+    for i in range(max_calls):
+        if clock() >= end: why = "time limit, the rest on the next run"; break
+        j = move_batch(n, ask=i == 0)
+        if j.get("refused"): why = refused; break
+        if j.get("why") == "no voice databases": why = no_databases; break
+        if not j.get("ok"):
+            fails += 1; n = 2; left = None; had_failure = True
+            if fails >= 5: why = "the move call failed 5 times"; break
+            sleep(5); continue
+        batch_moved = j.get("moved", 0)
+        fails = 0; moved += batch_moved; bad += j.get("bad", 0); after = j.get("last") or after
+        if i == 0:
+            left = j.get("left")
+            # The worker counts after moving the first batch.
+            if left is not None: start_left = left + batch_moved
+        elif left is not None:
+            left -= batch_moved
+        print("voice move: %d moved, %s left" % (moved, "?" if left is None else left), flush=True)
+        if not j.get("more"): why = "daily limit, the rest on the next run" if j.get("why") == "daily" else "done"; break
+
+    if why not in (no_databases, refused) and (had_failure or left is None):
+        j = move_batch(1, ask=True)
+        if j.get("refused"): why = refused
+        if j.get("why") == "no voice databases": why = no_databases
+        if j.get("ok"):
+            moved += j.get("moved", 0)
+            bad += j.get("bad", 0)
+            left = j.get("left")
+
+    exact = start_left is not None and left is not None
+    if exact and had_failure:
+        moved = start_left - left
+    ok = not bad and why in ("done", "daily limit, the rest on the next run", "time limit, the rest on the next run", "call limit")
+    return ok, "voice move: %s%d moved, %s left, %d not verified (kept in the game database): %s" % ("" if exact else "at least ", moved, "?" if left is None else left, bad, why)
 
 def attempted_cache(sha):
     """A deploy of `sha` was tried: the deploy job saves the Actions cache key deploy-attempt-<sha> before deploy.sh (needs actions: read)."""
@@ -336,6 +366,73 @@ def attempted_cache(sha):
                        capture_output=True, text=True)
     if p.returncode: raise SystemExit("could not read the Actions caches: " + p.stderr[:300])
     return key in json.loads(p.stdout or "[]")
+
+def shipped_file(path):
+    """Source inputs to the production workers and their database migrations."""
+    directory, _, name = path.rpartition("/")
+    if directory == "oren2":
+        return name.endswith((".js", ".css")) or name in {
+            "core.html", "build_talents.py", "kidname.py", "kidname.json",
+            "pa_catalog.py", "parent_actions.json", "trials.json", "voice-words.json",
+        }
+    if directory == "oren2/cf/tools":
+        return name in {"make_worker.py", "deploy.sh", "fam_part.js", "mcp_part.js", "parentpush_part.js"}
+    if directory == "oren2/cf/public":
+        return name in {"sw.js", "icon-192.png", "icon-512.png"}
+    if directory == "oren2/cf/public/sfx":
+        return name.endswith(".mp3")
+    if directory in {"oren2/cf/migrations", "tools/console/migrations"}:
+        return name.endswith(".sql")
+    if directory == "tools/console":
+        return name in {"console_page.html", "console_part.js", "console_sw.js", "deploy.py",
+                        "ghhook_part.js", "make_console_worker.py", "worker_part.js"}
+    return path == "oren2/cf/manifest.webmanifest"
+
+def shipped_changed_since_deploy(sha):
+    """Compare only when the latest production attempt is confirmed successful."""
+    from datetime import datetime
+    import re
+
+    repo = os.environ.get("GITHUB_REPOSITORY", "")
+    prefix = "deploy-attempt-"
+
+    def api(route):
+        response = subprocess.run(["gh", "api", f"repos/{repo}/{route}"],
+                                  capture_output=True, text=True, check=True, timeout=30)
+        return json.loads(response.stdout)
+
+    try:
+        def latest_cache(key):
+            rows = api(f"actions/caches?key={key}&ref=refs%2Fheads%2Fmain&sort=created_at&direction=desc&per_page=1")
+            return next(iter(rows["actions_caches"]), {})
+
+        attempt = latest_cache(prefix)
+        key = attempt.get("key", "")
+        if not re.fullmatch(prefix + r"[0-9a-f]{40}", key):
+            return True
+
+        # The existing workflow saves this cache after smoke and tour. Confirm that
+        # its production job succeeded and that it owns the latest attempt marker.
+        tour = re.fullmatch(r"tour-last-(\d+)-(\d+)", latest_cache("tour-last-").get("key", ""))
+        if not tour:
+            return True
+        run_id, run_attempt = tour.groups()
+        jobs = api(f"actions/runs/{run_id}/attempts/{run_attempt}/jobs")["jobs"]
+        created = datetime.fromisoformat(attempt["created_at"])
+        if not any(job["name"] == "deploy" and job["conclusion"] == "success"
+                   and datetime.fromisoformat(job["started_at"]) <= created < datetime.fromisoformat(job["completed_at"])
+                   for job in jobs):
+            return True
+        previous = key[len(prefix):]
+        comparison = api(f"compare/{previous}...{sha}")
+        files = comparison.get("files")
+        # GitHub caps this list at 300 files. A non-ancestor base or incomplete diff cannot prove a no-op.
+        if comparison.get("status") != "ahead" or files is None or len(files) >= 300:
+            return True
+        return any(shipped_file(file["filename"]) or shipped_file(file.get("previous_filename", "")) for file in files)
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError) as error:
+        print(f"Could not compare shipped files ({type(error).__name__}); keeping the deploy.")
+        return True
 
 def tour_result(log):
     """oren2/ci/tour.js prints `TOUR: PASS` or `TOUR: FAIL <id>: <repro>; ...` last -> (pass|fail, repro). No line = fail."""
@@ -506,23 +603,22 @@ def main(argv, attempted=attempted_cache):
     if argv == ["branchguard"]:
         ok, line = branch_guard(os.environ.get("DEPLOY_BRANCH", ""), os.environ.get("DEPLOY_ENABLED", ""), os.environ.get("PREVIEW") == "1"); print(line, file=sys.stderr if ok else sys.stdout)
         return 0 if ok else 1
-    if argv == ["previewguard"]:
-        ok, line = previewguard(os.environ); print(line, file=sys.stderr if ok else sys.stdout); return 0 if ok else 1
-    if len(argv) == 3 and argv[0] == "isolation":
-        pv = argv[1]
-        if os.path.isfile(pv): r = parse(open(pv, encoding="utf-8", errors="replace").read()); pv = r["url"] if r["ok"] else ""   # deploy.log -> the deployment's own URL
-        if pv: ok, lines = isolation(pv, argv[2], budget=int(os.environ.get("ISOLATION_BUDGET", "90")), step=int(os.environ.get("ISOLATION_STEP", "5")))
-        else: ok, lines = False, ["FAIL: no deployment URL in the deploy log (the deploy did not end with 'ok <url>')"]
-        text = "\n## Preview isolation (#1682)\n\n" + "".join("- %s\n" % l for l in lines); _append("GITHUB_STEP_SUMMARY", text); print(text); return 0 if ok else 1
     if argv == ["dbguard"]:
         a, i, line = dbguard(os.environ); print(line, file=sys.stderr)
         if a == "stop": return 1
         print(a, i); return 0
     if len(argv) == 2 and argv[0] == "bind":
         ok, line = bind(os.environ, argv[1]); print(line, file=sys.stderr); return 0 if ok else 1
+    if len(argv) == 2 and argv[0] == "voice":
+        ok, line = voice(os.environ, argv[1]); print(line, file=sys.stderr if ok else sys.stdout); return 0 if ok else 1
+    if len(argv) == 2 and argv[0] == "upload":
+        ok, line = upload(os.environ, argv[1]); print(line); return 0 if ok else 1
+    if len(argv) == 2 and argv[0] == "voicemove":
+        ok, line = voicemove(argv[1]); _append("GITHUB_STEP_SUMMARY", line + "\n"); print(line); return 0 if ok else 1
     if argv == ["plan"]:
         e = os.environ.get
-        sha, why = plan(e("EVENT", ""), e("RUN_SHA", ""), e("MAIN_SHA", ""), e("GREEN_SHA", ""), attempted)
+        sha, why = plan(e("EVENT", ""), e("RUN_SHA", ""), e("MAIN_SHA", ""), e("GREEN_SHA", ""),
+                        attempted, shipped_changed_since_deploy)
         _append("GITHUB_OUTPUT", f"sha={sha}\n")
         text = (f"Deploy {sha}: {why}\n" if sha else f"Skipped: {why}\n"); _append("GITHUB_STEP_SUMMARY", text); print(text)
         return 0

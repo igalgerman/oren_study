@@ -88,3 +88,59 @@ _a = A.apply(core(0.5), 3, _h, WS + 4 * H, _ap, prev=None)
 _b = A.apply(core(0.5), 3, _h, WS + 4 * H, _ap, prev=12)
 assert _a["lanes"] <= _b["lanes"] and _b["lanes"] >= 10, (_a["lanes"], _b["lanes"])               # the old stepping kept 10+ lanes; with no prev the plan decides
 print("ok #3740 weekly reset: the lane count falls to the even pace at once")
+
+# 6) #5529: a usage reset INSIDE the week (same week_reset, 67 -> 0): the daily band is lifted, the rest is spread evenly to the window end
+import usage_alarms as U, gov_agent as GA, gov_route
+RESET5 = NEW_RESET
+T = RESET5 - int(2.8 * D)                                           # the reset happens 2.8 days before the window end
+_pre = [S(T - 3 * H, 66.0), S(T - 2 * H, 66.5), S(T - H, 67.0)]
+_cfg = {"step": 2, "ceiling": 18, "target": 99, "reserve": 0, "day_max": 18.0, "rates": {"base_h": 0.2, "cost": 0.1, "source": "measured"}}
+_core = lambda week: {"lanes": 3, "stop": False, "n_lo": 1, "n_hi": 18, "week_pct": week, "week_reset": RESET5, "why": "w"}
+def _passes(week, hist, now, prev, n=12):
+    g = None
+    for i in range(n):
+        g = A.apply(_core(week), 3, hist, now + i * 60, _cfg, prev=prev); prev = g["lanes"]
+    return g
+assert A.reset_since(_pre, RESET5 - 7 * D, T, 67.0) is None and A.reset_since(_pre, RESET5 - 7 * D, T, 58.0) is None     # no drop / 9 points: no reset
+assert A.reset_since(_pre, RESET5 - 7 * D, T, 57.0) == T                                                                 # 10 points
+_g = _passes(0.0, _pre + [S(T, 0.0)], T, prev=3)
+assert _g["lanes"] > 6, _g
+assert _g["auto"]["limit"] > 18.0 or _g["auto"]["room"] / _g["auto"]["hours_left"] >= 1.4, _g          # not the 18 %/day band: 99 % over 67 h is 1.47 %/h
+assert _g["lanes"] == 13 and _g["auto"]["need_lanes"] == 13 and "reset" in _g["why"], _g                # (99/67.2 - 0.2) / 0.1
+# the same place in the week without a drop keeps the band
+_n = _passes(0.0, [S(T - H, 0.0), S(T, 0.0)], T, prev=3)
+assert _n["auto"]["limit"] <= 18.0 and "reset" not in _n["why"], _n
+# lanes fall as usage rises, to the floor at the target
+_hist = _pre + [S(T, 0.0)]; _seen = []
+for week, at in ((0.0, T), (50.0, T + D), (80.0, T + D + 12 * H), (99.0, T + 2 * D)):
+    _hist = _hist + [S(at, week)]; _seen.append(_passes(week, _hist, at, prev=_seen[-1] if _seen else 3)["lanes"])
+assert _seen[0] > 6 and _seen == sorted(_seen, reverse=True) and _seen[-1] == 1, _seen
+assert A.reset_since(_hist, RESET5 - 7 * D, T + 2 * D, 99.0) == T                                       # the reset is still known after usage passed the old value
+# one bad reading (67 -> 0 -> 67) is no reset; the normal weekly reset (old reading just after it) is none either
+assert A.reset_since(_pre + [S(T, 0.0), S(T + 600, 67.0)], RESET5 - 7 * D, T + 700, 67.0) is None
+assert A.reset_since([S(WS + 5 * 60, 96.0)], WS, WS + 2 * H, 2.0) is None
+
+# the alarm: lanes needed above lanes allowed for 30 min with ready work (also at 0 lanes)
+def _ev(allowed, st, now, ready=5, **kw):
+    gv = {**_g, "lanes": allowed, **kw}
+    return U.evaluate(gv, allowed, [], now, st, live=(ready, allowed, allowed))
+for allowed in (0, 3):
+    f, st = _ev(allowed, {}, T); assert "LANES-SHORT" not in [x[0] for x in f]
+    f, st = _ev(allowed, st, T + 29 * 60); assert "LANES-SHORT" not in [x[0] for x in f]
+    f, st = _ev(allowed, st, T + 31 * 60); t = dict((r, x) for r, x, _ in f)["LANES-SHORT"]; assert "13" in t and f"{allowed} " in t, t
+    f, st = _ev(13, st, T + 32 * 60); assert "LANES-SHORT" not in [x[0] for x in f] and "short_since" not in st      # enough lanes: the clock resets
+assert "short_since" not in _ev(3, {}, T, ready=0)[1]                                                  # nothing ready: no alarm
+assert "short_since" not in _ev(3, {}, T, stop=True)[1]                                                # a stop holds them on purpose
+assert "short_since" not in _ev(0, {}, T, budget_zero={"until": T + H})[1]
+assert gov_route.is_governor_kind("LANES-SHORT")                                                       # the governor handles it; never the owner
+
+# GOV-WORKERS-OFF fires well before 24 h in the last 3 days of a window
+c = GA.settings({})
+assert GA.off_alarm({"off_since": T - 4 * H}, T, c, T + 2 * D), "4 h off in the last 3 days"
+assert GA.off_alarm({"off_since": T - 2 * H}, T, c, T + 2 * D) == ""
+assert GA.off_alarm({"off_since": T - 4 * H}, T, c, T + 4 * D) == ""                                    # earlier in the week: a day, as before
+assert GA.off_alarm({"off_since": T - 9 * H, "off_alarmed": T - 5 * H}, T, c, T + 2 * D) == ""          # not repeated within a day
+
+# the owner reserve is not changed
+assert r.GOV["reserve"] == float(r.CFG.get("governor_reserve", 5)) and r.GOV["release_h"] == float(r.CFG.get("governor_reserve_release_h", 12))
+print("ok #5529 usage reset inside the week: spread to the deadline, alarms")

@@ -4,6 +4,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(); os.environ["OREN_TEST"] = "1"
 os.environ["HYGIENE_MEASURED"] = "off"   # #4916 has its own test (test_task_hygiene.py); this one is about UTF-8
+os.environ["HYGIENE_VALUE_GATE"] = "off"   # #5716 has its own test (test_value_gate.py)
 import file as F
 sys.path.insert(0, str(Path(__file__).resolve().parent / 'runner'))
 
@@ -221,3 +222,159 @@ for ex in ("needs-triage", "manual", "hand", "later", "P0"):
     rc, msg = _run("--body", "no list", "--label", ex); assert rc != 2 or "Acceptance" not in msg, (ex, rc, msg)
 rc, msg = _run("--body", "x\n\n## Acceptance\n- a thing"); assert not (rc == 2 and "Acceptance" in msg), (rc, msg)
 print("ok: #3845 filer defaults")
+
+# 11 (#5711): a new issue with no P label gets exactly one, also while `intake-rules` is log or off; a P given by the caller or the intake cap stays the only one
+import intake_cap
+def ps(labels): return [l for l in labels if l in ("P0", "P1", "P2", "P3")]
+def filed(title, *extra):
+    sent = []
+    F.gh = lambda args, **kw: (sent.append(list(args)), subprocess.CompletedProcess(args, 0, json.dumps({"number": 56}) if "-X" in args else "[]", ""))[1]
+    with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+        rc = F.main(["issue", "--wait", "--title", title, "--body", ACC, *extra])
+    assert rc == 0, (title, extra, rc)
+    post = [c for c in sent if c[:3] == ["api", "-X", "POST"] and c[3].endswith("/issues")]
+    assert len(post) == 1, sent
+    return ps(a.split("=", 1)[1] for a in post[0] if a.startswith("labels[]="))
+real_cap = intake_cap.for_filing
+intake_cap.for_filing = lambda *a, **k: None
+for mode in ("log", "off"):
+    os.environ["HYGIENE_INTAKE_RULES"] = mode
+    assert filed("Add a thing 5711") == ["P2"], mode
+    assert filed("Broken thing 5711") == ["P1"], mode
+    assert filed("Thing 5711", "--label", "bug") == ["P1"], mode
+    assert filed("Thing 5711", "--label", "main-red") == ["P1"], mode
+    assert filed("Thing 5711", "--creator", "main-red") == ["P1"], mode      # only the creator: tag says so
+    assert filed("Thing 5711", "--label", "polish") == ["P3"], mode
+    assert filed("Thing 5711", "--label", "P0") == ["P0"], mode
+    assert filed("Broken thing 5711", "--label", "P3") == ["P3"], mode
+    intake_cap.for_filing = lambda *a, **k: {"action": "low", "labels": ["P3"], "reason": "over the cap"}
+    assert filed("Broken thing 5711") == ["P3"], mode                          # the cap replaces the default
+    assert filed("Thing 5711", "--label", "P1") == ["P3"], mode
+    intake_cap.for_filing = lambda *a, **k: None
+os.environ.pop("HYGIENE_INTAKE_RULES")
+intake_cap.for_filing = real_cap
+assert ps(F.plan("pr", "infra", "Broken x", "b", head="h")["labels"]) == []
+print("ok: #5711 priority at filing")
+
+# #5704: one warning line names the near-same tasks, open and closed, also a closed one older than the 300 the cache keeps; a match only in that index never refuses
+GC.RUNS = Path(tempfile.mkdtemp()); GC.CACHE = GC.RUNS / "gh_cache.json"
+_old = "Daily upkeep closes protected tasks with no undo"
+GC.CACHE.write_text(json.dumps({"ts": _t.time(), "open_complete": True, "closed_total": 900, "open": [{"number": 2000, "title": "Daily upkeep closes protected tasks without undo", "labels": []}],
+    "closed": [{"number": 1000 + k, "title": f"thing {k} of another kind", "state": "CLOSED"} for k in range(GC.CLOSED_KEEP)]}), encoding="utf-8")
+GC.closed_index_path().write_text(json.dumps({"items": {"12": _old, "13": "Nothing alike here"}}), encoding="utf-8")
+_body = "One sentence that says what is wrong and why it matters to the whole factory, in more than a few plain words so the text is not tiny.\n\nIf never done: finished work is built again.\nFiles: tools/file.py\n" + ACC + "\n- y"
+def _file(title, mode, *extra):
+    os.environ["HYGIENE_INTAKE_RULES"] = mode; calls = []
+    import jobq; (jobq._dir(None) / "filed.json").unlink(missing_ok=True)          # each case is the first filing of its title
+    F.gh = lambda args, **kw: (calls.append(list(args)), subprocess.CompletedProcess(args, 0, json.dumps({"number": 3000, "html_url": "https://x/issues/3000"}), ""))[1]
+    err, out = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out): rc = F.main(["issue", "--title", title, "--body", _body, "--path", "tools/file.py", *extra])
+    return rc, [l for l in err.getvalue().splitlines() if l.startswith("warning: similar")], [c for c in calls if c[:3] == ["api", "-X", "POST"] and c[3].endswith("/issues")]
+for _mode in ("off", "log", "on"):
+    rc, warn, posts = _file(_old, _mode, "--wait")                           # the SAME title as the old closed one
+    assert rc == 0 and len(posts) == 1, (_mode, rc, posts)
+    assert len(warn) == 1 and "#12 (closed)" in warn[0] and "#2000 (open)" in warn[0] and "#13" not in warn[0], (_mode, warn)
+    rc, warn, posts = _file("Paint the garden fence in blue", _mode, "--wait"); assert rc == 0 and not warn and posts, (_mode, warn)
+rc, warn, posts = _file(_old, "log", "--dry-run"); assert rc == 0 and len(warn) == 1 and not posts, (rc, warn)
+rc, warn, posts = _file("Daily upkeep closes protected tasks without undo", "log", "--wait"); assert rc == 2 and not posts, "the same title in the cache list is refused as before"
+os.environ.pop("HYGIENE_INTAKE_RULES")
+print("ok: #5704 similar tasks warning")
+
+# #6348: the CLI writes one text-free timing record even for a refusal.
+timings = Path(os.environ["RUNNER_RUNS"]) / "file-timing.jsonl"
+before = timings.read_text().splitlines() if timings.exists() else []
+assert _run("--body", "private filing text")[0] == 2
+after = timings.read_text().splitlines()
+assert after[:-1] == before
+row = json.loads(after[-1])
+assert row["outcome"] == "refused" and row["kind"] == "issue"
+assert row["total_s"] >= row["steps_s"]["imports"] >= 0
+assert "private filing text" not in after[-1]
+
+# A fresh cache allows no GitHub calls. A stale cache allows only the list read.
+# Record unexpected calls too, since the production gates catch network failures.
+import jobq
+from unittest.mock import patch
+import task_hygiene as TH
+
+jobq.beat()
+park_body = "Problem: the watchdog restarts lanes\nGain: speed, fewer lost runs\nMeasured: 4 failed runs in the log\n" + ACC
+recent = _t.strftime("%Y-%m-%dT%H:%M:%SZ", _t.gmtime())
+pool = [
+    {"number": n, "title": f"An existing retro task {n}", "created_at": recent,
+     "createdAt": recent, "labels": ["creator:retro"], "state": "OPEN"}
+    for n in range(1, intake_cap.PER_CREATOR + 1)
+]
+pool.append({"number": 99, "title": "Already filed before", "labels": [], "state": "OPEN"})
+for fresh_cache in (True, False):
+    GC.CACHE.write_text(json.dumps({"ts": _t.time() - (0 if fresh_cache else 86400),
+                                   "open_complete": True, "open": pool, "closed": []}))
+    calls = []
+
+    def only_issue_list(args, **kw):
+        calls.append(args)
+        expected = ["api", f"repos/{GC.REPO}/issues?state=all&per_page=100&page=1"]
+        assert not fresh_cache and args == expected, args
+        return subprocess.CompletedProcess(args, 0, json.dumps(pool), "")
+
+    F.gh = only_issue_list
+    os.environ["HYGIENE_INTAKE_CAP"] = "on"
+    os.environ["HYGIENE_INTAKE_RULES"] = "log"
+    for case, title, body, extra, expected in (
+        ("queued", "Paint the barn door", _body, [], 0),
+        ("parked", "Stop the lanes restarting", park_body, ["--area", "factory", "--label", "P2"], 0),
+        ("listed", "Weekly indexing concern", _body, ["--creator", "retro"], 0),
+        ("refused", "Already filed before", _body, [], 2),
+    ):
+        os.environ["HYGIENE_VALUE_GATE"] = "on" if case == "parked" else "off"
+        calls.clear()
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
+            with patch.object(TH, "similar", wraps=TH.similar) as similar:
+                rc = F.main(["issue", "--title", f"{title}{' live' if not fresh_cache and expected == 0 else ''}",
+                             "--body", body, *extra])
+        assert rc == expected, (case, rc, out.getvalue())
+        assert len(calls) == (0 if fresh_cache else 1), (case, calls)
+        row = json.loads(timings.read_text().splitlines()[-1])
+        assert row["outcome"] == case and row["steps_s"]["list_cache"] > 0, row
+        assert (row["steps_s"]["list_live"] > 0) == (not fresh_cache), row
+        if case in ("parked", "listed"):
+            assert out.getvalue().startswith("parked: queued j"), out.getvalue()
+        if case == "queued":
+            assert similar.call_count == 1, similar.call_args_list
+
+# A broken log destination cannot change a successful result.
+def blocked_log(path, *args, **kwargs):
+    if path == timings:
+        raise PermissionError("timing log unavailable")
+    return real_open(path, *args, **kwargs)
+
+
+real_open = Path.open
+with patch.object(Path, "open", blocked_log):
+    with contextlib.redirect_stdout(io.StringIO()):
+        assert F.main(["comment", "--issue", "1", "--body", "test", "--dry-run"]) == 0
+print("ok: #6348 timing, one comparison and cache/live network limits")
+
+# A fuzzy match from the current list still reaches both the warning and intake.
+GC.CACHE.write_text(json.dumps({"ts": _t.time(), "open_complete": True, "open": [],
+                               "closed": [{"number": 98, "title": "Cloud backups skip the final checkpoint"}]}))
+os.environ["HYGIENE_INTAKE_RULES"] = "on"
+calls.clear()
+with patch.object(TH, "similar", wraps=TH.similar) as similar:
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+        rc = F.main(["issue", "--title", "Cloud backups skip the final checkpoints. ", "--body", _body])
+assert rc == 2 and not calls and similar.call_count == 1
+assert "#98 (closed)" in err.getvalue() and "near-same as closed #98" in err.getvalue(), err.getvalue()
+
+# Failed GitHub writes and help have their own outcomes.
+with patch.object(F, "gh", return_value=subprocess.CompletedProcess([], 2, "", "")):
+    assert F.main(["comment", "--issue", "1", "--body", "fixture", "--wait"]) == 2
+assert json.loads(timings.read_text().splitlines()[-1])["outcome"] == "failed"
+with contextlib.redirect_stdout(io.StringIO()):
+    try:
+        F.main(["--help"])
+    except SystemExit as exc:
+        assert exc.code == 0
+assert json.loads(timings.read_text().splitlines()[-1])["outcome"] == "help"

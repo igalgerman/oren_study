@@ -11,7 +11,7 @@ const path = require('path');
   // #885 owner console in the Claude chat: /mcp + OAuth (email code), one-time card code, sort/collapse (fake D1 + fake mail API)
   { const { DatabaseSync } = require('node:sqlite'); const sq = new DatabaseSync(':memory:');
     const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = sq.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: sq.prepare(sql).all(...a) }; }, async first() { return sq.prepare(sql).get(...a) || null; } }; };
-    const cenv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_SIGN_KEY: 'sign-1', CONSOLE_OWNER_EMAIL: 'owner@secret.example', CONSOLE_MAIL_KEY: 'mailkey-secret' };
+    const cenv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_SIGN_KEY: 'sign-1', CONSOLE_OWNER_EMAIL: 'owner@secret.example', CONSOLE_MAIL_KEY: 'mailkey-secret', QUESTIONS_CACHE_S: '0' };   // #6393 the card read's cache is off here (these checks change rows behind the worker's back); it has its own checks below
     const mails = []; let mailOk = true; const keepFetch = globalThis.fetch;
     globalThis.fetch = async (u, o) => { mails.push({ u: String(u), o }); return new Response('{}', { status: mailOk ? 200 : 500 }); };
     const w = (u, o, e) => m.default.fetch(new Request('https://oren.test' + u, o), e || cenv);
@@ -122,7 +122,7 @@ const path = require('path');
     const sh = await call('show_questions', {});
     const order = sh.structuredContent.questions.map(q => q.key);
     ok('console card: count in the title and text fallback "מחכה לך (5)"', sh.content[0].text === 'מחכה לך (5)' && sh.structuredContent.count === 5);
-    // #977: the 30 s auto-refresh redraws the list; a half-typed free answer survives it (and keeps the cursor), a drawn-away question drops its draft
+    // #977: the auto-refresh redraws the list; a half-typed free answer survives it (and keeps the cursor), a drawn-away question drops its draft
     {
       const src = require('fs').readFileSync(path.join(L.CON, 'console_part.js'), 'utf8');
       const fn = /function saveDrafts[\s\S]*?\nfunction restoreDrafts[^\n]*/.exec(src)[0];
@@ -143,11 +143,103 @@ const path = require('path');
     ok('console sort: answered collapses to one line and leaves the count', (() => { const a = sh.structuredContent.questions.map(q => q.key === 'old' ? { ...q, answer: 'כן', answered_at: now, via: 'x' } : q); const x = srt(a, now); return x.count === 4 && x.answered[0].line === '✓ נענה: כן' && !x.open.some(q => q.key === 'old'); })());
     ok('console card: a question closed locally (#1619) is neither open nor in the answered list', (v => v.count === 0 && v.answered.length === 0)(srt([{ repo: 'r', key: 'k', answered_at: now - 1000, via: 'closed-local', answer: '', gates: [] }], now)));
     ok('console card: a long-answered question drops off the card', srt([{ repo: 'r', key: 'k', answered_at: now - 3 * 864e5, answer: 'a', gates: [] }], now).answered.length === 0);
+    // #6393 the card read is cached in the worker (300 s); a write through the worker clears it, so a new, answered or replaced question shows at once
+    { const qenv = { ...cenv, QUESTIONS_CACHE_S: undefined, CONSOLE_PUSH_KEY: 'qpk', CONSOLE_ANSWER_KEY: 'qak' }, R = 'igalgerman/a';
+      const post = (u, o, k) => w('/api/console/' + u, { method: 'POST', headers: { 'x-console-key': k || 'qpk' }, body: JSON.stringify(o) }, qenv);
+      const tool = async (name, args) => (await (await mcp(T, 'tools/call', { name, arguments: args || {} }, qenv)).json()).result;
+      const reads = [], prep = sq.prepare.bind(sq); sq.prepare = q => { if (/^SELECT\b[\s\S]*\bFROM (\(SELECT[\s\S]*FROM )?(questions|todos|merge_cards|question_why|question_card|con_later|con_waits|pending_answers)\b/.test(q)) reads.push(q); return prep(q); };
+      const card = async (name) => (await tool(name || 'show_questions')).structuredContent;
+      const has = async k => (await card()).questions.find(q => q.key === k);
+      await post('question', { repo: R, key: 'qc1', text_he: 'שאלה', options: ['כן', 'לא'], why: { why: 'כי' }, merge: { pr: 5, head: 'a'.repeat(40) } });
+      reads.length = 0; const a = await card(), n1 = reads.length, b = await card('refresh_questions');
+      ok('#6393 cache: two card calls inside the cache time read the database once (questions, merge card, why)', n1 >= 6 && reads.some(q => /merge_cards/.test(q)) && reads.some(q => /question_why/.test(q)) && reads.length === n1 && JSON.stringify(a) === JSON.stringify(b), n1 + ' ' + reads.length);
+      const realNow = Date.now, t0 = realNow();
+      Date.now = () => t0 + 290e3; await card(); const at290 = reads.length; Date.now = () => t0 + 301e3; await card(); const at301 = reads.length; Date.now = realNow;
+      ok('#6393 cache: it lives 300 s, then the database is read again', at290 === n1 && at301 === 2 * n1, at290 + ' ' + at301);
+      await post('question', { repo: R, key: 'qc2', text_he: 'חדשה' });
+      ok('#6393 cache: a new question shows at once', !!(await has('qc2')));
+      await post('question', { repo: R, key: 'qc2', text_he: 'נוסח אחר' });
+      ok('#6393 cache: a replaced text shows at once', (await has('qc2')).text_he === 'נוסח אחר');
+      await post('answer', { repo: R, key: 'qc2', answer: 'כן', via: 'console' }, 'qak');
+      ok('#6393 cache: an answer from the console page shows at once', (await has('qc2')).answer === 'כן');
+      await post('question-reopen', { repo: R, key: 'qc2', answered_at: (await has('qc2')).answered_at });
+      ok('#6393 cache: a reopened question shows at once', (await has('qc2')).answered_at == null);
+      await post('question-close', { repo: R, key: 'qc2' });
+      ok('#6393 cache: a closed (replaced) question leaves at once', !(await has('qc2')) || (await has('qc2')).via === 'closed-local');
+      await post('merge-receipt', { repo: R, key: 'qc1', state: 'merged' });
+      ok('#6393 cache: a merge receipt shows at once', (await has('qc1')).merge.state === 'merged');
+      const code = async () => /__CODE__="(\w+)"/.exec((await (await mcp(T, 'resources/read', { uri: 'ui://console/questions.html' }, qenv)).json()).result.contents[0].text)[1];
+      await tool('answer_question', { repo: R, key: 'qc1', answer: 'כן', code: await code() });
+      ok('#6393 cache: an answer on the chat card shows at once', (await has('qc1')).answer === 'כן');
+      await post('todo', { key: 'qct', project: 'infra', repo: R, kind: 'step', title_he: 'צעד' });
+      ok('#6393 cache: a new to-do shows at once', !!(await has('qct')));
+      await post('later', { repo: R, key: 'qct' }, 'qak');
+      ok('#6393 cache: "later" shows at once', !!(await has('qct')).later);
+      await post('waits', { waits: [{ repo: R, key: 'qct', on: '#1' }] });
+      ok('#6393 cache: a step that now waits leaves at once', !(await has('qct')));
+      await post('waits', { waits: [] });
+      ok('#6393 cache: ...and comes back at once', !!(await has('qct')));
+      await tool('tap_todo', { repo: R, key: 'qct', code: await code() });
+      ok('#6393 cache: a tapped to-do shows at once', (await has('qct')).answered_at != null);
+      await post('pending', { repo: R, key: 'qcp', state: 'pending', answer: 'כן', quote: 'כן', at: Date.now(), until: Date.now() + 6e5 });
+      ok('#6393 cache: a pending answer shows at once', (await card()).pending.some(x => x.key === 'qcp'));
+      await tool('decide_answer', { repo: R, key: 'qcp', decision: 'undo', code: await code() });
+      ok('#6393 cache: the decision on it shows at once', (await card()).pending.find(x => x.key === 'qcp').decision === 'undo');
+      reads.length = 0; await post('waits', { waits: [] }); await post('answer', { repo: R, key: 'qc1', answer: 'לא', via: 'console' }, 'qak'); reads.length = 0; await card();
+      ok('#6393 cache: a write that changed nothing keeps the cache', reads.length === 0, reads.join(' ; '));
+      // #6401 the answer is shared between server instances (Cache API): two instances = two DB bindings, so two separate memories, over one database
+      { const store = new Map(), keepCaches = globalThis.caches, realNow = Date.now;
+        globalThis.caches = { default: { match: async r => { const x = store.get(r.url); return x ? x.clone() : undefined; }, put: async (r, x) => { store.set(r.url, x.clone()); } } };
+        const inst = () => ({ ...qenv, CONSOLE_READ_KEY: 'qrk', DB: { prepare: cenv.DB.prepare, exec: cenv.DB.exec } }), A = inst(), B = inst();
+        const cardOn = async e => (await (await mcp(T, 'tools/call', { name: 'show_questions', arguments: {} }, e)).json()).result.structuredContent;
+        const get = async (e, u) => (await w('/api/console/' + u, { headers: { 'x-console-key': 'qrk' } }, e)).json();
+        const look = () => reads.filter(q => /merge_cards|question_why|question_card/.test(q)).length;
+        try {
+          await post('question', { repo: R, key: 'qcs', text_he: 'משותפת', why: { why: 'כי' }, merge: { pr: 6, head: 'b'.repeat(40) } });
+          reads.length = 0; const a1 = await cardOn(A), n2 = reads.length, b1 = await cardOn(B);
+          ok('#6401 cache: two instances inside the cache time read the database once', n2 >= 6 && reads.length === n2 && JSON.stringify(a1) === JSON.stringify(b1), n2 + ' ' + reads.length);
+          await post('question', { repo: R, key: 'qcs', text_he: 'משותפת אחרת' });
+          ok('#6401 cache: a write still shows at once on the other instance', (await cardOn(B)).questions.find(q => q.key === 'qcs').text_he === 'משותפת אחרת');
+          await post('todo', { key: 'qcs-t', project: 'infra', repo: R, kind: 'step', title_he: 'צעד', why: { why: 'סיבה' } });
+          for (const [u, list] of [['questions', 'questions'], ['todos', 'todos']]) {
+            reads.length = 0; const p1 = await get(A, u), n3 = look(), p2 = await get(A, u), p3 = await get(B, u);
+            ok('#6401 cache: GET ' + u + ' does not repeat the card and reason lookups for unchanged cards (same and other instance)', n3 >= 2 && look() === n3 && JSON.stringify(p1) === JSON.stringify(p2) && JSON.stringify(p1) === JSON.stringify(p3) && p1[list].some(q => q.why), n3 + ' ' + look());
+            const t0 = realNow(); Date.now = () => t0 + 301e3; await get(B, u); Date.now = realNow;
+            ok('#6401 cache: GET ' + u + ' reads the lookups again after the cache time', look() === 2 * n3, n3 + ' ' + look()); }
+          await post('merge-receipt', { repo: R, key: 'qcs', state: 'merged' });
+          ok('#6401 cache: GET questions shows a merge receipt at once', (await get(B, 'questions')).questions.find(q => q.key === 'qcs').merge.state === 'merged');
+          await post('todo', { key: 'qcs-t', project: 'infra', repo: R, kind: 'step', title_he: 'צעד', why: { why: 'סיבה חדשה' } });
+          ok('#6401 cache: GET todos shows a new reason at once', (await get(A, 'todos')).todos.find(t => t.key === 'qcs-t').why.why === 'סיבה חדשה');
+          globalThis.caches = { default: { match: async () => { throw new Error('cache down'); }, put: async () => { throw new Error('cache down'); } } };
+          ok('#6401 cache: a failing Cache API never breaks the read', (await cardOn(inst())).questions.some(q => q.key === 'qcs'));
+        } finally { globalThis.caches = keepCaches; Date.now = realNow; } }
+      sq.prepare = prep;
+      for (const t of ['questions', 'todos', 'merge_cards', 'merge_card_links', 'question_why', 'pending_answers', 'con_later']) sq.prepare('DELETE FROM ' + t + " WHERE key LIKE 'qc%'").run(); }
     // one-time codes
     const rr = async () => (await (await mcp(T, 'resources/read', { uri: 'ui://console/questions.html' })).json()).result.contents[0];
     const c1 = await rr(), c2 = await rr(); const code1 = /__CODE__="([0-9a-f]{48})"/.exec(c1.text)[1], code2 = /__CODE__="([0-9a-f]{48})"/.exec(c2.text)[1];
     ok('console card: ui:// resource, RTL Hebrew, fresh code on every render', c1.mimeType === 'text/html;profile=mcp-app' && /dir="rtl"/.test(c1.text) && /מחכה לך/.test(c1.text) && code1 !== code2 && /viewport/.test(c1.text) && /overflow-x:hidden/.test(c1.text));
-    ok('console card: ⭐ מומלץ, details fold, free-text only without options are in the card script', /⭐ מומלץ/.test(c1.text) && /פרטים נוספים/.test(c1.text) && /textarea/.test(c1.text) && /setInterval\(/.test(c1.text) && /30000/.test(c1.text));
+    ok('console card: ⭐ מומלץ, details fold, free-text only without options are in the card script', /⭐ מומלץ/.test(c1.text) && /פרטים נוספים/.test(c1.text) && /textarea/.test(c1.text) && /setInterval\(/.test(c1.text));
+    { // #6386 the card script in a small sandbox: it refreshes every 300 s, and at once when the card becomes visible again
+      const vm = require('vm'), els = {}, lis = {}, doc = {}, ivs = [], calls = [], el = k => els[k] || (els[k] = { textContent: '', innerHTML: '', className: '', appendChild() {}, querySelectorAll: () => [] });
+      const host = m => { if (m.id == null) return; if (m.method === 'tools/call') calls.push(m.params.name); Promise.resolve().then(() => lis.message({ data: { jsonrpc: '2.0', id: m.id, result: {} } })); };
+      const document = { hidden: false, activeElement: null, querySelector: el, addEventListener: (k, f) => { doc[k] = f; } }, box = { document, addEventListener: (k, f) => { lis[k] = f; }, setInterval: (f, ms) => { ivs.push({ f, ms }); }, setTimeout() {}, localStorage: { getItem: () => null, setItem() {} }, parent: { postMessage: host } };
+      box.window = box; const tick = async () => { for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r)); };
+      vm.runInNewContext(/<script>([\s\S]*)<\/script>/.exec(c1.text)[1], box); await tick();
+      const n0 = calls.filter(n => n === 'refresh_questions').length;
+      ok('#6386 questions card: one refresh timer of 300 s, loads once at start', ivs.map(x => x.ms).join() === '300000' && n0 === 1, ivs.map(x => x.ms).join() + ' ' + n0);
+      document.hidden = true; ivs[0].f(); doc.visibilitychange(); await tick(); const hid = calls.length;
+      document.hidden = false; doc.visibilitychange(); await tick();
+      ok('#6386 questions card: hidden = no read; visible again = loads at once', hid === n0 && calls.length === hid + 1, hid + ' ' + calls.length); }
+    { // #6386 the one-time code purge uses the index on exp, also on a database made by the migrations only
+      const seen = [], prep = sq.prepare.bind(sq); sq.prepare = q => { if (/^DELETE FROM con_otc WHERE exp</.test(q)) seen.push(q); return prep(q); };
+      await rr(); sq.prepare = prep;
+      const plan = (db, q) => db.prepare('EXPLAIN QUERY PLAN ' + q).all(1).map(r => r.detail).join(' | ');
+      ok('#6386 con_otc: the purge query plan uses the index on exp (CONA_SQL)', seen.length === 1 && /USING (COVERING )?INDEX idx_con_otc_exp/.test(plan(sq, seen[0])), seen.length ? plan(sq, seen[0]) : 'no DELETE seen');
+      const mdir = path.join(L.CON, 'migrations'), m22 = new DatabaseSync(':memory:'), sqlOf = f => require('fs').readFileSync(path.join(mdir, f), 'utf8');
+      for (const f of require('fs').readdirSync(mdir).sort().filter(f => /console_auth|con_otc/.test(f))) m22.exec(sqlOf(f));
+      m22.exec(sqlOf('0022_con_otc_index.sql'));
+      ok('#6386 con_otc: migration 0022 runs twice and the purge uses its index', /idx_con_otc_exp/.test(plan(m22, 'DELETE FROM con_otc WHERE exp<?')), plan(m22, 'DELETE FROM con_otc WHERE exp<?')); }
     const wire = [JSON.stringify(tl), JSON.stringify(sh), JSON.stringify(await call('refresh_questions', {})), JSON.stringify(await (await mcp(T, 'tools/list')).json())];
     ok('console code: the card code is in no tool text, structuredContent or tools/list', wire.every(x => !x.includes(code1) && !x.includes(code2)));
     const ans = (code, o) => call('answer_question', { repo: 'igalgerman/a', key: 'new', answer: 'כן', code, ...o });
@@ -177,13 +269,28 @@ const path = require('path');
         ok('#3035 a link that is not https, or holds a query (key/token), is dropped; a plain question has none', by('lkbad1').merge.link === null && by('lkbad2').merge.link === null && !by('lkplain').merge);
         sq.prepare("DELETE FROM questions WHERE key LIKE 'lk%'").run(); sq.prepare("DELETE FROM merge_cards WHERE key LIKE 'lk%'").run(); sq.prepare("DELETE FROM merge_card_links WHERE key LIKE 'lk%'").run();
         ok('#3035 the chat card draws the link as "פתח בקונסולה" and opens it through the host (ui/open-link), never a plain navigation', /data-open/.test(c1.text) && /פתח בקונסולה/.test(c1.text) && /ui\/open-link/.test(c1.text) && /preventDefault/.test(c1.text)); }
+      // #6386 only the merge cards of the SHOWN keys are read (in chunks), for the card and for the list route: hundreds of other merge cards cost no row
+      { const R = 'igalgerman/a', H = 'e'.repeat(40), mine = [...Array(45)].map((_, i) => 'mk' + i), addM = sq.prepare('INSERT INTO merge_cards(repo,key,pr,head,at) VALUES(?,?,?,?,?)');
+        for (const k of mine) await td('question', { repo: R, project: 'infra', key: k, text_he: 'אישור מיזוג: PR #9', options: ['מאשר מיזוג', 'לא עכשיו'], merge: { pr: 9, head: H, link: 'https://c.test/console#' + k } });
+        for (let i = 0; i < 500; i++) addM.run(R, 'other' + i, 1, H, Date.now() + 1000);   // newer than the shown ones: the old newest-400 read lost the shown cards
+        addM.run('igalgerman/zz', 'mk0', 2, H, Date.now());                              // same key, another repo
+        const read = [], prep = sq.prepare.bind(sq);
+        sq.prepare = q => { const x = prep(q); return /FROM merge_cards\b/.test(q) ? { all: (...a) => { const r = x.all(...a); read.push(...r); return r; }, get: (...a) => x.get(...a), run: (...a) => x.run(...a) } : x; };
+        const same = q => q.merge && q.merge.pr === 9 && q.merge.head === H && q.merge.state === 'asked' && q.merge.link === 'https://c.test/console#' + q.key;
+        for (const [name, get] of [['card', async () => (await call('show_questions', {})).structuredContent.questions], ['list route', async () => (await (await td('questions', null, 'rk', 'GET')).json()).questions]]) {
+          read.length = 0; const got = (await get()).filter(q => /^mk/.test(q.key));
+          ok('#6386 ' + name + ': the 45 shown merge cards carry their merge data', got.length === 45 && got.every(same), got.length + ' ' + got.filter(same).length);
+          ok('#6386 ' + name + ': rows of keys that are not shown are not read', read.length === 45 && read.every(r => mine.includes(r.key) && r.repo === R), read.length + ' rows read'); }
+        sq.prepare = prep;
+        sq.prepare("DELETE FROM questions WHERE key LIKE 'mk%'").run(); sq.prepare("DELETE FROM merge_cards WHERE key LIKE 'mk%' OR key LIKE 'other%'").run(); sq.prepare("DELETE FROM merge_card_links WHERE key LIKE 'mk%'").run(); }
       // #3399 why / why-you / keep / what it blocks: a side table (like the merge card link); an old card has none and the page says 'אין סיבה רשומה'
       { const WHY = { why: 'המפתח עולה כסף', keep: 'money', why_you: 'כסף או מגבלת תשלום', blocks: { n: 2, titles: ['#64 א', '#65 ב'] } };
         const wq = (k, why) => ({ repo: 'igalgerman/a', project: 'infra', key: k, text_he: 'שאלה ' + k, options: ['כן', 'לא'], ...(why ? { why } : {}) });
-        await td('question', wq('wy1', WHY)); await td('question', wq('wyold')); await td('question', wq('wybad', { why: 'x', keep: 'fun', blocks: { n: -1 } }));
+        await td('question', wq('wy1', WHY)); await td('question', wq('wyold')); await td('question', wq('wybad', { why: 'x', keep: 'fun', blocks: { n: -1 } })); await td('question', wq('wyset', { why: 'x', keep: 'settings' }));
         await td('todo', row('wyt', { why: { why: 'כי צריך', why_you: 'סוד' } })); await td('todo', row('wyt0'));
         const lq = (await (await td('questions?state=open', null, 'rk', 'GET')).json()).questions, wb = k => lq.find(q => q.key === k);
         ok('#3399 a question keeps its why, kind, why-you and what it blocks in the side table', JSON.stringify(wb('wy1').why) === JSON.stringify(WHY));
+        ok('#5668 the kind settings is kept (the to-do list reads it back)', wb('wyset').why.keep === 'settings');
         ok('#3399 an old question has no why field (nothing invented); a bad kind or count is dropped', wb('wyold').why === undefined && wb('wybad').why.keep === undefined && wb('wybad').why.blocks === undefined && wb('wybad').why.why === 'x');
         const lt = (await (await td('todos', null, 'rk', 'GET')).json()).todos, tb = k => lt.find(t => t.key === k);
         ok('#3399 a to-do takes the same why and why-you; an old one has none', tb('wyt').why.why === 'כי צריך' && tb('wyt').why.why_you === 'סוד' && tb('wyt0').why === undefined);
@@ -276,7 +383,11 @@ const path = require('path');
         // #5017 the list is replaced in ONE D1 batch (a failure partway leaves the old list, never half a list); a waiting question card leaves the chat card too and is marked on the page's read
         { const calls = [], benv = { ...tenv, DB: { ...tenv.DB, batch: async ss => { calls.push(ss.length); sq.exec('BEGIN'); try { const out = []; for (const x of ss) out.push(await x.run()); sq.exec('COMMIT'); return out; } catch (e) { sq.exec('ROLLBACK'); throw e; } } } };
           const wb = o => w('/api/console/waits', { method: 'POST', headers: { 'x-console-key': 'pk' }, body: JSON.stringify(o) }, benv);
-          ok('#5017 waits: the delete and the inserts go in one batch', (await wb({ waits: [{ repo: R, key: 'wt1' }, { repo: R, key: 'wt2' }] })).status === 200 && calls.join() === '3' && sq.prepare('SELECT COUNT(*) n FROM con_waits').get().n === 2, calls.join());
+          ok('#5017 waits: the delete and the inserts go in one batch', (await wb({ waits: [{ repo: R, key: 'wt0' }] })).status === 200 && (await wb({ waits: [{ repo: R, key: 'wt1' }, { repo: R, key: 'wt2' }] })).status === 200 && calls.join() === '1,3' && sq.prepare('SELECT COUNT(*) n FROM con_waits').get().n === 2, calls.join());
+          { const tot = () => Number(sq.prepare('SELECT total_changes() - IFNULL((SELECT n FROM con_gen),0) n').get().n)/* #6393 the card cache's counter row is not a list row */, L = Array.from({ length: 30 }, (_, i) => ({ repo: R, key: 'wn' + i, on: '#1', when: 'היום' })); await wb({ waits: L });
+            const t1 = tot(), c1 = calls.length; await wb({ waits: L }); const t2 = tot(); L[3].when = 'מחר'; await wb({ waits: L }); const t3 = tot(); L.pop(); await wb({ waits: L });
+            ok('#5818 waits: the same list again writes nothing, one changed row writes one row, one gone row deletes one', t2 === t1 && calls.length === c1 + 2 && t3 === t2 + 1 && tot() === t3 + 1 && sq.prepare("SELECT until_when w FROM con_waits WHERE key='wn3'").get().w === 'מחר' && sq.prepare('SELECT COUNT(*) n FROM con_waits').get().n === 29, [t1, t2, t3, tot(), calls.length - c1].join());
+            await wb({ waits: [{ repo: R, key: 'wt1' }, { repo: R, key: 'wt2' }] }); }
           await td('question', { repo: R, project: 'infra', key: 'wq1', text_he: 'שאלה שמחכה', options: ['כן', 'לא'] });
           const q0 = await card(); await wt({ waits: [{ repo: R, key: 'wt1' }, { repo: R, key: 'wt2' }, { repo: R, key: 'wq1', on: '#1', when: 'x' }] }); const q1 = await card();
           ok('#5017 waits: a waiting question card leaves the chat card and its count', q0.questions.some(q => q.key === 'wq1') && !q1.questions.some(q => q.key === 'wq1') && q1.count === q0.count - 1, JSON.stringify([q0.count, q1.count]));
@@ -733,7 +844,7 @@ const path = require('path');
         const meths = []; for (const m of ['POST', 'PUT', 'PATCH', 'DELETE']) meths.push((await F('fk', '', m, fenv, m === 'DELETE' ? null : { cmd: 'freeze' })).status);
         ok('factory api #3445: only GET: POST, PUT, PATCH, DELETE are 405 (HEAD and OPTIONS too), nothing changes', meths.every(x => x === 405) && (await F('fk', '', 'OPTIONS')).status === 405 && tabs() === before);
         const door = (p, o, m) => w(p, { method: m || 'POST', headers: { 'x-console-key': 'fk' }, ...(o ? { body: JSON.stringify(o) } : {}) }, fenv).then(r => r.status);
-        const doors = [['/api/console/answer', { repo: 'o/r', key: 'merge-ok-70', answer: 'yes', via: 'console' }], ['/api/console/cmd', { cmd: 'freeze' }], ['/api/console/cmd', { cmd: 'undo', confirm: true }], ['/api/console/question', { repo: 'o/r', key: 'k1', text_he: 'x' }], ['/api/console/question-close', { repo: 'o/r', key: 'merge-ok-70' }],
+        const doors = [['/api/console/answer', { repo: 'o/r', key: 'merge-ok-70', answer: 'yes', via: 'console' }], ['/api/console/cmd', { cmd: 'freeze' }], ['/api/console/cmd', { cmd: 'undo', confirm: true }], ['/api/console/question', { repo: 'o/r', key: 'k1', text_he: 'x' }], ['/api/console/question-close', { repo: 'o/r', key: 'merge-ok-70' }], ['/api/console/question-reopen', { repo: 'o/r', key: 'merge-ok-70', answered_at: 1 }],
           ['/api/console/merge-receipt', { repo: 'o/r', key: 'merge-ok-70', state: 'merged' }], ['/api/console/todo', { key: 't9', project: 'p', repo: 'o/r', kind: 'step', title_he: 'x' }], ['/api/console/todo-done', { key: 't1' }], ['/api/console/pending', { repo: 'o/r', key: 'k', state: 'final' }],
           ['/api/console/state', { project: 'game', repo: 'o/r', state: {} }], ['/api/console/journal', { text: 'approve all', kind: 'note' }], ['/api/console/cmd-done', { id: 1 }], ['/api/console/msg-sent', { id: 1 }]];
         const ds = []; for (const [p, o] of doors) ds.push(await door(p, o));
@@ -992,8 +1103,8 @@ const path = require('path');
         sq.prepare = prep4;
         const bad = [...seen].filter(q => / OR |IS NULL\) DESC/.test(q) || /(^| \| )SCAN (questions|todos|merge_cards|events|m)( \||$)/.test(plan(q)));
         ok('#4989 poll queries: ' + seen.size + ' SELECTs, none scans a whole table or orders by what no index gives', fx.status === 200 && seen.size >= 9 && bad.length === 0, bad.map(q => q.slice(0, 160) + ' => ' + plan(q)).join(' ;; '));
-        const mcq = [...seen].find(q => /ORDER BY m\.at/.test(q)) || '', mcp4 = mcq ? plan(mcq) : '';
-        ok('#4989 merge cards newest first read the at index, no temp sort (' + mcp4 + ')', /idx_merge_cards_at/.test(mcp4) && !/TEMP B-TREE/.test(mcp4));
+        const mcq = [...seen].find(q => /FROM merge_cards m LEFT JOIN/.test(q)) || '', mcp4 = mcq ? plan(mcq) : '';
+        ok('#4989 #6386 merge cards are read by key through an index, no temp sort (' + mcp4 + ')', /SEARCH m USING (COVERING )?INDEX/.test(mcp4) && !/TEMP B-TREE/.test(mcp4));
         // the split reads give the same rows in the same order as the old one-piece reads
         sq.prepare("INSERT INTO todos(key,project,repo,kind,title_he,status,created_at,done_at) VALUES('p-done','infra','o/r','step','x','done',?,?)").run(Date.now() + 5, Date.now());
         sq.prepare("INSERT INTO todos(key,project,repo,kind,title_he,status,created_at,done_at) VALUES('p-old','infra','o/r','step','x','done',?,1)").run(Date.now() + 9);
@@ -1016,6 +1127,18 @@ const path = require('path');
     const cl = await (await c('/question-close', 'push-k', { repo: Q.repo, key: 'gone1' })).json();
     ok('console close: the row leaves the open list with no answer, via closed-local', cl.changed === true && !(await (await c('/questions', 'read-k')).json()).questions.some(x => x.key === 'gone1') && sq.prepare("SELECT answer,via FROM questions WHERE key='gone1'").get().via === 'closed-local');
     ok('console close: closing twice, an answered row or an unknown row changes nothing; bad body -> 400', (await (await c('/question-close', 'push-k', { repo: Q.repo, key: 'gone1' })).json()).changed === false && (await (await c('/question-close', 'push-k', { repo: Q.repo, key: 'q1' })).json()).changed === false && sq.prepare("SELECT answer FROM questions WHERE key='q1' AND repo=?").get(Q.repo).answer === 'כן' && (await c('/question-close', 'push-k', { repo: 'x' })).status === 400);
+    // #5929 the owner typed a question back: the runner opens exactly that row again, never a newer answer or a locally closed row
+    { const ro = (k, o) => c('/question-reopen', k, { repo: Q.repo, key: 'ask1', ...o }), rowOf = k => sq.prepare('SELECT answer,answered_at,via FROM questions WHERE repo=? AND key=?').get(Q.repo, k);
+      const listed = async () => (await (await c('/questions?state=open', 'read-k')).json()).questions.some(x => x.key === 'ask1');
+      await c('/question', 'push-k', { ...Q, key: 'ask1' });
+      const at = (await (await c('/answer', 'ans-k', { repo: Q.repo, key: 'ask1', answer: 'למה?', via: 'console' })).json()).answered_at;
+      ok('console reopen: only the push key, only POST; a bad body -> 400', (await ro('read-k', { answered_at: at })).status === 403 && (await ro('ans-k', { answered_at: at })).status === 403 && (await c('/question-reopen', 'push-k')).status === 405 && (await ro('push-k', {})).status === 400 && (await ro('push-k', { answered_at: String(at) })).status === 400 && (await ro('push-k', { key: 'a b', answered_at: at })).status === 400 && rowOf('ask1').answered_at === at);
+      ok('console reopen: a different answered_at changes nothing', (await (await ro('push-k', { answered_at: at - 1 })).json()).changed === false && rowOf('ask1').answer === 'למה?' && !(await listed()));
+      const r1 = await (await ro('push-k', { answered_at: at })).json(), row = rowOf('ask1');
+      ok('console reopen: the row is empty and listed as open again', r1.changed === true && row.answer === null && row.answered_at === null && row.via === null && await listed());
+      ok('console reopen: a second call changes nothing, and the row takes an answer again', (await (await ro('push-k', { answered_at: at })).json()).changed === false && (await c('/answer', 'ans-k', { repo: Q.repo, key: 'ask1', answer: 'כן', via: 'console' })).status === 200);
+      const g = rowOf('gone1');
+      ok('console reopen: a row closed locally stays closed', g.via === 'closed-local' && (await (await ro('push-k', { key: 'gone1', answered_at: g.answered_at })).json()).changed === false && rowOf('gone1').answered_at === g.answered_at); }
     // #2869 a merge card tied to the exact head: only the console answers, 'received' at once, then 'merged' / 'refused'
     { const H1 = 'a'.repeat(40), MC = { repo: Q.repo, project: 'game', text_he: 'אישור מיזוג: PR #7', options: ['מאשר מיזוג', 'לא עכשיו'], recommended: null, merge: { pr: 7, head: H1 } };
       await c('/question', 'push-k', { ...MC, key: 'mc1' }); await c('/question', 'push-k', { ...MC, key: 'mc2' }); await c('/question', 'push-k', { ...MC, key: 'mc3' });
@@ -1085,12 +1208,15 @@ const path = require('path');
     { const h = sent[0].o.headers, hv = k => h[k] || h[k.toLowerCase()] || (h.get && h.get(k)), au = hv('authorization') || hv('Authorization');
       const mm = /^vapid t=([\w-]+)\.([\w-]+)\.([\w-]+), k=([\w-]+)$/.exec(au || ''), claims = mm ? JSON.parse(Buffer.from(mm[2], 'base64url')) : {};
       ok('push: VAPID header: k is the public key, the JWT is ES256 signed by the private key, aud = the push service, exp within a day', !!mm && mm[4] === PUB && JSON.parse(Buffer.from(mm[1], 'base64url')).alg === 'ES256' && claims.aud === 'https://push.example.test' && claims.exp > Date.now() / 1000 && claims.exp <= Date.now() / 1000 + 86400 && claims.sub === 'mailto:ops@example.test' && cr.verify('sha256', Buffer.from(mm[1] + '.' + mm[2]), { key: kp.publicKey, dsaEncoding: 'ieee-p1363' }, Buffer.from(mm[3], 'base64url')), au);
-      ok('push: asks for a short life (TTL) so an old question is not delivered days later', Number(hv('TTL') || hv('ttl')) > 0 && Number(hv('TTL') || hv('ttl')) <= 86400); }
+      ok('push: asks for a short life (TTL) so an old question is not delivered days later', Number(hv('TTL') || hv('ttl')) > 0 && Number(hv('TTL') || hv('ttl')) <= 86400);
+      ok('push: urgency high (a sleeping phone gets it at once) and kept a day for a phone that was off', hv('urgency') === 'high' && Number(hv('ttl')) === 86400); }
     sent.length = 0;
     await c('/question', 'push-k', { ...Q, text_he: 'שאלה מעודכנת?' });
     ok('push: the same question pushed again (an update) sends nothing', sent.length === 0);
     await c('/notice', 'push-k', { repo: Q.repo, project: 'game', text_he: 'עדכון' });
     ok('push: a notice sends nothing', sent.length === 0);
+    await c('/notice', 'push-k', { repo: Q.repo, project: 'game', text_he: 'צעד מחכה', ring: true });
+    ok('push: a notice with ring (a step that needs him now) rings every phone once', sent.length === 2); sent.length = 0;
     await c('/answer', 'ans-k', { repo: Q.repo, key: 'p1', answer: 'כן', via: 'console' });
     await c('/question', 'push-k', { ...Q, text_he: 'שוב' });
     ok('push: nothing after the question was answered', sent.length === 0);
@@ -1129,47 +1255,52 @@ const path = require('path');
       const self = { addEventListener: (t, fn) => { ev[t] = fn; }, registration: { showNotification: async (t, o) => { shown.push({ t, o }); } }, clients: { matchAll: async () => [], openWindow: async () => {} }, location: { origin: 'https://oren.test' }, skipWaiting() {}, navigator: {} };
       vm.runInNewContext(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'public', 'sw.js'), 'utf8'), { self, caches: {}, fetch: async () => {}, URL, Response, setTimeout, location: self.location });
       let waited; ev.push({ waitUntil: p => { waited = p; } }); await waited;
-      ok('pc-watch push: the line the phone shows for a console push does not say "question" (silent PC / back arrive through it)', shown.length === 1 && !/שאלה/.test(shown[0].t + ' ' + shown[0].o.body) && /קונסולה/.test(shown[0].t + shown[0].o.body) && shown[0].o.data.url === '/console'); }
+      ok('pc-watch push: the line the phone shows for a console push does not say "question" (silent PC / back arrive through it)', shown.length === 1 && !/שאלה/.test(shown[0].t + ' ' + shown[0].o.body) && !/קונסולה/.test(shown[0].t + shown[0].o.body)); }
     { sq.exec('DELETE FROM push_subs; DELETE FROM console_state; DELETE FROM notices'); await own(SUB(1)); await own(SUB(2)); sent.length = 0; pushStatus = 201;
       const wd = (key, e) => c('/pc-watch', key, null, null, e), notes = () => sq.prepare("SELECT project,text_he FROM notices WHERE project LIKE 'pcwatch%' ORDER BY id").all();
       const setAt = ms => sq.prepare('UPDATE console_state SET at=?').run(ms);
-      ok('pc-watch api: only its own watch key opens it (the read key gets 403)', (await wd(null)).status === 403 && (await wd('bad')).status === 403 && (await wd('push-k')).status === 403 && (await wd('ans-k')).status === 403 && (await wd('read-k')).status === 403 && (await wd('watch-k', { ...penv, CONSOLE_WATCH_KEY: undefined })).status === 403);
-      { const pw = await m.default.fetch(new Request('https://oren.test/api/console/pc-watch', { method: 'POST', headers: { 'x-console-key': 'watch-k' } }), penv); ok('pc-watch api: a POST with an empty body is not 400', pw.status === 200); }
-      ok('pc-watch api: no console push in the table -> no verdict, no push', (await (await wd('watch-k')).json()).action === 'no' && sent.length === 0);
-      sq.prepare("INSERT INTO console_state(project,repo,json,at) VALUES('infra','o/r','{}',?)").run(Date.now() - 10 * 6e4);
-      ok('pc-watch api: PC pushed 10 min ago -> nothing', (await (await wd('watch-k')).json()).action === 'no' && sent.length === 0 && notes().length === 0);
-      setAt(Date.now() - 31 * 6e4);
-      const r1 = await (await wd('watch-k')).json();
-      ok('pc-watch api: 31 min without a push -> ONE notice and one push per device (no body), from outside the PC', r1.action === 'send' && sent.length === 2 && sent.every(x => !x.o.body) && notes().length === 1 && /המחשב/.test(notes()[0].text_he) && !/\d/.test(notes()[0].text_he.replace(/30/g, '')));
-      sent.length = 0; setAt(Date.now() - 5 * 36e5);
-      const again = [await (await wd('watch-k')).json(), await (await wd('watch-k')).json()];
-      ok('pc-watch api: asked again while still silent (also 5 h on) -> no second notice, no push', again.every(x => x.action === 'no') && sent.length === 0 && notes().length === 1);
-      setAt(Date.now()); sent.length = 0;
-      const r2 = await (await wd('watch-k')).json();
-      ok('pc-watch api: the PC pushes again -> ONE back line and one push', r2.action === 'back' && sent.length === 2 && notes().length === 2 && notes()[1].project === 'pcwatch-back');
-      sent.length = 0; const r3 = await (await wd('watch-k')).json();
-      ok('pc-watch api: after back nothing repeats', r3.action === 'no' && sent.length === 0 && notes().length === 2);
-      setAt(Date.now() - 40 * 6e4); sent.length = 0;
-      ok('pc-watch api: a second silence is a new episode with its own notice', (await (await wd('watch-k')).json()).action === 'send' && notes().length === 3 && sent.length === 2);
-      sq.exec('DELETE FROM notices'); setAt(Date.now() - 40 * 6e4); sent.length = 0;
-      const race = await Promise.all([wd('watch-k'), wd('watch-k')]);
-      const rj = await Promise.all(race.map(x => x.json()));
-      ok('pc-watch api: two callers at once still give ONE notice and one send', notes().length === 1 && rj.filter(x => x.action === 'send').length === 1, JSON.stringify(rj));
-      // a real race: the second caller read the table BEFORE the first one inserted (stale read) -> the guarded insert refuses, no push, 'raced'
-      { sent.length = 0; let stale = true; const sdb = { ...penv.DB, prepare: q => { const s0 = st(q); return /ORDER BY id DESC LIMIT 1/.test(q) && /pcwatch/.test(q) ? { first: async () => { if (stale) { stale = false; return null; } return s0.first(); } } : s0; } };
-        const rr = await (await wd('watch-k', { ...penv, DB: sdb })).json();
-        ok('pc-watch api: a stale read (another caller wrote first) -> the guarded insert writes nothing, no push, says raced', rr.raced === true && rr.action === 'no' && notes().length === 1 && sent.length === 0, JSON.stringify(rr)); }
-      ok('pc-watch api: the pc-watch notices are plain notices (listed for the console page)', (await (await c('/notices', 'read-k')).json()).notices.some(n => n.project === 'pcwatch-silent'));
-      sq.exec('DELETE FROM push_subs'); sq.exec('DELETE FROM notices'); setAt(Date.now() - 40 * 6e4); sent.length = 0;
-      ok('pc-watch api: no VAPID secret or no device -> the notice is still written, nothing breaks', (await (await wd('watch-k')).json()).action === 'send' && sent.length === 0 && notes().length === 1); }
-    // the service worker: one visible notification per push (browsers require it), tapping it opens the console
+      // #5567 flaky (Q6): the episode is decided by 'last push > notice time', so this block owns the clock and never asks the runner's (a stepped or stalled clock failed it)
+      const realNow = Date.now; let clock = realNow(); Date.now = () => clock;
+      try {
+        ok('pc-watch api: only its own watch key opens it (the read key gets 403)', (await wd(null)).status === 403 && (await wd('bad')).status === 403 && (await wd('push-k')).status === 403 && (await wd('ans-k')).status === 403 && (await wd('read-k')).status === 403 && (await wd('watch-k', { ...penv, CONSOLE_WATCH_KEY: undefined })).status === 403);
+        ok('pc-watch api #5520: the outside clock has its own key; with none set it opens nothing', (await wd('clock-k', { ...penv, CONSOLE_CLOCK_KEY: 'clock-k' })).status === 200 && (await wd('clock-k')).status === 403);
+        { const pw = await m.default.fetch(new Request('https://oren.test/api/console/pc-watch', { method: 'POST', headers: { 'x-console-key': 'watch-k' } }), penv); ok('pc-watch api: a POST with an empty body is not 400', pw.status === 200); }
+        ok('pc-watch api: no console push in the table -> no verdict, no push', (await (await wd('watch-k')).json()).action === 'no' && sent.length === 0);
+        sq.prepare("INSERT INTO console_state(project,repo,json,at) VALUES('infra','o/r','{}',?)").run(Date.now() - 10 * 6e4);
+        ok('pc-watch api: PC pushed 10 min ago -> nothing', (await (await wd('watch-k')).json()).action === 'no' && sent.length === 0 && notes().length === 0);
+        setAt(clock - 31 * 6e4);
+        const r1 = await (await wd('watch-k')).json();
+        ok('pc-watch api: 31 min without a push -> ONE notice and one push per device (no body), from outside the PC', r1.action === 'send' && sent.length === 2 && sent.every(x => !x.o.body) && notes().length === 1 && /המחשב/.test(notes()[0].text_he) && !/\d/.test(notes()[0].text_he.replace(/30/g, '')));
+        sent.length = 0; setAt(clock - 5 * 36e5);
+        const again = [await (await wd('watch-k')).json(), await (await wd('watch-k')).json()];
+        ok('pc-watch api: asked again while still silent (also 5 h on) -> no second notice, no push', again.every(x => x.action === 'no') && sent.length === 0 && notes().length === 1);
+        clock += 6e4; setAt(clock); sent.length = 0;   // the PC pushes again, one minute later
+        const r2 = await (await wd('watch-k')).json();
+        ok('pc-watch api: the PC pushes again -> ONE back line and one push', r2.action === 'back' && sent.length === 2 && notes().length === 2 && notes()[1].project === 'pcwatch-back');
+        sent.length = 0; const r3 = await (await wd('watch-k')).json();
+        ok('pc-watch api: after back nothing repeats', r3.action === 'no' && sent.length === 0 && notes().length === 2);
+        setAt(clock - 40 * 6e4); sent.length = 0;
+        ok('pc-watch api: a second silence is a new episode with its own notice', (await (await wd('watch-k')).json()).action === 'send' && notes().length === 3 && sent.length === 2);
+        sq.exec('DELETE FROM notices'); setAt(clock - 40 * 6e4); sent.length = 0;
+        const race = await Promise.all([wd('watch-k'), wd('watch-k')]);
+        const rj = await Promise.all(race.map(x => x.json()));
+        ok('pc-watch api: two callers at once still give ONE notice and one send', notes().length === 1 && rj.filter(x => x.action === 'send').length === 1, JSON.stringify(rj));
+        // a real race: the second caller read the table BEFORE the first one inserted (stale read) -> the guarded insert refuses, no push, 'raced'
+        { sent.length = 0; let stale = true; const sdb = { ...penv.DB, prepare: q => { const s0 = st(q); return /ORDER BY id DESC LIMIT 1/.test(q) && /pcwatch/.test(q) ? { first: async () => { if (stale) { stale = false; return null; } return s0.first(); } } : s0; } };
+          const rr = await (await wd('watch-k', { ...penv, DB: sdb })).json();
+          ok('pc-watch api: a stale read (another caller wrote first) -> the guarded insert writes nothing, no push, says raced', rr.raced === true && rr.action === 'no' && notes().length === 1 && sent.length === 0, JSON.stringify(rr)); }
+        ok('pc-watch api: the pc-watch notices are plain notices (listed for the console page)', (await (await c('/notices', 'read-k')).json()).notices.some(n => n.project === 'pcwatch-silent'));
+        sq.exec('DELETE FROM push_subs'); sq.exec('DELETE FROM notices'); setAt(clock - 40 * 6e4); sent.length = 0;
+        ok('pc-watch api: no VAPID secret or no device -> the notice is still written, nothing breaks', (await (await wd('watch-k')).json()).action === 'send' && sent.length === 0 && notes().length === 1);
+      } finally { Date.now = realNow; } }
+    // the service worker: one visible notification per push (browsers require it), tapping it opens the game (#6122)
     { const vm = require('vm'), ev = {}, shown = [], opened = [], focused = [];
       const self = { addEventListener: (t, fn) => { ev[t] = fn; }, registration: { showNotification: async (t, o) => { shown.push({ t, o }); } }, clients: { matchAll: async () => [], openWindow: async u => { opened.push(u); } }, location: { origin: 'https://oren.test' }, skipWaiting() {}, navigator: {} };
       vm.runInNewContext(require('fs').readFileSync(path.join(L.ROOT, 'cf', 'public', 'sw.js'), 'utf8'), { self, caches: {}, fetch: async () => {}, URL, Response, setTimeout, location: self.location });
       let waited; ev.push && ev.push({ waitUntil: p => { waited = p; } }); await waited;
-      ok('push: sw.js shows one Hebrew notification for a push (tag, no personal text)', !!ev.push && shown.length === 1 && /[֐-׿]/.test(shown[0].t) && !!shown[0].o.tag && shown[0].o.data && shown[0].o.data.url === '/console');
+      ok('push: sw.js shows one Hebrew notification for a push (tag, no personal text)', !!ev.push && shown.length === 1 && /[֐-׿]/.test(shown[0].t) && !!shown[0].o.tag);
       let closed = 0, w2; ev.notificationclick && ev.notificationclick({ notification: { close: () => { closed++; }, data: { url: '/console' } }, waitUntil: p => { w2 = p; } }); await w2;
-      ok('push: tapping the notification closes it and opens /console', closed === 1 && opened[0] === '/console'); }
+      ok('push: tapping a notification of the game site closes it and opens the game, never the console address (#6122)', closed === 1 && opened[0] === '/'); }
     { const o = require('child_process').execFileSync('node', [path.join(L.ROOT, 'cf', 'tools', 'vapid_keys.js')], { encoding: 'utf8' }), kv2 = Object.fromEntries(o.trim().split('\n').map(l => l.split('=')));
       const e2 = { ...penv, VAPID_PUBLIC_KEY: kv2.VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY: kv2.VAPID_PRIVATE_KEY }; sent.length = 0; pushStatus = 201; await own(SUB(4), e2);
       await c('/question', 'push-k', { ...Q, key: 'p6' }, null, e2);
@@ -1190,7 +1321,10 @@ const path = require('path');
     ok('webhook: nothing stored by a refused call', (await (await evs(0)).json()).events.length === 0);
     ok('webhook: good signature stored', (await hook(pay)).status === 200);
     await hook(pay);   /* same delivery id again (GitHub redelivery) */
-    await hook({ action: 'closed', pull_request: { number: 9 }, repository: { full_name: 'o/r' } }, { ev: 'pull_request', dl: 'd-2' });
+    const pr9 = { action: 'closed', pull_request: { number: 9 }, repository: { full_name: 'o/r' } }, tot = () => Number(sq.prepare('SELECT total_changes() n').get().n), t9 = tot();
+    ok('#5818 webhook: an event less than a minute after the last stored one is taken (200) and writes no row', (await hook(pr9, { ev: 'pull_request', dl: 'd-2' })).status === 200 && tot() === t9 && sq.prepare('SELECT COUNT(*) n FROM gh_events').get().n === 1);
+    sq.exec('UPDATE gh_events SET at=at-61000');
+    await hook(pr9, { ev: 'pull_request', dl: 'd-2' });   /* a minute later the next one is stored */
     const got = (await (await evs(0)).json()).events;
     ok('webhook: redelivery stored once; fields event/repo/action/number', got.length === 2 && got[0].event === 'issues' && got[0].repo === 'o/r' && got[0].action === 'opened' && got[0].num === 7 && got[1].num === 9, JSON.stringify(got));
     ok('webhook: the payload text is never stored', !JSON.stringify(sq.prepare('SELECT * FROM gh_events').all()).includes('private words'));
@@ -1229,5 +1363,44 @@ const path = require('path');
     ok('push-count: 0 on a new site', (await (await pc('rk')).json()).n === 0);
     sq.prepare("INSERT INTO push_subs(endpoint,p256dh,auth,at) VALUES('https://push.example/secret-endpoint','k','a',1)").run();
     const j = await (await pc('rk')).text(); ok('push-count: counts one subscription and shows no endpoint or key', JSON.parse(j).n === 1 && !/secret-endpoint/.test(j)); }
+  // ----- #5728 key store: a write-only door with its own token; allow-listed names only, encrypted in the database, no route gives a value back -----
+  { const { DatabaseSync } = require('node:sqlite'); const sq = new DatabaseSync(':memory:');
+    const st = sql => { let a = []; return { bind(...x) { a = x; return this; }, async run() { const r = sq.prepare(sql).run(...a); return { meta: { last_row_id: Number(r.lastInsertRowid), changes: r.changes } }; }, async all() { return { results: sq.prepare(sql).all(...a) }; }, async first() { return sq.prepare(sql).get(...a) || null; } }; };
+    const TOKEN = 'cst_' + 't'.repeat(40), V1 = 'ck_' + 'a'.repeat(40), V2 = 'ck_' + 'b'.repeat(40), SEAL = 'seal-secret-1';
+    const kenv = { DB: { prepare: st, exec: async q => { sq.exec(q); } }, CONSOLE_STORE_TOKEN: TOKEN, CONSOLE_STORE_SEAL: SEAL, CONSOLE_PUSH_KEY: 'pk', CONSOLE_READ_KEY: 'rk', CONSOLE_ANSWER_KEY: 'ak', CONSOLE_SIGN_KEY: 'sk', FACTORY_READ_KEY: 'fk', JOURNAL_READ_KEY: 'jr', JOURNAL_ADD_KEY: 'ja' };
+    const seen = [];   // the text of every answer in this block: no key value may ever be in one
+    const go = async (p, k, o, e, mt) => { const r = await m.default.fetch(new Request('https://sw.test' + p, { method: mt || 'POST', headers: { ...(k ? { 'x-console-key': k } : {}) }, ...(mt === 'GET' ? {} : { body: JSON.stringify(o || {}) }) }), e || kenv); const t = await r.text(); seen.push(t); let j = null; try { j = JSON.parse(t); } catch (x) {} return { status: r.status, j }; };
+    const put = (o, k, e) => go('/api/console/key-store', k === undefined ? TOKEN : k, o, e), W = 'CONSOLE_WATCH_KEY', S = 'CONSOLE_SUBSCRIBE_KEY';
+    const rows = () => sq.prepare('SELECT * FROM site_keys ORDER BY name').all();
+    const watch = async (k, e) => (await go('/api/console/pc-watch', k, null, e)).status;
+    ok('key-store: before anything is stored the watch door is shut', (await watch(V1)) === 403);
+    { const st1 = []; for (const k of ['', 'wrong', 'pk', 'rk', 'ak', 'sk', 'fk']) st1.push((await put({ name: W, value: V1 }, k)).status);
+      ok('key-store: only its own token opens it (no key, a wrong one and every other site key -> 403), nothing written', st1.every(x => x === 403) && rows().length === 0, st1.join()); }
+    { const a = await put({ name: W, value: V1 }, TOKEN, { ...kenv, CONSOLE_STORE_TOKEN: undefined }), b = await put({ name: W, value: V1 }, TOKEN, { ...kenv, CONSOLE_STORE_SEAL: undefined });
+      ok('key-store: without the token or the sealing secret on the site -> 503 "not set up", nothing written', a.status === 503 && b.status === 503 && /not set up/.test(a.j.error) && rows().length === 0); }
+    { const names = ['CONSOLE_ANSWER_KEY', 'CONSOLE_SIGN_KEY', 'CONSOLE_STORE_TOKEN', 'CONSOLE_STORE_SEAL', 'CONSOLE_PUSH_KEY', 'GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET', 'OWNER_EMAIL', 'CONSOLE_OWNER_EMAIL', 'CONSOLE_MAIL_KEY', 'GH_WEBHOOK_SECRET', 'VAPID_PRIVATE_KEY', 'DB', 'ANYTHING_ELSE', 'constructor', '', null, 7, [W]], bad = [];
+      for (const e of [kenv, { ...kenv, CONSOLE_ANSWER_KEY: undefined, CONSOLE_SIGN_KEY: undefined }]) for (const n of names) { const r = await put({ name: n, value: V1, replace: true }, TOKEN, e); if (r.status !== 400 || r.j.error !== 'name not allowed') bad.push(n + ':' + r.status); }
+      ok('key-store: a name outside the allow list is refused; the answer key, the sign key, the sign-in secrets and the store\'s own two can never be stored or replaced', bad.length === 0 && rows().length === 0, bad.join()); }
+    { const bad = []; for (const v of ['short', '', null, 5, 'x'.repeat(201), 'a b'.repeat(20), TOKEN]) { const r = await put({ name: W, value: v }); if (r.status !== 400) bad.push(String(v).slice(0, 5)); }
+      ok('key-store: a weak or odd value, or the store token itself as a value (it would open another door), is refused', bad.length === 0 && rows().length === 0, bad.join()); }
+    { const r = await put({ name: W, value: V1 }); ok('key-store: an allowed name is stored; the answer holds the name only', r.status === 200 && JSON.stringify(r.j) === JSON.stringify({ ok: true, name: W }), JSON.stringify(r.j)); }
+    ok('key-store: the stored key opens its own door, another value does not, and it opens no other door', (await watch(V1)) === 200 && (await watch(V2)) === 403 && (await go('/api/console/questions', V1, null, null, 'GET')).status === 403 && (await go('/api/console/push-subscribe', V1, {})).status === 403);
+    { const d = JSON.stringify(rows()), one = rows()[0]; ok('key-store: the database holds no readable value (encrypted with the site secret)', rows().length === 1 && one.name === W && !d.includes(V1) && !d.includes(Buffer.from(V1).toString('base64').slice(0, 30)), d); }
+    ok('key-store: with another sealing secret (or none) the stored key opens nothing', (await watch(V1, { ...kenv, CONSOLE_STORE_SEAL: 'other' })) === 403 && (await watch(V1, { ...kenv, CONSOLE_STORE_SEAL: undefined })) === 403);
+    { const sealed = rows()[0].sealed; sq.prepare('INSERT INTO site_keys(name,sealed,at) VALUES(?,?,1)').run(S, sealed);
+      ok('key-store: a row copied to another name does not decrypt there', (await go('/api/console/push-subscribe', V1, {})).status === 403); sq.prepare('DELETE FROM site_keys WHERE name=?').run(S); }
+    { const r = await put({ name: W, value: V2 }); ok('key-store: a stored key is never replaced by accident (409), only with replace:true', r.status === 409 && (await watch(V1)) === 200 && (await put({ name: W, value: V2, replace: true })).status === 200 && (await watch(V2)) === 200 && (await watch(V1)) === 403); }
+    { const e = { ...kenv, CONSOLE_WATCH_KEY: 'site-watch' }, r = await put({ name: W, value: V1, replace: true }, TOKEN, e);
+      ok('key-store: a site secret wins: the store refuses its name (409) and the door takes the site secret, not the stored key', r.status === 409 && (await watch('site-watch', e)) === 200 && (await watch(V2, e)) === 403); }
+    { await put({ name: S, value: V1 }); const sub = { endpoint: 'https://push.example/1', keys: { p256dh: 'p', auth: 'a' } };
+      ok('key-store: the subscribe key works from the store too', (await go('/api/console/push-subscribe', V1, sub)).status === 200 && (await go('/api/console/push-subscribe', V2, sub)).status === 403); }
+    { const src = require('fs').readFileSync(L.WORKER, 'utf8'), paths = [...new Set(src.match(/\/api\/(?:console|gh)[\w-]*(?:\/[\w-]+)*/g))].filter(p => p !== '/api/console/key-store' && p !== '/api/console'), opened = [];
+      for (const p of [...paths, '/mcp', '/oauth/token']) for (const mt of ['GET', 'POST']) { if (/\/auth\//.test(p)) continue; const r = await go(p, TOKEN, {}, null, mt); if (r.status === 200 || r.status === 201) opened.push(mt + ' ' + p); }
+      ok('key-store: the token opens no other route of the site (' + paths.length + ' routes tried)', paths.length > 25 && opened.length === 0, opened.join());
+      const leaks = []; for (const k of ['pk', 'rk', 'ak', 'fk', 'jr', 'ja']) for (const p of paths) for (const mt of ['GET', 'POST']) await go(p, k, {}, null, mt);
+      for (const v of [V1, V2, TOKEN, SEAL, ...rows().map(r => r.sealed)]) if (seen.some(t => t.includes(v))) leaks.push(v.slice(0, 4));
+      ok('key-store: no answer of any route, with any key, holds a value (' + seen.length + ' answers read); GET on the store -> 405', leaks.length === 0 && (await go('/api/console/key-store', TOKEN, null, null, 'GET')).status === 405, leaks.join()); }
+    { const mg = require('fs').readFileSync(path.join(L.CON, 'migrations', '0021_site_keys.sql'), 'utf8'), d = new DatabaseSync(':memory:'); d.exec(mg); d.exec(mg);
+      ok('key-store migration 0021: runs twice, the same columns as the worker makes', JSON.stringify(d.prepare('PRAGMA table_info(site_keys)').all()) === JSON.stringify(sq.prepare('PRAGMA table_info(site_keys)').all())); } }
   L.finish('api', res);
 })().catch(e => { console.log('FAIL crashed — ' + e.stack); console.log('RESULT api 0 1'); process.exit(1); });

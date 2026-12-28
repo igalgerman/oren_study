@@ -4,7 +4,7 @@
 - A job is marked `running` before its post: found so again (restart in the middle) it is never posted again. A job that fails twice stays in the queue. Both raise ONE alarm with the id.
 - State: .runs/jobq/<time>-<id>.json (the job, with its text: local only, deleted once posted), .runs/jobq/filed.json (titles filed here, newer than the GitHub cache), .runs/jobq/done.log.
   python3 tools/runner/jobq.py list | retry <id> | drop <id>"""
-import calendar, json, os, secrets, sys, threading, time
+import calendar, json, os, secrets, subprocess, sys, threading, time
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
@@ -57,7 +57,7 @@ def known_issues(repo, since, runs=None):
     """Issues the GitHub list may not show yet: still in the queue, or filed here after `since`."""
     iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
     out = [{"number": j["id"], "title": j["payload"]["title"], "state": "OPEN", "created_at": iso(j["at"]), "body": "", "labels": []}
-           for _, j in jobs(runs) if j.get("kind") == "gh" and j["payload"].get("repo") == repo and j["payload"].get("title") and not j["payload"].get("pr")]
+           for _, j in jobs(runs) if j.get("kind") == "gh" and j["payload"].get("repo") == repo and j["payload"].get("title") and not j["payload"].get("pr") and not j["payload"].get("rolling_list")]
     return out + [{"number": e["number"], "title": e["title"], "state": "OPEN", "created_at": iso(e["at"]), "body": e.get("body", ""), "labels": []}
                   for e in _read(_dir(runs) / "filed.json", []) if e.get("repo") == repo and e.get("at", 0) >= since]
 
@@ -75,12 +75,57 @@ def _posted_already(job, F):
     c = p.get("comment")
     if not c and not (p.get("title") and not p.get("pr")): return False
     url = f"repos/{p['repo']}/issues/{int(c['n'])}/comments?per_page=100&since={time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(since))}" if c else f"repos/{p['repo']}/issues?state=all&per_page=100"
-    r = F.gh(["api", url], capture_output=True, text=True)
+    r = F.gh(["api", url], capture_output=True, text=True, timeout=F.QUEUED_POST_S)
     if r.returncode: raise RuntimeError("list unreadable")
     got = json.loads(r.stdout or "")
     if c: return any((i.get("body") or "").strip() == F.scrub.scrub_all(c["body"]).strip() for i in got)
     want = F.scrub.scrub_all(p["title"]).strip()
     return any(i.get("title", "").strip() == want and calendar.timegm(time.strptime(i["created_at"], "%Y-%m-%dT%H:%M:%SZ")) >= since for i in got if "pull_request" not in i)
+
+def _open_pr(p, F):
+    """#5309: the open PR of the job's branch (gh may report an error after creating it), or None. An unreadable list raises (nothing is posted)."""
+    head = next((a[5:] for a in p["args"] if a.startswith("head=")), "")
+    if not head: return None
+    if ":" not in head: head = f"{p['repo'].split('/')[0]}:{head}"
+    r = F.gh(["api", f"repos/{p['repo']}/pulls?state=open&head={head}"], capture_output=True, text=True, timeout=F.QUEUED_POST_S)
+    if r.returncode: raise RuntimeError("list unreadable")
+    return next(iter(json.loads(r.stdout or "")), None)
+
+def _rolling_list(job, F):
+    """Append once, or let the caller file the saved non-ready issue."""
+    import intake_cap
+
+    p = job["payload"]
+    repo, item = p["repo"], p["rolling_list"]
+    creator, line = item["creator"], item["line"]
+    marker = f"<!-- file-job:{job['id']} -->"
+
+    attempted_write = False
+
+    def run(args, **kw):
+        nonlocal attempted_write
+        attempted_write |= args[:3] == ["api", "-X", "POST"]
+        return F.gh(args, timeout=F.QUEUED_POST_S, **kw)
+
+    ref = intake_cap.find_list_line(repo, run, creator, marker) if job["fails"] else None
+    timed_out = False
+    if not ref:
+        try:
+            ref = intake_cap.gh_append_line(repo, run)(creator, f"{line}\n\n{marker}")
+        except subprocess.TimeoutExpired:
+            timed_out = attempted_write
+        except (OSError, ValueError, RuntimeError):
+            ref = None
+    if not ref and attempted_write:
+        # A failed response may follow a successful write. Verify that before falling back.
+        # If verification fails, the queue keeps the job for retry.
+        ref = intake_cap.find_list_line(repo, run, creator, marker)
+    if timed_out and not ref:
+        raise RuntimeError("rolling-list write timed out; check the marker on retry")
+    if ref and item["cap_reason"]:
+        intake_cap.log_list(ref, creator, p["title"], p["body"], line, item["cap_reason"])
+    return ref
+
 
 def post(job, runs=None, hc=None):
     """Post one job -> (ok, short reason). Raises Unknown when it may have been posted."""
@@ -94,12 +139,19 @@ def post(job, runs=None, hc=None):
         import journal_events as E
         return bool(E.note(_root(runs), p["source"], "note", detail={"note": p["text"]}, ts=job["at"])), "journal refused it"
     import file as F
-    if job["fails"] and _posted_already(job, F): return True, "already posted"
-    args, body = p["args"], p.get("body")
-    r = F.gh(args, capture_output=True, text=True)
-    if r.returncode: return False, f"gh exit {r.returncode}"
-    try: got = json.loads(r.stdout)
-    except (ValueError, TypeError): got = {}
+    body, got = p.get("body"), None
+    if job["fails"]:
+        if p.get("pr"): got = _open_pr(p, F)      # found = posted: only its labels are left
+        elif _posted_already(job, F): return True, "already posted"
+    if p.get("rolling_list"):
+        ref = _rolling_list(job, F)
+        if ref: return True, ref
+    if got is None:
+        try: r = F.gh(p["args"], capture_output=True, text=True, timeout=F.QUEUED_POST_S)
+        except subprocess.TimeoutExpired: raise Unknown(f"gh was cut after {F.QUEUED_POST_S} s: it may have been posted")
+        if r.returncode: return False, f"gh exit {r.returncode}"
+        try: got = json.loads(r.stdout)
+        except (ValueError, TypeError): got = {}
     n = got.get("number") if isinstance(got, dict) else None
     if p.get("pr") and p.get("labels"):
         if n is None: raise Unknown("the PR was created but its number is unreadable: labels not added")

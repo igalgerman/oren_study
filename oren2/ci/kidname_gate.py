@@ -51,7 +51,7 @@ def named(fs):
 def digest(texts):
     return hashlib.sha256("\n".join(texts).encode("utf-8")).hexdigest()
 
-PAGE_COPY = 200000   # the worker embeds the whole page as one literal (its comments too): a literal this long is that copy,
+PAGE_COPY = 200000   # a worker from before #6242 embeds the whole page as one literal (its comments too): a literal this long is that copy,
                      # left out (the page's own literals count); every worker sentence is far shorter
 
 def sentence_hash(page, worker, fs):

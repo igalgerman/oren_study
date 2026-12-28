@@ -6,14 +6,14 @@ import main_red as M
 
 T0 = 1_800_000_000; MIN = 60
 RED = {"sha": "abcdef1234567", "runs": [
-    {"name": "tests", "status": "completed", "conclusion": "failure", "html_url": "https://x/run/1"},
-    {"name": "kidname", "status": "completed", "conclusion": "success", "html_url": "https://x/run/2"},
-    {"name": "tools", "status": "completed", "conclusion": "timed_out", "html_url": "https://x/run/3"}]}
+    {"name": "tests", "workflow": "tests", "status": "completed", "conclusion": "failure", "html_url": "https://x/run/1"},
+    {"name": "kidname", "workflow": "kidname", "status": "completed", "conclusion": "success", "html_url": "https://x/run/2"},
+    {"name": "tools", "workflow": "tests", "status": "completed", "conclusion": "timed_out", "html_url": "https://x/run/3"}]}
 GREEN = {"sha": "fedcba7654321", "runs": [
-    {"name": "tests", "status": "completed", "conclusion": "success", "html_url": "https://x/run/9"},
-    {"name": "deploy", "status": "completed", "conclusion": "skipped", "html_url": "https://x/run/8"}]}
+    {"name": "tests", "workflow": "tests", "status": "completed", "conclusion": "success", "html_url": "https://x/run/9"},
+    {"name": "deploy", "workflow": "deploy", "status": "completed", "conclusion": "skipped", "html_url": "https://x/run/8"}]}
 PENDING = {"sha": "fedcba7654321", "runs": [
-    {"name": "tests", "status": "in_progress", "conclusion": None, "html_url": "https://x/run/7"}]}
+    {"name": "tests", "workflow": "tests", "status": "in_progress", "conclusion": None, "html_url": "https://x/run/7"}]}
 
 class Fake:
     """gh state: `read` is what the check-runs call returns (None = gh failed), `open` the open main-red issues (None = unreadable)."""
@@ -31,7 +31,7 @@ class Fake:
     def go(s, mins): return M.tick(T0 + mins * MIN, s.io(), s.state)
 
 # #4723: a long post-deploy job (pregen) is no CI gate: gates green + pregen running = green; a failed gate is still red
-PREGEN = {"name": "pregen", "status": "in_progress", "conclusion": None, "html_url": "https://x/run/6"}
+PREGEN = {"name": "pregen", "workflow": "deploy", "status": "in_progress", "conclusion": None, "html_url": "https://x/run/6"}
 assert M.classify({"sha": "x", "runs": GREEN["runs"] + [PREGEN]})[0] == "green"
 assert M.classify({"sha": "x", "runs": RED["runs"] + [PREGEN]})[0] == "red"
 assert M.classify({"sha": "x", "runs": [PREGEN]})[0] == "pending"
@@ -41,6 +41,35 @@ assert M.classify(RED)[0] == "red" and M.classify(RED)[1] == ["tests", "tools"] 
 assert M.classify(GREEN) == ("green", [], "https://x/run/9")
 assert M.classify(PENDING)[0] == "pending" and M.classify({"sha": "x", "runs": []})[0] == "pending" and M.classify(None)[0] == "unreadable"
 assert M.classify({"sha": "x", "runs": RED["runs"] + PENDING["runs"]})[0] == "red"      # a failure is a failure even while another check runs
+
+# #5694: only the `tests` and `kidname` workflows are judged: a failed deploy job files its own 'Deploy failed' task (one fault, one P0)
+DEPLOY = {"name": "deploy", "workflow": "deploy", "status": "completed", "conclusion": "failure", "html_url": "https://x/actions/runs/5/job/1"}
+assert M.classify({"sha": "x", "runs": GREEN["runs"] + [DEPLOY]})[0] == "green"
+assert M.classify({"sha": "x", "runs": [DEPLOY]})[0] == "pending" and M.classify({"sha": "x", "runs": [dict(DEPLOY, workflow="")]})[0] == "pending"
+assert M.classify({"sha": "x", "runs": [dict(DEPLOY, name="name-check", workflow="kidname")]})[:2] == ("red", ["name-check"])
+d1 = Fake(); d1.read = {"sha": "x" * 9, "runs": GREEN["runs"] + [DEPLOY]}
+assert [d1.go(m) for m in (0, 31, 300)] == ["green"] * 3 and not d1.filed, "a failed deploy check opens no main-red task"
+d2 = Fake(); d2.read = {"sha": "x" * 9, "runs": RED["runs"] + [DEPLOY]}; again = []
+io2 = d2.io()._replace(rerun=lambda runs: again.append([r["name"] for r in runs]) or False)
+assert M.tick(T0, io2, d2.state) == "waiting" and M.tick(T0 + 31 * MIN, io2, d2.state) == "filed", "a failed tests check still does"
+assert "deploy" not in d2.filed[0][0] + d2.filed[0][1] and all("deploy" not in names for names in again), (d2.filed, again)
+# the real read: the check run says only its suite; the suite's workflow comes from the runs of that commit (every page: a main head collects a skipped check per comment)
+class _RR:
+    REPO = "o/r"; CFG = {}; ROOT = "/r"; down = ""
+    @classmethod
+    def run(cls, cmd):
+        import json, re
+        path = cmd[-1]; page = int((re.search(r"&page=(\d+)", path) or [0, 1])[1])
+        if cls.down and cls.down in path: return 1, "HTTP 502"
+        if path.startswith("repos/o/r/commits/main/check-runs?"):
+            noise = [{"name": "sweep", "head_sha": "s" * 40, "status": "completed", "conclusion": "skipped", "check_suite": {"id": 1000 + i}} for i in range(100)]
+            last = [{"name": n, "head_sha": "s" * 40, "status": "completed", "conclusion": "failure", "check_suite": {"id": i}, "html_url": "u"} for n, i in (("tools", 1), ("deploy", 2), ("other-app", 3))]
+            return 0, json.dumps({"check_runs": noise if page == 1 else last})
+        assert path.startswith("repos/o/r/actions/runs?head_sha=" + "s" * 40), path
+        return 0, json.dumps({"workflow_runs": [{"check_suite_id": 1, "name": "tests"}, {"check_suite_id": 2, "name": "deploy"}]})
+got = M.default_io(_RR, print).read()
+assert got["sha"] == "s" * 40 and M.classify(got)[:2] == ("red", ["tools"]), M.classify(got)
+for _RR.down in ("check-runs", "actions/runs"): assert M.default_io(_RR, print).read() is None, "a failed read is unreadable, never green"
 
 # red for less than 30 minutes opens nothing
 f = Fake()

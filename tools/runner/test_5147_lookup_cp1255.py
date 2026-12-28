@@ -7,7 +7,7 @@ import lookup as V
 def api(path):
     if "check-runs" in path: return {"check_runs": []}
     if "comments" in path: return [{"body": "VERDICT: PASS \u2713 שלום", "user": {"login": "igalgerman"}}]
-    return {"number": 7, "title": "שלום \u2713", "state": "open", "labels": [], "body": "", "pull_request": {}, "head": {"sha": "abcdef012"}}
+    return {"number": 7, "title": "שלום \u2713", "state": "open", "labels": [], "body": "", "pull_request": {}, "head": {"sha": "abcdef012"}, "user": {"login": "igalgerman"}}
 
 def run(args):
     raw = io.BytesIO()

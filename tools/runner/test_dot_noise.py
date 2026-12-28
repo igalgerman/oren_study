@@ -88,15 +88,15 @@ dl = DL(); dl._send("dq-ddba23", "UPDATE tasks are merged"); dl._send("dq-222222
 check("DotLink does not track a status post for an ACK, but tracks a real one", "dq-ddba23" not in dl.pending and "dq-222222" in dl.pending)
 
 br, sent, flags, log, clk = bridge(); posted = []
-br.post = lambda ch, t: (posted.append(t), "1.1")[1]; br.owner_channel = "COWN"
+br.post = lambda ch, t: (posted.append(t), "1.1")[1]; br.dot_channel = "CDOT"
 r = br.outbox({"by": "inspector", "op": "status", "topic": "news", "text": "PR 9 merged"})
 br.flush(); check("#5270 the news summary op is refused, nothing posted", r == "refused" and posted == [])
 
 # fix round: old 3-field queue item never blocks the drain
 br, sent, flags, log, clk = bridge(); posted = []
-br.post = lambda ch, t: (posted.append(t), "1.1")[1]; br.api_topics = type("T", (), {"ensure": lambda s, t: "C1"})(); br.owner_channel = "COWN"
+br.post = lambda ch, t: (posted.append(t), "1.1")[1]; br.api_topics = type("T", (), {"ensure": lambda s, t: "C1"})(); br.dot_channel = "CDOT"
 br.state["rt"] = {"tokens": 5.0, "t": clk[0], "queue": [["news", "old item", "h0"], ["news", "new item", "h1", "", clk[0]]], "last": {}}
-br._drain(); check("an old 3-field queue item is sent and the queue empties", posted == ["old item", "new item"] and not br.state["rt"]["queue"])
+br._drain(); check("an old 3-field queue item is sent and the queue empties", posted == ["FACTORY INFO old item", "FACTORY INFO new item"] and not br.state["rt"]["queue"])
 # handled is fed by the real paths
 br, sent, flags, log, clk = bridge()
 br.roy["r-abc123"] = {"channel": "C", "ts": "1.1", "state": "received"}

@@ -25,25 +25,29 @@ def _log(runs, msg):
     except OSError: pass
 
 def _read_within(stream, secs):
-    """#2719: stream.read() in a daemon thread, '' if it does not finish in `secs` (an open pipe that never closes)."""
+    """#2719: stream.read() in a daemon thread, None if it does not finish in `secs` (an open pipe that never closes)."""
     import threading
     box = []
     def run():
         try: box.append(stream.read() or "")
         except (OSError, ValueError): box.append("")
     th = threading.Thread(target=run, daemon=True); th.start(); th.join(secs)
-    return box[0] if box else ""
+    return box[0] if box else None
 
 def piped_text(stream=None):
     """#1488: text piped to `save` on stdin ('' for a terminal, no stdin or nothing waiting). Read only when data is ready, so an open stdin that never closes cannot hang the call."""
     stream = sys.stdin if stream is None else stream
+    ready = False
     try:
         if stream is None or stream.isatty(): return ""
         try:
             import select
             if not select.select([stream], [], [], 0.2)[0]: return ""
+            ready = True
         except (ImportError, OSError, ValueError, TypeError): pass         # StringIO / Windows: select cannot poll it
-        return _read_within(stream, 0.5)
+        text = _read_within(stream, 0.5)
+        if text is None: return "(piped text not fully read)" if ready else ""   # #2723: data was waiting: save refuses it, never drops it
+        return text
     except (OSError, ValueError): return ""
 
 OWNER_SECTIONS = ("OWNER LAST MESSAGE", "OPEN QUESTION TO OWNER")      # #4330: the inspector handoff always carries both
@@ -152,6 +156,8 @@ def _tail(path, max_bytes=TAIL_BYTES):
         try: o = json.loads(l)
         except ValueError: continue
         if isinstance(o, dict): out.append(o)
+    if Path(path).name.startswith("rollout-"):      # #6177: a Codex session file
+        import codex_role; out = [c for o in out if (c := codex_role.as_claude(o))]
     return out
 
 def _n(x): return x if isinstance(x, (int, float)) and not isinstance(x, bool) else 0
@@ -256,6 +262,7 @@ def find_transcript(role, sessions, root, cwd, now, known, classify, window_s=60
     """control_sessions.json entry first (when its file exists); else (#3431: also when the recorded session has no file) a session started by hand or not yet recorded:
     the newest .jsonl of the cwd folder changed in the last 10 min whose first prompt is the role's, never an earlier session of the role (its `history`). -> Path|None"""
     e = (sessions or {}).get(role) or {}
+    if e.get("harness") == "codex": return Path(e["transcript"]) if e.get("transcript") and Path(e["transcript"]).exists() else None      # #6177: never a Claude file of an earlier session
     skip = {*(e.get("history") or []), e.get("session")} - {None}      # #3431: an earlier session of the role is never "the real one" (a just-refreshed session has no file yet)
     if e.get("session"):
         rec = transcript_path(root, e.get("cwd") or cwd, e["session"])
@@ -355,6 +362,7 @@ NOTICE = "Context notice: {n}k tokens, hand-off at the next quiet moment (hard r
 # context falls back under, e.g. after a compaction) to update its progress file. #4964 (owner 20 Dec): then, once the file is saved AFTER the notice, the worker's turn
 # has ended and the owner is quiet, the tab is restarted fresh from the file (d["restart"]); no save within OWNER_TASK_RESAVE_S = the notice is sent again.
 # #5015: a failed restart is final for the tab (one alarm to the orchestrator, no more notices); a worker that said RESULT: DONE gets no notice.
+# #5200: the failed record holds the reason; a record without one (a bare time) was made by the full-path argv bug and is tried again.
 OWNER_TASK_TOKENS = 120000
 OWNER_TASK_RE = re.compile(r"owner-task-(\d+)")
 OWNER_TASK_NOTICE = ("Context notice: {n}k tokens. Update your progress file {path} now (done, in progress, next, owner decisions), so a fresh worker can go on from it. "
@@ -365,7 +373,7 @@ def owner_task_progress(issue):
     import owner_task; return owner_task.progress_path(issue)
 
 def said_done(path):
-    """#5015: the worker's newest main-chain text reply holds a line starting `RESULT: DONE` (finished: no progress-file notice; the tab closes after 30 quiet minutes)."""
+    """#5015: the worker's newest main-chain text reply holds a line starting `RESULT: DONE` (finished: no progress-file notice; close_finished closes the tab, #5200)."""
     for o in reversed(_tail(path)):
         if o.get("type") != "assistant" or o.get("isSidechain"): continue
         c = (o.get("message") or {}).get("content")
@@ -373,6 +381,12 @@ def said_done(path):
         if not any(texts): continue
         return any(l.strip().startswith("RESULT: DONE") for t in texts for l in t.splitlines())
     return False
+
+def owner_window(path, now, back_s):
+    """#5200: what close_finished needs from a worker's transcript: {owner_s: seconds since the owner's newest message (inf: none within back_s), done: said RESULT: DONE}. None = no transcript."""
+    if not path: return None
+    oa = owner_last(path, now - back_s)
+    return {"owner_s": now - oa if oa is not None else float("inf"), "done": said_done(path)}
 
 def owner_task_tabs(ts):
     """#4839 pure: live herdr terminals -> {name: address} of the owner-task-<issue> workers."""
@@ -391,7 +405,7 @@ def owner_task_tick(d):
     failed = st.get("_ot_failed") if isinstance(st.get("_ot_failed"), dict) else {}
     keep, sent, kfail = {}, [], {}
     for name, addr in sorted((d.get("tabs") or {}).items()):
-        if name in failed: kfail[name] = failed[name]; continue      # #5015: its restart failed once: final for this tab (no notice, no restart) until the tab is gone
+        if isinstance(failed.get(name), str): kfail[name] = failed[name]; continue      # #5015: its restart failed once: final for this tab (no notice, no restart) until the tab is gone
         tp = d["find"](name)
         tokens = context_tokens(tp) if tp else None
         if tokens is None or tokens < thr: continue      # under the line (or unreadable): the episode is over, re-armed
@@ -409,9 +423,9 @@ def owner_task_tick(d):
                     ok, why = d["restart"](name, addr, issue)
                     d["log"](f"handoff: {name} at {int(tokens / 1000)}k: " + ("restarted fresh from its progress file" if ok else f"restart failed ({why})"))
                     keep[name] = d["now"]      # restarted: the next try waits for a save after this time
-                    if ok: sent.append(name)
+                    if ok: sent.append(name); __import__("hygiene_flags").acted("handoff_owner_task_restart", runs=Path(d["state_file"]).parent if d.get("state_file") else None)
                     else:      # #5015: a failed restart is recorded once: no more notices for this tab, ONE alarm to the orchestrator (never the owner)
-                        del keep[name]; kfail[name] = d["now"]
+                        del keep[name]; kfail[name] = str(why)
                         try: d.get("alarm") and d["alarm"](f"owner-task tab {name} (#{issue}): the fresh restart at ~{int(tokens / 1000)}k failed ({why}); no more progress-file notices for it. "
                                                            f"Restart it by hand from {owner_task_progress(issue)} if the work goes on.")
                         except Exception as e: d["log"](f"handoff: alarm for {name} failed ({e!r})")
@@ -509,7 +523,7 @@ def _tick(d):
     overdue_idle = float(cfg.get("handoff_overdue_idle_s", 20))
     hard_thr = int(cfg.get("handoff_hard_tokens", 250000))      # #1262
     force_on = cfg.get("handoff_overdue_force", True) is not False   # #1262 switch: false = the old behaviour
-    hard_gap_h = float(cfg.get("handoff_hard_min_gap_min", 20)) / 60  # #1383: over the hard size a refresh may follow the last one after this short gap (no loop)
+    hard_gap_h = float(cfg.get("handoff_hard_min_gap_min", 10)) / 60  # #1383: over the hard size a refresh may follow the last one after this short gap (no loop)
     hard_alarm_s = float(cfg.get("handoff_hard_alarm_min", 45)) * 60  # #1383: still not refreshed after this long over the hard size: one alarm with the reason
     hard_st = st.get("_hard") if isinstance(st.get("_hard"), dict) else {}
     nev_st = st.get("_never") if isinstance(st.get("_never"), dict) else {}      # #1654: role -> {sent_at}: the HANDOFF NOW of a never-idle session
@@ -530,13 +544,14 @@ def _tick(d):
         if not addr: mem.pop(role, None); continue
         tp = find_transcript(role, d["sessions"], d["root"], d["cwd"](role), now, d["known"], d["classify"])
         if tp and not tp.exists(): tp = None      # #3350: the recorded session has no file: the same as no transcript
+        moved = bool(d.get("moved")) and d["moved"](role)      # #6177: the owner's row (or the plan) says another tool now: the normal hand-off restarts it there
         fb = ""      # #3350: the fallback used when the context cannot be read ("" = the real reading)
         lastr0 = st.get(role) if isinstance(st.get(role), (int, float)) else None
         if not tp:
             if not mem.setdefault("_nolog", {}).get(role): mem["_nolog"][role] = 1; d["log"](f"handoff: no transcript found for {role}, using the time fallback")
             first = mem.setdefault("_blind", {}).setdefault(role, now)
             age_h = (now - (lastr0 if lastr0 is not None else first)) / 3600
-            if age_h < float(cfg.get("handoff_blind_h", 6)): ctx[role] = None; continue      # #3350: no transcript at all: after handoff_blind_h since the last refresh the session counts as over the limit
+            if age_h < float(cfg.get("handoff_blind_h", 6)) and not moved: ctx[role] = None; continue      # #3350: no transcript at all: after handoff_blind_h since the last refresh the session counts as over the limit
             tokens, fb = role_limit(cfg, role), "time since the last refresh"
         else: mem.get("_blind", {}).pop(role, None)
         if tp and d.get("adopt") and tp.stem != ((d["sessions"] or {}).get(role) or {}).get("session"):      # #1812: a hand-started/resumed session is recorded too (recover.record_session), so its tokens are attributed, not 'unknown'
@@ -557,6 +572,7 @@ def _tick(d):
         lastr = st.get(role) if isinstance(st.get(role), (int, float)) else None
         pending = (st.get("_req") or {}).get(role, 0) > (lastr or 0)      # #1087: usage alarm asked for it (older than the last refresh = stale)
         if pending and not (tokens is not None and tokens >= req_min): pending = False      # #1482: a usage alarm never refreshes a session smaller than this (a fresh session costs more than it saves); the request stays and counts once the context has grown
+        pending = pending or moved
         if role in hard_st and not (bool(tokens) and tokens >= hard_thr > 0): hard_st.pop(role); hard_dirty = True      # #1383: back under the hard size: the episode is over
         rthr = role_limit(cfg, role)      # #1758
         if not pending and (tokens is None or tokens < rthr):
@@ -689,6 +705,8 @@ def _tick(d):
     else:
         a.pop("fails", None); a.pop("last_fail", None); a.pop("retry_at", None); a.pop("disabled", None); a.pop("disabled_at", None); a.pop("alarmed", None); a.pop("defers", None); a.pop("defer_alarmed", None)
         event(sf.parent, now, role, "refreshed", secs=round(time.time() - t_start), usage=bool((st.get("_req") or {}).get(role)))
+        for rule, hit in (("handoff_auto", True), ("handoff_overdue_force", force), ("handoff_never_idle", sent_at is not None)):      # #5907
+            if hit: __import__("hygiene_flags").acted(rule, runs=sf.parent)
         mem.pop(role, None); hard_st.pop(role, None); nev_st.pop(role, None); notice_st.pop(role, None); hold_st.pop(role, None)
         msg = f"handoff: refreshed {role} at {int((tokens or 0) / 1000)}k tokens" + (" (usage alarm)" if (st.get("_req") or {}).get(role) else "")   # refresh() already told the inspector (the orchestrator for the inspector)
     try:

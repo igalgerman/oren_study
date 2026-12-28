@@ -89,9 +89,14 @@ f, st = Fake(), {}; logs = []; f.log = logs.append
 f.screen = "● All done, issue closed.\n\n╭──────────╮\n│ >        │\n╰──────────╯\n  ? for shortcuts · 1 shell\n"
 run(f, ts, 40, st); assert f.tg_out == [] and f.notes == [], (f.tg_out, f.notes)
 assert any("idle-prompt" in l for l in logs), logs
-# #2123: spinner line, screen unchanged 40 min -> alarm once, rule logged
+# #6009: a finished turn can have a suggestion or unsent text at the prompt.
+f, st = Fake(), {}
+f.screen = "✻ Worked for 42s\n\n╭──────────────────────╮\n│ ❯ Review the summary │\n╰──────────────────────╯\n  ? for shortcuts · 1 shell\n"
+run(f, [ROW("inspector")], 40, st)
+assert f.tg_out == [] and f.notes == [] and C.line(st) == "", (f.tg_out, f.notes, C.line(st))
+# #2123, #6009: spinner and populated prompt, unchanged 40 min -> one alarm
 f, st = Fake(), {}; logs = []; f.log = logs.append
-f.screen = "✻ Thinking… (2400s · esc to interrupt)\n\n╭──────────╮\n│ >        │\n╰──────────╯\n  ? for shortcuts\n"
+f.screen = "✻ Thinking… (2400s · esc to interrupt)\n\n╭──────────────────────╮\n│ ❯ Review the summary │\n╰──────────────────────╯\n  ? for shortcuts · 1 shell\n"
 run(f, ts, 40, st); assert len(f.tg_out) == 1 and "frozen" in f.notes[0][1], (f.tg_out, f.notes)
 assert any("active-screen-unchanged" in l for l in logs), logs
 # done / idle with nothing to do is healthy and a working session is not read early

@@ -48,5 +48,38 @@ for name, cache in (("empty", {"open": [], "closed": []}), ("no key", {}), ("unr
     q, _ = tick([1, 10], cache)
     check(f"{name} cache removes nothing", q == [1, 10], q)
 
+# A tight week pauses the alarm clock while event triggers still queue tasks.
+hour = 3600
+world = {"flow": {}}
+runs = K.setup(G, K.FakeGH([issue(1), issue(2)]), world=world,
+               propose=lambda t: (False, "claude exit 1: down", 0))
+week = {"week_pct": 95.0, "week_projected": 130.0}
+G.IO["week"] = lambda: week
+before_wait = {"ts": NOW - 27 * hour, "why": "blocked"}
+G._write(runs / G.STATE, {"queue": {"1": before_wait}})
+
+def queue_alarms():
+    return [message for name, message in K.ALARMS if name == "groom-queue"]
+
+G.tick(NOW, runs)
+world["flow"]["two_fix_verdicts"] = [2]
+G.tick(NOW + 30 * hour, runs)
+G.tick(NOW + 60 * hour, runs)
+check("no queue alarm across days of intentional waiting", queue_alarms() == [], queue_alarms())
+expected_queue = {"1": before_wait, "2": {"ts": NOW + 30 * hour, "why": "fix2"}}
+queue = G._read(runs / G.STATE, {}).get("queue")
+check("wait preserves entries and their original timestamps and reasons", queue == expected_queue, queue)
+
+week = {"week_pct": 40.0, "week_projected": 80.0}
+G.tick(NOW + 85 * hour, runs)
+check("no queue alarm 25 h after the last waiting tick", queue_alarms() == [], queue_alarms())
+G.tick(NOW + 87 * hour, runs)
+alarms = queue_alarms()
+check("both tasks count 27 h after the last waiting tick", len(alarms) == 1 and "2 task(s)" in alarms[0], alarms)
+G.tick(NOW + 87 * hour + 60, runs)
+check("queue alarm only once on the same day", len(queue_alarms()) == 1, queue_alarms())
+G.tick(NOW + 111 * hour, runs)
+check("still unjudged: queue alarm returns the next day", len(queue_alarms()) == 2, queue_alarms())
+
 if fails: print("FAIL\n- " + "\n- ".join(fails)); sys.exit(1)
 print("OK")

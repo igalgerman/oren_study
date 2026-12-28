@@ -1,4 +1,4 @@
-"""#4339 (factory 10x step 4): the review effort rule. Opus medium is the default review; Opus high only for Tier R files (and the Tier R issue labels),
+"""#4339 (factory 10x step 4): the review effort rule. Opus medium is the default review; Opus high only for Tier R files (and the Tier R issue labels), approver.REVIEW_HIGH (runner.py, config.toml),
 the core label, money and security (labels, or a money / secret word in a changed file name: approver.keep_word_path); never below medium. Opus high costs about 2.9 times medium and sends back about the same share.
   - pick(): (effort, why) of one review. The ONE place in config: tools/runner/config.toml [review_effort] (tiered, high_labels). tiered = false, or the
     quality guard file, = the previous rule (runner.floors with the issue's effort: effort:high -> high, an asked higher effort kept).
@@ -60,7 +60,9 @@ def pick(labels, files, cfg=None, runs=None, effort=None):
         if tf := [f for f in files if runner.tier_r_path(f)]: return "high", f"Tier R file {tf[0]}"
     except Exception: pass
     try:
-        import approver      # money and security by file name (secret, token, credit_, billing ...): no money/security label exists
+        import approver
+        if hf := [f for f in files if f in approver.REVIEW_HIGH]: return "high", f"factory file {hf[0]}"      # #5713: runner.py, config.toml
+        # money and security by file name (secret, token, credit_, billing ...): no money/security label exists
         if kf := [f for f in files if approver.keep_word_path(f)]: return "high", f"money or security file {kf[0]}"
     except Exception: pass
     high = t.get("high_labels", HIGH_LABELS)

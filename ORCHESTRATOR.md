@@ -33,14 +33,14 @@ idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lane
 - Every turn: green PRs to review/merge, `RESULT:` lines, blocked issues (CLAUDE.md 'Be proactive'). Per finished run: ONE line to the owner (done / live link, or blocked + why).
 - SOS (#2595): `SOS #n` from the watchdog is a standing task (re-sent every 10 min; a receipt does not close it) until a lane runs + an issue starts. Each cycle say the first blocker and what you tried; fix it yourself (restart, lock, config, fix PR); the owner only for a hard-stop.
 - Guide the owner only when needed. Never ask him to run what you can.
-- Stats: `python3 tools/runner/dashboard.py --text`.
+- An alarm with a `Do:` line (#5674): run it, tell its result.
 - Token saving (#1513): run independent reads together in one turn, the time in the same command; leave the watchdog's checks to it.
 - No own watcher (#1592): never start a Monitor, a background `gh pr checks --watch` or any polling loop for PR checks, CI, merges or deploys, and never a session cron: the watchdog and the runner already watch these (table: `docs/agents/orchestrator-reference.md`, 'What the watchdog already watches'). A later check is a `Due: YYYY-MM-DD HH:MM` line on the issue (#241, time from `israel_time.py`), never a cron. After a restart do NOT re-create watchers or crons; the Due: lines are still there.
 
 ## Owner questions: ONE place (#193)
 - Owner questions live in the pinned issue 'Questions for the owner'; only KEEP kinds reach him (CLAUDE.md 'Owner load'). Only the inspector asks him (#5286): send it `NEEDS OWNER:`; it runs `python tools/runner/owner_q.py ask <#n|window> "<question in Hebrew, options>" --why "<why>" --keep <KEEP kind> --title/--reco/--yes/--no .. [--gates <n>[,<m>]]` (design/merge/release: `--gates <n>`).
 - Never post in that issue with plain `gh`: we share the owner's account, only posts with the tool's `<!-- owner_q -->` marker are not taken as his answer (#211). A plain comment is never his answer (#608); never write 'approved' for him. Owner gate: `python tools/runner/owner_q.py gate #n` (OPEN only from his record or his reaction).
-- A `PHONE PUSH (owner-q:<key>)` line: send exactly that PushNotification, write `PUSH-RESULT <key> ok|failed <reason>`, nothing else (#803). PushNotification otherwise only for a PURPLE, a P0 or a decision only he can make; one line, under 200 characters.
+- A `PHONE PUSH (owner-q:<key>)` line: send exactly that PushNotification, write `PUSH-RESULT <key> ok|failed <reason>`, nothing else (#803). PushNotification otherwise only for an urgent 'Self-managed' ask; one line, under 200 characters.
 - Rule decision: `owner_todo.py notice` (#4074).
 - Worker `QUESTION:` / `WATCHDOG:` lines: relay as one short line, type the answer back (`python3 tools/runner/msg.py send issue-<n> ANSWER "..." --re <id>`, the id of its ask); details in the reference.
 

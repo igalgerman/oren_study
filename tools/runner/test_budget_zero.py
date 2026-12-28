@@ -249,7 +249,60 @@ assert B.OFF_SHARE < sh < B.ON_SHARE, sh
 p3 = r.governor_pass(3, now=T0 + 5400, ready=5, waiting=5)
 s3 = gj()
 assert p3["lanes"] == 1 and s3["lanes"] == 1 and s3["budget_zero_capped"] == T0 + 3600 and "budget_zero" not in s3, (p3, s3)
-usage_at(T0 + 7200, 50.0); p4 = r.governor_pass(3, now=T0 + 7200, ready=5, waiting=5)      # a full recovery (share >= 1) the same day: the cap stays too
-assert p4["lanes"] == 1 and gj()["budget_zero_capped"] == T0 + 3600, gj()
+usage_at(T0 + 7200, 10.0); p4 = r.governor_pass(3, now=T0 + 7200, ready=5, waiting=5)      # #5995 a full recovery (share >= 1) the same day: the formula's count, the cap mark stays
+s4 = gj()
+assert p4["lanes"] == p4["formula_lanes"] > 1 and s4["budget_zero_capped"] == T0 + 3600 and "budget_zero" not in s4, s4
 print("ok #4035 capped survives in governor.json across passes")
+
+# 14. #5995 after the brake: a forecast with room (share >= 1) lifts the floor of 1; the mark of the day stays, so no second 0
+USED = {"since": None, "capped": NOW - 60}
+def after(g_, mem=USED, now=NOW): return B.apply(g_, now, TARGET, False, mem=mem)
+room, tight = gv(60.0, 100, lanes=5), gv(85.0, 100, lanes=5)      # share 1.0 and 0.17
+a = after(room)
+assert a["lanes"] == 5 and a["budget_zero_capped"] == NOW - 60 and "budget_zero" not in a, a
+assert "floor lifted" in a["why"] and "forecast" in a["why"] and "owner boost" not in a["why"], a["why"]
+assert after(gv(60.1, 100, lanes=5))["lanes"] == 1, "a share just under 1 does not lift"
+by_since = after(room, mem={"since": NOW - B.BRAKE_S})
+assert by_since["lanes"] == 5 and by_since["budget_zero_capped"] == NOW, "the pass that ends the brake may lift at once and still marks the day"
+fl = after(tight)
+assert fl["lanes"] == 1 and "floor 1" in fl["why"] and "floor lifted" not in fl["why"], fl
+for miss in ({"rates": None}, {"week_pct": None}, {"week_reset": None}, {"week_reset": NOW - 1}):
+    m = after({**room, **miss})
+    assert m["lanes"] == 1 and m["budget_zero_capped"] == NOW - 60 and "floor lifted" not in m["why"], (miss, m)
+st = after({**room, "lanes": 0, "stop": True})
+assert st["lanes"] == 0 and st["stop"] is True and st["budget_zero_capped"] == NOW - 60, "the stop holds, and the day's mark survives it"
+assert after(tight, mem={"since": NOW - 60})["lanes"] == 0
+
+# 14b. the real chain: one pass after the other through governor.json, rules through gov_rules.json
+import gov_rules as GR
+def rule(kind, lanes, by, at):
+    st, ru, text = GR.add_rule(GR.load(r.RUNS), kind, lanes, 2, "test", by, at, RESET, quote="use the whole week" if by == GR.OWNER else ""); assert ru, text
+    GR.save(st, r.RUNS)
+def no_rules(): (r.RUNS / GR.NAME).unlink(missing_ok=True)
+def one(t, week, capped=None, **k):
+    if capped: (r.RUNS / "governor.json").write_text(json.dumps({"lanes": 1, "at": t - 300, "budget_zero_capped": capped, "week_reset_seen": RESET}), encoding="utf-8")
+    usage_at(t, week); out = r.governor_pass(3, now=t, ready=7, waiting=7); s = gj()
+    assert s["lanes"] == out["lanes"] and s["budget_zero_capped"] == CAP and "budget_zero" not in s, s
+    return s
+CAP = T0 + 3600; t = T0 + 4000
+# 25 Dec 12:33: the base burn is corrected, the share still under 1, the brake used up
+no_rules(); rule("boost", 3, GR.OWNER, t - 60)
+s = one(t, 78.2, capped=CAP); assert s["lanes"] == 1 and s["owner_lanes"] == 3, s
+no_rules(); rule("boost", 3, GR.GOVERNOR, t - 60)
+s = one(t, 78.2, capped=CAP); assert s["lanes"] == 1 and "floor lifted" not in s["why"], s
+# The forecast recovers, then tightens again. A new owner order applies subject to the budget.
+no_rules()
+s = one(t, 10.0, capped=CAP); assert s["lanes"] == s["formula_lanes"] > 1 and "floor lifted" in s["why"], s
+s = one(t + 300, 85.0); assert s["lanes"] > 1 and s["formula_lanes"] == 1, s
+rule("boost", 2, GR.OWNER, t + 400)
+s = one(t + 600, 85.0); assert s["lanes"] == 1 and s["owner_lanes"] == 2, s
+no_rules()
+s = one(t + 900, 85.0); assert s["lanes"] == 1, s
+# what the earlier steps held or lowered stays, with room in the week (share >= 1) and the brake used up
+rule("cap", 2, GR.OWNER, t); s = one(t + 60, 10.0, capped=CAP); assert s["lanes"] == 2, s
+no_rules(); rule("pause", 0, GR.OWNER, t); s = one(t + 60, 10.0, capped=CAP); assert s["lanes"] == 0 and s["pause_until"], s
+no_rules()
+s = one(t + 60, 99.9, capped=CAP); assert s["stop"] and "floor" not in s["why"] and "0 lanes" in s["line"], s      # the week stop, and the mark goes on after it
+s = one(t + 1860, 85.0); assert s["lanes"] == 1, s
+print("ok #5995 the forecast lifts the floor after the brake")
 r.DRY = True

@@ -87,6 +87,46 @@ log, kw = fakes(look.get)
 assert r.auto_resume([I(185, B)], **kw) == [] and not log["comments"] and not log["told"]   # said once, not every pass
 print("ok auto_resume cap 2")
 
+# ---- #5459: a task whose 'Blocked by' issue is open is left alone at review / merge ----
+def BL(n, by): return {**I(n, B), "body": f"## Acceptance\n- x\n\nBlocked by: #{by}"}
+rev_ = {"pr": 4627, "mergeable": "MERGEABLE", "verdict": "", "sha": "s1"}
+mrg_ = {**rev_, "verdict": "VERDICT: PASS"}
+_sv = (r.blocker_open, r.stack_refusal)
+open_ = {4882}
+r.blocker_open, r.stack_refusal = (lambda m: m in open_), (lambda ns, **k: "")     # stack_refusal (#5066) reads the parent PR on gh: here it is merged
+try:
+    for n, info in ((3913, rev_), (3914, mrg_)):
+        for _ in range(3):                                       # more passes than AUTO_RESUMES: nothing is counted
+            iss = [BL(n, 4882)]
+            log, kw = fakes({n: info}.get)
+            assert r.auto_resume(iss, **kw) == [] and log == {"labels": [], "comments": [], "told": []}, (n, log)
+            assert iss[0]["labels"] == B and r.take_resume(n) == "", iss
+    print("ok #5459 open blocker: review / merge stays blocked, nothing changed or counted")
+    # the same rule as every start: a blocker that waits for the owner's merge OK, or that the task is stacked on, does not hold it
+    held = {"pr": 1, "sha": "a"}
+    for n, d, name, val in ((3915, 4882, "merge_ok_hold", held), (3916, 3916, "stacked_on", {"4882": held})):    # the run files of those two states
+        (r.RUNS / str(d)).mkdir(parents=True, exist_ok=True); r._resume_file(d, name).write_text(json.dumps(val))
+        log, kw = fakes({n: mrg_}.get)
+        assert r.auto_resume([BL(n, 4882)], **kw) == [(n, "merge")], (name, log)
+        r._resume_file(d, name).unlink(); r.take_resume(n); r.take_resume_verdict(n); r.take_resume_sha(n)
+    print("ok #5459 covered blocker does not hold")
+    # the blocker closed: the next pass resumes at the same step, as attempt 1
+    open_.clear()
+    for n, info, step in ((3913, rev_, "review"), (3914, mrg_, "merge")):
+        log, kw = fakes({n: info}.get)
+        assert r.auto_resume([BL(n, 4882)], **kw) == [(n, step)] and "auto-resume 1/2" in log["comments"][0][1], log
+        r.take_resume(n); r.take_resume_verdict(n); r.take_resume_sha(n)
+    print("ok #5459 blocker closed: resumed at the same step")
+    # a fix or resolve run, and a red PR (#3492), still go although the blocker is open
+    open_.add(4882)
+    for n, info, step in ((3917, {**rev_, "verdict": "VERDICT: FIX add test"}, "fix"), (3918, {**mrg_, "mergeable": "CONFLICTING"}, "resolve"),
+                          (3919, {**mrg_, "ci_red": ["tools"]}, "merge")):
+        log, kw = fakes({n: info}.get)
+        assert r.auto_resume([BL(n, 4882)], **kw) == [(n, step)], (n, log)
+        r.take_resume(n); r.take_resume_verdict(n); r.take_resume_sha(n)
+    print("ok #5459 fix / resolve / red PR resume with an open blocker")
+finally: r.blocker_open, r.stack_refusal = _sv
+
 # lookup from gh JSON (pure part)
 pj = {"number": 251, "mergeable": "CONFLICTING", "headRefOid": "abc",
       "commits": [{"committedDate": "2026-11-26T10:00:00Z"}, {"committedDate": "2026-11-26T11:00:00Z"}],
@@ -100,10 +140,12 @@ _i = r.pr_resume_info(pj2)
 assert _i["test"] == "TEST: FAIL help -> read is silent", _i
 st, red = r.resume_of(_i)
 assert st == "fix" and red.startswith("VERDICT: FIX") and "help -> read is silent" in red, (st, red)
-assert r.resume_of(r.pr_resume_info(dict(pj2, comments=pj2["comments"] + [{"body": "TEST: PASS", "createdAt": "2026-11-26T13:00:00Z"}]))) == ("merge", "VERDICT: PASS")
+assert r.resume_of(r.pr_resume_info(dict(pj2, comments=pj2["comments"] + [{"body": "TEST: PASS", "createdAt": "2026-11-26T13:00:00Z"}]))) == (st, red)
 assert r.resume_of(r.pr_resume_info(dict(pj, mergeable="MERGEABLE"))) == ("merge", "VERDICT: PASS")   # no test yet: merge step, which runs the tester gate
 old_fail = dict(pj, mergeable="MERGEABLE", comments=[{"body": "TEST: FAIL old head", "createdAt": "2026-11-26T09:00:00Z"}, *pj["comments"]])
-assert r.resume_of(r.pr_resume_info(old_fail))[0] == "merge"      # a FAIL on an older head does not count
+from unittest.mock import patch
+with patch.object(r, "mech_root", return_value=(None, "diff unavailable")):
+    assert r.resume_of(r.pr_resume_info(old_fail))[0] == "fix"  # an unreadable older FAIL stands
 print("ok #618 resume_of: TEST: FAIL for the head -> fix")
 
 # #3494: a head that already has a review PASS in the review log is never reviewed again, even when its VERDICT comment is not found; a new head still is
@@ -152,17 +194,21 @@ print("ok park_issue labels")
 _names = ("gh", "run", "set_labels", "stat", "set_where", "issue_over", "tell_orchestrator", "find_pr", "branch_of", "agent",
           "ci_integrate", "remote_review", "remote_tester", "remote_fix", "remote_worker", "remote_task", "find_pr_merged", "deploy_main", "sync_main", "remove_worktree", "close_windows", "live_proof")
 _saved = {k: getattr(r, k) for k in _names}
-def e2e(n, step, verdicts, integ, where="remote", stored="", real_review=False, tests=None, sha="", prview=None):
-    calls = {"agent": [], "cloud": [], "review": 0, "fix": 0, "worker": 0, "labels": [], "comments": [], "test": [], "fixtext": [], "ci": 0, "stat": []}
+def e2e(n, step, verdicts, integ, where="remote", stored="", real_review=False, tests=None, sha="", prview=None, rest=None, on_fix=None):
+    calls = {"agent": [], "cloud": [], "review": 0, "fix": 0, "worker": 0, "labels": [], "comments": [], "test": [], "fixtext": [], "ci": 0, "stat": [], "statx": []}
     ts = list(tests or [])
+    __import__("shutil").rmtree(r.RUNS / "fixlock", ignore_errors=True)      # #5913: every run is its own world, all on PR 99
     r.remote_tester = lambda n, pr, level, *a, **k: calls["test"].append(level) or ("shots", ts.pop(0) if ts else "TEST: PASS")   # #618
     def _gh(*a, **k):
         if a[:2] == ("issue", "comment"): calls["comments"].append(a[3])
+        if rest and (a[0] == "api" or a[:2] == ("issue", "view")): return __import__("prfake").gh(rest)(*a, **k)      # #6217: the PR as it is NOW, for the real pre-check
+        if a[:2] == ("pr", "view") and "state,isDraft,headRefOid,commits,comments" in a[-1]:
+            return 0, json.dumps({"number": 99, "state": "OPEN", "headRefOid": "sha1", "comments": [], **(prview or {})})
         if prview and a[:2] == ("pr", "view"): return 0, json.dumps({k_: v_ for k_, v_ in prview.items() if k_ in a[a.index("--json") + 1].split(",")})
         return 0, "sha1"
     r.gh = _gh
     r.run = __import__("restfake").wrap(lambda cmd, *a, **k: (0, '{"comments": []}' if cmd[1:3] == ["issue", "view"] else ""))  # #4301: the RESULT-line issue read is answered
-    r.stat = lambda n_, lane, ev, **k: calls["stat"].append(ev); r.set_where = lambda *a: None
+    r.stat = lambda n_, lane, ev, **k: (calls["stat"].append(ev), calls["statx"].append({"issue": n_, "event": ev, **k})); r.set_where = lambda *a: None
     r.issue_over = lambda n, since: False; r.tell_orchestrator = lambda t: None
     r.set_labels = lambda n, add=(), remove=(): calls["labels"].append((tuple(add), tuple(remove)))
     r.find_pr = lambda n: 99; r.branch_of = lambda n: f"lane/{n}"
@@ -170,7 +216,7 @@ def e2e(n, step, verdicts, integ, where="remote", stored="", real_review=False, 
     vs = list(verdicts)
     if not real_review:
         r.remote_review = lambda *a, **k: (calls.__setitem__("review", calls["review"] + 1), (lambda v: (v, v.splitlines()[-1]))(vs.pop(0)))[1]
-    r.remote_fix = lambda n, sess, text, *a, **k: calls["fixtext"].append(text) or calls.__setitem__("fix", calls["fix"] + 1) or "RESULT: DONE"
+    r.remote_fix = lambda n, sess, text, *a, **k: calls["fixtext"].append(text) or calls.__setitem__("fix", calls["fix"] + 1) or (on_fix and on_fix()) or "RESULT: DONE"
     r.agent = lambda name, *a, **k: calls["agent"].append(name) or ("", "RESULT: STUCK cannot")
     r.remote_task = lambda n, text, *a, **k: calls["cloud"].append(text) or "RESULT: STUCK cannot"     # #289: a cloud lane resolves in the cloud
     ig = list(integ)
@@ -418,6 +464,45 @@ assert res.startswith("DONE") and c["fix"] == 0 and c["review"] == 0 and c["work
 assert _pp == ["a; b"], _pp
 assert not any("head moved" in b for b in c["comments"]), c["comments"]
 print("ok #1467 e2e resume-at-fix with PASS-NOTES on a moved head")
+
+# ---- #6217: a resume on a stored pre-check bounce runs the pre-check again on the PR as it is now, never a fix round on the old text ----
+_BOUNCE = r.precheck.verdict_text(["the PR body has no `Fixes #6217` line"])
+assert r.fix_resume(_BOUNCE, {"verdict": _BOUNCE}) == ("review", "", "") and r.fix_resume(_BOUNCE, {}) == ("review", "", "")
+assert r.fix_resume(_BOUNCE, {"verdict": "VERDICT: PASS"})[0] == "merge"
+assert r.fix_resume(_BOUNCE, {"verdict": "VERDICT: FIX add test"}) == ("fix", "VERDICT: FIX add test", "")      # a real review FIX on the head wins over the stored bounce
+assert r.fix_resume("TEST: FAIL repro", {"verdict": ""})[0] == "fix"
+def _bounced(n, body, verdicts, stored=_BOUNCE, test=True, on_fix=None):
+    """a run that resumes at `fix`: the PR's own comment holds the stored verdict, its body is `body` now; the real pre-check reads it"""
+    rest = {"body": body, "labels": [], "files": [{"path": p_, "additions": 1, "deletions": 0} for p_ in ("tools/a.py", "tools/test_a.py")[:1 + test]], "state": "OPEN", "mergeable": "MERGEABLE",
+            "statusCheckRollup": [{"name": "tools", "status": "COMPLETED", "conclusion": "SUCCESS"}]}
+    pj = {"number": 99, "mergeable": "MERGEABLE", "headRefOid": "h" * 40, "commits": [{"committedDate": "2026-11-26T10:00:00Z"}],
+          "comments": [{"body": stored, "createdAt": "2026-11-26T12:00:00Z"}]}
+    runs, r.RUNS = r.RUNS, Path(__import__("tempfile").mkdtemp(prefix="runs-6217-"))      # the same PR and head in every case: its review log must not leak into the next
+    try: return e2e(n, "fix", verdicts, [(0, "")], stored=stored, sha="h" * 40, prview=pj, rest=rest, on_fix=on_fix and (lambda: on_fix(rest)))
+    finally: r.RUNS = runs
+# the body was corrected after the bounce: the pre-check passes, the review starts, no fix round
+res, c = _bounced(6217, "Fixes o/r#6217", ["TEST: T0\nVERDICT: PASS"])
+assert res.startswith("DONE") and (c["worker"], c["fix"], c["review"]) == (0, 0, 1) and "precheck_fix" not in c["stat"], (res, c)
+# still failing, for another reason now: the fix round gets the fresh text
+def _repair(rest): rest["body"] += "."; rest["files"].append({"path": "tools/test_a.py", "additions": 1, "deletions": 0})      # the worker adds the missing test
+_OLD = r.precheck.verdict_text(["an old point that is gone"])
+res, c = _bounced(6218, "Fixes o/r#6218", ["TEST: T0\nVERDICT: PASS"], stored=_OLD, test=False, on_fix=_repair)
+assert res.startswith("DONE") and (c["fix"], c["review"]) == (1, 1) and c["stat"].count("precheck_fix") == 1, (res, c)
+assert "no test in the PR" in c["fixtext"][0] and "old point" not in c["fixtext"][0], c["fixtext"]
+# #2026: the runner marks the bounce and the head, so F6 counts only what a reviewer sent back
+assert [(e.get("bounce"), e.get("head")) for e in c["statx"] if e["event"] == "review_fix"] == [(True, "h" * 40)], c["statx"]
+assert r.causes.review_counts(c["statx"])[1] == [], c["statx"]
+# ... and it is no review round: every real FIX round is still there after it
+_fixes = [f"VERDICT: FIX add the test {k}" for k in range(r.FIX_ROUNDS)]
+res, c = _bounced(6219, "Fixes o/r#6219", [*_fixes, "TEST: T0\nVERDICT: PASS"], test=False, on_fix=_repair)
+assert res.startswith("DONE") and c["fix"] == r.FIX_ROUNDS + 1 and c["review"] == r.FIX_ROUNDS + 1, (res, c)
+# a real review FIX and a tester FAIL still go straight to the fix round, also when the pre-check would pass
+for _n, _st in ((6220, "VERDICT: FIX add test"), (6221, r.resume_of({"verdict": "VERDICT: PASS", "test": "TEST: FAIL help is silent"})[1])):      # the text a resume really stores
+    res, c = _bounced(_n, f"Fixes o/r#{_n}", ["TEST: T0\nVERDICT: PASS"], stored=_st, on_fix=lambda rest: rest.update(body=rest["body"] + "."))
+    assert res.startswith("DONE") and (c["fix"], c["review"]) == (1, 1) and ("add test" if _n == 6220 else "help is silent") in c["fixtext"][0] and "precheck_fix" not in c["stat"], (_n, res, c)
+    _f = [e for e in c["statx"] if e["event"] == "review_fix"]      # #2026: a real review FIX counts, a tester FAIL does not
+    assert len(_f) == 1 and not _f[0].get("bounce") and len(r.causes.review_counts(c["statx"])[1]) == (1 if _n == 6220 else 0), (_n, _f)
+print("ok #6217 a resume on a pre-check bounce runs the pre-check again")
 
 # ---- #1209: after a PC reboot an in-progress issue with an open lane PR and no live run is picked up again at the right step ----
 def orph(issues, look, live=(), locked=(), seen=None, now=1000.0, where=lambda n: "remote"):

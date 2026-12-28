@@ -122,7 +122,7 @@ CACHE_MAX_AGE = 3600     # #2270: the live state reads the shared cache up to th
 def _cache():
     try:
         import ghcache
-        return ghcache.load() if ghcache.freshness(max_age=CACHE_MAX_AGE)[0] == "ok" else None
+        return ghcache.view() if ghcache.freshness(max_age=CACHE_MAX_AGE)[0] == "ok" else None
     except Exception: return None
 
 def _gh(*a):
@@ -191,6 +191,10 @@ def live_state(cache=None, gh=_gh, runs=None):
     if prs is None: L.append("open PRs: unknown")
     else:
         L.append(f"open PRs: {len(prs)}" + "".join(f"\n  #{p['number']} {'draft ' if p.get('isDraft') else ''}{p['title'][:70]}" for p in prs[:15]))
+    try:      # #5216: the PRs the review reminder skips stay visible (written by the watchdog's orch_idle_tick)
+        h = json.loads((runs / "held_prs.json").read_text(encoding="utf-8")); age = time.time() - h["at"]
+        if h["prs"] and age < CACHE_MAX_AGE: L.append(f"held PRs ({age:.0f} s old): " + ", ".join(f"#{n} {why}" for n, why in sorted(h["prs"].items(), key=lambda x: int(x[0]))))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError): pass
     if iss is None: L.append("open issues: unknown")
     else:
         import no_lane as NL; iss = [i for i in iss if NL.is_task(i)]      # #5344: tasks only, the board's number

@@ -107,16 +107,16 @@ try:
         base = r.governor_pass(2, now=NOW, ready=20, models={"sonnet": 2})
         assert base["rule"] == "measured cost" and base["cost"]["lanes"] == base["lanes"] and not base["stop"], base
         assert "measured cost" in r.decision_line(base, 2) or "measured cost" in base["why"], base
-        # the owner's override wins over the measured count: lanes N and the other modes
+        # the lower of the owner order and the measured budget count wins
         for mode, want in (("1", 1), ("6", 6)):
             clean(); put_usage(40.0, NOW); put_hist(NOW, hist)
             (r.RUNS / "override.json").write_text(json.dumps(r.override_make(mode, NOW)))
             g = r.governor_pass(2, now=NOW, ready=20, models={"sonnet": 2})
-            assert g["lanes"] == min(want, g["n_hi"]) and g["override"]["n"] == int(mode), (dry, mode, g)
+            assert g["lanes"] == min(want, base["lanes"]) and g["override"]["n"] == int(mode), (dry, mode, g)
         # the week hard stop stays whatever the formula says
         clean(); put_usage(97.5, NOW); put_hist(NOW, hist)
         g = r.governor_pass(2, now=NOW, ready=20, models={"sonnet": 2}); assert g["stop"], g
-    # off switch = the existing lane override: `lanes N` / `normal`: `normal` leaves the count to the formula, `lanes N` fixes it (checked above)
+    # off switch = the existing lane override: `lanes N` / `normal`: `normal` leaves the count to the formula, `lanes N` caps it (checked above)
     # a broken or missing history file: the core's count, no error
     r.DRY = True
     clean(); put_usage(40.0, NOW); (r.RUNS / "usage_hist.jsonl").write_text("not json\n{]\n", encoding="utf-8")
@@ -131,7 +131,7 @@ try:
 finally:
     r.DRY = _old[0]
     clean()
-print("ok #1342 governor_pass: override wins, stop and brake unchanged")
+print("ok #1342 governor_pass: owner and budget limits, stop and brake")
 
 # --- one simulated week (hourly passes): the true cost of an agent hour 0.25 %/h, control 0.15 %/h, work always ready.
 #     The meter is read in whole points (as the panel does); the first day has no measure yet (the core's 2 lanes).

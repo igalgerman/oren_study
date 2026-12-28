@@ -5,7 +5,7 @@
 - gate(): the line `asks: asked N, answered or filed N`; a mismatch blocks the inspector's reply (Stop hook .claude/hooks/ask_gate.py, exit 1 of `check`).
 - A repeated ask (same words twice, case/punctuation ignored) is marked REPEAT, keeps the FIRST date and goes to the top of the queue.
 Alarm and count lines hold ids and numbers only, never the words (they may travel through channels). The words stay in the private file.
-CLI: ask_ledger.py add "<owner message>" | file ID ISSUE | answer ID "<text>" | list | check
+CLI: ask_ledger.py add "<owner message>" | file ID ISSUE | answer ID "<text>" | list | check | merge FILE|- (another machine's ledger, #5661)
 State: <home>/ask_ledger.json = {"items": [{id, words, at, first_at, issue, answer, status, repeat, repeat_of, alarmed}]}"""
 import json, re, sys, time
 from pathlib import Path
@@ -34,11 +34,11 @@ def relayed(message):
     return bool(_RELAYED.match(str(message or "")))
 
 def split_items(message):
-    """One owner message -> its items: one per line / bullet / sentence / " + " part (#5345). Empty bits are dropped; a Slack footer line is dropped (#3450)."""
+    """One owner message -> its items: one per line / bullet / sentence / " + " part (#5345; a plus between two digits is a sum, not a split). Empty bits are dropped; a Slack footer line is dropped (#3450)."""
     out = []
     for line in str(message or "").splitlines():
         if _FOOTER.match(line.strip()): continue
-        for s in re.split(r"(?<=[.!?])\s+|\s+\+\s+", _BULLET.sub("", line).strip()):
+        for s in re.split(r"(?<=[.!?])\s+|(?<![\d\s])\s+\+\s+|(?<=\d)\s+\+\s+(?![\d\s])", _BULLET.sub("", line).strip()):
             s = s.strip()
             if len(re.sub(r"[\W_]+", "", s)) >= 2: out.append(s)
     return out
@@ -74,6 +74,26 @@ def answer(iid, text, home=None, now=None):
     if not str(text or "").strip(): raise ValueError("empty answer")
     return _close(iid, home, answer=str(text).strip())
 
+def merge(data, home=None, blanked=None):
+    """#5661: add the entries of another machine's ledger (its file's bytes) -> how many were added. Nothing here is changed or written
+    twice; ids are new; a token that looks like a secret does not come in (blanked: gets the new ids of those). ValueError: not a ledger."""
+    sys.path.append(str(HERE.parent / "backup")); import backup
+    theirs = json.loads(data.decode("utf-8-sig"))
+    if not isinstance(theirs, dict) or not isinstance(theirs.get("items"), list): raise ValueError("not a ledger file")
+    d = load(home); items = d["items"]; have = {(i.get("at"), i.get("words")): i["id"] for i in items}; new_id = {}; added = []
+    n = max([int(re.sub(r"\D", "", i["id"]) or 0) for i in items] + [0])
+    for old in theirs["items"]:
+        if not isinstance(old, dict) or not old.get("id"): continue
+        it = {k: backup.blank_secrets(v)[0] if isinstance(v, str) else v for k, v in old.items()}
+        k = (it.get("at"), it.get("words"))
+        if k in have: new_id[old["id"]] = have[k]; continue
+        n += 1; new_id[old["id"]] = have[k] = it["id"] = f"a{n}"; added.append(it)
+        if blanked is not None and any(it.get(f) != old.get(f) for f in it if f != "id"): blanked.append(it["id"])
+    for it in added:
+        if it.get("repeat_of"): it["repeat_of"] = new_id.get(it["repeat_of"], it["repeat_of"])
+    if added: items.extend(added); save(d, home)
+    return len(added)
+
 # ---------- queue, count, gate ----------
 def queue(home=None):
     """Open items: REPEAT first (oldest first date first), then the rest by time asked."""
@@ -108,11 +128,14 @@ def main(argv):
         if c == "add" and len(a) == 1: print(" ".join(add(a[0])))
         elif c == "file" and len(a) == 2: file_issue(a[0], a[1]); print(gate()[1])
         elif c == "answer" and len(a) == 2: answer(a[0], a[1]); print(gate()[1])
+        elif c == "merge" and len(a) == 1:
+            cut = []; got = merge(sys.stdin.buffer.read() if a[0] == "-" else Path(a[0]).read_bytes(), blanked=cut)
+            print(f"added {got} entries; {gate()[1]}" + (f"; a secret-shaped word was removed from {', '.join(cut)}" if cut else ""))
         elif c == "list" and not a: print(render() or "(nothing open)")
         elif c == "check" and not a:
             ok, line = gate(); print(line); return 0 if ok else 1
         else: print(f"ask_ledger: unknown command or arguments: {argv}", file=sys.stderr); return 2
-    except (KeyError, ValueError) as e: print(f"ask_ledger: {e}", file=sys.stderr); return 2
+    except (KeyError, ValueError, OSError) as e: print(f"ask_ledger: {e}", file=sys.stderr); return 2
     return 0
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

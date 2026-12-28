@@ -4,7 +4,7 @@ owner approved that exact allow-list (digest, recorded only while his gate on th
 Undo line, it has no hard stop (settings, permissions, instruction files, credentials/secrets, force push), and its --check exits 0.
 Otherwise: nothing runs, one owner to-do item is filed. Every run/refusal = one audit row in the private data folder of tools/playlog.py (owner_apply/audit.jsonl)
 (private, never in the repo); a run posts one line: what changed, backup and undo come from the script's own output.
-CLI: owner_apply.py run <script.py> | approve (needs `owner_q.py gate #2025` OPEN) | summary (one daily line)
+CLI: owner_apply.py run <script.py> | approve (needs `owner_q.py gate '#2025' --yes` OPEN) | summary (one daily line)
 Docs: docs/agents/owner-apply.md. The agents never edit the allow-list without the owner's word."""
 import argparse, hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
@@ -95,8 +95,8 @@ def summary(home=None, since=None):
     return f"owner scripts, last 24 h: {sum(r['result'] == 'ran' for r in rows)} ran, {sum(r['result'] != 'ran' for r in rows)} refused/failed"
 
 def gate_open():
-    """True while the owner's gate on the issue (owner_q.py gate #2025) is OPEN."""
-    try: return subprocess.run([sys.executable, str(HERE / "owner_q.py"), "gate", f"#{ISSUE}"], capture_output=True, timeout=60, creationflags=R.no_window()).returncode == 0
+    """True while the owner's gate on the issue (owner_q.py gate '#2025' --yes) is OPEN."""
+    try: return subprocess.run([sys.executable, str(HERE / "owner_q.py"), "gate", f"#{ISSUE}", "--yes"], capture_output=True, timeout=60, creationflags=R.no_window()).returncode == 0
     except (OSError, subprocess.SubprocessError): return False
 
 def tick(scripts=None, allow=None, home=None, todo=None, now=None, gate=None):
@@ -131,8 +131,8 @@ def _todo(title):
     m = re.search(r"owner script ([\w-]+\.py)", title)
     if m:      # #3972: ONE ready command
         sys.path.insert(0, str(HERE.parent)); import owner_run as OR
-        steps = "להדביק ב-PowerShell וללחוץ Enter: " + OR.one_command(m[1])
-    r = subprocess.run([sys.executable, str(HERE / "owner_todo.py"), "add", "--project", "infra", "--issue", str(ISSUE), "--title", title, "--steps", steps, "--no-check-why", "the owner script runs once; the owner taps done"], capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=R.no_window())
+        steps = OR.paste_step(m[1])
+    r = subprocess.run([sys.executable, str(HERE / "owner_todo.py"), "add", "--project", "infra", "--issue", str(ISSUE), "--title", title, "--steps", steps, "--no-check-why", "the owner script runs once; the owner taps done", "--keep", "settings", "--gate-refused"], capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=R.no_window())
     if r.returncode != 0: print("owner_apply: could not file the owner to-do item: " + (r.stderr or r.stdout).strip()[:200], file=sys.stderr)
     return r.returncode == 0
 

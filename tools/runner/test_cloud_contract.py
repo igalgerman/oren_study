@@ -41,7 +41,7 @@ calls = []
 r.launch(1, ("word " * 5000 + "\nRESULT: DONE\n" + 'x"y') * 3, ".", run=lambda c, env=None: (calls.append(c), (0, ""))[1], model="opus", effort="high")
 run_cmd = [c for c in calls if len(c) > 3 and c[1] == "run"][0]
 i = run_cmd.index("-c")
-assert run_cmd[i + 1] == r.start_command("opus", "high") and run_cmd[i + 2] == r.CLAUDE and len(run_cmd) == i + 4, run_cmd
+assert run_cmd[i + 1] == r.start_command("opus", "high") and run_cmd[i + 2] == r.claude() and len(run_cmd) == i + 4, run_cmd
 assert "\n" not in run_cmd[-1] and '"' not in run_cmd[-1], "prompt is one line without double quotes"
 assert len(" ".join(run_cmd)) <= r.MAX_CMD_CHARS, len(" ".join(run_cmd))
 

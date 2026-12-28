@@ -16,7 +16,7 @@ sys.path.insert(0, str(HERE))
 import no_lane as NL
 import runner_stack       # #5191: stack_holders only (runner itself is not imported)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
-import stats, localcfg, pc_down as PD   # localcfg: #1837
+import stats, causes, localcfg, pc_down as PD   # localcfg: #1837
 
 STEP_S = 300                    # one tick per 5 min
 RAW_KEEP_S, ROLL_KEEP_S = 7 * 86400, 120 * 86400
@@ -136,16 +136,27 @@ def iso(s):
 def labels(i): return {l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []}
 def _med(xs): return statistics.median(xs) if len(xs) >= MIN_N else None
 
-def run_table(events, now, hours=24):
-    """Per issue (latest start): {start, wd (first worker_done after it), merged, model}. Only issues with a worker_done or a merge in the window."""
+def run_table(events, now, hours=24, *, per_attempt=False):
+    """Keep the current cycle per issue, or the latest attempt for worker time."""
     per = {}
     for e in sorted(events, key=lambda e: e.get("ts", 0)):
         n, ev, ts = e.get("issue"), e.get("event"), e.get("ts", 0)
-        if ev == "start": per[n] = {"issue": n, "start": ts, "model": e.get("model")}; continue
         p = per.get(n)
-        if not p: continue
-        if ev == "worker_done" and "wd" not in p: p["wd"] = ts; p["model"] = e.get("model") or p.get("model")
-        elif ev == "merged" and "merged" not in p: p["merged"] = ts
+        if ev == "start":
+            if per_attempt or p is None or "merged" in p:
+                per[n] = {"issue": n, "start": ts, "model": e.get("model")}
+        elif p is not None and (per_attempt or "merged" not in p):
+            if ev == "worker_done" and "wd" not in p:
+                p["wd"] = ts
+                p["model"] = e.get("model") or p.get("model")
+            elif ev == "merged" and "merged" not in p:
+                p["merged"] = ts
+        # #6372: the time a PR waits for the owner (F3 and F4 leave it out): from the first such wait to the next start or merge
+        if p is None: continue
+        if ev in ("start", "merged") and "held_at" in p:
+            p["held"] = p.get("held", 0) + ts - p.pop("held_at")
+        elif ev == "waiting" and "wd" in p and "merged" not in p and (e.get("why") == "owner gate" or e.get("owner")):
+            p.setdefault("held_at", ts)
     lo = now - hours * HOUR
     return [p for p in per.values() if lo < p.get("wd", 0) <= now or lo < p.get("merged", 0) <= now]
 
@@ -165,7 +176,7 @@ def _open_pr(p): return (p.get("state") in (None, "OPEN")) and not p.get("merged
 # ---------- H2: FLOW + THROUGHPUT ----------
 @metric("F1", "FLOW", "ready wait: oldest startable issue (min)", th=(60, 180))
 def f1(c):
-    # #1832: ready_free = first seen ready WITH a free lane; brake / full-lane time is not a wait
+    # #1832: ready_free = first seen next in line for a free lane; brake, full lanes and queue turn are not a wait
     seen, ages = c["ready_free"] if "ready_free" in c else (c.get("ready_seen") or {}), []
     for n in c.get("ready") or []:
         if n in seen: ages.append((c["now"] - seen[n]) / 60)
@@ -177,7 +188,7 @@ def f2(c):
 
 @metric("F3", "FLOW", "PR to merge, median 24 h (min)", th=(40, 90))
 def f3(c):
-    return _med([(p["merged"] - p["wd"]) / 60 for p in run_table(c.get("events") or [], c["now"]) if "merged" in p and "wd" in p and c["now"] - DAY < p["merged"] <= c["now"]])
+    return _med([(p["merged"] - p["wd"] - p.get("held", 0)) / 60 for p in run_table(c.get("events") or [], c["now"]) if "merged" in p and "wd" in p and c["now"] - DAY < p["merged"] <= c["now"]])
 
 @metric("F4", "FLOW", "issue to merge, median 24 h (min)", th=(180, 360))
 def f4(c):
@@ -185,7 +196,7 @@ def f4(c):
     for p in run_table(c.get("events") or [], c["now"]):
         if "merged" in p and c["now"] - DAY < p["merged"] <= c["now"]:
             wait = max(0, p["start"] - seen[p["issue"]]) if p["issue"] in seen else 0
-            xs.append((wait + p["merged"] - p["start"]) / 60)
+            xs.append((wait + p["merged"] - p["start"] - p.get("held", 0)) / 60)      # the owner wait F3 leaves out (#6372)
     return _med(xs)
 
 def _chain(i, open_nums):
@@ -218,7 +229,8 @@ def f5(c): return _blocked_age(c)
 @metric("F6", "FLOW", "review fix rate, 24 h", th=(0.25, 0.40), incl=True, unit="")
 def f6(c):
     ev = [e for e in c.get("events") or [] if c["now"] - DAY < e.get("ts", 0) <= c["now"]]
-    p, f = sum(e.get("event") == "review_pass" for e in ev), sum(e.get("event") == "review_fix" for e in ev)
+    p, fixes = causes.review_counts(ev)      # #2026: reviewer verdicts only (no pre-check bounce, no tester FAIL)
+    f = len(fixes)
     return f / (p + f) if p + f >= MIN_N else None
 
 @metric("F7", "FLOW", "CI duration of the tests workflow on PRs, median 24 h (min)", th=(10, 18))
@@ -233,8 +245,19 @@ def f7(c):
 @metric("F8", "FLOW", "worker time, slowest model median 24 h (min)", th=(45, 90))
 def f8(c):
     by = {}
-    for p in run_table(c.get("events") or [], c["now"]):
-        if "wd" in p and c["now"] - DAY < p["wd"] <= c["now"]: by.setdefault(p.get("model") or "sonnet", []).append((p["wd"] - p["start"]) / 60)
+    now = c["now"]
+    runner_events = []
+    for e in c.get("events") or []:
+        if e.get("lane") == "codex" and e.get("event") == "worker_done":
+            # This producer has no runner start. Legacy completions have no measured time.
+            elapsed = e.get("worker_elapsed_s")
+            if elapsed is not None and now - DAY < e["ts"] <= now:
+                by.setdefault(e.get("model") or "unknown", []).append(elapsed / 60)
+        else:
+            runner_events.append(e)
+    for p in run_table(runner_events, now, per_attempt=True):
+        if "wd" in p and now - DAY < p["wd"] <= now:
+            by.setdefault(p.get("model") or "sonnet", []).append((p["wd"] - p["start"]) / 60)
     meds = [m for m in (_med(v) for v in by.values()) if m is not None]
     return max(meds) if meds else None
 
@@ -258,9 +281,9 @@ def t2(c):
 def t3(c):
     ca = c.get("cache") or {}
     if "open" not in ca: return None
-    cl = ca.get("closed") or []      # #4407: the kept closed list (ghcache CLOSED_KEEP) must reach back over the whole 7-day window, else unknown (grey), never a false red
-    if len(cl) < ca.get("closed_total", 0) and min((iso(i.get("closedAt")) or 1 << 60 for i in cl), default=0) > c["now"] - 7 * DAY: return None
-    items = [(iso(i.get("createdAt")), iso(i.get("closedAt")) or 1 << 60) for i in (ca.get("open") or []) + (ca.get("closed") or []) if labels(i) & {"P0", "P1", "P2"}]
+    cl, covered_from = ca.get("closed_history"), ca.get("closed_covered_from")
+    if cl is None or covered_from is None or covered_from > c["now"] - 7 * DAY: return None
+    items = [(iso(i.get("createdAt")), iso(i.get("closedAt")) or 1 << 60) for i in (ca.get("open") or []) + cl if labels(i) & {"P0", "P1", "P2"}]
     pts = [(k, sum(1 for a, b in items if a <= c["now"] - (7 - k) * DAY < b)) for k in range(8)]
     # #1730: MEDIAN daily change, so a few burst days of filings (a batch, an audit; 10 and 12 Dec both burst) are not a trend; a steady rise still is
     d = [pts[k + 1][1] - pts[k][1] for k in range(7)]
@@ -406,11 +429,11 @@ def _sustained(c, key, bad):
 def c1(c):
     """The colour is READ from .runs/usage_alarms.json (#710/#1067, no second computation): IDLE active = red, its idle clock running
     (state.idle_since) = yellow, else green; no file = grey. busy / allowed is the shown value; at >= 1 (no free lane now, so no IDLE) the stored decision is
-    out of date (written by an earlier tick) and the colour is green."""
+    out of date (written by an earlier tick) and the colour is green. #3574: so too when no ready task can start now (`lanes_held` names the holders)."""
     allowed, busy, ua = c.get("lanes_allowed"), c.get("lanes_busy"), c.get("usage_alarms")
     v = busy / allowed if allowed and busy is not None else None
     if ua is None: return None if v is None else (v, "n")
-    if v is not None and v >= 1: return v, "g"
+    if v is not None and (v >= 1 or c.get("lanes_held")): return v, "g"
     col = "r" if "IDLE" in (ua.get("active") or []) else "y" if (ua.get("state") or {}).get("idle_since") else "g"
     return (0.0 if v is None else v), col
 
@@ -463,6 +486,12 @@ def ready_split(cache, R=None):
         issues, _ = R.gate(open_)
         return ready_hold.split(issues, (cache or {}).get("prs"), R.core_limit_now(), R.core_held(), runner=R, game_prs=ready_hold.game_prs(cache))
     except Exception: return None
+
+def queue_head(nums, issues, n, R):
+    """#1832: the first `n` of the ready numbers `nums` in the order the pass takes them (runner.order_key over the open `issues`); by number when that order cannot be read."""
+    by = {i["number"]: i for i in issues}
+    try: key = R.order_key(issues); return sorted(nums, key=lambda k: key(by[k]))[:n]
+    except Exception: return sorted(nums)[:n]
 
 def idle_split(c):
     """#2724: the last 24 h of the C2 minutes by cause, counts only: {startable, owner, core} minutes (startable = counted by C2), and the main cause by name."""
@@ -629,35 +658,59 @@ def fetch_runs(st, now, repo, gh, allow, every=RUNS_EVERY_S):
     except Exception as e: st["runs_err"] = repr(e)[:200]
     return st.get("runs") or []
 
-FLAKY_LOOKUPS = 5      # jobs-API reads per tick at most (the 14-commit backlog fills over a few ticks)
+FLAKY_LOOKUPS = 5      # re-run runs read per tick at most (the 14-commit backlog fills over a few ticks)
+TIME_LIMIT_NOTE = "exceeded the maximum execution time"      # GitHub's annotation on a job over timeout-minutes (the job itself shows `cancelled`)
+
+def over_time_limit(gh, repo, job):
+    """A `timed_out` job, or a `cancelled` one annotated as over its limit (a cancel by a newer request is not). Raises when the read fails."""
+    if job.get("conclusion") == "timed_out": return True
+    if job.get("conclusion") != "cancelled": return False
+    return any(TIME_LIMIT_NOTE in (a.get("message") or "") for a in json.loads(gh(f"repos/{repo}/check-runs/{job['id']}/annotations")) or [])
 
 def flaky_cause(gh, repo, run):
     """The job + step that failed in attempt 1 of a re-run `tests` run (job and step NAMES only, no logs, no play data). A real job wins over the final
-    gate job `tests` (it only echoes another job's result); nothing failed -> '?'. -> {"job", "step"}; raises when the read fails."""
-    jobs = (json.loads(gh(f"repos/{repo}/actions/runs/{run['id']}/attempts/1/jobs")) or {}).get("jobs") or []
+    gate job `tests` (it only echoes another job's result). -> {"job", "step"}, or None = not flaky (#2160: no failed job and no job over its time limit:
+    a green re-run, or cancelled by a newer request). Raises when a read fails."""
+    jobs = (json.loads(gh(f"repos/{repo}/actions/runs/{run['id']}/attempts/1/jobs?per_page=100")) or {}).get("jobs") or []
+    gates = (TEST_WORKFLOW, f"{TEST_WORKFLOW}-draft")
     bad = [j for j in jobs if j.get("conclusion") == "failure"]
-    j = next((j for j in bad if j.get("name") != TEST_WORKFLOW), bad[0] if bad else None)
-    if not j: return {"job": "?", "step": "?"}
-    step = next((x.get("name") for x in j.get("steps") or [] if x.get("conclusion") == "failure"), None)
+    j = next((j for j in bad if j.get("name") not in gates), None) or next((j for j in jobs if over_time_limit(gh, repo, j)), None)
+    if not j and not any(x.get("conclusion") == "cancelled" for x in jobs): j = bad[0] if bad else None      # the gate failed by itself
+    if not j: return None
+    step = next((x.get("name") for x in j.get("steps") or [] if x.get("conclusion") in ("failure", "timed_out", "cancelled")), None)
     return {"job": j.get("name") or "?", "step": step or "?"}
 
 def flaky_update(st, runs, now, gh=None, repo=None, allow=None):
     """A commit whose tests passed only on a re-run (run_attempt >= 2, success) counts once; kept 7 days. -> {sha: ts}.
-    #2160: with `gh` the failed job + step of attempt 1 is kept per commit in st["flaky_why"] {sha: {job, step}} (once per commit, budget-guarded,
-    a failed read is retried next tick), dropped with its commit after 7 days, so the next retro can name the cause."""
+    #2160: with `gh` attempt 1 is read once per run (budget-guarded). Flaky: its failed job + step is kept in st["flaky_why"] {sha: {job, step}}, dropped
+    with its commit after 7 days. Not flaky (flaky_cause -> None): the run goes to st["flaky_no"] {run id: ts} and the commit is not counted, unless another
+    re-run of it failed. A failed or skipped read leaves the commit counted; the run waits in st["flaky_todo"] {run id: sha} and is retried on a later
+    tick, also after it left the recent-run list."""
     fl = {k: v for k, v in (st.get("flaky") or {}).items() if now - v <= 7 * DAY}
-    for r in runs or []:
-        if r.get("name") == TEST_WORKFLOW and (r.get("run_attempt") or 1) >= 2 and r.get("conclusion") == "success" and r.get("head_sha") not in fl: fl[r["head_sha"]] = now
-    st["flaky"] = fl
+    no = {k: v for k, v in (st.get("flaky_no") or {}).items() if now - v <= 7 * DAY}
+    reruns = [r for r in runs or [] if r.get("name") == TEST_WORKFLOW and (r.get("run_attempt") or 1) >= 2 and r.get("conclusion") == "success"]
+    for r in reruns:
+        if r.get("head_sha") not in fl and str(r.get("id")) not in no: fl[r["head_sha"]] = now
     why = {k: v for k, v in (st.get("flaky_why") or {}).items() if k in fl}
-    st["flaky_why"] = why
+    todo = dict(st.get("flaky_todo") or {})
+    todo.update({str(r["id"]): r["head_sha"] for r in reruns if r.get("id") and str(r["id"]) not in no})
+    todo = {k: v for k, v in todo.items() if v in fl and v not in why}
+    st["flaky"], st["flaky_why"], st["flaky_no"], st["flaky_todo"] = fl, why, no, todo
     if gh and repo:
-        todo = [r for r in runs or [] if r.get("name") == TEST_WORKFLOW and (r.get("run_attempt") or 1) >= 2 and r.get("conclusion") == "success"
-                and r.get("head_sha") in fl and r["head_sha"] not in why and r.get("id")]
-        for r in todo[:FLAKY_LOOKUPS]:
+        for rid, sha in list(todo.items())[:FLAKY_LOOKUPS]:
+            if rid not in todo: continue
             if allow and not allow("health")[0]: break
-            try: why[r["head_sha"]] = flaky_cause(gh, repo, r)
-            except Exception: continue
+            try: cause = flaky_cause(gh, repo, {"id": rid})
+            except Exception:
+                todo[rid] = todo.pop(rid)      # to the back of the queue: a read that keeps failing must not hold up the others
+                continue
+            del todo[rid]
+            if cause:
+                why[sha] = cause
+                for k in [k for k, v in todo.items() if v == sha]: del todo[k]
+            else:
+                no[rid] = now
+                if sha not in todo.values(): fl.pop(sha, None)
     return fl
 
 def flaky_text(st):
@@ -704,7 +757,7 @@ def probe_site(st, now, url, http):
 
 def _http(url):
     t0 = time.time()
-    with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "health-probe"}), timeout=5) as r:
+    with __import__("ghcache").waiting("http health probe"), urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "health-probe"}), timeout=5) as r:
         first = r.read(1); ttfb = time.time() - t0; r.read()
         return r.status, ttfb, time.time() - t0
 
@@ -719,7 +772,8 @@ def _beat(path):
     except (OSError, ValueError): return None
 
 def _git(args):
-    r = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, cwd=str(HERE), creationflags=__import__("runner").no_window())
+    G = __import__("ghcache")
+    with G.waiting("git " + " ".join(args[:1]), G.kind_of(["git", *args])): r = subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, cwd=str(HERE), creationflags=__import__("runner").no_window())
     return r.stdout if r.returncode == 0 else ""
 
 def _commits(out):
@@ -741,9 +795,24 @@ def _game_repo():
     except Exception: return None
 
 def undeployed(git, sha, paths):
-    """Commit times of the game commits on main after `sha` (newest last); None when `sha` is not in the local history (unknown)."""
+    """Commit times for pending shipped changes, or None when their history is unavailable."""
     if not git(["rev-parse", "--verify", "--quiet", f"{sha}^{{commit}}"]).strip(): return None
-    return [m["ts"] for m in _commits(git(["log", "--format=%ct%x09%s", f"{sha}..main", "--", *paths]))]   # game-tree-ok: git pathspec only, reads no file
+    helper = HERE.parent.parent / "oren2" / "ci" / "deploy_ci.py"  # game-tree-optional: G2 is unknown when the helper is absent
+    if not helper.is_file():
+        return None
+    sys.path.insert(0, str(helper.parent))
+    try:
+        from deploy_ci import shipped_file
+    except ImportError:
+        return None
+    finally:
+        sys.path.pop(0)
+    out = git(["log", "--first-parent", "--diff-merges=first-parent", "--no-renames",
+               "--format=%x00commit:%ct", "--name-only", "-z", f"{sha}..main", "--", *paths, "tools/console/"])
+    records = re.split(r"(?:^|\0)commit:(\d+)\0", out)
+    return [int(ts) for ts, files in zip(records[1::2], records[2::2])
+            if any(shipped_file(path.lstrip("\n")) for path in files.split("\0"))]
+
 
 def ready_numbers(cache, R=None):
     """Startable issues: the runner's own gate and ready rule when it can be loaded, else the plain label rule."""
@@ -803,8 +872,8 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         Rr = R or __import__("runner")
         cache = ctx.get("cache") or {}
         iss = [{**i, "labels": labels(i)} for i in cache.get("open") or []]
-        import lane_count      # #3574: the ONE lane count (#3422) the IDLE alarm uses; the raw in-progress count showed 2 of 1 lanes while IDLE (counted < lanes) was red
-        busy = len(lane_count.counted(iss, runs, now, cache.get("prs"), off_lane=getattr(Rr, "off_lane", None), canary_slot=getattr(Rr, "CANARY_SLOT", 0) > 0))
+        import lane_count      # #3574: the ONE lane count, the runner pass's own (what it starts, what it logs as busy): lane_count.holders
+        busy = len(lane_count.held(iss, runs, now, cache.get("prs"), off_lane=getattr(Rr, "off_lane", None), canary_slot=getattr(Rr, "CANARY_SLOT", 0) > 0))
         allowed = Rr.total_lanes()
         ctx["lanes_allowed"], ctx["lanes_busy"] = allowed, busy
         _dh = []
@@ -817,9 +886,12 @@ def snapshot(now, runs, st, cache=None, gh=None, http=None, allow=None, git=None
         rf = {int(k): v for k, v in (st.get("ready_free") or {}).items()}
         rdy = set(ctx.get("ready") or [])
         sp = ready_split(ctx.get("cache"), R) if rdy and free else None      # #2712: F1 clock only for work that can really start (owner / core held ready issues are not a wait)
-        if sp is not None: rdy = set(sp["startable"])
+        if sp is not None:
+            if not sp["startable"]: ctx["lanes_held"] = __import__("ready_hold").text(sp)      # #3574: C1 names who holds the ready work
+            rdy = set(sp["startable"])
         if rdy and free:
             if day_held(): rdy = set()      # #2712 (19 Dec step): the daily budget stops the start (C2 rule #4429): not a wait, the clock restarts
+            else: rdy = set(queue_head(rdy, iss, allowed - busy, Rr))      # #1832: only as many tasks as there are free lanes wait on the runner; the rest wait their turn
         for n in rdy:
             if free: rf.setdefault(n, now)
             else: rf.pop(n, None)
@@ -936,12 +1008,15 @@ def tick(now=None, runs=None, snap=None, **kw):
     d = hdir(runs); st = load_state(d)
     if now - st.get("last", 0) < STEP_S - 5: return None
     prev_beat = _beat(d / "health.beat")
+    try: (d / "health.running").write_text(str(now), encoding="utf-8")      # #5527: when this tick began: a slow one is told from a silent one
+    except OSError: pass
     try:
         trk = st.setdefault("track", {})
         ctx = (snap or snapshot)(now, runs, trk, **kw)
         if prev_beat is not None: ctx.setdefault("beat_age", {})["health"] = now - prev_beat
         rows, errs = collect(ctx)
         if ctx.get("idle_ticks") is not None: st["idle_split"] = idle_split(ctx)      # #2724: C2 minutes by cause + the main cause, in state.json
+        st["lanes_held"] = ctx.get("lanes_held", "")      # #3574: text() prints it on the C1 line
         if "sust" in ctx and snap is None: trk["sust"] = ctx["sust"]
         first = not (d / "rollup.jsonl").exists() and not st.get("backfilled")
         if first:
@@ -966,17 +1041,22 @@ def tick(now=None, runs=None, snap=None, **kw):
         except OSError: pass
         return None
 
-def text(runs=None):
-    """The latest value and colour of every metric (from state.json), grouped; first line = the overall colour."""
+def text(runs=None, conf=None):
+    """The latest value and colour of every metric (from state.json), grouped; first line = the overall colour. The last line says when Slack is off on this machine (#5696)."""
     st = load_state(hdir(runs)); ms = st.get("metrics") or {}
     names = {"g": "green", "y": "yellow", "r": "red", "n": "no data"}
     lines = [f"overall: {names[overall([m['c'] for m in ms.values()])]} ({sum(1 for m in ms.values() if m['c'] == 'g')} of {len(ms)} green)"]
     for g in GROUPS:
         for id, spec in SPECS.items():
             if spec["group"] == g and id in ms:
-                m = ms[id]; lines.append(f"{id:3} [{m['c']}] {'-' if m['v'] is None else m['v']} {spec['unit']}  {spec['label']}")
+                m = ms[id]; lines.append(f"{id:3} [{m['c']}] {'-' if m['v'] is None else m['v']} {spec['unit']}  {spec['label']}" + (f"; no ready task can start: {st['lanes_held']}" if id == "C1" and st.get("lanes_held") else ""))
     fx = flaky_text(st)
     if fx: lines.append(fx)
+    if conf is None:
+        try: conf = localcfg.load(HERE)
+        except Exception: conf = {}
+    import slack_bridge
+    if slack_bridge.conf_here(conf) is None: lines.append("Slack: off on this machine (no tokens in the private folder, or [slack] enabled = false)")
     return "\n".join(lines)
 
 if __name__ == "__main__":

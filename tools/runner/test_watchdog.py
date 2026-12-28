@@ -14,10 +14,10 @@ task_trigger.load_cfg = lambda path=None: {"groups": {"g1": [900, 901]}}   # bot
 
 local = lambda s: time.mktime(time.strptime(s, "%Y-%m-%d %H:%M"))
 reminded = {"body": due.comment_text("2026-12-01 10:00")}
-issues = [{"number": 10, "title": "a", "state": "OPEN", "labels": [], "body": "Due: 2026-12-01 10:00", "comments": [reminded]},   # already reminded
-          {"number": 11, "title": "b", "state": "OPEN", "labels": [], "body": "Due: 2026-12-01 11:00", "comments": []},           # due now
-          {"number": 12, "title": "c", "state": "OPEN", "labels": [], "body": "Due: 2026-12-01 09:00\nDue-task: executor", "comments": [{"body": due.comment_text("2026-12-01 09:00")}]},
-          {"number": 13, "title": "h", "state": "OPEN", "labels": [{"name": "hand"}, {"name": "ready-for-agent"}], "body": "Blocked by: #900", "comments": []}]   # #5068: `hand`, its blocker is closed (not in the open list)
+issues = [{"author": {"login": "igalgerman"}, "number": 10, "title": "a", "state": "OPEN", "labels": [], "body": "Due: 2026-12-01 10:00", "comments": [reminded]},   # already reminded
+          {"author": {"login": "igalgerman"}, "number": 11, "title": "b", "state": "OPEN", "labels": [], "body": "Due: 2026-12-01 11:00", "comments": []},           # due now
+          {"author": {"login": "igalgerman"}, "number": 12, "title": "c", "state": "OPEN", "labels": [], "body": "Due: 2026-12-01 09:00\nDue-task: executor", "comments": [{"body": due.comment_text("2026-12-01 09:00")}]},
+          {"author": {"login": "igalgerman"}, "number": 13, "title": "h", "state": "OPEN", "labels": [{"name": "hand"}, {"name": "ready-for-agent"}], "body": "Blocked by: #900", "comments": []}]   # #5068: `hand`, its blocker is closed (not in the open list)
 calls = []
 def gh(*a):
     calls.append(a)
