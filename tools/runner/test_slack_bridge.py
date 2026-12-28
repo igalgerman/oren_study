@@ -582,6 +582,22 @@ assert len(slack_line(empty5696, {})) == 1 and "off on this machine" in slack_li
 assert len(slack_line(home, {"slack": {"enabled": False}})) == 1 and slack_line(home, {}) == [], "there when off, absent when on"
 print("ok #5696 Slack off")
 
+# ---------- #6378: Slack IS set up on the server: a later pass parses no unchanged file again (the parse took seconds on every run) ----------
+import ast as AST6378
+parsed = []; real_parse = AST6378.parse
+with tempfile.TemporaryDirectory() as d:
+    r = Path(d) / "tools" / "runner"; r.mkdir(parents=True)
+    (r / "slack_bridge.py").write_text("import helper\n"); (r / "helper.py").write_text(""); (r / "extra.py").write_text("")
+    AST6378.parse = lambda src, *a, **k: parsed.append(1) or real_parse(src, *a, **k)
+    try:
+        assert B.other_files(d) == ["tools/runner/helper.py"] and len(parsed) == 2, parsed
+        importlib.reload(B)      # the watchdog reloads the module on every Slack step
+        del parsed[:]; assert B.other_files(d) == ["tools/runner/helper.py"] and parsed == [], f"unchanged files are not parsed again: {len(parsed)}"
+        (r / "helper.py").write_text("import extra\n")
+        assert B.other_files(d) == ["tools/runner/extra.py", "tools/runner/helper.py"] and len(parsed) == 2, "only the changed file and the new import are parsed"
+    finally: AST6378.parse = real_parse
+print("ok #6378 Slack set up: no repeated parse")
+
 # ---------- owner setup script (#1486, #1673) ----------
 spec = importlib.util.spec_from_file_location("setup1831", HERE.parent / "owner_scripts" / "1831_slack_bridge_setup.py")
 S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)
