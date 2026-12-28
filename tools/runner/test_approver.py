@@ -552,7 +552,9 @@ assert "Not on the list (#5713): runner.py and config.toml" in _kind
 print("ok #5713 runner.py and config.toml off the approver list")
 
 # #5713: the merge try of a run (merge.merge_round): CI decides; ci_merge = false = the local script, and a failed one is aborted
-_old = {k: getattr(R, k) for k in ("run", "ci_integrate", "run_branch")}; _cm = R.CFG.get("ci_merge", True); _ran = []
+_old = {k: getattr(R, k) for k in ("gh", "run", "ci_integrate", "run_branch")}; _cm = R.CFG.get("ci_merge", True); _ran = []
+import fakegh
+R.gh = lambda *a, **k: fakegh.main_ci_reply(a) or (0, "")
 R.run = lambda cmd, **k: _ran.append(cmd[-3:]) or (2 if "tools/integrate.sh" in cmd else 0, "x"); R.run_branch = lambda n, pr: f"b{pr}"; R.ci_integrate = lambda *a, **k: (6, "CI RED")
 try:
     R.CFG["ci_merge"] = True; _k = {"ci": False}
