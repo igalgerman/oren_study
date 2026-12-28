@@ -244,7 +244,10 @@ def revs(p, f): return [ev(T0 - 3600 - i, i, "review_pass") for i in range(p)] +
 assert val("F6", {**base, "events": revs(8, 2)}) == (0.2, "g")
 assert val("F6", {**base, "events": revs(6, 4)})[1] == "y" and val("F6", {**base, "events": revs(5, 5)})[1] == "r"
 assert val("F6", {**base, "events": revs(3, 1)})[1] == "n"
-assert val("Q1", {**base, "events": revs(8, 2)}) == (0.8, "g"), "Q1 = 1 - F6, shown only"
+def fx(i, n, **k): return ev(T0 - 600 - i, n, "review_fix", **k)
+_noise = [fx(1, 90, bounce=True), fx(2, 91, bounce=True), fx(3, 92, cause="test"), fx(4, 50, head="a"), fx(5, 50, head="a")]
+assert round(val("F6", {**base, "events": revs(8, 0) + _noise})[0], 4) == 0.1111, "#2026: bounces, tester FAILs and a repeated verdict of one head are no review FIX"
+assert round(val("F6", {**base, "events": revs(8, 0) + [fx(1, 50, head="a"), fx(2, 50, head="b"), fx(3, 51, head="a")]})[0], 4) == 0.2727, "#2026: another head or issue is another review"
 # F7 CI duration of the `tests` workflow on PRs: from the Actions runs in their real slim shape (health.SLIM), never the cached PR rollup
 def prrun(dur_min, end=T0 - HR, name="tests"):
     r = {k: None for k in H.SLIM}
