@@ -873,14 +873,15 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
       return {
         bubble: rect(bubble),
         help: rect(document.querySelector('#sTal .helpbtn')),
-        skip: rect(document.querySelector('#sTal .skipbtn'))
+        skip: rect(document.querySelector('#sTal .skipbtn')),
+        answers: rect(document.querySelector('#sTal .cz .chs'))
       };
     });
     const visible = box => box && box.width > 0 && box.height > 0;
     const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-    ok('#6406 the chess light/dark hint clears help and skip on a phone',
-      [layout.bubble, layout.help, layout.skip].every(visible)
-        && !overlaps(layout.bubble, layout.help) && !overlaps(layout.bubble, layout.skip), JSON.stringify(layout));
+    const controls = [layout.help, layout.skip, layout.answers];
+    ok('#6406 the chess light/dark hint clears help, skip and answers on a phone',
+      visible(layout.bubble) && controls.every(box => visible(box) && !overlaps(layout.bubble, box)), JSON.stringify(layout));
   }
   // --- #6206 the 'did you like it?' strip on home never sits on a button: the usual home, a home taller than the window (a long friend line), home with the doors (no daily path); scrolled up and down ---
   { const c6 = await b.newContext(L.VIEWPORT); await L.fixedClock(c6);
