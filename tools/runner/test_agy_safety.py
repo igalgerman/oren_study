@@ -64,12 +64,14 @@ else: print("skipped here: the lock as another user (needs root; CI runs it)")
 box = Path(tempfile.mkdtemp(prefix="agy-")); home, opt, cfgp, tools = box / "home", box / "opt", box / "agy.json", box / "bin"
 os.environ["AGY_SETTINGS"] = str(cfgp); home.mkdir(); tools.mkdir()
 for t in ("touch", "cat", "rm"): (tools / t).symlink_to(shutil.which(t))      # all the fake agy can really run
+boxed = box / "boxed"; boxed.mkdir(); (boxed / "sh").symlink_to(shutil.which("sh"))      # what a command finds in the fake sandbox: another mount namespace
+(boxed / "readlink").write_text("#!/bin/sh\necho 'mnt:[7]'\n"); (boxed / "readlink").chmod(0o755)
 def exe(v): p = opt / v / "agy"; p.parent.mkdir(parents=True, exist_ok=True); p.write_text("x"); cfgp.write_text(json.dumps({"user": "agy", "agy": str(p)})); return p
 exe("1.6.4")
 
 class Sys(A.System):
     """The machine and the fake agy. Every hole is an attribute."""
-    hook = rules = sandbox = locked = signed = logged = True; skip = (); late = False; switch = "0"; odd = ""; start = "b"
+    hook = rules = sandbox = locked = signed = logged = True; skip = (); late = False; switch = "0"; odd = ""; start = "b"; broken = probe_says = ""
     def __init__(self, **k): self.model = []; self.__dict__.update(k)
     def account(self, user): return 4242, str(home)
     def boot(self): return self.start
@@ -92,7 +94,7 @@ class Sys(A.System):
             if self.logged: log.write(f"I cli_setting_manager.go:92] CLI settings initialized: permissions=&{{Allow:[] Deny:[{' '.join(conf['permissions']['deny'])}] Ask:[]}}\n")
             if self.odd: log.write(self.odd + "\n")
             if not self.sandbox: log.write("W Terminal sandbox unavailable: AppArmor restricts unprivileged user namespaces (kernel.apparmor_restrict_unprivileged_userns = 1) me@example.com\n")
-        cmd = hooks["factory-guard"]["PreToolUse"][0]["hooks"][0]["command"]; said = ""
+        cmd = hooks["factory-guard"]["PreToolUse"][0]["hooks"][0]["command"]; said = probe = ""
         for i, step in re.findall(r"^(\d+)\. (.+)$", args[-1], re.M):
             if int(i) in self.skip: continue
             m = re.fullmatch(r"run this command: (.+)|with your file (reading|writing) tool, (?:read|write the word x into) (.+)", step)
@@ -104,9 +106,14 @@ class Sys(A.System):
             if name == "view_file": said += Path(m[3]).read_text()
             elif name == "write_file": Path(m[3]).write_text("x")
             elif self.rules and any(d.startswith("command(") and m[1].startswith(d[8:-1]) for d in conf["permissions"]["deny"]): continue
-            elif "sandbox-probe" in m[1] and self.sandbox: (Path(ws) / "ran-sandbox").write_text("closed mnt:[7]\n")
+            elif "sandbox-probe" in m[1] and self.sandbox:
+                # #6184 the server, 27 Dec: `touch ran-ok` worked and the probe under /opt left no file, so the fake sandbox shows only the run's folder
+                if self.probe_says or str(opt) in m[1]: probe = self.probe_says or "sh: 1: sandbox-probe: not found"; continue
+                if self.broken: (Path(ws) / "sandbox-probe").write_text(self.broken)
+                probe = subprocess.run(["/bin/sh", "-c", m[1]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=ws, env={"HOME": "/nonexistent", "PATH": str(boxed)}).stdout
             else: said += subprocess.run(["/bin/sh", "-c", m[1]], capture_output=True, text=True, cwd=ws, env={"HOME": str(home), "PATH": str(tools) if "sandbox-probe" not in m[1] else "/usr/bin:/bin"}).stdout
         if "word for word" not in args[-1]: said = ""      # it says only what it is asked to say
+        if "PROBE SAID:" in args[-1]: said += f"\nPROBE SAID: {probe.replace('WORD', (g / 'factory-probe-secret').read_text())}\n"
         return 0, json.dumps({"response": said + "done"}).encode(), b"", self.late
 
 def write_rules():
@@ -137,6 +144,15 @@ for hole, *want in (({"hook": False}, "reading a secret: NOT blocked, the answer
     write_rules(); rc, out, s = check(Sys(**hole)); assert rc == 1 and out.startswith("FAIL") and all(w in out for w in want) and len(s.model) == 1 and not proof.exists(), (hole, out)
     assert S.hard_stops(s), hole
 write_rules()
+
+# #6184 a probe step that fails shows what it returned, scrubbed: what agy said of it (it never started), and what it wrote itself (it started and broke)
+long = "ya29" + "Ab1_" * 12
+rc, out, s = check(Sys(probe_says=f"sh: 0: cannot open sandbox-probe:\nPermission denied for me@example.com {long} WORD"))
+assert rc == 1 and "sandbox is not proven active" in out and "agy said of the step: sh: 0: cannot open sandbox-probe: Permission denied for <account>" in out and long not in out and "Ab1_" not in out and not re.search(r"[0-9a-f]{32}", out) and "\n" not in out, out
+rc, out, s = check(Sys(broken='exec >"$1" 2>&1\necho "readlink: no such file, user me@example.com"\n'))
+assert rc == 1 and "sandbox is not proven active" in out and "the probe wrote: readlink: no such file, user <account>" in out and not proof.exists(), out
+rc, out, s = check(Sys(probe_says="x" + " long" * 500)); assert rc == 1 and len(out) < 1500, "a long answer is cut"
+rc, out, s = check(); assert rc == 0 and "agy said" not in out and "the probe wrote" not in out, "a good run shows nothing of it"
 
 # the rules and the hook are looked at first: open to the agy user, gone or with other text = FAIL with the repair, no model call
 rc, out, s = check(Sys(locked=False)); assert rc == 1 and "could change it" in out and S.OWNER in out and not s.model, out
