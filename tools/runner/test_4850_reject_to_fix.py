@@ -58,6 +58,18 @@ posted = []
 assert M.reject_to_fix(7, H1, [5], post=lambda text: posted.append(text) or 0)
 assert len(posted) == 1 and posted[0].startswith(f"VERDICT: FIX head {H1[:7]}:"), posted
 
+# #6387: an owner-script (approver-first kind, `cafe` code) REJECT with OWNER-ONLY: no and every check ok is a fix round too, also when it calls the script owner-only.
+(R.RUNS / "5" / f"approver_fix_{H1[:12]}").unlink()
+KCODE = "cafe" + "0" * 12
+R._approver_code = lambda pr, head, issues: KCODE if head == H1 else ""
+comments["cs"] = [{"body": approver_body("no", checks="CHECKS: acceptance=ok tests=ok blockers=ok",
+                   extra="The entry is `pending` and owner-only. For an owner script the approver's REJECT stands.\nFINDING: 3 [acceptance] @tools/x.json:4 set the status to done\n").replace(CODE, KCODE),
+                   "author": {"login": "igalgerman"}}]
+posted = []
+assert M.reject_to_fix(7, H1, [5], post=lambda text: posted.append(text) or 0)
+assert len(posted) == 1 and "set the status to done" in posted[0], posted
+R._approver_code = lambda pr, head, issues: CODE if head == H1 else ""
+
 # ---- 3) no owner card for a fixable REJECT, the card for an owner-only one ----
 why = M.rejection_why("הבדיקה החדשה לא רצה בכלל")
 M.REJECT_FIX = lambda pr, head, issues: True
