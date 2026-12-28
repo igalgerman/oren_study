@@ -1,6 +1,7 @@
 # Run by ../test_5523_scenarios.py, inside its namespace (R, W, WORLD, steady, minutes, ...).
 def scenario():
     """#6455: after the week % fell, the cost learned on the old limit was still used (and then a 0.7 measured weeks ago): the lane count rested on a wrong unit."""
+    global R, json
     import forecast, limits
     now = 1_800_000_000.0
     hist = [{"at": now - 7200, "week": 23}, {"at": now - 3600, "week": 2}]
