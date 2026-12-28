@@ -137,7 +137,7 @@ def job(name, rc=0):
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out): got = J.main([name], run=fake, now=1_800_000_000.0)
     return got, out.getvalue()
 # 6. no key: the job fails in one line and runs nothing
-got, out = job("archive"); assert got == 1 and "no read key" in out and calls == [], (got, out)
+got, out = job("archive"); assert got == 1 and "failed (no key," in out and calls == [], (got, out)
 os.environ["LOG_READ_KEY"] = "read-only-key"
 # 7a. #5698: the hourly health job runs, but counts as failed while the parent key or the Claude login is missing, so the owner's card stays open
 os.environ["HOME"] = str(HOME)
@@ -153,13 +153,32 @@ for name in JOBS:
     log = HOME / "logs" / f"{name}.log"
     assert SECRET in log.read_text() and stat.S_IMODE(log.stat().st_mode) == 0o600 and stat.S_IMODE(log.parent.stat().st_mode) == 0o700
     argv = calls[0][0]; assert "gh" not in argv[0] and not any("read-only-key" in a for a in argv), argv
-    got, out = job(name, rc=7); assert got == 1 and out.strip() == f"play-data job {name}: failed (exit 7)", out
+    got, out = job(name, rc=7); assert got == 1 and out.strip() == f"play-data job {name}: failed (error type unknown, exit 7)", out
 assert list((HOME / "reports").glob("game-retro-*.md")) and list((HOME / "reports").glob("game-health-*.md"))
 # 8. a crash says its type only
 def boom(*a, **k): raise OSError(SECRET)
 out = io.StringIO()
 with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out): assert J.main(["archive"], run=boom, now=1_800_000_000.0) == 1
-assert "OSError" in out.getvalue() and "Zorblat" not in out.getvalue(), out.getvalue()
+assert "failed (error type OSError)" in out.getvalue() and "Zorblat" not in out.getvalue(), out.getvalue()
+# 8b. #6441: the reason is one of a closed list, taken only from the known lines of the output; nothing else of it reaches the journal
+def line(out_of_job, rc=1):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf): assert J.main(["digest"], run=lambda *a: (rc, out_of_job), now=1_800_000_000.0) == 1
+    return buf.getvalue().strip().removeprefix("play-data job digest: ")
+for reason in ("no key", "read failed", "delivery failed", "error type NoReport"):
+    assert line(f"{SECRET}\nplay-data-reason: {reason}\n") == f"failed ({reason})", reason
+for bad in (f"play-data-reason: {SECRET}", "play-data-reason: error type Zorblat", f"he said play-data-reason: read failed, {SECRET}", SECRET, f"ValueError: {SECRET}"):
+    assert line(bad, rc=3) == "failed (error type unknown, exit 3)", bad
+trace = 'Traceback (most recent call last):\n  File "x.py", line 1, in <module>\n'
+assert line(trace + f"KeyError: '{SECRET}'\n") == "failed (error type KeyError)"
+assert line(trace + f"json.decoder.JSONDecodeError: {SECRET}\n") == "failed (error type JSONDecodeError)"
+assert line(trace + f"Zorblat: {SECRET}\n") == "failed (error type unknown, exit 1)"
+assert line("", rc=124) == "failed (error type TimeoutExpired)"
+# 8c. the real child processes say their reason (a test never reaches the play log: the read fails)
+for name in ("digest", "archive"):
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf): assert J.main([name], now=1_800_000_000.0) == 1
+    assert buf.getvalue().strip() == f"play-data job {name}: failed (read failed)", (buf.getvalue(), (HOME / "logs" / f"{name}.log").read_text())
 # 9. the days: the archive and the digest take yesterday, the review takes the day of its 23:30 slot, also when it runs late (#5260)
 del calls[:]; job("archive"); job("digest"); job("review")
 import time
@@ -174,8 +193,18 @@ for mod, args, say in ((G, ["report", today], today), (W, ["report", "2027-W03",
         CC.RUN = fake; out = io.StringIO()
         with contextlib.redirect_stdout(out): got = mod.main(args)
         assert got == rc and (out.getvalue() == "the report\n") == (rc == 0) and "half" not in out.getvalue() and say in fake.calls[0][1]["input"], (mod.__name__, got, out.getvalue())
+    CC.RUN = CF.Fake("half a rep", stop_reason="max_tokens"); err = io.StringIO()
+    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()): mod.main(args)
+    assert "play-data-reason: error type NoReport" in err.getvalue().splitlines(), err.getvalue()
     with contextlib.redirect_stderr(io.StringIO()): assert mod.main([]) == mod.main(["report", "--x"]) == 2, "anything else is refused"
 CC.RUN = None
+import game_health_tick as GT
+real_tick = GT.tick
+for result, rc, want in (({"ok": False, "error": "URLError"}, 1, ["play-data-reason: error type URLError"]), ({"ok": True}, 0, []), ({"ok": False, "skipped": "no key"}, 0, [])):
+    GT.tick = lambda **k: result; err = io.StringIO()
+    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()): assert GT.main([]) == rc
+    assert err.getvalue().splitlines() == want, (result, err.getvalue())
+GT.tick = real_tick
 print("ok jobs")
 
 # #6165: the daily saves service runs the backup directly as the private user.

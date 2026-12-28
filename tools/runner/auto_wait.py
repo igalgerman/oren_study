@@ -42,12 +42,12 @@ def view(issues):
     return out
 
 def own_slot(core, seen, R, limit, used):
-    """The core tasks the pick starts above a full core limit: R.select itself says so (a free express lane for break-glass, the canary slot). Each is asked alone: while such a slot is free the pick chooses who takes it."""
+    """The core tasks the pick starts above a full core limit: R.select itself says so (a free express lane, the canary slot). Each is asked alone: while such a slot is free the pick chooses who takes it."""
     if not core: return set()
     running = [i for i in seen if "in-progress" in i["labels"]]
     off = {i["number"] for i in running if R.off_lane(i["number"])}
     big = 10 ** 6
-    return {i["number"] for i in core if R.select(running + [i], big, limit, R.EXPRESS, used, R.BREAK_GLASS, off, None, None, R.CANARY_SLOT, R.FAST_LANES,
+    return {i["number"] for i in core if R.select(running + [i], big, limit, R.EXPRESS, used, None, off, None, None, R.CANARY_SLOT, R.FAST_LANES,
                                                   open_nums=set(), history={"game": 0, "infra": 0}, order=lambda i: (0,))}
 
 def holds(issues, R, prs, game_prs=None, resumes=lambda n: False, now=None):
