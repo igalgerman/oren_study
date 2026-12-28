@@ -25,6 +25,12 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('#53 the friend has its own Google Chirp3-HD Hebrew voice, not the narrator\'s', /^he-IL-Chirp3-HD-[A-Za-z]+$/.test(FX.voice) && FX.voice !== 'he-IL-Chirp3-HD-Kore', FX.voice);
   ok('#53 one wording for the help button: the wrong-answer line and the silence hint (#408)', FX.ev.wrong.endsWith(FX.help) && FX.hint.endsWith(FX.help), JSON.stringify([FX.ev.wrong, FX.hint]));
   ok('#53 the friend-voice lines are all in the full list, every one with nikud', FX.vl.length >= 40 && FX.vl.every(t => FX.sl.includes(t)) && !FX.vl.filter(t => HEB.test(t) && !NIK.test(t)).length);
+  const missingChessCoach = await p.evaluate(() => {
+    const { COACH, NOW } = window.CHESS;
+    const listed = new Set(window.FRIEND.voiceList());
+    return [...new Set([...Object.values(COACH), NOW])].filter(line => !listed.has(line));
+  });
+  ok('#6407 every chess coach line is in the friend voice list', !missingChessCoach.length, missingChessCoach.join(' | '));
   const KN = Object.fromEntries(FX.kinds.map(([k, a, b]) => [k, { intro: a, ok: b }]));
   // --- #1852 hero look: long hair stays over glasses / scarf, an unset trousers key is the default olive ---
   const hv = await p.evaluate(() => { const O = window.OREN, keep = O.save.av, fill = (svg, x, y) => (svg.match(new RegExp('<rect x="' + x + '" y="' + y + '" width="1.04" height="1.04" fill="([^"]+)"')) || [])[1];
