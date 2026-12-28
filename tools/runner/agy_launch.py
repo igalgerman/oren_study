@@ -2,12 +2,13 @@
 """#6183 the Antigravity CLI (`agy`) on the server runs as its own Linux user: the launcher (docs/agents/antigravity.md). Every start of agy goes
 through run(): `sudo -n -u <user>` with a fixed, empty environment (codex_launch.LinuxSystem) and one run at a time, because two token refreshes
 at once can break the login. Off (nothing looks at it) until the owner script 6183_agy_server.py wrote the settings file.
-Usage: python3 tools/runner/agy_launch.py check | status | login | logout | credits-off
+Usage: python3 tools/runner/agy_launch.py check | status | login | logout | credits-off | usage
   check        one line, PASS or FAIL + why: the version, `agy login --status`, the login is on disk and (after a restart) still good, its own user in
                no admin group, the program closed to that user (so it cannot update itself), AI credit overages off. No model call.
   status       `agy login --status` says yes and the login is on disk (exit 0 = both)
   login        shows the address, reads the code (the owner, in a terminal);   logout  removes that login
   credits-off  sets the two AI credit settings of the agy user to false
+  usage        #6186 `agy usage --help` and `--json`: the output is kept in the private home (agy_usage_help.txt, agy_usage.json); only key paths and value types are printed
 Exit: 0 good, 1 not good, 3 another agy run is going. No account name and no token is ever printed.
 Settings: <private home>/agy.json {user, agy (full path of the program: <root>/<version>/agy), work (#6185: the folder of its runs, outside its home)}. Test: test_agy_launch.py"""
 import argparse, contextlib, hashlib, io, json, os, re, subprocess, sys, tarfile
@@ -27,6 +28,8 @@ FILES = "https://storage.googleapis.com/"
 ARCH = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64"}
 CHECK_S, LOGIN_S = 120, 900
 LOGIN_CALLS = (["login", "--status"], ["logout"])
+USAGE_CALLS = (["usage", "--help"], ["usage", "--json"])      # #6186 they read the plan's limits: no model runs
+USAGE_FILES = ("agy_usage_help.txt", "agy_usage.json")        # in the private home, one per call
 KERNEL = ("kernel/apparmor_restrict_unprivileged_userns", "kernel/unprivileged_userns_clone", "user/max_user_namespaces")      # these switch agy's sandbox off, silently
 
 OWNER = "run the owner script tools/owner_scripts/6183_agy_server.py"
@@ -134,9 +137,9 @@ def _start(cfg, system, line, stdin="", timeout=CHECK_S, cwd="/", echo=None, fol
 
 def run(cfg, system, args, proving=False, **how):
     """THE way to start agy: as its own user, one at a time -> (rc, out, err, timed_out). Refused (Busy) while another one runs. #6184: anything but the login
-    is a model start, and that is refused unless its hard stops and its sandbox are proven (agy_safety.gate)."""
+    and the two usage readings (#6186) is a model start, and that is refused unless its hard stops and its sandbox are proven (agy_safety.gate)."""
     with one_at_a_time(system):
-        if list(args) not in LOGIN_CALLS: import agy_safety; agy_safety.gate(cfg, system, args, proving)
+        if list(args) not in (*LOGIN_CALLS, *USAGE_CALLS): import agy_safety; agy_safety.gate(cfg, system, args, proving)
         return _start(cfg, system, [cfg["agy"], *args], **how)
 
 def version(cfg, system, exe=None):
@@ -173,6 +176,28 @@ def restart_said(system):
     except (OSError, ValueError, KeyError, TypeError): return "restart since the login: unknown"
     return "kept over a restart" if at != system.boot() else "no restart since the login yet"
 
+# ---------------------------------------------------------------- #6186 the usage reading
+def shape(value, path=""):
+    """Pure: the key paths and value types of a JSON value, never a value. A key that does not look like a field name (an address, an id) is not printed."""
+    kind = next(n for t, n in ((dict, "object"), (list, "array"), (str, "string"), (bool, "boolean"), ((int, float), "number"), (type(None), "null")) if isinstance(value, t))
+    out = [f"{path}: {kind}"] if path else []
+    if kind == "object":
+        for k, v in value.items(): out += shape(v, f"{path}.{k}".lstrip(".") if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_-]{0,39}", k) else f"{path}.<key>".lstrip("."))
+    if kind == "array":
+        for v in value: out += shape(v, f"{path}[]")
+    return list(dict.fromkeys(out))
+
+def usage(cfg, system, say):
+    """Both usage calls; what they answer is kept private (0600). -> True when `usage --json` gave JSON."""
+    for args, name in zip(USAGE_CALLS, USAGE_FILES):
+        rc, out, err, late = run(cfg, system, args)
+        f = scrub.HOME / name
+        f.touch(mode=0o600); os.chmod(f, 0o600); f.write_text(out + err, encoding="utf-8")
+    try: d = json.loads(out) if rc == 0 and not late else None
+    except ValueError: d = None
+    if d is None: say(f"agy usage: {'no answer in time' if late else f'exit code {rc}' if rc else 'the answer is not JSON'}; kept privately in {f.name}"); return False
+    say("\n".join([f"agy usage: kept privately in {f.name}; its fields:", *shape(d)])); return True
+
 # ---------------------------------------------------------------- the maker's release
 def release(get, machine):
     """-> {version, url, sha512} of the latest release for this processor, None = cannot tell. `get(url)` -> bytes or None."""
@@ -204,7 +229,7 @@ def save(program, root, v):
 
 def main(argv=None, system=None, say=print):
     ap = argparse.ArgumentParser(prog="agy_launch.py", description=__doc__.splitlines()[0], allow_abbrev=False)
-    ap.add_argument("mode", choices=("check", "status", "login", "logout", "credits-off"))
+    ap.add_argument("mode", choices=("check", "status", "login", "logout", "credits-off", "usage"))
     mode = ap.parse_args(argv).mode
     if os.name == "nt": say("agy: it runs on the Linux server only"); return 1
     system = system or System()
@@ -214,6 +239,7 @@ def main(argv=None, system=None, say=print):
             if mode == "status":
                 yes = signed_in(cfg, system); ok = yes and probe(cfg, system).get("kept") is True
                 say("signed in" if ok else "the login is not on disk" if yes else "signed out"); return 0 if ok else 1
+            if mode == "usage": return 0 if usage(cfg, system, say) else 1
             if mode == "logout": return 0 if run(cfg, system, ["logout"])[0] == 0 else 1
             if mode == "credits-off":
                 ok = _start(cfg, system, ["/usr/bin/python3", "-I", "-c", CREDITS_OFF])[0] == 0
