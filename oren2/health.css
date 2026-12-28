@@ -29,3 +29,5 @@ body.hlocked #ov{position:fixed;z-index:100}
 @media (max-width:760px){.hlock .card{padding:16px 14px}.hlock h2{font-size:24px}.hlock .sub{font-size:18px}.hfr .hav svg{width:80px;height:80px}.hfr .hk{font-size:50px}
   .hcards{gap:10px}.hcards .dcard{width:calc((100vw - 90px)/2);min-height:128px}}
 @media (prefers-reduced-motion:reduce){.hjump .hav svg,.hstretch .hav svg{animation:none}}
+
+.hppbtn:disabled{opacity:.55;cursor:default}
