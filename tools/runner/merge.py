@@ -1160,7 +1160,7 @@ def _behind_by(pr, sha):
 BEHIND_BY = _behind_by          # tests swap in a fake (#3830)
 
 def main_moved_while_held(n, h):
-    """#3830: a head held for the Opus approver while main moved on is released ONCE per head: the run then merges main in (mech_update) and the new head gets its own
+    """#3830: a head held for the Opus approver while main moved on is released ONCE per head: the run then merges main in (mechsync.early_update: only when main changed a file of the PR, #5547) and a new head gets its own
     approver run at once, instead of only after the old head's approver run (two runs back to back missed the canary's 20 min). Not again for the
     same head (a sync that changes nothing must not loop). Unreadable = stays held."""
     mark = _R()._resume_file(n, "behind_released")
@@ -1360,7 +1360,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         def update_unless_red():                                 # #3492: the update merges main in and pushes a NEW head with pending checks: a red head is judged BEFORE that
             red = _R().held_red(pr, log)
             if red: raise HeldRed(red)
-            _R().queue_merge_hold(pr, sha); return _R().mech_update(pr, br, log)      # #5915
+            _R().queue_merge_hold(pr, sha); return _R().mechsync.early_update(_R(), pr, br, log)      # #5915, #5547
         try: _R().merge_ok_wait(pr, sha, log, update=update_unless_red)   # #904: a Tier R PR waits for the owner's merge-OK (raises MergeOkWaiting)
         except MergeOkUpdated as u:                              # #1252: main merged in / a conflict BEFORE the question
             if u.rc: return u.rc, u.out                          # 2 = conflict: integrate_with_resolve sends it to the resolver; the question comes after

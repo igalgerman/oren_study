@@ -492,7 +492,7 @@ def step_cancelled():
     return c is not None and c.is_set()
 
 RETRY_GAP, RETRIES = 15, 3                        # #2075: the budget guard's gap between two reads of one reader; tries before 'read refused'
-_sleep = time.sleep
+_sleep = testguard.retry_sleep                      # #5547: real time, none under a test
 
 def retry_in(e, default=RETRY_GAP, cap=60):
     """#2185: the seconds a refused read says to wait (the guard's 'retry in N s'), bounded; default RETRY_GAP when the text names none."""
