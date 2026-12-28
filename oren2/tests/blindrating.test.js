@@ -1,3 +1,4 @@
+const L = require('./lib');
 const assert = require('node:assert/strict');
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
@@ -71,7 +72,7 @@ const { rate, decide } = require('../cf/tools/blindtest.js');
   assert.equal(joined.ratings.every(r => r.status === 'good'), true);
   console.log('PASS qualification, quota resume, 80 ratings, parent marks, disagreement and decision');
 
-  const bundle = process.env.WORKER_OUT || path.join(__dirname, '../cf/dist/_worker.js');
+  const bundle = process.env.WORKER_OUT || path.join(L.ROOT, 'cf', 'dist', '_worker.js');
   const { default: worker } = await import(pathToFileURL(bundle));
   const data = new Map(), k = '1'.repeat(32);
   const env = {
