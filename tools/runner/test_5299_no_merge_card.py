@@ -98,6 +98,22 @@ assert M.card_allowed(8, H3, [6]) is True
 assert M.reject_to_fix(8, H3, [6], post=lambda t: 1 / 0) is False, "money: his card"
 assert "OWNER-CARD: secret-or-money" in severity.APPROVER_RULES
 
+# ---- a silent approver: started once more, then no card; asked again APPROVER_AGAIN_H hours after the second silent run ----
+FILES["v"] = ([f("CLAUDE.md")], {}, "ok")
+H5, asked, D = "e" * 40, [], {"labels": [], "title": "t"}
+def fake_ask(pr, sha, issues, d, log=None):
+    asked.append(sha); R._approver_mark(pr, sha, issues).write_text(CODE, encoding="utf-8")
+R.APPROVER_ASK, R.APPROVER_STUCK = fake_ask, lambda pr, sha, issues: "no answer" if R._approver_mark(pr, sha, issues).exists() else ""
+R._pr_comments = lambda pr, log=None: []
+def step(): return R.approver_first_stuck(10, H5, [6], D)
+assert step() == "" and len(asked) == 2, ("the one retry", asked)
+assert step() == "no answer" and step() == "no answer" and len(asked) == 2, ("twice silent: waits", asked)
+assert not ask(R.APPROVER_WHY_HE["no answer"]) and not posted, "a silent approver is no card"
+old = R.time.time() - R.APPROVER_AGAIN_H * 3600 - 60
+os.utime(R._approver_alarmed_file(10, H5, [6]), (old, old))
+assert step() == "" and len(asked) >= 3 and not posted, ("asked again after 6 h, no card", asked)
+assert R.APPROVER_AGAIN_H == 6
+
 # ---- already open cards: retired (no owner answer), and the empty 'stays with owner' mark goes, so the approver is started ----
 FILES["v"] = ([f("CLAUDE.md")], {}, "ok")
 H4 = "d" * 40
