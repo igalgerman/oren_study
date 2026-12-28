@@ -510,7 +510,7 @@ async function ui(variant) {
   { const { walkScreens, walkLine } = require('./walk'), before = p.viewportSize(), walk = async (name, ids, open, rule) => out.push(walkLine(V + '#6108 ' + name, await walkScreens(ids, open, rule)));
     const open = (id, pick) => p.evaluate(([id, pick]) => { const O = window.OREN, l = O.ALLLV.find(x => x.id === id), D = document; D.getElementById('dlg').hidden = true; D.getElementById('ov').hidden = true; let qs;
       if (pick) { const pool = Array.from({ length: 150 }, () => l.gen(0)), len = q => { const e = D.createElement('div'); e.innerHTML = window.__oren4.questionHTML(q); return e.textContent.length; };
-        const q = pick === 'long' ? pool.filter(q => q.k !== 'ch').sort((a, b) => len(b) - len(a))[0] : pool.find(q => { const v = q.k === 'bin' && window.HELP.explain(q, { unit: l.u.id }); return v && v.visual && v.visual.svg && v.visual.svg.includes('<g') && !window.HELP.leaks(v.visual.cap + v.visual.svg, String(q.ans)); });
+        const q = pick === 'five' ? pool.find(q => q.f && q.f[0] === 5 && q.f[1] === 5) : pick === 'long' ? pool.filter(q => q.k !== 'ch').sort((a, b) => len(b) - len(a))[0] : pool.find(q => { const v = q.k === 'bin' && window.HELP.explain(q, { unit: l.u.id }); return v && v.visual && v.visual.svg && v.visual.svg.includes('<g') && !window.HELP.leaks(v.visual.cap + v.visual.svg, String(q.ans)); });
         if (!q) throw new Error('no such question'); qs = [q]; }
       window.__oren4.playLevel(l, qs); }, [id, pick]);
     const tapHelp = () => p.evaluate(() => { const h = document.querySelector('#sPlay .helpbtn'); if (!h) throw new Error('no help button'); h.click(); });
@@ -526,19 +526,23 @@ async function ui(variant) {
       // #6405 before any scroll the number pad covers none of the hint, help and skip buttons
       for (const height of [844, 761, 720, 667]) {   // 761 and 720: a phone with the browser's bars, both sides of the 760 px step
         await p.setViewportSize({ width: 390, height });
-        await open('mul-0-1', 'long'); await sleep(400);
+        await open('mul-0-1', 'five'); await sleep(400);   // #6411 5 x 5: the tallest question, the least room above it
         ok(await p.evaluate(() => [window, ...document.querySelectorAll('#screens, #sPlay, #sPlay *')].every(e => !(e.scrollTop || e.scrollY))), V + '#6405 390x' + height + ': the screen is not scrolled');
         for (const selector of ['.hintrow .lsn:enabled', '.helpbtn:enabled', '.skipbtn:enabled']) {
           const visibility = await seen('#sPlay ' + selector);
           ok(visibility === true, V + '#6405 390x' + height + ' mul-0-1: ' + selector + ' is not covered by the number pad', visibility);
         }
         await shot(p, '4-mul-0-1-390x' + height);
-        // one tap on help, no scroll: the clue bubble lies over no key and no help/skip button (it lets taps through, so compare the boxes)
-        await tapHelp(); await sleep(60);
-        const under = await p.evaluate(() => { const c = [...document.querySelectorAll('.frb, #bText')].find(e => e.offsetParent !== null || e.getClientRects().length); if (!c) return 'no clue bubble'; const r = c.getBoundingClientRect();
-          const hit = [...document.querySelectorAll('#pad .key, #sPlay .helpbtn, #sPlay .skipbtn')].filter(k => { const x = k.getBoundingClientRect(); return x.left < r.right && x.right > r.left && x.top < r.bottom && x.bottom > r.top; });
-          return hit.length ? 'covers ' + hit.map(k => k.dataset.k || k.className).join(' ') : true; });
-        ok(under === true, V + '#6405 390x' + height + ' mul-0-1: the help clue covers no key, help or skip', under);
+        // one tap on help, no scroll: the clue bubble lies over no key, no help/skip button and not over the question (it lets taps through, so compare the boxes)
+        await tapHelp(); await sleep(400);   // the bubble pops in (.25 s)
+        const clue = await p.evaluate(() => { const shown = e => !!e && e.getClientRects().length > 0, c = [...document.querySelectorAll('.frb, #bText')].find(shown), pad = document.getElementById('pad');
+          const keys = [...document.querySelectorAll('#pad .key')].filter(shown); if (!c || !c.textContent.trim()) return { missing: 'no clue bubble' };
+          const r = c.getBoundingClientRect(), hit = sel => { const l = [...document.querySelectorAll(sel)].filter(shown); return !l.length ? 'missing ' + sel : l.filter(k => { const x = k.getBoundingClientRect(); return x.left < r.right && x.right > r.left && x.top < r.bottom && x.bottom > r.top; }).map(k => k.dataset.k || k.id || k.className).join(' '); };
+          return { pad: !pad.hidden && keys.length >= 10, onScreen: r.height > 0 && r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth, keys: hit('#pad .key'), buttons: [hit('#sPlay .helpbtn'), hit('#sPlay .skipbtn')].join(''), question: hit('#qa') }; });
+        ok(!clue.missing && clue.onScreen && clue.pad, V + '#6411 390x' + height + ' mul-0-1: the help clue is shown and the number pad stays', JSON.stringify(clue));
+        ok(clue.keys === '', V + '#6411 390x' + height + ' mul-0-1: the help clue covers no key', JSON.stringify(clue));
+        ok(clue.buttons === '', V + '#6411 390x' + height + ' mul-0-1: the help clue covers neither help nor skip', JSON.stringify(clue));
+        ok(clue.question === '', V + '#6411 390x' + height + ' mul-0-1: the help clue does not cover the question', JSON.stringify(clue));
         await shot(p, '4-mul-0-1-clue-390x' + height);
       }
       await p.setViewportSize(before);
