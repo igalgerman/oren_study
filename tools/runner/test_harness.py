@@ -16,7 +16,7 @@ def check(ok, what):
 C = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
 ON = copy.deepcopy(C); ON["role_routing"] = {r: "router" for r in P.ROLES}
 NOW = 1_800_000_000.0
-USE = {"claude": {"pct": 30, "reset": NOW + 3.5 * 86400}, "codex": {"pct": 0, "reset": NOW + 3.5 * 86400}, "fake": {"pct": 0, "reset": NOW + 3.5 * 86400}}
+USE = {"claude": {"pct": 30, "reset": NOW + 3.5 * 86400}, "codex": {"pct": 0, "reset": NOW + 3.5 * 86400}, "fake": {"pct": 0, "reset": NOW + 3.5 * 86400}, "agy": {"pct": 0, "five": 0, "at": NOW}}
 OPUS = ["pack", "model:opus", "effort:medium"]
 def tmp(): return Path(tempfile.mkdtemp())
 

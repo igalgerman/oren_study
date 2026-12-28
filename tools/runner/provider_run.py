@@ -460,6 +460,38 @@ def setup_watch(R, alarm, why=not_set_up, raw=None):
         elif not said and st.pop("not_set_up", None): P.save_state(st, R.RUNS)
     except Exception as e: _err(R, 0, "setup watch", e)
 
+AGY_UNKNOWN_S, AGY_UNUSED_S = 2 * 3600, 3 * 86400
+
+def agy_watch(R, alarm, now=None, raw=None, usage=None, events=None, os_name=None):
+    """#6186: every watchdog lane check. agy is enabled, and its usage stays unknown (2 h), or it stays unused under its lines (3 days) -> ONE alarm per episode."""
+    try:
+        if raw is None:
+            import localcfg
+            raw = localcfg.load()
+        row, st = (raw.get("providers") or {}).get("agy") or {}, P.state(R.RUNS)
+        if not row.get("enabled") or (os_name or os.name) == "nt":
+            if st.pop("agy_watch", None) is not None: P.save_state(st, R.RUNS)
+            return
+        now = time.time() if now is None else now
+        usage = usage or P.usage_now(R.RUNS, now)
+        st = P.state(R.RUNS); seen = dict(st.get("agy_watch") or {}); u = usage.get("agy") or {}
+        if u.get("pct") is None:
+            since = seen.setdefault("unknown_since", now)
+            if not seen.get("unknown_said") and now - since >= AGY_UNKNOWN_S:
+                seen["unknown_said"] = True
+                alarm(f"PROVIDERS: agy is enabled but its usage is unknown for {AGY_UNKNOWN_S // 3600} h ({u.get('why') or 'no reading'}): it takes no task. `python3 tools/runner/agy_launch.py usage` on the server says why (#6186).")
+        else:
+            seen.pop("unknown_since", None); seen.pop("unknown_said", None)
+            if P.over(row, u["pct"], "stop_pct") or P.over(row, u["pct"], "limit_pct") or P.five_over(row, usage, "agy"): seen["since"] = now      # at a line: not expected to run
+            if events is None:
+                import stats; events = stats.read_events(Path(R.RUNS) / "stats.jsonl")
+            since = max([seen.setdefault("since", now), *(e.get("ts", 0) for e in events if e.get("harness") == "agy")])
+            if now - since >= AGY_UNUSED_S and seen.get("unused_said") != since:
+                seen["unused_said"] = since
+                alarm(f"PROVIDERS: agy is enabled but unused for {AGY_UNUSED_S // 86400} days while under its lines: check the worker row, its models and `providers.py show` (#6186).")
+        if seen != st.get("agy_watch"): st["agy_watch"] = seen; P.save_state(st, R.RUNS)
+    except Exception as e: _err(R, 0, "agy watch", e)
+
 def extra_ready(R, issues, refuse):
     """The watchdog's lane check when Claude has nothing to start: the extra slot's candidate -> [issue] or []. Starts nothing."""
     try:
