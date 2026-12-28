@@ -3735,7 +3735,7 @@ def _progress_send(m):
     return R.hc("send", "orchestrator", m, timeout=30)
 
 def progress_alarm_tick():
-    """#891: every 5 min, from the gh cache: no merge/PR/commit/close/RESULT for progress_alarm_min while work is ready -> owner push (Hebrew) + inspector + orchestrator."""
+    """#891: every 5 min, from the gh cache: no merge/PR/commit/close/RESULT for progress_alarm_min while work is ready -> owner push (Hebrew) + orchestrator. #6449: 0 ready with open work -> one ringing line per stop."""
     if time.time() - _palarm["last"] < 300: return
     _palarm["last"] = time.time()
     import ghcache, progress_alarm as PA, stats, owner_push; importlib.reload(PA)
@@ -3744,7 +3744,8 @@ def progress_alarm_tick():
     issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
     ready, busy = PA.startable_count(issues, c.get("prs"), R, R.core_limit_now(), R.core_held()), len(__import__("lane_count").working(issues))      # #3062
     PA.tick(time.time(), c, stats.read_events(R.RUNS / "stats.jsonl"), ready, busy, lambda: progress_signals(c, busy, R.total_lanes()),
-            owner_push.send, _progress_send, log, frozen=freeze.is_frozen(R.RUNS))   # #1278; #2885: one owner of the alarm, no copy to the inspector
+            owner_push.send, _progress_send, log, frozen=freeze.is_frozen(R.RUNS),   # #1278; #2885: one owner of the alarm, no copy to the inspector
+            ring=owner_push.ring, open_work=PA.open_work(issues))      # #6449: 0 ready with open work: one ringing line per stop
 
 _stall = {"last": 0.0}
 def stall_alarm_tick():
