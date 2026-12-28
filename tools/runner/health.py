@@ -151,7 +151,7 @@ def run_table(events, now, hours=24, *, per_attempt=False):
                 p["model"] = e.get("model") or p.get("model")
             elif ev == "merged" and "merged" not in p:
                 p["merged"] = ts
-        # #6372: the time a PR waits for the owner (F3 leaves it out): from the first such wait to the next start or merge
+        # #6372: the time a PR waits for the owner (F3 and F4 leave it out): from the first such wait to the next start or merge
         if p is None: continue
         if ev in ("start", "merged") and "held_at" in p:
             p["held"] = p.get("held", 0) + ts - p.pop("held_at")
@@ -196,7 +196,7 @@ def f4(c):
     for p in run_table(c.get("events") or [], c["now"]):
         if "merged" in p and c["now"] - DAY < p["merged"] <= c["now"]:
             wait = max(0, p["start"] - seen[p["issue"]]) if p["issue"] in seen else 0
-            xs.append((wait + p["merged"] - p["start"]) / 60)
+            xs.append((wait + p["merged"] - p["start"] - p.get("held", 0)) / 60)      # the owner wait F3 leaves out (#6372)
     return _med(xs)
 
 def _chain(i, open_nums):
