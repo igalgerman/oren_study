@@ -119,3 +119,8 @@ assert F.no_change_reason("RESULT: DONE https://github.com/x/pull/1") == "" and 
 _k = _rs.index("no_change_reason"); _blk = _rs[_k:_rs.index("worker said DONE but no open PR")]
 assert '"issue", "close"' in _blk and "reason" in _blk, "runner closes the issue with the reason before the Blocked line"
 print("ok #4016 no change needed closes")
+
+# --- #6430: the runner gives the stop the title and the result, so it can leave these ends uncounted
+assert 'hold_rules.worker_ran(sys.modules[__name__], n, issue.get("title"), res)' in _rs
+assert F.is_normal_end_without_pr("x", OK) and not F.is_normal_end_without_pr("x", "RESULT: DONE") and not F.is_normal_end_without_pr("Find work: groom x", "RESULT: STUCK y")
+print("ok #6430 normal ends without a PR")
