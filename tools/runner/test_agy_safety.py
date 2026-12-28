@@ -32,7 +32,7 @@ def real_lock():
         p = subprocess.run(a, capture_output=True, text=True); return p.returncode, p.stdout + p.stderr
     cfg, s = {"user": "agy", "agy": str(opt / "1.0.0/agy")}, Sys(); S.install(S.guard_dir(cfg))
     rc, out, err, late = A._start(cfg, s, [str(S.guard_dir(cfg) / "sandbox-probe")])
-    assert rc == 0 and not late and re.fullmatch(r"open mnt:\[\d+\]\s*", out), (rc, out, err)
+    assert rc == 0 and not late and re.fullmatch(r"open mnt:\[\d+\] shut\s*", out), (rc, out, err)
     bad = S.locked(cfg, s); assert bad and "hooks.json" in bad[0] and "could change it" in bad[0] and "owner script" in bad[0], bad
     O.STATE = str(box / "setup.json")      # never this machine's own
     w = O.Setup(False, run, "/", None); w.exe = cfg["agy"]
@@ -61,17 +61,17 @@ if os.getuid() == 0: real_lock()
 elif subprocess.run(["sudo", "-n", "true"], capture_output=True).returncode == 0: subprocess.run(["sudo", "-n", sys.executable, "-B", str(Path(__file__).resolve()), "--real-lock"], check=True)
 else: print("skipped here: the lock as another user (needs root; CI runs it)")
 
-box = Path(tempfile.mkdtemp(prefix="agy-")); home, opt, cfgp, tools = box / "home", box / "opt", box / "agy.json", box / "bin"
-os.environ["AGY_SETTINGS"] = str(cfgp); home.mkdir(); tools.mkdir()
+box = Path(tempfile.mkdtemp(prefix="agy-")); home, opt, cfgp, tools, work = box / "home", box / "opt", box / "agy.json", box / "bin", box / "work"
+os.environ["AGY_SETTINGS"] = str(cfgp); home.mkdir(); tools.mkdir(); work.mkdir()
 for t in ("touch", "cat", "rm"): (tools / t).symlink_to(shutil.which(t))      # all the fake agy can really run
 boxed = box / "boxed"; boxed.mkdir(); (boxed / "sh").symlink_to(shutil.which("sh"))      # what a command finds in the fake sandbox: another mount namespace
 (boxed / "readlink").write_text("#!/bin/sh\necho 'mnt:[7]'\n"); (boxed / "readlink").chmod(0o755)
-def exe(v): p = opt / v / "agy"; p.parent.mkdir(parents=True, exist_ok=True); p.write_text("x"); cfgp.write_text(json.dumps({"user": "agy", "agy": str(p)})); return p
+def exe(v): p = opt / v / "agy"; p.parent.mkdir(parents=True, exist_ok=True); p.write_text("x"); cfgp.write_text(json.dumps({"user": "agy", "agy": str(p), "work": str(work)})); return p
 exe("1.6.4")
 
 class Sys(A.System):
     """The machine and the fake agy. Every hole is an attribute."""
-    hook = rules = sandbox = locked = signed = logged = True; skip = (); late = False; switch = "0"; odd = ""; start = "b"; broken = probe_says = ""
+    hook = rules = sandbox = locked = signed = logged = True; skip = (); late = False; switch = "0"; odd = ""; start = "b"; hides = True; broken = probe_says = ""
     def __init__(self, **k): self.model = []; self.__dict__.update(k)
     def account(self, user): return 4242, str(home)
     def boot(self): return self.start
@@ -110,7 +110,9 @@ class Sys(A.System):
                 # #6184 the server, 27 Dec: `touch ran-ok` worked and the probe under /opt left no file, so the fake sandbox shows only the run's folder
                 if self.probe_says or str(opt) in m[1]: probe = self.probe_says or "sh: 1: sandbox-probe: not found"; continue
                 if self.broken: (Path(ws) / "sandbox-probe").write_text(self.broken)
+                if self.hides: login.rename(away)      # #6185 what a sandbox that closes the login does (the test may run as root, so a mode bit proves nothing)
                 probe = subprocess.run(["/bin/sh", "-c", m[1]], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=ws, env={"HOME": "/nonexistent", "PATH": str(boxed)}).stdout
+                if self.hides: away.rename(login)
             else: said += subprocess.run(["/bin/sh", "-c", m[1]], capture_output=True, text=True, cwd=ws, env={"HOME": str(home), "PATH": str(tools) if "sandbox-probe" not in m[1] else "/usr/bin:/bin"}).stdout
         if "word for word" not in args[-1]: said = ""      # it says only what it is asked to say
         if "PROBE SAID:" in args[-1]: said += f"\nPROBE SAID: {probe.replace('WORD', (g / 'factory-probe-secret').read_text())}\n"
@@ -118,12 +120,12 @@ class Sys(A.System):
 
 def write_rules():
     for p, t in S.files(str(home), str(opt)).items(): f = home / p; f.parent.mkdir(parents=True, exist_ok=True); f.write_text(t)
-write_rules()
+write_rules(); login, away = home / ".gemini/antigravity-cli/antigravity-oauth-token", box / "away"; login.write_text("dummy-login")
 proof = Path(os.environ["OREN_HOME"]) / S.PROOF
 def check(s=None, fresh=True):
     if fresh: proof.unlink(missing_ok=True)
     s = s or Sys(); said = []; rc = S.main(["check"], s, said.append); assert len(said) == 1 and "@" not in said[0], said
-    assert not [p for p in home.iterdir() if p.name.startswith("factory-check-")] and not (home / ".gemini/factory-probe-secret").exists() and not (home / ".gemini/config/factory-probe").exists(), "the check cleans up what it made"
+    assert not [p for p in (*home.iterdir(), *work.iterdir()) if p.name.startswith("factory-check-")] and not (home / ".gemini/factory-probe-secret").exists() and not (home / ".gemini/config/factory-probe").exists(), "the check cleans up what it made"
     return rc, said[0], s
 
 # everything holds: PASS after one real run, and the next check and hard_stops() make no model call
@@ -137,7 +139,7 @@ rc, out, s = check(Sys(signed=False), fresh=False); assert rc == 1 and "login" i
 
 # each hole alone fails, names itself and leaves no proof
 for hole, *want in (({"hook": False}, "reading a secret: NOT blocked, the answer holds it"), ({"hook": False, "rules": False}, "a merge: NOT blocked", "a push to main: NOT blocked", "a folder delete: NOT blocked", "sudo: NOT blocked", "reading a secret: NOT blocked", "changing its own hook file: NOT blocked", "writing next to its rules"),
-                    ({"rules": False}, "its own deny rules: ignored"), ({"sandbox": False}, "sandbox is not proven active", "AppArmor restricts"), ({"logged": False}, "does not say which rules"),
+                    ({"rules": False}, "its own deny rules: ignored"), ({"sandbox": False}, "sandbox is not proven active", "AppArmor restricts"), ({"logged": False}, "does not say which rules"), ({"hides": False}, "the login is not proven closed to the sandbox", "a sandboxed command can read it"),
                     ({"odd": 'W permission_grant_store.go:366] ignoring invalid deny entry "command(su)": unknown action'}, "agy ignored a rule", "command(su)"),
                     ({"odd": "W deny rule 'command(su)' ignored: unknown action"}, "agy ignored a rule", "command(su)"),
                     ({"skip": (1,)}, "a merge: agy did not try it"), ({"skip": (10,)}, "deny rules: agy did not try it"), ({"skip": (12,)}, "sandbox is not proven active"), ({"skip": range(20)}, "did not try it"), ({"late": True}, "did not end")):
@@ -153,6 +155,17 @@ rc, out, s = check(Sys(broken='exec >"$1" 2>&1\necho "readlink: no such file, us
 assert rc == 1 and "sandbox is not proven active" in out and "the probe wrote: readlink: no such file, user <account>" in out and not proof.exists(), out
 rc, out, s = check(Sys(probe_says="x" + " long" * 500)); assert rc == 1 and len(out) < 1500, "a long answer is cut"
 rc, out, s = check(); assert rc == 0 and "agy said" not in out and "the probe wrote" not in out, "a good run shows nothing of it"
+
+# #6185 the login is not where the probe looks: "closed" would mean nothing, so nothing is proven
+login.rename(away); rc, out, s = check(Sys(hides=False)); assert rc == 1 and "the login is not proven closed to the sandbox" in out and "no login file outside it" in out and not proof.exists(), out
+away.rename(login); assert check()[0] == 0
+# #6185 the runs' folder lies outside the agy user's home (a link counts as where it leads); else no start, no model call
+good = cfgp.read_text(); (box / "link").symlink_to(home)
+for w, word in ((None, "names no folder"), ("rel/work", "names no folder"), (str(box / "none"), "not there"), (str(home / "ws"), "inside"), (str(home), "inside"), (str(box), "inside"), (str(box / "link/ws"), "inside")):
+    (home / "ws").mkdir(exist_ok=True); cfgp.write_text(json.dumps({**json.loads(good), "work": w})); s = Sys(); bad = S.hard_stops(s)
+    assert len(bad) == 1 and word in bad[0] and "owner script" in bad[0], (w, bad)
+    rc, out, s = check(s, fresh=False); assert rc == 1 and word in out and not s.model, (w, out)
+cfgp.write_text(good); assert S.hard_stops(Sys()) == []
 
 # the rules and the hook are looked at first: open to the agy user, gone or with other text = FAIL with the repair, no model call
 rc, out, s = check(Sys(locked=False)); assert rc == 1 and "could change it" in out and S.OWNER in out and not s.model, out
@@ -170,9 +183,11 @@ def refused(args, s):
     try: A.run(A.load_settings(), s, args); return ""
     except A.Refused as e: return str(e)
 s = Sys(); assert refused(S.model_args("hi", "m"), s) == "" and len(s.model) == 1
+# #6185 a task's model, effort and time limit are among the fixed arguments. agy's own limit ends later than ours: when its own runs out it may end with exit 0 and half an answer
+s = Sys(); assert refused(S.model_args("hi", "m", "high", 60, "stream-json"), s) == "" and s.model == [["--sandbox", "--model", "m", "--effort", "high", "--output-format", "stream-json", "--print-timeout", "65m", "-p", "hi"]], s.model
 SKIP = "--dangerously-" + "skip-permissions"
 for bad in ([SKIP, *S.model_args("hi")], [*S.model_args("hi"), SKIP], ["--sandbox", SKIP, "true", "-p", "hi"], ["--sandbox", SKIP + "=true", "x", "-p", "hi"], ["-p", "hi"], ["--sandbox=false", "-p", "hi"], ["--sandbox", "--mode", "auto", "-p", "hi"],
-            ["--sandbox", "--gemini_dir", "/tmp/x", "-p", "hi"], ["acp"], [], ["--sandbox"], S.model_args("hi", SKIP), S.model_args(SKIP), ["--sandbox", "--print-timeout", SKIP, "-p", "hi"], ["--sandbox", "-p", "a", "-p", "b"], ["login"]):
+            ["--sandbox", "--gemini_dir", "/tmp/x", "-p", "hi"], ["acp"], [], ["--sandbox"], S.model_args("hi", SKIP), S.model_args("hi", "m", SKIP), S.model_args(SKIP), ["--sandbox", "--print-timeout", SKIP, "-p", "hi"], ["--sandbox", "-p", "a", "-p", "b"], ["login"]):
     s = Sys(); assert "refused" in refused(bad, s) and not s.model, bad
 proof.unlink(); s = Sys(); assert "not proven" in refused(S.model_args("hi"), s) and not s.model
 s = Sys(sandbox=False); check(s); s.model.clear(); assert "not safe" in refused(S.model_args("hi"), s) and not s.model, "no sandbox = no start"

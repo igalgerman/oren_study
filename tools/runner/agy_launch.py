@@ -9,7 +9,7 @@ Usage: python3 tools/runner/agy_launch.py check | status | login | logout | cred
   login        shows the address, reads the code (the owner, in a terminal);   logout  removes that login
   credits-off  sets the two AI credit settings of the agy user to false
 Exit: 0 good, 1 not good, 3 another agy run is going. No account name and no token is ever printed.
-Settings: <private home>/agy.json {user, agy (full path of the program: <root>/<version>/agy)}. Test: test_agy_launch.py"""
+Settings: <private home>/agy.json {user, agy (full path of the program: <root>/<version>/agy), work (#6185: the folder of its runs, outside its home)}. Test: test_agy_launch.py"""
 import argparse, contextlib, hashlib, io, json, os, re, subprocess, sys, tarfile
 from pathlib import Path
 
@@ -28,6 +28,8 @@ ARCH = {"x86_64": "amd64", "amd64": "amd64", "aarch64": "arm64", "arm64": "arm64
 CHECK_S, LOGIN_S = 120, 900
 LOGIN_CALLS = (["login", "--status"], ["logout"])
 KERNEL = ("kernel/apparmor_restrict_unprivileged_userns", "kernel/unprivileged_userns_clone", "user/max_user_namespaces")      # these switch agy's sandbox off, silently
+
+OWNER = "run the owner script tools/owner_scripts/6183_agy_server.py"
 
 Refused = L.Refused
 class Busy(safety_box.Busy): pass      # so harness.unsafe() sees a busy check as busy, not as unsafe
@@ -77,6 +79,7 @@ for p, d in out:
 
 class System(L.LinuxSystem):
     """Everything that touches the machine; the tests replace account(), run_as(), terminal() and boot()."""
+    harness = "agy"
     def boot(self):
         """A number that changes with every restart of the machine."""
         return Path("/proc/sys/kernel/random/boot_id").read_text(encoding="utf-8").strip()
@@ -100,6 +103,15 @@ def load_settings():
     if not isinstance(d, dict): raise Refused("the agy settings file is missing or unreadable (run the owner setup first)")
     if not re.fullmatch(r"[a-z_][a-z0-9_-]*", str(d.get("user") or "")) or not os.path.isabs(str(d.get("agy") or "")): raise Refused("the agy settings are incomplete: user, agy")
     return d
+
+def work_folder(cfg, system):
+    """#6185 the folder agy's runs lie in, links followed. Never in the agy user's home (its login and rules lie there) and never around it."""
+    w = cfg.get("work")
+    if not isinstance(w, str) or not os.path.isabs(w): raise Refused(f"the agy settings file names no folder for its runs. To repair: {OWNER}")
+    real, home = os.path.realpath(w), os.path.realpath(system.home(cfg["user"]))
+    if L.inside(real, home) or L.inside(home, real): raise Refused(f"the folder for agy's runs is inside its user's home, or around it. To repair: {OWNER}")
+    if not os.path.isdir(real): raise Refused(f"the folder for agy's runs is not there. To repair: {OWNER}")
+    return real
 
 _held = 0
 @contextlib.contextmanager

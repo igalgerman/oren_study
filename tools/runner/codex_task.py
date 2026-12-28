@@ -84,15 +84,15 @@ def _copy_back(env, task, dest, manifest, made, files):
     return changed
 
 # ---------------------------------------------------------------- the run
-def prompt(n, issue_text, points=""):
+def prompt(n, issue_text, points="", who="Codex", temp=TEMP_DIR):
     fix = f"\n\nThis is a FIX run on the open pull request of this task. Fix exactly these review points:\n{points}\n" if points else ""
-    return (f"You are a Codex worker on issue #{n} of this repository. Read AGENTS.md first: it holds the rules of the repo, and they bind you. "
+    return (f"You are a worker ({who}) on issue #{n} of this repository. Read AGENTS.md first: it holds the rules of the repo, and they bind you. "
             "The skills are in .agents/skills (use mp-tdd for code, mp-diagnosing-bugs for a bug).\n"
             "How this run differs from those rules: this folder is a plain copy with no git, and you have no GitHub access or keys. Never run "
             "git or gh and never try to push, merge, deploy or open anything: the factory commits your changes to branch "
             f"lane/{n}, pushes, opens the pull request and has it reviewed. Where a rule asks for that, skip it. Work only inside this folder. "
             "Do not change .github/, .githooks/, .claude/, CLAUDE.md or AGENTS.md. Never write the kid's name or play data.\n"
-            "Keep all temp and backup files in .codex-tmp/ at the top of this work folder. Set TMP, TEMP and TMPDIR to its absolute path for tests. "
+            f"Keep all temp and backup files in {temp}/ at the top of this work folder. Set TMP, TEMP and TMPDIR to its absolute path for tests. "
             "Leave cleanup to the factory and never delete temp files yourself. "
             "Leftover temp files or a refused cleanup are never a reason for `RESULT: FAILED`.\n"
             "Do the issue's Acceptance list and nothing more. Add or change tests for what you change (CI runs them after the pull request; "
@@ -299,9 +299,9 @@ def watch(env, cfg, n, run, lim):
 def pct_text(value): return "unknown" if value is None else f"{value:g}%"
 
 # ---------------------------------------------------------------- the factory side (git, gh): every command through the guard
-def prepare(sh, main, n, mode, repo):
+def prepare(sh, main, n, mode, repo, who="Codex"):
     """The factory's own worktree for lane/<n> -> (path, the open PR number or None)."""
-    br, wt = f"lane/{n}", Path(main).parent / f"wt-codex-{n}"
+    br, wt = f"lane/{n}", Path(main).parent / f"wt-{who.lower()}-{n}"
     _sh(sh, ["git", "fetch", "-q", "origin"], main)
     prs = json.loads(_sh(sh, ["gh", "pr", "list", "--repo", repo, "--head", br, "--state", "open", "--json", "number"], main) or "[]")
     pr = prs[0]["number"] if prs else None
@@ -311,8 +311,8 @@ def prepare(sh, main, n, mode, repo):
     base = f"origin/{br}" if on_origin else "origin/main"
     if sh(["git", "rev-parse", "-q", "--verify", f"refs/heads/{br}"], cwd=main)[0] == 0:
         own = _sh(sh, ["git", "log", "--format=%B%x00", f"{base}..{br}"], main)
-        if any("Codex run:" not in m for m in own.split("\0") if m.strip()):
-            raise Refused(f"the local branch {br} holds commits that are not pushed and not Codex's: not touched")
+        if any(f"{who} run:" not in m for m in own.split("\0") if m.strip()):
+            raise Refused(f"the local branch {br} holds commits that are not pushed and not {who}'s: not touched")
     if wt.exists(): _sh(sh, ["git", "worktree", "remove", "--force", wt], main)      # ours and disposable: the task folder keeps a failed run's work
     _sh(sh, ["git", "worktree", "add", "-q", "-B", br, wt, base], main)
     gitid.set_email(wt, sh)
@@ -325,7 +325,7 @@ def closing(changed, n):
     game = any(reg["project"][projects.project_for_path(f, reg, warn=lambda m: None)[0]].get("kind") == "game" for f in changed)
     return f"{'Refs' if game else 'Fixes'} #{n}"
 
-def deliver(sh, wt, n, repo, title, changed, model, effort, values, pr, out_dir, onto_main=False, save=False):
+def deliver(sh, wt, n, repo, title, changed, model, effort, values, pr, out_dir, onto_main=False, save=False, who="Codex"):
     """Commit, check, push (never forced), open the PR (run) -> the PR url or number.
     #4669 onto_main: the work was made on an older base: put it on the current main first (a rebase; a branch already pushed gets main merged
     instead, so no pushed commit is rewritten); a conflict refuses and leaves nothing half done.
@@ -333,9 +333,9 @@ def deliver(sh, wt, n, repo, title, changed, model, effort, values, pr, out_dir,
     already, a separate branch lane/<n>-saved, so half work never lands on a PR under review."""
     br = f"lane/{n}"
     _sh(sh, [*NO_HOOKS, "add", "-A"], wt)
-    if sh(["git", "diff", "--cached", "--quiet"], cwd=wt)[0] == 0: raise Refused("Codex reported DONE but changed nothing")
+    if sh(["git", "diff", "--cached", "--quiet"], cwd=wt)[0] == 0: raise Refused(f"{who} reported DONE but changed nothing")
     msg = Path(out_dir) / "commit.txt"
-    msg.write_text(f"{title} (#{n})\n\nCodex run: model {model}, effort {effort}.\n" + ("Unfinished: the run was ended at the plan limit.\n" if save else ""), encoding="utf-8")
+    msg.write_text(f"{title} (#{n})\n\n{who} run: model {model}, effort {effort}.\n" + ("Unfinished: the run was ended at the plan limit.\n" if save else ""), encoding="utf-8")
     _sh(sh, [*NO_HOOKS, "commit", "-q", "-F", msg], wt)
     if onto_main:
         step = ["merge", "--no-edit", "origin/main"] if pr else ["rebase", "origin/main"]
@@ -348,8 +348,9 @@ def deliver(sh, wt, n, repo, title, changed, model, effort, values, pr, out_dir,
         return f"branch {br}-saved"
     _sh(sh, [*NO_HOOKS, "push", "-q", "origin", br], wt)
     if pr: return f"#{pr}"
+    how = "by hand on the owner's word" if who == "Codex" else "by the provider router"
     body = Path(out_dir) / "pr.md"      # no word of Codex's goes to GitHub: it could carry what the push checks cannot see
-    body.write_text(f"Codex run (model {model}, effort {effort}), started by hand on the owner's word. The diff is the description.\n\n"
+    body.write_text(f"{who} run (model {model}, effort {effort}), started {how}. The diff is the description.\n\n"
                     + (f"Unfinished: the run was ended at the plan limit; the next worker goes on from here.\n\nRefs #{n}\n" if save else f"{closing(changed, n)}\n"), encoding="utf-8")
     made = _sh(sh, ["gh", "pr", "create", *(["--draft"] if save else []), "--repo", repo, "--head", br, "--base", "main", "--title", f"{title} (#{n})", "--body-file", body], wt)
     url = re.search(r"https://\S+/pull/\d+", made)
