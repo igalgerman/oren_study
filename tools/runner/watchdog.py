@@ -3612,9 +3612,10 @@ def blockers_tick():
 def auto_wait_pass(c, read, log, *, cards=frozenset()):
     """#5830: a ready task that cannot start (its file is taken, or an open 'Blocked by') reads as blocked and names what it waits for; auto_wait.py marks and unmarks it."""
     import auto_wait as AW, ready_hold, runner_samefile, tempfile; importlib.reload(AW)
-    issues, with_pr_history = AW.BH.with_readings(c)
+    issues, _ = AW.BH.with_readings(c)
     issues = [{**i, "labels": sorted(AW.BH.names(i))} for i in issues]
     prs, game = c.get("prs"), ready_hold.game_prs(c)
+    active_prs = ready_hold.open_pr_issues(prs) | ready_hold.open_pr_issues(game)
     def edit(n, add, remove, body, *, dependency=False):
         if R.starts.releases_confirmed(n, add, remove): return False      # #5575: a confirmed park is never lifted
         args = ["issue", "edit", str(n)] + [x for a in add for x in ("--add-label", a)] + [x for a in remove for x in ("--remove-label", a)]
@@ -3623,6 +3624,8 @@ def auto_wait_pass(c, read, log, *, cards=frozenset()):
         # Keep the dependency line as retry evidence until the label change lands.
         if dependency and remove:
             if R.gh(*args)[0] != 0: return False
+            if "blocked" in remove or set(remove) & AW.DEPENDENCY_HOLDS:
+                loops.mark_decided(n, runs=R.RUNS, event="unblocked")
             args = ["issue", "edit", str(n)]
         with tempfile.TemporaryDirectory(prefix="autowait-") as d:
             f = Path(d) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
@@ -3635,8 +3638,8 @@ def auto_wait_pass(c, read, log, *, cards=frozenset()):
         released = set(AW.release_waits(
             [i for i in issues if R.trust.ok(i)], read,
             lambda n, add, remove, body: edit(n, add, remove, body, dependency=True), known_closed, now,
-            cards=cards, prs=with_pr_history,
-            guarded=lambda n: R.guard_refused(n) or R.starts.hit(n) or loops.retry_stopped(n),
+            cards=cards, prs=active_prs | {i["number"] for i in issues if i["reading_only"]},
+            guarded=lambda n: R.guard_refused(n) or R.starts.hit(n),
             log=log, trusted=R.trust.ok,
         ))
     held = AW.holds(issues, R, prs, game, resumes=runner_samefile._resumes)
@@ -3647,7 +3650,7 @@ def auto_wait_pass(c, read, log, *, cards=frozenset()):
     import pace, fast_path
     hold = (lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))) if pace_far else None
     pending = R.pending_nums(issues)
-    AW.tick([i for i in issues if i["number"] not in released], read, edit, going=R.files_going(issues), with_pr=None if prs is None else ready_hold.open_pr_issues(prs) | ready_hold.open_pr_issues(game),
+    AW.tick([i for i in issues if i["number"] not in released], read, edit, going=R.files_going(issues), with_pr=None if prs is None else active_prs,
             pending=pending, resumes=runner_samefile._resumes, blockers=R.blockers, log=log,
             orders=runner_samefile.waiting_orders(ready, no_start, hold), held=held, owned=R.starts.hit,
             allow_release=lambda i: (

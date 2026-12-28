@@ -34,8 +34,20 @@ class InboxWaits(unittest.TestCase):
     def test_each_independent_hold_survives(self):
         for reason in ("start guard", "permission", "money", "privacy", "owner approval"):
             with self.subTest(reason=reason):
-                self.assertEqual(self.release(issue(1, "Blocked by: #9", title=reason)), [])
                 self.assertEqual(self.release(issue(1, "Blocked by: #9\nHold: " + reason)), [])
+
+    def test_problem_text_does_not_hold_a_dependency(self):
+        for topic in ("guard", "settings", "login", "permission", "money", "security", "privacy"):
+            with self.subTest(topic=topic):
+                problem = f"Problem: The {topic} screen is slow."
+                self.assertEqual(self.release(issue(1, f"{problem}\nBlocked by: #9")),
+                                 [(1, ["ready-for-agent"], ["blocked"], problem)])
+
+    def test_both_dependency_and_due_date_must_end(self):
+        for date, released in (("2020-01-01", True), ("2099-01-01", False)):
+            item = issue(1, f"Blocked by: #9\nDue: {date} 10:00")
+            self.assertEqual(bool(self.release(item)), released)
+            self.assertEqual(self.release(item, "OPEN"), [])
 
     def test_reading_does_not_block_unless_required(self):
         reading = issue(9, "Waits for: live reading", reading_only=True)
@@ -124,6 +136,66 @@ class InboxWaits(unittest.TestCase):
         WF.stock_tick(now + 120 * 60, 3, 2, st, sent.append)
         self.assertEqual(len(sent), 2)
 
+
+
+class WatchdogWiring(unittest.TestCase):
+    def test_closed_blocker_releases_reopened_task_and_resets_retries(self):
+        import json
+        from unittest.mock import patch
+        import loops
+        import startup
+        import stuck_wire
+        import watchdog as W
+
+        author = {"login": W.R.trust.OWNER}
+        task = issue(1, "Problem: Fix the command guard.\nBlocked by: #9", author=author,
+                     comments=[{"author": author, "createdAt": "2026-12-01T11:00:00Z",
+                                "body": "The issue stays open: post LIVE: <what was read, date>."}])
+        missing = issue(2, author=author)
+        cache = {"open_complete": True, "open": [task, missing], "prs": [
+            {"state": "MERGED", "headRefName": "lane/1", "mergedAt": "2026-12-01T10:00:00Z"}
+        ]}
+        calls = []
+
+        def github(*args):
+            calls.append(args)
+            if args[:2] == ("issue", "view"):
+                return 0, json.dumps(task if args[2] == "1" else {"state": "CLOSED"})
+            return 0, ""
+
+        with (patch.object(startup, "_cache", return_value=cache),
+              patch.object(stuck_wire, "cards_now", return_value=set()),
+              patch.object(W.R, "DRY", False), patch.object(W.R, "gh", side_effect=github),
+              patch.object(W, "tree_pass"), patch.object(W.OQ, "open_list", return_value=[]),
+              patch.object(W, "_send_to") as send, patch.object(loops, "retry_stopped", return_value=True),
+              patch.object(loops, "mark_decided") as reset):
+            W.blockers_tick()
+        self.assertTrue(any(c[:3] == ("issue", "edit", "1") and "ready-for-agent" in c for c in calls))
+        reset.assert_called_once_with(1, runs=W.R.RUNS, event="unblocked")
+        self.assertTrue(any(c.args[0] == "inbox" and "#2" in c.args[1] for c in send.call_args_list))
+
+    def test_stock_watchdog_delivers_to_inbox_after_thirty_minutes(self):
+        from unittest.mock import patch
+        import ghcache
+        import progress_alarm
+        import watchdog as W
+
+        now = 1800000000
+        (W.R.RUNS / "governor.json").write_text("{}", encoding="utf-8")
+        with (patch.object(W.R, "DRY", False), patch.object(W.R, "governor_now", return_value={"lanes": 2}),
+              patch.object(W.R.budget_zero, "held", return_value=False),
+              patch.object(progress_alarm, "startable_count", return_value=3) as count,
+              patch.object(ghcache, "view", side_effect=lambda: {"ts": W._wfill["last"], "open_complete": True, "open": [], "prs": []}),
+              patch.dict(W._wfill, last=0), patch.object(W, "_send_to") as send, patch.object(W.time, "time") as clock):
+            clock.return_value = now
+            W.week_fill_tick()
+            send.assert_not_called()
+            clock.return_value = now + 1800
+            W.week_fill_tick()
+        self.assertEqual(count.call_count, 2)
+        send.assert_called_once()
+        self.assertEqual(send.call_args.args[0], "inbox")
+        self.assertIn("floor 4", send.call_args.args[1])
 
 if __name__ == "__main__":
     unittest.main()

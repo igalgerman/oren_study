@@ -164,7 +164,7 @@ def tick(open_issues, read, edit, going=None, with_pr=frozenset(), pending=froze
         if not any(plan(i, *args)): continue
         live = read(i["number"])      # the cache may be minutes old: decide again on the live labels and body
         if not live or live.get("state", "OPEN") != "OPEN": continue
-        cur = {**i, "body": live.get("body") or "", "labels": sorted(BH.names(live))}
+        cur = {**i, **live, "body": live.get("body") or "", "labels": sorted(BH.names(live))}
         add, remove, body = plan(cur, *args)
         if "blocked" in remove and "in-progress" not in BH.names(cur) and not allow_release(cur): continue
         if not (add or remove or body is not None) or not edit(i["number"], add, remove, body): continue
@@ -179,19 +179,18 @@ PROTECTED_LABELS = (HOLD - DEPENDENCY_HOLDS) | {
     "in-progress", "owner-worker", "keep-owner", "owner-decision", "owner",
     "main-red", "guard", "permission", "needs-permission", "needs-approval",
 }
-PROTECTED_TEXT = re.compile(
-    r"\b(?:guard|permissions?|settings|logins?|owner (?:step|approval|decision|action)|"
-    r"waiting (?:on|for) the owner)\b|\bOWNER-ACTION:", re.I
-)
 
 
 def protected(issue):
-    """Independent holds that a completed task or elapsed date cannot clear."""
-    import task_class
-    return (bool(BH.names(issue) & PROTECTED_LABELS)
-            or task_class.is_hands_off_text(issue)
-            or bool(PROTECTED_TEXT.search(f"{issue.get('title', '')}\n{issue.get('body', '')}"))
-            or NL.private_report(issue.get("title"), issue.get("body")))
+    """Only explicit hold labels and lines can prevent release."""
+    from task_class import HANDS_OFF_LABELS
+    from trust import only
+
+    if BH.names(issue) & (PROTECTED_LABELS | HANDS_OFF_LABELS):
+        return True
+    texts = [issue.get("body") or "", *(c.get("body") or "" for c in only(issue.get("comments")))]
+    return any(BH.COMMENT_HOLD.match(line) and not LINE.match(line)
+               for text in texts for line in text.splitlines())
 
 
 def release_waits(issues, read, edit, closed, now, *, cards=frozenset(),
@@ -244,7 +243,7 @@ def release_waits(issues, read, edit, closed, now, *, cards=frozenset(),
         if any(not BH.AUTO_DEPENDENCY.fullmatch(line) for line in auto_lines):
             continue
         if lines:
-            if dated or any(not BH.refs(line) or any(m[1] for m in BH.REF.finditer(line)) for line in lines):
+            if (dated and dated[1] > now) or any(not BH.refs(line) or any(m[1] for m in BH.REF.finditer(line)) for line in lines):
                 continue
             numbers = {b for line in lines for b in BH.refs(line)}
             if not all(

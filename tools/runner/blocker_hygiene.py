@@ -62,7 +62,7 @@ def with_readings(cache):
         body = i.get("body") or ""
         reading = bool(
             n in merged and n not in open_pr and "in-progress" not in names(i)
-            and trust.ok(i)
+            and trust.ok(i) and not in_line(body)
             and (READING.search(body) or any(
                 (c.get("createdAt") or "") >= merged[n]
                 and "The issue stays open:" in (c.get("body") or "")
