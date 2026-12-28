@@ -21,7 +21,7 @@ governor_ceiling = 24           # sanity ceiling against bugs only (owner 28 Nov
 governor_inputs_fix = true       # #1220: false = the old governor inputs (weighted fit, remote-only busy, stale file -> remote_lanes)
 burn_fit_min_points = 3         # #988: week-% the week must move after the reset before burn_fit fits (priors until then)
 freeze_usage_sample = true     # #1269: while frozen the watchdog adds a usage sample every 10 min (false = off)
-auto_lanes = true             # #2412/#2875: lanes are automatic and week-only (auto_lanes.py: today = what is left to the target spread over the days left, at most 18%, lower when the week cannot afford it); `--lanes-mode` is refused, use `governor.py rule`. false = the old measured-cost + override rules
+auto_lanes = true             # #2412/#2875: weekly pacing via auto_lanes.py. false uses measured-cost pacing. The same owner order limit applies in both modes.
 auto_week_goal = 100           # #2875: owner 8 Dec: ideally the week ends at 100 % (was 99). The 99 % limit-hit stop and governor_week_stop stay, so it never runs out early
 auto_week_reserve = 0          # #2875: points of the week kept free by the lane plan (was 3): the plan aims at auto_week_goal - this. Your override goes in config.local.toml
 governor_floor = 1              # #1134/#1516: while work is ready the lane count never ends below this, day and night; 0 only as the pace brake (more than 7 points ahead, 1 h at most, pace.py), as the week budget 0 (budget_zero below, #3501/#4035: 1 h at most, then the floor to the next Israel day or until lifted, #5995) or at the safety stop

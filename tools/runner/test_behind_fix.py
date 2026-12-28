@@ -22,14 +22,3 @@ for args in [(gv(), 0.6, 20), (gv(), None, 20), (gv(stop=True), 0.2, 20), (gv(pa
 st = {}
 assert B.once("guard x", st, 1000) and not B.once("guard x", st, 1500) and B.once("guard x", st, 1000 + 3601)
 print("test_behind_fix: ok")
-
-# governor_pass wiring (fake alarm = real 3 h samples, fake guard = budget.level): BEHIND + open -> more lanes; closed -> same lanes, one log line
-sys.argv.append("--dry-run")
-import runner as R, budget, usage_alarms
-T = 1_800_000_000.0
-H = [{"at": T - 3 * 3600 + i * 600, "week": 10 + 0.1 * (i / 6)} for i in range(19)]     # 0.1 %/h over 3 h
-g0 = gv(week_pct=10.3, week_reset=T + 100 * 3600, need=1.0)
-for lv, want in (("normal", 7), ("slow", 2), ("critical", 2)):
-    budget.level = lambda who=None, now=None, lv=lv: lv
-    assert R.behind_step(g0, H, T, 20)["lanes"] == want, lv
-print("test_behind_fix wiring: ok")

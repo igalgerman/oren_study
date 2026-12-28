@@ -325,10 +325,16 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     import lane_count; busy = lane_count.holders(issues, RUNS, time.time(), off, CANARY_SLOT > 0)      # #3574: the one count of the pass, its log and health C1; #910: a running canary in its own slot is no busy lane
     hand = lane_count.hand_started([i for i in issues if i["number"] in busy])      # #3655: a hand-started run (owner-task: manual + in-progress, not parked) holds a lane too: the gate counts it, so a pass never starts new work above the allowed number
     rbusy = remote_count(busy, where, off)
-    slots = min(local_lanes + remote_lanes, max(int(gv.get("lanes") or 0), 1)) if gv.get("lanes") is not None else local_lanes + remote_lanes      # #3422: the cap is the governor's allowed number (the one the lane line and both alarms compare with), not allowed + the local lane on top; floor 1 (rule 1516)
+    available = local_lanes + remote_lanes
+    slots = min(available, max(int(gv["lanes"]), 1)) if gv.get("lanes") is not None else available
+    if gv.get("lane_changed_at") is not None and not gv["lanes"] and not (gv.get("stop") or gv.get("budget_zero")):
+        slots = 0
     out, dropped = [], set()
     hold = None
     PICK_WHY.clear(); PICK_REFUSED.clear(); PICK_DROPPED.clear(); dropped |= recall_refused()      # #4098: the step that emptied the picks (the 'starts nothing' reason and the idle alarm name it)
+    if not gv.get("lanes") and gv.get("lane_changed_at") is not None and not gv.get("stop") and not gv.get("budget_zero"):
+        PICK_WHY.append(gv.get("lane_rule") or "0 lanes allowed")
+        return []
     if refuse: refuse = checked_once(refuse, lambda: {i["number"] for i in ready_issues(issues, pending_nums(full), nice=nice)})      # #3739: at most once per pass; #2294: last pass's unread picks first
     if gv.get("pace_far"):                    # #1337: far ahead of the daily pace: normal ready work takes no slot, so P0 / express / main-red start
         import pace
@@ -483,6 +489,12 @@ def zero_note(gv, now=None):
     (until the stop moves), the week budget 0 (#3501: until its expected restart time, hours) and the pace brake (at most 1 h, until brake_until); anything else is named as the bug it is."""
     if not gv.get("stop") and (gv.get("lanes") or 0) > 0: return None
     if gv.get("stop"): return {"text": f"0 lanes because safety stop ({gv.get('why')}), until the stop moves", "until": None}
+    if gv.get("pause_until"):
+        return {"text": "0 lanes because the owner paused starts", "until": gv["pause_until"]}
+    if gv.get("lane_hold_until") is not None:
+        return {"text": gv["lane_rule"], "until": gv["lane_hold_until"]}
+    if gv.get("owner_lanes") == 0:
+        return {"text": "0 lanes because the owner ordered 0", "until": (gv.get("override") or {}).get("until")}
     if (gv.get("budget_zero") or {}).get("text"):      # #3501: the week budget would run out: why, and the expected restart time
         z = gv["budget_zero"]; return {"text": z["text"], "until": z.get("until")}
     if gv.get("pace_brake"):
@@ -496,7 +508,7 @@ def decision_line(gv, busy=0, now=None):
     """Pure (#1138): ONE plain line per governor decision: result | rule used | inputs. E.g.
     '2 lanes | rule: floor 2 (ready work) | week 9%, 161 h to reset, budget 0.53%/h, base burn 0.89%/h (fit), lane 0.20%/h (prior), 1 busy, 95 ready, 5h 11%'."""
     n = 0 if gv.get("stop") else gv.get("lanes")
-    rule = f"stop ({gv['why']})" if gv.get("stop") else gv.get("rule") or gv.get("why") or "?"
+    rule = f"stop ({gv['why']})" if gv.get("stop") else gv.get("lane_rule") or gv.get("rule") or gv.get("why") or "?"
     if not gv.get("stop") and gv.get("override") and "override" in str(gv.get("why")): rule = rule + " after override " + override_text(gv["override"])
     ins = []
     if gv.get("week_pct") is not None: ins.append(f"week {gv['week_pct']:.0f}%")
@@ -513,15 +525,12 @@ def decision_line(gv, busy=0, now=None):
     return f"{n} lanes | rule: {rule} | " + ", ".join(ins) + (f" | {zn['text']}" if zn else "")
 
 def override_on(now, wr=None):
-    """#1337: True while an owner override (fast / save / lanes N) is in force; the pace target then changes nothing (the owner always wins).
-    Same expiry as override_apply: `until` passed, or `until_reset` and the week reset `wr` passed."""
-    try: ov = json.loads((RUNS / "override.json").read_text(encoding="utf-8"))
-    except Exception: return False
-    if not isinstance(ov, dict) or ov.get("mode") not in ("fast", "save", "lanes"): return False
-    return not ((ov.get("until") is not None and ov["until"] <= now) or (ov.get("until_reset") and wr is not None and wr <= now))
+    """Whether an active owner order names a lane limit."""
+    return lane_order(now, wr).get("mode") in ("fast", "save", "lanes")
+
 
 def auto_on():
-    """#2412: automatic week-only lanes (config `auto_lanes`, default true): the owner/inspector/orchestrator override of the lane count is ignored, the pace brake does not stop lanes."""
+    """Select the automatic weekly budget pace calculation."""
     return bool(CFG.get("auto_lanes", True))
 
 def measured_rates(hist, now):
@@ -559,27 +568,19 @@ def forecast_step(gv, rates, now, hist=None):
         return {**gv, "owner_kept": kept, "rates": rates, "slope_projected": gv.get("week_projected"), "week_projected": proj, "week_slope": f"{rates.get('source', 'measured')} 24 h"}
     except Exception: return gv
 
-def rules_step(gv, now):
-    """#2875: the time-limited speed-up / slow-down rules (gov_rules.py), the LAST step of the pass so they are really obeyed. Never raises."""
-    try:
-        import gov_rules
-        return gov_rules.apply(gv, gov_rules.load(RUNS), now, GOV["floor"], GOV["ceiling"])
-    except Exception: return gv
-
-def cost_step(gv, core_lanes, hist, now, prev):
-    """#1342: the lane count from the measured cost of an agent hour (lane_cost.py), this step alone sets the count.
-    `core_lanes` = the core plan's count before this step. Never raises; any error = the core's count."""
+def cost_step(gv, core_lanes, hist, now):
+    """Propose a budget pace count from the measured cost per agent-hour."""
     try:
         if auto_on():                                # #2412: lanes are automatic and week-only (auto_lanes.py); lane_cost.py is the old step
             import auto_lanes
             import gov_rules
             st = gov_rules.load(RUNS)
             par = lambda name, default: gov_rules.param(name, default, now, st=st)      # #2875: the governor agent's runtime calibration, bounded and time limited
-            g = {"step": int(par("step", GOV["step"])), "ceiling": GOV["ceiling"], "target": float(CFG.get("auto_week_goal", 99)),
+            g = {"ceiling": GOV["ceiling"], "target": float(CFG.get("auto_week_goal", 99)),
                  "reserve": par("reserve", float(CFG.get("auto_week_reserve", 3))), "day_max": par("day_max", auto_lanes.BAND_HI), "rates": gv.get("rates"), "shape": week_shape(), "margin": owner_margin(now, hist, gv.get("rates"), gv.get("week_reset"))}
-            return auto_lanes.apply(gv, core_lanes, hist, now, g, prev)
+            return auto_lanes.apply(gv, core_lanes, hist, now, g)
         import lane_cost, pace
-        return lane_cost.apply(gv, core_lanes, hist, now, {"daily": pace.daily(CFG), "step": GOV["step"]}, prev)
+        return lane_cost.apply(gv, core_lanes, hist, now, {"daily": pace.daily(CFG)}, None)
     except Exception: return {**gv, "lanes": core_lanes}
 
 def away_step(gv, now):
@@ -589,22 +590,14 @@ def away_step(gv, now):
         return away.stop_step(gv, now, RUNS)
     except Exception: return gv
 
-def gap_step(gv, now):
-    """#3731: lower the lane count to the gap check's fresh request (gap_check.py); also stamps `gap_uncapped`, the number the check measures its gap against. Never raises."""
-    try:
-        import gap_check
-        return gap_check.apply_cap(gv, RUNS, now)
-    except Exception: return gv
-
 def budget_zero_step(gv, now, prev_zero=False, mem=None):
-    """#3501: the last step that SETS the count (#3731: the gap check's gap_step after it only lowers it to its request): the week would run out before the reset even with the floor of workers -> 0 workers until the forecast has room again (budget_zero.py).
-    Automatic lanes only (an owner override of the old rules wins); config `budget_zero = false` is the break-glass off switch. Never raises."""
+    """Include the weekly budget brake in the proposed count for automatic pacing."""
     try:
         if not auto_on() or not CFG.get("budget_zero", True): return gv
         import gov_rules
         target = float(CFG.get("auto_week_goal", 99)) - gov_rules.param("reserve", float(CFG.get("auto_week_reserve", 3)), now, runs=RUNS)
         on, off = gov_rules.shares(float(CFG.get("budget_on_share", budget_zero.ON_SHARE)), float(CFG.get("budget_off_share", budget_zero.OFF_SHARE)), now, runs=RUNS)      # #3543: the agent's two dials, else the config
-        return budget_zero.apply(gv, now, target, prev_zero, GOV["floor"], on, off, mem, gov_rules.owner_boost(now, RUNS))
+        return budget_zero.apply(gv, now, target, prev_zero, GOV["floor"], on, off, mem)
     except Exception: return gv
 
 def _open_prs():
@@ -646,35 +639,6 @@ def _read_json(name):
         d = json.loads((RUNS / name).read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
     except (OSError, ValueError): return {}
 
-def ci_step(gv, now):
-    """#2358: CI health and the merge backlog lower the lane count (ci_gate.py); signals from .runs/ci_signals.json (the watchdog reads GitHub). Never raises."""
-    try:
-        import ci_gate
-        sig = _read_json("ci_signals.json")
-        if not sig or now - float(sig.get("at") or 0) > 1800: return gv          # no fresh signals: the core's count
-        out, st = ci_gate.apply(gv, _read_json("ci_gate.json"), sig, now)
-        if not DRY and st != _read_json("ci_gate.json"): (RUNS / "ci_gate.json").write_text(json.dumps(st), encoding="utf-8")
-        return out
-    except Exception: return gv
-
-def behind_step(gv, hist, now, ready):
-    """#2228: BEHIND (burn below behind_ratio of the needed rate) raises the lanes toward the shortfall while the GitHub budget guard is open
-    (behind_fix.py); guard not open -> no change and ONE reason line an hour. Never raises."""
-    if auto_on() and gv.get("rule") == "auto lanes": return gv      # #2412: the soft daily limit sets the count
-    try:
-        import behind_fix, usage_alarms, budget
-        w, reset = gv.get("week_pct"), gv.get("week_reset")
-        if w is None or reset is None or reset <= now: return gv
-        burn = usage_alarms.burn_3h(hist, now, w, reset, usage_alarms.CFG)
-        out, note = behind_fix.apply(gv, burn, ready, budget.level(now=now), budget.low_pool(now=now), CFG)
-        if note and not DRY:
-            st = _read_json("behind_fix.json")
-            if behind_fix.once("guard", st, now):
-                (RUNS / "behind_fix.json").write_text(json.dumps(st), encoding="utf-8")
-                log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: {note}")
-        return out
-    except Exception: return gv
-
 def lane_running(running, remote_busy, now):
     """#2614: the governor log's `running` = the one working count (lane_count.py, local + cloud, reviewers and CI excluded); the pipeline figure only when unknown."""
     try:
@@ -683,16 +647,15 @@ def lane_running(running, remote_busy, now):
     base = dict(running or {"n": remote_busy})
     return {**base, "working": w["n"], "labels": w["labels"]} if w else base
 
-def lane_stamp(gv, name, step):
-    """#2414: run one governor step; when it changes the lane count (or the stop), the decision's `lane_rule` names that step and its reason (the governor log's 'rule that caused it')."""
-    out = step(gv)
-    if out.get("lanes") != gv.get("lanes") or bool(out.get("stop")) != bool(gv.get("stop")):
-        why = str(out.get("why") or out.get("rule") or "")
-        out = {**out, "lane_rule": (why if why.lower().startswith(name.lower()) else f"{name}: {why}")[:140]}
-    return out
-
 def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, running=None, waiting=None):
-    """Read .runs/usage.json, keep a sample in .runs/usage_hist.jsonl, write .runs/governor.json. Returns the governor dict; never raises."""
+    """Compute one lane decision for the pass or the watchdog refresh."""
+    if DRY:
+        return _governor_pass(remote_busy, now, ready, models, stages, running, waiting)
+    with FileLock("governor-decision", wait=1, every=0.1):
+        return _governor_pass(remote_busy, now, ready, models, stages, running, waiting)
+
+
+def _governor_pass(remote_busy, now, ready, models, stages, running, waiting):
     now = now or time.time()
     try: usage = json.loads((RUNS / "usage.json").read_text(encoding="utf-8"))
     except Exception: usage = None
@@ -707,38 +670,44 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
     hist = jsonl("usage_hist.jsonl", 20000)      # #709: 8 days
     events = [e for e in jsonl("stats.jsonl", 5000) if e.get("ts", 0) > now - 16 * 3600]   # #245
     wins = gov_windows([h for h in hist if now - h.get("at", 0) < 16 * 3600], events, now)
-    try: prev = int(json.loads((RUNS / "governor.json").read_text(encoding="utf-8"))["lanes"])
-    except Exception: prev = None
-    try: stale_since = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("stale_since")
-    except Exception: stale_since = None
-    try: _pj = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")); prev_wr = float(_pj.get("week_reset_seen") or _pj.get("week_reset"))      # #3740: the weekly reset time of the previous decision
-    except Exception: prev_wr = None
-    try: prev_mode = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("mode")
-    except Exception: prev_mode = None
-    try: bz_ = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")).get("budget_zero"); prev_zero = bool(bz_) and budget_zero.same_day((bz_ or {}).get("at"), now)      # #3993: only a zero of today is kept; a new day starts fresh     # #3501: a running budget 0 keeps until the forecast is back at the target
-    except Exception: prev_zero = False
-    try: _bj = json.loads((RUNS / "governor.json").read_text(encoding="utf-8")); bz_mem = {"since": (_bj.get("budget_zero") or {}).get("since"), "capped": _bj.get("budget_zero_capped")}      # #4035: the 1 h brake
-    except Exception: bz_mem = None
+    previous = _read_json("governor.json")
+    if not DRY and previous.get("lane_changed_at") is not None and previous.get("at", 0) > now:
+        return previous
+    prev = previous.get("formula_lanes", previous.get("lanes"))
+    stale_since = previous.get("stale_since")
+    try:
+        prev_wr = float(previous.get("week_reset_seen") or previous.get("week_reset"))
+    except (TypeError, ValueError):
+        prev_wr = None
+    prev_mode = previous.get("mode")
+    bz = previous.get("budget_proposal_zero") or previous.get("budget_zero") or {}
+    prev_zero = bool(bz) and budget_zero.same_day(bz.get("at"), now)
+    bz_mem = {"since": bz.get("since"), "capped": previous.get("budget_zero_capped")}
     q_eff = ready if ready else (1 if waiting else ready)     # #3289: the core plan's floor must not read 0 ready while the queue has work (the real `ready` stays in the line)
     rates = measured_rates(hist, now)                # #2875: measured burn by cause replaces the fitted constants (priors only while nothing is measured)
-    gv = governor(usage, hist, now, g={"b": rates["cost"], "b0": rates["base_h"]} if rates else None, prev=prev, wins=wins, stale_since=stale_since, busy=remote_busy, ready=q_eff, prev_week_reset=prev_wr)
-    newwk = new_week(prev_wr, gv.get("week_reset"), now)       # #3740: first pass of a new week: no count is carried over (the plan below steps from nothing)
-    prev_log, prev = prev, (None if newwk else prev)
+    rates_config = {"b": rates["cost"], "b0": rates["base_h"]} if rates else {}
+    gv = governor(usage, hist, now, g={**rates_config, "budget_only": True}, prev=prev,
+                  stale_since=stale_since, busy=remote_busy, ready=q_eff, prev_week_reset=prev_wr)
+    prev_log = previous.get("lanes")
     gv = forecast_step(gv, rates, now, hist)
     gv = credit_step(gv, remote_busy, now)
-    core_lanes = gv["lanes"]                         # #1342: the core plan's count
-    if DRY: return budget_zero_step(away_step(rules_step(floor_clamp(override_step(pace_step(behind_step(ci_step(cost_step(gv, core_lanes, hist, now, prev), now), hist, now, ready), now), now), ready, waiting=waiting), now), now), now, prev_zero, bz_mem)
-    gv = cost_step(gv, core_lanes, hist, now, prev)   # #1342: the lanes from the measured cost per agent-hour; the core's count when nothing is measured yet
-    gv = {**gv, "formula_lanes": gv["lanes"], "lane_rule": gv.get("rule") or str(gv.get("why", ""))[:120]}     # #2414: what the formula wants; every later step that moves the count stamps its own name
-    gv = lane_stamp(gv, "CI gate", lambda g: ci_step(g, now))                  # #2358: CI health + merge backlog lower the count (before the pace and the owner override)
-    gv = lane_stamp(gv, "behind", lambda g: behind_step(g, hist, now, ready))  # #2228: BEHIND raises the lanes (guard open), before the pace and the owner override, which still win
-    gv = lane_stamp(gv, "pace", lambda g: pace_step(g, now))                   # #1337: the daily pace target first (fewer lanes / urgent only)
-    gv = lane_stamp(gv, "owner override", lambda g: override_step(g, now))     # #712/#1137 the owner's mode (always wins), inside the core's bounds
-    gv = lane_stamp(gv, "floor", lambda g: floor_clamp(g, ready, waiting=waiting))   # #3289: also after the boost-free steps; #1134: the floor (>= 1 lane for ready work)
-    gv = lane_stamp(gv, "governor rule", lambda g: rules_step(g, now))         # #2875: time-limited rules, inside floor..ceiling
-    gv = lane_stamp(gv, "away stop", lambda g: away_step(g, now))              # #3528: away and the week at 98 %: no new worker
-    gv = lane_stamp(gv, "budget zero", lambda g: budget_zero_step(g, now, prev_zero, bz_mem))   # #3501: the week would run out before the reset: 0 workers until it has room (the one step after the rules; nothing after this changes the lane count)
-    gv = lane_stamp(gv, "gap check", lambda g: gap_step(g, now))               # #3731: the gap check's request (EXPLAINED / HELD) caps the count; fresh for 15 min only
+    gv = cost_step(gv, gv["lanes"], hist, now)
+    if not auto_on():
+        import pace
+        gv = pace.apply(gv, pace.load(RUNS), now)
+    gv = floor_clamp(gv, ready, waiting=waiting)
+    gv = away_step(gv, now)
+    gv = budget_zero_step(gv, now, prev_zero, bz_mem)
+    gv = decide_lanes(gv, previous, lane_order(now, gv.get("week_reset"), prev_wr), now)
+    sig = _read_json("ci_signals.json")
+    try:
+        if sig and now - float(sig.get("at") or 0) <= 1800:
+            import ci_gate
+            gv, _ = ci_gate.apply(gv, {}, sig, now)  # diagnostics only
+    except (TypeError, ValueError):
+        pass
+    if DRY:
+        return gv
     gv = run_cap.governor_step(gv)                                             # #3674: over pace (pace_far / budget zero) tightens the per-task run cap and token ceiling (read by starts.limit()); the lane count is untouched
     try:
         RUNS.mkdir(exist_ok=True)
@@ -750,12 +719,11 @@ def governor_pass(remote_busy, now=None, ready=None, models=None, stages=0, runn
                     "models": models or {}, "wlanes": weighted_lanes(models) if models and not GOV["fix_inputs"] else remote_busy}]     # #1220: n_week divides by b with PLAIN busy lanes: the fit's lane column is plain too (old: weighted)
             (RUNS / "usage_hist.jsonl").write_text("".join(json.dumps(h) + "\n" for h in hist), encoding="utf-8")
             wins = gov_windows([h for h in hist if now - h.get("at", 0) < 16 * 3600], events, now)
-        (RUNS / "governor.json").write_text(json.dumps({**gv, "week_reset_seen": gv.get("week_reset") or prev_wr, **eff_fields(wins), "line": decision_line(gv, remote_busy, now), "text": governor_text(gv) + eff_text(wins) + alarm_text() + budget_text() + core_text() + governor_stamp_text(), "at": now}), encoding="utf-8")
+        import atomic_io
+        atomic_io.write_text(RUNS / "governor.json", json.dumps({**gv, "week_reset_seen": gv.get("week_reset") or prev_wr, **eff_fields(wins), "line": decision_line(gv, remote_busy, now), "text": governor_text(gv) + eff_text(wins) + alarm_text() + budget_text() + core_text() + governor_stamp_text(), "at": now}))
         try:                                         # #2414: ONE line per decision + one per change of the allowed lanes (governor.py log --last 2h)
             import governor as GL
-            try: ov = json.loads((RUNS / "override.json").read_text(encoding="utf-8"))
-            except Exception: ov = None
-            if not GL.obeyed(ov, CFG, gv): ov = None      # #2873: never log a cap the pass ignores
+            ov = gv.get("override")
             try: import usage_entities as UE; burn = GL.burn_by_role((UE.load() or {}).get("rows"))
             except Exception: burn = {}
             GL.log_decision(gv, now, lane_running(running, remote_busy, now), ov, RUNS, burn=burn, express_lanes=int(CFG.get("express_lanes", 0)), note=(zero_note(gv, now) or {}).get("text", ""))
@@ -4753,11 +4721,6 @@ def do_override():
     um = [int(x) for x in a[a.index("--until-merged") + 1].replace("#", "").split(",") if x.strip().isdigit()] if "--until-merged" in a and a.index("--until-merged") + 1 < len(a) else None
     ov = override_make(mode, time.time(), dur, "--until-reset" in a, um) if dur else None
     if not ov: print("usage: runner.py --lanes-mode fast|normal|save|<N> [--for 3h|--until-reset|--until-merged 2328,2329]"); return 2
-    if auto_on() and ov["mode"] != "normal":      # #2873/#2875: the automatic lanes ignore this file: say so, never "override written" for a cap that does nothing
-        print("refused: lanes are automatic (config auto_lanes), so this override would be ignored. Use a time-limited rule, which is obeyed:\n"
-              "  python3 tools/runner/governor.py rule cap <lanes> --for 3h --reason \"...\" [--quote \"<owner words>\"]   (rule boost <lanes> speeds up)\n"
-              "  python3 tools/runner/governor.py status shows it; governor.py rule remove <id> undoes it")
-        return 2
     RUNS.mkdir(exist_ok=True)
     (RUNS / "override.json").write_text(json.dumps(ov), encoding="utf-8")
     print("override written:", override_text({**ov, "until": ov["until"]})); return 0

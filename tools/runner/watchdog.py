@@ -453,8 +453,8 @@ def pass_failed(again, gov_zero):
     return bool(again) and not gov_zero
 
 def _gov_file():
-    try: return json.loads((R.RUNS / "governor.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError): return {}
+    return R._read_json("governor.json")
+
 
 ZERO_RECHECK_S = 180      # #5498: a 0 with a newer usage reading than the decision is recomputed after this
 
@@ -462,7 +462,7 @@ def gov_stale(gv, now, startable=0, read_at=None):
     """Pure (#1491): governor.json missing or older than 15 min (the age governor_now() trusts); #1516 review: or a pace brake whose end has passed.
     #5498: or a 0 (lanes or stop) with a usage reading (`read_at`) newer than the decision, at most every ZERO_RECHECK_S."""
     try:
-        if startable and not gv.get("stop") and not gv.get("pace_brake") and not gv.get("budget_zero") and (gv.get("lanes") or 0) <= 0: return True      # #3289: a 0 with no stop and no brake while work is startable is recomputed at once; #3501: a budget 0 is a known 0
+        if startable and gv.get("lane_changed_at") is None and not gv.get("stop") and not gv.get("pace_brake") and not gv.get("budget_zero") and (gv.get("lanes") or 0) <= 0: return True      # #3289: a 0 with no stop and no brake while work is startable is recomputed at once; #3501: a budget 0 is a known 0
         if read_at and (gv.get("stop") or (gv.get("lanes") or 0) <= 0) and read_at > float(gv["at"]) and now - float(gv["at"]) >= ZERO_RECHECK_S: return True
         if PD.last_end(PD.load()) > float(gv["at"]): return True      # #3564: a pc_down since the reading: recompute at once
         return PD.up_age(float(gv["at"]), now, PD.load()) >= 15 * 60 or R.pace_brake_over(gv, now) or R.budget_zero.over(gv, now)
@@ -474,7 +474,11 @@ def refresh_governor(issues, now=None):
     now = time.time() if now is None else now
     try: read_at = R._ts(json.loads((R.RUNS / "usage.json").read_text(encoding="utf-8")).get("at"))
     except (OSError, ValueError, AttributeError): read_at = None
-    if not gov_stale(_gov_file(), now, R.ready_count(issues), read_at): return None
+    previous = _gov_file()
+    order = R.lane_order(now, previous.get("week_reset"), previous.get("week_reset_seen"))
+    hold_ended = previous.get("lane_hold_until") is not None and previous["lane_hold_until"] <= now
+    if not hold_ended and order == previous.get("lane_order", {}) and not gov_stale(previous, now, R.ready_count(issues), read_at):
+        return None
     busy = [i["number"] for i in R.lane_issues(issues) if "in-progress" in i["labels"]]      # #910
     return R.governor_pass(R.remote_busy(busy), now, ready=R.ready_count(issues), models=R.busy_models(issues), waiting=R.waiting_count(issues))
 
@@ -1436,14 +1440,71 @@ def deploy_watch_tick():
     """#815: `Deploy failed` and the tour bug of INFRA's and GAME's deploys, opened in INFRA from the cached commit statuses (no extra call)."""
     import deploy_watch; importlib.reload(deploy_watch); deploy_watch.tick(log=log)
 
-PR_QUIET_MIN, BLOCKED_HOURS, FREE_MIN, ALARM_EVERY_MIN = 60, 2, 15, 60   # #117 idle alarm
-_alarm = {"last": 0.0, "free_since": None, "sent": {}}
+PR_QUIET_MIN, FREE_MIN, ALARM_EVERY_MIN = 60, 15, 60   # #117 idle alarm
+_alarm = {"last": 0.0, "sent": {}}
 
 def _age_min(iso, now):
     try: return (now - calendar.timegm(time.strptime(iso[:19], "%Y-%m-%dT%H:%M:%S"))) / 60   # GitHub times are UTC
     except (TypeError, ValueError): return 0
 
-def idle_alarms(issues, prs, now, free_since, max_parallel, finish=(0, 0), off=(), owner_wait=(), parked=()):
+def blocked_task_line(issues, prs=(), held=None, parked=()):
+    """Summarize open dependencies and holds reported by the picker."""
+    import blocker_hygiene as BH
+    import auto_wait
+    import doublework
+    import runner_samefile
+    import stats
+
+    by = {i["number"]: i for i in issues}
+    edges = BH.live_edges(by)
+    reasons = {}
+    for kind, label in (("same_file", "same file"), ("pr_wait", "waiting PR"),
+                        ("owner", "waiting PR"), ("approver", "waiting PR")):
+        for n in (held or {}).get(kind, ()):
+            reasons[n] = label
+    pr_by_issue = {stats.pr_issue(p): p["number"] for p in prs}
+    going = runner_samefile.working_only(issues) if (held or {}).get("same_file") else []
+    orders = doublework.ready_orders(issues) if (held or {}).get("same_file") else []
+    counts, details = {}, []
+    for n, i in sorted(by.items()):
+        labels = set(i["labels"])
+        if n in parked or labels & {"later", "in-progress"}:
+            continue
+        if edges[n]:
+            kind = "blocked by task"
+            detail = "behind " + ", ".join(f"#{b}" for b in edges[n])
+        else:
+            line = next((ln for ln in (i.get("body") or "").splitlines() if auto_wait.LINE.match(ln)), "")
+            if ": same file " in line:
+                kind, detail = "same file", line.removeprefix("Waits for ").removesuffix(" (auto)")
+                detail = "behind " + detail
+            elif line in (auto_wait.OWN_PR, auto_wait.MERGE) or reasons.get(n) == "waiting PR":
+                kind = detail = "waiting PR"
+                if n in pr_by_issue:
+                    detail = f"waiting for PR #{pr_by_issue[n]}"
+            elif reasons.get(n) == "same file":
+                kind = "same file"
+                detail = doublework.overlap_why(n, i.get("body"), going)
+                if not detail and "owner-order" not in labels:
+                    detail = doublework.overlap_why(n, i.get("body"), orders, one=True)
+                detail = detail or kind
+            elif "blocked" in labels:
+                kind = detail = "waiting for the owner" if "ready-for-human" in labels else "no named reason"
+                if line:
+                    kind, detail = "other hold", line.removesuffix(" (auto)")
+                elif kind == "no named reason" and BH.has_reason(i):
+                    kind = detail = "hold recorded on task"
+            else:
+                continue
+        counts[kind] = counts.get(kind, 0) + 1
+        details.append(f"#{n} {detail}")
+    if not details:
+        return None
+    totals = ", ".join(f"{count} {kind}" for kind, count in sorted(counts.items()))
+    return f"{len(details)} blocked tasks ({totals}) | " + ", ".join(details)
+
+
+def idle_alarms(issues, prs, now, free_since, max_parallel, finish=(0, 0), off=(), owner_wait=(), parked=(), held=None):
     """Pure (#117): -> list of (key, text). issues: open, labels as names; prs: open (number, title, updatedAt);
     free_since = epoch when 'free lane + startable work' was first seen (None = not now);
     finish = (finished, started) by the runner in 24 h (stats.finish_rate, #148); parked = blocked issues whose PR the owner holds with 'not now' (#3952)."""
@@ -1458,10 +1519,9 @@ def idle_alarms(issues, prs, now, free_since, max_parallel, finish=(0, 0), off=(
         m = _age_min(p.get("updatedAt"), now)
         if p["number"] in owner_wait: continue       # #2855: only the owner's merge-OK is missing (card made, mergegap's 2 h line covers it): nothing for an agent
         if m >= PR_QUIET_MIN: out.append((f"pr{p['number']}", f"PR #{p['number']} has not moved for {int(m)} min ({p.get('title', '')[:50]})"))
-    for i in issues:
-        h = _age_min(i.get("updatedAt"), now) / 60
-        if "blocked" in i["labels"] and not {"later", "auto-wait"} & set(i["labels"]) and h >= BLOCKED_HOURS and i["number"] not in parked:   # #1410: parked on purpose
-            out.append((f"bl{i['number']}", f"#{i['number']} blocked for {h:.1f} h" + (" (waits for the owner)" if "ready-for-human" in i["labels"] else "")))
+    blocked = blocked_task_line(issues, prs, held, parked)
+    if blocked:
+        out.append(("blocked", blocked))
     return out
 
 def cloud_stuck_alarms(rows, now, stuck_hours):
@@ -1502,6 +1562,22 @@ def owner_wait_prs(prs, state=None):
     import stats
     return stats.owner_wait_prs(prs, state if state is not None else read_state(R.RUNS / "mergegap.json", {}))
 
+def free_lane_since(runs, free, now):
+    """Keep the original free-lane observation across watchdog restarts."""
+    import atomic_io
+
+    path = runs / "free_lane_alarm.json"
+    state = read_state(path, {})
+    previous = state.get("since") if isinstance(state, dict) else None
+    since = (previous if isinstance(previous, (int, float)) and previous <= now else now) if free else None
+    if since != previous:
+        try:
+            atomic_io.write_text(path, json.dumps({"since": since}))
+        except OSError as e:
+            log(f"free lane clock not saved: {e!r}")
+    return since
+
+
 def alarms_once(now=None):
     now = now or time.time()
     rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body")
@@ -1510,17 +1586,17 @@ def alarms_once(now=None):
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     issues, _ = R.gate(issues)                      # #186: issues the runner refuses are not startable work
     import lane_count; off = {n for n in lane_count.working(issues) if R.off_lane(n)}   # #2329: lanes count runs, not PRs waiting
-    running = len(lane_count.counted(issues, R.RUNS, now, json.loads(out2)))      # #3422: the one count (live fix rounds and finished workers like the lane line)
-    free = running < R.total_lanes() and bool(R.select([i for i in issues if i["number"] not in R.due_skip(issues)], R.total_lanes(), off=off, open_nums=R.pending_nums(issues)))
-    record_idle(now, running, R.total_lanes(), R.ready_count(issues))
-    if not free: _alarm["free_since"] = None
-    elif _alarm["free_since"] is None: _alarm["free_since"] = now
+    prs = json.loads(out2)
+    running = len(lane_count.counted(issues, R.RUNS, now, prs))
+    allowed = R.total_lanes()
+    free = running < allowed and bool(R.select([i for i in issues if i["number"] not in R.due_skip(issues)], allowed, off=off, open_nums=R.pending_nums(issues)))
+    record_idle(now, running, allowed, R.ready_count(issues))
+    free_since = free_lane_since(R.RUNS, free, now)
     try:
         import remote; cloud = remote.cloud(now=now)
     except Exception as e:
         log(f"cloud lanes unreadable: {e!r}"); cloud = []
     import stats
-    prs = json.loads(out2)
     st = read_state(R.RUNS / "mergegap.json", {})
     fn = stats.finish_numbers(stats.read_events(R.RUNS / "stats.jsonl"), now, prs, st)    # #148, #2829: the dashboard's numbers
     finish = (fn["finished"], fn["started"])
@@ -1529,7 +1605,8 @@ def alarms_once(now=None):
     except Exception as e: log(f"pr asked: {e!r}"); asked = set()
     no = stats.owner_no_prs(prs, st)
     parked = {stats.pr_issue(p) for p in prs if p["number"] in no}
-    return idle_alarms(issues, prs, now, _alarm["free_since"], R.total_lanes(), finish, off, stats.owner_wait_prs(prs, st) | no | asked_prs(prs, asked), parked) + cloud_stuck_alarms(cloud, now, float(R.CFG.get("stuck_hours", 2)))
+    held = (lane_count.read_working(R.RUNS, now) or {}).get("held")
+    return idle_alarms(issues, prs, now, free_since, allowed, finish, off, stats.owner_wait_prs(prs, st) | no | asked_prs(prs, asked), parked, held) + cloud_stuck_alarms(cloud, now, float(R.CFG.get("stuck_hours", 2)))
 
 FINISH_EVERY_H, FINISH_DROP = 6, 5   # #376: finish-rate alarm at most once per 6 h, sooner only if the rate drops 5+ points
 def read_state(path, default=None):
@@ -3437,7 +3514,7 @@ def ticket_groom_tick():
     GH.step(time.time(), ["ticket_groom"], lambda n: GH.ticket_state(time.time(), TGR._load(R.RUNS), hour), rerun, lambda n, t: alarm("GROOM-FAILED", n, t), R.RUNS, log, how="forced run, no model")
 
 def blockers_tick():
-    """#5067: every pass: closed blockers leave their lines, and a blocked share over the line = one alarm (blocker_hygiene.py; the list comes from the shared gh cache, live reads only for an edit)."""
+    """Remove closed blockers using the shared cache and live checks before edits."""
     import blocker_hygiene as BH, startup, tempfile; importlib.reload(BH)
     c = startup._cache(); full = bool(c and c.get("open_complete"))
     try: w = json.loads((R.RUNS / "working.json").read_text(encoding="utf-8"))
@@ -3452,7 +3529,7 @@ def blockers_tick():
             return R.gh("issue", "edit", str(n), "--body-file", str(f))[0] == 0
     named = {b for i in (c or {}).get("open") or [] for b in BH.in_line(i.get("body"))}
     r = BH.tick(time.time(), R.RUNS, c["open"] if full else None, named - {i["number"] for i in c["open"]} if full else (), w,
-                alarm, read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
+                read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
     if r is not None: tree_pass(c, log)
     if r is not None and full and not R.DRY:
         try: auto_wait_pass(c, read, log)
