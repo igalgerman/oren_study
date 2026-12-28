@@ -194,6 +194,23 @@ assert val("F2", long_ctx) == (1500.0, "r")
 assert val("F3", long_ctx) == (60.0, "y")
 assert val("F4", long_ctx) == (1560.0, "r")
 
+# #6372: hours a PR waits for the owner are not merge time (F3); a wait for the Opus approver still counts.
+def held(n_from=100, **wait):
+    out = []
+    for n in range(n_from, n_from + 5):
+        s = T0 - 20 * HR
+        out += [ev(s, n, "start"), ev(s + 10 * M, n, "worker_done"), ev(s + 20 * M, n, "waiting", **wait),
+                ev(s + 620 * M, n, "start"), ev(s + 630 * M, n, "merged")]
+    return out
+for owner_wait in ({"why": "owner gate"}, {"why": "merge-OK", "owner": True}):
+    assert val("F3", {**base, "events": held(**owner_wait)}) == (20.0, "g"), owner_wait      # 620 min minus the 600 held
+for factory_wait in ({"why": "merge-OK"}, {"why": "main red"}, {"why": "limit hit"}):
+    assert val("F3", {**base, "events": held(**factory_wait)}) == (620.0, "r"), factory_wait
+# merged by hand while held (no new start): the wait ends at the merge; a repeated wait keeps its first start
+hand = [e for e in held(why="owner gate") if not (e["event"] == "start" and e["ts"] > T0 - 19 * HR)]
+hand += [ev(T0 - 20 * HR + 300 * M, n, "waiting", why="owner gate") for n in range(100, 105)]
+assert val("F3", {**base, "events": hand}) == (10.0, "g")
+
 # F5 / S4: oldest blocked issue without ready-for-human; the per-state counts ride along
 lab = lambda *n: [{"name": x} for x in n]
 c5 = {"open": [{"number": 1, "labels": lab("blocked")}, {"number": 2, "labels": lab("blocked", "ready-for-human")}, {"number": 3, "labels": lab("in-progress")}, {"number": 4, "labels": lab("ready-for-agent")}]}
