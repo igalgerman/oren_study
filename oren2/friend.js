@@ -82,10 +82,14 @@ FR.unmount=()=>{if(el){el.hidden=true;el.classList.remove('joy','sad');if(bub)bu
 FR.shown=()=>!!(el&&!el.hidden&&el.isConnected);
 function anim(c){if(!el)return;moodSet();el.classList.remove('joy','sad');void el.offsetWidth;el.classList.add(c);}
 /* #6406 on a phone the light/dark chess task has the bubble over the question card: not in the layout, so no button moves or is covered. */
+let overB=null,overW=null;
 function placeChessBubble(){
   const b=matchMedia('(max-width:520px)').matches&&$('#sTal:not([hidden]) .czb.clr'),card=b&&b.previousElementSibling;
   bub.classList.toggle('over',!!card);
   bub.style.top=card?Math.max(0,card.getBoundingClientRect().top)+'px':'';
+  if(!card)return;
+  overB=b;   /* the line belongs to this question: it closes when its board leaves the page, so it never hides the next one */
+  if(!overW){overW=new MutationObserver(()=>{if(bub.classList.contains('over')&&!overB.isConnected){bub.hidden=true;bub.classList.remove('over');}});overW.observe($('#sTal'),{childList:true,subtree:true});}
 }
 /* show a line in the bubble (and on the math screen's own bubble when the friend there talks) */
 function bubble(t,ms){if(petOnScreen()){const b=$('#bText');if(b)b.innerHTML=t;return;}if(!FR.shown())return;

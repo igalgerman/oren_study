@@ -889,6 +889,23 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     const jumped = ['board', 'help', 'skip', 'answers'].filter(n => Math.abs(closed[n].top - start[n].top) > 4);
     ok('#6406 chess light/dark help keeps board, answers, help, skip and the answer box on screen and clear, nothing moves, at ' + width + '×' + height,
       !bad.length && !jumped.length, bad.join(' | ') + ' ' + jumped.join(','));
+    // The hint belongs to its question: after a right answer (or the third tap, which answers) it is not over the next one.
+    for (const taps of [1, 2, 3]) {
+      await p.evaluate(() => {
+        window.__fast = true;
+        window.TAL.ACT['chess-board'].run(() => {});
+        window.CHESS.cur.solve();
+      });
+      await p.waitForFunction(() => window.__quiz.i === 1);
+      await p.evaluate(() => { window.__fast = false; });
+      for (let tap = 1; tap <= taps; tap++) { await p.locator('#sTal .helpbtn').tap(); await sleep(500); }
+      const hint = await p.evaluate(() => { const b = document.querySelector('.frb.over:not([hidden])'); return b && b.textContent; });
+      if (taps < 3) await p.evaluate(() => document.querySelectorAll('#sTal .cz .chs .chb')[window.__quiz.ans].click());
+      await p.waitForFunction(() => window.__quiz.i === 2, null, { timeout: 15000 });
+      const left = await p.evaluate(() => { const b = document.querySelector('.frb:not([hidden])'); return b && { over: b.classList.contains('over'), text: b.textContent }; });
+      ok('#6406 chess light/dark hint is gone on the next question after ' + taps + ' help tap(s) at ' + width + '×' + height,
+        !!hint && !(left && (left.over || left.text === hint)), JSON.stringify({ hint, left }));
+    }
     await p.evaluate(() => { window.__fast = true; });
   }
   if (L.variant === 'phone') await p.setViewportSize(L.VIEWPORT.viewport);
