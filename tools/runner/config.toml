@@ -108,6 +108,7 @@ ai_observer_period_h = 6   # #4827: the cloud observer task runs every N hours (
 ai_observer_where = "cloud"     # #289: "cloud" = a cloud scheduled task (every ai_observer_period_h) posts on the ai-observer issue, the watchdog relays it (no claude on the PC); "local" = headless run here
 progress_alarm_min = 60          # #891: ready work + no merge/PR/commit/close/RESULT this many minutes -> an owner push (owner_push.py, #896) (progress_alarm.py)
 main_red_min = 30                # #1177: main red this many minutes -> ONE P0 issue (main_red.py, watchdog main_red_tick); green again -> closed
+ci_queue_limit = 30              # #5915: over this many queued workflow runs: no new task start, no main into a PR (ci_queue.py); 0 = off
 main_idle_min = 40               # #2328: main has no finished tests run this many minutes after its head commit -> ONE alarm (Slack dot + orchestrator, no owner tag; main_idle.py)
 pool_wait_p90_min = 5            # #2468: job wait p90 (minutes) over this ...
 pool_wait_for_min = 30           # ... for this many minutes -> ONE alarm (Slack dot + orchestrator, no owner tag; pool_wait.py)

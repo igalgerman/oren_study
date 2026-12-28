@@ -328,6 +328,8 @@ body:has(#ov:not([hidden])) .hud{z-index:8}/* #2794 back/home stay tappable over
 .wend{display:flex;justify-content:center;margin:6px 0 18px}
 .wcard2.next{box-shadow:0 0 0 5px var(--gold),0 8px 0 rgba(0,0,0,.25);animation:pulse 2s infinite}
 body.inpar #gemc,body.inpar #btnMusic{display:none}
+/* #6420 sound off: one speaker in the top bar, the one that turns it on (the parent screens have no sound button, so read-aloud stays there) */
+body.sndoff:not(.inpar) #btnSay{visibility:hidden}
 /* G1: kid activity screens show back + repeat + the music/sound button (title is spoken); #610 owner rule: a way to turn the music off on every screen */
 body.act #gemc,body.act #btnHome,body.act .hud-mid .chip,body.act .tpill{display:none!important}
 @media (max-width:760px){.lch .chb{min-width:84px;height:70px;font-size:28px}.mbo{grid-template-columns:repeat(5,14px)}.mbo .one{width:14px;height:14px}.mbt .rod i{width:13px;height:6px}}
@@ -2383,7 +2385,7 @@ $('#btnSay').innerHTML=ICON.say;$('#btnMusic').innerHTML=ICON.music;$('#icoStart
 if(!save.avOren){save.av=Object.assign({},save.av,OREN_LOOK);save.avOren=1;try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}}
 if(hatsBack())try{localStorage.setItem(KEY,JSON.stringify(save));}catch(e){}
 if(save.snd==null)save.snd=1;
-const syncMusic=()=>{const b=$('#btnMusic');b.innerHTML=save.snd===2?ICON.music:save.snd===1?ICON.musicOff:ICON.mute;b.classList.toggle('off',save.snd===0);b.title=['שֶׁקֶט','רַק צְלִילִים','מוּזִיקָה וּצְלִילִים'][save.snd];b.setAttribute('aria-label',b.title);};syncMusic();
+const syncMusic=()=>{const b=$('#btnMusic');b.innerHTML=save.snd===2?ICON.music:save.snd===1?ICON.musicOff:ICON.mute;b.classList.toggle('off',save.snd===0);document.body.classList.toggle('sndoff',save.snd===0);b.title=['שֶׁקֶט','רַק צְלִילִים','מוּזִיקָה וּצְלִילִים'][save.snd];b.setAttribute('aria-label',b.title);};syncMusic();
 $('#btnMusic').onclick=()=>{save.snd=((save.snd|0)+2)%3;persist();syncMusic();ambSync();if(save.snd===2)musicStart();else musicStop();sfx.pop(2);};
 $('#btnSay').onclick=()=>VM.say?VM.say():say(sayNow);/* #404 lit: retry the missing line */
 /* #833: the ‹ button and the phone back gesture are "leave" (O.navBack is 1 while the screen's back runs); a path mission's own continue is not */
@@ -7031,7 +7033,7 @@ function voiceTab(box){const st=SET();const g=(window.__gv||{}).ok;
     box2.appendChild(line);const send=h('button','bigbtn sm','✓ <span>שליחה</span>'),fail=h('div','pnote','לא הצלחנו לשלוח. אפשר לנסות שוב.');fail.hidden=true;/* #6117 the form stays when sending fails */
     /* #1000 the parent's own words are shown here as they are, and become ▫ only in what is sent */
     send.onclick=()=>{const sc=x=>O.ownScrub?O.ownScrub(x):x;const m=[{t:sc(c.t),v:c.v,r:c.r,ok:false,w:[...picked].map(sc)}];send.disabled=true;fail.hidden=true;
-      fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{if(!r.ok)throw r.status;box2.innerHTML='';box2.appendChild(h('div','pnote','נשלח, תודה. הקול יתוקן בבדיקה הבאה, ואת האיות הנכון בוחרים בדף ההאזנה.'));}).catch(e=>{send.disabled=false;fail.textContent=e===401?'כדי לשלוח מהמכשיר הזה, פותחים בו פעם אחת את דף ההאזנה עם מפתח ההורים.':'לא הצלחנו לשלוח. אפשר לנסות שוב.';fail.hidden=false;});};
+      fetch('/api/tts/listen/marks',{method:'POST',body:JSON.stringify(m),keepalive:true}).then(r=>{if(!r.ok)throw r.status;box2.innerHTML='';box2.appendChild(h('div','pnote','נשלח, תודה. הקול יתוקן בבדיקה הבאה, ואת האיות הנכון בוחרים בדף ההאזנה.'));}).catch(e=>{send.disabled=false;fail.innerHTML=e===401?'כדי לשלוח מהמכשיר הזה, פותחים בו פעם אחת את <a href="/api/tts/listen" target="_blank" rel="noopener">דף ההאזנה</a> עם מפתח ההורים.':'לא הצלחנו לשלוח. אפשר לנסות שוב.';/* #6419 the link: that page says how to add the key */fail.hidden=false;});};
     box2.append(send,fail);};
   vc.appendChild(h('div','btnrow')).appendChild(bad);}
   /* the explanations wait behind "עזרה" (G8) */
@@ -7102,12 +7104,14 @@ function progTab(box){const sv=O.save,s0=T.S();
   const rs=sec(box,'איפוס מלא','<div class="pnote">מוחק את כל ההתקדמות של נועם. הסיסמה, ההגדרות והכרטיס האישי נשמרים.</div>');
   const rr=h('div','popt');rr.appendChild(armBtn('🗑️ איפוס כל ההתקדמות','bad',()=>{const keep={set:SET(),prof:prof()};O.resetAll(keep);}));rs.appendChild(rr);}
 /* --- #4474 bring back an earlier version of the family save: built only inside the parents' panel (after the parent login); no kid screen links here --- */
-function backTab(box){const two=n=>String(n).padStart(2,'0'),fmt=at=>{const d=new Date(+at);return two(d.getDate())+'.'+two(d.getMonth()+1)+'.'+d.getFullYear()+' '+two(d.getHours())+':'+two(d.getMinutes());};
+function backTab(box){const two=n=>String(n).padStart(2,'0'),fmt=(at,sec)=>{const d=new Date(+at);return two(d.getDate())+'.'+two(d.getMonth()+1)+'.'+d.getFullYear()+' '+two(d.getHours())+':'+two(d.getMinutes())+(sec?':'+two(d.getSeconds()):'');};
+  /* #6419 no two versions share a label: versions of one minute also show the seconds, of one second also a number */
+  const names=l=>{const n={},seen={},out=l.map(x=>fmt(x.at));out.forEach(t=>{n[t]=(n[t]||0)+1;});return out.map((t,i)=>{if(n[t]>1)t=fmt(l[i].at,true);seen[t]=(seen[t]||0)+1;return seen[t]>1?t+' ('+seen[t]+')':t;});};
   const s=sec(box,'שמירות קודמות','<div class="pnote">אפשר להחזיר את השמירה המשפחתית של נועם למצב שהיה בתאריך קודם. לפני כל שחזור השמירה של עכשיו נשמרת, ואפשר לחזור אליה מאותה רשימה.</div>');
   const msg=h('div','pnote pbkmsg'),conf=h('div','pbkconf'),list=h('div','popt');s.append(msg,conf,list);msg.setAttribute('role','status');
   const fill=()=>{list.textContent='';O.famHist().then(l=>{list.textContent='';if(!l.length){list.textContent='אין עדיין שמירות קודמות.';return;}
-    l.forEach(x=>{const b=h('button','pchip pbk',fmt(x.at));b.dataset.h=x.h;b.onclick=()=>ask(x);list.appendChild(b);});}).catch(()=>{list.textContent='לא הצלחנו לקרוא את הרשימה. נסו שוב בעוד רגע.';});};
-  const ask=x=>{conf.textContent='';const q=h('div','pnote',`לשחזר את השמירה מ־${fmt(x.at)}? השמירה של עכשיו תישמר, ואפשר יהיה לחזור אליה מהרשימה הזאת. השחזור מחזיר גם את ההגדרות וזמן המשחק של היום לפי אותה שמירה.`),yes=h('button','pchip bad pbkyes','כן, לשחזר'),no=h('button','pchip pbkno','ביטול');
+    const name=names(l);l.forEach((x,i)=>{const b=h('button','pchip pbk',name[i]);b.dataset.h=x.h;b.onclick=()=>ask(x,name[i]);list.appendChild(b);});}).catch(()=>{list.textContent='לא הצלחנו לקרוא את הרשימה. נסו שוב בעוד רגע.';});};
+  const ask=(x,name)=>{conf.textContent='';const q=h('div','pnote',`לשחזר את השמירה מ־${name}? השמירה של עכשיו תישמר, ואפשר יהיה לחזור אליה מהרשימה הזאת. השחזור מחזיר גם את ההגדרות וזמן המשחק של היום לפי אותה שמירה.`),yes=h('button','pchip bad pbkyes','כן, לשחזר'),no=h('button','pchip pbkno','ביטול');
     no.onclick=()=>{conf.textContent='';};
     yes.onclick=()=>{yes.disabled=no.disabled=true;msg.textContent='משחזרים...';O.famRestore(x.h).then(()=>{sfx.ok(1);conf.textContent='';msg.textContent='השמירה שוחזרה. המכשיר של נועם יתעדכן בסנכרון הבא.';fill();}).catch(()=>{yes.disabled=no.disabled=false;msg.textContent='לא הצלחנו לשחזר, כלום לא השתנה. אפשר לנסות שוב.';});};
     const r=h('div','btnrow');r.append(yes,no);conf.append(q,r);};
@@ -16940,7 +16944,8 @@ const cfg={idle:25000,teachP:.5,keep:40};/* #347: teach-back only after a helped
 
 /* ---------- speech: numbers and signs as words with nikud (voice only, #6107) ---------- */
 function speech(html){let t=strip(html).replace(EMO,' ');
-  t=t.replace(/\s*\+\s*/g,' וְעוֹד ').replace(/\s*−\s*/g,' פָּחוֹת ').replace(/\s*×\s*/g,' כָּפוּל ').replace(/(\d)\s+:\s+(\d)/g,'$1 חֶלְקֵי $2')
+  t=t.replace(/\?\s+:\s+(?=\d)/g,'כַּמָּה חֶלְקֵי ').replace(/\?(?=\s*[+−×=<>])/g,'כַּמָּה')
+     .replace(/\s*\+\s*/g,' וְעוֹד ').replace(/\s*−\s*/g,' פָּחוֹת ').replace(/\s*×\s*/g,' כָּפוּל ').replace(/(\d)\s+:\s+(\d)/g,'$1 חֶלְקֵי $2')
      .replace(/\s*=\s*\?/g,' שָׁוֶה כַּמָּה?').replace(/\s*=\s*/g,' שָׁוֶה ').replace(/\s*<\s*/g,' קָטָן מִ-').replace(/\s*>\s*/g,' גָּדוֹל מִ-').replace(/←/g,',').replace(/·/g,',');
   return window.__num.text(t,true,window.__fullSpell).replace(/-/g,' ').replace(/\s+/g,' ').replace(/\s*:\s*$/,'').trim();}
 const say=t=>{try{const o=O();o.sayNow=speech(t);if(o.say)o.say(speech(t));}catch(e){}};

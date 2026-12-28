@@ -790,8 +790,8 @@ async function blind(req,env,u,p){const post=req.method==='POST',n=+(u.searchPar
  if(b){const x=S.s[b.i],c=b.c,w=x?x.t.split(' ').length:0;if(!x||!Array.isArray(c)||c.length!==x.c.length||!c.every((y,j)=>y&&y.n===x.c[j]&&Array.isArray(y.w)&&y.w.length<=w&&y.w.every(q=>Number.isInteger(q)&&q>=0&&q<w))||!(b.best===null||x.c.includes(b.best)))return bad();
   await kvPut(env,'ttsblind:'+b.i,JSON.stringify({k:S.k,i:b.i,c:c.map(y=>({n:y.n,w:y.w})),best:b.best}));return J({ok:true});}
  return J({error:'not found'},404);}
-/* #6052 the listening page opened without the parent key: one short Hebrew line how to open it, not the json error (still 401; every other route keeps its json) */
-const listenShut=(req,u,r)=>r.status!==401||req.method!=='GET'||u.pathname!=='/api/tts/listen'?r:
+/* #6052, #6418: show parent-key instructions on the listening and review pages when access is denied. */
+const ttsKeyPage=(req,u,r)=>r.status!==401||req.method!=='GET'||!['/api/tts/listen','/api/tts/review'].includes(u.pathname)?r:
  new Response('<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>האזנה לקול</title><body style="font:21px system-ui,Arial;background:#f6f2e8;color:#222;text-align:center;padding:40px 16px">כדי לפתוח את הדף, מוסיפים בסוף הכתובת <bdi dir="ltr">?key=</bdi> ואחריו את מפתח ההורה.</body></html>',{status:401,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}});
 /* /api/tts/listen: the parent's page. 'ttslisten' = {choose:[{w,s,vars}],sample:[{t,v,r}],sid} (voicecheck.js posts it),
    'ttsvote' = {word: chosen spelling ('' = none is right)}, 'ttsmarks' = [{t,v,r,ok,w:[words],at}] (sent in batches of 5) */
@@ -963,7 +963,7 @@ export default{async fetch(req,env,ctx){const u=new URL(req.url);const p=u.pathn
  if(ctx&&ctx.waitUntil&&p.startsWith('/api/save/'))ctx.waitUntil(qRun(env).catch(()=>{}));
  if(p==='/api/dot/act')return dotAct(req,env).catch(e=>J({error:'dot'},503));/* #2807 */
  if(p.startsWith('/api/drop/'))return dropReq(req,u,env).catch(e=>new Response('drop error',{status:503,headers:dropH}));/* #2240 */
- if(p.startsWith('/api/tts'))return tts(req,env,u).then(r=>listenShut(req,u,r)).catch(e=>J({ok:false,why:String(e&&e.message||e).slice(0,200)},503));/* a failing KV write (daily limit) used to be Cloudflare error 1101 */
+ if(p.startsWith('/api/tts'))return tts(req,env,u).then(r=>ttsKeyPage(req,u,r)).catch(e=>J({ok:false,why:String(e&&e.message||e).slice(0,200)},503));/* a failing KV write (daily limit) used to be Cloudflare error 1101 */
  if(p==='/api/log'&&req.method==='OPTIONS')return new Response(null,{status:204,headers:{'access-control-allow-origin':'*','access-control-allow-methods':'POST','access-control-allow-headers':'content-type','access-control-max-age':'86400'}});/* #1602 a copy of the game on another address (the Claude artifact, a local file) logs to the family site */
  /* #1650 guard: keep this route BEFORE any later catch-all; a catch-all must itself answer prod /api/log (POST and OPTIONS), or the game's event log is lost */
  if(p==='/api/log'||p.startsWith('/api/log/')){const r=await evlog(req,env,u).catch(e=>J({error:'log',why:String(e&&e.message||e).slice(0,200)},503));if(p==='/api/log'&&req.method==='POST'){const h=new Headers(r.headers);h.set('access-control-allow-origin','*');return new Response(r.body,{status:r.status,headers:h});}return r;}
