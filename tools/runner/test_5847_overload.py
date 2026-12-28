@@ -81,9 +81,18 @@ assert W.live_steps() == W.MAX_LIVE_STEPS
 W.bg_step("health_tick", health, limit=1); until(lambda: ran)                    # it starts at the first ask
 assert not [l for l in logs if "health_tick" in l and "skipped" in l], logs
 W.bg_step("health_tick", health, limit=1); assert W._bg_alive("health_tick") and ran == ["health_tick"], ran      # still going: no second one
-W.join_bg(); assert "health_tick" in W._abandoned and W.live_steps() == W.MAX_LIVE_STEPS + 1                      # abandoned at its limit, still going
-W.bg_step("health_tick", health, limit=1); W.join_bg(); assert ran == ["health_tick"], ran                        # still no second one
-done.set(); W._abandoned["health_tick"][0].join(5)
+# the live watchdog held up to 16 threads (limit 12): a background step is ONE thread, not a waiter plus a worker
+assert [t.name for t in threading.enumerate() if "health_tick" in t.name] == ["tick-bg-health_tick"], threading.enumerate()
+assert W.live_steps() == W.MAX_LIVE_STEPS + 1                                                                    # and it still counts for the cap
+W.sweep_bg_steps(); assert "health_tick" not in W._abandoned                                                      # inside its limit: left alone
+time.sleep(1.1); W.sweep_bg_steps(); W.sweep_bg_steps()
+assert "health_tick" in W._abandoned and len([l for l in logs if "health_tick abandoned after 1 s" in l]) == 1, logs   # abandoned once at its limit, still going
+W.bg_step("health_tick", health, limit=1); assert ran == ["health_tick"], ran                                     # still no second one
+exits = []; real_exit, W._exit = W._exit, exits.append
+W.sweep_bg_steps(); assert exits == []
+W.sweep_bg_steps(time.time() + W.STEP_HUNG_EXIT_S); assert exits == [3], (exits, logs)                            # hung for good: the loop exits
+W._exit = real_exit
+done.set(); W.join_bg()
 W.bg_step("health_tick", health, limit=1); W.join_bg(); assert ran == ["health_tick"] * 2, ran                    # it ended: the next ask runs, the limit still reached
 assert W.live_steps() == W.MAX_LIVE_STEPS
 gate.set()

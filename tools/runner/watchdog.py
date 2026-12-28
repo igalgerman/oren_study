@@ -1988,7 +1988,44 @@ _start_lock = globals().get("_start_lock") or threading.Lock()   # count and sta
 _abandon_times = globals().get("_abandon_times") or []           # #5847: when a step was abandoned (the overload alarm)
 
 def live_steps():
-    return sum(1 for t in threading.enumerate() if t.name.startswith("tick-step-") and t.is_alive())
+    return sum(1 for t in threading.enumerate() if getattr(t, "step_run", None) and t.is_alive())
+
+def _abandon(name, run):
+    """#1871: the step of this run is over its limit: cancel its further commands, keep its thread on record, one log line, count it."""
+    limit = run["limit"]
+    run["cancel"].set()
+    _abandoned[name] = (run["thread"], run["started"])
+    _abandon_times.append(time.time())
+    _record_time(name, float(limit))       # #3153: an abandoned step costs its whole limit (the old duration went stale)
+    _gh_counts[name] = dict(run["counts"])
+    log(f"step {name} abandoned after {limit} s (gh calls {run['counts'].get('gh', 0)}, memo hits {run['counts'].get('memo', 0)}; still running; the loop goes on); {R.ghcache.slow_text(run['waits'], took=time.monotonic() - run['t0'])}")
+    _abandon_n[name] = _abandon_n.get(name, 0) + 1
+    if _abandon_n[name] == ABANDON_ALARM_N:
+        alarm("STEP-ABANDON", name, f"WATCHDOG (#3855): step {name} was abandoned at its {limit} s limit {ABANDON_ALARM_N} runs in a row; its work is not done (raise its STEP_LIMITS entry or find the slow call). Who must act: the orchestrator.")
+
+def sweep_bg_steps(now=None):
+    """#5847: a background step runs in its own ONE thread (bg_step), so no waiter enforces its limit: turn() and the fast pass call this.
+    The runs are found on the live threads, so a code reload loses none. It never moves the loop's beat (#3747)."""
+    now = now or time.time()
+    for t in threading.enumerate():
+        run = getattr(t, "step_run", None)
+        if not run or not run["inline"] or not t.is_alive(): continue
+        name = run["name"]
+        with _start_lock:
+            if run["done"]: continue
+            first = not run["abandoned"] and time.monotonic() - run["t0"] >= run["limit"]
+            if first: run["abandoned"] = True
+        if first: _abandon(name, run)
+        elif run["abandoned"]:
+            if now - run["started"] >= STEP_HUNG_EXIT_S:
+                log(f"step {name} hung {int((now - run['started']) / 60)} min; exiting so beatcheck restarts the loop")
+                try: (R.RUNS / "watchdog.step").write_text(f"{name} {int(run['started'])}", encoding="utf-8")
+                except OSError: pass
+                _exit(3)
+            else:
+                key = (name, "still running")
+                if now - _step_err.get(key, -STEP_ERR_EVERY_S) >= STEP_ERR_EVERY_S:
+                    _step_err[key] = now; log(f"step {name} is still running from an abandoned run; skipped")
 
 def _beat_write(text=None):
     """liveness: the beat (an int, read by the dashboard, health and beatcheck) + the running step's name in watchdog.step. Never raises."""
@@ -2021,7 +2058,11 @@ def _record_time(name, secs):
 def step(name, fn, *a, now=None, limit=None, **k):
     """#445: run one tick step; an exception is logged once per error text per hour and the tick goes on. -> fn's value or None.
     #1268: a step in FROZEN_SKIP does nothing while the runner is frozen.
-    #1871: the step runs in a worker thread (tick_mode inside it) and is abandoned after its limit (STEP_LIMITS / STEP_LIMIT_S)."""
+    #1871: the step runs in a worker thread (tick_mode inside it) and is abandoned after its limit (STEP_LIMITS / STEP_LIMIT_S).
+    #5847: on a thread started for this one step (bg_run, fast_bg set inline_step) it runs right there, and sweep_bg_steps enforces the limit."""
+    cur = threading.current_thread()
+    inline = getattr(cur, "inline_step", None) == name
+    if inline: del cur.inline_step
     if name in FROZEN_SKIP and freeze.is_frozen(R.RUNS): return None
     if name in private_jobs.STEPS and private_jobs.skip(R.CFG, log): return None   # #5516: a server's factory reads no play log
     fast = threading.current_thread().name.startswith(FAST_THREAD)   # #4980: also a step the fast pass started in its own thread (fast_bg); #3747: the fast pass never moves the loop's beat (a stuck main loop must still show). The old between-steps board write (#2786) is gone: the fast thread is the only board writer
@@ -2060,10 +2101,13 @@ def step(name, fn, *a, now=None, limit=None, **k):
             except BaseException as e: box["e"] = e
             finally: box["down"] = bool(getattr(R.ghcache._TICK, "gh_down", False))
     t0, started = time.monotonic(), time.time(); beat(f"{name} {int(started)}")
-    t = threading.Thread(target=work, name=f"tick-step-{name}", daemon=True)
+    t = cur if inline else threading.Thread(target=work, name=f"tick-step-{name}", daemon=True)
+    run = dict(name=name, thread=t, started=started, t0=t0, limit=limit, cancel=cancel, counts=counts, waits=waits, inline=inline, done=False, abandoned=False)
     with _start_lock:
         full = not (fast or name in LIVE_PR_STEPS or name in FEED_STEPS) and _skips.get(name, 0) < MAX_STEP_SKIPS and live_steps() >= MAX_LIVE_STEPS
-        if not full: _skips.pop(name, None); t.start()
+        if not full:
+            _skips.pop(name, None); t.step_run = run
+            if not inline: t.start()
     if full:
         _skips[name] = _skips.get(name, 0) + 1
         key = (name, "too many live")
@@ -2071,18 +2115,15 @@ def step(name, fn, *a, now=None, limit=None, **k):
             _step_err[key] = now; log(f"step {name} skipped: {live_steps()} step threads are still running (limit {MAX_LIVE_STEPS}, #5847)")
         beat("")
         return None
-    t.join(limit)
+    if inline:
+        work()
+        with _start_lock: run["done"] = True
+        del cur.step_run
+        if run["abandoned"]: return None   # sweep_bg_steps recorded it
+    else: t.join(limit)
     took = time.monotonic() - t0
-    if t.is_alive():
-        cancel.set()
-        _abandoned[name] = (t, started)
-        _abandon_times.append(time.time())
-        _record_time(name, float(limit))       # #3153: an abandoned step costs its whole limit (the old duration went stale)
-        _gh_counts[name] = dict(counts)
-        log(f"step {name} abandoned after {limit} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)}; still running; the loop goes on); {R.ghcache.slow_text(waits, took=took)}")
-        _abandon_n[name] = _abandon_n.get(name, 0) + 1
-        if _abandon_n[name] == ABANDON_ALARM_N:
-            alarm("STEP-ABANDON", name, f"WATCHDOG (#3855): step {name} was abandoned at its {limit} s limit {ABANDON_ALARM_N} runs in a row; its work is not done (raise its STEP_LIMITS entry or find the slow call). Who must act: the orchestrator.")
+    if not inline and t.is_alive():
+        _abandon(name, run)
         beat("")
         return None
     beat("")
@@ -2110,6 +2151,7 @@ _fast = globals().get("_fast") or {"thread": None, "stop": threading.Event()}   
 
 def fast_pass():
     """#3747: run the fast steps once, each through step() (its own limit; an error is logged once per hour and the next one still runs)."""
+    sweep_bg_steps()
     if "here" not in _place: _place["here"] = _here("control")
     if _place["here"]: start_pass_lock()      # #5374: from here, so a watchdog that only reloaded its code gets the thread too, and a dead one comes back
     for name, fn in globals()["FAST_STEPS"]:
@@ -2182,6 +2224,7 @@ def fast_bg(name, fn):
     """#4980: like bg_step, from the fast pass: the thread is named after the fast thread, so its step never moves the loop's beat (#3747: a stuck main loop must still show)."""
     if _bg_alive(name): return None
     t = threading.Thread(target=step, args=(name, fn), name=f"{FAST_THREAD}-bg-{name}", daemon=True)
+    t.inline_step = name
     _bg[name] = t; t.start()
     return None
 
@@ -2189,6 +2232,7 @@ def bg_run(name, fn, *a, **k):
     """#2803: start fn in a plain daemon thread (no step() wrapper: no step limit, no hung exit) guarded by _bg."""
     if _bg_alive(name): return None
     t = threading.Thread(target=fn, args=a, kwargs=k, name=f"tick-bg-{name}", daemon=True)
+    if fn is step: t.inline_step = a[0]
     _bg[name] = t; t.start()
     return None
 
@@ -2232,6 +2276,7 @@ _place = globals().get("_place") or {}      # {"here": this machine holds the co
 def turn():
     """#5323: a full tick only on the machine that holds the control block. Any other one looks at no role and no task: it carries the messages (fast_pass),
     starts its Codex fixes, if it holds Codex, and looks after the owner-task workers (their check and context restart), if it holds them."""
+    sweep_bg_steps()
     here = _here("control")
     if _place.get("here") is not here:
         if not here: log("the control block is not held here (python3 tools/runner/placement.py says why): messages only")
