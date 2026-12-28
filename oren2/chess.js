@@ -332,7 +332,7 @@ function lineTask(col){return (wrap,done)=>{const b=empty();const s=at(1+Math.fl
 /* light or dark: the colour of the king's square (a1 is dark) */
 const isDark=s=>((s>>3)+(s&7))%2===0;
 const COLOR_CLUE='הִסְתַּכֵּל עַל הַצֶּבַע מִסָּבִיב לַמֶּלֶךְ.';
-function colorTask(){return (wrap,done)=>{const b=empty();const s=Math.floor(Math.random()*64);b[s]='K';const dark=isDark(s);const el=boardEl(null);paint(el,b);
+function colorTask(){return (wrap,done)=>{const b=empty();const s=Math.floor(Math.random()*64);b[s]='K';const dark=isDark(s);const el=boardEl(null);el.classList.add('clr');paint(el,b);
   const t=choiceTask('<div class="qq">הַמֶּלֶךְ עוֹמֵד עַל מִשְׁבֶּצֶת בְּהִירָה אוֹ כֵּהָה?</div>',['בְּהִירָה','כֵּהָה'],dark?1:0,null,
     {clue:()=>COLOR_CLUE,explain:`הַמִּשְׁבֶּצֶת שֶׁל הַמֶּלֶךְ ${dark?'כֵּהָה':'בְּהִירָה'}.`})(wrap,done);
   wrap.insertBefore(el,wrap.querySelector('.chs'));t.el=el;t.sq=s;t.dark=dark;return t;};}
