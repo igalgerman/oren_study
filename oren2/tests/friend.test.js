@@ -854,61 +854,60 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   });
   ok('#6250 both activity help lines are in the friend\'s voice list', !activityHelp.length, activityHelp.join(' | '));
   // --- #6406 on tall and short phones, every help tap on the chess light/dark task keeps the controls on screen and clear ---
-  if (L.variant === 'phone') for (const [width, height] of [[390, 844], [390, 780], [390, 750], [375, 667], [360, 640]]) {
-    await p.setViewportSize({ width, height });
-    await p.evaluate(() => {
-      window.__fast = true; window.OREN.save.set.skip = 'all';
-      document.querySelector('#ov').hidden = true;
-      window.TAL.ACT['chess-board'].run(() => {});
-      window.CHESS.cur.solve(); // Finish the row task to reach light/dark.
-    });
-    await p.waitForFunction(() => window.__quiz.i === 1);
-    // Keep the hint visible long enough to measure the bubble at full size.
-    await p.evaluate(() => { window.__fast = false; });
-    const measure = () => p.evaluate(() => {
-      const bubble = document.querySelector('.frb:not([hidden])');
-      if (bubble) bubble.getAnimations().forEach(animation => animation.finish());
-      const rect = element => element && element.getClientRects().length ? element.getBoundingClientRect().toJSON() : null;
-      const at = selector => rect(document.querySelector('#sTal ' + selector));
-      return { bubble: rect(bubble), board: at('.czb'), help: at('.helpbtn'), skip: at('.skipbtn'), answers: at('.cz .chs'), box: at('.helpbox'),
-        done: document.querySelector('#sTal .helpbtn').disabled };
-    });
-    const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
-    const inside = box => box && box.width > 0 && box.top >= 0 && box.left >= 0 && box.right <= width && box.bottom <= height;
-    const start = await measure(), bad = [];
-    for (let tap = 1; tap <= 3; tap++) {
-      await p.locator('#sTal .helpbtn').tap();
-      await sleep(500); // the help box slides in
-      const now = await measure(), names = ['board', 'help', 'skip', 'answers'].concat(tap === 3 ? ['box'] : []);
-      const moved = ['board', 'help', 'skip', 'answers'].filter(n => Math.abs(now[n].top - start[n].top) > 4);
-      const off = names.filter(n => !inside(now[n]) || (now.bubble && overlaps(now.bubble, now[n])));
-      if (!now.bubble || moved.length || off.length) bad.push(JSON.stringify({ tap, moved, off, now }));
-    }
-    await p.evaluate(() => { document.querySelector('.frb').hidden = true; });
-    const closed = await measure();
-    const jumped = ['board', 'help', 'skip', 'answers'].filter(n => Math.abs(closed[n].top - start[n].top) > 4);
-    ok('#6406 chess light/dark help keeps board, answers, help, skip and the answer box on screen and clear, nothing moves, at ' + width + '×' + height,
-      !bad.length && !jumped.length, bad.join(' | ') + ' ' + jumped.join(','));
-    // The hint belongs to its question: after a right answer (or the third tap, which answers) it is not over the next one.
-    for (const taps of [1, 2, 3]) {
+  if (L.variant === 'phone') {
+    // A fresh light/dark question at full speed (the row task before it solved fast), then real speed so the hint stays up.
+    const lightDark = async () => {
       await p.evaluate(() => {
-        window.__fast = true;
+        window.__fast = true; window.OREN.save.set.skip = 'all';
+        document.querySelector('#ov').hidden = true;
         window.TAL.ACT['chess-board'].run(() => {});
-        window.CHESS.cur.solve();
+        window.CHESS.cur.solve(); // Finish the row task to reach light/dark.
       });
       await p.waitForFunction(() => window.__quiz.i === 1);
       await p.evaluate(() => { window.__fast = false; });
-      for (let tap = 1; tap <= taps; tap++) { await p.locator('#sTal .helpbtn').tap(); await sleep(500); }
+    };
+    // Measured with the slide-in animations jumped to their end, instead of waiting for them.
+    const measure = () => p.evaluate(() => {
+      document.getAnimations().forEach(a => { try { a.finish(); } catch (e) {} }); // an endless one cannot finish
+      const bubble = document.querySelector('.frb:not([hidden])');
+      const rect = element => element && element.getClientRects().length ? element.getBoundingClientRect().toJSON() : null;
+      const at = selector => rect(document.querySelector('#sTal ' + selector));
+      return { bubble: rect(bubble), board: at('.czb'), help: at('.helpbtn'), skip: at('.skipbtn'), answers: at('.cz .chs'), box: at('.helpbox') };
+    });
+    const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    for (const [width, height] of [[390, 844], [390, 780], [390, 750], [375, 667], [360, 640]]) {
+      await p.setViewportSize({ width, height });
+      await lightDark();
+      const inside = box => box && box.width > 0 && box.top >= 0 && box.left >= 0 && box.right <= width && box.bottom <= height;
+      const start = await measure(), bad = [];
+      for (let tap = 1; tap <= 3; tap++) {
+        await p.locator('#sTal .helpbtn').tap();
+        const now = await measure(), names = ['board', 'help', 'skip', 'answers'].concat(tap === 3 ? ['box'] : []);
+        const moved = ['board', 'help', 'skip', 'answers'].filter(n => Math.abs(now[n].top - start[n].top) > 4);
+        const off = names.filter(n => !inside(now[n]) || (now.bubble && overlaps(now.bubble, now[n])));
+        if (!now.bubble || moved.length || off.length) bad.push(JSON.stringify({ tap, moved, off, now }));
+      }
+      await p.evaluate(() => { document.querySelector('.frb').hidden = true; });
+      const closed = await measure();
+      const jumped = ['board', 'help', 'skip', 'answers'].filter(n => Math.abs(closed[n].top - start[n].top) > 4);
+      ok('#6406 chess light/dark help keeps board, answers, help, skip and the answer box on screen and clear, nothing moves, at ' + width + '×' + height,
+        !bad.length && !jumped.length, bad.join(' | ') + ' ' + jumped.join(','));
+    }
+    // The hint belongs to its question: after a right answer (or the third tap, which answers) it is not over the next one.
+    // Closing does not depend on the screen size, so one phone size is enough.
+    await p.setViewportSize(L.VIEWPORT.viewport);
+    for (const taps of [1, 2, 3]) {
+      await lightDark();
+      for (let tap = 1; tap <= taps; tap++) await p.locator('#sTal .helpbtn').tap();
       const hint = await p.evaluate(() => { const b = document.querySelector('.frb.over:not([hidden])'); return b && b.textContent; });
-      if (taps < 3) await p.evaluate(() => document.querySelectorAll('#sTal .cz .chs .chb')[window.__quiz.ans].click());
+      // fast from here: the next question comes at once, while the hint's own timer (set at real speed) is still running
+      await p.evaluate(answer => { window.__fast = true; if (answer) document.querySelectorAll('#sTal .cz .chs .chb')[window.__quiz.ans].click(); }, taps < 3);
       await p.waitForFunction(() => window.__quiz.i === 2, null, { timeout: 15000 });
       const left = await p.evaluate(() => { const b = document.querySelector('.frb:not([hidden])'); return b && { over: b.classList.contains('over'), text: b.textContent }; });
-      ok('#6406 chess light/dark hint is gone on the next question after ' + taps + ' help tap(s) at ' + width + '×' + height,
+      ok('#6406 chess light/dark hint is gone on the next question after ' + taps + ' help tap(s)',
         !!hint && !(left && (left.over || left.text === hint)), JSON.stringify({ hint, left }));
     }
-    await p.evaluate(() => { window.__fast = true; });
   }
-  if (L.variant === 'phone') await p.setViewportSize(L.VIEWPORT.viewport);
   // --- #6206 the 'did you like it?' strip on home never sits on a button: the usual home, a home taller than the window (a long friend line), home with the doors (no daily path); scrolled up and down ---
   { const c6 = await b.newContext(L.VIEWPORT); await L.fixedClock(c6);
     await c6.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; window.__moments = false; });
