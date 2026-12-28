@@ -1,0 +1,9 @@
+{
+ "id": "5370",
+ "file": "5370_guard_file_text.py",
+ "status": "pending",
+ "kind": "owner-only",
+ "reason": "settings",
+ "added": "2026-12-27T18:00:00Z",
+ "note": "#5370 (also #5397 #5499 #5311): the command guard no longer reads the text of a file as commands, on main via branch + PR; agents never run it; --check changes nothing"
+}
