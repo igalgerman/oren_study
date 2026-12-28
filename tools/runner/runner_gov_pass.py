@@ -4,7 +4,7 @@ Names the tests patch on runner (and runner's own state, config and helpers) are
 import functools, json, threading, sys
 from datetime import datetime
 import budget_zero, fast_path
-from runner_picks import order_key, nice_only
+from runner_rungs import order_key, nice_only
 
 def _R(): return sys.modules["runner"]
 
