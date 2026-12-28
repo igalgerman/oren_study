@@ -975,11 +975,11 @@ def model_gate_wait(pr, sha, d, issues, log=None, update=None):
     if stuck:                                                            # the approver rejected / never started / never answered: ONE owner card with that reason, never parked silently
         _R().log_to(log, f"[runner] #2644: PR #{pr} head {sha[:7]}: the Opus approver {stuck}: owner card")
         _R().MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log, why=approver_why(pr, sha, issues, stuck))
-        raise _R().MergeOkWaiting(f"PR #{pr}: the Opus approver {stuck} (head {sha[:7]}): owner card", pr=pr, sha=sha, issues=issues)
+        raise _R().MergeOkWaiting(f"PR #{pr}: the Opus approver {stuck} (head {sha[:7]}): owner card", pr=pr, sha=sha, issues=issues, owner=True)
     why = approver_not_started_why(pr, sha, issues)                       # #4349: a start that failed (not the cap) is named, not only in the log
     if (no_code := not _R()._approver_code(pr, sha, issues)) and not __import__("approver").pending_equivalent(_R(), pr, sha, issues, log):  # the approver may not decide this one: the owner does, with the reason on the card
         _R().MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
-        raise _R().MergeOkWaiting(f"PR #{pr}: review was not an Opus medium+ run and an owner-only area is touched: owner card (head {sha[:7]})" + (f"; approver not started: {why[:200]}" if why else ""), pr=pr, sha=sha, issues=issues)
+        raise _R().MergeOkWaiting(f"PR #{pr}: review was not an Opus medium+ run and an owner-only area is touched: owner card (head {sha[:7]})" + (f"; approver not started: {why[:200]}" if why else ""), pr=pr, sha=sha, issues=issues, owner=True)
     raise _R().MergeOkWaiting(f"PR #{pr} waits for the Opus merge approver (review not an Opus medium+ run on head {sha[:7]})" + (f"; approver not started: {why[:200]}" if why else ""), pr=pr, sha=sha, issues=issues, model=True, equivalent_wait=no_code)
 
 MODEL_GATE_REFUSAL = "the review was not an Opus medium+ run on this head"
@@ -1046,9 +1046,9 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
             raise _R().MergeOkWaiting(f"PR #{pr} waits for the Opus merge approver (head {sha[:7]})", pr=pr, sha=sha, issues=issues, model=True, equivalent_wait=not code)
     if stuck:
         _R().MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log, why=approver_why(pr, sha, issues, stuck))
-        raise _R().MergeOkWaiting(f"PR #{pr}: the Opus approver {stuck} (head {sha[:7]}): owner card", pr=pr, sha=sha, issues=issues)
+        raise _R().MergeOkWaiting(f"PR #{pr}: the Opus approver {stuck} (head {sha[:7]}): owner card", pr=pr, sha=sha, issues=issues, owner=True)
     _R().MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
-    raise _R().MergeOkWaiting(f"PR #{pr} waits for the owner's merge-OK (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
+    raise _R().MergeOkWaiting(f"PR #{pr} waits for the owner's merge-OK (head {sha[:7]})", pr=pr, sha=sha, issues=issues, owner=True)
 
 def parse_verdict(line):
     """VERDICT line -> (kind, text, extra); kind pass|notes|purple|fix|none. PURPLE extra = merge-safe|hold (no flag = hold)."""
@@ -1174,9 +1174,10 @@ class GateUnreadable(Exception):
 
 class MergeOkWaiting(GateUnreadable):
     """#904/#1259: hold a Tier R PR for a readable merge-OK wait, or retry on the next pass if the gate is unreadable."""
-    def __init__(self, msg, pr=None, sha="", issues=(), unreadable=False, model=False, kind="", equivalent_wait=False):
+    def __init__(self, msg, pr=None, sha="", issues=(), unreadable=False, model=False, kind="", equivalent_wait=False, owner=False):
         super().__init__(msg); self.pr, self.sha, self.issues, self.unreadable, self.model, self.kind = pr, sha, list(issues), unreadable, model, kind
         self.equivalent_wait = equivalent_wait  # #4611: waiting on a different head
+        self.owner = owner  # #6372: an owner card waits for him (health F3 leaves that time out)
 GATE_CHECK = {"game": "tests"}   # #792: a GAME PR merges on its `tests` check; INFRA keeps its (tiny) `tools` check = all checks as today
 
 def gate_checks(checks, repo):
