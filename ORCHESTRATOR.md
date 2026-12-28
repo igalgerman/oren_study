@@ -21,7 +21,7 @@ Every review ends with `TEST: T0|T1|T2|T3` (FLOW.md, Reviewer; none = T2). For T
 idea -> `intake` window (`/grill-me` -> `/to-tickets`) -> backlog -> runner lanes -> review -> merge -> tests -> deploy -> one line to the owner.
 - Deploy after every green merge. Never force-push. No secrets in chat. Close-on-merge needs a `LIVE: <what was seen, date>` line written by the deploy tour or a tester run; `LIVE: not checked` never closes a game issue (retried by itself, then one alarm to you; docs/tooling exempt) (#652, #1343).
 - Unmerged approved PRs: `journal_events.py prs` (merge-gap snapshot, no `gh`, #3448). Lane/restart/credit/task questions: `journal_events.py status`/`task <n>` first; logs only if it says unknown (#3449).
-- Merge by hand ONLY with `python tools/runner/merge.py <pr>` (#636), never `gh pr merge`: it refuses a draft, a `blocked` PR, a `no-automerge`/`owner-merge` PR without the Opus approver's APPROVE, or for his fixed list (#5299) the owner's merge-OK, for its head (#904) and a CLOSED owner gate. Never tell a cloud session to merge.
+- Merge by hand ONLY with `python tools/runner/merge.py <pr>` (#636), never `gh pr merge`: it refuses a draft, a `blocked` PR, a `no-automerge`/`owner-merge` PR without approver (#5299 list: owner) OK for its head (#904) and a CLOSED owner gate. Never tell a cloud session to merge.
 - Lookup: `python tools/runner/lookup.py <n>` (issue, PR, CI, verdict)
 - `approve #n` / `express #n` from the owner: add label `express` at once, answer in one line.
 - Hand work carries `manual`, never `in-progress`; tooling never gets `core`. Do not split work into tiny issues.
