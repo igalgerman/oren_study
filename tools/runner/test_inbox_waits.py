@@ -48,6 +48,40 @@ class InboxWaits(unittest.TestCase):
                 self.assertIn("\nHold:", body)
                 self.assertIn("until", body)
 
+    def test_6041_hold_names_the_guard_fix_as_its_end(self):
+        from trust import BOTS
+
+        # The two full #6041 comments that held it before the 29 Dec 07:47 release.
+        decision = ("Orchestrator decision: wait, no split and no other way of writing the test file. The command guard "
+                    "(rule #800) refused tools/test_merge.py (false stop #5787, fixed with #5449). The design in the "
+                    "worker's comment above is kept. Until then every hand merge is preceded by a check of the review "
+                    "VERDICT and TEST: PASS for that head.")
+        planner = """Planner (#3674): why the two runs did not finish, and what changed. No code was changed.
+
+**Why:** the task is small enough and the design is ready; no split is needed. Run 1 was stopped by the command guard while writing the new test file (false stop, recorded on #5787). Run 2 was started by the observer timer while the orchestrator's decision to wait still held, so it stopped before any edit.
+
+**The blocker line did not hold it:** #5449 is open (reopened 24 Dec; the last run's comment says closed). The most likely reason for the restart is the runner rule that a blocker whose PR waits for the owner (PR 5850) does not hold its child. I read that rule in the code but could not see the runner's own state files from here.
+
+**Changed:**
+- `Blocked by` is now #5449 and #5787. #5787 has no PR waiting for the owner, so it holds this task until the false stop itself is fixed. This keeps the orchestrator's decision of 25 Dec.
+- The Acceptance list is now five short points with their tests, plus the build place and what is out of scope.
+- Labels: blocked and hand removed, ready-for-agent added (manual was not set). It starts by itself when both blockers close.
+
+**Still true until then:** before every hand merge, check the review VERDICT and TEST: PASS for that head.
+
+**For whoever fixes #5787:** by reading, the #5449 script alone does not cover the form that stopped run 1 (a heredoc written with `cat` to a `.py` file and run in the same command); it allows only `.md` and `.txt` there.
+
+RESULT: DONE re-specced: smaller Acceptance list, blockers corrected to #5449 and #5787, labels set to ready-for-agent; it waits for the guard fix
+"""
+        for notes in ([decision], [planner], [decision, planner]):
+            with self.subTest(notes=len(notes), first=notes[0][:20]):
+                task = issue(6041, "Blocked by: #9", comments=[
+                    {"author": {"login": BOTS[0]}, "createdAt": f"2026-12-2{5 + at}T00:00:00Z", "body": note}
+                    for at, note in enumerate(notes)
+                ])
+                self.assertEqual(self.release(task),
+                                 [(6041, [], [], "Blocked by: #9\n\nHold: until the guard fix is live.")])
+
     def test_comment_migration_preserves_explicit_end_conditions(self):
         from trust import BOTS
 
