@@ -55,9 +55,9 @@ assert r.wait_remote(lambda: next(reads), lambda s: None, lambda: 0, None, waiti
 assert FL.take(71, "7" * 40, "run-71", now=T, pr=700)[0]
 FL.mark_started(71, "7" * 40, "run-71", pr=700, now=T + 6000)
 late = T + FL.LIMIT_S + 60
-assert FL.running(71, "7" * 40, 700, now=late) and FL.running(72, "8" * 40, 700, now=late)
+assert FL.alive(71, "7" * 40, 700, now=late) and FL.alive(72, "8" * 40, 700, now=late)
 assert not FL.take(71, "7" * 40, "x", now=late)[0] and not FL.take(72, "8" * 40, "y", now=late, pr=700)[0]
-assert not FL.running(71, "7" * 40, 700, now=T + 6000 + FL.LIMIT_S + 1)      # still ends: a dead round never keeps a PR locked
+assert not FL.alive(71, "7" * 40, 700, now=T + 6000 + FL.LIMIT_S + 1)      # still ends: a dead round never keeps a PR locked
 
 # a finished round (remote_fix returns) frees its lock, even when the wait ends in an error
 def boom(): raise r.Ended("x")

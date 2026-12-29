@@ -95,8 +95,8 @@ def take(n, head, who, now=None, pr=None):
             p.unlink(missing_ok=True)                                   # past the limit: the round is dead, take over
     return False, f"fix lock for #{n} busy"
 
-def running(n, head, pr=None, now=None):
-    """Read whether a lock refusal is backed by a round that can still produce a result."""
+def alive(n, head, pr=None, now=None):
+    """#6057: read whether a lock refusal is backed by a round that can still produce a result (unlike running(): a PR claim counts, an unreadable lock too)."""
     now = time.time() if now is None else now
     other = holder(pr, head, n, now) if pr else None
     if other is not None:

@@ -3021,7 +3021,7 @@ def fix_lock(n, pr, who):
         return fixlock.take(n, head[0], who, pr=pr)
     return (take, lambda: fixlock.release(n, head[0] if head else "", who, pr=pr),
             lambda: fixlock.mark_started(n, head[0] if head else "", who, pr=pr, now=time.time()),
-            lambda: fixlock.running(n, head[0], pr))
+            lambda: fixlock.alive(n, head[0], pr))
 
 def remote_resume(n, lane, bug, session, answer, send, start, get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, on_start=None, ended=None, labels=()):
     """#135: the owner answered the cloud worker's QUESTION: the answer goes to the same session (send); no session or send failed ->
