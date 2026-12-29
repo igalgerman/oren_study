@@ -10,7 +10,7 @@ described with the INFRA commit range only, labelled `mirror`, and auto-merges w
 The last mirrored INFRA commit lives in GAME itself: the file `.mirror-state` (changed by the mirror PR, so it survives squash and restarts);
 before the first mirror PR the `Synced-From:` trailer of the first import (export.py) counts.
 State of the mirror process (pause, open PR, lag clock): RUNS/mirror.json. An idle tick makes no GitHub API call (it fetches GAME and compares file modes, #2064)
-(INFRA main is the local checkout, fast-forwarded by the main sync); one call while a mirror PR is open.
+(INFRA main is the local checkout, fast-forwarded by the main sync); an open mirror PR is checked against GAME main.
 A conflict or a verify hit pauses the mirror with ONE action line (commit, reason, path and count only, never text; #3780): it starts with ACTION and the
 watchdog raises it as the instant rule MIRROR-PAUSED (rule_of); the lag alarm of a paused mirror is the same kind of line."""
 import argparse, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common as C
 import export as E
 import guards as G
+import merge as MG
 
 STATE_FILE = ".mirror-state"          # in GAME: the last mirrored INFRA sha
 LABEL = "mirror"
@@ -151,28 +152,38 @@ def tick(src, game, run=None, say=print, game_repo=E.GAME_REPO, now=None, rerun=
     st = load()
     if st["stopped"]: return "stopped"
     head = infra_head(src)
-    if st["pr"]:                                                  # one PR in flight: its state is the ONE call of this tick
-        rc, out = run(["gh", "pr", "view", str(st["pr"]), "--repo", game_repo, "--json", "state,autoMergeRequest,statusCheckRollup"])
+    if st["pr"]:                                                  # one PR in flight
+        rc, out = run(["gh", "pr", "view", str(st["pr"]), "--repo", game_repo, "--json", "state,autoMergeRequest,files,statusCheckRollup"])
         if rc: return f"cannot read PR #{st['pr']} ({out[:80]})"
         d = json.loads(out) if out.strip().startswith("{") else {}
         s = d.get("state") or ""
         replaced = False
         if s == "OPEN":
-            red = red_checks(d.get("statusCheckRollup"))
-            st["red"] = ", ".join(n for n, _ in red); save(st)
-            if red and st["rerun"] != st["pr"]:                   # #3362: a red check gets ONE rerun
-                bad = [(rid, out) for rid in sorted({r for _, r in red if r}) for rc, out in [rerun(rid)] if rc]
-                if bad:                                           # #3456: a refused rerun is not 'still red'; it is not counted, so the next tick tries again
-                    say(f"MIRROR PR #{st['pr']}: rerun failed for run {bad[0][0]} ({(bad[0][1] or '')[:60]}); will retry")
-                    return lag_check(st, say, now) or f"PR #{st['pr']} has a red check ({st['red']}): rerun failed"
-                st["rerun"] = st["pr"]; save(st)
-                return lag_check(st, say, now) or f"PR #{st['pr']} has a red check ({st['red']}): rerun once"
-            if not red:
-                note = "" if d.get("autoMergeRequest") else arm_auto_merge(st["pr"], run, game_repo)   # #2273: re-armed on every tick until GitHub shows it armed
-                return lag_check(st, say, now) or f"PR #{st['pr']} still open{note}"
-            # still red after the rerun: close it; a fresh PR at the current head follows in this same tick
-            run(["gh", "pr", "close", str(st["pr"]), "--repo", game_repo, "--delete-branch", "--comment", "Mirror: a check is still red after one rerun; replaced by a fresh mirror PR."])
-            say(f"MIRROR PR #{st['pr']} closed: {st['red']} still red after one rerun; opening a new one")
+            gh = mirror_gh(run, game_repo)
+            if MG.stale_ci_refusal(d, gh, game_repo):
+                if d.get("autoMergeRequest") and (err := MG.disarm(st["pr"], gh)):
+                    MG.alarm(f"mirror PR #{st['pr']}: {err}", st["pr"], gh)
+                    return f"PR #{st['pr']} stale CI: waiting to disarm auto-merge"
+                reason = "CI is stale against GAME main"
+            else:
+                red = red_checks(d.get("statusCheckRollup"))
+                st["red"] = ", ".join(n for n, _ in red); save(st)
+                if red and st["rerun"] != st["pr"]:                   # #3362: a red check gets ONE rerun
+                    bad = [(rid, out) for rid in sorted({r for _, r in red if r}) for rc, out in [rerun(rid)] if rc]
+                    if bad:                                           # #3456: a refused rerun is not 'still red'; it is not counted, so the next tick tries again
+                        say(f"MIRROR PR #{st['pr']}: rerun failed for run {bad[0][0]} ({(bad[0][1] or '')[:60]}); will retry")
+                        return lag_check(st, say, now) or f"PR #{st['pr']} has a red check ({st['red']}): rerun failed"
+                    st["rerun"] = st["pr"]; save(st)
+                    return lag_check(st, say, now) or f"PR #{st['pr']} has a red check ({st['red']}): rerun once"
+                if not red:
+                    note = "" if d.get("autoMergeRequest") else arm_auto_merge(st["pr"], run, game_repo)   # #2273: re-armed on every tick until GitHub shows it armed
+                    return lag_check(st, say, now) or f"PR #{st['pr']} still open{note}"
+                reason = f"{st['red']} still red after one rerun"
+            # Rebuild the patch from the updated GAME main so the replacement gets fresh CI.
+            rc, out = run(["gh", "pr", "close", str(st["pr"]), "--repo", game_repo, "--delete-branch",
+                           "--comment", f"Mirror: {reason}. Replacing with a fresh mirror PR."])
+            if rc: return f"cannot replace PR #{st['pr']} ({out[:80]})"
+            say(f"MIRROR PR #{st['pr']} closed: {reason}; opening a new one")
             replaced = True
         pr = st["pr"]; st.update(pr=None, seen="", rerun=None, red="")
         if s == "MERGED": st.update(behind_since=None, lag_alarmed=False)   # a merge ends the episode: back-to-back PRs must not add up to a false lag alarm
@@ -261,9 +272,18 @@ def _build_pr(st, src, game, last, head, paths, run, say, game_repo, now, br, fr
     arm_auto_merge(num, run, game_repo)                           # a refused call is not lost: the next tick sees no autoMergeRequest and re-arms
     return f"mirror PR #{num} for {rng}"
 
+def mirror_gh(run, repo):
+    def gh(*args):
+        return run(["gh", *args, *(["--repo", repo] if args[0] == "pr" else [])])
+    return gh
+
+
 def arm_auto_merge(num, run, game_repo):
-    """#2273: arm auto-merge and CHECK the result. -> '' when armed, else a short note (the tick tries again next time)."""
-    rc, out = run(["gh", "pr", "merge", str(num), "--repo", game_repo, "--auto", "--squash"])
+    """#2273: arm auto-merge and check the result. The next tick retries a refusal."""
+    try:
+        rc, out = MG.checked_merge(num, mirror_gh(run, game_repo), auto=True, repo=game_repo)
+    except MG.StaleCI as e:
+        rc, out = 1, str(e)
     return "" if not rc else f" (auto-merge arm refused: {(out or '')[:60]}; retry next tick)"
 
 def red_checks(rollup):

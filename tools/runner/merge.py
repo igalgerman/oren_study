@@ -58,32 +58,56 @@ def alarm(text, pr=None, gh=None):
 
 GENERATED = ("oren2/index.html", "oren2/cf/public/index.html")     # #3809: built copies, rebuilt by every game PR from the sources: a shared build output alone is no shared change (game-tree-ok: only path names compared, nothing is read)
 
-def main_changed_files(since, gh):
+def main_changed_files(since, gh, repo=None):
     """#3809: {path} changed by the commits on main made since `since` (ISO time); None when GitHub could not be read."""
-    rc, out = gh("api", f"repos/{_R().REPO}/commits?sha={_R().BRANCH}&since={since}&per_page=30", "--jq", "[.[].sha]")
+    repo = repo or _R().cur_repo()
+    rc, out = gh("api", f"repos/{repo}/commits?sha={_R().BRANCH}&since={since}&per_page=30", "--jq", "[.[].sha]")
     try: shas = json.loads(out) if rc == 0 else None
     except (ValueError, TypeError): shas = None
     if not isinstance(shas, list): return None
     files = set()
     for sha in shas:
-        rc, out = gh("api", f"repos/{_R().REPO}/commits/{sha}", "--jq", "[.files[].filename]")
+        rc, out = gh("api", f"repos/{repo}/commits/{sha}", "--jq", "[.files[].filename]")
         try: fl = json.loads(out) if rc == 0 else None
         except (ValueError, TypeError): fl = None
         if not isinstance(fl, list): return None
         files |= set(fl)
     return files
 
-def stale_ci_refusal(p, gh):
+def stale_ci_refusal(p, gh, repo=None):
     """#3809: '' | why. main changed one of the PR's files AFTER the PR's CI started: that CI never saw both changes together (two PRs on the same file, each green alone, broke main).
     A head with main merged in has a newer CI and passes. No shared file, no CI start time or an unreadable main = '' (nothing else is loosened)."""
     since = MR.ci_started((p or {}).get("statusCheckRollup"))
     mine = {f.get("path") for f in (p or {}).get("files") or [] if f.get("path")} - set(GENERATED)
     if not since or not mine: return ""
-    changed = main_changed_files(since, gh)
+    changed = main_changed_files(since, gh, repo)
     shared = sorted(mine & (changed or set()))
     if not shared: return ""
     return (f"main changed {', '.join(shared[:3])}{f' (+{len(shared) - 3} more)' if len(shared) > 3 else ''} after this PR's CI started ({since}); "
             f"merge main into the branch so CI runs again on both changes")
+
+class StaleCI(Exception):
+    """Main changed a PR file after the current CI started."""
+
+
+def pr_stale_ci(pr, gh, repo=None):
+    """Read the current PR's files and CI before a merge, an arming, or while armed."""
+    import ghcache
+    with ghcache.merge_reads(), ghcache.live_prs():
+        rc, out = gh("pr", "view", str(pr), "--json", "files,statusCheckRollup")
+        try: p = json.loads(out) if rc == 0 else None
+        except (ValueError, TypeError): p = None
+        return stale_ci_refusal(p, gh, repo) if isinstance(p, dict) else ""
+
+
+def checked_merge(pr, gh, *, auto=False, sha=None, repo=None):
+    """The command boundary for squash merges and auto-merge arming."""
+    if why := pr_stale_ci(pr, gh, repo):
+        raise StaleCI(why)
+    flags = ["--auto"] if auto else []
+    pin = ["--match-head-commit", sha] if sha else []
+    return gh("pr", "merge", str(pr), *flags, "--squash", *pin)
+
 
 def is_armed(p): return bool((p or {}).get("autoMergeRequest"))
 
@@ -119,20 +143,16 @@ def merge_pr(pr, gh=None, block=None, sha=None):
     why = "" if block else _R().merge_block(pr, sha=sha)
     if why:
         return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh)
-    if not block:                                              # #3809
-        rc_, o = gh("pr", "view", str(pr), "--json", "files,statusCheckRollup")
-        try: pv = json.loads(o) if rc_ == 0 else {}
-        except (ValueError, TypeError): pv = {}
-        why = stale_ci_refusal(pv, gh) if isinstance(pv, dict) else ""
-        if why: return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh)
-    pin = ["--match-head-commit", sha]
-    rc, out = gh("pr", "merge", pr, "--auto", "--squash", *pin)
-    if rc == 0:
-        return 0, f"PR #{pr}: auto-merge armed (not merged yet; GitHub merges when the checks are green)"
-    if _R().auto_refused_clean(out):
-        rc, out = gh("pr", "merge", pr, "--squash", *pin)
+    try:
+        rc, out = checked_merge(pr, gh, auto=True, sha=sha)
         if rc == 0:
-            return 0, f"PR #{pr}: merged (squash; it was already clean, auto-merge not needed)"
+            return 0, f"PR #{pr}: auto-merge armed (not merged yet; GitHub merges when the checks are green)"
+        if _R().auto_refused_clean(out):
+            rc, out = checked_merge(pr, gh, sha=sha)
+            if rc == 0:
+                return 0, f"PR #{pr}: merged (squash; it was already clean, auto-merge not needed)"
+    except StaleCI as e:
+        return refuse(pr, f"REFUSED: PR #{pr}: {e}", gh)
     return 1, out.strip() or f"gh pr merge failed (exit {rc})"
 
 def armed_for_head(p):
@@ -1392,7 +1412,15 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
             return None
         why["unread"] = ""; return got
     _cached, _noted = _R().cached_checks(pr, real_checks, lambda p: _R().ghcache.pr_rollup(p, repo=_R().cur_repo())), [0]     # #911: the cache's rollup first, `gh pr checks` only at a final state / every 120 s
+    def gh(*args): return _R().gh(*args, log=log)
+    next_stale_poll = None
+
     def get_checks():
+        nonlocal next_stale_poll
+        if next_stale_poll is not None and _R().time.monotonic() >= next_stale_poll:
+            next_stale_poll = _R().time.monotonic() + 120
+            if reason := pr_stale_ci(pr, gh):
+                raise StaleCI(reason)
         c = _cached()
         try:                                                     # #2856: a PR with no checks says why (GitHub Actions down), at most every 10 min
             why = __import__("actions_health").wait_reason(_R().ci_verdict(c), _R().time.time(), _R().RUNS)
@@ -1410,14 +1438,17 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         return w
     def merge():                                                 # #185: no lock: GitHub merges atomically; the deploy keeps its own lock
         if refused(): return False
-        rc_, o_ = _R().gh("pr", "merge", str(pr), "--squash", "--match-head-commit", sha, log=log)
+        rc_, o_ = checked_merge(pr, gh, sha=sha)
         if rc_ == 0 or state() == "merged": return True          # #302: GitHub's auto-merge may have merged it a moment earlier
         why["merge"] = " ".join(o_.split())[:160]
         return "moved" if head_modified(o_) else "conflict" if merge_conflict(o_) else False
     def mark():                                                  # #185: only reached after VERDICT PASS (process() calls us after the review loop)
         if refused(): return False
-        rc_, o_ = _R().gh("pr", "merge", str(pr), "--auto", "--squash", "--match-head-commit", sha, log=log)
-        if rc_ == 0: return "auto"
+        nonlocal next_stale_poll
+        rc_, o_ = checked_merge(pr, gh, auto=True, sha=sha)
+        if rc_ == 0:
+            next_stale_poll = _R().time.monotonic() + 120
+            return "auto"
         if auto_refused_clean(o_):                               # already green and clean: GitHub refuses --auto -> merge directly
             m = merge(); return "merged" if m is True else m
         return "moved" if head_modified(o_) else "conflict" if merge_conflict(o_) else False
@@ -1436,9 +1467,24 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
             except Exception: pass
             sha = cur
         timeout_s = int(_R().CFG.get("ci_timeout_minutes", 60)) * 60
-        res = _R().ci_merge(get_checks, rerun, merge, _R().time.sleep, timeout_s, stamp=stamp, ended=over, mark=mark, state=state, pending_poll_s=60,
-                       note=lambda w: _R().log_to(log, f"[runner] #5829 #{pr}: the checks are still queued or running after {w // 60} min: waiting on"))
+        next_stale_poll = None
+        try:
+            res = _R().ci_merge(get_checks, rerun, merge, _R().time.sleep, timeout_s, stamp=stamp, ended=over, mark=mark, state=state, pending_poll_s=60,
+                           note=lambda w: _R().log_to(log, f"[runner] #5829 #{pr}: the checks are still queued or running after {w // 60} min: waiting on"))
+        except StaleCI as e:
+            _R().log_to(log, f"[runner] #5451 PR #{pr}: {e}")
+            if not _R().disable_auto(pr, log):
+                raise GateUnreadable(f"PR #{pr}: stale CI, waiting to disarm auto-merge") from e
+            _R().queue_merge_hold(pr, sha)
+            rc, out, new = _R().mech_update(pr, br, log)
+            if rc or not new:
+                raise GateUnreadable(f"PR #{pr}: stale CI, waiting for a branch update ({out})") from e
+            sha = new
+            _R().time.sleep(20)
+            res = ("stale",)
+            continue
         if res[0] != "moved": break
+    if res[0] == "stale": raise GateUnreadable(f"PR #{pr}: waiting for CI after refreshing the branch")
     if res[0] == "ended": raise _R().Ended("CI merge")
     if res[0] == "merged":
         APPROVER_NOTICE(pr, sha, log)                            # #1607: the owner hears what an agent approved for him
