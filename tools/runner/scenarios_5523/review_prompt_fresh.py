@@ -1,7 +1,7 @@
 def scenario():
     """#6491 (29 Dec): a run started before a fix to the cloud review instructions reached review after the fix was on disk and still sent the old post command; the reviewer
     could not post and ended STUCK. A copy of the factory runs here as a run does (runner.py as __main__); its files then change on disk and it reaches review."""
-    global Path, REAL_PROCESSES, json, os, shutil, sys, tempfile
+    global R, Path, REAL_PROCESSES,json, os, shutil, sys, tempfile
     import subprocess
     driver = r'''
 import json, os, subprocess, sys, time, importlib.util
