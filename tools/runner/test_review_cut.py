@@ -31,6 +31,16 @@ assert RC.skip_same_head(5, H1, RUNS, OFF) == "", "flag off: reviewed again"
 assert RL.opus_pass(5, H1, RUNS), "merge gate still reads the Opus medium+ PASS row"
 assert RC.skip_same_head(5, "", RUNS, ON) == ""
 
+# #6574: an unfinished review on the intermediate head cannot hide its earlier FIX.
+import script_heads as SH
+RL.record(28, H1, "opus", "medium", "review", "pass", RUNS)
+RL.record(28, H2, "opus", "medium", "review", "fix", RUNS)
+RL.record(28, H2, "opus", "medium", "rereview", "", RUNS)
+SH.note(H1, H2, "main", runs=RUNS)
+SH.note(H2, H3, "fix", all_points=False, runs=RUNS)
+assert RC.skip_head(28, H3, RUNS, ON, lambda: lambda args: (1, ""), "main") == ""
+assert not RL.opus_pass(28, H3, RUNS)
+
 # 3. clean main merge skipped (carried row, merge gate satisfied); own change not; non-Opus PASS not; flag off not
 repo = Path(tempfile.mkdtemp(prefix="rc-"))
 def g(*a):
@@ -55,7 +65,6 @@ assert RC.skip_main_merge(8, old, merged, RUNS, OFF, git, "main") is False, "fla
 print("OK")
 
 # 4. #5719: a head the runner's own scripts made (recorded in script_heads) keeps the PASS; the same commit with no record is a model change
-import script_heads as SH
 def on(parent, text, msg="fix"): g("checkout", "-q", "--detach", parent); w("pr.txt", text); return c(msg)
 def skip(pr, new): return RC.skip_head(pr, new, RUNS, ON, lambda: git, "main")
 def passed(pr): RL.record(pr, old, "opus", "medium", "review", "pass", RUNS)
