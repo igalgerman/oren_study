@@ -107,9 +107,10 @@ for via in ("dot", "relay", "chat", "inspector", "", None, "console "):
     st, opens, row = fresh(); row["via"] = via; net.rows = [row]; CM.pull(opens, CONF, st)
     assert answers == [] and net.receipts[(REPO, "card1")] == ("refused", M.WHY_RELAY), (via, answers, net.receipts)
     assert closed == [("card1", M.CLOSED_BY_RUNNER)], "the relayed answer does not stay as the card's answer"
-# and a plain (non merge) question keeps the old path unchanged
+# a plain (non merge) question is relayed too; #5709 only when it came from his console
 text = "Zorvak רוצה? 1) כן 2) לא"; st = {}; net.rows, answers[:] = [{"repo": REPO, "key": "plain", "answer": "כן", "via": "weird", "answered_at": 1}], []
-CM.pull({REPO: {"plain"}}, CONF, st); assert answers == [("plain", "כן", "console")], answers
+CM.pull({REPO: {"plain"}}, CONF, st); assert answers == [], answers
+net.rows[0].update(via="console", answered_at=2); CM.pull({REPO: {"plain"}}, CONF, st); assert answers == [("plain", "כן", "console")], answers
 
 # 3b/4b) the real gate: the stale tap never opens the gate of the new head, and the new head gets its own NEW card
 k1 = OQ.key_of("#5", M.question(7, H1, "t", "PASS", REPO)); qc1 = {"body": OQ.body(k1, "#5", M.question(7, H1, "t", "PASS", REPO), gates=(5,)), "author": {"login": "igalgerman"}}
