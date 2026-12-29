@@ -12,7 +12,7 @@ Everything after the issue is automatic (`tools/runner`). A runner pass runs not
 - The inbox receives waits missing that condition within 10 minutes and records the condition or releases the task.
 - The inbox’s minute pass releases dependency-only holds within 5 minutes of the final blocker closing and preserves guard, permission, money, privacy, and owner holds; a `manual`, `hand` or `needs-orchestrator` task with text after the time on its `Due:` line stays held and the inbox judges it.
 - A merged task waiting only for a live reading stops blocking dependents unless the dependency line explains why or the merged task has a `Block dependents:` reason.
-- The inbox reviews waits over 24 hours daily and refills below two startable tasks per allowed worker after 30 minutes, using owner orders, waits, then rolling-list batches through the value gate.
+- The inbox reviews waits over 24 hours daily and refills below the larger of 5 and two startable tasks per allowed worker after 10 minutes, using owner orders, waits, then rolling-list batches (#6534: the value gate's daily cap does not apply under that floor).
 
 The daily `INBOX WAITS` line records blocked, ready, waits over 24 hours, oldest wait, releases in the past 24 hours, and how many of those tasks were held again in the watchdog log and `.runs/inbox_waits.json`. Use the dated lines for the first live reading and the reading seven days after merge.
 
@@ -160,6 +160,7 @@ Only work that will run may block: `blocker_hygiene.never_blocks` (a `later` iss
 ## Use the whole week: the system supplies itself (#3121)
 `tools/runner/week_fill.py`, watchdog step `week_fill_tick` every 5 min, no model. Forecast = `forecast.view` (`recent` against `target`, the same one `governor.py status` prints); startable = `progress_alarm.startable_count` (the one count, #3044; #3118 makes governor, startup state and alarm read the same function).
 - FILL: forecast under target AND startable < allowed lanes for 30 min -> ONE `WEEK FILL` request to the orchestrator (repeated every 60 min while it holds): create startable work from the owner's preferences, the intake windows and the backlog. Quality gates unchanged (Acceptance, Opus reviewers); the owner only for a KEEP item or a real option.
+- STOCK (#6445, #6534), independent of the forecast: startable under the larger of 5 and two per allowed worker (0 workers or a budget hold = nothing) -> `week_fill.promote` files the tasks the value gate parked only by its daily cap (oldest first, through `tools/file.py`, list line marked `TAKEN`); still under for 10 min -> `INBOX STOCK` to the inbox, repeated every 60 min. Never promoted: held, blocked, guard-refused work, money, privacy, secrets, permissions, deletes.
 - ALARM: forecast under target in 2 checks in a row (check = 15 min) -> ONE alarm (orchestrator) naming the reason (no startable work / the governor's hold / lanes busy), repeated every 6 h, then one "forecast back" line.
 - Reported line, everywhere the same: `forecast 91% (target 100%), startable 0 of 3 allowed lanes, work created 0` (created = startable now minus startable at the request). State `.runs/week_fill.json`; test `tools/runner/test_week_fill.py`.
 
