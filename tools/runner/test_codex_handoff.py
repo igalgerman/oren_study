@@ -87,7 +87,7 @@ class CodexHandoff(unittest.TestCase):
         T.record_approval(env, 7, "new words")
         self.assertFalse(T.handed(env, 7))
         with (patch.object(R, "RUNS", env.runs.parent),
-              patch.dict(R.AFTER_SEEN, clear=True),
+              patch.dict(runner_after.AFTER_SEEN, clear=True),
               patch.object(R.remote, "pr_for", return_value=(None, None)),
               patch.object(R.remote, "find_pr_repo", return_value=(
                   {"number": 41, "mergedAt": "2026-12-29T10:41:00Z"}, R.REPO)),
