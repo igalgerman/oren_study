@@ -208,4 +208,90 @@ check("the run-cap planner is told the same", "--creator groomer" in run_cap._pr
 import nightly
 check("nightly calls the weekly line", "value_gate.weekly_line" in (HERE / "nightly.py").read_text(encoding="utf-8"))
 
+# ---------- #6534: under the floor the daily cap parks nothing; parked-only-by-the-cap entries come back ----------
+import week_fill as WF, intake_cap
+os.environ.pop("HYGIENE_VALUE_GATE", None)
+FL = TMP / "floor"
+VG.runs_dir = lambda: FL
+def reading(startable, allowed, ts=None):
+    st = {}; WF.reading(st, NOW if ts is None else ts, startable, allowed); WF.save(st, FL)
+check("floor: the larger of 5 and two per allowed worker, 0 workers = none", [VG.floor(a) for a in (0, 1, 2, 3, 7)] == [0, 5, 5, 6, 14], [VG.floor(a) for a in (0, 1, 2, 3, 7)])
+def at_cap(): return VG.judge("Lanes restart twice", GAIN, FAC, "agent", used=VG.CAP_DAY, short=VG.short(now=NOW), now=NOW)["verdict"]
+reading(6, 3); check("at the floor the cap applies", at_cap() == "parked")
+reading(5, 3); check("one under the floor the cap does not park a proven gain", at_cap() == "accepted")
+reading(None, 3); check("an unknown count = the cap applies", at_cap() == "parked")
+reading(0, 3, ts=NOW - 3600); check("an old reading is unknown", at_cap() == "parked")
+(FL / "week_fill.json").unlink(); check("no reading = the cap applies", at_cap() == "parked")
+reading(5, 3); VG.record("accepted", "gain", now=NOW + 1, runs=FL)
+check("a task accepted since the reading counts toward the floor", VG.short(now=NOW + 2) == 0, VG.short(now=NOW + 2))
+(FL / "value_gate.json").unlink()
+check("under the floor the value checks stay", VG.judge("t", BASE, FAC, "agent", used=9, short=3, now=NOW)["verdict"] == "parked")
+
+# the real path: file.py parks over the cap with a marker, the script files it again through file.py
+REPO = F.plan("issue", F.resolve(None, [])[0], "t", "b")["repo"]
+comments, patched, filed_posts = [], [], []
+def cm(body, at, login="igalgerman"):
+    comments.append({"id": len(comments) + 1, "body": body, "created_at": at, "user": {"login": login}})
+def hub(args, **kw):
+    a = " ".join(args)
+    if "PATCH" in args:
+        cid = int(args[3].rsplit("/", 1)[1]); body = next(x[5:] for x in args if x.startswith("body="))
+        next(c for c in comments if c["id"] == cid)["body"] = body; patched.append(cid); out = {}
+    elif "POST" in args and "/comments" in a:
+        cm(next(x[5:] for x in args if x.startswith("body=")), f"2026-12-0{len(comments) + 1}T00:00:00Z"); out = {}
+    elif "POST" in args:
+        filed_posts.append(list(args)); n = 100 + len(filed_posts); out = {"number": n, "html_url": f"https://x/issues/{n}"}
+    elif "/comments" in a: out = comments
+    elif "rolling-list" in a:
+        out = [{"number": 7, "title": "Rolling list: agent", "body": "", "html_url": "https://x/issues/7", "user": {"login": "igalgerman"}, "created_at": "2026-12-01T00:00:00Z"}] if "creator:agent" in a or "state=open&labels=rolling-list,creator:agent" in a else []
+    else:
+        out = [{"number": 100 + i + 1, "title": next(x[6:] for x in p if x.startswith("title=")), "state": "open", "created_at": "2020-01-01T00:00:00Z", "labels": []} for i, p in enumerate(filed_posts)]
+    return subprocess.CompletedProcess(args, 0, json.dumps(out), "")
+F.gh = hub
+def call(cmd, **kw):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stderr(err), contextlib.redirect_stdout(out): rc = F.main(cmd[2:])
+    return subprocess.CompletedProcess(cmd, rc, out.getvalue(), err.getvalue())
+
+(FL / "week_fill.json").unlink()      # unknown count while the entries are parked
+for i in range(5): VG.record("accepted", "gain", runs=FL)
+for title in ("Parked one", "Parked two", "Parked three"):
+    call(["py", "file.py", "issue", "--title", title, "--body", GAIN + "## Acceptance\n- [ ] it works", "--area", "factory", "--wait"])
+check("over the cap: three lines on the list, no task", len(comments) == 3 and not filed_posts and all("cap-parked:" in c["body"] for c in comments), (comments, filed_posts))
+
+NOWT = __import__("time").time()
+def promote(startable, allowed=3, **kw):
+    st = {}; WF.reading(st, NOWT, startable, allowed); WF.save(st, FL)
+    return WF.promote(NOWT, hub, call=call, repos=[REPO], state=kw.pop("state", {}), log=lambda *_: None, **kw)
+got = promote(4)
+titles = [next(x[6:] for x in p if x.startswith("title=")) for p in filed_posts]
+check("floor short by 2: exactly the 2 oldest are filed", len(got) == 2 and titles == ["Parked one", "Parked two"], (got, titles))
+check("each is filed ready, with its own body", all("labels[]=ready-for-agent" in p for p in filed_posts) and any("## Acceptance" in x for x in filed_posts[0]), filed_posts)
+check("their list lines are marked taken", patched == [1, 2] and "TAKEN #101" in comments[0]["body"] and "cap-parked:" not in comments[0]["body"], (patched, comments))
+for i in range(2): (FL / "value_gate.json").write_text(json.dumps([[NOWT - 100, "accepted", "gain"]] * 5))
+got = promote(5)
+check("a second pass files none of them again", len(got) == 1 and len(filed_posts) == 3 and titles == ["Parked one", "Parked two"], (got, filed_posts))
+check("nothing left = nothing filed", promote(0) == [] and len(filed_posts) == 3)
+
+# never promoted: held, blocked, guard-refused, money, privacy, secrets, permissions, deletes, other people's comments
+def entry(body=GAIN, title="A slow step", labels=("area:factory", "creator:agent"), **kw):
+    e = {"title": title, "body": body, "labels": list(labels), "creator": "agent", "project": F.resolve(None, [])[0], "paths": [], **kw}
+    return e
+check("a plain entry is promotable", WF.promotable(entry(), NOWT))
+for name, e in (("held label later", entry(labels=["later"])), ("held label manual", entry(labels=["manual"])), ("ready-for-human", entry(labels=["ready-for-human"])),
+                ("needs-triage", entry(labels=["needs-triage"])), ("Hold line", entry(GAIN + "Hold: until Monday\n")), ("blocked", entry(GAIN + "Blocked by: #9\n")),
+                ("guard-refused", entry(GAIN + "The command guard refused the step.\n")), ("money", entry(GAIN + "It costs money.\n")),
+                ("privacy", entry(GAIN + "It reads the play log.\n")), ("secret", entry(GAIN + "Needs a new secret.\n")),
+                ("permissions", entry(GAIN + "Change the permissions file.\n")), ("deletes", entry(GAIN + "Delete the old branches.\n")),
+                ("money label", entry(labels=["money"])), ("twice only", entry(GAIN.replace("4 times", "2 times")))):
+    check(f"never promoted: {name}", not WF.promotable(e, NOWT), e)
+check("never promoted: names a task the start guard refused", not WF.promotable(entry(GAIN + "See #55\n"), NOWT, blocked=lambda n: n == 55))
+comments.clear(); filed_posts.clear(); patched.clear()
+cm("x " + VG.cap_marker(entry(title="Stranger")), "2026-12-01T00:00:00Z", login="someone")
+check("a stranger's comment is never filed", promote(0) == [] and not filed_posts, filed_posts)
+comments.clear(); cm("x " + VG.cap_marker(entry()), "2026-12-01T00:00:00Z")
+check("a budget of 0 workers files nothing", promote(0, allowed=0) == [] and not filed_posts, filed_posts)
+check("an unknown count files nothing", promote(None) == [] and not filed_posts, filed_posts)
+check("a marker survives text that could close its comment", VG.cap_entry(VG.cap_marker(entry(title="a --> b <!-- c")))["title"] == "a --> b <!-- c")
+
 print(f"{len(fails)} failed"); sys.exit(1 if fails else 0)

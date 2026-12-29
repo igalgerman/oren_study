@@ -311,6 +311,12 @@ def mark_gone(workers, terminals, before=(), looks=None):
         out.append(w)
     return out
 
+def _due(body):
+    """Epoch of the issue's 'Due:' line (due.due_of), 0 when it has none."""
+    import due
+    d = due.due_of(body)
+    return d[1] if d else 0
+
 def workers_of(gh, runs=None):
     """Owner workers from the gh cache: every issue (open or closed) labelled owner-worker -> [{issue, where, pr, state}].
     state: running | waiting-owner (PR merged, issue open, owner step recorded) | finished (PR merged, issue open, no owner step) | reported (no PR, RESULT: DONE) | parked (waits for the owner / blocked) | merged | closed. pr = '#n' of the PR whose branch is lane/<issue> (or, while open, lane/<issue>-*) or that says Fixes #<issue>."""
@@ -337,7 +343,7 @@ def workers_of(gh, runs=None):
         rec = _remote(runs or os.environ.get("RUNNER_RUNS"), n)
         po = [p for p in parents(i.get("body"), n) if p in open_nums]      # #4910: the parent issue still has open work
         out.append({"issue": n, "where": "cloud" if "cloud" in ls or rec else worker_place.place(n, runs) or "local", "record": rec, "created": _epoch(i.get("createdAt")), "pr": f"#{pr['number']}" if pr else None, "state": st, "title": str(i.get("title") or ""), "blocked": "blocked" in ls, "resumes": resumes(i),
-                    "keep": KEEP_LABEL in ls, "reported_done": said_done, "parents_open": po, **({"step": step} if step else {})})   # #4105: the title is what the panel and the console show
+                    "keep": KEEP_LABEL in ls, "due": _due(i.get("body")), "reported_done": said_done,"parents_open": po, **({"step": step} if step else {})})   # #4105: the title is what the panel and the console show
     return sorted(out, key=lambda w: w["issue"] or 0)
 
 IDLE_S = 900         # a worker tab idle this long (and its issue still open) = one idle alarm
@@ -353,6 +359,7 @@ def reconcile(workers, terminals, now, idle_s=IDLE_S, looks=None):
     for w in workers:
         if w["state"] in ENDED: continue
         n, name = w["issue"], term_name(w["issue"])
+        if w["state"] == "parked" and (w.get("due") or 0) > now: continue      # #6546: held until its Due: no parked reminder
         if w["state"] == "parked": out.append({"issue": n, "kind": "parked", "text": f"owner worker #{n} is parked (blocked or waiting for the owner)"}); continue
         if w.get("where") == "cloud":      # #2978: no herdr tab for it, so never 'tab gone'; no run record 15 min after start = one 'never started' alarm
             if w["state"] == "running" and not w.get("record") and w.get("created") and now - w["created"] >= IDLE_S:

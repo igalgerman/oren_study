@@ -16,6 +16,9 @@ FIX = {"consumer": "that session loops or carries too much: hand it off and rest
        "pace": "slow down for a while (governor.py rule cap <n> --for 6h --reason ..) or let the governor agent decide (gov_agent.py run)"}
 
 def jsonl(name, since=0, runs=None):
+    if name == "stats.jsonl":
+        from stats import read_events
+        return [e for e in read_events((runs or RUNS) / name) if isinstance(e, dict) and e.get("ts", 0) >= since]
     out = []
     try:
         for l in ((runs or RUNS) / name).read_text(encoding="utf-8").splitlines():
@@ -288,6 +291,9 @@ def tick(tell=print, log=print, now=None, alarm=None):
     the checked total. Never raises, never calls a model."""
     now = now or time.time()
     try:
+        from token_settlement import settle
+        try: settle(RUNS, now=now)
+        except Exception as e: log(f"token settlement: {e!r}")
         lines = records_with_cloud(now - 2 * DAY)
         t = totals([r for r in lines if r.get("ts", 0) >= now - DAY])
         st = _read("usage_monitor.json", {})

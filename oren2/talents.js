@@ -6,7 +6,7 @@ const HARD_MS=10000;/* a right answer slower than this counts as "hard" for the 
 const sfx=O.sfx;const D=O.D;
 /* #432 a missing field or one of the wrong type (an old or damaged save) gets its blank value */
 const isObj=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
-const S=()=>{const s=O.save;for(const k of ['tl','time'])if(!isObj(s[k]))s[k]={};for(const k of ['mood','jar','art','tunes'])if(!Array.isArray(s[k]))s[k]=[];if(!isObj(s.set))s.set={hide:{}};if(!isObj(s.set.hide))s.set.hide={};if(!isObj(s.typ))s.typ={best:{},wpm:0,c:{}};if(!isObj(s.bd)||!Array.isArray(s.bd.ids))s.bd={d:'',ids:[]};return s;};/* #3190 bd = the quests finished today (their gems are paid once a day) */
+const S=()=>{const s=O.save;for(const k of ['tl','time'])if(!isObj(s[k]))s[k]={};for(const k of ['mood','jar','art','tunes'])if(!Array.isArray(s[k]))s[k]=[];if(!isObj(s.set))s.set={hide:{}};if(!isObj(s.set.hide))s.set.hide={};if(!isObj(s.typ))s.typ={best:{},c:{}};if(!isObj(s.bd)||!Array.isArray(s.bd.ids))s.bd={d:'',ids:[]};return s;};/* #3190 bd = the quests finished today (their gems are paid once a day) */
 const paid=id=>{const b=S().bd;return b.d===O.today()&&b.ids.includes(id);};
 const today=O.today;
 /* #634 a path mission has its full length (the #394 short scenes of 4 questions are gone: "too short") */
@@ -1597,7 +1597,7 @@ function voiceTab(box){const st=SET();const g=(window.__gv||{}).ok;
   const vc=sec(box,'בדיקת קול — דקה אחת',`<div class="vnow">${g?'קול: <b>Kore</b> — אותו קול בכל המכשירים':'קול: <b>הקול של המכשיר</b> (באתר המשחק: Kore — אותו קול בכל המכשירים)'}${st.voiceOk?' · <span class="pst ok">אושר ✓</span>':''}</div><div class="vsample">${SAMPLE}</div>`);
   const r=h('div','btnrow');const pl=h('button','bigbtn','▶ <span>השמיעו דוגמה</span>');pl.onclick=()=>O.say(SAMPLE);
   const okb=h('button','bigbtn sm','👍 <span>אוקי, הקול טוב</span>');okb.onclick=()=>{st.voiceOk={t:Date.now()};O.persist();sfx.win();panel('voice');};
-  r.append(pl,okb);vc.appendChild(r);/* auto-read moved to "📖 עזרה בקריאה" (#613) */const sw=navigator.serviceWorker;if(g&&sw&&sw.controller){const dl=h('button','bigbtn plain sm','⬇️ <span>הורדת כל הקולות למכשיר הזה (כ-15MB)</span>');dl.onclick=()=>{dl.disabled=true;sw.onmessage=e=>{const d=e.data||{};if(d.type==='prefetch')dl.lastChild.textContent=d.left?'מוריד… נשארו '+d.left:'✓ '+d.ok+' קולות שמורים במכשיר';};sw.controller.postMessage({type:'prefetch',k:(window.__gv&&window.__gv.ver)|0});};vc.appendChild(dl);}
+  r.append(pl,okb);vc.appendChild(r);/* auto-read moved to "📖 עזרה בקריאה" (#613) */const sw=navigator.serviceWorker;if(g&&sw&&sw.controller){const dl=h('button','bigbtn plain sm','⬇️ <span>הורדת כל הקולות למכשיר הזה (כ-15MB)</span>');dl.onclick=()=>{dl.disabled=true;sw.onmessage=e=>{const d=e.data||{};if(d.type==='prefetch')dl.lastChild.textContent=d.left?'מוריד… נשארו '+d.left:(d.over?'':'✓ ')+d.ok+' קולות שמורים במכשיר'+(d.over?', '+d.over+' לא נכנסו':'');};sw.controller.postMessage({type:'prefetch',k:(window.__gv&&window.__gv.ver)|0});};vc.appendChild(dl);}
   /* #1074 "bad voice": the last clip that played is shown word by word; the parent taps the word or words that sound wrong and only those are marked
      (the same marks the /api/tts/listen round sends; voicecheck then offers spellings and makes the clip again) */
   {const bad=h('button','bigbtn plain sm','👎 <span>הקול האחרון לא נשמע טוב</span>');bad.onclick=()=>{const c=(window.__clip||{}).last;
@@ -1833,6 +1833,7 @@ T.fixedSet=id=>/^story-/.test(id)||!!((T.S().tl[id]||{}).fx);
 const age=id=>{const v=(T.S().dom||{})[id];return v==null?15:Math.min(14,Math.max(0,dayNum()-v))+1;};
 function wpick(arr,n){const a=arr.slice(),out=[];while(out.length<n&&a.length){let r=Math.random()*a.reduce((x,y)=>x+age(y.id),0),k=0;for(;k<a.length-1;k++){r-=age(a[k].id);if(r<=0)break;}out.push(a.splice(k,1)[0]);}return out;}
 /* 3 steps in the chosen domain + 1 surprise from another one ("together" = 1 together step + 2 surprises) */
+/* #2293 pickOther: the variety rule had dropped the level from the new steps, and the math tile opened a story or music instead; put back here, before the path event is written (#6047) */
 function choose(dm,first,quiet,must){const d=T.dailyEnsure(),S0=T.S();const bonus=(d.bs|0)>0;/* bonus = a path after the first one today: it only turns off the parent's real-world missions (d.cr) and the review step */PSRC={};const SRC={};let st=dm==='tog'?[togStep(true)]:first?[first]:[];st.forEach(x=>{SRC[x]='first';});
   /* #634 every path of the day is a full one (3 + a surprise), the next one too */
   let mainRev=0;if(window.LEARN)LEARN.lastReviews=0;
@@ -1852,7 +1853,7 @@ function choose(dm,first,quiet,must){const d=T.dailyEnsure(),S0=T.S();const bonu
   /* #424 one short English scene per path, once a day, while English is on for him */
   const sc=ACT['en-day'];st=noEn(st);
   st.forEach(x=>{if(!st0.includes(x))SRC[x]='vary';});if(!d.en&&!st.some(isEn)&&sc&&sc.inPath()){st.push('en-day');SRC['en-day']='english';}if(st.some(isEn))d.en=1;
-  if(must&&dm==='math'&&!st.includes('math')&&nextLevel()){st.unshift('math');SRC.math='first';}/* #2293 pickOther: the variety rule had dropped the level from the new steps, and the math tile opened a story or music instead; put back here, before the path event is written (#6047) */
+  if(must&&dm==='math'&&!st.includes('math')&&nextLevel()){st.unshift('math');SRC.math='first';}
   if(!bonus){crs.forEach(x=>{SRC[x]='parent';});d.cr=[];}st.forEach(x=>{d.t.push(x);d.done.push(0);});d.ch=dm;
   if(!bonus&&dm!=='tog')askInsert(d);/* #685 */
   /* #839 play log: one path event per built path: the domain and each step with the rule that put it there (p0, p1, ... = id:source) */

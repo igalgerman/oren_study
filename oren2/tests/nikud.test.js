@@ -149,6 +149,14 @@ const menus = async (p, start) => { const blds = await p.evaluate(() => { window
     const miss = bad.filter(s => !NK.wrongNumber(s)), over = good.filter(NK.wrongNumber);
     ok('self-check #6051: a number word in the wrong form is found', !miss.length && !over.length, `not found: ${miss.join(' | ')}; found by mistake: ${over.join(' | ')}`); }
 
+  { const nouns = ['ירקות', 'עופות', 'מסעות', 'אוצרות', 'יסודות'];
+    ok('self-check #6523: גרב takes the masculine form', !NK.wrongNumber('גרב אחד') && NK.wrongNumber('גרב אחת'));
+    ok('self-check #6523: masculine plurals ending in ות take the masculine form',
+      nouns.every(noun => !NK.wrongNumber('שלושה ' + noun) && NK.wrongNumber('שלוש ' + noun)));
+    ok('self-check #6523: an hour can omit שעה',
+      !NK.wrongNumber('בשלוש ילדים הולכים') && !NK.wrongNumber('היום בשתיים ילדים הולכים') &&
+      NK.wrongNumber('שלוש ילדים הולכים') && NK.wrongNumber('בשלושה דקות')); }
+
   const b = await chromium.launch();
   const p = await open(b, fs.readFileSync(L.PAGE, 'utf8'));
   // the client rules read their words from the one list

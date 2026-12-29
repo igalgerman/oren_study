@@ -27,12 +27,12 @@ const PAGE = () => {
       s = s.replace(re, (m, p) => { back.push(clean(src).split(' ').map(w => how + w + how).join(' ')); return p + String.fromCharCode(0xF000 + back.length - 1); }); }
     return s.replace(/[\uF000-\uF8FF]/g, c => back[c.charCodeAt(0) - 0xF000]); };
   /* one pair per clip: the author's text is cut where the game cuts the sent one (at \u2063, and after 400 characters) */
-  window.__nikPairs = () => { const out = [], seen = new Set(), stripped = [...window.__nikSrc].sort((a, b) => b[0].length - a[0].length);
+  window.__nikPairs = () => { const out = [], voice = window.__enVoice, seen = new Set(), stripped = [...window.__nikSrc].sort((a, b) => b[0].length - a[0].length);
     for (const [t, en, v, r] of window.__nikRaw) { const id = en + '|' + v + '|' + r + '|' + t; if (seen.has(id)) continue; seen.add(id);
       const parts = window.__ttsParts(sent(t, en)); let n = restore(t, stripped);
       if (window.__nikGives(n, en) !== window.__nikGives(t, en)) n = t;   // never a pair that gives another text
       if (!en) n = window.__latCut(n.replace(/[\u2062\u2064]([A-Za-z'’-]+[.!?,:;]*)[\u2062\u2064]/g, '$1'));   // #5765 cut where the game cuts: a Latin word is its own English clip
-      const pair = (t, n) => out.push(!en && window.__partEn(t) ? { t, v: 'en-US-Chirp3-HD-Despina', r: 0.85, n } : { t, v, r, n });
+      const pair = (t, n) => out.push(!en && window.__partEn(t) ? { t, v: voice.v, r: voice.r, n } : { t, v, r, n });
       const fit = (x, part) => ['', '\u2063'].map(p => p + x.trim()).find(y => window.__nikGives(y, en) === part);
       let k = 0;
       for (const seg of n.split('\u2063')) { if (!window.__nikGives(seg, en)) continue;
@@ -104,10 +104,10 @@ const NW = [...new Set([...FEM, ...MASC])].sort((a, b) => b.length - a.length).j
    A singular noun is known only from the two lists: רוצה, בוחרת and other verbs end like one. */
 const ofWords = o => Object.fromEntries(Object.entries(o).flatMap(([g, s]) => s.split(' ').map(w => [w, g])));
 const NOUN = ofWords({
-  f: 'פעם פעמה יד רגל עין אוזן שן כף כנף ברך ארץ עיר דרך אבן כוס ציפור צפרדע נעל גרב ביצה מדבקה בובה תמונה פרוסה חתיכה קופסה שורה צורה קומה מדרגה חבילה גולה ערמה ערימה קפיצה קוביה קובייה מחברת סוכרייה סוכריה בננה עוגה פיצה צלחת דלת חיה פרה תרנגולת כבשה נמלה דבורה ג׳ירפה חולצה מתנה שאלה תשובה טעות אישה בת חברה מורה כיתה רכבת מפה משבצת עגבנייה פיתה טיפה אגורה מאה סיבה דרקונית נשימה תקלה בחירה הפסקה ילקוטית קערה כפית מזוודה מנורה מיטה שמיכה כרית שיבולת תולעת'
+  f: 'פעם פעמה יד רגל עין אוזן שן כף כנף ברך ארץ עיר דרך אבן כוס ציפור צפרדע נעל ביצה מדבקה בובה תמונה פרוסה חתיכה קופסה שורה צורה קומה מדרגה חבילה גולה ערמה ערימה קפיצה קוביה קובייה מחברת סוכרייה סוכריה בננה עוגה פיצה צלחת דלת חיה פרה תרנגולת כבשה נמלה דבורה ג׳ירפה חולצה מתנה שאלה תשובה טעות אישה בת חברה מורה כיתה רכבת מפה משבצת עגבנייה פיתה טיפה אגורה מאה סיבה דרקונית נשימה תקלה בחירה הפסקה ילקוטית קערה כפית מזוודה מנורה מיטה שמיכה כרית שיבולת תולעת'
     + ' יונים תאנים עדשים עיזים עזים אימהות אמהות שיבולים שיבלים חיטים שושנים צפרדעים גחלים תולעים מגבות',
-  m: 'לילה בית זית צוות עיפרון עפרון חתול כלב דג בלון ארנב דוב אריה פיל קוף סוס פרפר צב עץ פרח עלה ענב אגס תפוז גזר צבע קלף חדר חלון שולחן כיסא מזלג שיר סיפור ציור תרגיל שיעור שלב משחק ריבוע משולש עיגול חבר מפתח סולם שטר נר בקבוק כפתור בניין מגדל אוטובוס מטוס קרון טור תו זוג חלק מטבע ליטר קילומטר סנטימטר אפס סיבוב ניסיון רובוט דרקון כובע מכתב סוד לב כרטיס מספריים מהלך משפט'
-    + ' שולחנות וילונות צינורות יתרונות חסרונות זיכרונות גיליונות ניצחונות כישרונות דמיונות חשבונות כינורות לבבות אבות דורות סודות נהרות מעיינות כוחות מוחות שדות מחנות משקאות מזונות אגרטלים מגפיים מכנסיים גרביים משקפיים אגוזים',
+  m: 'גרב לילה בית זית צוות עיפרון עפרון חתול כלב דג בלון ארנב דוב אריה פיל קוף סוס פרפר צב עץ פרח עלה ענב אגס תפוז גזר צבע קלף חדר חלון שולחן כיסא מזלג שיר סיפור ציור תרגיל שיעור שלב משחק ריבוע משולש עיגול חבר מפתח סולם שטר נר בקבוק כפתור בניין מגדל אוטובוס מטוס קרון טור תו זוג חלק מטבע ליטר קילומטר סנטימטר אפס סיבוב ניסיון רובוט דרקון כובע מכתב סוד לב כרטיס מספריים מהלך משפט'
+    + ' שולחנות וילונות צינורות יתרונות חסרונות זיכרונות גיליונות ניצחונות כישרונות דמיונות חשבונות כינורות לבבות אבות דורות סודות נהרות מעיינות כוחות מוחות שדות מחנות משקאות מזונות אגרטלים מגפיים מכנסיים גרביים משקפיים אגוזים ירקות עופות מסעות אוצרות יסודות',
   /* not a noun, or both genders */
   '': 'כבשים פנים לבנים עשרים שלושים ארבעים חמישים שישים שבעים שמונים תשעים שמיים מים הולכים עוצרים בוחרים לוחצים רואים רוצים כותבים אומרים עושים שומעים מציירים יוצאים חוזרים ממשיכים עוברים צריכים יכולים בונים מחברים אוספים מגיעים רצים יושבים לפעמים שוות נשארות' });
 /* known = in a list; a word that starts with a prefix (לילדים, מהילדים) is not the counted noun */
@@ -118,6 +118,8 @@ const counted = w => { if (!w) return ''; const k = known(w); if (k !== undefine
 const PLURAL = /(ים|ות)$/, UNIT = /^(שקל|מטר|ליטר|קילומטר|סנטימטר|ס״מ|ק״מ|ק״ג)$/;
 const TENW = '(?:עשרים|שלושים|ארבעים|חמישים|שישים|שבעים|שמונים|תשעים|מאה|מאתיים|מאות|אלף|אלפיים|אלפים)', BIGGER = new RegExp(`(?<![א-ת])[ובלמהכש]*${TENW} $`);
 const NUMBER = `(?<![א-ת])ו?[בלמהכש]?(${NW}|שתים(?= עשר)|שנים(?= עשר))(?: (עשרה|עשר))?(?![א-ת])`;
+/* In clock expressions שעה can be implicit, as in בשלוש ילדים הולכים. */
+const HOUR = /^ו?ב(?:אחת|שתיים|שלוש|ארבע|חמש|שש|שבע|שמונה|תשע|עשר|אחת עשרה|שתים עשרה|שתיים עשרה)$/;
 const OP = '(?:ועוד|פחות|כפול|חלקי|שווה)', UNITW = `(?:${NW}|שתים|שנים|שלושת|ארבעת|חמשת|ששת|שבעת|שמונת|תשעת|עשרת)`;
 const TERM = `(?:ו?(?:${UNITW}|${TENW}|אפס)(?: ו?(?:${UNITW}|${TENW}))*(?![א-ת״׳])|כמה(?=[ ?]))`;
 const SUM = new RegExp(`(?<![א-ת])[בלמהכש]?${TERM}(?: ${OP} ${TERM})+(?= ${OP}(?![א-ת])|[.!?]*$)`, 'g');
@@ -132,6 +134,7 @@ function wrongNumber(sent) {
     if (/^[בלמכשו]?ה?יום$/.test(last) && m[1] === 'שני' || /^ו?[בלמכש]?ה?(שעה|גיל|מספר|בן|בת)$/.test(last) && g.includes('f') || /^ו?[בלמכש]?ה(שני)$/.test(m[0].split(' ')[0])) continue;
     /* "יום אחד עשר ילדות רצו": one day, ten girls */
     if (one && m[2]) { const n = known(last.replace(/^ו?[בה]/, '')) || known(last); if (n && of(m[1]).includes(n)) g.push(...of(m[2])); }
+    if (!more && HOUR.test(w ? m[0].slice(0, -w.length - 1) : m[0])) continue;
     const noun = counted(w);
     if (noun && (!g.includes(noun) || (!big && known(w) && /^(שניים|שתיים)$/.test(m[1])))) return true; }
   for (const m of t.matchAll(/(?<![א-ת״׳])([א-ת״׳]+) (אחד|אחת)(?![א-ת])/g)) { const w = [m[1], m[1].replace(/^ו?[בה]?/, '')].find(known), g = w && known(w);

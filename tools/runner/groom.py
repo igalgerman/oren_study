@@ -1228,14 +1228,15 @@ def recent_wait_releases(now, state):
             if isinstance(event.get("at"), (int, float)) and now - event["at"] < DAY}
 
 
-def inbox_waits(now, issues, state, send, log=print, *, trusted=lambda i: True):
+def inbox_waits(now, issues, state, send, log=print, *, trusted=lambda i: True, running=()):
     """Track waits from consecutive full snapshots and give inbox its review list."""
     import auto_wait as AW
     import blocker_hygiene as BH
 
     by = {i["number"]: i for i in issues}
     edges = BH.live_edges(by)
-    waiting = {n: i for n, i in by.items() if trusted(i) and NL.is_task(i) and "in-progress" not in BH.names(i)
+    active = set(running) | {n for n, i in by.items() if i.get("open_pr") or "in-progress" in BH.names(i)}
+    waiting = {n: i for n, i in by.items() if n not in active and trusted(i) and NL.is_task(i)
                and (edges[n] or BH.names(i) & AW.WAIT_LABELS)}
     previous = state.get("first_seen", {})
     since = {str(n): previous.get(str(n), min(now, _ep(i.get("updatedAt")) or now))
@@ -1272,19 +1273,20 @@ def inbox_waits(now, issues, state, send, log=print, *, trusted=lambda i: True):
             send(f"INBOX WAITS (#6445): {' '.join(f'#{n}' for n in nums)} {text}"
                  "Preserve independent holds and verify the resulting task labels.")
             notified.update(dict.fromkeys(nums, now))
-    nums = sorted((n for n in comment_review if now - notified.get(n, -DAY) >= 3600), key=int)
+    review_now = sorted((n for n in comment_review if int(n) not in active), key=int)
+    nums = [n for n in review_now if now - notified.get(n, -DAY) >= 3600]
     if nums:
         send(f"INBOX WAITS (#6501): {' '.join(f'#{n}' for n in nums)} need a hold review. "
              "Read the trusted comments and check the last release and merge. "
              "Record or verify the specific condition that ends any current hold.")
         notified.update(dict.fromkeys(nums, now))
-    comment_review.clear()
+    for n in review_now: comment_review.pop(n)
     if state.get("review_day") == day(now):
         return
     oldest = int(max((now - ts for ts in since.values()), default=0) // 3600)
     aged = sorted((n for n, ts in since.items() if now - ts > DAY), key=int)
-    ready = sum(n not in waiting and not edges[n] and trusted(i) and NL.is_task(i)
-                and "ready-for-agent" in BH.names(i) and "in-progress" not in BH.names(i) for n, i in by.items())
+    ready = sum(n not in active and n not in waiting and not edges[n] and trusted(i) and NL.is_task(i)
+                and "ready-for-agent" in BH.names(i) for n, i in by.items())
     releases = recent_wait_releases(now, state)
     reheld = sum(event["reheld"] for event in releases.values())
     line = (f"INBOX WAITS {il(now):%Y-%m-%d %H:%M}: blocked {len(waiting)}, ready {ready}, "

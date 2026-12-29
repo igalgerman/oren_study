@@ -63,7 +63,7 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 | ID | Metric | Source | Formula | G | Y | R | Action |
 |---|---|---|---|---|---|---|---|
 | Q1 | review PASS share | stats | 1 - F6 | = 1 - F6 | | | shown only |
-| Q2 | CI fail rate | PR checks | failed `tests` runs / runs on PRs, 24 h | <= 15% | <= 30% | > 30% | A: rerun failed jobs once per PR (exists in the FIX loop); E |
+| Q2 | CI fail rate | PR checks | failed `tests` runs / runs on PRs, 24 h | <= 15% | <= 30% | > 30% | A: rerun failed jobs once per PR, only of its current head (#6547) (exists in the FIX loop); E |
 | Q3 | main red minutes | actions runs on `main` | minutes the newest `main` commit has been red | 0 | <= 30 | > 30 or red now > 15 | A: rerun-failed-jobs once; still red: E P0 "main is red" (canary P0 mechanism); regression path (section 7) can propose a revert |
 | Q4 | reverts | git log of main | commits with `Revert` in the subject, 7 days | 0 | 1 | >= 2 | E |
 | Q5 | reopened issues | ghcache (closed then open again, own seen-closed set; not the by-design titles or the runner's own reopens, marked in stats.jsonl) | count, 7 days | <= 1 | <= 3 | > 3 | E |

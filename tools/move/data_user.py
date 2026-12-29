@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""#5516 (server move): the game project's own user for the play log, apart from the software factory. It has its own folder, its own read key, its own copy
+"""#5516 (server move): the game project's own user for the play log, apart from the software factory. It has its own folder, its own keys, its own copy
 of the code and its own timers; the factory user, the roles and the workers cannot read any of it. Only its jobs (tools/move/data_jobs.py) read the play log.
 
 On the server, from the factory's checkout:
@@ -161,10 +161,8 @@ class Setup:
 
     def missing(self):
         """What is not ready and only a person can put in. -> the lines."""
-        out, key = [], self.at(KEY)
-        if not key.is_file():
-            out.append(f"MISSING the read key: run `sudo -u {USER} sh -c 'umask 077; cat > {KEY}'`, type LOG_READ_KEY=<the read key>, press Enter, then Ctrl-D")
-        else: self.close_key(KEY, "read")
+        out = []
+        if self.at(KEY).is_file(): self.close_key(KEY, "read")
         if not self.at(PARENT).is_file():      # #5698
             out.append(f"MISSING the parent key (the game health page on the site): run `sudo -u {USER} sh -c 'umask 077; cat > {PARENT}'`, type the parent key, press Enter, then Ctrl-D")
         else: self.close_key(PARENT, "parent")

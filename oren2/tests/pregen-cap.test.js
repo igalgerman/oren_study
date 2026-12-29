@@ -10,6 +10,7 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
 (async () => {
   let mode = 'ok', n = 0, queued = [];
   const srv = http.createServer((q, r) => { let b = ''; q.on('data', d => b += d); q.on('end', () => { n++;
+    if (mode === 'queue-error' && q.url === '/api/tts/queue') { r.statusCode = 503; return r.end(JSON.stringify({ error: 'unavailable' })); }
     if (mode === '500') { r.statusCode = 500; return r.end('{}'); }
     let j = {}; if (q.url === '/api/tts/queue') { queued = JSON.parse(b); j = { ok: true, added: queued.length }; } if (q.url === '/api/tts/pregen') { const t = JSON.parse(b).texts; j = { ok: true, used: 10, cap: 20, res: mode === '5xx' ? t.map((x, i) => n <= 2 && i === 1 ? 'google 503' : 'staged').slice(0, n <= 2 ? 2 : 99) : mode === 'down' ? ['google 503'] : mode === 'budget' ? t.map(() => 'budget') : (mode === 'partial' ? t.slice(0, 1) : t).map(() => mode === 'partial' ? 'staged' : mode === 'cap' ? 'cap' : mode === 'counter' ? 'counter' : mode === '403' ? 'google 403' : 'hit') }; }
     r.setHeader('content-type', 'application/json'); r.end(JSON.stringify(j)); }); });
@@ -41,6 +42,9 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
   // 5. daily-limit stop: as before (queue, green, no cap alarm)
   const e = await run(tmp(), 'ok', { day, newToday: 400, done: {} });
   ok(e.code === 0 && /daily limit reached/.test(e.log) && !/::error/.test(e.log) && !e.state.capMonth, '#3903 daily-limit stop unchanged', e.code + ' ' + e.log.slice(0, 200));
+  { const r = await run(tmp(), 'queue-error', { day, newToday: 400, done: {} });
+    ok(r.code === 0 && /queue hand-off failed/.test(r.log) && !/handed to the site's queue/.test(r.log),
+      '#6523 a JSON HTTP error from the queue is reported as a failed hand-off', r.log); }
   // 6. the reader: voicemissing.js (the existing report step -> 'voice-missing' status -> dashboard + night report) says CAP while the month is flagged
   { const sumF = path.join(h, 'sum2.md'), outF = path.join(h, 'out2.txt'); fs.writeFileSync(sumF, ''); fs.writeFileSync(outF, ''); fs.writeFileSync(path.join(a.dir, 'said.json'), JSON.stringify(LIST));
     const r = cp.spawnSync(process.execPath, [VM], { encoding: 'utf8', env: { ...process.env, PREGEN_DIR: a.dir, GITHUB_STEP_SUMMARY: sumF, GITHUB_OUTPUT: outF } });
@@ -77,6 +81,37 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
         (e, so, se) => res({ log: so + se, state: JSON.parse(fs.readFileSync(path.join(h, '.cache', 'oren-pregen', 'state.json'), 'utf8')) }))); };
     const f = await go(true); ok(/1 collection steps failed: activity x/.test(f.log) && !f.state.complete && Object.keys(f.state.done).length === 3 && !/SECRET|done: all/.test(f.log), '#6118 one throwing step: reported as 1 failed step by name, complete unset', f.log);
     const g = await go(false); ok(!/failed/.test(g.log) && g.state.complete && /done: all 3/.test(g.log), '#6118 no failed step: complete is set as before', g.log); }
+  // The actual page callbacks must record caught errors, even when evaluate itself succeeds.
+  {
+    const { STATIC, startLevels } = require(PRE);
+    const { runInNewContext } = require('node:vm');
+    const empty = () => [];
+    const broken = () => { throw new Error('fixture failure'); };
+    const pack = { speakList: empty };
+    const started = [];
+    const window = {
+      OREN: {
+        WORLDS: [], WARD_SAY: [], FNAME: [], friendTexts: empty, save: { seen: {} },
+        ALLLV: [{ id: 'broken', type: 'learn', u: { id: 'unit' } }, { id: 'working', type: 'game' }],
+        startLevel: broken,
+      },
+      TAL: { storyWordList: empty, hideList: empty, choiceList: empty },
+      READBANK2: { speakList: broken },
+      GAPS: pack, CHESS: pack, EXPLORE2: { kidTexts: empty },
+      FRIEND: { ...pack, voiceList: empty }, TRIO: { lines: empty },
+      BW: pack, HELP: { allTexts: empty }, LESSONS: pack, HEALTH: { remTexts: empty },
+      PDAY: pack, ENGLISH2: pack,
+      __fullSpell: s => s, __ttsParts: s => [s], __sweep: () => {},
+      __oren4: { playLevel: lv => started.push(lv.id) },
+    };
+    const page = { window, setTimeout: resolve => resolve() };
+    await runInNewContext('(' + startLevels + ')()', page);
+    ok(JSON.stringify(window.__failed) === '["level broken"]' && started.join() === 'working',
+      '#6558 a failed level start is listed and collection continues to the next level', JSON.stringify(window.__failed));
+    runInNewContext('(' + STATIC + ')({})', page);
+    ok(JSON.stringify(window.__failed) === '["level broken","list W.READBANK2"]',
+      '#6558 a broken static list is added alongside earlier level failures', JSON.stringify(window.__failed));
+  }
   // 9. #5350 the early end: nothing missing (same build, all done) or the cap reached today -> no collect, no calls
   { const P = require(PRE), now = new Date(month + '-15T12:00:00Z'), d15 = month + '-15';
     ok(P.earlyEnd({ complete: 'k1' }, 'k1', now) && !P.earlyEnd({ complete: 'k1' }, 'k2', now) && !P.earlyEnd({}, 'k1', now), '#5350 ends early only when this build was completed');
@@ -103,6 +138,20 @@ const LIST = Array.from({ length: 3 }, (_, i) => 'מִשְׁפָּט ' + (i + 1)
     ok(!/RAN desktop/.test(a2) && /RAN phone/.test(a2) && /PARTS desktop,phone/.test(a2), '#5307 the next run of the same build collects only the missing part', a2);
     ok(!/RAN/.test(a3) && /PARTS desktop,phone/.test(a3), '#5307 a finished collect of the same build is not redone', a3);
     ok(/RAN desktop/.test(a4) && /RAN phone/.test(a4), '#5307 a changed build is collected anew', a4); }
+  { const h = tmp();
+    const part = failed => new Promise(resolve => cp.execFile(process.execPath, ['-e', `const P=require(${JSON.stringify(PRE)});
+        P.collectParts('b1',['desktop','phone'],async name=>{
+          console.log('RAN '+name);
+          return {failed:name==='phone'?${JSON.stringify(failed)}:[]};
+        }).then(parts=>console.log('FAILURES '+JSON.stringify(parts.flatMap(p=>p.failed))))`],
+      { env: { ...process.env, HOME: h } }, (error, stdout, stderr) => resolve({ error, stdout, stderr })));
+    const first = await part(['activity x']);
+    const cache = JSON.parse(fs.readFileSync(path.join(h, '.cache', 'oren-pregen', 'collect.json'), 'utf8'));
+    const retry = await part([]), done = await part([]);
+    ok(!first.error && /FAILURES \["activity x"\]/.test(first.stdout) && !cache.parts.phone &&
+      !retry.error && /RAN phone/.test(retry.stdout) && !/RAN desktop/.test(retry.stdout) && /FAILURES \[\]/.test(retry.stdout) &&
+      !done.error && !/RAN/.test(done.stdout), '#6523 a failed part is returned, retried and cached only after success',
+      [first, retry, done].map(r => r.stdout + r.stderr).join('')); }
   // 12. #5760 a failing nikud pairing step never ends the collect: the collected list is still returned and saved, with a warning that holds no sentence text
   { const part = (h, pairs) => new Promise(res => cp.execFile(process.execPath, ['-e', `const P=require(${JSON.stringify(PRE)});let n=0;
         const page={evaluate:async()=>{if(!n++)return ['MATHS'];${pairs}}};
