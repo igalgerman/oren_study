@@ -1,9 +1,9 @@
 {
  "id": "796b",
  "file": "796_game_checkout.py",
- "status": "done",
+ "status": "pending",
  "kind": "owner-only",
- "note": "old script (issue closed), registered as done",
+ "note": "game checkout setup updated in #6495, awaiting owner run",
  "reason": "gate",
  "gate_reason": "never: a secret shown or sent"
 }
