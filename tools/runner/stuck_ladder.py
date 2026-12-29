@@ -9,7 +9,7 @@ Rules (key -> limit key -> ladder: first rung, second rung):
   pr_green   120   PR green and reviewed, not merged                         merge_gate (settle the review log first, then card_now: the merge-OK card or the approver; a PR the approver approved: the existing merge function, its guard decides) -> again; its alarm names the gate
   pr_red      60   PR red, or its review start refused / failed, no fix run   fix_round (red_stale's resume; a refused review: clear its review-gap mark so the existing start runs again) -> again
   ready_free  15   lane allowed, ready and free issue, nothing started       pass (a runner pass; every gate stays) -> pass again; NO alarm of its own (idle_kind.check is the ONE idle alarm)
-  held      1440   a held root blocker that holds others, no fix path        a bare `blocked` label: unpark (label off) -> line; a hold with a written reason: the line only (to the orchestrator)
+  held      1440   a held root blocker that holds others, no fix path        a line to the inbox (the inbox owns release, #6445)
   chain       60   a Blocked-by chain with no startable root                 line (it names the deepest root)
   card      1440   owner card unanswered                                     remind (the existing reminder path, only when none was sent); never an alarm, never a block
   (the groomer: groom_health.py re-runs it once and raises GROOM-FAILED; not this table)
