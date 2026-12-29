@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['pr_resume_info', 'tester_result', 'carried_test', 'carried_verdict', 'auto_resume', 'orphan_resumes', 'dead_run', 'free_dead_run', 'ORPHAN_GRACE_S', 'MAX_ORPHAN_RESUMES', 'review_start', 'fix_resume', 'fresh_tester', '_tester_file', 'tester_hooks', 'tester_life', 'live_tester_snapshot', 'tester_claim', 'start_cloud_tester', 'cloud_test_job', 'claimed_tester', 'remote_tester', 'tester_gate']
+__all__ = ['stale_resume_merge', 'pr_resume_info', 'tester_result', 'carried_test', 'carried_verdict', 'auto_resume', 'orphan_resumes', 'dead_run', 'free_dead_run', 'ORPHAN_GRACE_S', 'MAX_ORPHAN_RESUMES', 'review_start', 'fix_resume', 'fresh_tester', '_tester_file', 'tester_hooks', 'tester_life', 'live_tester_snapshot', 'tester_claim', 'start_cloud_tester', 'cloud_test_job', 'claimed_tester', 'remote_tester', 'tester_gate']
 
 _CARRIED = set()      # (current head, VERDICT or TEST comment time) pairs proved main-only; only a yes is kept (a failed read is tried again)
 _FETCHED = {}         # checkout -> time.monotonic() of the last fetch of main here (#5284)
@@ -21,6 +21,30 @@ def review_start(n, pr, sha, who, local=False):
         if diff and R.head_oid_live(pr) != sha: diff = ""
     except Exception: diff = ""
     return __import__("review_claim").take(R.RUNS, pr, sha, diff, who, local=local)
+
+def stale_resume_merge(issue):
+    """Reason to finish a stale resume through the normal merge proof, or '' when work may remain."""
+    from runner_after import _fix_round_after
+
+    R = _R()
+    n = issue["number"]
+    pr, _ = R.remote.find_pr_repo(n, run=R.run, state="merged", fields="number,mergedAt")
+    if not pr or not (merged_at := pr.get("mergedAt")):
+        return ""
+    try:
+        reopened = R.reopened_at(n, 0, strict=True)
+        body = issue.get("body")
+        if body is None:
+            rc, out = R.gh("issue", "view", str(n), "--json", "body")
+            if rc:
+                raise R.remote.ReadRefused(out)
+            body = json.loads(out)["body"]
+    except (ValueError, KeyError) as e:
+        raise R.remote.ReadRefused(f"Cannot read follow-up work for #{n}: {e}") from e
+    if reopened > merged_at or _fix_round_after(body, merged_at):
+        return ""
+    return f"PR #{pr['number']} of #{n} is merged"
+
 
 def fix_resume(red0, info, pr=0):
     """#1467: a resume at 'fix' re-reads the PR's own VERDICT for the head. PASS / PASS-NOTES -> ('merge', that verdict, BLUE notes text to
