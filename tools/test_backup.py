@@ -102,6 +102,74 @@ for f in ("runs/owner_q.json", "runs/77/run.log", "private/roles/inspector-priva
     name, _, rel = f.partition("/")
     assert got.get(f) == (pc.places[name] / rel if rel else pc.places[name]).read_bytes(), f"{f} is not identical"
 
+# #6615: the PC CLI takes sealed bytes over SSH and opens them entirely in memory.
+import contextlib, stat
+from unittest.mock import patch
+
+sys.path.insert(0, str(TOOL.parent))
+import drive
+
+empty_pc = TMP / "restore-check-pc"
+empty_pc.mkdir()
+name = "factory-backup-20261229T200000Z.bin"
+meta = {"name": name, "files": len(got0), "bytes": sum(len(data) for data in got0.values()), "sealed_bytes": len(raw)}
+
+checking = False
+def forbid_disk_writes(event, args):
+    if checking and event == "open":
+        path, _, flags = args
+        if not isinstance(path, int) or stat.S_ISREG(os.fstat(path).st_mode):
+            assert not flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC), path
+        if isinstance(path, (str, bytes)):
+            assert Path(os.fsdecode(path)).name not in ("backup.toml", "drive_token.json"), path
+    if checking:
+        assert event not in ("os.mkdir", "os.rename"), event
+
+sys.addaudithook(forbid_disk_writes)
+real_run = subprocess.run
+def drill(local_key, payload=raw, metadata=meta, ssh_status=0, source=True):
+    calls = []
+    def ssh_only(cmd, **kwargs):
+        if cmd[0] != "ssh":
+            return real_run(cmd, **kwargs)
+        calls.append(cmd)
+        assert cmd == ["ssh", "-T", "-a", "-x", "factory", "python3 -B factory/a/tools/backup/drive.py export-test-copy"]
+        assert kwargs == {"stdin": subprocess.DEVNULL, "capture_output": True}
+        sent = b" ".join(map(os.fsencode, cmd))
+        assert os.fsencode(local_key) not in sent and Path(local_key).read_bytes() not in sent
+        return subprocess.CompletedProcess(cmd, ssh_status, json.dumps(metadata).encode("ascii") + b"\n" + payload, b"")
+    out, err = io.StringIO(), io.StringIO()
+    args = ["test-restore", "--key", str(local_key)]
+    if source: args += ["--from", "factory"]
+    global checking
+    with patch.object(drive.scrub, "HOME", empty_pc), patch.object(subprocess, "run", ssh_only), \
+            contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        checking = True
+        try: rc = drive.main(args)
+        finally: checking = False
+    assert len(calls) == (str(local_key) != "-"), calls
+    assert list(empty_pc.iterdir()) == []
+    lines = (out.getvalue() + err.getvalue()).splitlines()
+    assert len(lines) == 1 and "app.pem" not in lines[0] and "SECRET-PEM-TEXT" not in lines[0], lines
+    return rc, lines[0]
+
+result = drill(pc.key)
+assert result == (0, f"{name}: {meta['files']} files, {meta['bytes']} bytes read; match recorded totals"), result
+rc, line = drill(pc.key, metadata=dict(meta, bytes=meta["bytes"] + 1))
+assert rc == 1 and "do not match" in line, (rc, line)
+wrong_key = TMP / "usb" / "wrong.pem"
+put(wrong_key, real_run(["openssl", "genpkey", "-algorithm", "RSA"], capture_output=True, check=True).stdout)
+for local_key, payload, status, message in (
+    (wrong_key, raw, 0, "wrong key"),
+    (pc.key, raw[:-1] + bytes([raw[-1] ^ 1]), 0, "damaged archive"),
+    (pc.key, raw[:-1], 0, "transfer was cut off"),
+    (pc.key, raw[:-1], 255, "transfer was cut off"),
+):
+    rc, line = drill(local_key, payload, ssh_status=status)
+    assert rc == 1 and message in line, (rc, line)
+rc, line = drill("-", source=False)
+assert rc == 1 and "test-restore --key KEY_FILE --from factory" in line, (rc, line)
+
 # 2. the play log, anything about the child and session transcripts are never packed, even when an entry covers them or points straight at them
 bad = Machine("bad"); bad.ok("new-key", bad.key); P = bad.places
 EVENTS = '[{"k": "ans", "sid": "s1", "t": 1, "ok": 1}]'

@@ -6,9 +6,8 @@
         restores the newest checked backup eligible for restore. Held copies (much smaller, see below) are skipped with a line that names the one skipped;
         --copy NAME takes the one you mean, held or not. A copy without a held mark produces a warning.
         On a fresh machine this one command also signs in (--to DIR: no settings file yet).
-  python3 tools/backup/drive.py test-restore --key PRIVATE_KEY     uses the same selection, restores to a temp folder, compares with this machine, and removes the folder
-        --key - (Linux) reads the private key from stdin and keeps it in memory only (#6460), e.g. from the machine that has the key:
-        ssh factory "python3 CHECKOUT/tools/backup/drive.py test-restore --key -" < KEY_FILE
+  python tools/backup/drive.py test-restore --key KEY_FILE --from factory
+        on the PC: fetches a sealed copy over SSH, opens it in memory, and checks its file and byte totals
   python3 tools/backup/drive.py accept --copy NAME      a hold (below) that was looked at and explained: NAME, the newest checked copy, counts as good, so a restore takes it
         and the next run is measured against it
 A new archive is uploaded, read back, compared and only then marked as checked; only after that are the copies more than 14 days older than it removed, so any failure
@@ -17,7 +16,7 @@ A run whose file count or bytes are more than 30 % below the last checked run th
 The login (OAuth client id + secret from the owner's Google Cloud project, device flow, scope drive.file = only files this tool made) stays in the private folder.
 No checked backup for over 26 h = one alarm (`tick`, run by the watchdog); the copy a restore would take more than 2 days old = one alarm with its date (#6460). Every upload, daily or by hand, writes a start line and a result line to watchdog.log, and only
 one runs at a time. The secrets are typed, never on a command line, never printed."""
-import argparse, contextlib, getpass, io, json, os, re, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import argparse, contextlib, getpass, io, json, os, re, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime
 from http.client import HTTPException
 from pathlib import Path
@@ -31,6 +30,8 @@ import procs
 
 TOKEN, STATE, PREFIX = "drive_token.json", "backup_drive.json", "factory-backup-"
 MADE = re.compile(re.escape(PREFIX) + r"\d{8}T\d{6}Z\.bin")      # exactly the names `upload` gives
+TEST_COMMAND = "python tools/backup/drive.py test-restore --key KEY_FILE --from factory"
+EXPORT_COMMAND = "python3 -B factory/a/tools/backup/drive.py export-test-copy"
 KEEP_S = 14 * 24 * 3600
 HOLD_PCT = 70      # files or bytes below this part of the last run that was not held = nothing is pruned
 OLD_S = 2 * 24 * 3600      # the copy a restore would take, older than this = alarm
@@ -151,7 +152,8 @@ def upload(now, last=None, seen=None):
     held = shrunk(counts, last)
     try:
         if download(auth, fid) != blob: raise Refused("the copy read back from Drive differs from the one sent")
-        properties = {"checked": "1", "held": "1" if held else "0"}
+        properties = {"checked": "1", "held": "1" if held else "0",
+                      "files": str(counts["files"]), "bytes": str(counts["bytes"])}
         _call("mark the backup as checked", "PATCH", f"{API}/{fid}", auth, json.dumps({"appProperties": properties}).encode())
     except Refused:
         with contextlib.suppress(Refused): delete(auth, fid)
@@ -194,20 +196,6 @@ def restore(key, to=None, overwrite=False, copy=None):
         backup.restore(src, pack, key, to, overwrite, (scrub.HOME / backup.SETTINGS, public, scrub.names_file(), token_file()))
     return one["name"]
 
-@contextlib.contextmanager
-def in_memory(key):
-    """-> the path of the private key. `-` = read it from stdin into memory only (#6460): it is never a file on a disk."""
-    if str(key) != "-":
-        yield key; return
-    if not hasattr(os, "memfd_create"): raise Refused("--key - needs Linux")
-    if not token_file().exists(): raise Refused("Drive is not connected, and stdin is the key: run `python3 tools/backup/drive.py connect` first")
-    data = sys.stdin.buffer.read()
-    if not data.strip(): raise Refused("no key came on stdin")
-    fd = os.memfd_create("backup-key")
-    try:
-        os.write(fd, data); yield Path(f"/proc/{os.getpid()}/fd/{fd}")
-    finally: os.close(fd)
-
 def accept(copy, state):
     """#6460: a hold that was looked at and explained: the newest checked copy counts as good, on Drive and as the measure of the next run."""
     state = Path(state)
@@ -226,26 +214,41 @@ def accept(copy, state):
         update(state, good)
         write_log(state, f"backup hold accepted: {copy} counts as good")
 
+def export_test_copy(out):
+    """Send one JSON header line followed by exactly sealed_bytes raw bytes."""
+    auth = access()
+    one = eligible(checked_copies(auth))
+    if not one or not MADE.fullmatch(one["name"]):
+        raise Refused("no checked backup on Drive eligible for the test")
+    try:
+        counts = {k: int(one["appProperties"][k]) for k in ("files", "bytes")}
+    except (KeyError, TypeError, ValueError):
+        raise Refused("the selected copy has no recorded totals yet; wait for the next eligible upload") from None
+    blob = download(auth, one["id"])
+    header = dict(counts, name=one["name"], sealed_bytes=len(blob))
+    out.write(json.dumps(header).encode("ascii") + b"\n")
+    out.write(blob)
+
+
 def test_restore(key):
-    """-> (ok, the one line). A file with the packed time but other bytes is a mismatch; one written since the backup is not."""
-    try: pack = backup.settings()[1]
-    except Refused: pack = {}
-    if not token_file().exists(): login()       # before the output is hidden: the owner has to see Google's address and code
-    with tempfile.TemporaryDirectory(prefix="test-restore-") as tmp:
-        top = Path(tmp) / "r"
-        with contextlib.redirect_stdout(io.StringIO()): name = restore(key, top)
-        same = changed = gone = bad = 0
-        for f in (p for p in top.rglob("*") if p.is_file()):
-            entry, *rest = f.relative_to(top).parts
-            live = pack[entry].joinpath(*rest) if entry in pack else None
-            if live is None or not live.is_file(): gone += 1
-            elif live.read_bytes() == f.read_bytes(): same += 1
-            elif int(live.stat().st_mtime) == int(f.stat().st_mtime): bad += 1
-            else: changed += 1
-    n = same + changed + gone + bad; ok = bool(n) and not bad
-    if n == gone: return False, f"test restore: {name} opened with this key ({n} files), but this machine has none of its files: nothing to compare with"
-    return ok, (f"test restore {'ok' if ok else 'FAILED'}: {n} files from {name}; {same} same as here, {changed} changed since, {gone} not here"
-                + (f", {bad} DIFFER although not written since" if bad else ""))
+    try:
+        fetched = subprocess.run(["ssh", "-T", "-a", "-x", "factory", EXPORT_COMMAND],
+                                 stdin=subprocess.DEVNULL, capture_output=True)
+    except OSError:
+        raise Refused("could not start SSH to factory") from None
+    header, separator, blob = fetched.stdout.partition(b"\n")
+    meta = _json(header)
+    if not separator or type(meta.get("sealed_bytes")) is not int:
+        raise Refused("no complete sealed copy received from factory; check SSH and that an eligible copy with recorded totals exists")
+    if fetched.returncode or len(blob) != meta["sealed_bytes"]:
+        raise Refused("sealed copy transfer was cut off or failed")
+    name = meta.get("name")
+    if (not isinstance(name, str) or not MADE.fullmatch(name)
+            or any(type(meta.get(k)) is not int or meta[k] < 0 for k in ("files", "bytes"))):
+        raise Refused("factory sent invalid backup metadata")
+    files, size = backup.test_counts(key, blob)
+    ok = (files, size) == (meta["files"], meta["bytes"])
+    return ok, f"{name}: {files} files, {size} bytes read; {'match' if ok else 'do not match'} recorded totals"
 
 
 # ---------- the daily step ----------
@@ -417,11 +420,15 @@ def main(argv):
     sub.add_parser("connect"); sub.add_parser("upload").add_argument("--state", type=Path, help="the state file to write (the watchdog passes its own)")
     acc = sub.add_parser("accept"); acc.add_argument("--copy", metavar="NAME", required=True, help="the newest checked backup on Drive, after its smaller size was explained")
     for name in ("restore", "test-restore"):
-        r = sub.add_parser(name); r.add_argument("--key", type=Path, required=True, help="the private key file made by backup.py new-key" + ("; - = from stdin, kept in memory" if name == "test-restore" else ""))
+        r = sub.add_parser(name); r.add_argument("--key", type=Path, required=True, help="the private key file made by backup.py new-key")
         if name == "restore": r.add_argument("--to", type=Path); r.add_argument("--overwrite", action="store_true"); r.add_argument("--copy", metavar="NAME", help="this backup on Drive, not the newest one")
+        else: r.add_argument("--from", dest="source", choices=("factory",), help="fetch the sealed copy over SSH")
+    sub.add_parser("export-test-copy")
     a = ap.parse_args(argv)
     os.umask(0o077)
     try:
+        if str(getattr(a, "key", "")) == "-":
+            raise Refused(f"use a local key file on the PC: {TEST_COMMAND}")
         if a.cmd == "connect":
             public = backup.settings()[0]
             if not public.is_file(): raise Refused("no key yet: run `python3 tools/backup/backup.py new-key <new file off this machine>` first")
@@ -436,8 +443,10 @@ def main(argv):
             if held: print(f"much smaller, nothing was pruned. {held_line(_load(state)['counts'], counts)}")
         elif a.cmd == "restore": print(f"from {restore(a.key, a.to, a.overwrite, a.copy)}")
         elif a.cmd == "accept": accept(a.copy, state_file()); print(f"accepted: {a.copy} counts as good, a restore takes it")
+        elif a.cmd == "export-test-copy": export_test_copy(sys.stdout.buffer)
         else:
-            with in_memory(a.key) as key: ok, line = test_restore(key)
+            if a.source != "factory": raise Refused(f"run on the PC: {TEST_COMMAND}")
+            ok, line = test_restore(a.key)
             print(line); return 0 if ok else 1
     except Refused as e: print(f"backup: {e}", file=sys.stderr); return 1
     return 0
