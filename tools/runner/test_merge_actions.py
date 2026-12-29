@@ -153,17 +153,18 @@ print("test_merge_actions: ok")
 
 # ---- #1910: PASS + green CI merges with no owner card; rule / secret PRs and failures do not ----
 def F(*paths): return [{"path": x, "status": "modified"} for x in paths]
+approval_day = "2026-12-04"
 good = pj(labels=("owner-merge",))
-assert MR.auto_merge_refusal(good, TOOLDIFF, F("tools/x.py")) == "", "PASS + green: no owner card"
-assert MR.auto_merge_refusal(pj(verdict="VERDICT: PASS-NOTES p"), TOOLDIFF, F("tools/x.py")) == ""
+assert MR.auto_merge_refusal(good, TOOLDIFF, F("tools/x.py"), today=approval_day) == "", "PASS + green: no owner card"
+assert MR.auto_merge_refusal(pj(verdict="VERDICT: PASS-NOTES p"), TOOLDIFF, F("tools/x.py"), today=approval_day) == ""
 for paths in (("CLAUDE.md",), ("FLOW.md",), (".claude/settings.json",), ("tools/runner/merge_rules.py".replace("merge_rules", "merge"),), ("tools/secrets_x.py",),
               ("tools/runner/merge_rules.py",), ("tools/runner/tester.py",)):
-    assert MR.auto_merge_refusal(good, TOOLDIFF, F(*paths)), paths                       # still the owner's
-assert MR.auto_merge_refusal(good, TOOLDIFF, F("tools/runner/merge_rules.py")) != "", "#1910 review: the no-card gate itself stays with the owner"
-assert MR.auto_merge_refusal(pj(labels=("keep-owner",)), TOOLDIFF, F("tools/x.py")), "keep-owner stays with the owner"
-assert MR.auto_merge_refusal(good, TOOLDIFF, None), "unreadable file list"
-assert MR.auto_merge_refusal(pj(checks=red), TOOLDIFF, F("tools/x.py")), "red CI never merges"
-assert MR.auto_merge_refusal(pj(verdict="VERDICT: FIX x"), TOOLDIFF, F("tools/x.py")), "failed review never merges"
+    assert MR.auto_merge_refusal(good, TOOLDIFF, F(*paths), today=approval_day), paths                       # still the owner's
+assert MR.auto_merge_refusal(good, TOOLDIFF, F("tools/runner/merge_rules.py"), today=approval_day) != "", "#1910 review: the no-card gate itself stays with the owner"
+assert MR.auto_merge_refusal(pj(labels=("keep-owner",)), TOOLDIFF, F("tools/x.py"), today=approval_day), "keep-owner stays with the owner"
+assert MR.auto_merge_refusal(good, TOOLDIFF, None, today=approval_day), "unreadable file list"
+assert MR.auto_merge_refusal(pj(checks=red), TOOLDIFF, F("tools/x.py"), today=approval_day), "red CI never merges"
+assert MR.auto_merge_refusal(pj(verdict="VERDICT: FIX x"), TOOLDIFF, F("tools/x.py"), today=approval_day), "failed review never merges"
 # through the real guard: Tier R label, closed owner gate, AUTO_OK wired with a fake file list
 _until = MR.STANDING_UNTIL; MR.STANDING_UNTIL = "9999-12-31"   # #2018 review: these runs use the real date; the expiry itself is tested below with an explicit `today`
 R.AUTO_OK = R._auto_ok; R._approver_files = lambda pr, log=None: (F(*FILES[0]), {})
