@@ -217,6 +217,7 @@ class Env(T.Env):
         self.private, self.runs, self.owner_sessions, self.gh_hosts = L.scrub.HOME, TMP / "runs", TMP / "no-sessions", None
         self.limits, self.standing, self.pr, self.said, self.stats = {"poll_s": 0.3, "start_pct": 50, "max_pct": 60}, True, pr, [], []
         self.say = self.said.append
+        self.labels, self.events = set(), []
     def stat(self, n, event, **f): self.stats.append((n, event, f))
     def points(self, pr): return "fix this"
     def tester_points(self, n): return ""
@@ -224,7 +225,23 @@ class Env(T.Env):
     def ci_going(self, n, pr): return False
     def sh(self, cmd, cwd=None):
         if cmd[0] == "gh":
-            if cmd[1:3] == ["issue", "view"]: return 0, json.dumps({"title": "Tidy a.txt", "state": "OPEN", "labels": []})
+            if cmd[1:3] == ["api", "user"]: return 1, "403: Resource not accessible by integration"
+            if cmd[1:3] == ["api", "--paginate"]:
+                if "--slurp" in cmd: return 1, "unknown flag: --slurp"
+                return 0, "\n".join(map(json.dumps, self.events))
+            if cmd[1:3] == ["issue", "edit"]:
+                if "--add-label" in cmd:
+                    self.labels.add("hand")
+                    event = "labeled"
+                else:
+                    self.labels.discard("hand")
+                    event = "unlabeled"
+                self.events.append({"id": len(self.events) + 1, "event": event,
+                                    "actor": {"id": 42, "type": "Bot"}, "label": {"name": "hand"}})
+                return 0, ""
+            if cmd[1:3] == ["issue", "view"]:
+                return 0, json.dumps({"title": "Tidy a.txt", "state": "OPEN",
+                                      "labels": [{"name": label} for label in self.labels]})
             if cmd[1:3] == ["pr", "list"]: return 0, json.dumps([{"number": self.pr}] if self.pr else [])
             if cmd[1:3] == ["pr", "create"]: return 0, "https://github.com/o/r/pull/77\n"
             return 0, "gho_dummyOwnerToken0123456789\n" if cmd[1:3] == ["auth", "token"] else ""

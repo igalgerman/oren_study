@@ -3642,7 +3642,7 @@ def blockers_tick():
                 read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
     if r is not None and full:
         try:
-            import groom
+            import codex_task, groom, world_map
             path = R.RUNS / "inbox_waits.json"
             state = groom._read(path, {})
             try:
@@ -3653,7 +3653,16 @@ def blockers_tick():
                     auto_wait_pass(c, read, log, cards=stuck_wire.cards_now(now), wait_state=state)
                 except Exception as e:
                     log(f"auto-wait: failed: {type(e).__name__}: {e}")
-                groom.inbox_waits(now, trusted, state, lambda t: _send_to("inbox", t), log, trusted=R.trust.ok)
+                claims = R.RUNS / "codex"
+                open_pr = {n for _, pr in world_map.all_prs(c) if pr.get("state") == "OPEN"
+                           for n in groom.pr_names(pr)}
+                snapshot = [{**i, "open_pr": i["number"] in open_pr} for i in trusted]
+                groom.inbox_waits(now, snapshot, state, lambda t: _send_to("inbox", t), log,
+                                  trusted=R.trust.ok, running=codex_task.active_hands(claims, R.pid_alive))
+                if any(claims.glob("hand-*.json")) or any(claims.glob("approved-*.json")):
+                    env = codex_task.Env()
+                    with contextlib.suppress(codex_task.B.Busy), codex_task.L.one_at_a_time(env.system):
+                        codex_task.reconcile_hands(env, c, R.pid_alive)
             finally:
                 groom._write(path, state)
         except Exception as e: log(f"inbox waits: {e!r}")
