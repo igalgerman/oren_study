@@ -254,6 +254,9 @@ def unwrap(stdout, entity, model="", now=None):
     return r if isinstance(r, str) else ""
 
 def _jsonl(name, since=0):
+    if name == "stats.jsonl":
+        from stats import read_events
+        return [e for e in read_events(RUNS / name) if isinstance(e, dict) and e.get("ts", 0) >= since]
     out = []
     try:
         for l in (RUNS / name).read_text(encoding="utf-8").splitlines():

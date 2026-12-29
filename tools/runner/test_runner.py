@@ -2322,7 +2322,8 @@ print("ok later blocker counts as done")
 _st = []
 _done = lambda: {"state": "done", "line": "RESULT: DONE https://p"}
 assert r.remote_task(7, "resolve it", lambda n, t, cwd: _st.append((n, t)) or {"ok": True}, _done, lambda s: None, lambda: 0) == "RESULT: DONE https://p"
-assert _st == [(7, "resolve it")]
+assert len(_st) == 1 and _st[0][0] == 7
+assert _st[0][1].startswith("resolve it") and r.TOKEN_NOTE in _st[0][1] and "TOKEN-RUN:" in _st[0][1]
 assert r.remote_task(7, "x", lambda n, t, cwd: {"ok": False, "error": "403"}, _done, lambda s: None, lambda: 0).startswith("RESULT: STUCK cloud start failed: 403")
 _t = iter(range(0, 10**6, 3600))
 assert r.remote_task(7, "x", lambda n, t, cwd: {"ok": True}, lambda: {"state": "working"}, lambda s: None, lambda: next(_t), timeout_s=3600).startswith("RESULT: STUCK")
