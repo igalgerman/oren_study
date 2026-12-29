@@ -674,8 +674,8 @@ class Install(unittest.TestCase):
     def test_3402_the_24h_strip_is_drawn_from_the_journal_samples(self):
         import journal_events as JE
         d = mk({"lanes.json": {"at": NOW + 10**7, "issues": [1]}})
-        JE.record_sample(d, NOW - 300, why="governor", workers=2, allowed=4, can_start=1, waits_you=0, blocked=1, prs=3, merged=1, problems=0)
-        JE.record_sample(d, NOW - 3600, why="governor", workers=3, allowed=4, can_start=0, waits_you=0, blocked=2, prs=3, merged="unknown", problems=1)
+        JE.record_sample(d, NOW - 300, why="governor", workers=2, allowed=4, can_start=1, waits_you=0, open_blocked=1, prs=3, merged=1, problems=0)
+        JE.record_sample(d, NOW - 3600, why="governor", workers=3, allowed=4, can_start=0, waits_you=0, open_blocked=2, prs=3, merged="unknown", problems=1)
         B.write(d, d / "board.json", NOW)
         h = json.loads((d / "board.json").read_text())["history"]
         self.assertEqual(len(h), 96); self.assertLess(h[0]["at"], h[-1]["at"])

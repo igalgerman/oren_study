@@ -20,6 +20,7 @@ import prio_ladder as PL
 import projects as P
 import runner as R
 import scrub as SC
+import stats
 import task_state as TS
 import topics as T
 
@@ -51,7 +52,7 @@ def pr_class(p):
     st = str((r[0].get("state") or r[0].get("conclusion") or "") if r else "").upper()
     return "green" if st == "SUCCESS" else "red" if st in ("FAILURE", "ERROR") else "wait"
 
-def build(issues, prs, deploy=None, lanes=None, scrub=None, now=None, known=None, repo_issues=None, repo_prs=None):
+def build(issues, prs, deploy=None, lanes=None, scrub=None, now=None, known=None, repo_issues=None, repo_prs=None, record=()):
     """-> the dict the card reads (see conStateClean in console_part.js). issues/prs: only this project's; titles go through `scrub`.
     #6596: `states` = how many open tasks are in each state of task_state.py (only the states that are not zero); `blocked` = the open-blocker state, never the label.
     repo_issues / repo_prs = the whole repo (a blocker or a PR may belong to another project); known = the board's own states {number: state}."""
@@ -70,7 +71,7 @@ def build(issues, prs, deploy=None, lanes=None, scrub=None, now=None, known=None
         labels = ETA._labels(i)
         name = PL.rung_name(labels, PL.rung_of(labels), hebrew=True)
         titles.append({"n": i["number"], "t": cut(name + " · " + scrub(i.get("title") or ""), 120)})
-    st = TS.count(opn, TS.facts(repo_issues or issues, repo_prs or prs, now=now), known)
+    st = TS.count(opn, TS.facts(repo_issues or issues, repo_prs or prs, now=now, record=record), known)
     return {"open": o, "states": {k: n for k, n in st.items() if n}, "blocked": st["blocked"], "human": len(waiting), "prs": prc,
             "deploy": deploy, "lanes": cut(scrub(lanes), 300) if lanes else None,
             "titles": titles}
@@ -150,6 +151,7 @@ def states(c, st, reg, now, run, gov=None, own=None):
         mine = repo == ghcache.REPO and repo in own
         out[name] = (repo, build(issues, prs, deploy_of(commits, st, repo, now), lanes, now=now,
                                  known=TS.board_states(R.RUNS, now) if mine else None,      # #6596: the board's own states (it knows the cards and the holds)
+                                 record=TS.merged_record(stats.read_events(R.RUNS / "stats.jsonl")) if mine else (),
                                  repo_issues=cache_issues if repo in own else None, repo_prs=cache_prs if mine else None))
     return out
 

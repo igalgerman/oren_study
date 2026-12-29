@@ -431,7 +431,8 @@ def incidents_view(runs, now=None):
     except Exception: return {"open": []}
 
 # ---------------------------------------------------------------- #3402: one `sample` event every 5 minutes (the timeline of #3313 reads these, nothing else)
-SAMPLE_FIELDS = ("workers", "allowed", "can_start", "waits_you", "blocked", "prs", "merged", "problems", "express", "owner")   # #4104: express / owner = how many of `workers` are express (express, P0, fast-path) / the owner's own (owner-worker, owner-now, manual)
+SAMPLE_FIELDS = ("workers", "allowed", "can_start", "waits_you", "open_blocked", "prs", "merged", "problems", "express", "owner")      # #6596: open_blocked = tasks with an open blocker; old samples' `blocked` (the label count) is never read
+# #4104: express / owner = how many of `workers` are express (express, P0, fast-path) / the owner's own (owner-worker, owner-now, manual)
 SAMPLE_WHY = {"poller down": "poller", "no ready work": "none ready", "cloud starts paused": "paused", "CI gate": "ci gate", "day limit used": "day limit", "lanes free, nothing started": "no start", "lanes free:": "partly idle", "governor": "governor"}      # #3373: "lanes free, nothing started" = idle_kind A (code "no start"): the governor allowed lanes, so it is never the word
 
 WHY_WORDS = ("poller", "none ready", "paused", "ci gate", "day limit", "no start", "partly idle", "start refused", "hand workers", "budget zero", "pc load", "disk", "dead sessions", "pass stale")      # #5068: the words that ARE a reason (each has a text on the console, test_board_check.py); 'governor' and 'unknown' are none
@@ -465,7 +466,7 @@ def why_of_pass(kind, runs, now):
     except Exception: return kind
 
 def record_sample(runs, now, why="unknown", **vals):
-    """#3402: ONE `sample` event: workers, allowed, can_start, waits_you, blocked, prs, merged (since the last sample), problems, why. A count that is not known is the word
+    """#3402: ONE `sample` event: workers, allowed, can_start, waits_you, open_blocked, prs, merged (since the last sample), problems, why. A count that is not known is the word
     `unknown` (never the last value, never 0). Counts and one short id only. Never raises. -> the event or None."""
     d = {k: (v if isinstance(v, int) and not isinstance(v, bool) and v >= 0 else "unknown") for k, v in ((k, vals.get(k)) for k in SAMPLE_FIELDS)}
     d["why"] = _short(why, 20)
@@ -488,7 +489,7 @@ def buckets(runs, now, span_s, step_s):
         i = int(e["ts"] // step_s) - first
         if not 0 <= i < n: continue
         d = e.get("detail") or {}; a = acc[i]; a["n"] += 1
-        for k, f in (("w", "workers"), ("a", "allowed"), ("r", "can_start"), ("b", "blocked"), ("m", "merged"), ("y", "waits_you")):
+        for k, f in (("w", "workers"), ("a", "allowed"), ("r", "can_start"), ("b", "open_blocked"), ("m", "merged"), ("y", "waits_you")):
             v = d.get(f)
             if isinstance(v, int) and not isinstance(v, bool): a[k].append(v)
             else: a["u"] = 1

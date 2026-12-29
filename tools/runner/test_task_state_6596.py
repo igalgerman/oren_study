@@ -57,6 +57,27 @@ for labels, body in ((["blocked"], "Due: 2030-01-01 09:00"), (["later"], ""), ([
     assert states([issue(4, labels, body)], [MERGED])[4][0] == "verifying", (labels, body)
 assert states([issue(4, ["later"])])[4][0] == "parked"      # `later` with no merged code stays set aside
 
+# ---- the merged PR has left the cache's 100 PRs: the lasting record and the lane line's `due` hold still say merged ----
+ev = lambda ts, kind, n=4: {"ts": ts, "issue": n, "event": kind}
+waits = issue(4, ["blocked"], "Due: 2030-01-01 09:00")
+merged = ev(NOW - 90000, "merged")
+rec = TS.merged_record([ev(NOW - 99000, "start"), merged, ev(NOW - 89900, "reopen"), ev(NOW - 89000, "deployed")])
+assert rec == {4}      # the runner's own reopen minutes after the merge is none
+assert states([waits], record=rec)[4][0] == "verifying"
+assert states([issue(4, ["later"])], record=rec)[4][0] == "verifying"
+assert states([waits], held={"due": [4]})[4][0] == "verifying"
+assert states([waits])[4][0] == "unsorted"      # nothing says merged
+for later in ("reopen", "start", "resolve", "retry"):
+    assert TS.merged_record([merged, ev(NOW - 100, later)]) == set(), later
+assert TS.merged_record([ev(NOW - 99000, "reopen"), merged, ev(NOW, "merged", 5)]) == {4, 5} and TS.merged_record(None) == set()
+assert CS.build([waits], [], now=NOW, record=rec)["states"] == {"verifying": 1}
+assert T.build_topics({"open": [issue(4, ["blocked"], "Due: 2030-01-01 09:00", title="Eps: e")], "closed": [], "prs": []}, [], NOW,
+                      {"default": "game", "project": {"game": {"repo": "o/g", "kind": "game"}}}, record=rec)[0][0]["status"] == "באימות"
+sys.path.insert(0, str(ROOT / "tools/herdr/factory-board"))
+import board as B
+w, part = B._work({"open": [waits], "open_complete": True, "prs": []}, set(), None, None, now=NOW, record=rec)
+assert part[4] == "verifying", part
+
 # ---- merging: an open PR; a finished run that waits for its merge ----
 assert states([issue(5, ["blocked"], "Blocked by: #6"), issue(6)], [OPEN_PR])[5][0] == "merging"
 assert states([issue(5, ["in-progress"])], [OPEN_PR], working=set())[5][0] == "merging"

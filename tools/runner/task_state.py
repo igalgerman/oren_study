@@ -23,10 +23,22 @@ _WAIT_LINE = re.compile(r"(?m)^Waits for (#\d+(?:, #\d+)*)(?:: same file (\S+))?
 
 def names(i): return {l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []}
 
-def facts(issues, prs=(), now=None, working=None, cards=None, held=None, ready=None, batch=None):
+OWN_REOPEN_S = 3600      # the runner's own reopen minutes after a merge (no `LIVE:` line yet) is not a reopen (runner.reopened_at's rule)
+
+def merged_record(events):
+    """-> {n} merged by the lasting record (stats.jsonl events): the PR cache keeps only 100 PRs (about a day). A later run (`start`, `resolve`,
+    `retry`) or a `reopen` an hour or more after the merge takes the task out again. None / no events = nothing."""
+    at = {}
+    for e in sorted((e for e in events or [] if isinstance(e.get("issue"), int) and isinstance(e.get("ts"), (int, float))), key=lambda e: e["ts"]):
+        n, kind = e["issue"], e.get("event")
+        if kind == "merged": at[n] = e["ts"]
+        elif kind in ("start", "resolve", "retry") or (kind == "reopen" and e["ts"] - at.get(n, e["ts"]) >= OWN_REOPEN_S): at.pop(n, None)
+    return set(at)
+
+def facts(issues, prs=(), now=None, working=None, cards=None, held=None, ready=None, batch=None, record=()):
     """What `of` reads besides the task itself. issues = every open issue of the repo (blockers are looked up here); prs = its PRs, open and merged.
     working / ready = the lane line's sets (None = unknown: the labels say); cards = the issues with an open card to the owner (None = unknown);
-    held = the lane line's hold record; batch = {member: batch number}."""
+    held = the lane line's hold record (its `due` = merged, waits for its Due time); batch = {member: batch number}; record = merged_record()."""
     opened, merged = set(), set()
     for p in prs or []:
         nums = {r.get("number") for r in p.get("closingIssuesReferences") or []}
@@ -37,6 +49,7 @@ def facts(issues, prs=(), now=None, working=None, cards=None, held=None, ready=N
         if state == "OPEN": opened |= nums
         elif state == "MERGED" or p.get("mergedAt"): merged |= nums
     if held is None: held = {"owner": sorted(ready_hold.owner_held(prs))}
+    merged |= set(record or ()) | set(held.get("due") or ())
     return {"open": {i["number"]: i for i in issues if str(i.get("state", "OPEN")).upper() == "OPEN"}, "open_pr": opened, "merged": merged,
             "working": working, "cards": cards, "held": held, "ready": ready, "batch": batch or {}, "now": time.time() if now is None else now}
 

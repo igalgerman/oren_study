@@ -1068,7 +1068,7 @@ def _real_holds(n, open_blk, gh, runs):
     stacked = runner_stack.stack_holders(n, gh.get("prs"), open_, Path(runs), released=False)
     return [b for b in open_blk if b not in stacked and not waits_owner(b)]
 
-def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=None, now=None):
+def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=None, now=None, record=()):
     """#3397: the ONE work breakdown. Every open issue is in exactly one of the nine states of GLOSSARY.md (#6596, task_state.py, the console and the topics table read the same function),
     so they sum to the open count. Each part: n, its top reasons with counts, and the first items.
     #3727: an issue is in "waits for you" only when it has an open card (a question or a merge card: `cards` = the issue numbers the console lists, None = unknown: the old rule stands);
@@ -1085,7 +1085,7 @@ def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=No
     idle = {r["n"] for r in running or [] if isinstance(r, dict) and r.get("waits")}; at_work = lambda n: "מחכה, בלי עובד" if n in idle else "סוכן עובד עליה"      # #5260: a row that only waits has no agent on it (#5272)
     waits_on = lambda bs: "מחכה ל-" + " ול-".join(f"#{b} {title(b)}" for b in bs[:2])
     # the lane line's ready rule first: a ready batch member still counts as can start (the one number)
-    f = TS.facts(list(by.values()), gh.get("prs"), now=now, working=set(working), cards=cards, held=held, ready=ready, batch={m: b for m, b in batch.items() if m not in (ready or ())})
+    f = TS.facts(list(by.values()), gh.get("prs"), now=now, working=set(working), cards=cards, held=held, ready=ready, batch={m: b for m, b in batch.items() if m not in (ready or ())}, record=record)
     for i in sorted(op, key=lambda i: i["number"]):
         n, L = i["number"], _names(i)
         rung = PL.rung_of(L, raised=1 if ready is not None and n in ready else None)      # #5720
@@ -1495,7 +1495,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
     counts = {"working": working_n, "allowed": None if plan is None else plan["allowed"], "can_start": can_start,
               "extra": None if working_n is None or running is None else sum(not r["waits"] for r in running) - working_n}   # #5068, #5272: busy rows outside the lane count (owner workers, hand-started runs): working + extra = the rows that use a worker
     cards = None if ny is None else {_window_n(i["q"].get("window")) for i in ny + not_yet if i["kind"] != "todo"} | {g for i in ny + not_yet if i["kind"] != "todo" for g in i["q"].get("gates") or [] if isinstance(g, int)} | {i["issue"] for i in ny + not_yet if i["kind"] == "todo" and isinstance(i.get("issue"), int)}   # #3933: a card also covers every issue it gates    # #3727: the issues that have an open question or merge card (the console's list); #4408: an open to-do step of the issue is its card too
-    wk, part_of = _work(gh, set((lanes or {}).get("issues") or []) | {r["n"] for r in own}, ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, reg, cards, running, runs, now)
+    wk, part_of = _work(gh, set((lanes or {}).get("issues") or []) | {r["n"] for r in own}, ready_set, (ll or {}).get("held") if ll_mode == "ok" else None, reg, cards, running, runs, now, TS.merged_record(events))
     if wk: wk["no_card"] = [n for n in wk.get("no_card") or [] if n not in _approver_retrying(runs) | _held_cards(runs, now)]     # #4672: an issue whose approver step is mid-retry is no WAITS-NO-CARD gap; #5056: nor one whose card waits for the daily round
     if wk and counts["can_start"] is not None:      # #6596: a task with an open PR is "merging", not "ready": the can-start number and the ready part stay one number
         counts["can_start"] = max(0, counts["can_start"] - sum(1 for n in ready_set or () if part_of.get(n) == "merging"))

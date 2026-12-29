@@ -130,13 +130,13 @@ def topic_eta(members, issues, events, now, pre):
     basis = f"{r['ahead']} לפניו, {r['per_hour']:.1f} מיזוגים בשעה, מחזור {r['cycle'] / 3600:.1f} שעות"
     return {"label": eta_text(r["ts"], now), "basis": basis}
 
-def build_topics(c, events, now, reg, known=None):
+def build_topics(c, events, now, reg, known=None, record=()):
     """-> (topics, key_of): every open P0-P2 issue + the issues closed in the window, grouped. c = the gh cache."""
     issues = {i["number"]: i for i in (c.get("open") or []) + (c.get("closed") or [])}
     since = now - WINDOW_DAYS * 86400
     top = assign(issues)
     prs = c.get("prs") or []
-    facts = TS.facts(c.get("open") or [], prs, now=now)
+    facts = TS.facts(c.get("open") or [], prs, now=now, record=record)
     pre = ETA.speed(issues, events, now)
     by = {}
     for n, i in sorted(issues.items()):
@@ -216,7 +216,7 @@ def range_counts(ev, a, b, since=None):
 
 # ---------- the view + the watchdog tick ----------
 def view(c, merged_rows, events, now, reg):
-    topics, key_of = build_topics(c, events, now, reg, TS.board_states(R.RUNS, now))
+    topics, key_of = build_topics(c, events, now, reg, TS.board_states(R.RUNS, now), TS.merged_record(events))      # `events` = stats.jsonl's
     return {"projects": sorted({t["project"] for t in topics}), "topics": topics, "events": events_of(c, merged_rows, key_of, now, reg),
             "since": window_start(now), "days": WINDOW_DAYS}       # the card cuts a range that starts earlier to it
 
