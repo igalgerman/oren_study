@@ -7,6 +7,7 @@ _login = trust.login   # fixtures: answer records / ANSWERED come from the App b
 trust.login = lambda c: _login(c) or (("oren-study-bot" if "owner-answer:" in (c.get("body") or "") or (c.get("body") or "").startswith("ANSWERED owner-q:") else "igalgerman") if isinstance(c, dict) else "")
 sys.argv.append("--dry-run")
 import runner as R, owner_q as OQ, merge_ok as M, merge as MG, qwin as QW
+M.CARD_ALLOWED = lambda *a: True; R.HIS_FILE_RENAMED = lambda pr, log=None: False      # #5299: which changes are the owner's: test_5299_no_merge_card.py
 R.APPROVER_OK = lambda *a, **k: False; R.APPROVER_ASK = lambda *a, **k: False   # #1607: these tests cover the owner path; test_approver.py covers the approver
 
 H1, H2 = "a" * 40, "b" * 40
@@ -49,8 +50,11 @@ PR = {"labels": [{"name": "no-automerge"}], "body": "Fixes #5", "title": "Tier R
       "comments": [{"body": "VERDICT: PASS", "author": {"login": "igalgerman"}, "createdAt": "2030-01-01T00:00:00Z"}]}
 CHECKS = [[{"name": "tests", "bucket": "pass"}]]
 ISSUE_L = {}
+import fakegh
 def fake_gh(*a, **k):
     calls.append(a)
+    if reply := fakegh.main_ci_reply(a):
+        return reply
     if a[:2] == ("pr", "view"):
         want = a[a.index("--json") + 1].split(",")
         return 0, json.dumps({k_: PR.get(k_) for k_ in want})

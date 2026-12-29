@@ -26,6 +26,8 @@ calls, PR, MAIN = [], {}, {}                              # MAIN: {commit sha: [
 LIST_OK = [True]
 def fake_gh(*a, **k):
     calls.append(a)
+    if reply := fakegh.main_ci_reply(a):
+        return reply
     if a[:2] == ("pr", "view"): return 0, json.dumps(PR)
     if a[:2] == ("pr", "diff"): return 0, TOOLDIFF
     if a[:2] == ("pr", "merge"): return 0, ""
@@ -66,13 +68,13 @@ PR.clear(); PR.update(pj(files=("tools/y.py",), armed=True)); MAIN.clear(); MAIN
 rc, line = MG.merge_pr("7"); assert rc == 1 and len(disarms()) == 1 and "disarmed" in line, (rc, line)
 calls.clear(); rc, lines = MG.sweep_armed(); assert rc == 0 and len(disarms()) == 1 and any("tools/y.py" in l for l in lines), (rc, lines, calls)
 PR["autoMergeRequest"] = None; calls.clear(); MAIN.clear(); rc, lines = MG.sweep_armed(); assert not lines and not disarms(), "an armed PR with no shared file is left alone"
-# 5. an injected guard decides alone (block=): the stale rule is not asked
+# 5. an injected guard cannot bypass the stale CI check
 PR.clear(); PR.update(pj(files=("tools/y.py",))); MAIN.clear(); MAIN.update({"c" * 40: ["tools/y.py"]}); calls.clear()
-rc, line = MG.merge_pr("7", block=lambda pr: ""); assert rc == 0 and len(merges()) == 1, (rc, line)
+rc, line = MG.merge_pr("7", block=lambda pr: ""); assert rc == 1 and not merges() and "tools/y.py" in line, (rc, line)
 # 6. unreadable (the listing fails, no checks, no start time): nothing is refused for it (GitHub's own gate and the other rules stay)
 LIST_OK[0] = False; calls.clear(); rc, line = MG.merge_pr("7"); LIST_OK[0] = True; assert rc == 0 and len(merges()) == 1, (rc, line)
 PR.clear(); PR.update(pj(files=("tools/y.py",), checks=[{"name": "tests", "workflowName": "tests", "conclusion": "SUCCESS", "status": "COMPLETED"}])); calls.clear()
-rc, line = MG.merge_pr("7"); assert rc == 0 and len(merges()) == 1 and not [a for a in calls if a[:1] == ("api",)], "no start time: no main listing at all"
+rc, line = MG.merge_pr("7"); assert rc == 0 and len(merges()) == 1 and not [a for a in calls if a[:1] == ("api",) and "/commits?" in a[1]], "no start time: no main listing at all"
 # 7. a new head (main merged in, CI ran again) starts a later CI: the old main change is no longer 'after'
 PR.clear(); PR.update(pj(files=("tools/y.py",), started=iso(15))); MAIN.clear(); calls.clear()
 def later(*a, **k):

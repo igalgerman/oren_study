@@ -165,6 +165,7 @@ class GovernorState(TypedDict, total=False):
     shift: int
     need: float
     n_hi: float
+    n_hi_week: float       # n_hi without the 5h cap (#6455)
     n_lo: int
     n_week: float
     reserve: float

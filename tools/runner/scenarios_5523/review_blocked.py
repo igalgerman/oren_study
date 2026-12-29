@@ -82,4 +82,4 @@ def scenario():
 
     # the reviewer is told where to say it is stuck
     p = R.remote_review_prompt(701, 7010)
-    assert "RESULT: STUCK review of PR #7010" in p and "gh issue comment 701" in p, p[-900:]
+    assert "RESULT: STUCK review of PR #7010" in p and "/issues/701/comments -F body=@" in p, p[-900:]

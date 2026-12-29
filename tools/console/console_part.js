@@ -131,8 +131,19 @@ async function conQueuedMsgs(env){return ((await env.DB.prepare("SELECT id,kind,
    Cache API), also for the merge card and reason lookups of the page's lists. Every write of a row the card shows calls conBump: the next call, in ANY instance, sees another number in con_gen (a one-row read) and reads again.
    A new writer of those rows must be added to CON_CARD_WRITES / CON_CARD_TOOLS (or call conBump itself). */
 const CON_Q_CACHE_S=300,conShMem=new WeakMap();
+/* #6442 the database rows brake: the PC's meter (d1_meter_tick.py) POSTs /api/console/brake at 70 percent of the day's rows; kept in con_gen row 2 as the ms it ends (never past the next 00:00 UTC, it ends by itself).
+   While on, the question card, the console state, the topics, the journal, the diary and the factory read answer from a cache of up to CON_BRAKE_CACHE_S. It lives here, so an old open chat window is slowed too. The owner's answers and every write are never touched.
+   Each instance looks at the row once a minute; a failed read is "off". */
+const CON_BRAKE_CACHE_S=900,conBrakeMem=new WeakMap();
+async function conBrakeUntil(env,now){let m=conBrakeMem.get(env.DB);
+ if(!m||now-m.at>=60e3||now<m.at){let until=0;try{until=((await env.DB.prepare('SELECT n FROM con_gen WHERE id=2').first())||{}).n||0;}catch(e){}conBrakeMem.set(env.DB,m={at:now,until});}
+ return now<m.until?m.until:0;}
+/* the cache seconds to use: the usual `base`, or longer while the brake is on (never past its end) */
+async function conTtl(env,now,base){const until=await conBrakeUntil(env,now);return until?Math.max(base,Math.min(CON_BRAKE_CACHE_S,Math.ceil((until-now)/1e3))):base;}
+/* a read that is not cached at all unless the brake is on */
+async function conSlow(env,origin,name,compute){const now=Date.now();return (await conBrakeUntil(env,now))?conShared(env,origin,name,compute):compute(now);}
 async function conShared(env,origin,name,compute){
- const ttl=env.QUESTIONS_CACHE_S==null?CON_Q_CACHE_S:Math.max(0,Number(env.QUESTIONS_CACHE_S)||0),now=Date.now();if(!ttl)return compute(now);
+ const now=Date.now(),ttl=await conTtl(env,now,env.QUESTIONS_CACHE_S==null?CON_Q_CACHE_S:Math.max(0,Number(env.QUESTIONS_CACHE_S)||0));if(!ttl)return compute(now);
  const gen=((await env.DB.prepare('SELECT n FROM con_gen WHERE id=1').first())||{}).n||0;/* read BEFORE the rows: a write during the read reloads next time */
  let mem=conShMem.get(env.DB);if(!mem)conShMem.set(env.DB,mem=new Map());
  const fresh=e=>!!e&&e.gen===gen&&now-e.at<ttl*1e3,keep=e=>{if(mem.size>40)mem.clear();mem.set(name,e);return e.v;};
@@ -174,6 +185,13 @@ async function conRoute(req,env,u){
   if(o.merge&&Number.isInteger(o.merge.pr)&&/^[0-9a-f]{40}$/.test(o.merge.head||'')){await env.DB.prepare('INSERT OR IGNORE INTO merge_cards(repo,key,pr,head,at) VALUES(?,?,?,?,?)').bind(o.repo,o.key,o.merge.pr,o.merge.head,now).run();await env.DB.prepare('INSERT OR IGNORE INTO merge_card_links(repo,key,link) VALUES(?,?,?)').bind(o.repo,o.key,conLink(o.merge.link)).run();}/* #2869 a merge card: tied to this exact head */
   await conPushNew(env,o.repo,o.key,u.origin);/* #879 one push per NEW question (never for an update, a notice or an answered one) */
   return J({ok:true,created:true});}
+ if(p==='/api/console/brake'){/* #6442 the rows brake is switched on by the PC's meter, with the push key */
+  if(!post)return J({error:'method'},405);
+  if(!(await conAuth(req,env.CONSOLE_PUSH_KEY)))return J({error:'forbidden'},403);
+  const now=Date.now();if(!Number.isInteger(o.until)||o.until<=now)return J({error:'bad request'},400);
+  const until=Math.min(o.until,(Math.floor(now/864e5)+1)*864e5);
+  await env.DB.prepare('INSERT INTO con_gen(id,n) VALUES(2,?) ON CONFLICT(id) DO UPDATE SET n=excluded.n').bind(until).run();conBrakeMem.delete(env.DB);
+  return J({ok:true,until});}
  if(p==='/api/console/key-store')return post?conStoreKey(req,env,o):J({error:'method'},405);/* #5728 write only */
  /* #866 the silent-PC tick (see conPcSilence): its own watch key, GET or POST, no body */
  if(p==='/api/console/pc-watch'){
@@ -387,7 +405,7 @@ async function conRoute(req,env,u){
  if(p==='/api/console/topics'){
   if(!(post||get))return J({error:'method'},405);
   if(!(await (post?conAuth(req,env.CONSOLE_PUSH_KEY):conAuthS(req,env,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
-  if(get){const r=await env.DB.prepare('SELECT at,body FROM topics_view WHERE id=1').first();return J(r?{at:r.at,...JSON.parse(r.body)}:{at:null,projects:[],topics:[],events:{merged:[],closed:[],opened:[]}});}
+  if(get){const r=await conSlow(env,u.origin,'topics',()=>env.DB.prepare('SELECT at,body FROM topics_view WHERE id=1').first());return J(r?{at:r.at,...JSON.parse(r.body)}:{at:null,projects:[],topics:[],events:{merged:[],closed:[],opened:[]}});}
   const v=conTopicsClean(o);if(!v)return J({error:'bad request'},400);
   await env.DB.prepare('INSERT OR REPLACE INTO topics_view(id,at,body) VALUES(1,?,?)').bind(Date.now(),JSON.stringify(v)).run();
   return J({ok:true,topics:v.topics.length});}
@@ -425,13 +443,13 @@ async function conRoute(req,env,u){
  if(p==='/api/console/now'){
   if(!get)return J({error:'method'},405);
   if(!(await conAuthS(req,env,env.CONSOLE_READ_KEY)))return J({error:'forbidden'},403);
-  const r=(await conStates(env,'now'))[0];return J(r?{at:r.at,repo:r.repo,...r.state}:{at:null});}
+  const r=(await conSlow(env,u.origin,'now',()=>conStates(env,'now')))[0];return J(r?{at:r.at,repo:r.repo,...r.state}:{at:null});}
  /* #888 per-project status ('מה קורה'): the watchdog pushes ONE small json per project (push key, at most 10 KB), the card reads them (read key).
     Shared with #880 (one table, one push). Only counts and scrubbed issue titles; never play data (#786). `at` = the push time (the card's 'ישן' test). */
  if(p==='/api/console/state'){
   if(!(post||get))return J({error:'method'},405);
   if(!(await (post?conAuth(req,env.CONSOLE_PUSH_KEY):conAuthS(req,env,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
-  if(get){const pj=u.searchParams.get('project');if(pj!=null&&!conStr(pj,60))return J({error:'bad request'},400);return J({states:await conStates(env,pj)});}
+  if(get){const pj=u.searchParams.get('project');if(pj!=null&&!conStr(pj,60))return J({error:'bad request'},400);return J({states:await conSlow(env,u.origin,'state-'+encodeURIComponent(pj||''),()=>conStates(env,pj))});}
   if(!conStr(o.project,60)||!conRepo(o.repo))return J({error:'bad request'},400);
   const smax=o.project==='journal'?CON_JOURNAL_IN_MAX:CON_STATE_MAX,sz=x=>new TextEncoder().encode(JSON.stringify(x==null?null:x)).length;if(sz(o.state)>smax)return J({error:'too big (max '+smax+' bytes)'},413);
   const v=(o.project==='health'?conHealthClean:o.project==='now'?conNowClean:o.project==='weekly'?conWeeklyClean:o.project==='journal'?conJournalClean:conStateClean)(o.state);if(!v)return J({error:'bad request'+(o.project==='journal'&&conJWhy?' ('+conJWhy+')':'')},400);
@@ -457,7 +475,7 @@ async function conRoute(req,env,u){
    return J(out);}
   if(!((await conAuth(req,env.JOURNAL_READ_KEY))||(await conAuthS(req,env,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
   const qy=conEvQuery(u);if(qy.err)return J({error:'bad request: '+qy.err},400);
-  const ttl=env.EVENTS_CACHE_S==null?CON_EVT_CACHE_S:Math.max(0,Number(env.EVENTS_CACHE_S)||0),ck=u.origin+'/__events-cache?'+qy.key,now=Date.now();
+  const now=Date.now(),ttl=await conTtl(env,now,env.EVENTS_CACHE_S==null?CON_EVT_CACHE_S:Math.max(0,Number(env.EVENTS_CACHE_S)||0)),ck=u.origin+'/__events-cache?'+qy.key;
   const cApi=typeof caches!=='undefined'&&caches.default?caches.default:null;
   if(ttl>0){
    if(cApi){const c=await cApi.match(new Request(ck));if(c)return new Response(await c.text(),{status:200,headers:{...JH,'x-events-cache':'hit'}});}
@@ -474,11 +492,12 @@ async function conRoute(req,env,u){
   if(!(get||post))return J({error:'method'},405);
   if(get){
    if(!((await conAuth(req,env.JOURNAL_READ_KEY))||(await conAuthS(req,env,env.CONSOLE_READ_KEY))))return J({error:'forbidden'},403);
-   const r=await env.DB.prepare("SELECT json,at FROM console_state WHERE project='journal'").first(),now=Date.now();
+   return J(await conSlow(env,u.origin,'journal',async now=>{
+   const r=await env.DB.prepare("SELECT json,at FROM console_state WHERE project='journal'").first();
    const added=((await env.DB.prepare('SELECT id,at,source,kind,text,task,corrects FROM journal_adds ORDER BY id DESC LIMIT 50').all()).results)||[];
    let v=null;try{v=r?JSON.parse(r.json):null;}catch(e){}
-   return J({api:1,at:now,state:!v?'unknown':now-r.at>CON_JOURNAL_STALE_MS?'stale':'ok',pushed_at:v?r.at:null,store:v?v.store:null,workers:v?v.workers:null,lanes:v?v.lanes:null,
-    incidents_open:v?v.incidents_open:null,incident:v?(v.incident||{state:'unknown'}):null,forecast:v?v.forecast:null,items:v?(v.items||null):null,day:v?(v.day||null):null,week:v?(v.week||null):null,nd:v?(v.nd||null):null,pj:v?(v.pj||null):null,built_at:v?v.at:null,pc_off:v?(v.pc_off||[]):[],added});}
+   return {api:1,at:now,state:!v?'unknown':now-r.at>CON_JOURNAL_STALE_MS?'stale':'ok',pushed_at:v?r.at:null,store:v?v.store:null,workers:v?v.workers:null,lanes:v?v.lanes:null,
+    incidents_open:v?v.incidents_open:null,incident:v?(v.incident||{state:'unknown'}):null,forecast:v?v.forecast:null,items:v?(v.items||null):null,day:v?(v.day||null):null,week:v?(v.week||null):null,nd:v?(v.nd||null):null,pj:v?(v.pj||null):null,built_at:v?v.at:null,pc_off:v?(v.pc_off||[]):[],added};}));}
   if(!(await conAuth(req,env.JOURNAL_ADD_KEY)))return J({error:'forbidden'},403);
   const t=conJournalAddClean(o);if(!t)return J({error:'bad request'},400);
   if(t.corrects!=null&&!(await env.DB.prepare('SELECT 1 AS x FROM journal_adds WHERE id=?').bind(t.corrects).first()))return J({error:'bad request'},400);
@@ -499,7 +518,7 @@ async function conRoute(req,env,u){
   const hours=hrs==null?48:+hrs,now=Date.now();
   /* the read is cheap to repeat (D1 is shared with the kid's saves): ONE answer (all 48 h of events, no filter) is cached 60 s, AFTER the key check (a refused key never reaches the cache), and every filter is applied to that copy,
      so a poller that changes the query string still costs at most one D1 read a minute. Cache API when there is one, else this isolate's memory. FACTORY_CACHE_S (a plain variable, 0 = off) exists for the tests. */
-  const ttl=env.FACTORY_CACHE_S==null?60:Math.max(0,Number(env.FACTORY_CACHE_S)||0),ck=u.origin+'/__factory-cache';
+  const ttl=await conTtl(env,now,env.FACTORY_CACHE_S==null?60:Math.max(0,Number(env.FACTORY_CACHE_S)||0)),ck=u.origin+'/__factory-cache';
   const cApi=typeof caches!=='undefined'&&caches.default?caches.default:null;
   const view=(b,hit)=>{const t=Date.now()/1000;b.events={...b.events,hours,from:Math.floor(t-hours*3600),filters:{source:src,severity:sev,issue:iss==null?null:+iss},
    items:b.events.items.filter(e=>e.t>=t-hours*3600&&(src==null||e.s===src)&&(sev==null||e.v===sev)&&(iss==null||String(e.k)===iss))};
@@ -1152,8 +1171,8 @@ function conStatusView(rows,project,now){
  return {projects:names,selected:sel,cards,stale:cards.some(c=>c.stale),empty:!all.length};}
 /* end conStatusView */
 const CON_STATUS_URI='ui://console/status.html';
-async function conStatus(env,project){
- const rows=await conStates(env);
+async function conStatus(env,project,origin){
+ const rows=await conSlow(env,origin,'status',()=>conStates(env));
  const v=conStatusView(rows,project,Date.now());
  const text=v.empty?'עוד אין נתונים':v.cards.length+' פרויקטים'+(v.stale?' · ישן: אולי המחשב כבוי':'');
  return {text,sc:{rows,selected:v.selected,now:Date.now()}};}
@@ -1224,8 +1243,8 @@ async function conToolRun(name,a,env,origin){
   if(!dup)await env.DB.prepare("INSERT INTO console_cmds(cmd,arg,confirm,created_at) VALUES('approve',?,0,?)").bind(arg,Date.now()).run();
   return conMcpT('התשובה נשלחה; היא תיכנס לתוקף תוך דקה',{queued:true});}
  if(name==='refresh_questions'){const v=await conQuestions(env,origin);return conMcpT(v.title,{count:v.count,questions:v.raw,pending:v.pending},{code:await conNewOtc(env)});}
- if(name==='show_status'||name==='refresh_status'){const pj=a&&typeof a.project==='string'&&a.project.length<=60?a.project:null;const v=await conStatus(env,pj);return conMcpT(v.text,v.sc);}
- if(name==='show_topics'||name==='refresh_topics'){const v=await conTopics(env);return conMcpT(v.text,v.sc);}
+ if(name==='show_status'||name==='refresh_status'){const pj=a&&typeof a.project==='string'&&a.project.length<=60?a.project:null;const v=await conStatus(env,pj,origin);return conMcpT(v.text,v.sc);}
+ if(name==='show_topics'||name==='refresh_topics'){const v=await conSlow(env,origin,'topics-card',()=>conTopics(env));return conMcpT(v.text,v.sc);}
  if(name==='decide_answer'){
   const fail=(m,meta)=>conMcpT(m,{error:m},meta||null,1);
   if(!a||!conRepo(a.repo)||!conKey(a.key)||(a.decision!=='undo'&&a.decision!=='approve'))return fail('בקשה לא תקינה');

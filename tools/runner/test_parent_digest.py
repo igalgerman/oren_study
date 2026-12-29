@@ -19,7 +19,7 @@ assert D.digest([{"k": "ss"}, {"k": "scr"}]) is None and D.digest([]) is None   
 
 assert D.run(DAY, getter([]), send) == "no-play" and not sent                        # nothing sent on a day without play
 assert not D.marker(DAY).exists()
-assert D.run(DAY, getter(PLAY), lambda t: 0) == "failed" and not D.marker(DAY).exists()   # channel down: retry later
+assert D.run(DAY, getter(PLAY), lambda t: 0) == "delivery failed" and not D.marker(DAY).exists()   # channel down: retry later
 assert D.run(DAY, getter(PLAY), send) == "sent" and len(sent) == 1 and sent[0].count("\n") == 2
 assert D.run(DAY, getter(PLAY), send) == "already" and len(sent) == 1                # once per day
 
@@ -39,4 +39,15 @@ assert sent[0] == "\n".join(D.digest(KID)) and "maze" not in sent[0] and "1 " in
 assert not hasattr(D, "TG") and D.run("2026-11-30", getter(KID), None) == "sent"
 assert (D.HOME / "digest" / "2026-11-30.txt").read_text(encoding="utf-8").strip() == "\n".join(D.digest(KID)) and D.marker("2026-11-30").exists()
 assert D.run("2026-11-30", getter(KID), None) == "already"
+# #6441: a failed run says which step failed: no key, read failed, delivery failed
+import contextlib, io
+def down(q): raise OSError("Zorblat")
+assert D.run("2026-12-01", down, send) == "read failed"
+real = D.PL.read_token; D.PL.read_token = lambda: ""
+assert D.run("2026-12-01", None, send) == "no key"; D.PL.read_token = real
+for result, code in (("no key", 1), ("read failed", 1), ("delivery failed", 1), ("sent", 0), ("no-play", 0)):
+    real_run, D.run = D.run, lambda day: result; out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err): assert D.main(["day", DAY]) == code, result
+    D.run = real_run
+    assert err.getvalue() == (f"play-data-reason: {result}\n" if code else ""), (result, err.getvalue())
 print("ok")

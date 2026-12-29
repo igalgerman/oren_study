@@ -91,7 +91,7 @@ except backup.Refused: pass
 
 pc = machine("pc"); fill(pc); key = TMP / "usb/pc.pem"
 STATE = TMP / "state.json"
-alarms, cards = [], []
+alarms, cards, olds = [], [], []      # olds: the "restore would take an old copy" alarm (#6460, section 9b), kept apart from the others
 def here(now):
     """The attempt of a tick, run in this process at the tick's time (section 10 starts the real one)."""
     def start(state):
@@ -99,7 +99,7 @@ def here(now):
         return os.getpid()
     return start
 def tick(now, card_ok=True):
-    drive.tick(state=STATE, now=now, start=here(now), alarm=lambda *a: alarms.append(a) or "told", card=lambda mb, since=0: cards.append(mb) or card_ok, log=lambda m: None)
+    drive.tick(state=STATE, now=now, start=here(now), alarm=lambda *a: (olds if a[1] == "old" else alarms).append(a) or "told", card=lambda mb, since=0: cards.append(mb) or card_ok, log=lambda m: None)
     return json.loads(STATE.read_text(encoding="utf-8"))
 
 # 1. not connected: nothing goes to Google; ONE owner to-do item that carries the size; a failed card is tried again
@@ -396,6 +396,48 @@ for t in (T + 144 * H, T + 144 * H + 300, T + 144 * H + 600):
 assert len(got) == 2 and "old22" in g.files, got
 drive._save(drive.state_file(), json.loads(STATE.read_text()))
 rc, out, err = cli("upload"); assert rc == 0 and "nothing was pruned" in out and "old22" in g.files, (out, err)
+
+# 9b. #6460: the copy a restore would take is more than 2 days old = one BACKUP alarm with its date; a looked-at hold is accepted by name, an unexplained one stays held
+acc = machine("accept"); fill(acc); STATE.unlink(missing_ok=True); g.files.clear(); g.fail = set(); alarms.clear(); olds.clear()
+assert backup.main(["new-key", str(TMP / "usb/acc.pem")]) == 0
+put(drive.token_file(), token)
+for i in range(10): put(acc["runs"] / f"{i}.txt", "x" * 1000)
+A = NOW + 200 * 24 * H
+assert tick(A)["restore_at"] == A
+for i in range(10): (acc["runs"] / f"{i}.txt").unlink()
+st = tick(A + 24 * H); assert st["held"] and st["restore_at"] == A and olds == [], st
+tick(A + 48 * H); assert olds == [], "2 days is not more than 2 days"
+st = tick(A + 72 * H); tick(A + 72 * H + 300)
+assert len(olds) == 1 and olds[0][0] == "BACKUP" and israel_time.fmt(A) in olds[0][2] and "Who must act" in olds[0][2], olds
+(shrunk_alarm,) = alarms; assert "drive.py accept --copy" in shrunk_alarm[2], shrunk_alarm
+# unexplained: it stays held, the next run too; a wrong or an older copy is not accepted
+newest, older = [f["name"] for f in drive.checked_copies(drive.access())][:2]
+drive._save(drive.state_file(), st)
+for wrong in ("no-such", older):
+    rc, out, err = cli("accept", "--copy", wrong); assert rc == 1 and newest in err and json.loads(drive.state_file().read_text()) == st, (rc, out, err)
+assert drive.pick(drive.checked_copies(drive.access()))["name"] != newest
+g.fail = {"mark"}; rc, out, err = cli("accept", "--copy", newest); g.fail = set()
+assert rc == 1 and json.loads(drive.state_file().read_text()) == st, "Drive did not take the mark: nothing changes here"
+# looked at and accepted: a normal restore takes it, and the next run is measured against it
+rc, out, err = cli("accept", "--copy", newest); assert rc == 0 and newest in out, (rc, out, err)
+new = json.loads(drive.state_file().read_text())
+assert new["counts"] == st["held"] and "held" not in new and "held_alarmed" not in new and new["restore_at"] == A + 72 * H, new
+rc, out, err = cli("restore", "--key", TMP / "usb/acc.pem", "--to", TMP / "accepted"); assert rc == 0 and newest in out and not err, (rc, out, err)
+STATE.write_text(json.dumps(new)); st = tick(A + 96 * H); assert "held" not in st and st["restore_at"] == A + 96 * H, st
+rc, out, err = cli("accept", "--copy", newest); assert rc == 1 and "no hold" in err, (rc, out, err)
+
+# 9c. #6460: `test-restore --key -` takes the private key from stdin and never writes it to a file
+def with_stdin(data, *args):
+    with patch.object(sys, "stdin", io.TextIOWrapper(io.BytesIO(data))): return cli(*args)
+if hasattr(os, "memfd_create"):
+    pem = (TMP / "usb/acc.pem").read_bytes()
+    def holders(): return [f for f in TMP.rglob("*") if f.is_file() and f.read_bytes() == pem]
+    before = holders()
+    rc, out, err = with_stdin(pem, "test-restore", "--key", "-"); assert rc == 0 and "test restore ok" in out and holders() == before and "PRIVATE" not in out + err, (rc, out, err)
+    rc, out, err = with_stdin(b"", "test-restore", "--key", "-"); assert rc == 1 and "no key" in err, (rc, out, err)
+    drive.token_file().unlink(); g.log.clear()
+    rc, out, err = with_stdin(pem, "test-restore", "--key", "-"); assert rc == 1 and "connect" in err and g.log == [], "stdin is the key: it cannot also answer a sign-in"
+    put(drive.token_file(), token)
 
 # 10. #6017: the upload is its own process. PROC is a real child process: `tick` = a watchdog that ticks and exits, else the upload it starts, held at Google until a `go` file
 import procs
