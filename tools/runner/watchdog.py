@@ -356,7 +356,10 @@ def alarm_digest_flush():
 def _alarm_send(rule, subject, text, info, every):
     import alerts, notes
     if rule in alerts.REMOVED_RULES: return "dropped"      # #3374: no action in 7 days: the alarm is gone, and so is its log line
-    if info and notes.info_only(text): notes.board(text); log(f"board (info-only) {rule} {subject}: " + text[:160]); return "board"   # #1759
+    if info and (rule in ("STUCK", "WEEK-FILL") or notes.info_only(text)):
+        notes.board(text)
+        log(f"alarm {rule} {subject}: board: " + text[:160])
+        return "board"
     out = alerts.raise_alarm(rule, subject, text, info, tell=lambda t: _send_orch(t + __import__("alarm_do").hint(rule, subject)), every=every, **({"orch_state": "live", "health": {}, "digest_h": 0} if _place.get("here") is False else {}))   # #1216: alarms never wait in the notes batch (alerts.py dedupes them and needs the send result for its inspector fallback)
     log(f"alarm {rule} {subject}: {out}: " + text[:160])
     return out
@@ -1279,7 +1282,7 @@ def privacy_tick(now=None, cache=None, gh=None):
 DUE_SLOW_S = 5     # #4971: a part of due_tick slower than this is named in the log (the step budget is 20 s)
 
 def due_tick(gh=None, now=None):
-    """#241, every 10 min: a passed 'Due:' line in an open issue -> one 'Due reached' comment + the orchestrator (+ owner popup).
+    """#241, every 10 min: post the due receipt and dispatch to the role that has work.
     #4971: ONE GitHub read per pass (open issues with comments, due.read_open), shared by due.tick and task_trigger.tick (it used to list
     every issue, open and closed, again); each part's time is logged when slow, so a slow call is named."""
     import due, task_trigger, p0_watch, time as _t
@@ -1292,7 +1295,10 @@ def due_tick(gh=None, now=None):
         finally: times[name] = _t.monotonic() - t0
     tt_due = now - _task_trigger_at[0] >= task_trigger.EVERY_S
     issues = part("read", lambda: due.read_open(gh)) if (due.due_now(now) or tt_due) else False
-    part("due", lambda: due.tick(gh=gh, tell=tell, log=log, now=now, issues=issues))
+    def remind(rule, subject, text):
+        alarm(rule, subject, text)
+
+    part("due", lambda: due.tick(gh=gh, remind=remind, log=log, now=now, issues=issues))
     if tt_due:      # #4352: watched groups / 'Due-task: executor' -> one TASK to the executor (PC)
         _task_trigger_at[0] = now
         try: part("task_trigger", lambda: task_trigger.tick(gh=gh, now=now, issues=issues))
@@ -2585,11 +2591,11 @@ def in_progress_nums():
     return open_numbers_with_label("in-progress")
 
 def open_issue_labels():
-    """#5068: {open issue number: [label names]} from the ONE shared open-issue list (_gh_read: REST, ETag, a 304 is free). None when GitHub can't be read."""
-    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels")
+    """#5068: {open issue number: [label names]} from the ONE shared open-issue list (_gh_read: REST, ETag, a 304 is free). None when GitHub can't be read. #6529: with the task's merge gate (label_names)."""
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,body")
     try:
         if rc: return None
-        return {int(i["number"]): [l.get("name") for l in i.get("labels") or []] for i in json.loads(out or "[]")}
+        return {int(i["number"]): MO.label_names(i) for i in json.loads(out or "[]")}
     except (ValueError, KeyError, TypeError, AttributeError): return None
 
 def open_numbers_with_label(label):
@@ -2604,7 +2610,10 @@ def stuck_tick(ts, now=None):
     held = in_progress_nums() if nums else None
     alarms, lanes = stuck_runs(ts, {n: run_mtime(n) for n in nums}, now, float(R.CFG.get("stuck_hours", 2)), _stuck, held, gaps=PD.load())
     for n, text in alarms: log("#248 " + text)
-    for n, t in alarms: alarm("STUCK", f"run-{n}", f"STUCK RUN (watchdog #248): {t}")
+    for n, t in alarms:
+        status = _stuck[n]["again"]
+        subject = f"run-{n}-counted" if status else f"run-{n}"
+        alarm("STUCK", subject, f"STUCK RUN (watchdog #248): {t}", info=status)
     try: (R.RUNS / "stuck_lanes.json").write_text(json.dumps(lanes), encoding="utf-8")
     except OSError: pass
 
@@ -2729,8 +2738,8 @@ def merge_ok_sweep_tick():
         rc, out = _pl_read("number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files,baseRefName")
     if rc: return
     by = {}                                                        # #3632: the issue labels of ALL PRs from ONE issue list (it was one `issue view` per PR: 40 PRs = 40 reads)
-    rc2, out2 = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels")   # #4692: shared REST list
-    try: by = {i["number"]: [l.get("name") for l in i.get("labels") or []] for i in json.loads(out2 or "[]")} if rc2 == 0 else {}
+    rc2, out2 = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,body")   # #4692: shared REST list; #6529: the body says a task's merge gate
+    try: by = {i["number"]: MO.label_names(i) for i in json.loads(out2 or "[]")} if rc2 == 0 else {}
     except (ValueError, KeyError, TypeError, AttributeError): by = {}
     fallback = [0]
     def labels_of(n):
@@ -3872,7 +3881,7 @@ def week_fill_tick():
     try: hold = R.gov_hold(gv, now)
     except Exception: hold = None
     why = f"the governor holds 0 lanes on purpose (rule {hold.get('rule') or 'governor'}), resume {hold.get('resume') or 'when the budget allows'}" if hold else ""
-    def alarm_out(t): alarm("WEEK-FILL", "forecast", t)
+    def alarm_out(t): alarm("WEEK-FILL", "forecast", t, info=True)
     st = WF.load(R.RUNS)
     held = R.budget_zero.held(gv, now)
     fresh = now - (c.get("ts") or 0) <= 300

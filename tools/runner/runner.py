@@ -869,7 +869,7 @@ def finish_issue(n, text, live=None):
         if OWNER_REPORTED in labels: set_labels(n, add=["ready-for-agent"], remove=["in-progress"])     # #1626: the owner's bug goes back to a worker
         else:      # #4052: reopened once (#4037): no new model start just for one comment line (#4032); the orchestrator posts it or sends it on
             after_ok(n, set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"]))
-            tell_orchestrator(f"#{n}: merged, but it was reopened once, so it closes again only with a `CAUSES:` line naming every path to the symptom. Left open (blocked + needs-orchestrator, no model start). No owner question.")
+            tell_orchestrator(f"NEEDS YOU: #{n}: merged, but it was reopened once, so it closes again only with a `CAUSES:` line naming every path to the symptom. Left open (blocked + needs-orchestrator, no model start). No owner question.")
         return False
     game =bool(labels & LIVE_EXEMPT) or merged_is_game(n)
     if labels & LIVE_EXEMPT or (has_live_line(comments) if game else has_own_live_line(comments)):
@@ -883,7 +883,7 @@ def finish_issue(n, text, live=None):
         note = reopen_note(n, closed)
         gh("issue", "comment", str(n), "--body", ("" if ok_c is None and "program not found:" not in line_c else redact(line_c) + "\n") + stays(note, "The issue stays open: the game site smoke does not measure this issue's Acceptance (#4037). Post one comment line `LIVE: <what was read, with the date>` for its own point, then close it."))
         after_ok(n, set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"]))
-        tell_orchestrator(f"#{n}: merged, but it is not a game issue, so the game-site smoke is no proof. Left open (blocked + needs-orchestrator, no model start). Read its own Acceptance point, post `LIVE: <what was read, date>` and close it. No owner question.")
+        tell_orchestrator(f"NEEDS YOU: #{n}: merged, but it is not a game issue, so the game-site smoke is no proof. Left open (blocked + needs-orchestrator, no model start). Read its own Acceptance point, post `LIVE: <what was read, date>` and close it. No owner question.")
         return False
     if live is None or live[0] is not True:      # #1343: no proof -> a closed game issue is reopened before the comment + labels
         note = reopen_note(n, closed)
@@ -897,7 +897,7 @@ def finish_issue(n, text, live=None):
         gh("issue", "comment", str(n), "--body", redact(line + "\n" + stays(note, "The issue stays open: the live check did not run after the retries; the orchestrator handles it.")))
         after_ok(n, set_labels(n, add=stuck_labels(), remove=["in-progress", "ready-for-agent"]))
         run_log_reason(n, "merged and deployed, but the automatic live check did not run after the retries")   # #2859
-        tell_orchestrator(f"#{n}: merged and deployed but the automatic live check could not run after retries; issue left open (blocked + needs-orchestrator). Re-run `python3 oren2/ci/deploy_ci.py smoke <url>`, post a `LIVE: <what was seen, date>` comment and close it. No owner question.")   # game-tree-ok (#1378): text only (a command to run in the GAME checkout)
+        tell_orchestrator(f"NEEDS YOU: #{n}: merged and deployed but the automatic live check could not run after retries; issue left open (blocked + needs-orchestrator). Re-run `python3 oren2/ci/deploy_ci.py smoke <url>`, post a `LIVE: <what was seen, date>` comment and close it. No owner question.")   # game-tree-ok (#1378): text only (a command to run in the GAME checkout)
         return False
     text += "\n" + line
     if closed: return after_ok(n, gh("issue", "comment", str(n), "--body", text)[0] == 0)
@@ -1664,7 +1664,7 @@ def stale_session_note(n, why, tell=None):
     mark = _resume_file(n, "stale_noted")
     if mark.exists(): return False
     (RUNS / str(n)).mkdir(parents=True, exist_ok=True); mark.write_text(why, encoding="utf-8")
-    (tell or tell_orchestrator)(f"#{n}: a cloud session holds it and the start was refused (#843); check whether it is alive or dead (reported once).")
+    (tell or tell_orchestrator)(f"NEEDS YOU: #{n}: a cloud session holds it and the start was refused (#843); check whether it is alive or dead (reported once).")
     log_line(f"{now()} #{n}: stale cloud session reported once")
     return True
 
@@ -3078,7 +3078,7 @@ def park_remote(n, line):
         set_labels(n, add=stuck_labels(), remove=["in-progress"])
         run_log_reason(n, "cloud session asked about a missing fix point list (runner defect)")   # #2859
         gh("issue", "comment", str(n), "--body", "Runner: the cloud session asked about a missing fix point list; that is a runner defect, so it goes to the orchestrator, not the owner.")
-        tell_orchestrator(f"#{n}: its cloud session asks about a missing fix point list (runner defect, no owner card): {line[:300]}")
+        tell_orchestrator(f"NEEDS YOU: #{n}: its cloud session asks about a missing fix point list (runner defect, no owner card): {line[:300]}")
         raise Parked(f"cloud session of #{n}: {line[:200]}")
     set_labels(n, add=["blocked", "ready-for-human"], remove=["in-progress"])
     run_log_reason(n, f"parked (cloud): waits for the owner: {line[:200]}")   # #2859
@@ -3113,7 +3113,7 @@ def resume_remote(n, answer):
     wait_done(n, {"type": "owner_answer"}, rebuild=rebuild_wait)      # #2471
     set_labels(n, remove=["blocked", "ready-for-human"])
     gh("issue", "comment", str(n), "--body", redact("Runner: the owner answered; the cloud session gets the answer and the issue resumes."))
-    tell_orchestrator(f"#{n} unparked: the owner answered ({answer[:200]}); the runner resumes its cloud session.")
+    tell_orchestrator(f"FYI: #{n} unparked. The runner resumes its cloud session.")
 
 def parked_human_issues():
     """#2438: the open blocked + ready-for-human issues WITH their comments: the list has no comments (a comments list asks GraphQL for >500,000 nodes),
@@ -3381,16 +3381,6 @@ def issue_close_live(n):
     except (ValueError, TypeError, AttributeError): return None
     finally: ghcache._TICK.nomemo = prev
 
-def ask_owner(n, pr, question, flag):
-    """PURPLE: the question goes to the owner via the orchestrator (never to the worker); on hold the issue is parked."""
-    gh("issue", "comment", str(n), "--body", redact(f"Reviewer PURPLE question for the owner ({flag}, PR #{pr}): {question}"))
-    if flag == "hold":
-        set_labels(n, add=["blocked", "ready-for-human"], remove=["in-progress"]); run_log_reason(n, f"parked on a reviewer owner question: {question[:200]}")   # #2859
-    try:                                                  # #220: into the questions issue -> a question window asks the owner
-        import owner_q; owner_q.post(f"review-{n}", "QUESTION: " + question, why=f"הבדיקה של PR #{pr} מצאה החלטה שרק הבעלים מכריע בה (שאלה סגולה)", keep="judgment", card=owner_q.worker_card(f"#{n}"))   # #3399, #3737
-    except Exception: pass
-    tell_orchestrator(f"#{n} owner question ({flag}): {question[:300]} - he answers on the console card or in the inspector chat; post his answer on the issue")
-
 def set_labels(n, add=(), remove=()):
     args = ["issue", "edit", str(n)]
     for a in add: args += ["--add-label", a]
@@ -3564,6 +3554,7 @@ def resume_info(n, pj, issue_comments=None):
     if pj.get("isDraft"): return None                 # #747: a draft PR has no RESULT yet: resume at worker (new session continues on the branch), never review
     if pj.get("state", "OPEN") != "OPEN": return None
     info = pr_resume_info(pj)
+    info["verdict"] = _MO.gate_verdict(info["verdict"], [n])      # #6529: a PURPLE on a task-gated PR resumes at the tester / merge step (a run that ended there would never start again)
     m = re.fullmatch(r"lane/(\d+)", pj.get("headRefName") or "")
     info["lane"] = int(m[1]) if m else None            # #1519: the issue whose lane PR this is (None: a claude/* branch, unknown)
     rc, out = gh("issue", "view", str(n), "--json", "comments") if issue_comments is None else (0, json.dumps({"comments": issue_comments}))
@@ -4336,9 +4327,9 @@ def process_locked(issue, where="local"):
                 if not plan["polish"]: post_polish(n, lane, pr, text)   # #1478: a polish PR posts no new polish notes
                 post_decided(n, pr, text)
             if kind == "purple":                   # PURPLE: owner question; merge-safe merges, hold parks
+                extra = "hold" if (parks := ask_owner(n, pr, text, extra)) else "merge-safe"      # #6529
                 stat_purple(n, lane, extra, {**me, "review_model": rmodel, "where": where})
-                ask_owner(n, pr, text, extra)
-                if extra != "merge-safe": raise Parked(f"owner question: {text[:200]}")
+                if parks: raise Parked(f"owner question: {text[:200]}")
             if kind in ("pass", "notes", "purple"):  # #618: review -> test (T2+, cloud tester on the preview) -> merge
                 go, level, ttext = fresh_tester().gate(rv or verdict, lambda lv: claimed_tester(
                     n, pr, lv, rstart_test, poll_sleep, time.time, ended=over, expected=reviewed["sha"], **tester_hooks(n, pr)),
@@ -4470,8 +4461,7 @@ def process_locked(issue, where="local"):
                   if not plan["polish"]: post_polish(n, lane, pr, text_)
                   post_decided(n, pr, text_)
                 if kind_ == "purple":
-                  ask_owner(n, pr, text_, extra_)
-                  if extra_ != "merge-safe": raise Parked(f"owner question: {text_[:200]}")
+                  if ask_owner(n, pr, text_, extra_): raise Parked(f"owner question: {text_[:200]}")
                 if kind_ not in ("pass", "notes", "purple"):
                   disable_auto(pr, log)
                   raise Blocked(f"re-review of the moved head {new[:7]}: " + (verdict or f"reviewer gave no VERDICT line: {rv[:600]}"))
