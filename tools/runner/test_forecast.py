@@ -54,6 +54,19 @@ c = F.rates(young, T + 2 * H, RUNS)
 assert c["source"] == "carried" and c["cost"] == F.DEFAULT_COST, c
 (RUNS / F.SAVED).write_text(json.dumps(r), encoding="utf-8")
 assert F.rates(young, T + 9 * 86400, RUNS) is None
+# #6592 burn by cause never adds up to more than the meter moved: what this PC does not record is "unknown", not split over the known causes
+sp = {"calibrated": True, "burn": 12.0, "unexplained": 6.0}
+u = F.measure(rows, hist, T, unseen=F.unrecorded(sp))
+assert abs(u["by_cause"]["unknown"] - 0.25) < 1e-3 and abs(sum(u["by_cause"].values()) - u["total_h"]) < 1e-3, u
+assert abs(u["by_cause"]["work"] - 0.0625) < 1e-3 and abs(u["lane_h"] - 0.125) < 1e-3 and abs(u["base_h"] - 0.375) < 1e-3, u
+assert "unknown 0.25" in F.causes_line(u), F.causes_line(u)
+# #6592 old rates (the meter moved too little since to split anything) are not shown as the burn by cause of now
+(RUNS / F.SAVED).write_text(json.dumps(r), encoding="utf-8")
+slow = [{"at": T + 17 * H - 13 * H + k * H, "week": 31 + (k == 13), "busy": 1} for k in range(14)]      # 1 point in 13 h
+c = F.rates(slow, T + 17 * H, RUNS)
+assert c["source"] == "carried" and F.causes_line(c).startswith("unknown") and "%/h" not in F.causes_line(c), (c, F.causes_line(c))
+assert "burn by cause: unknown" in F.line(F.view(32.0, T + 80 * H, T + 17 * H, c, 96.0), c)
+assert F.causes_line(r).endswith("%/h")
 # calibration factors of the governor agent
 s = F.scaled(r, 2.0, 0.5)
 assert abs(s["base_h"] - 2 * r["base_h"]) < 1e-9 and abs(s["cost"] - 0.5 * r["cost"]) < 1e-9 and F.scaled(None) is None
