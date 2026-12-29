@@ -1167,3 +1167,67 @@ if __name__ == "__main__":
     elif a[:1] == ["reply"] and len(a) == 2:
         import owner_classes; print(owner_classes.reply(a[1]))
     else: print(__doc__); sys.exit(2)
+
+
+def inbox_waits(now, issues, state, send, log=print, *, trusted=lambda i: True):
+    """Track waits from consecutive full snapshots and give inbox its review list."""
+    import auto_wait as AW
+    import blocker_hygiene as BH
+
+    by = {i["number"]: i for i in issues}
+    edges = BH.live_edges(by)
+    waiting = {n: i for n, i in by.items() if trusted(i) and NL.is_task(i) and "in-progress" not in BH.names(i)
+               and (edges[n] or BH.names(i) & AW.WAIT_LABELS)}
+    previous = state.get("first_seen", {})
+    since = {str(n): previous.get(str(n), min(now, _ep(i.get("updatedAt")) or now))
+             for n, i in waiting.items()}
+    state["first_seen"] = since
+    from due import due_of
+    from trust import only
+
+    def has_end(i):
+        body = "\n".join(line for line in (i.get("body") or "").splitlines()
+                         if not BH.LINE.match(line) and not line.startswith("Due:")
+                         and line != "Waits for: the orchestrator's decision (auto)")
+        return due_of(i.get("body")) or BH.has_reason({**i, "body": body, "comments": only(i.get("comments"))})
+
+    def to_judge(i):
+        """Blockers gone and date passed, but release_waits keeps it for the text on its `Due:` line."""
+        dated = due_of(i.get("body"))
+        return bool(BH.in_line(i.get("body")) and dated and dated[1] <= now and AW.due_hold(i) and not AW.protected(i))
+
+    missing = {str(n) for n, i in waiting.items() if not edges[n] and not has_end(i)}
+    judge = {str(n) for n, i in waiting.items() if not edges[n] and to_judge(i)}
+    notified = {n: t for n, t in state.get("notified", {}).items() if n in missing | judge}
+    state["notified"] = notified
+    for group, text in (
+        (missing, "have no end condition. Read each live and record the "
+                  "task, date, check or owner action that ends its wait, or release it if the wait is gone. "),
+        (judge, "have closed blockers and a passed Due date, but are still held: the text on the Due line may be a hold. "
+                "Read each live. A guard, permission, money, privacy or owner reason stays held: write it on a `Hold:` line. "
+                "Otherwise release it, or set a new Due date with a reason. "),
+    ):
+        nums = sorted((n for n in group if now - notified.get(n, -DAY) >= 3600), key=int)
+        if nums:
+            send(f"INBOX WAITS (#6445): {' '.join(f'#{n}' for n in nums)} {text}"
+                 "Preserve independent holds and verify the resulting task labels.")
+            notified.update(dict.fromkeys(nums, now))
+    if state.get("review_day") == day(now):
+        return
+    oldest = int(max((now - ts for ts in since.values()), default=0) // 3600)
+    aged = sorted((n for n, ts in since.items() if now - ts > DAY), key=int)
+    ready = sum(n not in waiting and not edges[n] and trusted(i) and NL.is_task(i)
+                and "ready-for-agent" in BH.names(i) and "in-progress" not in BH.names(i) for n, i in by.items())
+    line = (f"INBOX WAITS {il(now):%Y-%m-%d %H:%M}: blocked {len(waiting)}, ready {ready}, "
+            f"{len(aged)} over 24h, oldest {oldest}h")
+    if aged:
+        nums = " ".join(f"#{n}" for n in aged)
+        send(f"{line}. Judge each wait today: {nums}. Read the current evidence and release, split, "
+             "close under the groomer's rules and review gates, or set a new Due date with a specific "
+             "reason and end condition. Preserve independent holds. Record what you did for every issue.")
+    log(line)
+    today = day(now)
+    reports = state.setdefault("reports", {})
+    reports[today] = line
+    state.update(review_day=today, report=line,
+                 reports={d: reports[d] for d in sorted(reports)[-8:]})
