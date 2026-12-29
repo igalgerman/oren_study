@@ -467,11 +467,24 @@ def compute(now=None, root=None, known=None, terminals=None):
     day = time.strftime("%Y-%m-%d", time.localtime(now))
     import usage_roles
     return {"day": day, "rows": rows, "roles": usage_roles.by_role(usage_roles.of_day(raw, day)),      # #4965: only today's rows, the 24 h window crosses midnight
-             "sessions": by_session(raw, wk), "split": split_of(raw, wk, day), "attention": [], "at": now}
+             "sessions": by_session(raw, wk), "split": split_of(raw, wk, day), "window": window(raw, day, now), "attention": [], "at": now}
 
-def split_of(raw, burn, day, runs=None):
-    """#1306 the week meter split (system / owner's other sessions on this PC / unexplained) of the last 24 h: see usage_split. Reads the
-    saved calibration days, adds today's in memory (tick() saves it); no model call."""
+def window(raw, day, now):
+    """#6488: -> {since, rows, split} of the time since the newest change that made old costs wrong (limits.epoch), when it lies inside the
+    24 h of the table, else None. forecast.rates() splits the burn since then with these shares, so both cover the same window."""
+    import forecast, limits, localcfg
+    hist = _jsonl("usage_hist.jsonl")
+    try: cfg = localcfg.load(HERE)
+    except Exception: cfg = {}
+    since = limits.epoch(hist, now, cfg)[0]
+    if since is None or since <= now - 86400: return None
+    part = [r for r in raw if r["ts"] >= since]
+    burn = forecast.burned(hist, now, span=now - since)[0]
+    return {"since": since, "rows": build(part, None, now=now), "split": split_of(part, burn, day, sample=False)}
+
+def split_of(raw, burn, day, runs=None, sample=True):
+    """#1306 the week meter split (system / owner's other sessions on this PC / unexplained) of `raw` over `burn` points: see usage_split. Reads
+    the saved calibration days, adds today's 24 h in memory (tick() saves it; sample=False: not a 24 h reading, #6488); no model call."""
     import usage_split as SP
     parts = [(r["entity"], r["tokens"] * (1.0 if r.get("proxy") else weight(r["model"])), bool(r.get("proxy"))) for r in raw]
     try:
@@ -479,7 +492,7 @@ def split_of(raw, burn, day, runs=None):
     except Exception: ov = None
     try: saved = json.loads((Path(runs or RUNS) / "usage_calib.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): saved = {}
-    samples = SP.add_sample(saved if isinstance(saved, dict) else {}, day, sum(u for _, u, _ in parts), burn)
+    samples = SP.add_sample(saved if isinstance(saved, dict) else {}, day, sum(u for _, u, _ in parts), burn if sample else None)
     k, days = SP.units_per_pct(samples, ov)
     sp = SP.compute(parts, burn, k, days, set(control_session_map(runs).values()))
     sp["units_today"] = round(sum(u for _, u, _ in parts))
