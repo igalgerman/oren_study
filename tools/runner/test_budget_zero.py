@@ -350,5 +350,15 @@ assert "the owner's order of 1" in r.wait_text({**base, "owner_lanes": 1, "lanes
 assert "safety stop" in r.wait_text({**base, "stop": True}, 3, T0)
 assert "5-hour window" in r.wait_text({**base, "auto": {**base["auto"], "binding": "5h"}}, 3, T0)
 assert "not measured" in r.wait_text({**base, "rates": None, "auto": None}, 3, T0)
+# the 30-minute hold is named only when it keeps the count down
+hold = {**base, "lane_hold_until": T0 + 600, "owner_lanes": 24, "lanes": 2}
+assert "30-minute hold" in r.wait_text({**hold, "formula_lanes": 4}, 3, T0)
+for formula in (2, 1):
+    assert "30-minute hold" not in r.wait_text({**hold, "formula_lanes": formula}, 3, T0), formula
+assert "the owner's order of 2" in r.wait_text({**hold, "owner_lanes": 2, "formula_lanes": 4}, 3, T0), "the owner holds it, not the hold"
+# a budget 0 ends with its 1 h brake at the latest
+zero = lambda since, until: r.wait_text({**base, "lanes": 0, "budget_zero": {"since": since, "until": until}}, 3, T0)
+assert f"(expected {r._clock(T0 - 600 + B.BRAKE_S)}, by itself)" in zero(T0 - 600, T0 + 40 * H)
+assert f"(expected {r._clock(T0 + 900)}, by itself)" in zero(T0 - 600, T0 + 900)
 print("ok #6592 why ready work waits")
 r.DRY = True

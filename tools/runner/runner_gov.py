@@ -534,10 +534,12 @@ def _one_more(gv, now):
     lanes = 0 if gv.get("stop") else int(gv.get("lanes") or 0)
     if gv.get("stop"): return "the safety stop must end"
     if gv.get("pause_until"): return f"the owner's pause must end ({_clock(gv['pause_until'])})"
-    if gv.get("lane_hold_until"): return f"the 30-minute hold must end ({_clock(gv['lane_hold_until'])})"
+    wanted = min(gv.get("owner_lanes", gv.get("formula_lanes", lanes)), gv.get("formula_lanes", lanes))      # what the count would be without the hold
+    if gv.get("lane_hold_until") and wanted > lanes: return f"the 30-minute hold must end ({_clock(gv['lane_hold_until'])})"
     if gv.get("owner_lanes") is not None and gv["owner_lanes"] <= lanes < int(gv.get("formula_lanes", lanes)):
         return f"the owner's order of {gv['owner_lanes']} must allow more"
-    if gv.get("budget_zero"): return f"the budget 0 must end (expected {_clock(gv['budget_zero']['until'])}, by itself)"
+    z = gv.get("budget_zero")
+    if z: return f"the budget 0 must end (expected {_clock(min(z['until'], z.get('since', now) + budget_zero.BRAKE_S))}, by itself)"
     if a.get("binding") == "5h": return "the 5-hour window must reset" + (f" ({_clock(gv['reset'])})" if gv.get("reset") else "")
     if gv.get("budget_zero_capped") and a.get("lanes", 0) > lanes: return "the week forecast must pay a worker again (the budget 0 brake was used today)"
     if not a or not rates: return "a measured burn is needed (not measured now)"
