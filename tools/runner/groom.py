@@ -1209,16 +1209,23 @@ def observe_wait_reholds(now, issues, state, *, trusted=lambda i: True):
     import auto_wait as AW
     import blocker_hygiene as BH
 
-    releases = {n: event for n, event in state.get("releases", {}).items() if now - event["at"] < DAY}
     by = {i["number"]: i for i in issues}
+    # Keep cutoffs for open tasks even after they age out of the report.
+    open_tasks = {str(n) for n in by}
+    state["releases"] = {n: event for n, event in state.get("releases", {}).items() if n in open_tasks}
+    releases = recent_wait_releases(now, state)
     edges = BH.live_edges(by)
     for n, i in by.items():
         event = releases.get(str(n))
         labels = BH.names(i)
         if (event and _ep(i.get("updatedAt")) >= int(event["at"]) and trusted(i) and "in-progress" not in labels
-                and (labels & AW.WAIT_LABELS or edges[n] or AW.protected(i))):
+                and (labels & AW.WAIT_LABELS or edges[n] or AW.protected({**i, "last_release": event["at"]}))):
             event["reheld"] = True
-    state["releases"] = releases
+
+
+def recent_wait_releases(now, state):
+    return {n: event for n, event in state.get("releases", {}).items()
+            if isinstance(event.get("at"), (int, float)) and now - event["at"] < DAY}
 
 
 def inbox_waits(now, issues, state, send, log=print, *, trusted=lambda i: True, running=()):
@@ -1252,7 +1259,7 @@ def inbox_waits(now, issues, state, send, log=print, *, trusted=lambda i: True, 
     comment_review = state.get("comment_review", {})
     missing = {str(n) for n, i in waiting.items() if not edges[n] and not has_end(i)} - comment_review.keys()
     judge = {str(n) for n, i in waiting.items() if not edges[n] and to_judge(i)} - comment_review.keys()
-    notified = {n: t for n, t in state.get("notified", {}).items() if n in missing | judge}
+    notified = {n: t for n, t in state.get("notified", {}).items() if n in missing | judge | comment_review.keys()}
     state["notified"] = notified
     for group, text in (
         (missing, "have no end condition. Read each live and record the "
@@ -1267,18 +1274,20 @@ def inbox_waits(now, issues, state, send, log=print, *, trusted=lambda i: True, 
                  "Preserve independent holds and verify the resulting task labels.")
             notified.update(dict.fromkeys(nums, now))
     review_now = sorted((n for n in comment_review if int(n) not in active), key=int)
-    if review_now:
-        nums = " ".join(f"#{n}" for n in review_now)
-        send(f"INBOX WAITS (#6501): {nums} have a hold recorded in trusted comments. "
-             "Read the comments live and verify the Hold line names the condition that ends the hold.")
-        for n in review_now: comment_review.pop(n)
+    nums = [n for n in review_now if now - notified.get(n, -DAY) >= 3600]
+    if nums:
+        send(f"INBOX WAITS (#6501): {' '.join(f'#{n}' for n in nums)} need a hold review. "
+             "Read the trusted comments and check the last release and merge. "
+             "Record or verify the specific condition that ends any current hold.")
+        notified.update(dict.fromkeys(nums, now))
+    for n in review_now: comment_review.pop(n)
     if state.get("review_day") == day(now):
         return
     oldest = int(max((now - ts for ts in since.values()), default=0) // 3600)
     aged = sorted((n for n, ts in since.items() if now - ts > DAY), key=int)
     ready = sum(n not in active and n not in waiting and not edges[n] and trusted(i) and NL.is_task(i)
                 and "ready-for-agent" in BH.names(i) for n, i in by.items())
-    releases = state.get("releases", {})
+    releases = recent_wait_releases(now, state)
     reheld = sum(event["reheld"] for event in releases.values())
     line = (f"INBOX WAITS {il(now):%Y-%m-%d %H:%M}: blocked {len(waiting)}, ready {ready}, "
             f"{len(aged)} over 24h, oldest {oldest}h, released {len(releases)} in 24h, re-held {reheld}")
