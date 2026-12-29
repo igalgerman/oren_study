@@ -1,5 +1,5 @@
 """#3733 the OLD console site (the game site) redirects the page and answers 410 on every console door, so nothing can be answered there any more: the watchdog asks it for
-nothing (no read of answers, no receipt), even while console.json still keeps old_url / old_read_key / old_push_key (the one-time copy needs them). The hits on the old routes
+nothing (no read of answers, no receipt), even while console.json still keeps old_url / old_read_key / old_push_key. The hits on the old routes
 are counted in the journal, and a watchdog poll every tick would keep that count from ever going quiet. The own site is read as always and its failure still counts.
 Run: python3 tools/runner/test_console_old_relay.py"""
 import os, tempfile
@@ -61,4 +61,8 @@ assert net.receipts == [(NEW, "NPK", "merged")], net.receipts
 net.receipts.clear(); CM.receipts(CONF, st); assert not net.receipts, "once"
 st = {"receipts": {f"{REPO}|old1": {"repo": REPO, "key": "old1", "pr": 7, "head": H1, "prrepo": REPO, "at": time.time(), "old": True}}}
 assert CM.receipts(CONF, st) is False and not net.receipts and not st["receipts"], "a receipt owed to the old site is dropped, not sent"
+
+# a card push goes to the `url` of console.json with the push key, never to the old address (was in test_console_copy.py, #5709)
+net.calls.clear(); CM.push([{"key": "qk", "text": "שאלה", "gates": [], "at": "2026-12-12T10:00:00Z"}], CONF, {}, "infra", 1_800_000_000, repo=REPO)
+assert any(p == "question" or p == "questions" for _, _, p, _ in net.calls) and all(site == NEW and key == "NPK" for _, site, _, key in net.calls), net.calls
 print("OK console old site is not asked (#3733)")
