@@ -32,7 +32,7 @@ BODY = """Owner-run proposal for the command guard.
   from an edit cannot prove what the resulting Python program does, including
   code already in the file.
 
-The temporary-copy regression checks are in tools/runner/test_guard.py.
+The temporary-copy regression checks are in tools/test_owner_script_6613.py.
 Keep #6613 open until the owner runs the script and this PR merges with
 his recorded answer. Undo before merge by closing this PR. After merge,
 revert the PR.
