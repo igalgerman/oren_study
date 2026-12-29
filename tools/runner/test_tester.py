@@ -327,4 +327,94 @@ iss = [{"number": 1, "labels": [{"name": "bug"}], "body": "found by the tester\n
        {"number": 5, "labels": [{"name": "bug"}], "body": "CI found it"}]
 assert T.bug_sources(iss) == {"tester": 1, "owner": 2}
 print("ok dashboard")
+# #6464: a fault outside the Acceptance list that main also has does not FAIL the PR; it ends in exactly one open task
+import provider_run as PR6464
+codex6464 = PR6464.test_ask(_R, 618, 640, "T2")
+for who, text in (("cloud", T.prompt(618, 640, "T2", T.preview_url(640))), ("codex", codex6464)):
+    for s in ("outside the Acceptance list", "points the owner added in the comments count as the list", "also happens on main", "does not make a FAIL",
+              "your scenarios, the regression tour and the fit check", "-> pass (fault also on main)",
+              "a missed Acceptance point (also when main has it too)", "a fault the PR adds or makes worse", "a fault not shown on main", "main could not be run", "did not show the same symptom",
+              "same steps at the same screen size", "beside the PR's preview", "--port 8789", "the main commit", "what was seen", "MAIN-FAULT:", "do not file it yourself"):
+        assert s in text, (who, s)
+    assert "wrong behaviour in one is FAIL, except a fault also on main" in text, who
+assert "git fetch origin main" in p or "git fetch origin main" in T.prompt(618, 640, "T2", T.preview_url(640))
+cloud6464 = T.prompt(618, 640, "T2", T.preview_url(640))
+assert "git worktree add --detach" in cloud6464 and "state=open" in cloud6464
+assert "_factory/main/oren2/ci/local_preview.js --port 8789" in codex6464 and "_factory/main_commit.txt" in codex6464 and "_factory/open_issues.txt" in codex6464
+print("ok #6464 prompts")
+
+LINE = "MAIN-FAULT: add-14-1 shows no sum | main: abc1234 | task: new | repro: open add 14, tap 1, phone 390x844 | seen on main: the sum stays empty"
+BODY = "SCENARIO 1: add -> pass (fault also on main)\n" + LINE + "\nTEST: PASS"
+got = T.main_faults(BODY)
+assert got == [{"title": "add-14-1 shows no sum", "main": "abc1234", "task": 0, "repro": "open add 14, tap 1, phone 390x844", "seen": "the sum stays empty"}], got
+assert T.main_faults("MAIN-FAULT: x | repro: y") == [] and T.main_faults("MAIN-FAULT: x | main: nope | repro: y") == [] and T.main_faults("we saw MAIN-FAULT: x | main: abc1234 | repro: y") == []   # not shown on main = no fault on main
+
+class Gh:
+    """file.py and the issue read, refusing what the real ones refuse."""
+    def __init__(self, fail=0, closed=(), titles=None): self.fail, self.closed, self.filed, self.comments, self.calls, self.next = fail, set(closed), dict(titles or {}), [], [], 900
+    def __call__(self, cmd):
+        cmd = [str(c) for c in cmd]; self.calls.append(cmd)
+        if cmd[:2] == ["gh", "api"]:
+            n = int(cmd[2].rsplit("/", 1)[-1])
+            return 0, json.dumps({"state": "closed" if n in self.closed else "open"})
+        kind = cmd[2]; arg = lambda k: cmd[cmd.index(k) + 1]
+        assert cmd[1].endswith("file.py") and "--wait" in cmd and "--project" in cmd, cmd
+        if self.fail: self.fail -= 1; return 1, "gh: 502"
+        if kind == "comment": self.comments.append((int(arg("--issue")), arg("--body"))); return 0, "https://github.com/o/r/issues/1#c"
+        title = arg("--title")
+        assert "## Acceptance" in arg("--body") and "needs-triage" in cmd, cmd
+        if title in self.filed: return 2, f"duplicate of #{self.filed[title]} ({'CLOSED' if self.filed[title] in self.closed else 'OPEN'}) in o/r: comment there instead"
+        self.next += 1; self.filed[title] = self.next; return 0, f"https://github.com/o/r/issues/{self.next}"
+told = []
+def fresh(): return Path(tempfile.mkdtemp(prefix="main-fault-"))
+def run_faults(body, gh, runs, pr=640): return T.file_main_faults(pr, body, run=gh, tell=told.append, runs=runs, sleep=lambda s: None)
+from pathlib import Path
+# a new fault: one task, with the repro, the main commit and the PR, and the PR is told its number; the same PASS read twice does nothing more
+gh, runs = Gh(), fresh()
+assert run_faults(BODY, gh, runs) == [901]
+filed = [c for c in gh.calls if c[2:3] == ["issue"]][0]; text = filed[filed.index("--body") + 1]
+assert "open add 14, tap 1, phone 390x844" in text and "abc1234" in text and "#640" in text and T.TESTER_MARK in text and "the sum stays empty" in text
+assert [n for n, _ in gh.comments] == [640] and "#901" in gh.comments[0][1] and not T.RESULT.search(gh.comments[0][1])
+n = len(gh.calls)
+assert run_faults(BODY, gh, runs) == [901] and len(gh.calls) == n and len(gh.filed) == 1, "the same PASS read twice"
+# the same fault on another PR: the open task gets a comment
+assert run_faults(BODY, gh, runs, pr=641) == [901] and len(gh.filed) == 1 and [k for k, _ in gh.comments] == [640, 901, 641]
+# a known task named by the tester gets the comment; a closed one does not count
+gh, runs = Gh(), fresh()
+assert run_faults(BODY.replace("task: new", "task: #77"), gh, runs) == [77] and not gh.filed and [k for k, _ in gh.comments] == [77, 640] and "abc1234" in gh.comments[0][1] and "#640" in gh.comments[0][1]
+gh, runs = Gh(closed=[77]), fresh()
+assert run_faults(BODY.replace("task: new", "task: #77"), gh, runs) == [901]
+# file.py finds it already: an open duplicate gets the comment, a closed one is filed anew
+title = "Fault also on main: add-14-1 shows no sum"
+gh, runs = Gh(titles={title: 55}), fresh()
+assert run_faults(BODY, gh, runs) == [55] and [k for k, _ in gh.comments] == [55, 640]
+gh, runs = Gh(titles={title: 55}, closed=[55]), fresh()
+assert run_faults(BODY, gh, runs) == [901] and len(gh.filed) == 2
+print("ok #6464 one task per fault")
+
+# a filing that fails: tried again, then ONE line with the repro to the orchestrator; never raises, never holds the PR
+gh, runs, told[:] = Gh(fail=2), fresh(), []
+assert run_faults(BODY, gh, runs) == [901] and told == []
+gh, runs, told[:] = Gh(fail=99), fresh(), []
+assert run_faults(BODY, gh, runs) == [] and len(told) == 1 and "\n" not in told[0] and "open add 14, tap 1" in told[0] and "#640" in told[0] and "abc1234" in told[0]
+assert run_faults(BODY, gh, runs) == [] and len(told) == 1, "one line, not one per read"
+gh.fail = 0
+assert run_faults(BODY, gh, runs) == [901], "a later read tries again"
+def boom(cmd): raise OSError("no gh")
+told[:] = []; assert run_faults(BODY, boom, fresh()) == [] and len(told) == 1
+told[:] = []; run_faults("SCENARIO 1: add -> pass (fault also on main)\nTEST: PASS", Gh(), fresh()); assert len(told) == 1 and "MAIN-FAULT" in told[0], "a fault with no usable line is not lost"
+# the gate files on the result it reads, and the PR goes on
+seen6464 = []
+old = T.file_main_faults; T.file_main_faults = lambda pr, body, **k: seen6464.append((pr, body))
+try:
+    assert T.gate("TEST: T2\nVERDICT: PASS", lambda lv: (BODY, "TEST: PASS"), pr=640)[0] == "merge" and seen6464 == [(640, BODY)]
+    assert T.gate("TEST: T2", lambda lv: ("x", ""), existing={"line": "TEST: FAIL a", "body": BODY}, pr=640)[0] == "fix" and len(seen6464) == 2
+finally: T.file_main_faults = old
+RUNNER6464 = (ROOT / "tools/runner/runner.py").read_text(encoding="utf-8")
+assert RUNNER6464.count("pr=pr, tell=tell_orchestrator)") == 2, "both runner gate calls file the faults"
+for f in (".claude/skills/flow-tester/SKILL.md", "docs/agents/flow-runner.md"):
+    doc = (ROOT / f).read_text(encoding="utf-8")
+    for s in ("outside the Acceptance list", "also happens on main", "does not make a FAIL", "-> pass (fault also on main)", "MAIN-FAULT:", "a missed Acceptance point", "makes worse", "not shown on main", "same screen size", "exactly one open task"):
+        assert s in doc, (f, s)
+print("ok #6464 filing retry, gate, docs")
 print("PASS test_tester")
