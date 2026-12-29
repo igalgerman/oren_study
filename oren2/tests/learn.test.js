@@ -511,6 +511,7 @@ async function ui(variant) {
     const open = (id, pick) => p.evaluate(([id, pick]) => { const O = window.OREN, l = O.ALLLV.find(x => x.id === id), D = document; D.getElementById('dlg').hidden = true; D.getElementById('ov').hidden = true; let qs;
       if (pick === 'hund') qs = [{ k: 'bin', l: 800, op: '+', r: 100, res: 900, miss: 'r', ans: 100 }];   // #6411 the tallest clue picture: 8 + 9 hundred squares
       else if (pick === 'five') qs = [{ k: 'bin', l: 5, op: '×', r: 5, res: 25, miss: 'res', ans: 25, pre: 'rep', f: [5, 5] }];   // #6411 fixed 5 x 5 (as the core's GM.rep builds it), no random draws
+      else if (pick === 'ones') qs = [{ k: 'bin', l: 69, op: '+', r: 31, res: 100, miss: 'r', ans: 31 }];   // #6411 69 + ? = 100: the clue shows ten rods and loose ones
       else if (pick === 'add10') qs = [{ k: 'bin', l: 7, op: '+', r: 8, res: 15, miss: 'res', ans: 15 }];   // #6411 make 10: the clue is two ten frames
       else if (pick === 'sub10') qs = [{ k: 'bin', l: 16, op: '−', r: 9, res: 7, miss: 'res', ans: 7 }];
       else if (pick) { const pool = Array.from({ length: 150 }, () => l.gen(0)), len = q => { const e = D.createElement('div'); e.innerHTML = window.__oren4.questionHTML(q); return e.textContent.length; };
@@ -551,6 +552,11 @@ async function ui(variant) {
         await shot(p, '4-mul-0-1-390x' + height);
         await clueClear('mul-0-1', height);
         await shot(p, '4-mul-0-1-clue-390x' + height);
+        await open('add-12-1', 'ones'); await sleep(400);   // #6411 a loose one is drawn as big as one unit of a ten rod
+        await clueClear('add-12-1', height);
+        const unit = await p.evaluate(() => { const c = [...document.querySelectorAll('.frb, #bText')].find(e => e.getClientRects().length), size = s => { const e = c.querySelector(s); return e ? e.offsetWidth + 'x' + e.offsetHeight : 'missing ' + s; }; return { one: size('.ones .one'), rod: size('.rod i') }; });
+        ok(unit.one === unit.rod, V + '#6411 390x' + height + ' add-12-1: a loose one is the size of one unit of a ten rod', JSON.stringify(unit));
+        await shot(p, '4-add-12-1-clue-390x' + height);
         await open('add-14-1', 'hund'); await sleep(400);
         await clueClear('add-14-1', height);
         await shot(p, '4-add-14-1-clue-390x' + height);

@@ -95,6 +95,8 @@
  body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .flat{grid-template-columns:repeat(10,2px)}
  body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .flat i{width:2px;height:2px}
  body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .rod i{width:6px;height:2px}
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .ones{grid-template-columns:repeat(2,6px);gap:1px}
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .ones .one{width:6px;height:2px}
  body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .btlbl{font-size:16px;margin-top:0;line-height:1.2}
  /* #6411 the ten frames (make 10, add-2-1 and sub-2-1) too: small cells, side by side */
  body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .tfh{padding:4px 6px}
