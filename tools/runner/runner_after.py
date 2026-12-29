@@ -1,10 +1,9 @@
-"""#5562: a PR the runner's own run brought to a review PASS, then merged outside a run (held for the merge-OK, merged by hand), gets the after-merge
-step (finish_issue: live check, `LIVE:` line, close) on the next pass: no model run, no lane, no counted start. A recorded Codex handoff also makes
-a reviewed PR eligible (#6545). Until it ran, no start path takes the
-issue (runner.due_hold asks after_hold). It runs once per merged PR: finish_issue (`@after_step`) writes .runs/<n>/after_merge when its writes went
+"""#5562, #6583: a task whose PR was merged outside a run (held for the merge-OK, merged by hand, a Codex PR) gets the after-merge
+step (finish_issue: live check, `LIVE:` line, close) on the next pass: no model run, no lane, no counted start. Until it ran, no start path takes the
+issue (runner.due_hold asks after_hold; codex_task.py asks it too), unless the body names a fix round written after the merge. It runs once per merged PR: finish_issue (`@after_step`) writes .runs/<n>/after_merge when its writes went
 through (a failed GitHub write or a crash = no mark, tried again next pass); only a PR merged later counts again.
 New code beside runner.py (#4912), which re-exports every name here (`from runner_after import *`); runner's names are read through _R() at call time."""
-import functools, json, sys
+import functools, json, re, sys
 from time import gmtime, strftime, time as _clock
 
 def _R(): return sys.modules["runner"]
@@ -14,7 +13,8 @@ __all__ = ['AFTER_SEEN', 'after_hold', 'after_ok', 'after_step', 'after_pending'
 AFTER_SEEN = {}      # {n: (read at, why)}: every start path asks; the answer costs GitHub reads
 SEEN_TTL_S = 60      # a merge can happen at any moment
 CANARY_RUN = "Canary run "      # canary.py starts its comment of a new run with this
-DUE = "waits for the after-merge step: its reviewed PR #%s is merged (#5562)"
+DUE = "waits for the after-merge step: its PR #%s is merged (#5562)"
+FIX_ROUND_RE = re.compile(r"(?im)^[\s*_>#-]*Fix round\b[^\n\d]{0,10}(\d{4}-\d{2}-\d{2}\s+\d{1,2}:\d{2})\b")
 
 def _marker(n): return _R().RUNS / str(n) / "after_merge"
 
@@ -65,18 +65,41 @@ def _passed():
     if _PASSED[0] != key: _PASSED[:] = [key, {e.get("issue") for e in R.stats.read_events(p) if e.get("event") == "review_pass"}]
     return _PASSED[1]
 
+def _own_branch(n, head):
+    """#6583: is `head` a branch of issue n's own work? Another task's PR whose body only names n is not."""
+    return bool(re.fullmatch(rf"lane/{n}(?:-(?:\d+|redo\d*))?|claude/github-issue-{n}-.*", head or ""))
+
+def _may_have_merged(n):
+    """#6583: a local sign that issue n has a PR (no GitHub read for any other issue): a run here passed it, Codex has its approval record or handoff
+    mark (#6545; its PR never logs a review_pass), or the cached PR list shows a merged PR of its own branch."""
+    from codex_task import approval_file, handed_file
+    R = _R(); runs = R.RUNS / "codex"
+    if n in _passed() or approval_file(runs, n).exists() or handed_file(runs, n).exists(): return True
+    import world_map
+    return any(_own_branch(n, p.get("headRefName")) for _, p in world_map.merged_prs(R.ghcache.view()))
+
 def _merged_pr(n):
-    """-> the number of issue n's PR that waits for the after-merge step, or None. Raises when GitHub cannot be read."""
+    """-> (number, mergedAt) of issue n's PR that waits for the after-merge step, or None. Raises when GitHub cannot be read.
+    #6583: a merged PR of the task's own branch counts whatever the review log says; any other match needs the runner's review PASS."""
     R = _R()
     import review_log
     if R.remote.pr_for(n, run=R.run)[0]: return None
     done = _done_until(n)
     since = max(R.reopened_at(n, 0, strict=True), done)      # past the mark too: a handled lane/<n> must not hide a later lane/<n>-2
-    p = R.remote.find_pr_repo(n, run=R.run, state="merged", fields="number,mergedAt", merged_since=since or None)[0]
+    p = R.remote.find_pr_repo(n, run=R.run, state="merged", fields="number,mergedAt,headRefName", merged_since=since or None)[0]
     if not p: return None
     if done and (p.get("mergedAt") or "") <= done: return None
+    found = p["number"], p.get("mergedAt") or ""
+    if _own_branch(n, p.get("headRefName")): return found
     last = [r for r in review_log.rows(R.RUNS) if r.get("pr") == int(p["number"]) and r.get("kind") in ("review", "rereview")]
-    return p["number"] if last and last[-1].get("verdict") in review_log.COVERED else None
+    return found if n in _passed() and last and last[-1].get("verdict") in review_log.COVERED else None
+
+def _fix_round_after(body, merged_at):
+    """#6583: the body names a fix round (`Fix round YYYY-MM-DD HH:MM`, local time as `Due:`) written after the merge."""
+    import due
+    R = _R()
+    times = (due._epoch(t) for t in FIX_ROUND_RE.findall(body or ""))
+    return bool(merged_at) and any(t and t > R.iso_ts(merged_at) for t in times)
 
 def reopened_at(n, min_closed=3600, strict=False):
     """#4037: the time (ISO) of the latest reopen of issue n after it had stayed closed for an hour or more, else ''. The runner's own reopen minutes after
@@ -108,23 +131,18 @@ def reopened_at(n, min_closed=3600, strict=False):
         if strict: raise      # #5562: 'unknown' is not 'never reopened'
         return ""
 
-def after_hold(n, now=None):
-    """-> '' or why issue n gets no worker: its after-merge step is due, or GitHub cannot say (nothing is started, asked again next pass)."""
+def after_hold(n, now=None, body=None):
+    """-> '' or why issue n gets no worker: its after-merge step is due, or GitHub cannot say (nothing is started, asked again next pass).
+    #6583: a fix round named in `body` after the merge lifts the hold."""
     now = _clock() if now is None else now
     hit = AFTER_SEEN.get(n)
-    if hit and 0 <= now - hit[0] < SEEN_TTL_S: return hit[1]
-    if n not in _passed():
-        from codex_task import approval_file, handed_file
-        # The watchdog can merge a reviewed Codex PR before a lane records review_pass.
-        # A later Codex start deletes the handoff mark (record_approval): the approval record counts too.
-        runs = _R().RUNS / "codex"
-        if not (handed_file(runs, n).is_file() or approval_file(runs, n).is_file()):
-            return ""
-    try: pr = _merged_pr(n)
-    except Exception as e: return f"waits: its PRs are unreadable ({type(e).__name__}) (#5562)"
-    why = DUE % pr if pr else ""
-    AFTER_SEEN[n] = (now, why)
-    return why
+    if hit and 0 <= now - hit[0] < SEEN_TTL_S: pr = hit[1]
+    else:
+        if not _may_have_merged(n): return ""
+        try: pr = _merged_pr(n)
+        except Exception as e: return f"waits: its PRs are unreadable ({type(e).__name__}) (#5562)"
+        AFTER_SEEN[n] = (now, pr)
+    return DUE % pr[0] if pr and not _fix_round_after(body, pr[1]) else ""
 
 def after_pending(issues):
     """The ready issues whose after-merge step is due now (a future `Due:` holds it; an unreadable GitHub answer is not 'due')."""
@@ -133,7 +151,7 @@ def after_pending(issues):
     ready = [i for i in issues if "ready-for-agent" in i["labels"] and not {"in-progress", "blocked", "later"} & set(i["labels"])
              and not R.NL.no_lane(i["labels"]) and not ((d := due.due_of(i.get("body"))) and d[1] > _clock())]
     if not ready: return []
-    return [i for i in ready if R.after_hold(i["number"]).startswith(DUE.split("#%s")[0])]
+    return [i for i in ready if R.after_hold(i["number"], body=i.get("body")).startswith(DUE.split("#%s")[0])]
 
 def after_merge_step(issues):
     """Run the closing gate for every due issue, as the runner's own merge does. The rules of finish_issue do not change."""

@@ -404,6 +404,10 @@ class Env:
         self.standing = p.get("enabled") is True and p.get("local") is True and P.routed(R.CFG, "worker")      # the owner's row: router, or Codex itself (#6177)
     def plan(self, cfg): return plan_now(cfg, self.system, self.owner_sessions)
     def sh(self, cmd, cwd=None): return self.R.run(cmd, cwd=str(cwd or self.main), timeout=600, env={"PYTHONUTF8": "1"})
+    def merged_hold(self, n):
+        """#6583: '' or why issue n's merged PR holds a new build (runner.after_hold, the lanes' own rule)."""
+        body = json.loads(_sh(self.sh, ["gh", "issue", "view", n, "--repo", self.repo, "--json", "body"])).get("body")
+        return self.R.after_hold(int(n), body=body)
     def stat(self, n, event, **fields): self.R.stat(n, "codex", event, **fields)
     def points(self, pr):
         text = self.R.head_fix_points(pr)
@@ -680,6 +684,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     """-> 0 done (PR pushed, review started), 1 anything else. The last line printed is the RESULT line."""
     import owner_task
     title, _ = issue_of(env, n)
+    if mode == "run" and (held := env.merged_hold(n)): raise Refused(held)      # #6583: no new build on a task whose PR is merged, also not by hand
     first = mode == "run" or not approved(env, n)      # a fix of an already approved task needs no new owner words (#4152)
     if first:
         why = "" if quote == STANDING and getattr(env, "standing", False) else owner_task.refuse(title, "" if quote == STANDING else quote, {"via": "chat"}, env.owner_id)

@@ -90,7 +90,7 @@ class CodexHandoff(unittest.TestCase):
               patch.dict(runner_after.AFTER_SEEN, clear=True),
               patch.object(R.remote, "pr_for", return_value=(None, None)),
               patch.object(R.remote, "find_pr_repo", return_value=(
-                  {"number": 41, "mergedAt": "2026-12-29T10:41:00Z"}, R.REPO)),
+                  {"number": 41, "mergedAt": "2026-12-29T10:41:00Z", "headRefName": "lane/7"}, R.REPO)),
               patch.object(R, "reopened_at", return_value=""),
               patch.object(R, "FileLock", return_value=nullcontext()),
               patch.object(R, "merged_is_game", return_value=False),
@@ -101,7 +101,7 @@ class CodexHandoff(unittest.TestCase):
               patch.object(R, "pr_live_check", return_value=(True, "LIVE: acceptance verified")),
               patch.object(R.starts, "end_run"),
               patch.object(R, "log_line")):
-            self.assertIn("reviewed PR #41 is merged", R.after_hold(7))
+            self.assertIn("its PR #41 is merged", R.after_hold(7))
             self.assertEqual(runner_after.after_pending([task()]), [task()])
             runner_after.after_merge_step([task()])
             runner_after.after_merge_step([task()])
