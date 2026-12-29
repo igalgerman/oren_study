@@ -16,7 +16,7 @@ def check(ok, what):
 C = tomllib.loads((HERE / "config.toml").read_text(encoding="utf-8"))
 ON = copy.deepcopy(C); ON["role_routing"] = {r: "router" for r in P.ROLES}
 NOW = 1_800_000_000.0
-USE = {"claude": {"pct": 30, "reset": NOW + 3.5 * 86400}, "codex": {"pct": 0, "reset": NOW + 3.5 * 86400}, "fake": {"pct": 0, "reset": NOW + 3.5 * 86400}}
+USE = {"claude": {"pct": 30, "reset": NOW + 3.5 * 86400}, "codex": {"pct": 0, "reset": NOW + 3.5 * 86400}, "fake": {"pct": 0, "reset": NOW + 3.5 * 86400}, "agy": {"pct": 0, "five": 0, "at": NOW}}
 OPUS = ["pack", "model:opus", "effort:medium"]
 def tmp(): return Path(tempfile.mkdtemp())
 
@@ -123,7 +123,8 @@ def fake_runner(cfg, **k):
                               pending_answer=lambda n: False, find_pr=lambda n: None, set_labels=lambda *a, **k: None, issue_by_number=lambda n: {"body": ""}, blip_until=lambda e: None, smart_start=lambda m: m, **k)
     return f
 def boom(*a): raise FileNotFoundError("no program")
-P.usage_now, real_usage = (lambda *a, **k: USE), P.usage_now
+LIVE = {**USE, "agy": {**USE["agy"], "at": time.time()}}      # these cases run on the real clock: the agy reading is fresh on it, on any date (#6186)
+P.usage_now, real_usage = (lambda *a, **k: LIVE), P.usage_now
 X.RUN["codex"], real = boom, X.RUN["codex"]
 f = fake_runner(ON); P.note_block("claude", "online", "governor", "stop", f.RUNS)
 check(X.hook(f, {"number": 9, "labels": OPUS}, "opus", "medium", False, None) == {} and moved(f.RUNS) == [("codex", "claude", "error")], f"the launcher broke: the runner's own Claude start, one line: {moved(f.RUNS)}")
@@ -145,7 +146,7 @@ for name, want in (("agy", {"ready-for-agent"}), ("codex", {"hand"})):
     f = fake_runner(AG, pid_alive=lambda p: False, FileLock=lambda k: types.SimpleNamespace(held_by_other=lambda: False)); f.find_pr = lambda n: 8; now_l = {"hand"}; f.set_labels = labels
     def dies(n, e, c): raise KeyboardInterrupt
     X.begin_extra(9, f.RUNS); keep, X.RUN[name] = X.RUN[name], dies
-    try: X.worker(9, ["model:sonnet", f"provider:{name}"], AG, None, None, None, f.RUNS, time.time, None, USE, only="extra")
+    try: X.worker(9, ["model:sonnet", f"provider:{name}"], AG, None, None, None, f.RUNS, time.time, None, LIVE, only="extra")
     except KeyboardInterrupt: pass
     finally: X.RUN[name] = keep
     X.sweep(f, time.time() + 7200)
