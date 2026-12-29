@@ -329,7 +329,7 @@ body:has(#ov:not([hidden])) .hud{z-index:8}/* #2794 back/home stay tappable over
 .wcard2.next{box-shadow:0 0 0 5px var(--gold),0 8px 0 rgba(0,0,0,.25);animation:pulse 2s infinite}
 body.inpar #gemc,body.inpar #btnMusic{display:none}
 /* #6420 sound off: one speaker in the top bar, the one that turns it on (the parent screens have no sound button, so read-aloud stays there) */
-body.sndoff:not(.inpar) #btnSay{visibility:hidden}
+body.sndoff:not(.inpar) #btnSay:not(.vmiss){visibility:hidden}/* #6550 but not while it carries the retry mark (#404) */
 /* G1: kid activity screens show back + repeat + the music/sound button (title is spoken); #610 owner rule: a way to turn the music off on every screen */
 body.act #gemc,body.act #btnHome,body.act .hud-mid .chip,body.act .tpill{display:none!important}
 @media (max-width:760px){.lch .chb{min-width:84px;height:70px;font-size:28px}.mbo{grid-template-columns:repeat(5,14px)}.mbo .one{width:14px;height:14px}.mbt .rod i{width:13px;height:6px}}
@@ -3787,6 +3787,8 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .rskill{margin:6px 0;font-size:20px}
 /* #3198 typing workshop: the broken kite; a piece is grey and faint until a right key mends it */
 .wshop{display:flex;justify-content:center;height:min(26vh,200px)}.wkite{height:100%}
+/* #6550 a short desktop window: a smaller kite and key field, so every keyboard row is on the screen */
+@media (min-width:701px) and (max-height:860px){.wshop{height:20vh}.wshop+.tfield{height:max(20vh,136px)}}
 .wpart{opacity:.18;filter:grayscale(1);stroke:#23303b;stroke-width:3;stroke-linejoin:round;transition:opacity .3s,filter .3s}.wpart.fixed{opacity:1;filter:none}
 
 /* #3391 a short desktop window (fitNow in core.html adds html.fitshort): the world path shows only the section the kid is in; the other worlds and the rest of the path are one window-size away (full screen) */
@@ -16979,7 +16981,7 @@ const cfg={idle:25000,teachP:.5,keep:40};/* #347: teach-back only after a helped
 /* ---------- speech: numbers and signs as words with nikud (voice only, #6107) ---------- */
 function speech(html){let t=strip(html).replace(EMO,' ');
   t=t.replace(/\?\s+:\s+(?=\d)/g,'כַּמָּה חֶלְקֵי ').replace(/\?(?=\s*[+−×=<>])/g,'כַּמָּה')
-     .replace(/\s*\+\s*/g,' וְעוֹד ').replace(/\s*−\s*/g,' פָּחוֹת ').replace(/\s*×\s*/g,' כָּפוּל ').replace(/(\d)\s+:\s+(\d)/g,'$1 חֶלְקֵי $2')
+     .replace(/\s*\+\s*/g,' וְעוֹד ').replace(/\s*−\s*/g,' פָּחוֹת ').replace(/\s*×\s*/g,' כָּפוּל ').replace(/(\d)\s+:\s+(?=\d|כַּמָּה\s*=)/g,'$1 חֶלְקֵי ')
      .replace(/\s*=\s*\?/g,' שָׁוֶה כַּמָּה?').replace(/\s*=\s*/g,' שָׁוֶה ').replace(/\s*<\s*/g,' קָטָן מִ-').replace(/\s*>\s*/g,' גָּדוֹל מִ-').replace(/←/g,',').replace(/·/g,',');
   return window.__num.text(t,true,window.__fullSpell).replace(/-/g,' ').replace(/\s+/g,' ').replace(/\s*:\s*$/,'').trim();}
 const say=t=>{try{const o=O();o.sayNow=speech(t);if(o.say)o.say(speech(t));}catch(e){}};

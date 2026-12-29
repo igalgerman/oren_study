@@ -1,13 +1,13 @@
 # Orchestrator wake-ups (#4290)
 
-Every message to the orchestrator is a model turn. This lists the sources, how to count them, and the rule for each.
+Each delivered factory message can start a model turn. Transcript counts include wakes from the orchestrator’s own background commands. The watchdog report counts alarm outcomes.
 
 ## Count them (last 24 h)
 Run on the factory machine (the watchdog log is private runtime data, not in the repo):
 
     python3 tools/runner/alerts.py report 24
 
-It prints the alarms per rule and outcome (`told` = a wake-up, `suppressed` / `digested` = none). Post only the conclusion line to GitHub, never the raw log.
+It prints alarm outcomes per rule. `told` is an immediate wake, `board` and `suppressed` are silent, and `digested` is queued for a shared wake. Post only the conclusion line to GitHub.
 
 ## Sources and rules
 | Source (alarm rule) | Wakes the orchestrator when | Rule |
@@ -17,10 +17,24 @@ It prints the alarms per rule and outcome (`told` = a wake-up, `suppressed` / `d
 | REVIEW-GAP (#1093) | a green PR has no review after 5 min | Starts the cloud review itself; once per head. |
 | Worker / remote exit notes | a run ends | None (`--no-notify`, #2885). |
 | Dot alarms, usage alarms, restarts | various | 3 h digest, first usage alarm of the day only (#2885). |
-| Board notes | batched | `orch_notes_minutes` (already at its 90 min maximum). |
+| STUCK run | a run first stalls or stalls again after making progress | The unchanged 30-minute update goes to the board. The stuck running-lane count still updates. Unresolved STUCK ISSUES from the issue sweep retain their digest route. |
+| WEEK FILL | forecast and recovery go to the board | Low stock still triggers a replenishment request to the inbox. |
+| Due reminders | the orchestrator has due work or must fix an unreadable Due line | The issue keeps its Due receipt. Executor work uses the task trigger, and owner reminders use the owner question channel. Orchestrator actions use the watchdog alarm retry and fallback route. |
+| Numbered task lines | a decision or intervention is needed | The runner marks action lines `NEEDS YOU`. An automatic resume goes to the board. |
+| Board notes | read during an existing turn | The watchdog collects informational notes on the board. |
 
-## Counts (read 16 Dec, alarms that reached a session in 24 h: about 39 of 2082)
-By count: LANES-COUNT 17, WAITING-REVIEW 7, STARVE 6, the rest fewer. Refresh with the command above (conclusion line only on GitHub).
+## Latest supplied measurement (28 Dec 2026)
+
+| Orchestrator metric | 24-hour baseline |
+|---|---:|
+| Model steps | 1,257 |
+| Wake-ups | 212 |
+| Starts | 21 |
+| Average context per step | About 99k |
+| Median first turn after restart | 14 steps |
+| Share of the week per 24 h | About 1.45% |
+
+The latest available per-rule alarm breakdown is from 16 Dec. About 39 of 2,082 alarms reached a session in 24 h. LANES-COUNT accounted for 17, WAITING-REVIEW for 7, and STARVE for 6.
 
 ## Lane-count wake-ups (#4290)
 LANES-COUNT is the biggest source. Only the over-cap WARN needs action and stays instant. The `CHANGED ... limiting factor` and `CLEARED` lines only report that a state moved: they now go to the 3 h digest (`alerts.instant`). Test: `tools/runner/test_lane_wake_4290.py` (also: a real action message passes the spam gate, a no-action note is dropped).
@@ -31,13 +45,16 @@ Short output: `lookup.py <n>`, `journal_events.py task <n>` and `notes.py delta`
 
 ## Measure the four control sessions (#5674)
 `python3 tools/runner/control_usage.py`: per role %/h of the week, model steps, wake-ups and steps per source, context per step, starts, the commands called most and the size of their output. The daily usage report saves one row (`.runs/control_usage.jsonl`); `--at "<YYYY-MM-DD HH:MM>" --save` adds an earlier 24 h window from the transcripts, `compare` prints the first row against the newest.
-`own-background` in `woken by` = the session was woken by its own finished background command.
+`own-background` in `woken by` = the session was woken by its own finished background command. Factory headers with and without spaces are recognized. Known alarms, due work and numbered task lines have named categories. Messages without a named category use the sender when available.
+
+The restart section counts model steps from the launch prompt through the first turn and lists commands and file reads with their output sizes. The earlier launch prompt asked for a separate role-file read after the start pack. The standing instructions pointed to separate PR and factory status commands. Recover now places those instructions and local snapshots in the same start pack. Missing or stale snapshots show as unknown. Compare the median for completed restart turns against 14 steps using the live transcripts.
 
 ## Restart at the hard size (#5674)
 `handoff_hard_min_gap_min` is 10 (was 20). Merges per hour are saved with the daily row, and `control_usage.py compare` prints them before and after: look 48 h after the merge (a `Due:` line on #5674); a drop = set it back to 20 in config.toml.
 
-## Not built here
+## Related work
 The smaller restart size (about 120k), the delta board and the "anything to do?" script are in #4353. The message gate of #4162 is built and closed (`spam_gate.py`).
 
-## Measure after one day
-After the first full day with this change, run the report again and write the orchestrator share of the week (governor line) in the issue. That check needs the live factory, so it is a follow-up for the orchestrator.
+## Measure 24 hours after #6525 merges
+
+The live factory owns this check. Use its existing Due reminder for the first full day after merge. Run `python3 tools/runner/control_usage.py --at "YYYY-MM-DD HH:MM"` with the end of that window in factory local time. Post the `orchestrator share` result to #4290 and say whether it is below 1.5% of the week per 24 h. Include the completed restart-turn count and median if available. The worker copy has no live transcripts or issue access, so the 28 Dec figures are the baseline.
