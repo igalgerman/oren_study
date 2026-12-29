@@ -62,9 +62,15 @@ def build(issues, prs, deploy=None, lanes=None, scrub=None):
     prc = dict.fromkeys(("green", "red", "wait"), 0)
     for p in prs:
         if str(p.get("state", "OPEN")).upper() == "OPEN": prc[pr_class(p)] += 1
+    titles = []
+    for i in waiting[:MAX_TITLES]:
+        labels = ETA._labels(i)
+        name = PL.rung_name(labels, PL.rung_of(labels), hebrew=True)
+        titles.append({"n": i["number"], "t": cut(name + " · " + scrub(i.get("title") or ""), 120)})
     return {"open": o, "blocked": sum(1 for i in opn if "blocked" in ETA._labels(i)), "human": len(waiting), "prs": prc,
             "deploy": deploy, "lanes": cut(scrub(lanes), 300) if lanes else None,
-            "titles": [{"n": i["number"], "t": cut(PL.RUNGS_HE[PL.rung_of(ETA._labels(i))] + " · " + scrub(i.get("title") or ""), 120)} for i in waiting[:MAX_TITLES]]}      # #5720: the rung in plain words
+            "titles": titles}
+
 
 def deploy_of(commits, st, repo, now):
     """-> {at, ok} of the newest main commit with a finished `deploy` status, or None. `at` = when this script first saw that (sha, state)."""
