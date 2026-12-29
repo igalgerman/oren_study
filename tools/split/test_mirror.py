@@ -290,6 +290,27 @@ r = tick(K0 + 30000); assert r.startswith("mirror PR"), (r, alarms)
 assert f"head={br2}-{int(K0 + 30000)}-2" in " ".join(prs[0]), prs[0]
 assert sh(gbare, "rev-parse", br2) == stale
 print("ok mirror branch name already on the remote (#4568)")
+# ---- #6495: the copy is off or more than 24 h behind while #796 is open -> one line for the orchestrator
+import time as _time
+behind_game = tmp / "behind-game"; subprocess.run(["git", "init", "-q", "-b", "main", str(behind_game)], check=True)
+def mirrored_up_to(sha):
+    put(behind_game, {M.STATE_FILE: sha + "\n"}); sh(behind_game, "add", "-A"); sh(behind_game, "commit", "-qm", "m", "--allow-empty")
+    sh(behind_game, "update-ref", "refs/remotes/origin/main", "HEAD")
+M.save({})
+def off(game=behind_game, hours=0, is_open=True):
+    got = []; M.off_alarm(infra, game, lambda: is_open, got.append, now=_time.time() + hours * 3600); return got
+mirrored_up_to(sh(infra, "rev-parse", "HEAD"))
+assert not off(hours=30), "nothing to copy"
+commit_infra({"HOWTO.md": "flow6495\n"}); assert not off(hours=30), "a commit outside the game paths is no lag"
+commit_infra({"oren2/talents.js": "// 6495\n"}); assert not off(hours=23), "less than 24 h behind"
+line = off(hours=25); assert len(line) == 1 and "24 hours behind" in line[0] and line == off(hours=49), line   # the same text each time: the alarm dedupe holds it
+assert not off(hours=25, is_open=False), "#796 closed"
+for missing in ("", None): assert "game_checkout is not set" in off(missing)[0], missing
+assert "not a git repo" in off(tmp / "nowhere")[0]
+M.save({"paused": "does not apply"}); assert "paused: does not apply" in off()[0]
+M.save({"stopped": True}); assert not off("", hours=25), "stopped with --stop"
+M.save({})
+print("ok #6495 mirror off / 24 h behind alarm")
 print("test_mirror ok")
 
 # #815: the guarded deploy flip (deploy_flip.py) and the merge hold that expires by itself

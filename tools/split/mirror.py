@@ -12,7 +12,8 @@ before the first mirror PR the `Synced-From:` trailer of the first import (expor
 State of the mirror process (pause, open PR, lag clock): RUNS/mirror.json. An idle tick makes no GitHub API call (it fetches GAME and compares file modes, #2064)
 (INFRA main is the local checkout, fast-forwarded by the main sync); an open mirror PR is checked against GAME main.
 A conflict or a verify hit pauses the mirror with ONE action line (commit, reason, path and count only, never text; #3780): it starts with ACTION and the
-watchdog raises it as the instant rule MIRROR-PAUSED (rule_of); the lag alarm of a paused mirror is the same kind of line."""
+watchdog raises it as the instant rule MIRROR-PAUSED (rule_of); the lag alarm of a paused mirror is the same kind of line.
+While #796 is open and not ended with --stop, a copy that is off (no `game_checkout`, paused) or more than 24 h behind is the alarm MIRROR-OFF (off_alarm, #6495)."""
 import argparse, json, os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -306,6 +307,28 @@ def lag_check(st, say, now):
         if st["paused"]: say(f"{ACTION} lag over {LAG_ALARM_MIN} min with the mirror paused ({st['paused'][:120]}). {FIX} (pause #{st.get('pauses', 0)})" + (" (daily repeat)" if daily else ""))   # #3780: an action line
         else: say(f"MIRROR lag over {LAG_ALARM_MIN} min" + why + (" (daily repeat)" if daily else ""))
     return ""
+
+def off_reason(src, game, st, now):
+    """#6495: why the copy does not work: off (no `game_checkout`, no checkout there, paused) or more than 24 h behind; '' = fine. git only, no fetch."""
+    if not game: return "game_checkout is not set. Do: python3 tools/owner_scripts/796_game_checkout.py --check, then the script through tools/runner/script_gate.py"
+    if not (Path(game) / ".git").exists(): return "the game_checkout folder is missing or not a git repo. Do: fix game_checkout in tools/runner/config.local.toml"
+    if st["paused"]: return f"paused: {st['paused'][:120]}. {FIX}"
+    try:
+        last, head = last_mirrored(game), infra_head(src)
+        if not last: return "GAME has no first import. Do: python3 tools/split/export.py --sync"
+        paths = delta_paths(src, last, head)
+        if not paths: return ""
+        times = C.git(src, "log", "--first-parent", "--format=%ct", f"{last}..{head}", "--", *paths)[1].split()
+        if times and now - min(map(int, times)) > DAY_S: return "more than 24 hours behind INFRA main. Do: python3 tools/split/mirror.py --status --game <game_checkout>"
+    except (OSError, subprocess.SubprocessError, RuntimeError, AssertionError) as e:
+        return f"its state cannot be read ({type(e).__name__}). Do: python3 tools/split/mirror.py --status --game <game_checkout>"
+    return ""
+
+def off_alarm(src, game, issue_open, say, now=None):
+    """#6495: one line while the copy is off or far behind, unless it was ended with --stop or #796 is closed (`issue_open()`, asked only when there is something to say)."""
+    st = load()
+    why = "" if st["stopped"] else off_reason(src, game, st, now or time.time())
+    if why and issue_open(): say(f"MIRROR the copy to the game repo does not run (#796): {why}")
 
 def resume():
     st = load(); st.update(paused="", seen="", lag_alarmed=False); save(st)
