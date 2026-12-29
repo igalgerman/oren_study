@@ -1636,7 +1636,7 @@ let partsOpen=null;
 function partsTab(box){const st=SET();const g=st.grad;
   if(T.thinkSettings)T.thinkSettings(box,sec,()=>panel('parts'));
   const gs=sec(box,'פתיחה הדרגתית של עיר הכשרונות','<div class="pnote">כשההפעלה ההדרגתית פועלת, {{KID_NAME}} מתחיל עם 2 בניינים ובניין חדש נפתח כל כמה ימי משחק — זה שומר על עניין ועל הפתעה. {{KID_NAME}} רואה את הבניינים הסגורים ומתי ייפתחו.</div>');
-  const r1=h('div','popt','<span>מצב:</span>'),gOn=!!g.on;r1.appendChild(toggle(gOn,gOn?'פועל':'כבוי',()=>{g.on=gOn?0:1;if(g.on){g.base=(O.save.days||[]).length;g.extra=0;g.seen=2;}}));gs.appendChild(r1);
+  const r1=h('div','popt','<span>מצב:</span>'),gOn=!!g.on;r1.appendChild(toggle(gOn,gOn?'פועל':'כבוי',()=>{const was=!!g.on;g.on=gOn?0:1;if(g.on&&!was){g.base=(O.save.days||[]).length;g.extra=0;g.seen=2;}}));gs.appendChild(r1);
   if(g.on){const r2=h('div','popt','<span>בניין חדש כל:</span>');[1,2,3,7].forEach(n=>r2.appendChild(toggle((g.every|0)===n,n===1?'יום משחק':n+' ימי משחק',()=>{g.every=n;})));gs.appendChild(r2);
     const gi=gradInfo();gs.appendChild(h('div','pnote',`פתוחים ${gi.open.length} מתוך ${gi.ord.length}.${gi.next?` הבא בתור: ${(BUILD.find(b=>b.id===gi.next)||{}).name} (בעוד ${gi.left} ימי משחק).`:''}`));
     const r3=h('div','btnrow');const nx=h('button','bigbtn sm','<span>פתחו את הבא עכשיו</span>');nx.disabled=!gi.next;nx.onclick=()=>{g.extra=(g.extra|0)+1;O.persist();panel('parts');};r3.appendChild(nx);gs.appendChild(r3);

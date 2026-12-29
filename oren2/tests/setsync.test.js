@@ -39,7 +39,7 @@ const PROBES = {
   learn: [P('pace', mk, `${tap(btn('מהיר'))}; window.OREN.persist()`, 's => s.lrn.pf.pace === 2')],
   voice: [P('voice ok', mk, tap(btn('הקול טוב')), 's => !!s.set.voiceOk')],
   parts: [
-    P('gradual opening (shown off)', `s => { s.set.grad = Object.assign({}, s.set.grad, { on: 1 }); s.set.zz = 7; }`, tap(rowChip('מצב:')), 's => s.set.grad.on === 1'),
+    P('gradual opening (shown off)', `s => { s.set.grad = Object.assign({}, s.set.grad, { on: 1, base: 4, extra: 1 }); s.set.zz = 7; }`, tap(rowChip('מצב:')), 's => s.set.grad.on === 1', 's => s.set.zz === 7 && s.set.grad.extra === 1 && s.set.grad.base === 4'),
     P('open every', `s => { s.set.grad = Object.assign({}, s.set.grad, { on: 1, extra: 3 }); }`, tap(rowChip('בניין חדש כל', '7')), 's => s.set.grad.every === 7', 's => s.set.grad.extra === 3', 'window.TAL.S().set.grad = { on: 1, every: 2, base: 0, extra: 0, order: null, seen: 0 }'),
     P('building off', mk, tap(`document.querySelector('#sPar details[open] .pbld .pchip.on')`), 's => Object.keys(s.set.hide).length === 1'),
     P('activity off', mk, tap(`document.querySelector('#sPar details[open] .pacts .pchip.on')`), 's => Object.keys(s.set.offA).length === 1'),
