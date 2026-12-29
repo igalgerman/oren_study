@@ -388,8 +388,9 @@ def _gate_approved(n, pr=None, head=None):
 GATE_APPROVED = _gate_approved          # tests swap in a fake
 
 def unreadable_gate(why):
-    """Pure (#908): True when merge_block's refusal only means 'the gate could not be read' (never a reason to BLOCK)."""
-    return why.startswith(("cannot read the owner gate", "cannot read PR", "cannot read the PR", placement.REFUSED))   # #932: also the PR labels/body/commits reads (rate limit or timeout)
+    """Pure (#908): True when merge_block's refusal only means 'the gate could not be read' (never a reason to BLOCK). #6570: or its narrow-answer check still runs."""
+    import narrow_no
+    return why.startswith(("cannot read the owner gate", "cannot read PR", "cannot read the PR", placement.REFUSED, narrow_no.WAITING))   # #932: also the PR labels/body/commits reads (rate limit or timeout)
 
 def _split_guards():
     sys.path.insert(0, str(_R().HERE.parent / "split"))
@@ -769,6 +770,9 @@ def _merge_block(pr, log=None, repo=None, sha="", no_log=False):
     why = _R().stack_refusal(_R().pr_issues(body), pr=pr, sha=head) or (plain and OQ.plain_reject_why(pr, head, _R().pr_issues(body)))     # #3047: a PR stacked on a blocker's unmerged PR waits for it; #5425: not one rebuilt from main
     if why: return why
     bad = _R().head_gate(pr, head, body, body, by_approver, plain, no_log)
+    if bad and bad[1] == "closed" and (plain or by_approver) and not no_log:      # #6570: his 'no, finish the rest without it': a separate check of this head may lift that one card
+        import narrow_no
+        if wait := narrow_no.step(bad[0], pr, head, approver_ok=by_approver, no_owner_ok=plain, log=log): return wait
     return _R().gate_message(*bad, pr, head) if bad else ""
 
 def checks_green(checks):

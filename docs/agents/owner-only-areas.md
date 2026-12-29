@@ -58,7 +58,7 @@ A refusal by the guard stays final: changing the guard is never a way round a bl
 ## The merge system goes to the Opus approver (#4806, owner 19 Dec 2026)
 Owner's words: "i want faster and less approver for me.. the factory should go without me". The separate Opus approver decides the merge system
 as the moved kind `merge-system` (`approver.MERGE_SYSTEM`, `approver.moved_kinds`; every other non-test `*_gate.py` in tools/runner too). The approver must APPROVE the exact head: a review alone never merges it. The owner gets the usual notice after the merge
-(he can undo it with a new issue). The kind covers merge_rules.py, tester.py, merge.py, merge_ok.py, approver.py, test_approver.py, test_merge_ok.py, owner_q.py, qwin.py, runner_ownerok.py, console_mirror.py, `tools/console/console_part.js`,
+(he can undo it with a new issue). The kind covers merge_rules.py, tester.py, merge.py, merge_ok.py, approver.py, test_approver.py, test_merge_ok.py, owner_q.py, qwin.py, runner_ownerok.py, narrow_no.py, console_mirror.py, `tools/console/console_part.js`,
 game_runner_config.toml, guards.py and test_no_gh_bypass.py. Not on the list (#5713): runner.py and config.toml, see the next section. The approver's rule (`KIND_RULES["merge-system"]`): REJECT with `OWNER-ONLY: yes` if the change adds a way to merge without a review PASS or its APPROVE,
 answers for the owner, changes who counts as the owner, narrows the fixed list, or deletes what cannot be brought back.
 Approver carry (#4806): if the approver APPROVEs head H and a later head only merged main (`mechsync.only_main_moved`: the PR's own diff is the same), the APPROVE carries to the new head

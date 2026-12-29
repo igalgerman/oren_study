@@ -4,7 +4,7 @@ Every model start for an issue (cloud launch, a message sent to its cloud sessio
 The count lives in .runs/<n>/model_starts.json; a new run, a watchdog restart, an auto-resume or a hand --cloud-review
 all add to the same count (a per-head count alone is not enough: the head moves every fix round).
 #4957: a day rule on top: more than day_start_limit (5) real model starts of one task in one Israel day = no start, blocked + manual, one alarm line; and a wait throttle (note_wait / throttled), #5329: at most 2 no-model waits an hour.
-#5279: the steps of an open PR (PR_STEPS: resolve, review, approver, test) are never refused by the run cap, the day limit, a park or the token
+#5279: the steps of an open PR (PR_STEPS: resolve, review, approver, narrow (#6570), test) are never refused by the run cap, the day limit, a park or the token
 ceiling. Their own brake: the same step on the same head starts at most STEP_MAX (2) times, then ON_STEP (the task is blocked, one line).
 #5280: once, a task that made progress gets 50% more (hold_rules.extend).
 #5575: a refused WORK start (worker, fix round, send) is remembered (work_refused = the PR head): while the limit still refuses it, auto_resume does not
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")      # same as runner.py / remote.py
 DEFAULT_LIMIT = 6      # #3674: cap 6 agent runs per task (was 10)
-PR_STEPS = ("resolve-", "review", "approver-", "test-")   # #5279: the steps of an open PR: never counted (#4311, #4032), never refused by a limit, braked per head
+PR_STEPS = ("resolve-", "review", "approver-", "narrow-", "test-")   # #6570: narrow-<pr> = narrow_no.py's check; #5279: the steps of an open PR: never counted (#4311, #4032), never refused by a limit, braked per head
 FREE = ("plan-",)          # #4311: a planner run is logged, never counted (a park and the token ceiling still hold)
 STEP_MAX = 2               # #5279: starts of one PR step on one head
 HEAD_OF = None             # runner.py sets it: head_of(n, what) -> the head sha of the PR the step works on ('' = unknown: no brake)
@@ -185,7 +185,7 @@ def step_name(what):
 
 def step_pr(what):
     """The PR a step name carries ('approver-99', 'review-12-pr99' -> 99), else None: then it is the task's own PR. A task may have several PRs (#5857)."""
-    m = re.search(r"^approver-(\d+)$|-pr(\d+)$", what)
+    m = re.search(r"^(?:approver|narrow)-(\d+)$|-pr(\d+)$", what)
     return int(m[1] or m[2]) if m else None
 
 def _pr_step(k, d, what, head, now):

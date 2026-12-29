@@ -13,7 +13,7 @@ State .runs/mergegap.json {pr: {head, told, why, thead (#5691: the head whose di
 import json, re, time
 from pathlib import Path
 
-import conflicts, pr_list, tester, trust
+import conflicts, narrow_no, pr_list, tester, trust
 import merge_rules as MR
 import runner as R
 import auto_wait
@@ -327,8 +327,8 @@ def budget_cut(line):
 
 def retry_later(line):
     """#4983: True when the merge did not happen only because a read failed (the guard's 'cannot read ...', e.g. the approver check) or the
-    step's time ran out: no refusal, no alarm; the next pass tries the same head again."""
-    return budget_cut(line) or bool(re.search(r"cannot read (the owner gate|PR|the PR)\b", line or ""))
+    step's time ran out: no refusal, no alarm; the next pass tries the same head again. #6570: or the check of the owner's narrowing answer still runs."""
+    return budget_cut(line) or narrow_no.WAITING in (line or "") or bool(re.search(r"cannot read (the owner gate|PR|the PR)\b", line or ""))
 
 def owner_refusal(line):
     """Pure (#2855): True when the merge guard's refusal only means the owner's merge-OK is missing (a Tier R label from the PR, its issue or
@@ -391,7 +391,7 @@ def tick(gh, merge, alarm, path, now=None, minutes=MERGE_AFTER_MIN, card=None, g
         if code and HOLD_TEXT["tester"] in line and state.get(k, {}).get("thead") == r["sha"] and r["sha"]:      # #5691: the diff needs the tester (#5736: not a guard refusal after its TEST: PASS)
             r["held"], r["untested"] = "tester", True
             name(f"it {HOLD_TEXT['tester']}.", "tester"); continue
-        if code and R.APPROVER_CAP in line: continue
+        if code and (R.APPROVER_CAP in line or narrow_no.WAITING in line): continue      # #6570: the next pass merges it once the check confirmed the head
         if code and R.APPROVER_UNREADABLE.split("%s")[1] in line: continue        # #4983: the approver check could not read GitHub: no refusal, the next pass tries again
         if code and (DIFF_UNREAD in line or retry_later(line)):                   # #5691: never merged on an unread diff; #5927: any failed read: named once per head, tried again every pass
             if told.get("dhead") != r["sha"]:

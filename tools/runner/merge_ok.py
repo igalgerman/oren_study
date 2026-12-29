@@ -626,7 +626,7 @@ def changed_after_no(pr, head, issues, read=None):
     `head` is new work he did not judge, so it gets one merge card. The gate itself stays closed until he says yes on that card. False: no such 'no', another question of his is still
     open (he has that card), he said 'not now' on this head's own card, or only main was merged in since. None = unreadable (decide nothing, ask again).
     An answer with no readable time counts as older than the work: a card, never a silent wait."""
-    import json, owner_q as OQ, runner as R
+    import json, narrow_no, owner_q as OQ, runner as R
     try:
         r = _reads(pr, head, issues, read)
         if r is None: return None
@@ -634,6 +634,7 @@ def changed_after_no(pr, head, issues, read=None):
         times = []
         for n in issues:
             if OQ.merge_state(n, ics[n], qcs, local, approver_ok=True, pr=pr, head=head) != "closed": continue
+            if narrow_no.answers(n, ics[n], qcs, local): return False      # #6570: 'finish the rest without it': the narrow-answer check of the head decides, no new card
             got = OQ.answer_rows(n, ics[n], qcs, local)
             if not got or got[-1][2] != "no" or refused(n, ics[n], cards_of(pr, head, qcs, carry_map()), ans): return False
             waiting = {q["key"] for q in OQ.open_questions(qcs) if n in q["gates"] and not q.get("mark")}

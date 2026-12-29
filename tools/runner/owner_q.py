@@ -506,13 +506,15 @@ def yes_gate(n):
 class GateUnreadable(Exception):
     """#1679: the gate child failed or could not be decoded: callers say 'could not be read', never 'CLOSED'."""
 
-def merge_state(n, issue_comments, question_comments, local=None, approver_ok=False, pr=None, head=None, no_owner_ok=False):
+def merge_state(n, issue_comments, question_comments, local=None, approver_ok=False, pr=None, head=None, no_owner_ok=False, lifted=()):
     """Pure (#636): the owner gate as the merge sees it -> 'none' (no owner question about #n: not owner-gated), 'open', 'closed',
     or 'error' (unreadable: the caller refuses). #739: only a question marked `--gates n` counts for the none/gated decision; a plain worker question (access, how-to) does not.
     Once gated, an answer to ANY card of the gate opens it, also to the reviewer's own question with only the **#n** header (#2114); a plain question about #n (no `--gates n`) never opens it (#6060, `_own_cards`),
     but a later 'no' to it still closes. His latest answer decides (verdict, #5701). The reviewer's PURPLE question (window review-<n>) is no merge gate:
-    'hold' parks the issue anyway, 'merge-safe' merges by design."""
+    'hold' parks the issue anyway, 'merge-safe' merges by design. #6570: `lifted` = keys of cards whose narrowing 'no' the check confirmed for this head (narrow_no.confirmed): they and
+    their answers are left out, every other card counts as always."""
     if issue_comments is None or question_comments is None: return "error"
+    if lifted: question_comments = [c for c in question_comments if not (m := KEY_RE.search(c.get("body") or "")) or m[1] not in lifted]
     ng = notgate_keys(question_comments)               # #3607
     gq = [c for c in question_comments if (m := KEY_RE.search(c.get("body") or "")) and m[1] not in ng and n in gates_of(c.get("body"))]   # #739: only a question marked as a gate (--gates n) gates the merge; a plain worker question never does
     qs = [c for c in gq if f"`review-{n}`" not in (c.get("body") or "")]
@@ -590,9 +592,15 @@ def gate_read(n, tries=None, backoff=None, sleep=testguard.retry_sleep):
     return ics, qcs
 
 def merge_gate(n, approver_ok=False, pr=None, head=None, no_owner_ok=False, **kw):
-    """#636: merge_state of issue n read from GitHub (the questions issue + issue n). #908: reads retried before 'error'."""
-    ics, qcs = gate_read(n, **kw)
-    return merge_state(n, ics, qcs, local_chat(), approver_ok=approver_ok, pr=pr, head=head, no_owner_ok=no_owner_ok)
+    """#636: merge_state of issue n read from GitHub (the questions issue + issue n). #908: reads retried before 'error'.
+    #6570: a closed gate of a named PR head is read again without the cards whose narrowing 'no' was confirmed for that head."""
+    (ics, qcs), local = gate_read(n, **kw), local_chat()
+    state = lambda lifted=(): merge_state(n, ics, qcs, local, approver_ok=approver_ok, pr=pr, head=head, no_owner_ok=no_owner_ok, lifted=lifted)
+    st = state()
+    if st == "closed" and pr is not None and head:
+        import narrow_no
+        if keys := narrow_no.confirmed(n, pr, head, ics, qcs, local): return state(keys)
+    return st
 
 def gate_no_owner_ok(n, pr, head):
     """#5428: merge_gate without the retired merge cards of older heads. Tests swap this."""
