@@ -36,6 +36,23 @@ def local_dependency(line):
         lambda m: m[0] if m[1] else "", line).strip(" ,.;\t")))
 
 
+def line_hold(body):
+    """True when a 'Blocked by' line says more than issue references: a hold that no closed number ends."""
+    return any(LINE.match(line) and not DEPENDENCY_ONLY.fullmatch(REF.sub("", line).strip(" ,.;\t"))
+               for line in (body or "").splitlines())
+
+
+def dated_live_point(body):
+    """A `Due:` line and an open `LIVE` Acceptance point: once merged, only that dated reading is left."""
+    import due
+    import precheck
+
+    unticked = re.sub(r"(?m)^[ \t]*[-*+][ \t]+\[[xX]\].*$", "", body or "")
+    return bool(due.due_of(body)) and any(
+        point.lstrip("*_ ").startswith("LIVE") for point in precheck.acceptance_points(unticked)
+    )
+
+
 def reading_edge(number, lines, blocker):
     return blocker.get("reading_only") and not KEEP_BLOCKING.search(blocker.get("body") or "") and all(
         local_dependency(line) for line in lines if number in refs(line)
@@ -63,7 +80,7 @@ def with_readings(cache):
         reading = bool(
             n in merged and n not in open_pr and "in-progress" not in names(i)
             and trust.ok(i) and not in_line(body)
-            and (READING.search(body) or any(
+            and (READING.search(body) or dated_live_point(body) or any(
                 (c.get("createdAt") or "") >= merged[n]
                 and "The issue stays open:" in (c.get("body") or "")
                 and ("LIVE: <what was read" in c["body"] or "live check could not run" in c["body"])

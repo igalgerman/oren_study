@@ -36,6 +36,23 @@ class InboxWaits(unittest.TestCase):
             with self.subTest(reason=reason):
                 self.assertEqual(self.release(issue(1, "Blocked by: #9\nHold: " + reason)), [])
 
+    def test_each_hold_on_the_blocked_by_line_survives(self):
+        for reason in ("start guard", "permission", "money", "privacy", "owner approval"):
+            for body in (f"Blocked by: #9 and {reason}", f"Blocked by: #9, {reason}", f"Blocked by: {reason}, #9",
+                         f"Blocked by: #9 ({reason})", f"Blocked by: #9\nBlocked by: {reason}"):
+                with self.subTest(body=body):
+                    self.assertEqual(self.release(issue(1, body)), [])
+                    marked = issue(1, body + "\n\nWaits for #9 (auto)", ("blocked", AW.MARK))
+                    self.assertEqual(self.release(marked), [])
+                    self.assertEqual(AW.tick([marked], {1: marked}.get, self.fail), [])
+
+    def test_plain_references_on_the_blocked_by_line_release(self):
+        for body in ("Blocked by: #9", "- Blocked by #9, #9.", "Blocked by: #9 and #9"):
+            with self.subTest(body=body):
+                self.assertEqual(self.release(issue(1, body)), [(1, ["ready-for-agent"], ["blocked"], "")])
+        marked = issue(1, "Blocked by: #9\n\nWaits for #9 (auto)", ("blocked", AW.MARK))
+        self.assertEqual(AW.tick([marked], {1: marked}.get, lambda *change: True), [1])
+
     def test_problem_text_does_not_hold_a_dependency(self):
         for topic in ("guard", "settings", "login", "permission", "money", "security", "privacy"):
             with self.subTest(topic=topic):
@@ -73,6 +90,35 @@ class InboxWaits(unittest.TestCase):
         AW.release_waits(rows, live.get, lambda *change: edits.append(change) or True,
                          (), now=1800000000, prs=prs)
         self.assertEqual(edits, [(1, ["ready-for-agent"], ["blocked", "needs-orchestrator"], "")])
+
+    def test_merged_task_with_a_due_line_and_a_live_point_releases_the_plain_edge(self):
+        """The body shape of #5281: no `Waits for:` line and no runner note, only `Due:`."""
+        from trust import OWNER
+
+        author = {"login": OWNER}
+        live_point = "- [ ] LIVE: conflicts in the 7 days after the merge are posted here"
+        due_line = "\n\nDue: 2027-01-03 16:00"
+        merged = [{"state": "MERGED", "headRefName": "lane/9", "mergedAt": "2026-12-27T14:08:06Z"}]
+        reopened_pr = merged + [{"state": "OPEN", "headRefName": "lane/9"}]
+        cases = (
+            ("merged", live_point + due_line, merged, True),
+            ("not merged", live_point + due_line, [], False),
+            ("another PR is open", live_point + due_line, reopened_pr, False),
+            ("no date", live_point, merged, False),
+            ("no live point", "- [ ] the list is sorted" + due_line, merged, False),
+            ("live point done", live_point.replace("[ ]", "[x]") + due_line, merged, False),
+            ("dependents need it", live_point + due_line + "\nBlock dependents: the numbers decide", merged, False),
+        )
+        for name, body, prs, released in cases:
+            with self.subTest(name):
+                blocker = issue(9, "## Acceptance\n- [ ] one file per script\n" + body, ("ready-for-agent",), author=author)
+                rows, active = BH.with_readings({"open": [blocker, issue(1, "Blocked by: #9")], "prs": prs})
+                by = {i["number"]: i for i in rows}
+                self.assertEqual(BH.live_edges(by)[1], [] if released else [9])
+                edits = []
+                AW.release_waits(rows, by.get, lambda *change: edits.append(change) or True,
+                                 (), now=1798500000, prs=active)
+                self.assertEqual(edits, [(1, ["ready-for-agent"], ["blocked"], "")] if released else [])
 
     def test_live_holds_can_arrive_after_the_snapshot(self):
         item = issue(1, "Blocked by: #9", ("blocked", "manual"))

@@ -135,7 +135,7 @@ def plan(i, going, orders, with_pr, pending, resumes, blockers, held=None, owned
             why = hold if int(hold.rsplit("#", 1)[1]) not in blockers(body) else MAIN_RED
         elif not why:
             why = hold
-    if ours and not why and not L & (HOLD | {"in-progress"}) and protected(i):
+    if ours and not why and not L & (HOLD | {"in-progress"}) and (protected(i) or BH.line_hold(body)):
         return [], [], None
     if owned(n): pass
     elif why:
@@ -243,7 +243,7 @@ def release_waits(issues, read, edit, closed, now, *, cards=frozenset(),
         if any(not BH.AUTO_DEPENDENCY.fullmatch(line) for line in auto_lines):
             continue
         if lines:
-            if (dated and dated[1] > now) or any(not BH.refs(line) or any(m[1] for m in BH.REF.finditer(line)) for line in lines):
+            if (dated and dated[1] > now) or not all(BH.local_dependency(line) for line in lines):
                 continue
             numbers = {b for line in lines for b in BH.refs(line)}
             if not all(
