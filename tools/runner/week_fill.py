@@ -1,4 +1,6 @@
-"""#3121 Use the whole week: when the week forecast ends under the target and not enough work can start, the system keeps itself supplied.
+"""Inbox stock (#6445) and the existing week forecast alarm (#3121).
+stock_tick() asks the inbox to replenish work after 30 minutes below two startable tasks per allowed worker.
+The forecast tick retains its original fill interface for callers that supply a sender.
 Deterministic (no model), one pure-ish step `tick()` called by the watchdog every few minutes:
   FILL  - forecast under target AND startable < allowed lanes, for FILL_AFTER_MIN minutes in a row -> ONE request to the orchestrator
           (repeated every FILL_EVERY_MIN while it holds): create startable work from the owner's preferences, the intake windows and the backlog.
@@ -42,7 +44,7 @@ def tick(now, fc, startable, allowed, st, send_fill, send_alarm, why="", running
     """-> 'fill' | 'alarm' | 'recovered' | None. fc = forecast.view(...) dict (recent, target) or None (unknown: nothing counts, clocks restart).
     st is changed in place (plain json). send_fill(text) / send_alarm(text) deliver; a send that raises is retried at the next tick."""
     under = bool(fc) and fc["recent"] < fc["target"] and not held      # #3501 held = the governor's budget 0 keeps the workers away on purpose: the forecast under target is the plan, no fill request, no alarm
-    starved = under and allowed > 0 and startable < allowed
+    starved = send_fill is not None and under and allowed > 0 and startable < allowed
     out = None
     created = max(0, startable - st["fill_startable"]) if "fill_startable" in st else 0
     if created != st.get("created", 0) and "fill_startable" in st:
@@ -82,3 +84,29 @@ def load(runs=None):
 def save(st, runs=None):
     try: p = Path(runs or RUNS); p.mkdir(parents=True, exist_ok=True); (p / STATE).write_text(json.dumps(st), encoding="utf-8")
     except OSError: pass
+
+
+def stock_tick(now, startable, allowed, state, send, *, held=False, log=print):
+    """The inbox stock floor applies independently of the week forecast."""
+    floor = 2 * allowed
+    if held or allowed <= 0 or startable is None or startable >= floor:
+        state.pop("stock_low_since", None)
+        return False
+    since = state.setdefault("stock_low_since", now)
+    if now - since < FILL_AFTER_MIN * 60 or now - state.get("stock_sent_at", -float("inf")) < FILL_EVERY_MIN * 60:
+        return False
+    try:
+        send(
+            f"INBOX STOCK (#6445): {startable} startable, floor {floor} for {allowed} allowed workers, "
+            f"below floor for {FILL_AFTER_MIN}+ minutes. Make actual issues startable now. "
+            "First triage the owner's open orders, then review and resolve waits. If still below the floor, "
+            "take related actionable entries from the rolling lists and file a /batch task. "
+            "Keep each member's Acceptance, check duplicates, and file via tools/file.py as agent-created work "
+            "so the value gate applies. Keep all independent holds and the normal review gates. "
+            "Recount startable work after each source and report the issue numbers made ready."
+        )
+    except Exception as exc:
+        log(f"inbox stock: delivery failed: {exc!r}")
+        return False
+    state["stock_sent_at"] = now
+    return True

@@ -53,13 +53,10 @@ ok, line, acts = do("merge_gate", pr=7, head="a" * 40, approved=True)
 if ("merge", "7", {"sha": "a" * 40}) not in acts: BAD.append(f"merge not pinned to the approved head: {acts}")
 ok, line, acts = do("merge_gate", pr=7, head="a" * 40, approved=False)
 if ("card", "7") not in acts or [a for a in acts if a[0] == "merge"]: BAD.append(f"not approved must go to card_now: {acts}")
-# 3. a hold with a written reason is not touched and sends nothing by itself; a bare label is taken off; the line is one message to the orchestrator
-ok, line, acts = do("unpark", bare=False)
-if ok is not None or acts: BAD.append(f"unpark with a written reason: {ok, line, acts}")
-ok, line, acts = do("unpark", bare=True)
-if ok is not True or acts != [("gh", "issue", "edit", "5068", "--add-label", "ready-for-agent")]: BAD.append(f"unpark of a bare label: off, and ready for a lane: {ok, line, acts}")
-ok, line, acts = do("unpark", bare=True, triage=True)
-if ok is not True or acts != [("gh", "issue", "edit", "5068", "--remove-label", "blocked")]: BAD.append(f"unpark of an issue that needs triage must not make it ready: {ok, line, acts}")
+# 3. The stuck ladder leaves wait release to the inbox.
+for facts in ({"bare": False}, {"bare": True}, {"bare": True, "triage": True}):
+    ok, line, acts = do("unpark", **facts)
+    if ok is not None or acts: BAD.append(f"wait handled outside inbox: {ok, line, acts}")
 ok, line, acts = do("line")
 if acts != [("msg", "orchestrator")]: BAD.append(f"line: {acts}")
 
