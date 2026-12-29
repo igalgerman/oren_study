@@ -109,8 +109,24 @@ for body in ("", "The merge waits for the reviewer.", "Out of scope: the owner's
     reset(); put(74, 75, gate=body, verdict="TEST: T0\nVERDICT: PASS"); sweep()
     assert cards(74, H1) == [], body
 reset(); put(76, 77, gate="", files=PLAIN_FILES); sweep(); assert QCS == [], "a PURPLE hold with no task gate is no merge card"
-# ... a review question about something else keeps the head closed: it is not final, no merge card
-reset(); put(78, 79, verdict="TEST: T0\nVERDICT: PURPLE האם הכפתור יהיה כחול או אדום? hold"); sweep(); assert QCS == []
+# ... the card does not depend on how the reviewer words the question, and it always shows that question, whole, with only the card's own two options
+PERMISSION = "הרשאה חדשה נפתחת לכל סוכן, האם למזג למרות זאת?"
+PLAIN = ["האם אתה מאשר למזג את PR #214?", "האם מאשרים למזג את PR #6?", "למזג את PR #6 עכשיו?", "Is it OK to merge PR #6?", "May PR #6 be merged?", "האם לאשר את המיזוג של PR #6?"]
+MORE = [PERMISSION, "האם מאשרים למזג?", "האם למזג את שני הכפתורים למסך אחד?", "האם הכפתור יהיה כחול או אדום?", "האם למזג את PR #6 או לחכות?", "האם למזג את PR #6? נפתחת הרשאה חדשה.", "Merge PR #6 even though it opens a new permission?",
+        "הרשאה חדשה. " * 20 + "למזג?"]
+for q in PLAIN + MORE:
+    for flag in (" hold", " merge-safe", ""):
+        reset(); put(78, 79, files=PLAIN_FILES, verdict=f"TEST: T0\nVERDICT: PURPLE {q}{flag}")
+        assert sweep() == [78] and len(cards(78, H1)) == 1, (q, flag)
+        line = OQ._state()["texts"][cards(78, H1)[0]]["text"].split("\n")[0]
+        assert q in line and M.GATE_ASKS in line, line
+reset(); put(78, 79, verdict="TEST: T0\nVERDICT: PURPLE מה עדיף: 1) למזג 2) לחכות? hold"); sweep()
+line = OQ._state()["texts"][cards(78, H1)[0]]["text"].split("\n")[0]; assert line.count("1)") == line.count("2)") == 1 and "1: למזג 2: לחכות" in line, line
+# ... a game PR at T2: no card before the tester's PASS, then the card
+for test, want in (("", []), ("TEST: PASS", [78]), ("TEST: FAIL the button is dead", [])):
+    reset(); p = put(78, 79, files=["oren2/talents.js"], verdict=f"TEST: T2\nVERDICT: PURPLE {PERMISSION} hold")
+    if test: p["comments"].append({"body": test, "createdAt": "2026-12-29T06:20:00Z", "author": OWNER})
+    assert sweep() == want and len(cards(78, H1)) == len(want), test
 reset(); put(80, 81, verdict="VERDICT: FIX tests missing"); sweep(); assert QCS == []
 
 # ---- an unreadable task: no card and no 'not his', the next pass reads again ----
@@ -135,10 +151,16 @@ R.APPROVER_OK, R.AUTO_OK, R._approved_for, R.REVIEW_OK = real
 
 # ---- 3) the reviewer's 'merge it?' of a gated task is not also asked as a review question: the merge card asks it ----
 reset(); put(84, 85); asked = []; OQ.post = lambda w, q, *a, **k: asked.append((w, q)) or "u"
-R.set_labels, R.run_log_reason, R.tell_orchestrator = (lambda *a, **k: True), (lambda *a: None), (lambda *a, **k: None)
-R.ask_owner(85, 84, R.parse_verdict(PURPLE.split("\n")[1])[1], "hold"); assert asked == [], asked
-R.ask_owner(85, 84, "האם הכפתור יהיה כחול או אדום?", "hold"); assert len(asked) == 1, "any other question is asked as before"
-put(86, 87, gate=""); R.ask_owner(87, 86, "האם למזג את PR #86?", "hold"); assert len(asked) == 2, "no task gate: asked as before"
+labels = []; R.set_labels, R.run_log_reason, R.tell_orchestrator = (lambda n, *a, **k: labels.append(n) or True), (lambda *a: None), (lambda *a, **k: None)
+for q in [R.parse_verdict(PURPLE.split("\n")[1])[1]] + PLAIN: assert R.ask_owner(85, 84, q, "hold") is False and asked == [], (q, asked)
+for i, q in enumerate(MORE, 1): assert R.ask_owner(85, 84, q, "hold") is False and len(asked) == i, f"more than 'merge it?' is asked on its own too: {q}"
+assert labels == [], "a gated task does not park: its run goes on to the tester and the merge card"
+put(86, 87, gate=""); asked.clear(); assert R.ask_owner(87, 86, "האם למזג את PR #86?", "hold") is True and len(asked) == 1 and labels == [87], "no task gate: asked and parked as before"
+assert R.ask_owner(87, 86, "האם למזג את PR #86?", "merge-safe") is False and labels == [87]
+R.gh = no_issue; assert R.ask_owner(85, 84, PLAIN[0], "hold") is True and len(asked) == 3, "an unreadable task: the question is asked, never dropped"; R.gh = gh
+# ... and a run that ended before the merge card (a restart, a held tester) starts again at the tester / merge step; with no gate it stays the owner's
+put(84, 85, files=["oren2/talents.js"], verdict=f"TEST: T2\nVERDICT: PURPLE {PLAIN[0]} hold"); put(86, 87, gate="", verdict=f"TEST: T2\nVERDICT: PURPLE {PLAIN[0]} hold")
+assert R.resume_of(R.resume_info(85, PRS[84], []))[0] == "merge" and R.resume_of(R.resume_info(87, PRS[86], []))[0] == ""
 
 # ---- the watchdog's label list (one shared issue list) carries the gate too ----
 W._gh_read = lambda *a, **k: gh(*a)

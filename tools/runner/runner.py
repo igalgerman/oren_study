@@ -3381,16 +3381,6 @@ def issue_close_live(n):
     except (ValueError, TypeError, AttributeError): return None
     finally: ghcache._TICK.nomemo = prev
 
-def ask_owner(n, pr, question, flag):
-    """PURPLE: the question goes to the owner via the orchestrator (never to the worker); on hold the issue is parked."""
-    gh("issue", "comment", str(n), "--body", redact(f"Reviewer PURPLE question for the owner ({flag}, PR #{pr}): {question}"))
-    if flag == "hold":
-        set_labels(n, add=["blocked", "ready-for-human"], remove=["in-progress"]); run_log_reason(n, f"parked on a reviewer owner question: {question[:200]}")   # #2859
-    try:                                                  # #220: into the questions issue -> a question window asks the owner; #6529: not when the merge card of this head asks exactly that
-        import owner_q; merge_card_asks(n, pr, question, flag) or owner_q.post(f"review-{n}", "QUESTION: " + question, why=f"הבדיקה של PR #{pr} מצאה החלטה שרק הבעלים מכריע בה (שאלה סגולה)", keep="judgment", card=owner_q.worker_card(f"#{n}"))   # #3399, #3737
-    except Exception: pass
-    tell_orchestrator(f"#{n} owner question ({flag}): {question[:300]} - he answers on the console card or in the inspector chat; post his answer on the issue")
-
 def set_labels(n, add=(), remove=()):
     args = ["issue", "edit", str(n)]
     for a in add: args += ["--add-label", a]
@@ -3564,6 +3554,7 @@ def resume_info(n, pj, issue_comments=None):
     if pj.get("isDraft"): return None                 # #747: a draft PR has no RESULT yet: resume at worker (new session continues on the branch), never review
     if pj.get("state", "OPEN") != "OPEN": return None
     info = pr_resume_info(pj)
+    info["verdict"] = _MO.gate_verdict(info["verdict"], [n])      # #6529: a PURPLE on a task-gated PR resumes at the tester / merge step (a run that ended there would never start again)
     m = re.fullmatch(r"lane/(\d+)", pj.get("headRefName") or "")
     info["lane"] = int(m[1]) if m else None            # #1519: the issue whose lane PR this is (None: a claude/* branch, unknown)
     rc, out = gh("issue", "view", str(n), "--json", "comments") if issue_comments is None else (0, json.dumps({"comments": issue_comments}))
@@ -4336,9 +4327,9 @@ def process_locked(issue, where="local"):
                 if not plan["polish"]: post_polish(n, lane, pr, text)   # #1478: a polish PR posts no new polish notes
                 post_decided(n, pr, text)
             if kind == "purple":                   # PURPLE: owner question; merge-safe merges, hold parks
+                extra = "hold" if (parks := ask_owner(n, pr, text, extra)) else "merge-safe"      # #6529
                 stat_purple(n, lane, extra, {**me, "review_model": rmodel, "where": where})
-                ask_owner(n, pr, text, extra)
-                if extra != "merge-safe": raise Parked(f"owner question: {text[:200]}")
+                if parks: raise Parked(f"owner question: {text[:200]}")
             if kind in ("pass", "notes", "purple"):  # #618: review -> test (T2+, cloud tester on the preview) -> merge
                 go, level, ttext = fresh_tester().gate(rv or verdict, lambda lv: claimed_tester(
                     n, pr, lv, rstart_test, poll_sleep, time.time, ended=over, expected=reviewed["sha"], **tester_hooks(n, pr)),
@@ -4470,8 +4461,7 @@ def process_locked(issue, where="local"):
                   if not plan["polish"]: post_polish(n, lane, pr, text_)
                   post_decided(n, pr, text_)
                 if kind_ == "purple":
-                  ask_owner(n, pr, text_, extra_)
-                  if extra_ != "merge-safe": raise Parked(f"owner question: {text_[:200]}")
+                  if ask_owner(n, pr, text_, extra_): raise Parked(f"owner question: {text_[:200]}")
                 if kind_ not in ("pass", "notes", "purple"):
                   disable_auto(pr, log)
                   raise Blocked(f"re-review of the moved head {new[:7]}: " + (verdict or f"reviewer gave no VERDICT line: {rv[:600]}"))

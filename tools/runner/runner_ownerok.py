@@ -5,13 +5,24 @@ import json, sys
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['gate_message', 'owner_allow', 'head_gate', 'pr_owner_gate', 'merge_card_asks']
+__all__ = ['gate_message', 'owner_allow', 'head_gate', 'pr_owner_gate', 'ask_owner']
 
-def merge_card_asks(n, pr, question, flag):
-    """#6529: True when the reviewer's PURPLE on hold only asks whether to merge a PR whose task gates it on the owner's answer: the merge card of the head
-    (merge_ok_sweep, once the checks are green) asks that, so no second question is posted."""
-    M = _R()._MO
-    return flag == "hold" and M.verdict_passes(M.gate_verdict(f"VERDICT: PURPLE {question} hold", [n]))
+def ask_owner(n, pr, question, flag):
+    """PURPLE: the question goes to the owner via the orchestrator (never to the worker); on hold the issue is parked. -> True when the run parks.
+    #6529: a task that gates its PR on the owner's answer never parks here: the run goes on to the tester and then the merge card, which shows the question; a plain 'merge it?' is asked
+    only there. A task that could not be read is no gated task here: its question is asked and the run parks, as for any task."""
+    R = _R()
+    gated = R._MO.task_gated([n]) is True; parks = flag == "hold" and not gated
+    R.gh("issue", "comment", str(n), "--body", R.redact(f"Reviewer PURPLE question for the owner ({flag}, PR #{pr}): {question}"))
+    if gated and R._MO.plain_merge_question(question):
+        R.tell_orchestrator(f"#{n} owner question: {question[:300]} - the merge card of PR #{pr} asks it once the checks and the tester are green; nothing to post"); return parks
+    if parks:
+        R.set_labels(n, add=["blocked", "ready-for-human"], remove=["in-progress"]); R.run_log_reason(n, f"parked on a reviewer owner question: {question[:200]}")   # #2859
+    try:                                                  # #220: into the questions issue -> a question window asks the owner
+        import owner_q; owner_q.post(f"review-{n}", "QUESTION: " + question, why=f"הבדיקה של PR #{pr} מצאה החלטה שרק הבעלים מכריע בה (שאלה סגולה)", keep="judgment", card=owner_q.worker_card(f"#{n}"))   # #3399, #3737
+    except Exception: pass
+    R.tell_orchestrator(f"#{n} owner question ({flag}): {question[:300]} - he answers on the console card or in the inspector chat; post his answer on the issue")
+    return parks
 
 def gate_message(n, st, pr=None, head=None):
     """The refusal text for gate_status: a CLOSED gate, or an unreadable one (#636: #557 was merged while the owner's #64 question was unanswered).

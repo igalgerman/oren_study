@@ -34,8 +34,12 @@ def owner_labels(labels):
 TASK_GATE = "task-owner-answer"      # the mark label_names puts next to an issue's labels (it is no GitHub label), so every reader of the issue's labels sees the task's gate
 TASK_GATE_RE = re.compile(r"\bmerges?\s+only\s+with\s+the\s+owner['\u2019]s\s+(?:own\s+)?(?:recorded\s+)?(?:answer|yes)\b", re.I)
 WHY_TASK = "המשימה עצמה אומרת שהשינוי מתמזג רק עם תשובה שלך"
-ASKS_MERGE_RE = re.compile(r"\bהאם\s+(?:אפשר\s+|מותר\s+)?(?:למזג\b|לאשר\s+(?:את\s+)?ה?מיזוג\b)|^\W*(?:may|can|should|ok to)\b[^?]*\bmerged?\b|^\W*merge\b", re.I)
-GATE_PASS = "VERDICT: PASS הקוד תקין, המיזוג מחכה לתשובה שלך"
+_CHANGE = r"(?:ה-?\s?)?(?:PR\b|שינוי\b|תיקון\b)"      # what is merged: the PR itself, never 'merge the two buttons'
+PLAIN_MERGE_RE = re.compile(rf"^\W*(?:האם\s+)?(?:(?:אתה|אתם)\s+)?(?:מאשר(?:ים)?\s+|אפשר\s+|מותר\s+)?(?:למזג|(?:לאשר\s+)?(?:את\s+)?ה?מיזוג(?:\s+של)?)\s+(?:את\s+)?{_CHANGE}"
+                            r"|^\W*(?:(?:is\s+it\s+)?ok(?:ay)?\s+to\s+|(?:may|can|should)\s+(?:we|i)\s+)?merge\s+(?:this\s+|the\s+)?(?:PR|change)\b|^\W*(?:may|can|should)\s+(?:this\s+|the\s+)?(?:PR|change)\b[^?,.]*\bbe\s+merged\b", re.I)
+DOUBT_RE = re.compile(r"למרות|בכל זאת|אף על פי|אף ש|אבל|\bאו\b|\b(?:anyway|despite|although|though|but|or|even)\b|[?.!;]\s+\S", re.I)      # a reservation, a second choice or a second sentence: more than 'merge it?'
+GATE_ASKS = "הבודק שואל אותך: "      # on the merge card, before the reviewer's own question
+
 
 def label_names(issue):
     """Pure: the label names of an issue row {labels, body}, plus TASK_GATE when its text says the PR merges only with the owner's (recorded) answer."""
@@ -53,16 +57,17 @@ def task_gated(issues):
         return True if any(has_task_gate(g) for g in got) else None if None in got else False
     except Exception: return None
 
-def asks_merge(verdict):
-    """Pure: the verdict is a reviewer's PURPLE whose question is whether to merge (nothing is wrong in the code; any other question is not)."""
-    import runner as R
-    kind, text, _ = R.parse_verdict(verdict)
-    return kind == "purple" and bool(ASKS_MERGE_RE.search(text))
+def plain_merge_question(text):
+    """Pure: the reviewer's question asks only whether to merge this PR, so the merge card (which shows it too) replaces the review question. Unsure = False: the review question is posted as well."""
+    return bool(PLAIN_MERGE_RE.search(text or "")) and not DOUBT_RE.search(text)
 
 def gate_verdict(verdict, issues=(), gated=None):
-    """The reviewer's PURPLE 'merge it?' on a task-gated PR is a review with nothing left to fix: the merge card asks that question. -> GATE_PASS then, else `verdict` unchanged.
-    gated: known already (None = read the tasks, only for such a verdict)."""
-    return GATE_PASS if asks_merge(verdict) and (task_gated(issues) if gated is None else gated) else verdict
+    """A reviewer's PURPLE on a task-gated PR, whatever its wording, is a review with nothing left to fix that waits for the owner: the merge card comes, with the reviewer's own question on it.
+    -> `VERDICT: PASS <GATE_ASKS><question>` then, else `verdict` unchanged. gated: known already (None = read the tasks, only for a PURPLE)."""
+    import runner as R
+    kind, text, _ = R.parse_verdict(verdict)
+    if kind != "purple" or not (task_gated(issues) if gated is None else gated): return verdict
+    return f"VERDICT: PASS {GATE_ASKS}{re.sub(r'([0-9])[)]', r'\1:', text) or 'האם למזג?'}"      # '1)' marks the card's own two answers
 
 def owner_only_rejected(pr, head, issues, cs=None):
     """#5680: True when this runner's approver rejected exactly this head as the owner's decision (#5299: severity.owner_card; or such a REJECT carries to it, #4962). No GitHub
@@ -261,7 +266,7 @@ def question(pr, head, title, verdict, repo, why="", plain=""):
     """The question text: ONE Hebrew line (what it changes, the reviewer's verdict, the tests, the short head id, the options), then the link and the machine marker of the head.
     #2869: the caller posts it only with a review PASS and green tests on `head`, so the line says the tests passed; the one action 'מאשר מיזוג' merges ONLY this head."""
     v = re.sub(r"^VERDICT:\s*", "", verdict or "PASS").strip()
-    v = whole_sentences(v, 120)
+    v = re.sub(r"\s+", " ", v).rstrip(".") if GATE_ASKS in v else whole_sentences(v, 120)      # #6529: the reviewer's question to the owner is never cut
     t = re.sub(r"\s+", " ", plain or title or "").strip()[:100]      # #3737: the plain Hebrew sentence of the change replaces the PR title when it is known
     rej = is_rejection(why)      # #3500: a rejected change lists 'not now' first and marks it recommended; the answer is the option's text, so the order never changes what an answer means
     opts = f"1) {LATER} {RECOMMENDED} 2) {OK}" if rej else f"1) {OK} 2) {LATER}"
