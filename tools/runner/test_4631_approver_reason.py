@@ -6,6 +6,7 @@ H = "d" * 40
 D = {"labels": []}
 R._approver_files = lambda pr, log=None: (None, {})          # the file list could not be read (#4609)
 R.skip_model_run = lambda *a, **k: ""
+R.head_oid_live = lambda pr: H      # #6547: the head did not move
 assert R._approver_ask(31, H, [5], D, None) is False
 why = R.approver_not_started_why(31, H, [5])
 assert "file list" in why, why                                # reason visible with NO log file
