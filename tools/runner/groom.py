@@ -1256,7 +1256,7 @@ def inbox_waits(now, issues, state, send, log=print, *, trusted=lambda i: True):
     comment_review = state.get("comment_review", {})
     missing = {str(n) for n, i in waiting.items() if not edges[n] and not has_end(i)} - comment_review.keys()
     judge = {str(n) for n, i in waiting.items() if not edges[n] and to_judge(i)} - comment_review.keys()
-    notified = {n: t for n, t in state.get("notified", {}).items() if n in missing | judge}
+    notified = {n: t for n, t in state.get("notified", {}).items() if n in missing | judge | comment_review.keys()}
     state["notified"] = notified
     for group, text in (
         (missing, "have no end condition. Read each live and record the "
@@ -1270,12 +1270,13 @@ def inbox_waits(now, issues, state, send, log=print, *, trusted=lambda i: True):
             send(f"INBOX WAITS (#6445): {' '.join(f'#{n}' for n in nums)} {text}"
                  "Preserve independent holds and verify the resulting task labels.")
             notified.update(dict.fromkeys(nums, now))
-    if comment_review:
-        nums = " ".join(f"#{n}" for n in sorted(comment_review, key=int))
-        send(f"INBOX WAITS (#6501): {nums} need a hold review. "
+    nums = sorted((n for n in comment_review if now - notified.get(n, -DAY) >= 3600), key=int)
+    if nums:
+        send(f"INBOX WAITS (#6501): {' '.join(f'#{n}' for n in nums)} need a hold review. "
              "Read the trusted comments and check the last release and merge. "
              "Record or verify the specific condition that ends any current hold.")
-        comment_review.clear()
+        notified.update(dict.fromkeys(nums, now))
+    comment_review.clear()
     if state.get("review_day") == day(now):
         return
     oldest = int(max((now - ts for ts in since.values()), default=0) // 3600)

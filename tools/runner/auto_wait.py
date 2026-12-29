@@ -168,9 +168,9 @@ def tick(open_issues, read, edit, going=None, with_pr=frozenset(), pending=froze
         labels = BH.names(live)
         cur = {**i, **live, "comments": live.get("comments"), "body": live.get("body") or "",
                "labels": sorted(labels)}
-        end = BH.comment_hold(cur) if BH.comments_read(live) else ""
-        if end != "" and "in-progress" not in labels and not BH.BODY_HOLD.search(live.get("body") or ""):
-            if remember_comment_hold(i["number"], live, end, edit, judge):
+        hold = BH.comment_hold(cur) if BH.comments_read(live) else None
+        if hold and "in-progress" not in labels and not BH.BODY_HOLD.search(live.get("body") or ""):
+            if remember_comment_hold(i["number"], live, hold.end, edit, judge):
                 done.append(i["number"])
             continue
         add, remove, body = plan(cur, *args)
@@ -198,7 +198,7 @@ def protected(issue):
 
     if BH.names(issue) & (PROTECTED_LABELS | HANDS_OFF_LABELS):
         return True
-    return BH.comment_hold(issue) != "" or any(
+    return BH.comment_hold(issue) is not None or any(
         BH.COMMENT_HOLD.match(line) and not LINE.match(line)
         for line in (issue.get("body") or "").splitlines())
 
@@ -258,20 +258,20 @@ def release_waits(issues, read, edit, closed, now, *, cards=frozenset(),
                      and (any(b in closed or by.get(b, {}).get("reading_only") for line in lines for b in BH.refs(line))
                           or (dated and dated[1] <= now and not lines)))
         # A known comment hold also needs a body line when there is no dependency to release.
-        if not candidate and not (BH.comment_hold(cached) != "" and not BH.BODY_HOLD.search(cached.get("body") or "")):
+        if not candidate and not (BH.comment_hold(cached) and not BH.BODY_HOLD.search(cached.get("body") or "")):
             continue
         current = live(n)
         if (current.get("state") != "OPEN" or "in-progress" in BH.names(current)
                 or not trusted(current) or not BH.comments_read(current)):
             continue
         current = {**cached, **current}
-        end = BH.comment_hold(current)
-        if end != "":
+        hold = BH.comment_hold(current)
+        if hold:
             if not BH.BODY_HOLD.search(current.get("body") or ""):
-                if end is None:
+                if hold.end is None:
                     judge(n)
                 elif migrated < EDITS_MAX:
-                    remember_comment_hold(n, current, end, edit, judge)
+                    remember_comment_hold(n, current, hold.end, edit, judge)
                     migrated += 1
             continue
         # Live comments can supersede cached evidence. Keep the existing

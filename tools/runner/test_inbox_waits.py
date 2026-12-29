@@ -106,15 +106,51 @@ class InboxWaits(unittest.TestCase):
         from trust import BOTS
 
         for note in (
+            "Live case, ...: the inbox pass released #6061 although an orchestrator hold ... "
+            "was still in force (the command guard block on point 1) ...",
             "For #6041, the command guard refused tools/test_merge.py.",
             "The command guard blocked task #6041.",
             "#6041: the command guard refused the test file. #6445 can proceed.",
         ):
             with self.subTest(note=note):
                 task = issue(6445, "Blocked by: #9", comments=[
-                    {"author": {"login": BOTS[0]}, "body": note},
+                    {"author": {"login": BOTS[0]}, "body": note, "createdAt": "2026-12-29T05:49:53Z"},
                 ])
                 self.assertEqual(self.release(task), [(6445, ["ready-for-agent"], ["blocked"], "")])
+
+    def test_guard_references_preserve_current_holds(self):
+        from trust import BOTS
+
+        for n, note, end in (
+            (6041, "RESULT: STUCK the command guard (#800) refused writing the required test file tools/test_merge.py "
+                   "(known false positive: #5787, waits for #5449); ...", None),
+            (6061, "The command guard refused tools/test_merge.py (issue #4493).", None),
+            (6061, "The command guard refused task #6061, same as task #6041.", None),
+            (6061, "The command guard refused task #6041, same as task #6061.", None),
+            (6061, "Hold: the command guard blocks the step until issue #6500 is merged.",
+             "the command guard blocks the step until issue #6500 is merged."),
+            (6061, "Hold released: the old wait ended.\nHold: until the owner approves the renewal charge.",
+             "until the owner approves the renewal charge."),
+        ):
+            with self.subTest(note=note):
+                task = issue(n, "Blocked by: #9", last_merge=1798066800, last_release=1798153200,
+                             comments=[{"author": {"login": BOTS[0]}, "body": note,
+                                        "createdAt": "2026-12-25T20:56:47Z"}])
+                edits, judged = [], []
+                released = AW.release_waits([task], {n: task, 9: {"state": "CLOSED"}}.get,
+                                            lambda *args: edits.append(args) or True, {9}, 1800000000,
+                                            judge=judged.append)
+                self.assertEqual(released, [])
+                self.assertEqual(judged, [n])
+                self.assertEqual(edits, [(n, [], [], f"Blocked by: #9\n\nHold: {end}")] if end else [])
+
+    def test_comment_review_retry_is_limited_to_once_an_hour(self):
+        task = issue(1, "Blocked by: #9")
+        state, sent = {}, []
+        for minutes in (0, 1, 2, 3, 59, 60):
+            state["comment_review"] = {"1": True}
+            groom.inbox_waits(1800000000 + minutes * 60, [task], state, sent.append, lambda _: None)
+            self.assertEqual(len([s for s in sent if "#6501" in s]), 1 if minutes < 60 else 2)
 
     def test_unclear_hold_goes_to_inbox_without_a_generic_body_line(self):
         from trust import BOTS

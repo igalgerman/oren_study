@@ -7,6 +7,7 @@ never_blocks() is the ONE rule for what can block at all: a rolling list never c
 Pure: review(), strip_closed(), tick() with every effect passed in. State .runs/blocker_hygiene.json {last, skip: {issue: time}}: an issue the live read could not clean is not read again for a day; a missing or bad file starts again."""
 import no_lane as NL
 import json, re
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
@@ -120,10 +121,11 @@ ACTIVE_HOLD = re.compile(
 )
 # Require a task to be named as the subject or object. A guard rule number
 # or an issue cited as evidence in parentheses does not identify the task.
-GUARD_SUBJECT = re.compile(
-    r"^[ \t>*-]*(?:#{1,6}[ \t]+)?(?:for[ \t]+|on[ \t]+)?(?:(?:issue|task)[ \t]+)?#(\d+)\b"
-    r"|\b(?:for|on|of|blocked|stopped|refused)[ \t]+(?:(?:issue|task)[ \t]+)?#(\d+)\b"
-    r"|\b(?:issue|task)[ \t]+#(\d+)\b", re.I)
+TASK_REF = r"(?:(?:issue|task)[ \t]+)?#(\d+)\b"
+GUARD_SUBJECT = re.compile(r"^[ \t>*-]*(?:#{1,6}[ \t]+)?(?:for[ \t]+|on[ \t]+)?" + TASK_REF, re.I)
+GUARD_OBJECT = re.compile(r"[ \t]+" + TASK_REF, re.I)
+OTHER_OBJECT = re.compile(r"(?:,[ \t]*(?:same as[ \t]+)?|[ \t]+and[ \t]+)" + TASK_REF, re.I)
+RELEASE_REPORT = re.compile(r"\b(?:the )?inbox(?: wait)? pass released[ \t]+" + TASK_REF, re.I)
 WAIT_TARGET = re.compile(r"\bwait(?:s|ing)? for:?[ \t]+(.+)", re.I)
 GENERIC_END = re.compile(
     rf"(?:the )?(?:(?:command |start )?guard|{HOLD_TOPIC}|(?:an? )?(?:owner )?(?:decision|action|step)|"
@@ -167,48 +169,62 @@ def event_time(value):
         return None
 
 
+@dataclass(frozen=True)
+class CommentHold:
+    end: str | None = None
+
+
 def comment_hold(issue):
-    """Return an end condition, "" for no hold, or None when the inbox must judge."""
+    """Return the active hold, with an end condition when one can be read."""
     from trust import only
 
     comments = issue.get("comments")
     if not isinstance(comments, list):
-        return ""
+        return None
     comments = [(event_time(c.get("createdAt")), (c.get("body") or "").splitlines())
                 for c in only(comments)]
     cutoffs = [issue[key] for key in ("last_merge", "last_release") if key in issue]
     cutoffs.extend(at for at, lines in comments if any(RELEASE.match(line) for line in lines))
     if any(not isinstance(at, (int, float)) or not 0 < at < float("inf") for at in cutoffs):
-        return None
+        return CommentHold()
     cutoff = max(cutoffs, default=0)
     progressed = False
     for at, lines in reversed(sorted(comments, key=lambda comment: comment[0] or 0)):
-        if at is not None and at <= cutoff:
+        if at is not None and at < cutoff:
             continue
+        if at == cutoff:
+            last_release = max((index for index, line in enumerate(lines) if RELEASE.match(line)), default=-1)
+            if last_release < 0:
+                continue
+            lines = lines[last_release + 1:]
         for line in reversed(lines):
             guard_wait = GUARD_WAIT.search(line)
             guard_refusal = (not progressed and not re.search(r"\bbudget guard\b", line, re.I)
                              and GUARD_REFUSAL.search(line))
-            if (guard_wait or guard_refusal) and any(
-                int(next(value for value in match.groups() if value)) != issue.get("number")
-                for match in GUARD_SUBJECT.finditer(line) if guard_refusal or match.start() == 0
-            ):
-                continue
             mark = COMMENT_HOLD.match(line)
+            if not mark:
+                subjects = {int(match[1]) for match in (GUARD_SUBJECT.match(line), RELEASE_REPORT.search(line)) if match}
+                if guard_refusal:
+                    target = GUARD_OBJECT.match(line, guard_refusal.end())
+                    while target:
+                        subjects.add(int(target[1]))
+                        target = OTHER_OBJECT.match(line, target.end())
+                if subjects and issue.get("number") not in subjects:
+                    continue
             if not (mark or guard_wait or guard_refusal or ACTIVE_HOLD.search(line)):
                 progressed |= bool(GUARD_PROGRESS.match(line.strip()))
                 continue
             if cutoff and at is None:
-                return None
+                return CommentHold()
             if guard_wait or (guard_refusal and GUARD_BUG.search(line)):
-                return stated_end(line) if GUARD_END.search(line) else f"until {GUARD_FIXED}."
+                return CommentHold(stated_end(line) if GUARD_END.search(line) else f"until {GUARD_FIXED}.")
             condition = re.sub(r"^Hold:[ \t*]*", "", line.lstrip(" \t>*-"), flags=re.I)
-            end = stated_end(condition)
+            end = stated_end(condition) if mark or not guard_refusal or GUARD_END.search(condition) else None
             if end and mark and not condition.lower().startswith("until "):
-                return condition
-            return end
+                return CommentHold(condition)
+            return CommentHold(end)
 
-    return ""
+    return None
 
 
 def has_reason(i):
