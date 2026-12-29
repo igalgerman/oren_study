@@ -14,6 +14,7 @@ os.environ["RUNNER_RUNS"] = tempfile.mkdtemp()
 import codex_task as T
 import groom
 import runner as R
+import review_log
 import runner_after
 import runner_picks
 import task_trigger
@@ -79,18 +80,36 @@ class CodexHandoff(unittest.TestCase):
         ctx = {"issues": {7: task()}, "merged": {41: pr}, "running": set()}
         self.assertEqual(groom.group_in(ctx, 7), "ordinary")
         self.assertEqual(groom.proof_proposals(ctx, [7])[0]["evidence"][0]["ref"], 41)
-        # Supply the already-verified merged PR at the normal after-merge boundary.
-        with (patch.object(R, "after_hold", return_value=runner_after.DUE % 41),
+        # A watchdog merge can have a review record without a lane's review_pass event.
+        review_log.record(41, "a" * 40, "opus", "medium", "review", "pass", env.runs.parent)
+        # A later Codex start after the merge deletes the handoff mark; the approval record stays.
+        T.record_approval(env, 7, "words")
+        T.record_approval(env, 7, "new words")
+        self.assertFalse(T.handed(env, 7))
+        with (patch.object(R, "RUNS", env.runs.parent),
+              patch.dict(runner_after.AFTER_SEEN, clear=True),
+              patch.object(R.remote, "pr_for", return_value=(None, None)),
+              patch.object(R.remote, "find_pr_repo", return_value=(
+                  {"number": 41, "mergedAt": "2026-12-29T10:41:00Z", "headRefName": "lane/7"}, R.REPO)),
+              patch.object(R, "reopened_at", return_value=""),
               patch.object(R, "FileLock", return_value=nullcontext()),
               patch.object(R, "merged_is_game", return_value=False),
               patch.object(R, "merged_proof", return_value=" Proof from PR #41."),
-              patch.object(R, "finish_issue", return_value=True) as close,
+              patch.object(R, "gh", side_effect=lambda *args: (
+                  (0, json.dumps({"state": "OPEN", "labels": []})) if args[:2] == ("issue", "view")
+                  else (0, "open") if args[0] == "api" else (0, ""))) as gh,
+              patch.object(R, "pr_live_check", return_value=(True, "LIVE: acceptance verified")),
               patch.object(R.starts, "end_run"),
               patch.object(R, "log_line")):
+            self.assertIn("its PR #41 is merged", R.after_hold(7))
+            self.assertEqual(runner_after.after_pending([task()]), [task()])
             runner_after.after_merge_step([task()])
-        close.assert_called_once()
-        self.assertEqual(close.call_args.args[0], 7)
-        self.assertIn("Proof from PR #41", close.call_args.args[1])
+            runner_after.after_merge_step([task()])
+        closes = [call.args for call in gh.call_args_list if call.args[:2] == ("issue", "close")]
+        self.assertEqual(len(closes), 1)
+        self.assertEqual(closes[0][2], "7")
+        self.assertIn("Proof from PR #41", closes[0][-1])
+        self.assertIn("LIVE: acceptance verified", closes[0][-1])
 
     def test_reconciles_merged_pr_after_missed_handoff(self):
         api = IssueAPI(["ready-for-agent"])
@@ -106,14 +125,15 @@ class CodexHandoff(unittest.TestCase):
         self.assertEqual(len(api.events), 2)
 
     def test_independent_hand_survives(self):
-        for existing in (True, False):
-            with self.subTest(existing=existing):
-                api = IssueAPI(["hand"] if existing else [])
+        for added_by in ("existing", "person", "role"):
+            with self.subTest(added_by=added_by):
+                api = IssueAPI(["hand"] if added_by == "existing" else [])
                 env = self.env(api)
                 T.claim_hand(env, 7)
-                if not existing:
-                    api.label("unlabeled", actor=2)
-                    api.label("labeled", actor=2)
+                if added_by != "existing":
+                    actor = 2 if added_by == "person" else 42
+                    api.label("unlabeled", actor=actor)
+                    api.label("labeled", actor=actor)
                 T.release_hand(env, 7)
                 self.assertIn("hand", api.labels)
 
