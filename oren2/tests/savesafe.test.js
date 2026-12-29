@@ -165,28 +165,31 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
   ok('a change made in memory and not saved yet is stamped before a pull compares it',r.unsaved===26,JSON.stringify(r));
   ok('an old save with no stamps still counts its save time (older than the change here: kept)',r.old===26,JSON.stringify(r));
   /* the check after an upload re-uploads only what another upload overwrote: a change waiting for the 25 s gap is not sent early */
-  await Q.waitForFunction(()=>!cloudInit.busy&&!cloud.busy);
-  await Q.evaluate(async()=>{
-    window.__famGap=60000;
-    // Hold the verification timer until the next save has actually been deferred by the upload gap.
-    const verifyDelay=window.__famVerify=1e9;
+  await Q.evaluate(()=>{
+    const O=window.OREN, gap=60000, verifyDelay=window.__famVerify=1e9;
     const schedule=window.setTimeout;
+    const probe=window.saveGapProbe={verify:null,deferred:false,restore:()=>{window.setTimeout=schedule;}};
     window.setTimeout=(fn,ms,...args)=>{
-      if(ms!==verifyDelay)return schedule(fn,ms,...args);
-      window.runSaveVerification=fn;
-      return schedule(()=>{},2**30);
+      if(ms===verifyDelay){
+        probe.verify=fn;
+        return schedule(()=>{},ms);
+      }
+      if(window.__famGap===gap&&ms>30000&&ms<=gap)probe.deferred=true;
+      return schedule(fn,ms,...args);
     };
-    try {
-      await window.OREN.famNow();
-    } finally {window.setTimeout=schedule;}
+    // Persist with the gap still off. Arming verification signals a successful PUT.
+    O.persist();
   });
+  await Q.waitForFunction(()=>window.saveGapProbe.verify&&Date.now()>window.OREN.save.ft.gems);
   const uploaded=JSON.parse(KV.get(FIX)).gems;
-  await Q.waitForFunction(()=>Date.now()>window.OREN.save.ft.gems);
-  await Q.evaluate(()=>{const O=window.OREN;O.save.gems+=1;O.persist();});
-  await Q.waitForFunction(()=>FAM.tm&&cloud.dirty&&!cloud.busy);
+  await Q.evaluate(()=>{
+    window.__famGap=60000;
+    const O=window.OREN;O.save.gems+=1;O.persist();
+  });
+  await Q.waitForFunction(()=>window.saveGapProbe.deferred);
   const requests=[];
   Q.on('request',req=>{if(req.url()===BASE()+'/api/save/'+FIX)requests.push(req.method());});
-  await Q.evaluate(()=>window.runSaveVerification());
+  await Q.evaluate(()=>{const probe=window.saveGapProbe;probe.restore();return probe.verify();});
   ok('a change waiting for the upload gap makes no extra upload after the check',
     requests.join() === 'GET' && JSON.parse(KV.get(FIX)).gems === uploaded,requests.join());
   await Q.context().close();}
