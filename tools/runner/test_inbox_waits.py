@@ -933,7 +933,7 @@ class SecondCheck(unittest.TestCase):
             return {"author": {"login": OWNER}, "createdAt": "2027-01-10T08:00:00Z", "body": body}
 
         for kind, item in (
-            ("manual", self.task(1, dated(1), labels=("blocked", "manual"))),
+            ("owner", self.task(1, dated(1), labels=("blocked", "manual"))),
             ("hold", self.task(1, dated(1), comments=[note("Hold: waits for an access token")])),
             ("hold", self.task(1, dated(1), comments=[note("Waits for: a credit card")])),
         ):

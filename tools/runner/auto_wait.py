@@ -217,7 +217,7 @@ MOVES_ASK = 2                                   # the second new date asks for a
 KEEP_S = 86400                                  # held again within this time = the same wait
 NEXT_STEP = re.compile(r"(?im)^[ \t>*-]*Next step:[ \t]*[^:\n]{2,40}:[ \t]*\S.*$")          # `Next step: <who>: <what>`
 WINDOW = re.compile(r"(?im)^[ \t>*-]*Window ends:[ \t*]*(\d{4}-\d{2}-\d{2}[ \t]+\d{1,2}:\d{2})")
-OWNER_HOLD_LABELS = {"ready-for-human", "needs-info", "owner-decision", "keep-owner", "owner"}
+OWNER_HOLD_LABELS = {NL.OWNER_STEP, "ready-for-human", "needs-info", "owner-decision", "keep-owner", "owner"}
 # The one step that ends a hold which no script and no model releases.
 STEPS = {
     "guard": "the orchestrator sets one supervised guard session for the refused step",
@@ -226,7 +226,6 @@ STEPS = {
     "privacy": "the owner decides the privacy point",
     "secrets": "the owner adds the key or login with one command",
     "owner": "the owner answers its card or does its to-do item",
-    "manual": "the orchestrator does the task by hand or removes its `manual` label",
     "hold": "the orchestrator reads the hold comment and ends it with `Hold released:` or names the step",
 }
 KINDS = (
@@ -258,8 +257,6 @@ def held_kind(issue):
             return kind
     if labels & OWNER_HOLD_LABELS:
         return "owner"
-    if "manual" in labels:
-        return "manual"
     return "hold" if said else ""      # a trusted hold comment that no kind names (an access token, a credit card): still held
 
 
