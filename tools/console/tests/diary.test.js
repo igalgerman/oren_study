@@ -244,6 +244,10 @@ function fakeD1() {
     { const names = ['work_intake', 'work_started', 'worker_up', 'worker_gone', 'worker_queued', 'workers_unknown', 'work_finished', 'work_held', 'work_resumed', 'work_ended', 'test_result', 'ci_result', 'review_done', 'lane_started', 'lane_freed', 'lanes_changed', 'work_merged', 'pr_merged', 'run_usage', 'provider_moved', 'provider_stuck', 'owner_question', 'owner_answer', 'restarted', 'pc_down', 'poller_exit', 'poller_replaced', 'incident_open', 'incident_owner', 'incident_action', 'incident_resolved', 'incident_repeated', 'deploy_done', 'incident_other', 'brand_new_event'];
       const src = fs.readFileSync(path.join(L.CON, 'console_page.html'), 'utf8'), tbl = src.slice(src.indexOf('const EVT={'), src.indexOf('const EVP=')), keys = [...tbl.matchAll(/^ (\w+):\['/gm)].map(x => x[1]);
       ok('sentences: the fixture covers every template of the page table', keys.every(k => names.includes(k)), keys.filter(k => !names.includes(k)).join());
+      // #5709 a value in an event's details is text, never page code: every template, every field a template reads, with a tag in it
+      const hot = await pg.evaluate(ns => { const X = '<img/src=x>', d = ['from', 'to', 'why', 'name', 'what', 'role', 'result', 'rc', 'minutes'].map(k => k + '=' + X).join(' '), box = document.createElement('div'), out = [];
+        for (const e of ns) for (const dd of [d, d.replace('what=' + X, 'what=control')]) { box.innerHTML = evInfo({ e, s: 's', v: 'info', c: 'c', k: 7, d: dd }).tx; if (box.querySelector(':not(bdi)')) out.push(e); } return out; }, names);
+      ok('#5709 sentences: no template puts a detail value into the page as code', hot.length === 0, hot.join());
       const variants = []; for (const n of names) for (const k of [null, 7]) variants.push({ e: n, k });
       for (const d of ['result=fail', 'result=pass', 'result=other']) variants.push({ e: 'test_result', k: 7, d });
       for (const d of ['result=green', 'result=red']) variants.push({ e: 'ci_result', k: 7, d });

@@ -106,7 +106,7 @@ How the numbers are made (the total includes the other database: 19,752 read, 6 
   Check: a restore onto an empty folder opens and has the same row counts. #6460 (restore picks an old copy) is fixed first.
 - Before every step: a private export of the tables it touches (`wrangler d1 export`), never in git.
 - Undo of steps 2-7: each sits behind one config switch; switch back, and the old writer and reader run again against the untouched tables.
-  Rows written only to the server meanwhile are copied back with `POST /api/console/import` (step 6 adds what it does not take yet).
+  Rows written only to the server meanwhile are copied back by a one-time script that step 6 writes (private, `wrangler d1 execute`): the site has no route that takes answered rows.
 - Step 9 is the only one with no undo but the backup.
 
 ## 5. Steps (separate tasks, in this order)
