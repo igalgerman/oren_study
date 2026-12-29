@@ -91,12 +91,12 @@ assert asked("merge", NOW + 300)[0] and asked("canary", NOW + 300)[0], "critical
 B.LOG.unlink(missing_ok=True); B.STATE.unlink(missing_ok=True)
 t = NOW
 B.observe("app", 4000, 5000, now=t)
-assert " normal 80% " in B.log_line([(t - 5, "app", "governor:api", "")], now=t, who="app"), "normal line"
+assert " normal 80% " in B.log_line([(t - 5, "app", "governor:api", "")], now=t, who="app", prune_now=t), "normal line"
 t += 301; B.observe("app", 1750, 5000, now=t)
-l = B.log_line([(t - 5, "app", "governor:api", "")], now=t, who="app")
+l = B.log_line([(t - 5, "app", "governor:api", "")], now=t, who="app", prune_now=t)
 assert l and l.split()[1] == "slow" and l.split()[2] == "35%", l
 t += 301; B.observe("app", 500, 5000, now=t)
-l = B.log_line([(t - 5, "app", "governor:api", "")], now=t, who="app")
+l = B.log_line([(t - 5, "app", "governor:api", "")], now=t, who="app", prune_now=t)
 assert l and l.split()[1] == "critical" and l.split()[2] == "10%", l
 logged = B.LOG.read_text().splitlines()
 assert [x.split()[1] for x in logged] == ["normal", "slow", "critical"], logged
