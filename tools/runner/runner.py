@@ -228,7 +228,7 @@ def remote_resolve_prompt(n, files, br=None, ci=False, repo=None):
              if game else f"for GitHub issue #{n} of {REPO}; the PR is in repo {repo}, and you start in its checkout" if project
              else f"for GitHub issue #{n} in repo {REPO}")
     return (f"You are an unattended resolve worker {where}. " + ("" if project else "Read docs/agents/worker-sheet.md (CLAUDE.md is already loaded). ") +
-            f"`git fetch {REMOTE} {br} {BRANCH} && git checkout {br}` (the PR's branch). Then {what}. " + ("" if project else ("" if ci else RESOLVE_KEEP) + REBUILD) + "Run the tests you touched, commit "
+            f"`git fetch {REMOTE} {br} {BRANCH} && git checkout {br}` (the PR's branch). Then {what}. " + ("" if project else ("" if ci else RESOLVE_KEEP) + REBUILD) + remote.EDIT_TOOLS + "Run the tests you touched, commit "
             f"and `{GIT_PUSH} {REMOTE} {br}` (no new PR). Never force-push, never rewrite {BRANCH}, never push to {BRANCH}. "
             "You have no terminal the owner can see: report ONLY through an issue comment, that line on its own line." + TOKEN_NOTE +      # #4337: the resolve run reports tokens too
             f"LAST STEP (mandatory): post `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`) and the printed TOKENS line together with `gh issue comment {n} --repo {REPO} --body-file <file>`.")
@@ -982,7 +982,7 @@ def remote_worker_prompt(n, lane, bug=False, retry=False, labels=(), tools=False
     if retry:                                    # #137: an earlier cloud session died without a RESULT comment
         base += (f"An earlier cloud session for this issue ended without a RESULT comment: if lane/{n} exists on GitHub, "
                  f"continue from it (`git fetch {REMOTE} lane/{n}` and check it out; its draft PR may already exist, do not open a second one) instead of starting over.\n")
-    return base + REBUILD + (f"Work on branch lane/{n} (create it from {BRANCH}). Follow the worker sheet: run the tests you touched, commit "
+    return base + REBUILD + remote.EDIT_TOOLS + (f"Work on branch lane/{n} (create it from {BRANCH}). Follow the worker sheet: run the tests you touched, commit "
                    f"(after `python3 build_talents.py` in oren2/, WITH the rebuilt oren2/index.html and oren2/cf/public/index.html (CI is red when they differ from a fresh build, #503)), `{GIT_PUSH} -u {REMOTE} lane/{n}`, and open a PR to {BRANCH} "
                    f"with `gh pr create --draft --repo {REPO} --base {BRANCH} --head lane/{n}` (#3836: load the mp-pr skill, .claude/skills/mp-pr, BEFORE this command, also for the first draft body, and write the body in its shape: Summary, Evidence, Merge danger) whose body contains `{precheck.close_word(n, gh)} {fixes_ref(n)}` (#747: push the branch and open this DRAFT PR right after your first green commit, so a dead session does not lose the work; keep pushing to it; #2468: on a draft PR CI runs no game shards (check `tests-draft`), they start when it is ready; at the very end mark it ready with `gh pr ready <PR>`, or `gh api -X POST repos/{REPO}/pulls/<PR>/ccr/ready_for_review` if GraphQL is refused) (if you may only push claude/* branches, use your claude/* branch instead; the runner finds the PR by that line). Never deploy, never force-push, never push to {BRANCH}.\n"
                    f"You have no terminal the owner can see, so report ONLY through an issue comment (that line on its own line): "
@@ -2600,7 +2600,7 @@ def remote_review_prompt(n, pr, round1="", plan=None):
             f"and the diff (`gh pr diff {pr} --repo {cur_repo()}`, ignore the built index.html files). Check: correctness vs the issue, simplicity (one main action "
             "per screen), Hebrew with correct nikud, facts correct, no unrelated changes, tests for the change. Use the mp-code-review skill (the project skill, .claude/skills/mp-code-review); if it cannot load, review the same way yourself "
             f"(Standards = CLAUDE.md + FLOW.md, Spec = the issue) and say both in the comment. Then post ONE comment on the PR "
-            f"({severity.post_how(f'gh pr comment {pr} --repo {cur_repo()} --body-file <file>')}). The runner reads ONLY that comment: put the verdict on its own line starting with VERDICT: (no backticks). "
+            f"({severity.post_how(severity.rest_post(cur_repo(), pr))}). The runner reads ONLY that comment: put the verdict on its own line starting with VERDICT: (no backticks). "
             + SKILL_NOTE_CLOUD + owner_gate(n) + NO_MERGE + " " + REVIEW_REPORT + review_colours(round1, n, pr)
             + (" " + LIGHT_REVIEW if plan.get("light") else "") + (" " + NO_POLISH if plan.get("polish") else "") + plan.get("delta", "") + severity.stuck_how(n, pr, REPO) + TOKEN_NOTE + block)
 
@@ -2944,7 +2944,7 @@ def narrow_brief(n, points, br, pr, diff, local=False):
     """#4338: the whole prompt of a narrow fix run: the review points and the PR diff, nothing else of the task (narrow_fix.prompt). Same model and effort as before.
     local=True: a local run (staged_call reads the RESULT from its last line): that instruction instead of TOKEN_NOTE (the cloud-only token line)."""
     import narrow_fix
-    return narrow_fix.prompt(n, fix_text_first(points), diff, br or f"lane/{n}", pr, REPO, REMOTE, BRANCH, GIT_PUSH, project=pr_project(), tail=NARROW_LOCAL_TAIL if local else " " + TOKEN_NOTE)
+    return narrow_fix.prompt(n, fix_text_first(points), diff, br or f"lane/{n}", pr, REPO, REMOTE, BRANCH, GIT_PUSH, project=pr_project(), tail=NARROW_LOCAL_TAIL if local else " " + remote.EDIT_TOOLS + TOKEN_NOTE)
 
 def narrow_on():
     """#4338: narrow fix rounds on? config `fix_narrow` (default true, the owner's override) and the quality guard file (narrow_fix.guard). Never raises."""
@@ -2988,7 +2988,7 @@ def remote_fix_prompt(n, review_text, br=None, pr=None):
     where = f"PR #{pr}, head branch {br}" if pr else f"head branch {br}"
     return (f"Fix round for issue #{n} in {REPO}, branch {br}. THE POINTS TO FIX (#2771: first, so a capped prompt never loses them):\n---\n"
             + fix_text_first(review_text) + "\n---\n"
-            f"The reviewer of the PR asked for fixes. If you are not on that branch: `git fetch {REMOTE} {br} && git checkout {br}`; read docs/agents/worker-sheet.md (CLAUDE.md is already loaded). " + REBUILD
+            f"The reviewer of the PR asked for fixes. If you are not on that branch: `git fetch {REMOTE} {br} && git checkout {br}`; read docs/agents/worker-sheet.md (CLAUDE.md is already loaded). " + REBUILD + remote.EDIT_TOOLS
             + f"Fix exactly the points above (new commit, `{GIT_PUSH} {REMOTE} {br}`, no new PR, never force-push, never push to {BRANCH}), run the tests you touched, then post an issue comment on #{n} "
             "with `RESULT: DONE <PR url>` (or `RESULT: STUCK <why>`, or `QUESTION: <question, options>` and stop) on its own line. " + PROOF_LINE
             + "A reviewer point about a missed Acceptance point is fixed only when its proof is named."
@@ -4207,7 +4207,7 @@ def process_locked(issue, where="local"):
             except (ValueError, TypeError, AttributeError): hi = {}
             go, level, ttext = fresh_tester().gate(hi.get("review") or red0 or "", lambda lv: claimed_tester(
                 n, pr, lv, rstart_test, poll_sleep, time.time, ended=over, expected=reviewed["sha"], **tester_hooks(n, pr)),
-                diff=pr_diff(pr), existing=tester_result(live_tester_snapshot(pr) or {}))
+                diff=pr_diff(pr), existing=tester_result(live_tester_snapshot(pr) or {}), pr=pr, tell=tell_orchestrator)
             if go == "blocked": raise Blocked(f"tester ({level}): {ttext[:300]}")
             stat(n, lane, "test_pass" if go == "merge" and tester.needs_test(level) else "test_skip" if go == "merge" else "test_fail", **({"cause": "test"} if go != "merge" else {}), level=level, **__import__("provider_run").test_fields(n, tester_model(level)), **me)
             if go == "fix": step, red0, tfail0 = "fix", ttext, True  # the #303 FIX loop below, round 1 = this fail
@@ -4306,7 +4306,7 @@ def process_locked(issue, where="local"):
                     with starts.for_pr(pr): return agent(f"review-{n}-{tag}{rnd}", prompt, lane_cwd(n, wt, log), READ_TOOLS, d / f"{tag}{rnd}.log", "VERDICT:", n, "reviewer", rm, over=over, effort=reff)[0]
                 sv = severity_round(n, pr, rnd, rv, verdict, side=side_review, title=issue.get("title") or "", labels=issue["labels"], poster=post_followup, striker=strike_followups,
                                     last_head=model_sha, head=reviewed["sha"], delta_patch=plan.get("delta_patch"),
-                                    state_runs=RUNS, post=(f"gh pr comment {pr} --repo {cur_repo()} --body-file <file>" if where == "remote" else ""),
+                                    state_runs=RUNS, post=(severity.rest_post(cur_repo(), pr) if where == "remote" else ""),
                                     repro=lambda fs_: repro_results(n, pr, fs_, log))
                 rv, verdict = sv["rv"], sv["verdict"]; sev_stronger[0] = sv["stronger"]
                 if sv["park"]:                     # the binding tie-breaker: park (the run-cap park), no more fix rounds
@@ -4342,7 +4342,7 @@ def process_locked(issue, where="local"):
             if kind in ("pass", "notes", "purple"):  # #618: review -> test (T2+, cloud tester on the preview) -> merge
                 go, level, ttext = fresh_tester().gate(rv or verdict, lambda lv: claimed_tester(
                     n, pr, lv, rstart_test, poll_sleep, time.time, ended=over, expected=reviewed["sha"], **tester_hooks(n, pr)),
-                    diff=pr_diff(pr), existing=tester_result(live_tester_snapshot(pr) or {}))
+                    diff=pr_diff(pr), existing=tester_result(live_tester_snapshot(pr) or {}), pr=pr, tell=tell_orchestrator)
                 if go == "merge":
                     stat(n, lane, "test_pass" if tester.needs_test(level) else "test_skip", level=level, **__import__("provider_run").test_fields(n, tester_model(level)), **me); break
                 if go == "blocked": raise Blocked(f"tester ({level}): {ttext[:300]}")

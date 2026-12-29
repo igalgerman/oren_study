@@ -28,7 +28,11 @@ assert L.last_drop([s("2026-12-28 10:00", 20), s("2026-12-28 10:05", 4), s("2026
 assert L.epoch(old + new, NOW, CFG)[0] == il("2026-12-28 15:58")
 
 ROWS = [{"entity": "#1 worker", "day_pct": 24.0}, {"entity": "#1 reviewer", "day_pct": 8.0}, {"entity": "orchestrator", "day_pct": 68.0}]
-def table(rows=ROWS, at=NOW, split=None): (RUNS / "usage_by_entity.json").write_text(json.dumps({"at": at, "rows": rows, "split": split}), encoding="utf-8")
+DROPPED = il("2026-12-28 15:58")
+def table(rows=ROWS, at=NOW, split=None, window=True, day_rows=None):      # #6488: the table holds the 24 h rows and the rows since the drop
+    t = {"at": at, "rows": rows if day_rows is None else day_rows, "split": split}
+    if window: t["window"] = {"since": DROPPED, "rows": rows, "split": split}
+    (RUNS / "usage_by_entity.json").write_text(json.dumps(t), encoding="utf-8")
 def saved(**kw): (RUNS / F.SAVED).write_text(json.dumps({"at": il("2026-12-28 14:00"), "cost": 0.1, "base_h": 0.05, "busy": 2, "double_until": L.double_end(CFG), **kw}), encoding="utf-8")
 
 # old costs are not used as they are: under 3 points since the drop = an estimate, never the old 0.1
@@ -38,7 +42,47 @@ assert r["source"] == "estimate" and r["cost"] == F.DEFAULT_COST, r
 # 3 points moved -> measured from the new samples only, no 12 h wait
 r = F.rates(old + new, NOW, RUNS, save=False, cfg=CFG)
 hours = (NOW - il("2026-12-28 15:58")) / H
-assert r["source"] == "measured" and r["points"] == 6 and abs(r["total_h"] - 6 / hours) < 1e-6, r
+assert r["source"] == "estimate" and r["points"] == 6 and abs(r["total_h"] - 6 / hours) < 1e-6, r      # #6488: a short window is an estimate
+assert "(estimate)" in F.line(F.view(8.0, RESET, NOW, r, 96.0), r)
+# #6488: rate and shares from the SAME window: the 24 h mix (mostly the orchestrator) does not split the burn since the drop
+DAY_ROWS = [{"entity": "#1 worker", "day_pct": 5.0}, {"entity": "orchestrator", "day_pct": 95.0}]
+table(day_rows=DAY_ROWS)
+x = F.rates(old + new, NOW, RUNS, save=False, cfg=CFG)
+assert x["by_cause"] == r["by_cause"] and x["base_h"] == r["base_h"], x
+# no shares of that window in the table (an older table, another drop): never the 24 h shares, the saved cost as an estimate
+table(window=False); saved()
+x = F.rates(old + new, NOW, RUNS, save=False, cfg=CFG)
+assert x["source"] == "estimate" and x["cost"] == F.DEFAULT_COST and x["base_h"] == 0.05, x
+table()
+# #6488: burn by cause adds up to the measured burn of the window
+assert abs(sum(r["by_cause"].values()) - r["total_h"]) < 1e-3, r
+# #6488: a one-off reviewer-eval run is named, adds up, and is not base burn (nor lane cost)
+table(ROWS + [{"entity": "reviewer-eval", "day_pct": 100.0}])
+ev = F.rates(old + new, NOW, RUNS, save=False, cfg=CFG)
+assert abs(ev["by_cause"]["oneoff"] - ev["total_h"] / 2) < 1e-3 and abs(sum(ev["by_cause"].values()) - ev["total_h"]) < 1e-3, ev
+assert abs(ev["base_h"] - r["base_h"] / 2) < 1e-3 and abs(ev["cost"] - r["cost"] / 2) < 1e-3, ev
+assert L.split([{"entity": "reviewer-eval", "week_pct": 0.83}], None)["reviews"] == 0.83
+table()
+# 12 h after the drop the window is long enough: measured
+late = new + [s("2026-12-29 05:00", 14)]
+table(at=il("2026-12-29 05:00")); x = F.rates(old + late, il("2026-12-29 05:00"), RUNS, save=False, cfg=CFG)
+assert x["source"] == "measured" and x["hours"] >= F.MIN_HOURS, x
+table()
+# a 1 point wobble is no drop: the burn window stays the 24 h of the shares
+wob = [s("2026-12-28 00:00", 10), s("2026-12-28 08:00", 14), s("2026-12-28 09:00", 13), s("2026-12-28 21:00", 19)]
+assert F.burned(wob, NOW)[1] == 20.0, F.burned(wob, NOW)
+
+# #6488: the usage table itself holds the rows and the meter split since the drop
+def put(name, lines): (RUNS / name).write_text("".join(json.dumps(x) + "\n" for x in lines), encoding="utf-8")
+put("usage_hist.jsonl", old + new)
+put("usage_headless.jsonl", [{"ts": il("2026-12-28 09:00"), "entity": "orchestrator", "model": "sonnet", "tokens": 900},
+                             {"ts": il("2026-12-28 17:00"), "entity": "#1 worker", "model": "sonnet", "tokens": 100}])
+t = UE.compute(now=NOW, root=Path(tempfile.mkdtemp()), known={})
+assert {x["entity"] for x in t["rows"]} == {"orchestrator", "#1 worker"}, t["rows"]
+w = t["window"]
+assert w["since"] == DROPPED and [(x["entity"], x["day_pct"]) for x in w["rows"]] == [("#1 worker", 100.0)] and w["split"]["burn"] == 6, w
+(RUNS / "usage_hist.jsonl").unlink(); (RUNS / "usage_headless.jsonl").unlink()
+table()
 # the marginal cost of a further worker (work + its reviews), not the average burn per busy lane
 assert abs(r["cost"] - r["total_h"] * 0.32 / r["busy"]) < 1e-3 and r["cost"] < r["total_h"] / r["busy"], r
 # without a drop the 12 h rule stays
