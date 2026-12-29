@@ -157,6 +157,6 @@ def wait_for_review(n, pr, task, url, get_verdict, sleep, clock, timeout_s, poll
     if st["line"] == SILENT: return silent_reason(st, silent_s, url), ""
     if st["line"].startswith("remote reviewer"): return st["line"], ""      # #6384: no verdict can come: the block names this reason
     reporting = st if R.parse_verdict(st["line"])[0] == "none" else R.token_grace(st, poll, sleep, clock)
-    R.note_tokens(n, "reviewer", reporting.get("comments") or [st.get("body") or ""])                       # #2051
+    R.note_tokens(n, "reviewer", [st.get("body") or "", *(reporting.get("comments") or [])])                       # #2051
     R.note_skills(task, [st.get("body") or ""], url or f"pr{pr}")      # #1597: the cloud reviewer's SKILLS-USED / SKILL-LOAD-FAILED lines -> a usage row here
     return st.get("body") or st["line"], st["line"]
