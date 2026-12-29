@@ -272,7 +272,7 @@ def give_back(R, n, skip_until=None):
 
 CLAUDE_TAKES = "Runner: the Codex fix run pushed nothing; Claude takes over this PR with its own fix rounds."
 
-OWN_FIXES = ("codex",)      # the harnesses whose fix rounds run by themselves (codex_auto.py)
+OWN_FIXES = ("codex",)      # codex_auto.py handles fixes while Codex still owns the PR (#6545)
 
 def pr_open(R, n, name):
     """#6185: harness `name` opened the PR of n and its run is over. One with no fix rounds of its own: the task is a ready one of Claude's lanes again, which find the PR and go on
@@ -281,10 +281,11 @@ def pr_open(R, n, name):
     if name in OWN_FIXES: R.set_labels(n, remove=["in-progress"])
     else: R.set_labels(n, add=["ready-for-agent"], remove=[NL.HAND, "in-progress"])
 
-def to_claude(R, n):
+def to_claude(R, n, *, remove_hand=True):
     """#6272, called by codex_auto.py: a Codex PR whose fix run pushed nothing goes to a Claude lane: no `hand`, ready, and the record says Claude, so the
     executor does not get it (has_it, task_trigger). -> False when GitHub did not take the labels (tried again next pass)."""
-    if not R.set_labels(n, add=["ready-for-agent"], remove=[NL.HAND, "in-progress"]): return False
+    remove = [NL.HAND, "in-progress"] if remove_hand else ["in-progress"]
+    if not R.set_labels(n, add=["ready-for-agent"], remove=remove): return False
     end_extra(n, R.RUNS)
     P.note_record(n, "worker", _claude("sonnet", "medium"), R.RUNS)      # Codex stays in `moves`: it never reviews its own code
     R.gh("issue", "comment", str(n), "--body", CLAUDE_TAKES)

@@ -412,7 +412,8 @@ class Env(T.Env):
         self.busy, self.owner_id, self.private, self.runs = (lambda: busy), "U1", home, TMP / "runs"
         shutil.rmtree(self.runs, ignore_errors=True)
         self.owner_sessions, self.gh_hosts, self.limits = TMP / "no-sessions", None, {"poll_s": 0.05, "start_pct": 75, "max_pct": 80}
-        self.pr, self.state, self.labels, self._points = pr, state, labels, points
+        self.pr, self.state, self.labels, self._points = pr, state, set(labels), points
+        self.events = []
         self.gh, self.said, self.stats, self.ran = [], [], [], []
         self.say = self.said.append
     def stat(self, n, event, **f): self.stats.append((n, event, f))
@@ -426,6 +427,18 @@ class Env(T.Env):
         self.ran.append(cmd)
         if cmd[0] == "gh":
             self.gh.append(cmd)
+            if cmd[1:3] == ["api", "user"]: return 1, "403"
+            if cmd[1:3] == ["api", "--paginate"]: return 0, "\n".join(map(json.dumps, self.events))
+            if cmd[1:3] == ["issue", "edit"]:
+                if "--add-label" in cmd:
+                    self.labels.add("hand")
+                    event = "labeled"
+                else:
+                    self.labels.discard("hand")
+                    event = "unlabeled"
+                self.events.append({"id": len(self.events) + 1, "event": event,
+                                    "actor": {"id": 1, "type": "Bot"}, "label": {"name": "hand"}})
+                return 0, ""
             if cmd[1:3] == ["issue", "view"]: return 0, json.dumps({"title": "Tidy a.txt", "state": self.state, "labels": [{"name": x} for x in self.labels]})
             if cmd[1:3] == ["pr", "list"]: return 0, json.dumps([{"number": self.pr}] if self.pr else [])
             if cmd[1:3] == ["pr", "create"]:

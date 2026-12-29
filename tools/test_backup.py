@@ -332,6 +332,30 @@ for text, want in ((big, False), (big + line + "\n", True)):        # a name far
     got, seen = scrubbed(text)
     assert got is want and seen and max(map(len, seen)) <= len(line), f"the slow name patterns got {max(map(len, seen), default=0)} of {len(text)} characters"
 
+# 6c2. #6460 fix round: factory identifiers (name-factoryword) are not the child, also after #6353; the name itself still is, and the public-text check stays as it was
+for ident in ("study-bot[bot]", "study", "Study-a", "game.pages.dev", "game-voice1", "lanes", "pregen-nikud", "workers", "voicecheck", "model", "inspector",
+              "inbox", "orchestrator", "dayq", "executor", "console", "audio-v2", "tasks", "runner", "questions", "page-v1", "deploy-smoke", "world-v1", "logkey-check", "home"):
+    for who in (KID, KID.lower()):
+        assert not backup.names_child(f'run by {who}-{ident} today', NAMES), ident
+MORE = ("news", "dot", "skipped", "question", "merges", "todo", "alarms")         # #6460 fix round 2
+for word in MORE:
+    for who in (KID, KID.lower()):
+        assert not backup.names_child(f'run by {who}-{word} today', NAMES), word
+    for text in (f"{KID}-{word} and {KID} played", f"{KID}-{word}, {KID}-recommended", f"{KID}-{word}x"):
+        assert backup.names_child(text, NAMES), text
+    assert scrub.scrub(f"{KID}-{word}", NAMES) == f"the kid-{word}", "public text: unchanged"
+for text in (KID, f"{KID} said",f"{KID}-recommended", f"{KID}-gamer", f"{KID}-studying", f"{KID}'s game", f"{KID}-study-bot and {KID} played", f"the game of {KID}-and-friends", KID_HEB):
+    assert backup.names_child(text, NAMES), text
+for ident in ("study-bot", "game"):
+    assert scrub.scrub(f"{KID}-{ident}", NAMES) == f"the kid-{ident}", "public text: unchanged"
+fac = Machine("factory"); fac.ok("new-key", fac.key); put(fac.places["notes"] / "bot.md", f"posted by {KID.lower()}-study-bot\n"); put(fac.places["notes"] / "about.md", f"{KID}-recommended\n")
+for word in MORE:
+    put(fac.places["notes"] / f"w-{word}.md", f"run by {KID}-{word}\n")
+put(fac.places["notes"] / "mixed.md", f"{KID}-news and {KID}-recommended\n")
+fac.ok("make", TMP / "factory.enc"); got = TMP / "factory-out"; fac.ok("restore", TMP / "factory.enc", "--key", fac.key, "--to", got)
+assert "notes/bot.md" in tree(got) and not {"notes/about.md", "notes/mixed.md"} & set(tree(got)), sorted(tree(got))
+assert {f"notes/w-{word}.md" for word in MORE} <= set(tree(got)), sorted(tree(got))
+
 # 6d. #5260: `new-key` is the owner's first command, so it needs no settings file; it says where to keep the key
 first = Machine("first", fill=False); (first.home / "backup.toml").unlink(); out = first.ok("new-key", first.key)
 assert first.key.is_file() and (first.home / "backup.pub").is_file() and "Google Drive" in out and "never left on this machine or in the repo" in out, out

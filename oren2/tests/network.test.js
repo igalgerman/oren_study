@@ -17,9 +17,11 @@ const until = async (f, ms) => { const t = Date.now(); while (Date.now() - t < m
   const kv = new Map(); 
   const KV = { get: async k => kv.has(k) ? kv.get(k) : null, put: async (k, v) => { kv.set(k, v); }, delete: async k => { kv.delete(k); }, list: async o => ({ keys: [...kv.keys()].filter(k => k.startsWith(o.prefix || '')).map(name => ({ name })) }) };
   const env = { SAVES: KV, GOOGLE_TTS_KEY: 'test' };   // the real /api/tts/status route needs a key set
-  let tts = 0;   // audio requests that reached the server
+  let voices = null;   // the clip list the server answers with (#6559)
+  let tts = 0;  // audio requests that reached the server
   const srv = http.createServer((q, r) => { const b = []; q.on('data', c => b.push(c)); q.on('end', async () => {
     const u = new URL(q.url, 'http://x');
+    if (u.pathname === '/api/tts/list' && voices) { r.writeHead(200, { 'content-type': 'application/json' }); return r.end(JSON.stringify(voices)); }
     if (u.pathname === '/api/tts' && u.searchParams.get('t')) { tts++; r.writeHead(200, { 'content-type': 'audio/mpeg', 'content-length': MP3.length }); return r.end(MP3); }   // stands in for Google
     try { const body = b.length && q.method !== 'GET' && q.method !== 'HEAD' ? Buffer.concat(b) : undefined;
       const x = await m.default.fetch(new Request('http://' + q.headers.host + q.url, { method: q.method, headers: q.headers, body }), env, { waitUntil() {} });
@@ -84,6 +86,18 @@ const until = async (f, ms) => { const t = Date.now(); while (Date.now() - t < m
     ok('offline after reload: the save waits on the device', (saved() || {}).gems !== 63 && await p.evaluate(() => JSON.parse(localStorage.getItem('oren4-v1')).gems) === 63);
     await ctx.setOffline(false);
     ok('back online after an offline start: the save is sent', await until(() => { const s = saved() || {}; return s.gems === 63 && (s.s || {})['add-0-1'] === 2; }, 15000), JSON.stringify({ g: (saved() || {}).gems }));
+    await ctx.close(); }
+  // ---------- #6559 the parent's "download all voices" button, through the real service worker ----------
+  { const ctx = await b.newContext(L.VIEWPORT); await ctx.addInitScript(init, [START, T0]); const p = await ctx.newPage(); p.on('pageerror', e => errs.push('voices ' + e.message));
+    await p.goto(BASE + '/'); await ready(p); await L.noCoach(p); await p.evaluate(() => window.__gv.wait);
+    await p.evaluate(async () => { await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready;
+      for (let i = 0; i < 50 && !navigator.serviceWorker.controller; i++) await new Promise(r => setTimeout(r, 100)); });
+    const press = async () => { await p.evaluate(() => { window.TAL.parentPanel('voice'); [...document.querySelectorAll('#sPar button')].find(x => /הורדת כל הקולות/.test(x.textContent)).id = 'dlAll'; document.querySelector('#dlAll').click(); });
+      await until(() => p.evaluate(() => /שמורים/.test(document.querySelector('#dlAll').textContent)), 15000); return p.evaluate(() => document.querySelector('#dlAll span').textContent); };
+    const clip = i => '/api/tts?t=c' + i + '&k=1', upTo = n => Array.from({ length: n }, (_, i) => clip(i));
+    voices = upTo(5); const all = await press(); ok('#6559 voices: all saved: the text as before', /^✓ \d+ קולות שמורים במכשיר$/.test(all), all);
+    voices = upTo(1510); await p.evaluate(async us => { const c = await caches.open('oren-audio-v2'); for (const k of await c.keys()) await c.delete(k); await Promise.all(us.map(u => c.put(u, new Response('x')))); }, upTo(1495));
+    const some = await press(); ok('#6559 voices: the list is longer than the device limit: the panel says how many did not fit, with no ✓', some === '1500 קולות שמורים במכשיר, 10 לא נכנסו', some);
     await ctx.close(); }
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); srv.close();

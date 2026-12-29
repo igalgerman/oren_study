@@ -174,7 +174,7 @@ sha, why = d.plan("schedule", "c", "", never, always, never); assert sha == "" a
 for ev in ("workflow_run", "schedule"):                                       # never an older commit over a newer one (e.g. after a manual run of an untested main)
     sha, why = d.plan(ev, "c", "b", never, always, always); assert sha == "" and "older" in why, why
 assert d.plan("workflow_dispatch", "c", "b", always, never, always)[0] == "c"    # manual run: always the newest main
-os.environ.update(GITHUB_OUTPUT=outp, EVENT="schedule", MAIN_SHA="c", GREEN_SHA="b")
+os.environ.update(GITHUB_OUTPUT=outp, EVENT="schedule", MAIN_SHA="c", GREEN_SHA="b", GITHUB_RUN_ATTEMPT="1")   # the attempt is set: this test may itself run in a re-run
 open(outp, "w").close()
 with patch.object(d.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, '{"actions_caches": []}', "")):
     assert d.main(["plan"], attempted=never) == 0 and "sha=b" in open(outp).read() and "Deploy b" in open(summ).read()
@@ -183,14 +183,16 @@ assert d.main(["plan"], attempted=always) == 0 and "sha=\n" in open(outp).read()
 print("ok plan")
 
 # The workflow's production deploy job (including both live walks) runs only with a nonempty plan SHA.
-def plan_for_changes(files, event="workflow_run", status="ahead", last_attempt_failed=False, main_sha=""):
-    candidate, previous = "b" * 40, "a" * 40
-    os.environ.update(EVENT=event, MAIN_SHA=main_sha or candidate, GREEN_SHA=candidate)
+def plan_for_changes(files, event="workflow_run", status="ahead", last_attempt_failed=False, main_sha="", previous="a" * 40, run_attempt="1"):
+    candidate, routes = "b" * 40, []
+    os.environ.update(EVENT=event, MAIN_SHA=main_sha or candidate, GREEN_SHA=candidate, GITHUB_RUN_ATTEMPT=run_attempt)
     open(outp, "w").close()
 
     def api(args, **kwargs):
         assert args[:2] == ["gh", "api"], args
         route = args[2]
+        assert route not in routes, f"asked GitHub twice: {route}"                  # #6561: one lookup of the last deploy, shared
+        routes.append(route)
         if "key=tour-last-" in route:
             data = {"actions_caches": [{"key": "tour-last-123-1"}]}
         elif "/actions/caches?" in route and "sort=created_at" in route:
@@ -209,6 +211,7 @@ def plan_for_changes(files, event="workflow_run", status="ahead", last_attempt_f
 
     with patch.object(d.subprocess, "run", side_effect=api):
         assert d.main(["plan"]) == 0
+    os.environ["GITHUB_RUN_ATTEMPT"] = "1"
     return open(outp).read().strip().split("=", 1)[1]
 
 production = wf.split("\n  deploy:")[1].split("\n  voice-move:")[0]
@@ -231,16 +234,20 @@ for ev in ("workflow_run", "schedule"):                                         
         assert plan_for_changes([{"filename": "oren2/core.html"}], ev, status="behind", last_attempt_failed=failed) == ""
 assert plan_for_changes([{"filename": "README.md"}], status="diverged") == "b" * 40
 assert plan_for_changes([{"filename": f"docs/{i}.md"} for i in range(300)]) == "b" * 40
+# #6561 "Re-run all jobs" plans again: the tried sha is planned again when its deploy failed, not when it is live; a first run never
+for ev in ("workflow_run", "schedule"):
+    for failed, want in ((True, "b" * 40), (False, "")):
+        assert plan_for_changes([], ev, status="identical", previous="b" * 40, last_attempt_failed=failed, run_attempt="2") == want, (ev, failed)
+        assert plan_for_changes([], ev, status="identical", previous="b" * 40, last_attempt_failed=failed) == ""
 
 # guard (deploy job, before the marker/deploy): an older planned sha never overwrites a newer one, and two runs never deploy the same one twice
-assert d.guard("workflow_run", "b", "b", "b", never, never)[0] is True
-assert d.guard("workflow_run", "b", "c", "b", never, never)[0] is True              # #6376: main moved on, "b" is still the newest green
-assert d.guard("schedule", "b", "c", "b", never, never)[0] is True
+assert d.guard("workflow_run", "b", "b", never, never)[0] is True                   # #6376: also when main moved on, "b" is still the newest green
+assert d.guard("schedule", "b", "b", never, never)[0] is True
 for ev in ("workflow_run", "schedule"):
-    ok, why = d.guard(ev, "a", "c", "b", never, never); assert not ok and "no longer" in why, why     # a newer green commit appeared while this run waited
-    ok, why = d.guard(ev, "b", "c", "b", always, never); assert not ok and "already" in why, why
-    ok, why = d.guard(ev, "b", "c", "b", never, always); assert not ok and "older" in why, why
-assert d.guard("workflow_dispatch", "c", "c", "b", always, always)[0] is True
+    ok, why = d.guard(ev, "a", "b", never, never); assert not ok and "no longer" in why, why     # a newer green commit appeared while this run waited
+    ok, why = d.guard(ev, "b", "b", always, never); assert not ok and "already" in why, why
+    ok, why = d.guard(ev, "b", "b", never, always); assert not ok and "older" in why, why
+assert d.guard("workflow_dispatch", "c", "b", always, always)[0] is True
 with patch.object(d.subprocess, "run", return_value=subprocess.CompletedProcess([], 0, '{"actions_caches": []}', "")):
     assert d.older_than_deployed("b" * 40) is False                                  # no earlier deploy try
 with patch.object(d.subprocess, "run", return_value=subprocess.CompletedProcess([], 1, "", "HTTP 502")):
@@ -248,11 +255,19 @@ with patch.object(d.subprocess, "run", return_value=subprocess.CompletedProcess(
     except SystemExit as e: assert "last deploy" in str(e), e
 never_older = patch.object(d, "older_than_deployed", never)
 never_older.start()
-os.environ.update(EVENT="schedule", PLAN_SHA="a", MAIN_SHA="c", GREEN_SHA="b"); open(outp, "w").close()
-assert d.main(["guard"], attempted=never) == 0 and "current=false" in open(outp).read()
-os.environ.update(PLAN_SHA="b"); open(outp, "w").close()
-assert d.main(["guard"], attempted=never) == 0 and "current=true" in open(outp).read()
+def guarded(sha, attempted, run_attempt="1"):
+    os.environ.update(EVENT="schedule", PLAN_SHA=sha, GREEN_SHA="b", GITHUB_RUN_ATTEMPT=run_attempt); open(outp, "w").close()
+    assert d.main(["guard"], attempted=attempted) == 0
+    os.environ["GITHUB_RUN_ATTEMPT"] = "1"
+    return open(outp).read().strip()
+assert guarded("a", never) == "current=false" and guarded("b", never) == "current=true"
+# #6561 the watchdog re-runs a flaky deploy (rerun-failed-jobs: the same run, attempt 2, the sha is marked as tried): it deploys; a first run never twice
+assert guarded("b", always) == "current=false" and guarded("b", always, "2") == "current=true" and guarded("b", always, "3") == "current=true"
+assert guarded("a", always, "2") == "current=false", "a re-run never puts a sha live that is no longer the newest green one"
 never_older.stop()
+with patch.object(d, "older_than_deployed", always): assert guarded("b", always, "2") == "current=false", "nor one older than the last deploy"
+gs = wf.split("        id: guard\n")[1].split("      - name:")[0]
+assert "deploy_ci.py guard" in gs and "MAIN_SHA" not in gs, "the guard step sets only what the guard reads"
 print("ok guard")
 
 # #618: the post-deploy regression tour: its TOUR line -> pass/fail + repro; a fail opens ONE P0 bug (+ the undo only after a passing tour)
@@ -591,9 +606,11 @@ assert not ok_ and "at least 8 moved, ? left, 0 not verified" in line, line
 (ok_, line), _, seen = run_move([503, more(more=False), more(moved=1, left=50)])
 assert ok_ and "at least 9 moved, 50 left, 0 not verified" in line, line
 assert [u.endswith("&left=1") for _, u in seen] == [True, False, True], seen
-(ok_, line), _, seen = run_move([more(moved=0, left=92, more=False, why="daily")])
-assert ok_ and "0 moved, 92 left, 0 not verified" in line and "daily limit" in line, line
+(ok_, line), _, seen = run_move([more(moved=0, more=False, why="daily")])          # #6561 at the daily limit the worker does not count, and is not asked again
+assert ok_ and "0 moved, ? left, 0 not verified" in line and "daily limit" in line, line
 assert len(seen) == 1 and seen[0][1].endswith("&left=1"), seen
+(ok_, line), _, seen = run_move([more(left=92), more(moved=0, more=False, why="daily")])
+assert ok_ and "voice move: 8 moved, 92 left" in line and len(seen) == 2, (line, seen)   # a limit reached on the way keeps the count of the first call
 (ok_, line), _, seen = run_move([more(moved=0, more=False), more(moved=0)])
 assert ok_ and "at least 0 moved, ? left, 0 not verified" in line and len(seen) == 2, (line, seen)
 (ok_, line), _, seen = run_move([503, {"ok": False, "why": "no voice databases"}])

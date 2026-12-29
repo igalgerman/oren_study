@@ -202,6 +202,16 @@ const INIT = () => {
     await p.click('#btnSay'); await sleep(400);
     r = await st('חסרסר לֹא עַל הַמָּסָךְ');
     ok('#404 the top-bar 🔊 retries that line, then its light is off', r.req === 2 && r.played && !r.hud, JSON.stringify(r));
+    // #6550 sound off hides the top-bar 🔊 (#6420), but not while it carries the retry mark
+    const snd = () => p.evaluate(() => ({ off: document.body.classList.contains('sndoff'), vis: getComputedStyle(document.querySelector('#btnSay')).visibility, lit: document.querySelector('#btnSay').classList.contains('vmiss') }));
+    await p.evaluate(() => { window.__fixed = []; window.__sndWas = window.OREN.save.snd; for (let k = 0; k < 3 && !document.body.classList.contains('sndoff'); k++) document.querySelector('#btnMusic').click(); });
+    await show('עוֹד', 'button'); await speak(p, 'חסרסר שֶׁקֶט לַמָּסָךְ'); await sleep(600);
+    let q = await snd();
+    ok('#6550 sound off: the top-bar 🔊 that carries the retry mark stays visible', q.off && q.lit && q.vis === 'visible', JSON.stringify(q));
+    await p.evaluate(() => { window.__fixed = ['חסרסר שֶׁקֶט לַמָּסָךְ']; }); await p.click('#btnSay', { timeout: 3000 }).catch(() => {}); await sleep(400);
+    q = await snd();
+    ok('#6550 sound off: after the retry plays, the light is off and the 🔊 hides again', q.off && !q.lit && q.vis === 'hidden', JSON.stringify(q));
+    await p.evaluate(() => { for (let k = 0; k < 3 && window.OREN.save.snd !== window.__sndWas; k++) document.querySelector('#btnMusic').click(); });
     // a text that has its own 🔊 (like the home bubble): it lights up, no second 🔊; its own 🔊 plays it and the light goes off
     await p.evaluate(() => { window.__fixed = []; document.querySelectorAll('.t404').forEach(e => e.remove()); const s = [...document.querySelectorAll('section.screen')].find(x => !x.hidden);
       const e = document.createElement('div'); e.className = 't404'; e.innerHTML = '<button type="button" aria-label="הקראה">🔊</button>חסרסר יֵשׁ לִי'; e.firstChild.onclick = () => window.OREN.say('חסרסר יֵשׁ לִי'); s.prepend(e); });
