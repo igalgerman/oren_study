@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Owner script (#796, #1486, #1673): make the local GAME checkout and point the runner at it. Agents' applier runs it (#2025).
-Clones the game repo (projects.toml [project.game] repo) to a folder next to this checkout (<checkout>-game), then sets
-`game_checkout = "<that folder>"` in the untracked tools/runner/config.local.toml. Already done (folder is a git repo and the key is set) = nothing to do.
+Uses a clone of the game repo (projects.toml [project.game] repo) that already stands next to this checkout under the repo's name (#6495);
+else clones it to <checkout>-game. Then sets `game_checkout = "<that folder>"` in the untracked tools/runner/config.local.toml.
+Already done (folder is a git repo and the key is set) = nothing to do.
 Rules: backup of config.local.toml first (outside the repo, path printed); changes nothing if anything is unexpected (the folder exists but is not
 a git repo, the key is set to another folder, the clone fails); prints the undo.
   --check  = dry run: changes NOTHING (no clone, no file, no backup) and prints what it would do.
@@ -24,6 +25,11 @@ def main(check=False, root=None, backup_dir=None, clone=None):
     repo = tomllib.loads((root / "projects.toml").read_text(encoding="utf-8")).get("project", {}).get("game", {}).get("repo", "")
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repo): print("projects.toml has no game repo. Nothing changed."); return 1
     target = root.parent / (root.name + "-game"); loc = root / LOCAL
+    have = root.parent / repo.split("/")[1]                      # #6495: one clone only
+    if have != root and (have / ".git").exists():
+        url = subprocess.run(["git", "-C", str(have), "remote", "get-url", "origin"], capture_output=True, text=True, encoding="utf-8").stdout.strip()
+        if not re.search(rf"[/:]{re.escape(repo)}(\.git)?/?$", url): print(f"{have} is not a clone of {repo}. Nothing changed."); return 1
+        target = have
     cur = tomllib.loads(loc.read_text(encoding="utf-8")).get("game_checkout") if loc.is_file() else None
     if cur and Path(cur) != target: print(f"game_checkout is already set to another folder ({cur}). Nothing changed."); return 1
     if target.exists() and not (target / ".git").exists(): print(f"{target} exists and is not a git repo. Nothing changed."); return 1
