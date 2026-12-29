@@ -106,7 +106,7 @@ def review_refusal(p, diff):
 # ---- #1910: the standing owner decision: a PR with review PASS / PASS-NOTES for its head and green CI merges with NO owner merge-OK card ----
 # #5299 (owner, 24 Dec 2026): one half of his fixed list: the command guard and hooks, Claude settings and permission files. The other half (who counts as the owner, the gates that
 # let agents run scripts) is approver.APPROVAL_PATHS. This file and tester.py left the list: the Opus approver decides them (approver.MERGE_SYSTEM).
-RULE_PATHS = (".claude/settings", ".claude/hooks/", ".claude/permissions")
+RULE_PATHS = (".claude/settings", ".claude/hooks/", ".claude/permissions", ".githooks/")      # #6493: the git pre-push hook is a guard too
 
 # #2018: the owner's ONE standing approval, as a record. The quote is his exact words (4 Dec 2026); only the inspector writes or renews it, only from his exact
 # words, by editing these two lines (#5299: such a PR is the Opus approver's, kind merge-system). After STANDING_UNTIL the no-card rule closes and every Tier R PR

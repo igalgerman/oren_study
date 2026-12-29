@@ -4,6 +4,7 @@ import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-t
 import json, sys
 sys.argv.append("--dry-run")
 import runner as R, merge_rules as MR, mergegap as MG, trust
+R.HIS_REASON = lambda pr, log=None: ""      # #6493: tested in test_6493_owner_gate.py
 _login = trust.login
 trust.login = lambda c: _login(c) or ("igalgerman" if isinstance(c, dict) else "")
 
