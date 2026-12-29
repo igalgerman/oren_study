@@ -1,23 +1,25 @@
 #!/usr/bin/env python3
-"""Allow quoted HTML document heredocs outside the checkout (#5787).
-
-Owner only. Run with --check to preview the change. The normal run saves
-the original guard outside the checkout before writing the new version.
-"""
-import argparse
-import re
-import shutil
-import sys
-import tempfile
+"""#5787 owner script (agents never run it: it changes the command guard): allows quoted HTML document heredocs outside the checkout, as ONE PR.
+It never touches your working copy: it takes the guard from origin/main and works in a temporary git worktree on the branch owner/5787-guard-html, commits, pushes and opens the PR.
+The guard changes only when that PR is merged.
+Backup first: the guard as it is on main, OUTSIDE the repo (your temp folder; the path is printed).
+Changes NOTHING when: main already has the rule, the guard is not as expected, or that branch already exists.
+Undo: before the merge, --undo deletes the branch this script made (that closes its PR), only if nobody added to it; after the merge, revert its commit.
+Run from any folder: python3 tools/owner_scripts/5787_guard_html.py   (--check only prints what it would do; any other flag than --check and --undo stops with exit 2)"""
+import argparse, subprocess, sys, tempfile
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent)); import _py   # #2431: the python path to print
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-import _py
-
-
-ROOT = Path(__file__).resolve().parents[2]
-GUARD = Path(".claude/hooks/guard.py")
+GUARD = ".claude/hooks/guard.py"
 SCRIPT = "tools/owner_scripts/5787_guard_html.py"
+BRANCH = "owner/5787-guard-html"
+TITLE = "Command guard: an HTML document outside the repo is text, by the owner's script (#5787)"
+BODY = ("Opened by the owner's run of `tools/owner_scripts/5787_guard_html.py` (#5787).\n\n"
+        "- Passes now: a quoted heredoc that writes an `.html` document to an absolute path outside the checkout.\n"
+        "- Real redirects into a hook file, a page inside the repo and a page that is run stay refused.\n\n"
+        "Test: `tools/runner/test_guard_html.py` (CI). Undo: close this PR, or revert it after the merge.\n\n"
+        "Refs #5787")
+
 OLD = b'    elif last == "cat": ok = TO_DOC.fullmatch(redirect[0]) and not tail.strip(" \\t") if redirect else TO_DOC.fullmatch(tail)   # #5874: `cat > run.sh<<\'EOF\'.md` writes run.sh\n'
 NEW = rb'''    elif last == "cat":
         # #5874: nothing may be glued to the heredoc marker after a redirect.
@@ -54,7 +56,7 @@ ANCHOR = b"def drop_data_heredoc(cmd):\n"
 
 
 def updated_guard(original):
-    """Return edited bytes, or raise if the parser differs from the expected version."""
+    """Return edited bytes (the same bytes when the rule is in), or raise if the parser differs from the expected version."""
     newline = b"\r\n" if b"\r\n" in original else b"\n"
     old, new, rule, anchor = (
         block.replace(b"\n", newline) for block in (OLD, NEW, HTML_RULE, ANCHOR)
@@ -65,76 +67,105 @@ def updated_guard(original):
             or new in original or b"HTML_DOCUMENT" in original or b"outside_html_document" in original):
         raise ValueError("the guard's heredoc parser differs from the expected version")
     updated = original.replace(anchor, rule + anchor).replace(old, new)
-    compile(updated, str(GUARD), "exec")
+    compile(updated, GUARD, "exec")
     return updated
 
 
-def replace_guard(guard, contents):
-    """Stage beside the guard so the final replace works on the same filesystem."""
-    with tempfile.NamedTemporaryFile(dir=guard.parent, prefix=".5787-", delete=False) as staged:
-        staged.write(contents)
-    path = Path(staged.name)
-    shutil.copymode(guard, path)
-    path.replace(guard)
+def git(root, *a):
+    """-> (exit code, stdout as bytes, short stderr)."""
+    p = subprocess.run(["git", *a], cwd=root, capture_output=True)
+    return p.returncode, p.stdout, p.stderr.decode("utf-8", "replace").strip()[:300]
 
 
-def main(check=False, undo=None, *, root=ROOT):
-    guard = root / GUARD
-    try:
-        if guard.resolve() != guard or not guard.is_file() or guard.stat().st_nlink != 1:
-            raise ValueError("the guard must be a regular file at the expected path")
-        original = guard.read_bytes()
-        if undo is not None:
-            backup = undo.read_bytes()
-            applied = updated_guard(backup)
-            if applied == backup or original != applied:
-                raise ValueError("the current guard does not match the applied change for this backup")
-            replace_guard(guard, backup)
-            print("Restored the original guard.")
-            return 0
-        updated = updated_guard(original)
-    except (OSError, RuntimeError, SyntaxError, ValueError) as exc:
-        print(f"Refused: {exc}")
-        return 1
-    if updated == original:
-        print("The HTML heredoc rule is already installed.")
-        return 0
+def guard_at(root, rev):
+    rc, out, _ = git(root, "show", f"{rev}:{GUARD}")
+    return out if rc == 0 else None
+
+
+def plan(original):
+    """original: the guard bytes or None -> ('done', None), ('change', new bytes) or (why it is not as expected, None)."""
+    if not original: return f"{GUARD} is missing", None
+    try: updated = updated_guard(original)
+    except (SyntaxError, ValueError) as exc: return str(exc), None
+    return ("done", None) if updated == original else ("change", updated)
+
+
+def default_pr(root, branch):
+    return subprocess.run([sys.executable, "tools/file.py", "pr", "--wait", "--path", GUARD, "--head", branch, "--title", TITLE, "--body", BODY], cwd=root).returncode
+
+
+def main(check=False, root=None, tmp=None, open_pr=None):
+    """-> 0 done / already done, 1 nothing changed (a reason is printed), 2 stopped half-way (what to undo is printed)."""
+    root = Path(root or Path(__file__).resolve().parents[2])   # #4100: the repo root from this file, not the current folder
+    if check: print("CHECK (dry run): reads the local copy of origin/main (no fetch).")
+    else:
+        rc, _, err = git(root, "fetch", "-q", "origin", "main")
+        if rc: print(f"Cannot fetch main from GitHub: {err}. Nothing changed."); return 1
+    original = guard_at(root, "origin/main")
+    status, new = plan(original)
+    if status == "done": print("The HTML heredoc rule is already on main. Nothing changed."); return 0
+    if status != "change": print(f"Not as expected on main: {status}. Nothing changed."); return 1
+    if git(root, "rev-parse", "--verify", "-q", "refs/heads/" + BRANCH)[0] == 0 or git(root, "ls-remote", "--exit-code", "--heads", "origin", BRANCH)[0] != 2:
+        print(f"The branch {BRANCH} already exists (an earlier run?), or GitHub did not answer: look for its PR. Nothing changed."); return 1
     if check:
-        print("CHECK: would back up the guard and allow HTML document heredocs outside the checkout.")
-        return 0
+        print(f"CHECK: would back up the guard outside the repo, change {GUARD} on the new branch {BRANCH} in a temporary worktree, commit, push and open one PR. Nothing changed."); return 0
+    tmp = Path(tmp or tempfile.mkdtemp(prefix="owner-5787-")); tmp.mkdir(parents=True, exist_ok=True)
+    (tmp / "guard.py").write_bytes(original)
+    print(f"Backup of the guard as it is on main: {tmp}")
+    wt, undo_line = tmp / "wt", "Undo: " + _py.cmd(f"{SCRIPT} --undo")
+    empty = f"Undo: git branch -D {BRANCH}"          # before the commit: --undo deletes only a branch that holds the script's commit
+    rc, _, err = git(root, "worktree", "add", "-q", "--no-track", "-b", BRANCH, str(wt), "origin/main")
+    if rc: print(f"Cannot make the temporary worktree: {err}. {empty} (if it was made)."); return 2
     try:
-        backup = Path(tempfile.mkdtemp(prefix="5787-guard-")) / "guard.py"
-        shutil.copy2(guard, backup)
-        if backup.read_bytes() != original:
-            raise ValueError("the guard changed while it was being backed up")
-    except (OSError, ValueError) as exc:
-        print(f"Refused: {exc}")
-        return 1
-    print(f"Backup: {backup}")
-    try:
-        if guard.read_bytes() != original:
-            print("Refused: the guard changed after backup.")
-            return 1
-        replace_guard(guard, updated)
-    except OSError as exc:
-        print(f"Write failed: {exc}. The original is in the backup above.")
-        return 2
-    print("Undo: " + _py.cmd(f'{SCRIPT} --undo "{backup}"'))
+        (wt / GUARD).write_bytes(new)
+        for step in (("add", GUARD), ("commit", "-q", "-m", TITLE), ("push", "-q", "-u", "origin", BRANCH)):
+            rc, _, err = git(wt, *step)
+            if rc: print(f"git {step[0]} failed: {err}\n{undo_line if step[0] == 'push' else empty}"); return 2
+    finally: git(root, "worktree", "remove", "--force", str(wt))
+    if (open_pr or default_pr)(root, BRANCH):
+        print(f"The branch {BRANCH} is pushed, but the PR did not open. Open it on GitHub. {undo_line}"); return 2
+    print(f"Done: one PR is open from {BRANCH}. The guard changes only when that PR is merged.\n{undo_line} (after the merge: revert it).")
     return 0
 
 
+def undo(root=None):
+    """Deletes the branch this script made, here and on GitHub (GitHub then closes its PR). -> 0 done, 1 nothing changed (a reason is printed), 2 stopped half-way."""
+    root, here, there = Path(root or Path(__file__).resolve().parents[2]), "refs/heads/" + BRANCH, "refs/undo/5787"
+    rc, _, err = git(root, "fetch", "-q", "origin", "main")
+    if rc: print(f"Cannot fetch main from GitHub: {err}. Nothing changed."); return 1
+    if plan(guard_at(root, "origin/main"))[0] == "done": print("The PR is merged: revert it on GitHub (the Revert button of the PR). Nothing changed."); return 1
+    git(root, "update-ref", "-d", there)          # left by a run that was cut off
+    on_hub = git(root, "ls-remote", "--exit-code", "--heads", "origin", here)[0]
+    if on_hub not in (0, 2) or (on_hub == 0 and git(root, "fetch", "-q", "origin", f"{here}:{there}")[0]): print("GitHub did not answer. Nothing changed."); return 1
+    tips = ([there] if on_hub == 0 else []) + ([here] if git(root, "rev-parse", "--verify", "-q", here)[0] == 0 else [])
+    try:
+        if not tips: print(f"There is no branch {BRANCH}. Nothing changed."); return 1
+        for t in tips:      # exactly one commit on top of main, and in it exactly what this script writes
+            made = plan(guard_at(root, f"{t}~1"))[1]
+            if (len(git(root, "log", "--format=%s", f"origin/main..{t}")[1].splitlines()) != 1 or not made
+                    or git(root, "diff", "--name-only", f"{t}~1", t)[1].split() != [GUARD.encode()] or guard_at(root, t) != made):
+                print(f"{BRANCH} holds more than this script made. Nothing changed."); return 1
+        if on_hub == 0:
+            rc, _, err = git(root, "push", "-q", "origin", "--delete", BRANCH)
+            if rc: print(f"Cannot delete the branch on GitHub: {err}. Nothing changed."); return 1
+        if here in tips:
+            rc, _, err = git(root, "branch", "-q", "-D", BRANCH)
+            if rc: print(f"Deleted on GitHub, but not here: {err}. By hand: git branch -D {BRANCH}"); return 2
+    finally: git(root, "update-ref", "-d", there)
+    print(f"Undone: the branch {BRANCH} is deleted, and GitHub closes its PR. To make it again, run the script again."); return 0
+
+
 def parse(argv):
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--check", action="store_true", help="preview the change without writing")
-    mode.add_argument("--undo", type=Path, help="restore the named backup if the guard still matches")
-    return parser.parse_args(argv)
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0], allow_abbrev=False)
+    ap.add_argument("--check", action="store_true", help="dry run: change nothing, print what would be done")
+    ap.add_argument("--undo", action="store_true", help="before the merge: delete the branch this script made (closes its PR)")
+    a = ap.parse_args(argv)
+    if a.check and a.undo: ap.error("--check and --undo do not go together")
+    return a
 
 
 if __name__ == "__main__":
+    try: import _start; _start.begin(__file__)   # #4100: repo root from this file; #4113: a held script refuses
+    except ModuleNotFoundError: pass
     args = parse(sys.argv[1:])
-    if args.undo is not None:
-        args.undo = args.undo.resolve()
-    import _start
-    _start.begin(__file__)
-    sys.exit(main(check=args.check, undo=args.undo))
+    sys.exit(undo() if args.undo else main(check=args.check))

@@ -3,10 +3,12 @@
 Older owner-script tests copy the shared guard suite into fixture checkouts.
 Keep this suite separate because it needs the #5787 owner script and helpers.
 """
+import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 import contextlib
 import importlib.util
 import io
-import tempfile
+import subprocess
+import sys
 from pathlib import Path
 
 P = Path(__file__).resolve().parents[2] / ".claude" / "hooks" / "guard.py"
@@ -25,38 +27,109 @@ def lane():
 
 
 # ---------- #5787: a `.html` document outside the repo is text too; a real write into a hook file, a page in the repo and a page that is run stay refused ----------
+def git(cwd, *a):
+    p = subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", *a], cwd=cwd, capture_output=True)
+    assert p.returncode == 0, (a, p.stderr)
+    return p.stdout
+
+
 def guard_with_html_rule():
-    """Apply and undo the owner change on a temporary checkout only."""
+    """Run the owner script against a fake GitHub only; -> (the changed guard, loaded from a temporary checkout; that checkout)."""
     script = P.parents[2] / "tools/owner_scripts/5787_guard_html.py"
     owner = load("owner_guard_html", script)
     temp = Path(tempfile.mkdtemp(prefix="guard-html-test-")).resolve()
-    root = temp / "checkout"
-    target = root / owner.GUARD
-    target.parent.mkdir(parents=True)
     original = P.read_bytes()
-    target.write_bytes(original)
-    assert owner.main(check=True, root=root) == 0
-    assert target.read_bytes() == original
-    unexpected = b"# Unexpected guard contents\n"
-    target.write_bytes(unexpected)
-    assert owner.main(root=root) == 1
-    assert target.read_bytes() == unexpected
-    target.write_bytes(original)
+
+    def fake(name, contents):
+        """A bare repo as GitHub and a checkout of it with this guard on main."""
+        d = temp / name
+        d.mkdir()
+        git(d, "init", "-q", "--bare", "-b", "main", "hub.git")
+        git(d, "clone", "-q", "hub.git", "co")
+        co = d / "co"
+        for key, value in (("user.name", "t"), ("user.email", "t@example.com"), ("commit.gpgsign", "false"), ("core.autocrlf", "false")):
+            git(co, "config", key, value)
+        git(co, "checkout", "-q", "-B", "main")
+        (co / owner.GUARD).parent.mkdir(parents=True)
+        (co / owner.GUARD).write_bytes(contents)
+        git(co, "add", "-A")
+        git(co, "commit", "-q", "-m", "base")
+        git(co, "push", "-q", "origin", "main")
+        return co
+
+    def quiet(call, **kw):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            code = call(**kw)
+        return code, out.getvalue()
+
+    def state(co):
+        return git(co, "for-each-ref"), git(co.parent / "hub.git", "for-each-ref"), git(co, "status", "--porcelain"), git(co, "worktree", "list")
+
+    def run(co, bak, check=False, pr_code=0):
+        opened = []
+        code, out = quiet(owner.main, root=co, tmp=temp / bak, check=check, open_pr=lambda root, branch: opened.append(branch) or pr_code)
+        return code, opened, out
+
+    # already on main: the script has nothing to do, and the real guard is the changed one
     if owner.updated_guard(original) == original:
-        return load("guard_with_html", target), root
-    with contextlib.redirect_stdout(io.StringIO()) as result:
-        assert owner.main(root=root) == 0
-    output = result.getvalue().splitlines()
-    backup = Path(next(line.removeprefix("Backup: ") for line in output if line.startswith("Backup: ")))
-    assert backup.read_bytes() == original
-    assert any(line.startswith("Undo: ") and str(backup) in line for line in output)
-    changed = target.read_bytes()
-    assert changed != original
-    assert owner.main(root=root) == 0 and target.read_bytes() == changed
-    applied = load("guard_with_html", target)
-    assert owner.main(undo=backup, root=root) == 0
-    assert target.read_bytes() == original
-    return applied, root
+        co = fake("done", original)
+        before = state(co)
+        code, opened, out = run(co, "b-done")
+        assert code == 0 and not opened and state(co) == before, out
+        return load("guard_with_html", co / owner.GUARD), co
+
+    # an unexpected guard: nothing changed, no backup
+    co = fake("unexpected", b"# Unexpected guard contents\n")
+    before = state(co)
+    code, opened, out = run(co, "b-unexpected")
+    assert code == 1 and not opened and state(co) == before and not (temp / "b-unexpected").exists() and "Nothing changed" in out, out
+
+    co = fake("change", original)
+    before = state(co)
+    code, opened, out = run(co, "b-check", check=True)
+    assert code == 0 and not opened and state(co) == before and not (temp / "b-check").exists(), out
+
+    # the real run: backup, one branch with only the guard changed, one PR; main and the checkout untouched
+    code, opened, out = run(co, "b-run")
+    assert code == 0 and opened == [owner.BRANCH] and "Backup" in out and "5787_guard_html.py --undo" in out, out
+    assert (temp / "b-run" / "guard.py").read_bytes() == original and (co / owner.GUARD).read_bytes() == original
+    changed = git(co, "show", f"origin/{owner.BRANCH}:{owner.GUARD}")
+    assert changed == owner.updated_guard(original) != original
+    assert git(co, "diff", "--name-only", "origin/main", f"origin/{owner.BRANCH}").decode().split() == [owner.GUARD]
+    assert git(co, "rev-parse", "origin/main") == git(co, "rev-parse", "main") and git(co, "status", "--porcelain") == b""
+    assert len(git(co, "worktree", "list").splitlines()) == 1
+
+    # a second run adds nothing; --undo takes the branch away here and on GitHub
+    snapshot = state(co)
+    code, opened, out = run(co, "b-again")
+    assert code == 1 and not opened and state(co) == snapshot, out
+    code, out = quiet(owner.undo, root=co)
+    assert code == 0 and state(co) == before, out
+
+    # the PR does not open: exit 2, and the printed --undo works
+    code, opened, out = run(co, "b-nopr", pr_code=1)
+    assert code == 2 and "--undo" in out, out
+    code, out = quiet(owner.undo, root=co)
+    assert code == 0 and state(co) == before, out
+
+    # a branch somebody added to stays
+    assert run(co, "b-more")[0] == 0
+    git(co, "checkout", "-q", owner.BRANCH)
+    (co / "other.txt").write_text("x", encoding="utf-8")
+    git(co, "add", "-A")
+    git(co, "commit", "-q", "-m", "more")
+    git(co, "push", "-q", "origin", owner.BRANCH)
+    snapshot = state(co)
+    code, out = quiet(owner.undo, root=co)
+    assert code == 1 and state(co) == snapshot, out
+
+    # the changed guard, in a checkout of its own
+    applied = temp / "applied"
+    (applied / owner.GUARD).parent.mkdir(parents=True)
+    (applied / owner.GUARD).write_bytes(changed)
+    for flags in (["--bogus"], ["--check", "--undo"]):
+        assert subprocess.run([sys.executable, str(script), *flags], capture_output=True).returncode == 2, flags
+    return load("guard_with_html", applied / owner.GUARD), applied
 
 
 _HTML_GUARD, _HTML_ROOT = guard_with_html_rule()

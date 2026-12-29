@@ -5,5 +5,5 @@
  "kind": "owner-only",
  "reason": "settings",
  "added": "2026-12-29T00:43:00Z",
- "note": "#5787: allow quoted HTML document heredocs outside the checkout. The owner applies the change after review."
+ "note": "#5787: allow quoted HTML document heredocs outside the checkout, on main via branch + PR; agents never run it; --check changes nothing"
 }
