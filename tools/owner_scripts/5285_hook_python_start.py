@@ -13,7 +13,7 @@ import time
 
 SETTINGS = Path(".claude/settings.json")
 BRANCH = "owner/5285-hook-python-start"
-MARKER = "# owner-5285-direct-python"
+MARKER = "#owner-5285-direct-python"
 PREFERRED = '"$HOME/miniforge3/python.exe"'
 OLD_PREFIX = ('for P in python3 python "$HOME/miniforge3/python.exe"; do '
               '"$P" -c "" 2>/dev/null && break; done; ')

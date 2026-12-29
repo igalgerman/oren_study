@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 
+os.environ["OREN_TEST"] = "1"
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/owner_scripts"))
 
