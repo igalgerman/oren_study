@@ -44,6 +44,14 @@ assert not any(site == OLD for _, site, _, _ in net.calls)
 net.down = {NEW}; assert CM.pull({REPO: set()}, CONF, {}) is True, "the new site unreadable IS a failure"
 net.down = set()
 
+# #5709 an answered row whose `via` is not one the site writes (console, chat-card) is not his answer: not relayed, not marked done, and the card is opened again, once
+for bad in ("web", "dot", "", None):
+    answers.clear(); net.calls.clear(); net.rows = {NEW: [row("q5", "כן", bad)], OLD: []}; st = {}; opens = {REPO: {"q5"}}
+    CM.pull(opens, CONF, st); CM.pull(opens, CONF, st)
+    assert answers == [] and REPO + "|q5" not in st["pulled"] and "q5" not in st["pulled"], (bad, answers, st)
+    assert sum("question-reopen" in str(c) for c in net.calls) == 1, (bad, net.calls)
+answers.clear(); net.rows = {NEW: [row("q6", "כן", "chat-card")], OLD: []}; CM.pull({REPO: {"q6"}}, CONF, {}); assert answers == [("q6", "כן", "chat-card")], answers
+
 # a merge-card tap: the receipt goes to the NEW site only; a receipt entry left from before (marked old) is dropped, never posted to the old site
 text = M.question(7, H1, "Tier R rule", "VERDICT: PASS", REPO); st = {}; CM.remember_cards(st, [{"key": "card1", "text": text}], REPO)
 answers.clear(); net.receipts.clear(); net.rows = {NEW: [row("card1", M.OK)], OLD: []}
