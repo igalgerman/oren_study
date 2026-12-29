@@ -38,7 +38,7 @@ Script: `tools/runner/remote.py start|status|send` (test: `python tools/runner/t
 - The id (`session_...`) and URL come only from the start output. `claude agents --json [--all]` and `claude logs <id>`
   do **not** know cloud sessions (`No session matching ...`).
 - A session that waits on a permission card (#6034) looks the same to the runner as a silent one. The service has the state (`SESSION_STATUS_REQUIRES_ACTION`), but only the session tools inside a cloud session show it;
-  the CLI the runner uses does not (checked again with 2.1.358). So there is no card alarm: the silence rules replace the run (a worker after `nudge_minutes` + `nudge_grace_minutes`, a review after 45 min plus one retry, #6384, a tester after 90 min at most), and the old session keeps its card.
+  the CLI the runner uses does not (checked again with 2.1.358). So there is no card alarm: the silence rules replace the run (a worker after `nudge_minutes` + `nudge_grace_minutes`, a review after 25 min plus one retry, #6536, a tester after 90 min at most), and the old session keeps its card.
 - So the state comes from GitHub: `remote.py status <n>` reads the issue's comments (last `RESULT: DONE|STUCK` or
   `QUESTION:` line wins; none = `working`) and the PR on `lane/<n>`.
   Only comments from the latest `Runner: started` comment on count (the runner also passes its start time), so a reopened
