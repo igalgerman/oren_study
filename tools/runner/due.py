@@ -61,12 +61,22 @@ def _ask(window, question):
     import owner_q
     return owner_q.post(window, question, why="הגיע מועד שנקבע למשימה והיא מחכה להחלטה שלך", keep="judgment", card=owner_q.worker_card(window))   # #3399, #3737
 
+def _read_json(gh, empty, *args):
+    """-> the parsed answer of one gh read, or None: gh failed or handed back a cut answer."""
+    rc, out = gh(*args)
+    if rc: return None
+    try: return json.loads(out or empty)
+    except ValueError: return None
+
 def read_open(gh=None):
     """#4971: the ONE read of a pass: open issues with body and comments (labels as names); None when GitHub is unreadable.
+    #6537: when the read with comments fails (GitHub cuts the big answer), the same list without them: those issues have no "comments" key.
     The watchdog shares it between this tick and task_trigger.tick."""
-    rc, out = (gh or R.gh)("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,title,state,labels,body,comments,author")
-    if rc: return None
-    return [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in json.loads(out or "[]")]
+    for fields in ("number,title,state,labels,body,comments,author", "number,title,state,labels,body,author"):
+        issues = _read_json(gh or R.gh, "[]", "issue", "list", "--state", "open", "--limit", "5000", "--json", fields)
+        if issues is not None:
+            return [{**i, "labels": [l["name"] if isinstance(l, dict) else l for l in i.get("labels") or []]} for i in issues]
+    return None
 
 def due_now(now=None, st=None):
     """True when the next tick() would run (EVERY_S passed)."""
@@ -81,17 +91,19 @@ def tick(gh=None, tell=print, log=print, now=None, ask=_ask, st=None, issues=Fal
     if issues is False: issues = read_open(gh)
     if issues is None: log("due: GitHub unreadable"); return None
     done = []
+    if any("comments" not in i for i in issues):      # #6537: the warning is posted once only by reading the comments
+        log("due: list read without comments; ignored-Due warning (#2894) skipped this pass")
     for i in issues:
-        if i.get("state", "OPEN") != "OPEN" or not trust.ok(i): continue
+        if i.get("state", "OPEN") != "OPEN" or not trust.ok(i) or "comments" not in i: continue
         lost = ignored_due(i.get("body"), trust.only(i.get("comments")), now)
         if lost and not gh("issue", "comment", str(i["number"]), "--body", warn_text(lost))[0]:
             tell(f"DUE IGNORED (#2894): #{i['number']} {i.get('title', '')} has a future Due ({', '.join(lost)}) the watchdog does not read. Fix the line.")
     for i in candidates(trust.only(issues), now):
         n, due = i["number"], due_of(i["body"])[0]
         if reminded(due, i.get("comments") or []): continue          # #4971: the listed comments already show it: no read per issue
-        rc, out = gh("issue", "view", str(n), "--json", "comments")   # the list may hold only the last comments: confirm before posting
-        if rc: continue
-        if reminded(due, json.loads(out or "{}").get("comments", [])): continue
+        seen = _read_json(gh, "{}", "issue", "view", str(n), "--json", "comments")   # the list may hold only the last comments: confirm before posting
+        if seen is None: log(f"due: #{n} comments unreadable, its reminder skipped (retried next pass)"); continue
+        if reminded(due, seen.get("comments", [])): continue
         missed = PD.missed_due(due_of(i["body"])[1], PD.load())
         if gh("issue", "comment", str(n), "--body", comment_text(due, missed))[0]: continue   # not posted: retried next pass, nobody told yet
         tell(f"DUE REACHED (#241): #{n} {i.get('title', '')} (Due: {due}){' - missed during PC off' if missed else ''}. Do what it says now.")
