@@ -99,7 +99,7 @@ def five_input(gv, now, gov, cfg):
 def split(rows, sp):
     """usage table rows + the meter split -> week points {workers, reviews, control, else, else_unknown}; else None = unknown (never 0)."""
     import forecast
-    group = {"work": "workers", "owner": "workers", "review": "reviews", "control": "control", "background": "control", "other": "else"}
+    group = {"work": "workers", "owner": "workers", "review": "reviews", "oneoff": "reviews", "control": "control", "background": "control", "other": "else"}
     got = {"workers": 0.0, "reviews": 0.0, "control": 0.0, "else": 0.0}
     for r in rows or []:
         if _n(r.get("week_pct")): got[group[forecast.cause_of(r.get("entity"))]] += r["week_pct"]
