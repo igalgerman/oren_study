@@ -670,14 +670,14 @@ print("ok remote lanes")
 
 # #134: remote reviewer = a cloud session; its VERDICT comes from a PR comment
 _rp = r.remote_review_prompt(7, 9, "button crashes")
-assert "PR #9" in _rp and "#7" in _rp and "gh pr comment 9" in _rp and "gh pr diff 9" in _rp and "own line" in _rp
+assert "PR #9" in _rp and "#7" in _rp and "/issues/9/comments -F body=@" in _rp and "gh pr diff 9" in _rp and "own line" in _rp   # #6463: REST post
 assert "VERDICT: PASS-NOTES" in _rp and "VERDICT: PURPLE" in _rp and "RED" in _rp and "button crashes" in _rp   # same four colours + round-2 rule
 assert "C:/work" not in _rp and "Change NO files" in _rp                                                           # cloud: no local paths, read-only
 starts = []
 def _st(n, task, cwd): starts.append(task); return {"ok": True, "session": "session_rv", "url": "https://claude.ai/code/session_rv"}
 seq = iter([{"state": "working"}, {"state": "done", "line": "VERDICT: FIX no test", "body": "x\nVERDICT: FIX no test\n"}])
 assert r.remote_review(7, 9, "", _st, lambda: next(seq), lambda s: None, lambda: 0, 3600, 60) == ("x\nVERDICT: FIX no test\n", "VERDICT: FIX no test")
-assert "gh pr comment 9" in starts[-1]
+assert "/issues/9/comments -F body=@" in starts[-1]
 rv, v = r.remote_review(7, 9, "", lambda n, t, c: {"ok": False, "error": "403"}, lambda: {"state": "working"}, lambda s: None, lambda: 0, 60, 30)
 assert v == "" and "403" in rv
 # #322: a cloud reviewer that fails to start is retried after 60 s, then 300 s; then no verdict with the real error
