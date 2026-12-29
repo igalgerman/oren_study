@@ -1,9 +1,10 @@
 {
  "id": "5285",
  "file": "5285_hook_python_start.py",
- "status": "pending",
+ "status": "retired",
  "kind": "owner-only",
  "pc_only": true,
  "reason": "settings",
- "added": "2026-12-29T00:48:40Z"
+ "added": "2026-12-29T00:48:40Z",
+ "note": "#6617: The to-do card was closed as no longer needed."
 }

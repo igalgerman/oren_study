@@ -586,8 +586,16 @@ def epoch(s):
     except ValueError: return 0
 
 def stale_pending(reg, done, now, hours=ALARM_H, refused=None):
-    """Entries pending (not done, not blocked) for more than `hours` since 'added'."""
-    return [e for e in effective(reg, done, refused) if e["status"] == "pending" and epoch(e.get("added")) and now - epoch(e["added"]) > hours * 3600]
+    """Entries pending on this machine for more than `hours` since 'added'."""
+    on_pc = private_jobs().on_pc()
+    stale = []
+    for entry in effective(reg, done, refused):
+        if entry["status"] != "pending" or (not on_pc and pc_only(entry)):
+            continue
+        added = epoch(entry.get("added"))
+        if added and now - added > hours * 3600:
+            stale.append(entry)
+    return stale
 
 def alarm_text(stale):
     who = lambda e: f"{e['id']} ({'owner-only: ' + e.get('reason', '') + (' - ' + e['gate_reason'] if e.get('gate_reason') else '') if e.get('kind') == 'owner-only' else 'agent-run'})"
