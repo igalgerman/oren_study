@@ -263,6 +263,20 @@ for nn, lv, ev in ((640, "T0", "test_skip"), (641, "T1", "test_skip"), (642, "T2
     assert res.startswith("DONE") and ev in c["stat"] and ("test_pass" in c["stat"]) == (lv == "T2"), (lv, c["stat"], "auto-resume")
 print("ok #618 review -> test -> merge; T0 skips; tester FAIL -> fix loop")
 
+# #6529: a PURPLE hold on a task that gates its PR on the owner's answer goes on to the tester and the merge step (where the merge card waits for him); any other task parks before the tester
+_il, _post, _diff = r.ISSUE_LABELS, __import__("owner_q").post, r.pr_diff
+__import__("owner_q").post, r.pr_diff = (lambda *a, **k: "url"), (lambda *a, **k: "diff --git a/oren2/talents.js b/oren2/talents.js\n")
+try:
+    for lv in ("T2", "T3"):
+        r.ISSUE_LABELS = lambda n, log=None: [r._MO.TASK_GATE]
+        res, c = e2e(660, "review", [f"TEST: {lv}\nVERDICT: PURPLE האם למזג את PR #99? hold"], [(0, "")])
+        assert c["test"] == [lv] and c["ci"] == 1 and "parked" not in c["stat"] and not any("blocked" in a for a, _ in c["labels"]), (res, c)
+        r.ISSUE_LABELS = lambda n, log=None: []
+        res, c = e2e(661, "review", [f"TEST: {lv}\nVERDICT: PURPLE האם למזג את PR #99? hold"], [])
+        assert res.startswith("PARKED") and c["test"] == [] and c["ci"] == 0 and any("blocked" in a for a, _ in c["labels"]), (res, c)
+finally: r.ISSUE_LABELS, __import__("owner_q").post, r.pr_diff = _il, _post, _diff
+print("ok #6529 a gated PURPLE goes on to the tester and the merge step")
+
 # #618 (review of PR #620): a blocked issue resumed at merge never reaches ci_integrate without a TEST: PASS for its head
 res, c = e2e(622, "merge", ["TEST: T2\nVERDICT: PASS"], [(0, "")], tests=["TEST: FAIL skip does nothing", "TEST: PASS"])
 assert res.startswith("DONE") and c["test"] == ["T2", "T2"] and c["fix"] == 1 and c["review"] == 1, (res, c)   # gate -> fix -> re-review -> test -> merge

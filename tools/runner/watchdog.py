@@ -2594,11 +2594,11 @@ def in_progress_nums():
     return open_numbers_with_label("in-progress")
 
 def open_issue_labels():
-    """#5068: {open issue number: [label names]} from the ONE shared open-issue list (_gh_read: REST, ETag, a 304 is free). None when GitHub can't be read."""
-    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels")
+    """#5068: {open issue number: [label names]} from the ONE shared open-issue list (_gh_read: REST, ETag, a 304 is free). None when GitHub can't be read. #6529: with the task's merge gate (label_names)."""
+    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,body")
     try:
         if rc: return None
-        return {int(i["number"]): [l.get("name") for l in i.get("labels") or []] for i in json.loads(out or "[]")}
+        return {int(i["number"]): MO.label_names(i) for i in json.loads(out or "[]")}
     except (ValueError, KeyError, TypeError, AttributeError): return None
 
 def open_numbers_with_label(label):
@@ -2741,8 +2741,8 @@ def merge_ok_sweep_tick():
         rc, out = _pl_read("number,title,labels,isDraft,mergeable,headRefOid,body,statusCheckRollup,commits,comments,files,baseRefName")
     if rc: return
     by = {}                                                        # #3632: the issue labels of ALL PRs from ONE issue list (it was one `issue view` per PR: 40 PRs = 40 reads)
-    rc2, out2 = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels")   # #4692: shared REST list
-    try: by = {i["number"]: [l.get("name") for l in i.get("labels") or []] for i in json.loads(out2 or "[]")} if rc2 == 0 else {}
+    rc2, out2 = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,body")   # #4692: shared REST list; #6529: the body says a task's merge gate
+    try: by = {i["number"]: MO.label_names(i) for i in json.loads(out2 or "[]")} if rc2 == 0 else {}
     except (ValueError, KeyError, TypeError, AttributeError): by = {}
     fallback = [0]
     def labels_of(n):
