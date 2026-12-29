@@ -9,6 +9,7 @@ import testguard
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
+from run_exc import Blocked, Dead, Ended, EndedMerged, MainRedWaiting, Parked, Refused, TestsPending   # #6469: not defined here, so a reload keeps the classes
 import claude_path, no_lane as NL, auto_wait, blocker_hygiene as BH, gate_backoff, review_cut, login_watch, causes, stats, owner_order, fast_path, merge_rules, mechsync, precheck, repos, remote, ghcache, ghauth, pcload, diskwatch, tester, trust, scrub, gitid, doublework, starts, credit_cap, credit_review, credit_lane, credit_pace, credit_jobs, core_limit, localcfg, usage_monitor, run_facts, pr_rest, waitcp, budget_zero, run_cap, hold_rules, severity, creator, reviewed_head, model_pins, prio_ladder, limits   # localcfg: #1837 owner overrides; core_limit: #903 rule; credit_review: #1460 API credit review lane; credit_lane: #1465 API credit review is no plan lane; pcload: #293 PC load watch; tester: #618
 ROOT = HERE.parent.parent                      # repo checkout (tools/runner/../..)
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")   # #229: tests point this at a temp dir
@@ -1181,13 +1182,6 @@ def wait_remote(get_status, sleep, clock, timeout_s=3 * 3600, poll_s=60, ended=N
                     return {**st, "state": "dead", "line": "", "minutes": int((clock() - seen) // 60)}
         sleep(poll_s)
 
-class Refused(Exception):
-    """#137: the cloud refused to start a session (CLI error, usage limit, no network): run locally or wait, never STUCK."""
-
-class Dead(Exception):
-    """#841: the cloud session showed no sign of life for `minutes`: the caller puts the issue back in the queue."""
-    def __init__(self, url, minutes): super().__init__(f"{url} silent {minutes} min"); self.url, self.minutes = url, minutes
-
 def _tools_issue(n):
     """#4354: is issue n a tools task (is_tools_task)? Any error -> False (the full prompt)."""
     try:
@@ -2266,28 +2260,6 @@ def stat_purple(n, lane, extra, me):
     stat(n, lane, "review_pass" if extra == "merge-safe" else "parked", **me, colour="purple")
 
 # ---------- pipeline for one issue ----------
-class Blocked(Exception):
-    pass
-
-class Ended(Exception):
-    """#234: the issue was closed or its lane PR merged elsewhere while the run waited: end as DONE, free the lane."""
-
-class EndedMerged(Ended):
-    """#1841: the worker's DONE names a PR that is already MERGED for this issue (or the issue is closed): done, not 'no open PR'."""
-
-class MainRedWaiting(Blocked):
-    """CI has an outside failure or its replacement run has yet to finish."""
-
-
-class TestsPending(Blocked):
-    """#5544: the test checks of PR `pr` are still queued or running: a wait (tests_wait), never a block.
-    #5019: tests_gate() (runner_gate.py) first waits again while its wait budget lasts."""
-    def __init__(self, msg, pr=None):
-        super().__init__(msg); self.pr = pr
-
-class Parked(Exception):
-    """The issue waits for the owner (question unanswered for park_minutes): lane freed, windows stay open, the run exits cleanly."""
-
 PARK_MINUTES = int(CFG.get("park_minutes", 30))
 
 def tell_orchestrator(text):
