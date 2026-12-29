@@ -7,7 +7,9 @@ import time
 from unittest.mock import patch
 
 runs = Path(tempfile.mkdtemp(prefix="lane-reads-"))
-os.environ.update(RUNNER_RUNS=str(runs), OREN_HOME=str(runs), OREN_TEST="1")
+os.environ["RUNNER_RUNS"] = str(runs)
+os.environ["OREN_TEST"] = "1"
+os.environ["OREN_HOME"] = str(runs)
 
 import watchdog as W
 

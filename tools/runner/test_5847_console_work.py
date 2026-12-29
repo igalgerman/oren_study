@@ -5,7 +5,9 @@ from pathlib import Path
 from unittest.mock import patch
 
 runs = Path(tempfile.mkdtemp(prefix="console-work-"))
-os.environ.update(RUNNER_RUNS=str(runs), OREN_HOME=str(runs), OREN_TEST="1",
+os.environ["RUNNER_RUNS"] = str(runs)
+os.environ["OREN_TEST"] = "1"
+os.environ.update(OREN_HOME=str(runs),
                   PRIVATE_NAMES_FILE=str(runs / "names"), PRIVATE_NAMES="SyntheticFixture")
 
 import console_now as CN
