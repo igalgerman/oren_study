@@ -600,9 +600,10 @@ def check_lanes(ts):
         if R.FileLock("pass").held_by_other() or time.time() - float((last_pass_start() or {}).get("ts") or 0) < PASS_LOCK_GRACE_S: return      # #5527: a window that only does housekeeping (pass.lock free) holds no start
     # This is a readiness hint. The pass rechecks its picks. An unusable
     # snapshot falls back to the existing REST-first read.
-    args = ("--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body")
-    hit = R.ghcache.answer(["gh", "issue", "list", *args, "--repo", R.REPO])
-    rc, out = hit if hit is not None else _gh_read("issue", "list", *args)
+    cmd = ["gh", "issue", "list", "--state", "open", "--limit", "5000",
+           "--json", "number,labels,createdAt,updatedAt,title,body"]
+    hit = R.ghcache.answer(cmd + ["--repo", R.REPO])
+    rc, out = hit if hit is not None else _gh_read(*cmd[1:])
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     __import__("provider_run").refusal_watch(R, issues, tell)      # #5346: Codex refused over 30 min with ready work = one alarm
