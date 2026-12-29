@@ -227,4 +227,71 @@ assert M.tick(T0 + 50 * MIN, vio, v.state) == "exists" and v.reopened == [501] a
 def _down(): raise OSError("no network")
 u2 = Fake(); uio = u2.io()._replace(group=_down); M.tick(T0, uio, u2.state)
 assert M.tick(T0 + 31 * MIN, uio, u2.state) == "filed" and "Fix or revert" in u2.filed[0][1], "a failed look never stops the task"
+
+# #6555: main's newest `tests` run cut off (cancelled / timed out) is neither green nor red: its failed jobs run again once, then ONE alarm
+def head(conclusion, attempt=1, status="completed", sha="f" * 40, checks=None):
+    """main's head as read_head gives it. `checks` default = what GitHub gave on 29 Dec: the cut job `tools` is cancelled and the required job `tests` fails."""
+    if checks is None: checks = [("tools", "cancelled"), ("tests", "failure")]
+    return {"sha": sha, "runs": [{"name": n, "workflow": "tests", "status": "completed", "conclusion": c, "html_url": "u"} for n, c in checks],
+            "workflows": [{"id": 77, "name": "tests", "status": status, "conclusion": conclusion, "run_attempt": attempt, "html_url": "https://github.com/o/r/actions/runs/77"}]}
+LOG = ("2026-12-29T11:59:09.5545001Z == tools/runner/test_usage_roles.py (0.2s)\n2026-12-29T11:59:33.4644456Z == tools/runner/test_value_gate.py (1.2s)\n"
+       "2026-12-29T11:59:33.4700000Z   printed by a test: == not/a_result.py (9s)\n2026-12-29T11:59:55.9208369Z Cleaning up orphan processes\n")
+class Cut(Fake):
+    def __init__(s):
+        super().__init__(); s.reruns, s.alarms, s.ok = [], [], True
+        s.jobs = [{"id": 5, "name": "console", "conclusion": "success"}, {"id": 6, "name": "tools", "conclusion": "cancelled"}, {"id": 7, "name": "tests", "conclusion": "failure"}]
+    def cio(s):
+        def rerun(runs): s.reruns.append([r["html_url"] for r in runs]); return s.ok
+        return s.io()._replace(rerun=rerun, jobs=lambda run_id: s.jobs, job_log=lambda job_id: LOG if job_id == 6 else "", alarm=lambda sha, text: s.alarms.append((sha, text)))
+    def cut(s, mins): return M.cut_tick(T0 + mins * MIN, s.read, s.cio(), s.state)
+for end in ("cancelled", "timed_out"):
+    a = Cut(); a.read = head(end)
+    assert a.cut(0) == "rerun" and a.reruns == [["https://github.com/o/r/actions/runs/77"]], (end, a.reruns)
+    assert a.cut(2) == "waiting" and len(a.reruns) == 1, "once, also while the API still shows the first try"
+    a.read = head(None, 2, "in_progress", checks=[]); assert a.cut(4) == "waiting" and not a.alarms
+    a.read = head("success", 2, checks=[("tools", "success"), ("tests", "success")])
+    assert a.cut(20) == "ok" and len(a.reruns) == 1 and not a.alarms
+    assert M.commit_state(a.read) == "green" and M.classify(a.read)[0] == "green", "a rerun that ended in success is green: merges go on"
+# the second try does not end green: one alarm with the job name and the last finished test; merges stay held
+for end in ("cancelled", "timed_out", "failure"):
+    a = Cut(); a.read = head("cancelled"); assert a.cut(0) == "rerun"
+    a.read = head(end, 2)
+    assert a.cut(30) == "alarmed" and a.cut(32) == "held" and len(a.alarms) == 1 and len(a.reruns) == 1, (end, a.alarms)
+    text = a.alarms[0][1]
+    assert "tools" in text and "tools/runner/test_value_gate.py" in text and "not/a_result" not in text and "console" not in text and "actions/runs/77" in text, text
+    assert M.commit_state(a.read) != "green" and M.classify(a.read)[0] != "green"
+# a cut run with no failed check run at all is not green either (merges held), and nothing is filed or closed on it
+bare = head("cancelled", checks=[("tools", "cancelled")])
+assert M.classify(bare)[0] == "pending" and M.commit_state(bare) != "green"
+# a newer push replaced it: the old sha's state is dropped, the new head is judged by itself; a red run and a green one are not this check's work
+a = Cut(); a.read = head("cancelled"); a.cut(0)
+a.read = head(None, status="in_progress", sha="e" * 40, checks=[]); assert a.cut(2) == "waiting" and len(a.reruns) == 1 and not a.alarms
+a.read = head("failure", sha="d" * 40); assert a.cut(3) == "none" and len(a.reruns) == 1
+a.read = None; assert a.cut(4) == "unreadable"
+# a second try somebody started by hand and cut again: that was the one rerun, alarm
+a = Cut(); a.read = head("cancelled", 2); assert a.cut(0) == "alarmed" and not a.reruns
+# GitHub refuses the rerun: tried again, after 3 refusals one alarm
+a = Cut(); a.ok = False; a.read = head("cancelled")
+assert [a.cut(m) for m in (0, 2, 4, 6)] == ["waiting", "waiting", "alarmed", "held"] and len(a.reruns) == 3 and len(a.alarms) == 1
+# the real path: run() does it on the first look (within 5 minutes: the gate is 2 minutes), no model, no second rerun by the 30-minute main-red step
+a = Cut(); a.read = head("cancelled")
+class _RC: CFG = {"main_red_min": 30}
+assert M.run(_RC, print, now=T0, state_file=a.state, io=a.cio()) == "waiting" and len(a.reruns) == 1
+a.read = head("cancelled", 2); M.run(_RC, print, now=T0 + 3 * MIN, state_file=a.state, io=a.cio())
+assert M.run(_RC, print, now=T0 + 40 * MIN, state_file=a.state, io=a.cio()) == "filed" and len(a.reruns) == 1 and len(a.alarms) == 1, (a.reruns, a.alarms)
+assert M.MIN_GAP_S <= 5 * MIN
+assert "main_red_tick" not in [n for n, _ in W._tail_steps()] and "main_red_tick" in W.BG_STEPS, "the slow tail groups take up to 23 min: it runs every loop"
+import inspect; assert 'bg_step("main_red_tick", main_red_tick)' in inspect.getsource(W.tick)
+# the real gh calls: the jobs of the run and the job's log, REST only
+class _RJ:
+    REPO = "o/r"; CFG = {}; ROOT = "/r"; seen = []
+    @classmethod
+    def run(cls, cmd):
+        import json
+        cls.seen.append(cmd[-1])
+        if "/runs/77/jobs" in cmd[-1]: return 0, json.dumps({"jobs": [{"id": 6, "name": "tools", "conclusion": "cancelled"}]})
+        return 0, LOG
+rio = M.default_io(_RJ, print)
+assert rio.jobs(77)[0]["name"] == "tools" and M.last_finished(rio.job_log(6)) == "tools/runner/test_value_gate.py"
+assert _RJ.seen == ["repos/o/r/actions/runs/77/jobs?per_page=100", "repos/o/r/actions/jobs/6/logs"], _RJ.seen
 print("test_main_red: ok")
