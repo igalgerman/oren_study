@@ -226,6 +226,8 @@ STEPS = {
     "privacy": "the owner decides the privacy point",
     "secrets": "the owner adds the key or login with one command",
     "owner": "the owner answers its card or does its to-do item",
+    "manual": "the orchestrator does the task by hand or removes its `manual` label",
+    "hold": "the orchestrator reads the hold comment and ends it with `Hold released:` or names the step",
 }
 KINDS = (
     ("guard", re.compile(r"(?<!budget )(?<!name )\bguard\b", re.I)),
@@ -254,7 +256,11 @@ def held_kind(issue):
     for kind, pattern in KINDS:
         if pattern.search(text) or (kind == "permission" and labels & {"permission", "needs-permission", "needs-approval"}) or (kind == "guard" and "guard" in labels):
             return kind
-    return "owner" if labels & OWNER_HOLD_LABELS else ""
+    if labels & OWNER_HOLD_LABELS:
+        return "owner"
+    if "manual" in labels:
+        return "manual"
+    return "hold" if said else ""      # a trusted hold comment that no kind names (an access token, a credit card): still held
 
 
 def first_hold(issue, fallback):
@@ -273,12 +279,13 @@ def track_holds(now, waiting, open_numbers, holds, seen_since, moved_before=None
 
     for n, i in waiting.items():
         body = i.get("body") or ""
-        r = holds.get(str(n))
-        if r is None:
-            r = holds[str(n)] = {"first": first_hold(i, seen_since[str(n)]), "moves": int((moved_before or {}).get(str(n), 0))}
-        r.pop("left", None)
         reading = i.get("reading_only") or BH.READING.search(body)
         window = reading and WINDOW.search(body)
+        r = holds.get(str(n))
+        if r is None:      # a reading with a window takes no earlier count: moves inside its window do not count
+            moves = 0 if window else int((moved_before or {}).get(str(n), 0))
+            r = holds[str(n)] = {"first": first_hold(i, seen_since[str(n)]), "moves": moves}
+        r.pop("left", None)
         if window and "window" not in r and (end := due.due_of(f"Due: {window[1]}")):
             r["window"] = end[1]        # the first value: a window that is moved is not a fixed one
         inside = bool(reading) and now < r.get("window", 0)
@@ -286,8 +293,8 @@ def track_holds(now, waiting, open_numbers, holds, seen_since, moved_before=None
         if dated and dated[0] != r.get("due"):
             if r.get("due") and not inside: r["moves"] += 1
             r["due"] = dated[0]
-        step = NEXT_STEP.search(body)
-        line = step[0].strip() if step else None
+        steps = NEXT_STEP.findall(body)
+        line = steps[-1].strip() if steps else None      # the newest step is the last one
         if line and line != r.get("step"): r.update(step=line, step_moves=r["moves"])
         r["undecided"] = not inside and r["moves"] >= MOVES_ASK and not (line and r.get("step_moves", -1) >= r["moves"])
         if not r["undecided"]: r.pop("asked", None)

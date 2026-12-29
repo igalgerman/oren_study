@@ -1251,7 +1251,9 @@ def _decide_wait(p, ctx, run, now, runs, gh):
     if AW.held_kind(cur): return f"a {AW.held_kind(cur)} hold appeared"
     body = cur.get("body") or ""
     if p["action"] == "STEP":
-        new, add, rem, head = body.rstrip() + "\n\n" + p["text"], [], [], "a named step ends this wait"
+        kept = "\n".join(ln for ln in body.splitlines() if not AW.NEXT_STEP.match(ln)).rstrip()
+        # the date makes a repeated step a new line, so it answers the newer date moves too
+        new, add, rem, head = f"{kept}\n\n{p['text']} (second check {day(now)})", [], [], "a named step ends this wait"
     else:
         open_blockers = [b for b in BH.in_line(body) if b != n and b in ctx["open"]]
         if open_blockers: return "still blocked by " + ", ".join(f"#{b}" for b in open_blockers)
@@ -1358,7 +1360,8 @@ def inbox_waits(now, issues, state, send, log=print, *, trusted=lambda i: True, 
              for n, i in waiting.items()}
     state["first_seen"] = since
     holds = state.setdefault("holds", {})
-    AW.track_holds(now, waiting, set(by), holds, since, moved_before)
+    AW.track_holds(now, waiting, set(by), holds, since, None if state.get("board_carried") else moved_before)
+    state["board_carried"] = True      # the board's count is for a task's whole life: taken once, at the first pass after the merge
     since = {n: holds[n]["first"] for n in since}
     if tell and guard_changed:      # #6593: a changed command guard: the older refusals are checked, once; nothing retries them
         sent = state.get("guard_sent", {})

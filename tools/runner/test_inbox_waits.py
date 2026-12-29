@@ -773,6 +773,29 @@ class DateMoves(unittest.TestCase):
         groom.inbox_waits(T0, [issue(1, dated(1))], state, sent.append, lambda line: None, moved_before={"1": 3})
         self.assertEqual(len(self.asks(sent)), 1)
 
+    def test_the_board_count_is_carried_only_at_rollout(self):
+        state, sent = {}, []
+        groom.inbox_waits(T0, [], state, sent.append, lambda line: None, moved_before={"1": 3})
+        groom.inbox_waits(T0 + HOUR, [issue(1, dated(1))], state, sent.append, lambda line: None, moved_before={"1": 3})
+        self.assertEqual((self.asks(sent), state["holds"]["1"]["moves"]), ([], 0))
+
+    def test_a_reading_with_a_window_takes_no_board_count(self):
+        state, sent = {}, []
+        body = dated(1) + "\nWaits for: live reading\nWindow ends: 2027-02-20 10:00"
+        after = due_of("Due: 2027-02-21 10:00")[1]
+        for at in (T0, after):
+            groom.inbox_waits(at, [issue(1, body)], state, sent.append, lambda line: None, moved_before={"1": 3})
+        self.assertEqual((self.asks(sent), state["holds"]["1"]["moves"]), ([], 0))
+
+    def test_the_last_next_step_line_is_read(self):
+        state, sent = {}, []
+        old = "\nNext step: inbox: look at it"
+        for k, day in enumerate((1, 2, 3)):
+            self.pass_(state, dated(day) + (old if day < 3 else ""), T0 + k * HOUR, sent)
+        self.assertTrue(state["holds"]["1"]["undecided"])
+        self.pass_(state, dated(3) + old + "\nNext step: orchestrator: start fix round 2", T0 + 3 * HOUR, sent)
+        self.assertFalse(state["holds"]["1"]["undecided"])
+
     def test_no_decision_in_24_hours_starts_the_check_once_an_hour(self):
         state, started = {}, []
         for k, day in enumerate((1, 2, 3)):
@@ -895,6 +918,30 @@ class SecondCheck(unittest.TestCase):
         gh, _, runs = self.run_check([self.task(1, dated(1))], json.dumps({"issue": 1, "action": "RELEASE"}), mode="shadow")
         self.assertEqual(gh.writes(), [])
         self.assertIn("RELEASE", (runs / groom.WOULD).read_text(encoding="utf-8"))
+
+    def test_the_checks_step_replaces_the_old_line(self):
+        items = [self.task(1, dated(1) + "\nNext step: inbox: look at it")]
+        gh, _, _ = self.run_check(items, json.dumps({"issue": 1, "action": "STEP", "who": "orchestrator", "step": "start fix round 2"}))
+        body = gh.issues[1]["body"]
+        self.assertEqual(len(AW.NEXT_STEP.findall(body)), 1)
+        self.assertIn("Next step: orchestrator: start fix round 2", body)
+
+    def test_a_manual_task_and_an_unclassified_hold_comment_stay_held(self):
+        from trust import OWNER
+
+        def note(body):
+            return {"author": {"login": OWNER}, "createdAt": "2027-01-10T08:00:00Z", "body": body}
+
+        for kind, item in (
+            ("manual", self.task(1, dated(1), labels=("blocked", "manual"))),
+            ("hold", self.task(1, dated(1), comments=[note("Hold: waits for an access token")])),
+            ("hold", self.task(1, dated(1), comments=[note("Waits for: a credit card")])),
+        ):
+            with self.subTest(kind):
+                self.K.TOLD.clear()
+                gh, asked, _ = self.run_check([item], json.dumps({"issue": 1, "action": "RELEASE"}))
+                self.assertEqual((gh.writes(), asked), ([], []))
+                self.assertIn(AW.STEPS[kind], " ".join(self.K.TOLD))
 
     def test_each_kind_of_hold_is_never_released_and_is_listed_with_one_step(self):
         cases = {
