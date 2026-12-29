@@ -97,7 +97,7 @@ def pr_rows(W, gh, now, mem=None, terms=None):
     for p in gh.get("prs") or []:
         r = red_stale.red_of(p)
         if r: rows.append({"n": p["number"], "kind": "red", "since": last(p) if r[3] else None, "labels": labels(p), "issue": r[0], "head": r[2], "red": r[1], "owner_no": p["number"] in held,
-                           "fix_busy": W.R.FileLock(f"issue-{r[0]}").held_by_other()})
+                           "fix_busy": W.R.FileLock(f"issue-{r[0]}").held_by_other() or __import__("fixlock").running(r[0], r[2])})      # #6546: a fix round started by hand holds only its fix lock
     return rows
 
 def cards_now(now):
@@ -230,7 +230,7 @@ def acts(W, now):
         return None, "the inbox owns wait releases (#6445)"
     def line(f):
         import msg
-        t = f"STUCK {f['item']} ({f['rule']}): {f['why']}. Next: {f['next']}. (watchdog ladder #5068; it will not ask again)"
+        t = f"STUCK {f['item']} ({f['rule']}): {f['why']}. Next: {f['next']}. Run: `{f.get('cmd')}`. (watchdog ladder #5068; it will not ask again)"
         desk = "inbox" if f["rule"] in ("held", "chain") else "orchestrator"
         r = msg.send("watchdog", desk, "ALARM", t)
         return r.get("rc") == 0, f"line sent to {desk} (msg {r.get('id')})"
