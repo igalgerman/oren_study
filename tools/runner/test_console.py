@@ -242,7 +242,8 @@ ISS8 = [i8(1, "a", ["P0"]), i8(2, "b", ["P1", "blocked"]), i8(3, "c", ["P1", "re
         i8(6, "owner waits Zzkidname", ["P2", "ready-for-human"]), i8(7, "closed", ["P1"], "CLOSED")] + [i8(10 + n, f"human {n}", ["P3", "ready-for-human"]) for n in range(6)]
 PRS8 = [p8(1, "SUCCESS"), p8(2, "FAILURE"), p8(3, "ERROR"), p8(4, "PENDING"), p8(5, None), p8(6, "SUCCESS", "MERGED")]
 b = CS.build(ISS8, PRS8, {"at": NOW8, "ok": True}, "3 lanes: week 40%")
-assert b["open"] == {"P0": 1, "P1": 2, "P2": 2, "P3": 6, "none": 1} and b["blocked"] == 1 and b["human"] == 8, b
+assert b["open"] == {"P0": 1, "P1": 2, "P2": 2, "P3": 6, "none": 1} and b["blocked"] == 0 and b["human"] == 8, b      # #6596: a `blocked` label with no open blocker is not "blocked"
+assert b["states"] == {"waits_for_you": 8, "unsorted": 4} and sum(b["states"].values()) == sum(b["open"].values()), b["states"]
 assert b["prs"] == {"green": 1, "red": 2, "wait": 2}, "merged PRs are not waiting; no checks / pending = wait: " + str(b["prs"])
 assert len(b["titles"]) == CS.MAX_TITLES and [t["n"] for t in b["titles"]][:2] == [3, 6] and all("Zzkidname" not in t["t"] for t in b["titles"]), b["titles"]
 assert b["deploy"] == {"at": NOW8, "ok": True} and b["lanes"] == "3 lanes: week 40%"
@@ -286,8 +287,8 @@ assert tk(NOW8) is False
 assert sorted(x[3]["project"] for x in sent8) == ["app", "game", "infra"] and all(x[0] == "POST" and x[1] == "https://x.test/api/console/state" and x[2] == "pk" for x in sent8), sent8
 by = {x[3]["project"]: x[3] for x in sent8}
 assert by["game"]["repo"] == "o/r" and by["game"]["state"]["open"]["P1"] == 1 and by["game"]["state"]["prs"]["green"] == 1 and by["game"]["state"]["lanes"].startswith("2 lanes"), by["game"]
-assert by["infra"]["state"]["human"] == 1 and by["infra"]["state"]["blocked"] == 1 and by["infra"]["state"]["prs"]["red"] == 1 and by["infra"]["state"]["deploy"]["ok"] is True, by["infra"]
-assert by["app"]["repo"] == "o/foreign" and by["app"]["state"]["open"]["P1"] == 2 and by["app"]["state"]["blocked"] == 2 and by["app"]["state"]["lanes"] is None and by["app"]["state"]["deploy"]["ok"] is False, by["app"]
+assert by["infra"]["state"]["human"] == 1 and by["infra"]["state"]["blocked"] == 0 and by["infra"]["state"]["prs"]["red"] == 1 and by["infra"]["state"]["deploy"]["ok"] is True, by["infra"]
+assert by["app"]["repo"] == "o/foreign" and by["app"]["state"]["open"]["P1"] == 2 and by["app"]["state"]["blocked"] == 0 and by["app"]["state"]["lanes"] is None and by["app"]["state"]["deploy"]["ok"] is False, by["app"]
 assert len(gf.calls) == 1 and gf.calls[0][:3] == ["gh", "api", "graphql"] and "o/foreign" not in " ".join(gf.calls[0]) and "o=o" in gf.calls[0] and "r=foreign" in gf.calls[0], "ONE read for the foreign repo, none for ours"
 assert tk(NOW8 + 60) is False and len(sent8) == 3 and len(gf.calls) == 1, "nothing changed: no push, no read"
 assert tk(NOW8 + 600) is False and len(sent8) == 6 and len(gf.calls) == 2, "10 min: heartbeat for every project; ONE new read of the foreign repo"

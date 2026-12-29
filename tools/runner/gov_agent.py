@@ -280,7 +280,7 @@ def brief(s, why, past):
     if (s.get("owner") or {}).get("idle"): out.append("THEY ARE NOT USING THE PLAN NOW: most of today's margin is already released to the factory.")
     a = gv.get("auto") or {}
     if a: out.append(f"TODAY allowance {a.get('limit', 0):.1f}% of the week, used {a.get('used', 0):.1f}%, {a.get('hours_left', 0):.1f} h left in this day")
-    if r: out.append(f"BURN BY CAUSE (last {r.get('hours', 24):.0f} h measured, %/h): " + ", ".join(f"{k} {x:.2f}" for k, x in (r.get("by_cause") or {}).items())
+    if r: out.append(f"BURN BY CAUSE (last {r.get('hours', 24):.0f} h measured, %/h): " + forecast.causes_line(r)
                      + f"; one busy lane-hour {r['cost']:.2f}; average busy {r.get('busy', 0):.1f}; {r.get('source')}")
     top = {}
     for x in s["rows"]:
