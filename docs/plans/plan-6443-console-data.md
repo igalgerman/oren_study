@@ -5,35 +5,91 @@ Free limits a day, for the whole account: 5,000,000 rows read, 100,000 rows writ
 
 ## 1. Today
 
-**Not measured per table.** The cloud session that wrote this has a Cloudflare token without analytics access, so `tools/d1_meter.py` and Query Insights
-could not be run. Reads below are earlier live readings quoted on #4671 and #6443. Writes are the budget of `tools/runner/d1_budget.json` (caps and
-estimates, not readings). `?` = no number. Step 1 fills the gaps.
+The table below is the plan's starting view: reads are earlier live readings quoted on #4671 and #6443, writes are the budget of
+`tools/runner/d1_budget.json` (caps and estimates, not readings). The measured rows are under "Measured per table" after it. `?` = no reading.
 
 | Table or job | Rows read a day | Rows written a day | After | Why |
 |---|---|---|---|---|
 | Whole account | 28 Dec: 88% used by 10:49 Israel; an earlier 24 h: about 0.90M | budget 84,800 | - | |
 | `questions`, `question_why`, `question_card`, `merge_cards`, `merge_card_links`, `pending_answers`, `con_later`, `todos`, `notices` | 28 Dec, 04:00-05:36Z, about 358k sampled: merge cards 31%, reasons 25%, questions 18% | in "console small", 2,000 | **Stays, open only** (and answered in the last 24 h); history moves | the phone must answer with the server down; history is only read by the factory |
-| `events` (diary) | ? | 33,600 | **Moves** | the largest console writer; only shows the past |
+| `events` (diary) | ? | 33,600 | **Moves** | the second largest console writer, after `con_otc` (measured); only shows the past |
 | `console_state`, `topics_view`, `console_projects` | state reads in the factory API cap | 4,800 | **One summary row stays**, the rest moves | the phone needs one view, not one row per screen |
 | `con_waits` | ? | 4,000 | **Moves** (inside the summary) | factory estimates |
 | `journal_adds` | cap 75k (with the journal reader) | in "console small" | **Stays** | an outside reader adds rows with the server down; tiny |
 | `gh_events` (GitHub webhook) | ? | 7,200 | **Deleted** | it only saves polling; the server can poll GitHub itself, if step 7's check holds |
 | `console_msgs`, `console_cmds` (phone to factory) | cap 29k | in "console small" | **Stays** | the phone writes them with the server down |
-| `con_sessions`, `con_login`, `con_clients`, `con_txn`, `con_tokens`, `con_otc`, `con_mail`, `push_subs`, `push_subs_key`, `site_keys`, `con_gen` | ? | in "console small" | **Stays** | sign-in, phone push, keys, cache mark |
+| `con_sessions`, `con_login`, `con_clients`, `con_txn`, `con_tokens`, `con_otc`, `con_mail`, `push_subs`, `push_subs_key`, `site_keys`, `con_gen` | `con_otc` 2,012,193 (under 11,000 in hours 04-24 UTC); the others ? | in "console small" | **Stays** | sign-in, phone push, keys, cache mark |
 | `old_console_hits` | ? | ? | **Deleted** if no hit for 14 days | left from the old address |
 | Factory API job (outside reader) | cap 53,280 an hour (worst case 1.28M) | 0 | **Stays**, answers from the summary | |
 | Factory pollers (to-dos, commands, backup) | caps 6,000, 1,200, 100 an hour | 0 | **Replaced** by one "anything new?" read a minute | the server holds the master copy |
 | Game tables (`saves`, `famsave`, `famdev`, `famuse`, `famtry`, `save_hist`, `meta`, `diag`, `evlog`, `tts_*`, `dot_audit`, `drop_files`, `push_subs`) | 27 Dec, part of a day: a voice clip count was about 53%; health check cap 50,000 an hour | deploy walks 6,000, new clips 6,000, clip publish 1,200 | **Stays** | the game; play data does not move |
 | Voice clip move (#5789) | ? | 20,000 while it runs | **Deleted** when done | one-time job |
 
-## 2. Expected daily use after the move (estimates, to be checked in step 8)
+**Measured per table: 28 Dec 2026** (UTC day, the quota day, 02:00 to 02:00 Israel; measured 29 Dec; from the comment on #6443; counts only).
 
-| Limit | Console | Game | Total | Today |
+Totals (account analytics): rows read 4,919,489 = 98% of the limit; rows written 71,145 = 71%. `tools/d1_meter.py` (rolling window) said 4,040,914 read
+and 71,629 written; it is lower for reads mainly because it leaves out the first UTC hour (896,882 rows). The fix of #6386 merged at 03:07 UTC: hours
+00-03 UTC read about 3.47M (71% of the day), hours 04-23 about 1.45M. Inferred: at the later rate a full day is about 1.7M = 35%.
+
+| Database (name inferred from its tables) | Rows read | Rows written |
+|---|---|---|
+| console / factory | 4,774,739 (97%) | 49,068 (69%) |
+| game, main | 119,674 | 11,001 |
+| game, voice clips 1 and 2 | 5,324 | 11,070 |
+| one other (journal reminders, not in this repo) | 19,752 | 6 |
+
+Readers (Query Insights; a join counts under its first table; the job is inferred from the code):
+
+| Table | Rows read, full day | Of it hours 04-24 UTC | Job |
+|---|---|---|---|
+| `con_otc` (delete of expired codes) | 2,012,193 | under 11,000 | console card calls: one-time code purge; full scan before #6386 |
+| `merge_cards` (+ links) | 1,343,184 | 310,604 | console questions card |
+| `question_why` | 480,706 | 268,282 | console questions card |
+| `questions` | 478,801 | 290,168 | console questions card |
+| `question_card` | 284,567 | 158,828 | console questions card |
+| `todos` | 119,225 | 69,397 | console to-do card |
+| `notices` | 90,238 (42 calls) | 90,238 | console notices |
+| `console_cmds` | 87,568 | 72,319 | phone-to-factory command poll |
+| `tts_audio` (all three game databases) | 87,739 | 65,536+ (main) | game voice; 75,018 of it is 16 full counts |
+| `journal_reminder_log` | 19,256 | 16,040 | outside this repo |
+
+Writers (Query Insights, full day):
+
+| Table | Rows written | Job (inferred) |
+|---|---|---|
+| `con_otc` | 22,808 (32% of the day's total) | one-time code per console card call (about 6,800 codes) |
+| `tts_audio` (all three) | 15,242 (21%) | mostly the voice clip move (#5789, one-time; the main-database deletes ran in the 03 UTC hour) plus clip publishing |
+| `events` | 14,210 (20%) | factory diary push |
+| `meta` | 3,295 | game counters |
+| `console_state` | 2,662 | factory console state push |
+| `saves` + `save_hist` | 2,027 | family save |
+| `question_why`, `questions`, `question_card` | 2,791 | factory card sync |
+| `tts_pending` | 1,354 | game voice queue |
+| `console_projects`, `topics_view`, `con_gen` | 2,080 | factory console sync |
+
+Gaps the comment names:
+- Cloudflare's adaptive analytics is sampled: per-statement sums (5,081,247 read, 66,813 written) differ from the totals by +3% and -6%.
+- Per job is not a Cloudflare dimension: jobs are matched from statement to code, not measured. The split between the phone, the console card and factory
+  scripts reading the same table could not be obtained.
+- Which voice database is 1 and which is 2 was not checked.
+- Worker requests and storage were not measured (not asked).
+
+## 2. Expected daily use after the move (estimates from the measured rows of 28 Dec, to be checked in step 8)
+
+| Limit | Console | Game | Total | Today (28 Dec) |
 |---|---|---|---|---|
-| Rows read (5M) | at most 0.15M = 3% (500 phone loads x 250 rows, one poll a minute) | at most 1.2M = 24% (the health check's cap) plus family use, not measured | about 27% plus family use | 88% before midday on 28 Dec |
-| Rows written (100k) | about 5,000 = 5% (summary at most once a minute 1,440, cards and phone taps about 3,500) | 13,200 = 13% | 18%; with the 15,000 kept for family saves 33% | 85% (budget) |
+| Rows read (5M) | about 1.53M = 31% (ceiling: card tables not yet smaller) | measured 0.12M = 2.5%; the health check's cap allows 1.2M = 24% | about 1.67M = 33%; with the game at its cap 55% | 98% |
+| Rows written (100k) | about 33,600 = 34% | 22,071 = 22% (includes the one-time voice move) | about 55,700 = 56%; with the 15,000 kept for family saves 71% | 71% |
 | Worker requests (100k) | under 10% | ? | ? | ? |
 | Storage (500 MB a database) | under 2% (open cards and one row) | unchanged by this plan | - | ? |
+
+How the numbers are made (the total includes the other database: 19,752 read, 6 written):
+- Console reads: the tables that stay, in hours 04-24 UTC (`merge_cards`, `question_why`, `questions`, `question_card`, `todos`, `notices`, `console_cmds`,
+  and at most 11,000 for `con_otc`), about 1.27M in 20 h, scaled to 24 h. Moving old cards and the factory's own reads (steps 5-6) should lower it;
+  by how much was not measured. The design aim stays at most 0.15M = 3% (500 phone loads x 250 rows, one poll a minute).
+- Console writes: the measured 49,068, less `events` (14,210) and `console_state` (2,662), plus one summary at most once a minute (1,440).
+- Writes are well above the earlier estimate of 18%, mostly because of `con_otc` (22,808), which stays on Cloudflare and which the plan had not counted
+  as a writer. Step 8 allows under 35%, so it would name `con_otc` as the next top writer.
 
 ## 3. The phone while the server is down
 
