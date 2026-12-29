@@ -421,6 +421,8 @@ class Env(T.Env):
     tester = ""; merge_state = "MERGEABLE"; going = False
     def ci_going(self, n, pr): return self.going
     def tester_points(self, n): return self.tester
+    held = ""
+    def merged_hold(self, n): return self.held
     def mergeable(self, pr): return self.merge_state
     def sh(self, cmd, cwd=None):
         cwd = cwd or self.main
@@ -484,6 +486,10 @@ check(not env.codex.folder.exists(), "the task folder of a finished run is remov
 pushes = [c for c in env.ran if "push" in c]
 check(pushes and all("core.hooksPath=" + os.devnull in c and not any(a.startswith(("-f", "--force", "+")) for a in c) for c in pushes), "never forced, hooks off")
 check(all("core.hooksPath=" + os.devnull in c for c in env.ran if c[0] == "git" and ("commit" in c or "push" in c)), "no hook runs code Codex wrote")
+
+# #6583: a task whose PR is merged gets no new build, also not a start by hand; a fix round of an open PR is not one
+env = Env(Codex({"a.txt": "codex\n"})); env.held = "waits for the after-merge step: its PR #9 is merged (#5562)"
+check(go(env, 1) == 1 and "#9 is merged" in env.said[-1] and not env.system.calls and not env.gh[1:], f"a run on a merged task starts nothing: {env.said} {env.gh}")
 
 env = Env(Codex({"b.txt": "fix\n"}), pr=77)
 check(go(env, 1, "fix") == 0 and "fix this" in env.codex.prompt and env.said[-1] == "RESULT: DONE #77" and env.stats[0][1] == "fix_done", f"a fix run on the same branch: {env.said}")

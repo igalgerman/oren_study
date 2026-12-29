@@ -51,7 +51,7 @@ def due_hold(n, body, now=None):
     if saved is not None:      # no GitHub read: a Due hold counts only while its time is ahead, an after-merge hold (#5562) without one
         why = saved.get(str(n), "")
         return why if ahead or "(#5562)" in why else ""
-    ask = (lambda: _hold(n, d, now)) if ahead else (lambda: _R().after_hold(n, now))      # #5562: no Due ahead: a merged PR whose closing step did not run
+    ask = (lambda: _hold(n, d, now)) if ahead else (lambda: _R().after_hold(n, now, body))      # #5562: no Due ahead: a merged PR whose closing step did not run
     once = _ONCE[0]
     if once is None: return ask()
     if n not in once: once[n] = ask()
