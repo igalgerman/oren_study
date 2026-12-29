@@ -205,6 +205,7 @@ function voteScope(k, vo, queue, risky, votes) {
 
 /* the parent's choices: word → that spelling in the dictionary, for every prefixed form, all its sentences made again;
    word#n → that sentence only; '' → none of the variants is right */
+const NONE_RIGHT_NOTE = ': אף גרסה לא נשמעה נכון — צריך לבדוק';
 async function applyVotes() {
   const { j } = await call('/api/tts/listen/data?marks'); if (!j) return { marks: [], votes: {} };
   for (const [k, raw] of Object.entries(j.votes || {})) {
@@ -220,7 +221,7 @@ async function applyVotes() {
       if (vars.length) S.retry.push({ id: nid, w, s: q.s, want: q.want, vars, global, t: q.t, forms: q.forms, hint: vo.note || 'חצי נכון: ' + vo.half.join(', ') });
       S.applied[k] = sig; log(`choice ${sid(k)}: half/comment → ${vars.length} new variants`); save(); continue; }
     if (v === w) { S.applied[k] = sig; if (q && (q.t || q.s)) { const o = rec(q.t || q.s); if (!o.st) o.st = 'ok'; } log(`choice ${sid(k)}: as it is`); save(); continue; }   // the plain one is right
-    if (!v) { S.applied[k] = sig; if (q && (q.t || q.s)) { const o = rec(q.t || q.s); o.st = 'bad'; o.note = w + ': אף גרסה לא נשמעה נכון — צריך לבדוק'; } log(`choice ${sid(k)}: none is right`); save(); continue; }
+    if (!v) { S.applied[k] = sig; if (q && (q.t || q.s)) { const o = rec(q.t || q.s); o.st = 'bad'; o.note = w + NONE_RIGHT_NOTE; } log(`choice ${sid(k)}: none is right`); save(); continue; }
     const t = q && (q.t || q.s);
     if (!global && !t) continue;
     const forms = global ? { [w]: v, ...((q && q.forms) || {}) } : {};
@@ -491,7 +492,9 @@ async function local() {
     const flagged = new Set((j?.marks || []).filter(m => !m.ok).map(m => id(item(m))));
     if (j) for (const x of passedBad) {
       S.local[id(x)].st = 'ok';
-      if (!flagged.has(id(x))) Object.assign(rec(x), { st: 'ok', n: nik(x.t), note: '', pend: [], at: Date.now() });
+      const o = rec(x);
+      // Applied votes are not replayed. Keep the verdict recorded by applyVotes, including older cached entries.
+      if (!flagged.has(id(x)) && !o.note?.includes(NONE_RIGHT_NOTE)) Object.assign(o, { st: 'ok', n: nik(x.t), note: '', pend: [], at: Date.now() });
     }
     if (j) await pages(j.votes || {}, j.marks || []);
     await review();

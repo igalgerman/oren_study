@@ -195,6 +195,12 @@ class WhisperModel:
   ok('--again: a passing clip leaves the review bad list, while the parent-flagged clip stays', rerun.code === 0 &&
     !rerun.seen.review.some(x => x.t === T1 && x.st === 'bad') &&
     rerun.seen.review.some(x => x.t === GOODMARK && x.st === 'bad'), JSON.stringify(rerun.seen.review));
+  const voteNote = 'ספרת: אף גרסה לא נשמעה נכון — צריך לבדוק';
+  passState.items[V0 + '|0.90|' + T1].note = voteNote;
+  passState.applied['ספרת#1'] = '2';
+  const afterVote = await cli('sifʁut', ['--local', '--again'], JSON.stringify(passState), undefined, [], GOOD);
+  ok('--again: a passing clip with an applied none-is-right vote stays bad with the parent note', afterVote.code === 0 &&
+    afterVote.seen.review.some(x => x.t === T1 && x.st === 'bad' && x.note.startsWith(voteNote)), JSON.stringify(afterVote.seen.review));
   ok('cached measurement contains only the verdict, limit and cache keys', [run3, run4, run7].every(r =>
     Object.keys(JSON.parse(r.st).measure).sort().join(',') === 'by,few,limit,pass,sig'));
   ok('output: counts and short ids only, no Hebrew and no sounds', [run1, run2, run3, run4, run5, run7].every(r => r.out && !/[\u0590-\u05FF]|ʃ|ʁ|sif/.test(r.out)), run1.out + run2.out + run3.out);
