@@ -30,7 +30,8 @@ PULL_MIN_GAP_S = 55           # #6244: let the 20 s fast pass pull if it lands u
 BUILD_EVERY_S = 3600          # #5696: the old dashboard model (~30 gh calls) at most once an hour; journal_view.FORECAST_STALE_S is longer than this
 MAX_BYTES = CS.MAX_BYTES      # 10240: the API refuses more with 413
 MAX_TASKS, MAX_RUNNING, MAX_BLOCKED = 30, 12, 10
-SHOWN = (("waits_for_you", "needs_you"), ("can_start", "ready"), ("parked", "waiting"))   # work part -> the console's task state; working and blocked have their own lists
+NEW_PARTS = ("stuck", "verifying", "merging", "unsorted")      # #6596: the states of task_state.py the console did not have before
+SHOWN = (("waits_for_you", "needs_you"), ("stuck", "stuck"), ("verifying", "verifying"), ("merging", "merging"), ("can_start", "ready"), ("unsorted", "unsorted"), ("parked", "waiting"))   # work part -> the console's task state; working and blocked have their own lists
 MAX_REASONS = 3
 AREA_KEYS = ("open", "working", "waits", "blocked", "done_24h", "done_7d")      # #5333 the six numbers of a status-table row (the panel's columns)
 AREA_WORDS = {"panel": "הלוח הזה (herdr)", "factory": "המפעל (הרצה ומיזוג)", "none": "בלי תג"}      # the panel's row names (board.js AREA_WORDS; a test keeps them equal)
@@ -93,7 +94,7 @@ def by_project_of(names, parts, b, cn):
     for nm in names:
         pn = lambda k: ((parts.get(k) or {}).get("by_project") or {}).get(nm) if parts else None
         out[nm] = {"working": run[nm] if cn.get("working") is not None else None, "can_start": pn("can_start") if cn.get("can_start") is not None else None, "waits_for_you": pn("waits_for_you"),
-                   "blocked": pn("blocked"), "parked": pn("parked"), "prs": sum(1 for x in prs if isinstance(x, dict) and x.get("project") == nm) if prs is not None else None,
+                   "blocked": pn("blocked"), "parked": pn("parked"), **{k: pn(k) for k in NEW_PARTS}, "prs": sum(1 for x in prs if isinstance(x, dict) and x.get("project") == nm) if prs is not None else None,
                    "done_today": done.get(nm) if done else None, "needs_you": nq.get(nm) if nq else None,
                    "idle": sum(1 for r in b.get("running") or [] if isinstance(r, dict) and r.get("project") == nm and r.get("waits")) if cn.get("working") is not None else None}      # #5260 rows that only wait
     return out
@@ -159,7 +160,7 @@ def payload(repo, b, gov, frozen, mode, scrub=None, mission="", ask_ai=False, pr
     topics = [{"title": CS.cut(scrub(str(x.get("title") or "")), 40), "status": CS.cut(scrub(str(x.get("status") or "")), 100), "tone": CS.cut(str(x.get("tone") or "plain"), 10), "stale": bool(x.get("stale")), "needs_owner": bool(x.get("needs_owner"))}
               for x in b["topics"] if isinstance(x, dict)][:MAX_TOPICS] if isinstance(b.get("topics"), list) else None      # #3735 the owner's topic rows
     s = {"ask_ai": ask_ai is True,      # #4081 the console shows "ask the AI" only while the watchdog delivers its messages (config console_msgs); switching it on is the owner's money decision
-         "lanes": CS.cut(f"עובדים {'≈' if b.get('working_estimate') else ''}{num(cn.get('working'))} מתוך {num(cn.get('allowed'))} מותרים{(' ועוד %d מחוץ לנתיבים' % cn['extra']) if cn.get('extra') else ''}, {num(cn.get('can_start'))} משימות יכולות להתחיל", 300), "governor": CS.cut(scrub(gov or ""), 300), "mode": CS.cut(scrub(mode or ""), 60), "frozen": bool(frozen),
+         "lanes": CS.cut(f"עובדים {'≈' if b.get('working_estimate') else ''}{num(cn.get('working'))} מתוך {num(cn.get('allowed'))} מותרים{(' ועוד %d מחוץ למקומות לעובדים' % cn['extra']) if cn.get('extra') else ''}, {num(cn.get('can_start'))} משימות יכולות להתחיל", 300), "governor": CS.cut(scrub(gov or ""), 300), "mode": CS.cut(scrub(mode or ""), 60), "frozen": bool(frozen),
          "mission": CS.cut(scrub(mission or ""), 500),      # #2019 one status line per owner topic (mission.py)
          "counts": {"running": cn.get("working"), "allowed": cn.get("allowed"), "needs_you": n_of("waits_for_you"), "blocked": n_of("blocked"), "waiting": n_of("parked"), "ready": cn.get("can_start")},   # #3397: None = unknown (stale lane line), never 0
          "tiles": tiles, "work": work, "health": hl, "agent_alarms": al if isinstance(al, int) and not isinstance(al, bool) else None,

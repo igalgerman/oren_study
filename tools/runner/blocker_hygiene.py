@@ -235,6 +235,22 @@ def comment_hold(issue):
     return None
 
 
+COMMAND_GUARD = re.compile(r"(?<!budget )(?<!name )(?<!start )\bguard\b", re.I)
+
+
+def guard_refusal_at(issue, since):
+    """#6593: when the task's command-guard refusal was written (the newest trusted refusal comment), `since` when only the body names it, or None when nothing does."""
+    from trust import only
+
+    ats = [event_time(c.get("createdAt")) for c in only(issue.get("comments") or [])
+           if any((GUARD_REFUSAL.search(ln) or GUARD_WAIT.search(ln)) and COMMAND_GUARD.search(ln) for ln in (c.get("body") or "").splitlines())]
+    if ats := [a for a in ats if a]:
+        return max(ats)
+    held = any((BODY_HOLD.match(ln) or LINE.match(ln) or ln.startswith("Due:") or GUARD_REFUSAL.search(ln)) and COMMAND_GUARD.search(ln)
+               for ln in (issue.get("body") or "").splitlines())
+    return since if held else None
+
+
 def has_reason(i):
     return bool(REASON.search(i.get("body") or "") or any(
         COMMENT_HOLD.search((c or {}).get("body") or "") for c in i.get("comments") or []
