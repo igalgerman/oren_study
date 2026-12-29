@@ -319,7 +319,7 @@ def older_than_a_day(src, last, head, paths, now):
 
 def off_reason(src, game, st, now):
     """#6495: why the copy does not work: off (no `game_checkout`, no checkout there, paused) or more than 24 h behind; '' = fine. git only, no fetch."""
-    if not game: return "game_checkout is not set. Do: python3 tools/owner_scripts/796_game_checkout.py --check, then the script through tools/runner/script_gate.py"
+    if not game: return "game_checkout is not set. Do: owner to-do item, one command the owner runs: python3 tools/owner_scripts/796_game_checkout.py (--check first; agents' gate refuses it: owner-only)"
     if not (Path(game) / ".git").exists(): return "the game_checkout folder is missing or not a git repo. Do: fix game_checkout in tools/runner/config.local.toml"
     if st["paused"]: return f"paused: {st['paused'][:120]}. {FIX}"
     try:
