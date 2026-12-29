@@ -188,11 +188,12 @@ def main_red_gate(n, pr, log=None, *, data=None, recover=False, confirmed=()):
     retry_main_red_checks(n, pr, d, checks, path, hold, log)
 
 
-def ci_rerunner(call, say, repo, br, head, rerun_call):
+def ci_rerunner(call, say, repo, br, head, rerun_call, live=None):
     """#2939: (stamp, rerun) for ci_merge. call(cmd) -> (rc, out) for the run list; say(text) logs; head() = the PR head sha.
     stamp() = id:status:updatedAt of the FAILED run (the one rerun() picks), so a green workflow finishing is not mistaken for the rerun starting.
     rerun_call(run_id) -> (rc, out) = the rerun itself (the runner: rerun_failed).
-    rerun() -> True on success, False on a failed read, missing failed run, or refusal."""
+    rerun() -> True on success, False on a failed read, missing failed run, or refusal.
+    live() (#6547) = the PR head read now: not head() (moved or unreadable) -> None, nothing is run again (the new head's checks are waited for)."""
     target = {"id": None}
     def runs():
         rc, out = call(["gh", "run", "list", "--repo", repo, "--branch", br, "--limit", "30", "--json", "databaseId,status,conclusion,headSha,updatedAt"])
@@ -216,6 +217,7 @@ def ci_rerunner(call, say, repo, br, head, rerun_call):
         target["id"] = x.get("databaseId")
         return f"{x.get('databaseId')}:{x.get('status')}:{x.get('updatedAt')}"
     def rerun():
+        if live and live() != head(): say(f"[runner] #6547: the head of {br} moved past {head()[:7]} (or cannot be read): its failed run is not run again"); return None
         rs = runs()
         if rs is None: return False
         x = _R().pick_failed_run(rs, head())

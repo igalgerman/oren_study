@@ -257,8 +257,9 @@ for bad in ("push --force", "--force", "push -f", "pr merge", "/merge", "auto_me
 
 # ================= H7: the missing A actions =================
 class FakeGH:
-    def __init__(s, data=None, refuse=None): s.data, s.log, s.refuse = data or {}, [], refuse
+    def __init__(s, data=None, refuse=None, heads=None): s.data, s.log, s.refuse, s.heads = data or {}, [], refuse, heads
     def __call__(s, path, method="GET", fields=None, owner=False):
+        if "/pulls/" in path: return {"head": {"sha": (s.heads or {}).get(int(path.rsplit("/", 1)[1]), "s1")}}     # #6547: the PR's current head
         s.log.append((method, path, fields) if not owner else (method, path, fields, "owner"))
         if s.refuse and (not owner or s.refuse == "all"): raise RuntimeError("gh api POST rc=1: HTTP 403 Resource not accessible by integration")
         for k, v in s.data.items():
@@ -296,6 +297,16 @@ runs = [run_(21, "tests", "lane/5", "pull_request", "failure"), run_(22, "tests"
 cache = {"prs": [{"number": 5, "headRefName": "lane/5", "labels": [{"name": "owner-merge"}]}, {"number": 6, "headRefName": "lane/6", "labels": []}]}
 g = FakeGH(); ok, _ = ACT["Q2"](env_(runs, g, cache=cache)); assert ok and [x[1] for x in g.log] == ["repos/o/r/actions/runs/22/rerun-failed-jobs"], g.log
 g = FakeGH(); assert ACT["Q2"](env_(runs[:1], g, cache=cache))[0] is False and g.log == [], "never on a Tier R path"
+# #6547: a failed run of an old commit is never run again (it would cancel the new commit's run); the current head's still is, once
+old, cur = run_(22, "tests", "lane/6", "pull_request", "failure", sha="s0"), run_(23, "tests", "lane/6", "pull_request", "failure")
+g = FakeGH(); s_ = {}; ok, _ = ACT["Q2"](env_([old], g, st=s_, cache=cache)); assert not ok and g.log == [] and not s_.get("reran"), (g.log, s_)
+g = FakeGH(); s_ = {}; e = env_([old, cur], g, st=s_, cache=cache)
+assert ACT["Q2"](e)[0] and [x[1] for x in g.log] == ["repos/o/r/actions/runs/23/rerun-failed-jobs"], g.log
+assert ACT["Q2"](e)[0] is False and len(g.log) == 1, "once"
+def no_head(path, method="GET", fields=None, owner=False):
+    assert method == "GET", "no rerun when the head cannot be read"
+    raise RuntimeError("HTTP 503")
+assert ACT["Q2"](env_([cur], no_head, cache=cache))[0] is False, "an unreadable head is not guessed"
 # Q8 / G1 deploy rerun once; G2 / G3 dispatch the deploy workflow (pregen is a job of it)
 g = FakeGH(); ok, _ = ACT["Q8"](env_([run_(31, "deploy", "main", "workflow_run", "failure")], g)); assert ok and g.log[0][1] == "repos/o/r/actions/runs/31/rerun", g.log
 g = FakeGH(); ok, _ = ACT["G1"](env_([run_(32, "deploy", "main", "workflow_run", "failure"), run_(33, "deploy", "main", "schedule", "success", sha="s0")], g)); assert ok and g.log[0][1] == "repos/o/r/actions/runs/33/rerun", g.log
