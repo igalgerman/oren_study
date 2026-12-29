@@ -69,6 +69,8 @@ assert len(launches) == 3 and len(attempted) == 1 and not sent
 assert ask(OTHER, HEADS[4]), "another PR of the task has its own budget"
 
 def gh(*args, **kwargs):
+    if args[0] == "api":                       # #6547: the fresh head read before a start
+        return 0, current_head[0]
     if args[:2] == ("pr", "view"):
         return 0, json.dumps({**DATA, "headRefOid": current_head[0]})
     assert args[:2] == ("issue", "list"), args

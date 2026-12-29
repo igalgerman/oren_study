@@ -2068,8 +2068,8 @@ _FLAKY_TRIED = set()          # (pr, head) already rerun once: a head gets ONE r
 def flaky_rerun(n, pr, names, log=None, sleep=None):
     """#3676: rerun the failed checks `names` of PR `pr` ONCE (the #2939 rerun, as the owner login) and wait for them -> {flaky: [green on the rerun], real: [still red, or not judged]}.
     Never raises into the caller (precheck_text catches); a low GitHub budget, a second try on the same head, or a refused rerun = all real."""
-    head = head_oid(pr)
-    if (pr, head) in _FLAKY_TRIED or ghcache.budget.level() != "normal": return {"flaky": [], "real": list(names)}
+    head = head_oid_live(pr)      # #6547: fresh, never the cache: '' = unreadable = no rerun
+    if not head or (pr, head) in _FLAKY_TRIED or ghcache.budget.level() != "normal": return {"flaky": [], "real": list(names)}
     _FLAKY_TRIED.add((pr, head))
     _p, br, repo = remote.pr_where(n, run=run)
     repo = repo or cur_repo()
