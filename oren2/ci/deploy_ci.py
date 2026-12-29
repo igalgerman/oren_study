@@ -17,7 +17,7 @@
   python3 oren2/ci/deploy_ci.py voicemove <url>       #5789: move the old voice clips into them (POST <url>/api/tts/move until done, the daily limit or 38 minutes)
   python3 oren2/ci/deploy_ci.py upload <folder>       #6242: deploy.sh's last step: the folder (cf/dist/site) to the Pages project (wrangler, pinned); prints 'ok <url>'
   python3 oren2/ci/deploy_ci.py plan                  which sha to deploy (env EVENT, MAIN_SHA, GREEN_SHA) -> output sha ("" = skip)"""
-import functools, json, os, re, secrets, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
+import json, os, re, secrets, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 UA = {"user-agent": "oren-deploy-smoke"}
 
@@ -633,7 +633,10 @@ def main(argv, attempted=attempted_cache):
     if len(argv) == 2 and argv[0] == "voicemove":
         ok, line = voicemove(argv[1]); _append("GITHUB_STEP_SUMMARY", line + "\n"); print(line); return 0 if ok else 1
     if argv == ["plan"]:
-        e = os.environ.get; api = functools.cache(repo_api)      # both checks read the last deploy and the compare: one request each
+        e = os.environ.get; read = {}
+        def api(route):      # both checks read the last deploy and the compare: one request each
+            if route not in read: read[route] = repo_api(route)
+            return read[route]
         sha, why = plan(e("EVENT", ""), e("MAIN_SHA", ""), e("GREEN_SHA", ""), attempted,
                         lambda s: shipped_changed_since_deploy(s, api), lambda s: older_than_deployed(s, api), is_rerun(os.environ))
         _append("GITHUB_OUTPUT", f"sha={sha}\n")
