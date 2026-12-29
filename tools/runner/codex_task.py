@@ -226,22 +226,22 @@ def check_plan(mode, pct, at, now, lim):
     if mode == "fix" and pct >= lim["max_pct"]: return f"the Codex plan week is at {pct:g}% (a task stops at {lim['max_pct']}%): fix refused"
     return ""
 
-def approval_file(env, n): return Path(env.runs) / f"approved-{n}.json"
+def approval_file(runs, n): return Path(runs) / f"approved-{n}.json"
 
 def approved(env, n):
     """True when the owner already approved this task (the first `run` recorded it): its fix runs need no new words."""
-    try: return json.loads(approval_file(env, n).read_text(encoding="utf-8")).get("issue") == n
+    try: return json.loads(approval_file(env.runs, n).read_text(encoding="utf-8")).get("issue") == n
     except (OSError, ValueError): return False
 
 def record_approval(env, n, quote, model="", effort=""):
-    f = approval_file(env, n); f.parent.mkdir(parents=True, exist_ok=True)      # a hash of the words, not the words; model + effort: the automatic fix (#4156) reuses them
+    f = approval_file(env.runs, n); f.parent.mkdir(parents=True, exist_ok=True)      # a hash of the words, not the words; model + effort: the automatic fix (#4156) reuses them
     f.write_text(json.dumps({"issue": n, "at": time.time(), "model": model, "effort": effort,
                              "quote_sha256": hashlib.sha256(" ".join(quote.split()).encode()).hexdigest()}), encoding="utf-8")
-    handed_file(env, n).unlink(missing_ok=True); fix_file(env, n).unlink(missing_ok=True)      # #6272: a new start on the owner's word is Codex's again
+    handed_file(env.runs, n).unlink(missing_ok=True); fix_file(env, n).unlink(missing_ok=True)      # #6272: a new start on the owner's word is Codex's again
 
 def approval(env, n):
     """-> the recorded approval of task n ({} when none)."""
-    try: return json.loads(approval_file(env, n).read_text(encoding="utf-8"))
+    try: return json.loads(approval_file(env.runs, n).read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
 
 # #4156: fix rounds of a task, counted only when a fix run pushed a new head to the PR branch (#6272); the limit is the runner's FIX_ROUNDS, as for Claude
@@ -258,7 +258,7 @@ def note_round(env, n):
 # #6272: a fix run that started is marked until it pushed. A mark whose run is over = nothing pushed: codex_auto.py hands the PR to Claude, once (`handed`)
 def fix_file(env, n): return Path(env.runs) / f"fixrun-{n}.json"
 
-def handed_file(env, n): return Path(env.runs) / f"toclaude-{n}.json"
+def handed_file(runs, n): return Path(runs) / f"toclaude-{n}.json"
 
 def start_fix_mark(env, n):
     f = fix_file(env, n); f.parent.mkdir(parents=True, exist_ok=True)
@@ -272,9 +272,9 @@ def fix_mark(env, n):
     except (OSError, ValueError): return {"issue": n, "pid": 0, "at": 0}      # half written: its run died
 
 def note_handed(env, n):
-    handed_file(env, n).write_text(json.dumps({"issue": n, "at": time.time()}), encoding="utf-8"); fix_file(env, n).unlink(missing_ok=True)
+    handed_file(env.runs, n).write_text(json.dumps({"issue": n, "at": time.time()}), encoding="utf-8"); fix_file(env, n).unlink(missing_ok=True)
 
-def handed(env, n): return handed_file(env, n).exists()
+def handed(env, n): return handed_file(env.runs, n).exists()
 
 def public_line(status, kind):
     """#6272, pure: the RESULT line that goes to GitHub for a run that pushed nothing: chosen by parse's kind from a fixed list, never a word of Codex's, a figure or a path."""
