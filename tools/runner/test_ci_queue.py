@@ -137,6 +137,45 @@ R.mech_update = lambda pr, br, log=None, urgent=False: (0, "", "")      # the ma
 try: R._ci_integrate(31, "wt", None, None, "behind", 7, "lane/7"); raise AssertionError("merged an urgent PR that is behind main")
 except R.GateUnreadable as e: assert "behind main" in str(e), e
 
+# Main can advance again while the checks on the updated head run.
+from contextlib import nullcontext
+from unittest.mock import patch
+import merge
+
+updated_head = "a" * 40
+merge_attempts = []
+behind = [0]
+R.BEHIND_BY = lambda pr, sha: behind[0] if sha == updated_head else 3
+R.mech_update = lambda pr, br, log=None, urgent=False: (0, "", updated_head if urgent else "")
+R.gh = lambda *a, **k: (0, json.dumps({"headRefOid": updated_head, "state": "OPEN", "mergeable": "MERGEABLE"}))
+R.cached_checks = lambda *a: lambda: [{"name": "tests", "bucket": "pass"}]
+
+def green_checks(*args):
+    behind[0] = 1
+    return [{"name": "tests", "bucket": "pass"}]
+
+with (
+    patch.object(R.time, "sleep"),
+    patch.object(merge, "main_lock", return_value=nullcontext()),
+    patch.object(merge, "main_merge_hold", return_value=""),
+    patch.object(merge, "checked_merge", side_effect=lambda *a, **k: (merge_attempts.append(k["sha"]), (0, ""))[1]),
+    patch.object(merge, "APPROVER_NOTICE"),
+    patch.object(R, "OWNER_GATE_NOTE"),
+    patch.object(R, "not_here", return_value=""),
+):
+    assert R._ci_integrate(31, "wt", None, None, "behind", 7, "lane/31") == (0, "merged PR #7")
+    assert merge_attempts == [updated_head], merge_attempts
+    R.cached_checks = lambda *a: green_checks
+    try:
+        R._ci_integrate(31, "wt", None, None, "behind", 7, "lane/31")
+        raise AssertionError("merged after main advanced during CI")
+    except R.GateUnreadable as e:
+        assert "behind main" in str(e), e
+    rc, why = merge.merge_pr(7, sha=updated_head)
+    assert rc == 1 and "behind main" in why, (rc, why)
+    assert merge_attempts == [updated_head], merge_attempts
+R.BEHIND_BY = lambda pr, sha: {"behind": 3, "current": 0, "unread": None}[sha]
+
 # the release of a head held behind main
 assert R.main_moved_while_held(31, {"pr": 7, "sha": "behind"}) is True
 assert R.main_moved_while_held(34, {"pr": 7, "sha": "behind"}) is False

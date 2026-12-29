@@ -225,11 +225,13 @@ def merge_pr(pr, gh=None, block=None, sha=None):
         issues = _R().pr_issues(pv.get("body"))
     try:
         with main_lock(pr):
+            if not block:
+                _R().queue_merge_hold(pr, sha)
             if not block and (why := main_merge_hold(gh, issues, pr=pr, sha=sha)):
                 armed = False if "autoMergeRequest" in pv else None
                 return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh, armed=armed)
             rc, out = checked_merge(pr, gh, sha=sha)
-    except StaleCI as e:
+    except (StaleCI, GateUnreadable) as e:
         return refuse(pr, f"REFUSED: PR #{pr}: {e}", gh)
     if rc == 0:
         if not block: _R().OWNER_GATE_NOTE(pr, sha, issues)
@@ -1612,6 +1614,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
     def merge():                                                 # #5651: check main just before the direct merge
         if refused(): return False
         with main_lock(pr):
+            _R().queue_merge_hold(pr, sha)                       # #6427: main may have advanced while this head's CI ran
             if why_main := main_merge_hold(_R().gh, [n], pr=pr, sha=sha):
                 raise GateUnreadable(why_main)
             rc_, o_ = checked_merge(pr, pr_command, sha=sha)
