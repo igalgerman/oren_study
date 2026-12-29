@@ -9,10 +9,10 @@ __all__ = ['LIVE_MERGE_NOT_RUN', 'live_merge_wait', 'pr_live_check']
 
 LIVE_MERGE_NOT_RUN = "LIVE-CHECK not run: merge verification: "
 
-def live_merge_wait(sha, sleep, cwd):
+def live_merge_wait(sha, sleep, cwd, tries=None):
     """Return an explanation if the checkout `cwd` cannot prove it contains the merge."""
     R = _R()
-    tries = max(1, int(R.CFG.get("live_merge_tries", 10)))
+    tries = max(1, int(tries or R.CFG.get("live_merge_tries", 3)))
     wait_s = max(0, int(R.CFG.get("live_merge_wait_s", 60)))
     for attempt in range(tries):
         try:
@@ -40,7 +40,8 @@ def live_merge_wait(sha, sleep, cwd):
 
 def pr_live_check(n, sleep=None):
     """#4915: run the merged PR's `LIVE-CHECK: <command>` line (live_cmd allow-list) on the main checkout. -> (ok, line):
-    True = the `LIVE:` line to post; False = it ran and failed; None = no line, refused, not a trusted author, or unreadable."""
+    True = the `LIVE:` line to post; False = it ran and failed; None = no line, refused, not a trusted author, unreadable,
+    or the merge is not in the checkout."""
     R = _R()
     try:
         import live_cmd
@@ -56,7 +57,8 @@ def pr_live_check(n, sleep=None):
             return None, LIVE_MERGE_NOT_RUN + "no merge commit with a valid object ID in the PR data"
         day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         with R.live_tree(n) as cwd:   # #5832: a project PR: its own repo's main
-            why = live_merge_wait(sha.lower(), R.time.sleep if sleep is None else sleep, cwd)
+            once = None if cwd == R.MAIN_CHECKOUT else 1   # nothing advances a throw-away worktree
+            why = live_merge_wait(sha.lower(), R.time.sleep if sleep is None else sleep, cwd, tries=once)
             if why:
                 return None, LIVE_MERGE_NOT_RUN + why
             return live_cmd.run_check(cmd, R.run, cwd, sys.executable, day, timeout=int(R.CFG.get("live_check_s", 60)))

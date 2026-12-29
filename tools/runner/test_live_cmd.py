@@ -200,6 +200,19 @@ for cmd, pick in ((["gh", "pr", "view", "5", "--json", "mergeCommit"], lambda d:
     got = pick(json.loads(res[1]))
     assert got[0] == {"mergeCommit": {"oid": "c" * 40}} and all(x == {"mergeCommit": None} for x in got[1:]), got   # an open PR's test-merge sha is no merge commit
 
+# ---- #5376: a merged PR read by GraphQL (#5758) answers mergeCommit too
+import budget, ghcache, pr_rest
+def gql(c):
+    assert c[:3] == ["gh", "api", "graphql"] and "mergeCommit{oid}" in " ".join(c), c
+    p = {"number": 5, "url": "u", "title": "t", "body": "b", "state": "MERGED", "isDraft": False, "mergeable": "UNKNOWN", "createdAt": "", "updatedAt": "",
+         "mergedAt": "2026-12-23T04:45:00Z", "closedAt": "", "mergeCommit": {"oid": "c" * 40}, "headRefName": "lane/7", "headRefOid": "a" * 40,
+         "baseRefName": "main", "headRepository": None, "baseRepository": None, "author": None, "labels": {"nodes": []}}
+    return 0, json.dumps({"data": {"repository": {"pullRequest": p}, "viewer": {"login": "x"}, "rateLimit": {"cost": 1}}})
+with patch.object(budget, "graphql_room", return_value=True), patch.object(ghcache, "is_limited", return_value=False), \
+        patch.object(ghcache, "observe_gql"), patch.object(ghcache, "log_cost"):
+    rc, out = pr_rest.view("5", "o/r", ["mergeCommit"], gql)
+assert rc == 0 and json.loads(out) == {"mergeCommit": {"oid": "c" * 40}}, out
+
 # ---- the instructions name it (worker and reviewer prompts share LIVE_NOTE)
 assert "LIVE-CHECK:" in r.LIVE_NOTE and "LIVE-CHECK:" in r.ACCEPT and "LIVE-CHECK:" in r.REVIEW_REPORT
 print("test_live_cmd ok")

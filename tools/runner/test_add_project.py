@@ -205,6 +205,10 @@ r.find_pr = lambda *a, **k: {"number": 9, "body": "LIVE-CHECK: grep -n sum total
 ok_live, line = RU.pr_live_check(7)
 assert ok_live is True and "total.txt" in line, (ok_live, line)
 assert len(list((TMP / "tally" / ".git" / "worktrees").glob("*"))) == 0, "the throw-away worktree is gone"
+r.find_pr = lambda *a, **k: {"number": 9, "body": "LIVE-CHECK: grep -n sum total.txt", "mergeCommit": {"oid": "b" * 40}}
+def no_sleep(s): raise AssertionError("slept")
+ok_live, line = RU.pr_live_check(7, sleep=no_sleep)      # #5376: nothing advances the throw-away worktree: one try
+assert ok_live is None and "after 1 tries" in line, (ok_live, line)
 r.find_pr, RU.trust.ok, r.pr_where = real_find, real_trust, real_where
 print("ok #5832 approver and LIVE-CHECK look at the project's repo")
 
