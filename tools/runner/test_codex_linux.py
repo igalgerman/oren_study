@@ -345,8 +345,11 @@ ex = next(x for x in seen() if "exec" in x["argv"])["argv"]
 check(J.L.NET in ex and any("NODE_PATH" in x and "PLAYWRIGHT_BROWSERS_PATH" in x for x in ex) and "approval_policy=never" in ex and ex[ex.index("-s") + 1] == "workspace-write", f"the tester has the browser and the network, the same fences: {ex}")
 check(list((TMP / "runs").glob("test-77-*/shots/home.png")), "its screenshots stay on the factory's machine")
 check(env.sees.get(J.PREVIEW) == "// main's preview\n", "it starts main's local preview on the PR's files, as a cloud tester does (#6163)")
+MAIN_SHA = sh_real(["git", "rev-parse", "origin/main"], MAIN)[1].strip()      # #6464: a copy of current main beside the PR's, and its commit
+check(env.sees.get("_factory/main_commit.txt", "").strip() == MAIN_SHA and env.sees.get("_factory/main/a.txt") == sh_real(["git", "show", "origin/main:a.txt"], MAIN)[1] and "_factory/open_issues.txt" in env.sees, f"the tester gets main, its commit and the open issues: {sorted(env.sees)}")
+check(env.sees.get("a.txt") == "second\n" and not list(MAIN.parent.glob("wt-codex-*77")), "the PR's files stay the PR's, both worktrees are removed")
 rc, env = judge("test", PASS_.replace("TEST: PASS", "TEST: FAIL open the shop, tap back twice")); check(rc == 0 and tester.parse_result(tester.result_from([env.posted[0][1]])[0]) == ("fail", "open the shop, tap back twice"), f"TEST: FAIL with its repro: {env.said}")
-for text, word in (("TEST: PASS", "SCENARIO"), (PASS_.replace("2: play -> pass", "2: play -> fail"), "SCENARIO"), (PASS_.replace("TEST: PASS", "TEST: FAIL"), "TEST"), (PASS_ + "\nVERDICT: PASS", "VERDICT")):
+for text, word in (("TEST: PASS", "SCENARIO"), (PASS_.replace("2: play -> pass", "2: play -> fail"), "SCENARIO"), (PASS_.replace("TEST: PASS", "TEST: FAIL"), "TEST"), (PASS_ + "\nVERDICT: PASS", "VERDICT"), (PASS_.replace("2: play -> pass", "2: play -> pass (fault also on main)"), "MAIN-FAULT")):
     rc, env = judge("test", text); check(rc == 1 and not env.posted and word in env.said[-1], f"no TEST result ({word}): {env.said[-1]}")
 rc, env = judge("test", PASS_, node_says="no browser"); check(rc == 1 and "browser" in env.said[-1] and not any("exec" in x["argv"] for x in seen()) and PR.kind_of(rc, env.said[-1])[0] == "task", f"no browser: no tester run, and the worker runs are not blocked: {env.said[-1]}")
 

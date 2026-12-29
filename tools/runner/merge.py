@@ -1,10 +1,10 @@
 """#636 The only way an orchestrator agent merges a PR by hand. It refuses a draft, a PR labelled blocked / no-automerge /
 owner-merge, and a PR whose issue is owner-gated with its gate CLOSED (owner_q.py gate #n) - the same guard as the runner.
-Otherwise it marks `gh pr merge <pr> --auto --squash` (GitHub merges when the checks are green); a PR that is already clean is squash-merged directly (#1036). Head pinned.
+A ready PR is squash-merged directly with its head pinned, after checking main CI (#5651).
 Usage: python tools/runner/merge.py <pr>
-#2972 `merge.py --sweep` (.github/workflows/merge.yml, every 15 minutes and after a VERDICT: FIX): merges nothing; takes the auto-merge off every armed PR whose current head the rules
-refuse (sweep_armed). It needs no live runner. The runner on the PC does the merging.
-Exit: 0 merged or armed / swept, 1 not ready (REFUSED line, no merge), 2 bad usage, 3 an armed PR was refused and its auto-merge could not be taken off.
+#2972 `merge.py --sweep` (.github/workflows/merge.yml, every 15 minutes and after a VERDICT: FIX): disarms existing auto-merge requests (#5651).
+It needs no live runner. The runner on the PC does the merging.
+Exit: 0 merged / swept, 1 not ready (REFUSED line, no merge), 2 bad usage, 3 an armed PR was refused and its auto-merge could not be taken off.
 """
 import json, re, shutil, sys, tempfile, time
 from pathlib import Path
@@ -91,12 +91,13 @@ class StaleCI(Exception):
 
 
 def pr_stale_ci(pr, gh, repo=None):
-    """Read the current PR's files and CI before a merge, an arming, or while armed."""
+    """Read the current PR's files and CI before a merge or an arming. A PR that is no longer open is never stale: main's newest change may be its own."""
     with _R().ghcache.merge_reads(), _R().ghcache.live_prs():
-        rc, out = gh("pr", "view", str(pr), "--json", "files,statusCheckRollup")
+        rc, out = gh("pr", "view", str(pr), "--json", "state,files,statusCheckRollup")
         try: p = json.loads(out) if rc == 0 else None
         except (ValueError, TypeError): p = None
-        return stale_ci_refusal(p, gh, repo) if isinstance(p, dict) else ""
+        if not isinstance(p, dict) or p.get("state") in ("MERGED", "CLOSED"): return ""
+        return stale_ci_refusal(p, gh, repo)
 
 
 def checked_merge(pr, gh, *, auto=False, sha=None, repo=None):
@@ -130,8 +131,31 @@ def refuse(pr, line, gh, armed=None):
     import alerts; alarm(alerts.disarm_failed_text(pr, err), pr, gh)
     return 3, f"{line} ALARM: disarm failed: {err[:200]}"
 
+def main_merge_hold(gh, issues, repo=None):
+    """Hold merges until the current main passes CI, except for a dedicated repair."""
+    import main_red
+    from doublework import red_p0
+
+    R = _R()
+    repo = repo or R.cur_repo()
+    if repo not in (R.REPO, R.repos.GAME):
+        return ""  # Other registered projects can use different CI workflows.
+    with R.ghcache.live_prs(), R.ghcache.merge_reads():
+        try:
+            head = main_red.read_head(gh, repo, R.BRANCH)
+        except (ValueError, TypeError, AttributeError):
+            head = None
+        status, _, _ = main_red.classify(head)
+        if status == "green":
+            return ""
+        linked = list(dict.fromkeys(issues))
+        if len(linked) == 1 and red_p0(R.ISSUE_LABELS(linked[0])):
+            return ""
+    return f"main CI is {status}; waiting for green main"
+
+
 def merge_pr(pr, gh=None, block=None, sha=None):
-    """#1036: returns (rc, line). Head pinned (--match-head-commit); GitHub refuses --auto for a PR already clean -> merge directly."""
+    """Return (rc, line) for a direct, head-pinned squash merge."""
     gh = gh or _R().gh
     if why := _R().not_here(): return 1, f"REFUSED: PR #{pr}: {why}"      # #5323: before refuse(): the auto-merge may be armed by the machine that holds the merges
     if block and (why := block(pr)):          # injected guard: refuse before any gh call
@@ -142,16 +166,29 @@ def merge_pr(pr, gh=None, block=None, sha=None):
     why = "" if block else _R().merge_block(pr, sha=sha)
     if why:
         return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh)
+    if not block:                                              # #3809
+        rc_, o = gh("pr", "view", str(pr), "--json", "autoMergeRequest,body,files,statusCheckRollup")
+        try: pv = json.loads(o) if rc_ == 0 else {}
+        except (ValueError, TypeError): pv = {}
+        if not isinstance(pv, dict):
+            pv = {}
+        why = stale_ci_refusal(pv, gh)
+        if why: return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh)
+        if is_armed(pv):
+            if err := disarm(pr, gh):
+                import alerts
+                alarm(alerts.disarm_failed_text(pr, err), pr, gh)
+                return 3, f"REFUSED: PR #{pr}: auto-merge disarm failed: {err[:200]}"
+        issues = _R().pr_issues(pv.get("body"))
+        if why := main_merge_hold(gh, issues):
+            armed = False if "autoMergeRequest" in pv else None
+            return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh, armed=armed)
     try:
-        rc, out = checked_merge(pr, gh, auto=True, sha=sha)
-        if rc == 0:
-            return 0, f"PR #{pr}: auto-merge armed (not merged yet; GitHub merges when the checks are green)"
-        if _R().auto_refused_clean(out):
-            rc, out = checked_merge(pr, gh, sha=sha)
-            if rc == 0:
-                return 0, f"PR #{pr}: merged (squash; it was already clean, auto-merge not needed)"
+        rc, out = checked_merge(pr, gh, sha=sha)
     except StaleCI as e:
         return refuse(pr, f"REFUSED: PR #{pr}: {e}", gh)
+    if rc == 0:
+        return 0, f"PR #{pr}: merged (squash)"
     return 1, out.strip() or f"gh pr merge failed (exit {rc})"
 
 def armed_for_head(p):
@@ -164,15 +201,15 @@ def armed_for_head(p):
 def sweep_armed(gh=None):
     """#2972, the mechanism that needs no live runner pass: merge.yml looks at every OPEN PR whose auto-merge is armed and applies the guard to its
     CURRENT head (draft, no review PASS / tester PASS for this head, Tier R label without the merge-OK, owner gate, stale CI: merge_rules.review_refusal + runner.merge_block + stale_ci_refusal). A refused head is
-    disarmed, so an arming made for an older head cannot merge a head that moved (main merged in, a push) before the checks went green. Pending / red checks alone keep the arming (GitHub waits for green).
-    #5694: it judges only what a GitHub runner can read. The review log is on the runner's machine, so "was it an Opus review" is not asked here (no_log=True): the runner's guard asks it at every merge and arming.
-    #5314: an owner gate that cannot be read says nothing about the PR: it does not disarm one the factory's bot armed for this very head (armed_for_head), any other arming it does. A Tier R PR stays strict.
+    disarmed. #5651: also disarm otherwise eligible PRs, since GitHub's auto-merge can bypass the live main CI check.
+    #5694: it judges only what a GitHub runner can read. The review log is on the runner's machine, so "was it an Opus review" is not asked here (no_log=True): the runner's guard asks it at every merge.
+    #5314: an owner gate that cannot be read says nothing about the PR: it does not supply a refusal reason for one the factory's bot armed for this very head (armed_for_head). A Tier R PR stays strict.
     -> (0, [lines]); a failed disarm is a ::warning:: line + an alarm, never rc 3 (#3093)."""
     gh = gh or _R().gh
     rc, out = gh("pr", "list", "--state", "open", "--limit", "100", "--json", "number")
     try: rows = json.loads(out) if rc == 0 else []
     except ValueError: rows = []
-    lines, worst = [], 0
+    lines = []
     for r in rows:
         pr = str(r.get("number"))
         rc, o = gh("pr", "view", pr, "--json", PR_FIELDS + ",labels,body,headRefName")
@@ -186,8 +223,8 @@ def sweep_armed(gh=None):
         if not why:
             why = _R().merge_block(pr, sha=sha, no_log=True)
             if why.startswith("cannot read the owner gate of #") and armed_for_head(p): why = ""      # #5314: the last rule of merge_block; a Tier R PR's own card reads "of PR #"
-        why = why or stale_ci_refusal(p, gh)     # #3809: an arming made on a CI that did not see main's change to the same file
-        if not why: continue
+        why = why or stale_ci_refusal(p, gh)     # #3809: preserve the specific reason for stale CI
+        why = why or "auto-merge cannot check main CI at merge time (#5651)"
         rc2, line = refuse(pr, f"PR #{pr}: armed auto-merge refused for head {sha[:7]}: {why}", gh, True)
         if rc2 == 3: line = f"::warning::{line}"      # #3093: the alarm (alerts.py) already reached the orchestrator; the run stays green, no main-red P0 for a refusal that broke no code
         lines.append(line)
@@ -1345,6 +1382,9 @@ def merge_round(n, pr, wt, log, over, sha, started, kind):
         except Exception: pass
         return rc, out
     with _R().FileLock("integrate", wait=True, note=f"#{n} local merge"):          # fallback: local merge + full suite
+        if why := main_merge_hold(_R().gh, [n], repo=_R().REPO):
+            _R().disable_auto(pr, log)
+            raise GateUnreadable(why)
         rc, out = _R().run([_R().BASH, "tools/integrate.sh", _R().run_branch(n, pr), _R().BRANCH], cwd=_R().ROOT,
                            env={"REMOTE": _R().REMOTE, "JOBS": "4", "RUNNER": "1"}, log=log, timeout=3600)
         if rc:
@@ -1396,6 +1436,8 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         _R().log_to(log, guard_wait_line(pr, why, _R().ghcache.reset_wait())); raise GateUnreadable(why)
     if why:                                                      # #185/#636: never a draft / no-automerge / blocked / owner-merge PR, nor a CLOSED owner gate
         _R().disable_auto(pr, log); return 7, f"PR #{pr}: {why}"
+    if not _R().disable_auto(pr, log):
+        raise GateUnreadable(f"PR #{pr}: waiting for auto-merge to be disarmed")
     _R().queue_merge_hold(pr, sha); rc, out, new = _R().mech_update(pr, br, log)      # #5915, #840 (+#991): behind main or a stale build -> main merged + rebuilt, no model; CI then runs on the combined code
     if rc: return rc, out                                        # 2 = a conflict in another file: integrate_with_resolve sends it to the resolver (#262)
     if new:
@@ -1412,14 +1454,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         why["unread"] = ""; return got
     _cached, _noted = _R().cached_checks(pr, real_checks, lambda p: _R().ghcache.pr_rollup(p, repo=_R().cur_repo())), [0]     # #911: the cache's rollup first, `gh pr checks` only at a final state / every 120 s
     def pr_command(*args): return _R().gh(*args, log=log)
-    next_stale_poll = None
-
     def get_checks():
-        nonlocal next_stale_poll
-        if next_stale_poll is not None and _R().time.monotonic() >= next_stale_poll:
-            next_stale_poll = _R().time.monotonic() + 120
-            if reason := pr_stale_ci(pr, pr_command):
-                raise StaleCI(reason)
         c = _cached()
         try:                                                     # #2856: a PR with no checks says why (GitHub Actions down), at most every 10 min
             why = __import__("actions_health").wait_reason(_R().ci_verdict(c), _R().time.time(), _R().RUNS)
@@ -1435,21 +1470,13 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
             w = _R().merge_block(pr, log, sha=sha)
         if w: why["merge"] = w[:160]; _R().log_to(log, f"[runner] #2943: PR #{pr}: merge refused: {w[:200]}")   # the real reason in the run log and the blocked note
         return w
-    def merge():                                                 # #185: no lock: GitHub merges atomically; the deploy keeps its own lock
+    def merge():                                                 # #5651: check main just before the direct merge
         if refused(): return False
+        if why_main := main_merge_hold(_R().gh, [n]):
+            raise GateUnreadable(why_main)
         rc_, o_ = checked_merge(pr, pr_command, sha=sha)
-        if rc_ == 0 or state() == "merged": return True          # #302: GitHub's auto-merge may have merged it a moment earlier
+        if rc_ == 0 or state() == "merged": return True          # #302: another merge may have finished it a moment earlier
         why["merge"] = " ".join(o_.split())[:160]
-        return "moved" if head_modified(o_) else "conflict" if merge_conflict(o_) else False
-    def mark():                                                  # #185: only reached after VERDICT PASS (process() calls us after the review loop)
-        if refused(): return False
-        nonlocal next_stale_poll
-        rc_, o_ = checked_merge(pr, pr_command, auto=True, sha=sha)
-        if rc_ == 0:
-            next_stale_poll = _R().time.monotonic() + 120
-            return "auto"
-        if auto_refused_clean(o_):                               # already green and clean: GitHub refuses --auto -> merge directly
-            m = merge(); return "merged" if m is True else m
         return "moved" if head_modified(o_) else "conflict" if merge_conflict(o_) else False
     def state():
         return _R().fresh_self().pr_state(_R().gh("pr", "view", str(pr), "--json", "state,mergeable", log=log)[1])   # #2244
@@ -1466,9 +1493,8 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
             except Exception: pass
             sha = cur
         timeout_s = int(_R().CFG.get("ci_timeout_minutes", 60)) * 60
-        next_stale_poll = None
         try:
-            res = _R().ci_merge(get_checks, rerun, merge, _R().time.sleep, timeout_s, stamp=stamp, ended=over, mark=mark, state=state, pending_poll_s=60,
+            res = _R().ci_merge(get_checks, rerun, merge, _R().time.sleep, timeout_s, stamp=stamp, ended=over, state=state, pending_poll_s=60,
                            note=lambda w: _R().log_to(log, f"[runner] #5829 #{pr}: the checks are still queued or running after {w // 60} min: waiting on"))
         except StaleCI as e:
             _R().log_to(log, f"[runner] #5451 PR #{pr}: {e}")
