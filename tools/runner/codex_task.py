@@ -541,6 +541,30 @@ def active_hands(runs, alive):
             if (pid := _read_hand(path).get("pid")) and alive(pid)}
 
 
+def adopt_hand(env, n):
+    """A `hand` with no recorded event (set by the runner for this Codex start, or by a start from before the claim) is still Codex's own when the App set it
+    on a task with an approved Codex run or an extra slot. A person's `hand` and a park (`blocked`) stay."""
+    import provider_run
+
+    path = _hand_file(env.runs, n)
+    claim = _read_hand(path)
+    if "actor" in claim or not (approved(env, n) or provider_run.is_extra(n, Path(env.runs).parent)):
+        return
+    data = json.loads(_sh(env.sh, ["gh", "issue", "view", n, "--repo", env.repo, "--json", "labels"]))
+    labels = {x["name"] for x in data.get("labels") or []}
+    if NL.HAND not in labels or "blocked" in labels:
+        return
+    events = _hand_events(env, n)
+    latest = events[-1] if events else {}
+    actor = latest.get("actor") or {}
+    if latest.get("event") == "labeled" and actor.get("type") == "Bot" and actor.get("id"):
+        import atomic_io
+
+        claim.update(actor=actor["id"], event=latest["id"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_io.write_text(path, json.dumps(claim))
+
+
 def release_hand(env, n, *, keep_record=False):
     """Remove only our claim. A subsequent unlabel/relabel belongs to somebody else."""
     path = _hand_file(env.runs, n)
@@ -565,6 +589,7 @@ def handoff_after_delivery(env, n):
     try:
         # The normal lane owns the next PR step. Keep the Codex auto-fix
         # pass from racing it after the hand claim is released.
+        adopt_hand(env, n)
         if "actor" in _read_hand(_hand_file(env.runs, n)):
             note_handed(env, n)
         release_hand(env, n)
@@ -575,6 +600,7 @@ def handoff_after_delivery(env, n):
 def handoff_failed_fix(env, n, handoff):
     """Use the existing fix fallback with label provenance when this run recorded it."""
     try:
+        adopt_hand(env, n)
         release_hand(env, n, keep_record=True)
         if not handoff(n, remove_hand=False):
             return False
@@ -585,9 +611,10 @@ def handoff_failed_fix(env, n, handoff):
 
 
 def reconcile_hands(env, cache, alive):
-    """Retry missed handoffs for a dead worker whose lane PR exists or merged."""
+    """Retry missed handoffs for a dead worker whose lane PR exists or merged, and release once an open `hand` task from before the claim record."""
     import world_map as WM
 
+    held = {i["number"] for i in cache.get("open") or [] if NL.is_hand_work(i.get("labels"))}
     for pr in cache.get("prs") or []:
         if pr.get("state") not in ("OPEN", "MERGED") or pr.get("isDraft"):
             continue
@@ -596,7 +623,12 @@ def reconcile_hands(env, cache, alive):
             continue
         n = int(match[1])
         claim = _read_hand(_hand_file(env.runs, n))
-        if not claim.get("pid") or alive(claim["pid"]):
+        if not claim.get("pid"):
+            # No Codex run is going: the caller holds the one-at-a-time lock.
+            if n in held and approved(env, n):
+                handoff_after_delivery(env, n)
+            continue
+        if alive(claim["pid"]):
             continue
         if claim.get("pr") == pr["number"] or WM._ep(pr.get("createdAt")) >= int(claim["started"]):
             handoff_after_delivery(env, n)

@@ -3659,7 +3659,7 @@ def blockers_tick():
                 snapshot = [{**i, "open_pr": i["number"] in open_pr} for i in trusted]
                 groom.inbox_waits(now, snapshot, state, lambda t: _send_to("inbox", t), log,
                                   trusted=R.trust.ok, running=codex_task.active_hands(claims, R.pid_alive))
-                if any(claims.glob("hand-*.json")):
+                if any(claims.glob("hand-*.json")) or any(claims.glob("approved-*.json")):
                     env = codex_task.Env()
                     with contextlib.suppress(codex_task.B.Busy), codex_task.L.one_at_a_time(env.system):
                         codex_task.reconcile_hands(env, c, R.pid_alive)

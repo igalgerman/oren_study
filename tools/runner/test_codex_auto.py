@@ -119,6 +119,8 @@ class PassEnv(Env):
         self.say = self.said.append
         self.system = L.System()
     def ci_going(self, n, pr): return False
+    def sh(self, cmd, cwd=None): return 0, '{"labels": []}'      # #6545: the handoff reads the labels: no `hand` on this task
+    repo = "example/test"
 env = PassEnv(); T.record_approval(env, 10, "words", "m1", "high")
 R = types.SimpleNamespace(RUNS=env.runs, CFG={}, FIX_ROUNDS=2, resume_lookup=lambda n: {"pr": 100, "ci_red": [], "step": "fix", "sha": now[1]}, resume_of=lambda i: (i["step"],), pid_alive=lambda pid: True, alarms=[], gh=lambda *a: (1, ""))
 R.tell_orchestrator = R.alarms.append

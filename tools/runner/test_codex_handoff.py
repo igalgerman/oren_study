@@ -145,9 +145,51 @@ class CodexHandoff(unittest.TestCase):
         attempts.append(2)
         self.assertTrue(T.handoff_failed_fix(env, 7, handoff))
         self.assertIn("hand", api.labels)
-        # A legacy item has no durable ownership record.
+        # A legacy item has no durable ownership record and no Codex approval.
         self.assertTrue(T.handoff_failed_fix(env, 7, handoff))
         self.assertIn("hand", api.labels)
+
+    def test_runner_hand_of_an_approved_task_comes_off_on_both_routes(self):
+        def delivery(env):
+            T.handoff_after_delivery(env, 7)
+
+        def failed_fix(env):
+            self.assertTrue(T.handoff_failed_fix(env, 7, lambda n, **kw: True))
+
+        for route in (delivery, failed_fix):
+            with self.subTest(route=route.__name__):
+                api = IssueAPI([])
+                env = self.env(api)
+                T.record_approval(env, 7, "words")
+                api.label("labeled")          # the runner (the App), before codex_task starts
+                T.claim_hand(env, 7, pr=41)
+                route(env)
+                self.assertNotIn("hand", api.labels)
+
+    def test_person_hand_and_park_stay_on_an_approved_task(self):
+        for actor, labels in ((2, []), (42, ["blocked"])):
+            with self.subTest(actor=actor, labels=labels):
+                api = IssueAPI(labels)
+                env = self.env(api)
+                T.record_approval(env, 7, "words")
+                api.label("labeled", actor=actor)
+                T.claim_hand(env, 7, pr=41)
+                T.handoff_after_delivery(env, 7)
+                self.assertTrue(T.handoff_failed_fix(env, 7, lambda n, **kw: True))
+                self.assertIn("hand", api.labels)
+
+    def test_reconcile_releases_an_old_task_without_a_claim_once(self):
+        api = IssueAPI([])
+        env = self.env(api)
+        T.record_approval(env, 7, "words")
+        api.label("labeled")
+        pr = {"number": 41, "state": "MERGED", "headRefName": "lane/7"}
+        cache = {"prs": [pr], "open": [{"number": 7, "labels": [{"name": "hand"}]}]}
+        T.reconcile_hands(env, cache, lambda pid: False)
+        T.reconcile_hands(env, cache, lambda pid: False)
+        self.assertNotIn("hand", api.labels)
+        self.assertEqual(len(api.events), 2)
+        self.assertTrue(T.handed(env, 7))
 
     def test_inbox_omits_running_and_pr_tasks_including_queued_comment_alerts(self):
         tasks = [{"number": n, "state": "OPEN", "body": "", "labels": ["blocked"]}
