@@ -9,6 +9,7 @@ import unittest
 from unittest.mock import patch
 
 os.environ["OREN_TEST"] = "1"
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp()
 
 import codex_task as T
 import groom
