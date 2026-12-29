@@ -133,12 +133,12 @@ class WhisperModel:
   ok('voicelocal.py: the second listen hears the clip slower (longer), as float32', (await ear2.hear(Buffer.from('x'.repeat(92)), true)) === 'n100 float32'); ear2.close(); fs.rmSync(D, { recursive: true, force: true });
   /* 8. the real command on a fake site: measure first, then check, store and list; the output holds counts and short ids only */
   const cp = require('child_process'), GOODMARK = 'שלום', V0 = 'he-IL-Chirp3-HD-Kore';
-  const cli = async (badHeard, args, state, goodHeard, marks = [], first = BAD) => {
+  const cli = async (badHeard, args, state, goodHeard, marks = [], first = BAD, { votes = {}, trial = GOOD } = {}) => {
     const H = fs.mkdtempSync(path.join(os.tmpdir(), 'vlh-'));
     const G10 = [...'אבגדהוזחטי'].map(c => 'שלום ' + c), B10 = [...'אבגדהוזחטי'].map(c => 'ספרת ' + c), clips = { [T1]: first, [GOODMARK]: goodHeard || 'ʃalom' }; G10.forEach(t => clips[t] = goodHeard || '~ʃalom'); B10.forEach(t => clips[t] = badHeard || 'x'); const SAID = [T1, GOODMARK].map(t => ({ t, v: V0, r: 0.9 }));
     const allMarks = [...G10.map(t => ({ t, v: V0, r: 0.9, ok: true, at: 1 })), ...B10.map(t => ({ t, v: V0, r: 0.9, ok: false, at: 1 })), ...marks];
     const w = (f, o) => { f = path.join(H, f); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, typeof o === 'string' ? o : JSON.stringify(o)); };
-    function fakeSite({ clips, marks, good, home }) {
+    function fakeSite({ clips, marks, good, home, votes }) {
       const seen = { try: [], fix: [], publish: [], review: null, other: [] }, pending = {};
       process.on('exit', () => require('fs').writeFileSync(require('path').join(home, 'seen.json'), JSON.stringify(seen)));
       global.fetch = async (url, opts = {}) => {
@@ -150,14 +150,14 @@ class WhisperModel:
         if (u.pathname === '/api/tts/publish') { seen.publish.push(body); clips[body.t] = pending[body.t]; delete pending[body.t]; return J({ ok: true }); }
         if (u.pathname === '/api/tts/try') { seen.try.push(t); return A(good); }
         if (u.pathname === '/api/tts/fix' && opts.method === 'POST') { seen.fix.push(body); pending[body.t] = good; return J({ ok: true, changed: 1, candidate: 'local-candidate' }); }
-        if (u.pathname === '/api/tts/listen/data') return J({ votes: {}, choose: [], marks });
+        if (u.pathname === '/api/tts/listen/data') return J({ votes, choose: [], marks });
         if (u.pathname === '/api/tts/fix') return J({});
         if (u.pathname === '/api/tts/review' && opts.method === 'POST') { seen.review = body.filter(x => !x.voiceHealth); return J({ ok: true }); }
         seen.other.push(u.pathname);
         return J({ ok: true });
       };
     }
-    w('site.cjs', '(' + fakeSite.toString() + ')(' + JSON.stringify({ clips, marks: allMarks, good: GOOD, home: H }) + ');');
+    w('site.cjs', '(' + fakeSite.toString() + ')(' + JSON.stringify({ clips, marks: allMarks, good: trial, home: H, votes }) + ');');
     w('.cache/oren-pregen/said.json', SAID); w('.cache/oren-pregen/said.kind', 'real');
     w('.cache/oren-pregen-nikud/pairs.json', { key: 'k', pairs: [{ t: T1, v: V0, r: 0.9, n: N1 }, { t: GOODMARK, v: V0, r: 0.9, n: 'שָׁלוֹם' }, ...G10.map(t => ({ t, v: V0, r: 0.9, n: 'שָׁלוֹם ' + t.slice(-1) })), ...B10.map(t => ({ t, v: V0, r: 0.9, n: 'סִפְרַת ' + t.slice(-1) }))] });
     w('py/phonikud/__init__.py', 'M = ' + JSON.stringify({ ...IPA, 'שָׁלוֹם': 'ʃalˈom' }) + '\ndef phonemize(t, **k): return M[t]\n');
@@ -195,12 +195,17 @@ class WhisperModel:
   ok('--again: a passing clip leaves the review bad list, while the parent-flagged clip stays', rerun.code === 0 &&
     !rerun.seen.review.some(x => x.t === T1 && x.st === 'bad') &&
     rerun.seen.review.some(x => x.t === GOODMARK && x.st === 'bad'), JSON.stringify(rerun.seen.review));
-  const voteNote = 'ספרת: אף גרסה לא נשמעה נכון — צריך לבדוק';
-  passState.items[V0 + '|0.90|' + T1].note = voteNote;
-  passState.applied['ספרת#1'] = '2';
-  const afterVote = await cli('sifʁut', ['--local', '--again'], JSON.stringify(passState), undefined, [], GOOD);
-  ok('--again: a passing clip with an applied none-is-right vote stays bad with the parent note', afterVote.code === 0 &&
-    afterVote.seen.review.some(x => x.t === T1 && x.st === 'bad' && x.note.startsWith(voteNote)), JSON.stringify(afterVote.seen.review));
+  const voteNote = 'האחדות: אף גרסה לא נשמעה נכון — צריך לבדוק';
+  const wrongRun = { trial: BAD };
+  const listed = await cli('sifʁut', ['--local'], run3.st, undefined, [], BAD, wrongRun);
+  const votes = { 'האחדות': { v: '', at: 2 } };
+  const voted = await cli('sifʁut', ['--pages'], listed.st, undefined, [], BAD, { votes });
+  const stillWrong = await cli('sifʁut', ['--local', '--again'], voted.st, undefined, [], BAD, { ...wrongRun, votes });
+  const nowRight = await cli('sifʁut', ['--local', '--again'], stillWrong.st, undefined, [], GOOD, { votes });
+  const keepsVote = run => run.code === 0 && run.seen.review.some(x => x.t === T1 && x.st === 'bad' && x.note.startsWith(voteNote));
+  ok('--again: the applied none-is-right vote survives a wrong hearing followed by a passing hearing',
+    voted.code === 0 && keepsVote(voted) && keepsVote(stillWrong) && keepsVote(nowRight) &&
+    JSON.parse(nowRight.st).local[V0 + '|0.90|' + T1].st === 'ok', JSON.stringify([voted.seen.review, stillWrong.seen.review, nowRight.seen.review]));
   ok('cached measurement contains only the verdict, limit and cache keys', [run3, run4, run7].every(r =>
     Object.keys(JSON.parse(r.st).measure).sort().join(',') === 'by,few,limit,pass,sig'));
   ok('output: counts and short ids only, no Hebrew and no sounds', [run1, run2, run3, run4, run5, run7].every(r => r.out && !/[\u0590-\u05FF]|ʃ|ʁ|sif/.test(r.out)), run1.out + run2.out + run3.out);

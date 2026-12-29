@@ -485,7 +485,13 @@ async function local() {
         for (const [w, v] of Object.entries(r.only)) markFix(x, w, v);
         rec(x).at = Date.now();
       }
-      if (r.st === 'bad') { const o = rec(x); o.st = 'bad'; o.n = nik(x.t); o.note = 'הבודק המקומי: ' + (r.words.join(', ') || 'מילה מיותרת'); o.pend = r.words.map(w => ({ word: w, want: S.nik[x.t] && tokens(S.nik[x.t]).find(t => plain(t) === w) || w })); }
+      if (r.st === 'bad') {
+        const o = rec(x);
+        o.st = 'bad';
+        o.n = nik(x.t);
+        if (!o.note?.includes(NONE_RIGHT_NOTE)) o.note = 'הבודק המקומי: ' + (r.words.join(', ') || 'מילה מיותרת');
+        o.pend = r.words.map(w => ({ word: w, want: S.nik[x.t] && tokens(S.nik[x.t]).find(t => plain(t) === w) || w }));
+      }
       if (r.st === 'fix' || r.st === 'bad') log(`${r.st.padEnd(3)} ${sid(x.t)}`); save(); }
     log(`local check: ${n} heard ${JSON.stringify(C)}, ${Q.length - n} left`); await bump();
     const { j } = await call('/api/tts/listen/data?marks');
