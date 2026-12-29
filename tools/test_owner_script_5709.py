@@ -54,7 +54,7 @@ for code in (403, 503, 0):
 f = Fake(); rc, o = run(f, t, cp); assert rc == 0 and "3 of 3" in o and "cannot be brought back" in o, o
 assert m.SECRET not in f.env and "CONSOLE_PUSH_KEY" in f.env and f.ids() == {"new", "live"}
 assert json.loads(cp.read_text()) == {k: v for k, v in CONF.items() if k not in m.FIELDS}, "only the unused fields go; old_url stays (a done check reads it)"
-bk = list((t / "h" / "backups" / "5709_console_cleanup").glob("*")); assert len(bk) == 1 and json.loads((bk[0] / "console.json").read_text()) == CONF and len(json.loads((bk[0] / "before.json").read_text())["deployments_before"]) == 5
+bk = list((t / "h" / "backups" / "5709_console_cleanup").glob("*")); assert len(bk) == 1 and json.loads((bk[0] / "console.json").read_text()) == CONF and len(json.loads((bk[0] / "note.json").read_text())["deployments_before"]) == 5
 if sys.platform != "win32": assert (cp.stat().st_mode & 0o077) == 0 and ((bk[0] / "console.json").stat().st_mode & 0o077) == 0, "the files hold keys: owner-only"
 # a second run has nothing to do
 f.log.clear(); rc, o = run(f, t, cp); assert rc == 0 and "Already done" in o and not f.writes()

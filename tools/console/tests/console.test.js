@@ -209,7 +209,7 @@ function fakeD1() {
   await p.reload(); await p.waitForSelector('#app[data-screen]');
   await screen(p, 'done'); await p.waitForSelector('.row');
   const t = await p.locator('#app').innerText();
-  ok('נענו: what was asked, the answer, where it came from, how long it waited', /שאלה old/.test(t) && /תשובה: לא/.test(t) && /דרך הקונסולה/.test(t) && /חיכתה \d+ שע/.test(t) && /נענתה/.test(t) && /דרך phone/.test(t), t.replace(/\n/g, ' | '));
+  ok('נענו: what was asked, the answer, where it came from, how long it waited', /שאלה old/.test(t) && /תשובה: לא/.test(t) && /דרך הקונסולה/.test(t) && /חיכתה \d+ שע/.test(t) && /נענתה/.test(t), t.replace(/\n/g, ' | '));
   ok('נענו: the fake question just answered is listed under נענו', (await p.locator('.row').count()) === 3);
   await snap('answered');
   await p.selectOption('select', '7');

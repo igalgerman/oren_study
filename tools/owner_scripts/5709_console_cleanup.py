@@ -49,7 +49,7 @@ def backup(home, conf, have, rows):
         shutil.copy2(conf, bk / "console.json")
         try: os.chmod(bk / "console.json", 0o600)
         except OSError: pass
-    (bk / "before.json").write_text(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M"), "secret_names_before": sorted(have), "deployments_before": [{k: r.get(k) for k in ("id", "created_on", "url")} for r in rows]}), encoding="utf-8")
+    (bk / "note.json").write_text(json.dumps({"at": time.strftime("%Y-%m-%d %H:%M"), "secret_names_before": sorted(have), "deployments_before": [{k: r.get(k) for k in ("id", "created_on", "url")} for r in rows]}), encoding="utf-8")
     return bk
 
 def main(check=False, call=None, probe=None, home=None, tok=None, conf=None, out=print):
