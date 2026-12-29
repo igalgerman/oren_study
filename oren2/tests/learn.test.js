@@ -593,6 +593,7 @@ async function ui(variant) {
           for (const [index, q] of questions.entries()) {
             document.getElementById('dlg').hidden = true;
             document.getElementById('ov').hidden = true;
+            for (const old of document.querySelectorAll('.frc .frb')) old.hidden = true;   // the last mission's clue is not this one's
             window.__oren4.playLevel(window.OREN.ALLLV.find(l => l.id === id), [q]);
             const help = document.querySelector('#sPlay .helpbtn');
             if (!help) return 'missing help';
@@ -617,6 +618,13 @@ async function ui(variant) {
                 if (!controls.length || !controls.every(shown)) report('missing ' + label);
                 else if (controls.some(el => intersects(rect, el.getBoundingClientRect()))) report('clue overlaps ' + label);
               }
+              // The keypad is sticky: what does not fit above it lies under it. The line under the question matters on a column sum.
+              for (const animation of document.getElementById('hint')?.getAnimations() || []) animation.finish();
+              const padTop = document.getElementById('pad').getBoundingClientRect().top;
+              for (const [label, el] of [['help', help], ['skip', document.querySelector('#sPlay .skipbtn')],
+                ['line under the question', q.k === 'col' ? document.getElementById('hint') : null]]) {
+                if (shown(el) && el.getBoundingClientRect().bottom > padTop + 1) report('keypad covers ' + label + ' by ' + Math.round(el.getBoundingClientRect().bottom - padTop));
+              }
               if (id === 'add-12-1' && tap === 1) {
                 const group = clue.querySelector('.btn10:has(.ones)');
                 const rods = [...(group?.querySelectorAll('.rod') || [])];
@@ -635,7 +643,7 @@ async function ui(variant) {
         result.total += checks.total;
         result.broken.push(...checks.broken.map(entry => '390x' + height + ' ' + entry));
       }
-      out.push(walkLine(V + '#6438 both help taps leave the question, keys, help and skip clear', result));
+      out.push(walkLine(V + '#6438 both help taps leave the question, keys, help and skip clear of the clue and the keypad', result));
       await p.setViewportSize(before);
       const runs =await p.evaluate(() => window.OREN.ALLLV.filter(l => l.mode === 'run').map(l => l.id));
       // at the start line the figure is 3 px over the scene's edge; the scene cuts it there (overflow hidden)
