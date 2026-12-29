@@ -8,12 +8,13 @@ Everything after the issue is automatic (`tools/runner`). A runner pass runs not
 ## Inbox wait ownership (#6445)
 
 - Whoever sets a wait names the task, date, check, or owner action that ends it on a `Blocked by:`, `Due:`, `Waits for:`, or `Hold:` line.
+- A role that sets a hold writes a `Hold:` line in the issue body naming the condition that ends it. After verifying a comment-only hold has ended, the inbox posts a `Hold cleared:` comment with the reason and removes the body line.
 - The inbox receives waits missing that condition within 10 minutes and records the condition or releases the task.
 - The inbox’s minute pass releases dependency-only holds within 5 minutes of the final blocker closing and preserves guard, permission, money, privacy, and owner holds; a `manual`, `hand` or `needs-orchestrator` task with text after the time on its `Due:` line stays held and the inbox judges it.
 - A merged task waiting only for a live reading stops blocking dependents unless the dependency line explains why or the merged task has a `Block dependents:` reason.
 - The inbox reviews waits over 24 hours daily and refills below two startable tasks per allowed worker after 30 minutes, using owner orders, waits, then rolling-list batches through the value gate.
 
-The daily `INBOX WAITS` line records blocked, ready, waits over 24 hours, and oldest wait in the watchdog log and `.runs/inbox_waits.json`. Use the dated lines for the first live reading and the reading seven days after merge.
+The daily `INBOX WAITS` line records blocked, ready, waits over 24 hours, oldest wait, releases in the past 24 hours, and how many of those tasks were held again in the watchdog log and `.runs/inbox_waits.json`. Use the dated lines for the first live reading and the reading seven days after merge.
 
 ## Automatic lanes and the soft daily limit (#2412, v1)
 Automatic pacing uses the weekly plan (`tools/runner/auto_lanes.py`, `auto_lanes = true`). The allowed count is the lower of the budget pace and the active owner order. Changes wait 30 minutes from the last change. New owner orders, hard budget stops and recovery from an idle zero can apply immediately. `runner.py --lanes-mode` and `governor.py rule` require the exact owner words in `--quote`. Budget formula:

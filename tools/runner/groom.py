@@ -1204,6 +1204,23 @@ if __name__ == "__main__":
     else: print(__doc__); sys.exit(2)
 
 
+def observe_wait_reholds(now, issues, state, *, trusted=lambda i: True):
+    """Count a released task once if a full snapshot shows it held again within a day."""
+    import auto_wait as AW
+    import blocker_hygiene as BH
+
+    releases = {n: event for n, event in state.get("releases", {}).items() if now - event["at"] < DAY}
+    by = {i["number"]: i for i in issues}
+    edges = BH.live_edges(by)
+    for n, i in by.items():
+        event = releases.get(str(n))
+        labels = BH.names(i)
+        if (event and _ep(i.get("updatedAt")) >= int(event["at"]) and trusted(i) and "in-progress" not in labels
+                and (labels & AW.WAIT_LABELS or edges[n] or AW.protected(i))):
+            event["reheld"] = True
+    state["releases"] = releases
+
+
 def inbox_waits(now, issues, state, send, log=print, *, trusted=lambda i: True):
     """Track waits from consecutive full snapshots and give inbox its review list."""
     import auto_wait as AW
@@ -1231,8 +1248,9 @@ def inbox_waits(now, issues, state, send, log=print, *, trusted=lambda i: True):
         dated = due_of(i.get("body"))
         return bool(BH.in_line(i.get("body")) and dated and dated[1] <= now and AW.due_hold(i) and not AW.protected(i))
 
-    missing = {str(n) for n, i in waiting.items() if not edges[n] and not has_end(i)}
-    judge = {str(n) for n, i in waiting.items() if not edges[n] and to_judge(i)}
+    comment_review = state.get("comment_review", {})
+    missing = {str(n) for n, i in waiting.items() if not edges[n] and not has_end(i)} - comment_review.keys()
+    judge = {str(n) for n, i in waiting.items() if not edges[n] and to_judge(i)} - comment_review.keys()
     notified = {n: t for n, t in state.get("notified", {}).items() if n in missing | judge}
     state["notified"] = notified
     for group, text in (
@@ -1247,14 +1265,21 @@ def inbox_waits(now, issues, state, send, log=print, *, trusted=lambda i: True):
             send(f"INBOX WAITS (#6445): {' '.join(f'#{n}' for n in nums)} {text}"
                  "Preserve independent holds and verify the resulting task labels.")
             notified.update(dict.fromkeys(nums, now))
+    if comment_review:
+        nums = " ".join(f"#{n}" for n in sorted(comment_review, key=int))
+        send(f"INBOX WAITS (#6501): {nums} have a hold recorded in trusted comments. "
+             "Read the comments live and verify the Hold line names the condition that ends the hold.")
+        comment_review.clear()
     if state.get("review_day") == day(now):
         return
     oldest = int(max((now - ts for ts in since.values()), default=0) // 3600)
     aged = sorted((n for n, ts in since.items() if now - ts > DAY), key=int)
     ready = sum(n not in waiting and not edges[n] and trusted(i) and NL.is_task(i)
                 and "ready-for-agent" in BH.names(i) and "in-progress" not in BH.names(i) for n, i in by.items())
+    releases = state.get("releases", {})
+    reheld = sum(event["reheld"] for event in releases.values())
     line = (f"INBOX WAITS {il(now):%Y-%m-%d %H:%M}: blocked {len(waiting)}, ready {ready}, "
-            f"{len(aged)} over 24h, oldest {oldest}h")
+            f"{len(aged)} over 24h, oldest {oldest}h, released {len(releases)} in 24h, re-held {reheld}")
     if aged:
         nums = " ".join(f"#{n}" for n in aged)
         send(f"{line}. Judge each wait today: {nums}. Read the current evidence and release, split, "

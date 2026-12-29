@@ -60,8 +60,10 @@ def _registry():
 
 def of_step(item, registry=None):
     """One to-do item -> (kind 'script' | 'login' | 'step', key, owner-only kind). A script has ONE key however it reaches him (card or `owner_run.py --cmd`)."""
+    keep = (item.get("why") or {}).get("keep")
+    keep = keep if keep in OWNER_ONLY else ""
     check, steps = item.get("check") or "", " ".join(item.get("steps_he") or [])
-    if check.split(":")[0] in _LOGIN_CHECKS: return "login", item["key"], "secret"
+    if check.split(":")[0] in _LOGIN_CHECKS: return "login", item["key"], keep or "secret"
     file = check.partition(":")[2] if check.startswith("script-done:") else ""
     ref, path = re.search(r"owner_run\.py --(?:only|cmd) (\d+)", steps), re.search(r"owner_scripts/([\w-]+\.py)", steps)
     file = file or (path[1] if path else "")
@@ -69,7 +71,8 @@ def of_step(item, registry=None):
         try: rows = _registry() if registry is None else registry
         except Exception: rows = []
         e = next((x for x in rows if x.get("file") == file or (ref and not file and x.get("id") == ref[1])), None)
-        return "script", f"script:{(e or {}).get('file') or file or ref[1]}", of_script(e)
+        return "script", f"script:{(e or {}).get('file') or file or ref[1]}", keep or of_script(e)
+    if keep: return "step", item["key"], keep
     if check.startswith("secret:"): return "step", item["key"], "secret"
     return "step", item["key"], keep_of_text(f"{item.get('title_he') or ''} {steps}")
 

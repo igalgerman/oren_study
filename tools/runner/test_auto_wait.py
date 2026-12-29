@@ -119,7 +119,7 @@ class WatchdogWiring(unittest.TestCase):
         import json, watchdog
         from unittest import mock
         by = {1: {"number": 1, "state": "OPEN", "labels": [{"name": "in-progress"}], "body": "Files: tools/a.py"},
-              2: {"number": 2, "state": "OPEN", "labels": [{"name": "ready-for-agent"}], "body": "Files: tools/a.py\nProblem: The start guard reads a stale file."}}
+              2: {"number": 2, "state": "OPEN", "labels": [{"name": "ready-for-agent"}], "body": "Files: tools/a.py\nProblem: The start guard reads a stale file.", "comments": []}}
         def gh(*a):
             if a[:2] == ("label", "create"): return 0, ""
             self.assertEqual(a[:2], ("issue", "edit"))      # the live read is passed in
@@ -254,7 +254,7 @@ class WatchdogCoreHold(unittest.TestCase):
     def test_core_full_then_free(self):
         import watchdog
         from unittest import mock
-        by = {2: {"number": 2, "state": "OPEN", "labels": ["ready-for-agent", "core"], "body": "## Acceptance\n- [ ] x"}}
+        by = {2: {"number": 2, "state": "OPEN", "labels": ["ready-for-agent", "core"], "body": "## Acceptance\n- [ ] x", "comments": []}}
         def gh(*a):
             if a[0] == "label": return 0, ""
             i = by[int(a[2])]

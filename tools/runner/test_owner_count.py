@@ -57,7 +57,20 @@ reg = [{"id": "12", "file": "12_x.py", "reason": "gate"}, {"id": "13", "file": "
 assert C.of_step({"key": "k", "check": "script-done:12_x.py", "steps_he": []}, reg) == ("script", "script:12_x.py", "settings")
 assert C.of_step({"key": "k", "check": "none:x", "steps_he": ["python tools/owner_run.py --only 13 --yes"]}, reg) == ("script", "script:13_y.py", "")
 assert C.of_step({"key": "k", "check": "secret:ABC", "steps_he": []}, reg) == ("step", "k", "secret")
-assert C.of_step({"key": "k", "check": "none:x", "title_he": "לבדוק את המסך", "steps_he": []}, reg) == ("step", "k", "")
+# #6512: build is where owner_todo add stores --keep on the card.
+import owner_todo
+h = Path(tempfile.mkdtemp()) / "c.json"
+loud = []
+card = owner_todo.build("infra", "o/repo", None, "Update the server",
+                        "Run the command as root", no_check_why="Requires server access", keep="privacy")
+legacy = {**card, "key": "legacy"}
+del legacy["why"]
+for item in (card, legacy):
+    kind, key, keep = C.of_step(item)
+    C.note(kind, key, T, path=h, limit=0, keep=keep, alarm=lambda day, text: loud.append(text))
+    if item is card:
+        assert keep == "privacy" and "no fault to fix" in loud[-1], loud
+assert "step legacy" in loud[-1] and card["key"] not in loud[-1], loud
 # the real senders: a chat line (msg.py), and the owner's script command (owner_run --cmd)
 import msg, sys, contextlib, io
 runs = Path(tempfile.mkdtemp())
