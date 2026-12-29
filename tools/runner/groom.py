@@ -1303,6 +1303,7 @@ def wait_check(now=None, runs=None, gh=None):
         for k in range(0, len(rows), 5):
             _tell(f"HELD WAITS (#6593), never released by a script or a model; the one step that ends each: " + "; ".join(rows[k:k + 5]))
         for n in listed: mark(n, "listed")
+    free = free[:PART_TASKS]      # one part a call; the rest at the next start
     if free and not model_parts_off(now) and not week_tight(now):
         pk = packet(ctx, free, "waits", _read(runs / STATE, {}))
         ok, text, tokens = (_io("waits") or (lambda t: ask(t, "groom-review", "opus")))(wait_prompt(pk))
@@ -1311,6 +1312,8 @@ def wait_check(now=None, runs=None, gh=None):
         ctx["rejections"] = _jsonl(runs / "groom_rejections.jsonl"); ctx["immune"] = HL.immune(runs / HL.NAME)
         run_id, closing = f"{int(now)}-waits", []
         live = m == "on" and GL.level(GL.load(runs), "two-key") != "shadow"
+        for n in free:
+            if ok and n not in props: mark(n, "no decision in the reply")      # asked again in a day, not every hour
         for n, p in props.items():
             p["group"] = g = group_in(ctx, n)
             why = memory_block(p, ctx, st, entries)
@@ -1368,7 +1371,7 @@ def inbox_waits(now, issues, state, send, log=print, *, trusted=lambda i: True, 
     asking = sorted(n for n in waiting if holds[str(n)]["undecided"] and not holds[str(n)].get("asked"))
     if asking:
         send(f"INBOX DECIDE (#6593): {' '.join(f'#{n}' for n in asking)} got a new date twice. Decide each today: release, split, close, or one line in the body "
-             "`Next step: <who>: <what>`. A new date alone is not accepted. With no decision in 24 hours a second Opus check decides; a guard, permission, money, privacy, secrets or owner hold stays held.")
+             "`Next step: <who>: <what>`. A new date alone is not accepted (a live reading inside a fixed measuring window: add `Window ends: YYYY-MM-DD HH:MM`). With no decision in 24 hours a second Opus check decides; a guard, permission, money, privacy, secrets or owner hold stays held.")
         for n in asking: holds[str(n)]["asked"] = now
     overdue = sorted(n for n in waiting if holds[str(n)].get("asked") and now - holds[str(n)]["asked"] >= DAY)
     if overdue and now - state.get("decide_at", 0) >= 3600:

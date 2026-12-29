@@ -886,6 +886,11 @@ class SecondCheck(unittest.TestCase):
         groom.wait_check(T0 + 60, runs)      # decided once
         self.assertEqual(len(asked), 1)
 
+    def test_a_task_the_reply_skips_is_not_asked_again_within_the_day(self):
+        gh, asked, runs = self.run_check([self.task(1, dated(1))], "no idea")
+        groom.wait_check(T0 + HOUR, runs)
+        self.assertEqual((len(asked), gh.writes()), (1, []))
+
     def test_shadow_mode_changes_nothing(self):
         gh, _, runs = self.run_check([self.task(1, dated(1))], json.dumps({"issue": 1, "action": "RELEASE"}), mode="shadow")
         self.assertEqual(gh.writes(), [])
