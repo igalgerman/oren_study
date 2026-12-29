@@ -345,7 +345,7 @@ assert len(created) == 1, created                                    # tick 2: t
 P.AT_FILE.unlink(missing_ok=True)
 print("ok #1097 parked")
 
-# --- #1708: an issue labelled blocked whose 'Blocked by' issues are all closed is unblocked by the hourly tick ---
+# --- #6445: The hourly parked pass leaves releases to the inbox. ---
 _ub = [I(900, ["blocked"], st="CLOSED"), I(901, ["blocked"]), I(902, ["pack"], body="x"),
        I(910, ["blocked", "pack"], body="Blocked by: #900"),                     # all blockers closed: unblock
        I(911, ["blocked", "pack"], body="Blocked by: #900, #901"),               # #901 still open: stays
@@ -363,9 +363,9 @@ def _gh2(*a, **kw):
     if a[:2] == ("pr", "list"): return 0, "[]"
     return 0, ""
 P.tick(_gh2, _t2.append, lambda s: None, now=now, questions=lambda: set(), st={}, api=lambda *a: (0, "[]"), alarm=lambda *a, **k: None)
-assert ("issue", "edit", "910", "--remove-label", "blocked", "--add-label", "ready-for-agent") in _c2, _c2
+assert ("issue", "edit", "910", "--remove-label", "blocked", "--add-label", "ready-for-agent") not in _c2, _c2
 assert not [a for a in _c2 if a[:2] == ("issue", "edit") and a[2] in ("911", "912", "913", "914", "915", "916", "917")], _c2
-assert any("#910" in t and "unblocked" in t for t in _t2), _t2
+assert not any("#910" in t and "unblocked" in t for t in _t2), _t2
 print("#1708 unblock tests OK")
 
 # --- #3499: the pinned phone-links issue (desks.MARK in its body) is a standing issue: it has a reason, it is not in the "no reason" list ---

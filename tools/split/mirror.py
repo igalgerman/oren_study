@@ -6,13 +6,15 @@
   mirror.py --stop                           end the mirror cleanly (#796 part C)
 How: the delta of the allowlisted paths (#814, common.is_game_path) from the last mirrored INFRA commit L to INFRA main H is applied to
 GAME main as a PATCH (never an overwrite), so a commit made directly in GAME survives. The PR is made by the neutral author, titled and
-described with the INFRA commit range only, labelled `mirror`, and auto-merges when `tests` is green.
+described with the INFRA commit range only, labelled `mirror`, and auto-merges when `tests` is green. A catch-up PR (changes older than 24 h) is
+opened with auto-merge OFF and waits for a review and a merge by hand (#6495).
 The last mirrored INFRA commit lives in GAME itself: the file `.mirror-state` (changed by the mirror PR, so it survives squash and restarts);
 before the first mirror PR the `Synced-From:` trailer of the first import (export.py) counts.
 State of the mirror process (pause, open PR, lag clock): RUNS/mirror.json. An idle tick makes no GitHub API call (it fetches GAME and compares file modes, #2064)
 (INFRA main is the local checkout, fast-forwarded by the main sync); an open mirror PR is checked against GAME main.
 A conflict or a verify hit pauses the mirror with ONE action line (commit, reason, path and count only, never text; #3780): it starts with ACTION and the
-watchdog raises it as the instant rule MIRROR-PAUSED (rule_of); the lag alarm of a paused mirror is the same kind of line."""
+watchdog raises it as the instant rule MIRROR-PAUSED (rule_of); the lag alarm of a paused mirror is the same kind of line.
+While #796 is open and not ended with --stop, a copy that is off (no `game_checkout`, paused) or more than 24 h behind is the alarm MIRROR-OFF (off_alarm, #6495)."""
 import argparse, json, os, re, shutil, subprocess, sys, tempfile, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -36,7 +38,7 @@ def load():
     try: d = json.loads(state_path().read_text(encoding="utf-8"))
     except (OSError, ValueError): d = {}
     return {"seen": d.get("seen", ""), "pr": d.get("pr"), "paused": d.get("paused", ""), "stopped": bool(d.get("stopped")),
-            "behind_since": d.get("behind_since"), "lag_alarmed": bool(d.get("lag_alarmed")), "lag_alarm_at": d.get("lag_alarm_at", 0), "rerun": d.get("rerun"), "red": d.get("red", ""), "fetched": d.get("fetched", 0), "pauses": int(d.get("pauses") or 0)}
+            "behind_since": d.get("behind_since"), "lag_alarmed": bool(d.get("lag_alarmed")), "lag_alarm_at": d.get("lag_alarm_at", 0), "rerun": d.get("rerun"), "review_pr": d.get("review_pr"), "red": d.get("red", ""), "fetched": d.get("fetched", 0), "pauses": int(d.get("pauses") or 0)}
 
 def save(st):
     runs_dir().mkdir(parents=True, exist_ok=True)
@@ -176,7 +178,8 @@ def tick(src, game, run=None, say=print, game_repo=E.GAME_REPO, now=None, rerun=
                     st["rerun"] = st["pr"]; save(st)
                     return lag_check(st, say, now) or f"PR #{st['pr']} has a red check ({st['red']}): rerun once"
                 if not red:
-                    note = "" if d.get("autoMergeRequest") else arm_auto_merge(st["pr"], run, game_repo)   # #2273: re-armed on every tick until GitHub shows it armed
+                    if st["review_pr"] == st["pr"]: note = " (auto-merge off: waits for a review)"   # #6495
+                    else: note = "" if d.get("autoMergeRequest") else arm_auto_merge(st["pr"], run, game_repo)   # #2273: re-armed on every tick until GitHub shows it armed
                     return lag_check(st, say, now) or f"PR #{st['pr']} still open{note}"
                 reason = f"{st['red']} still red after one rerun"
             # Rebuild the patch from the updated GAME main so the replacement gets fresh CI.
@@ -267,9 +270,11 @@ def _build_pr(st, src, game, last, head, paths, run, say, game_repo, now, br, fr
     leave()
     m = re.search(r"/pull/(\d+)", url or "") or re.search(r"(\d+)\s*$", url or "")
     if not m: pause(st, "PR opened but its number is unknown: " + (url or "")[:80], say, head[:12]); return "paused: no pr number"
-    num = int(m[1]); st["pr"] = num; save(st)
+    catch_up = older_than_a_day(src, last, head, paths, now)      # #6495: days of changes into a public repo are read by someone before they merge
+    num = int(m[1]); st.update(pr=num, review_pr=num if catch_up else None); save(st)
     run(["gh", "api", f"repos/{game_repo}/issues/{num}/labels", "-f", f"labels[]={LABEL}"])
-    arm_auto_merge(num, run, game_repo)                           # a refused call is not lost: the next tick sees no autoMergeRequest and re-arms
+    if catch_up: say(f"{ACTION} PR #{num} in {game_repo} copies more than 24 h of changes: auto-merge is off. Do: a full review (private-content check included), then merge it by hand.")
+    else: arm_auto_merge(num, run, game_repo)                     # a refused call is not lost: the next tick sees no autoMergeRequest and re-arms
     return f"mirror PR #{num} for {rng}"
 
 def mirror_gh(run, repo):
@@ -302,10 +307,36 @@ def lag_check(st, say, now):
     daily = st["lag_alarmed"] and now - st["behind_since"] > DAY_S and now - (st.get("lag_alarm_at") or 0) >= DAY_S
     if late and (not st["lag_alarmed"] or daily):
         st["lag_alarmed"] = True; st["lag_alarm_at"] = now; save(st)
-        why = (f": mirror PR #{st['pr']} is open and stuck" + (f", red check: {st['red']}" if st.get("red") else "")) if st["pr"] and not st["paused"] else " with no mirror PR open or the mirror paused"
+        why = (f": mirror PR #{st['pr']} " + ("waits for a review (auto-merge off)" if st["review_pr"] == st["pr"] else "is open and stuck") +(f", red check: {st['red']}" if st.get("red") else "")) if st["pr"] and not st["paused"] else " with no mirror PR open or the mirror paused"
         if st["paused"]: say(f"{ACTION} lag over {LAG_ALARM_MIN} min with the mirror paused ({st['paused'][:120]}). {FIX} (pause #{st.get('pauses', 0)})" + (" (daily repeat)" if daily else ""))   # #3780: an action line
         else: say(f"MIRROR lag over {LAG_ALARM_MIN} min" + why + (" (daily repeat)" if daily else ""))
     return ""
+
+def older_than_a_day(src, last, head, paths, now):
+    """#6495: is the oldest INFRA commit in last..head that touches `paths` older than 24 h?"""
+    times = C.git(src, "log", "--first-parent", "--format=%ct", f"{last}..{head}", "--", *paths)[1].split()
+    return bool(times) and now - min(map(int, times)) > DAY_S
+
+def off_reason(src, game, st, now):
+    """#6495: why the copy does not work: off (no `game_checkout`, no checkout there, paused) or more than 24 h behind; '' = fine. git only, no fetch."""
+    if not game: return "game_checkout is not set. Do: owner to-do item, one command the owner runs: python3 tools/owner_scripts/796_game_checkout.py (--check first; agents' gate refuses it: owner-only)"
+    if not (Path(game) / ".git").exists(): return "the game_checkout folder is missing or not a git repo. Do: fix game_checkout in tools/runner/config.local.toml"
+    if st["paused"]: return f"paused: {st['paused'][:120]}. {FIX}"
+    try:
+        last, head = last_mirrored(game), infra_head(src)
+        if not last: return "GAME has no first import. Do: python3 tools/split/export.py --sync"
+        paths = delta_paths(src, last, head)
+        if not paths: return ""
+        if older_than_a_day(src, last, head, paths, now): return "more than 24 hours behind INFRA main. Do: python3 tools/split/mirror.py --status --game <game_checkout>"
+    except (OSError, subprocess.SubprocessError, RuntimeError, AssertionError) as e:
+        return f"its state cannot be read ({type(e).__name__}). Do: python3 tools/split/mirror.py --status --game <game_checkout>"
+    return ""
+
+def off_alarm(src, game, issue_open, say, now=None):
+    """#6495: one line while the copy is off or far behind, unless it was ended with --stop or #796 is closed (`issue_open()`, asked only when there is something to say)."""
+    st = load()
+    why = "" if st["stopped"] else off_reason(src, game, st, now or time.time())
+    if why and issue_open(): say(f"MIRROR the copy to the game repo does not run (#796): {why}")
 
 def resume():
     st = load(); st.update(paused="", seen="", lag_alarmed=False); save(st)

@@ -155,7 +155,7 @@ asked.clear(); reviewed.clear()
 gh, rec, r = run_with("on", propose=lambda t: (asked.append(t), (True, mline, 10))[1], review=review)
 edited = {n for n in gh.issues if gh.issues[n]["body"] != orig.get(n)}
 check("flag on: the script's four and the proposer's one are applied", edited == {1, 2, 3, 5, 12}, (edited, rec.get("gf"), rec.get("dropped")))
-check("flag on: the proposer was asked for the lists the script could not fill (3, 4, 14), with the format", any("FILE LISTS WANTED" in t and "#3 ---" in t and "#14 ---" in t and "#12 ---" not in t for t in asked), [t[-300:] for t in asked])
+check("flag on: the proposer was asked for the lists the script could not fill (3, 4, 14), with the format", any("FILE LISTS WANTED" in t for t in asked) and all(f"#{n} ---" in "".join(asked) for n in (3, 4, 14)) and "#12 ---" not in "".join(asked), [t[-300:] for t in asked])      # #6494: each part asks for its own tasks
 check("flag on: the ONLY change in each issue is one Files (groomer-guessed) line", all(GF.added_line(orig[n], gh.issues[n]["body"]) for n in edited), {n: gh.issues[n]["body"] for n in edited})
 check("flag on: every other issue is byte for byte as before (owner, running, game, money, shelf, the Files-line task)", all(gh.issues[n]["body"] == orig[n] for n in orig if n not in edited), None)
 check("flag on: no label changed, no Blocked-by line changed", all(sorted(gh.issues[n]["labels"]) == sorted(i["labels"]) for n, i in ((i["number"], i) for i in BACKLOG)) and all(__import__("world_map").blockers(gh.issues[n]["body"]) == __import__("world_map").blockers(orig[n]) for n in orig), None)
