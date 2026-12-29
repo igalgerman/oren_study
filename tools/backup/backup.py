@@ -191,7 +191,11 @@ def by_path(f, top):
     return ""
 
 # the factory's own window, task and folder names ({n} = a listed name, {l} = in lower case) are not about a person
-PROJECT = r"\b(?i:{n}) (?i:lanes|control|workers|recover|beatcheck|AI observer|nightly)\b|\b[Tt]he (?i:{n}) (?i:game|study)\b(?= (?:backlog|multi|automat|flow|lanes))|\b[Ss]pace [\"'`(]?(?i:{n})\b|(?<=[\"'`]){l}(?=[\"'`]| / )"
+# #6460: since #6353 the public scrub replaces a name before a hyphen; these hyphenated factory names stay in the backup (scrub.py itself is unchanged)
+FACTORY_WORDS = ("study", "game", "lanes", "pregen", "workers", "voicecheck", "model", "inspector", "inbox", "orchestrator", "dayq", "executor", "console",
+                 "audio", "tasks", "runner", "questions", "page", "deploy", "world", "logkey", "home",
+                 "news", "dot", "skipped", "question", "merges", "todo", "alarms")
+PROJECT = rf"(?<!\w)(?i:{{n}})-(?i:{'|'.join(FACTORY_WORDS)})(?!\w)|" r"\b(?i:{n}) (?i:lanes|control|workers|recover|beatcheck|AI observer|nightly)\b|\b[Tt]he (?i:{n}) (?i:game|study)\b(?= (?:backlog|multi|automat|flow|lanes))|\b[Ss]pace [\"'`(]?(?i:{n})\b|(?<=[\"'`]){l}(?=[\"'`]| / )"
 PROJECT_PATH = r"^\.?{l}$|^(?i:{n})[-_](?i:study|lanes|model|console|workers|control)(?![^\W_])"
 # Keep separators intact when recognizing log tokens, before unescaping prose.
 # A separator between components counts, so sentence-final punctuation does not.
