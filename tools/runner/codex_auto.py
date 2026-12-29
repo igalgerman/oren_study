@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""#4156 A Codex PR is fixed by itself, as a Claude PR is: a review FIX, a failed check, a failed tester run or a conflict starts `codex_task fix`
-(same model and effort as the approved run), within the plan limits of #4152 (codex_task refuses at 80%), at most FIX_ROUNDS rounds (the runner's number).
+"""#4156 For approved PRs still owned by Codex, a review FIX, a failed check, a failed tester run or a conflict starts `codex_task fix`.
+#6545: after delivery releases a Codex-owned hand claim, the normal lane takes the next step.
+The fix uses the same model and effort as the approved run, within the plan limits of #4152 (codex_task refuses at 80%), at most FIX_ROUNDS rounds (the runner's number).
 Only an approved task (the owner's words of its first `run`) is ever touched; nothing here starts a new task. docs/agents/codex.md.
 #6272: a fix run that started and pushed nothing is no round, and Codex starts no other one on that task: provider_run.to_claude hands the PR to a Claude lane.
   tick(env, run_fix)  one pass over the approved tasks; run_fix(n, model, effort) -> exit code of codex_task fix. Pure decisions in why_fix / next_step."""

@@ -489,31 +489,44 @@ def _hand_file(runs, n):
 
 
 def _hand_events(env, n):
-    pages = json.loads(_sh(env.sh, ["gh", "api", "--paginate", "--slurp",
-                                   f"repos/{env.repo}/issues/{n}/events?per_page=100"]))
-    return sorted((e for page in pages for e in page
-                   if (e.get("label") or {}).get("name") == NL.HAND
+    # Keep one line per issue event so ghcache can paginate even on pages
+    # with no hand events. @json emits compact NDJSON on older gh versions.
+    out = _sh(env.sh, ["gh", "api", "--paginate", "--jq", ".[] | @json",
+                       f"repos/{env.repo}/issues/{n}/events?per_page=100"])
+    events = (json.loads(line) for line in out.splitlines() if line.strip())
+    return sorted((e for e in events if (e.get("label") or {}).get("name") == NL.HAND
                    and e.get("event") in ("labeled", "unlabeled")), key=lambda e: e["id"])
 
 
 def claim_hand(env, n, pr=None):
-    """Keep live Codex work out of the lanes. Record the label history before adding our claim."""
+    """Keep live Codex work out of lanes and bind the claim to its label event."""
+    import atomic_io
+
     _, labels = issue_of(env, n)
     path = _hand_file(env.runs, n)
-    claim = _read_hand(path)
-    if not NL.no_lane(labels):
-        actor = json.loads(_sh(env.sh, ["gh", "api", "user"]))["id"]
+    add = not NL.no_lane(labels)
+    claim = _read_hand(path) if NL.HAND in labels else {}
+    if add:
         events = _hand_events(env, n)
-        claim = {"actor": actor, "after": events[-1]["id"] if events else 0}
-    elif NL.HAND not in labels:
-        claim = {}
+        baseline = events[-1]["id"] if events else 0
     claim.update(pid=os.getpid(), started=time.time(), pr=pr)
     path.parent.mkdir(parents=True, exist_ok=True)
-    pending = path.with_suffix(".tmp")
-    pending.write_text(json.dumps(claim), encoding="utf-8")
-    pending.replace(path)
-    if not NL.no_lane(labels):
-        _sh(env.sh, ["gh", "issue", "edit", n, "--repo", env.repo, "--add-label", NL.HAND])
+    atomic_io.write_text(path, json.dumps(claim))
+    if not add:
+        return
+    _sh(env.sh, ["gh", "issue", "edit", n, "--repo", env.repo, "--add-label", NL.HAND])
+    try:
+        emitted = [e for e in _hand_events(env, n) if e["id"] > baseline]
+        if len(emitted) == 1 and emitted[0]["event"] == "labeled":
+            event = emitted[0]
+            actor = event.get("actor") or {}
+            if actor.get("type") == "Bot" and actor.get("id"):
+                claim.update(actor=actor["id"], event=event["id"])
+                atomic_io.write_text(path, json.dumps(claim))
+                return
+        env.say(f"Codex #{n}: no unique App hand event confirmed")
+    except (Refused, OSError, ValueError) as e:
+        env.say(f"Codex #{n}: could not confirm the hand event: {e}")
 
 
 def _read_hand(path):
@@ -533,10 +546,16 @@ def release_hand(env, n, *, keep_record=False):
     path = _hand_file(env.runs, n)
     claim = _read_hand(path)
     if "actor" in claim:
-        events = [e for e in _hand_events(env, n) if e["id"] > claim["after"]]
-        if not events:
+        events = _hand_events(env, n)
+        latest = events[-1] if events else {}
+        if latest.get("event") == "labeled" and (latest.get("actor") or {}).get("id") == claim["actor"]:
+            owned = latest["id"] == claim["event"] if "event" in claim else (
+                sum(e["id"] > claim["after"] for e in events) == 1)
+        else:
+            owned = False
+        if not latest or ("event" in claim and latest["id"] < claim["event"]):
             raise Refused("the Codex hand label event is not visible yet")
-        if len(events) == 1 and events[0]["event"] == "labeled" and (events[0].get("actor") or {}).get("id") == claim["actor"]:
+        if owned:
             _sh(env.sh, ["gh", "issue", "edit", n, "--repo", env.repo, "--remove-label", NL.HAND])
     if not keep_record:
         path.unlink(missing_ok=True)

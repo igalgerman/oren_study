@@ -427,8 +427,8 @@ class Env(T.Env):
         self.ran.append(cmd)
         if cmd[0] == "gh":
             self.gh.append(cmd)
-            if cmd[1:3] == ["api", "user"]: return 0, '{"id": 1}'
-            if cmd[1:3] == ["api", "--paginate"]: return 0, json.dumps([self.events])
+            if cmd[1:3] == ["api", "user"]: return 1, "403"
+            if cmd[1:3] == ["api", "--paginate"]: return 0, "\n".join(map(json.dumps, self.events))
             if cmd[1:3] == ["issue", "edit"]:
                 if "--add-label" in cmd:
                     self.labels.add("hand")
@@ -437,7 +437,7 @@ class Env(T.Env):
                     self.labels.discard("hand")
                     event = "unlabeled"
                 self.events.append({"id": len(self.events) + 1, "event": event,
-                                    "actor": {"id": 1}, "label": {"name": "hand"}})
+                                    "actor": {"id": 1, "type": "Bot"}, "label": {"name": "hand"}})
                 return 0, ""
             if cmd[1:3] == ["issue", "view"]: return 0, json.dumps({"title": "Tidy a.txt", "state": self.state, "labels": [{"name": x} for x in self.labels]})
             if cmd[1:3] == ["pr", "list"]: return 0, json.dumps([{"number": self.pr}] if self.pr else [])

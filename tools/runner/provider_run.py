@@ -272,7 +272,7 @@ def give_back(R, n, skip_until=None):
 
 CLAUDE_TAKES = "Runner: the Codex fix run pushed nothing; Claude takes over this PR with its own fix rounds."
 
-OWN_FIXES = ("codex",)      # the harnesses whose fix rounds run by themselves (codex_auto.py)
+OWN_FIXES = ("codex",)      # codex_auto.py handles fixes while Codex still owns the PR (#6545)
 
 def pr_open(R, n, name):
     """#6185: harness `name` opened the PR of n and its run is over. One with no fix rounds of its own: the task is a ready one of Claude's lanes again, which find the PR and go on

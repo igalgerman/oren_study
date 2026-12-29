@@ -113,15 +113,20 @@ shutil.rmtree(env.runs, ignore_errors=True)
 # #6182: the real pass: no fix round starts while Codex's hard-stop check does not pass: one alarm, no round counted; when it passes the fix starts
 import types, codex_launch as L, providers as P, safety_box as B
 class PassEnv(Env):
-    def __init__(self): super().__init__(); self.said = []; self.say = self.said.append
+    def __init__(self):
+        super().__init__()
+        self.said = []
+        self.say = self.said.append
+        self.system = L.System()
     def ci_going(self, n, pr): return False
 env = PassEnv(); T.record_approval(env, 10, "words", "m1", "high")
 R = types.SimpleNamespace(RUNS=env.runs, CFG={}, FIX_ROUNDS=2, resume_lookup=lambda n: {"pr": 100, "ci_red": [], "step": "fix", "sha": now[1]}, resume_of=lambda i: (i["step"],), pid_alive=lambda pid: True, alarms=[], gh=lambda *a: (1, ""))
 R.tell_orchestrator = R.alarms.append
-keep, runs_fix, now = (sys.modules.get("runner"), T.Env, T.main, L.hard_stops), [], [0, "a"]
+keep, runs_fix, now = (sys.modules.get("runner"), T.Env, T.main, L.hard_stops, L.one_at_a_time), [], [0, "a"]
 def busy(): raise B.Busy("another Codex run is going: one at a time")
 sys.modules["runner"], T.Env, T.main = R, lambda: env, lambda argv, env=None: runs_fix.append(argv) or 0
 try:
+    L.one_at_a_time = lambda system: keep[4](system, env.runs / "codex.lock")
     L.hard_stops = lambda: ["closed 1"]
     A.one_pass(); now[1] = "b"; A.one_pass()
     check(not runs_fix and T.rounds(env, 10) == 0 and len(R.alarms) == 1 and "closed 1" in R.alarms[0], f"#6182: refused twice, one alarm: {runs_fix} {R.alarms}")
@@ -132,7 +137,7 @@ try:
     T.main, now[1] = failing, "e"; A.one_pass(); A.one_pass()
     check(len(runs_fix) == 2 and wrote == [10] and T.handed(env, 10) and T.rounds(env, 10) == 0, f"#6272: one run, one handoff: {runs_fix} {wrote}")
 finally:
-    T.Env, T.main, L.hard_stops = keep[1:]
+    T.Env, T.main, L.hard_stops, L.one_at_a_time = keep[1:]
     if keep[0]: sys.modules["runner"] = keep[0]
     else: del sys.modules["runner"]
 shutil.rmtree(env.runs, ignore_errors=True)

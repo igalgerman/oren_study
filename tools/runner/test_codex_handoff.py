@@ -23,16 +23,19 @@ class IssueAPI:
         self.labels = set(labels)
         self.events = []
 
-    def label(self, event, actor=1):
+    def label(self, event, actor=42):
         (self.labels.add if event == "labeled" else self.labels.discard)("hand")
         self.events.append({"id": len(self.events) + 1, "event": event,
-                            "actor": {"id": actor}, "label": {"name": "hand"}})
+                            "actor": {"id": actor, "type": "Bot" if actor == 42 else "User"}, "label": {"name": "hand"}})
 
     def sh(self, cmd, cwd=None):
         if cmd[1:3] == ["api", "user"]:
-            return 0, '{"id": 1}'
+            return 1, "403: Resource not accessible by integration"
         if cmd[1] == "api":
-            return 0, json.dumps([self.events])
+            if "--slurp" in cmd:
+                return 1, "unknown flag: --slurp"
+            assert "--paginate" in cmd and cmd[cmd.index("--jq") + 1] == ".[] | @json", cmd
+            return 0, "\n".join(map(json.dumps, self.events))
         if cmd[1:3] == ["issue", "view"]:
             return 0, json.dumps({"state": "OPEN", "title": "Task", "labels": [
                 {"name": label} for label in self.labels]})
@@ -109,6 +112,23 @@ class CodexHandoff(unittest.TestCase):
                     api.label("labeled", actor=2)
                 T.release_hand(env, 7)
                 self.assertIn("hand", api.labels)
+
+    def test_person_who_labels_during_claim_keeps_hand(self):
+        class ConcurrentLabelAPI(IssueAPI):
+            def sh(self, cmd, cwd=None):
+                if "--add-label" in cmd:
+                    self.label("labeled", actor=2)
+                    return 0, ""
+                return super().sh(cmd, cwd)
+
+        api = ConcurrentLabelAPI([])
+        env = self.env(api)
+        messages = []
+        env.say = messages.append
+        T.claim_hand(env, 7)
+        T.handoff_after_delivery(env, 7)
+        self.assertIn("hand", api.labels)
+        self.assertIn("no unique App hand event confirmed", messages[0])
 
     def test_failed_fix_fallback_preserves_external_hand_across_retry(self):
         api = IssueAPI(["hand"])
