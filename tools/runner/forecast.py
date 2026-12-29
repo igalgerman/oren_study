@@ -11,6 +11,7 @@ A window too thin to measure (young week, PC off) keeps the last good rates (.ru
 weekly reset is planned on real numbers. Pure functions; file IO only in rates()."""
 import json, os, re, time
 import pc_down as PD
+import limits as L
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -35,10 +36,16 @@ def cause_of(entity):
     if e in WORK: return "work"
     if e in CONTROL: return "control"
     if e.startswith("owner-task"): return "owner"
-    if e in ("", "other", "merged"): return "other"
+    if e in ("", "other", "merged", "owner-session"): return "other"
     return "background"
 
 def _num(x): return float(x) if isinstance(x, (int, float)) and not isinstance(x, bool) else None
+
+def unrecorded(sp):
+    """pure (#6455): the share of the meter's burn this PC does not record (the owner's chats, another user), None = not known."""
+    sp = sp or {}
+    if not sp.get("calibrated") or not _num(sp.get("burn")) or _num(sp.get("unexplained")) is None: return None
+    return min(1.0, sp["unexplained"] / sp["burn"])
 
 def burned(hist, now, span=SPAN_S, gaps=()):
     """pure: -> (week points burned, hours covered, average busy lanes) of the last `span` s. A pair of samples where the meter dropped (the
@@ -54,18 +61,19 @@ def burned(hist, now, span=SPAN_S, gaps=()):
         pts += dw; hours += dt; busy_h += dt * (_num(a.get("busy")) or 0.0)
     return pts, hours, (busy_h / hours if hours else 0.0)
 
-def measure(rows, hist, now, gaps=()):
+def measure(rows, hist, now, gaps=(), since=None, unseen=0.0):
     """pure: usage table rows + samples -> the rates dict, or None when it cannot be measured (never a guess)."""
-    pts, hours, busy = burned(hist, now, gaps=gaps)
+    fresh = since is not None and since > now - SPAN_S      # #6455: after a change only the new samples count, and 3 points are enough
+    pts, hours, busy = burned(hist, now, span=now - since if fresh else SPAN_S, gaps=gaps)
     shares = {}
     for r in rows or []:
         p = _num(r.get("day_pct"))
         if p: shares[cause_of(r.get("entity"))] = shares.get(cause_of(r.get("entity")), 0.0) + p
     tot = sum(shares.values())
-    if hours < MIN_HOURS or pts < MIN_POINTS or tot <= 0 or busy < MIN_BUSY: return None
+    if hours <= 0 or (not fresh and hours < MIN_HOURS) or pts < MIN_POINTS or tot <= 0 or busy < MIN_BUSY: return None
     total_h = pts / hours
     by = {c: round(total_h * p / tot, 4) for c, p in sorted(shares.items(), key=lambda kv: -kv[1])}
-    lane_h = sum(by.get(c, 0.0) for c in LANE_CAUSES)
+    lane_h = sum(by.get(c, 0.0) for c in LANE_CAUSES) * (1 - (unseen or 0.0))      # #6455: unrecorded use is never worker cost
     cost = min(COST_MAX, max(COST_MIN, lane_h / busy))
     return {"at": now, "total_h": total_h, "base_h": total_h - lane_h, "lane_h": lane_h, "cost": cost, "busy": busy,
             "by_cause": by, "hours": hours, "points": pts, "source": "measured"}
@@ -74,19 +82,32 @@ def _load(path):
     try: d = json.loads(Path(path).read_text(encoding="utf-8")); return d if isinstance(d, dict) else {}
     except (OSError, ValueError): return {}
 
-def rates(hist, now, runs=None, save=True):
-    """The rates the governor uses: measured now (and saved), else the last good ones (source 'carried'), else None. Never raises."""
+def rates(hist, now, runs=None, save=True, cfg=None):
+    """The rates the governor uses: measured now (and saved), else the last good ones (source 'carried'), else None. Never raises.
+    #6455: a saved cost from before the epoch (limits.py: the week % fell, another plan, another double period) is not used as it is: 'estimate'."""
     try:
         runs = Path(runs or RUNS)
         t = _load(runs / "usage_by_entity.json")
-        m = measure(t.get("rows"), hist, now, gaps=PD.load(runs)) if now - (_num(t.get("at")) or 0) <= TABLE_MAX_AGE else None
+        since, why = L.epoch(hist, now, cfg)
+        double = L.double_end(cfg)
+        if since is not None and now - since > KEEP_S: since, why = None, ""      # an old change: the costs learned after it are the ones in use
+        m = measure(t.get("rows"), hist, now, gaps=PD.load(runs), since=since, unseen=unrecorded(t.get("split"))) if now - (_num(t.get("at")) or 0) <= TABLE_MAX_AGE else None
         if m:
+            m.update(k=L.five_ratio(hist, since, None), double_until=double)
             if save:
                 try: runs.mkdir(exist_ok=True); (runs / SAVED).write_text(json.dumps(m), encoding="utf-8")
                 except OSError: pass
             return m
         s = _load(runs / SAVED)
-        if _num(s.get("cost")) and _num(s.get("base_h")) is not None and 0 <= now - (_num(s.get("at")) or 0) <= KEEP_S:
+        good = _num(s.get("cost")) and _num(s.get("base_h")) is not None and 0 <= now - (_num(s.get("at")) or 0) <= KEEP_S
+        other = good and double is not None and s.get("double_until") != double
+        if good and (other or (since is not None and s["at"] < since)):
+            if why == "double period ended":      # the size of the change is known
+                cost, base = min(COST_MAX, s["cost"] * L.factor(cfg)), s["base_h"] * L.factor(cfg)
+            else:
+                cost, base = max(s["cost"], DEFAULT_COST), s["base_h"]
+            return {**s, "cost": cost, "base_h": base, "k": None, "source": "estimate"}
+        if good:
             age = now - s["at"]       # #4036: the saved file only changes on a new measurement, so this is the age of the measurement
             return {**s, "cost": DEFAULT_COST if age > CARRIED_S else min(s["cost"], DEFAULT_COST), "source": "default" if age > CARRIED_S else "carried"}
         return None

@@ -244,7 +244,7 @@ def ci_merge(get_checks, rerun, merge, sleep, timeout_s=3600, poll_s=30, max_rer
     """Pure decision loop (#74): wait for the PR checks, then merge. Red -> rerun the failed jobs once (flaky), still red -> send back to the worker.
     stamp() identifies the selected run and its state: after a rerun, red is ignored until it changes (the old failed run is still shown for a while).
     merge() -> True | False | 'conflict' (#160: main moved after green CI -> the caller resolves and retries).
-    ended() True (#234: PR merged / issue closed elsewhere) -> ('ended',).
+    ended() True (#234: PR merged / issue closed elsewhere) -> ('ended',), but ('merged',) when state() says the PR is merged (#6469).
     #185: mark() (called once, only after the review passed) = GitHub auto-merge -> 'auto' | 'merged' (clean status: merged directly) | 'conflict' | False;
     state() -> 'merged' | 'conflict' | 'open'. With auto set, GitHub merges on green; the runner merges directly only if it stays green+open for `grace` polls.
     #344: merge()/mark() -> 'moved' (the head changed after the review) -> ('moved',): the caller checks the new head.
@@ -263,7 +263,7 @@ def ci_merge(get_checks, rerun, merge, sleep, timeout_s=3600, poll_s=30, max_rer
         auto = m == "auto"
     while True:
         if ended and ended():
-            return ("ended",)
+            return ("merged",) if state and state() == "merged" else ("ended",)    # #6469: merged already = the normal merged path (deploy, close)
         if state:
             s = state()
             if s == "merged": return ("merged",)

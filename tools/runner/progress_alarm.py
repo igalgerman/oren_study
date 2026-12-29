@@ -3,7 +3,8 @@ One number, time since the last real progress, read from the GitHub cache (.runs
 a PR merged, a PR opened, a commit on a PR / lane branch, an issue closed, a RESULT or VERDICT comment, an issue moving to in-progress (stats 'start').
 decide() is ONE pure function (timestamps and counts -> send / remind / recovered / no) (the cloud twin of #866 was retired, #2482).
 cause() picks ONE probable cause by rules. State (.runs/progress_alarm.json) survives a restart; its 'text' is the NEEDS-ATTENTION line
-for the panel and dashboard. Never fixes anything. Quiet hours (config progress_quiet_hours = "23-7", default none) and 'nothing startable' are skipped."""
+for the panel and dashboard. Never fixes anything. Quiet hours (config progress_quiet_hours = "23-7", default none) and 'nothing startable' are skipped.
+#6449 the exception: a standstill at 0 ready tasks with open work rings the phone once per stop, at any hour (still_line), from the manager's beat file (BEAT)."""
 import calendar, json, os, re, time
 from pathlib import Path
 import localcfg   # #1837: config.toml + the owner's config.local.toml
@@ -17,6 +18,8 @@ QUIET = str(_C.get("progress_quiet_hours", ""))
 EVERY_S, AGAIN_H, REMIND_H = 300, 3, 6
 CACHE_MAX_AGE = 600           # an older cache = watchdog trouble, not a stall: no verdict
 STATE = "progress_alarm.json"
+BEAT = Path.home() / "link" / "watch" / "beat.json"   # #6449: the manager's own check writes it every minute {at, standing, id, since, told_at}; under the home of the user the watchdog runs as (#5315)
+BEAT_STALE_S, STANDING_S = 600, 1800
 SIGNAL = re.compile(r"^\s*(RESULT|VERDICT)\b", re.M)
 
 def iso(s):
@@ -42,6 +45,30 @@ def startable_count(issues, prs, runner, max_core, core_held=0):
     """#3044: ready issues that can really start (the watchdog lanes split, ready_hold.split); work held for the owner merge-OK or the core limit is not ready work."""
     import ready_hold
     return len(ready_hold.split(issues, prs, max_core, core_held, runner=runner)["startable"])
+
+def open_work(issues):
+    """#6449: at least one open task (no_lane.is_task) that is not labelled `later`."""
+    import no_lane
+    return any(no_lane.is_task(i) and "later" not in (i.get("labels") or []) for i in issues)
+
+def still_line(now, last, ready, open_work_, beat, st, min_=MIN):
+    """#6449 pure: -> the line to ring now, or '' (beat: the manager's beat dict, None = missing/unreadable). Drops st['still'] once the stop has ended
+    (progress or a ready task); the caller sets it after a send that got through, so one stop gives one line."""
+    if "still" in st and (ready > 0 or last > st["still"]): del st["still"]
+    if ready > 0 or not open_work_ or "still" in st: return ""
+    try: fresh = now - beat["at"] <= BEAT_STALE_S
+    except (TypeError, KeyError): fresh = False
+    if not fresh:
+        if now - max(last, st["since"]) < min_ * 60: return ""
+        return f"עצירה: אין אף משימה מוכנה ואין התקדמות כבר {int(min_)} דקות. העבודה עומדת, צריך לבדוק את המחשב."
+    since = beat.get("since")
+    if beat.get("standing") is not True or beat.get("told_at") is not None or not isinstance(since, (int, float)): return ""
+    if now - since < STANDING_S or str(beat.get("id")) in st.get("beat_ids", []): return ""
+    return f"עצירה: המנהל מדווח שהעבודה עומדת כבר {STANDING_S // 60} דקות לפחות ואין אף משימה מוכנה. צריך לבדוק את המחשב."
+
+def read_beat(path=None):
+    try: return json.loads(Path(path or BEAT).read_text(encoding="utf-8"))
+    except (OSError, ValueError): return None
 
 def quiet_now(spec, hour):
     """'23-7' = quiet from 23:00 to 07:00 local; '' = never."""
@@ -129,13 +156,14 @@ def _load(runs):
     try: return json.loads((Path(runs) / STATE).read_text(encoding="utf-8"))
     except (OSError, ValueError): return {}
 
-def tick(now, cache, events, ready, busy, signals, send_owner, send_hc, log=print, runs=None, hour=None, frozen=False):
+def tick(now, cache, events, ready, busy, signals, send_owner, send_hc, log=print, runs=None, hour=None, frozen=False, ring=None, open_work=False, beat_path=None):
     """Watchdog hook (every EVERY_S): -> the message sent, or None. signals() is read only when an alarm goes out.
     #1278: frozen = the stop is on purpose: no alarm or reminder, and the state restarts (quiet timer from now, alarm cleared), so the
-    first minutes after unfreeze never alarm. Unfreezing (#1268's switch back) is what turns the alarm on again."""
+    first minutes after unfreeze never alarm. Unfreezing (#1268's switch back) is what turns the alarm on again.
+    #6449: ring (the owner's phone rings; 0 = not sent, tried again) + open_work turn on the 0-ready standstill line (still_line)."""
     runs = Path(runs or RUNS)
     if frozen:
-        st = {k: v for k, v in _load(runs).items() if k == "log"}
+        st = {k: v for k, v in _load(runs).items() if k in ("log", "still", "beat_ids")}
         st.update(since=now, at=now, text="")
         try:
             runs.mkdir(parents=True, exist_ok=True)
@@ -157,6 +185,20 @@ def tick(now, cache, events, ready, busy, signals, send_owner, send_hc, log=prin
         for f in (send_owner, send_hc):
             try: f(msg)
             except Exception as e: log(f"progress alarm not delivered: {e!r}")
+    if ring:
+        beat = read_beat(beat_path)
+        still = still_line(now, last, ready, open_work, beat, st, MIN)
+        if still:
+            log(f"progress alarm standstill: {still}")
+            try: sent = ring(still)
+            except Exception as e: sent = 0; log(f"progress alarm not delivered: {e!r}")
+            if sent:
+                msg = still
+                st["still"] = last
+                if isinstance(beat, dict) and beat.get("standing") is True: st["beat_ids"] = (st.get("beat_ids", []) + [str(beat.get("id"))])[-20:]
+                st["log"] = [x for x in st.get("log", []) if now - x < 7 * 86400] + [now]
+                try: send_hc(still)
+                except Exception as e: log(f"progress alarm not delivered: {e!r}")
     st["at"] = now
     st["text"] = line(st)
     try:

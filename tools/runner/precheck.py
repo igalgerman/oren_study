@@ -54,20 +54,20 @@ def ci_green(pr):
     ran = any((c.get("name") or c.get("context")) in TEST_CHECKS and (c.get("conclusion") or c.get("state") or "").upper() == "SUCCESS" for c in pr.get("statusCheckRollup") or [])
     return ran and not tests_pending(pr) and not failed_names(pr)
 
-def review_gate(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log", tests="log"):
+def review_gate(pr, issue, max_lines=DEFAULT_MAX_LINES, info=None, new="log", tests="log", pending_ok=False):
     """Pure (#3676, cheap gates first): may a reviewer start on this head? -> ('fix', FIX text) a red check or a failed rule goes to the worker, no reviewer;
     ('wait', why) a test check is still running; ('start', '') the tests are green and the rules pass."""
     if failed_names(pr): return "fix", verdict_text(check(pr, issue, max_lines, info, new, tests))
-    if only_draft_run(pr): return "wait", "the full test run (game shards) has not finished since the PR was a draft"
-    if tests_pending(pr): return "wait", "a test check is still running: " + ", ".join(sorted({c.get("name") or c.get("context") for c in pr.get("statusCheckRollup") or [] if (c.get("name") or c.get("context")) in TEST_CHECKS}))
+    if not pending_ok and only_draft_run(pr): return "wait", "the full test run (game shards) has not finished since the PR was a draft"
+    if not pending_ok and tests_pending(pr): return "wait", "a test check is still running: " + ", ".join(sorted({c.get("name") or c.get("context") for c in pr.get("statusCheckRollup") or [] if (c.get("name") or c.get("context")) in TEST_CHECKS}))
     fails = check(pr, issue, max_lines, info, new, tests)
     return ("fix", verdict_text(fails)) if fails else ("start", "")
 
-def gate_logged(pr, issue, cfg, info, record, record_weak=None):
+def gate_logged(pr, issue, cfg, info, record, record_weak=None, pending_ok=False):
     """#5282: review_gate with the config's size cap and `precheck_new`; in log mode `record(rule names, text)` gets the would-be refusal of a head that is not waiting."""
     new = cfg_new_mode(cfg)
     tests = cfg.get("precheck_tests", "log")
-    gate, text = review_gate(pr, issue, cfg_max_lines(cfg), info=info, new=new, tests=tests)
+    gate, text = review_gate(pr, issue, cfg_max_lines(cfg), info=info, new=new, tests=tests, pending_ok=pending_ok)
     if tests == "log" and gate != "wait" and record_weak and (weak := weak_fails(pr)): record_weak(weak[0])
     if gate != "wait" and (would := findings_in_mode(pr, info, new, "log")):
         record([k for k, _ in would], "; ".join(t for _, t in would))
