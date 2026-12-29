@@ -521,7 +521,7 @@ function button(host,o){if(!host)return null;o=o||{};(host.isConnected?document:
   const PD=window.PDAY,sk=PD&&PD.skipBtn?PD.skipBtn({skip:o.skip,first:o.first}):null;if(sk)w.insertBefore(sk,box);if(o.before&&o.before.parentNode===host)host.insertBefore(w,o.before);else host.appendChild(w);
   let n=0;const show=(html,voice)=>{box.hidden=false;box.innerHTML=html;box.classList.remove('in');void box.offsetWidth;box.classList.add('in');draw('.helpbox');say(voice||html);};
   /* #6114 a help picture starts hidden: play it where it landed (only .hlp-svg: other drawings, like the clock, use data-t for something else) */
-  const draw=sel=>document.querySelectorAll(sel.split(',').map(x=>x+' .hlp-svg').join(',')).forEach(play);
+  const draw=sel=>document.querySelectorAll(`:is(${sel}) .hlp-svg`).forEach(play);
   const lastPart=t=>Math.max(0,...[...t.matchAll(/data-t="(\d+)"/g)].map(x=>+x[1]));
   /* #409 the hint: in the friend's bubble, said by the friend (#53), no box. #6114 the bubble stays 2 s after the picture's last part */
   const hint=t=>{const F=window.FRIEND;if(F&&F.hint&&F.hint(t,speech(t),/hlp-svg/.test(t)?lastPart(t)+2000:0)){box.hidden=true;draw('.frb,#bText');}else show(t);};
