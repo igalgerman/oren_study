@@ -2,6 +2,7 @@
  "id": "796b",
  "file": "796_game_checkout.py",
  "status": "pending",
+ "added": "2026-12-29T08:15:00Z",
  "kind": "owner-only",
  "note": "game checkout setup updated in #6495, awaiting owner run",
  "reason": "gate",
