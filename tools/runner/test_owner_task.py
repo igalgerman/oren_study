@@ -152,6 +152,11 @@ assert O.reconcile(ws, term("working"), NOW) == [] and O.reconcile(ws, {}, NOW)[
 assert O.reconcile(ws, term("idle", 3600), NOW)[0]["kind"] == "idle" and O.reconcile(ws, term("idle", 60), NOW) == []
 bl = O.workers_of({"open": [{"number": 9001, "state": "OPEN", "labels": lbl("owner-worker", "ready-for-human")}], "prs": []})
 assert O.reconcile(bl, term("idle", 60), NOW)[0]["kind"] == "parked"
+# #6546: a held worker with a future Due line gets no parked reminder (500+ repeats on #6019); a passed Due still does
+import time as _T
+def held_due(at): return O.workers_of({"open": [{"number": 9001, "state": "OPEN", "labels": lbl("owner-worker", "blocked"), "body": "Due: " + _T.strftime("%Y-%m-%d %H:%M", _T.localtime(at))}], "prs": []})
+assert O.reconcile(held_due(NOW + 86400), term("idle", 60), NOW) == []
+assert O.reconcile(held_due(NOW - 86400), term("idle", 60), NOW)[0]["kind"] == "parked"
 # usage: the tracker's real numbers go into the log line of the run, only a known number replaces 'unknown'
 lg2 = os.path.join(runs, "o2.log")
 O.write_log(O.log_line("2026-12-07 09:00", None, "dummy", "local", 9001, None, "started"), lg2)
