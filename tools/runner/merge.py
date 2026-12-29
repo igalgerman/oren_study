@@ -27,9 +27,9 @@ __all__ = ['head_modified', '_marker_ranges', 'BUILT_FILES', 'head_moved', 'merg
            'approver_not_started_why', '_approver_note', '_approver_code', '_trusted', '_CARRY_MISS', '_head_codes', 'approver_head_rejected_why', '_pr_comments', '_head_rejected',
            '_approver_carried', '_approver_reject_carried', '_approver_ok', 'APPROVER_OK', 'APPROVER_UNREADABLE', '_auto_ok', 'AUTO_OK', 'unreadable_cause', 'owner_question_open_or_answered',
            'merge_block', '_merge_block', 'checks_green', 'merge_ok_post_if_green', 'SWEEP_CARDS_PER_PASS', '_SWEEP_LOOKED', 'merge_ok_sweep', '_pr_git', 'skip_model_run', '_approver_ask',
-           'APPROVER_ASK', 'approver_cap_wait', 'APPROVER_CAP', '_approver_first_kind', 'APPROVER_FIRST', 'MERGE_OK_POST', '_approver_notice', 'APPROVER_NOTICE', 'guard_wait_line', 'MergeOkUpdated', 'review_level',
+           'APPROVER_ASK', 'approver_cap_wait', 'APPROVER_CAP', '_approver_first_kind', 'APPROVER_FIRST', 'MERGE_OK_POST', '_approver_notice', 'APPROVER_NOTICE', '_owner_gate_note', 'OWNER_GATE_NOTE', 'guard_wait_line', 'MergeOkUpdated', 'review_level',
            'record_review', '_review_ok', 'REVIEW_OK', '_approved_for', 'approver_done', 'model_gate_cleared', 'merged_head', 'merged_by_kind', '_MO', 'APPROVER_WHY_HE', 'approver_why',
-           '_approver_stuck', 'APPROVER_STUCK', '_approver_retry_file', '_approver_alarmed_file', 'his_file_renamed', 'HIS_FILE_RENAMED', 'approver_retrying', 'APPROVER_AGAIN_H', 'approver_again', 'approver_silent_step', 'approver_first_stuck', '_not_started_tail',
+           '_approver_stuck', 'APPROVER_STUCK', '_approver_retry_file', '_approver_alarmed_file', 'his_reason', 'HIS_REASON', 'owner_labelled', 'approver_retrying', 'APPROVER_AGAIN_H', 'approver_again', 'approver_silent_step', 'approver_first_stuck', '_not_started_tail',
            'CARD_STUCK', 'model_gate_wait', 'MODEL_GATE_REFUSAL', 'carry_main_moves', 'merge_ok_wait', '_merge_ok_wait', 'parse_verdict', '_on_head', 'head_verdict', 'merge_ok_hold',
            '_behind_by', 'BEHIND_BY', 'main_moved_while_held', '_mark_refused', 'held_main_only_rule', '_held_main_only', 'HELD_MAIN_ONLY', 'MAIN_RED', '_main_red_safe', 'red_releases',
            'held_follows', 'held_merge_ok', 'GateUnreadable', 'MergeOkWaiting', 'GATE_CHECK', 'gate_checks', 'disable_auto', 'mech_update', 'HeldRed', 'held_red',
@@ -189,6 +189,7 @@ def merge_pr(pr, gh=None, block=None, sha=None):
     except StaleCI as e:
         return refuse(pr, f"REFUSED: PR #{pr}: {e}", gh)
     if rc == 0:
+        if not block: _R().OWNER_GATE_NOTE(pr, sha, issues)
         return 0, f"PR #{pr}: merged (squash)"
     return 1, out.strip() or f"gh pr merge failed (exit {rc})"
 
@@ -391,6 +392,7 @@ def tier_r_files(files, patches=None):
     import approver
     patches = patches or {}
     paths = [(f.get("path", "") or "").replace("\\", "/") for f in files or []]
+    if any(paths) and approver.needs_owner([f for f in files if f.get("path")], (), patches): return True      # #6493: whatever the approval rule gives to the owner is labelled, one list
     only_wf = bool(paths) and all(p.startswith(".github/workflows/") and p.endswith((".yml", ".yaml")) for p in paths)   # a file outside the workflows: no exception
     for p in paths:
         if not tier_r_path(p): continue
@@ -412,7 +414,7 @@ def effective_labels(d, issue_labels, log=None):
         for nm in names:
             if nm in ("no-automerge", "owner-merge", "keep-owner", _R()._MO.TASK_GATE): add(nm)     # #2837, #5299: keep-owner = the issue asks for a careful look before the merge; #6529: the task's own gate
     if have & {"keep-owner", _R()._MO.TASK_GATE}: add("owner-merge")     # #2837: keep-owner (the PR's or its issue's) never takes the no-card route; #5299: the Opus approver decides it (kind owner-label), not an owner card
-    if tier_r_files(d.get("files"), d.get("patches")): add("owner-merge")      # #1945: d["patches"] = {path: patch}, set by with_patches
+    if _R().tier_r_files(d.get("files"), d.get("patches")): add("owner-merge")      # #1945: d["patches"] = {path: patch}, set by with_patches
     return labels, ""
 
 def with_patches(pr, d, log=None):
@@ -705,10 +707,14 @@ def _merge_block(pr, log=None, repo=None, sha="", no_log=False):
     if approver_cap_wait(pr, _R().pr_issues(body), log): return APPROVER_CAP
     eff, bad = _R().effective_labels(_R().with_patches(pr, d, log), lambda n: _R().ISSUE_LABELS(n, log), log)   # #1390: the issue's no-automerge / owner-merge and Tier R paths count without a PR label
     if bad: return bad
+    try: eff, his = _R().owner_labelled(pr, eff, log)           # #6493: the approval rule itself, not only the labels
+    except GateUnreadable as e: return str(e)
     d["labels"] = eff; js = json.dumps(d); allow = False; by_approver = False
     if merge_ok_labels(d.get("labels")):                        # #904: Tier R: only the owner's merge-OK for THIS head lets it through
-        allow, by_approver, why = _R().owner_allow(pr, sha or d.get("headRefOid") or "", d, body)
-        if why: return why
+        allow, by_approver, why = _R().owner_allow(pr, sha or d.get("headRefOid") or "", d, body, his)
+        if why:
+            if his and not no_log and not unreadable_gate(why): _R().MERGE_OK_POST(pr, sha or d.get("headRefOid") or "", _R().pr_issues(body), "", log)      # #6493: refused = he is asked now (once per head; no_log = GitHub's sweep, which cannot read the review log)
+            return why
     elif not no_log and not _handoff_pr(pr, d, log) and not _R().model_gate_cleared(pr, sha or d.get("headRefOid") or "", _R().pr_issues(body)) and _R().MERGE_OK(pr, sha or d.get("headRefOid") or "", _R().pr_issues(body)) != "open":
         return "the review was not an Opus medium+ run on this head: the Opus approver must approve it first (#2644)"
     why = merge_refusal(js, allow_owner=allow)
@@ -940,6 +946,24 @@ def _approver_notice(pr, sha, log=None):
         _R().log_to(log, f"[runner] #1607: approver notice for PR #{pr} not sent: {type(e).__name__}: {e}"); return False
 APPROVER_NOTICE = _approver_notice          # tests swap in a fake (#1607)
 
+def _owner_gate_note(pr, sha, issues, log=None):
+    """#6493: a merged PR whose gate the owner's record opened gets ONE line that names the record and its time (merge_ok.record_line). -> True when the line stands. A failed read or
+    post is tried again by the daily check (owner_merge_audit.py). Never raises."""
+    import merge_ok
+    try:
+        rec = merge_ok.gate_record(pr, sha, issues, merged=True)
+        if not isinstance(rec, dict): return False
+        if rec["how"] == "standing":      # it may name the task of a PR that needed no answer of his: no line then
+            d = json.loads(_R().gh("pr", "view", str(pr), "--json", "labels,body,files", log=log)[1])
+            if not merge_ok_labels(_R().effective_labels(_R().with_patches(pr, d, log), lambda n: _R().ISSUE_LABELS(n, log), log)[0]): return False
+        cs = _R()._pr_comments(pr, log)
+        if cs is None: return False
+        line = merge_ok.record_line(pr, sha, rec)
+        return any((c.get("body") or "").startswith("OWNER-GATE: ") for c in _R().trust.only(cs)) or not _R().gh("pr", "comment", str(pr), "--body", line, log=log)[0]
+    except Exception as e:
+        _R().log_to(log, f"[runner] #6493: PR #{pr}: the owner-gate line was not written: {type(e).__name__}: {e}"); return False
+OWNER_GATE_NOTE = _owner_gate_note          # tests swap in a fake (#6493)
+
 def guard_wait_line(pr, why, reset_s):
     """Pure (#932, #1610): the log line when the merge guard could not be read: a budget wait says so; the reset time only when one is known."""
     head = f"[runner] #1610: budget wait for PR #{pr}" if "budget wait" in why else f"[runner] #932: merge guard unreadable for PR #{pr}"
@@ -1168,13 +1192,20 @@ def merge_ok_wait(pr, sha, log=None, update=None):
     except _R().MergeOkWaiting:
         _R().disable_auto(pr, log); raise
 
-def his_file_renamed(pr, log=None):
-    """#5299: True when the PR renames a file of the owner's fixed list (approver.owner_path), or GitHub cuts its file list. An unreadable list raises GateUnreadable (tried again), never 'no'."""
+def his_reason(pr, log=None):
+    """#6493: why the approval rule gives this PR to the owner (approver.needs_owner over the full file list with patches and renames; a list GitHub cuts is his), '' = not his.
+    The ONE source of the merge wait, the merge guard and the gate query. An unreadable list raises GateUnreadable (tried again), never 'no'."""
     import approver
-    files, _pt, state = _R()._approver_files_read(pr, log)
-    if state == "failed": raise GateUnreadable("cannot read PR files (a rename of the owner's fixed list cannot be ruled out)")
-    return files is None or any(approver.owner_path(f.get("previous") or "") for f in files)
-HIS_FILE_RENAMED = his_file_renamed          # tests swap in a fake (#5299)
+    files, pt, state = _R()._approver_files_read(pr, log)
+    if state == "failed": raise GateUnreadable("cannot read PR files (a change of the owner's fixed list cannot be ruled out)")
+    return approver.needs_owner(files, (), pt)
+HIS_REASON = his_reason          # tests swap in a fake (#5299)
+
+def owner_labelled(pr, labels, log=None):
+    """#6493: -> (labels, his_reason): `owner-merge` is added when the PR is the owner's and no owner label says so. Raises GateUnreadable.
+    #6529: `labels` = effective_labels: a PR whose task gates it on his answer is his too, whatever its files."""
+    his = _R().HIS_REASON(pr, log) or ("its task says it merges only with the owner's recorded answer" if _R()._MO.has_task_gate(labels) else "")
+    return (list(labels or []) + [{"name": "owner-merge"}] if his and not merge_ok_labels(labels) else labels), his
 
 def _merge_ok_wait(pr, sha, log=None, update=None):
     """#904: Tier R PR (labels no-automerge / owner-merge) whose owner merge-OK for the reviewed head `sha` is not open yet: with green
@@ -1192,8 +1223,9 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
     if approver_cap_wait(pr, issues, log): _wait_for_approver_cap(pr, sha, issues)
     if d.get("baseRefName") not in (None, "", _R().BRANCH):           # #3615: stacked on another open PR: no card, no approver; the base merges first
         raise _R().MergeOkWaiting(f"PR #{pr} is stacked on {d.get('baseRefName')}: waits for its base (head {sha[:7]})", pr=pr, sha=sha, issues=issues)
-    if not merge_ok.owner_labels(d.get("labels")) and _R().HIS_FILE_RENAMED(pr, log):      # #5299: `gh pr view` shows only the new name: the label makes every later step (card, wait, guard) see it
-        if _R().gh("api", "-X", "POST", f"repos/{_R().cur_repo()}/issues/{pr}/labels", "-f", "labels[]=owner-merge", log=log)[0]: raise GateUnreadable(f"cannot label PR #{pr} owner-merge (a file of the owner's fixed list is renamed)")
+    his = _R().HIS_REASON(pr, log)
+    if his and not merge_ok.owner_labels(d.get("labels")):      # #5299, #6493: `gh pr view` shows only the new names and no patches: the label makes the board and the sweep see it too
+        if _R().gh("api", "-X", "POST", f"repos/{_R().cur_repo()}/issues/{pr}/labels", "-f", "labels[]=owner-merge", log=log)[0]: raise GateUnreadable(f"cannot label PR #{pr} owner-merge (its change is the owner's)")
         d["labels"] = list(d.get("labels") or []) + [{"name": "owner-merge"}]
     if not merge_ok.owner_labels(d.get("labels")):
         model_gate_wait(pr, sha, d, issues, log, update)     # #2644: Opus medium+ review on this head, or the Opus approver first
@@ -1207,11 +1239,11 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
     if update:                                                  # #1252: a conflict is resolved (and the new head reviewed + tested) BEFORE the question, never after
         rc, out, new = update()
         if rc or new: raise MergeOkUpdated(rc, out, new)
-    if merge_ok.has_task_gate(d.get("labels")):                  # #6529: the task gates it on his answer: the card, no approver and no review stands in
+    if merge_ok.has_task_gate(d.get("labels")):                # #6529: the task gates it on his answer: the card, no approver and no review stands in
         _R().MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
         raise _R().MergeOkWaiting(f"PR #{pr} waits for the owner's merge-OK: its task says so (head {sha[:7]})", pr=pr, sha=sha, issues=issues, owner=True)
-    if _R().AUTO_OK(pr, sha, d) and _R().model_gate_cleared(pr, sha, issues): return   # #2644: and an Opus medium+ review on this head; #1910: PASS + green CI + no owner reason: no card, no approver
-    if _R().APPROVER_OK(pr, sha, d): return                           # #1607: the separate Opus approver approved this exact head
+    if not his and _R().AUTO_OK(pr, sha, d) and _R().model_gate_cleared(pr, sha, issues): return   # #2644: and an Opus medium+ review on this head; #1910: PASS + green CI + no owner reason: no card, no approver
+    if not his and _R().APPROVER_OK(pr, sha, d): return                      # #1607: the separate Opus approver approved this exact head
     _R().APPROVER_ASK(pr, sha, issues, d, log)                        # #1607: no owner-only reason -> start the approver (once per head); else the owner's item below
     if _approver_budget(pr, issues).get("blocked"): _wait_for_approver_cap(pr, sha, issues)
     kind = _R().APPROVER_FIRST(pr, d.get("labels"), log)
@@ -1573,6 +1605,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
     if res[0] == "ended": raise _R().Ended("CI merge")
     if res[0] == "merged":
         APPROVER_NOTICE(pr, sha, log)                            # #1607: the owner hears what an agent approved for him
+        _R().OWNER_GATE_NOTE(pr, sha, _R().pr_issues(_R().pr_field(_R().gh("pr", "view", str(pr), "--json", "body", log=log)[1], "body")), log)      # #6493
         return 0, "merged PR #%d" % pr
     _R().disable_auto(pr, log)                                        # #185: not merged -> a later (unreviewed) push must not auto-merge
     if res[0] == "red": return 6, "CI RED\n" + "\n".join(res[1])

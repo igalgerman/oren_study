@@ -3,6 +3,7 @@ Run: python3 tools/runner/test_stack_blocked.py"""
 import os, json, tempfile
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 import runner as R, ready_hold as RH; R.FACTORY_MAX = 100   # #3766
+R.HIS_REASON = lambda pr, log=None: ""      # #6493: tested in test_6493_owner_gate.py
 from pathlib import Path
 
 def iss(n, *labels, body=""): return {"number": n, "labels": ["ready-for-agent", "pack", *labels], "body": body, "createdAt": f"2026-12-0{n % 9 + 1}T00:00:00Z", "title": f"t{n}"}

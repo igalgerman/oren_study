@@ -496,7 +496,7 @@ print("ok qwin #971 console sync + chat answer at once")
 # ---------- #1299: a chat OK on a merge-OK question comes into force and opens the gate for that PR head ----------
 # Real path: merge-ok question open (card only, no watchdog entry) -> qwin.chat_answer (inspector) -> final marker at once (#1360)
 # -> owner_q.gate -> merge_ok.gate_state. Records are never hand-built.
-import merge_ok as MOK
+import merge_ok as MOK; MOK.CARD_ONLY = lambda pr: ""      # #6493: tested in test_6493_owner_gate.py
 HEAD1, HEAD2 = "a" * 40, "b" * 40
 QW.answer = REAL_ANSWER; QW.log = lambda m: None
 chain[0] = [10]; QW._chain = lambda: chain[0]; QW.is_inspector = QW.is_inspector_real
@@ -648,21 +648,25 @@ chain[0] = [10]
 # a question back is still no answer, console up too
 key, t0 = mo4(); assert CM.tick(now=t0 + 5, answers=True) is False
 assert ca(key, "מאשר מיזוג?", "q")[0] != 0 and not marked and mo_gate(HEAD1) == "closed"
-# #4488: a standing approval for NAMED tasks (`chat-standing`): the live inspector only, his exact words, the issue numbers; opens only the cards of those tasks
+# #4488: a standing approval for NAMED tasks (`chat-standing`): the live inspector only, his exact words, the issue numbers, the question; counts for a PR of those tasks with no card up (#6493)
 OQ.STANDING_STATE = QW.STANDING_STATE = tmp / "standing.json"
+QUE, MOK.TASK_STATE = "merge 61 and 62?", lambda n: "open"
+def st_gate(cards=False):
+    qcs = [{"body": OQ.body(mo_question(HEAD1)[0], "#61", mo_question(HEAD1)[1], gates=(61, 62)), "author": {"login": "igalgerman"}, "reactionGroups": []}] if cards else []
+    return MOK.gate_state(7, HEAD1, [61, 62], read=lambda n: ([], qcs))
 for ch in ([99], []):
-    chain[0] = ch; rc, msg = QW.chat_standing("61,62", "approve 61 and 62", ""); assert rc == 1 and not OQ.STANDING_STATE.exists(), (ch, rc, msg)
+    chain[0] = ch; rc, msg = QW.chat_standing("61,62", "approve 61 and 62", "", QUE); assert rc == 1 and not OQ.STANDING_STATE.exists(), (ch, rc, msg)
 chain[0] = [10]
-assert QW.chat_standing("61,62", "", "")[0] == 2 and QW.chat_standing("abc", "x", "")[0] == 2 and QW.chat_standing("", "x", "")[0] == 2, "needs issue numbers and his quote"
+assert QW.chat_standing("61,62", "", "", QUE)[0] == 2 and QW.chat_standing("abc", "x", "", QUE)[0] == 2 and QW.chat_standing("", "x", "", QUE)[0] == 2 and QW.chat_standing("61", "x", "")[0] == 2, "needs issue numbers, his quote and the question"
 assert not OQ.STANDING_STATE.exists()
-key, t0 = mo4(); assert mo_gate(HEAD1) == "closed"
-assert QW.chat_standing("#61, 62", "approve 61 and 62 merges", "")[0] == 0
+key, t0 = mo4(); assert st_gate() == "closed"
+assert QW.chat_standing("#61, 62", "approve 61 and 62 merges", "", QUE)[0] == 0
 rec = json.loads(OQ.STANDING_STATE.read_text(encoding="utf-8"))[0]; assert rec["issues"] == [61, 62] and rec["quote"] == "approve 61 and 62 merges" and rec["at"], rec
-assert mo_gate(HEAD1) == "open", "his standing approval opens the card of the named tasks (issues 61 + 62) when it exists"
-assert QW.chat_standing("61", "approve 61 only", "")[0] == 0 and mo_gate(HEAD1) == "open", "an earlier record stays until revoked"
-assert QW.chat_standing("62", "stop approving 62", "revoke")[0] == 0 and QW.chat_standing("61,62", "stop", "revoke")[0] == 0 and mo_gate(HEAD1) == "closed", "revoked: closed again"
-assert QW.chat_standing("61,62", "again 61 and 62", "")[0] == 0 and mo_gate(HEAD1) == "open"
-assert QW.main(["chat-standing", "61,62", "--quote", "the same"]) == 0 and QW.main(["chat-standing", "61,62", "--quote", "undo", "--revoke"]) == 0 and mo_gate(HEAD1) == "closed"
+assert st_gate() == "open" and st_gate(cards=True) == "closed", "his standing approval covers the named tasks (issues 61 + 62); a card that is up waits for his answer on it"
+assert QW.chat_standing("61", "approve 61 only", "", QUE)[0] == 0 and st_gate() == "open", "an earlier record stays until revoked"
+assert QW.chat_standing("62", "stop approving 62", "revoke")[0] == 0 and QW.chat_standing("61,62", "stop", "revoke")[0] == 0 and st_gate() == "closed", "revoked: closed again"
+assert QW.chat_standing("61,62", "again 61 and 62", "", QUE)[0] == 0 and st_gate() == "open"
+assert QW.main(["chat-standing", "61,62", "--quote", "the same", "--question", QUE]) == 0 and QW.main(["chat-standing", "61,62", "--quote", "undo", "--revoke"]) == 0 and st_gate() == "closed"
 assert QW.main(["chat-standing", "61,62", "--bogus", "--quote", "q"]) == 2, "unknown flags are refused"
 OQ.STANDING_STATE = QW.STANDING_STATE = OQ.R.RUNS / "qwin_standing.json"
 R.CFG["console_answers"] = False; CM.CONF.write_text(CONF_OK)

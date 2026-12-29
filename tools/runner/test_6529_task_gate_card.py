@@ -125,8 +125,11 @@ reset(); put(6499, 6493); sweep()
 real = R.APPROVER_OK, R.AUTO_OK, R._approved_for, R.REVIEW_OK
 R.APPROVER_OK = R.AUTO_OK = R._approved_for = R.REVIEW_OK = lambda *a, **k: True
 assert R.merge_block(6499) != "", "an approver approval is not his answer"
-OQ.STANDING_STATE.write_text(json.dumps([{"issues": [6493], "quote": "yes", "at": "2026-12-22T10:00:00Z"}]), encoding="utf-8")
+OQ.STANDING_STATE.write_text(json.dumps([{"issues": [n], "quote": "yes", "question": "may it merge?", "at": "2026-12-22T10:00:00Z", "until": "2099-01-01T00:00:00Z"} for n in (6493, 91, 93)]), encoding="utf-8")
 assert R.MERGE_OK(6499, H1, [6493]) == "closed" and R.STANDING(6499, H1, [6493]) == "closed" and R.merge_block(6499) != "", "a standing approval is not his answer on this card"
+M.TASK_STATE = lambda n: "open"      # ... nor before the card is up, on files a standing approval may open (the other half: the same PR with no task gate)
+put(90, 91, files=PLAIN_FILES, verdict="VERDICT: PASS", gate=""); put(92, 93, files=PLAIN_FILES, verdict="VERDICT: PASS")
+assert R.MERGE_OK(90, H1, [91]) == "open" and R.MERGE_OK(92, H1, [93]) == "closed"
 answer(6493, cards(6499, H1)[0], M.OK); assert R.merge_block(6499) == ""
 R.APPROVER_OK, R.AUTO_OK, R._approved_for, R.REVIEW_OK = real
 

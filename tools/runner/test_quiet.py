@@ -67,6 +67,7 @@ assert R.is_transient(R.GateUnreadable("cannot read the owner gate of #1")) and 
 assert not R.unreadable_gate("the owner gate of #1 is CLOSED (x)") and not R.unreadable_gate("")
 # #932: a rate-limited / empty `gh pr view` (labels, body) is unreadable (transient), never an empty PR and never BLOCKED
 _g = R.gh
+R.HIS_REASON = lambda pr, log=None: ""      # #6493: tested in test_6493_owner_gate.py
 try:
     for out, cause in (("GraphQL: API rate limit already exceeded for installation ID 1", "rate limit"), ("", "gh exit 1")):
         R.gh = lambda *a, _o=out, **k: (1, _o)
