@@ -83,6 +83,15 @@ def read_token():
     return ""
 
 
+def day_read_key():
+    """Prefer LOG_READ_KEY, then fall back to the private parent key file."""
+    key = read_token()
+    parent_key = HOME / "diag.key"
+    if not key and parent_key.is_file():
+        return parent_key.read_text(encoding="utf-8").strip()
+    return key
+
+
 def day_range(day):
     """'YYYY-MM-DD' -> (from_ms, to_ms) of that local day (DST-safe)."""
     t = time.strptime(day, "%Y-%m-%d")
@@ -366,8 +375,7 @@ def main(argv, get=None):
     try: day_range(day)
     except ValueError: print("bad day, use YYYY-MM-DD"); return 2
     if get is None:
-        key, kf = read_token(), HOME / "diag.key"
-        if not key and kf.is_file(): key = kf.read_text(encoding="utf-8").strip()
+        key = day_read_key()
         get = http_get(key, by=by)   # #1567 no local key: send none, the cloud proxy adds the read key (network secret for oren-game.pages.dev)
     else: key = "x"
     try: p, merged, n_new, n_old, whole = fetch_day(get, day)
@@ -376,7 +384,7 @@ def main(argv, get=None):
         return 1
     except (OSError, ValueError, RuntimeError) as e:   # HTTPError/URLError are OSErrors; the URL and key are not printed
         if getattr(e, "code", 0) == 401 and not key:
-            print(f"cloud log key missing (no network secret for oren-game.pages.dev; on the PC: put LOG_READ_KEY in {ENV} or the admin key in {kf})"); job_reason.say("no key"); return 2
+            print(f"cloud log key missing (no network secret for oren-game.pages.dev; on the PC: put LOG_READ_KEY in {ENV} or the admin key in {HOME / 'diag.key'})"); job_reason.say("no key"); return 2
         if getattr(e, "code", 0) == 429: job_reason.say("read failed"); print("download failed: 429, the daily limit of cloud reads of days over 3 days old is used up (#5974); do not try again today"); return 1
         job_reason.say("read failed"); print(f"download failed: {getattr(e, 'code', '') or type(e).__name__}"); return 1
     for line in summary(merged, inc): print(line)

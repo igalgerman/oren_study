@@ -683,28 +683,28 @@ def as_caller(name, cmd, now):
     old = sys.argv[0]; sys.argv[0] = name + ".py"
     try: return G.call(cmd, Fake(), now=now)
     finally: sys.argv[0] = old
-assert as_caller("watchdog", read, NOW)[0] == 0 and B.level() == "normal"      # 60% left (the answer's headers)
+assert as_caller("watchdog", read, NOW)[0] == 0 and B.level(now=NOW) == "normal"      # 60% left (the answer's headers)
 REM[0] = 1800; B.STATE.unlink(missing_ok=True); as_caller("watchdog", read, NOW + 100)                           # headers say 36%: slow
-assert B.level() == "slow", B.pct()
+assert B.level(now=NOW + 100) == "slow", B.pct(now=NOW + 100)
 assert as_caller("watchdog", read, NOW + 200)[0] == 0, "slow: the first read goes through"
 Fake.got = 0
 assert as_caller("watchdog", read, NOW + 210)[0] == 1 and Fake.got == 0, "slow: a second read within the gap is refused"
 assert as_caller("watchdog", read, NOW + 200 + B.SLOW_GAP + 1)[0] == 0, "slow: one read per gap"
 B.observe("app", 500, 5000, now=NOW)                                            # 10%: critical
-assert B.level() == "critical"
+assert B.level(now=NOW) == "critical"
 Fake.got = 0
 rc, out = as_caller("watchdog", read, NOW + 900)
 assert rc == 1 and "budget guard" in out and Fake.got == 0, "critical: a background reader makes no call"
 assert as_caller("merge", read, NOW + 900)[0] == 0 and as_caller("canary", read, NOW + 900)[0] == 0, "critical: the merger and canary still read"
 assert as_caller("watchdog", ["gh", "pr", "comment", "5", "--body", "x"], NOW + 900)[0] == 0, "writes are never slowed"
 REM[0] = 4900; B.observe("app", 4900, 5000, now=NOW)                          # reset
-assert B.level() == "normal" and as_caller("watchdog", read, NOW + 1000)[0] == 0, "back to normal at the reset"
+assert B.level(now=NOW + 1000) == "normal" and as_caller("watchdog", read, NOW + 1000)[0] == 0, "back to normal at the reset"
 # the rate log: one line per 5 min, per-reader counts, 14 days kept
 B.LOG.unlink(missing_ok=True)
 calls = [(NOW + 1000, "app", "watchdog:api", ""), (NOW + 1001, "app", "watchdog:api", ""), (NOW + 1002, "app", "merge:api", "")]
-l1 = B.log_line(calls, now=NOW + 1010)
+l1 = B.log_line(calls, now=NOW + 1010, prune_now=NOW)
 assert l1 and "watchdog:api=2" in l1 and "merge:api=1" in l1 and " normal " in l1, l1
-assert B.log_line(calls, now=NOW + 1100) is None and B.log_line(calls, now=NOW + 1010 + 300)
+assert B.log_line(calls, now=NOW + 1100) is None and B.log_line(calls, now=NOW + 1010 + 300, prune_now=NOW)
 B.LOG.write_text(f"{NOW - 15 * 86400} normal 99% old\n" + B.LOG.read_text())
 B.log_line(calls, now=NOW + 1010 + 700, prune_now=NOW)   # #3420: pruning follows REAL time (a test gives it)
 assert len(B.LOG.read_text().splitlines()) == 3, "the 14-day-old line is dropped"
@@ -1008,7 +1008,7 @@ G.LIMITED.unlink(missing_ok=True)
 # 1) a 200 whose body is a rate-limit error is not stored as a normal result
 assert rd(["gh", "api", U6], lambda c: (0, 'HTTP/2.0 200 OK\r\netag: "rl1"\r\n\r\n' + RLB))[0] == 1, "the error body is an error, not data"
 assert not list(G.ETAGS.glob("*.json")), "...and it is not stored"
-assert G.is_limited("app"), "a real, current rate limit still backs off (marked limited)"
+assert G.is_limited("app", NOW + 9000), "a real, current rate limit still backs off (marked limited)"
 G.LIMITED.unlink(missing_ok=True)
 def plant(cmd, etag, out):                                           # an old cache file written before the fix
     f = G._etag_path("app", cmd, 1); G.ETAGS.mkdir(parents=True, exist_ok=True)

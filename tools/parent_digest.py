@@ -61,7 +61,7 @@ def run(day, get=None, send=None):
     send = send or (lambda t: keep(day, t))
     if marker(day).exists(): return "already"
     if get is None:
-        key = PL.read_token()
+        key = PL.day_read_key()
         if not key: return "no key"
         get = PL.http_get(key, "digest")
     try: ev = PL.fetch_day(get, day)[1]   # #5092 through the private copy of the day

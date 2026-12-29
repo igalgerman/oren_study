@@ -376,12 +376,16 @@ def _bulk_world(n_ready):
         if "pulls" in " ".join(cmd) and "/commits" not in " ".join(cmd): return 0, _j.dumps([])
         return 0, "[]"
     sv = (R.run, RM.git_run)
-    R.run = fake_run; RM.git_run = lambda a: (gits.append(list(a)), (0, ""))[1]
+    R.run = fake_run; RM.git_run = lambda a, **kw: (gits.append(list(a)), (0, ""))[1]
     W._pr_snap_last.clear()                                   # #4172: each world reads its own list (no snapshot kept from the one before)
+    git_cache = W._sos_git.copy()
+    W._sos_git.update(at=0, heads=None)
     try:
         iss = [{"number": 300 + j, "labels": ["ready-for-agent"], "comments": [], "body": ""} for j in range(n_ready)]
         W._bulk_refuse(iss)
-    finally: R.run, RM.git_run = sv
+    finally:
+        R.run, RM.git_run = sv
+        W._sos_git.update(git_cache)
     return argv, gits
 a1, g1 = _bulk_world(1); a9, g9 = _bulk_world(9)
 repos_ = RP.both(RM.REPO)

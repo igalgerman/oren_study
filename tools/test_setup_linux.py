@@ -69,8 +69,10 @@ class Machine:
         p.write_text(f'#!{BASH}\necho "{name} $*" >> "$FAKE/calls"\n{body}\n', encoding="utf-8"); p.chmod(0o755)
 
     def run(self, *args, code=0):
+        # Keep setup and the fake machine's offset on the same clock.
+        clock_env = {key: os.environ[key] for key in ("LD_PRELOAD", "MOVED_CLOCK_S") if key in os.environ}
         p = subprocess.run([BASH, str(SCRIPT), *args], capture_output=True, text=True, timeout=60, cwd=self.top,
-                           env={"PATH": str(self.bin), "HOME": str(self.home), "FAKE": str(self.fake), "LANG": "C.UTF-8", "REAL_PYTHON": sys.executable})
+                           env={**clock_env, "PATH": str(self.bin), "HOME": str(self.home), "FAKE": str(self.fake), "LANG": "C.UTF-8", "REAL_PYTHON": sys.executable})
         out = p.stdout + p.stderr
         assert p.returncode == code, f"exit {p.returncode}, wanted {code} ({args}):\n{out}"
         assert SECRET not in out, f"a secret was printed:\n{out}"
