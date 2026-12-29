@@ -42,7 +42,7 @@ mode = json.loads((here / "mode.json").read_text())
 with open(here / "seen.jsonl", "a") as f: f.write(json.dumps({"argv": a, "env": dict(os.environ), "cwd": os.getcwd()}) + "\n")
 def tokens(pct, thread="abc-123"):
     d = home / ".codex" / "sessions" / "2026"; d.mkdir(exist_ok=True)
-    (d / f"rollout-{thread}.jsonl").write_text('{"type": "other"}\n' + json.dumps({"timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "type": "event_msg", "payload": {
+    (d / f"rollout-{thread}.jsonl").write_text('{"type": "other"}\n' + json.dumps({"timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(mode["rollout_at"])), "type": "event_msg", "payload": {
         "type": "token_count", "info": {"total_token_usage": {"input_tokens": 500, "cached_input_tokens": 100, "output_tokens": 20}},
         "rate_limits": {"primary": {"used_percent": pct, "window_minutes": 10080, "resets_at": 9999999999}, "secondary": None}}}) + "\n")
 if a[:2] == ["login", "status"]: sys.exit(mode.get("login", 0))
@@ -69,7 +69,10 @@ sys.exit(2)
 ''')
 CODEX.chmod(0o755)
 MODE_HOST = CODEX.with_name("codex-code-mode-host"); MODE_HOST.write_text("#!/bin/sh\n"); MODE_HOST.chmod(0o755)
-def mode(**kw): (WORK / "bin" / "mode.json").write_text(json.dumps(kw)); (WORK / "bin" / "seen.jsonl").write_text("")
+def mode(**kw):
+    # The launcher clears the child environment, including the moved clock.
+    (WORK / "bin" / "mode.json").write_text(json.dumps(dict(kw, rollout_at=time.time())))
+    (WORK / "bin" / "seen.jsonl").write_text("")
 def seen(): return [json.loads(l) for l in (WORK / "bin" / "seen.jsonl").read_text().splitlines()]
 mode()
 
