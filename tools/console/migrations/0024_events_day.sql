@@ -1,0 +1,2 @@
+-- #5998 one row: the diary's daily cap, per UTC day of insert, for all pushers together. day = the day, base = the newest event rowid when the day started (rows of the day = newest rowid - base), purged = rows the purge dropped that day, last = what the running purge may drop (console_part.js conEvStore / conEvPurge).
+CREATE TABLE IF NOT EXISTS con_events_day(id INTEGER PRIMARY KEY,day INTEGER NOT NULL,base INTEGER NOT NULL,purged INTEGER NOT NULL,last INTEGER NOT NULL);

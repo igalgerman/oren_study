@@ -80,6 +80,7 @@ RULE_HE = {
     "OWNER-CARD-NOT-PUSHED": "כרטיס לבעלים לא נשלח",
     "OWNER-CARD-RETIRED": "כרטיס שלא שייך לבעלים",
     "OWNER-CARD-UNSEEN": "כרטיס לבעלים לא נראה",
+    "OWNER-MERGE": "מוזג בלי תשובת הבעלים",
     "OWNER-Q-CARD-INCOMPLETE": "כרטיס שאלה חסר חלקים",
     "OWNER-Q-NO-RECORD": "שאלה בלי רשומת תשובה",
     "OWNER-Q-NON-DECISION": "תשובה שאינה החלטה",

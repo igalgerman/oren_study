@@ -202,4 +202,29 @@ assert q.go(70) == "exists" and len(q.filed) == 1 and q.reopened == [501] and q.
 q.read = GREEN; assert q.go(80) == "closed"
 q.read = {**RED, "sha": "eeeeeee5555555"}
 assert q.go(100) == "waiting" and q.go(131) == "filed" and len(q.filed) == 2
+# #6540: several PRs may merge while main's tests run: the task names every PR merged since main was last green, on filing, on a new red commit and on a reopen
+class _RG:
+    """main, newest first: 73 red, 72 replaced by it (cancelled), 71 red before it, 70 green."""
+    REPO = "o/r"; CFG = {}; ROOT = "/r"; green = True
+    rows = {"a" * 40: ("b" * 40, "Fix x (#60) (#73)", "failure"), "b" * 40: ("c" * 40, "Y (#72)", "cancelled"), "c" * 40: ("d" * 40, "Z (#71)", "failure"), "d" * 40: ("e" * 40, "Old (#70)", "success")}
+    @classmethod
+    def run(cls, cmd):
+        import json, re
+        path = cmd[-1]; sha = re.search(r"(?:commits/|head_sha=)(\w+)", path)[1]; sha = "a" * 40 if sha == "main" else sha
+        if sha == "d" * 40 and not cls.green: return 1, "HTTP 502"
+        parent, title, end = cls.rows[sha]
+        if "check-runs" in path: return 0, json.dumps({"check_runs": [{"name": "tests", "head_sha": sha, "status": "completed", "conclusion": end, "check_suite": {"id": 1}, "html_url": "u"}] if end != "cancelled" else []})
+        if "actions/runs" in path: return 0, json.dumps({"workflow_runs": [{"check_suite_id": 1, "name": "tests", "status": "completed", "conclusion": end}]})
+        return 0, json.dumps({"sha": sha, "parents": [{"sha": parent}], "commit": {"message": title + "\n\n(#1)"}, "files": []})
+real = M.default_io(_RG, print)
+v = Fake(); vio = v.io()._replace(read=real.read, group=real.group)
+assert M.tick(T0, vio, v.state) == "waiting" and M.tick(T0 + 31 * MIN, vio, v.state) == "filed"
+body = v.filed[0][1]; assert "#73, #72, #71" in body and "#70" not in body and "#60" not in body and "incomplete" not in body, body
+_RG.green = False; v.state.write_text(M.json.dumps({**M._load(v.state), "sha": "old"}))      # the green commit cannot be read: the names it has, and it says so
+assert M.tick(T0 + 40 * MIN, vio, v.state) == "exists" and "#73, #72, #71" in v.comments[-1][1] and "incomplete" in v.comments[-1][1], v.comments
+_RG.green = True; v.open = []
+assert M.tick(T0 + 50 * MIN, vio, v.state) == "exists" and v.reopened == [501] and "#73, #72, #71" in v.comments[-1][1]
+def _down(): raise OSError("no network")
+u2 = Fake(); uio = u2.io()._replace(group=_down); M.tick(T0, uio, u2.state)
+assert M.tick(T0 + 31 * MIN, uio, u2.state) == "filed" and "Fix or revert" in u2.filed[0][1], "a failed look never stops the task"
 print("test_main_red: ok")

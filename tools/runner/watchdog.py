@@ -27,7 +27,7 @@ Every minute it checks, deterministically:
   5f. #293/#1144 pcload.py, every 2 min: CPU / free RAM / heavy process counts -> .runs/pc.json, one quiet line (panel, dashboard);
       a log line + console notice only when RAM stays low > 30 min AND local work fails. Nothing is typed into a session. Never kills.
   5g. #1177 main_red.py, every 2 min: main red for 30+ min -> ONE P0 issue (tools/file.py), green again -> closed; an unreadable CI state changes nothing
-  5h. week_fill.py, every 5 min: stock below two startable tasks per allowed worker for 30 min goes to the inbox (#6445); forecast alarms retain their existing route (#3121)
+  5h. week_fill.py, every 5 min: startable under the larger of 5 and two per allowed worker -> tasks parked only by the value gate's daily cap are filed by script (#6534); still under for 10 min goes to the inbox (#6445); forecast alarms retain their existing route (#3121)
   5h. #3731 gap_check.py, every 5 min in its OWN thread (gap_check_tick only starts it): wanted lanes > running with startable work for 2 checks -> every unstarted task gets a reason code; all GOOD = EXPLAINED (request lowered, one log line); BAD = fixed remedy (max 3 per incident, 6 per day) then HELD (ONE alert, one reminder after 4 h, no push at night)
   5h. #2328 main_idle.py, every 5 min: main head has no finished tests run after main_idle_min (asked again by head_sha first, #5302) -> ONE alarm per sha (Slack dot, no owner tag, + orchestrator)
   5h. #2595 sos.py, every 2 min: no lane for 30 min with ready work / every start failing the same / poller older than the code -> ONE standing SOS task to the orchestrator, re-sent every 10 min while open, cleared when a lane runs and an issue started; a stale poller is restarted with a log line: killed when idle, else asked to exit once its lanes finish (never cuts a live run)
@@ -1219,6 +1219,7 @@ def nightly_tick():
     import backlog_upkeep; backlog_upkeep.tick(time.time(), lambda who, t: R.hc('send', who, t, timeout=30)[0], alarm, log)   # #3293: daily backlog upkeep
     import tool_update; tool_update.tick(time.time(), tool_update.Sys(), alarm, log)   # #4144: daily Claude Code + Codex update
     import starts_per_pr; starts_per_pr.tick(log)   # #1825: once a day, usage line + starts per merged PR on the daily retro issue
+    import owner_merge_audit; owner_merge_audit.tick(time.time(), alarm, log)   # #6493: once a day, merged PRs that were the owner's and have no answer of his
     import usage_review; usage_review.tick(tell, log, alarm)   # #1483: weekly usage review (one Opus agent), first run 3 Dec
     import site_grades; site_grades.run_if_due(tell, alarm, log)   # #6188: weekly model grades of the site (off until its author's OK)
     import reviewer_eval; reviewer_eval.tick(alarm, log)   # #5905: the reviewer eval set, only after its prompt, model or effort changed
@@ -3622,16 +3623,19 @@ def blockers_tick():
     r = BH.tick(time.time(), R.RUNS, c["open"] if full else None, named - {i["number"] for i in c["open"]} if full else (), w,
                 read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
     if r is not None and full:
-        try: auto_wait_pass(c, read, log, cards=stuck_wire.cards_now(time.time()))
-        except Exception as e: log(f"auto-wait: failed: {type(e).__name__}: {e}")
-    if r is not None and full:
         try:
             import groom
             path = R.RUNS / "inbox_waits.json"
             state = groom._read(path, {})
-            trusted, _ = BH.with_readings(c)
             try:
-                groom.inbox_waits(time.time(), trusted, state, lambda t: _send_to("inbox", t), log, trusted=R.trust.ok)
+                now = time.time()
+                trusted, _ = BH.with_readings(c)
+                groom.observe_wait_reholds(now, trusted, state, trusted=R.trust.ok)
+                try:
+                    auto_wait_pass(c, read, log, cards=stuck_wire.cards_now(now), wait_state=state)
+                except Exception as e:
+                    log(f"auto-wait: failed: {type(e).__name__}: {e}")
+                groom.inbox_waits(now, trusted, state, lambda t: _send_to("inbox", t), log, trusted=R.trust.ok)
             finally:
                 groom._write(path, state)
         except Exception as e: log(f"inbox waits: {e!r}")
@@ -3640,13 +3644,23 @@ def blockers_tick():
         try: import unblock_priority as UP; importlib.reload(UP); UP.tick(time.time(), R.RUNS, c["open"], log, cards=asked_issues(OQ.open_list()))      # review of 5086: a task with an open owner question waits on the owner: never raised
         except Exception as e: log(f"priority raise log failed: {e!r:.160}")      # it is a log only: the blockers rule above must not go into back-off with it
 
-def auto_wait_pass(c, read, log, *, cards=frozenset()):
+def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
     """#5830: a ready task that cannot start (its file is taken, or an open 'Blocked by') reads as blocked and names what it waits for; auto_wait.py marks and unmarks it."""
     import auto_wait as AW, ready_hold, runner_samefile, tempfile; importlib.reload(AW)
     issues, _ = AW.BH.with_readings(c)
     issues = [{**i, "labels": sorted(AW.BH.names(i))} for i in issues]
     prs, game = c.get("prs"), ready_hold.game_prs(c)
     active_prs = ready_hold.open_pr_issues(prs) | ready_hold.open_pr_issues(game)
+    now = time.time()
+
+    def judge(n):
+        if wait_state is not None:
+            wait_state.setdefault("comment_review", {})[str(n)] = True
+
+    def record_release(n):
+        if wait_state is not None:
+            wait_state.setdefault("releases", {})[str(n)] = {"at": now, "reheld": False}
+
     def edit(n, add, remove, body, *, dependency=False):
         if R.starts.releases_confirmed(n, add, remove): return False      # #5575: a confirmed park is never lifted
         args = ["issue", "edit", str(n)] + [x for a in add for x in ("--add-label", a)] + [x for a in remove for x in ("--remove-label", a)]
@@ -3656,6 +3670,7 @@ def auto_wait_pass(c, read, log, *, cards=frozenset()):
         if dependency and remove:
             if R.gh(*args)[0] != 0: return False
             if "blocked" in remove or set(remove) & AW.DEPENDENCY_HOLDS:
+                record_release(n)
                 loops.mark_decided(n, runs=R.RUNS, event="unblocked")
             args = ["issue", "edit", str(n)]
         with tempfile.TemporaryDirectory(prefix="autowait-") as d:
@@ -3664,14 +3679,13 @@ def auto_wait_pass(c, read, log, *, cards=frozenset()):
     import loops
     released = set()
     if prs is not None:
-        now = time.time()
         known_closed = {b for i in issues for b in AW.BH.in_line(i.get("body"))} - {i["number"] for i in issues}
         released = set(AW.release_waits(
             [i for i in issues if R.trust.ok(i)], read,
             lambda n, add, remove, body: edit(n, add, remove, body, dependency=True), known_closed, now,
             cards=cards, prs=active_prs | {i["number"] for i in issues if i["reading_only"]},
             guarded=lambda n: R.guard_refused(n) or R.starts.hit(n),
-            log=log, trusted=R.trust.ok,
+            log=log, trusted=R.trust.ok, judge=judge,
         ))
     held = AW.holds(issues, R, prs, game, resumes=runner_samefile._resumes)
     # #5597: the pick's own owner-order list: only orders that can start (Acceptance, ready_issues, no start check against them) keep their files
@@ -3683,7 +3697,7 @@ def auto_wait_pass(c, read, log, *, cards=frozenset()):
     pending = R.pending_nums(issues)
     AW.tick([i for i in issues if i["number"] not in released], read, edit, going=R.files_going(issues), with_pr=None if prs is None else active_prs,
             pending=pending, resumes=runner_samefile._resumes, blockers=R.blockers, log=log,
-            orders=runner_samefile.waiting_orders(ready, no_start, hold), held=held, owned=R.starts.hit,
+            orders=runner_samefile.waiting_orders(ready, no_start, hold), held=held, owned=R.starts.hit, judge=judge,
             allow_release=lambda i: (
                 not (set(R.blockers(AW.strip(i.get("body")))) - pending)
                 and not AW.protected(i)
@@ -3863,6 +3877,12 @@ def week_fill_tick():
     held = R.budget_zero.held(gv, now)
     fresh = now - (c.get("ts") or 0) <= 300
     observed = startable if fresh and c.get("open_complete") and c.get("prs") is not None else None
+    WF.reading(st, c.get("ts"), observed, allowed, held)
+    WF.save(st, R.RUNS)      # #6534: before promote(): value_gate.short() reads it, also in the file.py it starts
+    try:
+        import file as F
+        WF.promote(now, F.gh, state=st, runs=R.RUNS, blocked=R.guard_refused, log=log)
+    except Exception as e: log(f"week fill: parked entries not promoted: {e!r}")
     WF.stock_tick(now, observed, allowed, st, lambda t: _send_to("inbox", t), held=held, log=log)
     WF.tick(now, fc, startable, allowed, st, None, alarm_out, why=why, log=log, held=held)
     WF.save(st, R.RUNS)

@@ -122,3 +122,37 @@ calls.clear(); told.clear(); asked.clear()
 assert D.tick(gh3, told.append, lambda s: None, now=now, ask=lambda w, q: asked.append(w), st={}) == []
 assert told == [] and asked == [] and [a[1] for a in calls] == ["list"], (told, asked, calls)
 print("test_due authors ok")
+
+# --- #6537: GitHub cuts the answer with comments -> the same list without comments, and the pass runs ---
+def cut(how, view=lambda n: (0, json.dumps({"comments": done if n == "243" else []}))):
+    """A gh whose list WITH comments fails: how = (rc, output) of that read; `view` answers `issue view <n>`."""
+    def g(*a):
+        calls.append(a)
+        if a[:2] == ("issue", "list"):
+            if "comments" in a[-1].split(","): return how
+            return 0, json.dumps([{k: v for k, v in i.items() if k != "comments"} for i in wissues])
+        if a[:2] == ("issue", "view"): return view(a[2])
+        return 0, ""
+    return g
+EOF_ERR = (1, "unexpected end of JSON input")
+done = [{"body": D.comment_text("2026-11-27 08:00")}]
+wissues[:] = [I(240, "Due: 2026-11-28 17:30"), I(243, "Due: 2026-11-27 08:00"), I(3, "a Due: 2026-12-20 10:00 b")]
+for how in (EOF_ERR, (0, '[{"number": 240, "comm')):          # gh fails, or hands back half an answer
+    calls.clear()
+    got = D.read_open(cut(how))
+    assert [i["number"] for i in got] == [240, 243, 3] and not any("comments" in i for i in got), got
+    assert len(calls) == 2 and "author" in calls[1][-1].split(","), calls
+assert D.read_open(lambda *a: EOF_ERR) is None                 # both reads fail: unreadable, as before
+# the due pass runs: the due one goes out, the one already reminded stays quiet; the warning step needs the comments: it says so and is skipped
+logs = []; calls.clear(); told.clear()
+assert D.tick(cut(EOF_ERR), told.append, logs.append, now=now, st={}) == [240]
+assert [a[2] for a in calls if a[:2] == ("issue", "comment")] == ["240"], calls
+assert len(told) == 1 and "#240" in told[0], told
+assert any("#2894" in l and "comments" in l and "skipped" in l for l in logs), logs
+# one issue whose comments cannot be read is skipped alone (and said), the others still go out
+wissues[:] = [I(240, "Due: 2026-11-28 17:30"), I(241, "Due: 2026-11-28 17:30"), I(242, "Due: 2026-11-28 17:30")]
+bad = {"240": EOF_ERR, "241": (0, '{"comm')}
+logs = []; calls.clear(); told.clear()
+assert D.tick(cut(EOF_ERR, lambda n: bad.get(n, (0, '{"comments": []}'))), told.append, logs.append, now=now, st={}) == [242]
+for n in (240, 241): assert any(f"#{n}" in l and "comments" in l and "skipped" in l for l in logs), logs
+print("test_due cut read ok")
