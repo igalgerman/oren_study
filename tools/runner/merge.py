@@ -455,8 +455,8 @@ def effective_labels(d, issue_labels, log=None):
         names = issue_labels(n)
         if names is None: return labels, f"cannot read the PR issue labels of #{n}"
         for nm in names:
-            if nm in ("no-automerge", "owner-merge", "keep-owner"): add(nm)     # #2837, #5299: keep-owner = the issue asks for a careful look before the merge
-    if "keep-owner" in have: add("owner-merge")      # #2837: keep-owner (the PR's or its issue's) never takes the no-card route; #5299: the Opus approver decides it (kind owner-label), not an owner card
+            if nm in ("no-automerge", "owner-merge", "keep-owner", _R()._MO.TASK_GATE): add(nm)     # #2837, #5299: keep-owner = the issue asks for a careful look before the merge; #6529: the task's own gate
+    if have & {"keep-owner", _R()._MO.TASK_GATE}: add("owner-merge")     # #2837: keep-owner (the PR's or its issue's) never takes the no-card route; #5299: the Opus approver decides it (kind owner-label), not an owner card
     if _R().tier_r_files(d.get("files"), d.get("patches")): add("owner-merge")      # #1945: d["patches"] = {path: patch}, set by with_patches
     return labels, ""
 
@@ -481,7 +481,10 @@ def _handoff_pr(pr, d, log=None):
     except Exception: return False
 
 def _issue_labels(n, log=None):
-    try: return [l.get("name") for l in json.loads(_R().gh("issue", "view", str(n), "--json", "labels", log=log)[1] or "")["labels"]]
+    """The label names of issue n, plus merge_ok.TASK_GATE when its text gates the merge on the owner's answer (#6529); None = unreadable."""
+    try:
+        i = json.loads(_R().gh("issue", "view", str(n), "--json", "labels,body", log=log)[1] or "")
+        return _R()._MO.label_names({**i, "labels": i["labels"]})
     except (ValueError, KeyError, TypeError, AttributeError): return None
 ISSUE_LABELS = _issue_labels          # tests swap in a fake (#1390)
 
@@ -813,6 +816,7 @@ def merge_ok_sweep(prs, post=None, issue_labels=None, first=None, limit=SWEEP_CA
         if p.get("baseRefName") not in (None, "", _R().BRANCH): continue      # #3615: stacked on another open PR: no card until it is retargeted to main
         if not merge_rules.rollup_green(p.get("statusCheckRollup")): continue   # #2893: the one rule, newest run per check
         info = _R().pr_resume_info(p)
+        info["verdict"] = merge_ok.gate_verdict(info.get("verdict"), gated=merge_ok.has_task_gate(labels))      # #6529: the reviewer's 'merge it?' is asked by the merge card
         if _R().resume_of(info)[0] != "merge": continue
         level = tester.effective_level(info.get("review"), "".join(f"diff --git a/{f.get('path')} b/{f.get('path')}\n" for f in p.get("files") or []))   # #2709: the one level rule
         if tester.needs_test(level) and tester.parse_result(info.get("test"))[0] != "pass": continue
@@ -953,8 +957,9 @@ def _approver_ask_locked(pr, sha, issues, d, log=None):
 APPROVER_ASK = _approver_ask          # tests swap in a fake (#1607)
 
 def _approver_first_kind(pr, labels, log=None):
-    """#3049: the kind ('' = none) when this PR is no owner card only because it is one of the three approver-first kinds; #5937: 'owner-label' = a Tier R label and no owner-only reason. '' = none, None = the file list could not be read now (#4242), '' when GitHub cuts the list (the old path)."""
+    """#3049: the kind ('' = none) when this PR is no owner card only because it is one of the three approver-first kinds; #5937: 'owner-label' = a Tier R label and no owner-only reason. '' = none, None = the file list could not be read now (#4242), '' when GitHub cuts the list (the old path); '' too for a PR whose task gates it on the owner's answer (#6529: no approver decides it)."""
     import approver
+    if _R()._MO.has_task_gate(labels): return ""
     try:
         files, pt, state = _R()._approver_files_read(pr, log)
         if state == "failed": return None                      # #4242: unreadable is not 'no kind': the caller tries again next pass (None is falsy like '')
@@ -1240,8 +1245,9 @@ def his_reason(pr, log=None):
 HIS_REASON = his_reason          # tests swap in a fake (#5299)
 
 def owner_labelled(pr, labels, log=None):
-    """#6493: -> (labels, his_reason): `owner-merge` is added when the PR is the owner's and no owner label says so. Raises GateUnreadable."""
-    his = _R().HIS_REASON(pr, log)
+    """#6493: -> (labels, his_reason): `owner-merge` is added when the PR is the owner's and no owner label says so. Raises GateUnreadable.
+    #6529: `labels` = effective_labels: a PR whose task gates it on his answer is his too, whatever its files."""
+    his = _R().HIS_REASON(pr, log) or ("its task says it merges only with the owner's recorded answer" if _R()._MO.has_task_gate(labels) else "")
     return (list(labels or []) + [{"name": "owner-merge"}] if his and not merge_ok_labels(labels) else labels), his
 
 def _merge_ok_wait(pr, sha, log=None, update=None):
@@ -1276,6 +1282,9 @@ def _merge_ok_wait(pr, sha, log=None, update=None):
     if update:                                                  # #1252: a conflict is resolved (and the new head reviewed + tested) BEFORE the question, never after
         rc, out, new = update()
         if rc or new: raise MergeOkUpdated(rc, out, new)
+    if merge_ok.has_task_gate(d.get("labels")):                # #6529: the task gates it on his answer: the card, no approver and no review stands in
+        _R().MERGE_OK_POST(pr, sha, issues, d.get("title") or "", log)
+        raise _R().MergeOkWaiting(f"PR #{pr} waits for the owner's merge-OK: its task says so (head {sha[:7]})", pr=pr, sha=sha, issues=issues, owner=True)
     if not his and _R().AUTO_OK(pr, sha, d) and _R().model_gate_cleared(pr, sha, issues): return   # #2644: and an Opus medium+ review on this head; #1910: PASS + green CI + no owner reason: no card, no approver
     if not his and _R().APPROVER_OK(pr, sha, d): return                      # #1607: the separate Opus approver approved this exact head
     _R().APPROVER_ASK(pr, sha, issues, d, log)                        # #1607: no owner-only reason -> start the approver (once per head); else the owner's item below

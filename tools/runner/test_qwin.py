@@ -521,6 +521,7 @@ def mo_gate(head, key_head=HEAD1, comments=None):
     qcs = [{"body": OQ.body(mo_question(h)[0], "#61", mo_question(h)[1], gates=(61, 62)), "author": {"login": "igalgerman"}, "reactionGroups": []} for h in (HEAD1, HEAD2)]   # the current scenario's questions
     ics = comments or g3.c
     return MOK.gate_state(7, head, [61, 62], read=lambda n: (ics.get(n, []), qcs))
+R.ISSUE_LABELS = lambda n, log=None: []                   # #6529: issues 61 + 62 have no task gate (unreadable = a standing approval opens nothing)
 MOK.pr_live = lambda pr, repo=None: None                  # #3358: the PR cannot be read -> nothing is refused here (the gate still checks the head at merge)
 for cr in (False, True):                                  # #1360: in force at once, whatever console_answers says
     R.CFG["console_answers"] = cr
