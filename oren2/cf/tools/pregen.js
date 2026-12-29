@@ -33,7 +33,7 @@ const { sid, errLine } = require('./shortid.js');
 const nums = o => JSON.stringify(Object.fromEntries(Object.entries(o || {}).filter(([, v]) => typeof v === 'number')));
 const CODE = /^(budget|bad voice|cap|counter|full|google \d{3})$/;
 const DAY_MAX = 400, PER_MIN = 15, BATCH = 4;   // staging also checks the live and pending indexes on D1
-/* a sentence: plain text = game voice (Kore 0.9), else {t,v,r} (e.g. English: Despina 0.85) */
+/* a sentence: plain text = game voice (Kore 0.9), else {t,v,r} (e.g. an English clip) */
 const GV = 'he-IL-Chirp3-HD-Kore', GR = 0.9;
 const txt = x => typeof x === 'string' ? x : x.t, idOf = x => typeof x === 'string' ? x : x.v + '|' + x.r + '|' + x.t;
 const norm = x => { if (!x) return null; const o = typeof x === 'string' ? { t: x } : x; const t = String(o.t || '').slice(0, 400).trim(); if (!t) return null;
@@ -75,17 +75,17 @@ const data = (env = process.env) => { const f = KN.forms(env).forms;
   return { SENT: literal('index.html', 'SENT'), STORIES: literal('index.html', 'STORIES'), INTRO: literal('index.html', 'INTRO'), NAMED: NAMED.map(x => KN.fill(x, f)) }; };
 /* #791: an upload only from a real-name build with the secret (a dummy build would fill the voice store with the dummy name) */
 const realOk = (env = process.env) => { try { return KN.buildKind() === 'real' && KN.forms(env).kind === 'real'; } catch (e) { return false; } };
-const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], sp = s => String(s).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], en = window.__enVoice, sp = s => String(s).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   const log = (s, v = 'he-IL-Chirp3-HD-Kore', r = 0.9, en = false) => window.__nikLog && window.__nikLog(s, en, v, r);   // #5760 the text before it is spelled
   /* #5765 a Latin word inside a Hebrew line is a clip in the English voice (older pages may lack __partEn) */
-  const cut = (s, v) => window.__ttsParts(window.__fullSpell(s)).map(t => window.__partEn && window.__partEn(t) ? { t, v: 'en-US-Chirp3-HD-Despina', r: 0.85 } : v ? { t, v, r: 0.9 } : t);
+  const cut = (s, v) => window.__ttsParts(window.__fullSpell(s)).map(t => window.__partEn && window.__partEn(t) ? { t, v: en.v, r: en.r } : v ? { t, v, r: 0.9 } : t);
   const add = s => { if (s && /[א-ת]/.test(s)) { log(s); out.push(...cut(s)); } };   // #401: the same parts the game asks for
   (D.INTRO || []).forEach(x => add(x[1])); add((D.NAMED || [])[0]);
   O.WORLDS.forEach(w => { (w.intro || []).forEach(add); (w.outro || []).forEach(add); add(w.say); });
   (T.TOG || []).forEach(a => add(sp(typeof a.kid === 'function' ? a.kid('') : a.kid))); Object.values(T.RW || {}).forEach(r => add(sp(r.t))); (T.ASK || []).forEach(a => add(sp(a.t)));
   (T.WORDS || []).forEach(w => add(sp(w.w)));
   /* English words and letters (eng-word, eng-listen, eng-letter) in the English game voice */
-  (T.WORDS || []).filter(w => w.en).forEach(w => [w.en, w.en[0].toUpperCase() + '. ' + w.en].forEach(t => log(sp(t), 'en-US-Chirp3-HD-Despina', 0.85, true) || window.__ttsParts(sp(t)).forEach(t => out.push({ t, v: 'en-US-Chirp3-HD-Despina', r: 0.85 }))));
+  (T.WORDS || []).filter(w => w.en).forEach(w => [w.en, w.en[0].toUpperCase() + '. ' + w.en].forEach(t => log(sp(t), en.v, en.r, true) || window.__ttsParts(sp(t)).forEach(t => out.push({ t, v: en.v, r: en.r }))));
   [(D.NAMED || [])[1], (D.NAMED || [])[2], 'עוֹד דַּקָּה אַחַת לְסִיּוּם הַיּוֹם', 'עָצַרְנוּ לְרֶגַע.', 'עָצַרְנוּ לְרֶגַע. אַבָּא אוֹ אִמָּא יַמְשִׁיכוּ אִתְּךָ.', ...[2, 3, 4, 5].map(n => `עוֹד ${n} דַּקּוֹת לְסִיּוּם הַיּוֹם`)].forEach(add);
   (D.SENT || []).forEach(s => { add(s[0]); add(s[1]); });
   (D.STORIES || []).forEach(st => { add(st.t); st.s.forEach(add); st.q.forEach(q => add(q[0])); });
@@ -110,7 +110,7 @@ const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], sp = s =>
   tryf(() => W.PDAY.speakList().forEach(add));   /* the parent's skip / new day (#648) */
   tryf(() => T.hideList().forEach(add));   /* #1008 'What is hiding?': the name of each hidden picture, said when it is whole */
   tryf(() => T.choiceList().forEach(add));   /* #266 choice screens: each opening and each choice is its own clip */
-  tryf(() => W.ENGLISH2.speakList().forEach(t => { t = sp(t); if (/[א-ת]/.test(t)) add(t); else if (t) [0.85, 0.7].forEach(r => log(t, 'en-US-Chirp3-HD-Despina', r, true)), window.__ttsParts(t).forEach(t => out.push({ t, v: 'en-US-Chirp3-HD-Despina', r: 0.85 }, { t, v: 'en-US-Chirp3-HD-Despina', r: 0.7 })); }));   /* r 0.7: the slow replay, a second tap on the speaker (#425) */
+  tryf(() => W.ENGLISH2.speakList().forEach(t => { t = sp(t); if (/[א-ת]/.test(t)) add(t); else if (t) [en.r, en.slow].forEach(r => log(t, en.v, r, true)), window.__ttsParts(t).forEach(t => out.push({ t, v: en.v, r: en.r }, { t, v: en.v, r: en.slow })); }));   /* the slow replay, a second tap on the speaker (#425) */
   return out; };
 
 // Runs in the page, like STATIC. A failed start must leave the rest of the levels collectable.

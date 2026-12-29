@@ -29,5 +29,28 @@ const FIX = fs.readdirSync(DIR).filter(f => f.endsWith('.json')).sort();
     } catch (e) { ok(f + ': opens, start, home map, no console error', false, e.message.split('\n')[0] + ' ' + JSON.stringify(errs.slice(0, 3))); }
     await ctx.close(); };
   for (let i = 0; i < FIX.length; i += 4) await Promise.all(FIX.slice(i, i + 4).map(one));
+  const ctx = await b.newContext(L.VIEWPORT);
+  await ctx.addInitScript(() => {
+    window.__noFamily = true;
+    localStorage.setItem('oren4-v1', JSON.stringify({ v: 4, typ: { best: { 0: 12 }, wpm: 12, c: { 0: 1 } } }));
+  });
+  const p = await ctx.newPage();
+  await p.goto(L.URL);
+  const typing = await p.evaluate(() => {
+    const O = window.OREN, T = window.TAL;
+    const loaded = T.S().typ;
+    O.mergeIn({ typ: { best: { 0: 15 }, wpm: 15, c: { 0: 2 } }, ft: { typ: Date.now() + 1000 } });
+    const merged = T.S().typ;
+    O.partReset('b:type');
+    const reset = T.S().typ;
+    delete O.save.typ;
+    return { loaded, merged, reset, defaults: T.S().typ };
+  });
+  ok('a legacy typing record loads and merges with its progress intact',
+    typing.loaded.wpm === 12 && typing.loaded.best[0] === 12 && typing.loaded.c[0] === 1 &&
+    typing.merged.wpm === 15 && typing.merged.best[0] === 15 && typing.merged.c[0] === 2);
+  const emptyTyping = x => !Object.hasOwn(x, 'wpm') && Object.keys(x.best).length === 0 && Object.keys(x.c).length === 0;
+  ok('new and reset typing records have empty progress without wpm', emptyTyping(typing.defaults) && emptyTyping(typing.reset));
+  await ctx.close();
   await b.close(); L.finish('oldsaves', res);
 })().catch(e => { console.error(e); process.exit(1); });
