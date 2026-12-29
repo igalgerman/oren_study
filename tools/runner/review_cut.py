@@ -79,7 +79,7 @@ def one_context_text(acceptance, n, pr, repo, cap=ONE_CONTEXT_ACC_CAP):
     return (f"\n{ONE_CONTEXT_MARK} #4858): this replaces the mp-code-review step above: do NOT load that skill and start NO sub-agents; review in this one context. "
             "CLAUDE.md is already loaded: do not read it again; open FLOW.md only for a section you need. "
             f"Read the diff with `gh pr diff {pr} --repo {repo}` (ignore the built index.html files; a re-review reads only the delta this prompt names). "
-            f"Post ONE comment ({severity.post_how(f'gh pr comment {pr} --repo {repo} --body-file <file>')}) with two headings: Standards (CLAUDE.md + FLOW.md) and Spec (the Acceptance list below, "
+            f"Post ONE comment ({severity.post_how(severity.rest_post(repo, pr))}) with two headings: Standards (CLAUDE.md + FLOW.md) and Spec (the Acceptance list below, "
             "read for you: do not fetch it again). End it with these plain lines: `TEST: T0|T1|T2|T3`; the `TOKENS: ...` line that `python3 tools/runner/run_tokens.py` prints "
             "(run it last); `SKILLS-USED: none` (or the skills you did load); and as the last line one of `VERDICT: PASS`, `VERDICT: PASS-NOTES <notes>`, "
             "`VERDICT: PURPLE <question> merge-safe|hold` or `VERDICT: FIX <points>`."
