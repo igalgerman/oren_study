@@ -592,6 +592,18 @@ def note_all_refused(issues, now=None):
 
 PASS_LOCK_GRACE_S = 60      # #5527: a run-pass window just started has not taken pass.lock yet
 
+# Retain the last payload for each fixed read. The caller still fetches current
+# data and owns any mutable rows it passes on to the runner.
+_step_payloads = {}
+
+def _step_json(source, raw):
+    previous = _step_payloads.get(source)
+    if previous is not None and previous[0] == raw:
+        return previous[1]
+    result = json.loads(raw)
+    _step_payloads[source] = (raw, result)
+    return result
+
 def check_lanes(ts):
     import freeze
     if freeze.is_frozen(R.RUNS): return     # #139: frozen, start no runner pass
@@ -605,7 +617,7 @@ def check_lanes(ts):
     hit = R.ghcache.answer(cmd + ["--repo", R.REPO])
     rc, out = hit if hit is not None else _gh_read(*cmd[1:])
     if rc: return
-    issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
+    issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in _step_json("lane open issues", out)]
     __import__("provider_run").refusal_watch(R, issues, tell)      # #5346: Codex refused over 30 min with ready work = one alarm
     if not os.environ.get("OREN_TEST"): __import__("provider_run").setup_watch(R, tell)      # #5755: Codex enabled but not set up here = one alarm
     refresh_governor(issues)                        # #1491: no pass for 15 min -> a fresh governor value first (a stale night 0 is lifted when the meter allows)
@@ -615,9 +627,10 @@ def check_lanes(ts):
         pr = guard or R.pr_waits(n); w = pr or R.queue_holds(n); R.REFUSED.pop(n, None)      # #5915: a long CI queue starts no pass for a new task
         if w: R.REFUSED[n] = "start-guard" if guard else "pr-wait" if pr else "ci-queue"
         return w
-    ready = [i for i, _ in R.pass_now(issues, refuse=refuse_unreadable(waits, budget_s=LANE_READ_BUDGET_S, unknown_ok=True))]   # #3949: slow or refused GitHub reads never stop a pass from starting     # #2001: an issue whose PR waits (merge-OK hold, no step) is no candidate and takes no slot; #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
-    if not ready: note_all_refused(issues)          # #5056: before the extra slot's check (it runs pass_choice again)
-    ready = ready or __import__("provider_run").extra_ready(R, issues, refuse_unreadable(lambda n: R.pr_waits(n) or R.queue_holds(n), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))      # #5098: nothing for Claude, maybe one for the extra slot
+    with R.lookups_once():
+        ready = [i for i, _ in R.pass_now(issues, refuse=refuse_unreadable(waits, budget_s=LANE_READ_BUDGET_S, unknown_ok=True))]   # #3949: slow or refused GitHub reads never stop a pass from starting     # #2001: an issue whose PR waits (merge-OK hold, no step) is no candidate and takes no slot; #279: the pass's own lane check; no free lane -> no pass (and no gh call of it)
+        if not ready: note_all_refused(issues)          # #5056: before the extra slot's check (it runs pass_choice again)
+        ready = ready or __import__("provider_run").extra_ready(R, issues, refuse_unreadable(lambda n: R.pr_waits(n) or R.queue_holds(n), budget_s=LANE_READ_BUDGET_S, unknown_ok=True))      # #5098: nothing for Claude, maybe one for the extra slot
     ready = ready + R.after_pending(issues)      # #5562: a merge outside a run needs a pass for its closing step, with no start
     if not ready: return
     key, now = tuple(sorted(i["number"] for i in ready)), time.time()
@@ -780,25 +793,29 @@ def review_passed(nums, events=None, ever=False):
     return ok
 
 def cleanup(ts):
+    ts = [t for t in ts if FINISHED_RE.match(t.get("name") or "")
+          and (t.get("state") != "live" or re.match(r"^(issue|review|run|intake)-\d+", t.get("name") or ""))]
+    if not ts: return
     rc, out = R.gh("issue", "list", "--state", "all", "--limit", "300", "--json", "number,state,labels")
     if rc: return
-    iss = json.loads(out)
+    iss = _step_json("cleanup issues", out)
     closed = {i["number"] for i in iss if i["state"] == "CLOSED"}
     blocked = {i["number"] for i in iss if any(l["name"] == "blocked" for l in i["labels"])}
     human = {i["number"] for i in iss if any(l["name"] == "ready-for-human" for l in i["labels"])}
     rows, now, stale, old = [], time.time(), set(), set()
     for t in ts:
         name = t.get("name") or ""
-        if not FINISHED_RE.match(name): continue
         if t.get("state") == "live" and t.get("status") in ("done", "idle"):
             q = now - quiet_since.setdefault(name, now)
             if q >= IDLE_MIN * 60: stale.add(name)
             if q >= PARKED_MIN * 60: old.add(name)
         else: quiet_since.pop(name, None)
-        if t.get("state") == "live" and not re.match(r"^(issue|review|run|intake)-\d+", name): continue   # never touch live watchdog etc.
         mk = "VERDICT:" if name.startswith("review-") else "RESULT:"
-        marker = t.get("state") == "live" and t.get("status") in ("done", "idle") and bool(R.find_marker(screen_tail(name, 40), mk))
-        waiting = t.get("state") == "live" and name.startswith("intake-") and R.waiting_now(t.get("status"), screen_tail(name, 40))
+        idle = t.get("state") == "live" and t.get("status") in ("done", "idle")
+        intake = t.get("state") == "live" and name.startswith("intake-")
+        tail = screen_tail(name, 40) if idle or intake else ""
+        marker = t.get("state") == "live" and t.get("status") in ("done", "idle") and bool(R.find_marker(tail, mk))
+        waiting = t.get("state") == "live" and name.startswith("intake-") and R.waiting_now(t.get("status"), tail)
         rows.append({**t, "name": name, "marker": marker, "waiting": waiting})
     nums = {int(m.group(1)) for t in rows for m in [re.match(r"^\w+-(\d+)", t["name"])] if m}
     busy = {n for n in nums if R.FileLock(f"issue-{n}").held_by_other()}
@@ -3035,8 +3052,9 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
         if os.environ.get("OREN_TEST") == "1" and "#1161" in str(e): return   # #2153: a test run never makes the real gh read (runner.real_gh_blocked raised: the step crashed every pass); a test with a fake gh still runs
         raise
     if rc: return
-    prs = json.loads(out)
-    parked = open_numbers_with_label("blocked") or set()   # #4692: from the shared list
+    prs = _step_json("review gap PRs", out)
+    labels = open_issue_labels() or {}
+    parked = {n for n, names in labels.items() if "blocked" in names}
     owned = run_owned(prs, windows() if ts is None else ts, parked, locked_issues())
     try:                                                                      # #3647: a verdict of a hand / gap / late-lane review start is logged (model + effort of the start), whenever its comment came
         import hand_review
@@ -3045,7 +3063,7 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
     except Exception as e: log(f"#3647 review log settle failed: {e!r}")
     seen = read_state(path)
     import review_log
-    express = open_numbers_with_label("express") or set()      # #6440: an express PR's first review starts when it opens (once per PR: not in `seen` yet)
+    express = {n for n, names in labels.items() if "express" in names}      # #6440: an express PR's first review starts when it opens (once per PR: not in `seen` yet)
     early = {p["number"] for p in prs if str(p["number"]) not in seen and _gap_issue(p) not in parked and ("express" in _labels(p) or _gap_issue(p) in express)}
     todo = [g for g in unreviewed_green(prs, now, owned, logged=lambda pr, h: review_log.logged(pr, h, R.RUNS), early=early) if seen.get(str(g[0])) != g[2]]      # #4914: an unlogged PASS is no review
     by_pr = {p["number"]: p for p in prs}
