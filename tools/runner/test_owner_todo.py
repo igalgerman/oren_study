@@ -779,7 +779,7 @@ _asked.clear(); assert T.run_check("pages-secret:oren-game/K", "o/a", _c3({})) i
 _sd4562 = json.loads(REAL_SEED.read_text(encoding="utf-8")); _by_slug = {s["slug"]: s for s in _sd4562}
 assert _by_slug["log-read-key"]["check"] == "pages-secret:oren-game/LOG_READ_KEY" and _by_slug["dot-read-key"]["check"] == "pages-secret:oren-game/DOT_READ_KEY", "the game site's own secrets say so"
 _console_cards = [s for s in _sd4562 if re.match(r"pages-secret:(?:[\w.-]+/)?CONSOLE_", s.get("check") or "") or "VAPID" in (s.get("skip_if") or "")]
-assert len(_console_cards) >= 4, "the console secret cards"
+assert len(_console_cards) >= 2, "the console secret cards"      # #5709: the two mail-code cards are gone
 _named = [s["slug"] for s in _console_cards if "oren-game" in json.dumps(s, ensure_ascii=False)]
 assert not _named, ("a console-secret card names the old project (oren-game)", _named)
 import owner_run as _OR
