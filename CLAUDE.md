@@ -51,6 +51,7 @@ This replaces any older rule that says otherwise, in any file.
 
 ## Language
 - Talk to the user in English (question cards are in Hebrew).
+- Hebrew text the owner reads uses only the names in `GLOSSARY.md` 'Names the owner sees': one name for one thing.
 - Kid-facing text in Hebrew with correct nikud; parent-facing text can be without nikud.
 
 ## Content
