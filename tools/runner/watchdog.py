@@ -27,7 +27,7 @@ Every minute it checks, deterministically:
   5f. #293/#1144 pcload.py, every 2 min: CPU / free RAM / heavy process counts -> .runs/pc.json, one quiet line (panel, dashboard);
       a log line + console notice only when RAM stays low > 30 min AND local work fails. Nothing is typed into a session. Never kills.
   5g. #1177 main_red.py, every 2 min: main red for 30+ min -> ONE P0 issue (tools/file.py), green again -> closed; an unreadable CI state changes nothing
-  5h. week_fill.py, every 5 min: stock below two startable tasks per allowed worker for 30 min goes to the inbox (#6445); forecast alarms retain their existing route (#3121)
+  5h. week_fill.py, every 5 min: startable under the larger of 5 and two per allowed worker -> tasks parked only by the value gate's daily cap are filed by script (#6534); still under for 10 min goes to the inbox (#6445); forecast alarms retain their existing route (#3121)
   5h. #3731 gap_check.py, every 5 min in its OWN thread (gap_check_tick only starts it): wanted lanes > running with startable work for 2 checks -> every unstarted task gets a reason code; all GOOD = EXPLAINED (request lowered, one log line); BAD = fixed remedy (max 3 per incident, 6 per day) then HELD (ONE alert, one reminder after 4 h, no push at night)
   5h. #2328 main_idle.py, every 5 min: main head has no finished tests run after main_idle_min (asked again by head_sha first, #5302) -> ONE alarm per sha (Slack dot, no owner tag, + orchestrator)
   5h. #2595 sos.py, every 2 min: no lane for 30 min with ready work / every start failing the same / poller older than the code -> ONE standing SOS task to the orchestrator, re-sent every 10 min while open, cleared when a lane runs and an issue started; a stale poller is restarted with a log line: killed when idle, else asked to exit once its lanes finish (never cuts a live run)
@@ -1219,6 +1219,7 @@ def nightly_tick():
     import backlog_upkeep; backlog_upkeep.tick(time.time(), lambda who, t: R.hc('send', who, t, timeout=30)[0], alarm, log)   # #3293: daily backlog upkeep
     import tool_update; tool_update.tick(time.time(), tool_update.Sys(), alarm, log)   # #4144: daily Claude Code + Codex update
     import starts_per_pr; starts_per_pr.tick(log)   # #1825: once a day, usage line + starts per merged PR on the daily retro issue
+    import owner_merge_audit; owner_merge_audit.tick(time.time(), alarm, log)   # #6493: once a day, merged PRs that were the owner's and have no answer of his
     import usage_review; usage_review.tick(tell, log, alarm)   # #1483: weekly usage review (one Opus agent), first run 3 Dec
     import site_grades; site_grades.run_if_due(tell, alarm, log)   # #6188: weekly model grades of the site (off until its author's OK)
     import reviewer_eval; reviewer_eval.tick(alarm, log)   # #5905: the reviewer eval set, only after its prompt, model or effort changed
@@ -3876,6 +3877,12 @@ def week_fill_tick():
     held = R.budget_zero.held(gv, now)
     fresh = now - (c.get("ts") or 0) <= 300
     observed = startable if fresh and c.get("open_complete") and c.get("prs") is not None else None
+    WF.reading(st, c.get("ts"), observed, allowed, held)
+    WF.save(st, R.RUNS)      # #6534: before promote(): value_gate.short() reads it, also in the file.py it starts
+    try:
+        import file as F
+        WF.promote(now, F.gh, state=st, runs=R.RUNS, blocked=R.guard_refused, log=log)
+    except Exception as e: log(f"week fill: parked entries not promoted: {e!r}")
     WF.stock_tick(now, observed, allowed, st, lambda t: _send_to("inbox", t), held=held, log=log)
     WF.tick(now, fc, startable, allowed, st, None, alarm_out, why=why, log=log, held=held)
     WF.save(st, R.RUNS)

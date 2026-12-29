@@ -134,7 +134,7 @@ os.rmdir(TMP / "tally")
 assert "no checkout" in r.checkout_for(NEW, cfg)[2]
 (TMP / "tally").mkdir()
 import runner as RU
-RU.HIS_FILE_RENAMED = lambda pr, log=None: False      # #5299: tested in test_5299_no_merge_card.py
+RU.HIS_REASON = lambda pr, log=None: ""      # #5299: tested in test_5299_no_merge_card.py
 prompt = RU.remote_worker_prompt(7, "pack", labels=LABELS)
 for want in (f"--repo {NEW}", f"Fixes {INFRA}#7", "npm test", f"gh issue comment 7 --repo {INFRA}", "lane/7", "RESULT: DONE"):
     assert want in prompt, (want, prompt)

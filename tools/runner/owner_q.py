@@ -330,7 +330,7 @@ def local_chat():
     return d if isinstance(d, dict) else {}
 
 def local_standing():
-    """#4488: the owner's standing merge approvals he gave in the inspector chat ([{issues, quote, at, revoked?}], written only by `qwin.py chat-standing`);
+    """#4488: the owner's standing merge approvals he gave in the inspector chat ([{issues, quote, question, at, until, revoked?}], written only by `qwin.py chat-standing`);
     [] when unreadable (an unreadable record approves nothing)."""
     try: d = json.loads(STANDING_STATE.read_text(encoding="utf-8"))
     except Exception: return []
@@ -1637,7 +1637,7 @@ def _cid(c):
     return m[1] if m else ""
 
 def _iso(t):
-    try: return int(time.mktime(time.strptime(t, "%Y-%m-%dT%H:%M:%SZ"))) - time.timezone
+    try: return calendar.timegm(time.strptime(t, "%Y-%m-%dT%H:%M:%SZ"))      # #6493: not mktime: an hour off in summer time
     except (TypeError, ValueError): return 0
 
 def archive_plan(cs, now=None):

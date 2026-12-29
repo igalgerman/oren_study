@@ -4,14 +4,13 @@ Follows the design comment of 28 Dec on #6444. The upgrade, a restart and the on
 
 ## 1. The server readings
 
-**Not read yet.** The cloud run that wrote this page cannot reach the server, so nothing below is measured there. To read (read only, as the factory user, from the
-checkout): `python3 tools/move/selfcheck.py --read`. Put the three lines here, start a line with "Read from the server on <date>", and correct the page where they differ from the code.
+Read from the server on 2026-12-29 with `python3 tools/move/selfcheck.py --read` (read only, as the factory user). The readings agree with the code.
 
 | Question | What the code says | Read on the server |
 |---|---|---|
-| Do security updates install by themselves? | `tools/move/harden.py` installs unattended-upgrades and turns both daily settings on | not read |
-| Is a restart waiting? | the code sets no `Automatic-Reboot`; with the Ubuntu default a new kernel waits for a restart | not read |
-| Which system version is offered? | #6444 says Ubuntu 26.04.1 | not read |
+| Do security updates install by themselves? | `tools/move/harden.py` installs unattended-upgrades and turns both daily settings on | yes (5 updates pending) |
+| Is a restart waiting? | the code sets no `Automatic-Reboot`; with the Ubuntu default a new kernel waits for a restart | no |
+| Which system version is offered? | #6444 says Ubuntu 26.04.1 | 26.04.1 LTS |
 
 ## 2. What is watched now
 
