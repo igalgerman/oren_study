@@ -180,7 +180,7 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
             if not R._resume_file(n, "resume_capped").exists():
                 R._resume_file(n, "resume_capped").write_text("1")
                 comment(n, f"Runner: auto-resumed {k} times, still blocked; stays blocked + needs-orchestrator (PR #{info['pr']}).")
-                tell(f"#{n} still blocked after {k} auto-resumes (PR #{info['pr']}, next step {step}) - decide: fix by hand, split or close")
+                tell(f"NEEDS YOU: #{n} still blocked after {k} auto-resumes (PR #{info['pr']}, next step {step}) - decide: fix by hand, split or close")
             continue
         if cap: R.run_cap.out_for_rereview(n, info.get("sha", ""))   # #3699: the watchdog must not read the labels going as the planner's release
         hold = ["blocked", "needs-orchestrator"] + (sorted(R.NL.NO_LANE) + ["parked-final"] if cap else [])
@@ -247,7 +247,7 @@ def orphan_resumes(issues, live, lookup, queue, log, seen, now, locked=None, whe
         if k >= MAX_ORPHAN_RESUMES and not waits:
             if not R._resume_file(n, "orphan_capped").exists():
                 R._resume_file(n, "orphan_capped").write_text("1")
-                if tell: tell(f"#{n} in-progress with no live run and an open PR #{info['pr']}, already picked up {k} times: decide (fix by hand, split or close)")
+                if tell: tell(f"NEEDS YOU: #{n} in-progress with no live run and an open PR #{info['pr']}, already picked up {k} times: decide (fix by hand, split or close)")
             continue
         R.set_resume(n, step, red, info.get("sha", ""))
         if not waits: R._resume_file(n, "orphans").write_text(str(k + 1))
