@@ -549,14 +549,46 @@ for it, lk, wh in ((I(833, IP + ["manual"]), look, None), (I(833, IP), look, lam
                    (I(833, IP), {833: {**rev, "verdict": "VERDICT: PURPLE q? hold"}}, None)):
     got, q, *_ = orph([it], lk, seen={"833": 1.0}, now=1000.0, **({"where": wh} if wh else {}))
     assert got == [] and not q, (it, lk)
-# at most 3 pickups per issue, then it stays with the orchestrator (told once)
+# at most 3 pickups per issue at a step that starts a model, then it stays with the orchestrator (told once)
 all_told = []
 for k in range(5):
-    got, q, lg, told = orph([I(900, IP)], {900: rev}, seen={"900": 1.0}, now=1000.0)
+    got, q, lg, told = orph([I(900, IP)], {900: {**rev, "verdict": ""}}, seen={"900": 1.0}, now=1000.0)
     all_told += told
-    if k < 3: assert got == [(900, "merge")], k
+    if k < 3: assert got == [(900, "review")], k
     else: assert got == [] and not q, k
 assert len(all_told) == 1 and "#900" in all_told[0], all_told
+# #6555: a merge step that only waited (main held) uses no pickup, and a PR that used them all still goes on to the merge (#6457 / #6498 waited 2 hours)
+for k in range(5):
+    got, q, lg, told = orph([I(901, IP)], {901: rev}, seen={"901": 1.0}, now=1000.0)
+    assert got == [(901, "merge")] and not told, (k, got, told)
+got, q, lg, told = orph([I(900, IP)], {900: rev}, seen={"900": 1.0}, now=1000.0)
+assert got == [(900, "merge")] and not told, "capped at review earlier, passed since: the merge is not held back"
+# #6555: a runner process that died leaves its issue lock with a dead pid. A local run is put back in line (ready-for-agent) within 15 minutes;
+# a live run, a cloud run (no lock of a dead process here, or the cloud worker may still work) is not touched
+def dead_run(n, where="local", dead=True, seen=None, now=1000.0, locked=(), live=()):
+    freed, q, lg = [], [], []
+    got = r.orphan_resumes([I(n, IP)], set(live), {}.get, q.append, lg.append, {} if seen is None else seen, now, locked=lambda k: k in locked,
+                           where=lambda k: where, dead=lambda k: dead, free=freed.append)
+    return freed, got, q, lg
+seen = {}
+assert dead_run(950, seen=seen)[0] == [] and "950" in seen, "first sight: only noted"
+freed, got, q, lg = dead_run(950, seen=seen, now=1000.0 + 301)
+assert freed == [950] and not got and not q and "#950" in lg[0] and "dead" in lg[0] and "950" not in seen, (freed, lg)
+assert r.ORPHAN_GRACE_S + 2 * 120 <= 15 * 60, "seen twice by a step that runs every 2 minutes"
+for kw in ({"dead": False}, {"where": "remote"}, {"locked": [950]}, {"live": [950]}):
+    assert dead_run(950, seen={"950": 1.0}, **kw)[0] == [], kw
+# the real lock: dead pid = dead process; a live pid and no lock file are not
+_lk, r.RUNS = r.RUNS, Path(__import__("tempfile").mkdtemp(prefix="runs-6555-"))
+try:
+    assert not r.dead_run(960), "no lock file: nothing proves a runner died (a cloud session has none)"
+    (r.RUNS / "issue-960.lock").write_text("999999999\n\n0", encoding="utf-8"); assert r.dead_run(960)
+    with r.FileLock("issue-961"): assert not r.dead_run(961)
+    moved = []
+    _sl, r.set_labels = r.set_labels, lambda n, add=(), remove=(): moved.append((n, list(add), list(remove))) or True
+    try: r.free_dead_run(960)
+    finally: r.set_labels = _sl
+    assert moved == [(960, ["ready-for-agent"], ["in-progress"])] and not (r.RUNS / "issue-960.lock").exists(), moved
+finally: r.RUNS = _lk
 _rs = (Path(__file__).resolve().parent / "runner.py").read_text(encoding="utf-8")
 assert 'i["number"] not in handed' in _rs, "the stuck rule skips an orphan queued to the poller (#1209)"
 print("ok #1209 orphan in-progress resumed at its step")
