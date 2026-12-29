@@ -148,6 +148,11 @@ class InboxWaits(unittest.TestCase):
             (6061, "The command guard refused tools/test_merge.py (issue #4493).", None),
             (6061, "The command guard refused task #6061, same as task #6041.", None),
             (6061, "The command guard refused task #6041, same as task #6061.", None),
+            (6061, "Orchestrator decision (26 Dec): split. Points 2-4 go on in PR 6239 (review now). Point 1 "
+                   "(hand-run merge sweep) stays open here for a supervised session: the command guard block is "
+                   "final, no other route. The proposed fix is in the PR's 'Not done' section.", None),
+            (1, "The step was refused by the command guard #800.", None),
+            (1, "RESULT: STUCK blocked by the guard #5787 (false stop), nothing built", "until the guard fix is live."),
             (6061, "Hold: the command guard blocks the step until issue #6500 is merged.",
              "the command guard blocks the step until issue #6500 is merged."),
             (6061, "Hold released: the old wait ended.\nHold: until the owner approves the renewal charge.",

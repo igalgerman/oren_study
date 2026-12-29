@@ -105,7 +105,7 @@ COMMENT_HOLD = re.compile(r"^[ \t>*-]*(?:Hold:|Parked\b|Waits for\b|OWNER-ACTION
 BODY_HOLD = re.compile(r"^[ \t>*-]*Hold:[ \t*]*\S", re.I | re.M)
 GUARD_REFUSAL = re.compile(
     r"\bguard(?:[ \t]+\((?:rule[ \t]+)?#\d+\))?\s+(?:(?:has|still)\s+)*(?:refuses?|refused|denies|denied|blocks|blocked|rejects?|rejected|"
-    r"would not allow)\b(?!\s+(?:nothing|no\b|zero\b))"
+    r"would not allow|block(?=\s+(?:is (?:still )?(?:final|in force|active)|remains|stands)\b))\b(?!\s+(?:nothing|no\b|zero\b))"
     r"|\b(?:refused|denied|blocked|rejected) by (?:the )?(?:command |start )?guard\b", re.I)
 GUARD_PROGRESS = re.compile(r"^(?:Runner: started\b|RESULT: DONE\b)", re.I)
 GUARD_END = re.compile(r"\buntil[ \t]+(?!then\b)(.+?)(?:[.!?](?=\s|$)|$)", re.I)      # "Until then ..." names no end
@@ -177,7 +177,8 @@ class CommentHold:
 def guard_subjects(line, refusal_end):
     subject = GUARD_SUBJECT.match(line)
     subjects = {int(subject[1])} if subject else set()
-    target = GUARD_OBJECT.match(line, refusal_end)
+    # A number right after the word `guard` is its rule or bug number.
+    target = None if line[:refusal_end].lower().endswith("guard") else GUARD_OBJECT.match(line, refusal_end)
     while target:
         subjects.add(int(target[1]))
         target = OTHER_OBJECT.match(line, target.end())
