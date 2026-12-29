@@ -65,11 +65,13 @@ Script: `tools/runner/remote.py start|status|send` (test: `python tools/runner/t
 An issue whose worker ran in the cloud is also reviewed in the cloud: the runner starts a fresh cloud session with
 `remote_review_prompt` (read-only, same four colours as FLOW.md). It posts ONE PR comment; the runner polls
 `remote.review_status(pr, since=<round start>)` and takes the last `VERDICT:` line (on its own line) of a comment from this round (a bold or indented line counts too).
-A session with no verdict, report or STUCK line after 45 min (`REVIEW_SILENT_S`, #6384) is taken as dead: one retry in a new session, which still reads from
-the first start. Nothing within 90 min in all (`REVIEW_WAIT_S`, #6256) or a refused start -> the issue is blocked for the orchestrator.
-The block names the real reason (#6384). At once: a `RESULT: STUCK` line about the review, on the issue or the PR (the reviewer is told to post one when it cannot
-post its comment). After 10 min: the usage limit was hit, or the PR comments cannot be read. A VERDICT on the issue or in a PR review is never taken: the review
-is asked again, then blocked. An untrusted author's VERDICT is never read; the block counts it.
+After 25 minutes without a verdict, report or STUCK line (`REVIEW_SILENT_S`), the runner starts one retry and continues
+reading from the original start for up to another 65 minutes. Silence across both attempts uses the 90-minute budget
+(`REVIEW_WAIT_S`). A refused start or an exhausted wait blocks the issue for the orchestrator with the reason.
+A review's `RESULT: STUCK` on the issue or the PR ends that attempt immediately. After 10 minutes of a persistent usage-limit
+signal, the runner retries once and still reads from the original start. A persistent failure to read PR comments is reported
+after 10 minutes. A trusted verdict in a submitted PR review counts. A verdict on the issue triggers a re-ask, and an
+untrusted author's verdict is ignored.
 A review report (`FINDING:` / `TEST: T<n>` / `SKILLS-USED:` / `TOKENS:` lines, `## Standards` / `## Spec`, the Claude Code footer) still with no `VERDICT:` line after 10 min is asked again once, in a new session (#6256).
 RED (`VERDICT: FIX`) goes back to the worker's session (`remote.py send`, id kept in `.runs/<n>/remote.json`); if there is no
 session or the send fails, a new cloud fix session checks out `lane/<n>`. The fix reports `RESULT: DONE` on the issue as before.

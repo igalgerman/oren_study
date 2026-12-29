@@ -54,10 +54,10 @@ class CloudReview(unittest.TestCase):
     def sleep(self, seconds):
         self.tick += seconds
 
-    def review(self):
+    def review(self, start=None, join=""):
         return R.cloud_review(
-            1, 2, "", self.start, lambda since: remote.review_status(2, since=since, repo="test/repo"),
-            task="Review the PR", clock=lambda: self.tick, sleep=self.sleep,
+            1, 2, "", start or self.start, lambda since: remote.review_status(2, since=since, repo="test/repo"),
+            task="Review the PR", join=join, clock=lambda: self.tick, sleep=self.sleep,
         )[:2]
 
     def note(self, body, login=None):
@@ -70,6 +70,19 @@ class CloudReview(unittest.TestCase):
         self.assertIn("reviewer could not read the diff", body)
         self.assertEqual(verdict, "")
         self.assertEqual(self.tick, 60)
+
+    def test_joined_stuck_review_gets_one_fresh_session(self):
+        self.notes = [self.note("RESULT: STUCK reviewer could not read the diff")]
+
+        def start(*args):
+            result = self.start(*args)
+            self.notes.clear()
+            self.comments = [self.note("VERDICT: PASS")]
+            return result
+
+        self.assertEqual(self.review(start, join="1970-01-01T00:01:00Z"),
+                         ("VERDICT: PASS", "VERDICT: PASS"))
+        self.assertEqual(len(self.starts), 1)
 
     def test_pr_comment_verdict_formatting(self):
         for body in ("    VERDICT: PASS", "**VERDICT: PASS**", "**VERDICT:** PASS"):
@@ -110,7 +123,7 @@ class CloudReview(unittest.TestCase):
         self.assertIn("silent", body)
         self.assertEqual(verdict, "")
         self.assertEqual(len(self.starts), 2)
-        self.assertLessEqual(self.starts[1] - self.starts[0], 15 * 60)
+        self.assertLessEqual(self.starts[1] - self.starts[0], 25 * 60)
 
     def test_limit_hit_session_retries_once(self):
         self.limit = True
@@ -119,6 +132,19 @@ class CloudReview(unittest.TestCase):
         self.assertEqual(verdict, "")
         self.assertEqual(len(self.starts), 2)
         self.assertLess(self.tick, 30 * 60)
+
+    def test_limit_retry_can_read_a_verdict_from_the_first_session(self):
+        self.limit = True
+
+        def start(*args):
+            result = self.start(*args)
+            if len(self.starts) == 2:
+                self.comments = [self.note("VERDICT: PASS")]
+            return result
+
+        # The comment becomes visible on the retry but was created during the first attempt.
+        self.assertEqual(self.review(start), ("VERDICT: PASS", "VERDICT: PASS"))
+        self.assertEqual(len(self.starts), 2)
 
     def test_failed_pr_comment_read_reports_the_error(self):
         self.read_error = "read refused"
