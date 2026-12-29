@@ -1,0 +1,9 @@
+{
+ "id": "6613",
+ "file": "6613_guard_refusals.py",
+ "status": "pending",
+ "kind": "owner-only",
+ "reason": "settings",
+ "added": "2026-12-29T20:10:00Z",
+ "note": "#6613: submit the command guard proposal through an owner-run PR after review; --check previews without writing"
+}

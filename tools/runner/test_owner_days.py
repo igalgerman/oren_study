@@ -145,6 +145,10 @@ now = FRI + 16 * H
 quiet = [{"at": now - 4 * H + k * H, "week": 80 + k * 0.4, "busy": 2} for k in range(5)]          # 1.6 points: the factory alone explains it
 using = [{"at": now - 4 * H + k * H, "week": 80 + k * 1.0, "busy": 2} for k in range(5)]          # 4 points: someone else is working
 assert O.idle(quiet, rates, now) and not O.idle(using, rates, now) and not O.idle(quiet, rates, FRI + 9 * H) and not O.idle(quiet, None, now)
+# #6592: unrecorded use (`unknown`) is not factory use either, else it hides that someone else is working
+unrec = {**rates, "base_h": 0.5, "by_cause": {"other": 0.1, "unknown": 0.2}}
+some = [{"at": now - 4 * H + k * H, "week": 80 + k * 0.75, "busy": 2} for k in range(5)]        # 3 points: 1.4 more than the factory explains
+assert not O.idle(some, unrec, now) and O.idle(quiet, unrec, now)
 if (RUNS / O.NAME).exists(): (RUNS / O.NAME).unlink()
 lanes8 = [{"at": now - 10 * H, "week": 76, "busy": 8}]                              # the factory ran 8 lanes today: it can still burn the margin
 assert O.plan({}, RUNS, now, lanes8 + quiet, rates, RESET)(now, RESET) < O.plan({}, RUNS, now, lanes8 + using, rates, RESET)(now, RESET)

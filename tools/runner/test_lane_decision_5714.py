@@ -45,8 +45,9 @@ new = watchdog.refresh_governor([], NOW + 1801)
 assert new and new["lanes"] == 3, new
 
 rules = gov_rules.load(runs)
-rules, _, _ = gov_rules.add_rule(rules, "cap", 1, 3, "agent cap", gov_rules.GOVERNOR, NOW)
-rules, _, _ = gov_rules.add_rule(rules, "boost", 20, 3, "agent boost", gov_rules.GOVERNOR, NOW)
+for kind, n in (("cap", 1), ("boost", 20)):      # #6592 no longer addable; a record written before it is still ignored
+    rules["rules"].append({"id": rules["next"], "kind": kind, "lanes": n, "start": NOW, "end": NOW + 3 * 3600, "reason": "agent", "by": gov_rules.GOVERNOR})
+    rules["next"] += 1
 gov_rules.save(rules, runs)
 (runs / "gap_check.json").write_text(json.dumps({
     "mode": "EXPLAINED", "request": 1, "at": NOW + 3601,
