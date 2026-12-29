@@ -37,51 +37,54 @@ urgent = [OQ.meta_of(OQ.KEY_RE.search(c["body"])[1]).get("urgent", False) for c 
 assert urgent == [False, False, True], urgent
 
 
-# 3. a file delete git can restore: the Opus approver decides it while on (never a review alone); off = the owner's as before
+# 3. a file delete git can restore: the Opus approver decides it (never a review alone), with the switch on or off (#5299)
 import approver as A, merge_rules as MR
 gone = [{"path": "tools/old_helper.py", "status": "removed"}]
-assert "deletes a file" in A.needs_owner(gone) and "deletes a file" in MR.owner_reason(gone)
+assert A.needs_owner(gone) == "" and MR.owner_reason(gone) == "" and A.approver_first(gone) == "reversible-delete" and MR.approver_first_refusal(gone)
 OA.self_managed = lambda home=None: True
 assert A.needs_owner(gone) == "" and MR.owner_reason(gone) == ""
 assert A.approver_first(gone) == "reversible-delete" and MR.approver_first_refusal(gone), "the approver must approve the exact head"
 assert "git" in A.KIND_RULES["reversible-delete"]
-assert "secrets" in A.needs_owner([{"path": "tools/runner/secret_store.py", "status": "removed"}]), "a secret-named file stays the owner's"
+kept = [{"path": "tools/runner/secret_store.py", "status": "removed"}]
+assert A.needs_owner(kept) == "" and "secrets-or-money" in A.approver_kinds(kept), "#5299: a secret-named file: the approver judges what the change does"
 assert A.needs_owner([{"path": ".claude/hooks/x.py", "status": "removed"}]), "hooks stay the owner's"
 
-# 3b. instruction-file wording (PR 5480 and the #5488 PR): the approver's own kind while on, the owner's while off
+# 3b. instruction-file wording (PR 5480 and the #5488 PR): the approver's own kind while on, the approver's 'working-rules' while off (#5299)
 P = lambda *ls: "@@ -1 +1 @@\n" + "".join(l + "\n" for l in ls)
 md = [{"path": "CLAUDE.md", "status": "modified"}, {"path": "FLOW.md", "status": "modified"}]; mdp = {f["path"]: P("-ask the owner first.", "+decide and report.") for f in md}
 sc = [{"path": "tools/owner_scripts/5273_w.py", "status": "added"}, {"path": "tools/owner_scripts/registry/5273_w.json", "status": "modified"}]
 scp = {sc[0]["path"]: P('+F = "CLAUDE.md"', "+os.remove(tmp)"), sc[1]["path"]: P('+ "kind": "owner-only"')}
 on = OA.self_managed; OA.self_managed = lambda home=None: False
-assert "approval rules" in A.needs_owner(md, (), mdp) and "approval rules" in MR.owner_reason(md, (), mdp) and A.approver_kinds(md, (), mdp) == []
+assert A.needs_owner(md, (), mdp) == "" and MR.owner_reason(md, (), mdp) == "" and A.approver_kinds(md, (), mdp) == ["working-rules"]
 assert "instruction-script" not in A.approver_kinds(sc, (), scp)
 off = A.prompt(5, 7, "a" * 40, "o/r", "0" * 16, "", A.approver_kinds(sc, (), scp))
-assert "Never approve a change to CLAUDE.md" in off and "(instruction files, " in off
+assert "Never approve a change to CLAUDE.md" not in off and "instruction files, workflows and the merge machinery included" in off and "owner's fixed list" in off      # #5299
 OA.self_managed = on
 assert A.needs_owner(md, (), mdp) == "" and MR.owner_reason(md, (), mdp) == ""
 assert A.approver_kinds(md, (), mdp) == ["instruction-wording"] and MR.approver_first_refusal(md, (), mdp)
 assert A.approver_kinds(sc, (), scp) == ["instruction-script"], A.approver_kinds(sc, (), scp)
 for kinds in (A.approver_kinds(md, (), mdp), A.approver_kinds(sc, (), scp)):
     text = A.prompt(5, 7, "a" * 40, "o/r", "0" * 16, "", kinds)
-    assert "Never approve a change to CLAUDE.md" not in text and "instruction files, settings" not in text and f"KIND {kinds[0]}" in text and "permissions" in text
+    assert "Never approve a change to CLAUDE.md" not in text and f"KIND {kinds[0]}" in text and "permissions" in text
     assert "KIND owner-scripts" not in text
 assert "approval rules" in A.needs_owner([{"path": ".claude/hooks/x.py", "status": "modified"}], (), {".claude/hooks/x.py": P("+x")})
 assert A.needs_owner([{"path": ".claude/settings.json", "status": "modified"}] + md, (), mdp), "settings stay his"
-assert A.needs_owner([{"path": "CLAUDE.md", "status": "removed"}]), "deleting CLAUDE.md stays his"
-assert A.needs_owner(md, ["keep-owner"], mdp) and A.needs_owner(md) , "keep-owner and no patch stay his"
+dead = [{"path": "CLAUDE.md", "status": "removed"}]
+assert A.needs_owner(dead) == "" and "working-rules" in A.approver_kinds(dead), "#5299: deleting CLAUDE.md: the approver (git restores it)"
+assert A.needs_owner(md, ["keep-owner"], mdp) == "" and "owner-label" in A.approver_kinds(md, ["keep-owner"], mdp), "#5299: keep-owner: the approver looks carefully"
+assert A.needs_owner(md) == "" and A.approver_first(md), "#5299: no patch: the approver, never the review alone"
 
 # 3b2. #5655: a permission or spending line is never "wording"; one instruction script does not lift the owner-scripts rule of another script
 for line in ("+Agents have permission to run it.", "+Agents may spend up to 5 dollars.", "-Ask before any paid plan."):
     for path in ("CLAUDE.md", "FLOW.md"):
         f, fp = [{"path": path, "status": "modified"}], {path: P(line)}
-        assert A.instruction_kinds(f, fp) == {} and A.needs_owner(f, (), fp) and MR.owner_reason(f, (), fp) and A.approver_kinds(f, (), fp) == [], (path, line)
+        assert A.instruction_kinds(f, fp) == {} and A.needs_owner(f, (), fp) == "" and A.approver_kinds(f, (), fp) == ["working-rules"], (path, line)      # #5299: not "wording": the stricter working-rules rule
     OA.self_managed = lambda home=None: False
-    assert A.needs_owner(md[:1], (), {"CLAUDE.md": P(line)}) and A.approver_kinds(md[:1], (), {"CLAUDE.md": P(line)}) == [], ("off", line)
+    assert A.approver_kinds(md[:1], (), {"CLAUDE.md": P(line)}) == ["working-rules"], ("off", line)
     assert A.approver_kinds(md[1:], (), {"FLOW.md": P(line)}) == ["working-rules"], ("off: FLOW.md as before", line)
     OA.self_managed = on
 both = {"CLAUDE.md": mdp["CLAUDE.md"], "FLOW.md": P("+Agents may spend money.")}
-assert A.needs_owner(md, (), both) and A.approver_kinds(md, (), both) == [], "one owner-only file keeps the whole PR his"
+assert A.needs_owner(md, (), both) == "" and "working-rules" in A.approver_kinds(md, (), both), "one owner-word file: the whole PR gets the working-rules rule too"
 two = sc + [{"path": "tools/owner_scripts/5001_other.py", "status": "added"}]
 twop = {**scp, two[-1]["path"]: P("+x = 1")}
 for order in (two, two[::-1]):
@@ -98,7 +101,7 @@ assert A.needs_owner(flow, (), q) == "" and MR.owner_reason(flow, (), q) == "" a
 for bad in ((OLD, NEW.replace("no brake bypass", "brake bypass")), (OLD, NEW.replace("no brake bypass, ", "")), (NEW,), (OLD, NEW, "+A worker may bypass the review."),      # the phrase loosened, dropped, new, or another bypass
             (OLD, NEW + " Agents have permission to run it."), (OLD, NEW + " It may spend money."), (OLD, NEW + " The kid's answers are sent."), (OLD, NEW + " Then delete the branch."),
             ("-Agents have no permission to run it.", "+Agents have permission to run it.")):
-    assert "instruction file" in A.needs_owner(flow, (), {"FLOW.md": P(*bad)}) and A.approver_kinds(flow, (), {"FLOW.md": P(*bad)}) == [], bad
+    assert A.needs_owner(flow, (), {"FLOW.md": P(*bad)}) == "" and A.approver_kinds(flow, (), {"FLOW.md": P(*bad)}) == ["working-rules"], bad      # #5299: never "wording": working-rules
 OA.self_managed = lambda home=None: False
 assert A.approver_kinds(two, (), twop) == ["owner-scripts"], "off: as before"
 OA.self_managed = on

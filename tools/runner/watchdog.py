@@ -191,6 +191,7 @@ def _gh_read(*a):
     except Exception: pass
     return R.gh(*a)
 import merge_rules  # #2805: the one green-rollup rule
+import precheck
 import merge_ok as MO  # #542
 import owner_q as OQ # #193: the pinned 'Questions for the owner' issue
 import backoff as BO # #842: exponential backoff + one alert for a job that keeps failing
@@ -1062,8 +1063,13 @@ def console_msgs_tick(c=None, msgs=None):
     import console; importlib.reload(console)   # no BO.due wait: a failed send is retried next tick (backoff only gives the one alert)
     (BO.failed if console.tick(alarm=alarm, c=c, msgs=msgs) else BO.ok)("console_msgs", alert=tell)
 
+def rows_braked():
+    """#6442 the database rows brake is on (d1_meter_tick switches it on and it ends at the 00:00 UTC reset)."""
+    return bool(__import__("d1_meter_tick").rows_brake_until())
+
 def topics_tick():
     """#949: the console topics table + the from-X-to-Y view, rebuilt from the gh cache by a plain script (no model); one REST search only after a new merge."""
+    if rows_braked(): return      # #6442 a database job: it waits for the daily reset
     import topics; importlib.reload(topics)
     (BO.failed if topics.tick() else BO.ok)("topics", alert=tell)
 
@@ -1100,11 +1106,13 @@ def console_views_kick():
 
 def console_state_tick():
     """#888: the status card 'מה קורה': one small json per project from the gh cache pushed to the console (a plain script, no model)."""
+    if rows_braked(): return      # #6442 a database job: it waits for the daily reset
     import console_state; importlib.reload(console_state)
     (BO.failed if console_state.tick() else BO.ok)("console_state", alert=tell)
 
 def journal_view_tick():
     """#2760: the Factory journal view (events + next-24-hours forecast) pushed to the console as project `journal` (a plain script, no model, local files only)."""
+    if rows_braked(): return      # #6442 a database job: it waits for the daily reset
     import journal_view; importlib.reload(journal_view)
     (BO.failed if journal_view.tick() else BO.ok)("journal_view", alert=tell)
 
@@ -1718,7 +1726,8 @@ def idle_tick(now=None):
 
 _nightly = {}
 def nightly_ci_tick(now=None):
-    """#2453: a failed nightly CI run (phone twins, bench, weekly infra) -> ONE alarm to the orchestrator. Never raises."""
+    """#2453: a failed nightly CI run (phone twins, bench, weekly infra) -> ONE alarm to the orchestrator. Never raises.
+    #6465: the date-bound tests its moved-clock jobs name get their tasks (tools/file.py, state .runs/nightly_dated.json)."""
     try:
         import nightly_ci_watch
         def get(path):
@@ -1726,7 +1735,11 @@ def nightly_ci_tick(now=None):
             try: return json.loads(out) if rc == 0 else None
             except ValueError: return None
         def say(t): alarm("NIGHTLY-CI", "tests-nightly", t)
-        nightly_ci_watch.tick(_nightly, get, say, now)
+        def file(title, body, labels):
+            import main_red
+            r = subprocess.run(main_red.file_cmd(title, body, labels, root=R.ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, creationflags=R.no_window())
+            return main_red.issue_number(r.stdout) if r.returncode == 0 else None
+        nightly_ci_watch.tick(_nightly, get, say, now, file=file, state_file=R.RUNS / "nightly_dated.json")
     except Exception as e: log(f"nightly ci tick failed: {e!r}")
 
 def skeptic_tick():
@@ -2764,7 +2777,7 @@ def owner_rejected_prs(prs, nums):
                 if R._approver_reject_carried(n, sha, issues, cs=cs): out.add(n)
                 continue
             if cs is None: cs = R._pr_comments(n)
-            if cs and approver.approval_state(n, sha, cs, code, R._trusted) == "rejected" and severity.owner_only_reject((approver.approver_comment(code, cs, R._trusted) or {}).get("body") or ""):
+            if cs and approver.approval_state(n, sha, cs, code, R._trusted) == "rejected" and severity.owner_card((approver.approver_comment(code, cs, R._trusted) or {}).get("body") or ""):
                 out.add(n)
         except Exception as e: log(f"owner reject read of PR #{n}: {e!r}")
     return out
@@ -2953,23 +2966,26 @@ def _gap_issue(p):
 
 _PASS_VERDICT = re.compile(r"VERDICT:\W{0,4}PASS\b")     # PASS and PASS-NOTES (#4914)
 
-def unreviewed_green(prs, now, owned=frozenset(), minutes=REVIEW_GAP_MIN, logged=None):
+def unreviewed_green(prs, now, owned=frozenset(), minutes=REVIEW_GAP_MIN, logged=None, early=frozenset()):
     """Pure (#1093): open non-draft PRs, all checks green, no auto-merge, no VERDICT comment newer than the head commit, quiet for
     `minutes`+, not owned by a live run -> [(PR number, issue number or None, head sha)].
     #4914: with `logged(pr, head)` a newest PASS / PASS-NOTES verdict counts only when review_log has a row for that exact head (a local sub-agent
-    review is not logged, the #2644 rule cannot count it, so the logged cloud review starts); FIX verdicts and an unknown head count as before."""
+    review is not logged, the #2644 rule cannot count it, so the logged cloud review starts); FIX verdicts and an unknown head count as before.
+    #6440: a PR number in `early` (express) gets its FIRST review when it opens: no wait for green checks or quiet time, a live run does not stop it (the claim
+    stops a second review); a failed check or a draft still does. The merge needs the green checks and the PASS on the same head, as always."""
     out = []
     for p in prs:
-        if p.get("isDraft") or p.get("autoMergeRequest") is not None or _labels(p) & set(OWNER_ONLY) or p["number"] in owned: continue
+        now_ = p["number"] in early and not any("VERDICT:" in (c.get("body") or "") for c in p.get("comments") or []) and not precheck.failed_names(p)
+        if p.get("isDraft") or p.get("autoMergeRequest") is not None or _labels(p) & set(OWNER_ONLY) or p["number"] in owned and not now_: continue
         checks = p.get("statusCheckRollup") or []
-        if not checks or not merge_rules.rollup_green(checks): continue
+        if not now_ and (not checks or not merge_rules.rollup_green(checks)): continue
         commits = p.get("commits") or []
         head = (commits[-1].get("committedDate") or "") if commits else ""
         verdicts = [(c.get("createdAt") or "", c.get("body") or "") for c in p.get("comments") or [] if "VERDICT:" in (c.get("body") or "")]
         last = max(verdicts) if verdicts else None
         unlogged = bool(last and logged and p.get("headRefOid") and _PASS_VERDICT.search(last[1]) and not logged(p["number"], p["headRefOid"]))
         if last and last[0] >= head and not unlogged: continue                # reviewed (ISO times compare as text)
-        if _age_min(p.get("updatedAt") or p.get("createdAt"), now) < minutes: continue
+        if not now_ and _age_min(p.get("updatedAt") or p.get("createdAt"), now) < minutes: continue
         out.append((p["number"], _gap_issue(p), p.get("headRefOid") or ""))
     return out
 
@@ -3006,7 +3022,9 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
     except Exception as e: log(f"#3647 review log settle failed: {e!r}")
     seen = read_state(path)
     import review_log
-    todo = [g for g in unreviewed_green(prs, now, owned, logged=lambda pr, h: review_log.logged(pr, h, R.RUNS)) if seen.get(str(g[0])) != g[2]]      # #4914: an unlogged PASS is no review
+    express = open_numbers_with_label("express") or set()      # #6440: an express PR's first review starts when it opens (once per PR: not in `seen` yet)
+    early = {p["number"] for p in prs if str(p["number"]) not in seen and _gap_issue(p) not in parked and ("express" in _labels(p) or _gap_issue(p) in express)}
+    todo = [g for g in unreviewed_green(prs, now, owned, logged=lambda pr, h: review_log.logged(pr, h, R.RUNS), early=early) if seen.get(str(g[0])) != g[2]]      # #4914: an unlogged PASS is no review
     by_pr = {p["number"]: p for p in prs}
     mine = {}      # review of 5082: the heads THIS pass marked; the save re-reads the file and adds only these, so a clear the stuck ladder made meanwhile (stuck_wire.fix_round) is not undone
     for pr, n, sha in todo:
@@ -3035,6 +3053,9 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
             free()
             res = "no issue number for the PR"
             retain_event("review_start_failed", f"review-gap|{pr}|{sha}", {"pr": pr, "head": sha[:7], "reason": "no_issue"})   # #3513
+        if pr in early:
+            if n and not s.get("ok"): seen.pop(str(pr), None); mine.pop(str(pr), None)      # a failed early start is tried again
+            log(f"#6440 express PR #{pr}: first review with its checks: {res}"); continue
         alarm("REVIEW-GAP", f"pr-{pr}", f"WATCHDOG (#1093): green PR #{pr} had no logged review after {REVIEW_GAP_MIN} min (a PASS not in review_log does not count, #4914); cloud review: {res}")
     open_nums = {str(p["number"]) for p in prs}
     seen = {k: v for k, v in {**read_state(path), **mine}.items() if k in open_nums}                  # closed PRs drop out
@@ -3212,7 +3233,7 @@ def pace_tick():
     wk, reset = pace.week_of(usage)
     now = time.time()
     import usage_split
-    pace.tick(now, wk, reset, usage_monitor.jsonl("usage_hist.jsonl", now - 86400), R.CFG, owner_push.send, runs=R.RUNS, log=log,
+    pace.tick(now, wk, reset, usage_monitor.jsonl("usage_hist.jsonl", now - 7 * 86400), R.CFG, owner_push.send, runs=R.RUNS, log=log,      # #6455: samples back to the week's last drop
               split=usage_split.sentence(usage_split.load(R.RUNS)))      # #1306
 
 def orphan_alarm(ws, terms, runs, alarm_fn):
@@ -3739,7 +3760,7 @@ def _progress_send(m):
     return R.hc("send", "orchestrator", m, timeout=30)
 
 def progress_alarm_tick():
-    """#891: every 5 min, from the gh cache: no merge/PR/commit/close/RESULT for progress_alarm_min while work is ready -> owner push (Hebrew) + inspector + orchestrator."""
+    """#891: every 5 min, from the gh cache: no merge/PR/commit/close/RESULT for progress_alarm_min while work is ready -> owner push (Hebrew) + orchestrator. #6449: 0 ready with open work -> one ringing line per stop."""
     if time.time() - _palarm["last"] < 300: return
     _palarm["last"] = time.time()
     import ghcache, progress_alarm as PA, stats, owner_push; importlib.reload(PA)
@@ -3748,7 +3769,8 @@ def progress_alarm_tick():
     issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
     ready, busy = PA.startable_count(issues, c.get("prs"), R, R.core_limit_now(), R.core_held()), len(__import__("lane_count").working(issues))      # #3062
     PA.tick(time.time(), c, stats.read_events(R.RUNS / "stats.jsonl"), ready, busy, lambda: progress_signals(c, busy, R.total_lanes()),
-            owner_push.send, _progress_send, log, frozen=freeze.is_frozen(R.RUNS))   # #1278; #2885: one owner of the alarm, no copy to the inspector
+            owner_push.send, _progress_send, log, frozen=freeze.is_frozen(R.RUNS),   # #1278; #2885: one owner of the alarm, no copy to the inspector
+            ring=owner_push.ring, open_work=PA.open_work(issues))      # #6449: 0 ready with open work: one ringing line per stop
 
 _stall = {"last": 0.0}
 def stall_alarm_tick():
@@ -4079,6 +4101,7 @@ def play_jobs_tick():
 
 def game_health_tick():
     """#1069 (G3, G6, G11): game health, 5 min gate inside. The engine reads play data and writes only the private folder + the weekly page row; the ladder (game_health_act) then files neutral issues from ids only. Own step (#445)."""
+    if rows_braked(): return      # #6442 a database job: it waits for the daily reset
     import game_health_tick as GT; importlib.reload(GT)
     r = GT.tick()
     if not r.get("ok") and not r.get("skipped"): log(f"game_health_tick: {r.get('error', 'failed')}")
@@ -4275,7 +4298,7 @@ def interaction_limit_tick():
 
 _xcap = {"last": 0.0}
 def express_cap_tick():
-    """#2475: every 10 min, over-cap express runs go back to normal (comment, no owner question); share over 30% for 2 h -> alarm; one daily line in the log."""
+    """#2475: every 10 min, express runs over X (express_lanes, #6440) go back to normal (comment, no owner question); over X for 2 h -> alarm; one daily line in the log."""
     if time.time() - _xcap["last"] < 600: return
     _xcap["last"] = time.time()
     import express_cap as X; importlib.reload(X)

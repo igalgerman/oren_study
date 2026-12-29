@@ -1081,6 +1081,7 @@ print("ok #1610 merge guard reads are never slowed")
 # merges in the same run, and a Tier R PR waits for the owner's merge-OK (MergeOkWaiting), never rc 7 / BLOCKED.
 # The fake gh applies the real guard (G.read_allowed, the one ghcache.call uses) before it answers.
 import contextlib
+import fakegh
 def _slow_ci(labels, exempt=True):
     B.STATE.unlink(missing_ok=True); B.observe_rate({"core": [1500, 5000], "graphql": [1500, 5000]}, "app")   # 30% left in both: slow (#5758: `gh pr view` is held by the GraphQL budget only)
     d = B._load(); d["_last"] = {"runner": time.time()}; B._save(d)                   # the runner read a moment ago
@@ -1091,6 +1092,8 @@ def _slow_ci(labels, exempt=True):
         ok, why = G.read_allowed(["gh", *map(str, a)], "app")
         if not ok: calls.append(("refused",) + a); return 1, why
         calls.append(a)
+        if reply := fakegh.main_ci_reply(a):
+            return reply
         if a[:2] == ("pr", "view"):
             if "state,mergeable" in a: return 0, '{"state":"OPEN","mergeable":"MERGEABLE"}'
             if "headRefOid" in a: return 0, '{"headRefOid":"%s"}' % ("a" * 40)
@@ -1101,6 +1104,7 @@ def _slow_ci(labels, exempt=True):
         return 0, ""
     saved = (RN.gh, RN.run, RN.remote.pr_where, RN.time.sleep, RN.MERGE_OK, RN.MERGE_OK_POST, RN.GATE, G.merge_reads, sys.argv[0])
     RN.gh, RN.run, RN.time.sleep = g, (lambda *a, **k: (0, "")), (lambda s: None)
+    RN.HIS_FILE_RENAMED = lambda pr, log=None: False      # #5299: tested in test_5299_no_merge_card.py
     RN.REVIEW_OK = lambda *a, **k: True      # #2644: the Opus-review log is tested in test_automerge_gate.py
     RN.remote.pr_where = lambda n, run=None, state="open", repo=None: (251, "lane/5", RN.REPO)
     RN.MERGE_OK = lambda pr, head, issues: "none"
@@ -1112,7 +1116,7 @@ def _slow_ci(labels, exempt=True):
     except RN.GateUnreadable as e: return e, calls, posted
     finally: RN.gh, RN.run, RN.remote.pr_where, RN.time.sleep, RN.MERGE_OK, RN.MERGE_OK_POST, RN.GATE, G.merge_reads, sys.argv[0] = saved
 res, calls, _ = _slow_ci([])
-assert res == (0, "merged PR #251") and ("pr", "merge", "251", "--auto", "--squash", "--match-head-commit", "a" * 40) in [c[:7] for c in calls], (res, calls)
+assert res == (0, "merged PR #251") and ("pr", "merge", "251", "--squash", "--match-head-commit", "a" * 40) in [c[:6] for c in calls], (res, calls)
 assert not any(c[0] == "refused" for c in calls), calls
 res, calls, posted = _slow_ci(["owner-merge"])
 assert isinstance(res, RN.MergeOkWaiting) and not res.unreadable and posted == [251], (res, calls)

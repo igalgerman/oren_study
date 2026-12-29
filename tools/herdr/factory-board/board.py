@@ -3,7 +3,7 @@ No network, no gh, no writes anywhere but board.json. A missing or stale source 
 never a green or red guess. The watchdog calls write() every minute (board_tick); the CLI is only for a one-off run.
 Usage: python3 board.py [RUNS_DIR] [OUT_FILE]   (default RUNS = ../../runner/.runs, OUT = RUNS/board.json)"""
 import calendar, json, os, re, sys, time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import no_lane as NL, blocker_hygiene as BH, prio_ladder as PL   # #5067: the picker's own rule for what can block; #5068: the one label rule (pure, no I/O)
@@ -46,6 +46,17 @@ def _reset_text(iso, with_day):
         if with_day: return f"{DAYS[time.localtime(t).tm_wday]} {_hhmm(t)}"
         return _hhmm(t)
     except Exception: return None
+
+def _limits(runs, now):
+    """#6455: both usage limits as the governor last saw them (governor.json < LOOP_STALE_S old), the reset as local text; None = unknown."""
+    lim = (_src(runs, "governor.json", now, "at", LOOP_STALE_S) or {}).get("limits")
+    if not isinstance(lim, dict): return None
+    out = dict(lim)
+    for key, with_day in (("week", True), ("five", False)):
+        w = lim.get(key)
+        if isinstance(w, dict) and isinstance(w.get("reset"), (int, float)):
+            out[key] = {**w, "reset": _reset_text(datetime.fromtimestamp(w["reset"], timezone.utc).isoformat(), with_day)}
+    return out
 
 def _read_at(ra):
     """usage.json read_at -> epoch seconds or None. The panel (lanes.ts usageJson) writes an ISO string; a number is kept too."""
@@ -1542,7 +1553,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
             "health": health, "voice_health": voice_health.latest(Path(runs) / voice_health.FILE, now), "agent_alarms": agent_alarms, "split_check": split, "held": _held(runs, gh),
             "gh_pct": gh_pct,
             "main_ci": None if ci is None else _ci_state(ci), "main_ci_run": ci.get("run") if ci and _ci_state(ci) == "fail" else None,
-            "usage": u,
+            "usage": u, "limits": _limits(runs, now),
             "projects": proj_rows,
             "today": today, "done_by_project": _merged_today_by_project(gh, reg, ((today or {}).get("merged") or [None])[0], now),   # #3734 the merges of today per project (they add up to the tile)
             "counts": counts, "working_estimate": bool(working_est), "why_no_more": None if counts["working"] is None or counts["allowed"] is None else why_no,   # #3404: the one sentence under Working now

@@ -22,6 +22,7 @@ import json, os, re, sys, time, urllib.parse, urllib.request
 from pathlib import Path
 sys.path.append(str(Path(__file__).resolve().parent / "runner"))
 import testguard
+import job_reason
 
 SITE = os.environ.get("OREN_SITE", "https://oren-game.pages.dev")
 HOME = Path(os.environ.get("OREN_HOME") or Path.home() / ".oren")
@@ -371,13 +372,13 @@ def main(argv, get=None):
     else: key = "x"
     try: p, merged, n_new, n_old, whole = fetch_day(get, day)
     except testguard.PlayReadBlocked as e:
-        print(e)
+        print(e); job_reason.say("read failed")   # #6441
         return 1
     except (OSError, ValueError, RuntimeError) as e:   # HTTPError/URLError are OSErrors; the URL and key are not printed
         if getattr(e, "code", 0) == 401 and not key:
-            print(f"cloud log key missing (no network secret for oren-game.pages.dev; on the PC: put LOG_READ_KEY in {ENV} or the admin key in {kf})"); return 2
-        if getattr(e, "code", 0) == 429: print("download failed: 429, the daily limit of cloud reads of days over 3 days old is used up (#5974); do not try again today"); return 1
-        print(f"download failed: {getattr(e, 'code', '') or type(e).__name__}"); return 1
+            print(f"cloud log key missing (no network secret for oren-game.pages.dev; on the PC: put LOG_READ_KEY in {ENV} or the admin key in {kf})"); job_reason.say("no key"); return 2
+        if getattr(e, "code", 0) == 429: job_reason.say("read failed"); print("download failed: 429, the daily limit of cloud reads of days over 3 days old is used up (#5974); do not try again today"); return 1
+        job_reason.say("read failed"); print(f"download failed: {getattr(e, 'code', '') or type(e).__name__}"); return 1
     for line in summary(merged, inc): print(line)
     if whole and n_new < n_old:
         print(f"server returned {n_new} events, local copy has {n_old}: kept the local events (merged by id)")

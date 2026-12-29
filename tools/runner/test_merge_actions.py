@@ -64,10 +64,13 @@ assert rr(g3, T0DIFF) == "" and rr(pj(level="T2", files=("oren2/x.js",)), TOOLDI
 assert "diff" in MR.review_refusal(g3, ""), "an unreadable diff is refused"
 assert tester.effective_level("TEST: T0", T3DIFF) == "T3" and tester.effective_level("TEST: T2", TOOLDIFF) == "T0" and tester.effective_level("TEST: T1", "") == "T1"
 
-# ---- merge.py <pr> by hand: every block -> no merge; else armed with --match-head-commit ----
+# ---- merge.py <pr>: every block prevents a merge, otherwise merge the pinned head ----
 calls, PR, ISSUE_L, DIFF = [], {}, {}, [T0DIFF]
+main_ci = "success"
 def fake_gh(*a, **k):
     calls.append(a)
+    if reply := fakegh.main_ci_reply(a, main_ci):
+        return reply
     if a[:2] == ("pr", "view"): return 0, json.dumps(PR)
     if a[:2] == ("pr", "diff"): return (0, DIFF[0]) if DIFF[0] is not None else (1, "boom")
     if a[:2] == ("pr", "merge"): return 0, ""
@@ -85,8 +88,16 @@ merges = lambda: [a for a in calls if a[:2] == ("pr", "merge")]
 def go(p, diff=T0DIFF, argv=("7",)):
     PR.clear(); PR.update(p); DIFF[0] = diff; calls.clear(); return MG.main(list(argv))
 
+main_ci = "failure"
+assert go(pj()) == 1 and not merges(), "a green PR waits while main is red"
+ISSUE_L[5] = ["P0", "main-red"]
+assert go(pj()) == 0, "the main-red repair can merge"
+ISSUE_L.clear()
+main_ci = None
+assert go(pj()) == 1 and not merges(), "pending main CI keeps the merge on hold"
+main_ci = "success"
 assert go(pj()) == 0
-m = merges(); assert len(m) == 1 and m[0][m[0].index("--match-head-commit") + 1] == H and "--squash" in m[0] and "--auto" in m[0], m
+m = merges(); assert len(m) == 1 and m[0][m[0].index("--match-head-commit") + 1] == H and "--squash" in m[0] and "--auto" not in m[0], m
 for bad in (pj(labels=("blocked",)), pj(labels=("no-automerge",)), pj(labels=("owner-merge",)),     # labels (Tier R gate is closed)
             pj(draft=True), pj(files=(".github/workflows/merge.yml",))):                            # Tier R path with no label
     assert go(bad) == 1 and not merges(), bad

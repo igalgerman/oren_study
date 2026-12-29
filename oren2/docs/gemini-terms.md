@@ -23,10 +23,11 @@ All four are in `oren2/cf/tools/make_worker.py`, on the game site, and answer 50
 |---|---|---|
 | `GET /api/tts/gm` | nothing (lists the models) | no caller in the repo |
 | `POST /api/tts/verify` | a recorded game sentence (audio), and its text unless the listen is blind | `voicecheck.js` |
+| `POST /api/tts/verify` with `blindClip` | the numbered test clip's audio and a fixed IPA transcription and naturalness prompt | `blindtest.js --rate` with the parent key |
 | `POST /api/tts/nikud` | up to 25 game sentences | `voicecheck.js` |
 | `POST /api/tts/respell` | a word, its sentence and the parent's note | `voicecheck.js` |
 
-**Who can reach them:** anyone who knows the address. The code on main checks no key on these four routes (`/api/tts/ver` next to them does). The only caller in the repo is `oren2/cf/tools/voicecheck.js`, run by the `voicecheck` job of `deploy.yml` after a deploy, or by hand. No game screen calls them, so the kid's play never sends anything to Gemini. The parent's page `/api/tts/listen` does not call Gemini itself: it stores picks and notes that `voicecheck.js` sends later.
+**Who can reach them:** the worker checks authorization on these routes. The blind clip verification path requires the parent key. No game screen calls them. The listening page stores picks, marks and notes for the tools to retrieve.
 
 `oren2/cf/tools/blindtest.js` also calls Gemini (text to speech), directly from the machine that runs it and only when `GEMINI_API_KEY` is set there. It is not a site route.
 

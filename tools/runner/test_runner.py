@@ -16,6 +16,7 @@ import sys; sys.argv.append("--dry-run")
 import repos; _GAME = repos.GAME; repos.GAME = ""   # #792: this suite is the one-repo mode (game_repo unset); two-repo cases: test_repos.py
 import runner as r; r.CFG["auto_lanes"] = False; r.CFG["review_one_context"] = False      # #2412: this suite tests the old governor rules (auto_lanes = false); test_auto_lanes.py covers the automatic ones
 import owner_q; owner_q.GATE_BACKOFF = ()   # #5547: no real retry waits in the test (they made the CI job slow)
+r.HIS_FILE_RENAMED = lambda pr, log=None: False      # #5299: tested in test_5299_no_merge_card.py
 r.REVIEW_OK = lambda *a, **k: True      # #2644: the Opus-review log is tested in test_automerge_gate.py
 def I(n, labels, t=None): return {"number": n, "labels": labels, "createdAt": t or f"2026-01-{n:02d}"}
 R = "ready-for-agent"
@@ -670,14 +671,14 @@ print("ok remote lanes")
 
 # #134: remote reviewer = a cloud session; its VERDICT comes from a PR comment
 _rp = r.remote_review_prompt(7, 9, "button crashes")
-assert "PR #9" in _rp and "#7" in _rp and "gh pr comment 9" in _rp and "gh pr diff 9" in _rp and "own line" in _rp
+assert "PR #9" in _rp and "#7" in _rp and "/issues/9/comments -F body=@" in _rp and "gh pr diff 9" in _rp and "own line" in _rp   # #6463: REST post
 assert "VERDICT: PASS-NOTES" in _rp and "VERDICT: PURPLE" in _rp and "RED" in _rp and "button crashes" in _rp   # same four colours + round-2 rule
 assert "C:/work" not in _rp and "Change NO files" in _rp                                                           # cloud: no local paths, read-only
 starts = []
 def _st(n, task, cwd): starts.append(task); return {"ok": True, "session": "session_rv", "url": "https://claude.ai/code/session_rv"}
 seq = iter([{"state": "working"}, {"state": "done", "line": "VERDICT: FIX no test", "body": "x\nVERDICT: FIX no test\n"}])
 assert r.remote_review(7, 9, "", _st, lambda: next(seq), lambda s: None, lambda: 0, 3600, 60) == ("x\nVERDICT: FIX no test\n", "VERDICT: FIX no test")
-assert "gh pr comment 9" in starts[-1]
+assert "/issues/9/comments -F body=@" in starts[-1]
 rv, v = r.remote_review(7, 9, "", lambda n, t, c: {"ok": False, "error": "403"}, lambda: {"state": "working"}, lambda s: None, lambda: 0, 60, 30)
 assert v == "" and "403" in rv
 # #322: a cloud reviewer that fails to start is retried after 60 s, then 300 s; then no verdict with the real error
@@ -1066,10 +1067,10 @@ assert _am([_ck("pass")] * 9, ["open"] * 9, grace=2)[1] == ["mark", "sleep", "sl
 assert _am([_ck("pass")], ["open"], mark_res=False)[1] == ["mark", "merge"]                   # mark failed: merge on green (old way)
 assert _am([_ck("pending")] * 99, ["open"] * 9 + ["merged"], timeout_s=60, poll_s=30)[0] == ("merged",)      # #5829: still running = still waiting
 assert _am([[]] * 99, ["open"] * 99, timeout_s=60, poll_s=30)[0] == ("timeout",)
-# order: --auto only after the review passed; a FIX verdict disables it; no lock around merging; failure disables auto
+# The runner merges directly after review and a live main CI check.
 _src = (r.HERE / "runner.py").read_text(encoding="utf-8")
 _ci = (r.HERE / "merge.py").read_text(encoding="utf-8").split("def ci_integrate", 1)[1]      # #5713
-assert '"--auto"' in _ci and "auto_refused_clean" in _ci and "disable_auto(pr, log)" in _ci and "FileLock" not in _ci
+assert "checked_merge(pr, pr_command, sha=sha)" in _ci and "auto=True" not in _ci and "main_merge_hold" in _ci and "disable_auto(pr, log)" in _ci
 _proc = _src.split("verdict = \"\"; red = \"\"", 1)[1]
 assert _proc.index('stat(n, lane, "review_pass", **me, review_model=rmodel, where=where)') < _proc.index("merge_round(")
 _fix = _proc.split('stat(n, lane, "review_fix", **me, review_model=rmodel)', 1)[0].rsplit("if kind != \"fix\":", 1)[1]
@@ -1079,7 +1080,7 @@ print("ok #185 auto-merge after PASS")
 assert r.merge_refusal('{"isDraft":false,"labels":[{"name":"core"}]}') == "" and r.merge_refusal('{"isDraft":true,"labels":[]}') == "PR is a draft"
 assert "no-automerge" in r.merge_refusal('{"isDraft":false,"labels":[{"name":"no-automerge"}]}') and "blocked" in r.merge_refusal('{"isDraft":false,"labels":[{"name":"x"},{"name":"blocked"}]}')
 assert r.merge_refusal("not json")                                                           # unreadable state: refuse
-def _ci_int(pr_json, auto_rc=(0, "ok"), sha="abc123", head=None):
+def _ci_int(pr_json, sha="abc123", head=None, main_ci="success"):
     calls = []
     def g(*a, **k):
         calls.append(a)
@@ -1088,19 +1089,22 @@ def _ci_int(pr_json, auto_rc=(0, "ok"), sha="abc123", head=None):
             return (0, pr_json) if any(str(x).startswith("isDraft,labels") for x in a) else (0, "MERGEABLE") if "mergeable" in a else (0, '{"state":"OPEN","mergeable":"MERGEABLE"}')
         if a[:2] == ("pr", "checks"): return 0, '[{"name":"tests","bucket":"pass"}]'
         if a[:2] == ("issue", "view"): return 0, '{"labels":[]}'                  # #1390: the guard reads the issue labels too
-        if a[:2] == ("pr", "merge") and "--auto" in a: return auto_rc
+        if reply := fakegh.main_ci_reply(a, main_ci): return reply
         return 0, ""
     saved = r.gh, r.run, r.remote.pr_for, r.remote.pr_where, r.time.sleep
     r.gh, r.run, r.remote.pr_for, r.remote.pr_where, r.time.sleep = g, (lambda *a, **k: (0, "")), (lambda n, run=None, state="open": (251, "claude/x")), (lambda n, run=None, state="open", repo=None: (251, "claude/x", r.REPO)), (lambda s: None)
     try: res = r.ci_integrate(185, "wt", None, None, sha)
+    except r.GateUnreadable as e:
+        res = e
     finally: r.gh, r.run, r.remote.pr_for, r.remote.pr_where, r.time.sleep = saved
     return res, calls
 r.MERGE_OK = lambda pr, head, issues: "closed"                                   # #904: Tier R PRs: no owner merge-OK here (test_merge_ok.py covers the open gate)
 _ok = '{"isDraft":false,"labels":[]}'
+_res, _c = _ci_int(_ok, main_ci="failure")
+assert isinstance(_res, r.GateUnreadable) and "main CI is red" in str(_res)
+assert not any("--auto" in x or "--squash" in x for x in _c), _c
 _res, _c = _ci_int(_ok)
-assert _res[0] == 0 and ("pr", "merge", "251", "--auto", "--squash", "--match-head-commit", "abc123") in [tuple(x[:7]) for x in _c]
-_res, _c = _ci_int(_ok, auto_rc=(1, "Pull request is in clean status"))                        # clean status -> direct merge, still tied to the head
-assert _res[0] == 0 and any(x[:4] == ("pr", "merge", "251", "--squash") and x[4:6] == ("--match-head-commit", "abc123") for x in _c)
+assert _res[0] == 0 and ("pr", "merge", "251", "--squash", "--match-head-commit", "abc123") in _c
 for _bad in ('{"isDraft":true,"labels":[]}', '{"isDraft":false,"labels":[{"name":"no-automerge"}]}', '{"isDraft":false,"labels":[{"name":"blocked"}]}'):
     _res, _c = _ci_int(_bad)
     assert _res[0] == 7 and not any("--auto" in x or "--squash" in x for x in _c) and ("pr", "merge", "251", "--disable-auto") in [tuple(x[:4]) for x in _c], _res
@@ -1162,6 +1166,7 @@ def _mg(js, gate="none"):
     calls = []
     def g(*a, **k):
         calls.append(a)
+        if reply := fakegh.main_ci_reply(a): return reply
         return (0, js) if a[:2] == ("pr", "view") else (0, '{"labels":[]}') if a[:2] == ("issue", "view") else (0, "")   # #1390: issue labels
     _M._R().gh, _g1, _G1, _N1 = g, _M._R().gh, _M._R().GATE, _OQ.gate_no_owner_ok
     _M._R().GATE = lambda n: gate
@@ -1173,7 +1178,7 @@ assert _mg('{"isDraft":false,"labels":[{"name":"blocked"}],"body":"Refs #64"}') 
 assert _mg('{"isDraft":false,"labels":[],"body":"Refs #64"}', "closed") == (1, [])
 _H = "c" * 40                                                                                   # #904: the hand merge is tied to the head too
 _rc, _m = _mg('{"isDraft":false,"labels":[],"body":"Refs #64","headRefOid":"%s"}' % _H, "open")
-assert _rc == 0 and _m == [("pr", "merge", "557", "--auto", "--squash", "--match-head-commit", _H)], _m
+assert _rc == 0 and _m == [("pr", "merge", "557", "--squash", "--match-head-commit", _H)], _m
 assert _mg('{"isDraft":false,"labels":[],"body":"Refs #64"}', "open") == (1, [])               # no readable head: refused
 print("ok #636 merge guard: labels, owner gate, no session merges")
 
@@ -1554,6 +1559,9 @@ def _cm2(seq, **kw):
     return r.ci_merge(lambda: next(it), lambda: log.append("rerun"), lambda: log.append("merge") or True, lambda s: log.append("sleep"), **kw), log
 assert _cm2([_ck("pending")] * 3, ended=iter([False, True]).__next__) == (("ended",), ["sleep"])
 assert _cm2([_ck("pass")], ended=lambda: True) == (("ended",), [])
+# #6469: already merged at the CI step = merged (deploy + close as usual); closed with no merge stays ended
+assert _cm2([_ck("pass")], ended=lambda: True, state=lambda: "merged") == (("merged",), [])
+assert _cm2([_ck("pass")], ended=lambda: True, state=lambda: "open") == (("ended",), [])
 # process_locked: a remote run whose issue got closed -> DONE, in-progress dropped, worktree + windows cleaned, no block
 import restfake
 _run_answers = restfake.wrap(lambda cmd, *a, **k: (0, '{"comments": []}' if cmd[1:3] == ["issue", "view"] else ""))   # #4301: the RESULT-line issue read is answered
@@ -2046,6 +2054,7 @@ assert 'if _R().CFG.get("ci_merge", True):' in _int and "find_pr(n)" not in _int
 def _ci_race(merge_out, final_state):
     st = {"merged": False}
     def g(*a, **k):
+        if reply := fakegh.main_ci_reply(a): return reply
         if a[:2] == ("pr", "view"):
             if "isDraft,labels,body" in a: return 0, '{"isDraft":false,"labels":[]}'
             if "mergeable" in a and "-q" in a: return 0, "MERGEABLE"
@@ -2763,30 +2772,32 @@ try:
     assert len(_made) == 1, f"one carry-over list per lane, got {len(_made)}"
 finally: r.gh = _g0; r.RUNS = _rd0
 print("ok #3229 one carry-over list")
-# #1036: merge.py merges a PR GitHub refuses to auto-merge ('clean status'); prints merged vs armed truthfully; head pinned
+# #5651: merge.py pins the reviewed head and reports the result of the direct merge.
 import merge as _M
 _SHA = "a" * 40
-def _fake(auto_rc, auto_out):
+def _fake(merge_rc, merge_out):
     calls = []
     def g(*a, **k):
         calls.append(a)
         if a[:2] == ("pr", "view"): return 0, '{"headRefOid":"%s"}' % _SHA
-        if "--auto" in a: return auto_rc, auto_out
+        if "--squash" in a: return merge_rc, merge_out
         return 0, ""
     return g, calls
-_g, _c = _fake(1, "GraphQL: Pull request Pull request is in clean status (enablePullRequestAutoMerge)")
+_g, _c = _fake(0, "")
 _rc, _line = _M.merge_pr("893", gh=_g, block=lambda p: "")
 assert _rc == 0 and "merged" in _line and "armed" not in _line, _line
 assert ("pr", "merge", "893", "--squash", "--match-head-commit", _SHA) in _c, _c
-_g, _c = _fake(0, "")
-_rc, _line = _M.merge_pr("893", gh=_g, block=lambda p: "")
-assert _rc == 0 and "armed" in _line and "not merged yet" in _line and not any(a[:3] == ("pr", "merge", "893") and "--auto" not in a for a in _c), (_line, _c)
 _g, _c = _fake(1, "some other error")
-assert _M.merge_pr("893", gh=_g, block=lambda p: "")[0] == 1 and len(_c) == 2
+assert _M.merge_pr("893", gh=_g, block=lambda p: "") == (1, "some other error")
+assert _c == [
+    ("pr", "view", "893", "--json", "headRefOid"),
+    ("pr", "view", "893", "--json", "state,files,statusCheckRollup"),
+    ("pr", "merge", "893", "--squash", "--match-head-commit", _SHA),
+], _c
 _g, _c = _fake(0, "")
 _rc, _line = _M.merge_pr("893", gh=_g, block=lambda p: "draft")
 assert _rc == 1 and "REFUSED" in _line and not [a for a in _c if a[:2] == ("pr", "merge") and "--disable-auto" not in a]        # same guard first (#2972: no merge call but the disarm)
-print("ok #1036 merge.py clean-status direct merge")
+print("ok #5651 merge.py direct merge")
 
 # #1057: silent cloud worker: ONE nudge at nudge_minutes, restart NUDGE_GRACE min later, second silence -> owner push; an answer to the nudge resets it
 _nt = [0]; _nudges = []
@@ -3012,7 +3023,7 @@ assert _pl(["pack"], _docs + _d(".github/workflows/a.yml"))["model"] == "opus"
 assert _pl(["pack"], _code, "Polish backlog (pack)")["polish"] and not _pl(["pack"], _code)["polish"]
 assert "lighter review" in r.remote_review_prompt(7, 9, "", _pl(["pack"], _docs)) and "lighter review" not in r.remote_review_prompt(7, 9)
 assert "no new polish notes" in r.remote_review_prompt(7, 9, "", _pl([], _code, "Polish backlog (core)")) and "no new polish notes" not in r.remote_review_prompt(7, 9)
-assert r.remote_review_prompt(7, 9, "red1").endswith("---" + r.TOKEN_NOTE)
+assert r.remote_review_prompt(7, 9, "red1").endswith("---" + r.severity.stuck_how(7, 9, r.REPO) + r.TOKEN_NOTE)   # #6463: the STUCK way sits in the tail, the launch cap keeps it
 assert r.remote_review_prompt(7, 9, "", None) == r.remote_review_prompt(7, 9)
 # the run loop takes the plan for every cloud review and never posts polish notes from a polish PR
 _proc2 = _src2 = Path(r.__file__).read_text(encoding="utf-8").split("def process_locked", 1)[1].split("def close_windows", 1)[0]
@@ -3428,10 +3439,11 @@ def _t2943(with_review, moved="main"):
     if with_review: review_log.record(77, A, "opus", "medium", "review", "pass", runs=runs)
     head = {"v": B}; st = {"merged": False}
     def g(*a, **k):
+        if reply := fakegh.main_ci_reply(a): return reply
         if a[:2] == ("pr", "view") and "headRefOid" in a: return 0, '{"headRefOid":"%s"}' % head["v"]
         if a[:2] == ("pr", "view"): return 0, '{"state":"%s","mergeable":"MERGEABLE"}' % ("MERGED" if st["merged"] else "OPEN")
         if a[:2] == ("pr", "checks"): return 0, '[{"name":"tests","bucket":"pass"}]'
-        if a[:2] == ("pr", "merge") and "--auto" not in a: st["merged"] = True; return 0, ""
+        if a[:2] == ("pr", "merge") and "--squash" in a: st["merged"] = True; return 0, ""
         return 1, "no"
     def mech(pr, br, log=None):
         head["v"] = C; review_log.carry(pr, B, C, runs); return 0, "", C           # like the real one: carries from the head it saw
