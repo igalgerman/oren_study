@@ -114,9 +114,11 @@ def after_hold(n, now=None):
     hit = AFTER_SEEN.get(n)
     if hit and 0 <= now - hit[0] < SEEN_TTL_S: return hit[1]
     if n not in _passed():
-        from codex_task import handed_file
+        from codex_task import approval_file, handed_file
         # The watchdog can merge a reviewed Codex PR before a lane records review_pass.
-        if not handed_file(_R().RUNS / "codex", n).is_file():
+        # A later Codex start deletes the handoff mark (record_approval): the approval record counts too.
+        runs = _R().RUNS / "codex"
+        if not (handed_file(runs, n).is_file() or approval_file(runs, n).is_file()):
             return ""
     try: pr = _merged_pr(n)
     except Exception as e: return f"waits: its PRs are unreadable ({type(e).__name__}) (#5562)"

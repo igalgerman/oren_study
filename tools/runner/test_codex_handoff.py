@@ -82,6 +82,10 @@ class CodexHandoff(unittest.TestCase):
         self.assertEqual(groom.proof_proposals(ctx, [7])[0]["evidence"][0]["ref"], 41)
         # A watchdog merge can have a review record without a lane's review_pass event.
         review_log.record(41, "a" * 40, "opus", "medium", "review", "pass", env.runs.parent)
+        # A later Codex start after the merge deletes the handoff mark; the approval record stays.
+        T.record_approval(env, 7, "words")
+        T.record_approval(env, 7, "new words")
+        self.assertFalse(T.handed(env, 7))
         with (patch.object(R, "RUNS", env.runs.parent),
               patch.dict(R.AFTER_SEEN, clear=True),
               patch.object(R.remote, "pr_for", return_value=(None, None)),
