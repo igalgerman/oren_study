@@ -1073,7 +1073,7 @@ def _fresh(mod, log=None):
                 else: sys.modules[name] = prev
                 raise
         else:
-            new = importlib.reload(cur)
+            new = reload_or_keep(cur)
     except Exception as e:
         _FRESH_FAILED[f] = t
         if log: log(f"fresh: {Path(f).name} not reloaded yet ({e!r})")
@@ -2812,7 +2812,7 @@ def hand_review_note(pr, head, n, plan, how, since=None):
 @staged("review")
 def remote_review(n, pr, round1, start, get_verdict, sleep, clock, timeout_s=REVIEW_WAIT_S, poll_s=60, ended=None, task=None, backoff=None):
     """Wait for this cloud review's verdict. Return (comment, verdict line); backoff defaults to the poll sleep."""
-    task = task or remote_review_prompt(n, pr, round1)
+    task = task or fresh_prompts().remote_review_prompt(n, pr, round1)
     if TOKEN_NOTE not in task: task += TOKEN_NOTE
     with starts.for_pr(pr):                        # #5885: the starts count on this PR's head
         s = start(n, task, CFG.get("main_checkout", "."))
@@ -3261,7 +3261,7 @@ def severity_round(n, pr, rnd, rv, verdict, side=None, title="", labels=(), post
     second = {}
     sec = S.needs_second(inscope)
     if sec and side:
-        try: second = S.parse_second(side("second", S.second_prompt(pr, cur_repo(), sec, post)))
+        try: post = cloud_post(pr, post); second = S.parse_second(side("second", S.second_prompt(pr, cur_repo(), sec, post)))
         except Exception as e: log_line(f"severity: second reviewer failed for PR #{pr}: {e!r}; the blocker stays")
     bl = S.blockers(inscope, second)
     rest = [S.effective(f) for f in inscope + old]
@@ -3272,7 +3272,7 @@ def severity_round(n, pr, rnd, rv, verdict, side=None, title="", labels=(), post
         hist = "\n".join(f"round {i + 1}: " + (", ".join(r) or "no blocker") for i, r in enumerate(st["rounds"] + [fps]))
         st["rounds"].append(fps)
         if esc == "tiebreak":
-            try: dec, why = S.parse_tiebreak(side("tiebreak", S.tiebreak_prompt(pr, cur_repo(), S.points(bl), hist + "\n\n" + (rv or "")[-3000:], post))) if side else ("park", "no tie-breaker run available")
+            try: post = cloud_post(pr, post); dec, why = S.parse_tiebreak(side("tiebreak", S.tiebreak_prompt(pr, cur_repo(), S.points(bl), hist + "\n\n" + (rv or "")[-3000:], post))) if side else ("park", "no tie-breaker run available")
             except Exception as e: dec, why = "park", f"the tie-breaker run failed: {e!r}"
             if dec == "fix": tiefix = why
             elif dec == "accept": accepted = why; bl = []
@@ -4292,7 +4292,7 @@ def process_locked(issue, where="local"):
                 join = __import__("review_claim").claimed_at(RUNS, pr, tk[1]) if tk[0] == "held" else ""
                 if join: log_to(log, f"[runner] #3494 #{pr}: head {reviewed['sha'][:7]}: a review of this diff is already running: waiting for its verdict, no second review")      # #3494/#5578: another start holds this diff: no second session
                 rv, verdict, since_of = cloud_review(n, pr, rred, with_effort(remote.start, plan["effort"], plan["model"], take_as=f"review-{n}-pr{pr}"),
-                                                     lambda s: fresh_remote().review_status(pr, since=s), task=remote_review_prompt(n, pr, rred, plan), join=join, ended=over)      # #3848, #6256
+                                                     lambda s: fresh_remote().review_status(pr, since=s), task=fresh_prompts().remote_review_prompt(n, pr, rred, plan), join=join, ended=over)      # #3848, #6256
                 if ran and parse_verdict(verdict)[0] == "none": hand_review_note(pr, reviewed["sha"], n, ran, "lane", since=since_of)      # #3647: the wait ended without a verdict: a late comment is still logged (watchdog review_gap_tick settles it)
             else:
                 ran = {"model": rm, "effort": reff}
@@ -4460,7 +4460,7 @@ def process_locked(issue, where="local"):
                 plan = review_plan(issue["labels"], issue.get("title"), pr_diff(pr), reff0)   # #1478
                 base = rereview_base(n, pr, reviewed["sha"])            # #4127: a baseline with no PASS of its own (a FIX head) is a FULL review, never a delta
                 rv, verdict, _ = cloud_review(n, pr, "", with_effort(remote.start, plan["effort"], plan["model"], take_as=f"review-{n}-pr{pr}"),
-                                              lambda s: fresh_remote().review_status(pr, since=s), task=rereview_prompt(n, pr, base, new, plan),
+                                              lambda s: fresh_remote().review_status(pr, since=s), task=fresh_prompts().rereview_prompt(n, pr, base, new, plan),
                                               join=__import__("review_claim").claimed_at(RUNS, pr, tk[1]) if tk[0] == "held" else "", ended=over)
                 (d / "rereview.out").write_text(redact(rv), encoding="utf-8")
                 kind_, text_, extra_ = parse_verdict(verdict)
@@ -5009,7 +5009,7 @@ def report_pass(issues, gv, chosen, results, picked, dropped, pick_drops, stuck,
     import dot_snapshot; dot_snapshot.write_pass(RUNS, ready_count(issues), started, rs.get("text") or "no ready issue could start", code=rs.get("code", ""), issues=rs.get("issues", []), picked=picked, dropped=dropped, step=PICK_WHY[0] if PICK_WHY else "", free=free, refused=__import__("reason").refused_all(PICK_WHY, PICK_REFUSED) if not started else None)      # #5056: all picks refused: the rule per pick + its clock; #2276, #3643: ready count + idle cause for board.json; #2747: + code
     notify_pass(started, len(stuck), line.strip(), NOTIFY, send_notify, batch=tell_orchestrator)   # #279, #1513
 
-for _m in (remote, ghcache, sys.modules[__name__], __import__("provider_run"), sys.modules["providers"], sys.modules["harness"]):     # #5857: the router too; #364: the code this run started with; fresh() reloads when a file is newer
+for _m in (remote, ghcache, sys.modules[__name__], __import__("provider_run"), sys.modules["providers"], sys.modules["harness"], severity, review_cut):# #5857: the router too; #364: the code this run started with; fresh() reloads when a file is newer
     if getattr(_m, "_loaded_mtime", None) is None: _m._loaded_mtime = _file_mtime(_m)
 import budget as _budget
 stamp_closure([_budget, ghcache, remote])              # #2591 review: every module remote's reload can reach, stamped at import

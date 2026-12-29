@@ -3,11 +3,11 @@ a verdict that came after the 60 min wait (63 min), and a run that joined a clai
 and started nothing when the holder said nothing.
 #6384: a review that is refused, dead or unread no longer waits the whole 90 min: it is re-asked, retried or blocked with the real reason.
 New code beside runner.py (#4912), which re-exports every name here (`from runner_review import *`); runner's names are read through _R() at call time."""
-import json, re, sys
+import importlib, json, re, sys
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['REVIEW_WAIT_S', 'REVIEW_SILENT_S', 'SILENT', 'silent_reason', 'watched', 'NO_VERDICT_GRACE_S', 'until_reported', 'cloud_review']
+__all__ = ['REVIEW_WAIT_S', 'REVIEW_SILENT_S', 'SILENT', 'silent_reason', 'watched', 'NO_VERDICT_GRACE_S', 'until_reported', 'cloud_review', 'reload_or_keep', 'fresh_prompts', 'cloud_post']
 
 REVIEW_WAIT_S = 5400                # the wait for a cloud verdict; review_claim.TTL_S is longer
 NO_VERDICT_GRACE_S = 600            # a review report with no VERDICT line waits this long for one, then the review is asked again
@@ -76,6 +76,30 @@ def silent_reason(st, seconds, url):
     if st.get("untrusted"): why += f"; {st['untrusted']} VERDICT comment(s) by an untrusted author were ignored"
     if st.get("error"): why += f"; the last read of the PR comments failed: {st['error']}"
     return why
+
+def reload_or_keep(mod):
+    """#6491: importlib.reload(mod); one that fails half way leaves new names in the old module, so the old ones are put back and the error is raised."""
+    old = dict(mod.__dict__)
+    try: return importlib.reload(mod)
+    except BaseException:
+        mod.__dict__.update(old)
+        for k in mod.__dict__.keys() - old.keys(): del mod.__dict__[k]
+        raise
+
+def fresh_prompts():
+    """#6491: -> the runner whose cloud review instructions are the ones on disk now: severity.py (the post command) and review_cut.py (the one-context
+    block) are reloaded in place, then runner.py. A file that cannot be loaded keeps its old text, with one log line."""
+    R = _R()
+    for m in (R.severity, R.review_cut): R.fresh(m, R.log_line)
+    return R.fresh_self()
+
+def cloud_post(pr, post):
+    """#6491: reloads the review instructions, then -> the post command of the second reviewer / tie-breaker as severity.py on disk says it now (a `post`
+    that is not its own command stays; '' = a local run). Call it BEFORE the prompt function is looked up, so the prompt is the new one too."""
+    R = _R()
+    own = post and post == R.severity.rest_post(R.cur_repo(), pr)
+    if post: fresh_prompts()
+    return R.severity.rest_post(R.cur_repo(), pr) if own else post
 
 def cloud_review(n, pr, round1, start, status, task=None, join="", ended=None, sleep=None, clock=None):
     """One cloud review of a PR -> (comment, verdict line, ISO since of the last attempt). status(since) = remote.review_status.
