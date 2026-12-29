@@ -4,11 +4,13 @@ import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-t
 import json, sys
 sys.argv.append("--dry-run")
 import runner as R, owner_q as OQ, merge_ok as M
+M.CARD_ALLOWED = lambda *a: True      # #5299: an owner-only change; which changes are the owner's: test_5299_no_merge_card.py
 
 H1, H2 = "a" * 40, "b" * 40
 BOT, OWNER = "oren-study-bot", "igalgerman"
 R.APPROVER_OK = R.APPROVER_ASK = R.AUTO_OK = lambda *a, **k: False
-R.merge_rules_where_pc = lambda: False
+R.REVIEW_OK = lambda *a, **k: True          # the model gate is not under test here
+R.HIS_REASON = lambda pr, log=None: ""      # #6493: tested in test_6493_owner_gate.py
 R.stack_refusal = lambda issues, **k: ""
 R.MERGE_OK = lambda pr, head, issues: "closed"
 R.STANDING = lambda pr, head, issues: "closed"

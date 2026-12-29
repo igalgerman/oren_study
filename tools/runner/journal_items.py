@@ -77,7 +77,7 @@ def refresh(runs, now, cache=None):
     """Copy the fields of the mentioned issues / PRs out of the existing gh_cache snapshot (`cache`, default: the file ghcache keeps). -> how many entries were refreshed.
     An unusable (missing or old) snapshot refreshes nothing and changes nothing."""
     if cache is None:
-        import ghcache; cache = ghcache.load()
+        import ghcache; cache = ghcache.view()
     try: age_ok = isinstance(cache, dict) and now - cache.get("ts", 0) <= _max_age()
     except TypeError: age_ok = False
     if not age_ok: return 0

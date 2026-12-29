@@ -16,6 +16,10 @@ GQL = {"number": 5, "url": "u5", "title": "t", "body": "b", "state": "OPEN", "is
        "baseRepository": {"nameWithOwner": "o/r"}, "author": {"__typename": "Bot", "login": "x"}, "labels": {"nodes": [{"name": "pack"}]}}
 BOT = {"viewer": {"login": "b[bot]"}}
 
+# #5376: a joined name makes GitHub refuse every GraphQL PR read; the fake answers here cannot see that
+words = pr_rest._PR_Q.replace("{", " ").replace("}", " ").split()
+assert "headRefName" in words and "headRefOid" in words, words
+
 def read(rest=None, gql=None, gql_answer=None):
     """-> (the view, the calls made): 'graphql' and 'rest'."""
     calls = []

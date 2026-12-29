@@ -1,10 +1,10 @@
-"""#5562: a PR the runner reviewed to PASS and that was merged outside a run gets the after-merge step on the next pass, with no worker.
+"""#5562: #6583 also: a task whose own PR was merged outside a run gets the after-merge step on the next pass, with no worker.
 Run: python3 tools/runner/test_5562_after_merge.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-5562-"); os.environ["OREN_TEST"] = "1"
 import json, shutil, time
 import fakegh; fakegh.install()
 import runner as r, review_log
-REAL_PR_FOR, REAL_FIND = r.remote.pr_for, r.remote.find_pr_repo
+REAL_PR_FOR, REAL_FIND, REAL_REOPENED, REAL_VIEW = r.remote.pr_for, r.remote.find_pr_repo, r.reopened_at, r.ghcache.view
 
 NOW = time.time()
 def iso(t): return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t))
@@ -15,7 +15,7 @@ class W:
     def __init__(self, labels=("ready-for-agent", "pack"), body="## Acceptance\n- [ ] x\n", open_pr=False, verdict="pass", game=False, live=(True, "LIVE: LIVE-CHECK ok on main"),
                  reopened="", down=False):
         shutil.rmtree(r.RUNS, ignore_errors=True); r.RUNS.mkdir(parents=True); r.AFTER_SEEN.clear(); r.DUE_HOLDS.clear()
-        self.open_pr, self.game, self.live, self.reopened, self.down, self.merged = open_pr, game, live, reopened, down, {"number": 88, "mergedAt": MERGED}
+        self.open_pr, self.game, self.live, self.reopened, self.down, self.merged = open_pr, game, live, reopened, down, {"number": 88, "mergedAt": MERGED, "headRefName": "lane/7"}
         self.labels, self.state, self.comments, self.calls, self.refuse = list(labels), "OPEN", [], [], ()
         self.issue = {"number": 7, "labels": self.labels, "body": body, "title": "t", "createdAt": "2026-12-01T00:00:00Z"}
         (r.RUNS / "stats.jsonl").write_text(json.dumps({"event": "review_pass", "issue": 7, "ts": NOW - 9000}) + "\n", encoding="utf-8")
@@ -119,13 +119,30 @@ r.remote.rest1, r.remote.rest = rest1_, rest_
 w = W(game=True, live=(False, "LIVE check FAILED")); r.finish_issue(7, "Merged.", live=w.live)
 assert w.waits() == {} and r.after_pending([w.issue]) == []
 
-# ---- no change: open PR, merge older than the latest reopen, no runner review PASS
-for kw in ({"open_pr": True}, {"reopened": iso(NOW - 3600)}, {"verdict": ""}, {"verdict": "fix"}):
+# ---- #6583: the task's own PR is merged, whatever the review log says
+for verdict in ("", "fix"):
+    assert 7 in W(verdict=verdict).waits(), verdict
+# ---- no change: open PR, merge older than the latest reopen
+for kw in ({"open_pr": True}, {"reopened": iso(NOW - 3600)}):
     w = W(**kw)
     assert w.waits() == {} and r.after_pending([w.issue]) == [] and r.start_waits(w.issue) == "", kw
     w.step(); assert not w.wrote(), (kw, w.calls)
 w = W(); (r.RUNS / "stats.jsonl").write_text("", encoding="utf-8")
-assert w.waits() == {}, "the runner never brought it to a review PASS"
+assert w.waits() == {}, "no sign of a PR here (no run, no Codex record, not in the cached list): no GitHub read, no hold"
+
+# ---- #6349: GitHub stops recording close/reopen events on a long-lived issue (#653: none after 15 Dec), so the canary's own comment is the reopen
+def canary_case(author="oren-study-bot[bot]", merged=MERGED):
+    w = W(); w.merged = {"number": 88, "mergedAt": merged}
+    tl = [{"event": "closed", "created_at": iso(NOW - 900000)}, {"event": "reopened", "created_at": iso(NOW - 800000)},
+          {"event": "commented", "created_at": iso(NOW - 3600), "user": {"login": author}, "body": "Canary run 2026-12-27 18:13 (test): append the line."}]
+    r.reopened_at, r.gh = REAL_REOPENED, lambda *a, **k: (0, json.dumps(tl)) if a[0] == "api" and "/timeline" in a[1] else w.gh(*a, **k)
+    return w
+w = canary_case()
+assert w.waits() == {} and r.after_pending([w.issue]) == [] and r.start_waits(w.issue) == "", "the run before's PR does not count: the new run starts"
+w.step(); assert not w.wrote(), w.calls
+w = canary_case(merged=iso(NOW - 600))
+assert 7 in w.waits(), "a PR merged in THIS run still gets its after-merge step"
+assert 7 in canary_case(author="someone-else").waits(), "a stranger's comment is no reopen"
 
 # ---- a future Due: neither the step nor a worker; after it passes the step runs
 w = W(body="## Acceptance\n- [ ] x\n\nDue: 2999-01-01 09:00\n")
@@ -134,6 +151,35 @@ w.step(); assert not w.wrote(), w.calls
 w.issue["body"] = "## Acceptance\n- [ ] x\n\nDue: 2020-01-01 09:00\n"; r.DUE_HOLDS.clear()
 assert 7 in w.waits()
 w.step(); assert w.closed(), w.calls
+
+# ---- #6583, the state of #6523: a Codex task, ready-for-agent, its `Refs` PR on lane/<n> merged, no run here logged a review PASS
+def codex_6523(**kw):
+    w = W(verdict="", game=True, live=(True, "LIVE: production smoke ok"), **kw); (r.RUNS / "stats.jsonl").write_text("", encoding="utf-8")
+    (r.RUNS / "codex").mkdir(); (r.RUNS / "codex" / "approved-7.json").write_text('{"issue": 7}', encoding="utf-8")
+    return w
+w = codex_6523()
+assert 7 in w.waits(), "no lane pick"
+assert r.start_waits(w.issue).startswith("WAITING"), "no lane and no routed Codex start"
+assert [i["number"] for i in r.after_pending([w.issue])] == [7]
+w.step()
+assert w.closed() and "production smoke ok" in w.closed()[0][-1], "a game task: proven by the production check and closed: %r" % w.calls
+# the same without the Codex record: the cached PR list alone shows the merged PR of the task's own branch
+for head in ("lane/7", "lane/7-2", "claude/github-issue-7-abc"):
+    w = codex_6523(); (r.RUNS / "codex" / "approved-7.json").unlink(); w.merged["headRefName"] = head
+    r.ghcache.view = lambda: {"prs": [], "game": {"prs": [{**w.merged, "state": "MERGED"}]}}
+    assert 7 in w.waits(), head
+r.ghcache.view = REAL_VIEW
+# another task's PR that only names this one (`Refs #7`) is not its PR
+w = codex_6523(); w.merged["headRefName"] = "lane/9"
+assert w.waits() == {} and r.start_waits(w.issue) == ""
+# a fix round named in the body after the merge: a new build may start; an older one does not count
+local = lambda t: time.strftime("%Y-%m-%d %H:%M", time.localtime(t))
+for when, held in ((NOW - 3600, False), (NOW - 86400, True)):
+    w = codex_6523(body=f"## Acceptance\n- [ ] x\n\nFix round {local(when)}: the voice is still wrong\n")
+    assert (7 in w.waits()) is held and bool(r.after_pending([w.issue])) is held and bool(r.start_waits(w.issue)) is held, (when, w.waits())
+# AFTER_SEEN keeps the merged PR, not the answer for one body: a fix round added within the minute counts at once
+w = codex_6523(); assert 7 in w.waits()
+w.issue["body"] += f"\nFix round {local(NOW)}: again\n"; assert w.waits() == {}
 
 # ---- GitHub unreadable: nothing started or closed; the next pass tries again
 w = W(down=True)

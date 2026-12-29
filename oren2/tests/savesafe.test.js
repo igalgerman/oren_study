@@ -2,9 +2,10 @@
 // a first family read that fails is retried (a PC browser must not stay unsynced for the whole session), an older copy never overwrites newer progress.
 const L = require('./lib');
 const http=require('http'),fs=require('fs'),path=require('path');const {chromium}=require('playwright');const sleep=ms=>new Promise(r=>setTimeout(r,ms));
-const PUB=path.join(L.ROOT,'cf','public');const KV=new Map();let GETFAIL=0,GETSLOW=0;/* GETSLOW: every family read answers this many ms late */
+const PUB=path.join(L.ROOT,'cf','public');const KV=new Map();let GETFAIL=0,GETSLOW=0,OUT=0;/* GETSLOW: every family read answers this many ms late; OUT: the server is down, every family request answers this status with an HTML page */
 const srv=http.createServer((q,r)=>{const m=/^\/api\/save\/([a-f0-9]{32})$/.exec(q.url);
-  if(m){if(q.method==='GET'){if(GETFAIL>0){GETFAIL--;r.writeHead(500);return r.end('{}');}const v=KV.get(m[1]);return setTimeout(()=>{r.writeHead(v?200:404,{'content-type':'application/json'});r.end(v||'{}');},GETSLOW);}
+  if(m){if(OUT){r.writeHead(OUT,{'content-type':'text/html'});return r.end('<!doctype html><title>404</title>Not found');}
+    if(q.method==='GET'){if(GETFAIL>0){GETFAIL--;r.writeHead(500);return r.end('{}');}const v=KV.get(m[1]);return setTimeout(()=>{r.writeHead(v?200:404,{'content-type':'application/json'});r.end(v||'{}');},GETSLOW);}
     if(q.method==='PUT'){let b='';q.on('data',c=>b+=c);q.on('end',()=>{KV.set(m[1],b);r.end('{"ok":true}');});return;}}
   const f=path.join(PUB,q.url==='/'?'index.html':q.url.split('?')[0].split('#')[0]);if(fs.existsSync(f)){r.end(fs.readFileSync(f));}else{r.writeHead(404);r.end();}}).listen(0);
 const BASE=()=>'http://localhost:'+srv.address().port;
@@ -56,14 +57,14 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
  // 6 a two-device round trip of EVERY field of MERGE (driven from MERGE: a field added there later fails here until it has a sample):
  //   an empty second device gets every value, a stale second device (with its own OLDER values) never overwrites or drops a newer one
  {const M=await A.evaluate(()=>window.OREN.MERGE);
-  const SAMPLE={s:{'zz-0':3},m:{zz:5},seen:{zz:1},story:{zz:1},met:{zz:1},rq:[{q:{k:'word',tx:'zzword'}}],days:['2099-01-01'],ans:900,ok:800,trains:7,sp:{zz:2},owned:{zz:1},avT:1.7e12,
+  const SAMPLE={s:{'zz-0':3},m:{zz:5},seen:{zz:1},story:{zz:1},met:{zz:1},rq:[{q:{k:'word',tx:'zzword'}}],rqx:{zz:2},days:['2099-01-01'],ans:900,ok:800,trains:7,sp:{zz:2},owned:{zz:1},avT:1.7e12,
    tl:{zz:{s:2,n:3,b:1}},code:{zz:2},wr:{zz:2},m2:{zz:2},cz:{zz:2},en2:{i:{zz:[3,0]},u:{zz:1},g:{zz:2}},trio:{met:1,n:4},mix:{l:9,c:1,s:1},mixIntro:1,
    th:{lv:{zz:3},nk:2,best:{zz:4}},alog:{'2099-01-01':{a:{zz:2},s:3,k:{zz:[2,1]}}},now:{id:'zz',t:1.6e12,s:1.6e12,dv:'zz'},time:{zz:9},st:{zz:{a:3,o:2}},set:{zz:1},setT:1,
    iss:[{d:'2099-01-01',k:'zz',n:2}],last:{id:'zz',d:'2099-01-01'},dom:{zz:2},rw:{zz:2},coach:{zz:2},cnt:{zz:2},tg:{zz:2},pcA:{zz:2},pcU:{zz:2},pcE:{zz:2},pcN:{zz:2},pk:{zz:2},pkx:{zz:2},hb:{zz:2},
    lrn:{k:{zz:{n:99,d:99999,l:2}},pl:{zz:3}},kn:{k:{zz:{ok:1}},pl:{zz:1},t:5e12},help:{items:{zz:{n:3,last:'2099-01-01'}},tb:Array.from({length:30},(_,i)=>'zz'+i),t:5},health:{'2099-01-01':{on:5,ba:1,dom:{zz:2}}},
    gems:777,av:{hair:'black',skin:'light',shirt:'blue',pants:'olive',pet:'cat'},k:{x:1},bw:{x:1},tc:[1],made:{x:1},art:[{x:1}],tunes:[{x:1}],daily:{d:'2099-01-01',t:['a'],done:[0]},typ:{x:1},kpic:{x:1},
    jar:[{x:1}],mood:[{x:1}],prof:{an:'owl',col:'#4fae4f',love:'music'},arc:{x:1},togL:{x:1},ship:{x:1},garden:{x:1},bag:{x:1},mom:{s:{n:3,d:'2099-01-01',t:1},r:{n:3,d:'2099-01-01',a:0}},frtch:'p1',carryK:'c1',
-   frt:5e12,wrT:5e12,rl:{r:2,up:1,dn:0},rst:0/* #4474 the restore stamp: a higher one replaces the whole save on the other device (tests/restoreui.test.js), so this round trip uses 0 */,rsp:{zz:2},petMig:1,avOren:1,askw:['מילה'],mixw:{dog:3},mixs:{i:40,w:'dog'},gls:{d:'2099-01-01',i:['m1']},jw:{d:'2099-01-01',ids:['a','b'],done:[1,0],fin:0},frh:{read:{d:'2099-01-01',n:2,pd:'',pn:0}},lc:{zz:1},ck:{done:1},fo:{taught:1,lv:2},bg:{n:2,w:1},fwk:{w:1,c:{x:1},p:{}},frk:{x:1},frb:3,ez:{rep:'zz'},inv:{list:[]},rd:{lvl:2,solo:1},artT:5e12,kpicT:5e12,moodT:5e12,profT:5e12,jarT:5e12};
+   frt:5e12,wrT:5e12,rl:{r:2,up:1,dn:0},rst:0/* #4474 the restore stamp: a higher one replaces the whole save on the other device (tests/restoreui.test.js), so this round trip uses 0 */,rstBy:0,rsp:{zz:2},petMig:1,avOren:1,askw:['מילה'],mixw:{dog:3},mixs:{i:40,w:'dog'},gls:{d:'2099-01-01',i:['m1']},jw:{d:'2099-01-01',ids:['a','b'],done:[1,0],fin:0},frh:{read:{d:'2099-01-01',n:2,pd:'',pn:0}},lc:{zz:1},ck:{done:1},fo:{taught:1,lv:2},bg:{n:2,w:1},fwk:{w:1,c:{x:1},p:{}},frk:{x:1},frb:3,ez:{rep:'zz'},inv:{list:[]},rd:{lvl:2,solo:1},artT:5e12,kpicT:5e12,moodT:5e12,profT:5e12,jarT:5e12};
   const keys=Object.keys(M).filter(k=>M[k]!=='local'&&k!=='t'&&k!=='ft');
   ok('every MERGE field has a round-trip sample',keys.every(k=>k in SAMPLE),keys.filter(k=>!(k in SAMPLE)).join(','));
   /* x is contained in a: every key / list item of x is there; a number equal (ft: the newest own value) or at least it (max, union, newer) */
@@ -164,9 +165,35 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
   ok('a change made in memory and not saved yet is stamped before a pull compares it',r.unsaved===26,JSON.stringify(r));
   ok('an old save with no stamps still counts its save time (older than the change here: kept)',r.old===26,JSON.stringify(r));
   /* the check after an upload re-uploads only what another upload overwrote: a change waiting for the 25 s gap is not sent early */
-  await Q.evaluate(async()=>{window.__famGap=60000;window.__famVerify=300;await window.OREN.famNow();});let puts=0;const old=KV.set.bind(KV);KV.set=(k,v)=>{puts++;return old(k,v);};
-  await Q.evaluate(()=>{const O=window.OREN;O.save.gems+=1;O.persist();});await sleep(2500);KV.set=old;
-  ok('a change waiting for the upload gap makes no extra upload after the check',puts===0,'puts '+puts);await Q.context().close();}
+  await Q.evaluate(()=>{
+    const O=window.OREN, gap=60000, verifyDelay=window.__famVerify=1e9;
+    const schedule=window.setTimeout;
+    const probe=window.saveGapProbe={verify:null,deferred:false,restore:()=>{window.setTimeout=schedule;}};
+    window.setTimeout=(fn,ms,...args)=>{
+      if(ms===verifyDelay){
+        probe.verify=fn;
+        return schedule(()=>{},ms);
+      }
+      if(window.__famGap===gap&&ms>30000&&ms<=gap)probe.deferred=true;
+      return schedule(fn,ms,...args);
+    };
+    // Persist with the gap still off. Arming verification signals a successful PUT.
+    O.persist();
+  });
+  await Q.waitForFunction(()=>window.saveGapProbe.verify&&Date.now()>window.OREN.save.ft.gems);
+  const uploaded=JSON.parse(KV.get(FIX)).gems;
+  await Q.evaluate(()=>{
+    window.__famGap=60000;
+    const O=window.OREN;O.save.gems+=1;O.persist();
+  });
+  await Q.waitForFunction(()=>window.saveGapProbe.deferred);
+  const requests=[];
+  Q.on('request',req=>{if(req.url()===BASE()+'/api/save/'+FIX)requests.push(req.method());});
+  await Q.evaluate(()=>{const probe=window.saveGapProbe;probe.restore();return probe.verify();});
+  ok('a change waiting for the upload gap makes no extra upload after the check',
+    requests.join() === 'GET' && JSON.parse(KV.get(FIX)).gems === uploaded,requests.join());
+  await Q.context().close();}
+
  // 12 #4474 a backup imported after a family restore (this device's rst is higher) still takes effect
  {const P=await mk();await P.goto(BASE()+'/');await P.waitForFunction(()=>window.OREN&&window.OREN.family&&window.TAL&&window.TAL.parentPanel,null,{timeout:20000});await sleep(300);
   await P.evaluate(()=>{const O=window.OREN;O.famPull=()=>{};O.save.rst=5e12;O.save.gems=7;O.persist();});
@@ -183,4 +210,15 @@ const FIX='a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0';
   ok('a backup with lower values after a restore replaces the save (no silent no-op)',await P.evaluate(()=>window.OREN.save.gems===4&&!window.OREN.save.s['add-0-0']),await P.evaluate(()=>window.OREN.save.gems));
   const R=await P.evaluate(()=>{const O=window.OREN;const rst=O.save.rst;O.resetAll({});const kept=O.save.rst>=rst;const fam=JSON.stringify({v:4,rst,gems:60,s:{'add-0-0':3},t:Date.now()});O.mergeIn(JSON.parse(fam));return {kept,gems:O.save.gems,rst};});
   ok('a full reset keeps (raises) the restore stamp and is not undone by the next sync of the same family copy',R.kept&&R.gems===0,JSON.stringify(R));await P.context().close();}
+ // 14 #6246 a new device opened while the server is down plays from an empty state; after the server is back the earlier diamonds, garden and bag are still there.
+ //   404 = the static 404.html that answers /api/* when the Worker is past its limit (#6242): it must not be read as "the family has no save yet"
+ for(const st of [404,500]){const EARLIER={v:4,t:1,gems:500,garden:{n:40,d:'2030-12-30',c:[1,2],s:40,w:0,a:0,k:9,kd:'2030-12-30'},bag:{h:['zz-a','zz-b']},ft:{gems:1e12,garden:1e12,bag:1e12}};
+  KV.set(FIX,JSON.stringify(EARLIER));OUT=st;const N=await mk();await N.goto(BASE()+'/');const up=()=>N.waitForFunction(()=>window.OREN&&window.TAL&&window.GARDEN,null,{timeout:20000});await up();await sleep(500);
+  const play=()=>N.evaluate(()=>{const O=window.OREN;O.addGems(3);const g=window.GARDEN.get();g.n+=1;O.save.bag={h:['zz-new']};O.persist();});
+  await play();await sleep(2000);await N.reload();await up();await play();await sleep(2000);
+  ok('outage '+st+': the empty new device played and the family copy is unchanged',await N.evaluate(()=>window.OREN.save.gems===6)&&KV.get(FIX)===JSON.stringify(EARLIER));
+  OUT=0;const kv=()=>JSON.parse(KV.get(FIX));for(let i=0;i<150&&KV.get(FIX)===JSON.stringify(EARLIER);i++)await sleep(100);await sleep(1000);
+  const kept=x=>x.gems===500&&!!x.garden&&x.garden.n>=40&&x.garden.k===9&&!!x.bag&&['zz-a','zz-b'].every(i=>x.bag.h.includes(i));
+  ok('outage '+st+': server back, the earlier diamonds, garden and bag are still in the family copy',kept(kv()),JSON.stringify([kv().gems,kv().garden,kv().bag]));
+  const d=await N.evaluate(()=>JSON.parse(JSON.stringify(window.OREN.save)));ok('outage '+st+': and the new device now has them',kept(d),JSON.stringify([d.gems,d.garden,d.bag]));await N.context().close();}
  await b.close();srv.close();L.finish('savesafe',res);})();

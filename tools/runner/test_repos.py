@@ -23,8 +23,8 @@ class Fake:
             if needle in self.calls[-1]: return 0, json.dumps(out)
         return 0, "[]"
 
-CONSOLE_SITE_FILES = {"tools/runner/console_copy.py", "tools/owner_scripts/3730_console_project.py", "tools/owner_scripts/3732_console_login.py", "tools/owner_scripts/3445_factory_read_key.py", "tools/console/worker_part.js", "tools/console/deploy.py", ".github/workflows/console-deploy.yml",
-                      "tools/console/make_console_worker.py", "tools/owner_scripts/registry.json",
+CONSOLE_SITE_FILES = {"tools/owner_scripts/3730_console_project.py", "tools/owner_scripts/3732_console_login.py", "tools/owner_scripts/3445_factory_read_key.py", "tools/console/worker_part.js", "tools/console/deploy.py", ".github/workflows/console-deploy.yml",
+                      "tools/console/make_console_worker.py",
                       "tools/runner/owner_todo.py"}   # #4562: the default Pages project of the `pages-secret` check is the console's own   # by PATH, not by bare name (a same-named file elsewhere is still checked)
 # ---- the config names, repo = INFRA, no hardcoded name anywhere else (rename readiness)
 def test_no_hardcoded_repo():
@@ -169,6 +169,7 @@ print("ok #792 ghcache: one query, keys per repo, calls per repo")
 # ---- runner: full Closes ref in the worker prompts, merge in the PR's repo gated by GAME `tests`
 import runner as RU
 RU.REVIEW_OK = lambda *a, **k: True      # #2644: the Opus-review log is tested in test_automerge_gate.py
+RU.HIS_REASON = lambda pr, log=None: ""      # #5299: a fixed-list file renamed away is tested in test_5299_no_merge_card.py
 assert RU.fixes_ref(7) == f"{I}#7" and f"Fixes {I}#7" in RU.remote_worker_prompt(7, "pack") and f"Fixes {I}#m" in RU.remote_worker_prompt(7, "pack")
 assert f"Closes {I}#7" in RU.worker_prompt(7, "pack") and "Closes #7" not in RU.worker_prompt(7, "pack")
 g0 = repos.GAME; repos.GAME = ""
@@ -180,10 +181,13 @@ only_tools = [{"name": "tools", "bucket": "pass"}]
 assert RU.gate_checks(only_tools, G) == [] and RU.ci_verdict(RU.gate_checks(only_tools, G)) == "none"   # no `tests` yet: never green
 assert RU.gate_checks(chk, I) == chk                                         # INFRA: its own (tiny) check, all checks as today
 
+import fakegh
 def ci_run(prrepo):
     sent = []
     def fake(cmd, **k):
         sent.append(cmd); line = " ".join(cmd)
+        if reply := fakegh.main_ci_reply(cmd[1:]):
+            return reply
         if "isDraft,labels" in line: return 0, '{"isDraft":false,"labels":[]}'
         if "labels,body,title,files" in line: return 0, '{"labels":[]}'      # #1610: the merge-OK read (an empty answer now waits)
         if "mergeable" in cmd and "-q" in cmd: return 0, "MERGEABLE"

@@ -134,6 +134,7 @@ os.rmdir(TMP / "tally")
 assert "no checkout" in r.checkout_for(NEW, cfg)[2]
 (TMP / "tally").mkdir()
 import runner as RU
+RU.HIS_REASON = lambda pr, log=None: ""      # #5299: tested in test_5299_no_merge_card.py
 prompt = RU.remote_worker_prompt(7, "pack", labels=LABELS)
 for want in (f"--repo {NEW}", f"Fixes {INFRA}#7", "npm test", f"gh issue comment 7 --repo {INFRA}", "lane/7", "RESULT: DONE"):
     assert want in prompt, (want, prompt)
@@ -191,7 +192,7 @@ RU.run = lambda cmd, **k: seen.append(cmd[2]) or (0, '{"changed_files": 0}' if "
 with RU.in_repo(NEW): RU._approver_files_read(9)
 RU.run = real_run
 assert seen and all(s.startswith(f"repos/{NEW}/pulls/9") for s in seen), seen
-assert "pr_repo=cur_repo()" in src
+assert "pr_repo=_R().cur_repo()" in (Path(RU.__file__).with_name("merge.py")).read_text(encoding="utf-8")      # #5713
 
 # ---- LIVE-CHECK: runs on the project's own fresh main (a real git repo), not in the factory checkout
 def git(*a, cwd): subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *a], cwd=cwd, check=True, capture_output=True)
@@ -199,10 +200,15 @@ up = TMP / "up"; up.mkdir(); git("init", "-q", "-b", "main", cwd=up); git("commi
 os.rmdir(TMP / "tally"); git("clone", "-q", str(up), str(TMP / "tally"), cwd=TMP)
 (up / "total.txt").write_text("sum line"); git("add", ".", cwd=up); git("commit", "-q", "-m", "b", cwd=up)      # merged after the clone
 real_find, real_trust = r.find_pr, RU.trust.ok
-r.find_pr = lambda *a, **k: {"number": 9, "body": "LIVE-CHECK: grep -n sum total.txt"}; RU.trust.ok = lambda p: True
+merged = subprocess.run(["git", "rev-parse", "HEAD"], cwd=up, check=True, capture_output=True, text=True).stdout.strip()
+r.find_pr = lambda *a, **k: {"number": 9, "body": "LIVE-CHECK: grep -n sum total.txt", "mergeCommit": {"oid": merged}}; RU.trust.ok = lambda p: True
 ok_live, line = RU.pr_live_check(7)
 assert ok_live is True and "total.txt" in line, (ok_live, line)
 assert len(list((TMP / "tally" / ".git" / "worktrees").glob("*"))) == 0, "the throw-away worktree is gone"
+r.find_pr = lambda *a, **k: {"number": 9, "body": "LIVE-CHECK: grep -n sum total.txt", "mergeCommit": {"oid": "b" * 40}}
+def no_sleep(s): raise AssertionError("slept")
+ok_live, line = RU.pr_live_check(7, sleep=no_sleep)      # #5376: nothing advances the throw-away worktree: one try
+assert ok_live is None and "after 1 tries" in line, (ok_live, line)
 r.find_pr, RU.trust.ok, r.pr_where = real_find, real_trust, real_where
 print("ok #5832 approver and LIVE-CHECK look at the project's repo")
 

@@ -2,12 +2,12 @@
 """#5335: harden.py on a fake server (a temp root folder and fake commands): a dry run changes nothing, a run prints what it
 changed, a second run changes nothing; an unexpected login sends ONE alarm line that the PC collects.
 Run: python3 tools/move/test_harden.py"""
-import base64, contextlib, hashlib, io, os, sys, tempfile
+import base64, contextlib, hashlib, io, os, sys, tempfile, time
 from pathlib import Path
 os.environ["OREN_TEST"] = "1"; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-")
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent / "runner"))
-import harden as H, link
+import harden as H, freeze, link
 
 BLOB = b"the owner's public key"
 KEY = f"ssh-ed25519 {base64.b64encode(BLOB).decode()} owner@pc"
@@ -107,6 +107,7 @@ for none in (None, "# none"):
     s = Server(root_keys=none)
     out = s.harden(code=1)
     assert "MISSING root has no SSH key" in out and "root access" in out, out
+    assert "delete /etc/factory-harden/expected_logins and run this again" in out, "#5260: the way out is in the line itself"
     conf = s.files()["etc/ssh/sshd_config.d/00-factory-hardening.conf"]
     assert "PasswordAuthentication no" in conf and "PermitRootLogin prohibit-password" in conf, conf
     assert "MISSING root has no SSH key" in s.harden("--check", code=1)
@@ -157,7 +158,7 @@ s = Server(); s.put(H.AUTO, "old\n")
 out = s.harden(); assert s.files()[H.BACKUP] == "old\n" and f"UNDO: sudo cp /{H.BACKUP} /{H.AUTO}" in out, out
 
 # #5605: the alarm must reach the owner's phone from the server itself (PC off): a missing step is named, and it is not a success
-out = Server(push=False).harden(code=1); assert "MISSING" in out and "5514_claude_user.py" in out, out
+out = Server(push=False).harden(code=1); assert "MISSING" in out and "`python tools/owner_scripts/5514_claude_user.py`" in out, out      # `python`: the PC's python3 may be the Store alias (#5260)
 out = Server(remote=False).harden("--check", code=1); assert "MISSING" in out and "/remote-control" in out, out
 assert "MISSING" not in Server().harden()
 
@@ -167,6 +168,44 @@ with contextlib.redirect_stdout(io.StringIO()): assert H.main([], run=s.run, roo
 with contextlib.redirect_stderr(io.StringIO()): assert H.main(["--chek"], run=s.run, root=s.root, euid=0) == 2
 with contextlib.redirect_stderr(io.StringIO()): assert H.main(["--check", "--watch"], run=s.run, root=s.root, euid=0) == 2
 assert s.changes == []
+
+# ---------- #5520: the weekly re-check ----------
+s = Server(); s.harden()
+assert s.files()["etc/factory-harden/open_ports"] == "2222\n"
+lib = "usr/local/lib/factory-harden/harden.py"
+assert s.files()[lib] == (HERE / "harden.py").read_text(encoding="utf-8"), "root runs its own copy, never the checkout"
+weekly = s.files()["etc/cron.d/factory-drift-check"]
+assert f" root /usr/bin/python3 -I /{lib} --drift --user factory --tools " in weekly and "PATH=" in weekly, weekly
+def drift(s):
+    out = s.harden("--drift", "--tools", str(HERE)); assert out == "", out
+    return s.files()["etc/factory-harden/drift"]
+before = s.files(); done = list(s.changes)
+assert drift(s) == "nothing to change\n" and s.changes == done
+assert {k: v for k, v in s.files().items() if not k.endswith("/drift")} == before, "the re-check changes nothing but its report"
+s.active = False; s.rules.append("8080/tcp")
+s.put("home/factory/.ssh/authorized_keys", KEY + "\nssh-ed25519 " + base64.b64encode(b"other").decode() + "\n")
+report = drift(s)
+assert "WOULD ufw: on" in report and "WOULD expected open ports" in report and "NOTE unexpected SSH key" in report, report
+assert s.changes == done
+# root's keys are watched too (#5612: root gets in by key)
+s = Server(); s.harden()
+s.put("root/.ssh/authorized_keys", ROOT_KEY + "\nssh-ed25519 " + base64.b64encode(b"new root key").decode() + "\n")
+assert "NOTE unexpected SSH key in authorized_keys of root" in drift(s)
+s = Server(); s.harden(); s.included = False
+assert "FAILED" in drift(s)
+# the copy runs by itself: no other file of the checkout is needed to import it
+import subprocess, shutil
+alone = Path(tempfile.mkdtemp()) / "harden.py"; shutil.copy(HERE / "harden.py", alone)
+p = subprocess.run([sys.executable, "-I", str(alone), "--help"], capture_output=True, text=True); assert p.returncode == 0, p.stderr
+
+# every form of an older allow rule gives its ports
+s = Server(); s.rules = ["'Nginx Full'", "6000:6007/tcp", "from 10.0.0.0/8 to any port 5432 proto tcp", "80/tcp comment 'web'", "from 10.0.0.9"]
+base = s.run
+s.run = lambda a: (0, "Profile: Nginx Full\n\nPorts:\n  80,443/tcp\n") if a[:3] == ["ufw", "app", "info"] else base(a)
+s.harden()
+got = s.files()["etc/factory-harden/open_ports"].splitlines()
+assert [l for l in got if not l.startswith("#")] == ["2222", "80", "443", "6000:6007", "5432"], got
+assert "# ufw allow from 10.0.0.9" in got, got
 
 # ---------- the login watch ----------
 def accepted(t, user="factory", ip="10.0.0.1", method="publickey", fp=FP):
@@ -191,6 +230,7 @@ assert watch() == 0 and got == [], (got, "an expected key, and what happened bef
 
 log.append(accepted(T + 2, ip="203.0.113.9", fp="SHA256:stranger"))
 assert watch() == 0 and len(got) == 1, got
+assert "ask the owner" not in got[0] and "not you" in got[0], "#5260: the line goes to the owner's own phone"
 assert "\n" not in got[0] and all(w in got[0] for w in ("factory", "203.0.113.9", "SHA256:stranger")), got
 assert watch() == 0 and len(got) == 1, "the same login is not told twice"
 log.append(accepted(T + 3, ip="203.0.113.9", fp="SHA256:stranger"))
@@ -247,6 +287,19 @@ assert H.send("z", cfg={}, runs=tempfile.mkdtemp(), phone=no, card=no) is False
 def boom(text): raise OSError("no herdr")
 assert H.send("z", cfg={}, runs=tempfile.mkdtemp(), phone=boom, card=boom) is False
 
+# #5260: the same text again a day later is a new alarm for the PC, which remembers each id for 30 days
+runs, pc = Path(tempfile.mkdtemp(prefix="link-")), Path(tempfile.mkdtemp(prefix="pc-")); pc_cfg = {**CFG, "this_machine": "pc"}
+def collected():
+    """What the PC takes from the server now, as its link does."""
+    give = link.serve({"from": "pc", "to": "server"}, runs=runs, cfg=server_cfg)["give"]
+    link.serve({"from": "pc", "to": "server", "got": link.store(give, "server", pc, pc_cfg)}, runs=runs, cfg=server_cfg)
+    typed = []; link._deliver(pc, time.time(), deliver=lambda env: typed.append(env["text"]) or True); return typed
+def fails(): return H.send("the login watch fails", cfg=server_cfg, runs=runs, phone=no, card=no)
+assert fails() and collected() == ["the login watch fails"]
+assert fails() and collected() == [], "the same day: one copy"
+for mark in (runs / "link" / "alarmed").iterdir(): os.utime(mark, (mark.stat().st_mtime - H.AGAIN_S - 1,) * 2)
+assert fails() and collected() == ["the login watch fails"], "the next day"
+
 # the factory is on this server and the PC is off: a line that only waits for the PC is not told; the push is tried until it works
 runs = Path(tempfile.mkdtemp(prefix="link-")); (runs / "watchdog.beat").write_text("1")
 pushed, tries = [], []
@@ -267,7 +320,7 @@ assert len(pc_copies()) == 1
 pc_copies()[0].unlink()
 assert H.send(tries[0], cfg=server_cfg, runs=runs, phone=no, card=no) is False and pc_copies() == []
 # moved back to the PC: the stored line counts again
-H.freeze.set_moved(runs, "pc")
+freeze.set_moved(runs, "pc")
 assert H.send("w", cfg=server_cfg, runs=runs, phone=no, card=no) is True
 
 # ---------- #5652: the admin (sudo) user's login is expected ----------
@@ -299,10 +352,19 @@ out = s.harden()
 assert s.files()["etc/factory-harden/expected_logins"] == before + f"adam {ROOT_FP}\n", out
 assert f"NOTE unexpected SSH key in authorized_keys of adam: {NEW_FP}" in out and "UNDO: sudo sed -i '3,$d'" in out, out
 assert alarms(s, ("adam", ROOT_FP)) == [] and alarms(s, ("adam", NEW_FP)) == ["adam"]
-assert "nothing to change" in s.harden()
+out = s.harden(); assert "nothing to change" in out
+assert "check the key; if it is right, delete /etc/factory-harden/expected_logins and run this again" in out, "#5260: the NOTE names the way out"
+(s.root / "etc/factory-harden/expected_logins").unlink()
+assert "NOTE unexpected" not in s.harden() and alarms(s, ("adam", NEW_FP)) == [], "the way out works"
 
 # a group member with no account does not stop the run
 s = Server(); s.admins = ["gone"]; base = s.run
 s.run = lambda a: (2, "") if a == ["getent", "passwd", "gone"] else base(a)
 s.harden()
+
+# #5260: an admin whose home is /dev/null has no keys; the run goes on and installs the login watch
+s = Server(); s.admins = ["svc"]; s.put("dev/null", ""); base2 = s.run
+s.run = lambda a: (0, "svc:x:1001:1001::/dev/null:/bin/sh\n") if a == ["getent", "passwd", "svc"] else base2(a)
+s.harden()
+assert "etc/cron.d/factory-login-watch" in s.files() and "svc" not in s.files()["etc/factory-harden/expected_logins"]
 print("ok")

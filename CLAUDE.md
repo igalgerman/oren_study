@@ -4,7 +4,7 @@
 This replaces any older rule that says otherwise, in any file.
 - Ask the owner only about: money or paid limits; his logins, keys and secrets; the kid's privacy; deletes that cannot be undone; settings and permissions.
 - Everything else: decide by the recommended option, do it, and report it in one line. This includes reversible design choices, merges of reviewed and tested changes, and wording changes to instruction files (after an independent Opus review, with a backup).
-- Anything not urgent waits for one short round a day, at most.
+- What needs him reaches his phone at once, never held (#6312).
 - Never give him a step an agent can do. If only he can do it, give one command.
 
 ## Be proactive (every role; owner, 26 Nov 2026)
@@ -71,7 +71,7 @@ Several Claude sessions may work at once. Read `FLOW.md` (rules) — the owner's
 
 - Issue tracker: GitHub Issues; the repo comes from `projects.toml` (#956), currently igalgerman/oren_study. `gh` CLI, see `docs/agents/issue-tracker.md`.
 - Triage labels: Default five roles (needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix) plus lane labels `core` / `pack` / `review`. See `docs/agents/triage-labels.md`.
-- Domain docs: `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+- Domain docs: `GLOSSARY.md` (and for owner Hebrew), `docs/adr/`. See `docs/agents/domain.md`.
 
 ## One backlog, no duplicates (every session: orchestrator, intake/grill-me, workers)
 - The only source of truth for work is GitHub issues in igalgerman/oren_study (open AND closed). Before creating any issue or starting any work:

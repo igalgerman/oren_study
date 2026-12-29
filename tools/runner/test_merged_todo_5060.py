@@ -6,7 +6,7 @@ import owner_todo as T, console_mirror as CM
 
 NOW = 1_800_000_000
 C = {"url": "http://x", "push_key": "p", "read_key": "r"}
-item = lambda k, check: {"key": k, "repo": "o/a", "kind": "step", "title_he": "t " + k, "check": check, "status": "open", "created_at": NOW * 1000, "issue": None}
+item = lambda k, check: {"key": k, "repo": "o/a", "kind": "step", "title_he": "t " + k, "check": check, "status": "open", "created_at": NOW * 1000, "issue": None, "why": {"keep": "settings"}}
 ITEMS = [item("merge", "main-has:CLAUDE.md=NEW"), item("other", "secret:X"), item("hand", "none: no check")]
 main = ["old"]; reads, posts, sent = [], [], []
 def gh(p):

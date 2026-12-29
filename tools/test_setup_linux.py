@@ -15,7 +15,7 @@ SCRIPT = TOOLS / "setup" / "setup.sh"
 CONFIG = localcfg.CONFIG
 REPO = localcfg.load_file(CONFIG)["repo"]
 BASH = shutil.which("bash")
-REAL = ("bash", "sed", "mkdir", "chmod", "cat", "dirname", "id", "grep", "cp")   # the plain tools; everything else is a fake
+REAL = ("bash", "sed", "mkdir", "chmod", "cat", "dirname", "id", "grep", "cp", "ln")   # the plain tools; everything else is a fake
 PRIVATE = "~/.oren/"[2:]      # the private folder, under the temp home
 SECRET = "SECRET-MARKER-do-not-print"
 
@@ -69,8 +69,10 @@ class Machine:
         p.write_text(f'#!{BASH}\necho "{name} $*" >> "$FAKE/calls"\n{body}\n', encoding="utf-8"); p.chmod(0o755)
 
     def run(self, *args, code=0):
+        # Keep setup and the fake machine's offset on the same clock.
+        clock_env = {key: os.environ[key] for key in ("LD_PRELOAD", "MOVED_CLOCK_S") if key in os.environ}
         p = subprocess.run([BASH, str(SCRIPT), *args], capture_output=True, text=True, timeout=60, cwd=self.top,
-                           env={"PATH": str(self.bin), "HOME": str(self.home), "FAKE": str(self.fake), "LANG": "C.UTF-8", "REAL_PYTHON": sys.executable})
+                           env={**clock_env, "PATH": str(self.bin), "HOME": str(self.home), "FAKE": str(self.fake), "LANG": "C.UTF-8", "REAL_PYTHON": sys.executable})
         out = p.stdout + p.stderr
         assert p.returncode == code, f"exit {p.returncode}, wanted {code} ({args}):\n{out}"
         assert SECRET not in out, f"a secret was printed:\n{out}"
@@ -116,6 +118,15 @@ before = m.snapshot()
 out = m.run("--check", code=1)
 assert m.snapshot() == before, m.snapshot()
 assert "MISSING" in states(out) and "FIXED" not in states(out), out
+
+# #5661: plain `python` on a clean machine: the dry run names it, a run links it to python3 for this user (no root), and it is kept
+link = m.home / ".local" / "bin" / "python"
+assert re.search(r"(?m)^MISSING python link.*rerun without --check", out) and not link.is_symlink(), out
+first = Machine(); got = first.run(code=1); link = first.home / ".local" / "bin" / "python"
+assert re.search(r"(?m)^FIXED +python link", got) and os.readlink(link) == str(first.bin / "python3"), got
+assert re.search(r"(?m)^OK +python link", first.run("--check", code=1))
+other = Machine(); (other.home / ".local" / "bin").mkdir(parents=True); own = other.home / ".local" / "bin" / "python"; own.write_text("the user's own")
+assert re.search(r"(?m)^MISSING python link", other.run(code=1)) and own.read_text() == "the user's own"
 
 # a first run: folders, checkout, settings file; a second run: nothing to do
 out = m.run(code=1)      # the key files are the owner's, so they are still MISSING
@@ -192,11 +203,20 @@ idle = [n for n in ("agy", "opencode") if not CFG["providers"][n]["enabled"]]
 assert idle == ["agy", "opencode"], "a provider that is switched off today stays switched off"
 m = Machine()
 out = m.run(code=1)
-for n in idle: assert re.search(rf"(?m)^SKIP +provider {n}: .*no launcher.*program {n} not found", out), (n, out)
+assert re.search(r"(?m)^SKIP +provider opencode: .*no launcher.*program opencode not found", out), out
+assert re.search(r"(?m)^SKIP +provider agy: not set up .*6183_agy_server.py", out), out
 for n in idle: m.add(n, "exit 0")
 out = m.run(code=1)
-for n in idle: assert re.search(rf"(?m)^SKIP +provider {n}: .*program {n} found", out), (n, out)
+assert re.search(r"(?m)^SKIP +provider opencode: .*program opencode found", out), out
 assert not [c for c in m.calls() if c.split()[0] in idle], m.calls()
+
+# #6183: once agy is set up, the check of its launcher (version + `agy login --status`, as its own user) is the setup line; also in a dry run
+(m.home / PRIVATE).mkdir(exist_ok=True); (m.home / PRIVATE / "agy.json").write_text(json.dumps({"user": "agy", "agy": "/opt/agy/1.9.0/agy"}), encoding="utf-8")
+for args in ((), ("--check",)):
+    for rc, said, want in ((0, "PASS agy 1.9.0: signed in", r"^OK +provider agy: PASS agy 1\.9\.0: signed in"), (1, "FAIL agy 1.9.0: login: signed out", r"^MISSING provider agy: FAIL.*signed out.*6183_agy_server"),
+                           (3, "agy: busy", r"^SKIP +provider agy: an agy run is going")):
+        m.add("python3", FAKES["python3"].replace("-B) case", f'-B) case "$2 $3" in */agy_launch.py" check") echo "{said}"; exit {rc} ;; esac; case', 1))
+        out = m.run(*args, code=1); assert re.search("(?m)" + want, out), (args, rc, out)
 
 # #5489: what else lived only on the PC
 m = Machine(); before = m.snapshot()
@@ -226,10 +246,11 @@ assert all(c.endswith("--install --write-only") for c in m.calls() if c.startswi
 # every private file a tool needs: the missing ones are named, no value is printed; the PC-only ones are not asked for
 NEEDS = ("console.json", "slack/bot_token", "slack/app_token", "slack/owner_id", "slack/dot_id", "slack/dot_channel",
          "slack/dot_from_channel", "slack/owner_channel", "backup.toml", "backup.pub", "drive_token.json", "anthropic_key", "cf_read.token",
-         "vapid_backup.json", "projects.local.toml", "private_projects.txt")
+         "vapid_backup.json", "projects.local.toml", "private_projects.txt", "slack/roy_id", "slack/bot_id", "codex.json")
 out = m.run(code=1)
 for name in (*NEEDS, "CLOUDFLARE_API_TOKEN"): assert name in out, name
 assert "diag.key" not in out and "playlog" not in out
+for name in ("projects.local.toml", "private_projects.txt"): assert re.search(rf"(?m)^  optional {re.escape(name)}: .*comes with the move", out), out      # #5260: switch.py copies them
 for f in ("app.pem", "private_names.txt", *NEEDS):
     p = m.home / PRIVATE / f; p.parent.mkdir(parents=True, exist_ok=True); p.write_text(SECRET, encoding="utf-8")
 (m.root / "a" / ".env").write_text(f"CLOUDFLARE_API_TOKEN={SECRET}\n", encoding="utf-8")
@@ -249,6 +270,20 @@ out = m.run("--install", code=1)
 assert "FIXED   claude (npm)" in out and not [c for c in m.calls() if c.startswith("sudo ") and "claude" in c], (out, m.calls())
 assert "OK      claude" in m.run("--check", code=1)
 
+# #5260: a fresh machine has no package lists: they are read once, before the first install; an install that fails says why
+m = Machine(without=("openssl",)); m.add("sudo", '[ "$1" = -n ] && shift; exec "$@"')
+(m.fake / "no-psutil").touch()
+m.add("apt-get", r'''[ "$1" = update ] && { : > "$FAKE/lists"; exit 0; }
+[ -e "$FAKE/lists" ] || { echo "E: Unable to locate package $3" >&2; exit 100; }
+[ "$3" = openssl ] && { echo "E: openssl is held back" >&2; exit 100; }
+: > "$FAKE/psutil-installed"''')
+out = m.run("--install", code=1)
+assert "FIXED   python psutil (apt python3-psutil)" in out and "E: openssl is held back" in out and re.search(r"(?m)^MISSING openssl", out), out
+assert [c for c in m.calls() if c.startswith("apt-get")].count("apt-get update") == 1, m.calls()
+
+# #5661: the owner's guide names the checkout this setup makes, not the old Windows folder
+howto = (TOOLS.parent / "HOWTO.md").read_text(encoding="utf-8").splitlines()[2]
+assert "~/factory/a" in howto and "C:" not in howto, howto
 print("setup.sh OK")
 
 # #5514: the role sessions need the permission mode and rules, the phone push, the user instructions and no first-start dialog; each is MISSING until present, no private text printed

@@ -37,6 +37,15 @@ class SetAndRemove(unittest.TestCase):
         self.assertEqual(set(g.by[2]["labels"]), {"pack", "ready-for-agent"})
         self.assertEqual(g.by[2]["body"], READY["body"])
 
+    def test_guard_problem_text_does_not_keep_a_file_wait(self):
+        task = {**READY, "body": READY["body"] + "\nProblem: The start guard reads a stale file."}
+        repo = Repo(RUN, task)
+        repo.tick()
+        self.assertIn(AW.MARK, repo.by[2]["labels"])
+        repo.close(1)
+        repo.tick()
+        self.assertEqual(set(repo.by[2]["labels"]), {"pack", "ready-for-agent"})
+
     def test_a_free_task_is_not_marked(self):
         g = Repo(RUN, issue(2, ["ready-for-agent"], "Files: tools/b.py")); g.tick()
         self.assertEqual(g.edits, 0)
@@ -110,7 +119,7 @@ class WatchdogWiring(unittest.TestCase):
         import json, watchdog
         from unittest import mock
         by = {1: {"number": 1, "state": "OPEN", "labels": [{"name": "in-progress"}], "body": "Files: tools/a.py"},
-              2: {"number": 2, "state": "OPEN", "labels": [{"name": "ready-for-agent"}], "body": "Files: tools/a.py"}}
+              2: {"number": 2, "state": "OPEN", "labels": [{"name": "ready-for-agent"}], "body": "Files: tools/a.py\nProblem: The start guard reads a stale file.", "comments": []}}
         def gh(*a):
             if a[:2] == ("label", "create"): return 0, ""
             self.assertEqual(a[:2], ("issue", "edit"))      # the live read is passed in
@@ -129,7 +138,11 @@ class WatchdogWiring(unittest.TestCase):
         once()
         self.assertEqual({l["name"] for l in by[2]["labels"]}, {"blocked", "auto-wait"})
         self.assertIn("Waits for #1: same file tools/a.py (auto)", by[2]["body"])
-        del by[1]; once()
+        del by[1]
+        with mock.patch.object(R, "guard_refused", return_value=True):
+            once()
+        self.assertIn(AW.MARK, {l["name"] for l in by[2]["labels"]})
+        once()
         self.assertEqual({l["name"] for l in by[2]["labels"]}, {"ready-for-agent"})
 
 class Picker:
@@ -241,7 +254,7 @@ class WatchdogCoreHold(unittest.TestCase):
     def test_core_full_then_free(self):
         import watchdog
         from unittest import mock
-        by = {2: {"number": 2, "state": "OPEN", "labels": ["ready-for-agent", "core"], "body": "## Acceptance\n- [ ] x"}}
+        by = {2: {"number": 2, "state": "OPEN", "labels": ["ready-for-agent", "core"], "body": "## Acceptance\n- [ ] x", "comments": []}}
         def gh(*a):
             if a[0] == "label": return 0, ""
             i = by[int(a[2])]
@@ -255,6 +268,10 @@ class WatchdogCoreHold(unittest.TestCase):
             with mock.patch.object(R, "gh", gh), mock.patch.object(R, "core_held", lambda: used):
                 watchdog.auto_wait_pass({"open": [dict(by[2], labels=list(by[2]["labels"]))], "prs": []}, by.get, lambda t: None)
             self.assertEqual(set(by[2]["labels"]), want)
+
+    def test_a_task_with_no_lane_label_under_a_full_core_limit(self):
+        """#5720: no lane label = core lane and factory side; the real select() reads the order key own_slot hands it."""
+        self.assertEqual(AW.own_slot([issue(2, ["ready-for-agent"], "## Acceptance\n- [ ] x")], [], runner, 1, 1), set())
 
 class AutoResumeLeavesTheMark(unittest.TestCase):
     """auto_wait_pass and auto_resume in turn on a reviewed PR held for a merge OK: the mark stays, no comment, no alarm, no auto-resume used."""

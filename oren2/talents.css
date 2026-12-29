@@ -604,6 +604,8 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .rskill{margin:6px 0;font-size:20px}
 /* #3198 typing workshop: the broken kite; a piece is grey and faint until a right key mends it */
 .wshop{display:flex;justify-content:center;height:min(26vh,200px)}.wkite{height:100%}
+/* #6550 a short desktop window: a smaller kite and key field, so every keyboard row is on the screen */
+@media (min-width:701px) and (max-height:860px){.wshop{height:20vh}.wshop+.tfield{height:max(20vh,136px)}}
 .wpart{opacity:.18;filter:grayscale(1);stroke:#23303b;stroke-width:3;stroke-linejoin:round;transition:opacity .3s,filter .3s}.wpart.fixed{opacity:1;filter:none}
 
 /* #3391 a short desktop window (fitNow in core.html adds html.fitshort): the world path shows only the section the kid is in; the other worlds and the rest of the path are one window-size away (full screen) */

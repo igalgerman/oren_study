@@ -125,6 +125,7 @@ busy = [x for x in ws["running"] if not x["waits"]]
 assert [x["n"] for x in busy] == [7, 8], "the cut of the list never drops a working row for a waiting one"
 assert len(busy) == ws["counts"]["running"] + wr["counts"]["extra"], (ws["counts"], busy)
 assert {p: x["working"] for p, x in ws["by_project"].items()} == {p: sum(x["project"] == p for x in busy) for p in ("alpha", "beta")}, ws["by_project"]
+assert {p: x["idle"] for p, x in ws["by_project"].items()} == {"alpha": CN.MAX_RUNNING, "beta": 0} and sum(x["waits"] for x in ws["running"]) < CN.MAX_RUNNING, "#5260 the waiting rows are counted before the list is cut"
 assert len(ws["running"]) == CN.MAX_RUNNING and all(x["waits"] for x in ws["running"][2:]), ws["running"]
 
 # a source that is old is 'unknown since <time>' in the payload too, never a number
@@ -134,14 +135,14 @@ assert wk["value"] is None and wk["unknown"] and wk["why"].startswith("לא יד
 
 # ---- push (#3397): on a change at most once a minute, and at least every 5 min
 class API:
-    def __init__(s): s.calls, s.cmds, s.fail = [], [], set()
+    def __init__(s): s.calls, s.cmds, s.fail, s.legacy = [], [], set(), False
     def http(s, method, url, key, body=None):
         p = url.split("/api/console/")[1]; s.calls.append((method, p, key, body))
         if p in s.fail: return 0, {}
         if p == "state": return 200, {"ok": True}
         if p.startswith("cmds"):                                 # like the real worker: plain = the last 20 of ANY status; ?queued=1 = queued only
-            rows = [dict(c) for c in s.cmds if c["status"] == "queued"][:20] if p == "cmds?queued=1" else [dict(c) for c in s.cmds][-20:]
-            return 200, {"cmds": rows}
+            rows = [dict(c) for c in s.cmds if c["status"] == "queued"][:20] if p.startswith("cmds?queued=1") else [dict(c) for c in s.cmds][-20:]
+            return 200, {"cmds": rows, "msgs": []} if p.endswith("&msgs=1") and not s.legacy else {"cmds": rows}
         if p == "cmd-done":
             for c in s.cmds:
                 if c["id"] == body["id"] and c["status"] == "queued": c["status"] = "failed" if body.get("ok") is False else "done"; c["result"] = body.get("result")
@@ -160,13 +161,10 @@ class Ctl:
 
 api, ctl = API(), Ctl()
 cur = {"b": m1}
-def tick(now, **kw):
-    return CN.tick(now=now, c=CONF, http=api.http, model_fn=lambda: {"plan": {}}, board_fn=lambda t: cur["b"], gov_fn=lambda: "gov", repo="o/x", ctl=ctl, **kw)
-for f in ("console_now.json",):
-    p = os.path.join(TMP, f)
-    if os.path.exists(p): os.remove(p)
+def tick(now, board_fn=lambda t: cur["b"], **kw):
+    return CN.tick(now=now, c=CONF, http=api.http, model_fn=lambda: {"plan": {}}, board_fn=board_fn, gov_fn=lambda: "gov", repo="o/x", ctl=ctl, **kw)
 assert tick(NOW) is False
-assert api.n("state") == 1 and api.calls[0][2] == "pk" and api.calls[0][0] == "POST"
+assert [(method, key) for method, path, key, _ in api.calls if path == "state"] == [("POST", "pk")]
 assert tick(NOW + 60) is False and api.n("state") == 1, "unchanged and < 5 min: no second push"
 ctl.frozen = True
 assert tick(NOW + 120) is False and api.n("state") == 2, "frozen flag changed: pushed at once"
@@ -184,8 +182,7 @@ cur["b"] = m1
 def hour(change):
     global api
     api = API()
-    pp = os.path.join(TMP, "console_now.json")
-    if os.path.exists(pp): os.remove(pp)
+    CN.STATE = Path(TMP) / f"console_now_hour_{change}.json"
     for i in range(60):
         b2 = json.loads(json.dumps(m1)); b2["tiles"][0]["why"] = f"w{i if change else 0}"
         cur["b"] = b2
@@ -193,15 +190,95 @@ def hour(change):
     return api.n("state")
 assert hour(True) == 60 and hour(False) == 12, "worst case 60 pushes an hour, quiet 12"
 api, cur["b"] = API(), m1
-pp = os.path.join(TMP, "console_now.json")
-if os.path.exists(pp): os.remove(pp)
+CN.STATE = Path(TMP) / "console_now_failed_push.json"
 assert tick(NOW + 200000) is False and api.n("state") == 1
 api.fail.add("state")
 assert tick(NOW + 200000 + 400) is True, "a failed push is reported to the caller (backoff) and retried"
 api.fail.discard("state")
 
-# ---- commands: pulled each tick, run once
+# ---- #5696 the console takes board.json while it is under 2 minutes old; it builds only when that file is missing or old, and "OK since" keeps its time
+def with_board(age, health=None):
+    """The real path (CN.board_build) on a runs folder whose board.json was written `age` s before NOW (None = no file). -> (runs, [builds])."""
+    d, _ = mkruns(1)
+    if age is not None:
+        b = json.loads(json.dumps(BD.build(d, NOW - age))); b["marker"] = "from the file"
+        if health: b["health"] = health(b["health"])
+        (d / "board.json").write_text(json.dumps(b), encoding="utf-8")
+    return d, []
+def board_at(d, n, now):
+    real, runs, get = BD.build, R.RUNS, CN.CM.board
+    def counted(*a, **k): n.append(now); return real(*a, **k)
+    BD.build, R.RUNS, CN.CM.board = counted, d, lambda: BD
+    try: return CN.board_build(now)
+    finally: BD.build, R.RUNS, CN.CM.board = real, runs, get
+since = lambda b: {x["key"]: (x["since"], x["since_local"]) for x in b["health"]}
+old_since = lambda rows: [{**x, "since": NOW - 5000} if x["state"] == "ok" else x for x in rows]
+d, n = with_board(60); b = board_at(d, n, NOW)
+assert n == [] and b["marker"] == "from the file", "a fresh file: no build"
+assert CN.payload("o/x", b, "", False, "")["state"] == CN.payload("o/x", BD.build(d, NOW - 60), "", False, "")["state"], "the file gives the same payload as the build that wrote it"
+d, n = with_board(119); board_at(d, n, NOW); assert n == [], "119 s: still fresh"
+d, n = with_board(120); b = board_at(d, n, NOW); assert n == [NOW] and "marker" not in b, "2 minutes old: one build"
+d, n = with_board(None); board_at(d, n, NOW); assert n == [NOW], "no file: one build"
+d, n = with_board(None); (d / "board.json").write_text("{broken", encoding="utf-8"); board_at(d, n, NOW); assert n == [NOW], "an unreadable file: one build"
+d, n = with_board(600, old_since)
+b1, b2 = board_at(d, n, NOW), board_at(d, n, NOW + 60)
+assert len(n) == 2 and since(b1) == since(b2), ("OK since does not move between two fallback builds", since(b1), since(b2))
+assert {x["since"] for x in b1["health"] if x["key"] == "main_tests"} == {NOW - 5000}, b1["health"]
+sent = lambda b: CN.payload("o/x", b, "", False, "")["state"]["health"]
+assert sent(b1) == sent(b2) and sent(b1), "the health rows the console gets are the same: they cause no push every minute"
+d, n = with_board(600); (d / "usage.json").write_text(json.dumps({"at": NOW - 90000}), encoding="utf-8")
+assert {x["key"]: x for x in board_at(d, n, NOW)["tiles"]}["week"]["last"]["value"], "the fallback gets the old file's tiles: an unknown tile keeps its last value"
+# ---- #5696 the old dashboard model (only the journal's forecast) is built at most once an hour
+built = {"model": {}, "built": NOW, "tried": NOW}
+assert not CN.build_due(built, NOW + 59 * 60) and CN.build_due(built, NOW + 60 * 60)
+
+# ---- commands: a click just after a poll is picked up on the next minute
+CN.STATE = Path(TMP) / "console_now_minute.json"
+api = API()
 def queue(i, cmd, arg=None, at=None, **kw): api.cmds.append({"id": i, "cmd": cmd, "arg": arg, "status": "queued", "created_at": (at or NOW + 6000) * 1000, **kw})
+ctl.frozen = False
+assert tick(NOW) is False
+queue(0, "unfreeze", at=NOW + 1)
+for seconds in (20, 39, 54):
+    assert tick(NOW + seconds) is False
+assert ctl.unfrozen == 0 and api.n("cmds?queued=1") == 1
+assert tick(NOW + 59) is False  # a fast pass just before 60 s still picks up the click
+assert ctl.unfrozen == 1 and api.cmds[0]["status"] == "done"
+assert api.n("cmds?queued=1") == 2
+
+# ---- a failed read is retried at the next minute, and recovery requires a successful read
+api.fail.add("cmds?queued=1")
+assert tick(NOW + 120) is True
+assert tick(NOW + 140) is True and api.n("cmds?queued=1") == 3
+api.fail.clear()
+assert tick(NOW + 180) is False and api.n("cmds?queued=1") == 4
+
+# ---- one GET carries both queues, including an empty message queue
+CN.STATE = Path(TMP) / "console_now_joined.json"
+api = API()
+received = []
+on_messages = lambda config, msgs: received.append((config, msgs))
+queue(1, "unfreeze", at=NOW)
+assert tick(NOW, on_messages=on_messages) is False
+assert [p for method, p, _, _ in api.calls if method == "GET"] == ["cmds?queued=1&msgs=1"]
+assert api.cmds[0]["status"] == "done" and received == [(CONF, [])]
+api.legacy = True
+assert tick(NOW + 60, on_messages=on_messages) is False
+assert received[-1] == (CONF, None), "an older worker can still serve messages separately"
+
+# ---- a board error is reported while both queues still get read
+def broken_board(now):
+    raise RuntimeError("board unavailable")
+
+api.legacy = False
+queue(2, "unfreeze", at=NOW + 61)
+assert tick(NOW + 120, board_fn=broken_board, on_messages=on_messages) is True
+assert received[-1] == (CONF, []) and api.cmds[-1]["status"] == "done"
+assert api.n("cmds?queued=1&msgs=1") == 3
+
+# ---- commands run once, even if an acknowledgement fails
+CN.STATE = Path(TMP) / "console_now_commands.json"
+api, ctl = API(), Ctl()
 ctl.frozen = False
 queue(1, "freeze")
 assert tick(NOW + 6000) is False
@@ -232,7 +309,7 @@ unf = ctl.unfrozen
 for i in range(9, 16): queue(i, "unfreeze", at=NOW + 7000)
 tick(NOW + 7000); tick(NOW + 7060)
 assert ctl.unfrozen == unf + 7 and all(c["status"] == "done" for c in api.cmds[-7:]), (ctl.unfrozen, [c["status"] for c in api.cmds[-7:]])
-queue(16, "freeze", at=NOW + 7100); tick(NOW + 7100)
+queue(16, "freeze", at=NOW + 7120); tick(NOW + 7120)
 assert ctl.freeze_started == 2 and api.cmds[-1]["status"] == "done", "a new tap after many done ones is still pulled"
 
 # ---- a failed undo (orchestrator unreachable) is NOT shown as done: it stays queued, sent on a later tick (review RED 2)
@@ -241,10 +318,10 @@ assert tick(NOW + 7200) is True, "reported as failed to the caller"
 assert api.cmds[-1]["status"] == "queued" and ctl.sent[1:] == [], "not acknowledged, not marked as run"
 ctl.down = False; tick(NOW + 7260)
 assert len(ctl.sent) == 2 and "/undo" in ctl.sent[1][2] and api.cmds[-1]["status"] == "done", "sent on the next tick"
-ctl.down = True; queue(18, "undo", at=NOW + 7300, confirm=True); tick(NOW + 7300)
-ctl.down = False; tick(NOW + 7300 + CN.MAX_AGE_S + 60)
+ctl.down = True; queue(18, "undo", at=NOW + 7320, confirm=True); tick(NOW + 7320)
+ctl.down = False; tick(NOW + 7320 + CN.MAX_AGE_S + 60)
 assert len(ctl.sent) == 2 and api.cmds[-1]["status"] == "failed" and api.cmds[-1]["result"].startswith("too old"), "an old undo never runs: 'לא בוצעה'"
-queue(19, "freeze", at=NOW); tick(NOW + 8000)
+queue(19, "freeze", at=NOW); tick(NOW + 8040)
 assert ctl.freeze_started == 2 and api.cmds[-1]["status"] == "failed", "a command queued while the PC was off long ago does nothing"
 
 # ---- #4081 "ask the AI" is offered only while the watchdog delivers the console messages (config console_msgs): the snapshot says so, off by default

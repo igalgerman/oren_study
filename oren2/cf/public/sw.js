@@ -1,11 +1,11 @@
-/* Offline mode for the family website (served at /sw.js by cf/dist/_worker.js; never used inside Claude or file://).
+/* Offline mode for the family website (a static file at /sw.js, #6242; never used inside Claude or file://).
    - the page '/': network first (4 s), else (no answer or an error answer) the saved copy;  manifest, icons, sounds and music (/sfx), Google fonts: saved copy first
    - /api/tts/status: network first, else the saved answer (so offline the game keeps the Google voice it has saved);
      also saved at install (#434: the first visit asks it before this worker runs, so an offline reload had no saved answer)
    - /api/tts?... audio: saved copy first (these URLs never change), at most MAX sentences, oldest used dropped first
    - /api/save and everything else: never cached
    - postMessage({type:'prefetch', urls?:[...]}) saves a list of sentences (default: the server's list of all game
-     sentences, /api/tts/list); progress is posted back as {type:'prefetch', left, ok, fail}.
+     sentences, /api/tts/list); progress is posted back as {type:'prefetch', left, ok, fail}, the last one with over.
    - push (#1727, #6122): the parent's lock request, else one neutral line that opens the game (the owner console has its own site and worker, tools/console/console_sw.js);
      the worker needs the Pages secrets VAPID_PUBLIC_KEY + VAPID_PRIVATE_KEY (owner script: tools/vapid_secrets.py). */
 const PAGE = 'oren-page-v1', AUDIO = 'oren-audio-v2', MAX = 1500;
@@ -65,7 +65,7 @@ self.addEventListener('fetch', e => {
 
 /* "download all voices to this device": fetch only sentences the server already has (header x-cache-only),
    6 at a time, and report progress to the page that asked. #6122 the cache holds MAX clips: saved clips of the list are never deleted, clips no longer
-   in the list make room (oldest first), and ok = the clips really in the cache */
+   in the list make room (oldest first), and ok = the clips really in the cache. #6559 over = the clips of the list that did not fit (the limit, or the device's storage is full) */
 self.addEventListener('message', e => {
   const d = e.data || {}; if (d.type !== 'prefetch') return;
   const tell = m => { if (e.source && e.source.postMessage) e.source.postMessage(Object.assign({ type: 'prefetch' }, m)); };
@@ -76,14 +76,14 @@ self.addEventListener('message', e => {
     if (d.k != null) urls = urls.map(x => /[?&]k=/.test(x) ? x : x + '&k=' + d.k); /* the game's audio URLs carry the voice-fix version */
     const c = await caches.open(AUDIO); const saved = (await c.keys()).map(r => r.url), have = new Set(saved);
     const list = new Set(urls.map(x => new URL(x, location.origin).href)), old = saved.filter(x => !list.has(x));
-    const todo = [...list].filter(x => !have.has(x)).slice(0, Math.max(0, MAX - (saved.length - old.length)));
-    let ok = saved.length, fail = 0, i = 0, left = todo.length, room = MAX - saved.length;
+    const missing = [...list].filter(x => !have.has(x)), todo = missing.slice(0, Math.max(0, MAX - (saved.length - old.length)));
+    let over = missing.length - todo.length, ok = saved.length, fail = 0, i = 0, left = todo.length, room = MAX - saved.length;
     tell({ left, ok, fail });
     const one = async () => { while (i < todo.length) { const url = todo[i++];
-      try { const r = await fetch(url, { headers: { 'x-cache-only': '1' } }); if (r.ok) { if (room > 0) room--; else if (old.length) { ok--; await c.delete(old.shift()); } await c.put(url, r); ok++; } else fail++; } catch (er) { fail++; }
+      try { const r = await fetch(url, { headers: { 'x-cache-only': '1' } }); if (r.ok) { if (room > 0) room--; else if (old.length) { ok--; await c.delete(old.shift()); } await c.put(url, r); ok++; } else fail++; } catch (er) { if (er && er.name === 'QuotaExceededError') over++; else fail++; }
       left--; if (left && left % 20 === 0) tell({ left, ok, fail }); } };
     await Promise.all([one(), one(), one(), one(), one(), one()]);
-    await trim(); tell({ left: 0, ok: (await c.keys()).length, fail });
+    await trim(); tell({ left: 0, ok: (await c.keys()).length, fail, over });
   })());
 });
 

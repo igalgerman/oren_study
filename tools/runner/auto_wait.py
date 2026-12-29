@@ -16,12 +16,16 @@ CORE = "Waits for a core slot (auto)"
 CAP = "Waits for room under a run cap (auto)"
 MERGE = "Waits for: the merge OK of its open PR (auto)"
 OWN_PR = "Waits for: its open PR (auto)"
+MAIN_RED = "Waits for main CI (auto)"
+MAIN_BLOCKER = re.compile(r"Blocked by: #(\d+)")
+MAIN_RED_STATE = "main_red_hold.json"
 PR_CHECK_S = 300      # one live pr_waits read per held task in this time (#4172: never every tick)
 
 def strip(body):
     """The body without this module's line."""
     lines = (body or "").split("\n")
-    keep = [l for l in lines if not LINE.match(l)]
+    keep = [line for idx, line in enumerate(lines) if not LINE.match(line)
+            and not (idx and lines[idx - 1] == MAIN_RED and MAIN_BLOCKER.fullmatch(line))]
     return "\n".join(keep).rstrip() if len(keep) < len(lines) else body or ""
 
 def file_marked(i):
@@ -38,13 +42,13 @@ def view(issues):
     return out
 
 def own_slot(core, seen, R, limit, used):
-    """The core tasks the pick starts above a full core limit: R.select itself says so (a free express lane for break-glass, the canary slot). Each is asked alone: while such a slot is free the pick chooses who takes it."""
+    """The core tasks the pick starts above a full core limit: R.select itself says so (a free express lane, the canary slot). Each is asked alone: while such a slot is free the pick chooses who takes it."""
     if not core: return set()
     running = [i for i in seen if "in-progress" in i["labels"]]
     off = {i["number"] for i in running if R.off_lane(i["number"])}
     big = 10 ** 6
-    return {i["number"] for i in core if R.select(running + [i], big, limit, R.EXPRESS, used, R.BREAK_GLASS, off, None, None, R.CANARY_SLOT, R.FAST_LANES,
-                                                  open_nums=set(), history={"game": 0, "infra": 0}, order=lambda i: 0)}
+    return {i["number"] for i in core if R.select(running + [i], big, limit, R.EXPRESS, used, None, off, None, None, R.CANARY_SLOT, R.FAST_LANES,
+                                                  open_nums=set(), history={"game": 0, "infra": 0}, order=lambda i: (0,))}
 
 def holds(issues, R, prs, game_prs=None, resumes=lambda n: False, now=None):
     """-> {n: wait line} of the ready (or marked) tasks the pick cannot start for the core limit, a run cap, a merge-OK or their own PR: ready_hold.split's buckets.
@@ -87,6 +91,18 @@ def holds(issues, R, prs, game_prs=None, resumes=lambda n: False, now=None):
             new[str(n)] = [at, held]
             if held: out[n] = line
     if new != old: state.parent.mkdir(parents=True, exist_ok=True); state.write_text(json.dumps(new), encoding="utf-8")
+    import main_red
+    if blockers := main_red.open_main_red(issues):
+        for i in issues:
+            n = i["number"]
+            if n in blockers:
+                continue
+            try:
+                record = json.loads((R.RUNS / str(n) / MAIN_RED_STATE).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if record.get("repo") == R.REPO:
+                out[n] = f"{MAIN_RED}\nBlocked by: #{blockers[0]}"
     return out
 
 def _who(labels):
@@ -113,7 +129,14 @@ def plan(i, going, orders, with_pr, pending, resumes, blockers, held=None, owned
         else: return [], [], None
     free = not owned(n) and not L & (HOLD | {"in-progress"}) and (ours or ("ready-for-agent" in L and "blocked" not in L and with_pr is not None))
     why = _why(n, L, body, going, orders, pending, blockers) if free and n not in (with_pr or ()) and not resumes(n) else ""
-    if free and not why: why = (held or {}).get(n, "")
+    if free:
+        hold = (held or {}).get(n, "")
+        if hold.startswith(MAIN_RED + "\n"):
+            why = hold if int(hold.rsplit("#", 1)[1]) not in blockers(body) else MAIN_RED
+        elif not why:
+            why = hold
+    if ours and not why and not L & (HOLD | {"in-progress"}) and (protected(i) or BH.line_hold(body)):
+        return [], [], None
     if owned(n): pass
     elif why:
         add, remove, line = {"blocked", MARK}, {"ready-for-agent"}, why
@@ -129,7 +152,8 @@ def plan(i, going, orders, with_pr, pending, resumes, blockers, held=None, owned
     return sorted(add - L), sorted(remove & L), None if new == old else new
 
 def tick(open_issues, read, edit, going=None, with_pr=frozenset(), pending=frozenset(), resumes=lambda n: False, blockers=None, log=lambda t: None, limit=EDITS_MAX,
-         orders=None, held=None, owned=lambda n: False):
+         orders=None, held=None, owned=lambda n: False, allow_release=lambda i: True, judge=lambda n: None,
+         record_release=lambda n: None):
     """One pass over the FULL open list. going = [(n, body)] of the files taken (runner.files_going). -> the issues changed."""
     blockers = blockers or (lambda body: BH.in_line(body))
     issues = [{**i, "labels": sorted(BH.names(i))} for i in open_issues]
@@ -141,8 +165,149 @@ def tick(open_issues, read, edit, going=None, with_pr=frozenset(), pending=froze
         if not any(plan(i, *args)): continue
         live = read(i["number"])      # the cache may be minutes old: decide again on the live labels and body
         if not live or live.get("state", "OPEN") != "OPEN": continue
-        cur = {**i, "body": live.get("body") or "", "labels": sorted(BH.names(live))}
+        labels = BH.names(live)
+        cur = {**i, **live, "comments": live.get("comments"), "body": live.get("body") or "",
+               "labels": sorted(labels)}
+        hold = BH.comment_hold(cur) if BH.comments_read(live) else None
+        if hold and "in-progress" not in labels and not BH.BODY_HOLD.search(live.get("body") or ""):
+            if remember_comment_hold(i["number"], live, hold.end, edit, judge):
+                done.append(i["number"])
+            continue
         add, remove, body = plan(cur, *args)
+        released = "blocked" in remove and "in-progress" not in labels
+        if released and (not BH.comments_read(live) or not allow_release(cur)): continue
         if not (add or remove or body is not None) or not edit(i["number"], add, remove, body): continue
+        if released:
+            record_release(i["number"])
         done.append(i["number"]); log(f"auto-wait: #{i['number']} +{add} -{remove}" + ("" if body is None else " (wait line)"))
+    return done
+
+# These labels can describe a legacy dependency-only wait. Other holds require
+# their own release path. An owner order by itself is not an owner hold.
+DEPENDENCY_HOLDS = {*NL.NO_LANE, "needs-orchestrator"}
+WAIT_LABELS = HOLD | {"blocked", MARK}
+PROTECTED_LABELS = (HOLD - DEPENDENCY_HOLDS) | {
+    "in-progress", "owner-worker", "keep-owner", "owner-decision", "owner",
+    "main-red", "guard", "permission", "needs-permission", "needs-approval",
+}
+
+
+def protected(issue):
+    """Recognize independent holds in labels, the body or trusted comments."""
+    from task_class import HANDS_OFF_LABELS
+
+    if BH.names(issue) & (PROTECTED_LABELS | HANDS_OFF_LABELS):
+        return True
+    return BH.comment_hold(issue) is not None or any(
+        BH.COMMENT_HOLD.match(line) and not LINE.match(line)
+        for line in (issue.get("body") or "").splitlines())
+
+
+def remember_comment_hold(n, issue, end, edit, judge):
+    """Write the end condition without touching labels or dependencies."""
+    judge(n)
+    if end is None:
+        return False
+    body = (issue.get("body") or "").rstrip()
+    return edit(n, [], [], f"{body}\n\nHold: {end}".lstrip("\n"))
+
+
+def due_hold(issue):
+    """A hold label plus text after the time on a `Due:` line: that text may be the hold's reason, so the inbox judges it."""
+    from due import DUE_RE
+
+    body = issue.get("body") or ""
+    return bool(BH.names(issue) & DEPENDENCY_HOLDS) and any(
+        re.search(r"\w", body[m.end():].split("\n", 1)[0].replace("_", "")) for m in DUE_RE.finditer(body))
+
+
+def release_waits(issues, read, edit, closed, now, *, cards=frozenset(),
+                  guarded=lambda n: False, prs=frozenset(), log=lambda line: None, trusted=lambda i: True,
+                  judge=lambda n: None, record_release=lambda n: None):
+    """Inbox fast pass. Read the task and every candidate blocker live before releasing."""
+    import due
+
+    closed = set(closed)
+    by = {i["number"]: i for i in issues}
+    observed = {}
+
+    def live(n):
+        if n not in observed:
+            try:
+                observed[n] = read(n) or {}
+            except OSError:
+                observed[n] = {}
+        return observed[n]
+
+    def until(i):
+        body = strip(i.get("body"))
+        lines = [line for line in body.splitlines() if BH.LINE.match(line)]
+        dated = due.due_of(body)
+        return body, lines, dated
+
+    eligible = DEPENDENCY_HOLDS | {"blocked", MARK, "ready-for-agent"}
+    done = []
+    migrated = 0
+    for cached in issues:
+        n = cached["number"]
+        labels = BH.names(cached)
+        if not NL.is_task(cached) or not labels & (eligible | WAIT_LABELS) or "in-progress" in labels:
+            continue
+        _, lines, dated = until(cached)
+        candidate = (n not in prs and cards is not None and n not in cards and labels & eligible
+                     and (any(b in closed or by.get(b, {}).get("reading_only") for line in lines for b in BH.refs(line))
+                          or (dated and dated[1] <= now and not lines)))
+        # A known comment hold also needs a body line when there is no dependency to release.
+        if not candidate and not (BH.comment_hold(cached) and not BH.BODY_HOLD.search(cached.get("body") or "")):
+            continue
+        current = live(n)
+        if (current.get("state") != "OPEN" or "in-progress" in BH.names(current)
+                or not trusted(current) or not BH.comments_read(current)):
+            continue
+        current = {**cached, **current}
+        hold = BH.comment_hold(current)
+        if hold:
+            if not BH.BODY_HOLD.search(current.get("body") or ""):
+                if hold.end is None:
+                    judge(n)
+                elif migrated < EDITS_MAX:
+                    remember_comment_hold(n, current, hold.end, edit, judge)
+                    migrated += 1
+            continue
+        # Live comments can supersede cached evidence. Keep the existing
+        # protection for independent holds in either version of the task.
+        if (not candidate or guarded(n) or protected(current)
+                or protected({**cached, "comments": current["comments"]})):
+            continue
+        labels = BH.names(current)
+        if not labels & eligible or due_hold(current):
+            continue
+        body, lines, dated = until(current)
+        if any(BH.REASON.search(line) for line in body.splitlines() if not BH.LINE.match(line)
+               and not (dated and due.DUE_RE.match(line))):
+            continue
+        auto_lines = [line for line in (current.get("body") or "").splitlines() if LINE.match(line)]
+        if any(not BH.AUTO_DEPENDENCY.fullmatch(line) for line in auto_lines):
+            continue
+        if lines:
+            if (dated and dated[1] > now) or not all(BH.local_dependency(line) for line in lines):
+                continue
+            numbers = {b for line in lines for b in BH.refs(line)}
+            if not all(
+                (b in closed and live(b).get("state") == "CLOSED")
+                or (b in by and BH.reading_edge(b, lines, by[b])
+                    and live(b).get("state") == "OPEN"
+                    and live(b).get("updatedAt") == by[b].get("updatedAt"))
+                for b in numbers
+            ):
+                continue
+            body, _ = BH.strip_closed(body, numbers)
+        elif not dated or dated[1] > now or labels & DEPENDENCY_HOLDS or "blocked" not in labels:
+            continue
+        remove = sorted(labels & (DEPENDENCY_HOLDS | {"blocked", MARK}))
+        add = [] if "ready-for-agent" in labels else ["ready-for-agent"]
+        if edit(n, add, remove, body):
+            record_release(n)
+            done.append(n)
+            log(f"inbox: #{n} released")
     return done

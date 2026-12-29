@@ -5,7 +5,10 @@ Called by tools/file.py before the create of an issue. The body lines:
   Repeated: <3 or more> times + Target: <number> + Check date: YYYY-MM-DD (not past)                            -> tier proven gain
   anything else                                                                                                -> nice to have: PARKED (a rolling list, no worker starts it)
 The script places the tier from those facts; a tier the filer writes is not read. A new alarm / step / setting, or a repair of one, also needs `Why not remove: <reason>` (else parked).
-At most 5 accepted a day (rolling 24 h); a stopper is counted and the cap never parks it. Not gated: owner orders, game tasks, needs-triage (the inbox triages it), lists, hands-off
+The tier sets the rung of the priority ladder (#5712, rung_labels): stopper = `showstopper` + `Reason:`, proven gain = P1 / P2, nice to have = P3.
+At most 5 accepted a day (rolling 24 h); a stopper is counted and the cap never parks it. #6534: the cap does not apply while the startable count is under the floor
+(the larger of 5 and two per allowed worker; the watchdog's reading in .runs/week_fill.json, older than 15 min or unknown = the cap applies); a task parked only by the cap
+keeps a hidden `cap-parked` marker on its list line, which week_fill.promote() files again under the floor. Not gated: owner orders, game tasks, needs-triage (the inbox triages it), lists, hands-off
 (money, privacy, security) and the owner's own tasks, and machine creators (alarms, groomer parts). Switch: hygiene flag `value-gate` off | on.
 State: .runs/value_gate.json, only times, verdicts and tiers."""
 import json, re, sys, time
@@ -20,6 +23,7 @@ import task_hygiene as TH
 GATED_CREATORS = ("agent", "retro", "followup")     # models that open tasks; scripts' alarms keep their own gates (intake_cap, alarm_text)
 FREE_LABELS = {"owner-order", "owner-reported", "owner-now", "owner", "keep-owner", "owner-worker", "needs-triage", "goal", "core", "game", "area:game"} | NL.SYSTEM
 CAP_DAY, MIN_TIMES, DAY = 5, 3, 86400
+FLOOR_MIN, READING_S = 5, 15 * 60                   # #6534
 LABEL = "value:"                                    # value:stopper | value:gain on an accepted task: the cap is counted across machines from it
 
 def _line(body, name):
@@ -55,8 +59,37 @@ def gated(title, body, labels, creator):
     if creator not in GATED_CREATORS or names & FREE_LABELS or TH.GOAL_CHILD.search(body or ""): return False
     return TC.classify({"title": title, "body": body, "labels": sorted(names)}) not in ("hands-off", "owner")
 
-def judge(title, body, labels, creator, used=0, now=None):
-    """-> None (not gated) or {"verdict": accepted|parked|dropped, "tier": stopper|gain|nice|'', "why": str}. used = tasks accepted in the last 24 h."""
+def floor(allowed):
+    """#6534: the startable count the daily cap may not starve. 0 allowed workers = no floor."""
+    return max(FLOOR_MIN, 2 * allowed) if allowed and allowed > 0 else 0
+
+def short(now=None, runs=None):
+    """How many tasks the startable count is under the floor; 0 when unknown. Tasks accepted here since the reading count toward it."""
+    now = time.time() if now is None else now
+    try:
+        s = json.loads((Path(runs or runs_dir()) / "week_fill.json").read_text(encoding="utf-8"))["stock"]
+        ts, startable, allowed = float(s["ts"]), int(s["startable"]), int(s["allowed"])
+    except (OSError, ValueError, TypeError, KeyError): return 0
+    if now - ts > READING_S: return 0
+    since = sum(1 for e in _events(runs) if e[1] == "accepted" and e[0] >= ts)
+    return max(0, floor(allowed) - startable - since)
+
+# a task parked only by the cap rides along on its list line, so a script can file it again as it was
+_MARK = re.compile(r"<!-- cap-parked: (\{[^<>]*\}) -->")
+
+def cap_marker(entry):
+    return "<!-- cap-parked: " + json.dumps(entry, ensure_ascii=False).replace("<", "\\u003c").replace(">", "\\u003e") + " -->"
+
+def cap_entry(text):
+    """The entry of the last marker in `text` (the task's own text may quote one), else None."""
+    found = _MARK.findall(text or "")
+    try: e = json.loads(found[-1]) if found else None
+    except ValueError: return None
+    return e if isinstance(e, dict) else None
+
+def judge(title, body, labels, creator, used=0, now=None, short=0):
+    """-> None (not gated) or {"verdict": accepted|parked|dropped, "tier": stopper|gain|nice|'', "why": str}. used = tasks accepted in the last 24 h,
+    short = how far the startable count is under the floor (#6534). "cap": True marks a task parked only by the daily cap."""
     if not gated(title, body, labels, creator): return None
     now = time.time() if now is None else now
     body = TH.strip_card(body)
@@ -72,8 +105,25 @@ def judge(title, body, labels, creator, used=0, now=None):
     if not (times and int(times[1]) >= MIN_TIMES and re.search(r"\d", _line(body, "Target")) and _future_day(_line(body, "Check date"), now)):
         return out("parked", "nice", f"nice to have: not a stopper and no `Repeated: {MIN_TIMES}+ times` with `Target: <number>` and `Check date: YYYY-MM-DD`")
     if heavy(): return out("parked", "nice", weigh)
-    if used >= CAP_DAY: return out("parked", "gain", f"the {CAP_DAY} a day are used up")
+    if used >= CAP_DAY and short <= 0: return {**out("parked", "gain", f"the {CAP_DAY} a day are used up"), "cap": True}
     return out("accepted", "gain", "proven gain")
+
+# ---------- the rung (#5712) ----------
+def rung_labels(labels, tier, title=""):
+    """The labels with the priority that puts the tier on its rung of the ladder (prio_ladder.py): stopper = showstopper (P0 / main-red are rung 1 already),
+    gain = P1 or P2, nice = P3. The verdict decides: a showstopper, P1 or P2 the filer gave to a lower tier is taken off."""
+    if tier == "stopper": return list(labels) if {"P0", "main-red", "showstopper"} & set(labels) else [*labels, "showstopper"]
+    keep = [l for l in labels if l != "showstopper" and l not in TH.PRIOS]
+    if tier == "nice": return [*keep, "P3"]
+    given = [l for l in labels if l in ("P1", "P2")] or [l for l in TH.priority_for(title, keep) if l != "P3"]
+    return [*keep, *(given[:1] or ["P2"])]
+
+def with_reason(body, labels):
+    """A showstopper needs a `Reason: <why>` line (express_cap.py): taken from the `Stopper:` line when the filer wrote none."""
+    import express_cap
+    why = _said(body, "Stopper")
+    if "showstopper" not in labels or express_cap.reason_of(body) or not why: return body
+    return f"{body.rstrip()}\n\nReason: {why}"
 
 # ---------- the counts ----------
 def runs_dir():

@@ -42,7 +42,7 @@ class Fake:
     def recover(self):
         if not F.moved(self.runs) and self.name not in self.world.dead_on_start: self.boot()
         return ""
-    def missing(self): return list(self.bad)
+    def missing(self): self.optional = ["console.json: owner question cards"]; return list(self.bad)
     def mirror(self): self.mirrored = True
     def hc(self, *a): self.world.hc.append((self.name, a)); return 0, '{"machines": []}' if a == ("machine", "ls") else ""
 
@@ -119,6 +119,19 @@ w.m["server"].bad = []; assert w.to("server", check=True) == 0 and "ready" in w.
 assert w.tree() == was and w.on() == ["pc"]
 assert w.to("server") == 0; was = w.tree(); assert w.back(check=True) == 0 and w.tree() == was and w.on() == ["server"]
 w.cut = {"server"}; assert w.back(check=True) == 1 and "--target-is-off" in w.text() and w.tree() == was
+
+# ---- 3b. #5660: a server without the herdr app is no gap any more: its own check (the real Machine.missing) and the move say nothing about show_sessions
+import alive
+class NoApp:
+    HERDR_APP, CFG = str(T / "no-herdr-app"), {"herdr_app": str(T / "no-herdr-app"), "show_sessions": ["inspector"]}
+    def run(self, argv, timeout=0): return (1, "") if argv[0] == self.HERDR_APP else (0, "")
+    def hc(self, *a, timeout=0): return 0, '{"terminals": []}'
+w = World(); srv = w.m["server"]; real = S.Machine.__new__(S.Machine); real.R, real.runs = NoApp(), srv.runs
+report, alive.report = alive.report, lambda **k: {"tools": {}}
+srv.missing = real.missing
+for check in (True, False):
+    assert w.to("server", check=check) == 0 and "show_sessions" not in w.text() and "MISSING" not in w.text(), w.text()
+assert w.on() == ["server"]; alive.report = report
 
 # ---- 4. refused before anything is touched
 for spoil, word in ((lambda w: w.m["server"].bad.append("no hc"), "no hc"), (lambda w: w.cut.add("server"), "does not answer"), (lambda w: w.cfgs["pc"]["machines"].update(server={}), "`switch` command"),
@@ -375,11 +388,316 @@ assert not A.ever_approved(home=pc.home) and (pc.runs / "before_move/home/owner_
 # ---- 18. #5755: the Codex task records go along; the machine's own provider routing does not, and the dry run and the move say so
 w = World(); pc, srv = w.m["pc"], w.m["server"]; pc.conf_dir = pc.runs.parent / "conf"; pc.conf_dir.mkdir()
 (pc.conf_dir / "config.local.toml").write_text('[role_routing]\nworker = "router"\n', encoding="utf-8")
-records = ("approved-7.json", "fixrounds-7.json", "fixstop-7.json", "fixwait-7.json", "tested-7-abc.json", "sessions/7.json")
+records = ("approved-7.json", "fixrounds-7.json", "fixstop-7.json", "fixwait-7.json", "tested-7-abc.json", "sessions/7.json", "toclaude-7.json")
 for rel in (*records, "7-0101-000000/events.json"): pc.put(**{"codex__" + rel.replace("/", "__"): "{}"})
 assert w.to("server", check=True) == 0 and 'worker="router"' in w.text() and "[role_routing]" in w.text(), w.text()
 assert w.to("server") == 0 and 'worker="router"' in w.text(), w.text()
 for rel in records: assert (srv.runs / "codex" / rel).exists(), rel
 assert not (srv.runs / "codex/7-0101-000000").exists() and not S.allowed("runs/codex/auto.lock")
 assert w.back() == 0 and "[role_routing]" not in w.text(), "the server has none of its own"
+# ---- 19. #5260: every name the runner gives a lanes poller counts as the factory: seen as active, ended by the stop
+import runner as RR
+for name in RR.POLLER_NAMES:
+    w = World(); pc = w.m["pc"]; pc.pids = set(); pc.terms = [{"name": name, "state": "live", "address": "p1"}, {"name": "lanes-view", "state": "live", "address": "v1"}]
+    assert w.side("pc").do("state")["active"], name
+    w.side("pc").do("stop", to="server"); assert [t["address"] for t in pc.terms] == ["v1"], (name, pc.terms)
+
+# ---- 20. #5260: a freeze from before the move is said, by the dry run too, on the way there and back
+says = "was frozen before the move"
+w = World(); pc = w.m["pc"]; assert w.to("server", check=True) == 0 and says not in w.text()
+pc.put(frozen=""); was = w.tree(); assert w.to("server", check=True) == 0 and says in w.text() and w.tree() == was, w.text()
+pc.deaf = ROLES; (pc.runs / "roles/inbox-state.md").unlink(); assert w.to("server") == 1 and says in w.text(), w.text()      # a move that fails lifts it too
+pc.deaf = (); assert w.to("server") == 0 and says not in w.text(), w.text()
+w.m["server"].put(frozen=""); assert w.back(check=True) == 0 and says in w.text(), w.text()
+assert w.back() == 0 and says in w.text(), w.text()
+
+# ---- 21. #5260: a file that went along and only then may not be copied back: the older copy here stays; the owner's word does not
+w = World(); pc, srv = w.m["pc"], w.m["server"]; private(pc); private(srv); pc.put(**{"topics.json": '{"t": 1}'})
+put(pc.home / words[0], '{"at": 1}'); assert w.to("server") == 0 and (srv.runs / "topics.json").exists(), w.text()
+srv.put(**{"topics.json": '{"t": "Zorblat"}'}); put(srv.home / words[0], '{"at": "Zorblat"}', 2000)
+assert w.back() == 0 and "left out" in w.text(), w.text()
+assert (pc.runs / "topics.json").read_text() == '{"t": 1}', "the only copy the PC has"
+assert not (pc.home / words[0]).exists(), "an approval that could not be compared is not kept"
+
+# ---- 22. #5260: the dry run names the optional private files that are not there (not a reason to refuse) and a reports or work folder that is a checkout
+w = World(); assert w.to("server", check=True) == 0 and "NOTE server: console.json: owner question cards" in w.said, w.text()
+m = object.__new__(S.Machine); m.runs = T; m.terminals = lambda: []
+m.R = type("R", (), {"run": staticmethod(lambda *a, **k: (0, "OK      git\nPrivate files not here:\n  optional slack/bot_token: Slack bridge\n"))})
+old = sys.modules.get("alive"); sys.modules["alive"] = type("A", (), {"report": staticmethod(lambda runs: {"tools": {}})})
+try: assert m.missing() == [] and m.optional == ["slack/bot_token: Slack bridge"], m.optional
+finally: sys.modules.pop("alive"); old and sys.modules.update(alive=old)
+for area in ("reports", "work"):
+    w = World(); private(w.m["server"]); (getattr(w.m["server"], area) / ".git").mkdir(parents=True)
+    assert w.to("server", check=True) == 1 and "is a git checkout" in w.text() and w.on() == ["pc"], (area, w.text())
+    w.log.clear(); assert w.to("server") == 1 and ("pc", "freeze") not in w.log, "refused before the factory is stopped"
+
+# ---- 23. #5260: Windows refuses a file that is being deleted: gone at the second look = nothing to copy; still refused = an error, never a silent gap
+for gone in (True, False):
+    w = World(); pc = w.m["pc"]; pc.put(**{"jobq__3.json": "{}"}); looks = []
+    def denied(self, *a, **k):
+        if self.name != "3.json": return real[0](self, *a, **k)
+        looks.append(1)
+        if gone and len(looks) > 1: raise FileNotFoundError(2, "gone")
+        raise PermissionError(13, "being deleted")
+    Path.read_bytes = denied
+    try: got = w.side("pc").do("read")
+    except PermissionError: got = None
+    finally: Path.read_bytes = real[0]
+    assert len(looks) == 2 and ((got is not None and "runs/jobq/3.json" not in {**got["files"], **got["left"]}) if gone else got is None), (gone, got)
+
+# ---- 24. #5260: why the other side left something out of its view reaches this side's log; what else its ssh prints does not
+import contextlib, io
+code = "import sys; print('banner', file=sys.stderr); print('view: cloud.json: timed out', file=sys.stderr); print('{\"ok\": 1}')"
+err = io.StringIO()
+import testguard; guard, testguard.run = testguard.run, lambda *a: None
+try:
+    with contextlib.redirect_stderr(err): assert S._call([sys.executable, "-c", code], {"op": "view"}) == {"ok": 1}
+finally: testguard.run = guard
+assert "view: cloud.json: timed out" in err.getvalue() and "banner" not in err.getvalue(), err.getvalue()
+
+# ---- 26. #5661: the owner-asks ledger goes along. A token the owner pasted in a message is replaced in the COPY (and only there), so the ledger is not left behind;
+# a real secret never crosses, and every other file with one is still left at home
+w = World(); pc, srv = w.m["pc"], w.m["server"]; private(pc); private(srv); private(w.m["laptop"])
+ledger = json.dumps({"items": [{"id": "a1", "words": "make the clock bigger"}, {"id": "a2", "words": f"use {KEY} for it"}, {"id": "a3", "words": "x", "answer": "sk-ant-api03-" + "q" * 30}]})
+put(pc.home / "ask_ledger.json", ledger); pc.put(**{"ask_ledger.json": ledger, "owner_todo.json": KEY})
+got = w.side("pc").do("read")
+assert {"home/ask_ledger.json", "runs/ask_ledger.json"} <= set(got["files"]) and "runs/owner_todo.json" in got["left"], got["left"]
+assert any("home/ask_ledger.json" in n and "a2, a3" in n for n in got["notes"]) and KEY not in json.dumps(got["notes"]), got["notes"]
+assert w.to("server") == 0 and KEY not in w.text(), w.text()
+for f in (srv.home / "ask_ledger.json", srv.runs / "ask_ledger.json"):
+    items = json.loads(f.read_text(encoding="utf-8"))["items"]
+    assert [i["id"] for i in items] == ["a1", "a2", "a3"] and items[0]["words"] == "make the clock bigger", items
+    assert KEY not in f.read_text() and "a1B2" not in f.read_text() and "qqqq" not in f.read_text() and items[1]["words"].startswith("use [") , items
+assert (pc.home / "ask_ledger.json").read_text() == ledger, "the original is not touched"
+# a private key is more than one token: the ledger with one stays at home, as every other file
+w = World(); pc = w.m["pc"]; private(pc)
+put(pc.home / "ask_ledger.json", json.dumps({"items": [{"id": "a1", "words": "-----BEGIN RSA PRIVATE KEY-----"}]}))
+assert "home/ask_ledger.json" in w.side("pc").do("read")["left"]
+
+# ---- 25. #5260: every state file the tools write goes along (switch.py: ALLOW, PRIVATE_HOME, OWNER_WORD) or is listed here with why it stays (one line each, in its sorted place).
+# A new one that holds a guard mark or an `already told` mark belongs on the copy list: without it the other machine repeats the alarm or the work.
+# why a state file stays on its machine
+MACHINE = "this machine's own: its checkout, disk, load, processes, terminals, sessions, logins and installed tools"
+BACKUP = "the backup of this machine: its own login, archive list and file counts"
+CACHE = "a cache, or written new at every pass or reload"
+HISTORY = "history and logs, no guard reads them"
+JOURNAL = "the factory journal stays with its machine, its marks too"
+PLAY = "play data or its jobs: they have their own user on a server (data_user.py)"
+OWNER_KEYS = "keys and the owner's switches in the private folder: put there by him"
+OWNER_SCRIPTS = "the owner scripts' and one-time tools' records and backups"
+NOT_STATE = "not state: a file of the repo, of Claude Code or agy, or a name in a text"
+GAMEFRONT = "the game's server copy (tools/gamefront): its own data folder, not the factory's state"
+STAYS = {      # one file per line, sorted: the merge step keeps both sides' added lines (mechsync.LIST_FILES, #5931)
+    "ci_queue.json": CACHE,
+    # sorted-list: start
+    ".claude.json": MACHINE,
+    ".credentials.json": MACHINE,
+    ".factory-hook.jsonl": NOT_STATE,
+    ".meta.json": NOT_STATE,
+    "3319_signin_after_update.json": OWNER_SCRIPTS,
+    "3381.json": OWNER_SCRIPTS,
+    "3732_console_login.json": OWNER_SCRIPTS,
+    "5699_undo.json": OWNER_SCRIPTS,
+    "actions_health.json": CACHE,
+    "agy.json": MACHINE,
+    "agy_login.json": MACHINE,
+    "agy_proof.json": MACHINE,
+    "agy_usage.json": MACHINE,
+    "alive.json": MACHINE,
+    "answerer_profile.json": OWNER_KEYS,
+    "area_done.json": CACHE,
+    "away_care.json": MACHINE,
+    "backup_drive.json": BACKUP,
+    "beat.json": MACHINE,
+    "beatcheck.json": MACHINE,
+    "bench_issues.json": NOT_STATE,
+    "board.json": CACHE,
+    "card.json": CACHE,
+    "cases.json": NOT_STATE,
+    "churn.jsonl": HISTORY,
+    "ci_signals.json": CACHE,
+    "cloud.json": CACHE,
+    "codex.json": MACHINE,
+    "codex_role.json": MACHINE,
+    "conclusions.json": PLAY,
+    "config.json": NOT_STATE,
+    "conflict_skips.json": CACHE,
+    "console.json": OWNER_KEYS,
+    "console_fresh.json": CACHE,
+    "console_key_store.json": OWNER_KEYS,
+    "control_health.json": MACHINE,
+    "control_sessions.json": MACHINE,
+    "control_state.json": MACHINE,
+    "control_usage.jsonl": HISTORY,
+    "counts.json": OWNER_SCRIPTS,
+    "coverage.json": PLAY,
+    "d1_budget.json": NOT_STATE,
+    "desks.json": CACHE,
+    "disk.json": MACHINE,
+    "disk_check.json": MACHINE,
+    "disk_stops.jsonl": HISTORY,
+    "doublework.jsonl": HISTORY,
+    "drive_token.json": BACKUP,
+    "due_skip.json": CACHE,
+    "ev_cache.json": PLAY,
+    "events.jsonl": HISTORY,
+    "fable_guard_cache.json": CACHE,
+    "factory-agy-setup.json": OWNER_SCRIPTS,
+    "factory-codex-setup.json": OWNER_SCRIPTS,
+    "file-timing.jsonl": HISTORY,
+    "filler_facts.json": CACHE,
+    "firebase.json": OWNER_SCRIPTS,
+    "freeze.json": MACHINE,
+    "freeze.recovered.json": MACHINE,
+    "game_canary_day.json": PLAY,
+    "game_health_weekly.json": PLAY,
+    "game_retro.json": PLAY,
+    "gate_refused.json": OWNER_SCRIPTS,
+    "gate_refused_hash.json": OWNER_SCRIPTS,
+    "gh_app_token.json": MACHINE,
+    "gh_budget.json": CACHE,
+    "gh_cache.json": CACHE,
+    "gh_cache_error.json": CACHE,
+    "gh_closed.json": CACHE,
+    "gitid_alarm.json": MACHINE,
+    "guess_files_would.json": CACHE,
+    "handoff.json": MACHINE,
+    "harden_watch.json": MACHINE,
+    "headless_starts.jsonl": HISTORY,
+    "held_prs.json": CACHE,
+    "hooks.json": NOT_STATE,
+    "idle_lanes.jsonl": HISTORY,
+    "inspector_mod.json": CACHE,
+    "installed_plugins.json": MACHINE,
+    "items.json": JOURNAL,
+    "journal_merges.json": JOURNAL,
+    "journal_state.json": JOURNAL,
+    "journal_view.json": CACHE,
+    "lanes.json": CACHE,
+    "login_days.json": MACHINE,
+    "login_revoked.json": MACHINE,
+    "loop_gate_log.jsonl": HISTORY,
+    "main_ci.json": CACHE,
+    "mainsync.json": MACHINE,
+    "manifest.json": OWNER_SCRIPTS,
+    "map.json": OWNER_SCRIPTS,
+    "mem_restarts.json": MACHINE,
+    "mergegap_prs.json": CACHE,
+    "mergegap_why.json": CACHE,
+    "meta.json": CACHE,
+    "metrics.jsonl": HISTORY,
+    "mod.json": CACHE,
+    "moved_away.json": MACHINE,
+    "names.json": OWNER_SCRIPTS,
+    "newest.json": JOURNAL,
+    "note.json": OWNER_SCRIPTS,
+    "now.json": GAMEFRONT,
+    "orphans_seen.json": MACHINE,
+    "owner_apply_allow.json": NOT_STATE,
+    "owner_notice_seed.json": NOT_STATE,
+    "owner_q_comments.json": CACHE,
+    "owner_run_alarm.json": OWNER_SCRIPTS,
+    "owner_run_state.json": OWNER_SCRIPTS,
+    "owner_task_homes.json": MACHINE,
+    "owner_task_idle.json": MACHINE,
+    "owner_task_looks.json": CACHE,
+    "owner_task_orphans.json": MACHINE,
+    "owner_todo_seed.json": NOT_STATE,
+    "package.json": NOT_STATE,
+    "page.json": PLAY,
+    "parent_actions.json": NOT_STATE,
+    "pass.json": CACHE,
+    "pass_holds.json": CACHE,
+    "pass_start.json": CACHE,
+    "pc.json": MACHINE,
+    "pc_alarm.json": MACHINE,
+    "pc_down.json": MACHINE,
+    "pc_fail.json": MACHINE,
+    "pc_mem.jsonl": HISTORY,
+    "placement.json": MACHINE,
+    "pr_conflicts.json": CACHE,
+    "pr_numbers.json": CACHE,
+    "presence.json": PLAY,
+    "prestart_rules_log.jsonl": HISTORY,
+    "privacy_cleanup_plan.json": OWNER_SCRIPTS,
+    "push_no_tool.json": MACHINE,
+    "push_state.json": MACHINE,
+    "questions.json": CACHE,
+    "queue.json": CACHE,
+    "refresh_defer.json": MACHINE,
+    "refresh_pending.json": MACHINE,
+    "refreshes.jsonl": HISTORY,
+    "refreshing.json": MACHINE,
+    "registry.json": NOT_STATE,
+    "relay_owner_order_pending.json": OWNER_KEYS,
+    "relay_owner_order_verified.json": OWNER_KEYS,
+    "rename_backup.json": OWNER_SCRIPTS,
+    "result.json": HISTORY,
+    "reviewer_eval_cases.json": NOT_STATE,
+    "role_answer.json": MACHINE,
+    "rollup.jsonl": PLAY,
+    "script_gate.jsonl": HISTORY,
+    "selfcheck.json": MACHINE,
+    "sessions.jsonl": PLAY,
+    "settings.json": NOT_STATE,
+    "settings.local.json": NOT_STATE,
+    "show_sessions.json": CACHE,
+    "silence.jsonl": HISTORY,
+    "skill_usage.jsonl": HISTORY,
+    "slack_allow.json": NOT_STATE,
+    "slack_bridge_watch.json": MACHINE,
+    "slack_delivery.jsonl": HISTORY,
+    "sos_starts.json": MACHINE,
+    "sos_ticks.jsonl": HISTORY,
+    "spam_dropped.jsonl": HISTORY,
+    "state-before.json": OWNER_SCRIPTS,
+    "state.json": PLAY,
+    "state_packet.json": CACHE,
+    "status_comment_log.jsonl": HISTORY,
+    "step_budget.json": NOT_STATE,
+    "stuck_lanes.json": CACHE,
+    "task_watch.json": NOT_STATE,
+    "temp_overrides.json": MACHINE,
+    "tick.json": PLAY,
+    "tiers.json": NOT_STATE,
+    "todos.json": CACHE,
+    "tool_update.json": MACHINE,
+    "tool_update_installs.json": MACHINE,
+    "tree_state.json": CACHE,
+    "trial_conclusions.json": PLAY,
+    "trials.json": NOT_STATE,
+    "trim.json": JOURNAL,
+    "unblock_priority.jsonl": HISTORY,
+    "undone.json": OWNER_SCRIPTS,
+    "universe.json": NOT_STATE,
+    "unread_picks.json": CACHE,
+    "usage_by_entity.json": CACHE,
+    "usage_headless.jsonl": HISTORY,
+    "usage_sessions.jsonl": HISTORY,
+    "vapid_backup.json": OWNER_KEYS,
+    "wait.json": OWNER_SCRIPTS,
+    "watchdog_self_restart.json": MACHINE,
+    "windows.json": CACHE,
+    "wording_gate.jsonl": HISTORY,
+    "working.json": CACHE,
+    # sorted-list: end
+}
+import fnmatch, re
+def state_names():
+    """{file name: where} of every .json / .jsonl name in quotes in the tools' sources."""
+    out = {}
+    for p in sorted(HERE.parent.rglob("*.py")):
+        if p.name.startswith("test_") or {"tests", "testdata"} & set(p.parts): continue
+        for n in re.findall(r"""["'](?:[\w.{}-]+/)*([\w.-]+\.jsonl?)["']""", p.read_text(encoding="utf-8", errors="replace")): out.setdefault(n, p.name)
+    return out
+goes_along = [k.rsplit("/", 1)[-1] for k in (*S.ALLOW, *S.PRIVATE_HOME, *S.OWNER_WORD) if not k.endswith(("/*.jsonl", "/[0-9]*.json"))] + "actions.jsonl dot_ops.jsonl dot_do.jsonl task_requests.jsonl".split()      # audit/
+def copied(n): return any(fnmatch.fnmatchcase(n, g) for g in goes_along)
+stays_here = set(STAYS); found = state_names()
+lost = [f"{n} ({w})" for n, w in sorted(found.items()) if not copied(n) and n not in stays_here]
+assert not lost, f"put each on the copy list of tools/move/switch.py, or in STAYS here with the reason: {lost}"
+both = [n for n in stays_here if copied(n)]; assert not both, f"on both lists: {both}"
+w = World(); pc, srv = w.m["pc"], w.m["server"]
+marks = ("mirror.json", "split_flip.json", "usage_alarms.json", "alerts.json", "main_red.json", "use_it_owner.json")
+pc.put(**{**{n: "{}" for n in marks}, "health__act.json": "{}", "observer.last": "1", "reports__week.read": "1"}); assert w.to("server") == 0, w.text()
+for n in (*marks, "health/act.json", "observer.last", "reports/week.read"): assert (srv.runs / n).exists(), n
 print("test_switch: all ok")

@@ -683,28 +683,28 @@ def as_caller(name, cmd, now):
     old = sys.argv[0]; sys.argv[0] = name + ".py"
     try: return G.call(cmd, Fake(), now=now)
     finally: sys.argv[0] = old
-assert as_caller("watchdog", read, NOW)[0] == 0 and B.level() == "normal"      # 60% left (the answer's headers)
+assert as_caller("watchdog", read, NOW)[0] == 0 and B.level(now=NOW) == "normal"      # 60% left (the answer's headers)
 REM[0] = 1800; B.STATE.unlink(missing_ok=True); as_caller("watchdog", read, NOW + 100)                           # headers say 36%: slow
-assert B.level() == "slow", B.pct()
+assert B.level(now=NOW + 100) == "slow", B.pct(now=NOW + 100)
 assert as_caller("watchdog", read, NOW + 200)[0] == 0, "slow: the first read goes through"
 Fake.got = 0
 assert as_caller("watchdog", read, NOW + 210)[0] == 1 and Fake.got == 0, "slow: a second read within the gap is refused"
 assert as_caller("watchdog", read, NOW + 200 + B.SLOW_GAP + 1)[0] == 0, "slow: one read per gap"
 B.observe("app", 500, 5000, now=NOW)                                            # 10%: critical
-assert B.level() == "critical"
+assert B.level(now=NOW) == "critical"
 Fake.got = 0
 rc, out = as_caller("watchdog", read, NOW + 900)
 assert rc == 1 and "budget guard" in out and Fake.got == 0, "critical: a background reader makes no call"
 assert as_caller("merge", read, NOW + 900)[0] == 0 and as_caller("canary", read, NOW + 900)[0] == 0, "critical: the merger and canary still read"
 assert as_caller("watchdog", ["gh", "pr", "comment", "5", "--body", "x"], NOW + 900)[0] == 0, "writes are never slowed"
 REM[0] = 4900; B.observe("app", 4900, 5000, now=NOW)                          # reset
-assert B.level() == "normal" and as_caller("watchdog", read, NOW + 1000)[0] == 0, "back to normal at the reset"
+assert B.level(now=NOW + 1000) == "normal" and as_caller("watchdog", read, NOW + 1000)[0] == 0, "back to normal at the reset"
 # the rate log: one line per 5 min, per-reader counts, 14 days kept
 B.LOG.unlink(missing_ok=True)
 calls = [(NOW + 1000, "app", "watchdog:api", ""), (NOW + 1001, "app", "watchdog:api", ""), (NOW + 1002, "app", "merge:api", "")]
-l1 = B.log_line(calls, now=NOW + 1010)
+l1 = B.log_line(calls, now=NOW + 1010, prune_now=NOW)
 assert l1 and "watchdog:api=2" in l1 and "merge:api=1" in l1 and " normal " in l1, l1
-assert B.log_line(calls, now=NOW + 1100) is None and B.log_line(calls, now=NOW + 1010 + 300)
+assert B.log_line(calls, now=NOW + 1100) is None and B.log_line(calls, now=NOW + 1010 + 300, prune_now=NOW)
 B.LOG.write_text(f"{NOW - 15 * 86400} normal 99% old\n" + B.LOG.read_text())
 B.log_line(calls, now=NOW + 1010 + 700, prune_now=NOW)   # #3420: pruning follows REAL time (a test gives it)
 assert len(B.LOG.read_text().splitlines()) == 3, "the 14-day-old line is dropped"
@@ -913,6 +913,20 @@ line = B2.log_line(G._calls(), NOW + 9400, saved=G._saved_calls())
 assert "readers: watchdog:api=1" in line and "304: merge:api=1 watchdog:api=3" in line, line
 import budget_watch as BW
 assert BW.week_stats({}, [line], NOW + 9401)[0] == 1, "the weekly call count ignores the 304 group"
+# #5696 the call log (2 h, 17,000 lines) is parsed only by the call that writes the 5-minute rate line; that line has the numbers of the whole log, as before
+T0 = NOW + 9400; parses, real_parse = [], G._parse_calls
+G.CALLS.write_text("".join(f"{T0 + 299} app {c}{e}\n" for c, e in (("watchdog:api", ""), ("watchdog:api", ""), ("merge:api", ""), ("watchdog:api", " x 304"))), encoding="utf-8")
+G._parse_calls = lambda: parses.append(1) or real_parse()
+try:
+    for k in range(5): assert G._call(["gh", "issue", "comment", "5", "--body", "x"], lambda: (0, "ok"), now=T0 + 10 + k)[0] == 0
+    assert parses == [] and len(B2.LOG.read_text(encoding="utf-8").splitlines()) == 1, "inside 5 minutes: no parse, no line"
+    want = f"{T0 + 300} "
+    assert G._call(["gh", "issue", "comment", "5", "--body", "x"], lambda: (0, "ok"), now=T0 + 300)[0] == 0
+    assert G._call(["gh", "issue", "comment", "5", "--body", "x"], lambda: (0, "ok"), now=T0 + 301)[0] == 0
+finally: G._parse_calls = real_parse
+due = B2.LOG.read_text(encoding="utf-8").splitlines()[-1]
+assert parses == [1], ("the due call: one parse, the next one none", parses)
+assert due.startswith(want) and "watchdog:api=2" in due and "merge:api=1" in due and due.endswith("304: watchdog:api=1"), due
 print("ok #1102 per-reader counts: 200 and 304 calls apart")
 
 # ---------- #1108: PR lists with checks and merge state come from the one refresh query ----------
@@ -994,7 +1008,7 @@ G.LIMITED.unlink(missing_ok=True)
 # 1) a 200 whose body is a rate-limit error is not stored as a normal result
 assert rd(["gh", "api", U6], lambda c: (0, 'HTTP/2.0 200 OK\r\netag: "rl1"\r\n\r\n' + RLB))[0] == 1, "the error body is an error, not data"
 assert not list(G.ETAGS.glob("*.json")), "...and it is not stored"
-assert G.is_limited("app"), "a real, current rate limit still backs off (marked limited)"
+assert G.is_limited("app", NOW + 9000), "a real, current rate limit still backs off (marked limited)"
 G.LIMITED.unlink(missing_ok=True)
 def plant(cmd, etag, out):                                           # an old cache file written before the fix
     f = G._etag_path("app", cmd, 1); G.ETAGS.mkdir(parents=True, exist_ok=True)
@@ -1067,6 +1081,7 @@ print("ok #1610 merge guard reads are never slowed")
 # merges in the same run, and a Tier R PR waits for the owner's merge-OK (MergeOkWaiting), never rc 7 / BLOCKED.
 # The fake gh applies the real guard (G.read_allowed, the one ghcache.call uses) before it answers.
 import contextlib
+import fakegh
 def _slow_ci(labels, exempt=True):
     B.STATE.unlink(missing_ok=True); B.observe_rate({"core": [1500, 5000], "graphql": [1500, 5000]}, "app")   # 30% left in both: slow (#5758: `gh pr view` is held by the GraphQL budget only)
     d = B._load(); d["_last"] = {"runner": time.time()}; B._save(d)                   # the runner read a moment ago
@@ -1077,6 +1092,8 @@ def _slow_ci(labels, exempt=True):
         ok, why = G.read_allowed(["gh", *map(str, a)], "app")
         if not ok: calls.append(("refused",) + a); return 1, why
         calls.append(a)
+        if reply := fakegh.main_ci_reply(a):
+            return reply
         if a[:2] == ("pr", "view"):
             if "state,mergeable" in a: return 0, '{"state":"OPEN","mergeable":"MERGEABLE"}'
             if "headRefOid" in a: return 0, '{"headRefOid":"%s"}' % ("a" * 40)
@@ -1087,6 +1104,7 @@ def _slow_ci(labels, exempt=True):
         return 0, ""
     saved = (RN.gh, RN.run, RN.remote.pr_where, RN.time.sleep, RN.MERGE_OK, RN.MERGE_OK_POST, RN.GATE, G.merge_reads, sys.argv[0])
     RN.gh, RN.run, RN.time.sleep = g, (lambda *a, **k: (0, "")), (lambda s: None)
+    RN.HIS_REASON = lambda pr, log=None: ""      # #5299: tested in test_5299_no_merge_card.py
     RN.REVIEW_OK = lambda *a, **k: True      # #2644: the Opus-review log is tested in test_automerge_gate.py
     RN.remote.pr_where = lambda n, run=None, state="open", repo=None: (251, "lane/5", RN.REPO)
     RN.MERGE_OK = lambda pr, head, issues: "none"
@@ -1098,7 +1116,7 @@ def _slow_ci(labels, exempt=True):
     except RN.GateUnreadable as e: return e, calls, posted
     finally: RN.gh, RN.run, RN.remote.pr_where, RN.time.sleep, RN.MERGE_OK, RN.MERGE_OK_POST, RN.GATE, G.merge_reads, sys.argv[0] = saved
 res, calls, _ = _slow_ci([])
-assert res == (0, "merged PR #251") and ("pr", "merge", "251", "--auto", "--squash", "--match-head-commit", "a" * 40) in [c[:7] for c in calls], (res, calls)
+assert res == (0, "merged PR #251") and ("pr", "merge", "251", "--squash", "--match-head-commit", "a" * 40) in [c[:6] for c in calls], (res, calls)
 assert not any(c[0] == "refused" for c in calls), calls
 res, calls, posted = _slow_ci(["owner-merge"])
 assert isinstance(res, RN.MergeOkWaiting) and not res.unreadable and posted == [251], (res, calls)
@@ -1541,6 +1559,46 @@ class ClosedHub:
         if "game:repository" in v["query"]: return 0, json.dumps({"data": {"game": None}})
         after = int(v["cc"]) if v.get("cc") else None; page = [k for k in reversed(nums) if after is None or k < after][:100]
         return 0, json.dumps({"data": {"repository": {"open": conn(s.open), "closed": conn([s.closed[k] for k in page], page[-1] > nums[0], str(page[-1]), len(nums)), "prs": {"nodes": []}, "refs": conn([])}}})
+# #1730: a cached outlier cannot fill holes in a fresh update-ordered scan.
+from datetime import datetime, timezone
+
+def history_stamp(days_ago):
+    return datetime.fromtimestamp(NOW - days_ago * 86400, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+def refresh_history(*, total=450, old=50, hole=False):
+    hub = ClosedHub(total)
+    for n, issue in hub.closed.items():
+        updated = history_stamp(8 if n <= old else 1)
+        issue.update(createdAt=history_stamp(10), updatedAt=updated,
+                     closedAt=history_stamp(9) if n == total else updated)
+    cursors = []
+
+    def run(cmd):
+        rc, out = hub(cmd)
+        if cmd[:3] != ["gh", "api", "graphql"] or rc:
+            return rc, out
+        data = json.loads(out)
+        page = data.get("data", {}).get("repository", {}).get("closed")
+        if page is not None:
+            cursors.append(page["pageInfo"]["endCursor"])
+            if hole and cursors[-1] == "251":
+                page["nodes"][0] = None
+        return rc, json.dumps(data)
+
+    return G.refresh(run, now=NOW), cursors
+
+_history, _cursors = refresh_history()
+assert _cursors == ["351", "251", "151", "51", "1"], _cursors
+assert len(_history["closed"]) == G.CLOSED_KEEP and len(_history["closed_history"]) == 450
+assert _history["closed_covered_from"] == 0
+_history, _cursors = refresh_history(total=650, old=250)
+assert len(_cursors) == 5 and len(_history["closed_history"]) == 500
+assert _history["closed_covered_from"] == NOW - 8 * 86400
+_history, _cursors = refresh_history(total=G.CLOSED_HISTORY_PAGES * 100 + 50, old=0)
+assert len(_cursors) == G.CLOSED_HISTORY_PAGES and "closed_history" not in _history
+_history, _cursors = refresh_history(hole=True)
+assert "closed_history" not in _history and "closed_covered_from" not in _history
+
 for _f in (G.CACHE, G.closed_index_path()): _f.unlink(missing_ok=True)
 _hub, _t = ClosedHub(950), NOW + 50_000
 _c = G.refresh(_hub, now=_t)

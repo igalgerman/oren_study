@@ -44,6 +44,7 @@ sent = []
 def fake_run(argv, **k):
     sent.append(argv[argv.index("--steps") + 1]); return types.SimpleNamespace(returncode=0, stdout="", stderr="")
 real_run, AP.subprocess.run = AP.subprocess.run, fake_run      # one subprocess module: script_gate's too
+_reg0 = OR.load_registry; OR.load_registry = lambda path=None: [dict(e, status="pending") if e["id"] in ("3381", "3385") else e for e in _reg0(path)]      # this suite tests the paste sentence, not the live status of these two
 def cards(sid):
     f = next(e["file"] for e in OR.load_registry() if e["id"] == sid)
     del sent[:]
@@ -160,5 +161,7 @@ with patch.object(PJ.time, "clock_gettime", return_value=100000):
     item = OT.seed_item(seed[0], "o/r")
     assert sum("ssh -t " in line for line in item["steps_he"]) == 1
     assert all(len(line) <= 200 for line in item["steps_he"])  # console API limit
-    assert OT.run_check("saves-copy", "o/r", OT.Ctx(cfg=server, run=saves_units(finished=clock[0]))) is True
+    # run_check reads the real clock: pin it, so the test passes on any date
+    with patch.object(PJ.time, "time", return_value=clock[0]):
+        assert OT.run_check("saves-copy", "o/r", OT.Ctx(cfg=server, run=saves_units(finished=clock[0]))) is True
     print("ok: saves copy alarm and setup card")

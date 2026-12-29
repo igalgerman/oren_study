@@ -29,7 +29,8 @@ for pt in (patch("-  a = 1", "+  answerQuestion(id)"), patch("-  a = 1", "+  car
     assert owner(CON, pt) == "approver:merge-system", pt
     assert A.relaxed_kinds(F(CON), {CON: pt}) == {}, pt
 assert A.needs_owner(F(CON)) == "" and A.needs_owner(F(CON), (), {CON: None}) == "" and A.approver_first(F(CON), (), {CON: ""}) == "merge-system"      # #4806: the approver decides, never the review alone
-assert A.needs_owner([{"path": CON, "status": "removed"}], (), {CON: journal}).startswith("deletes a file")      # a delete stays the owner's
+gone = [{"path": CON, "status": "removed"}]      # #5299: a delete is a merge like any other: the Opus approver, never the review alone
+assert A.needs_owner(gone, (), {CON: journal}) == "" and A.approver_first(gone, (), {CON: journal}) == "merge-system"
 for st in ("renamed", "added"):      # #4806: a rename or a new merge-system file: the Opus approver (kind merge-system), never the review alone
     fl = [{"path": CON, "previous": "tools/old.js" if st == "renamed" else "", "status": st}]
     assert A.needs_owner(fl, (), {CON: journal}) == "" and A.approver_first(fl, (), {CON: journal}) == "merge-system", st
@@ -37,18 +38,21 @@ for st in ("renamed", "added"):      # #4806: a rename or a new merge-system fil
 assert owner(CON, patch("-  fetch('/api/journal').then(r => r.json())", "+    fetch('/api/journal').then(r => r.json())")) == ""
 # every other protected file stays owner-only, whatever the patch
 neutral = patch("-  a = 1", "+  a = 2")
-for p in ("tools/runner/trust.py", "tools/runner/ghauth.py", "CLAUDE.md", ".claude/hooks/x.py"):      # #3596: merge.py, merge_ok.py, approver.py, owner_q.py, qwin.py, console_mirror.py are narrowed (kind 4 below)
+for p in ("tools/runner/trust.py", "tools/runner/ghauth.py", ".claude/hooks/x.py"):      # #3596: merge.py, merge_ok.py, approver.py, owner_q.py, qwin.py, console_mirror.py are narrowed (kind 4 below)
     assert "approval rules" in owner(p, neutral), p
     assert A.relaxed_kinds(F(p), {p: neutral}) == {}, p
-for p in ("tools/runner/runner.py", "tools/runner/config.toml", "tools/split/guards.py"):      # #4806: the rest of the merge system: the Opus approver (kind merge-system)
+assert owner("tools/runner/runner.py", neutral) == ""      # #5713: off the list, the merge gate is in merge.py
+for p in ("tools/runner/config.toml", "tools/split/guards.py"):      # #4806: the rest of the merge system: the Opus approver (kind merge-system); #5713: config.toml when the patch does not show the setting's table
     assert owner(p, neutral) == "approver:merge-system", p
     assert A.relaxed_kinds(F(p), {p: neutral}) == {}, p
-for p in (".claude/settings.json", "tools/runner/merge_rules.py", "tools/runner/tester.py"): assert M.owner_reason(F(p), (), {p: neutral}), p
+assert M.owner_reason(F(".claude/settings.json"), (), {".claude/settings.json": neutral})
+for p in ("CLAUDE.md", "tools/runner/merge_rules.py", "tools/runner/tester.py"):      # #5299: the approver's, never the review alone
+    assert M.owner_reason(F(p), (), {p: neutral}) == "" and A.approver_first(F(p), (), {p: neutral}), p
 # the audit rule (narrow=False) is the old one
 assert A.needs_owner(F(CON), (), {CON: journal}, narrow=False) == ""      # #4806: not the owner's in the audit rule either
 # a mixed PR: one relaxed file + one real approval file -> owner
 assert "approval rules" in A.needs_owner([{"path": CON, "status": "modified"}, {"path": "tools/runner/trust.py", "status": "modified"}], (), {CON: journal, "tools/runner/trust.py": neutral})
-assert A.needs_owner(F(CON), [{"name": "keep-owner"}], {CON: journal}) == "labelled keep-owner"
+assert A.needs_owner(F(CON), [{"name": "keep-owner"}], {CON: journal}) == "" and "owner-label" in A.approver_kinds(F(CON), [{"name": "keep-owner"}], {CON: journal})      # #5299
 
 # ---- kind 2: code changes of the Slack / notification tools; a new kind of outward send stays an owner card ----
 fix = patch("-    text = text[:3000]", "+    text = text[:3500]", head="def send(text):")
@@ -63,7 +67,8 @@ for pt in (patch("+    requests.post(URL, json=x)"), patch("+    urllib.request.
     assert "outward sends" in owner(SL, pt), pt
     assert A.relaxed_kinds(F(SL), {SL: pt}) == {}, pt
 assert A.approver_kinds(F(SL)) == ["outward-sends"] and A.approver_kinds(F(SL), (), {SL: None}) == ["outward-sends"]      # no patch: the generic kind, the approver decides (#3295)
-assert A.needs_owner([{"path": SL, "previous": "", "status": "removed"}], (), {SL: fix})      # a delete stays the owner's
+assert A.needs_owner([{"path": SL, "previous": "", "status": "removed"}], (), {SL: fix}) == ""      # #5299: a delete: the approver
+assert A.approver_first([{"path": SL, "previous": "", "status": "removed"}], (), {SL: fix}) == "outward-sends"
 assert A.approver_kinds([{"path": SL, "previous": "tools/runner/a.py", "status": "renamed"}], (), {SL: fix}) == ["outward-sends"]      # a rename: the approver
 # a new send FILE (added) in that area is a new kind of send: owner
 assert "outward sends" in owner("tools/runner/dot_delivery.py", fix, "added")
@@ -78,7 +83,7 @@ for p, st in ((OS, "modified"), (OS, "added"), ("tools/owner_scripts/TEMPLATE.py
     assert owner(p, sc, st) == "", (p, st)
     assert A.relaxed_kinds(F(p, st), {p: sc}) == {p: "owner-scripts"}, p
     assert M.owner_reason(F(p, st), (), {p: sc}) == "", p
-REG = "tools/owner_scripts/registry.json"
+REG = "tools/owner_scripts/registry/3050.json"      # #5281: one file per script
 assert owner(REG, patch('+  {"id": "3050", "file": "3050_x.py", "status": "pending", "kind": "owner-only", "reason": "gate"},')) == ""
 for pt in (patch('-   "kind": "owner-only",', '+   "kind": "agent",'), patch('-   "reason": "settings",'), patch('-   "secret": true,')):
     assert "owner scripts" in owner(REG, pt), pt
@@ -87,10 +92,11 @@ for pt in (patch("+    shutil.rmtree(d)"), patch("+    os.remove(f)"), patch("+ 
            patch("-    sys.exit(2)", "+    pass"), patch("+    subprocess.run(['rm', '-rf', d])"), patch("+    run(['gh', 'pr', 'merge', '5'])")):
     assert "owner scripts" in owner(OS, pt), pt
     assert A.relaxed_kinds(F(OS), {OS: pt}) == {}, pt
-assert A.needs_owner([{"path": OS, "previous": "", "status": "removed"}], (), {OS: sc})      # a delete stays the owner's
+gone = [{"path": OS, "previous": "", "status": "removed"}]      # #5299: a delete: the Opus approver
+assert A.needs_owner(gone, (), {OS: sc}) == "" and A.approver_first(gone, (), {OS: sc}) == "owner-scripts"
 assert A.relaxed_kinds([{"path": OS, "previous": "tools/owner_scripts/a.py", "status": "renamed"}], {OS: sc}) == {}     # a rename is never the plain kind: the approver by path
 assert A.needs_owner(F("tools/owner_scripts/3000_playlog_reset.py"), (), {"tools/owner_scripts/3000_playlog_reset.py": sc}) == ""      # #3295: a privacy-named script: the approver
-assert A.needs_owner(F(OS), [{"name": "keep-owner"}], {OS: sc}) == "labelled keep-owner"
+assert A.needs_owner(F(OS), [{"name": "keep-owner"}], {OS: sc}) == "" and "owner-label" in A.approver_kinds(F(OS), [{"name": "keep-owner"}], {OS: sc})
 # scripts' gate is not part of kind 3: script_gate.py and the approval rules stay as they were
 assert A.relaxed_kinds(F("tools/runner/script_gate.py"), {"tools/runner/script_gate.py": sc}) == {}
 
@@ -105,7 +111,7 @@ def stays_owner(other, other_patch, why, st="modified"):
     assert not A.allowed(7, H, fl, [], pt, [], "0123456789abcdef"), other                           # and the approver alone can never merge it
     assert M.owner_reason(fl, (), pt), other                                                         # the no-card rule agrees
 # settings, permissions, instruction and rule files (merge_rules.RULE_PATHS) next to a moved kind: owner (RED 2)
-for other in (".claude/settings.json", ".claude/settings.local.json", ".claude/permissions.json", "tools/runner/merge_rules.py", "tools/runner/tester.py", ".claude/hooks/x.py"):
+for other in (".claude/settings.json", ".claude/settings.local.json", ".claude/permissions.json", ".claude/hooks/x.py"):
     stays_owner(other, neutral, "rules, permissions or settings" if not other.startswith(".claude/hooks") else "approval rules")
     fl, pt = mixed(other, neutral); assert A.relaxed_kinds(fl, pt) == {}, other
     fl = [{"path": OS, "status": "modified"}, {"path": other, "status": "modified"}]; pt = {OS: sc, other: neutral}
@@ -115,8 +121,10 @@ assert A.needs_owner(F("FLOW.md"), (), {"FLOW.md": neutral}) == "" and M.owner_r
 assert A.approver_kinds(F("FLOW.md"), (), {"FLOW.md": neutral}) == ["working-rules"]
 # workflow permissions and the merge gate in a workflow, next to a moved kind
 WF = ".github/workflows/x.yml"
-for wp in (patch("+permissions: write-all"), patch("+      run: gh pr merge 5"), patch("+      KEY: ${{ secrets.NEW_KEY }}"), None):
-    stays_owner(WF, wp, "workflow")
+for wp in (patch("+permissions: write-all"), patch("+      run: gh pr merge 5"), patch("+      KEY: ${{ secrets.NEW_KEY }}"), None):      # #5299: the approver, never the review alone
+    fl, pt = mixed(WF, wp)
+    assert A.needs_owner(fl, (), pt) == "" and "workflow" in A.approver_kinds(fl, (), pt), wp
+    assert M.approver_first_refusal(fl, (), pt), wp
 # bypassing checks, force push, irreversible deletes: in a script (never relaxed) and next to a moved kind (owner)
 for pt in (patch("+    run(['git', 'commit', '--no-verify'])"), patch("+    run(['gh', 'pr', 'merge', '5', '--admin'])"), patch("+    run(['git', 'push', '-f'])"),
            patch("+    # ok\n+    run(['gh', 'repo', 'delete', 'x'])"), patch("+    run(['git', 'push', 'origin', ':old-branch'])"), patch("+    run(['git', 'reset', '--hard'])"),
@@ -124,13 +132,18 @@ for pt in (patch("+    run(['git', 'commit', '--no-verify'])"), patch("+    run(
     assert A.relaxed_kinds(F(OS), {OS: pt}) == {} and "owner scripts" in owner(OS, pt), pt
 for pt in (patch("+    run(['git', 'commit', '--no-verify'])"), patch("+    bypass_checks()"), patch("+    run(['git', 'push', '--admin'])")):
     assert "outward sends" in owner(SL, pt), pt
-for st in ("removed",): stays_owner("tools/runner/some_tool.py", None, "deletes a file", st)
-# a money-named file (keyword path) next to a moved kind, and a money-named owner script / send file: the owner
+fl, pt = mixed("tools/runner/some_tool.py", None, "removed")
+assert A.needs_owner(fl, (), pt) == "" and "reversible-delete" in A.approver_kinds(fl, (), pt)      # #5299
+# a money-named file (keyword path) next to a moved kind, and a money-named owner script / send file: the owner only with secret-looking text, else the approver
+leak = patch('+API_TOKEN = "example123"')
 for other in ("tools/runner/api_credit.py", "tools/runner/billing.py", "tools/runner/paid_limits.py"):
-    stays_owner(other, neutral, "secrets, keys, logins or money")
+    stays_owner(other, leak, "secrets, keys, logins or money")
+    fl, pt = mixed(other, neutral)
+    assert A.needs_owner(fl, (), pt) == "" and "secrets-or-money" in A.approver_kinds(fl, (), pt), other
 for named in ("tools/owner_scripts/3000_billing_fix.py", "tools/owner_scripts/3001_api_credit.py", "tools/owner_scripts/3002_paid_limit.py"):
-    assert "secrets, keys, logins or money" in owner(named, sc), named
-    assert A.approver_first(F(named), (), {named: sc}) == ""
+    assert "secrets, keys, logins or money" in owner(named, leak), named
+    assert A.approver_first(F(named), (), {named: leak}) == ""
+    assert A.needs_owner(F(named), (), {named: sc}) == "" and "secrets-or-money" in A.approver_kinds(F(named), (), {named: sc}), named
 # the kid's privacy: a privacy-named file next to a moved kind
 fl, pt = mixed("tools/playlog.py", neutral); assert A.approver_kinds(fl, (), pt) == ["outward-sends", "privacy"] or set(A.approver_kinds(fl, (), pt)) == {"slack-notify", "privacy"}, A.approver_kinds(fl, (), pt)      # #3295: privacy goes to the approver too
 # several kinds in one PR: the approver gets every kind's rule, not only the first
@@ -212,8 +225,9 @@ rows = [{"number": 1, "title": "journal order", "files": F(CON), "patches": {CON
         {"number": 5, "title": "script fix", "files": F(OS), "patches": {OS: sc}, "labels": []},
         {"number": 6, "title": "script deletes", "files": F(OS), "patches": {OS: patch("+    shutil.rmtree(d)")}, "labels": []},
         {"number": 7, "title": "cutover", "files": F("tools/runner/three_repos.py"), "patches": {"tools/runner/three_repos.py": fix}, "labels": []},
-        {"number": 8, "title": "claude md", "files": F("CLAUDE.md"), "patches": {"CLAUDE.md": neutral}, "labels": []}]
-assert [r["number"] for r in OC.classify(rows) if r["owner"]] == [8]      # #3295: the new send, the script with a delete and the cutover moved to the approver; #4806: the approval card change too
+        {"number": 8, "title": "claude md", "files": F("CLAUDE.md"), "patches": {"CLAUDE.md": neutral}, "labels": []},
+        {"number": 9, "title": "settings", "files": F(".claude/settings.json"), "patches": {".claude/settings.json": neutral}, "labels": []}]
+assert [r["number"] for r in OC.classify(rows) if r["owner"]] == [9]      # #3295: the new send, the script with a delete and the cutover moved to the approver; #4806: the approval card change too; #5299: CLAUDE.md too
 # the doc says the rule
 doc = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "agents", "owner-only-areas.md"), encoding="utf-8").read()
 assert "#3049" in doc and "approver-first" in doc and "console_part.js" in doc
@@ -250,21 +264,24 @@ for gone in ("-    if not green: return 'red checks'", "-    if verdict != 'PASS
 for new in ("+    gh('pr', 'merge', pr, '--admin')", "+    run(['git', 'push', '--no-verify'])", "+    auto_merge = True", "+    skip_ci = True", "+    return gate_open(pr, head) or True",
             "+    ok = ('approved')", "+    TOKEN = 'ghp_abcdefghij0123456789'", "+    OPEN_ALWAYS = 'OPEN'", "+    gh('api', '-X', 'PUT', f'repos/x/pulls/{pr}/merge')", "+    post_app(owner_answer)"):
     for p in TI: assert owner(p, patch(new)) == "approver:merge-system" or "secrets" in owner(p, patch(new)), (p, new)
-# never narrowed: trust / identity, runner.py, config, guards, CLAUDE.md, hooks, and a PR that also touches a rule / settings file
-for p in ("tools/runner/trust.py", "tools/runner/ghauth.py", "CLAUDE.md"):
+# never narrowed: trust / identity, guards, CLAUDE.md, hooks, and a PR that also touches a rule / settings file
+for p in ("tools/runner/trust.py", "tools/runner/ghauth.py"):
     assert "approval rules" in owner(p, alarm), p
-for p in ("tools/runner/runner.py", "tools/runner/config.toml", "tools/split/guards.py"):      # #4806: the Opus approver
-    assert owner(p, alarm) == "approver:merge-system", p
+assert A.needs_owner(F("CLAUDE.md"), (), {"CLAUDE.md": alarm}) == "" and A.approver_first(F("CLAUDE.md"), (), {"CLAUDE.md": alarm})      # #5299
+assert owner("tools/runner/runner.py", alarm) == ""      # #5713
+assert owner("tools/runner/config.toml", neutral) == "approver:merge-system" and owner("tools/split/guards.py", alarm) == "approver:merge-system"      # #4806: the Opus approver
+assert "who counts as the owner" in owner("tools/runner/config.toml", alarm)      # #5299: a changed line whose setting the patch does not show: owner_login cannot be ruled out
 mixed = [{"path": TI[0], "status": "modified"}, {"path": "tools/runner/trust.py", "status": "modified"}]
 assert "approval rules" in A.needs_owner(mixed, (), {TI[0]: alarm, "tools/runner/trust.py": alarm})
 assert M.owner_reason(F(".claude/settings.json") + F(TI[0]), (), {TI[0]: alarm}) != "" and A.relaxed_kinds(F(".claude/settings.json") + F(TI[0]), {TI[0]: alarm}) == {}
 # a delete, a rename, a new file, no patch, an unreadable patch: the owner
-assert A.needs_owner([{"path": TI[0], "status": "removed"}], (), {TI[0]: alarm}).startswith("deletes a file")      # a delete stays the owner's
+gone = [{"path": TI[0], "status": "removed"}]      # #5299: a delete: the approver
+assert A.needs_owner(gone, (), {TI[0]: alarm}) == "" and A.approver_first(gone, (), {TI[0]: alarm})
 for st in ("renamed", "added"):      # #4806: a rename or a new merge-system file: the Opus approver (kind merge-system), never the review alone
     fl = [{"path": TI[0], "previous": "tools/runner/old.py" if st == "renamed" else "", "status": st}]
     assert A.needs_owner(fl, (), {TI[0]: alarm}) == "" and A.approver_first(fl, (), {TI[0]: alarm}) == "merge-system", st
 assert A.needs_owner(F(TI[0]), (), {}) == "" and A.approver_first(F(TI[0]), (), {TI[0]: ""}) == "merge-system"      # #4806: unreadable patch: the approver, never the review alone
-assert A.needs_owner(F(TI[0]), [{"name": "keep-owner"}], {TI[0]: alarm}) == "labelled keep-owner"
+assert A.needs_owner(F(TI[0]), [{"name": "keep-owner"}], {TI[0]: alarm}) == "" and "owner-label" in A.approver_kinds(F(TI[0]), [{"name": "keep-owner"}], {TI[0]: alarm})
 assert A.needs_owner(F(TI[0]), (), {TI[0]: alarm}, narrow=False) == "", "#4806: the merge system is not the owner's in the audit rule either"
 # tests of the merge system: new tests and edits pass; a removed assertion (a weaker test) does not
 TT = "tools/runner/test_merge_ok.py"
@@ -288,23 +305,28 @@ for path in ("tools/runner/test_token_rotation.py", "tools/console/billing.test.
                   '+API_TOKEN = "example123"', "+client_secret: example123",
                   '+{"password": "Example123"}'):
         assert M.owner_reason(files, (), {path: patch(added)}), (path, added)
-    assert M.owner_reason(files), path
-    assert M.owner_reason(files, ["keep-owner"], patches) == "labelled keep-owner", path
-    assert M.owner_reason(files + F("tools/runner/billing.py"), (), patches), path
+    assert M.owner_reason(files) == "" and "secrets-or-money" in A.approver_kinds(files), path      # #5299: an unreadable patch: the approver reads the diff itself
+    # #5299: a keep-owner mark, a money-named neighbour and a workflow permission change go to the approver, never to a card
+    assert M.owner_reason(files, ["keep-owner"], patches) == "" and "owner-label" in A.approver_kinds(files, ["keep-owner"], patches), path
+    mix = files + F("tools/runner/billing.py")
+    assert M.owner_reason(mix, (), patches) == "" and "secrets-or-money" in A.approver_kinds(mix, (), patches), path
     assert M.owner_reason(files, (), patches, narrow=False), path
-    assert M.owner_reason(files + F(".github/workflows/ci.yml"), (),
-                          {**patches, ".github/workflows/ci.yml": patch("+permissions: write-all")}), path
+    ci = ".github/workflows/ci.yml"
+    wf = {**patches, ci: patch("+permissions: write-all")}
+    assert M.owner_reason(files + F(ci), (), wf) == "" and "workflow" in A.approver_kinds(files + F(ci), (), wf), path
 
 for path in ("tools/runner/billing.py", "tools/secret/test_widget.py", "tools/tests/login_helper.py"):
-    assert M.owner_reason(F(path), (), {path: patch("+Example behavior")}), path
+    pt = {path: patch("+Example behavior")}
+    assert M.owner_reason(F(path), (), pt) == "" and "secrets-or-money" in A.approver_kinds(F(path), (), pt), path
 
 path = "docs/account.md"
 renamed = [{"path": path, "previous": "docs/login.md", "status": "renamed"}]
 patches = {path: patch("-Old example", "+New example")}
 assert M.owner_reason(renamed, (), patches) == ""
 assert M.approver_first_refusal(renamed, (), patches)
-renamed[0]["previous"] = "tools/login.py"
-assert M.owner_reason(renamed, (), patches)
+renamed[0]["previous"] = "tools/login.py"      # #5299: a money-named old path without secret-looking text: the approver judges it
+assert M.owner_reason(renamed, (), patches) == "" and "secrets-or-money" in A.approver_kinds(renamed, (), patches)
+assert M.owner_reason(renamed, (), {path: patch('+API_TOKEN = "example123"')})
 path = "tools/runner/test_playlog_token.py"
 patches = {path: patch("+assert tokens == 5")}
 task = A.prompt(1, 2, "a" * 40, "o/r", "0" * 16, kind=A.approver_kinds(F(path), (), patches))

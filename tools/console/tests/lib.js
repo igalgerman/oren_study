@@ -10,4 +10,9 @@ const worker = async () => {
   return import(require('url').pathToFileURL(WORKER).href); };
 // playwright comes from the game's install (CI: its node_modules), the same copy tests/mute.js silences
 const playwright = () => require(require.resolve('playwright', { paths: [G.ROOT, process.cwd(), __dirname] }));
-module.exports = { ...G, CON, TMP, WORKER, SHOTDIR: path.join(TMP, 'shots'), worker, playwright };
+// #5709 the owner's own Google session (#3732): writes its row into the fake database and gives the headers a browser on our own page sends. It never runs out (some tests move the clock).
+const ownerSession = (sq, origin) => { const tok = '5e'.repeat(32);
+  sq.exec('CREATE TABLE IF NOT EXISTS con_sessions(hash TEXT PRIMARY KEY,at INTEGER NOT NULL,exp INTEGER NOT NULL)');
+  sq.prepare('INSERT OR REPLACE INTO con_sessions(hash,at,exp) VALUES(?,?,?)').run(require('crypto').createHash('sha256').update(tok).digest('hex'), Date.now(), 1e14);
+  return { cookie: 'con_sess=' + tok, origin }; };
+module.exports = { ...G, ownerSession, CON, TMP, WORKER, SHOTDIR: path.join(TMP, 'shots'), worker, playwright };

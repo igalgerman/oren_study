@@ -46,6 +46,15 @@ voice-move
 leave
 resetsync
 blindtest
+voicelocal
 sfx
 math6129
 voicecheck
+rqsync6161
+localpreview
+sudokuunique desktop
+touch6130
+calm6132
+
+blindrating
+setsync
