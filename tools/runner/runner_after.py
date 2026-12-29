@@ -70,10 +70,11 @@ def _own_branch(n, head):
     return bool(re.fullmatch(rf"lane/{n}(?:-(?:\d+|redo\d*))?|claude/github-issue-{n}-.*", head or ""))
 
 def _may_have_merged(n):
-    """#6583: a local sign that issue n has a PR (no GitHub read for any other issue): a run here passed it, Codex has its approval record (its PR never
-    logs a review_pass), or the cached PR list shows a merged PR of its own branch."""
-    R = _R()
-    if n in _passed() or (R.RUNS / "codex" / f"approved-{n}.json").exists(): return True
+    """#6583: a local sign that issue n has a PR (no GitHub read for any other issue): a run here passed it, Codex has its approval record or handoff
+    mark (#6545; its PR never logs a review_pass), or the cached PR list shows a merged PR of its own branch."""
+    from codex_task import approval_file, handed_file
+    R = _R(); runs = R.RUNS / "codex"
+    if n in _passed() or approval_file(runs, n).exists() or handed_file(runs, n).exists(): return True
     import world_map
     return any(_own_branch(n, p.get("headRefName")) for _, p in world_map.merged_prs(R.ghcache.view()))
 
