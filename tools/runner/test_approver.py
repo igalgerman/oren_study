@@ -144,6 +144,7 @@ assert "PR #7" in A.notice_text(7, None)
 PR = {"labels": [{"name": "no-automerge"}], "body": "Fixes #5", "isDraft": False, "files": [], "headRefName": "lane/5", "headRefOid": H1}
 R.gh = lambda *a, **k: (0, json.dumps(PR)) if a[:2] == ("pr", "view") else (0, "")
 R.ISSUE_LABELS = lambda n, log=None: []
+R.HIS_REASON = lambda pr, log=None: ""      # #6493: tested in test_6493_owner_gate.py
 R.MERGE_OK = lambda pr, head, issues: "closed"
 R.MERGE_OK_POST = R.merge_ok_post_if_green
 R.GATE = lambda n: "none"; R.GATE_APPROVED = lambda n, pr=None, head=None: "none"

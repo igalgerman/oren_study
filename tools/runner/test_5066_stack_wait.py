@@ -4,6 +4,7 @@ the issue keeps its ready label, takes no lane and no auto-resume while the pare
 import os, json, tempfile
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 import runner as R, restfake
+R.HIS_REASON = lambda pr, log=None: ""      # #6493: tested in test_6493_owner_gate.py
 
 N, PARENT = 5049, 4870
 (R.RUNS / str(N)).mkdir(parents=True, exist_ok=True)

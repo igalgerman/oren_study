@@ -17,11 +17,13 @@ def gate_message(n, st, pr=None, head=None):
     what = f"waits for the card {key}" if key else "is not opened by any recorded answer"
     return f"the owner gate of #{n} is CLOSED (PR #{pr} head {(head or '')[:7]} {what}; `python3 tools/runner/owner_q.py gate '#{n}' --pr {pr}`)"
 
-def owner_allow(pr, head, d, body):
-    """#904/#5429: does the owner's merge-OK (or the approver's approval) let head `head` of a Tier R PR through? -> (allow, by_approver, refusal or '')."""
+def owner_allow(pr, head, d, body, his=""):
+    """#904/#5429: does the owner's merge-OK (or the approver's approval) let head `head` of a Tier R PR through? -> (allow, by_approver, refusal or '').
+    #6493: `his` = why the approval rule gives this PR to the owner (merge.his_reason): then only his recorded answer opens it, no review and no approver."""
     R = _R()
     st = R.MERGE_OK(pr, head, R.pr_issues(body))
     if st == "error": return False, False, "cannot read the owner gate of PR #%s (merge-OK)" % pr
+    if his: return st == "open", False, "" if st == "open" else R._MO.refusal_hint("PR has label owner-merge") + f"; the change is the owner's: {his} (#6493)"
     allow = st == "open"; by_approver = False
     if not allow and R.AUTO_OK(pr, head, d) and R.model_gate_cleared(pr, head, R.pr_issues(body)) and not R.owner_question_open_or_answered(R.pr_issues(body)): allow = True  # #1910: PASS + green CI + no owner reason: no owner card; #2837: not when an owner question gates the issue (an answer to another question is no merge-OK)
     aok = R.APPROVER_OK(pr, head, d) if not allow else False
@@ -53,9 +55,11 @@ def pr_owner_gate(n, pr):
     if d.get("isCrossRepository"): return "closed", head, R.merge_refusal(js)      # #5883: the guard never merges a fork PR
     eff, bad = R.effective_labels(R.with_patches(pr, d, None), lambda k: R.ISSUE_LABELS(k, None), None)
     if bad: return "error", head, bad
+    try: eff, his = R.owner_labelled(pr, eff)      # #6493
+    except R.GateUnreadable as e: return "error", head, str(e)
     d["labels"] = eff; plain = not R.merge_ok_labels(eff); by_approver = False
     if not plain:
-        allow, by_approver, why = owner_allow(pr, head, d, body)
+        allow, by_approver, why = owner_allow(pr, head, d, body, his)
         if not why and not allow: return "closed", head, gate_message(n, "closed", pr, head)
     else:
         OQ.carry_first(pr, head, R.pr_issues(body))

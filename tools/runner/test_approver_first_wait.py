@@ -4,6 +4,7 @@ import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-t
 import json, sys
 sys.argv.append("--dry-run")
 import runner as R, merge_ok as M
+R.HIS_REASON = lambda pr, log=None: ""      # #6493: tested in test_6493_owner_gate.py
 
 H1 = "a" * 40
 PR = {"labels": [{"name": "owner-merge"}], "body": "Fixes #5", "title": "slack fix", "headRefOid": H1, "isDraft": False, "files": [], "headRefName": "lane/5",

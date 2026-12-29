@@ -61,6 +61,16 @@ def test_all_writers_fit_the_daily_write_limit():                     # #5818
     m = re.search(r"MOVE_DAY=(\d+)", mk.read_text(encoding="utf-8")) if mk.exists() else None      # MOVE_DAY is there once #5789 is in
     assert m is None or int(m[1]) <= P["voice_move"]["times"], "the voice move writes more a day than the budget has for it"
 
+def test_diary_rows_per_event_and_the_server_counter():              # #5998
+    """The live reading of the rows one event costs is written with its date and method, and the writes of the server's own day counter are a writer of the sum."""
+    B = json.loads((HERE / "d1_budget.json").read_text(encoding="utf-8"))
+    live = B["events"]["measured_rows_per_event"]["live"]
+    assert live["rows"] == 7.0 and live["date"] == "2026-12-25" and "INSERT events" in live["method"], live
+    day = B["writes"]["per_day"]["console_diary_day"]
+    assert day["rows"] == 1 and day["times"] >= 1, day                 # one row, no index: the day's start and one write per purge request
+    mig = (HERE.parents[0] / "console/migrations/0024_events_day.sql").read_text(encoding="utf-8")
+    assert "con_events_day(id INTEGER PRIMARY KEY," in mig and "INDEX" not in mig.split("CREATE TABLE")[1], mig
+
 def test_missing_entry_fails():                                       # (3) the check itself
     try: over_budget("brand_new_tick", 0)
     except AssertionError: return
