@@ -135,7 +135,7 @@ for role in [r for r in RC.CONTROL if r != "inspector"]:
     check(RC.control_role({"name": role, "state": "live", "argv": a}) == role and RC.live_roles([{"name": role, "state": "live", "foreground": {"name": "codex", "argv": ["codex"]}}]) == {role}, f"{role}: its tab counts as the live role")
     check((rec["harness"], rec["session"], rec["model"], rec["effort"]) == ("codex", "", "sol", "high"), f"{role}: {rec}")
 rc, a, notes, rec = start("inspector", on("inspector")); check(rc == 0 and str(exe) not in a and "harness" not in rec and S.NO_ANSWER in notes[0][2], f"a row that names Codex for the inspector: Claude stands in: {notes}")
-for why, k in (("at 50%", dict(pct=50)), ("unknown", dict(pct=None)), ("not logged in", dict(exe=fake(False)))):
+for why, k in (("at 75%", dict(pct=75)), ("unknown", dict(pct=None)), ("not logged in", dict(exe=fake(False)))):
     rc, a, notes, rec = start("inbox", on("inbox"), **k)
     check(rc == 0 and str(exe) not in a and "--session-id" in a and "harness" not in rec and [n[:2] for n in notes] == [("role_on_claude", "inbox")] and why in notes[0][2], f"{why}: Claude stands in, one journal line: {notes}")
 rc, a, notes, rec = start("inbox", on("inbox", "claude")); check(not notes and "--session-id" in a, "its row says Claude: the start as before")
@@ -150,7 +150,7 @@ R.RUNS = tmp()
 with mock.patch.object(X, "missing", return_value=["the check did not finish"]): start("inbox", on("inbox"))
 check(str(exe) in start("inbox", on("inbox"))[1], "the next start of the role makes the proof anew: one late check does not keep it on Claude")
 r0 = tmp()
-check("50%" in X.why_not("inbox", on("inbox"), r0, usage=use(50)) and X.why_not("inbox", on("inbox"), r0, usage=use(55), running=True) == "" and "60%" in X.why_not("inbox", on("inbox"), r0, usage=use(60), running=True), "no start from 50%, a running session ends at 60%")
+check(X.why_not("inbox", on("inbox"), r0, usage=use(74)) == "" and "75%" in X.why_not("inbox", on("inbox"), r0, usage=use(75)) and X.why_not("inbox", on("inbox"), r0, usage=use(79), running=True) == "" and "80%" in X.why_not("inbox", on("inbox"), r0, usage=use(80), running=True), "no start from 75%, a running session ends at 80%")
 check(X.why_not("inbox", on("inbox"), r0, usage=use(None), running=True) == "" and "unknown" in X.why_not("inbox", on("inbox"), r0, usage=use(None)), "an unknown week starts nothing, and ends nothing")
 
 # ---- the session file: its own hook records it, the hand-off reads it
@@ -185,10 +185,10 @@ check(tick(on("inbox"), 180000) == ["inbox"], "over its size: handed off and res
 check(tick(on("inbox"), 20000) == [], "small, on the tool of its row: left alone")
 check(tick(on("inbox", "claude"), 20000) == ["inbox"], "the owner put it back on Claude: restarted through the normal hand-off")
 check(tick(on("inbox", "claude"), 20000, state="working") == [], "never in the middle of its turn")
-check(tick(on("inbox"), 20000, pct=60) == ["inbox"] and tick(on("inbox"), 20000, pct=55) == [], "the plan's end line: back to Claude")
+check(tick(on("inbox"), 20000, pct=80) == ["inbox"] and tick(on("inbox"), 20000, pct=79) == [], "the plan's end line: back to Claude")
 start("inbox", on("inbox", "claude")); check(not X.on_codex("inbox", R.RUNS), "a Claude start clears the mark")
 with mock.patch.object(X, "program", return_value=str(exe)):
-    check(X.moved("inbox", on("inbox"), R.RUNS, usage=use(10)) and not X.moved("inbox", on("inbox", "claude"), R.RUNS) and not X.moved("inbox", on("inbox"), R.RUNS, usage=use(50)), "Claude to Codex, only when it can start there")
+    check(X.moved("inbox", on("inbox"), R.RUNS, usage=use(10)) and not X.moved("inbox", on("inbox", "claude"), R.RUNS) and not X.moved("inbox", on("inbox"), R.RUNS, usage=use(75)), "Claude to Codex, only when it can start there")
 
 # ---- the real hand-off of a Codex role: asked, saved, ended, started again on Codex
 start("inbox", on("inbox")); live = R.RUNS / "roles" / "inbox-state.md"; live.parent.mkdir(exist_ok=True); live.write_text("old", encoding="utf-8"); os.utime(live, (NOW - 9000, NOW - 9000))
