@@ -38,7 +38,7 @@ def load():
     try: d = json.loads(state_path().read_text(encoding="utf-8"))
     except (OSError, ValueError): d = {}
     return {"seen": d.get("seen", ""), "pr": d.get("pr"), "paused": d.get("paused", ""), "stopped": bool(d.get("stopped")),
-            "behind_since": d.get("behind_since"), "lag_alarmed": bool(d.get("lag_alarmed")), "lag_alarm_at": d.get("lag_alarm_at", 0), "rerun": d.get("rerun"), "manual": d.get("manual"), "red": d.get("red", ""), "fetched": d.get("fetched", 0), "pauses": int(d.get("pauses") or 0)}
+            "behind_since": d.get("behind_since"), "lag_alarmed": bool(d.get("lag_alarmed")), "lag_alarm_at": d.get("lag_alarm_at", 0), "rerun": d.get("rerun"), "review_pr": d.get("review_pr"), "red": d.get("red", ""), "fetched": d.get("fetched", 0), "pauses": int(d.get("pauses") or 0)}
 
 def save(st):
     runs_dir().mkdir(parents=True, exist_ok=True)
@@ -178,7 +178,7 @@ def tick(src, game, run=None, say=print, game_repo=E.GAME_REPO, now=None, rerun=
                     st["rerun"] = st["pr"]; save(st)
                     return lag_check(st, say, now) or f"PR #{st['pr']} has a red check ({st['red']}): rerun once"
                 if not red:
-                    if st["manual"] == st["pr"]: note = " (auto-merge off: waits for a review)"   # #6495
+                    if st["review_pr"] == st["pr"]: note = " (auto-merge off: waits for a review)"   # #6495
                     else: note = "" if d.get("autoMergeRequest") else arm_auto_merge(st["pr"], run, game_repo)   # #2273: re-armed on every tick until GitHub shows it armed
                     return lag_check(st, say, now) or f"PR #{st['pr']} still open{note}"
                 reason = f"{st['red']} still red after one rerun"
@@ -271,7 +271,7 @@ def _build_pr(st, src, game, last, head, paths, run, say, game_repo, now, br, fr
     m = re.search(r"/pull/(\d+)", url or "") or re.search(r"(\d+)\s*$", url or "")
     if not m: pause(st, "PR opened but its number is unknown: " + (url or "")[:80], say, head[:12]); return "paused: no pr number"
     catch_up = older_than_a_day(src, last, head, paths, now)      # #6495: days of changes into a public repo are read by someone before they merge
-    num = int(m[1]); st.update(pr=num, manual=num if catch_up else None); save(st)
+    num = int(m[1]); st.update(pr=num, review_pr=num if catch_up else None); save(st)
     run(["gh", "api", f"repos/{game_repo}/issues/{num}/labels", "-f", f"labels[]={LABEL}"])
     if catch_up: say(f"{ACTION} PR #{num} in {game_repo} copies more than 24 h of changes: auto-merge is off. Do: a full review (private-content check included), then merge it by hand.")
     else: arm_auto_merge(num, run, game_repo)                     # a refused call is not lost: the next tick sees no autoMergeRequest and re-arms
@@ -307,7 +307,7 @@ def lag_check(st, say, now):
     daily = st["lag_alarmed"] and now - st["behind_since"] > DAY_S and now - (st.get("lag_alarm_at") or 0) >= DAY_S
     if late and (not st["lag_alarmed"] or daily):
         st["lag_alarmed"] = True; st["lag_alarm_at"] = now; save(st)
-        why = (f": mirror PR #{st['pr']} " + ("waits for a review (auto-merge off)" if st["manual"] == st["pr"] else "is open and stuck") +(f", red check: {st['red']}" if st.get("red") else "")) if st["pr"] and not st["paused"] else " with no mirror PR open or the mirror paused"
+        why = (f": mirror PR #{st['pr']} " + ("waits for a review (auto-merge off)" if st["review_pr"] == st["pr"] else "is open and stuck") +(f", red check: {st['red']}" if st.get("red") else "")) if st["pr"] and not st["paused"] else " with no mirror PR open or the mirror paused"
         if st["paused"]: say(f"{ACTION} lag over {LAG_ALARM_MIN} min with the mirror paused ({st['paused'][:120]}). {FIX} (pause #{st.get('pauses', 0)})" + (" (daily repeat)" if daily else ""))   # #3780: an action line
         else: say(f"MIRROR lag over {LAG_ALARM_MIN} min" + why + (" (daily repeat)" if daily else ""))
     return ""
