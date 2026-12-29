@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['pr_resume_info', 'tester_result', 'carried_test', 'carried_verdict', 'auto_resume', 'orphan_resumes', 'ORPHAN_GRACE_S', 'MAX_ORPHAN_RESUMES', 'review_start', 'fix_resume', 'fresh_tester', '_tester_file', 'tester_hooks', 'tester_life', 'live_tester_snapshot', 'tester_claim', 'start_cloud_tester', 'cloud_test_job', 'claimed_tester', 'remote_tester']
+__all__ = ['pr_resume_info', 'tester_result', 'carried_test', 'carried_verdict', 'auto_resume', 'orphan_resumes', 'dead_run', 'free_dead_run', 'ORPHAN_GRACE_S', 'MAX_ORPHAN_RESUMES', 'review_start', 'fix_resume', 'fresh_tester', '_tester_file', 'tester_hooks', 'tester_life', 'live_tester_snapshot', 'tester_claim', 'start_cloud_tester', 'cloud_test_job', 'claimed_tester', 'remote_tester']
 
 _CARRIED = set()      # (current head, VERDICT or TEST comment time) pairs proved main-only; only a yes is kept (a failed read is tried again)
 _FETCHED = {}         # checkout -> time.monotonic() of the last fetch of main here (#5284)
@@ -197,17 +197,36 @@ def auto_resume(issues, lookup, set_labels, comment, tell):
 ORPHAN_GRACE_S = 300         # an issue must look runless for this long before it is picked up (a run between two steps is not an orphan)
 MAX_ORPHAN_RESUMES = 3
 
-def orphan_resumes(issues, live, lookup, queue, log, seen, now, locked=None, where=None, tell=None, grace=ORPHAN_GRACE_S):
+def dead_run(n):
+    """#6555: the runner process of issue n died: its issue lock is still there with a dead pid (a run that ends removes it; a cloud session has none here)."""
+    return _R().FileLock(f"issue-{n}")._state() == "stale"
+
+def free_dead_run(n):
+    """#6555: put issue n back in line; its dead lock goes only after the labels changed (a refused write is tried again at the next tick)."""
+    R = _R()
+    if R.set_labels(n, add=["ready-for-agent"], remove=["in-progress"]): R.FileLock(f"issue-{n}").path.unlink(missing_ok=True)
+
+def orphan_resumes(issues, live, lookup, queue, log, seen, now, locked=None, where=None, tell=None, grace=ORPHAN_GRACE_S, dead=None, free=None):
     """#1209, each watchdog tick: OPEN issues labelled in-progress (cloud, not manual) with NO live run (not in `live` = the poller's lanes and run-<n> windows,
     no issue lock) whose lane PR is open and not a draft -> store the right step (review / fix / resolve / merge, same rule as #264) and hand the issue to the lanes
     poller (queue(issue)): no new worker, no new label, and it goes before any new work. Only after `grace` s of being seen runless (seen = {str(n): first time}, kept
-    by the caller), at most MAX_ORPHAN_RESUMES per issue, then it stays with the orchestrator (told once). Every pickup is one log line. -> [(n, step)]"""
+    by the caller), at most MAX_ORPHAN_RESUMES per issue, then it stays with the orchestrator (told once). #6555: a merge step only waits and starts no worker:
+    it uses no pickup and is never capped; and a LOCAL run whose process died (dead_run) goes back to ready-for-agent after the same grace (a cloud run is not:
+    its worker may still work). Every pickup is one log line. -> [(n, step)]"""
     R = _R()
     locked, where = locked or (lambda n: False), where or R.where_of
+    dead, free = dead or dead_run, free or free_dead_run
     out, now_orph = [], set()
     for i in issues:
         n, L = i["number"], i["labels"]
-        if "in-progress" not in L or R.NL.no_lane(L) or n in live or locked(n) or where(n) != "remote": continue
+        if "in-progress" not in L or R.NL.no_lane(L) or n in live or locked(n): continue
+        if where(n) != "remote":
+            if dead(n):
+                now_orph.add(str(n))
+                if now - seen.setdefault(str(n), now) >= grace:
+                    free(n); seen.pop(str(n), None)
+                    log(f"#{n}: in-progress and its runner process is dead -> back in line (#6555)")
+            continue
         try: info = lookup(n)
         except R.remote.ReadRefused:                                       # #5857: one refused read skips this issue only; it ended the whole step, so after a restart no run was picked up and no poller came back
             if str(n) in seen: now_orph.add(str(n))                        # unknown is not 'no longer runless': its first-seen time stays
@@ -224,16 +243,17 @@ def orphan_resumes(issues, live, lookup, queue, log, seen, now, locked=None, whe
         first = seen.setdefault(str(n), now)
         if now - first < grace: continue
         k = R._count(n, "orphans")
-        if k >= MAX_ORPHAN_RESUMES:
+        waits = step == "merge"      # #6555: no worker, no model: waiting is not work (#1662)
+        if k >= MAX_ORPHAN_RESUMES and not waits:
             if not R._resume_file(n, "orphan_capped").exists():
                 R._resume_file(n, "orphan_capped").write_text("1")
                 if tell: tell(f"NEEDS YOU: #{n} in-progress with no live run and an open PR #{info['pr']}, already picked up {k} times: decide (fix by hand, split or close)")
             continue
         R.set_resume(n, step, red, info.get("sha", ""))
-        R._resume_file(n, "orphans").write_text(str(k + 1))
+        if not waits: R._resume_file(n, "orphans").write_text(str(k + 1))
         queue({kk: i[kk] for kk in ("number", "labels", "title", "createdAt") if kk in i})
         seen.pop(str(n), None)
-        log(f"#{n}: in-progress with no live run, PR #{info['pr']} open -> resumed at {step} ({k + 1}/{MAX_ORPHAN_RESUMES}, #1209)")
+        log(f"#{n}: in-progress with no live run, PR #{info['pr']} open -> resumed at {step} ({'not counted' if waits else f'{k + 1}/{MAX_ORPHAN_RESUMES}'}, #1209)")
         out.append((n, step))
     for k in [k for k in seen if k not in now_orph and k not in {str(n) for n, _ in out}]: seen.pop(k, None)    # not runless any more: forget it
     return out
