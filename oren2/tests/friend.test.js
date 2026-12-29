@@ -922,6 +922,11 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
       if (height >= 690) ok('#6571 chess light/dark: the open hint covers no line of the question after 1, 2 and 3 help taps, at ' + width + '×' + height,
         !hidden.length, 'covered after tap ' + hidden.join(','));
     }
+    // the parent's try-out bar is at the bottom of the window: the hint does not go there
+    await p.setViewportSize(L.VIEWPORT.viewport); await lightDark();
+    await p.evaluate(() => document.body.classList.add('pplay')); await p.locator('#sTal .helpbtn').tap();
+    const parentHint = await measure(); await p.evaluate(() => { document.body.classList.remove('pplay'); document.querySelector('.frb').hidden = true; });
+    ok('#6571 in the parent\'s try-out the hint stays off the bar at the bottom', !!parentHint.bubble && parentHint.bubble.bottom <= 844 - 62, JSON.stringify(parentHint.bubble));
     // The hint belongs to its question: after a right answer (or the third tap, which answers) it is not over the next one.
     // Closing does not depend on the screen size, so one phone size is enough.
     await p.setViewportSize(L.VIEWPORT.viewport);
@@ -959,6 +964,13 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     for (let tap = 1; tap <= 3; tap++) await p.evaluate(() => document.querySelector('#sTal .helpbtn').click());
     const helped = await outside(true);
     ok('#6571 chess light/dark at 1366×768: the answer box of the last help tap is on screen too', !helped.length, helped.join());
+    // a short window: the whole screen is scaled to fit (core.html fitNow), so the board must not be made small a second time
+    await p.setViewportSize({ width: 1280, height: 600 });
+    await p.evaluate(() => { document.querySelector('#ov').hidden = true; window.TAL.ACT['chess-board'].run(() => {}); window.CHESS.cur.solve(); });
+    await p.waitForFunction(() => window.__quiz.i === 1 && document.querySelector('#sTal .czb.clr') && document.querySelector('#screens').scrollHeight <= document.querySelector('#screens').clientHeight + 1);
+    const short = await outside(false), board = await p.evaluate(() => document.querySelector('#sTal .czb.clr').getBoundingClientRect().width);
+    ok('#6571 chess light/dark at 1280×600: all on screen, and the board is at least 190px wide', !short.length && board >= 190, short.join() + ' ' + Math.round(board));
+    await p.setViewportSize(L.VIEWPORT.viewport);
   }
   // --- #6206 the 'did you like it?' strip on home never sits on a button: the usual home, a home taller than the window (a long friend line), home with the doors (no daily path); scrolled up and down ---
   { const c6 = await b.newContext(L.VIEWPORT); await L.fixedClock(c6);
@@ -978,6 +990,15 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
       if (st === 'usual') await L.shot(p6, { path: L.SHOTDIR + '/like-home-' + L.variant + '.png' });
       ok('#6206 the like strip covers no button on home (' + st + ')', r.strip && r.again && !r.top.length && !r.end.length, JSON.stringify(r));
       ok('#6206 both strip buttons can be tapped on home (' + st + ')', r.reach && (st !== 'usual' || r.seen), JSON.stringify(r)); }
+    // #6571 a small phone and a two-line greeting (a story chapter): the big play button is in view when home opens, and the strip does not push it out
+    await p6.setViewportSize({ width: 360, height: 640 });
+    const play = await p6.evaluate(async () => { const O = window.OREN, T = window.TAL, DL = window.DAYLOG, w = ms => new Promise(r => setTimeout(r, ms));
+      T.S().set.noDaily = 0; O.save.lk = null; if (DL.cur()) DL.end('b'); DL.begin(T.dailyPool()[0]); DL.cur().n = 2; O.showMap();
+      document.querySelector('#sHome .hbub2').textContent = 'בּוֹא נַמְשִׁיךְ בַּמַּרְדָּף אַחֲרֵי הַמְּבַלְבֵּל! בּוֹא נַמְשִׁיךְ'; await w(300);
+      const el = document.querySelector('.lkq'), sc = document.querySelector('#screens'), go = document.querySelector('#sHome .bigbtn.huge'), r = go.getBoundingClientRect(), end = sc.getBoundingClientRect().top + sc.clientHeight;
+      return { strip: !!el, spoken: !!el && !el.closest('[aria-hidden="true"]'), bottom: Math.round(r.bottom), end, moved: sc.scrollTop, tap: go.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }; });
+    ok('#6571 the strip leaves the whole big play button in view at 360×640 with a two-line greeting', play.strip && play.moved > 0 && play.bottom <= play.end && play.tap, JSON.stringify(play));
+    ok('#6571 the strip is not inside a part hidden from screen readers', play.spoken);
     // #6571 small windows: the strip is in view at any scroll place, and no button is under it (a button counts where it is really drawn: inside the scrolling part)
     for (const [width, height] of [[360, 640], [844, 390], [899, 700]]) { await p6.setViewportSize({ width, height });
       for (const st of ['usual', 'doors']) {

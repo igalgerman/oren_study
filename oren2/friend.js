@@ -83,12 +83,13 @@ FR.shown=()=>!!(el&&!el.hidden&&el.isConnected);
 function anim(c){if(!el)return;moodSet();el.classList.remove('joy','sad');void el.offsetWidth;el.classList.add(c);}
 /* #6406 on a phone the light/dark chess task has the bubble out of the layout, so no button moves or is covered.
    #6571 it stands at the bottom next to the friend, under the help box, so the question stays readable (chess.css .clr keeps that place free);
-   a window under 690 px has no room there: over the question card. */
+   a window under 690 px (or the parent's try-out bar at the bottom) leaves no room there: over the question card. */
 let overB=null,overW=null;
 function placeChessBubble(){
   const b=matchMedia('(max-width:520px)').matches&&$('#sTal:not([hidden]) .czb.clr'),card=b&&b.previousElementSibling;
   bub.classList.toggle('over',!!card);
-  bub.style.top=card&&!matchMedia('(min-height:690px)').matches?Math.max(0,card.getBoundingClientRect().top)+'px':'';
+  const low=!!card&&matchMedia('(min-height:690px)').matches&&!document.body.classList.contains('pplay');bub.classList.toggle('low',low);
+  bub.style.top=card&&!low?Math.max(0,card.getBoundingClientRect().top)+'px':'';
   if(!card)return;
   overB=b;   /* the line belongs to this question: it closes when its board leaves the page, so it never hides the next one */
   if(!overW){overW=new MutationObserver(()=>{if(bub.classList.contains('over')&&!overB.isConnected){bub.hidden=true;bub.classList.remove('over');}});overW.observe($('#sTal'),{childList:true,subtree:true});}
@@ -252,7 +253,12 @@ O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.cla
   setTimeout(()=>{likeOff();const el=h('div','lkq',`<span class="lkt">${LIKE.q}</span>`);el.setAttribute('role','group');
     [['y','👍'],['n','👎']].forEach(([a,e])=>{const b=h('button','lkb',e);b.dataset.act='like-'+a;b.setAttribute('aria-label',a==='y'?'כֵּן':'לֹא');
       b.onclick=()=>{O.track&&O.track('like',{m:String(id),a});O.sfx.pop&&O.sfx.pop(a==='y'?3:1);if(likeEl===el)likeOff();};el.appendChild(b);});
-    const hm=document.getElementById('sHome');(hm&&!hm.hidden?$('.ground'):document.body).appendChild(el);/* #6206 #6571 on home it stands on the ground, outside the scrolling part, which leaves it an empty strip (friend.css): always in view, never over a button */likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
+    const hm=document.getElementById('sHome');
+    /* #6206 #6571 on home it stands above the ground, outside the scrolling part, which leaves it an empty strip (friend.css): always in view, never over a button.
+       The big play button that was in view stays in view: home scrolls up by the few pixels it needs */
+    if(hm&&!hm.hidden){const sc=$('#screens'),go=hm.querySelector('.bigbtn.huge'),under=()=>{if(!go)return 0;const r=go.getBoundingClientRect();return (r.top+r.bottom)/2+(go.offsetHeight/2+8)*__uz/* its middle stands still, its edge moves (the breathing) */-sc.getBoundingClientRect().top-sc.clientHeight*__uz;},was=under();
+      $('#app').insertBefore(el,$('.ground'));const d=under();if(was<=8*__uz&&d>0)sc.scrollTop+=Math.ceil(d/__uz);}
+    else document.body.appendChild(el);likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
 O.on('screen',likeOff);O.on('dlBegin',likeOff);/* the strip belongs to the screen it was drawn on */
 /* ---------- friend moments: after 'continue' on a scene's result card, before the story goes on (one at a time) ----------
    #428 every third scene (save.frb counts the scenes): ONE short arcade round as a break; the friend picks the game, one tap yes / skip.
