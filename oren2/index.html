@@ -9336,7 +9336,8 @@ O.on('dlLeft',(id,why)=>{const S=O.save;if(!S||O.isParentPlay||document.body.cla
     /* #6206 #6571 on home it stands above the ground, outside the scrolling part, which leaves it an empty strip (friend.css): always in view, never over a button.
        The big play button that was in view stays in view: home scrolls up by the few pixels it needs */
     if(hm&&!hm.hidden){const sc=$('#screens'),go=hm.querySelector('.bigbtn.huge'),under=()=>{if(!go)return 0;const r=go.getBoundingClientRect();return (r.top+r.bottom)/2+(go.offsetHeight/2+8)*__uz/* its middle stands still, its edge moves (the breathing) */-sc.getBoundingClientRect().top-sc.clientHeight*__uz;},was=under();
-      $('#app').insertBefore(el,$('.ground'));const d=under();if(was<=8*__uz&&d>0)sc.scrollTop+=Math.ceil(d/__uz);}
+      $('#app').insertBefore(el,$('.ground'));const keep=()=>{const d=under();if(d>0)sc.scrollTop+=Math.ceil(d/__uz);};
+      if(was<=8*__uz){keep();const ro=new ResizeObserver(()=>el.isConnected?keep():ro.disconnect());ro.observe(hm);/* home can still grow: the greeting's read button comes late */}}
     else document.body.appendChild(el);likeEl=el;setTimeout(()=>{if(likeEl===el)likeOff();},D(LIKE.SHOW_MS));},0);});
 O.on('screen',likeOff);O.on('dlBegin',likeOff);/* the strip belongs to the screen it was drawn on */
 /* ---------- friend moments: after 'continue' on a scene's result card, before the story goes on (one at a time) ----------

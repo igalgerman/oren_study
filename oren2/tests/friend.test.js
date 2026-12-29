@@ -995,6 +995,7 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     const play = await p6.evaluate(async () => { const O = window.OREN, T = window.TAL, DL = window.DAYLOG, w = ms => new Promise(r => setTimeout(r, ms));
       T.S().set.noDaily = 0; O.save.lk = null; if (DL.cur()) DL.end('b'); DL.begin(T.dailyPool()[0]); DL.cur().n = 2; O.showMap();
       document.querySelector('#sHome .hbub2').textContent = 'בּוֹא נַמְשִׁיךְ בַּמַּרְדָּף אַחֲרֵי הַמְּבַלְבֵּל! בּוֹא נַמְשִׁיךְ'; await w(300);
+      document.querySelector('#sHome .hbub2').style.paddingBottom = '40px'; await w(100); // home can still grow while the strip is up (the greeting's read button comes late)
       const el = document.querySelector('.lkq'), sc = document.querySelector('#screens'), go = document.querySelector('#sHome .bigbtn.huge'), r = go.getBoundingClientRect(), end = sc.getBoundingClientRect().top + sc.clientHeight;
       return { strip: !!el, spoken: !!el && !el.closest('[aria-hidden="true"]'), bottom: Math.round(r.bottom), end, moved: sc.scrollTop, tap: go.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }; });
     ok('#6571 the strip leaves the whole big play button in view at 360×640 with a two-line greeting', play.strip && play.moved > 0 && play.bottom <= play.end && play.tap, JSON.stringify(play));
