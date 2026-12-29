@@ -963,7 +963,7 @@ async function sizes(env){const v=voiceDbs(env)||[];let next;if(v.length){await 
  return {main:await dbSize(env.DB),voice:await Promise.all(v.map(dbSize)),limit:VOICE_LIMIT,next};}
 /* #5789 POST /api/tts/move?after=<key>: a few clips of the game database are copied to their voice database, the copy is read back, and only a matching one
    is removed from the game database (a copy that differs is removed from the voice database instead). A newer clip already there (made after the change)
-   is kept and replaces the old one, as a new recording always did. Only tts_audio. ?left=1 also counts the clips left: it reads every row, so the caller asks once, not on every call. Small batches: D1 allows 50 queries a call and the free plan
+   is kept and replaces the old one, as a new recording always did. Only tts_audio. ?left=1 also counts the clips left: it reads every row, so the caller asks once, not on every call, and at the daily limit it is not counted. Small batches: D1 allows 50 queries a call and the free plan
    10 ms CPU; MOVE_DAY a day, the 100k row writes a day are shared with the saves. Caller: ci/deploy_ci.py voicemove. */
 const MOVE_N=8,MOVE_DAY=4000;
 const sameBytes=(a,b)=>{const x=new Uint8Array(a),y=new Uint8Array(b);return x.length===y.length&&x.every((n,i)=>n===y[i]);};
@@ -973,7 +973,7 @@ async function move(req,env,u){if(req.method!=='POST')return J({error:'method'},
  const day='voicemove:'+today(),used=+((await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind(day).first())||{}).v||0;
  const left=async()=>u.searchParams.has('left')?{left:(await env.DB.prepare('SELECT COUNT(*) AS n FROM tts_audio').first()).n}:{};
  const n=Math.min(MOVE_N,Math.max(1,+u.searchParams.get('n')||MOVE_N),MOVE_DAY-used);
- if(n<=0)return J({ok:true,moved:0,bad:0,more:false,why:'daily',...await left()});
+ if(n<=0)return J({ok:true,moved:0,bad:0,more:false,why:'daily'});
  const rows=(await env.DB.prepare('SELECT key,bin,created FROM tts_audio WHERE key>? ORDER BY key LIMIT ?').bind(u.searchParams.get('after')||'',n).all()).results;
  let moved=0,bad=0;
  for(const r of rows){if(r.bin==null){bad++;continue;}
