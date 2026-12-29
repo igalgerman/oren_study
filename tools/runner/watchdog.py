@@ -3623,6 +3623,17 @@ def ticket_groom_tick():
     def rerun(name): TGR.tick(time.time(), R.RUNS, R.gh, file_issue, tell, hour=hour, log=log, force=True); return GH.ticket_state(time.time(), TGR._load(R.RUNS), hour)
     GH.step(time.time(), ["ticket_groom"], lambda n: GH.ticket_state(time.time(), TGR._load(R.RUNS), hour), rerun, lambda n, t: alarm("GROOM-FAILED", n, t), R.RUNS, log, how="forced run, no model")
 
+def _guard_changed_at():
+    """#6593: the time of the newest change of the command guard on main (sync_tick keeps the main checkout on main); 0 = not known."""
+    rc, out = R.run(["git", "-C", str(R.MAIN_CHECKOUT), "log", "-1", "--format=%ct", "--", ".claude/hooks/guard.py"], timeout=30)
+    return int(out.strip()) if rc == 0 and out.strip().isdigit() else 0
+
+def _wait_check_start(numbers):
+    """#6593: the second check is a model call, so it runs beside the tick (groom.wait_check reads which tasks are overdue)."""
+    log(f"inbox waits: no decision in 24 h for {' '.join(f'#{n}' for n in numbers)}: the second check starts")
+    subprocess.Popen([R.pythonw(), str(R.HERE / "groom.py"), "waits"], cwd=str(R.MAIN_CHECKOUT), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, close_fds=True, creationflags=R.no_window())
+
 def blockers_tick():
     """Remove closed blockers using the shared cache and live checks before edits."""
     import blocker_hygiene as BH, startup, stuck_wire, tempfile; importlib.reload(BH)
@@ -3658,8 +3669,11 @@ def blockers_tick():
                 open_pr = {n for _, pr in world_map.all_prs(c) if pr.get("state") == "OPEN"
                            for n in groom.pr_names(pr)}
                 snapshot = [{**i, "open_pr": i["number"] in open_pr} for i in trusted]
+                moved = groom._read(R.RUNS / groom.STATE, {}).get("board", {}).get("due", {})      # #6593: moves the board rules already counted
                 groom.inbox_waits(now, snapshot, state, lambda t: _send_to("inbox", t), log,
-                                  trusted=R.trust.ok, running=codex_task.active_hands(claims, R.pid_alive))
+                                  trusted=R.trust.ok, running=codex_task.active_hands(claims, R.pid_alive),
+                                  tell=lambda t: _send_to("orchestrator", t), guard_changed=_guard_changed_at(),
+                                  moved_before={n: v.get("moves", 0) for n, v in moved.items()}, decide=_wait_check_start)
                 if any(claims.glob("hand-*.json")) or any(claims.glob("approved-*.json")):
                     env = codex_task.Env()
                     with contextlib.suppress(codex_task.B.Busy), codex_task.L.one_at_a_time(env.system):
