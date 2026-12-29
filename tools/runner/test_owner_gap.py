@@ -7,6 +7,7 @@ import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-t
 import json, sys
 sys.argv.append("--dry-run")
 import runner as R, owner_areas as A, approver, merge_rules, merge_ok as M, owner_q as OQ
+R.HIS_REASON = lambda pr, log=None: ""      # #6493: tested in test_6493_owner_gate.py
 R.APPROVER_OK = lambda *a, **k: False; R.APPROVER_ASK = lambda *a, **k: False
 F = lambda *p: [{"path": x, "status": "modified"} for x in p]
 H1 = "a" * 40

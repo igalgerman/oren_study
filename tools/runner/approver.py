@@ -491,6 +491,16 @@ def needs_owner(files, labels=(), patches=None, narrow=True):
         if trust_config(f, patches): return f"changes the approval rules: who counts as the owner ({p})"
     return ""
 
+def card_only(files, patches=None):
+    """Pure (#6493): '' or why the owner's standing chat approval never opens this PR, only his answer on the card of its head: it is his (needs_owner), or it changes who approves
+    (a merge-system file, or an approval, trust, merge, cap or money setting of the runner config). files None = unreadable or cut = card only."""
+    if why := needs_owner(files, (), patches): return why
+    for f in files:
+        for q in (_p(f.get("path")), _p(f.get("previous"))):
+            if merge_system_path(q): return f"changes who approves a merge ({q})"
+        if config_change(f, patches): return f"changes an approval setting ({_p(f.get('path'))})"
+    return ""
+
 KIND_RULES["instruction-wording"] = ("KIND instruction-wording: this PR changes CLAUDE.md or FLOW.md. The owner's self-managed rules (#5487) let you decide it. APPROVE a change of wording, including rules that "
                                      "carry out an order of his that the issue quotes (read the issue: the text must say what he ordered and no more). It must not add or widen a permission, a setting or a hook, let agents touch keys, "
                                      "secrets, logins, money, the kid's privacy or delete what cannot be brought back, change who counts as the owner, or drop a review, test or CI check. If it does, REJECT. If unsure, REJECT.")
