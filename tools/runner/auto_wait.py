@@ -152,7 +152,8 @@ def plan(i, going, orders, with_pr, pending, resumes, blockers, held=None, owned
     return sorted(add - L), sorted(remove & L), None if new == old else new
 
 def tick(open_issues, read, edit, going=None, with_pr=frozenset(), pending=frozenset(), resumes=lambda n: False, blockers=None, log=lambda t: None, limit=EDITS_MAX,
-         orders=None, held=None, owned=lambda n: False, allow_release=lambda i: True, judge=lambda n: None):
+         orders=None, held=None, owned=lambda n: False, allow_release=lambda i: True, judge=lambda n: None,
+         record_release=lambda n: None):
     """One pass over the FULL open list. going = [(n, body)] of the files taken (runner.files_going). -> the issues changed."""
     blockers = blockers or (lambda body: BH.in_line(body))
     issues = [{**i, "labels": sorted(BH.names(i))} for i in open_issues]
@@ -165,16 +166,19 @@ def tick(open_issues, read, edit, going=None, with_pr=frozenset(), pending=froze
         live = read(i["number"])      # the cache may be minutes old: decide again on the live labels and body
         if not live or live.get("state", "OPEN") != "OPEN": continue
         labels = BH.names(live)
-        end = BH.comment_hold(live) if BH.comments_read(live) else ""
-        if end and "in-progress" not in labels and not BH.BODY_HOLD.search(live.get("body") or ""):
-            if remember_comment_hold(i["number"], live, end, edit, judge):
-                done.append(i["number"])
-            continue
         cur = {**i, **live, "comments": live.get("comments"), "body": live.get("body") or "",
                "labels": sorted(labels)}
+        hold = BH.comment_hold(cur) if BH.comments_read(live) else None
+        if hold and "in-progress" not in labels and not BH.BODY_HOLD.search(live.get("body") or ""):
+            if remember_comment_hold(i["number"], live, hold.end, edit, judge):
+                done.append(i["number"])
+            continue
         add, remove, body = plan(cur, *args)
-        if "blocked" in remove and "in-progress" not in BH.names(cur) and (not BH.comments_read(live) or not allow_release(cur)): continue
+        released = "blocked" in remove and "in-progress" not in labels
+        if released and (not BH.comments_read(live) or not allow_release(cur)): continue
         if not (add or remove or body is not None) or not edit(i["number"], add, remove, body): continue
+        if released:
+            record_release(i["number"])
         done.append(i["number"]); log(f"auto-wait: #{i['number']} +{add} -{remove}" + ("" if body is None else " (wait line)"))
     return done
 
@@ -194,14 +198,16 @@ def protected(issue):
 
     if BH.names(issue) & (PROTECTED_LABELS | HANDS_OFF_LABELS):
         return True
-    return bool(BH.comment_hold(issue) or any(
+    return BH.comment_hold(issue) is not None or any(
         BH.COMMENT_HOLD.match(line) and not LINE.match(line)
-        for line in (issue.get("body") or "").splitlines()))
+        for line in (issue.get("body") or "").splitlines())
 
 
 def remember_comment_hold(n, issue, end, edit, judge):
     """Write the end condition without touching labels or dependencies."""
     judge(n)
+    if end is None:
+        return False
     body = (issue.get("body") or "").rstrip()
     return edit(n, [], [], f"{body}\n\nHold: {end}".lstrip("\n"))
 
@@ -217,7 +223,7 @@ def due_hold(issue):
 
 def release_waits(issues, read, edit, closed, now, *, cards=frozenset(),
                   guarded=lambda n: False, prs=frozenset(), log=lambda line: None, trusted=lambda i: True,
-                  judge=lambda n: None):
+                  judge=lambda n: None, record_release=lambda n: None):
     """Inbox fast pass. Read the task and every candidate blocker live before releasing."""
     import due
 
@@ -258,12 +264,20 @@ def release_waits(issues, read, edit, closed, now, *, cards=frozenset(),
         if (current.get("state") != "OPEN" or "in-progress" in BH.names(current)
                 or not trusted(current) or not BH.comments_read(current)):
             continue
-        if end := BH.comment_hold(current):
-            if migrated < EDITS_MAX and not BH.BODY_HOLD.search(current.get("body") or ""):
-                remember_comment_hold(n, current, end, edit, judge)
-                migrated += 1
+        current = {**cached, **current}
+        hold = BH.comment_hold(current)
+        if hold:
+            if not BH.BODY_HOLD.search(current.get("body") or ""):
+                if hold.end is None:
+                    judge(n)
+                elif migrated < EDITS_MAX:
+                    remember_comment_hold(n, current, hold.end, edit, judge)
+                    migrated += 1
             continue
-        if not candidate or protected(cached) or guarded(n) or protected(current):
+        # Live comments can supersede cached evidence. Keep the existing
+        # protection for independent holds in either version of the task.
+        if (not candidate or guarded(n) or protected(current)
+                or protected({**cached, "comments": current["comments"]})):
             continue
         labels = BH.names(current)
         if not labels & eligible or due_hold(current):
@@ -293,6 +307,7 @@ def release_waits(issues, read, edit, closed, now, *, cards=frozenset(),
         remove = sorted(labels & (DEPENDENCY_HOLDS | {"blocked", MARK}))
         add = [] if "ready-for-agent" in labels else ["ready-for-agent"]
         if edit(n, add, remove, body):
+            record_release(n)
             done.append(n)
             log(f"inbox: #{n} released")
     return done

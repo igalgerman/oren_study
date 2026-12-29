@@ -221,6 +221,7 @@ class Env(T.Env):
     def stat(self, n, event, **f): self.stats.append((n, event, f))
     def points(self, pr): return "fix this"
     def tester_points(self, n): return ""
+    def merged_hold(self, n): return ""
     def mergeable(self, pr): return "MERGEABLE"
     def ci_going(self, n, pr): return False
     def sh(self, cmd, cwd=None):

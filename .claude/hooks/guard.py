@@ -328,6 +328,28 @@ def file_text_hint(cmd):
         return "" if check(head + m[3] + after) else f" The guard read this in the text that the command writes into {name}: use the Write tool for that file (the one exception to 'do not look for another way' below), or drop the step."
     except Exception: return ""
 
+HTML_DOCUMENT = re.compile(r"[ \t]*>>?[ \t]*(/(?:(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*)/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.html)[ \t]*")
+
+
+def outside_html_document(redirect):
+    """#5787: accept a single literal absolute HTML destination outside the checkout."""
+    match = HTML_DOCUMENT.fullmatch(redirect)
+    if not match:
+        return False
+    try:
+        path = Path(os.path.abspath(match[1]))
+        resolved = path.resolve()
+        root = Path(__file__).resolve().parents[2]
+        if resolved != path or root == resolved or root in resolved.parents:
+            return False
+        # Existing aliases and non-regular files are outside this exception.
+        if path.exists():
+            return path.is_file() and path.stat().st_nlink == 1
+        return True
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def drop_data_heredoc(cmd):
     """-> the command without the body of its heredoc when that body is only data, else the command unchanged."""
     m = DATA_HEREDOC.search(cmd)
@@ -348,7 +370,13 @@ def drop_data_heredoc(cmd):
     if text:
         ok = not tail.strip() and TEXT_FLAG.fullmatch(last) and re.match(r"\n[ \t]*\)\"(?=[ \t\n;&]|$)", after)
         follow = re.sub(r"^[ \t]*(?:" + WORD + r"[ \t]*)*", "", after[ok.end():]) if ok else ""        # more flags of the same command
-    elif last == "cat": ok = TO_DOC.fullmatch(redirect[0]) and not tail.strip(" \t") if redirect else TO_DOC.fullmatch(tail)   # #5874: `cat > run.sh<<'EOF'.md` writes run.sh
+    elif last == "cat":
+        # #5874: nothing may be glued to the heredoc marker after a redirect.
+        if redirect and tail.strip(" \t"):
+            ok = False
+        else:
+            destination = redirect[0] if redirect else tail
+            ok = TO_DOC.fullmatch(destination) or outside_html_document(destination)
     elif tail.strip(): ok = False                                                                    # something else reads it on that line
     elif PY_STDIN.fullmatch(last): ok = only_edits_files("\n".join(body))
     else: ok = BODY_FILE.fullmatch(last)
