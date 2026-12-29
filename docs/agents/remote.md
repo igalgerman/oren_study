@@ -25,6 +25,7 @@ Script: `tools/runner/remote.py start|status|send` (test: `python tools/runner/t
   2. `sed` on a saved tool output (`~/.claude/projects/.../tool-results/*.txt`), also a plain read with `sed -n`: the CLI takes it for an edit of a sensitive file. The Read tool opens no card;
   3. the environment tools of the cloud session (`get_environment`, `update_environment`): they ask by design.
   `remote.launch` ends every cloud prompt with `NO_CARDS`, which forbids all three. No permission setting or guard was changed.
+- Editing files (#6467): guard #800 judges a script that is written and run in one shell command as a whole, so an edit script that only names a merge step is refused. Every cloud prompt whose run changes files carries `remote.EDIT_TOOLS` (use the Edit and Write tools; a refusal is final). The guard was not changed.
 - It needs a real terminal: piped output gives `--cloud requires an interactive terminal`; `--bg --cloud` and
   `-p --cloud "<new task>"` are refused. `remote.py start` therefore runs it in a herdr terminal (`remote-<n>`) and reads the screen.
 - The session starts from the **current commit of the cwd checkout** (it must be on GitHub). Start from the main checkout,
