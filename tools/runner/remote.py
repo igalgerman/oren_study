@@ -140,6 +140,10 @@ NO_CARDS = ("No permission cards (#6034): nobody is there to answer a permission
             "Read a saved tool output (a file under tool-results) only with the Read tool, never with sed or another shell command. "
             "Never call an environment tool (get_environment, update_environment, create_environment): a missing host, key or setting is a `QUESTION:` comment.")
 
+# #6467: in every cloud prompt whose run changes files: a script written and run by the shell is judged whole by guard #800 and refused.
+EDIT_TOOLS = ("Change and create files with the Edit and Write tools, never with a script or heredoc you write and send through the shell; "
+              "if the guard refuses a command, stop and report, and try no other way. ")
+
 def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None, take_as=None):
     """#289: start a cloud session in a short-lived herdr terminal and return at once (no 180 s wait for its URL), so a
     watchdog tick can start one. -> {ok, error}. name: window name (default remote-<n>); desk (#306): label role=desk."""
@@ -492,7 +496,7 @@ def step_cancelled():
     return c is not None and c.is_set()
 
 RETRY_GAP, RETRIES = 15, 3                        # #2075: the budget guard's gap between two reads of one reader; tries before 'read refused'
-_sleep = time.sleep
+_sleep = testguard.retry_sleep                      # #5547: real time, none under a test
 
 def retry_in(e, default=RETRY_GAP, cap=60):
     """#2185: the seconds a refused read says to wait (the guard's 'retry in N s'), bounded; default RETRY_GAP when the text names none."""
@@ -633,26 +637,37 @@ def answer_after_question(comments, n=None):
         if a and (want is None or a[0] == want): out.append(a[1])                       # from the shared account (orchestrator, bots, sessions) is no answer
     return "\n".join(out)
 
-VERDICT = re.compile(r"^\s*VERDICT:.*", re.M)
+VERDICT = re.compile(r"^\s*(?:[*_`#]+[ \t]*)?VERDICT:.*", re.M)
+
+def _plain(line):
+    """#6384: a bold or marked verdict line -> the plain `VERDICT: ...` line every reader knows."""
+    line = line.strip(); tail = line.split("VERDICT:", 1)[1].strip()
+    return line if line.startswith("VERDICT:") and not tail.startswith(("*", "_", "`")) else "VERDICT: " + tail.strip("*_` ")
 
 def verdict_from(comments):
     """#134: (last VERDICT line on its own line, that comment's body) from PR comments; ('', '') when none yet."""
     for body in reversed(comments):
         hits = VERDICT.findall(body or "")
         if hits:
-            try: import severity; return severity.normalize_verdict(hits[-1].strip(), body), body      # #3675: the verdict agrees with the 1-5 findings (3-5 never block)
-            except Exception: return hits[-1].strip(), body
+            try: import severity; return severity.normalize_verdict(_plain(hits[-1]), body), body      # #3675: the verdict agrees with the 1-5 findings (3-5 never block)
+            except Exception: return _plain(hits[-1]), body
     return "", ""
 
 def review_status(pr, run=sh, since=None, repo=None):
     """#134: the cloud reviewer's verdict comment on the PR -> {state: done|working, line, body}. since = ISO UTC start of this review round."""
     rc, out = rest(run, "pr", "view", pr, "--repo", repo or repos.pr_repo(), "--json", "comments")   # #792: the PR's repo
+    comments, extra = [], {}
     try:
-        comments = [c.get("body", "") for c in trust.only(json.loads(out).get("comments", [])) if not since or c.get("createdAt", "") >= since] if rc == 0 else []
+        if rc != 0: raise ValueError
+        new = [c for c in json.loads(out).get("comments", []) if not since or c.get("createdAt", "") >= since]
+        mine = trust.only(new)
+        comments = [c.get("body", "") for c in mine]
+        ignored = sum(1 for c in new if c not in mine and VERDICT.search(c.get("body") or ""))      # #6384: named in the block, never read
+        if ignored: extra["untrusted"] = ignored
     except ValueError:
-        comments = []
+        extra["error"] = (out or "").strip()[:200] or f"exit {rc}"      # #6384: a failed read is not 'no verdict'
     line, body = verdict_from(comments)
-    return {"state": "done" if line else "working", "line": line, "body": body, "comments": comments}   # #2051: every comment of the round (a TOKENS line may sit beside the VERDICT)
+    return {"state": "done" if line else "working", "line": line, "body": body, "comments": comments, **extra}   # #2051: every comment of the round (a TOKENS line may sit beside the VERDICT)
 
 SESSION = re.compile(r"https://claude\.ai/code/session_\w+")
 STALE_MIN = int(float(CFG.get("stuck_hours", 1)) * 60)   # same threshold as the runner's stuck rule and the watchdog alarm

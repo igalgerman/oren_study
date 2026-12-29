@@ -25,6 +25,12 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('#53 the friend has its own Google Chirp3-HD Hebrew voice, not the narrator\'s', /^he-IL-Chirp3-HD-[A-Za-z]+$/.test(FX.voice) && FX.voice !== 'he-IL-Chirp3-HD-Kore', FX.voice);
   ok('#53 one wording for the help button: the wrong-answer line and the silence hint (#408)', FX.ev.wrong.endsWith(FX.help) && FX.hint.endsWith(FX.help), JSON.stringify([FX.ev.wrong, FX.hint]));
   ok('#53 the friend-voice lines are all in the full list, every one with nikud', FX.vl.length >= 40 && FX.vl.every(t => FX.sl.includes(t)) && !FX.vl.filter(t => HEB.test(t) && !NIK.test(t)).length);
+  const missingChessCoach = await p.evaluate(() => {
+    const { COACH, NOW } = window.CHESS;
+    const listed = new Set(window.FRIEND.voiceList());
+    return [...new Set([...Object.values(COACH), NOW])].filter(line => !listed.has(line));
+  });
+  ok('#6407 every chess coach line is in the friend voice list', !missingChessCoach.length, missingChessCoach.join(' | '));
   const KN = Object.fromEntries(FX.kinds.map(([k, a, b]) => [k, { intro: a, ok: b }]));
   // --- #1852 hero look: long hair stays over glasses / scarf, an unset trousers key is the default olive ---
   const hv = await p.evaluate(() => { const O = window.OREN, keep = O.save.av, fill = (svg, x, y) => (svg.match(new RegExp('<rect x="' + x + '" y="' + y + '" width="1.04" height="1.04" fill="([^"]+)"')) || [])[1];
@@ -853,6 +859,61 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     return failures;
   });
   ok('#6250 both activity help lines are in the friend\'s voice list', !activityHelp.length, activityHelp.join(' | '));
+  // --- #6406 on tall and short phones, every help tap on the chess light/dark task keeps the controls on screen and clear ---
+  if (L.variant === 'phone') {
+    // A fresh light/dark question at full speed (the row task before it solved fast), then real speed so the hint stays up.
+    const lightDark = async () => {
+      await p.evaluate(() => {
+        window.__fast = true; window.OREN.save.set.skip = 'all';
+        document.querySelector('#ov').hidden = true;
+        window.TAL.ACT['chess-board'].run(() => {});
+        window.CHESS.cur.solve(); // Finish the row task to reach light/dark.
+      });
+      await p.waitForFunction(() => window.__quiz.i === 1);
+      await p.evaluate(() => { window.__fast = false; });
+    };
+    // Measured with the slide-in animations jumped to their end, instead of waiting for them.
+    const measure = () => p.evaluate(() => {
+      document.getAnimations().forEach(a => { try { a.finish(); } catch (e) {} }); // an endless one cannot finish
+      const bubble = document.querySelector('.frb:not([hidden])');
+      const rect = element => element && element.getClientRects().length ? element.getBoundingClientRect().toJSON() : null;
+      const at = selector => rect(document.querySelector('#sTal ' + selector));
+      return { bubble: rect(bubble), board: at('.czb'), help: at('.helpbtn'), skip: at('.skipbtn'), answers: at('.cz .chs'), box: at('.helpbox') };
+    });
+    const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    for (const [width, height] of [[390, 844], [390, 780], [390, 750], [375, 667], [360, 640]]) {
+      await p.setViewportSize({ width, height });
+      await lightDark();
+      const inside = box => box && box.width > 0 && box.top >= 0 && box.left >= 0 && box.right <= width && box.bottom <= height;
+      const start = await measure(), bad = [];
+      for (let tap = 1; tap <= 3; tap++) {
+        await p.locator('#sTal .helpbtn').tap();
+        const now = await measure(), names = ['board', 'help', 'skip', 'answers'].concat(tap === 3 ? ['box'] : []);
+        const moved = ['board', 'help', 'skip', 'answers'].filter(n => Math.abs(now[n].top - start[n].top) > 4);
+        const off = names.filter(n => !inside(now[n]) || (now.bubble && overlaps(now.bubble, now[n])));
+        if (!now.bubble || moved.length || off.length) bad.push(JSON.stringify({ tap, moved, off, now }));
+      }
+      await p.evaluate(() => { document.querySelector('.frb').hidden = true; });
+      const closed = await measure();
+      const jumped = ['board', 'help', 'skip', 'answers'].filter(n => Math.abs(closed[n].top - start[n].top) > 4);
+      ok('#6406 chess light/dark help keeps board, answers, help, skip and the answer box on screen and clear, nothing moves, at ' + width + '×' + height,
+        !bad.length && !jumped.length, bad.join(' | ') + ' ' + jumped.join(','));
+    }
+    // The hint belongs to its question: after a right answer (or the third tap, which answers) it is not over the next one.
+    // Closing does not depend on the screen size, so one phone size is enough.
+    await p.setViewportSize(L.VIEWPORT.viewport);
+    for (const taps of [1, 2, 3]) {
+      await lightDark();
+      for (let tap = 1; tap <= taps; tap++) await p.locator('#sTal .helpbtn').tap();
+      const hint = await p.evaluate(() => { const b = document.querySelector('.frb.over:not([hidden])'); return b && b.textContent; });
+      // fast from here: the next question comes at once, while the hint's own timer (set at real speed) is still running
+      await p.evaluate(answer => { window.__fast = true; if (answer) document.querySelectorAll('#sTal .cz .chs .chb')[window.__quiz.ans].click(); }, taps < 3);
+      await p.waitForFunction(() => window.__quiz.i === 2, null, { timeout: 15000 });
+      const left = await p.evaluate(() => { const b = document.querySelector('.frb:not([hidden])'); return b && { over: b.classList.contains('over'), text: b.textContent }; });
+      ok('#6406 chess light/dark hint is gone on the next question after ' + taps + ' help tap(s)',
+        !!hint && !(left && (left.over || left.text === hint)), JSON.stringify({ hint, left }));
+    }
+  }
   // --- #6206 the 'did you like it?' strip on home never sits on a button: the usual home, a home taller than the window (a long friend line), home with the doors (no daily path); scrolled up and down ---
   { const c6 = await b.newContext(L.VIEWPORT); await L.fixedClock(c6);
     await c6.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; window.__moments = false; });

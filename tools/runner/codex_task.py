@@ -6,7 +6,7 @@ Usage: python3 tools/runner/codex_task.py run <issue> --model M --effort E --quo
        python3 tools/runner/codex_task.py usage                                                     (plan percent now; no run)
 Codex runs as its own separate user (codex_launch.py; Windows, or Linux #5324) in a plain copy of the files: no .git, no token. The factory does the git work
 in its own worktree: copy back, push checks (protected files, the name guard, known secrets), commit, push to lane/<n> (never forced, every
-command through .claude/hooks/guard.py), PR, then the same cloud review as every PR; merge.yml merges as for any other. Nothing from the
+command through .claude/hooks/guard.py), PR, then the same cloud review as every PR; the runner merges as for any other. Nothing from the
 task folder is ever executed by the factory, and its git hooks are off.
 The rules have one source: AGENTS.md and .agents/skills are written into the copy from CLAUDE.md and .claude/skills, never committed."""
 import argparse, contextlib, hashlib, json, os, re, shutil, sys, threading, time
@@ -84,15 +84,15 @@ def _copy_back(env, task, dest, manifest, made, files):
     return changed
 
 # ---------------------------------------------------------------- the run
-def prompt(n, issue_text, points=""):
+def prompt(n, issue_text, points="", who="Codex", temp=TEMP_DIR):
     fix = f"\n\nThis is a FIX run on the open pull request of this task. Fix exactly these review points:\n{points}\n" if points else ""
-    return (f"You are a Codex worker on issue #{n} of this repository. Read AGENTS.md first: it holds the rules of the repo, and they bind you. "
+    return (f"You are a worker ({who}) on issue #{n} of this repository. Read AGENTS.md first: it holds the rules of the repo, and they bind you. "
             "The skills are in .agents/skills (use mp-tdd for code, mp-diagnosing-bugs for a bug).\n"
             "How this run differs from those rules: this folder is a plain copy with no git, and you have no GitHub access or keys. Never run "
             "git or gh and never try to push, merge, deploy or open anything: the factory commits your changes to branch "
             f"lane/{n}, pushes, opens the pull request and has it reviewed. Where a rule asks for that, skip it. Work only inside this folder. "
             "Do not change .github/, .githooks/, .claude/, CLAUDE.md or AGENTS.md. Never write the kid's name or play data.\n"
-            "Keep all temp and backup files in .codex-tmp/ at the top of this work folder. Set TMP, TEMP and TMPDIR to its absolute path for tests. "
+            f"Keep all temp and backup files in {temp}/ at the top of this work folder. Set TMP, TEMP and TMPDIR to its absolute path for tests. "
             "Leave cleanup to the factory and never delete temp files yourself. "
             "Leftover temp files or a refused cleanup are never a reason for `RESULT: FAILED`.\n"
             "Do the issue's Acceptance list and nothing more. Add or change tests for what you change (CI runs them after the pull request; "
@@ -118,7 +118,7 @@ def exec_argv(cfg, folder, model, effort, resume=None, browser=False):
             "-m", model, *conf, *off, *(["resume", resume] if resume else []), "-"]
 
 def parse(out, err, rc, late, judge=False):
-    """#3709 -> {status: ok | limit | question | failed, why, final, thread}. A zero exit alone is never success.
+    """#3709 -> {status: ok | limit | question | failed, kind, why, final, thread}. A zero exit alone is never success.
     judge (#6174): the last message is a review or a test comment, with no RESULT line; codex_judge.py checks it."""
     thread, final, errors, warned, completed, failed, started = None, "", [], [], False, False, False
     for line in out.splitlines():
@@ -134,16 +134,18 @@ def parse(out, err, rc, late, judge=False):
         elif kind == "item.completed" and (e.get("item") or {}).get("type") == "error": warned.append(str(e["item"].get("message")))
     res = {"thread": thread if re.fullmatch(r"[0-9A-Za-z-]+", str(thread or "")) else None, "final": final, "started": started}
     said = RESULT_RE.findall(final)
-    if NO_HOST_RE.search("\n".join(errors + warned)): return {**res, "status": "failed", "why": NO_HOST}      # #5997: before what Codex says of it
-    if late: return {**res, "status": "failed", "why": "timed out"}
+    if NO_HOST_RE.search("\n".join(errors + warned)): return {**res, "status": "failed", "kind": "no_host", "why": NO_HOST}      # #5997: before what Codex says of it
+    if late: return {**res, "status": "failed", "kind": "timeout", "why": "timed out"}
     if rc != 0 or failed or not completed:
         hit = LIMIT_RE.search("\n".join(errors + [err]))
-        return {**res, "status": "limit" if hit else "failed", "why": f"plan limit ({hit.group(0)})" if hit else f"codex exit {rc}, no completed turn"}
-    if judge: return {**res, "status": "ok", "why": ""}
-    if q := QUESTION_RE.search(final): return {**res, "status": "question", "why": q.group(1).strip()}
-    if not said: return {**res, "status": "failed", "why": "no RESULT line"}
+        return {**res, "status": "limit" if hit else "failed", "kind": "limit" if hit else "exit",
+                "why": f"plan limit ({hit.group(0)})" if hit else f"codex exit {rc}, no completed turn"}
+    if judge: return {**res, "status": "ok", "kind": "judge", "why": ""}
+    if q := QUESTION_RE.search(final): return {**res, "status": "question", "kind": "question", "why": q.group(1).strip()}
+    if not said: return {**res, "status": "failed", "kind": "missing_result", "why": "no RESULT line"}
     word, rest = said[-1]
-    return {**res, "status": "ok" if word == "DONE" else "failed", "why": "" if word == "DONE" else rest.strip() or "Codex reports FAILED"}
+    return {**res, "status": "ok" if word == "DONE" else "failed", "kind": "reported",
+            "why": "" if word == "DONE" else rest.strip() or "Codex reports FAILED"}
 
 # ---------------------------------------------------------------- the session of an issue (#4151): a fix resumes the session that wrote the code
 def session_file(env, n): return Path(env.runs) / "sessions" / f"{n}.json"
@@ -264,12 +266,12 @@ def note_handed(env, n):
 
 def handed(env, n): return handed_file(env, n).exists()
 
-def public_line(status, why):
-    """#6272, pure: the RESULT line that goes to GitHub for a run that pushed nothing: the kind from a fixed list, never a word of Codex's, a figure or a path."""
-    if status == "limit" or why.startswith("stopped:"): return "RESULT: LIMIT plan limit"
-    kind = {"question": "question", "refused": "push check"}.get(status) or {"timed out": "timed out", NO_HOST: "tool host missing", "no RESULT line": "no RESULT line"}.get(why)
-    if not kind: kind = "Codex ended early" if why.startswith(("codex exit", "old folder")) else "Codex reported FAILED"
-    return "RESULT: FAILED " + kind
+def public_line(status, kind):
+    """#6272, pure: the RESULT line that goes to GitHub for a run that pushed nothing: chosen by parse's kind from a fixed list, never a word of Codex's, a figure or a path."""
+    if status == "limit" or kind == "stopped": return "RESULT: LIMIT plan limit"
+    word = {"question": "question", "refused": "push check"}.get(status) or {"timeout": "timed out", "no_host": "tool host missing", "missing_result": "no RESULT line",
+                                                                             "exit": "Codex ended early", "kept": "Codex ended early"}.get(kind, "Codex reported FAILED")
+    return "RESULT: FAILED " + word
 
 def watch(env, cfg, n, run, lim):
     """Run `run()` (the Codex start, blocking) while polling the plan: at max_pct, or with no fresh reading on two polls in a row (#4160),
@@ -297,9 +299,9 @@ def watch(env, cfg, n, run, lim):
 def pct_text(value): return "unknown" if value is None else f"{value:g}%"
 
 # ---------------------------------------------------------------- the factory side (git, gh): every command through the guard
-def prepare(sh, main, n, mode, repo):
+def prepare(sh, main, n, mode, repo, who="Codex"):
     """The factory's own worktree for lane/<n> -> (path, the open PR number or None)."""
-    br, wt = f"lane/{n}", Path(main).parent / f"wt-codex-{n}"
+    br, wt = f"lane/{n}", Path(main).parent / f"wt-{who.lower()}-{n}"
     _sh(sh, ["git", "fetch", "-q", "origin"], main)
     prs = json.loads(_sh(sh, ["gh", "pr", "list", "--repo", repo, "--head", br, "--state", "open", "--json", "number"], main) or "[]")
     pr = prs[0]["number"] if prs else None
@@ -309,8 +311,8 @@ def prepare(sh, main, n, mode, repo):
     base = f"origin/{br}" if on_origin else "origin/main"
     if sh(["git", "rev-parse", "-q", "--verify", f"refs/heads/{br}"], cwd=main)[0] == 0:
         own = _sh(sh, ["git", "log", "--format=%B%x00", f"{base}..{br}"], main)
-        if any("Codex run:" not in m for m in own.split("\0") if m.strip()):
-            raise Refused(f"the local branch {br} holds commits that are not pushed and not Codex's: not touched")
+        if any(f"{who} run:" not in m for m in own.split("\0") if m.strip()):
+            raise Refused(f"the local branch {br} holds commits that are not pushed and not {who}'s: not touched")
     if wt.exists(): _sh(sh, ["git", "worktree", "remove", "--force", wt], main)      # ours and disposable: the task folder keeps a failed run's work
     _sh(sh, ["git", "worktree", "add", "-q", "-B", br, wt, base], main)
     gitid.set_email(wt, sh)
@@ -323,7 +325,7 @@ def closing(changed, n):
     game = any(reg["project"][projects.project_for_path(f, reg, warn=lambda m: None)[0]].get("kind") == "game" for f in changed)
     return f"{'Refs' if game else 'Fixes'} #{n}"
 
-def deliver(sh, wt, n, repo, title, changed, model, effort, values, pr, out_dir, onto_main=False, save=False):
+def deliver(sh, wt, n, repo, title, changed, model, effort, values, pr, out_dir, onto_main=False, save=False, who="Codex"):
     """Commit, check, push (never forced), open the PR (run) -> the PR url or number.
     #4669 onto_main: the work was made on an older base: put it on the current main first (a rebase; a branch already pushed gets main merged
     instead, so no pushed commit is rewritten); a conflict refuses and leaves nothing half done.
@@ -331,9 +333,9 @@ def deliver(sh, wt, n, repo, title, changed, model, effort, values, pr, out_dir,
     already, a separate branch lane/<n>-saved, so half work never lands on a PR under review."""
     br = f"lane/{n}"
     _sh(sh, [*NO_HOOKS, "add", "-A"], wt)
-    if sh(["git", "diff", "--cached", "--quiet"], cwd=wt)[0] == 0: raise Refused("Codex reported DONE but changed nothing")
+    if sh(["git", "diff", "--cached", "--quiet"], cwd=wt)[0] == 0: raise Refused(f"{who} reported DONE but changed nothing")
     msg = Path(out_dir) / "commit.txt"
-    msg.write_text(f"{title} (#{n})\n\nCodex run: model {model}, effort {effort}.\n" + ("Unfinished: the run was ended at the plan limit.\n" if save else ""), encoding="utf-8")
+    msg.write_text(f"{title} (#{n})\n\n{who} run: model {model}, effort {effort}.\n" + ("Unfinished: the run was ended at the plan limit.\n" if save else ""), encoding="utf-8")
     _sh(sh, [*NO_HOOKS, "commit", "-q", "-F", msg], wt)
     if onto_main:
         step = ["merge", "--no-edit", "origin/main"] if pr else ["rebase", "origin/main"]
@@ -346,8 +348,9 @@ def deliver(sh, wt, n, repo, title, changed, model, effort, values, pr, out_dir,
         return f"branch {br}-saved"
     _sh(sh, [*NO_HOOKS, "push", "-q", "origin", br], wt)
     if pr: return f"#{pr}"
+    how = "by hand on the owner's word" if who == "Codex" else "by the provider router"
     body = Path(out_dir) / "pr.md"      # no word of Codex's goes to GitHub: it could carry what the push checks cannot see
-    body.write_text(f"Codex run (model {model}, effort {effort}), started by hand on the owner's word. The diff is the description.\n\n"
+    body.write_text(f"{who} run (model {model}, effort {effort}), started {how}. The diff is the description.\n\n"
                     + (f"Unfinished: the run was ended at the plan limit; the next worker goes on from here.\n\nRefs #{n}\n" if save else f"{closing(changed, n)}\n"), encoding="utf-8")
     made = _sh(sh, ["gh", "pr", "create", *(["--draft"] if save else []), "--repo", repo, "--head", br, "--base", "main", "--title", f"{title} (#{n})", "--body-file", body], wt)
     url = re.search(r"https://\S+/pull/\d+", made)
@@ -555,7 +558,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
         (rc, out, err, late), stopped = go(thread)
         res = parse(out, err, rc, late)
         # #4158: only a session that never started (no thread.started) is gone; one that started and then crashed is a failed run, not run twice
-        if stopped is None and res["status"] == "failed" and res["why"].startswith("codex exit") and not res["started"]:
+        if stopped is None and res["kind"] == "exit" and not res["started"]:
             try: clear_folder(task, env.system, files, env.say)
             except Refused as e:
                 kept = str(e)
@@ -577,8 +580,8 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     (out_dir / "events.jsonl").write_text(out, encoding="utf-8"); (out_dir / "stderr.txt").write_text(err, encoding="utf-8")
     if res["thread"]: save_session(env, n, res["thread"], task)
     if stopped is not None:      # #4152/#4160: at max_pct, or with no fresh reading, a run in progress is stopped; whatever it wrote is not used, nothing is pushed
-        res = {**res, "status": stopped[0], "why": stopped[1]}
-    if kept: res = {**res, "status": "failed", "why": f"old folder: {kept}"}
+        res = {**res, "status": stopped[0], "kind": "stopped", "why": stopped[1]}
+    if kept: res = {**res, "status": "failed", "kind": "kept", "why": f"old folder: {kept}"}
     use = run_facts.codex_lines(worker_lines(cfg, env.system, f"*{res['thread']}.jsonl") if res["thread"] else [])
     tokens = {k: use[k] for k in run_facts.TOK if use[k] is not None}
     after = use["week_pct"]
@@ -610,7 +613,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
         line = {"limit": "RESULT: LIMIT", "question": "QUESTION:"}.get(status, "RESULT: FAILED") + f" {why}"
     env.say(usage); env.say(said)
     # the public comment is fixed text: no word of Codex's, no usage figure, no local path (#3709)
-    public = line if status == "ok" else public_line(status, why)
+    public = line if status == "ok" else public_line(status, res["kind"])
     with contextlib.suppress(Refused):
         _sh(env.sh, ["gh", "issue", "comment", str(n), "--repo", env.repo, "--body", f"{public}\nCodex run: model {model}, effort {effort}."])
     env.say(line)

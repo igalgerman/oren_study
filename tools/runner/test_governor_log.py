@@ -35,25 +35,13 @@ signals(T + 400, 9)
 gv1 = R.governor_pass(3, now=T + 400, ready=30, running=run)
 assert gv1["lanes"] == base and not changes(), (gv1["lanes"], base)
 r1 = ticks()[-1]; assert "PRs waiting" in r1["ci_gate"] and r1["formula_lanes"] == base and r1["why_diff"] == "same as the formula" and r1["allowed"] == base, r1
-# an owner cap: the real override_step; its own change line, with the cap and its expiry in the tick
-(RUNS / "override.json").write_text(json.dumps({"mode": "lanes", "n": 1, "until": T + 5 * 3600}), encoding="utf-8")
-R.CFG["auto_lanes"] = True      # #2412: with automatic lanes the override is ignored (checked next); the override line itself is checked after, with auto lanes off (#2448)
-signals(T + 780, 0)      # #2460: the auto-lanes check must not depend on the CI gate (a backlog there lowered the count to 1 in CI): clear signals
-_auto0 = R.CFG.get("auto_lanes")      # #4427: restored in finally; the override is judged against a pass WITHOUT override.json, not against lanes > 1
-try:
-    R.CFG["auto_lanes"] = True
-    gv_auto = R.governor_pass(3, now=T + 780, ready=30, running=run)       # override.json (n=1) is on disk: auto lanes ignore it  # #2412
-    _ov = (RUNS / "override.json"); _txt = _ov.read_text(encoding="utf-8"); _ov.unlink()
-    try: gv_plain = R.governor_pass(3, now=T + 781, ready=30, running=run)
-    finally: _ov.write_text(_txt, encoding="utf-8")
-finally: R.CFG["auto_lanes"] = False if _auto0 is None else _auto0
-assert gv_auto["lanes"] == gv_plain["lanes"] and "override" not in gv_auto, (gv_auto["lanes"], gv_plain["lanes"])    # the #2444 pin turns auto lanes off for the rest
-signals(T + 800, 4)      # hold: the gate keeps its count
-_auto = R.CFG.get("auto_lanes"); R.CFG["auto_lanes"] = False      # #2448: the override path is tested with auto lanes off (auto ignores it, so the test no longer depends on the CI gate)
+# A new owner cap changes the count immediately under automatic pacing.
+(RUNS / "override.json").write_text(json.dumps(R.override_make("1", T + 800, 5 * 3600)), encoding="utf-8")
+R.CFG["auto_lanes"] = True
+signals(T + 800, 4)
 gv2 = R.governor_pass(3, now=T + 800, ready=30, running=run)
-ch = changes(); assert gv2["lanes"] == 1 and ch[-1]["new"] == 1 and ch[-1]["rule"].startswith("owner override"), (gv2["lanes"], ch)
+ch = changes(); assert gv2["lanes"] == 1 and ch[-1]["new"] == 1 and ch[-1]["rule"].startswith("owner order"), (gv2["lanes"], ch)
 r2 = ticks()[-1]; assert r2["cap"] == "lanes 1" and r2["cap_expiry"].startswith("at ") and r2["allowed"] == 1, r2
-R.CFG["auto_lanes"] = _auto if _auto is not None else True
 assert G._cap({"mode": "fast"}, T)[1].startswith("NO EXPIRY")                       # a cap without an expiry is called out
 # the same decision again: a tick but NO new change line
 n = len(changes()); R.governor_pass(3, now=T + 1100, ready=30, running=run); assert len(changes()) == n
@@ -77,7 +65,7 @@ assert callable(R.remote_review) and callable(R.remote_fix) and callable(R.remot
 now_ = T + 2000
 out = io.StringIO()
 with contextlib.redirect_stdout(out): rc = G.main(["log", "--last", "2h"], now=now_)
-txt = out.getvalue(); assert rc == 0 and "CHANGE: allowed lanes" in txt and "because owner override" in txt, txt
+txt = out.getvalue(); assert rc == 0 and "CHANGE: allowed lanes" in txt and "because owner order" in txt, txt
 out = io.StringIO()
 with contextlib.redirect_stdout(out): G.main(["log", "--last", "1m"], now=T + 90000)
 assert "no governor lines" in out.getvalue()

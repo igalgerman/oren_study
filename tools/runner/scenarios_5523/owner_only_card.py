@@ -9,8 +9,12 @@ def scenario():
     passed = cm(f"review head {H[:7]}\nTEST: T0\nVERDICT: PASS", "2030-01-02T00:00:00Z")
     bounce = lambda pts: cm(f"VERDICT: FIX pre-check (no review was started): {pts}\nFix these points.", "2030-01-03T00:00:00Z")
     ci = bounce("CI check failed: tools (reproduce: python3 tools/run_tool_tests.py)")
-    reject = lambda n, flag: cm(f"It changes who may say yes.\nOWNER-ONLY: {flag}\napprover PR #{n} head {H} REJECT {K}", "2030-01-04T00:00:00Z")
+    # #5299: `flag` "card" = the line `OWNER-CARD: secret-or-money`, the one REJECT that is the owner's; a bare `OWNER-ONLY: yes` makes no card
+    line = {"card": "OWNER-ONLY: yes\nOWNER-CARD: secret-or-money", "yes": "OWNER-ONLY: yes", "no": "OWNER-ONLY: no"}
+    reject = lambda n, flag: cm(f"It changes what is paid.\n{line[flag]}\napprover PR #{n} head {H} REJECT {K}", "2030-01-04T00:00:00Z")
     prs, cards, added = {}, [], []
+    fixed, plain = [{"path": ".claude/settings.json", "status": "modified"}], [{"path": "tools/x.py", "status": "modified"}]
+    R._approver_files_read = lambda n, log=None: (fixed if n in (4, 5, 6, 7) else plain, {}, "ok")      # 4-7: a file of his fixed list
     def pr(n, *comments, rejected="", red=False):
         if rejected:
             comments += (reject(n, rejected),)
@@ -30,19 +34,22 @@ def scenario():
     M.card_info = lambda n: ("ok", "tools", "")      # the file list read (R.run) is outside this scenario
     sweep = lambda p: R.merge_ok_sweep([p], issue_labels=lambda n: [])
     # rejected as owner-only, no owner label: the label is added and the card says who rejected
-    assert sweep(pr(1, passed, rejected="yes")) == [1], cards
+    assert sweep(pr(1, passed, rejected="card")) == [1], cards
     assert added == [(1, "labels[]=owner-merge")] and len(cards) == 1 and M.is_rejection(cards[0]), (added, cards)
+    # #5299: only `OWNER-ONLY: yes`, no OWNER-CARD line, no file of the fixed list: no label, no card
+    added.clear(); cards.clear()
+    assert sweep(pr(9, passed, rejected="yes")) == [] and not added and not cards, (added, cards)
     # the same for an approver-first kind (its approver run is in the review log)
     import review_log
     added.clear(); cards.clear(); R.APPROVER_FIRST = lambda *a, **k: "merge-system"
-    p = pr(8, passed, rejected="yes"); review_log.record(8, H, "opus", "medium", "approver", "", R.RUNS)
+    p = pr(8, passed, rejected="card");review_log.record(8, H, "opus", "medium", "approver", "", R.RUNS)
     assert sweep(p) == [8] and len(added) == 1 and M.is_rejection(cards[0]), (added, cards)
     R.APPROVER_FIRST = lambda *a, **k: ""
     # a fixable rejection (OWNER-ONLY: no) is the worker's: no label, no card
     added.clear(); cards.clear()
     assert sweep(pr(2, passed, rejected="no")) == [] and not added and not cards, (added, cards)
     # an older 'CI failed' pre-check on a head that is green now: the card is posted, with and without the rejection
-    assert sweep(pr(3, passed, ci, rejected="yes")) == [3] and len(cards) == 1, cards
+    assert sweep(pr(3, passed, ci, rejected="card")) == [3] and len(cards) == 1, cards
     cards.clear(); p = pr(4, passed, ci); p["labels"] = [{"name": "owner-merge"}]
     assert sweep(p) == [4] and len(cards) == 1, cards
     cards.clear(); p = pr(5, passed, ci); p["labels"] = [{"name": "owner-merge"}]      # the held head's ask (no rollup in its own read)

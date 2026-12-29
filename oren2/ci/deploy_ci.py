@@ -16,7 +16,7 @@
   python3 oren2/ci/deploy_ci.py voice <db id>         #5789: deploy.sh, production: the voice clip databases, created once and bound as VOICE1 / VOICE2
   python3 oren2/ci/deploy_ci.py voicemove <url>       #5789: move the old voice clips into them (POST <url>/api/tts/move until done, the daily limit or 38 minutes)
   python3 oren2/ci/deploy_ci.py upload <folder>       #6242: deploy.sh's last step: the folder (cf/dist/site) to the Pages project (wrangler, pinned); prints 'ok <url>'
-  python3 oren2/ci/deploy_ci.py plan                  which sha to deploy (env EVENT, RUN_SHA, MAIN_SHA, GREEN_SHA) -> output sha ("" = skip)"""
+  python3 oren2/ci/deploy_ci.py plan                  which sha to deploy (env EVENT, MAIN_SHA, GREEN_SHA) -> output sha ("" = skip)"""
 import json, os, re, secrets, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 UA = {"user-agent": "oren-deploy-smoke"}
@@ -136,24 +136,26 @@ def smoke_recover(urls, check, redeploy=None):
         return True, "Smoke failed, one recovery redeploy ran and the smoke passes now: recovered; production answers now: yes" + note
     return False, "ALARM: smoke failed, the one recovery redeploy did not help; production answers now: NO. Check the site by hand" + note
 
-def plan(event, run_sha, main_sha, green_sha, attempted, shipped_changed):
-    """Pure: -> (sha to deploy or "", why). workflow_run: the commit whose tests just went green, only if it is still the newest main.
-    schedule (every 15 min): the newest green main, so a skipped/cancelled run never leaves merged work off the site.
-    Both skip a sha whose deploy was already tried (no double deploy, no failing again every 15 min). Manual run: always the newest main."""
+def plan(event, main_sha, green_sha, attempted, shipped_changed, older):
+    """Pure: -> (sha to deploy or "", why). After green tests and every 15 min: the newest green commit on main, also while a newer one still
+    tests (#6376). Skipped: a sha whose deploy was already tried (no double deploy, no failing again every 15 min) and one older than the
+    last tried deploy. Manual run: always the newest main."""
     if event == "workflow_dispatch": return main_sha, "manual run: newest main"
-    sha = run_sha if event == "workflow_run" else green_sha
-    if not sha: return "", "no green commit on main yet"
-    if event == "workflow_run" and sha != main_sha: return "", f"main moved on to {main_sha}; that commit deploys after its tests"
-    if attempted(sha): return "", f"{sha} was already deployed (or tried)"
-    if not shipped_changed(sha): return "", "shipped files match the last successful production deploy"
-    return sha, "newest green main" if event == "schedule" else "tests green on the newest main"
+    if not green_sha: return "", "no green commit on main yet"
+    if attempted(green_sha): return "", f"{green_sha} was already deployed (or tried)"
+    if older(green_sha): return "", f"{green_sha} is older than the last deploy"
+    if not shipped_changed(green_sha): return "", "shipped files match the last successful production deploy"
+    return green_sha, "newest green commit on main"
 
-def guard(event, sha, main_sha, green_sha):
+def guard(event, sha, main_sha, green_sha, attempted, older):
     """Pure: -> (still current?, why). Run in the deploy job right before anything goes live: a run that waited (or was planned long ago)
-    must not put an older sha over a newer one. workflow_run: sha must still be the newest main; schedule: the newest green main. Manual: always deploys."""
+    must not put an older sha over a newer one, and two runs that picked the same sha deploy it once. sha must be the newest green commit,
+    not tried and not older than the last tried deploy. Manual: always deploys."""
     if event == "workflow_dispatch": return True, "manual run"
-    want = main_sha if event == "workflow_run" else green_sha
-    return sha == want, "still the newest" if sha == want else f"{sha} is no longer the newest ({want} is); not deploying it"
+    if sha != green_sha: return False, f"{sha} is no longer the newest green commit ({green_sha} is); not deploying it"
+    if attempted(sha): return False, f"{sha} was already deployed (or tried)"
+    if older(sha): return False, f"{sha} is older than the last deploy; not deploying it"
+    return True, "still the newest green commit"
 
 def switch(enabled):
     """#815: the one on/off switch (repo Actions variable DEPLOY_ENABLED). -> (on?, summary line). Off = a green no-op, never a failure."""
@@ -366,6 +368,20 @@ def attempted_cache(sha):
                        capture_output=True, text=True)
     if p.returncode: raise SystemExit("could not read the Actions caches: " + p.stderr[:300])
     return key in json.loads(p.stdout or "[]")
+
+def older_than_deployed(sha):
+    """True = `sha` is behind the commit of the last deploy try (the newest deploy-attempt cache on main), e.g. after a manual run of an
+    untested main. An unreadable answer stops the run."""
+    repo, prefix = os.environ.get("GITHUB_REPOSITORY", ""), "deploy-attempt-"
+
+    def api(route):
+        p = subprocess.run(["gh", "api", f"repos/{repo}/{route}"], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        if p.returncode: raise SystemExit("could not check against the last deploy: " + p.stderr[:300])
+        return json.loads(p.stdout)
+
+    rows = api(f"actions/caches?key={prefix}&ref=refs%2Fheads%2Fmain&sort=created_at&direction=desc&per_page=1")["actions_caches"]
+    last = rows[0]["key"][len(prefix):] if rows else ""
+    return bool(re.fullmatch(r"[0-9a-f]{40}", last)) and api(f"compare/{last}...{sha}")["status"] == "behind"
 
 def shipped_file(path):
     """Source inputs to the production workers and their database migrations."""
@@ -617,14 +633,14 @@ def main(argv, attempted=attempted_cache):
         ok, line = voicemove(argv[1]); _append("GITHUB_STEP_SUMMARY", line + "\n"); print(line); return 0 if ok else 1
     if argv == ["plan"]:
         e = os.environ.get
-        sha, why = plan(e("EVENT", ""), e("RUN_SHA", ""), e("MAIN_SHA", ""), e("GREEN_SHA", ""),
-                        attempted, shipped_changed_since_deploy)
+        sha, why = plan(e("EVENT", ""), e("MAIN_SHA", ""), e("GREEN_SHA", ""),
+                        attempted, shipped_changed_since_deploy, older_than_deployed)
         _append("GITHUB_OUTPUT", f"sha={sha}\n")
         text = (f"Deploy {sha}: {why}\n" if sha else f"Skipped: {why}\n"); _append("GITHUB_STEP_SUMMARY", text); print(text)
         return 0
     if argv == ["guard"]:
         e = os.environ.get
-        ok, why = guard(e("EVENT", ""), e("PLAN_SHA", ""), e("MAIN_SHA", ""), e("GREEN_SHA", ""))
+        ok, why = guard(e("EVENT", ""), e("PLAN_SHA", ""), e("MAIN_SHA", ""), e("GREEN_SHA", ""), attempted, older_than_deployed)
         _append("GITHUB_OUTPUT", f"current={str(ok).lower()}\n")
         text = f"Guard: {why}\n"; _append("GITHUB_STEP_SUMMARY", text); print(text)
         return 0

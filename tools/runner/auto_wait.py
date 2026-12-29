@@ -16,12 +16,16 @@ CORE = "Waits for a core slot (auto)"
 CAP = "Waits for room under a run cap (auto)"
 MERGE = "Waits for: the merge OK of its open PR (auto)"
 OWN_PR = "Waits for: its open PR (auto)"
+MAIN_RED = "Waits for main CI (auto)"
+MAIN_BLOCKER = re.compile(r"Blocked by: #(\d+)")
+MAIN_RED_STATE = "main_red_hold.json"
 PR_CHECK_S = 300      # one live pr_waits read per held task in this time (#4172: never every tick)
 
 def strip(body):
     """The body without this module's line."""
     lines = (body or "").split("\n")
-    keep = [l for l in lines if not LINE.match(l)]
+    keep = [line for idx, line in enumerate(lines) if not LINE.match(line)
+            and not (idx and lines[idx - 1] == MAIN_RED and MAIN_BLOCKER.fullmatch(line))]
     return "\n".join(keep).rstrip() if len(keep) < len(lines) else body or ""
 
 def file_marked(i):
@@ -38,12 +42,12 @@ def view(issues):
     return out
 
 def own_slot(core, seen, R, limit, used):
-    """The core tasks the pick starts above a full core limit: R.select itself says so (a free express lane for break-glass, the canary slot). Each is asked alone: while such a slot is free the pick chooses who takes it."""
+    """The core tasks the pick starts above a full core limit: R.select itself says so (a free express lane, the canary slot). Each is asked alone: while such a slot is free the pick chooses who takes it."""
     if not core: return set()
     running = [i for i in seen if "in-progress" in i["labels"]]
     off = {i["number"] for i in running if R.off_lane(i["number"])}
     big = 10 ** 6
-    return {i["number"] for i in core if R.select(running + [i], big, limit, R.EXPRESS, used, R.BREAK_GLASS, off, None, None, R.CANARY_SLOT, R.FAST_LANES,
+    return {i["number"] for i in core if R.select(running + [i], big, limit, R.EXPRESS, used, None, off, None, None, R.CANARY_SLOT, R.FAST_LANES,
                                                   open_nums=set(), history={"game": 0, "infra": 0}, order=lambda i: (0,))}
 
 def holds(issues, R, prs, game_prs=None, resumes=lambda n: False, now=None):
@@ -87,6 +91,18 @@ def holds(issues, R, prs, game_prs=None, resumes=lambda n: False, now=None):
             new[str(n)] = [at, held]
             if held: out[n] = line
     if new != old: state.parent.mkdir(parents=True, exist_ok=True); state.write_text(json.dumps(new), encoding="utf-8")
+    import main_red
+    if blockers := main_red.open_main_red(issues):
+        for i in issues:
+            n = i["number"]
+            if n in blockers:
+                continue
+            try:
+                record = json.loads((R.RUNS / str(n) / MAIN_RED_STATE).read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if record.get("repo") == R.REPO:
+                out[n] = f"{MAIN_RED}\nBlocked by: #{blockers[0]}"
     return out
 
 def _who(labels):
@@ -113,7 +129,12 @@ def plan(i, going, orders, with_pr, pending, resumes, blockers, held=None, owned
         else: return [], [], None
     free = not owned(n) and not L & (HOLD | {"in-progress"}) and (ours or ("ready-for-agent" in L and "blocked" not in L and with_pr is not None))
     why = _why(n, L, body, going, orders, pending, blockers) if free and n not in (with_pr or ()) and not resumes(n) else ""
-    if free and not why: why = (held or {}).get(n, "")
+    if free:
+        hold = (held or {}).get(n, "")
+        if hold.startswith(MAIN_RED + "\n"):
+            why = hold if int(hold.rsplit("#", 1)[1]) not in blockers(body) else MAIN_RED
+        elif not why:
+            why = hold
     if owned(n): pass
     elif why:
         add, remove, line = {"blocked", MARK}, {"ready-for-agent"}, why

@@ -53,7 +53,7 @@ assert any(m.startswith("step all_windows failed") for m in logs), logs
 # 3. the next tick (same errors) logs nothing new; the beat is written again
 beat.unlink(); ran.clear(); n_logs = len(logs)
 W.tick(); W.join_bg()   # #2803: wait for the background tail groups
-assert beat.exists() and "orch_idle_tick" in ran and [m for m in logs[n_logs:] if not m.startswith("loop took ")] == [], logs[n_logs:]
+assert beat.exists() and "orch_idle_tick" in ran and [m for m in logs[n_logs:] if not m.startswith(("loop took ", "console views run "))] == [], logs[n_logs:]
 
 # 3b. a test run's tick never posts to the live site (the daily game canary)
 import game_canary, playlog

@@ -93,30 +93,29 @@ def braked(mem, now):
         return mem.get("since") is not None and now - float(mem["since"]) >= BRAKE_S and same_day(mem["since"], now)
     except (TypeError, ValueError): return False
 
-def after_brake(gv: GovernorState, now, target, floor=1, owner_boost=0):
+def after_brake(gv: GovernorState, now, target, floor=1):
     """pure (#5995): (most lanes or None = no limit, why) once the 1 h brake is used up. The week can pay one worker nonstop (share >= 1, the normal rule's line): no limit.
-    Below that an owner boost rule of N allows N, else the floor. No measured rates, no week reading or an ended week: the floor (never a guess)."""
+    Below that, or without a usable forecast, keep the floor."""
     if gv.get("rates") and gv.get("week_pct") is not None and gv.get("week_reset") and gv["week_reset"] > now:
         share, spare, _ = share_of(gv, now, target, floor)
         if spare > 0 and share >= 1.0: return None, f"floor lifted after the budget 0 brake: the forecast has room (share {share:.2f})"
-        if owner_boost > floor: return owner_boost, f"floor lifted after the budget 0 brake: owner boost {owner_boost} (share {share:.2f})"
-    return floor, "floor 1: the budget 0 brake (1 h) is used up, one worker runs until the forecast has room, an owner boost or the next day"
+    return floor, "floor 1: the budget 0 brake (1 h) is used up, one worker runs until the forecast has room or the next day"
 
-def apply(gv: GovernorState, now, target, prev_zero=False, floor=1, on=ON_SHARE, off=OFF_SHARE, mem=None, owner_boost=0) -> GovernorState:
+def apply(gv: GovernorState, now, target, prev_zero=False, floor=1, on=ON_SHARE, off=OFF_SHARE, mem=None) -> GovernorState:
     """pure: the governor decision -> the same with 0 lanes and `budget_zero` while the worker is off, else unchanged (an old `budget_zero` key is dropped).
     share >= 1: the normal rule. Worker off (prev_zero) and share >= on: start. Worker on and share < off: no new starts. In between: keep what it was.
-    The 1 h brake used up today: after_brake decides (owner_boost = the lanes of the active owner boost rule, 0 = none). No spare: 0. No stop, no measured rates, no week reading or an ended week: unchanged (never a guess). Never raises."""
+    The 1 h brake used up today: after_brake decides. No spare: 0. No stop, no measured rates, no week reading or an ended week: unchanged (never a guess). Never raises."""
     try:
         if not isinstance(gv, dict): return gv
         out: GovernorState = {k: v for k, v in gv.items() if k != "budget_zero"}      # type: ignore[assignment, misc]
         if braked(mem, now):      # #4035 no second 0 today on EVERY path (the mark stays after a lift or a stop, #5995); only ever lowers the count of the earlier steps
             out["budget_zero_capped"] = (mem or {}).get("capped") or now
             if gv.get("stop"): return out      # the week stop keeps its own rule
-            most, why = after_brake(gv, now, target, floor, owner_boost)
+            most, why = after_brake(gv, now, target, floor)
             lanes = int(out.get("lanes", floor))
             return {**out, "lanes": lanes if most is None else min(lanes, most), "why": f"{why}; {out.get('why', '')}"}
         if gv.get("stop") or not gv.get("rates") or gv.get("week_pct") is None or not gv.get("week_reset") or gv["week_reset"] <= now: return out
-        carried = gv["rates"].get("source") == "carried"      # #3993: a carried cost is not a measurement (it was 3x too high on 11-14 Dec): it never switches workers off on a share; #4012: only a week with NO spare at all (spare <= 0, independent of the cost) still gets the weekly-reset zero
+        carried = gv["rates"].get("source") in ("carried", "estimate")      # #6455      # #3993: a carried cost is not a measurement (it was 3x too high on 11-14 Dec): it never switches workers off on a share; #4012: only a week with NO spare at all (spare <= 0, independent of the cost) still gets the weekly-reset zero
         # A cost with source default (0.7/h assumed after a carried cost expires, not measured) can on purpose start a 1 h budget 0; then the floor worker runs.
         f = forecast_at(gv, now, floor)
         if f is None: return out

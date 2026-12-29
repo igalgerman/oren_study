@@ -176,6 +176,14 @@ ok.settings()
 before = tree(pc.dir); out = pc.ok("size")
 assert re.match(r"\d+ files, \d+\.\d MB", out) and int(out.split()[0]) == len(packed(pc, arc)) and tree(pc.dir) == before, out
 
+# 3a. #6460: `size --counts` gives counts and bytes per entry and per reason left out, without one file name
+put(pc.places["runs"] / "78/worker1.log", "x" * 700); before = tree(pc.dir); out = pc.ok("size", "--counts")
+pc.ok("make", TMP / "counts.bin"); kept = packed(pc, TMP / "counts.bin")
+assert f"runs: packed {sum(a.startswith('runs/') for a in kept)} files, {sum(len(v) for a, v in kept.items() if a.startswith('runs/'))} bytes" in out.splitlines(), out
+assert f"runs: left out, session transcripts and session data: 1 files, 700 bytes" in out.splitlines(), out
+assert not [a for a in [*kept, "runs/78/worker1.log"] if "/" in a and a.split("/")[-1] in out] and tree(pc.dir) == before, out
+(pc.places["runs"] / "78/worker1.log").unlink()
+
 # 3b. #5604: `size` says where it is while it works (stderr; the result stays on stdout), and why it is slow; never with the name
 put(pc.places["notes"] / f"{KID}_big.md", "x" * 50); rc, out, err = pc.run("size"); assert rc == 0 and re.match(r"\d+ files, ", out), (rc, out, err)
 for name in pc.places: assert f"size: {name}: listing" in err and re.search(rf"size: {name}: \d+ files, \d+\.\d MB read, \d+ s\n", err), (name, err)

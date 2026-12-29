@@ -9,6 +9,7 @@ import base64, json, os, shutil, subprocess, time, tempfile, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 import localcfg   # #1837: config.toml + the owner's config.local.toml
+import testguard   # #5547: retry waits take no time under a test
 
 HERE = Path(__file__).resolve().parent
 RUNS = Path(os.environ.get("RUNNER_RUNS") or HERE / ".runs")
@@ -141,7 +142,7 @@ def token(cfg=None, now=None, post=None, sign=None, sleep=None):
                 return tok
             except Exception as e:
                 err = e
-                if k + 1 < tries: (sleep or time.sleep)(MINT_WAIT[min(k, len(MINT_WAIT) - 1)])
+                if k + 1 < tries: (sleep or testguard.retry_sleep)(MINT_WAIT[min(k, len(MINT_WAIT) - 1)])
         _write({**({k: d[k] for k in ("token", "expires_at")} if d.get("token") and d.get("expires_at", 0) - now > 0 else {}), "failed_at": now})   # #2780: a failed REFRESH keeps the still-valid token (it used to be dropped: "no App token" for BACKOFF s)
         _log(now, f"app token mint failed ({tries} tries), gh uses the owner login for {BACKOFF} s: {type(err).__name__}: {err}")
         return d["token"] if d.get("token") and d.get("expires_at", 0) - now > 0 else ""

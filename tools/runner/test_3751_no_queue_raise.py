@@ -1,4 +1,4 @@
-"""#3751: the queue size only LIMITS the lane count, never raises it ("use it or lose it" lane raise deleted). Run: python3 tools/runner/test_3751_no_queue_raise.py (CI only)"""
+"""#3751: the queue size does not set the budget lane count ("use it or lose it" lane raise deleted). Run: python3 tools/runner/test_3751_no_queue_raise.py (CI only)"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-3751-"); os.environ["OREN_TEST"] = "1"
 import sys, json, time, re
 from pathlib import Path
@@ -24,9 +24,9 @@ def gpass(pct, left_h, ready, busy, w0, age=30, keep_prev=False):
 _mr = R.measured_rates; R.measured_rates = lambda *a, **k: {"cost": 0.8, "base_h": 0.1}      # measured: 0.8 %/h per busy agent
 g = gpass(99, 70 / 60, 40, 4, w0=98); assert g["lanes"] == 1, g
 R.measured_rates = _mr
-# 2. 85 % used, 6 h left, 44 ready -> 4 lanes (the formula, at the ceiling); 2 ready -> 2 (the queue only limits)
+# 2. 85 % used, 6 h left, 44 ready -> 4 lanes (the formula, at the ceiling); 2 ready -> the same budget capacity
 assert gpass(85, 6, 44, 0, w0=80)["lanes"] == 4
-assert gpass(85, 6, 2, 0, w0=80)["lanes"] == 2
+assert gpass(85, 6, 2, 0, w0=80)["lanes"] == 4
 # the same inside the old use-it window (reset under 3 h away): many ready never lifts the count past the formula
 assert gpass(85, 2, 44, 0, w0=84)["lanes"] <= 4 and gpass(85, 2, 44, 0, w0=84)["lanes"] == gpass(85, 2, 2000, 0, w0=84)["lanes"]   # more ready never gives more
 # 3. a missing, stale or other-week reading gives the floor, never the previous count

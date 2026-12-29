@@ -36,7 +36,7 @@ A missing usage reading, or one older than `max_age_min` (180), is first refresh
 | `guard.py` and hooks (no merge, no push to main, no force) | Codex has no git, no key and no network to GitHub; every git and gh command the factory runs for it passes `guard.check`; git hooks are off in that worktree; `.github/`, `.githooks/`, `.claude/`, `CLAUDE.md` are refused |
 | account connectors and plugins | off (`codex_launch.OFF`), web search off, user config ignored |
 | worker prompt | `codex_task.prompt`: branch, tests, PR by the factory, `RESULT:` / `QUESTION:` line |
-| review and merge | the same cloud review (never by Codex on its own PR), CI, tester gate and `merge.yml` |
+| review and merge | the same cloud review (never by Codex on its own PR), CI, tester gate and the runner's merge |
 | usage in the run log | harness, model, effort, tokens, plan percent before / after (#4086) |
 
 ## How one run goes
@@ -81,7 +81,7 @@ Only the start rules (the owner's word per task, for now) and the plan limits (#
 | tester | runner starts it for T2+ | same gate on the PR; started by the Codex pass (`codex_auto.py`, once per head) for T2+ (#4181) | same |
 | conflict resolve | resolve run | a fix round: main is merged into the worktree, Codex resolves the markers; leftover markers refuse the push | same |
 | auto-resume after a block | `auto_resume`, creator session | resume the creator session (`fix` resumes the Codex thread, #4151) | same |
-| merge | `merge.yml` after the checks | same | same |
+| merge | the runner after the checks | same | same |
 | deploy | deploy job after merge | same | same |
 | close | `Fixes #n` closes it; game change closes after live proof (#1343) | same (`closing`) | same |
 | usage and stats | `TOKENS:` line, `stat` worker_done / fix_done | `stat` worker_done / fix_done with harness codex, model, effort, plan percent before / after (#4086) | same |
@@ -94,7 +94,7 @@ Off as shipped: `[role_routing]` `reviewer` / `tester` = `"router"` or `"codex"`
 
 **What Codex takes.** A review or test goes to Codex when it can start now and one of its models has at least the grade of the Claude model it replaces (reviews: `review_models` only). Claude keeps: high-effort reviews (core, money, security, a second try), re-reviews of a moved head, second security runs, hand-started reviews, the Opus approver, every PR Codex itself wrote, and a PR in another repo than the checkout. Whatever Codex does not finish, Claude does at once, in the same step.
 
-**How it runs.** The files of the PR head in a plain folder of the Codex user, no `.git`, no token. The rules and skills in it are those of the main checkout, so a PR cannot change its reviewer's rules. What Claude reads through `gh` and git is handed in as files in `_factory/` (issue, PR, diff, commits; review: the owner gate; test: the open PRs); one that cannot be read refuses the run. Same checks before the start, same plan limits (50% / 60%), sandbox, hard stops and lock as a worker. Nothing it writes comes back; the tester's screenshots stay in the private run record.
+**How it runs.** The files of the PR head in a plain folder of the Codex user, no `.git`, no token. The rules and skills in it are those of the main checkout, so a PR cannot change its reviewer's rules. What Claude reads through `gh` and git is handed in as files in `_factory/` (issue, PR, diff, commits; review: the owner gate; test: the open PRs and open issues, and a second plain copy of current main in `_factory/main` with its commit, for the fault-also-on-main check, #6464); one that cannot be read refuses the run. Same checks before the start, same plan limits (50% / 60%), sandbox, hard stops and lock as a worker. Nothing it writes comes back; the tester's screenshots stay in the private run record.
 
 **What is posted.** Its last message, by the factory, as the one PR comment, naming the head: the same `VERDICT:` line, or `SCENARIO n:` lines and `TEST: PASS|FAIL`, as from Claude. Before that: a verdict that can be read, the `READ: diff=ok issue=ok gate=ok` line (review), at least 3 scenarios with results that agree with the TEST line (test), no known secret value, the head has not moved; the kid's name is taken out as in every write. Else nothing is posted.
 

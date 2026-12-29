@@ -25,6 +25,7 @@ Script: `tools/runner/remote.py start|status|send` (test: `python tools/runner/t
   2. `sed` on a saved tool output (`~/.claude/projects/.../tool-results/*.txt`), also a plain read with `sed -n`: the CLI takes it for an edit of a sensitive file. The Read tool opens no card;
   3. the environment tools of the cloud session (`get_environment`, `update_environment`): they ask by design.
   `remote.launch` ends every cloud prompt with `NO_CARDS`, which forbids all three. No permission setting or guard was changed.
+- Editing files (#6467): guard #800 judges a script that is written and run in one shell command as a whole, so an edit script that only names a merge step is refused. Every cloud prompt whose run changes files carries `remote.EDIT_TOOLS` (use the Edit and Write tools; a refusal is final). The guard was not changed.
 - It needs a real terminal: piped output gives `--cloud requires an interactive terminal`; `--bg --cloud` and
   `-p --cloud "<new task>"` are refused. `remote.py start` therefore runs it in a herdr terminal (`remote-<n>`) and reads the screen.
 - The session starts from the **current commit of the cwd checkout** (it must be on GitHub). Start from the main checkout,
@@ -37,7 +38,7 @@ Script: `tools/runner/remote.py start|status|send` (test: `python tools/runner/t
 - The id (`session_...`) and URL come only from the start output. `claude agents --json [--all]` and `claude logs <id>`
   do **not** know cloud sessions (`No session matching ...`).
 - A session that waits on a permission card (#6034) looks the same to the runner as a silent one. The service has the state (`SESSION_STATUS_REQUIRES_ACTION`), but only the session tools inside a cloud session show it;
-  the CLI the runner uses does not (checked again with 2.1.358). So there is no card alarm: the silence rules replace the run (a worker after `nudge_minutes` + `nudge_grace_minutes`, a review after 90 min, a tester after 90 min at most), and the old session keeps its card.
+  the CLI the runner uses does not (checked again with 2.1.358). So there is no card alarm: the silence rules replace the run (a worker after `nudge_minutes` + `nudge_grace_minutes`, a review after 45 min plus one retry, #6384, a tester after 90 min at most), and the old session keeps its card.
 - So the state comes from GitHub: `remote.py status <n>` reads the issue's comments (last `RESULT: DONE|STUCK` or
   `QUESTION:` line wins; none = `working`) and the PR on `lane/<n>`.
   Only comments from the latest `Runner: started` comment on count (the runner also passes its start time), so a reopened
@@ -63,9 +64,13 @@ Script: `tools/runner/remote.py start|status|send` (test: `python tools/runner/t
 ## Reviewer and fix rounds for cloud issues (#134)
 An issue whose worker ran in the cloud is also reviewed in the cloud: the runner starts a fresh cloud session with
 `remote_review_prompt` (read-only, same four colours as FLOW.md). It posts ONE PR comment; the runner polls
-`remote.review_status(pr, since=<round start>)` and takes the last `VERDICT:` line (on its own line) of a comment from this round.
-No verdict within 90 min (`REVIEW_WAIT_S`, #6256) or a refused start -> the issue is blocked for the orchestrator.
-A review report (`FINDING:` / `TEST: T<n>` lines) still with no `VERDICT:` line after 10 min is asked again once, in a new session (#6256).
+`remote.review_status(pr, since=<round start>)` and takes the last `VERDICT:` line (on its own line) of a comment from this round (a bold or indented line counts too).
+A session with no verdict, report or STUCK line after 45 min (`REVIEW_SILENT_S`, #6384) is taken as dead: one retry in a new session, which still reads from
+the first start. Nothing within 90 min in all (`REVIEW_WAIT_S`, #6256) or a refused start -> the issue is blocked for the orchestrator.
+The block names the real reason (#6384). At once: a `RESULT: STUCK` line about the review, on the issue or the PR (the reviewer is told to post one when it cannot
+post its comment). After 10 min: the usage limit was hit, or the PR comments cannot be read. A VERDICT on the issue or in a PR review is never taken: the review
+is asked again, then blocked. An untrusted author's VERDICT is never read; the block counts it.
+A review report (`FINDING:` / `TEST: T<n>` / `SKILLS-USED:` / `TOKENS:` lines, `## Standards` / `## Spec`, the Claude Code footer) still with no `VERDICT:` line after 10 min is asked again once, in a new session (#6256).
 RED (`VERDICT: FIX`) goes back to the worker's session (`remote.py send`, id kept in `.runs/<n>/remote.json`); if there is no
 session or the send fails, a new cloud fix session checks out `lane/<n>`. The fix reports `RESULT: DONE` on the issue as before.
 Narrow fix rounds (#4338, config `fix_narrow`, default on): the fix run is a NEW session whose prompt holds only the review points and the PR diff (`narrow_fix.prompt`; no issue body, no Acceptance, no history), on the same model and effort as before (`fix_rung` unchanged). Points a script can fix (`WORDING <path>: "old" -> "new"`, the two built copies, the missing `Fixes #n` line) are fixed first in a temp worktree with no model (`fix_session = script`). Measure: `python3 tools/runner/narrow_fix.py measure --days 3` (before and after the switch); the guard (`narrow_fix.py guard`, also after every fix round) switches it off when the second-FIX share rises more than 5 points over 30 rounds (`.runs/fix_narrow_guard.json`). A FIX whose only point is a conflict with main that is already merged runs no fix model: the next review starts (#5829, `runner.merge_only_done`). A head-branch read refused for now (budget guard, rate limit) ends the run as a retry, never as blocked (#5829).

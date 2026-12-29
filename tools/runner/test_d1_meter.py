@@ -5,6 +5,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE)); sys.path.insert(0, str(HERE.parent))
 os.environ["OREN_TEST"] = "1"
+os.environ["RUNNER_RUNS"] = tempfile.mkdtemp()      # watchdog is imported below
 import d1_meter_tick as T
 fails = []
 def ok(name, cond, info=""):
@@ -13,7 +14,7 @@ ok("levels", [T.level(int(T.LIMIT * p / 100)) for p in (49, 50, 76, 91)] == [0, 
 with tempfile.TemporaryDirectory() as d:
     (Path(d) / "cf_read.token").write_text("FAKE-token-" + "x" * 20)
     sf = Path(d) / "s.json"; sent = []
-    al = lambda rule, subject, text, info=False, every=None: sent.append((rule, subject, text))
+    al = lambda rule, subject, text, info=False, every=None: sent.append((rule, subject, text)) if rule != "D1-ROWS-BRAKE" else None
     t0 = 1_796_000_000
     def run(dt, n, st=sf): return T.tick(now=t0 + dt, state_file=st, alarm=al, read=lambda: (n, 0), token_home=d)
     r = run(0, 4_600_000)
@@ -94,7 +95,7 @@ with tempfile.TemporaryDirectory() as d:
 # #5818: rows WRITTEN since the reset against the 100,000 a day write limit, at the same levels, apart from the reads
 with tempfile.TemporaryDirectory() as d:
     (Path(d) / "cf_read.token").write_text("FAKE-token-" + "x" * 20)
-    sent = []; al = lambda rule, subject, text, info=False, every=None: sent.append((rule, subject, text)); t0 = 1_796_083_200 + 3600
+    sent = []; al = lambda rule, subject, text, info=False, every=None: sent.append((rule, subject, text)) if rule != "D1-ROWS-BRAKE" else None; t0 = 1_796_083_200 + 3600
     def run(dt, rd, wr, w=lambda: []): return T.tick(now=t0 + dt, state_file=Path(d) / "w.json", alarm=al, read=lambda: (rd, wr), token_home=d, writers=w)
     r = run(0, 1000, 49_999); ok("#5818 under 50 percent of the write limit: no alarm", r["ok"] and not sent, (r, sent))
     r = run(3700, 1000, 50_000); ok("#5818 50 percent written, reads low: ONE write alarm", r["alarmed_written"] == 50 and r["alarmed"] is None and [s[:2] for s in sent] == [("D1-ROWS-WRITTEN", "d1w-50")], (r, sent))
@@ -108,7 +109,7 @@ import alarm_names as AN
 ok("#5818 D1-ROWS-WRITTEN is instant, a console notice and has its Hebrew name", "D1-ROWS-WRITTEN" in alerts.INSTANT_RULES and "D1-ROWS-WRITTEN" in alerts.NOTICE_RULES and "D1-ROWS-WRITTEN" in json.dumps([list(v) for v in vars(AN).values() if isinstance(v, dict)]))
 # #5789: the daily database size alarm: 80 percent of the 500 MB of one database, the game database and each voice database
 with tempfile.TemporaryDirectory() as d:
-    sent = []; al = lambda rule, subject, text, info=False, every=None: sent.append((rule, subject, text))
+    sent = []; al = lambda rule, subject, text, info=False, every=None: sent.append((rule, subject, text)) if rule != "D1-ROWS-BRAKE" else None
     t0 = 1_796_000_000; sf = Path(d) / "z.json"
     size = lambda main, *v: (lambda: {"main": main, "voice": list(v), "limit": 500_000_000})
     r = T.size_tick(now=t0, state_file=sf, alarm=al, read=size(399_000_000, 100, 100)); ok("#5789 under 80 percent: no alarm", r["ok"] and not sent, (r, sent))
@@ -120,7 +121,7 @@ with tempfile.TemporaryDirectory() as d:
     ok("#5789 unreadable sizes: a named error, ONE unknown line a day, tried again", r.get("error") == "size unreadable" and len(sent) == 1 and sent[0][0] == "D1-METER-UNKNOWN", (r, sent))
 # #6052: a full database nothing more can leave alarms once, then only when it grew; a move that stands still gives its own warning
 with tempfile.TemporaryDirectory() as d:
-    sent = []; al = lambda rule, subject, text, info=False, every=None: sent.append((rule, subject, text)); t0 = 1_796_000_000
+    sent = []; al = lambda rule, subject, text, info=False, every=None: sent.append((rule, subject, text)) if rule != "D1-ROWS-BRAKE" else None; t0 = 1_796_000_000
     def day(n, sf, pct, *v, **k):
         sent.clear(); T.size_tick(now=t0 + n * 86400, state_file=Path(d) / sf, alarm=al, read=lambda: {"main": pct * 5_000_000, "voice": [x * 5_000_000 for x in v], "limit": 500_000_000, **k}); return [s[1] for s in sent]
     got = [day(i, "a.json", 85, 10, next="tts:%02d" % i) for i in range(3)]; ok("#6052 clips still move out: the size alarm stays daily", got == [["d1-size-main"]] * 3, got)
@@ -185,4 +186,96 @@ with tempfile.TemporaryDirectory() as d:
        len(notices) == 15 and all("crossed 80 percent" in t for t in notices[10:]), notices)
     run_usage(25, 79000, 79000, 790, 790, 790)
     ok("#6243 a lower reading after the 80 percent notice stays quiet", len(notices) == 15, notices)
+# #6442 the database rows brake: at 70 percent of the daily rows read OR written the factory's own use slows until 00:00 UTC
+T0 = 1_796_083_200 + 3600; RESET = 1_796_083_200 + 86400      # 01:00 UTC of a day, and its reset
+def brake_env(d):
+    (Path(d) / "cf_read.token").write_text("FAKE-token-" + "x" * 20)
+    sent, pushed = [], []
+    return sent, pushed, lambda rule, subject, text, info=False, every=None: sent.append((rule, subject, text))
+def btick(d, at, r, w, al, pushed, st="b.json", push_ok=True, comments=None, readers=lambda: [("SELECT questions @abcd1234", 80)]):
+    return T.tick(now=at, state_file=Path(d) / st, alarm=al, read=(lambda: None) if r is None else (lambda: (r, w)), token_home=d, readers=readers,
+                  writers=lambda: [("INSERT events @abcd1234", 60)], push=lambda until: pushed.append(until) or push_ok, comments=comments or (lambda since: []))
+ok("#6442 the brake's share is ONE config number in d1_budget.json", json.loads((HERE / "d1_budget.json").read_text(encoding="utf-8"))["brake"]["pct"] == 70 and T.BRAKE_PCT == 70)
+with tempfile.TemporaryDirectory() as d:
+    sent, pushed, al = brake_env(d); sf = Path(d) / "b.json"
+    btick(d, T0, 3_450_000, 69_000, al, pushed)
+    ok("#6442 69 percent: no brake", not pushed and T.rows_brake_until(T0 + 1, sf) is None and T.cf_tests_resume_at(T0 + 1, sf) is None)
+    btick(d, T0 + 3600, 3_500_000, 0, al, pushed)
+    ok("#6442 70 percent of the rows read: the console is told (ms of the reset) and the factory's jobs and tests wait", pushed == [RESET * 1000] and T.rows_brake_until(T0 + 3601, sf) == RESET and T.cf_tests_resume_at(T0 + 3601, sf) == RESET, pushed)
+    btick(d, T0 + 7200, 3_600_000, 0, al, pushed); ok("#6442 the console is told once a day", len(pushed) == 1, pushed)
+    ok("#6442 the brake ends by itself at the 00:00 UTC reset", T.rows_brake_until(RESET - 1, sf) == RESET and T.rows_brake_until(RESET, sf) is None and T.cf_tests_resume_at(RESET, sf) is None)
+with tempfile.TemporaryDirectory() as d:
+    sent, pushed, al = brake_env(d)
+    btick(d, T0, 0, 70_000, al, pushed, push_ok=False)
+    ok("#6442 70 percent of the rows written brakes too", pushed == [RESET * 1000] and T.rows_brake_until(T0 + 1, Path(d) / "b.json") == RESET, pushed)
+    btick(d, T0 + 3600, None, None, al, pushed, push_ok=False); btick(d, T0 + 7200, None, None, al, pushed)
+    ok("#6442 a console that did not answer is told again (also when the meter is unreadable then), the failure alarms once", len(pushed) == 3 and len([x for x in sent if x[1].startswith("d1-push-")]) == 1, (pushed, sent))
+    btick(d, T0 + 10800, None, None, al, pushed); ok("#6442 after the console took it, no more pushes", len(pushed) == 3, pushed)
+with tempfile.TemporaryDirectory() as d:
+    sent, pushed, al = brake_env(d)
+    btick(d, T0, None, None, al, pushed); btick(d, T0 + 3600, None, None, al, pushed)
+    ok("#6442 an unreadable meter does not switch the brake on, and alarms once", not pushed and T.rows_brake_until(T0 + 3601, Path(d) / "b.json") is None and [x[0] for x in sent] == ["D1-METER-UNKNOWN"], (pushed, sent))
+# the 75 percent alarm: top readers, open until a comment on the task, asked again every hour
+def note(body, at, who="oren-study-bot[bot]"): return {"body": body, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at)), "user": {"login": who}}
+with tempfile.TemporaryDirectory() as d:
+    sent, pushed, al = brake_env(d); said = []; cm = lambda since: list(said)
+    btick(d, T0, 3_750_000, 0, al, pushed, comments=cm)
+    ok("#6442 75 percent: the alarm names the top readers and asks for a comment on the task", len(sent) == 1 and "SELECT questions @abcd1234 80%" in sent[0][2] and "#6442" in sent[0][2] and "D1-BRAKE:" in sent[0][2], sent)
+    btick(d, T0 + 1800, 3_760_000, 0, al, pushed, comments=cm); ok("#6442 not asked again before 60 minutes", len(sent) == 1, sent)
+    said += [note("D1-BRAKE: old news", T0 - 60), note("D1-BRAKE: forged", T0 + 1900, "stranger"), note("I looked at it", T0 + 1900)]
+    btick(d, T0 + 3600, 3_770_000, 0, al, pushed, comments=cm)
+    ok("#6442 no answer in 60 min = asked again (an older, untrusted or other comment is no answer)", len(sent) == 2 and sent[1][0] == "D1-ROWS-BRAKE" and "SELECT questions @abcd1234 80%" in sent[1][2], sent)
+    btick(d, T0 + 7200, None, None, al, pushed, comments=cm)
+    ok("#6442 and once an hour after that, also with an unreadable meter", len([x for x in sent if x[0] == "D1-ROWS-BRAKE"]) == 2 and sent[-1][1] != sent[1][1], sent)
+    said.append(note("done.\nD1-BRAKE: closed the old chat windows", T0 + 7300))
+    n = len(sent); btick(d, T0 + 10800, 3_800_000, 0, al, pushed, comments=cm); btick(d, T0 + 14400, 3_800_000, 0, al, pushed, comments=cm)
+    ok("#6442 a comment that says what was done closes the alarm", len(sent) == n, sent[n:])
+import alerts as AL
+ok("#6442 the repeated ask reaches the orchestrator at once", "D1-ROWS-BRAKE" in AL.INSTANT_RULES)
+# the top readers query
+def readers_cf(body, tok):
+    assert "sum_rowsRead_DESC" in body["query"]
+    g = lambda q, n: {"dimensions": {"query": q, "databaseId": "abcd1234-ffff"}, "sum": {"rowsRead": n}}
+    return 200, {"data": {"viewer": {"accounts": [{"d1QueriesAdaptiveGroups": [g("SELECT a,b FROM questions WHERE x='secret'", 75), g("select * from todos", 25)]}]}}}
+with tempfile.TemporaryDirectory() as d:
+    (Path(d) / "cf_read.token").write_text("FAKE-token-" + "x" * 20)
+    ok("#6442 top readers: verb, table and database only", T.M.top_readers(d, call=readers_cf, now=T0) == [("SELECT questions @abcd1234", 75), ("SELECT todos @abcd1234", 25)], T.M.top_readers(d, call=readers_cf, now=T0))
+# the daily health line
+with tempfile.TemporaryDirectory() as d:
+    sent, pushed, al = brake_env(d); sf = Path(d) / "b.json"
+    ok("#6442 health line with no reading says so", "אין נתון" in T.health_line(T0, sf))
+    btick(d, T0, 1_000_000, 30_000, al, pushed)
+    ok("#6442 the daily health line shows rows read and written as a percent of the limit", "20%" in T.health_line(T0 + 60, sf) and "30%" in T.health_line(T0 + 60, sf), T.health_line(T0 + 60, sf))
+    ok("#6442 yesterday's reading is not today's", "אין נתון" in T.health_line(RESET + 60, sf))
+    real_home = T.home; T.home = lambda: Path(d)
+    try:
+        import health_act as HA
+        (Path(d) / "d1_meter_tick.json").write_text(sf.read_text(encoding="utf-8"), encoding="utf-8")
+        line = HA.daily_line({}, {}, T0 + 60, d)
+        ok("#6442 the health daily line carries it", T.health_line(T0 + 60) in line and "20%" in line, line)
+    finally: T.home = real_home
+# the factory's database jobs wait while the brake is on, and run when it is off
+import watchdog as WD
+JOBS = (("game_health_tick", "game_health_tick"), ("journal_view_tick", "journal_view"), ("topics_tick", "topics"), ("console_state_tick", "console_state"))
+real_brake, real_mods = T.rows_brake_until, {m: sys.modules.get(m) for _, m in JOBS}
+def ran(fn, mod):
+    sys.modules[mod] = None      # its import raises: reaching it shows
+    try: getattr(WD, fn)(); return False
+    except Exception: return True
+try:
+    sys.modules["d1_meter_tick"] = T
+    T.rows_brake_until = lambda *a, **k: RESET
+    ok("#6442 braked: the database jobs do not start", not any(ran(f, m) for f, m in JOBS), [f for f, m in JOBS if ran(f, m)])
+    T.rows_brake_until = lambda *a, **k: None
+    ok("#6442 not braked: they run", all(ran(f, m) for f, m in JOBS), [f for f, m in JOBS if not ran(f, m)])
+finally:
+    T.rows_brake_until = real_brake
+    for m, v in real_mods.items():
+        if v is None: sys.modules.pop(m, None)
+        else: sys.modules[m] = v
+# #6442 never slowed: the owner's answers (mirror, commands, to-do taps) and the game (its worker has no brake at all)
+import inspect
+ok("#6442 the jobs that carry the owner's answers never wait", not [f for f in ("console_tick", "console_now_tick", "todo_tick", "console_close_tick", "console_msgs_tick") if "rows_braked" in inspect.getsource(getattr(WD, f))])
+game = [p for p in (HERE.parent.parent / "oren2" / "cf").glob("**/*") if p.suffix in (".js", ".py") and p.is_file()]      # game-tree-ok: nothing to check without it
+ok("#6442 the game's saves and voice know nothing of the brake", not [p.name for p in game if any(w in p.read_text(encoding="utf-8", errors="replace") for w in ("conBrake", "rows_brake", "/api/console/brake"))])
 print("RESULT d1_meter", "FAIL " + ", ".join(fails) if fails else "PASS"); sys.exit(1 if fails else 0)

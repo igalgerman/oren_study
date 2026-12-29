@@ -388,7 +388,7 @@ assert not A.ever_approved(home=pc.home) and (pc.runs / "before_move/home/owner_
 # ---- 18. #5755: the Codex task records go along; the machine's own provider routing does not, and the dry run and the move say so
 w = World(); pc, srv = w.m["pc"], w.m["server"]; pc.conf_dir = pc.runs.parent / "conf"; pc.conf_dir.mkdir()
 (pc.conf_dir / "config.local.toml").write_text('[role_routing]\nworker = "router"\n', encoding="utf-8")
-records = ("approved-7.json", "fixrounds-7.json", "fixstop-7.json", "fixwait-7.json", "tested-7-abc.json", "sessions/7.json")
+records = ("approved-7.json", "fixrounds-7.json", "fixstop-7.json", "fixwait-7.json", "tested-7-abc.json", "sessions/7.json", "toclaude-7.json")
 for rel in (*records, "7-0101-000000/events.json"): pc.put(**{"codex__" + rel.replace("/", "__"): "{}"})
 assert w.to("server", check=True) == 0 and 'worker="router"' in w.text() and "[role_routing]" in w.text(), w.text()
 assert w.to("server") == 0 and 'worker="router"' in w.text(), w.text()
@@ -488,6 +488,7 @@ OWNER_SCRIPTS = "the owner scripts' and one-time tools' records and backups"
 NOT_STATE = "not state: a file of the repo, of Claude Code or agy, or a name in a text"
 GAMEFRONT = "the game's server copy (tools/gamefront): its own data folder, not the factory's state"
 STAYS = {      # one file per line, sorted: the merge step keeps both sides' added lines (mechsync.LIST_FILES, #5931)
+    "ci_queue.json": CACHE,
     # sorted-list: start
     ".claude.json": MACHINE,
     ".credentials.json": MACHINE,
@@ -501,11 +502,13 @@ STAYS = {      # one file per line, sorted: the merge step keeps both sides' add
     "agy.json": MACHINE,
     "agy_login.json": MACHINE,
     "agy_proof.json": MACHINE,
+    "agy_usage.json": MACHINE,
     "alive.json": MACHINE,
     "answerer_profile.json": OWNER_KEYS,
     "area_done.json": CACHE,
     "away_care.json": MACHINE,
     "backup_drive.json": BACKUP,
+    "beat.json": MACHINE,
     "beatcheck.json": MACHINE,
     "bench_issues.json": NOT_STATE,
     "board.json": CACHE,
@@ -541,6 +544,7 @@ STAYS = {      # one file per line, sorted: the merge step keeps both sides' add
     "fable_guard_cache.json": CACHE,
     "factory-agy-setup.json": OWNER_SCRIPTS,
     "factory-codex-setup.json": OWNER_SCRIPTS,
+    "file-timing.jsonl": HISTORY,
     "filler_facts.json": CACHE,
     "firebase.json": OWNER_SCRIPTS,
     "freeze.json": MACHINE,
