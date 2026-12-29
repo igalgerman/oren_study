@@ -47,6 +47,7 @@ assert not M.gate_open(7, "abc", [5], {5: [rec(k1, M.OK)]}, [q1], OQ.gate) and n
 # ---- the item: ONE per head, only with review PASS (ci_integrate) and green checks ----
 calls, labels_edited = [], []
 PR = {"labels": [{"name": "no-automerge"}], "body": "Fixes #5", "title": "Tier R rule", "headRefOid": H1, "isDraft": False, "files": [], "headRefName": "lane/5",
+      "commits": [{"committedDate": "2029-12-31T23:00:00Z"}],
       "comments": [{"body": "VERDICT: PASS", "author": {"login": "igalgerman"}, "createdAt": "2030-01-01T00:00:00Z"}]}
 CHECKS = [[{"name": "tests", "bucket": "pass"}]]
 ISSUE_L = {}
@@ -59,6 +60,7 @@ def fake_gh(*a, **k):
         want = a[a.index("--json") + 1].split(",")
         return 0, json.dumps({k_: PR.get(k_) for k_ in want})
     if a[:2] == ("pr", "checks"): return 0, json.dumps(CHECKS[0])
+    if a[:2] == ("pr", "diff"): return 0, "diff --git a/tools/runner/x.py b/tools/runner/x.py\n+x = 1\n"
     if a[:2] == ("pr", "merge"): return 0, ""
     if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": [{"name": x} for x in ISSUE_L.get(int(a[2]), [])]})
     if a[:2] == ("issue", "edit"): labels_edited.append(a)

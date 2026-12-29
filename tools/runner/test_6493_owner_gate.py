@@ -35,6 +35,7 @@ TASK = {}                                         # issue -> (state, state_reaso
 def fake_gh(*a, **k):
     if reply := fakegh.main_ci_reply(a): return reply
     if a[:2] == ("pr", "view"): return 0, json.dumps({x: PR.get(x) for x in a[a.index("--json") + 1].split(",")})
+    if a[:2] == ("pr", "diff"): return 0, "\n".join(f"diff --git a/{f['path']} b/{f['path']}\n{CODE}" for f in PR["files"])
     if a[:2] == ("pr", "comment"): COMMENTS.append({"body": a[a.index("--body") + 1], "author": {"login": "igalgerman"}}); return 0, ""
     if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": []})
     if a[0] == "api" and (m := re.fullmatch(r"repos/[^/]+/[^/]+/issues/(\d+)", a[1])):
@@ -140,6 +141,8 @@ print("ok 2b, 2c: a card decides alone; expiry, question, end of the task")
 # ---- 3. a merge his answer opened writes ONE line on the PR: which record and when, no private words ----
 def lines(): return [c["body"] for c in COMMENTS if "OWNER-GATE" in c["body"]]
 setup([row(".claude/hooks/guard.py")]); k = card(); answer(k, M.OK)
+PR["commits"] = [{"committedDate": "2030-01-01T01:00:00Z"}]
+COMMENTS.append({"body": "VERDICT: PASS\nTEST: T0", "createdAt": "2030-01-01T02:00:00Z", "author": {"login": "igalgerman"}})
 R.merge_block, _real_block = (lambda pr, *a, **kw: _real_block(pr, *a, **kw)), R.merge_block
 rc, out = R.sys.modules["merge"].merge_pr("7"); assert rc == 0, out
 assert len(lines()) == 1 and k in lines()[0] and H1[:7] in lines()[0] and "2030-01-01 12:20" in lines()[0] and M.OK not in lines()[0], lines()
