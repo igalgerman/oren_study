@@ -20,14 +20,88 @@ LINE = re.compile(r"^[ \t>*-]*blocked by", re.I)      # exactly runner.blockers:
 
 def names(i): return {l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []}
 def rolling(i): return "followup" in names(i) or bool(names(i) & {NL.LIST, NL.MAILBOX}) or str(i.get("title") or "").startswith(ROLLING)   # #5068: the marker label counts as well as the title
-def never_blocks(i): return "later" in names(i) or rolling(i)
+def never_blocks(i): return rolling(i) or ("later" in names(i) and not KEEP_BLOCKING.search(i.get("body") or ""))
 REF = re.compile(r"([\w.-]+/[\w.-]+)?#(\d+)(?:\s*,\s*|\s+and\s+)?")      # #12 (a local number) or owner/repo#12 (another repo: never a local blocker, #5068)
 def refs(ln): return [int(n) for pre, n in REF.findall(ln) if not pre]
 def in_line(body): return [n for ln in (body or "").splitlines() if LINE.match(ln) for n in refs(ln)]      # = runner.blockers and board._blockers (a test keeps them equal)
+AUTO_DEPENDENCY = re.compile(r"Waits for #\d+(?:, #\d+)* \(auto\)")
+READING = re.compile(r"(?im)^Waits for:[ \t]*(?:a )?(?:live )?reading\b|^Waits for:[ \t]*(?:a |the )?live (?:proof|check)\b")
+KEEP_BLOCKING = re.compile(r"(?im)^Block dependents:[ \t]*\S")
+DEPENDENCY_ONLY = re.compile(r"^[ \t>*-]*blocked by[ \t]*:?[ \t]*$", re.I)
+
+
+def local_dependency(line):
+    """A plain list of local blockers, with no prose or foreign references."""
+    return bool(refs(line)) and bool(DEPENDENCY_ONLY.fullmatch(REF.sub(
+        lambda m: m[0] if m[1] else "", line).strip(" ,.;\t")))
+
+
+def line_hold(body):
+    """True when a 'Blocked by' line says more than issue references: a hold that no closed number ends."""
+    return any(LINE.match(line) and not DEPENDENCY_ONLY.fullmatch(REF.sub("", line).strip(" ,.;\t"))
+               for line in (body or "").splitlines())
+
+
+def dated_live_point(body):
+    """A `Due:` line and an open `LIVE` Acceptance point: once merged, only that dated reading is left."""
+    import due
+    import precheck
+
+    unticked = re.sub(r"(?m)^[ \t]*[-*+][ \t]+\[[xX]\].*$", "", body or "")
+    return bool(due.due_of(body)) and any(
+        point.lstrip("*_ ").startswith("LIVE") for point in precheck.acceptance_points(unticked)
+    )
+
+
+def reading_edge(number, lines, blocker):
+    return blocker.get("reading_only") and not KEEP_BLOCKING.search(blocker.get("body") or "") and all(
+        local_dependency(line) for line in lines if number in refs(line)
+    )
+
+
+def with_readings(cache):
+    """Identify merged tasks explicitly awaiting a reading, including runner live-proof notes."""
+    import trust
+    import world_map as WM
+
+    prs = WM.all_prs(cache)
+    merged = {}
+    open_pr = set()
+    for _, pr in prs:
+        n = WM._pr_issue(pr)
+        if pr.get("state") == "OPEN":
+            open_pr.add(n)
+        elif pr.get("mergedAt"):
+            merged[n] = max(merged.get(n, ""), pr["mergedAt"])
+    out = []
+    for i in cache.get("open", []):
+        n = i["number"]
+        body = i.get("body") or ""
+        reading = bool(
+            n in merged and n not in open_pr and "in-progress" not in names(i)
+            and trust.ok(i) and not in_line(body)
+            and (READING.search(body) or dated_live_point(body) or any(
+                (c.get("createdAt") or "") >= merged[n]
+                and "The issue stays open:" in (c.get("body") or "")
+                and ("LIVE: <what was read" in c["body"] or "live check could not run" in c["body"])
+                for c in trust.only(i.get("comments"))
+            ))
+        )
+        out.append({**i, "reading_only": reading})
+    return out, set(merged) | open_pr
+
+
 def live_edges(by):
     """{n: [open blockers that really hold it, in line order]}: the ONE reading of 'Blocked by' for the picker's rule (never itself, never a rolling list or a `later` issue). Used by review(), the chain facts (stuck_ladder) and the tree check."""
-    return {n: [b for b in dict.fromkeys(in_line(i.get("body"))) if b in by and b != n and not never_blocks(by[b])] for n, i in by.items()}
-def has_reason(i): return bool(REASON.search(str(i.get("body") or "")) or any(re.search(r"^\s*(?:Hold:|Parked\b)[ \t]*\S+", str((c or {}).get("body") or ""), re.I | re.M) for c in i.get("comments") or []))
+    return {n: [b for b in dict.fromkeys(in_line(i.get("body"))) if b in by and b != n and not never_blocks(by[b])
+                and not reading_edge(b, [line for line in (i.get("body") or "").splitlines() if LINE.match(line)], by[b])] for n, i in by.items()}
+COMMENT_HOLD = re.compile(r"^[ \t>*-]*(?:Hold:|Parked\b|Waits for\b|OWNER-ACTION:)[ \t]*\S+", re.I | re.M)
+
+
+def has_reason(i):
+    return bool(REASON.search(i.get("body") or "") or any(
+        COMMENT_HOLD.search((c or {}).get("body") or "") for c in i.get("comments") or []
+    ))
 
 def strip_closed(body, closed):
     """The body without the `closed` numbers in its 'Blocked by' lines (other lines are never touched). A line that names nothing else goes; text after the numbers stays, in front of it
@@ -93,7 +167,7 @@ def clean(stale, read_issue, write_body, note, log=lambda t: None, limit=EDITS_M
         if now - skip.get(n, -SKIP_S) < SKIP_S: continue
         i = read_issue(n)
         if not i: continue
-        if i.get("state") != "OPEN" or "blocked" in names(i): skip[n] = now; continue
+        if i.get("state") != "OPEN" or names(i) & ({"blocked", "needs-orchestrator"} | NL.NO_LANE): skip[n] = now; continue
         for b in bs:
             if b not in seen: seen[b] = (read_issue(b) or {}).get("state")
         body, gone = strip_closed(i.get("body"), {b for b in bs if seen[b] == "CLOSED"})

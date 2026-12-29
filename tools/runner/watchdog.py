@@ -27,7 +27,7 @@ Every minute it checks, deterministically:
   5f. #293/#1144 pcload.py, every 2 min: CPU / free RAM / heavy process counts -> .runs/pc.json, one quiet line (panel, dashboard);
       a log line + console notice only when RAM stays low > 30 min AND local work fails. Nothing is typed into a session. Never kills.
   5g. #1177 main_red.py, every 2 min: main red for 30+ min -> ONE P0 issue (tools/file.py), green again -> closed; an unreadable CI state changes nothing
-  5h. #3121 week_fill.py, every 5 min: week forecast under target and startable work < allowed lanes for 30 min -> ONE request to the orchestrator to create startable work; forecast under target 2 checks in a row -> ONE alarm with the reason (orchestrator)
+  5h. week_fill.py, every 5 min: stock below two startable tasks per allowed worker for 30 min goes to the inbox (#6445); forecast alarms retain their existing route (#3121)
   5h. #3731 gap_check.py, every 5 min in its OWN thread (gap_check_tick only starts it): wanted lanes > running with startable work for 2 checks -> every unstarted task gets a reason code; all GOOD = EXPLAINED (request lowered, one log line); BAD = fixed remedy (max 3 per incident, 6 per day) then HELD (ONE alert, one reminder after 4 h, no push at night)
   5h. #2328 main_idle.py, every 5 min: main head has no finished tests run after main_idle_min (asked again by head_sha first, #5302) -> ONE alarm per sha (Slack dot, no owner tag, + orchestrator)
   5h. #2595 sos.py, every 2 min: no lane for 30 min with ready work / every start failing the same / poller older than the code -> ONE standing SOS task to the orchestrator, re-sent every 10 min while open, cleared when a lane runs and an issue started; a stale poller is restarted with a log line: killed when idle, else asked to exit once its lanes finish (never cuts a live run)
@@ -1443,13 +1443,19 @@ def sync_tick():
     if msg and msg != _sync["msg"]: log(msg)
     _sync["msg"] = msg
 
+_moff = {"last": 0.0}
 def mirror_tick():
-    """#854: GAME follows INFRA main (tools/split/mirror.py). Off while `game_checkout` is not set in config.toml; one alarm per problem."""
+    """#854: GAME follows INFRA main (tools/split/mirror.py). Off while `game_checkout` is not set in config.toml; one alarm per problem.
+    #6495: off or more than 24 h behind while #796 is open -> the alarm MIRROR-OFF (checked every 10 min)."""
     game = R.CFG.get("game_checkout")
-    if not game: return
     sys.path.insert(0, str(R.ROOT / "tools" / "split"))
     import mirror
-    out = mirror.tick(R.CFG.get("main_checkout", str(R.ROOT)), game, say=lambda t: alarm(mirror.rule_of(t), "", t))   # #3780: a pause is the instant rule MIRROR-PAUSED
+    src = R.CFG.get("main_checkout", str(R.ROOT))
+    if time.time() - _moff["last"] >= 600:
+        _moff["last"] = time.time()
+        mirror.off_alarm(src, game, lambda: R.issue_state_live(796) != "CLOSED", lambda t: alarm("MIRROR-OFF", "", t))
+    if not game: return
+    out = mirror.tick(src, game,say=lambda t: alarm(mirror.rule_of(t), "", t))   # #3780: a pause is the instant rule MIRROR-PAUSED
     if out not in ("nothing to mirror", "stopped", "paused"): log("mirror: " + out)
 
 def deploy_watch_tick():
@@ -3595,12 +3601,13 @@ def ticket_groom_tick():
 
 def blockers_tick():
     """Remove closed blockers using the shared cache and live checks before edits."""
-    import blocker_hygiene as BH, startup, tempfile; importlib.reload(BH)
+    import blocker_hygiene as BH, startup, stuck_wire, tempfile; importlib.reload(BH)
     c = startup._cache(); full = bool(c and c.get("open_complete"))
+    if R.DRY: return
     try: w = json.loads((R.RUNS / "working.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): w = None
     def read(n):
-        rc, out = R.gh("issue", "view", str(n), "--json", "state,body,labels")
+        rc, out = R.gh("issue", "view", str(n), "--json", "state,body,labels,title,comments,author,updatedAt")
         try: return json.loads(out) if rc == 0 else None
         except ValueError: return None
     def write(n, body):
@@ -3610,27 +3617,58 @@ def blockers_tick():
     named = {b for i in (c or {}).get("open") or [] for b in BH.in_line(i.get("body"))}
     r = BH.tick(time.time(), R.RUNS, c["open"] if full else None, named - {i["number"] for i in c["open"]} if full else (), w,
                 read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
-    if r is not None: tree_pass(c, log)
-    if r is not None and full and not R.DRY:
-        try: auto_wait_pass(c, read, log)
+    if r is not None and full:
+        try: auto_wait_pass(c, read, log, cards=stuck_wire.cards_now(time.time()))
         except Exception as e: log(f"auto-wait: failed: {type(e).__name__}: {e}")
+    if r is not None and full:
+        try:
+            import groom
+            path = R.RUNS / "inbox_waits.json"
+            state = groom._read(path, {})
+            trusted, _ = BH.with_readings(c)
+            try:
+                groom.inbox_waits(time.time(), trusted, state, lambda t: _send_to("inbox", t), log, trusted=R.trust.ok)
+            finally:
+                groom._write(path, state)
+        except Exception as e: log(f"inbox waits: {e!r}")
+    if r is not None: tree_pass(c, log)
     if full:                                                  # #5068 (i): what is raised in the queue because other tasks wait on it: one log line per change
         try: import unblock_priority as UP; importlib.reload(UP); UP.tick(time.time(), R.RUNS, c["open"], log, cards=asked_issues(OQ.open_list()))      # review of 5086: a task with an open owner question waits on the owner: never raised
         except Exception as e: log(f"priority raise log failed: {e!r:.160}")      # it is a log only: the blockers rule above must not go into back-off with it
 
-def auto_wait_pass(c, read, log):
+def auto_wait_pass(c, read, log, *, cards=frozenset()):
     """#5830: a ready task that cannot start (its file is taken, or an open 'Blocked by') reads as blocked and names what it waits for; auto_wait.py marks and unmarks it."""
     import auto_wait as AW, ready_hold, runner_samefile, tempfile; importlib.reload(AW)
-    issues = [{**i, "labels": sorted({l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []})} for i in c["open"]]
+    issues, _ = AW.BH.with_readings(c)
+    issues = [{**i, "labels": sorted(AW.BH.names(i))} for i in issues]
     prs, game = c.get("prs"), ready_hold.game_prs(c)
-    def edit(n, add, remove, body):
+    active_prs = ready_hold.open_pr_issues(prs) | ready_hold.open_pr_issues(game)
+    def edit(n, add, remove, body, *, dependency=False):
         if R.starts.releases_confirmed(n, add, remove): return False      # #5575: a confirmed park is never lifted
         args = ["issue", "edit", str(n)] + [x for a in add for x in ("--add-label", a)] + [x for a in remove for x in ("--remove-label", a)]
         if AW.MARK in add: R.gh("label", "create", AW.MARK, "--color", "F9D0C4", "--description", "waits by itself: the runner sets and removes it (#5830)", "--force")
         if body is None: return R.gh(*args)[0] == 0
+        # Keep the dependency line as retry evidence until the label change lands.
+        if dependency and remove:
+            if R.gh(*args)[0] != 0: return False
+            if "blocked" in remove or set(remove) & AW.DEPENDENCY_HOLDS:
+                loops.mark_decided(n, runs=R.RUNS, event="unblocked")
+            args = ["issue", "edit", str(n)]
         with tempfile.TemporaryDirectory(prefix="autowait-") as d:
             f = Path(d) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
             return R.gh(*args, "--body-file", str(f))[0] == 0
+    import loops
+    released = set()
+    if prs is not None:
+        now = time.time()
+        known_closed = {b for i in issues for b in AW.BH.in_line(i.get("body"))} - {i["number"] for i in issues}
+        released = set(AW.release_waits(
+            [i for i in issues if R.trust.ok(i)], read,
+            lambda n, add, remove, body: edit(n, add, remove, body, dependency=True), known_closed, now,
+            cards=cards, prs=active_prs | {i["number"] for i in issues if i["reading_only"]},
+            guarded=lambda n: R.guard_refused(n) or R.starts.hit(n),
+            log=log, trusted=R.trust.ok,
+        ))
     held = AW.holds(issues, R, prs, game, resumes=runner_samefile._resumes)
     # #5597: the pick's own owner-order list: only orders that can start (Acceptance, ready_issues, no start check against them) keep their files
     seen, pace_far = AW.view(issues), R.starts.governor(R.RUNS).get("pace_far")
@@ -3638,9 +3676,17 @@ def auto_wait_pass(c, read, log):
     no_start = {n for n, line in held.items() if line != AW.CORE} | {i["number"] for i in ready if R.run_cap.refused(i["number"], i["labels"])}
     import pace, fast_path
     hold = (lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))) if pace_far else None
-    AW.tick(issues, read, edit, going=R.files_going(issues), with_pr=None if prs is None else ready_hold.open_pr_issues(prs) | ready_hold.open_pr_issues(game),
-            pending=R.pending_nums(issues), resumes=runner_samefile._resumes, blockers=R.blockers, log=log,
-            orders=runner_samefile.waiting_orders(ready, no_start, hold), held=held, owned=R.starts.hit)
+    pending = R.pending_nums(issues)
+    AW.tick([i for i in issues if i["number"] not in released], read, edit, going=R.files_going(issues), with_pr=None if prs is None else active_prs,
+            pending=pending, resumes=runner_samefile._resumes, blockers=R.blockers, log=log,
+            orders=runner_samefile.waiting_orders(ready, no_start, hold), held=held, owned=R.starts.hit,
+            allow_release=lambda i: (
+                not (set(R.blockers(AW.strip(i.get("body")))) - pending)
+                and not AW.protected(i)
+                and not R.guard_refused(i["number"])
+                and not loops.retry_stopped(i["number"])
+                and cards is not None and i["number"] not in cards
+            ))
 
 def tree_pass(c, log):
     """#5068 h: the same pass judges the whole task tree (tree_check.py, one classifier; blocker_hygiene's reading and clean() are reused): every open issue in exactly one class, the faults, the state file the
@@ -3791,9 +3837,8 @@ def owner_held(prs):
 
 _wfill = {"last": 0.0}
 def week_fill_tick():
-    """#3121: every 5 min: the week forecast ends under its target and fewer issues can start than lanes are allowed for 30 min -> ONE request to the orchestrator to create startable
-    work (week_fill.py); the forecast under target 2 checks in a row -> ONE alarm naming the reason to the orchestrator. The startable count is the no-progress alarm's (#3044/#3118). Own step (#445)."""
-    if time.time() - _wfill["last"] < 300: return
+    """Every five minutes, check inbox stock and the existing week forecast alarm."""
+    if R.DRY or time.time() - _wfill["last"] < 300: return
     _wfill["last"] = time.time()
     import ghcache, forecast, gov_rules, progress_alarm as PA, week_fill as WF; importlib.reload(WF)
     c = ghcache.view()
@@ -3803,7 +3848,7 @@ def week_fill_tick():
     except (OSError, ValueError): return
     target = float(R.CFG.get("auto_week_goal", 99)) - gov_rules.param("reserve", float(R.CFG.get("auto_week_reserve", 3)), now, R.RUNS)
     fc = forecast.view(gv.get("week_pct"), gv.get("week_reset"), now, gv.get("rates"), target, gv.get("owner_kept") or 0.0)
-    issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
+    issues, _ = R.gate(R.untrusted_not_ready([{**i, "labels": sorted(R.BH.names(i))} for i in c.get("open") or []]))
     startable = PA.startable_count(issues, c.get("prs"), R, R.core_limit_now(), R.core_held())
     allowed = R.governor_now(now)["lanes"]
     try: hold = R.gov_hold(gv, now)
@@ -3811,7 +3856,11 @@ def week_fill_tick():
     why = f"the governor holds 0 lanes on purpose (rule {hold.get('rule') or 'governor'}), resume {hold.get('resume') or 'when the budget allows'}" if hold else ""
     def alarm_out(t): alarm("WEEK-FILL", "forecast", t)
     st = WF.load(R.RUNS)
-    WF.tick(now, fc, startable, allowed, st, lambda t: _send_to("orchestrator", t), alarm_out, why=why, log=log, held=R.budget_zero.held(gv, now))      # #3501: quiet while the week budget holds the workers
+    held = R.budget_zero.held(gv, now)
+    fresh = now - (c.get("ts") or 0) <= 300
+    observed = startable if fresh and c.get("open_complete") and c.get("prs") is not None else None
+    WF.stock_tick(now, observed, allowed, st, lambda t: _send_to("inbox", t), held=held, log=log)
+    WF.tick(now, fc, startable, allowed, st, None, alarm_out, why=why, log=log, held=held)
     WF.save(st, R.RUNS)
 
 _mission = {"last": 0.0}

@@ -76,7 +76,7 @@ worker_machines = []            # #5325: names of [machines] that may get an own
 sync_minutes = 1   # #1877: every watchdog tick
 live_merge_tries = 10   # #5376: include the immediate check in the retry count
 live_merge_wait_s = 60   # seconds between checks while waiting for watchdog sync
-# game_checkout = "C:/work/Oren_study/game"   # #854: local GAME checkout; set it to start the mirror (tools/split/mirror.py); unset = mirror off
+# game_checkout = "C:/work/Oren_study/game"   # #854: local GAME checkout; set it to start the mirror (tools/split/mirror.py); unset = mirror off (alarm MIRROR-OFF while #796 is open, #6495)
 stuck_hours = 2
 pass_lock_max_min = 10          # #1067: the watchdog ends a runner pass that holds pass.lock longer than this
 # watchdog_step_timeout_seconds = 120     # #1871: a watchdog tick step running longer is abandoned (one log line; the loop goes on)
