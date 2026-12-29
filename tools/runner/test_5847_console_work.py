@@ -1,4 +1,5 @@
 """The fast pass only builds console payloads when they can be published."""
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -12,9 +13,12 @@ os.environ.update(OREN_HOME=str(runs),
 
 import console_now as CN
 import factory_journal as J
+import ghcache
 import journal_view as JV
 
 NOW = 1_800_000_000
+ghcache.CACHE.write_text(json.dumps({"ts": NOW, "open": [], "closed": [], "prs": []}),
+                         encoding="utf-8")
 CONF = {"url": "https://console.test", "push_key": "test", "read_key": "test"}
 calls = []
 
@@ -32,9 +36,10 @@ journal_tick(NOW)
 J.append(source="runner", event="work_started", runs=runs, ts=NOW + 1, now=NOW + 1)
 with patch.object(Path, "read_bytes", autospec=True, side_effect=Path.read_bytes) as reads:
     journal_tick(NOW + 60)
-    # The diary reads from its cursor. Any further history reads are wasted
-    # because the snapshot cannot publish during its existing five-minute gap.
-    assert sum(p[0][0] == J.store_path(runs) for p in reads.call_args_list) == 1
+    # The item refresh reads history with a fresh cache, and the diary reads
+    # from its cursor. The snapshot build is gated by the five-minute gap.
+    history_reads = sum(call.args[0] == J.store_path(runs) for call in reads.call_args_list)
+    assert history_reads == 2, history_reads
 assert len(snapshots()) == 1
 assert any(url.endswith("/events") and body.get("events") for _, url, body in calls)
 journal_tick(NOW + 300)
