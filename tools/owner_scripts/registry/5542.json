@@ -1,0 +1,9 @@
+{
+ "id": "5542",
+ "file": "5542_registry_path_rule.py",
+ "status": "pending",
+ "kind": "owner-only",
+ "reason": "settings",
+ "added": "2026-12-29T06:00:00Z",
+ "note": "#5542: CLAUDE.md names the registry folder instead of the old registry file; the wording gate refuses the line; makes a PR he merges; --check changes nothing"
+}
