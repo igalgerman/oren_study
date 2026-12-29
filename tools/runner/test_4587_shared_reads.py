@@ -55,7 +55,7 @@ assert fin == [key], ("a recorded chat answer is finished by the tick", fin)
 trust.login = _login
 
 # ---- 2. retire_merge_ok: one `gh pr view` per open card (pr_live brings body + labels for approver_working) ----
-calls = []
+calls = []; R.ISSUE_LABELS = lambda n, log=None: []      # #6529: the task has no merge gate
 def gh(*a, **kw):
     calls.append(a)
     if a[:2] == ("pr", "view"): return 0, json.dumps({"state": "OPEN", "headRefOid": "a" * 40, "body": "Fixes #9", "labels": [{"name": "x"}]})
