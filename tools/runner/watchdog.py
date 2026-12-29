@@ -2580,10 +2580,10 @@ def stuck_runs(ts, mtimes, now, stuck_hours, st, held=None, gaps=()):
         s = st.get(n)
         if not s or s["m"] != mt:
             st[n] = {"m": mt, "at": now, "again": False}
-            alarms.append((n, f"run-{n} has not changed for {age(mt) / 3600:.1f} h (stuck_hours {stuck_hours:g})"))
+            alarms.append((n, f"run-{n} has not changed for {age(mt) / 3600:.1f} h (stuck_hours {stuck_hours:g}). Run: `hc read run-{n}`"))
         elif not s["again"] and age(s["at"]) >= STUCK_AGAIN_MIN * 60:
             s["again"] = True
-            alarms.append((n, f"run-{n} is STILL stuck {int(age(s['at']) / 60)} min after the first alarm: counted as a stuck lane"))
+            alarms.append((n, f"run-{n} is STILL stuck {int(age(s['at']) / 60)} min after the first alarm: counted as a stuck lane. Run: `hc read run-{n}`"))
     return alarms, sorted(n for n, s in st.items() if s["again"])
 
 def in_progress_nums():
