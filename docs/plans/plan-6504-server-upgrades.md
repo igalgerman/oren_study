@@ -5,7 +5,7 @@ Follows the design comment of 28 Dec on #6444. The upgrade, a restart and the on
 ## 1. The server readings
 
 **Not read yet.** The cloud run that wrote this page cannot reach the server, so nothing below is measured there. To read (read only, as the factory user, from the
-checkout): `python3 tools/move/selfcheck.py --read`. Put the three lines here and correct the page where they differ from the code.
+checkout): `python3 tools/move/selfcheck.py --read`. Put the three lines here, start a line with "Read from the server on <date>", and correct the page where they differ from the code.
 
 | Question | What the code says | Read on the server |
 |---|---|---|
