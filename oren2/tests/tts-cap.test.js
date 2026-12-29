@@ -141,9 +141,24 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
       for (let i = 0; i < 8; i++) await visit(); D1.down = null; globalThis.fetch = gf; return { name, nb, ng, left: await left() }; };
     const js = o => () => new Response(JSON.stringify(o)), good = (u, o) => gf(u, o);
     for (const [name, bad, answer, stop] of [['empty audio', 'תּוֹר רֵיק', js({ audioContent: '' })], ['an answer without audio', 'תּוֹר בְּלִי קוֹל', js({})], ['an answer that is not json', 'תּוֹר שָׁבוּר', () => new Response('oops')],
-      ['Google 500', 'תּוֹר חָמֵשׁ מֵאוֹת', () => new Response('{}', { status: 500 })], ['a thrown fetch', 'תּוֹר זוֹרֵק', () => { throw new Error('network'); }],
       ['a clip the store refuses', 'תּוֹר לֹא נִשְׁמָר', good, (sql, a) => { if (/INSERT INTO tts_audio/.test(sql) && Buffer.from(a[1]).toString().endsWith('לֹא נִשְׁמָר')) throw new Error('too big'); }]]) {
       const r = await run(name, bad, answer, stop); ok('#6123 queue, ' + name + ': the second sentence is made, the first tried 3 times and dropped', r.ng === 1 && r.nb === 3 && r.left === 0, JSON.stringify(r)); }
+    for (const [name, first, fail] of [
+      ['Google 500', 'תּוֹר חָמֵשׁ מֵאוֹת', () => new Response('{}', { status: 500 })],
+      ['a thrown fetch', 'תּוֹר זוֹרֵק', () => { throw new Error('network'); }],
+    ]) {
+      const queued = [first, first + ' טוֹב'];
+      const attempted = [];
+      setUsed(0);
+      globalThis.fetch = async (u, o) => { attempted.push(JSON.parse(o.body).input.text); return fail(); };
+      await f('/api/tts/queue', { method: 'POST', body: JSON.stringify(queued) });
+      for (let i = 0; i < 7; i++) await visit();
+      ok('#6551 queue, ' + name + ': both sentences wait through the outage', (await left()) === 2 && attempted.length === 7 && attempted.every(t => t === first), JSON.stringify(attempted));
+      globalThis.fetch = gf;
+      const before = calls.length;
+      await visit();
+      ok('#6551 queue, ' + name + ': both are recorded after recovery', (await left()) === 0 && calls.slice(before).map(c => c.input.text).join('|') === queued.join('|'));
+    }
     { let r = await run('403', 'תּוֹר סָגוּר', () => new Response('{}', { status: 403 })); ok('#6123 queue, Google 403 (key or quota, not the sentence): nothing is dropped and the month is not used', r.left === 2 && r.ng === 0 && used() === 0, JSON.stringify(r) + ' used ' + used());
       await visit(); ok('#6123 queue: both are made once Google answers again', (await left()) === 0); }
     { let n = 0; globalThis.fetch = async () => { n++; return new Response('{}', { status: 500 }); }; await f('/api/tts/queue', { method: 'POST', body: JSON.stringify(['תּוֹר זְמַן']) }); await visit();

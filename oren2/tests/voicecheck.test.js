@@ -78,6 +78,28 @@ global.fetch = async (url, opts) => {
 }
 
 const cases = {
+  checkerInputs() {
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), 'voicecheck-inputs-'));
+    const homedir = os.homedir;
+    const read = fs.readFileSync;
+    try {
+      os.homedir = () => home;
+      const signature = require(checker).checker;
+      const original = signature();
+      for (const input of ['nikud.js', '../../voice-words.json']) {
+        const changed = path.resolve(path.dirname(checker), input);
+        fs.readFileSync = (file, ...args) => {
+          const content = read(file, ...args);
+          return file === changed ? content + '\n' : content;
+        };
+        assert.notEqual(signature(), original, input + ' must invalidate the cached measurement');
+      }
+    } finally {
+      os.homedir = homedir;
+      fs.readFileSync = read;
+    }
+  },
+
   budget() {
     const said = Array.from({ length: 7 }, (_, i) => 'שלום ' + (i + 1));
     const run = fixture(said);

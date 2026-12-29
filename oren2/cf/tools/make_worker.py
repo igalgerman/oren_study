@@ -1015,8 +1015,8 @@ async function vstats(req,env,u){const bad=()=>J({error:'bad request'},400);
    background with ctx.waitUntil: at most QN new per batch, a batch at most every QGAP ms (Google: 20 a minute, shared
    with the game itself), at most QDAY new a day (KV free tier: 1000 writes a day, shared with family saves).
    All state is one KV key 'ttsq' = {q:[item...],at,day,n,f}; item = text (game voice) or [text,voice,rate].
-   #6123 f = {item id: failed tries}: a sentence with no audio, a Google 5xx or a clip that is not stored goes to the end of the queue and is dropped after QTRY tries
-   (each may be billed). The batch ends there; "at" is stored after every call to Google. Another Google refusal (403, 429) is not the sentence's fault: it stays first, not counted.
+   #6123 f = {item id: failed tries}: a sentence with no audio or a clip that is not stored goes to the end of the queue and is dropped after QTRY tries
+   (each may be billed). The batch ends there; "at" is stored after every call to Google. A Google 5xx, failed fetch or other service refusal (403, 429) leaves the sentence first without using a retry.
    Per batch: one write per new sentence + the queue once + the month counter once. */
 const QN=5,QGAP=30000,QDAY=300,QMAX=10000,QTRY=3;let qAt=0;
 const today=()=>new Date().toISOString().slice(0,10);
@@ -1044,7 +1044,7 @@ async function qRun(env){if(!env.GOOGLE_TTS_KEY)return;const now=Date.now();if(n
   if(du+made>=bgBudget(env)||await storeFull(env,key))break;
   const bin=await synth(env,v,r,t);if(bin.why)break;/* cap or counter: stop */
   tried=true;if(bin.status===400){done.add(qId(x));continue;}/* 400: Google will never make it */
-  if(!bin.length){if(bin.status===204||bin.status>=500)bad=x;break;}
+  if(!bin.length){if(bin.status===204)bad=x;break;}
   try{await stageClip(env,key,bin);}catch(e){bad=x;break;}
   made++;s.n++;done.add(qId(x));}
  if(made)await dayPut(env,du+made);
