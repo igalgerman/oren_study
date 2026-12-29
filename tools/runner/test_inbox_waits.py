@@ -385,21 +385,28 @@ RESULT: DONE re-specced: smaller Acceptance list, blockers corrected to #5449 an
     def test_stock_refills_even_when_forecast_is_on_target(self):
         sent, st = [], {}
         now = 1800000000
-        for mins in (0, 29, 30, 31):
+        for mins in (0, 9):
+            WF.stock_tick(now + mins * 60, 3, 2, st, sent.append)
+        self.assertEqual(sent, [])
+        for mins in (10, 11):
             WF.stock_tick(now + mins * 60, 3, 2, st, sent.append)
         self.assertEqual(len(sent), 1)
         msg = sent[0]
         self.assertLess(msg.index("owner"), msg.index("waits"))
         self.assertLess(msg.index("waits"), msg.index("/batch"))
-        self.assertIn("value gate", msg)
-        self.assertIn("4", msg)
+        self.assertNotIn("so the value gate applies", msg)      # #6534: no longer sends the inbox into the cap
+        self.assertIn("daily cap does not park", msg)
+        self.assertIn("Check date", msg)
+        self.assertIn("ready-for-agent", msg)
+        self.assertIn("floor 5", msg)
+        self.assertIn("10+ minutes", msg)
         self.assertIn("tools/file.py", msg)
         self.assertIn("agent-created", msg)
-        WF.stock_tick(now + 45 * 60, 4, 2, st, sent.append)
-        WF.stock_tick(now + 90 * 60, 3, 2, st, sent.append)
-        WF.stock_tick(now + 119 * 60, 3, 2, st, sent.append)
+        WF.stock_tick(now + 45 * 60, 5, 2, st, sent.append)
+        WF.stock_tick(now + 60 * 60, 4, 2, st, sent.append)
+        WF.stock_tick(now + 69 * 60, 4, 2, st, sent.append)
         self.assertEqual(len(sent), 1)
-        WF.stock_tick(now + 120 * 60, 3, 2, st, sent.append)
+        WF.stock_tick(now + 70 * 60, 4, 2, st, sent.append)
         self.assertEqual(len(sent), 2)
 
 
@@ -452,8 +459,10 @@ class WatchdogWiring(unittest.TestCase):
                             for c in send.call_args_list))
         self.assertTrue(any(c.args[0] == "inbox" and "#2" in c.args[1] for c in send.call_args_list))
 
-    def test_stock_watchdog_delivers_to_inbox_after_thirty_minutes(self):
+    def test_stock_watchdog_promotes_parked_entries_then_tells_the_inbox_after_ten_minutes(self):
         from unittest.mock import patch
+        import importlib
+        import json
         import ghcache
         import progress_alarm
         import watchdog as W
@@ -464,16 +473,20 @@ class WatchdogWiring(unittest.TestCase):
               patch.object(W.R.budget_zero, "held", return_value=False),
               patch.object(progress_alarm, "startable_count", return_value=3) as count,
               patch.object(ghcache, "view", side_effect=lambda: {"ts": W._wfill["last"], "open_complete": True, "open": [], "prs": []}),
-              patch.dict(W._wfill, last=0), patch.object(W, "_send_to") as send, patch.object(W.time, "time") as clock):
+              patch.dict(W._wfill, last=0), patch.object(W, "_send_to") as send, patch.object(W.time, "time") as clock,
+              patch.object(importlib, "reload", side_effect=lambda m: m), patch.object(WF, "promote") as promote):
             clock.return_value = now
             W.week_fill_tick()
             send.assert_not_called()
-            clock.return_value = now + 1800
+            clock.return_value = now + 600
             W.week_fill_tick()
         self.assertEqual(count.call_count, 2)
         send.assert_called_once()
         self.assertEqual(send.call_args.args[0], "inbox")
-        self.assertIn("floor 4", send.call_args.args[1])
+        self.assertIn("floor 5", send.call_args.args[1])
+        promote.assert_called()
+        saved = json.loads((W.R.RUNS / "week_fill.json").read_text(encoding="utf-8"))["stock"]
+        self.assertEqual((saved["startable"], saved["allowed"], saved["ts"]), (3, 2, now + 600))
 
 if __name__ == "__main__":
     unittest.main()
