@@ -50,10 +50,13 @@ assert beat.exists(), "beat not written"
 assert logs.count("step canary_tick failed: RuntimeError('canary broke')") == 1, logs
 assert any(m.startswith("step all_windows failed") for m in logs), logs
 
-# 3. the next tick (same errors) logs nothing new; the beat is written again
+# 3. the next tick suppresses repeated errors and writes the beat again.
+# Timing diagnostics can still appear when CI is busy.
 beat.unlink(); ran.clear(); n_logs = len(logs)
 W.tick(); W.join_bg()   # #2803: wait for the background tail groups
-assert beat.exists() and "orch_idle_tick" in ran and [m for m in logs[n_logs:] if not m.startswith(("loop took ", "console views run "))] == [], logs[n_logs:]
+new_logs = [m for m in logs[n_logs:] if not m.startswith(("loop took ", "console views run "))
+            and not (m.startswith("step ") and m.split(" ", 3)[2:3] == ["took"])]
+assert beat.exists() and "orch_idle_tick" in ran and not new_logs, new_logs
 
 # 3b. a test run's tick never posts to the live site (the daily game canary)
 import game_canary, playlog

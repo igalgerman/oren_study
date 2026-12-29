@@ -90,7 +90,8 @@ T.rdQ=(q,card,o)=>{clearQ();decorateAll();const target=o&&o.read&&!q.play?card.q
   Q={q,card,heard:false,answered:false,timers:[],target};if(!Q.target)return;const m=RH().m;
   /* #6112 read to him: the text to read is said once, before its question. With no q.say the line is the card itself and holds it already. The author's own q.say holds it only
      when the whole line is that text (a story question): compared by bone(), never searched by its letters. */
-  if(m==='read'){if(q.say&&bone(q.say)!==bone(target.textContent))O.sayNow=T.spk(target.textContent.replace(/🔊/g,' '))+' '+(O.sayNow||'');return;}
+  if(m==='read'){if(q.say&&bone(q.say)!==bone(target.textContent)){const s=O.sayNow||'',k=Math.max(0,s.indexOf(q.say));/* #6559 what comes before the question's line (the goal) stays first */
+    O.sayNow=s.slice(0,k)+T.spk(target.textContent.replace(/🔊/g,' '))+' '+s.slice(k);}return;}
   /* #6105 the text to read is taken out where it stands, never by searching its letters (אִי is also inside אֵיזוֹ): with no q.say the line is the card itself, said again
      without that element; the author's own q.say never holds it, except when the question itself is the text to read (a story question, compared by bone(): it may be shown without nikud): then nothing of it is said.
      Whatever is before and after the question's line (a story line, the answers) stays as it is. */

@@ -30,9 +30,10 @@ assert not c("tools/playlog.js", patch("-// a", "+// b", "+++sent;"))
 assert not c("tools/playlog.js", patch("-// a", "+// b", "---retries;"))
 assert not c("tools/playlog.yml", patch("-# a", "+# b", "----"))                                         # a removed YAML '---'
 assert not c("tools/playlog.py", patch("-# a", "+# b", "+++x"))
-for code_line in ("+++sent;", "---retries;"):
-    assert A.needs_owner(F("tools/vapid_secrets.js"), (), {"tools/vapid_secrets.js": patch("-// a", "+// b", code_line)}), code_line
-    assert M.owner_reason(F("tools/vapid_secrets.js"), (), {"tools/vapid_secrets.js": patch("-// a", "+// b", code_line)}), code_line
+for code_line in ("+++sent;", "---retries;"):      # #5299: a real code change in a money / secret-named file without secret-looking text: the approver, never the review alone
+    pt = {"tools/vapid_secrets.js": patch("-// a", "+// b", code_line)}
+    assert A.needs_owner(F("tools/vapid_secrets.js"), (), pt) == "" and "secrets-or-money" in A.approver_kinds(F("tools/vapid_secrets.js"), (), pt), code_line
+    assert M.owner_reason(F("tools/vapid_secrets.js"), (), pt) == "" and M.approver_first_refusal(F("tools/vapid_secrets.js"), (), pt), code_line
 # real file headers before the first '@@' (a git diff) are still skipped
 assert c("tools/playlog.py", "--- a/tools/playlog.py\n+++ b/tools/playlog.py\n" + patch("-# a", "+# b"))
 # a comment that smuggles a secret is not harmless
@@ -40,21 +41,21 @@ for s in ("# token = ghp_abcdefghijklmnopqrstuvwxyz0123456789", "# -----BEGIN PR
           "# password: hunter2hunter2", "# " + "a1b2c3d4" * 5, "# sk-ant-abcdefghijklmnop"):
     assert not c("tools/playlog.py", patch("-# old", "+" + s)), s
 
-# ---- needs_owner(): the keyword path rule uses it; every real owner area stays ----
+# ---- needs_owner(): #5299: a money / secret file name alone is the approver's; the owner only for secret-looking added text ----
 cm = {"tools/vapid_secrets.py": patch("-# a", "+# b"), "tools/playlog.py": patch("-x = 1  # a", "+x = 1  # ab"),
       "tools/runner/api_credit.py": patch("-a = 1  # x", "+a = 1  # y"), "tools/runner/slack_io.py": patch("-# a", "+# b"),
       "tools/runner/three_repos.py": patch("-# a", "+# b")}
 for p in cm:
-    keep = "api_credit" in p or "secrets" in p                  # #3295: money / secret names stay the owner's; the others go to the approver
-    for pt in (None, {}, {p: None}):                           # no patch read: the old, safe answer (owner, or the approver for a moved kind)
-        assert (A.needs_owner(F(p), (), pt) != "") if keep else (A.approver_first(F(p), (), pt) != ""), (p, pt)
+    for pt in (None, {}, {p: None}):                           # no patch read: never the review alone (#5299: the approver)
+        assert A.needs_owner(F(p), (), pt) == "" and A.approver_first(F(p), (), pt) != "", (p, pt)
     assert A.needs_owner(F(p), (), cm) == "" and (A.approver_first(F(p), (), cm) == "" or "slack_io" in p), (p, A.needs_owner(F(p), (), cm))     # slack_io: kind slack-notify (#3049)
     assert M.owner_reason(F(p), (), cm) == "", p               # the no-card merge rule agrees
-# the game tests' time budget is no money, whatever the change; other 'budget' files still are
+# the game tests' time budget is no money, whatever the change; other 'budget' files still go to the approver to judge
+money = lambda p: "secrets-or-money" in A.approver_kinds(F(p)) and A.needs_owner(F(p)) == ""
 assert A.needs_owner(F("oren2/tests/budget.txt", "oren2/tests/budget.test.sh")) == "" and A.needs_owner(F("oren2/tests/budget.txt"), (), None, narrow=False)
-assert A.needs_owner(F("tools/runner/d1_budget.json")) == "" and A.needs_owner(F("tools/runner/d1_budget.json"), (), None, narrow=False) and A.needs_owner(F("tools/runner/d1_budget2.json")), "#4921: only the exact D1 budget file is safe (narrow)"
-assert A.needs_owner(F("tools/runner/api_credit.py")) and A.needs_owner(F("oren2/tests/budget_x/api_credit.py"))
-# a real code change in the same files still reaches the owner
+assert not money("oren2/tests/budget.txt") and not money("tools/runner/d1_budget.json") and A.needs_owner(F("tools/runner/d1_budget.json"), (), None, narrow=False) and money("tools/runner/d1_budget2.json"), "#4921: only the exact D1 budget file is safe (narrow)"
+assert money("tools/runner/api_credit.py") and money("oren2/tests/budget_x/api_credit.py")
+# a real code change in the same files still waits for the owner or the approver
 code = {"tools/vapid_secrets.py": patch("-    return a", "+    return b"), "tools/playlog.py": patch("+x = 2"), "tools/runner/api_credit.py": patch("-a = 1", "+a = 2"),
         "tools/runner/slack_io.py": patch("+import os"), "tools/runner/three_repos.py": patch("+x = 1")}
 for p in code: assert A.needs_owner(F(p), (), code) or A.approver_first(F(p), (), code), p      # #3295: the owner (money / secrets) or the approver (privacy, areas)
@@ -62,28 +63,27 @@ assert A.approver_first(F("tools/playlog.py"), (), code) == "privacy"
 # a rename, a deletion or an added file is never exempt, even with a comment-only patch
 for st in ("renamed", "removed", "added"):
     f = [{"path": "tools/vapid_secrets.py", "previous": "tools/old.py" if st == "renamed" else "", "status": st}]
-    assert A.needs_owner(f, (), cm), st
+    assert A.needs_owner(f, (), cm) == "" and A.approver_first(f, (), cm), st      # #5299
 assert "approval rules" in A.needs_owner([{"path": "tools/x.py", "previous": "tools/runner/trust.py", "status": "renamed"}], (), {"tools/x.py": patch("-# a", "+# b")})
 _mv = [{"path": "tools/x.py", "previous": "tools/runner/merge_ok.py", "status": "renamed"}]
 assert A.needs_owner(_mv, (), {"tools/x.py": patch("-# a", "+# b")}) == "" and A.approver_first(_mv, (), {"tools/x.py": patch("-# a", "+# b")}) == "merge-system"      # #4806: the approver
-# the approval rules, CLAUDE.md, hooks, the merge gate, settings and keep-owner are NEVER exempt, comment or not
+# the fixed list (approval rules, hooks, settings) is NEVER exempt, comment or not
 cmt = patch("-# a", "+# b")
-for p in ("tools/runner/trust.py", "tools/runner/ghauth.py", "CLAUDE.md", ".claude/hooks/x.py"):
+for p in ("tools/runner/trust.py", "tools/runner/ghauth.py", ".claude/hooks/x.py"):
     assert "approval rules" in A.needs_owner(F(p), (), {p: cmt}), p
-for p in ("tools/runner/runner.py", "tools/runner/config.toml", "tools/split/guards.py"):      # #4806: the merge system: no owner reason (a comment-only change needs no approver either)
+assert A.needs_owner(F("CLAUDE.md"), (), {"CLAUDE.md": cmt}) == "" and A.approver_first(F("CLAUDE.md"), (), {"CLAUDE.md": cmt})      # #5299: the approver, comment or not
+for p in ("tools/runner/runner.py", "tools/runner/config.toml", "tools/split/guards.py", "tools/runner/merge_rules.py", "tools/runner/tester.py"):      # #4806, #5299: a comment-only change needs no approver either
     assert A.needs_owner(F(p), (), {p: cmt}) == "" and A.approver_first(F(p), (), {p: cmt}) == "", p
-for p in (".claude/settings.json", "tools/runner/merge_rules.py", "tools/runner/tester.py"):
-    assert M.owner_reason(F(p), (), {p: cmt}), p
-assert A.needs_owner(F("tools/runner/vapid_secrets.py"), [{"name": "keep-owner"}], {"tools/runner/vapid_secrets.py": cmt}) == "labelled keep-owner"
+assert M.owner_reason(F(".claude/settings.json"), (), {".claude/settings.json": cmt})
+kept = ({"tools/runner/vapid_secrets.py": cmt}, [{"name": "keep-owner"}])
+assert A.needs_owner(F("tools/runner/vapid_secrets.py"), kept[1], kept[0]) == "" and "owner-label" in A.approver_kinds(F("tools/runner/vapid_secrets.py"), kept[1], kept[0])
 # a mixed PR: one exempt file + one real owner file -> owner
 assert A.needs_owner(F("tools/runner/vapid_secrets.py", "tools/runner/trust.py"), (), {"tools/runner/vapid_secrets.py": cmt, "tools/runner/trust.py": cmt})
-assert A.needs_owner(F("tools/playlog.py", "tools/vapid_secrets.py"), (), {"tools/playlog.py": cmt, "tools/vapid_secrets.py": code["tools/vapid_secrets.py"]})
-# workflows keep their own rule: a comment change in a workflow that touches secrets still reaches the owner
+assert A.needs_owner(F("tools/playlog.py", "tools/vapid_secrets.py"), (), {"tools/playlog.py": cmt, "tools/vapid_secrets.py": patch('+API_TOKEN = "example123"')})
+# workflows: secrets, permissions, merge calls and an unreadable patch go to the approver (kind workflow), never the review alone (#5299, the row moved here from #5311)
 wf = ".github/workflows/deploy.yml"
-assert A.needs_owner(F(wf), (), {wf: patch("+      KEY: ${{ secrets.NEW_KEY }}"), }), "workflow secret"
-assert A.needs_owner(F(wf), (), {wf: patch("+permissions: write-all")})
-assert A.needs_owner(F(wf), (), {wf: patch("+      run: gh pr merge 5")})
-assert A.needs_owner(F(wf), (), {wf: None})
+for wp in (patch("+      KEY: ${{ secrets.NEW_KEY }}"), patch("+permissions: write-all"), patch("+      run: gh pr merge 5"), None):
+    assert A.needs_owner(F(wf), (), {wf: wp}) == "" and "workflow" in A.approver_kinds(F(wf), (), {wf: wp}) and M.approver_first_refusal(F(wf), (), {wf: wp}), wp
 # the secrets-named WORKFLOW file with a comment-only patch: the patch is the same rule as before (workflow_sensitive decides, not the name)
 assert A.needs_owner(F(".github/workflows/secret-scan.yml"), (), {".github/workflows/secret-scan.yml": cmt}) == ""
 
@@ -112,22 +112,23 @@ for head, ch in (("def effective_labels(d, issue_labels, log=None):", ("-    lab
     assert A.needs_owner(F(RUN), (), {RUN: pt}) == "" and A.approver_first(F(RUN), (), {RUN: pt}) == "merge-system", head
     assert M.owner_reason(F(RUN), (), {RUN: pt}) == "" and M.approver_first_refusal(F(RUN), (), {RUN: pt}), head
 assert not hasattr(A, "runner_scope_ok")
-assert A.approver_first(F("tools/runner/merge_ok.py", "tools/runner/config.toml"), (), {}) == "merge-system"      # #4806: unreadable patches: the approver
+assert A.approver_first(F("tools/runner/merge_ok.py"), (), {}) == "merge-system"      # #4806: unreadable patches: the approver
+assert "who counts as the owner" in A.needs_owner(F("tools/runner/merge_ok.py", "tools/runner/config.toml"), (), {})      # #5299: config.toml with no patch: owner_login cannot be ruled out
 
 # ---- owner_cards: one short list, one plain sentence each ----
 rows = [{"number": 11, "title": "Fix a typo in a note", "files": F("tools/runner/api_credit.py"), "patches": {"tools/runner/api_credit.py": cmt}, "labels": []},
         {"number": 12, "title": "Change the merge guard", "files": F("tools/runner/trust.py"), "patches": {"tools/runner/trust.py": cmt}, "labels": []},
-        {"number": 13, "title": "Rotate the key code", "files": F("tools/vapid_secrets.py"), "patches": {"tools/vapid_secrets.py": code["tools/vapid_secrets.py"]}, "labels": []},
+        {"number": 13, "title": "Rotate the key code", "files": F("tools/vapid_secrets.py"), "patches": {"tools/vapid_secrets.py": patch('+API_TOKEN = "example123"')}, "labels": []},
         {"number": 14, "title": "Plain tool fix", "files": F("tools/runner/watchdog.py"), "patches": {}, "labels": []},
         {"number": 15, "title": "Owner label", "files": F("tools/runner/watchdog.py"), "patches": {}, "labels": [{"name": "owner-merge"}]}]
 d = OC.classify(rows)
-assert [r["number"] for r in d if r["owner"]] == [12, 13, 15], d
-assert [r["number"] for r in d if r["owner_before"]] == [11, 12, 13, 15], d      # without the narrower rule PR 11 would have been a card
+assert [r["number"] for r in d if r["owner"]] == [12, 13], d      # #5299: PR 15 carries only the owner-merge label: not his
+assert [r["number"] for r in d if r["owner_before"]] == [11, 12, 13], d      # without the narrower rule PR 11 would have been a card
 text = OC.short_list(rows)
 lines = [l for l in text.splitlines() if l.strip()]
-assert len(lines) == 3 and all(l.startswith("#") for l in lines), text            # one line per card, nothing else
-assert "#11" not in text and "#14" not in text
-assert "חוקי האישור" in lines[0] and "סודות" in lines[1] and "תווית" in lines[2], text
+assert len(lines) == 2 and all(l.startswith("#") for l in lines), text            # one line per card, nothing else
+assert "#11" not in text and "#14" not in text and "#15" not in text
+assert "חוקי האישור" in lines[0] and "סודות" in lines[1], text
 assert OC.short_list([]) == "אין כרגע שינויים שמחכים לאישורך."
 rep = OC.audit_table(rows)
 assert "| #11 |" in rep and "| #12 |" in rep and "no (narrower rule" in rep.splitlines()[2], rep

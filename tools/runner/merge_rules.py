@@ -11,24 +11,28 @@ import tester
 
 OWN_WORKFLOW = "merge"        # the check run of .github/workflows/merge.yml: the disarm sweep, no test of the PR, so it never counts
 
-def armed_state(pr, gh):
-    """#3806: is auto-merge still armed on PR `pr`? -> True | False (also False for a closed or merged PR: nothing is left to disarm) | None (the call failed, unknown)."""
+def _read_armed_state(pr, gh):
+    """Return (exit code, armed state). Closed or merged PRs have nothing to disarm. An unreadable state is None."""
     rc, out = gh("pr", "view", str(pr), "--json", "state,autoMergeRequest")
-    if rc: return None
+    if rc: return rc, None
     try: d = json.loads(out)
-    except (ValueError, TypeError): return None
-    if not isinstance(d, dict): return None
-    if (d.get("state") or "OPEN").upper() != "OPEN": return False
-    return bool(d.get("autoMergeRequest"))
+    except (ValueError, TypeError): return rc, None
+    if not isinstance(d, dict): return rc, None
+    if (d.get("state") or "OPEN").upper() != "OPEN": return rc, False
+    return rc, bool(d.get("autoMergeRequest"))
 
 def disarm_error(pr, gh, err=""):
-    """#3806: a `gh pr merge --disable-auto` call failed with `err`. A cancelled or timed-out call says nothing about the PR, and a closed or merged PR has nothing to disarm, so check the PR
-    again before an alarm: not armed (or closed / merged) -> ''; still armed or unknown -> disarm once more, then check again. -> '' (no alarm due) | the error text of the last failed try."""
-    if armed_state(pr, gh) is False: return ""
+    """Recheck after a failed disarm and retry once if needed.
+    Return '' when done, None when a skipped or timed-out call leaves the disarm unresolved (#5355),
+    or the error text for an alarm."""
+    _, armed = _read_armed_state(pr, gh)
+    if armed is False: return ""
     rc, out = gh("pr", "merge", str(pr), "--disable-auto")
     if rc == 0: return ""
-    err = (out or "").strip() or err or f"gh pr merge --disable-auto failed (exit {rc})"
-    return "" if armed_state(pr, gh) is False else err
+    view_rc, armed = _read_armed_state(pr, gh)
+    if armed is False: return ""
+    if rc == 124 or view_rc == 124: return None
+    return (out or "").strip() or err or f"gh pr merge --disable-auto failed (exit {rc})"
 
 OK_STATES = ("SUCCESS", "SKIPPED", "NEUTRAL")
 
@@ -100,34 +104,28 @@ def review_refusal(p, diff):
     return ""
 
 # ---- #1910: the standing owner decision: a PR with review PASS / PASS-NOTES for its head and green CI merges with NO owner merge-OK card ----
-RULE_PATHS = (".claude/settings", ".claude/hooks/", ".claude/permissions",
-              "tools/runner/merge_rules.py", "tools/runner/tester.py")    # permission / settings files (FLOW.md moved to the approver, #3295) + the no-card merge gate itself (CLAUDE.md is in approver.APPROVAL_PATHS)
+# #5299 (owner, 24 Dec 2026): one half of his fixed list: the command guard and hooks, Claude settings and permission files. The other half (who counts as the owner, the gates that
+# let agents run scripts) is approver.APPROVAL_PATHS. This file and tester.py left the list: the Opus approver decides them (approver.MERGE_SYSTEM).
+RULE_PATHS = (".claude/settings", ".claude/hooks/", ".claude/permissions", ".githooks/")      # #6493: the git pre-push hook is a guard too
 
 # #2018: the owner's ONE standing approval, as a record. The quote is his exact words (4 Dec 2026); only the inspector writes or renews it, only from his exact
-# words, by editing these two lines (merge_rules.py is a RULE_PATHS file: such a PR is owner-only). After STANDING_UNTIL the no-card rule closes and every Tier R PR
-# gets its merge-OK card again (the safe default) until a renewed quote is recorded. Scope: only PRs with no owner_reason (Tier R paths, rules, secrets, money,
-# privacy, deletes, keep-owner, owner scripts stay with the owner) and a review PASS / PASS-NOTES for the head; a conflict-only head change needs nothing new
+# words, by editing these two lines (#5299: such a PR is the Opus approver's, kind merge-system). After STANDING_UNTIL the no-card rule closes and every Tier R PR
+# waits for the Opus approver (#5299: no card) until a renewed quote is recorded. Scope: only PRs with no owner_reason and no approver-first kind,
+# and a review PASS / PASS-NOTES for the head; a conflict-only head change needs nothing new
 # (the review/CI gate is per head, and an already-asked card carries forward, merge_ok.carry #1784).
 STANDING_QUOTE = "i approve but again and again and again, not need to ask for more approve"
 STANDING_UNTIL = "2027-03-04"
 
 def standing_refusal(today):
-    """Pure: '' while the owner's standing approval is recorded and not expired (today = 'YYYY-MM-DD'), else why the owner card is needed again."""
+    """Pure: '' while the owner's standing approval is recorded and not expired (today = 'YYYY-MM-DD'), else why a review PASS alone does not merge a Tier R PR (the Opus approver decides it, #5299)."""
     if not STANDING_QUOTE.strip(): return "no standing approval recorded"
     return "" if today <= STANDING_UNTIL else f"the owner's standing approval expired on {STANDING_UNTIL}"
 
 def owner_reason(files, labels=(), patches=None, narrow=True):
-    """Pure: '' when no owner reason exists, else why the owner still decides: the approver's hard stops (CLAUDE.md, the merge guard and
-    approval code, secrets / money / kid privacy, deletes, sensitive workflows, label keep-owner, unreadable file list) plus FLOW.md, permissions
-    and settings files. files = [{path, previous?, status?}] (None = unreadable)."""
+    """Pure: '' when no owner reason exists, else why the owner still decides (approver.needs_owner, the one rule: #5299 his fixed list, secret-looking text, an
+    unreadable file list). files = [{path, previous?, status?}] (None = unreadable)."""
     import approver
-    why = approver.needs_owner(files, labels, patches, narrow)
-    if why: return why
-    for f in files or []:
-        for q in (f.get("path"), f.get("previous")):
-            q = (q or "").replace("\\", "/")
-            if q.startswith(RULE_PATHS): return f"changes rules, permissions or settings ({q})"
-    return ""
+    return approver.needs_owner(files, labels, patches, narrow)
 
 def approver_first_refusal(files, labels=(), patches=None):
     """Pure (#3049): '' or why the no-card rule must NOT merge this PR on a review alone: it is one of the three kinds the owner moved from his card to the

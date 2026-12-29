@@ -44,13 +44,13 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 | ID | Metric | Source | Formula | G | Y | R | Action when red |
 |---|---|---|---|---|---|---|---|
 | F1 | ready wait | ghcache + own first-seen-ready time | oldest age of an open `ready-for-agent` issue not blocked, not in-progress; the clock runs only while it can really start (free lane, not owner/core held, daily budget not used up: #1832, #2712) and only for as many tasks as there are free lanes, in the pass's queue order (#1832: the rest wait their turn) | < 60 min | < 180 | >= 180 | see C1/C2 (same cause list); E |
-| F2 | start to PR | stats | median over 24 h from the first start of the cycle to its first `worker_done` | < 45 min | < 90 | >= 90 | E (names slowest model/lane) |
+| F2 | start to PR | stats | median over 24 h from the first start of the cycle to its first `worker_done`; no time from a `worker_done` with `via` = none (a resume, no model ran) or from Codex (no runner start). A cycle ends at the merge, or at a close without a merge that a later start follows (F2-F4, #6573) | < 45 min | < 90 | >= 90 | E (names slowest model/lane) |
 | F3 | PR to merge | stats | median from the first `worker_done` after the first start of the cycle to `merged`, without the time the PR waited for the owner (a `waiting` event `owner gate`, or `merge-OK` marked `owner`, until the next start or merge; a wait for the Opus approver or a parent PR still counts: #6372) | < 40 min | < 90 | >= 90 | S1/S2 actions, else E |
 | F4 | issue to merge | stats + F1 | median of F1 wait up to the first start of the cycle plus elapsed time from that start to `merged`, without the time the PR waited for the owner (the same wait F3 leaves out: #6372, #3161; a wait for the Opus approver or a parent PR still counts) | < 3 h | < 6 h | >= 6 h | E |
 | F5 | time per state | ghcache sampled each tick | minutes spent per state (ready, running, review, blocked, waiting-owner) accumulated per hour; shown as a stacked series; red = oldest age in `blocked` (not owner); not counted: held on purpose (`manual`, `later`, `parked-final`, `owner-merge`, `no-automerge`, or a future Due line, #5078) or behind an open blocker | < 6 h | < 24 h | >= 24 h | A: runner re-evaluates blocked reason (`trends`); else E |
 | F6 | review fix rate | stats | reviewer FIX verdicts / reviewer PASS+FIX verdicts, 24 h (>= 5 reviews); a pre-check bounce, a tester FAIL and a repeated verdict of one head are no review (`causes.review_counts`, #2026) | <= 0.25 | <= 0.40 | > 0.40 | E (existing trends rule `FIX_MAX` is this metric: reused, no second alarm) |
 | F7 | CI duration | PR `statusCheckRollup` started/completed | median of `tests` check wall time, 24 h | < 10 min | < 18 | >= 18 | E (`test_garden` proposal) |
-| F8 | worker time | stats | slowest per-model median of `worker_done - start` for runner workers and measured elapsed time for Codex | < 45 min | < 90 | >= 90 | E |
+| F8 | worker time | stats | slowest per-model median of `worker_done - start` for runner workers (a resume with `via` = none is left out, #6573) and measured elapsed time for Codex | < 45 min | < 90 | >= 90 | E |
 
 ### THROUGHPUT
 | ID | Metric | Source | Formula | G | Y | R | Action |
@@ -63,7 +63,7 @@ Action classes: **A** = safe deterministic fix (section 6), **E** = automatic ex
 | ID | Metric | Source | Formula | G | Y | R | Action |
 |---|---|---|---|---|---|---|---|
 | Q1 | review PASS share | stats | 1 - F6 | = 1 - F6 | | | shown only |
-| Q2 | CI fail rate | PR checks | failed `tests` runs / runs on PRs, 24 h | <= 15% | <= 30% | > 30% | A: rerun failed jobs once per PR (exists in the FIX loop); E |
+| Q2 | CI fail rate | PR checks | failed `tests` runs / runs on PRs, 24 h | <= 15% | <= 30% | > 30% | A: rerun failed jobs once per PR, only of its current head (#6547) (exists in the FIX loop); E |
 | Q3 | main red minutes | actions runs on `main` | minutes the newest `main` commit has been red | 0 | <= 30 | > 30 or red now > 15 | A: rerun-failed-jobs once; still red: E P0 "main is red" (canary P0 mechanism); regression path (section 7) can propose a revert |
 | Q4 | reverts | git log of main | commits with `Revert` in the subject, 7 days | 0 | 1 | >= 2 | E |
 | Q5 | reopened issues | ghcache (closed then open again, own seen-closed set; not the by-design titles or the runner's own reopens, marked in stats.jsonl) | count, 7 days | <= 1 | <= 3 | > 3 | E |

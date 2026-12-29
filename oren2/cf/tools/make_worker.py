@@ -98,21 +98,36 @@ function mark(x,ok){const nt=document.getElementById('nt');marks.push({t:x.t,v:x
    A voice counts as heard once its clip really started; next is closed until all were heard; the marks of a sentence are sent before the page moves on. */
 const BK=new URLSearchParams(location.search).get('b'),BU='/api/tts/listen/blind';let B,bi=0,R;
 const keepB=()=>{try{localStorage.setItem('blind',JSON.stringify({k:BK,i:bi}));}catch(e){}};
-async function blind(){const q=await fetch(BU+'?k='+encodeURIComponent(BK));if(!q.ok)throw 0;B=await q.json();
+async function blindResult(){
+  const q=await fetch(BU+'/result?k='+encodeURIComponent(BK));if(!q.ok)throw 0;
+  const r=await q.json();
+  if(r.pending){m.textContent='בדיקת הקול עדיין בעבודה.';return;}
+  m.innerHTML='<h1>'+esc(r.label)+'</h1>'+(r.unknown?'<p>'+r.unknown+' מתוך 80 הקלטות ללא הכרעה</p>':'')+r.samples.map((n,i)=>'<p>דוגמה '+(i+1)+' <audio controls preload="none" src="'+BU+'/clip?k='+encodeURIComponent(BK)+'&n='+n+'"></audio></p>').join('')+
+    (r.objected?'<p>ההתנגדות נשמרה.</p>':'<button class="ok go" id="object">יש לי התנגדות</button><p id="objection" role="status"></p>');
+  if(!r.objected)document.getElementById('object').onclick=async e=>{const b=e.target;b.disabled=true;
+    try{const response=await fetch(BU+'/object',{method:'POST',body:JSON.stringify({k:BK})});if(!response.ok)throw 0;await blindResult();}
+    catch(error){b.disabled=false;document.getElementById('objection').textContent='לא נשמר. נסו שוב.';}};
+}
+async function blind(){if(new URLSearchParams(location.search).has('result'))return blindResult();const q=await fetch(BU+'?k='+encodeURIComponent(BK));if(!q.ok)throw 0;B=await q.json();
+  if(B.model){try{await blindResult();}catch(e){m.textContent='בדיקת הקול עדיין בעבודה.';}return;}
   try{const o=JSON.parse(localStorage.getItem('blind')||'{}');if(o.k===BK)bi=+o.i||0;}catch(e){}blindNew();}
 function blindNew(){const x=B.s[bi];if(a)a.pause();if(!x){m.innerHTML='<div class="done">סיימת, תודה!<br><small>'+B.s.length+' משפטים · אפשר לסגור את הדף</small></div>';return;}
-  R={x,c:x.c.map(n=>({n,w:[]})),h:new Set(),best:null,cur:-1,er:''};blindDraw();}
+  R={x,c:x.c.map(n=>({n,w:[]})),h:new Set(),best:null,none:false,note:'',cur:-1,er:''};blindDraw();}
 function blindDraw(){const r=R,c=r.c[r.cur],left=r.c.length-r.h.size;
   m.innerHTML='<div class="top">משפט '+(bi+1)+' מתוך '+B.s.length+'</div><h1>איזה קול אומר את זה נכון?</h1><div class="pr">להשמיע כל קול. מילה שנשמעה לא נכון: לגעת בה.</div><div class="card"><div class="vs">'+
    r.c.map((y,i)=>'<button class="v'+(r.h.has(i)?' h':'')+(i===r.cur?' cur':'')+'" data-i="'+i+'">▶ '+(i+1)+(r.best===y.n?' ★':'')+(y.w.length?'<br><small>✗ '+y.w.length+'</small>':'')+'</button>').join('')+'</div><div class="er" id="er">'+r.er+'</div>'+
    '<div class="sent">'+r.x.t.split(' ').map((w,i)=>c?'<span class="w'+(c.w.includes(i)?' on':'')+'" data-i="'+i+'">'+esc(w)+'</span>':esc(w)).join(' ')+'</div>'+
    (c?'<button class="best'+(r.best===c.n?' on':'')+'" id="best">★ קול '+(r.cur+1)+' הכי נעים</button>':'')+
+   '<button class="best'+(r.none?' on':'')+'" id="none" aria-pressed="'+r.none+'">אף קול לא טוב</button>'+
+   '<p><label for="blind-note">הערה (לא חובה)</label> <input id="blind-note" maxlength="400"></p>'+
    '<button class="ok go" id="nx"'+(left?' disabled':'')+'>'+(left?'נשארו '+left+' קולות לשמוע':'המשפט הבא')+'</button></div>';
   m.querySelectorAll('.v').forEach(b=>b.onclick=()=>{const i=+b.dataset.i;if(a)a.pause();r.cur=i;r.er='';blindDraw();a=new Audio(BU+'/clip?k='+BK+'&n='+r.c[i].n);
     a.play().then(()=>{r.h.add(i);if(R===r)blindDraw();}).catch(e=>{if(R===r&&r.cur===i&&!(e&&e.name==='AbortError')){r.er='ההקלטה לא התנגנה. נסו שוב.';blindDraw();}});});
   m.querySelectorAll('.w').forEach(s=>s.onclick=()=>{const i=+s.dataset.i;c.w=c.w.includes(i)?c.w.filter(j=>j!==i):[...c.w,i];blindDraw();});
-  if(c)document.getElementById('best').onclick=()=>{r.best=r.best===c.n?null:c.n;blindDraw();};
-  document.getElementById('nx').onclick=async e=>{e.target.disabled=true;let k=false;try{k=(await fetch(BU+'/mark',{method:'POST',body:JSON.stringify({k:BK,i:bi,c:r.c,best:r.best})})).ok;}catch(x){}
+  if(c)document.getElementById('best').onclick=()=>{r.best=r.best===c.n?null:c.n;r.none=false;blindDraw();};
+  document.getElementById('none').onclick=()=>{r.none=!r.none;if(r.none)r.best=null;blindDraw();};
+  const note=document.getElementById('blind-note');note.value=r.note;note.oninput=()=>{r.note=note.value;};
+  document.getElementById('nx').onclick=async e=>{e.target.disabled=true;let k=false;try{k=(await fetch(BU+'/mark',{method:'POST',body:JSON.stringify({k:BK,i:bi,c:r.c,best:r.best,none:r.none,note:r.note})})).ok;}catch(x){}
     if(k){bi++;keepB();blindNew();}else{r.er='לא נשמר. נסו שוב.';blindDraw();}};}
 (BK?blind():load()).catch(()=>{m.textContent='שגיאה בטעינה. נסו לרענן את הדף.';});
 </script></html>'''
@@ -497,6 +512,16 @@ async function ttsAdmin(req,u,env){if(await evAuth(req,u,env,1))return true;cons
  return +(await kvGet(env,'ttskey:'+await sha(k)))>Date.now();}
 /* the Gemini models the voice tools may ask for (voicecheck.js MODELS takes turns between them, each has its own free daily limit) */
 const GM_OK=new Set(['gemini-2.5-flash','gemini-3.6-flash','gemini-3.5-flash','gemini-3-flash-preview','gemini-3.8-flash','gemini-flash-latest','gemini-3.5-flash-lite','gemini-3.1-flash-lite']);
+/* The listeners and text tools share the provider's Pacific-day quota. */
+async function geminiSlot(env,model,limit){
+ if(!env.DB)return true; /* KV-only test and preview workers rely on the provider limit. */
+ await dbInit(env);
+ const day=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Los_Angeles'}).format(new Date());
+ const row=await env.DB.prepare("INSERT INTO meta(k,v) VALUES(?,'1') ON CONFLICT(k) DO UPDATE SET v=CAST(v AS INTEGER)+1 WHERE CAST(v AS INTEGER)<? RETURNING v")
+  .bind('gemini-quota:'+day+':'+model,limit).first();
+ return !!row;
+}
+const geminiQuota=()=>J({ok:false,status:429,err:'shared Gemini daily quota reached'});
 async function tts(req,env,u){const adm=await ttsAdmin(req,u,env);
  if(!TTS_OPEN.has(req.method+' '+u.pathname)&&!ttsOwnKey(req.method,u)&&!adm)return J({error:'unauthorized'},401);
  const r=await ttsRoute(req,env,u,adm),key=u.searchParams.get('key');
@@ -522,19 +547,30 @@ async function ttsRoute(req,env,u,adm){if(u.pathname==='/api/tts/stats')return v
   const b=await req.json();if(b.m&&!GM_OK.has(b.m))return J({error:'model'},400);const t=String(b.t||'').slice(0,400),v=b.v||'he-IL-Chirp3-HD-Kore',rt=+b.r||0.9,want=String(b.n||t);
   const c=b.candidate&&await candidateAudio(env,await ttsKey(v,rt,t.trim()),b.candidate);
   if(b.candidate&&!c)return J({ok:false,why:'candidate changed'},409);
-  const au=c?new Response(c.bin):b.fresh?await tryTts(env,t,v,rt):await clip(req,env,new URL(u.origin+'/api/tts?t='+encodeURIComponent(t)+'&v='+encodeURIComponent(v)+'&r='+rt),true);if(!au.ok)return J({ok:false,why:'audio '+au.status},au.status===409?409:502);
+  let blindAudio;
+  if(Object.hasOwn(b,'blindClip')){
+   if(!env.DIAG_KEY||req.headers.get('x-admin-key')!==env.DIAG_KEY)return J({error:'unauthorized'},401);
+   const S=JSON.parse(await kvGet(env,'ttsblind')),n=b.blindClip?.n;
+   if(!S||S.k!==b.blindClip?.k||!S.s.some(x=>x.c.includes(n)))return J({error:'not found'},404);
+   const bin=await kvGet(env,await blindClip(n),'arrayBuffer');if(!bin)return J({error:'not found'},404);
+   blindAudio=new Response(bin,{headers:{'content-type':blindMime(bin)}});
+  }
+  const au=blindAudio|| (c?new Response(c.bin):b.fresh?await tryTts(env,t,v,rt):await clip(req,env,new URL(u.origin+'/api/tts?t='+encodeURIComponent(t)+'&v='+encodeURIComponent(v)+'&r='+rt),true));if(!au.ok)return J({ok:false,why:'audio '+au.status},au.status===409?409:502);
   const buf=new Uint8Array(await au.arrayBuffer());let bin='';for(let i=0;i<buf.length;i+=8192)bin+=String.fromCharCode.apply(null,buf.subarray(i,i+8192));
-  const prompt=b.blind?(v.startsWith('en-')?'Transcribe exactly what is said in this recording, by its sounds, even if a word sounds wrong or makes no sense. Do not correct or guess from context. Reply JSON {"heard":"<transcript>"}':
+  const prompt=blindAudio?
+   'Listen to this Hebrew clip. Transcribe the actual sounds, in broad Israeli Hebrew IPA, even for mistakes, unfamiliar words, or nonsense. Separate spoken words with spaces. Use ˈ before the stressed syllable of each multisyllabic word. Do not repair pronunciation or guess intended words from context. If unsure, set ipa to null. Separately give your opinion of naturalness: true if natural, false if unnatural, null if unsure. Return JSON only {"ipa":"<IPA>","natural":true}.':b.blind?(v.startsWith('en-')?'Transcribe exactly what is said in this recording, by its sounds, even if a word sounds wrong or makes no sense. Do not correct or guess from context. Reply JSON {"heard":"<transcript>"}':
     'תמלל בדיוק את מה שנשמע בהקלטה, בניקוד מלא, לפי הצלילים בפועל — גם אם יוצאת מילה אחרת ממה שהגיוני או משפט בלי היגיון. אל תתקן ואל תנחש לפי ההקשר: אם נשמע אַחְדוּת כתוב אַחְדוּת, אם נשמע אֲחָדוֹת כתוב אֲחָדוֹת. מספרים כתוב במילים, בדיוק כפי שנאמרו (למשל שְׁלוֹשָׁה או שָׁלוֹשׁ). החזר JSON בלבד: {"heard":"<התמלול בניקוד מלא>"}'):v.startsWith('en-')?('Listen. The speaker should say exactly: "'+want+'". Reply JSON {"heard":"<exact transcript>","ok":true|false,"issues":[{"word":"","heard_as":"","note":""}]} — ok=false if any word is mispronounced, unclear, skipped or added, or the stress is clearly wrong.'):
    ('הקשב להקלטה בעברית. הדובר אמור לומר בדיוק: "'+want+'". החזר JSON בלבד: {"heard":"<תמלול מדויק עם ניקוד מלא של מה שנאמר בפועל>","ok":true|false,"issues":[{"word":"<המילה בטקסט>","heard_as":"<איך נשמעה, בניקוד>","expected":"<ההגייה הנכונה בניקוד>","note":"<הסבר קצר>"}]}. ok=false אם מילה כלשהי נהגתה בתנועות שגויות, בהטעמה שגויה ברורה, דולגה, נוספה או לא ברורה. היה מחמיר — זה משחק לימודי לילד.');
+  if(!await geminiSlot(env,b.m||'gemini-2.5-flash',blindAudio?15:20))return geminiQuota();
   const g=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+(b.m||'gemini-2.5-flash')+':generateContent',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GEMINI_KEY},
-   body:JSON.stringify({contents:[{parts:[{inline_data:{mime_type:'audio/mp3',data:btoa(bin)}},{text:prompt}]}],generationConfig:{responseMimeType:'application/json',temperature:0}})});
+   body:JSON.stringify({contents:[{parts:[{inline_data:{mime_type:blindAudio?blindAudio.headers.get('content-type'):'audio/mp3',data:btoa(bin)}},{text:prompt}]}],generationConfig:{responseMimeType:'application/json',temperature:0}})});
   const gj=await g.json();const txt=((((gj.candidates||[])[0]||{}).content||{}).parts||[]).map(x=>x.text||'').join('');let res=null;try{res=JSON.parse(txt);}catch(e){}
   return new Response(JSON.stringify({ok:g.ok,status:g.status,res,raw:res?undefined:(txt||gj).toString().slice(0,500),err:gj.error&&gj.error.message}),{status:200,headers:JH});}
  if(u.pathname==='/api/tts/nikud'&&req.method==='POST'){/* text only: Gemini vocalizes up to 25 game sentences by their meaning (the intended reading) */
   if(!env.GEMINI_KEY)return new Response('{"ok":false,"why":"no GEMINI_KEY"}',{status:503,headers:JH});
   const b=await req.json();if(b.m&&!GM_OK.has(b.m))return J({error:'model'},400);const L=(Array.isArray(b.texts)?b.texts:[]).slice(0,25).map(x=>String(x).slice(0,400));
   const prompt='אלה משפטים ממשחק לימודי בעברית לילד בכיתה א׳-ב׳ (חשבון, קריאה, סיפורים). נקד כל משפט בניקוד מלא ומדויק לפי המשמעות בהקשר (למשל: 4 עֲשָׂרוֹת ו-7 אֲחָדוֹת, סְפָרוֹת של מספר). אל תשנה אותיות, מילים או סימנים — רק הוסף ניקוד. מספרים בספרות כתוב במילים מנוקדות, כפי שצריך לומר אותם בקול בעברית תקנית (התאמת מין לשם העצם שאחריהם, ו-2 לפני שם עצם = שְׁנֵי/שְׁתֵּי; מספר בודד או בתרגיל — בצורת הספירה: שָׁלוֹשׁ, שְׁתַּיִם). סימני חשבון כתוב במילים (וְעוֹד, פָּחוֹת, כָּפוּל, חֶלְקִי, שָׁוֶה). החזר JSON בלבד: מערך של מחרוזות באותו סדר ובאותו אורך. המשפטים: '+JSON.stringify(L);
+  if(!await geminiSlot(env,b.m||'gemini-3-flash-preview',20))return geminiQuota();
   const g=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+(b.m||'gemini-3-flash-preview')+':generateContent',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GEMINI_KEY},
    body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',temperature:0}})});
   const gj=await g.json();const txt=((((gj.candidates||[])[0]||{}).content||{}).parts||[]).map(x=>x.text||'').join('');let res=null;try{res=JSON.parse(txt);}catch(e){}
@@ -543,6 +579,7 @@ async function ttsRoute(req,env,u,adm){if(u.pathname==='/api/tts/stats')return v
   if(!env.GEMINI_KEY)return new Response('{"ok":false,"why":"no GEMINI_KEY"}',{status:503,headers:JH});
   const b=await req.json();if(b.m&&!GM_OK.has(b.m))return J({error:'model'},400);const q=k=>String(b[k]||'').slice(0,300);
   const prompt='קול הקראה עברי (Google Chirp3) מתעלם כמעט לגמרי מניקוד, ולכן מתקנים הגייה בכתיב חלופי באותיות בלבד (למשל אחדות נקראה אַחְדוּת, והכתיב אחאדות נקרא נכון אֲחָדוֹת). המילה: "'+q('w')+'" במשפט: "'+q('s')+'". ההגייה הרצויה: '+q('want')+'. כתיבים שכבר נוסו: '+JSON.stringify(b.tried||[])+'. כתיבים שנשמעו "חצי נכון": '+JSON.stringify(b.half||[])+'. הערת ההורה שהאזין: "'+q('note')+'". הצע 3 כתיבים חדשים ושונים זה מזה (אותיות עבריות בלבד, מותר מקף), שלא נוסו, לפי ההערה — למשל אמות קריאה (א/ו/י), הכפלת אות, החלפת אות דומה בצליל (ס/ש, כ/ח, ת/ט), או מקף בין הברות כדי להזיז הטעמה. החזר JSON בלבד: מערך של 3 מחרוזות.';
+  if(!await geminiSlot(env,b.m||'gemini-3-flash-preview',20))return geminiQuota();
   const g=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+(b.m||'gemini-3-flash-preview')+':generateContent',{method:'POST',headers:{'content-type':'application/json','x-goog-api-key':env.GEMINI_KEY},
    body:JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{responseMimeType:'application/json',temperature:0.4}})});
   const gj=await g.json();const txt=((((gj.candidates||[])[0]||{}).content||{}).parts||[]).map(x=>x.text||'').join('');let res=null;try{res=JSON.parse(txt);}catch(e){}
@@ -770,26 +807,110 @@ async function fix(req,env){if(req.method==='GET')return J(await fixWords(env,tr
 async function tryTts(env,t,v,rt){
  const bin=await synth(env,v,rt,t);if(!bin.length)return synthFail(bin);
  return new Response(bin,{headers:{'content-type':'audio/mpeg','cache-control':'public, max-age=86400'}});}
-/* #5759 /api/tts/listen/blind: the blind listening test on the listening page (?b=<k>). cf/tools/blindtest.js uploads the clips and the set (parent key DIAG_KEY);
-   the page reads and marks with the test's own key k. A clip is a bare number: which voice it is, only the script's private folder knows.
-   'ttsblind' = {k,s:[{t,c:[clip numbers]}]}, 'ttsblind:<i>' = the marks of sentence i {k,i,c:[{n,w:[word places]}],best}. The next test writes over all of it. */
+/* #5759, #6447 The public test link carries only its test key. The clip map,
+   model ratings and existing marks are private to the parent-key route. */
 const blindClip=async n=>'tts:'+await sha('blind|'+n);
-async function blind(req,env,u,p){const post=req.method==='POST',n=+(u.searchParams.get('n')||NaN),okN=x=>Number.isInteger(x)&&x>=0&&x<1000,bad=()=>J({error:'bad request'},400);
+const blindMime=a=>String.fromCharCode(...new Uint8Array(a).subarray(0,4))==='RIFF'?'audio/wav':'audio/mpeg';
+const blindObjectionMs=48*60*60*1000;
+const blindMap=(s,map)=>{
+ if(!map||typeof map!=='object'||Array.isArray(map))return false;
+ const clips=s.flatMap(x=>x.c);
+ return new Set(clips).size===clips.length&&Object.keys(map).length===clips.length&&
+  clips.every(n=>Object.hasOwn(map,n)&&typeof map[n]==='string'&&/^[a-z-]{1,32}$/.test(map[n]));
+};
+async function blind(req,env,u,p){
+ const post=req.method==='POST',n=+(u.searchParams.get('n')||NaN),okN=x=>Number.isInteger(x)&&x>=0&&x<1000;
+ const bad=()=>J({error:'bad request'},400),missing=()=>J({error:'not found'},404);
  const get=async k=>{try{return JSON.parse(await kvGet(env,k));}catch(e){return null;}};
- if(p==='/results'||p==='/set'||(p==='/clip'&&post)){if(!env.DIAG_KEY||(await sha(req.headers.get('x-admin-key')||''))!==(await sha(env.DIAG_KEY)))return J({error:'unauthorized'},401);
-  if(p==='/clip'){const b=await req.arrayBuffer();if(!okN(n)||!b.byteLength||b.byteLength>1500000)return bad();const k=await blindClip(n);if(await storeFull(env,k))return noClip('full');await kvPut(env,k,b);return J({ok:true});}
-  if(p==='/set'){let b;try{b=await req.json();}catch(e){}if(!post||!b||!/^[a-f0-9]{32}$/.test(b.k)||!Array.isArray(b.s)||!b.s.length||b.s.length>60||!b.s.every(x=>x&&typeof x.t==='string'&&x.t.length<=400&&Array.isArray(x.c)&&x.c.length<=12&&x.c.every(okN)))return bad();
-   await kvPut(env,'ttsblind',JSON.stringify({k:b.k,s:b.s.map(x=>({t:x.t,c:x.c}))}));return J({ok:true});}
-  const S=await get('ttsblind');if(!S)return J({error:'no test'},404);
-  const M=await Promise.all(S.s.map((x,i)=>get('ttsblind:'+i)));return J({k:S.k,marks:M.filter(x=>x&&x.k===S.k)});}
- const S=await get('ttsblind');let b=null;if(p==='/mark'&&post){try{b=await req.json();}catch(e){}if(!b)return bad();}
- if(!S||(b?b.k:u.searchParams.get('k'))!==S.k)return J({error:'not found'},404);
- if(p===''&&!post)return J({s:S.s});
- if(p==='/clip'){const a=S.s.some(x=>x.c.includes(n))?await kvGet(env,await blindClip(n),'arrayBuffer'):null;if(!a)return J({error:'not found'},404);
-  return new Response(a,{headers:{'content-type':String.fromCharCode(...new Uint8Array(a).subarray(0,4))==='RIFF'?'audio/wav':'audio/mpeg','cache-control':'private, max-age=86400'}});}
- if(b){const x=S.s[b.i],c=b.c,w=x?x.t.split(' ').length:0;if(!x||!Array.isArray(c)||c.length!==x.c.length||!c.every((y,j)=>y&&y.n===x.c[j]&&Array.isArray(y.w)&&y.w.length<=w&&y.w.every(q=>Number.isInteger(q)&&q>=0&&q<w))||!(b.best===null||x.c.includes(b.best)))return bad();
-  await kvPut(env,'ttsblind:'+b.i,JSON.stringify({k:S.k,i:b.i,c:c.map(y=>({n:y.n,w:y.w})),best:b.best}));return J({ok:true});}
- return J({error:'not found'},404);}
+ const put=(k,b)=>kvPut(env,k,JSON.stringify(b));
+ const S=await get('ttsblind');
+ if(['/results','/set','/map','/controls','/notified'].includes(p)||(post&&['/clip','/result'].includes(p))){
+  if(!env.DIAG_KEY||(await sha(req.headers.get('x-admin-key')||''))!==(await sha(env.DIAG_KEY)))return J({error:'unauthorized'},401);
+  if(p==='/clip'){
+   const b=await req.arrayBuffer();if(!okN(n)||!b.byteLength||b.byteLength>1500000)return bad();
+   if(S?.s.some(x=>x.c.includes(n)))return J({error:'active clip'},409);
+   const k=await blindClip(n);if(await storeFull(env,k))return noClip('full');await kvPut(env,k,b);return J({ok:true});
+  }
+  if(p==='/set'){
+   let b;try{b=await req.json();}catch(e){return bad();}
+   if(!post||!b||!/^[a-f0-9]{32}$/.test(b.k)||!Array.isArray(b.s)||!b.s.length||b.s.length>60||
+      !b.s.every(x=>x&&typeof x.t==='string'&&x.t.length<=400&&Array.isArray(x.c)&&x.c.length<=12&&x.c.every(okN))||
+      (b.map!==undefined&&!blindMap(b.s,b.map)))return bad();
+   if(b.k===S?.k||b.s.some(x=>x.c.some(n=>S?.s.some(y=>y.c.includes(n)))))return J({error:'active test'},409);
+   await put('ttsblind',{k:b.k,s:b.s.map(x=>({t:x.t,c:x.c})),map:b.map});return J({ok:true});
+  }
+  if(!S)return missing();
+  const slot='ttsblind:result:'+S.k, result=await get(slot);
+  if(p==='/results'&&!post){
+   const marks=await Promise.all(S.s.map((x,i)=>get('ttsblind:'+i)));
+   const byClip=new Map(marks.filter(x=>x&&x.k===S.k).flatMap(m=>m.c.map(c=>[c.n,{...c,none:!!m.none,note:m.note||''}])));
+   const current=result&&{...result,ratings:result.ratings.map(r=>({...r,parent:byClip.get(r.n)||null}))};
+   const notified=await get('ttsblind:notified:'+S.k),objected=!!await get('ttsblind:objected:'+S.k);
+   return J({...S,controls:await get('ttsblind:controls:'+S.k),result:current,notified,objected,
+    ready:!!(result&&result.id!=='neither'&&notified&&Date.now()-notified>=blindObjectionMs&&!objected),
+    marks:marks.filter(x=>x&&x.k===S.k)});
+  }
+  let b;try{b=await req.json();}catch(e){return bad();}
+  if(!post||b?.k!==S.k)return bad();
+  if(p==='/map'){
+   if(!blindMap(S.s,b.map))return bad();
+   if(S.map)return J({error:'map already installed'},409);
+   await put('ttsblind',{...S,map:b.map});return J({ok:true});
+  }
+  if(p==='/controls'){
+   const c=b.controls;
+   if(!Array.isArray(c)||c.length<10||c.length>80||new Set(c.map(x=>x?.n)).size!==c.length||
+      !c.every(x=>S.s.some(y=>y.c.includes(x?.n))&&['ipa','wrong'].every(k=>typeof x[k]==='string'&&x[k].length>0&&x[k].length<=500)))return bad();
+   if(result||await get('ttsblind:controls:'+S.k))return J({error:'controls already fixed'},409);
+   await put('ttsblind:controls:'+S.k,c);return J({ok:true});
+  }
+  if(p==='/result'){
+   if(result)return J({error:'result already recorded'},409);
+   const r=b.result,clips=S.s.flatMap(x=>x.c);
+   if(!S.map||clips.length!==80||!r||!Array.isArray(r.ratings)||r.ratings.length!==80||
+      new Set(r.ratings.map(x=>x?.n)).size!==80||!r.ratings.every(x=>clips.includes(x?.n)&&['good','bad','unknown'].includes(x.status))||
+      !Array.isArray(r.samples)||r.samples.length<2||r.samples.length>3||new Set(r.samples).size!==r.samples.length||
+      !r.samples.every(n=>clips.includes(n)))return bad();
+   const eligible=id=>{const group=r.ratings.filter(x=>S.map[x.n]===id);return group.length===40&&group.every(x=>x.status==='good');};
+   if(r.id!==(['google-plain','google-nikud'].find(eligible)||'neither'))return bad();
+   await put(slot,r);return J({ok:true});
+  }
+  if(p==='/notified'){
+   if(!result)return missing();
+   const key='ttsblind:notified:'+S.k;
+   if(!await get(key))await put(key,Date.now());
+   return J({ok:true});
+  }
+  return bad();
+ }
+ let b=null;
+ if(post){try{b=await req.json();}catch(e){return bad();}if(!b)return bad();}
+ if(!S||(post?b.k:u.searchParams.get('k'))!==S.k)return missing();
+ if(p===''&&!post)return J({s:S.s,model:S.s.length===40&&S.s.every(x=>x.c.length===2)||undefined});
+ if(p==='/clip'&&!post){
+  const a=S.s.some(x=>x.c.includes(n))?await kvGet(env,await blindClip(n),'arrayBuffer'):null;
+  if(!a)return missing();
+  return new Response(a,{headers:{'content-type':blindMime(a),'cache-control':'private, max-age=86400'}});
+ }
+ if(p==='/result'&&!post){
+  const result=await get('ttsblind:result:'+S.k);if(!result)return J({pending:true},202);
+  const label={'google-plain':'אותיות ללא ניקוד','google-nikud':'ניקוד',neither:'אף אפשרות לא מתאימה'}[result.id];
+  return J({label,samples:result.samples,unknown:result.ratings.filter(x=>x.status==='unknown').length,objected:!!await get('ttsblind:objected:'+S.k)});
+ }
+ if(p==='/object'&&post){
+  if(!await get('ttsblind:result:'+S.k))return missing();
+  await put('ttsblind:objected:'+S.k,true);return J({ok:true});
+ }
+ if(p==='/mark'&&post){
+  const x=S.s[b.i],c=b.c,w=x?x.t.split(' ').length:0;
+  if(!Number.isInteger(b.i)||!x||!Array.isArray(c)||c.length!==x.c.length||
+     !c.every((y,j)=>y&&y.n===x.c[j]&&Array.isArray(y.w)&&y.w.length<=w&&y.w.every(q=>Number.isInteger(q)&&q>=0&&q<w))||
+     !(b.best===null||x.c.includes(b.best))||(b.none!==undefined&&typeof b.none!=='boolean')||(b.none&&b.best!==null)||
+     (b.note!==undefined&&(typeof b.note!=='string'||b.note.length>400)))return bad();
+  await put('ttsblind:'+b.i,{k:S.k,i:b.i,c:c.map(y=>({n:y.n,w:y.w})),best:b.best,none:!!b.none,note:b.note||''});return J({ok:true});
+ }
+ return missing();
+}
 /* #6052, #6418: show parent-key instructions on the listening and review pages when access is denied. */
 const ttsKeyPage=(req,u,r)=>r.status!==401||req.method!=='GET'||!['/api/tts/listen','/api/tts/review'].includes(u.pathname)?r:
  new Response('<!doctype html><html lang="he" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>האזנה לקול</title><body style="font:21px system-ui,Arial;background:#f6f2e8;color:#222;text-align:center;padding:40px 16px">כדי לפתוח את הדף, מוסיפים בסוף הכתובת <bdi dir="ltr">?key=</bdi> ואחריו את מפתח ההורה.</body></html>',{status:401,headers:{'content-type':'text/html; charset=utf-8','cache-control':'no-store'}});
@@ -842,7 +963,7 @@ async function sizes(env){const v=voiceDbs(env)||[];let next;if(v.length){await 
  return {main:await dbSize(env.DB),voice:await Promise.all(v.map(dbSize)),limit:VOICE_LIMIT,next};}
 /* #5789 POST /api/tts/move?after=<key>: a few clips of the game database are copied to their voice database, the copy is read back, and only a matching one
    is removed from the game database (a copy that differs is removed from the voice database instead). A newer clip already there (made after the change)
-   is kept and replaces the old one, as a new recording always did. Only tts_audio. ?left=1 also counts the clips left: it reads every row, so the caller asks once, not on every call. Small batches: D1 allows 50 queries a call and the free plan
+   is kept and replaces the old one, as a new recording always did. Only tts_audio. ?left=1 also counts the clips left: it reads every row, so the caller asks once, not on every call, and at the daily limit it is not counted. Small batches: D1 allows 50 queries a call and the free plan
    10 ms CPU; MOVE_DAY a day, the 100k row writes a day are shared with the saves. Caller: ci/deploy_ci.py voicemove. */
 const MOVE_N=8,MOVE_DAY=4000;
 const sameBytes=(a,b)=>{const x=new Uint8Array(a),y=new Uint8Array(b);return x.length===y.length&&x.every((n,i)=>n===y[i]);};
@@ -852,7 +973,7 @@ async function move(req,env,u){if(req.method!=='POST')return J({error:'method'},
  const day='voicemove:'+today(),used=+((await env.DB.prepare('SELECT v FROM meta WHERE k=?').bind(day).first())||{}).v||0;
  const left=async()=>u.searchParams.has('left')?{left:(await env.DB.prepare('SELECT COUNT(*) AS n FROM tts_audio').first()).n}:{};
  const n=Math.min(MOVE_N,Math.max(1,+u.searchParams.get('n')||MOVE_N),MOVE_DAY-used);
- if(n<=0)return J({ok:true,moved:0,bad:0,more:false,why:'daily',...await left()});
+ if(n<=0)return J({ok:true,moved:0,bad:0,more:false,why:'daily'});
  const rows=(await env.DB.prepare('SELECT key,bin,created FROM tts_audio WHERE key>? ORDER BY key LIMIT ?').bind(u.searchParams.get('after')||'',n).all()).results;
  let moved=0,bad=0;
  for(const r of rows){if(r.bin==null){bad++;continue;}
@@ -894,8 +1015,8 @@ async function vstats(req,env,u){const bad=()=>J({error:'bad request'},400);
    background with ctx.waitUntil: at most QN new per batch, a batch at most every QGAP ms (Google: 20 a minute, shared
    with the game itself), at most QDAY new a day (KV free tier: 1000 writes a day, shared with family saves).
    All state is one KV key 'ttsq' = {q:[item...],at,day,n,f}; item = text (game voice) or [text,voice,rate].
-   #6123 f = {item id: failed tries}: a sentence with no audio, a Google 5xx or a clip that is not stored goes to the end of the queue and is dropped after QTRY tries
-   (each may be billed). The batch ends there; "at" is stored after every call to Google. Another Google refusal (403, 429) is not the sentence's fault: it stays first, not counted.
+   #6123 f = {item id: failed tries}: a sentence with no audio or a clip that is not stored goes to the end of the queue and is dropped after QTRY tries
+   (each may be billed). The batch ends there; "at" is stored after every call to Google. A Google 5xx or failed fetch also moves it to the end, without using a retry, so one failing sentence does not hold the others. Another service refusal (403, 429) leaves it first.
    Per batch: one write per new sentence + the queue once + the month counter once. */
 const QN=5,QGAP=30000,QDAY=300,QMAX=10000,QTRY=3;let qAt=0;
 const today=()=>new Date().toISOString().slice(0,10);
@@ -916,21 +1037,21 @@ async function queue(req,env){
  return J({ok:true,added,left:s.q.length,doneToday:s.n});}
 async function qRun(env){if(!env.GOOGLE_TTS_KEY)return;const now=Date.now();if(now-qAt<QGAP)return;qAt=now;
  const s=await qLoad(env);if(!s.q.length||s.n>=QDAY||now-(s.at||0)<QGAP)return;
- const done=new Set();let made=0,looked=0,tried=false,bad=null;const du=await dayUsed(env);
+ const done=new Set();let made=0,looked=0,tried=false,bad=null,free=false;const du=await dayUsed(env);
  for(const x of s.q){if(made>=QN||s.n>=QDAY||looked>=4*QN)break;looked++;const i=qItem(x),t=i[0],v=i[1],r=+i[2];
   const key=await ttsKey(v,r,t);
   if(await pendingKey(env,key)||await kvGet(env,await publishedKey(env,key),'arrayBuffer')){done.add(qId(x));continue;}
   if(du+made>=bgBudget(env)||await storeFull(env,key))break;
   const bin=await synth(env,v,r,t);if(bin.why)break;/* cap or counter: stop */
   tried=true;if(bin.status===400){done.add(qId(x));continue;}/* 400: Google will never make it */
-  if(!bin.length){if(bin.status===204||bin.status>=500)bad=x;break;}
+  if(!bin.length){if(bin.status===204||bin.status>=500){bad=x;free=bin.status>=500;}break;}
   try{await stageClip(env,key,bin);}catch(e){bad=x;break;}
   made++;s.n++;done.add(qId(x));}
  if(made)await dayPut(env,du+made);
  if(!done.size&&!tried)return;
  const s2=await qLoad(env);/* read again so sentences queued meanwhile are kept */
  s2.q=s2.q.filter(x=>!done.has(qId(x)));for(const i of done)delete s2.f[i];
- if(bad){const b=qId(bad),n=s2.q.length;s2.q=s2.q.filter(x=>qId(x)!==b);if(s2.q.length<n){s2.f[b]=(s2.f[b]||0)+1;if(s2.f[b]<QTRY)s2.q.push(bad);else delete s2.f[b];}}
+ if(bad){const b=qId(bad),n=s2.q.length;s2.q=s2.q.filter(x=>qId(x)!==b);if(s2.q.length<n){s2.f[b]=(s2.f[b]||0)+(free?0:1);if(s2.f[b]<QTRY)s2.q.push(bad);else delete s2.f[b];}}
  s2.at=now;s2.day=s.day;s2.n=s.n;await kvPut(env,'ttsq',JSON.stringify(s2));}
 /* the list of all game sentences (pregen.js POSTs it, texts or {t,v,r}; one KV write), for "download all voices to this device" */
 const ttsUrl=x=>{const i=qItem(x);return '/api/tts?t='+encodeURIComponent(i[0])+'&v='+i[1]+'&r='+i[2];};

@@ -49,21 +49,26 @@ try: R.merge_ok_wait(5700, H5); raise SystemExit("did not wait")
 except R.MergeOkWaiting as e: assert e.model and e.kind == "owner-label" and cards == [], (e.kind, cards); R.merge_ok_hold(5720, e)
 assert starts[-1] == "approver-5700" and R.held_merge_ok(5720, {"sha": H5}) is True, starts
 
-# 2. owner-only: no approver run, the owner card stays
+# 2. a file of the owner's fixed list (#5299): no approver run, the owner card stays
+PLAIN = list(FILES); FILES[:] = [{"path": ".claude/settings.json", "status": "modified"}]
 starts.clear(); H3 = "c" * 40; passed(60, H3)
 ko = ["keep-owner", "owner-merge"]
 assert R._approver_ask(60, H3, [61], {"labels": ko}) is False and starts == []
 cards, alarms = step(row(60, 61, H3, ko))
 assert [c["pr"] for c in cards] == [60] and starts == [] and alarms == [], (cards, alarms)
-# ... also when keep-owner sits only on the issue (the PR's own labels show owner-merge alone): the card is not retired
+# ... also when the PR's own labels show owner-merge alone: the card is not retired
 assert merge_ok.approver_working(60, H3, [61]) is False
 
 # ... #6000: the log says the owner-only reason, never "the Opus review carries" (that line hid the cause of #5937)
 logs = []; real_log, R.log_to = R.log_to, lambda log, m: logs.append(m)
 H6 = "9" * 40; passed(62, H6)
 assert R._approver_ask(62, H6, [63], {"labels": ko}) is False and starts == []
-assert any("stays with the owner: labelled keep-owner" in m for m in logs) and not any("carries" in m for m in logs), logs
+assert any("stays with the owner: changes rules, permissions or settings" in m for m in logs) and not any("carries" in m for m in logs), logs
 assert "carries" not in R.approver_not_started_why(62, H6, [63])
+# ... #5299: the label keep-owner alone is the approver's: it starts, no owner card
+FILES[:] = PLAIN; H7 = "8" * 40; passed(66, H7)
+assert R._approver_ask(66, H7, [67], {"labels": ko}) is True and starts == ["approver-66"], starts
+starts.clear()
 # ... a PR with no owner reason and no approver kind still says that the review carries
 logs.clear(); passed(64, H6)
 assert R._approver_ask(64, H6, [65], {"labels": []}) is False and any("the Opus review carries" in m for m in logs), logs

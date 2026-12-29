@@ -140,6 +140,10 @@ NO_CARDS = ("No permission cards (#6034): nobody is there to answer a permission
             "Read a saved tool output (a file under tool-results) only with the Read tool, never with sed or another shell command. "
             "Never call an environment tool (get_environment, update_environment, create_environment): a missing host, key or setting is a `QUESTION:` comment.")
 
+# #6467: in every cloud prompt whose run changes files: a script written and run by the shell is judged whole by guard #800 and refused.
+EDIT_TOOLS = ("Change and create files with the Edit and Write tools, never with a script or heredoc you write and send through the shell; "
+              "if the guard refuses a command, stop and report, and try no other way. ")
+
 def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None, take_as=None):
     """#289: start a cloud session in a short-lived herdr terminal and return at once (no 180 s wait for its URL), so a
     watchdog tick can start one. -> {ok, error}. name: window name (default remote-<n>); desk (#306): label role=desk."""
@@ -651,17 +655,20 @@ def verdict_from(comments):
 
 def review_status(pr, run=sh, since=None, repo=None):
     """#134: the cloud reviewer's verdict comment on the PR -> {state: done|working, line, body}. since = ISO UTC start of this review round."""
-    rc, out = rest(run, "pr", "view", pr, "--repo", repo or repos.pr_repo(), "--json", "comments")   # #792: the PR's repo
     comments, extra = [], {}
+    rc, out = 1, ""
     try:
+        rc, out = rest(run, "pr", "view", pr, "--repo", repo or repos.pr_repo(), "--json", "comments")
         if rc != 0: raise ValueError
         new = [c for c in json.loads(out).get("comments", []) if not since or c.get("createdAt", "") >= since]
         mine = trust.only(new)
         comments = [c.get("body", "") for c in mine]
         ignored = sum(1 for c in new if c not in mine and VERDICT.search(c.get("body") or ""))      # #6384: named in the block, never read
         if ignored: extra["untrusted"] = ignored
-    except ValueError:
-        extra["error"] = (out or "").strip()[:200] or f"exit {rc}"      # #6384: a failed read is not 'no verdict'
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        extra["error"] = str(exc)[:200]
+    except (ValueError, AttributeError, TypeError):
+        extra["error"] = ((out or "").strip()[:200] or f"exit {rc}") if rc else "invalid PR comments response"
     line, body = verdict_from(comments)
     return {"state": "done" if line else "working", "line": line, "body": body, "comments": comments, **extra}   # #2051: every comment of the round (a TOKENS line may sit beside the VERDICT)
 

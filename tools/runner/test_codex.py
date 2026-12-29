@@ -412,7 +412,8 @@ class Env(T.Env):
         self.busy, self.owner_id, self.private, self.runs = (lambda: busy), "U1", home, TMP / "runs"
         shutil.rmtree(self.runs, ignore_errors=True)
         self.owner_sessions, self.gh_hosts, self.limits = TMP / "no-sessions", None, {"poll_s": 0.05, "start_pct": 75, "max_pct": 80}
-        self.pr, self.state, self.labels, self._points = pr, state, labels, points
+        self.pr, self.state, self.labels, self._points = pr, state, set(labels), points
+        self.events = []
         self.gh, self.said, self.stats, self.ran = [], [], [], []
         self.say = self.said.append
     def stat(self, n, event, **f): self.stats.append((n, event, f))
@@ -420,12 +421,26 @@ class Env(T.Env):
     tester = ""; merge_state = "MERGEABLE"; going = False
     def ci_going(self, n, pr): return self.going
     def tester_points(self, n): return self.tester
+    held = ""
+    def merged_hold(self, n): return self.held
     def mergeable(self, pr): return self.merge_state
     def sh(self, cmd, cwd=None):
         cwd = cwd or self.main
         self.ran.append(cmd)
         if cmd[0] == "gh":
             self.gh.append(cmd)
+            if cmd[1:3] == ["api", "user"]: return 1, "403"
+            if cmd[1:3] == ["api", "--paginate"]: return 0, "\n".join(map(json.dumps, self.events))
+            if cmd[1:3] == ["issue", "edit"]:
+                if "--add-label" in cmd:
+                    self.labels.add("hand")
+                    event = "labeled"
+                else:
+                    self.labels.discard("hand")
+                    event = "unlabeled"
+                self.events.append({"id": len(self.events) + 1, "event": event,
+                                    "actor": {"id": 1, "type": "Bot"}, "label": {"name": "hand"}})
+                return 0, ""
             if cmd[1:3] == ["issue", "view"]: return 0, json.dumps({"title": "Tidy a.txt", "state": self.state, "labels": [{"name": x} for x in self.labels]})
             if cmd[1:3] == ["pr", "list"]: return 0, json.dumps([{"number": self.pr}] if self.pr else [])
             if cmd[1:3] == ["pr", "create"]:
@@ -471,6 +486,10 @@ check(not env.codex.folder.exists(), "the task folder of a finished run is remov
 pushes = [c for c in env.ran if "push" in c]
 check(pushes and all("core.hooksPath=" + os.devnull in c and not any(a.startswith(("-f", "--force", "+")) for a in c) for c in pushes), "never forced, hooks off")
 check(all("core.hooksPath=" + os.devnull in c for c in env.ran if c[0] == "git" and ("commit" in c or "push" in c)), "no hook runs code Codex wrote")
+
+# #6583: a task whose PR is merged gets no new build, also not a start by hand; a fix round of an open PR is not one
+env = Env(Codex({"a.txt": "codex\n"})); env.held = "waits for the after-merge step: its PR #9 is merged (#5562)"
+check(go(env, 1) == 1 and "#9 is merged" in env.said[-1] and not env.system.calls and not env.gh[1:], f"a run on a merged task starts nothing: {env.said} {env.gh}")
 
 env = Env(Codex({"b.txt": "fix\n"}), pr=77)
 check(go(env, 1, "fix") == 0 and "fix this" in env.codex.prompt and env.said[-1] == "RESULT: DONE #77" and env.stats[0][1] == "fix_done", f"a fix run on the same branch: {env.said}")
@@ -643,7 +662,7 @@ check(T.check_plan("run", 74.0, 1000, 1000, LIM) == "" and "75%" in T.check_plan
 check(T.check_plan("fix", 79.9, 1000, 1000, LIM) == "" and T.check_plan("fix", 80.0, 1000, 1000, LIM) != "", "a fix: 79.9 goes on, 80 is refused")
 check("old" in T.check_plan("run", 10.0, 0, 3 * 3600 + 60, LIM) and "unknown" in T.check_plan("run", None, 0, 0, LIM), "a stale or missing reading refuses")
 check("181 min" in T.check_plan("run", 10.0, 0, 181 * 60, LIM), "it says how old the reading is")
-check(T.limits(type("E", (), {})())["start_pct"] == 50 and T.limits(type("E", (), {"limits": {"start_pct": 40}})())["max_pct"] == 60, "defaults 50 / 60 (#5061), settable")
+check(T.limits(type("E", (), {})())["start_pct"] == 75 and T.limits(type("E", (), {"limits": {"start_pct": 40}})())["max_pct"] == 80, "defaults 75 / 80 (#6599), settable")
 
 for pct, n, want in ((74.0, 20, 0), (75.0, 21, 1), (80.0, 22, 1)):
     c = Codex({"a.txt": f"p{n}\n"}); c.pct = pct
@@ -681,7 +700,7 @@ check(go(env, 34) == 1 and len(c.pings) == 1 and not c.prompt, "an unknown readi
 # the first approval is recorded and reused: the fix needs no new words; an unapproved task still does
 env = Env(Codex({"a.txt": "first\n"}))
 check(go(env, 25) == 0 and T.approved(env, 25), "first run with the owner's words records the approval")
-check("run it with codex" not in T.approval_file(env, 25).read_text(), "the approval holds a hash, not the words")
+check("run it with codex" not in T.approval_file(env.runs, 25).read_text(), "the approval holds a hash, not the words")
 env.codex = Codex({"b.txt": "fix\n"}); env.system = Sys(env.codex); env.pr = 77
 check(go(env, 25, "fix", quote="") == 0 and "fix this" in env.codex.prompt, f"a fix of an approved task needs no new words: {env.said[-1]}")
 env2 = Env(Codex({"b.txt": "fix\n"}), pr=78)

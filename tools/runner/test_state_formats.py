@@ -417,7 +417,8 @@ STATE_FILES = {
 }
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
-OTHER = {"free_lane_alarm.json": "New in #5714, with no older format to migrate."}
+OTHER = {"free_lane_alarm.json": "New in #5714, with no older format to migrate.", "nightly_dated.json": "New in #6465, with no older format to migrate; a missing or bad file is read as nothing done.",
+         "owner_merge_audit.json": "New in #6493, with no older format to migrate; a missing or bad file is read as nothing checked yet (the last day is read)."}
 APPEND_LOG = "append-only log (a line per event; readers skip a bad line)"
 GOV_ROUTE = "rebuilt each pass from the live warnings; an unreadable file means a warning is routed to the governor once more (#3311)"
 CANARY_DAY = "one date a day; an unreadable file means the canary is sent once more (#3151)"
@@ -453,6 +454,7 @@ OTHER["audit.jsonl"] = APPEND_LOG
 OTHER["auto.lock"] = "#4156: a lock file (one automatic Codex fix pass at a time, older than 70 min = stale), no content to read"
 OTHER["auto_wait_pr.json"] = "#5830: {issue: [checked at, held]} of the last pr_waits read, read with a {} default; a missing or bad file means each held task is read once more"
 OTHER["backup_drive.json"] = "#5321: {connected_at, checked_at, tried_at, error, alarmed, carded, card_at, setup_said, counts, held, held_alarmed, attempt: {at, pid, peak_mb} while an upload runs (#6017)} read with a {} default; a missing or bad file means one more upload now, a fresh 26 h clock, no earlier counts to compare with (#5697) and at worst one repeated alarm"
+OTHER["beat.json"] = "#6449: not runner state: the manager's own check writes it in its folder; progress_alarm reads it with a default, a missing or bad file means the manager is silent"
 OTHER["bench_issues.json"] = STATIC_DATA
 OTHER["blocker_hygiene.json"] = "#5067: {last, share_told, skip: {issue: time}} read field by field with defaults; a missing or bad file means at worst one more blocked-share alarm and the live reads again"
 OTHER["board.json"] = DISPLAY_ONLY
@@ -479,6 +481,7 @@ OTHER["creator_score.json"] = "#4315: {day}, read with a default; a missing or b
 OTHER["credit_cap.lock"] = LOCK_BEAT
 OTHER["credit_review_ledger.jsonl"] = APPEND_LOG
 OTHER["cutover_stall.json"] = "#6265: {blockers, since, alarmed}; a missing or unreadable file restarts the 24-hour observation"
+OTHER["d1_budget.json"] = "#6442: config, not runner state: committed, read-only; d1_meter_tick.py reads its brake shares"
 OTHER["date_checks.json"] = "#4486 rule 33: {issue: {date, cmd, judge, result, ts, detail}} of date_check.py, read with a {} default; a missing or bad file means the dated checks are recorded again from the task texts (a check that already ran may run once more)"
 OTHER["day_starts.json"] = "#4957: {day, count, alarmed} read with a {} default; any other day, a missing or bad file means the count starts at 0 (one more day of starts is allowed)"
 OTHER["desks.json"] = DISPLAY_ONLY
@@ -529,6 +532,7 @@ OTHER["hygiene_history.json"] = "#4343: {day: waste numbers} for the 7-days-befo
 OTHER["hygiene_summary.json"] = "#4343: {day sent, numbering per day}, read with a default; a missing or bad file means the summary may be sent again once"
 OTHER["idle_alarm.json"] = "#5527: {since, alarmed} the idle alarm's clock, read with a {} default; a missing or bad file starts the 10 min clock again"
 OTHER["idle_lanes.jsonl"] = APPEND_LOG
+OTHER["inbox_waits.json"] = "New in #6445, with no older format to migrate; {first_seen, notified, review_day, report, reports} read with .get defaults, a missing or bad file starts the wait clocks from each issue's last update (#6593 adds holds, guard_sent, decide_at, all read with .get)"
 OTHER["inspector_mod.json"] = DISPLAY_ONLY
 OTHER["inspector_notes.json"] = "#3357: {alarm_day}, read with a default; a missing or bad file means the one daily alarm may be sent again once"
 OTHER["inspector_queue.lock"] = LOCK_BEAT
@@ -640,6 +644,7 @@ OTHER["usage_hist.jsonl"] = APPEND_LOG
 OTHER["usage_sessions.jsonl"] = APPEND_LOG
 OTHER["vapid_backup.json"] = OTHER_TOOL
 OTHER["wait.json"] = OTHER_TOOL
+OTHER["wait_checks.json"] = "New in #6593, with no older format; {done: {issue: {asked, at, result}}} read with .get, a missing or bad file checks an overdue task once more"
 OTHER["watchdog.beat"] = LOCK_BEAT
 OTHER["watchdog.lock"] = LOCK_BEAT
 OTHER["windows.json"] = "#5327: what the other machine's commands said, sent to the PC's lanes pane (switch.op_view, away_view.py) and rewritten every minute; the pane reads each in a try, a missing or bad file shows 'unavailable' until the next round"

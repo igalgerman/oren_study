@@ -242,14 +242,14 @@ check(not [c for c in calls if c[:2] in (("issue", "create"), ("issue", "edit"))
 # ---------- review round 1 fixes: cloud side runs post ONE comment, a tie-breaker PARK applies the run-cap park, the state lands in .runs/
 post_cmd = "gh pr comment 5 --repo o/r --body-file <file>"
 for nm, pl, pr_ in (("second", S.second_prompt(5, "o/r", [sf], post_cmd), S.second_prompt(5, "o/r", [sf])), ("tiebreak", S.tiebreak_prompt(5, "o/r", "x", "h", post_cmd), S.tiebreak_prompt(5, "o/r", "x", "h"))):
-    check("post nothing" not in pl and post_cmd in pl and "ONE comment" in pl, f"{nm}: a cloud run is told to post one PR comment, never 'post nothing'")
+    check("post nothing" not in pl and S.post_how(post_cmd) in pl and "ONE comment" in pl, f"{nm}: a cloud run is told to post one PR comment, never 'post nothing'")
     check("post nothing" in pr_ and "gh pr comment" not in pr_, f"{nm}: a local run still posts nothing")
 seen_post = []
 def mk_post_side(ans):
     def side(tag, prompt): seen_post.append((tag, prompt)); return ans[tag]
     return side
 R.severity_round(110, 5, 1, sec_rv, "VERDICT: FIX token in the log", side=mk_post_side({"second": f"SECOND: CONFIRM fp:{fp}\nVERDICT: FIX x"}), poster=poster, state_runs=RD, post=post_cmd)
-check(seen_post and post_cmd in seen_post[0][1] and "post nothing" not in seen_post[0][1], "severity_round hands the post command to the second reviewer prompt")
+check(seen_post and S.post_how(post_cmd) in seen_post[0][1] and "post nothing" not in seen_post[0][1], "severity_round hands the post command to the second reviewer prompt")
 
 stages, comments_, flags = [], [], []
 real_on_cap, real_cap_adapters, real_disable = R.run_cap.on_cap, R.cap_adapters, R.disable_auto

@@ -411,6 +411,7 @@ def pull_site(opens, c, st):
     since = max(0, int(st[pk] * 1000) - 86_400_000) if st.get(pk) else 0
     code, d = http("GET", c["url"].rstrip("/") + f"/api/console/questions?state=answered&lite=1&since={since}", rk)
     if code != 200: log(f"answers not read (HTTP {code}); retried next tick"); return True
+    import merge_ok as MOK
     t_read = time.time()
     done, failed = set(st.get("pulled", [])), False
     for r in d.get("questions", []):
@@ -423,7 +424,9 @@ def pull_site(opens, c, st):
             elif asked_id(r) not in st.get("asked_back", {}): done.add(dk)      # #5929: a card he asked back on still waits for its answer
             continue
         if k not in opens[repo]: continue
-        via = r.get("via") if r.get("via") in ("console", "chat-card") else "console"
+        via = r.get("via")
+        if via not in MOK.CONSOLE_VIA:                    # #5709: the site writes only these two; any other row is no answer of his: not relayed, the card opens again
+            asked_back(st, r); log(f"answer for {repo}|{k} not taken: it did not come from his console (via {str(via)[:20]!r})"); continue
         res = QW.answer(k, r["answer"], via=via, **({} if repo == R.REPO else {"repo": repo}))
         if res.get("question_back"): asked_back(st, r)      # a question back is no answer: it stays open
         else:

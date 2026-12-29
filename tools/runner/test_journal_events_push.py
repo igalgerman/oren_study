@@ -159,6 +159,22 @@ try:
     assert JV._load(Path(TMP))["events"]["sent"] == 1, "a failed push does not use the cap up"
 finally: JV.EVENTS_DAY, JV.EVENTS_DAY_INFO = _cap; JV.CM.log = CM_log
 
+# ---- 7c. #5998 the console enforces the cap for all pushers: rows it refuses (`capped`) are passed by the cursor, not retried, and logged once a day
+reset(); s = Site(); d0 = NOW - NOW % 86400 + 3600
+def full(*a): Site.http(s, *a); return 200, {"ok": True, "added": 0, "dup": 0, "skipped": 0, "capped": len(a[3]["events"])}
+logs = []; CM_log, JV.CM.log = JV.CM.log, logs.append
+try:
+    for k, t in enumerate((d0, d0 + 100)):
+        add(k, t, ts=t, correlation_id=f"full{k}")
+        assert JV.events_tick(now=t + 60, c=C, http=full, runs=TMP) is False, "a refusal for the cap is not a failed push"
+    assert [[e["c"] for e in r["events"]] for r in s.reqs] == [["full0"], ["full1"]], "a refused row is not sent again"
+    assert sum("console refused" in l for l in logs) == 1, logs
+    add(2, d0 + 86400, ts=d0 + 86400, correlation_id="full2"); assert JV.events_tick(now=d0 + 86460, c=C, http=full, runs=TMP) is False
+    assert sum("console refused" in l for l in logs) == 2, ("one line a day", logs)
+finally: JV.CM.log = CM_log
+assert {e["correlation_id"] for e in J.read(since=d0 - 100, runs=TMP)} == {"full0", "full1", "full2"}, "a refused row stays in this machine's journal"
+assert (JV.EVENTS_DAY, JV.EVENTS_DAY_INFO) == tuple(int(re.search(n + r"=(\d+)", (ROOT / "tools/console/console_part.js").read_text(encoding="utf-8"))[1]) for n in ("CON_EVT_DAY", "CON_EVT_DAY_INFO")), "#5998 the server holds the same two numbers"
+
 # the migration really has the four indexes the budget counts (kind+ts and project+ts carry the chip and project filters: no table scan)
 mig = (ROOT / "tools/console/migrations/0015_events.sql").read_text(encoding="utf-8")
 assert len(re.findall(r"CREATE INDEX IF NOT EXISTS", mig)) == 5 and "events(severity,ts)" in mig and "events(kind,ts)" in mig and "events(project,ts)" in mig and "events(issue,ts)" in mig and "events(ts)" in mig, mig

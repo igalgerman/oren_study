@@ -272,7 +272,7 @@ def give_back(R, n, skip_until=None):
 
 CLAUDE_TAKES = "Runner: the Codex fix run pushed nothing; Claude takes over this PR with its own fix rounds."
 
-OWN_FIXES = ("codex",)      # the harnesses whose fix rounds run by themselves (codex_auto.py)
+OWN_FIXES = ("codex",)      # codex_auto.py handles fixes while Codex still owns the PR (#6545)
 
 def pr_open(R, n, name):
     """#6185: harness `name` opened the PR of n and its run is over. One with no fix rounds of its own: the task is a ready one of Claude's lanes again, which find the PR and go on
@@ -281,10 +281,11 @@ def pr_open(R, n, name):
     if name in OWN_FIXES: R.set_labels(n, remove=["in-progress"])
     else: R.set_labels(n, add=["ready-for-agent"], remove=[NL.HAND, "in-progress"])
 
-def to_claude(R, n):
+def to_claude(R, n, *, remove_hand=True):
     """#6272, called by codex_auto.py: a Codex PR whose fix run pushed nothing goes to a Claude lane: no `hand`, ready, and the record says Claude, so the
     executor does not get it (has_it, task_trigger). -> False when GitHub did not take the labels (tried again next pass)."""
-    if not R.set_labels(n, add=["ready-for-agent"], remove=[NL.HAND, "in-progress"]): return False
+    remove = [NL.HAND, "in-progress"] if remove_hand else ["in-progress"]
+    if not R.set_labels(n, add=["ready-for-agent"], remove=remove): return False
     end_extra(n, R.RUNS)
     P.note_record(n, "worker", _claude("sonnet", "medium"), R.RUNS)      # Codex stays in `moves`: it never reviews its own code
     R.gh("issue", "comment", str(n), "--body", CLAUDE_TAKES)
@@ -577,10 +578,12 @@ def test_ask(R, n, pr, level):
             "At least one scenario is a case the Acceptance list does not name. Until they are written open no other file of `_factory/` and not the preview. Only after that read the rest. Do not drop or soften a scenario because of the code. "
             "Then start the PR's preview in this folder, as a background command that keeps running: `node oren2/ci/local_preview.js` "   # game-tree-ok (#1378): prompt text, run in the plain copy of the GAME checkout
             f"(#6163: the PR's real page and server code with a temporary database of its own; it is ready when it prints `PREVIEW READY {url}`; a restart begins with an empty database). "
-            "Use the network for that preview only. " + R.tester.play(level, url)
+            "Use the network for those previews only. " + R.tester.play(level, url)
             + " (`_factory/open_prs.txt`: look for one on the same screen). Fit issues are FAIL only for wrong behaviour; polish goes as a note in your message. "
+            + R.tester.main_rule("start `node _factory/main/oren2/ci/local_preview.js --port 8789` (a copy of current main; its commit is in `_factory/main_commit.txt`)",   # game-tree-ok (#1378): prompt text, run in the plain copy of the GAME checkout
+                                 "`_factory/open_issues.txt`") + " "
             "Save screenshots of the changed screens as png files in `_factory/shots/`: they stay with the factory. "
-            "Your final message: each scenario with pass or fail (`SCENARIO 1: <steps> -> pass|fail`; wrong behaviour in one is FAIL) and, on its own last line, `TEST: PASS` or `TEST: FAIL <exact repro steps>` (no backticks). "
+            "Your final message: each scenario with pass or fail (`SCENARIO 1: <steps> -> pass|fail`; wrong behaviour in one is FAIL, except a fault also on main) and, on its own last line, `TEST: PASS` or `TEST: FAIL <exact repro steps>` (no backticks). "
             "If the browser or the preview did not work, write no TEST line and say why.")
 
 def review(R, n, pr, sha, round1, plan, log):

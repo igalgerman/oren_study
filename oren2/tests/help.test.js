@@ -129,6 +129,10 @@ const shot = async (page, name) => { if (!process.env.SHOTS) return; fs.mkdirSyn
       return spoken.includes(howMuch) && !spoken.includes('?');
     }) && HELP._speech(question) === question;
   }), '#6418 voice text: a missing number is spoken and sentence punctuation is kept');
+  ok(await page.evaluate(() => {
+    const spoken = HELP._speech('<span class="ltr">36 : ? = 4</span>');
+    return /חֶלְקֵי כַּמָּה שָׁוֶה/.test(spoken) && !spoken.includes(':') && !/חֶלְקֵי/.test(HELP._speech('הַשָּׁעָה 3:30'));
+  }), '#6550 voice text: a missing divisor keeps the word "divided by", a clock time does not get it');
 
   /* ---------- 2. the ladder in the real play screen ---------- */
   await page.evaluate(() => { window.__fast = false; HELP.cfg.idle = 60000; HELP.cfg.teachP = 0; window.__sayLog = []; const o = window.OREN; const s0 = o.say; o.say = t => { window.__sayLog.push(t); }; });

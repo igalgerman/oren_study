@@ -379,6 +379,40 @@ flagged = sorted(n for c in S.candidates(base(labels={"manual_no_card": man, "la
 check("#5195: a future Due or an open Blocked by is not flagged", not {5201, 5202, 5206} & set(flagged), flagged)
 check("#5195: no hold, a past Due, or a closed blocker is still flagged", {5203, 5204, 5205} <= set(flagged), flagged)
 
+# 16. #6546: an alarm nobody can act on (held on purpose, waiting for a free lane) stays quiet; a really stuck task still wakes; every wake names one command
+def quiet_run(src_of):
+    """src_of(pass time) -> build_facts source. -> (actions, alarm texts)."""
+    calls, al, st = [], [], {}
+    A = {r: (lambda f, r=r: (calls.append(r) or (True, "x"))) for r in set(sum(S.LADDER.values(), ()))}
+    for t in range(T0, T0 + 2 * 86400, 1200): S.tick(t, st, S.build_facts(src_of(t), t), RULES, A, lambda k, x: al.append(x), tell=lambda f, x: al.append(x))
+    return calls, al
+def one_item(kind, labels, body="", n_working=0):
+    pr = {"n": 6414, "kind": kind, "since": T0 - 7200, "labels": [], "issue": 6411, "head": "abc1234", "reason": "other"}
+    def src_of(t):
+        return {**src, "gh": {**GH, "open": [iss(6411, labels, body)], "prs": []}, "working": {**WK, "at": t, "n": n_working, "ready": 0, "ready_nums": [], "held": {}}, "workers": [], "prs_red": [pr]}
+    return src_of
+for name, labels, body in (("blocked with a Hold line", ["blocked"], "Hold: a supervised session"), ("a Waits for line", ["pack"], "Waits for: the owner's device"),
+                           ("parked for good", ["blocked", "parked-final"], ""), ("a future Due", ["pack"], "Due: 2027-06-01 12:00")):
+    for kind in ("red", "refused"):
+        calls, al = quiet_run(one_item(kind, labels, body))
+        check(f"#6546: held on purpose ({name}, {kind}): no action, no wake", not calls and not al, (calls, al))
+calls, al = quiet_run(one_item("red", ["ready-for-agent"], n_working=1))
+check("#6546: a queued fix round that waits for a free lane does not wake", not al, al)
+for name, labels, body, working in (("queued but a lane is free", ["ready-for-agent"], "", 0), ("not queued, lanes full", ["pack"], "", 1), ("bare blocked, no reason", ["blocked"], "", 0), ("a past Due", ["pack"], "Due: 2026-01-01 12:00", 0)):
+    calls, al = quiet_run(one_item("red", labels, body, working))
+    check(f"#6546: really stuck ({name}) still wakes, once", calls and len(al) == 1, (calls, al))
+    check(f"#6546: the wake names the one command ({name})", al and "Run: `python3 tools/runner/runner.py 6411 --cloud-fix= --pr=6414`" in al[0], al)
+calls, al = quiet_run(one_item("refused", ["pack"]))
+check("#6546: a refused review names the review command", al and "Run: `python3 tools/runner/runner.py 6411 --cloud-review --pr=6414`" in al[0], al)
+def held_worker(labels, body): return lambda t: {**src, "gh": {**GH, "open": [iss(6019, labels, body)], "prs": [], "lanes": {}}, "working": {**WK, "at": t, "ready": 0, "ready_nums": [], "held": {}},
+                                                 "terms": [{"name": "owner-task-6019", "state": "live", "status": "idle", "idle_s": 3600}], "workers": [{"issue": 6019, "state": "running", "where": "local", "pr": None}]}
+calls, al = quiet_run(held_worker(["owner-worker", "blocked"], "Hold: a supervised guard session"))
+check("#6546: a held owner worker is not nudged, restarted or alarmed", not calls and not al, (calls, al))
+calls, al = quiet_run(held_worker(["owner-worker"], ""))
+check("#6546: an idle owner worker with no hold still wakes and names its command", len(al) == 1 and "Run: `hc read owner-task-6019`" in al[0], al)
+for rule, make in FAKE.items():
+    for c in S.candidates(make(T0), RULES, T0): check(f"#6546: {rule} names one command", c.get("cmd") and "`" not in c["cmd"], c.get("cmd"))
+
 if BAD:
     print(f"FAIL: {len(BAD)} broken:"); [print(" -", b) for b in BAD]; sys.exit(1)
 print("ok: test_stuck_ladder")

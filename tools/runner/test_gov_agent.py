@@ -57,7 +57,7 @@ assert "usage_alarm" not in names(snap(now=T + 2 * H, alarms=ALARM), m2), "back 
 assert "usage_alarm" in names(snap(now=T + 26 * H, alarms=ALARM), {**m2, "last_run": T + 25 * H, "reset": T + 80 * H}), "quiet for over 24 h: new again"
 # an owner rule that overrides the pace: the agent cannot act on PACE / PROJECTION, the hook skips them (and only them)
 own, _, _ = G.add_rule(G.load(RUNS / "none"), "boost", 6, 12, "r", G.OWNER, T, quote="go")
-gov, _, _ = G.add_rule(G.load(RUNS / "none"), "boost", 6, 12, "r", G.GOVERNOR, T)
+gov = {**own, "rules": [{**own["rules"][0], "by": G.GOVERNOR}]}      # #6592 not addable any more; an old record still overrides nothing
 pp = ["PACE", "PROJECTION"]
 assert names({**snap(alarms=pp), "rules": own}, mem) == []
 assert names({**snap(alarms=pp), "gv": {**snap()["gv"], "override": {"mode": "lanes", "n": 6}}}, mem) == []

@@ -74,7 +74,7 @@ def digest_hours():
     """#1334: `alarm_digest_h` (3): non-urgent alarms to the orchestrator go in ONE message per this many hours; 0 = off (each at once)."""
     return float(R.CFG.get("alarm_digest_h", 3))
 
-INSTANT_RULES = ("STARVE", "LANES-COUNT", "IDLE-FREE", "STUCK", "WAITING", "CONTROL-START-FAILED", "CONTROL-MISMATCH", "CANARY", "MERGE-GAP", "D1-ROWS-READ", "D1-ROWS-WRITTEN", "D1-SIZE", "D1-MOVE", "CF-DAILY-USAGE", "MIRROR-PAUSED", "ALL-PICKS-REFUSED", "ZERO-LANES", "POLLER-NAMES", "SERVER-DOWN", "SERVER-UP", "SERVER-LOGIN", "SERVER-CHECK", "PLACEMENT")      # #5056: no pick can start for 30 min: an action line at once; #3780: a paused mirror (and the lag of a paused mirror) is an action line at once, never only the digest; a stuck run, a window waiting for the owner, a control session that will not start, a broken flow step (canary files it as P0)
+INSTANT_RULES = ("DUE-REACHED", "DUE-IGNORED", "STARVE", "LANES-COUNT", "IDLE-FREE", "STUCK", "WAITING", "CONTROL-START-FAILED", "CONTROL-MISMATCH", "CANARY", "MERGE-GAP", "MAIN-CUT", "D1-ROWS-READ", "D1-ROWS-WRITTEN", "D1-ROWS-BRAKE", "D1-SIZE", "D1-MOVE", "CF-DAILY-USAGE", "MIRROR-PAUSED", "ALL-PICKS-REFUSED", "ZERO-LANES", "POLLER-NAMES", "SERVER-DOWN", "SERVER-UP", "SERVER-LOGIN", "SERVER-CHECK", "PLACEMENT")      # #5056: no pick can start for 30 min: an action line at once; #3780: a paused mirror (and the lag of a paused mirror) is an action line at once, never only the digest; a stuck run, a window waiting for the owner, a control session that will not start, a broken flow step (canary files it as P0)
 INSTANT_RE = re.compile(r"\bP0\b|main[ -]?(?:is )?red|OWNER|NEEDS YOU|PHONE PUSH|DUE REACHED", re.I)
 
 DIGEST_RULES = ("STUCK-LIST",)      # #2885: the list of stuck issues is read from the digest, never a wake
@@ -208,7 +208,14 @@ def flush_digest(tell, now=None, path=None, digest_h=None):
     extra = ("\n- UNCHANGED REPEATS counted only (#3255): " + ", ".join(f"{k} x{n}" for k, n in sorted(un.items()))) if un else ""
     entries, stale = merge_queue(items, now, h)
     if stale: extra = f"\n- {stale} stale loop-time alarm(s) dropped, older than {h:g} h (#5232)" + extra
-    if tell(digest_text(entries, extra)) not in (0, None): return 0
+    # A queue written before #6525 can still contain the old forecast-only alarm.
+    forecast = [e for e in entries if e["kind"] == "WEEK-FILL" and
+                e["s"].lower().startswith(("week fill alarm:", "week fill: forecast back"))]
+    entries = [e for e in entries if e not in forecast]
+    if (entries or not forecast) and tell(digest_text(entries, extra)) not in (0, None): return 0
+    if forecast:
+        import notes
+        for e in forecast: notes.board(e["s"])
     st["digest"] = {}; st["unchanged"] = {}; _save(st, path, now)   # #5232: nothing waits for a later digest
     return len(items)
 

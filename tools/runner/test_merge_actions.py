@@ -8,6 +8,7 @@ trust.login = lambda c: _login(c) or ("igalgerman" if isinstance(c, dict) else "
 sys.argv.append("--dry-run")
 import tester
 import runner as R, merge as MG, merge_rules as MR, mergegap
+R.HIS_REASON = lambda pr, log=None: ""      # #6493: tested in test_6493_owner_gate.py
 import time; time.sleep = lambda s: None   # #5547: no real retry waits (owner_q.gate_read waited 5 + 15 s per unreadable card; importing owner_q here changes what it binds)
 import fakegh
 fakegh.install()          # #1161: merge_block reads through run(); a fake gh on PATH, never the real one
@@ -64,10 +65,13 @@ assert rr(g3, T0DIFF) == "" and rr(pj(level="T2", files=("oren2/x.js",)), TOOLDI
 assert "diff" in MR.review_refusal(g3, ""), "an unreadable diff is refused"
 assert tester.effective_level("TEST: T0", T3DIFF) == "T3" and tester.effective_level("TEST: T2", TOOLDIFF) == "T0" and tester.effective_level("TEST: T1", "") == "T1"
 
-# ---- merge.py <pr> by hand: every block -> no merge; else armed with --match-head-commit ----
+# ---- merge.py <pr>: every block prevents a merge, otherwise merge the pinned head ----
 calls, PR, ISSUE_L, DIFF = [], {}, {}, [T0DIFF]
+main_ci = "success"
 def fake_gh(*a, **k):
     calls.append(a)
+    if reply := fakegh.main_ci_reply(a, main_ci):
+        return reply
     if a[:2] == ("pr", "view"): return 0, json.dumps(PR)
     if a[:2] == ("pr", "diff"): return (0, DIFF[0]) if DIFF[0] is not None else (1, "boom")
     if a[:2] == ("pr", "merge"): return 0, ""
@@ -85,8 +89,16 @@ merges = lambda: [a for a in calls if a[:2] == ("pr", "merge")]
 def go(p, diff=T0DIFF, argv=("7",)):
     PR.clear(); PR.update(p); DIFF[0] = diff; calls.clear(); return MG.main(list(argv))
 
+main_ci = "failure"
+assert go(pj()) == 1 and not merges(), "a green PR waits while main is red"
+ISSUE_L[5] = ["P0", "main-red"]
+assert go(pj()) == 0, "the main-red repair can merge"
+ISSUE_L.clear()
+main_ci = None
+assert go(pj()) == 1 and not merges(), "pending main CI keeps the merge on hold"
+main_ci = "success"
 assert go(pj()) == 0
-m = merges(); assert len(m) == 1 and m[0][m[0].index("--match-head-commit") + 1] == H and "--squash" in m[0] and "--auto" in m[0], m
+m = merges(); assert len(m) == 1 and m[0][m[0].index("--match-head-commit") + 1] == H and "--squash" in m[0] and "--auto" not in m[0], m
 for bad in (pj(labels=("blocked",)), pj(labels=("no-automerge",)), pj(labels=("owner-merge",)),     # labels (Tier R gate is closed)
             pj(draft=True), pj(files=(".github/workflows/merge.yml",))):                            # Tier R path with no label
     assert go(bad) == 1 and not merges(), bad
@@ -142,17 +154,18 @@ print("test_merge_actions: ok")
 
 # ---- #1910: PASS + green CI merges with no owner card; rule / secret PRs and failures do not ----
 def F(*paths): return [{"path": x, "status": "modified"} for x in paths]
+approval_day = "2026-12-04"
 good = pj(labels=("owner-merge",))
-assert MR.auto_merge_refusal(good, TOOLDIFF, F("tools/x.py")) == "", "PASS + green: no owner card"
-assert MR.auto_merge_refusal(pj(verdict="VERDICT: PASS-NOTES p"), TOOLDIFF, F("tools/x.py")) == ""
+assert MR.auto_merge_refusal(good, TOOLDIFF, F("tools/x.py"), today=approval_day) == "", "PASS + green: no owner card"
+assert MR.auto_merge_refusal(pj(verdict="VERDICT: PASS-NOTES p"), TOOLDIFF, F("tools/x.py"), today=approval_day) == ""
 for paths in (("CLAUDE.md",), ("FLOW.md",), (".claude/settings.json",), ("tools/runner/merge_rules.py".replace("merge_rules", "merge"),), ("tools/secrets_x.py",),
               ("tools/runner/merge_rules.py",), ("tools/runner/tester.py",)):
-    assert MR.auto_merge_refusal(good, TOOLDIFF, F(*paths)), paths                       # still the owner's
-assert MR.auto_merge_refusal(good, TOOLDIFF, F("tools/runner/merge_rules.py")) != "", "#1910 review: the no-card gate itself stays with the owner"
-assert MR.auto_merge_refusal(pj(labels=("keep-owner",)), TOOLDIFF, F("tools/x.py")), "keep-owner stays with the owner"
-assert MR.auto_merge_refusal(good, TOOLDIFF, None), "unreadable file list"
-assert MR.auto_merge_refusal(pj(checks=red), TOOLDIFF, F("tools/x.py")), "red CI never merges"
-assert MR.auto_merge_refusal(pj(verdict="VERDICT: FIX x"), TOOLDIFF, F("tools/x.py")), "failed review never merges"
+    assert MR.auto_merge_refusal(good, TOOLDIFF, F(*paths), today=approval_day), paths                       # still the owner's
+assert MR.auto_merge_refusal(good, TOOLDIFF, F("tools/runner/merge_rules.py"), today=approval_day) != "", "#1910 review: the no-card gate itself stays with the owner"
+assert MR.auto_merge_refusal(pj(labels=("keep-owner",)), TOOLDIFF, F("tools/x.py"), today=approval_day), "keep-owner stays with the owner"
+assert MR.auto_merge_refusal(good, TOOLDIFF, None, today=approval_day), "unreadable file list"
+assert MR.auto_merge_refusal(pj(checks=red), TOOLDIFF, F("tools/x.py"), today=approval_day), "red CI never merges"
+assert MR.auto_merge_refusal(pj(verdict="VERDICT: FIX x"), TOOLDIFF, F("tools/x.py"), today=approval_day), "failed review never merges"
 # through the real guard: Tier R label, closed owner gate, AUTO_OK wired with a fake file list
 _until = MR.STANDING_UNTIL; MR.STANDING_UNTIL = "9999-12-31"   # #2018 review: these runs use the real date; the expiry itself is tested below with an explicit `today`
 R.AUTO_OK = R._auto_ok; R._approver_files = lambda pr, log=None: (F(*FILES[0]), {})
