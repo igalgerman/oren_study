@@ -11,24 +11,28 @@ import tester
 
 OWN_WORKFLOW = "merge"        # the check run of .github/workflows/merge.yml: the disarm sweep, no test of the PR, so it never counts
 
-def armed_state(pr, gh):
-    """#3806: is auto-merge still armed on PR `pr`? -> True | False (also False for a closed or merged PR: nothing is left to disarm) | None (the call failed, unknown)."""
+def _read_armed_state(pr, gh):
+    """Return (exit code, armed state). Closed or merged PRs have nothing to disarm. An unreadable state is None."""
     rc, out = gh("pr", "view", str(pr), "--json", "state,autoMergeRequest")
-    if rc: return None
+    if rc: return rc, None
     try: d = json.loads(out)
-    except (ValueError, TypeError): return None
-    if not isinstance(d, dict): return None
-    if (d.get("state") or "OPEN").upper() != "OPEN": return False
-    return bool(d.get("autoMergeRequest"))
+    except (ValueError, TypeError): return rc, None
+    if not isinstance(d, dict): return rc, None
+    if (d.get("state") or "OPEN").upper() != "OPEN": return rc, False
+    return rc, bool(d.get("autoMergeRequest"))
 
 def disarm_error(pr, gh, err=""):
-    """#3806: a `gh pr merge --disable-auto` call failed with `err`. A cancelled or timed-out call says nothing about the PR, and a closed or merged PR has nothing to disarm, so check the PR
-    again before an alarm: not armed (or closed / merged) -> ''; still armed or unknown -> disarm once more, then check again. -> '' (no alarm due) | the error text of the last failed try."""
-    if armed_state(pr, gh) is False: return ""
+    """Recheck after a failed disarm and retry once if needed.
+    Return '' when done, None when a skipped or timed-out call leaves the disarm unresolved (#5355),
+    or the error text for an alarm."""
+    _, armed = _read_armed_state(pr, gh)
+    if armed is False: return ""
     rc, out = gh("pr", "merge", str(pr), "--disable-auto")
     if rc == 0: return ""
-    err = (out or "").strip() or err or f"gh pr merge --disable-auto failed (exit {rc})"
-    return "" if armed_state(pr, gh) is False else err
+    view_rc, armed = _read_armed_state(pr, gh)
+    if armed is False: return ""
+    if rc == 124 or view_rc == 124: return None
+    return (out or "").strip() or err or f"gh pr merge --disable-auto failed (exit {rc})"
 
 OK_STATES = ("SUCCESS", "SKIPPED", "NEUTRAL")
 
