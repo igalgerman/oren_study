@@ -4123,6 +4123,8 @@ body.pplay .frc{bottom:62px}
 .frb{position:relative;margin-bottom:8px;max-width:min(240px,60vw);background:#fffdf5;color:#2b2b3a;border:3px solid #2b2b3a;border-radius:14px;padding:6px 12px;font-size:19px;font-weight:700;line-height:1.35;box-shadow:0 3px 0 rgba(0,0,0,.2);direction:rtl}
 .frb::after{content:'';position:absolute;left:20px;bottom:-11px;border:8px solid transparent;border-top-color:#2b2b3a;border-bottom:0}
 .frb[hidden]{display:none}
+.frb.over{position:fixed;left:12px;right:12px;width:fit-content;max-width:360px;margin:0 auto}
+.frb.over::after{display:none}
 .frb.pop{animation:frpop .25s ease-out}
 body.fron #screens{padding-bottom:84px}
 .frpic{cursor:pointer}
@@ -4567,6 +4569,9 @@ button.shake{animation:holdshake .5s}
 .actc .ai .czp{width:54px;height:54px}
 @media (max-width:760px){.cz .czsub{font-size:16px}.czbig .czp{width:90px;height:90px}.czhead .czp{width:48px;height:48px}.czhead b{font-size:24px}.czb{border-width:4px}}
 @media (prefers-reduced-motion:reduce){.czb .cq.hint,.czb .cq.bad{animation:none}}
+/* #6406 phone, light/dark task: the board leaves room for answers, help, skip and the help box on a short screen; help and skip share a row */
+@media (max-width:520px){.czb.clr{width:min(92vw,calc(100vh - 460px));width:min(92vw,calc(100dvh - 460px));min-width:170px}
+.czb.clr~.helpq{flex-direction:row;flex-wrap:wrap;justify-content:center}}
 .czb .czarrow{position:absolute;inset:0;pointer-events:none;z-index:3;animation:czh2 1.2s ease-in-out infinite}.czb .czarrow svg{width:100%;height:100%;display:block}
 @keyframes czh2{50%{opacity:.55}}
 
@@ -9113,9 +9118,21 @@ FR.mount=()=>{if(petOnScreen())return FR.unmount();ensure();moodSet();const s=el
 FR.unmount=()=>{if(el){el.hidden=true;el.classList.remove('joy','sad');if(bub)bub.hidden=true;}document.body.classList.remove('fron');};
 FR.shown=()=>!!(el&&!el.hidden&&el.isConnected);
 function anim(c){if(!el)return;moodSet();el.classList.remove('joy','sad');void el.offsetWidth;el.classList.add(c);}
+/* #6406 on a phone the light/dark chess task has the bubble over the question card: not in the layout, so no button moves or is covered. */
+let overB=null,overW=null;
+function placeChessBubble(){
+  const b=matchMedia('(max-width:520px)').matches&&$('#sTal:not([hidden]) .czb.clr'),card=b&&b.previousElementSibling;
+  bub.classList.toggle('over',!!card);
+  bub.style.top=card?Math.max(0,card.getBoundingClientRect().top)+'px':'';
+  if(!card)return;
+  overB=b;   /* the line belongs to this question: it closes when its board leaves the page, so it never hides the next one */
+  if(!overW){overW=new MutationObserver(()=>{if(bub.classList.contains('over')&&!overB.isConnected){bub.hidden=true;bub.classList.remove('over');}});overW.observe($('#sTal'),{childList:true,subtree:true});}
+}
 /* show a line in the bubble (and on the math screen's own bubble when the friend there talks) */
 function bubble(t,ms){if(petOnScreen()){const b=$('#bText');if(b)b.innerHTML=t;return;}if(!FR.shown())return;
-  bub.innerHTML=t;bub.hidden=false;bub.classList.remove('pop');void bub.offsetWidth;bub.classList.add('pop');clearTimeout(bubT);bubT=setTimeout(()=>{if(bub)bub.hidden=true;},D(ms||2200));}
+  bub.innerHTML=t;bub.hidden=false;bub.classList.remove('pop');
+  placeChessBubble();
+  void bub.offsetWidth;bub.classList.add('pop');clearTimeout(bubT);bubT=setTimeout(()=>{if(bub)bub.hidden=true;},D(ms||2200));}
 const onAct=()=>['sTal','sPlay'].some(id=>{const e=$('#'+id);return e&&!e.hidden;});
 let hintAt=0;   /* #409 a hint just said keeps the bubble and the voice: a reaction line right after it is skipped */
 function talk(t,o){o=o||{};if(!o.hint&&!o.force&&Date.now()-hintAt<1500)return t;/* #1421 only a reaction to a mistake is skipped after a hint; praise and the oops line always show */last=t;FR.log.push(t);if(FR.log.length>50)FR.log.shift();if(!FR.shown()&&onAct())FR.mount();if(!o.nobub)bubble(t,o.ms);if(!o.quiet)voice(o.sp||T.spk(t));return t;}
@@ -12502,7 +12519,7 @@ function lineTask(col){return (wrap,done)=>{const b=empty();const s=at(1+Math.fl
 /* light or dark: the colour of the king's square (a1 is dark) */
 const isDark=s=>((s>>3)+(s&7))%2===0;
 const COLOR_CLUE='הִסְתַּכֵּל עַל הַצֶּבַע מִסָּבִיב לַמֶּלֶךְ.';
-function colorTask(){return (wrap,done)=>{const b=empty();const s=Math.floor(Math.random()*64);b[s]='K';const dark=isDark(s);const el=boardEl(null);paint(el,b);
+function colorTask(){return (wrap,done)=>{const b=empty();const s=Math.floor(Math.random()*64);b[s]='K';const dark=isDark(s);const el=boardEl(null);el.classList.add('clr');paint(el,b);
   const t=choiceTask('<div class="qq">הַמֶּלֶךְ עוֹמֵד עַל מִשְׁבֶּצֶת בְּהִירָה אוֹ כֵּהָה?</div>',['בְּהִירָה','כֵּהָה'],dark?1:0,null,
     {clue:()=>COLOR_CLUE,explain:`הַמִּשְׁבֶּצֶת שֶׁל הַמֶּלֶךְ ${dark?'כֵּהָה':'בְּהִירָה'}.`})(wrap,done);
   wrap.insertBefore(el,wrap.querySelector('.chs'));t.el=el;t.sq=s;t.dark=dark;return t;};}

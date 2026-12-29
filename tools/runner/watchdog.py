@@ -27,7 +27,7 @@ Every minute it checks, deterministically:
   5f. #293/#1144 pcload.py, every 2 min: CPU / free RAM / heavy process counts -> .runs/pc.json, one quiet line (panel, dashboard);
       a log line + console notice only when RAM stays low > 30 min AND local work fails. Nothing is typed into a session. Never kills.
   5g. #1177 main_red.py, every 2 min: main red for 30+ min -> ONE P0 issue (tools/file.py), green again -> closed; an unreadable CI state changes nothing
-  5h. #3121 week_fill.py, every 5 min: week forecast under target and startable work < allowed lanes for 30 min -> ONE request to the orchestrator to create startable work; forecast under target 2 checks in a row -> ONE alarm with the reason (orchestrator)
+  5h. week_fill.py, every 5 min: stock below two startable tasks per allowed worker for 30 min goes to the inbox (#6445); forecast alarms retain their existing route (#3121)
   5h. #3731 gap_check.py, every 5 min in its OWN thread (gap_check_tick only starts it): wanted lanes > running with startable work for 2 checks -> every unstarted task gets a reason code; all GOOD = EXPLAINED (request lowered, one log line); BAD = fixed remedy (max 3 per incident, 6 per day) then HELD (ONE alert, one reminder after 4 h, no push at night)
   5h. #2328 main_idle.py, every 5 min: main head has no finished tests run after main_idle_min (asked again by head_sha first, #5302) -> ONE alarm per sha (Slack dot, no owner tag, + orchestrator)
   5h. #2595 sos.py, every 2 min: no lane for 30 min with ready work / every start failing the same / poller older than the code -> ONE standing SOS task to the orchestrator, re-sent every 10 min while open, cleared when a lane runs and an issue started; a stale poller is restarted with a log line: killed when idle, else asked to exit once its lanes finish (never cuts a live run)
@@ -191,6 +191,7 @@ def _gh_read(*a):
     except Exception: pass
     return R.gh(*a)
 import merge_rules  # #2805: the one green-rollup rule
+import precheck
 import merge_ok as MO  # #542
 import owner_q as OQ # #193: the pinned 'Questions for the owner' issue
 import backoff as BO # #842: exponential backoff + one alert for a job that keeps failing
@@ -592,7 +593,11 @@ def check_lanes(ts):
     if any((t.get("name") or "").startswith("run-pass") and t.get("state") == "live" for t in ts):
         mark_pass_live(time.time())                              # #1808: a live window = the last start worked
         if R.FileLock("pass").held_by_other() or time.time() - float((last_pass_start() or {}).get("ts") or 0) < PASS_LOCK_GRACE_S: return      # #5527: a window that only does housekeeping (pass.lock free) holds no start
-    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body")
+    # This is a readiness hint. The pass rechecks its picks. An unusable
+    # snapshot falls back to the existing REST-first read.
+    args = ("--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body")
+    hit = R.ghcache.answer(["gh", "issue", "list", *args, "--repo", R.REPO])
+    rc, out = hit if hit is not None else _gh_read("issue", "list", *args)
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     __import__("provider_run").refusal_watch(R, issues, tell)      # #5346: Codex refused over 30 min with ready work = one alarm
@@ -1058,8 +1063,13 @@ def console_msgs_tick(c=None, msgs=None):
     import console; importlib.reload(console)   # no BO.due wait: a failed send is retried next tick (backoff only gives the one alert)
     (BO.failed if console.tick(alarm=alarm, c=c, msgs=msgs) else BO.ok)("console_msgs", alert=tell)
 
+def rows_braked():
+    """#6442 the database rows brake is on (d1_meter_tick switches it on and it ends at the 00:00 UTC reset)."""
+    return bool(__import__("d1_meter_tick").rows_brake_until())
+
 def topics_tick():
     """#949: the console topics table + the from-X-to-Y view, rebuilt from the gh cache by a plain script (no model); one REST search only after a new merge."""
+    if rows_braked(): return      # #6442 a database job: it waits for the daily reset
     import topics; importlib.reload(topics)
     (BO.failed if topics.tick() else BO.ok)("topics", alert=tell)
 
@@ -1096,11 +1106,13 @@ def console_views_kick():
 
 def console_state_tick():
     """#888: the status card 'מה קורה': one small json per project from the gh cache pushed to the console (a plain script, no model)."""
+    if rows_braked(): return      # #6442 a database job: it waits for the daily reset
     import console_state; importlib.reload(console_state)
     (BO.failed if console_state.tick() else BO.ok)("console_state", alert=tell)
 
 def journal_view_tick():
     """#2760: the Factory journal view (events + next-24-hours forecast) pushed to the console as project `journal` (a plain script, no model, local files only)."""
+    if rows_braked(): return      # #6442 a database job: it waits for the daily reset
     import journal_view; importlib.reload(journal_view)
     (BO.failed if journal_view.tick() else BO.ok)("journal_view", alert=tell)
 
@@ -1142,6 +1154,12 @@ def backup_tick():
         import backup, drive; importlib.reload(backup); importlib.reload(drive)      # drive takes names from backup, so backup first (#5260)
         drive.tick(state=R.RUNS / drive.STATE, alarm=lambda rule, subject, text: alarm(rule, subject, text, every=0), log=log)
     except Exception as e: log(f"backup_tick: {type(e).__name__}: {e}")
+
+def server_tick():
+    """#5520: a hardened factory server checks itself every 15 min (tools/move/selfcheck.py); ONE alarm per problem. Elsewhere it does nothing."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "move"))
+    import selfcheck; importlib.reload(selfcheck)
+    selfcheck.tick(lambda rule, subject, text: alarm(rule, subject, text, every=0), runs=R.RUNS, cfg=R.CFG, log=log)
 
 def todo_tick():
     """#895: owner to-do list: done checks per repo, 'עשיתי' taps, daily reminder, Sunday round. Bounded like every tick call."""
@@ -1429,13 +1447,19 @@ def sync_tick():
     if msg and msg != _sync["msg"]: log(msg)
     _sync["msg"] = msg
 
+_moff = {"last": 0.0}
 def mirror_tick():
-    """#854: GAME follows INFRA main (tools/split/mirror.py). Off while `game_checkout` is not set in config.toml; one alarm per problem."""
+    """#854: GAME follows INFRA main (tools/split/mirror.py). Off while `game_checkout` is not set in config.toml; one alarm per problem.
+    #6495: off or more than 24 h behind while #796 is open -> the alarm MIRROR-OFF (checked every 10 min)."""
     game = R.CFG.get("game_checkout")
-    if not game: return
     sys.path.insert(0, str(R.ROOT / "tools" / "split"))
     import mirror
-    out = mirror.tick(R.CFG.get("main_checkout", str(R.ROOT)), game, say=lambda t: alarm(mirror.rule_of(t), "", t))   # #3780: a pause is the instant rule MIRROR-PAUSED
+    src = R.CFG.get("main_checkout", str(R.ROOT))
+    if time.time() - _moff["last"] >= 600:
+        _moff["last"] = time.time()
+        mirror.off_alarm(src, game, lambda: R.issue_state_live(796) != "CLOSED", lambda t: alarm("MIRROR-OFF", "", t))
+    if not game: return
+    out = mirror.tick(src, game,say=lambda t: alarm(mirror.rule_of(t), "", t))   # #3780: a pause is the instant rule MIRROR-PAUSED
     if out not in ("nothing to mirror", "stopped", "paused"): log("mirror: " + out)
 
 def deploy_watch_tick():
@@ -1708,7 +1732,8 @@ def idle_tick(now=None):
 
 _nightly = {}
 def nightly_ci_tick(now=None):
-    """#2453: a failed nightly CI run (phone twins, bench, weekly infra) -> ONE alarm to the orchestrator. Never raises."""
+    """#2453: a failed nightly CI run (phone twins, bench, weekly infra) -> ONE alarm to the orchestrator. Never raises.
+    #6465: the date-bound tests its moved-clock jobs name get their tasks (tools/file.py, state .runs/nightly_dated.json)."""
     try:
         import nightly_ci_watch
         def get(path):
@@ -1716,7 +1741,11 @@ def nightly_ci_tick(now=None):
             try: return json.loads(out) if rc == 0 else None
             except ValueError: return None
         def say(t): alarm("NIGHTLY-CI", "tests-nightly", t)
-        nightly_ci_watch.tick(_nightly, get, say, now)
+        def file(title, body, labels):
+            import main_red
+            r = subprocess.run(main_red.file_cmd(title, body, labels, root=R.ROOT), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=120, creationflags=R.no_window())
+            return main_red.issue_number(r.stdout) if r.returncode == 0 else None
+        nightly_ci_watch.tick(_nightly, get, say, now, file=file, state_file=R.RUNS / "nightly_dated.json")
     except Exception as e: log(f"nightly ci tick failed: {e!r}")
 
 def skeptic_tick():
@@ -1961,7 +1990,7 @@ FROZEN_SKIP = frozenset(("check_intake", "conflicts_tick", "desks_tick", "canary
 # over the limit it is abandoned (ONE log line), the loop goes on and the beat keeps moving. watchdog.step ("<name> <epoch>") names the step that is
 # running (beatcheck's stale line reads it); a step over STEP_SLOW_S logs 'step X took N s'. Limits are under beatcheck's 5 min stale line.
 STEP_LIMIT_S = int(R.CFG.get("watchdog_step_timeout_seconds", 120))
-STEP_LIMITS = {n: 240 for n in ("conflicts_tick", "review_gap_tick", "canary_tick", "desks_tick", "resume_tick", "orphan_tick", "ghcache_tick", "sos_tick", "mergegap_tick", "health_tick", "alive_tick", "check_lanes")}   # start cloud sessions / read the whole cache; #3109: sos_tick reads PR/session state per ready issue (stall_refuse), 90 s in #2803, over the 120 s default about every 6 min; #5402: check_lanes reads up to 2 x LANE_READ_BUDGET_S and, cut off at 120 s, started no pass
+STEP_LIMITS = {n: 240 for n in ("conflicts_tick", "review_gap_tick", "canary_tick", "desks_tick", "resume_tick", "orphan_tick", "ghcache_tick", "sos_tick", "mergegap_tick", "health_tick", "alive_tick", "server_tick", "check_lanes")}   # start cloud sessions / read the whole cache; #3109: sos_tick reads PR/session state per ready issue (stall_refuse), 90 s in #2803, over the 120 s default about every 6 min; #5402: check_lanes reads up to 2 x LANE_READ_BUDGET_S and, cut off at 120 s, started no pass
 STEP_SLOW_S = 5
 SOFT_BUDGET_STEPS = ("sos_tick", "conflicts_tick", "review_gap_tick", "console_views_tick", "mergegap_tick", "todo_tick", "ci_gate_tick", "merge_ok_sweep_tick", "check_lanes", "issues_stuck_tick", "due_tick")   # #3632 (#4971: due_tick): the ticks that went over budget reading GitHub live
 ABANDON_ALARM_N = 3    # #3855: this many abandons of one step in a row raise ONE alarm (mergegap_tick was cut off 33 times a day, unseen)
@@ -1971,7 +2000,7 @@ _abandon_n = {}
 STEP_HUNG_EXIT_S = int(R.CFG.get("watchdog_step_hung_exit_seconds", 900))
 # #2803: one loop took ~500 s (todo_tick 80-120 s, sos_tick 90 s, check_lanes 75-90 s), so every-minute data was minutes old.
 # These steps run in their own thread (bg_step: never twice at once, the loop does not wait); _times = each step's last duration.
-BG_STEPS = frozenset(("check_lanes", "console_views_tick", "health_tick", "alive_tick"))   # todo_tick and sos_tick run in the tail groups (TAIL_GROUPS)
+BG_STEPS = frozenset(("check_lanes", "console_views_tick", "health_tick", "alive_tick", "server_tick"))   # todo_tick and sos_tick run in the tail groups (TAIL_GROUPS)
 LOOP_LIMIT_S = 120
 _times, _bg = {}, {}
 _gh_counts = {}   # #3949: step name -> {'gh': real gh calls, 'memo': memo hits} of its last run
@@ -1988,7 +2017,44 @@ _start_lock = globals().get("_start_lock") or threading.Lock()   # count and sta
 _abandon_times = globals().get("_abandon_times") or []           # #5847: when a step was abandoned (the overload alarm)
 
 def live_steps():
-    return sum(1 for t in threading.enumerate() if t.name.startswith("tick-step-") and t.is_alive())
+    return sum(1 for t in threading.enumerate() if getattr(t, "step_run", None) and t.is_alive())
+
+def _abandon(name, run):
+    """#1871: the step of this run is over its limit: cancel its further commands, keep its thread on record, one log line, count it."""
+    limit = run["limit"]
+    run["cancel"].set()
+    _abandoned[name] = (run["thread"], run["started"])
+    _abandon_times.append(time.time())
+    _record_time(name, float(limit))       # #3153: an abandoned step costs its whole limit (the old duration went stale)
+    _gh_counts[name] = dict(run["counts"])
+    log(f"step {name} abandoned after {limit} s (gh calls {run['counts'].get('gh', 0)}, memo hits {run['counts'].get('memo', 0)}; still running; the loop goes on); {R.ghcache.slow_text(run['waits'], took=time.monotonic() - run['t0'])}")
+    _abandon_n[name] = _abandon_n.get(name, 0) + 1
+    if _abandon_n[name] == ABANDON_ALARM_N:
+        alarm("STEP-ABANDON", name, f"WATCHDOG (#3855): step {name} was abandoned at its {limit} s limit {ABANDON_ALARM_N} runs in a row; its work is not done (raise its STEP_LIMITS entry or find the slow call). Who must act: the orchestrator.")
+
+def sweep_bg_steps(now=None):
+    """#5847: a background step runs in its own ONE thread (bg_step), so no waiter enforces its limit: turn() and the fast pass call this.
+    The runs are found on the live threads, so a code reload loses none. It never moves the loop's beat (#3747)."""
+    now = now or time.time()
+    for t in threading.enumerate():
+        run = getattr(t, "step_run", None)
+        if not run or not run["inline"] or not t.is_alive(): continue
+        name = run["name"]
+        with _start_lock:
+            if run["done"]: continue
+            first = not run["abandoned"] and time.monotonic() - run["t0"] >= run["limit"]
+            if first: run["abandoned"] = True
+        if first: _abandon(name, run)
+        elif run["abandoned"]:
+            if now - run["started"] >= STEP_HUNG_EXIT_S:
+                log(f"step {name} hung {int((now - run['started']) / 60)} min; exiting so beatcheck restarts the loop")
+                try: (R.RUNS / "watchdog.step").write_text(f"{name} {int(run['started'])}", encoding="utf-8")
+                except OSError: pass
+                _exit(3)
+            else:
+                key = (name, "still running")
+                if now - _step_err.get(key, -STEP_ERR_EVERY_S) >= STEP_ERR_EVERY_S:
+                    _step_err[key] = now; log(f"step {name} is still running from an abandoned run; skipped")
 
 def _beat_write(text=None):
     """liveness: the beat (an int, read by the dashboard, health and beatcheck) + the running step's name in watchdog.step. Never raises."""
@@ -2021,7 +2087,11 @@ def _record_time(name, secs):
 def step(name, fn, *a, now=None, limit=None, **k):
     """#445: run one tick step; an exception is logged once per error text per hour and the tick goes on. -> fn's value or None.
     #1268: a step in FROZEN_SKIP does nothing while the runner is frozen.
-    #1871: the step runs in a worker thread (tick_mode inside it) and is abandoned after its limit (STEP_LIMITS / STEP_LIMIT_S)."""
+    #1871: the step runs in a worker thread (tick_mode inside it) and is abandoned after its limit (STEP_LIMITS / STEP_LIMIT_S).
+    #5847: on a thread started for this one step (bg_run, fast_bg set inline_step) it runs right there, and sweep_bg_steps enforces the limit."""
+    cur = threading.current_thread()
+    inline = getattr(cur, "inline_step", None) == name
+    if inline: del cur.inline_step
     if name in FROZEN_SKIP and freeze.is_frozen(R.RUNS): return None
     if name in private_jobs.STEPS and private_jobs.skip(R.CFG, log): return None   # #5516: a server's factory reads no play log
     fast = threading.current_thread().name.startswith(FAST_THREAD)   # #4980: also a step the fast pass started in its own thread (fast_bg); #3747: the fast pass never moves the loop's beat (a stuck main loop must still show). The old between-steps board write (#2786) is gone: the fast thread is the only board writer
@@ -2060,10 +2130,13 @@ def step(name, fn, *a, now=None, limit=None, **k):
             except BaseException as e: box["e"] = e
             finally: box["down"] = bool(getattr(R.ghcache._TICK, "gh_down", False))
     t0, started = time.monotonic(), time.time(); beat(f"{name} {int(started)}")
-    t = threading.Thread(target=work, name=f"tick-step-{name}", daemon=True)
+    t = cur if inline else threading.Thread(target=work, name=f"tick-step-{name}", daemon=True)
+    run = dict(name=name, thread=t, started=started, t0=t0, limit=limit, cancel=cancel, counts=counts, waits=waits, inline=inline, done=False, abandoned=False)
     with _start_lock:
         full = not (fast or name in LIVE_PR_STEPS or name in FEED_STEPS) and _skips.get(name, 0) < MAX_STEP_SKIPS and live_steps() >= MAX_LIVE_STEPS
-        if not full: _skips.pop(name, None); t.start()
+        if not full:
+            _skips.pop(name, None); t.step_run = run
+            if not inline: t.start()
     if full:
         _skips[name] = _skips.get(name, 0) + 1
         key = (name, "too many live")
@@ -2071,18 +2144,15 @@ def step(name, fn, *a, now=None, limit=None, **k):
             _step_err[key] = now; log(f"step {name} skipped: {live_steps()} step threads are still running (limit {MAX_LIVE_STEPS}, #5847)")
         beat("")
         return None
-    t.join(limit)
+    if inline:
+        work()
+        with _start_lock: run["done"] = True
+        del cur.step_run
+        if run["abandoned"]: return None   # sweep_bg_steps recorded it
+    else: t.join(limit)
     took = time.monotonic() - t0
-    if t.is_alive():
-        cancel.set()
-        _abandoned[name] = (t, started)
-        _abandon_times.append(time.time())
-        _record_time(name, float(limit))       # #3153: an abandoned step costs its whole limit (the old duration went stale)
-        _gh_counts[name] = dict(counts)
-        log(f"step {name} abandoned after {limit} s (gh calls {counts.get('gh', 0)}, memo hits {counts.get('memo', 0)}; still running; the loop goes on); {R.ghcache.slow_text(waits, took=took)}")
-        _abandon_n[name] = _abandon_n.get(name, 0) + 1
-        if _abandon_n[name] == ABANDON_ALARM_N:
-            alarm("STEP-ABANDON", name, f"WATCHDOG (#3855): step {name} was abandoned at its {limit} s limit {ABANDON_ALARM_N} runs in a row; its work is not done (raise its STEP_LIMITS entry or find the slow call). Who must act: the orchestrator.")
+    if not inline and t.is_alive():
+        _abandon(name, run)
         beat("")
         return None
     beat("")
@@ -2110,6 +2180,7 @@ _fast = globals().get("_fast") or {"thread": None, "stop": threading.Event()}   
 
 def fast_pass():
     """#3747: run the fast steps once, each through step() (its own limit; an error is logged once per hour and the next one still runs)."""
+    sweep_bg_steps()
     if "here" not in _place: _place["here"] = _here("control")
     if _place["here"]: start_pass_lock()      # #5374: from here, so a watchdog that only reloaded its code gets the thread too, and a dead one comes back
     for name, fn in globals()["FAST_STEPS"]:
@@ -2182,6 +2253,7 @@ def fast_bg(name, fn):
     """#4980: like bg_step, from the fast pass: the thread is named after the fast thread, so its step never moves the loop's beat (#3747: a stuck main loop must still show)."""
     if _bg_alive(name): return None
     t = threading.Thread(target=step, args=(name, fn), name=f"{FAST_THREAD}-bg-{name}", daemon=True)
+    t.inline_step = name
     _bg[name] = t; t.start()
     return None
 
@@ -2189,6 +2261,7 @@ def bg_run(name, fn, *a, **k):
     """#2803: start fn in a plain daemon thread (no step() wrapper: no step limit, no hung exit) guarded by _bg."""
     if _bg_alive(name): return None
     t = threading.Thread(target=fn, args=a, kwargs=k, name=f"tick-bg-{name}", daemon=True)
+    if fn is step: t.inline_step = a[0]
     _bg[name] = t; t.start()
     return None
 
@@ -2232,6 +2305,7 @@ _place = globals().get("_place") or {}      # {"here": this machine holds the co
 def turn():
     """#5323: a full tick only on the machine that holds the control block. Any other one looks at no role and no task: it carries the messages (fast_pass),
     starts its Codex fixes, if it holds Codex, and looks after the owner-task workers (their check and context restart), if it holds them."""
+    sweep_bg_steps()
     here = _here("control")
     if _place.get("here") is not here:
         if not here: log("the control block is not held here (python3 tools/runner/placement.py says why): messages only")
@@ -2279,6 +2353,7 @@ def tick():
         step("console_probe_tick", console_probe_tick)   # #2642
         bg_step("check_lanes", check_lanes, ts)   # #2803
         bg_step("alive_tick", alive_tick)   # #5336: own thread every loop (an ssh can wait 60 s)
+        bg_step("server_tick", server_tick)   # #5520
         bg_run("backup_tick", backup_tick)   # #5321: own thread, no step limit (the size of the to-do item walks all files); #6017: the daily upload is its own process
         bg_step("health_tick", health_tick)   # #4783: own thread every loop (5 min gate inside); in a tail group it ran once per 18-23 min pass and health.beat went stale
         step("check_intake", check_intake, ts)
@@ -2708,7 +2783,7 @@ def owner_rejected_prs(prs, nums):
                 if R._approver_reject_carried(n, sha, issues, cs=cs): out.add(n)
                 continue
             if cs is None: cs = R._pr_comments(n)
-            if cs and approver.approval_state(n, sha, cs, code, R._trusted) == "rejected" and severity.owner_only_reject((approver.approver_comment(code, cs, R._trusted) or {}).get("body") or ""):
+            if cs and approver.approval_state(n, sha, cs, code, R._trusted) == "rejected" and severity.owner_card((approver.approver_comment(code, cs, R._trusted) or {}).get("body") or ""):
                 out.add(n)
         except Exception as e: log(f"owner reject read of PR #{n}: {e!r}")
     return out
@@ -2897,23 +2972,26 @@ def _gap_issue(p):
 
 _PASS_VERDICT = re.compile(r"VERDICT:\W{0,4}PASS\b")     # PASS and PASS-NOTES (#4914)
 
-def unreviewed_green(prs, now, owned=frozenset(), minutes=REVIEW_GAP_MIN, logged=None):
+def unreviewed_green(prs, now, owned=frozenset(), minutes=REVIEW_GAP_MIN, logged=None, early=frozenset()):
     """Pure (#1093): open non-draft PRs, all checks green, no auto-merge, no VERDICT comment newer than the head commit, quiet for
     `minutes`+, not owned by a live run -> [(PR number, issue number or None, head sha)].
     #4914: with `logged(pr, head)` a newest PASS / PASS-NOTES verdict counts only when review_log has a row for that exact head (a local sub-agent
-    review is not logged, the #2644 rule cannot count it, so the logged cloud review starts); FIX verdicts and an unknown head count as before."""
+    review is not logged, the #2644 rule cannot count it, so the logged cloud review starts); FIX verdicts and an unknown head count as before.
+    #6440: a PR number in `early` (express) gets its FIRST review when it opens: no wait for green checks or quiet time, a live run does not stop it (the claim
+    stops a second review); a failed check or a draft still does. The merge needs the green checks and the PASS on the same head, as always."""
     out = []
     for p in prs:
-        if p.get("isDraft") or p.get("autoMergeRequest") is not None or _labels(p) & set(OWNER_ONLY) or p["number"] in owned: continue
+        now_ = p["number"] in early and not any("VERDICT:" in (c.get("body") or "") for c in p.get("comments") or []) and not precheck.failed_names(p)
+        if p.get("isDraft") or p.get("autoMergeRequest") is not None or _labels(p) & set(OWNER_ONLY) or p["number"] in owned and not now_: continue
         checks = p.get("statusCheckRollup") or []
-        if not checks or not merge_rules.rollup_green(checks): continue
+        if not now_ and (not checks or not merge_rules.rollup_green(checks)): continue
         commits = p.get("commits") or []
         head = (commits[-1].get("committedDate") or "") if commits else ""
         verdicts = [(c.get("createdAt") or "", c.get("body") or "") for c in p.get("comments") or [] if "VERDICT:" in (c.get("body") or "")]
         last = max(verdicts) if verdicts else None
         unlogged = bool(last and logged and p.get("headRefOid") and _PASS_VERDICT.search(last[1]) and not logged(p["number"], p["headRefOid"]))
         if last and last[0] >= head and not unlogged: continue                # reviewed (ISO times compare as text)
-        if _age_min(p.get("updatedAt") or p.get("createdAt"), now) < minutes: continue
+        if not now_ and _age_min(p.get("updatedAt") or p.get("createdAt"), now) < minutes: continue
         out.append((p["number"], _gap_issue(p), p.get("headRefOid") or ""))
     return out
 
@@ -2950,7 +3028,9 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
     except Exception as e: log(f"#3647 review log settle failed: {e!r}")
     seen = read_state(path)
     import review_log
-    todo = [g for g in unreviewed_green(prs, now, owned, logged=lambda pr, h: review_log.logged(pr, h, R.RUNS)) if seen.get(str(g[0])) != g[2]]      # #4914: an unlogged PASS is no review
+    express = open_numbers_with_label("express") or set()      # #6440: an express PR's first review starts when it opens (once per PR: not in `seen` yet)
+    early = {p["number"] for p in prs if str(p["number"]) not in seen and _gap_issue(p) not in parked and ("express" in _labels(p) or _gap_issue(p) in express)}
+    todo = [g for g in unreviewed_green(prs, now, owned, logged=lambda pr, h: review_log.logged(pr, h, R.RUNS), early=early) if seen.get(str(g[0])) != g[2]]      # #4914: an unlogged PASS is no review
     by_pr = {p["number"]: p for p in prs}
     mine = {}      # review of 5082: the heads THIS pass marked; the save re-reads the file and adds only these, so a clear the stuck ladder made meanwhile (stuck_wire.fix_round) is not undone
     for pr, n, sha in todo:
@@ -2979,6 +3059,9 @@ def review_gap_tick(now=None, ts=None, launch=None, seen_path=None):
             free()
             res = "no issue number for the PR"
             retain_event("review_start_failed", f"review-gap|{pr}|{sha}", {"pr": pr, "head": sha[:7], "reason": "no_issue"})   # #3513
+        if pr in early:
+            if n and not s.get("ok"): seen.pop(str(pr), None); mine.pop(str(pr), None)      # a failed early start is tried again
+            log(f"#6440 express PR #{pr}: first review with its checks: {res}"); continue
         alarm("REVIEW-GAP", f"pr-{pr}", f"WATCHDOG (#1093): green PR #{pr} had no logged review after {REVIEW_GAP_MIN} min (a PASS not in review_log does not count, #4914); cloud review: {res}")
     open_nums = {str(p["number"]) for p in prs}
     seen = {k: v for k, v in {**read_state(path), **mine}.items() if k in open_nums}                  # closed PRs drop out
@@ -3156,7 +3239,7 @@ def pace_tick():
     wk, reset = pace.week_of(usage)
     now = time.time()
     import usage_split
-    pace.tick(now, wk, reset, usage_monitor.jsonl("usage_hist.jsonl", now - 86400), R.CFG, owner_push.send, runs=R.RUNS, log=log,
+    pace.tick(now, wk, reset, usage_monitor.jsonl("usage_hist.jsonl", now - 7 * 86400), R.CFG, owner_push.send, runs=R.RUNS, log=log,      # #6455: samples back to the week's last drop
               split=usage_split.sentence(usage_split.load(R.RUNS)))      # #1306
 
 def orphan_alarm(ws, terms, runs, alarm_fn):
@@ -3522,12 +3605,13 @@ def ticket_groom_tick():
 
 def blockers_tick():
     """Remove closed blockers using the shared cache and live checks before edits."""
-    import blocker_hygiene as BH, startup, tempfile; importlib.reload(BH)
+    import blocker_hygiene as BH, startup, stuck_wire, tempfile; importlib.reload(BH)
     c = startup._cache(); full = bool(c and c.get("open_complete"))
+    if R.DRY: return
     try: w = json.loads((R.RUNS / "working.json").read_text(encoding="utf-8"))
     except (OSError, ValueError): w = None
     def read(n):
-        rc, out = R.gh("issue", "view", str(n), "--json", "state,body,labels")
+        rc, out = R.gh("issue", "view", str(n), "--json", "state,body,labels,title,comments,author,updatedAt")
         try: return json.loads(out) if rc == 0 else None
         except ValueError: return None
     def write(n, body):
@@ -3537,27 +3621,71 @@ def blockers_tick():
     named = {b for i in (c or {}).get("open") or [] for b in BH.in_line(i.get("body"))}
     r = BH.tick(time.time(), R.RUNS, c["open"] if full else None, named - {i["number"] for i in c["open"]} if full else (), w,
                 read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
+    if r is not None and full:
+        try:
+            import groom
+            path = R.RUNS / "inbox_waits.json"
+            state = groom._read(path, {})
+            try:
+                now = time.time()
+                trusted, _ = BH.with_readings(c)
+                groom.observe_wait_reholds(now, trusted, state, trusted=R.trust.ok)
+                try:
+                    auto_wait_pass(c, read, log, cards=stuck_wire.cards_now(now), wait_state=state)
+                except Exception as e:
+                    log(f"auto-wait: failed: {type(e).__name__}: {e}")
+                groom.inbox_waits(now, trusted, state, lambda t: _send_to("inbox", t), log, trusted=R.trust.ok)
+            finally:
+                groom._write(path, state)
+        except Exception as e: log(f"inbox waits: {e!r}")
     if r is not None: tree_pass(c, log)
-    if r is not None and full and not R.DRY:
-        try: auto_wait_pass(c, read, log)
-        except Exception as e: log(f"auto-wait: failed: {type(e).__name__}: {e}")
     if full:                                                  # #5068 (i): what is raised in the queue because other tasks wait on it: one log line per change
         try: import unblock_priority as UP; importlib.reload(UP); UP.tick(time.time(), R.RUNS, c["open"], log, cards=asked_issues(OQ.open_list()))      # review of 5086: a task with an open owner question waits on the owner: never raised
         except Exception as e: log(f"priority raise log failed: {e!r:.160}")      # it is a log only: the blockers rule above must not go into back-off with it
 
-def auto_wait_pass(c, read, log):
+def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
     """#5830: a ready task that cannot start (its file is taken, or an open 'Blocked by') reads as blocked and names what it waits for; auto_wait.py marks and unmarks it."""
     import auto_wait as AW, ready_hold, runner_samefile, tempfile; importlib.reload(AW)
-    issues = [{**i, "labels": sorted({l.get("name") if isinstance(l, dict) else l for l in i.get("labels") or []})} for i in c["open"]]
+    issues, _ = AW.BH.with_readings(c)
+    issues = [{**i, "labels": sorted(AW.BH.names(i))} for i in issues]
     prs, game = c.get("prs"), ready_hold.game_prs(c)
-    def edit(n, add, remove, body):
+    active_prs = ready_hold.open_pr_issues(prs) | ready_hold.open_pr_issues(game)
+    now = time.time()
+
+    def judge(n):
+        if wait_state is not None:
+            wait_state.setdefault("comment_review", {})[str(n)] = True
+
+    def record_release(n):
+        if wait_state is not None:
+            wait_state.setdefault("releases", {})[str(n)] = {"at": now, "reheld": False}
+
+    def edit(n, add, remove, body, *, dependency=False):
         if R.starts.releases_confirmed(n, add, remove): return False      # #5575: a confirmed park is never lifted
         args = ["issue", "edit", str(n)] + [x for a in add for x in ("--add-label", a)] + [x for a in remove for x in ("--remove-label", a)]
         if AW.MARK in add: R.gh("label", "create", AW.MARK, "--color", "F9D0C4", "--description", "waits by itself: the runner sets and removes it (#5830)", "--force")
         if body is None: return R.gh(*args)[0] == 0
+        # Keep the dependency line as retry evidence until the label change lands.
+        if dependency and remove:
+            if R.gh(*args)[0] != 0: return False
+            if "blocked" in remove or set(remove) & AW.DEPENDENCY_HOLDS:
+                record_release(n)
+                loops.mark_decided(n, runs=R.RUNS, event="unblocked")
+            args = ["issue", "edit", str(n)]
         with tempfile.TemporaryDirectory(prefix="autowait-") as d:
             f = Path(d) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
             return R.gh(*args, "--body-file", str(f))[0] == 0
+    import loops
+    released = set()
+    if prs is not None:
+        known_closed = {b for i in issues for b in AW.BH.in_line(i.get("body"))} - {i["number"] for i in issues}
+        released = set(AW.release_waits(
+            [i for i in issues if R.trust.ok(i)], read,
+            lambda n, add, remove, body: edit(n, add, remove, body, dependency=True), known_closed, now,
+            cards=cards, prs=active_prs | {i["number"] for i in issues if i["reading_only"]},
+            guarded=lambda n: R.guard_refused(n) or R.starts.hit(n),
+            log=log, trusted=R.trust.ok, judge=judge,
+        ))
     held = AW.holds(issues, R, prs, game, resumes=runner_samefile._resumes)
     # #5597: the pick's own owner-order list: only orders that can start (Acceptance, ready_issues, no start check against them) keep their files
     seen, pace_far = AW.view(issues), R.starts.governor(R.RUNS).get("pace_far")
@@ -3565,9 +3693,17 @@ def auto_wait_pass(c, read, log):
     no_start = {n for n, line in held.items() if line != AW.CORE} | {i["number"] for i in ready if R.run_cap.refused(i["number"], i["labels"])}
     import pace, fast_path
     hold = (lambda labels: not (pace.urgent(labels) or fast_path.urgent(labels))) if pace_far else None
-    AW.tick(issues, read, edit, going=R.files_going(issues), with_pr=None if prs is None else ready_hold.open_pr_issues(prs) | ready_hold.open_pr_issues(game),
-            pending=R.pending_nums(issues), resumes=runner_samefile._resumes, blockers=R.blockers, log=log,
-            orders=runner_samefile.waiting_orders(ready, no_start, hold), held=held, owned=R.starts.hit)
+    pending = R.pending_nums(issues)
+    AW.tick([i for i in issues if i["number"] not in released], read, edit, going=R.files_going(issues), with_pr=None if prs is None else active_prs,
+            pending=pending, resumes=runner_samefile._resumes, blockers=R.blockers, log=log,
+            orders=runner_samefile.waiting_orders(ready, no_start, hold), held=held, owned=R.starts.hit, judge=judge,
+            allow_release=lambda i: (
+                not (set(R.blockers(AW.strip(i.get("body")))) - pending)
+                and not AW.protected(i)
+                and not R.guard_refused(i["number"])
+                and not loops.retry_stopped(i["number"])
+                and cards is not None and i["number"] not in cards
+            ))
 
 def tree_pass(c, log):
     """#5068 h: the same pass judges the whole task tree (tree_check.py, one classifier; blocker_hygiene's reading and clean() are reused): every open issue in exactly one class, the faults, the state file the
@@ -3683,7 +3819,7 @@ def _progress_send(m):
     return R.hc("send", "orchestrator", m, timeout=30)
 
 def progress_alarm_tick():
-    """#891: every 5 min, from the gh cache: no merge/PR/commit/close/RESULT for progress_alarm_min while work is ready -> owner push (Hebrew) + inspector + orchestrator."""
+    """#891: every 5 min, from the gh cache: no merge/PR/commit/close/RESULT for progress_alarm_min while work is ready -> owner push (Hebrew) + orchestrator. #6449: 0 ready with open work -> one ringing line per stop."""
     if time.time() - _palarm["last"] < 300: return
     _palarm["last"] = time.time()
     import ghcache, progress_alarm as PA, stats, owner_push; importlib.reload(PA)
@@ -3692,7 +3828,8 @@ def progress_alarm_tick():
     issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
     ready, busy = PA.startable_count(issues, c.get("prs"), R, R.core_limit_now(), R.core_held()), len(__import__("lane_count").working(issues))      # #3062
     PA.tick(time.time(), c, stats.read_events(R.RUNS / "stats.jsonl"), ready, busy, lambda: progress_signals(c, busy, R.total_lanes()),
-            owner_push.send, _progress_send, log, frozen=freeze.is_frozen(R.RUNS))   # #1278; #2885: one owner of the alarm, no copy to the inspector
+            owner_push.send, _progress_send, log, frozen=freeze.is_frozen(R.RUNS),   # #1278; #2885: one owner of the alarm, no copy to the inspector
+            ring=owner_push.ring, open_work=PA.open_work(issues))      # #6449: 0 ready with open work: one ringing line per stop
 
 _stall = {"last": 0.0}
 def stall_alarm_tick():
@@ -3717,9 +3854,8 @@ def owner_held(prs):
 
 _wfill = {"last": 0.0}
 def week_fill_tick():
-    """#3121: every 5 min: the week forecast ends under its target and fewer issues can start than lanes are allowed for 30 min -> ONE request to the orchestrator to create startable
-    work (week_fill.py); the forecast under target 2 checks in a row -> ONE alarm naming the reason to the orchestrator. The startable count is the no-progress alarm's (#3044/#3118). Own step (#445)."""
-    if time.time() - _wfill["last"] < 300: return
+    """Every five minutes, check inbox stock and the existing week forecast alarm."""
+    if R.DRY or time.time() - _wfill["last"] < 300: return
     _wfill["last"] = time.time()
     import ghcache, forecast, gov_rules, progress_alarm as PA, week_fill as WF; importlib.reload(WF)
     c = ghcache.view()
@@ -3729,7 +3865,7 @@ def week_fill_tick():
     except (OSError, ValueError): return
     target = float(R.CFG.get("auto_week_goal", 99)) - gov_rules.param("reserve", float(R.CFG.get("auto_week_reserve", 3)), now, R.RUNS)
     fc = forecast.view(gv.get("week_pct"), gv.get("week_reset"), now, gv.get("rates"), target, gv.get("owner_kept") or 0.0)
-    issues, _ = R.gate([{**i, "labels": [l["name"] for l in i.get("labels", [])]} for i in c.get("open") or []])
+    issues, _ = R.gate(R.untrusted_not_ready([{**i, "labels": sorted(R.BH.names(i))} for i in c.get("open") or []]))
     startable = PA.startable_count(issues, c.get("prs"), R, R.core_limit_now(), R.core_held())
     allowed = R.governor_now(now)["lanes"]
     try: hold = R.gov_hold(gv, now)
@@ -3737,7 +3873,11 @@ def week_fill_tick():
     why = f"the governor holds 0 lanes on purpose (rule {hold.get('rule') or 'governor'}), resume {hold.get('resume') or 'when the budget allows'}" if hold else ""
     def alarm_out(t): alarm("WEEK-FILL", "forecast", t)
     st = WF.load(R.RUNS)
-    WF.tick(now, fc, startable, allowed, st, lambda t: _send_to("orchestrator", t), alarm_out, why=why, log=log, held=R.budget_zero.held(gv, now))      # #3501: quiet while the week budget holds the workers
+    held = R.budget_zero.held(gv, now)
+    fresh = now - (c.get("ts") or 0) <= 300
+    observed = startable if fresh and c.get("open_complete") and c.get("prs") is not None else None
+    WF.stock_tick(now, observed, allowed, st, lambda t: _send_to("inbox", t), held=held, log=log)
+    WF.tick(now, fc, startable, allowed, st, None, alarm_out, why=why, log=log, held=held)
     WF.save(st, R.RUNS)
 
 _mission = {"last": 0.0}
@@ -4023,6 +4163,7 @@ def play_jobs_tick():
 
 def game_health_tick():
     """#1069 (G3, G6, G11): game health, 5 min gate inside. The engine reads play data and writes only the private folder + the weekly page row; the ladder (game_health_act) then files neutral issues from ids only. Own step (#445)."""
+    if rows_braked(): return      # #6442 a database job: it waits for the daily reset
     import game_health_tick as GT; importlib.reload(GT)
     r = GT.tick()
     if not r.get("ok") and not r.get("skipped"): log(f"game_health_tick: {r.get('error', 'failed')}")
@@ -4219,7 +4360,7 @@ def interaction_limit_tick():
 
 _xcap = {"last": 0.0}
 def express_cap_tick():
-    """#2475: every 10 min, over-cap express runs go back to normal (comment, no owner question); share over 30% for 2 h -> alarm; one daily line in the log."""
+    """#2475: every 10 min, express runs over X (express_lanes, #6440) go back to normal (comment, no owner question); over X for 2 h -> alarm; one daily line in the log."""
     if time.time() - _xcap["last"] < 600: return
     _xcap["last"] = time.time()
     import express_cap as X; importlib.reload(X)

@@ -381,6 +381,8 @@ def daily_line(ms, st, now, d):
         import owner_task; ul = owner_task._load(owner_task.RUNS).get("usage_line")
         if ul: parts.append(ul)
     except Exception: pass
+    try: parts.append(__import__("d1_meter_tick").health_line(now))      # #6442 rows read and written, percent of the daily limit
+    except Exception: pass
     reds = sorted(k for k, m in real.items() if m["c"] == "r")
     parts.append("אדום עכשיו: " + (", ".join(reds) if reds else "אין"))
     try:

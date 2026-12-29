@@ -1,4 +1,4 @@
-"""#4850 an approver REJECT with a clear `OWNER-ONLY: no` goes back to the worker as a FIX (never an owner card); `OWNER-ONLY: yes` / missing keeps the
+"""#4850, #5299 an approver REJECT goes back to the worker as a FIX, whatever its OWNER-ONLY line says (never an owner card); only `OWNER-CARD: secret-or-money` keeps the
 owner's rejection card; an open merge-system card is rerouted to the approver (#3295 path, merge-system kind since #4806).
 Run: python3 tools/runner/test_4850_reject_to_fix.py"""
 import os, tempfile, json
@@ -22,12 +22,12 @@ t = M.reject_fix_text(H1, body)
 first = t.split("\n")[0]
 assert first.startswith(f"VERDICT: FIX head {H1[:7]}: הבדיקה החדשה לא רצה בכלל"), first
 assert R.parse_verdict(first)[0] == "fix" and R.has_points(first), first
-assert CODE not in t and "OWNER-ONLY: no" in t and "FINDING" not in t and "- [3] a small naming nit" in t, t
+assert CODE not in t and "OWNER-ONLY" not in t and "FINDING" not in t and "- [3] a small naming nit" in t, t
 assert severity.normalize_verdict(first, t) == first, "a level 3 note of the approver never turns the FIX into a PASS-NOTES"
 assert R.head_verdict([{"body": t, "createdAt": "2000-01-01T00:00:00Z", "author": {"login": "igalgerman"}}], "2030-01-01T00:00:00Z", H1).startswith("VERDICT: FIX"), "the FIX names the head, so it counts for it whatever the time"
 assert R.resume_of({"pr": 7, "sha": H1, "mergeable": "MERGEABLE", "verdict": first})[0] == "fix", "the issue resumes at the fix step"
 
-# ---- 2) reject_to_fix: only a clear OWNER-ONLY: no is sent back, once per head ----
+# ---- 2) reject_to_fix: every REJECT but the OWNER-CARD one is sent back, once per head ----
 R._approver_code = lambda pr, head, issues: CODE if head == H1 else ""
 R._trusted = lambda c: True
 comments = {}
@@ -43,7 +43,10 @@ assert ok2 and posted2 == [], "once per head: the second ask posts nothing and s
 (R.RUNS / "5" / f"approver_fix_{H1[:12]}").unlink()
 for flag in ("yes", "", "maybe"):
     ok, posted = run(flag)
-    assert not ok and posted == [], f"OWNER-ONLY {flag!r}: the owner's rejection card stands (fail-closed)"
+    assert ok and len(posted) == 1 and posted[0].startswith("VERDICT: FIX head a1a1a1a"), f"#5299: OWNER-ONLY {flag!r} is no owner card: back to the worker"
+    (R.RUNS / "5" / f"approver_fix_{H1[:12]}").unlink()
+    ok, posted = run(flag, checks="OWNER-CARD: secret-or-money")
+    assert not ok and posted == [], "a real secret or paid limit: the owner's rejection card stands"
 ok, posted = run("no", checks="CHECKS: acceptance=ok tests=ok blockers=ok")
 assert not ok and posted == [], "a REJECT the rubric overrules is an approval: nothing to fix"
 assert not M.reject_to_fix(7, "b" * 40, [5], post=lambda t: 0), "no approver run of ours for this head: nothing"
@@ -72,6 +75,7 @@ R._approver_code = lambda pr, head, issues: CODE if head == H1 else ""
 
 # ---- 3) no owner card for a fixable REJECT, the card for an owner-only one ----
 why = M.rejection_why("הבדיקה החדשה לא רצה בכלל")
+M.CARD_ALLOWED = lambda *a: True      # #5299: an owner-only change; which changes are the owner's: test_5299_no_merge_card.py
 M.REJECT_FIX = lambda pr, head, issues: True
 assert M.post_refusal(7, H1, "VERDICT: PASS", why, lambda: ("OPEN", H1), lambda: True, issues=[5]) == M.REJECT_FIXED
 assert M.escalate_head(7, [5], H1, "t", "VERDICT: PASS", REPO, post=lambda *a, **k: "url", live=lambda: ("OPEN", H1), conflicting=lambda: False) == ""
@@ -98,7 +102,7 @@ assert done == [("k4", "retired: rerouted to the Opus approver (#3295)")], "a me
 import approver
 files = [{"path": "tools/runner/runner.py"}, {"path": "tools/runner/merge_ok.py"}, {"path": "tools/runner/owner_q.py"}]
 assert approver.approver_first(files, [], {}) == "merge-system" and not approver.needs_owner(files, [], {}), "runner.py / merge_ok.py / owner_q.py are the merge-system kind: the approver decides"
-assert approver.needs_owner([{"path": "tools/runner/budget.py"}], [], {}), "money stays the owner's"
+assert approver.approver_first([{"path": "tools/runner/budget.py"}], [], {}) == "secrets-or-money", "#5299: a money word in the name: the approver judges what the change does"
 
 # ---- 5) a held head that got a FIX is released to its fix run ----
 (R.RUNS / "9").mkdir(parents=True, exist_ok=True)

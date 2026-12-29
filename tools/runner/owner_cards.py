@@ -9,14 +9,11 @@ import calendar, hashlib, json, re, sys, time
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
-def _names(labels): return [l.get("name") if isinstance(l, dict) else l for l in labels or []]
-
 def reason(files, labels, patches, narrow=True):
-    """Pure: '' when the owner is not needed, else the english reason (the rule that triggered): the owner_reason rules, or a Tier R label."""
+    """Pure: '' when the owner is not needed, else the english reason (the rule that triggered): the owner_reason rules. #5299: an owner-merge / no-automerge
+    label alone never makes a PR his (such a PR is the Opus approver's)."""
     import merge_rules
-    why = merge_rules.owner_reason(files, labels, patches, narrow)
-    if why: return why
-    return "carries the owner-merge / no-automerge label" if {"owner-merge", "no-automerge"} & set(_names(labels)) else ""
+    return merge_rules.owner_reason(files, labels, patches, narrow)
 
 def classify(rows):
     """Pure: rows [{number, title, files, patches, labels}] -> [{number, title, owner, owner_before, why, why_before, he}]; `before` = the rule without comment_only."""

@@ -245,12 +245,14 @@ h = home(); ids(h); switch(h, on=True, daily_cap=9); ran = []
 assert go(TASK, h, ran)[0] == "ok" and len(ran) == 1
 r = go(TASK, h, ran, same_quote=True); assert r[0] == "no" and "quote" in r[1] and len(ran) == 1, "the same quote again within the hour: no second worker"
 assert audit(h)[-1]["why"] == "quote used" and DO.used(h, now[0]) == 1
-os.environ["OREN_HOME"] = h; DO._mark_verified(h, TS, "please make the start screen button bigger", time.time()); DO._spend_quote(h, "please make the start screen button bigger", time.time())
-assert "already started" in F.owner_order_ok({"via": "dot", "quote": "please make the start screen button bigger", "user": DOT, "thread": TS, "order_thread": TS,
+side_now = time.time()
+side_quote = "please make the start screen button bigger"
+os.environ["OREN_HOME"] = h; DO._mark_verified(h, TS, side_quote, side_now); DO._spend_quote(h, side_quote, side_now)
+assert "already started" in F.owner_order_ok({"via": "dot", "quote": side_quote, "user": DOT, "thread": TS, "order_thread": TS,
                                               "relay_switch": True, "task": "make the start screen button bigger"}, OWNER), "the side path refuses a spent quote too"
+assert DO.quote_used(h, side_quote, side_now + 86400 - 1), "a spent quote is kept for a day"
+assert not DO.quote_used(h, side_quote, side_now + 86400 + 1), "a spent quote is forgotten after a day"
 assert go(TASK, h, ran)[0] == "ok" and len(ran) == 2, "a NEW owner message still starts a worker"
-now[0] += 86400 + 1; DO._mark_verified(h, TS, "x", now[0]); assert not DO.quote_used(h, "please make the start screen button bigger", now[0]), "a spent quote is forgotten after a day"
-now[0] -= 86400 + 1
 # hard cap with parallel requests: 6 threads, cap 2, each its own quote -> exactly 2 start
 import threading
 h = home(); ids(h); switch(h, on=True, daily_cap=2); ran = []; res = []

@@ -2,7 +2,7 @@
 minutes, or its blocker is named in ONE alarm to the orchestrator. Cause of the waits (retro #1316 / #1449: PR #1414 PASS 15:36, merged
 20:12; PR #1431, a P0 main-red fix): the merge happens only inside the issue's own run (runner.ci_merge); when that run is gone, parked,
 waiting for a lane or for a usage hold, nothing else looked at a PR that was already reviewed and green ("no automatic re-check exists").
-Every watchdog tick (watchdog.mergegap_tick): list the open PRs, take the ones due (stalled), P0 first, then the longest wait:
+Every watchdog tick (watchdog.mergegap_tick): list the open PRs, take the ones due (stalled), P0 first, then express (#6440), then the longest wait:
 - held by a gate or a hold (Tier R / owner-merge / no-automerge, a `blocked` PR or issue = a usage or start-limit park, a tester that has
   not said TEST: PASS): never merged here, named once per head; #5314: an issue that only carries the wait mark (`auto-wait`) is not held;
 - else the PR's diff is read (#5691, tester_hold): the runner's tester level (sync / speech code = T3) without a TEST: PASS on this head = held as 'tester';
@@ -79,7 +79,7 @@ def _ready_since(p, info):
 
 def stalled(prs, now, issue_labels=None, minutes=MERGE_AFTER_MIN, state=None):
     """Pure: open PRs that are reviewed (PASS / PASS-NOTES for the head), green, not draft, not conflicting and have waited `minutes`+
-    since the last of: the review, the tester's PASS, the head commit. -> [{pr, n, sha, p0, held, since}] P0 first, then the oldest wait.
+    since the last of: the review, the tester's PASS, the head commit. -> [{pr, n, sha, p0, held, since}] P0 first, then express (#6440), then the oldest wait.
     held = '' (mergeable now) | 'tier-r' | 'blocked' | 'tester'. issue_labels = {issue number: set of labels}. state = the pass's own state (_needs_test)."""
     out = []
     for p in prs:
@@ -93,10 +93,10 @@ def stalled(prs, now, issue_labels=None, minutes=MERGE_AFTER_MIN, state=None):
         if PD.up_age(since, now, PD.load()) < minutes * 60: continue      # #3564
         needs_test = _needs_test(p, info, state)
         held = "tier-r" if L & OWNER_ONLY else "blocked" if "blocked" in L else "tester" if needs_test and not passed else ""
-        out.append({"pr": p["number"], "n": n, "sha": p.get("headRefOid") or "", "p0": "P0" in L, "held": held, "since": since,
+        out.append({"pr": p["number"], "n": n, "sha": p.get("headRefOid") or "", "p0": "P0" in L, "express": "express" in L, "held": held, "since": since,
                     "auto": p.get("autoMergeRequest") is not None, "labels": sorted(L), "untested": needs_test and not passed,
                     "title": p.get("title") or "", "verdict": info["verdict"], "body": p.get("body") or ""})
-    return sorted(out, key=lambda r: (not r["p0"], r["since"], r["pr"]))
+    return sorted(out, key=lambda r: (not r["p0"], not r["express"], r["since"], r["pr"]))      # #6440: express merges first (after P0)
 
 SNAP = "mergegap_prs.json"       # #3448: what the last tick saw: {at, rows}; `journal_events.py prs` prints it (no GitHub call)
 
@@ -146,7 +146,7 @@ def _load(path):
 TIER_R_ALARM_MIN = 120
 
 def _default_card(r):
-    """The owner merge-OK card of this head through the existing path (merge_ok.ensure_item de-dups per PR+head)."""
+    """The owner merge-OK card of this head through the existing path (merge_ok.ensure_item de-dups per PR+head; #5299: it makes one only for what is still the owner's, merge_ok.card_allowed)."""
     import merge_ok
     issues = R.pr_issues(r["body"])
     if not issues or merge_ok.recorded(r["pr"], r["sha"]): return None
@@ -295,7 +295,7 @@ def tier_r_step(rows, state, merge, alarm, now, card=None, gate=None, wait_min=T
             else:
                 if kind and stuck(r) == "refused" and state.get(k, {}).get("lhead") != r["sha"]:     # #4004: ONE alarm per head: the run cap refused the approver; the owner card says why
                     state[k] = {**state.get(k, {}), "lhead": r["sha"]}
-                    alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#4004): PR #{r['pr']} ({kind}) head {r['sha'][:7]}: the run cap refused the Opus approver start; an owner card says why. A refused head is not retried: the way out is a new head (a push after the cap is raised for the issue) or approving by hand. Who must act: the orchestrator.")
+                    alarm("MERGE-GAP", f"pr-{r['pr']}", f"WATCHDOG (#4004): PR #{r['pr']} ({kind}) head {r['sha'][:7]}: the run cap refused the Opus approver start; no owner card is made (#5299), it is asked again after {R.APPROVER_AGAIN_H} h. Faster: raise the cap for the issue and push. Who must act: the orchestrator.")
                 card({**r, "why": R.APPROVER_WHY_HE["refused"]} if kind and stuck(r) == "refused" else r)      # #4242: the card says the run cap refused the approver (no `why` = the area of the files)
         except Exception as e:
             if state.get(k, {}).get("chead") != r["sha"]:         # #2855: the card could not be made: ONE alarm per head

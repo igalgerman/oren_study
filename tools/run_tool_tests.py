@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run the python tool tests in parallel and print seconds per file (#2127).
 
-Usage: python3 tools/run_tool_tests.py [--label TEXT]
+Usage: python3 tools/run_tool_tests.py [--label TEXT] [--all] [--moved DAYS]
 Runs tools/runner/test_*.py, tools/split/test_*.py, tools/move/test_*.py, tools/ci/test_*.py, tools/test_*.py,
 each as its own process (4 at a time). A file's output is printed in one block when it ends,
 with `== <file> (<n>s)`. Failed files print `FAILED<label>: <file>`; the exit code is 1 then.
@@ -12,10 +12,14 @@ At the end the 8 slowest files are listed.
 #5260: nor is a stopped file that had already printed a Traceback, nor any file when more than RETRY_MAX are slow (retries run one at a time; the job has its own time cap).
 #2453: a PR run leaves out NIGHTLY_ONLY (tools/runner/test_bench.py: its own bench.yml gates runner PRs); `--all` (the nightly and weekly runs) runs every file.
 `--game-readers` runs only the files that name the game tree (the second run with the tree removed: the others cannot read it); the weekly run does the full second run.
+#6465: `--moved DAYS` (nightly CI, Linux) runs every test process with the clock DAYS ahead (tools/moved_clock.py). A file that fails there is run again without the move and is
+date-bound only if it then passes. Those are named in ONE `::notice title=date-bound::` annotation (tools/runner/nightly_ci_watch.py files the tasks) and the exit code stays 0;
+a broken mechanism (the clock did not move) is exit 2. No time budget here: the PR run holds that.
 """
-import glob, os, signal, subprocess, sys, tempfile, time
+import glob, os, signal, subprocess, sys, tempfile, time, uuid
 from concurrent.futures import ThreadPoolExecutor
 from runner.testguard import CHILD
+import moved_clock
 
 PATTERNS = ["tools/runner/test_*.py", "tools/split/test_*.py", "tools/move/test_*.py", "tools/ci/test_*.py", "tools/test_*.py"]
 NIGHTLY_ONLY = ("tools/runner/test_bench.py",)
@@ -23,10 +27,12 @@ NOT_TESTS = ("tools/test_garden.py",)   # #5547: the test gardener script, named
 GAME_WORDS = (bytes((111, 114, 101, 110, 50)).decode(), "game_tree")   # game-tree-ok: the game folder name, spelled in bytes so this file does not carry it
 JOBS = int(os.environ.get("TOOLS_JOBS", "4"))
 FILE_TIMEOUT = int(os.environ.get("TOOLS_FILE_TIMEOUT", "300"))   # seconds; a hung file is killed here, a merely slow one fails at FILE_BUDGET_S
-# #5547: a file slower than this fails the run. The usual cause is a real retry sleep against a fake gh: stub it in the test (owner_q.GATE_BACKOFF = (), remote._sleep).
+# #5547: a file slower than this fails the run. The usual cause is a real sleep against a fake gh: a retry wait goes through testguard.retry_sleep (no time under a test), stub any other.
 FILE_BUDGET_S = 90
 RETRY_MAX = 3
 KILLED = "killed"     # the rc of a file stopped at FILE_TIMEOUT
+# #6465: files that cannot run under a moved clock at all, each with its reason. A date-bound test is NOT such a file: it gets a task.
+SKIP_MOVED = {}
 
 
 def over_budget(times):
@@ -66,12 +72,12 @@ def stop(p):
 STOPPED = "\nstopped: over the %ds limit per test file\n"
 
 
-def run_one(path):
+def run_one(path, env=None):
     t0 = time.time()
     # output goes to a file, not a pipe: a child that outlives the test must not keep the runner waiting
     with tempfile.TemporaryFile() as f:
         p = subprocess.Popen([sys.executable, path], stdout=f, stderr=subprocess.STDOUT, start_new_session=True,
-                             env=dict(os.environ, **{CHILD: "1"}),
+                             env=dict(env or os.environ, **{CHILD: "1"}),
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         note = ""
         try:
@@ -92,8 +98,40 @@ def show(path, secs, out):
     print(out, end="" if out.endswith("\n") or not out else "\n")
 
 
+def moved_run(days, paths):
+    """#6465: the tests with the clock `days` ahead. -> 0 (findings included), 2 = the mechanism is broken."""
+    try:
+        env = moved_clock.env(days)
+        problem = moved_clock.check(env, days)
+    except Exception as e:
+        problem = str(e)
+    if problem:
+        print("::error title=Moved clock::the clock did not move %d days: %s" % (days, " ".join(problem.split())))
+        return 2
+    for path, why in SKIP_MOVED.items(): print("skipped under a moved clock: %s (%s)" % (path, why))
+    paths = [p for p in paths if p.replace(os.sep, "/") not in SKIP_MOVED]
+    token = uuid.uuid4().hex
+    print("::stop-commands::%s" % token)      # a test's own output never becomes an annotation of this job
+    found = []
+    with ThreadPoolExecutor(JOBS) as ex:
+        failed = []
+        for path, rc, secs, out in ex.map(lambda p: run_one(p, env), paths):
+            show(path, secs, out)
+            if rc: failed.append(path)
+        for path, rc, secs, out in ex.map(run_one, failed):
+            print("again without the moved clock:", end=" ")
+            show(path, secs, out)
+            if rc: print("fails without the move too, not date-bound: %s" % path)
+            else: found.append(path.replace(os.sep, "/")); print("DATE-BOUND (+%d days): %s" % (days, path))
+    print("::%s::" % token)
+    print("%d files, %d failed with the clock +%d days, %d date-bound" % (len(paths), len(failed), days, len(found)))
+    print("::notice title=date-bound::offset=%d files=%s" % (days, ",".join(found)))
+    return 0
+
+
 def main(argv):
     label, all_files, readers, list_only = "", False, False, False
+    moved = None
     argv = list(argv)
     while argv:
         a = argv.pop(0)
@@ -101,10 +139,12 @@ def main(argv):
         elif a == "--all": all_files = True
         elif a == "--game-readers": readers = True
         elif a == "--list": list_only = True
+        elif a == "--moved" and argv and argv[0].isdigit(): moved = int(argv.pop(0))
         else:
             print("unknown argument", a)
             return 2
     if list_only: print("\n".join(files(all_files, readers))); return 0
+    if moved is not None: return moved_run(moved, files(all_files, readers))
     t0 = time.time()
     fails, times = [], []
     def record(path, rc, secs):

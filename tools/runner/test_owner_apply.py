@@ -92,4 +92,23 @@ s = A.SCRIPTS / "796_game_checkout.py"; src = s.read_text(encoding="utf-8")
 assert A.hard_stop(src) is None and "--check" in src and "Undo" in src and "backup" in src.lower()
 import subprocess, sys
 assert subprocess.run([sys.executable, str(s), "--bogus"], capture_output=True).returncode == 2
+# #6495: a clone already next to the checkout, named like the game repo, is used: no second clone
+import importlib.util, tomllib
+spec = importlib.util.spec_from_file_location("s796", s); S = importlib.util.module_from_spec(spec); spec.loader.exec_module(S)
+def world(origin):
+    top = Path(tempfile.mkdtemp()); root = top / "main"; (root / "tools" / "runner").mkdir(parents=True)
+    # the real shape before the cutover: projects.toml still names THIS repo for the game; the copy's repo is `game_repo` of the runner config, as in mirror.py
+    (root / "projects.toml").write_text('default = "infra"\n[project.game]\nrepo = "o/main"\n[project.infra]\nrepo = "o/main"\n', encoding="utf-8")
+    (root / "tools" / "runner" / "config.toml").write_text('repo = "o/main"\ngame_repo = "o/the-game"\n', encoding="utf-8")
+    subprocess.run(["git", "init", "-q", "-b", "main", str(top / "the-game")], check=True)
+    subprocess.run(["git", "-C", str(top / "the-game"), "remote", "add", "origin", origin], check=True)
+    return top, root
+def no_clone(repo, target): raise AssertionError("a second clone")
+top, root = world("https://github.com/o/the-game.git"); loc = root / S.LOCAL
+assert S.main(check=True, root=root, backup_dir=top / "bak", clone=no_clone) == 0 and not loc.exists()
+assert S.main(root=root, backup_dir=top / "bak", clone=no_clone) == 0
+assert tomllib.loads(loc.read_text(encoding="utf-8"))["game_checkout"] == (top / "the-game").as_posix()
+assert S.main(root=root, backup_dir=top / "bak", clone=no_clone) == 0      # already done
+top, root = world("https://github.com/o/other.git")                          # a folder of that name that is another repo: nothing changes
+assert S.main(root=root, backup_dir=top / "bak", clone=no_clone) == 1 and not (root / S.LOCAL).exists()
 print("owner_apply tick ok")

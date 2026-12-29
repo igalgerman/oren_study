@@ -198,6 +198,13 @@ class T(unittest.TestCase):
             bk = {"at": NOW, "buckets": [{"kind": "five_hour", "pct": 5, "reset": "2027-01-15T10:05:00Z"}, {"kind": "seven_day", "pct": 6, "reset": "2027-01-17T22:30:00Z"}]}
             self.assertEqual(B.build(mk({"usage.json": bk}), NOW)["usage"], {"five_h": 5, "week": 6, "five_h_reset": "12:05", "week_reset": "Mon 00:30", "read_at_local": None, "read_age_min": None})
         finally: os.environ.pop("TZ", None); time.tzset()
+    def test_6455_limits_from_the_governor(self):
+        lim = {"week": {"pct": 8, "even": 5, "reset": NOW + 3600}, "five": None, "binding": "week", "estimate": True}
+        got = B.build(mk({"governor.json": {"at": NOW, "lanes": 1, "limits": lim}}), NOW)["limits"]
+        self.assertEqual((got["binding"], got["five"], got["week"]["pct"]), ("week", None, 8))
+        self.assertRegex(got["week"]["reset"], r"^\w{3} \d\d:\d\d$")
+        self.assertIsNone(B.build(mk({}), NOW)["limits"])
+
     def test_today_counts_by_local_calendar_day(self):
         os.environ["TZ"] = "Asia/Jerusalem"; time.tzset()
         try:

@@ -61,6 +61,31 @@ def packed(m, archive, name="look"):
     d = TMP / f"{name}-{len(OUTPUTS)}"; m.ok("restore", archive, "--key", m.key, "--to", d); return tree(d)
 
 
+# #6459: size uses the same selection as make for runner logs.
+logs = Machine("run-logs", fill=False)
+logs.settings(places={"runs": logs.places["runs"]})
+run_text = {
+    71: rf"checkout at C:\work\n{KID} while starting",
+    72: f"running {KID}-worker-helper",
+    73: f"running /work/{KID}-worker, then {KID} arrived.",
+    74: '{"sid":"fixture","dur_s":1}',
+    75: f"running /work/{KID}-worker/",
+    76: f"said hello to {KID}.",
+    77: json.dumps({"message": f"Note.\n{KID} arrived."}),
+    78: json.dumps({"message": f"saved C:/work/out.txt\n{KID} cried today"}),
+    79: json.dumps({"message": json.dumps({"message": f"Note\n{KID} arrived"})}),
+    80: json.dumps({"message": f"saved C:\\work\\out.txt\n{KID} arrived"}),
+}
+for issue, content in run_text.items():
+    put(logs.places["runs"] / f"{issue}/run.log", content)
+out = logs.ok("size")
+assert out.startswith("3 files, ") and all(f"runs/{n}/run.log" in out for n in (73, 74, 76, 77, 78, 79, 80)), out
+assert all(f"runs/{n}/run.log" not in out for n in (71, 72, 75)), out
+counts = logs.ok("size", "--counts")
+kept_bytes = sum(len(run_text[n].encode("utf-8")) for n in (71, 72, 75))
+assert f"runs: packed 3 files, {kept_bytes} bytes" in counts.splitlines(), counts
+
+
 # 1. make -> one encrypted file; restore --to an empty folder tree -> identical files
 pc = Machine("pc")
 pc.ok("new-key", pc.key)
@@ -175,6 +200,14 @@ ok.settings()
 # 3. size: file count and size, nothing written
 before = tree(pc.dir); out = pc.ok("size")
 assert re.match(r"\d+ files, \d+\.\d MB", out) and int(out.split()[0]) == len(packed(pc, arc)) and tree(pc.dir) == before, out
+
+# 3a. #6460: `size --counts` gives counts and bytes per entry and per reason left out, without one file name
+put(pc.places["runs"] / "78/worker1.log", "x" * 700); before = tree(pc.dir); out = pc.ok("size", "--counts")
+pc.ok("make", TMP / "counts.bin"); kept = packed(pc, TMP / "counts.bin")
+assert f"runs: packed {sum(a.startswith('runs/') for a in kept)} files, {sum(len(v) for a, v in kept.items() if a.startswith('runs/'))} bytes" in out.splitlines(), out
+assert f"runs: left out, session transcripts and session data: 1 files, 700 bytes" in out.splitlines(), out
+assert not [a for a in [*kept, "runs/78/worker1.log"] if "/" in a and a.split("/")[-1] in out] and tree(pc.dir) == before, out
+(pc.places["runs"] / "78/worker1.log").unlink()
 
 # 3b. #5604: `size` says where it is while it works (stderr; the result stays on stdout), and why it is slow; never with the name
 put(pc.places["notes"] / f"{KID}_big.md", "x" * 50); rc, out, err = pc.run("size"); assert rc == 0 and re.match(r"\d+ files, ", out), (rc, out, err)

@@ -140,6 +140,10 @@ NO_CARDS = ("No permission cards (#6034): nobody is there to answer a permission
             "Read a saved tool output (a file under tool-results) only with the Read tool, never with sed or another shell command. "
             "Never call an environment tool (get_environment, update_environment, create_environment): a missing host, key or setting is a `QUESTION:` comment.")
 
+# #6467: in every cloud prompt whose run changes files: a script written and run by the shell is judged whole by guard #800 and refused.
+EDIT_TOOLS = ("Change and create files with the Edit and Write tools, never with a script or heredoc you write and send through the shell; "
+              "if the guard refuses a command, stop and report, and try no other way. ")
+
 def launch(n, task, cwd, run=sh, name=None, model=None, desk=False, effort=None, take_as=None):
     """#289: start a cloud session in a short-lived herdr terminal and return at once (no 180 s wait for its URL), so a
     watchdog tick can start one. -> {ok, error}. name: window name (default remote-<n>); desk (#306): label role=desk."""
@@ -492,7 +496,7 @@ def step_cancelled():
     return c is not None and c.is_set()
 
 RETRY_GAP, RETRIES = 15, 3                        # #2075: the budget guard's gap between two reads of one reader; tries before 'read refused'
-_sleep = time.sleep
+_sleep = testguard.retry_sleep                      # #5547: real time, none under a test
 
 def retry_in(e, default=RETRY_GAP, cap=60):
     """#2185: the seconds a refused read says to wait (the guard's 'retry in N s'), bounded; default RETRY_GAP when the text names none."""

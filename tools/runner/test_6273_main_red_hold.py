@@ -22,7 +22,7 @@ def pr_view(conclusion, head="old", started="2026-12-26T14:00:00Z"):
                                    "startedAt": started, "detailsUrl": "https://github.com/example/repo/actions/runs/99"}]}
 
 
-issue = {"number": 42, "labels": ["ready-for-agent", "pack"], "body": "Acceptance"}
+issue = {"number": 42, "labels": ["ready-for-agent", "pack"], "body": "Acceptance", "comments": []}
 with (patch.object(r, "find_pr", return_value=7),
       patch.object(r.pr_rest, "view", return_value=(0, json.dumps(pr_view("FAILURE")))),
       patch.object(r, "main_red_checks", return_value=["tools"]),

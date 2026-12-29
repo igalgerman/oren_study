@@ -171,6 +171,13 @@ def _harden():
                    state=RUNS / "harden_watch.json", now=NOW) == 0
     assert sent == [], sent
 
+def _selfcheck():
+    """#5520: the server self-check's memory (told problems) keeps a told low disk quiet in the old shape."""
+    sys.path.insert(0, str(HERE.parent / "move")); C = m("selfcheck"); sent = []
+    root = RUNS / "server"; (root / "etc/factory-harden").mkdir(parents=True, exist_ok=True)
+    C.tick(lambda rule, subject, text: sent.append(subject) or "told", run=lambda a: (127, ""), root=root, runs=RUNS, now=NOW, free_gb=lambda: 8.0)
+    assert "disk" not in sent, sent
+
 def _worker_place(check):
     """#5325: where a worker runs, who ordered it, and the last look at its tab."""
     def run(): assert check(m("worker_place"), lambda me: {"this_machine": me, "machines": {"pc": {}, "server": {}}})
@@ -362,6 +369,7 @@ STATE_FILES = {
     "roy_push.json": lambda: m("roy_push").load_state(RUNS / "roy_push.json"),
     "script_gate_pending.json": lambda: m("script_gate")._pending(RUNS),
     "script_heads.jsonl": _script_heads,                                      # #5719
+    "selfcheck.json": _selfcheck,                                             # #5520 (written by tools/move/selfcheck.py)
     "site_grades.json": _site_grades,
     "skeptic_log.jsonl": _skeptic_log,                                        # #4344 2A
     "skeptic_recheck.json": lambda: _skeptic_tick([{"number": 5, "title": "Add the alpha counter", "body": "", "labels": [{"name": "creator:agent"}], "createdAt": "2023-11-14T20:00:00Z"}]),   # #4344 2C layer B
@@ -409,7 +417,7 @@ STATE_FILES = {
 }
 
 # every other name the sources write or read under .runs / elsewhere, with the reason it is not a state file that needs a fixture
-OTHER = {"free_lane_alarm.json": "New in #5714, with no older format to migrate."}
+OTHER = {"free_lane_alarm.json": "New in #5714, with no older format to migrate.", "nightly_dated.json": "New in #6465, with no older format to migrate; a missing or bad file is read as nothing done."}
 APPEND_LOG = "append-only log (a line per event; readers skip a bad line)"
 GOV_ROUTE = "rebuilt each pass from the live warnings; an unreadable file means a warning is routed to the governor once more (#3311)"
 CANARY_DAY = "one date a day; an unreadable file means the canary is sent once more (#3151)"
@@ -431,10 +439,11 @@ OTHER[".factory-hook.jsonl"] = "#6184: not runner state: the check's own folder 
 OTHER[".meta.json"] = OTHER_TOOL
 OTHER["actions.jsonl"] = APPEND_LOG
 OTHER["actions_told.json"] = "#4349: [[PR, head sha]] already alarmed for one head with no check suite, read with a set() default; a missing or bad file means each such head may alarm once more after a restart (the old in-memory behaviour)"
-OTHER["agy.json"] = "#6183: the Antigravity CLI's settings {user, agy}, written by the owner script and the daily update, read with .get; missing or bad = refused, nothing starts"
+OTHER["agy.json"] = "#6183: the Antigravity CLI's settings {user, agy, work = the folder of its task runs (#6185)}, written by the owner script and the daily update, read with .get; missing or bad = refused, nothing starts"
 OTHER["agy.lock"] = "#6183: a lock file (one agy start at a time), no content to read"
 OTHER["agy_login.json"] = "#6183: {boot} = the machine's boot number at the last agy login, read with a default; a missing or bad file means 'restart since the login: unknown'"
 OTHER["agy_proof.json"] = "#6184: {key, at} = the last good run of agy_safety.py check, read with a default; a missing, bad or other-version file means 'not proven': agy is not started"
+OTHER["agy_usage.json"] = "#6186: the raw answer of the last `agy usage --json`, private, for reading its field names; nothing reads it back"
 OTHER["alarm_text.json"] = "#4343: {counts, passes} of the alarm-text still-true check, read with a default; a missing or bad file means no history (the alarm is held until it passes twice again)"
 OTHER["api_credit.json"] = "#5489: not runner state: a private-folder file of the owner; switch.py only copies its bytes to the other machine (board.py reads it with a fallback)"
 OTHER["applied.jsonl"] = "#4594: append-only log of owner cards applied by the written rule (private data folder), readers skip a bad line; a missing file means an empty digest"
@@ -444,6 +453,7 @@ OTHER["audit.jsonl"] = APPEND_LOG
 OTHER["auto.lock"] = "#4156: a lock file (one automatic Codex fix pass at a time, older than 70 min = stale), no content to read"
 OTHER["auto_wait_pr.json"] = "#5830: {issue: [checked at, held]} of the last pr_waits read, read with a {} default; a missing or bad file means each held task is read once more"
 OTHER["backup_drive.json"] = "#5321: {connected_at, checked_at, tried_at, error, alarmed, carded, card_at, setup_said, counts, held, held_alarmed, attempt: {at, pid, peak_mb} while an upload runs (#6017)} read with a {} default; a missing or bad file means one more upload now, a fresh 26 h clock, no earlier counts to compare with (#5697) and at worst one repeated alarm"
+OTHER["beat.json"] = "#6449: not runner state: the manager's own check writes it in its folder; progress_alarm reads it with a default, a missing or bad file means the manager is silent"
 OTHER["bench_issues.json"] = STATIC_DATA
 OTHER["blocker_hygiene.json"] = "#5067: {last, share_told, skip: {issue: time}} read field by field with defaults; a missing or bad file means at worst one more blocked-share alarm and the live reads again"
 OTHER["board.json"] = DISPLAY_ONLY
@@ -470,6 +480,7 @@ OTHER["creator_score.json"] = "#4315: {day}, read with a default; a missing or b
 OTHER["credit_cap.lock"] = LOCK_BEAT
 OTHER["credit_review_ledger.jsonl"] = APPEND_LOG
 OTHER["cutover_stall.json"] = "#6265: {blockers, since, alarmed}; a missing or unreadable file restarts the 24-hour observation"
+OTHER["d1_budget.json"] = "#6442: config, not runner state: committed, read-only; d1_meter_tick.py reads its brake shares"
 OTHER["date_checks.json"] = "#4486 rule 33: {issue: {date, cmd, judge, result, ts, detail}} of date_check.py, read with a {} default; a missing or bad file means the dated checks are recorded again from the task texts (a check that already ran may run once more)"
 OTHER["day_starts.json"] = "#4957: {day, count, alarmed} read with a {} default; any other day, a missing or bad file means the count starts at 0 (one more day of starts is allowed)"
 OTHER["desks.json"] = DISPLAY_ONLY
@@ -520,6 +531,7 @@ OTHER["hygiene_history.json"] = "#4343: {day: waste numbers} for the 7-days-befo
 OTHER["hygiene_summary.json"] = "#4343: {day sent, numbering per day}, read with a default; a missing or bad file means the summary may be sent again once"
 OTHER["idle_alarm.json"] = "#5527: {since, alarmed} the idle alarm's clock, read with a {} default; a missing or bad file starts the 10 min clock again"
 OTHER["idle_lanes.jsonl"] = APPEND_LOG
+OTHER["inbox_waits.json"] = "New in #6445, with no older format to migrate; {first_seen, notified, review_day, report, reports} read with .get defaults, a missing or bad file starts the wait clocks from each issue's last update"
 OTHER["inspector_mod.json"] = DISPLAY_ONLY
 OTHER["inspector_notes.json"] = "#3357: {alarm_day}, read with a default; a missing or bad file means the one daily alarm may be sent again once"
 OTHER["inspector_queue.lock"] = LOCK_BEAT

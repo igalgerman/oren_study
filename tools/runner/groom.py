@@ -11,9 +11,11 @@ Stages (D3): `intake` (new tasks; script facts only, in log mode, until the clos
 triggers queued) and `weekly` (Saturday 02:00: a full pass, rule 26); in every stage tasks 3+ deep in a blocked chain wait (rule 36, #4520). Day stages: at least 30 min apart, at most 12 a day.
 D4 the owner's tasks and game tasks: a close is a QUESTION to him (owner_classes.py), no answer = keep; with the self-managed switch on (#5656) a proven close applies and nothing is asked. D5 money, privacy, secrets, kid-safety: never closed (looked at only).
 D6 running tasks are not touched. D7 no finished run in 26 h while on = one HYGIENE alarm (none while runs wait on purpose, `_waiting`; the 26 h then start over, #5617). Rule 24: a run has a token limit and is skipped when the week budget is tight.
+A run works in parts (#6494): each is proposed, reviewed, applied and saved before the next starts; the limit drops only the part over it; what was not reached stays queued.
 Switch: flag `groom` (off | shadow | on), lands OFF: nothing runs and no GitHub write happens. Never raises into the watchdog."""
 import json, re, sys, time
 from pathlib import Path
+from types import SimpleNamespace
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import no_lane as NL
@@ -45,7 +47,8 @@ GAME = TC.GAME_LABELS
 DAY, WEEK = 86400, 7 * 86400
 CEILING = 4_000_000                          # weighted tokens a day for every new model part together (skeptic, groomer, reviewer)
 ENTITIES = ("skeptic", "groom", "groom-review")
-RUN_TOKENS = 600_000                         # rule 24: one run's limit; a run over it is cut and its decisions dropped
+RUN_TOKENS = 600_000                         # rule 24: one run's limit; the part that goes over it is dropped, the parts before it stay
+PART_TASKS = 5                               # #6494: tasks in one part (one proposer call and its review)
 BATCH_BASE_TOKENS = 100_000                  # shared session overhead, including both reviewer effort groups
 BATCH_TASK_TOKENS = 30_000                    # per-task allowance for both passes, including output and read-tool calls
 PACKET_CHARS = 240_000                       # the packet's size limit (full bodies stop being added past it)
@@ -546,25 +549,29 @@ def scope_for(stage, ctx, st):
     waits = lambda n: blocked_depth(n, ctx["blockers"]) >= 3 and not ("P1" in iss[n].get("labels", []) or group_in(ctx, n) in ("protected", "owner", "owner-game"))
     return sorted({n for n in out if not waits(n)})
 
-def night_batch(stage, ctx, st, candidates):
-    """Admit an oldest-first batch using a shared estimate for both model passes.
-    The actual-usage cutoff still applies because read-tool use varies by task."""
+def oldest_first(st, candidates):
+    """Queued tasks first, by the time they were queued, then the rest by number."""
     queue = st.get("queue") or {}
 
     def order(n):
         entry = queue.get(str(n))
         return (entry is None, (entry or {}).get("ts") or 0, n)
 
+    return sorted(candidates, key=order)
+
+def night_batch(stage, ctx, st, candidates, spent=0, size=None):
+    """Admit an oldest-first batch using a shared estimate for both model passes, out of what the run has left (`spent`); `size` caps one part (#6494).
+    The actual-usage cutoff still applies because read-tool use varies by task."""
     # The board is sent even for a small batch.
     overhead = BATCH_BASE_TOKENS + len(prompt(packet(ctx, [], stage, st))) // 3
-    count = max(0, (RUN_TOKENS - overhead) // BATCH_TASK_TOKENS)
-    batch = sorted(candidates, key=order)[:count]
+    count = max(0, (RUN_TOKENS - spent - overhead) // BATCH_TASK_TOKENS)
+    batch = oldest_first(st, candidates)[:count if size is None else min(count, size)]
     if stage == "weekly":
         # A full pass can select long issue bodies. Charge for the scoped
         # prompt while keeping the per-task allowance for both model passes.
         while batch:
             prompt_tokens = len(prompt(packet(ctx, batch, stage, st))) // 3
-            if prompt_tokens + BATCH_BASE_TOKENS + len(batch) * BATCH_TASK_TOKENS <= RUN_TOKENS:
+            if spent + prompt_tokens + BATCH_BASE_TOKENS + len(batch) * BATCH_TASK_TOKENS <= RUN_TOKENS:
                 break
             batch.pop()
     return batch
@@ -682,10 +689,11 @@ def tokens_today(now):
     except Exception: return None
 
 def week_tight(now):
-    """Rule 24: the week budget is tight when 90 percent is used or the projection is over 110 percent. Unreadable = tight (skip; tokens are never spent blind)."""
+    """Rule 24: the week budget is tight when 90 percent is used or the measured forecast (forecast.py, #6488: the governor keeps `rates` with it) is over 110 percent.
+    With no measured forecast `week_projected` is only the raw slope, which does not skip (#6494). Unreadable = tight (skip; tokens are never spent blind)."""
     try:
         g = (IO["week"]() if "week" in IO else _read(_runs() / "governor.json", {}))
-        wp, pj = g.get("week_pct"), g.get("week_projected")
+        wp, pj = g.get("week_pct"), g.get("week_projected") if g.get("rates") else None
         if not isinstance(wp, (int, float)): return True
         return wp >= WEEK_TIGHT_PCT or (isinstance(pj, (int, float)) and pj > WEEK_TIGHT_PROJ)
     except Exception: return True
@@ -762,161 +770,188 @@ def run(stage, now=None, runs=None, cache=None, check=False, retry=False):
                 import guess_files as GF
                 gprops, gask, ginfo = GF.proposals(ctx, runs, now, "log" if gst == "log" else "on"); rec["gf"] = {**ginfo, "applied": 0}
             except Exception as e: rec["dropped"].append({"why": f"guess-files failed: {e!r}"[:120]})
-        if stage in ("nightly", "weekly"):
-            candidates = set(scope) | set(moved) | set(gask)
-            candidates.update(p["issue"] for group in (stuck, bprops, sbprops, gprops) for p in group)
-            batch = night_batch(stage, ctx, st, candidates)
-            selected = set(batch)
-            deferred = candidates - selected
-            if deferred:
-                queue = st.setdefault("queue", {})
-                for n in deferred:
-                    queue.setdefault(str(n), {"ts": now})
-                rec["deferred"] = len(deferred)
-            scope_set = set(scope)
-            scope = [n for n in batch if n in scope_set]
-            rec["scope"] = len(scope)
-            stuck, bprops, sbprops, gprops = (
-                [p for p in group if p["issue"] in selected] for group in (stuck, bprops, sbprops, gprops)
-            )
-            moved_set, gask_set = set(moved), set(gask)
-            moved = [n for n in batch if n in moved_set]
-            gask = [n for n in batch if n in gask_set]
-            if deferred and not batch:
-                rec["line"] = "deferred: no task fits the estimated run budget"
-                return end(rec, runs, st, True, base, ctx=ctx)
-        if not scope and not stuck and not bprops and not moved and not sbprops and not gprops and not gask: rec["line"] = "nothing in scope"; return end(rec, runs, st, True, base, ctx=ctx)      # review of 5093: a quiet night still asks the file lists (review of 5332: the return stands before this comment)
-        props = proof_proposals(ctx, scope)
-        props += [p for p in stuck if p["issue"] not in {q["issue"] for q in props}]
-        props += [p for p in bprops if p["issue"] not in {q["issue"] for q in props}]
-        props += [p for p in sbprops if p["issue"] not in {q["issue"] for q in props}]
-        props += [p for p in gprops if p["issue"] not in {q["issue"] for q in props}]
-        for rule, found in (("board-rules", bprops), ("split-blocked", sbprops), ("guess-files", gprops)):      # #5907
-            for p in found: HF.acted(rule, runs=runs, key=p["issue"])
-        gids = {id(p) for p in gprops}
-        proven = {p["issue"] for p in props if id(p) not in gids}      # review of 5093: a guessed file line never skips the normal judging of its task
-        rest = [n for n in scope if n not in proven] + [n for n in moved if n not in scope and n not in proven]      # rule 32: what is left of a task whose due date moved 3 times
-        if (rest or gask) and check: rec["line"] = f"check: {len(rest)} task(s) and {len(gask)} file list(s) would go to the proposer (no model session started)"
-        elif rest or gask:      # review of 5093: the file lists are asked even when no other task is in scope
-            pk = packet(ctx, rest, stage, st)
-            if bst is not None:
-                import board_rules as BR
-                pk += BR.due_request({**ctx, "open": moved}, bst)
-            if gask: import guess_files as GF; pk += GF.request(gask, ctx)      # #5068 (g4): the proposer's one extra job: a file list (with a supporting sentence) for what the script could not fill
-            try:
-                import loops as LP
-                pk += LP.repair_packet(rest, runs, now) + LP.stopped_packet(rest, runs)
-                if stage == "nightly": pk += LP.cause_request(runs, now)
-            except Exception: pass
-            if stage == "nightly" and lad.get("cause_lines"):
-                pk += "\n\nWASTE NOT FALLING (write ONE TELL line with the likely cause for each, issue = the most related open issue in scope): " + ", ".join(lad["cause_lines"])
-            ptext = prompt(pk)
-            if len(ptext) // 3 > RUN_TOKENS: ok, text, tok = None, "", 0; rec["line"] = f"cut: the packet alone (about {len(ptext) // 3} tokens) is over the run's token limit; the proposer was not called"      # #4520: checked before the proposer spends
-            else:
-                prop = (_io("propose_retry") or _io("propose")) if retry else _io("propose")
-                ok, text, tok = (prop or (lambda t: ask(t, model=RETRY_MODEL if retry else MODEL)))(ptext)
-            rec["tokens"] += tok or 0
-            if ok is None: pass
-            elif not ok: rec["line"] = f"proposer failed: {text[:160]}"; rec["failed"] = rec["line"]; rec["dropped"].append({"why": "proposer: " + str(text)[:120]})
-            elif (tok or 0) > RUN_TOKENS: rec["line"] = "cut: over the run's token limit; its decisions are dropped"
-            else:
-                _write_decisions(runs, rec["run"], text)
-                props += parse_decisions(text, set(rest))
-                if gask: import guess_files as GF; props += [x for x in GF.from_model(text, set(gask), ctx) if x["issue"] not in {q["issue"] for q in props}]
-                try: rec["causes"] = __import__("loops").take_causes(text, runs, now)       # #4347 4C: the 5-whys lines, written inside this read (no extra run)
-                except Exception: pass
-        rec["proposed"] = len(props)
+        candidates = set(scope) | set(moved) | set(gask)
+        candidates.update(p["issue"] for group in (stuck, bprops, sbprops, gprops) for p in group)
+        if not candidates: rec["line"] = "nothing in scope"; return end(rec, runs, st, True, base, ctx=ctx)      # review of 5093: a quiet night still asks the file lists (review of 5332: the return stands before this comment)
+        left = oldest_first(st, candidates)
+        for n in left: st.setdefault("queue", {}).setdefault(str(n), {"ts": now})      # #6494: a task stays queued until its part is done
         log_entries = HL.read(0, runs / HL.NAME)
-        used = _used_today(log_entries, now)
-        to_review, questions, failed = [], [], []
-        import owner_classes as OC
-        self_on = OC.self_on()
-        for p in props:
-            g = group_in(ctx, p["issue"])
-            ok, why = verify(p, ctx)
-            if not ok: failed.append(p); rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": why}); continue
-            verdict, why = permit(p, g, ctx)
-            if verdict == "drop" and p["action"] == "CLOSE" and why.startswith("fix (b)"):
-                p2 = h0_fallback(p, g)
-                if not p2: rec["dropped"].append({"issue": p["issue"], "action": "UNSURE", "why": why}); continue
-                p, (verdict, why) = p2, permit(p2, g, ctx)
-            if verdict == "drop": rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": why}); continue
-            if self_on and verdict == "question":                             # #5656: the switch on: a proven close is the agents', anything doubtful stays open
-                if not OC.proven(p, target_group(p, ctx)): rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "doubtful: stays open, he is not asked"}); continue
-                verdict = "apply"
-            if self_on and g in OC.OWNER_GROUPS and p["action"] in CLOSING: p["self_decided"] = True
-            b = memory_block(p, ctx, st, log_entries)
-            if b: rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": b}); continue
-            p["group"] = g; p["fp"] = ctx["fp_of"](p["issue"])
-            if target_group(p, ctx): p["target_group"] = target_group(p, ctx)
-            if p["action"] == "IMPORTANCE": p["importance"] = importance(p["importance"], helps(p["issue"], ctx["blockers"]))
-            if verdict == "question": questions.append(p); continue
-            p["title"] = ctx["issues"][p["issue"]].get("title") or ""
-            c = capped(p, g, used, CAPS["total"] // 2 if lad.get("cap_halved") else None)
-            if c: rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "listed only: " + c}); continue
-            count_use(used, p, g); to_review.append(p)
-        import groom_review as GR, groom_apply as GA
-        if check:                                                          # no reviewer session: what would go to it is counted, nothing is recorded
-            rec["shadow"] = len(to_review) + len(questions); rec["line"] = rec["line"] or f"check: {len(to_review) + len(questions)} proposal(s) would go to the reviewer (no model session started)"
-            return rec
-        confirmed, rejected, rtok, pend = GR.review(to_review + questions, ctx, now, runs, decoys=failed, budget=RUN_TOKENS - rec["tokens"])
-        GR.expire_pending(now, runs, _io("alarm"))
-        rec["tokens"] += rtok; rec["rejected"] = len(rejected)
-        if rec["tokens"] > RUN_TOKENS:                                    # #4520: the reviewer counts too; over the limit the run's decisions are dropped
-            rec["line"] = (rec["line"] + "; " if rec["line"] else "") + "cut: over the run's token limit (reviewer included); its decisions are dropped"
+        job = SimpleNamespace(rec=rec, ctx=ctx, st=st, runs=runs, now=now, stage=stage, mode=m, check=check, retry=retry, lad=lad, bst=bst, scope=set(scope), moved=set(moved), gask=set(gask),
+                              script=(stuck, bprops, sbprops, gprops), log=log_entries, used=_used_today(log_entries, now), said=[])
+        rec["scope"] = 0
+        confirmed, part, stop, started = [], 0, False, time.time()
+        while left and not stop:      # #6494: each part is proposed, reviewed, applied and saved before the next one starts
+            if part and model_parts_off(now): break
+            if stage in ("nightly", "weekly"): batch = night_batch(stage, ctx, st, left, rec["tokens"], None if check else PART_TASKS)
+            else: batch = left if check else left[:PART_TASKS]
+            if not batch: break
+            part += 1
+            found, unread = _part(job, part, batch)
+            if check: return rec
+            confirmed += found
+            stop = bool(unread)
+            done = set(batch) - unread
+            left = [n for n in left if n not in done]
+            for n in done:
+                st["queue"].pop(str(n), None)
+                if n in job.scope: st.setdefault("judged", {})[str(n)] = ctx["fp_of"](n)
+            st["lock"] = now + int(time.time() - started)
+            _checkpoint(runs, st, base, rec["run"])
+        if left: rec["deferred"] = len(left)
+        if not part:
+            rec["line"] = "deferred: no task fits the estimated run budget"
             return end(rec, runs, st, True, base, ctx=ctx)
-        for p in rejected: GR.remember_rejection(p, runs, now)
-        conf_q = [p for p in confirmed if p in questions]
-        rec["questions"] = OC.queue_questions(conf_q, now, runs)
-        acts = [p for p in confirmed if p not in questions]
-        closes_off = GL.closes_off(lad, now) or st.get("closes_stopped")
-        for p in acts:
-            if p["action"] in ("REWRITE", "REPAIR", "SPLIT", "MERGE-INTO", "FOLD-LEFTOVER") and GL.texts_off(lad, now): rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "text updates are off (thrash)"}); continue
-            try:
-                import loops as LP
-                if p["action"] == "SPLIT" and LP.splits_off(runs): rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "creator:groomer is under 60 percent productive: its splits are off (#4347)"}); continue
-                if p["action"] == "REPAIR" and LP.repair_mode() == "shadow": rec["shadow"] += 1; _append(runs / WOULD, {"ts": now, "run": rec["run"], **_brief(p)}); continue
-                allowed, how = LP.text_repair_allowed(p["issue"], p["group"], p["action"], p["issue"] in LP._flagged(runs), runs)
-                if not allowed: rec["shadow"] += 1; _append(runs / WOULD, {"ts": now, "run": rec["run"], "split_test": how, **_brief(p)}); continue
-            except Exception as e:
-                if p["action"] in ("REWRITE", "REPAIR", "SPLIT"): rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": f"loops gate failed, so the text change waits: {e!r}"[:160]}); continue      # fail closed: no text change when a check cannot run
-            if p["action"] in CLOSING and closes_off: rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "closes are stopped (ladder or rule 14)"}); continue
-            if p["action"] in ("REWRITE", "REPAIR", "SPLIT") and p["group"] == "owner" and OC.ab_shadow(now, runs): rec["shadow"] += 1; continue
-            if p.get("self_decided") and OC.ab_shadow(now, runs): rec["shadow"] += 1; continue      # #5656: two undos of his hold these closes too
-            if p["action"] in CLOSING and m == "on" and not check and (st.get("checked_closes") or 0) < CHECKED_MIN:      # #4715: the 30-checked-closes gate
-                st["checked_closes"] = (st.get("checked_closes") or 0) + 1; rec["shadow"] += 1
-                if _sb_p(p) and rec.get("sb"): rec["sb"]["would"] += 1
-                _append(runs / WOULD, {"ts": now, "run": rec["run"], "gate": "checked close", **_brief(p)})
-                if not st.get("gate_alarm"): st["gate_alarm"] = now; _alarm("groom-gate", f"HYGIENE: the groomer holds its closes until {CHECKED_MIN} checked closes are listed (owner, 18 Dec); they are in .runs/groom_runs_would.jsonl. Owner: orchestrator. Action: read the listed closes; closes apply by themselves from the {CHECKED_MIN}th.")
-                continue
-            if m != "on" or check or GL.level(lad, "two-key") == "shadow":
-                rec["shadow"] += 1; _append(runs / WOULD, {"ts": now, "run": rec["run"], **_brief(p)})
-                if _sb_p(p) and rec.get("sb"): rec["sb"]["would"] += 1
-                continue
-            res = GA.apply(p, ctx, rec["run"], now, runs)
-            if res.get("ok"):
-                rec["applied"] += 1
-                if p.get("kind") == "guess-files" and rec.get("gf"): rec["gf"]["applied"] += 1
-                if _sb_p(p) and rec.get("sb"): rec["sb"]["applied"] += 1; rec["sb"]["log"].append({"issue": p["issue"], **p["count"], "moves": p["moved"], "freed": p["freed"], "split": 1 - p["moved"], "state": "applied"})
-            else: rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "apply: " + str(res.get("why"))[:120]})
+        rec["parts"] = part
         if rec.get("sb"): rec["sb"]["refused"] += max(0, rec["sb"]["proposed"] - rec["sb"]["applied"] - rec["sb"]["would"])      # proposed but not done: the evidence check, the reviewer, a cap or a failed apply said no
-        waiting = {p["issue"] for p in pend} | (set(rest) if rec.get("failed") else set())      # #5068 (b): a task the failed proposer never read is NOT judged: the re-run and the next run read it
-        for n in scope:
-            if n not in waiting: st.setdefault("judged", {})[str(n)] = ctx["fp_of"](n)
-        for n in scope:
-            if n not in waiting: (st.get("queue") or {}).pop(str(n), None)
         if stage == "weekly":
             nn = len({p["issue"] for p in confirmed if p["action"] in ("CLOSE", "SHELF", "MERGE-INTO", "FOLD-LEFTOVER")})
             rec["not_needed"] = nn
             fl = flag_first_blockers(ctx)
             if fl: _tell(f"Groomer (rule 36): first task(s) that hold many others: " + ", ".join(f"#{n} holds {h}" for n, h in fl[:5]))
-            if not rec.get("deferred") and not st.get("first_full"):
+            if not left and not st.get("first_full"):
                 st["first_full"] = now
-                _tell(f"Groomer, first full pass: {nn} of {len(scope)} tasks judged not needed (closed, folded, shelved or asked); no target number of closes.")
+                _tell(f"Groomer, first full pass: {nn} of {rec['scope']} tasks judged not needed (closed, folded, shelved or asked); no target number of closes.")
         return end(rec, runs, st, True, base, ctx=ctx)
     except Exception as e:
         rec["line"] = f"failed: {e!r}"[:200]; rec["failed"] = rec["line"]
         return end(rec, runs, st, False, base)
+
+def _say(rec, text): rec["line"] = f"{rec['line']}; {text}" if rec["line"] else text
+
+def _cut(rec, part, who=""):
+    """Rule 24: over the run's token limit: only the part in hand is dropped (#6494). The `cut:` words are read by tools/split/refile.py."""
+    _say(rec, f"cut: over the run's token limit{who}; its decisions are dropped (part {part}; the {part - 1} before it are kept)")
+
+def _checkpoint(runs, st, base, rid):
+    """#6494: what a part did is on disk before the next one starts, so a stop keeps it. `base` moves on: _end then writes only what came after."""
+    _write(runs / STATE, _merge_state(_read(runs / STATE, {}), base, st))
+    base.clear(); base.update(json.loads(json.dumps(st)))
+    _write_restore(runs, rid)
+
+def _part(job, part, batch):
+    """One part of a run: proof rules, proposer, evidence check, groups and memory, reviewer (D2), apply or shadow.
+    -> (confirmed proposals, the tasks of the part that are NOT done: never judged, they stay queued and the run stops)."""
+    rec, ctx, st, runs, now, stage, m, check, retry, lad, bst = (job.rec, job.ctx, job.st, job.runs, job.now, job.stage, job.mode, job.check, job.retry, job.lad, job.bst)
+    selected, unread = set(batch), set()
+    scope, moved, gask = ([n for n in batch if n in group] for group in (job.scope, job.moved, job.gask))
+    stuck, bprops, sbprops, gprops = ([p for p in group if p["issue"] in selected] for group in job.script)
+    rec["scope"] += len(scope)
+    import groom_ladder as GL, owner_classes as OC, groom_review as GR, groom_apply as GA
+    props = proof_proposals(ctx, scope)
+    props += [p for p in stuck if p["issue"] not in {q["issue"] for q in props}]
+    props += [p for p in bprops if p["issue"] not in {q["issue"] for q in props}]
+    props += [p for p in sbprops if p["issue"] not in {q["issue"] for q in props}]
+    props += [p for p in gprops if p["issue"] not in {q["issue"] for q in props}]
+    for rule, found in (("board-rules", bprops), ("split-blocked", sbprops), ("guess-files", gprops)):      # #5907
+        for p in found: HF.acted(rule, runs=runs, key=p["issue"])
+    gids = {id(p) for p in gprops}
+    proven = {p["issue"] for p in props if id(p) not in gids}      # review of 5093: a guessed file line never skips the normal judging of its task
+    rest = [n for n in scope if n not in proven] + [n for n in moved if n not in scope and n not in proven]      # rule 32: what is left of a task whose due date moved 3 times
+    if (rest or gask) and check: rec["line"] = f"check: {len(rest)} task(s) and {len(gask)} file list(s) would go to the proposer (no model session started)"
+    elif rest or gask:      # review of 5093: the file lists are asked even when no other task is in scope
+        pk = packet(ctx, rest, stage, st)
+        if bst is not None:
+            import board_rules as BR
+            pk += BR.due_request({**ctx, "open": moved}, bst)
+        if gask: import guess_files as GF; pk += GF.request(gask, ctx)      # #5068 (g4): the proposer's one extra job: a file list (with a supporting sentence) for what the script could not fill
+        try:
+            import loops as LP
+            pk += LP.repair_packet(rest, runs, now) + LP.stopped_packet(rest, runs)
+            if stage == "nightly" and part == 1: pk += LP.cause_request(runs, now)
+        except Exception: pass
+        if stage == "nightly" and part == 1 and lad.get("cause_lines"):
+            pk += "\n\nWASTE NOT FALLING (write ONE TELL line with the likely cause for each, issue = the most related open issue in scope): " + ", ".join(lad["cause_lines"])
+        ptext = prompt(pk)
+        if len(ptext) // 3 > RUN_TOKENS - rec["tokens"]:      # #4520: checked before the proposer spends
+            ok, text, tok = None, "", 0; unread |= set(rest) | set(gask)
+            _say(rec, f"cut: the packet alone (about {len(ptext) // 3} tokens) is over the run's token limit; the proposer was not called")
+        else:
+            prop = (_io("propose_retry") or _io("propose")) if retry else _io("propose")
+            ok, text, tok = (prop or (lambda t: ask(t, model=RETRY_MODEL if retry else MODEL)))(ptext)
+        rec["tokens"] += tok or 0
+        if ok is None: pass
+        elif not ok:      # #5068 (b): a task the failed proposer never read is NOT judged: the re-run and the next run read it
+            _say(rec, f"proposer failed: {text[:160]}"); rec["failed"] = rec["line"]; rec["dropped"].append({"why": "proposer: " + str(text)[:120]})
+            unread |= set(rest) | set(gask)
+        elif rec["tokens"] > RUN_TOKENS: _cut(rec, part); return [], selected
+        else:
+            job.said.append(text); _write_decisions(runs, rec["run"], "\n".join(job.said))
+            props += parse_decisions(text, set(rest))
+            if gask: import guess_files as GF; props += [x for x in GF.from_model(text, set(gask), ctx) if x["issue"] not in {q["issue"] for q in props}]
+            try: rec["causes"] = (rec.get("causes") or 0) + __import__("loops").take_causes(text, runs, now)       # #4347 4C: the 5-whys lines, written inside this read (no extra run)
+            except Exception: pass
+    rec["proposed"] += len(props)
+    log_entries, used = job.log, job.used
+    to_review, questions, failed = [], [], []
+    self_on = OC.self_on()
+    for p in props:
+        g = group_in(ctx, p["issue"])
+        ok, why = verify(p, ctx)
+        if not ok: failed.append(p); rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": why}); continue
+        verdict, why = permit(p, g, ctx)
+        if verdict == "drop" and p["action"] == "CLOSE" and why.startswith("fix (b)"):
+            p2 = h0_fallback(p, g)
+            if not p2: rec["dropped"].append({"issue": p["issue"], "action": "UNSURE", "why": why}); continue
+            p, (verdict, why) = p2, permit(p2, g, ctx)
+        if verdict == "drop": rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": why}); continue
+        if self_on and verdict == "question":                             # #5656: the switch on: a proven close is the agents', anything doubtful stays open
+            if not OC.proven(p, target_group(p, ctx)): rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "doubtful: stays open, he is not asked"}); continue
+            verdict = "apply"
+        if self_on and g in OC.OWNER_GROUPS and p["action"] in CLOSING: p["self_decided"] = True
+        b = memory_block(p, ctx, st, log_entries)
+        if b: rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": b}); continue
+        p["group"] = g; p["fp"] = ctx["fp_of"](p["issue"])
+        if target_group(p, ctx): p["target_group"] = target_group(p, ctx)
+        if p["action"] == "IMPORTANCE": p["importance"] = importance(p["importance"], helps(p["issue"], ctx["blockers"]))
+        if verdict == "question": questions.append(p); continue
+        p["title"] = ctx["issues"][p["issue"]].get("title") or ""
+        c = capped(p, g, used, CAPS["total"] // 2 if lad.get("cap_halved") else None)
+        if c: rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "listed only: " + c}); continue
+        count_use(used, p, g); to_review.append(p)
+    if check:                                                          # no reviewer session: what would go to it is counted, nothing is recorded
+        rec["shadow"] = len(to_review) + len(questions); rec["line"] = rec["line"] or f"check: {len(to_review) + len(questions)} proposal(s) would go to the reviewer (no model session started)"
+        return [], selected
+    confirmed, rejected, rtok, pend = GR.review(to_review + questions, ctx, now, runs, decoys=failed, budget=RUN_TOKENS - rec["tokens"])
+    GR.expire_pending(now, runs, _io("alarm"))
+    rec["tokens"] += rtok
+    if rec["tokens"] > RUN_TOKENS:                                    # #4520: the reviewer counts too
+        _cut(rec, part, " (reviewer included)"); return [], selected
+    rec["rejected"] += len(rejected)
+    for p in rejected: GR.remember_rejection(p, runs, now)
+    conf_q = [p for p in confirmed if p in questions]
+    rec["questions"] += OC.queue_questions(conf_q, now, runs)
+    acts = [p for p in confirmed if p not in questions]
+    closes_off = GL.closes_off(lad, now) or st.get("closes_stopped")
+    for p in acts:
+        if p["action"] in ("REWRITE", "REPAIR", "SPLIT", "MERGE-INTO", "FOLD-LEFTOVER") and GL.texts_off(lad, now): rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "text updates are off (thrash)"}); continue
+        try:
+            import loops as LP
+            if p["action"] == "SPLIT" and LP.splits_off(runs): rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "creator:groomer is under 60 percent productive: its splits are off (#4347)"}); continue
+            if p["action"] == "REPAIR" and LP.repair_mode() == "shadow": rec["shadow"] += 1; _append(runs / WOULD, {"ts": now, "run": rec["run"], **_brief(p)}); continue
+            allowed, how = LP.text_repair_allowed(p["issue"], p["group"], p["action"], p["issue"] in LP._flagged(runs), runs)
+            if not allowed: rec["shadow"] += 1; _append(runs / WOULD, {"ts": now, "run": rec["run"], "split_test": how, **_brief(p)}); continue
+        except Exception as e:
+            if p["action"] in ("REWRITE", "REPAIR", "SPLIT"): rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": f"loops gate failed, so the text change waits: {e!r}"[:160]}); continue      # fail closed: no text change when a check cannot run
+        if p["action"] in CLOSING and closes_off: rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "closes are stopped (ladder or rule 14)"}); continue
+        if p["action"] in ("REWRITE", "REPAIR", "SPLIT") and p["group"] == "owner" and OC.ab_shadow(now, runs): rec["shadow"] += 1; continue
+        if p.get("self_decided") and OC.ab_shadow(now, runs): rec["shadow"] += 1; continue      # #5656: two undos of his hold these closes too
+        if p["action"] in CLOSING and m == "on" and not check and (st.get("checked_closes") or 0) < CHECKED_MIN:      # #4715: the 30-checked-closes gate
+            st["checked_closes"] = (st.get("checked_closes") or 0) + 1; rec["shadow"] += 1
+            if _sb_p(p) and rec.get("sb"): rec["sb"]["would"] += 1
+            _append(runs / WOULD, {"ts": now, "run": rec["run"], "gate": "checked close", **_brief(p)})
+            if not st.get("gate_alarm"): st["gate_alarm"] = now; _alarm("groom-gate", f"HYGIENE: the groomer holds its closes until {CHECKED_MIN} checked closes are listed (owner, 18 Dec); they are in .runs/groom_runs_would.jsonl. Owner: orchestrator. Action: read the listed closes; closes apply by themselves from the {CHECKED_MIN}th.")
+            continue
+        if m != "on" or check or GL.level(lad, "two-key") == "shadow":
+            rec["shadow"] += 1; _append(runs / WOULD, {"ts": now, "run": rec["run"], **_brief(p)})
+            if _sb_p(p) and rec.get("sb"): rec["sb"]["would"] += 1
+            continue
+        res = GA.apply(p, ctx, rec["run"], now, runs)
+        if res.get("ok"):
+            rec["applied"] += 1
+            if p.get("kind") == "guess-files" and rec.get("gf"): rec["gf"]["applied"] += 1
+            if _sb_p(p) and rec.get("sb"): rec["sb"]["applied"] += 1; rec["sb"]["log"].append({"issue": p["issue"], **p["count"], "moves": p["moved"], "freed": p["freed"], "split": 1 - p["moved"], "state": "applied"})
+        else: rec["dropped"].append({"issue": p["issue"], "action": p["action"], "why": "apply: " + str(res.get("why"))[:120]})
+    return confirmed, unread | {p["issue"] for p in pend}
 
 def _intake_log(rec, runs, st, base, ctx, scope, now, check, end):
     """#5700: intake while the close gate has not passed: the script proof rules only, their findings listed in WOULD. Nothing is applied or judged (the nightly run
@@ -1158,7 +1193,7 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     a = sys.argv[1:]
     if a[:1] == ["run"] and len(a) >= 2 and a[1] in ("intake", "prestart", "nightly", "weekly") and set(a[2:]) <= {"--check"}:
-        r = run(a[1], check="--check" in a); print(json.dumps({k: r[k] for k in ("stage", "scope", "proposed", "applied", "questions", "rejected", "shadow", "line")}))
+        r = run(a[1], check="--check" in a); print(json.dumps({k: r.get(k, 0) for k in ("stage", "scope", "parts", "deferred", "proposed", "applied", "questions", "rejected", "shadow", "line")}))
     elif a == ["allow-week"]: allow_week_skip(); print("one groom run may skip the week-budget check (the daily ceiling still applies)")
     elif a == ["status"]: print(status())
     elif a == ["resume-closes"]: print(f"closes resumed (were stopped: {resume_closes() or 'no'})")
@@ -1167,3 +1202,92 @@ if __name__ == "__main__":
     elif a[:1] == ["reply"] and len(a) == 2:
         import owner_classes; print(owner_classes.reply(a[1]))
     else: print(__doc__); sys.exit(2)
+
+
+def observe_wait_reholds(now, issues, state, *, trusted=lambda i: True):
+    """Count a released task once if a full snapshot shows it held again within a day."""
+    import auto_wait as AW
+    import blocker_hygiene as BH
+
+    releases = {n: event for n, event in state.get("releases", {}).items() if now - event["at"] < DAY}
+    by = {i["number"]: i for i in issues}
+    edges = BH.live_edges(by)
+    for n, i in by.items():
+        event = releases.get(str(n))
+        labels = BH.names(i)
+        if (event and _ep(i.get("updatedAt")) >= int(event["at"]) and trusted(i) and "in-progress" not in labels
+                and (labels & AW.WAIT_LABELS or edges[n] or AW.protected(i))):
+            event["reheld"] = True
+    state["releases"] = releases
+
+
+def inbox_waits(now, issues, state, send, log=print, *, trusted=lambda i: True):
+    """Track waits from consecutive full snapshots and give inbox its review list."""
+    import auto_wait as AW
+    import blocker_hygiene as BH
+
+    by = {i["number"]: i for i in issues}
+    edges = BH.live_edges(by)
+    waiting = {n: i for n, i in by.items() if trusted(i) and NL.is_task(i) and "in-progress" not in BH.names(i)
+               and (edges[n] or BH.names(i) & AW.WAIT_LABELS)}
+    previous = state.get("first_seen", {})
+    since = {str(n): previous.get(str(n), min(now, _ep(i.get("updatedAt")) or now))
+             for n, i in waiting.items()}
+    state["first_seen"] = since
+    from due import due_of
+    from trust import only
+
+    def has_end(i):
+        body = "\n".join(line for line in (i.get("body") or "").splitlines()
+                         if not BH.LINE.match(line) and not line.startswith("Due:")
+                         and line != "Waits for: the orchestrator's decision (auto)")
+        return due_of(i.get("body")) or BH.has_reason({**i, "body": body, "comments": only(i.get("comments"))})
+
+    def to_judge(i):
+        """Blockers gone and date passed, but release_waits keeps it for the text on its `Due:` line."""
+        dated = due_of(i.get("body"))
+        return bool(BH.in_line(i.get("body")) and dated and dated[1] <= now and AW.due_hold(i) and not AW.protected(i))
+
+    comment_review = state.get("comment_review", {})
+    missing = {str(n) for n, i in waiting.items() if not edges[n] and not has_end(i)} - comment_review.keys()
+    judge = {str(n) for n, i in waiting.items() if not edges[n] and to_judge(i)} - comment_review.keys()
+    notified = {n: t for n, t in state.get("notified", {}).items() if n in missing | judge}
+    state["notified"] = notified
+    for group, text in (
+        (missing, "have no end condition. Read each live and record the "
+                  "task, date, check or owner action that ends its wait, or release it if the wait is gone. "),
+        (judge, "have closed blockers and a passed Due date, but are still held: the text on the Due line may be a hold. "
+                "Read each live. A guard, permission, money, privacy or owner reason stays held: write it on a `Hold:` line. "
+                "Otherwise release it, or set a new Due date with a reason. "),
+    ):
+        nums = sorted((n for n in group if now - notified.get(n, -DAY) >= 3600), key=int)
+        if nums:
+            send(f"INBOX WAITS (#6445): {' '.join(f'#{n}' for n in nums)} {text}"
+                 "Preserve independent holds and verify the resulting task labels.")
+            notified.update(dict.fromkeys(nums, now))
+    if comment_review:
+        nums = " ".join(f"#{n}" for n in sorted(comment_review, key=int))
+        send(f"INBOX WAITS (#6501): {nums} have a hold recorded in trusted comments. "
+             "Read the comments live and verify the Hold line names the condition that ends the hold.")
+        comment_review.clear()
+    if state.get("review_day") == day(now):
+        return
+    oldest = int(max((now - ts for ts in since.values()), default=0) // 3600)
+    aged = sorted((n for n, ts in since.items() if now - ts > DAY), key=int)
+    ready = sum(n not in waiting and not edges[n] and trusted(i) and NL.is_task(i)
+                and "ready-for-agent" in BH.names(i) and "in-progress" not in BH.names(i) for n, i in by.items())
+    releases = state.get("releases", {})
+    reheld = sum(event["reheld"] for event in releases.values())
+    line = (f"INBOX WAITS {il(now):%Y-%m-%d %H:%M}: blocked {len(waiting)}, ready {ready}, "
+            f"{len(aged)} over 24h, oldest {oldest}h, released {len(releases)} in 24h, re-held {reheld}")
+    if aged:
+        nums = " ".join(f"#{n}" for n in aged)
+        send(f"{line}. Judge each wait today: {nums}. Read the current evidence and release, split, "
+             "close under the groomer's rules and review gates, or set a new Due date with a specific "
+             "reason and end condition. Preserve independent holds. Record what you did for every issue.")
+    log(line)
+    today = day(now)
+    reports = state.setdefault("reports", {})
+    reports[today] = line
+    state.update(review_day=today, report=line,
+                 reports={d: reports[d] for d in sorted(reports)[-8:]})

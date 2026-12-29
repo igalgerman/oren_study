@@ -4,7 +4,7 @@ def scenario():
     The real watchdog pass, pick rules and pr_waits: the mark stays through both and goes when the gate opens."""
     global R, REAL_WAITS, json, Path
     import watchdog as W
-    sha, gate, by = "a" * 40, ["closed"], {702: {"number": 702, "state": "OPEN", "labels": ["ready-for-agent"], "body": "Files: tools/a.py\n## Acceptance\n- [ ] x"}}
+    sha, gate, by = "a" * 40, ["closed"], {702: {"number": 702, "state": "OPEN", "labels": ["ready-for-agent"], "body": "Files: tools/a.py\n## Acceptance\n- [ ] x", "comments": []}}
     pr = {"number": 9, "state": "OPEN", "headRefName": "lane/702", "labels": [], "body": ""}
     def gh(*a):
         if a[0] == "label": return 0, ""

@@ -12,6 +12,8 @@ body.pplay .frc{bottom:62px}
 .frb{position:relative;margin-bottom:8px;max-width:min(240px,60vw);background:#fffdf5;color:#2b2b3a;border:3px solid #2b2b3a;border-radius:14px;padding:6px 12px;font-size:19px;font-weight:700;line-height:1.35;box-shadow:0 3px 0 rgba(0,0,0,.2);direction:rtl}
 .frb::after{content:'';position:absolute;left:20px;bottom:-11px;border:8px solid transparent;border-top-color:#2b2b3a;border-bottom:0}
 .frb[hidden]{display:none}
+.frb.over{position:fixed;left:12px;right:12px;width:fit-content;max-width:360px;margin:0 auto}
+.frb.over::after{display:none}
 .frb.pop{animation:frpop .25s ease-out}
 body.fron #screens{padding-bottom:84px}
 .frpic{cursor:pointer}

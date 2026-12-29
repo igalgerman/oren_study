@@ -206,6 +206,11 @@ for owner_wait in ({"why": "owner gate"}, {"why": "merge-OK", "owner": True}):
     assert val("F3", {**base, "events": held(**owner_wait)}) == (20.0, "g"), owner_wait      # 620 min minus the 600 held
 for factory_wait in ({"why": "merge-OK"}, {"why": "main red"}, {"why": "limit hit"}):
     assert val("F3", {**base, "events": held(**factory_wait)}) == (620.0, "r"), factory_wait
+# #3161: F4 leaves out the same owner wait (run_table's `held`); factory waits (Opus approver, parent PR, ...) still count.
+for owner_wait in ({"why": "owner gate"}, {"why": "merge-OK", "owner": True}):
+    assert val("F4", {**base, "events": held(**owner_wait)}) == (30.0, "g"), owner_wait      # 630 min minus the 600 held
+for factory_wait in ({"why": "merge-OK"}, {"why": "parent PR"}):
+    assert val("F4", {**base, "events": held(**factory_wait)}) == (630.0, "r"), factory_wait
 # merged by hand while held (no new start): the wait ends at the merge; a repeated wait keeps its first start
 hand = [e for e in held(why="owner gate") if not (e["event"] == "start" and e["ts"] > T0 - 19 * HR)]
 hand += [ev(T0 - 20 * HR + 300 * M, n, "waiting", why="owner gate") for n in range(100, 105)]

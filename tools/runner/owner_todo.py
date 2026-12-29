@@ -28,6 +28,7 @@ Done checks run in the watchdog tick, with the App token on THAT repo, and say o
   codex-set-up (#5755: on the server, 5755_codex_server.py finished every step and its settings file is there; on Windows = cannot tell); codex-set-up:browser = also the browser of its tester runs works (#6174)
   agy-set-up (#6183: the same for 6183_agy_server.py, the Antigravity CLI)
   agy-locked (#6184: that script's last step: agy's rules and hook are locked)
+  agy-work (#6185: the same script made the folder of agy's task runs)
   none (#4083: no automatic check is possible; the reason is the item's `no_check_why`; the owner's 'done' tap closes it)
 #5668 only what is really the owner's: a card needs a KEEP kind (`keep`, owner_why.KEEP without the kinds the agents decide; a registered owner-only script brings its own), is not optional and
 no agent can do it (`not_his`); build refuses anything else (NotOwners) and the tick retires an open card that breaks it, or whose issue was closed as not planned, with ONE line to the orchestrator.
@@ -59,6 +60,7 @@ RETIRED = ("ask-page-off", "secret:DIAG_KEY",        # #875 #3967 (the deploy bu
            "pages-secret:FACTORY_READ_KEY")          # #3969: the first factory-read-key card (it looked at the game site); factory-read-key-3969 replaces it
 RETIRED_SLUGS = ("claude-md-approver-1607", "merge-app-secrets", "slack-factory-prefix",   # #5255: seed entries removed (their scripts left the tree): a card still open on the console closes the same way
                  "console-watch-key-3503",   # #5798: an agent makes this key now (tools/console_key.py)
+                 "console-mail-key", "console-owner-email",   # #5709: the mailed sign-in code is gone (Google session, #3786)
                  "branch-rule", "restart-all", "week-stop-99", "claude-md-owner-merge-3295", "claude-md-privacy-merge-3290", "claude-md-owner-scripts-3972", "console-answer-key-3589", "trigger-secrets-delete-3381")   # #5668: a duplicate, over, or the agents' own work
 def retired(it): return it.get("check") in RETIRED or (it.get("key") or "").rsplit(":", 1)[-1] in RETIRED_SLUGS
 
@@ -305,9 +307,9 @@ def run_check(check, repo, ctx):
             try: done = json.loads(Path("/etc/factory-agy-setup.json").read_text(encoding="utf-8")).get("done")
             except (OSError, ValueError): done = False
             return bool(done) and agy_launch.set_up()
-        if name == "agy-locked":  # #6184: the same script's last step, agy's rules belong to root
+        if name in ("agy-locked", "agy-work"):  # #6184: the same script's last step, agy's rules belong to root; #6185: its step for the folder of agy's runs
             if os.name == "nt": return None
-            try: return bool(json.loads(Path("/etc/factory-agy-setup.json").read_text(encoding="utf-8")).get("locked"))
+            try: return bool(json.loads(Path("/etc/factory-agy-setup.json").read_text(encoding="utf-8")).get("locked" if name == "agy-locked" else "work"))
             except (OSError, ValueError): return False
         if name == "codex-set-up":  # #5755: the server's Codex settings file is there (the owner script writes it only after the launcher's check passed)
             import codex_launch

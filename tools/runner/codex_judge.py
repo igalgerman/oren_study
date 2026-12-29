@@ -32,6 +32,7 @@ def faults(role, text, values=()):
     if kind == "none" or (kind == "fail" and not repro): return "no TEST: PASS, or TEST: FAIL with its repro"
     ends = [m.lower() for m in SCENARIO.findall(text)]
     if len(ends) < 3: return f"{len(ends)} SCENARIO lines with a result, a tester run has 3 to 5"
+    if tester.MARKED in text.lower() and not tester.main_faults(text): return "a fault also on main with no MAIN-FAULT line that names the main commit and the repro"
     return "TEST: PASS with a failed SCENARIO" if kind == "pass" and "fail" in ends else ""
 
 def head_of(env, pr):
@@ -49,7 +50,9 @@ def given(env, role, wt, n, pr, sha):
         rc, said = env.sh([sys.executable, str(env.main / "tools" / "runner" / "owner_q.py"), "gate", f"#{n}"], cwd=env.main)
         if rc not in (0, 1): raise Refused("the owner gate of the issue could not be read")
         out["gate.txt"] = said
-    else: out["open_prs.txt"] = T._sh(env.sh, ["gh", "pr", "list", "--repo", env.repo, "--state", "open", "--json", "number,title"], env.main)
+    else:
+        out["open_prs.txt"] = T._sh(env.sh, ["gh", "pr", "list", "--repo", env.repo, "--state", "open", "--json", "number,title"], env.main)
+        out["open_issues.txt"] = T._sh(env.sh, ["gh", "issue", "list", "--repo", env.repo, "--state", "open", "--limit", "1000", "--json", "number,title"], env.main)      # #6464
     return out
 
 def hand_in(env, wt, task, files, texts):
@@ -61,6 +64,13 @@ def hand_in(env, wt, task, files, texts):
     for rel, data in T.generated(env.main, [f for f in tracked if T.BOX.plain(env.main, f)]).items(): T._put(Path(task) / T.B._inside(rel), data)
     for name, text in texts.items(): T._put(Path(task) / GIVEN / name, text.encode("utf-8"))
     (Path(task) / GIVEN / SHOTS).mkdir(parents=True)
+
+def hand_in_main(env, main_wt, task):
+    """#6464: current main as a second plain copy, with its commit: the tester has no git, and runs main beside the PR to see what is old."""
+    sha = T._sh(env.sh, ["git", "rev-parse", "origin/main"], env.main).strip()
+    T._sh(env.sh, [*T.NO_HOOKS, "worktree", "add", "-q", "--detach", main_wt, sha], env.main)
+    T.hand_in(main_wt, Path(task) / GIVEN / "main", [f for f in T._sh(env.sh, ["git", "ls-files", "-z"], main_wt).split("\0") if f.strip()])
+    T._put(Path(task) / GIVEN / "main_commit.txt", sha.encode("utf-8"))
 
 def keep_shots(env, task, out_dir):
     """The tester's screenshots stay on this machine, in the run record: they are never posted (they may show play)."""
@@ -81,13 +91,17 @@ def run(env, cfg, role, pr, n, sha, model, effort, ask, minutes=60):
     stamp = time.strftime("%m%d-%H%M%S")
     wt, task, out_dir = Path(env.main).parent / f"wt-codex-{role}-{pr}", Path(cfg["work"]) / "ws" / f"{role}-{pr}-{stamp}", Path(env.runs) / f"{role}-{pr}-{stamp}"
     out_dir.mkdir(parents=True, exist_ok=True)
-    drop = lambda: env.sh([*T.NO_HOOKS, "worktree", "remove", "--force", str(wt)], cwd=env.main) if wt.exists() else None
+    main_wt = Path(env.main).parent / f"wt-codex-main-{pr}"
+    def drop():
+        for w in (wt, main_wt):
+            if w.exists(): env.sh([*T.NO_HOOKS, "worktree", "remove", "--force", str(w)], cwd=env.main)
     try:
         T._sh(env.sh, ["git", "fetch", "-q", "origin", "main", f"refs/pull/{pr}/head"], env.main)
         drop(); T._sh(env.sh, [*T.NO_HOOKS, "worktree", "add", "-q", "--detach", wt, sha], env.main)
         texts = given(env, role, wt, n, pr, sha)
         hand_in(env, wt, task, [f for f in T._sh(env.sh, ["git", "ls-files", "-z"], wt).split("\0") if f.strip()], texts)
         if role == "test" and (own := Path(env.main) / PREVIEW).is_file(): T._put(Path(task) / PREVIEW, own.read_bytes())      # main's, as for a cloud tester (#6163); a head from before it has none
+        if role == "test": hand_in_main(env, main_wt, task)
         (out_dir / "prompt.txt").write_text(ask, encoding="utf-8")
         env.say(f"Codex {role} of PR #{pr}: starting. Plan week used before: {T.pct_text(before)}")
         argv = T.exec_argv(cfg, task, model, effort, browser=role == "test")

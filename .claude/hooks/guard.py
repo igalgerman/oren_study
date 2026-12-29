@@ -214,7 +214,7 @@ PY_NODES = ("Module Import ImportFrom alias Expr Assign AugAssign Name Load Stor
 PY_CALLS = {"Path", "open", "print", "len", "str"}
 PY_ATTRS = {"Path", "read_text", "write_text", "read", "write", "replace", "sub", "search", "split", "splitlines", "join", "strip", "count", "startswith", "endswith", "append", "loads", "dumps"}
 PY_KEYS = {"encoding", "newline", "count", "indent", "ensure_ascii"}
-PY_PATH = re.compile(r"(?:tools|docs|oren2)(?:/[\w-][\w.-]*)+|[\w-][\w.-]*\.(?:md|txt)")          # no part starts with a dot (.git, .claude, .githooks)
+PY_PATH = re.compile(r"(?:tools|docs|oren2)(?:/[\w-][\w.-]*)+|[\w-][\w.-]*\.(?:md|txt)|(?!.*(?:\.\./|\.claude/|\.githooks|claude-lane-a))(?:/tmp|(?:[A-Za-z]:)?(?:/[\w.~-]+)*/scratchpad)(?:/[\w-][\w.-]*)*/(?:[\w-][\w.-]*\.(?:md|txt)|test_\w+\.py)")          # no part starts with a dot (.git, .claude, .githooks)
 
 def safe_path(node):
     """#5449/#5633: a file name written out, in a source folder of the repo or a document at its root. An allow list: python loads files of the current folder by itself, and not only its own
@@ -271,6 +271,85 @@ def only_edits_files(src):
                 if not all(isinstance(a, ast.Constant) and isinstance(a.value, str) for a in mode): return False
     return True
 
+# ---------- #5370: what may follow a heredoc that is only data. Nothing here can run a shell on the text ----------
+import io, tokenize          # used only in this part
+TEST_FILE = re.compile(r"[ \t]*>>?[ \t]*tools/(?:runner/)?test_\w+\.py[ \t]*")
+# a gh call that only posts text: `pr create` names its branch, so gh pushes nothing itself
+GH_POST = re.compile(rf"gh (?:(?:pr|issue) (?:comment|edit)|issue create|pr create(?= .*--head[ =])|api(?: (?:-X|--method) POST)? /?repos/[\w.-]+/[\w.-]+/(?:pulls|issues(?:/\d+/comments)?))(?: {WORD})*")
+RUN_PY = re.compile(r"python3? (?:-B )?(?:tools|oren2)(?:/[\w-][\w.-]*)+\.py(?: --?[\w-]+(?:=[\w./-]+)?| \d+)*")          # no other words: a script may run its arguments (tools/runner/quiet.py)
+SHOWN = re.compile(r"(?:(?:[ \t]+2>&1)?[ \t]*\|[ \t]*(?:tail|head)(?:[ \t]+-(?:n[ \t]*)?\d+)?|[ \t]+2>&1)[ \t]*(?=\Z|&&|\|\||[;\n])")          # `2>&1 | tail -3` only shortens what is shown
+
+def python_text(src):
+    """#5397: the text of a python file without what python never runs as a command: its comments, and a protected name that is only a keyword argument. Not valid python = unchanged."""
+    if re.search(r"[\r\f\0]|coding[:=]", src): return src
+    try: ast.parse(src); toks = list(tokenize.generate_tokens(io.StringIO(src).readline))
+    except (SyntaxError, ValueError, RecursionError, MemoryError, tokenize.TokenError): return src
+    lines, cuts, depth = src.split("\n"), [], 0
+    for t, after in zip(toks, toks[1:]):
+        if t.type == tokenize.OP: depth += {"(": 1, ")": -1}.get(t.string, 0)
+        if t.type == tokenize.COMMENT: cuts.append((t, ""))
+        elif t.type == tokenize.NAME and depth and after.string == "=" and OWN_SETTINGS.fullmatch(t.string): cuts.append((t, "_"))
+    for t, new in reversed(cuts):
+        row, a, b = t.start[0] - 1, t.start[1], t.end[1]
+        lines[row] = lines[row][:a] + new + lines[row][b:]
+    return "\n".join(lines)
+
+def written_text(src):
+    """The strings of a script that only edits files, also those written as bytes: all that such a script can write. Strings on one line are read together, an f-string as it is typed."""
+    def said(n):
+        if not isinstance(n, ast.Constant): return ast.get_source_segment(src, n) or ""
+        return n.value.decode("utf-8", "replace") if isinstance(n.value, bytes) else n.value
+    tree = ast.parse(src)
+    inside = {id(c) for n in ast.walk(tree) if isinstance(n, ast.JoinedStr) for c in ast.walk(n) if c is not n}
+    strings = [n for n in ast.walk(tree) if id(n) not in inside and (isinstance(n, ast.JoinedStr) or isinstance(n, ast.Constant) and isinstance(n.value, (str, bytes)))]
+    out, end = "", 0
+    for n in sorted(strings, key=lambda n: (n.lineno, n.col_offset)):
+        out += (" " if n.lineno == end else "\n") + said(n)
+        end = n.end_lineno
+    return out
+
+def harmless_after(follow, moved, text):
+    """May these commands follow a heredoc that is only data? When one of them runs a python file, what was written (`text`) is judged like an inline script and like commands."""
+    then, rest = plain_commands(SHOWN.sub("", follow))
+    if rest or any(s == "|" for _, s in then): return False
+    left = [c for c in (squeeze(c) for c, _ in then) if c and not GH_POST.fullmatch(c) and (moved or not AFTER_OK.fullmatch(c))]
+    if not all(RUN_PY.fullmatch(c) for c in left): return False
+    return not left or not (check_inline(text) or check(text, lambda: "main", 1))
+
+def file_text_hint(cmd):
+    """#5499: a refusal that comes only from the text `cat` writes into a source file, which nothing in the command runs, says so. Never raises: an error here must not let the command run."""
+    try:
+        m = DATA_HEREDOC.search(cmd); lines = cmd[m.end():].split("\n") if m else []
+        if not m or m[2] not in lines: return ""
+        head, after = cmd[:m.start()], "\n".join([""] + lines[lines.index(m[2]) + 1:])
+        to = REDIRECT.search(head) or re.search(r"\bcat[ \t]*$", head) and re.fullmatch(r"[ \t]*>>?[ \t]*[\w./-]+[ \t]*", m[3])
+        name = to[0].strip("> \t") if to else ""
+        if not re.fullmatch(r"(?:tools|docs|oren2)(?:/[\w-][\w.-]*)+(?<!\.sh)", name) or not harmless_after(after, False, "") or any(RUN_PY.fullmatch(squeeze(c)) for c in SEP.split(SHOWN.sub("", after))): return ""
+        return "" if check(head + m[3] + after) else f" The guard read this in the text that the command writes into {name}: use the Write tool for that file (the one exception to 'do not look for another way' below), or drop the step."
+    except Exception: return ""
+
+HTML_DOCUMENT = re.compile(r"[ \t]*>>?[ \t]*(/(?:(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*)/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.html)[ \t]*")
+
+
+def outside_html_document(redirect):
+    """#5787: accept a single literal absolute HTML destination outside the checkout."""
+    match = HTML_DOCUMENT.fullmatch(redirect)
+    if not match:
+        return False
+    try:
+        path = Path(os.path.abspath(match[1]))
+        resolved = path.resolve()
+        root = Path(__file__).resolve().parents[2]
+        if resolved != path or root == resolved or root in resolved.parents:
+            return False
+        # Existing aliases and non-regular files are outside this exception.
+        if path.exists():
+            return path.is_file() and path.stat().st_nlink == 1
+        return True
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
 def drop_data_heredoc(cmd):
     """-> the command without the body of its heredoc when that body is only data, else the command unchanged."""
     m = DATA_HEREDOC.search(cmd)
@@ -278,7 +357,7 @@ def drop_data_heredoc(cmd):
     lines, end = cmd[m.end():].split("\n"), m[2]
     if end not in lines: return cmd
     body, after = lines[:lines.index(end)], "\n".join([""] + lines[lines.index(end) + 1:])
-    if any(x.strip().startswith(end) or re.search(r"LANE_A_MARKS|CLAUDE_PROJECT_DIR", x) for x in body): return cmd   # `EOF)` can end it early in bash; #5397 is not decided
+    if any(x.strip().startswith(end) for x in body): return cmd   # `EOF)` can end it early in bash
     head, tail, follow = cmd[:m.start()], m[3], after
     if PS_QUOTING.search(head): return cmd                                                             # in PowerShell the marker can then be text, and the lines after it are commands
     text = re.search(r' "\$\(cat[ \t]*$', head)                                                      # `--body "$(cat <<'EOF'` ... `)"`
@@ -291,12 +370,20 @@ def drop_data_heredoc(cmd):
     if text:
         ok = not tail.strip() and TEXT_FLAG.fullmatch(last) and re.match(r"\n[ \t]*\)\"(?=[ \t\n;&]|$)", after)
         follow = re.sub(r"^[ \t]*(?:" + WORD + r"[ \t]*)*", "", after[ok.end():]) if ok else ""        # more flags of the same command
-    elif last == "cat": ok = TO_DOC.fullmatch(redirect[0]) and not tail.strip(" \t") if redirect else TO_DOC.fullmatch(tail)   # #5874: `cat > run.sh<<'EOF'.md` writes run.sh
+    elif last == "cat":
+        # #5874: nothing may be glued to the heredoc marker after a redirect.
+        if redirect and tail.strip(" \t"):
+            ok = False
+        else:
+            destination = redirect[0] if redirect else tail
+            ok = TO_DOC.fullmatch(destination) or outside_html_document(destination)
     elif tail.strip(): ok = False                                                                    # something else reads it on that line
-    elif PY_STDIN.fullmatch(last): ok = not after.strip() and only_edits_files("\n".join(body))
+    elif PY_STDIN.fullmatch(last): ok = only_edits_files("\n".join(body))
     else: ok = BODY_FILE.fullmatch(last)
-    then, rest = plain_commands(follow)
-    if not ok or rest or any(s == "|" or (squeeze(c) and (moved or not AFTER_OK.fullmatch(squeeze(c)))) for c, s in then): return cmd
+    src = "\n".join(body)
+    if last == "cat" and TEST_FILE.fullmatch(redirect[0] if redirect else tail): src = python_text(src)
+    if not ok or re.search(r"LANE_A_MARKS|CLAUDE_PROJECT_DIR", src): return cmd
+    if not harmless_after(follow, moved, written_text(src) if PY_STDIN.fullmatch(last) else src): return cmd
     return cmd[:m.start()] + tail + after
 
 # ---------- #5494: a command that continues on the next line ----------
@@ -620,7 +707,7 @@ def main():
     try: why = check(cmd)
     except Exception as e: why = f"the guard could not read this command ({type(e).__name__})"          # #5449: any other exit code than 2 would let it run
     if why:
-        print(f"BLOCKED by the guard (#800): {why}. Ask the orchestrator/owner instead (FLOW.md: never merge, never force, never push to main). {FINAL}", file=sys.stderr)
+        print(f"BLOCKED by the guard (#800): {why}.{file_text_hint(cmd)} Ask the orchestrator/owner instead (FLOW.md: never merge, never force, never push to main). {FINAL}", file=sys.stderr)
         return 2
     why = inspector_slow(d)
     if why:

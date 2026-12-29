@@ -14,6 +14,7 @@ import os, sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "runner"))
+import job_reason
 import playlog as PL
 
 HOME = Path(os.environ.get("OREN_HOME") or Path.home() / ".oren")
@@ -41,6 +42,9 @@ def digest(ev):
     return [l1, l2, l3]
 
 
+FAILED = ("no key", "read failed", "delivery failed")
+
+
 def marker(day): return HOME / "digest" / f"{day}.sent"
 
 
@@ -53,27 +57,29 @@ def keep(day, text):
 
 
 def run(day, get=None, send=None):
-    """-> 'sent' | 'no-play' | 'already' | 'failed'. The marker is written only after the delivery took the message."""
+    """-> 'sent' | 'no-play' | 'already', or what failed: one of FAILED. The marker is written only after the delivery took the message."""
     send = send or (lambda t: keep(day, t))
     if marker(day).exists(): return "already"
     if get is None:
-        key = PL.read_token()
-        if not key: return "failed"
+        key = PL.day_read_key()
+        if not key: return "no key"
         get = PL.http_get(key, "digest")
     try: ev = PL.fetch_day(get, day)[1]   # #5092 through the private copy of the day
-    except (OSError, ValueError, RuntimeError): return "failed"
+    except (OSError, ValueError, RuntimeError): return "read failed"
     skip = PL.automated(ev) | PL.adults(ev)                              # #1455 tour/preview/test sessions (and #3388 adult try-outs) never reach the parent's message
     ev = [e for e in ev if e.get("sid", "?") not in skip]
     lines = digest(ev)
     if lines is None: return "no-play"
-    if not send("\n".join(lines)): return "failed"
+    if not send("\n".join(lines)): return "delivery failed"
     marker(day).parent.mkdir(parents=True, exist_ok=True); marker(day).write_text("1")
     return "sent"
 
 
 def main(argv):
     if len(argv) == 2 and argv[0] == "day":
-        r = run(argv[1]); print(r); return 0 if r != "failed" else 1
+        r = run(argv[1]); print(r)
+        if r not in FAILED: return 0
+        job_reason.say(r); return 1
     print("usage: parent_digest.py day YYYY-MM-DD"); return 2
 
 
