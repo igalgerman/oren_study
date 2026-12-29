@@ -25,13 +25,14 @@ def tick(now, issues, gv=True, split=None, prs=3):
 
 # ---- 1. one sample per 5-minute slot, all the fields, counts and short words only
 reset()
-issues = [iss(1, "in-progress"), iss(2, "in-progress"), iss(3, "ready-for-agent"), iss(4, "blocked"), iss(5, "blocked")]
+issues = [iss(1, "in-progress"), iss(2, "in-progress"), iss(3, "ready-for-agent"), {**iss(4, "blocked"), "body": "Blocked by: #3"}, {**iss(5, "blocked"), "body": "Blocked by: #3"}, iss(6, "blocked")]      # #6: the label alone is not counted
 sp = lambda iss: {"startable": [3], "owner": [8, 9], "core": []}
 tick(T, issues, split=sp)
 s = samples()
 check(len(s) == 1 and s[0]["event"] == "sample", f"one sample event on the first tick: {s}")
 d = s[0]["detail"] if s else {}
-check((d.get("workers"), d.get("allowed"), d.get("can_start"), d.get("waits_you"), d.get("blocked"), d.get("prs"), d.get("problems")) == (2, 4, 1, 2, 2, 3, 0), f"fields: {d}")
+check((d.get("workers"), d.get("allowed"), d.get("can_start"), d.get("waits_you"), d.get("open_blocked"), d.get("prs"), d.get("problems")) == (2, 4, 1, 2, 2, 3, 0), f"fields: {d}")
+check("blocked" not in d, f"#6596: the sample holds the open-blocker count, no label count: {d}")
 check(d.get("merged") == "unknown", f"no earlier sample: merged is unknown, not 0: {d}")
 check(isinstance(d.get("why"), str) and len(d["why"]) <= 20, f"why is a short word: {d}")
 tick(T + 61, issues, split=sp); tick(T + 120, issues, split=sp)
@@ -52,7 +53,7 @@ check(d.get("express") == 1 and d.get("owner") == 1 and d.get("workers") == 3, f
 reset(); tick(T, issues, split=sp)
 LC.tick(T + 300, None, RUNS, lambda m: None, lambda *a: None)                       # poller down: GitHub unreadable
 u = samples()[-1]["detail"]
-check(u.get("workers") == "unknown" and u.get("can_start") == "unknown" and u.get("blocked") == "unknown" and u.get("prs") == "unknown" and u.get("waits_you") == "unknown", f"poller down: unknown, not the last value: {u}")
+check(u.get("workers") == "unknown" and u.get("can_start") == "unknown" and u.get("open_blocked") == "unknown" and u.get("prs") == "unknown" and u.get("waits_you") == "unknown", f"poller down: unknown, not the last value: {u}")
 check(u.get("why") == "poller", f"poller down: why = poller: {u}")
 reset(); (RUNS / "governor.json").unlink(missing_ok=True)
 LC.tick(T, issues, RUNS, lambda m: None, lambda *a: None)
@@ -77,15 +78,18 @@ check(b[95][6] == 1 and b[95][0] == 2, f"mixed bucket: known max kept, unknown f
 
 # ---- 4. bucket values: most workers, allowed, can start, blocked, merges, problem flag
 reset()
-mk = lambda ts, **k: JE.record_sample(RUNS, ts, **{"workers": 1, "allowed": 4, "can_start": 2, "waits_you": 0, "blocked": 1, "prs": 0, "merged": 0, "problems": 0, "why": "governor", **k})
-mk(T, workers=1, merged=1, waits_you=1); mk(T + 300, workers=3, can_start=0, blocked=2, merged=2, waits_you=4, why="none ready"); mk(T + 600, workers=2, problems=1, waits_you=2, why="paused")
+mk = lambda ts, **k: JE.record_sample(RUNS, ts, **{"workers": 1, "allowed": 4, "can_start": 2, "waits_you": 0, "open_blocked": 1, "prs": 0, "merged": 0, "problems": 0, "why": "governor", **k})
+mk(T, workers=1, merged=1, waits_you=1); mk(T + 300, workers=3, can_start=0, open_blocked=2, merged=2, waits_you=4, why="none ready"); mk(T + 600, workers=2, problems=1, waits_you=2, why="paused")
 b = JE.buckets(RUNS, T + 700, 86400, 900)[95]
-check(b == [3, 4, 2, 2, 3, 1, 0, 4, "paused"], f"max workers 3, allowed 4, can start max 2, blocked max 2, merges sum 3, problem flag 1, waits for you max 4 (#3407), why of the LAST sample: {b}")
+check(b ==[3, 4, 2, 2, 3, 1, 0, 4, "paused"], f"max workers 3, allowed 4, can start max 2, blocked max 2, merges sum 3, problem flag 1, waits for you max 4 (#3407), why of the LAST sample: {b}")
 check(JE.buckets(RUNS, T + 700, 86400, 900)[94] == [None] * 6 + [1], "a bucket before it has no samples: no data")
 reset(); mk(T, waits_you="unknown", why="governor")
 check(JE.buckets(RUNS, T + 10, 86400, 900)[95][7] is None, "waits for you unknown in every sample of the bucket: None, never 0")
 reset()
-mk(T, workers=1, merged=1, waits_you=1); mk(T + 300, workers=3, can_start=0, blocked=2, merged=2, waits_you=4, why="none ready"); mk(T + 600, workers=2, problems=1, waits_you=2, why="paused")
+J.append(runs=RUNS, source="watchdog", event="sample", ts=T, detail={"workers": 1, "allowed": 4, "can_start": 2, "waits_you": 0, "blocked": 55, "prs": 0, "merged": 0, "problems": 0, "why": "governor"})
+check(JE.buckets(RUNS, T + 10, 86400, 900)[95][3] is None, "#6596: a stored label count is never shown as the open-blocker count")
+reset()
+mk(T, workers=1, merged=1, waits_you=1); mk(T + 300, workers=3, can_start=0, open_blocked=2, merged=2, waits_you=4, why="none ready"); mk(T + 600, workers=2, problems=1, waits_you=2, why="paused")
 b = JE.buckets(RUNS, T + 700, 86400, 900)[95]
 w = JE.buckets(RUNS, T + 700, 7 * 86400, 3600)
 check(len(w) == 168 and w[167] == b, f"7 d in hourly buckets = 168, the same numbers: {len(w)} {w[167]}")
@@ -105,7 +109,7 @@ check("events" not in p, "#4264 the row carries no events, only the arrays")
 check(JV._digest(JV.build(RUNS, T, None, None, {})) == JV._digest(JV.build(RUNS, T + 5, None, None, {})), "arrays do not change the digest by the clock alone")
 
 # ---- 6. no play data, no names: only counts and short words in the event
-check(all(set(x["detail"]) <= {"workers", "allowed", "can_start", "waits_you", "blocked", "prs", "merged", "problems", "why", "express", "owner"} for x in samples()), "only counts and one short word (#4104: express and owner counts)")
+check(all(set(x["detail"]) <= {"workers", "allowed", "can_start", "waits_you", "open_blocked", "prs", "merged", "problems", "why", "express", "owner"} for x in samples()), "only counts and one short word (#4104: express and owner counts)")
 reset(); tick(T, issues, split=sp)
 check(all(isinstance(x["detail"].get("express"), int) and isinstance(x["detail"].get("owner"), int) for x in samples()), "#4104: the sample says how many workers are express and how many owner tasks run")
 
