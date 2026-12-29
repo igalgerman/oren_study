@@ -153,11 +153,19 @@ const ptMonth = d => { const p = new Intl.DateTimeFormat('en-US', { timeZone: 'A
       globalThis.fetch = async (u, o) => { attempted.push(JSON.parse(o.body).input.text); return fail(); };
       await f('/api/tts/queue', { method: 'POST', body: JSON.stringify(queued) });
       for (let i = 0; i < 7; i++) await visit();
-      ok('#6551 queue, ' + name + ': both sentences wait through the outage', (await left()) === 2 && attempted.length === 7 && attempted.every(t => t === first), JSON.stringify(attempted));
+      ok('#6551 queue, ' + name + ': both sentences wait through the outage, tried in turn', (await left()) === 2 && attempted.length === 7 && attempted.every((t, i) => t === queued[i % 2]), JSON.stringify(attempted));
       globalThis.fetch = gf;
       const before = calls.length;
       await visit();
-      ok('#6551 queue, ' + name + ': both are recorded after recovery', (await left()) === 0 && calls.slice(before).map(c => c.input.text).join('|') === queued.join('|'));
+      ok('#6551 queue, ' + name + ': both are recorded after recovery', (await left()) === 0 && calls.slice(before).map(c => c.input.text).sort().join('|') === queued.slice().sort().join('|'));
+      const only = first + ' לְבַד', others = [first + ' ב', first + ' ג', first + ' ד'];
+      let made = 0;
+      globalThis.fetch = async (u, o) => { const t = JSON.parse(o.body).input.text; if (t === only) return fail(); if (others.includes(t)) made++; return gf(u, o); };
+      await f('/api/tts/queue', { method: 'POST', body: JSON.stringify([only, ...others]) });
+      for (let i = 0; i < 5; i++) await visit();
+      ok('#6551 queue, ' + name + ' for one sentence only: the others are made, it waits', made === 3 && (await left()) === 1, 'made ' + made);
+      globalThis.fetch = gf;
+      await visit();
     }
     { let r = await run('403', 'תּוֹר סָגוּר', () => new Response('{}', { status: 403 })); ok('#6123 queue, Google 403 (key or quota, not the sentence): nothing is dropped and the month is not used', r.left === 2 && r.ng === 0 && used() === 0, JSON.stringify(r) + ' used ' + used());
       await visit(); ok('#6123 queue: both are made once Google answers again', (await left()) === 0); }

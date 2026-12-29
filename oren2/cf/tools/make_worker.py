@@ -1016,7 +1016,7 @@ async function vstats(req,env,u){const bad=()=>J({error:'bad request'},400);
    with the game itself), at most QDAY new a day (KV free tier: 1000 writes a day, shared with family saves).
    All state is one KV key 'ttsq' = {q:[item...],at,day,n,f}; item = text (game voice) or [text,voice,rate].
    #6123 f = {item id: failed tries}: a sentence with no audio or a clip that is not stored goes to the end of the queue and is dropped after QTRY tries
-   (each may be billed). The batch ends there; "at" is stored after every call to Google. A Google 5xx, failed fetch or other service refusal (403, 429) leaves the sentence first without using a retry.
+   (each may be billed). The batch ends there; "at" is stored after every call to Google. A Google 5xx or failed fetch also moves it to the end, without using a retry, so one failing sentence does not hold the others. Another service refusal (403, 429) leaves it first.
    Per batch: one write per new sentence + the queue once + the month counter once. */
 const QN=5,QGAP=30000,QDAY=300,QMAX=10000,QTRY=3;let qAt=0;
 const today=()=>new Date().toISOString().slice(0,10);
@@ -1037,21 +1037,21 @@ async function queue(req,env){
  return J({ok:true,added,left:s.q.length,doneToday:s.n});}
 async function qRun(env){if(!env.GOOGLE_TTS_KEY)return;const now=Date.now();if(now-qAt<QGAP)return;qAt=now;
  const s=await qLoad(env);if(!s.q.length||s.n>=QDAY||now-(s.at||0)<QGAP)return;
- const done=new Set();let made=0,looked=0,tried=false,bad=null;const du=await dayUsed(env);
+ const done=new Set();let made=0,looked=0,tried=false,bad=null,free=false;const du=await dayUsed(env);
  for(const x of s.q){if(made>=QN||s.n>=QDAY||looked>=4*QN)break;looked++;const i=qItem(x),t=i[0],v=i[1],r=+i[2];
   const key=await ttsKey(v,r,t);
   if(await pendingKey(env,key)||await kvGet(env,await publishedKey(env,key),'arrayBuffer')){done.add(qId(x));continue;}
   if(du+made>=bgBudget(env)||await storeFull(env,key))break;
   const bin=await synth(env,v,r,t);if(bin.why)break;/* cap or counter: stop */
   tried=true;if(bin.status===400){done.add(qId(x));continue;}/* 400: Google will never make it */
-  if(!bin.length){if(bin.status===204)bad=x;break;}
+  if(!bin.length){if(bin.status===204||bin.status>=500){bad=x;free=bin.status>=500;}break;}
   try{await stageClip(env,key,bin);}catch(e){bad=x;break;}
   made++;s.n++;done.add(qId(x));}
  if(made)await dayPut(env,du+made);
  if(!done.size&&!tried)return;
  const s2=await qLoad(env);/* read again so sentences queued meanwhile are kept */
  s2.q=s2.q.filter(x=>!done.has(qId(x)));for(const i of done)delete s2.f[i];
- if(bad){const b=qId(bad),n=s2.q.length;s2.q=s2.q.filter(x=>qId(x)!==b);if(s2.q.length<n){s2.f[b]=(s2.f[b]||0)+1;if(s2.f[b]<QTRY)s2.q.push(bad);else delete s2.f[b];}}
+ if(bad){const b=qId(bad),n=s2.q.length;s2.q=s2.q.filter(x=>qId(x)!==b);if(s2.q.length<n){s2.f[b]=(s2.f[b]||0)+(free?0:1);if(s2.f[b]<QTRY)s2.q.push(bad);else delete s2.f[b];}}
  s2.at=now;s2.day=s.day;s2.n=s.n;await kvPut(env,'ttsq',JSON.stringify(s2));}
 /* the list of all game sentences (pregen.js POSTs it, texts or {t,v,r}; one KV write), for "download all voices to this device" */
 const ttsUrl=x=>{const i=qItem(x);return '/api/tts?t='+encodeURIComponent(i[0])+'&v='+i[1]+'&r='+i[2];};
