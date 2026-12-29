@@ -48,6 +48,29 @@ for list_rc, list_out in [(1, "HTTP 503"), (0, "not json"), (0, "{}")]:
     assert any("failed to read run list" in s for s in say), say
     assert all("no failed run" not in s for s in say), say
 
+# --- #6547: the PR head moved past the sha this wait is for -> the old commit's run is never run again (None = wait for the new head's checks)
+for now_head in (H2, ""):
+    reran, say = [], []
+    _s, rerun = r.ci_rerunner(lambda c: (0, L), lambda t: say.append(t), "o/r", "lane/1", lambda: H1, lambda rid: reran.append(rid) or (0, ""), live=lambda: now_head)
+    assert rerun() is None and reran == [] and any("not run again" in s for s in say), (now_head, reran, say)
+reran = []
+_s, rerun = r.ci_rerunner(lambda c: (0, L), lambda t: None, "o/r", "lane/1", lambda: H1, lambda rid: reran.append(rid) or (0, ""), live=lambda: H1)
+assert rerun() is True and reran == [8]
+# the flaky rerun (#3676) reads the head fresh, never the cache; moved or unreadable = no rerun, judged real
+saved = (r.ghcache.budget.level, r.head_oid, r.head_oid_live, r.run, r.gh, r.remote.pr_where, r.severity.rerun_probe, r.rerun_failed)
+r.ghcache.budget.level = lambda *a, **k: "normal"
+r.head_oid, r.head_oid_live = lambda pr: H1, lambda pr: ""
+r.run = r.gh = lambda *a, **k: (_ for _ in ()).throw(AssertionError("no call without a head"))
+assert r.flaky_rerun(1, 77, ["tests"]) == {"flaky": [], "real": ["tests"]}
+picked = []
+r.head_oid_live = lambda pr: H2
+r.remote.pr_where = lambda n, run=None: (77, "lane/1", "o/r")
+r.severity.rerun_probe = lambda names, rerun, *a: rerun()
+r.run, r.rerun_failed = lambda c, **k: (0, L), lambda rid, *a, **k: picked.append(rid) or (0, "")
+r.flaky_rerun(1, 78, ["tests"])
+assert picked == [10], picked          # run 10 is the failed run of the live head H2; 8 belongs to the cached one
+r.ghcache.budget.level, r.head_oid, r.head_oid_live, r.run, r.gh, r.remote.pr_where, r.severity.rerun_probe, r.rerun_failed = saved
+
 # --- stamp follows the failed run that was picked (a green workflow finishing does not change it)
 st = {"runs": json.dumps([run_(9, None, "in_progress"), run_(8, "failure")])}
 stamp, rerun = r.ci_rerunner(lambda c: (0, st["runs"]), lambda t: None, "o/r", "lane/1", lambda: H1, lambda rid: (0, ""))
