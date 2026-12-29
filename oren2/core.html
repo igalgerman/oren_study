@@ -1214,7 +1214,7 @@ function restoreTake(o){const keep={};for(const k in MERGE)if(MERGE[k]==='local'
    the merge both use it). partSync, before a merge: the copy with the older (or no) stamp loses its entries of that part, so the max/union rules below cannot bring them back. */
 function partClear(x,key){const id=key.slice(2),del=(m,k)=>{if(x[m]&&typeof x[m]==='object')delete x[m][k];};
   if(key[0]==='w'){const w=WORLDS.find(y=>y.id===id);if(!w)return;w.levels.forEach(l=>del('s',l.id));del('story',id+'-in');del('story',id+'-out');w.units.forEach(u=>del('st',u.id));return;}
-  const b=window.TAL&&window.TAL.BUILD.find(y=>y.id===id);if(!b)return;b.acts.forEach(a=>del('tl',a.id));if(id==='code')x.code={};if(id==='write')x.wr={};if(id==='type')x.typ={best:{},wpm:0,c:{}};}
+  const b=window.TAL&&window.TAL.BUILD.find(y=>y.id===id);if(!b)return;b.acts.forEach(a=>del('tl',a.id));if(id==='code')x.code={};if(id==='write')x.wr={};if(id==='type')x.typ={best:{},c:{}};}
 function partReset(key){partClear(save,key);const r=save.rsp=save.rsp||{};r[key]=Math.max(Date.now(),(+r[key]||0)+1);}
 function partSync(o){const mine=save.rsp||{},his=o.rsp&&typeof o.rsp==='object'?o.rsp:{};let c=null;
   for(const k of new Set([...Object.keys(mine),...Object.keys(his)])){const a=+mine[k]||0,b=+his[k]||0;
@@ -1992,7 +1992,7 @@ const useGoogle=lang=>(lang==='he'||lang==='en')&&GV.ok;
 /* #2793 whitespace is collapsed in short texts too: a runtime text with a double space gets a new audio key (0 of 215 static texts have one) */
 /* #5765 a Latin word inside a Hebrew text is its own clip, said by the English voice (partEn); its punctuation goes, the pause between clips stays. A tag is not a word. */
 const latCut=s=>!/[א-ת]/.test(s)?s:s.replace(/<[^>]+>|[A-Za-z]+(?:[ '’,-]+[A-Za-z]+)*[.!?,:;]*/g,m=>m[0]==='<'?m:'\u2063'+m.replace(/[.!?,:;]+$/,'')+'\u2063');
-const partEn=x=>/[A-Za-z]/.test(x)&&!/[א-ת]/.test(x);window.__partEn=partEn;window.__latCut=latCut;
+const partEn=x=>/[A-Za-z]/.test(x)&&!/[א-ת]/.test(x);window.__partEn=partEn;window.__latCut=latCut;window.__enVoice=GEN;
 function ttsParts(s,max=400){s=String(s);const cut=latCut(s);if(cut!==s)return cut.split('\u2063').filter(x=>/[\p{L}\p{N}]/u.test(x.replace(/<[^>]+>/g,''))).flatMap(x=>ttsParts(x,max));if(s.includes('\u2063'))return s.split('\u2063').map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean).flatMap(x=>ttsParts(x,max));
   s=s.replace(/\s+/g,' ').trim();if(s.length<=max)return [s];
   const out=[];let cur='';const put=x=>{if(!cur)cur=x;else if(cur.length+1+x.length<=max)cur+=' '+x;else{out.push(cur);cur=x;}};
