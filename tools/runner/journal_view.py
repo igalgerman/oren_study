@@ -289,18 +289,21 @@ def snapshot_tick(now=None, c=None, http=None, runs=None, model=_UNSET, model_at
     if not c: return False
     try:
         runs = Path(runs or J.runs_dir())
-        if model is _UNSET: model, model_at, windows = scheduler_data(runs, now)
-        try: JI.refresh(runs, now)                              # #2782 one local copy out of the existing gh_cache snapshot (no gh call)
+        try: JI.refresh(runs, now)                              # #2782 a local copy for the snapshot and the diary
         except Exception as e: CM.log(f"journal: items not refreshed: {type(e).__name__}: {e}")
+        st = _load(runs)
+        since = now - st.get("at", 0)
+        # Neither a changed nor an unchanged snapshot can be sent in this gap.
+        # The diary runs on its own cadence in tick().
+        if since < MIN_GAP_S: return False
+        if model is _UNSET: model, model_at, windows = scheduler_data(runs, now)
         try:
             import scrub; scrub.require()                       # #876: no names list, nothing leaves
         except RuntimeError as e:
             CM.log(f"journal: {e}"); return True
         body = payload(_repo(), build(runs, now, model, model_at, windows or {}))
-        dg, st = _digest(body["state"]), _load(runs)
-        since = now - st.get("at", 0)
+        dg = _digest(body["state"])
         if dg == st.get("digest") and since < PUSH_EVERY_S: return False
-        if dg != st.get("digest") and since < MIN_GAP_S: return False                  # changed, but pushed less than 5 min ago: the next tick after the gap
         code, data = CS.post(c, body, http)
         if code != 200: CM.log(f"journal: not pushed (HTTP {code}{_why(data)}); retried next tick"); return True
         _save(runs, {**_load(runs), "digest": dg, "at": now, "bytes": _size(body["state"])})      # #3736 the events cursor lives in the same file: keep it

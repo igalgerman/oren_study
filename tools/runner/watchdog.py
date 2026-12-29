@@ -593,7 +593,11 @@ def check_lanes(ts):
     if any((t.get("name") or "").startswith("run-pass") and t.get("state") == "live" for t in ts):
         mark_pass_live(time.time())                              # #1808: a live window = the last start worked
         if R.FileLock("pass").held_by_other() or time.time() - float((last_pass_start() or {}).get("ts") or 0) < PASS_LOCK_GRACE_S: return      # #5527: a window that only does housekeeping (pass.lock free) holds no start
-    rc, out = _gh_read("issue", "list", "--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body")
+    # This is a readiness hint. The pass rechecks its picks. An unusable
+    # snapshot falls back to the existing REST-first read.
+    args = ("--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body")
+    hit = R.ghcache.answer(["gh", "issue", "list", *args, "--repo", R.REPO])
+    rc, out = hit if hit is not None else _gh_read("issue", "list", *args)
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     __import__("provider_run").refusal_watch(R, issues, tell)      # #5346: Codex refused over 30 min with ready work = one alarm
@@ -1443,13 +1447,19 @@ def sync_tick():
     if msg and msg != _sync["msg"]: log(msg)
     _sync["msg"] = msg
 
+_moff = {"last": 0.0}
 def mirror_tick():
-    """#854: GAME follows INFRA main (tools/split/mirror.py). Off while `game_checkout` is not set in config.toml; one alarm per problem."""
+    """#854: GAME follows INFRA main (tools/split/mirror.py). Off while `game_checkout` is not set in config.toml; one alarm per problem.
+    #6495: off or more than 24 h behind while #796 is open -> the alarm MIRROR-OFF (checked every 10 min)."""
     game = R.CFG.get("game_checkout")
-    if not game: return
     sys.path.insert(0, str(R.ROOT / "tools" / "split"))
     import mirror
-    out = mirror.tick(R.CFG.get("main_checkout", str(R.ROOT)), game, say=lambda t: alarm(mirror.rule_of(t), "", t))   # #3780: a pause is the instant rule MIRROR-PAUSED
+    src = R.CFG.get("main_checkout", str(R.ROOT))
+    if time.time() - _moff["last"] >= 600:
+        _moff["last"] = time.time()
+        mirror.off_alarm(src, game, lambda: R.issue_state_live(796) != "CLOSED", lambda t: alarm("MIRROR-OFF", "", t))
+    if not game: return
+    out = mirror.tick(src, game,say=lambda t: alarm(mirror.rule_of(t), "", t))   # #3780: a pause is the instant rule MIRROR-PAUSED
     if out not in ("nothing to mirror", "stopped", "paused"): log("mirror: " + out)
 
 def deploy_watch_tick():

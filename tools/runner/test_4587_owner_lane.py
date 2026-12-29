@@ -15,6 +15,11 @@ for n in ["fresh", "ghcache_tick", "windows", "check_windows", "resume_tick", "c
           "reap_tick", "stuck_tick", "net_due_tick", "conflicts_tick", "pc_tick", "console_state_tick", "console_tick", "console_msgs_tick"]:
     setattr(W, n, rec(n))
 W.run_tail = lambda: None
+# Only the background jobs under test should compete with the main tick.
+# Health, server and handoff work can otherwise fill the live-step cap
+# before the assertions about owner-question ordering run.
+bg_step = W.bg_step
+W.bg_step = lambda name, *a, **k: bg_step(name, *a, **k) if name == "topics_tick" else None
 def slow_answers(*a, **k): ran.append("answers_tick"); started.set(); gate.wait(20); ran.append("answers_done")
 W.OQ.answers_tick = slow_answers
 W.qwin_tick = rec("qwin_tick")
