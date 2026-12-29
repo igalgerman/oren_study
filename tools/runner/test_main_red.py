@@ -280,6 +280,8 @@ assert M.run(_RC, print, now=T0, state_file=a.state, io=a.cio()) == "waiting" an
 a.read = head("cancelled", 2); M.run(_RC, print, now=T0 + 3 * MIN, state_file=a.state, io=a.cio())
 assert M.run(_RC, print, now=T0 + 40 * MIN, state_file=a.state, io=a.cio()) == "filed" and len(a.reruns) == 1 and len(a.alarms) == 1, (a.reruns, a.alarms)
 assert M.MIN_GAP_S <= 5 * MIN
+import alerts
+assert alerts.instant("MAIN-CUT", "x"), "merges stand still: never held for the 3 h digest"
 assert "main_red_tick" not in [n for n, _ in W._tail_steps()] and "main_red_tick" in W.BG_STEPS, "the slow tail groups take up to 23 min: it runs every loop"
 import inspect; assert 'bg_step("main_red_tick", main_red_tick)' in inspect.getsource(W.tick)
 # the real gh calls: the jobs of the run and the job's log, REST only
