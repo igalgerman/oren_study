@@ -5,7 +5,8 @@
    - /api/tts?... audio: saved copy first (these URLs never change), at most MAX sentences, oldest used dropped first
    - /api/save and everything else: never cached
    - postMessage({type:'prefetch', urls?:[...]}) saves a list of sentences (default: the server's list of all game
-     sentences, /api/tts/list); progress is posted back as {type:'prefetch', left, ok, fail}, the last one with over.
+     sentences, /api/tts/list); progress is posted back as {type:'prefetch', left, ok, fail}, the last one with over
+     (only that one is the end); a list that cannot be loaded posts error: 'list' instead.
    - push (#1727, #6122): the parent's lock request, else one neutral line that opens the game (the owner console has its own site and worker, tools/console/console_sw.js);
      the worker needs the Pages secrets VAPID_PUBLIC_KEY + VAPID_PRIVATE_KEY (owner script: tools/vapid_secrets.py). */
 const PAGE = 'oren-page-v1', AUDIO = 'oren-audio-v2', MAX = 1500;
@@ -78,7 +79,7 @@ self.addEventListener('message', e => {
     const list = new Set(urls.map(x => new URL(x, location.origin).href)), old = saved.filter(x => !list.has(x));
     const missing = [...list].filter(x => !have.has(x)), todo = missing.slice(0, Math.max(0, MAX - (saved.length - old.length)));
     let over = missing.length - todo.length, ok = saved.length, fail = 0, i = 0, left = todo.length, room = MAX - saved.length;
-    tell({ left, ok, fail });
+    if (left) tell({ left, ok, fail });   // #6576 nothing to fetch: only the final message
     const one = async () => { while (i < todo.length) { const url = todo[i++];
       try { const r = await fetch(url, { headers: { 'x-cache-only': '1' } }); if (r.ok) { if (room > 0) room--; else if (old.length) { ok--; await c.delete(old.shift()); } await c.put(url, r); ok++; } else fail++; } catch (er) { if (er && er.name === 'QuotaExceededError') over++; else fail++; }
       left--; if (left && left % 20 === 0) tell({ left, ok, fail }); } };
