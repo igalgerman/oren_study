@@ -21,6 +21,7 @@ const until = async (f, ms) => { const t = Date.now(); while (Date.now() - t < m
   let tts = 0;  // audio requests that reached the server
   const srv = http.createServer((q, r) => { const b = []; q.on('data', c => b.push(c)); q.on('end', async () => {
     const u = new URL(q.url, 'http://x');
+    if (u.pathname === '/api/tts/list' && voices === 'fail') { r.writeHead(500); return r.end('boom'); }   // the list cannot be loaded (#6576)
     if (u.pathname === '/api/tts/list' && voices) { r.writeHead(200, { 'content-type': 'application/json' }); return r.end(JSON.stringify(voices)); }
     if (u.pathname === '/api/tts' && u.searchParams.get('t')) { tts++; r.writeHead(200, { 'content-type': 'audio/mpeg', 'content-length': MP3.length }); return r.end(MP3); }   // stands in for Google
     try { const body = b.length && q.method !== 'GET' && q.method !== 'HEAD' ? Buffer.concat(b) : undefined;
@@ -92,12 +93,25 @@ const until = async (f, ms) => { const t = Date.now(); while (Date.now() - t < m
     await p.goto(BASE + '/'); await ready(p); await L.noCoach(p); await p.evaluate(() => window.__gv.wait);
     await p.evaluate(async () => { await navigator.serviceWorker.register('/sw.js'); await navigator.serviceWorker.ready;
       for (let i = 0; i < 50 && !navigator.serviceWorker.controller; i++) await new Promise(r => setTimeout(r, 100)); });
-    const press = async () => { await p.evaluate(() => { window.TAL.parentPanel('voice'); [...document.querySelectorAll('#sPar button')].find(x => /הורדת כל הקולות/.test(x.textContent)).id = 'dlAll'; document.querySelector('#dlAll').click(); });
-      await until(() => p.evaluate(() => /שמורים/.test(document.querySelector('#dlAll').textContent)), 15000); return p.evaluate(() => document.querySelector('#dlAll span').textContent); };
+    let shown = [];   // #6576 every text the button showed during the last press, not only the last one
+    const tap = async done => { await p.evaluate(() => { const s = document.querySelector('#dlAll span'); window.__shown = [];
+        new MutationObserver(() => window.__shown.push(s.textContent)).observe(s, { childList: true, characterData: true, subtree: true }); document.querySelector('#dlAll').click(); });
+      await until(() => p.evaluate(src => new RegExp(src).test(document.querySelector('#dlAll').textContent), done.source), 15000); await sleep(500);
+      shown = await p.evaluate(() => window.__shown); return p.evaluate(() => document.querySelector('#dlAll span').textContent); };
+    const press = async (done = /שמורים/) => { await p.evaluate(() => { window.TAL.parentPanel('voice'); [...document.querySelectorAll('#sPar button')].find(x => /הורדת כל הקולות/.test(x.textContent)).id = 'dlAll'; }); return tap(done); };
     const clip = i => '/api/tts?t=c' + i + '&k=1', upTo = n => Array.from({ length: n }, (_, i) => clip(i));
     voices = upTo(5); const all = await press(); ok('#6559 voices: all saved: the text as before', /^✓ \d+ קולות שמורים במכשיר$/.test(all), all);
     voices = upTo(1510); await p.evaluate(async us => { const c = await caches.open('oren-audio-v2'); for (const k of await c.keys()) await c.delete(k); await Promise.all(us.map(u => c.put(u, new Response('x')))); }, upTo(1495));
     const some = await press(); ok('#6559 voices: the list is longer than the device limit: the panel says how many did not fit, with no ✓', some === '1500 קולות שמורים במכשיר, 10 לא נכנסו', some);
+    // #6576 the cache already holds all it can: nothing to fetch, so the first message must not look like the end
+    await p.evaluate(async us => { const c = await caches.open('oren-audio-v2'); for (const k of await c.keys()) await c.delete(k); await Promise.all(us.map(u => c.put(u, new Response('x')))); }, upTo(1500));
+    const full = await press();
+    ok('#6576 voices: 1,510 over a full cache: no ✓ at any moment, the last text says what did not fit', full === '1500 קולות שמורים במכשיר, 10 לא נכנסו' && !shown.some(t => t.includes('✓')), JSON.stringify(shown));
+    voices = 'fail'; const bad = await press(/נכשלה/);
+    ok('#6576 voices: no list: the panel says the download failed, no ✓, no "0 saved"', bad === 'ההורדה נכשלה, נסו שוב' && !shown.some(t => /✓|שמורים/.test(t)), JSON.stringify(shown));
+    ok('#6576 voices: no list: the button can be tapped again', await p.evaluate(() => !document.querySelector('#dlAll').disabled));
+    voices = upTo(5); const retry = await tap(/✓/);
+    ok('#6576 voices: tapping again after a failure finishes with ✓', shown.length > 0 && /^✓ \d+ קולות שמורים במכשיר$/.test(retry), JSON.stringify(shown));
     await ctx.close(); }
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); srv.close();

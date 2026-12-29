@@ -57,3 +57,4 @@ touch6130
 calm6132
 
 blindrating
+setsync

@@ -25,7 +25,7 @@ def scenario():
     # ...and a verdict that follows the report in a second comment is taken, with no second session
     kind, n, took = review([[(10, report), (14, "VERDICT: PASS")]]); assert (kind, n) == ("pass", 1), (kind, n, took)
     comments.clear()
-    # #6182: the verdict of a slow reviewer (63 min) is still taken, also after the retry for a silent session started at 45 min (#6384)
+    # #6536: the original reviewer can still post a verdict after the 25 minute silence retry starts.
     kind, n, took = review([[(63, "VERDICT: PASS")]]); assert (kind, n) == ("pass", 2) and took <= 70, (kind, n, took)
     comments.clear()
     # #6182: the holder of the claim posted its verdict before this run joined it

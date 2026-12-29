@@ -600,9 +600,10 @@ def check_lanes(ts):
         if R.FileLock("pass").held_by_other() or time.time() - float((last_pass_start() or {}).get("ts") or 0) < PASS_LOCK_GRACE_S: return      # #5527: a window that only does housekeeping (pass.lock free) holds no start
     # This is a readiness hint. The pass rechecks its picks. An unusable
     # snapshot falls back to the existing REST-first read.
-    args = ("--state", "open", "--limit", "5000", "--json", "number,labels,createdAt,updatedAt,title,body")
-    hit = R.ghcache.answer(["gh", "issue", "list", *args, "--repo", R.REPO])
-    rc, out = hit if hit is not None else _gh_read("issue", "list", *args)
+    cmd = ["gh", "issue", "list", "--state", "open", "--limit", "5000",
+           "--json", "number,labels,createdAt,updatedAt,title,body"]
+    hit = R.ghcache.answer(cmd + ["--repo", R.REPO])
+    rc, out = hit if hit is not None else _gh_read(*cmd[1:])
     if rc: return
     issues = [{**i, "labels": [l["name"] for l in i["labels"]]} for i in json.loads(out)]
     __import__("provider_run").refusal_watch(R, issues, tell)      # #5346: Codex refused over 30 min with ready work = one alarm
@@ -3624,6 +3625,17 @@ def ticket_groom_tick():
     def rerun(name): TGR.tick(time.time(), R.RUNS, R.gh, file_issue, tell, hour=hour, log=log, force=True); return GH.ticket_state(time.time(), TGR._load(R.RUNS), hour)
     GH.step(time.time(), ["ticket_groom"], lambda n: GH.ticket_state(time.time(), TGR._load(R.RUNS), hour), rerun, lambda n, t: alarm("GROOM-FAILED", n, t), R.RUNS, log, how="forced run, no model")
 
+def _guard_changed_at():
+    """#6593: the time of the newest change of the command guard on main (sync_tick keeps the main checkout on main); 0 = not known."""
+    rc, out = R.run(["git", "-C", str(R.MAIN_CHECKOUT), "log", "-1", "--format=%ct", "--", ".claude/hooks/guard.py"], timeout=30)
+    return int(out.strip()) if rc == 0 and out.strip().isdigit() else 0
+
+def _wait_check_start(numbers):
+    """#6593: the second check is a model call, so it runs beside the tick (groom.wait_check reads which tasks are overdue)."""
+    log(f"inbox waits: no decision in 24 h for {' '.join(f'#{n}' for n in numbers)}: the second check starts")
+    subprocess.Popen([R.pythonw(), str(R.HERE / "groom.py"), "waits"], cwd=str(R.MAIN_CHECKOUT), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL, close_fds=True, creationflags=R.no_window())
+
 def blockers_tick():
     """Remove closed blockers using the shared cache and live checks before edits."""
     import blocker_hygiene as BH, startup, stuck_wire, tempfile; importlib.reload(BH)
@@ -3659,8 +3671,11 @@ def blockers_tick():
                 open_pr = {n for _, pr in world_map.all_prs(c) if pr.get("state") == "OPEN"
                            for n in groom.pr_names(pr)}
                 snapshot = [{**i, "open_pr": i["number"] in open_pr} for i in trusted]
+                moved = groom._read(R.RUNS / groom.STATE, {}).get("board", {}).get("due", {})      # #6593: moves the board rules already counted
                 groom.inbox_waits(now, snapshot, state, lambda t: _send_to("inbox", t), log,
-                                  trusted=R.trust.ok, running=codex_task.active_hands(claims, R.pid_alive))
+                                  trusted=R.trust.ok, running=codex_task.active_hands(claims, R.pid_alive),
+                                  tell=lambda t: _send_to("orchestrator", t), guard_changed=_guard_changed_at(),
+                                  moved_before={n: v.get("moves", 0) for n, v in moved.items()}, decide=_wait_check_start)
                 if any(claims.glob("hand-*.json")) or any(claims.glob("approved-*.json")):
                     env = codex_task.Env()
                     with contextlib.suppress(codex_task.B.Busy), codex_task.L.one_at_a_time(env.system):
@@ -3677,8 +3692,14 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
     """#5830: a ready task that cannot start (its file is taken, or an open 'Blocked by') reads as blocked and names what it waits for; auto_wait.py marks and unmarks it."""
     import auto_wait as AW, ready_hold, runner_samefile, tempfile; importlib.reload(AW)
     issues, _ = AW.BH.with_readings(c)
-    issues = [{**i, "labels": sorted(AW.BH.names(i))} for i in issues]
+    releases = (wait_state or {}).get("releases", {})
     prs, game = c.get("prs"), ready_hold.game_prs(c)
+    issues = [
+        {**i, "labels": sorted(AW.BH.names(i)),
+         **({"last_merge": None} if prs is None else {}),
+         **({"last_release": releases[str(i["number"])].get("at")} if str(i["number"]) in releases else {})}
+        for i in issues
+    ]
     active_prs = ready_hold.open_pr_issues(prs) | ready_hold.open_pr_issues(game)
     now = time.time()
 
@@ -3688,7 +3709,7 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
 
     def record_release(n):
         if wait_state is not None:
-            wait_state.setdefault("releases", {})[str(n)] = {"at": now, "reheld": False}
+            wait_state.setdefault("releases", {})[str(n)] = {"at": int(now), "reheld": False}
 
     def edit(n, add, remove, body, *, dependency=False):
         if R.starts.releases_confirmed(n, add, remove): return False      # #5575: a confirmed park is never lifted
@@ -3696,15 +3717,22 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
         if AW.MARK in add: R.gh("label", "create", AW.MARK, "--color", "F9D0C4", "--description", "waits by itself: the runner sets and removes it (#5830)", "--force")
         if body is None: return R.gh(*args)[0] == 0
         # Keep the dependency line as retry evidence until the label change lands.
+        labels_released = False
         if dependency and remove:
             if R.gh(*args)[0] != 0: return False
-            if "blocked" in remove or set(remove) & AW.DEPENDENCY_HOLDS:
-                record_release(n)
+            labels_released = bool("blocked" in remove or set(remove) & AW.DEPENDENCY_HOLDS)
+            if labels_released:
                 loops.mark_decided(n, runs=R.RUNS, event="unblocked")
             args = ["issue", "edit", str(n)]
-        with tempfile.TemporaryDirectory(prefix="autowait-") as d:
-            f = Path(d) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
-            return R.gh(*args, "--body-file", str(f))[0] == 0
+        body_written = False
+        try:
+            with tempfile.TemporaryDirectory(prefix="autowait-") as d:
+                f = Path(d) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
+                body_written = R.gh(*args, "--body-file", str(f))[0] == 0
+            return body_written
+        finally:
+            if labels_released and not body_written:
+                record_release(n)
     import loops
     released = set()
     if prs is not None:
@@ -3714,7 +3742,7 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
             lambda n, add, remove, body: edit(n, add, remove, body, dependency=True), known_closed, now,
             cards=cards, prs=active_prs | {i["number"] for i in issues if i["reading_only"]},
             guarded=lambda n: R.guard_refused(n) or R.starts.hit(n),
-            log=log, trusted=R.trust.ok, judge=judge,
+            log=log, trusted=R.trust.ok, judge=judge, record_release=record_release,
         ))
     held = AW.holds(issues, R, prs, game, resumes=runner_samefile._resumes)
     # #5597: the pick's own owner-order list: only orders that can start (Acceptance, ready_issues, no start check against them) keep their files
@@ -3726,7 +3754,7 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
     pending = R.pending_nums(issues)
     AW.tick([i for i in issues if i["number"] not in released], read, edit, going=R.files_going(issues), with_pr=None if prs is None else active_prs,
             pending=pending, resumes=runner_samefile._resumes, blockers=R.blockers, log=log,
-            orders=runner_samefile.waiting_orders(ready, no_start, hold), held=held, owned=R.starts.hit, judge=judge,
+            orders=runner_samefile.waiting_orders(ready, no_start, hold), held=held, owned=R.starts.hit, judge=judge, record_release=record_release,
             allow_release=lambda i: (
                 not (set(R.blockers(AW.strip(i.get("body")))) - pending)
                 and not AW.protected(i)

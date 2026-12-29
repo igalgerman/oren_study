@@ -19,7 +19,7 @@ OPUS = ["pack", "model:opus", "effort:medium"]
 def tmp(): return Path(tempfile.mkdtemp())
 
 # how a Codex run ended
-for rc, out, want in ((0, "x\nRESULT: DONE https://g/pull/7", "ok"), (1, "RESULT: LIMIT stopped: the plan week reached 60%", "limit"), (1, "RESULT: FAILED the Codex plan week is at 51% (no new task from 50%): refused", "limit"),
+for rc, out, want in ((0, "x\nRESULT: DONE https://g/pull/7", "ok"), (1, "RESULT: LIMIT stopped: the plan week reached 80%", "limit"), (1, "RESULT: FAILED the Codex plan week is at 76% (no new task from 75%): refused", "limit"),
                       (1, "RESULT: FAILED another Codex run is going: one at a time", "busy"), (1, "RESULT: FAILED the Codex user check fails: codex login", "login"), (None, "", "timeout"), (1, "Traceback", "error"),
                       (1, "RESULT: FAILED codex exit 1: stream disconnected", "outage"), (1, "RESULT: FAILED the Codex user check fails: a run starts with its sandbox on", "error"),
                       (1, "RESULT: FAILED Codex reported DONE but changed nothing", "task"), (1, "QUESTION: which login?", "task"), (1, "RESULT: DONE x", "task"),
@@ -91,7 +91,7 @@ check(lane_count.working([run2]) == [] and lane_count.hand_started([run2]) == []
 check(nums(one_pass([run2, iss(3), iss(4)], r)) == [3], "while Codex works the Claude lane still starts its own task, and no second extra run")
 busy = {**iss(1), "labels": iss(1)["labels"] + ["in-progress"]}
 check(nums(one_pass([busy, iss(3)], tmp())) == [3], "the Claude lane is busy: the extra slot still takes one")
-check(nums(one_pass([busy, iss(3)], tmp(), usage={**LOW, "codex": {"pct": 50}})) == [], "Codex at its stop line (50%): nothing extra")
+check(nums(one_pass([busy, iss(3)], tmp(), usage={**LOW, "codex": {"pct": 75}})) == [], "Codex at its stop line (75%): nothing extra")
 check(nums(one_pass([busy, iss(3, "core", "model:opus")], tmp())) == [], "no core task while Claude may start")
 check(nums(one_pass([busy, {**iss(3), "body": iss(3)["body"] + "\nBlocked by: #4"}, iss(4, "core", "model:opus")], tmp())) == [], "a task behind an open blocker waits, also when the blocker is not for Codex")
 got = one_pass([iss(1), iss(2, *OPUS, "provider:codex")], r2 := tmp()); check(nums(got) == [1, 2], f"the owner's provider:codex task: {nums(got)}")
@@ -194,11 +194,16 @@ result = X.hook(f, {**issue, "body": "Files: CLAUDE.md"}, "opus", "medium", Fals
 check(result.get("text", "").startswith("WAITING: no provider") and tried == [9, 9]
       and (9, (), ("in-progress",)) in f.labels, "a protected task waits while Claude is blocked")
 row = C["providers"]["codex"]
-check(row["stop_pct"] == 50 and row["limit_pct"] == 60, "the configured stop and running limit stay at 50% and 60%")
+check(row["stop_pct"] == 75 and row["limit_pct"] == 80, "#6599: the configured stop and running limit are 75% and 80%")
 lim = codex_task.limits(types.SimpleNamespace(limits={"start_pct": row["stop_pct"], "max_pct": row["limit_pct"]}))
-check(not codex_task.check_plan("fix", 59, clock, clock, lim)
-      and "stops at 60%" in codex_task.check_plan("fix", 60, clock, clock, lim), "a Codex fix is refused at the unchanged running limit")
-for pct, reset in ((15, clock + 6 * 86400), (50, clock + 3 * 86400), (60, clock + 3 * 86400)):
+check(not codex_task.check_plan("run", 74, clock, clock, lim)
+      and "no new task from 75%" in codex_task.check_plan("run", 75, clock, clock, lim), "#6599: a start is allowed at 74% and refused at 75%")
+check(not codex_task.check_plan("fix", 79, clock, clock, lim)
+      and "stops at 80%" in codex_task.check_plan("fix", 80, clock, clock, lim), "#6599: a task goes on at 79% and ends at 80%")
+P.usage_now = lambda *a, **k: {**behind, "codex": {**behind["codex"], "pct": 50, "reset": clock + 1.5 * 86400}}
+f = fake(share)
+check("opened" in X.hook(f, issue, "opus", "medium", False, None).get("text", ""), "#6599: behind the pace at 50%: the sampled task is offered to Codex")
+for pct, reset in ((15, clock + 6 * 86400), (50, clock + 3 * 86400), (75, clock + 3 * 86400)):
     P.usage_now = lambda *a, **k: {**behind, "codex": {**behind["codex"], "pct": pct, "reset": reset}}
     f = fake(share)
     check(X.hook(f, issue, "opus", "medium", False, None).get("model") == "sonnet", f"Claude starts at Codex usage {pct}% and reset {reset}")
@@ -213,9 +218,9 @@ for name, row_ in unsure.items():
     X.RUN["codex"] = lambda n, *a: (tried.append(n), DONE)[1]
     f = fake(share)
     check("opened" in X.hook(f, issue, "opus", "medium", False, None).get("text", "") and tried == [9], f"{name}: the sampled task is offered to Codex")
-    X.RUN["codex"] = lambda n, *a: (tried.append(n), (1, "RESULT: LIMIT the Codex plan week is at 55% (no new task from 50%): refused"))[1]
+    X.RUN["codex"] = lambda n, *a: (tried.append(n), (1, "RESULT: LIMIT the Codex plan week is at 76% (no new task from 75%): refused"))[1]
     f = fake(share)
-    check(X.hook(f, issue, "opus", "medium", False, None).get("model") == "sonnet" and tried == [9, 9], f"{name}: the launcher's 50% refusal gives it to Claude")
+    check(X.hook(f, issue, "opus", "medium", False, None).get("model") == "sonnet" and tried == [9, 9], f"{name}: the launcher's 75% refusal gives it to Claude")
 X.RUN["codex"] = lambda n, *a: (tried.append(n), DONE)[1]
 tried[:] = [9, 9]
 P.usage_now = lambda *a, **k: behind
@@ -311,7 +316,7 @@ f = jfake(); P.note_record(9, "worker", {"provider": "codex"}, f.RUNS); none("Co
 f = jfake(); P.note_record(9, "worker", {"provider": "codex"}, f.RUNS); P.note_record(9, "worker", {"provider": "claude"}, f.RUNS); none("Codex wrote a part of the PR", f)
 f = jfake(); X.begin_extra(4, f.RUNS); none("Codex works on a task", f)
 f = jfake(); P.note_block("codex", "local", "limit", "x", f.RUNS); none("Codex is blocked", f)
-for out, blocks in (((1, "RESULT: LIMIT stopped: the plan week reached 60%"), True), ((1, "RESULT: FAILED not posted: no READ line that says diff, issue and gate were read"), False), ((1, "RESULT: FAILED another Codex run is going: one at a time"), False), ((None, ""), True)):
+for out, blocks in (((1, "RESULT: LIMIT stopped: the plan week reached 80%"), True), ((1, "RESULT: FAILED not posted: no READ line that says diff, issue and gate were read"), False), ((1, "RESULT: FAILED another Codex run is going: one at a time"), False), ((None, ""), True)):
     f = jfake(say=out); check(X.review(f, 9, 77, HEAD6, "", MED, JR.append) is None and len(runs6()) == 1 and not f.VIA and bool(P.state(f.RUNS).get("blocks")) == blocks, f"{out}: Claude reviews, the provider is blocked only for its own fault: {JR}")
 f = jfake(text="SCENARIO 1: a -> pass\nTEST: PASS\n"); got = X.test(f, 9, 77, "T2")
 check(got[1] == "TEST: PASS" and runs6()[0][:6] == ("test", 77, 9, HEAD6, "gpt-6.2-sol", "medium") and f.waits and not f._tester_file(9).exists(), f"Codex tests the PR's head, and the no-progress alarm sees it: {JR}")

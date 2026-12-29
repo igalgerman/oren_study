@@ -186,6 +186,22 @@ assert val("F2", reopened_ctx) == (50.0, "y")
 assert val("F3", reopened_ctx) == (80.0, "y")
 assert val("F4", reopened_ctx) == (130.0, "g")
 
+# #6573: a worker_done with via "none" (an auto-resume: no model ran) takes no worker time, beside real runs of other issues ...
+real5 = runs(5, 50, 30)
+none6 = [e for n in range(300, 306) for e in (ev(T0 - 3 * HR, n, "start"), ev(T0 - 3 * HR + 1, n, "worker_done", via="none"), ev(T0 - 3 * HR + 1 + 40 * M, n, "merged"))]
+assert val("F2", {**base, "events": real5 + none6}) == (50.0, "y") == val("F2", {**base, "events": real5})
+assert val("F8", {**base, "events": real5 + none6}) == (50.0, "y") == val("F8", {**base, "events": real5})
+# ... and a resume of the same issue leaves the real run before it as its latest worker attempt (also two resumes in a row)
+same = runs(5, 50, 300) + [e for i in range(5) for t in (100, 200) for e in (ev(T0 - 20 * HR + i * 600 + t * M, 100 + i, "start"), ev(T0 - 20 * HR + i * 600 + t * M + 1, 100 + i, "worker_done", via="none"))]
+assert val("F2", {**base, "events": same}) == (50.0, "y") and val("F8", {**base, "events": same}) == (50.0, "y")
+# a Codex worker_done has no runner start: F2 never counts it from an older start of the same issue
+codex6 = [e for n in range(300, 306) for e in (ev(T0 - 90 * HR, n, "start"), ev(T0 - 2 * HR, n, "worker_done", lane="codex", harness="codex"))]
+assert val("F2", {**base, "events": real5 + codex6}) == (50.0, "y") and val("F2", {**base, "events": codex6}) == (None, "n")
+# F3 and F4 still count the merge of such a cycle
+assert val("F3", {**base, "events": none6}) == (40.0, "y") and 40 <= val("F4", {**base, "events": none6})[0] < 40.1
+codex_merged = [e for n in range(300, 306) for e in (ev(T0 - 3 * HR, n, "start"), ev(T0 - 2 * HR, n, "worker_done", lane="codex", harness="codex"), ev(T0 - HR, n, "merged"))]
+assert val("F3", {**base, "events": codex_merged}) == (60.0, "y") and val("F4", {**base, "events": codex_merged}) == (120.0, "g")
+
 # The merge is in the window even when the cycle started before it.
 long_cycle = runs(5, 1500, 60, start0=T0 - 27 * HR)
 long_cycle.extend(ev(T0 - 90 * M, n, "start") for n in range(100, 105))
@@ -845,3 +861,46 @@ H.tick(T0 + 5 * HR, runs=_d, snap=lambda n, r, st, **kw: _snap(n, _frozen, st))
 _rl = H.read_rows(_d / "health" / "rollup.jsonl")
 assert not [r for r in _rl if r["id"] in H.CACHE_IDS], ("grey ticks add nothing to the rollup", [r for r in _rl if r["id"] in H.CACHE_IDS][:3])
 print("test_health #3658 ok")
+
+# ---------- #6573: a real tick (snapshot, state.json and stats.jsonl; only GitHub, the site and git are fake) ----------
+def rtick(d, now, events=(), closed=(), gh=lambda p: "{}", age=0):
+    """One real tick at `now`, `events` appended to stats.jsonl first, `closed` = [(number, close time)] in the GitHub cache copy, `age` = its age."""
+    with open(d / "stats.jsonl", "a", encoding="utf-8") as f: f.writelines(json.dumps(e) + "\n" for e in events)
+    ca = {"ts": now - age, "open": [], "prs": [], "deploys": {}, "closed": [{"number": n, "title": "t", "labels": [], "closedAt": iso(t)} for n, t in closed]}
+    rows = H.tick(now, runs=d, cache=ca, gh=gh, http=lambda u: 200, allow=ok_, git=lambda a: "", conf={}, R=_R3658())
+    assert rows is not None, H.load_state(d / "health").get("error")
+    return {r["id"]: r["v"] for r in rows}
+rdir = lambda: Path(tempfile.mkdtemp(prefix="h6573-"))
+IDS = range(400, 405); each = lambda t, event, **k: [ev(t, n, event, **k) for n in IDS]; shut = lambda t: [(n, t) for n in IDS]
+
+# Q6: the causes line comes out of a state saved by a tick, in the health text and in the night report
+_d = rdir(); _run = dict(run(att=2, sha="x"), id=77)
+rtick(_d, T0, gh=lambda p: json.dumps(jobs1 if "/jobs" in p else {"workflow_runs": [_run]}))
+assert H.flaky_line_now(_d) == "Q6 flaky causes: 1x shard (2) / Run suites", H.load_state(_d / "health")
+assert "Q6 flaky causes: 1x shard (2) / Run suites" in H.text(_d, conf={}).splitlines()
+
+# F3 / F4: closed without a merge, reopened days later: the time counts from the second start (30 min to the PR, 50 more to the merge)
+D0 = T0 - 5 * DAY_S; S2 = T0 - 2 * HR
+second = each(S2, "start") + each(S2 + 30 * M, "worker_done") + each(S2 + 80 * M, "merged")
+for first in (each(D0, "start") + each(D0 + 20 * M, "worker_done"), each(D0, "start")):      # with a PR before the close, and with none
+    _d = rdir(); rtick(_d, D0 + 2 * HR, first, shut(D0 + HR))      # seen closed; no `ended` event, no run attached
+    v = rtick(_d, T0, second)
+    assert (v["F2"], v["F3"], v["F4"]) == (30.0, 50.0, 80.0), v
+    # closed again by the merge: the second close does not hide the first one
+    v = rtick(_d, T0 + 10 * M, (), shut(S2 + 80 * M)); assert (v["F3"], v["F4"]) == (50.0, 80.0), v
+    # a stale GitHub copy forgets no close
+    v = rtick(_d, T0 + 20 * M, age=16 * M); assert v["F3"] == 50.0, v
+# the ready time seen before the close is no wait of the new cycle
+_d = rdir(); rtick(_d, D0 + 2 * HR, each(D0, "start"), shut(D0 + HR))
+_s = H.load_state(_d / "health"); _s["track"]["ready_free_seen"] = {str(n): T0 - 60 * HR for n in IDS}      # inside the 3 days it is kept
+(_d / "health" / "state.json").write_text(json.dumps(_s), encoding="utf-8")
+rtick(_d, T0 - 20 * HR, (), shut(T0 - 30 * HR)); v = rtick(_d, T0, second); assert v["F4"] == 80.0, v
+
+# a task that stayed open keeps its first start
+_d = rdir(); rtick(_d, D0 + 2 * HR, each(D0, "start") + each(D0 + 20 * M, "worker_done"))
+v = rtick(_d, T0, second); assert (v["F3"], v["F4"]) == ((T0 - 40 * M - D0) / 60 - 20, (T0 - 40 * M - D0) / 60), v
+# a task closed by its merge, the `merged` line written after the close: one cycle, its merge counted (also with a resume before the close)
+_d = rdir(); a = T0 - 3 * HR
+rtick(_d, T0 - HR, each(a, "start") + each(a + 30 * M, "worker_done") + each(a + 60 * M, "start") + each(a + 60 * M, "worker_done", via="none"), shut(a + 90 * M))
+v = rtick(_d, T0, each(a + 95 * M, "merged"), shut(a + 90 * M)); assert (v["F2"], v["F3"], v["F4"]) == (30.0, 65.0, 95.0), v
+print("test_health #6573 ok")
