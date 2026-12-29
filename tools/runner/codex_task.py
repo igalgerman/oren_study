@@ -121,18 +121,28 @@ def parse(out, err, rc, late, judge=False):
     """#3709 -> {status: ok | limit | question | failed, kind, why, final, thread}. A zero exit alone is never success.
     judge (#6174): the last message is a review or a test comment, with no RESULT line; codex_judge.py checks it."""
     thread, final, errors, warned, completed, failed, started = None, "", [], [], False, False, False
+    tokens = dict.fromkeys(run_facts.TOK, 0)
     for line in out.splitlines():
         try: e = json.loads(line)
         except ValueError: continue
         if not isinstance(e, dict): continue
         kind = e.get("type")
         if kind == "thread.started": thread, started = e.get("thread_id"), True
-        elif kind == "turn.completed": completed = True
+        elif kind == "turn.completed":
+            completed = True
+            usage = e.get("usage")
+            if isinstance(usage, dict):
+                cached = usage.get("cached_input_tokens", 0)
+                inp, output = usage.get("input_tokens"), usage.get("output_tokens")
+                if all(type(v) is int and v >= 0 for v in (cached, inp, output)):
+                    tokens["input"] += max(0, inp - cached)
+                    tokens["output"] += output
+                    tokens["cache_read"] += cached
         elif kind == "turn.failed": failed = True; errors.append(json.dumps(e.get("error")))
         elif kind == "error": errors.append(str(e.get("message")))
         elif kind == "item.completed" and (e.get("item") or {}).get("type") == "agent_message": final = str(e["item"].get("text") or "")
         elif kind == "item.completed" and (e.get("item") or {}).get("type") == "error": warned.append(str(e["item"].get("message")))
-    res = {"thread": thread if re.fullmatch(r"[0-9A-Za-z-]+", str(thread or "")) else None, "final": final, "started": started}
+    res = {"thread": thread if re.fullmatch(r"[0-9A-Za-z-]+", str(thread or "")) else None, "final": final, "started": started, "tokens": tokens}
     said = RESULT_RE.findall(final)
     if NO_HOST_RE.search("\n".join(errors + warned)): return {**res, "status": "failed", "kind": "no_host", "why": NO_HOST}      # #5997: before what Codex says of it
     if late: return {**res, "status": "failed", "kind": "timeout", "why": "timed out"}
@@ -584,6 +594,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     if kept: res = {**res, "status": "failed", "kind": "kept", "why": f"old folder: {kept}"}
     use = run_facts.codex_lines(worker_lines(cfg, env.system, f"*{res['thread']}.jsonl") if res["thread"] else [])
     tokens = {k: use[k] for k in run_facts.TOK if use[k] is not None}
+    if any(res["tokens"].values()): tokens = res["tokens"]  # per invocation, including a resumed turn
     after = use["week_pct"]
     env.stat(n, "fix_done" if mode == "fix" else "worker_done", harness="codex", model=model, effort=effort, where="pc", session=session,      # Codex's own plan, not Claude's
              plan_week_before=before, plan_week_after=after, plan_5h_before=None, plan_5h_after=use["five_h_pct"], **tokens, **worker_timing)
