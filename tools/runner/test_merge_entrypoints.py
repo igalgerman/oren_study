@@ -1,7 +1,10 @@
 """#5451: every PR merge and auto-merge write under tools uses the stale-CI guard."""
 import ast
+import os
 import re
 from pathlib import Path
+
+os.environ["OREN_TEST"] = "1"
 
 TOOLS = Path(__file__).resolve().parents[1]
 GATE = TOOLS / "runner" / "merge.py"

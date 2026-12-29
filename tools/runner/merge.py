@@ -92,8 +92,7 @@ class StaleCI(Exception):
 
 def pr_stale_ci(pr, gh, repo=None):
     """Read the current PR's files and CI before a merge, an arming, or while armed."""
-    import ghcache
-    with ghcache.merge_reads(), ghcache.live_prs():
+    with _R().ghcache.merge_reads(), _R().ghcache.live_prs():
         rc, out = gh("pr", "view", str(pr), "--json", "files,statusCheckRollup")
         try: p = json.loads(out) if rc == 0 else None
         except (ValueError, TypeError): p = None
@@ -1412,14 +1411,14 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
             return None
         why["unread"] = ""; return got
     _cached, _noted = _R().cached_checks(pr, real_checks, lambda p: _R().ghcache.pr_rollup(p, repo=_R().cur_repo())), [0]     # #911: the cache's rollup first, `gh pr checks` only at a final state / every 120 s
-    def gh(*args): return _R().gh(*args, log=log)
+    def pr_command(*args): return _R().gh(*args, log=log)
     next_stale_poll = None
 
     def get_checks():
         nonlocal next_stale_poll
         if next_stale_poll is not None and _R().time.monotonic() >= next_stale_poll:
             next_stale_poll = _R().time.monotonic() + 120
-            if reason := pr_stale_ci(pr, gh):
+            if reason := pr_stale_ci(pr, pr_command):
                 raise StaleCI(reason)
         c = _cached()
         try:                                                     # #2856: a PR with no checks says why (GitHub Actions down), at most every 10 min
@@ -1438,14 +1437,14 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         return w
     def merge():                                                 # #185: no lock: GitHub merges atomically; the deploy keeps its own lock
         if refused(): return False
-        rc_, o_ = checked_merge(pr, gh, sha=sha)
+        rc_, o_ = checked_merge(pr, pr_command, sha=sha)
         if rc_ == 0 or state() == "merged": return True          # #302: GitHub's auto-merge may have merged it a moment earlier
         why["merge"] = " ".join(o_.split())[:160]
         return "moved" if head_modified(o_) else "conflict" if merge_conflict(o_) else False
     def mark():                                                  # #185: only reached after VERDICT PASS (process() calls us after the review loop)
         if refused(): return False
         nonlocal next_stale_poll
-        rc_, o_ = checked_merge(pr, gh, auto=True, sha=sha)
+        rc_, o_ = checked_merge(pr, pr_command, auto=True, sha=sha)
         if rc_ == 0:
             next_stale_poll = _R().time.monotonic() + 120
             return "auto"

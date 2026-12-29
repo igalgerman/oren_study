@@ -1069,7 +1069,7 @@ assert _am([[]] * 99, ["open"] * 99, timeout_s=60, poll_s=30)[0] == ("timeout",)
 # order: --auto only after the review passed; a FIX verdict disables it; no lock around merging; failure disables auto
 _src = (r.HERE / "runner.py").read_text(encoding="utf-8")
 _ci = (r.HERE / "merge.py").read_text(encoding="utf-8").split("def ci_integrate", 1)[1]      # #5713
-assert '"--auto"' in _ci and "auto_refused_clean" in _ci and "disable_auto(pr, log)" in _ci and "FileLock" not in _ci
+assert "checked_merge(pr, pr_command, auto=True, sha=sha)" in _ci and "auto_refused_clean" in _ci and "disable_auto(pr, log)" in _ci and "FileLock" not in _ci
 _proc = _src.split("verdict = \"\"; red = \"\"", 1)[1]
 assert _proc.index('stat(n, lane, "review_pass", **me, review_model=rmodel, where=where)') < _proc.index("merge_round(")
 _fix = _proc.split('stat(n, lane, "review_fix", **me, review_model=rmodel)', 1)[0].rsplit("if kind != \"fix\":", 1)[1]
@@ -2785,7 +2785,12 @@ _g, _c = _fake(0, "")
 _rc, _line = _M.merge_pr("893", gh=_g, block=lambda p: "")
 assert _rc == 0 and "armed" in _line and "not merged yet" in _line and not any(a[:3] == ("pr", "merge", "893") and "--auto" not in a for a in _c), (_line, _c)
 _g, _c = _fake(1, "some other error")
-assert _M.merge_pr("893", gh=_g, block=lambda p: "")[0] == 1 and len(_c) == 2
+assert _M.merge_pr("893", gh=_g, block=lambda p: "") == (1, "some other error")
+assert _c == [
+    ("pr", "view", "893", "--json", "headRefOid"),
+    ("pr", "view", "893", "--json", "files,statusCheckRollup"),
+    ("pr", "merge", "893", "--auto", "--squash", "--match-head-commit", _SHA),
+], _c
 _g, _c = _fake(0, "")
 _rc, _line = _M.merge_pr("893", gh=_g, block=lambda p: "draft")
 assert _rc == 1 and "REFUSED" in _line and not [a for a in _c if a[:2] == ("pr", "merge") and "--disable-auto" not in a]        # same guard first (#2972: no merge call but the disarm)
