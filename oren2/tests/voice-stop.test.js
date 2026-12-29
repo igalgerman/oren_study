@@ -161,5 +161,7 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
    const name='מַעֲבַר עֲשֶׂרֶת';
    const u=await q.evaluate(()=>{const O=window.OREN,w=O.WORLDS.find(w=>w.units.some(u=>u.id==='add-8'));for(const l of w.levels){if(l.u.id==='add-8')break;O.save.s[l.id]=3;}O.save.story.intro=1;O.save.story[w.id+'-in']=1;O.showWorld(w);
      return {ban:[...document.querySelectorAll('#sWorld .wban')].map(e=>e.textContent),shown:document.querySelector('#sWorld .wsay').textContent,said:O.sayNow};});
-   ok('#6138 the unit name has a patah on screen and in the text sent to the voice',[u.ban.join('|'),u.shown].every(t=>t.normalize('NFC').includes(name.normalize('NFC')))&&u.said.includes('מעבר עשרת')/* the voice gets the line without nikud */,JSON.stringify(u));await q.close(); }
+   ok('#6138 the unit name has a patah on screen',[u.ban.join('|'),u.shown].every(t=>t.normalize('NFC').includes(name.normalize('NFC'))),JSON.stringify(u));
+   // showWorld applies plain() to the instruction before handing it to the voice path.
+   ok('#6138 the world instruction hands the unpointed unit name to the voice',u.said.includes('מעבר עשרת')&&!/[\u0591-\u05C7]/u.test(u.said),u.said);await q.close(); }
  ok('no errors',!errs.length,errs.join('|'));await b.close();L.finish('voice-stop',res);})();
