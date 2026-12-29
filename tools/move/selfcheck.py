@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """#5520: the factory server checks itself. The watchdog calls tick() (step server_tick); it does nothing on a machine that
 harden.py did not harden (no /etc/factory-harden), so the PC stays as it is.
-Every 15 min: disk, memory, failed services, pending security updates, the login watch, open ports, backup age and the weekly
-security report (`harden.py --drift`, root's cron). ONE alarm per problem (rule SERVER-CHECK), again only after it was gone.
+Every 15 min: disk, memory, failed services, pending security updates, a restart waiting over 48 h (#6504), the login watch, open
+ports, backup age and the weekly security report (`harden.py --drift`, root's cron). Once a week: is a new system version offered
+(`do-release-upgrade -c`, a look only; prepare it with upgrade_prep.py). ONE alarm per problem (rule SERVER-CHECK), again only after
+it was gone.
+`python3 tools/move/selfcheck.py --read` prints the three readings (updates, restart, new version) and changes nothing.
 Safe fixes only, as the factory user: sweep old worktrees when the disk is low, restart a failed user service once. Security
 updates install by themselves (unattended-upgrades). A check that cannot run changes nothing.
 Test with fakes: tools/move/test_selfcheck.py"""
-import hashlib, json, re, shutil, subprocess, sys, time
+import argparse, hashlib, json, re, shutil, subprocess, sys, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -20,15 +23,18 @@ WATCH_LATE_S = 15 * 60          # the login watch writes its state every minute
 UPDATES_LATE_S = 48 * 3600      # unattended-upgrades runs daily
 BACKUP_LATE_S = 48 * 3600       # the backup step itself alarms at 26 h; this is the net under it
 DRIFT_LATE_S = 8 * 86400        # the re-check is weekly
+RESTART_LATE_S = 48 * 3600
+RELEASE_EVERY_S = 7 * 86400     # how often a new system version is looked for; after no clear answer: the next day
+REBOOT = "var/run/reboot-required"
 MEM_LOW_PCT = 10
 CMD_S = 120
 TAILNET, TAILSCALED = "tailscale0", "tailscaled.service"
 TAILSCALE_UDP = "41641"
 OUTGOING = re.compile(r'\("(?:cloudflared|tailscaled)",pid=')
 
-def _run(argv):
+def _run(argv, timeout=CMD_S):
     """-> (rc, output)."""
-    try: p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=CMD_S,
+    try: p = subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=timeout,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except (OSError, subprocess.TimeoutExpired): return 127, ""
     return p.returncode, p.stdout.decode("utf-8", "replace")
@@ -73,10 +79,48 @@ def services(c, st):
     st["tried"] = tried
     return {f"service-{u}": f"the service {u} has failed" for u in system}
 
-def updates(c, st):
-    rc, out = c["run"](["apt-get", "-s", "-o", "Debug::NoLocking=1", "upgrade"])
+def pending(run):
+    """-> the packages with a security update that is not installed, or None = could not look."""
+    rc, out = run(["apt-get", "-s", "-o", "Debug::NoLocking=1", "upgrade"])
     if rc: return None
-    names = [l.split()[1] for l in out.splitlines() if l.startswith("Inst ") and ("-security" in l.lower() or "Debian-Security" in l)]
+    return [l.split()[1] for l in out.splitlines() if l.startswith("Inst ") and ("-security" in l.lower() or "Debian-Security" in l)]
+
+def auto_updates(run):
+    """-> True when apt's settings and its timer install updates by themselves, or None = could not look."""
+    rc, out = run(["apt-config", "dump"])
+    if rc: return None
+    lines = out.splitlines()
+    on = all(f'APT::Periodic::{k} "1";' in lines for k in ("Update-Package-Lists", "Unattended-Upgrade"))
+    return on and run(["systemctl", "is-enabled", "apt-daily-upgrade.timer"])[1].strip() == "enabled"
+
+def offered(run):
+    """-> the new system version Ubuntu offers, "" = none, None = no clear answer. `-c` only looks: it never upgrades."""
+    out = run(["env", "LC_ALL=C", "do-release-upgrade", "-c"])[1]
+    m = re.search(r"^New release '([^']+)' available\.", out, re.M)
+    if m: return m[1]
+    return "" if re.search(r"^No new release found", out, re.M) else None
+
+def restart(c, st):
+    at = _mtime(c["root"] / REBOOT)
+    if at is None: st.pop("since", None); return {}
+    # the first time seen is kept: every further update writes the file again
+    if c["now"] - st.setdefault("since", min(at, c["now"])) <= RESTART_LATE_S: return {}
+    return {"restart": "a restart has waited over 48 hours: installed updates do not work until the server restarts"}
+
+def release(c, st):
+    if c["now"] >= st.get("next", 0):
+        name = offered(c["run"])
+        st["next"] = c["now"] + (86400 if name is None else RELEASE_EVERY_S)
+        if name is not None: st["offered"] = name
+    name = st.get("offered")
+    if name is None: return None
+    if not name: return {}
+    return {f"release-{name.split()[0]}": f"the server offers a new system version, {name}. Nothing upgrades by itself; "
+                                          "prepare with `python3 tools/move/upgrade_prep.py --check`"}
+
+def updates(c, st):
+    names = pending(c["run"])
+    if names is None: return None
     if not names: st.pop("since", None); return {}
     if c["now"] - st.setdefault("since", c["now"]) < UPDATES_LATE_S: return {}
     return {"updates": f"{len(names)} security updates have waited over two days and did not install: {' '.join(names[:5])}"}
@@ -133,7 +177,7 @@ def drift(c, st):
     # one key per report line: a new finding is told while an older one still stands
     return {"drift-" + hashlib.sha256(l.encode()).hexdigest()[:10]: "the weekly security re-check found drift: " + l for l in bad}
 
-CHECKS = (disk, memory, services, updates, logins, ports, backup, drift)
+CHECKS = (disk, memory, services, updates, restart, release, logins, ports, backup, drift)
 
 def tick(alarm, run=_run, root="/", runs=None, now=None, cfg=None, free_gb=None, log=print):
     """alarm(rule, subject, text) -> None or "deferred" when it was not sent (tried again on the next run)."""
@@ -157,3 +201,23 @@ def tick(alarm, run=_run, root="/", runs=None, now=None, cfg=None, free_gb=None,
             if alarm("SERVER-CHECK", key, text) not in (None, "deferred"): told[key] = int(now)
         mine["told"] = told
     state.parent.mkdir(parents=True, exist_ok=True); atomic_io.write_text(state, json.dumps(st), retries=3)
+
+def readings(run=_run, root="/", now=None):
+    """#6504: the three readings, one line each. Read only."""
+    now = time.time() if now is None else now
+    auto, waiting, name, at = auto_updates(run), pending(run), offered(run), _mtime(Path(root) / REBOOT)
+    count = "the pending ones could not be counted" if waiting is None else f"{len(waiting)} pending"
+    return [f"security updates install by themselves: {'not known' if auto is None else 'yes' if auto else 'NO'} ({count})",
+            "restart waiting: " + ("no" if at is None else f"yes, waiting for {max(0, now - at) / 3600:.0f} h (since the last update that asked for it)"),
+            f"new system version offered: {'not known' if name is None else name or 'none'}"]
+
+def main(argv, run=_run, root="/", now=None):
+    ap = argparse.ArgumentParser(prog="selfcheck.py", allow_abbrev=False, description="the server's readings (the checks run from the watchdog)")
+    ap.add_argument("--read", action="store_true", required=True, help="print the readings; changes nothing")
+    try: ap.parse_args(argv)
+    except SystemExit as e: return e.code
+    print("\n".join(readings(run, root, now)))
+    return 0
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
