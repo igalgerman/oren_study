@@ -72,11 +72,14 @@ run_text = {
     75: f"running /work/{KID}-worker/",
     76: f"said hello to {KID}.",
     77: json.dumps({"message": f"Note.\n{KID} arrived."}),
+    78: json.dumps({"message": f"saved C:/work/out.txt\n{KID} cried today"}),
+    79: json.dumps({"message": json.dumps({"message": f"Note\n{KID} arrived"})}),
+    80: json.dumps({"message": f"saved C:\\work\\out.txt\n{KID} arrived"}),
 }
 for issue, content in run_text.items():
     put(logs.places["runs"] / f"{issue}/run.log", content)
 out = logs.ok("size")
-assert out.startswith("3 files, ") and all(f"runs/{n}/run.log" in out for n in (73, 74, 76, 77)), out
+assert out.startswith("3 files, ") and all(f"runs/{n}/run.log" in out for n in (73, 74, 76, 77, 78, 79, 80)), out
 assert all(f"runs/{n}/run.log" not in out for n in (71, 72, 75)), out
 counts = logs.ok("size", "--counts")
 kept_bytes = sum(len(run_text[n].encode("utf-8")) for n in (71, 72, 75))

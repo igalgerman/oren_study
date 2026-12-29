@@ -195,10 +195,12 @@ PROJECT = r"\b(?i:{n}) (?i:lanes|control|workers|recover|beatcheck|AI observer|n
 PROJECT_PATH = r"^\.?{l}$|^(?i:{n})[-_](?i:study|lanes|model|console|workers|control)(?![^\W_])"
 # Keep separators intact when recognizing log tokens, before unescaping prose.
 # A separator between components counts, so sentence-final punctuation does not.
+# Hyphenated prose and hyphenated identifiers have the same shape and both count as tokens.
+# In a drive path, an escape after a file extension ends the path.
 LOG_WORD = r"[\w\u0591-\u05c7]+"
 LOG_TOKEN = re.compile(
-    rf"(?<!\w)(?:[A-Za-z]:[/\\]+{LOG_WORD}(?:[-_./\\]+{LOG_WORD})*"
-    rf"|{LOG_WORD}(?:(?:[-_./]+|\\+/|\\{{2,}}|\\(?![nrtbf])){LOG_WORD})+)"
+    rf"(?<!\w)(?:[A-Za-z]:[/\\]+{LOG_WORD}(?:(?!\.{LOG_WORD}\\+[nrtbf])[-_./\\]+{LOG_WORD})*"
+    rf"|{LOG_WORD}(?:(?:[-_./]+|\\+/|\\+(?![nrtbf\\])){LOG_WORD})+)"
 )
 
 def _less_project(text, names, pattern):
