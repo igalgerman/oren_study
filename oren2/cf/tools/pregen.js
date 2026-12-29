@@ -33,7 +33,7 @@ const { sid, errLine } = require('./shortid.js');
 const nums = o => JSON.stringify(Object.fromEntries(Object.entries(o || {}).filter(([, v]) => typeof v === 'number')));
 const CODE = /^(budget|bad voice|cap|counter|full|google \d{3})$/;
 const DAY_MAX = 400, PER_MIN = 15, BATCH = 4;   // staging also checks the live and pending indexes on D1
-/* a sentence: plain text = game voice (Kore 0.9), else {t,v,r} (e.g. English: Despina 0.85) */
+/* a sentence: plain text = game voice (Kore 0.9), else {t,v,r} (e.g. an English clip) */
 const GV = 'he-IL-Chirp3-HD-Kore', GR = 0.9;
 const txt = x => typeof x === 'string' ? x : x.t, idOf = x => typeof x === 'string' ? x : x.v + '|' + x.r + '|' + x.t;
 const norm = x => { if (!x) return null; const o = typeof x === 'string' ? { t: x } : x; const t = String(o.t || '').slice(0, 400).trim(); if (!t) return null;
@@ -41,7 +41,12 @@ const norm = x => { if (!x) return null; const o = typeof x === 'string' ? { t: 
 /* #5772 the voice routes need a key: VOICE_KEY, made by voicekey.js in the deploy. Refused = stop with an error, never the wait-and-retry loop */
 const HD = () => ({ 'content-type': 'application/json', ...(process.env.VOICE_KEY ? { 'x-voice-key': process.env.VOICE_KEY } : {}) });
 class NoKey extends Error { constructor(u) { super('the site refused ' + u + ': no valid voice key (VOICE_KEY, made by cf/tools/voicekey.js)'); } }
-const post = async (u, body) => { const r = await fetch(SITE + u, { method: 'POST', headers: HD(), body: JSON.stringify(body) }); if (r.status === 401) throw new NoKey(u); return r.json(); };
+const post = async (u, body) => {
+  const r = await fetch(SITE + u, { method: 'POST', headers: HD(), body: JSON.stringify(body) });
+  if (r.status === 401) throw new NoKey(u);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  return r.json();
+};
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const arg = a => process.argv.includes(a);
 /* #994 the daily 400 go to what the kid meets first: tiers in play order (home + daily path, then the journey, then the city and arcade,
@@ -70,17 +75,17 @@ const data = (env = process.env) => { const f = KN.forms(env).forms;
   return { SENT: literal('index.html', 'SENT'), STORIES: literal('index.html', 'STORIES'), INTRO: literal('index.html', 'INTRO'), NAMED: NAMED.map(x => KN.fill(x, f)) }; };
 /* #791: an upload only from a real-name build with the secret (a dummy build would fill the voice store with the dummy name) */
 const realOk = (env = process.env) => { try { return KN.buildKind() === 'real' && KN.forms(env).kind === 'real'; } catch (e) { return false; } };
-const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], sp = s => String(s).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], en = window.__enVoice, sp = s => String(s).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   const log = (s, v = 'he-IL-Chirp3-HD-Kore', r = 0.9, en = false) => window.__nikLog && window.__nikLog(s, en, v, r);   // #5760 the text before it is spelled
-  /* #5765 a Latin word inside a Hebrew line is a clip in the English voice (no __partEn = an older page, tests/nikud.test.js compares with main) */
-  const cut = (s, v) => window.__ttsParts(window.__fullSpell(s)).map(t => window.__partEn && window.__partEn(t) ? { t, v: 'en-US-Chirp3-HD-Despina', r: 0.85 } : v ? { t, v, r: 0.9 } : t);
+  /* #5765 a Latin word inside a Hebrew line is a clip in the English voice (older pages may lack __partEn) */
+  const cut = (s, v) => window.__ttsParts(window.__fullSpell(s)).map(t => window.__partEn && window.__partEn(t) ? { t, v: en.v, r: en.r } : v ? { t, v, r: 0.9 } : t);
   const add = s => { if (s && /[א-ת]/.test(s)) { log(s); out.push(...cut(s)); } };   // #401: the same parts the game asks for
   (D.INTRO || []).forEach(x => add(x[1])); add((D.NAMED || [])[0]);
   O.WORLDS.forEach(w => { (w.intro || []).forEach(add); (w.outro || []).forEach(add); add(w.say); });
   (T.TOG || []).forEach(a => add(sp(typeof a.kid === 'function' ? a.kid('') : a.kid))); Object.values(T.RW || {}).forEach(r => add(sp(r.t))); (T.ASK || []).forEach(a => add(sp(a.t)));
   (T.WORDS || []).forEach(w => add(sp(w.w)));
   /* English words and letters (eng-word, eng-listen, eng-letter) in the English game voice */
-  (T.WORDS || []).filter(w => w.en).forEach(w => [w.en, w.en[0].toUpperCase() + '. ' + w.en].forEach(t => log(sp(t), 'en-US-Chirp3-HD-Despina', 0.85, true) || window.__ttsParts(sp(t)).forEach(t => out.push({ t, v: 'en-US-Chirp3-HD-Despina', r: 0.85 }))));
+  (T.WORDS || []).filter(w => w.en).forEach(w => [w.en, w.en[0].toUpperCase() + '. ' + w.en].forEach(t => log(sp(t), en.v, en.r, true) || window.__ttsParts(sp(t)).forEach(t => out.push({ t, v: en.v, r: en.r }))));
   [(D.NAMED || [])[1], (D.NAMED || [])[2], 'עוֹד דַּקָּה אַחַת לְסִיּוּם הַיּוֹם', 'עָצַרְנוּ לְרֶגַע.', 'עָצַרְנוּ לְרֶגַע. אַבָּא אוֹ אִמָּא יַמְשִׁיכוּ אִתְּךָ.', ...[2, 3, 4, 5].map(n => `עוֹד ${n} דַּקּוֹת לְסִיּוּם הַיּוֹם`)].forEach(add);
   (D.SENT || []).forEach(s => { add(s[0]); add(s[1]); });
   (D.STORIES || []).forEach(st => { add(st.t); st.s.forEach(add); st.q.forEach(q => add(q[0])); });
@@ -105,18 +110,49 @@ const STATIC = D => { const O = window.OREN, T = window.TAL, out = [], sp = s =>
   tryf(() => W.PDAY.speakList().forEach(add));   /* the parent's skip / new day (#648) */
   tryf(() => T.hideList().forEach(add));   /* #1008 'What is hiding?': the name of each hidden picture, said when it is whole */
   tryf(() => T.choiceList().forEach(add));   /* #266 choice screens: each opening and each choice is its own clip */
-  tryf(() => W.ENGLISH2.speakList().forEach(t => { t = sp(t); if (/[א-ת]/.test(t)) add(t); else if (t) [0.85, 0.7].forEach(r => log(t, 'en-US-Chirp3-HD-Despina', r, true)), window.__ttsParts(t).forEach(t => out.push({ t, v: 'en-US-Chirp3-HD-Despina', r: 0.85 }, { t, v: 'en-US-Chirp3-HD-Despina', r: 0.7 })); }));   /* r 0.7: the slow replay, a second tap on the speaker (#425) */
+  tryf(() => W.ENGLISH2.speakList().forEach(t => { t = sp(t); if (/[א-ת]/.test(t)) add(t); else if (t) [en.r, en.slow].forEach(r => log(t, en.v, r, true)), window.__ttsParts(t).forEach(t => out.push({ t, v: en.v, r: en.r }, { t, v: en.v, r: en.slow })); }));   /* the slow replay, a second tap on the speaker (#425) */
   return out; };
 
-/* #5307 run(name) for each part, saved as soon as it ends: a run of the same key takes the saved parts. No key (--collect alone) = nothing kept. */
+// Runs in the page, like STATIC. A failed start must leave the rest of the levels collectable.
+async function startLevels() {
+  const O = window.OREN, G = window.__oren4;
+  for (const lv of O.ALLLV) {
+    try {
+      if (lv.type === 'learn') {
+        delete O.save.seen[lv.u.id];
+        O.startLevel(lv);
+      } else {
+        G.playLevel(lv);
+      }
+    } catch (e) {
+      (window.__failed = window.__failed || []).push('level ' + lv.id);
+    }
+    await new Promise(r => setTimeout(r, 80));
+    window.__sweep();
+  }
+}
+
+/* #5307 save each successful part as soon as it ends. Return failed parts too, so this run can report their failures. */
 async function collectParts(key, names, run) {
   const file = path.join(DIR, 'collect.json'); let saved = {};
   if (key) try { saved = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {}
   if (saved.key !== key || !saved.parts) saved = { key, parts: {} };
+  const parts = [];
   for (const n of names) {
-    if (saved.parts[n]) { console.log('collect part', n, ': saved by an earlier run of this build'); continue; }
-    saved.parts[n] = await run(n); if (key) { fs.mkdirSync(DIR, { recursive: true }); fs.writeFileSync(file, JSON.stringify(saved)); } }
-  return names.map(n => saved.parts[n]);
+    if (saved.parts[n]) {
+      console.log('collect part', n, ': saved by an earlier run of this build');
+      parts.push(saved.parts[n]);
+      continue;
+    }
+    const part = await run(n);
+    parts.push(part);
+    if (key && !part.failed?.length) {
+      saved.parts[n] = part;
+      fs.mkdirSync(DIR, { recursive: true });
+      fs.writeFileSync(file, JSON.stringify(saved));
+    }
+  }
+  return parts;
 }
 
 /* the last step of one collected part. #402 the math sentence set: every question of the small math units, through the same text path (kept past the random filter).
@@ -176,7 +212,7 @@ async function collect(key) {
     // journey: worlds and every level start
     ev.at = 'journey';
     await ev(`(async()=>{const O=window.OREN;O.save.story={intro:1};for(const w of O.WORLDS){O.showWorld(w);await new Promise(r=>setTimeout(r,150));window.__sweep();document.querySelector('#dlg').hidden=true;}})()`, 500, 60000);
-    await ev(`(async()=>{const O=window.OREN,G=window.__oren4;for(const lv of O.ALLLV){try{if(lv.type==='learn'){delete O.save.seen[lv.u.id];O.startLevel(lv);}else G.playLevel(lv);}catch(e){(window.__failed=window.__failed||[]).push('level '+lv.id);}await new Promise(r=>setTimeout(r,80));window.__sweep();}})()`, 1500, 90000);   // #6118 wait for the loop itself (8 s was always too short, so it counted as failed)
+    await ev(startLevels, 1500, 90000);   // #6118 wait for the loop itself (8 s was always too short, so it counted as failed)
     await ev(`window.OREN.showJourney()`, 1500); await ev(`window.OREN.kingdom()`, 1500); await ev(`window.OREN.studio(false)`);
     tier[1].push(...await p.evaluate(() => window.__said.slice())); log('journey done');
     // city: hub, groups, buildings, every activity a few times (answers right; each new question is read)
@@ -297,7 +333,7 @@ async function main(collectFn = collect) {
   if (!arg('--collect')) await upload(list, key, failed.length);
 }
 
-module.exports = { main, buildKey, collectParts, stepper, mathsAndPairs, prioritise, STATIC, RANDOM, literal, norm, idOf, txt, GV, GR, NAMED, data, realOk, KIND, upload, STATE, earlyEnd };
+module.exports = { main, buildKey, collectParts, stepper, mathsAndPairs, prioritise, STATIC, startLevels, RANDOM, literal, norm, idOf, txt, GV, GR, NAMED, data, realOk, KIND, upload, STATE, earlyEnd };
 if (require.main === module) (async () => {
   /* #791: a dummy build (or no secret) never uploads: one line, before any network call; --collect alone stays allowed */
   if (!arg('--collect') && (!realOk() || (arg('--upload') && (fs.existsSync(KIND) ? fs.readFileSync(KIND, 'utf8') : '') !== 'real'))) { console.log('pregen ' + KN.REFUSE); process.exit(1); }

@@ -5,7 +5,7 @@ The owner gives no merge OK: the Opus approver decides every merge, the merge an
 His words: "The biggest delay is waiting for your merge OK ... i dont want the oks..".
 
 ### What still asks the owner (one merge card)
-1. The command guard and hooks (`.claude/hooks/`).
+1. The command guard and hooks (`.claude/hooks/`, and the git pre-push hook in `.githooks/`, #6493).
 2. Claude settings and permission files (`merge_rules.RULE_PATHS`).
 3. Who counts as the owner: trust.py, ghauth.py (the GitHub sign-in), and the `owner_login` / `bot_logins` / `trust_since` lines of a runner config (also when the patch cannot rule them out).
 4. The gates that let agents run scripts: script_gate.py, wording_gate.py, pc_setting.py, owner_run.py, owner_apply.py and owner_apply_allow.json.
@@ -13,9 +13,21 @@ His words: "The biggest delay is waiting for your merge OK ... i dont want the o
    The scan for secret-looking text stays: such an added line in a money or secret-named file is his without the approver.
 6. A file list GitHub cannot give in full.
 7. A head the approver approved after the owner's own 'no' to an older version (#5685): only he can lift his 'no'.
+8. A PR whose task text says it `merges only with the owner's own recorded answer` (#6529; also without `own` / `recorded`, or with `yes`), whatever files it changes. Write exactly these words: `merge_ok.TASK_GATE_RE` reads them.
+   The merge card is tied to the head and only his yes on it opens the merge: no review question, approver approval or standing chat approval stands in, and no approver is started. A reviewer's PURPLE on such a PR,
+   whatever its wording, does not park the run: it goes on to the tester, and once the checks (and `TEST: PASS` for T2+) are green the merge card shows the reviewer's own question. Only a plain 'merge this PR?' is not also asked as a review question. New work = a new head = a new card; a head where only main was merged in keeps his yes (#3596). Test: `test_6529_task_gate_card.py`.
 
 A rename counts by its old and its new path. Code: `approver.needs_owner` (`APPROVAL_PATHS`, `merge_rules.RULE_PATHS`, `trust_config`) and `merge_ok.card_allowed`, the one rule of every merge card.
 Actual spending, logins and deletes that cannot be undone are not merges and still ask him.
+
+### No way past his answer (#6493)
+- One source: the merge wait, the merge guard and `owner_q.py gate --pr` read `approver.needs_owner` over the full file list (`merge.his_reason`), not only a label. A change of his (points 1-4, a real secret, a cut list) is refused without his recorded answer
+  on the card of its head, also with no label and no card; the card is made at the refusal. No review, approver or other rule opens it. A failed read is tried again, never a merge.
+- His standing chat approval for named tasks (`qwin.py chat-standing`) never opens such a PR, nor one that changes who approves (a merge-system file, or an approval, trust, merge, cap or money setting: `approver.card_only`).
+  For any other change it counts only while no merge card is up for the PR, and only an entry with its question and end date (7 days), whose tasks are all still open (`merge_ok._standing`).
+- An answer to an older card counts when only main was merged in since.
+- Every merge his answer opened gets one PR line, `OWNER-GATE: ...`: which record and when, none of his words (`merge_ok.record_line`).
+- Once a day `owner_merge_audit.py` (watchdog) judges the merged PRs again by the same rule and reads the answer record itself: one of his with no record is an `OWNER-MERGE` alarm to the orchestrator. Test: `test_6493_owner_gate.py`.
 
 ### Everything else
 - The approver decides it. This includes CLAUDE.md and FLOW.md, merge_rules.py, tester.py, deletes git can restore, workflows, a money or secret word in a file name, privacy files, stable release, hardware,

@@ -14,7 +14,7 @@ CODE_PATCH = patch("-x = 1", "+x = 2")
 WF = ".github/workflows/x.yml"
 
 # ---- HIS: every item of the fixed list, one row each ----
-HIS = (".claude/hooks/guard.py", ".claude/hooks/tokens_gate.py",                                  # the command guard and hooks
+HIS = (".claude/hooks/guard.py", ".claude/hooks/tokens_gate.py", ".githooks/pre-push",                                # the command guard and hooks
        ".claude/settings.json", ".claude/settings.local.json", ".claude/permissions/x.json",       # Claude settings and permission files
        "tools/runner/trust.py", "tools/runner/ghauth.py",                                          # who counts as the owner
        "tools/runner/script_gate.py", "tools/runner/wording_gate.py", "tools/runner/pc_setting.py", "tools/owner_run.py",      # the gates that let agents run scripts
@@ -60,6 +60,7 @@ assert A.needs_owner(None) and A.needs_owner([])
 HEAD = "a" * 40
 FILES = {"v": ([f("CLAUDE.md")], {}, "ok")}
 R._approver_files_read = lambda pr, log=None: FILES["v"]
+R.ISSUE_LABELS = lambda n, log=None: []      # #6529: no task gate here (test_6529_task_gate_card.py has the gated ones)
 posted = []
 def post(*a, **k): posted.append(a); return "https://x/1"
 def ask(why=None):

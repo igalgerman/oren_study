@@ -88,6 +88,23 @@
 @media (max-width:520px){
  body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb{position:fixed;top:calc(env(safe-area-inset-top) + 88px);left:10px;right:10px;width:fit-content;max-width:calc(100vw - 20px);margin:0 auto}
  body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb::after{display:none}
+ /* #6411 and it ends above the question: the clue's first words share the line with its label */
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb>b+.cap{display:inline}
+ /* #6411 the hundreds picture (800 + ? = 900) is drawn small in the bubble, or it reaches down over the keys */
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .bt{gap:4px 14px}
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .flat{grid-template-columns:repeat(10,2px)}
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .flat i{width:2px;height:2px}
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .rod i{width:6px;height:2px}
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .ones{grid-template-columns:repeat(2,6px);gap:1px}
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .ones .one{width:6px;height:2px}
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .btlbl{font-size:16px;margin-top:0;line-height:1.2}
+ /* #6411 the ten frames (make 10, add-2-1 and sub-2-1) too: small cells, side by side */
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .tfh{padding:4px 6px}
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .tfh .tf{gap:8px}
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .tfh .frame{grid-template-columns:repeat(5,19px)}
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .tfh .frame i{width:19px;height:19px}
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .tfh .tfs:empty{display:none}
+ body:has(#sPlay:not([hidden]) #pad:not([hidden])) .frc .frb .tfc{font-size:16px;margin-top:4px;padding-block:2px}
 }
 /* #6108 the runner's scene: chase.css has its own .run (a 44 px runner, position:absolute, scaled down on a phone), which took the scene out of its place and over the buttons */
 #sPlay .scn.run{position:relative;bottom:auto;transform:none;width:min(640px,100%);height:96px}
