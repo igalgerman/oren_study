@@ -193,6 +193,15 @@ def by_path(f, top):
 # the factory's own window, task and folder names ({n} = a listed name, {l} = in lower case) are not about a person
 PROJECT = r"\b(?i:{n}) (?i:lanes|control|workers|recover|beatcheck|AI observer|nightly)\b|\b[Tt]he (?i:{n}) (?i:game|study)\b(?= (?:backlog|multi|automat|flow|lanes))|\b[Ss]pace [\"'`(]?(?i:{n})\b|(?<=[\"'`]){l}(?=[\"'`]| / )"
 PROJECT_PATH = r"^\.?{l}$|^(?i:{n})[-_](?i:study|lanes|model|console|workers|control)(?![^\W_])"
+# Keep separators intact when recognizing log tokens, before unescaping prose.
+# A separator between components counts, so sentence-final punctuation does not.
+# Hyphenated prose and hyphenated identifiers have the same shape and both count as tokens.
+# In a drive path, an escape after a file extension ends the path.
+LOG_WORD = r"[\w\u0591-\u05c7]+"
+LOG_TOKEN = re.compile(
+    rf"(?<!\w)(?:[A-Za-z]:[/\\]+{LOG_WORD}(?:(?!\.{LOG_WORD}\\+[nrtbf])[-_./\\]+{LOG_WORD})*"
+    rf"|{LOG_WORD}(?:(?:[-_./]+|\\+/|\\+(?![nrtbf\\])){LOG_WORD})+)"
+)
 
 def _less_project(text, names, pattern):
     """Pure: text without the project's own uses of its name."""
@@ -215,9 +224,14 @@ def named_lines(text, names):
     lines = text.split("\n")
     return "\n".join(lines[i] for i in hit)
 
-def names_child(text, names):
+def names_child(text, names, *, run_log=False):
     if not names: return False
-    text = named_lines(re.sub(r'\\+[nrtbf/]', " ", plain(text)).replace('\\"', '"'), names)
+    text = plain(text)
+    if run_log:
+        # Scan only candidate lines and leave escaped prose (such as JSON's
+        # newline before a name) for the normal name check.
+        text = LOG_TOKEN.sub(" ", named_lines(text, names))
+    text = named_lines(re.sub(r'\\+[nrtbf/]', " ", text).replace('\\"', '"'), names)
     text = _less_project(text, names, PROJECT)
     return any(scrub.scrub(t, names) != t for t in (text, NIKUD.sub("", text)))
 
@@ -237,19 +251,19 @@ def shown(arc, names):
 
 def decode(data): return data.decode("utf-16" if data[:2] in (b"\xff\xfe", b"\xfe\xff") else "utf-8-sig")
 
-def by_content(data, mark, names):
+def by_content(data, mark, names, *, run_log=False):
     """Pure: why a file with these bytes is never packed, or ''."""
     try: text = decode(data)
     except UnicodeDecodeError: return NOT_TEXT
     if "\0" in text: return NOT_TEXT
     if mark and holds_private_key(text, mark): return "holds the backup's private key"
-    if all(r.search(text) for r in PLAY_TEXT) or names_child(text, names): return ABOUT_CHILD
+    if all(r.search(text) for r in PLAY_TEXT) or names_child(text, names, run_log=run_log): return ABOUT_CHILD
     if all(r.search(text) for r in TALK_TEXT) or CODEX_TALK.search(text): return TALK
     return ""
 
-def by_rules(data, mark, names, listed):
+def by_rules(data, mark, names, listed, *, run_log=False):
     """Pure: by_content, and for a file of NAME_OK (listed): no name check, but nothing that looks like a secret."""
-    return by_content(data, mark, [] if listed else names) or ("looks like a secret" if listed and SECRET.search(decode(data)) else "")
+    return by_content(data, mark, [] if listed else names, run_log=run_log) or ("looks like a secret" if listed and SECRET.search(decode(data)) else "")
 
 def linked(d): return d.is_symlink() or getattr(d, "is_junction", bool)()         # os.walk does not go into these
 
@@ -325,7 +339,8 @@ def collect(pack, mark=b"", stats=None, say=None, keep=lambda data: data):
                     st = f.stat()
                     if stats is not None: stats[arc] = st
                     if st.st_size > BIG_B: tell(lambda: f"{shown(arc, names)} is {st.st_size / 1e6:.1f} MB: it is read whole and searched for the names and for play data, so it is slow", True)
-                    data = f.read_bytes(); read += len(data); why = by_rules(data, mark, names, name_ok(arc, start))
+                    data = f.read_bytes(); read += len(data)
+                    why = by_rules(data, mark, names, name_ok(arc, start), run_log=f.name == "run.log")
                 except OSError as e: why = f"could not be read ({e.strerror})"
             if why: left.append((why, arc))
             else: files.append((arc, f, keep(data)))
