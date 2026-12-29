@@ -724,24 +724,33 @@ async function ui(variant) {
     ok(rr[0] && rr[0].c === want && rr[1].c === want && rr[2].c === want - 1, V + `#395 ${id}: starts at its own top (${want} choices, even if the saved level is higher), 2 wrong → ${want - 1}`, JSON.stringify(rr.map(x => x && x.c))); }
   await p.evaluate(() => { document.getElementById('ov').hidden = true; });
   // #216 the ln-math question card: one instruction line, strategy only behind the help button, 2×2 / one-row options, "הַמְשֵׁךְ"
-  await p.evaluate(() => { const C = window.LEARN; C._g0 = C.gen; C._n = 0; C.gen = () => { const q = C._g0('mm-comp', 2); q.key += Math.random();
+  // #6637 the sum is random: the answers of 18 − 9 and 19 − 9 are numbers of their own strategy tip, so help says a general hint instead
+  // (#1561, never the answer). Each check picks the kind of sum it needs, and waits for the state it reads, not for a fixed time.
+  const until = (f, a) => p.waitForFunction(f, a, { timeout: 5000 }).then(() => true, () => false);
+  const lnRound = async leak => { await p.evaluate(leak => { const C = window.LEARN; C._g0 = C._g0 || C.gen; C._n = 0; window.__learn = null; C.gen = () => { let q, i = 0; do q = C._g0('mm-comp', 2); while (window.HELP.leaks(q.tip, String(q.v)) !== leak && ++i < 5000); q.key += Math.random();
       if (C._n++ >= 1) { const keep = q.opts.filter((o, k) => k === q.ans || k === (q.ans + 1) % 4 || k === (q.ans + 2) % 4); q.ans = keep.indexOf(q.opts[q.ans]); q.opts = keep; } return q; };
-    window.LEARN.run('ln-math', window.OREN.showMap); }); await sleep(300);
+    window.LEARN.run('ln-math', window.OREN.showMap); }, leak); await until(() => !!(window.__learn && window.__learn.wrap.querySelector('.chs .chb') && window.__learn.wrap.querySelector('.helpbtn'))); };
+  const helpLine = async () => { await p.evaluate(() => { window.FRIEND.hinted = ''; }); await p.locator('#sTal .helpbtn').click(); await until(() => !!window.FRIEND.hinted);
+    return p.evaluate(() => ({ sum: window.__learn.q.html.replace(/<[^>]+>/g, ''), v: window.__learn.q.v, line: String(window.FRIEND.hinted || '').replace(/<[^>]+>/g, ''), answer: window.HELP.leaks(window.FRIEND.hinted, String(window.__learn.q.v)) })); };
+  await lnRound(false);
   const rows = () => p.evaluate(() => { const t = {}; window.__learn.wrap.querySelectorAll('.chs .chb').forEach(b => { const y = Math.round(b.getBoundingClientRect().top); t[y] = (t[y] || 0) + 1; }); return Object.keys(t).sort((a, b) => a - b).map(k => t[k]).join('+'); });
   const c1 = await p.evaluate(() => { const L = window.__learn, d = document.createElement('div'); d.innerHTML = L.q.tip; const tip = d.textContent.trim();
     const vis = e => !!e && !e.closest('[hidden]') && e.getClientRects().length > 0;
     return { qq: L.wrap.querySelectorAll('.qq').length, boxes: [...L.wrap.querySelectorAll('.hintbox,.helpbox,.lnintro')].filter(vis).length, tipShown: L.wrap.innerText.includes(tip), bulb: /💡/.test(L.wrap.innerText), say: L.wrap.querySelectorAll('.sl,.rdb,.saybtn').length, tip }; });
   ok(c1.qq <= 1 && c1.boxes === 0 && !c1.tipShown && !c1.bulb && c1.say === 0, V + 'ln-math card: one instruction line, no second box, the strategy is not shown by default (G4)', JSON.stringify(c1));
   ok(await rows() === '2+2', V + 'ln-math: 4 options in 2×2 (G3)', await rows()); await shot(p, '14-ln-card');
-  await p.locator('#sTal .helpbtn').click(); await sleep(150);
-  ok(await p.evaluate(t => { const F = window.FRIEND; return !!F && String(F.hinted || '').replace(/<[^>]+>/g, '').includes(t); }, c1.tip), V + 'ln-math: tapping help shows the strategy line (#409 in the friend\'s bubble)', c1.tip);
-  await p.evaluate(() => { const L = window.__learn; const bs = L.wrap.querySelectorAll('.chs .chb'); bs[(L.ans + 1) % 4].click(); }); await sleep(150);
-  await p.evaluate(() => { const L = window.__learn; L.wrap.querySelectorAll('.chs .chb')[L.ans].click(); }); await sleep(200);
+  const h1 = await helpLine();
+  ok(h1.line.includes(c1.tip), V + 'ln-math: tapping help shows the strategy line (#409 in the friend\'s bubble)', JSON.stringify([c1.tip, h1]));
+  await p.evaluate(() => { const L = window.__learn; const bs = L.wrap.querySelectorAll('.chs .chb'); bs[(L.ans + 1) % 4].click(); }); await until(() => !!window.__learn.wrap.querySelector('.chs .chb.bad'));
+  await p.evaluate(() => { const L = window.__learn; L.wrap.querySelectorAll('.chs .chb')[L.ans].click(); }); await until(() => !!window.__learn.wrap.querySelector('.hintbox:not([hidden]) .bigbtn'));
   const ex1 = await p.evaluate(() => { const L = window.__learn, b = L.wrap.querySelector('.hintbox:not([hidden])'), d = document.createElement('div'); d.innerHTML = L.q.tip; const nb = b && b.querySelector('.bigbtn');
     return { bulb: !!b && /💡/.test(b.innerText) , tip: !!b && b.querySelector('.cap') ? b.querySelector('.cap').innerText.includes(d.textContent.trim()) : false, nb: nb ? nb.innerText.trim() : '', icon: !!(nb && nb.querySelector('svg')) }; });
   ok(!ex1.bulb && !ex1.tip && ex1.nb === 'הַמְשֵׁךְ' && ex1.icon, V + 'ln-math: the explanation after a mistake has no strategy line; one "▶ הַמְשֵׁךְ" (G2)', JSON.stringify(ex1));
-  await p.locator('#sTal .hintbox .bigbtn').click(); await sleep(250);
+  await p.locator('#sTal .hintbox .bigbtn').click(); await until(() => window.__learn.i === 1 && window.__learn.wrap.querySelectorAll('.chs .chb').length === 3);
   ok(await rows() === '3', V + 'ln-math: 3 options in one row, never 2+1 (G3)', await rows()); await shot(p, '15-ln-three');
+  await p.evaluate(() => window.OREN.showMap()); await lnRound(true);
+  const h2 = await helpLine();
+  ok((h2.v === 9 || h2.v === 10) && h2.line.length > 0 && !h2.answer, V + 'ln-math: a sum whose answer is in its own tip (19 − 9) still gets a help line, without the answer (#6637)', JSON.stringify(h2));
   await p.evaluate(() => { const C = window.LEARN; C.gen = C._g0; delete C._g0; window.OREN.showMap(); });
   ok(errs.length === 0, V + 'no page errors', errs.slice(0, 3).join(' | '));
   await b.close();
