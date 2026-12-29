@@ -3648,8 +3648,14 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
     """#5830: a ready task that cannot start (its file is taken, or an open 'Blocked by') reads as blocked and names what it waits for; auto_wait.py marks and unmarks it."""
     import auto_wait as AW, ready_hold, runner_samefile, tempfile; importlib.reload(AW)
     issues, _ = AW.BH.with_readings(c)
-    issues = [{**i, "labels": sorted(AW.BH.names(i))} for i in issues]
+    releases = (wait_state or {}).get("releases", {})
     prs, game = c.get("prs"), ready_hold.game_prs(c)
+    issues = [
+        {**i, "labels": sorted(AW.BH.names(i)),
+         **({"last_merge": None} if prs is None else {}),
+         **({"last_release": releases[str(i["number"])].get("at")} if str(i["number"]) in releases else {})}
+        for i in issues
+    ]
     active_prs = ready_hold.open_pr_issues(prs) | ready_hold.open_pr_issues(game)
     now = time.time()
 
@@ -3659,7 +3665,7 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
 
     def record_release(n):
         if wait_state is not None:
-            wait_state.setdefault("releases", {})[str(n)] = {"at": now, "reheld": False}
+            wait_state.setdefault("releases", {})[str(n)] = {"at": time.time(), "reheld": False}
 
     def edit(n, add, remove, body, *, dependency=False):
         if R.starts.releases_confirmed(n, add, remove): return False      # #5575: a confirmed park is never lifted
@@ -3685,7 +3691,7 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
             lambda n, add, remove, body: edit(n, add, remove, body, dependency=True), known_closed, now,
             cards=cards, prs=active_prs | {i["number"] for i in issues if i["reading_only"]},
             guarded=lambda n: R.guard_refused(n) or R.starts.hit(n),
-            log=log, trusted=R.trust.ok, judge=judge,
+            log=log, trusted=R.trust.ok, judge=judge, record_release=record_release,
         ))
     held = AW.holds(issues, R, prs, game, resumes=runner_samefile._resumes)
     # #5597: the pick's own owner-order list: only orders that can start (Acceptance, ready_issues, no start check against them) keep their files
@@ -3697,7 +3703,7 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
     pending = R.pending_nums(issues)
     AW.tick([i for i in issues if i["number"] not in released], read, edit, going=R.files_going(issues), with_pr=None if prs is None else active_prs,
             pending=pending, resumes=runner_samefile._resumes, blockers=R.blockers, log=log,
-            orders=runner_samefile.waiting_orders(ready, no_start, hold), held=held, owned=R.starts.hit, judge=judge,
+            orders=runner_samefile.waiting_orders(ready, no_start, hold), held=held, owned=R.starts.hit, judge=judge, record_release=record_release,
             allow_release=lambda i: (
                 not (set(R.blockers(AW.strip(i.get("body")))) - pending)
                 and not AW.protected(i)

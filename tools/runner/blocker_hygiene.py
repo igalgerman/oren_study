@@ -7,6 +7,7 @@ never_blocks() is the ONE rule for what can block at all: a rolling list never c
 Pure: review(), strip_closed(), tick() with every effect passed in. State .runs/blocker_hygiene.json {last, skip: {issue: time}}: an issue the live read could not clean is not read again for a day; a missing or bad file starts again."""
 import no_lane as NL
 import json, re
+from datetime import datetime
 from pathlib import Path
 
 STATE = "blocker_hygiene.json"
@@ -71,23 +72,25 @@ def with_readings(cache):
         n = WM._pr_issue(pr)
         if pr.get("state") == "OPEN":
             open_pr.add(n)
-        elif pr.get("mergedAt"):
-            merged[n] = max(merged.get(n, ""), pr["mergedAt"])
+        elif pr.get("state") == "MERGED" or pr.get("mergedAt"):
+            at = event_time(pr.get("mergedAt"))
+            previous = merged.get(n, 0)
+            merged[n] = None if at is None or previous is None else max(previous, at)
     out = []
     for i in cache.get("open", []):
         n = i["number"]
         body = i.get("body") or ""
         reading = bool(
-            n in merged and n not in open_pr and "in-progress" not in names(i)
+            merged.get(n) is not None and n not in open_pr and "in-progress" not in names(i)
             and trust.ok(i) and not in_line(body)
             and (READING.search(body) or dated_live_point(body) or any(
-                (c.get("createdAt") or "") >= merged[n]
+                (event_time(c.get("createdAt")) or 0) >= merged[n]
                 and "The issue stays open:" in (c.get("body") or "")
                 and ("LIVE: <what was read" in c["body"] or "live check could not run" in c["body"])
                 for c in trust.only(i.get("comments"))
             ))
         )
-        out.append({**i, "reading_only": reading})
+        out.append({**i, "reading_only": reading, **({"last_merge": merged[n]} if n in merged else {})})
     return out, set(merged) | open_pr
 
 
@@ -115,12 +118,31 @@ ACTIVE_HOLD = re.compile(
     rf"|\b(?:hold|keep (?:it |this |the task )?(?:held|blocked)) (?:until|for|pending) (?:the )?(?P<pending>{HOLD_TOPIC})\b",
     re.I,
 )
-HOLD_END = {
-    "permission": "the required permission is granted",
-    "money": "the required spending approval is recorded",
-    "privacy": "the privacy requirement is resolved",
-    "owner": "the owner provides the required decision or action",
-}
+# Require a task to be named as the subject or object. A guard rule number
+# or an issue cited as evidence in parentheses does not identify the task.
+GUARD_SUBJECT = re.compile(
+    r"^[ \t>*-]*(?:#{1,6}[ \t]+)?(?:for[ \t]+|on[ \t]+)?(?:(?:issue|task)[ \t]+)?#(\d+)\b"
+    r"|\b(?:for|on|of|blocked|stopped|refused)[ \t]+(?:(?:issue|task)[ \t]+)?#(\d+)\b"
+    r"|\b(?:issue|task)[ \t]+#(\d+)\b", re.I)
+WAIT_TARGET = re.compile(r"\bwait(?:s|ing)? for:?[ \t]+(.+)", re.I)
+GENERIC_END = re.compile(
+    rf"(?:the )?(?:(?:command |start )?guard|{HOLD_TOPIC}|(?:an? )?(?:owner )?(?:decision|action|step)|"
+    r"approval|required permission|blocked|parked|pending|on hold|resolved|fixed|approved|"
+    r"(?:it|this) is (?:resolved|fixed|approved))(?:[ \t]+hold)?[.!]?",
+    re.I,
+)
+
+
+def stated_end(line):
+    if match := GUARD_END.search(line):
+        target = match[1].strip()
+        if target and not GENERIC_END.fullmatch(target):
+            return f"until {target}."
+    if match := WAIT_TARGET.search(line):
+        target = match[1].strip(" .")
+        if target and not GENERIC_END.fullmatch(target):
+            return line
+    return None
 
 
 def comments_read(issue):
@@ -131,33 +153,60 @@ def comments_read(issue):
             and all(isinstance(c, dict) and isinstance(c.get("body"), str) for c in comments))
 
 
+RELEASE = re.compile(r"^[ \t>*-]*Hold (?:cleared|released):", re.I)
+
+
+def event_time(value):
+    """Read a GitHub timestamp. A missing timezone or invalid value is unknown."""
+    if not isinstance(value, str):
+        return None
+    try:
+        at = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        return at.timestamp() if at.tzinfo is not None else None
+    except (ValueError, OverflowError):
+        return None
+
+
 def comment_hold(issue):
-    """Return an end condition from the newest trusted evidence of an independent hold."""
+    """Return an end condition, "" for no hold, or None when the inbox must judge."""
     from trust import only
 
     comments = issue.get("comments")
     if not isinstance(comments, list):
         return ""
+    comments = [(event_time(c.get("createdAt")), (c.get("body") or "").splitlines())
+                for c in only(comments)]
+    cutoffs = [issue[key] for key in ("last_merge", "last_release") if key in issue]
+    cutoffs.extend(at for at, lines in comments if any(RELEASE.match(line) for line in lines))
+    if any(not isinstance(at, (int, float)) or not 0 < at < float("inf") for at in cutoffs):
+        return None
+    cutoff = max(cutoffs, default=0)
     progressed = False
-    for comment in reversed(sorted(only(comments), key=lambda c: c.get("createdAt") or "")):
-        for line in reversed((comment.get("body") or "").splitlines()):
-            if re.match(r"^[ \t*-]*Hold (?:cleared|released):", line, re.I):
-                return ""
-            if mark := COMMENT_HOLD.match(line):
-                return re.sub(r"^Hold:[ \t*]*", "", line[mark.start():].lstrip(" \t>*-"), flags=re.I)
-            if GUARD_WAIT.search(line):
-                return f"until {GUARD_FIXED}."
-            if match := ACTIVE_HOLD.search(line):
-                topic = next(value for value in match.groups() if value).lower().split()[0]
-                end = HOLD_END["owner" if topic.startswith("owner") else topic]
-            elif (not progressed and not re.search(r"\bbudget guard\b", line, re.I)
-                  and GUARD_REFUSAL.search(line)):
-                end = GUARD_FIXED if GUARD_BUG.search(line) else "the inbox verifies that the guard allows the refused step"
-            else:
+    for at, lines in reversed(sorted(comments, key=lambda comment: comment[0] or 0)):
+        if at is not None and at <= cutoff:
+            continue
+        for line in reversed(lines):
+            guard_wait = GUARD_WAIT.search(line)
+            guard_refusal = (not progressed and not re.search(r"\bbudget guard\b", line, re.I)
+                             and GUARD_REFUSAL.search(line))
+            if (guard_wait or guard_refusal) and any(
+                int(next(value for value in match.groups() if value)) != issue.get("number")
+                for match in GUARD_SUBJECT.finditer(line) if guard_refusal or match.start() == 0
+            ):
+                continue
+            mark = COMMENT_HOLD.match(line)
+            if not (mark or guard_wait or guard_refusal or ACTIVE_HOLD.search(line)):
                 progressed |= bool(GUARD_PROGRESS.match(line.strip()))
                 continue
-            explicit_end = GUARD_END.search(line)
-            return f"until {explicit_end[1] if explicit_end else end}."
+            if cutoff and at is None:
+                return None
+            if guard_wait or (guard_refusal and GUARD_BUG.search(line)):
+                return stated_end(line) if GUARD_END.search(line) else f"until {GUARD_FIXED}."
+            condition = re.sub(r"^Hold:[ \t*]*", "", line.lstrip(" \t>*-"), flags=re.I)
+            end = stated_end(condition)
+            if end and mark and not condition.lower().startswith("until "):
+                return condition
+            return end
 
     return ""
 
