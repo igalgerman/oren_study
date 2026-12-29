@@ -104,7 +104,7 @@ COMMENT_HOLD = re.compile(r"^[ \t>*-]*(?:Hold:|Parked\b|Waits for\b|OWNER-ACTION
 
 BODY_HOLD = re.compile(r"^[ \t>*-]*Hold:[ \t*]*\S", re.I | re.M)
 GUARD_REFUSAL = re.compile(
-    r"\bguard(?:[ \t]+\((?:rule[ \t]+)?#\d+\))?\s+(?:(?:has|still)\s+)*(?:refuses?|refused|denies|denied|blocks?|blocked|rejects?|rejected|"
+    r"\bguard(?:[ \t]+\((?:rule[ \t]+)?#\d+\))?\s+(?:(?:has|still)\s+)*(?:refuses?|refused|denies|denied|blocks|blocked|rejects?|rejected|"
     r"would not allow)\b(?!\s+(?:nothing|no\b|zero\b))"
     r"|\b(?:refused|denied|blocked|rejected) by (?:the )?(?:command |start )?guard\b", re.I)
 GUARD_PROGRESS = re.compile(r"^(?:Runner: started\b|RESULT: DONE\b)", re.I)
@@ -155,7 +155,7 @@ def comments_read(issue):
             and all(isinstance(c, dict) and isinstance(c.get("body"), str) for c in comments))
 
 
-RELEASE = re.compile(r"^[ \t>*-]*Hold (?:cleared|released):", re.I)
+RELEASE = re.compile(r"^[ \t*-]*Hold (?:cleared|released):", re.I)
 
 
 def event_time(value):
@@ -172,6 +172,16 @@ def event_time(value):
 @dataclass(frozen=True)
 class CommentHold:
     end: str | None = None
+
+
+def guard_subjects(line, refusal_end):
+    subject = GUARD_SUBJECT.match(line)
+    subjects = {int(subject[1])} if subject else set()
+    target = GUARD_OBJECT.match(line, refusal_end)
+    while target:
+        subjects.add(int(target[1]))
+        target = OTHER_OBJECT.match(line, target.end())
+    return subjects
 
 
 def comment_hold(issue):
@@ -192,26 +202,23 @@ def comment_hold(issue):
     for at, lines in reversed(sorted(comments, key=lambda comment: comment[0] or 0)):
         if at is not None and at < cutoff:
             continue
-        if at == cutoff:
-            last_release = max((index for index, line in enumerate(lines) if RELEASE.match(line)), default=-1)
-            if last_release < 0:
-                continue
-            lines = lines[last_release + 1:]
-        for line in reversed(lines):
+        last_release = max((index for index, line in enumerate(lines) if RELEASE.match(line)), default=-1)
+        for line in reversed(lines[last_release + 1:]):
             guard_wait = GUARD_WAIT.search(line)
             guard_refusal = (not progressed and not re.search(r"\bbudget guard\b", line, re.I)
                              and GUARD_REFUSAL.search(line))
             mark = COMMENT_HOLD.match(line)
-            if not mark:
-                subjects = {int(match[1]) for match in (GUARD_SUBJECT.match(line), RELEASE_REPORT.search(line)) if match}
-                if guard_refusal:
-                    target = GUARD_OBJECT.match(line, guard_refusal.end())
-                    while target:
-                        subjects.add(int(target[1]))
-                        target = OTHER_OBJECT.match(line, target.end())
-                if subjects and issue.get("number") not in subjects:
+            active = ACTIVE_HOLD.search(line)
+            current_task = re.search(r"\bthis task\b", line, re.I)
+            if not mark and not current_task:
+                report = RELEASE_REPORT.search(line)
+                if report and int(report[1]) != issue.get("number"):
                     continue
-            if not (mark or guard_wait or guard_refusal or ACTIVE_HOLD.search(line)):
+                if guard_refusal and not (guard_wait or active):
+                    subjects = guard_subjects(line, guard_refusal.end())
+                    if subjects and issue.get("number") not in subjects:
+                        continue
+            if not (mark or guard_wait or guard_refusal or active):
                 progressed |= bool(GUARD_PROGRESS.match(line.strip()))
                 continue
             if cutoff and at is None:

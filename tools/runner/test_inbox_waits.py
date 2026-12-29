@@ -77,6 +77,21 @@ class InboxWaits(unittest.TestCase):
                                  {1: task}.get, edit, (), 1800000000)
                 self.assertEqual(edits, [(1, [], [], "Hold: until the check passes.")])
 
+    def test_same_second_and_quoted_release_do_not_hide_a_hold(self):
+        from trust import BOTS
+
+        author = {"login": BOTS[0]}
+        for release, at in (
+            ("Hold released: the old wait ended.", "2026-12-29T08:00:00Z"),
+            ("> Hold released: the old wait ended.", "2026-12-29T09:00:00Z"),
+        ):
+            with self.subTest(release=release):
+                task = issue(1, labels=("ready-for-agent",), comments=[
+                    {"author": author, "createdAt": "2026-12-29T08:00:00Z", "body": "Hold: until the check passes."},
+                    {"author": author, "createdAt": at, "body": release},
+                ])
+                self.assertEqual(self.release(task), [(1, [], [], "Hold: until the check passes.")])
+
     def test_unreadable_cutoff_prevents_release(self):
         from trust import BOTS
 
@@ -107,7 +122,8 @@ class InboxWaits(unittest.TestCase):
 
         for note in (
             "Live case, ...: the inbox pass released #6061 although an orchestrator hold ... "
-            "was still in force (the command guard block on point 1) ...",
+            "was still in force (the command guard block on point 1) ...\n\n"
+            "a label hold that a role set next to a guard block is not released unless its end is written",
             "For #6041, the command guard refused tools/test_merge.py.",
             "The command guard blocked task #6041.",
             "#6041: the command guard refused the test file. #6445 can proceed.",
@@ -122,6 +138,11 @@ class InboxWaits(unittest.TestCase):
         from trust import BOTS
 
         for n, note, end in (
+            (1, "#6500 is done; this task waits for the owner decision on the charge.",
+             "#6500 is done; this task waits for the owner decision on the charge."),
+            (1, "#5787 is still open, so this task waits for the guard fix.", "until the guard fix is live."),
+            (1, "On #6239 the command guard blocked the step for this task.", None),
+            (1, "The command guard refused #5787 again, so this task cannot go on.", None),
             (6041, "RESULT: STUCK the command guard (#800) refused writing the required test file tools/test_merge.py "
                    "(known false positive: #5787, waits for #5449); ...", None),
             (6061, "The command guard refused tools/test_merge.py (issue #4493).", None),
@@ -341,6 +362,19 @@ RESULT: DONE re-specced: smaller Acceptance list, blockers corrected to #5449 an
              "createdAt": "2026-12-29T08:00:00Z"},
         ])
         self.assertEqual(self.release(task), [(1, ["ready-for-agent"], ["blocked"], "")])
+
+    def test_rehold_report_ignores_old_comments_and_prunes_closed_tasks(self):
+        from trust import BOTS
+
+        now = 1800000000
+        state = {"releases": {"1": {"at": now - 60, "reheld": False},
+                              "2": {"at": now - 120, "reheld": False}}}
+        task = issue(1, labels=("ready-for-agent",), updatedAt="2027-01-15T08:00:00Z", comments=[
+            {"author": {"login": BOTS[0]}, "createdAt": "2026-12-29T08:00:00Z",
+             "body": "Hold: until the check passes."},
+        ])
+        groom.observe_wait_reholds(now, [task], state)
+        self.assertEqual(state["releases"], {"1": {"at": now - 60, "reheld": False}})
 
     def test_daily_line_counts_recent_releases_and_reholds(self):
         now = 1800000000

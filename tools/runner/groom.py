@@ -1209,19 +1209,21 @@ def observe_wait_reholds(now, issues, state, *, trusted=lambda i: True):
     import auto_wait as AW
     import blocker_hygiene as BH
 
-    releases = recent_wait_releases(now, state)
     by = {i["number"]: i for i in issues}
+    # Keep cutoffs for open tasks even after they age out of the report.
+    open_tasks = {str(n) for n in by}
+    state["releases"] = {n: event for n, event in state.get("releases", {}).items() if n in open_tasks}
+    releases = recent_wait_releases(now, state)
     edges = BH.live_edges(by)
     for n, i in by.items():
         event = releases.get(str(n))
         labels = BH.names(i)
         if (event and _ep(i.get("updatedAt")) >= int(event["at"]) and trusted(i) and "in-progress" not in labels
-                and (labels & AW.WAIT_LABELS or edges[n] or AW.protected(i))):
+                and (labels & AW.WAIT_LABELS or edges[n] or AW.protected({**i, "last_release": event["at"]}))):
             event["reheld"] = True
 
 
 def recent_wait_releases(now, state):
-    # Keep the last release as a cutoff even after it ages out of the report.
     return {n: event for n, event in state.get("releases", {}).items()
             if isinstance(event.get("at"), (int, float)) and now - event["at"] < DAY}
 

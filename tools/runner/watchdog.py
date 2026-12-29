@@ -3665,7 +3665,7 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
 
     def record_release(n):
         if wait_state is not None:
-            wait_state.setdefault("releases", {})[str(n)] = {"at": time.time(), "reheld": False}
+            wait_state.setdefault("releases", {})[str(n)] = {"at": int(now), "reheld": False}
 
     def edit(n, add, remove, body, *, dependency=False):
         if R.starts.releases_confirmed(n, add, remove): return False      # #5575: a confirmed park is never lifted
@@ -3673,15 +3673,22 @@ def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
         if AW.MARK in add: R.gh("label", "create", AW.MARK, "--color", "F9D0C4", "--description", "waits by itself: the runner sets and removes it (#5830)", "--force")
         if body is None: return R.gh(*args)[0] == 0
         # Keep the dependency line as retry evidence until the label change lands.
+        labels_released = False
         if dependency and remove:
             if R.gh(*args)[0] != 0: return False
-            if "blocked" in remove or set(remove) & AW.DEPENDENCY_HOLDS:
-                record_release(n)
+            labels_released = bool("blocked" in remove or set(remove) & AW.DEPENDENCY_HOLDS)
+            if labels_released:
                 loops.mark_decided(n, runs=R.RUNS, event="unblocked")
             args = ["issue", "edit", str(n)]
-        with tempfile.TemporaryDirectory(prefix="autowait-") as d:
-            f = Path(d) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
-            return R.gh(*args, "--body-file", str(f))[0] == 0
+        body_written = False
+        try:
+            with tempfile.TemporaryDirectory(prefix="autowait-") as d:
+                f = Path(d) / "body.md"; f.write_text(body, encoding="utf-8", newline="\n")
+                body_written = R.gh(*args, "--body-file", str(f))[0] == 0
+            return body_written
+        finally:
+            if labels_released and not body_written:
+                record_release(n)
     import loops
     released = set()
     if prs is not None:
