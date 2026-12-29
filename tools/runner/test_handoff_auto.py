@@ -76,8 +76,16 @@ with tempfile.TemporaryDirectory() as t:
     e = due_env(); e.screen = "typing"; e.run(NOW); assert not e.refreshed, "screen changed"
     e = due_env(state="working"); e.run(NOW); assert not e.refreshed, "status working"
     e = due_env(busy="executor has a running task in its queue", roles=("executor",)); e.sess = setup(roles=("executor",)); e.run(NOW); assert not e.refreshed, "running row"
-    e = due_env(); sub = H.transcript_path(root, cwd["inspector"], "s-inspector").with_suffix("") / "subagents" / "a.jsonl"; write(sub, [asst(1)])
-    os.utime(sub, (time.time() - 120, time.time() - 120)); e.run(time.time()); assert not e.refreshed, "subagent transcript changed 2 min ago"
+    e = due_env()
+    e.sess["inspector"]["session"] = "with-subagent"
+    transcript = H.transcript_path(root, cwd["inspector"], "with-subagent")
+    write(transcript, [user("go", NOW - 3600), asst(400000)])
+    sub = transcript.with_suffix("") / "subagents" / "a.jsonl"
+    write(sub, [asst(1)])
+    os.utime(sub, (NOW - 120, NOW - 120))
+    e.run(NOW); assert not e.refreshed, "subagent transcript changed 2 min ago"
+    os.utime(sub, (NOW - 600, NOW - 600))
+    e.run(NOW + 1); assert e.refreshed == ["inspector"], "a stale subagent transcript allows a refresh"
     e = due_env(); e.sf.write_text(json.dumps({"inspector": NOW - 3600}), encoding="utf-8"); e.run(NOW); assert not e.refreshed, "refreshed 1 h ago"
     # #1513: a per-role gap (config handoff_every_h_role): refreshed 2 h ago -> due for that role at 1.5 h, other roles still wait for the 4 h default
     e = due_env(); e.sf.write_text(json.dumps({"inspector": NOW - 7200}), encoding="utf-8"); e.cfg["handoff_every_h_role"] = {"orchestrator": 1.5}; e.run(NOW)

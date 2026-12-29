@@ -3622,16 +3622,19 @@ def blockers_tick():
     r = BH.tick(time.time(), R.RUNS, c["open"] if full else None, named - {i["number"] for i in c["open"]} if full else (), w,
                 read, write, lambda n, t: R.gh("issue", "comment", str(n), "--body", t), log)
     if r is not None and full:
-        try: auto_wait_pass(c, read, log, cards=stuck_wire.cards_now(time.time()))
-        except Exception as e: log(f"auto-wait: failed: {type(e).__name__}: {e}")
-    if r is not None and full:
         try:
             import groom
             path = R.RUNS / "inbox_waits.json"
             state = groom._read(path, {})
-            trusted, _ = BH.with_readings(c)
             try:
-                groom.inbox_waits(time.time(), trusted, state, lambda t: _send_to("inbox", t), log, trusted=R.trust.ok)
+                now = time.time()
+                trusted, _ = BH.with_readings(c)
+                groom.observe_wait_reholds(now, trusted, state, trusted=R.trust.ok)
+                try:
+                    auto_wait_pass(c, read, log, cards=stuck_wire.cards_now(now), wait_state=state)
+                except Exception as e:
+                    log(f"auto-wait: failed: {type(e).__name__}: {e}")
+                groom.inbox_waits(now, trusted, state, lambda t: _send_to("inbox", t), log, trusted=R.trust.ok)
             finally:
                 groom._write(path, state)
         except Exception as e: log(f"inbox waits: {e!r}")
@@ -3640,13 +3643,23 @@ def blockers_tick():
         try: import unblock_priority as UP; importlib.reload(UP); UP.tick(time.time(), R.RUNS, c["open"], log, cards=asked_issues(OQ.open_list()))      # review of 5086: a task with an open owner question waits on the owner: never raised
         except Exception as e: log(f"priority raise log failed: {e!r:.160}")      # it is a log only: the blockers rule above must not go into back-off with it
 
-def auto_wait_pass(c, read, log, *, cards=frozenset()):
+def auto_wait_pass(c, read, log, *, cards=frozenset(), wait_state=None):
     """#5830: a ready task that cannot start (its file is taken, or an open 'Blocked by') reads as blocked and names what it waits for; auto_wait.py marks and unmarks it."""
     import auto_wait as AW, ready_hold, runner_samefile, tempfile; importlib.reload(AW)
     issues, _ = AW.BH.with_readings(c)
     issues = [{**i, "labels": sorted(AW.BH.names(i))} for i in issues]
     prs, game = c.get("prs"), ready_hold.game_prs(c)
     active_prs = ready_hold.open_pr_issues(prs) | ready_hold.open_pr_issues(game)
+    now = time.time()
+
+    def judge(n):
+        if wait_state is not None:
+            wait_state.setdefault("comment_review", {})[str(n)] = True
+
+    def record_release(n):
+        if wait_state is not None:
+            wait_state.setdefault("releases", {})[str(n)] = {"at": now, "reheld": False}
+
     def edit(n, add, remove, body, *, dependency=False):
         if R.starts.releases_confirmed(n, add, remove): return False      # #5575: a confirmed park is never lifted
         args = ["issue", "edit", str(n)] + [x for a in add for x in ("--add-label", a)] + [x for a in remove for x in ("--remove-label", a)]
@@ -3656,6 +3669,7 @@ def auto_wait_pass(c, read, log, *, cards=frozenset()):
         if dependency and remove:
             if R.gh(*args)[0] != 0: return False
             if "blocked" in remove or set(remove) & AW.DEPENDENCY_HOLDS:
+                record_release(n)
                 loops.mark_decided(n, runs=R.RUNS, event="unblocked")
             args = ["issue", "edit", str(n)]
         with tempfile.TemporaryDirectory(prefix="autowait-") as d:
@@ -3664,14 +3678,13 @@ def auto_wait_pass(c, read, log, *, cards=frozenset()):
     import loops
     released = set()
     if prs is not None:
-        now = time.time()
         known_closed = {b for i in issues for b in AW.BH.in_line(i.get("body"))} - {i["number"] for i in issues}
         released = set(AW.release_waits(
             [i for i in issues if R.trust.ok(i)], read,
             lambda n, add, remove, body: edit(n, add, remove, body, dependency=True), known_closed, now,
             cards=cards, prs=active_prs | {i["number"] for i in issues if i["reading_only"]},
             guarded=lambda n: R.guard_refused(n) or R.starts.hit(n),
-            log=log, trusted=R.trust.ok,
+            log=log, trusted=R.trust.ok, judge=judge,
         ))
     held = AW.holds(issues, R, prs, game, resumes=runner_samefile._resumes)
     # #5597: the pick's own owner-order list: only orders that can start (Acceptance, ready_issues, no start check against them) keep their files
@@ -3683,7 +3696,7 @@ def auto_wait_pass(c, read, log, *, cards=frozenset()):
     pending = R.pending_nums(issues)
     AW.tick([i for i in issues if i["number"] not in released], read, edit, going=R.files_going(issues), with_pr=None if prs is None else active_prs,
             pending=pending, resumes=runner_samefile._resumes, blockers=R.blockers, log=log,
-            orders=runner_samefile.waiting_orders(ready, no_start, hold), held=held, owned=R.starts.hit,
+            orders=runner_samefile.waiting_orders(ready, no_start, hold), held=held, owned=R.starts.hit, judge=judge,
             allow_release=lambda i: (
                 not (set(R.blockers(AW.strip(i.get("body")))) - pending)
                 and not AW.protected(i)

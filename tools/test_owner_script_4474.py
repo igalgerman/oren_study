@@ -1,13 +1,17 @@
 """#4474: owner script that lists the stored earlier versions of the family save and brings one back. A TEST family in an in-memory SQLite with the deploy's migrations
 (never the real save), no network, no token. Run: python3 tools/test_owner_script_4474.py"""
 import importlib.util, json, os, re, sqlite3, subprocess, sys, tempfile
+from contextlib import closing
 from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SCRIPT = HERE / "owner_scripts" / "4474_restore_famsave.py"
 s = importlib.util.spec_from_file_location("o4474", SCRIPT); S = importlib.util.module_from_spec(s); s.loader.exec_module(S)
 MIG = HERE.parent / "oren2" / "cf" / "migrations"   # game-tree-ok: the deploy migrations the script runs against; skipped below when the game tree is not in this checkout
 if not MIG.is_dir(): print("skip #4474 owner script test: no game tree here"); sys.exit(0)
-FAM = S.FAM; DAY = 86400000; NOW = 1_800_000_000_000
+FAM = S.FAM; DAY = 86400000
+# The migration triggers prune history against SQLite's clock.
+with closing(sqlite3.connect(":memory:")) as clock_db:
+    NOW = clock_db.execute("SELECT CAST(strftime('%s', 'now') AS INTEGER)").fetchone()[0] * 1000
 
 class Db:
     """a fake D1 over a real SQLite with the migrations; records every statement; fail=True answers None to everything"""

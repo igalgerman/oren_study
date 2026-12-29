@@ -98,6 +98,70 @@ def live_edges(by):
 COMMENT_HOLD = re.compile(r"^[ \t>*-]*(?:Hold:|Parked\b|Waits for\b|OWNER-ACTION:)[ \t]*\S+", re.I | re.M)
 
 
+BODY_HOLD = re.compile(r"^[ \t>*-]*Hold:[ \t*]*\S", re.I | re.M)
+GUARD_REFUSAL = re.compile(
+    r"\bguard(?:[ \t]+\((?:rule[ \t]+)?#\d+\))?\s+(?:(?:has|still)\s+)*(?:refuses?|refused|denies|denied|blocks?|blocked|rejects?|rejected|"
+    r"would not allow)\b(?!\s+(?:nothing|no\b|zero\b))"
+    r"|\b(?:refused|denied|blocked|rejected) by (?:the )?(?:command |start )?guard\b", re.I)
+GUARD_PROGRESS = re.compile(r"^(?:Runner: started\b|RESULT: DONE\b)", re.I)
+GUARD_END = re.compile(r"\buntil[ \t]+(?!then\b)(.+?)(?:[.!?](?=\s|$)|$)", re.I)      # "Until then ..." names no end
+GUARD_WAIT = re.compile(r"\bwait(?:s|ing)? (?:for|on|until) (?:the )?(?:command )?guard(?:['’]s)? fix\b", re.I)
+GUARD_BUG = re.compile(r"\bfalse stop\b|\bguard fix\b", re.I)
+GUARD_FIXED = "the guard fix is live"
+HOLD_TOPIC = r"permission|money|privacy|owner(?:['’]s)?(?: approval| decision| action)?"
+ACTIVE_HOLD = re.compile(
+    rf"\b(?P<topic>{HOLD_TOPIC}) hold\s+(?:is (?:still )?in force|remains|is (?:still )?active)\b"
+    rf"|\b(?:blocked|held|on hold|(?<!\bno PR )waiting|waits) (?:on|for|because of|pending|until) (?:the )?(?P<waiting>{HOLD_TOPIC})\b"
+    rf"|\b(?:hold|keep (?:it |this |the task )?(?:held|blocked)) (?:until|for|pending) (?:the )?(?P<pending>{HOLD_TOPIC})\b",
+    re.I,
+)
+HOLD_END = {
+    "permission": "the required permission is granted",
+    "money": "the required spending approval is recorded",
+    "privacy": "the privacy requirement is resolved",
+    "owner": "the owner provides the required decision or action",
+}
+
+
+def comments_read(issue):
+    """Distinguish a live empty list from a missing, partial or failed read."""
+    comments = issue.get("comments")
+    return (not issue.get("comments_cut") and not issue.get("comments_refused")
+            and isinstance(comments, list)
+            and all(isinstance(c, dict) and isinstance(c.get("body"), str) for c in comments))
+
+
+def comment_hold(issue):
+    """Return an end condition from the newest trusted evidence of an independent hold."""
+    from trust import only
+
+    comments = issue.get("comments")
+    if not isinstance(comments, list):
+        return ""
+    progressed = False
+    for comment in reversed(sorted(only(comments), key=lambda c: c.get("createdAt") or "")):
+        for line in reversed((comment.get("body") or "").splitlines()):
+            if re.match(r"^[ \t*-]*Hold (?:cleared|released):", line, re.I):
+                return ""
+            if mark := COMMENT_HOLD.match(line):
+                return re.sub(r"^Hold:[ \t*]*", "", line[mark.start():].lstrip(" \t>*-"), flags=re.I)
+            if GUARD_WAIT.search(line):
+                return f"until {GUARD_FIXED}."
+            if match := ACTIVE_HOLD.search(line):
+                topic = next(value for value in match.groups() if value).lower().split()[0]
+                end = HOLD_END["owner" if topic.startswith("owner") else topic]
+            elif (not progressed and not re.search(r"\bbudget guard\b", line, re.I)
+                  and GUARD_REFUSAL.search(line)):
+                end = GUARD_FIXED if GUARD_BUG.search(line) else "the inbox verifies that the guard allows the refused step"
+            else:
+                progressed |= bool(GUARD_PROGRESS.match(line.strip()))
+                continue
+            explicit_end = GUARD_END.search(line)
+            return f"until {explicit_end[1] if explicit_end else end}."
+
+    return ""
+
+
 def has_reason(i):
     return bool(REASON.search(i.get("body") or "") or any(
         COMMENT_HOLD.search((c or {}).get("body") or "") for c in i.get("comments") or []
