@@ -121,7 +121,13 @@ def release(n, head, who, pr=None):
             if pr: end(pr, n, drop=cur.get("started") is False)      # #5913
     except (OSError, ValueError): pass
 
-UNSTARTED_S = 300                  # #3137: a lock whose cloud session did not start within this is a phantom (a refused start), never a lane
+def running(n, head, now=None):
+    """#6546: a fix round of issue n is going on this PR head (its lock is younger than LIMIT_S)."""
+    try: cur = json.loads(_path(n, head).read_text(encoding="utf-8"))
+    except (OSError, ValueError): return False
+    return (time.time() if now is None else now) - float(cur.get("at", 0) or 0) <= LIMIT_S
+
+UNSTARTED_S = 300                # #3137: a lock whose cloud session did not start within this is a phantom (a refused start), never a lane
 
 def mark_started(n, head, who, pr=None, now=None):
     """#3137: the cloud session of this round started (or the points were sent to the running one): the lock is now a real round.

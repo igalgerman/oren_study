@@ -329,7 +329,7 @@ body:has(#ov:not([hidden])) .hud{z-index:8}/* #2794 back/home stay tappable over
 .wcard2.next{box-shadow:0 0 0 5px var(--gold),0 8px 0 rgba(0,0,0,.25);animation:pulse 2s infinite}
 body.inpar #gemc,body.inpar #btnMusic{display:none}
 /* #6420 sound off: one speaker in the top bar, the one that turns it on (the parent screens have no sound button, so read-aloud stays there) */
-body.sndoff:not(.inpar) #btnSay{visibility:hidden}
+body.sndoff:not(.inpar) #btnSay:not(.vmiss){visibility:hidden}/* #6550 but not while it carries the retry mark (#404) */
 /* G1: kid activity screens show back + repeat + the music/sound button (title is spoken); #610 owner rule: a way to turn the music off on every screen */
 body.act #gemc,body.act #btnHome,body.act .hud-mid .chip,body.act .tpill{display:none!important}
 @media (max-width:760px){.lch .chb{min-width:84px;height:70px;font-size:28px}.mbo{grid-template-columns:repeat(5,14px)}.mbo .one{width:14px;height:14px}.mbt .rod i{width:13px;height:6px}}
@@ -595,7 +595,7 @@ const mm=p=>Math.random()<p;
 /* #5765 the ONE place that turns numbers in a Hebrew text into words, with nikud and the right gender. Built into the page core
    (build_talents.py, between the NUMBERS markers) and into the site's worker (cf/tools/make_worker.py); tests and voicecheck.js require() it.
    A number before a noun agrees with it (ng: m/f, else by its ending), "2" before a noun is שני/שתי; a bare number, a list or arithmetic uses
-   the counting (feminine) form; 1:30 → אחת וחצי; + − × : = between numbers → ועוד פחות כפול חלקי שווה; ו-7 → ושבע. */
+   the counting (feminine) form; 1:30 → אחת וחצי; + − × : = between numbers → ועוד פחות כפול חלקי שווה; 36 : ? = 4 → חלקי כמה שווה; "=" between words → זה; ו-7 → ושבע. */
 const NUM=(()=>{
 const ng=(()=>{const g={},add=(s,v)=>s.split(' ').forEach(w=>{g[w]=v;});
  add('נוסעים עמודים שקלים דברים בלוקים גלגלים תפוחים עפרונות עיפרונות ספרים כדורים ילדים צדפים ימים ימי שבועות חלקים צעצועים אפסים כוכבים זוגות מספרים פרחים עצים חתולים כלבים דגים בלונים מטבעות יהלומים צעדים ריבועים משולשים עיגולים כיסאות כסאות סוסים כבשים חודשים לילות תותים ענבים אגסים תפוזים גזרים צבעים קלפים עלים פרפרים צבים ארנבים דובים אריות פילים קופים שירים סיפורים חדרים חלונות מזלגות מטרים ליטרים סנטימטרים קילומטרים תרגילים שלבים שיעורים ציורים ניסויים בניינים תווים ילד ספר כדור תפוח גלגל צעצוע יום שבוע חודש עמוד שקל בלוק מטר דבר כוכב צעד יהלום בנים אנשים גברים מכתבים פעמונים שולחנות קירות בתים מגדלים אוטובוסים מטוסים קרונות טורים','m');
@@ -632,8 +632,11 @@ function words(n,m,before,nk){n=+n;if(!isFinite(n)||n<0||n>=1e6||n!==Math.floor(
 const END='\uE7FF';/* after a number that no noun belongs to (the hour, a decimal), removed at the end */
 const OPS={'+':'וְעוֹד','−':'פָּחוֹת','-':'פָּחוֹת','×':'כָּפוּל','x':'כָּפוּל','*':'כָּפוּל',':':'חֶלְקֵי','÷':'חֶלְקֵי','=':'שָׁוֶה'};for(const k in OPS)OPS[k]=OPS[k].normalize('NFC');
 /* every number of a text in words. nk = with nikud; spell = the full spelling of a noun with nikud (the page's fullSpell), to find it in ng */
-function text(t,nk,spell){t=String(t);if(!/\d/.test(t))return t;
+function text(t,nk,spell){t=String(t);if(!/[\d=]/.test(t))return t;
  const out=s=>nk?s:plain(s),and=s=>nk?pre('ו',s):'ו'+plain(s);
+ /* #6564 "=" between two Hebrew words is a definition: זֶה. A missing divisor: 36 : ? = 4 → חֶלְקֵי כַּמָּה שָׁוֶה */
+ t=t.replace(/([א-ת][֑-ׇ\x22\x27׳״]*)\s*=\s*(?=[א-ת])/g,(x,w)=>w+' '+out('זֶה')+' ');
+ t=t.replace(/(\d)\s*[:÷]\s*\?\s*=\s*(?=\d)/g,(x,a)=>a+' '+out(OPS[':']+' '+'כַּמָּה'.normalize('NFC')+' '+OPS['='])+' ');
  t=t.replace(/[\u200e\u200f]/g,'').replace(/\d{1,3}(?:,\d{3})+(?!\d)/g,x=>x.replace(/,/g,''));
  t=t.replace(/(^|[^\d:])(\d{1,2}):(\d{2})(?![\d:])/g,(x,p,h,mi)=>{h=+h;mi=+mi;if(h>24||mi>59)return x;
   return p+h+END+(mi===0?'':mi===30?' '+(nk?'וָ'+HALF:'ו'+plain(HALF)):mi===15?' '+(nk?'וָ'+QUART:'ו'+plain(QUART)):' '+and(words(mi,false,false,true)));});
@@ -1377,7 +1380,7 @@ function restoreTake(o){const keep={};for(const k in MERGE)if(MERGE[k]==='local'
    the merge both use it). partSync, before a merge: the copy with the older (or no) stamp loses its entries of that part, so the max/union rules below cannot bring them back. */
 function partClear(x,key){const id=key.slice(2),del=(m,k)=>{if(x[m]&&typeof x[m]==='object')delete x[m][k];};
   if(key[0]==='w'){const w=WORLDS.find(y=>y.id===id);if(!w)return;w.levels.forEach(l=>del('s',l.id));del('story',id+'-in');del('story',id+'-out');w.units.forEach(u=>del('st',u.id));return;}
-  const b=window.TAL&&window.TAL.BUILD.find(y=>y.id===id);if(!b)return;b.acts.forEach(a=>del('tl',a.id));if(id==='code')x.code={};if(id==='write')x.wr={};if(id==='type')x.typ={best:{},wpm:0,c:{}};}
+  const b=window.TAL&&window.TAL.BUILD.find(y=>y.id===id);if(!b)return;b.acts.forEach(a=>del('tl',a.id));if(id==='code')x.code={};if(id==='write')x.wr={};if(id==='type')x.typ={best:{},c:{}};}
 function partReset(key){partClear(save,key);const r=save.rsp=save.rsp||{};r[key]=Math.max(Date.now(),(+r[key]||0)+1);}
 function partSync(o){const mine=save.rsp||{},his=o.rsp&&typeof o.rsp==='object'?o.rsp:{};let c=null;
   for(const k of new Set([...Object.keys(mine),...Object.keys(his)])){const a=+mine[k]||0,b=+his[k]||0;
@@ -1963,12 +1966,12 @@ function loopEnd(){const s=mus.src;if(!s)return;mus.src=null;const t=A.ctx.curre
 /* one try per start of the music and per change of the pick to 'produced' (it can come from the parent's device while the music plays) */
 function loopLoad(){mus.tried=true;if(Object.keys(LOOP).every(f=>SF.buf[f]))return;mus.wait=Date.now()+5000;const p=mus.load=sfGet(Object.keys(LOOP)).then(()=>{mus.wait=0;if(mus.load===p)mus.load=null;});}
 /* true = the loop plays (or its file is still on the way, a few seconds at most); false = the generated music plays */
-function loopTick(){if(!produced()){mus.tried=false;return false;}const [f,semi]=LOOPS[mus.play]||LOOPS.map,b=SF.buf[f],what=f+semi;if(!b){if(!mus.tried)loopLoad();return mus.wait>Date.now()||mus.demo&&!!mus.load;/* #6138 the parent's preview waits for the file however long it takes */}
+function loopTick(){if(!produced()){mus.tried=false;return false;}const [f,semi]=LOOPS[mus.play]||LOOPS.map,b=SF.buf[f],what=f+semi;if(!b){if(!mus.tried)loopLoad();return mus.wait>Date.now()||mus.demo&&!!mus.load&&Date.now()<mus.demoBy;/* #6138 the parent's preview waits longer for the file, #6559 up to 30 s */}
   if(document.hidden||mus.src&&mus.src.what===what)return true;loopEnd();
   const c=A.ctx,L=LOOP[f],n=c.createBufferSource(),g=c.createGain();n.buffer=b.b;n.loop=true;n.loopStart=L.from;n.loopEnd=L.from+L.secs;n.playbackRate.value=Math.pow(2,semi/12);g.gain.value=L.vol;n.connect(g).connect(A.musicBus);n.start(0,L.from);mus.src={n,g,what};return true;}
 document.addEventListener('visibilitychange',()=>{if(document.hidden)loopEnd();});/* a hidden page has no music; it starts again when the page is back */
 /* the parent's pick: a few seconds of the music and the birds, also when the kid turned the sound off; leaving the panel ends it */
-function musDemo(){if(!audio())return;clearTimeout(mus.demoT);mus.demo=true;loopEnd();mus.step=0;mus.next=0;ambSet('');ambSet('birds');mus.demoT=0;musicStart();}
+function musDemo(){if(!audio())return;clearTimeout(mus.demoT);mus.demo=true;mus.demoBy=Date.now()+30000;loopEnd();mus.step=0;mus.next=0;ambSet('');ambSet('birds');mus.demoT=0;musicStart();}
 /* #6138 the preview's 8 s are counted from its first sound, not from the tap */
 function demoClock(){if(mus.demo&&!mus.demoT)mus.demoT=setTimeout(musDemoEnd,8000);}
 function musDemoEnd(){if(!mus.demo)return;clearTimeout(mus.demoT);mus.demo=false;ambSet('');if(!musOn())musicStop();}
@@ -1986,7 +1989,7 @@ function mkPhrase(th,seed){let r=seed;const rnd=()=>{r=(r*9301+49297)%233280;ret
   return out;}
 const degNote=(th,deg,oct)=>{const sc=SC[th.sc];const o=Math.floor(deg/7),i=((deg%7)+7)%7;return th.root+12*(oct+o)+sc[i];};
 const musVol=()=>amb.hushed||mus.low?MV*.35:MV;   /* the one music level (#6146): low under a speaking voice (duck), or held low by an overlay (musicLow) */
-const mus={play:'map',src:null,wait:0,load:null,tried:false,demo:false,demoT:0,name:'',th:THEMES.map,step:0,next:0,timer:0,phrA:mkPhrase(THEMES.map,7),phrB:mkPhrase(THEMES.map,13)};
+const mus={play:'map',src:null,wait:0,load:null,tried:false,demo:false,demoT:0,demoBy:0,name:'',th:THEMES.map,step:0,next:0,timer:0,phrA:mkPhrase(THEMES.map,7),phrB:mkPhrase(THEMES.map,13)};
 function kick(t,b){tone(130,t,.16,{type:'sine',vol:.2,slide:42,bus:b});}
 function schedStep(th,step,t,spb){const b=A.musicBus,bar=Math.floor(step/16)%4,s=step%16,ph=Math.floor(step/64)%4,ch=th.prog[bar];
   if(s===0||s===8||(th.dr>=2&&s===12))tone(NT(degNote(th,ch,-2)),t,spb*(s===0?3:2),{type:'triangle',vol:.12,bus:b,lp:1000});
@@ -2148,7 +2151,7 @@ const useGoogle=lang=>(lang==='he'||lang==='en')&&GV.ok;
 /* #2793 whitespace is collapsed in short texts too: a runtime text with a double space gets a new audio key (0 of 215 static texts have one) */
 /* #5765 a Latin word inside a Hebrew text is its own clip, said by the English voice (partEn); its punctuation goes, the pause between clips stays. A tag is not a word. */
 const latCut=s=>!/[א-ת]/.test(s)?s:s.replace(/<[^>]+>|[A-Za-z]+(?:[ '’,-]+[A-Za-z]+)*[.!?,:;]*/g,m=>m[0]==='<'?m:'\u2063'+m.replace(/[.!?,:;]+$/,'')+'\u2063');
-const partEn=x=>/[A-Za-z]/.test(x)&&!/[א-ת]/.test(x);window.__partEn=partEn;window.__latCut=latCut;
+const partEn=x=>/[A-Za-z]/.test(x)&&!/[א-ת]/.test(x);window.__partEn=partEn;window.__latCut=latCut;window.__enVoice=GEN;
 function ttsParts(s,max=400){s=String(s);const cut=latCut(s);if(cut!==s)return cut.split('\u2063').filter(x=>/[\p{L}\p{N}]/u.test(x.replace(/<[^>]+>/g,''))).flatMap(x=>ttsParts(x,max));if(s.includes('\u2063'))return s.split('\u2063').map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean).flatMap(x=>ttsParts(x,max));
   s=s.replace(/\s+/g,' ').trim();if(s.length<=max)return [s];
   const out=[];let cur='';const put=x=>{if(!cur)cur=x;else if(cur.length+1+x.length<=max)cur+=' '+x;else{out.push(cur);cur=x;}};
@@ -2896,6 +2899,8 @@ function showQ(){hush();/* #398: the next question: nothing of the last one (pra
   if(p.mode!=='speed'){let qj=null;try{qj=JSON.parse(JSON.stringify(p.qs));if(JSON.stringify(qj).length>60000)qj=null;}catch(e){qj=null;}
     hereProg(p.lv.type==='train'?'train':'lv:'+p.lv.id,{i:p.i,errors:p.errors,hints:p.hints,skips:p.skips,streak:p.streak,hp:p.hp,N:p.N,done:p.done,gemsEarned:p.gemsEarned,rq:[...p.requeued],qs:qj});}}
 function renderBoxes(){const p=play;p.boxes.forEach((b,i)=>{if(b.done)return;b.el.className='ans'+(b.val?'':' empty')+(i===p.bi&&p.boxes.length>1?' foc':'');b.el.textContent=b.val||'?';});}
+/* the wrong answer is cleared: by its timer, or at once by the next digit / delete (#6559) */
+function freshAns(p){p.bad=false;p.boxes.forEach(b=>{if(!b.done)b.val='';});p.bi=p.boxes.findIndex(b=>!b.done);renderBoxes();}
 function press(k){const p=play;if(!p||p.lock)return;
   const kb=document.querySelector(`.key[data-k="${k}"]`);if(kb){kb.classList.add('press');setTimeout(()=>kb.classList.remove('press'),120);}
   const q=p.qs[p.i];
@@ -2906,6 +2911,7 @@ function press(k){const p=play;if(!p||p.lock)return;
     if(k==='go'&&ch.buf){const i=ch.opts.findIndex(o=>String(o)===ch.buf);ch.buf='';if(i>=0){const b=ch.row.children[i];if(b&&!b.disabled)choose(i,b);}else{setBubble('בְּחַר אַחַת מֵהַתְּשׁוּבוֹת');sfx.no();}}
     return;}
   if(q.k==='col'){if(/^\d$/.test(k))colType(+k);return;}
+  if(p.bad&&k!=='go')freshAns(p);
   const b=p.boxes[p.bi];if(!b)return;
   if(k==='del'){b.val=b.val.slice(0,-1);sfx.key();renderBoxes();return;}
   if(k==='go'){if(!b.val||p.bad)return;/* #6115 the same wrong answer is not checked again before it is cleared */const nxt=p.boxes.findIndex((x,i)=>!x.done&&!x.val&&i!==p.bi);if(nxt>=0){p.bi=nxt;renderBoxes();return;}submit();return;}
@@ -3017,7 +3023,7 @@ function submit(){const p=play;let allOk=true;
   p.boxes.forEach(b=>{if(!b.done)b.el.className='ans bad';});onWrong($('#qa').querySelector('.eqcard,.wans'));
   if(p.mode==='speed'||(p.tries>=3&&!p.help)){return revealAndNext(()=>{p.boxes.forEach(b=>{if(!b.done){b.el.className='ans show';b.el.textContent=b.ans;}});});}
   {const q=p.qs[p.i],bx=p.boxes.filter(b=>!b.done);if(p.boxes.length===1&&bx.length===1)mistakeNote(q,parseInt(bx[0].val,10),bx[0].ans);}
-  p.bad=true;setTimeout(()=>{if(play!==p)return;p.bad=false;p.boxes.forEach(b=>{if(!b.done)b.val='';});p.bi=p.boxes.findIndex(b=>!b.done);renderBoxes();},D(600));
+  const bad=p.bad={};setTimeout(()=>{if(play===p&&p.bad===bad)freshAns(p);},D(600));/* only this wrong answer, never a newer one */
   if(!window.FRIEND)setBubble('כִּמְעַט! נַסֵּה שׁוּב');if(!p.help)helpAuto();}
 function showHintForce(level){const p=play,q=p.qs[p.i];const hb=$('#hint');hb.hidden=false;hb.innerHTML=hintHTML(q,level);p.hint=level;}
 function colType(d){const p=play,q=p.qs[p.i],st=p.col;if(st.c>=st.R.length)return;const cb=$('#cb'+st.c);
@@ -3787,6 +3793,8 @@ body:has(#dlg:not([hidden])) .toast{top:74px;bottom:auto}
 .rskill{margin:6px 0;font-size:20px}
 /* #3198 typing workshop: the broken kite; a piece is grey and faint until a right key mends it */
 .wshop{display:flex;justify-content:center;height:min(26vh,200px)}.wkite{height:100%}
+/* #6550 a short desktop window: a smaller kite and key field, so every keyboard row is on the screen */
+@media (min-width:701px) and (max-height:860px){.wshop{height:20vh}.wshop+.tfield{height:max(20vh,136px)}}
 .wpart{opacity:.18;filter:grayscale(1);stroke:#23303b;stroke-width:3;stroke-linejoin:round;transition:opacity .3s,filter .3s}.wpart.fixed{opacity:1;filter:none}
 
 /* #3391 a short desktop window (fitNow in core.html adds html.fitshort): the world path shows only the section the kid is in; the other worlds and the rest of the path are one window-size away (full screen) */
@@ -5453,7 +5461,7 @@ const HARD_MS=10000;/* a right answer slower than this counts as "hard" for the 
 const sfx=O.sfx;const D=O.D;
 /* #432 a missing field or one of the wrong type (an old or damaged save) gets its blank value */
 const isObj=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
-const S=()=>{const s=O.save;for(const k of ['tl','time'])if(!isObj(s[k]))s[k]={};for(const k of ['mood','jar','art','tunes'])if(!Array.isArray(s[k]))s[k]=[];if(!isObj(s.set))s.set={hide:{}};if(!isObj(s.set.hide))s.set.hide={};if(!isObj(s.typ))s.typ={best:{},wpm:0,c:{}};if(!isObj(s.bd)||!Array.isArray(s.bd.ids))s.bd={d:'',ids:[]};return s;};/* #3190 bd = the quests finished today (their gems are paid once a day) */
+const S=()=>{const s=O.save;for(const k of ['tl','time'])if(!isObj(s[k]))s[k]={};for(const k of ['mood','jar','art','tunes'])if(!Array.isArray(s[k]))s[k]=[];if(!isObj(s.set))s.set={hide:{}};if(!isObj(s.set.hide))s.set.hide={};if(!isObj(s.typ))s.typ={best:{},c:{}};if(!isObj(s.bd)||!Array.isArray(s.bd.ids))s.bd={d:'',ids:[]};return s;};/* #3190 bd = the quests finished today (their gems are paid once a day) */
 const paid=id=>{const b=S().bd;return b.d===O.today()&&b.ids.includes(id);};
 const today=O.today;
 /* #634 a path mission has its full length (the #394 short scenes of 4 questions are gone: "too short") */
@@ -7044,7 +7052,7 @@ function voiceTab(box){const st=SET();const g=(window.__gv||{}).ok;
   const vc=sec(box,'בדיקת קול — דקה אחת',`<div class="vnow">${g?'קול: <b>Kore</b> — אותו קול בכל המכשירים':'קול: <b>הקול של המכשיר</b> (באתר המשחק: Kore — אותו קול בכל המכשירים)'}${st.voiceOk?' · <span class="pst ok">אושר ✓</span>':''}</div><div class="vsample">${SAMPLE}</div>`);
   const r=h('div','btnrow');const pl=h('button','bigbtn','▶ <span>השמיעו דוגמה</span>');pl.onclick=()=>O.say(SAMPLE);
   const okb=h('button','bigbtn sm','👍 <span>אוקי, הקול טוב</span>');okb.onclick=()=>{st.voiceOk={t:Date.now()};O.persist();sfx.win();panel('voice');};
-  r.append(pl,okb);vc.appendChild(r);/* auto-read moved to "📖 עזרה בקריאה" (#613) */const sw=navigator.serviceWorker;if(g&&sw&&sw.controller){const dl=h('button','bigbtn plain sm','⬇️ <span>הורדת כל הקולות למכשיר הזה (כ-15MB)</span>');dl.onclick=()=>{dl.disabled=true;sw.onmessage=e=>{const d=e.data||{};if(d.type==='prefetch')dl.lastChild.textContent=d.left?'מוריד… נשארו '+d.left:'✓ '+d.ok+' קולות שמורים במכשיר';};sw.controller.postMessage({type:'prefetch',k:(window.__gv&&window.__gv.ver)|0});};vc.appendChild(dl);}
+  r.append(pl,okb);vc.appendChild(r);/* auto-read moved to "📖 עזרה בקריאה" (#613) */const sw=navigator.serviceWorker;if(g&&sw&&sw.controller){const dl=h('button','bigbtn plain sm','⬇️ <span>הורדת כל הקולות למכשיר הזה (כ-15MB)</span>');dl.onclick=()=>{dl.disabled=true;sw.onmessage=e=>{const d=e.data||{};if(d.type==='prefetch')dl.lastChild.textContent=d.left?'מוריד… נשארו '+d.left:(d.over?'':'✓ ')+d.ok+' קולות שמורים במכשיר'+(d.over?', '+d.over+' לא נכנסו':'');};sw.controller.postMessage({type:'prefetch',k:(window.__gv&&window.__gv.ver)|0});};vc.appendChild(dl);}
   /* #1074 "bad voice": the last clip that played is shown word by word; the parent taps the word or words that sound wrong and only those are marked
      (the same marks the /api/tts/listen round sends; voicecheck then offers spellings and makes the clip again) */
   {const bad=h('button','bigbtn plain sm','👎 <span>הקול האחרון לא נשמע טוב</span>');bad.onclick=()=>{const c=(window.__clip||{}).last;
@@ -7280,6 +7288,7 @@ T.fixedSet=id=>/^story-/.test(id)||!!((T.S().tl[id]||{}).fx);
 const age=id=>{const v=(T.S().dom||{})[id];return v==null?15:Math.min(14,Math.max(0,dayNum()-v))+1;};
 function wpick(arr,n){const a=arr.slice(),out=[];while(out.length<n&&a.length){let r=Math.random()*a.reduce((x,y)=>x+age(y.id),0),k=0;for(;k<a.length-1;k++){r-=age(a[k].id);if(r<=0)break;}out.push(a.splice(k,1)[0]);}return out;}
 /* 3 steps in the chosen domain + 1 surprise from another one ("together" = 1 together step + 2 surprises) */
+/* #2293 pickOther: the variety rule had dropped the level from the new steps, and the math tile opened a story or music instead; put back here, before the path event is written (#6047) */
 function choose(dm,first,quiet,must){const d=T.dailyEnsure(),S0=T.S();const bonus=(d.bs|0)>0;/* bonus = a path after the first one today: it only turns off the parent's real-world missions (d.cr) and the review step */PSRC={};const SRC={};let st=dm==='tog'?[togStep(true)]:first?[first]:[];st.forEach(x=>{SRC[x]='first';});
   /* #634 every path of the day is a full one (3 + a surprise), the next one too */
   let mainRev=0;if(window.LEARN)LEARN.lastReviews=0;
@@ -7299,7 +7308,7 @@ function choose(dm,first,quiet,must){const d=T.dailyEnsure(),S0=T.S();const bonu
   /* #424 one short English scene per path, once a day, while English is on for him */
   const sc=ACT['en-day'];st=noEn(st);
   st.forEach(x=>{if(!st0.includes(x))SRC[x]='vary';});if(!d.en&&!st.some(isEn)&&sc&&sc.inPath()){st.push('en-day');SRC['en-day']='english';}if(st.some(isEn))d.en=1;
-  if(must&&dm==='math'&&!st.includes('math')&&nextLevel()){st.unshift('math');SRC.math='first';}/* #2293 pickOther: the variety rule had dropped the level from the new steps, and the math tile opened a story or music instead; put back here, before the path event is written (#6047) */
+  if(must&&dm==='math'&&!st.includes('math')&&nextLevel()){st.unshift('math');SRC.math='first';}
   if(!bonus){crs.forEach(x=>{SRC[x]='parent';});d.cr=[];}st.forEach(x=>{d.t.push(x);d.done.push(0);});d.ch=dm;
   if(!bonus&&dm!=='tog')askInsert(d);/* #685 */
   /* #839 play log: one path event per built path: the domain and each step with the rule that put it there (p0, p1, ... = id:source) */
@@ -8411,7 +8420,8 @@ T.rdQ=(q,card,o)=>{clearQ();decorateAll();const target=o&&o.read&&!q.play?card.q
   Q={q,card,heard:false,answered:false,timers:[],target};if(!Q.target)return;const m=RH().m;
   /* #6112 read to him: the text to read is said once, before its question. With no q.say the line is the card itself and holds it already. The author's own q.say holds it only
      when the whole line is that text (a story question): compared by bone(), never searched by its letters. */
-  if(m==='read'){if(q.say&&bone(q.say)!==bone(target.textContent))O.sayNow=T.spk(target.textContent.replace(/🔊/g,' '))+' '+(O.sayNow||'');return;}
+  if(m==='read'){if(q.say&&bone(q.say)!==bone(target.textContent)){const s=O.sayNow||'',k=Math.max(0,s.indexOf(q.say));/* #6559 what comes before the question's line (the goal) stays first */
+    O.sayNow=s.slice(0,k)+T.spk(target.textContent.replace(/🔊/g,' '))+' '+s.slice(k);}return;}
   /* #6105 the text to read is taken out where it stands, never by searching its letters (אִי is also inside אֵיזוֹ): with no q.say the line is the card itself, said again
      without that element; the author's own q.say never holds it, except when the question itself is the text to read (a story question, compared by bone(): it may be shown without nikud): then nothing of it is said.
      Whatever is before and after the question's line (a story line, the answers) stays as it is. */
@@ -16979,7 +16989,7 @@ const cfg={idle:25000,teachP:.5,keep:40};/* #347: teach-back only after a helped
 /* ---------- speech: numbers and signs as words with nikud (voice only, #6107) ---------- */
 function speech(html){let t=strip(html).replace(EMO,' ');
   t=t.replace(/\?\s+:\s+(?=\d)/g,'כַּמָּה חֶלְקֵי ').replace(/\?(?=\s*[+−×=<>])/g,'כַּמָּה')
-     .replace(/\s*\+\s*/g,' וְעוֹד ').replace(/\s*−\s*/g,' פָּחוֹת ').replace(/\s*×\s*/g,' כָּפוּל ').replace(/(\d)\s+:\s+(\d)/g,'$1 חֶלְקֵי $2')
+     .replace(/\s*\+\s*/g,' וְעוֹד ').replace(/\s*−\s*/g,' פָּחוֹת ').replace(/\s*×\s*/g,' כָּפוּל ').replace(/(\d)\s+:\s+(?=\d|כַּמָּה\s*=)/g,'$1 חֶלְקֵי ')
      .replace(/\s*=\s*\?/g,' שָׁוֶה כַּמָּה?').replace(/\s*=\s*/g,' שָׁוֶה ').replace(/\s*<\s*/g,' קָטָן מִ-').replace(/\s*>\s*/g,' גָּדוֹל מִ-').replace(/←/g,',').replace(/·/g,',');
   return window.__num.text(t,true,window.__fullSpell).replace(/-/g,' ').replace(/\s+/g,' ').replace(/\s*:\s*$/,'').trim();}
 const say=t=>{try{const o=O();o.sayNow=speech(t);if(o.say)o.say(speech(t));}catch(e){}};
@@ -17466,7 +17476,7 @@ function button(host,o){if(!host)return null;o=o||{};(host.isConnected?document:
   const PD=window.PDAY,sk=PD&&PD.skipBtn?PD.skipBtn({skip:o.skip,first:o.first}):null;if(sk)w.insertBefore(sk,box);if(o.before&&o.before.parentNode===host)host.insertBefore(w,o.before);else host.appendChild(w);
   let n=0;const show=(html,voice)=>{box.hidden=false;box.innerHTML=html;box.classList.remove('in');void box.offsetWidth;box.classList.add('in');draw('.helpbox');say(voice||html);};
   /* #6114 a help picture starts hidden: play it where it landed (only .hlp-svg: other drawings, like the clock, use data-t for something else) */
-  const draw=sel=>document.querySelectorAll(sel.split(',').map(x=>x+' .hlp-svg').join(',')).forEach(play);
+  const draw=sel=>document.querySelectorAll(`:is(${sel}) .hlp-svg`).forEach(play);
   const lastPart=t=>Math.max(0,...[...t.matchAll(/data-t="(\d+)"/g)].map(x=>+x[1]));
   /* #409 the hint: in the friend's bubble, said by the friend (#53), no box. #6114 the bubble stays 2 s after the picture's last part */
   const hint=t=>{const F=window.FRIEND;if(F&&F.hint&&F.hint(t,speech(t),/hlp-svg/.test(t)?lastPart(t)+2000:0)){box.hidden=true;draw('.frb,#bText');}else show(t);};
@@ -17698,8 +17708,8 @@ DL.beat=()=>{const par=document.querySelector('#sPar');if(par&&!par.hidden)retur
 const lvOf=id=>{const k=((O.save.lrn||{}).k||{})['a:'+id];return k&&k.n?k.l|0:0;};
 function begin(id){if(O.isParentPlay)return;if(O.hereBegin)O.hereBegin(id);/* #44 the place the kid is in */if(cur&&!cur.end)end(cur.brk?'b':'q',0,cur.id===id?'same':'next');cur={id,t:Date.now(),d:day(),ok:0,n:0,help:0,ra:0,lv:lvOf(id),att:O.evAttClaim?O.evAttClaim(id,null):''};/* #4245 the line keeps its own attempt from its begin */now();O.emit('dlBegin',id);}
 function end(o,st,why){const c=cur;if(!c||c.end)return;c.end=1;const q=o==='q'&&(c.n||Date.now()-c.t>=15000);
-  const sc=Math.min(7200,Math.round((Date.now()-c.t-(c.hid||0)-(c.h0?Date.now()-c.h0:0))/1000));/* #1528 not the time the tab was hidden; #6115 the end event and the line say the same seconds */evEnd(c.id,o,sc,null,why||(o==='c'?'done':o==='k'?'skip':'screen'),c.att);if(o!=='c'&&o!=='p'&&o!=='k'&&!c.n&&Date.now()-c.t<15000)o='x';   /* opened and closed at once: 'x' — kept for the kid's "again" list, not shown to the parent */
-  const x=Object.assign({},c.x||{});if(c.lv&&x.lv==null)x.lv=c.lv;if(c.ra)x.ra=c.ra;if(sc>=30)x.sc=sc;/* #660 seconds in the mission */if(o==='c'){const g=lgOf(c.id,x);if(g)x.lg=g;}
+  const sec=Math.min(7200,Math.round((Date.now()-c.t-(c.hid||0)-(c.h0?Date.now()-c.h0:0))/1000));/* #1528 not the time the tab was hidden; #6115 the end event and the line say the same seconds */evEnd(c.id,o,sec,null,why||(o==='c'?'done':o==='k'?'skip':'screen'),c.att);if(o!=='c'&&o!=='p'&&o!=='k'&&!c.n&&Date.now()-c.t<15000)o='x';   /* opened and closed at once: 'x' — kept for the kid's "again" list, not shown to the parent */
+  const x=Object.assign({},c.x||{});if(c.lv&&x.lv==null)x.lv=c.lv;if(c.ra)x.ra=c.ra;if(sec>=30)x.sc=sec;/* #660 seconds in the mission */if(o==='c'){const g=lgOf(c.id,x);if(g)x.lg=g;}
   add(c.d,[minOf(c.t),c.id,st|0,c.ok,c.n,c.help,o].concat(Object.keys(x).length?[x]:[]));now();cur=null;O.persist();if(q&&why!=='next'&&why!=='same')O.emit('dlLeft',c.id,why||'screen');}
 /* #414 a finished mission keeps what he learned (parent text): a story's own goal, else the mission's goal (goals.js) */
 /* #730 play log: how a mission ended, once per line: mdone (finished) · mskip (the kid skipped it, #616/#647) · mleft (he went back early, also opened and closed at once); m = mission id, sec = seconds. Break/parent skip/path step are not events. Kinds are a-z only (the log server's rule). */

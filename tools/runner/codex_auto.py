@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""#4156 A Codex PR is fixed by itself, as a Claude PR is: a review FIX, a failed check, a failed tester run or a conflict starts `codex_task fix`
-(same model and effort as the approved run), within the plan limits of #4152 (codex_task refuses at 80%), at most FIX_ROUNDS rounds (the runner's number).
+"""#4156 For approved PRs still owned by Codex, a review FIX, a failed check, a failed tester run or a conflict starts `codex_task fix`.
+#6545: after delivery releases a Codex-owned hand claim, the normal lane takes the next step.
+The fix uses the same model and effort as the approved run, within the plan limits of #4152 (codex_task refuses at 80%), at most FIX_ROUNDS rounds (the runner's number).
 Only an approved task (the owner's words of its first `run`) is ever touched; nothing here starts a new task. docs/agents/codex.md.
 #6272: a fix run that started and pushed nothing is no round, and Codex starts no other one on that task: provider_run.to_claude hands the PR to a Claude lane.
   tick(env, run_fix)  one pass over the approved tasks; run_fix(n, model, effort) -> exit code of codex_task fix. Pure decisions in why_fix / next_step."""
@@ -124,6 +125,12 @@ def one_pass():
                 return True
             return held  # recovery may change the head or CI; decide from fresh info next pass
         def comment(n, text): R.gh("issue", "comment", str(n), "--body", text)
+        def handoff(n):
+            try:
+                with T.L.one_at_a_time(env.system):
+                    return T.handoff_failed_fix(env, n, lambda n, **kw: provider_run.to_claude(R, n, **kw))
+            except T.B.Busy:
+                return False
         def park(n): R.gh("issue", "edit", str(n), "--add-label", "blocked", "--add-label", "needs-orchestrator", "--remove-label", "in-progress")      # #4183: as conflicts.py parks a Claude issue
         import tester
         def level_of(info):      # #4181: the one level rule (reviewer's TEST line, sync/speech code, no game file = T0), from the PR's changed files
@@ -137,7 +144,7 @@ def one_pass():
             if ok: return 0
             return 1 if why.startswith("tester start failed") else HELD
         for n, what in tick(env, run_fix, R.FIX_ROUNDS, R.resume_lookup, lambda i: R.resume_of(i)[0], comment, run_test, level_of, park,
-                            handoff=lambda n: provider_run.to_claude(R, n), alive=R.pid_alive, ci_going=lambda n, pr: env.ci_going(n, pr), ci_waits=ci_waits): env.say(f"Codex #{n}: {what}")
+                            handoff=handoff, alive=R.pid_alive, ci_going=lambda n, pr: env.ci_going(n, pr), ci_waits=ci_waits): env.say(f"Codex #{n}: {what}")
     finally: (Path(env.runs) / "auto.lock").unlink(missing_ok=True)
 
 if __name__ == "__main__" and sys.argv[1:] == ["pass"]: one_pass()
