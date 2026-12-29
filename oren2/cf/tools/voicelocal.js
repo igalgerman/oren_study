@@ -97,7 +97,8 @@ function judge(words, heard, limit = LIMITS[0]) {
     if (best.cost - r.cost >= 0.75 * p.length) { best = r; missing.push(i); } else gone[i] = false; });
   P.forEach((p, i) => { if (p !== null && !gone[i] && best.err[i] >= limit) wrong.push(i); });
   const extra = best.gap.filter(isExtra).length, unknown = P.filter(p => p === null).length;
-  return { ok: !missing.length && !wrong.length && !extra && !!H.length, wrong, missing, extra, unknown, heard: H.length };
+  const judged = unknown < P.length;
+  return { ok: judged && !missing.length && !wrong.length && !extra && !!H.length, wrong, missing, extra, unknown, heard: H.length };
 }
 
 /* ---- 3. the measurement against the parent's marks: rows {good, passed} ---- */
@@ -107,10 +108,11 @@ function measure(rows) {
   return { bad: B.length, caught, good: G.length, alarms, few, sharp, calm, pass: !few && sharp && calm };
 }
 
-/* #6016 rows {t, good, passed: {limit: heard as right}} cut in two halves, good and bad alike; the marks of one sentence stay together */
+/* #6016 split by a fixed bucket of the sentence hash. A sentence stays in its part
+   as marks are added, removed or changed, and all recordings of it stay together. */
 function parts(rows) {
-  const by = new Map(), out = [[], []]; for (const r of rows) by.set(r.t, (by.get(r.t) || []).concat(r));
-  for (const [, g] of [...by].sort(([a], [b]) => sid(a) < sid(b) ? -1 : 1)) { const has = p => g.reduce((s, r) => s + p.filter(o => o.good === r.good).length, 0); out[has(out[1]) < has(out[0]) ? 1 : 0].push(...g); }
+  const out = [[], []];
+  for (const r of rows) out[sid(r.t)[0] < '8' ? 0 : 1].push(r);
   return out;
 }
 /* the limit is chosen on the first half only (both bars met, then the most caught for the fewest alarms, then the strictest) and checked on the half
@@ -140,7 +142,7 @@ function nikudOf(pairs) { const by = new Map(), shape = new Map(), num = s => s.
 
 /* ---- 4. one clip. io: target(nikud list) -> sounds, hear(clip) -> sounds, clip() -> the live clip or null, make(text) -> a clip that is not stored
    (null = no budget), store(t, only) -> the live clip made again with these spellings ----
-   -> {st: 'ok' | 'fix' (made again, now right) | 'bad' (for a person to hear) | 'wait' (wrong, not tried yet) | 'none' (no clip), words: the wrong ones} */
+   -> {st: 'ok' | 'fix' (made again, now right) | 'bad' (for a person to hear) | 'wait' (wrong, not tried yet) | 'none' (no clip) | 'unjudged' (no target sounds), words: the wrong ones} */
 const put = (t, only) => heNum(t).replace(/[\u0590-\u05FF]+/g, w => only[w] || w);   // like the site's fixText()
 function retryForms(words, r) {   // other input forms of the words that failed (all of them when none is named): nikud, then respellings
   const at = [...new Set([...r.wrong, ...r.missing])], L = (at.length ? at : words.map((x, i) => i)).map(i => words[i]).filter(x => x.n), out = [];
@@ -155,6 +157,7 @@ async function checkClip(t, n, dict, io, limit) {
     const wrong = both(r.wrong), missing = both(r.missing), extra = Math.min(r.extra, q.extra);
     return { ...r, wrong, missing, extra, ok: !wrong.length && !missing.length && !extra && !!(r.heard || q.heard) }; };
   const live = await io.clip(); if (!live) return { st: 'none', words: [] };
+  if (T.every(x => !x.alts?.length)) return { st: 'unjudged', words: [], extra: 0, unknown: T.length };
   const r = await test(live), out = st => ({ st, words: [...new Set([...r.wrong, ...r.missing])].sort((a, b) => a - b).map(i => words[i].w), extra: r.extra, unknown: r.unknown });
   if (r.ok) return out('ok'); if (!io.make) return out('wait');
   for (const only of retryForms(words, r)) { const b = await io.make(put(t, only)); if (!b) return out('wait');
