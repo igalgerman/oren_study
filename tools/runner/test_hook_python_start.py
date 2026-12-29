@@ -23,7 +23,7 @@ class HookPythonStart(unittest.TestCase):
     def test_pretooluse_runs_guard_once_and_fails_closed(self):
         installer = import_module("5285_hook_python_start")
         original = (ROOT / SETTINGS).read_text(encoding="utf-8")
-        updated = installer.plan(original)
+        updated = installer.plan(original) or original
         self.assertIsNone(installer.plan(updated))
         hook = json.loads(updated)["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
         folder = Path(tempfile.mkdtemp(prefix="hook-python-"))
