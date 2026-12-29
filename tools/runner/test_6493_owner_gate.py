@@ -27,13 +27,18 @@ def card(head=H1, pr=7):
     text = M.question(pr, head, "t", "PASS", REPO); key = OQ.key_of("#5", text)
     QCS.append({"body": OQ.body(key, "#5", text, gates=(5,)), "author": {"login": "igalgerman"}, "createdAt": "2030-01-01T00:00:00Z"}); return key
 def answer(key, text, at="2030-01-01T10:20:00Z"): ICS.append({"body": OQ.answer_body(key, text), "author": {"login": "oren-study-bot"}, "createdAt": at})
-def stand(*issues): OQ.STANDING_STATE.write_text(json.dumps([{"issues": list(issues), "quote": "private words of his", "at": "2030-01-01T09:00:00Z"}]), encoding="utf-8")
+def stand(*issues, **kw):
+    rec = {"issues": list(issues), "quote": "private words of his", "question": "private question to him", "at": "2030-01-01T09:00:00Z", "until": "2099-01-01T00:00:00Z", **kw}
+    OQ.STANDING_STATE.write_text(json.dumps([{k: v for k, v in rec.items() if v is not None}]), encoding="utf-8")
+TASK = {}                                         # issue -> (state, state_reason) on GitHub; not named = open; None = the read fails
 
 def fake_gh(*a, **k):
     if reply := fakegh.main_ci_reply(a): return reply
     if a[:2] == ("pr", "view"): return 0, json.dumps({x: PR.get(x) for x in a[a.index("--json") + 1].split(",")})
     if a[:2] == ("pr", "comment"): COMMENTS.append({"body": a[a.index("--body") + 1], "author": {"login": "igalgerman"}}); return 0, ""
     if a[:2] == ("issue", "view"): return 0, json.dumps({"labels": []})
+    if a[0] == "api" and (m := re.fullmatch(r"repos/[^/]+/[^/]+/issues/(\d+)", a[1])):
+        t = TASK.get(int(m[1]), ("open", None)); return (0, json.dumps({"state": t[0], "state_reason": t[1]})) if t else (1, "HTTP 502")
     return 0, ""
 R.gh = fake_gh
 R._approver_files_read = lambda pr, log=None: FILES["v"]
@@ -82,18 +87,55 @@ for p in ("CLAUDE.md", "tools/runner/merge.py", "tools/runner/x.py", "oren2/tale
     setup([row(p)]); assert R.merge_block(7) == "" and not CARDS, (p, R.merge_block(7))
 print("ok 1: one source")
 
-# ---- 2. a standing chat approval that names the task, with the head's card up: still closed for his fixed list and for a change of who approves; his answer on the card opens it ----
+# ---- 2. a standing chat approval that names the task, no card up yet: still closed for his fixed list and for a change of who approves; his answer on the card opens it ----
 WHO = ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/merge_rules.py", "tools/runner/owner_q.py", "tools/runner/qwin.py", "tools/runner/runner_ownerok.py", "tools/runner/ci_gate.py")
 for name, rows, patches in CASES + [(p, [row(p)], None) for p in WHO] + [("an approval setting", [row("tools/runner/config.toml")], {"tools/runner/config.toml": '@@ -1 +1 @@\n+merge_ok_hold = false\n'}),
                                                                          ("a cut file list", None, None), ("an unreadable file list", None, {})]:
-    setup(rows, patches); k = card(); stand(5)
+    setup(rows, patches); stand(5); want = "error" if name == "an unreadable file list" else "closed"      # a failed read is read again: no card for it, no merge
     if name == "a cut file list": FILES["v"] = (None, {}, "cut")
-    assert M.gate_state(7, H1, [5]) == "closed" and M.standing_state(7, H1, [5]) == "closed", (name, "standing")
+    assert M.gate_state(7, H1, [5]) == want == M.standing_state(7, H1, [5]), (name, "standing")
+    k = card(); assert M.gate_state(7, H1, [5]) == "closed" == M.standing_state(7, H1, [5]), (name, "standing, card up")
     answer(k, M.OK); assert M.gate_state(7, H1, [5]) == "open", (name, "his answer on the card")
 # any other change: the standing approval of a named task still counts, and still not for a task he did not name
-setup([row("tools/runner/x.py")]); card(); stand(5); assert M.gate_state(7, H1, [5]) == "open" == M.standing_state(7, H1, [5])
-stand(6); assert M.gate_state(7, H1, [5]) == "closed"
+def state(): a, b = M.gate_state(7, H1, [5]), M.standing_state(7, H1, [5]); assert a == b, (a, b); return a
+PLAIN = [row("tools/runner/x.py")]
+setup(PLAIN); stand(5); assert state() == "open"
+stand(6); assert state() == "closed"
 print("ok 2: standing approval")
+
+# ---- 2b. it never replaces the answer to a merge card that was put up (#6424: card up, empty answer, a standing entry that names the task, merged 77 s later) ----
+setup([row(".claude/hooks/guard.py")], labels=("owner-merge",)); card(); stand(5, 1, 2, 3, 4); assert state() == "closed" and R.merge_block(7), "the case of #6424"
+setup(PLAIN, labels=("owner-merge",)); R.AUTO_OK = R.APPROVER_OK = lambda *a, **k: False
+stand(5); assert R.merge_block(7) == "", "no card yet: it counts"
+k = card(); assert state() == "closed" and R.merge_block(7), "also a plain change: the unanswered card decides"
+answer(k, M.OK); assert M.gate_state(7, H1, [5]) == "open" and R.merge_block(7) == "", "his answer on the card"
+ICS.clear(); answer(k, M.LATER); assert state() == "closed" and R.merge_block(7)
+setup(PLAIN); card(head="b" * 40); stand(5); assert state() == "closed", "a card of an older head of this PR is unanswered too"
+for box in ({"merge_ok": {f"7:{H1}": "posted"}}, {"pending": [{"question": M.question(7, H1, "t", "PASS", REPO)}]}):      # put up, not on GitHub yet
+    setup(PLAIN); stand(5); s0 = OQ._state(); OQ._save({**s0, **box}); assert state() == "closed", box; OQ._save(s0); assert state() == "open"
+R.AUTO_OK = R.APPROVER_OK = lambda *a, **k: True
+
+# ---- 2c. it expires, stores the question it answered, and ends when its task closes; the entries of before this rule open nothing ----
+setup(PLAIN)
+stand(5, until="2020-01-01T00:00:00Z"); assert state() == "closed", "expired"
+for bad in (None, "", "soon", 5): stand(5, until=bad); assert state() == "closed", ("no readable end date", bad)
+for bad in (None, "", "  ", 5): stand(5, question=bad); assert state() == "closed", ("no question", bad)
+stand(5, until=None, question=None); before = OQ.STANDING_STATE.read_bytes(); assert state() == "closed" and OQ.STANDING_STATE.read_bytes() == before, "an old entry opens nothing and is not touched"
+stand(5)
+TASK[5] = ("closed", "completed"); assert state() == "closed", "a later PR tied to a closed task"
+TASK[5] = ("open", "reopened"); assert state() == "closed", "it ended when the task closed: a reopened task is not covered"
+TASK[5] = None; assert state() == "error", "an unread task: read again, never a merge"
+TASK.clear(); assert state() == "open"
+# the inspector's command stores the question and the end date, and refuses what would open nothing
+import qwin as QW, time
+QW.STANDING_STATE = OQ.STANDING_STATE; QW._not_inspector = lambda: ""; QW.log = lambda t: None
+setup(PLAIN); assert QW.main(["chat-standing", "5", "--quote", "yes"]) == 2 and not OQ.STANDING_STATE.exists(), "no question, no record"
+TASK[5] = ("closed", "completed"); assert QW.main(["chat-standing", "5", "--quote", "yes", "--question", "merge the PR of #5?"]) == 2 and not OQ.STANDING_STATE.exists(), "a closed task"
+TASK.clear(); assert QW.main(["chat-standing", "5", "--quote", "yes", "--question", "merge the PR of #5?"]) == 0
+e = json.loads(OQ.STANDING_STATE.read_text(encoding="utf-8"))[0]
+assert e["question"] == "merge the PR of #5?" and abs(OQ._iso(e["until"]) - time.time() - 7 * 86400) < 60 and state() == "open", e
+TASK[5] = ("closed", "completed"); assert QW.main(["chat-standing", "5", "--quote", "stop", "--revoke"]) == 0; TASK.clear(); assert state() == "closed", "a revoke needs no question and no open task"
+print("ok 2b, 2c: a card decides alone; expiry, question, end of the task")
 
 # ---- 3. a merge his answer opened writes ONE line on the PR: which record and when, no private words ----
 def lines(): return [c["body"] for c in COMMENTS if "OWNER-GATE" in c["body"]]
@@ -103,9 +145,10 @@ rc, out = R.sys.modules["merge"].merge_pr("7"); assert rc == 0, out
 assert len(lines()) == 1 and k in lines()[0] and H1[:7] in lines()[0] and "2030-01-01 12:20" in lines()[0] and M.OK not in lines()[0], lines()
 R.OWNER_GATE_NOTE(7, H1, [5]); assert len(lines()) == 1, "never twice"
 # through a standing approval (a change where it still counts): the line says so and quotes nothing
-setup([row("tools/runner/x.py")]); card(); stand(5); R.OWNER_GATE_NOTE(7, H1, [5])
+setup(PLAIN, labels=("owner-merge",)); stand(5); TASK[5] = ("closed", "completed"); R.OWNER_GATE_NOTE(7, H1, [5]); TASK.clear()      # this very merge closed the task
 assert len(lines()) == 1 and "standing" in lines()[0] and "2030-01-01 11:00" in lines()[0] and "private words" not in lines()[0], lines()
-# no answer of his opened it: no line
+# no answer of his opened it: no line; nor for a merge that did not need one, though a standing approval names its task
+setup(PLAIN); stand(5); R.OWNER_GATE_NOTE(7, H1, [5]); assert not lines()
 setup([row("tools/runner/x.py")]); R.OWNER_GATE_NOTE(7, H1, [5]); card(); R.OWNER_GATE_NOTE(7, H1, [5]); assert not lines()
 # both merge paths call it: the hand merge (above) and the runner's own CI merge
 import inspect

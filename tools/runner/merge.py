@@ -946,8 +946,11 @@ def _owner_gate_note(pr, sha, issues, log=None):
     post is tried again by the daily check (owner_merge_audit.py). Never raises."""
     import merge_ok
     try:
-        rec = merge_ok.gate_record(pr, sha, issues)
+        rec = merge_ok.gate_record(pr, sha, issues, merged=True)
         if not isinstance(rec, dict): return False
+        if rec["how"] == "standing":      # it may name the task of a PR that needed no answer of his: no line then
+            d = json.loads(_R().gh("pr", "view", str(pr), "--json", "labels,body,files", log=log)[1])
+            if not merge_ok_labels(_R().effective_labels(_R().with_patches(pr, d, log), lambda n: _R().ISSUE_LABELS(n, log), log)[0]): return False
         cs = _R()._pr_comments(pr, log)
         if cs is None: return False
         line = merge_ok.record_line(pr, sha, rec)

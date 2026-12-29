@@ -8,15 +8,15 @@ The owner answers on the console card, on the panel (not built yet, #3313), or i
     held) does not end it; a parent created after its child (a reused pid) or one that cannot be opened ends it.
   - #875, #4488 a merge-ok question (Tier R PR) is answered on the console card or in the inspector chat, console up or down (`merge_ok.WHERE`): the chat takes
     only the two exact options. There is no page fallback any more (it replaced #1301's).
-  - #4488 a standing approval for named tasks: `qwin.py chat-standing "<issues>" --quote "<his exact words>" [--revoke]` (inspector only, local private file): the merge
-    card of a PR whose every issue is named counts as approved when it appears; a changed scope, or his 'not now' on the card, does not.
+  - #4488 a standing approval for named tasks: `qwin.py chat-standing "<issues>" --quote "<his exact words>" --question "<what he was asked>"` (`--revoke` instead of --question; inspector only, local
+    private file): a PR whose every issue is named counts as approved while no merge card is up for it; a changed scope does not. #6493: it ends after 7 days or when a task closes.
   - a reply that is a question back (ends with '?', names no option) is never an answer: relayed, the question stays open
   - #4959 fast: chat-answer finds the card in the open list (a cached one is fine; GitHub too slow -> the watchdog's own entry), checks a merge card against the
     cached PR state, writes the local record (in force at once: the gate reads it, #2634) and QUEUES every GitHub post; at most FG_BUDGET_S on GitHub, no post.
     The next watchdog loop posts the queue (owner_q.flush_pending) and then does the relay (qwin.tick -> chat_flush: ANSWERED, orchestrator, cloud session).
   - #5406 a merge card he answered 'not now' takes one LATER chat yes for the same head (key or PR number; never from the console, never re-asked).
 Usage: python tools/runner/qwin.py chat-answer <key>[,<key>...] "<answer>" --quote "<quote>"
-       python tools/runner/qwin.py chat-standing "<issues, like 61,62>" --quote "<quote>" [--revoke]
+       python tools/runner/qwin.py chat-standing "<issues, like 61,62>" --quote "<quote>" (--question "<question>" | --revoke)
        python tools/runner/qwin.py whoami   (#907 read-only self-test: the chain and the verdict, posts nothing)
 """
 import atomic_io as AW
@@ -520,19 +520,26 @@ def pr_state(pr, repo=None):
     except Exception: pass
     return MOK.pr_live(pr, repo)
 
-def chat_standing(issues, quote, mode=""):
-    """#4488: the inspector records a STANDING merge approval the owner gave in the chat for NAMED tasks (`issues` = '61,62' or '#61 #62'; his exact words in `quote`).
-    Only the live inspector terminal (like chat-answer); local private file only (nothing goes to GitHub); `mode` 'revoke' withdraws those issues. It opens only the merge
-    CARD of a PR whose every issue is named (merge_ok.standing_open): review, CI and the head check stay, a 'not now' on the card beats it, a changed scope is not covered.
-    #6493: it never opens a change of his fixed list or of who approves (merge_ok.card_only): those need his answer on the card.
-    -> (exit code, message)."""
-    quote = R.redact((quote or "").strip())
+STANDING_DAYS = 7      # #6493: a standing approval ends by itself after this many days
+
+def chat_standing(issues, quote, mode="", question=""):
+    """#4488: the inspector records a STANDING merge approval the owner gave in the chat for NAMED tasks (`issues` = '61,62' or '#61 #62'; his exact words in `quote`, the `question` they answered).
+    Only the live inspector terminal (like chat-answer); local private file only (nothing goes to GitHub); `mode` 'revoke' withdraws those issues. It counts for a PR whose every issue is
+    named and that has no merge card yet (merge_ok.standing_open): review, CI and the head check stay, a changed scope is not covered.
+    #6493: once a card is up only his answer on it counts (`chat-answer`); it ends after STANDING_DAYS or when its task closes; it never opens a change of his fixed list or of who approves
+    (merge_ok.card_only). -> (exit code, message)."""
+    quote, question = R.redact((quote or "").strip()), R.redact((question or "").strip())
     nums = [int(x) for x in re.findall(r"\d+", issues or "")] if re.fullmatch(r"[\s#,\d]+", issues or "") else []
     if not nums: return 2, "issue numbers are required, like 61,62"
     if not quote or len(quote) > 500: return 2, "--quote is required (1-500 characters: the owner's exact words)"
+    if mode != "revoke" and (not question or len(question) > 500): return 2, "--question is required (1-500 characters: the question his words answered)"
     if no := _not_inspector(): return 1, no
+    if mode != "revoke":
+        import merge_ok as MOK
+        if bad := [f"#{n}" for n in nums if MOK.TASK_STATE(n) != "open"]: return 2, f"{', '.join(bad)}: closed, closed once before, or not readable now: a standing approval does not count there, his answer goes on the merge card"
+    iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t)); now = time.time()
     recs = OQ.local_standing()
-    recs.append({"issues": sorted(set(nums)), "quote": quote, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **({"revoked": True} if mode == "revoke" else {})})
+    recs.append({"issues": sorted(set(nums)), "quote": quote, "at": iso(now), **({"revoked": True} if mode == "revoke" else {"question": question, "until": iso(now + STANDING_DAYS * 86400)})})
     if mode == "revoke":                                 # a revoke closes every earlier record that names one of these issues: the list keeps no stale approval
         for r in recs[:-1]:
             if isinstance(r, dict) and set(r.get("issues") or []) & set(nums): r["revoked"] = True
@@ -592,11 +599,11 @@ def main(argv):
     if len(argv) >= 3 and argv[0] == "chat-answer":
         quote = argv[argv.index("--quote") + 1] if "--quote" in argv[:-1] else ""
         rc, msg = chat_answer(argv[1], argv[2], quote); print(msg); return rc
-    if len(argv) >= 2 and argv[0] == "chat-standing":      # #4488: chat-standing <issues> --quote "<his exact words>" [--revoke]
-        rest = argv[2:]
-        if any(a not in ("--quote", "--revoke") and not (i and rest[i - 1] == "--quote") for i, a in enumerate(rest)): print("unknown flag; use --quote <words> [--revoke]"); return 2
-        quote = rest[rest.index("--quote") + 1] if "--quote" in rest[:-1] else ""
-        rc, msg = chat_standing(argv[1], quote, "revoke" if "--revoke" in rest else ""); print(msg); return rc
+    if len(argv) >= 2 and argv[0] == "chat-standing":      # #4488: chat-standing <issues> --quote "<his exact words>" (--question "<what he was asked>" | --revoke)
+        rest = argv[2:]; words = ("--quote", "--question")
+        if any(a not in (*words, "--revoke") and not (i and rest[i - 1] in words) for i, a in enumerate(rest)): print("unknown flag; use --quote <words> (--question <question> | --revoke)"); return 2
+        quote, question = (rest[rest.index(w) + 1] if w in rest[:-1] else "" for w in words)
+        rc, msg = chat_standing(argv[1], quote, "revoke" if "--revoke" in rest else "", question); print(msg); return rc
     if len(argv) >= 2 and argv[0] == "approve":      # #4713 approve <ref|all> --quote "<his words>" (the inspector's channel; Dot / app / console call owner_answer directly)
         quote = argv[argv.index("--quote") + 1] if "--quote" in argv[:-1] else ""
         rc, msg = owner_answer("inspector", argv[1], "approve", quote); print(msg); return rc
