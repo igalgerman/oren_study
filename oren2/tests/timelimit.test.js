@@ -207,6 +207,42 @@ const srv = http.createServer((q, r) => { const m = /^\/api\/save\/([a-f0-9]{32}
     await B.evaluate(() => window.TAL.parentPanel('time')); await sleep(300);
     const st = await B.evaluate(() => (document.querySelector('#sPar .pstat') || {}).textContent || '');
     ok('the panel line says the same "נשאר"', new RegExp('נשאר: (' + aLeft + '|' + (aLeft - 1) + ') דק׳').test(st), st);
+    // #6565 the phone's time tab stays open while a SECOND parent session changes the settings: a tap on the old panel is still saved
+    const C = await (await b.newContext({ viewport: { width: 1366, height: 768 } })).newPage(); await C.addInitScript(init); C.on('pageerror', e => errs.push('C ' + e.message));
+    await C.goto(BASE); await C.waitForFunction(() => window.OREN && window.OREN.family, null, { timeout: 20000 }); await L.noCoach(C);
+    const open = async () => { await B.evaluate(() => window.TAL.parentPanel('time')); await sleep(300); await B.evaluate(() => document.querySelectorAll('#sPar details.pdet details.pdet').forEach(d => { d.open = true; })); };
+    /* C changes the settings and uploads; B pulls them, its panel is NOT redrawn */
+    const change = async js => { /* the phone's own last tap is uploaded first (its normal save delay is long here) */
+      const mine = await B.evaluate(() => { window.OREN.famNow(); return +window.OREN.save.setT || 0; });
+      for (let i = 0; i < 40 && !(JSON.parse(KV.get('a0'.repeat(16)) || '{}').setT >= mine); i++) await sleep(200);
+      await C.evaluate(() => window.OREN.famPull());
+      /* newer wins by the devices' own clocks: two test browsers' clocks can differ by seconds, so the change is stamped above the copy it was made on */
+      const setT = await C.evaluate(js => { const O = window.OREN, was = +O.save.setT || 0; new Function('l', 's', js)(window.TAL.S().set.lim, window.TAL.S().set); O.persist(); if (O.save.setT <= was) { O.save.setT = was + 1; O.persist(true); } O.famNow(); return O.save.setT; }, js);
+      await B.waitForFunction(t => { window.OREN.famPull(); return window.OREN.save.setT >= t; }, setT, { timeout: 8000, polling: 300 }); };
+    const tapB = js => B.evaluate(js => { new Function(js)(); return JSON.parse(localStorage.getItem('oren4-v1')).set; }, js);
+    const chipB = t => `[...document.querySelectorAll('#sPar .pchip')].find(x => x.textContent === '${t}').click();`;
+    const rowB = (row, t) => `[...[...document.querySelectorAll('#sPar .popt')].find(r => r.textContent.startsWith('${row}')).querySelectorAll('.pchip')].find(x => x.textContent === '${t}').click();`;
+    await change('delete l.today; l.today = null; l.daily = 90;'); await open();
+    await change('l.daily = 50;');
+    await A.evaluate(() => { const O = window.OREN, T = window.TAL; T.S().time[O.today()] = 51 * 60; O.persist(); O.famPull(); });
+    ok('#6565 repro: the changed daily limit locks the kid\'s device', await A.waitForFunction(() => { window.TAL.limCheck(); return !!document.querySelector('.tlock:not(.tyay)'); }, null, { timeout: 8000, polling: 300 }).then(() => true).catch(() => false), await A.evaluate(() => JSON.stringify(window.TAL.S().set.lim)));
+    let set = await tapB(`document.querySelector('#sPar .pbig .bigbtn').click();`);
+    ok('#6565 repro: +minutes on the panel opened before the change is saved', !!(set.lim.today && set.lim.today.add > 0) && set.lim.daily === 50, JSON.stringify(set.lim));
+    ok('#6565 repro: the kid\'s screen unlocks', await A.waitForFunction(() => !document.querySelector('.tlock:not(.tyay)'), null, { timeout: 8000 }).then(() => true).catch(() => false), await A.evaluate(() => JSON.stringify(window.TAL.S().set.lim)));
+    /* every other control of the tab: [name, what C changes after B's panel is drawn, B's tap, the saved settings are right]. The two switches: C flips the SAME one, the tap still ends opposite to what B showed */
+    for (const [name, before, after, tapJs, good] of [
+      ['no limit', '', 'l.bed = 21;', chipB('ללא הגבלה'), s => s.lim.today && s.lim.today.none === 1 && s.lim.bed === 21],
+      ['like every day', '', 'l.bed = 20;', chipB('↺ כמו כל יום'), s => s.lim.today === null && s.lim.bed === 20],
+      ['end now', '', 'l.bed = 19;', chipB('⏹ לסיים עכשיו'), s => s.lim.today && s.lim.today.min != null && s.lim.bed === 19],
+      ['daily minutes', '', 'l.bed = 18;', rowB('דקות ביום', '60'), s => s.lim.daily === 60 && s.lim.bed === 18],
+      ['bed hour', '', 'l.daily = 45;', rowB('לא לשחק אחרי', '20:00'), s => s.lim.bed === 20 && s.lim.daily === 45],
+      ['finish switch', 'delete l.nofin;', 'l.nofin = 1; l.daily = 30;', chipB('לסיים את מה שהתחיל'), s => s.lim.nofin === 1 && s.lim.daily === 30],
+      ['stop-when-done switch', 'delete l.stopDone;', 'l.stopDone = 1; l.daily = 90;', chipB('לעצור אותו כשסיים את משימות היום'), s => s.lim.stopDone === 1 && s.lim.daily === 90],
+    ]) {
+      if (before) await change(before);
+      await open(); await change(after); set = await tapB(tapJs);
+      ok('#6565 ' + name + ': saved on the panel opened before a synced change, the other change kept', !!good(set), JSON.stringify(set.lim));
+    }
   }
   ok('no page errors', !errs.length, errs.join(' | '));
   await b.close(); srv.close(); L.finish('timelimit-' + L.variant, res);
