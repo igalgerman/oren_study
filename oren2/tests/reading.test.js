@@ -201,8 +201,12 @@ const STUB = () => {
     th.nk = nk0;
     O.save.set.rh = { m: 'read' };   /* a spoken line that holds only the instruction: letters or a word of it are not the word to read */
     const own = ['אִי', 'תְּמוּנָה'].map(w => [window.__fullSpell(w), window.__fullSpell(said('read-wp', { pr: `<div class="bigw">${w}</div><div class="qq">אֵיזוֹ תְּמוּנָה מַתְאִימָה לַמִּלָּה?</div>`, say: 'אֵיזוֹ תְּמוּנָה מַתְאִימָה לַמִּלָּה?' }))]);
-    window.__fast = false; return { ASK, bad, named, lead, twice, own, shown, told, leads, stShown, n: [words.length, S.length, st.length, old.length] };
+    /* #6559 the first question of a round: the goal line, then the sentence, then its question, with and without the question's own say */
+    const X = S[0], order = [true, false].map(say => { window.FRIEND.goal('נִמְצָא אִי בַּיָּם.');
+      const s = bone(said('rb2-sent-1', Object.assign({ pr: `<div class="sent">${X.t}</div><div class="qq">${X.q}</div>` }, say ? { say: T.spk(X.q) } : {}))); return [say, s === bone('נִמְצָא אִי בַּיָּם. ' + X.t + ' ' + X.q), s]; });
+    window.__fast = false; return { order, ASK, bad, named, lead, twice, own, shown, told, leads, stShown, n:[words.length, S.length, st.length, old.length] };
   });
+  for (const [say, right, s] of cut.order) ok(`#6559 read: the first question ${say ? 'with' : 'without'} its own say: goal, sentence, question`, right, s);
   for (const [w, s] of cut.own) ok(`#6112 read: with a spoken line that holds only the instruction, ${w} is still said, once`, s === w + ' ' + cut.ASK, s);
   ok('#6112 read: every bank word, sentence and story question is said exactly once, before its question', new Set(cut.shown).size > 2 && !cut.twice.length, JSON.stringify(cut.shown) + ' | ' + cut.twice.length + ' broken: ' + cut.twice.join(' | '));
   ok('#6157 try + alone, every nikud step: no story question is said when it appears, and a sentence keeps its whole question', new Set(cut.stShown).size > 1 && !cut.told.length, new Set(cut.stShown).size + ' spellings shown | ' + cut.told.length + ' broken: ' + cut.told.join(' | '));

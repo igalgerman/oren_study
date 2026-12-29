@@ -337,6 +337,12 @@ const path = require('path');
       ok('#6122 voices: clips no longer in the list make room, oldest first; the ones in the list stay', r.audio.size === 1500 && all.slice(0, 200).every(u => r.audio.has(u)) && r.gone.length === 147 && r.gone[0] === old[0] && r.last.ok === 1500, r.audio.size + ' ' + r.gone.length); }
     { const r = await load(all.slice(0, 10), all.slice(0, 30).map(rel), async u => new Response('x', { status: u === clip(12) ? 404 : 200 }));
       ok('#6122 voices: a clip the server does not have is not counted as saved', r.audio.size === 29 && r.last.ok === 29 && r.last.fail === 1, JSON.stringify(r.last)); }
+    // #6559 the clips that did not fit are counted apart from the ones the server does not have
+    { const r = await load(all.slice(0, 1400), all.map(rel)), some = await load(all.slice(0, 10), all.slice(0, 30).map(rel), async u => new Response('x', { status: u === clip(12) ? 404 : 200 }));
+      ok('#6559 voices: 2000 clips: the 500 over the limit are told; with room for all, none', r.last.over === 500 && some.last.over === 0 && some.last.fail === 1, JSON.stringify([r.last, some.last])); }
+    { const said = [], d = device({ full: true, net: async () => new Response('new') });
+      await d.fire('message', { data: { type: 'prefetch', urls: all.slice(0, 30).map(rel) }, source: { postMessage: m => said.push(m) } }); const last = said.pop();
+      ok('#6559 voices: storage full: every refused clip is told as one that did not fit', last.left === 0 && last.ok === 0 && last.over === 30 && last.fail === 0, JSON.stringify(last)); }
     // storage full: the cache refuses every write
     { const d = device({ full: true, saved: [clip(1)], net: async u => new Response('net ' + new URL(u.url || u).pathname) }); d.page.set('/', new Response('old page'));
       const get = async u => { const r = await d.fire('fetch', { request: new Request('https://oren.test' + u) }).catch(e => new Response(String(e), { status: 599 })); return r.status + ' ' + await r.text(); };
