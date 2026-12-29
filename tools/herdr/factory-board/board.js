@@ -484,6 +484,22 @@ function tasksFold(b) {
     reasons: ['blocked', 'parked'].filter(k => P[k].n).map(k => ({ title: k === 'blocked' ? `למה ${P[k].n} מחכות למשימה אחרת` : `למה ${P[k].n} אחר כך`, chips: (P[k].groups || P[k].reasons || []).map(r => `${cutWord(r.why, 60)} ${r.n}`) })) }
 }
 
+// #6455: both limits (week and 5 hours): percent used, the even pace since the last drop, the reset, which one holds the workers, measured or estimated, the split
+function limitLines(L) {
+  if (!L || typeof L !== 'object') return []
+  const pc = x => isN(x) ? `${Math.round(x)}%` : 'לא ידוע'
+  const one = (name, w, pace) => w && isN(w.pct) ? `${name}: נוצלו ${pc(w.pct)}. ${pace}: ${pc(w.even)}${w.reset ? `. מתאפס ${resetHe(w.reset)}` : ''}.` : `${name}: אין קריאה.`
+  const S = L.split && typeof L.split === 'object' ? L.split : null
+  const pt = x => isN(x) ? x.toFixed(1) : 'לא ידוע'
+  const out = [
+    { t: one('השבוע', L.week, 'קצב אחיד מאז הירידה האחרונה'), tone: 'text' },
+    { t: one('חלון 5 השעות', L.five, 'קצב אחיד'), tone: 'text' },
+    { t: `מגביל עכשיו: ${L.binding === '5h' ? 'חלון 5 השעות' : 'השבוע'}. עלות עובד: ${L.estimate ? 'הערכה' : 'נמדדה'}.`, tone: L.binding === '5h' ? 'need' : 'text' },
+  ]
+  if (S) out.push({ t: `נקודות שבוע ב-24 שעות: עובדים ${pt(S.workers)}, בדיקות ${pt(S.reviews)}, תפקידי ניהול ${pt(S.control)}, כל השאר ${pt(S.else)}${isN(S.else) && S.else_unknown ? ' ועוד חלק לא ידוע' : ''}.`, tone: 'mute' })
+  return out
+}
+
 function budgetFold(b, showPaid, now) {
   const prov = providersOf(b, now).rows   // #5061 (owner 21 Dec): the per-provider week rows live here, under the one week number
   const wk = (Array.isArray(b.tiles) ? b.tiles : []).find(x => x && x.key === 'week'), u = b.usage && typeof b.usage === 'object' ? b.usage : {}, C = b.credit && typeof b.credit === 'object' ? b.credit : null
@@ -491,12 +507,14 @@ function budgetFold(b, showPaid, now) {
   const summary = [{ t: isN(u.week) ? `נוצלו ${Math.round(u.week)}% מהשבוע` : 'השבוע: אין קריאה', tone: 'mute' }]
   const others = (b.providers && Array.isArray(b.providers.rows) ? b.providers.rows : []).filter(r => r && typeof r === 'object' && r.name !== 'claude' && r.state !== 'off')
   if (others.length) summary.push({ t: `· ${others.map(r => `${PROV_NAME[r.name] || r.title} ${isN(r.week) ? `${r.week}%` : 'לא ידוע'}`).join(', ')}`, tone: 'mute' })   // the closed line names the others' week too
+  if (b.limits && b.limits.five && isN(b.limits.five.pct)) summary.push({ t: `· 5 שעות ${Math.round(b.limits.five.pct)}%`, tone: b.limits.binding === '5h' ? 'need' : 'mute' })
   const lines = []
   const reset = resetHe(u.week_reset)
   const ahead = wk && String(wk.why || '').match(/צפי (\d+)%/), resetAt = reset.match(/^(\S+) (\d{1,2}:\d{2})$/)
   if (wk && !wk.unknown && isN(wk.value) && ahead && resetAt) lines.push({ t: `השבוע נוצלו ${wk.value}% מהתקציב. בקצב הזה ינוצלו כ-${ahead[1]}% עד האיפוס ב${resetAt[1]} ב-${resetAt[2]}. זו הערכה.`, tone: 'text' })
   else if (wk && !wk.unknown && isN(wk.value)) lines.push({ t: dot(`השבוע נוצלו ${wk.value}% מהתקציב. ${String(wk.why || '').replace(/[.\s]+$/, '')}${reset ? `. האיפוס ${reset}` : ''}`), tone: 'text' })
   else lines.push({ t: dot(`השבוע: אין קריאה עדכנית${wk && isN(wk.at) ? ` מאז ${wk.at_local}` : ''}${isN(u.week) ? `, הקריאה האחרונה ${u.week}%` : ''}`), tone: 'mute' })
+  lines.push(...limitLines(b.limits))
   if (P) {
     const used = Math.round(P.left) <= 0, days = P.runs_out_days
     const soon = used ? '' : isN(days) ? (Math.round(days) <= 1 ? 'ייגמר בתוך יום' : Math.round(days) === 2 ? 'ייגמר בעוד כיומיים' : `ייגמר בעוד כ-${Math.round(days)} ימים`) : ''

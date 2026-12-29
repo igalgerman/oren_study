@@ -347,7 +347,7 @@ function restoreDraft(el,k){const d=drafts[k],t=el.querySelector('.free textarea
 async function answer(q,a,el){
  if(busy)return;busy=true;el.classList.add('wait');
  /* a to-do tap is not an answer: it asks the done check (the twin of the chat card's tap_todo, #3405); a question goes through the answer API as before */
- const r=await (q.todo?api('todo-tap',{method:'POST',body:JSON.stringify({repo:q.repo,key:q.key})}):api('answer',{method:'POST',body:JSON.stringify({repo:q.repo,key:q.key,answer:a,via:'console'})})).catch(()=>null);
+ const r=await (q.todo?api('todo-tap',{method:'POST',body:JSON.stringify({repo:q.repo,key:q.key})}):api('answer',{method:'POST',body:JSON.stringify({repo:q.repo,key:q.key,answer:a})})).catch(()=>null);
  busy=false;
  let m=el.querySelector('.err');if(!m){m=document.createElement('p');m.className='err';el.appendChild(m);}
  if(r&&r.s===200){const d=dkey(q);delete drafts[d];recent[d]=1;el.classList.remove('wait');el.innerHTML='<p class="ans">✓ נשלח '+hm(Date.now())+'</p>';await load();return;}      /* #3737 'נשלח' with the time */
@@ -498,7 +498,7 @@ const EVT={
  worker_queued:['work','i-work',()=>'עובד מחכה בתור להתחלה'],
  workers_unknown:['work','i-q',()=>'לא ידוע כמה עובדים עובדים עכשיו'],
  work_finished:['work','i-work',T=>'עובד סיים את '+of(T)+' והעביר לסקירה'],
- provider_moved:['work','i-chip',(T,e)=>'העבודה על '+of(T)+' עברה מ-'+(PVN[dv(e,'from')]||dv(e,'from')||'ספק אחר')+' ל-'+(PVN[dv(e,'to')]||dv(e,'to')||'ספק אחר')+PVW(dv(e,'why'))],
+ provider_moved:['work','i-chip',(T,e)=>'העבודה על '+of(T)+' עברה מ-'+(PVN[dv(e,'from')]||esc(dv(e,'from'))||'ספק אחר')+' ל-'+(PVN[dv(e,'to')]||esc(dv(e,'to'))||'ספק אחר')+PVW(dv(e,'why'))],
  provider_stuck:['prob','i-warn',T=>'אף ספק לא יכול לקחת את '+of(T)+': היא ממתינה'],
  work_held:['work','i-work',T=>'העבודה על '+of(T)+' נעצרה וממתינה'],
  work_resumed:['work','i-work',T=>'העבודה על '+of(T)+' התחדשה'],

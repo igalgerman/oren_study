@@ -265,7 +265,7 @@ def run_cmd(c, ctl, now):
         (R.RUNS / "override.json").write_text(json.dumps(ov), encoding="utf-8")
         if R.auto_on(): console_rule(c["arg"], now)
         return True, "mode " + c["arg"]
-    if k == "approve":      # #4713 arg = JSON {"ref","quote","channel": "app"|"console"}: rows from the answer-key door (console) proved the owner; rows from the MCP answer_card (app): #4820 owner 19 Dec, the same power as the inspector chat; ONE function records it
+    if k == "approve":      # #4713 arg = JSON {"ref","quote","channel": "app"|"console"}: queued only by the chat's answer_card (app; #5709: the page's command route takes no approve): #4820 owner 19 Dec, the same power as the inspector chat; ONE function records it
         try: a = json.loads(c.get("arg") or "{}"); ch = a.get("channel") if a.get("channel") in ("app", "console") else "console"
         except Exception: return False, "bad approve, nothing done"
         import qwin
@@ -324,14 +324,16 @@ def tick(now=None, c=None, http=None, model_fn=None, gov_fn=None, repo=None, ctl
                 st["tried"] = now
                 if model_fn is not None: build_model(now, model_fn); st = {**st, **{k: v for k, v in _load().items() if k in MODEL_KEYS}}      # a test's own model: built here, as before
                 else: threading.Thread(target=build_model, args=(now,), name="console-model", daemon=True).start()      # #5068: off the 20 s step
+            since = now - st.get("pushed", 0)
+            # Commands and the journal model keep their own schedules.
+            if since < MIN_GAP_S: return bool(st.get("pull_failed"))
             b = (board_fn or board_build)(now)                         # #3397: the one snapshot; the lists and numbers below are a cut of it
             if repo is None:
                 import ghcache; repo = ghcache.REPO
             pv, rec = providers_now()
             body = payload(repo, b, (gov_fn or governor)(), ctl.frozen, mode_text(now), mission=mission_text(), ask_ai=R.CFG.get("console_msgs", False) is True, prov=pv, rec=rec)
             digest = hashlib.sha1(json.dumps(stable(body), sort_keys=True).encode()).hexdigest()
-            since = now - st.get("pushed", 0)
-            if (digest != st.get("digest") and since >= MIN_GAP_S) or since >= PUSH_EVERY_S:
+            if digest != st.get("digest") or since >= PUSH_EVERY_S:
                 code, _ = http("POST", c["url"].rstrip("/") + CS.STATE_PATH, c["push_key"], body)
                 if code == 200: st["digest"], st["pushed"] = digest, now
                 else: log(f"state not pushed (HTTP {code}); retried next tick"); failed = True

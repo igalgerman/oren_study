@@ -115,7 +115,7 @@ def apply(gv: GovernorState, now, target, prev_zero=False, floor=1, on=ON_SHARE,
             lanes = int(out.get("lanes", floor))
             return {**out, "lanes": lanes if most is None else min(lanes, most), "why": f"{why}; {out.get('why', '')}"}
         if gv.get("stop") or not gv.get("rates") or gv.get("week_pct") is None or not gv.get("week_reset") or gv["week_reset"] <= now: return out
-        carried = gv["rates"].get("source") == "carried"      # #3993: a carried cost is not a measurement (it was 3x too high on 11-14 Dec): it never switches workers off on a share; #4012: only a week with NO spare at all (spare <= 0, independent of the cost) still gets the weekly-reset zero
+        carried = gv["rates"].get("source") in ("carried", "estimate")      # #6455      # #3993: a carried cost is not a measurement (it was 3x too high on 11-14 Dec): it never switches workers off on a share; #4012: only a week with NO spare at all (spare <= 0, independent of the cost) still gets the weekly-reset zero
         # A cost with source default (0.7/h assumed after a carried cost expires, not measured) can on purpose start a 1 h budget 0; then the floor worker runs.
         f = forecast_at(gv, now, floor)
         if f is None: return out

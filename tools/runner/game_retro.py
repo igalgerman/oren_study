@@ -200,6 +200,8 @@ def tick(now, st, gh, repo, alarm, forms=None, launch=None, ask=None, put=None, 
 def main(argv):
     """`game_retro.py report <YYYY-MM-DD>`: the day's report on stdout, for the play-data user's timer (tools/move/data_jobs.py)."""
     if len(argv) != 2 or argv[0] != "report" or not re.fullmatch(r"\d{4}-\d\d-\d\d", argv[1]): print("usage: game_retro.py report <YYYY-MM-DD>", file=sys.stderr); return 2
-    ok, text = ask_claude(build_prompt(argv[1])); print(text); return 0 if ok else 1
+    ok, text = ask_claude(build_prompt(argv[1])); print(text)
+    if ok: return 0
+    import job_reason; job_reason.say("error type NoReport"); return 1   # #6441
 
 if __name__ == "__main__": sys.exit(main(sys.argv[1:]))

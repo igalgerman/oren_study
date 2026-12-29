@@ -35,7 +35,7 @@ R.stat(3, "pack", "worker_done", where="remote"); assert (rows(3)[-1]["input"], 
 # 4. guard: every run kind with a model call has a path that copies its TOKENS line (note_tokens with its role), and every cloud prompt of a run
 #    kind asks for it; the auto-resume and the failed resolve start mark their line no-call. A new run kind without one fails here.
 src = "\n".join(Path(__file__).with_name(name).read_text(encoding="utf-8")
-                for name in ("runner.py", "runner_resume.py"))
+                for name in ("runner.py", "runner_resume.py", "runner_review.py"))
 noted = set(re.findall(r'note_tokens\(n, "(\w+)"', src))
 missing = sorted(set(M.RUN_ROLE.values()) - noted)
 assert not missing, f"run roles with a model call but no note_tokens (their run lines carry no tokens): {missing}"
@@ -102,4 +102,86 @@ os.environ["CLAUDE_CONFIG_DIR"] = str(config)
 assert RT.line(sid="active") == "TOKENS: input=10 output=2 cache_read=30", RT.line(sid="active")
 assert RT.line(sid="missing") == "TOKENS: input=0 output=0 cache_read=0", "never report a different session when the ID is known"
 assert RT.line(path=main) == RT.line(sid="active"), "an explicit main transcript must include its subagents"
+# A live prompt reload between reading a verdict and logging it keeps the usage.
+import importlib
+review_body = "VERDICT: PASS\nTOKENS: input=12 output=3 cache_read=4"
+R.remote_review(13, 130, "", lambda *args: {"ok": True},
+                lambda: {"state": "done", "line": "VERDICT: PASS", "body": review_body,
+                         "comments": ["VERDICT: PASS"]},
+                lambda s: None, lambda: 0, task=R.TOKEN_NOTE)
+importlib.reload(R.token_settlement)
+importlib.reload(R)
+R.RUNS = Path(RUNS)
+R.stat(13, "pack", "review_pass", where="remote")
+assert M.zero_token_check(rows(13))[0], rows(13)
+assert rows(13)[-1]["input"] == 12, rows(13)
+
+# Quiet-PR completion is usable immediately. A later receipt updates just its
+# original worker row, even when a newer run of the same issue also has usage.
+import stats
+import token_settlement as TS
+from unittest.mock import patch
+
+prompts = []
+late = ["TOKEN-RUN: " + "f" * 32 + "\nTOKENS: input=900 output=1 cache_read=1"]
+def worker_status():
+    return {**byp, "comments": late.copy()}
+with patch.object(R, "_tools_issue", return_value=True), patch.object(R, "TOKEN_GRACE_S", 0):
+    assert R.remote_worker(
+        14, "pack", True, lambda n, prompt, cwd: prompts.append(prompt) or {"ok": True},
+        worker_status, lambda s: None, lambda: 0,
+    ) == byp["line"]
+R.stat(14, "pack", "worker_done", where="remote")
+R.stat(14, "pack", "start")
+R.note_tokens(14, "worker", ["TOKENS: input=100 output=8 cache_read=4"])
+R.stat(14, "pack", "worker_done", where="remote")
+assert not M.zero_token_check(M.jsonl("stats.jsonl", runs=Path(RUNS))[-3:])[0]
+receipt = re.search(r"TOKEN-RUN: [a-f0-9]{32}", prompts[0])[0]
+late.extend(["TOKENS: input=999 output=1 cache_read=1",
+             "RESULT: DONE https://p\n" + receipt + "\nTOKENS: input=20 output=3 cache_read=6"])
+for _ in range(2):
+    TS.settle(Path(RUNS), lambda n: late if n == 14 else [])
+worker_rows = [r for r in stats.read_events(Path(RUNS) / "stats.jsonl")
+               if r.get("issue") == 14 and r["event"] == "worker_done"]
+assert [r["input"] for r in worker_rows] == [20, 100], worker_rows
+assert M.zero_token_check(worker_rows)[0]
+assert len([r for r in rows(14) if r["event"] == "tokens_settled"]) == 1
+
+# Codex reports per-turn usage in its JSON output even when the rollout cannot
+# be read from the factory account.
+import codex_task
+out = "\n".join(map(json.dumps, [
+    {"type": "thread.started", "thread_id": "t"},
+    {"type": "turn.completed", "usage": {"input_tokens": 15, "cached_input_tokens": 5, "output_tokens": 3}},
+    {"type": "turn.completed", "usage": {"input_tokens": 10, "cached_input_tokens": 6, "output_tokens": 2}},
+    {"type": "item.completed", "item": {"type": "agent_message", "text": "RESULT: DONE"}},
+]))
+codex = codex_task.parse(out, "", 0, False)
+R.stat(15, "codex", "worker_done", harness="codex", **codex["tokens"])
+assert M.zero_token_check(rows(15))[0]
+assert [rows(15)[-1][k] for k in M.TOK_FIELDS] == [14, 5, 11]
+
+# Reusing a completed tester claim must not book another model call.
+with patch.object(R, "tester_claim", return_value=("answered", {}, {"body": "TEST: PASS", "line": "TEST: PASS"}, "")):
+    assert R.claimed_tester(16, 160, "T2", None, None, lambda: 0)[1] == "TEST: PASS"
+R.stat(16, "pack", "test_pass")
+assert rows(16)[-1].get("via") == "none", rows(16)
+assert "0 of 0" in M.zero_token_check(rows(16))[1]
+
+# A resumed lane can also reuse the finding before it attempts a tester claim.
+assert R.tester_gate(17, "VERDICT: PASS", lambda level: 1 / 0,
+                     existing={"line": "TEST: FAIL repro", "body": "TEST: FAIL repro"})[0] == "fix"
+R.stat(17, "pack", "test_fail")
+assert rows(17)[-1].get("via") == "none", rows(17)
+
+# A resolver that timed out can report after the lane has recorded its end.
+sent = []
+R.remote_task(18, "Resolve the merge.", lambda n, prompt, cwd: sent.append(prompt) or {"ok": True},
+              lambda: {"state": "working"}, lambda s: None, lambda: 0, timeout_s=0)
+R.stat(18, "pack", "resolve_done", where="remote")
+assert not M.zero_token_check(rows(18))[0]
+marker = re.search(r"TOKEN-RUN: [a-f0-9]{32}", sent[0])[0]
+TS.settle(Path(RUNS), lambda n: [marker + "\nTOKENS: input=8 output=1 cache_read=11"] if n == 18 else [])
+resolve = [r for r in M.jsonl("stats.jsonl", runs=Path(RUNS)) if r["issue"] == 18]
+assert len(resolve) == 1 and resolve[0]["input"] == 8 and M.zero_token_check(resolve)[0], resolve
 print("ok")

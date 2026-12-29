@@ -20,7 +20,8 @@ def who(e): return None if e is None else (e["provider"], e["mode"], e["model"],
 # the owner's table (21 Dec)
 cl, cx = C["providers"]["claude"], C["providers"]["codex"]
 check((cl["enabled"], cl["local"], cl["online"], cl["five_hour_limit"], cl["week_aim"], cl["stop_pct"]) == (True, False, True, 0, 100, 0), "claude row")
-check((cx["enabled"], cx["local"], cx["online"], cx["stop_pct"], cx["limit_pct"], sorted(cx["models"])) == (True, True, False, 50, 60, ["astra", "sol"]), "codex row")
+check((cx["enabled"], cx["local"], cx["online"], cx["week_aim"], cx["stop_pct"], cx["limit_pct"], sorted(cx["models"])) == (True, True, False, 75, 75, 80, ["astra", "sol"]), "codex row")
+check(P.pace(C, {"codex": {"pct": 50, "reset": NOW + 1.5 * 86400}}, "codex", NOW) < 0, "#6599: 50% used late in the week is behind the pace")
 check(not C["providers"]["agy"]["enabled"] and not C["providers"]["opencode"]["enabled"], "agy and opencode are disabled stubs")
 check(C["grades"]["start"]["astra.high"] == 92.9 and {k: v for k, v in C["grades"]["start"].items() if k.split(".")[0] in ("opus", "sonnet")} ==
       {"opus.high": 91.24, "opus.medium": 91.63, "opus.low": 91.12, "sonnet.high": 89.14, "sonnet.medium": 86.35}, "start grades = the leaderboard totals (opus, sonnet: the 5.6 scores, #5112)")
@@ -35,14 +36,14 @@ check(P.need_of(["model:opus", "tier:small"], C)[0] == "small", "a tier label wi
 # the pick
 pk = lambda labels, st=None, use=USE, role="worker", **k: P.pick(C, role, labels, st or {}, use, NOW, **k)
 check(who(pk(["model:sonnet"])) == ("codex", "local", "sol", "low"), f"standard, near tie (sol low 86.0, sonnet medium 86.35): the provider behind its pace: {who(pk(['model:sonnet']))}")
-ahead = {**USE, "codex": {"pct": 50}}
+ahead = {**USE, "codex": {"pct": 75}}
 check([who(pk([f"tier:{t}"], use=ahead)) for t in ("standard", "strong")] == [("claude", "online", "sonnet", "medium")] * 2, "Claude only: sonnet medium is enough for standard and for strong work (#5112)")
 check(who(pk(["model:opus"])) == ("codex", "local", "sol", "low"), f"strong, near tie: the provider behind its pace: {who(pk(['model:opus']))}")
 check(who(pk(["model:opus"], use={**USE, "codex": {"pct": 45, "reset": NOW + 6 * 86400}}))[0] == "claude", "strong, near tie: Codex ahead of its pace -> Claude")
 every = [e for t in P.TIERS for e in [pk([f"tier:{t}", "effort:high"])]]
 check(all(e["model"] not in ("fable", "haiku") for e in every if e) and "fable" not in {e["model"] for e in P.entries({**C, "providers": {"claude": {**cl, "models": {**cl["models"], "fable": ["medium"]}}}})}, "Fable is never picked, Haiku never works")
 check(who(pk(["model:sonnet", "provider:codex"]))[0] == "codex", "a provider: label pins")
-check(who(pk(["model:sonnet", "provider:codex"], use={**USE, "codex": {"pct": 50}}))[0] == "claude", "a pinned provider at its stop line: the task still moves")
+check(who(pk(["model:sonnet", "provider:codex"], use={**USE, "codex": {"pct": 75}}))[0] == "claude", "a pinned provider at its stop line: the task still moves")
 C2 = {**C, "providers": {**C["providers"], "codex": {**cx, "roles": ["worker"]}}}
 check(who(P.pick(C2, "reviewer", [], {}, USE, NOW, avoid="claude"))[0] == "claude", "a reviewer: another provider only when one can review")
 check(who(pk([], role="reviewer", avoid="claude")) == ("codex", "local", "astra", "low") and who(pk([], role="tester", skip=["claude"]))[0] == "codex", "#6174: Codex can review (Astra only) and test")
@@ -55,8 +56,9 @@ C2 = C
 check(P.pick(C2, "reviewer", ["model:opus"], {}, USE, NOW, avoid="claude")["provider"] == "codex" and P.pick(C2, "reviewer", ["model:opus"], {}, USE, NOW, avoid="codex")["provider"] == "claude", "a reviewer prefers a provider other than the implementer's")
 
 # week lines
-check(all(e["provider"] == "claude" for e in P.usable(C, {}, {"codex": {"pct": 50}}, "worker", NOW)), "Codex at 50%: no new task")
-check(P.word(C, {}, {"codex": {"pct": 49}}, "codex", NOW) == "working" and P.word(C, {}, {"codex": {"pct": 50}}, "codex", NOW) == "no new tasks" and P.word(C, {}, {"codex": {"pct": 60}}, "codex", NOW) == "blocked", "the state word")
+check(any(e["provider"] == "codex" for e in P.usable(C, {}, {"codex": {"pct": 74}}, "worker", NOW)), "Codex at 74%: a new task may start")
+check(all(e["provider"] == "claude" for e in P.usable(C, {}, {"codex": {"pct": 75}}, "worker", NOW)), "Codex at 75%: no new task")
+check([P.word(C, {}, {"codex": {"pct": n}}, "codex", NOW) for n in (74, 75, 79, 80)] == ["working", "no new tasks", "no new tasks", "blocked"], "the state word")
 check(P.word(C, {}, {"claude": {"pct": 99}}, "claude", NOW) == "working" and P.word({"providers": {"claude": {**cl, "online": False}}}, {}, {}, "claude", NOW) == "off", "Claude has no stop line; no mode on = off")
 
 # FALLBACK: a provider blocked on purpose, for every reason, and the task moves
@@ -129,8 +131,8 @@ check(rec["implementer"]["model"] == "opus" and rec["implementer"]["weaker"] and
 # readings: Codex is read at most once in 5 minutes
 r, n = tmp(), []
 rd = lambda: n.append(1) or {"pct": 7, "at": NOW}
-P.usage_now(r, NOW, rd); P.usage_now(r, NOW + 100, rd); check(len(n) == 1 and P.usage_now(r, NOW + 400, rd)["codex"]["pct"] == 7 and len(n) == 2, "the Codex reading is cached")
-P.codex_usage = lambda: n.append(1); P.view(C, tmp(), NOW); check(len(n) == 2 and P.view(C, tmp(), NOW)["rows"][1]["week"] is None, "a screen never starts a Codex read; no reading = unknown, not 0")
+P.usage_now(r, NOW, rd); P.usage_now(r, NOW + 100, rd); check(len(n) == 2 and P.usage_now(r, NOW + 400, rd)["codex"]["pct"] == 7 and len(n) == 4, "the readings (Codex, agy) are cached")
+P.codex_usage = lambda: n.append(1); P.view(C, tmp(), NOW); check(len(n) == 4 and P.view(C, tmp(), NOW)["rows"][1]["week"] is None, "a screen never starts a Codex read; no reading = unknown, not 0")
 
 # #6188 the choice among good-enough models: measured cost per merged task, week pace as the tie break, never the lowest grade
 def task(n, key, cost, ok=True, tier="standard", more=(), merged=True, at=NOW - 86400):

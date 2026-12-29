@@ -16,7 +16,7 @@
   python3 oren2/ci/deploy_ci.py voice <db id>         #5789: deploy.sh, production: the voice clip databases, created once and bound as VOICE1 / VOICE2
   python3 oren2/ci/deploy_ci.py voicemove <url>       #5789: move the old voice clips into them (POST <url>/api/tts/move until done, the daily limit or 38 minutes)
   python3 oren2/ci/deploy_ci.py upload <folder>       #6242: deploy.sh's last step: the folder (cf/dist/site) to the Pages project (wrangler, pinned); prints 'ok <url>'
-  python3 oren2/ci/deploy_ci.py plan                  which sha to deploy (env EVENT, RUN_SHA, MAIN_SHA, GREEN_SHA) -> output sha ("" = skip)"""
+  python3 oren2/ci/deploy_ci.py plan                  which sha to deploy (env EVENT, MAIN_SHA, GREEN_SHA) -> output sha ("" = skip)"""
 import json, os, re, secrets, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 UA = {"user-agent": "oren-deploy-smoke"}
@@ -136,24 +136,30 @@ def smoke_recover(urls, check, redeploy=None):
         return True, "Smoke failed, one recovery redeploy ran and the smoke passes now: recovered; production answers now: yes" + note
     return False, "ALARM: smoke failed, the one recovery redeploy did not help; production answers now: NO. Check the site by hand" + note
 
-def plan(event, run_sha, main_sha, green_sha, attempted, shipped_changed):
-    """Pure: -> (sha to deploy or "", why). workflow_run: the commit whose tests just went green, only if it is still the newest main.
-    schedule (every 15 min): the newest green main, so a skipped/cancelled run never leaves merged work off the site.
-    Both skip a sha whose deploy was already tried (no double deploy, no failing again every 15 min). Manual run: always the newest main."""
+def plan(event, main_sha, green_sha, attempted, shipped_changed, older, rerun=False):
+    """Pure: -> (sha to deploy or "", why). After green tests and every 15 min: the newest green commit on main, also while a newer one still
+    tests (#6376). Skipped: a sha whose deploy was already tried (no double deploy, no failing again every 15 min; #6561 a re-run of the
+    workflow run may try it again) and one older than the last tried deploy. Manual run: always the newest main."""
     if event == "workflow_dispatch": return main_sha, "manual run: newest main"
-    sha = run_sha if event == "workflow_run" else green_sha
-    if not sha: return "", "no green commit on main yet"
-    if event == "workflow_run" and sha != main_sha: return "", f"main moved on to {main_sha}; that commit deploys after its tests"
-    if attempted(sha): return "", f"{sha} was already deployed (or tried)"
-    if not shipped_changed(sha): return "", "shipped files match the last successful production deploy"
-    return sha, "newest green main" if event == "schedule" else "tests green on the newest main"
+    if not green_sha: return "", "no green commit on main yet"
+    if not rerun and attempted(green_sha): return "", f"{green_sha} was already deployed (or tried)"
+    if older(green_sha): return "", f"{green_sha} is older than the last deploy"
+    if not shipped_changed(green_sha): return "", "shipped files match the last successful production deploy"
+    return green_sha, "newest green commit on main"
 
-def guard(event, sha, main_sha, green_sha):
+def is_rerun(env):
+    """#6561: a re-run of a workflow run (GitHub sets GITHUB_RUN_ATTEMPT in every step: 1 = the first run), e.g. the watchdog's one re-run of a flaky deploy."""
+    return int(env.get("GITHUB_RUN_ATTEMPT") or 1) > 1
+
+def guard(event, sha, green_sha, attempted, older, rerun=False):
     """Pure: -> (still current?, why). Run in the deploy job right before anything goes live: a run that waited (or was planned long ago)
-    must not put an older sha over a newer one. workflow_run: sha must still be the newest main; schedule: the newest green main. Manual: always deploys."""
+    must not put an older sha over a newer one, and two runs that picked the same sha deploy it once. sha must be the newest green commit,
+    not tried (a re-run may: its own first attempt is the try) and not older than the last tried deploy. Manual: always deploys."""
     if event == "workflow_dispatch": return True, "manual run"
-    want = main_sha if event == "workflow_run" else green_sha
-    return sha == want, "still the newest" if sha == want else f"{sha} is no longer the newest ({want} is); not deploying it"
+    if sha != green_sha: return False, f"{sha} is no longer the newest green commit ({green_sha} is); not deploying it"
+    if not rerun and attempted(sha): return False, f"{sha} was already deployed (or tried)"
+    if older(sha): return False, f"{sha} is older than the last deploy; not deploying it"
+    return True, "still the newest green commit"
 
 def switch(enabled):
     """#815: the one on/off switch (repo Actions variable DEPLOY_ENABLED). -> (on?, summary line). Off = a green no-op, never a failure."""
@@ -311,7 +317,7 @@ def voicemove(base, req=None, sleep=time.sleep, max_calls=3000, clock=time.monot
     after, n, moved, bad, fails, why = "", 8, 0, 0, 0, "call limit"
     left, start_left, had_failure = None, None, False
     end = clock() + MOVE_S
-    no_databases = "the site has no voice databases"
+    no_databases, daily = "the site has no voice databases", "daily limit, the rest on the next run"
     refused = "the site refused the voice key (VOICE_KEY, made by cf/tools/voicekey.js)"
 
     def move_batch(size, ask):
@@ -342,9 +348,9 @@ def voicemove(base, req=None, sleep=time.sleep, max_calls=3000, clock=time.monot
         elif left is not None:
             left -= batch_moved
         print("voice move: %d moved, %s left" % (moved, "?" if left is None else left), flush=True)
-        if not j.get("more"): why = "daily limit, the rest on the next run" if j.get("why") == "daily" else "done"; break
+        if not j.get("more"): why = daily if j.get("why") == "daily" else "done"; break
 
-    if why not in (no_databases, refused) and (had_failure or left is None):
+    if why not in (no_databases, refused, daily) and (had_failure or left is None):      # #6561 at the daily limit the worker does not count
         j = move_batch(1, ask=True)
         if j.get("refused"): why = refused
         if j.get("why") == "no voice databases": why = no_databases
@@ -356,7 +362,7 @@ def voicemove(base, req=None, sleep=time.sleep, max_calls=3000, clock=time.monot
     exact = start_left is not None and left is not None
     if exact and had_failure:
         moved = start_left - left
-    ok = not bad and why in ("done", "daily limit, the rest on the next run", "time limit, the rest on the next run", "call limit")
+    ok = not bad and why in ("done", daily, "time limit, the rest on the next run", "call limit")
     return ok, "voice move: %s%d moved, %s left, %d not verified (kept in the game database): %s" % ("" if exact else "at least ", moved, "?" if left is None else left, bad, why)
 
 def attempted_cache(sha):
@@ -366,6 +372,30 @@ def attempted_cache(sha):
                        capture_output=True, text=True)
     if p.returncode: raise SystemExit("could not read the Actions caches: " + p.stderr[:300])
     return key in json.loads(p.stdout or "[]")
+
+def repo_api(route):
+    p = subprocess.run(["gh", "api", f"repos/{os.environ.get('GITHUB_REPOSITORY', '')}/{route}"], capture_output=True, text=True, encoding="utf-8", timeout=30)
+    p.check_returncode()
+    return json.loads(p.stdout)
+
+def latest_cache(key, api):
+    """The newest Actions cache on main whose key starts with `key`; {} = none."""
+    rows = api(f"actions/caches?key={key}&ref=refs%2Fheads%2Fmain&sort=created_at&direction=desc&per_page=1")["actions_caches"]
+    return rows[0] if rows else {}
+
+def last_tried(api):
+    """-> (the commit of the last deploy try or "", its newest deploy-attempt cache on main)."""
+    cache = latest_cache("deploy-attempt-", api)
+    m = re.fullmatch(r"deploy-attempt-([0-9a-f]{40})", cache.get("key", ""))
+    return (m[1] if m else ""), cache
+
+def older_than_deployed(sha, api=repo_api):
+    """True = `sha` is behind the commit of the last deploy try, e.g. after a manual run of an untested main. An unreadable answer stops the run."""
+    try:
+        last = last_tried(api)[0]
+        return bool(last) and api(f"compare/{last}...{sha}")["status"] == "behind"
+    except (OSError, subprocess.SubprocessError, ValueError, TypeError, KeyError) as e:
+        raise SystemExit(f"could not check against the last deploy: {type(e).__name__} {(getattr(e, 'stderr', '') or '')[:300]}")
 
 def shipped_file(path):
     """Source inputs to the production workers and their database migrations."""
@@ -388,32 +418,18 @@ def shipped_file(path):
                         "ghhook_part.js", "make_console_worker.py", "worker_part.js"}
     return path == "oren2/cf/manifest.webmanifest"
 
-def shipped_changed_since_deploy(sha):
+def shipped_changed_since_deploy(sha, api=repo_api):
     """Compare only when the latest production attempt is confirmed successful."""
     from datetime import datetime
-    import re
-
-    repo = os.environ.get("GITHUB_REPOSITORY", "")
-    prefix = "deploy-attempt-"
-
-    def api(route):
-        response = subprocess.run(["gh", "api", f"repos/{repo}/{route}"],
-                                  capture_output=True, text=True, check=True, timeout=30)
-        return json.loads(response.stdout)
 
     try:
-        def latest_cache(key):
-            rows = api(f"actions/caches?key={key}&ref=refs%2Fheads%2Fmain&sort=created_at&direction=desc&per_page=1")
-            return next(iter(rows["actions_caches"]), {})
-
-        attempt = latest_cache(prefix)
-        key = attempt.get("key", "")
-        if not re.fullmatch(prefix + r"[0-9a-f]{40}", key):
+        previous, attempt = last_tried(api)
+        if not previous:
             return True
 
         # The existing workflow saves this cache after smoke and tour. Confirm that
         # its production job succeeded and that it owns the latest attempt marker.
-        tour = re.fullmatch(r"tour-last-(\d+)-(\d+)", latest_cache("tour-last-").get("key", ""))
+        tour = re.fullmatch(r"tour-last-(\d+)-(\d+)", latest_cache("tour-last-", api).get("key", ""))
         if not tour:
             return True
         run_id, run_attempt = tour.groups()
@@ -423,9 +439,10 @@ def shipped_changed_since_deploy(sha):
                    and datetime.fromisoformat(job["started_at"]) <= created < datetime.fromisoformat(job["completed_at"])
                    for job in jobs):
             return True
-        previous = key[len(prefix):]
         comparison = api(f"compare/{previous}...{sha}")
         files = comparison.get("files")
+        if comparison.get("status") == "identical":    # #6561: a full re-run of a run whose deploy is live already
+            return False
         # GitHub caps this list at 300 files. A non-ancestor base or incomplete diff cannot prove a no-op.
         if comparison.get("status") != "ahead" or files is None or len(files) >= 300:
             return True
@@ -616,15 +633,18 @@ def main(argv, attempted=attempted_cache):
     if len(argv) == 2 and argv[0] == "voicemove":
         ok, line = voicemove(argv[1]); _append("GITHUB_STEP_SUMMARY", line + "\n"); print(line); return 0 if ok else 1
     if argv == ["plan"]:
-        e = os.environ.get
-        sha, why = plan(e("EVENT", ""), e("RUN_SHA", ""), e("MAIN_SHA", ""), e("GREEN_SHA", ""),
-                        attempted, shipped_changed_since_deploy)
+        e = os.environ.get; read = {}
+        def api(route):      # both checks read the last deploy and the compare: one request each
+            if route not in read: read[route] = repo_api(route)
+            return read[route]
+        sha, why = plan(e("EVENT", ""), e("MAIN_SHA", ""), e("GREEN_SHA", ""), attempted,
+                        lambda s: shipped_changed_since_deploy(s, api), lambda s: older_than_deployed(s, api), is_rerun(os.environ))
         _append("GITHUB_OUTPUT", f"sha={sha}\n")
         text = (f"Deploy {sha}: {why}\n" if sha else f"Skipped: {why}\n"); _append("GITHUB_STEP_SUMMARY", text); print(text)
         return 0
     if argv == ["guard"]:
         e = os.environ.get
-        ok, why = guard(e("EVENT", ""), e("PLAN_SHA", ""), e("MAIN_SHA", ""), e("GREEN_SHA", ""))
+        ok, why = guard(e("EVENT", ""), e("PLAN_SHA", ""), e("GREEN_SHA", ""), attempted, older_than_deployed, is_rerun(os.environ))
         _append("GITHUB_OUTPUT", f"current={str(ok).lower()}\n")
         text = f"Guard: {why}\n"; _append("GITHUB_STEP_SUMMARY", text); print(text)
         return 0

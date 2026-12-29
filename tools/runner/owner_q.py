@@ -33,7 +33,7 @@ HERE = Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import runner as R
 import creator   # #4315: creator:<name> tag on every issue
-import ghcache, ghauth, trust, remote
+import ghcache, ghauth, trust, remote, testguard
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
 
 TITLE = NL.OWNER_Q_TITLE
@@ -330,7 +330,7 @@ def local_chat():
     return d if isinstance(d, dict) else {}
 
 def local_standing():
-    """#4488: the owner's standing merge approvals he gave in the inspector chat ([{issues, quote, at, revoked?}], written only by `qwin.py chat-standing`);
+    """#4488: the owner's standing merge approvals he gave in the inspector chat ([{issues, quote, question, at, until, revoked?}], written only by `qwin.py chat-standing`);
     [] when unreadable (an unreadable record approves nothing)."""
     try: d = json.loads(STANDING_STATE.read_text(encoding="utf-8"))
     except Exception: return []
@@ -572,7 +572,7 @@ def _gate_read(n, secs):
     finally: _T.focus = prev
     return ics, qcs
 
-def gate_read(n, tries=None, backoff=None, sleep=time.sleep):
+def gate_read(n, tries=None, backoff=None, sleep=testguard.retry_sleep):
     """#908: (issue comments, question comments) of issue n; a failed read is retried with a longer timeout and backoff. (None, ...) = still unreadable."""
     tries, backoff = tries or GATE_TRIES, GATE_BACKOFF if backoff is None else backoff
     wait = ghcache.waiting_allowed() and not ghcache.tick_cap()     # #4745: a watchdog tick (answers_tick's retire pass) never sleeps either: it slept 5+15 s backoff and reset waits per unreadable card
@@ -835,7 +835,7 @@ def _is_real_gh(f):
     try: return f is R.gh or (f.__name__ == "gh" and f.__code__.co_filename == R.gh.__code__.co_filename)
     except AttributeError: return False
 
-READ_SLEEP = lambda s: time.sleep(s)                 # #2127: tests set it to a no-op (the 1 s + 2 s retry waits cost ~70 s in test_owner_q)
+READ_SLEEP = testguard.retry_sleep                   # #2127 / #5547: the 1 s + 2 s retry waits take no time under a test
 READ_TRIES = 3                                       # #2093: a failed GraphQL read is tried again before comments() gives up
 
 def _read_retry(call, args, tries=None):
@@ -1189,7 +1189,9 @@ def _flush_one(gh=None, now=None):
                 a = MO.answered_head(mk[0], mk[1], p.get("gates") or None)
                 if a is None or (not a and not ghcache.quick_left()): _note_skipped(p); continue
                 if a: drop_pending(key_of(p["window"], p["question"]), "the owner already answered this head (#3935)"); continue
-            if not ghcache.quick_left(): break
+                his = MO.CARD_ALLOWED(mk[0], mk[1], p.get("gates"))      # #5299: a queued card of a change the Opus approver decides never goes out
+                if his is None: _note_skipped(p); continue
+                if not his: drop_pending(key_of(p["window"], p["question"]), MO.NOT_HIS); continue
             post(p["window"], p["question"], p.get("tail", ""), gh, p.get("gates", ()), **({} if now is None else {"now": now}))
     flush_answers(gh)
 
@@ -1635,7 +1637,7 @@ def _cid(c):
     return m[1] if m else ""
 
 def _iso(t):
-    try: return int(time.mktime(time.strptime(t, "%Y-%m-%dT%H:%M:%SZ"))) - time.timezone
+    try: return calendar.timegm(time.strptime(t, "%Y-%m-%dT%H:%M:%SZ"))      # #6493: not mktime: an hour off in summer time
     except (TypeError, ValueError): return 0
 
 def archive_plan(cs, now=None):
@@ -1769,7 +1771,7 @@ def _retire_merge_ok(gh=None):
         try:
             with in_repo(repo), MO.pass_reads():             # #4587: one PR read per card (pr_live keeps the body and labels approver_working needs)
                 qs = open_list(gh) or []
-                gone = MO.retire_stale(qs, MO.pr_live, lambda key, text="": mark_answered(key, text, gh), rejected=MO.approver_rejected, rerouted=MO.approver_working, declined_head=MO.declined, conflicting=MO.pr_conflicting, fixed=MO.reject_to_fix,
+                gone = MO.retire_stale(qs, MO.pr_live, lambda key, text="": mark_answered(key, text, gh), rejected=MO.approver_rejected, rerouted=MO.approver_working, declined_head=MO.declined, conflicting=MO.pr_conflicting, fixed=MO.reject_to_fix, not_owners=MO.not_owners,
                                      escalate=lambda q, pr, head: MO.escalate_rejected(q, pr, head, gh=gh))      # #3015: a rejected head's PASS card is replaced by the card that says the approver rejected
                 out += gone + MO.retire_duplicates([q for q in qs if q["key"] not in gone], lambda key, text="": mark_answered(key, text, gh))      # #3935: a second card for a head the owner answered leaves his list (no answer recorded)
         except Exception as e: _log(f"retire_merge_ok {repo}: {type(e).__name__}: {e}")

@@ -821,7 +821,7 @@ for _r in rc.CONTROL:
     assert _r + "-start.md" in _new and "do not run handoff.py show, state_packet.py or startup.py state" in _new, _new
     assert _UE4810.classify(_new, _UE4810.known_prompts()) == _r and rc.prompt_role(_new) == _r, "usage and the tab check still name the role"
     assert "\n" not in _new and '"' not in _new and "%" not in _new, "the prompt goes through claude.CMD: no newline, quote or percent"
-assert "Read ORCHESTRATOR.md" in rc.control_argv("orchestrator", "C:/m", "", pack="p")[1][-1], "the role doc line stays as today"
+assert "Follow the role instructions in the pack" in rc.control_argv("orchestrator", "C:/m", "", pack="p")[1][-1]
 _ins = rc.control_argv("inspector", "C:/m", "", pack="p")[1][-1]
 assert "handoff.py show inspector` first" not in _ins and "Read INSPECTOR_HANDOFF.md" in _ins and "The repo is C:/m" in _ins, _ins
 assert rc.INSPECTOR_SHOW in rc.INSPECTOR_PROMPT, "the inspector prompt still holds the line the pack replaces"

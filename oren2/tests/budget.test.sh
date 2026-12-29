@@ -51,7 +51,9 @@ grep -qE "$run_over_budget" <<<"$out" || fail "no run-over-budget message: $out"
 # 3b) #2293: the rerun-alone time is not counted in RUN_BUDGET: a suite that failed under load and passed alone keeps the run green.
 #     #2160: on a virtual clock (run.sh reads `date +%s`; the shim adds what the fixture puts into clock/offset), so a slow machine cannot break it:
 #     the first pass takes 100 s more on purpose, the rerun alone 1000 s. Budget 500 s: green only while the rerun is not counted.
-clk=$(mktemp -d); echo 0 >"$clk/offset"; real_date=$(command -v date)
+clk=$(mktemp -d) || fail "could not create the virtual clock directory"
+trap 'rm -rf -- "$clk"' EXIT
+echo 0 >"$clk/offset"; real_date=$(command -v date)
 printf '#!/bin/sh\n[ "$*" = +%%s ] && { echo $(( $(%s +%%s) + $(cat %s/offset) )); exit; }\nexec %s "$@"\n' "$real_date" "$clk" "$real_date" >"$clk/date"; chmod +x "$clk/date"
 printf 'default 60\nfixtures-budget-flaky 2000   # virtual seconds\n' >"$clk/budget.txt"
 rm -f tests/fixtures/.flaky-once

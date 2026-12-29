@@ -6,7 +6,7 @@ const HARD_MS=10000;/* a right answer slower than this counts as "hard" for the 
 const sfx=O.sfx;const D=O.D;
 /* #432 a missing field or one of the wrong type (an old or damaged save) gets its blank value */
 const isObj=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
-const S=()=>{const s=O.save;for(const k of ['tl','time'])if(!isObj(s[k]))s[k]={};for(const k of ['mood','jar','art','tunes'])if(!Array.isArray(s[k]))s[k]=[];if(!isObj(s.set))s.set={hide:{}};if(!isObj(s.set.hide))s.set.hide={};if(!isObj(s.typ))s.typ={best:{},wpm:0,c:{}};if(!isObj(s.bd)||!Array.isArray(s.bd.ids))s.bd={d:'',ids:[]};return s;};/* #3190 bd = the quests finished today (their gems are paid once a day) */
+const S=()=>{const s=O.save;for(const k of ['tl','time'])if(!isObj(s[k]))s[k]={};for(const k of ['mood','jar','art','tunes'])if(!Array.isArray(s[k]))s[k]=[];if(!isObj(s.set))s.set={hide:{}};if(!isObj(s.set.hide))s.set.hide={};if(!isObj(s.typ))s.typ={best:{},c:{}};if(!isObj(s.bd)||!Array.isArray(s.bd.ids))s.bd={d:'',ids:[]};return s;};/* #3190 bd = the quests finished today (their gems are paid once a day) */
 const paid=id=>{const b=S().bd;return b.d===O.today()&&b.ids.includes(id);};
 const today=O.today;
 /* #634 a path mission has its full length (the #394 short scenes of 4 questions are gone: "too short") */
@@ -1528,8 +1528,9 @@ function timeTab(box){const l=LIM(),x=limNow(),left=T.limLeft(),t=todayL();
   const ds=sec(pdet(box,'tdaily','🗓️ הגבלה קבועה לכל יום'),'הגבלה קבועה לכל יום','<div class="pnote">נספר רק זמן פעיל. {{KID_NAME}} רואה למעלה כמה נשאר. בסוף הזמן — מסך "נתראה מחר"; אם {{KID_NAME}} באמצע פעילות, הוא מסיים אותה (עד 5 דקות). שינוי מהטלפון שלכם מגיע למכשיר של {{KID_NAME}} תוך כדקה.</div>');
   const dr=h('div','popt','<span>דקות ביום:</span>');[[0,'ללא'],[20,'20'],[30,'30'],[45,'45'],[60,'60'],[90,'90']].forEach(([v,n])=>{const b=h('button','pchip'+((l.daily|0)===v?' on':''),n);b.onclick=()=>{l.daily=v;limLog('daily',v);O.persist();panel('time');};dr.appendChild(b);});ds.appendChild(dr);
   const br=h('div','popt','<span>לא לשחק אחרי:</span>');[[0,'ללא'],[18,'18:00'],[19,'19:00'],[20,'20:00'],[21,'21:00']].forEach(([v,n])=>{const b=h('button','pchip'+((l.bed|0)===v?' on':''),n);b.onclick=()=>{l.bed=v;limLog('bed',v);O.persist();panel('time');};br.appendChild(b);});ds.appendChild(br);
-  const fr=h('div','popt','<span>בסוף הזמן:</span>');const fb=h('button','pchip'+(l.nofin?'':' on'),'לסיים את מה שהתחיל');fb.onclick=()=>{if(l.nofin)delete l.nofin;else l.nofin=1;O.persist();panel('time');};fr.appendChild(fb);ds.appendChild(fr);
-  const sr=h('div','popt','<span>כשהמשימות נגמרות:</span>');const sb=h('button','pchip'+(l.stopDone?' on':''),'לעצור אותו כשסיים את משימות היום');sb.onclick=()=>{if(l.stopDone)delete l.stopDone;else l.stopDone=1;limLog('stopdone',l.stopDone?1:0);pnow();panel('time');};sr.appendChild(sb);ds.appendChild(sr);}
+  /* #6565 a switch ends in the opposite of what it SHOWED, not of the value a sync may have brought since */
+  const fr=h('div','popt','<span>בסוף הזמן:</span>');const fin=!l.nofin;const fb=h('button','pchip'+(fin?' on':''),'לסיים את מה שהתחיל');fb.onclick=()=>{if(fin)l.nofin=1;else delete l.nofin;O.persist();panel('time');};fr.appendChild(fb);ds.appendChild(fr);
+  const sr=h('div','popt','<span>כשהמשימות נגמרות:</span>');const stop=!!l.stopDone;const sb=h('button','pchip'+(stop?' on':''),'לעצור אותו כשסיים את משימות היום');sb.onclick=()=>{if(stop)delete l.stopDone;else l.stopDone=1;limLog('stopdone',stop?0:1);pnow();panel('time');};sr.appendChild(sb);ds.appendChild(sr);}
 /* enforcement on the kid side */
 let warned={},lockEl=null,lockKind='',lockK='',lockT=0,lockSig='',tEnd=0,grace=0,graceEl=null,lastPull=0;
 const unlockMsg='אַבָּא אוֹ אִמָּא נָתְנוּ לְךָ עוֹד זְמַן! 🎉';
@@ -1597,7 +1598,7 @@ function voiceTab(box){const st=SET();const g=(window.__gv||{}).ok;
   const vc=sec(box,'בדיקת קול — דקה אחת',`<div class="vnow">${g?'קול: <b>Kore</b> — אותו קול בכל המכשירים':'קול: <b>הקול של המכשיר</b> (באתר המשחק: Kore — אותו קול בכל המכשירים)'}${st.voiceOk?' · <span class="pst ok">אושר ✓</span>':''}</div><div class="vsample">${SAMPLE}</div>`);
   const r=h('div','btnrow');const pl=h('button','bigbtn','▶ <span>השמיעו דוגמה</span>');pl.onclick=()=>O.say(SAMPLE);
   const okb=h('button','bigbtn sm','👍 <span>אוקי, הקול טוב</span>');okb.onclick=()=>{st.voiceOk={t:Date.now()};O.persist();sfx.win();panel('voice');};
-  r.append(pl,okb);vc.appendChild(r);/* auto-read moved to "📖 עזרה בקריאה" (#613) */const sw=navigator.serviceWorker;if(g&&sw&&sw.controller){const dl=h('button','bigbtn plain sm','⬇️ <span>הורדת כל הקולות למכשיר הזה (כ-15MB)</span>');dl.onclick=()=>{dl.disabled=true;sw.onmessage=e=>{const d=e.data||{};if(d.type==='prefetch')dl.lastChild.textContent=d.left?'מוריד… נשארו '+d.left:'✓ '+d.ok+' קולות שמורים במכשיר';};sw.controller.postMessage({type:'prefetch',k:(window.__gv&&window.__gv.ver)|0});};vc.appendChild(dl);}
+  r.append(pl,okb);vc.appendChild(r);/* auto-read moved to "📖 עזרה בקריאה" (#613) */const sw=navigator.serviceWorker;if(g&&sw&&sw.controller){const dl=h('button','bigbtn plain sm','⬇️ <span>הורדת כל הקולות למכשיר הזה (כ-15MB)</span>');dl.onclick=()=>{dl.disabled=true;sw.onmessage=e=>{const d=e.data||{};if(d.type==='prefetch')dl.lastChild.textContent=d.left?'מוריד… נשארו '+d.left:(d.over?'':'✓ ')+d.ok+' קולות שמורים במכשיר'+(d.over?', '+d.over+' לא נכנסו':'');};sw.controller.postMessage({type:'prefetch',k:(window.__gv&&window.__gv.ver)|0});};vc.appendChild(dl);}
   /* #1074 "bad voice": the last clip that played is shown word by word; the parent taps the word or words that sound wrong and only those are marked
      (the same marks the /api/tts/listen round sends; voicecheck then offers spellings and makes the clip again) */
   {const bad=h('button','bigbtn plain sm','👎 <span>הקול האחרון לא נשמע טוב</span>');bad.onclick=()=>{const c=(window.__clip||{}).last;
@@ -1635,7 +1636,7 @@ let partsOpen=null;
 function partsTab(box){const st=SET();const g=st.grad;
   if(T.thinkSettings)T.thinkSettings(box,sec,()=>panel('parts'));
   const gs=sec(box,'פתיחה הדרגתית של עיר הכשרונות','<div class="pnote">כשההפעלה ההדרגתית פועלת, {{KID_NAME}} מתחיל עם 2 בניינים ובניין חדש נפתח כל כמה ימי משחק — זה שומר על עניין ועל הפתעה. {{KID_NAME}} רואה את הבניינים הסגורים ומתי ייפתחו.</div>');
-  const r1=h('div','popt','<span>מצב:</span>');r1.appendChild(toggle(!!g.on,g.on?'פועל':'כבוי',()=>{g.on=g.on?0:1;if(g.on){g.base=(O.save.days||[]).length;g.extra=0;g.seen=2;}}));gs.appendChild(r1);
+  const r1=h('div','popt','<span>מצב:</span>'),gOn=!!g.on;r1.appendChild(toggle(gOn,gOn?'פועל':'כבוי',()=>{const was=!!g.on;g.on=gOn?0:1;if(g.on&&!was){g.base=(O.save.days||[]).length;g.extra=0;g.seen=2;}}));gs.appendChild(r1);
   if(g.on){const r2=h('div','popt','<span>בניין חדש כל:</span>');[1,2,3,7].forEach(n=>r2.appendChild(toggle((g.every|0)===n,n===1?'יום משחק':n+' ימי משחק',()=>{g.every=n;})));gs.appendChild(r2);
     const gi=gradInfo();gs.appendChild(h('div','pnote',`פתוחים ${gi.open.length} מתוך ${gi.ord.length}.${gi.next?` הבא בתור: ${(BUILD.find(b=>b.id===gi.next)||{}).name} (בעוד ${gi.left} ימי משחק).`:''}`));
     const r3=h('div','btnrow');const nx=h('button','bigbtn sm','<span>פתחו את הבא עכשיו</span>');nx.disabled=!gi.next;nx.onclick=()=>{g.extra=(g.extra|0)+1;O.persist();panel('parts');};r3.appendChild(nx);gs.appendChild(r3);
@@ -1651,10 +1652,11 @@ function partsTab(box){const st=SET();const g=st.grad;
       nb.onclick=()=>{partsOpen=partsOpen===b.id?null:b.id;bs.querySelectorAll('.pbld.open').forEach(x=>{if(x!==row)x.classList.remove('open');});row.classList.toggle('open',partsOpen===b.id);};}bs.appendChild(row);});
   const ws=sec(box,'עולמות החשבון','<div class="pnote">עולם כבוי לא מופיע במפה, וגם לא נדרש כדי להגיע לקרב האחרון.</div>');const wr=h('div','popt');
   O.WORLDS.filter(w=>w.id!=='fin').forEach(w=>{const on=!st.offW[w.id];wr.appendChild(toggle(on,w.name,()=>{if(on)st.offW[w.id]=1;else delete st.offW[w.id];}));});ws.appendChild(wr);
-  const os=sec(box,'עוד');const r4=h('div','popt','<span>משימות היום:</span>');r4.appendChild(toggle(!st.noDaily,st.noDaily?'כבוי':'פועל',()=>{st.noDaily=st.noDaily?0:1;}));os.appendChild(r4);const r4b=h('div','popt','<span>ביקורים של החברים:</span>');r4b.appendChild(toggle(!st.noTrio,st.noTrio?'כבוי':'פועל',()=>{st.noTrio=st.noTrio?0:1;}));os.appendChild(r4b);/* #1558 */
+  const dOn=!st.noDaily,tOn=!st.noTrio,allOn=!!st.all;/* #6565 as shown */
+  const os=sec(box,'עוד');const r4=h('div','popt','<span>משימות היום:</span>');r4.appendChild(toggle(dOn,dOn?'פועל':'כבוי',()=>{st.noDaily=dOn?1:0;}));os.appendChild(r4);const r4b=h('div','popt','<span>ביקורים של החברים:</span>');r4b.appendChild(toggle(tOn,tOn?'פועל':'כבוי',()=>{st.noTrio=tOn?1:0;}));os.appendChild(r4b);/* #1558 */
   if(O.sfFiles()){const r=h('div','popt sfxab','<span>צלילי המשחק (לחיצה משמיעה ובוחרת):</span>');[['old','▶ ישנים'],['new','▶ חדשים']].forEach(([v,l])=>r.appendChild(toggle((st.sfx||'new')===v,l,()=>{st.sfx=v;O.sfDemo();})));os.appendChild(r);
    const m=h('div','popt bgmab','<span>מוזיקה וצלילי רקע (לחיצה משמיעה ובוחרת):</span>');[['quiet','▶ מוזיקה שקטה'],['loop','▶ מוזיקה מופקת']].forEach(([v,l])=>m.appendChild(toggle((st.bgm||'loop')===v,l,()=>{st.bgm=v;O.musDemo();})));os.appendChild(m);}/* #5766, #5767 */
-  const r5=h('div','popt','<span>כל השלבים פתוחים (בלי לחכות לכוכבים):</span>');r5.appendChild(toggle(!!st.all,st.all?'פתוח':'כבוי',()=>{st.all=!st.all;}));os.appendChild(r5);}
+  const r5=h('div','popt','<span>כל השלבים פתוחים (בלי לחכות לכוכבים):</span>');r5.appendChild(toggle(allOn,allOn?'פתוח':'כבוי',()=>{st.all=!allOn;}));os.appendChild(r5);}
 /* --- progress: skip / reset / gems --- */
 function armBtn(lbl,cls,fn,tab){const b=h('button','pchip '+(cls||''),lbl);let arm=0;b.onclick=()=>{if(Date.now()-arm>3000){arm=Date.now();b.textContent='בטוחים? לחצו שוב';b.classList.add('arm');return;}fn();O.persist();sfx.ok(1);panel(tab||'prog');};return b;}
 /* one "⋯" per row (its actions open on tap); the one big reset is last (G8) */
@@ -1833,6 +1835,7 @@ T.fixedSet=id=>/^story-/.test(id)||!!((T.S().tl[id]||{}).fx);
 const age=id=>{const v=(T.S().dom||{})[id];return v==null?15:Math.min(14,Math.max(0,dayNum()-v))+1;};
 function wpick(arr,n){const a=arr.slice(),out=[];while(out.length<n&&a.length){let r=Math.random()*a.reduce((x,y)=>x+age(y.id),0),k=0;for(;k<a.length-1;k++){r-=age(a[k].id);if(r<=0)break;}out.push(a.splice(k,1)[0]);}return out;}
 /* 3 steps in the chosen domain + 1 surprise from another one ("together" = 1 together step + 2 surprises) */
+/* #2293 pickOther: the variety rule had dropped the level from the new steps, and the math tile opened a story or music instead; put back here, before the path event is written (#6047) */
 function choose(dm,first,quiet,must){const d=T.dailyEnsure(),S0=T.S();const bonus=(d.bs|0)>0;/* bonus = a path after the first one today: it only turns off the parent's real-world missions (d.cr) and the review step */PSRC={};const SRC={};let st=dm==='tog'?[togStep(true)]:first?[first]:[];st.forEach(x=>{SRC[x]='first';});
   /* #634 every path of the day is a full one (3 + a surprise), the next one too */
   let mainRev=0;if(window.LEARN)LEARN.lastReviews=0;
@@ -1852,7 +1855,7 @@ function choose(dm,first,quiet,must){const d=T.dailyEnsure(),S0=T.S();const bonu
   /* #424 one short English scene per path, once a day, while English is on for him */
   const sc=ACT['en-day'];st=noEn(st);
   st.forEach(x=>{if(!st0.includes(x))SRC[x]='vary';});if(!d.en&&!st.some(isEn)&&sc&&sc.inPath()){st.push('en-day');SRC['en-day']='english';}if(st.some(isEn))d.en=1;
-  if(must&&dm==='math'&&!st.includes('math')&&nextLevel()){st.unshift('math');SRC.math='first';}/* #2293 pickOther: the variety rule had dropped the level from the new steps, and the math tile opened a story or music instead; put back here, before the path event is written (#6047) */
+  if(must&&dm==='math'&&!st.includes('math')&&nextLevel()){st.unshift('math');SRC.math='first';}
   if(!bonus){crs.forEach(x=>{SRC[x]='parent';});d.cr=[];}st.forEach(x=>{d.t.push(x);d.done.push(0);});d.ch=dm;
   if(!bonus&&dm!=='tog')askInsert(d);/* #685 */
   /* #839 play log: one path event per built path: the domain and each step with the rule that put it there (p0, p1, ... = id:source) */

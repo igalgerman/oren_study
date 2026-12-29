@@ -8,18 +8,16 @@ import express_cap as E
 def iss(n, *labels, at=None): return {"number": n, "labels": list(labels), "labeled_at": at if at is not None else n}
 NOW = 1_800_000_000; st = lambda: os.path.join(os.environ["RUNNER_RUNS"], "s%s.json" % time.time())
 
-# 6 express requested among 10 running (3 normal + 1 show stopper): 3 stay, the 3 NEWEST are downgraded, each with a comment
+# #6440: X = config express_lanes (3), no percent rule. 6 express requested among 10 running: 3 stay, the 3 NEWEST are downgraded, each with a comment
 running = [iss(i, "express") for i in range(1, 7)] + [iss(7), iss(8), iss(9), iss(10, "showstopper")]
 calls = []
 drop = E.tick(running, now=NOW, downgrade=lambda n, c: calls.append((n, c)), state=st())
-assert drop == [4, 5, 6] and [n for n, _ in calls] == [4, 5, 6], (drop, calls)
-assert all("downgraded" in c and "owner is not asked" in c for _, c in calls)
-# 30 percent rule: 3 express among 6 running is over 30% (floor(1.8) = 1 allowed)
-assert E.plan([iss(i, "express") for i in range(1, 4)] + [iss(4), iss(5), iss(6)]) == [2, 3]
+assert E.cap_n() == 3 and drop == [4, 5, 6] and [n for n, _ in calls] == [4, 5, 6], (drop, calls)
+assert all("downgraded" in c and "owner is not asked" in c and "At most 3" in c for _, c in calls)
+# inside X nothing is downgraded, however small the queue
+assert E.plan([iss(i, "express") for i in range(1, 4)] + [iss(4), iss(5), iss(6)]) == []
 # show stoppers are never downgraded, even with a full queue of them
 assert E.plan([iss(i, "showstopper", "express") for i in range(1, 8)]) == []
-# a lone express item is kept
-assert E.plan([iss(1, "express")]) == []
 
 # a show stopper (or express) without a reason line is refused; with one it passes; other labels are never checked
 assert "no reason line" in E.refuse("showstopper", ["body without reason", "a comment"])
@@ -28,15 +26,15 @@ assert E.refuse("showstopper", ["x", "Reason: red main blocks every merge"]) == 
 assert E.refuse("express", ["intro\nreason: owner urgent order"]) == ""
 assert E.refuse("P1", [""]) == ""
 
-# alarm with a fake queue: over 30% shows no alarm before 2 h, ONE alarm after, none again, cleared when the share falls
-q = [iss(1, "express"), iss(2, "express"), iss(3), iss(4)]       # 50%
+# alarm with a fake queue: more than X express shows no alarm before 2 h, ONE alarm after, none again, cleared when the count falls
+q = [iss(1, "express"), iss(2, "express"), iss(3, "express"), iss(4, "express")]
 told, p = [], st()
 E.tick(q, now=NOW, alarm=told.append, state=p); assert told == []
 E.tick(q, now=NOW + 3600, alarm=told.append, state=p); assert told == []
 E.tick(q, now=NOW + 2 * 3600 + 5, alarm=told.append, state=p); assert len(told) == 1, told
-assert "#1" in told[0] and "#2" in told[0] and "50%" in told[0], told[0]
+assert "#1" in told[0] and "#4" in told[0] and "3 express lanes" in told[0], told[0]
 E.tick(q, now=NOW + 3 * 3600, alarm=told.append, state=p); assert len(told) == 1
-E.tick([iss(1, "express")] + [iss(i) for i in range(2, 9)], now=NOW + 4 * 3600, alarm=told.append, state=p)   # 12%: cleared
+E.tick(q[:3], now=NOW + 4 * 3600, alarm=told.append, state=p)   # X running (100 percent of the queue): cleared
 E.tick(q, now=NOW + 5 * 3600, alarm=told.append, state=p); E.tick(q, now=NOW + 7 * 3600 + 10, alarm=told.append, state=p); assert len(told) == 2
 
 # daily line: once per day with counts and share
@@ -47,7 +45,7 @@ E.tick(running, now=NOW + 86400 + 60, daily=lines.append, state=p); assert len(l
 # review fixes: system-set express (canary, Health-filed) is kept over the cap
 sysq = [iss(1, "express", "canary"), iss(2, "express", "canary"), dict(iss(3, "express"), title="Health: G3 red"), dict(iss(4, "express"), title="Health regression: Q6 x"),
         iss(5, "express"), iss(6), iss(7), iss(8)]
-assert E.plan(sysq) == [5] or E.plan(sysq) == [], E.plan(sysq)
+assert E.plan(sysq) == [] and E.plan(sysq, 0) == [5], E.plan(sysq)
 assert not set(E.plan(sysq)) & {1, 2, 3, 4}
 # a show stopper alarms ONCE per running issue, again only after it left and came back
 sa, p = [], st()
@@ -76,5 +74,6 @@ g = Gh(long_[:100]); assert E.labeled_at(7, "express", g) > 0 and g.pages == [1,
 g = Gh(long_[:5]); E.labeled_at(7, "express", g); assert g.pages == [1]                  # a short list: one read, as before
 assert E.labeled_at(7, "express", Gh(long_, broken=2)) == 0                              # an unreadable page: unknown, never half an answer
 kept = E.plan([iss(1, "express", at=old), iss(2, "express", at=new), iss(3, "express", at=new + 5)] + [iss(i) for i in range(4, 7)])
-assert kept == [2, 3], kept       # allowed 1 of 6 running (30%): the OLDEST label time stays, however fresh its comments are
+assert kept == [], kept
+assert E.plan([iss(1, "express", at=old), iss(2, "express", at=new), iss(3, "express", at=new + 5)], 1) == [2, 3]      # allowed 1: the OLDEST label time stays, however fresh its comments are
 print("ok")

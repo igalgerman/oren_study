@@ -5,7 +5,7 @@ def scenario():
     global CLOCK, R, T0, W, iso, REAL_WAITS, json, Path
     import merge
     n, sha, live, merged = 702, "a" * 40, [False], []
-    task = {"number": n, "state": "OPEN", "labels": ["ready-for-agent", "pack", "canary"], "body": "## Acceptance\n- [ ] x"}
+    task = {"number": n, "state": "OPEN", "labels": ["ready-for-agent", "pack", "canary"], "body": "## Acceptance\n- [ ] x", "comments": []}
     checks = lambda status, end: [{"name": "tools", "workflowName": "tests", "status": status, "conclusion": end}]
     pr = {"number": 9, "state": "OPEN", "headRefName": f"lane/{n}", "headRefOid": sha, "isDraft": False, "mergeable": "MERGEABLE", "autoMergeRequest": None, "labels": [], "title": "canary",
           "body": f"Fixes #{n}", "statusCheckRollup": checks("IN_PROGRESS", ""), "commits": [{"committedDate": iso(T0 - 600)}], "files": [{"path": "tools/runner/.canary.md"}], "comments": [], "updatedAt": iso(T0)}

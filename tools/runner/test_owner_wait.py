@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """#3954: "needs you" is only what the owner can act on now; everything else says what it waits for and when. Run: python3 tools/runner/test_owner_wait.py"""
-import contextlib, io, json, os, sys, tempfile, time
+import contextlib, io, json, os, sys, tempfile
 from pathlib import Path
 os.environ["OREN_TEST"] = "1"
 os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="ow-runs-")   # never the real .runs
@@ -10,6 +10,9 @@ import owner_todo as T
 import console_mirror as CM
 
 NOW = 1_800_000_000
+# set_wait validates dates against Israel's current day without a now argument.
+_now_il = W.IL.now_il
+W.IL.now_il = lambda now=None: _now_il(NOW if now is None else now)
 R = "o/i"
 bot = {"login": "oren-study-bot"}
 W.trust.only = lambda cs: list(cs or [])          # the trust rule has its own tests
@@ -41,7 +44,7 @@ for bad in ({}, {"on": "Roy"}, {"until": "2030-01-01"}, {"unknown": "x"}, {"on":
             {"issue": 999}, {"issue": 4}, {"on": "x", "until": "2000-01-01"}):      # a mistyped or closed number, a passed date: each would hide the item
     try: W.set_wait(runs, "k", **bad); raise AssertionError(f"accepted {bad}")
     except ValueError: pass
-later = time.strftime("%Y-%m-%d", time.localtime(NOW + 3 * 86400))
+later = W.IL.day(NOW + 3 * 86400)
 W.set_wait(runs, "a", issue=2); W.set_wait(runs, "b", on="the move", until=later); W.set_wait(runs, "c", on="Roy", unknown="no date from Roy", now=NOW)
 stored = W._read(runs / W.FILE); stored["d"] = {"on": "old", "until": "2000-1-5"}; stored["e"] = {"issue": 4}; stored["f"] = {"issue": 999}; W._write(runs / W.FILE, stored)
 ex = W._read(runs / W.FILE)

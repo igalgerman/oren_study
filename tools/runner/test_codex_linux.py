@@ -42,7 +42,7 @@ mode = json.loads((here / "mode.json").read_text())
 with open(here / "seen.jsonl", "a") as f: f.write(json.dumps({"argv": a, "env": dict(os.environ), "cwd": os.getcwd()}) + "\n")
 def tokens(pct, thread="abc-123"):
     d = home / ".codex" / "sessions" / "2026"; d.mkdir(exist_ok=True)
-    (d / f"rollout-{thread}.jsonl").write_text('{"type": "other"}\n' + json.dumps({"timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "type": "event_msg", "payload": {
+    (d / f"rollout-{thread}.jsonl").write_text('{"type": "other"}\n' + json.dumps({"timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(mode["rollout_at"])), "type": "event_msg", "payload": {
         "type": "token_count", "info": {"total_token_usage": {"input_tokens": 500, "cached_input_tokens": 100, "output_tokens": 20}},
         "rate_limits": {"primary": {"used_percent": pct, "window_minutes": 10080, "resets_at": 9999999999}, "secondary": None}}}) + "\n")
 if a[:2] == ["login", "status"]: sys.exit(mode.get("login", 0))
@@ -69,7 +69,10 @@ sys.exit(2)
 ''')
 CODEX.chmod(0o755)
 MODE_HOST = CODEX.with_name("codex-code-mode-host"); MODE_HOST.write_text("#!/bin/sh\n"); MODE_HOST.chmod(0o755)
-def mode(**kw): (WORK / "bin" / "mode.json").write_text(json.dumps(kw)); (WORK / "bin" / "seen.jsonl").write_text("")
+def mode(**kw):
+    # The launcher clears the child environment, including the moved clock.
+    (WORK / "bin" / "mode.json").write_text(json.dumps(dict(kw, rollout_at=time.time())))
+    (WORK / "bin" / "seen.jsonl").write_text("")
 def seen(): return [json.loads(l) for l in (WORK / "bin" / "seen.jsonl").read_text().splitlines()]
 mode()
 
@@ -212,16 +215,34 @@ class Env(T.Env):
     def __init__(self, pr=None):
         self.system, self.repo, self.main, self.busy, self.owner_id = Sys(), "o/r", MAIN, (lambda: False), "U1"
         self.private, self.runs, self.owner_sessions, self.gh_hosts = L.scrub.HOME, TMP / "runs", TMP / "no-sessions", None
-        self.limits, self.standing, self.pr, self.said, self.stats = {"poll_s": 0.3, "start_pct": 50, "max_pct": 60}, True, pr, [], []
+        self.limits, self.standing, self.pr, self.said, self.stats = {"poll_s": 0.3, "start_pct": 75, "max_pct": 80}, True, pr, [], []
         self.say = self.said.append
+        self.labels, self.events = set(), []
     def stat(self, n, event, **f): self.stats.append((n, event, f))
     def points(self, pr): return "fix this"
     def tester_points(self, n): return ""
+    def merged_hold(self, n): return ""
     def mergeable(self, pr): return "MERGEABLE"
     def ci_going(self, n, pr): return False
     def sh(self, cmd, cwd=None):
         if cmd[0] == "gh":
-            if cmd[1:3] == ["issue", "view"]: return 0, json.dumps({"title": "Tidy a.txt", "state": "OPEN", "labels": []})
+            if cmd[1:3] == ["api", "user"]: return 1, "403: Resource not accessible by integration"
+            if cmd[1:3] == ["api", "--paginate"]:
+                if "--slurp" in cmd: return 1, "unknown flag: --slurp"
+                return 0, "\n".join(map(json.dumps, self.events))
+            if cmd[1:3] == ["issue", "edit"]:
+                if "--add-label" in cmd:
+                    self.labels.add("hand")
+                    event = "labeled"
+                else:
+                    self.labels.discard("hand")
+                    event = "unlabeled"
+                self.events.append({"id": len(self.events) + 1, "event": event,
+                                    "actor": {"id": 42, "type": "Bot"}, "label": {"name": "hand"}})
+                return 0, ""
+            if cmd[1:3] == ["issue", "view"]:
+                return 0, json.dumps({"title": "Tidy a.txt", "state": "OPEN",
+                                      "labels": [{"name": label} for label in self.labels]})
             if cmd[1:3] == ["pr", "list"]: return 0, json.dumps([{"number": self.pr}] if self.pr else [])
             if cmd[1:3] == ["pr", "create"]: return 0, "https://github.com/o/r/pull/77\n"
             return 0, "gho_dummyOwnerToken0123456789\n" if cmd[1:3] == ["auth", "token"] else ""
@@ -333,7 +354,7 @@ rc, env = judge("review", GOOD, Judge(head="e" * 40)); check(rc == 1 and not env
 rc, env = judge("review", GOOD, Judge(gate=(2, "unreadable"))); check(rc == 1 and not env.posted and not any("exec" in x["argv"] for x in seen()), f"an unreadable owner gate starts nothing: {env.said[-1]}")
 env = Judge(); env.roles = set(); rc, env = judge("review", GOOD, env); check(rc == 1 and not env.posted and not any("exec" in x["argv"] for x in seen()), f"only while the role is on the router: {env.said[-1]}")
 # the plan limits are the worker's
-reading(50.0); rc, env = judge("review", GOOD); check(rc == 1 and "no new task from 50%" in env.said[-1] and not any("exec" in x["argv"] for x in seen()), f"no new review from the stop line: {env.said[-1]}")
+reading(75.0); rc, env = judge("review", GOOD); check(rc == 1 and "no new task from 75%" in env.said[-1] and not any("exec" in x["argv"] for x in seen()), f"no new review from the stop line: {env.said[-1]}")
 
 PASS_ = "SCENARIO 1: open -> pass\nSCENARIO 2: play -> pass\nSCENARIO 3: back -> pass\nTEST: PASS"
 T._put(MAIN / J.PREVIEW, b"// main's preview\n")
@@ -345,8 +366,11 @@ ex = next(x for x in seen() if "exec" in x["argv"])["argv"]
 check(J.L.NET in ex and any("NODE_PATH" in x and "PLAYWRIGHT_BROWSERS_PATH" in x for x in ex) and "approval_policy=never" in ex and ex[ex.index("-s") + 1] == "workspace-write", f"the tester has the browser and the network, the same fences: {ex}")
 check(list((TMP / "runs").glob("test-77-*/shots/home.png")), "its screenshots stay on the factory's machine")
 check(env.sees.get(J.PREVIEW) == "// main's preview\n", "it starts main's local preview on the PR's files, as a cloud tester does (#6163)")
+MAIN_SHA = sh_real(["git", "rev-parse", "origin/main"], MAIN)[1].strip()      # #6464: a copy of current main beside the PR's, and its commit
+check(env.sees.get("_factory/main_commit.txt", "").strip() == MAIN_SHA and env.sees.get("_factory/main/a.txt") == sh_real(["git", "show", "origin/main:a.txt"], MAIN)[1] and "_factory/open_issues.txt" in env.sees, f"the tester gets main, its commit and the open issues: {sorted(env.sees)}")
+check(env.sees.get("a.txt") == "second\n" and not list(MAIN.parent.glob("wt-codex-*77")), "the PR's files stay the PR's, both worktrees are removed")
 rc, env = judge("test", PASS_.replace("TEST: PASS", "TEST: FAIL open the shop, tap back twice")); check(rc == 0 and tester.parse_result(tester.result_from([env.posted[0][1]])[0]) == ("fail", "open the shop, tap back twice"), f"TEST: FAIL with its repro: {env.said}")
-for text, word in (("TEST: PASS", "SCENARIO"), (PASS_.replace("2: play -> pass", "2: play -> fail"), "SCENARIO"), (PASS_.replace("TEST: PASS", "TEST: FAIL"), "TEST"), (PASS_ + "\nVERDICT: PASS", "VERDICT")):
+for text, word in (("TEST: PASS", "SCENARIO"), (PASS_.replace("2: play -> pass", "2: play -> fail"), "SCENARIO"), (PASS_.replace("TEST: PASS", "TEST: FAIL"), "TEST"), (PASS_ + "\nVERDICT: PASS", "VERDICT"), (PASS_.replace("2: play -> pass", "2: play -> pass (fault also on main)"), "MAIN-FAULT")):
     rc, env = judge("test", text); check(rc == 1 and not env.posted and word in env.said[-1], f"no TEST result ({word}): {env.said[-1]}")
 rc, env = judge("test", PASS_, node_says="no browser"); check(rc == 1 and "browser" in env.said[-1] and not any("exec" in x["argv"] for x in seen()) and PR.kind_of(rc, env.said[-1])[0] == "task", f"no browser: no tester run, and the worker runs are not blocked: {env.said[-1]}")
 
@@ -357,9 +381,9 @@ class Quota(Sys):      # the fake pkill -u: ends the one fake codex of this test
             except ProcessLookupError: pass
         return super().popen(argv, cwd)
 Sys_, Sys = Sys, Quota; reading(12.0); t0 = time.time()
-rc, env = go(5, hang=True, pct=61.0)
+rc, env = go(5, hang=True, pct=81.0)
 check(rc == 1 and env.said[-1].startswith("RESULT: LIMIT") and time.time() - t0 < 30 and not alive(int((WORK / "bin" / "pid").read_text())), f"the plan limit ends a run in the middle: {env.said[-1]}")
-reading(12.0); (WORK / "bin" / "pid").unlink(); t0 = time.time(); mode(say=GOOD, hang=True, pct=61.0); env = Judge(); env.system = Quota(); (TMP / "ask.txt").write_text("x")
+reading(12.0); (WORK / "bin" / "pid").unlink(); t0 = time.time(); mode(say=GOOD, hang=True, pct=81.0); env = Judge(); env.system = Quota(); (TMP / "ask.txt").write_text("x")
 rc = J.main(["review", "77", "--issue", "1", "--head", HEAD, "--model", "some-model", "--effort", "medium", "--ask", str(TMP / "ask.txt")], env=env, settings=settings())
 check(rc == 1 and env.said[-1].startswith("RESULT: LIMIT") and not env.posted and time.time() - t0 < 30, f"#6174: it ends a review too, and nothing is posted: {env.said[-1]}")
 Sys = Sys_
@@ -397,7 +421,7 @@ for what, kind, m in (("no end line", "task", {"say": "VERDICT: APPROVE"}), ("th
                       ("a turn that did not end", "task", {"say": "VERDICT: APPROVE\nRESULT: DONE", "end": "turn.started"}), ("exit 1", "task", {"say": "VERDICT: APPROVE\nRESULT: DONE", "rc": 1}),
                       ("its own login in the answer", "task", {"say": "VERDICT: APPROVE eyJdummyAccessToken0123456789\nRESULT: DONE"}), ("a failed user check", "login", {"login": 1})):
     got = call(**m); check(got[0] == kind and got[1] and not {"Zorblat", "APPROVE"} & set(re.findall(r"\w+", got[1] + got[3])), f"{what}: {got}")
-reading(50.0); mode(say="x\nRESULT: DONE"); got = CX.ask("p", model="astra", effort="medium", needs="text", timeout=600, cwd=None, c=TABLE, step="approver", entity="t"); check(got[0] == "limit" and not ran(), f"at the start line of its plan week: {got}")
+reading(75.0); mode(say="x\nRESULT: DONE"); got = CX.ask("p", model="astra", effort="medium", needs="text", timeout=600, cwd=None, c=TABLE, step="approver", entity="t"); check(got[0] == "limit" and not ran(), f"at the start line of its plan week: {got}")
 for what, kw in (("a step that runs commands", {"needs": "commands"}), ("a time limit too short for its checks", {"timeout": 60})):
     got = call(**kw); check(got[0] == "task" and not children, f"{what} is refused before anything starts: {got}")
 got = call(step="checkers"); check(got[0] == "task" and not ran(), f"a step whose row does not name Codex: {got}")

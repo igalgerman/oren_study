@@ -3,7 +3,7 @@ No network, no gh, no writes anywhere but board.json. A missing or stale source 
 never a green or red guess. The watchdog calls write() every minute (board_tick); the CLI is only for a one-off run.
 Usage: python3 board.py [RUNS_DIR] [OUT_FILE]   (default RUNS = ../../runner/.runs, OUT = RUNS/board.json)"""
 import calendar, json, os, re, sys, time
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "runner")); import no_lane as NL, blocker_hygiene as BH, prio_ladder as PL   # #5067: the picker's own rule for what can block; #5068: the one label rule (pure, no I/O)
@@ -46,6 +46,17 @@ def _reset_text(iso, with_day):
         if with_day: return f"{DAYS[time.localtime(t).tm_wday]} {_hhmm(t)}"
         return _hhmm(t)
     except Exception: return None
+
+def _limits(runs, now):
+    """#6455: both usage limits as the governor last saw them (governor.json < LOOP_STALE_S old), the reset as local text; None = unknown."""
+    lim = (_src(runs, "governor.json", now, "at", LOOP_STALE_S) or {}).get("limits")
+    if not isinstance(lim, dict): return None
+    out = dict(lim)
+    for key, with_day in (("week", True), ("five", False)):
+        w = lim.get(key)
+        if isinstance(w, dict) and isinstance(w.get("reset"), (int, float)):
+            out[key] = {**w, "reset": _reset_text(datetime.fromtimestamp(w["reset"], timezone.utc).isoformat(), with_day)}
+    return out
 
 def _read_at(ra):
     """usage.json read_at -> epoch seconds or None. The panel (lanes.ts usageJson) writes an ISO string; a number is kept too."""
@@ -129,7 +140,12 @@ def _queue(runs, gh, now, base=""):
     order = [n for n in q["order"] if isinstance(n, int)]
     by = {i.get("number"): i for i in (gh or {}).get("open") or []}
     tasks = [i for i in (gh or {}).get("open") or [] if NL.is_task(i)]      # #5344: every number counts tasks only
-    nxt = [{"n": n, "title": str(by.get(n, {}).get("title") or ""), "p": _plabel(by.get(n, {})), "rung": PL.RUNGS_HE[PL.rung_of(_names(by.get(n, {})), raised=1)], "url": _url(by.get(n, {}), base, "issues", n)} for n in order[:4]]
+    nxt = []
+    for n in order[:4]:
+        issue = by.get(n, {})
+        labels = _names(issue)
+        nxt.append({"n": n, "title": str(issue.get("title") or ""), "p": _plabel(issue),
+                    "rung": PL.rung_name(labels, PL.rung_of(labels, raised=1), hebrew=True), "url": _url(issue, base, "issues", n)})
     held = None   # #2786: marked ready but not startable (a blocker or a hold): said apart, never mixed into `ready`
     if gh and gh.get("open_complete"):
         held = sum(1 for i in tasks if "ready-for-agent" in _names(i) and not _names(i) & ({"in-progress", "blocked"} | NL.NO_LANE) and i.get("number") not in order)
@@ -1110,7 +1126,7 @@ def _work(gh, working, ready, held, proj=None, cards=None, running=None, runs=No
         elif "ready-for-agent" in L: k, why = "parked", "מוכנה, אבל כלל מעכב אותה: " + next((HOLD_HE[r] for r, v in held.items() if r in HOLD_HE and n in (v or [])), "לא ידוע איזה")
         elif "in-progress" in L: k, why = "blocked", "הריצה שלה נגמרה, מחכה למיזוג"
         else: k, why = "parked", "עוד לא מוכנה (צריכה מיון או מידע)"
-        parts[k].append({"n": n, "title": title(n), "why": why, "p": _plabel(i), "rung": PL.RUNGS_HE[rung], "project": _side(proj, L)})   # #3734 the project of the task (the same rule as the running rows)
+        parts[k].append({"n": n, "title": title(n), "why": why, "p": _plabel(i), "rung": PL.rung_name(L, rung, hebrew=True), "project": _side(proj, L)})   # #3734 the project of the task (the same rule as the running rows)
     names = _project_names(proj)
     out, part_of = {}, {x["n"]: k for k, items in parts.items() for x in items}
     extra = [r for r in running or [] if isinstance(r, dict) and isinstance(r.get("n"), int) and r["n"] in working and r["n"] not in by]
@@ -1542,7 +1558,7 @@ def build(runs, now=None, alive=None, windows=None, prev_health=None, prev_tiles
             "health": health, "voice_health": voice_health.latest(Path(runs) / voice_health.FILE, now), "agent_alarms": agent_alarms, "split_check": split, "held": _held(runs, gh),
             "gh_pct": gh_pct,
             "main_ci": None if ci is None else _ci_state(ci), "main_ci_run": ci.get("run") if ci and _ci_state(ci) == "fail" else None,
-            "usage": u,
+            "usage": u, "limits": _limits(runs, now),
             "projects": proj_rows,
             "today": today, "done_by_project": _merged_today_by_project(gh, reg, ((today or {}).get("merged") or [None])[0], now),   # #3734 the merges of today per project (they add up to the tile)
             "counts": counts, "working_estimate": bool(working_est), "why_no_more": None if counts["working"] is None or counts["allowed"] is None else why_no,   # #3404: the one sentence under Working now

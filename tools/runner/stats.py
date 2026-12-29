@@ -1,4 +1,5 @@
 """Timing stats from .runs/stats.jsonl. `python stats.py` prints a short report; `--models` the model audit; `--machines` cloud against per-machine lane runs (#5325)."""
+from token_settlement import apply_receipts
 import calendar, json, os, sys, threading, time
 from pathlib import Path
 import os as _o, sys as _s; _s.path.insert(0, _o.path.dirname(_o.path.dirname(_o.path.abspath(__file__)))); import utf8run   # #1111: one UTF-8 helper
@@ -33,7 +34,10 @@ def read_events(path=LOG):
             st = os.stat(path)
             key = (st.st_ino, st.st_mtime_ns, st.st_size)
             c = _EVENTS.get(str(path))
-            if c and c["key"] == key: return c["events"] + c["torn"]
+            if c and c["key"] == key:
+                if "view" not in c:
+                    c["view"] = apply_receipts(c["events"] + c["torn"])
+                return c["view"].copy()
             with open(path, "rb") as f:
                 if c and c["key"][0] == st.st_ino and st.st_size > c["key"][2]:
                     f.seek(c["end"] - len(c["guard"]))
@@ -47,9 +51,10 @@ def read_events(path=LOG):
         cut = data.rfind(b"\n") + 1                               # a last line with no newline may still be growing: parsed, never kept
         events = (c["events"] if c else []) + _parse_lines(data[:cut])
         torn = _parse_lines(data[cut:])
-        _EVENTS[str(path)] = {"key": key, "events": events, "torn": torn, "end": (c["end"] if c else 0) + cut,
+        view = apply_receipts(events + torn)
+        _EVENTS[str(path)] = {"key": key, "events": events, "torn": torn, "view": view, "end": (c["end"] if c else 0) + cut,
                               "guard": ((c["guard"] if c else b"") + data[:cut])[-_GUARD:]}
-        return events + torn
+        return view.copy()
 
 def _avg(xs): return sum(xs) / len(xs) if xs else None
 

@@ -3,12 +3,12 @@ and the governor pass with its forecast / cost / credit / CI steps. Moved unchan
 Names the tests patch on runner (and runner's own state, config and helpers) are read through _R() at call time, so a fake set on runner reaches this code (test_runner_split.py checks it)."""
 import functools, json, threading, sys
 from datetime import datetime
-import budget_zero, fast_path
+import budget_zero, fast_path, limits
 from runner_rungs import order_key, nice_only
 
 def _R(): return sys.modules["runner"]
 
-__all__ = ['limit_requeue', 'requeue_limit_hit', 'requeue_on_limit', '_refuse_why', '_COUNT_ONLY', 'count_only', 'cap_skip', 'pass_choice', 'cap_hold', 'lane_issues', 'canary_slot_text', 'fix_due_cached', '_DUE_CACHED_ONLY', 'pass_now', 'lane_fix_state', 'wait_fix_lane', 'tester_waits', 'stop_filter', 'floor_clamp', 'zero_note', 'decision_line', 'override_on', 'auto_on', 'measured_rates', 'week_shape', 'owner_margin', 'forecast_step', 'cost_step', 'away_step', 'budget_zero_step', '_open_prs', 'credit_step', '_read_json', 'lane_running', 'governor_pass', '_governor_pass']
+__all__ = ['limit_requeue', 'requeue_limit_hit', 'requeue_on_limit', '_refuse_why', '_COUNT_ONLY', 'count_only', 'cap_skip', 'pass_choice', 'cap_hold', 'lane_issues', 'canary_slot_text', 'fix_due_cached', '_DUE_CACHED_ONLY', 'pass_now', 'lane_fix_state', 'wait_fix_lane', 'tester_waits', 'stop_filter', 'floor_clamp', 'override_on', 'auto_on', 'measured_rates', 'week_shape', 'owner_margin', 'forecast_step', 'cost_step', 'away_step', 'budget_zero_step', '_open_prs', 'credit_step', '_read_json', 'lane_running', 'governor_pass', '_governor_pass']
 
 def limit_requeue(res, limit_hit):
     """Pure (#703): a worker that died without a RESULT line while the limit was hit goes back to the queue, not BLOCKED."""
@@ -66,7 +66,7 @@ def cap_skip(issues):
         return out
     except Exception: return {}
 
-def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, where=None, refuse=None, off=None, tester=None, fast_local_ok=True, fx=(), fin=None, due=None):
+def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, where=None, refuse=None, off=None, tester=None, fast_local_ok=True, fx=(), fin=None, due=None, express_cloud=None):
     """#279: what a runner pass starts now -> [(issue, 'local'|'remote')] (before the open-PR lookup). The ONE lane check, shared by
     run_pass and the watchdog (which spawns a pass only when this is not empty): Acceptance gate, select(), issue locks, governor stop, free slots."""
     where = where or _R().where_of
@@ -79,15 +79,14 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
     off = functools.lru_cache(maxsize=None)(off)      # #5504: once per issue and call: off starts `tasklist` on the PC, and every selection round asked again for every running issue
     import lane_count; busy = lane_count.holders(issues, _R().RUNS, _R().time.time(), off, _R().CANARY_SLOT > 0)      # #3574: the one count of the pass, its log and health C1; #910: a running canary in its own slot is no busy lane
     hand = lane_count.hand_started([i for i in issues if i["number"] in busy])      # #3655: a hand-started run (owner-task: manual + in-progress, not parked) holds a lane too: the gate counts it, so a pass never starts new work above the allowed number
-    rbusy = _R().remote_count(busy, where, off)
+    xrun = _R().express_running(issues, busy, _R().EXPRESS, off); rbusy = _R().remote_count([b for b in busy if b not in xrun], where, off)      # #6440: express lanes are beside the normal ones
     available = local_lanes + remote_lanes
     slots = min(available, max(int(gv["lanes"]), 1)) if gv.get("lanes") is not None else available
     if gv.get("lane_changed_at") is not None and not gv["lanes"] and not (gv.get("stop") or gv.get("budget_zero")):
         slots = 0
-    out, dropped = [], set()
-    hold = None
+    out, dropped, hold, glass = [], set(), None, _R().BREAK_GLASS if gv.get("stop") else None      # #6440: every express issue has the X lanes; on the weekly stop only express_break_glass
     _R().PICK_WHY.clear(); _R().PICK_REFUSED.clear(); _R().PICK_DROPPED.clear(); dropped |= _R().recall_refused()      # #4098: the step that emptied the picks (the 'starts nothing' reason and the idle alarm name it)
-    if not gv.get("lanes") and gv.get("lane_changed_at") is not None and not gv.get("stop") and not gv.get("budget_zero"):
+    if not gv.get("lanes") and gv.get("lane_changed_at") is not None and not gv.get("stop") and not gv.get("budget_zero") and not _R().zero_but_express(gv):
         _R().PICK_WHY.append(gv.get("lane_rule") or "0 lanes allowed")
         return []
     if refuse: refuse = _R().checked_once(refuse, lambda: {i["number"] for i in _R().ready_issues(issues, _R().pending_nums(full), nice=nice)})      # #3739: at most once per pass; #2294: last pass's unread picks first
@@ -103,7 +102,7 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         nonlocal dropped
         for _ in range(len(issues) + 1):          # #1167: a refused head-of-queue issue (locked, #843 fresh work) is dropped BEFORE lanes are filled: the next ready issue takes its slot
             pool = [i for i in issues if i["number"] not in dropped and i["number"] not in skip]
-            picks = _R().select(pool, k, _R().core_limit_now(), _R().EXPRESS, core_held_n, _R().BREAK_GLASS, {n for n in lane_count.working(issues) if off(n)}, hold, tester, _R().CANARY_SLOT, _R().FAST_LANES,
+            picks = _R().select(pool, k, _R().core_limit_now(), _R().EXPRESS, core_held_n, glass, {n for n in lane_count.working(issues) if off(n)}, hold, tester, _R().CANARY_SLOT, _R().FAST_LANES,
                            open_nums=_R().pending_nums(full), due=due, order=pick_order, nice=nice)   # #4786: a capped blocker is still open; #3492: due = a task whose open PR is red / conflicting starts past its open blocker; #2839: open blockers from the full list: a refused blocker (PR waits for the merge-OK) is still open
             bad = {c["number"] for c in picks if locked(c["number"]) or (refuse and refuse(c["number"])) or _R().run_cap.refused(c["number"], c.get("labels", [])) or __import__("loops").retry_stopped(c["number"]) or _R().severity.followup_refused(c.get("labels", []), gv)}   # #3675: a follow-up issue only on a budget surplus; #3674: a blocked / at-cap / over-ceiling task is never started
             clash = _R().pick_clashes(picks, going, lambda n: n in bad or bool(tester and tester(n)), due, _R().waiting_orders(_R().ready_issues(issues, _R().pending_nums(full), due, nice) + [i for i in issues if _R().auto_wait.file_marked(i)], bad | skip | _R().recalled_bad(), hold))      # #5268: two picks of ONE pass never name the same file either; #5597: a waiting owner order keeps its files
@@ -130,27 +129,27 @@ def pass_choice(issues, local_lanes, remote_lanes, gv, core_held_n, locked, wher
         elif dropped: _R().PICK_WHY.append(f"start checks: all {len(dropped)} pick(s) refused: " + "; ".join(f"#{n} {_R().PICK_REFUSED.get(n, 'refused')}" for n in sorted(dropped)[:5]))      # #5056: the rule per pick, never the generic list
         elif ready_n: _R().PICK_WHY.append(f"select: {ready_n} ready, none chosen with {slots} slot(s), core limit {_R().core_limit_now()} (core held {core_held_n}), pace hold {'on' if hold else 'off'}, factory share cap {_R().FACTORY_MAX:g}%: core limit, open blocker, pace hold or factory share cap")
     before = out
-    chosen = stop_filter(out, gv)
+    chosen = _R().brake_only(stop_filter(out, gv), gv)
     _step(before, chosen, "stop_filter", f"governor stop / week or limit used / pace far (stop={gv.get('stop')}, week_pct={gv.get('week_pct')})")
     b2 = chosen
     chosen = budget_zero.filter_starts(chosen, gv, tester)
     _step(b2, chosen, "budget_zero", "budget 0 holds new starts")
     b3 = chosen      # #3501: a budget 0 holds new starts too, P0 and express included (they spend the same allowance); a tester wait, the canary and the owner's order go on
-    chosen = cap_hold(chosen, sum(1 for b in busy if not off(b)), slots, tester)
+    chosen = cap_hold(chosen, sum(1 for b in busy if not off(b) and b not in xrun), slots, tester)
     _step(b3, chosen, "cap_hold", f"{sum(1 for b in busy if not off(b))} busy of {slots} slot(s)")      # #3422: tester-wait and fast-path starts take no slot, but a full cap still holds them (P0 / main-red excepted)
     free = [c for c in chosen if (tester and tester(c["number"])) or (_R().CANARY_SLOT > 0 and "canary" in c.get("labels", []))]      # #1624: a tester wait holds no plan lane: it goes to the cloud at once (the governor stop above still applies); #910: nor does the canary in its own slot
     waiters = {n: l for n, l in lane_count.fix_waiters(_R().RUNS, _R().time.time()).items() if n not in {c["number"] for c in chosen}}
     if waiters:          # #4694: a fix / resolve round waiting for a lane goes before a new issue of the same or lower priority (P1 / owner order still first)
-        lanes_left = max(0, max(slots, 1) - sum(1 for b in busy if not off(b)))
-        slot_picks = [c for c in chosen if c not in free and not _R().fast_ok(c.get("labels", []))]
+        lanes_left = max(0, max(slots, 1) - sum(1 for b in busy if not off(b) and b not in xrun))
+        slot_picks = [c for c in chosen if c not in free and not _R().fast_ok(c.get("labels", [])) and c["number"] not in _R().express_picks(chosen, _R().EXPRESS - len(xrun))]
         kept, lines = lane_count.fix_first(slot_picks, waiters, lanes_left)
         b4 = chosen
         chosen = [c for c in chosen if c not in slot_picks or c in kept]
         _step(b4, chosen, "fix_first", "the free lane goes to a waiting fix round (" + ", ".join(f"#{n}" for n in sorted(waiters)) + ")")
     if not count_only(): _R().log_fix_first(lines if waiters else [])      # #5177: no waiter = the wait ended: a later identical decision is logged again
     fl = max(0, _R().FAST_LOCAL - sum(where(b) == "local" and not off(b) and _R().fast_ok(i["labels"]) for b in busy for i in issues if i["number"] == b)) if fast_local_ok else 0     # #2596: free local fast slots
-    lbusy = sum(where(b) != "remote" and not off(b) for b in busy)      # #4139: an off-lane local run (finished worker, waiting) holds no local lane, as remote_count for the cloud
-    rest = _R().assign_where([c for c in chosen if c not in free], lbusy, rbusy, local_lanes, remote_lanes, _R().BREAK_GLASS, fl)
+    lbusy = sum(where(b) != "remote" and not off(b) and b not in xrun for b in busy)      # #4139: an off-lane local run (finished worker, waiting) holds no local lane, as remote_count for the cloud
+    rest = _R().assign_where([c for c in chosen if c not in free], lbusy, rbusy, local_lanes, remote_lanes, _R().BREAK_GLASS, fl, _R().EXPRESS - len(xrun), express_cloud)
     _step(chosen, free + [c for c, _ in rest], "assign_where", f"no free local or cloud slot (local {lbusy}/{local_lanes}, cloud {rbusy}/{remote_lanes} busy)")
     return [(c, "remote") for c in free] + rest
 
@@ -158,7 +157,7 @@ def cap_hold(chosen, busy_n, cap, tester=None):
     """Pure (#3422): the bypass starts (tester wait, fast path) hold no lane, so the governor cap never slowed them (21 cloud starts in 3 h at cap 1).
     With the lanes full (busy_n >= cap) they wait like normal work; only P0 / main-red and an owner-now task (the owner asked for it) go past.
     The canary keeps its own slot (#910: one cheap Sonnet probe, never more than one).
-    #3478: the table of the real starts showed an express fix round (fix_room) went past the cap; it now counts inside it (only P0 goes at once)."""
+    #3478/#6440: an express fix round (fix_room) goes past the cap only while an express lane is free (P0 always)."""
     if busy_n < max(cap, 1): return chosen      # the owner floor (rule 1516): at least 1 lane
     byp = lambda c: (tester and tester(c["number"])) or _R().fast_ok(c.get("labels", []))
     free_ok = lambda c: {"P0", "main-red", fast_path.NOW} & set(c.get("labels", [])) or (_R().CANARY_SLOT > 0 and "canary" in c.get("labels", []))
@@ -188,7 +187,7 @@ def pass_now(issues, gv=None, refuse=None, where=None, kept=()):
     fx, fin = lane_fix_state(issues)
     fx = set(fx) | set(kept)      # #5402: a pick this pass already keeps holds its lane, also when an earlier worker of it reads as finished
     return _R().pass_choice(issues, 0 if low else _R().local_lanes_now(_R().pcload.busy(_R().RUNS)), gv["lanes"] if gv.get("provider") else _R().lanes_now(gv["lanes"], _R().refusal_state(), _R().time.time(), _R().dead_state()), gv,
-                       _R().core_held(), lambda n: _R().FileLock(f"issue-{n}").held_by_other() or _R().issue_held(n), where=where, refuse=refuse, tester=tester_waits, fast_local_ok=not (_R().pcload.busy(_R().RUNS) or low), fx=fx, fin=fin, due=_R().due_saved().__contains__ if _R().DUE_FILE[0] else fix_due_cached(_R().resume_lookup) if _DUE_CACHED_ONLY[0] else _R().fix_due_lookup(_R().resume_lookup, has_pr=_R().open_pr_checker()))
+                       _R().core_held(), lambda n: _R().FileLock(f"issue-{n}").held_by_other() or _R().issue_held(n), where=where, refuse=refuse, tester=tester_waits, fast_local_ok=not (_R().pcload.busy(_R().RUNS) or low), fx=fx, fin=fin, express_cloud=_R().lanes_now(1, _R().refusal_state(), _R().time.time(), _R().dead_state()) > 0, due=_R().due_saved().__contains__ if _R().DUE_FILE[0] else fix_due_cached(_R().resume_lookup) if _DUE_CACHED_ONLY[0] else _R().fix_due_lookup(_R().resume_lookup, has_pr=_R().open_pr_checker()))
 
 def lane_fix_state(issues=None):
     """#2977: (live fix rounds, finished(n)) read the way the watchdog's lane count reads them (lane_count.fix_rounds with the open-PR heads of the gh cache), so the
@@ -201,7 +200,7 @@ def lane_fix_state(issues=None):
     except Exception: return (), None
 
 def wait_fix_lane(n, labels, log=None, ended=None):
-    """#2977: the fix round after a review FIX waits for a free lane before the run takes its lane back (clear_pass); P0 goes at once, express counts inside the cap (#3478), a stale count never blocks."""
+    """#2977: the fix round after a review FIX waits for a free lane before the run takes its lane back (clear_pass); P0 goes at once, express too while an express lane is free (#6440), a stale count never blocks."""
     try:
         import lane_count
         gv = lambda: json.loads((_R().RUNS / "governor.json").read_text(encoding="utf-8"))      # #5758: read at every poll, not once; no readable file = go (below)
@@ -231,53 +230,13 @@ def floor_clamp(gv, ready, now=None, waiting=None):
     #1138: when the budget cannot pay the floor (need < 0, or N_week under the floor) usage is lowered by model/effort, not by stopping:
     no budget shift +1 (workers run at their floor model/effort); the lanes stay at the floor."""
     n = _R().floor_now(_R().GOV, gv.get("need"), now if now is not None else gv.get("now"))
-    if gv.get("stop") or not (ready or waiting) or gv.get("pace_brake"): return gv      # #3289: `waiting` = ready-for-agent issues + open PRs: the floor holds when the core ready count is 0 or unknown but the queue has work. #1516: the pace brake (0 lanes, at most 1 h) is the one 0 the floor does not lift
+    if gv.get("stop") or not (ready or waiting) or gv.get("pace_brake") or (gv.get("auto") or {}).get("binding") == "5h": return gv      # #6455: the 5h window cannot pay the floor      # #3289: `waiting` = ready-for-agent issues + open PRs: the floor holds when the core ready count is 0 or unknown but the queue has work. #1516: the pace brake (0 lanes, at most 1 h) is the one 0 the floor does not lift
     out = gv
     tight = (gv.get("need") is not None and gv["need"] <= 0) or (gv.get("n_week") is not None and gv["n_week"] < n)
     if tight and gv.get("shift"):
         out = {**out, "shift": 0, "why": f"{gv['why']}; budget tight: no model/effort raises"}
     if out["lanes"] >= n: return out
     return {**out, "lanes": n, "rule": f"floor {n} (ready work)", "why": f"floor {n} (ready work): {out['lanes']} -> {n} lanes; {out['why']}"}
-
-def zero_note(gv, now=None):
-    """Pure (#3289): why the allowed lanes are 0 and until when -> {"text", "until"} or None when lanes > 0. Only three 0s are allowed: the safety stop
-    (until the stop moves), the week budget 0 (#3501: until its expected restart time, hours) and the pace brake (at most 1 h, until brake_until); anything else is named as the bug it is."""
-    if not gv.get("stop") and (gv.get("lanes") or 0) > 0: return None
-    if gv.get("stop"): return {"text": f"0 lanes because safety stop ({gv.get('why')}), until the stop moves", "until": None}
-    if gv.get("pause_until"):
-        return {"text": "0 lanes because the owner paused starts", "until": gv["pause_until"]}
-    if gv.get("lane_hold_until") is not None:
-        return {"text": gv["lane_rule"], "until": gv["lane_hold_until"]}
-    if gv.get("owner_lanes") == 0:
-        return {"text": "0 lanes because the owner ordered 0", "until": (gv.get("override") or {}).get("until")}
-    if (gv.get("budget_zero") or {}).get("text"):      # #3501: the week budget would run out: why, and the expected restart time
-        z = gv["budget_zero"]; return {"text": z["text"], "until": z.get("until")}
-    if gv.get("pace_brake"):
-        u = float((gv.get("pace") or {}).get("brake_until") or 0)
-        try: import israel_time; at = israel_time.fmt(u)[-5:] if u else "?"
-        except Exception: at = "?"
-        return {"text": f"0 lanes because pace brake (at most 1 h), until {at}", "until": u or None}
-    return {"text": "0 lanes with NO REASON (no pace brake, no safety stop): a bug, the floor is 1", "until": None}
-
-def decision_line(gv, busy=0, now=None):
-    """Pure (#1138): ONE plain line per governor decision: result | rule used | inputs. E.g.
-    '2 lanes | rule: floor 2 (ready work) | week 9%, 161 h to reset, budget 0.53%/h, base burn 0.89%/h (fit), lane 0.20%/h (prior), 1 busy, 95 ready, 5h 11%'."""
-    n = 0 if gv.get("stop") else gv.get("lanes")
-    rule = f"stop ({gv['why']})" if gv.get("stop") else gv.get("lane_rule") or gv.get("rule") or gv.get("why") or "?"
-    if not gv.get("stop") and gv.get("override") and "override" in str(gv.get("why")): rule = rule + " after override " + _R().override_text(gv["override"])
-    ins = []
-    if gv.get("week_pct") is not None: ins.append(f"week {gv['week_pct']:.0f}%")
-    if gv.get("hours") is not None: ins.append(f"{gv['hours']:.0f} h to reset")
-    if gv.get("budget_h") is not None: ins.append(f"budget {max(0.0, gv['budget_h']):.2f}%/h")
-    how = (gv.get("rates") or {}).get("source")          # #2875: 'measured' / 'carried' beats the fit and the priors
-    if gv.get("b0") is not None: ins.append(f"base burn {gv['b0']:.2f}%/h" + (f" ({how})" if how else " (fit)" if gv.get("fit") else " (prior)"))
-    if gv.get("b") is not None: ins.append(f"lane {gv['b']:.2f}%/h" + (f" ({how})" if how else " (fit)" if gv.get("fit") and gv.get("burn_b") else " (prior)"))
-    ins.append(f"{busy} busy")
-    if gv.get("ready") is not None: ins.append(f"{gv['ready']} ready")
-    if gv.get("pct") is not None: ins.append(f"5h {gv['pct']:.0f}%")
-    if gv.get("credit_line"): ins.append(gv["credit_line"])     # #1465: the API credit review lane (reviewing / used up / key bad / bottleneck)
-    zn = zero_note(gv, now) if n == 0 else None
-    return f"{n} lanes | rule: {rule} | " + ", ".join(ins) + (f" | {zn['text']}" if zn else "")
 
 def override_on(now, wr=None):
     """Whether an active owner order names a lane limit."""
@@ -293,7 +252,7 @@ def measured_rates(hist, now):
     try:
         import forecast, gov_rules
         st = gov_rules.load(_R().RUNS)
-        r = forecast.rates(hist, now, _R().RUNS, save=not _R().DRY)
+        r = forecast.rates(hist, now, _R().RUNS, save=not _R().DRY, cfg=_R().CFG)
         return forecast.scaled(r, gov_rules.param("base_scale", 1.0, now, st=st), gov_rules.param("cost_scale", 1.0, now, st=st))
     except Exception: return None
 
@@ -333,6 +292,7 @@ def cost_step(gv, core_lanes, hist, now):
             par = lambda name, default: gov_rules.param(name, default, now, st=st)      # #2875: the governor agent's runtime calibration, bounded and time limited
             g = {"ceiling": _R().GOV["ceiling"], "target": float(_R().CFG.get("auto_week_goal", 99)),
                  "reserve": par("reserve", float(_R().CFG.get("auto_week_reserve", 3))), "day_max": par("day_max", auto_lanes.BAND_HI), "rates": gv.get("rates"), "shape": week_shape(), "margin": _R().owner_margin(now, hist, gv.get("rates"), gv.get("week_reset"))}
+            g["five"] = limits.five_input(gv, now, _R().GOV, _R().CFG)      # #6455
             return auto_lanes.apply(gv, core_lanes, hist, now, g)
         import lane_cost, pace
         return lane_cost.apply(gv, core_lanes, hist, now, {"daily": pace.daily(_R().CFG)}, None)
@@ -439,7 +399,7 @@ def _governor_pass(remote_busy, now, ready, models, stages, running, waiting):
     prev_zero = bool(bz) and budget_zero.same_day(bz.get("at"), now)
     bz_mem = {"since": bz.get("since"), "capped": previous.get("budget_zero_capped")}
     q_eff = ready if ready else (1 if waiting else ready)     # #3289: the core plan's floor must not read 0 ready while the queue has work (the real `ready` stays in the line)
-    rates = _R().measured_rates(hist, now)                # #2875: measured burn by cause replaces the fitted constants (priors only while nothing is measured)
+    rates = limits.across(_R().measured_rates(hist, now), now, __import__("pace").week_of(usage)[1], _R().CFG)      # #2875: measured burn by cause replaces the fitted constants; #6455: the double period ends
     rates_config = {"b": rates["cost"], "b0": rates["base_h"]} if rates else {}
     gv = _R().governor(usage, hist, now, g={**rates_config, "budget_only": True}, prev=prev,
                   stale_since=stale_since, busy=remote_busy, ready=q_eff, prev_week_reset=prev_wr)
@@ -461,15 +421,17 @@ def _governor_pass(remote_busy, now, ready, models, stages, running, waiting):
             gv, _ = ci_gate.apply(gv, {}, sig, now)  # diagnostics only
     except (TypeError, ValueError):
         pass
+    gv["limits"] = limits.summary(gv, hist, now, _R().GOV["cap_5h"], __import__("usage_entities").load())      # #6455: both limits, for the line and the panel
     if _R().DRY:
         return gv
     gv = _R().run_cap.governor_step(gv)                                             # #3674: over pace (pace_far / budget zero) tightens the per-task run cap and token ceiling (read by starts.limit()); the lane count is untouched
     try:
         _R().RUNS.mkdir(exist_ok=True)
-        sp = gv["pct"] if gv["pct"] is not None else (usage or {}).get("five_h_pct")     # #704: samples go on while stale (the frozen check needs them)
+        five_pct, five_reset = limits.five_of(usage)                                    # #6455: kept from either shape of usage.json
+        sp = gv["pct"] if gv["pct"] is not None else five_pct                            # #704: samples go on while stale (the frozen check needs them)
         wsp = gv.get("week_pct")
         if sp is not None or wsp is not None:        # #709: 8 days of samples, all buckets + busy lanes per model (#245: the 5h windows read the last 16 h)
-            hist = [h for h in hist if now - h.get("at", 0) < _R().HIST_KEEP_S] + [{"at": now, "pct": None if sp is None else float(sp), "reset": (usage or {}).get("five_h_reset"),
+            hist = [h for h in hist if now - h.get("at", 0) < _R().HIST_KEEP_S] + [{"at": now, "pct": None if sp is None else float(sp), "reset": five_reset,
                     "week": wsp, "buckets": (usage or {}).get("buckets"), "busy": remote_busy, "stages": stages, "lanes": gv["lanes"],
                     "models": models or {}, "wlanes": _R().weighted_lanes(models) if models and not _R().GOV["fix_inputs"] else remote_busy}]     # #1220: n_week divides by b with PLAIN busy lanes: the fit's lane column is plain too (old: weighted)
             (_R().RUNS / "usage_hist.jsonl").write_text("".join(json.dumps(h) + "\n" for h in hist), encoding="utf-8")
@@ -481,7 +443,7 @@ def _governor_pass(remote_busy, now, ready, models, stages, running, waiting):
             ov = gv.get("override")
             try: import usage_entities as UE; burn = GL.burn_by_role((UE.load() or {}).get("rows"))
             except Exception: burn = {}
-            GL.log_decision(gv, now, lane_running(running, remote_busy, now), ov, _R().RUNS, burn=burn, express_lanes=int(_R().CFG.get("express_lanes", 0)), note=(zero_note(gv, now) or {}).get("text", ""))
+            GL.log_decision(gv, now, lane_running(running, remote_busy, now), ov, _R().RUNS, burn=burn, express_lanes=int(_R().CFG.get("express_lanes", 0)), note=(_R().zero_note(gv, now) or {}).get("text", ""))
         except Exception: pass
         pc = _R().plan_change(prev_mode, gv.get("mode"))
         if pc: _R().log_line(f"{datetime.fromtimestamp(now).astimezone():%Y-%m-%d %H:%M:%S} governor: {pc}")     # #705: once, at the change

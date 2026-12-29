@@ -61,6 +61,31 @@ def packed(m, archive, name="look"):
     d = TMP / f"{name}-{len(OUTPUTS)}"; m.ok("restore", archive, "--key", m.key, "--to", d); return tree(d)
 
 
+# #6459: size uses the same selection as make for runner logs.
+logs = Machine("run-logs", fill=False)
+logs.settings(places={"runs": logs.places["runs"]})
+run_text = {
+    71: rf"checkout at C:\work\n{KID} while starting",
+    72: f"running {KID}-worker-helper",
+    73: f"running /work/{KID}-worker, then {KID} arrived.",
+    74: '{"sid":"fixture","dur_s":1}',
+    75: f"running /work/{KID}-worker/",
+    76: f"said hello to {KID}.",
+    77: json.dumps({"message": f"Note.\n{KID} arrived."}),
+    78: json.dumps({"message": f"saved C:/work/out.txt\n{KID} cried today"}),
+    79: json.dumps({"message": json.dumps({"message": f"Note\n{KID} arrived"})}),
+    80: json.dumps({"message": f"saved C:\\work\\out.txt\n{KID} arrived"}),
+}
+for issue, content in run_text.items():
+    put(logs.places["runs"] / f"{issue}/run.log", content)
+out = logs.ok("size")
+assert out.startswith("3 files, ") and all(f"runs/{n}/run.log" in out for n in (73, 74, 76, 77, 78, 79, 80)), out
+assert all(f"runs/{n}/run.log" not in out for n in (71, 72, 75)), out
+counts = logs.ok("size", "--counts")
+kept_bytes = sum(len(run_text[n].encode("utf-8")) for n in (71, 72, 75))
+assert f"runs: packed 3 files, {kept_bytes} bytes" in counts.splitlines(), counts
+
+
 # 1. make -> one encrypted file; restore --to an empty folder tree -> identical files
 pc = Machine("pc")
 pc.ok("new-key", pc.key)
@@ -175,6 +200,14 @@ ok.settings()
 # 3. size: file count and size, nothing written
 before = tree(pc.dir); out = pc.ok("size")
 assert re.match(r"\d+ files, \d+\.\d MB", out) and int(out.split()[0]) == len(packed(pc, arc)) and tree(pc.dir) == before, out
+
+# 3a. #6460: `size --counts` gives counts and bytes per entry and per reason left out, without one file name
+put(pc.places["runs"] / "78/worker1.log", "x" * 700); before = tree(pc.dir); out = pc.ok("size", "--counts")
+pc.ok("make", TMP / "counts.bin"); kept = packed(pc, TMP / "counts.bin")
+assert f"runs: packed {sum(a.startswith('runs/') for a in kept)} files, {sum(len(v) for a, v in kept.items() if a.startswith('runs/'))} bytes" in out.splitlines(), out
+assert f"runs: left out, session transcripts and session data: 1 files, 700 bytes" in out.splitlines(), out
+assert not [a for a in [*kept, "runs/78/worker1.log"] if "/" in a and a.split("/")[-1] in out] and tree(pc.dir) == before, out
+(pc.places["runs"] / "78/worker1.log").unlink()
 
 # 3b. #5604: `size` says where it is while it works (stderr; the result stays on stdout), and why it is slow; never with the name
 put(pc.places["notes"] / f"{KID}_big.md", "x" * 50); rc, out, err = pc.run("size"); assert rc == 0 and re.match(r"\d+ files, ", out), (rc, out, err)
@@ -298,6 +331,30 @@ line = f"one line about {KID}"
 for text, want in ((big, False), (big + line + "\n", True)):        # a name far into a long file must not bring the slow pass back
     got, seen = scrubbed(text)
     assert got is want and seen and max(map(len, seen)) <= len(line), f"the slow name patterns got {max(map(len, seen), default=0)} of {len(text)} characters"
+
+# 6c2. #6460 fix round: factory identifiers (name-factoryword) are not the child, also after #6353; the name itself still is, and the public-text check stays as it was
+for ident in ("study-bot[bot]", "study", "Study-a", "game.pages.dev", "game-voice1", "lanes", "pregen-nikud", "workers", "voicecheck", "model", "inspector",
+              "inbox", "orchestrator", "dayq", "executor", "console", "audio-v2", "tasks", "runner", "questions", "page-v1", "deploy-smoke", "world-v1", "logkey-check", "home"):
+    for who in (KID, KID.lower()):
+        assert not backup.names_child(f'run by {who}-{ident} today', NAMES), ident
+MORE = ("news", "dot", "skipped", "question", "merges", "todo", "alarms")         # #6460 fix round 2
+for word in MORE:
+    for who in (KID, KID.lower()):
+        assert not backup.names_child(f'run by {who}-{word} today', NAMES), word
+    for text in (f"{KID}-{word} and {KID} played", f"{KID}-{word}, {KID}-recommended", f"{KID}-{word}x"):
+        assert backup.names_child(text, NAMES), text
+    assert scrub.scrub(f"{KID}-{word}", NAMES) == f"the kid-{word}", "public text: unchanged"
+for text in (KID, f"{KID} said",f"{KID}-recommended", f"{KID}-gamer", f"{KID}-studying", f"{KID}'s game", f"{KID}-study-bot and {KID} played", f"the game of {KID}-and-friends", KID_HEB):
+    assert backup.names_child(text, NAMES), text
+for ident in ("study-bot", "game"):
+    assert scrub.scrub(f"{KID}-{ident}", NAMES) == f"the kid-{ident}", "public text: unchanged"
+fac = Machine("factory"); fac.ok("new-key", fac.key); put(fac.places["notes"] / "bot.md", f"posted by {KID.lower()}-study-bot\n"); put(fac.places["notes"] / "about.md", f"{KID}-recommended\n")
+for word in MORE:
+    put(fac.places["notes"] / f"w-{word}.md", f"run by {KID}-{word}\n")
+put(fac.places["notes"] / "mixed.md", f"{KID}-news and {KID}-recommended\n")
+fac.ok("make", TMP / "factory.enc"); got = TMP / "factory-out"; fac.ok("restore", TMP / "factory.enc", "--key", fac.key, "--to", got)
+assert "notes/bot.md" in tree(got) and not {"notes/about.md", "notes/mixed.md"} & set(tree(got)), sorted(tree(got))
+assert {f"notes/w-{word}.md" for word in MORE} <= set(tree(got)), sorted(tree(got))
 
 # 6d. #5260: `new-key` is the owner's first command, so it needs no settings file; it says where to keep the key
 first = Machine("first", fill=False); (first.home / "backup.toml").unlink(); out = first.ok("new-key", first.key)

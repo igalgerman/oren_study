@@ -467,6 +467,8 @@ _lk, _sv = (T.make_key("infra", "o/i", s) for s in ("agy-lock-6184", "agy-server
 assert fk.rows[_sv]["status"] == "open" and _lk not in fk.rows
 fk.rows[_sv]["status"] = "dropped"; T.seed(C, x); assert _lk not in fk.rows
 fk.rows[_sv]["status"] = "done"; T.seed(C, x); assert _lk in fk.rows
+_wk6 = T.make_key("infra", "o/i", "agy-work-6185"); assert _wk6 not in fk.rows      # #6185: the third run of the same command, after the second
+fk.rows[_lk]["status"] = "done"; T.seed(C, x); assert _wk6 in fk.rows and T.run_check("agy-work", "o/i", x) is (None if os.name == "nt" else False)
 # ---- #4544: the full read fails -> the seed pushes nothing (no empty 'have') and says failed ----
 _fe = T.fetch; _pushed = []; _pp = T.push
 T.fetch = lambda c, state="open": None; T.push = lambda c, it: _pushed.append(it) or True
@@ -777,7 +779,7 @@ _asked.clear(); assert T.run_check("pages-secret:oren-game/K", "o/a", _c3({})) i
 _sd4562 = json.loads(REAL_SEED.read_text(encoding="utf-8")); _by_slug = {s["slug"]: s for s in _sd4562}
 assert _by_slug["log-read-key"]["check"] == "pages-secret:oren-game/LOG_READ_KEY" and _by_slug["dot-read-key"]["check"] == "pages-secret:oren-game/DOT_READ_KEY", "the game site's own secrets say so"
 _console_cards = [s for s in _sd4562 if re.match(r"pages-secret:(?:[\w.-]+/)?CONSOLE_", s.get("check") or "") or "VAPID" in (s.get("skip_if") or "")]
-assert len(_console_cards) >= 4, "the console secret cards"
+assert len(_console_cards) >= 2, "the console secret cards"      # #5709: the two mail-code cards are gone
 _named = [s["slug"] for s in _console_cards if "oren-game" in json.dumps(s, ensure_ascii=False)]
 assert not _named, ("a console-secret card names the old project (oren-game)", _named)
 import owner_run as _OR

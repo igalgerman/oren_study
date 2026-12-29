@@ -1,12 +1,13 @@
 """#2837 merge gate gaps seen on PR 2819 / 2836: the no-card rule (#1910/#2018) must not merge
   (1) a PR that adds or changes an owner script or its registry (owner_areas: area 10),
-  (2) a PR whose issue says it needs the owner's merge-OK (issue label keep-owner is carried to the PR),
+  (2) a PR whose issue carries the label keep-owner (it is carried to the PR; #5299: the Opus approver decides it, never the review alone),
   (3) a Tier R PR whose issue has an owner question that was answered, while this head's merge-OK card was not (an answer to a different question).
 Run: python3 tools/runner/test_owner_gap.py"""
 import os, tempfile; os.environ["RUNNER_RUNS"] = tempfile.mkdtemp(prefix="runs-test-"); os.environ["OREN_TEST"] = "1"
 import json, sys
 sys.argv.append("--dry-run")
 import runner as R, owner_areas as A, approver, merge_rules, merge_ok as M, owner_q as OQ
+R.HIS_REASON = lambda pr, log=None: ""      # #6493: tested in test_6493_owner_gate.py
 R.APPROVER_OK = lambda *a, **k: False; R.APPROVER_ASK = lambda *a, **k: False
 F = lambda *p: [{"path": x, "status": "modified"} for x in p]
 H1 = "a" * 40
@@ -27,14 +28,14 @@ assert merge_rules.approver_first_refusal([{"path": "tools/x.py", "previous": "t
 d = {"body": "Fixes #5", "labels": [], "files": F("tools/runner/watchdog.py")}
 eff, bad = R.effective_labels(dict(d), lambda n: ["ready-for-agent", "keep-owner"], None)
 assert not bad and "keep-owner" in {l["name"] for l in eff}, eff
-assert merge_rules.owner_reason(d["files"], eff) == "labelled keep-owner"
-assert "owner-merge" in {l["name"] for l in eff}, "keep-owner is held by the Tier R branch (card for the head), never merged plain"
+assert merge_rules.owner_reason(d["files"], eff) == "" and merge_rules.approver_first_refusal(d["files"], eff), "#5299: no owner card, the approver must approve the head"
+assert "owner-merge" in {l["name"] for l in eff}, "keep-owner is held by the Tier R branch (the approver for the head), never merged plain"
 assert "owner-merge" in {l["name"] for l in R.effective_labels({**d, "labels": [{"name": "keep-owner"}]}, lambda n: [], None)[0]}, "a keep-owner label on the PR itself too"
 eff2, _ = R.effective_labels(dict(d), lambda n: ["ready-for-agent", "owner-merge"], None)
 assert "keep-owner" not in {l["name"] for l in eff2} and "owner-merge" in {l["name"] for l in eff2}, eff2   # owner-merge alone still means the standing rule applies
 assert merge_rules.owner_reason(d["files"], eff2) == ""
 assert R.effective_labels(dict(d), lambda n: None, None)[1].startswith("cannot read"), "unreadable issue labels still refuse"
-# the whole guard: the no-card route is closed for such a PR, only the merge-OK card of this head opens it
+# the whole guard: the no-card route is closed for such a PR, only the approver's APPROVE (or his merge-OK) of this head opens it
 PR = {"labels": [], "body": "Fixes #5", "title": "t", "headRefOid": H1, "isDraft": False, "files": F("tools/runner/watchdog.py"), "headRefName": "lane/5"}
 def fake_gh(*a, **k):
     if a[:2] == ("pr", "view"):
@@ -48,14 +49,17 @@ R.MERGE_OK = lambda pr, head, issues: state["merge_ok"]
 R.GATE = lambda n: state["gate"]
 R.REVIEW_OK = lambda *a, **k: True
 R._approved_for = lambda *a, **k: False
-R.AUTO_OK = lambda pr, head, d: merge_rules.owner_reason(F("tools/runner/watchdog.py"), d.get("labels")) == ""    # the pure part of the no-card rule
+R.AUTO_OK = lambda pr, head, d: not (merge_rules.owner_reason(F("tools/runner/watchdog.py"), d.get("labels")) or merge_rules.approver_first_refusal(F("tools/runner/watchdog.py"), d.get("labels")))    # the pure part of the no-card rule
 assert R.merge_block(7, sha=H1) == "", "control: owner-merge issue, no owner reason, no gate question: the standing rule merges"
 ISSUE[5] = ["owner-merge", "keep-owner"]
-why = R.merge_block(7, sha=H1); assert why, "keep-owner issue must not merge without its merge-OK card"
+why = R.merge_block(7, sha=H1); assert why, "keep-owner issue must not merge on a review alone"
 ISSUE[5] = ["keep-owner"]; assert R.merge_block(7, sha=H1), "keep-owner alone (no owner-merge label) is held"
 ISSUE[5] = ["owner-merge", "keep-owner"]
 state["merge_ok"] = "open"; assert R.merge_block(7, sha=H1) == "", "the merge-OK card of this head opens it"
 state["merge_ok"] = "closed"
+_no, _ga = R.APPROVER_OK, R.GATE_APPROVED; R.APPROVER_OK = lambda *a, **k: True; R.GATE_APPROVED = lambda n, pr=None, head=None: "none"
+assert R.merge_block(7, sha=H1) == "", "#5299: the Opus approver's APPROVE of this head opens it too, with no owner card"
+R.APPROVER_OK, R.GATE_APPROVED = _no, _ga
 
 # --- 3. an answer to a different question is no merge approval
 ISSUE[5] = ["owner-merge"]

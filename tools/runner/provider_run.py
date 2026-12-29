@@ -39,9 +39,22 @@ def kind_of(rc, out, name="codex"):
     pr = HN.call(name, "result", rc, out)
     return ("ok", pr) if pr is not None else HN.call(name, "error_class", rc, out)
 
-def codex(n, e, c, timeout=CODEX_S):
-    model = (c["providers"]["codex"].get("ids") or {}).get(e["model"], e["model"])
-    try: p = subprocess.run([sys.executable, str(HERE / "codex_task.py"), "run", str(n), "--model", model, "--effort", e["effort"], "--standing"], capture_output=True, text=True, encoding="utf-8", errors="replace",
+def agy_error(rc, out):
+    """pure (#6185): an agy run that did not finish -> (block kind, why) | ('task', why): agy_task.py names the kind itself."""
+    last = _last(out)
+    if rc is None: return "timeout", "the run did not end in time"
+    if not last: return "error", f"no RESULT line (exit {rc})"
+    if last.startswith("RESULT: LIMIT"): return "limit", last
+    m = re.match(r"RESULT: FAILED (\w+): ", last)
+    return (m[1] if m and m[1] in P.BLOCK_MIN else "task"), last
+
+def codex(n, e, c, timeout=CODEX_S): return _task("codex", n, e, c, timeout, "--standing")
+def agy(n, e, c, timeout=CODEX_S): return _task("agy", n, e, c, timeout)
+
+def _task(name, n, e, c, timeout, *more):
+    """One task by the harness's own script (<name>_task.py) -> (exit code, output)."""
+    model = (c["providers"][name].get("ids") or {}).get(e["model"], e["model"])
+    try: p = subprocess.run([sys.executable, str(HERE / f"{name}_task.py"), "run", str(n), "--model", model, "--effort", e["effort"], *more], capture_output=True, text=True, encoding="utf-8", errors="replace",
                             stdin=subprocess.DEVNULL, timeout=timeout, env={**os.environ, "PYTHONUTF8": "1"}, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except subprocess.TimeoutExpired: return None, ""
     return p.returncode, (p.stdout or "") + (p.stderr or "")
@@ -173,6 +186,7 @@ def worker(n, labels, c, alarm=None, log=None, unlabel=None, runs=None, now=time
             P.note_record(n, "worker", e, runs, now())
             return {"claude": e}
         if begin: begin(n)
+        if is_extra(n, runs): _file(runs, n, "extra_lane").write_text(e["provider"], encoding="utf-8")      # #6185: sweep() names it when this process dies
         try: answer = run[e["provider"]](n, e, c)
         except Exception: moved(n, e["provider"], HN.BACKUP, "error", runs); raise      # hook() goes on with Claude
         kind, why = kind_of(*answer, e["provider"])
@@ -258,10 +272,20 @@ def give_back(R, n, skip_until=None):
 
 CLAUDE_TAKES = "Runner: the Codex fix run pushed nothing; Claude takes over this PR with its own fix rounds."
 
-def to_claude(R, n):
+OWN_FIXES = ("codex",)      # codex_auto.py handles fixes while Codex still owns the PR (#6545)
+
+def pr_open(R, n, name):
+    """#6185: harness `name` opened the PR of n and its run is over. One with no fix rounds of its own: the task is a ready one of Claude's lanes again, which find the PR and go on
+    with its review, fixes and merge."""
+    end_extra(n, R.RUNS)
+    if name in OWN_FIXES: R.set_labels(n, remove=["in-progress"])
+    else: R.set_labels(n, add=["ready-for-agent"], remove=[NL.HAND, "in-progress"])
+
+def to_claude(R, n, *, remove_hand=True):
     """#6272, called by codex_auto.py: a Codex PR whose fix run pushed nothing goes to a Claude lane: no `hand`, ready, and the record says Claude, so the
     executor does not get it (has_it, task_trigger). -> False when GitHub did not take the labels (tried again next pass)."""
-    if not R.set_labels(n, add=["ready-for-agent"], remove=[NL.HAND, "in-progress"]): return False
+    remove = [NL.HAND, "in-progress"] if remove_hand else ["in-progress"]
+    if not R.set_labels(n, add=["ready-for-agent"], remove=remove): return False
     end_extra(n, R.RUNS)
     P.note_record(n, "worker", _claude("sonnet", "medium"), R.RUNS)      # Codex stays in `moves`: it never reviews its own code
     R.gh("issue", "comment", str(n), "--body", CLAUDE_TAKES)
@@ -313,10 +337,11 @@ def hook(R, issue, model, effort, stepped, log, refused=""):
                      skip=others(R.CFG) if excluded else ())
         if "claude" in got: return {"model": got["claude"]["model"], "effort": got["claude"]["effort"]} if got["claude"] else {}
         if "done" in got: R.stat(n, R.lane_of(labels), "routed", tier=P.need_of(labels, R.CFG)[0])      # #6188: this task had no start line of the runner; its cost is measured per tier
-        if "done" in got: end_extra(n, R.RUNS); R.set_labels(n, remove=["in-progress"])
+        name = (P.record(n, R.RUNS).get("implementer") or {}).get("provider") or "codex" if "done" in got else ""
+        if name: pr_open(R, n, name)
         elif extra: give_back(R, n)
         elif not refused: R.set_labels(n, remove=["in-progress"])      # refused and nobody took it: the runner goes on with this task, so the label stays
-        return {"text": got.get("wait") or f"WAITING: Codex opened {got['done']}; its review, fixes and merge go on by themselves (codex_auto.py)"}
+        return {"text": got.get("wait") or f"WAITING: {P.NAMES.get(name, name)} opened {got['done']}; its review, fixes and merge go on by themselves ({'codex_auto.py' if name in OWN_FIXES else 'a Claude lane'})"}
     except Exception as e:
         _err(R, n, "routing", e)
         if extra: give_back(R, n, time.time() + SKIP_S); return not_for
@@ -333,7 +358,8 @@ def limit_hit(R):
     if P.routed(R.CFG, "worker"): P.note_block("claude", "online", "limit", "the usage limit ended a worker", R.RUNS)
 
 def sweep(R, now=None):
-    """An extra run whose process died (PC restart): its task goes back to the queue. One with an open PR keeps `hand`: codex_auto.py takes it from there."""
+    """An extra run whose process died (PC restart): its task goes back to the queue. One with an open PR keeps `hand`: codex_auto.py takes it from there; one of a
+    harness with no fix rounds goes to Claude's lanes (pr_open)."""
     import lanes
     now = time.time() if now is None else now
     old = [n for n, at in extras(R.RUNS).items() if now - at > START_S]
@@ -341,7 +367,12 @@ def sweep(R, now=None):
     for n in old:
         if n in alive or R.FileLock(f"issue-{n}").held_by_other(): continue
         pr = R.find_pr(n)
-        if pr: P.note_record(n, "worker", {"provider": "codex"}, R.RUNS, now); end_extra(n, R.RUNS)      # #5113: the record keeps `hand` from the executor (has_it)
+        if pr:
+            name = _file(R.RUNS, n, "extra_lane").read_text(encoding="utf-8").strip()
+            name = name if name in RUN else "codex"
+            P.note_record(n, "worker", {"provider": name}, R.RUNS, now)      # #5113: the record keeps `hand` from the executor (has_it)
+            if name in OWN_FIXES: end_extra(n, R.RUNS)
+            else: pr_open(R, n, name)
         else: give_back(R, n, now + SKIP_S)
         R.log_line(f"{R.now()} #{n}: its extra run (another provider) is gone; " + (f"its PR {pr} goes on" if pr else "the task is free again") + " (#5098)")
 
@@ -515,10 +546,12 @@ def test_ask(R, n, pr, level):
             "At least one scenario is a case the Acceptance list does not name. Until they are written open no other file of `_factory/` and not the preview. Only after that read the rest. Do not drop or soften a scenario because of the code. "
             "Then start the PR's preview in this folder, as a background command that keeps running: `node oren2/ci/local_preview.js` "   # game-tree-ok (#1378): prompt text, run in the plain copy of the GAME checkout
             f"(#6163: the PR's real page and server code with a temporary database of its own; it is ready when it prints `PREVIEW READY {url}`; a restart begins with an empty database). "
-            "Use the network for that preview only. " + R.tester.play(level, url)
+            "Use the network for those previews only. " + R.tester.play(level, url)
             + " (`_factory/open_prs.txt`: look for one on the same screen). Fit issues are FAIL only for wrong behaviour; polish goes as a note in your message. "
+            + R.tester.main_rule("start `node _factory/main/oren2/ci/local_preview.js --port 8789` (a copy of current main; its commit is in `_factory/main_commit.txt`)",   # game-tree-ok (#1378): prompt text, run in the plain copy of the GAME checkout
+                                 "`_factory/open_issues.txt`") + " "
             "Save screenshots of the changed screens as png files in `_factory/shots/`: they stay with the factory. "
-            "Your final message: each scenario with pass or fail (`SCENARIO 1: <steps> -> pass|fail`; wrong behaviour in one is FAIL) and, on its own last line, `TEST: PASS` or `TEST: FAIL <exact repro steps>` (no backticks). "
+            "Your final message: each scenario with pass or fail (`SCENARIO 1: <steps> -> pass|fail`; wrong behaviour in one is FAIL, except a fault also on main) and, on its own last line, `TEST: PASS` or `TEST: FAIL <exact repro steps>` (no backticks). "
             "If the browser or the preview did not work, write no TEST line and say why.")
 
 def review(R, n, pr, sha, round1, plan, log):

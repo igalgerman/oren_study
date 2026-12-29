@@ -42,10 +42,11 @@ def scenario():
     for line in ("**VERDICT: PASS**", "**VERDICT:** PASS", "   VERDICT: PASS", "VERDICT: **PASS**"):
         kind, n, took, why = review([(pr, 10, c("report\n" + line))])
         assert (kind, n) == ("pass", 1) and took <= 20, (line, kind, n, took, why)
-    # ...one on the issue or in a PR review is not taken as the verdict: the review is asked again, then the block names the place
-    for box, place in ((issue, "on the issue"), (reviews, "PR review")):
-        kind, n, took, why = review([(box, 10, c("VERDICT: PASS"))], [(box, 10, c("VERDICT: PASS"))])
-        assert kind == "none" and n == 2 and took <= 50 and place in why, (kind, n, took, why)
+    # A trusted submitted PR review can carry the verdict. An issue verdict still needs a re-ask.
+    kind, n, took, why = review([(reviews, 10, c("VERDICT: PASS"))])
+    assert (kind, n) == ("pass", 1) and took <= 20, (kind, n, took, why)
+    kind, n, took, why = review([(issue, 10, c("VERDICT: PASS"))], [(issue, 10, c("VERDICT: PASS"))])
+    assert kind == "none" and n == 2 and took <= 50 and "on the issue" in why, (kind, n, took, why)
     # ...and the real PR comment that follows wins
     kind, n, took, why = review([(issue, 10, c("VERDICT: PASS")), (pr, 14, c("VERDICT: PASS"))])
     assert (kind, n) == ("pass", 1), (kind, n, took, why)
@@ -63,10 +64,10 @@ def scenario():
     # ...the first session is still heard after the retry started (a slow review, #6182: 63 min)
     kind, n, took, why = review([(pr, 63, c("VERDICT: PASS"))])
     assert (kind, n) == ("pass", 2) and took <= 70, (kind, n, took, why)
-    # ...a usage-limit hit ends the wait and says so
+    # ...a usage-limit hit triggers one retry and names the reason if it persists
     real, R.requeue_limit_hit = R.requeue_limit_hit, lambda *a, **k: True
     kind, n, took, why = review([])
-    assert kind == "none" and n == 1 and took <= 20 and "usage limit" in why, (kind, n, took, why)
+    assert kind == "none" and n == 2 and took <= 25 and "usage limit" in why, (kind, n, took, why)
     R.requeue_limit_hit = real
 
     # 5. the PR comments cannot be read, or the verdict is by an untrusted author
@@ -82,4 +83,4 @@ def scenario():
 
     # the reviewer is told where to say it is stuck
     p = R.remote_review_prompt(701, 7010)
-    assert "RESULT: STUCK review of PR #7010" in p and "gh issue comment 701" in p, p[-900:]
+    assert "RESULT: STUCK review of PR #7010" in p and "/issues/701/comments -F body=@" in p, p[-900:]

@@ -9,7 +9,10 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
 (async () => {
   const b = await chromium.launch(); const ctx = await b.newContext(L.VIEWPORT); await L.fixedClock(ctx); /* #2661 */
   await ctx.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true;
-    const fake = { log: [], speaking: false, speak(u) { this.log.push(u.text); }, cancel() {}, getVoices() { return []; }, onvoiceschanged: null, addEventListener() {} };
+    const fake = { log: [], speaking: false, speak(u) {
+      this.log.push(u.text);
+      if (this.sentences) this.sentences.push({ text: u.text, sentence: window.__sq.cur?.t });
+    }, cancel() {}, getVoices() { return []; }, onvoiceschanged: null, addEventListener() {} };
     Object.defineProperty(window, 'speechSynthesis', { value: fake, configurable: true }); });
   const p = await ctx.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message)); await p.goto(L.URL); await L.noCoach(p);
   if (!await p.evaluate(() => !!window.FRIEND)) { await p.addStyleTag({ path: L.ROOT + '/friend.css' }); await p.addScriptTag({ path: L.ROOT + '/friend.js' }); }
@@ -426,7 +429,10 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   const gsrc = require('fs').readFileSync(L.ROOT + '/goals.js', 'utf8'), gtab = gsrc.slice(gsrc.indexOf('const G={T:{'), gsrc.indexOf('G.key=')).replace(/\/\*[\s\S]*?\*\//g, '');
   const gkeys = [...gtab.matchAll(/'([^']+)'\s*:/g)].map(m => m[1]), gdup = [...new Set(gkeys.filter((k, i) => gkeys.indexOf(k) !== i))];
   const gload = await p.evaluate(() => Object.keys(window.GOALS.T));
-  ok('#6144 no key appears twice in the goals table (goals.js)', gload.every(k => gkeys.includes(k)) && gkeys.every(k => gload.includes(k)) && !gdup.length, 'repeated: ' + gdup.join(', '));
+  const sourceOnly = [...new Set(gkeys.filter(k => !gload.includes(k)))], loadedOnly = gload.filter(k => !gkeys.includes(k));
+  const keyProblems = [['repeated', gdup], ['source only', sourceOnly], ['loaded only', loadedOnly]]
+    .filter(([, keys]) => keys.length).map(([label, keys]) => label + ': ' + keys.join(', '));
+  ok('#6144 goals table keys match the source and none are repeated (goals.js)', !keyProblems.length, keyProblems.join(' | '));
   const hub = await p.evaluate(() => window.GOALS.line('games-hub'));
   ok('#6144 thinking games hub: the goal says "to play", and it is in the pregen list', hub === 'הַיּוֹם נִלְמַד לִבְחֹר מִשְׂחָק חֲשִׁיבָה וּלְשַׂחֵק בּוֹ.' && gt.lines.includes(hub) && gt.fl.includes(hub), hub);
   ok('#6144 no goal line ends with the old wrong sentence', !gt.lines.some(t => t.endsWith('לִשְׂחֹק בּוֹ.')), gt.lines.filter(t => t.endsWith('לִשְׂחֹק בּוֹ.')).join(' | '));
@@ -442,9 +448,21 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
   ok('#414 the same mission again today: the goal is not said again', !await voiced(g1.s, g1.line), JSON.stringify(g1.s));
   // the path: the story line first, then the goal
   await p.evaluate(() => { const O = window.OREN, T = window.TAL; O.save.gls = null; O.showMap(); const d = T.dailyEnsure(); d.t = ['math', 'read-wp', 'read-pw']; d.done = [1, 0, 0]; O.persist(); });
-  s = await said(() => p.evaluate(() => window.TAL_step(1)), 900);
-  const gp = await p.evaluate(() => window.GOALS.line('read-wp'));
-  ok('#414 path mission: the goal is said at its start, after the story line', (await voiced(s, gp) || s.some(x => x.replace(/[\u0591-\u05C7]/g, '').includes(gp.replace(/[\u0591-\u05C7]/g, '')))) && /[^⁣]⁣ ?היום נלמד/.test(s.join('\u2063').replace(/[\u0591-\u05C7]/g, ''))   /* #6138 one entry, or one per part when the story line has an English word */, JSON.stringify({ gp, s }));
+  await said(() => p.evaluate(() => { speechSynthesis.sentences = []; window.TAL_step(1); }), 900);
+  const { gp, story, sentences } = await p.evaluate(() => {
+    const M = window.STORYMIX, sentences = speechSynthesis.sentences;
+    delete speechSynthesis.sentences;
+    return { gp: window.GOALS.line('read-wp'), story: [M.scene().open, M.neutral], sentences };
+  });
+  const goalSpeech = await V(gp), stripMarks = text => text.replace(/[\u0591-\u05C7]/g, '');
+  const storyBeforeGoal = sentences.some(({ text, sentence }) => {
+    if (!stripMarks(text).includes(goalSpeech) || !sentence) return false;
+    // #6138 English words can split one queued sentence into several utterances.
+    const parts = sentence.split(SEP).map(part => part.trim());
+    const goalAt = parts.indexOf(gp);
+    return goalAt > 0 && parts.slice(0, goalAt).some(part => story.some(line => part.endsWith(line)));
+  });
+  ok('#414 path mission: the goal is spoken in the same sentence after the story line', storyBeforeGoal, JSON.stringify({ gp, story, sentences }));
   // finished -> the goal goes into the day log line (parent text, no nikud); left in the middle -> not learned
   const grec = await p.evaluate(() => { const O = window.OREN, T = window.TAL, G = window.GOALS; O.emit('tlDone', 'read-wp', 2);
     T.ACT['sci-mag'].run(O.showMap); O.showMap();
@@ -859,6 +877,61 @@ const NIK = /[ְ-ׇּׁׂ]/, HEB = /[א-ת]/;
     return failures;
   });
   ok('#6250 both activity help lines are in the friend\'s voice list', !activityHelp.length, activityHelp.join(' | '));
+  // --- #6406 on tall and short phones, every help tap on the chess light/dark task keeps the controls on screen and clear ---
+  if (L.variant === 'phone') {
+    // A fresh light/dark question at full speed (the row task before it solved fast), then real speed so the hint stays up.
+    const lightDark = async () => {
+      await p.evaluate(() => {
+        window.__fast = true; window.OREN.save.set.skip = 'all';
+        document.querySelector('#ov').hidden = true;
+        window.TAL.ACT['chess-board'].run(() => {});
+        window.CHESS.cur.solve(); // Finish the row task to reach light/dark.
+      });
+      await p.waitForFunction(() => window.__quiz.i === 1);
+      await p.evaluate(() => { window.__fast = false; });
+    };
+    // Measured with the slide-in animations jumped to their end, instead of waiting for them.
+    const measure = () => p.evaluate(() => {
+      document.getAnimations().forEach(a => { try { a.finish(); } catch (e) {} }); // an endless one cannot finish
+      const bubble = document.querySelector('.frb:not([hidden])');
+      const rect = element => element && element.getClientRects().length ? element.getBoundingClientRect().toJSON() : null;
+      const at = selector => rect(document.querySelector('#sTal ' + selector));
+      return { bubble: rect(bubble), board: at('.czb'), help: at('.helpbtn'), skip: at('.skipbtn'), answers: at('.cz .chs'), box: at('.helpbox') };
+    });
+    const overlaps = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    for (const [width, height] of [[390, 844], [390, 780], [390, 750], [375, 667], [360, 640]]) {
+      await p.setViewportSize({ width, height });
+      await lightDark();
+      const inside = box => box && box.width > 0 && box.top >= 0 && box.left >= 0 && box.right <= width && box.bottom <= height;
+      const start = await measure(), bad = [];
+      for (let tap = 1; tap <= 3; tap++) {
+        await p.locator('#sTal .helpbtn').tap();
+        const now = await measure(), names = ['board', 'help', 'skip', 'answers'].concat(tap === 3 ? ['box'] : []);
+        const moved = ['board', 'help', 'skip', 'answers'].filter(n => Math.abs(now[n].top - start[n].top) > 4);
+        const off = names.filter(n => !inside(now[n]) || (now.bubble && overlaps(now.bubble, now[n])));
+        if (!now.bubble || moved.length || off.length) bad.push(JSON.stringify({ tap, moved, off, now }));
+      }
+      await p.evaluate(() => { document.querySelector('.frb').hidden = true; });
+      const closed = await measure();
+      const jumped = ['board', 'help', 'skip', 'answers'].filter(n => Math.abs(closed[n].top - start[n].top) > 4);
+      ok('#6406 chess light/dark help keeps board, answers, help, skip and the answer box on screen and clear, nothing moves, at ' + width + '×' + height,
+        !bad.length && !jumped.length, bad.join(' | ') + ' ' + jumped.join(','));
+    }
+    // The hint belongs to its question: after a right answer (or the third tap, which answers) it is not over the next one.
+    // Closing does not depend on the screen size, so one phone size is enough.
+    await p.setViewportSize(L.VIEWPORT.viewport);
+    for (const taps of [1, 2, 3]) {
+      await lightDark();
+      for (let tap = 1; tap <= taps; tap++) await p.locator('#sTal .helpbtn').tap();
+      const hint = await p.evaluate(() => { const b = document.querySelector('.frb.over:not([hidden])'); return b && b.textContent; });
+      // fast from here: the next question comes at once, while the hint's own timer (set at real speed) is still running
+      await p.evaluate(answer => { window.__fast = true; if (answer) document.querySelectorAll('#sTal .cz .chs .chb')[window.__quiz.ans].click(); }, taps < 3);
+      await p.waitForFunction(() => window.__quiz.i === 2, null, { timeout: 15000 });
+      const left = await p.evaluate(() => { const b = document.querySelector('.frb:not([hidden])'); return b && { over: b.classList.contains('over'), text: b.textContent }; });
+      ok('#6406 chess light/dark hint is gone on the next question after ' + taps + ' help tap(s)',
+        !!hint && !(left && (left.over || left.text === hint)), JSON.stringify({ hint, left }));
+    }
+  }
   // --- #6206 the 'did you like it?' strip on home never sits on a button: the usual home, a home taller than the window (a long friend line), home with the doors (no daily path); scrolled up and down ---
   { const c6 = await b.newContext(L.VIEWPORT); await L.fixedClock(c6);
     await c6.addInitScript(() => { try { localStorage.clear(); } catch (e) {} window.__fast = true; window.__noFamily = true; window.__moments = false; });

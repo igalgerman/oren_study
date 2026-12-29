@@ -6,12 +6,14 @@ rule factory -> agy, and AI credit overages off. Then it shows one address: open
 and paste the code here. agy.json goes into the factory user's private data folder only after the launcher's `check` says PASS.
 #6184 Last it writes agy's rules, its hook and its settings and locks them: they and the folders around them belong to root, so the agy user cannot change them
 (tools/runner/agy_safety.py; the files that were there are kept as <name>.before-lock).
+#6185 Between the two it makes the folder of agy's task runs, /srv/agy-work (outside agy's home, closed to other users), and names it in agy.json
+(the agy.json from before is kept beside it as agy.json.before-work-<time>, its path is printed).
 No task runs on agy because of this: [providers.agy] stays off. It stores no password. A second run does only what is missing (a lost login too).
 Test with fakes: tools/test_owner_script_6183.py
   --check   dry run: changes nothing, prints what a run would do and, once set up, whether the login is good and AI credit overages are off
-  --undo    logs agy out, takes back the lock, the sudo rule and the settings; the user and the program stay
+  --undo    logs agy out, takes back the lock, the sudo rule and the settings, puts the folder of the runs aside; the user and the program stay
 Any other flag stops with exit code 2 before any change."""
-import argparse, json, os, stat, subprocess, sys, urllib.request
+import argparse, json, os, stat, subprocess, sys, time, urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -19,6 +21,7 @@ ROOT = HERE.parents[1]
 for p in (ROOT / "tools" / "setup", ROOT / "tools" / "runner"): sys.path.insert(0, str(p))
 
 FACTORY, AGY, BIN = "factory", "agy", "/opt/agy"
+WORK = "/srv/agy-work"
 SUDOERS = "etc/sudoers.d/factory-agy"
 RULE = f"{FACTORY} ALL=({AGY}) NOPASSWD: ALL\n"
 STATE = "etc/factory-agy-setup.json"
@@ -154,6 +157,24 @@ class Setup:
         if not have: os.replace(use, real)
         self.note("settings")
 
+    def work(self):
+        """#6185 the folder every task run of agy works in: the factory's, open to agy's group and to nobody else, outside agy's home (where its login is)."""
+        real, d = self.settings_file(), self.path(WORK)
+        cfg = json.loads(real.read_text(encoding="utf-8")) if real.is_file() else {}
+        if d.is_symlink(): raise Failed(f"{WORK} is a link: look at it first")
+        if cfg.get("work") == WORK and d.is_dir() and self.state().get("work"): return
+        self.say(f"the folder of agy's task runs, {WORK}, named in agy.json")
+        if self.check: return
+        if real.is_file():      # the backup comes before any change of this step; a new name each time, so an older backup is never written over
+            keep = real.with_name(f"{real.name}.before-work-{int(time.time())}")
+            with os.fdopen(os.open(keep, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as h: h.write(real.read_bytes())
+            self.ok("chown", f"{FACTORY}:{FACTORY}", keep); print(f"Backup of the settings: {keep}", flush=True)
+        if not d.parent.is_dir(): self.ok("install", "-d", "-m", "755", d.parent)
+        self.ok("install", "-d", "-o", FACTORY, "-g", AGY, "-m", "2770", d)
+        part = real.with_name("agy.json.part"); part.unlink(missing_ok=True)
+        with os.fdopen(os.open(part, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w", encoding="utf-8") as h: h.write(json.dumps({**cfg, "work": WORK}, indent=1))
+        self.ok("chown", f"{FACTORY}:{FACTORY}", part); os.replace(part, real); self.note("work")
+
     def owned(self, who, p):
         """root changes the owner of the thing itself, never of what a link points to; after that only root can swap it."""
         self.ok("chown", "-h", who, p)
@@ -261,7 +282,7 @@ class Setup:
         self.note("apparmor_had_profile", None)
 
     def apply(self):
-        self.look(); self.user(); self.program(); self.sudo_rule(); self.settings(); self.lock(); self.apparmor()
+        self.look(); self.user(); self.program(); self.sudo_rule(); self.settings(); self.work(); self.lock(); self.apparmor()
         if not self.check and not self.state().get("done"): self.note("done")
 
     def undo(self):
@@ -275,6 +296,8 @@ class Setup:
         if real.is_file(): os.replace(real, real.with_name("agy.json.off")); print(f"Settings put aside: {real}.off (agy is off)")
         if new.is_file(): new.unlink(); print("The settings of the unfinished run are removed.")
         if self.path(SUDOERS).is_file() and self.path(SUDOERS).read_text(encoding="utf-8") == RULE: self.path(SUDOERS).unlink(); print("The sudo rule is removed.")
+        if self.state().get("work") and self.path(WORK).is_dir():
+            old = self.path(f"{WORK}.old-{int(time.time())}"); os.replace(self.path(WORK), old); print(f"The folder of the runs is put aside: {old}")
         self.undo_apparmor()
         self.path(STATE).unlink()
         print("Undone. The user agy and the program stay.")

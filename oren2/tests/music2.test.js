@@ -59,7 +59,7 @@ ok('#615 my song: played back in order, starting at once, pauses kept but never 
   ok('#3196 my rhythm keeps at most 16 beats', E.rhythmOf && E.rhythmOf(Array.from({ length: 30 }, (_, k) => ({ m: 60, t: k * 500 }))).length === 16);
   ok('#3196 the instrument has a few parts, each with a few pictured choices', E.INSTR && E.INSTR.parts.length >= 2 && E.INSTR.parts.every(p => p.opts.length >= 2 && p.opts.every(o => o.pic && o.name)));
   const built = E.INSTR && E.INSTR.parts.map(p => p.opts[0].id), built2 = E.INSTR && E.INSTR.parts.map(p => p.opts[p.opts.length - 1].id);
-  const plan = E.instrPlan && E.instrPlan(fix.length ? r : [], built);
+  const plan = E.instrPlan && E.instrPlan(r, built);
   ok('#3196 a fixture rhythm plays in the right order on the built instrument (times = the rhythm, ascending, one hit each)', plan && plan.length === 4 && plan.map(x => x.at).join() === r.join() && plan.every((x, k) => !k || x.at > plan[k - 1].at), JSON.stringify(plan));
   const v1 = E.instrVoice && E.instrVoice(built), v2 = E.instrVoice && E.instrVoice(built2);
   ok('#3196 every hit uses the built instrument\'s voice, and different parts sound different', plan && plan.every(x => JSON.stringify(x.voice) === JSON.stringify(v1)) && JSON.stringify(v1) !== JSON.stringify(v2));
