@@ -7,7 +7,7 @@ The labels never come off by any other path. Review and CI stay required: this o
 Pure functions here; runner.py wires them in (merge_block, ci_integrate).
 #875, #4488: the question is answered on the console card OR in the chat with the inspector (`qwin.py chat-answer`, exactly one of the two options; his own words
 go in --quote), whether the console is up or not: both count. #4488: a standing approval he gave in the chat for NAMED tasks (`qwin.py chat-standing`) counts for the merge
-card of a PR whose every issue is named (`standing_open`). There is no PC question page any more (it was the fallback of #1301)."""
+card of a PR whose every issue is named (`standing_open`), never for a change of his fixed list or of who approves (#6493, `card_only`). There is no PC question page any more (it was the fallback of #1301)."""
 import contextlib, json, os, re, sys, threading, time
 from pathlib import Path
 
@@ -519,16 +519,44 @@ def _standing(pr, head, issues, ics, qcs, ans, local):
     for n in issues:
         if any(OQ.verdict(n, ics[n], [c], local) == "closed" for c in gated_on(n, pr, qcs)): return False
         if OQ.merge_state(n, ics[n], [c for c in qcs if not pr_card(pr, c)], local) not in ("none", "open"): return False
-    return True
+    return not CARD_ONLY(pr)      # last: the one check that reads the PR's files
+
+def card_only(pr):
+    """#6493: why the standing chat approval never opens PR `pr` (approver.card_only), '' = it may. A failed file read = closed (read again at the next look). Never raises."""
+    try:
+        import runner as R, approver
+        files, pt, state = R._approver_files_read(pr)
+        return "its files could not be read" if state == "failed" else approver.card_only(files, pt)
+    except Exception as e: return f"its files could not be read ({type(e).__name__})"
+CARD_ONLY = card_only          # tests swap in a fake (#6493)
 
 def gate_state(pr, head, issues, read=None):
     """'open' | 'closed' | 'error' (unreadable): reads the questions issue and each issue of the PR (owner_q, retried like every gate read)."""
+    r = gate_record(pr, head, issues, read)
+    return r if r == "error" else "open" if r else "closed"
+
+def gate_record(pr, head, issues, read=None):
+    """#6493: the owner's record that opens the merge gate of this head: {"how": "card", "key", "head" (the head that card asked about), "at"} | {"how": "standing", "at"} (#4488: his standing chat
+    approval for these named tasks); None = closed, "error" = unreadable. `at` = epoch seconds, 0 = no readable time. No words of his. The ONE decision behind gate_state."""
+    import owner_q as OQ
     r = _reads(pr, head, issues, read)
     if r is None: return "error"
     ics, qcs, ans, local = r
-    if noted_not_ok(pr, head): return "closed"      # #5701
-    if gate_open(pr, head, issues, ics, qcs, ans, carry_map()): return "open"
-    return "open" if _standing(pr, head, issues, ics, qcs, ans, local) else "closed"      # #4488: his standing chat approval for these named tasks
+    if noted_not_ok(pr, head): return None      # #5701
+    if gate_open(pr, head, issues, ics, qcs, ans, carry_map()):
+        rows = [(a[0], OQ.KEY_RE.search(c["body"])[1], mark_of(c["body"])[1]) for n in issues for c in cards_of(pr, head, qcs, carry_map())
+                for a in OQ.answer_rows(n, ics.get(n), [c], local) if plain_answer(a[1]) == OK]
+        at, key, asked = max(rows, default=(0, "", head))
+        return {"how": "card", "key": key, "head": asked, "at": at}
+    if not _standing(pr, head, issues, ics, qcs, ans, local): return None
+    return {"how": "standing", "at": max((OQ._iso(x.get("at")) for x in OQ.local_standing() if standing_issues([x]) & set(issues)), default=0)}
+
+def record_line(pr, head, rec):
+    """Pure (#6493): the one line a merged PR gets: which record of the owner opened its gate, and when (Israel time)."""
+    import israel_time
+    what = (f"his answer on merge card owner-q:{rec['key']}" + (f" (asked for head {short_head(rec['head'])}, only main was merged in since)" if rec["head"] != head else "")
+            if rec["how"] == "card" else "his standing chat approval that names the task")
+    return f"OWNER-GATE: PR #{pr} head {short_head(head)} was opened by {what}, given {israel_time.fmt(rec['at']) if rec['at'] else 'at an unknown time'}."
 
 _CHANGED = {}      # #5685: (pr, head he answered on, head now) -> changed? (a fact about two commits: never read twice)
 

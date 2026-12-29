@@ -11,7 +11,8 @@ trust.login = lambda c: _login(c) or (("oren-study-bot" if "owner-answer" in (c.
 sys.argv.append("--dry-run")
 import runner as R, owner_q as OQ, merge_ok as M, qwin as QW
 R.HIS_REASON = lambda pr, log=None: ""      # #6493: tested in test_6493_owner_gate.py
-M.CARD_ALLOWED = lambda *a: True      # #5299: an owner-only change; which changes are the owner's: test_5299_no_merge_card.py
+M.CARD_ONLY = lambda pr: ""      # #6493: which PRs a standing approval never opens: test_6493_owner_gate.py
+M.CARD_ALLOWED = lambda *a: True     # #5299: an owner-only change; which changes are the owner's: test_5299_no_merge_card.py
 
 H, H2 = "a" * 40, "b" * 40
 OQ.CHAT_STATE = Path(TMP) / "qwin_chat.json"

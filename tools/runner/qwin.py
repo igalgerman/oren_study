@@ -524,6 +524,7 @@ def chat_standing(issues, quote, mode=""):
     """#4488: the inspector records a STANDING merge approval the owner gave in the chat for NAMED tasks (`issues` = '61,62' or '#61 #62'; his exact words in `quote`).
     Only the live inspector terminal (like chat-answer); local private file only (nothing goes to GitHub); `mode` 'revoke' withdraws those issues. It opens only the merge
     CARD of a PR whose every issue is named (merge_ok.standing_open): review, CI and the head check stay, a 'not now' on the card beats it, a changed scope is not covered.
+    #6493: it never opens a change of his fixed list or of who approves (merge_ok.card_only): those need his answer on the card.
     -> (exit code, message)."""
     quote = R.redact((quote or "").strip())
     nums = [int(x) for x in re.findall(r"\d+", issues or "")] if re.fullmatch(r"[\s#,\d]+", issues or "") else []

@@ -82,4 +82,67 @@ for p in ("CLAUDE.md", "tools/runner/merge.py", "tools/runner/x.py", "oren2/tale
     setup([row(p)]); assert R.merge_block(7) == "" and not CARDS, (p, R.merge_block(7))
 print("ok 1: one source")
 
+# ---- 2. a standing chat approval that names the task, with the head's card up: still closed for his fixed list and for a change of who approves; his answer on the card opens it ----
+WHO = ("tools/runner/merge.py", "tools/runner/merge_ok.py", "tools/runner/approver.py", "tools/runner/merge_rules.py", "tools/runner/owner_q.py", "tools/runner/qwin.py", "tools/runner/runner_ownerok.py", "tools/runner/ci_gate.py")
+for name, rows, patches in CASES + [(p, [row(p)], None) for p in WHO] + [("an approval setting", [row("tools/runner/config.toml")], {"tools/runner/config.toml": '@@ -1 +1 @@\n+merge_ok_hold = false\n'}),
+                                                                         ("a cut file list", None, None), ("an unreadable file list", None, {})]:
+    setup(rows, patches); k = card(); stand(5)
+    if name == "a cut file list": FILES["v"] = (None, {}, "cut")
+    assert M.gate_state(7, H1, [5]) == "closed" and M.standing_state(7, H1, [5]) == "closed", (name, "standing")
+    answer(k, M.OK); assert M.gate_state(7, H1, [5]) == "open", (name, "his answer on the card")
+# any other change: the standing approval of a named task still counts, and still not for a task he did not name
+setup([row("tools/runner/x.py")]); card(); stand(5); assert M.gate_state(7, H1, [5]) == "open" == M.standing_state(7, H1, [5])
+stand(6); assert M.gate_state(7, H1, [5]) == "closed"
+print("ok 2: standing approval")
+
+# ---- 3. a merge his answer opened writes ONE line on the PR: which record and when, no private words ----
+def lines(): return [c["body"] for c in COMMENTS if "OWNER-GATE" in c["body"]]
+setup([row(".claude/hooks/guard.py")]); k = card(); answer(k, M.OK)
+R.merge_block, _real_block = (lambda pr, *a, **kw: _real_block(pr, *a, **kw)), R.merge_block
+rc, out = R.sys.modules["merge"].merge_pr("7"); assert rc == 0, out
+assert len(lines()) == 1 and k in lines()[0] and H1[:7] in lines()[0] and "2030-01-01 12:20" in lines()[0] and M.OK not in lines()[0], lines()
+R.OWNER_GATE_NOTE(7, H1, [5]); assert len(lines()) == 1, "never twice"
+# through a standing approval (a change where it still counts): the line says so and quotes nothing
+setup([row("tools/runner/x.py")]); card(); stand(5); R.OWNER_GATE_NOTE(7, H1, [5])
+assert len(lines()) == 1 and "standing" in lines()[0] and "2030-01-01 11:00" in lines()[0] and "private words" not in lines()[0], lines()
+# no answer of his opened it: no line
+setup([row("tools/runner/x.py")]); R.OWNER_GATE_NOTE(7, H1, [5]); card(); R.OWNER_GATE_NOTE(7, H1, [5]); assert not lines()
+# both merge paths call it: the hand merge (above) and the runner's own CI merge
+import inspect
+assert "OWNER_GATE_NOTE(" in inspect.getsource(R._ci_integrate).split('if res[0] == "merged":')[1].split("return 0")[0]
+print("ok 3: the record line")
+
+# ---- 4. the daily check: merged PRs against the rule; #6439 (the command guard, no card, no answer) is the case ----
+import owner_merge_audit as OA, watchdog as W
+from datetime import datetime, timezone
+NOW = 1900000000.0
+iso = lambda t: datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+MERGED, FILES_OF, alarms, asked = [], {}, [], []
+def merged(n, path, ago_h=2, at=True): MERGED.append({"number": n, "merged_at": iso(NOW - ago_h * 3600) if at else None, "updated_at": iso(NOW - ago_h * 3600), "head": {"sha": f"{n:040x}"}, "body": "Fixes #5"}); FILES_OF[n] = ([row(path)], {path: CODE}, "ok")
+LIST_RC = [0]
+def audit_gh(*a, **k):
+    if a[0] == "api" and "pulls?" in a[1]:
+        asked.append(a[1]); page = int(re.search(r"[?&]page=(\d+)", a[1])[1]); return LIST_RC[0], json.dumps(MERGED if page == 1 else [])
+    return fake_gh(*a, **k)
+R.gh = audit_gh; R._approver_files_read = lambda pr, log=None: FILES_OF[int(pr)]
+def tick(now=NOW): OA.tick(now, lambda rule, subject, text: alarms.append((rule, subject, text)), lambda t: None)
+setup([])
+merged(6439, ".claude/hooks/guard.py"); merged(6440, "tools/runner/merge.py"); merged(6441, ".githooks/pre-push"); merged(6442, ".claude/settings.json", at=False); merged(6300, ".claude/settings.json", ago_h=60)
+answer(card(f"{6441:040x}", pr=6441), M.OK)
+LIST_RC[0] = 1; tick(); assert not alarms and len(asked) == 1, "an unread list is read again"
+LIST_RC[0] = 0; tick()
+assert [a[1] for a in alarms] == ["pr-6439"] and "6439" in alarms[0][2] and "orchestrator" in alarms[0][2], alarms      # not: the approver's file, the answered one, the closed one, the one of an earlier day
+assert len(lines()) == 1 and "#6441" in lines()[0], ("a missing record line is written now", lines())
+seen = len(asked); tick(); tick(NOW + 600); assert len(asked) == seen and len(alarms) == 1, "once a day, one alarm per PR"
+tick(NOW + 86400); assert len(asked) > seen and len(alarms) == 1, "the next day reads again, a PR already told is not told again"
+# more merges than one pass takes, and a failed file read: nothing is dropped
+MERGED.clear(); alarms.clear()
+D = NOW + 2 * 86400
+for n in range(7001, 7001 + OA.PER_TICK + 2): merged(n, ".claude/settings.json", ago_h=-47)
+FILES_OF[7001] = (None, {}, "failed")
+tick(D); tick(D + 120); assert len(alarms) == OA.PER_TICK + 1 and "pr-7001" not in [a[1] for a in alarms], alarms
+FILES_OF[7001] = FILES_OF[7002]; tick(D + 240); assert len(alarms) == OA.PER_TICK + 2, "read at a later pass"
+assert "owner_merge_audit.tick(" in inspect.getsource(W.nightly_tick), "the watchdog runs it"
+print("ok 4: the daily check")
+
 print("ok test_6493_owner_gate")

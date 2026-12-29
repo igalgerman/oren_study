@@ -27,7 +27,7 @@ __all__ = ['head_modified', '_marker_ranges', 'BUILT_FILES', 'head_moved', 'merg
            'approver_not_started_why', '_approver_note', '_approver_code', '_trusted', '_CARRY_MISS', '_head_codes', 'approver_head_rejected_why', '_pr_comments', '_head_rejected',
            '_approver_carried', '_approver_reject_carried', '_approver_ok', 'APPROVER_OK', 'APPROVER_UNREADABLE', '_auto_ok', 'AUTO_OK', 'unreadable_cause', 'owner_question_open_or_answered',
            'merge_block', '_merge_block', 'checks_green', 'merge_ok_post_if_green', 'SWEEP_CARDS_PER_PASS', '_SWEEP_LOOKED', 'merge_ok_sweep', '_pr_git', 'skip_model_run', '_approver_ask',
-           'APPROVER_ASK', 'approver_cap_wait', 'APPROVER_CAP', '_approver_first_kind', 'APPROVER_FIRST', 'MERGE_OK_POST', '_approver_notice', 'APPROVER_NOTICE', 'guard_wait_line', 'MergeOkUpdated', 'review_level',
+           'APPROVER_ASK', 'approver_cap_wait', 'APPROVER_CAP', '_approver_first_kind', 'APPROVER_FIRST', 'MERGE_OK_POST', '_approver_notice', 'APPROVER_NOTICE', '_owner_gate_note', 'OWNER_GATE_NOTE', 'guard_wait_line', 'MergeOkUpdated', 'review_level',
            'record_review', '_review_ok', 'REVIEW_OK', '_approved_for', 'approver_done', 'model_gate_cleared', 'merged_head', 'merged_by_kind', '_MO', 'APPROVER_WHY_HE', 'approver_why',
            '_approver_stuck', 'APPROVER_STUCK', '_approver_retry_file', '_approver_alarmed_file', 'his_reason', 'HIS_REASON', 'owner_labelled', 'approver_retrying', 'APPROVER_AGAIN_H', 'approver_again', 'approver_silent_step', 'approver_first_stuck', '_not_started_tail',
            'CARD_STUCK', 'model_gate_wait', 'MODEL_GATE_REFUSAL', 'carry_main_moves', 'merge_ok_wait', '_merge_ok_wait', 'parse_verdict', '_on_head', 'head_verdict', 'merge_ok_hold',
@@ -189,6 +189,7 @@ def merge_pr(pr, gh=None, block=None, sha=None):
     except StaleCI as e:
         return refuse(pr, f"REFUSED: PR #{pr}: {e}", gh)
     if rc == 0:
+        if not block: _R().OWNER_GATE_NOTE(pr, sha, issues)
         return 0, f"PR #{pr}: merged (squash)"
     return 1, out.strip() or f"gh pr merge failed (exit {rc})"
 
@@ -940,6 +941,21 @@ def _approver_notice(pr, sha, log=None):
         _R().log_to(log, f"[runner] #1607: approver notice for PR #{pr} not sent: {type(e).__name__}: {e}"); return False
 APPROVER_NOTICE = _approver_notice          # tests swap in a fake (#1607)
 
+def _owner_gate_note(pr, sha, issues, log=None):
+    """#6493: a merged PR whose gate the owner's record opened gets ONE line that names the record and its time (merge_ok.record_line). -> True when the line stands. A failed read or
+    post is tried again by the daily check (owner_merge_audit.py). Never raises."""
+    import merge_ok
+    try:
+        rec = merge_ok.gate_record(pr, sha, issues)
+        if not isinstance(rec, dict): return False
+        cs = _R()._pr_comments(pr, log)
+        if cs is None: return False
+        line = merge_ok.record_line(pr, sha, rec)
+        return any((c.get("body") or "").startswith("OWNER-GATE: ") for c in _R().trust.only(cs)) or not _R().gh("pr", "comment", str(pr), "--body", line, log=log)[0]
+    except Exception as e:
+        _R().log_to(log, f"[runner] #6493: PR #{pr}: the owner-gate line was not written: {type(e).__name__}: {e}"); return False
+OWNER_GATE_NOTE = _owner_gate_note          # tests swap in a fake (#6493)
+
 def guard_wait_line(pr, why, reset_s):
     """Pure (#932, #1610): the log line when the merge guard could not be read: a budget wait says so; the reset time only when one is known."""
     head = f"[runner] #1610: budget wait for PR #{pr}" if "budget wait" in why else f"[runner] #932: merge guard unreadable for PR #{pr}"
@@ -1577,6 +1593,7 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
     if res[0] == "ended": raise _R().Ended("CI merge")
     if res[0] == "merged":
         APPROVER_NOTICE(pr, sha, log)                            # #1607: the owner hears what an agent approved for him
+        _R().OWNER_GATE_NOTE(pr, sha, _R().pr_issues(_R().pr_field(_R().gh("pr", "view", str(pr), "--json", "body", log=log)[1], "body")), log)      # #6493
         return 0, "merged PR #%d" % pr
     _R().disable_auto(pr, log)                                        # #185: not merged -> a later (unreviewed) push must not auto-merge
     if res[0] == "red": return 6, "CI RED\n" + "\n".join(res[1])

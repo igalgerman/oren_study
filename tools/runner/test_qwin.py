@@ -496,7 +496,7 @@ print("ok qwin #971 console sync + chat answer at once")
 # ---------- #1299: a chat OK on a merge-OK question comes into force and opens the gate for that PR head ----------
 # Real path: merge-ok question open (card only, no watchdog entry) -> qwin.chat_answer (inspector) -> final marker at once (#1360)
 # -> owner_q.gate -> merge_ok.gate_state. Records are never hand-built.
-import merge_ok as MOK
+import merge_ok as MOK; MOK.CARD_ONLY = lambda pr: ""      # #6493: tested in test_6493_owner_gate.py
 HEAD1, HEAD2 = "a" * 40, "b" * 40
 QW.answer = REAL_ANSWER; QW.log = lambda m: None
 chain[0] = [10]; QW._chain = lambda: chain[0]; QW.is_inspector = QW.is_inspector_real
