@@ -20,7 +20,7 @@ All text is Hebrew, right to left (owner order 10 Dec, #3313). One screen, top t
 3. **Strip** "workers, last 24 h": one cell per 15 min from the journal samples; blue = workers ran, grey = no data, red = no worker while work could start. A click opens the console's timeline when its address is known.
 4. **Needs you (N)**: a row per open question (icon, one line, a pill with the action) and the link `אחד אחד`. A row opens the question link, nothing else (answering inside the panel is a later task).
 5. **Working now (N of M)**: rows with a state pill (`בונה 12 דק'`, `בבדיקה`) and the one sentence why not more (`why_no_more`, the same reason as the workers tile).
-6. **All open tasks (N)**: ONE bar in five parts (working, can start, wait for you, blocked, parked) and a legend line with the counts.
+6. **All open tasks (N)**: ONE bar, one part per task state (`tools/runner/task_state.py`, names in `GLOSSARY.md`: working, can start, wait for you, blocked, parked; stuck, verifying, merging, unsorted only when not zero) and a legend line with the counts.
 7. **Health**: the five fixed checks (main tests, last deploy, this PC, game site, usage reading) each with a mark and `תקין / נכשל / אין נתון`, then one quiet line `N התראות של סוכנים, לא בשבילך`.
 
 Below the seven blocks the owner's topic rows (#1362) and the API credit stay as folds.

@@ -41,11 +41,11 @@ TL = "tl" in sys.argv[2:]             # #3407 the timeline: real `sample` events
 if TL:
     B0 = NOW // 900 * 900
     def smp(k, **v):
-        d = {"workers": 3, "allowed": 3, "can_start": 2, "waits_you": 1, "blocked": 4, "prs": 2, "merged": 0, "problems": 0, "why": "governor"}; d.update(v)
+        d = {"workers": 3, "allowed": 3, "can_start": 2, "waits_you": 1, "open_blocked": 4, "prs": 2, "merged": 0, "problems": 0, "why": "governor"}; d.update(v)
         JE.record_sample(Path(TMP), B0 - k * 900 + (0 if k == 0 else 60), **d)
     smp(0)                                                                         # all 3 allowed work
-    smp(1, workers=2, can_start=4, blocked=3, merged=2, waits_you=2)                # 2 of 3: one place free, two merges
-    smp(2, workers=0, can_start=0, blocked=5, why="none ready"); smp(3, workers=0, can_start=0, blocked=5, why="none ready")      # 30 min with no worker: nothing ready
+    smp(1, workers=2, can_start=4, open_blocked=3, merged=2, waits_you=2)                # 2 of 3: one place free, two merges
+    smp(2, workers=0, can_start=0, open_blocked=5, why="none ready"); smp(3, workers=0, can_start=0, open_blocked=5, why="none ready")      # 30 min with no worker: nothing ready
     smp(12, workers=1, problems=1, why="governor")                                  # a problem is open
     smp(13, workers=0, allowed=0, why="governor")                                   # no worker allowed at all
     PD._save([(B0 - 11 * 900, B0 - 3 * 900)], TMP)                                  # the PC was off for buckets 4..11: no samples there
