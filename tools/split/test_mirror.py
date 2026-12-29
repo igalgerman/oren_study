@@ -290,6 +290,50 @@ r = tick(K0 + 30000); assert r.startswith("mirror PR"), (r, alarms)
 assert f"head={br2}-{int(K0 + 30000)}-2" in " ".join(prs[0]), prs[0]
 assert sh(gbare, "rev-parse", br2) == stale
 print("ok mirror branch name already on the remote (#4568)")
+# ---- #6495: the copy is off or more than 24 h behind while #796 is open -> one line for the orchestrator
+import time as _time
+behind_game = tmp / "behind-game"; subprocess.run(["git", "init", "-q", "-b", "main", str(behind_game)], check=True)
+def mirrored_up_to(sha):
+    put(behind_game, {M.STATE_FILE: sha + "\n"}); sh(behind_game, "add", "-A"); sh(behind_game, "commit", "-qm", "m", "--allow-empty")
+    sh(behind_game, "update-ref", "refs/remotes/origin/main", "HEAD")
+M.save({})
+def off(game=behind_game, hours=0, is_open=True):
+    got = []; M.off_alarm(infra, game, lambda: is_open, got.append, now=_time.time() + hours * 3600); return got
+mirrored_up_to(sh(infra, "rev-parse", "HEAD"))
+assert not off(hours=30), "nothing to copy"
+commit_infra({"HOWTO.md": "flow6495\n"}); assert not off(hours=30), "a commit outside the game paths is no lag"
+commit_infra({"oren2/talents.js": "// 6495\n"}); assert not off(hours=23), "less than 24 h behind"
+line = off(hours=25); assert len(line) == 1 and "24 hours behind" in line[0] and line == off(hours=49), line   # the same text each time: the alarm dedupe holds it
+assert not off(hours=25, is_open=False), "#796 closed"
+for missing in ("", None): assert "game_checkout is not set" in off(missing)[0], missing
+assert "not a git repo" in off(tmp / "nowhere")[0]
+M.save({"paused": "does not apply"}); assert "paused: does not apply" in off()[0]
+M.save({"stopped": True}); assert not off("", hours=25), "stopped with --stop"
+M.save({})
+print("ok #6495 mirror off / 24 h behind alarm")
+# ---- #6495: a catch-up copy (changes older than 24 h) opens with auto-merge OFF and stays off; it waits for a review
+M.save({}); pr_state[0] = "OPEN"; armed[0] = False; checks[0] = []; alarms.clear()
+commit_infra({"oren2/talents.js": "// catch-up 6495\n"}); n = len(calls); late = _time.time() + 25 * 3600
+assert "mirror PR #" in tick(late), alarms
+again = tick(late + 3600)
+merges = [c for c in calls[n:] if c[:3] == ["gh", "pr", "merge"]]
+assert not merges and not armed[0] and "waits for a review" in again, (merges, again)
+assert any(a.startswith(M.ACTION) and "auto-merge is off" in a and "review" in a for a in alarms), alarms
+print("ok #6495 catch-up mirror PR has auto-merge off")
+# ---- #6495: no GAME workflow reaches the production site unless DEPLOY_ENABLED is 1: every job with a deploy step hangs on the switch or deploys a preview
+import re as _re
+deploying = {}
+for wf in (p for p in C.GAME_FILES if p.startswith(".github/workflows/")):
+    text = (C.ROOT / wf).read_text(encoding="utf-8").split("\njobs:\n")[1]
+    for name, body in _re.findall(r"(?ms)^  ([\w-]+):\n(.*?)(?=^  [\w-]+:\n|\Z)", text):
+        if _re.search(r"deploy\.sh 2>&1|deploy_ci\.py voicemove|wrangler\S* (pages )?deploy", body): deploying[name] = body
+assert sorted(deploying) == ["deploy", "preview-main", "voice-move"], sorted(deploying)
+assert "if: needs.plan.outputs.sha != ''" in deploying["deploy"]
+assert "vars.DEPLOY_ENABLED == '1'" in deploying["voice-move"] and "needs.deploy.outputs.deployed == 'true'" in deploying["voice-move"]
+assert "PREVIEW: '1'" in deploying["preview-main"] and "PAGES_PROJECT: ${{ vars.PREVIEW_PROJECT }}" in deploying["preview-main"]
+plan = (C.ROOT / ".github/workflows/deploy.yml").read_text(encoding="utf-8")
+assert "if: hashFiles('oren2/ci/deploy_ci.py') != '' && steps.switch.outputs.on == 'true'" in plan and "DEPLOY_ENABLED: ${{ vars.DEPLOY_ENABLED }}" in plan
+print("ok #6495 every deploy step of a GAME workflow hangs on the deploy switch")
 print("test_mirror ok")
 
 # #815: the guarded deploy flip (deploy_flip.py) and the merge hold that expires by itself
