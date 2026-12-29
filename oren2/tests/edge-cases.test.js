@@ -71,6 +71,13 @@ async function finishLevel(p,maxMs=60000){const t0=Date.now();while(Date.now()-t
   ok('#6115 a held Backspace still deletes, and the right answer after it counts',h3.v===''&&h4.i===1&&h4.e===2,JSON.stringify([h3,h4]));
   await quiz([{k:'col',a:47,b:21,op:'+',res:68}]);for(let k=0;k<5;k++)await p.keyboard.down('1');await p.keyboard.up('1');
   const h5=await errs();ok('#6115 a held wrong digit in a column question = 1 error',h5.e===1&&!h5.rv,JSON.stringify(h5));
+  // #6559 the next answer does not wait for the wrong one to fade (600 ms): the first digit or delete clears it at once, and the old timer does not wipe the new answer
+  const val=()=>p.evaluate(()=>((window.__oren4.play||{}).boxes||[]).map(b=>b.val).join(','));
+  for(const [name,keys] of [['Backspace, then the right digit',['Backspace','5']],['the right digit alone',['5']]]){
+    await quiz(bin);for(const k of ['9','Enter',...keys])await p.keyboard.press(k);const v=await val();await p.keyboard.press('Enter');const h=await errs();
+    ok('#6559 right after a wrong answer: '+name+' and Enter counts',v==='5'&&h.e===1&&await p.waitForFunction(()=>window.__oren4.play.i===1,null,{timeout:4000}).then(()=>true,()=>false),JSON.stringify([v,h]));}
+  await quiz(bin);for(const k of ['9','Enter','4'])await p.keyboard.press(k);await sleep(900);
+  const h6=await errs();ok('#6559 a digit typed at once stays on the screen after the wrong answer would have faded',h6.v==='4'&&h6.e===1,JSON.stringify(h6));
   // speed: leave mid-run → no result overlay later
   await sleep(1500);await p.evaluate(()=>{const O=window.__oren4;O.playSpeed(O.WORLDS[1]);});await sleep(800);await p.evaluate(()=>{window.__oren4.play.end=Date.now()+1500;});await p.click('#btnBack');await sleep(2500);
   ok('leaving speed challenge stops its timer',await p.locator('#ov').isHidden(),'overlay visible?');

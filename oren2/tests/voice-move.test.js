@@ -63,7 +63,9 @@ function d1() {
   // the daily limit of the move (the free plan allows 100k row writes a day, shared with the saves)
   { const D = d1(), e = mk({ DB: D }); await say(e, 'אבא'); const two = { ...e, VOICE1: d1(), VOICE2: d1() };
     D.s.prepare('INSERT INTO meta(k,v) VALUES(?,?)').run('voicemove:' + new Date().toISOString().slice(0, 10), '15000');
-    const j = await move(two, '?left=1'); ok('move stops at its daily limit', j.ok && j.left === 1 && j.moved === 0 && j.why === 'daily' && D.n() === 1, JSON.stringify(j)); }
+    const asked = [], prepare = D.prepare; D.prepare = q => { asked.push(q); return prepare(q); };
+    const j = await move(two, '?left=1'); ok('move stops at its daily limit', j.ok && j.moved === 0 && j.why === 'daily' && D.n() === 1, JSON.stringify(j));
+    ok('#6561 at the daily limit the clips are not counted (a count reads every row)', !('left' in j) && asked.length > 0 && !asked.some(q => /tts_audio/.test(q) && /^SELECT/.test(q)), asked.join(' | ')); }
 
   // a clip made again after the change (a voice fix) is newer than the old row: the move keeps the new one
   { const D = d1(), e = mk({ DB: D }); await say(e, 'אבא'); const two = { ...e, VOICE1: d1(), VOICE2: d1() };

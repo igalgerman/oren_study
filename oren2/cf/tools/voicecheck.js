@@ -205,6 +205,7 @@ function voteScope(k, vo, queue, risky, votes) {
 
 /* the parent's choices: word → that spelling in the dictionary, for every prefixed form, all its sentences made again;
    word#n → that sentence only; '' → none of the variants is right */
+const NONE_RIGHT_NOTE = ': אף גרסה לא נשמעה נכון — צריך לבדוק';
 async function applyVotes() {
   const { j } = await call('/api/tts/listen/data?marks'); if (!j) return { marks: [], votes: {} };
   for (const [k, raw] of Object.entries(j.votes || {})) {
@@ -220,7 +221,7 @@ async function applyVotes() {
       if (vars.length) S.retry.push({ id: nid, w, s: q.s, want: q.want, vars, global, t: q.t, forms: q.forms, hint: vo.note || 'חצי נכון: ' + vo.half.join(', ') });
       S.applied[k] = sig; log(`choice ${sid(k)}: half/comment → ${vars.length} new variants`); save(); continue; }
     if (v === w) { S.applied[k] = sig; if (q && (q.t || q.s)) { const o = rec(q.t || q.s); if (!o.st) o.st = 'ok'; } log(`choice ${sid(k)}: as it is`); save(); continue; }   // the plain one is right
-    if (!v) { S.applied[k] = sig; if (q && (q.t || q.s)) { const o = rec(q.t || q.s); o.st = 'bad'; o.note = w + ': אף גרסה לא נשמעה נכון — צריך לבדוק'; } log(`choice ${sid(k)}: none is right`); save(); continue; }
+    if (!v) { S.applied[k] = sig; if (q && (q.t || q.s)) { const o = rec(q.t || q.s); o.st = 'bad'; o.note = w + NONE_RIGHT_NOTE; } log(`choice ${sid(k)}: none is right`); save(); continue; }
     const t = q && (q.t || q.s);
     if (!global && !t) continue;
     const forms = global ? { [w]: v, ...((q && q.forms) || {}) } : {};
@@ -462,6 +463,7 @@ async function local() {
     if (!S.measure || !S.measure.pass) { await review(); return; }
     const he = SAID.filter(x => x.v.startsWith('he-') && nik(x.t)), sig = x => sid(nik(x.t)), C = {}; let tries = 0, n = 0;
     const Q = he.filter(x => { const o = S.local[id(x)]; return arg('--again') || !o || o.n !== sig(x) || o.st === 'wait'; });
+    const passedBad = [];
     log(`local check: ${Q.length} to hear of ${he.length}`);
     for (const x of Q) { if (late()) break; const io = localIo(ear, x, tries < TRIES), mk = io.make; if (mk) io.make = t => tries++ < TRIES ? mk(t) : null;
       let candidate;
@@ -475,14 +477,33 @@ async function local() {
       if ((r.st === 'ok' || r.st === 'fix') && !await publishChecked(x, candidate?.id)) r = { st: 'wait' };
       C[r.st] = (C[r.st] || 0) + 1; n++;
       if (r.st !== 'none') S.local[id(x)] = { t: x.t, st: r.st, n: sig(x) };
+      if (r.st === 'ok' && S.items[id(x)]?.st === 'bad') {
+        passedBad.push(x);
+        S.local[id(x)].st = 'wait';   // retry if the run stops before checking the parent's marks
+      }
       if (r.st === 'fix') {
         for (const [w, v] of Object.entries(r.only)) markFix(x, w, v);
         rec(x).at = Date.now();
       }
-      if (r.st === 'bad') { const o = rec(x); o.st = 'bad'; o.n = nik(x.t); o.note = 'הבודק המקומי: ' + (r.words.join(', ') || 'מילה מיותרת'); o.pend = r.words.map(w => ({ word: w, want: S.nik[x.t] && tokens(S.nik[x.t]).find(t => plain(t) === w) || w })); }
+      if (r.st === 'bad') {
+        const o = rec(x);
+        o.st = 'bad';
+        o.n = nik(x.t);
+        if (!o.note?.includes(NONE_RIGHT_NOTE)) o.note = 'הבודק המקומי: ' + (r.words.join(', ') || 'מילה מיותרת');
+        o.pend = r.words.map(w => ({ word: w, want: S.nik[x.t] && tokens(S.nik[x.t]).find(t => plain(t) === w) || w }));
+      }
       if (r.st === 'fix' || r.st === 'bad') log(`${r.st.padEnd(3)} ${sid(x.t)}`); save(); }
     log(`local check: ${n} heard ${JSON.stringify(C)}, ${Q.length - n} left`); await bump();
-    const { j } = await call('/api/tts/listen/data?marks'); if (j) await pages(j.votes || {}, j.marks || []); await review();   // the failed ones: on the parent's pages
+    const { j } = await call('/api/tts/listen/data?marks');
+    const flagged = new Set((j?.marks || []).filter(m => !m.ok).map(m => id(item(m))));
+    if (j) for (const x of passedBad) {
+      S.local[id(x)].st = 'ok';
+      const o = rec(x);
+      // Applied votes are not replayed. Keep the verdict recorded by applyVotes, including older cached entries.
+      if (!flagged.has(id(x)) && !o.note?.includes(NONE_RIGHT_NOTE)) Object.assign(o, { st: 'ok', n: nik(x.t), note: '', pend: [], at: Date.now() });
+    }
+    if (j) await pages(j.votes || {}, j.marks || []);
+    await review();
   } finally { ear.close(); }
 }
 const checker = () => sid(['voicelocal.js', 'voicelocal.py'].map(f => fs.readFileSync(path.join(__dirname, f), 'utf8')).join() + (process.env.VOICE_EAR || ''));
@@ -495,8 +516,8 @@ async function measureLocal(nik, ear) {
   for (const x of L) { const n = nik(x.t); if (!n) continue;   // judged under every limit, the clip fetched and heard once
     const io = localIo(ear, x, false), heard = {}, passed = {}; let clip, r;
     const once = { ...io, clip: () => clip = clip || io.clip(), hear: (b, again) => heard[!!again] = heard[!!again] || io.hear(b, again) };
-    for (const limit of VL.LIMITS) { r = await VL.checkClip(x.t, n, WORDLIST, once, limit); if (r.st === 'none') break; passed[limit] = r.st === 'ok'; }
-    if (r.st !== 'none') rows.push({ t: sid(x.t), good: x.good, passed }); }
+    for (const limit of VL.LIMITS) { r = await VL.checkClip(x.t, n, WORDLIST, once, limit); if (r.st === 'none' || r.st === 'unjudged') break; passed[limit] = r.st === 'ok'; }
+    if (r.st !== 'none' && r.st !== 'unjudged') rows.push({ t: sid(x.t), good: x.good, passed }); }
   const m = VL.tune(rows), dir = '~/.oren/'.replace('~', os.homedir()), file = path.join(dir, 'voicecheck-local.json'); fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...m, marks: L.length, judged: rows.length, rows }, null, 1));
   log(`measure: ${m.pass ? 'PASS' : 'FAIL'}${m.few ? ', too few marks to judge' : ''} (bad caught: ${m.sharp ? 'pass' : 'fail'}, false alarms: ${m.calm ? 'pass' : 'fail'}; the numbers: ${file})`); if (!m.pass) process.exitCode = 1;

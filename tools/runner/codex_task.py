@@ -393,7 +393,7 @@ class Env:
         self.R, self.repo, self.main = R, R.REPO, ROOT
         self.system, self.owner_id = L.here(), F._owner_id()
         self.busy = lambda: pcload.codex_block(ram_min=(R.CFG.get("codex_limits") or {}).get("ram_min_pct"))      # #5346: the Codex floor, and it names the cause
-        self.runs, self.private, self.owner_sessions = HERE / ".runs" / "codex", scrub.HOME, None
+        self.runs, self.private, self.owner_sessions = R.RUNS / "codex", scrub.HOME, None
         self.gh_hosts = Path(os.environ["APPDATA"]) / "GitHub CLI" / "hosts.yml" if os.environ.get("APPDATA") else None
         if self.system.linux: self.gh_hosts = Path(os.environ.get("GH_CONFIG_DIR") or Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "gh") / "hosts.yml"
         self.say = lambda t: print(t, flush=True)
@@ -449,6 +449,7 @@ def handback_only(env, cfg, n, model, effort, workspace):
         url = deliver(env.sh, wt, n, env.repo, title, changed, model, effort, known_secrets(env, cfg), pr, out_dir, onto_main=True)
     except Refused as e:
         env.say(f"RESULT: FAILED {e}"); return 1
+    handoff_after_delivery(env, n)
     shutil.rmtree(ws, ignore_errors=True)
     env.say(f"RESULT: DONE {url}")
     return 0
@@ -493,6 +494,162 @@ def issue_of(env, n):
     if str(d.get("state")).upper() != "OPEN": raise Refused(f"issue #{n} is not open")
     return d["title"], [x["name"] for x in d.get("labels") or []]
 
+def _hand_file(runs, n):
+    return Path(runs) / f"hand-{n}.json"
+
+
+def _hand_events(env, n):
+    # Keep one line per issue event so ghcache can paginate even on pages
+    # with no hand events. @json emits compact NDJSON on older gh versions.
+    out = _sh(env.sh, ["gh", "api", "--paginate", "--jq", ".[] | @json",
+                       f"repos/{env.repo}/issues/{n}/events?per_page=100"])
+    events = (json.loads(line) for line in out.splitlines() if line.strip())
+    return sorted((e for e in events if (e.get("label") or {}).get("name") == NL.HAND
+                   and e.get("event") in ("labeled", "unlabeled")), key=lambda e: e["id"])
+
+
+def claim_hand(env, n, pr=None):
+    """Keep live Codex work out of lanes and bind the claim to its label event."""
+    import atomic_io
+
+    _, labels = issue_of(env, n)
+    path = _hand_file(env.runs, n)
+    add = not NL.no_lane(labels)
+    claim = _read_hand(path) if NL.HAND in labels else {}
+    if add:
+        events = _hand_events(env, n)
+        baseline = events[-1]["id"] if events else 0
+    claim.update(pid=os.getpid(), started=time.time(), pr=pr)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    atomic_io.write_text(path, json.dumps(claim))
+    if not add:
+        return
+    _sh(env.sh, ["gh", "issue", "edit", n, "--repo", env.repo, "--add-label", NL.HAND])
+    try:
+        emitted = [e for e in _hand_events(env, n) if e["id"] > baseline]
+        if len(emitted) == 1 and emitted[0]["event"] == "labeled":
+            event = emitted[0]
+            actor = event.get("actor") or {}
+            if actor.get("type") == "Bot" and actor.get("id"):
+                claim.update(actor=actor["id"], event=event["id"])
+                atomic_io.write_text(path, json.dumps(claim))
+                return
+        env.say(f"Codex #{n}: no unique App hand event confirmed")
+    except (Refused, OSError, ValueError) as e:
+        env.say(f"Codex #{n}: could not confirm the hand event: {e}")
+
+
+def _read_hand(path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def active_hands(runs, alive):
+    return {int(path.stem.split("-")[1]) for path in Path(runs).glob("hand-*.json")
+            if (pid := _read_hand(path).get("pid")) and alive(pid)}
+
+
+def adopt_hand(env, n):
+    """A `hand` with no recorded event (set by the runner for this Codex start, or by a start from before the claim) is still Codex's own when the App set it
+    on a task with an approved Codex run or an extra slot. A person's `hand` and a park (`blocked`) stay."""
+    import provider_run
+
+    path = _hand_file(env.runs, n)
+    claim = _read_hand(path)
+    if "actor" in claim or not (approved(env, n) or provider_run.is_extra(n, Path(env.runs).parent)):
+        return
+    data = json.loads(_sh(env.sh, ["gh", "issue", "view", n, "--repo", env.repo, "--json", "labels"]))
+    labels = {x["name"] for x in data.get("labels") or []}
+    if NL.HAND not in labels or "blocked" in labels:
+        return
+    events = _hand_events(env, n)
+    latest = events[-1] if events else {}
+    actor = latest.get("actor") or {}
+    if latest.get("event") == "labeled" and actor.get("type") == "Bot" and actor.get("id"):
+        import atomic_io
+
+        claim.update(actor=actor["id"], event=latest["id"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_io.write_text(path, json.dumps(claim))
+
+
+def release_hand(env, n, *, keep_record=False):
+    """Remove only our claim. A subsequent unlabel/relabel belongs to somebody else."""
+    path = _hand_file(env.runs, n)
+    claim = _read_hand(path)
+    if "actor" in claim:
+        events = _hand_events(env, n)
+        latest = events[-1] if events else {}
+        if latest.get("event") == "labeled" and (latest.get("actor") or {}).get("id") == claim["actor"]:
+            owned = latest["id"] == claim["event"] if "event" in claim else (
+                sum(e["id"] > claim["after"] for e in events) == 1)
+        else:
+            owned = False
+        if not latest or ("event" in claim and latest["id"] < claim["event"]):
+            raise Refused("the Codex hand label event is not visible yet")
+        if owned:
+            _sh(env.sh, ["gh", "issue", "edit", n, "--repo", env.repo, "--remove-label", NL.HAND])
+    if not keep_record:
+        path.unlink(missing_ok=True)
+
+
+def handoff_after_delivery(env, n):
+    try:
+        # The normal lane owns the next PR step. Keep the Codex auto-fix
+        # pass from racing it after the hand claim is released.
+        adopt_hand(env, n)
+        if "actor" in _read_hand(_hand_file(env.runs, n)):
+            note_handed(env, n)
+        release_hand(env, n)
+    except (Refused, OSError, ValueError) as e:
+        env.say(f"Codex #{n}: hand label cleanup will retry: {e}")
+
+
+def handoff_failed_fix(env, n, handoff):
+    """Use the existing fix fallback with label provenance when this run recorded it."""
+    try:
+        adopt_hand(env, n)
+        release_hand(env, n, keep_record=True)
+        if not handoff(n, remove_hand=False):
+            return False
+        _hand_file(env.runs, n).unlink(missing_ok=True)
+        return True
+    except (Refused, OSError, ValueError):
+        return False
+
+
+def reconcile_hands(env, cache, alive):
+    """Retry missed handoffs for a dead worker whose lane PR exists or merged, and release once an open `hand` task from before the claim record."""
+    import world_map as WM
+
+    for i in cache.get("open") or []:
+        n = i["number"]
+        # No claim record = from before it. No Codex run is going: the caller holds the one-at-a-time lock.
+        if not NL.is_hand_work(i.get("labels")) or _read_hand(_hand_file(env.runs, n)).get("pid") or not approved(env, n):
+            continue
+        # Its PR may be older than the cache's PR list: ask by branch.
+        try:
+            prs = json.loads(_sh(env.sh, ["gh", "pr", "list", "--repo", env.repo, "--head", f"lane/{n}", "--state", "all", "--json", "state,isDraft"]))
+        except (Refused, ValueError):
+            continue
+        if any(p.get("state") in ("OPEN", "MERGED") and not p.get("isDraft") for p in prs):
+            handoff_after_delivery(env, n)
+    for pr in cache.get("prs") or []:
+        if pr.get("state") not in ("OPEN", "MERGED") or pr.get("isDraft"):
+            continue
+        match = re.fullmatch(r"lane/(\d+)", pr.get("headRefName") or "")
+        if not match:
+            continue
+        n = int(match[1])
+        claim = _read_hand(_hand_file(env.runs, n))
+        if not claim.get("pid") or alive(claim["pid"]):
+            continue
+        if claim.get("pr") == pr["number"] or WM._ep(pr.get("createdAt")) >= int(claim["started"]):
+            handoff_after_delivery(env, n)
+
+
 STANDING = "standing order #5061"      # the router's start: allowed only while the owner's switch [role_routing] worker is off "claude"
 
 def save_unfinished(env, cfg, n, title, model, effort, wt, pr, task, manifest, made, out_dir, files):
@@ -522,7 +679,7 @@ def may_start(env, cfg, n, mode, model):
 def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     """-> 0 done (PR pushed, review started), 1 anything else. The last line printed is the RESULT line."""
     import owner_task
-    title, labels = issue_of(env, n)
+    title, _ = issue_of(env, n)
     first = mode == "run" or not approved(env, n)      # a fix of an already approved task needs no new owner words (#4152)
     if first:
         why = "" if quote == STANDING and getattr(env, "standing", False) else owner_task.refuse(title, "" if quote == STANDING else quote, {"via": "chat"}, env.owner_id)
@@ -540,7 +697,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
         points += "\nThe branch conflicts with main. main is merged into the files already: resolve every conflict marker (<<<<<<<, =======, >>>>>>>), keep both sides' intent.\n"
     if mode == "fix" and not points.strip(): raise Refused(unread or f"PR #{pr} has no review points, no failing check, no tester failure and no conflict for its current head")
     if mode == "fix" and not conflict and env.ci_going(n, pr): raise Refused("the CI run of the failed check is still going: its log cannot be read yet")      # #6272
-    if not NL.no_lane(labels): _sh(env.sh, ["gh", "issue", "edit", n, "--repo", env.repo, "--add-label", NL.HAND])      # no lane takes it too (#5068: hand = an agent outside the lanes works on it)
+    claim_hand(env, n, pr)
     text = _sh(env.sh, [sys.executable, env.main / "tools" / "runner" / "view.py", "issue", n])
     stamp = time.strftime("%m%d-%H%M%S")
     thread, old = load_session(env, cfg, n) if mode == "fix" else (None, None)
@@ -615,6 +772,7 @@ def run_task(env, cfg, n, mode, model, effort, quote, minutes=60):
     saved = save_unfinished(env, cfg, n, title, model, effort, wt, pr, task, manifest, made, out_dir, files) if status == "limit" else ""
     (out_dir / "result.json").write_text(json.dumps({"status": status, "why": why, "pr": url, "usage": usage, "session": session, "final": res["final"]}), encoding="utf-8")
     if status == "ok":
+        handoff_after_delivery(env, n)
         shutil.rmtree(task, ignore_errors=True)
         rc, review = env.sh([sys.executable, str(env.main / "tools" / "runner" / "runner.py"), str(n), "--cloud-review"])
         said = f"review: {review.strip().splitlines()[-1] if review.strip() else 'no answer'}" if rc == 0 else f"review NOT started (exit {rc})"

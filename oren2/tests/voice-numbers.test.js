@@ -61,5 +61,22 @@ const res=[];const ok=(n,c,i='')=>res.push((c?'PASS ':'FAIL ')+n+(i?' — '+i:''
   window.__fast=false;window.__noAuto=true;window.__gv.ok=true;window.__gv.pending=false;O.hush();out.length=0;O.say('הִיא אָמְרָה: island! יֵשׁ 3 כַּדּוּרִים.');await new Promise(r=>setTimeout(r,500));O.hush();
   return out.map(u=>{const q=new URLSearchParams(u.split('?')[1]);return q.get('v')+'|'+q.get('t');});});
  eq('say() plays the Hebrew parts in the game voice and the word in the English voice',urls,['he-IL-Chirp3-HD-Kore|היא אמרה:','en-US-Chirp3-HD-Despina|island','he-IL-Chirp3-HD-Kore|יש שלושה כדורים.']);
+ // #6564 a missing divisor is said with "divided by"; clock times, prose colons and a closing "?" stay as they were
+ for(const [t,want] of [['‎36 : ? = 4','שְׁלוֹשִׁים וְשֵׁשׁ חֶלְקֵי כַּמָּה שָׁוֶה אַרְבַּע'],['‎36 ÷ ? = 4','שְׁלוֹשִׁים וְשֵׁשׁ חֶלְקֵי כַּמָּה שָׁוֶה אַרְבַּע'],['45:?=9','אַרְבָּעִים וְחָמֵשׁ חֶלְקֵי כַּמָּה שָׁוֶה תֵּשַׁע'],['100 : ? = 10','מֵאָה חֶלְקֵי כַּמָּה שָׁוֶה עֶשֶׂר'],['חִלּוּק = כָּל אֶחָד','חִלּוּק זֶה כָּל אֶחָד']]){
+  const g=NUM.text(t,true);ok('#6564 '+t,g.normalize('NFC')===want.normalize('NFC'),g);}
+ for(const [t,want] of [['בְּשָׁעָה 3:45','בשעה שלוש וארבעים וחמש'],['שִׂים לֵב: יֵשׁ 3 כַּדּוּרִים','שים לב: יש שלושה כדורים'],['כַּמָּה זֶה 5?','כמה זה חמש?']]){
+  const g=await S(t);ok('#6564 unchanged '+want,g===want,g);}
+ ok('#6564 prose without numbers is unchanged',NUM.text('שִׂים לֵב: מָה זֶה?',true)==='שִׂים לֵב: מָה זֶה?');
+ // the real screen: the automatic first reading and the top button ask for a clip with "divided by"; the screen keeps its signs
+ await p.evaluate(()=>{const O=window.OREN,u=[];window.__clips=u;window.Audio=function(x){u.push(x);const a=this;a.pause=()=>{};a.play=()=>{setTimeout(()=>{a.onplaying&&a.onplaying();a.onended&&a.onended();},5);return Promise.resolve();};};
+  window.__fast=false;window.__noAuto=false;window.__gv.ok=true;window.__gv.pending=false;O.hush();delete O.save.seen['div-10'];O.startLevel(O.ALLLV.find(l=>l.type==='learn'&&l.u.id==='div-10'));});
+ const said=()=>p.evaluate(()=>window.__clips.splice(0).map(x=>new URLSearchParams(x.split('?')[1]).get('t')).join(' '));
+ const good=g=>g.includes('שלושים ושש חלקי כמה שווה ארבע')&&!/[=÷]|\s:\s/.test(g);
+ await p.waitForTimeout(1500);const first=await said();ok('#6564 the automatic first reading says "divided by"',good(first),first);
+ await p.click('#btnSay');await p.waitForTimeout(500);const again=await said();ok('#6564 the top read-aloud button says "divided by"',good(again),again);
+ const line=await p.textContent('#sLearn .lsent');ok('#6564 the lesson line on screen is unchanged',line==='‎36 : ? = 4 → מְחַפְּשִׂים: אֵיזֶה מִסְפָּר כָּפוּל 4 נוֹתֵן 36?',line);
+ // every lesson introduction: no raw math sign reaches the voice
+ const raw=await p.evaluate(()=>{window.__fast=true;return window.OREN.ALLLV.filter(l=>l.type==='learn').map(l=>[l.u.id,window.__fullSpell(l.u.lesson)]).filter(([,s])=>/[=÷]|\s:(\s|$)/.test(s)).map(([id,s])=>id+': '+s);});
+ ok('#6564 no lesson introduction sends a raw : ÷ = to the voice',!raw.length,raw.join(' | '));
  ok('no page errors',errs.length===0,errs.join('|'));
  await b.close();L.finish('voice-numbers',res);})();

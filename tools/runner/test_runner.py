@@ -1879,6 +1879,7 @@ _sr = [{"name": "run-8", "state": "live"}, {"name": "run-9", "state": "live"}]
 _stt = {}
 al, lanes = W.stuck_runs(_sr, {8: 0.0, 9: 7000.0}, 7300.0, 2, _stt)               # 8 silent 2.03 h, 9 fresh
 assert [n for n, _ in al] == [8] and lanes == [], (al, lanes)
+assert al[0][1].endswith("Run: `hc read run-8`"), al       # #6546: a wake names the one command
 al, lanes = W.stuck_runs(_sr, {8: 0.0, 9: 7000.0}, 7300.0 + 1700, 2, _stt)        # < 30 min later: nothing
 assert al == [] and lanes == []
 al, lanes = W.stuck_runs(_sr, {8: 0.0, 9: 7000.0}, 7300.0 + 1800, 2, _stt)        # 30 min: again, counted
