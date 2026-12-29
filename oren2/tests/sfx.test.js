@@ -119,7 +119,12 @@ const CALLS = { ok: 'right', no: 'wrong', pop: 'tap', yes: 'confirm', star: 'sta
     await p.context().close(); },
 
   // #6146 whatever sets the music level respects a speaking line (duck) and an overlay (musicLow): a theme change, the sound button, a direct musicStart
-  ...['theme', 'button', 'start'].map(how => async () => { const p = await open(); await world(p, 'forest'); await button(p, 0); await button(p, 2); await p.waitForTimeout(2500); const full = (await level(p)).mus;
+  ...['theme', 'button', 'start'].map(how => async () => { const p = await open(); await world(p, 'forest'); await button(p, 0); await button(p, 2);
+    // Wait for the full gain (.26) within a tighter margin than the 3% assertions below.
+    const full = await (await p.waitForFunction(() => {
+      const gain = window.OREN.A.musicBus.gain.value;
+      return Math.abs(gain - .26) < .001 && gain;
+    }, null, { timeout: 15000 })).jsonValue();
     // the highest music level from the change until it has settled, and the level then (a part of the full level)
     const settle = () => p.evaluate(async full => { const g = window.OREN.A.musicBus.gain; let top = 0; for (let i = 0; i < 50; i++) { await new Promise(r => setTimeout(r, 50)); top = Math.max(top, g.value); } return { top: top / full, end: g.value / full }; }, full);
     let n = 0;

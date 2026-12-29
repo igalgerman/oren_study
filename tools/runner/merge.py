@@ -1,6 +1,6 @@
 """#636 The only way an orchestrator agent merges a PR by hand. It refuses a draft, a PR labelled blocked / no-automerge /
 owner-merge, and a PR whose issue is owner-gated with its gate CLOSED (owner_q.py gate #n) - the same guard as the runner.
-A ready PR is squash-merged directly with its head pinned, after checking main CI (#5651).
+A ready PR is squash-merged directly with its head pinned, after checking main CI (#5651); while main's tests run, up to `merge_group_max` PRs that share no file with the untested commits merge too (#6540).
 Usage: python tools/runner/merge.py <pr>
 #2972 `merge.py --sweep` (.github/workflows/merge.yml, every 15 minutes and after a VERDICT: FIX): disarms existing auto-merge requests (#5651).
 It needs no live runner. The runner on the PC does the merging.
@@ -132,8 +132,49 @@ def refuse(pr, line, gh, armed=None):
     import alerts; alarm(alerts.disarm_failed_text(pr, err), pr, gh)
     return 3, f"{line} ALARM: disarm failed: {err[:200]}"
 
-def main_merge_hold(gh, issues, repo=None):
-    """Hold merges until the current main passes CI, except for a dedicated repair."""
+GROUP_MAX = 2      # #6540 (owner order): at most this many PRs merge on top of a main whose tests still run; config `merge_group_max` can only lower it
+# #6540: a PR with one of these waits for a green main: CI, the game, deploy and database changes, and the code that merges, approves or guards (with approver's own lists in group_waits)
+RE_GROUP_WAITS = re.compile(r"^(\.github/|oren2/|tools/split/)|(^|/)migrations/|\.sql$|deploy|wrangler|merge|approv|guard|main_red|runner_ci|_gate\.py$", re.I)
+
+def group_waits(files, patches):
+    """Pure (#6540): the paths of a PR's file rows (approver.file_list) that must wait for a green main, a rename by both names."""
+    import approver
+    names = lambda f: [x.replace("\\", "/") for x in (f.get("path"), f.get("previous")) if x]
+    return sorted({p for f in files for p in names(f) if RE_GROUP_WAITS.search(p) or p.startswith(TIER_R_PATHS) or approver.owner_path(p) or approver.merge_system_path(p)}
+                  | {approver.CONFIG_FILE for f in files if approver.config_change(f, patches)})
+
+def group_shared(commits, mine):
+    """Pure (#6540): the paths both the PR and an untested commit of main change; the generated copies never count (#3809)."""
+    return sorted((set(mine) - set(GENERATED)) & set().union(*(c["files"] for c in commits)))
+
+def main_group_hold(gh, pr, sha, repo):
+    """#6540: main's tests still run. '' = PR `pr` may merge on top of the untested commits, else why it waits. Every doubt waits: an untested commit that is red or unknown, no green commit right
+    below them, an unreadable file list, a PR head that is not green or not `sha`."""
+    import main_red
+    try: limit = min(GROUP_MAX, int(_R().CFG.get("merge_group_max") or 0))
+    except (TypeError, ValueError): limit = 0
+    if limit <= 0 or not pr or not sha: return "waiting for green main"
+    files, patches, _state = _R()._approver_files_read(pr)
+    if not files: return "waiting for green main (the PR's files could not be read)"
+    if slow := group_waits(files, patches): return f"waiting for green main ({', '.join(slow[:3])}: never merged on an untested main)"
+    rc, out = gh("pr", "view", str(pr), "--json", "headRefOid,statusCheckRollup")
+    try: p = json.loads(out) if rc == 0 else {}
+    except (ValueError, TypeError): p = {}
+    if not isinstance(p, dict) or p.get("headRefOid") != sha or not MR.green(p): return "waiting for green main (the PR's own checks are not green on this head)"
+    commits, whole = main_red.untested(gh, repo, _R().BRANCH, limit)
+    if any(c["state"] == "red" for c in commits): return "a commit since the last green main is red; waiting for green main"
+    if not commits or any(c["state"] not in ("pending", "replaced") or c["files"] is None for c in commits): return "waiting for green main (a commit since the last green main could not be judged)"
+    if len(commits) > limit: return f"waiting for green main ({limit} PRs already merged on an untested main)"
+    if not whole or commits[0]["state"] != "pending": return "waiting for green main (the last green commit was not found)"
+    shared = group_shared(commits, [x for f in files for x in (f["path"], f.get("previous")) if x])
+    return f"waiting for green main (it shares {', '.join(shared[:3])} with a commit still being tested)" if shared else ""
+
+def main_lock(pr):
+    """#6540: the look at main and the merge are one step: two merges at the same moment would each count without the other. All lanes, runner and watchdog, on the machine that merges."""
+    return _R().FileLock("main-merge", wait=True, note=f"PR #{pr} merge", every=1)
+
+def main_merge_hold(gh, issues, repo=None, pr=None, sha=None):
+    """Hold merges until the current main passes CI, except for a dedicated repair and (#6540) for a PR `pr` (reviewed head `sha`) that main_group_hold lets in while main's tests run."""
     import main_red
     from doublework import red_p0
 
@@ -152,7 +193,8 @@ def main_merge_hold(gh, issues, repo=None):
         linked = list(dict.fromkeys(issues))
         if len(linked) == 1 and red_p0(R.ISSUE_LABELS(linked[0])):
             return ""
-    return f"main CI is {status}; waiting for green main"
+        why = main_group_hold(gh, pr, sha, repo) if status == "pending" else "waiting for green main"
+    return why and f"main CI is {status}; {why}"
 
 
 def merge_pr(pr, gh=None, block=None, sha=None):
@@ -181,11 +223,12 @@ def merge_pr(pr, gh=None, block=None, sha=None):
                 alarm(alerts.disarm_failed_text(pr, err), pr, gh)
                 return 3, f"REFUSED: PR #{pr}: auto-merge disarm failed: {err[:200]}"
         issues = _R().pr_issues(pv.get("body"))
-        if why := main_merge_hold(gh, issues):
-            armed = False if "autoMergeRequest" in pv else None
-            return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh, armed=armed)
     try:
-        rc, out = checked_merge(pr, gh, sha=sha)
+        with main_lock(pr):
+            if not block and (why := main_merge_hold(gh, issues, pr=pr, sha=sha)):
+                armed = False if "autoMergeRequest" in pv else None
+                return refuse(pr, f"REFUSED: PR #{pr}: {why}", gh, armed=armed)
+            rc, out = checked_merge(pr, gh, sha=sha)
     except StaleCI as e:
         return refuse(pr, f"REFUSED: PR #{pr}: {e}", gh)
     if rc == 0:
@@ -1564,9 +1607,10 @@ def _ci_integrate(n, wt, log, over, sha, pr, br):
         return w
     def merge():                                                 # #5651: check main just before the direct merge
         if refused(): return False
-        if why_main := main_merge_hold(_R().gh, [n]):
-            raise GateUnreadable(why_main)
-        rc_, o_ = checked_merge(pr, pr_command, sha=sha)
+        with main_lock(pr):
+            if why_main := main_merge_hold(_R().gh, [n], pr=pr, sha=sha):
+                raise GateUnreadable(why_main)
+            rc_, o_ = checked_merge(pr, pr_command, sha=sha)
         if rc_ == 0 or state() == "merged": return True          # #302: another merge may have finished it a moment earlier
         why["merge"] = " ".join(o_.split())[:160]
         return "moved" if head_modified(o_) else "conflict" if merge_conflict(o_) else False

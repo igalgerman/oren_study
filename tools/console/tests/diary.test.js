@@ -13,8 +13,11 @@ function fakeD1() {
     async all() { return { results: db.prepare(sql).all(...a) }; },
     async first() { return db.prepare(sql).get(...a) || null; } }; };
   // #6164 like the real D1: a batch is ONE call and one transaction (a statement that fails rolls all of it back); failAt = the statement that fails (test)
+  // #5998 like the real D1, one database: batches run one after another, never inside each other
+  let turn = Promise.resolve();
+  const tx = async list => { o.batches.push(list.length); db.exec('BEGIN'); try { const out = []; for (let i = 0; i < list.length; i++) { if (i === o.failAt) throw new Error('D1_ERROR'); out.push(await list[i].run()); } db.exec('COMMIT'); return out; } catch (e) { db.exec('ROLLBACK'); throw e; } };
   const o = { db, batches: [], failAt: -1, prepare: st, exec: async sql => { db.exec(sql); },
-    async batch(list) { o.batches.push(list.length); db.exec('BEGIN'); try { const out = []; for (let i = 0; i < list.length; i++) { if (i === o.failAt) throw new Error('D1_ERROR'); out.push(await list[i].run()); } db.exec('COMMIT'); return out; } catch (e) { db.exec('ROLLBACK'); throw e; } } };
+    batch(list) { const r = turn.then(() => tx(list)); turn = r.catch(() => { }); return r; } };
   return o;
 }
 (async () => {
@@ -29,10 +32,12 @@ function fakeD1() {
   const post = (body, key = 'pk') => fetch(BASE + '/api/console/events', { method: 'POST', headers: { 'x-console-key': key }, body: JSON.stringify(body) });
   const get = (qs = '', key = 'jr') => fetch(BASE + '/api/console/events' + (qs ? '?' + qs : ''), { headers: key ? { 'x-console-key': key } : {} });
   const rd = async (qs, key) => (await get(qs, key)).json();
+  // the server's clock one day on (the worker runs in this process)
+  const tomorrow = async f => { const real = Date.now; Date.now = () => real() + 86400e3; try { return await f(); } finally { Date.now = real; } };
   let seq = 0;
   const ev = (o = {}) => ({ id: 'e' + (++seq).toString().padStart(6, '0') + '-aaaa', t: NOW - 100 - seq, s: 'runner', v: 'info', e: 'work_started', c: 'c' + seq, ...o });
   const count = () => D1.db.prepare('SELECT COUNT(*) n FROM events').get().n;
-  const clear = () => { D1.db.exec('DROP TRIGGER IF EXISTS events_keep_14d'); D1.db.exec('DELETE FROM events'); D1.db.exec("CREATE TRIGGER IF NOT EXISTS events_keep_14d BEFORE DELETE ON events WHEN OLD.ts > CAST(strftime('%s','now') AS INTEGER) - 14*86400 BEGIN SELECT RAISE(ABORT,'events: only rows older than 14 days can go'); END;"); };
+  const clear = () => { D1.db.exec('DROP TRIGGER IF EXISTS events_keep_14d'); D1.db.exec('DELETE FROM events'); D1.db.exec('CREATE TABLE IF NOT EXISTS con_events_day(id INTEGER PRIMARY KEY,day INTEGER NOT NULL,base INTEGER NOT NULL,purged INTEGER NOT NULL,last INTEGER NOT NULL)'); D1.db.exec('DELETE FROM con_events_day');D1.db.exec("CREATE TRIGGER IF NOT EXISTS events_keep_14d BEFORE DELETE ON events WHEN OLD.ts > CAST(strftime('%s','now') AS INTEGER) - 14*86400 BEGIN SELECT RAISE(ABORT,'events: only rows older than 14 days can go'); END;"); };
 
   // ---------- the push: append only, deduped by id ----------
   ok('push: no key, the read key, the journal key and a wrong key are refused (403), nothing stored', (await post({ events: [ev()] }, '')).status === 403 && (await post({ events: [ev()] }, 'rk')).status === 403 && (await post({ events: [ev()] }, 'jr')).status === 403 && (await post({ events: [ev()] }, 'ja')).status === 403 && count() === 0);
@@ -49,7 +54,7 @@ function fakeD1() {
   { const n0 = count(), five = Array.from({ length: 5 }, (_, i) => ev({ k: 6164, ti: 'Batch write ' + i, p: 'infra' })); D1.batches.length = 0; D1.failAt = 3;
     const bad = await post({ events: five }), after = count(); D1.failAt = -1;
     const r = await (await post({ events: five })).json(), found = (await rd('issue=6164')).events, word = (await rd('q=' + encodeURIComponent('Batch write 4'))).events;
-    ok('#6164 push: 5 events are one database batch', D1.batches.length === 2 && D1.batches.every(x => x === 5), JSON.stringify(D1.batches));
+    ok('#6164 push: 5 events are one database batch (with the one statement of the day)', D1.batches.length === 2 && D1.batches.every(x => x === 6), JSON.stringify(D1.batches));
     ok('#6164 push: a batch that fails half way is not a 200 and stores nothing', bad.status === 503 && after === n0, bad.status + ' ' + (after - n0));
     ok('#6164 push: the same push again stores every event, and the search finds them', r.added === 5 && found.length === 5 && word.length === 1 && word[0].id === five[4].id, JSON.stringify([r, found.length, word.length]));
     D1.db.exec('DROP TRIGGER events_keep_14d'); D1.db.exec('DELETE FROM events WHERE issue=6164'); D1.db.exec("CREATE TRIGGER events_keep_14d BEFORE DELETE ON events WHEN OLD.ts > CAST(strftime('%s','now') AS INTEGER) - 14*86400 BEGIN SELECT RAISE(ABORT,'events: only rows older than 14 days can go'); END;"); }
@@ -70,8 +75,35 @@ function fakeD1() {
     for (let i = 0; i < cap + 3; i++) ins.run('old' + i, NOW - 20 * 86400 + i);
     const p1 = await (await post({ events: [], purge: true })).json(), left = count(), min = D1.db.prepare('SELECT MIN(ts) m FROM events').get().m;
     const p2 = await (await post({ events: [], purge: true })).json();
-    ok('retention #5818: a purge drops at most 2500 rows, the oldest first, the next purge takes the rest', p1.purged === cap && left === 3 && min === NOW - 20 * 86400 + cap && p2.purged === 3 && count() === 0, JSON.stringify([p1, left, p2]));
+    ok('retention #5818: a purge drops at most 2500 rows, the oldest first', p1.purged === cap && left === 3 && min === NOW - 20 * 86400 + cap, JSON.stringify([p1, left]));
+    ok('#5998 purge: at most 2500 rows a UTC day, however many pushers ask', p2.purged === 0 && count() === 3, JSON.stringify([p2, count()]));
+    // the next day the rest goes; the newest stored row stays until a newer one is in (the day's count is measured from it)
+    const p3 = await tomorrow(async () => (await post({ events: [], purge: true })).json());
+    ok('#5998 purge: the next UTC day takes the rest, but never the newest stored row', p3.purged === 2 && count() === 1, JSON.stringify([p3, count()]));
     ok('retention: purge needs the push key too', (await post({ events: [], purge: true }, 'jr')).status === 403); }
+  clear();
+  // ---------- #5998 the daily cap is the server's, for all pushers together: 2000 of any severity, up to 2300 with warn / error / critical ----------
+  { const many = (n, o = {}) => Array.from({ length: n }, () => ev(o));
+    const send = async list => { const sum = { added: 0, dup: 0, skipped: 0, capped: 0 }; for (let i = 0; i < list.length; i += 200) { const r = await (await post({ events: list.slice(i, i + 200) })).json(); for (const k in sum) sum[k] += r[k]; } return sum; };
+    const a = await send(many(1900, { s: 'pusher-a' })), b2 = await send(many(200, { s: 'pusher-b' }));
+    ok('#5998 cap: two pushers together cannot store more than 2000 ordinary events in a UTC day', a.added === 1900 && b2.added === 100 && b2.capped === 100 && b2.dup === 0 && count() === 2000, JSON.stringify([a, b2, count()]));
+    const w = await send([...many(100, { v: 'warn', s: 'pusher-a' }), ...many(100, { v: 'error', s: 'pusher-b' }), ...many(150, { v: 'critical', s: 'pusher-b' }), ...many(5)]);
+    ok('#5998 cap: problem events go on up to 2300, never past; an ordinary one stays refused', w.added === 300 && w.capped === 55 && count() === 2300, JSON.stringify([w, count()]));
+    const n = await tomorrow(() => send(many(2100)));
+    ok('#5998 cap: the next UTC day starts at 0', n.added === 2000 && n.capped === 100 && count() === 4300, JSON.stringify([n, count()]));
+    clear();
+    for (const [v, max] of [['info', 2000], ['error', 2300]]) {
+      await send(many(max - 1 - count(), { v }));
+      const two = await Promise.all([post({ events: [ev({ v })] }), post({ events: [ev({ v })] })]).then(rs => Promise.all(rs.map(r => r.json())));
+      ok('#5998 cap: two pushes at the same moment cannot both take the last free place of ' + max, two[0].added + two[1].added === 1 && two[0].capped + two[1].capped === 1 && count() === max, JSON.stringify([two, count()])); }
+    clear();
+    const first = many(1998); await send(first);
+    const same = await send([first[0], first[1], ev({ v: 'loud' }), first[2]]);
+    ok('#5998 cap: an id already stored is a duplicate, not a refusal', same.added === 0 && same.dup === 3 && same.skipped === 1 && same.capped === 0, JSON.stringify(same));
+    const last = await send(many(3));
+    ok('#5998 cap: a duplicate or a skipped row does not use up the day', last.added === 2 && last.capped === 1 && count() === 2000, JSON.stringify([last, count()]));
+    const again = await send([first[5]]);
+    ok('#5998 cap: a stored id pushed after the day is full is still a duplicate', again.dup === 1 && again.capped === 0, JSON.stringify(again)); }
   clear();
   // ---------- one plain sentence per event (the #3408 sentence builder), the chip kind ----------
   { const T = [

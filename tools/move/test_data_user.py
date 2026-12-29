@@ -72,10 +72,21 @@ for job in JOBS:
     for must in (f"User={U}", "UMask=0077", "NoNewPrivileges=true", "PrivateTmp=true", f"EnvironmentFile=-{D.KEY}", f"data_jobs.py {job}", "TZ=Asia/Jerusalem", f"OREN_HOME={D.PRIVATE}"):
         assert must in unit, (job, must, unit)
     assert "OnCalendar=" in s.p(f"/etc/systemd/system/play-data-{job}.timer").read_text() and f"play-data-{job}.timer" in s.enabled
-PARENT = D.PRIVATE + "/diag.key"      # #5698: without it the game health page on the site is not updated
-assert f"MISSING" in out and D.KEY in out and "login" in out and PARENT in out, out
-# 3. with the key and the login there: ready, the key is closed to all but its user, a second run changes nothing
-s.put(D.KEY, "LOG_READ_KEY=abc\n", 0o644); s.put(PARENT, "parent-xyz", 0o644); s.put(D.HOME + "/.claude/.credentials.json", "{}", 0o600)
+PARENT = D.PARENT
+assert "login" in out and PARENT in out, out
+# 3. with the login ready, only the parent key is required.
+s.put(D.HOME + "/.claude/.credentials.json", "{}", 0o600)
+setup = D.Setup("factory", False, s.run, s.root, "https://example.invalid/o/r.git")
+missing = setup.missing()
+assert len(missing) == 1 and missing[0].startswith("MISSING the parent key") and D.KEY not in missing[0], missing
+out = s.setup(code=1)
+assert [line for line in out.splitlines() if line.startswith("MISSING")] == missing, out
+s.put(PARENT, "parent-xyz", 0o600)
+assert setup.missing() == []
+assert s.setup("--check") == "nothing to change\n"
+assert s.setup() == "nothing to change\n"
+# Both files still get closed to all but the data user when present.
+s.put(D.KEY, "LOG_READ_KEY=abc\n", 0o644); s.put(PARENT, "parent-xyz", 0o644)
 out = s.setup()
 assert s.mode(D.KEY) == 0o600 and s.owner[D.KEY] == U and "abc" not in out, out
 assert s.mode(PARENT) == 0o600 and s.owner[PARENT] == U and "parent-xyz" not in out, out
@@ -169,13 +180,14 @@ for path, what in ((HOME / "diag.key", "no parent key"), (HOME / ".claude" / ".c
     assert got == 1 and what in out and len(out.splitlines()) == 1 and len(calls) == 1 and "Zorblat" not in out, (got, out)
     assert job("archive")[0] == 0, "the other jobs do not depend on it"
     path.parent.mkdir(exist_ok=True); path.write_text("secret-value", encoding="utf-8")
-# 7. every job: its command; what it printed stays in the private folder; its own output is one line with no play data and no key
+# 7. every job accepts the parent key alone; output stays private except for the job status
+del os.environ["LOG_READ_KEY"]
 for name in JOBS:
     del calls[:]; got, out = job(name)
     assert got == 0 and out.strip() == f"play-data job {name}: ok", (name, out)
     log = HOME / "logs" / f"{name}.log"
     assert SECRET in log.read_text() and stat.S_IMODE(log.stat().st_mode) == 0o600 and stat.S_IMODE(log.parent.stat().st_mode) == 0o700
-    argv = calls[0][0]; assert "gh" not in argv[0] and not any("read-only-key" in a for a in argv), argv
+    argv = calls[0][0]; assert "gh" not in argv[0] and not any("secret-value" in a for a in argv), argv
     got, out = job(name, rc=7); assert got == 1 and out.strip() == f"play-data job {name}: failed (error type unknown, exit 7)", out
 assert list((HOME / "reports").glob("game-retro-*.md")) and list((HOME / "reports").glob("game-health-*.md"))
 # 8. a crash says its type only
