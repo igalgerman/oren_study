@@ -64,6 +64,9 @@ const INIT = () => {
   // the recordings: pregen's own lists (the static pass + the math sentence set), keyed like the site's KV
   const DATA = PG.data({});   // #791: the built page's lists + pregen's own NAMED lines, with the dummy name like the page
   const stat = await p.evaluate(PG.STATIC, DATA);
+  const hello = stat.filter(x => x.t === 'Hello!');
+  ok('pregen collects the English greeting at both replay rates',
+    [0.85, 0.7].every(r => hello.some(x => x.v === 'en-US-Chirp3-HD-Despina' && x.r === r)));
   const maths = await p.evaluate(() => window.OREN.mathSpeechList().flatMap(s => window.__ttsParts(window.__fullSpell(s))));
   const REC = new Map();
   for (const x of stat.concat(maths)) { const c = PG.norm(x); if (!c) continue; const o = typeof c === 'string' ? { t: c, v: PG.GV, r: PG.GR } : c; REC.set(key(o.v, o.r, o.t), o.t); }
