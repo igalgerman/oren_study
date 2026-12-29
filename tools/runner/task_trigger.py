@@ -116,7 +116,13 @@ def _live_workers(runs=None):
 def taken(issues, runs=None):
     """The `hand` issues somebody works on: owner workers with a live tab, and the runs of another provider (#5098, provider_run.has_it)."""
     import provider_run
-    return _live_workers(runs) | {i["number"] for i in issues if NL.is_hand_work(i.get("labels")) and provider_run.has_it(i["number"], runs or _runs())}
+    from codex_task import active_hands
+    from procs import alive
+
+    codex = active_hands(Path(runs or _runs()) / "codex", alive)
+    routed = {i["number"] for i in issues
+              if NL.is_hand_work(i.get("labels")) and provider_run.has_it(i["number"], runs or _runs())}
+    return _live_workers(runs) | codex | routed
 
 def hand_pick(issues, st, now, workers=(), cfg=None):
     """#5068, pure: the ONE `hand` issue to hand the executor now, or None. Ready (ready-for-agent), open, no Due line (the due path owns those), none of HAND_STOP, no open Blocked-by, no live owner worker,

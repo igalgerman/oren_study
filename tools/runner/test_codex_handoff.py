@@ -1,0 +1,146 @@
+"""Codex's hand claim and the normal lane, proof, and inbox wait paths."""
+from contextlib import nullcontext
+import json
+import os
+from pathlib import Path
+import tempfile
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+os.environ["OREN_TEST"] = "1"
+
+import codex_task as T
+import groom
+import runner as R
+import runner_after
+import runner_picks
+import task_trigger
+
+
+class IssueAPI:
+    def __init__(self, labels):
+        self.labels = set(labels)
+        self.events = []
+
+    def label(self, event, actor=1):
+        (self.labels.add if event == "labeled" else self.labels.discard)("hand")
+        self.events.append({"id": len(self.events) + 1, "event": event,
+                            "actor": {"id": actor}, "label": {"name": "hand"}})
+
+    def sh(self, cmd, cwd=None):
+        if cmd[1:3] == ["api", "user"]:
+            return 0, '{"id": 1}'
+        if cmd[1] == "api":
+            return 0, json.dumps([self.events])
+        if cmd[1:3] == ["issue", "view"]:
+            return 0, json.dumps({"state": "OPEN", "title": "Task", "labels": [
+                {"name": label} for label in self.labels]})
+        if "--add-label" in cmd:
+            self.label("labeled")
+        elif "--remove-label" in cmd:
+            self.label("unlabeled")
+        else:
+            raise AssertionError(cmd)
+        return 0, ""
+
+
+class CodexHandoff(unittest.TestCase):
+    def env(self, api):
+        return SimpleNamespace(repo="example/test", runs=Path(tempfile.mkdtemp()) / "codex", sh=api.sh, say=self.fail)
+
+    def test_running_task_blocks_lane_then_open_pr_returns_to_normal_flow(self):
+        api = IssueAPI(["ready-for-agent", "creator:runner"])
+        env = self.env(api)
+        task = lambda: {"number": 7, "labels": sorted(api.labels), "state": "OPEN"}
+        pick = lambda: runner_picks.ready_issues([task()], open_nums=set(), nice=set())
+
+        T.claim_hand(env, 7)
+        self.assertEqual(pick(), [])
+        self.assertEqual(task_trigger.taken([task()], env.runs.parent), {7})
+        T.handoff_after_delivery(env, 7)
+        self.assertTrue(T.handed(env, 7))
+        self.assertEqual(pick(), [task()])
+        for n, verdict, expected in ((7, "", "review"), (8, "VERDICT: FIX", "fix"),
+                                     (9, "VERDICT: PASS", "merge")):
+            item = {**task(), "number": n}
+            with patch.object(R, "RUNS", env.runs):
+                self.assertEqual(R.open_pr_resumes([item], lambda _: {"pr": 41, "verdict": verdict}), [item])
+            self.assertEqual((env.runs / str(n) / "resume").read_text(), expected)
+
+        pr = {"number": 41, "state": "MERGED", "headRefName": "lane/7"}
+        ctx = {"issues": {7: task()}, "merged": {41: pr}, "running": set()}
+        self.assertEqual(groom.group_in(ctx, 7), "ordinary")
+        self.assertEqual(groom.proof_proposals(ctx, [7])[0]["evidence"][0]["ref"], 41)
+        # Supply the already-verified merged PR at the normal after-merge boundary.
+        with (patch.object(R, "after_hold", return_value=runner_after.DUE % 41),
+              patch.object(R, "FileLock", return_value=nullcontext()),
+              patch.object(R, "merged_is_game", return_value=False),
+              patch.object(R, "merged_proof", return_value=" Proof from PR #41."),
+              patch.object(R, "finish_issue", return_value=True) as close,
+              patch.object(R.starts, "end_run"),
+              patch.object(R, "log_line")):
+            runner_after.after_merge_step([task()])
+        close.assert_called_once()
+        self.assertEqual(close.call_args.args[0], 7)
+        self.assertIn("Proof from PR #41", close.call_args.args[1])
+
+    def test_reconciles_merged_pr_after_missed_handoff(self):
+        api = IssueAPI(["ready-for-agent"])
+        env = self.env(api)
+        T.claim_hand(env, 7, pr=41)
+        cache = {"prs": [{"number": 41, "state": "MERGED", "headRefName": "lane/7"}]}
+
+        T.reconcile_hands(env, cache, lambda pid: True)
+        self.assertIn("hand", api.labels)
+        T.reconcile_hands(env, cache, lambda pid: False)
+        T.reconcile_hands(env, cache, lambda pid: False)
+        self.assertNotIn("hand", api.labels)
+        self.assertEqual(len(api.events), 2)
+
+    def test_independent_hand_survives(self):
+        for existing in (True, False):
+            with self.subTest(existing=existing):
+                api = IssueAPI(["hand"] if existing else [])
+                env = self.env(api)
+                T.claim_hand(env, 7)
+                if not existing:
+                    api.label("unlabeled", actor=2)
+                    api.label("labeled", actor=2)
+                T.release_hand(env, 7)
+                self.assertIn("hand", api.labels)
+
+    def test_failed_fix_fallback_preserves_external_hand_across_retry(self):
+        api = IssueAPI(["hand"])
+        env = self.env(api)
+        T.claim_hand(env, 7, pr=41)
+
+        def handoff(n, *, remove_hand=True):
+            if remove_hand:
+                api.label("unlabeled")
+            return len(attempts) == 2
+
+        attempts = [1]
+        self.assertFalse(T.handoff_failed_fix(env, 7, handoff))
+        attempts.append(2)
+        self.assertTrue(T.handoff_failed_fix(env, 7, handoff))
+        self.assertIn("hand", api.labels)
+        # A legacy item has no durable ownership record.
+        self.assertTrue(T.handoff_failed_fix(env, 7, handoff))
+        self.assertIn("hand", api.labels)
+
+    def test_inbox_omits_running_and_pr_tasks_including_queued_comment_alerts(self):
+        tasks = [{"number": n, "state": "OPEN", "body": "", "labels": ["blocked"]}
+                 for n in (7, 8, 9)]
+        tasks[1]["open_pr"] = True
+        sent = []
+        state = {"comment_review": {"7": 1, "8": 1}}
+        groom.inbox_waits(1800000000, tasks, state, sent.append, lambda _: None, running={7})
+        self.assertEqual(len(sent), 1)
+        self.assertIn("#9", sent[0])
+        self.assertNotIn("#7", sent[0])
+        self.assertNotIn("#8", sent[0])
+
+
+if __name__ == "__main__":
+    unittest.main()
