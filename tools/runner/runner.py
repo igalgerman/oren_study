@@ -2810,7 +2810,7 @@ def hand_review_note(pr, head, n, plan, how, since=None):
     except Exception: return False
 
 @staged("review")
-def remote_review(n, pr, round1, start, get_verdict, sleep, clock, timeout_s=REVIEW_WAIT_S, poll_s=60, ended=None, task=None, backoff=None):
+def remote_review(n, pr, round1, start, get_verdict, sleep, clock, timeout_s=REVIEW_WAIT_S, poll_s=60, ended=None, task=None, backoff=None, silent_s=None):
     """Wait for this cloud review's verdict. Return (comment, verdict line); backoff defaults to the poll sleep."""
     task = task or fresh_prompts().remote_review_prompt(n, pr, round1)
     if TOKEN_NOTE not in task: task += TOKEN_NOTE
@@ -2825,12 +2825,19 @@ def remote_review(n, pr, round1, start, get_verdict, sleep, clock, timeout_s=REV
         return (f"remote review start failed after {len(REVIEW_START_RETRY_S) + 1} tries: {s.get('error', '?')}; "
                 "the orchestrator reviews the PR"), ""
     wait_note(n, "idle_review", "verdict", {"pr": pr}, reviewer_model([]))      # #2471
-    st = wait_remote(until_reported(get_verdict, clock), sleep, clock, timeout_s, poll_s, ended, warn=long_run_warn(n, "review"), warn_s=long_run_warn_s())
+    def poll():
+        with ghcache.cli_mode():
+            return get_verdict()
+    st = wait_remote(until_reported(poll, clock, silent_s), sleep, clock, timeout_s, poll_s, ended, warn=long_run_warn(n, "review"), warn_s=long_run_warn_s())
     wait_done(n, {"type": "verdict", "verdict": st.get("line") or ""}, rebuild=rebuild_wait)      # #2471
     if st["state"] == "ended": raise Ended("cloud review")
-    if st["state"] == "timeout": return silent_reason(st, timeout_s, s.get("url", "")), ""
+    if st["state"] == "timeout":
+        if st.get("error"): return f"remote reviewer's PR comments could not be read: {st['error']}", ""
+        return silent_reason(st, timeout_s, s.get("url", "")), ""
+    if st["line"] == SILENT: return silent_reason(st, silent_s, s.get("url", "")), ""
     if st["line"].startswith("remote reviewer"): return st["line"], ""      # #6384: no verdict can come: the block names this reason
-    note_tokens(n, "reviewer", token_grace(st, get_verdict, sleep, clock).get("comments") or [st.get("body") or ""])                       # #2051
+    reporting = st if parse_verdict(st["line"])[0] == "none" else token_grace(st, poll, sleep, clock)
+    note_tokens(n, "reviewer", reporting.get("comments") or [st.get("body") or ""])                       # #2051
     note_skills(task, [st.get("body") or ""], s.get("url") or f"pr{pr}")      # #1597: the cloud reviewer's SKILLS-USED / SKILL-LOAD-FAILED lines -> a usage row here
     return st.get("body") or st["line"], st["line"]
 
