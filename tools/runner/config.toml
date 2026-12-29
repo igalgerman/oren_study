@@ -505,10 +505,10 @@ enabled = true
 local = true
 online = false                  # the online way: #5064
 five_hour_limit = 0
-week_aim = 50
+week_aim = 75
 worker_share_pct = 25           # #6176: percent of suitable normal starts offered to Codex while behind its week pace
-stop_pct = 50                   # was 75 (#4152)
-limit_pct = 60                  # was 80 (#4152)
+stop_pct = 75                   # owner order 29 Dec 2026, permanent (#6599)
+limit_pct = 80                  # owner order 29 Dec 2026 (#6599), with week_aim = 75; 80 as chosen with 75 on 14 Dec (#4152)
 roles = ["worker", "reviewer", "tester", "approver", "groomer", "checkers"]      # what it can do; who does a step is [role_routing]. A tester run needs a Linux machine with git, Node and the browser (codex_launch.py tools, #6174). The last three: one model call each (codex_call.py, #6180)
 review_models = ["astra"]       # only these review; and never one with a lower grade than the Claude model it replaces (provider_run.judge_pick)
 models = { astra = ["low", "medium", "high"], sol = ["low", "medium", "high"] }

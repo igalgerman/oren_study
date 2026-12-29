@@ -662,7 +662,7 @@ check(T.check_plan("run", 74.0, 1000, 1000, LIM) == "" and "75%" in T.check_plan
 check(T.check_plan("fix", 79.9, 1000, 1000, LIM) == "" and T.check_plan("fix", 80.0, 1000, 1000, LIM) != "", "a fix: 79.9 goes on, 80 is refused")
 check("old" in T.check_plan("run", 10.0, 0, 3 * 3600 + 60, LIM) and "unknown" in T.check_plan("run", None, 0, 0, LIM), "a stale or missing reading refuses")
 check("181 min" in T.check_plan("run", 10.0, 0, 181 * 60, LIM), "it says how old the reading is")
-check(T.limits(type("E", (), {})())["start_pct"] == 50 and T.limits(type("E", (), {"limits": {"start_pct": 40}})())["max_pct"] == 60, "defaults 50 / 60 (#5061), settable")
+check(T.limits(type("E", (), {})())["start_pct"] == 75 and T.limits(type("E", (), {"limits": {"start_pct": 40}})())["max_pct"] == 80, "defaults 75 / 80 (#6599), settable")
 
 for pct, n, want in ((74.0, 20, 0), (75.0, 21, 1), (80.0, 22, 1)):
     c = Codex({"a.txt": f"p{n}\n"}); c.pct = pct
