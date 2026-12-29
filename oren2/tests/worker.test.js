@@ -485,7 +485,7 @@ const path = require('path');
     const votes = { 'רבע': { v: 'רעבע', at: 7 }, 'ספר#1': 'סֵפֶר', 'שמה': { v: '', half: [], note: 'x', at: 9 } };
     const said = ['שלום', 'יש 3 עפרונות', 'רבע', 'חדש 5'].map(t => ({ t, v: K, r: 0.9 })), st = { items: {}, applied: {}, queue: [] };
     vc.seed(st, { votes, choose: [{ id: 'רבע', w: 'רבע' }], review: back }, said, { 'שלום': 1, 'יש 3 עפרונות': 1, 'רבע': 1 });
-    ok('voicecheck #815: every choice already on the site counts as applied (none made again)', Object.keys(votes).every(k => st.applied[k] === vc.sigOf(votes[k])) && st.applied['ספר#1'] === 'סֵפֶר' && st.applied['רבע'] === '7', JSON.stringify(st.applied));
+    ok('voicecheck: seeding the review does not mark unproven choices as applied', Object.keys(st.applied).length === 0);
     const q = vc.todo(said, st.items, false).map(x => x.t);
     ok('voicecheck #815: checked sentences are not listened to again; a bad one and a new one are', q.length === 2 && q.includes('רבע') && q.includes('חדש 5'), JSON.stringify(q));
     ok('voicecheck #815: the stored sentences are not made again (regen) and the site\'s listening queue is kept', st.regen['יש 3 עפרונות'] === 'num2' && !st.regen['חדש 5'] && st.queue.length === 1); }
