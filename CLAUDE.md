@@ -51,7 +51,6 @@ This replaces any older rule that says otherwise, in any file.
 
 ## Language
 - Talk to the user in English (question cards are in Hebrew).
-- Hebrew text the owner reads uses only the names in `GLOSSARY.md` 'Names the owner sees': one name for one thing.
 - Kid-facing text in Hebrew with correct nikud; parent-facing text can be without nikud.
 
 ## Content
@@ -72,7 +71,7 @@ Several Claude sessions may work at once. Read `FLOW.md` (rules) — the owner's
 
 - Issue tracker: GitHub Issues; the repo comes from `projects.toml` (#956), currently igalgerman/oren_study. `gh` CLI, see `docs/agents/issue-tracker.md`.
 - Triage labels: Default five roles (needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix) plus lane labels `core` / `pack` / `review`. See `docs/agents/triage-labels.md`.
-- Domain docs: `GLOSSARY.md` + `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+- Domain docs: `GLOSSARY.md` (and for owner Hebrew), `docs/adr/`. See `docs/agents/domain.md`.
 
 ## One backlog, no duplicates (every session: orchestrator, intake/grill-me, workers)
 - The only source of truth for work is GitHub issues in igalgerman/oren_study (open AND closed). Before creating any issue or starting any work:

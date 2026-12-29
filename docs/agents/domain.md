@@ -44,6 +44,8 @@ When your output names a domain concept (in an issue title, a refactor proposal,
 
 If the concept you need isn't in the glossary yet, that's a signal: either you're inventing language the project doesn't use (reconsider) or there's a real gap (note it for `/domain-modeling`).
 
+Hebrew text the owner reads (cards, console, board, pushes, chat) uses only the names in `GLOSSARY.md`, section "Names the owner sees (Hebrew)": one name for one thing, no synonyms.
+
 ## Flag ADR conflicts
 
 If your output contradicts an existing ADR, surface it explicitly rather than silently overriding:
