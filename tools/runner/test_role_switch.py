@@ -72,7 +72,7 @@ check((e["provider"], e["model"], e["effort"]) == ("codex", "sol", "high"), f"th
 check(pk("codex", ("model:opus", "effort:high"))["provider"] == "codex", "the tool alone: the grades choose its model")
 ahead = {**USE, "codex": {"pct": 45, "reset": NOW + 6 * 86400}}
 check(pk("router", ("model:opus",), ahead)["provider"] == "claude" and pk("codex", ("model:opus",), ahead)["provider"] == "codex", "on codex it goes first, whatever the pace")
-check(pk("codex", use={**USE, "codex": {"pct": 50}})["provider"] == "claude", "at its stop line: Claude is the backup")
+check(pk("codex", use={**USE, "codex": {"pct": 75}})["provider"] == "claude", "at its stop line: Claude is the backup")
 check(pk("codex", skip={"codex"})["provider"] == "claude", "it cannot run: Claude is the backup")
 check(pk("codex", ("model:sonnet", "provider:claude"))["provider"] == "claude", "a task's own provider label goes first")
 
